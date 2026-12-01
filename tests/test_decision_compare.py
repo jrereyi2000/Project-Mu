@@ -28,8 +28,11 @@ def targets():
     }
 
 
-def season_facts(completed_games=285, regular_weeks_run=18):
-    return {"completed_games": completed_games, "regular_weeks_run": regular_weeks_run}
+def season_facts(completed_games=285, regular_weeks_run=18, regular_weeks=None):
+    facts = {"completed_games": completed_games, "regular_weeks_run": regular_weeks_run}
+    if regular_weeks is not None:
+        facts["regular_weeks"] = list(regular_weeks)
+    return facts
 
 
 def cc_entry(between=5, midseason=0, teams=32, vacancies=0, hot_seat_rows=32, hc_hires=5, **facts):
@@ -360,6 +363,46 @@ def test_in_season_trades_need_the_weekly_engine():
     assert _gate(rep, "A4.offseason").verdict == C.REPORT_ONLY
 
 
+# ------------------------------------------------------------------ A4's week guard and the seed week (JR, 2026-12-01)
+
+def test_the_seed_week_is_the_one_week_a_season_may_lack():
+    """`season_loop` creates the database at the clone's own week and never plans it (the --auto-init load runs
+    before the league office, and a repeat ingest of that week is a no-op), so a first season runs weeks 2-18.
+    JR, 2026-12-01: that season counts for A4. Every other missing week, or two short, still does not."""
+    assert C.weekly_shortfall({"regular_weeks_run": 18, "regular_weeks": list(range(1, 19))}) is None
+    assert C.weekly_shortfall({"regular_weeks_run": 17, "regular_weeks": list(range(2, 19))}) is None
+    assert C.weekly_shortfall({"regular_weeks_run": 17, "regular_weeks": [1, 2, 3, 4, 5, 6, 7, 8,
+                                                                       10, 11, 12, 13, 14, 15, 16, 17, 18]})
+    assert C.weekly_shortfall({"regular_weeks_run": 16, "regular_weeks": list(range(3, 19))})
+    # a count with no week list cannot prove the gap is week 1, so it stays short (an older extract)
+    assert C.weekly_shortfall({"regular_weeks_run": 17})
+
+
+def test_a4_counts_a_seed_week_season_and_says_so():
+    obs = observed()
+    obs["trades"]["by_season"][2026] = trade_entry(regular_weeks_run=17, regular_weeks=range(2, 19))
+    g = _gate(C.compare_decisions(obs, targets()), "A4.in_season")
+    assert g.verdict == C.PASS                                   # 13/13/13, all in band
+    assert "seed week" in g.detail and "2026" in g.detail        # never a silent count
+
+
+def test_one_seed_week_season_is_still_one_of_three():
+    obs = observed()
+    obs["trades"]["by_season"] = {2026: trade_entry(regular_weeks_run=17, regular_weeks=range(2, 19))}
+    obs["trades"]["in_season"] = 13
+    g = _gate(C.compare_decisions(obs, targets()), "A4.in_season")
+    assert g.verdict == C.INCOMPLETE and g.observed == "13 (1 of 3 seasons)"
+
+
+def test_a_season_missing_another_week_does_not_count():
+    obs = observed()
+    obs["trades"]["by_season"][2026] = trade_entry(
+        regular_weeks_run=17, regular_weeks=[1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15, 16, 17, 18])
+    g = _gate(C.compare_decisions(obs, targets()), "A4.in_season")
+    assert g.verdict == C.INCOMPLETE                              # 2024 and 2025 only
+    assert "2026 (17 of 18 REGULAR_WEEK runs)" in g.detail
+
+
 # ------------------------------------------------------------------ the three-season rule (F1)
 
 def test_one_season_is_not_the_gate():
@@ -630,6 +673,10 @@ class FakeCursor:
                 self._rows = [(season, WEEKS[season]) for season in self._seasons(p) if WEEKS.get(season)]
             else:
                 self._rows = [(WEEKS.get(p[0], 0),)]
+        elif "SELECT DISTINCT season, week FROM league_office_runs" in s:
+            # A4's seed-week rule reads which weeks ran; the fake's WEEKS is a count, so it ran weeks 1..n
+            self._rows = [(season, w) for season in self._seasons(p)
+                          for w in range(1, int(WEEKS.get(season) or 0) + 1)]
         elif "WITH signed_seasons AS" in s:
             self._rows = self._ended_career_rows(p, career="ps.years_of_experience" in s)
         elif "FROM information_schema.columns" in s:

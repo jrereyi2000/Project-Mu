@@ -72,6 +72,7 @@ SEASONS_DIR = os.path.join(ROOT, "data", "tuning", "seasons")
 MIN_COHORT = D.MIN_COHORT                 # a group below this reports nothing rather than a misleading gate
 TRADE_STATUSES = ("APPROVED", "EXECUTED")  # a proposal that became a deal
 REGULAR_WEEKS = 18                        # the in-season window is Week 1 - the last game of the season
+SEED_WEEK = 1                             # the week a tuning database is created at; the walk cannot plan it
 WINDOW_SEASONS = 3                        # §1/§7 decision 4: a season's count is judged on a 3-season mean
 MIN_SEASON_GAMES = 256                    # 32 x 17 / 2 = 272 regular games; 256 proves the season was played
 MIN_MOVEMENT_PLAYERS = 300                # A5: below this an eligibility cohort is noise (the real one is ~780)
@@ -461,10 +462,12 @@ def read_season_summary(cur, season):
 
 
 def read_season_facts(cur, seasons):
-    """{season: {"completed_games", "regular_weeks_run"}} for the seasons asked for.
+    """{season: {"completed_games", "regular_weeks_run", "regular_weeks"}} for the seasons asked for.
 
     A season is *simulated* when it has MIN_SEASON_GAMES completed games; the weekly engine has run a season
     when it has REGULAR_WEEKS DISTINCT REGULAR_WEEK runs with status WRITTEN (PLANNED is only the pre-write row).
+    `regular_weeks` is which weeks those rows name, because "17 of 18" is a complete season when the one it
+    lacks is the seed week and a shortfall when it is any other (`weekly_shortfall`).
     """
     seasons = sorted(set(seasons))
     if not seasons:
@@ -474,8 +477,37 @@ def read_season_facts(cur, seasons):
     weeks = dict(_fetch(cur, "SELECT season, count(DISTINCT week) FROM league_office_runs "
                              "WHERE stage = 'REGULAR_WEEK' AND status = 'WRITTEN' "
                              "AND season = ANY(%s) GROUP BY 1", (seasons,)))
+    week_rows = _fetch(cur, "SELECT DISTINCT season, week FROM league_office_runs "
+                            "WHERE stage = 'REGULAR_WEEK' AND status = 'WRITTEN' "
+                            "AND season = ANY(%s)", (seasons,))
+    by_season = {}
+    for s, w in week_rows:
+        if w is not None:
+            by_season.setdefault(int(s), []).append(int(w))
     return {s: {"completed_games": int(games.get(s) or 0),
-                "regular_weeks_run": int(weeks.get(s) or 0)} for s in seasons}
+                "regular_weeks_run": int(weeks.get(s) or 0),
+                "regular_weeks": sorted(by_season.get(s) or [])} for s in seasons}
+
+
+def weekly_shortfall(entry):
+    """None when a season's weekly league office ran the whole season it could run, else a short description.
+
+    REGULAR_WEEKS weeks is a full season. **One short is the seed week**: a tuning database is created at the
+    week its clone is at and that week is never planned — the `--auto-init` load that seeds the database runs
+    before the neutral progression bootstrap the league office needs, and a repeat ingest of the same week is a
+    no-op (TUNING_LEAGUE.md §6a, "Week 1 is not planned"). A season whose weeks are exactly SEED_WEEK+1..REGULAR_WEEKS
+    is therefore complete in the only sense the walk can make it, and A4 counts it (JR, 2026-12-01, on p5loop3's
+    2026 season: 17 of 18, weeks 2-18). Two short, or one short with any other week missing, is a week the office
+    should have written and stays a shortfall.
+    """
+    run = int(entry.get("regular_weeks_run") or 0)
+    weeks = entry.get("regular_weeks")
+    if run >= REGULAR_WEEKS:
+        return None
+    if (run == REGULAR_WEEKS - 1 and weeks is not None
+            and sorted(int(w) for w in weeks) == list(range(SEED_WEEK + 1, REGULAR_WEEKS + 1))):
+        return None
+    return f"{run} of {REGULAR_WEEKS} REGULAR_WEEK runs"
 
 
 def read_hiring_cycle(cur, seasons):
@@ -1057,13 +1089,16 @@ def compare_decisions(observed, targets):
     tr = observed["trades"]
     ttr = (targets.get("trades") or {}).get("in_season") or {}
     weeks = (observed.get("data") or {}).get("regular_weeks_run", 0)
-    trade_series, no_weekly = {}, []
+    trade_series, no_weekly, seed_week = {}, [], []
     for s, entry in (tr.get("by_season") or {}).items():
         if entry.get("completed_games", 0) < MIN_SEASON_GAMES:
             continue
-        if entry.get("regular_weeks_run", 0) < REGULAR_WEEKS:
-            no_weekly.append(s)
+        short = weekly_shortfall(entry)
+        if short:
+            no_weekly.append(f"{s} ({short})")
             continue
+        if int(entry.get("regular_weeks_run") or 0) < REGULAR_WEEKS:
+            seed_week.append(s)                 # weeks 2..18: the seed week is the only one missing
         trade_series[s] = entry.get("in_season", 0)
     if not trade_series:
         detail = (f"the weekly league office ran {weeks} of {REGULAR_WEEKS} regular-season weeks, so the "
@@ -1073,14 +1108,18 @@ def compare_decisions(observed, targets):
                           f"{A4_SEASON_LO}–{A4_SEASON_HI} each season; mean {ttr.get('lo')}–{ttr.get('hi')}",
                           NOT_MEASURED, detail))
     else:
-        missing_weekly = (f"seasons without {REGULAR_WEEKS} REGULAR_WEEK runs: "
-                          + ", ".join(str(s) for s in sorted(no_weekly))) if no_weekly else ""
+        notes = []
+        if no_weekly:
+            notes.append("seasons short of a planned regular season: " + ", ".join(no_weekly))
+        if seed_week:
+            notes.append(f"counted with {REGULAR_WEEKS - 1} of {REGULAR_WEEKS} weeks, week {SEED_WEEK} being the "
+                         f"seed week the walk cannot plan: {', '.join(str(s) for s in sorted(seed_week))}")
         gates.append(_three_season_gate(
             "A4.in_season", "In-season trades (Week 1 → season end)", trade_series,
             (A4_SEASON_LO, A4_SEASON_HI), (ttr.get("lo"), ttr.get("hi")),
             f"{A4_SEASON_LO}–{A4_SEASON_HI} each season; mean {ttr.get('lo')}–{ttr.get('hi')}",
             missing_detail="the weekly league office has not run a full regular season",
-            note=missing_weekly))
+            note="; ".join(notes)))
     toff = (targets.get("trades") or {}).get("offseason") or {}
     gates.append(Gate("A4.offseason", "Offseason trades (reference)", tr["offseason"],
                       f"{toff.get('lo')}–{toff.get('hi')}", REPORT_ONLY,
