@@ -1826,6 +1826,14 @@ ARRIVAL_STAGE_PHASES = {
 # 2027 season and before the 2028 regular season, and it must name the season `load_save` writes to
 # `player_seasons` (the calendar year), or M-3188 M3 would read every preseason arrival as backlog (H3).
 ARRIVAL_NEW_YEAR_STAGES = ("PRESEASON", "CUTDOWN")
+# Both new-year stages sit in the `preseason` lifecycle phase, so the cutoff's `sequence` alone decides which is
+# earlier. `league_office.league_week` numbers them CUTDOWN 31 / PRESEASON 32 (`STAGE_WEEKS`, a stored contract that
+# `league_office_runs.week` and other code depend on), which is NOT chronological: Madden plays PRESEASON before
+# `PRESEASON_CUTDOWN_WEEK` and CUTDOWN from it (`league_office.stage_and_wave`). The hook therefore orders the two
+# stages itself, so a save that goes PRESEASON then CUTDOWN produces a rising cutoff and a CUTDOWN cutoff never reads
+# the earlier PRESEASON binding as `future/binding_after_cutoff` (M-3230 N2). Rows already written with the old
+# numbers stay readable: a PRESEASON binding (32) is not after a CUTDOWN cutoff (32).
+ARRIVAL_NEW_YEAR_SEQUENCES = {"PRESEASON": 31, "CUTDOWN": 32}
 ARRIVALS_ENABLED_VALUES = ("1", "true", "on", "yes")
 ARRIVALS_CONNECT_TIMEOUT = 5      # seconds: a missing database must never stall an ingest (M-3188 LOW 5)
 
@@ -1841,20 +1849,23 @@ def arrivals_enabled():
 def arrival_cutoff(snapshot, season, log_fn=log):
     """The lifecycle cutoff for this ingest's snapshot: league_office_stage's season/week as {season, phase, sequence}.
 
-    `sequence` is the league office's week number for the stage (0 when it has none). When the stage cannot be read
-    the cutoff falls back to the caller's season at regular_season week `season.week_index` (0 when absent), so a
-    save with no recognised stage still allocates its arrivals instead of deferring them. None only when there is no
-    season to build a cutoff from. PRESEASON and CUTDOWN take the snapshot's calendar year (the new season,
-    ARRIVAL_NEW_YEAR_STAGES)."""
+    `sequence` is the league office's week number for the stage (0 when it has none), except PRESEASON and CUTDOWN,
+    which take the hook's own chronological order (ARRIVAL_NEW_YEAR_SEQUENCES: PRESEASON before CUTDOWN, M-3230 N2).
+    When the stage cannot be read the cutoff falls back to the caller's season at regular_season week
+    `season.week_index` (0 when absent), so a save with no recognised stage still allocates its arrivals instead of
+    deferring them. None only when there is no season to build a cutoff from. PRESEASON and CUTDOWN take the
+    snapshot's calendar year (the new season, ARRIVAL_NEW_YEAR_STAGES)."""
     info = league_office_stage(snapshot, log_fn=log_fn)
     if info is not None and info.get("season") is not None:
+        stage = info.get("stage")
         cutoff_season = int(info["season"])
-        if info.get("stage") in ARRIVAL_NEW_YEAR_STAGES:
+        if stage in ARRIVAL_NEW_YEAR_STAGES:
             year = (snapshot.get("season") or {}).get("calendar_year")
             cutoff_season = int(year) if isinstance(year, int) else cutoff_season + 1
+        sequence = ARRIVAL_NEW_YEAR_SEQUENCES.get(stage, info.get("week"))
         return {"season": cutoff_season,
-                "phase": ARRIVAL_STAGE_PHASES.get(info.get("stage"), "regular_season"),
-                "sequence": int(info.get("week") or 0)}
+                "phase": ARRIVAL_STAGE_PHASES.get(stage, "regular_season"),
+                "sequence": int(sequence or 0)}
     if season is None:
         return None
     week = (snapshot.get("season") or {}).get("week_index")
@@ -1862,23 +1873,45 @@ def arrival_cutoff(snapshot, season, log_fn=log):
             "sequence": int(week) if isinstance(week, int) and week >= 0 else 0}
 
 
-def _arrivals_precheck(cur, universe_id, pgid_ns, pgids):
-    """(anchored, unbound_count) in ONE statement: is a starting roster on record, and how many snapshot pgids are new.
+def _arrivals_precheck(cur, universe_id, pgid_ns, pgids, cutoff_season):
+    """(anchored, new_count) in ONE statement: is a starting roster on record, and how many snapshot pgids are new.
 
     Anchored means the universe holds at least one player person, which only an applied (or creator-hooked)
     starting-roster classification produces; a staff-only universe has none and the hook leaves it alone
-    (M-3188 H2, `no_anchor_roster`). `unbound_count` is the plan R5 measurement's query (M-3188 M1): snapshot
-    pgids with no open `save-pgid` binding, so a no-op ingest returns before `export_state` and the full manifest."""
+    (M-3188 H2, `no_anchor_roster`). `new_count` is the plan R5 measurement's query (M-3188 M1): snapshot pgids
+    with no open `save-pgid` binding, so a no-op ingest returns before `export_state` and the full manifest.
+
+    A pgid that is unbound only because it is **backlog** is not new (M-3230 N3): one whose `player_seasons` history
+    starts before `cutoff_season` is left `pending/arrival_before_cutoff` for the reviewed path by
+    `lifecycle.validate_inventory`, so it stays unbound for as long as nobody reviews it. Counting it here made
+    every later ingest re-run the full `export_state` pass (~18 s on p5_shadow) and never take the fast path. The
+    exclusion is only this cheap test: `_arrival_first_seasons` + `validate_inventory` remain the authority on what
+    is backlog, and a first season that is not before the cutoff season (including the cutoff season itself) counts,
+    so a genuinely new arrival is never suppressed."""
     cur.execute('''SELECT EXISTS (SELECT 1 FROM persona_lifecycle_people WHERE universe_id = %s AND role = 'player'),
                           (SELECT count(*) FROM unnest(%s::text[]) AS s(pgid)
                            WHERE NOT EXISTS (SELECT 1 FROM persona_lifecycle_bindings b
                                              WHERE b.universe_id = %s AND b.role = 'player' AND b.namespace = %s
-                                               AND b.external_id = s.pgid AND b.valid_to IS NULL))''',
-                (universe_id, [str(int(p)) for p in pgids], universe_id, pgid_ns))
+                                               AND b.external_id = s.pgid AND b.valid_to IS NULL)
+                             AND s.pgid NOT IN (SELECT p.madden_pgid::text FROM players p
+                                                JOIN player_seasons ps ON ps.player_id = p.id
+                                                WHERE p.madden_pgid IS NOT NULL AND ps.season < %s))''',
+                (universe_id, [str(int(p)) for p in pgids], universe_id, pgid_ns, int(cutoff_season)))
     row = cur.fetchone()
     if not row:
         return False, 0
     return bool(row[0]), int(row[1])
+
+
+def _arrivals_anchored(cur, universe_id):
+    """The H2 anchored-roster gate on its own: True when the universe holds at least one player person.
+
+    Used only when the combined pre-check cannot run (M-3230 N3), so the optimisation's failure never drops the
+    safety gate it carries."""
+    cur.execute('''SELECT EXISTS (SELECT 1 FROM persona_lifecycle_people
+                                  WHERE universe_id = %s AND role = 'player')''', (universe_id,))
+    row = cur.fetchone()
+    return bool(row[0]) if row else False
 
 
 def _arrival_first_seasons(cur, pgids):
@@ -1936,9 +1969,12 @@ def bootstrap_new_people(dsn, snapshot, *, season, cutoff=None, log_fn=log):
     - **An anchored roster.** A universe with no player person at all is staff-only (never ingested from a save or
       creator-hooked), so the hook returns `no_anchor_roster` instead of labelling a whole franchise `arrival:<year>`
       (H2).
-    - **Something new.** One SQL pre-check (`_arrivals_precheck`) counts the snapshot's pgids with no open
-      `save-pgid` binding; when there are none the hook returns before `export_state` and `plan_lifecycle`, so a
-      no-op ingest costs one query (plan R5, M1).
+    - **Something new.** One SQL pre-check (`_arrivals_precheck`) counts the snapshot's pgids that have no open
+      `save-pgid` binding **and** no `player_seasons` history before the cutoff season (a backlog pgid is unbound
+      by design and is left to the reviewed path, M-3230 N3); when there are none the hook returns before
+      `export_state` and `plan_lifecycle`, so a no-op ingest costs one query (plan R5, M1). A pre-check that cannot
+      run (a database without `players`/`player_seasons`) falls back to the full path and keeps the anchored-roster
+      gate through its own statement, never a silent skip.
 
     Plan R2 (M3) is enforced through `first_seasons`: an arrival whose `player_seasons` history starts before the
     cutoff season is left pending (`arrival_before_cutoff`) for the reviewed back-allocation, never keyed to the
@@ -1971,13 +2007,23 @@ def bootstrap_new_people(dsn, snapshot, *, season, cutoff=None, log_fn=log):
             if cutoff is None:
                 return {"applied": False, "reason": "no_cutoff"}
             # H2 + M1 in one statement: no anchor roster, or nothing new, is a quiet early return.
-            anchored, unbound = _arrivals_precheck(cur, universe["universe_id"], L.pgid_namespace(universe), pgids)
+            try:
+                anchored, new = _arrivals_precheck(cur, universe["universe_id"], L.pgid_namespace(universe), pgids,
+                                                   cutoff["season"])
+            except Exception as e:      # noqa: BLE001 - a pre-check that cannot run must not suppress the work
+                # The pre-check is only a cheap "is there anything to do" test (M-3230 N3). It reads
+                # players/player_seasons, which a database without them (personality only) cannot answer: run the
+                # full path then, because a failed check is not evidence that nothing is new. The anchored-roster
+                # gate keeps its own statement so H2 is never lost to the optimisation's failure.
+                conn.rollback()         # a failed statement leaves the transaction unusable
+                log_fn(f"Personality: the arrival pre-check could not run ({e}); running the full pass.")
+                anchored, new = _arrivals_anchored(cur, universe["universe_id"]), 1
             if not anchored:
                 conn.rollback()
                 log_fn("Personality: arrival identities skipped, the universe has no anchored starting roster "
                        "(no player person on record).")
                 return {"applied": False, "reason": "no_anchor_roster"}
-            if not unbound:
+            if not new:
                 conn.rollback()
                 return {"applied": False, "initialised": 0, "reason": "no_new_pgids"}
             first_seasons = _arrival_first_seasons(cur, pgids)
