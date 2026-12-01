@@ -1727,3 +1727,15 @@ class BackRecoveryStepStateTests(Harness):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_the_post_event_live_event_page_counts_as_a_hub_screen():
+    """M-3297 NEW-HIGH-1: the page a clear lands on is where the load check must run.
+
+    `LIVE_EVENT_PAGE_ENDED` is the ended LIVE EVENT tab (the `OHRS` board). A stepped run that
+    lands on it while `pending_continue_verify` is set used to defer `_verify_loaded` to the next
+    hub screen; it is a hub screen, and the vision bench grades it as one.
+    """
+    from tools.madden_pilot import vision_bench
+    assert "LIVE_EVENT_PAGE_ENDED" in step_advance.HUB_SCREENS
+    assert vision_bench.KIND_BY_SCREEN["LIVE_EVENT_PAGE_ENDED"] == "hub"

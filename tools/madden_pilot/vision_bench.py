@@ -63,6 +63,7 @@ KIND_BY_SCREEN: dict[str, str] = {
     "HUB_BYE": "hub",
     "HUB_WEEKLY_DRAFT_CARD": "hub",
     "LIVE_EVENT_FRENZY": "hub",
+    "LIVE_EVENT_PAGE_ENDED": "hub",
     "LIVE_EVENT_FRENZY_MODAL": "dialog",
     "DELETE_CONFIRM": "dialog",
     "EXIT_MADDEN": "dialog",
