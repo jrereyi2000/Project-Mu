@@ -25,7 +25,7 @@
 // stays in its table unreferenced (no dead money is charged), cap totals (TEAM_SALARY, SalCapCapRoom, ...) are not
 // recomputed, and a depth-chart position can end up short or empty until the depth chart is reordered. History,
 // stats, awards, draft picks and Pro Bowl rosters keep their references, as they do for real free agents.
-import { arraySlots, decodeRef, NO_REF, packedRefs, packRefs, withoutRefs } from './lib.mjs';
+import { arraySlots, decodeRef, NO_REF, packedRefs, packRefs, playerRowsByPgid, withoutRefs } from './lib.mjs';
 
 export const FREE_AGENT_TEAM = 32;
 export const TEAM_LISTS = [
@@ -113,10 +113,8 @@ export async function planRelease(franchise, pgids, { exclude = new Set() } = {}
   const teams = teamTable.records.filter(t => !t.isEmpty && t.TeamIndex < FREE_AGENT_TEAM);
   const teamByIndex = new Map(teams.map(t => [t.TeamIndex, t]));
 
-  const rowsByPgid = new Map();
-  playerTable.records.forEach((r, row) => {
-    if (!r.isEmpty) rowsByPgid.set(r.PresentationId, [...(rowsByPgid.get(r.PresentationId) ?? []), row]);
-  });
+  // A Deleted row Madden kept is never the player a release means; a pgid with two live rows is still refused below.
+  const rowsByPgid = playerRowsByPgid(playerTable);
   const { lists, locked } = await playerLists(tables, teams);
   const freeAgents = await readArray(tables, league?.records[0]?.FreeAgents, 'League.FreeAgents');
   if (!freeAgents) errors.push('no League.FreeAgents list');

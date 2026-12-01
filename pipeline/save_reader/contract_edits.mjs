@@ -8,7 +8,7 @@
 // player's). Practice-squad players, free agents and draft prospects have none, so a contract edit on them is refused:
 // giving one a record is a reference change, done by a Roster signing (sign.mjs, which fills a free or empty
 // PlayerContract row, P1-08), not by an in-place edit.
-import { decodeRef, fieldMeta, fieldValueError } from './lib.mjs';
+import { decodeRef, fieldMeta, fieldValueError, livePlayerRecord, playerRowsByPgid } from './lib.mjs';
 
 const CONTRACT_TABLE = 'PlayerContract';
 
@@ -31,14 +31,20 @@ export async function planContractEdits(franchise, playerTable, edits) {
   const errors = [];
   if (!contractEdits.length) return { targets, errors };
 
-  const players = playerTable.records.filter(r => !r.isEmpty);
-  const holders = new Map();         // contract reference bits -> how many players point at it
-  for (const r of players) if (decodeRef(r.Contract)) holders.set(r.Contract, (holders.get(r.Contract) ?? 0) + 1);
+  // A Deleted row Madden kept is not a player holding a contract (lib.mjs deletedRecord): counting it would make a
+  // live player's deal look shared, and matching it would hide the live player behind two "hits".
+  const byPgid = playerRowsByPgid(playerTable);
+  const holders = new Map();         // contract reference bits -> how many live players point at it
+  for (const rows of byPgid.values()) {
+    for (const row of rows) {
+      const contract = playerTable.records[row].Contract;
+      if (decodeRef(contract)) holders.set(contract, (holders.get(contract) ?? 0) + 1);
+    }
+  }
 
   for (const edit of contractEdits) {
-    const hits = players.filter(r => r.PresentationId === edit.pgid);
-    if (hits.length !== 1) continue;          // planEdits already reports it
-    const player = hits[0];
+    const player = livePlayerRecord(playerTable, byPgid, edit.pgid);
+    if (!player) continue;          // planEdits already reports it (no live row, or two of them)
     const record = await contractRecordOf(franchise, player);
     if (!record) {
       errors.push(`pgid ${edit.pgid}: no ${CONTRACT_TABLE} record (status ${player.ContractStatus})`);

@@ -11,6 +11,8 @@ import { decodeRef } from '../lib.mjs';
 import { readDraftTables } from '../draft_tables.mjs';
 import { readSave } from '../pc_save_reader.mjs';
 import { moveConflicts, writeSave } from '../save_writer.mjs';
+import { leagueContext, moveTables } from '../sign.mjs';
+import { planListChanges } from '../list_change.mjs';
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const savePath = process.env.MU_SAMPLE_SAVE || join(repoRoot, 'CAREER-GIANTS-AUTOSAVE');
@@ -499,3 +501,114 @@ test('a 200-move write (timed)', { skip, timeout: 600_000 }, async t => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// M-3252: a Player row Madden removed but keeps in the table (`ContractStatus` "Deleted") can share its
+// PresentationId with a later player. `deletedRecord` (lib.mjs) says the live row is the one a write means, so every
+// pgid lookup must skip the Deleted row. CAREER-GIANTS-AUTOSAVE holds Deleted rows at 4, 7, 46, ... and ACHANE at row
+// 6 (team 11), so a copy with row 4 or 7 re-pointed at 22692 is the colliding shape CAREER-TUNE-P5LOOP3 held.
+const ACHANE_ROW = 6;
+
+// A copy of the sample save with `fromRow`'s PresentationId set to ACHANE's.
+async function twinSave(dir, name, fromRow) {
+  const path = join(dir, name);
+  copyFileSync(savePath, path);
+  const f = await Franchise.create(path, { autoParse: true, saveOnChange: false });
+  const t = f.getTableByName('Player');
+  await t.readRecords();
+  t.records[fromRow].PresentationId = ACHANE;
+  await f.save(path);
+  return path;
+}
+
+// The live (non-Deleted) Player row for a pgid in a written save, plus the open franchise for a contract read.
+async function liveRowOf(path, pgid) {
+  const f = await Franchise.create(path, { autoParse: true, saveOnChange: false });
+  const t = f.getTableByName('Player');
+  await t.readRecords();
+  const live = t.records.map((record, row) => ({ row, record }))
+    .filter(({ record }) => !record.isEmpty && record.PresentationId === pgid && record.ContractStatus !== 'Deleted');
+  assert.equal(live.length, 1, `one live row for pgid ${pgid}`);
+  return { f, ...live[0] };
+}
+
+test('a Deleted row sharing the pgid is not the row written, read back, contracted or released',
+  { skip, timeout: 600_000 }, async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mu-write-deleted-'));
+    try {
+      const before = await twinSave(dir, 'before.save', 4);   // the Deleted row sits BELOW the live row 6
+
+      // HIGH-1: the read-back compares the live row, not the Deleted row a `find` returns first.
+      const edited = join(dir, 'CAREER-EDITED');
+      const report = await writeSave(before, { players: [{ pgid: ACHANE, set: { ConfidenceRating: 77 } }] }, edited);
+      assert.equal(report.verified, true);
+      const live = await liveRowOf(edited, ACHANE);
+      assert.equal(live.row, ACHANE_ROW);
+      assert.equal(live.record.ConfidenceRating, 77);
+
+      // HIGH-2: the contract edit lands on the live player's PlayerContract instead of being silently skipped.
+      const contracted = join(dir, 'CAREER-CONTRACTED');
+      const c = await writeSave(before, { players: [{ pgid: ACHANE, contract: { Length: 7 } }] }, contracted);
+      assert.equal(c.contracts, 1);
+      const cl = await liveRowOf(contracted, ACHANE);
+      const ref = decodeRef(cl.record.Contract);
+      const ct = cl.f.getTableById(ref.table);
+      await ct.readRecords();
+      assert.equal(ct.records[ref.row].Length, 7);
+
+      // HIGH-3: the release is not refused with "pgid 22692: 2 players".
+      const released = join(dir, 'CAREER-RELEASED');
+      const r = await writeSave(before, { release: [ACHANE] }, released);
+      assert.equal(r.release.released, 1);
+      const rl = await liveRowOf(released, ACHANE);
+      assert.deepEqual([rl.record.ContractStatus, rl.record.TeamIndex], ['FreeAgent', 32]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+test('leagueContext resolves the live row for sign, trade, lists and depth charts; two live rows still fail',
+  { skip, timeout: 300_000 }, async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mu-write-deleted-'));
+    try {
+      const before = await twinSave(dir, 'before.save', 4);
+      // sign.mjs's leagueContext.playerRow is what trade.mjs, list_change.mjs and depth_chart.mjs all call (HIGH-4).
+      const f = await Franchise.create(before, { autoParse: true, saveOnChange: false });
+      const ctx = await leagueContext(moveTables(f));
+      const hit = ctx.playerRow(ACHANE);
+      assert.equal(hit.error, undefined);
+      assert.deepEqual([hit.row, hit.record.TeamIndex], [ACHANE_ROW, 11]);
+
+      // Through a caller: the same-team list change reaches the list itself instead of stopping at "2 players"
+      // (MIA's practice squad is full, so the capacity error is the only one the plan returns).
+      const planned = await planListChanges(f, [{ pgid: ACHANE, team_index: 11, list: 'PracticeSquad' }]);
+      assert.deepEqual(planned.errors.filter(e => /2 players/.test(e)), [], 'the pgid lookup resolved the live row');
+      assert.match(planned.errors.join('\n'), /MIA PracticeSquad/, 'the plan reached the list itself');
+
+      // The rule is only "ignore Deleted rows": two LIVE rows for one pgid are still refused, never resolved.
+      const twoLive = await twinSave(dir, 'two-live.save', 8);   // row 8 is a live player (pgid 10823)
+      const g = await Franchise.create(twoLive, { autoParse: true, saveOnChange: false });
+      const gctx = await leagueContext(moveTables(g));
+      assert.match(gctx.playerRow(ACHANE).error, /pgid 22692: 2 players/);
+      await assert.rejects(writeSave(twoLive, { release: [ACHANE] }, join(dir, 'CAREER-AMBIGUOUS-RELEASE')),
+        /pgid 22692: 2 players/);
+      await assert.rejects(writeSave(twoLive, { players: [{ pgid: ACHANE, contract: { Length: 2 } }] },
+        join(dir, 'CAREER-AMBIGUOUS-CONTRACT')), /pgid 22692: 2 players/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+test('a Deleted row below the live player does not overwrite his team for a switch',
+  { skip, timeout: 300_000 }, async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mu-write-deleted-'));
+    try {
+      const after = await twinSave(dir, 'after.save', 7);   // the Deleted row sits ABOVE the live row 6
+      // A switch back to the live player's own team is a promotion, not a switch (moveConflicts); the Deleted row's
+      // TeamIndex 32 must not make it look like a move to another team (MED-1).
+      await assert.rejects(writeSave(after,
+        { release: [ACHANE], sign: [{ pgid: ACHANE, team_index: 11, list: 'Roster', contract: { Length: 1, SalaryYear0: 70 }, switch: true }] },
+        join(dir, 'CAREER-SAME-TEAM')), /switch sign is to the current team \(11\)/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });

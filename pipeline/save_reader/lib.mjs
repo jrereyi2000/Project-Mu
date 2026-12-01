@@ -17,6 +17,26 @@ export function deletedRecord(r) {
   try { return r.ContractStatus === 'Deleted'; } catch { return false; }
 }
 
+// Every live player's rows by PresentationId, in row order: the shared map for a pgid lookup. A Deleted row is
+// never the player a write means, so it is left out (and can never make the id look ambiguous), while a pgid with
+// two LIVE rows keeps both so each caller still refuses it ("pgid N: 2 players") instead of picking one.
+export function playerRowsByPgid(table) {
+  const byPgid = new Map();
+  table.records.forEach((r, row) => {
+    if (r.isEmpty || deletedRecord(r)) return;
+    const rows = byPgid.get(r.PresentationId);
+    if (rows) rows.push(row); else byPgid.set(r.PresentationId, [row]);
+  });
+  return byPgid;
+}
+
+// The record of the one live row a pgid names, or null when the table holds none or more than one live row.
+// `byPgid` is playerRowsByPgid's map, built once per save by the caller.
+export function livePlayerRecord(table, byPgid, pgid) {
+  const rows = byPgid.get(pgid) ?? [];
+  return rows.length === 1 ? table.records[rows[0]] : null;
+}
+
 export function decodeRef(bits) {
   if (typeof bits !== 'string' || !/^[01]{32}$/.test(bits) || /^0+$/.test(bits)) return null;
   return { table: parseInt(bits.slice(0, 15), 2), row: parseInt(bits.slice(15), 2) };
