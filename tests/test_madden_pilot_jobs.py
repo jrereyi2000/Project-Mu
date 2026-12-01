@@ -411,6 +411,20 @@ def test_sim_to_week_3_with_coach_progress_repeats(tmp_path, notices):
     assert len(notices) == 1 and "sim-season: ok" in notices[0][0]
 
 
+def test_a_header_year_ocr_slip_agrees_only_with_the_proved_tile():
+    """The hub draws "2027: WEEK 11" and Windows OCR read "2021: WEEK 11" twice in twelve advances
+    of `p5loop3`'s 2027 season (2026-12-01), stopping the run as "refusing to sim the wrong save"
+    with every other field on the header right. Only the measured 7->1 slip, only with the tile the
+    pilot itself proved at CURRENT FRANCHISES, and never across the pair that is two real saves."""
+    head = {"year": 2021, "phase": "WEEK", "week": 11}
+    disk = {"year": 2027, "phase": "WEEK", "week": 11}
+    assert jobs._headers_agree(head, disk, tile="TUNE-P5LOOP3") is True
+    assert jobs._headers_agree(head, disk) is False                       # no tile proof: a stop
+    assert jobs._headers_agree(head, dict(disk, week=12), tile="TUNE-P5LOOP3") is False
+    assert jobs._headers_agree(dict(head, year=2026), disk, tile="TUNE-P5LOOP3") is False
+    assert jobs._year_ocr_slip(2027, 2021) and not jobs._year_ocr_slip(2026, 2027)
+
+
 def test_the_advance_menu_is_forced_when_its_row_ocrs_as_one_word():
     """2026-12-01 (`p5-season-3x`, the 2026 STAFF-week advance): the menu's FORCE ADVANCE row read
     `FORCEAWANCE` on every frame, so `frame.has` was false and the route took READY TO ADVANCE — the

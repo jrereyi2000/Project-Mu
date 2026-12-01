@@ -5341,18 +5341,40 @@ def tile_index(save, folder=None):
 _UNREAD = object()       # "this read was not supplied" for the header arguments below (None = unreadable)
 
 
-def _headers_agree(head, disk):
+def _year_ocr_slip(a, b):
+    """True when two header years differ only by the one digit this game's header OCR confuses.
+
+    The hub draws "2027: WEEK 11" and Windows OCR read "2021: WEEK 11" on two of twelve advances of
+    `p5loop3`'s 2027 season (2026-12-01), which stopped the run as "refusing to sim the wrong save"
+    with everything else on the header right. Only the measured pair counts — the last digit 7 read
+    as 1 — so 2026 against 2027, the pair that really would be two saves at the same week, never
+    agrees here."""
+    sa, sb = str(a or ""), str(b or "")
+    if len(sa) != len(sb) or sa == sb:
+        return False
+    diff = [(x, y) for x, y in zip(sa, sb) if x != y]
+    return len(diff) == 1 and set(diff[0]) == {"1", "7"}
+
+
+def _headers_agree(head, disk, tile=None):
     """True when a hub header and a save's own header describe the same point in the same season.
 
     The `_verify_loaded` rule, in one place: the year must agree when both carry one, and when
     both are a regular-season week so must the week. A non-WEEK phase on either side is left to
     the caller's own read — a postseason hub carries no week, and Madden labels a preseason week
-    "2027. WEEK 1" exactly like a regular-season one, so only the save can tell them apart."""
+    "2027. WEEK 1" exactly like a regular-season one, so only the save can tell them apart.
+
+    `tile` is the tile the pilot proved it loaded (its own border read on CURRENT FRANCHISES, the
+    `loads_franchise` screen). When that names this save, a year that differs only by the measured
+    OCR slip (`_year_ocr_slip`) while the week and phase are identical is OCR's, not a different
+    franchise: the identity was proved at the tile, and the header's year is a second opinion."""
     if not head or not disk:
         return True
     same_week = head.get("phase") == disk.get("phase") == "WEEK" and head.get("week") == disk.get("week")
-    same_year = head.get("year") is None or disk.get("year") is None or head["year"] == disk["year"]
-    return bool(same_year and (same_week or head.get("phase") != "WEEK" or disk.get("phase") != "WEEK"))
+    if head.get("year") is not None and disk.get("year") is not None and head["year"] != disk["year"]:
+        if not (tile and same_week and _year_ocr_slip(head["year"], disk["year"])):
+            return False
+    return bool(same_week or head.get("phase") != "WEEK" or disk.get("phase") != "WEEK")
 
 
 def _verify_loaded(pilot, save, folder, head=_UNREAD, disk=_UNREAD, doing="sim"):
@@ -5376,7 +5398,10 @@ def _verify_loaded(pilot, save, folder, head=_UNREAD, disk=_UNREAD, doing="sim")
     if disk is _UNREAD:
         disk = _save_header(_latest_save(Path(folder) / save,
                                          Path(folder) / f"{save}-AUTOSAVE")) if folder else None
-    if _headers_agree(head, disk):
+    proved = norm(pilot.loaded_franchise or "")
+    tile = tile_name(save)
+    named = norm(tile) in (proved, norm(f"{tile}-AUTOSAVE")) and bool(proved)
+    if _headers_agree(head, disk, tile=named):
         return None
     pilot.stop(f"the loaded franchise is {head.get('year')} {head.get('phase')} "
                f"{head.get('week') if head.get('phase') == 'WEEK' else ''}, but {save} holds "
