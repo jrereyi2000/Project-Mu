@@ -183,7 +183,7 @@ def test_full_annual_receipt_preserves_position_injury_band_and_summary(career,m
 @pytest.mark.integration
 def test_weekly_progression_cannot_skip_offseason_reconciliation(career):
     _,cur,_,_=career
-    with pytest.raises(state.ProgressionStateError,match="reconcile offseason"):
+    with pytest.raises(state.ProgressionStateError,match=r"player 1 \(pgid 101\).*reconcile the 2034->2035 offseason"):
         cp.prepare_player(cur,player_id=1,pgid=101,earned_season=2035,application_season=2035,
             as_of_week=4,source_fingerprint="future",player_games=[],team_games=[],position="WR")
 

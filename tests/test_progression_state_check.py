@@ -273,7 +273,8 @@ def test_a_second_schemas_players_columns_are_not_read_through_search_path():
     """
     conn, cur, names = _scratch_schemas("id INT PRIMARY KEY, madden_pgid INT, player_name TEXT")
     try:
-        cur.execute("INSERT INTO progression_player_state (player_id, application_season) VALUES (1, 2027)")
+        cur.execute(f"CREATE TABLE {names[0]}.player_seasons (player_id INT, season INT, age INT, position TEXT, overall_rating INT)")
+        cur.execute("INSERT INTO players VALUES (1)"); cur.execute("INSERT INTO progression_player_state (player_id, application_season, base_ratings, band, source_fingerprint) VALUES (1, 2027, '{}', '{}', 'x')")
         stale = cp.stale_states(cur, {1: {}}, 2028)
         assert [(row["player_id"], row["pgid"], row["name"]) for row in stale] == [(1, None, None)]
         assert len(check._rows(cur, 2028)[0]) == 1
@@ -286,7 +287,7 @@ def test_the_fallback_season_query_runs_after_the_first_one_fails():
     """M-3292 LOW-3: the failed statement aborted the transaction, so the fallback always raised too."""
     conn, cur, names = _scratch_schemas()
     try:
-        cur.execute("INSERT INTO progression_player_state (player_id, application_season) VALUES (1, 2027)")
+        cur.execute("INSERT INTO players VALUES (1)"); cur.execute("INSERT INTO progression_player_state (player_id, application_season, base_ratings, band, source_fingerprint) VALUES (1, 2027, '{}', '{}', 'x')")
         assert check._authoritative_season(cur, None) == 2028      # max(state) + 1, with no player_seasons
     finally:
         _drop_schemas(conn, cur, names)
