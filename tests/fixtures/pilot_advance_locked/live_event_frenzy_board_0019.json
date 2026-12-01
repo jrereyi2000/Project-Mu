@@ -1,0 +1,1503 @@
+{
+ "step": 19,
+ "screen": "LIVE_EVENT_FRENZY",
+ "png": null,
+ "lines": [
+  "z",
+  "LIVE-EVENT",
+  "ALL",
+  "[CTRL",
+  "GAMEDAY",
+  "WEEKLY HUB",
+  "MANAGEROSTER COACH CENTRAL LEAGUE",
+  "OVERVIEW PLAYERDNA",
+  "PUKA",
+  "OPTIONS",
+  "RATINGS",
+  "SEASON HEALTH",
+  "AGE: 28",
+  "o",
+  "WI: 2161B",
+  "221",
+  "P.NACUA",
+  "980VR I WR",
+  "I SLOT",
+  "T.KELCE",
+  "91 OVR",
+  "POSSESSION",
+  "BRUNCH",
+  "91 OVR",
+  "ss",
+  "RUN SUPPORT",
+  "{DOTSON",
+  "90 OVR",
+  "POWER",
+  "D.GOEDERT",
+  "90 OVR",
+  "TE I VERTICAL THREAT",
+  "r. DINCNQ",
+  "ligi]",
+  "NACIJA",
+  "SUPERSTAR X-FACTOR",
+  "SALARY OVERVIEW",
+  "DESIRED YEARS",
+  "4",
+  "DESIRED",
+  "86.3M",
+  "PLAYER STATUS",
+  "FOCUS: Love Of The Game",
+  "[C] D. CANALES",
+  "11",
+  "INTEREST",
+  "PATIENCE",
+  "DESIRED SIGNING BONUS",
+  "$64.1M",
+  "NEGOTIATE CONTRACT",
+  "2027 TEAM CAP",
+  "SALARIES",
+  "MINDSET: Looking for the next opportunity.",
+  "CAP",
+  "ROOKIE RESERVE",
+  "$18.3M",
+  "CAP SPACE",
+  "\u2022 05.9M",
+  "CAP HOLO",
+  "PLAYER CAP HIT",
+  "\u2022 84.8M",
+  "TOTALCAP",
+  "News Center",
+  "PLAYERCARD",
+  "BREAKING NEWS!",
+  "Brock Bowers will stay with the Raiders for 3 years on a deal signed today",
+  "BACK",
+  "FREE AGENT FRENZY",
+  "IO HRS",
+  "ESC",
+  "ADVANCE HOUR",
+  "REMAINING",
+  "PROFILE UNAVAILABLE"
+ ],
+ "words": [
+  {
+   "text": "z",
+   "box": [
+    92,
+    28,
+    12,
+    15
+   ],
+   "line": 0
+  },
+  {
+   "text": "LIVE-EVENT",
+   "box": [
+    138,
+    26,
+    93,
+    19
+   ],
+   "line": 1
+  },
+  {
+   "text": "ALL",
+   "box": [
+    160,
+    112,
+    26,
+    21
+   ],
+   "line": 2
+  },
+  {
+   "text": "[CTRL",
+   "box": [
+    117,
+    118,
+    25,
+    9
+   ],
+   "line": 3
+  },
+  {
+   "text": "GAMEDAY",
+   "box": [
+    264,
+    25,
+    75,
+    20
+   ],
+   "line": 4
+  },
+  {
+   "text": "WEEKLY",
+   "box": [
+    376,
+    25,
+    60,
+    20
+   ],
+   "line": 5
+  },
+  {
+   "text": "HUB",
+   "box": [
+    440,
+    25,
+    30,
+    20
+   ],
+   "line": 5
+  },
+  {
+   "text": "MANAGEROSTER",
+   "box": [
+    513,
+    25,
+    129,
+    20
+   ],
+   "line": 6
+  },
+  {
+   "text": "COACH",
+   "box": [
+    685,
+    25,
+    51,
+    20
+   ],
+   "line": 6
+  },
+  {
+   "text": "CENTRAL",
+   "box": [
+    741,
+    25,
+    69,
+    20
+   ],
+   "line": 6
+  },
+  {
+   "text": "LEAGUE",
+   "box": [
+    849,
+    25,
+    57,
+    20
+   ],
+   "line": 6
+  },
+  {
+   "text": "OVERVIEW",
+   "box": [
+    704,
+    112,
+    88,
+    20
+   ],
+   "line": 7
+  },
+  {
+   "text": "PLAYERDNA",
+   "box": [
+    825,
+    111,
+    91,
+    21
+   ],
+   "line": 7
+  },
+  {
+   "text": "PUKA",
+   "box": [
+    814,
+    179,
+    79,
+    16
+   ],
+   "line": 8
+  },
+  {
+   "text": "OPTIONS",
+   "box": [
+    944,
+    25,
+    66,
+    20
+   ],
+   "line": 9
+  },
+  {
+   "text": "RATINGS",
+   "box": [
+    955,
+    111,
+    67,
+    21
+   ],
+   "line": 10
+  },
+  {
+   "text": "SEASON",
+   "box": [
+    1064,
+    111,
+    59,
+    21
+   ],
+   "line": 11
+  },
+  {
+   "text": "HEALTH",
+   "box": [
+    1128,
+    111,
+    56,
+    21
+   ],
+   "line": 11
+  },
+  {
+   "text": "AGE:",
+   "box": [
+    1124,
+    285,
+    34,
+    21
+   ],
+   "line": 12
+  },
+  {
+   "text": "28",
+   "box": [
+    1163,
+    285,
+    20,
+    21
+   ],
+   "line": 12
+  },
+  {
+   "text": "o",
+   "box": [
+    1360,
+    25,
+    9,
+    20
+   ],
+   "line": 13
+  },
+  {
+   "text": "WI:",
+   "box": [
+    1312,
+    285,
+    31,
+    21
+   ],
+   "line": 14
+  },
+  {
+   "text": "2161B",
+   "box": [
+    1348,
+    285,
+    43,
+    21
+   ],
+   "line": 14
+  },
+  {
+   "text": "221",
+   "box": [
+    1439,
+    25,
+    25,
+    20
+   ],
+   "line": 15
+  },
+  {
+   "text": "P.NACUA",
+   "box": [
+    229,
+    213,
+    84,
+    25
+   ],
+   "line": 16
+  },
+  {
+   "text": "980VR",
+   "box": [
+    229,
+    253,
+    45,
+    16
+   ],
+   "line": 17
+  },
+  {
+   "text": "I",
+   "box": [
+    288,
+    254,
+    2,
+    16
+   ],
+   "line": 17
+  },
+  {
+   "text": "WR",
+   "box": [
+    300,
+    253,
+    22,
+    16
+   ],
+   "line": 17
+  },
+  {
+   "text": "I",
+   "box": [
+    337,
+    254,
+    2,
+    16
+   ],
+   "line": 18
+  },
+  {
+   "text": "SLOT",
+   "box": [
+    349,
+    253,
+    31,
+    16
+   ],
+   "line": 18
+  },
+  {
+   "text": "T.KELCE",
+   "box": [
+    229,
+    347,
+    72,
+    26
+   ],
+   "line": 19
+  },
+  {
+   "text": "91",
+   "box": [
+    229,
+    388,
+    12,
+    16
+   ],
+   "line": 20
+  },
+  {
+   "text": "OVR",
+   "box": [
+    246,
+    388,
+    25,
+    16
+   ],
+   "line": 20
+  },
+  {
+   "text": "POSSESSION",
+   "box": [
+    340,
+    388,
+    76,
+    16
+   ],
+   "line": 21
+  },
+  {
+   "text": "BRUNCH",
+   "box": [
+    229,
+    482,
+    98,
+    26
+   ],
+   "line": 22
+  },
+  {
+   "text": "91",
+   "box": [
+    229,
+    523,
+    12,
+    15
+   ],
+   "line": 23
+  },
+  {
+   "text": "OVR",
+   "box": [
+    246,
+    523,
+    25,
+    15
+   ],
+   "line": 23
+  },
+  {
+   "text": "ss",
+   "box": [
+    298,
+    523,
+    15,
+    15
+   ],
+   "line": 24
+  },
+  {
+   "text": "RUN",
+   "box": [
+    340,
+    523,
+    24,
+    15
+   ],
+   "line": 25
+  },
+  {
+   "text": "SUPPORT",
+   "box": [
+    369,
+    523,
+    58,
+    15
+   ],
+   "line": 25
+  },
+  {
+   "text": "{DOTSON",
+   "box": [
+    229,
+    617,
+    97,
+    26
+   ],
+   "line": 26
+  },
+  {
+   "text": "90",
+   "box": [
+    229,
+    657,
+    16,
+    16
+   ],
+   "line": 27
+  },
+  {
+   "text": "OVR",
+   "box": [
+    250,
+    657,
+    25,
+    16
+   ],
+   "line": 27
+  },
+  {
+   "text": "POWER",
+   "box": [
+    346,
+    657,
+    44,
+    16
+   ],
+   "line": 28
+  },
+  {
+   "text": "D.GOEDERT",
+   "box": [
+    229,
+    752,
+    107,
+    26
+   ],
+   "line": 29
+  },
+  {
+   "text": "90",
+   "box": [
+    229,
+    792,
+    16,
+    16
+   ],
+   "line": 30
+  },
+  {
+   "text": "OVR",
+   "box": [
+    250,
+    792,
+    25,
+    16
+   ],
+   "line": 30
+  },
+  {
+   "text": "TE",
+   "box": [
+    302,
+    792,
+    15,
+    16
+   ],
+   "line": 31
+  },
+  {
+   "text": "I",
+   "box": [
+    331,
+    793,
+    2,
+    16
+   ],
+   "line": 31
+  },
+  {
+   "text": "VERTICAL",
+   "box": [
+    343,
+    792,
+    60,
+    16
+   ],
+   "line": 31
+  },
+  {
+   "text": "THREAT",
+   "box": [
+    406,
+    792,
+    49,
+    16
+   ],
+   "line": 31
+  },
+  {
+   "text": "r.",
+   "box": [
+    229,
+    887,
+    12,
+    15
+   ],
+   "line": 32
+  },
+  {
+   "text": "DINCNQ",
+   "box": [
+    248,
+    887,
+    83,
+    15
+   ],
+   "line": 32
+  },
+  {
+   "text": "ligi]",
+   "box": [
+    673,
+    203,
+    100,
+    86
+   ],
+   "line": 33
+  },
+  {
+   "text": "NACIJA",
+   "box": [
+    814,
+    204,
+    179,
+    65
+   ],
+   "line": 34
+  },
+  {
+   "text": "SUPERSTAR",
+   "box": [
+    857,
+    285,
+    88,
+    21
+   ],
+   "line": 35
+  },
+  {
+   "text": "X-FACTOR",
+   "box": [
+    948,
+    285,
+    78,
+    21
+   ],
+   "line": 35
+  },
+  {
+   "text": "SALARY",
+   "box": [
+    660,
+    370,
+    90,
+    12
+   ],
+   "line": 36
+  },
+  {
+   "text": "OVERVIEW",
+   "box": [
+    756,
+    370,
+    121,
+    12
+   ],
+   "line": 36
+  },
+  {
+   "text": "DESIRED",
+   "box": [
+    660,
+    413,
+    51,
+    16
+   ],
+   "line": 37
+  },
+  {
+   "text": "YEARS",
+   "box": [
+    714,
+    413,
+    40,
+    16
+   ],
+   "line": 37
+  },
+  {
+   "text": "4",
+   "box": [
+    660,
+    439,
+    11,
+    26
+   ],
+   "line": 38
+  },
+  {
+   "text": "DESIRED",
+   "box": [
+    837,
+    413,
+    51,
+    16
+   ],
+   "line": 39
+  },
+  {
+   "text": "86.3M",
+   "box": [
+    837,
+    438,
+    72,
+    28
+   ],
+   "line": 40
+  },
+  {
+   "text": "PLAYER",
+   "box": [
+    1130,
+    370,
+    86,
+    12
+   ],
+   "line": 41
+  },
+  {
+   "text": "STATUS",
+   "box": [
+    1222,
+    370,
+    90,
+    12
+   ],
+   "line": 41
+  },
+  {
+   "text": "FOCUS:",
+   "box": [
+    1130,
+    583,
+    53,
+    20
+   ],
+   "line": 42
+  },
+  {
+   "text": "Love",
+   "box": [
+    1217,
+    588,
+    48,
+    15
+   ],
+   "line": 42
+  },
+  {
+   "text": "Of",
+   "box": [
+    1272,
+    588,
+    24,
+    15
+   ],
+   "line": 42
+  },
+  {
+   "text": "The",
+   "box": [
+    1303,
+    588,
+    39,
+    15
+   ],
+   "line": 42
+  },
+  {
+   "text": "Game",
+   "box": [
+    1349,
+    588,
+    59,
+    15
+   ],
+   "line": 42
+  },
+  {
+   "text": "[C]",
+   "box": [
+    1602,
+    25,
+    18,
+    19
+   ],
+   "line": 43
+  },
+  {
+   "text": "D.",
+   "box": [
+    1629,
+    28,
+    13,
+    15
+   ],
+   "line": 43
+  },
+  {
+   "text": "CANALES",
+   "box": [
+    1646,
+    28,
+    61,
+    15
+   ],
+   "line": 43
+  },
+  {
+   "text": "11",
+   "box": [
+    1562,
+    28,
+    20,
+    15
+   ],
+   "line": 44
+  },
+  {
+   "text": "INTEREST",
+   "box": [
+    1555,
+    475,
+    54,
+    15
+   ],
+   "line": 45
+  },
+  {
+   "text": "PATIENCE",
+   "box": [
+    1748,
+    475,
+    54,
+    15
+   ],
+   "line": 46
+  },
+  {
+   "text": "DESIRED",
+   "box": [
+    660,
+    485,
+    51,
+    16
+   ],
+   "line": 47
+  },
+  {
+   "text": "SIGNING",
+   "box": [
+    715,
+    485,
+    50,
+    16
+   ],
+   "line": 47
+  },
+  {
+   "text": "BONUS",
+   "box": [
+    770,
+    485,
+    42,
+    16
+   ],
+   "line": 47
+  },
+  {
+   "text": "$64.1M",
+   "box": [
+    660,
+    510,
+    67,
+    27
+   ],
+   "line": 48
+  },
+  {
+   "text": "NEGOTIATE",
+   "box": [
+    695,
+    688,
+    70,
+    16
+   ],
+   "line": 49
+  },
+  {
+   "text": "CONTRACT",
+   "box": [
+    769,
+    688,
+    68,
+    16
+   ],
+   "line": 49
+  },
+  {
+   "text": "2027",
+   "box": [
+    660,
+    765,
+    59,
+    12
+   ],
+   "line": 50
+  },
+  {
+   "text": "TEAM",
+   "box": [
+    726,
+    765,
+    63,
+    12
+   ],
+   "line": 50
+  },
+  {
+   "text": "CAP",
+   "box": [
+    797,
+    765,
+    44,
+    12
+   ],
+   "line": 50
+  },
+  {
+   "text": "SALARIES",
+   "box": [
+    660,
+    806,
+    57,
+    16
+   ],
+   "line": 51
+  },
+  {
+   "text": "MINDSET:",
+   "box": [
+    1130,
+    619,
+    73,
+    21
+   ],
+   "line": 52
+  },
+  {
+   "text": "Looking",
+   "box": [
+    1217,
+    624,
+    80,
+    20
+   ],
+   "line": 52
+  },
+  {
+   "text": "for",
+   "box": [
+    1305,
+    624,
+    29,
+    16
+   ],
+   "line": 52
+  },
+  {
+   "text": "the",
+   "box": [
+    1340,
+    624,
+    34,
+    16
+   ],
+   "line": 52
+  },
+  {
+   "text": "next",
+   "box": [
+    1381,
+    625,
+    44,
+    15
+   ],
+   "line": 52
+  },
+  {
+   "text": "opportunity.",
+   "box": [
+    1432,
+    624,
+    127,
+    20
+   ],
+   "line": 52
+  },
+  {
+   "text": "CAP",
+   "box": [
+    865,
+    806,
+    24,
+    16
+   ],
+   "line": 53
+  },
+  {
+   "text": "ROOKIE",
+   "box": [
+    999,
+    806,
+    43,
+    16
+   ],
+   "line": 54
+  },
+  {
+   "text": "RESERVE",
+   "box": [
+    1046,
+    806,
+    50,
+    16
+   ],
+   "line": 54
+  },
+  {
+   "text": "$18.3M",
+   "box": [
+    1020,
+    831,
+    66,
+    27
+   ],
+   "line": 55
+  },
+  {
+   "text": "CAP",
+   "box": [
+    1168,
+    806,
+    24,
+    16
+   ],
+   "line": 56
+  },
+  {
+   "text": "SPACE",
+   "box": [
+    1196,
+    806,
+    37,
+    16
+   ],
+   "line": 56
+  },
+  {
+   "text": "\u2022",
+   "box": [
+    1167,
+    837,
+    13,
+    12
+   ],
+   "line": 57
+  },
+  {
+   "text": "05.9M",
+   "box": [
+    1190,
+    831,
+    69,
+    27
+   ],
+   "line": 57
+  },
+  {
+   "text": "CAP",
+   "box": [
+    1337,
+    806,
+    24,
+    16
+   ],
+   "line": 58
+  },
+  {
+   "text": "HOLO",
+   "box": [
+    1365,
+    806,
+    32,
+    16
+   ],
+   "line": 58
+  },
+  {
+   "text": "PLAYER",
+   "box": [
+    1506,
+    806,
+    45,
+    16
+   ],
+   "line": 59
+  },
+  {
+   "text": "CAP",
+   "box": [
+    1556,
+    806,
+    23,
+    16
+   ],
+   "line": 59
+  },
+  {
+   "text": "HIT",
+   "box": [
+    1583,
+    806,
+    20,
+    16
+   ],
+   "line": 59
+  },
+  {
+   "text": "\u2022",
+   "box": [
+    1505,
+    837,
+    13,
+    12
+   ],
+   "line": 60
+  },
+  {
+   "text": "84.8M",
+   "box": [
+    1528,
+    831,
+    71,
+    27
+   ],
+   "line": 60
+  },
+  {
+   "text": "TOTALCAP",
+   "box": [
+    1702,
+    804,
+    70,
+    16
+   ],
+   "line": 61
+  },
+  {
+   "text": "News",
+   "box": [
+    92,
+    952,
+    93,
+    24
+   ],
+   "line": 62
+  },
+  {
+   "text": "Center",
+   "box": [
+    198,
+    952,
+    105,
+    25
+   ],
+   "line": 62
+  },
+  {
+   "text": "PLAYERCARD",
+   "box": [
+    106,
+    1027,
+    82,
+    15
+   ],
+   "line": 63
+  },
+  {
+   "text": "BREAKING",
+   "box": [
+    388,
+    953,
+    129,
+    30
+   ],
+   "line": 64
+  },
+  {
+   "text": "NEWS!",
+   "box": [
+    524,
+    953,
+    87,
+    30
+   ],
+   "line": 64
+  },
+  {
+   "text": "Brock",
+   "box": [
+    712,
+    961,
+    53,
+    14
+   ],
+   "line": 65
+  },
+  {
+   "text": "Bowers",
+   "box": [
+    771,
+    961,
+    67,
+    14
+   ],
+   "line": 65
+  },
+  {
+   "text": "will",
+   "box": [
+    843,
+    961,
+    27,
+    14
+   ],
+   "line": 65
+  },
+  {
+   "text": "stay",
+   "box": [
+    877,
+    962,
+    37,
+    17
+   ],
+   "line": 65
+  },
+  {
+   "text": "with",
+   "box": [
+    919,
+    961,
+    37,
+    14
+   ],
+   "line": 65
+  },
+  {
+   "text": "the",
+   "box": [
+    963,
+    961,
+    29,
+    14
+   ],
+   "line": 65
+  },
+  {
+   "text": "Raiders",
+   "box": [
+    998,
+    961,
+    67,
+    14
+   ],
+   "line": 65
+  },
+  {
+   "text": "for",
+   "box": [
+    1071,
+    961,
+    25,
+    14
+   ],
+   "line": 65
+  },
+  {
+   "text": "3",
+   "box": [
+    1103,
+    961,
+    10,
+    14
+   ],
+   "line": 65
+  },
+  {
+   "text": "years",
+   "box": [
+    1119,
+    965,
+    49,
+    14
+   ],
+   "line": 65
+  },
+  {
+   "text": "on",
+   "box": [
+    1174,
+    965,
+    21,
+    10
+   ],
+   "line": 65
+  },
+  {
+   "text": "a",
+   "box": [
+    1201,
+    965,
+    10,
+    10
+   ],
+   "line": 65
+  },
+  {
+   "text": "deal",
+   "box": [
+    1217,
+    961,
+    36,
+    14
+   ],
+   "line": 65
+  },
+  {
+   "text": "signed",
+   "box": [
+    1260,
+    961,
+    57,
+    18
+   ],
+   "line": 65
+  },
+  {
+   "text": "today",
+   "box": [
+    1323,
+    961,
+    52,
+    18
+   ],
+   "line": 65
+  },
+  {
+   "text": "BACK",
+   "box": [
+    679,
+    1027,
+    32,
+    15
+   ],
+   "line": 66
+  },
+  {
+   "text": "FREE",
+   "box": [
+    1559,
+    942,
+    44,
+    26
+   ],
+   "line": 67
+  },
+  {
+   "text": "AGENT",
+   "box": [
+    1607,
+    942,
+    65,
+    26
+   ],
+   "line": 67
+  },
+  {
+   "text": "FRENZY",
+   "box": [
+    1678,
+    942,
+    73,
+    26
+   ],
+   "line": 67
+  },
+  {
+   "text": "IO",
+   "box": [
+    1816,
+    942,
+    20,
+    26
+   ],
+   "line": 68
+  },
+  {
+   "text": "HRS",
+   "box": [
+    1842,
+    942,
+    38,
+    26
+   ],
+   "line": 68
+  },
+  {
+   "text": "ESC",
+   "box": [
+    1521,
+    964,
+    18,
+    11
+   ],
+   "line": 69
+  },
+  {
+   "text": "ADVANCE",
+   "box": [
+    1558,
+    975,
+    56,
+    16
+   ],
+   "line": 70
+  },
+  {
+   "text": "HOUR",
+   "box": [
+    1618,
+    975,
+    34,
+    16
+   ],
+   "line": 70
+  },
+  {
+   "text": "REMAINING",
+   "box": [
+    1816,
+    975,
+    68,
+    16
+   ],
+   "line": 71
+  },
+  {
+   "text": "PROFILE",
+   "box": [
+    1532,
+    1028,
+    55,
+    15
+   ],
+   "line": 72
+  },
+  {
+   "text": "UNAVAILABLE",
+   "box": [
+    1591,
+    1028,
+    93,
+    15
+   ],
+   "line": 72
+  }
+ ],
+ "hash": "fc7850c4e4f0f9e3",
+ "loaded_franchise": "TUNE-P5LOOPD",
+ "t": 1796127080.499,
+ "timing_ms": {
+  "capture": 55.4,
+  "ocr": 190.4,
+  "save": 197.8,
+  "classify": 1.6
+ },
+ "transport": "daemon",
+ "source": "data/tuning/seasons/p5loopd/stop_01-5/steps/0019_LIVE_EVENT_FRENZY.json"
+}

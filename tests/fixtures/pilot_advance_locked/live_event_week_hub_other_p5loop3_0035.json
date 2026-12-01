@@ -1,0 +1,798 @@
+{
+ "step": 35,
+ "screen": "HUB_OTHER",
+ "png": null,
+ "lines": [
+  "LIVEEVENT",
+  "\"STAFF",
+  "ABILITIES",
+  "PLAYSHEETS",
+  "GOALS",
+  "ucK",
+  "GAMEDAY",
+  "WEEKLY HUB",
+  "MAUGEROSTER",
+  "LEAGUE",
+  "Ur*ocks at",
+  "Level gI",
+  "OPTIONS",
+  "PLAYSHEETS",
+  "4-2-5 Playsheet",
+  "145",
+  "STAFF PROGRESS",
+  "BRADLEY IDZIK",
+  "OFF COORDINATOR",
+  "DARREN YOUNG",
+  "COOROIUTOR",
+  "HAROLD",
+  "r RAINER",
+  "8 [c] D.cauus",
+  "DAVE",
+  "COACH",
+  "BREAKOOVVN",
+  "27",
+  "APPROVAL",
+  "COLCHSWF OX",
+  "PLAYERS",
+  "MEDIA",
+  "8",
+  "6",
+  "7",
+  "32",
+  "WEEKLY LOADOU-",
+  "STAFF",
+  "vckel Mug Playsheet",
+  "Unlocks at",
+  "News Center",
+  "*LECT",
+  "CREAIESN\u00c6POINT",
+  "RD7 PK23 Eagles: QB Brock Hawkins",
+  "- Buffalo",
+  "TRAINERA81LlTIES",
+  "FREE AGENT FRENZ",
+  "PROFILEUUVAILABIE"
+ ],
+ "words": [
+  {
+   "text": "LIVEEVENT",
+   "box": [
+    91,
+    17,
+    57,
+    14
+   ],
+   "line": 0
+  },
+  {
+   "text": "\"STAFF",
+   "box": [
+    38,
+    100,
+    55,
+    14
+   ],
+   "line": 1
+  },
+  {
+   "text": "ABILITIES",
+   "box": [
+    30,
+    142,
+    50,
+    14
+   ],
+   "line": 2
+  },
+  {
+   "text": "PLAYSHEETS",
+   "box": [
+    31,
+    176,
+    65,
+    14
+   ],
+   "line": 3
+  },
+  {
+   "text": "GOALS",
+   "box": [
+    31,
+    211,
+    32,
+    14
+   ],
+   "line": 4
+  },
+  {
+   "text": "ucK",
+   "box": [
+    259,
+    693,
+    22,
+    11
+   ],
+   "line": 5
+  },
+  {
+   "text": "GAMEDAY",
+   "box": [
+    174,
+    17,
+    51,
+    14
+   ],
+   "line": 6
+  },
+  {
+   "text": "WEEKLY",
+   "box": [
+    250,
+    17,
+    40,
+    14
+   ],
+   "line": 7
+  },
+  {
+   "text": "HUB",
+   "box": [
+    293,
+    17,
+    21,
+    14
+   ],
+   "line": 7
+  },
+  {
+   "text": "MAUGEROSTER",
+   "box": [
+    342,
+    17,
+    87,
+    14
+   ],
+   "line": 8
+  },
+  {
+   "text": "LEAGUE",
+   "box": [
+    567,
+    17,
+    38,
+    14
+   ],
+   "line": 9
+  },
+  {
+   "text": "Ur*ocks",
+   "box": [
+    518,
+    532,
+    37,
+    8
+   ],
+   "line": 10
+  },
+  {
+   "text": "at",
+   "box": [
+    559,
+    532,
+    9,
+    8
+   ],
+   "line": 10
+  },
+  {
+   "text": "Level",
+   "box": [
+    525,
+    542,
+    24,
+    8
+   ],
+   "line": 11
+  },
+  {
+   "text": "gI",
+   "box": [
+    553,
+    542,
+    9,
+    8
+   ],
+   "line": 11
+  },
+  {
+   "text": "OPTIONS",
+   "box": [
+    631,
+    17,
+    45,
+    14
+   ],
+   "line": 12
+  },
+  {
+   "text": "PLAYSHEETS",
+   "box": [
+    609,
+    495,
+    55,
+    10
+   ],
+   "line": 13
+  },
+  {
+   "text": "4-2-5",
+   "box": [
+    647,
+    525,
+    25,
+    8
+   ],
+   "line": 14
+  },
+  {
+   "text": "Playsheet",
+   "box": [
+    675,
+    525,
+    48,
+    10
+   ],
+   "line": 14
+  },
+  {
+   "text": "145",
+   "box": [
+    968,
+    17,
+    17,
+    14
+   ],
+   "line": 15
+  },
+  {
+   "text": "STAFF",
+   "box": [
+    887,
+    205,
+    47,
+    8
+   ],
+   "line": 16
+  },
+  {
+   "text": "PROGRESS",
+   "box": [
+    939,
+    205,
+    82,
+    8
+   ],
+   "line": 16
+  },
+  {
+   "text": "BRADLEY",
+   "box": [
+    945,
+    241,
+    59,
+    17
+   ],
+   "line": 17
+  },
+  {
+   "text": "IDZIK",
+   "box": [
+    1007,
+    241,
+    34,
+    17
+   ],
+   "line": 17
+  },
+  {
+   "text": "OFF",
+   "box": [
+    945,
+    267,
+    16,
+    11
+   ],
+   "line": 18
+  },
+  {
+   "text": "COORDINATOR",
+   "box": [
+    966,
+    267,
+    63,
+    11
+   ],
+   "line": 18
+  },
+  {
+   "text": "DARREN",
+   "box": [
+    945,
+    310,
+    51,
+    18
+   ],
+   "line": 19
+  },
+  {
+   "text": "YOUNG",
+   "box": [
+    1001,
+    310,
+    44,
+    18
+   ],
+   "line": 19
+  },
+  {
+   "text": "COOROIUTOR",
+   "box": [
+    965,
+    337,
+    63,
+    11
+   ],
+   "line": 20
+  },
+  {
+   "text": "HAROLD",
+   "box": [
+    945,
+    380,
+    52,
+    18
+   ],
+   "line": 21
+  },
+  {
+   "text": "r",
+   "box": [
+    945,
+    407,
+    5,
+    11
+   ],
+   "line": 22
+  },
+  {
+   "text": "RAINER",
+   "box": [
+    951,
+    407,
+    29,
+    11
+   ],
+   "line": 22
+  },
+  {
+   "text": "8",
+   "box": [
+    1051,
+    19,
+    12,
+    10
+   ],
+   "line": 23
+  },
+  {
+   "text": "[c]",
+   "box": [
+    1075,
+    17,
+    12,
+    13
+   ],
+   "line": 23
+  },
+  {
+   "text": "D.cauus",
+   "box": [
+    1094,
+    19,
+    52,
+    10
+   ],
+   "line": 23
+  },
+  {
+   "text": "DAVE",
+   "box": [
+    315,
+    86,
+    51,
+    10
+   ],
+   "line": 24
+  },
+  {
+   "text": "COACH",
+   "box": [
+    314,
+    159,
+    34,
+    14
+   ],
+   "line": 25
+  },
+  {
+   "text": "BREAKOOVVN",
+   "box": [
+    296,
+    205,
+    101,
+    8
+   ],
+   "line": 26
+  },
+  {
+   "text": "27",
+   "box": [
+    268,
+    286,
+    38,
+    47
+   ],
+   "line": 27
+  },
+  {
+   "text": "APPROVAL",
+   "box": [
+    252,
+    349,
+    70,
+    17
+   ],
+   "line": 28
+  },
+  {
+   "text": "COLCHSWF",
+   "box": [
+    393,
+    290,
+    47,
+    10
+   ],
+   "line": 29
+  },
+  {
+   "text": "OX",
+   "box": [
+    445,
+    290,
+    13,
+    10
+   ],
+   "line": 29
+  },
+  {
+   "text": "PLAYERS",
+   "box": [
+    393,
+    318,
+    36,
+    10
+   ],
+   "line": 30
+  },
+  {
+   "text": "MEDIA",
+   "box": [
+    393,
+    374,
+    26,
+    10
+   ],
+   "line": 31
+  },
+  {
+   "text": "8",
+   "box": [
+    1213,
+    130,
+    12,
+    28
+   ],
+   "line": 32
+  },
+  {
+   "text": "6",
+   "box": [
+    1204,
+    251,
+    13,
+    28
+   ],
+   "line": 33
+  },
+  {
+   "text": "7",
+   "box": [
+    1207,
+    322,
+    11,
+    26
+   ],
+   "line": 34
+  },
+  {
+   "text": "32",
+   "box": [
+    1192,
+    391,
+    26,
+    27
+   ],
+   "line": 35
+  },
+  {
+   "text": "WEEKLY",
+   "box": [
+    210,
+    469,
+    58,
+    8
+   ],
+   "line": 36
+  },
+  {
+   "text": "LOADOU-",
+   "box": [
+    342,
+    469,
+    62,
+    8
+   ],
+   "line": 36
+  },
+  {
+   "text": "STAFF",
+   "box": [
+    210,
+    495,
+    27,
+    10
+   ],
+   "line": 37
+  },
+  {
+   "text": "vckel",
+   "box": [
+    841,
+    525,
+    28,
+    8
+   ],
+   "line": 38
+  },
+  {
+   "text": "Mug",
+   "box": [
+    872,
+    525,
+    20,
+    10
+   ],
+   "line": 38
+  },
+  {
+   "text": "Playsheet",
+   "box": [
+    895,
+    525,
+    48,
+    10
+   ],
+   "line": 38
+  },
+  {
+   "text": "Unlocks",
+   "box": [
+    458,
+    532,
+    37,
+    8
+   ],
+   "line": 39
+  },
+  {
+   "text": "at",
+   "box": [
+    498,
+    532,
+    10,
+    8
+   ],
+   "line": 39
+  },
+  {
+   "text": "News",
+   "box": [
+    55,
+    643,
+    63,
+    16
+   ],
+   "line": 40
+  },
+  {
+   "text": "Center",
+   "box": [
+    127,
+    643,
+    71,
+    17
+   ],
+   "line": 40
+  },
+  {
+   "text": "*LECT",
+   "box": [
+    65,
+    693,
+    30,
+    11
+   ],
+   "line": 41
+  },
+  {
+   "text": "CREAIESN\u00c6POINT",
+   "box": [
+    137,
+    693,
+    80,
+    11
+   ],
+   "line": 42
+  },
+  {
+   "text": "RD7",
+   "box": [
+    298,
+    649,
+    24,
+    10
+   ],
+   "line": 43
+  },
+  {
+   "text": "PK23",
+   "box": [
+    326,
+    649,
+    31,
+    10
+   ],
+   "line": 43
+  },
+  {
+   "text": "Eagles:",
+   "box": [
+    368,
+    649,
+    41,
+    12
+   ],
+   "line": 43
+  },
+  {
+   "text": "QB",
+   "box": [
+    413,
+    649,
+    18,
+    10
+   ],
+   "line": 43
+  },
+  {
+   "text": "Brock",
+   "box": [
+    435,
+    649,
+    36,
+    10
+   ],
+   "line": 43
+  },
+  {
+   "text": "Hawkins",
+   "box": [
+    475,
+    649,
+    49,
+    10
+   ],
+   "line": 43
+  },
+  {
+   "text": "-",
+   "box": [
+    528,
+    655,
+    3,
+    1
+   ],
+   "line": 44
+  },
+  {
+   "text": "Buffalo",
+   "box": [
+    536,
+    649,
+    43,
+    10
+   ],
+   "line": 44
+  },
+  {
+   "text": "TRAINERA81LlTIES",
+   "box": [
+    1034,
+    495,
+    81,
+    10
+   ],
+   "line": 45
+  },
+  {
+   "text": "FREE",
+   "box": [
+    1046,
+    636,
+    30,
+    18
+   ],
+   "line": 46
+  },
+  {
+   "text": "AGENT",
+   "box": [
+    1079,
+    636,
+    43,
+    18
+   ],
+   "line": 46
+  },
+  {
+   "text": "FRENZ",
+   "box": [
+    1126,
+    636,
+    42,
+    18
+   ],
+   "line": 46
+  },
+  {
+   "text": "PROFILEUUVAILABIE",
+   "box": [
+    1028,
+    694,
+    102,
+    11
+   ],
+   "line": 47
+  }
+ ],
+ "hash": "fce000343460fbc3",
+ "loaded_franchise": "TUNE-P5LOOP3",
+ "t": 1796093001.94,
+ "timing_ms": {
+  "capture": 38.9,
+  "ocr": 89.5,
+  "save": 74.0,
+  "classify": 1.0
+ },
+ "transport": "daemon",
+ "source": "data/tuning/seasons/p5loop3/stop_03/steps/0035_HUB_OTHER.json"
+}

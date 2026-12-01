@@ -1,0 +1,875 @@
+{
+ "step": 38,
+ "screen": "HUB_GAMEDAY",
+ "png": null,
+ "lines": [
+  "LIVEEVENT",
+  "OAROLINA",
+  "WEEKLYHUB",
+  "MANAGE ROSTER",
+  "COACH CENTRAL",
+  "LEAGUE",
+  "OPTIONS",
+  "145",
+  "8 [c] D.cauus",
+  "TEAMINFO -",
+  "FREEAGENCY NFL COMBINE",
+  "PRODAYS",
+  "NFL",
+  "PANTHERS",
+  "5-11 lcap: $23.5MlRoster:b4/b0",
+  "News Center",
+  "RD7 PK24 Steelers: TE Eddie Chavez",
+  "MY TEAM RANKINGS",
+  "STAI",
+  "OFF Points PG",
+  "OFF",
+  "MY TEAM NEEDS",
+  "VALUE",
+  "20",
+  "230 5",
+  "311",
+  "120]",
+  "REUP",
+  "NFL RANK",
+  "#271",
+  "#231",
+  "#311",
+  "#231",
+  "- 4ACTIVE",
+  "F 5ACTIVE",
+  "2 ACTIVE",
+  "ADVANCE WEEK",
+  "Utah",
+  "2 REQUIREO",
+  "I REQUIRED",
+  "TOP PROSPECTS",
+  "DRAFT",
+  "NO PROSPECT UPDATES 1 HIS",
+  "FREE AGENT FRENZ",
+  "PROFILEUUVAILABIE"
+ ],
+ "words": [
+  {
+   "text": "LIVEEVENT",
+   "box": [
+    91,
+    17,
+    57,
+    14
+   ],
+   "line": 0
+  },
+  {
+   "text": "OAROLINA",
+   "box": [
+    136,
+    217,
+    78,
+    8
+   ],
+   "line": 1
+  },
+  {
+   "text": "WEEKLYHUB",
+   "box": [
+    247,
+    17,
+    64,
+    14
+   ],
+   "line": 2
+  },
+  {
+   "text": "MANAGE",
+   "box": [
+    340,
+    17,
+    44,
+    14
+   ],
+   "line": 3
+  },
+  {
+   "text": "ROSTER",
+   "box": [
+    387,
+    17,
+    40,
+    14
+   ],
+   "line": 3
+  },
+  {
+   "text": "COACH",
+   "box": [
+    456,
+    17,
+    34,
+    14
+   ],
+   "line": 4
+  },
+  {
+   "text": "CENTRAL",
+   "box": [
+    494,
+    17,
+    46,
+    14
+   ],
+   "line": 4
+  },
+  {
+   "text": "LEAGUE",
+   "box": [
+    567,
+    17,
+    38,
+    14
+   ],
+   "line": 5
+  },
+  {
+   "text": "OPTIONS",
+   "box": [
+    631,
+    17,
+    45,
+    14
+   ],
+   "line": 6
+  },
+  {
+   "text": "145",
+   "box": [
+    968,
+    17,
+    17,
+    14
+   ],
+   "line": 7
+  },
+  {
+   "text": "8",
+   "box": [
+    1051,
+    19,
+    12,
+    10
+   ],
+   "line": 8
+  },
+  {
+   "text": "[c]",
+   "box": [
+    1075,
+    17,
+    12,
+    13
+   ],
+   "line": 8
+  },
+  {
+   "text": "D.cauus",
+   "box": [
+    1094,
+    19,
+    52,
+    10
+   ],
+   "line": 8
+  },
+  {
+   "text": "TEAMINFO",
+   "box": [
+    559,
+    79,
+    62,
+    13
+   ],
+   "line": 9
+  },
+  {
+   "text": "-",
+   "box": [
+    697,
+    83,
+    10,
+    4
+   ],
+   "line": 9
+  },
+  {
+   "text": "FREEAGENCY",
+   "box": [
+    364,
+    150,
+    75,
+    13
+   ],
+   "line": 10
+  },
+  {
+   "text": "NFL",
+   "box": [
+    478,
+    150,
+    20,
+    13
+   ],
+   "line": 10
+  },
+  {
+   "text": "COMBINE",
+   "box": [
+    501,
+    150,
+    54,
+    13
+   ],
+   "line": 10
+  },
+  {
+   "text": "PRODAYS",
+   "box": [
+    603,
+    150,
+    56,
+    13
+   ],
+   "line": 11
+  },
+  {
+   "text": "NFL",
+   "box": [
+    716,
+    150,
+    20,
+    13
+   ],
+   "line": 12
+  },
+  {
+   "text": "PANTHERS",
+   "box": [
+    137,
+    231,
+    183,
+    44
+   ],
+   "line": 13
+  },
+  {
+   "text": "5-11",
+   "box": [
+    135,
+    285,
+    17,
+    8
+   ],
+   "line": 14
+  },
+  {
+   "text": "lcap:",
+   "box": [
+    156,
+    284,
+    26,
+    11
+   ],
+   "line": 14
+  },
+  {
+   "text": "$23.5MlRoster:b4/b0",
+   "box": [
+    186,
+    284,
+    119,
+    11
+   ],
+   "line": 14
+  },
+  {
+   "text": "News",
+   "box": [
+    55,
+    643,
+    63,
+    16
+   ],
+   "line": 15
+  },
+  {
+   "text": "Center",
+   "box": [
+    127,
+    643,
+    71,
+    17
+   ],
+   "line": 15
+  },
+  {
+   "text": "RD7",
+   "box": [
+    298,
+    649,
+    24,
+    10
+   ],
+   "line": 16
+  },
+  {
+   "text": "PK24",
+   "box": [
+    326,
+    649,
+    31,
+    10
+   ],
+   "line": 16
+  },
+  {
+   "text": "Steelers:",
+   "box": [
+    367,
+    649,
+    52,
+    10
+   ],
+   "line": 16
+  },
+  {
+   "text": "TE",
+   "box": [
+    423,
+    649,
+    16,
+    10
+   ],
+   "line": 16
+  },
+  {
+   "text": "Eddie",
+   "box": [
+    443,
+    649,
+    34,
+    10
+   ],
+   "line": 16
+  },
+  {
+   "text": "Chavez",
+   "box": [
+    480,
+    649,
+    44,
+    10
+   ],
+   "line": 16
+  },
+  {
+   "text": "MY",
+   "box": [
+    579,
+    194,
+    23,
+    8
+   ],
+   "line": 17
+  },
+  {
+   "text": "TEAM",
+   "box": [
+    605,
+    194,
+    43,
+    8
+   ],
+   "line": 17
+  },
+  {
+   "text": "RANKINGS",
+   "box": [
+    654,
+    194,
+    79,
+    8
+   ],
+   "line": 17
+  },
+  {
+   "text": "STAI",
+   "box": [
+    578,
+    218,
+    22,
+    11
+   ],
+   "line": 18
+  },
+  {
+   "text": "OFF",
+   "box": [
+    578,
+    239,
+    19,
+    14
+   ],
+   "line": 19
+  },
+  {
+   "text": "Points",
+   "box": [
+    599,
+    239,
+    31,
+    14
+   ],
+   "line": 19
+  },
+  {
+   "text": "PG",
+   "box": [
+    633,
+    239,
+    14,
+    14
+   ],
+   "line": 19
+  },
+  {
+   "text": "OFF",
+   "box": [
+    578,
+    287,
+    19,
+    14
+   ],
+   "line": 20
+  },
+  {
+   "text": "MY",
+   "box": [
+    579,
+    403,
+    23,
+    8
+   ],
+   "line": 21
+  },
+  {
+   "text": "TEAM",
+   "box": [
+    605,
+    403,
+    43,
+    8
+   ],
+   "line": 21
+  },
+  {
+   "text": "NEEDS",
+   "box": [
+    654,
+    403,
+    52,
+    8
+   ],
+   "line": 21
+  },
+  {
+   "text": "VALUE",
+   "box": [
+    776,
+    218,
+    27,
+    11
+   ],
+   "line": 22
+  },
+  {
+   "text": "20",
+   "box": [
+    790,
+    239,
+    13,
+    14
+   ],
+   "line": 23
+  },
+  {
+   "text": "230",
+   "box": [
+    774,
+    263,
+    20,
+    14
+   ],
+   "line": 24
+  },
+  {
+   "text": "5",
+   "box": [
+    798,
+    263,
+    5,
+    14
+   ],
+   "line": 24
+  },
+  {
+   "text": "311",
+   "box": [
+    787,
+    311,
+    16,
+    14
+   ],
+   "line": 25
+  },
+  {
+   "text": "120]",
+   "box": [
+    776,
+    359,
+    27,
+    14
+   ],
+   "line": 26
+  },
+  {
+   "text": "REUP",
+   "box": [
+    853,
+    154,
+    36,
+    13
+   ],
+   "line": 27
+  },
+  {
+   "text": "NFL",
+   "box": [
+    825,
+    218,
+    16,
+    11
+   ],
+   "line": 28
+  },
+  {
+   "text": "RANK",
+   "box": [
+    843,
+    218,
+    23,
+    11
+   ],
+   "line": 28
+  },
+  {
+   "text": "#271",
+   "box": [
+    840,
+    263,
+    29,
+    14
+   ],
+   "line": 29
+  },
+  {
+   "text": "#231",
+   "box": [
+    839,
+    287,
+    30,
+    14
+   ],
+   "line": 30
+  },
+  {
+   "text": "#311",
+   "box": [
+    843,
+    335,
+    26,
+    14
+   ],
+   "line": 31
+  },
+  {
+   "text": "#231",
+   "box": [
+    839,
+    359,
+    30,
+    14
+   ],
+   "line": 32
+  },
+  {
+   "text": "-",
+   "box": [
+    635,
+    444,
+    6,
+    2
+   ],
+   "line": 33
+  },
+  {
+   "text": "4ACTIVE",
+   "box": [
+    661,
+    437,
+    52,
+    16
+   ],
+   "line": 33
+  },
+  {
+   "text": "F",
+   "box": [
+    635,
+    461,
+    6,
+    16
+   ],
+   "line": 34
+  },
+  {
+   "text": "5ACTIVE",
+   "box": [
+    661,
+    461,
+    52,
+    16
+   ],
+   "line": 34
+  },
+  {
+   "text": "2",
+   "box": [
+    660,
+    485,
+    7,
+    16
+   ],
+   "line": 35
+  },
+  {
+   "text": "ACTIVE",
+   "box": [
+    671,
+    485,
+    42,
+    16
+   ],
+   "line": 35
+  },
+  {
+   "text": "ADVANCE",
+   "box": [
+    532,
+    571,
+    85,
+    21
+   ],
+   "line": 36
+  },
+  {
+   "text": "WEEK",
+   "box": [
+    622,
+    571,
+    53,
+    21
+   ],
+   "line": 36
+  },
+  {
+   "text": "Utah",
+   "box": [
+    536,
+    649,
+    28,
+    10
+   ],
+   "line": 37
+  },
+  {
+   "text": "2",
+   "box": [
+    726,
+    445,
+    4,
+    8
+   ],
+   "line": 38
+  },
+  {
+   "text": "REQUIREO",
+   "box": [
+    732,
+    445,
+    34,
+    10
+   ],
+   "line": 38
+  },
+  {
+   "text": "I",
+   "box": [
+    727,
+    469,
+    2,
+    8
+   ],
+   "line": 39
+  },
+  {
+   "text": "REQUIRED",
+   "box": [
+    732,
+    469,
+    34,
+    10
+   ],
+   "line": 39
+  },
+  {
+   "text": "TOP",
+   "box": [
+    922,
+    194,
+    30,
+    8
+   ],
+   "line": 40
+  },
+  {
+   "text": "PROSPECTS",
+   "box": [
+    958,
+    194,
+    92,
+    8
+   ],
+   "line": 40
+  },
+  {
+   "text": "DRAFT",
+   "box": [
+    992,
+    334,
+    113,
+    20
+   ],
+   "line": 41
+  },
+  {
+   "text": "NO",
+   "box": [
+    922,
+    416,
+    15,
+    15
+   ],
+   "line": 42
+  },
+  {
+   "text": "PROSPECT",
+   "box": [
+    941,
+    416,
+    56,
+    15
+   ],
+   "line": 42
+  },
+  {
+   "text": "UPDATES",
+   "box": [
+    1001,
+    416,
+    49,
+    15
+   ],
+   "line": 42
+  },
+  {
+   "text": "1",
+   "box": [
+    1115,
+    416,
+    6,
+    15
+   ],
+   "line": 42
+  },
+  {
+   "text": "HIS",
+   "box": [
+    1123,
+    416,
+    17,
+    15
+   ],
+   "line": 42
+  },
+  {
+   "text": "FREE",
+   "box": [
+    1046,
+    636,
+    30,
+    18
+   ],
+   "line": 43
+  },
+  {
+   "text": "AGENT",
+   "box": [
+    1079,
+    636,
+    43,
+    18
+   ],
+   "line": 43
+  },
+  {
+   "text": "FRENZ",
+   "box": [
+    1126,
+    636,
+    42,
+    18
+   ],
+   "line": 43
+  },
+  {
+   "text": "PROFILEUUVAILABIE",
+   "box": [
+    1028,
+    694,
+    102,
+    11
+   ],
+   "line": 44
+  }
+ ],
+ "hash": "7c3c40521ed8f8e3",
+ "loaded_franchise": "TUNE-P5LOOP3",
+ "t": 1796093004.693,
+ "timing_ms": {
+  "capture": 42.0,
+  "ocr": 85.0,
+  "save": 68.8,
+  "classify": 0.7
+ },
+ "transport": "daemon",
+ "source": "data/tuning/seasons/p5loop3/stop_03/steps/0038_HUB_GAMEDAY.json"
+}

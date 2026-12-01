@@ -13,7 +13,7 @@ import pipeline.notify
 from tools.madden_pilot import __main__ as cli
 from tools.madden_pilot import jobs
 from tools.madden_pilot.__main__ import LOADING, ScriptedMadden
-from tools.madden_pilot.navigate import Pilot
+from tools.madden_pilot.navigate import Pilot, Stuck
 from tools.madden_pilot.screens import UNKNOWN, Frame, load_catalog
 
 CAT = load_catalog()
@@ -51,6 +51,22 @@ def result_json(tmp_path):
 def test_scripted_fake_screens_classify_back():
     fake, _ = fake_madden()
     assert fake.check() == []
+
+
+def test_the_fake_takes_the_first_of_two_tab_edges_the_way_the_planner_does():
+    """One key with two catalogued destinations: the fake must take the same edge `plan` takes.
+
+    `HUB_GAMEDAY`'s `tab_prev` reaches `HUB_OPTIONS` in a clean week (the Z ring) and the LIVE
+    EVENT tab in an event week (`stop_01-5/-6`). Red at `70f98ad8`: the fake wrote both exits into
+    one dictionary entry and the later one won, so Z from GAMEDAY went to the live-event page in
+    every dry run and no route test could see the ring (M-3270 LOW-2)."""
+    exits = CAT["screens"]["HUB_GAMEDAY"]["exits"]
+    tabs = [nxt for nxt, steps in exits.items() if steps == [["tab_prev", 1]]]
+    assert tabs == ["HUB_OPTIONS", "LIVE_EVENT_FRENZY"], tabs
+    fake, _ = fake_madden(start="HUB_GAMEDAY")
+    assert fake.moves[("HUB_GAMEDAY", "z", None)] == "HUB_OPTIONS"
+    fake.call(["key", "--name", "z"])
+    assert fake.screen == "HUB_OPTIONS"
 
 
 # ---------------------------------------------------------------- clone_save
@@ -422,7 +438,16 @@ def test_a_header_year_ocr_slip_agrees_only_with_the_proved_tile():
     assert jobs._headers_agree(head, disk) is False                       # no tile proof: a stop
     assert jobs._headers_agree(head, dict(disk, week=12), tile="TUNE-P5LOOP3") is False
     assert jobs._headers_agree(dict(head, year=2026), disk, tile="TUNE-P5LOOP3") is False
-    assert jobs._year_ocr_slip(2027, 2021) and not jobs._year_ocr_slip(2026, 2027)
+    assert jobs._year_ocr_slip(2021, 2027) and not jobs._year_ocr_slip(2026, 2027)
+    # The slip is directional (M-3276 MED-1): only the measured 1-for-7 direction counts. A hub
+    # reading 1 where the disk says 7 is the measured slip; the reverse is a different point.
+    assert not jobs._year_ocr_slip(2027, 2021)
+    assert jobs._headers_agree({"year": 2026, "phase": "WEEK", "week": 1},
+                               {"year": 2026, "phase": "WEEK", "week": 7},
+                               tile="TUNE-P5LOOPD") is True
+    assert jobs._headers_agree({"year": 2026, "phase": "WEEK", "week": 7},
+                               {"year": 2026, "phase": "WEEK", "week": 1},
+                               tile="TUNE-P5LOOPD") is False          # hub 7, disk 1: refused
 
 
 def test_the_same_digit_slip_in_the_week_agrees_only_with_the_proved_tile():
@@ -2817,6 +2842,270 @@ def test_advance_stops_unknown_off_a_hub(tmp_path, notices):
                        folder=tmp_path / "none")
     assert out["status"] == "stopped" and out["kind"] == "Unknown"
     assert "space" not in fake.keys
+
+
+# ------------------------------------------- the free-agency live event, end to end (M-3270, M-3282)
+#
+# The measured frames are vendored in `tests/fixtures/pilot_advance_locked/` (its README names each
+# one): the live board with `FREE AGENT FRENZY / IO HRS / ADVANCE HOUR`, the open modal whose title
+# OCR read `ADVANCE FRENZY`, the `ADVANCE WEEK LOCKED` banner over GAMEDAY, the tab after the event
+# reading `0 HRS`, and the `FREE AGENT FRENZY ENDED` dialog. Every test below is red at `70f98ad8`.
+LOCKED = Path(__file__).with_name("fixtures") / "pilot_advance_locked"
+
+
+def locked_frame(name):
+    """One vendored live-event look as `screens.Frame` (no PNG: classification reads the OCR)."""
+    doc = json.loads((LOCKED / f"{name}.json").read_text())
+    return Frame(None, doc.get("words") or [], doc.get("lines") or [], doc.get("size"))
+
+
+class _Scripted:
+    """A short script of saved looks with a cursor the pilot's own reads can see.
+
+    `steps` is a list of `(frame, options)`. The pilot sees `steps[0]` first; a direction key moves
+    the cursor along `options`, and any other key (Space, a hold) advances to the next step, the
+    last one repeating. No PC, no window, no fake Madden: the frames are real saved looks.
+    """
+
+    def __init__(self, steps):
+        self.steps = list(steps)
+        self.i, self.idx, self.keys, self.looks, self.t = 0, 0, [], 0, 0.0
+
+    def clock(self):
+        return self.t
+
+    def sleep(self, s):
+        self.t += max(float(s), 0.0)
+
+    @property
+    def step(self):
+        return self.steps[min(self.i, len(self.steps) - 1)]
+
+    @property
+    def highlight(self):
+        options = self.step[1]
+        return options[self.idx] if options else None
+
+    def call(self, cmd):
+        if cmd[0] == "look":
+            self.looks += 1
+            frame = self.step[0]
+            return {"ok": True, "words": frame.words, "lines": frame.lines,
+                    "size": frame.size, "png": frame.png}
+        if cmd[0] == "key":
+            name = cmd[cmd.index("--name") + 1]
+            times = int(cmd[cmd.index("--times") + 1]) if "--times" in cmd else 1
+            for _ in range(times):
+                self.keys.append(name)
+                self._press(name)
+            return {"ok": True, "name": name, "sent": times}
+        return {"ok": False, "error": f"unknown command {cmd[0]}"}
+
+    def _press(self, name):
+        options = self.step[1]
+        if name == "down" and options:
+            self.idx = min(len(options) - 1, self.idx + 1)
+        elif name == "up" and options:
+            self.idx = max(0, self.idx - 1)
+        else:
+            self.i += 1
+            self.idx = 0
+
+
+def scripted_pilot(tmp_path, steps):
+    driver = _Scripted(steps)
+    pilot = Pilot(CAT, tmp_path / "run", driver=driver, sleep=driver.sleep, clock=driver.clock,
+                  highlight_reader=lambda frame, labels, spec: driver.highlight)
+    return pilot, driver
+
+
+def screen_options(screen):
+    return list(CAT["screens"].get(screen, {}).get("options") or [])
+
+
+def test_a_locked_banner_hands_back_at_once_and_presses_nothing(tmp_path, notices):
+    """M-3270 HIGH-1b + M-3282 MED-2: `ADVANCE WEEK LOCKED` over GAMEDAY is a hand-back, not keys.
+
+    Red at `70f98ad8`: the clear's bare `except Exception` swallowed the stop and pressed hold-Esc
+    four times over the GAMEDAY page — where Escape was never measured and does nothing — and the
+    outer `goto ADVANCE_MENU` then spun on the same banner (240 frames of it in `p5loopd`
+    stop_01-5, 316 in stop_01-6)."""
+    pilot, driver = scripted_pilot(tmp_path, [(locked_frame("advance_locked_gameday_0022"), [])])
+    assert pilot.look()[1] == "ADVANCE_LOCKED"
+    with pytest.raises(Stuck) as raised:
+        jobs._advance_once(pilot)
+    assert driver.keys == [], driver.keys                    # no hold-Esc, no tab, no Space
+    stop = json.loads((tmp_path / "run" / "stop.json").read_text())
+    assert stop["screen"] == "ADVANCE_LOCKED"
+    assert "ADVANCE WEEK LOCKED" in stop["reason"] and "LIVE EVENT" in stop["reason"]
+    assert "ADVANCE_LOCKED" in stop["reason"]
+    assert stop["reason"] == raised.value.reason
+    assert len(notices) == 1                                  # one alert, not a swallowed one
+
+
+def test_the_live_event_gate_reads_the_tab_word_and_the_hours_count(tmp_path, notices):
+    """M-3282 MED-1: `ADVANCE HOUR` alone missed the live week; `0 HRS` is what says it is over.
+
+    `p5loop3` stop_03 frames 0035-0038 carry the tab word `FREE AGENT FRENZ` and no readable
+    `ADVANCE HOUR` (it is cut at the right edge), so the advance pressed ADVANCE WEEK on a live
+    week and got frame 0039, the lock banner."""
+    live = locked_frame("live_event_frenzy_board_0019")
+    assert live.has("ADVANCE HOUR") and live.has("IO HRS")
+    assert jobs._live_event_hours(live) == 10
+    assert jobs._live_event_pending(live, "LIVE_EVENT_FRENZY")
+    for name, screen in (("live_event_week_hub_other_p5loop3_0035", "HUB_OTHER"),
+                         ("live_event_week_hub_gameday_p5loop3_0038", "HUB_GAMEDAY")):
+        frame = locked_frame(name)
+        assert frame.has("FREE AGENT FRENZ") and not frame.has("ADVANCE HOUR"), name
+        assert jobs._live_event_hours(frame) is None, name
+        assert jobs._live_event_pending(frame, screen), name
+    # The tab outlives the event: `quit3/0003` reads the same headline with 0 hours left.
+    after = locked_frame("live_event_hub_after_event_quit3_0003")
+    assert after.has("FREE AGENT FRENZY") and jobs._live_event_hours(after) == 0
+    assert not jobs._live_event_pending(after, "HUB_GAMEDAY")
+    # A regular-season week's hub is not the tab at all.
+    assert not jobs._live_event_pending(locked_frame("hub_week_3_p5loopd_0030"), "HUB_WEEKLY")
+
+
+def test_the_clear_walks_a_live_week_through_the_misread_modal_to_the_hub(tmp_path, notices):
+    """The whole measured clear, from a hub in the live week: Z, hold Escape, Down, Space, OK.
+
+    Red at `70f98ad8` from its first step: the misread modal classified as the board, so
+    `goto LIVE_EVENT_FRENZY_MODAL` timed out (`replay_clear_event` case B), and the gate itself
+    was false on frame 0038, which has no `ADVANCE HOUR`."""
+    pilot, driver = scripted_pilot(tmp_path, [
+        (locked_frame("live_event_week_hub_gameday_p5loop3_0038"), []),
+        (locked_frame("live_event_frenzy_board_0019"), []),
+        (locked_frame("live_event_frenzy_modal_misread_0101"), screen_options("LIVE_EVENT_FRENZY_MODAL")),
+        (locked_frame("free_agency_ended_112507_0004"), screen_options("FREE_AGENCY_ENDED")),
+        (locked_frame("live_event_hub_after_event_quit3_0003"), []),
+    ])
+    assert pilot.look()[1] == "HUB_GAMEDAY"
+    assert jobs._clear_pending_live_event(pilot) is True
+    assert driver.keys == ["z", "esc", "down", "space", "space"], driver.keys
+    assert pilot.screen == "HUB_GAMEDAY"
+    assert not notices, notices
+
+
+def test_the_clear_stops_when_simulate_lands_back_on_a_live_event(tmp_path, notices):
+    """M-3284 LOW-7: a clear that comes back to the live event is not a clear.
+
+    Red at `70f98ad8`: `wait_known` accepted the live board as "the event ended" and the clear
+    returned True, so `goto ADVANCE_MENU` then made 85 `ADVANCE_LOCKED` looks and stopped (audit
+    case I2: the border read SIMULATE while the cursor sat on ADVANCE TO NEXT HOUR)."""
+    pilot, driver = scripted_pilot(tmp_path, [
+        (locked_frame("live_event_frenzy_board_0019"), []),
+        (locked_frame("live_event_frenzy_modal_misread_0101"), screen_options("LIVE_EVENT_FRENZY_MODAL")),
+        (locked_frame("live_event_frenzy_board_0019"), []),
+    ])
+    assert pilot.look()[1] == "LIVE_EVENT_FRENZY"
+    with pytest.raises(Stuck) as raised:
+        jobs._advance_once(pilot)          # the whole advance, not just the clear
+    assert "live event still running after SIMULATE" in raised.value.reason
+    assert driver.keys == ["esc", "down", "space"], driver.keys     # no ADVANCE WEEK, no second try
+
+
+# ------------------------------------------- the advance's save read (M-3276 HIGH-2, M-3282 HIGH-2)
+def _saves_folder(tmp_path, files):
+    """A real saves folder; `files` is `{name: body}` with the later names newer."""
+    folder = tmp_path / "saves"
+    folder.mkdir()
+    for i, (name, body) in enumerate(files.items()):
+        path = folder / name
+        path.write_bytes(body)
+        os.utime(path, (1_000 + i * 10, 1_000 + i * 10))
+    return folder
+
+
+def _file_header(path):
+    """`jobs._save_header` off a one-token file: `w<n>` a regular-season week, `s<n>` an offseason
+    stage. The vendored frames are the hub's own evidence; this is the save's."""
+    try:
+        body = Path(path).read_text()
+    except OSError:
+        return None
+    if body.startswith("w"):
+        return {"year": 2026, "phase": "WEEK", "week": int(body[1:])}
+    index = int(body[1:])
+    return {"year": 2026, "phase": "OFFSEASON", "week": None, "stage": index,
+            "stop": jobs.OFFSEASON_STOPS.get(index, f"OFFSEASON_WEEK_{index}")}
+
+
+def _save_pilot(tmp_path, fake, sleep=None):
+    return Pilot(CAT, tmp_path / "run", driver=fake, sleep=sleep or fake.sleep, clock=fake.clock,
+                 highlight_reader=lambda frame, labels, spec: fake.highlight)
+
+
+def test_an_autosave_that_lands_during_the_settle_is_copied_and_the_advance_is_ok(tmp_path, notices,
+                                                                                monkeypatch):
+    """M-3276 HIGH-2 / M-3282 HIGH-2: the copy follows the last read, so a late autosave lands.
+
+    Red at `70f98ad8`: the copy ran once *before* the 2.5 s re-read, so an autosave written while
+    that re-read ran left the named save a stop behind — the run reported `ok` with `written: {}`
+    (audit-c1's `repro_late_autosave` case 2) and the next load was refused."""
+    folder = _saves_folder(tmp_path, {"CAREER-TUNE-X": b"w1"})
+    named, auto = folder / "CAREER-TUNE-X", folder / "CAREER-TUNE-X-AUTOSAVE"
+    monkeypatch.setattr(jobs, "_save_header", _file_header)
+    copies = []
+    real = jobs.replace_with_copy
+    monkeypatch.setattr(jobs, "replace_with_copy",
+                        lambda src, dest: copies.append((Path(src).name, Path(dest).name))
+                        or real(src, dest))
+    fake, _ = fake_madden(week=1)
+    settle_poll = getattr(jobs, "SAVE_SETTLE_POLL", 2.5)     # the fix's own settle poll
+    assert settle_poll == 2.5
+
+    def sleep(seconds):
+        # Madden's own late write: the autosave appears during the settle the advance makes
+        # before it judges the stop (that settle's own 2.5 s poll, on the hub it landed on).
+        if seconds == settle_poll and fake.screen == "HUB_WEEKLY" and fake.week == 2 \
+                and not auto.exists():
+            auto.write_bytes(b"w2")
+            os.utime(auto, (2_000, 2_000))
+        fake.sleep(seconds)
+
+    out = jobs.advance(_save_pilot(tmp_path, fake, sleep), save="CAREER-TUNE-X",
+                       watcher=lambda: False, folder=folder, save_shas=tmp_path / "shas.json")
+    assert out["status"] == "ok", out
+    assert out["written"] == {"save": True}, out
+    assert (named.read_bytes(), auto.read_bytes()) == (b"w2", b"w2")
+    assert copies == [("CAREER-TUNE-X-AUTOSAVE", "CAREER-TUNE-X")], copies
+    assert out["to"]["week"] == 2
+
+
+def test_a_save_that_never_moves_stops_naming_both_reads(tmp_path, notices, monkeypatch):
+    """A hub that moved and a save that did not is a stop, and it says which read said what.
+
+    Red at `70f98ad8`: the reason was the stop's own name only, so a late re-read that found
+    nothing told the next reader nothing about the two reads it had made."""
+    folder = _saves_folder(tmp_path, {"CAREER-TUNE-X": b"w1"})
+    monkeypatch.setattr(jobs, "_save_header", _file_header)
+    fake, _ = fake_madden(week=1)
+    out = jobs.advance(_save_pilot(tmp_path, fake), save="CAREER-TUNE-X",
+                       watcher=lambda: False, folder=folder, save_shas=tmp_path / "shas.json")
+    assert out["status"] == "stopped" and out["kind"] == "Stuck", out
+    assert "left the stop where it was (WEEK)" in out["reason"]
+    assert "the hub reads 2026 WEEK 2" in out["reason"], out["reason"]
+    assert "the save reads 2026 WEEK 1" in out["reason"], out["reason"]
+    assert "3 settle looks" in out["reason"], out["reason"]
+
+
+def test_the_before_stop_is_the_named_save_not_an_autosave_ahead_of_it(tmp_path, notices, monkeypatch):
+    """M-3276 MED-3: the before-state is the save the game will load, not the newest file.
+
+    Red at `70f98ad8`: `before_save` came from `_latest_save`, so an autosave already at stage 2
+    made the advance's own stage-2 landing look like "left the stop where it was" — a false stop
+    on a run that had moved (audit-c1's `repro_late_autosave` case 5)."""
+    folder = _saves_folder(tmp_path, {"CAREER-TUNE-X": b"s1", "CAREER-TUNE-X-AUTOSAVE": b"s2"})
+    named = folder / "CAREER-TUNE-X"
+    monkeypatch.setattr(jobs, "_save_header", _file_header)
+    fake, _ = fake_madden(week=1)
+    out = jobs.advance(_save_pilot(tmp_path, fake), save="CAREER-TUNE-X",
+                       watcher=lambda: False, folder=folder, save_shas=tmp_path / "shas.json")
+    assert out["status"] == "ok", out
+    assert (out["from"]["stage"], out["to"]["stage"]) == (1, 2), out
+    assert named.read_bytes() == b"s2" and out["written"] == {"save": True}
+
 
 
 # ---------------------------------------------------------------- loading the wrong save

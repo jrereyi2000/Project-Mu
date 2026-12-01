@@ -104,17 +104,21 @@ class ScriptedMadden:
         for name, spec in self.screens.items():
             for target, steps in (spec.get("exits") or {}).items():
                 op, arg = steps[-1][0], steps[-1][1]
+                # `setdefault`: one screen can carry two exits with the same last step (HUB_GAMEDAY's
+                # `tab_prev` reaches OPTIONS in a clean week and the LIVE EVENT tab in an event week),
+                # and the fake must take the same first edge the planner takes rather than let the
+                # last one win (M-3270 LOW-2).
                 if op == "confirm":
-                    self.moves[(name, "space", norm(arg))] = target
+                    self.moves.setdefault((name, "space", norm(arg)), target)
                     if not spec.get("options"):     # a lone Space screen: BOOT_SPLASH, TITLE_SCREEN
-                        self.moves[(name, "space", None)] = target
+                        self.moves.setdefault((name, "space", None), target)
                 elif op != "highlight":
                     # 'dismiss' (ACCOUNT_ERROR, EXIT_MADDEN) is Space on the focused button, so it
                     # fires whatever the highlight reads; other keys land on the screen as a whole
                     key = "space" if op == "dismiss" else self.keymap.get(op, op)
                     labels = [None, *(spec.get("options") or [])] if op == "dismiss" else [None]
                     for lab in labels:
-                        self.moves[(name, key, norm(lab) if lab else None)] = target
+                        self.moves.setdefault((name, key, norm(lab) if lab else None), target)
         self.screen, self.idx = None, 0
         self.go(start)
 

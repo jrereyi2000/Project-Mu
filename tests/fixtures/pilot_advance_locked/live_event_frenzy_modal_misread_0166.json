@@ -1,0 +1,878 @@
+{
+ "step": 166,
+ "screen": "HUB_WEEKLY",
+ "png": null,
+ "lines": [
+  "z",
+  "LIVE EVENT",
+  "[CTRL",
+  "GAMEDAY",
+  "WEEKLY HUB",
+  "L SHIFT",
+  "SLOT",
+  "POSSESSION",
+  "MANAGE ROSTER",
+  "COLCHCENTRAL",
+  "LEAGUE",
+  "PIAYERONA",
+  "TINGS",
+  "It i] ii\u00c5CUA",
+  "SUPERSTAR X-FACTOR",
+  "SALARY OVERVIEW",
+  "11",
+  "[C] D. CANALES",
+  "P.NACUA",
+  "980VR WR",
+  "T.KELCE",
+  "91",
+  "DESIRED YEARS",
+  "4",
+  "DESIRED SIGNING BONUS",
+  "$64.1M",
+  "DESIRED APY",
+  "96.8M",
+  "SEASON HEALTH",
+  "AGE: 26",
+  "MORALE",
+  "BRUNCH",
+  "91 OVR",
+  "ss",
+  "RUN SUPPORT",
+  "2161B",
+  "HEALTH",
+  "100%",
+  "INTEREST",
+  "N/A",
+  "PATIENCE",
+  "N/A",
+  "ADVANCE FRENZY",
+  "Currently on hour 1. Advance to hour 2?",
+  "ADVANCE TO NEXT HOUR",
+  "SIMULATE ENO OF FRENZY",
+  "CANCEL",
+  "SELECT"
+ ],
+ "words": [
+  {
+   "text": "z",
+   "box": [
+    92,
+    28,
+    12,
+    15
+   ],
+   "line": 0
+  },
+  {
+   "text": "LIVE",
+   "box": [
+    138,
+    26,
+    35,
+    19
+   ],
+   "line": 1
+  },
+  {
+   "text": "EVENT",
+   "box": [
+    177,
+    26,
+    54,
+    19
+   ],
+   "line": 1
+  },
+  {
+   "text": "[CTRL",
+   "box": [
+    117,
+    118,
+    25,
+    9
+   ],
+   "line": 2
+  },
+  {
+   "text": "GAMEDAY",
+   "box": [
+    264,
+    25,
+    74,
+    20
+   ],
+   "line": 3
+  },
+  {
+   "text": "WEEKLY",
+   "box": [
+    377,
+    25,
+    59,
+    20
+   ],
+   "line": 4
+  },
+  {
+   "text": "HUB",
+   "box": [
+    440,
+    25,
+    30,
+    20
+   ],
+   "line": 4
+  },
+  {
+   "text": "L",
+   "box": [
+    376,
+    119,
+    4,
+    8
+   ],
+   "line": 5
+  },
+  {
+   "text": "SHIFT",
+   "box": [
+    381,
+    118,
+    22,
+    9
+   ],
+   "line": 5
+  },
+  {
+   "text": "SLOT",
+   "box": [
+    350,
+    253,
+    30,
+    16
+   ],
+   "line": 6
+  },
+  {
+   "text": "POSSESSION",
+   "box": [
+    340,
+    388,
+    76,
+    15
+   ],
+   "line": 7
+  },
+  {
+   "text": "MANAGE",
+   "box": [
+    513,
+    25,
+    65,
+    20
+   ],
+   "line": 8
+  },
+  {
+   "text": "ROSTER",
+   "box": [
+    583,
+    25,
+    58,
+    20
+   ],
+   "line": 8
+  },
+  {
+   "text": "COLCHCENTRAL",
+   "box": [
+    685,
+    25,
+    124,
+    20
+   ],
+   "line": 9
+  },
+  {
+   "text": "LEAGUE",
+   "box": [
+    849,
+    25,
+    56,
+    20
+   ],
+   "line": 10
+  },
+  {
+   "text": "PIAYERONA",
+   "box": [
+    825,
+    111,
+    90,
+    21
+   ],
+   "line": 11
+  },
+  {
+   "text": "TINGS",
+   "box": [
+    976,
+    111,
+    46,
+    21
+   ],
+   "line": 12
+  },
+  {
+   "text": "It",
+   "box": [
+    673,
+    195,
+    65,
+    92
+   ],
+   "line": 13
+  },
+  {
+   "text": "i]",
+   "box": [
+    739,
+    192,
+    34,
+    97
+   ],
+   "line": 13
+  },
+  {
+   "text": "ii\u00c5CUA",
+   "box": [
+    814,
+    179,
+    179,
+    90
+   ],
+   "line": 13
+  },
+  {
+   "text": "SUPERSTAR",
+   "box": [
+    857,
+    286,
+    87,
+    20
+   ],
+   "line": 14
+  },
+  {
+   "text": "X-FACTOR",
+   "box": [
+    948,
+    286,
+    78,
+    20
+   ],
+   "line": 14
+  },
+  {
+   "text": "SALARY",
+   "box": [
+    660,
+    370,
+    90,
+    12
+   ],
+   "line": 15
+  },
+  {
+   "text": "OVERVIEW",
+   "box": [
+    756,
+    370,
+    120,
+    12
+   ],
+   "line": 15
+  },
+  {
+   "text": "11",
+   "box": [
+    1562,
+    28,
+    20,
+    15
+   ],
+   "line": 16
+  },
+  {
+   "text": "[C]",
+   "box": [
+    1602,
+    25,
+    17,
+    19
+   ],
+   "line": 17
+  },
+  {
+   "text": "D.",
+   "box": [
+    1629,
+    28,
+    13,
+    15
+   ],
+   "line": 17
+  },
+  {
+   "text": "CANALES",
+   "box": [
+    1646,
+    28,
+    61,
+    15
+   ],
+   "line": 17
+  },
+  {
+   "text": "P.NACUA",
+   "box": [
+    229,
+    213,
+    83,
+    25
+   ],
+   "line": 18
+  },
+  {
+   "text": "980VR",
+   "box": [
+    229,
+    253,
+    45,
+    16
+   ],
+   "line": 19
+  },
+  {
+   "text": "WR",
+   "box": [
+    301,
+    253,
+    21,
+    16
+   ],
+   "line": 19
+  },
+  {
+   "text": "T.KELCE",
+   "box": [
+    229,
+    347,
+    72,
+    26
+   ],
+   "line": 20
+  },
+  {
+   "text": "91",
+   "box": [
+    229,
+    388,
+    12,
+    15
+   ],
+   "line": 21
+  },
+  {
+   "text": "DESIRED",
+   "box": [
+    660,
+    413,
+    50,
+    16
+   ],
+   "line": 22
+  },
+  {
+   "text": "YEARS",
+   "box": [
+    715,
+    413,
+    39,
+    16
+   ],
+   "line": 22
+  },
+  {
+   "text": "4",
+   "box": [
+    660,
+    439,
+    11,
+    26
+   ],
+   "line": 23
+  },
+  {
+   "text": "DESIRED",
+   "box": [
+    660,
+    485,
+    50,
+    16
+   ],
+   "line": 24
+  },
+  {
+   "text": "SIGNING",
+   "box": [
+    716,
+    485,
+    48,
+    16
+   ],
+   "line": 24
+  },
+  {
+   "text": "BONUS",
+   "box": [
+    770,
+    485,
+    42,
+    16
+   ],
+   "line": 24
+  },
+  {
+   "text": "$64.1M",
+   "box": [
+    660,
+    510,
+    67,
+    27
+   ],
+   "line": 25
+  },
+  {
+   "text": "DESIRED",
+   "box": [
+    837,
+    413,
+    51,
+    16
+   ],
+   "line": 26
+  },
+  {
+   "text": "APY",
+   "box": [
+    892,
+    413,
+    22,
+    16
+   ],
+   "line": 26
+  },
+  {
+   "text": "96.8M",
+   "box": [
+    837,
+    438,
+    72,
+    28
+   ],
+   "line": 27
+  },
+  {
+   "text": "SEASON",
+   "box": [
+    1064,
+    111,
+    59,
+    21
+   ],
+   "line": 28
+  },
+  {
+   "text": "HEALTH",
+   "box": [
+    1128,
+    111,
+    56,
+    21
+   ],
+   "line": 28
+  },
+  {
+   "text": "AGE:",
+   "box": [
+    1124,
+    286,
+    33,
+    20
+   ],
+   "line": 29
+  },
+  {
+   "text": "26",
+   "box": [
+    1163,
+    286,
+    19,
+    20
+   ],
+   "line": 29
+  },
+  {
+   "text": "MORALE",
+   "box": [
+    1174,
+    475,
+    46,
+    15
+   ],
+   "line": 30
+  },
+  {
+   "text": "BRUNCH",
+   "box": [
+    229,
+    482,
+    98,
+    26
+   ],
+   "line": 31
+  },
+  {
+   "text": "91",
+   "box": [
+    230,
+    523,
+    11,
+    15
+   ],
+   "line": 32
+  },
+  {
+   "text": "OVR",
+   "box": [
+    246,
+    523,
+    25,
+    15
+   ],
+   "line": 32
+  },
+  {
+   "text": "ss",
+   "box": [
+    298,
+    523,
+    15,
+    15
+   ],
+   "line": 33
+  },
+  {
+   "text": "RUN",
+   "box": [
+    340,
+    523,
+    24,
+    15
+   ],
+   "line": 34
+  },
+  {
+   "text": "SUPPORT",
+   "box": [
+    369,
+    523,
+    58,
+    15
+   ],
+   "line": 34
+  },
+  {
+   "text": "2161B",
+   "box": [
+    1348,
+    286,
+    43,
+    20
+   ],
+   "line": 35
+  },
+  {
+   "text": "HEALTH",
+   "box": [
+    1368,
+    475,
+    42,
+    15
+   ],
+   "line": 36
+  },
+  {
+   "text": "100%",
+   "box": [
+    1364,
+    497,
+    50,
+    26
+   ],
+   "line": 37
+  },
+  {
+   "text": "INTEREST",
+   "box": [
+    1555,
+    475,
+    54,
+    15
+   ],
+   "line": 38
+  },
+  {
+   "text": "N/A",
+   "box": [
+    1564,
+    496,
+    36,
+    29
+   ],
+   "line": 39
+  },
+  {
+   "text": "PATIENCE",
+   "box": [
+    1748,
+    475,
+    53,
+    15
+   ],
+   "line": 40
+  },
+  {
+   "text": "N/A",
+   "box": [
+    1757,
+    496,
+    36,
+    29
+   ],
+   "line": 41
+  },
+  {
+   "text": "ADVANCE",
+   "box": [
+    713,
+    635,
+    155,
+    40
+   ],
+   "line": 42
+  },
+  {
+   "text": "FRENZY",
+   "box": [
+    1076,
+    636,
+    124,
+    38
+   ],
+   "line": 42
+  },
+  {
+   "text": "Currently",
+   "box": [
+    755,
+    704,
+    96,
+    21
+   ],
+   "line": 43
+  },
+  {
+   "text": "on",
+   "box": [
+    857,
+    708,
+    24,
+    13
+   ],
+   "line": 43
+  },
+  {
+   "text": "hour",
+   "box": [
+    889,
+    704,
+    45,
+    17
+   ],
+   "line": 43
+  },
+  {
+   "text": "1.",
+   "box": [
+    941,
+    704,
+    11,
+    17
+   ],
+   "line": 43
+  },
+  {
+   "text": "Advance",
+   "box": [
+    959,
+    704,
+    91,
+    17
+   ],
+   "line": 43
+  },
+  {
+   "text": "to",
+   "box": [
+    1056,
+    705,
+    20,
+    16
+   ],
+   "line": 43
+  },
+  {
+   "text": "hour",
+   "box": [
+    1084,
+    704,
+    45,
+    17
+   ],
+   "line": 43
+  },
+  {
+   "text": "2?",
+   "box": [
+    1136,
+    704,
+    24,
+    17
+   ],
+   "line": 43
+  },
+  {
+   "text": "ADVANCE",
+   "box": [
+    855,
+    789,
+    80,
+    20
+   ],
+   "line": 44
+  },
+  {
+   "text": "TO",
+   "box": [
+    939,
+    789,
+    21,
+    20
+   ],
+   "line": 44
+  },
+  {
+   "text": "NEXT",
+   "box": [
+    965,
+    789,
+    44,
+    20
+   ],
+   "line": 44
+  },
+  {
+   "text": "HOUR",
+   "box": [
+    1014,
+    789,
+    46,
+    20
+   ],
+   "line": 44
+  },
+  {
+   "text": "SIMULATE",
+   "box": [
+    848,
+    844,
+    78,
+    20
+   ],
+   "line": 45
+  },
+  {
+   "text": "ENO",
+   "box": [
+    954,
+    844,
+    29,
+    20
+   ],
+   "line": 45
+  },
+  {
+   "text": "OF",
+   "box": [
+    987,
+    844,
+    19,
+    20
+   ],
+   "line": 45
+  },
+  {
+   "text": "FRENZY",
+   "box": [
+    1010,
+    844,
+    57,
+    20
+   ],
+   "line": 45
+  },
+  {
+   "text": "CANCEL",
+   "box": [
+    929,
+    899,
+    58,
+    20
+   ],
+   "line": 46
+  },
+  {
+   "text": "SELECT",
+   "box": [
+    106,
+    1027,
+    45,
+    15
+   ],
+   "line": 47
+  }
+ ],
+ "hash": "fc78f0e4981c3c00",
+ "loaded_franchise": "TUNE-P5LOOPD",
+ "t": 1796123788.787,
+ "timing_ms": {
+  "capture": 45.0,
+  "ocr": 102.3,
+  "save": 134.4,
+  "classify": 1.7
+ },
+ "transport": "daemon",
+ "source": "data/tuning/seasons/p5loopd/stop_04/steps/0166_HUB_WEEKLY.json"
+}
