@@ -414,13 +414,14 @@ could not be measured. Each stop is now:
    checkpoint);
 3. the next week.
 
-The walk ends after the advance that leaves the season: it lands on the offseason's first stop (`STAFF`), and
+The walk ends after the advance that leaves the season: it lands on the offseason's first stop (`to.phase "OFFSEASON"`, `to.stop "STAFF"`), and
 that stop is ingested **after** the season snapshot, because Sunday's games still have to be read for the
 report and Madden rolls the per-game tables over at the new league year. That ingest is Mu's `OFFSEASON_START`
 write. The postseason is walked round by round too: each playoff save carries `week_index` 19–22, so the league
 office plans one `PLAYOFF_WEEK` run per round (`league_week` is the round's week; the Pro Bowl, which has no
-week, is week 23). A clean run therefore writes 17 `REGULAR_WEEK` runs (weeks 2–18) and one `PLAYOFF_WEEK` run
-per playoff round.
+week, is week 23). A clean run therefore writes 17 `REGULAR_WEEK` runs (weeks 2–18) and five `PLAYOFF_WEEK` runs
+(WILD CARD, DIVISIONAL, CHAMPIONSHIP SUNDAY, PRO BOWL, SUPER BOWL) — measured on `p5loop3`'s
+2027 season, 2026-12-01 (M-3229 LOW-2).
 
 **What it costs (measured 2026-11-10, `p2h`, weeks 1–3):** an advance is 65–76 s (a franchise load, the week,
 the quit) and a weekly ingest is 72–83 s, so about **2.4 minutes per in-season stop** — roughly an hour for a
