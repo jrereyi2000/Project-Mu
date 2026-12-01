@@ -39,6 +39,7 @@ CAT = load_catalog()
 FIXTURES = Path(__file__).with_name("fixtures") / "pilot_unknowns"
 ALL_FIXTURES = Path(__file__).with_name("fixtures")
 PLAYEREDIT = ALL_FIXTURES / "pilot_playeredit"
+LOCKED = ALL_FIXTURES / "pilot_advance_locked"
 CORPUS = Path(__file__).resolve().parents[1] / "data" / "pilot_runs"
 
 
@@ -460,3 +461,80 @@ def test_every_corpus_frame_that_carries_an_alias_word_keeps_its_screen(monkeypa
         if classify(before, CAT) == UNKNOWN:
             assert unknown_signature(after, CAT)[0] == unknown_signature(before, CAT)[0], path
     assert checked > 0, "the alias words were measured on saved looks"
+
+
+# ------------------------------------------- the free-agency live event (M-3245 B, 2026-12-01)
+#
+# `ADVANCE WEEK LOCKED` is one screen over two page backgrounds, and it has no button: the bottom
+# bar reads SELECT and neither captured frame carries an OK. The measured clear is the LIVE EVENT
+# tab's own modal — hold Escape, SIMULATE TO END OF FRENZY, OK — which the run's driver did by hand
+# five times (`data/tuning/seasons/p5loop3/stop_02|03|05`). The catalog used to give the banner a
+# phantom `OK` and an exit back onto the tab ring, so `goto ADVANCE_MENU` pressed Space on a frame
+# with no OK, wandered the hubs and timed out (`reason: goto ADVANCE_MENU timed out on HUB_OTHER`).
+def locked_frame(name):
+    """One vendored live-event look as `screens.Frame` (README beside the fixtures names each)."""
+    return _doc_frame(None, json.loads((LOCKED / f"{name}.json").read_text()))
+
+
+def test_the_free_agency_banner_is_its_own_screen_over_the_live_event_page():
+    """`p5loop3` stop 2 step 0112: the banner over the LIVE EVENT tab in 2026 free agency.
+
+    Red on the parent M-3245 B report, not on this catalog: the frame was already ADVANCE_LOCKED
+    here. The test is the frame evidence for the entry the other tests pin."""
+    frame = locked_frame("advance_locked_p5loop3_0112")
+    assert frame.has("ADVANCE WEEK LOCKED") and frame.has("LIVE EVENT")
+    assert frame.has("NFL COMBINE") and frame.has("TOP PROSPECTS")
+    assert classify(frame, CAT) == "ADVANCE_LOCKED"
+
+
+def test_the_same_banner_over_the_standings_is_the_same_screen():
+    """`2026-11-10_liveevent3` step 0001: the banner over STANDINGS (`NFC SOUTH`).
+
+    One screen, two page backgrounds — the note says so, and neither background gets a Space."""
+    frame = locked_frame("advance_locked_standings_0001")
+    assert frame.has("NFC SOUTH") and frame.has("VIEW STANDINGS")
+    assert classify(frame, CAT) == "ADVANCE_LOCKED"
+
+
+def test_the_banner_carries_no_select_and_no_phantom_ok():
+    """No captured frame reads an `OK`, so the entry must not offer one, and Space is refused.
+
+    Red on `main`: `confirm_ok: ["OK"]`, `options: ["OK"]`, `default: "OK"`, so the walk pressed
+    Space blind on a frame whose only bottom-bar word is SELECT."""
+    spec = CAT["screens"]["ADVANCE_LOCKED"]
+    assert spec["confirm_ok"] == [], spec["confirm_ok"]
+    assert spec.get("never_select") is True, spec
+    assert not spec.get("options"), spec.get("options")
+    assert not spec.get("default"), spec.get("default")
+
+
+def test_space_on_the_banner_is_refused_without_a_key(tmp_path):
+    """The behaviour behind the fields: `confirm_on` refuses even the phantom label."""
+    pilot, driver = _pilot(tmp_path, locked_frame("advance_locked_p5loop3_0112"))
+    assert pilot.look()[1] == "ADVANCE_LOCKED"
+    with pytest.raises(Forbidden):
+        pilot.confirm_on("ADVANCE_LOCKED", "OK")
+    assert driver.keys == [], driver.keys
+
+
+def test_the_banner_plans_through_the_frenzy_modal_not_the_tab_ring(tmp_path):
+    """`goto ADVANCE_MENU` from the banner: first hop is the modal, never a tab press.
+
+    Red on `main`: the first hop was `ADVANCE_LOCKED -> LIVE_EVENT_FRENZY` via
+    `[['confirm', 'OK'], ['tab_prev', 1]]` — a Space on a label no frame carries, then a Z back
+    onto the hub ring, which is the wander the p5loop3 runs recorded."""
+    pilot, _ = _pilot(tmp_path, locked_frame("advance_locked_p5loop3_0112"))
+    path = pilot.plan("ADVANCE_LOCKED", "ADVANCE_MENU")
+    assert path, "no route from ADVANCE_LOCKED to ADVANCE_MENU"
+    screen, nxt, steps = path[0]
+    assert (screen, nxt) == ("ADVANCE_LOCKED", "LIVE_EVENT_FRENZY_MODAL"), path
+    assert steps == [["hold", "esc"]], steps
+    assert all(hop[1] != "HUB_WEEKLY" for hop in path), path
+    assert path[-1][1] == "ADVANCE_MENU", path
+
+
+def test_the_frenzy_modal_is_one_screen_in_the_udfa_period_too():
+    """`2026-11-10_udfa` step 0002: the same modal during the UDFA event after the draft."""
+    frame = locked_frame("live_event_frenzy_modal_udfa_0002")
+    assert frame.has("ADVANCE FREE AGENT FRENZY") and frame.has("SIMULATE")
+    assert classify(frame, CAT) == "LIVE_EVENT_FRENZY_MODAL"

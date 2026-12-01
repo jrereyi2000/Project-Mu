@@ -1,0 +1,832 @@
+{
+ "step": 112,
+ "screen": "ADVANCE_LOCKED",
+ "png": null,
+ "lines": [
+  "LIVE EVENT",
+  "WEEKLY",
+  "MBUBE ROSTER",
+  "RE-SIGN WEEK",
+  "COACH CENTRAL",
+  "OPTIONS",
+  "TEAMINFO",
+  "FREEAGENCY",
+  "OFF Points PG",
+  "OFF Pass PG",
+  "OFF Rush PG",
+  "Points PG",
+  "Pass PG",
+  "Rush",
+  "2 ACTIVE",
+  "NFL COMBINE",
+  "20",
+  "2305",
+  "PROOAYS",
+  "PÄNTHERS",
+  "TOP PROSPECTS",
+  "NEED",
+  "Deon Borden",
+  "Dalton Sharper",
+  "Brandon Simmons",
+  "NEED HB",
+  "Antonio Butler",
+  "Christian Coates",
+  "JarradCoficId",
+  "NEED RT",
+  "SkylarCaIhoun",
+  "Casey Hartman",
+  "B [C] D.CAULES",
+  "RANK",
+  "RANK",
+  "RANK",
+  "22",
+  "35",
+  "15",
+  "ADVANCE WEEK LOCKED",
+  "The Free Agent Frenzy event has IO hours remaining",
+  "*LECT"
+ ],
+ "words": [
+  {
+   "text": "LIVE",
+   "box": [
+    91,
+    17,
+    21,
+    14
+   ],
+   "line": 0
+  },
+  {
+   "text": "EVENT",
+   "box": [
+    115,
+    17,
+    33,
+    14
+   ],
+   "line": 0
+  },
+  {
+   "text": "WEEKLY",
+   "box": [
+    248,
+    17,
+    39,
+    14
+   ],
+   "line": 1
+  },
+  {
+   "text": "MBUBE",
+   "box": [
+    340,
+    17,
+    44,
+    14
+   ],
+   "line": 2
+  },
+  {
+   "text": "ROSTER",
+   "box": [
+    387,
+    17,
+    39,
+    14
+   ],
+   "line": 2
+  },
+  {
+   "text": "RE-SIGN",
+   "box": [
+    360,
+    150,
+    47,
+    13
+   ],
+   "line": 3
+  },
+  {
+   "text": "WEEK",
+   "box": [
+    411,
+    150,
+    32,
+    13
+   ],
+   "line": 3
+  },
+  {
+   "text": "COACH",
+   "box": [
+    456,
+    17,
+    34,
+    13
+   ],
+   "line": 4
+  },
+  {
+   "text": "CENTRAL",
+   "box": [
+    494,
+    17,
+    46,
+    14
+   ],
+   "line": 4
+  },
+  {
+   "text": "OPTIONS",
+   "box": [
+    631,
+    17,
+    44,
+    13
+   ],
+   "line": 5
+  },
+  {
+   "text": "TEAMINFO",
+   "box": [
+    559,
+    79,
+    62,
+    13
+   ],
+   "line": 6
+  },
+  {
+   "text": "FREEAGENCY",
+   "box": [
+    603,
+    154,
+    76,
+    13
+   ],
+   "line": 7
+  },
+  {
+   "text": "OFF",
+   "box": [
+    578,
+    239,
+    18,
+    14
+   ],
+   "line": 8
+  },
+  {
+   "text": "Points",
+   "box": [
+    599,
+    239,
+    31,
+    14
+   ],
+   "line": 8
+  },
+  {
+   "text": "PG",
+   "box": [
+    633,
+    239,
+    13,
+    14
+   ],
+   "line": 8
+  },
+  {
+   "text": "OFF",
+   "box": [
+    578,
+    263,
+    18,
+    14
+   ],
+   "line": 9
+  },
+  {
+   "text": "Pass",
+   "box": [
+    599,
+    263,
+    24,
+    14
+   ],
+   "line": 9
+  },
+  {
+   "text": "PG",
+   "box": [
+    656,
+    263,
+    13,
+    14
+   ],
+   "line": 9
+  },
+  {
+   "text": "OFF",
+   "box": [
+    578,
+    287,
+    18,
+    14
+   ],
+   "line": 10
+  },
+  {
+   "text": "Rush",
+   "box": [
+    599,
+    287,
+    24,
+    14
+   ],
+   "line": 10
+  },
+  {
+   "text": "PG",
+   "box": [
+    656,
+    287,
+    13,
+    14
+   ],
+   "line": 10
+  },
+  {
+   "text": "Points",
+   "box": [
+    599,
+    311,
+    31,
+    14
+   ],
+   "line": 11
+  },
+  {
+   "text": "PG",
+   "box": [
+    633,
+    311,
+    13,
+    14
+   ],
+   "line": 11
+  },
+  {
+   "text": "Pass",
+   "box": [
+    599,
+    335,
+    24,
+    14
+   ],
+   "line": 12
+  },
+  {
+   "text": "PG",
+   "box": [
+    656,
+    335,
+    13,
+    14
+   ],
+   "line": 12
+  },
+  {
+   "text": "Rush",
+   "box": [
+    599,
+    359,
+    24,
+    14
+   ],
+   "line": 13
+  },
+  {
+   "text": "2",
+   "box": [
+    660,
+    437,
+    7,
+    16
+   ],
+   "line": 14
+  },
+  {
+   "text": "ACTIVE",
+   "box": [
+    671,
+    437,
+    42,
+    16
+   ],
+   "line": 14
+  },
+  {
+   "text": "NFL",
+   "box": [
+    728,
+    150,
+    20,
+    13
+   ],
+   "line": 15
+  },
+  {
+   "text": "COMBINE",
+   "box": [
+    751,
+    150,
+    53,
+    13
+   ],
+   "line": 15
+  },
+  {
+   "text": "20",
+   "box": [
+    790,
+    239,
+    13,
+    14
+   ],
+   "line": 16
+  },
+  {
+   "text": "2305",
+   "box": [
+    774,
+    263,
+    29,
+    14
+   ],
+   "line": 17
+  },
+  {
+   "text": "PROOAYS",
+   "box": [
+    854,
+    150,
+    55,
+    13
+   ],
+   "line": 18
+  },
+  {
+   "text": "PÄNTHERS",
+   "box": [
+    137,
+    217,
+    183,
+    58
+   ],
+   "line": 19
+  },
+  {
+   "text": "TOP",
+   "box": [
+    922,
+    194,
+    30,
+    8
+   ],
+   "line": 20
+  },
+  {
+   "text": "PROSPECTS",
+   "box": [
+    958,
+    194,
+    92,
+    8
+   ],
+   "line": 20
+  },
+  {
+   "text": "NEED",
+   "box": [
+    945,
+    218,
+    22,
+    11
+   ],
+   "line": 21
+  },
+  {
+   "text": "Deon",
+   "box": [
+    924,
+    239,
+    25,
+    14
+   ],
+   "line": 22
+  },
+  {
+   "text": "Borden",
+   "box": [
+    952,
+    239,
+    34,
+    14
+   ],
+   "line": 22
+  },
+  {
+   "text": "Dalton",
+   "box": [
+    924,
+    261,
+    32,
+    14
+   ],
+   "line": 23
+  },
+  {
+   "text": "Sharper",
+   "box": [
+    959,
+    261,
+    38,
+    17
+   ],
+   "line": 23
+  },
+  {
+   "text": "Brandon",
+   "box": [
+    924,
+    282,
+    40,
+    14
+   ],
+   "line": 24
+  },
+  {
+   "text": "Simmons",
+   "box": [
+    967,
+    282,
+    45,
+    14
+   ],
+   "line": 24
+  },
+  {
+   "text": "NEED",
+   "box": [
+    945,
+    307,
+    22,
+    11
+   ],
+   "line": 25
+  },
+  {
+   "text": "HB",
+   "box": [
+    970,
+    307,
+    11,
+    11
+   ],
+   "line": 25
+  },
+  {
+   "text": "Antonio",
+   "box": [
+    924,
+    328,
+    38,
+    14
+   ],
+   "line": 26
+  },
+  {
+   "text": "Butler",
+   "box": [
+    965,
+    328,
+    30,
+    14
+   ],
+   "line": 26
+  },
+  {
+   "text": "Christian",
+   "box": [
+    924,
+    350,
+    44,
+    14
+   ],
+   "line": 27
+  },
+  {
+   "text": "Coates",
+   "box": [
+    972,
+    350,
+    34,
+    14
+   ],
+   "line": 27
+  },
+  {
+   "text": "JarradCoficId",
+   "box": [
+    924,
+    371,
+    67,
+    14
+   ],
+   "line": 28
+  },
+  {
+   "text": "NEED",
+   "box": [
+    945,
+    397,
+    22,
+    10
+   ],
+   "line": 29
+  },
+  {
+   "text": "RT",
+   "box": [
+    970,
+    397,
+    11,
+    10
+   ],
+   "line": 29
+  },
+  {
+   "text": "SkylarCaIhoun",
+   "box": [
+    924,
+    418,
+    72,
+    17
+   ],
+   "line": 30
+  },
+  {
+   "text": "Casey",
+   "box": [
+    924,
+    439,
+    30,
+    18
+   ],
+   "line": 31
+  },
+  {
+   "text": "Hartman",
+   "box": [
+    958,
+    439,
+    42,
+    14
+   ],
+   "line": 31
+  },
+  {
+   "text": "B",
+   "box": [
+    1051,
+    19,
+    12,
+    10
+   ],
+   "line": 32
+  },
+  {
+   "text": "[C]",
+   "box": [
+    1075,
+    17,
+    12,
+    13
+   ],
+   "line": 32
+  },
+  {
+   "text": "D.CAULES",
+   "box": [
+    1094,
+    19,
+    52,
+    10
+   ],
+   "line": 32
+  },
+  {
+   "text": "RANK",
+   "box": [
+    1105,
+    218,
+    23,
+    11
+   ],
+   "line": 33
+  },
+  {
+   "text": "RANK",
+   "box": [
+    1105,
+    307,
+    23,
+    11
+   ],
+   "line": 34
+  },
+  {
+   "text": "RANK",
+   "box": [
+    1105,
+    397,
+    23,
+    10
+   ],
+   "line": 35
+  },
+  {
+   "text": "22",
+   "box": [
+    1176,
+    351,
+    13,
+    14
+   ],
+   "line": 36
+  },
+  {
+   "text": "35",
+   "box": [
+    1177,
+    372,
+    12,
+    14
+   ],
+   "line": 37
+  },
+  {
+   "text": "15",
+   "box": [
+    1179,
+    441,
+    10,
+    14
+   ],
+   "line": 38
+  },
+  {
+   "text": "ADVANCE",
+   "box": [
+    506,
+    503,
+    105,
+    27
+   ],
+   "line": 39
+  },
+  {
+   "text": "WEEK",
+   "box": [
+    616,
+    504,
+    65,
+    26
+   ],
+   "line": 39
+  },
+  {
+   "text": "LOCKED",
+   "box": [
+    687,
+    503,
+    85,
+    27
+   ],
+   "line": 39
+  },
+  {
+   "text": "The",
+   "box": [
+    458,
+    550,
+    26,
+    11
+   ],
+   "line": 40
+  },
+  {
+   "text": "Free",
+   "box": [
+    489,
+    550,
+    31,
+    11
+   ],
+   "line": 40
+  },
+  {
+   "text": "Agent",
+   "box": [
+    525,
+    550,
+    42,
+    14
+   ],
+   "line": 40
+  },
+  {
+   "text": "Frenzy",
+   "box": [
+    572,
+    550,
+    46,
+    14
+   ],
+   "line": 40
+  },
+  {
+   "text": "event",
+   "box": [
+    623,
+    551,
+    38,
+    10
+   ],
+   "line": 40
+  },
+  {
+   "text": "has",
+   "box": [
+    666,
+    550,
+    23,
+    11
+   ],
+   "line": 40
+  },
+  {
+   "text": "IO",
+   "box": [
+    693,
+    550,
+    14,
+    12
+   ],
+   "line": 40
+  },
+  {
+   "text": "hours",
+   "box": [
+    712,
+    550,
+    39,
+    11
+   ],
+   "line": 40
+  },
+  {
+   "text": "remaining",
+   "box": [
+    756,
+    550,
+    66,
+    14
+   ],
+   "line": 40
+  },
+  {
+   "text": "*LECT",
+   "box": [
+    65,
+    693,
+    30,
+    11
+   ],
+   "line": 41
+  }
+ ],
+ "hash": "7c38405416183c18",
+ "loaded_franchise": "TUNE-P5LOOP3",
+ "t": 1796091282.482,
+ "timing_ms": {
+  "capture": 41.1,
+  "ocr": 75.4,
+  "save": 65.3,
+  "classify": 2.0
+ },
+ "transport": "daemon",
+ "source": "data/tuning/seasons/p5loop3/stop_02/steps/0112_ADVANCE_LOCKED.json"
+}

@@ -1,0 +1,760 @@
+{
+ "step": 2,
+ "screen": "LIVE_EVENT_FRENZY_MODAL",
+ "png": null,
+ "lines": [
+  "z",
+  "LIVEEVENT",
+  "LCTRL",
+  "GAMEDAY",
+  "WEEKLY",
+  "MANAGE ROSTER",
+  "COACH CENTRAL LEAGUE",
+  "ALL PLAYERS",
+  "OVERVIEW PLAYERDNA",
+  "OPTIONS",
+  "RATINGS",
+  "SEASON HEALTH",
+  "J.CORDOVA",
+  "19 OVR",
+  "K POWER",
+  "G.RIVERA",
+  "16 OVR",
+  "E.DONNELL",
+  "12 OVR",
+  "ACCURATE",
+  "BLOCKING",
+  "DESIRED YEARS",
+  "2",
+  "DESIRED SIGNING BONUS",
+  "eonoovA",
+  "DESIRED",
+  "$4.19M",
+  "MORALE",
+  "6 [C] D. CANALES",
+  "INTEREST",
+  "HEALTH",
+  "1000/0",
+  "PATIENCE",
+  "ADVANCE FREE AGENT FRENZY",
+  "Currently on hour 1. Advance to hour 2?",
+  "ADVANCE TO NEXT HOUR",
+  "SIMULATE TO OF FRENZY",
+  "CANCEL",
+  "SELECT"
+ ],
+ "words": [
+  {
+   "text": "z",
+   "box": [
+    80,
+    28,
+    12,
+    16
+   ],
+   "line": 0
+  },
+  {
+   "text": "LIVEEVENT",
+   "box": [
+    127,
+    26,
+    95,
+    20
+   ],
+   "line": 1
+  },
+  {
+   "text": "LCTRL",
+   "box": [
+    106,
+    120,
+    26,
+    9
+   ],
+   "line": 2
+  },
+  {
+   "text": "GAMEDAY",
+   "box": [
+    255,
+    25,
+    76,
+    21
+   ],
+   "line": 3
+  },
+  {
+   "text": "WEEKLY",
+   "box": [
+    370,
+    25,
+    60,
+    21
+   ],
+   "line": 4
+  },
+  {
+   "text": "MANAGE",
+   "box": [
+    508,
+    25,
+    66,
+    21
+   ],
+   "line": 5
+  },
+  {
+   "text": "ROSTER",
+   "box": [
+    579,
+    25,
+    60,
+    21
+   ],
+   "line": 5
+  },
+  {
+   "text": "COACH",
+   "box": [
+    683,
+    25,
+    52,
+    21
+   ],
+   "line": 6
+  },
+  {
+   "text": "CENTRAL",
+   "box": [
+    740,
+    25,
+    69,
+    21
+   ],
+   "line": 6
+  },
+  {
+   "text": "LEAGUE",
+   "box": [
+    850,
+    25,
+    57,
+    21
+   ],
+   "line": 6
+  },
+  {
+   "text": "ALL",
+   "box": [
+    413,
+    114,
+    26,
+    21
+   ],
+   "line": 7
+  },
+  {
+   "text": "PLAYERS",
+   "box": [
+    444,
+    114,
+    66,
+    21
+   ],
+   "line": 7
+  },
+  {
+   "text": "OVERVIEW",
+   "box": [
+    702,
+    114,
+    90,
+    20
+   ],
+   "line": 8
+  },
+  {
+   "text": "PLAYERDNA",
+   "box": [
+    825,
+    113,
+    92,
+    21
+   ],
+   "line": 8
+  },
+  {
+   "text": "OPTIONS",
+   "box": [
+    946,
+    25,
+    67,
+    21
+   ],
+   "line": 9
+  },
+  {
+   "text": "RATINGS",
+   "box": [
+    958,
+    113,
+    67,
+    21
+   ],
+   "line": 10
+  },
+  {
+   "text": "SEASON",
+   "box": [
+    1068,
+    113,
+    60,
+    21
+   ],
+   "line": 11
+  },
+  {
+   "text": "HEALTH",
+   "box": [
+    1133,
+    113,
+    57,
+    21
+   ],
+   "line": 11
+  },
+  {
+   "text": "J.CORDOVA",
+   "box": [
+    219,
+    216,
+    108,
+    26
+   ],
+   "line": 12
+  },
+  {
+   "text": "19",
+   "box": [
+    220,
+    257,
+    15,
+    16
+   ],
+   "line": 13
+  },
+  {
+   "text": "OVR",
+   "box": [
+    240,
+    257,
+    25,
+    16
+   ],
+   "line": 13
+  },
+  {
+   "text": "K",
+   "box": [
+    293,
+    257,
+    7,
+    16
+   ],
+   "line": 14
+  },
+  {
+   "text": "POWER",
+   "box": [
+    327,
+    257,
+    45,
+    16
+   ],
+   "line": 14
+  },
+  {
+   "text": "G.RIVERA",
+   "box": [
+    220,
+    353,
+    88,
+    26
+   ],
+   "line": 15
+  },
+  {
+   "text": "16",
+   "box": [
+    220,
+    394,
+    15,
+    16
+   ],
+   "line": 16
+  },
+  {
+   "text": "OVR",
+   "box": [
+    240,
+    394,
+    25,
+    16
+   ],
+   "line": 16
+  },
+  {
+   "text": "E.DONNELL",
+   "box": [
+    220,
+    490,
+    105,
+    26
+   ],
+   "line": 17
+  },
+  {
+   "text": "12",
+   "box": [
+    220,
+    531,
+    15,
+    16
+   ],
+   "line": 18
+  },
+  {
+   "text": "OVR",
+   "box": [
+    240,
+    531,
+    25,
+    16
+   ],
+   "line": 18
+  },
+  {
+   "text": "ACCURATE",
+   "box": [
+    333,
+    394,
+    67,
+    16
+   ],
+   "line": 19
+  },
+  {
+   "text": "BLOCKING",
+   "box": [
+    335,
+    531,
+    61,
+    16
+   ],
+   "line": 20
+  },
+  {
+   "text": "DESIRED",
+   "box": [
+    658,
+    420,
+    51,
+    16
+   ],
+   "line": 21
+  },
+  {
+   "text": "YEARS",
+   "box": [
+    713,
+    420,
+    40,
+    16
+   ],
+   "line": 21
+  },
+  {
+   "text": "2",
+   "box": [
+    658,
+    446,
+    12,
+    26
+   ],
+   "line": 22
+  },
+  {
+   "text": "DESIRED",
+   "box": [
+    658,
+    493,
+    51,
+    16
+   ],
+   "line": 23
+  },
+  {
+   "text": "SIGNING",
+   "box": [
+    714,
+    493,
+    50,
+    16
+   ],
+   "line": 23
+  },
+  {
+   "text": "BONUS",
+   "box": [
+    769,
+    493,
+    43,
+    16
+   ],
+   "line": 23
+  },
+  {
+   "text": "eonoovA",
+   "box": [
+    813,
+    182,
+    258,
+    91
+   ],
+   "line": 24
+  },
+  {
+   "text": "DESIRED",
+   "box": [
+    838,
+    420,
+    51,
+    16
+   ],
+   "line": 25
+  },
+  {
+   "text": "$4.19M",
+   "box": [
+    838,
+    445,
+    67,
+    28
+   ],
+   "line": 26
+  },
+  {
+   "text": "MORALE",
+   "box": [
+    1180,
+    483,
+    47,
+    15
+   ],
+   "line": 27
+  },
+  {
+   "text": "6",
+   "box": [
+    1579,
+    28,
+    18,
+    16
+   ],
+   "line": 28
+  },
+  {
+   "text": "[C]",
+   "box": [
+    1615,
+    25,
+    18,
+    20
+   ],
+   "line": 28
+  },
+  {
+   "text": "D.",
+   "box": [
+    1643,
+    28,
+    13,
+    16
+   ],
+   "line": 28
+  },
+  {
+   "text": "CANALES",
+   "box": [
+    1660,
+    28,
+    62,
+    16
+   ],
+   "line": 28
+  },
+  {
+   "text": "INTEREST",
+   "box": [
+    1568,
+    483,
+    54,
+    15
+   ],
+   "line": 29
+  },
+  {
+   "text": "HEALTH",
+   "box": [
+    1378,
+    483,
+    42,
+    15
+   ],
+   "line": 30
+  },
+  {
+   "text": "1000/0",
+   "box": [
+    1373,
+    505,
+    51,
+    26
+   ],
+   "line": 31
+  },
+  {
+   "text": "PATIENCE",
+   "box": [
+    1764,
+    483,
+    54,
+    15
+   ],
+   "line": 32
+  },
+  {
+   "text": "ADVANCE",
+   "box": [
+    712,
+    645,
+    157,
+    41
+   ],
+   "line": 33
+  },
+  {
+   "text": "FREE",
+   "box": [
+    878,
+    646,
+    77,
+    39
+   ],
+   "line": 33
+  },
+  {
+   "text": "AGENT",
+   "box": [
+    962,
+    645,
+    110,
+    41
+   ],
+   "line": 33
+  },
+  {
+   "text": "FRENZY",
+   "box": [
+    1081,
+    646,
+    125,
+    39
+   ],
+   "line": 33
+  },
+  {
+   "text": "Currently",
+   "box": [
+    754,
+    715,
+    97,
+    21
+   ],
+   "line": 34
+  },
+  {
+   "text": "on",
+   "box": [
+    858,
+    720,
+    24,
+    12
+   ],
+   "line": 34
+  },
+  {
+   "text": "hour",
+   "box": [
+    890,
+    715,
+    47,
+    17
+   ],
+   "line": 34
+  },
+  {
+   "text": "1.",
+   "box": [
+    943,
+    716,
+    12,
+    16
+   ],
+   "line": 34
+  },
+  {
+   "text": "Advance",
+   "box": [
+    962,
+    715,
+    92,
+    17
+   ],
+   "line": 34
+  },
+  {
+   "text": "to",
+   "box": [
+    1060,
+    716,
+    21,
+    16
+   ],
+   "line": 34
+  },
+  {
+   "text": "hour",
+   "box": [
+    1089,
+    715,
+    46,
+    17
+   ],
+   "line": 34
+  },
+  {
+   "text": "2?",
+   "box": [
+    1142,
+    716,
+    24,
+    16
+   ],
+   "line": 34
+  },
+  {
+   "text": "ADVANCE",
+   "box": [
+    856,
+    802,
+    81,
+    20
+   ],
+   "line": 35
+  },
+  {
+   "text": "TO",
+   "box": [
+    941,
+    802,
+    22,
+    20
+   ],
+   "line": 35
+  },
+  {
+   "text": "NEXT",
+   "box": [
+    968,
+    802,
+    44,
+    20
+   ],
+   "line": 35
+  },
+  {
+   "text": "HOUR",
+   "box": [
+    1017,
+    802,
+    47,
+    20
+   ],
+   "line": 35
+  },
+  {
+   "text": "SIMULATE",
+   "box": [
+    849,
+    857,
+    79,
+    21
+   ],
+   "line": 36
+  },
+  {
+   "text": "TO",
+   "box": [
+    932,
+    857,
+    20,
+    21
+   ],
+   "line": 36
+  },
+  {
+   "text": "OF",
+   "box": [
+    990,
+    857,
+    19,
+    21
+   ],
+   "line": 36
+  },
+  {
+   "text": "FRENZY",
+   "box": [
+    1013,
+    857,
+    58,
+    21
+   ],
+   "line": 36
+  },
+  {
+   "text": "CANCEL",
+   "box": [
+    931,
+    913,
+    59,
+    21
+   ],
+   "line": 37
+  },
+  {
+   "text": "SELECT",
+   "box": [
+    95,
+    1043,
+    45,
+    16
+   ],
+   "line": 38
+  }
+ ],
+ "loaded_franchise": null,
+ "source": "data/pilot_runs/2026-11-10_udfa/steps/0002_LIVE_EVENT_FRENZY_MODAL.json"
+}

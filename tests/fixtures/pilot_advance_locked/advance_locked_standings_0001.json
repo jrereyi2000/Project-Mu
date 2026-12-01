@@ -1,0 +1,489 @@
+{
+ "step": 1,
+ "screen": "ADVANCE_LOCKED",
+ "png": null,
+ "lines": [
+  "LIVE EVENT",
+  "GAMEDAY",
+  "MANAGE ROSTER",
+  "COACH CENTRAL",
+  "LEAGUE",
+  "OPTIONS",
+  "STANDINGS",
+  "NFC SOUTH",
+  "6 [C] D. CANALES",
+  "VIEW STANDINGS",
+  "NFC EAST",
+  "WAS",
+  "NFC NORTH",
+  "NFC WEST",
+  "I-CLINCHED PLAYOFFS Y-CLINCHED DIVISION Z-CLINCHED HOME FIELD ADVANTAGE",
+  "ADVANCE WEEK LOCKED",
+  "The Free Agent Frenzy event has IO hours remaining",
+  "SELECT"
+ ],
+ "words": [
+  {
+   "text": "LIVE",
+   "box": [
+    134,
+    25,
+    31,
+    21
+   ],
+   "line": 0
+  },
+  {
+   "text": "EVENT",
+   "box": [
+    170,
+    25,
+    49,
+    21
+   ],
+   "line": 0
+  },
+  {
+   "text": "GAMEDAY",
+   "box": [
+    252,
+    26,
+    85,
+    20
+   ],
+   "line": 1
+  },
+  {
+   "text": "MANAGE",
+   "box": [
+    508,
+    25,
+    66,
+    21
+   ],
+   "line": 2
+  },
+  {
+   "text": "ROSTER",
+   "box": [
+    579,
+    25,
+    60,
+    21
+   ],
+   "line": 2
+  },
+  {
+   "text": "COACH",
+   "box": [
+    683,
+    25,
+    52,
+    21
+   ],
+   "line": 3
+  },
+  {
+   "text": "CENTRAL",
+   "box": [
+    740,
+    25,
+    69,
+    21
+   ],
+   "line": 3
+  },
+  {
+   "text": "LEAGUE",
+   "box": [
+    850,
+    25,
+    57,
+    21
+   ],
+   "line": 4
+  },
+  {
+   "text": "OPTIONS",
+   "box": [
+    946,
+    25,
+    67,
+    21
+   ],
+   "line": 5
+  },
+  {
+   "text": "STANDINGS",
+   "box": [
+    829,
+    119,
+    102,
+    20
+   ],
+   "line": 6
+  },
+  {
+   "text": "NFC",
+   "box": [
+    967,
+    275,
+    61,
+    16
+   ],
+   "line": 7
+  },
+  {
+   "text": "SOUTH",
+   "box": [
+    1037,
+    275,
+    105,
+    16
+   ],
+   "line": 7
+  },
+  {
+   "text": "6",
+   "box": [
+    1579,
+    28,
+    18,
+    16
+   ],
+   "line": 8
+  },
+  {
+   "text": "[C]",
+   "box": [
+    1615,
+    25,
+    18,
+    20
+   ],
+   "line": 8
+  },
+  {
+   "text": "D.",
+   "box": [
+    1643,
+    28,
+    13,
+    16
+   ],
+   "line": 8
+  },
+  {
+   "text": "CANALES",
+   "box": [
+    1660,
+    28,
+    62,
+    16
+   ],
+   "line": 8
+  },
+  {
+   "text": "VIEW",
+   "box": [
+    1148,
+    119,
+    32,
+    16
+   ],
+   "line": 9
+  },
+  {
+   "text": "STANDINGS",
+   "box": [
+    1185,
+    119,
+    71,
+    16
+   ],
+   "line": 9
+  },
+  {
+   "text": "NFC",
+   "box": [
+    163,
+    275,
+    61,
+    16
+   ],
+   "line": 10
+  },
+  {
+   "text": "EAST",
+   "box": [
+    235,
+    275,
+    73,
+    16
+   ],
+   "line": 10
+  },
+  {
+   "text": "WAS",
+   "box": [
+    311,
+    605,
+    47,
+    26
+   ],
+   "line": 11
+  },
+  {
+   "text": "NFC",
+   "box": [
+    565,
+    275,
+    61,
+    16
+   ],
+   "line": 12
+  },
+  {
+   "text": "NORTH",
+   "box": [
+    637,
+    275,
+    106,
+    16
+   ],
+   "line": 12
+  },
+  {
+   "text": "NFC",
+   "box": [
+    1369,
+    275,
+    61,
+    16
+   ],
+   "line": 13
+  },
+  {
+   "text": "WEST",
+   "box": [
+    1438,
+    275,
+    87,
+    16
+   ],
+   "line": 13
+  },
+  {
+   "text": "I-CLINCHED",
+   "box": [
+    162,
+    680,
+    77,
+    16
+   ],
+   "line": 14
+  },
+  {
+   "text": "PLAYOFFS",
+   "box": [
+    244,
+    680,
+    63,
+    16
+   ],
+   "line": 14
+  },
+  {
+   "text": "Y-CLINCHED",
+   "box": [
+    316,
+    680,
+    77,
+    16
+   ],
+   "line": 14
+  },
+  {
+   "text": "DIVISION",
+   "box": [
+    398,
+    680,
+    54,
+    16
+   ],
+   "line": 14
+  },
+  {
+   "text": "Z-CLINCHED",
+   "box": [
+    463,
+    680,
+    77,
+    16
+   ],
+   "line": 14
+  },
+  {
+   "text": "HOME",
+   "box": [
+    545,
+    680,
+    37,
+    16
+   ],
+   "line": 14
+  },
+  {
+   "text": "FIELD",
+   "box": [
+    586,
+    680,
+    33,
+    16
+   ],
+   "line": 14
+  },
+  {
+   "text": "ADVANTAGE",
+   "box": [
+    623,
+    680,
+    73,
+    16
+   ],
+   "line": 14
+  },
+  {
+   "text": "ADVANCE",
+   "box": [
+    759,
+    757,
+    157,
+    41
+   ],
+   "line": 15
+  },
+  {
+   "text": "WEEK",
+   "box": [
+    923,
+    758,
+    99,
+    39
+   ],
+   "line": 15
+  },
+  {
+   "text": "LOCKED",
+   "box": [
+    1031,
+    757,
+    128,
+    41
+   ],
+   "line": 15
+  },
+  {
+   "text": "The",
+   "box": [
+    686,
+    827,
+    39,
+    17
+   ],
+   "line": 16
+  },
+  {
+   "text": "Free",
+   "box": [
+    733,
+    828,
+    47,
+    16
+   ],
+   "line": 16
+  },
+  {
+   "text": "Agent",
+   "box": [
+    787,
+    828,
+    63,
+    20
+   ],
+   "line": 16
+  },
+  {
+   "text": "Frenzy",
+   "box": [
+    858,
+    828,
+    69,
+    20
+   ],
+   "line": 16
+  },
+  {
+   "text": "event",
+   "box": [
+    934,
+    828,
+    58,
+    16
+   ],
+   "line": 16
+  },
+  {
+   "text": "has",
+   "box": [
+    999,
+    827,
+    34,
+    17
+   ],
+   "line": 16
+  },
+  {
+   "text": "IO",
+   "box": [
+    1040,
+    828,
+    21,
+    17
+   ],
+   "line": 16
+  },
+  {
+   "text": "hours",
+   "box": [
+    1069,
+    827,
+    57,
+    17
+   ],
+   "line": 16
+  },
+  {
+   "text": "remaining",
+   "box": [
+    1134,
+    827,
+    100,
+    21
+   ],
+   "line": 16
+  },
+  {
+   "text": "SELECT",
+   "box": [
+    95,
+    1043,
+    45,
+    16
+   ],
+   "line": 17
+  }
+ ],
+ "loaded_franchise": null,
+ "source": "data/pilot_runs/2026-11-10_liveevent3/steps/0001_ADVANCE_LOCKED.json"
+}

@@ -1550,30 +1550,20 @@
       }
     },
     "ADVANCE_LOCKED": {
-      "note": "Seen 2026-11-10 (P2-02): the GAMEDAY tab at the Free agency stop. 'ADVANCE WEEK LOCKED / The Free Agent Frenzy event has 10 hours remaining' is drawn over the standings page with one OK button, and there is no ADVANCE WEEK to highlight. This is JR's free-agency live event: the LIVE EVENT tab (one left of GAMEDAY) has to be dealt with before the week can advance.",
+      "note": "**One screen over two page backgrounds, with no button of its own, and no Space is ever pressed on it** (M-3245 B, builder-114, 2026-12-01). 'ADVANCE WEEK LOCKED / The Free Agent Frenzy event has IO hours remaining' is drawn over the LIVE EVENT tab during 2026 free agency (`data/tuning/seasons/p5loop3/stop_02/steps/0112_ADVANCE_LOCKED.json`: NFL COMBINE, TOP PROSPECTS) and over the STANDINGS page on 2026-11-10 (`2026-11-10_liveevent3` step 0001: NFC SOUTH, VIEW STANDINGS). Both frames' bottom bar reads SELECT and neither carries an OK, so the old `confirm_ok`/`options`/`default` OK was phantom and its Space landed on a frame with no such button; it is gone. **The measured clear, used by the p5loop3 run's own driver five times on 2026-12-01, is Escape on the LIVE EVENT page:** it opens LIVE_EVENT_FRENZY_MODAL, where SIMULATE TO END OF FRENZY ends the event and OK on FREE_AGENCY_ENDED returns the hub, so the week can advance. **Escape has NOT been measured on the standings variant** — the p5loop3 runs met the banner over that page too (`stop_02` steps 0076/0103, where OCR drops LEAGUE and reads only STANDINGS / VIEW), and their hand clears were all taken from the LIVE EVENT page — so a walk that meets the banner there is a hand-back, not a Space. The old `tab_prev` exit back onto the ring is gone with it: `goto ADVANCE_MENU` now plans through the modal instead of cycling HUB_WEEKLY → … → ADVANCE_LOCKED and timing out (`data/tuning/seasons/p5loop3/stop_02|03|05/result.json`: 'goto ADVANCE_MENU timed out on HUB_OTHER').",
       "all": [
         "ADVANCE WEEK LOCKED"
       ],
       "any": [],
       "none": [],
-      "options": [
-        "OK"
-      ],
-      "default": "OK",
-      "nav": "vertical",
       "highlight": null,
-      "confirm_ok": [
-        "OK"
-      ],
+      "confirm_ok": [],
+      "never_select": true,
       "exits": {
-        "LIVE_EVENT_FRENZY": [
+        "LIVE_EVENT_FRENZY_MODAL": [
           [
-            "confirm",
-            "OK"
-          ],
-          [
-            "tab_prev",
-            1
+            "hold",
+            "esc"
           ]
         ]
       }
@@ -1734,7 +1724,7 @@
       }
     },
     "HUB_WEEKLY_DRAFT_CARD": {
-      "note": "Weekly Hub with the Week 1 draft-class card selected (2026-11-10, P2-01). **JR, 2026-11-30: the exit is the hold alone.** The card has one option (`options: [DRAFT]`, `default: DRAFT`) and the season loop's card is the focused item, so the `highlight DRAFT` step that used to precede the hold could only ever fail: it presses a nav key, the frame re-classifies as `HUB_WEEKLY` the moment the selection settles, and the walk then stops with 'moving the highlight to DRAFT left HUB_WEEKLY_DRAFT_CARD for HUB_WEEKLY' — twice on 2026-11-29/30 (week 6 of the 2026 tuning season and the 2027 offseason), each time ending a run. Hold Q and nothing else. **Measured caveat (2026-11-30, audit-cp M-3195):** of the 161 saved frames that classify here (each with its PNG), 130 carry the footer and 123 of those show its `HOLD TO DELEGATE` prompt; the 7 that do not are all 2026-11-10 frames (`manual-delegate` 0001/0012, `122259_launch` 0003-0005, `165113_quit` 0001-0002) whose focus ring sits on the neighbouring `IS A STAFF SHAKE UP COMING?` card — so a card merely on screen is not guaranteed to be focused, and a hold that leaves the card with the advance refused is a hand-back, never a Left/Right press (`docs/reference/MADDEN_PILOT.md`, the `HUB_WEEKLY_DRAFT_CARD` row). Original note: 'WHICH ROOKIES WILL WE SEE IN APRIL'S DRAFT?'. Madden refuses to advance the week until it is delegated: hold Q (footer reads HOLD TO DELEGATE) \u2014 JR. Space is never pressed here; Q is allowed on this screen only, and the season loop holds it before reading the week. Anchored on the card's own 'CHOOSE THE TYPE OF DRAFT CLASS' line (2026-11-10, p2g): the headline is not stable \u2014 Windows OCR read 'ICH ROOKIES / ILL WE SEE IN', so a ROOKIES match missed the card and the advance was blocked by INCOMPLETE WEEKLY TASKS.",
+      "note": "Weekly Hub with the Week 1 draft-class card selected (2026-11-10, P2-01). **JR, 2026-11-30: the exit is the hold alone.** The card has one option (`options: [DRAFT]`, `default: DRAFT`) and the season loop's card is the focused item, so the `highlight DRAFT` step that used to precede the hold could only ever fail: it presses a nav key, the frame re-classifies as `HUB_WEEKLY` the moment the selection settles, and the walk then stops with 'moving the highlight to DRAFT left HUB_WEEKLY_DRAFT_CARD for HUB_WEEKLY' — twice on 2026-11-29/30 (week 6 of the 2026 tuning season and the 2027 offseason), each time ending a run. Hold Q and nothing else. **Measured caveat (2026-11-30, audit-cp M-3195; corrected 2026-12-01, M-3228 F4):** of the 161 saved frames that classify here (each with its PNG), 130 carry the footer and 123 of those show its `HOLD TO DELEGATE` prompt; the 7 that do not are all 2026-11-10 frames (`manual-delegate` 0001/0012, `122259_launch` 0003-0005, `165113_quit` 0001-0002), and the missing prompt is not one fact: `165113_quit` 0001/0002 put the ring on the neighbouring `IS A STAFF SHAKE UP COMING?` card and `122259_launch` 0003/0004 on a `PRACTICE AVAILABLE` card, `manual-delegate` 0001 shows no ring, and `122259_launch` 0005 and `manual-delegate` 0012 show the draft card itself focused with the `Delegate` result under it — the prompt was simply not OCR'd after the hold was taken — so a card merely on screen is not guaranteed to be focused, but a missing footer prompt is not proof of another card either; a hold that leaves the card with the advance refused is a hand-back, never a Left/Right press (`docs/reference/MADDEN_PILOT.md`, the `HUB_WEEKLY_DRAFT_CARD` row). Original note: 'WHICH ROOKIES WILL WE SEE IN APRIL'S DRAFT?'. Madden refuses to advance the week until it is delegated: hold Q (footer reads HOLD TO DELEGATE) \u2014 JR. Space is never pressed here; Q is allowed on this screen only, and the season loop holds it before reading the week. Anchored on the card's own 'CHOOSE THE TYPE OF DRAFT CLASS' line (2026-11-10, p2g): the headline is not stable \u2014 Windows OCR read 'ICH ROOKIES / ILL WE SEE IN', so a ROOKIES match missed the card and the advance was blocked by INCOMPLETE WEEKLY TASKS.",
       "all": [
         "DRAFT CLASS"
       ],
