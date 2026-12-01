@@ -450,10 +450,13 @@ def trade_request_signals(cur, season, week, log=print):
 
 def step_gm(season, next_stage=False):
     """GM trade proposals (team management step 3, engines/gm_trade_engine.py) for league_state's week, after the
-    engines and before articles. After the Super Bowl scan the league is in the offseason: stage 1 (post-Super
-    Bowl) runs here once; next_stage=True (the Next offseason stage run, right after its transactions load) runs
-    the stage after the last one. Optional: a failure only logs a warning and the run goes on. Backfills Gemini
-    bios for GMs still on the template first. Returns the number of new proposals."""
+    engines and before articles. Optional: a failure only logs a warning and the run goes on. Backfills Gemini
+    bios for GMs still on the template first. Returns the number of new proposals.
+
+    The offseason's five stages are NOT this caller's job (M-3299): this runs only in a weekly/playoff run, and an
+    offseason ingest is neither, so `pipeline.league_office.run` runs the stage each offseason stop closes out
+    (`plan_gm_offseason_stage`). The `next_stage=True` path below is the #debug "Next offseason stage" button's,
+    which still works by hand and is a no-op for a stage the office already ran."""
     try:
         import psycopg
         from pipeline.load_capture import DSN
