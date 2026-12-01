@@ -348,9 +348,13 @@ recorded here as a negative result rather than left open.
 
 ## 9. Closing P4-06, 2026-11-30
 
-**Closed on the measured candidate (JR's call):** the loop has a logged history — the D48 baseline, one field
-iteration (§7) and the four probes in §8 — and the RB-receiving recipe **0.1823** (0.180 / 0.191 / 0.176,
+**Closed on the measured candidate (JR's call):** the loop left a **partly** logged history — the D48 baseline, one
+field iteration (§7) and the four probes in §8 — and the RB-receiving recipe **0.1823** (0.180 / 0.191 / 0.176,
 σ 0.0078 sample stdev) clears D48's `0.210` gate with 0 of 398 stats over 2.0 band widths in every repeat.
+`log.jsonl` exists for the in-loop rounds (`d48-supersim-tune`, `-v2`, `d48-rb-punt-combo`, `d48-rb-usage-probe`,
+`d48-rb-route-probe`, `d48-tfl-probe`), but the hand-driven rounds keep their `iter_*/snapshot_*.json` and, for most
+of them, a `summary.json` instead: `d48-supersim-rb-probe` has a `summary.json` and no `log.jsonl`, and
+`d48-rb-target-probe` has neither a `log.jsonl` nor a `summary.json` — only its three `iter_000/snapshot_*.json`.
 
 **Provenance of the close — open (`audit-cp` M-3163/M-3174).** JR's 2026-11-30 decision is recorded here as
 relayed by `orchestrator-10` (M-3162/M-3173); the board and the coordination plane hold no message from JR and no
@@ -362,21 +366,21 @@ closure rests on his word as relayed, not on a board M-number. None of the numbe
 were tried at one setting (§8.2); and **`punt_downed_chance` never ran** (`audit-cp` M-3163 HIGH-1). Every lever
 that *was* tried sits inside the 0.03 noise gate:
 
-| probe | result | verdict |
-|---|---|---|
-| one punt field, 8.5 → 14.5 (§7) | 0.2290 vs 0.2307 | no gain |
-| RB recipe, 9 fields (§8.1) | **0.1823** | gate passed |
-| RB + punt delta | 0.1800 vs 0.1823 | no gain |
-| target split 40/60 → 60/40 | 0.1837 vs 0.1823 | no gain |
-| `run_play` TFL clamps (§8.2) | 0.241 vs 0.2307 | no gain |
+| probe | result | verdict | run (under `data/tuning/runs/`) |
+|---|---|---|---|
+| one punt field, 8.5 → 14.5 (§7) | 0.2290 vs 0.2307 | no gain | `d48-supersim-tune-v2` (`iter_001`; the 0.2307 it started from is `iter_000` there and `d48-supersim-baseline-v3`) |
+| RB recipe, 9 fields (§8.1) | **0.1823** | gate passed | `d48-supersim-rb-probe` (`summary.json`; repeats 1–3) |
+| RB + punt delta | 0.1800 vs 0.1823 | no gain | `d48-rb-punt-combo` (`log.jsonl`) |
+| target split 40/60 → 60/40 | 0.1837 vs 0.1823 | no gain | `d48-rb-target-probe` (`iter_000/snapshot_{0,1,2}.json` — no `log.jsonl`, no `summary.json`) |
+| `run_play` TFL clamps (§8.2) | 0.241 vs 0.2307 | no gain | `d48-tfl-probe` (`log.jsonl`) |
 
 **What is left is behavioural, not a constant the space holds.** At 0.1823 the pack's total yards (362.3 against
 342.0–373.8), points (22.96 against 21.7–24.8) and pass attempts (34.8 against 32.1–35.7) are **inside** the
 bands; rush attempts (25.11 against 25.92–27.25), rush yards (102.8 against 108.8–121.6) and pass yards (260.3,
 just over the 259.2 ceiling) are not, and neither is `league.punt_punts_per_team_game` (**5.54 against
-3.54–4.75**). Teams are not visibly stalling in the
-stat line; they are punting more often while producing the same output, which is a possession-model property (the
-sim has no drive-level or third-down asset at all — every supersim asset is a per-play probability).
+3.54–4.75**). So the team totals and the play volume hold while the run/pass split does not — teams are punting
+more often and still reaching a similar total, which is a possession-model property (the sim has no drive-level or
+third-down asset at all — every supersim asset is a per-play probability).
 
 **The lead for whoever picks this up next** (measured, not yet probed): forced fumbles are **high**
 (`league.def_forced_fumbles_per_team_game` 1.10 against 0.67–0.90) while team turnovers are **low**
@@ -419,7 +423,7 @@ values move **partway back toward vanilla**; the fumble pair is restored exactly
 (`data/mod_builds/mu_tune_d48_fumble_probe/recipe.json`), taken from the FM1.3 read, while the running D48 repack
 (`data/mod_builds/franchise_supersim_b3487916/recipe.json`) and the 2.2 read both carry **60** (vanilla 0). So the candidate changes
 a twelfth field, away from vanilla; its effect is unmeasured, and "everything else exactly as Sabos shipped it" is
-true of the other 41 `base_ops` only. **The installed artifact is clean:** `Mu_SupersimP4Final.fbmod` carries **60**
+true of the other 41 `base_ops` only. **The installed artifact is clean:** `Mu_MuSupersimP4Final.fbmod` carries **60**
 (confirmed in `audit-cp` M-3187/M-3196), so `Mu Base` does not have this deviation — only the candidate record does.
 
 **What the score moved, and what it did not.** Inside their band: 216 of 398 stats at the D48 baseline, **246** now.
@@ -450,18 +454,26 @@ pack had more stats in band than the fumble pack (253 vs 246); the fumble pack w
 
 **Where it lives:** `Mu Tune` = the 18-mod D48 base + `Mu_MuTuneD48FumbleProbe.fbmod` last (19 enabled).
 **`Mu Base` carries the final mod as of 2026-11-30 (JR: the values are final, install them).**
-`Mu_SupersimP4Final.fbmod` — **self-contained**: all 157 supersim assets at the Sabos values (the b3487916 repack)
+`Mu_MuSupersimP4Final.fbmod` — **self-contained**: all 157 supersim assets at the Sabos values (the b3487916 repack)
 *plus* the eleven tuned fields, 162 resources, `mod_builder check` OK — so it does not depend on which base pack
 enables Sabos (`Mu Base` ships `FranchiseMod1.3` **disabled**, which is why a bare overlay would have left 187
 assets vanilla). Installed as `Mu Base`'s last enabled mod (69 entries, 18 enabled), with the manager config
 backed up as `manager_config.backup-20261130-114806-before-mu-base.json`.
 
-**Verified on `Mu Base` itself**, three full seasons on `CAREER-TUNE-MBAS` (`mu-base-verify`): **0.1730**
-(0.186 / 0.168 / 0.165, σ 0.0114) against the `Mu Tune` candidate's 0.1707 (σ 0.0055) — a 0.002 difference, inside
-noise — with **0 of 398 stats over 2.0 band widths in every repeat**, and the tuned effects present:
-`RB.rec_yards.p50` 213 (inside band), `RB.rec_yards.rank25` 200, `league.turnovers_per_team_game` 1.18
-(inside band), `league.points_per_team_game` 23.14 (inside). The first repeat of a Mu Base launch was gated by
-JR's own launch (`applied_verified`, `data_path_source: datapath_old` on `ModData\Mu Base`, a modded
-`FRANCHISE_LANDING`), and repeats 2–3 reused that process.
+**Verified on `Mu Base` itself**, three full seasons on `CAREER-TUNE-MBAS` (`data/tuning/runs/mu-base-verify/`):
+**0.1730** (0.186 / 0.168 / 0.165, σ 0.0114) against the `Mu Tune` candidate's 0.1707 (σ 0.0055) — a 0.002
+difference, inside noise — with **0 of 398 stats over 2.0 band widths in every repeat**. The per-stat readings
+below are **repeat 1's**, which is what an earlier version of this section quoted as the pack's; each is given here
+as repeat 1 / 2 / 3: `RB.rec_yards.p50` **213 / 205 / 222.5** (band 207.2–256.0, so **repeat 2 is 0.045 out**),
+`league.turnovers_per_team_game` **1.178 / 1.140 / 1.221** (band 1.156–1.455, **repeat 2 is 0.054 out**),
+`league.points_per_team_game` **23.14 / 22.94 / 22.94** (in band in all three; the median is 22.94), and
+`RB.rec_yards.rank25` **200 / 170 / 210** (band 229.8–304.9, so **out of band in all three**, 0.40 / 0.80 / 0.26
+widths). The mean score is what is compared, and it sits inside noise of the candidate; the pack's per-stat
+behaviour is not identical repeat to repeat, and two of those four stats leave their band in repeat 2.
+
+The gate was read from a launch receipt **this work read, not one JR produced for the check**: `repeat_1/launch_0c`
+was attached to a game already running (`already_running: true`), and it carries `applied_verified`,
+`data_path_source: datapath_old` naming `ModData\Mu Base`, and a modded `FRANCHISE_LANDING`. Repeats 2–3 reused that
+same process. Nothing in this check starts the game itself.
 
 `Mu Tune` keeps its tuning overlay, so both packs measure the same way; `P4-07` is ☑ on that evidence.

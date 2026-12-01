@@ -58,8 +58,8 @@ entry. No read error.
 **`Injury` note.** The table itself is empty, but injuries are not missing: they live on `Player`
 (`InjuryStatus` / `IsInjuredReserve`). MBAS has **83 injured players, 66 on IR**; FMBL has **35 injured, 28 on
 IR**. The reader reads the `Player` fields (as it always did), so nothing is lost — but the §5.4 expectation of
-8–10 `Injury` rows is no longer how this build records them. This is a build/save difference, not something the
-tuning mods write.
+8–10 `Injury` rows is no longer how this build records them. **Why the table is empty is unmeasured:** a build
+difference is one explanation, but the mods were not toggled to test it (see §3, item 6).
 
 ### Item 2 — PGIDs stable: **PASS**
 
@@ -74,8 +74,9 @@ tuning mods write.
 | Roster churn without PGID churn | MBAS vs TURN (two different week-18 runs): 23 players on a different team, 17 with a different status, 2 with a different OVR — PGIDs unchanged. |
 
 Against the unmodded pass: **3,244 players each save → 3,238 (−6)**. The property the check asks about (same
-PGIDs, no duplicates) holds; the absolute count moved by 6, consistent with the roster-size mod the modded
-franchise was created with (`M27-Pre80Cut65SalaryCapADD40Pr3yVer1-1`) against the unmodded test franchise.
+PGIDs, no duplicates) holds; the absolute count moved by 6. **The cause is unmeasured:** it is *consistent with* the
+different roster-size mod the modded franchise was created with (`M27-Pre80Cut65SalaryCapADD40Pr3yVer1-1`) against
+the unmodded test franchise, but the mods were not toggled to isolate it (see §3, item 6).
 
 **Across an advance:** there is no traced *one-week pair of the same branch* among the saves available — the
 autosaves are byte-identical copies of their saves, and FMBL (week 3) is a separate repeat, not an ancestor of
@@ -101,13 +102,14 @@ Notes:
 - **Scoring summaries now survive only the latest regular week** (week 17 here, week 2 in the week-3 save), not
   the latest two as the 2026-10-29 pass found. The loader already has to read every week for this reason; the
   difference is recorded so nobody assumes two weeks are available at the end of a season.
-- The 19 rushing misses (3.5 % of 544 team-games) are all in one direction: **the team box has 1–2 more
-  attempts and 0–5 more yards than the summed player lines**, and passing is exact. The same three games already
-  miss in the week-3 save (weeks 1–2), so the pattern is in Madden's bookkeeping from the start of a season, not
-  something the tuning mods introduced. It is consistent with a rush the game credits to the team and not to a
-  player (a kneel/aborted play); no per-player row exists for it in `GameOffensiveStats` or
-  `GameOffensiveKPReturnStats`, and `UnpublishedGameStats` is empty. The reader keeps the team box and the player
-  lines separate, so this is a one-play difference between the two views, not lost data. The unmodded pass
+- The 19 rushing misses (3.5 % of 544 team-games) are all in one direction: **the team box has up to 3 more
+  attempts** (row 142, the worst, reads 26 against the summed lines' 23) **and more yards than the summed player
+  lines**, and passing is exact. The same three games also miss in the week-3 save (weeks 1–2), before the tuned
+  pack was in play, so 3 of the 19 sit in games outside its sim and 16 inside it. The pattern is consistent with a
+  rush the game credits to the team and not to a player (a kneel/aborted play) — **a hypothesis, unmeasured**: no
+  per-player row exists for it in `GameOffensiveStats` or `GameOffensiveKPReturnStats`, and
+  `UnpublishedGameStats` is empty. The reader keeps the team box and the player lines separate, so this is a
+  one-play difference between the two views, not lost data. The unmodded pass
   reported 64/64 on its sample; the modded season's sample is 63/64 with this same pattern.
 - **Still needs JR — the one-game in-game comparison.** In `CAREER-TUNE-MBAS`, open **2026 regular season week 17,
   LAC 33 @ DEN 7** (`SeasonGame` row 317, `IsSimmed` true; the box is clean on every field above) and compare the
@@ -239,8 +241,10 @@ node /tmp/opencode/p408_inspect.mjs "/mnt/c/Users/jrere/Documents/Madden NFL 27/
 node /tmp/opencode/p408_scan.mjs > /tmp/opencode/scan.json
 ```
 
-The scratch scripts live in `/tmp/opencode/` and are **not committed**. `p408_inspect.mjs` is the one worth
-keeping: it is a ~300-line read-only script built on the bundled `madden-franchise` (`dist/index.mjs`) plus
+The scratch scripts are **not in the repository**. They lived only in `/tmp/opencode/` on the PC, are not tracked
+by Git, and are not present on the box this correction was made on, so **no reader can re-run them from a
+checkout** — in particular item 2's 47-save PGID scan is not reproducible from the repo. `p408_inspect.mjs` is the
+one worth keeping: it is a ~300-line read-only script built on the bundled `madden-franchise` (`dist/index.mjs`) plus
 `pipeline/save_reader/lib.mjs` (`decodeRef`, `arrayRefs`, `numberedFields`), and it does all six items in one
 pass. If P4-08 has to be repeated, fold it into `pipeline/save_reader/` as a `--tables` diagnostic rather than
 recreating it. What it does, so the numbers above can be re-derived without it:
@@ -264,9 +268,11 @@ recreating it. What it does, so the numbers above can be re-derived without it:
 
 - Saves read: the five named above, under `/mnt/c/Users/jrere/Documents/Madden NFL 27/saves/`; unchanged.
 - Snapshots and scratch output: `/tmp/opencode/{mbas_snapshot,TURN_snapshot,FMBL_snapshot}.json`,
-  `/tmp/opencode/{MBAS,TURN,FMBL}.json`, `/tmp/opencode/scan.json` (not committed).
+  `/tmp/opencode/{MBAS,TURN,FMBL}.json`, `/tmp/opencode/scan.json` (not committed, not in the repository).
 - Scratch scripts: `/tmp/opencode/p408_inspect.mjs` (worth keeping — see §4), `p408_scan.mjs`,
-  `p408_boxall.mjs`, `p408_defscan.mjs`, `p408_pancake.mjs`, `p408_pickgame.mjs`, `p408_gamelines.mjs`.
+  `p408_boxall.mjs`, `p408_defscan.mjs`, `p408_pancake.mjs`, `p408_pickgame.mjs`, `p408_gamelines.mjs` — all
+  **uncommitted and not in the repo**, so the raw-table counts and item 2's 47-save scan cannot be re-derived
+  from a checkout until one is folded into `pipeline/save_reader/` as §4 suggests.
 - No database was opened; no `Madden PC` claim was taken; no pack or save was written.
 
 ## 6. Checklist verdict
