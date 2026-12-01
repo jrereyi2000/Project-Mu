@@ -60,12 +60,12 @@ def _seat(snap, team_index, key, pgid):
             seat[key] = pgid
 
 
-def _save_coach(snap, pgid, first, last, team_index, status="Signed", contract=(0, 0, 0)):
+def _save_coach(snap, pgid, first, last, team_index, status="Signed", contract=(0, 0, 0), position="HeadCoach"):
     """One entry of the snapshot's `coaches` list; `contract` is (length, salary, years remaining) as the save holds
     it, so the planner can tell whether a hire's deal still needs writing."""
     length, salary, remaining = contract
     snap["coaches"].append({"pgid": pgid, "first_name": first, "last_name": last, "team_index": team_index,
-                            "contract_status": status, "position": "HeadCoach",
+                            "contract_status": status, "position": position,
                             "contract_length": length, "contract_salary": salary,
                             "contract_years_remaining": remaining})
 
@@ -133,6 +133,7 @@ def test_a_black_monday_firing_plus_an_outside_hire_is_a_release_then_a_create()
     _seat(snap, 0, "oc", 101)
     _seat(snap, 0, "dc", 102)
     _save_coach(snap, 100, "Old", "Coach", 0)
+    _save_coach(snap, 749, "Ben", "Johnson", 5)                  # the stored template, live in the save
     result = cs.plan_staff_edits(FakeCursor(conn), snap, TARGET)
     assert result["skipped"] == []
     assert _actions(result) == ["release", "create"]
@@ -166,6 +167,7 @@ def test_a_poached_coordinator_is_an_assign_plus_a_promotion_at_his_old_team():
     _seat(snap, 1, "hc", 200)
     _seat(snap, 1, "oc", None)                                       # ATL has an opening
     _seat(snap, 1, "dc", 202)
+    _save_coach(snap, 160, "Bench", "Coordinator", 5, position="OffensiveCoordinator")
     result = cs.plan_staff_edits(FakeCursor(conn), snap, TARGET)
     assert result["skipped"] == []
     assert _actions(result) == ["assign", "create"]                  # assign before create: CAR's seat frees first
@@ -264,6 +266,8 @@ def test_jr_own_coordinator_firing_is_written():
     _seat(snap, 0, "hc", 100)
     _seat(snap, 0, "oc", 101)
     _seat(snap, 0, "dc", 102)
+    _save_coach(snap, 101, "Brad", "Idzik", 0, position="OffensiveCoordinator")
+    _save_coach(snap, 160, "Bench", "Coordinator", 5, position="OffensiveCoordinator")
     result = cs.plan_staff_edits(FakeCursor(conn), snap, TARGET)
     assert _actions(result) == ["release", "create"]
     assert result["staff"][0] == {"action": "release", "pgid": 101}
@@ -344,3 +348,139 @@ def test_a_resigned_save_coach_has_his_new_deal_pushed():
     assign = [a for a in plan["staff"] if a.get("pgid") == 100]
     assert len(assign) == 1 and assign[0]["action"] == "assign", plan["staff"]
     assert assign[0]["contract"] == {"ContractLength": 4, "ContractSalary": 500, "ContractYearsRemaining": 4}
+
+
+# --------------------------------------------------------- visuals templates (M-3245 A: one provable coach row) ---
+def _dc_hire(conn, snap, stored_template):
+    """CAR fires its DC and hires an invented one; the save's own coaches are the only clone sources there are."""
+    _hc(conn, 41, "Dave Canales", 1, FINISHED - 2)
+    _coord(conn, 300, "Brad Idzik", 1, "OC", FINISHED - 2)
+    _coord(conn, 301, "Old Dc", 1, "DC", FINISHED - 3, FINISHED)
+    _coord(conn, 401, "New Dc", 1, "DC", TARGET)                  # invented replacement
+    _profile(conn, "COACH", 41, 100)
+    _profile(conn, "COORD", 300, 101, "OffensiveCoordinator")
+    _profile(conn, "COORD", 401, None, "DefensiveCoordinator", visuals_template=stored_template)
+    _seat(snap, 0, "hc", 100)
+    _seat(snap, 0, "oc", 101)
+    _seat(snap, 0, "dc", 102)                                     # the fired DC still sits there
+    _save_coach(snap, 100, "Dave", "Canales", 0)
+    _save_coach(snap, 102, "Old", "Dc", 0, position="DefensiveCoordinator")
+    _save_coach(snap, 200, "Other", "Dc", 5, position="DefensiveCoordinator")
+
+
+def test_a_dead_stored_visuals_template_is_replaced_by_a_live_same_position_coach():
+    """M-3245 A: PresentationId 14 (the DC Standard and DC Heavy template) had 0 rows in the 2027 save, and
+    staff.mjs refuses a template that is not exactly one coach ("visuals_template 14 is 0 coaches, not one"), which
+    failed every DC create at every offseason stage. The plan must send an id the snapshot proves."""
+    teams = [(1, "CAR", 0)]
+    conn, snap = _db(teams), _snapshot(teams)
+    _dc_hire(conn, snap, stored_template=14)
+    result = cs.plan_staff_edits(FakeCursor(conn), snap, TARGET)
+    assert _actions(result) == ["release", "create"]
+    create = result["staff"][1]
+    assert create["key"] == "coord-401" and create["position"] == "DefensiveCoordinator"
+    assert create["visuals_template"] == 200                     # a live DC, not the dead 14 nor the freed 102
+
+
+def test_a_pgid_that_appears_twice_is_never_a_visuals_template():
+    """staff.mjs counts coach rows by PresentationId, so a pgid held by two records is ambiguous: never send it."""
+    teams = [(1, "CAR", 0)]
+    conn, snap = _db(teams), _snapshot(teams)
+    _hc(conn, 41, "Old Coach", 1, FINISHED - 3, FINISHED)
+    _hc(conn, 50, "New Coach", 1, TARGET)
+    _coord(conn, 300, "Brad Idzik", 1, "OC", FINISHED - 2)
+    _coord(conn, 301, "Ejiro Evero", 1, "DC", FINISHED - 2)
+    _profile(conn, "COACH", 50, visuals_template=749)             # invented, stored template not in the save
+    _profile(conn, "COORD", 300, 101, "OffensiveCoordinator")
+    _profile(conn, "COORD", 301, 102, "DefensiveCoordinator")
+    _seat(snap, 0, "hc", 100)
+    _seat(snap, 0, "oc", 101)
+    _seat(snap, 0, "dc", 102)
+    _save_coach(snap, 100, "Old", "Coach", 0)                     # the seat this write releases
+    _save_coach(snap, 300, "Twin", "One", 5)
+    _save_coach(snap, 300, "Twin", "Two", 6)                      # same PresentationId twice
+    _save_coach(snap, 400, "Spare", "Coach", 7)
+    result = cs.plan_staff_edits(FakeCursor(conn), snap, TARGET)
+    create = [a for a in result["staff"] if a["action"] == "create"][0]
+    assert create["visuals_template"] == 400
+
+
+def test_a_stored_visuals_template_the_save_still_holds_is_kept():
+    """No regression: when the save proves the stored id is one coach, the action is exactly what it was."""
+    teams = [(1, "CAR", 0)]
+    conn, snap = _db(teams), _snapshot(teams)
+    _hc(conn, 41, "Old Coach", 1, FINISHED - 3, FINISHED)
+    _hc(conn, 50, "New Coach", 1, TARGET)
+    _coord(conn, 300, "Brad Idzik", 1, "OC", FINISHED - 2)
+    _coord(conn, 301, "Ejiro Evero", 1, "DC", FINISHED - 2)
+    _profile(conn, "COACH", 50, visuals_template=86)
+    _profile(conn, "COORD", 300, 101, "OffensiveCoordinator")
+    _profile(conn, "COORD", 301, 102, "DefensiveCoordinator")
+    _seat(snap, 0, "hc", 100)
+    _seat(snap, 0, "oc", 101)
+    _seat(snap, 0, "dc", 102)
+    _save_coach(snap, 86, "Todd", "Bowles", 5)                    # the stored template, live and unique
+    _save_coach(snap, 300, "Spare", "Coach", 7)                   # a lower same-position id must not win
+    result = cs.plan_staff_edits(FakeCursor(conn), snap, TARGET)
+    create = [a for a in result["staff"] if a["action"] == "create"][0]
+    assert create["visuals_template"] == 86
+
+
+def test_no_live_coach_skips_the_create_instead_of_sending_an_unprovable_id():
+    teams = [(1, "CAR", 0)]
+    conn, snap = _db(teams), _snapshot(teams)
+    _hc(conn, 41, "Old Coach", 1, FINISHED - 3, FINISHED)
+    _hc(conn, 50, "New Coach", 1, TARGET)
+    _coord(conn, 300, "Brad Idzik", 1, "OC", FINISHED - 2)
+    _coord(conn, 301, "Ejiro Evero", 1, "DC", FINISHED - 2)
+    _profile(conn, "COACH", 50)                                  # invented: the only create
+    _profile(conn, "COORD", 300, 101, "OffensiveCoordinator")
+    _profile(conn, "COORD", 301, 102, "DefensiveCoordinator")
+    result = cs.plan_staff_edits(FakeCursor(conn), snap, TARGET)  # seats empty, so no live coach either
+    assert "create" not in _actions(result)
+    assert result["skipped"] == [{"team": "CAR", "role": "HC", "person": "New Coach",
+                                  "reason": "no live coach to clone visuals from"}]
+
+
+def test_the_visuals_template_is_not_a_coach_this_plan_releases():
+    """The writer reads the template record before it reuses a freed row, so a released row would work, but the
+    clone should not be a record the same write is clearing: prefer a coach the plan leaves alone."""
+    teams = [(1, "CAR", 0)]
+    conn, snap = _db(teams), _snapshot(teams)
+    _hc(conn, 41, "Old Coach", 1, FINISHED - 3, FINISHED)
+    _hc(conn, 50, "New Coach", 1, TARGET)
+    _coord(conn, 300, "Brad Idzik", 1, "OC", FINISHED - 2)
+    _coord(conn, 301, "Ejiro Evero", 1, "DC", FINISHED - 2)
+    _profile(conn, "COACH", 50, visuals_template=749)            # not in the save
+    _profile(conn, "COORD", 300, 101, "OffensiveCoordinator")
+    _profile(conn, "COORD", 301, 102, "DefensiveCoordinator")
+    _seat(snap, 0, "hc", 100)                                    # released by this plan
+    _seat(snap, 0, "oc", 101)
+    _seat(snap, 0, "dc", 102)
+    _save_coach(snap, 100, "Old", "Coach", 0)                    # the lowest same-position id, but freed
+    _save_coach(snap, 400, "Spare", "Coach", 7)
+    result = cs.plan_staff_edits(FakeCursor(conn), snap, TARGET)
+    create = [a for a in result["staff"] if a["action"] == "create"][0]
+    assert create["visuals_template"] == 400
+
+
+def test_a_nameless_placeholder_is_not_the_preferred_visuals_template():
+    """The p5loop3 save carries a nameless placeholder coach at PresentationId 0. It is provable, but cloning it
+    would copy a placeholder's visuals, so a named coach of the same position wins."""
+    teams = [(1, "CAR", 0)]
+    conn, snap = _db(teams), _snapshot(teams)
+    _hc(conn, 41, "Old Coach", 1, FINISHED - 3, FINISHED)
+    _hc(conn, 50, "New Coach", 1, TARGET)
+    _coord(conn, 300, "Brad Idzik", 1, "OC", FINISHED - 2)
+    _coord(conn, 301, "Ejiro Evero", 1, "DC", FINISHED - 2)
+    _profile(conn, "COACH", 50, visuals_template=749)            # not in the save
+    _profile(conn, "COORD", 300, 101, "OffensiveCoordinator")
+    _profile(conn, "COORD", 301, 102, "DefensiveCoordinator")
+    _seat(snap, 0, "hc", 100)
+    _seat(snap, 0, "oc", 101)
+    _seat(snap, 0, "dc", 102)
+    _save_coach(snap, 0, "", "", 0, status="FreeAgent")
+    _save_coach(snap, 400, "Spare", "Coach", 7)
+    result = cs.plan_staff_edits(FakeCursor(conn), snap, TARGET)
+    create = [a for a in result["staff"] if a["action"] == "create"][0]
+    assert create["visuals_template"] == 400

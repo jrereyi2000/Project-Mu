@@ -25,6 +25,18 @@ R7 case, so the whole team is skipped rather than half-written. **D8:** a save c
 complete unhired seasons** have passed (the write for `target_season` sees seasons `last_end + 1 ... target_season -
 1`), i.e. `target_season - last_end - 1 >= 3`, and not before.
 
+**Visuals template (M-3245 A):** a `create` carries a `visuals_template`, the PresentationId of a save coach whose
+CharacterVisuals and wardrobe the writer clones. `staff.mjs` refuses a template that is not exactly one coach record,
+so a baseline id can go stale — PresentationId 14 (the DC Standard/Heavy entry in `coach_madden_profile.
+VISUALS_TEMPLATES`) had 0 rows in the 2027 p5loop3 save and failed every DC create at every stage. The template is
+therefore resolved **per create** from the snapshot's live coach inventory: (1) the profile's stored
+`visuals_template` while the save still holds exactly one coach with that `pgid`; (2) else a coach of the create's own
+`position` whose `pgid` appears exactly once, preferring one this plan neither releases nor assigns and one with a
+name (a template this same write frees is still safe: the writer reads the template record before it reuses a freed
+row); (3) else any coach with a unique `pgid`; (4) else the create is `skipped` with `no live coach to clone visuals
+from` — never an id the snapshot cannot prove. The reader's coach records carry `position` but not `CharacterBodyType`
+(`pc_save_reader.mjs:readCoaches`), so position is the strongest match available.
+
 Rerun: once the save matches Mu (and new PresentationIds are recorded back by the league office), it returns an empty
 `staff` list. It only reads; it never writes.
 """
@@ -92,6 +104,40 @@ def _json_value(value, default):
 
 def _coach_key(person_kind, person_id):
     return f"{'coach' if person_kind == 'COACH' else 'coord'}-{person_id}"
+
+
+def _live_coaches(snapshot):
+    """{pgid: coach} for the snapshot's live coaches whose pgid is held by exactly one record (M-3245 A).
+
+    `staff.mjs` counts coach rows by PresentationId and needs exactly one, so a duplicated pgid is unusable as a
+    visuals template.
+    """
+    rows = [c for c in snapshot.get("coaches") or [] if c.get("pgid") is not None]
+    counts = {}
+    for coach in rows:
+        counts[coach["pgid"]] = counts.get(coach["pgid"], 0) + 1
+    return {coach["pgid"]: coach for coach in rows if counts[coach["pgid"]] == 1}
+
+
+def _visuals_template(stored, position, live, avoid):
+    """The PresentationId a `create` may clone, or None (M-3245 A; the full rule is in the module docs).
+
+    `live` is `_live_coaches(snapshot)`; `avoid` holds the coaches this plan releases or assigns, so the clone source
+    is preferably a row the same write leaves alone. The reader's coach records carry `position` but not
+    `CharacterBodyType`, so a same-position coach is the strongest match available.
+    """
+    if stored in live:
+        return stored
+    if not live:
+        return None
+
+    def rank(coach):
+        # Same position first, then a row this write leaves alone, then a coach with a name (the p5loop3 save carries
+        # a nameless placeholder at PresentationId 0), then the lowest id, so the choice is stable.
+        return (coach.get("position") != position, coach["pgid"] in avoid,
+                not (coach.get("first_name") or coach.get("last_name")), coach["pgid"])
+
+    return min(live.values(), key=rank)["pgid"]
 
 
 def _save_name(coach):
@@ -240,6 +286,10 @@ def plan_staff_edits(cur, snapshot, target_season):
             if profile and profile.get("presentation_id") is not None:
                 wanted_pids.add(profile["presentation_id"])
 
+    live = _live_coaches(snapshot)                # the only coaches a create may clone visuals from (M-3245 A)
+    seated = {seat.get(key) for _idx, _team_id, seat in decided for key, _role, _p, _k, _sk in SEATS}
+    occupied = wanted_pids | {pgid for pgid in seated if pgid is not None}
+
     releases, assigns, creates, report = [], [], [], []
     freed = set()
     for idx, team_id, seat in decided:
@@ -287,10 +337,15 @@ def plan_staff_edits(cur, snapshot, target_season):
                 report.append({"team": abbr, "role": role, "action": "assign", "person": person["name"],
                                "pgid": wanted_pid})
             else:
+                template = _visuals_template(profile.get("visuals_template"), position, live, occupied)
+                if template is None:
+                    skipped.append({"team": abbr, "role": role, "person": person["name"],
+                                    "reason": "no live coach to clone visuals from"})
+                    continue
                 action = {"action": "create", "key": _coach_key(person_kind, person["person_id"]),
                           "team_index": idx, "position": position,
                           "profile": _profile_payload(profile),
-                          "visuals_template": profile.get("visuals_template")}
+                          "visuals_template": template}
                 if contract:
                     action["contract"] = contract
                 creates.append(action)
