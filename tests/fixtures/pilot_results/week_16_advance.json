@@ -1,0 +1,72 @@
+{
+ "source": "data/tuning/seasons/p5loop3/week_16/result.json",
+ "job": "advance",
+ "machine": "pc1",
+ "status": "ok",
+ "save": "CAREER-TUNE-P5LOOP3",
+ "franchise": "TUNE-P5LOOP3",
+ "from": {
+  "year": 2026,
+  "phase": "WEEK",
+  "week": 16
+ },
+ "to": {
+  "year": 2026,
+  "phase": "WEEK",
+  "week": 17
+ },
+ "from_screen": "HUB_WEEKLY",
+ "to_screen": "HUB_WEEKLY",
+ "quit": true,
+ "written": {
+  "save": true
+ },
+ "saved": "autosave",
+ "park_recovery": {},
+ "preflight": {
+  "ok": true,
+  "checks": [
+   {
+    "check": "game",
+    "answer": "ok",
+    "running": true,
+    "process": "Madden27.exe"
+   },
+   {
+    "check": "saves",
+    "folder": "/mnt/c/Users/jrere/Documents/Madden NFL 27/saves",
+    "exists": true,
+    "readable": true,
+    "env": null,
+    "answer": "ok",
+    "save": "CAREER-TUNE-P5LOOP3",
+    "present": true
+   },
+   {
+    "check": "loaded-record",
+    "answer": "none",
+    "path": "/home/jrereyi/Project-Mu/data/pilot_runs/.loaded_franchise.json",
+    "tile": null
+   }
+  ],
+  "refusal": null,
+  "skipped": null,
+  "machine": "pc1"
+ },
+ "started": "2026-11-30T20:03:05",
+ "minutes": 0.84,
+ "run_dir": "/home/jrereyi/Project-Mu/data/tuning/seasons/p5loop3/week_16",
+ "save_sha256": "083e5ebc029f17c6908746df216e480a6fc897daa385d89e8805640d3b006a76",
+ "save_sha": {
+  "registry": "/home/jrereyi/Project-Mu/data/pilot_runs/.save_shas.json",
+  "path": "/mnt/c/Users/jrere/Documents/Madden NFL 27/saves/CAREER-TUNE-P5LOOP3",
+  "save": "CAREER-TUNE-P5LOOP3",
+  "sha256": "083e5ebc029f17c6908746df216e480a6fc897daa385d89e8805640d3b006a76",
+  "previous": "083e5ebc029f17c6908746df216e480a6fc897daa385d89e8805640d3b006a76",
+  "answer": "unchanged",
+  "allowed": false,
+  "after": "d4996508fc2dd4cf46d1955ab3eaa588689897d801e32d44290de4acbec0b2a3",
+  "recorded": true
+ },
+ "save_sha256_after": "d4996508fc2dd4cf46d1955ab3eaa588689897d801e32d44290de4acbec0b2a3"
+}

@@ -2747,6 +2747,17 @@ def test_save_header_separates_the_preseason_from_a_regular_season_week(monkeypa
                                       "stop": "PRESEASON_2"}
 
 
+def test_save_header_names_the_pro_bowl_from_the_save(monkeypatch):
+    """The Pro Bowl has no week (`current_week` is None) and its save says `week_type: ProBowl`.
+
+    Without a `PLAYOFF_PHASES` entry the phase fell through to `wt.upper()` — `PROBOWL` — which
+    the season walk does not know, so a Pro Bowl read from the save ended the walk before the
+    Super Bowl (M-3229 LOW-1)."""
+    snap = {"season": {"calendar_year": 2026, "stage": "NFLSeason", "week_type": "ProBowl", "week_index": 22}}
+    monkeypatch.setattr(jobs, "_snapshot", lambda path: snap)
+    assert jobs._save_header("x") == {"year": 2026, "phase": "PRO BOWL", "week": None}
+
+
 def test_advance_stops_when_the_save_did_not_move(tmp_path, notices, monkeypatch):
     # the hub header can move on its own; the stop is the save, so a save that didn't move is a stop
     monkeypatch.setattr(jobs, "_save_header",

@@ -407,7 +407,11 @@ def test_a_season_loop_runs_through_the_league_office_without_allow_changed_save
     jobs.write_save_sha(registry, "CAREER-TUNE-X", sha(clone), status="ok", job="clone-save")
     answers, commands, writes = [], [], []
 
-    def fake_advance(run, *, runner=None, python=None, run_dir=None):
+    def fake_advance(run, *, runner=None, python=None, run_dir=None, allow_changed_save=False):
+        # `walk_season` always hands the escape flag through; this walk must leave it off. The
+        # signature was never updated when the flag landed, so this test failed with a TypeError
+        # on main (fixed in the M-3229 batch, which owns the madden-pilot tests).
+        assert allow_changed_save is False
         state, why = jobs.clone_sha_state(_Shim(run_dir), "CAREER-TUNE-X", clone)
         answers.append(state["answer"])
         if why:                                   # what the pilot's guard would have returned

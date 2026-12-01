@@ -639,6 +639,94 @@ def test_advance_still_fails_when_no_result_is_printed():
         L.advance("unit", runner=runner, python="py", run_dir=None)
 
 
+# ---------------------------------------------------------------- the real stdout shape
+FIXTURES = os.path.join(os.path.dirname(__file__), "fixtures")
+
+
+def _real_advance_stdout(result, cut_before=None):
+    """The pilot CLI's own stdout for one `advance --auto` result, in three parts.
+
+    `tools/madden_pilot/__main__.py` prints the run-dir line, then `jobs.job`'s ntfy summary
+    (`[notice] Madden pilot: advance: ok` … with `to {'year': …}` rendered as a Python repr) and
+    then `json.dumps(result, indent=1)`; the CLI prints nothing after that object. `cut_before`
+    cuts the output where a killed pilot would have been cut off."""
+    from tools.madden_pilot import jobs
+    text = ("[pilot] advance: run dir /runs/week_16. Madden minimizes when it loses focus.\n"
+            f"[notice] Madden pilot: {jobs._summary('advance', result)}\n"
+            + json.dumps(result, indent=1) + "\n")
+    return text if cut_before is None else text[:text.index(cut_before)]
+
+
+def _real_week_16():
+    with open(os.path.join(FIXTURES, "pilot_results", "week_16_advance.json")) as fh:
+        result = json.load(fh)
+    result.pop("source", None)          # the fixture's provenance key, not part of the receipt
+    return result
+
+
+def test_advance_reads_a_real_result_behind_its_summary_line():
+    """The receipt `p5loop3` printed on its week 16 → 17 advance, behind the real summary line.
+
+    `jobs._summary` renders `to {'year': 2026, 'phase': 'WEEK', 'week': 17}` — a `{` in front of
+    the JSON — so the parser has to find the indented object wherever it starts and return it
+    whole, not a nested dict or a fragment (M-3229 MEDIUM-1)."""
+    real = _real_week_16()
+    stdout = _real_advance_stdout(real)
+
+    def runner(cmd, **kw):
+        return types.SimpleNamespace(returncode=0, stdout=stdout, stderr="")
+
+    out = L.advance("unit", runner=runner, python="py", run_dir=None)
+    assert out == {**real, "returncode": 0}
+    assert out["to"] == {"year": 2026, "phase": "WEEK", "week": 17}
+
+
+def test_a_killed_pilot_fails_the_advance_instead_of_returning_a_fragment():
+    """A pilot killed mid-print (`rc=-9`) used to return a nested dict from inside the receipt.
+
+    The truncated output's `from`/`to` objects are complete JSON dicts, and the parser kept the
+    longest one, so `advance` returned `{"year": null, "phase": "CHAMPIONSHIP SUNDAY", …}` — with
+    no `status`. `walk_season` recorded it as a stop, the error and the tail were lost, and the
+    run printed a misleading WARN. With no result the advance must raise, tail and all."""
+    real = _real_week_16()
+    stdout = _real_advance_stdout(real, cut_before='"from_screen"')
+
+    def runner(cmd, **kw):
+        return types.SimpleNamespace(returncode=-9, stdout=stdout, stderr="killed")
+
+    with pytest.raises(L.StepFailed, match="exit -9"):
+        L.advance("unit", runner=runner, python="py", run_dir=None)
+
+
+def test_a_short_final_stopped_beats_an_earlier_long_ok():
+    """`raw_decode(text[i:])` reports its end relative to the slice, so keying on it kept the
+    LONGEST object, not the last: an earlier, longer `ok` line beat the final `stopped`, and a
+    failed advance read as ok (M-3229 MEDIUM-1)."""
+    text = ('{"status": "ok", "to": {"year": 2026, "phase": "WEEK", "week": 6}, '
+            '"note": "an earlier, longer object"}\n'
+            '{"status": "stopped", "why": "x"}\n')
+
+    def runner(cmd, **kw):
+        return types.SimpleNamespace(returncode=1, stdout=text, stderr="")
+
+    out = L.advance("unit", runner=runner, python="py", run_dir=None)
+    assert out["status"] == "stopped" and out["returncode"] == 1
+
+
+def test_a_longer_trailer_does_not_beat_the_result():
+    """Only a dict with a `status` is a result: a longer trailing dict is not one, so the receipt
+    before it still wins (3b of the audit's repro)."""
+    result = {"status": "ok", "to": {"year": 2026, "phase": "WEEK", "week": 6}}
+    trailer = '{"trailer": "' + "y" * 120 + '"}'
+    text = json.dumps(result) + "\n" + trailer + "\n"
+
+    def runner(cmd, **kw):
+        return types.SimpleNamespace(returncode=0, stdout=text, stderr="")
+
+    out = L.advance("unit", runner=runner, python="py", run_dir=None)
+    assert out["status"] == "ok" and out["to"]["week"] == 6 and "trailer" not in out
+
+
 def test_in_season_covers_every_postseason_round_the_pilot_names():
     """The walk ends on a `to` outside IN_SEASON_PHASES; a name the pilot emits but the walk does not
     know stops the season early. p5loop stopped at CHAMPIONSHIP SUNDAY with the conference finals and
@@ -648,6 +736,20 @@ def test_in_season_covers_every_postseason_round_the_pilot_names():
         assert L.in_season(phase), phase
     assert L.in_season("WEEK") and L.in_season("PRO_BOWL".replace("_", " "))
     assert not L.in_season("STAFF") and not L.in_season(None)
+
+
+def test_every_phase_the_save_fallback_can_name_is_one_the_walk_stays_in():
+    """The save fallback and the walk's own tuple are two lists of the same round names, and a name
+    only one of them knows ends the season early (M-3229 LOW-1; the same drift as CHAMPIONSHIP
+    SUNDAY on 2026-11-30). The Pro Bowl saves `week_type: ProBowl` with no hub header; without
+    `PLAYOFF_PHASES["probowl"]` the phase was `PROBOWL`, which is not in `IN_SEASON_PHASES`, so a
+    walk that had to read the Pro Bowl from the save would stop before the Super Bowl. `PRESEASON`
+    is the stage loop's own stop, never a season stop."""
+    from tools.madden_pilot import jobs
+    for value in jobs.PLAYOFF_PHASES.values():
+        assert L.in_season(value) is (value != "PRESEASON"), value
+    assert jobs.PLAYOFF_PHASES["probowl"] == "PRO BOWL"
+    assert L.in_season(jobs.PLAYOFF_PHASES["probowl"])
 
 
 def test_release_reads_its_result_behind_the_ntfy_summary():
