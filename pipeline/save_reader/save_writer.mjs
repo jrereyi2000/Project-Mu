@@ -77,7 +77,7 @@ import { tmpdir } from 'os';
 import { basename, join, resolve } from 'path';
 import { fileURLToPath } from 'url';
 import Franchise from 'madden-franchise';
-import { deletedRecord, encodeRef, fieldMeta, fieldValueError } from './lib.mjs';
+import { deletedRecord, encodeRef, fieldMeta, fieldValueError, livePlayerRecord, playerRowsByPgid } from './lib.mjs';
 import { contractRecordOf, planContractEdits } from './contract_edits.mjs';
 import { applyRecordEdits, planRecordEdits, verifyRecordEdits } from './record_edits.mjs';
 import { applyRelease, planRelease, releaseSummary, verifyRelease } from './release.mjs';
@@ -310,7 +310,11 @@ export async function writeSave(inputPath, edits, outPath, { overwriteOut = fals
     // A switch sign names the player's release explicitly; the flag is the only way the same pgid may be in both.
     const switchPgids = new Set((edits.sign ?? []).filter(s => s?.switch === true).map(s => s.pgid));
     const currentTeams = new Map();
-    for (const r of players.records) if (!r.isEmpty) currentTeams.set(r.PresentationId, r.TeamIndex);
+    // The live player's team, never a Deleted row's 32 (lib.mjs playerRowsByPgid): a Deleted row below the live
+    // player would otherwise make a same-team switch look like a real one. Two live rows keep today's last-wins.
+    for (const [pgid, rows] of playerRowsByPgid(players)) {
+      currentTeams.set(pgid, players.records[rows[rows.length - 1]].TeamIndex);
+    }
     errors.push(...moveConflicts(edits, currentTeams));
     // The staff block runs before the player moves (coaches and players share no records); its own release/assign/
     // create order is internal (staff.mjs).
@@ -424,9 +428,11 @@ export async function writeSave(inputPath, edits, outPath, { overwriteOut = fals
     // Read back from the written file and compare every edited field.
     const check = await Franchise.create(out, { autoParse: true, saveOnChange: false });
     const table = await playerTable(check);
+    // The read-back picks the live row the edit targeted; `find` would take the Deleted row sitting below it.
+    const byPgid = playerRowsByPgid(table);
     const mismatches = [];
     for (const t of targets) {
-      const player = table.records.find(x => !x.isEmpty && x.PresentationId === t.pgid);
+      const player = livePlayerRecord(table, byPgid, t.pgid);
       const r = t.contract && player ? await contractRecordOf(check, player) : player;
       const stored = v => (t.meta.enumValues ? t.meta.enumValues[v] : v);
       if (!r || stored(r[t.key]) !== stored(t.value)) {

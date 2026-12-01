@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  arraySlots, arrayRefs, calendarYear, capRoomUnits, decodeRef, deletedRecord, depthSlotPgids, encodeRef, fieldValueError, flagValue, isExportableGame, isGenericIntMeta, isRefValue, NO_REF,
+  arraySlots, arrayRefs, calendarYear, capRoomUnits, decodeRef, deletedRecord, depthSlotPgids, encodeRef, fieldValueError, flagValue, isExportableGame, isGenericIntMeta, isRefValue, livePlayerRecord, NO_REF, playerRowsByPgid,
   numberedFields, orderSliderRefs, packedRefs, packRefs, pickRatings, plainFields, playerTraits, rawCapRoom, rawSalaryCap, refFromValue, salaryCapUnits, SALARY_CAP_OFFSET,
   SALARY_CAP_RAW_RANGE, SAL_CAP_ROOM_BIAS, schemaFieldName, weightLbs, withoutRefs,
 } from '../lib.mjs';
@@ -218,4 +218,25 @@ test('deletedRecord marks the rows Madden keeps after removing a player', () => 
   }
   // an unreadable field is not evidence of a deletion
   assert.equal(deletedRecord({ get ContractStatus() { throw new Error('unreadable'); } }), false);
+});
+
+test('playerRowsByPgid skips empty and Deleted rows and keeps a real duplicate ambiguous', () => {
+  const records = [
+    { isEmpty: true, PresentationId: 0 },
+    { isEmpty: false, PresentationId: 7, ContractStatus: 'Signed', TeamIndex: 3 },
+    { isEmpty: false, PresentationId: 7, ContractStatus: 'Deleted', TeamIndex: 32 },
+    { isEmpty: false, PresentationId: 9, ContractStatus: 'FreeAgent', TeamIndex: 32 },
+  ];
+  const table = { records };
+  const byPgid = playerRowsByPgid(table);
+  assert.deepEqual([...byPgid.keys()].sort((a, b) => a - b), [7, 9]);
+  assert.deepEqual(byPgid.get(7), [1], 'the Deleted row 2 is not the live row 1');
+  assert.equal(livePlayerRecord(table, byPgid, 7), records[1]);
+  assert.equal(livePlayerRecord(table, byPgid, 9), records[3]);
+  assert.equal(livePlayerRecord(table, byPgid, 404), null, 'no live row is not a record');
+  // Two LIVE rows for one pgid stay ambiguous: the helper resolves neither, so callers keep refusing it.
+  const twin = { records: [records[1], { ...records[1], TeamIndex: 4 }] };
+  const twinMap = playerRowsByPgid(twin);
+  assert.deepEqual(twinMap.get(7), [0, 1]);
+  assert.equal(livePlayerRecord(twin, twinMap, 7), null);
 });

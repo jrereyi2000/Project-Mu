@@ -38,7 +38,7 @@
 // roster counts alone. A prospect leaves every DraftPlayer[] list; his DraftPlayer row stays. The depth chart is not
 // touched (send "depthCharts" in the same write). Left to Madden (PC checks): cap totals (TEAM_SALARY, SalCapCapRoom)
 // and draft-board evaluations (DraftBoardPlayerEvaluation) of a signed prospect.
-import { arraySlots, decodeRef, encodeRef, fieldMeta, fieldValueError, packedRefs, packRefs, withoutRefs } from './lib.mjs';
+import { arraySlots, decodeRef, encodeRef, fieldMeta, fieldValueError, packedRefs, packRefs, playerRowsByPgid, withoutRefs } from './lib.mjs';
 
 export const FREE_AGENT_TEAM = 32;
 export const ROSTER_COUNTS = ['ActiveRosterSize', 'SalCapRosterSize', 'SalCapNextYearRosterSize'];
@@ -78,10 +78,9 @@ export async function leagueContext(tables) {
   const playerTable = await tables.byName('Player');
   const teamTable = await tables.byName('Team');
   const teams = teamTable.records.filter(t => !t.isEmpty && t.TeamIndex < FREE_AGENT_TEAM);
-  const rowsByPgid = new Map();
-  playerTable.records.forEach((r, row) => {
-    if (!r.isEmpty) rowsByPgid.set(r.PresentationId, [...(rowsByPgid.get(r.PresentationId) ?? []), row]);
-  });
+  // A Deleted row Madden kept is never the player a move means (lib.mjs deletedRecord); a pgid with two live rows
+  // still lands here twice and playerRow refuses it.
+  const rowsByPgid = playerRowsByPgid(playerTable);
   return {
     playerTable, teamTable, teams, rowsByPgid,
     PID: playerTable.header.tableId,
