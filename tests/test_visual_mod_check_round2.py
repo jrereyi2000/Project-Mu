@@ -976,6 +976,39 @@ def test_last_json_parses_the_pilots_pretty_printed_result():
     assert runner._last_json("") == {}
 
 
+def test_last_json_never_returns_a_nested_object():
+    """M-3293's leftover: only a top-level object is a result (the rule M-3278 NEW-1 set).
+
+    `jobs` nests `save_sha.last_run = {status, job, run_dir, time}` — the **previous** job's
+    status. A stdout cut inside the receipt leaves that nested object complete, and the old
+    "furthest-ending dict" rule handed it back as this job's receipt; the pilot's own result is
+    the object that starts a line, so a nested one is never it.
+    """
+    result = {"status": "ok", "job": "record",
+              "save_sha": {"path": "s", "last_run": {"status": "ok", "job": "launch",
+                                                     "run_dir": "d", "time": 1.0}}}
+    stdout = "[17:00] [record] start\n" + json.dumps(result, indent=1, default=str) + "\n"
+    assert runner._last_json(stdout)["job"] == "record"       # the whole receipt still parses
+
+    marker = '"last_run": {'
+    start = stdout.index(marker) + len(marker) - 1
+    depth, end = 0, len(stdout)
+    for k in range(start, len(stdout)):
+        if stdout[k] == "{":
+            depth += 1
+        elif stdout[k] == "}":
+            depth -= 1
+            if depth == 0:
+                end = k + 1
+                break
+    assert runner._last_json(stdout[:end]) == {}               # a cut there is not a receipt
+
+    # A brace-carrying progress line is not a candidate either, and a status-less top-level
+    # payload is still returned as before (the driver's `_call` returns payloads it inspects).
+    assert runner._last_json('[p] to {"year": 2026}\n' + json.dumps(result, indent=1))["job"] == "record"
+    assert runner._last_json('\n{"asset": "field_pass.png"}\n') == {"asset": "field_pass.png"}
+
+
 def test_default_launch_reads_a_real_multiline_receipt(monkeypatch):
     from pipeline.gpu_queue import process_check
     monkeypatch.setattr(process_check, "is_madden_running", lambda: False)

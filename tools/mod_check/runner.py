@@ -1128,11 +1128,23 @@ def _last_json(text: str) -> dict:
     ``default_launch`` failed with "no JSON result"). Scan the *last* object start backwards
     and let ``raw_decode`` consume the whole object; earlier log lines may contain braces of
     their own, so only a complete dict counts.
+
+    Only a **top-level** object counts (M-3293's leftover — the same rule M-3278 NEW-1 put into
+    ``engines.tuning.season_loop._last_json_object``): one that starts the output or a line
+    (``i == 0`` or a ``{`` right after a newline). The pilot prints its result with
+    ``json.dumps(..., indent=1)`` on a line of its own (``tools.madden_pilot.__main__.out``), so
+    every nested object starts after a space. Without the rule a stdout cut inside the result
+    could hand back a complete nested object — ``save_sha.last_run = {status: ok, …}``, the
+    **previous** job's status — as this job's receipt. A top-level object carrying ``status``
+    wins over one that does not, because the pilot's own result always carries one; a caller
+    parsing a status-less payload still gets the last top-level dict, as before.
     """
     data = text or ""
     decoder = json.JSONDecoder()
     best: dict | None = None
     best_end = -1
+    with_status: dict | None = None
+    with_status_end = -1
     index = data.find("{")
     while index >= 0:
         try:
@@ -1140,10 +1152,13 @@ def _last_json(text: str) -> dict:
         except ValueError:
             index = data.find("{", index + 1)
             continue
-        if isinstance(value, dict) and index + end > best_end:
-            best, best_end = value, index + end
+        if isinstance(value, dict) and (index == 0 or data[index - 1] == "\n"):
+            if index + end > best_end:
+                best, best_end = value, index + end
+            if "status" in value and index + end > with_status_end:
+                with_status, with_status_end = value, index + end
         index = data.find("{", index + 1)
-    return best or {}
+    return with_status or best or {}
 
 
 class PilotDriver:
