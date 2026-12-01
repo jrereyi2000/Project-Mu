@@ -621,6 +621,95 @@ def test_the_live_page_keeps_no_tab_exit_at_all():
     assert CAT["screens"]["HUB_GAMEDAY"]["exits"]["LIVE_EVENT_FRENZY"] == [["tab_prev", 1]]
 
 
+# ------------------- the page the clear lands on: the LIVE EVENT tab after the event (M-3297
+# NEW-HIGH-1, 2026-12-01). `f6fad7ce` removed LIVE_EVENT_FRENZY's tab exits believing no
+# post-event frame existed; quit2/quit3, week_01-48, stop_03-5, stop_01-3 and three 12-01 quits
+# held 900 of them. Every test below is red at `f6fad7ce`, where the page classified
+# LIVE_EVENT_FRENZY and its only exit was hold-Esc, which does nothing there.
+def test_the_post_event_page_is_its_own_screen():
+    """`week_01-48` 0031: the landing after OK on FREE AGENT FRENZY ENDED.
+
+    Red at `f6fad7ce`: `LIVE_EVENT_FRENZY`, whose only exit was hold-Escape — 309 frames of it in
+    `stop_01-3` and 292 in `2026-12-01_063809_quit`, both ending 'goto FRANCHISE_LIST timed out'."""
+    frame = locked_frame("live_event_page_ended_week_01_48_0031")
+    assert frame.has("SALARY OVERVIEW") and frame.has("DESIRED YEARS")
+    assert frame.has("OHRS") and frame.has("FREE AGENT FRENZY")
+    assert not frame.has("ADVANCE HOUR")                  # the button a live page carries
+    assert jobs._live_event_hours(frame) == 0
+    assert classify(frame, CAT) == "LIVE_EVENT_PAGE_ENDED"
+
+
+def test_the_post_event_page_a_run_starts_on_is_the_same_screen():
+    """`quit3` 0001: the same tab, read on a run that started there (its C was the only way off)."""
+    frame = locked_frame("live_event_page_ended_quit3_0001")
+    assert jobs._live_event_hours(frame) == 0
+    assert classify(frame, CAT) == "LIVE_EVENT_PAGE_ENDED"
+
+
+def test_the_live_page_is_still_the_live_page_and_not_the_post_event_one():
+    """`stop_01-5` 0019 reads `IO HRS` (10 hours): the board and the tab word are on both pages, so
+    the count is what separates them, and the live page must keep classifying as itself.
+
+    A guard against the whole `any` list the note first proposed: `O HRS` matches inside `IO HRS`
+    and `0 HRS` inside `10 HRS` (`Frame.has` drops the space for a multi-word phrase), so the entry
+    anchors on the one measured token, `OHRS`."""
+    frame = locked_frame("live_event_frenzy_board_0019")
+    assert jobs._live_event_hours(frame) == 10
+    assert frame.has("SALARY OVERVIEW") and frame.has("DESIRED YEARS")
+    assert not frame.has("OHRS")
+    assert classify(frame, CAT) == "LIVE_EVENT_FRENZY"
+
+
+def test_the_post_event_page_plans_to_advance_week_through_c_and_never_escape(tmp_path):
+    """`plan(LIVE_EVENT_PAGE_ENDED, ADVANCE_MENU)`: two tab presses and ADVANCE WEEK.
+
+    Red at `f6fad7ce`: no such screen, and from `LIVE_EVENT_FRENZY` the only plan was the modal's
+    hold-Escape — which does nothing on the 0-hour page, so the walk timed out there."""
+    pilot, _ = _pilot(tmp_path, locked_frame("live_event_page_ended_week_01_48_0031"))
+    path = pilot.plan("LIVE_EVENT_PAGE_ENDED", "ADVANCE_MENU")
+    assert path, "no route from the post-event page to ADVANCE_MENU"
+    assert path[0] == ("LIVE_EVENT_PAGE_ENDED", "HUB_GAMEDAY", [["tab_next", 1]]), path
+    assert path[-1] == ("HUB_GAMEDAY", "ADVANCE_MENU",
+                        [["highlight", "ADVANCE WEEK"], ["confirm", "ADVANCE WEEK"]]), path
+    steps = [step for _, _, hop in path for step in hop]
+    assert ["hold", "esc"] not in steps, steps
+    assert not [s for s in steps if s[0] == "tab_prev"], steps
+
+
+def test_the_post_event_page_keeps_the_two_measured_tab_exits():
+    """C reaches GAMEDAY (week_01-48, stop_03-5, quit2, quit3, `071036_quit`) and Z reaches the
+    OPTIONS page (`2026-12-01_064643_quit` 0001 → 0003). Nothing else is an edge."""
+    exits = CAT["screens"]["LIVE_EVENT_PAGE_ENDED"]["exits"]
+    assert exits == {"HUB_GAMEDAY": [["tab_next", 1]], "HUB_OPTIONS": [["tab_prev", 1]]}, exits
+    assert CAT["screens"]["LIVE_EVENT_PAGE_ENDED"]["confirm_ok"] == []
+    assert CAT["screens"]["LIVE_EVENT_PAGE_ENDED"]["never_select"] is True
+    # The hub's Z lands on whichever LIVE EVENT page the event's state gives; the first edge stays
+    # the live one, and `goto` re-plans from the page it actually reached.
+    gameday = list(CAT["screens"]["HUB_GAMEDAY"]["exits"])
+    assert gameday.index("LIVE_EVENT_FRENZY") < gameday.index("LIVE_EVENT_PAGE_ENDED"), gameday
+
+
+def test_the_post_event_page_sits_ahead_of_the_live_page_in_catalog_order():
+    """Catalog order is the tie-break: the modal must still beat both, and the 0-hour reading must
+    beat the live page's tab word (it shares the board and the headline)."""
+    names = list(CAT["screens"])
+    assert names.index("LIVE_EVENT_FRENZY_MODAL") < names.index("LIVE_EVENT_PAGE_ENDED")
+    assert names.index("LIVE_EVENT_PAGE_ENDED") < names.index("LIVE_EVENT_FRENZY")
+
+
+def test_no_other_saved_look_matches_the_post_event_page():
+    """The board anchors are required: `OHRS` alone is on 58 GAMEDAY, 8 WEEKLY, 3 OTHER, 1 ROSTER
+    and 1 OPTIONS frame (the tab caption is drawn on every hub page), and none of them carries
+    `SALARY OVERVIEW` + `DESIRED YEARS`. A full corpus replay reclassifies exactly the 900 frames
+    of the post-event page and nothing else."""
+    hub = locked_frame("live_event_hub_after_event_quit3_0003")
+    assert hub.has("OHRS") and not hub.has("SALARY OVERVIEW")
+    assert classify(hub, CAT) == "HUB_GAMEDAY"
+    live_week = locked_frame("live_event_week_hub_gameday_p5loop3_0038")
+    assert not live_week.has("SALARY OVERVIEW")
+    assert classify(live_week, CAT) == "HUB_GAMEDAY"
+
+
 # ------------------------------- the advance's own landing frame (M-3276 HIGH-2, M-3282 HIGH-2)
 def test_the_hub_frame_that_started_the_autosave_defect_reads_the_next_week():
     """`p5loopd/week_02` step 0030: written one second before the run's stop, reading `WEEK 3`

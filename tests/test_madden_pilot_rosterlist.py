@@ -326,11 +326,17 @@ def test_c_is_the_roster_edge_only_and_z_still_walks_the_rest(tmp_path):
     `HUB_WEEKLY` is the one page whose next tab is a page the catalog names, so it is the only
     page given a `tab_next` edge. Every other route keeps the Z walk, which the ring measures one
     press and one look at a time.
+
+    **The one other measured `tab_next` is the post-event LIVE EVENT page** (M-3297 NEW-HIGH-1,
+    2026-12-01): C off `LIVE_EVENT_PAGE_ENDED` reached GAMEDAY in `p5loopd/week_01-48` (0031 →
+    0033), `stop_03-5` (0026 → 0028), quit2, quit3 and `2026-12-01_071036_quit`, and its Z reached
+    the OPTIONS page in `064643_quit` (0001 → 0003). It is the page's own two exits, not a second
+    general rule — the list below is still the complete set of screens that carry one.
     """
     tab_next_pages = sorted(
         screen for screen, body in CAT["screens"].items()
         if any(steps == [["tab_next", 1]] for steps in (body.get("exits") or {}).values()))
-    assert tab_next_pages == ["HUB_GAMEDAY", "HUB_WEEKLY"], tab_next_pages
+    assert tab_next_pages == ["HUB_GAMEDAY", "HUB_WEEKLY", "LIVE_EVENT_PAGE_ENDED"], tab_next_pages
     assert CAT["screens"]["HUB_WEEKLY"]["exits"]["HUB_ROSTER"] == [["tab_next", 1]]
     pilot, _ = _pilot(tmp_path, fixture_frame("hub_weekly_clean_ring"))
     assert pilot.plan("HUB_WEEKLY", "HUB_OPTIONS") == [

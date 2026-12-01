@@ -59,10 +59,14 @@ def test_the_fake_takes_the_first_of_two_tab_edges_the_way_the_planner_does():
     `HUB_GAMEDAY`'s `tab_prev` reaches `HUB_OPTIONS` in a clean week (the Z ring) and the LIVE
     EVENT tab in an event week (`stop_01-5/-6`). Red at `70f98ad8`: the fake wrote both exits into
     one dictionary entry and the later one won, so Z from GAMEDAY went to the live-event page in
-    every dry run and no route test could see the ring (M-3270 LOW-2)."""
+    every dry run and no route test could see the ring (M-3270 LOW-2).
+
+    M-3297 NEW-HIGH-1 added the third `tab_prev` edge, onto the post-event page: which of the two
+    LIVE EVENT pages the press reaches is the event's own state, so the edge stays behind the live
+    one (first-edge rule) and `goto` re-plans from whichever page it actually lands on."""
     exits = CAT["screens"]["HUB_GAMEDAY"]["exits"]
     tabs = [nxt for nxt, steps in exits.items() if steps == [["tab_prev", 1]]]
-    assert tabs == ["HUB_OPTIONS", "LIVE_EVENT_FRENZY"], tabs
+    assert tabs == ["HUB_OPTIONS", "LIVE_EVENT_FRENZY", "LIVE_EVENT_PAGE_ENDED"], tabs
     fake, _ = fake_madden(start="HUB_GAMEDAY")
     assert fake.moves[("HUB_GAMEDAY", "z", None)] == "HUB_OPTIONS"
     fake.call(["key", "--name", "z"])
@@ -2727,7 +2731,8 @@ def test_loading_frames_are_unknown():
 def test_every_screen_a_load_can_open_on_counts_as_a_hub():
     # a bye week (HUB_BYE) was missing, so an advance that landed on one timed out for 120 s
     for name in ("HUB_WEEKLY", "HUB_GAMEDAY", "HUB_OTHER", "HUB_WEEKLY_DRAFT_CARD", "HUB_BYE",
-                 "LIVE_EVENT_FRENZY", "LIVE_EVENT_FRENZY_MODAL", "FREE_AGENCY_ENDED", "DRAFT_HUB", "DRAFT_LAUNCH"):
+                 "LIVE_EVENT_FRENZY", "LIVE_EVENT_PAGE_ENDED", "LIVE_EVENT_FRENZY_MODAL",
+                 "FREE_AGENCY_ENDED", "DRAFT_HUB", "DRAFT_LAUNCH"):
         assert name in jobs.HUBS, name
 
 
@@ -2863,8 +2868,9 @@ class _Scripted:
     """A short script of saved looks with a cursor the pilot's own reads can see.
 
     `steps` is a list of `(frame, options)`. The pilot sees `steps[0]` first; a direction key moves
-    the cursor along `options`, and any other key (Space, a hold) advances to the next step, the
-    last one repeating. No PC, no window, no fake Madden: the frames are real saved looks.
+    the cursor along `options` (Down/Right forward, Up/Left back, so a horizontal hub's `right`
+    moves it too), and any other key (Space, a hold) advances to the next step, the last one
+    repeating. No PC, no window, no fake Madden: the frames are real saved looks.
     """
 
     def __init__(self, steps):
@@ -2903,9 +2909,9 @@ class _Scripted:
 
     def _press(self, name):
         options = self.step[1]
-        if name == "down" and options:
+        if name in ("down", "right") and options:
             self.idx = min(len(options) - 1, self.idx + 1)
-        elif name == "up" and options:
+        elif name in ("up", "left") and options:
             self.idx = max(0, self.idx - 1)
         else:
             self.i += 1
@@ -2965,6 +2971,16 @@ def test_the_live_event_gate_reads_the_tab_word_and_the_hours_count(tmp_path, no
     assert not jobs._live_event_pending(after, "HUB_GAMEDAY")
     # A regular-season week's hub is not the tab at all.
     assert not jobs._live_event_pending(locked_frame("hub_week_3_p5loopd_0030"), "HUB_WEEKLY")
+    # The 0-hour LIVE EVENT page is the tab after the event, and it is not pending either.
+    ended = locked_frame("live_event_page_ended_week_01_48_0031")
+    assert jobs._live_event_hours(ended) == 0
+    assert not jobs._live_event_pending(ended, "LIVE_EVENT_PAGE_ENDED")
+    # The dialog that says the event is over carries the tab's own headline; reading that as
+    # "live" is what sent the clear hunting for the tab from inside the dialog (M-3297 NEW-HIGH-1).
+    dialog = locked_frame("free_agency_ended_112507_0004")
+    assert dialog.has("FRENZY ENDED") and dialog.has("FREE AGENT FRENZY")
+    assert not jobs._live_event_pending(dialog, "FREE_AGENCY_ENDED")
+    assert not jobs._live_event_pending(dialog, UNKNOWN)
 
 
 def test_the_clear_walks_a_live_week_through_the_misread_modal_to_the_hub(tmp_path, notices):
@@ -3003,6 +3019,123 @@ def test_the_clear_stops_when_simulate_lands_back_on_a_live_event(tmp_path, noti
         jobs._advance_once(pilot)          # the whole advance, not just the clear
     assert "live event still running after SIMULATE" in raised.value.reason
     assert driver.keys == ["esc", "down", "space"], driver.keys     # no ADVANCE WEEK, no second try
+
+
+# ------------------------------- the page the clear lands on (M-3297 NEW-HIGH-1, 2026-12-01)
+#
+# `f6fad7ce` removed the live page's tab exits because no post-event frame was believed to exist.
+# One did: after OK on `FREE AGENT FRENZY ENDED` the game returns to the LIVE EVENT tab, which reads
+# `FREE AGENT FRENZY / OHRS / REMAINING` and is `LIVE_EVENT_PAGE_ENDED`. Every test here is red at
+# `f6fad7ce`, where the page classified `LIVE_EVENT_FRENZY` and its only planned exit was a
+# hold-Escape that opens nothing there.
+
+def _live_week_steps():
+    """The measured landing chain of `p5loopd/week_01-48`: 0019 → modal → ENDED → 0031 → 0033 →
+    0034 (ADVANCE_MENU), then a hub for the advance to land on."""
+    return [
+        (locked_frame("live_event_frenzy_board_0019"), []),
+        (locked_frame("live_event_frenzy_modal_misread_0101"), screen_options("LIVE_EVENT_FRENZY_MODAL")),
+        (locked_frame("free_agency_ended_112507_0004"), screen_options("FREE_AGENCY_ENDED")),
+        (locked_frame("live_event_page_ended_week_01_48_0031"), []),
+        (locked_frame("hub_gameday_week_01_48_0033"), screen_options("HUB_GAMEDAY")),
+        (locked_frame("advance_menu_week_01_48_0034"), screen_options("ADVANCE_MENU")),
+        (locked_frame("hub_week_3_p5loopd_0030"), []),
+    ]
+
+
+def test_the_advance_walks_a_live_week_out_through_the_post_event_page(tmp_path, notices):
+    """The whole advance from the live board: Escape, Down, Space, OK, then C off the 0-hour page.
+
+    Red at `f6fad7ce`: the clear accepted the post-event page as the landing (`wait_known` did not
+    name it, so the walk timed out) or, when it did land, `goto ADVANCE_MENU` planned hold-Escape
+    four times on a page where nothing opens."""
+    pilot, driver = scripted_pilot(tmp_path, _live_week_steps())
+    assert pilot.look()[1] == "LIVE_EVENT_FRENZY"
+    assert jobs._advance_once(pilot) == "HUB_WEEKLY"
+    keys = driver.keys
+    assert keys[0] == "esc" and keys.count("esc") == 1, keys     # the live page's modal, once
+    # Escape, Down onto SIMULATE, Space, the dialog's OK, then the post-event page's own C. The
+    # `right` is the GAMEDAY page's horizontal cursor moving onto ADVANCE WEEK.
+    assert keys[:6] == ["esc", "down", "space", "space", "c", "right"], keys
+    assert not notices, notices
+
+
+def test_the_post_event_page_is_never_escape_d_while_the_walk_crosses_it(tmp_path, notices):
+    """The same walk, read as a key log: no `esc` at or after the post-event frame."""
+    pilot, driver = scripted_pilot(tmp_path, _live_week_steps())
+    pilot.look()
+    jobs._advance_once(pilot)
+    escaped_at = [i for i, k in enumerate(driver.keys) if k == "esc"]
+    # Escape is the first key of the whole advance (the live page's modal); the page is the 5th
+    # key's landing (after OK), so anything past index 0 would be an Escape over the 0-hour page.
+    assert escaped_at == [0], driver.keys
+    assert pilot.screen in jobs.HUBS
+
+
+def test_a_clear_that_starts_on_the_ended_dialog_takes_its_ok_and_no_escape(tmp_path, notices):
+    """A run that starts on `FREE AGENT FRENZY ENDED`: one Space (OK) and no hold-Escape.
+
+    Red at `f6fad7ce`: `_live_event_pending` read the dialog's own words ("FREE AGENT FRENZY
+    ENDED") as a live event, so the clear went looking for the LIVE EVENT tab, found the post-event
+    page, pressed hold-Escape four times and timed out."""
+    pilot, driver = scripted_pilot(tmp_path, [
+        (locked_frame("free_agency_ended_112507_0004"), screen_options("FREE_AGENCY_ENDED")),
+        (locked_frame("live_event_page_ended_week_01_48_0031"), []),
+        (locked_frame("hub_gameday_week_01_48_0033"), screen_options("HUB_GAMEDAY")),
+        (locked_frame("advance_menu_week_01_48_0034"), screen_options("ADVANCE_MENU")),
+        (locked_frame("hub_week_3_p5loopd_0030"), []),
+    ])
+    assert pilot.look()[1] == "FREE_AGENCY_ENDED"
+    assert jobs._advance_once(pilot) == "HUB_WEEKLY"
+    assert "esc" not in driver.keys, driver.keys
+    assert driver.keys[0] == "space", driver.keys          # the dialog's one OK
+
+
+# ------------------------------------------- the banner met inside the walk (M-3297 LOW-8)
+def test_a_banner_met_inside_the_walk_hands_back_before_any_escape(tmp_path, notices):
+    """`stop_02/0029` (a GAMEDAY frame the gate reads as a clean week) + ADVANCE WEEK → the banner.
+
+    The frame it lands on is `stop_01-5/0022`: `ADVANCE WEEK LOCKED` over the GAMEDAY page, where
+    four Escape holds and four tab presses per look cleared nothing (240 and 316 frames in
+    `p5loopd` stop_01-5/-6). Red at both pins: `replay_locked_in_goto.py` recorded
+    `[space, esc(hold), esc(hold), esc(hold), esc(hold)]` and 'goto ADVANCE_MENU timed out on
+    ADVANCE_LOCKED'."""
+    pilot, driver = scripted_pilot(tmp_path, [
+        (locked_frame("hub_gameday_stop_02_0029"), screen_options("HUB_GAMEDAY")),
+        (locked_frame("advance_locked_gameday_0022"), []),
+    ])
+    assert pilot.look()[1] == "HUB_GAMEDAY"
+    with pytest.raises(Stuck) as raised:
+        jobs._advance_once(pilot)
+    assert driver.keys == ["right", "space"], driver.keys   # ADVANCE WEEK, and not one Escape
+    assert "ADVANCE WEEK LOCKED" in raised.value.reason and "ADVANCE_LOCKED" in raised.value.reason
+    assert "the GAMEDAY page" in raised.value.reason, raised.value.reason
+    stop = json.loads((tmp_path / "run" / "stop.json").read_text())
+    assert stop["screen"] == "ADVANCE_LOCKED" and stop["reason"] == raised.value.reason
+    assert len(notices) == 1
+
+
+def test_the_banner_names_the_page_it_read_and_says_so_when_it_read_none(tmp_path, notices):
+    """The page in the reason is the frame's own words: the LIVE EVENT page here, and on a banner
+    whose background OCR leaves unread, no page at all (372 measured frames name none)."""
+    live = locked_frame("advance_locked_p5loop3_0112")
+    pilot, driver = scripted_pilot(tmp_path, [(live, [])])
+    assert pilot.look()[1] == "ADVANCE_LOCKED"
+    with pytest.raises(Stuck) as raised:
+        jobs._clear_pending_live_event(pilot)
+    assert "over the LIVE EVENT page" in raised.value.reason, raised.value.reason
+    assert "GAMEDAY page" not in raised.value.reason
+    assert driver.keys == []
+
+    unread = locked_frame("advance_locked_unread_page_0002")
+    pilot, driver = scripted_pilot(tmp_path / "unread", [(unread, [])])
+    assert pilot.look()[1] == "ADVANCE_LOCKED"
+    with pytest.raises(Stuck) as raised:
+        jobs._clear_pending_live_event(pilot)
+    assert "a page whose own words do not name it" in raised.value.reason, raised.value.reason
+    for page in ("is over the GAMEDAY page", "is over the STANDINGS page", "is over the LIVE EVENT page"):
+        assert page not in raised.value.reason, raised.value.reason
+    assert driver.keys == []
 
 
 # ------------------------------------------- the advance's save read (M-3276 HIGH-2, M-3282 HIGH-2)
@@ -3077,7 +3210,9 @@ def test_a_save_that_never_moves_stops_naming_both_reads(tmp_path, notices, monk
     """A hub that moved and a save that did not is a stop, and it says which read said what.
 
     Red at `70f98ad8`: the reason was the stop's own name only, so a late re-read that found
-    nothing told the next reader nothing about the two reads it had made."""
+    nothing told the next reader nothing about the two reads it had made. M-3297 LOW-9: the hub
+    here read WEEK 1 before the advance and WEEK 2 after it, so the reason must not claim that
+    "neither moved" — that was the old wording, whatever the hub said."""
     folder = _saves_folder(tmp_path, {"CAREER-TUNE-X": b"w1"})
     monkeypatch.setattr(jobs, "_save_header", _file_header)
     fake, _ = fake_madden(week=1)
@@ -3085,9 +3220,27 @@ def test_a_save_that_never_moves_stops_naming_both_reads(tmp_path, notices, monk
                        watcher=lambda: False, folder=folder, save_shas=tmp_path / "shas.json")
     assert out["status"] == "stopped" and out["kind"] == "Stuck", out
     assert "left the stop where it was (WEEK)" in out["reason"]
-    assert "the hub reads 2026 WEEK 2" in out["reason"], out["reason"]
-    assert "the save reads 2026 WEEK 1" in out["reason"], out["reason"]
+    assert "the hub moved to 2026 WEEK 2 but the save stayed at 2026 WEEK 1" in out["reason"], out["reason"]
     assert "3 settle looks" in out["reason"], out["reason"]
+    assert "neither moved" not in out["reason"], out["reason"]
+
+
+def test_a_stop_where_the_hub_stayed_too_still_says_neither_moved(tmp_path, notices, monkeypatch):
+    """The other half of LOW-9: a hub read that did not change keeps the old sentence.
+
+    The hub is pinned to the week before the advance, which is what a week whose sim never ran
+    reads; the save is pinned to the same stop, so both reads say the advance did not move."""
+    folder = _saves_folder(tmp_path, {"CAREER-TUNE-X": b"w1"})
+    monkeypatch.setattr(jobs, "_save_header", _file_header)
+    fake, _ = fake_madden(week=1)
+    stayed = {"year": 2026, "phase": "WEEK", "week": 1}
+    monkeypatch.setattr(jobs, "_week_now", lambda pilot, allow_unreadable=False: dict(stayed))
+    out = jobs.advance(_save_pilot(tmp_path, fake), save="CAREER-TUNE-X",
+                       watcher=lambda: False, folder=folder, save_shas=tmp_path / "shas.json")
+    assert out["status"] == "stopped" and out["kind"] == "Stuck", out
+    assert "the hub reads 2026 WEEK 1 and the save reads 2026 WEEK 1" in out["reason"], out["reason"]
+    assert "so neither moved" in out["reason"], out["reason"]
+    assert "the hub moved to" not in out["reason"], out["reason"]
 
 
 def test_the_before_stop_is_the_named_save_not_an_autosave_ahead_of_it(tmp_path, notices, monkeypatch):

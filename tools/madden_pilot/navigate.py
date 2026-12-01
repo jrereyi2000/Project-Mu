@@ -1936,13 +1936,20 @@ class Pilot:
                 self.press(op, times=int(arg))
 
     def goto(self, target, timeout=120, allow_quit=False, hop_timeout=30, poll=1.0,
-             max_hops=None):
+             max_hops=None, landing_guard=None):
         """Walk the exits to `target`, re-planning from wherever each hop lands (interrupts
         included). Stuck when a screen won't let go or no route exists.
 
         `max_hops` bounds the walk to that many re-planned hops (`None` = only `timeout` bounds
         it), which is how the step engine's `goto --max-steps` runs this same walk instead of a
         second copy of it (audit M-1281 L2).
+
+        `landing_guard` is an optional `(frame, screen)` callable run after the first look and
+        after every hop's settle, before anything is planned from the screen it reached. It is how
+        a caller hands back on a screen the walk must not spend a key on: the advance passes one
+        that turns an `ADVANCE WEEK LOCKED` banner met *inside* the walk into the measured
+        hand-back, instead of four Escape holds over GAMEDAY that clear nothing and then a timeout
+        (2026-12-01, audit-c1 M-3297 LOW-8). The callable may raise, which ends the walk.
 
         The walk runs inside `recovering()`, so a frozen UNKNOWN whose last known screen carries
         `unknown_back` is answered with **one** Back (plan §2.5) — taken here, after the look
@@ -1956,11 +1963,15 @@ class Pilot:
             end = self.clock() + timeout
             with self.recovering():
                 frame, screen = self.look()
+                if landing_guard is not None:
+                    landing_guard(frame, screen)
                 same, backs, prev, unknown_run, hops = 0, 0, None, 0, 0
                 while screen != target:
                     if self.recover_back:
                         self.take_back(wait=poll)
                         frame, screen = self.look()
+                        if landing_guard is not None:
+                            landing_guard(frame, screen)
                         continue
                     if self.clock() >= end:
                         self.stop(f"goto {target} timed out on {screen}", Stuck)
@@ -2002,11 +2013,15 @@ class Pilot:
                     hops += 1
                     if max_hops is not None and hops >= int(max_hops):
                         frame, screen = self._settle(screen, hop_timeout, poll)
+                        if landing_guard is not None:
+                            landing_guard(frame, screen)
                         if screen != target:
                             self.stop(f"goto {target} took {hops} of {max_hops} allowed hops and is "
                                       f"on {screen}", Stuck)
                         break
                     frame, screen = self._settle(screen, hop_timeout, poll)
+                    if landing_guard is not None:
+                        landing_guard(frame, screen)
                 return frame
         finally:
             self.allow_quit = False
