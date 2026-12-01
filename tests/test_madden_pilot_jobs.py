@@ -442,18 +442,16 @@ def test_the_advance_menu_is_forced_when_its_row_ocrs_as_one_word():
                                        "HUB_GAMEDAY") is False
 
 
-def test_a_single_user_menu_takes_ready_to_advance_not_a_force_that_is_not_drawn():
-    """2026-12-01 (`p5loopd` week 1, `data/tuning/seasons/p5loopd/week_01/steps/0039...`): a
-    single-user franchise's menu reads READY TO ADVANCE, JUMP AHEAD and SIM TO MIDSEASON with **no
-    FORCE ADVANCE row** — READY is the item that sims the other 31 games. The old fallback saw JUMP
-    AHEAD and no NEXT WEEK, went down the forced branch, clamped Up and then could not settle a
-    highlight that was never drawn. A readable READY with no FORCE reading is that menu; in the
-    all-user layout the unreadable row *is* the FORCE one, and the catalog aliases its reading."""
+def test_a_readable_ready_row_is_not_evidence_of_a_single_user_menu():
+    """2026-12-01 (`p5loopd` week 2): the tuning league is all-user (32 user-controlled coaches) and
+    Madden still lists READY TO ADVANCE, so taking READY closes the menu without moving the week —
+    the walk then reports "the advance left the stop where it was (WEEK)". READY being readable while
+    FORCE is not must keep the forced branch; the frame's own readings are in screens.OCR_WORD_ALIASES."""
     lines = ["GAMEDAY", "CHICAGO", "MANAGE ROSTER", "LEAGUE", "OPTIONS", "READYTOADVANCE",
              "JUMP AHEAD", "SIM TO MIDSEASON", "ADVANCE WEEK", "PLAY SEASON GAME"]
     frame = Frame(None, lines=lines)
     assert frame.has("READY TO ADVANCE") and not frame.has("FORCE ADVANCE")
-    assert jobs._force_advance_offered(frame, "ADVANCE_MENU") is False
+    assert jobs._force_advance_offered(frame, "ADVANCE_MENU") is True
 
 
 def test_the_advance_menu_is_pinned_to_the_top_before_forcing(tmp_path, notices):

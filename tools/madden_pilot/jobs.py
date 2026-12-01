@@ -5135,15 +5135,11 @@ def _force_advance_offered(frame, screen):
     """
     if frame.has("FORCE ADVANCE"):
         return True
-    # A *single-user* franchise's menu has no FORCE ADVANCE row at all: it reads READY TO ADVANCE,
-    # JUMP AHEAD, SIM TO MIDSEASON, and READY is the item to press (it sims the other 31 games).
-    # Treat a readable READY TO ADVANCE as that menu: in the all-user layout the row below READY is
-    # FORCE ADVANCE itself, and that row's own reading is the one the catalog aliases
-    # (`FORCEAWANCE`) — so a frame that still reaches here with READY readable and no FORCE reading
-    # is not an all-user menu (2026-12-01, `p5loopd` week 1: the route clamped Up and then could not
-    # find a FORCE ADVANCE box that was never drawn).
-    if frame.has("READY TO ADVANCE"):
-        return False
+    # A row whose words failed to read at all (not even as `FORCEAWANCE`) leaves JUMP AHEAD and no
+    # NEXT WEEK as the only evidence of the all-user layout. Do NOT read a present READY TO ADVANCE
+    # as a single-user menu: the tuning league is all-user (32 user-controlled coaches), Madden still
+    # lists READY, and taking it closes the menu without moving the week — p5loopd week 2 stalled on
+    # exactly that (2026-12-01). The measured readings are in screens.OCR_WORD_ALIASES.
     return screen == "ADVANCE_MENU" and frame.has("JUMP AHEAD") and not frame.has("NEXT WEEK")
 
 
