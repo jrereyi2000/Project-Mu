@@ -14,6 +14,10 @@ A deal with no user-controlled team on either side goes through engines/gm_talks
 agreement is stored APPROVED with `talks:` and `auto_approved`, a breakdown STALLED. Advisory proposals (a user
 team on one side) are stored PROPOSED for JR, exactly as before. Team control comes from the franchise registry
 when it has an entry for this database (front_office.controlled_team_ids, §2.10); gm_team_settings is the fallback.
+
+Callers. In season, `pipeline.weekly_capture.step_gm` runs the week's proposals after the engines. In the
+offseason, `pipeline.league_office.run` runs the stage each stop closes out (M-3299: OFFSEASON_START -> 1 ...
+PRESEASON -> 5), because that driver is the one that runs at every offseason stop.
 """
 import argparse
 import hashlib
@@ -173,6 +177,46 @@ def next_stage(current):
     """The offseason stage after `current` (None = none run yet); None after the last one."""
     n = (current or 0) + 1
     return n if n <= len(OFFSEASON_STAGES) else None
+
+
+# The league office's stage -> the GM agents' stage it closes out (M-3299). The office stops at eight points;
+# the three free-agency stops all belong to GM stage 3, and the stop after the draft (UDFA) and the two preseason
+# stops close out stages 4 and 5. Reading the stage off the office's own name, not off the league week, keeps the
+# two calendars from drifting apart: it is the office that knows which Madden stop a write belongs to.
+LEAGUE_STAGE_GM_STAGE = {"OFFSEASON_START": 1, "RESIGN": 2, "FREE_AGENCY": 3, "COMBINE": 3, "PRO_DAY": 3,
+                         "DRAFT": 4, "UDFA": 4, "CUTDOWN": 5, "PRESEASON": 5}
+
+
+def run_league_office_stage(cur, league_stage, llm=None, talk_llm=None, log=print):
+    """Run the offseason stage the league office's `league_stage` closes out; returns [(stage, report)] (empty
+    when the stage has none, the league isn't in the offseason, or that stage already ran).
+
+    The league office is the only driver that runs at every offseason stop (pipeline/league_office.py, and the
+    season loop's ingest through pipeline/watch_save.py), so it is where the GM agents' stage belongs; M-3299
+    found `step_gm` reachable only from a weekly/playoff run, which the offseason never makes, so no stage ran at
+    all for three seasons. Idempotent: `gm_offseason_state` records each stage, and a stop that already ran one
+    runs nothing. A stage the office never stopped at is caught up here (the loop advances one at a time).
+    The caller owns the transaction and must commit; a failure is the caller's to report, never a stage to lose.
+    """
+    stage_due = LEAGUE_STAGE_GM_STAGE.get(league_stage)
+    if not stage_due:
+        return []
+    season, _week, window = league_window(cur)
+    if window != "OFFSEASON":
+        log(f"  GM offseason stage skipped: the league isn't in the offseason ({league_stage})")
+        return []
+    done = read_stage(cur, season) or 0
+    out = []
+    while done < stage_due:
+        n = done + 1
+        rep = run_week(cur, season, OFFSEASON_WEEK, llm=llm, log=log, stage=n, talk_llm=talk_llm)
+        talks = rep.get("talks") or {}
+        log(f"  GM offseason stage {n} ({OFFSEASON_STAGES[n - 1]}): {len(rep['proposals'])} new proposals, "
+            f"{len(talks.get('agreed') or ())} talks agreed, {len(talks.get('stalled') or ())} stalled, "
+            f"{len(rep['expired'])} expired")
+        out.append((n, rep))
+        done = n
+    return out
 
 
 def read_stage(cur, season):

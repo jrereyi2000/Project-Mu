@@ -37,6 +37,13 @@ earned in `season`); setup bootstraps application year `season` in season and at
 Every stage plans, in this order (eligibility is decided as the plan goes: a player takes part in one of release /
 sign / trade per write and the first claim stands; a second, different contract for the same player is refused; a
 players-edit field already planned with a different value is a CompositionError, never last-writer-wins):
+
+Before the numbered items, an offseason stop runs the GM agents' matching trade stage (M-3299,
+`plan_gm_offseason_stage`, engines/gm_trade_engine.run_league_office_stage): OFFSEASON_START -> stage 1
+(post-Super Bowl), RESIGN -> 2, FREE_AGENCY and COMBINE -> 3, DRAFT and UDFA -> 4, CUTDOWN and PRESEASON -> 5.
+`gm_offseason_state` makes it idempotent per stage, and the `auto_approved` CPU deals it approves are planned by
+this same write (item 1). This driver is the only one that runs at every offseason stop, so it is where the
+stage belongs; the weekly `step_gm` never sees an offseason run. Optional: a failure is a warning.
   1. JR's PENDING franchise_pending_moves (marked WRITTEN, or REFUSED with the reason, after the write), then the
      engine's APPROVED CPU deals with flag auto_approved (TRADE_NEGOTIATIONS_PLAN §2.5): their player legs are
      planned at PRIORITY_ENGINE_TRADE (below JR, above the stage's moves) and their picks are left to
@@ -2333,6 +2340,36 @@ def step_draft(plan, slots, boards, jr, seed, comp_schedule=None):
     return picks
 
 
+def plan_gm_offseason_stage(cur, league_stage):
+    """Run the GM agents' offseason trade stage this league-office stage closes out (M-3299); [] when none.
+
+    The stage driver is where the offseason's GM stage belongs: `pipeline.weekly_capture.step_gm` is reachable
+    only from a weekly/playoff run, and the offseason ingests are none of those, so between 2026 and 2028 not one
+    stage ran (`gm_offseason_state` was empty and every proposal sat at weeks 1-8). The engine call writes
+    proposals (and, between CPU teams, the APPROVED `auto_approved` deals this same write then plans at
+    PRIORITY_ENGINE_TRADE, league_office.Deps.engine_trades). Optional, as the weekly step is: a failure logs a
+    warning and the stage is planned without it.
+    """
+    try:
+        from engines import gm_llm
+        from engines import gm_trade_engine as ge
+        llm = gm_llm.make_llm("gm_rationale")
+        talk_llm = gm_llm.make_llm("gm_talks")
+        try:
+            ran = ge.run_league_office_stage(cur, league_stage, llm=llm, talk_llm=talk_llm, log=log.info)
+        finally:
+            gm_llm.flush(llm)
+            gm_llm.flush(talk_llm)
+        return ran
+    except Exception as e:      # noqa: BLE001 - the GM stage is optional; the stage itself never fails on it
+        log.warning("GM offseason stage skipped (%s: %s)", type(e).__name__, e)
+        try:
+            cur.connection.rollback()       # an aborted statement; the stage is planned from scratch
+        except Exception:                   # noqa: BLE001
+            pass
+        return []
+
+
 def step_udfa(plan, deps, cur, seed):
     from engines.gm_direction import position_group
     prospects = []
@@ -3432,6 +3469,7 @@ def run(cur, snapshot, save_path, stage="auto", dry_run=False, confirm_franchise
     bind = getattr(deps, "bind_run", None)
     if bind is not None:
         bind(run_id)
+    gm_stages = [] if dry_run else plan_gm_offseason_stage(cur, stage)
     try:
         plan = plan_stage(cur, snapshot, stage, seed, deps=deps, wave=wave, state=state, source_fingerprint=input_sha)
     except Exception as e:
@@ -3444,6 +3482,8 @@ def run(cur, snapshot, save_path, stage="auto", dry_run=False, confirm_franchise
               "summary": report_summary(plan["summary"]), "deferred": plan["deferred"], "warnings": plan["warnings"],
               "errors": plan["errors"], "input_sha256": input_sha, "combined_hash": plan["edits_hash"],
               "progression_edits_hash": (plan["prepared"] or {}).get("edits_hash")}
+    if gm_stages:
+        plan["summary"]["gm_stages"] = [n for n, _ in gm_stages]
     if dry_run:
         proposals = None
         if plan["prepared"] is not None:
