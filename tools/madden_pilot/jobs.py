@@ -108,7 +108,7 @@ _PYTHON_EXE = re.compile(r"python(?:\d+(?:\.\d+)*)?(?:\.exe)?", re.I)
 # agency frenzy Madden opens the LIVE EVENT tab, not GAMEDAY (2026-11-10).
 HUBS = ("HUB_WEEKLY", "HUB_GAMEDAY", "HUB_OTHER", "HUB_OPTIONS", "HUB_ROSTER", "HUB_WEEKLY_DRAFT_CARD",
         "HUB_BYE",
-        "LIVE_EVENT_FRENZY",
+        "LIVE_EVENT_FRENZY", "LIVE_EVENT_PAGE_ENDED",
         "LIVE_EVENT_FRENZY_MODAL", "FREE_AGENCY_ENDED", "DRAFT_HUB", "DRAFT_LAUNCH")
 # What a launch may land on. The main menu's Franchise panel reads as FRANCHISE_LANDING, and a
 # one-mode menu (Mu Franchise Only) has no other panel, so it reads as FRANCHISE_LANDING too
@@ -5187,22 +5187,54 @@ def _live_event_pending(frame, screen):
     frames (`p5loop3` stop_03 reads `ADVANCE HOU`, or nothing at all), so the advance pressed
     ADVANCE WEEK while the event was live and collected the lock. The tab's own headline is the
     wider evidence, and the hours count beside it is what says a live event is over: the tab
-    outlives the event and then reads `0 HRS` (`p5loopd/quit3/0003`). So the tab word counts only
-    while the count is unreadable or non-zero, and a `0 HRS` reading vetoes it.
+    outlives the event and then reads `0 HRS` (`p5loopd/quit3/0003`) — the page that reading is on
+    is its own screen, `LIVE_EVENT_PAGE_ENDED`, whose two tab exits are measured (M-3297
+    NEW-HIGH-1). So the tab word counts only while the count is unreadable or non-zero, and a
+    `0 HRS` reading vetoes it.
+
+    The dialog that says the event is over is not the event: `FREE_AGENCY_ENDED` (and any frame
+    reading `FRENZY ENDED`) carries the tab's own headline, so it used to read as live and sent the
+    clear looking for the LIVE EVENT tab it was already standing in front of (M-3297 NEW-HIGH-1,
+    the third path). It is read as ended here; the caller takes its OK.
 
     The modal and the lock banner are evidence of their own: the modal only opens over a live
     event, and the banner *is* the event's own notice.
     """
+    if screen == "FREE_AGENCY_ENDED" or frame.has("FRENZY ENDED"):
+        return False
     if screen == "LIVE_EVENT_FRENZY_MODAL" or frame.has("ADVANCE WEEK LOCKED"):
         return True
-    if not (screen == "LIVE_EVENT_FRENZY" or frame.has("ADVANCE HOUR")
+    if not (screen in ("LIVE_EVENT_FRENZY", "LIVE_EVENT_PAGE_ENDED") or frame.has("ADVANCE HOUR")
             or any(frame.has(w) for w in LIVE_EVENT_TAB_WORDS)):
         return False
     hours = _live_event_hours(frame)
     return hours is None or hours > 0
 
 
-def _locked_banner_stop(pilot):
+# The page an ADVANCE WEEK LOCKED banner was drawn over, from that page's own words. The banner
+# covers the page it was raised from, so its words are the only proof of where the pilot stands, and
+# a page it cannot read is not named (2026-12-01, audit-c1 M-3297 LOW-8: the reason said "over the
+# GAMEDAY page" on every banner, including the 372 measured frames that name no page at all).
+# Measured: `MY TEAM RANKINGS` on the GAMEDAY backgrounds (`p5loopd` stop_01-5/0022 and the 367
+# frames like it), `NFC SOUTH`/`VIEW STANDINGS` on the STANDINGS ones, `NFL COMBINE` on the LIVE
+# EVENT page ones. `TOP PROSPECTS` is on two of the three pages, so it proves nothing.
+_LOCKED_PAGE_WORDS = (("MY TEAM RANKINGS", "the GAMEDAY page"),
+                      ("NFC SOUTH", "the STANDINGS page"),
+                      ("VIEW STANDINGS", "the STANDINGS page"),
+                      ("NFL COMBINE", "the LIVE EVENT page"))
+
+
+def _locked_banner_page(frame):
+    """The page a banner was drawn over, or None when the frame's words do not name one."""
+    if frame is None:
+        return None
+    for word, page in _LOCKED_PAGE_WORDS:
+        if frame.has(word):
+            return page
+    return None
+
+
+def _locked_banner_stop(pilot, frame=None):
     """Hand back at once on `ADVANCE WEEK LOCKED`, instead of pressing keys that do nothing.
 
     The banner sits over whichever page was up when ADVANCE WEEK was refused, and the only
@@ -5213,9 +5245,14 @@ def _locked_banner_stop(pilot):
     `except Exception`, MED-2), so a written `stop.json` and its alert were thrown away and the
     outer `goto` spun on. Nothing here presses a key: the event has to be ended by hand, and the
     next run finds a week that can advance.
+
+    The page is named only when the frame's own words name it (`_locked_banner_page`), and
+    `frame` is the landing the caller stopped on when it has one (M-3297 LOW-8).
     """
+    page = _locked_banner_page(frame if frame is not None else pilot.frame)
+    over = f"over {page}" if page else "over a page whose own words do not name it"
     pilot.stop(
-        "the ADVANCE WEEK LOCKED banner (ADVANCE_LOCKED) is over the GAMEDAY page: the week is "
+        f"the ADVANCE WEEK LOCKED banner (ADVANCE_LOCKED) is {over}: the week is "
         "still locked by the live event, and the one measured clear — the LIVE EVENT tab's "
         "Escape modal — opens over the LIVE EVENT page and does nothing here, so no key was "
         "pressed. End the event by hand (LIVE EVENT tab, Escape, SIMULATE TO END OF FRENZY, OK) "
@@ -5259,13 +5296,18 @@ def _clear_pending_live_event(pilot, poll=3.0, timeout=LOAD_TIMEOUT):
     # 2026-12-01). Same one Down the hand clear takes.
     pilot.highlight("SIMULATE")
     pilot.confirm_on("LIVE_EVENT_FRENZY_MODAL", "SIMULATE")
-    _, screen = wait_known(pilot, ["FREE_AGENCY_ENDED", "LIVE_EVENT_FRENZY", "HUB_GAMEDAY", "HUB_WEEKLY"],
+    _, screen = wait_known(pilot, ["FREE_AGENCY_ENDED", "LIVE_EVENT_FRENZY", "LIVE_EVENT_PAGE_ENDED",
+                                   "HUB_GAMEDAY", "HUB_WEEKLY"],
                            timeout, poll, what="the end of the live event")
     if screen == "FREE_AGENCY_ENDED":
         pilot.confirm_on("FREE_AGENCY_ENDED", "OK")
         # The hub behind the dialog takes a beat to draw; the rest of the clear gives it the same
-        # budget as any other wait instead of one 3 s poll (M-3270 LOW-5).
-        wait_known(pilot, ["LIVE_EVENT_FRENZY", "HUB_GAMEDAY", "HUB_WEEKLY", "HUB_OTHER", "HUB_ROSTER"],
+        # budget as any other wait instead of one 3 s poll (M-3270 LOW-5). The landing is the LIVE
+        # EVENT tab reading `OHRS` — `LIVE_EVENT_PAGE_ENDED`, measured in `p5loopd/week_01-48`
+        # (0030 ENDED → 0031) and `stop_03-5` (0025 → 0026) — so it is a landing here, not the live
+        # page and not a hand-back (M-3297 NEW-HIGH-1).
+        wait_known(pilot, ["LIVE_EVENT_FRENZY", "LIVE_EVENT_PAGE_ENDED", "HUB_GAMEDAY", "HUB_WEEKLY",
+                           "HUB_OTHER", "HUB_ROSTER"],
                    timeout, poll, what="the hub after the event")
     if _live_event_pending(pilot.frame, pilot.screen):
         pilot.stop("live event still running after SIMULATE: the screen it came back to still "
@@ -5274,11 +5316,27 @@ def _clear_pending_live_event(pilot, poll=3.0, timeout=LOAD_TIMEOUT):
     return True
 
 
+def _locked_banner_guard(pilot):
+    """A `goto` landing guard for the advance: a banner reached inside the walk is a hand-back.
+
+    The clear only looks for the banner at its own entry. The banner `goto ADVANCE_MENU` meets is
+    raised *inside* the walk, by the ADVANCE WEEK press itself, and the walk used to answer it with
+    the catalog's `hold esc` exit — four Escape holds over GAMEDAY that clear nothing, then 'goto
+    ADVANCE_MENU timed out on ADVANCE_LOCKED' (`replay_locked_in_goto.py`, at both pins; M-3297
+    LOW-8). The guard stops the walk on the first look that lands there, so no key is spent on the
+    banner at all.
+    """
+    def guard(frame, screen):
+        if screen == "ADVANCE_LOCKED":
+            _locked_banner_stop(pilot, frame)
+    return guard
+
+
 def _advance_once(pilot, poll=3.0, timeout=SIM_TIMEOUT):
     """GAMEDAY > ADVANCE WEEK > FORCE ADVANCE (READY TO ADVANCE can't run an all-user league),
     then wait out the sim. The screen the wait ended on is returned."""
     _clear_pending_live_event(pilot)
-    pilot.goto("ADVANCE_MENU")
+    pilot.goto("ADVANCE_MENU", landing_guard=_locked_banner_guard(pilot))
     if _force_advance_offered(pilot.frame, pilot.screen):
         # The top item, READY TO ADVANCE, often fails OCR; the border reader then credits its
         # border to FORCE ADVANCE and Space takes READY, which a 32-user league cannot run — the
@@ -6505,6 +6563,10 @@ def advance(pilot, save=None, franchise=None, quit=True, watcher=None, folder=No
             if _stop_key(after_save) != _stop_key(before_save):
                 break
         after = after_save if (after_save or {}).get("phase") in ("OFFSEASON", "PRESEASON") else after
+        # Pre-existing and deliberately not restructured here (M-3297 LOW-9): in season, when the
+        # hub read was `None` (`after = hub_read or after_save` above), `after` keeps the pre-settle
+        # save read instead of the settled one, so the receipt can name a stop the settle has since
+        # passed. The stop below is judged on `after_save`, which the settle does refresh.
     # Madden writes the new stop to the autosave and the named save is the copy made here, so the
     # copy is made after the last read above — a copy that runs before it left an autosave that
     # landed during the settle behind (M-3282 HIGH-2) — and before the "did it move" stop, so a
@@ -6514,11 +6576,22 @@ def advance(pilot, save=None, franchise=None, quit=True, watcher=None, folder=No
         replace_with_copy(auto_path, save_path)     # Madden's autosave is the save (never Tab)
         written = {"save": True}
     if same and _stop_key(after_save) == _stop_key(before_save):
+        # Two different stories read the same way before M-3297 LOW-9: a hub that stayed put and a
+        # hub that moved while the save did not (audit-c1's case L0 read "the hub reads 2026 WEEK 3
+        # and the save reads 2026 WEEK 2 … so neither moved"). Each now says which read said what.
+        hub_moved = (_stop_key(hub_read) is not None and _stop_key(before) is not None
+                     and _stop_key(hub_read) != _stop_key(before))
+        looks = f"{settle} settle look{'s' if settle != 1 else ''}"
+        if hub_moved:
+            read = (f"the hub moved to {_head_words(hub_read)} but the save stayed at "
+                    f"{_head_words(after_save)} after {looks}, so the sim ran and the save did not "
+                    f"follow it")
+        else:
+            read = (f"the hub reads {_head_words(hub_read)} and the save reads "
+                    f"{_head_words(after_save)} after {looks}, so neither moved")
         pilot.stop("the advance left the stop where it was "
                    f"({(before_save or before).get('stop') or (before_save or before).get('phase')}): "
-                   f"the hub reads {_head_words(hub_read)} and the save reads "
-                   f"{_head_words(after_save)} after {settle} settle "
-                   f"look{'s' if settle != 1 else ''}, so neither moved", Stuck)
+                   f"{read}", Stuck)
     loaded = pilot.loaded_franchise
     if quit:
         pilot.goto("FRANCHISE_LIST")

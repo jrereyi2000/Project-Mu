@@ -1,0 +1,1418 @@
+{
+ "step": 31,
+ "screen": "LIVE_EVENT_FRENZY",
+ "png": null,
+ "lines": [
+  "z",
+  "LIVEEVENT",
+  "ALL",
+  "LCTRL",
+  "GAMEDAY",
+  "WEEKLY HUB",
+  "MANAGEROSTER COACH CENTRAL",
+  "LEAGUE",
+  "OPTIONS",
+  "RATINGS",
+  "25 [C] C.O'LEARY",
+  "LVL",
+  "ALL PLAYERS",
+  "POWER",
+  "PLAYMAKER",
+  "VERTICAL THREAT",
+  "ELUSIVE BACK",
+  "RUN SUPPORT",
+  "BREAKING NEWS!",
+  "OVEWIEW",
+  "PLAYER",
+  "SEASON",
+  "M.ONWENU",
+  "88 OVR",
+  "87 OVR I WR",
+  "K.PITTS SR",
+  "u OVR",
+  "J.WARREN",
+  "u OVR",
+  "J REID",
+  "u OVR",
+  "FS",
+  "News Center",
+  "litil",
+  "MIKE",
+  "ONWENU",
+  "SALARY OVERVIEW",
+  "DESIRED YEARS",
+  "2",
+  "DESIRED APY",
+  "$17.9M",
+  "PLAYER STATUS",
+  "FOCUS:",
+  "Love Of The Game",
+  "INTEREST",
+  "DESIRED SIGNING BONUS",
+  "$15.3M",
+  "2028 TEAM CAP",
+  "MINDSET: Looking for the next opportunity.",
+  "SALARIES",
+  "\u2022 826M",
+  "DEAD CAP",
+  "ROOKIE RESERVE",
+  "\u2022 $16.1M",
+  "CAP SPACE",
+  "CAP HOLD",
+  "PLAYER CAP HIT",
+  "\u2022 $17.2M",
+  "PATIENCE",
+  "N/A",
+  "CAP",
+  "\"29M",
+  "Panthers lock in a key playmaker after WR Tetairoa McMillan signs on for 3 years",
+  "PLAYER CARD TABLEVIEW(DOIJBLETAP) BACK",
+  "FREE AGENT FRENZY",
+  "OHRS",
+  "REMAINING",
+  "PROFILE UNAVAILABLE"
+ ],
+ "words": [
+  {
+   "text": "z",
+   "box": [
+    80,
+    28,
+    12,
+    16
+   ],
+   "line": 0
+  },
+  {
+   "text": "LIVEEVENT",
+   "box": [
+    127,
+    26,
+    95,
+    20
+   ],
+   "line": 1
+  },
+  {
+   "text": "ALL",
+   "box": [
+    149,
+    114,
+    27,
+    21
+   ],
+   "line": 2
+  },
+  {
+   "text": "LCTRL",
+   "box": [
+    106,
+    120,
+    26,
+    9
+   ],
+   "line": 3
+  },
+  {
+   "text": "GAMEDAY",
+   "box": [
+    255,
+    25,
+    76,
+    21
+   ],
+   "line": 4
+  },
+  {
+   "text": "WEEKLY",
+   "box": [
+    369,
+    25,
+    61,
+    21
+   ],
+   "line": 5
+  },
+  {
+   "text": "HUB",
+   "box": [
+    434,
+    25,
+    31,
+    21
+   ],
+   "line": 5
+  },
+  {
+   "text": "MANAGEROSTER",
+   "box": [
+    508,
+    25,
+    131,
+    21
+   ],
+   "line": 6
+  },
+  {
+   "text": "COACH",
+   "box": [
+    683,
+    25,
+    52,
+    21
+   ],
+   "line": 6
+  },
+  {
+   "text": "CENTRAL",
+   "box": [
+    740,
+    25,
+    70,
+    21
+   ],
+   "line": 6
+  },
+  {
+   "text": "LEAGUE",
+   "box": [
+    850,
+    25,
+    58,
+    21
+   ],
+   "line": 7
+  },
+  {
+   "text": "OPTIONS",
+   "box": [
+    946,
+    25,
+    68,
+    21
+   ],
+   "line": 8
+  },
+  {
+   "text": "RATINGS",
+   "box": [
+    958,
+    113,
+    68,
+    21
+   ],
+   "line": 9
+  },
+  {
+   "text": "25",
+   "box": [
+    1565,
+    28,
+    37,
+    16
+   ],
+   "line": 10
+  },
+  {
+   "text": "[C]",
+   "box": [
+    1620,
+    25,
+    18,
+    20
+   ],
+   "line": 10
+  },
+  {
+   "text": "C.O'LEARY",
+   "box": [
+    1648,
+    28,
+    74,
+    16
+   ],
+   "line": 10
+  },
+  {
+   "text": "LVL",
+   "box": [
+    1532,
+    28,
+    24,
+    7
+   ],
+   "line": 11
+  },
+  {
+   "text": "ALL",
+   "box": [
+    413,
+    114,
+    27,
+    21
+   ],
+   "line": 12
+  },
+  {
+   "text": "PLAYERS",
+   "box": [
+    444,
+    114,
+    67,
+    21
+   ],
+   "line": 12
+  },
+  {
+   "text": "POWER",
+   "box": [
+    336,
+    257,
+    45,
+    16
+   ],
+   "line": 13
+  },
+  {
+   "text": "PLAYMAKER",
+   "box": [
+    341,
+    394,
+    73,
+    16
+   ],
+   "line": 14
+  },
+  {
+   "text": "VERTICAL",
+   "box": [
+    334,
+    531,
+    61,
+    16
+   ],
+   "line": 15
+  },
+  {
+   "text": "THREAT",
+   "box": [
+    399,
+    531,
+    49,
+    16
+   ],
+   "line": 15
+  },
+  {
+   "text": "ELUSIVE",
+   "box": [
+    336,
+    668,
+    49,
+    16
+   ],
+   "line": 16
+  },
+  {
+   "text": "BACK",
+   "box": [
+    389,
+    668,
+    32,
+    16
+   ],
+   "line": 16
+  },
+  {
+   "text": "RUN",
+   "box": [
+    335,
+    805,
+    25,
+    16
+   ],
+   "line": 17
+  },
+  {
+   "text": "SUPPORT",
+   "box": [
+    365,
+    805,
+    59,
+    16
+   ],
+   "line": 17
+  },
+  {
+   "text": "BREAKING",
+   "box": [
+    381,
+    968,
+    131,
+    31
+   ],
+   "line": 18
+  },
+  {
+   "text": "NEWS!",
+   "box": [
+    519,
+    968,
+    89,
+    31
+   ],
+   "line": 18
+  },
+  {
+   "text": "OVEWIEW",
+   "box": [
+    702,
+    114,
+    90,
+    20
+   ],
+   "line": 19
+  },
+  {
+   "text": "PLAYER",
+   "box": [
+    825,
+    113,
+    57,
+    21
+   ],
+   "line": 20
+  },
+  {
+   "text": "SEASON",
+   "box": [
+    1068,
+    113,
+    60,
+    21
+   ],
+   "line": 21
+  },
+  {
+   "text": "M.ONWENU",
+   "box": [
+    220,
+    216,
+    113,
+    26
+   ],
+   "line": 22
+  },
+  {
+   "text": "88",
+   "box": [
+    220,
+    257,
+    15,
+    16
+   ],
+   "line": 23
+  },
+  {
+   "text": "OVR",
+   "box": [
+    239,
+    257,
+    25,
+    16
+   ],
+   "line": 23
+  },
+  {
+   "text": "87",
+   "box": [
+    220,
+    394,
+    14,
+    16
+   ],
+   "line": 24
+  },
+  {
+   "text": "OVR",
+   "box": [
+    239,
+    394,
+    25,
+    16
+   ],
+   "line": 24
+  },
+  {
+   "text": "I",
+   "box": [
+    279,
+    396,
+    2,
+    15
+   ],
+   "line": 24
+  },
+  {
+   "text": "WR",
+   "box": [
+    291,
+    394,
+    22,
+    16
+   ],
+   "line": 24
+  },
+  {
+   "text": "K.PITTS",
+   "box": [
+    220,
+    490,
+    75,
+    26
+   ],
+   "line": 25
+  },
+  {
+   "text": "SR",
+   "box": [
+    300,
+    490,
+    25,
+    26
+   ],
+   "line": 25
+  },
+  {
+   "text": "u",
+   "box": [
+    220,
+    531,
+    15,
+    16
+   ],
+   "line": 26
+  },
+  {
+   "text": "OVR",
+   "box": [
+    240,
+    531,
+    25,
+    16
+   ],
+   "line": 26
+  },
+  {
+   "text": "J.WARREN",
+   "box": [
+    219,
+    627,
+    98,
+    26
+   ],
+   "line": 27
+  },
+  {
+   "text": "u",
+   "box": [
+    220,
+    668,
+    15,
+    16
+   ],
+   "line": 28
+  },
+  {
+   "text": "OVR",
+   "box": [
+    240,
+    668,
+    25,
+    16
+   ],
+   "line": 28
+  },
+  {
+   "text": "J",
+   "box": [
+    219,
+    764,
+    8,
+    26
+   ],
+   "line": 29
+  },
+  {
+   "text": "REID",
+   "box": [
+    229,
+    764,
+    48,
+    26
+   ],
+   "line": 29
+  },
+  {
+   "text": "u",
+   "box": [
+    220,
+    805,
+    15,
+    16
+   ],
+   "line": 30
+  },
+  {
+   "text": "OVR",
+   "box": [
+    240,
+    805,
+    25,
+    16
+   ],
+   "line": 30
+  },
+  {
+   "text": "FS",
+   "box": [
+    293,
+    805,
+    15,
+    16
+   ],
+   "line": 31
+  },
+  {
+   "text": "News",
+   "box": [
+    80,
+    967,
+    95,
+    25
+   ],
+   "line": 32
+  },
+  {
+   "text": "Center",
+   "box": [
+    188,
+    967,
+    107,
+    26
+   ],
+   "line": 32
+  },
+  {
+   "text": "litil",
+   "box": [
+    671,
+    185,
+    102,
+    104
+   ],
+   "line": 33
+  },
+  {
+   "text": "MIKE",
+   "box": [
+    814,
+    182,
+    72,
+    16
+   ],
+   "line": 34
+  },
+  {
+   "text": "ONWENU",
+   "box": [
+    813,
+    207,
+    244,
+    66
+   ],
+   "line": 35
+  },
+  {
+   "text": "SALARY",
+   "box": [
+    658,
+    376,
+    91,
+    12
+   ],
+   "line": 36
+  },
+  {
+   "text": "OVERVIEW",
+   "box": [
+    755,
+    376,
+    123,
+    12
+   ],
+   "line": 36
+  },
+  {
+   "text": "DESIRED",
+   "box": [
+    658,
+    420,
+    51,
+    16
+   ],
+   "line": 37
+  },
+  {
+   "text": "YEARS",
+   "box": [
+    713,
+    420,
+    40,
+    16
+   ],
+   "line": 37
+  },
+  {
+   "text": "2",
+   "box": [
+    658,
+    446,
+    12,
+    26
+   ],
+   "line": 38
+  },
+  {
+   "text": "DESIRED",
+   "box": [
+    838,
+    420,
+    51,
+    16
+   ],
+   "line": 39
+  },
+  {
+   "text": "APY",
+   "box": [
+    893,
+    420,
+    24,
+    16
+   ],
+   "line": 39
+  },
+  {
+   "text": "$17.9M",
+   "box": [
+    838,
+    445,
+    63,
+    28
+   ],
+   "line": 40
+  },
+  {
+   "text": "PLAYER",
+   "box": [
+    1135,
+    376,
+    87,
+    12
+   ],
+   "line": 41
+  },
+  {
+   "text": "STATUS",
+   "box": [
+    1229,
+    376,
+    91,
+    12
+   ],
+   "line": 41
+  },
+  {
+   "text": "FOCUS:",
+   "box": [
+    1135,
+    592,
+    55,
+    21
+   ],
+   "line": 42
+  },
+  {
+   "text": "Love",
+   "box": [
+    1224,
+    597,
+    49,
+    16
+   ],
+   "line": 43
+  },
+  {
+   "text": "Of",
+   "box": [
+    1280,
+    597,
+    24,
+    16
+   ],
+   "line": 43
+  },
+  {
+   "text": "The",
+   "box": [
+    1311,
+    597,
+    40,
+    16
+   ],
+   "line": 43
+  },
+  {
+   "text": "Game",
+   "box": [
+    1358,
+    597,
+    60,
+    16
+   ],
+   "line": 43
+  },
+  {
+   "text": "INTEREST",
+   "box": [
+    1568,
+    483,
+    54,
+    15
+   ],
+   "line": 44
+  },
+  {
+   "text": "DESIRED",
+   "box": [
+    658,
+    493,
+    51,
+    16
+   ],
+   "line": 45
+  },
+  {
+   "text": "SIGNING",
+   "box": [
+    714,
+    493,
+    50,
+    16
+   ],
+   "line": 45
+  },
+  {
+   "text": "BONUS",
+   "box": [
+    769,
+    493,
+    43,
+    16
+   ],
+   "line": 45
+  },
+  {
+   "text": "$15.3M",
+   "box": [
+    658,
+    518,
+    66,
+    28
+   ],
+   "line": 46
+  },
+  {
+   "text": "2028",
+   "box": [
+    658,
+    777,
+    61,
+    12
+   ],
+   "line": 47
+  },
+  {
+   "text": "TEAM",
+   "box": [
+    726,
+    777,
+    64,
+    12
+   ],
+   "line": 47
+  },
+  {
+   "text": "CAP",
+   "box": [
+    798,
+    777,
+    45,
+    12
+   ],
+   "line": 47
+  },
+  {
+   "text": "MINDSET:",
+   "box": [
+    1135,
+    629,
+    75,
+    21
+   ],
+   "line": 48
+  },
+  {
+   "text": "Looking",
+   "box": [
+    1224,
+    634,
+    81,
+    20
+   ],
+   "line": 48
+  },
+  {
+   "text": "for",
+   "box": [
+    1313,
+    634,
+    30,
+    16
+   ],
+   "line": 48
+  },
+  {
+   "text": "the",
+   "box": [
+    1349,
+    634,
+    34,
+    16
+   ],
+   "line": 48
+  },
+  {
+   "text": "next",
+   "box": [
+    1391,
+    635,
+    44,
+    15
+   ],
+   "line": 48
+  },
+  {
+   "text": "opportunity.",
+   "box": [
+    1442,
+    634,
+    129,
+    20
+   ],
+   "line": 48
+  },
+  {
+   "text": "SALARIES",
+   "box": [
+    658,
+    819,
+    58,
+    16
+   ],
+   "line": 49
+  },
+  {
+   "text": "\u2022",
+   "box": [
+    657,
+    850,
+    13,
+    13
+   ],
+   "line": 50
+  },
+  {
+   "text": "826M",
+   "box": [
+    680,
+    844,
+    69,
+    28
+   ],
+   "line": 50
+  },
+  {
+   "text": "DEAD",
+   "box": [
+    830,
+    819,
+    31,
+    16
+   ],
+   "line": 51
+  },
+  {
+   "text": "CAP",
+   "box": [
+    866,
+    819,
+    24,
+    16
+   ],
+   "line": 51
+  },
+  {
+   "text": "ROOKIE",
+   "box": [
+    1002,
+    819,
+    44,
+    16
+   ],
+   "line": 52
+  },
+  {
+   "text": "RESERVE",
+   "box": [
+    1050,
+    819,
+    51,
+    16
+   ],
+   "line": 52
+  },
+  {
+   "text": "\u2022",
+   "box": [
+    1001,
+    850,
+    11,
+    13
+   ],
+   "line": 53
+  },
+  {
+   "text": "$16.1M",
+   "box": [
+    1024,
+    844,
+    63,
+    28
+   ],
+   "line": 53
+  },
+  {
+   "text": "CAP",
+   "box": [
+    1174,
+    819,
+    24,
+    16
+   ],
+   "line": 54
+  },
+  {
+   "text": "SPACE",
+   "box": [
+    1202,
+    819,
+    38,
+    16
+   ],
+   "line": 54
+  },
+  {
+   "text": "CAP",
+   "box": [
+    1346,
+    819,
+    24,
+    16
+   ],
+   "line": 55
+  },
+  {
+   "text": "HOLD",
+   "box": [
+    1374,
+    819,
+    33,
+    16
+   ],
+   "line": 55
+  },
+  {
+   "text": "PLAYER",
+   "box": [
+    1518,
+    819,
+    45,
+    16
+   ],
+   "line": 56
+  },
+  {
+   "text": "CAP",
+   "box": [
+    1568,
+    819,
+    24,
+    16
+   ],
+   "line": 56
+  },
+  {
+   "text": "HIT",
+   "box": [
+    1596,
+    819,
+    20,
+    16
+   ],
+   "line": 56
+  },
+  {
+   "text": "\u2022",
+   "box": [
+    1517,
+    850,
+    13,
+    13
+   ],
+   "line": 57
+  },
+  {
+   "text": "$17.2M",
+   "box": [
+    1540,
+    844,
+    64,
+    28
+   ],
+   "line": 57
+  },
+  {
+   "text": "PATIENCE",
+   "box": [
+    1764,
+    483,
+    54,
+    15
+   ],
+   "line": 58
+  },
+  {
+   "text": "N/A",
+   "box": [
+    1772,
+    503,
+    37,
+    30
+   ],
+   "line": 59
+  },
+  {
+   "text": "CAP",
+   "box": [
+    1763,
+    817,
+    25,
+    16
+   ],
+   "line": 60
+  },
+  {
+   "text": "\"29M",
+   "box": [
+    1719,
+    844,
+    68,
+    28
+   ],
+   "line": 61
+  },
+  {
+   "text": "Panthers",
+   "box": [
+    711,
+    976,
+    82,
+    15
+   ],
+   "line": 62
+  },
+  {
+   "text": "lock",
+   "box": [
+    799,
+    976,
+    36,
+    15
+   ],
+   "line": 62
+  },
+  {
+   "text": "in",
+   "box": [
+    841,
+    976,
+    13,
+    15
+   ],
+   "line": 62
+  },
+  {
+   "text": "a",
+   "box": [
+    861,
+    980,
+    9,
+    11
+   ],
+   "line": 62
+  },
+  {
+   "text": "key",
+   "box": [
+    877,
+    976,
+    30,
+    19
+   ],
+   "line": 62
+  },
+  {
+   "text": "playmaker",
+   "box": [
+    913,
+    976,
+    92,
+    19
+   ],
+   "line": 62
+  },
+  {
+   "text": "after",
+   "box": [
+    1012,
+    976,
+    44,
+    15
+   ],
+   "line": 62
+  },
+  {
+   "text": "WR",
+   "box": [
+    1062,
+    976,
+    30,
+    15
+   ],
+   "line": 62
+  },
+  {
+   "text": "Tetairoa",
+   "box": [
+    1099,
+    976,
+    76,
+    15
+   ],
+   "line": 62
+  },
+  {
+   "text": "McMillan",
+   "box": [
+    1182,
+    976,
+    75,
+    15
+   ],
+   "line": 62
+  },
+  {
+   "text": "signs",
+   "box": [
+    1264,
+    976,
+    46,
+    19
+   ],
+   "line": 62
+  },
+  {
+   "text": "on",
+   "box": [
+    1316,
+    980,
+    21,
+    11
+   ],
+   "line": 62
+  },
+  {
+   "text": "for",
+   "box": [
+    1344,
+    976,
+    26,
+    15
+   ],
+   "line": 62
+  },
+  {
+   "text": "3",
+   "box": [
+    1377,
+    976,
+    10,
+    15
+   ],
+   "line": 62
+  },
+  {
+   "text": "years",
+   "box": [
+    1393,
+    980,
+    50,
+    15
+   ],
+   "line": 62
+  },
+  {
+   "text": "PLAYER",
+   "box": [
+    95,
+    1043,
+    45,
+    16
+   ],
+   "line": 63
+  },
+  {
+   "text": "CARD",
+   "box": [
+    145,
+    1043,
+    33,
+    16
+   ],
+   "line": 63
+  },
+  {
+   "text": "TABLEVIEW(DOIJBLETAP)",
+   "box": [
+    241,
+    1041,
+    165,
+    20
+   ],
+   "line": 63
+  },
+  {
+   "text": "BACK",
+   "box": [
+    469,
+    1043,
+    32,
+    16
+   ],
+   "line": 63
+  },
+  {
+   "text": "FREE",
+   "box": [
+    1571,
+    957,
+    45,
+    26
+   ],
+   "line": 64
+  },
+  {
+   "text": "AGENT",
+   "box": [
+    1620,
+    957,
+    66,
+    26
+   ],
+   "line": 64
+  },
+  {
+   "text": "FRENZY",
+   "box": [
+    1692,
+    957,
+    75,
+    26
+   ],
+   "line": 64
+  },
+  {
+   "text": "OHRS",
+   "box": [
+    1833,
+    957,
+    57,
+    26
+   ],
+   "line": 65
+  },
+  {
+   "text": "REMAINING",
+   "box": [
+    1833,
+    991,
+    69,
+    16
+   ],
+   "line": 66
+  },
+  {
+   "text": "PROFILE",
+   "box": [
+    1544,
+    1044,
+    56,
+    16
+   ],
+   "line": 67
+  },
+  {
+   "text": "UNAVAILABLE",
+   "box": [
+    1604,
+    1044,
+    94,
+    16
+   ],
+   "line": 67
+  }
+ ],
+ "hash": "fc7850c4e4c0f9e1",
+ "loaded_franchise": "TUNE-P5LOOPD",
+ "t": 1796144550.599,
+ "timing_ms": {
+  "capture": 44.5,
+  "ocr": 130.0,
+  "save": 136.1,
+  "classify": 1.1
+ },
+ "transport": "daemon",
+ "source": "data/tuning/seasons/p5loopd/week_01-48/steps/0031_LIVE_EVENT_FRENZY.json"
+}

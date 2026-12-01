@@ -103,7 +103,8 @@ class Script:
         p.idle = lambda poll=1.0: setattr(p, "now", p.now + float(poll))
         p.sleep = p.idle
         p.press = lambda key, hold=None, wait=0.6, times=1, _confirm=False: p.presses.append(key)
-        p.goto = lambda screen: look()
+        # `goto` takes the advance's landing guard (M-3297 LOW-8); the script is the walk here.
+        p.goto = lambda screen, **kw: look()
         p.highlight = lambda label, limit=12: True
         p.confirm_on = lambda screen, label, wait=0.6, continue_for=None: p.presses.append("space")
         p.highlighted = lambda labels=None, frame=None, screen=None: "FORCE ADVANCE"

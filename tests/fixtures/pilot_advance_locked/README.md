@@ -3,8 +3,8 @@
 Every frame here is a **saved look** copied from `data/pilot_runs/` or `data/tuning/seasons/`
 (git-ignored), with its own Windows OCR `words`/`lines` unchanged and `png: null`; each one's
 `source` key names the file it came from. They are the evidence for
-`tests/test_madden_pilot_catalog_coverage.py` and for the `ADVANCE_LOCKED`, `LIVE_EVENT_FRENZY`
-and `LIVE_EVENT_FRENZY_MODAL` notes in `tools/madden_pilot/catalog.json`.
+`tests/test_madden_pilot_catalog_coverage.py` and for the `ADVANCE_LOCKED`, `LIVE_EVENT_FRENZY`,
+`LIVE_EVENT_PAGE_ENDED` and `LIVE_EVENT_FRENZY_MODAL` notes in `tools/madden_pilot/catalog.json`.
 
 `classify()` reads only the OCR, so no PNG is kept. `size` is whatever the run recorded.
 
@@ -22,3 +22,9 @@ and `LIVE_EVENT_FRENZY_MODAL` notes in `tools/madden_pilot/catalog.json`.
 | `live_event_hub_after_event_quit3_0003` | `data/tuning/seasons/p5loopd/quit3/steps/0003_HUB_GAMEDAY.json` | The GAMEDAY page **after** the event: `FREE AGENT FRENZY` with `OHRS` (`0 HRS`) and `REMAINING`. The tab outlives the event, so the hours count — not the tab word — is what says it has ended. |
 | `free_agency_ended_112507_0004` | `data/pilot_runs/2026-12-01_112507_quit/steps/0004_FREE_AGENCY_ENDED.json` | `FREE AGENT FRENZY ENDED / … You can no longer negotiate with players` with one `OK`: the one dialog that proves SIMULATE ended the event. |
 | `hub_week_3_p5loopd_0030` | `data/tuning/seasons/p5loopd/week_02/steps/0030_HUB_WEEKLY.json` | The hub frame written one second before that stop, reading `2026 WEEK 3` while the header frame before it read WEEK 2: the save moved and the named save did not (M-3276 HIGH-2 / M-3282 HIGH-2). |
+| `live_event_page_ended_week_01_48_0031` | `data/tuning/seasons/p5loopd/week_01-48/steps/0031_LIVE_EVENT_FRENZY.json` | The **post-event LIVE EVENT tab**: `SALARY OVERVIEW` / `DESIRED YEARS` over `FREE AGENT FRENZY` with `OHRS` (`0 HRS`) and `REMAINING`, no `ADVANCE HOUR`. It is the landing after OK on `FREE AGENCY_ENDED` (0030 → 0031), and its C reached GAMEDAY (0033). Classified `LIVE_EVENT_FRENZY` until M-3297 NEW-HIGH-1 gave it `LIVE_EVENT_PAGE_ENDED`. |
+| `live_event_page_ended_quit3_0001` | `data/tuning/seasons/p5loopd/quit3/steps/0001_LIVE_EVENT_FRENZY.json` | The same page on a run that *started* there: same board, same `OHRS`. One of the 900 frames (9 runs) the catalog note said had "never been captured" (M-3298). |
+| `hub_gameday_week_01_48_0033` | `data/tuning/seasons/p5loopd/week_01-48/steps/0033_HUB_GAMEDAY.json` | The GAMEDAY page the post-event page's C reached (0031 → 0033), with the `LIVE EVENT` tab still in the row. |
+| `advance_menu_week_01_48_0034` | `data/tuning/seasons/p5loopd/week_01-48/steps/0034_ADVANCE_MENU.json` | The ADVANCE WEEK menu that same walk opened (0033 → 0034): what `plan(LIVE_EVENT_PAGE_ENDED, ADVANCE_MENU)` is proved to reach. |
+| `hub_gameday_stop_02_0029` | `data/tuning/seasons/p5loopd/stop_02/steps/0029_HUB_GAMEDAY.json` | A GAMEDAY frame in a live-event week whose words the gate cannot see (`FREE AGENCY PREP`, no `FREE AGENT FRENZ`, no hours count): ADVANCE WEEK from it raises the banner. The start of the M-3297 LOW-8 replay. |
+| `advance_locked_unread_page_0002` | `data/pilot_runs/2026-11-10_liveevent/steps/0002_HUB_GAMEDAY.json` | A banner whose background OCR leaves unnamed: `ADVANCE WEEK LOCKED` over a page with no `MY TEAM RANKINGS`, `NFC SOUTH`/`VIEW STANDINGS` or `NFL COMBINE`. 372 measured frames are like it, and the stop must not claim a page it did not read (M-3297 LOW-8). |
