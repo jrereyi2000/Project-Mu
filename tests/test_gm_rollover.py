@@ -73,7 +73,8 @@ def test_offseason_and_draft_day_expiry():
     assert [p for p, _ in ge.expire_stale(props, 24, "DRAFT_DAY", pick=4)] == [4]
     assert [p for p, _ in ge.expire_stale(props, 1, "IN_SEASON")] == [1, 2, 3]   # the offseason is over
     assert ge.window_for(24) == "OFFSEASON" and ge.window_for(12) is None and ge.window_for(8) == "IN_SEASON"
-    assert ge.trades_open(24, "DRAFT_DAY") and ge.roster_max("OFFSEASON") == 65
+    assert ge.trades_open(24, "DRAFT_DAY") and ge.roster_max("OFFSEASON") == 80   # pre-80 (M-3307)
+    assert ge.roster_max("OFFSEASON", ge.POST_CUTDOWN_GM_STAGE) == 65
 
 
 def test_draft_day_probability_is_capped_and_paced():

@@ -30,6 +30,7 @@ import random
 from engines import trade_value as tv
 from engines.gm_direction import (SLOTS, TRADE_DEADLINE_WEEK, TRADE_POS_WEIGHT, position_group, slot_ovrs,
                                   starter_slots)
+from engines.transactions_engine import OFFSEASON_ROSTER_LIMIT, ROSTER_LIMIT
 
 # Budget (JR, 2026-10-20)
 IN_SEASON_TARGET = 20                    # JR, 2026-10-20 (was 17), with the 2025 trade shapes below
@@ -48,7 +49,11 @@ MAX_OPEN = 6
 # Legality (sub-plan §1.1). The game's own active-roster limit is 65 (transactions_engine.ROSTER_LIMIT, the number
 # the roster API reports and signings use; JR 2026-11-13, P8-16 F2), not the old 53: a franchise carrying 65 active
 # players made every net-incoming trade illegal ('roster: X 66 > 53').
-ROSTER_MIN, ROSTER_MAX_IN_SEASON, ROSTER_MAX_OFFSEASON = 46, 65, 65
+# The offseason ceiling is the same mod's other number: `Mu Base` installs M27-Pre80Cut65SalaryCapADD40Pr3yVer1-1
+# (pre-80, cut-65), so through the offseason stages before the cut-down a team may carry 80
+# (transactions_engine.OFFSEASON_ROSTER_LIMIT, JR D5, M-3307); from the cut-down on, stage 5, the in-season 65 binds
+# again (roster_max).
+ROSTER_MIN, ROSTER_MAX_IN_SEASON, ROSTER_MAX_OFFSEASON = 46, ROSTER_LIMIT, OFFSEASON_ROSTER_LIMIT
 TRADE_DEAD_MONEY = "cut_penalty"         # C4: the sending team takes a cap penalty (the PENALTY column)
 CAP_MARGIN, CAP_MARGIN_DERIVED = 1_000_000, 3_000_000
 RESCAN_HEADROOM = 3_000_000
@@ -116,6 +121,7 @@ RUMOR_SHARE = 0.4
 OFFSEASON_WEEK = 24                      # league week of every offseason / draft-day proposal
 # The offseason window runs post-Super Bowl through the preseason over these stages; the draft stage weighs 3x.
 OFFSEASON_STAGES = ("post-Super Bowl", "re-signing", "free agency", "draft", "preseason")
+POST_CUTDOWN_GM_STAGE = len(OFFSEASON_STAGES)   # 5: LEAGUE_STAGE_GM_STAGE puts CUTDOWN and PRESEASON in it
 DRAFT_STAGE = 4
 DRAFT_DAY_PICKS = 32                     # draft-day proposals: only while the GM agents make the Round 1 picks
 DRAFT_DAY_MAX_P = 0.5
@@ -234,8 +240,14 @@ def write_stage(cur, season, stage, proposals):
                    stage_run_at = now(), proposals = EXCLUDED.proposals""", (season, stage, proposals))
 
 
-def roster_max(window):
-    return ROSTER_MAX_IN_SEASON if window == "IN_SEASON" else ROSTER_MAX_OFFSEASON
+def roster_max(window, stage=None):
+    """The active-roster ceiling for a deal: ROSTER_MAX_IN_SEASON (65) in season; in the offseason and on draft day
+    ROSTER_MAX_OFFSEASON (80, the pre-80 cut-65 mod: M-3307) up to the cut-down, and 65 again from stage 5 on,
+    which closes out the cut-down and the preseason (LEAGUE_STAGE_GM_STAGE). A books dict with no stage keeps 65
+    in season and the 80 in the offseason."""
+    if window == "IN_SEASON":
+        return ROSTER_MAX_IN_SEASON
+    return ROSTER_MAX_IN_SEASON if stage == POST_CUTDOWN_GM_STAGE else ROSTER_MAX_OFFSEASON
 
 
 def flag_value(p, key):
@@ -1026,7 +1038,7 @@ def check_legality(deal, b, valuer=None, ignore_booking=()):
     res["ntc"] = {"ok": not ntc, "detail": ", ".join(ntc) or "none"}
     rost = roster_after(deal, b)
     bad, release = [], {}
-    mx = roster_max(window)
+    mx = roster_max(window, b.get("stage"))
     for t, n in rost.items():
         before = roster_count(b, t)
         if n > mx and n > before:

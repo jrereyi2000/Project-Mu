@@ -58,12 +58,18 @@ from engines.gm_direction import (SLOTS, league_lines, positional_needs, positio
                                   starter_slots)
 
 ROSTER_LIMIT = 65                       # active roster, the roster-size mod (JR, D5)
+OFFSEASON_ROSTER_LIMIT = 80             # the same mod's other number: M27-Pre80Cut65SalaryCapADD40Pr3yVer1-1.fbmod
+                                        # (the pack `Mu Base` installs) is pre-80, cut-65 - a team carries 80
+                                        # through the offseason and is cut to 65 at the cut-down (JR, D5; M-3307)
 PRACTICE_SQUAD_LIMIT = 12               # the save's PracticeSquad list holds 12 slots (LEAGUE_OFFICE_PLAN §4.6)
 PS_MAX_ACCRUED = 2                      # NFL: 2 or fewer accrued seasons are practice-squad eligible
 PS_VETERAN_SLOTS = 4                    # NFL 2024 allows 6 of 16 with any accrued seasons; scaled to 12 slots
 OFFSEASON_START_WEEK = ce.OFFSEASON_STAGE_WEEKS["OFFSEASON_START"]
 RESIGN_WEEK = ce.OFFSEASON_STAGE_WEEKS["RESIGN"]
 OFFSEASON_STAGES = set(ce.OFFSEASON_STAGE_WEEKS)
+# The stages where the game's 80 binds: the offseason before the cut-down. OFFSEASON_STAGES also holds CUTDOWN and
+# PRESEASON, where the roster is already down to 65, so the 80 stops at the cut-down (M-3307).
+PRE_CUTDOWN_STAGES = frozenset(OFFSEASON_STAGES - {"CUTDOWN", "PRESEASON"})
 
 # asking price
 ASK_AGE_PIVOT, ASK_AGE_STEP, ASK_AGE_FLOOR = 29, 0.06, 0.6
@@ -92,6 +98,13 @@ def _u01(*parts):
 
 def _noise(width, *parts):
     return (2 * _u01(*parts) - 1) * width
+
+
+def roster_limit(stage=None):
+    """The active-roster limit for a stage (M-3307): OFFSEASON_ROSTER_LIMIT (80) before the cut-down, ROSTER_LIMIT
+    (65) from the cut-down on and in season. A caller with no stage is in season and gets 65, the number every
+    caller used before M-3307."""
+    return OFFSEASON_ROSTER_LIMIT if stage in PRE_CUTDOWN_STAGES else ROSTER_LIMIT
 
 
 def target_season(season, week=None, stage=None):
@@ -560,7 +573,8 @@ def free_agents(league):
 
 def plan_offers(league, stage, wave, seed, *, spending=None):
     """CPU offers for one free-agency wave (or an in-season pass with wave None: 1-year deals). Each team with
-    roster spots under ROSTER_LIMIT and cap room makes at most min(OFFERS_PER_WAVE, spots) offers, one per group
+    roster spots under `roster_limit(stage)` (80 in the offseason stages before the cut-down, 65 from it on:
+    M-3307) and cap room makes at most min(OFFERS_PER_WAVE, spots) offers, one per group
     (need groups first, highest need first, to a free agent who would start or hold a role; then any other group, to
     one who would start), to the free agent with the best value at the offer price among those of wave tier <= wave;
     the offers' league-year cap hits together fit its room (2% buffer), so
@@ -576,10 +590,11 @@ def plan_offers(league, stage, wave, seed, *, spending=None):
     pool = [p for p in free_agents(league) if wave is None or wave_tier(p) <= wave]
     in_season = stage not in OFFSEASON_STAGES
     offer_kind = "UDFA" if stage == "UDFA" else "FREE_AGENT"
+    limit = roster_limit(stage)                             # 80 before the cut-down, 65 from it on (M-3307)
     offers = []
     for t in sorted(ros):
         ctx = ctxs[t]
-        spots = ROSTER_LIMIT - ctx["roster_count"]
+        spots = limit - ctx["roster_count"]
         knobs = (spending or {}).get(t) or {}
         buffer = knobs.get("cap_buffer_share", CAP_BUFFER_SHARE)
         premium = knobs.get("need_premium", OFFER_NEED_PREMIUM)
@@ -665,7 +680,9 @@ def signings_from_decisions(decisions, offers):
 # --------------------------------------------------------------- cut-down ----
 def plan_cutdown(league, limit=ROSTER_LIMIT):
     """RELEASE moves taking every team's active roster to `limit`: starters are kept; the rest go lowest on-field
-    value first and, at equal value, highest cut savings (contracts_engine.cut_savings in the league year) first."""
+    value first and, at equal value, highest cut savings (contracts_engine.cut_savings in the league year) first.
+    The default is ROSTER_LIMIT (65) in every stage: the cut-down is what brings a team down from the offseason's
+    80, so a roster over 65 is exactly what it is for, never a reason to refuse (M-3307)."""
     T, fits = league["target"], league["fits"]
     ros = rosters(league)
     ctxs = contexts(league, ros)
@@ -696,7 +713,9 @@ def plan_waivers(league, released, seed, limit=ROSTER_LIMIT):
     priority 1), claims a player who would start or hold a role (or fills a need group), whose contract is worth
     its cap hit to it (V_T > 0) and fits its cap room; a team at the limit claims only by releasing its lowest-value
     non-starter worth less than him (a paired RELEASE). The lowest priority number wins; unclaimed players stay
-    free agents. Returns (moves, claims) with claims = [{player_id, team_id, priority, awarded}]."""
+    free agents. Returns (moves, claims) with claims = [{player_id, team_id, priority, awarded}]. `limit` stays
+    ROSTER_LIMIT (65): every caller runs in season or at the cut-down, where 65 binds, not the offseason's 80
+    (M-3307)."""
     T, fits = league["target"], league["fits"]
     gone = set(released)
     order = waiver_order(league, seed)
@@ -772,7 +791,9 @@ def plan_practice_squad(league, seed, limit=ROSTER_LIMIT):
     spots (a 1-year minimum deal that fits the cap room); RELEASE (list PracticeSquad) squad players over
     PRACTICE_SQUAD_LIMIT or over the PS_VETERAN_SLOTS veteran exceptions, lowest value first; SIGN eligible free
     agents (list PracticeSquad, no contract: the save's squad players have no contract row) into the open slots,
-    best value to the team first, a seeded tie-break."""
+    best value to the team first, a seeded tie-break. `limit` stays ROSTER_LIMIT (65): its callers are the
+    CUTDOWN/PRESEASON stop and the in-season runs, at or after the cut-down, where 65 binds, not the offseason's
+    80 (M-3307)."""
     T, fits = league["target"], league["fits"]
     ros = rosters(league)
     ctxs = contexts(league, ros)
