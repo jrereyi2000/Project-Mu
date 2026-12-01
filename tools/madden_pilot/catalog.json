@@ -1658,7 +1658,7 @@
             "esc"
           ]
         ],
-        "HUB_WEEKLY": [
+        "HUB_OPTIONS": [
           [
             "tab_prev",
             1
@@ -1666,7 +1666,7 @@
         ],
         "HUB_GAMEDAY": [
           [
-            "tab_prev",
+            "tab_next",
             1
           ]
         ]
