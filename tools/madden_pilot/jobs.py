@@ -5143,9 +5143,41 @@ def _force_advance_offered(frame, screen):
     return screen == "ADVANCE_MENU" and frame.has("JUMP AHEAD") and not frame.has("NEXT WEEK")
 
 
+def _clear_pending_live_event(pilot, poll=3.0, timeout=LOAD_TIMEOUT):
+    """End the week's live event **before** ADVANCE WEEK is pressed (JR, 2026-12-01), or return False.
+
+    Pressing ADVANCE WEEK while a live event is running is what raises `ADVANCE WEEK LOCKED`: the
+    banner then sits over the GAMEDAY page, where Escape does nothing (measured: four holds and
+    four tab presses, no dialog), so the pilot could only ever loop. JR's rule is the measured one:
+    the LIVE EVENT tab, Escape, `SIMULATE TO END OF FRENZY`, then OK — and ADVANCE is free again.
+
+    The board advertises itself on the hub by its `ADVANCE HOUR` button (and by the lock once the
+    damage is done). Z from GAMEDAY reaches the LIVE EVENT tab in an event week; `goto` re-plans
+    after every press, so the extra tab is a hop rather than a wrong key.
+    """
+    if not (pilot.frame.has("ADVANCE HOUR") or pilot.frame.has("ADVANCE WEEK LOCKED")):
+        return False
+    if pilot.screen != "LIVE_EVENT_FRENZY":
+        try:
+            pilot.goto("LIVE_EVENT_FRENZY")
+        except Exception:                                  # noqa: BLE001 - a page it cannot reach is not a clear
+            return False
+    if pilot.screen != "LIVE_EVENT_FRENZY":
+        return False
+    pilot.goto("LIVE_EVENT_FRENZY_MODAL")
+    pilot.confirm_on("LIVE_EVENT_FRENZY_MODAL", "SIMULATE")
+    _, screen = wait_known(pilot, ["FREE_AGENCY_ENDED", "LIVE_EVENT_FRENZY", "HUB_GAMEDAY", "HUB_WEEKLY"],
+                           timeout, poll, what="the end of the live event")
+    if screen == "FREE_AGENCY_ENDED":
+        pilot.confirm_on("FREE_AGENCY_ENDED", "OK")
+        wait_known(pilot, ["LIVE_EVENT_FRENZY", "HUB_GAMEDAY", "HUB_WEEKLY"], poll, poll, what="the hub after the event")
+    return True
+
+
 def _advance_once(pilot, poll=3.0, timeout=SIM_TIMEOUT):
     """GAMEDAY > ADVANCE WEEK > FORCE ADVANCE (READY TO ADVANCE can't run an all-user league),
     then wait out the sim. The screen the wait ended on is returned."""
+    _clear_pending_live_event(pilot)
     pilot.goto("ADVANCE_MENU")
     if _force_advance_offered(pilot.frame, pilot.screen):
         # The top item, READY TO ADVANCE, often fails OCR; the border reader then credits its
