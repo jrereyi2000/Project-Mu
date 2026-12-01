@@ -129,7 +129,10 @@ def prepare_offseason(cur, rows, *, earned_season, application_season, source_fi
             if current is None:
                 raise state.ProgressionStateError("explicit neutral bootstrap required")
             if current["application_season"] != earned_season:
-                raise state.ProgressionStateError("offseason earned season must match authoritative state")
+                raise state.ProgressionStateError(
+                    f"player {pid}: offseason earned season must match authoritative state (his state is reconciled "
+                    f"at {current['application_season']}, and this offseason earns {earned_season}; "
+                    f"python3 -m tools.progression_state_check lists every player behind)")
             target = row.get("target_ratings")
             if not target:
                 raise state.ProgressionStateError(f"player {pid}: authoritative annual target missing")
