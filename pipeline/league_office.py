@@ -137,7 +137,8 @@ replacement happened: it reads that save and acknowledges the ORIGINAL prepared 
 fingerprint, then records and commits; (b) when it equals the input sha256 the save was never replaced: the run is
 marked FAILED and nothing is awarded; (c) anything else is refused (RecoveryError) and nothing changes. A run already
 WRITTEN is reported and left alone. --dry-run writes no save, prints the plan with the engine's public proposal reports
-(progression_checkpoint.explain_prepared), rolls the preparation back, never acknowledges, and keeps one DRY_RUN row.
+(progression_checkpoint.explain_prepared) and the GM offseason stage it planned, rolls the preparation back (the
+GM stage's own rows with it), never acknowledges, and keeps one DRY_RUN row.
 
 Madden may sit at its main menu with the franchise closed, which can't be told apart from a loaded franchise, so
 while Madden27.exe runs the write needs --confirm-franchise-closed (or LEAGUE_OFFICE_FRANCHISE_CLOSED=1, for the
@@ -1510,7 +1511,13 @@ def step_engine_trades(plan, proposals):
         plan.db["engine_trades"].append(rec)
         # The deadline and the season/stage are checked here too: an auto-approved deal the league office refused
         # once used to be retried and written in a later week, past the deadline.
-        why = ge.stale_reason(p, plan.week, window, plan.stage if window == "OFFSEASON" else None)
+        # `plan.stage` is the office's stage NAME ("OFFSEASON_START", "RESIGN", …) and `stale_reason` compares ints
+        # (the deal's own `stage:<n>` flag against the GM stage), so the name is mapped exactly as the hook maps it.
+        # Passing the name raised TypeError on every APPROVED offseason deal — a plan error, so the run rolled back
+        # and every stop that approved a deal lost its re-signings, FA wave, UDFA and cut-down writes (audit-c1 F1).
+        # A stop with no GM stage in the map passes None: only the week/window rules apply to it.
+        stage = ge.LEAGUE_STAGE_GM_STAGE.get(plan.stage) if window == "OFFSEASON" else None
+        why = ge.stale_reason(p, plan.week, window, stage)
         if why:
             rec["status"], rec["reason"] = "EXPIRED", why
             plan.note(tag, False, f"trade #{pid}: {why}")
@@ -2340,7 +2347,7 @@ def step_draft(plan, slots, boards, jr, seed, comp_schedule=None):
     return picks
 
 
-def plan_gm_offseason_stage(cur, league_stage):
+def plan_gm_offseason_stage(cur, league_stage, dry_run=False):
     """Run the GM agents' offseason trade stage this league-office stage closes out (M-3299); [] when none.
 
     The stage driver is where the offseason's GM stage belongs: `pipeline.weekly_capture.step_gm` is reachable
@@ -2348,13 +2355,19 @@ def plan_gm_offseason_stage(cur, league_stage):
     stage ran (`gm_offseason_state` was empty and every proposal sat at weeks 1-8). The engine call writes
     proposals (and, between CPU teams, the APPROVED `auto_approved` deals this same write then plans at
     PRIORITY_ENGINE_TRADE, league_office.Deps.engine_trades). Optional, as the weekly step is: a failure logs a
-    warning and the stage is planned without it.
+    warning and the stage is planned without it. A stop with no GM stage (`LEAGUE_STAGE_GM_STAGE`) returns []
+    before an LLM client is built for it. A dry run calls it too: the stage's rows are written into the run's own
+    transaction and go with the dry-run rollback, so the dry run shows the deals the write would plan and the
+    office still commits no row of it; it builds no LLM client (the engine's own `--dry-run` rule), so the deals are
+    the same and their words are the template.
     """
     try:
         from engines import gm_llm
         from engines import gm_trade_engine as ge
-        llm = gm_llm.make_llm("gm_rationale")
-        talk_llm = gm_llm.make_llm("gm_talks")
+        if not ge.LEAGUE_STAGE_GM_STAGE.get(league_stage):
+            return []          # in season or any other stop: no GM stage, so no LLM client is built for one either
+        llm = None if dry_run else gm_llm.make_llm("gm_rationale")
+        talk_llm = None if dry_run else gm_llm.make_llm("gm_talks")
         try:
             ran = ge.run_league_office_stage(cur, league_stage, llm=llm, talk_llm=talk_llm, log=log.info)
         finally:
@@ -3469,7 +3482,7 @@ def run(cur, snapshot, save_path, stage="auto", dry_run=False, confirm_franchise
     bind = getattr(deps, "bind_run", None)
     if bind is not None:
         bind(run_id)
-    gm_stages = [] if dry_run else plan_gm_offseason_stage(cur, stage)
+    gm_stages = plan_gm_offseason_stage(cur, stage, dry_run)   # a dry run plans too; its rows roll back below
     try:
         plan = plan_stage(cur, snapshot, stage, seed, deps=deps, wave=wave, state=state, source_fingerprint=input_sha)
     except Exception as e:
