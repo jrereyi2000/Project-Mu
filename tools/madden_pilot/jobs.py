@@ -5155,16 +5155,23 @@ def _clear_pending_live_event(pilot, poll=3.0, timeout=LOAD_TIMEOUT):
     damage is done). Z from GAMEDAY reaches the LIVE EVENT tab in an event week; `goto` re-plans
     after every press, so the extra tab is a hop rather than a wrong key.
     """
-    if not (pilot.frame.has("ADVANCE HOUR") or pilot.frame.has("ADVANCE WEEK LOCKED")):
+    pending = (pilot.frame.has("ADVANCE HOUR") or pilot.frame.has("ADVANCE WEEK LOCKED")
+               or pilot.screen == "LIVE_EVENT_FRENZY_MODAL")
+    if not pending:
         return False
-    if pilot.screen != "LIVE_EVENT_FRENZY":
-        try:
-            pilot.goto("LIVE_EVENT_FRENZY")
-        except Exception:                                  # noqa: BLE001 - a page it cannot reach is not a clear
+    if pilot.screen != "LIVE_EVENT_FRENZY_MODAL":
+        if pilot.screen != "LIVE_EVENT_FRENZY":
+            try:
+                pilot.goto("LIVE_EVENT_FRENZY")
+            except Exception:                              # noqa: BLE001 - a page it cannot reach is not a clear
+                return False
+        if pilot.screen != "LIVE_EVENT_FRENZY":
             return False
-    if pilot.screen != "LIVE_EVENT_FRENZY":
-        return False
-    pilot.goto("LIVE_EVENT_FRENZY_MODAL")
+        pilot.goto("LIVE_EVENT_FRENZY_MODAL")
+    # The modal opens on ADVANCE TO NEXT HOUR; SIMULATE is the row below it, and confirming without
+    # moving there is refused ("highlight ... is 'ADVANCE TO NEXT HOUR', not 'SIMULATE'", p5loopd
+    # 2026-12-01). Same one Down the hand clear takes.
+    pilot.highlight("SIMULATE")
     pilot.confirm_on("LIVE_EVENT_FRENZY_MODAL", "SIMULATE")
     _, screen = wait_known(pilot, ["FREE_AGENCY_ENDED", "LIVE_EVENT_FRENZY", "HUB_GAMEDAY", "HUB_WEEKLY"],
                            timeout, poll, what="the end of the live event")
