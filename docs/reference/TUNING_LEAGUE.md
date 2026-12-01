@@ -427,10 +427,15 @@ the quit) and a weekly ingest is 72–83 s, so about **2.4 minutes per in-season
 season's 22 stops, on top of the clone, the season snapshot and the offseason walk. `progress.json` records
 each stop's `advance_s` and `ingest_s`, which is how that number stays current.
 
-**Week 1 is not planned.** The `--auto-init` load that seeds the database cannot run the league office — it
-happens before the neutral progression bootstrap the league office needs — and a second ingest of the same
-week is a no-op ("same_week"), so the first planned week is 2. Closing that needs `watch_save` or the
-`league_office` CLI, not `season_loop`; it is on the board as a follow-up.
+**The seeded week is planned separately, right after the seeding load** (JR, 2026-12-01). The `--auto-init`
+load that seeds the database cannot run the league office — it happens before the neutral progression
+bootstrap the league office needs — and a second ingest of the same week is a no-op ("same_week"). So
+`season_loop` runs the `league_office` CLI once for the clone's own week immediately after the seed and before
+the first advance: a week-1 base plans **weeks 1–18** and the walk starts at week 2 with week 1 already
+`WRITTEN`. The step is skipped for `--fast-season` (no weekly office at all) and when the base is not at a
+regular-season week (the stage loop owns the offseason stages), and a failure is a `[WARN]` — the week then
+stays unplanned, which is the old behaviour and what A4's seed-week rule (`decision_compare.weekly_shortfall`)
+covers for a database seeded before this change.
 
 **No model calls.** The watcher sets `MU_NO_LLM=1` in the ingest child for any `madden_tune_*` destination, and
 every weekly model seam (`gm_rationale`, `gm_talks` in `pipeline/weekly_capture.py`, the scouting notes) falls

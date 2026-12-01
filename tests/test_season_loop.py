@@ -26,7 +26,9 @@ def _snapshot():
                    "away_team_index": a, "home_score": 24, "away_score": 20, "home_team_stats": box,
                    "away_team_stats": box} for h, a in pairs]
         rot = rot[1:] + rot[:1]
-    return {"season": {"calendar_year": 2026, "franchise_year": 0}, "games": games, "players": []}
+    return {"season": {"calendar_year": 2026, "franchise_year": 0, "week_index": 0,
+                       "week_type": "RegularSeason", "stage": "NFLSeason"},
+            "games": games, "players": []}
 
 
 TARGETS = {"meta": {"seasons": [2015, 2025]},
@@ -139,7 +141,7 @@ def test_a_season_is_walked_one_week_at_a_time(tmp_path):
     assert all("--auto-init" not in c for c in ingests[1:])
     assert out["weeks"][0]["to"]["week"] == 2 and out["weeks"][-1]["to"]["stop"] == "STAFF"
     assert out["season_complete"] is True
-    assert out["steps"] == ["clone", "ingest-clone", "season", "ingest-playoffs"]
+    assert out["steps"] == ["clone", "ingest-clone", "plan-seed-week:ok", "season", "ingest-playoffs"]
     # every advance is preceded by a release, so the game is on CURRENT FRANCHISES when it loads
     quits = [i for i, c in enumerate(calls) if "quit" in c]
     first_advance = next(i for i, c in enumerate(calls) if "advance" in c)
@@ -170,7 +172,9 @@ def test_the_playoff_rounds_are_ingested_between_the_regular_weeks_and_the_seaso
     # the snapshot is taken after the last advance and before the stop's ingest: the report must
     # see the season's games, and the league office's write must not touch the save before it
     last_advance = max(i for i, c in enumerate(calls) if "advance" in c)
-    snap = next(i for i, c in enumerate(calls) if c[0] == "node")
+    # the season-end snapshot is the first node call after the last advance (the seeded week's own
+    # snapshot, taken right after seeding, is an earlier one — JR, 2026-12-01)
+    snap = next(i for i, c in enumerate(calls) if c[0] == "node" and i > last_advance)
     next_ingest = next(i for i, c in enumerate(calls) if i > snap and "pipeline.watch_save" in c)
     assert last_advance < snap < next_ingest
 
@@ -182,7 +186,7 @@ def test_a_stopped_advance_ends_the_season_without_a_report_or_an_offseason(tmp_
                 saves_dir="/saves", do_report=False, offseason=True)
     assert out["season_complete"] is False and len(out["weeks"]) == 3
     assert out["weeks"][-1]["screenshot"].endswith("stop.png")
-    assert out["steps"] == ["clone", "ingest-clone", "season"]
+    assert out["steps"] == ["clone", "ingest-clone", "plan-seed-week:ok", "season"]
     assert out["stops"] == []
     run_json = json.load(open(os.path.join(out["run_dir"], "run.json")))
     assert run_json["season_complete"] is False
@@ -194,7 +198,7 @@ def test_the_season_walk_is_capped_and_can_be_resumed(tmp_path):
     out = L.run("unit", runner=_runner(calls, [_week(n) for n in range(2, 40)]), python="py",
                 seasons_dir=str(tmp_path / "s"), saves_dir="/saves", do_report=False, max_weeks=3)
     assert len(out["weeks"]) == 3 and out["season_complete"] is False
-    assert out["steps"] == ["clone", "ingest-clone", "season"]
+    assert out["steps"] == ["clone", "ingest-clone", "plan-seed-week:ok", "season"]
     assert sum(1 for c in calls if "pipeline.watch_save" in c) == 4      # the seed and three weeks
     progress = json.load(open(os.path.join(out["run_dir"], "progress.json")))
     assert len(progress["stops"]) == 3 and progress["season_complete"] is False
@@ -238,6 +242,65 @@ def test_the_run_dir_rule_is_the_pilots_own(tmp_path):
     assert occupied_reason(str(work / "week_04"))
 
 
+# ---------------------------------------------------------------- the seeded week
+def test_the_seeded_week_is_planned_after_the_seeding_load(tmp_path):
+    """The --auto-init load cannot run the league office and a repeat ingest is a no-op, so the clone's own
+    week used to stay unplanned and a week-1 base ran 17 of 18 (TUNING_LEAGUE.md §6a). JR, 2026-12-01: plan
+    that one week here, so a week-1 base plans weeks 1-18."""
+    calls = []
+    out = L.run("unit", runner=_runner(calls, season_stops()), python="py", seasons_dir=str(tmp_path / "s"),
+                saves_dir="/saves", do_report=False, offseason=False)
+    offices = [i for i, c in enumerate(calls) if "pipeline.league_office" in " ".join(c)]
+    assert len(offices) == 1
+    cmd = calls[offices[0]]
+    assert "--stage" in cmd and cmd[cmd.index("--stage") + 1] == "REGULAR_WEEK"
+    assert cmd[cmd.index("--save") + 1] == "/saves/CAREER-TUNE-UNIT"
+    assert cmd[cmd.index("--dsn") + 1].endswith("dbname=madden_tune_unit user=postgres password=postgres")
+    assert "--confirm-franchise-closed" in cmd
+    seed_ingest = next(i for i, c in enumerate(calls) if "--auto-init" in c)
+    first_advance = next(i for i, c in enumerate(calls) if "advance" in c)
+    assert seed_ingest < offices[0] < first_advance
+    assert "plan-seed-week:ok" in out["steps"] and out["seed_week"]["status"] == "ok"
+
+
+def test_a_failed_seeded_week_plan_does_not_fail_the_season(tmp_path):
+    calls = []
+    out = L.run("unit", runner=_runner(calls, season_stops(), fail="pipeline.league_office"), python="py",
+                seasons_dir=str(tmp_path / "s"), saves_dir="/saves", do_report=False, offseason=False)
+    assert out["seed_week"]["status"] == "failed"
+    assert "plan-seed-week:failed" in out["steps"]
+    assert len(out["weeks"]) == 22                      # the walk still ran
+
+
+def test_a_fast_season_does_not_plan_the_seeded_week(tmp_path):
+    calls = []
+    L.run("unit", runner=_runner(calls), python="py", seasons_dir=str(tmp_path / "s"), saves_dir="/saves",
+          do_report=False, offseason=False, fast_season=True)
+    assert not any("pipeline.league_office" in " ".join(c) for c in calls)
+
+
+def test_a_resume_does_not_plan_the_seeded_week(tmp_path):
+    _walked(tmp_path)
+    calls = []
+    L.run("unit", runner=_runner(calls, season_stops()), python="py", seasons_dir=str(tmp_path / "s"),
+          saves_dir="/saves", do_report=False, offseason=False, resume=True)
+    assert not any("pipeline.league_office" in " ".join(c) for c in calls)
+
+
+def test_an_offseason_base_is_not_planned_here(tmp_path, monkeypatch):
+    """The stage loop owns the offseason stages; planning one here would double it."""
+    def offseason_snapshot(run, out_path, *, runner=None, saves_dir=None):
+        with open(out_path, "w") as fh:
+            json.dump({"season": {"calendar_year": 2026, "week_type": "Offseason", "stage": "Offseason"}}, fh)
+
+    monkeypatch.setattr(L, "snapshot", offseason_snapshot)
+    calls = []
+    out = L.run("unit", runner=_runner(calls, season_stops()), python="py", seasons_dir=str(tmp_path / "s"),
+                saves_dir="/saves", do_report=False, offseason=False)
+    assert out["seed_week"]["status"] == "skipped"
+    assert not any("pipeline.league_office" in " ".join(c) for c in calls)
+
+
 # ---------------------------------------------------------------- the one-shot sim
 def test_fast_season_keeps_the_one_shot_sim(tmp_path):
     calls = []
@@ -265,7 +328,7 @@ def test_the_week_one_clone_seeds_the_database_before_the_season(tmp_path):
     first_advance = next(i for i, c in enumerate(calls) if "advance" in c)
     assert clone < ingests[0] < first_advance             # seeded before any week is played
     assert "--auto-init" in calls[ingests[0]]
-    assert out["steps"][:3] == ["clone", "ingest-clone", "season"]
+    assert out["steps"][:4] == ["clone", "ingest-clone", "plan-seed-week:ok", "season"]
 
 
 def test_the_ingest_runs_with_the_franchise_closed(tmp_path):
@@ -303,7 +366,7 @@ def test_resume_restarts_the_week_walk_where_the_last_run_stopped(tmp_path):
     assert not any("clone-save" in c for c in calls)
     assert not any("--auto-init" in c for c in calls)
     assert any("advance" in c for c in calls)              # it walks from wherever the save is
-    assert out["steps"][:3] == ["clone", "ingest-clone", "season"]   # the earlier run's steps are kept
+    assert out["steps"][:4] == ["clone", "ingest-clone", "plan-seed-week:ok", "season"]   # the earlier run's steps are kept
     assert len(out["weeks"]) == 22 and out["season_complete"] is True
 
 

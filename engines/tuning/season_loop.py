@@ -398,6 +398,43 @@ def snapshot(run, out_path, *, runner=None, saves_dir=None):
     return _run_cmd(runner, ["node", READER, save_path, "--out", str(out_path)], "save reader")
 
 
+def plan_seed_week(run, *, runner=None, python=None, run_dir=None, environ=None, saves_dir=None):
+    """Plan the week the tuning database was seeded at, so the season does not start one week late.
+
+    The `--auto-init` load that creates the database cannot run the league office — it happens before the
+    neutral progression bootstrap the office needs — and a second ingest of the same week is a no-op
+    (`same_week`), so `season_loop` used to leave the clone's own week unplanned: a week-1 base ran weeks
+    2-18, 17 of 18 (TUNING_LEAGUE.md §6a, "Week 1 is not planned"). This runs the office for that one week
+    directly — the route the docs name for closing the gap — so a week-1 base plans weeks 1-18 and the walk
+    below starts at week 2 with week 1 already WRITTEN (JR, 2026-12-01).
+
+    Only a regular-season week is planned here: an offseason or preseason base belongs to the stage loop,
+    which plans those stages itself. A failure is a warning, never a failed season — the week then stays
+    unplanned, which is exactly the old behaviour and what A4's seed-week rule covers
+    (`decision_compare.weekly_shortfall`)."""
+    runner, python = runner or subprocess.run, python or sys.executable
+    snap_path = os.path.join(str(run_dir or os.path.join(SEASONS_DIR, run)), "seed_snapshot.json")
+    try:
+        snapshot(run, snap_path, runner=runner, saves_dir=saves_dir)
+        with open(snap_path) as fh:
+            snap = json.load(fh)
+    except Exception as e:                                 # noqa: BLE001 - a warning, never a failed season
+        return {"status": "failed", "error": f"could not read the seeded save: {e}"}
+    season = snap.get("season") or {}
+    stage = str(season.get("stage") or "").lower()
+    if season.get("week_type") != "RegularSeason" or stage in ("offseason", "preseason"):
+        return {"status": "skipped", "why": f"the seeded save is not at a regular-season week "
+                                            f"({stage or season.get('week_type')!r})"}
+    cmd = [python, "-m", "pipeline.league_office", "--snapshot", snap_path,
+           "--save", os.path.join(saves_dir or SAVES_DIR, save_for(run)), "--dsn", dsn_for(run),
+           "--stage", "REGULAR_WEEK", "--confirm-franchise-closed"]
+    try:
+        _run_cmd(runner, cmd, "plan the seed week", env=_ingest_env(environ))
+    except StepFailed as exc:
+        return {"status": "failed", "error": str(exc)[-600:]}
+    return {"status": "ok", "season": season.get("calendar_year"), "week": season.get("week_index", 0) + 1}
+
+
 # ---------- the walks ----------
 
 def walk_season(run, *, runner=None, python=None, max_weeks=MAX_SEASON_STOPS, work_dir=None, environ=None,
@@ -626,6 +663,7 @@ def run(name, *, base_save=BASE_SAVE, resume=False, offseason=True, max_stops=14
                       "running (an offseason ingest keeps the league's stored week); start a fresh run instead")
     steps = progress.data["steps"]
     season_done = bool(resume and progress.data.get("season_complete"))
+    seed_plan = None
     # whatever a previous run left open, start from CURRENT FRANCHISES (a no-op when already there)
     release(name, runner=runner, python=python)
     if not resume:
@@ -637,6 +675,15 @@ def run(name, *, base_save=BASE_SAVE, resume=False, offseason=True, max_stops=14
         # "explicit neutral bootstrap is required" (2026-11-10, madden_tune_p2f and p2g).
         ingest(name, runner=runner, python=python, saves_dir=saves_dir, environ=environ)
         progress.add("ingest-clone")
+        # The seeded week is the one the auto-init load cannot plan (it runs before the neutral bootstrap
+        # and a repeat ingest is a no-op), so plan it here; a stat-only fast season has no weekly office.
+        if not fast_season:
+            seed_plan = plan_seed_week(name, runner=runner, python=python, run_dir=run_dir, environ=environ,
+                                       saves_dir=saves_dir)
+            progress.add(f"plan-seed-week:{seed_plan.get('status')}")
+            if seed_plan.get("status") == "failed":
+                report_fn(f"[WARN] the database's own week stays unplanned (the season starts one week late): "
+                          f"{seed_plan.get('error')}")
     weeks = []
     if season_done:
         season_ok = True
@@ -678,7 +725,8 @@ def run(name, *, base_save=BASE_SAVE, resume=False, offseason=True, max_stops=14
                                allow_changed_save=allow_changed_save)
         progress.add("offseason")
     out = {"run_dir": run_dir, "steps": steps, "weeks": weeks, "stops": stops,
-           "season_complete": season_ok, "db": db_for(name), "save": save_for(name)}
+           "season_complete": season_ok, "db": db_for(name), "save": save_for(name),
+           "seed_week": seed_plan}
     if do_report and season_ok:
         out["report"] = report(snap, run_dir, targets_path=targets_path)
         report_fn(json.dumps(out["report"], indent=1))
@@ -741,6 +789,7 @@ def main(argv=None):
                           "decisions": not (args.no_decisions or args.no_report),
                           "features": not (args.no_features or args.no_report),
                           "steps": ["clone",
+                                    "ingest the clone", "plan the seeded week",
                                     "sim regular-season-end" if args.fast_season else "advance + ingest per week",
                                     "sim playoffs-end" if args.fast_season else "advance + ingest per round",
                                     "ingest the season's last stop",
