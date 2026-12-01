@@ -331,7 +331,7 @@ def _last_json_object(text):
     return best[1] if best else None
 
 
-def advance(run, *, runner=None, python=None, run_dir=None):
+def advance(run, *, runner=None, python=None, run_dir=None, allow_changed_save=False):
     """Advance exactly one stop and quit to the franchise list; returns the pilot's result dict.
 
     The pilot exits 1 on a stop (an uncatalogued screen) and 2 on an unknown; those still carry
@@ -339,9 +339,18 @@ def advance(run, *, runner=None, python=None, run_dir=None):
     failing — an unknown screen is exactly what the catalog has to be extended with next. With
     the stepped pilot (PILOT_STEP_ADVANCE_PLAN D4=A) a hand-back is exit 2 and `handback.json`,
     so its screen, reason and screenshot are added to the result when the pilot left the
-    stdout JSON without them."""
+    stdout JSON without them.
+
+    `allow_changed_save` passes the pilot's own escape hatch through, for a clone that a person
+    had to sync by hand between two of the loop's steps (the 2026 offseason of `p5loop3` on
+    2026-12-01: the free-agency and UDFA live events cannot be cleared by the pilot's route, so
+    the autosave was copied over the named save by hand; the pilot then records the sha it sees
+    and the next advance is guarded again). It is off by default: a loop that always allowed a
+    foreign write could not tell one from the league office's own."""
     runner, python = runner or subprocess.run, python or sys.executable
     cmd = [python, "-m", "tools.madden_pilot", "advance", "--save", save_for(run), "--auto"]
+    if allow_changed_save:
+        cmd.append("--allow-changed-save")
     if run_dir:
         cmd += ["--run-dir", str(run_dir)]
     proc = runner(cmd, cwd=ROOT, capture_output=True, text=True, env=None)
@@ -392,7 +401,7 @@ def snapshot(run, out_path, *, runner=None, saves_dir=None):
 # ---------- the walks ----------
 
 def walk_season(run, *, runner=None, python=None, max_weeks=MAX_SEASON_STOPS, work_dir=None, environ=None,
-                saves_dir=None, progress=None):
+                saves_dir=None, progress=None, allow_changed_save=False):
     """The week-by-week season (P2-10): one advance and one ingest per stop, regular season AND playoffs.
 
     Each stop is one `tools.madden_pilot advance` (it quits to the franchise list) followed by one ingest of
@@ -417,7 +426,8 @@ def walk_season(run, *, runner=None, python=None, max_weeks=MAX_SEASON_STOPS, wo
         release(run, runner=runner, python=python,
                 run_dir=os.path.join(run_dir, "release") if run_dir else None)
         t0 = time.time()
-        res = advance(run, runner=runner, python=python, run_dir=run_dir)
+        res = advance(run, runner=runner, python=python, run_dir=run_dir,
+                      allow_changed_save=allow_changed_save)
         res["advance_s"] = round(time.time() - t0, 1)
         stops.append(res)
         if res.get("status") != "ok":
@@ -444,7 +454,7 @@ def season_finished(stops):
 
 
 def walk_offseason(run, *, runner=None, python=None, max_stops=14, work_dir=None, environ=None,
-                   saves_dir=None):
+                   saves_dir=None, allow_changed_save=False):
     """The P2-03 stage loop: advance one stop, ingest it, repeat until the next regular season.
 
     The stops are the eight offseason stages, the preseason weeks and the cut day; the loop ends
@@ -455,7 +465,8 @@ def walk_offseason(run, *, runner=None, python=None, max_stops=14, work_dir=None
     for n in range(1, max_stops + 1):
         run_dir = fresh_run_dir(work_dir, f"stop_{n:02d}")
         release(run, runner=runner, python=python, run_dir=os.path.join(run_dir, "release") if run_dir else None)
-        res = advance(run, runner=runner, python=python, run_dir=run_dir)
+        res = advance(run, runner=runner, python=python, run_dir=run_dir,
+                      allow_changed_save=allow_changed_save)
         stops.append(res)
         if res.get("status") != "ok":
             break
@@ -590,7 +601,7 @@ def feature_report(run, season, out_dir, *, targets_path=None, outputs_root=None
 def run(name, *, base_save=BASE_SAVE, resume=False, offseason=True, max_stops=14, max_weeks=MAX_SEASON_STOPS,
         fast_season=False, targets_path=None, runner=None, python=None, report_fn=print, seasons_dir=None,
         saves_dir=None, do_report=True, environ=None, decision_fn=None, decision_targets=None,
-        feature_fn=None, feature_targets=None):
+        feature_fn=None, feature_targets=None, allow_changed_save=False):
     """Clone, walk the season, walk the offseason and report one season. Returns
     {"run_dir", "steps", "weeks", "stops", "season_complete", "report"} and, when `decision_fn` is given,
     "decisions", and then, when `feature_fn` is given, "feature_report"."""
@@ -641,7 +652,8 @@ def run(name, *, base_save=BASE_SAVE, resume=False, offseason=True, max_stops=14
         season_ok = True
     else:
         weeks = walk_season(name, runner=runner, python=python, max_weeks=max_weeks, work_dir=run_dir,
-                            environ=environ, saves_dir=saves_dir, progress=progress)
+                            environ=environ, saves_dir=saves_dir, progress=progress,
+                            allow_changed_save=allow_changed_save)
         progress.add("season")
         season_ok = season_finished(weeks)
         if not season_ok:
@@ -662,7 +674,8 @@ def run(name, *, base_save=BASE_SAVE, resume=False, offseason=True, max_stops=14
     stops = []
     if season_ok and offseason:
         stops = walk_offseason(name, runner=runner, python=python, max_stops=max_stops, work_dir=run_dir,
-                               environ=environ, saves_dir=saves_dir)
+                               environ=environ, saves_dir=saves_dir,
+                               allow_changed_save=allow_changed_save)
         progress.add("offseason")
     out = {"run_dir": run_dir, "steps": steps, "weeks": weeks, "stops": stops,
            "season_complete": season_ok, "db": db_for(name), "save": save_for(name)}
@@ -695,6 +708,10 @@ def main(argv=None):
     ap.add_argument("--run", required=True, help="run name; the save is CAREER-TUNE-<run>, the DB madden_tune_<run>")
     ap.add_argument("--from", dest="base_save", default=BASE_SAVE)
     ap.add_argument("--resume", action="store_true", help="continue the run from where its progress record stopped")
+    ap.add_argument("--allow-changed-save", action="store_true",
+                    help="let each advance run against a clone a person synced by hand since the last recorded "
+                         "step (the pilot records the sha it sees, so the next advance is guarded again); for a "
+                         "live event only a hand can clear")
     ap.add_argument("--no-offseason", action="store_true", help="stop after the postseason (no stage loop)")
     ap.add_argument("--fast-season", action="store_true",
                     help="sim the regular season and the postseason in one one-shot sim instead of a week at a "
@@ -738,7 +755,8 @@ def main(argv=None):
                   decision_fn=None if args.no_decisions else decision_report,
                   decision_targets=args.decision_targets,
                   feature_fn=None if args.no_features else feature_report,
-                  feature_targets=args.feature_targets)
+                  feature_targets=args.feature_targets,
+                  allow_changed_save=args.allow_changed_save)
     except Refused as e:
         print(f"refused: {e}", file=sys.stderr)
         return 3

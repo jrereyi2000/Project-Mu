@@ -611,3 +611,20 @@ def test_release_reports_stopped_when_no_result_is_printed():
 
     out = L.release("unit", runner=runner, python="py", run_dir=None)
     assert out["status"] == "stopped"
+
+
+def test_allow_changed_save_reaches_the_pilot_and_is_off_by_default(tmp_path):
+    """A clone a person synced by hand between steps (the 2026 live events of `p5loop3`) needs the
+    pilot's own escape hatch on the NEXT advance; it is never implied."""
+    calls = []
+    L.advance("P5", runner=_runner(calls), python="py", run_dir=str(tmp_path / "week_01"),
+              allow_changed_save=True)
+    assert "--allow-changed-save" in calls[-1]
+    calls = []
+    L.advance("P5", runner=_runner(calls), python="py", run_dir=str(tmp_path / "week_02"))
+    assert "--allow-changed-save" not in calls[-1]
+    # the walk carries the flag to every advance it makes, and only when asked for
+    calls = []
+    L.walk_season("P5", runner=_runner(calls, stops=[_week(2)]), python="py", work_dir=str(tmp_path),
+                  max_weeks=1, allow_changed_save=True)
+    assert calls and all("--allow-changed-save" in c for c in calls if "advance" in c)
