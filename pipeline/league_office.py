@@ -3736,15 +3736,30 @@ def main(argv=None):
         return 0
     with open(a.snapshot) as fh:
         snapshot = json.load(fh)
+    reports = []                     # the report(s) run() prints; its own status is the run's outcome
+
+    def _report(line):
+        print(line)
+        try:
+            rep = json.loads(line)
+        except ValueError:
+            return
+        if isinstance(rep, dict):
+            reports.append(rep)
+
     with psycopg.connect(a.dsn) as conn:
         cur = conn.cursor()
         try:
-            run(cur, snapshot, a.save, stage, a.dry_run, a.confirm_franchise_closed, a.seed, wave=a.wave)
+            run(cur, snapshot, a.save, stage, a.dry_run, a.confirm_franchise_closed, a.seed, wave=a.wave,
+                out=_report)
         except (FranchiseOpenError, StageError, ls.LoadError, ProgressionIntegrationError, CompositionError,
                 RecoveryError) as e:
             print(f"LEAGUE OFFICE STOPPED: {e}", file=sys.stderr)
             return 1
-    return 0
+    # A FAILED plan or write is a failed run: run() records `status: "FAILED"` and returns normally, so the
+    # exit code used to be 0 and a caller that only checked it read a failed run as a written one (audit
+    # M-3253 HIGH-4). A dry run prints no status and stays 0; NEEDS_RECOVERY raises and is 1 above.
+    return 1 if reports and reports[-1].get("status") == "FAILED" else 0
 
 
 if __name__ == "__main__":

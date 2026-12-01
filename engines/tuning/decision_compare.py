@@ -1101,9 +1101,10 @@ def compare_decisions(observed, targets):
             seed_week.append(s)                 # weeks 2..18: the seed week is the only one missing
         trade_series[s] = entry.get("in_season", 0)
     if not trade_series:
-        detail = (f"the weekly league office ran {weeks} of {REGULAR_WEEKS} regular-season weeks, so the "
-                  "trade engine never saw the whole season (season_loop sims the season offline; a weekly "
-                  "shadow season is required)")
+        detail = (f"no season in the window had a regular season the weekly league office ran in full "
+                  f"({weeks} of {REGULAR_WEEKS} regular-season weeks in this one), so the trade engine never "
+                  f"saw the whole season; the gate needs three consecutive seasons of {REGULAR_WEEKS - 1}–"
+                  f"{REGULAR_WEEKS} REGULAR_WEEK runs, week {SEED_WEEK} being the seed week the walk cannot plan")
         gates.append(Gate("A4.in_season", "In-season trades (Week 1 → season end)", "—",
                           f"{A4_SEASON_LO}–{A4_SEASON_HI} each season; mean {ttr.get('lo')}–{ttr.get('hi')}",
                           NOT_MEASURED, detail))
@@ -1314,10 +1315,12 @@ def format_report(report):
             if key in d:
                 lines.append(f"| {label} | {d[key]:,} |")
         if d.get("regular_weeks_run", 0) < REGULAR_WEEKS:
-            lines += ["", "A tuning season run by `season_loop` sims the whole season in Madden and ingests "
-                      "only at the playoffs and the offseason stops, so the weekly decision engines (trades "
-                      "above all) never run week by week. The in-season gates need a **weekly shadow season** "
-                      "(P5), not a `season_loop` run."]
+            lines += ["", f"These gates read the weekly league office's own `REGULAR_WEEK` writes, and two "
+                      f"things leave that record short: a season can be counted with {REGULAR_WEEKS - 1} of "
+                      f"{REGULAR_WEEKS} weeks, week {SEED_WEEK} being the seed week the walk cannot plan, and "
+                      f"the gate needs three consecutive simulated seasons, so a window of fewer than "
+                      f"{WINDOW_SEASONS} stays INCOMPLETE, never a pass (the gate's own line above says which "
+                      f"applies)."]
 
     lines += ["", "## Not yet computable (`TUNING_ACCEPTANCE_THRESHOLDS.md` §4)", "",
               "Listed, not faked:", "", "| decision | why it matters | how to get it |", "|---|---|---|"]
