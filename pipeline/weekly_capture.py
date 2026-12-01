@@ -456,7 +456,8 @@ def step_gm(season, next_stage=False):
     The offseason's five stages are NOT this caller's job (M-3299): this runs only in a weekly/playoff run, and an
     offseason ingest is neither, so `pipeline.league_office.run` runs the stage each offseason stop closes out
     (`plan_gm_offseason_stage`). The `next_stage=True` path below is the #debug "Next offseason stage" button's,
-    which still works by hand and is a no-op for a stage the office already ran."""
+    which still works by hand: it runs the stage after the last one that ran, early when the office has not
+    reached that stop yet, and the office then skips that stage at its own stop (never a second run)."""
     try:
         import psycopg
         from pipeline.load_capture import DSN
