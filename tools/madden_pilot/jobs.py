@@ -6335,16 +6335,27 @@ def sim_season(pilot, save=None, to="regular-season-end", watcher=None, folder=N
         _verify_named_franchise(pilot, save, franchise, head=head, disk=disk, folder=folder,
                                 loaded=asserted, doing="sim")
         verified, missing = _franchise_verification(asserted, head, disk)
+    if disk is _UNREAD:
+        disk = _save_header(_latest_save(save_path, auto_path))
     if head is None:
-        head = disk if disk is not _UNREAD else _save_header(_latest_save(save_path, auto_path))
+        head = disk
     if head is None:
         week = _save_week(_latest_save(save_path, auto_path))
         if week is None:
             pilot.stop("can't read the week from the hub or the save", Stuck)
         head = {"year": None, "phase": "WEEK", "week": week}
-    progress.update(start_week=head.get("week"), start_phase=head["phase"], end_week=head.get("week"))
+    # The start week the end-of-season proof counts from is the SAVE's own header when it reads, and
+    # the hub only as the fallback (M-3228 F2, audit-c1 M-3298 §4). The hub OCR slips on the
+    # year-carrying header — `p5loopd/week_05/0021` and `week_01-6/0022` read `WEEK 1` where the save
+    # held 7, `p5loop3/week_07-3/0030` `2021 WEEK 1` where it held 2027/17 — and every measured slip
+    # reads the week LOWER. `proved_advances` is `start_week + weeks >= 19`, so a low start week makes
+    # the proof stricter and hands a complete season back at its end (the direction M-3298 records;
+    # M-3293 had it backwards).
+    save_week = disk.get("week") if isinstance(disk, dict) and isinstance(disk.get("week"), int) else None
+    hub_week = head.get("week") if isinstance(head.get("week"), int) else None
+    start_week = save_week if save_week is not None else hub_week
+    progress.update(start_week=start_week, start_phase=head["phase"], end_week=head.get("week"))
     start_phase = head["phase"]
-    start_week = head.get("week") if isinstance(head.get("week"), int) else None
     last_week_read = head.get("week") if head.get("phase") == "WEEK" and \
         isinstance(head.get("week"), int) else None
     weeks = 0

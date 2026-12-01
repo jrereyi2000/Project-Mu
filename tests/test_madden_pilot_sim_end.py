@@ -51,3 +51,26 @@ def test_a_week_13_hub_read_as_18_no_longer_ends_the_regular_season(tmp_path, no
     assert "week 18" in out["reason"], out["reason"]          # the header proof it did carry
     assert "10 advance(s)" in out["reason"], out["reason"]    # ... and the one it failed
     assert result_json(tmp_path)["status"] == "stopped"
+
+
+def test_the_start_week_comes_from_the_save_when_the_hub_reads_it_low(tmp_path, notices, monkeypatch):
+    """M-3228 F2 (audit-c1 M-3298 §4): a slipped start week hands a complete season back.
+
+    `p5loopd/week_05/0021` and `week_01-6/0022` read `WEEK 1` where the save held 7. The proof is
+    `start_week + weeks >= 19`, so a start read one week low is one advance short at the end: the
+    run sims the whole season (week 7 → the postseason, 12 advances) and then refuses to call it
+    done. The save's own header is the start week; the hub is only the fallback.
+    """
+    fake, _ = fake_madden(week=7)
+    p = make_pilot(tmp_path, fake)
+    monkeypatch.setattr(jobs, "_save_header", lambda path: {"year": 2026, "phase": "WEEK", "week": 7})
+    heads = [{"year": 2021, "phase": "WEEK", "week": 1}]           # the start read, slipped from 7
+    heads += [{"year": 2026, "phase": "WEEK", "week": week} for week in range(8, 19)]
+    heads.append({"year": None, "phase": "WILDCARD", "week": None})
+    monkeypatch.setattr(jobs, "_week_now",
+                        lambda pilot, allow_unreadable=False: heads.pop(0) if heads else
+                        {"year": None, "phase": "WILDCARD", "week": None})
+    out = jobs.sim_season(p, save="CAREER-TUNE-X", to="regular-season-end", watcher=lambda: False,
+                          folder=tmp_path / "none")
+    assert out["status"] == "ok", out
+    assert out["start_week"] == 7 and out["weeks_simmed"] == 12, out
