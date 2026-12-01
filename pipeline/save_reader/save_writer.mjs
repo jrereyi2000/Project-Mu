@@ -77,7 +77,7 @@ import { tmpdir } from 'os';
 import { basename, join, resolve } from 'path';
 import { fileURLToPath } from 'url';
 import Franchise from 'madden-franchise';
-import { encodeRef, fieldMeta, fieldValueError } from './lib.mjs';
+import { deletedRecord, encodeRef, fieldMeta, fieldValueError } from './lib.mjs';
 import { contractRecordOf, planContractEdits } from './contract_edits.mjs';
 import { applyRecordEdits, planRecordEdits, verifyRecordEdits } from './record_edits.mjs';
 import { applyRelease, planRelease, releaseSummary, verifyRelease } from './release.mjs';
@@ -248,6 +248,12 @@ export function planEdits(table, edits) {
   const byPgid = new Map();
   table.records.forEach(r => {
     if (r.isEmpty) return;
+    // A player Madden removed but keeps in the table (`ContractStatus` "Deleted", no team) can share
+    // its PresentationId with the player who took the id: `CAREER-TUNE-P5LOOP3` on 2026-12-01 held 81
+    // Deleted rows, three of them sharing a pgid with a 2027 draftee, and every weekly write of that
+    // season was refused whole ("pgid 2431: 2 players"). A Deleted row is never edited — it has no
+    // team, no contract and no list — so the live player is the one the edit means.
+    if (deletedRecord(r)) return;
     const list = byPgid.get(r.PresentationId) ?? [];
     list.push(r);
     byPgid.set(r.PresentationId, list);

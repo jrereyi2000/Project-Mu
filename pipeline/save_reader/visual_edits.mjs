@@ -16,7 +16,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
-import { decodeRef, encodeRef } from './lib.mjs';
+import { decodeRef, deletedRecord, encodeRef } from './lib.mjs';
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '../..');
 const CV_TABLE = 'CharacterVisuals';
@@ -86,7 +86,7 @@ export async function planVisualEdits(franchise, playerTable, edits) {
   }
   if (!cvTable.records?.length) await cvTable.readRecords();
 
-  const players = playerTable.records.filter(r => !r.isEmpty);
+  const players = playerTable.records.filter(r => !r.isEmpty && !deletedRecord(r));
   const byPgid = new Map();
   for (const p of players) {
     const list = byPgid.get(p.PresentationId) ?? [];
@@ -236,7 +236,7 @@ export async function verifyVisualEdits(checkFranchise, targets) {
 
   const byPgid = new Map();
   for (const p of playerTable.records) {
-    if (!p.isEmpty) byPgid.set(p.PresentationId, p);
+    if (!p.isEmpty && !deletedRecord(p)) byPgid.set(p.PresentationId, p);
   }
 
   const readRequests = [];

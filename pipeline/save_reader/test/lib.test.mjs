@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  arraySlots, arrayRefs, calendarYear, capRoomUnits, decodeRef, depthSlotPgids, encodeRef, fieldValueError, flagValue, isExportableGame, isGenericIntMeta, isRefValue, NO_REF,
+  arraySlots, arrayRefs, calendarYear, capRoomUnits, decodeRef, deletedRecord, depthSlotPgids, encodeRef, fieldValueError, flagValue, isExportableGame, isGenericIntMeta, isRefValue, NO_REF,
   numberedFields, orderSliderRefs, packedRefs, packRefs, pickRatings, plainFields, playerTraits, rawCapRoom, rawSalaryCap, refFromValue, salaryCapUnits, SALARY_CAP_OFFSET,
   SALARY_CAP_RAW_RANGE, SAL_CAP_ROOM_BIAS, schemaFieldName, weightLbs, withoutRefs,
 } from '../lib.mjs';
@@ -207,4 +207,15 @@ test('fieldValueError allows widened 19-bit cap room values', () => {
   assert.equal(fieldValueError(roomMeta, 0), null);
   assert.match(fieldValueError(roomMeta, 484288), /above 484287/);
   assert.match(fieldValueError(roomMeta, -40001), /below -40000/);
+});
+
+test('deletedRecord marks the rows Madden keeps after removing a player', () => {
+  // CAREER-TUNE-P5LOOP3, 2026-12-01: 81 "Deleted" rows, three sharing a PresentationId with a new
+  // 2027 draftee, which refused every weekly write of that season ("pgid 2431: 2 players").
+  assert.equal(deletedRecord({ ContractStatus: 'Deleted' }), true);
+  for (const status of ['Signed', 'Draft', 'FreeAgent', 'PracticeSquad', 'Retired', undefined]) {
+    assert.equal(deletedRecord({ ContractStatus: status }), false);
+  }
+  // an unreadable field is not evidence of a deletion
+  assert.equal(deletedRecord({ get ContractStatus() { throw new Error('unreadable'); } }), false);
 });

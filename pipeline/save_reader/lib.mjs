@@ -9,6 +9,14 @@ export const capRoomUnits = raw => (Number.isFinite(raw) ? raw - SAL_CAP_ROOM_BI
 export const rawCapRoom = units => (Number.isFinite(units) ? units + SAL_CAP_ROOM_BIAS : null);
 
 // A reference field is 32 bits: the first 15 are the table id, the last 17 the row index. All zeros is "no reference".
+// A Player record Madden removed but keeps in the table: `ContractStatus` "Deleted", no team, no
+// contract, never on a list. Its PresentationId can be reused by a later player (a 2027 draftee on
+// CAREER-TUNE-P5LOOP3, 2026-12-01), so every pgid -> record map must skip it or the write is refused
+// whole with "pgid N: 2 players".
+export function deletedRecord(r) {
+  try { return r.ContractStatus === 'Deleted'; } catch { return false; }
+}
+
 export function decodeRef(bits) {
   if (typeof bits !== 'string' || !/^[01]{32}$/.test(bits) || /^0+$/.test(bits)) return null;
   return { table: parseInt(bits.slice(0, 15), 2), row: parseInt(bits.slice(15), 2) };
