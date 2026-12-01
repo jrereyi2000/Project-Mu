@@ -1,0 +1,82 @@
+{
+ "source": "p5loop3/stop_01-5/result.json (the 2026-11-30 offseason advance PRESEASON_0 -> PRESEASON_1)",
+ "job": "advance",
+ "machine": "pc1",
+ "status": "ok",
+ "save": "CAREER-TUNE-P5LOOP3",
+ "franchise": "TUNE-P5LOOP3",
+ "from": {
+  "year": 2027,
+  "phase": "PRESEASON",
+  "week": null,
+  "stage": 0,
+  "stop": "PRESEASON_0"
+ },
+ "to": {
+  "year": 2027,
+  "phase": "PRESEASON",
+  "week": null,
+  "stage": 1,
+  "stop": "PRESEASON_1"
+ },
+ "from_screen": "HUB_WEEKLY",
+ "to_screen": "HUB_WEEKLY",
+ "quit": true,
+ "written": {
+  "save": true
+ },
+ "saved": "autosave",
+ "park_recovery": {},
+ "preflight": {
+  "ok": true,
+  "checks": [
+   {
+    "check": "game",
+    "answer": "ok",
+    "running": true,
+    "process": "Madden27.exe"
+   },
+   {
+    "check": "saves",
+    "folder": "/mnt/c/Users/jrere/Documents/Madden NFL 27/saves",
+    "exists": true,
+    "readable": true,
+    "env": null,
+    "answer": "ok",
+    "save": "CAREER-TUNE-P5LOOP3",
+    "present": true
+   },
+   {
+    "check": "loaded-record",
+    "answer": "none",
+    "path": "/home/jrereyi/Project-Mu/data/pilot_runs/.loaded_franchise.json",
+    "tile": null
+   }
+  ],
+  "refusal": null,
+  "skipped": null,
+  "machine": "pc1"
+ },
+ "started": "2026-11-30T22:05:01",
+ "minutes": 0.69,
+ "run_dir": "/home/jrereyi/Project-Mu/data/tuning/seasons/p5loop3/stop_01-5",
+ "save_sha256": "5b236d9fb5bbd96d463762e8a0ee4dc56f29ebe5224407d4c84621f9a775efd6",
+ "save_sha": {
+  "registry": "/home/jrereyi/Project-Mu/data/pilot_runs/.save_shas.json",
+  "path": "/mnt/c/Users/jrere/Documents/Madden NFL 27/saves/CAREER-TUNE-P5LOOP3",
+  "save": "CAREER-TUNE-P5LOOP3",
+  "sha256": "5b236d9fb5bbd96d463762e8a0ee4dc56f29ebe5224407d4c84621f9a775efd6",
+  "previous": "61004d98fa1e69566213e0a922ae992e7da1a7d8b539df3e01a43d7d4ce76027",
+  "answer": "changed",
+  "allowed": true,
+  "last_run": {
+   "status": "handback",
+   "job": "advance",
+   "run_dir": "/home/jrereyi/Project-Mu/data/tuning/seasons/p5loop3/stop_03",
+   "time": "2026-12-01T02:45:19+00:00"
+  },
+  "after": "8f6209bb3339c6fa408d94ae69994b5e1deb503e91fa0bf005cb137485f11f2e",
+  "recorded": true
+ },
+ "save_sha256_after": "8f6209bb3339c6fa408d94ae69994b5e1deb503e91fa0bf005cb137485f11f2e"
+}

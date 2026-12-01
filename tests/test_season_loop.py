@@ -316,6 +316,23 @@ def test_an_explicit_mu_no_llm_override_reaches_the_seeded_week_plan(tmp_path):
     assert len(envs) == 1 and envs[0]["MU_NO_LLM"] == "0"
 
 
+def test_an_empty_mu_no_llm_is_treated_as_unset(tmp_path):
+    """M-3275 LOW-B: `setdefault` kept an exported but empty `MU_NO_LLM=`, and the model seams read
+    "" as calls allowed — the opposite of the 370-call leak HIGH-3 closed. An empty value is unset;
+    an explicit "0" stays the operator's override."""
+    calls, envs = [], []
+    inner = _runner(calls, season_stops())
+
+    def runner(cmd, **kw):
+        if "pipeline.league_office" in " ".join(cmd):
+            envs.append(dict(kw.get("env") or {}))
+        return inner(cmd, **kw)
+
+    L.run("unit", runner=runner, python="py", seasons_dir=str(tmp_path / "s"), saves_dir="/saves",
+          do_report=False, offseason=False, environ={"MU_NO_LLM": ""})
+    assert len(envs) == 1 and envs[0]["MU_NO_LLM"] == "1"
+
+
 def test_a_league_office_report_that_failed_is_not_ok(tmp_path):
     """M-3253 HIGH-4: `league_office` exits 0 when it prints `{"status": "FAILED"}`.
 
@@ -494,6 +511,33 @@ def test_a_resume_keeps_the_seed_week_the_run_recorded(tmp_path):
     assert out["seed_week"] == first["seed_week"]
     run_json = json.load(open(os.path.join(out["run_dir"], "run.json")))
     assert run_json["seed_week"] == first["seed_week"]
+
+
+def test_a_resume_after_a_crash_keeps_the_seed_week(tmp_path):
+    """M-3253 LOW-6: the usual reason to resume is a first run that raised, and `run()` writes
+    `run.json` only at the end — so the resumed run read `seed_week: None` even though the week had
+    been planned (`progress` said `plan-seed-week:ok`). The record now lives in `progress.json`."""
+    inner = _runner([], [_week(2), _week(3)])
+    ingests = {"n": 0}
+
+    def runner(cmd, **kw):
+        if "pipeline.watch_save" in " ".join(map(str, cmd)):
+            ingests["n"] += 1
+            if ingests["n"] == 3:                  # the clone's ingest, week 2, then week 3 fails
+                return types.SimpleNamespace(returncode=1, stdout="", stderr="ingest died")
+        return inner(cmd, **kw)
+
+    with pytest.raises(L.StepFailed, match=r"ingest into madden_tune_unit failed \(exit 1\)"):
+        L.run("unit", runner=runner, python="py", seasons_dir=str(tmp_path / "s"), saves_dir="/saves",
+              do_report=False, offseason=False)
+    run_dir = tmp_path / "s" / "unit"
+    assert not (run_dir / "run.json").exists()     # the crash took the only record with it...
+    assert json.load(open(run_dir / "progress.json"))["seed_week"]["status"] == "ok"
+
+    out = L.run("unit", runner=_runner([], season_stops()[2:]), python="py", seasons_dir=str(tmp_path / "s"),
+                saves_dir="/saves", do_report=False, offseason=False, resume=True)
+    assert out["seed_week"] == {"status": "ok", "season": 2026, "week": 1}
+    assert json.load(open(os.path.join(out["run_dir"], "run.json")))["seed_week"] == out["seed_week"]
 
 
 def test_a_resume_without_a_progress_record_is_refused(tmp_path):
@@ -810,6 +854,104 @@ def test_a_killed_pilot_fails_the_advance_instead_of_returning_a_fragment():
         L.advance("unit", runner=runner, python="py", run_dir=None)
 
 
+def _real_stop_01_5():
+    """The `p5loop3` stop_01-5 receipt: its `save_sha.last_run` nests the PREVIOUS run's status."""
+    with open(os.path.join(FIXTURES, "pilot_results", "stop_01_5_advance.json")) as fh:
+        result = json.load(fh)
+    result.pop("source", None)          # the fixture's provenance key, not part of the receipt
+    return result
+
+
+def _cut_after_last_run(result):
+    """The pilot's indent=1 dump cut just after `save_sha.last_run` closes.
+
+    That is the ~150-byte window a kill landed in: the complete nested dict (the previous run's
+    status) is all that is left of the receipt."""
+    full = json.dumps(result, indent=1, default=str)
+    after = full.index('"time"', full.index('"last_run"'))
+    return ("run dir: /runs/stop_01-5. Madden minimizes when it loses focus.\n"
+            + full[:full.index("}", after) + 1])
+
+
+def test_a_kill_inside_save_sha_last_run_does_not_read_as_a_result():
+    """M-3278 NEW-1: the result nests `save_sha.last_run = {status, job, run_dir, time}`, which holds
+    the PREVIOUS run's status. A kill just after it left that dict as the only complete object, and
+    the parser returned it: `advance` said `status: ok` with `to: None`, `season_finished` said the
+    season was over, and a mid-season save got OFFSEASON_START (16 of 4,619 real-receipt cuts). The
+    pilot prints its result as `json.dumps(..., indent=1)`, so only a top-level `{` is a result."""
+    real = _real_stop_01_5()
+    real["save_sha"]["last_run"]["status"] = "ok"
+    stdout = _cut_after_last_run(real)
+    assert '"last_run"' in stdout and stdout.rstrip().endswith("}")
+
+    assert L._last_json_object(stdout) is None
+
+    def runner(cmd, **kw):
+        return types.SimpleNamespace(returncode=-9, stdout=stdout, stderr="killed")
+
+    with pytest.raises(L.StepFailed, match="exit -9"):
+        L.advance("unit", runner=runner, python="py", run_dir=None)
+    # the whole receipt, printed the way the CLI prints it, still parses
+    assert L._last_json_object(_real_advance_stdout(real))["status"] == "ok"
+
+
+def test_an_ok_behind_a_non_zero_exit_is_not_a_result():
+    """The pilot's exit code is 0 exactly when the result's status is ok (`__main__._exit_code`), so
+    an `ok` behind a non-zero exit is a borrowed record, never this advance's (M-3278 NEW-1)."""
+    stdout = json.dumps({"status": "ok", "to": {"year": 2026, "phase": "WEEK", "week": 5}})
+
+    def runner(cmd, **kw):
+        return types.SimpleNamespace(returncode=1, stdout=stdout, stderr="")
+
+    with pytest.raises(L.StepFailed, match="exit 1"):
+        L.advance("unit", runner=runner, python="py", run_dir=None)
+
+
+def test_release_refuses_an_ok_behind_a_non_zero_exit():
+    def runner(cmd, **kw):
+        return types.SimpleNamespace(returncode=1, stdout=json.dumps({"status": "ok"}), stderr="")
+
+    with pytest.raises(L.StepFailed, match=r"quit failed \(exit 1\)"):
+        L.release("unit", runner=runner, python="py", run_dir=None)
+
+
+SEASONS = os.path.join(L.ROOT, "data", "tuning", "seasons")
+
+
+@pytest.mark.skipif(not os.path.isdir(SEASONS), reason="the git-ignored tuning receipts are not present")
+def test_no_cut_of_a_real_receipt_reads_as_a_result():
+    """M-3278 NEW-1 over the whole tree: the real receipts, cut every 97 bytes.
+
+    Measured 2026-12-01 on the audit's 361-receipt set (4,619 cuts): 16 cuts returned the nested
+    `save_sha.last_run`, all of them `{job, run_dir, status, time}`. The tree grows with every
+    season, so the counts are asserted as "every receipt parses, no cut is a result" rather than
+    pinned. Every whole receipt must still parse: the rule has to reject a fragment without
+    rejecting the pilot's own output."""
+    import glob
+    receipts, parsed, cuts, bad = sorted(glob.glob(os.path.join(SEASONS, "**", "result.json"),
+                                                   recursive=True)), 0, 0, []
+    for path in receipts:
+        try:
+            with open(path) as fh:
+                obj = json.load(fh)
+        except (OSError, ValueError):
+            continue
+        if not isinstance(obj, dict) or "status" not in obj:
+            continue
+        text = "pilot log line {x}\n" + json.dumps(obj, indent=1) + "\n[ntfy] to {'year': 1}\n"
+        if L._last_json_object(text) == obj:
+            parsed += 1
+        full = json.dumps(obj, indent=1)
+        for cut in range(1, len(full) - 1, 97):
+            cuts += 1
+            got = L._last_json_object(full[:cut])
+            if got is not None:
+                bad.append((path, cut, sorted(got)))
+    assert parsed == len(receipts), (parsed, len(receipts))
+    assert cuts >= 4619, cuts
+    assert not bad, bad[:3]
+
+
 def test_a_short_final_stopped_beats_an_earlier_long_ok():
     """`raw_decode(text[i:])` reports its end relative to the slice, so keying on it kept the
     LONGEST object, not the last: an earlier, longer `ok` line beat the final `stopped`, and a
@@ -837,6 +979,21 @@ def test_a_longer_trailer_does_not_beat_the_result():
 
     out = L.advance("unit", runner=runner, python="py", run_dir=None)
     assert out["status"] == "ok" and out["to"]["week"] == 6 and "trailer" not in out
+
+
+@pytest.mark.parametrize("to", [
+    {"year": 2026, "phase": "OFFSEASON", "week": None, "stage": 0, "stop": "STAFF"},   # p5loop3/week_01-4
+    {"year": None, "phase": "STAFF", "week": None},                                    # p5loop3/week_06-4, p5loopd/week_16
+])
+def test_either_season_end_shape_ends_the_walk(to):
+    """M-3278 NEW-2: the docs named one season-end shape, the receipts show two.
+
+    `p5loop3/week_01-4` ends `{phase "OFFSEASON", stop "STAFF"}`; `p5loop3/week_06-4` and
+    `p5loopd/week_16` end `{year: null, phase "STAFF"}` (the save fallback, after a Pro Bowl the hub
+    had no header for). The walk ends on "not in season", so both must end it and neither may be
+    read as a stop to ingest."""
+    assert not L.in_season(to["phase"])
+    assert L.season_finished([{"status": "ok", "to": to}])
 
 
 def test_in_season_covers_every_postseason_round_the_pilot_names():

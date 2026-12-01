@@ -414,8 +414,11 @@ could not be measured. Each stop is now:
    checkpoint);
 3. the next week.
 
-The walk ends after the advance that leaves the season: it lands on the offseason's first stop (`to.phase "OFFSEASON"`, `to.stop "STAFF"`), and
-that stop is ingested **after** the season snapshot, because Sunday's games still have to be read for the
+The walk ends after the advance that leaves the season: it lands on the offseason's first stop, which the pilot spells
+two ways — `to.phase "OFFSEASON"` with `to.stop "STAFF"` (`p5loop3/week_01-4`) or the save fallback's
+`{year: null, phase "STAFF"}`, which `jobs._save_header` returns when the postseason hub shows no header
+(`p5loop3/week_06-4`, `p5loopd/week_16`). Both are outside `IN_SEASON_PHASES`, which is what ends the walk
+(M-3278 NEW-2). That stop is ingested **after** the season snapshot, because Sunday's games still have to be read for the
 report and Madden rolls the per-game tables over at the new league year. That ingest is Mu's `OFFSEASON_START`
 write. The postseason is walked round by round too: each playoff save carries `week_index` 19–22, so the league
 office plans one `PLAYOFF_WEEK` run per round (`league_week` is the round's week; the Pro Bowl, which has no

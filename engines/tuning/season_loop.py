@@ -14,7 +14,9 @@ through a subprocess (`runner` replaces subprocess.run in tests):
      league office and writes Mu's decisions into the save with the franchise closed -> the next week.
      The stops are the 18 regular-season weeks and the playoff rounds, so the weekly league office plans a
      REGULAR_WEEK run per week and a PLAYOFF_WEEK run per round, the way the live league does. The walk
-     ends when an advance lands on the offseason's first stop (`phase "OFFSEASON"`, `stop "STAFF"`);
+     ends when an advance lands on the offseason's first stop, which the pilot spells two ways:
+     `phase "OFFSEASON"`, `stop "STAFF"` (`p5loop3/week_01-4`) or the save-fallback shape
+     `{year: null, phase "STAFF"}` (`p5loop3/week_06-4`, `p5loopd/week_16`; M-3278 NEW-2);
      the caller snapshots the season and then ingests that stop, which is the league office's
      OFFSEASON_START write.
      --fast-season replaces steps 2-3 with the one-shot `sim-season` (regular season, then the postseason)
@@ -58,8 +60,10 @@ READER = os.path.join(ROOT, "pipeline", "save_reader", "pc_save_reader.mjs")
 DEFAULT_DSN = "host=localhost dbname={db} user=postgres password=postgres"
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
 # The phases a week-to-week season is still running in: a regular-season week or a playoff round. The
-# advance reports the stop it landed on; anything else is the offseason, whose first stop reads
-# `phase "OFFSEASON"` with `stop "STAFF"`. The round names are `jobs.POSTSEASON_ROUNDS` plus the two
+# advance reports the stop it landed on; anything else is the offseason, whose first stop the pilot
+# spells two ways — `phase "OFFSEASON"` with `stop "STAFF"` (p5loop3/week_01-4) or the save-fallback
+# `{year: null, phase "STAFF"}` (p5loop3/week_06-4, p5loopd/week_16) — and neither is in season, which
+# is what ends the walk (M-3278 NEW-2). The round names are `jobs.POSTSEASON_ROUNDS` plus the two
 # aliases `jobs.PLAYOFF_PHASES` can hand the walk when the hub header could not be read: `CONFERENCE`
 # (the save's name for the conference championship, which the hub calls CHAMPIONSHIP SUNDAY) and
 # `PRO BOWL`. The walk used to end on the conference round, because the pilot names it CHAMPIONSHIP
@@ -237,6 +241,16 @@ class Progress:
         self.data["steps"].append(step)
         self.flush()
 
+    def seed_week(self, plan):
+        """Keep the seeded week's record here as well as in the step list.
+
+        `run.json` is only written at the end of `run()`, so a first run killed mid-walk (a failed
+        ingest raises `StepFailed` out of `run()`) left no record of the week it had planned, and the
+        resumed run read `seed_week: null` (audit M-3253 LOW-6). The progress file is flushed after
+        every step, so this record survives the crash."""
+        self.data["seed_week"] = plan
+        self.flush()
+
     def stop(self, n, res):
         self.data["stops"].append({"n": n, "status": res.get("status"), "from": res.get("from"),
                                    "to": res.get("to"), "minutes": res.get("minutes"),
@@ -282,6 +296,11 @@ def release(run, *, runner=None, python=None, run_dir=None):
     res = _last_json_object(proc.stdout or "")
     if res is None:
         return {"status": "stopped", "why": "the game is not on a screen the pilot can leave from"}
+    if proc.returncode != 0 and res.get("status") == "ok":
+        # The pilot's exit code is 0 exactly when its status is ok/pass/done (`__main__._exit_code`),
+        # so an `ok` behind a non-zero exit is a borrowed record, not this quit's (M-3278 NEW-1).
+        tail = ((proc.stdout or "") + (proc.stderr or ""))[-1500:]
+        raise StepFailed(f"quit failed (exit {proc.returncode}): {' '.join(map(str, cmd))}\n{tail}")
     return res
 
 
@@ -324,12 +343,23 @@ def _last_json_object(text):
     ok). And only a dict with a `status` key is a result: a killed pilot's truncated stdout leaves
     complete nested dicts behind (`from`, `to`, a preflight check), which used to be returned as
     the advance's result — no `status`, no error and no tail. Returning None sends `advance` down
-    its raise path (the tail, `StepFailed`) and `release` to `stopped`."""
+    its raise path (the tail, `StepFailed`) and `release` to `stopped`.
+
+    One more rule, M-3278 NEW-1: only a **top-level** object counts (`i == 0` or a `{` at the
+    start of a line). The pilot prints its result as `json.dumps(result, indent=1)` on a line of
+    its own (`tools/madden_pilot/__main__.py`, `out(...)`), so every nested object — and every
+    `{` inside a progress or ntfy line — starts after a space. The result nests
+    `save_sha.last_run = {status, job, run_dir, time}` (`jobs.py`), which carries the **previous**
+    run's status: a stdout killed inside a ~150-byte window right after that object returned it,
+    and an `ok` with `to: None` ended the season mid-year and ran OFFSEASON_START on a mid-season
+    save (16 of 4,619 real-receipt cuts; the 361 real receipts still parse 361 of 361)."""
     decoder = json.JSONDecoder()
     best = None          # (absolute end offset, object)
     for i, ch in enumerate(text):
         if ch != "{":
             continue
+        if i and text[i - 1] != "\n":
+            continue     # a nested object, not the indent=1 result (M-3278 NEW-1)
         try:
             obj, end = decoder.raw_decode(text[i:])
         except ValueError:
@@ -349,7 +379,9 @@ def advance(run, *, runner=None, python=None, run_dir=None, allow_changed_save=F
 
     The pilot exits 1 on a stop (an uncatalogued screen) and 2 on an unknown; those still carry
     a result and a stop.json with the screenshot, so the loop records them and ends instead of
-    failing — an unknown screen is exactly what the catalog has to be extended with next. With
+    failing — an unknown screen is exactly what the catalog has to be extended with next. Its exit
+    code is 0 exactly when the result's status is ok (`__main__._exit_code`), so an `ok` behind a
+    non-zero exit is a borrowed record and is treated as no result, tail and all (M-3278 NEW-1). With
     the stepped pilot (PILOT_STEP_ADVANCE_PLAN D4=A) a hand-back is exit 2 and `handback.json`,
     so its screen, reason and screenshot are added to the result when the pilot left the
     stdout JSON without them.
@@ -369,6 +401,10 @@ def advance(run, *, runner=None, python=None, run_dir=None, allow_changed_save=F
     proc = runner(cmd, cwd=ROOT, capture_output=True, text=True, env=None)
     text = proc.stdout or ""
     res = _last_json_object(text)
+    if res is not None and proc.returncode != 0 and res.get("status") == "ok":
+        # `_exit_code` returns 0 for an `ok` result, so an `ok` on a non-zero exit is never this
+        # advance's own receipt: drop it and fail below, tail and all (M-3278 NEW-1).
+        res = None
     if res is None:
         tail = (text + (proc.stderr or ""))[-1500:]
         raise StepFailed(f"advance failed (exit {proc.returncode}): {' '.join(map(str, cmd))}\n{tail}"
@@ -451,7 +487,10 @@ def plan_seed_week(run, *, runner=None, python=None, run_dir=None, environ=None,
            "--save", os.path.join(saves_dir or SAVES_DIR, save_for(run)), "--dsn", dsn_for(run),
            "--stage", "REGULAR_WEEK", "--confirm-franchise-closed"]
     env = _ingest_env(environ)
-    env.setdefault("MU_NO_LLM", "1")                       # a tuning week spends no API budget (P2-07)
+    if not env.get("MU_NO_LLM"):
+        # an exported but empty MU_NO_LLM= is the same as unset: the model seams read "" as calls
+        # allowed (audit M-3275 LOW-B); an explicit "0" is still the operator's override
+        env["MU_NO_LLM"] = "1"                             # a tuning week spends no API budget (P2-07)
     try:
         proc = _run_cmd(runner, cmd, "plan the seed week", env=env)
     except StepFailed as exc:
@@ -476,7 +515,9 @@ def walk_season(run, *, runner=None, python=None, max_weeks=MAX_SEASON_STOPS, wo
     regular season, a round name for the playoffs.
 
     The walk ends after the advance that leaves the season: it lands on the offseason's first stop,
-    whose `to` reads `phase "OFFSEASON"` with `stop "STAFF"`.
+    which the pilot spells `to` `{phase "OFFSEASON"}` with `stop "STAFF"` (`p5loop3/week_01-4`) or the
+    save-fallback `{year: null, phase "STAFF"}` (`p5loop3/week_06-4`, `p5loopd/week_16`) — two
+    spellings of one boundary, which `in_season` reads alike (M-3278 NEW-2).
     That last stop is NOT ingested here: the caller snapshots the season first and ingests it afterwards, so
     the report is taken while the save still holds the season's games (Madden rolls the per-game tables over
     at the new league year).
@@ -663,13 +704,18 @@ def feature_report(run, season, out_dir, *, targets_path=None, outputs_root=None
             "report": out["paths"]["md"], "json": out["paths"]["json"]}
 
 
-def _previous_seed_week(run_dir):
+def _previous_seed_week(run_dir, progress=None):
     """The `seed_week` record an earlier run of this run dir already wrote, or None.
 
     A `--resume` never plans the seeded week again (it was planned once, before the first walk), so the
-    plan is read back from the run's own `run.json`: without it the record was overwritten with null and
-    the resumed run read as if the week had never been planned (audit M-3253 LOW-6). Best effort — a
-    missing or unreadable record is simply no record."""
+    plan is read back from the run's own `progress.json` first and its `run.json` second: `run.json` is
+    written only at the end of `run()`, so a first run killed mid-walk has no `run.json` at all and the
+    resumed run read as if the week had never been planned — the usual reason to resume is exactly that
+    crash (audit M-3253 LOW-6). Best effort — a missing or unreadable record is simply no record."""
+    if progress is not None:
+        plan = progress.data.get("seed_week")
+        if plan:
+            return plan
     try:
         with open(os.path.join(str(run_dir), "run.json")) as fh:
             return json.load(fh).get("seed_week")
@@ -707,8 +753,11 @@ def run(name, *, base_save=BASE_SAVE, resume=False, offseason=True, max_stops=14
                       "running (an offseason ingest keeps the league's stored week); start a fresh run instead")
     steps = progress.data["steps"]
     season_done = bool(resume and progress.data.get("season_complete"))
-    # a resume does not plan the seeded week again, so its record is the one the first run wrote
-    seed_plan = _previous_seed_week(run_dir) if resume else None
+    # a resume does not plan the seeded week again, so its record is the one the first run wrote —
+    # from progress.json, because a run killed mid-walk has no run.json (M-3253 LOW-6)
+    seed_plan = _previous_seed_week(run_dir, progress) if resume else None
+    if resume and seed_plan:
+        progress.seed_week(seed_plan)       # re-recorded, so a second crash keeps it (M-3253 LOW-6)
     # whatever a previous run left open, start from CURRENT FRANCHISES (a no-op when already there)
     release(name, runner=runner, python=python)
     if not resume:
@@ -726,6 +775,7 @@ def run(name, *, base_save=BASE_SAVE, resume=False, offseason=True, max_stops=14
             seed_plan = plan_seed_week(name, runner=runner, python=python, run_dir=run_dir, environ=environ,
                                        saves_dir=saves_dir)
             progress.add(f"plan-seed-week:{seed_plan.get('status')}")
+            progress.seed_week(seed_plan)
             if seed_plan.get("status") == "failed":
                 report_fn(f"[WARN] the database's own week stays unplanned (the season starts one week late): "
                           f"{seed_plan.get('error')}")
