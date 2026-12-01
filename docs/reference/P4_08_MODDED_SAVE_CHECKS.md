@@ -6,8 +6,10 @@
 **Run:** 2026-11-30, `builder-112` (`deepseek-v4.1-flash`, OpenCode Go). Offline: every save is copied to a temp
 file and only the copy is opened; **no save, pack, `Mu Base`, `Mu Tune` or database was written, moved or
 re-saved, and the game was not launched.**
-**Verdict: items 1, 2, 4, 5 and 6 pass. Item 3 passes on everything that can be measured offline, but its
-one-game in-game box-score comparison is JR's and is blocked — so the P4-08 row stays ☐ with that item named.**
+**Verdict: items 1, 2 and 4 pass; items 5 and 6 are PARTIAL (5: the regular season fits only via spill,
+postseason and rollover untested; 6: the internal season-vs-game test passes, the cross-save delta was not
+run). Item 3 passes on everything that can be measured offline, but its one-game in-game box-score comparison is
+JR's and is blocked — so the P4-08 row stays ☐ with that item named.**
 Item 5 is now measured on a **complete 18-week regular season**: every week survives, but only because
 `GameDefensiveStats` has reached its 13,500-row capacity and Madden has spilled the newest week's rows into
 separate one-row tables. Season rollover was not tested.
@@ -20,7 +22,7 @@ separate one-row tables. Season rollover was not tested.
 | `CAREER-TUNE-MBAS-AUTOSAVE` | 2026-11-30 12:36 / 17:36Z | `md5sum` + inspector | **Byte-identical to `CAREER-TUNE-MBAS`** (`1ed9b1c9bee7d89564919f5ca1945a99`). |
 | `CAREER-TUNE-TURN` | 2026-11-30 11:16 / 16:16Z | same | The fumble probe's third repeat: a different week-18 run on the same base pack, same league id. Corroborates the full-season results. |
 | `CAREER-TUNE-TURN-AUTOSAVE` | 2026-11-30 11:16 / 16:16Z | `md5sum` + inspector | **Byte-identical to `CAREER-TUNE-TURN`** (`6945740df7246994bc4fb45e5f7cdb6f`). |
-| `CAREER-TUNE-FMBL` | 2026-11-30 10:44 / 15:44Z | same | An earlier repeat, **stopped at 2026 regular-season week 3** (48 preseason + 48 regular games played). Used as the early-season control (no table pressure yet). |
+| `CAREER-TUNE-FMBL` | 2026-11-30 10:44 / 15:44Z | same | A clone of the base save `CAREER-SB22FIXED` that was never simmed: CurrentWeek 3, and its 96 played games (48 preseason + 48 regular, weeks 0–2) are identical to SB22FIXED's and to the first 96 in MBAS and TURN. **No game in it was simmed under a tuning pack, so it is not a control for the modded sim**; it shows only the base's week-3 state. |
 
 Counts are **live (non-empty) records**, not allocated capacity. A `Game*Stats` name can be spread over more than
 one physical table (Madden spills rows out of a full table — §2, item 5); those are counted where noted.
@@ -78,10 +80,11 @@ PGIDs, no duplicates) holds; the absolute count moved by 6. **The cause is unmea
 different roster-size mod the modded franchise was created with (`M27-Pre80Cut65SalaryCapADD40Pr3yVer1-1`) against
 the unmodded test franchise, but the mods were not toggled to isolate it (see §3, item 6).
 
-**Across an advance:** there is no traced *one-week pair of the same branch* among the saves available — the
-autosaves are byte-identical copies of their saves, and FMBL (week 3) is a separate repeat, not an ancestor of
-MBAS. The identical PGID list across 47 saves that include week states from 0 to 18 is strong evidence but is not
-the same measurement; the advance half is recorded as **not directly tested** rather than passed.
+**Across an advance:** `CAREER-TUNE-MBAS` is cloned from `CAREER-SB22FIXED`
+(`data/tuning/runs/mu-base-verify/verify.py:25`). The reader on copies gives SB22FIXED (week index 3) and MBAS
+(week index 18) the identical 3,238-PGID set, 0 duplicates, 0 only-in-either: one branch, 15 advances apart
+(audit-cp, batch3 recheck of M-3258). The autosaves are byte-identical copies, and FMBL is a never-simmed clone of
+the same base, so it is not an independent ancestor.
 
 ### Item 3 — Simmed games filled: **PASS offline, one in-game comparison BLOCKED on JR**
 
@@ -172,10 +175,11 @@ by each stat row's `SeasonGame` reference:
   surviving a rollover, but that is an observation, not a controlled test — do not cite it as the answer.
 - `HistoryEntry` (not a per-game table) is also near its wall: 62,303/62,430 in MBAS and 62,424/62,430 in TURN.
 
-### Item 6 — Season rows match: **PASS (internal test; the direct week-delta test was not possible)**
+### Item 6 — Season rows match: **PARTIAL (internal test passes; the cross-save week-delta test was not run)**
 
-There is no traced pair of saves one week apart on the same branch, so the direct "change in season totals =
-newly linked week's game rows" measurement could not be run. The equivalent internal test was run: every
+The direct cross-save delta was not run. A traced pair exists — `CAREER-SB22FIXED` (week 3) → `CAREER-TUNE-MBAS`
+(week 18), 15 advances on one branch — but it was identified after this check, and the inspector that would run it
+is not in the repository (§4). The equivalent internal test was run: every
 current-year season row was compared field-by-field with the sum (and the running maximum for `*LONGEST`) of
 the same player's linked per-game rows. A player's season row can sit in the `…KPReturn` table while holding all
 his offensive or defensive stats, so those rows were compared against the union of both game tables.
@@ -212,8 +216,8 @@ his offensive or defensive stats, so those rows were compared against the union 
 3. **Item 8 (edited body skin tone) — obsolete**, as the plan records.
 4. **Season rollover — not tested** (see item 5). The 18-week regular season is tested; a postseason and a second
    season are not.
-5. **The direct season-delta test** (two saves a week apart in one branch) — no such pair exists among the
-   assigned saves; only the internal test was possible.
+5. **The direct season-delta test** (two saves a week apart in one branch) — not run;
+   `CAREER-SB22FIXED` → `CAREER-TUNE-MBAS` is a usable pair (15 advances).
 6. **No cause is claimed for the item-1 count changes beyond what is stated** (`Highlight` capacity pruning,
    roster mod, longer season). The mods were not toggled to isolate effects — that would need PC runs and is not
    this check.
@@ -277,7 +281,7 @@ recreating it. What it does, so the numbers above can be re-derived without it:
 
 ## 6. Checklist verdict
 
-The P4-08 row stays **☐**: items **1, 2, 4, 5 and 6 pass** on the modded saves and are recorded in the row, but
-item **3** is incomplete without JR's in-game box-score comparison, and item 7 (OVR on load) still needs an
-edited save loaded. The row names both. Item 5's *season-rollover* half and item 6's *direct week-delta* test are
-recorded as untested rather than passed.
+The P4-08 row stays **☐**: items **1, 2 and 4 pass** on the modded saves and are recorded in the row, items **5 and
+6 are PARTIAL** (rollover and postseason; the cross-save delta), but item **3** is incomplete without JR's in-game
+box-score comparison, and item 7 (OVR on load) still needs an edited save loaded. The row names both. Item 5's
+*season-rollover* half and item 6's *cross-save delta* are recorded as untested rather than passed.

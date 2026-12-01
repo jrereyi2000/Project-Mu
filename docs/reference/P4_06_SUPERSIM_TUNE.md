@@ -368,7 +368,7 @@ that *was* tried sits inside the 0.03 noise gate:
 
 | probe | result | verdict | run (under `data/tuning/runs/`) |
 |---|---|---|---|
-| one punt field, 8.5 → 14.5 (§7) | 0.2290 vs 0.2307 | no gain | `d48-supersim-tune-v2` (`iter_001`; the 0.2307 it started from is `iter_000` there and `d48-supersim-baseline-v3`) |
+| one punt field, 8.5 → 14.5 (§7) | 0.2290 vs 0.2307 | no gain | `d48-supersim-tune-v2` (`iter_001`; the 0.2307 it started from is `log.jsonl`'s `iter: 0` there (no `iter_000` directory) and `d48-supersim-baseline-v3`) |
 | RB recipe, 9 fields (§8.1) | **0.1823** | gate passed | `d48-supersim-rb-probe` (`summary.json`; repeats 1–3) |
 | RB + punt delta | 0.1800 vs 0.1823 | no gain | `d48-rb-punt-combo` (`log.jsonl`) |
 | target split 40/60 → 60/40 | 0.1837 vs 0.1823 | no gain | `d48-rb-target-probe` (`iter_000/snapshot_{0,1,2}.json` — no `log.jsonl`, no `summary.json`) |
@@ -469,11 +469,15 @@ as repeat 1 / 2 / 3: `RB.rec_yards.p50` **213 / 205 / 222.5** (band 207.2–256.
 `league.points_per_team_game` **23.14 / 22.94 / 22.94** (in band in all three; the median is 22.94), and
 `RB.rec_yards.rank25` **200 / 170 / 210** (band 229.8–304.9, so **out of band in all three**, 0.40 / 0.80 / 0.26
 widths). The mean score is what is compared, and it sits inside noise of the candidate; the pack's per-stat
-behaviour is not identical repeat to repeat, and two of those four stats leave their band in repeat 2.
+behaviour is not identical repeat to repeat, and in repeat 2, three of the four are out of band (`rank25` is out in
+all three).
 
-The gate was read from a launch receipt **this work read, not one JR produced for the check**: `repeat_1/launch_0c`
-was attached to a game already running (`already_running: true`), and it carries `applied_verified`,
-`data_path_source: datapath_old` naming `ModData\Mu Base`, and a modded `FRANCHISE_LANDING`. Repeats 2–3 reused that
-same process. Nothing in this check starts the game itself.
+The gate was read from `repeat_1/launch_0c`, which attached to a game already running (`already_running: true`,
+PID 72308, process started 12:15:14 EST, `basis: mmc-reused`). This check's own launches did not produce it:
+`launch_0` (12:00, `cmd-start` through MMC `-launch "Mu Base"`) applied the pack but no window appeared, and
+`launch_0b` stalled on EA's Preparing Game screen. The running game was started outside the check at 12:15 (JR's
+launch per `audit-c3`, M-3232), reusing that apply. `launch_0c` carries `applied_verified`,
+`data_path_source: datapath_old` naming `ModData\Mu Base`, and a modded `FRANCHISE_LANDING`; repeats 2–3 reused the
+same process.
 
 `Mu Tune` keeps its tuning overlay, so both packs measure the same way; `P4-07` is ☑ on that evidence.
