@@ -419,9 +419,10 @@ that stop is ingested **after** the season snapshot, because Sunday's games stil
 report and Madden rolls the per-game tables over at the new league year. That ingest is Mu's `OFFSEASON_START`
 write. The postseason is walked round by round too: each playoff save carries `week_index` 19–22, so the league
 office plans one `PLAYOFF_WEEK` run per round (`league_week` is the round's week; the Pro Bowl, which has no
-week, is week 23). A clean run therefore writes 17 `REGULAR_WEEK` runs (weeks 2–18) and five `PLAYOFF_WEEK` runs
-(WILD CARD, DIVISIONAL, CHAMPIONSHIP SUNDAY, PRO BOWL, SUPER BOWL) — measured on `p5loop3`'s
-2027 season, 2026-12-01 (M-3229 LOW-2).
+week, is week 23). A clean run from a week-1 base therefore writes 18 `REGULAR_WEEK` runs (weeks 1–18 — week 1 is
+planned once, before the walk, by the seeded-week step below) and five `PLAYOFF_WEEK` runs (WILD CARD,
+DIVISIONAL, CHAMPIONSHIP SUNDAY, PRO BOWL, SUPER BOWL). A database seeded before that step (and therefore
+without a planned week 1) still has 17: measured on `p5loop3`'s 2027 season, 2026-12-01 (M-3229 LOW-2).
 
 **What it costs (measured 2026-11-10, `p2h`, weeks 1–3):** an advance is 65–76 s (a franchise load, the week,
 the quit) and a weekly ingest is 72–83 s, so about **2.4 minutes per in-season stop** — roughly an hour for a
@@ -436,11 +437,15 @@ the first advance: a week-1 base plans **weeks 1–18** and the walk starts at w
 `WRITTEN`. The step is skipped for `--fast-season` (no weekly office at all) and when the base is not at a
 regular-season week (the stage loop owns the offseason stages), and a failure is a `[WARN]` — the week then
 stays unplanned, which is the old behaviour and what A4's seed-week rule (`decision_compare.weekly_shortfall`)
-covers for a database seeded before this change.
+covers for a database seeded before this change. The step's own success test is the office's report, not its exit
+code: only `status: "WRITTEN"` is ok, and a `FAILED` report is a failure even though the CLI used to exit 0 on it
+(M-3253 HIGH-4; `pipeline.league_office` now exits 1 on a FAILED run and stays 0 for a dry run).
 
 **No model calls.** The watcher sets `MU_NO_LLM=1` in the ingest child for any `madden_tune_*` destination, and
-every weekly model seam (`gm_rationale`, `gm_talks` in `pipeline/weekly_capture.py`, the scouting notes) falls
-back to its template under it, so a week-by-week season spends no API budget and writes no `llm_usage` row.
+so does the seeded-week `league_office` call (`plan_seed_week`; the one office call the loop makes directly,
+`env.setdefault("MU_NO_LLM", "1")`, M-3253 HIGH-3). Every weekly model seam (`gm_rationale`, `gm_talks` in
+`pipeline/weekly_capture.py`, the scouting notes) falls back to its template under it, so a week-by-week season
+spends no API budget and writes no `llm_usage` row. An explicit `MU_NO_LLM=0` is the operator's override.
 
 **`--fast-season`** keeps the old one-shot path — `sim-season --to regular-season-end`, then `--to
 playoffs-end` — and is for stat-only supersim work (P4) where the in-season league office is not wanted.
