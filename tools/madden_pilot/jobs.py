@@ -5398,10 +5398,29 @@ def _verify_loaded(pilot, save, folder, head=_UNREAD, disk=_UNREAD, doing="sim")
     if disk is _UNREAD:
         disk = _save_header(_latest_save(Path(folder) / save,
                                          Path(folder) / f"{save}-AUTOSAVE")) if folder else None
-    proved = norm(pilot.loaded_franchise or "")
+    proved = norm(getattr(pilot, "tile_verified_this_run", "") or "")
     tile = tile_name(save)
     named = norm(tile) in (proved, norm(f"{tile}-AUTOSAVE")) and bool(proved)
-    if _headers_agree(head, disk, tile=named):
+    if named:
+        # The tile the pilot proved it loaded *in this run* is the identity (its own border read on
+        # CURRENT FRANCHISES names this save, or its autosave). The hub's header is a second opinion,
+        # and on this save's rendering it is a poor one: "2027: WEEK 17" read "2021: WEEK l]" on
+        # 2026-12-01 (p5loop3, weeks 11 and 17), with the season right and the digit band reading the
+        # "1" of "17" alone. So a frame whose own year had to be forgiven is a misread frame, and its
+        # week is not evidence either; every other disagreement still refuses.
+        years_read = bool(head and disk) and head.get("year") is not None and disk.get("year") is not None
+        slip = years_read and _year_ocr_slip(head["year"], disk["year"])
+        if years_read and str(head["year"]) != str(disk["year"]) and not slip:
+            pilot.stop(f"the loaded franchise is {head.get('year')}, but {save} holds "
+                       f"{disk.get('year')}: refusing to {doing} the wrong save", Stuck, safety=True)
+        if (not slip and head and disk and head.get("phase") == disk.get("phase") == "WEEK"
+                and head.get("week") is not None and disk.get("week") is not None
+                and head["week"] != disk["week"]):
+            pilot.stop(f"the loaded franchise is {head.get('year')} WEEK {head['week']}, but {save} "
+                       f"holds {disk.get('year')} WEEK {disk['week']}: refusing to {doing} the wrong "
+                       f"save", Stuck, safety=True)
+        return None
+    if _headers_agree(head, disk):
         return None
     pilot.stop(f"the loaded franchise is {head.get('year')} {head.get('phase')} "
                f"{head.get('week') if head.get('phase') == 'WEEK' else ''}, but {save} holds "
@@ -5959,6 +5978,9 @@ def _load_franchise(pilot, tile, save=None, folder=None, solo=False):
     if not found:
         pilot.stop(f"couldn't find the {tile} tile in CURRENT FRANCHISES", Stuck)
     pilot.confirm_on("FRANCHISE_LIST", tile)
+    # The tile proof made *here*, in this run: the pilot record `loaded_franchise` can also be a
+    # previous run's, and `_verify_loaded` trusts this one as the identity (2026-12-01).
+    pilot.tile_verified_this_run = norm(tile)
     # the dialog may take a moment; CURRENT FRANCHISES stays behind it and behind the loading frames
     _, screen = wait_known(pilot, ["PROGRESSION_WARNING", "FRANCHISE_PATCHING_SUCCESS", *HUBS], 60)
     if screen == "PROGRESSION_WARNING":
