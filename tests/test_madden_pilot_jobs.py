@@ -425,6 +425,20 @@ def test_a_header_year_ocr_slip_agrees_only_with_the_proved_tile():
     assert jobs._year_ocr_slip(2027, 2021) and not jobs._year_ocr_slip(2026, 2027)
 
 
+def test_the_same_digit_slip_in_the_week_agrees_only_with_the_proved_tile():
+    """2026-12-01 (`p5loopd` week 7, `week_05/0021_HUB_WEEKLY.json`): the hub read "2026 WEEK 1"
+    for WEEK 7 and the run stopped as "refusing to sim the wrong save". The week gets the year's
+    measured 7->1 tolerance, still only behind the tile the pilot proved at CURRENT FRANCHISES, so
+    a week that really differs (7 against 12) or a header with no tile proof is still a stop."""
+    head = {"year": 2026, "phase": "WEEK", "week": 1}
+    disk = {"year": 2026, "phase": "WEEK", "week": 7}
+    assert jobs._headers_agree(head, disk, tile="TUNE-P5LOOPD") is True
+    assert jobs._headers_agree(head, disk) is False                       # no tile proof: a stop
+    assert jobs._headers_agree(dict(head, week=2), disk, tile="TUNE-P5LOOPD") is False
+    assert jobs._headers_agree(dict(head, week=11), dict(disk, week=17),
+                               tile="TUNE-P5LOOPD") is True               # 17 -> 11, the same slip
+
+
 def test_the_advance_menu_is_forced_when_its_row_ocrs_as_one_word():
     """2026-12-01 (`p5-season-3x`, the 2026 STAFF-week advance): the menu's FORCE ADVANCE row read
     `FORCEAWANCE` on every frame, so `frame.has` was false and the route took READY TO ADVANCE — the

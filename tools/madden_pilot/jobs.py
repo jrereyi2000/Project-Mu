@@ -5381,9 +5381,15 @@ def _headers_agree(head, disk, tile=None):
     franchise: the identity was proved at the tile, and the header's year is a second opinion."""
     if not head or not disk:
         return True
-    same_week = head.get("phase") == disk.get("phase") == "WEEK" and head.get("week") == disk.get("week")
+    both_weeks = head.get("phase") == disk.get("phase") == "WEEK"
+    # The same measured digit pair slips in the week as in the year: `p5loopd`'s week 7 hub read
+    # "2026 WEEK 1" (week_05/0021_HUB_WEEKLY.json, 2026-12-01) and the run stopped as "refusing to
+    # sim the wrong save" with everything else on the header right. Both are accepted only behind
+    # the tile proof, so the tile remains the identity and the header its second opinion.
+    week_slip = both_weeks and _year_ocr_slip(head.get("week"), disk.get("week"))
+    same_week = both_weeks and (head.get("week") == disk.get("week") or (tile and week_slip))
     if head.get("year") is not None and disk.get("year") is not None and head["year"] != disk["year"]:
-        if not (tile and same_week and _year_ocr_slip(head["year"], disk["year"])):
+        if not (tile and both_weeks and _year_ocr_slip(head["year"], disk["year"])):
             return False
     return bool(same_week or head.get("phase") != "WEEK" or disk.get("phase") != "WEEK")
 
