@@ -1367,6 +1367,48 @@ def test_setup_refuses_a_save_that_is_not_neutral(tmp_path):
 
 
 # -------------------------------------------------------------------- CLI ----
+def test_cli_exits_non_zero_when_the_run_reports_failed(tmp_path, monkeypatch, capsys):
+    """M-3253 HIGH-4: the CLI printed `{"status": "FAILED"}` and exited 0, so a caller that checked
+    only the exit code (season_loop's seed week) recorded a failed run as ok. A save_writer refusal
+    is a failure; a WRITTEN report is not, and a dry run (which prints no status) is unchanged."""
+    import psycopg
+
+    snap = tmp_path / "snap.json"
+    snap.write_text(json.dumps(snapshot()))
+    save = tmp_path / "CAREER-X"
+    save.write_text("x")
+
+    class Conn:
+        def cursor(self):
+            return object()
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    monkeypatch.setattr(psycopg, "connect", lambda *a, **k: Conn())
+
+    def reporting(report, run_id):
+        def run(cur, snapshot_, save_path, stage="auto", dry_run=False, confirm_franchise_closed=False,
+                seed=None, deps=None, wave=None, out=print):
+            out(json.dumps(dict(report, run_id=run_id)))
+            return run_id
+        return run
+
+    argv = ["--snapshot", str(snap), "--save", str(save), "--confirm-franchise-closed"]
+    monkeypatch.setattr(lo, "run", reporting({"status": "FAILED", "error": "save_writer refused"}, 7))
+    assert lo.main(argv) == 1
+    assert "FAILED" in capsys.readouterr().out              # the report is still printed
+
+    monkeypatch.setattr(lo, "run", reporting({"status": "WRITTEN", "replaced": True}, 8))
+    assert lo.main(argv) == 0
+
+    monkeypatch.setattr(lo, "run", reporting({"edits": []}, 9))       # a dry run prints no status
+    assert lo.main(argv + ["--dry-run"]) == 0
+
+
 def test_cli_help_and_setup_subcommand(capsys, tmp_path):
     with pytest.raises(SystemExit) as e:
         lo.main(["--help"])

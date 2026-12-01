@@ -54,9 +54,12 @@ def season_stops():
                                                                    "SUPER BOWL")] + [STAFF]
 
 
-def _runner(calls, stops=None, advance_status="ok", fail=None):
+def _runner(calls, stops=None, advance_status="ok", fail=None, office=None):
     """A fake subprocess.run: records every command, writes the snapshot for node, and prints the
-    pilot's result JSON for advance."""
+    pilot's result JSON for advance.
+
+    `pipeline.league_office` prints its report's JSON last and exits 0 whether it wrote the save or not
+    (M-3253 HIGH-4), so the fake prints `{"status": "WRITTEN"}` unless `office` names another report."""
     stops = list(stops or [])
 
     def runner(cmd, **kw):
@@ -64,6 +67,9 @@ def _runner(calls, stops=None, advance_status="ok", fail=None):
         joined = " ".join(str(c) for c in cmd)
         if fail and fail in joined:
             return types.SimpleNamespace(returncode=1, stdout="", stderr="refused")
+        if "pipeline.league_office" in joined:
+            report = office if office is not None else {"run_id": 1, "status": "WRITTEN"}
+            return types.SimpleNamespace(returncode=0, stdout=json.dumps(report), stderr="")
         if cmd[0] == "node":
             out = cmd[cmd.index("--out") + 1]
             with open(out, "w") as fh:
@@ -272,6 +278,91 @@ def test_a_failed_seeded_week_plan_does_not_fail_the_season(tmp_path):
     assert len(out["weeks"]) == 22                      # the walk still ran
 
 
+def test_the_seeded_week_plan_spends_no_model_calls(tmp_path):
+    """M-3253 HIGH-3: the seeded week is planned by a child that must not call a model.
+
+    `TUNING_LEAGUE.md` §6a: "the watcher sets MU_NO_LLM=1 in the ingest child for any madden_tune_*
+    destination ... so a week-by-week season spends no API budget and writes no llm_usage row". Every
+    other league-office call in the loop goes through `pipeline.watch_save`, which sets it; the seeded
+    week is the one call made directly, and it fired 370 live calls on a scratch database (auditor's
+    live repro, 2026-12-01)."""
+    calls, envs = [], []
+    inner = _runner(calls, season_stops())
+
+    def runner(cmd, **kw):
+        if "pipeline.league_office" in " ".join(cmd):
+            envs.append(dict(kw.get("env") or {}))
+        return inner(cmd, **kw)
+
+    L.run("unit", runner=runner, python="py", seasons_dir=str(tmp_path / "s"), saves_dir="/saves",
+          do_report=False, offseason=False, environ={"PATH": "/bin"})
+    assert len(envs) == 1
+    assert envs[0]["MU_NO_LLM"] == "1"                       # the model seams fall back to templates
+    assert envs[0]["LEAGUE_OFFICE_FRANCHISE_CLOSED"] == "1" and envs[0]["PATH"] == "/bin"
+
+
+def test_an_explicit_mu_no_llm_override_reaches_the_seeded_week_plan(tmp_path):
+    """`watch_save`'s rule, reused: an explicit MU_NO_LLM=0 is the operator's deliberate override."""
+    calls, envs = [], []
+    inner = _runner(calls, season_stops())
+
+    def runner(cmd, **kw):
+        if "pipeline.league_office" in " ".join(cmd):
+            envs.append(dict(kw.get("env") or {}))
+        return inner(cmd, **kw)
+
+    L.run("unit", runner=runner, python="py", seasons_dir=str(tmp_path / "s"), saves_dir="/saves",
+          do_report=False, offseason=False, environ={"MU_NO_LLM": "0"})
+    assert len(envs) == 1 and envs[0]["MU_NO_LLM"] == "0"
+
+
+def test_a_league_office_report_that_failed_is_not_ok(tmp_path):
+    """M-3253 HIGH-4: `league_office` exits 0 when it prints `{"status": "FAILED"}`.
+
+    A save_writer refusal, a failed read-back, a save that changed mid-run or Madden starting during
+    the run all end the run FAILED, print that JSON and return 0; `plan_seed_week` only checked the
+    exit code, so a FAILED seed week was recorded as `plan-seed-week:ok` and nothing warned. The
+    office's own status is the answer — the loop's other optional steps are a `[WARN]`, never a
+    failed season."""
+    calls, lines = [], []
+    out = L.run("unit", runner=_runner(calls, season_stops(),
+                                       office={"run_id": 4, "status": "FAILED",
+                                               "error": "save_writer refused or read-back failed: ..."}),
+                python="py", seasons_dir=str(tmp_path / "s"), saves_dir="/saves", do_report=False,
+                offseason=False, report_fn=lines.append)
+    assert out["seed_week"]["status"] == "failed"
+    assert "save_writer refused" in out["seed_week"]["error"]
+    assert "plan-seed-week:failed" in out["steps"]
+    assert any("[WARN]" in line and "one week late" in line for line in lines)
+    assert len(out["weeks"]) == 22                          # the season still runs, one week short
+
+
+def test_a_written_league_office_report_is_ok(tmp_path):
+    """The other half of HIGH-4: a report that says WRITTEN is the success it always was."""
+    calls = []
+    out = L.run("unit", runner=_runner(calls, season_stops(),
+                                       office={"run_id": 3, "status": "WRITTEN", "replaced": True}),
+                python="py", seasons_dir=str(tmp_path / "s"), saves_dir="/saves", do_report=False,
+                offseason=False)
+    assert out["seed_week"] == {"status": "ok", "season": 2026, "week": 1}
+    assert "plan-seed-week:ok" in out["steps"]
+
+
+def test_plan_seed_week_reads_the_offices_own_status(tmp_path):
+    """A report with no status at all is not a written week either (HIGH-4)."""
+    def runner(cmd, **kw):
+        if cmd[0] == "node":
+            out_path = cmd[cmd.index("--out") + 1]
+            with open(out_path, "w") as fh:
+                json.dump({"season": {"calendar_year": 2026, "week_index": 0,
+                                      "week_type": "RegularSeason", "stage": "NFLSeason"}}, fh)
+            return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+        return types.SimpleNamespace(returncode=0, stdout=json.dumps({"run_id": 9}), stderr="")
+
+    res = L.plan_seed_week("unit", runner=runner, python="py", run_dir=str(tmp_path), saves_dir=str(tmp_path))
+    assert res["status"] == "failed" and "without a status" in res["error"]
+
+
 def test_a_fast_season_does_not_plan_the_seeded_week(tmp_path):
     calls = []
     L.run("unit", runner=_runner(calls), python="py", seasons_dir=str(tmp_path / "s"), saves_dir="/saves",
@@ -390,6 +481,19 @@ def test_a_resume_of_a_finished_fast_season_does_not_sim_it_again(tmp_path):
                 do_report=False, offseason=False, fast_season=True, resume=True)
     assert not any("sim-season" in c for c in calls) and not any("clone-save" in c for c in calls)
     assert out["season_complete"] is True and out["weeks"] == []
+
+
+def test_a_resume_keeps_the_seed_week_the_run_recorded(tmp_path):
+    """M-3253 LOW-6: a `--resume` does not plan the seeded week again (it was planned once), so it
+    must carry the first run's record instead of overwriting `seed_week` with null."""
+    first = L.run("unit", runner=_runner([], [_week(2), STOPPED]), python="py",
+                  seasons_dir=str(tmp_path / "s"), saves_dir="/saves", do_report=False, offseason=False)
+    assert first["seed_week"]["status"] == "ok"
+    out = L.run("unit", runner=_runner([], season_stops()), python="py", seasons_dir=str(tmp_path / "s"),
+                saves_dir="/saves", do_report=False, offseason=False, resume=True)
+    assert out["seed_week"] == first["seed_week"]
+    run_json = json.load(open(os.path.join(out["run_dir"], "run.json")))
+    assert run_json["seed_week"] == first["seed_week"]
 
 
 def test_a_resume_without_a_progress_record_is_refused(tmp_path):
@@ -568,6 +672,14 @@ def test_main_dry_run_prints_the_plan(capsys):
     assert out["season"] == "week by week" and out["max_weeks"] == L.MAX_SEASON_STOPS
     assert L.main(["--run", "p2c", "--dry-run", "--fast-season"]) == 0
     assert json.loads(capsys.readouterr().out)["season"] == "one-shot sim"
+
+
+def test_main_dry_run_does_not_plan_a_seeded_week_for_a_fast_season(capsys):
+    """M-3253 LOW-6: `--fast-season` skips `plan_seed_week`, so the plan must not promise it."""
+    assert L.main(["--run", "p2c", "--dry-run"]) == 0
+    assert "plan the seeded week" in json.loads(capsys.readouterr().out)["steps"]
+    assert L.main(["--run", "p2c", "--dry-run", "--fast-season"]) == 0
+    assert "plan the seeded week" not in json.loads(capsys.readouterr().out)["steps"]
 
 
 def test_main_hands_the_flags_to_the_run(tmp_path, monkeypatch):

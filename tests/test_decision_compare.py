@@ -394,6 +394,33 @@ def test_one_seed_week_season_is_still_one_of_three():
     assert g.verdict == C.INCOMPLETE and g.observed == "13 (1 of 3 seasons)"
 
 
+def test_the_report_names_the_seed_week_and_the_three_season_gate_not_the_old_note():
+    """M-3253 LOW-2: a 17-week seed-week season IS counted by A4, so the report must not claim that
+    `season_loop` never ran week by week. It names the two real reasons the window can be short: the
+    seed week, and the three-season rule — the gate's own wording."""
+    obs = observed()
+    obs["trades"]["by_season"][2026] = trade_entry(regular_weeks_run=17, regular_weeks=range(2, 19))
+    obs["data"] = {"regular_weeks_run": 17, "completed_games": 285}
+    rep = C.compare_decisions(obs, targets())
+    assert _gate(rep, "A4.in_season").verdict == C.PASS              # the season counts
+    text = C.format_report(rep)
+    body = text.split("## What the run held")[1]
+    assert "sims the whole season" not in text and "weekly shadow season" not in text
+    assert "week 1 being the seed week the walk cannot plan" in body
+    assert "three consecutive simulated seasons" in body
+
+
+def test_the_unmeasured_trade_gate_names_the_full_week_rule_not_the_old_note():
+    """M-3253 LOW-2: the empty-`trade_series` detail also said `season_loop sims the season offline`."""
+    obs = observed(data={"regular_weeks_run": 0})
+    for entry in obs["trades"]["by_season"].values():
+        entry["regular_weeks_run"] = 0
+    g = _gate(C.compare_decisions(obs, targets()), "A4.in_season")
+    assert "sims the season offline" not in g.detail and "shadow season" not in g.detail
+    assert "weekly league office" in g.detail
+    assert "seed week" in g.detail and "three consecutive" in g.detail
+
+
 def test_a_season_missing_another_week_does_not_count():
     obs = observed()
     obs["trades"]["by_season"][2026] = trade_entry(

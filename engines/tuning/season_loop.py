@@ -424,7 +424,16 @@ def plan_seed_week(run, *, runner=None, python=None, run_dir=None, environ=None,
     Only a regular-season week is planned here: an offseason or preseason base belongs to the stage loop,
     which plans those stages itself. A failure is a warning, never a failed season — the week then stays
     unplanned, which is exactly the old behaviour and what A4's seed-week rule covers
-    (`decision_compare.weekly_shortfall`)."""
+    (`decision_compare.weekly_shortfall`).
+
+    The child runs with `MU_NO_LLM=1` unless the operator set it (`watch_save`'s rule for a `madden_tune_*`
+    destination): every other league-office call in the loop goes through `pipeline.watch_save`, which sets it,
+    and this one is made directly. Without it the office's persona, rationale, talk and scouting seams called a
+    model 370 times on one seeded week (audit M-3253 HIGH-3, `TUNING_LEAGUE.md` §6a "No model calls").
+
+    Success is the office's own word: `status: "WRITTEN"` in the report it prints. `pipeline.league_office`
+    exits 0 after a FAILED run (a save_writer refusal, a read-back mismatch, the save changing mid-run), so the
+    exit code alone read a failed week as `plan-seed-week:ok` (audit M-3253 HIGH-4)."""
     runner, python = runner or subprocess.run, python or sys.executable
     snap_path = os.path.join(str(run_dir or os.path.join(SEASONS_DIR, run)), "seed_snapshot.json")
     try:
@@ -441,10 +450,17 @@ def plan_seed_week(run, *, runner=None, python=None, run_dir=None, environ=None,
     cmd = [python, "-m", "pipeline.league_office", "--snapshot", snap_path,
            "--save", os.path.join(saves_dir or SAVES_DIR, save_for(run)), "--dsn", dsn_for(run),
            "--stage", "REGULAR_WEEK", "--confirm-franchise-closed"]
+    env = _ingest_env(environ)
+    env.setdefault("MU_NO_LLM", "1")                       # a tuning week spends no API budget (P2-07)
     try:
-        _run_cmd(runner, cmd, "plan the seed week", env=_ingest_env(environ))
+        proc = _run_cmd(runner, cmd, "plan the seed week", env=env)
     except StepFailed as exc:
         return {"status": "failed", "error": str(exc)[-600:]}
+    rep = _last_json_object(proc.stdout or "")
+    status = (rep or {}).get("status")
+    if status != "WRITTEN":
+        detail = (rep or {}).get("error") or f"the league office ended {status or 'without a status'}"
+        return {"status": "failed", "error": detail[-600:]}
     return {"status": "ok", "season": season.get("calendar_year"), "week": season.get("week_index", 0) + 1}
 
 
@@ -647,6 +663,20 @@ def feature_report(run, season, out_dir, *, targets_path=None, outputs_root=None
             "report": out["paths"]["md"], "json": out["paths"]["json"]}
 
 
+def _previous_seed_week(run_dir):
+    """The `seed_week` record an earlier run of this run dir already wrote, or None.
+
+    A `--resume` never plans the seeded week again (it was planned once, before the first walk), so the
+    plan is read back from the run's own `run.json`: without it the record was overwritten with null and
+    the resumed run read as if the week had never been planned (audit M-3253 LOW-6). Best effort — a
+    missing or unreadable record is simply no record."""
+    try:
+        with open(os.path.join(str(run_dir), "run.json")) as fh:
+            return json.load(fh).get("seed_week")
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
 # ---------- the loop ----------
 
 def run(name, *, base_save=BASE_SAVE, resume=False, offseason=True, max_stops=14, max_weeks=MAX_SEASON_STOPS,
@@ -677,7 +707,8 @@ def run(name, *, base_save=BASE_SAVE, resume=False, offseason=True, max_stops=14
                       "running (an offseason ingest keeps the league's stored week); start a fresh run instead")
     steps = progress.data["steps"]
     season_done = bool(resume and progress.data.get("season_complete"))
-    seed_plan = None
+    # a resume does not plan the seeded week again, so its record is the one the first run wrote
+    seed_plan = _previous_seed_week(run_dir) if resume else None
     # whatever a previous run left open, start from CURRENT FRANCHISES (a no-op when already there)
     release(name, runner=runner, python=python)
     if not resume:
@@ -795,6 +826,14 @@ def main(argv=None):
     ap.add_argument("--dry-run", action="store_true", help="print the plan and exit")
     args = ap.parse_args(argv)
     if args.dry_run:
+        steps = ["clone", "ingest the clone"]
+        if not args.fast_season:
+            steps.append("plan the seeded week")           # a fast season skips it (run(), above)
+        steps += ["sim regular-season-end" if args.fast_season else "advance + ingest per week",
+                  "sim playoffs-end" if args.fast_season else "advance + ingest per round",
+                  "ingest the season's last stop",
+                  "offseason stage loop" if not args.no_offseason else "no offseason",
+                  "season report", "decision comparison", "feature report"]
         print(json.dumps({"run": args.run, "save": save_for(args.run), "db": db_for(args.run),
                           "dsn": dsn_for(args.run), "resume": args.resume, "offseason": not args.no_offseason,
                           "season": "one-shot sim" if args.fast_season else "week by week",
@@ -802,13 +841,7 @@ def main(argv=None):
                           "from": args.base_save, "pilot": "tools.madden_pilot",
                           "decisions": not (args.no_decisions or args.no_report),
                           "features": not (args.no_features or args.no_report),
-                          "steps": ["clone",
-                                    "ingest the clone", "plan the seeded week",
-                                    "sim regular-season-end" if args.fast_season else "advance + ingest per week",
-                                    "sim playoffs-end" if args.fast_season else "advance + ingest per round",
-                                    "ingest the season's last stop",
-                                    "offseason stage loop" if not args.no_offseason else "no offseason",
-                                    "season report", "decision comparison", "feature report"]}, indent=1))
+                          "steps": steps}, indent=1))
         return 0
     try:
         out = run(args.run, base_save=args.base_save, resume=args.resume, offseason=not args.no_offseason,
