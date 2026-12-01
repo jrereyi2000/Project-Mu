@@ -4968,7 +4968,7 @@ def _save_week(save_path):
         return None
     week = head.get("week")
     if week is None:
-        if head.get("phase") != "PROBOWL":
+        if head.get("phase") != "PRO BOWL":      # `_save_header`'s name, from PLAYOFF_PHASES
             return None
         week = PRO_BOWL_WEEK
     value = _SaveWeek(int(week))
@@ -5002,9 +5002,15 @@ def _year_mismatch(state, season):
         return True
 
 
+# The save's own `week_type` -> the phase the walk compares against `season_loop.IN_SEASON_PHASES`.
+# Every value but `PRESEASON` must be one the season walk stays in (the stage loop owns the
+# preseason), which `tests/test_season_loop.py` pins: `probowl` was missing, so a Pro Bowl read
+# from the save fell through to `PROBOWL` and would have ended the walk before the Super Bowl
+# (M-3229 LOW-1). `CONFERENCE` is the save's name for the conference championship; the hub calls
+# it `CHAMPIONSHIP SUNDAY`.
 PLAYOFF_PHASES = {"wildcardplayoff": "WILDCARD", "divisionalplayoff": "DIVISIONAL",
                   "conferenceplayoff": "CONFERENCE", "conferencechampionship": "CONFERENCE",
-                  "superbowl": "SUPER BOWL", "preseason": "PRESEASON"}
+                  "superbowl": "SUPER BOWL", "probowl": "PRO BOWL", "preseason": "PRESEASON"}
 
 
 def _save_header(save_path):

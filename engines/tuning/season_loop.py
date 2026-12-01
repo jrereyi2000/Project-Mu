@@ -14,8 +14,9 @@ through a subprocess (`runner` replaces subprocess.run in tests):
      league office and writes Mu's decisions into the save with the franchise closed -> the next week.
      The stops are the 18 regular-season weeks and the playoff rounds, so the weekly league office plans a
      REGULAR_WEEK run per week and a PLAYOFF_WEEK run per round, the way the live league does. The walk
-     ends when an advance lands on the offseason's first stop (STAFF); the caller snapshots the season
-     and then ingests that stop, which is the league office's OFFSEASON_START write.
+     ends when an advance lands on the offseason's first stop (`phase "OFFSEASON"`, `stop "STAFF"`);
+     the caller snapshots the season and then ingests that stop, which is the league office's
+     OFFSEASON_START write.
      --fast-season replaces steps 2-3 with the one-shot `sim-season` (regular season, then the postseason)
      for stat-only work: no weekly league office, no in-season trades, depth charts or checkpoints.
   3. the stage loop (P2-03), per stop: advance one stop, ingest it with the league office writing, and repeat
@@ -57,10 +58,14 @@ READER = os.path.join(ROOT, "pipeline", "save_reader", "pc_save_reader.mjs")
 DEFAULT_DSN = "host=localhost dbname={db} user=postgres password=postgres"
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
 # The phases a week-to-week season is still running in: a regular-season week or a playoff round. The
-# advance reports the stop it landed on; anything else is the offseason (STAFF first). The round names
-# are `jobs.POSTSEASON_ROUNDS` plus the older "CONFERENCE": the walk used to end on the conference
-# round, because the pilot names it CHAMPIONSHIP SUNDAY (2026-11-30, the p5loop pilot stopped there
-# with the conference finals and the Super Bowl unplayed).
+# advance reports the stop it landed on; anything else is the offseason, whose first stop reads
+# `phase "OFFSEASON"` with `stop "STAFF"`. The round names are `jobs.POSTSEASON_ROUNDS` plus the two
+# aliases `jobs.PLAYOFF_PHASES` can hand the walk when the hub header could not be read: `CONFERENCE`
+# (the save's name for the conference championship, which the hub calls CHAMPIONSHIP SUNDAY) and
+# `PRO BOWL`. The walk used to end on the conference round, because the pilot names it CHAMPIONSHIP
+# SUNDAY (2026-11-30, the p5loop pilot stopped there with the conference finals and the Super Bowl
+# unplayed); `tests/test_season_loop.py` pins every save-fallback name against this tuple so the two
+# lists cannot drift apart again (M-3229 LOW-1).
 IN_SEASON_PHASES = ("WEEK", "WILDCARD", "DIVISIONAL", "CONFERENCE", "CONFERENCE CHAMPIONSHIP",
                     "CHAMPIONSHIP SUNDAY", "SUPER BOWL", "PRO BOWL")
 MAX_SEASON_STOPS = 28          # 18 regular weeks + up to 5 playoff stops, with slack
@@ -303,16 +308,25 @@ def sim(run, to, *, in_place=False, quit=True, runner=None, python=None, run_dir
 
 
 def _last_json_object(text):
-    """The last complete JSON object in `text`, or None.
+    """The last complete JSON object carrying a `status` in `text`, or None.
 
     The pilot prints progress lines before its result, and a progress line can carry a `{` (a
-    screen name, a path), so `json.loads(text[text.index("{"):])` — what this used to do — started
-    one object too early and raised on a well-formed run: `advance failed (exit 0)` on an advance
-    whose own receipt said `status: ok` (2026-11-30, the p5loop pilot). Scanning every `{` and
-    keeping the last one that decodes to an object finds the result wherever it sits, and ignoring
-    the trailing output after it is deliberate: `raw_decode` stops at the end of the object."""
+    screen name, a path, and the ntfy summary's `to {'year': …}` repr), so
+    `json.loads(text[text.index("{"):])` — what this used to do — started one object too early and
+    raised on a well-formed run: `advance failed (exit 0)` on an advance whose own receipt said
+    `status: ok` (2026-11-30, the p5loop pilot). Scanning every `{` and keeping the object that
+    ends furthest finds the result wherever it sits, and ignoring the trailing output after it is
+    deliberate: `raw_decode` stops at the end of the object.
+
+    Two rules, both M-3229 MEDIUM-1: `raw_decode(text[i:])` reports its `end` **relative to the
+    slice**, so the key has to be the absolute `i + end` — keying on `end` alone kept the LONGEST
+    object, and an earlier, longer `ok` line beat the final `stopped` (a failed advance read as
+    ok). And only a dict with a `status` key is a result: a killed pilot's truncated stdout leaves
+    complete nested dicts behind (`from`, `to`, a preflight check), which used to be returned as
+    the advance's result — no `status`, no error and no tail. Returning None sends `advance` down
+    its raise path (the tail, `StepFailed`) and `release` to `stopped`."""
     decoder = json.JSONDecoder()
-    best = None          # (end offset, start offset, object)
+    best = None          # (absolute end offset, object)
     for i, ch in enumerate(text):
         if ch != "{":
             continue
@@ -320,14 +334,13 @@ def _last_json_object(text):
             obj, end = decoder.raw_decode(text[i:])
         except ValueError:
             continue
-        if not isinstance(obj, dict):
+        if not isinstance(obj, dict) or "status" not in obj:
             continue
         # The result is the OUTERMOST object that ends last: an inner dict decodes too (a nested
         # `{"year": …}` does), so a plain "keep the last one" returns the innermost instead. The
-        # outer object ends furthest; on a tie the earlier start wins, which is the outer one.
-        key = (end, -i)
-        if best is None or key > best[0]:
-            best = (key, obj)
+        # outer object ends furthest; on a tie the later start wins, which is the last one.
+        if best is None or i + end >= best[0]:
+            best = (i + end, obj)
     return best[1] if best else None
 
 
@@ -446,7 +459,8 @@ def walk_season(run, *, runner=None, python=None, max_weeks=MAX_SEASON_STOPS, wo
     with the franchise closed. The stop is the advance's own `to` header: `WEEK` + a week number for the
     regular season, a round name for the playoffs.
 
-    The walk ends after the advance that leaves the season (it lands on the offseason's first stop, STAFF).
+    The walk ends after the advance that leaves the season: it lands on the offseason's first stop,
+    whose `to` reads `phase "OFFSEASON"` with `stop "STAFF"`.
     That last stop is NOT ingested here: the caller snapshots the season first and ingests it afterwards, so
     the report is taken while the save still holds the season's games (Madden rolls the per-game tables over
     at the new league year).
