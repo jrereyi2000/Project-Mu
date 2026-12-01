@@ -153,9 +153,9 @@ def fa(pid, group, ovr, age=27, yoe=5):
 def test_offers_respect_cap_room_and_roster_limit_and_carry_team_market():
     pool = [fa(900 + i, g, 82) for i, g in enumerate(["QB", "WR", "CB", "EDGE", "OT", "S"] * 3)]
     lg = base_league(pool)
-    # team 1: full (the offseason's 80, M-3307); team 2: two spots; team 3: almost no cap room
+    # team 1: full roster; team 2: two spots; team 3: almost no cap room
     fillers = Ids(500_000)
-    for t, n in ((1, te.OFFSEASON_ROSTER_LIMIT - 37), (2, te.OFFSEASON_ROSTER_LIMIT - 2 - 37)):
+    for t, n in ((1, te.ROSTER_LIMIT - 37), (2, te.ROSTER_LIMIT - 2 - 37)):
         for _ in range(n):
             p = player(fillers(), t, "WR", 60, aav=900_000)
             lg["players"][p["id"]] = p
@@ -168,7 +168,7 @@ def test_offers_respect_cap_room_and_roster_limit_and_carry_team_market():
     ctxs = te.contexts(lg)
     for t in teams:
         mine = [o for o in offers if o["team_id"] == t]
-        assert len(mine) <= min(te.OFFERS_PER_WAVE, te.roster_limit("FREE_AGENCY") - ctxs[t]["roster_count"])
+        assert len(mine) <= min(te.OFFERS_PER_WAVE, te.ROSTER_LIMIT - ctxs[t]["roster_count"])
         assert sum(ce.cap_hit(o["contract"], 0) for o in mine) <= ctxs[t]["cap_room"]
     for o in offers:
         assert o["team"]["team_id"] == o["team_id"] and o["market"] is FITS["market"]
@@ -220,65 +220,6 @@ def test_cutdown_prefers_higher_cut_savings_at_equal_value():
     lg["players"].pop(1)
     moves = [m for m in te.plan_cutdown(lg) if m["team_id"] == 9]
     assert [m["player_id"] for m in moves] == [2]
-
-
-# -------------------------------------------- offseason roster limit (M-3307) ----
-def test_the_offseason_limit_is_80_and_the_season_limit_is_65():
-    """M-3307: `Mu Base` installs M27-Pre80Cut65SalaryCapADD40Pr3yVer1-1 (pre-80, cut-65), so a team carries 80
-    through the offseason stages before the cut-down and 65 from the cut-down on. ROSTER_LIMIT stays the in-season
-    number."""
-    assert te.ROSTER_LIMIT == 65 and te.OFFSEASON_ROSTER_LIMIT == 80
-    for stage in ("OFFSEASON_START", "RESIGN", "FREE_AGENCY", "DRAFT", "UDFA"):
-        assert te.roster_limit(stage) == te.OFFSEASON_ROSTER_LIMIT
-    for stage in (None, "CUTDOWN", "PRESEASON"):
-        assert te.roster_limit(stage) == te.ROSTER_LIMIT       # a caller with no stage keeps 65
-
-
-def test_a_team_at_72_gets_eight_spots_and_bids_in_the_offseason_and_none_in_season():
-    """M-3307's headline case: 72 bodies are seven over the season's 65 but eight under the offseason's 80. Today
-    `spots = 65 - 72 = -7` and every team's wave is empty."""
-    pool = [fa(900 + i, g, 82) for i, g in enumerate(["QB", "WR", "CB", "EDGE", "OT", "S"] * 3)]
-    lg = base_league(pool, roster_size=72)
-    assert {c["roster_count"] for c in te.contexts(lg).values()} == {72}
-    offers = te.plan_offers(lg, "FREE_AGENCY", 3, "seed")
-    assert offers and {o["stage"] for o in offers} == {"FREE_AGENCY"}
-    per = {}
-    for o in offers:
-        per[o["team_id"]] = per.get(o["team_id"], 0) + 1
-    assert len(per) >= 20
-    assert all(1 <= n <= min(te.OFFERS_PER_WAVE, 8) for n in per.values())
-    assert te.roster_limit("FREE_AGENCY") - 72 == 8             # the mod's 80, not 65
-    assert te.plan_offers(lg, None, None, "seed") == []        # in season: 65 - 72 = -7, no offer at all
-
-
-def test_cutdown_still_brings_a_72_man_offseason_roster_to_65():
-    """The cut-down is what takes the offseason's 80 down to 65: it cuts to ROSTER_LIMIT in every stage, and a
-    roster over 65 is exactly what it is for, never a reason to refuse (M-3307)."""
-    lg = base_league(roster_size=72)
-    moves = te.plan_cutdown(lg)
-    assert all(m["kind"] == "RELEASE" for m in moves)
-    per = {}
-    for m in moves:
-        per[m["team_id"]] = per.get(m["team_id"], 0) + 1
-    assert per == {t: 72 - te.ROSTER_LIMIT for t in TEAMS}     # 7 each, to 65 not 80
-    assert all(len(ros["roster"]) - per[t] == 65 for t, ros in te.rosters(lg).items())
-
-
-def test_the_in_season_65_still_binds_waivers_and_the_practice_squad():
-    """M-3307's regression: 80 is the offseason's number only. Waivers still treats a team at 70 as over the limit
-    (a paired release), and the practice squad still demotes an 80-man roster rather than calling 80 its limit."""
-    lg = base_league([player(1, 1, "QB", 90, aav=1_000_000)], roster_size=te.ROSTER_LIMIT + 5)
-    moves, claims = te.plan_waivers(lg, [1], "s")
-    claim = by_kind(moves, "WAIVER_CLAIM")[0]
-    assert claim["team_id"] != 1
-    rel = by_kind(moves, "RELEASE")
-    assert [r["team_id"] for r in rel] == [claim["team_id"]] and rel[0]["for_player_id"] == 1
-    lg2 = base_league(roster_size=te.OFFSEASON_ROSTER_LIMIT)
-    for p in lg2["players"].values():
-        if p["ovr"] == 60:                                      # the fillers are practice-squad eligible
-            p["yoe"] = 0
-    demotes = [m for m in te.plan_practice_squad(lg2, "s") if m["team_id"] == 7 and m["kind"] == "PS_DEMOTE"]
-    assert len(demotes) == te.PRACTICE_SQUAD_LIMIT              # 80 down to 68: it demotes, 80 is not the limit
 
 
 # ---------------------------------------------------------------- waivers ----

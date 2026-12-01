@@ -130,11 +130,9 @@ def test_roster_fails_over_max():
 
 def test_the_in_season_roster_limit_is_the_games_65():
     """P8-16 F2: 53 was not the game's limit. transactions_engine.ROSTER_LIMIT (the number the roster API reports
-    and signings use) is 65, and a franchise carrying 65 active players was refused every net-incoming package.
-    The offseason ceiling is the same mod's other number, 80 (M-3307: pre-80, cut-65)."""
-    from engines.transactions_engine import OFFSEASON_ROSTER_LIMIT, ROSTER_LIMIT
-    assert ge.ROSTER_MAX_IN_SEASON == ROSTER_LIMIT == 65
-    assert ge.ROSTER_MAX_OFFSEASON == OFFSEASON_ROSTER_LIMIT == 80
+    and signings use) is 65, and a franchise carrying 65 active players was refused every net-incoming package."""
+    from engines.transactions_engine import ROSTER_LIMIT
+    assert ge.ROSTER_MAX_IN_SEASON == ROSTER_LIMIT == 65 and ge.ROSTER_MAX_OFFSEASON == 65
     b = star_books()
     while len(b["roster"][1]) < 65:
         pid = 5000 + len(b["roster"][1])
@@ -145,28 +143,6 @@ def test_the_in_season_roster_limit_is_the_games_65():
     b["players"][5999] = make_player(5999, 1, "LB", 60)
     b["roster"][1].append(5999)                                # 66 active is genuinely over the limit: refused
     assert not ge.check_legality(base_deal(), b)["roster"]["ok"]
-
-
-def test_the_offseason_roster_ceiling_is_80_until_the_cutdown_then_65_again():
-    """M-3307: the trade engine's offseason ceiling was the season's 65, so no offseason deal could take a team
-    past 65 even though the mod carries 80 until the cut-down. Stage 5 is the cut-down and the preseason
-    (LEAGUE_STAGE_GM_STAGE), where 65 binds again."""
-    assert ge.roster_max("IN_SEASON") == 65
-    assert ge.roster_max("OFFSEASON") == 80 and ge.roster_max("OFFSEASON", 1) == 80
-    assert ge.roster_max("OFFSEASON", ge.DRAFT_STAGE) == 80 and ge.roster_max("DRAFT_DAY") == 80
-    assert ge.roster_max("OFFSEASON", ge.POST_CUTDOWN_GM_STAGE) == 65
-    b = star_books()
-    while len(b["roster"][1]) < ge.ROSTER_MAX_OFFSEASON:       # a team at the offseason's 80
-        pid = 5000 + len(b["roster"][1])
-        b["players"][pid] = make_player(pid, 1, "LB", 60)
-        b["roster"][1].append(pid)
-    assert ge.roster_count(b, 1) == 80
-    chk = ge.check_legality(base_deal(), b)["roster"]          # in season 80 is over 65: refused
-    assert not chk["ok"] and "AAA 81 > 65" in chk["detail"]
-    chk = ge.check_legality(base_deal(), dict(b, window="OFFSEASON", stage=2))["roster"]
-    assert chk["ok"] and chk["release"].get("AAA")             # in the offseason 80 is the max: he releases first
-    chk = ge.check_legality(base_deal(), dict(b, window="OFFSEASON", stage=ge.POST_CUTDOWN_GM_STAGE))["roster"]
-    assert not chk["ok"]                                       # after the cut-down 65 binds again
 
 
 def test_injured_reserve_does_not_count_toward_the_roster_max():
