@@ -196,7 +196,11 @@ Derived from `home_coach`/`away_coach` on every regular-season game, so it is ex
 Band **17.9%–26.5%** of players with ≥8 games in both seasons, median **24.9%**, about **194 players a season**.
 
 - **Gate:** Mu's rate within ±20% relative of 24.9% over a 3-season mean.
-- **Mu source:** `player_seasons` team ids for players with ≥8 games in both seasons (what `decision_compare` reads; the `player_season_transitions` MOVED ledger is not used).
+- **Mu source:** each player's last in-season week team (`depth_charts` / `player_stats` weeks 1–23,
+  `JR > MU_COACH > player_stats > MADDEN`, falling back to `player_seasons.team_id` only when neither has
+  an in-season entry; JR 2026-12-01, M-3321) for players with ≥8 games in both seasons (what
+  `decision_compare` reads; offseason loads overwrite `player_seasons.team_id` with post-FA teams or NULL,
+  and the `player_season_transitions` MOVED ledger is not used).
 - **Primary suspect:** `free_agency_engine` acceptance bar and counter steps; `contracts_engine` market values;
   cap growth.
 - **Note:** total churn, not free agency alone; break down by `transactions.type` if the total is right but the split is not.
@@ -208,47 +212,58 @@ its bench and keeps its stars therefore scores like one that moves its top playe
 backups movable is the failure the aggregate cannot see. `decision_targets` and `decision_compare` now report
 the shape underneath it. **The A5 verdict above is unchanged and the tiers are never scored.**
 
-- **Tiers:** equal-mass thirds of each side's eligible cohort, ranked on that side's own quality number, best
-  first. Equal mass is what makes the two sides comparable at all: an OVR and an AV share no unit, but each
-  side's "top third" holds the same *share* of its cohort, so the share of movers in it can be compared.
-- **Real quality:** career PFR AV (`draft_picks.w_av` — already the quantity §4 prices blockbusters with),
-  through 2025. Coverage: the ranked cohort is the 75–83% of eligible players who have a draft row; the rest
-  are reported as an `unrated` class and never forced into the bottom third.
+- **Tiers:** equal-mass thirds of each side's **ranked** cohort (the drafted eligible players with a quality
+  score), ranked on that side's own quality number, best first (ties broken deterministically by player id, so
+  adjacent tier ranges can overlap at a cut boundary). Equal mass is what makes the two sides comparable at
+  all: an OVR and an AV share no unit, but each side's "top third" holds the same ~1/3 *share* of its ranked
+  cohort, so the share of ranked movers in it can be compared.
+- **Real quality:** career PFR AV (`draft_picks.w_av` — already the quantity §4 prices blockbusters with;
+  accepted real-NFL proxy, JR 2026-12-01), through 2025. Coverage: the ranked cohort is the 75–83% of eligible
+  players who have a draft row; the rest are reported as an `unrated` class on its own line and never forced
+  into the bottom third.
 - **Mu quality:** the mean of the two seasons' `player_seasons.overall_rating`, over the drafted eligible
-  players (`players.draft_round` 1–7) so the cohort matches the real side; `player_seasons.role` (whatever
-  role strings the save carries — starter / rotation / reserve in the current saves) is Mu's second,
+  players (`players.draft_round` 1–7) so the cohort matches the real side, using each player's last in-season
+  week team (matching nflverse's in-season team; M-3321 / M-3331 F1). `player_seasons.role` (Madden's
+  roster-card role strings such as "Impact Starter" / "Depth Filler" when populated; currently NULL in the
+  `madden_tune_*` snapshot-only databases, where the report prints `role axis: not measured`) is Mu's second,
   native axis.
-- **Comparison rule:** compare each tier's **share of the movers**, not its per-tier rate. Mu's report prints
-  its own OVR ranges beside the real side's wAV floors (top third wAV ≥ 42, middle ≥ 22, bench ≥ 0 at the
-  median pair), so a reader sees both scales and that a wAV-built tier is not a Madden OVR.
+- **Comparison rule:** compare each tier's **share of ranked movers** (`tier.moved / ranked.moved`; JR
+  2026-12-01, M-3331 F2), not its per-tier rate and not divided by total movers including `unrated` (whose
+  share differs between ~21% real and ~9% Mu). Mu's report prints its own OVR ranges beside the real side's wAV
+  floors (top third wAV ≥ 42, middle ≥ 22, bench ≥ 0 at the median pair), so a reader sees both scales and
+  that a wAV-built tier is not a Madden OVR.
 
-Real shape (2015–2025, ten pairs; each tier's **share of a pair's movers**):
+Real shape (2015–2025, ten pairs; each tier's **share of ranked movers**, `tier.moved / ranked.moved`, with
+`unrated` reported on its own line as share of the whole eligible cohort / total movers):
 
 | Tier | cohort share (pooled) | share of movers, per-pair band | per-pair median | pooled | mover rate (pooled) |
 |---|---:|---|---:|---:|---:|
-| top third | 26.3% | 17.4%–35.8% | 24.7% | 25.6% | 22.7% |
-| middle third | 26.3% | 22.4%–34.4% | 27.1% | 27.6% | 24.5% |
-| bench third | 26.2% | 13.9%–31.9% | 25.2% | 24.0% | 21.4% |
-| unrated (no draft row) | 21.3% | — | — | 22.9% | 25.0% |
+| top third | 33.4% (of ranked) | 24.1%–42.1% | 33.3% | 33.2% | 22.7% |
+| middle third | 33.4% (of ranked) | 27.6%–43.1% | 36.4% | 35.7% | 24.5% |
+| bench third | 33.3% (of ranked) | 17.4%–43.9% | 32.0% | 31.1% | 21.4% |
+| unrated (no draft row) | 21.3% (of total) | — | — | 22.9% (of total) | 25.0% |
 
 By honours (pooled, the real side's native axis): players with **2+ Pro Bowls** are 22.3% of the ranked
 cohort and 18.2% of its movers; **1 Pro Bowl** 11.5% of the cohort, 10.9% of the movers; **none** 66.2% of
 the cohort, 71.0% of the movers. Real movement is close to quality-neutral, with the decorated players moving
 somewhat less than their population share.
 
-- **What a good result looks like:** the top third's share of movers within ±10 points of the real median
-  (**25%**) and inside the real per-pair band (**17%–36%**). Real years and a simulated league's seasons do
+- **What a good result looks like:** the top third's share of ranked movers within ±10 points of the real median
+  (**33%**) and inside the real per-pair band (**24%–42%**). Real years and a simulated league's seasons do
   not line up, so a Mu pair is read against the real shape's median and band, never against a real year with
-  the same number. Movement stays near quality-neutral: the top third moves at close to its own share of the
-  cohort (~26%).
-- **What a false pass looks like:** the aggregate inside 17.9%–26.5% while the top third's share of movers
-  falls away from the real side (bench-only churn, stars pinned) or rises above it (stars churned). Both pass
-  the aggregate, and only the tier table shows them. `A5.shape` prints one line per pair saying which it is.
+  the same number. Movement stays near quality-neutral: the top third moves at close to its one-third share
+  of the ranked cohort (~33%).
+- **What a false pass looks like:** the aggregate inside 17.9%–26.5% while the top third's share of ranked
+  movers falls away from the real side (bench-only churn, stars pinned) or rises above it (stars churned). Both
+  pass the aggregate, and only the tier table shows them. `A5.shape` prints one line per pair saying which it
+  is, flagging zero-mover pairs and mover counts below 20 as noise rather than a trend.
 - **Proxies, stated where a reader sees them:** a wAV tier is not an OVR tier, and career wAV is a career
-  measure, not a season one — a move followed by a strong career is counted in the top tier, and the recent
-  pairs are less settled for players who arrived late. The honours axis comes from the same `draft_picks.csv`,
-  so an undrafted Pro Bowler is missed. All of this is printed in the report, not left to the reader to infer.
-- **Mu source:** the same `player_seasons` rows A5 reads, plus `overall_rating`, `role` and `players.draft_round`.
+  measure, not a season one (accepted proxy, JR 2026-12-01) — a move followed by a strong career is counted in
+  the top tier, and the recent pairs are less settled for players who arrived late. The honours axis comes from
+  the same `draft_picks.csv`, so an undrafted Pro Bowler is missed. All of this is printed in the report, not
+  left to the reader to infer.
+- **Mu source:** each player's last in-season week team (`depth_charts` / `player_stats` weeks 1–23, fallback
+  `player_seasons.team_id`), `player_seasons.overall_rating`, `player_seasons.role` and `players.draft_round`.
 
 ### A6. Draft by round (2015–2021 classes)
 

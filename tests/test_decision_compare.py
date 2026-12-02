@@ -2520,3 +2520,174 @@ def test_a5_tiers_without_ratings_are_report_only_and_change_no_verdict():
 
 def test_a5_tiers_need_two_seasons():
     assert C.movement_tier_shape([(1, 2025, 1, 17, 80, "starter", 1)]) is None
+
+
+def test_a5_tiers_f2_ranked_movers_and_f6_points_wording():
+    """F2/F6: tier share divides by ranked movers only; report prints '±10 points' not '±10%'."""
+    # Move 30 top, 10 middle, 10 bench, plus 50 unrated -> 50 ranked movers, 100 total movers
+    ranked_movers = set(TOP[:30]) | set(MIDDLE[:10]) | set(BENCH[:10])
+    even = set(TOP[:33]) | set(MIDDLE[:33]) | set(BENCH[:34])
+    unrated_ids = set(PLAYERS[300:])
+    rows = [(r[0], r[1], r[2], r[3], r[4], r[5], None if r[0] in unrated_ids else r[6])
+            for r in mu_pair_rows(ranked_movers | set(PLAYERS[350:]))]
+    mu = C.movement_tier_shape(rows)
+    real = real_pair_tiers(even)["2025-2026"]
+    assert mu["ranked"]["moved"] == 50 and mu["unrated"]["moved"] == 50
+    # 30 / 50 ranked movers = 0.60 (not 30 / 100 = 0.30)
+    assert mu["tiers"][0]["share_of_movers"] == 0.6
+    assert abs(sum(t["share_of_movers"] for t in mu["tiers"]) - 1.0) < 1e-9
+    rep = C.compare_decisions(
+        observed(movement_tiers=[mu],
+                 movement_pairs=[tier_pair(2023, 2024), tier_pair(2024, 2025), tier_pair(2025, 2026)]),
+        shape_targets({"2025-2026": real}),
+    )
+    text = C.format_report(rep)
+    assert "±10 points" in text and "±10%" not in text
+    assert "tier.moved / ranked.moved" in text
+
+
+def test_a5_tiers_f3_edge_cases_zero_small_and_empty_pairs():
+    """F3: 0-mover ranked pairs say 'no movers', <20 ranked movers read as noise with count, empty pairs drop."""
+    zero = C.movement_tier_shape(mu_pair_rows(set()))
+    small = C.movement_tier_shape(mu_pair_rows(set(TOP[:5]), lo=2024, hi=2025))
+    empty = C.movement_tier_shape([])
+    assert empty is None
+    empty_dict = {"from_season": 2026, "to_season": 2027, "pair": "2026-2027",
+                  "eligible": 0, "moved": 0, "rate": None,
+                  "ranked": {"label": "ranked", "eligible": 0, "moved": 0},
+                  "tiers": [], "unrated": {"label": "unrated", "eligible": 0, "moved": 0}, "roles": []}
+    real = real_pair_tiers(set(TOP[:33]) | set(MIDDLE[:33]) | set(BENCH[:34]))["2025-2026"]
+    rep = C.compare_decisions(
+        observed(movement_tiers=[small, zero, empty_dict],
+                 movement_pairs=[tier_pair(2023, 2024), tier_pair(2024, 2025), tier_pair(2025, 2026)]),
+        shape_targets({"2025-2026": real}),
+    )
+    shape = _gate(rep, "A5.shape")
+    assert "no movers" in shape.detail
+    assert "cannot be ranked" not in shape.detail
+    assert "too few movers" in shape.detail and "star-heavy" not in shape.detail
+    assert "2026-2027" not in shape.detail
+    text = C.format_report(rep)
+    assert "2026-2027" not in text
+    assert "5/5 ranked movers" in text
+    assert "0 of 400 ranked players moved" in text
+
+
+def test_a5_tiers_f4_all_null_role_prints_not_measured_and_f5_overlap_note():
+    """F4: all-NULL roles print 'role axis: not measured' instead of 'unrecorded 100%'.
+    F5: boundary OVR ties emit an overlap note."""
+    # Give players tied OVRs at the boundary (all 80) and NULL roles
+    rows = [(r[0], r[1], r[2], r[3], 80, None, r[6]) for r in mu_pair_rows(set(TOP[:30]))]
+    mu = C.movement_tier_shape(rows)
+    real = real_pair_tiers(set(TOP[:33]) | set(MIDDLE[:33]) | set(BENCH[:34]))["2025-2026"]
+    rep = C.compare_decisions(
+        observed(movement_tiers=[mu],
+                 movement_pairs=[tier_pair(2023, 2024), tier_pair(2024, 2025), tier_pair(2025, 2026)]),
+        shape_targets({"2025-2026": real}),
+    )
+    assert rep.reference["movement_tiers"]["mu_roles_measured"] is False
+    text = C.format_report(rep)
+    assert "role axis: not measured" in text
+    assert "| unrecorded |" not in text
+    assert "adjacent tier OVR ranges can overlap at a cut boundary" in text
+
+
+@pytest.mark.integration
+def test_a5_reads_last_in_season_week_team_not_overwritten_player_seasons_in_postgres():
+    """M-3321 / F1 on real Postgres, rolled back: an offseason load overwrites player_seasons(S).team_id
+    with the post-FA team (or NULL) and writes week 24+ offseason depth charts. A5 and the tier table must
+    read each player's last in-season week team (weeks 1-23), so an S-offseason signing counts in (S -> S+1),
+    not in (S-1 -> S), and an (S-1)-offseason signing is not lost when ps(S-1).team_id is overwritten."""
+    import psycopg
+    dsn = _scratch_dsn()
+    with psycopg.connect(dsn) as conn:
+        cur = conn.cursor()
+        try:
+            teams = []
+            for idx in range(3):
+                cur.execute("INSERT INTO teams (name, abbreviation) VALUES (%s, %s) RETURNING id",
+                            (f"Test Team {idx}X", f"T{idx}X"))
+                teams.append(cur.fetchone()[0])
+            team_a, team_b, team_c = teams
+
+            def add_player(name, draft_round=1):
+                cur.execute("INSERT INTO players (player_name, draft_round) VALUES (%s, %s) RETURNING id",
+                            (name, draft_round))
+                return cur.fetchone()[0]
+
+            def add_season(pid, season, ps_team, games_played, ovr=85):
+                cur.execute("INSERT INTO player_seasons (player_id, season, team_id, position, overall_rating) "
+                            "VALUES (%s, %s, %s, 'WR', %s)", (pid, season, ps_team, ovr))
+                cur.execute("INSERT INTO season_stat_general (player_id, season, games_played) "
+                            "VALUES (%s, %s, %s)", (pid, season, games_played))
+
+            def add_dc(pid, season, week, team_id, source="MADDEN", slot="WR", depth=1):
+                cur.execute("INSERT INTO depth_charts (team_id, season, week, position_slot, depth, player_id, source) "
+                            "VALUES (%s, %s, %s, %s, %s, %s, %s)",
+                            (team_id, season, week, slot, depth, pid, source))
+
+            # Player 1: on team_a in 2041 and 2042 in-season, signs with team_b in 2042 offseason
+            # (so ps(2042).team_id was overwritten to team_b, and week 24 chart has team_b).
+            # Must NOT move in 2041->2042; MUST move in 2042->2043.
+            p1 = add_player("Offseason S Mover")
+            add_season(p1, 2041, team_a, 16, ovr=90)
+            add_season(p1, 2042, team_b, 16, ovr=90)   # overwritten post-FA team!
+            add_season(p1, 2043, team_b, 16, ovr=90)
+            add_dc(p1, 2041, 18, team_a)
+            add_dc(p1, 2042, 18, team_a)
+            add_dc(p1, 2042, 24, team_b)               # offseason chart week 24 must be ignored
+            add_dc(p1, 2043, 18, team_b)
+
+            # Player 2: on team_a in 2041 in-season, became FA in 2041 offseason (ps(2041).team_id = NULL!),
+            # then played for team_b in 2042 and stayed on team_b in 2043.
+            # Must move in 2041->2042, NOT in 2042->2043.
+            p2 = add_player("Hidden S-1 Mover")
+            add_season(p2, 2041, None, 16, ovr=80)     # overwritten to NULL in 2041 offseason!
+            add_season(p2, 2042, team_b, 16, ovr=80)
+            add_season(p2, 2043, team_b, 16, ovr=80)
+            add_dc(p2, 2041, 17, team_a)
+            add_dc(p2, 2042, 17, team_b)
+            add_dc(p2, 2043, 17, team_b)
+
+            # Player 3: falls back to player_stats game when depth_charts has no entry; same-week JR > MADDEN
+            p3 = add_player("Stats Fallback Mover")
+            add_season(p3, 2041, team_c, 16, ovr=70)   # overwritten to team_c
+            add_season(p3, 2042, team_c, 16, ovr=70)
+            add_season(p3, 2043, team_c, 16, ovr=70)
+            cur.execute("INSERT INTO games (season, week, home_team_id, away_team_id, status, game_type) "
+                        "VALUES (2041, 18, %s, %s, 'COMPLETED', 'REGULAR_SEASON') RETURNING id",
+                        (team_a, team_b))
+            g_id = cur.fetchone()[0]
+            cur.execute("INSERT INTO player_stats (game_id, player_name, player_id, team_id) "
+                        "VALUES (%s, 'Stats Fallback Mover', %s, %s)", (g_id, p3, team_a))
+            add_dc(p3, 2042, 18, team_a, source="MADDEN", depth=2)
+            add_dc(p3, 2042, 18, team_c, source="JR", depth=2)        # JR beats MADDEN at same week 18
+            add_dc(p3, 2043, 18, team_c, depth=2)
+
+            # Player 4: no depth_charts or player_stats -> falls back to player_seasons.team_id (unrated)
+            p4 = add_player("PS Fallback Stayer", draft_round=None)
+            add_season(p4, 2041, team_a, 16, ovr=65)
+            add_season(p4, 2042, team_a, 16, ovr=65)
+            add_season(p4, 2043, team_b, 16, ovr=65)
+
+            rows = [r for r in C.read_games_played(cur, [2041, 2042, 2043]) if r[0] in (p1, p2, p3, p4)]
+            r_41_42 = [r for r in rows if r[1] in (2041, 2042)]
+            r_42_43 = [r for r in rows if r[1] in (2042, 2043)]
+
+            mv_41_42 = C.movement_counts([r[:4] for r in r_41_42])
+            mv_42_43 = C.movement_counts([r[:4] for r in r_42_43])
+            # 2041->2042: p1 stayed (team_a->team_a), p2 moved (team_a->team_b), p3 moved (team_a->team_c), p4 stayed
+            assert (mv_41_42["eligible"], mv_41_42["moved"]) == (4, 2)
+            # 2042->2043: p1 moved (team_a->team_b), p2 stayed, p3 stayed, p4 moved (team_a->team_b)
+            assert (mv_42_43["eligible"], mv_42_43["moved"]) == (4, 2)
+
+            sh_41_42 = C.movement_tier_shape(r_41_42)
+            sh_42_43 = C.movement_tier_shape(r_42_43)
+            assert (sh_41_42["eligible"], sh_41_42["moved"]) == (4, 2)
+            assert [t["moved"] for t in sh_41_42["tiers"]] == [0, 1, 1]   # p1 (top) stayed; p2, p3 moved
+            assert sh_41_42["unrated"]["moved"] == 0
+            assert (sh_42_43["eligible"], sh_42_43["moved"]) == (4, 2)
+            assert [t["moved"] for t in sh_42_43["tiers"]] == [1, 0, 0]   # p1 (top) moved in 42->43
+            assert sh_42_43["unrated"]["moved"] == 1
+        finally:
+            conn.rollback()

@@ -162,12 +162,39 @@ def test_movement_tier_table_splits_bench_churn_from_star_churn():
 def test_movement_tier_table_reports_unrated_beside_the_tiers():
     eligible = {"a": True, "b": False, "c": True, "d": False}
     table = D.movement_tier_table(eligible, {"a": 90.0, "b": 70.0, "c": None})   # c has a rating but none usable
-    assert table["ranked"]["eligible"] == 2
+    assert table["ranked"]["eligible"] == 2 and table["ranked"]["moved"] == 1
     assert table["unrated"]["eligible"] == 2 and table["unrated"]["moved"] == 1
-    assert table["unrated"]["share_of_movers"] == 0.5          # 1 of both movers
-    assert abs(sum(t["share_of_movers"] for t in table["tiers"]) + table["unrated"]["share_of_movers"]
-               - 1.0) < 1e-9
+    assert table["unrated"]["share_of_movers"] == 0.5          # 1 of 2 total movers
+    # F2: tier shares divide by ranked movers only (tier.moved / ranked.moved), not total movers
+    assert abs(sum(t["share_of_movers"] for t in table["tiers"]) - 1.0) < 1e-9
+    assert abs(sum(t["share_of_cohort"] for t in table["tiers"]) - 1.0) < 1e-9
+    assert table["tiers"][0]["share_of_movers"] == 1.0
     assert D.movement_tier_table({}, {})["ranked"]["eligible"] == 0
+
+
+def test_movement_tier_table_is_invariant_to_unrated_share():
+    """F2: with the same ranked movers, 10% unrated vs 25% unrated must give the exact same tier shares."""
+    ranked_elig = {f"r{i}": i < 3 for i in range(9)}            # 3 ranked movers, 1 per tier
+    quality = {f"r{i}": float(100 - (i % 3) * 10 - i) for i in range(9)}
+    # Case 1: 1 unrated (10% of 10), who moved; Case 2: 3 unrated (25% of 12), all moved
+    low_unrated = dict(ranked_elig, u0=True)
+    high_unrated = dict(ranked_elig, u0=True, u1=True, u2=True)
+    t_low = D.movement_tier_table(low_unrated, quality)
+    t_high = D.movement_tier_table(high_unrated, quality)
+    assert [r["share_of_movers"] for r in t_low["tiers"]] == [r["share_of_movers"] for r in t_high["tiers"]]
+    assert [r["share_of_cohort"] for r in t_low["tiers"]] == [r["share_of_cohort"] for r in t_high["tiers"]]
+    assert t_low["unrated"]["share_of_cohort"] == 0.1 and t_high["unrated"]["share_of_cohort"] == 0.25
+
+
+def test_rank_thirds_breaks_ties_numerically_for_ints():
+    """F5: integer player_ids tied at a cut sort numerically (999 < 1000), not lexically ('1000' < '999')."""
+    quality = {1000: 80.0, 999: 80.0, 1001: 90.0, 1002: 70.0}
+    assigned, cuts = D.rank_thirds(quality)
+    assert assigned[1001] == "top"
+    assert assigned[999] == "top"
+    assert assigned[1000] == "middle"
+    assert assigned[1002] == "bench"
+    assert cuts[0]["quality_lo"] == 80.0 and cuts[1]["quality_hi"] == 80.0
 
 
 def test_real_movement_tiers_from_a_fixture_pin_the_mapping():
@@ -186,6 +213,7 @@ def test_real_movement_tiers_from_a_fixture_pin_the_mapping():
     assert [row["quality_hi"] for row in t["tiers"]] == [90.0, 30.0, 5.0]
     assert [row["eligible"] for row in t["tiers"]] == [2, 2, 2]
     assert [row["moved"] for row in t["tiers"]] == [1, 1, 1]      # player 2 is top, 4 middle, 6 bench
+    assert [round(row["share_of_movers"], 4) for row in t["tiers"]] == [0.3333, 0.3333, 0.3333]
     assert t["unrated"]["eligible"] == 1 and t["unrated"]["moved"] == 1    # player 7, no draft row
     assert t["unrated"]["share_of_movers"] == 0.25
     honours = {row["label"]: row for row in t["honours"]}
@@ -194,13 +222,77 @@ def test_real_movement_tiers_from_a_fixture_pin_the_mapping():
 
 
 def test_pooled_and_shape_bands_sum_the_pairs():
-    table = {"pair": "1-2", "tiers": [{"label": "top", "eligible": 2, "moved": 1,
-                                       "share_of_movers": 0.25}],
+    table = {"pair": "1-2",
+             "ranked": {"label": "ranked", "eligible": 2, "moved": 1},
+             "unrated": {"label": "unrated", "eligible": 1, "moved": 1},
+             "tiers": [{"label": "top", "eligible": 2, "moved": 1, "share_of_movers": 0.25}],
              "honours": []}
     pooled = D.pooled_strata([table])
     assert pooled[0] == {"label": "top", "eligible": 2, "moved": 1, "rate": 0.5,
                          "share_of_cohort": 1.0, "share_of_movers": 1.0}
+    coverage = {r["label"]: r for r in D.pooled_strata([table], key="ranked", include=("unrated",))}
+    assert coverage["unrated"]["share_of_cohort"] == round(1 / 3, 4)
+    assert coverage["unrated"]["share_of_movers"] == 0.5
     later = dict(table, pair="2-3")
     shape = D.movement_shape({"1-2": table, "2-3": later})
     assert shape["top"]["by_season"] == {"1-2": 0.25, "2-3": 0.25}
     assert shape["top"]["median"] == 0.25
+
+
+def test_build_targets_reads_csv_files_and_builds_tiers(tmp_path, monkeypatch):
+    """F6: pin build_targets' nflverse CSV reading path without downloading."""
+    import csv
+
+    files = {}
+
+    def write_csv(name, fieldnames, rows):
+        p = tmp_path / name
+        p.parent.mkdir(parents=True, exist_ok=True)
+        with open(p, "w", newline="", encoding="utf-8") as fh:
+            w = csv.DictWriter(fh, fieldnames=fieldnames)
+            w.writeheader()
+            w.writerows(rows)
+        files[name] = str(p)
+
+    write_csv("nflverse_games.csv",
+              ["season", "game_type", "week", "gameday", "home_team", "away_team", "home_coach", "away_coach"],
+              [{"season": 2024, "game_type": "REG", "week": 1, "gameday": "2024-09-08",
+                "home_team": "AAA", "away_team": "BBB", "home_coach": "C1", "away_coach": "C2"},
+               {"season": 2025, "game_type": "REG", "week": 1, "gameday": "2025-09-07",
+                "home_team": "AAA", "away_team": "BBB", "home_coach": "C1", "away_coach": "C3"}])
+    write_csv("nflverse_players.csv", ["gsis_id", "birth_date", "position"],
+              [{"gsis_id": f"p{i}", "birth_date": "1998-01-01", "position": "WR"} for i in range(5)])
+    write_csv("nflverse_draft_picks.csv",
+              ["gsis_id", "season", "round", "games", "seasons_started", "w_av", "probowls", "position"],
+              [{"gsis_id": "p0", "season": 2021, "round": 1, "games": 50, "seasons_started": 3,
+                "w_av": 60, "probowls": 2, "position": "WR"},
+               {"gsis_id": "p1", "season": 2022, "round": 2, "games": 40, "seasons_started": 2,
+                "w_av": 30, "probowls": 1, "position": "WR"},
+               {"gsis_id": "p2", "season": 2023, "round": 3, "games": 30, "seasons_started": 2,
+                "w_av": 10, "probowls": 0, "position": "WR"}])
+    for s in range(D.ROSTER_FIRST, 2026):
+        write_csv(f"nflverse_roster_{s}.csv", ["gsis_id", "season", "status", "position"],
+                  [{"gsis_id": f"p{i}", "season": s, "status": "ACT", "position": "WR"} for i in range(5)]
+                  if s >= 2024 else [])
+    write_csv("nflverse_stats_player_reg_2024.csv", ["player_id", "games", "recent_team"],
+              [{"player_id": f"p{i}", "games": 16, "recent_team": "AAA"} for i in range(5)])
+    write_csv("nflverse_stats_player_reg_2025.csv", ["player_id", "games", "recent_team"],
+              [{"player_id": "p0", "games": 16, "recent_team": "BBB"},
+               {"player_id": "p1", "games": 16, "recent_team": "AAA"},
+               {"player_id": "p2", "games": 16, "recent_team": "AAA"},
+               {"player_id": "p3", "games": 16, "recent_team": "BBB"},
+               {"player_id": "p4", "games": 16, "recent_team": "AAA"}])
+    write_csv("nflverse_trades.csv", ["season", "trade_id", "pfr_id", "trade_date"],
+              [{"season": 2024, "trade_id": "1", "pfr_id": "P0", "trade_date": "2024-10-15"}])
+
+    monkeypatch.setattr(D, "_get", lambda url, cache_name, refresh=False: files[cache_name])
+    doc = D.build_targets([2024, 2025])
+    tiers = doc["team_movement"]["tiers"]
+    pair = tiers["by_pair"]["2024-2025"]
+    assert pair["eligible"] == 5 and pair["moved"] == 2
+    assert pair["ranked"]["moved"] == 1 and pair["unrated"]["moved"] == 1
+    assert pair["tiers"][0]["label"] == "top" and pair["tiers"][0]["share_of_movers"] == 1.0
+    assert {r["label"] for r in tiers["pooled"]["tiers"]} == {"top", "middle", "bench"}
+    assert {r["label"] for r in tiers["pooled"]["coverage"]} == {"ranked", "unrated"}
+    md = D.report_markdown(doc)
+    assert "tier.moved / ranked.moved" in md and "2024-2025" in md

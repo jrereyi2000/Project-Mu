@@ -31,10 +31,11 @@ can check the split, not assume it.
 
 Output: data/tuning/decision_targets.json  {"meta": {...}, "career_length": {...}, "retirement_age": {...},
 "coach_changes": {...}, "trades": {...}, "team_movement": {...}, "draft_by_round": {...}, "rookie_usage": {...}}
-and a markdown report beside it. `team_movement.tiers` (JR, 2026-12-01, M-3319) is the report-only shape
-underneath A5: each season pair's eligible movers split into equal-mass quality thirds (career wAV), plus the
-players with no draft row and the Pro Bowl honours axis, so a bench-heavy churn and a star exodus can be
-told apart. The aggregate A5 rule is untouched.
+and a markdown report beside it. `team_movement.tiers` (JR, 2026-12-01, M-3319 / M-3331) is the report-only
+shape underneath A5: each season pair's drafted eligible players split into equal-mass quality thirds (career
+wAV), compared by ranked movers only (`tier.moved / ranked.moved`), plus the unrated (no draft row) class on
+its own line and the Pro Bowl honours axis, so a bench-heavy churn and a star exodus can be told apart. The
+aggregate A5 rule is untouched.
 """
 import argparse
 import datetime as dt
@@ -127,13 +128,15 @@ def pair_key(lo, hi):
 def rank_thirds(quality, tier_names=MOVEMENT_TIERS):
     """{key: quality} -> ({key: tier}, [{"label", "n", "quality_lo", "quality_hi"}]), best first.
 
-    **Equal-mass tiers.** The keys are sorted by quality (highest first, ties broken by key so a rerun is
-    identical) and cut into three parts, the remainder going to the best tiers. Equal mass is the point: it
-    is what lets a Madden OVR and a career wAV — scales with no unit in common — be compared at all, because
-    each side's tier holds the same *share* of its own cohort. The absolute cut points the ranking produced
-    come back in the cut rows, so a reader sees what "top third" meant in OVR and in wAV.
+    **Equal-mass tiers.** The keys are sorted by quality (highest first; ties broken deterministically by
+    player id — numeric ascending for ints, lexical for strings — so a rerun is identical) and cut into
+    three parts, the remainder going to the best tiers. Equal mass is the point: it is what lets a Madden OVR
+    and a career wAV — scales with no unit in common — be compared at all, because each side's tier holds the
+    same *share* of its own ranked cohort. Because tied players can span a cut boundary, adjacent tiers'
+    reported quality ranges can overlap at that cut value.
     """
-    order = sorted(quality, key=lambda k: (-float(quality[k]), str(k)))
+    order = sorted(quality, key=lambda k: (-float(quality[k]), 0 if isinstance(k, int) else 1,
+                                           k if isinstance(k, int) else str(k)))
     n = len(order)
     assigned, cuts = {}, []
     base, rem = divmod(n, len(tier_names))
@@ -169,26 +172,28 @@ def movement_tier_table(eligible, quality):
               forced into the bottom tier.
 
     Returns {"ranked", "tiers", "unrated"}. Every row carries `eligible`, `moved`, `rate`,
-    `share_of_cohort` (its share of the eligible cohort — the equal-mass baseline is ~1/3 for a tier) and
-    `share_of_movers` (its share of the pair's movers). `share_of_movers` is the comparable quantity: it
-    needs no common scale, only the same tier sizes on each side.
+    `share_of_cohort` and `share_of_movers`. For the three quality tiers (`top`, `middle`, `bench`), both
+    shares use the **ranked** denominator (`tier.eligible / ranked.eligible` and `tier.moved / ranked.moved`,
+    JR 2026-12-01, M-3331 F2), so differences in unrated share between the real NFL and Mu never skew the
+    tier comparison; `ranked` and `unrated` report their shares of the whole eligible cohort and total movers.
     """
     ranked = {k: float(q) for k, q in (quality or {}).items() if q is not None and k in eligible}
     assigned, cuts = rank_thirds(ranked)
     total = len(eligible)
     total_moved = sum(1 for moved in eligible.values() if moved)
+    ranked_eligible = len(ranked)
+    ranked_moved = sum(1 for k in assigned if eligible[k])
     tiers = []
     for cut in cuts:
         members = [k for k, tier in assigned.items() if tier == cut["label"]]
         moved = sum(1 for k in members if eligible[k])
-        row = _movement_row(cut["label"], len(members), moved, total, total_moved)
+        row = _movement_row(cut["label"], len(members), moved, ranked_eligible, ranked_moved)
         row["quality_lo"], row["quality_hi"] = cut["quality_lo"], cut["quality_hi"]
         tiers.append(row)
     unrated = [k for k in eligible if k not in assigned]
     unrated_moved = sum(1 for k in unrated if eligible[k])
-    ranked_moved = sum(1 for k in assigned if eligible[k])
     return {
-        "ranked": _movement_row("ranked", len(ranked), ranked_moved, total, total_moved),
+        "ranked": _movement_row("ranked", ranked_eligible, ranked_moved, total, total_moved),
         "tiers": tiers,
         "unrated": _movement_row(UNRATED, len(unrated), unrated_moved, total, total_moved),
     }
@@ -264,16 +269,23 @@ def real_movement_tiers(seasons, per_season_team, drafted):
 def pooled_strata(tables, key="tiers", include=()):
     """Sum a stratified axis over every pair: [{label, eligible, moved, rate, shares}] for the whole window.
 
-    `include` names further row lists on each table to pool with the main one (`("unrated",)` for the tiers),
-    so that the shares are of the whole eligible cohort rather than only its ranked part.
+    With the default `key="tiers"`, pools the three quality tiers over the **ranked** cohort/movers (`include=()`),
+    matching `movement_tier_table` and `movement_shape`. `include` may name dict/list row keys (e.g.
+    `key="ranked", include=("unrated",)` for coverage over the whole eligible cohort).
     """
     groups = {}
     for table in tables:
-        rows = list(table.get(key) or [])
+        raw = table.get(key)
+        if isinstance(raw, dict):
+            rows = [raw] if raw.get("eligible") else []
+        else:
+            rows = list(raw or [])
         for extra in include:
             row = table.get(extra)
-            if row and row.get("eligible"):
+            if isinstance(row, dict) and row.get("eligible"):
                 rows.append(row)
+            elif isinstance(row, list):
+                rows.extend(r for r in row if r.get("eligible"))
         for row in rows:
             entry = groups.setdefault(row["label"], {"eligible": 0, "moved": 0})
             entry["eligible"] += row["eligible"]
@@ -638,22 +650,27 @@ def build_targets(seasons=None, cache_refresh=False):
     trades = trade_counts(rows(path("trades", "trades.csv")), seasons, windows)
 
     top_season = max(seasons)
+    tier_tables = list(movement_tier_pairs.values())
     movement_tiers = {
-        "quality": f"career wAV (draft_picks.w_av), through {top_season}",
+        "quality": f"career wAV (draft_picks.w_av), through {top_season} (accepted real-NFL proxy; JR 2026-12-01)",
         "cohort": "eligible = >=8 games in both seasons and a team in each season (A5's own rule); ranked = "
                   "the eligible players with a draft_picks row, who carry a career wAV",
-        "tier_rule": "equal-mass thirds of the ranked cohort by career wAV, best first; the unrated class is "
-                     "every eligible player with no draft row and is never forced into the bottom tier",
-        "comparison_rule": "compare each tier's share_of_movers (its share of the pair's movers), not its "
-                           "per-tier rate: OVR and wAV share no scale, and equal-mass tiers are what make "
-                           "the two sides' shares comparable",
-        "proxy_warning": "career wAV is a career measure, not a season one: it reads a player's whole career "
-                         f"through {top_season}, so a move followed by a strong career is counted in the top "
-                         "tier, and the recent pairs are less settled for players who arrived late",
+        "tier_rule": "equal-mass thirds of the ranked cohort by career wAV, best first (ties broken by player "
+                     "id, so boundary wAV ranges can overlap); the unrated class is every eligible player "
+                     "with no draft row, reported on its own line and never forced into the bottom tier",
+        "comparison_rule": "compare each tier's share_of_movers over ranked movers only (tier.moved / "
+                           "ranked.moved; JR 2026-12-01, M-3331 F2), not its per-tier rate and not divided "
+                           "by total movers including unrated: OVR and wAV share no scale, and equal-mass "
+                           "thirds over ranked movers keep the real and Mu baselines identical (~1/3 each)",
+        "proxy_warning": "career wAV is a career measure, not a season one (accepted proxy, JR 2026-12-01): it "
+                         f"reads a player's whole career through {top_season}, so a move followed by a strong "
+                         "career is counted in the top tier, and the recent pairs are less settled for "
+                         "players who arrived late",
         "by_pair": movement_tier_pairs,
         "shape": movement_shape(movement_tier_pairs),
-        "pooled": {"tiers": pooled_strata(list(movement_tier_pairs.values()), include=("unrated",)),
-                   "honours": pooled_strata(list(movement_tier_pairs.values()), key="honours")},
+        "pooled": {"tiers": pooled_strata(tier_tables),
+                   "coverage": pooled_strata(tier_tables, key="ranked", include=("unrated",)),
+                   "honours": pooled_strata(tier_tables, key="honours")},
     }
 
     return {
@@ -683,11 +700,12 @@ def build_targets(seasons=None, cache_refresh=False):
                          "scope; GM and coordinator changes are deferred to a post-2034 pass (no dataset; HC "
                          "changes act as the proxy for owner_hiring)",
                 "status": "P0-2 settled; only the section-5 rejected-gate list awaits confirmation",
-                "a5_tiers": "JR, 2026-12-01 (M-3319): A5 stays one aggregate gate on a rule that does not "
+                "a5_tiers": "JR, 2026-12-01 (M-3319 / M-3331): A5 stays one aggregate gate on a rule that does not "
                             "change; the quality tiers are report-only evidence beside it, so a league that "
-                            "churns its bench cannot read like one that moves its stars. Equal-mass thirds, "
-                            "ranked on career wAV here and on mean OVR on the Mu side, compared by each "
-                            "tier's share of the movers",
+                            "churns its bench cannot read like one that moves its stars. Equal-mass thirds of "
+                            "the ranked cohort (career wAV here, accepted proxy; mean OVR on the Mu side), "
+                            "compared by tier.moved / ranked.moved (ranked movers only), with unrated reported "
+                            "on its own line",
             },
             "positions": {g: sorted(v) for g, v in GROUPS.items()},
         },
@@ -788,22 +806,27 @@ def report_markdown(doc):
               f"- **Cohort:** {t['cohort']}.", "",
               "| Pair | rate | tier | wAV | eligible | moved | rate | share of cohort | share of movers |",
               "|---|---:|---|---:|---:|---:|---:|---:|---:|"]
+        def _pct_s(v):
+            return f"{v:.1%}" if v is not None else "—"
+
         for key, table in sorted(t["by_pair"].items()):
             for row in table["tiers"] + ([table["unrated"]] if table["unrated"]["eligible"] else []):
                 q = (f"{row['quality_lo']:g}–{row['quality_hi']:g}" if "quality_lo" in row else "—")
-                rate = f"{row['rate']:.1%}" if row["rate"] is not None else "—"
-                L.append(f"| {key} | {table['rate']:.1%} | {row['label']} | {q} | {row['eligible']} | "
-                         f"{row['moved']} | {rate} | {row['share_of_cohort']:.1%} | "
-                         f"{row['share_of_movers']:.1%} |")
+                L.append(f"| {key} | {_pct_s(table.get('rate'))} | {row['label']} | {q} | {row['eligible']} | "
+                         f"{row['moved']} | {_pct_s(row.get('rate'))} | {_pct_s(row.get('share_of_cohort'))} | "
+                         f"{_pct_s(row.get('share_of_movers'))} |")
+        L += ["", "*Tier shares (`top`, `middle`, `bench`) divide by the ranked cohort/movers; `unrated` divides "
+                  "by the whole eligible cohort/movers. Equal-mass thirds break boundary wAV ties deterministically "
+                  "by player id, so adjacent tier wAV ranges can overlap at a cut.*"]
         shape = t.get("shape") or {}
         if shape:
             L += ["", f"Across the {len(t['by_pair'])} pairs the top third supplied **"
-                      f"{shape['top']['median']:.1%}** of the movers (band {shape['top']['lo']:.1%}–"
+                      f"{shape['top']['median']:.1%}** of the ranked movers (band {shape['top']['lo']:.1%}–"
                       f"{shape['top']['hi']:.1%}), the middle third {shape['middle']['median']:.1%} "
                       f"({shape['middle']['lo']:.1%}–{shape['middle']['hi']:.1%}) and the bench third "
                       f"{shape['bench']['median']:.1%} ({shape['bench']['lo']:.1%}–{shape['bench']['hi']:.1%}). "
-                      "That is the real shape's yardstick: movement is close to quality-neutral, with the top "
-                      "third only modestly under its own share of the cohort."]
+                      "That is the real shape's yardstick: movement is close to quality-neutral, with each "
+                      "ranked third supplying roughly a third of the ranked movers."]
         pooled = (t.get("pooled") or {}).get("honours") or []
         if pooled:
             L += ["", "### The same movement by Pro Bowl honours (native axis, pooled over the window)", "",
@@ -814,8 +837,8 @@ def report_markdown(doc):
                   "| honours | eligible | moved | rate | share of cohort | share of movers |",
                   "|---|---:|---:|---:|---:|---:|"]
             for row in pooled:
-                L.append(f"| {row['label']} | {row['eligible']} | {row['moved']} | {row['rate']:.1%} | "
-                         f"{row['share_of_cohort']:.1%} | {row['share_of_movers']:.1%} |")
+                L.append(f"| {row['label']} | {row['eligible']} | {row['moved']} | {_pct_s(row.get('rate'))} | "
+                         f"{_pct_s(row.get('share_of_cohort'))} | {_pct_s(row.get('share_of_movers'))} |")
 
 
     L += ["", "## Draft by round", "",
