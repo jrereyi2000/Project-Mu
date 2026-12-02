@@ -201,6 +201,54 @@ Band **17.9%–26.5%** of players with ≥8 games in both seasons, median **24.9
   cap growth.
 - **Note:** total churn, not free agency alone; break down by `transactions.type` if the total is right but the split is not.
 
+#### A5 by quality tier (report only, JR 2026-12-01)
+
+The rate above is one number: every eligible player who changed team counts the same. A league that churns
+its bench and keeps its stars therefore scores like one that moves its top players — reaching 24.9% by making
+backups movable is the failure the aggregate cannot see. `decision_targets` and `decision_compare` now report
+the shape underneath it. **The A5 verdict above is unchanged and the tiers are never scored.**
+
+- **Tiers:** equal-mass thirds of each side's eligible cohort, ranked on that side's own quality number, best
+  first. Equal mass is what makes the two sides comparable at all: an OVR and an AV share no unit, but each
+  side's "top third" holds the same *share* of its cohort, so the share of movers in it can be compared.
+- **Real quality:** career PFR AV (`draft_picks.w_av` — already the quantity §4 prices blockbusters with),
+  through 2025. Coverage: the ranked cohort is the 75–83% of eligible players who have a draft row; the rest
+  are reported as an `unrated` class and never forced into the bottom third.
+- **Mu quality:** the mean of the two seasons' `player_seasons.overall_rating`, over the drafted eligible
+  players (`players.draft_round` 1–7) so the cohort matches the real side; `player_seasons.role`
+  (starter / rotation / reserve) is Mu's second, native axis.
+- **Comparison rule:** compare each tier's **share of the movers**, not its per-tier rate. Mu's report prints
+  its own OVR ranges beside the real side's wAV floors (top third wAV ≥ 42, middle ≥ 22, bench ≥ 0 at the
+  median pair), so a reader sees both scales and that a wAV-built tier is not a Madden OVR.
+
+Real shape (2015–2025, ten pairs; each tier's **share of a pair's movers**):
+
+| Tier | cohort share (pooled) | share of movers, per-pair band | per-pair median | pooled | mover rate (pooled) |
+|---|---:|---|---:|---:|---:|
+| top third | 26.3% | 17.4%–35.8% | 24.7% | 25.6% | 22.7% |
+| middle third | 26.3% | 22.4%–34.4% | 27.1% | 27.6% | 24.5% |
+| bench third | 26.2% | 13.9%–31.9% | 25.2% | 24.0% | 21.4% |
+| unrated (no draft row) | 21.3% | — | — | 22.9% | 25.0% |
+
+By honours (pooled, the real side's native axis): players with **2+ Pro Bowls** are 22.3% of the ranked
+cohort and 18.2% of its movers; **1 Pro Bowl** 11.5% of the cohort, 10.9% of the movers; **none** 66.2% of
+the cohort, 71.0% of the movers. Real movement is close to quality-neutral, with the decorated players moving
+somewhat less than their population share.
+
+- **What a good result looks like:** the top third's share of movers within ±10 points of the real median
+  (**25%**) and inside the real per-pair band (**17%–36%**). Real years and a simulated league's seasons do
+  not line up, so a Mu pair is read against the real shape's median and band, never against a real year with
+  the same number. Movement stays near quality-neutral: the top third moves at close to its own share of the
+  cohort (~26%).
+- **What a false pass looks like:** the aggregate inside 17.9%–26.5% while the top third's share of movers
+  falls away from the real side (bench-only churn, stars pinned) or rises above it (stars churned). Both pass
+  the aggregate, and only the tier table shows them. `A5.shape` prints one line per pair saying which it is.
+- **Proxies, stated where a reader sees them:** a wAV tier is not an OVR tier, and career wAV is a career
+  measure, not a season one — a move followed by a strong career is counted in the top tier, and the recent
+  pairs are less settled for players who arrived late. The honours axis comes from the same `draft_picks.csv`,
+  so an undrafted Pro Bowler is missed. All of this is printed in the report, not left to the reader to infer.
+- **Mu source:** the same `player_seasons` rows A5 reads, plus `overall_rating`, `role` and `players.draft_round`.
+
 ### A6. Draft by round (2015–2021 classes)
 
 | Round | n | median career games | median wAV | share with 2+ started seasons |

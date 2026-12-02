@@ -324,7 +324,7 @@ def test_all_pass():
     rep = C.compare_decisions(observed(), targets())
     assert rep.overall == C.PASS
     assert all(g.verdict == C.PASS for g in rep.gates if g.verdict != C.REPORT_ONLY)
-    assert rep.counts()[C.PASS] == len(rep.gates) - 3   # inflow, offseason trades and mid-season: report only
+    assert rep.counts()[C.PASS] == len(rep.gates) - 4   # inflow, offseason trades, mid-season and A5.shape: report only
 
 
 def test_a_failing_gate_fails_the_report():
@@ -604,7 +604,11 @@ PROPOSALS += [(2026, 9, "EXPIRED", "IN_SEASON")]
 
 
 def _movement_rows():
-    """400 players in four seasons; exactly 100 change team on each consecutive pair (a 25% rate)."""
+    """400 players in four seasons; exactly 100 change team on each consecutive pair (a 25% rate).
+
+    Each row also carries the OVR, role and Madden draft round the A5 tiers rank on (M-3319); players above
+    320 have no draft round, so the unrated class is exercised too.
+    """
     team = {pid: {s: 1 for s in (2023, 2024, 2025, 2026)} for pid in range(1, 401)}
     for pid in range(1, 101):
         team[pid][2024] = team[pid][2025] = team[pid][2026] = 2
@@ -612,7 +616,10 @@ def _movement_rows():
         team[pid][2025] = team[pid][2026] = 3
     for pid in range(201, 301):
         team[pid][2026] = 4
-    return [(pid, s, team[pid][s], 17) for pid in team for s in (2023, 2024, 2025, 2026)]
+    return [(pid, s, team[pid][s], 17, 60 + (pid % 41),
+             "starter" if pid % 3 == 0 else ("rotation" if pid % 3 == 1 else "reserve"),
+             1 + (pid % 7) if pid <= 320 else None)
+            for pid in team for s in (2023, 2024, 2025, 2026)]
 
 
 MOVEMENT_ROWS = _movement_rows()
@@ -729,7 +736,7 @@ class FakeCursor:
             self._rows = [(season, LAST_WEEK[season]) for season in self._seasons(p) if season in LAST_WEEK]
         elif "count(*) FROM games WHERE season" in s:
             self._rows = [(GAMES.get(p[0], 0),)]
-        elif "FROM player_seasons ps LEFT JOIN season_stat_general" in s:
+        elif "ps.overall_rating" in s:
             self._rows = [r for r in MOVEMENT_ROWS if r[1] in self._seasons(p)]
         elif "FROM draft_prospects dp" in s:
             self._rows = [r for r in DRAFT_ROWS if r[1] <= p[0]]
@@ -772,6 +779,11 @@ def test_extract_reads_every_gate():
     assert obs["retirement_age"]["drafted"]["QB"]["n"] == 2
     assert obs["team_movement"]["from_season"] == 2025
     assert [p["rate"] for p in obs["movement_pairs"]] == [0.25, 0.25, 0.25]
+    assert obs["team_movement_tiers"]["pair"] == "2025-2026"
+    assert [t["eligible"] for t in obs["movement_tiers"]] == [400, 400, 400]     # the same cohort as A5
+    assert [t["moved"] for t in obs["movement_tiers"]] == [100, 100, 100]
+    assert obs["movement_tiers"][0]["ranked"]["eligible"] == 320    # 80 of the 400 have no draft round
+    assert obs["movement_tiers"][0]["unrated"]["eligible"] == 80
     assert obs["draft_by_round"]["1"]["n"] == 1                       # the 2026 and 2027 classes are too recent
     assert obs["rookie_usage"]["n"] == 2                              # the 2025 WR and the 2026 QB
     assert obs["player_inflow"]["seasons"][2026]["newcomers"] == 4    # P3-06a: 3 rookies + 1 veteran
@@ -2389,3 +2401,122 @@ def test_a_draft_schedule_counts_only_picks_actually_made_in_postgres():
             assert (inf["drafted"], inf["undrafted"], inf["split_source"]) == (15, 5, "bounded")
         finally:
             conn.rollback()
+
+
+# ------------------------------------------------------------------ A5 by quality tier (M-3319)
+PLAYERS = [f"p{i}" for i in range(400)]
+TOP, MIDDLE, BENCH = PLAYERS[:134], PLAYERS[134:267], PLAYERS[267:]   # the equal-mass thirds
+
+
+def mu_pair_rows(movers, ovr=True, lo=2025, hi=2026):
+    """400 players over one season pair: `movers` change team, ranked by OVR 400 (best) .. 1 (worst).
+
+    400 eligible is what A5's own cohort minimum needs, so the aggregate gate can be scored on the same
+    fixture the tiers are read from.
+    """
+    rows = []
+    for i, pid in enumerate(PLAYERS):
+        rating = (400 - i) if ovr else None
+        role = "starter" if i < 134 else ("rotation" if i < 267 else "reserve")
+        rows.append((pid, lo, 1, 17, rating, role, 1))
+        rows.append((pid, hi, 2 if pid in movers else 1, 17, rating, role, 1))
+    return rows
+
+
+def real_pair_tiers(movers):
+    """The same 400 players on the real side: ranked by career wAV, `movers` change team."""
+    before = {pid: (1, 17) for pid in PLAYERS}
+    after = {pid: (2 if pid in movers else 1, 17) for pid in PLAYERS}
+    drafted = {pid: {"w_av": float(400 - i), "probowls": 0} for i, pid in enumerate(PLAYERS)}
+    return D.real_movement_tiers([2025, 2026], {2025: before, 2026: after}, drafted)
+
+
+def shape_targets(real_pairs):
+    """targets() plus the real side's tier tables, as decision_targets.py writes them."""
+    tg = targets()
+    tg["team_movement"]["tiers"] = {
+        "by_pair": real_pairs,
+        "shape": D.movement_shape(real_pairs),
+        "pooled": {},
+        "quality": "career wAV (draft_picks.w_av), through 2025",
+        "cohort": "eligible = >=8 games in both seasons and a team in each season (A5's own rule)",
+        "tier_rule": "equal-mass thirds of the ranked cohort by career wAV, best first",
+        "comparison_rule": "compare each tier's share_of_movers, not its per-tier rate",
+        "proxy_warning": "career wAV is a career measure, not a season one",
+    }
+    return tg
+
+
+def tier_pair(lo=2023, hi=2024, eligible=400, moved=100):
+    return movement_pair(lo, hi, eligible, moved)
+
+
+def test_a5_tiers_expose_bench_churn_the_aggregate_cannot_see():
+    """JR's case: 25 % by moving the bench. The aggregate passes, the shape does not."""
+    bench = set(BENCH[:100])                                    # 100 of the 133 bench third
+    even = set(TOP[:33]) | set(MIDDLE[:33]) | set(BENCH[:34])
+    mu = C.movement_tier_shape(mu_pair_rows(bench))
+    real = real_pair_tiers(even)["2025-2026"]
+    assert mu["eligible"] == real["eligible"] == 400
+    assert mu["moved"] == 100 and mu["rate"] == 0.25            # inside A5's 17.9-26.5 %
+    agg = C.movement_counts([r[:4] for r in mu_pair_rows(bench)])
+    assert (agg["eligible"], agg["moved"]) == (mu["eligible"], mu["moved"])   # one cohort, two views
+    top, middle, bench_row = mu["tiers"]
+    assert top["moved"] == 0 and top["rate"] == 0.0 and top["share_of_movers"] == 0.0
+    assert bench_row["moved"] == 100 and round(bench_row["rate"], 3) == 0.752
+    assert bench_row["share_of_movers"] == 1.0                   # every mover is a bench player
+    real_shares = [t["share_of_movers"] for t in real["tiers"]]
+    assert max(real_shares) - min(real_shares) < 0.15            # the real side is quality-neutral
+    obs = observed(movement_tiers=[mu],
+                   movement_pairs=[tier_pair(2023, 2024), tier_pair(2024, 2025), tier_pair(2025, 2026)])
+    rep = C.compare_decisions(obs, shape_targets({"2025-2026": real}))
+    assert _gate(rep, "A5").verdict == C.PASS                    # the aggregate is unchanged and in band
+    shape = _gate(rep, "A5.shape")
+    assert shape.verdict == C.REPORT_ONLY and "bench-heavy" in shape.detail
+    assert rep.overall == C.PASS
+    text = C.format_report(rep)
+    assert "A5 by quality tier (report only)" in text
+    assert "false pass" in text
+    assert "| 2025-2026 | top |" in text and "The real yardstick, per tier" in text
+    assert "bench-heavy" in text
+
+
+def test_a5_tiers_keep_a_single_star_move_out_of_the_average():
+    """One star moves: the aggregate reads 0.3 % and hides it, the top tier does not."""
+    mu = C.movement_tier_shape(mu_pair_rows({PLAYERS[0]}))
+    assert mu["moved"] == 1 and mu["rate"] == 0.0025
+    top, middle, bench_row = mu["tiers"]
+    assert top["moved"] == 1 and top["share_of_movers"] == 1.0
+    assert middle["moved"] == 0 and bench_row["moved"] == 0
+    assert "star-heavy" in C._shape_reading(0.5) and "in line" in C._shape_reading(0.02)
+    assert "bench-heavy" in C._shape_reading(-0.15)
+    assert "not measured" in C._shape_reading(None)
+
+
+def test_a5_tiers_rank_only_drafted_players_and_report_the_rest():
+    rows = [(r[0], r[1], r[2], r[3], r[4], r[5], None if r[0] in PLAYERS[:200] else r[6])
+            for r in mu_pair_rows({PLAYERS[0]})]
+    mu = C.movement_tier_shape(rows)
+    assert mu["ranked"]["eligible"] == 200 and mu["unrated"]["eligible"] == 200
+    assert mu["unrated"]["moved"] == 1                          # the star has no draft round
+    roles = {row["label"]: row for row in mu["roles"]}
+    assert set(roles) == {"starter", "rotation", "reserve"}
+    assert roles["starter"]["eligible"] == 134 and roles["starter"]["moved"] == 1
+    assert roles["reserve"]["moved"] == 0
+
+
+def test_a5_tiers_without_ratings_are_report_only_and_change_no_verdict():
+    """An older copy with no roster OVR cannot be ranked: the gate verdicts stay exactly as they were."""
+    mu = C.movement_tier_shape(mu_pair_rows({PLAYERS[0]}, ovr=False))
+    assert mu["tiers"] == [] and mu["unrated"]["eligible"] == 400
+    obs = observed(movement_tiers=[mu],
+                   movement_pairs=[tier_pair(2023, 2024), tier_pair(2024, 2025), tier_pair(2025, 2026)])
+    rep = C.compare_decisions(obs, targets())
+    assert _gate(rep, "A5").verdict == C.PASS
+    shape = _gate(rep, "A5.shape")
+    assert shape.verdict == C.REPORT_ONLY and "cannot be ranked" in shape.detail
+    assert rep.overall == C.PASS
+
+
+def test_a5_tiers_need_two_seasons():
+    assert C.movement_tier_shape([(1, 2025, 1, 17, 80, "starter", 1)]) is None
