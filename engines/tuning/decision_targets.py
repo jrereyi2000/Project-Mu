@@ -408,12 +408,16 @@ def trade_counts(trade_rows, seasons, windows=None):
 # ---------------------------------------------------------------- in-season signings (FA-1c, PFR offline cache)
 
 PFR_SIGNING_RE = re.compile(r"\b(?:(?:re-)?signed|claimed)\b", re.IGNORECASE)
-PFR_PRACTICE_SQUAD_RE = re.compile(r"\bpractice\s+squad\b", re.IGNORECASE)
+PFR_PRACTICE_SQUAD_RE = re.compile(
+    r"\bto\s+(?:the\s+|their\s+|a\s+)?practice\s+squad\b"
+    r"|\b(?:from|off)\s+(?:the\s+|their\s+|own\s+)?practice\s+squad\b",
+    re.IGNORECASE,
+)
 PFR_FUTURE_RE = re.compile(r"\breserve/futures?\b|\bfutures?\s+(?:contract|deal)s?\b", re.IGNORECASE)
 PFR_EXCLUDE_RE = re.compile(r"\bextensions?\b|restructur", re.IGNORECASE)
 PFR_CLAIMED_PASSIVE_RE = re.compile(
-    r"\b(?:was|were)\s+claimed\b|\bclaimed\b[^;]*\bby\s+(?:the\s+)?[A-Z]",
-    re.IGNORECASE,
+    r"(?i:\b(?:was|were)\s+claimed\b)"
+    r"|(?!^)\b(?i:claimed)\b(?:\s+(?i:(?:off|via)\s+waivers))?\s+(?i:by\s+(?:the\s+)?)[A-Z0-9]"
 )
 PFR_CLAUSE_SPLIT_RE = re.compile(
     r";\s*|\s+and\s+(?=(?:re-)?signed\b|waived\b|released\b|placed\b|activated\b|claimed\b|traded\b|promoted\b|elevated\b|designated\b|cut\b)",
@@ -555,9 +559,9 @@ def _count_mixed_clause_players(clause):
 
 
 def is_active_roster_signing(description):
-    """Count active-roster signings in a PFR transaction line (signed/re-signed and active-voice waiver claims;
-    excludes practice-squad additions/promotions/poaches, game-day elevations, reserve/futures deals,
-    extensions, and restructures per JR's 2026-12-02 M-3396 ruling)."""
+    """Count active-roster signings in a PFR transaction line (signed/re-signed, active-voice waiver claims,
+    and cross-team practice-squad poaches; excludes practice-squad additions, same-team promotions, game-day
+    elevations, reserve/futures deals, extensions, and restructures per JR's 2026-12-02 M-3396 & M-3411 rulings)."""
     if not description:
         return 0
     text = " ".join(str(description).split())
@@ -727,9 +731,9 @@ def in_season_signing_counts(tx_by_season, seasons, windows, team_games_by_seaso
         per_rate[s] = round(cnt / tg, 4)
 
     rule = (
-        "active-roster signings (signed / re-signed and active-voice waiver claims; "
-        "excluding practice-squad additions/promotions/poaches, game-day elevations, "
-        "reserve/futures deals, extensions, and restructures) "
+        "active-roster signings (signed / re-signed, active-voice waiver claims, and cross-team "
+        "practice-squad poaches; excluding practice-squad additions, same-team promotions, game-day "
+        "elevations, reserve/futures deals, extensions, and restructures) "
         "between first game and Super Bowl, divided by 2 * played games"
     )
     cached_seasons = sorted(per_rate)

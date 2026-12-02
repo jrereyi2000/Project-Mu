@@ -62,12 +62,14 @@ Mu-side sources, per gate:
                            (`movement_tier_table`, drafted subset of all players observed at `tick < 26`
                            plus decided FA offerees; role axis unmeasured when `player_seasons.role` is NULL),
                            FA-1c in-season signings per team-game (players moving from NULL or absent to an
-                           active Roster spot — `player_contracts` present when contract history exists,
-                           excluding PracticeSquad signings/promotions/poaches and game-day elevations per
-                           JR 2026-12-02 M-3396 — between consecutive `relationship_roster_observations`
-                           ticks 1–23, divided by `2 * completed_games`; seasons with < 17 observation
-                           ticks, starting after tick 2, or with a tick gap > 2 are `NOT MEASURED`;
-                           `REPORT ONLY` until cached PFR transaction logs exist in `decision_targets`).
+                           active Roster spot, plus cross-team PracticeSquad-to-active-Roster poaches —
+                           `player_contracts` present when contract history exists, excluding PracticeSquad
+                           additions, same-team promotions, and game-day elevations per JR 2026-12-02 M-3396 &
+                           M-3411 — between consecutive `relationship_roster_observations` ticks 1–23, divided
+                           by `2 * completed_games`; seasons with < 17 observation ticks, starting after tick 2,
+                           with a tick gap > 2, or ending before tick 22 when playoff games are played are
+                           `NOT MEASURED`; `REPORT ONLY` until cached PFR transaction logs exist in
+                           `decision_targets`).
 
 Per-season count gates (A3 between seasons, A4 in-season trades, A5 team movement) are scored on a season's
 three consecutive-season mean, with each of those seasons also inside its band (TUNING_ACCEPTANCE_THRESHOLDS.md
@@ -95,6 +97,7 @@ REGULAR_WEEKS = 18                        # the in-season window is Week 1 - the
 SEED_WEEK = 1                             # the week a tuning database is created at; the walk cannot plan it
 WINDOW_SEASONS = 3                        # §1/§7 decision 4: a season's count is judged on a 3-season mean
 MIN_SEASON_GAMES = 256                    # 32 x 17 / 2 = 272 regular games; 256 proves the season was played
+REGULAR_SEASON_GAMES = 272                # 32 x 17 / 2 regular-season games
 MIN_MOVEMENT_PLAYERS = 300                # A5: below this an eligibility cohort is noise (the real one is ~780)
 MIN_TIER_MOVERS = 20                      # A5.shape: below this ranked-mover count a pair's share is noise
 A4_SEASON_LO, A4_SEASON_HI = 3, 25        # §2 A4 / §7 decision 9: a single in-season trade count can wander this far
@@ -114,6 +117,7 @@ FA_IN_SEASON_MAX_TICK = LAST_GAME_TICK
 FA_IN_SEASON_MIN_TICKS = REGULAR_WEEKS - 1  # 17 of 23 in-season ticks (ticks 1–23, Super Bowl included)
 FA_IN_SEASON_MAX_START_TICK = 2             # missing weeks 1–4 drops peak pickup volume
 FA_IN_SEASON_MAX_GAP = 2                    # at most one missed tick between consecutive observations
+FA_IN_SEASON_MIN_END_TICK = FA_IN_SEASON_MAX_TICK - FA_IN_SEASON_MAX_GAP + 1  # >= 22 when playoffs played
 FA_PRIOR_TICK = 26                        # tick < 26 is the last roster observation before FREE_AGENCY (tick 26)
 
 # Madden 27 positions -> decision_targets' position groups (D.group_of handles the nflverse spellings)
@@ -818,7 +822,9 @@ def fa_in_season_counts(observations, season, completed_games, *, offers=None):
 
     Counts players whose `team_id` transitions from NULL (or absent after the season's first observed tick)
     to an active-roster team (`is_active_roster` is True or unknown `None`; PracticeSquad rows with
-    `is_active_roster=False` are excluded per JR 2026-12-02 M-3396) between consecutive ticks in `[1, 23]`.
+    `is_active_roster=False` are excluded per JR 2026-12-02 M-3396), plus cross-team PracticeSquad-to-active-Roster
+    poaches (`prev_active is False`, `tid != prev_tid`, `is_active is True` per JR M-3411), between consecutive
+    ticks in `[1, 23]`. Same-team PracticeSquad promotions remain excluded.
     Optional `offers` rows record diagnostic offer counts without entering the numerator.
     """
     by_tick_player = {}
@@ -837,16 +843,16 @@ def fa_in_season_counts(observations, season, completed_games, *, offers=None):
     ticks = sorted(ticks_seen)
     ticks_observed = len(ticks)
     max_gap = max((b - a for a, b in zip(ticks, ticks[1:])), default=0)
-    null_to_team = absent_to_team = ps_excluded = 0
+    null_to_team = absent_to_team = ps_poaches = ps_excluded = 0
     if ticks_observed >= 2:
         min_tick = ticks[0]
         by_player = {}
         for (pid, t), state in sorted(by_tick_player.items()):
             by_player.setdefault(pid, []).append((t, state))
         for series in by_player.values():
-            first_tick, (prev_tid, first_active) = series[0]
+            first_tick, (prev_tid, prev_active) = series[0]
             if first_tick > min_tick and prev_tid is not None:
-                if first_active is False:
+                if prev_active is False:
                     ps_excluded += 1
                 else:
                     absent_to_team += 1
@@ -856,9 +862,17 @@ def fa_in_season_counts(observations, season, completed_games, *, offers=None):
                         ps_excluded += 1
                     else:
                         null_to_team += 1
-                prev_tid = tid
+                elif (
+                    prev_tid is not None
+                    and tid is not None
+                    and tid != prev_tid
+                    and prev_active is False
+                    and is_active is True
+                ):
+                    ps_poaches += 1
+                prev_tid, prev_active = tid, is_active
 
-    signings = null_to_team + absent_to_team
+    signings = null_to_team + absent_to_team + ps_poaches
     offers_decided = offers_accepted = offers_open_backlog = 0
     seen_offer_signings = set()
     for row in offers or ():
@@ -884,6 +898,7 @@ def fa_in_season_counts(observations, season, completed_games, *, offers=None):
         "signings": signings,
         "null_to_team": null_to_team,
         "absent_to_team": absent_to_team,
+        "ps_poaches": ps_poaches,
         "ps_excluded": ps_excluded,
         "ticks_observed": ticks_observed,
         "min_tick": ticks[0] if ticks else None,
@@ -1513,6 +1528,10 @@ def _fa1c_unmeasured_reason(entry):
     max_gap = entry.get("max_gap")
     if max_gap is not None and int(max_gap) > FA_IN_SEASON_MAX_GAP:
         return f"max tick gap {max_gap} > {FA_IN_SEASON_MAX_GAP}"
+    max_t = entry.get("max_tick")
+    games = int(entry.get("completed_games") or 0)
+    if games > REGULAR_SEASON_GAMES and max_t is not None and int(max_t) < FA_IN_SEASON_MIN_END_TICK:
+        return f"ends at tick {max_t} < {FA_IN_SEASON_MIN_END_TICK}"
     return None
 
 
@@ -1868,7 +1887,8 @@ def compare_decisions(observed, targets):
     fa1c_note = (
         f"seasons with too few or gapped in-season roster observation ticks (need ≥ {FA_IN_SEASON_MIN_TICKS} of "
         f"{FA_IN_SEASON_MAX_TICK} in {tick_win}, start tick ≤ {FA_IN_SEASON_MAX_START_TICK}, "
-        f"max gap ≤ {FA_IN_SEASON_MAX_GAP}; NOT MEASURED): " + ", ".join(fa_c_no_obs)
+        f"max gap ≤ {FA_IN_SEASON_MAX_GAP}, and end tick ≥ {FA_IN_SEASON_MIN_END_TICK} when playoffs played; "
+        f"NOT MEASURED): " + ", ".join(fa_c_no_obs)
         if fa_c_no_obs else ""
     )
     if not has_pfr_target:
@@ -2174,7 +2194,8 @@ def format_report(report):
         lines += ["", "## FA-1: Free-agency resolution", "",
                   "FA-1a/FA-1b read decided offseason offers only (`status <> 'OPEN'`), joining against each "
                   "player's last `relationship_roster_observations` row at `tick < 26`; FA-1c counts in-season "
-                  f"active-roster pickups (`NULL`/absent to active Roster; PracticeSquad excluded) across "
+                  "active-roster pickups (`NULL`/absent to active Roster plus cross-team PracticeSquad poaches; "
+                  "PracticeSquad additions and same-team promotions excluded) across "
                   f"consecutive `relationship_roster_observations` ticks {FA_IN_SEASON_MIN_TICK}–{FA_IN_SEASON_MAX_TICK}."]
         if acc_by_s:
             lines += ["", "### FA-1a Cross-team acceptance", "",
@@ -2244,8 +2265,9 @@ def format_report(report):
                         )
         if fa_in_s:
             lines += ["", "### FA-1c In-season signings per team-game", "",
-                      "Counts players whose `team_id` goes from NULL or absent to an active Roster spot "
-                      "(PracticeSquad list changes and game-day elevations excluded) between consecutive "
+                      "Counts players whose `team_id` goes from NULL or absent to an active Roster spot, plus "
+                      "cross-team PracticeSquad-to-active-Roster poaches (PracticeSquad additions, same-team "
+                      "promotions, and game-day elevations excluded) between consecutive "
                       f"`relationship_roster_observations` ticks {FA_IN_SEASON_MIN_TICK}–{FA_IN_SEASON_MAX_TICK} "
                       "(both Mu-driven and Madden-driven active-roster pickups).", "",
                       "| season | signings | obs ticks | completed games | team-games | per team-game |",

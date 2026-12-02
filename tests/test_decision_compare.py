@@ -2879,17 +2879,21 @@ def test_fa1c_observations_transitions_and_insufficient_ticks_not_measured():
 
 
 def test_fa1c_excludes_practice_squad_moves_and_missing_start_or_large_gap_n2():
-    # JR M-3396 ruling: PracticeSquad list changes (NULL -> PS, absent -> PS, PS -> Roster promotion,
-    # PS -> other team poach) are excluded; only active-roster signings (NULL -> Roster) count.
+    # JR M-3396 & M-3411 rulings: PS additions (NULL->PS, absent->PS), same-team PS promotions,
+    # cross-team PS->PS, and Roster->other Roster trades stay excluded; NULL->Roster and cross-team
+    # PS->other Roster poaches count.
     obs = [
-        (2028, 1, 1, None, None), (2028, 2, 1, 10, False), (2028, 3, 1, 10, True),     # NULL->PS->Roster: 0
-        (2028, 1, 2, 11, False), (2028, 2, 2, 12, True),                               # PS->other Roster poach: 0
+        (2028, 1, 1, None, None), (2028, 2, 1, 10, False), (2028, 3, 1, 10, True),     # NULL->PS->Roster same team: 0
+        (2028, 1, 2, 11, False), (2028, 2, 2, 12, True),                               # PS->other Roster poach: +1 (M-3411)
         (2028, 2, 3, 13, False),                                                       # absent->PS: 0
         (2028, 1, 4, None, None), (2028, 2, 4, 14, True),                              # NULL->Roster: +1
         (2028, 1, 5, 15, False), (2028, 2, 5, None, None), (2028, 3, 5, 16, True),     # PS->NULL->Roster: +1
+        (2028, 1, 6, 17, False), (2028, 2, 6, 18, False),                              # PS->other PS: 0
+        (2028, 1, 7, 19, True),  (2028, 2, 7, 20, True),                               # Roster->other Roster trade: 0
     ]
     res = C.fa_in_season_counts(obs, 2028, completed_games=272)
-    assert res["signings"] == 2
+    assert res["signings"] == 3
+    assert res["ps_poaches"] == 1
     assert res["ps_excluded"] == 2
 
     # N2: season missing weeks 1-4 (ticks 5..23 = 19 ticks >= 17, but starts at tick 5 > 2) -> NOT MEASURED
@@ -2904,16 +2908,35 @@ def test_fa1c_excludes_practice_squad_moves_and_missing_start_or_large_gap_n2():
     gapped_entry.update(season_facts(completed_games=272, regular_weeks_run=18))
     assert gapped_entry["ticks_observed"] == 17 and gapped_entry["max_gap"] == 7
 
+    # M-3403 LOW-2: ticks 1..18 with playoff games in denominator (285 games > 272) -> NOT MEASURED ("ends at tick 18")
+    early_end_obs = [(2028, t, 50, None if t < 10 else 1, t >= 10) for t in range(1, 19)]
+    early_end_playoff = C.fa_in_season_counts(early_end_obs, 2028, completed_games=285)
+    early_end_playoff.update(season_facts(completed_games=285, regular_weeks_run=18))
+
     tg = targets()
     tg["in_season_signings"] = {"available": True, "rate": {"lo": 0.001, "median": 0.002, "hi": 0.005}}
     rep = C.compare_decisions(
-        observed(fa_resolution={"acceptance": {}, "tiers": [], "in_season": {2026: late_entry, 2027: gapped_entry}}),
+        observed(fa_resolution={
+            "acceptance": {}, "tiers": [],
+            "in_season": {2026: late_entry, 2027: gapped_entry, 2028: early_end_playoff},
+        }),
         tg,
     )
     gate = _gate(rep, "FA-1c")
     assert gate.verdict == C.NOT_MEASURED
     assert "starts at tick 5 > 2" in gate.detail
     assert "max tick gap 7 > 2" in gate.detail
+    assert "ends at tick 18 < 22" in gate.detail
+
+    # Regular-season-only (272 games) ending at tick 18, and playoff (285 games) ending at tick 22 both measure
+    reg_only = C.fa_in_season_counts(early_end_obs, 2028, completed_games=272)
+    reg_only.update(season_facts(completed_games=272, regular_weeks_run=18))
+    assert C._fa1c_unmeasured_reason(reg_only) is None
+
+    playoff_ok_obs = [(2027, t, 50, None if t < 10 else 1, t >= 10) for t in range(1, 23)]
+    playoff_ok = C.fa_in_season_counts(playoff_ok_obs, 2027, completed_games=285)
+    playoff_ok.update(season_facts(completed_games=285, regular_weeks_run=18))
+    assert C._fa1c_unmeasured_reason(playoff_ok) is None
 
 
 @pytest.mark.integration
@@ -3007,7 +3030,8 @@ def test_fa1_reads_offers_and_tick_lt_26_observations_in_postgres():
 def test_fa1c_excludes_practice_squad_via_contracts_and_includes_tick_23_in_postgres():
     """Real Postgres, rolled back: when captures + player_contracts exist for a season's ticks,
     read_fa_in_season_observations distinguishes active Roster (contract present) from PracticeSquad
-    (no contract), excluding NULL -> PracticeSquad while counting NULL -> Roster (including Super Bowl tick 23)."""
+    (no contract), excluding NULL -> PracticeSquad and same-team promotion while counting NULL -> Roster
+    (including Super Bowl tick 23) and cross-team PS poaches."""
     import psycopg
     dsn = _scratch_dsn()
     with psycopg.connect(dsn) as conn:
@@ -3015,12 +3039,14 @@ def test_fa1c_excludes_practice_squad_via_contracts_and_includes_tick_23_in_post
         try:
             cur.execute("INSERT INTO teams (name, abbreviation) VALUES ('PS Test Team', 'PST') RETURNING id")
             tid = cur.fetchone()[0]
+            cur.execute("INSERT INTO teams (name, abbreviation) VALUES ('PS Other Team', 'PSO') RETURNING id")
+            tid2 = cur.fetchone()[0]
 
             pids = []
-            for i in range(4):
+            for i in range(5):
                 cur.execute("INSERT INTO players (player_name) VALUES (%s) RETURNING id", (f"PSFA Player {i}",))
                 pids.append(cur.fetchone()[0])
-            p_roster, p_ps, p_promo, p_sb = pids
+            p_roster, p_ps, p_promo, p_sb, p_poach = pids
 
             caps = {}
             for key, week in [(4, 4), (5, 5), (21, 21), ("pb", None), (23, 23)]:
@@ -3031,6 +3057,7 @@ def test_fa1c_excludes_practice_squad_via_contracts_and_includes_tick_23_in_post
 
             # Active/superseded contracts exist at each capture; p_ps has NO contract at tick 5 (PracticeSquad).
             # p_promo is on PS at tick 4 (no contract) and promoted to Roster at tick 5 (contract).
+            # p_poach is on tid2's PS at tick 4 (no contract) and poached to tid's active Roster at tick 5 (contract).
             # p_sb signs to active Roster at Super Bowl tick 23 (after Pro Bowl tick 22).
             cur.execute("INSERT INTO players (player_name) VALUES ('PSFA Anchor') RETURNING id")
             p_anchor = cur.fetchone()[0]
@@ -3039,6 +3066,7 @@ def test_fa1c_excludes_practice_squad_via_contracts_and_includes_tick_23_in_post
                 (p_anchor, tid, 2046, 1, 1, 1000000, 0, 0, 0, False, "ACTIVE", "SCAN", caps[5]),
                 (p_roster, tid, 2046, 1, 1, 1000000, 0, 0, 0, False, "SUPERSEDED", "SCAN", caps[5]),
                 (p_promo, tid, 2046, 1, 1, 1000000, 0, 0, 0, False, "ACTIVE", "SCAN", caps[5]),
+                (p_poach, tid, 2046, 1, 1, 1000000, 0, 0, 0, False, "ACTIVE", "SCAN", caps[5]),
                 (p_roster, tid, 2046, 1, 1, 1000000, 0, 0, 0, False, "SUPERSEDED", "SCAN", caps[21]),
                 (p_roster, tid, 2046, 1, 1, 1000000, 0, 0, 0, False, "SUPERSEDED", "SCAN", caps["pb"]),
                 (p_roster, tid, 2046, 1, 1, 1000000, 0, 0, 0, False, "ACTIVE", "SCAN", caps[23]),
@@ -3063,6 +3091,8 @@ def test_fa1c_excludes_practice_squad_via_contracts_and_includes_tick_23_in_post
                 (999, 2046, 5, 1, p_ps, tid, "SAVE"),       # NULL -> PracticeSquad (excluded)
                 (999, 2046, 4, 1, p_promo, tid, "SAVE"),
                 (999, 2046, 5, 1, p_promo, tid, "SAVE"),    # PS -> Roster same team (excluded)
+                (999, 2046, 4, 1, p_poach, tid2, "SAVE"),
+                (999, 2046, 5, 1, p_poach, tid, "SAVE"),    # PS (tid2) -> Roster (tid) poach (+1)
                 (999, 2046, 22, 1, p_sb, None, "SAVE"),
                 (999, 2046, 23, 1, p_sb, tid, "SAVE"),      # Pro Bowl -> Super Bowl NULL -> Roster (+1)
             ]
@@ -3073,7 +3103,110 @@ def test_fa1c_excludes_practice_squad_via_contracts_and_includes_tick_23_in_post
 
             in_obs = C.read_fa_in_season_observations(cur, [2046])
             res = C.fa_in_season_counts(in_obs, 2046, completed_games=10)
-            assert res["signings"] == 2
+            assert res["signings"] == 3
+            assert res["ps_poaches"] == 1
+            assert res["ps_excluded"] == 1
+        finally:
+            conn.rollback()
+
+
+@pytest.mark.integration
+def test_fa1c_load_contracts_ps_exclusion_and_pro_bowl_tick_22_in_postgres():
+    """M-3403 LOW-3 in real Postgres, rolled back: exercises pipeline.load_save.load_contracts on a
+    snapshot with a Signed player (with contract length) and a PracticeSquad player (no length), plus
+    a team-held row at Pro Bowl tick 22 (week IS NULL capture between week 21 and week 23)."""
+    import psycopg
+    from pipeline import load_save
+
+    dsn = _scratch_dsn()
+    with psycopg.connect(dsn) as conn:
+        cur = conn.cursor()
+        try:
+            cur.execute("INSERT INTO teams (name, abbreviation) VALUES ('LC Team', 'LCT') RETURNING id")
+            tid = cur.fetchone()[0]
+
+            pids = []
+            for idx in range(3):
+                cur.execute(
+                    "INSERT INTO players (player_name, madden_pgid) VALUES (%s, %s) RETURNING id",
+                    (f"LC Player {idx}", 990000 + idx),
+                )
+                pids.append(cur.fetchone()[0])
+            p_signed, p_ps, p_pb = pids
+            players_map = {
+                990000: (p_signed, tid, "WR", 75),
+                990001: (p_ps, tid, "RB", 68),
+                990002: (p_pb, tid, "QB", 88),
+            }
+
+            caps = {}
+            for key, week in [(4, 4), (5, 5), (21, 21), ("pb", None), (23, 23)]:
+                cur.execute(
+                    "INSERT INTO captures (folder, mode, season, week, status) "
+                    "VALUES (%s, 'save', 2047, %s, 'loaded') RETURNING id",
+                    (f"fa1c_lc_{key}", week),
+                )
+                caps[key] = cur.fetchone()[0]
+
+            def _snap(entries):
+                return {"players": entries}
+
+            def _signed_entry(pgid):
+                return {
+                    "pgid": pgid,
+                    "cap_salary": 100,
+                    "contract": {"length": 1, "current_year": 0, "salary_by_year": [100], "bonus_by_year": [0]},
+                }
+
+            def _ps_entry(pgid):
+                return {"pgid": pgid, "cap_salary": 0, "contract": {"length": 0}}
+
+            # Week 5 capture: p_signed gets a SCAN contract; p_ps has length=0 so load_contracts skips it.
+            load_save.load_contracts(
+                cur,
+                _snap([_signed_entry(990000), _ps_entry(990001)]),
+                2047,
+                players_map,
+                {},
+                capture_id=caps[5],
+            )
+            # Pro Bowl capture (week IS NULL): p_pb is on team with an active SCAN contract.
+            load_save.load_contracts(
+                cur,
+                _snap([_signed_entry(990002)]),
+                2047,
+                players_map,
+                {},
+                capture_id=caps["pb"],
+            )
+
+            obs_rows = [
+                (999, 2047, 4, 1, p_signed, None, "SAVE"),
+                (999, 2047, 5, 1, p_signed, tid, "SAVE"),   # FA -> Signed: +1
+                (999, 2047, 4, 1, p_ps, None, "SAVE"),
+                (999, 2047, 5, 1, p_ps, tid, "SAVE"),       # FA -> PS (no SCAN contract): 0, ps_excluded=1
+                (999, 2047, 4, 1, p_pb, tid, "SAVE"),       # on team from min_tick=4 (held, not absent_to_team)
+                (999, 2047, 21, 1, p_pb, tid, "SAVE"),
+                (999, 2047, 22, 1, p_pb, tid, "SAVE"),      # Pro Bowl team-held row resolves via caps["pb"]
+            ]
+            for row in obs_rows:
+                cur.execute(
+                    "INSERT INTO relationship_roster_observations "
+                    "(league_id, season, tick, stop, player_id, team_id, source) "
+                    "VALUES (%s, %s, %s, %s, %s, %s, %s)",
+                    row,
+                )
+
+            in_obs = C.read_fa_in_season_observations(cur, [2047])
+            by_tick_pid = {(r[1], r[2]): (r[3], r[4]) for r in in_obs}
+            assert by_tick_pid[(5, p_signed)] == (tid, True)
+            assert by_tick_pid[(5, p_ps)] == (tid, False)
+            assert by_tick_pid[(22, p_pb)] == (tid, True)
+
+            res = C.fa_in_season_counts(in_obs, 2047, completed_games=10)
+            assert res["signings"] == 1
+            assert res["null_to_team"] == 1
+            assert res["absent_to_team"] == 0
             assert res["ps_excluded"] == 1
         finally:
             conn.rollback()
