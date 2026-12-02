@@ -91,9 +91,11 @@ stage belongs; the weekly `step_gm` never sees an offseason run. Optional: a fai
          (scout_draft_picks JR_TEAM), else Madden's board order; each drafted prospect signed with
          contracts_engine.rookie_contract.
      UDFA  free_agency_engine.udfa_market over the undrafted rookies.
-     CUTDOWN  transactions_engine.cutdown to ROSTER_LIMIT and practice_squad; PRESEASON: cutdown to ROSTER_LIMIT.
-     PRESEASON / CUTDOWN also set coach depth charts. Every offseason stage after OFFSEASON_START signs a kept
-     retiree back to his old team when his stored contract runs into the league year.
+     CUTDOWN  practice_squad demotions (PS_DEMOTE; non-vested emit waiver Releases), then transactions_engine.cutdown
+         to ROSTER_LIMIT, then practice_squad (PS_PROMOTE, RELEASE, SIGN; non-vested unreleased cuts excluded until
+         they clear week-1 waivers).
+     PRESEASON / CUTDOWN also set coach depth charts (no roster trimming at PRESEASON). Every offseason stage after
+     OFFSEASON_START signs a kept retiree back to his old team when his stored contract runs into the league year.
      The coaching staff write (COACH_SAVE_WRITES_PLAN §2.6) runs at OFFSEASON_START and at every later offseason stop
      while the save still differs (catch-up; plan_staff_edits returns nothing once it matches): Mu's HC/OC/DC for the
      coming league year become the `"staff"` block, and an assign carries the portrait pack's queued Portrait /
@@ -574,6 +576,8 @@ class Plan:
         # stores what the save holds after the write; RETIREMENT_WINDOW_PLAN §2.2)
         self.image_overrides = {}
         self.retirement_window = None   # summary["retirement_window"] minus roster_image (decision or window role)
+        self.waiver_run = False
+        self.waived_pgids = set()
 
     # -- lookups
     def pgid(self, player_id):
@@ -1283,13 +1287,54 @@ class Deps:
         return {pid: {"week": wk, "mu_weeks_out": mu, "type": None} for pid, wk, mu, _ in cur.fetchall()}
 
     def released_last_run(self, cur):
-        """pgids the newest WRITTEN run released."""
-        cur.execute("SELECT edits FROM league_office_runs WHERE status = 'WRITTEN' ORDER BY id DESC LIMIT 1")
-        row = cur.fetchone()
-        if not row:
+        """pgids released across every WRITTEN run since the last waiver run (including any releases that waiver
+        run itself made after its waiver step), stopping at offseason boundaries or earlier seasons."""
+        cur.execute("""SELECT id, season, week, stage, edits, summary
+                       FROM league_office_runs
+                       WHERE status = 'WRITTEN'
+                       ORDER BY id DESC""")
+        rows = cur.fetchall()
+        if not rows:
             return []
-        edits = json.loads(row[0]) if isinstance(row[0], str) else (row[0] or {})
-        return list(edits.get("release") or [])
+        top_season, top_stage = rows[0][1], rows[0][3]
+        if top_stage not in IN_SEASON and top_stage not in NEW_YEAR_STAGES:
+            return []
+
+        def _json(val):
+            return json.loads(val) if isinstance(val, str) else (val or {})
+
+        parsed = [(rid, s, wk, st, _json(ed), _json(sm)) for rid, s, wk, st, ed, sm in rows]
+        earliest_for_week = {}
+        for rid, s, wk, st, _, sm in reversed(parsed):
+            if st in IN_SEASON and not sm.get("mirror"):
+                earliest_for_week.setdefault((s, st, wk), rid)
+
+        def _is_waiver_run(rid, s, wk, st, sm):
+            if "waiver_run" in sm:
+                return bool(sm["waiver_run"])
+            return st in IN_SEASON and not sm.get("mirror") and earliest_for_week.get((s, st, wk)) == rid
+
+        runs_to_collect = []
+        for rid, s, wk, st, ed, sm in parsed:
+            if top_stage in IN_SEASON:
+                in_cycle = (st in IN_SEASON and s == top_season) or (
+                    st in NEW_YEAR_STAGES and s == top_season - 1
+                )
+            else:
+                in_cycle = st in NEW_YEAR_STAGES and s == top_season
+            if not in_cycle:
+                break
+            runs_to_collect.append(ed)
+            if _is_waiver_run(rid, s, wk, st, sm):
+                break
+
+        out = []
+        for ed in reversed(runs_to_collect):
+            switches = {s["pgid"] for s in (ed.get("sign") or []) if s.get("switch")}
+            for g in ed.get("release") or []:
+                if g not in switches:
+                    out.append(g)
+        return list(dict.fromkeys(out))
 
     def ps_without_contract(self, cur, season):
         """player ids Project Mu has on a team with no ACTIVE contract (its practice-squad players)."""
@@ -1493,8 +1538,7 @@ def step_pending(plan, moves):
                 waive = te.ps_demotion_waiver_subject(acc, plan.stage in IN_SEASON, plan.week)
                 ps_full = sum(1 for st, ti in plan.view.values()
                               if st == "PracticeSquad" and ti == team) >= te.PRACTICE_SQUAD_LIMIT
-                if status in ("Signed", "PracticeSquad") and on_team == team and ps_full and not (
-                        waive and acc >= te.PS_VESTED_ACCRUED):
+                if status in ("Signed", "PracticeSquad") and on_team == team and ps_full and not waive:
                     plan.note(tag, False, f"the practice squad is full ({te.PRACTICE_SQUAD_LIMIT})")
                 elif waive:
                     plan.release_player(g, PRIORITY_JR, "JR's practice-squad demotion (waivers)", tag,
@@ -2487,12 +2531,14 @@ def _apply_market_decisions(plan, deps, cur, decisions, kind, seed, contract_typ
         sweep["decided"] = sorted(set(sweep.get("decided") or ()) | decided_pids)
 
 
-def _sync_practice_squad_league(league, plan):
+def _sync_practice_squad_league(league, plan, unwaived_pgids=()):
     """Overlay `plan`'s in-flight roster, IR, contract, and claim state onto `league` so practice-squad
-    planning sees moves and IR changes already planned earlier in this write, and mark any DB player absent
-    from `plan.players` as off-roster (`GONE`) so stale DB rows do not leak into planning."""
+    planning sees moves and IR changes already planned earlier in this write, mark any DB player absent from
+    `plan.players` as off-roster (`GONE`), and keep non-vested released players who have not cleared waivers
+    out of the PS signing pool (`ps_locked`)."""
     if (plan.stage in IN_SEASON or plan.stage == CUTDOWN) and plan.week is not None:
         league["week"] = plan.week
+    unwaived = set(unwaived_pgids or ())
     by_pid = league["players"]
     seen_pids = set()
     for g, p_snap in plan.players.items():
@@ -2518,6 +2564,11 @@ def _sync_practice_squad_league(league, plan):
         lp["ir"] = bool(plan.on_ir(g))
         lp["injured"] = (p_snap.get("injury") or {}).get("status") not in HEALTHY
         if g in plan.claimed or g in plan.edits:
+            lp["ps_locked"] = True
+        elif (lp["status"] == "FA" and g in unwaived
+              and (te.accrued(lp, league) < te.PS_VESTED_ACCRUED
+                   or (lp.get("released_week") is not None
+                       and int(lp["released_week"]) > te.TRADE_DEADLINE_WEEK))):
             lp["ps_locked"] = True
         if g in plan.contracts_written and lp["status"] == "ROSTER":
             blk = plan.contracts_written[g]
@@ -2564,8 +2615,9 @@ def step_practice_squad(plan, deps, cur, seed, *, phases=("PS_DEMOTE", "PS_PROMO
     is_default = getattr(ps_fn, "__func__", ps_fn) is Deps.practice_squad
     pass_week = plan.week if (in_season or plan.stage == CUTDOWN) else None
     if is_default:
+        unwaived = set(deps.released_last_run(cur) or ()) - set(plan.waived_pgids)
         league = te.fetch_league(cur, plan.season, plan.target, week=plan.week if in_season else None)
-        _sync_practice_squad_league(league, plan)
+        _sync_practice_squad_league(league, plan, unwaived_pgids=unwaived)
         moves = te.plan_practice_squad(league, seed, limit=limit, phases=phases, week=pass_week)
     else:
         params = inspect.signature(deps.practice_squad).parameters
@@ -2635,6 +2687,20 @@ def step_practice_squad(plan, deps, cur, seed, *, phases=("PS_DEMOTE", "PS_PROMO
                 live_ps[team] += 1
         else:
             step_moves(plan, [m], PRIORITY_STAGE, "practice_squad")
+
+
+def step_cutdown(plan, deps, cur, seed, limit=ROSTER_LIMIT):
+    """Trim active rosters to `limit`, overlaying `plan`'s in-flight moves when using the default cutdown engine
+    so prior PS_DEMOTE / waiver-demotion moves in the same write are respected."""
+    cut_fn = getattr(deps, "cutdown", None)
+    is_default = getattr(cut_fn, "__func__", cut_fn) is Deps.cutdown
+    if is_default:
+        league = te.fetch_league(cur, plan.season, plan.target)
+        _sync_practice_squad_league(league, plan)
+        moves = te.plan_cutdown(league, limit=limit)
+    else:
+        moves = deps.cutdown(cur, plan.season, seed, limit)
+    step_moves(plan, moves, PRIORITY_STAGE, "cutdown")
 
 
 def step_udfa(plan, deps, cur, seed):
@@ -2997,9 +3063,14 @@ def plan_stage(cur, snapshot, stage, seed, deps=None, wave=None, state=None, sou
         released = plan.step("last run's releases", deps.released_last_run, cur) or []
         rel_pids = [plan.pid(g) for g in released if plan.pid(g) is not None
                     and plan.roster_status(g)[0] == "FreeAgent"]
-        if rel_pids and mirror is None and not _week_already_written(cur, season, stage, week):
-            plan.step("waivers", lambda: step_moves(plan, deps.waivers(cur, season, week, rel_pids, seed),
-                                                    PRIORITY_STAGE, "waivers"))
+        if mirror is None and not _week_already_written(cur, season, stage, week):
+            plan.waiver_run = True
+            err_before = len(plan.errors)
+            if rel_pids:
+                plan.step("waivers", lambda: step_moves(plan, deps.waivers(cur, season, week, rel_pids, seed),
+                                                        PRIORITY_STAGE, "waivers"))
+            if len(plan.errors) == err_before:
+                plan.waived_pgids.update(g for g in released if plan.pid(g) is not None)
         if mirror is None:
             plan.step("practice squad", step_practice_squad, plan, deps, cur, seed,
                       phases=("PS_DEMOTE", "PS_PROMOTE", "RELEASE"))
@@ -3050,11 +3121,10 @@ def plan_stage(cur, snapshot, stage, seed, deps=None, wave=None, state=None, sou
     elif stage == UDFA:
         plan.step("undrafted free agents", step_udfa, plan, deps, cur, seed)
     elif stage == CUTDOWN:
-        plan.step("cut-down", lambda: step_moves(plan, deps.cutdown(cur, season, seed), PRIORITY_STAGE, "cutdown"))
-        plan.step("practice squad", step_practice_squad, plan, deps, cur, seed)
-    elif stage == PRESEASON:
-        plan.step("roster limit", lambda: step_moves(plan, deps.cutdown(cur, season, seed, ROSTER_LIMIT),
-                                                     PRIORITY_STAGE, "cutdown"))
+        plan.step("practice squad demotions", step_practice_squad, plan, deps, cur, seed, phases=("PS_DEMOTE",))
+        plan.step("cut-down", step_cutdown, plan, deps, cur, seed)
+        plan.step("practice squad", step_practice_squad, plan, deps, cur, seed,
+                  phases=("PS_PROMOTE", "RELEASE", "SIGN"))
     # The coaching staff write: the first offseason stop and every later one while the save still differs
     # (COACH_SAVE_WRITES_PLAN §2.6; plan_staff_edits returns an empty list once the save matches Mu).
     if stage in STAFF_STAGES or (mirror is not None and mirror.staff_changed and stage == REGULAR_WEEK):
@@ -3116,6 +3186,7 @@ def plan_stage(cur, snapshot, stage, seed, deps=None, wave=None, state=None, sou
     if report is not None:
         summary["personality"] = report()
     summary["retirement_window"] = retirement_window_summary(plan)
+    summary["waiver_run"] = bool(plan.waiver_run)
     if plan.db.get("mirror"):
         summary["mirror"] = dict(plan.db["mirror"])
     return {"stage": stage, "wave": plan.wave, "season": season, "week": week, "calendar_year": calendar,

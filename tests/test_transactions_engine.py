@@ -1081,7 +1081,52 @@ def test_ls_asking_price_and_resign_at_minimum_without_shifting_non_ls():
     ls_move = next(m for m in moves if m["player_id"] == 9150)
     assert ls_move["kind"] == "CONTRACT"
     assert ls_move["ask"] == ce.minimum_salary(13, 280_000_000)
+    assert ls_move["years"] == 1
     assert ls_move["total_value"] == ls_move["ask"] * ls_move["years"]
+    wr_move = next(m for m in moves if m["player_id"] == 9151)
+    assert wr_move["contract"]["length"] == 2  # non-LS age 27 keeps ideal_years(27)=2
+
+    # LOW-A: under-35 veteran LS gets 2-year minimum (never 4-year) in re-sign and free-agency offers
+    lg2 = base_league()
+    ls_young_vet = {"id": 9152, "team_id": 1, "pos": "LS", "group": "LS", "ovr": 78, "age": 31, "dev": "Star",
+                    "yoe": 7, "rookie_season": S - 7, "status": "ROSTER",
+                    "contract": contract(1_100_000, 1, signed=S), "contract_start": S}
+    ls_fa_old = {"id": 9153, "team_id": None, "pos": "LS", "group": "LS", "ovr": 82, "age": 37, "dev": "Normal",
+                 "yoe": 12, "rookie_season": S - 12, "status": "FA", "contract": None, "contract_start": None}
+    ls_fa_mid = {"id": 9154, "team_id": None, "pos": "LS", "group": "LS", "ovr": 80, "age": 30, "dev": "Normal",
+                 "yoe": 6, "rookie_season": S - 6, "status": "FA", "contract": None, "contract_start": None}
+    lg2["players"].update({9152: ls_young_vet, 9153: ls_fa_old, 9154: ls_fa_mid})
+    resign_moves = te.plan_resign(lg2, "ls-term-seed")
+    ls_yv_move = next(m for m in resign_moves if m["player_id"] == 9152)
+    assert ls_yv_move["years"] == 2
+    assert ls_yv_move["contract"]["length"] == 2
+
+    fa_offers = te.plan_offers(lg2, "FREE_AGENCY", 1, "ls-fa-seed")
+    by_fa = {o["player_id"]: o for o in fa_offers}
+    if 9153 in by_fa:
+        assert by_fa[9153]["years"] == 1
+    if 9154 in by_fa:
+        assert by_fa[9154]["years"] <= 2
+    assert te.offer_years(35, "LS") == 1
+    assert te.offer_years(30, "LS") == 2
+    assert te.offer_years(23, "LS") == 2
+    assert te.offer_years(31, "WR") == 4
+
+
+def test_lowb_ps_demotion_waiver_subject_offseason_vs_cutdown_and_in_season():
+    # Offseason stops (RESIGN..UDFA) must NOT route non-vested PS demotions through waivers
+    for wk in (te.OFFSEASON_START_WEEK, te.RESIGN_WEEK, 26, 29, 30):
+        assert te.ps_demotion_waiver_subject(1, False, wk) is False
+        assert te.ps_demotion_waiver_subject(5, False, wk) is False
+    # Cutdown (CUTDOWN_WEEK=31 or omitted week in non-in-season plan_practice_squad): non-vested -> waivers
+    assert te.ps_demotion_waiver_subject(1, False, te.CUTDOWN_WEEK) is True
+    assert te.ps_demotion_waiver_subject(4, False, te.CUTDOWN_WEEK) is False
+    assert te.ps_demotion_waiver_subject(1, False, None) is True
+    assert te.ps_demotion_waiver_subject(4, False, None) is False
+    # In-season: non-vested always waivers; vested exempt <= deadline (8), waivers > deadline
+    assert te.ps_demotion_waiver_subject(1, True, 5) is True
+    assert te.ps_demotion_waiver_subject(4, True, 5) is False
+    assert te.ps_demotion_waiver_subject(4, True, 9) is True
 
 
 def test_cutdown_waivers_exempts_vested_and_waives_non_vested():

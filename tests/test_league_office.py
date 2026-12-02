@@ -804,10 +804,11 @@ def test_cutdown_releases_and_practice_squad():
     assert ("cutdown", lo.ROSTER_LIMIT) in deps.calls and "depthCharts" in p["edits"]
 
 
-def test_preseason_enforces_roster_limit():
+def test_preseason_does_not_trim_rosters():
     deps = FakeDeps()
-    plan("PRESEASON", snapshot("PreSeason", "PreSeason", 0, year=SEASON + 1), deps)
-    assert ("cutdown", lo.ROSTER_LIMIT) in deps.calls
+    p = plan("PRESEASON", snapshot("PreSeason", "PreSeason", 0, year=SEASON + 1), deps)
+    assert all(c[0] != "cutdown" for c in deps.calls)
+    assert p["edits"].get("release", []) == []
 
 
 # ------------------------------------------------- JR's moves and offers ----
@@ -994,21 +995,43 @@ def test_in_season_practice_squad_syncs_inflight_injuries_and_skips_mirrored():
 
 def test_pending_ps_demote_refuses_full_ps_ir_and_wrong_team():
     players_list = [
-        player(1, 0, pos="QB", ovr=85),
+        player(1, 0, pos="QB", ovr=85, years_pro=4),  # vested pre-deadline -> direct PS -> refused when full
         player(2, 0, pos="WR", ovr=70,
                injury={"status": "AchillesTear", "min_weeks": 0, "max_weeks": 0, "injured_reserve": True}),
         player(3, 1, pos="WR", ovr=70),
+        player(4, 0, pos="WR", ovr=68, years_pro=1),  # non-vested -> waivers -> allowed even when PS is full
     ] + [player(200 + i, 0, status="PracticeSquad", years_pro=1) for i in range(12)]
     snap = snapshot(players=players_list)
     deps = FakeDeps(snap)
     deps.pending = [
-        {"id": 1, "team_id": CHI, "kind": "PS_DEMOTE", "payload": {"player_id": pid(1)}},  # CHI PS is 12
+        {"id": 1, "team_id": CHI, "kind": "PS_DEMOTE", "payload": {"player_id": pid(1)}},  # CHI PS is 12 (vested)
         {"id": 2, "team_id": AZ, "kind": "PS_DEMOTE", "payload": {"player_id": pid(2)}},   # wrong team
+        {"id": 4, "team_id": CHI, "kind": "PS_DEMOTE", "payload": {"player_id": pid(4)}},  # non-vested -> waivers
     ]
     p = plan("REGULAR_WEEK", snap, deps=deps)
     status = {m["id"]: (m["status"], m["reason"]) for m in p["db"]["pending"]}
     assert status[1][0] == "REFUSED" and "full" in status[1][1]
     assert status[2][0] == "REFUSED" and "team 0" in status[2][1]
+    assert status[4][0] == "WRITTEN"
+    assert p["edits"]["release"] == [4]
+
+    # CUTDOWN non-vested PS_DEMOTE with full PS -> waiver RELEASE (not refused)
+    snap_cut = snapshot("PreSeason", "PreSeason", 3, year=SEASON + 1, players=players_list)
+    deps_cut = FakeDeps(snap_cut)
+    deps_cut.pending = [{"id": 5, "team_id": CHI, "kind": "PS_DEMOTE", "payload": {"player_id": pid(4)}}]
+    p_cut = plan("CUTDOWN", snap_cut, deps=deps_cut)
+    assert p_cut["db"]["pending"][0]["status"] == "WRITTEN"
+    assert p_cut["edits"]["release"] == [4]
+
+    # Offseason RESIGN non-vested PS_DEMOTE -> direct PracticeSquad (not plain release); full PS refuses
+    snap_res = snapshot("OffSeason", "OffSeason", 1, 1, players=[player(4, 0, pos="WR", ovr=68, years_pro=1)])
+    deps_res = FakeDeps(snap_res)
+    deps_res.pending = [{"id": 6, "team_id": CHI, "kind": "PS_DEMOTE", "payload": {"player_id": pid(4)}}]
+    p_res = plan("RESIGN", snap_res, deps=deps_res)
+    assert p_res["db"]["pending"][0]["status"] == "WRITTEN"
+    assert [l["pgid"] for l in p_res["edits"]["lists"]] == [4]
+    assert p_res["edits"]["lists"][0]["list"] == "PracticeSquad"
+    assert "release" not in p_res["edits"]
 
     # Also refuse PS_DEMOTE on an IR player even when PS has room
     snap_room = snapshot(players=players_list[:3])
@@ -1017,6 +1040,156 @@ def test_pending_ps_demote_refuses_full_ps_ir_and_wrong_team():
     p_ir = plan("REGULAR_WEEK", snap_room, deps=deps_ir)
     assert p_ir["db"]["pending"][0]["status"] == "REFUSED"
     assert "injured reserve" in p_ir["db"]["pending"][0]["reason"]
+
+
+def test_released_last_run_collects_every_written_run_since_last_waiver_run():
+    class RunLedgerCur:
+        def __init__(self, rows):
+            self.rows = rows
+
+        def execute(self, sql, params=None):
+            assert "league_office_runs" in sql
+
+        def fetchall(self):
+            return list(self.rows)
+
+    # 1) PRESEASON + CUTDOWN after UDFA -> collects PRESEASON then CUTDOWN, skips UDFA and prior seasons
+    cur = RunLedgerCur([
+        (14, SEASON, 31, "CUTDOWN", {"release": [103, 104]}, {"waiver_run": False}),
+        (13, SEASON, 32, "PRESEASON", {"release": [101, 102], "sign": [{"pgid": 102, "switch": True}]},
+         {"waiver_run": False}),
+        (12, SEASON, 30, "UDFA", {"release": [99]}, {"waiver_run": False}),
+        (11, SEASON - 1, 31, "CUTDOWN", {"release": [88]}, {"waiver_run": False}),
+    ])
+    assert lo.Deps().released_last_run(cur) == [101, 103, 104]
+
+    # 2) In-season replay after a waiver run still collects that waiver run's own releases
+    cur_rep = RunLedgerCur([
+        (22, SEASON + 1, 17, "REGULAR_WEEK", {"release": []}, {"waiver_run": False}),
+        (21, SEASON + 1, 17, "REGULAR_WEEK", {"release": [201, 202]}, {"waiver_run": True}),
+        (20, SEASON, 31, "CUTDOWN", {"release": [103]}, {"waiver_run": False}),
+    ])
+    assert lo.Deps().released_last_run(cur_rep) == [201, 202]
+
+    # 3) Offseason top stops at offseason -> []
+    cur_off = RunLedgerCur([(12, SEASON, 30, "UDFA", {"release": [99]}, {"waiver_run": False})])
+    assert lo.Deps().released_last_run(cur_off) == []
+
+
+def test_cutdown_excludes_unwaived_non_vested_preseason_cuts_from_ps_sign():
+    from engines import contracts_engine as ce, transactions_engine as te, trade_value as tv
+
+    # 2 teams (CHI=100, AZ=101), 67 active players on CHI (2 fillers over ROSTER_LIMIT=65), plus FA pool:
+    # pgid 901: non-vested PRESEASON cut (yoe=1, OVR=75) -> must stay out of CUTDOWN PS SIGN pool
+    # pgid 902: vested PRESEASON cut (yoe=5, OVR=70) -> exempt from waivers -> allowed in CUTDOWN PS SIGN pool
+    # pgid 903: pre-existing FA (yoe=1, OVR=65) -> allowed in CUTDOWN PS SIGN pool
+    players_list = []
+    # CHI: 67 active (11 starters + 54 depth + 1 non-vested filler + 1 vested filler)
+    starters_pos = ["QB", "HB", "WR", "WR", "WR", "TE", "LT", "LG", "C", "RG", "RT",
+                    "LEDG", "DT", "DT", "REDG", "SAM", "MIKE", "WILL", "CB", "CB", "FS", "SS", "K", "P", "LS"]
+    g_id = 100
+    for ti in (0, 1):
+        for pos in starters_pos:
+            players_list.append(player(g_id, ti, pos=pos, ovr=80, age=26, years_pro=4))
+            g_id += 1
+        # Fill to 65 (or 67 for CHI)
+        target_n = 67 if ti == 0 else 60
+        while sum(1 for p in players_list if p["team_index"] == ti) < target_n:
+            idx = sum(1 for p in players_list if p["team_index"] == ti)
+            if ti == 0 and idx == target_n - 2:
+                players_list.append(player(910, 0, pos="WR", ovr=55, age=22, years_pro=1))  # non-vested cut
+            elif ti == 0 and idx == target_n - 1:
+                players_list.append(player(911, 0, pos="WR", ovr=56, age=28, years_pro=5))  # vested cut
+            else:
+                players_list.append(player(g_id, ti, pos="WR", ovr=68, age=25, years_pro=2))
+                g_id += 1
+    players_list.append(player(901, 32, status="FreeAgent", pos="WR", ovr=75, age=22, years_pro=1))
+    players_list.append(player(902, 32, status="FreeAgent", pos="WR", ovr=70, age=29, years_pro=5))
+    players_list.append(player(903, 32, status="FreeAgent", pos="WR", ovr=65, age=22, years_pro=1))
+
+    snap = snapshot("PreSeason", "PreSeason", 3, year=SEASON + 1, players=players_list)
+    snap["teams"] = [{"team_index": 0, "short_name": "CHI"}, {"team_index": 1, "short_name": "ARI"}]
+    for t in (0, 1):
+        STATE["teams"]  # ensure template exists
+
+    class CutdownRealDeps(FakeDeps):
+        practice_squad = lo.Deps.practice_squad
+        cutdown = lo.Deps.cutdown
+        waivers = lo.Deps.waivers
+
+    # Build a synthetic te.fetch_league matching snap
+    league_players = {}
+    for p in players_list:
+        t_id = CHI if p["team_index"] == 0 else (AZ if p["team_index"] == 1 else None)
+        st = "ROSTER" if p["status"] == "Signed" else "FA"
+        c = {"length": 1, "current_year": 0, "salary_by_year": [1_000_000], "bonus_by_year": [0],
+             "guaranteed": 0, "contract_type": "STANDARD", "signed_season": SEASON + 1} if st == "ROSTER" else None
+        league_players[pid(p["pgid"])] = {
+            "id": pid(p["pgid"]), "team_id": t_id, "last_team_id": t_id, "pos": p["position"],
+            "group": te.position_group(p["position"]), "ovr": p["overall"], "age": p["age"], "dev": "Normal",
+            "yoe": p["years_pro"], "rookie_season": SEASON - p["years_pro"], "released": p["pgid"] in (901, 902),
+            "released_week": 0 if p["pgid"] in (901, 902) else None, "status": st, "ir": False,
+            "contract": c, "contract_start": SEASON + 1 if c else None,
+        }
+    fits = {"market": tv.fit_market([]), "aging": tv.fit_aging([]), "pick": {"ovr": [70] * 256, "hit": [1_000_000] * 256}}
+    fake_league = {
+        "season": SEASON, "target": SEASON + 1,
+        "teams": {CHI: {"team_id": CHI, "abbr": "CHI", "wins": 5, "losses": 12, "popularity_index": 50, "direction": "RETOOL"},
+                  AZ: {"team_id": AZ, "abbr": "ARI", "wins": 10, "losses": 7, "popularity_index": 50, "direction": "CONTEND"}},
+        "cap": {CHI: 300_000_000, AZ: 300_000_000}, "players": league_players, "fits": fits,
+    }
+    orig_fetch = te.fetch_league
+    te.fetch_league = lambda *a, **kw: copy.deepcopy(fake_league)
+    try:
+        deps = CutdownRealDeps(snap)
+        deps.released = [901, 902]  # both released in PRESEASON before CUTDOWN
+        p = plan("CUTDOWN", snap, deps)
+    finally:
+        te.fetch_league = orig_fetch
+
+    # PS_DEMOTE ran before cutdown: 910 (non-vested) got waiver RELEASE, 911 (vested) got PS_DEMOTE, cutdown released 0
+    assert p["summary"].get("practice_squad:waiver_demotion", 0) == 1
+    assert p["summary"].get("cutdown:RELEASE", 0) == 0
+    assert 910 in (p["edits"].get("release") or [])
+    assert any(l["pgid"] == 911 and l["list"] == "PracticeSquad" for l in (p["edits"].get("lists") or []))
+    # Non-vested PRESEASON cut 901 (OVR 75) was NOT PS-signed; vested 902 and pre-existing FA 903 WERE signed
+    ps_signed = {s["pgid"] for s in (p["edits"].get("sign") or []) if s["list"] == "PracticeSquad"}
+    assert 901 not in ps_signed
+    assert 910 not in ps_signed
+    assert {902, 903} <= ps_signed
+
+    # Now at REGULAR_WEEK w1: after waivers evaluate 901 (unclaimed), 901 clears waivers and CAN be PS-signed
+    snap_w1 = snapshot("NFLSeason", "RegularSeason", 0, year=SEASON + 1, players=players_list)
+    snap_w1["teams"] = [{"team_index": 0, "short_name": "CHI"}, {"team_index": 1, "short_name": "ARI"}]
+    for pl in snap_w1["players"]:
+        if pl["pgid"] in (902, 903):
+            pl["status"], pl["team_index"] = "PracticeSquad", 0
+        elif pl["pgid"] in (910, 911):
+            pl["status"], pl["team_index"] = "FreeAgent", 32
+    w1_league = copy.deepcopy(fake_league)
+    w1_league["season"] = SEASON + 1
+    w1_league["target"] = SEASON + 1
+    w1_league["week"] = 1
+    for p_id in (pid(902), pid(903)):
+        w1_league["players"][p_id]["status"] = "PS"
+        w1_league["players"][p_id]["team_id"] = CHI
+    for p_id in (pid(910), pid(911)):
+        w1_league["players"][p_id]["status"] = "FA"
+        w1_league["players"][p_id]["team_id"] = None
+        w1_league["players"][p_id]["released"] = True
+        w1_league["players"][p_id]["released_week"] = 0
+    w1_league["players"][pid(901)]["released_week"] = 0
+    te.fetch_league = lambda *a, **kw: copy.deepcopy(w1_league)
+    try:
+        deps_w1 = CutdownRealDeps(snap_w1)
+        deps_w1.waivers = lambda cur, season, week, rel, seed: []  # 901 goes unclaimed -> clears waivers
+        deps_w1.released = [901]
+        p_w1 = plan("REGULAR_WEEK", snap_w1, deps_w1)
+    finally:
+        te.fetch_league = orig_fetch
+    assert p_w1["summary"].get("waiver_run") is True
+    w1_ps_signed = {s["pgid"] for s in (p_w1["edits"].get("sign") or []) if s["list"] == "PracticeSquad"}
+    assert 901 in w1_ps_signed
 
 
 def test_sync_practice_squad_league_marks_phantom_db_players_gone():

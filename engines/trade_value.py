@@ -117,12 +117,13 @@ def fit_market(rows):
     return {"b": b, "a_league": a_league, "a": a, "n": {g: len(p) for g, p in by.items()}}
 
 
-def worth(ovr, group, market, *, accrued=None, cap=None):
+def worth(ovr, group, market, *, accrued=None, accrued_seasons=None, cap=None):
     """W(ovr, group): market worth in dollars for a season (x MARKET_PREMIUM). Groups in MINIMUM_ONLY_GROUPS (LS)
     are priced flat at minimum_salary(accrued, cap) with no premium and no OVR slope."""
     if group in MINIMUM_ONLY_GROUPS:
         use_cap = cap if cap is not None else (market or {}).get("cap")
-        return float(minimum_salary(0 if accrued is None else accrued, use_cap))
+        acc = accrued if accrued is not None else accrued_seasons
+        return float(minimum_salary(0 if acc is None else acc, use_cap))
     a = market["a"].get(group, market["a_league"])
     return MARKET_PREMIUM * math.exp(a + market["b"] * ((ovr or 0) - OVR_PIVOT))
 
@@ -320,7 +321,9 @@ def player_value(p, ctx, fits, season):
     c = p.get("contract") or {}
     end = c.get("end_season", season)
     path = ovr_path(p.get("ovr"), p.get("age"), p["group"], p.get("dev"), fits["aging"])
-    acc_base = p.get("accrued") if p.get("accrued") is not None else (p.get("yoe") or 0)
+    acc_base = (p["accrued"] if p.get("accrued") is not None
+                else p["accrued_seasons"] if p.get("accrued_seasons") is not None
+                else (p.get("yoe") or 0))
     use_cap = (ctx or {}).get("cap") or (fits.get("market") or {}).get("cap")
     total, rows, proj = 0.0, [], False
     for y in range(HORIZON):

@@ -1431,3 +1431,214 @@ def test_p5loopd_low2_week8_vested_release_exempt_from_week9_waivers():
     finally:
         conn.rollback()
         conn.close()
+
+
+@pytest.mark.skipif(not scratch_dsn(), reason=f"set {DSN_ENV} to a mu_scratch_* copy of madden_tune_p5loopd")
+def test_p5loopd_preseason_cutdown_week1_waivers_before_ps_chain(tmp_path):
+    """MED-A (JR 1a/1b/1c) real-PG chain on a patched-season CAREER-TUNE-P5LOOPD copy:
+    PRESEASON (no auto-trim; 1 non-vested + 1 vested pending release) ->
+    CUTDOWN (PS_DEMOTE before cutdown; 0 non-vested PRESEASON/CUTDOWN cuts PS-signed before waivers; <=65 / <=12) ->
+    REGULAR_WEEK w1 (waivers collect PRESEASON + CUTDOWN releases; vested get 0 claims; non-vested get waiver period
+    before any PS signing; <=63 / <=12)."""
+    import hashlib
+    import shutil
+    from pathlib import Path
+    import psycopg
+    from pipeline import load_save
+
+    p5loopd_src = Path(os.environ.get(
+        "LEAGUE_OFFICE_P5LOOPD_SAVE",
+        "/mnt/c/Users/jrere/Documents/Madden NFL 27/saves/CAREER-TUNE-P5LOOPD",
+    ))
+    if not p5loopd_src.exists():
+        pytest.skip(f"real save not present at {p5loopd_src}")
+    sha_before = hashlib.sha256(p5loopd_src.read_bytes()).hexdigest()
+    save_copy = tmp_path / "CAREER-TUNE-P5LOOPD-CHAIN"
+    shutil.copy2(p5loopd_src, save_copy)
+
+    class _NoCommitConn:
+        def __init__(self, real):
+            self._real = real
+
+        def commit(self):
+            pass
+
+        def rollback(self):
+            pass
+
+        def __getattr__(self, name):
+            return getattr(self._real, name)
+
+    class _NoCommitCur:
+        def __init__(self, real, conn_proxy):
+            self._real = real
+            self.connection = conn_proxy
+
+        def __getattr__(self, name):
+            return getattr(self._real, name)
+
+        def __iter__(self):
+            return iter(self._real)
+
+    def _patch_snap(snap, stage, week_type, week_index):
+        snap["season"].update({
+            "calendar_year": 2029,
+            "stage": stage,
+            "week_type": week_type,
+            "week_index": week_index,
+            "offseason_stage": None,
+        })
+        for pl in snap.get("players") or []:
+            inj = pl.get("injury") or {}
+            inj["injured_reserve"] = False
+            pl["injury"] = inj
+            pl["years_pro"] = int(pl.get("years_pro") or 0) + 1
+        return snap
+
+    class RealChainDeps(RealFaDeps):
+        practice_squad = lo.Deps.practice_squad
+        waivers = lo.Deps.waivers
+        cutdown = lo.Deps.cutdown
+        pgid_map = lo.Deps.pgid_map
+        team_ids = lo.Deps.team_ids
+        league_caps = lo.Deps.league_caps
+        league_state = lo.Deps.league_state
+        previous_injuries = lo.Deps.previous_injuries
+        released_last_run = lo.Deps.released_last_run
+        staff_depth_chart = lo.Deps.staff_depth_chart
+        team_schemes = lo.Deps.team_schemes
+        jr_charts = lo.Deps.jr_charts
+        ps_without_contract = lo.Deps.ps_without_contract
+        read_snapshot = lo.Deps.read_snapshot
+        write_save = lo.Deps.write_save
+
+        def __init__(self, snap, pending=()):
+            super().__init__(snap)
+            self.state = lo.Deps.league_state(None, str(save_copy))
+            self.prep_doc = {"players": [], "records": []}
+            self._pending = list(pending)
+
+        def pending_moves(self, cur):
+            return list(self._pending)
+
+    conn = psycopg.connect(scratch_dsn())
+    try:
+        cur = _NoCommitCur(conn.cursor(), _NoCommitConn(conn))
+        snap0 = _patch_snap(lo.Deps.read_snapshot(None, str(save_copy)), "PreSeason", "PreSeason", 0)
+        load_save.load_snapshot(cur, snap0)
+
+        # Pick 1 non-vested (years_pro <= 2, overall >= 72) and 1 vested (years_pro >= 5, overall >= 72)
+        # active non-QB/K/P/LS player to release via pending move at PRESEASON.
+        pgid_to_pid = {g: p for p, g in lo.Deps.pgid_map(None, cur).items()}
+        t_ids = lo.Deps.team_ids(None, cur, snap0)
+        pre_nonv = next(
+            pl for pl in snap0["players"]
+            if pl.get("status") == "Signed" and 0 <= (pl.get("team_index") or 99) < 32
+            and pl.get("position") not in ("QB", "K", "P", "LS")
+            and 1 <= (pl.get("years_pro") or 0) <= 2 and (pl.get("overall") or 0) >= 72
+            and pl["pgid"] in pgid_to_pid
+        )
+        pre_vet = next(
+            pl for pl in snap0["players"]
+            if pl.get("status") == "Signed" and 0 <= (pl.get("team_index") or 99) < 32
+            and pl.get("position") not in ("QB", "K", "P", "LS")
+            and (pl.get("years_pro") or 0) >= 5 and (pl.get("overall") or 0) >= 72
+            and pl["pgid"] in pgid_to_pid and pl["pgid"] != pre_nonv["pgid"]
+        )
+        pending_pre = [
+            {"id": 9001, "team_id": t_ids[pre_nonv["team_index"]], "kind": "RELEASE",
+             "payload": {"player_id": pgid_to_pid[pre_nonv["pgid"]]}},
+            {"id": 9002, "team_id": t_ids[pre_vet["team_index"]], "kind": "RELEASE",
+             "payload": {"player_id": pgid_to_pid[pre_vet["pgid"]]}},
+        ]
+
+        # 1) PRESEASON: no roster trimming (only our 2 pending releases)
+        rid_pre = lo.run(cur, snap0, str(save_copy), "PRESEASON", seed="chain-pre",
+                         deps=RealChainDeps(snap0, pending_pre), out=[].append)
+        st_pre, err_pre, edits_pre, sum_pre = cur.execute(
+            "SELECT status, error, edits, summary FROM league_office_runs WHERE id = %s", (rid_pre,)
+        ).fetchone()
+        assert st_pre == "WRITTEN", (st_pre, err_pre)
+        assert (sum_pre or {}).get("cutdown:RELEASE", 0) == 0
+        assert set((edits_pre or {}).get("release") or []) == {pre_nonv["pgid"], pre_vet["pgid"]}
+
+        # 2) CUTDOWN: PS_DEMOTE before cutdown; 0 non-vested PRESEASON/CUTDOWN cuts PS-signed before waivers
+        snap_cut = _patch_snap(lo.Deps.read_snapshot(None, str(save_copy)), "PreSeason", "PreSeason", 3)
+        load_save.load_snapshot(cur, snap_cut)
+        rid_cut = lo.run(cur, snap_cut, str(save_copy), "CUTDOWN", seed="chain-cut",
+                         deps=RealChainDeps(snap_cut), out=[].append)
+        st_cut, err_cut, edits_cut, sum_cut = cur.execute(
+            "SELECT status, error, edits, summary FROM league_office_runs WHERE id = %s", (rid_cut,)
+        ).fetchone()
+        assert st_cut == "WRITTEN", (st_cut, err_cut)
+        assert (sum_cut or {}).get("practice_squad:waiver_demotion", 0) > 0
+
+        cut_releases = list((edits_cut or {}).get("release") or [])
+        assert cut_releases
+        by_pgid_cut = {pl["pgid"]: pl for pl in snap_cut["players"]}
+        nonv_pgids = {pre_nonv["pgid"]} | {
+            g for g in cut_releases if (by_pgid_cut[g].get("years_pro") or 0) < te.PS_VESTED_ACCRUED
+        }
+        vet_pgids = {pre_vet["pgid"]} | {
+            g for g in cut_releases if (by_pgid_cut[g].get("years_pro") or 0) >= te.PS_VESTED_ACCRUED
+        }
+        assert nonv_pgids and vet_pgids
+        cut_ps_signed = {s["pgid"] for s in ((edits_cut or {}).get("sign") or []) if s.get("list") == "PracticeSquad"}
+        assert not (cut_ps_signed & nonv_pgids)
+
+        snap_after_cut = _patch_snap(lo.Deps.read_snapshot(None, str(save_copy)), "PreSeason", "PreSeason", 3)
+        for ti in range(32):
+            act_n = sum(1 for pl in snap_after_cut["players"] if pl.get("team_index") == ti and pl.get("status") == "Signed")
+            ps_n = sum(1 for pl in snap_after_cut["players"] if pl.get("team_index") == ti and pl.get("status") == "PracticeSquad")
+            assert act_n <= te.ROSTER_LIMIT, (ti, act_n)
+            assert ps_n <= te.PRACTICE_SQUAD_LIMIT, (ti, ps_n)
+
+        # 3) REGULAR_WEEK w1: waivers collect PRESEASON + CUTDOWN releases; vested get 0 claims; non-vested get
+        #    waiver period before any PS signing; MAX_ACTIVE=63 and PS<=12 hold.
+        snap_w1 = _patch_snap(lo.Deps.read_snapshot(None, str(save_copy)), "NFLSeason", "RegularSeason", 0)
+        load_save.load_snapshot(cur, snap_w1)
+        rid_w1 = lo.run(cur, snap_w1, str(save_copy), "REGULAR_WEEK", seed="chain-w1",
+                        deps=RealChainDeps(snap_w1), out=[].append)
+        st_w1, err_w1, edits_w1, sum_w1 = cur.execute(
+            "SELECT status, error, edits, summary FROM league_office_runs WHERE id = %s", (rid_w1,)
+        ).fetchone()
+        assert st_w1 == "WRITTEN", (st_w1, err_w1)
+        assert (sum_w1 or {}).get("waiver_run") is True
+        assert (sum_w1 or {}).get("waivers:WAIVER_CLAIM", 0) > 0
+
+        nonv_pids = [pgid_to_pid[g] for g in nonv_pgids if g in pgid_to_pid]
+        vet_pids = [pgid_to_pid[g] for g in vet_pgids if g in pgid_to_pid]
+        vet_claims = cur.execute(
+            "SELECT count(*) FROM waiver_claims WHERE season = 2029 AND week = 1 AND player_id = ANY(%s)",
+            (vet_pids,),
+        ).fetchone()[0]
+        nonv_claims = cur.execute(
+            "SELECT count(*) FROM waiver_claims WHERE season = 2029 AND week = 1 AND player_id = ANY(%s)",
+            (nonv_pids,),
+        ).fetchone()[0]
+        pre_nonv_claims = cur.execute(
+            "SELECT count(*) FROM waiver_claims WHERE season = 2029 AND week = 1 AND player_id = %s",
+            (pgid_to_pid[pre_nonv["pgid"]],),
+        ).fetchone()[0]
+        assert vet_claims == 0
+        assert nonv_claims > 0
+        assert pre_nonv_claims > 0  # PRESEASON non-vested release was evaluated in week-1 waivers
+
+        # Week-1's own new cuts must not be PS-signed in week 1 (they haven't cleared week-2 waivers yet)
+        w1_new_cuts = set((edits_w1 or {}).get("release") or [])
+        w1_ps_signed = {s["pgid"] for s in ((edits_w1 or {}).get("sign") or []) if s.get("list") == "PracticeSquad"}
+        assert not (w1_ps_signed & w1_new_cuts)
+
+        snap_after_w1 = lo.Deps.read_snapshot(None, str(save_copy))
+        for ti in range(32):
+            act_n = sum(1 for pl in snap_after_w1["players"]
+                        if pl.get("team_index") == ti and pl.get("status") == "Signed"
+                        and not (pl.get("injury") or {}).get("injured_reserve"))
+            ps_n = sum(1 for pl in snap_after_w1["players"]
+                       if pl.get("team_index") == ti and pl.get("status") == "PracticeSquad")
+            assert act_n <= te.MAX_ACTIVE, (ti, act_n)
+            assert ps_n <= te.PRACTICE_SQUAD_LIMIT, (ti, ps_n)
+    finally:
+        conn.rollback()
+        conn.close()
+    assert hashlib.sha256(p5loopd_src.read_bytes()).hexdigest() == sha_before

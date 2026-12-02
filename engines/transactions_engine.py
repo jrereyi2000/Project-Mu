@@ -182,11 +182,21 @@ def _tv_player(p, years, end, accrued_seasons=None):
             "contract": {"end_season": end, "years": years}}
 
 
+def offer_years(age, group=None):
+    """Ideal contract term, capping minimum-only specialist groups (LS) at 1-2 years (1 year from age 35,
+    2 years under 35) instead of 4-year veteran deals."""
+    yrs = ideal_years(age)
+    if group in tv.MINIMUM_ONLY_GROUPS:
+        return 1 if (age or 27) >= 35 else min(2, yrs)
+    return yrs
+
+
 def asking_price(p, market, accrued_seasons=None, cap=None):
     """Season asking price: W(ovr, group) x age factor x the market's view of the dev premium, floored at the
     league minimum. Minimum-only specialist groups (LS) ask exact minimum_salary(acc, cap)."""
     acc = accrued_seasons if accrued_seasons is not None else (p.get("yoe") or 0)
-    floor = ce.minimum_salary(acc, cap)
+    use_cap = cap if cap is not None else (market or {}).get("cap")
+    floor = ce.minimum_salary(acc, use_cap)
     if not p.get("group") or p["group"] in tv.MINIMUM_ONLY_GROUPS:
         return floor
     age = p.get("age") or 27
@@ -355,7 +365,7 @@ def plan_resign(league, seed, *, contract_inputs=None, decisions=None):
                 continue
             if end == S:
                 ask = asking_price(p, fits["market"], accrued(p, league), cap)
-                yrs = ideal_years((p.get("age") or 27) + 1)
+                yrs = offer_years((p.get("age") or 27) + 1, p.get("group"))
                 v = deal_value(p, ctx, fits, T, [ask] * yrs, accrued_seasons=accrued(p, league))
                 cands.append((v, p, "EXPIRING", ask, yrs))
             elif end == T:
@@ -520,7 +530,7 @@ def _extend_or_option(league, ctx, p, sal_groups, inp=None, decisions=None, seed
     if ok and p["id"] in ctx["starter_ids"] and age_t <= EXTEND_MAX_AGE:
         acc = accrued(p, league)
         ask = asking_price(p, fits["market"], acc, ctx["cap"])
-        yrs = ideal_years(age_t + 1)
+        yrs = offer_years(age_t + 1, p.get("group"))
         marginal = (deal_value(p, ctx, fits, T, [this_hit] + [ask] * yrs, accrued_seasons=acc)
                     - deal_value(p, ctx, fits, T, [this_hit], accrued_seasons=acc))
         if marginal > EXTEND_MIN_SURPLUS * ask * yrs:
@@ -626,7 +636,7 @@ def plan_offers(league, stage, wave, seed, *, spending=None):
                 mult = 1 + premium * score / total_need + _noise(OFFER_NOISE, seed, "offer", stage,
                                                                                     wave, t, p["id"])
                 aav = int(round(ask * mult))
-                yrs = 1 if in_season else ideal_years(age + (T - league["season"]))
+                yrs = 1 if in_season else offer_years(age + (T - league["season"]), p.get("group"))
                 c = make_contract(aav, yrs, "STANDARD", T,
                                   guar_share=RESIGN_GUAR_SHARE_VET if age >= VET_AGE else RESIGN_GUAR_SHARE)
                 hit = ce.cap_hit(c, 0)
@@ -844,13 +854,16 @@ def ps_eligible(p, league):
 
 
 def ps_demotion_waiver_subject(accrued_seasons, in_season, week=None):
-    """NFL PS demotion waiver rule: in-season and cutdown demotions go through waivers except vested veterans
-    (>= PS_VESTED_ACCRUED) before/at TRADE_DEADLINE_WEEK (including cutdown); after the deadline everyone goes
-    through waivers."""
+    """NFL PS demotion waiver rule: in-season and cutdown (CUTDOWN_WEEK or omitted non-in-season week)
+    demotions go through waivers except vested veterans (>= PS_VESTED_ACCRUED) before/at TRADE_DEADLINE_WEEK
+    (including cutdown); after the deadline everyone goes through waivers. Offseason stages (RESIGN..UDFA,
+    weeks 24..30) do not route demotions through waivers."""
+    if not in_season:
+        if week is None or int(week) == CUTDOWN_WEEK:
+            return accrued_seasons < PS_VESTED_ACCRUED
+        return False
     if accrued_seasons < PS_VESTED_ACCRUED:
         return True
-    if not in_season:
-        return False
     return week is None or int(week) > TRADE_DEADLINE_WEEK
 
 

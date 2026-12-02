@@ -446,13 +446,33 @@ class PreviewMathTest(unittest.TestCase):
         rookie = fa.with_contract(dict(ROOKIE), SEASON)
         vet = fa.with_contract(dict(VET), SEASON)
         roster = {"ACTIVE": [rookie, vet], "PS": squad, "IR": []}
+        # In-season non-vested demotion goes through waivers -> legal even when PS is full
         out = fa.preview_move("PS_DEMOTE", rookie, roster, 1_000_000, SEASON, SEASON, False, {}, week=17)
-        self.assertFalse(out["legal"])
+        self.assertTrue(out["legal"], out["reasons"])
         self.assertEqual(out["practice_squad_count_after"], 12)
+        self.assertTrue(any("In-season demotion goes through waivers" in r for r in out["reasons"]))
+        # Cutdown non-vested demotion goes through waivers -> legal even when PS is full, with Cutdown note
+        out_cut = fa.preview_move("PS_DEMOTE", rookie, roster, 1_000_000, SEASON, SEASON + 1, False, {}, week=31)
+        self.assertTrue(out_cut["legal"], out_cut["reasons"])
+        self.assertEqual(out_cut["practice_squad_count_after"], 12)
+        self.assertTrue(any("Cutdown demotion goes through waivers" in r for r in out_cut["reasons"]))
+        # Vested pre-deadline goes direct to PS -> refused when PS is full
+        out_vet_pre = fa.preview_move("PS_DEMOTE", vet, roster, 1_000_000, SEASON, SEASON, False, {}, week=5)
+        self.assertFalse(out_vet_pre["legal"])
+        self.assertTrue(any("full" in r for r in out_vet_pre["reasons"]))
         # Vested veteran post-deadline goes to waivers -> FA even when PS is full
         out_vet = fa.preview_move("PS_DEMOTE", vet, roster, 1_000_000, SEASON, SEASON, False, {}, week=17)
         self.assertTrue(out_vet["legal"], out_vet["reasons"])
         self.assertEqual(out_vet["practice_squad_count_after"], 12)
+        # Offseason (RESIGN week 25) non-vested goes direct to PS (no waivers): refused when PS full, legal when open
+        out_off_full = fa.preview_move("PS_DEMOTE", rookie, roster, 1_000_000, SEASON, SEASON + 1, False, {}, week=25)
+        self.assertFalse(out_off_full["legal"])
+        self.assertFalse(any("waivers" in r for r in out_off_full["reasons"]))
+        out_off_open = fa.preview_move("PS_DEMOTE", rookie, {"ACTIVE": [rookie], "PS": [], "IR": []},
+                                       1_000_000, SEASON, SEASON + 1, False, {}, week=25)
+        self.assertTrue(out_off_open["legal"], out_off_open["reasons"])
+        self.assertEqual(out_off_open["practice_squad_count_after"], 1)
+        self.assertFalse(any("waivers" in r for r in out_off_open["reasons"]))
 
     def test_ps_promote_prorates_in_season_and_postseason(self):
         ps_p = fa.with_contract(dict(PS), SEASON)
@@ -527,6 +547,23 @@ class MarketTest(ApiTest):
         self.assertEqual(p["asking"]["years"], 2)
         self.assertEqual(p["scheme_fit"], 0.5)
         self.assertIsNone(p["market_worth"])           # no market fit on fake data
+
+    def test_free_agents_ls_uses_accrued_seasons_and_caps_years(self):
+        from engines import contracts_engine as ce
+        ls_old = {"player_id": 51, "name": "Old Snapper", "position": "LS", "age": 38, "overall": 82, "yoe": 12,
+                  "archetype": None, "dev_trait": "Normal"}
+        ls_mid = {"player_id": 52, "name": "Mid Snapper", "position": "LS", "age": 31, "overall": 78, "yoe": 6,
+                  "archetype": None, "dev_trait": "Normal"}
+        market = {"b": 0.09, "a_league": 15.0, "a": {}, "n": {}, "cap": 300_000_000}
+        with mock.patch.object(fa, "free_agent_rows", lambda cur, s, *a: [ls_old, ls_mid]), \
+             mock.patch.object(fa, "market_fit", lambda cur, s: market):
+            body = self.client.get("/api/franchise/free-agents?team=CAR&position=LS").json()
+        by_id = {p["player_id"]: p for p in body["players"]}
+        assert by_id[51]["market_worth"] == ce.minimum_salary(12, 300_000_000)
+        assert by_id[51]["market_worth"] > ce.minimum_salary(0, 300_000_000)
+        assert by_id[51]["asking"]["years"] == 1
+        assert by_id[52]["market_worth"] == ce.minimum_salary(6, 300_000_000)
+        assert by_id[52]["asking"]["years"] == 2
 
     def test_offer_scored_and_stored(self):
         fa_row = dict(self.FA, is_free_agent=True)

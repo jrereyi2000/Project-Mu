@@ -284,6 +284,7 @@ def test_ls_excluded_from_fit_market_and_priced_at_minimum():
 
     cap = 300_000_000
     assert worth(60, "LS", m_with_ls, accrued=5, cap=cap) == float(minimum_salary(5, cap))
+    assert worth(60, "LS", m_with_ls, accrued_seasons=10, cap=cap) == float(minimum_salary(10, cap))
     assert worth(95, "LS", m_with_ls, accrued=5, cap=cap) == float(minimum_salary(5, cap))
     assert worth(80, "LS", m_with_ls, accrued=0) == float(minimum_salary(0))
 
@@ -291,4 +292,9 @@ def test_ls_excluded_from_fit_market_and_priced_at_minimum():
     ls_p["accrued"] = 7
     val = player_value(ls_p, ctx("RETOOL", lines={"LS": 70}), {"market": dict(m_with_ls, cap=cap), "aging": FITS["aging"]}, 2036)
     assert val["years"][0][1] == minimum_salary(7, cap)
+
+    ls_p2 = player(pid=78, group="LS", ovr=80, age=32, end=2036, hits={2036: minimum_salary(9, cap)})
+    ls_p2["accrued_seasons"] = 9
+    val2 = player_value(ls_p2, ctx("RETOOL", lines={"LS": 70}), {"market": dict(m_with_ls, cap=cap), "aging": FITS["aging"]}, 2036)
+    assert val2["years"][0][1] == minimum_salary(9, cap)
 

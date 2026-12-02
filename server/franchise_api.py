@@ -771,9 +771,10 @@ def preview_move(kind: str, p: dict, roster: dict, room: Optional[int], season: 
                         reasons.append(note)
                     else:
                         bad(note)
-                    reasons.append("In-season demotion goes through waivers before practice squad eligibility")
-                    if ps_n + 1 > te.PRACTICE_SQUAD_LIMIT:
-                        bad(f"the practice squad is full ({te.PRACTICE_SQUAD_LIMIT})")
+                    if T == season:
+                        reasons.append("In-season demotion goes through waivers before practice squad eligibility")
+                    else:
+                        reasons.append("Cutdown demotion goes through waivers before practice squad eligibility")
                 if is_injured(p):
                     bad("an injured player can't be moved to the practice squad")
             else:
@@ -1265,7 +1266,7 @@ def _asking(p: dict, fp: dict, market) -> Optional[dict]:
     tvp = {"group": fp["group"], "ovr": fp["ovr"], "age": fp["age"], "dev": fp["dev"], "yoe": p.get("yoe")}
     per_year = te.asking_price(tvp, market, fp["accrued_seasons"]) if market is not None else \
         ce.minimum_salary(fp["accrued_seasons"])
-    years = fae.ideal_years(p.get("age"))
+    years = te.offer_years(p.get("age"), fp["group"])
     share = fae.GUAR_TARGET_VET if (p.get("age") or 27) >= fae.VET_AGE else fae.GUAR_TARGET
     total = int(per_year) * years
     return {"years": years, "total_value": total, "guaranteed": int(round(total * share))}
@@ -1288,7 +1289,7 @@ def free_agents(position: Optional[str] = None, min_ovr: Optional[int] = None, m
             worth = None
             if market is not None and fp["group"]:
                 from engines import trade_value as tv
-                worth = int(round(tv.worth(fp["ovr"], fp["group"], market)))
+                worth = int(round(tv.worth(fp["ovr"], fp["group"], market, accrued=fp["accrued_seasons"])))
             out.append({"player_id": p["player_id"], "name": p["name"], "position": p["position"],
                         "age": p.get("age"), "overall": p.get("overall"), "dev_trait": p.get("dev_trait"),
                         "scheme_fit": None if scheme is None else scheme_fit_value(p, scheme),
