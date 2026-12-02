@@ -84,9 +84,9 @@ The 378 rows decompose exactly:
 
 | mechanism | rows | where |
 |---|---|---|
-| **One decision per player.** `run_wave` returns one row per considered player (`engines/free_agency_engine.py:670-694` → `_decide:581-604`: first ACCEPT, else first COUNTER, else REJECT on the best). `step_free_agency` closes **only that offer**. Every other team's offer for the same player stays `OPEN` forever. | **221** | `pipeline/league_office.py:2415-2430` |
-| **A refused or unapplied `ACCEPT` leaves its own winning offer `OPEN`.** 16 of the 119 decisions (115 ACCEPT + 4 COUNTER) were written as skipped `ACCEPTED` entries: `plan.results` has no `ok` for the tag, so `o["skip"] = True` and the row is never touched (`pipeline/league_office.py:2721-2725`). Because the player is still a free agent, every following wave re-bids him and the pile grows. | **157** | `pipeline/league_office.py:2721-2725` |
-| **Offers for a player who was later resolved elsewhere.** Covered by the first row (his wave-N offers are not revisited in wave N+1); no separate close path exists. | — | — |
+| **One decision per player.** `run_wave` returns one row per considered player (`engines/free_agency_engine.py:670-694` → `_decide:581-604`: first ACCEPT, else first COUNTER, else REJECT on the best). `step_free_agency` closes **only that offer**. Every other team's offer for the same player stays `OPEN` forever — his wave-N offers are also not revisited in wave N+1, so an offer that loses is never closed by any later path either. | **237** | `pipeline/league_office.py:2415-2430` |
+| **A refused or unapplied `ACCEPT` leaves the whole set `OPEN`.** 16 of the 119 decisions (115 ACCEPT + 4 COUNTER) were written as skipped `ACCEPTED` entries: `plan.results` has no `ok` for the tag, so `o["skip"] = True` and the row is never touched (`pipeline/league_office.py:2721-2725`). The player stays a free agent, so he is re-bid next wave — and because not even his winning offer was closed, **all** of his offers for that wave stand: 141 rows over 16 players. | **141** | `pipeline/league_office.py:2721-2725` |
+| | **378** | |
 
 Per wave (offers → decisions → offers left `OPEN`, and the players whose whole offer set was left open):
 
