@@ -397,3 +397,34 @@ def test_build_targets_reads_cached_pfr_files_when_present(tmp_path, monkeypatch
     assert iss["rate"]["by_season"] == {"2024": 0.25}
     md = D.report_markdown(doc)
     assert "0.2500" in md and "No cached PFR" not in md
+
+
+def test_pfr_classifier_m3_q3_and_season_band_precision_and_cache_dirs(tmp_path, monkeypatch):
+    # M3 + Q3 cases: extensions, restructures, futures/reserve-futures, multi-player, waivers, PS promotions
+    assert D.is_active_roster_signing("Signed WR Alpha Ant to a 3-year contract extension") == 0
+    assert D.is_active_roster_signing("Re-signed DT Li Mo to a restructured contract") == 0
+    assert D.is_active_roster_signing("Signed WR Pe Que to a reserve/futures contract") == 0
+    assert D.is_active_roster_signing("Signed WR Ra Sa to a futures contract") == 0
+    assert D.is_active_roster_signing("Signed WR Ta Uu to a reserve/future contract") == 0
+    assert D.is_active_roster_signing("Signed QB Ed Eff to the practice squad") == 0
+    assert D.is_active_roster_signing("Signed LB Bo Bee, CB Cy Cee and S Di Dee") == 3
+    assert D.is_active_roster_signing("Signed A, B and C") == 3
+    assert D.is_active_roster_signing("Signed WR John Doe, Jr.") == 1
+    assert D.is_active_roster_signing("Promoted TE Ha Ive from the practice squad to the active roster") == 1
+    assert D.is_active_roster_signing("Claimed G Jo Kay off waivers from the Bears") == 1
+    assert D.is_active_roster_signing("Signed RB Fa Gee off the Steelers practice squad") == 1
+    assert D.is_active_roster_signing("Released DT Li Mo and signed DT No Oh") == 1
+
+    # L2: 4-decimal rounding in season_band
+    assert D.season_band({2024: 0.0123})["mean"] == 0.0123
+
+    # L3: default find_cached_pfr_transactions checks HISTORY_CACHE_DIR and OUT_DIR (data/tuning/)
+    cache_dir = tmp_path / "cache"
+    tuning_dir = tmp_path / "tuning"
+    cache_dir.mkdir()
+    tuning_dir.mkdir()
+    (tuning_dir / "pfr_transactions_2024.html").write_text("<html></html>", encoding="utf-8")
+    monkeypatch.setattr(D, "HISTORY_CACHE_DIR", str(cache_dir))
+    monkeypatch.setattr(D, "OUT_DIR", str(tuning_dir))
+    found = D.find_cached_pfr_transactions([2024])
+    assert found[2024][0].endswith("pfr_transactions_2024.html")

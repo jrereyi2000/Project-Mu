@@ -59,9 +59,11 @@ Mu-side sources, per gate:
   FA-1 free agency         three rows (FREE_AGENCY_RESOLUTION_DIAGNOSIS.md §5): FA-1a cross-team acceptance
                            (`contract_offers` ACCEPTED among `status <> 'OPEN'` joined to prior teams at
                            `relationship_roster_observations` `tick < 26`), FA-1b signings by OVR third
-                           (`movement_tier_table`, drafted cohort at `tick < 26`, role axis unmeasured when
-                           `player_seasons.role` is NULL), FA-1c in-season signings per team-game
-                           (`stage IN ('REGULAR_WEEK','PLAYOFF_WEEK')` divided by `2 * completed_games`;
+                           (`movement_tier_table`, drafted subset of all players observed at `tick < 26`
+                           plus decided FA offerees; role axis unmeasured when `player_seasons.role` is NULL),
+                           FA-1c in-season signings per team-game (players moving from NULL or absent to a
+                           team between consecutive `relationship_roster_observations` ticks 1–22, divided by
+                           `2 * completed_games`; seasons with < 17 in-season observation ticks are `NOT MEASURED`;
                            `REPORT ONLY` until cached PFR transaction logs exist in `decision_targets`).
 
 Per-season count gates (A3 between seasons, A4 in-season trades, A5 team movement) are scored on a season's
@@ -103,7 +105,9 @@ STARTED_SEASON_WEEKS = 8                  # §7 decision 12: a started season is
 STARTED_SOURCES = ("JR", "MU_COACH", "MADDEN")   # per slot JR > MU_COACH > MADDEN; MADDEN is the fallback
 UNSIGNED_SEASONS_END_CAREER = 2           # §7 decision 11: two consecutive seasons with no signed-or-played row end it
 FA_STAGES = ("FREE_AGENCY", "COMBINE")
-FA_IN_SEASON_STAGES = ("REGULAR_WEEK", "PLAYOFF_WEEK")
+FA_IN_SEASON_MIN_TICK = 1
+FA_IN_SEASON_MAX_TICK = 22
+FA_IN_SEASON_MIN_TICKS = REGULAR_WEEKS - 1  # 17 of 18+ weekly ticks (mirrors seed-week tolerance)
 FA_PRIOR_TICK = 26                        # tick < 26 is the last roster observation before FREE_AGENCY (tick 26)
 
 # Madden 27 positions -> decision_targets' position groups (D.group_of handles the nflverse spellings)
@@ -702,7 +706,7 @@ _MISSING = object()
 def fa_acceptance_counts(offers, prior_teams, season, *, obs_present=None):
     """FA-1a cross-team acceptance in `season` from decided `contract_offers` (`status <> 'OPEN'`).
 
-    offers: [(id, season, stage, wave, kind, player_id, team_id, status, from_user)].
+    offers: [(id, season, stage, wave, kind, player_id, team_id, status, from_user[, week])].
     prior_teams: {player_id: team_id|None} from relationship_roster_observations at tick < 26.
     Only decided FREE_AGENT offers in FREE_AGENCY / COMBINE are counted; OPEN rows are counted
     separately as `open_backlog` and never enter any denominator.
@@ -713,7 +717,8 @@ def fa_acceptance_counts(offers, prior_teams, season, *, obs_present=None):
     by_status = {}
     decided = accepted = open_backlog = 0
     cross_team = same_team = had_no_team = no_obs = 0
-    for _oid, s, stage, _wave, kind, pid, tid, status, _from_user in offers:
+    for row in offers:
+        _oid, s, stage, _wave, kind, pid, tid, status, _from_user = row[:9]
         if s != season or stage not in FA_STAGES or kind != "FREE_AGENT":
             continue
         if status == "OPEN":
@@ -765,7 +770,8 @@ def fa_tier_shape(cohort_rows, offers, prior_teams, season):
     if not prior:
         return None
     moved_pids = set()
-    for _oid, s, stage, _wave, kind, pid, tid, status, _from_user in offers:
+    for row in offers:
+        _oid, s, stage, _wave, kind, pid, tid, status, _from_user = row[:9]
         if s != season or stage not in FA_STAGES or kind != "FREE_AGENT":
             continue
         if status == "OPEN" or status != "ACCEPTED" or pid is None:
@@ -794,39 +800,83 @@ def fa_tier_shape(cohort_rows, offers, prior_teams, season):
         "eligible": len(eligible),
         "moved": moved,
         "rate": round(moved / len(eligible), 4) if eligible else None,
-        "quality": "player_seasons.overall_rating (drafted cohort at free agency, tick < 26)",
+        "quality": "player_seasons.overall_rating (drafted subset of all tick < 26 observed players + FA offerees)",
         "roles": D.movement_strata(eligible, roles),
     })
     return table
 
 
-def fa_in_season_counts(offers, season, completed_games):
-    """FA-1c in-season signings per team-game for `season` (`status <> 'OPEN'`)."""
-    decided = signings = open_backlog = 0
-    by_status, by_stage = {}, {}
-    for _oid, s, stage, _wave, _kind, _pid, _tid, status, _from_user in offers:
-        if s != season or stage not in FA_IN_SEASON_STAGES:
+def fa_in_season_counts(observations, season, completed_games, *, offers=None):
+    """FA-1c in-season signings per team-game for `season` from `relationship_roster_observations` ticks 1–22.
+
+    Counts players whose `team_id` transitions from NULL (or absent after the season's first observed tick)
+    to a non-NULL team between consecutive ticks in `[1, 22]` (JR 2026-12-02, M-3366). Optional `offers`
+    rows record diagnostic offer counts without entering the numerator.
+    """
+    by_tick_player = {}
+    ticks_seen = set()
+    for s, tick, pid, tid in observations or ():
+        if s != season or tick is None or pid is None:
+            continue
+        t = int(tick)
+        if not (FA_IN_SEASON_MIN_TICK <= t <= FA_IN_SEASON_MAX_TICK):
+            continue
+        ticks_seen.add(t)
+        by_tick_player[(int(pid), t)] = None if tid is None else int(tid)
+
+    ticks = sorted(ticks_seen)
+    ticks_observed = len(ticks)
+    null_to_team = absent_to_team = 0
+    if ticks_observed >= 2:
+        min_tick = ticks[0]
+        by_player = {}
+        for (pid, t), tid in sorted(by_tick_player.items()):
+            by_player.setdefault(pid, []).append((t, tid))
+        for series in by_player.values():
+            first_tick, prev_tid = series[0]
+            if first_tick > min_tick and prev_tid is not None:
+                absent_to_team += 1
+            for _t, tid in series[1:]:
+                if prev_tid is None and tid is not None:
+                    null_to_team += 1
+                prev_tid = tid
+
+    signings = null_to_team + absent_to_team
+    offers_decided = offers_accepted = offers_open_backlog = 0
+    seen_offer_signings = set()
+    for row in offers or ():
+        oid, s, stage, _wave, _kind, pid, _tid, status, _from_user = row[:9]
+        week = row[9] if len(row) > 9 else None
+        if s != season or stage not in ("REGULAR_WEEK", "PLAYOFF_WEEK"):
             continue
         if status == "OPEN":
-            open_backlog += 1
+            offers_open_backlog += 1
             continue
-        decided += 1
-        by_status[status] = by_status.get(status, 0) + 1
+        offers_decided += 1
         if status == "ACCEPTED":
-            signings += 1
-            by_stage[stage] = by_stage.get(stage, 0) + 1
+            key = (week, pid) if pid is not None else (week, "oid", oid)
+            if key not in seen_offer_signings:
+                seen_offer_signings.add(key)
+                offers_accepted += 1
+
     games = int(completed_games or 0)
     team_games = 2 * games
+    has_observations = ticks_observed >= 2
     return {
         "season": season,
-        "decided": decided,
         "signings": signings,
-        "open_backlog": open_backlog,
-        "by_status": by_status,
-        "by_stage": by_stage,
+        "null_to_team": null_to_team,
+        "absent_to_team": absent_to_team,
+        "ticks_observed": ticks_observed,
+        "min_tick": ticks[0] if ticks else None,
+        "max_tick": ticks[-1] if ticks else None,
+        "has_observations": has_observations,
+        "offers_decided": offers_decided,
+        "offers_accepted": offers_accepted,
+        "offers_open_backlog": offers_open_backlog,
         "completed_games": games,
         "team_games": team_games,
-        "per_team_game": round(signings / team_games, 4) if team_games > 0 else None,
+        "per_team_game": round(signings / team_games, 4) if (team_games > 0 and has_observations) else None,
     }
 
 
@@ -1090,13 +1140,32 @@ def read_fa_prior_teams(cur, seasons):
     return out
 
 
+def read_fa_in_season_observations(cur, seasons):
+    """[(season, tick, player_id, team_id)] for ticks 1–22 (latest stop per season/tick/player)."""
+    seasons = sorted(set(seasons))
+    if not seasons or not table_exists(cur, "relationship_roster_observations"):
+        return []
+    has_stop = column_exists(cur, "relationship_roster_observations", "stop")
+    stop_ord = ", stop DESC" if has_stop else ""
+    return _fetch(cur, f"""
+        SELECT DISTINCT ON (season, tick, player_id)
+               season, tick, player_id, team_id
+          FROM relationship_roster_observations
+         WHERE season = ANY(%s)
+           AND tick BETWEEN %s AND %s
+           AND player_id IS NOT NULL
+         ORDER BY season, tick, player_id{stop_ord}""",
+                  (seasons, FA_IN_SEASON_MIN_TICK, FA_IN_SEASON_MAX_TICK))
+
+
 def read_fa_offers(cur, seasons):
-    """[(id, season, stage, wave, kind, player_id, team_id, status, from_user)] for the seasons given."""
+    """[(id, season, stage, wave, kind, player_id, team_id, status, from_user, week)] for the seasons given."""
     seasons = sorted(set(seasons))
     if not seasons or not table_exists(cur, "contract_offers"):
         return []
-    return _fetch(cur, """
-        SELECT id, season, stage, wave, kind, player_id, team_id, status, from_user
+    week_sql = "week" if column_exists(cur, "contract_offers", "week") else "NULL::smallint AS week"
+    return _fetch(cur, f"""
+        SELECT id, season, stage, wave, kind, player_id, team_id, status, from_user, {week_sql}
           FROM contract_offers
          WHERE season = ANY(%s)
          ORDER BY season, id""", (seasons,))
@@ -1182,13 +1251,16 @@ def extract(cur, season, league_current_season=None):
     fa_offers = read_fa_offers(cur, window)
     fa_priors = read_fa_prior_teams(cur, window)
     fa_cohort = read_fa_cohort(cur, window)
+    fa_in_obs = read_fa_in_season_observations(cur, window)
     fa_acceptance, fa_tiers, fa_in_season = {}, [], {}
     for s in window:
         fa_acceptance[s] = fa_acceptance_counts(fa_offers, fa_priors.get(s) or {}, s)
         tier_tbl = fa_tier_shape(fa_cohort, fa_offers, fa_priors.get(s) or {}, s)
         if tier_tbl and fa_acceptance[s]["decided"] > 0:
             fa_tiers.append(tier_tbl)
-        entry = fa_in_season_counts(fa_offers, s, (facts.get(s) or {}).get("completed_games", 0))
+        entry = fa_in_season_counts(
+            fa_in_obs, s, (facts.get(s) or {}).get("completed_games", 0), offers=fa_offers,
+        )
         entry.update(facts.get(s) or {})
         fa_in_season[s] = entry
 
@@ -1696,23 +1768,31 @@ def compare_decisions(observed, targets):
     tfa_c = targets.get("in_season_signings") or {}
     tfa_rate = tfa_c.get("rate") or {}
     has_pfr_target = bool(tfa_c.get("available") and tfa_rate.get("median") is not None)
-    fa_c_series, fa_c_no_weekly = {}, []
+    fa_c_series, fa_c_no_obs = {}, []
     for s, entry in sorted(fa_in_by_s.items()):
         if entry.get("completed_games", 0) < MIN_SEASON_GAMES or not entry.get("team_games"):
             continue
-        short = weekly_shortfall(entry)
-        if short:
-            fa_c_no_weekly.append(f"{s} ({short})")
+        ticks_obs = int(entry.get("ticks_observed") or 0)
+        if ticks_obs < FA_IN_SEASON_MIN_TICKS:
+            fa_c_no_obs.append(f"{s} ({ticks_obs} of {REGULAR_WEEKS} ticks)")
             continue
         if entry.get("per_team_game") is not None:
             fa_c_series[s] = entry["per_team_game"]
+    fa1c_note = (
+        f"seasons with too few in-season roster observation ticks (< {FA_IN_SEASON_MIN_TICKS} in ticks 1–22, "
+        "NOT MEASURED): " + ", ".join(fa_c_no_obs)
+        if fa_c_no_obs else ""
+    )
     if not has_pfr_target:
         fa1c_obs = _series_observed(fa_c_series, lambda v: f"{v:.4f}") if fa_c_series else "—"
-        fa1c_detail = ("PFR transaction logs not cached in data/history/.cache/ (report only)"
-                       if fa_c_series else
-                       "no season with full weekly league-office runs; PFR transaction logs not cached")
-        if fa_c_no_weekly:
-            fa1c_detail += "; seasons short of a planned regular season: " + ", ".join(fa_c_no_weekly)
+        if fa_c_series:
+            fa1c_detail = "PFR transaction logs not cached in data/history/.cache/ or data/tuning/ (report only)"
+        elif fa_c_no_obs:
+            fa1c_detail = "insufficient in-season roster observations (ticks 1–22); PFR transaction logs not cached"
+        else:
+            fa1c_detail = "no simulated season with in-season roster observations (ticks 1–22); PFR transaction logs not cached"
+        if fa1c_note:
+            fa1c_detail += "; " + fa1c_note
         gates.append(Gate("FA-1c", "In-season signings per team-game (report only)",
                           fa1c_obs, "— (report only; PFR transactions not cached)",
                           REPORT_ONLY, fa1c_detail))
@@ -1721,14 +1801,16 @@ def compare_decisions(observed, targets):
         fa1c_mean_lo, fa1c_mean_hi = fa1c_med * (1 - RATE_TOL), fa1c_med * (1 + RATE_TOL)
         fa1c_per_lo = tfa_rate.get("lo") if tfa_rate.get("lo") is not None else fa1c_mean_lo
         fa1c_per_hi = tfa_rate.get("hi") if tfa_rate.get("hi") is not None else fa1c_mean_hi
-        fa1c_note = ("; seasons short of a planned regular season: " + ", ".join(fa_c_no_weekly)
-                     if fa_c_no_weekly else "")
+        fa1c_missing = (
+            fa1c_note if fa_c_no_obs
+            else "no simulated season has in-season roster observations (ticks 1–22)"
+        )
         gates.append(_three_season_gate(
             "FA-1c", "In-season signings per team-game", fa_c_series,
             (fa1c_per_lo, fa1c_per_hi), (fa1c_mean_lo, fa1c_mean_hi),
             f"mean within ±{RATE_TOL:.0%} of {fa1c_med:.4f}; each season {fa1c_per_lo:.4f}–{fa1c_per_hi:.4f}",
             fmt=lambda v: f"{v:.4f}",
-            missing_detail="the weekly league office has not run a full regular season",
+            missing_detail=fa1c_missing,
             note=fa1c_note,
         ))
 
@@ -1998,11 +2080,13 @@ def format_report(report):
                 if e.get("decided", 0) or e.get("open_backlog", 0)}
     fa_tiers = fa.get("tiers") or []
     fa_in_s = {s: e for s, e in (fa.get("in_season_by_season") or {}).items()
-               if e.get("completed_games", 0) or e.get("decided", 0) or e.get("open_backlog", 0)}
+               if e.get("completed_games", 0) or e.get("ticks_observed", 0)
+               or e.get("decided", 0) or e.get("open_backlog", 0)}
     if acc_by_s or fa_tiers or fa_in_s:
         lines += ["", "## FA-1: Free-agency resolution", "",
-                  "Every FA-1 row reads decided offers only (`status <> 'OPEN'`), joining offseason offers "
-                  "against each player's last `relationship_roster_observations` row at `tick < 26`."]
+                  "FA-1a/FA-1b read decided offseason offers only (`status <> 'OPEN'`), joining against each "
+                  "player's last `relationship_roster_observations` row at `tick < 26`; FA-1c counts in-season "
+                  "pickups (`NULL`/absent to team) across consecutive `relationship_roster_observations` ticks 1–22."]
         if acc_by_s:
             lines += ["", "### FA-1a Cross-team acceptance", "",
                       "| season | decided | accepted | cross-team | same-team | had no team | OPEN excluded | "
@@ -2071,15 +2155,24 @@ def format_report(report):
                         )
         if fa_in_s:
             lines += ["", "### FA-1c In-season signings per team-game", "",
-                      "| season | signings | completed games | team-games | per team-game | OPEN excluded |",
+                      "Counts players whose `team_id` goes from NULL or absent to a team between consecutive "
+                      "`relationship_roster_observations` ticks 1–22 (both Mu-driven and Madden-driven pickups).", "",
+                      "| season | signings | obs ticks | completed games | team-games | per team-game |",
                       "|---|---:|---:|---:|---:|---:|"]
+            no_obs_seasons = []
             for s in sorted(fa_in_s):
                 e = fa_in_s[s]
+                ticks_obs = int(e.get("ticks_observed") or 0)
+                if ticks_obs < FA_IN_SEASON_MIN_TICKS:
+                    no_obs_seasons.append(f"{s} ({ticks_obs} ticks)")
                 ptg = f"{e['per_team_game']:.4f}" if e.get("per_team_game") is not None else "—"
                 lines.append(
-                    f"| {s} | {e.get('signings', 0)} | {e.get('completed_games', 0)} | "
-                    f"{e.get('team_games', 0)} | {ptg} | {e.get('open_backlog', 0)} |"
+                    f"| {s} | {e.get('signings', 0)} | {ticks_obs} | {e.get('completed_games', 0)} | "
+                    f"{e.get('team_games', 0)} | {ptg} |"
                 )
+            if no_obs_seasons:
+                lines += ["", f"*Seasons below {FA_IN_SEASON_MIN_TICKS} in-season observation ticks (NOT MEASURED): "
+                              + ", ".join(no_obs_seasons) + ".*"]
             if not fa.get("pfr_target_available"):
                 lines += ["", "*Real-NFL PFR transaction baseline not cached on disk; FA-1c stays REPORT ONLY.*"]
 

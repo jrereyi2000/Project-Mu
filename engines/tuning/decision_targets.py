@@ -107,7 +107,7 @@ def season_band(per_season):
         return {}
     vals.sort()
     return {"lo": vals[0], "median": vals[len(vals) // 2], "hi": vals[-1],
-            "mean": round(sum(vals) / len(vals), 2),
+            "mean": round(sum(vals) / len(vals), 4),
             "by_season": {str(k): v for k, v in sorted(per_season.items())}}
 
 
@@ -407,13 +407,20 @@ def trade_counts(trade_rows, seasons, windows=None):
 
 # ---------------------------------------------------------------- in-season signings (FA-1c, PFR offline cache)
 
-PFR_SIGNING_RE = re.compile(r"\b(?:re-)?signed\b", re.IGNORECASE)
-PFR_PRACTICE_SQUAD_RE = re.compile(r"\bto\s+(?:the\s+|their\s+)?practice\s+squad\b", re.IGNORECASE)
-PFR_FUTURE_RE = re.compile(r"\b(?:reserve/future|future\s+contract)\b", re.IGNORECASE)
+PFR_SIGNING_RE = re.compile(r"\b(?:(?:re-)?signed|claimed|promoted)\b", re.IGNORECASE)
+PFR_PRACTICE_SQUAD_RE = re.compile(r"\bto\s+(?:the\s+|their\s+|a\s+)?practice\s+squad\b", re.IGNORECASE)
+PFR_FUTURE_RE = re.compile(r"\breserve/futures?\b|\bfutures?\s+contract\b", re.IGNORECASE)
+PFR_EXCLUDE_RE = re.compile(r"\bextensions?\b|restructur", re.IGNORECASE)
+PFR_CLAIMED_PASSIVE_RE = re.compile(r"\b(?:was|were)\s+claimed\b", re.IGNORECASE)
 PFR_CLAUSE_SPLIT_RE = re.compile(
     r";\s*|\s+and\s+(?=(?:re-)?signed\b|waived\b|released\b|placed\b|activated\b|claimed\b|traded\b|promoted\b|designated\b|cut\b)",
     re.IGNORECASE,
 )
+_PFR_TRAILING_PHRASE_RE = re.compile(
+    r"\s+(?:to|off|from|via|for)\s+(?:a|an|the|their|one|two|three|four|five|\d|waivers|practice|active)\b.*$",
+    re.IGNORECASE,
+)
+_PFR_NAME_SUFFIX_RE = re.compile(r"^(?:Jr\.?|Sr\.?|II|III|IV|V)$")
 _MONTHS = {
     "january": 1, "jan": 1, "february": 2, "feb": 2, "march": 3, "mar": 3,
     "april": 4, "apr": 4, "may": 5, "june": 6, "jun": 6, "july": 7, "jul": 7,
@@ -465,19 +472,40 @@ def _parse_tx_date(text, season=None):
     return None
 
 
+def _count_clause_players(clause):
+    """Count distinct players named in a single PFR signing/claim/promotion clause."""
+    stripped = _PFR_TRAILING_PHRASE_RE.sub("", clause).strip(" ,.;:")
+    matches = list(PFR_SIGNING_RE.finditer(stripped))
+    if not matches:
+        return 1
+    span = stripped[matches[-1].end():].strip(" ,.;:")
+    if not span:
+        return 1
+    players = []
+    for part in re.split(r",\s*(?:and\s+)?|\s+and\s+", span):
+        token = part.strip(" ,.;:")
+        if not token or _PFR_NAME_SUFFIX_RE.match(token):
+            continue
+        if not token[0].isupper():
+            continue
+        players.append(token)
+    return max(1, len(players))
+
+
 def is_active_roster_signing(description):
-    """Count active-roster signing clauses in a PFR transaction line (excludes practice-squad & reserve/future)."""
+    """Count active-roster signings in a PFR transaction line (signed/re-signed, waiver claims, PS promotions;
+    excludes to-practice-squad, reserve/futures deals, extensions, and restructures)."""
     if not description:
         return 0
     text = " ".join(str(description).split())
     count = 0
     for clause in PFR_CLAUSE_SPLIT_RE.split(text):
         c = clause.strip()
-        if not c or not PFR_SIGNING_RE.search(c):
+        if not c or not PFR_SIGNING_RE.search(c) or PFR_CLAIMED_PASSIVE_RE.search(c):
             continue
-        if PFR_PRACTICE_SQUAD_RE.search(c) or PFR_FUTURE_RE.search(c):
+        if PFR_PRACTICE_SQUAD_RE.search(c) or PFR_FUTURE_RE.search(c) or PFR_EXCLUDE_RE.search(c):
             continue
-        count += 1
+        count += _count_clause_players(c)
     return count
 
 
@@ -599,7 +627,8 @@ def parse_pfr_transactions(content, season, fmt="html"):
 
 
 def find_cached_pfr_transactions(seasons, search_dirs=None):
-    """Locate locally cached PFR transaction files (never makes network requests). Returns {season: (path, fmt)}."""
+    """Locate locally cached PFR transaction files in `data/history/.cache/` or `data/tuning/`
+    (never makes network requests). Returns {season: (path, fmt)}."""
     dirs = list(search_dirs) if search_dirs is not None else [HISTORY_CACHE_DIR, OUT_DIR]
     found = {}
     for s in seasons:
@@ -633,30 +662,33 @@ def in_season_signing_counts(tx_by_season, seasons, windows, team_games_by_seaso
         per_team_games[s] = tg
         per_rate[s] = round(cnt / tg, 4)
 
+    rule = (
+        "active-roster signings (signed / re-signed, waiver claims, and practice-squad promotions; "
+        "excluding practice-squad additions, reserve/futures deals, extensions, and restructures) "
+        "between first game and Super Bowl, divided by 2 * played games"
+    )
     cached_seasons = sorted(per_rate)
     if not cached_seasons:
         return {
             "source": "Pro-Football-Reference transaction logs (not cached; automated fetch blocked by "
                       "Cloudflare HTTP 403 — place pfr_transactions_<season>.html in data/history/.cache/ "
-                      "and re-run)",
+                      "or data/tuning/ and re-run)",
             "available": False,
             "seasons_cached": [],
             "signings": {},
             "team_games": {"by_season": {str(s): int(team_games_by_season[s])
                                          for s in sorted(seasons) if team_games_by_season.get(s)}},
             "rate": {},
-            "rule": "active-roster signings (signed / re-signed, excluding practice-squad additions and "
-                    "reserve/future deals) between first game and Super Bowl, divided by 2 * played games",
+            "rule": rule,
         }
     return {
-        "source": "Pro-Football-Reference cached transaction logs (data/history/.cache/pfr_transactions_<season>.*)",
+        "source": "Pro-Football-Reference cached transaction logs (data/history/.cache/ or data/tuning/)",
         "available": True,
         "seasons_cached": cached_seasons,
         "signings": season_band(per_signings),
         "team_games": season_band(per_team_games),
         "rate": season_band(per_rate),
-        "rule": "active-roster signings (signed / re-signed, excluding practice-squad additions and "
-                "reserve/future deals) between first game and Super Bowl, divided by 2 * played games",
+        "rule": rule,
     }
 
 
@@ -1152,7 +1184,7 @@ def report_markdown(doc):
                   "| Per team-game | " + " | ".join(f"{v:.4f}" for v in rb["by_season"].values()) + " |"]
         else:
             L += ["", "*No cached PFR transaction logs found on disk; FA-1c remains REPORT ONLY until "
-                      "`pfr_transactions_<season>.html` files are placed in `data/history/.cache/`.*"]
+                      "`pfr_transactions_<season>.html` files are placed in `data/history/.cache/` or `data/tuning/`.*"]
     return "\n".join(L) + "\n"
 
 
