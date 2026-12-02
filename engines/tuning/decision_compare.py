@@ -1486,7 +1486,8 @@ def format_report(report):
                       "median of the lowest career AV that still made it), its share of the cohort, the "
                       "per-pair band and median of its share of movers, and the pooled share. Read the wAV "
                       "floor against the OVR range above: they are not the same scale and this table does "
-                      "not claim they are.", "",
+                      "not claim they are. The real side's own per-pair counts are in "
+                      "`data/tuning/decision_targets.md` (and its JSON).", "",
                       "| tier | real wAV floor | real cohort share | real per-pair band | real median | "
                       "real pooled |", "|---|---:|---:|---|---:|---:|"]
             pooled = {row["label"]: row for row in (mt.get("real_pooled") or {}).get("tiers") or []}
