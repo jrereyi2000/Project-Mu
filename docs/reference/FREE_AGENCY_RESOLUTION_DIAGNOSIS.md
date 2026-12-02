@@ -268,7 +268,7 @@ row never renders as a pass.
 
 ---
 
-## 6. Ordered fix list (for whoever builds it; none of this is applied)
+## 6. Ordered fix list (items 1–4 applied in `league_office` / `transactions_engine`; item 5 FA-1 in `engines/tuning/`)
 
 1. `step_free_agency` writes `utility` (from the decision) and `counter` (from `d["counter"]`) on the closed offer —
    `pipeline/league_office.py:2411-2431`, `engines/transactions_engine.py:1038`. Cheap, and without it no metric can

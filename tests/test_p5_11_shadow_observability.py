@@ -315,7 +315,7 @@ def test_run_weekly_engines_triggers_the_media_voters_step_without_articles(monk
     """`--no-articles` never reaches `step_articles`, but Step 7 (this function) still runs: the shadow ballots are
     wired there, after the regular engines, in the weekly/playoff/postgame modes only."""
     seen = []
-    for name in ("step_engines", "step_gm", "step_inbox", "step_street_fa", "step_scouting", "step_season_archive",
+    for name in ("step_engines", "step_gm", "step_inbox", "step_scouting", "step_season_archive",
                  "step_gm_hot_seat", "step_coach_hot_seat", "step_media_voters"):
         monkeypatch.setattr(wc, name, lambda season, _n=name: seen.append(_n))
     wc.run_weekly_engines(SEASON, mode="playoff", log_fn=lambda m: None)

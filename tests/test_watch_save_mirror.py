@@ -286,7 +286,7 @@ def test_run_weekly_engines_gm_false_skips_the_gm_step(monkeypatch):
 
         weekly_capture.run_weekly_engines(SEASON, log_fn=logs.append)
         called["step_gm"].assert_called_once_with(SEASON)
-        called["step_street_fa"].assert_called_once_with(SEASON)
+        called["step_street_fa"].assert_not_called()
     finally:
         for patcher in patchers.values():
             patcher.stop()

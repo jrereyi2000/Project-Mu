@@ -2466,7 +2466,41 @@ def step_udfa(plan, deps, cur, seed):
 
 
 def step_street_fa(plan, deps, cur, seed):
-    """In-season street free agency: fill open active-list spots (post-injuries, post-waivers) and store offers."""
+    """In-season street free agency: fill open active-list spots (post-injuries, post-waivers) and store offers.
+    Idempotent per (season, stage, week): skips once a WRITTEN run exists for the week, and expires stale prior-attempt
+    CPU offers for that week that have no matching signing before storing a new batch (M-3358 H1)."""
+    cur.execute("""SELECT 1 FROM league_office_runs
+                   WHERE season = %s AND stage = %s AND week = %s AND status = 'WRITTEN' LIMIT 1""",
+                (plan.season, plan.stage, plan.week))
+    if cur.fetchone() is not None:
+        return
+    cur.execute("""UPDATE contract_offers o
+                   SET status = 'EXPIRED'
+                   WHERE o.season = %s
+                     AND o.stage = %s
+                     AND o.week IS NOT DISTINCT FROM %s
+                     AND o.from_user = false
+                     AND (
+                         o.status = 'OPEN'
+                         OR (
+                             o.status IN ('ACCEPTED', 'COUNTERED')
+                             AND NOT EXISTS (
+                                 SELECT 1 FROM player_contracts pc
+                                 WHERE pc.player_id = o.player_id
+                                   AND pc.season = o.season
+                                   AND pc.team_id = o.team_id
+                                   AND pc.status = 'ACTIVE'
+                             )
+                             AND NOT EXISTS (
+                                 SELECT 1 FROM player_seasons ps
+                                 WHERE ps.player_id = o.player_id
+                                   AND ps.season = o.season
+                                   AND ps.team_id = o.team_id
+                                   AND ps.released_week IS NULL
+                             )
+                         )
+                     )""",
+                (plan.season, plan.stage, plan.week))
     raw_needs = deps.market_needs(cur, plan.season, plan.target) or {}
     if not raw_needs:
         return
@@ -3115,7 +3149,7 @@ def record_written(cur, plan, run_id, deps=None):
                          AND o.status = 'OPEN'
                          AND (
                              o.player_id = ANY(%s::int[])
-                             OR (%s::smallint IS NOT NULL AND o.stage = %s::text AND o.wave < %s::smallint)
+                             OR (%s::smallint IS NOT NULL AND o.stage = %s::text AND o.wave <= %s::smallint)
                              OR EXISTS (
                                  SELECT 1 FROM contract_offers x
                                  WHERE x.season = o.season
@@ -3125,7 +3159,7 @@ def record_written(cur, plan, run_id, deps=None):
                                    AND x.status <> 'OPEN'
                              )
                          )""",
-                    (season, decided, sweep_wave, sweep_stage, sweep_wave))
+                    (plan["season"], decided, sweep_wave, sweep_stage, sweep_wave))
     edits = plan.get("edits") or {}
     stage = plan.get("stage")
     switch_pgids = {s["pgid"] for s in (edits.get("sign") or []) if s.get("switch")}
