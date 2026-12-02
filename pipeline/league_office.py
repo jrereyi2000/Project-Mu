@@ -61,7 +61,9 @@ stage belongs; the weekly `step_gm` never sees an offseason run. Optional: a fai
          injuries.mu_weeks_out), IR placement at IR_MIN_WEEKS+ weeks out, activation only when healthy (including
          players Madden left on IR after they healed; a player JR moved on or off IR is left to JR's move), waiver
          claims for the players released by the last WRITTEN run (transactions_engine.waivers; a claim can't be
-         written in the write that releases him), then roster legality: every team down to MAX_ACTIVE active players
+         written in the write that releases him), in-season practice squad (transactions_engine.plan_practice_squad at
+         MAX_ACTIVE=63 excluding IR and PRACTICE_SQUAD_LIMIT=12 via Roster <-> PracticeSquad `lists`), in-season
+         street free agents (`step_street_fa`), then roster legality: every team down to MAX_ACTIVE active players
          (ROSTER_LIMIT 65 minus ROSTER_BUFFER 2: room for one injury replacement so Madden never has a reason to sign or
          cut on its own) by releasing the lowest-OVR healthy non-starters with no other edit planned (ties: the biggest
          cut savings first), and coach depth charts (depth_chart_engine) for every team except one that queued its own
@@ -146,7 +148,7 @@ watcher); with Madden not running it writes.
 
 Writer limits handled here: a Roster signing takes a free PlayerContract row or, when none is free, fills an empty
 one (P1-08), so a signing no longer needs a release in the same write and `free_contract_rows_left` is informational;
-the writer has no practice-squad promote / demote move, so those are deferred or REFUSED; a kept retiree is
+practice-squad promote / demote moves go through `lists` (`Plan.change_list`); a kept retiree is
 un-retired as a free agent (ContractStatus FreeAgent, TeamIndex 32) and signed back in a later write.
 
 Setup (one time, before the franchise's first league office run): league_setup.mjs makes every team a real user team,
@@ -160,6 +162,7 @@ other ingest.
 import argparse
 import copy
 import hashlib
+import inspect
 import json
 import logging
 import os
@@ -701,7 +704,7 @@ class Plan:
         self.view[pgid] = ("Signed" if lst == "Roster" else "PracticeSquad", team_index)
         return True
 
-    def change_list(self, pgid, lst, contract, priority, reason, tag=None, offset=None, block=None):
+    def change_list(self, pgid, lst, contract, priority, reason, tag=None, offset=None, block=None, expect_team=None):
         """Moves a rostered player between his own team's Roster and PracticeSquad (audit-5 U18 R3).
 
         The player keeps his team: a promotion to Roster gets a new deal (`contract`/`block`, resolved in finalize like
@@ -713,11 +716,15 @@ class Plan:
         status, team = self.roster_status(pgid)
         if status not in ("Signed", "PracticeSquad") or team is None or team >= FREE_AGENT_TEAM:
             return self.note(tag, False, f"{self.name(pgid)} is {status}, not on a roster")
+        if expect_team is not None and team != expect_team:
+            return self.note(tag, False, f"{self.name(pgid)} is on team {team}, not {expect_team}")
         if lst not in ("Roster", "PracticeSquad"):
             return self.note(tag, False, f"list must be Roster or PracticeSquad, not {lst}")
         current = "Roster" if status == "Signed" else "PracticeSquad"
         if lst == current:
             return self.note(tag, True, f"already on {lst}")
+        if lst == "PracticeSquad" and self.on_ir(pgid):
+            return self.note(tag, False, f"{self.name(pgid)} is on injured reserve")
         if lst == "Roster":
             block = self._deal_block(pgid, contract, block, offset)
             if block is None:
@@ -1176,8 +1183,8 @@ class Deps:
     def cutdown(self, cur, season, seed, limit=ROSTER_LIMIT):
         return te.cutdown(cur, season, seed, limit)
 
-    def practice_squad(self, cur, season, seed):
-        return te.practice_squad(cur, season, seed)
+    def practice_squad(self, cur, season, seed, week=None, limit=None):
+        return te.practice_squad(cur, season, seed, week=week, limit=limit)
 
     def waivers(self, cur, season, week, released, seed):
         return te.waivers(cur, season, week, released, seed)
@@ -1473,8 +1480,16 @@ def step_pending(plan, moves):
                                         "salary_by_year": [int(round(v / ce.MONEY_UNIT)) for v in new["salary_by_year"]],
                                         "bonus_by_year": [int(round(v / ce.MONEY_UNIT)) for v in new["bonus_by_year"]]})
                 plan.set_contract(g, PRIORITY_JR, "JR's restructure", tag, block=block)
-            elif k in ("PS_PROMOTE", "PS_DEMOTE"):
-                plan.note(tag, False, "the save writer has no practice-squad promote / demote move yet")
+            elif k == "PS_PROMOTE":
+                c = p.get("contract") or (offer_contract(p, plan.target) if p.get("years") else None)
+                plan.change_list(g, "Roster", c, PRIORITY_JR, "JR's practice-squad promotion", tag, expect_team=team)
+            elif k == "PS_DEMOTE":
+                if sum(1 for st, ti in plan.view.values()
+                       if st == "PracticeSquad" and ti == team) >= te.PRACTICE_SQUAD_LIMIT:
+                    plan.note(tag, False, f"the practice squad is full ({te.PRACTICE_SQUAD_LIMIT})")
+                else:
+                    plan.change_list(g, "PracticeSquad", None, PRIORITY_JR, "JR's practice-squad demotion", tag,
+                                     expect_team=team)
             else:
                 plan.note(tag, False, f"unknown move kind {k}")
         except (ValueError, KeyError, TypeError) as e:
@@ -1972,8 +1987,12 @@ def step_moves(plan, moves, priority, label):
                 plan.set_contract(g, priority, m.get("reason") or label, contract=m["contract"])
         elif kind == "TRADE":
             plan.trade_player(g, team, priority, m.get("reason") or label)
-        elif kind in ("PS_PROMOTE", "PS_DEMOTE"):
-            plan.defer(kind, g, "the save writer has no practice-squad promote / demote move yet")
+        elif kind == "PS_PROMOTE":
+            plan.change_list(g, "Roster", m.get("contract"), priority, m.get("reason") or label,
+                             tag=("move", label, m.get("player_id")), expect_team=team)
+        elif kind == "PS_DEMOTE":
+            plan.change_list(g, "PracticeSquad", None, priority, m.get("reason") or label,
+                             tag=("move", label, m.get("player_id")), expect_team=team)
         elif kind == "LET_GO":
             pass                               # Madden frees expiring deals at FAPREP
         else:
@@ -2447,6 +2466,128 @@ def _apply_market_decisions(plan, deps, cur, decisions, kind, seed, contract_typ
         sweep["decided"] = sorted(set(sweep.get("decided") or ()) | decided_pids)
 
 
+def _sync_practice_squad_league(league, plan):
+    """Overlay `plan`'s in-flight roster, IR, contract, and claim state onto `league` so practice-squad
+    planning sees moves and IR changes already planned earlier in this write."""
+    by_pid = league["players"]
+    for g, p_snap in plan.players.items():
+        pid = plan.pid(g)
+        if pid is None or pid not in by_pid:
+            continue
+        lp = by_pid[pid]
+        status, team_idx = plan.roster_status(g)
+        if status == "Signed" and team_idx is not None and team_idx < FREE_AGENT_TEAM:
+            lp["status"] = "ROSTER"
+            lp["team_id"] = plan.teams.get(team_idx)
+        elif status == "PracticeSquad" and team_idx is not None and team_idx < FREE_AGENT_TEAM:
+            lp["status"] = "PS"
+            lp["team_id"] = plan.teams.get(team_idx)
+            lp["contract"], lp["contract_start"] = None, None
+        elif status == "FreeAgent":
+            lp["status"] = "FA"
+            lp["team_id"] = None
+        else:
+            lp["status"] = status
+            lp["team_id"] = None
+        lp["ir"] = bool(plan.on_ir(g))
+        lp["injured"] = (p_snap.get("injury") or {}).get("status") not in HEALTHY
+        if g in plan.claimed or g in plan.edits:
+            lp["ps_locked"] = True
+        if g in plan.contracts_written and lp["status"] == "ROSTER":
+            blk = plan.contracts_written[g]
+            length = max(1, int(blk.get("Length") or 1))
+            cy = int(blk.get("CurrentYear") or 0)
+            lp["contract"] = {
+                "length": length,
+                "current_year": cy,
+                "salary_by_year": [int(blk.get(f"SalaryYear{i}", 0)) * ce.MONEY_UNIT for i in range(length)],
+                "bonus_by_year": [int(blk.get(f"BonusYear{i}", 0)) * ce.MONEY_UNIT for i in range(length)],
+                "guaranteed": 0,
+                "contract_type": (lp.get("contract") or {}).get("contract_type") or "STANDARD",
+            }
+            lp["contract_start"] = plan.target - cy
+    return league
+
+
+def step_practice_squad(plan, deps, cur, seed, *, phases=("PS_DEMOTE", "PS_PROMOTE", "RELEASE", "SIGN")):
+    """Practice-squad promotions, demotions, limit releases, and fills (CUTDOWN and IN_SEASON).
+    In-season uses MAX_ACTIVE (63 active non-IR); offseason uses ROSTER_LIMIT (65). Enforces
+    PRACTICE_SQUAD_LIMIT (12) against both the save's pre-list-change slot count (save_writer.mjs plans `sign`
+    before `lists`) and live post-move counts."""
+    in_season = plan.stage in IN_SEASON
+    limit = MAX_ACTIVE if in_season else ROSTER_LIMIT
+    ps_fn = getattr(deps, "practice_squad", None)
+    is_default = getattr(ps_fn, "__func__", ps_fn) is Deps.practice_squad
+    if is_default:
+        league = te.fetch_league(cur, plan.season, plan.target, week=plan.week if in_season else None)
+        _sync_practice_squad_league(league, plan)
+        moves = te.plan_practice_squad(league, seed, limit=limit, phases=phases)
+    elif "PS_DEMOTE" not in phases and "PS_PROMOTE" not in phases and "RELEASE" not in phases:
+        return
+    else:
+        params = inspect.signature(deps.practice_squad).parameters
+        if in_season and ("week" in params or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())):
+            moves = deps.practice_squad(cur, plan.season, seed, week=plan.week) or []
+        else:
+            moves = deps.practice_squad(cur, plan.season, seed) or []
+    if not moves:
+        return
+    save_ps = Counter(
+        p.get("team_index") for p in plan.players.values()
+        if p.get("status") == "PracticeSquad" and p.get("team_index") is not None
+        and p.get("team_index") < FREE_AGENT_TEAM
+    )
+    ps_signs = Counter(s["team_index"] for s in plan.signs if s["list"] == "PracticeSquad")
+    ps_promotes = Counter(c["team_index"] for c in plan.list_changes if c["list"] == "Roster")
+    ps_demotes = Counter(c["team_index"] for c in plan.list_changes if c["list"] == "PracticeSquad")
+    live_ps = Counter(
+        team for status, team in plan.view.values()
+        if status == "PracticeSquad" and team is not None and team < FREE_AGENT_TEAM
+    )
+    for m in moves:
+        kind = m.get("kind")
+        g = plan.pgid(m.get("player_id"))
+        team = plan.team_index.get(m.get("team_id"))
+        if g is None or team is None:
+            step_moves(plan, [m], PRIORITY_STAGE, "practice_squad")
+            continue
+        before = plan.roster_status(g)
+        if kind == "PS_DEMOTE":
+            if plan.on_ir(g):
+                continue
+            if (save_ps[team] + ps_signs[team] - ps_promotes[team] + ps_demotes[team] >= te.PRACTICE_SQUAD_LIMIT
+                    or live_ps[team] >= te.PRACTICE_SQUAD_LIMIT):
+                continue
+            step_moves(plan, [m], PRIORITY_STAGE, "practice_squad")
+            if before != ("PracticeSquad", team) and plan.roster_status(g) == ("PracticeSquad", team):
+                ps_demotes[team] += 1
+                live_ps[team] += 1
+        elif kind == "PS_PROMOTE":
+            live_active = sum(1 for pg in plan.rosters().get(team, []) if not plan.on_ir(pg))
+            if live_active >= limit:
+                continue
+            step_moves(plan, [m], PRIORITY_STAGE, "practice_squad")
+            if before == ("PracticeSquad", team) and plan.roster_status(g) == ("Signed", team):
+                ps_promotes[team] += 1
+                live_ps[team] -= 1
+        elif kind == "RELEASE" and (m.get("list") or "Roster") == "PracticeSquad":
+            step_moves(plan, [m], PRIORITY_STAGE, "practice_squad")
+            if before == ("PracticeSquad", team) and plan.roster_status(g)[0] == "FreeAgent":
+                live_ps[team] = max(0, live_ps[team] - 1)
+        elif kind == "SIGN" and (m.get("list") or "Roster") == "PracticeSquad":
+            if (save_ps[team] + ps_signs[team] >= te.PRACTICE_SQUAD_LIMIT
+                    or save_ps[team] + ps_signs[team] - ps_promotes[team] + ps_demotes[team]
+                    >= te.PRACTICE_SQUAD_LIMIT
+                    or live_ps[team] >= te.PRACTICE_SQUAD_LIMIT):
+                continue
+            step_moves(plan, [m], PRIORITY_STAGE, "practice_squad")
+            if before[0] != "PracticeSquad" and plan.roster_status(g) == ("PracticeSquad", team):
+                ps_signs[team] += 1
+                live_ps[team] += 1
+        else:
+            step_moves(plan, [m], PRIORITY_STAGE, "practice_squad")
+
+
 def step_udfa(plan, deps, cur, seed):
     from engines.gm_direction import position_group
     prospects = []
@@ -2799,7 +2940,10 @@ def plan_stage(cur, snapshot, stage, seed, deps=None, wave=None, state=None, sou
             plan.step("waivers", lambda: step_moves(plan, deps.waivers(cur, season, week, rel_pids, seed),
                                                     PRIORITY_STAGE, "waivers"))
         if mirror is None:
+            plan.step("practice squad", step_practice_squad, plan, deps, cur, seed,
+                      phases=("PS_DEMOTE", "PS_PROMOTE", "RELEASE"))
             plan.step("street free agents", step_street_fa, plan, deps, cur, seed)
+            plan.step("practice squad fill", step_practice_squad, plan, deps, cur, seed, phases=("SIGN",))
     else:
         if stage == OFFSEASON_START:
             plan.step("salary cap", step_salary_cap, plan, deps, cur)
@@ -2846,8 +2990,7 @@ def plan_stage(cur, snapshot, stage, seed, deps=None, wave=None, state=None, sou
         plan.step("undrafted free agents", step_udfa, plan, deps, cur, seed)
     elif stage == CUTDOWN:
         plan.step("cut-down", lambda: step_moves(plan, deps.cutdown(cur, season, seed), PRIORITY_STAGE, "cutdown"))
-        plan.step("practice squad", lambda: step_moves(plan, deps.practice_squad(cur, season, seed), PRIORITY_STAGE,
-                                                       "practice_squad"))
+        plan.step("practice squad", step_practice_squad, plan, deps, cur, seed)
     elif stage == PRESEASON:
         plan.step("roster limit", lambda: step_moves(plan, deps.cutdown(cur, season, seed, ROSTER_LIMIT),
                                                      PRIORITY_STAGE, "cutdown"))

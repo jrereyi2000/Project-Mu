@@ -794,3 +794,132 @@ def test_p5loopd_combine_wave3_expires_undecided_cpu_offers_and_keeps_user_open(
             cur.execute("DELETE FROM league_office_runs WHERE id = %s", (run_id,))
         conn.commit()
         conn.close()
+
+
+@pytest.mark.skipif(not scratch_dsn(), reason=f"set {DSN_ENV} to a mu_scratch_* copy of madden_tune_p5loopd")
+def test_p5loopd_in_season_practice_squad_promotions_demotions_and_limits(tmp_path):
+    """M-3373 on a real-PG scratch copy of madden_tune_p5loopd (season 2028 week 17):
+    - Real te.practice_squad (MAX_ACTIVE=63 excluding IR, PRACTICE_SQUAD_LIMIT=12) + pending PS_PROMOTE /
+      PS_DEMOTE run inside lo.run(REGULAR_WEEK).
+    - Proves: edits['lists'] carries both Roster (PS_PROMOTE, 1-yr minimum contract + PLYR_CAPSALARY) and
+      PracticeSquad (PS_DEMOTE, no contract) moves; pending moves mark WRITTEN; every team ends <= 63 active
+      (excluding IR) and <= 12 practice squad; no IR player is demoted; save_ps + ps_signs <= 12.
+    """
+    from collections import Counter
+
+    conn, cur, snap, pgid_map, index, save = _p5loopd_fixture(tmp_path, season=2028)
+    snap["season"].update({"stage": "NFLSeason", "week_type": "RegularSeason", "week_index": 16})
+    orig_ir = set(te.fetch_ir(cur, 2028, week=17))
+    rev_pgid = {v: k for k, v in pgid_map.items()}
+    for p_dict in snap["players"]:
+        if rev_pgid.get(p_dict["pgid"]) in orig_ir:
+            p_dict["injury"] = {"status": "AchillesTear", "min_weeks": 0, "max_weeks": 0, "injured_reserve": True}
+
+    # Pick one team with < 12 PS players for a queued JR PS_DEMOTE and one PS player on another team for PS_PROMOTE
+    ps_counts_by_idx = Counter(
+        p["team_index"] for p in snap["players"] if p["status"] == "PracticeSquad" and p["team_index"] < 32
+    )
+    dem_idx = next(ti for ti in range(32) if ps_counts_by_idx[ti] < te.PRACTICE_SQUAD_LIMIT)
+    dem_player = next(
+        p for p in snap["players"]
+        if p["team_index"] == dem_idx and p["status"] == "Signed" and not (p.get("injury") or {}).get("injured_reserve")
+    )
+    dem_pid = rev_pgid[dem_player["pgid"]]
+    dem_tid = next(t for t, i in index.items() if i == dem_idx)
+
+    prom_player = next(
+        p for p in snap["players"]
+        if p["team_index"] != dem_idx and p["status"] == "PracticeSquad" and p["team_index"] < 32
+    )
+    prom_pid = rev_pgid[prom_player["pgid"]]
+    prom_tid = next(t for t, i in index.items() if i == prom_player["team_index"])
+    prom_contract = te.make_contract(1_000_000, 1, "MINIMUM", 2028, bonus_share=0.0, guar_share=0.0)
+
+    orig_ps = cur.execute("SELECT id, team_id, released_week FROM player_seasons WHERE season = 2028").fetchall()
+    seed = "ps-in-season-w17"
+    run_id = None
+    pending_ids = []
+    try:
+        pending_ids.append(cur.execute(
+            "INSERT INTO franchise_pending_moves (team_id, kind, payload) VALUES (%s, 'PS_DEMOTE', %s::jsonb) RETURNING id",
+            (dem_tid, json.dumps({"player_id": dem_pid})),
+        ).fetchone()[0])
+        pending_ids.append(cur.execute(
+            "INSERT INTO franchise_pending_moves (team_id, kind, payload) VALUES (%s, 'PS_PROMOTE', %s::jsonb) RETURNING id",
+            (prom_tid, json.dumps({"player_id": prom_pid, "contract": prom_contract})),
+        ).fetchone()[0])
+        conn.commit()
+
+        class RealPsDeps(RealFaDeps):
+            practice_squad = lo.Deps.practice_squad
+
+        deps = RealPsDeps(snap)
+        deps.pending_moves = lo.Deps.pending_moves.__get__(deps, type(deps))
+        deps.pgid_map = lambda c: dict(pgid_map)
+        deps.team_ids = lambda c, s: {i: t for t, i in index.items()}
+
+        run_id = lo.run(cur, snap, save, "REGULAR_WEEK", seed=seed, deps=deps, out=[].append)
+        st, err, edits, summary = cur.execute(
+            "SELECT status, error, edits, summary FROM league_office_runs WHERE id = %s", (run_id,)
+        ).fetchone()
+        assert st == "WRITTEN", (st, err)
+
+        pending_statuses = dict(cur.execute(
+            "SELECT id, status FROM franchise_pending_moves WHERE id = ANY(%s)", (pending_ids,)
+        ).fetchall())
+        assert all(pending_statuses[i] == "WRITTEN" for i in pending_ids)
+
+        lists = (edits or {}).get("lists") or []
+        by_pgid = {item["pgid"]: item for item in lists}
+        assert by_pgid[dem_player["pgid"]]["list"] == "PracticeSquad"
+        assert "contract" not in by_pgid[dem_player["pgid"]]
+        assert by_pgid[prom_player["pgid"]]["list"] == "Roster"
+        assert by_pgid[prom_player["pgid"]]["contract"]["Length"] == 1
+        assert any(item["list"] == "Roster" and item["pgid"] != prom_player["pgid"] for item in lists)
+        assert any(item["list"] == "PracticeSquad" and item["pgid"] != dem_player["pgid"] for item in lists)
+        assert (summary or {}).get("practice_squad:PS_PROMOTE", 0) > 0
+        assert (summary or {}).get("practice_squad:PS_DEMOTE", 0) > 0
+
+        players_edits = {pe["pgid"]: pe["set"] for pe in (edits or {}).get("players") or []}
+        for item in lists:
+            assert rev_pgid.get(item["pgid"]) not in orig_ir
+            if item["list"] == "Roster":
+                assert "PLYR_CAPSALARY" in players_edits.get(item["pgid"], {})
+
+        # save_ps + ps_signs <= PRACTICE_SQUAD_LIMIT (save_writer.mjs planSign runs before planListChanges)
+        signs = (edits or {}).get("sign") or []
+        ps_sign_counts = Counter(s["team_index"] for s in signs if s["list"] == "PracticeSquad")
+        for ti in range(32):
+            if ps_sign_counts[ti]:
+                assert ps_counts_by_idx[ti] + ps_sign_counts[ti] <= te.PRACTICE_SQUAD_LIMIT
+
+        # Post-write active (excluding IR) <= MAX_ACTIVE (63) and practice squad <= PRACTICE_SQUAD_LIMIT (12)
+        state_map = {
+            pl["pgid"]: [pl["status"], pl["team_index"], bool((pl.get("injury") or {}).get("injured_reserve"))]
+            for pl in snap["players"]
+        }
+        for g in (edits or {}).get("release") or []:
+            state_map[g] = ["FreeAgent", 32, False]
+        for s in signs:
+            state_map[s["pgid"]] = ["Signed" if s["list"] == "Roster" else "PracticeSquad", s["team_index"], False]
+        for l in lists:
+            state_map[l["pgid"]] = ["Signed" if l["list"] == "Roster" else "PracticeSquad", l["team_index"], False]
+        for pe in (edits or {}).get("players") or []:
+            if "IsInjuredReserve" in (pe.get("set") or {}):
+                state_map[pe["pgid"]][2] = bool(pe["set"]["IsInjuredReserve"])
+        for ti in range(32):
+            active_n = sum(1 for st_v, ti_v, ir_v in state_map.values() if ti_v == ti and st_v == "Signed" and not ir_v)
+            ps_n = sum(1 for st_v, ti_v, _ in state_map.values() if ti_v == ti and st_v == "PracticeSquad")
+            assert active_n <= te.MAX_ACTIVE
+            assert ps_n <= te.PRACTICE_SQUAD_LIMIT
+    finally:
+        conn.rollback()
+        cur.execute("DELETE FROM contract_offers WHERE season = 2028 AND seed = %s", (seed,))
+        if pending_ids:
+            cur.execute("DELETE FROM franchise_pending_moves WHERE id = ANY(%s)", (pending_ids,))
+        for ps_id, tid, rw in orig_ps:
+            cur.execute("UPDATE player_seasons SET team_id = %s, released_week = %s WHERE id = %s", (tid, rw, ps_id))
+        if run_id is not None:
+            cur.execute("DELETE FROM league_office_runs WHERE id = %s", (run_id,))
+        conn.commit()
+        conn.close()

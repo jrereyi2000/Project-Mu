@@ -300,6 +300,79 @@ def test_practice_squad_demotes_over_the_limit_and_promotes_into_open_spots():
     assert promo[0]["contract"]["salary_by_year"] == [ce.minimum_salary(2, CAP)]
 
 
+def test_plan_practice_squad_in_season_uses_max_active_excluding_ir():
+    # target == season -> in-season MAX_ACTIVE = 63 (excluding IR), never ROSTER_LIMIT = 65
+    lg = base_league(roster_size=te.MAX_ACTIVE + 2)
+    lg["target"] = S
+    # Team 7: 61 active + 4 IR (= 65 total) + worthy PS player -> promotes 1, demotes 0
+    t7_roster = [p for p in lg["players"].values() if p["team_id"] == 7 and p["status"] == "ROSTER"]
+    for p in t7_roster[:4]:
+        p["ir"] = True
+    ps7 = player(777, 7, "WR", 78, age=22, yoe=1, status="PS")
+    lg["players"][777] = ps7
+    # Team 8: 64 active + 1 IR (= 65 total) -> demotes 1 healthy non-IR non-starter, never the IR player
+    t8_roster = sorted((p for p in lg["players"].values() if p["team_id"] == 8 and p["status"] == "ROSTER"),
+                       key=lambda x: x["id"])
+    t8_roster[0]["ir"] = True
+    for p in t8_roster[1:]:
+        if p["ovr"] == 60:
+            p["yoe"] = 0
+    # Team 9: 64 active + 0 IR + 12 PS -> PS at PRACTICE_SQUAD_LIMIT (12), 0 demotions
+    for i in range(te.PRACTICE_SQUAD_LIMIT):
+        lg["players"][90_000 + i] = player(90_000 + i, 9, "WR", 58, age=22, yoe=0, status="PS")
+    t9_roster = [p for p in lg["players"].values() if p["team_id"] == 9 and p["status"] == "ROSTER"]
+    t9_roster[-1]["id"]  # ensure 65 -> drop 1 so 64 active
+    del lg["players"][t9_roster[-1]["id"]]
+
+    moves = te.plan_practice_squad(lg, "s")
+    t7_moves = [m for m in moves if m["team_id"] == 7]
+    assert by_kind(t7_moves, "PS_DEMOTE") == []
+    assert [m["player_id"] for m in by_kind(t7_moves, "PS_PROMOTE")] == [777]
+    assert by_kind(t7_moves, "PS_PROMOTE")[0]["contract"]["salary_by_year"] == [ce.minimum_salary(1, CAP)]
+
+    t8_demotes = [m for m in moves if m["team_id"] == 8 and m["kind"] == "PS_DEMOTE"]
+    assert len(t8_demotes) == 1
+    assert t8_demotes[0]["player_id"] != t8_roster[0]["id"]
+
+    t9_demotes = [m for m in moves if m["team_id"] == 9 and m["kind"] == "PS_DEMOTE"]
+    assert t9_demotes == []
+
+
+def test_practice_squad_passes_week_and_respects_in_season_ir(fake_fits):
+    lg = base_league(roster_size=te.MAX_ACTIVE + 1)
+    t1_non_starters = [p for p in lg["players"].values()
+                       if p["team_id"] == 1 and p["status"] == "ROSTER" and p["ovr"] == 60]
+    ir_pid = t1_non_starters[0]["id"]
+    # Without week=17 (offseason target = S+1), roster_size 64 <= ROSTER_LIMIT 65 -> 0 demotes.
+    # With week=17 (in-season target = S), team 1 has 63 active + 1 IR -> 0 demotes; team 2 has 64 active -> 1 demote.
+    for p in lg["players"].values():
+        if p["ovr"] == 60:
+            p["yoe"] = 0
+
+    class IrCursor(FakeCursor):
+        def __init__(self, src):
+            super().__init__(src)
+            self.ir_weeks = []
+
+        def execute(self, sql, params=None):
+            s = " ".join(sql.split())
+            if s.startswith(("SAVEPOINT", "RELEASE SAVEPOINT", "ROLLBACK TO SAVEPOINT")):
+                self._rows = []
+            elif "to_regclass('injuries')" in s:
+                self._rows = [(True,)]
+            elif "FROM injuries" in s:
+                self.ir_weeks.append(params)
+                self._rows = [(ir_pid,)]
+            else:
+                super().execute(sql, params)
+
+    cur = IrCursor(lg)
+    moves = te.practice_squad(cur, S, "seed", week=17)
+    assert cur.ir_weeks == [(S, 17)]
+    assert [m for m in moves if m["team_id"] == 1 and m["kind"] == "PS_DEMOTE"] == []
+    assert len([m for m in moves if m["team_id"] == 2 and m["kind"] == "PS_DEMOTE"]) == 1
+
+
 # ----------------------------------------------------------- rookie deals ----
 def test_rookie_deals_from_the_scale():
     lg = base_league()

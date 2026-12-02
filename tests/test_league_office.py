@@ -146,7 +146,7 @@ class FakeDeps(lo.Deps):
         self.calls.append(("cutdown", limit))
         return self.cut
 
-    def practice_squad(self, cur, season, seed):
+    def practice_squad(self, cur, season, seed, week=None, limit=None):
         return self.ps
 
     def waivers(self, cur, season, week, released, seed):
@@ -790,12 +790,17 @@ def test_cutdown_releases_and_practice_squad():
     snap = snapshot("PreSeason", "PreSeason", 3, year=SEASON + 1)
     deps = FakeDeps(snap)
     deps.cut = [{"kind": "RELEASE", "player_id": pid(2), "team_id": CHI, "reason": "cut-down", "list": "Roster"}]
+    promo_contract = {"length": 1, "current_year": 0, "salary_by_year": [1_000_000], "bonus_by_year": [0],
+                      "guaranteed": 0, "contract_type": "MINIMUM", "signed_season": SEASON + 1}
     deps.ps = [{"kind": "SIGN", "player_id": pid(5), "team_id": AZ, "list": "PracticeSquad", "contract": None},
-               {"kind": "PS_PROMOTE", "player_id": pid(6), "team_id": AZ, "contract": {}}]
+               {"kind": "PS_PROMOTE", "player_id": pid(6), "team_id": AZ, "contract": promo_contract}]
     p = plan("CUTDOWN", snap, deps)
     assert p["season"] == SEASON and p["edits"]["release"] == [2]
     assert p["edits"]["sign"] == [{"pgid": 5, "team_index": 1, "list": "PracticeSquad"}]
-    assert [d["move"] for d in p["deferred"]] == ["PS_PROMOTE"]
+    assert p["deferred"] == []
+    assert len(p["edits"]["lists"]) == 1
+    assert p["edits"]["lists"][0]["pgid"] == 6 and p["edits"]["lists"][0]["team_index"] == 1
+    assert p["edits"]["lists"][0]["list"] == "Roster" and p["edits"]["lists"][0]["contract"]["SalaryYear0"] == 100
     assert ("cutdown", lo.ROSTER_LIMIT) in deps.calls and "depthCharts" in p["edits"]
 
 
@@ -807,47 +812,159 @@ def test_preseason_enforces_roster_limit():
 
 # ------------------------------------------------- JR's moves and offers ----
 def test_pending_moves_marked_written_or_refused():
-    deps = FakeDeps()
+    promo_contract = {"length": 1, "current_year": 0, "salary_by_year": [1_000_000], "bonus_by_year": [0],
+                      "guaranteed": 0, "contract_type": "MINIMUM", "signed_season": SEASON}
+    snap = snapshot()
+    snap["players"].append(player(7, 1, status="PracticeSquad", years_pro=1))
+    deps = FakeDeps(snap)
     deps.pending = [
         {"id": 1, "team_id": CHI, "kind": "RELEASE", "payload": {"player_id": pid(2)}},
-        {"id": 2, "team_id": AZ, "kind": "PS_PROMOTE", "payload": {"player_id": pid(6)}},
+        {"id": 2, "team_id": AZ, "kind": "PS_PROMOTE", "payload": {"player_id": pid(6)}},  # missing contract
         {"id": 3, "team_id": CHI, "kind": "RELEASE", "payload": {"player_id": pid(3)}},   # not his team
         {"id": 4, "team_id": CHI, "kind": "IR_PLACE", "payload": {"player_id": pid(1)}},
         {"id": 5, "team_id": CHI, "kind": "DEPTH_CHART", "payload": {"slots": {"QB": [pid(1)], "WR": [pid(2), pid(3)]}}},
         {"id": 6, "team_id": CHI, "kind": "TRADE", "payload": {"other_team_id": AZ, "send": {"players": [pid(1)], "picks": []},
                                                                "receive": {"players": [pid(3)], "picks": []}}},
+        {"id": 7, "team_id": AZ, "kind": "PS_PROMOTE", "payload": {"player_id": pid(7), "contract": promo_contract}},
     ]
-    p = plan("REGULAR_WEEK", deps=deps)
+    p = plan("REGULAR_WEEK", snap, deps=deps)
     status = {m["id"]: (m["status"], m["reason"]) for m in p["db"]["pending"]}
     assert status[1][0] == "WRITTEN" and status[4][0] == "WRITTEN" and status[5][0] == "WRITTEN"
-    assert status[2] == ("REFUSED", "the save writer has no practice-squad promote / demote move yet")
+    assert status[2][0] == "REFUSED" and "needs a contract" in status[2][1]
     assert status[3][0] == "REFUSED" and "team 1" in status[3][1]
-    assert status[6][0] == "WRITTEN"
+    assert status[6][0] == "WRITTEN" and status[7][0] == "WRITTEN"
     assert p["edits"]["release"] == [2]
     assert {(t["from_team_index"], t["to_team_index"], tuple(t["pgids"])) for t in p["edits"]["trade"]} == {(0, 1, (1,)), (1, 0, (3,))}
+    assert any(l["pgid"] == 7 and l["list"] == "Roster" and l["team_index"] == 1 for l in p["edits"]["lists"])
     sets = {e["pgid"]: e["set"] for e in p["edits"]["players"]}
     assert "IsInjuredReserve" not in sets.get(3, {})
+    assert sets[7]["PLYR_CAPSALARY"] == 100
     # JR's chart wins over the coach's for his team (the traded QB and the released WR drop out of it)
     chart0 = next(c for c in p["edits"]["depthCharts"] if c["team_index"] == 0)
     assert chart0["slots"] == {"QB": [], "WR": [3]}
-    assert p["summary"]["pending_written"] == 4 and p["summary"]["pending_refused"] == 2
+    assert p["summary"]["pending_written"] == 5 and p["summary"]["pending_refused"] == 2
 
 
 def test_record_written_updates_pending_and_stores_charts():
     deps = FakeDeps()
     deps.pending = [{"id": 1, "team_id": CHI, "kind": "RELEASE", "payload": {"player_id": pid(2)}},
-                    {"id": 2, "team_id": AZ, "kind": "PS_DEMOTE", "payload": {"player_id": pid(3)}}]
+                    {"id": 2, "team_id": AZ, "kind": "PS_DEMOTE", "payload": {"player_id": pid(3)}},
+                    {"id": 3, "team_id": AZ, "kind": "PS_PROMOTE", "payload": {"player_id": pid(6)}}]
     p = plan("REGULAR_WEEK", deps=deps)
     cur = FakeCursor()
     lo.record_written(cur, p, 77)
     updates = [a for s, a in cur.sql if s.startswith("UPDATE franchise_pending_moves")]
-    assert updates[0] == ("WRITTEN", None, 77, 1) and updates[1][0] == "REFUSED" and updates[1][2:] == (77, 2)
+    assert updates[0] == ("WRITTEN", None, 77, 1)
+    assert updates[1] == ("WRITTEN", None, 77, 2)
+    assert updates[2][0] == "REFUSED" and updates[2][2:] == (77, 3)
     assert any(s.startswith("DELETE FROM depth_charts") and a[3] == "MU_COACH" for s, a in cur.sql)
     # the stored record round-trips through JSON to the same writes (what --recover uses)
     rec = json.loads(json.dumps(lo.plan_record(p), default=str))
     cur2 = FakeCursor()
     lo.record_written(cur2, lo.plan_from_record(rec, json.loads(json.dumps(p["edits"]))), 77)
     assert [x for x in cur2.sql if not x[0].startswith("SELECT")] == [x for x in cur.sql if not x[0].startswith("SELECT")]
+
+
+def test_in_season_practice_squad_promotes_demotes_and_enforces_limits():
+    promo_contract = {"length": 1, "current_year": 0, "salary_by_year": [1_000_000], "bonus_by_year": [0],
+                      "guaranteed": 0, "contract_type": "MINIMUM", "signed_season": SEASON}
+    # Build CHI with 12 PS players in the save (pgids 200..211), 62 active players, and AZ with 1 PS player (6)
+    players_list = [player(1, 0, pos="QB", ovr=85), player(2, 0), player(3, 1),
+                    player(4, 32, status="FreeAgent", ovr=78), player(5, 32, status="FreeAgent", ovr=75),
+                    player(6, 1, status="PracticeSquad", years_pro=1)]
+    players_list += [player(200 + i, 0, status="PracticeSquad", years_pro=1) for i in range(12)]
+    for stage_args in (("NFLSeason", "RegularSeason", 3, "REGULAR_WEEK"),
+                       ("NFLSeason", "Divisional", 19, "PLAYOFF_WEEK")):
+        snap = snapshot(*stage_args[:3], players=copy.deepcopy(players_list))
+        deps = FakeDeps(snap)
+        # CHI starts with 12 PS in save, promotes pgid 200 and tries to SIGN pgid 4 to PS (must be blocked by
+        # save_ps == 12 guard so save_writer.mjs planSign never overflows the 12-slot array); AZ demotes pgid 3
+        # and promotes pgid 6.
+        deps.ps = [
+            {"kind": "PS_PROMOTE", "player_id": pid(200), "team_id": CHI, "contract": promo_contract},
+            {"kind": "SIGN", "player_id": pid(4), "team_id": CHI, "list": "PracticeSquad", "contract": None},
+            {"kind": "PS_DEMOTE", "player_id": pid(3), "team_id": AZ},
+            {"kind": "PS_PROMOTE", "player_id": pid(6), "team_id": AZ, "contract": promo_contract},
+        ]
+        p = plan(stage_args[3], snap, deps)
+        by_pgid = {l["pgid"]: l for l in p["edits"]["lists"]}
+        assert by_pgid[200]["list"] == "Roster" and by_pgid[200]["team_index"] == 0
+        assert by_pgid[3]["list"] == "PracticeSquad" and by_pgid[3]["team_index"] == 1
+        assert by_pgid[6]["list"] == "Roster" and by_pgid[6]["team_index"] == 1
+        assert p["edits"].get("sign") is None
+        assert p["summary"]["list_to_roster"] == 2 and p["summary"]["list_to_practice_squad"] == 1
+
+
+def test_in_season_practice_squad_syncs_inflight_injuries_and_skips_mirrored():
+    from engines import transactions_engine as te
+    from types import SimpleNamespace
+
+    # Build a snapshot with CHI at 64 active + 2 IR (pgid 101 injured -> step_injuries puts on IR -> 63 active;
+    # pgid 102 healed -> step_injuries activates off IR -> 64 active -> PS_DEMOTE 1 healthy non-starter).
+    p_inj = player(101, 0, pos="WR", ovr=75,
+                   injury={"status": "SprainedKnee", "min_weeks": 5, "max_weeks": 5, "injured_reserve": False})
+    p_heal = player(102, 0, pos="WR", ovr=75,
+                    injury={"status": "Uninjured", "min_weeks": 0, "max_weeks": 0, "injured_reserve": True})
+    players_list = [player(1, 0, pos="QB", ovr=85)]
+    for i in range(62):
+        players_list.append(player(10 + i, 0, pos="WR", ovr=65 + (i % 10), years_pro=1))
+    players_list.extend([p_inj, p_heal, player(300, 1, pos="QB", ovr=80)])
+    snap = snapshot(players=players_list)
+
+    # Verify _sync_practice_squad_league reflects step_injuries IR changes and locks edited players
+    league_players = {pid(p["pgid"]): {"id": pid(p["pgid"]), "team_id": CHI if p["team_index"] == 0 else AZ,
+                                        "status": "ROSTER", "ir": p["pgid"] == 102, "group": "WR", "ovr": p["overall"],
+                                        "age": 26, "yoe": 1, "contract": None, "contract_start": None}
+                      for p in players_list}
+    league = {"season": SEASON, "target": SEASON, "teams": {CHI: {}, AZ: {}},
+              "cap": {CHI: 255_400_000, AZ: 255_400_000}, "players": league_players, "fits": {}}
+    deps = FakeDeps(snap)
+    p_obj = lo.Plan(snap, "REGULAR_WEEK", SEASON, 4, None, "s", {0: CHI, 1: AZ},
+                    {pid(p["pgid"]): p["pgid"] for p in players_list})
+    lo.step_injuries(p_obj, {}, "s")
+    lo._sync_practice_squad_league(league, p_obj)
+    assert league_players[pid(101)]["ir"] is True and league_players[pid(101)].get("ps_locked") is True
+    assert league_players[pid(102)]["ir"] is False and league_players[pid(102)].get("ps_locked") is True
+    assert sum(1 for lp in league_players.values() if lp["team_id"] == CHI and not lp["ir"]) == 64
+
+    # Mirrored week skips step_practice_squad completely
+    class MirrorDeps(FakeDeps):
+        def mirror_week(self, cur, snapshot, season, stage, week):
+            return SimpleNamespace(mode="LIVE", injury_players=set(), staff_changed=False,
+                                   record=lambda: {"season": season, "week": week, "mode": "LIVE", "moves": []},
+                                   created=[], ops=[], injuries=[], ps_signs=[], setting=None, staff_moves=[])
+
+    mdeps = MirrorDeps(snap)
+    mdeps.ps = [{"kind": "PS_DEMOTE", "player_id": pid(10), "team_id": CHI}]
+    mp = plan("REGULAR_WEEK", snap, mdeps)
+    assert "lists" not in mp["edits"]
+
+
+def test_pending_ps_demote_refuses_full_ps_ir_and_wrong_team():
+    players_list = [
+        player(1, 0, pos="QB", ovr=85),
+        player(2, 0, pos="WR", ovr=70,
+               injury={"status": "AchillesTear", "min_weeks": 0, "max_weeks": 0, "injured_reserve": True}),
+        player(3, 1, pos="WR", ovr=70),
+    ] + [player(200 + i, 0, status="PracticeSquad", years_pro=1) for i in range(12)]
+    snap = snapshot(players=players_list)
+    deps = FakeDeps(snap)
+    deps.pending = [
+        {"id": 1, "team_id": CHI, "kind": "PS_DEMOTE", "payload": {"player_id": pid(1)}},  # CHI PS is 12
+        {"id": 2, "team_id": AZ, "kind": "PS_DEMOTE", "payload": {"player_id": pid(2)}},   # wrong team
+    ]
+    p = plan("REGULAR_WEEK", snap, deps=deps)
+    status = {m["id"]: (m["status"], m["reason"]) for m in p["db"]["pending"]}
+    assert status[1][0] == "REFUSED" and "full" in status[1][1]
+    assert status[2][0] == "REFUSED" and "team 0" in status[2][1]
+
+    # Also refuse PS_DEMOTE on an IR player even when PS has room
+    snap_room = snapshot(players=players_list[:3])
+    deps_ir = FakeDeps(snap_room)
+    deps_ir.pending = [{"id": 3, "team_id": CHI, "kind": "PS_DEMOTE", "payload": {"player_id": pid(2)}}]
+    p_ir = plan("REGULAR_WEEK", snap_room, deps=deps_ir)
+    assert p_ir["db"]["pending"][0]["status"] == "REFUSED"
+    assert "injured reserve" in p_ir["db"]["pending"][0]["reason"]
 
 
 def test_engine_trades_plan_player_legs_and_skip_picks():

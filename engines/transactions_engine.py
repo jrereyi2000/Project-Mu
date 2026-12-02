@@ -774,30 +774,41 @@ def ps_eligible(p, league):
     return "REGULAR" if accrued(p, league) <= PS_MAX_ACCRUED else "VETERAN"
 
 
-def plan_practice_squad(league, seed, limit=ROSTER_LIMIT):
+def plan_practice_squad(league, seed, limit=None, *, phases=("PS_DEMOTE", "PS_PROMOTE", "RELEASE", "SIGN")):
     """Practice squad moves for every team, worst record first (signings compete for the same free agents):
     PS_DEMOTE eligible non-starters, lowest value first, while the active roster is over `limit` and the squad has
     room; PS_PROMOTE the best squad players who would start or hold a role, or fill a need group, into open active
     spots (a 1-year minimum deal that fits the cap room); RELEASE (list PracticeSquad) squad players over
     PRACTICE_SQUAD_LIMIT or over the PS_VETERAN_SLOTS veteran exceptions, lowest value first; SIGN eligible free
     agents (list PracticeSquad, no contract: the save's squad players have no contract row) into the open slots,
-    best value to the team first, a seeded tie-break."""
+    best value to the team first, a seeded tie-break.
+
+    When `limit` is None, in-season (`target == season`) uses `MAX_ACTIVE` (63, excluding IR) and offseason uses
+    `ROSTER_LIMIT` (65)."""
     T, fits = league["target"], league["fits"]
+    in_season = T == league.get("season")
+    limit = (MAX_ACTIVE if in_season else ROSTER_LIMIT) if limit is None else int(limit)
+    phase_set = set(phases)
     ros = rosters(league)
     ctxs = contexts(league, ros)
-    pool = {p["id"]: p for p in free_agents(league)}
+    pool = {p["id"]: p for p in free_agents(league) if not p.get("ps_locked")}
     moves = []
     for t in waiver_order(league, seed):
         ctx = ctxs[t]
         roster, ps = list(ros[t]["roster"]), list(ros[t]["ps"])
         room = ctx["cap_room"]
         vets = lambda: sum(1 for q in ps if ps_eligible(q, league) == "VETERAN")
+        active_count = lambda: (sum(1 for q in roster if not q.get("ir")) if in_season else len(roster))
         # demotions
-        if len(roster) > limit:
-            cands = sorted((p for p in roster if p["id"] not in ctx["starter_ids"]),
-                           key=lambda p: (field_value(p, ctx, fits), p["id"]))
+        if "PS_DEMOTE" in phase_set and active_count() > limit:
+            cands = sorted(
+                (p for p in roster
+                 if p["id"] not in ctx["starter_ids"] and not p.get("ir")
+                 and not p.get("injured") and not p.get("ps_locked")),
+                key=lambda p: (field_value(p, ctx, fits), p["id"]),
+            )
             for p in cands:
-                if len(roster) <= limit or len(ps) >= PRACTICE_SQUAD_LIMIT:
+                if active_count() <= limit or len(ps) >= PRACTICE_SQUAD_LIMIT:
                     break
                 kind = ps_eligible(p, league)
                 if kind == "VETERAN" and vets() >= PS_VETERAN_SLOTS:
@@ -808,48 +819,53 @@ def plan_practice_squad(league, seed, limit=ROSTER_LIMIT):
                 moves.append(_move("PS_DEMOTE", p, t, f"demoted ({kind.lower()} eligibility)",
                                    eligibility=kind, accrued=accrued(p, league)))
         # promotions
-        for p in sorted(ps, key=lambda p: (-field_value(p, ctx, fits), p["id"])):
-            if len(roster) >= limit:
-                break
-            if projected_depth(p, ctx) > 2 and ctx["needs_map"].get(p.get("group"), 0) <= 0:
-                continue
-            salary = ce.minimum_salary(accrued(p, league), ctx["cap"])
-            if salary > room:
-                continue
-            c = make_contract(salary, 1, "MINIMUM", T, bonus_share=0.0, guar_share=0.0)
-            ps.remove(p)
-            roster.append(p)
-            room -= salary
-            moves.append(_move("PS_PROMOTE", p, t, "promoted to the active roster", contract=c))
-        # releases: over the veteran exceptions, then over the limit
-        by_low = sorted(ps, key=lambda p: (field_value(p, ctx, fits), p["id"]))
-        for p in by_low:
-            if ps_eligible(p, league) == "VETERAN" and vets() > PS_VETERAN_SLOTS:
-                ps.remove(p)
-                moves.append(_move("RELEASE", p, t, "practice squad: over the veteran exceptions",
-                                   list="PracticeSquad"))
-        for p in sorted(ps, key=lambda p: (field_value(p, ctx, fits), p["id"])):
-            if len(ps) <= PRACTICE_SQUAD_LIMIT:
-                break
-            ps.remove(p)
-            moves.append(_move("RELEASE", p, t, "practice squad over its limit", list="PracticeSquad"))
-        # signings
-        while len(ps) < PRACTICE_SQUAD_LIMIT:
-            best = None
-            for p in pool.values():
-                kind = ps_eligible(p, league)
-                if kind == "VETERAN" and vets() >= PS_VETERAN_SLOTS:
+        if "PS_PROMOTE" in phase_set:
+            for p in sorted((q for q in ps if not q.get("ps_locked")),
+                            key=lambda p: (-field_value(p, ctx, fits), p["id"])):
+                if active_count() >= limit:
+                    break
+                if projected_depth(p, ctx) > 2 and ctx["needs_map"].get(p.get("group"), 0) <= 0:
                     continue
-                key = (field_value(_outsider(p), ctx, fits), _u01(seed, "ps", t, p["id"]))
-                if best is None or key > best[0]:
-                    best = (key, p, kind)
-            if best is None:
-                break
-            _, p, kind = best
-            del pool[p["id"]]
-            ps.append(p)
-            moves.append(_move("SIGN", p, t, f"practice squad ({kind.lower()} eligibility)", list="PracticeSquad",
-                               contract=None, eligibility=kind, accrued=accrued(p, league)))
+                salary = ce.minimum_salary(accrued(p, league), ctx["cap"])
+                if salary > room:
+                    continue
+                c = make_contract(salary, 1, "MINIMUM", T, bonus_share=0.0, guar_share=0.0)
+                ps.remove(p)
+                roster.append(p)
+                room -= salary
+                moves.append(_move("PS_PROMOTE", p, t, "promoted to the active roster", contract=c))
+        # releases: over the veteran exceptions, then over the limit
+        if "RELEASE" in phase_set:
+            for p in sorted((q for q in ps if not q.get("ps_locked")),
+                            key=lambda p: (field_value(p, ctx, fits), p["id"])):
+                if ps_eligible(p, league) == "VETERAN" and vets() > PS_VETERAN_SLOTS:
+                    ps.remove(p)
+                    moves.append(_move("RELEASE", p, t, "practice squad: over the veteran exceptions",
+                                       list="PracticeSquad"))
+            for p in sorted((q for q in ps if not q.get("ps_locked")),
+                            key=lambda p: (field_value(p, ctx, fits), p["id"])):
+                if len(ps) <= PRACTICE_SQUAD_LIMIT:
+                    break
+                ps.remove(p)
+                moves.append(_move("RELEASE", p, t, "practice squad over its limit", list="PracticeSquad"))
+        # signings
+        if "SIGN" in phase_set:
+            while len(ps) < PRACTICE_SQUAD_LIMIT:
+                best = None
+                for p in pool.values():
+                    kind = ps_eligible(p, league)
+                    if kind == "VETERAN" and vets() >= PS_VETERAN_SLOTS:
+                        continue
+                    key = (field_value(_outsider(p), ctx, fits), _u01(seed, "ps", t, p["id"]))
+                    if best is None or key > best[0]:
+                        best = (key, p, kind)
+                if best is None:
+                    break
+                _, p, kind = best
+                del pool[p["id"]]
+                ps.append(p)
+                moves.append(_move("SIGN", p, t, f"practice squad ({kind.lower()} eligibility)", list="PracticeSquad",
+                                   contract=None, eligibility=kind, accrued=accrued(p, league)))
     return moves
 
 
@@ -1152,10 +1168,13 @@ def waivers(cur, season, week, released, seed):
     return moves
 
 
-def practice_squad(cur, season, seed, week=None):
+def practice_squad(cur, season, seed, week=None, limit=None):
     """PS_DEMOTE / PS_PROMOTE / RELEASE / SIGN moves within PRACTICE_SQUAD_LIMIT (offseason unless an in-season
     week is given)."""
-    return plan_practice_squad(fetch_league(cur, season, target_season(season, week)), seed)
+    target = target_season(season, week)
+    if limit is None:
+        limit = MAX_ACTIVE if target == season else ROSTER_LIMIT
+    return plan_practice_squad(fetch_league(cur, season, target, week=week), seed, limit=limit)
 
 
 def rookie_signings(cur, season):
