@@ -1975,28 +1975,35 @@ def step_moves(plan, moves, priority, label):
         if g is None:
             plan.warn(f"{label}: player {m.get('player_id')} has no madden_pgid ({kind})")
             continue
-        plan.counts[f"{label}:{kind}"] += 1
+        tag = ("move", label, m.get("player_id"))
+        reason = m.get("reason") or label
         if kind == "RELEASE":
-            plan.release_player(g, priority, m.get("reason") or label)
+            ok = plan.release_player(g, priority, reason, tag=tag)
         elif kind in ("SIGN", "WAIVER_CLAIM"):
             lst = m.get("list") or "Roster"
-            plan.sign_player(g, team, lst, m.get("contract"), priority, m.get("reason") or label,
-                             tag=("move", label, m.get("player_id")))
+            ok = plan.sign_player(g, team, lst, m.get("contract"), priority, reason, tag=tag)
         elif kind in ("CONTRACT", "EXTENSION", "TAG", "OPTION"):
             if m.get("contract"):
-                plan.set_contract(g, priority, m.get("reason") or label, contract=m["contract"])
+                ok = plan.set_contract(g, priority, reason, tag=tag, contract=m["contract"])
+            else:
+                plan.note(tag, False, "no contract in move")
+                ok = False
         elif kind == "TRADE":
-            plan.trade_player(g, team, priority, m.get("reason") or label)
+            ok = plan.trade_player(g, team, priority, reason, tag=tag)
         elif kind == "PS_PROMOTE":
-            plan.change_list(g, "Roster", m.get("contract"), priority, m.get("reason") or label,
-                             tag=("move", label, m.get("player_id")), expect_team=team)
+            ok = plan.change_list(g, "Roster", m.get("contract"), priority, reason, tag=tag, expect_team=team)
         elif kind == "PS_DEMOTE":
-            plan.change_list(g, "PracticeSquad", None, priority, m.get("reason") or label,
-                             tag=("move", label, m.get("player_id")), expect_team=team)
+            ok = plan.change_list(g, "PracticeSquad", None, priority, reason, tag=tag, expect_team=team)
         elif kind == "LET_GO":
-            pass                               # Madden frees expiring deals at FAPREP
+            ok = True                          # Madden frees expiring deals at FAPREP
         else:
             plan.warn(f"{label}: move kind {kind} not handled")
+            continue
+        if ok:
+            plan.counts[f"{label}:{kind}"] += 1
+        else:
+            _, why = plan.results.get(tag, (False, "refused"))
+            plan.warn(f"{label}: {kind} for {plan.name(g)} refused ({why})")
 
 
 def _planner_pending(plan):
@@ -2468,12 +2475,17 @@ def _apply_market_decisions(plan, deps, cur, decisions, kind, seed, contract_typ
 
 def _sync_practice_squad_league(league, plan):
     """Overlay `plan`'s in-flight roster, IR, contract, and claim state onto `league` so practice-squad
-    planning sees moves and IR changes already planned earlier in this write."""
+    planning sees moves and IR changes already planned earlier in this write, and mark any DB player absent
+    from `plan.players` as off-roster (`GONE`) so stale DB rows do not leak into planning."""
+    if plan.stage in IN_SEASON and plan.week is not None:
+        league["week"] = plan.week
     by_pid = league["players"]
+    seen_pids = set()
     for g, p_snap in plan.players.items():
         pid = plan.pid(g)
         if pid is None or pid not in by_pid:
             continue
+        seen_pids.add(pid)
         lp = by_pid[pid]
         status, team_idx = plan.roster_status(g)
         if status == "Signed" and team_idx is not None and team_idx < FREE_AGENT_TEAM:
@@ -2506,30 +2518,48 @@ def _sync_practice_squad_league(league, plan):
                 "contract_type": (lp.get("contract") or {}).get("contract_type") or "STANDARD",
             }
             lp["contract_start"] = plan.target - cy
+    for pid, lp in by_pid.items():
+        if pid not in seen_pids:
+            lp["status"] = "GONE"
+            lp["team_id"] = None
+            lp["contract"], lp["contract_start"] = None, None
     return league
 
 
 def step_practice_squad(plan, deps, cur, seed, *, phases=("PS_DEMOTE", "PS_PROMOTE", "RELEASE", "SIGN")):
     """Practice-squad promotions, demotions, limit releases, and fills (CUTDOWN and IN_SEASON).
+    Idempotent per (season, stage, week): skips once a WRITTEN run exists for the week (matching step_street_fa).
     In-season uses MAX_ACTIVE (63 active non-IR); offseason uses ROSTER_LIMIT (65). Enforces
     PRACTICE_SQUAD_LIMIT (12) against both the save's pre-list-change slot count (save_writer.mjs plans `sign`
-    before `lists`) and live post-move counts."""
+    before `lists`) and live post-move counts. Non-default `deps.practice_squad` overrides filter returned moves
+    by `phases` without the `_sync_practice_squad_league` overlay and remain subject to the `plan`-level guards."""
+    cur.execute("""SELECT 1 FROM league_office_runs
+                   WHERE season = %s AND stage = %s AND week = %s AND status = 'WRITTEN' LIMIT 1""",
+                (plan.season, plan.stage, plan.week))
+    if cur.fetchone() is not None:
+        return
     in_season = plan.stage in IN_SEASON
     limit = MAX_ACTIVE if in_season else ROSTER_LIMIT
+    phase_set = set(phases)
     ps_fn = getattr(deps, "practice_squad", None)
     is_default = getattr(ps_fn, "__func__", ps_fn) is Deps.practice_squad
     if is_default:
         league = te.fetch_league(cur, plan.season, plan.target, week=plan.week if in_season else None)
         _sync_practice_squad_league(league, plan)
-        moves = te.plan_practice_squad(league, seed, limit=limit, phases=phases)
-    elif "PS_DEMOTE" not in phases and "PS_PROMOTE" not in phases and "RELEASE" not in phases:
-        return
+        moves = te.plan_practice_squad(league, seed, limit=limit, phases=phases,
+                                       week=plan.week if in_season else None)
     else:
         params = inspect.signature(deps.practice_squad).parameters
-        if in_season and ("week" in params or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())):
-            moves = deps.practice_squad(cur, plan.season, seed, week=plan.week) or []
-        else:
-            moves = deps.practice_squad(cur, plan.season, seed) or []
+        has_varkw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
+        kw = {}
+        if in_season and ("week" in params or has_varkw):
+            kw["week"] = plan.week
+        if "limit" in params or has_varkw:
+            kw["limit"] = limit
+        if "phases" in params or has_varkw:
+            kw["phases"] = phases
+        raw = deps.practice_squad(cur, plan.season, seed, **kw) or []
+        moves = [m for m in raw if m.get("kind") in phase_set]
     if not moves:
         return
     save_ps = Counter(
@@ -2671,7 +2701,7 @@ def step_street_fa(plan, deps, cur, seed):
     pool = []
     for p in deps.free_agent_pool(cur, plan.season, plan.target) or []:
         g = plan.pgid(p.get("id"))
-        if g is not None and plan.roster_status(g)[0] != "FreeAgent":
+        if g is not None and (plan.roster_status(g)[0] != "FreeAgent" or g in plan.claimed):
             continue
         pool.append(dict(p, accrued_seasons=p.get("accrued_seasons", p.get("yoe") or 0)))
     if not pool:

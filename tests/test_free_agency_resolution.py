@@ -17,6 +17,7 @@ import os
 
 import pytest
 
+from engines import contracts_engine as ce
 from engines import free_agency_engine as fa
 from engines import transactions_engine as te
 from pipeline import league_office as lo
@@ -879,6 +880,17 @@ def test_p5loopd_in_season_practice_squad_promotions_demotions_and_limits(tmp_pa
         assert any(item["list"] == "PracticeSquad" and item["pgid"] != dem_player["pgid"] for item in lists)
         assert (summary or {}).get("practice_squad:PS_PROMOTE", 0) > 0
         assert (summary or {}).get("practice_squad:PS_DEMOTE", 0) > 0
+        # L1: summary counts accepted moves only, matching the written edits (1 pending promote/demote + CPU moves)
+        assert summary["practice_squad:PS_PROMOTE"] == summary["list_to_roster"] - 1
+        assert summary["practice_squad:PS_DEMOTE"] == summary["list_to_practice_squad"] - 1
+        assert summary["practice_squad:SIGN"] == summary.get("sign_practice_squad", 0)
+
+        # M-3396 (a): CPU in-season promotions carry week-17 prorated minimum salary (not full 1-year minimum)
+        cpu_promos = [item for item in lists if item["list"] == "Roster" and item["pgid"] != prom_player["pgid"]]
+        assert cpu_promos
+        max_full_min_units = ce.minimum_salary(7, 255_400_000) // ce.MONEY_UNIT
+        for item in cpu_promos:
+            assert 0 < item["contract"]["SalaryYear0"] < max_full_min_units // 2
 
         players_edits = {pe["pgid"]: pe["set"] for pe in (edits or {}).get("players") or []}
         for item in lists:
@@ -923,3 +935,162 @@ def test_p5loopd_in_season_practice_squad_promotions_demotions_and_limits(tmp_pa
             cur.execute("DELETE FROM league_office_runs WHERE id = %s", (run_id,))
         conn.commit()
         conn.close()
+
+
+@pytest.mark.skipif(not scratch_dsn(), reason=f"set {DSN_ENV} to a mu_scratch_* copy of madden_tune_p5loopd")
+def test_p5loopd_omits_phantom_db_players_with_zero_refusals(tmp_path):
+    """M-3395 M1 + L1 on a scratch copy of madden_tune_p5loopd:
+    when DB on-team/no-contract players are absent from the save snapshot, _sync_practice_squad_league marks
+    them GONE so 0 moves are refused with 'not in the save', no phantom pgid enters edits, and accepted counts
+    equal written moves."""
+    conn, cur, snap, pgid_map, index, save = _p5loopd_fixture(tmp_path, season=2028)
+    snap["season"].update({"stage": "NFLSeason", "week_type": "RegularSeason", "week_index": 16})
+    phantom_pgids = {p["pgid"] for p in snap["players"] if p["status"] == "PracticeSquad"}
+    phantom_pgids = set(sorted(phantom_pgids)[:20])
+    snap["players"] = [p for p in snap["players"] if p["pgid"] not in phantom_pgids]
+
+    orig_ps = cur.execute("SELECT id, team_id, released_week FROM player_seasons WHERE season = 2028").fetchall()
+    seed = "ps-m1-phantom-drop"
+    run_id = None
+    try:
+        class RealPsDeps(RealFaDeps):
+            practice_squad = lo.Deps.practice_squad
+
+        deps = RealPsDeps(snap)
+        deps.pending_moves = lo.Deps.pending_moves.__get__(deps, type(deps))
+        deps.pgid_map = lambda c: dict(pgid_map)
+        deps.team_ids = lambda c, s: {i: t for t, i in index.items()}
+
+        reports = []
+        run_id = lo.run(cur, snap, save, "REGULAR_WEEK", seed=seed, deps=deps, out=reports.append)
+        st, err, edits, summary = cur.execute(
+            "SELECT status, error, edits, summary FROM league_office_runs WHERE id = %s", (run_id,)
+        ).fetchone()
+        assert st == "WRITTEN", (st, err)
+        warnings = json.loads(reports[-1]).get("warnings") or []
+        assert not any("not in the save" in w or "refused" in w for w in warnings)
+        written_pgids = (
+            set((edits or {}).get("release") or [])
+            | {x["pgid"] for x in (edits or {}).get("sign") or []}
+            | {x["pgid"] for x in (edits or {}).get("lists") or []}
+        )
+        assert not (written_pgids & phantom_pgids)
+        assert summary.get("practice_squad:SIGN", 0) == summary.get("sign_practice_squad", 0)
+        assert summary.get("practice_squad:PS_PROMOTE", 0) == summary.get("list_to_roster", 0)
+        assert summary.get("practice_squad:PS_DEMOTE", 0) == summary.get("list_to_practice_squad", 0)
+    finally:
+        conn.rollback()
+        cur.execute("DELETE FROM contract_offers WHERE season = 2028 AND seed = %s", (seed,))
+        for ps_id, tid, rw in orig_ps:
+            cur.execute("UPDATE player_seasons SET team_id = %s, released_week = %s WHERE id = %s", (tid, rw, ps_id))
+        if run_id is not None:
+            cur.execute("DELETE FROM league_office_runs WHERE id = %s", (run_id,))
+        conn.commit()
+        conn.close()
+
+
+@pytest.mark.skipif(not scratch_dsn(), reason=f"set {DSN_ENV} to a mu_scratch_* copy of madden_tune_p5loopd")
+def test_p5loopd_real_snapshot_audit_w17_and_replay_guard(tmp_path):
+    """M-3395 M1 / L1 / L2 + M-3396 on a copy of the real CAREER-TUNE-P5LOOPD snapshot at seed 'audit-w17':
+    - 0 'not in the save' refusals and 0 legality releases;
+    - 29 active-roster demotions (23 direct PS_DEMOTE + 6 vested-veteran waiver RELEASEs);
+    - 7 prorated PS_PROMOTE moves and 76 PS SIGN moves with accepted == written counts;
+    - replay on the same (season, REGULAR_WEEK, 17) hits the L2 WRITTEN guard with 0 PS moves;
+    - original CAREER-TUNE-P5LOOPD sha256 is unchanged."""
+    import hashlib
+    import shutil
+    from pathlib import Path
+
+    p5loopd_src = Path(os.environ.get(
+        "LEAGUE_OFFICE_P5LOOPD_SAVE",
+        "/mnt/c/Users/jrere/Documents/Madden NFL 27/saves/CAREER-TUNE-P5LOOPD",
+    ))
+    if not p5loopd_src.exists():
+        pytest.skip(f"real save not present at {p5loopd_src}")
+    sha_before = hashlib.sha256(p5loopd_src.read_bytes()).hexdigest()
+    save_copy = tmp_path / "CAREER-TUNE-P5LOOPD-COPY"
+    shutil.copy2(p5loopd_src, save_copy)
+
+    dsn = scratch_dsn()
+    import psycopg
+    conn = psycopg.connect(dsn)
+    cur = conn.cursor()
+    orig_ps = cur.execute("SELECT id, team_id, released_week FROM player_seasons WHERE season = 2028").fetchall()
+    run_ids = []
+    seed = "audit-w17"
+    seed_replay = "audit-w17-replay"
+    try:
+        snap = lo.Deps.read_snapshot(None, str(save_copy))
+        snap["season"].update({"stage": "NFLSeason", "week_type": "RegularSeason", "week_index": 16})
+        state = lo.Deps.league_state(None, str(save_copy))
+
+        class RealSavePsDeps(RealFaDeps):
+            practice_squad = lo.Deps.practice_squad
+            waivers = lo.Deps.waivers
+            cutdown = lo.Deps.cutdown
+            pgid_map = lo.Deps.pgid_map
+            team_ids = lo.Deps.team_ids
+            league_caps = lo.Deps.league_caps
+            league_state = lo.Deps.league_state
+            previous_injuries = lo.Deps.previous_injuries
+            released_last_run = lo.Deps.released_last_run
+            staff_depth_chart = lo.Deps.staff_depth_chart
+            team_schemes = lo.Deps.team_schemes
+            jr_charts = lo.Deps.jr_charts
+            ps_without_contract = lo.Deps.ps_without_contract
+
+        deps = RealSavePsDeps(snap)
+        deps.state = state
+        deps.prep_doc = {"players": [], "records": []}
+        deps.pending_moves = lo.Deps.pending_moves.__get__(deps, type(deps))
+
+        reports1 = []
+        rid1 = lo.run(cur, snap, str(save_copy), "REGULAR_WEEK", seed=seed, deps=deps, out=reports1.append)
+        run_ids.append(rid1)
+        st1, err1, edits1, sum1 = cur.execute(
+            "SELECT status, error, edits, summary FROM league_office_runs WHERE id = %s", (rid1,)
+        ).fetchone()
+        assert st1 == "WRITTEN", (st1, err1)
+        warnings1 = json.loads(reports1[-1]).get("warnings") or []
+        assert not any("not in the save" in w or "refused" in w for w in warnings1)
+        assert sum1.get("legality_release", 0) == 0
+        assert sum1["practice_squad:PS_DEMOTE"] == 23 == sum1["list_to_practice_squad"]
+        assert sum1["practice_squad:RELEASE"] == 6 == sum1["release"]
+        assert sum1["practice_squad:PS_DEMOTE"] + sum1["practice_squad:RELEASE"] == 29
+        assert sum1["practice_squad:PS_PROMOTE"] == 7 == sum1["list_to_roster"]
+        assert sum1["practice_squad:SIGN"] == 76 == sum1["sign_practice_squad"]
+        for item in (edits1 or {}).get("lists") or []:
+            if item["list"] == "Roster":
+                assert 0 < item["contract"]["SalaryYear0"] < 30
+
+        # L2: replay on the written snapshot for (season=2028, stage='REGULAR_WEEK', week=17) skips step_practice_squad
+        snap2 = deps.read_snapshot(str(save_copy))
+        by2 = {p["pgid"]: p for p in snap2["players"]}
+        for item in (edits1 or {}).get("lists") or []:
+            pl = by2[item["pgid"]]
+            pl["status"] = "Signed" if item["list"] == "Roster" else "PracticeSquad"
+            pl["team_index"] = item["team_index"]
+        deps2 = RealSavePsDeps(snap2)
+        deps2.state = state
+        deps2.prep_doc = {"players": [], "records": []}
+        deps2.pending_moves = lo.Deps.pending_moves.__get__(deps2, type(deps2))
+        rid2 = lo.run(cur, snap2, str(save_copy), "REGULAR_WEEK", seed=seed_replay, deps=deps2, out=[].append)
+        run_ids.append(rid2)
+        st2, err2, edits2, sum2 = cur.execute(
+            "SELECT status, error, edits, summary FROM league_office_runs WHERE id = %s", (rid2,)
+        ).fetchone()
+        assert st2 == "WRITTEN", (st2, err2)
+        assert not (edits2 or {}).get("lists")
+        assert not (edits2 or {}).get("sign")
+        assert not (edits2 or {}).get("release")
+        assert sum2.get("practice_squad:SIGN", 0) == 0
+    finally:
+        conn.rollback()
+        cur.execute("DELETE FROM contract_offers WHERE season = 2028 AND seed IN (%s, %s)", (seed, seed_replay))
+        for ps_id, tid, rw in orig_ps:
+            cur.execute("UPDATE player_seasons SET team_id = %s, released_week = %s WHERE id = %s", (tid, rw, ps_id))
+        for rid in run_ids:
+            cur.execute("DELETE FROM league_office_runs WHERE id = %s", (rid,))
+        conn.commit()
+        conn.close()
+    assert hashlib.sha256(p5loopd_src.read_bytes()).hexdigest() == sha_before

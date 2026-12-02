@@ -967,6 +967,153 @@ def test_pending_ps_demote_refuses_full_ps_ir_and_wrong_team():
     assert "injured reserve" in p_ir["db"]["pending"][0]["reason"]
 
 
+def test_sync_practice_squad_league_marks_phantom_db_players_gone():
+    from engines import transactions_engine as te
+
+    snap = snapshot(players=[player(1, 0, pos="QB", ovr=85), player(4, 32, status="FreeAgent", ovr=78)])
+    league_players = {
+        pid(1): {"id": pid(1), "team_id": CHI, "status": "ROSTER", "ir": False, "group": "QB",
+                 "ovr": 85, "age": 26, "yoe": 3, "contract": None, "contract_start": None},
+        pid(4): {"id": pid(4), "team_id": None, "status": "FA", "ir": False, "group": "WR",
+                 "ovr": 78, "age": 25, "yoe": 2, "contract": None, "contract_start": None},
+        9991: {"id": 9991, "team_id": CHI, "status": "PS", "ir": False, "group": "WR",
+               "ovr": 75, "age": 24, "yoe": 1, "contract": None, "contract_start": None},
+        9992: {"id": 9992, "team_id": None, "status": "FA", "ir": False, "group": "CB",
+               "ovr": 82, "age": 24, "yoe": 1, "contract": None, "contract_start": None},
+    }
+    league = {"season": SEASON, "target": SEASON, "teams": {CHI: {}, AZ: {}},
+              "cap": {CHI: 255_400_000, AZ: 255_400_000}, "players": league_players, "fits": {"market": {}}}
+    p_obj = lo.Plan(snap, "REGULAR_WEEK", SEASON, 17, None, "s", {0: CHI, 1: AZ},
+                    {pid(1): 1, pid(4): 4, 9991: 8881})
+    lo._sync_practice_squad_league(league, p_obj)
+    assert league["week"] == 17
+    assert league_players[9991]["status"] == "GONE" and league_players[9991]["team_id"] is None
+    assert league_players[9992]["status"] == "GONE" and league_players[9992]["team_id"] is None
+    assert te.rosters(league)[CHI]["ps"] == []
+    assert [p["id"] for p in te.free_agents(league)] == [pid(4)]
+
+
+def test_step_moves_counts_only_accepted_and_warns_on_refusal():
+    snap = snapshot(players=[
+        player(1, 0, pos="QB", ovr=85),
+        player(2, 0, pos="WR", ovr=70,
+               injury={"status": "AchillesTear", "min_weeks": 0, "max_weeks": 0, "injured_reserve": True}),
+        player(4, 32, status="FreeAgent", ovr=78),
+        player(6, 1, status="PracticeSquad", years_pro=1),
+    ])
+    promo = {"length": 1, "current_year": 0, "salary_by_year": [1_000_000], "bonus_by_year": [0],
+             "guaranteed": 0, "contract_type": "MINIMUM", "signed_season": SEASON}
+    p_obj = lo.Plan(snap, "REGULAR_WEEK", SEASON, 4, None, "s", {0: CHI, 1: AZ},
+                    {pid(p["pgid"]): p["pgid"] for p in snap["players"]})
+    moves = [
+        {"kind": "PS_PROMOTE", "player_id": pid(6), "team_id": AZ, "contract": promo},       # accepted
+        {"kind": "PS_PROMOTE", "player_id": pid(1), "team_id": AZ, "contract": promo},       # refused (wrong team)
+        {"kind": "RELEASE", "player_id": pid(4), "team_id": CHI, "list": "PracticeSquad"},   # refused (FreeAgent)
+        {"kind": "PS_DEMOTE", "player_id": pid(2), "team_id": CHI},                          # refused (IR)
+    ]
+    lo.step_moves(p_obj, moves, lo.PRIORITY_STAGE, "practice_squad")
+    assert p_obj.counts["practice_squad:PS_PROMOTE"] == 1
+    assert p_obj.counts.get("practice_squad:RELEASE", 0) == 0
+    assert p_obj.counts.get("practice_squad:PS_DEMOTE", 0) == 0
+    assert len(p_obj.warnings) == 3
+    assert all("practice_squad:" in w and "refused" in w for w in p_obj.warnings)
+
+
+def test_step_practice_squad_skips_when_written_run_exists_for_week():
+    snap = snapshot()
+    deps = FakeDeps(snap)
+    deps.ps = [{"kind": "PS_DEMOTE", "player_id": pid(3), "team_id": AZ}]
+
+    class WrittenWeekCursor(FakeCursor):
+        def execute(self, sql, args=None):
+            super().execute(sql, args)
+            norm = " ".join(sql.split())
+            if "FROM league_office_runs" in norm and "status = 'WRITTEN'" in norm:
+                self._ret = (1,)
+
+    p = lo.plan_stage(WrittenWeekCursor(), snap, "REGULAR_WEEK", "seed", deps=deps,
+                      state=copy.deepcopy(STATE), source_fingerprint=FP)
+    assert "lists" not in p["edits"] and "sign" not in p["edits"] and "release" not in p["edits"]
+
+
+def test_in_season_practice_squad_non_default_deps_filters_by_phase_after_street_fa():
+    snap = snapshot()
+    deps = FakeDeps(snap)
+    deps.ps = [
+        {"kind": "PS_DEMOTE", "player_id": pid(3), "team_id": AZ},
+        {"kind": "SIGN", "player_id": pid(4), "team_id": CHI, "list": "PracticeSquad", "contract": None},
+    ]
+    deps.street = [{"player_id": pid(4), "team_id": AZ, "status": "ACCEPT",
+                    "offer": {"years": 1, "total_value": 1_000_000, "bonus": 0}}]
+    p = plan("REGULAR_WEEK", snap, deps)
+    assert p["edits"]["lists"] == [{"pgid": 3, "team_index": 1, "list": "PracticeSquad"}]
+    assert p["edits"]["sign"] == [{"pgid": 4, "team_index": 1, "list": "Roster",
+                                   "contract": p["edits"]["sign"][0]["contract"]}]
+    assert any("practice_squad: SIGN" in w and "refused" in w for w in p["warnings"])
+
+
+def test_in_season_practice_squad_prorates_promotion_and_waives_vested_vet(monkeypatch):
+    from engines import transactions_engine as te
+    from tests.test_transactions_engine import FITS
+
+    players_list = [player(1, 0, pos="QB", ovr=85)]
+    for i in range(63):  # 64 active on CHI (1 over MAX_ACTIVE=63); lowest filler is vested vet (years_pro=5)
+        players_list.append(player(10 + i, 0, pos="WR", ovr=65 + (i % 10), years_pro=5 if i == 0 else 1))
+    players_list.append(player(300, 1, pos="QB", ovr=80))
+    players_list.append(player(301, 1, pos="WR", ovr=78, status="PracticeSquad", years_pro=2))
+    snap = snapshot("NFLSeason", "RegularSeason", 16, players=players_list)  # week_index 16 -> week 17
+    league_players = {
+        pid(p["pgid"]): {
+            "id": pid(p["pgid"]),
+            "team_id": CHI if p["team_index"] == 0 else AZ,
+            "status": "PS" if p["status"] == "PracticeSquad" else "ROSTER",
+            "ir": False,
+            "group": "QB" if p["position"] == "QB" else "WR",
+            "ovr": p["overall"],
+            "age": 26,
+            "yoe": p["years_pro"],
+            "contract": None if p["status"] == "PracticeSquad" else {
+                "length": 1, "current_year": 0, "salary_by_year": [1_000_000], "bonus_by_year": [0],
+                "guaranteed": 0, "contract_type": "STANDARD", "signed_season": SEASON,
+            },
+            "contract_start": None if p["status"] == "PracticeSquad" else SEASON,
+        }
+        for p in players_list
+    }
+    base_lg = {
+        "season": SEASON, "target": SEASON,
+        "teams": {CHI: {"team_id": CHI, "abbr": "CHI", "wins": 5, "losses": 10},
+                  AZ: {"team_id": AZ, "abbr": "ARI", "wins": 6, "losses": 9}},
+        "cap": {CHI: 255_400_000, AZ: 255_400_000},
+        "players": league_players,
+        "fits": FITS,
+    }
+    monkeypatch.setattr(te, "fetch_league", lambda cur, s, t=None, *, week=None: copy.deepcopy(base_lg))
+
+    class DefaultPsDeps(FakeDeps):
+        practice_squad = lo.Deps.practice_squad
+
+        def free_agent_pool(self, cur, season, target):
+            # Even if the released vet appears in DB free agents, step_street_fa skips already-claimed pgids
+            return [{"id": pid(10), "ovr": 65, "group": "WR", "age": 26, "yoe": 5}]
+
+    deps = DefaultPsDeps(snap)
+    deps.street = [{"player_id": pid(10), "team_id": AZ, "status": "ACCEPT",
+                    "offer": {"years": 1, "total_value": 1_210_000, "bonus": 0}}]
+    p = plan("REGULAR_WEEK", snap, deps)
+    assert p["edits"]["release"] == [10]
+    assert p["summary"]["practice_squad:RELEASE"] == 1
+    assert "sign" not in p["edits"]
+    promo = [l for l in p["edits"]["lists"] if l["pgid"] == 301]
+    assert len(promo) == 1 and promo[0]["list"] == "Roster"
+    expected_units = ce.to_madden(te.make_contract(
+        te.prorated_minimum_salary(2, 255_400_000, week=17), 1, "MINIMUM", SEASON, bonus_share=0.0, guar_share=0.0
+    ))["SalaryYear0"]
+    assert promo[0]["contract"]["SalaryYear0"] == expected_units
+    sets = {e["pgid"]: e["set"] for e in p["edits"]["players"]}
+    assert sets[301]["PLYR_CAPSALARY"] == expected_units
+
+
 def test_engine_trades_plan_player_legs_and_skip_picks():
     deps = FakeDeps()
     deps.engine_props = [{"id": 41, "status": "APPROVED", "flags": ["talks:9", "auto_approved"], "refusals": 0,

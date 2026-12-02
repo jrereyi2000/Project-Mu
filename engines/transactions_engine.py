@@ -64,6 +64,7 @@ MAX_ACTIVE = ROSTER_LIMIT - ROSTER_BUFFER   # 63 active (non-IR) players a team,
 PRACTICE_SQUAD_LIMIT = 12               # the save's PracticeSquad list holds 12 slots (LEAGUE_OFFICE_PLAN §4.6)
 PS_MAX_ACCRUED = 2                      # NFL: 2 or fewer accrued seasons are practice-squad eligible
 PS_VETERAN_SLOTS = 4                    # NFL 2024 allows 6 of 16 with any accrued seasons; scaled to 12 slots
+PS_VESTED_ACCRUED = ce.CBA["RFA_ACCRUED"] + 1  # 4+ accrued seasons: vested veterans clear waivers when demoted in season
 OFFSEASON_START_WEEK = ce.OFFSEASON_STAGE_WEEKS["OFFSEASON_START"]
 RESIGN_WEEK = ce.OFFSEASON_STAGE_WEEKS["RESIGN"]
 OFFSEASON_STAGES = set(ce.OFFSEASON_STAGE_WEEKS)
@@ -700,13 +701,18 @@ def plan_cutdown(league, limit=ROSTER_LIMIT):
 
 
 # ---------------------------------------------------------------- waivers ----
-def plan_waivers(league, released, seed, limit=ROSTER_LIMIT):
+def plan_waivers(league, released, seed, limit=None):
     """Claims for the released players, best first. Every other team, in waiver order (worst record first,
     priority 1), claims a player who would start or hold a role (or fills a need group), whose contract is worth
     its cap hit to it (V_T > 0) and fits its cap room; a team at the limit claims only by releasing its lowest-value
     non-starter worth less than him (a paired RELEASE). The lowest priority number wins; unclaimed players stay
-    free agents. Returns (moves, claims) with claims = [{player_id, team_id, priority, awarded}]."""
+    free agents. Returns (moves, claims) with claims = [{player_id, team_id, priority, awarded}].
+
+    When `limit` is None, in-season (`target == season`) uses `MAX_ACTIVE` (63, excluding IR) and offseason uses
+    `ROSTER_LIMIT` (65)."""
     T, fits = league["target"], league["fits"]
+    in_season = T == league.get("season")
+    limit = (MAX_ACTIVE if in_season else ROSTER_LIMIT) if limit is None else int(limit)
     gone = set(released)
     order = waiver_order(league, seed)
     prio = {t: i + 1 for i, t in enumerate(order)}
@@ -714,7 +720,8 @@ def plan_waivers(league, released, seed, limit=ROSTER_LIMIT):
     for t in ros:
         ros[t]["roster"] = [p for p in ros[t]["roster"] if p["id"] not in gone]
     ctxs = contexts(league, ros)
-    counts = {t: len(ros[t]["roster"]) for t in ros}
+    counts = {t: (sum(1 for r in ros[t]["roster"] if not r.get("ir")) if in_season else len(ros[t]["roster"]))
+              for t in ros}
     rooms = {t: ctxs[t]["cap_room"] for t in ros}
     dropped = set()
     players = [league["players"][pid] for pid in dict.fromkeys(released) if pid in league["players"]]
@@ -738,7 +745,8 @@ def plan_waivers(league, released, seed, limit=ROSTER_LIMIT):
             if counts[t] >= limit:
                 mine = field_value(q, ctx, fits)
                 pool = [(field_value(r, ctx, fits), r["id"], r) for r in ros[t]["roster"]
-                        if r["id"] not in ctx["starter_ids"] and r["id"] not in dropped]
+                        if r["id"] not in ctx["starter_ids"] and r["id"] not in dropped
+                        and not (in_season and r.get("ir"))]
                 if not pool:
                     continue
                 val, _, r = min(pool, key=lambda x: x[:2])
@@ -774,19 +782,34 @@ def ps_eligible(p, league):
     return "REGULAR" if accrued(p, league) <= PS_MAX_ACCRUED else "VETERAN"
 
 
-def plan_practice_squad(league, seed, limit=None, *, phases=("PS_DEMOTE", "PS_PROMOTE", "RELEASE", "SIGN")):
+def prorated_minimum_salary(accrued_seasons, cap=None, week=None):
+    """League minimum salary prorated by regular-season weeks remaining when `week` is given:
+    `full * max(1, REGULAR_SEASON_WEEKS - week + 1) / REGULAR_SEASON_WEEKS` (18 weeks; postseason keeps 1/18).
+    Offseason / `week is None` returns the full minimum."""
+    full = ce.minimum_salary(accrued_seasons, cap)
+    if week is None:
+        return full
+    weeks_total = ce.REGULAR_SEASON_WEEKS
+    weeks_left = min(weeks_total, max(1, weeks_total - int(week) + 1))
+    return int(round(full * weeks_left / weeks_total))
+
+
+def plan_practice_squad(league, seed, limit=None, *, phases=("PS_DEMOTE", "PS_PROMOTE", "RELEASE", "SIGN"), week=None):
     """Practice squad moves for every team, worst record first (signings compete for the same free agents):
     PS_DEMOTE eligible non-starters, lowest value first, while the active roster is over `limit` and the squad has
-    room; PS_PROMOTE the best squad players who would start or hold a role, or fill a need group, into open active
-    spots (a 1-year minimum deal that fits the cap room); RELEASE (list PracticeSquad) squad players over
-    PRACTICE_SQUAD_LIMIT or over the PS_VETERAN_SLOTS veteran exceptions, lowest value first; SIGN eligible free
-    agents (list PracticeSquad, no contract: the save's squad players have no contract row) into the open slots,
-    best value to the team first, a seeded tie-break.
+    room (in season, demoting a vested veteran with >= `PS_VESTED_ACCRUED` accrued seasons emits `RELEASE` on
+    `list="Roster"` so he clears waivers before any PS signing); PS_PROMOTE the best squad players who would start
+    or hold a role, or fill a need group, into open active spots (a 1-year minimum deal, prorated in season when
+    `week` is known, that fits the cap room); RELEASE (list PracticeSquad) squad players over PRACTICE_SQUAD_LIMIT or
+    over the PS_VETERAN_SLOTS veteran exceptions, lowest value first; SIGN eligible free agents (list PracticeSquad,
+    no contract: the save's squad players have no contract row) into the open slots, best value to the team first,
+    a seeded tie-break.
 
     When `limit` is None, in-season (`target == season`) uses `MAX_ACTIVE` (63, excluding IR) and offseason uses
     `ROSTER_LIMIT` (65)."""
     T, fits = league["target"], league["fits"]
     in_season = T == league.get("season")
+    wk = league.get("week") if week is None else week
     limit = (MAX_ACTIVE if in_season else ROSTER_LIMIT) if limit is None else int(limit)
     phase_set = set(phases)
     ros = rosters(league)
@@ -813,11 +836,17 @@ def plan_practice_squad(league, seed, limit=None, *, phases=("PS_DEMOTE", "PS_PR
                 kind = ps_eligible(p, league)
                 if kind == "VETERAN" and vets() >= PS_VETERAN_SLOTS:
                     continue
+                acc = accrued(p, league)
+                sav = ce.cut_savings(p["contract"], contract_year(p, T)) if contract_year(p, T) is not None else 0
                 roster.remove(p)
-                ps.append(p)
-                room += ce.cut_savings(p["contract"], contract_year(p, T)) if contract_year(p, T) is not None else 0
-                moves.append(_move("PS_DEMOTE", p, t, f"demoted ({kind.lower()} eligibility)",
-                                   eligibility=kind, accrued=accrued(p, league)))
+                room += sav
+                if in_season and acc >= PS_VESTED_ACCRUED:
+                    moves.append(_move("RELEASE", p, t, "waived for practice squad demotion (vested veteran)",
+                                       list="Roster", eligibility=kind, accrued=acc, waiver_demotion=True))
+                else:
+                    ps.append(p)
+                    moves.append(_move("PS_DEMOTE", p, t, f"demoted ({kind.lower()} eligibility)",
+                                       eligibility=kind, accrued=acc))
         # promotions
         if "PS_PROMOTE" in phase_set:
             for p in sorted((q for q in ps if not q.get("ps_locked")),
@@ -826,7 +855,9 @@ def plan_practice_squad(league, seed, limit=None, *, phases=("PS_DEMOTE", "PS_PR
                     break
                 if projected_depth(p, ctx) > 2 and ctx["needs_map"].get(p.get("group"), 0) <= 0:
                     continue
-                salary = ce.minimum_salary(accrued(p, league), ctx["cap"])
+                salary = (prorated_minimum_salary(accrued(p, league), ctx["cap"], week=wk)
+                          if in_season and wk is not None
+                          else ce.minimum_salary(accrued(p, league), ctx["cap"]))
                 if salary > room:
                     continue
                 c = make_contract(salary, 1, "MINIMUM", T, bonus_share=0.0, guar_share=0.0)
@@ -1041,7 +1072,7 @@ def fetch_ir(cur, season, week=None):
         return set()
 
 
-def build_league(season, target, teams, caps, players, contracts, fits, ir_ids=()):
+def build_league(season, target, teams, caps, players, contracts, fits, ir_ids=(), week=None):
     """The plain-dict league the plan_* functions take. Status: ROSTER (on a team with an ACTIVE contract), PS (on
     a team without one: the save's practice-squad players have no contract row), FA (no team)."""
     ir_set = set(ir_ids or ())
@@ -1065,7 +1096,10 @@ def build_league(season, target, teams, caps, players, contracts, fits, ir_ids=(
         else:
             p["status"] = "PS"
         out[pid] = p
-    return {"season": season, "target": target, "teams": teams, "cap": caps, "players": out, "fits": fits}
+    lg = {"season": season, "target": target, "teams": teams, "cap": caps, "players": out, "fits": fits}
+    if week is not None:
+        lg["week"] = week
+    return lg
 
 
 def fetch_league(cur, season, target=None, *, week=None):
@@ -1073,7 +1107,7 @@ def fetch_league(cur, season, target=None, *, week=None):
     ir_ids = fetch_ir(cur, season, week=week) if target == season else ()
     return build_league(season, target, fetch_teams(cur, season), fetch_caps(cur, season, target),
                         fetch_players(cur, season), fetch_contracts(cur, season), fetch_fits(cur, season),
-                        ir_ids=ir_ids)
+                        ir_ids=ir_ids, week=week)
 
 
 def league_state_week(cur):
@@ -1162,7 +1196,7 @@ def cutdown(cur, season, seed, limit=ROSTER_LIMIT):
 def waivers(cur, season, week, released, seed):
     """WAIVER_CLAIM (and room-making RELEASE) moves for the released players; every claim stored in
     waiver_claims with its awarded flag."""
-    league = fetch_league(cur, season, target_season(season, week))
+    league = fetch_league(cur, season, target_season(season, week), week=week)
     moves, claims = plan_waivers(league, released, seed)
     store_claims(cur, claims, season, week)
     return moves
@@ -1174,7 +1208,7 @@ def practice_squad(cur, season, seed, week=None, limit=None):
     target = target_season(season, week)
     if limit is None:
         limit = MAX_ACTIVE if target == season else ROSTER_LIMIT
-    return plan_practice_squad(fetch_league(cur, season, target, week=week), seed, limit=limit)
+    return plan_practice_squad(fetch_league(cur, season, target, week=week), seed, limit=limit, week=week)
 
 
 def rookie_signings(cur, season):
