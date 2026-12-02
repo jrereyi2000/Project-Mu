@@ -269,7 +269,7 @@ somewhat less than their population share.
 
 Three rows beside A5: FA-1a and FA-1b read decided offseason offers only (`contract_offers.status <> 'OPEN'`,
 excluding any unswept `OPEN` backlog from every denominator), while FA-1c reads `relationship_roster_observations`
-in-season (`ticks 1–22`):
+in-season (`ticks 1–23`):
 
 - **FA-1a · Cross-team acceptance (report only):** share of `ACCEPTED` offseason FA offers (`stage IN
   ('FREE_AGENCY', 'COMBINE')`, `kind = 'FREE_AGENT'`) from a team other than the player's last observation before
@@ -285,18 +285,20 @@ in-season (`ticks 1–22`):
   (`team_movement.tiers.shape`; JR 2026-12-02, M-3364 Q2) and `MIN_TIER_MOVERS = 20`. `player_seasons.role` is
   reported as the native second axis when populated, and prints `role axis: unmeasured` when all NULL.
 - **FA-1c · In-season signings per team-game:** players whose `team_id` goes from `NULL` (or absent after the
-  season's first observed tick) to a non-NULL team between consecutive `relationship_roster_observations` ticks
-  `1–22` (capturing both Mu-driven and Madden-driven pickups; JR 2026-12-02, M-3366 Q4), divided by
-  `2 * completed_games` for simulated seasons with at least 17 observed ticks in `1–22` (seasons with fewer
-  observation ticks are `NOT MEASURED`). JR approved using Pro-Football-Reference transaction logs as the real-NFL
-  baseline (`M-3338`); because `pro-football-reference.com` blocks automated fetches with a Cloudflare HTTP 403
-  challenge, `decision_targets.py` reads locally cached `pfr_transactions_<season>.html`/`.htm`/`.csv` files from
-  `data/history/.cache/` or `data/tuning/` (active-roster signings between first game and Super Bowl — `signed`,
-  `re-signed`, waiver claims, and practice-squad promotions per JR 2026-12-02 M-3364 Q3 — excluding to-practice-squad
-  additions, reserve/futures deals, contract extensions, and restructures, and counting every player named in
-  multi-player lines) without network requests. `FA-1c` stays `REPORT ONLY` until those cached files are placed on
-  disk (then scores as a 3-season rate gate within ±20% relative of the PFR median and each season inside the
-  observed band).
+  season's first observed tick) to an active-roster spot (verified via `player_contracts` when contract history
+  exists; practice-squad additions/promotions/poaches and game-day elevations excluded per JR 2026-12-02 M-3396)
+  between consecutive `relationship_roster_observations` ticks `1–23` (`1` through `LAST_GAME_TICK`, capturing both
+  Mu-driven and Madden-driven active-roster pickups; JR 2026-12-02, M-3366 Q4 & M-3396), divided by
+  `2 * completed_games` for simulated seasons with at least 17 observed ticks in `1–23`, starting at tick `≤ 2`,
+  and max tick gap `≤ 2` (seasons failing coverage are `NOT MEASURED`). JR approved using Pro-Football-Reference
+  transaction logs as the real-NFL baseline (`M-3338`); because `pro-football-reference.com` blocks automated fetches
+  with a Cloudflare HTTP 403 challenge, `decision_targets.py` reads locally cached
+  `pfr_transactions_<season>.html`/`.htm`/`.csv` files from `data/history/.cache/` or `data/tuning/` (active-roster
+  signings between first game and Super Bowl — `signed`, `re-signed`, and active-voice waiver claims, excluding
+  practice-squad additions/promotions/poaches, game-day elevations, reserve/futures deals, contract extensions, and
+  restructures per JR 2026-12-02 M-3396, and counting every active-roster player named in multi-player or mixed
+  lines) without network requests. `FA-1c` stays `REPORT ONLY` until those cached files are placed on disk (then
+  scores as a 3-season rate gate within ±20% relative of the PFR median and each season inside the observed band).
 
 ### A6. Draft by round (2015–2021 classes)
 

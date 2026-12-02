@@ -407,18 +407,25 @@ def trade_counts(trade_rows, seasons, windows=None):
 
 # ---------------------------------------------------------------- in-season signings (FA-1c, PFR offline cache)
 
-PFR_SIGNING_RE = re.compile(r"\b(?:(?:re-)?signed|claimed|promoted)\b", re.IGNORECASE)
-PFR_PRACTICE_SQUAD_RE = re.compile(r"\bto\s+(?:the\s+|their\s+|a\s+)?practice\s+squad\b", re.IGNORECASE)
-PFR_FUTURE_RE = re.compile(r"\breserve/futures?\b|\bfutures?\s+contract\b", re.IGNORECASE)
+PFR_SIGNING_RE = re.compile(r"\b(?:(?:re-)?signed|claimed)\b", re.IGNORECASE)
+PFR_PRACTICE_SQUAD_RE = re.compile(r"\bpractice\s+squad\b", re.IGNORECASE)
+PFR_FUTURE_RE = re.compile(r"\breserve/futures?\b|\bfutures?\s+(?:contract|deal)s?\b", re.IGNORECASE)
 PFR_EXCLUDE_RE = re.compile(r"\bextensions?\b|restructur", re.IGNORECASE)
-PFR_CLAIMED_PASSIVE_RE = re.compile(r"\b(?:was|were)\s+claimed\b", re.IGNORECASE)
+PFR_CLAIMED_PASSIVE_RE = re.compile(
+    r"\b(?:was|were)\s+claimed\b|\bclaimed\b[^;]*\bby\s+(?:the\s+)?[A-Z]",
+    re.IGNORECASE,
+)
 PFR_CLAUSE_SPLIT_RE = re.compile(
-    r";\s*|\s+and\s+(?=(?:re-)?signed\b|waived\b|released\b|placed\b|activated\b|claimed\b|traded\b|promoted\b|designated\b|cut\b)",
+    r";\s*|\s+and\s+(?=(?:re-)?signed\b|waived\b|released\b|placed\b|activated\b|claimed\b|traded\b|promoted\b|elevated\b|designated\b|cut\b)",
     re.IGNORECASE,
 )
 _PFR_TRAILING_PHRASE_RE = re.compile(
     r"\s+(?:to|off|from|via|for)\s+(?:a|an|the|their|one|two|three|four|five|\d|waivers|practice|active)\b.*$",
     re.IGNORECASE,
+)
+_PFR_LEADIN_RE = re.compile(r"^(?:[a-z0-9'\-]+\s+)+(?=[A-Z])")
+_PFR_SEGMENT_SPLIT_RE = re.compile(
+    r"(?:,\s*(?:and\s+)?|\s+and\s+)(?!(?:Jr\.?|Sr\.?|II|III|IV|V)\b)(?=(?:[a-z]+\s+)*[A-Z])"
 )
 _PFR_NAME_SUFFIX_RE = re.compile(r"^(?:Jr\.?|Sr\.?|II|III|IV|V)$")
 _MONTHS = {
@@ -472,18 +479,13 @@ def _parse_tx_date(text, season=None):
     return None
 
 
-def _count_clause_players(clause):
-    """Count distinct players named in a single PFR signing/claim/promotion clause."""
-    stripped = _PFR_TRAILING_PHRASE_RE.sub("", clause).strip(" ,.;:")
-    matches = list(PFR_SIGNING_RE.finditer(stripped))
-    if not matches:
-        return 1
-    span = stripped[matches[-1].end():].strip(" ,.;:")
+def _count_players_in_span(span):
+    """Count distinct players named in a post-verb span (trailing phrases already stripped)."""
     if not span:
         return 1
     players = []
     for part in re.split(r",\s*(?:and\s+)?|\s+and\s+", span):
-        token = part.strip(" ,.;:")
+        token = _PFR_LEADIN_RE.sub("", part.strip(" ,.;:"))
         if not token or _PFR_NAME_SUFFIX_RE.match(token):
             continue
         if not token[0].isupper():
@@ -492,9 +494,70 @@ def _count_clause_players(clause):
     return max(1, len(players))
 
 
+def _count_clause_players(clause):
+    """Count distinct players named in a single PFR signing/claim clause."""
+    stripped = _PFR_TRAILING_PHRASE_RE.sub("", clause).strip(" ,.;:")
+    matches = list(PFR_SIGNING_RE.finditer(stripped))
+    if not matches:
+        return 1
+    span = stripped[matches[-1].end():].strip(" ,.;:")
+    return _count_players_in_span(span)
+
+
+def _segment_has_exclusion(text):
+    return bool(
+        PFR_PRACTICE_SQUAD_RE.search(text)
+        or PFR_FUTURE_RE.search(text)
+        or PFR_EXCLUDE_RE.search(text)
+    )
+
+
+def _count_mixed_clause_players(clause):
+    """Handle clauses containing an exclusion phrase (e.g. mixed active-roster and practice-squad recipients)."""
+    matches = list(PFR_SIGNING_RE.finditer(clause))
+    if not matches:
+        return 0
+    span = clause[matches[-1].end():].strip(" ,.;:")
+    if not span:
+        return 0
+    segments = [seg.strip(" ,.;:") for seg in _PFR_SEGMENT_SPLIT_RE.split(span) if seg.strip(" ,.;:")]
+    if not segments:
+        return 0
+    phrases = []
+    heads = []
+    for seg in segments:
+        m = _PFR_TRAILING_PHRASE_RE.search(seg)
+        if m:
+            phrases.append(m.group(0))
+            heads.append(seg[:m.start()].strip(" ,.;:"))
+        elif _segment_has_exclusion(seg):
+            phrases.append(seg)
+            heads.append("")
+        else:
+            phrases.append(None)
+            heads.append(seg)
+    # Propagate trailing phrases leftwards so "Signed A, B and C to the practice squad" excludes all three.
+    carried = None
+    for idx in range(len(phrases) - 1, -1, -1):
+        if phrases[idx] is not None:
+            carried = phrases[idx]
+        else:
+            phrases[idx] = carried
+    if not any(p and _segment_has_exclusion(p) for p in phrases):
+        return 0
+    total = 0
+    for head, phrase in zip(heads, phrases):
+        if phrase and _segment_has_exclusion(phrase):
+            continue
+        if head:
+            total += _count_players_in_span(head)
+    return total
+
+
 def is_active_roster_signing(description):
-    """Count active-roster signings in a PFR transaction line (signed/re-signed, waiver claims, PS promotions;
-    excludes to-practice-squad, reserve/futures deals, extensions, and restructures)."""
+    """Count active-roster signings in a PFR transaction line (signed/re-signed and active-voice waiver claims;
+    excludes practice-squad additions/promotions/poaches, game-day elevations, reserve/futures deals,
+    extensions, and restructures per JR's 2026-12-02 M-3396 ruling)."""
     if not description:
         return 0
     text = " ".join(str(description).split())
@@ -503,7 +566,8 @@ def is_active_roster_signing(description):
         c = clause.strip()
         if not c or not PFR_SIGNING_RE.search(c) or PFR_CLAIMED_PASSIVE_RE.search(c):
             continue
-        if PFR_PRACTICE_SQUAD_RE.search(c) or PFR_FUTURE_RE.search(c) or PFR_EXCLUDE_RE.search(c):
+        if _segment_has_exclusion(c):
+            count += _count_mixed_clause_players(c)
             continue
         count += _count_clause_players(c)
     return count
@@ -663,8 +727,9 @@ def in_season_signing_counts(tx_by_season, seasons, windows, team_games_by_seaso
         per_rate[s] = round(cnt / tg, 4)
 
     rule = (
-        "active-roster signings (signed / re-signed, waiver claims, and practice-squad promotions; "
-        "excluding practice-squad additions, reserve/futures deals, extensions, and restructures) "
+        "active-roster signings (signed / re-signed and active-voice waiver claims; "
+        "excluding practice-squad additions/promotions/poaches, game-day elevations, "
+        "reserve/futures deals, extensions, and restructures) "
         "between first game and Super Bowl, divided by 2 * played games"
     )
     cached_seasons = sorted(per_rate)

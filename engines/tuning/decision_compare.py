@@ -61,9 +61,12 @@ Mu-side sources, per gate:
                            `relationship_roster_observations` `tick < 26`), FA-1b signings by OVR third
                            (`movement_tier_table`, drafted subset of all players observed at `tick < 26`
                            plus decided FA offerees; role axis unmeasured when `player_seasons.role` is NULL),
-                           FA-1c in-season signings per team-game (players moving from NULL or absent to a
-                           team between consecutive `relationship_roster_observations` ticks 1–22, divided by
-                           `2 * completed_games`; seasons with < 17 in-season observation ticks are `NOT MEASURED`;
+                           FA-1c in-season signings per team-game (players moving from NULL or absent to an
+                           active Roster spot — `player_contracts` present when contract history exists,
+                           excluding PracticeSquad signings/promotions/poaches and game-day elevations per
+                           JR 2026-12-02 M-3396 — between consecutive `relationship_roster_observations`
+                           ticks 1–23, divided by `2 * completed_games`; seasons with < 17 observation
+                           ticks, starting after tick 2, or with a tick gap > 2 are `NOT MEASURED`;
                            `REPORT ONLY` until cached PFR transaction logs exist in `decision_targets`).
 
 Per-season count gates (A3 between seasons, A4 in-season trades, A5 team movement) are scored on a season's
@@ -79,6 +82,7 @@ import os
 import sys
 from dataclasses import dataclass, field
 
+from engines.relationship_producers.calendar import LAST_GAME_TICK
 from engines.tuning import decision_targets as D
 
 ROOT = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
@@ -106,8 +110,10 @@ STARTED_SOURCES = ("JR", "MU_COACH", "MADDEN")   # per slot JR > MU_COACH > MADD
 UNSIGNED_SEASONS_END_CAREER = 2           # §7 decision 11: two consecutive seasons with no signed-or-played row end it
 FA_STAGES = ("FREE_AGENCY", "COMBINE")
 FA_IN_SEASON_MIN_TICK = 1
-FA_IN_SEASON_MAX_TICK = 22
-FA_IN_SEASON_MIN_TICKS = REGULAR_WEEKS - 1  # 17 of 18+ weekly ticks (mirrors seed-week tolerance)
+FA_IN_SEASON_MAX_TICK = LAST_GAME_TICK
+FA_IN_SEASON_MIN_TICKS = REGULAR_WEEKS - 1  # 17 of 23 in-season ticks (ticks 1–23, Super Bowl included)
+FA_IN_SEASON_MAX_START_TICK = 2             # missing weeks 1–4 drops peak pickup volume
+FA_IN_SEASON_MAX_GAP = 2                    # at most one missed tick between consecutive observations
 FA_PRIOR_TICK = 26                        # tick < 26 is the last roster observation before FREE_AGENCY (tick 26)
 
 # Madden 27 positions -> decision_targets' position groups (D.group_of handles the nflverse spellings)
@@ -807,38 +813,49 @@ def fa_tier_shape(cohort_rows, offers, prior_teams, season):
 
 
 def fa_in_season_counts(observations, season, completed_games, *, offers=None):
-    """FA-1c in-season signings per team-game for `season` from `relationship_roster_observations` ticks 1–22.
+    """FA-1c in-season active-roster signings per team-game for `season` from `relationship_roster_observations`
+    ticks 1–23.
 
     Counts players whose `team_id` transitions from NULL (or absent after the season's first observed tick)
-    to a non-NULL team between consecutive ticks in `[1, 22]` (JR 2026-12-02, M-3366). Optional `offers`
-    rows record diagnostic offer counts without entering the numerator.
+    to an active-roster team (`is_active_roster` is True or unknown `None`; PracticeSquad rows with
+    `is_active_roster=False` are excluded per JR 2026-12-02 M-3396) between consecutive ticks in `[1, 23]`.
+    Optional `offers` rows record diagnostic offer counts without entering the numerator.
     """
     by_tick_player = {}
     ticks_seen = set()
-    for s, tick, pid, tid in observations or ():
+    for obs in observations or ():
+        s, tick, pid, tid = obs[:4]
+        is_active = obs[4] if len(obs) > 4 else None
         if s != season or tick is None or pid is None:
             continue
         t = int(tick)
         if not (FA_IN_SEASON_MIN_TICK <= t <= FA_IN_SEASON_MAX_TICK):
             continue
         ticks_seen.add(t)
-        by_tick_player[(int(pid), t)] = None if tid is None else int(tid)
+        by_tick_player[(int(pid), t)] = (None if tid is None else int(tid), is_active)
 
     ticks = sorted(ticks_seen)
     ticks_observed = len(ticks)
-    null_to_team = absent_to_team = 0
+    max_gap = max((b - a for a, b in zip(ticks, ticks[1:])), default=0)
+    null_to_team = absent_to_team = ps_excluded = 0
     if ticks_observed >= 2:
         min_tick = ticks[0]
         by_player = {}
-        for (pid, t), tid in sorted(by_tick_player.items()):
-            by_player.setdefault(pid, []).append((t, tid))
+        for (pid, t), state in sorted(by_tick_player.items()):
+            by_player.setdefault(pid, []).append((t, state))
         for series in by_player.values():
-            first_tick, prev_tid = series[0]
+            first_tick, (prev_tid, first_active) = series[0]
             if first_tick > min_tick and prev_tid is not None:
-                absent_to_team += 1
-            for _t, tid in series[1:]:
+                if first_active is False:
+                    ps_excluded += 1
+                else:
+                    absent_to_team += 1
+            for _t, (tid, is_active) in series[1:]:
                 if prev_tid is None and tid is not None:
-                    null_to_team += 1
+                    if is_active is False:
+                        ps_excluded += 1
+                    else:
+                        null_to_team += 1
                 prev_tid = tid
 
     signings = null_to_team + absent_to_team
@@ -867,9 +884,11 @@ def fa_in_season_counts(observations, season, completed_games, *, offers=None):
         "signings": signings,
         "null_to_team": null_to_team,
         "absent_to_team": absent_to_team,
+        "ps_excluded": ps_excluded,
         "ticks_observed": ticks_observed,
         "min_tick": ticks[0] if ticks else None,
         "max_tick": ticks[-1] if ticks else None,
+        "max_gap": max_gap,
         "has_observations": has_observations,
         "offers_decided": offers_decided,
         "offers_accepted": offers_accepted,
@@ -1141,13 +1160,14 @@ def read_fa_prior_teams(cur, seasons):
 
 
 def read_fa_in_season_observations(cur, seasons):
-    """[(season, tick, player_id, team_id)] for ticks 1–22 (latest stop per season/tick/player)."""
+    """[(season, tick, player_id, team_id)] (or 5-tuple with `is_active_roster: bool|None` when `player_contracts`
+    and `captures` exist) for ticks 1–23 (latest stop per season/tick/player)."""
     seasons = sorted(set(seasons))
     if not seasons or not table_exists(cur, "relationship_roster_observations"):
         return []
     has_stop = column_exists(cur, "relationship_roster_observations", "stop")
     stop_ord = ", stop DESC" if has_stop else ""
-    return _fetch(cur, f"""
+    obs = _fetch(cur, f"""
         SELECT DISTINCT ON (season, tick, player_id)
                season, tick, player_id, team_id
           FROM relationship_roster_observations
@@ -1155,7 +1175,59 @@ def read_fa_in_season_observations(cur, seasons):
            AND tick BETWEEN %s AND %s
            AND player_id IS NOT NULL
          ORDER BY season, tick, player_id{stop_ord}""",
-                  (seasons, FA_IN_SEASON_MIN_TICK, FA_IN_SEASON_MAX_TICK))
+                 (seasons, FA_IN_SEASON_MIN_TICK, FA_IN_SEASON_MAX_TICK))
+    if not obs or not (table_exists(cur, "player_contracts") and table_exists(cur, "captures")):
+        return obs
+
+    caps = _fetch(cur, """
+        SELECT id, season, week
+          FROM captures
+         WHERE season = ANY(%s)
+         ORDER BY season, id""", (seasons,))
+    cap_by_season_tick = {}
+    caps_by_season = {}
+    for cid, s, w in caps:
+        caps_by_season.setdefault(int(s), []).append((int(cid), None if w is None else int(w)))
+    for s, scaps in caps_by_season.items():
+        for cid, w in scaps:
+            if w is not None and FA_IN_SEASON_MIN_TICK <= w <= FA_IN_SEASON_MAX_TICK:
+                cap_by_season_tick[(s, w)] = cid
+        if (s, 22) not in cap_by_season_tick:
+            pre_ids = [cid for cid, w in scaps if w is not None and w <= 21]
+            post_ids = [cid for cid, w in scaps if w is not None and w >= 23]
+            lo_id = max(pre_ids) if pre_ids else None
+            hi_id = min(post_ids) if post_ids else None
+            if lo_id is not None:
+                pro_bowl = [cid for cid, w in scaps
+                            if w is None and cid > lo_id and (hi_id is None or cid < hi_id)]
+                if pro_bowl:
+                    cap_by_season_tick[(s, 22)] = pro_bowl[0]
+
+    needed_caps = sorted(set(cap_by_season_tick.values()))
+    if not needed_caps:
+        return obs
+    contracts_by_cap = {}
+    for cid, pid, tid in _fetch(cur, """
+        SELECT capture_id, player_id, team_id
+          FROM player_contracts
+         WHERE capture_id = ANY(%s) AND player_id IS NOT NULL AND team_id IS NOT NULL""",
+                                (needed_caps,)):
+        contracts_by_cap.setdefault(int(cid), set()).add((int(pid), int(tid)))
+
+    if not contracts_by_cap:
+        return obs
+
+    out = []
+    for s, t, pid, tid in obs:
+        si, ti, pi = int(s), int(t), int(pid)
+        ti_d = None if tid is None else int(tid)
+        cid = cap_by_season_tick.get((si, ti))
+        if ti_d is not None and cid in contracts_by_cap:
+            is_active = (pi, ti_d) in contracts_by_cap[cid]
+        else:
+            is_active = None
+        out.append((si, ti, pi, ti_d, is_active))
+    return out
 
 
 def read_fa_offers(cur, seasons):
@@ -1428,6 +1500,20 @@ def _three_season_gate(code, title, series, per_band, mean_band, target, *,
     if note:
         detail = f"{detail}; {note}" if detail else note
     return Gate(code, title, _series_observed(series, fmt), target, verdict, detail)
+
+
+def _fa1c_unmeasured_reason(entry):
+    """Return a short reason when an in-season observation entry lacks FA-1c coverage, else None."""
+    ticks_obs = int(entry.get("ticks_observed") or 0)
+    if ticks_obs < FA_IN_SEASON_MIN_TICKS:
+        return f"{ticks_obs} of {FA_IN_SEASON_MAX_TICK} ticks"
+    min_t = entry.get("min_tick")
+    if min_t is not None and int(min_t) > FA_IN_SEASON_MAX_START_TICK:
+        return f"starts at tick {min_t} > {FA_IN_SEASON_MAX_START_TICK}"
+    max_gap = entry.get("max_gap")
+    if max_gap is not None and int(max_gap) > FA_IN_SEASON_MAX_GAP:
+        return f"max tick gap {max_gap} > {FA_IN_SEASON_MAX_GAP}"
+    return None
 
 
 def _build_tier_shape_rows(tables, real_shape, min_cohort=MIN_MOVEMENT_PLAYERS):
@@ -1772,15 +1858,17 @@ def compare_decisions(observed, targets):
     for s, entry in sorted(fa_in_by_s.items()):
         if entry.get("completed_games", 0) < MIN_SEASON_GAMES or not entry.get("team_games"):
             continue
-        ticks_obs = int(entry.get("ticks_observed") or 0)
-        if ticks_obs < FA_IN_SEASON_MIN_TICKS:
-            fa_c_no_obs.append(f"{s} ({ticks_obs} of {REGULAR_WEEKS} ticks)")
+        reason = _fa1c_unmeasured_reason(entry)
+        if reason:
+            fa_c_no_obs.append(f"{s} ({reason})")
             continue
         if entry.get("per_team_game") is not None:
             fa_c_series[s] = entry["per_team_game"]
+    tick_win = f"ticks {FA_IN_SEASON_MIN_TICK}–{FA_IN_SEASON_MAX_TICK}"
     fa1c_note = (
-        f"seasons with too few in-season roster observation ticks (< {FA_IN_SEASON_MIN_TICKS} in ticks 1–22, "
-        "NOT MEASURED): " + ", ".join(fa_c_no_obs)
+        f"seasons with too few or gapped in-season roster observation ticks (need ≥ {FA_IN_SEASON_MIN_TICKS} of "
+        f"{FA_IN_SEASON_MAX_TICK} in {tick_win}, start tick ≤ {FA_IN_SEASON_MAX_START_TICK}, "
+        f"max gap ≤ {FA_IN_SEASON_MAX_GAP}; NOT MEASURED): " + ", ".join(fa_c_no_obs)
         if fa_c_no_obs else ""
     )
     if not has_pfr_target:
@@ -1788,9 +1876,9 @@ def compare_decisions(observed, targets):
         if fa_c_series:
             fa1c_detail = "PFR transaction logs not cached in data/history/.cache/ or data/tuning/ (report only)"
         elif fa_c_no_obs:
-            fa1c_detail = "insufficient in-season roster observations (ticks 1–22); PFR transaction logs not cached"
+            fa1c_detail = f"insufficient in-season roster observations ({tick_win}); PFR transaction logs not cached"
         else:
-            fa1c_detail = "no simulated season with in-season roster observations (ticks 1–22); PFR transaction logs not cached"
+            fa1c_detail = f"no simulated season with in-season roster observations ({tick_win}); PFR transaction logs not cached"
         if fa1c_note:
             fa1c_detail += "; " + fa1c_note
         gates.append(Gate("FA-1c", "In-season signings per team-game (report only)",
@@ -1803,7 +1891,7 @@ def compare_decisions(observed, targets):
         fa1c_per_hi = tfa_rate.get("hi") if tfa_rate.get("hi") is not None else fa1c_mean_hi
         fa1c_missing = (
             fa1c_note if fa_c_no_obs
-            else "no simulated season has in-season roster observations (ticks 1–22)"
+            else f"no simulated season has in-season roster observations ({tick_win})"
         )
         gates.append(_three_season_gate(
             "FA-1c", "In-season signings per team-game", fa_c_series,
@@ -2086,7 +2174,8 @@ def format_report(report):
         lines += ["", "## FA-1: Free-agency resolution", "",
                   "FA-1a/FA-1b read decided offseason offers only (`status <> 'OPEN'`), joining against each "
                   "player's last `relationship_roster_observations` row at `tick < 26`; FA-1c counts in-season "
-                  "pickups (`NULL`/absent to team) across consecutive `relationship_roster_observations` ticks 1–22."]
+                  f"active-roster pickups (`NULL`/absent to active Roster; PracticeSquad excluded) across "
+                  f"consecutive `relationship_roster_observations` ticks {FA_IN_SEASON_MIN_TICK}–{FA_IN_SEASON_MAX_TICK}."]
         if acc_by_s:
             lines += ["", "### FA-1a Cross-team acceptance", "",
                       "| season | decided | accepted | cross-team | same-team | had no team | OPEN excluded | "
@@ -2155,23 +2244,26 @@ def format_report(report):
                         )
         if fa_in_s:
             lines += ["", "### FA-1c In-season signings per team-game", "",
-                      "Counts players whose `team_id` goes from NULL or absent to a team between consecutive "
-                      "`relationship_roster_observations` ticks 1–22 (both Mu-driven and Madden-driven pickups).", "",
+                      "Counts players whose `team_id` goes from NULL or absent to an active Roster spot "
+                      "(PracticeSquad list changes and game-day elevations excluded) between consecutive "
+                      f"`relationship_roster_observations` ticks {FA_IN_SEASON_MIN_TICK}–{FA_IN_SEASON_MAX_TICK} "
+                      "(both Mu-driven and Madden-driven active-roster pickups).", "",
                       "| season | signings | obs ticks | completed games | team-games | per team-game |",
                       "|---|---:|---:|---:|---:|---:|"]
             no_obs_seasons = []
             for s in sorted(fa_in_s):
                 e = fa_in_s[s]
                 ticks_obs = int(e.get("ticks_observed") or 0)
-                if ticks_obs < FA_IN_SEASON_MIN_TICKS:
-                    no_obs_seasons.append(f"{s} ({ticks_obs} ticks)")
+                reason = _fa1c_unmeasured_reason(e)
+                if reason:
+                    no_obs_seasons.append(f"{s} ({reason})")
                 ptg = f"{e['per_team_game']:.4f}" if e.get("per_team_game") is not None else "—"
                 lines.append(
                     f"| {s} | {e.get('signings', 0)} | {ticks_obs} | {e.get('completed_games', 0)} | "
                     f"{e.get('team_games', 0)} | {ptg} |"
                 )
             if no_obs_seasons:
-                lines += ["", f"*Seasons below {FA_IN_SEASON_MIN_TICKS} in-season observation ticks (NOT MEASURED): "
+                lines += ["", "*Seasons with incomplete in-season observation coverage (NOT MEASURED): "
                               + ", ".join(no_obs_seasons) + ".*"]
             if not fa.get("pfr_target_available"):
                 lines += ["", "*Real-NFL PFR transaction baseline not cached on disk; FA-1c stays REPORT ONLY.*"]

@@ -324,8 +324,8 @@ def test_parse_pfr_transactions_html_and_csv_and_signing_classifier():
     rows = D.parse_pfr_transactions(html_text, 2024, fmt="html")
     assert len(rows) == 5
     counts = [D.is_active_roster_signing(r["description"]) for r in rows]
-    # active roster: Zuerlein (1), Davis to PS (0), Bates (1), Vigil off PS (1), reserve/future (0)
-    assert counts == [1, 0, 1, 1, 0]
+    # active roster: Zuerlein (1), Davis to PS (0), Bates (1), Vigil off PS (0, M-3396), reserve/future (0)
+    assert counts == [1, 0, 1, 0, 0]
 
     csv_text = "Date,Team,Transaction\n09/12/2024,NYG,Signed K Jude McAtamney.\n09/13/2024,NYG,Signed WR Isaiah Hodgins to the practice squad.\n"
     csv_rows = D.parse_pfr_transactions(csv_text, 2024, fmt="csv")
@@ -399,21 +399,35 @@ def test_build_targets_reads_cached_pfr_files_when_present(tmp_path, monkeypatch
     assert "0.2500" in md and "No cached PFR" not in md
 
 
-def test_pfr_classifier_m3_q3_and_season_band_precision_and_cache_dirs(tmp_path, monkeypatch):
-    # M3 + Q3 cases: extensions, restructures, futures/reserve-futures, multi-player, waivers, PS promotions
+def test_pfr_classifier_m3_m3396_n3_and_season_band_precision_and_cache_dirs(tmp_path, monkeypatch):
+    # M3 + M-3396 (Q-A/Q-B) + M-3379 N3 cases:
+    # active-roster signings & active-voice waiver claims count; PS list changes & elevations excluded
     assert D.is_active_roster_signing("Signed WR Alpha Ant to a 3-year contract extension") == 0
     assert D.is_active_roster_signing("Re-signed DT Li Mo to a restructured contract") == 0
+    assert D.is_active_roster_signing("Signed WR Xa Yb to a 1-year, $1.2M contract extension") == 0
     assert D.is_active_roster_signing("Signed WR Pe Que to a reserve/futures contract") == 0
     assert D.is_active_roster_signing("Signed WR Ra Sa to a futures contract") == 0
+    assert D.is_active_roster_signing("Signed X to a futures deal") == 0
     assert D.is_active_roster_signing("Signed WR Ta Uu to a reserve/future contract") == 0
     assert D.is_active_roster_signing("Signed QB Ed Eff to the practice squad") == 0
+    assert D.is_active_roster_signing("Promoted TE Ha Ive from the practice squad to the active roster") == 0
+    assert D.is_active_roster_signing("Signed RB Fa Gee off the Steelers practice squad") == 0
+    assert D.is_active_roster_signing("Signed WR Xa Yb to the active roster from the practice squad") == 0
+    assert D.is_active_roster_signing("Elevated WR Xa Yb from the practice squad") == 0
+    assert D.is_active_roster_signing("WR X claimed off waivers by the Bears") == 0
+    assert D.is_active_roster_signing("WR X was claimed off waivers by the Bears") == 0
+    assert D.is_active_roster_signing("Claimed G Jo Kay off waivers from the Bears") == 1
     assert D.is_active_roster_signing("Signed LB Bo Bee, CB Cy Cee and S Di Dee") == 3
     assert D.is_active_roster_signing("Signed A, B and C") == 3
+    assert D.is_active_roster_signing("Signed undrafted free agents WR A and TE B") == 2
+    assert D.is_active_roster_signing("Signed free agents WR A, WR B and WR C") == 3
+    assert D.is_active_roster_signing("Signed A to the active roster and B to the practice squad") == 1
+    assert D.is_active_roster_signing("Signed WR A, TE B to the active roster and RB C to the practice squad") == 2
+    assert D.is_active_roster_signing("Signed WR Ab Cd, WR Ef Gh and WR Ij Kl to the practice squad") == 0
+    assert D.is_active_roster_signing("Signed WR Xa Yb to the practice squad and TE Ab Cd to the active roster") == 1
     assert D.is_active_roster_signing("Signed WR John Doe, Jr.") == 1
-    assert D.is_active_roster_signing("Promoted TE Ha Ive from the practice squad to the active roster") == 1
-    assert D.is_active_roster_signing("Claimed G Jo Kay off waivers from the Bears") == 1
-    assert D.is_active_roster_signing("Signed RB Fa Gee off the Steelers practice squad") == 1
     assert D.is_active_roster_signing("Released DT Li Mo and signed DT No Oh") == 1
+    assert D.is_active_roster_signing("Signed WR Ab Cd and promoted TE Ef Gh from the practice squad") == 1
 
     # L2: 4-decimal rounding in season_band
     assert D.season_band({2024: 0.0123})["mean"] == 0.0123

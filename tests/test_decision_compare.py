@@ -2830,22 +2830,25 @@ def test_fa1c_in_season_signings_report_only_until_pfr_then_three_season_gate():
 
 def test_fa1c_observations_transitions_and_insufficient_ticks_not_measured():
     # NULL -> team (+1), team -> NULL -> team (+1), absent after min_tick -> team (+1),
-    # team -> other team trade (0), unchanged team even with ACCEPTED offers (0).
+    # NULL -> team at Super Bowl tick 23 (+1), team -> other team trade (0),
+    # unchanged team even with ACCEPTED offers (0), tick 24 offseason ignored.
     obs = [
         (2027, 1, 100, None), (2027, 5, 100, 5), (2027, 10, 100, None), (2027, 15, 100, 21),  # +2
         (2027, 8, 101, 2),                                                                     # absent -> team: +1
         (2027, 1, 102, 4), (2027, 6, 102, 7),                                                  # trade team->team: 0
         (2027, 1, 103, 9), (2027, 6, 103, 9),                                                  # unchanged: 0
-        (2027, 23, 104, 9),                                                                    # tick 23 offseason ignored
+        (2027, 22, 105, None), (2027, 23, 105, 9),                                             # SB tick 23: +1
+        (2027, 24, 104, 9),                                                                    # tick 24 offseason ignored
     ]
     offers = [
         (1, 2027, "REGULAR_WEEK", None, "FREE_AGENT", 103, 9, "ACCEPTED", False, 6),
     ]
     c27 = C.fa_in_season_counts(obs, 2027, completed_games=285, offers=offers)
-    assert c27["signings"] == 3
-    assert c27["null_to_team"] == 2 and c27["absent_to_team"] == 1
-    assert c27["ticks_observed"] == 6
-    assert c27["per_team_game"] == round(3 / 570, 4)
+    assert c27["signings"] == 4
+    assert c27["null_to_team"] == 3 and c27["absent_to_team"] == 1
+    assert c27["ticks_observed"] == 8
+    assert c27["max_tick"] == 23
+    assert c27["per_team_game"] == round(4 / 570, 4)
 
     # Fast-season / partial observation DB (< 17 in-season ticks): NOT MEASURED
     partial = C.fa_in_season_counts([(2027, 1, 100, 1), (2027, 22, 100, 1)], 2027, completed_games=285)
@@ -2862,6 +2865,8 @@ def test_fa1c_observations_transitions_and_insufficient_ticks_not_measured():
     assert gate.verdict == C.NOT_MEASURED
     assert gate.observed == "—"
     assert "in-season roster observation ticks" in gate.detail
+    assert "2 of 23 ticks" in gate.detail
+    assert "of 18 ticks" not in gate.detail
 
     rep_no_pfr = C.compare_decisions(
         observed(fa_resolution={"acceptance": {}, "tiers": [], "in_season": {2027: partial}}),
@@ -2871,6 +2876,44 @@ def test_fa1c_observations_transitions_and_insufficient_ticks_not_measured():
     assert gate_no_pfr.verdict == C.REPORT_ONLY
     assert gate_no_pfr.observed == "—"
     assert "NOT MEASURED" in C.format_report(rep_no_pfr)
+
+
+def test_fa1c_excludes_practice_squad_moves_and_missing_start_or_large_gap_n2():
+    # JR M-3396 ruling: PracticeSquad list changes (NULL -> PS, absent -> PS, PS -> Roster promotion,
+    # PS -> other team poach) are excluded; only active-roster signings (NULL -> Roster) count.
+    obs = [
+        (2028, 1, 1, None, None), (2028, 2, 1, 10, False), (2028, 3, 1, 10, True),     # NULL->PS->Roster: 0
+        (2028, 1, 2, 11, False), (2028, 2, 2, 12, True),                               # PS->other Roster poach: 0
+        (2028, 2, 3, 13, False),                                                       # absent->PS: 0
+        (2028, 1, 4, None, None), (2028, 2, 4, 14, True),                              # NULL->Roster: +1
+        (2028, 1, 5, 15, False), (2028, 2, 5, None, None), (2028, 3, 5, 16, True),     # PS->NULL->Roster: +1
+    ]
+    res = C.fa_in_season_counts(obs, 2028, completed_games=272)
+    assert res["signings"] == 2
+    assert res["ps_excluded"] == 2
+
+    # N2: season missing weeks 1-4 (ticks 5..23 = 19 ticks >= 17, but starts at tick 5 > 2) -> NOT MEASURED
+    late_start_obs = [(2026, t, 50, None if t < 10 else 1, t >= 10) for t in range(5, 24)]
+    late_entry = C.fa_in_season_counts(late_start_obs, 2026, completed_games=272)
+    late_entry.update(season_facts(completed_games=272, regular_weeks_run=18))
+    assert late_entry["ticks_observed"] == 19 and late_entry["min_tick"] == 5
+
+    # N2: season with large interior tick gap ([1, 2, 9..23] = 17 ticks, max_gap = 7 > 2) -> NOT MEASURED
+    gapped_obs = [(2027, t, 50, None if t < 12 else 1, t >= 12) for t in [1, 2] + list(range(9, 24))]
+    gapped_entry = C.fa_in_season_counts(gapped_obs, 2027, completed_games=272)
+    gapped_entry.update(season_facts(completed_games=272, regular_weeks_run=18))
+    assert gapped_entry["ticks_observed"] == 17 and gapped_entry["max_gap"] == 7
+
+    tg = targets()
+    tg["in_season_signings"] = {"available": True, "rate": {"lo": 0.001, "median": 0.002, "hi": 0.005}}
+    rep = C.compare_decisions(
+        observed(fa_resolution={"acceptance": {}, "tiers": [], "in_season": {2026: late_entry, 2027: gapped_entry}}),
+        tg,
+    )
+    gate = _gate(rep, "FA-1c")
+    assert gate.verdict == C.NOT_MEASURED
+    assert "starts at tick 5 > 2" in gate.detail
+    assert "max tick gap 7 > 2" in gate.detail
 
 
 @pytest.mark.integration
@@ -2956,5 +2999,81 @@ def test_fa1_reads_offers_and_tick_lt_26_observations_in_postgres():
             assert C.fa_in_season_counts([r for r in in_obs if r[2] == p_obs_only], 2045, 10)["signings"] == 1
             in_s = C.fa_in_season_counts(in_obs, 2045, completed_games=10, offers=offers)
             assert in_s["signings"] == 2 and in_s["per_team_game"] == 0.1
+        finally:
+            conn.rollback()
+
+
+@pytest.mark.integration
+def test_fa1c_excludes_practice_squad_via_contracts_and_includes_tick_23_in_postgres():
+    """Real Postgres, rolled back: when captures + player_contracts exist for a season's ticks,
+    read_fa_in_season_observations distinguishes active Roster (contract present) from PracticeSquad
+    (no contract), excluding NULL -> PracticeSquad while counting NULL -> Roster (including Super Bowl tick 23)."""
+    import psycopg
+    dsn = _scratch_dsn()
+    with psycopg.connect(dsn) as conn:
+        cur = conn.cursor()
+        try:
+            cur.execute("INSERT INTO teams (name, abbreviation) VALUES ('PS Test Team', 'PST') RETURNING id")
+            tid = cur.fetchone()[0]
+
+            pids = []
+            for i in range(4):
+                cur.execute("INSERT INTO players (player_name) VALUES (%s) RETURNING id", (f"PSFA Player {i}",))
+                pids.append(cur.fetchone()[0])
+            p_roster, p_ps, p_promo, p_sb = pids
+
+            caps = {}
+            for key, week in [(4, 4), (5, 5), (21, 21), ("pb", None), (23, 23)]:
+                cur.execute("INSERT INTO captures (folder, mode, season, week, status) "
+                            "VALUES (%s, 'save', 2046, %s, 'loaded') RETURNING id",
+                            (f"fa1c_test_{key}", week))
+                caps[key] = cur.fetchone()[0]
+
+            # Active/superseded contracts exist at each capture; p_ps has NO contract at tick 5 (PracticeSquad).
+            # p_promo is on PS at tick 4 (no contract) and promoted to Roster at tick 5 (contract).
+            # p_sb signs to active Roster at Super Bowl tick 23 (after Pro Bowl tick 22).
+            cur.execute("INSERT INTO players (player_name) VALUES ('PSFA Anchor') RETURNING id")
+            p_anchor = cur.fetchone()[0]
+            contract_rows = [
+                (p_anchor, tid, 2046, 1, 1, 1000000, 0, 0, 0, False, "SUPERSEDED", "SCAN", caps[4]),
+                (p_anchor, tid, 2046, 1, 1, 1000000, 0, 0, 0, False, "ACTIVE", "SCAN", caps[5]),
+                (p_roster, tid, 2046, 1, 1, 1000000, 0, 0, 0, False, "SUPERSEDED", "SCAN", caps[5]),
+                (p_promo, tid, 2046, 1, 1, 1000000, 0, 0, 0, False, "ACTIVE", "SCAN", caps[5]),
+                (p_roster, tid, 2046, 1, 1, 1000000, 0, 0, 0, False, "SUPERSEDED", "SCAN", caps[21]),
+                (p_roster, tid, 2046, 1, 1, 1000000, 0, 0, 0, False, "SUPERSEDED", "SCAN", caps["pb"]),
+                (p_roster, tid, 2046, 1, 1, 1000000, 0, 0, 0, False, "ACTIVE", "SCAN", caps[23]),
+                (p_sb, tid, 2046, 1, 1, 1000000, 0, 0, 0, False, "ACTIVE", "SCAN", caps[23]),
+            ]
+
+            for row in contract_rows:
+                cur.execute(
+                    "INSERT INTO player_contracts "
+                    "(player_id, team_id, season, length, years_remaining, total_value, bonus, "
+                    "cut_savings, cut_penalty, no_trade_clause, status, source, capture_id) "
+                    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                    row,
+                )
+
+            obs_rows = [
+                (999, 2046, 4, 1, p_anchor, tid, "SAVE"),
+                (999, 2046, 5, 1, p_anchor, tid, "SAVE"),
+                (999, 2046, 4, 1, p_roster, None, "SAVE"),
+                (999, 2046, 5, 1, p_roster, tid, "SAVE"),   # NULL -> Roster (+1)
+                (999, 2046, 4, 1, p_ps, None, "SAVE"),
+                (999, 2046, 5, 1, p_ps, tid, "SAVE"),       # NULL -> PracticeSquad (excluded)
+                (999, 2046, 4, 1, p_promo, tid, "SAVE"),
+                (999, 2046, 5, 1, p_promo, tid, "SAVE"),    # PS -> Roster same team (excluded)
+                (999, 2046, 22, 1, p_sb, None, "SAVE"),
+                (999, 2046, 23, 1, p_sb, tid, "SAVE"),      # Pro Bowl -> Super Bowl NULL -> Roster (+1)
+            ]
+            for row in obs_rows:
+                cur.execute("INSERT INTO relationship_roster_observations "
+                            "(league_id, season, tick, stop, player_id, team_id, source) "
+                            "VALUES (%s, %s, %s, %s, %s, %s, %s)", row)
+
+            in_obs = C.read_fa_in_season_observations(cur, [2046])
+            res = C.fa_in_season_counts(in_obs, 2046, completed_games=10)
+            assert res["signings"] == 2
+            assert res["ps_excluded"] == 1
         finally:
             conn.rollback()
