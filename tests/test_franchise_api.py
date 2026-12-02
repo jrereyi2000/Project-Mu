@@ -374,14 +374,21 @@ class MovesTest(ApiTest):
         self.assertTrue(p["legal"])
 
     def test_ps_demote_and_promote(self):
+        # Week 5 (pre-deadline): non-vested rookie (pid 7) goes through waivers before PS (ps_n stays 1);
+        # vested veteran (pid 6) is exempt from waivers and demotes directly to PS (ps_n becomes 2).
         p = self.preview("PS_DEMOTE", 7)
         self.assertTrue(p["legal"], p["reasons"])
-        self.assertEqual((p["active_count_after"], p["practice_squad_count_after"]), (4, 2))
+        self.assertEqual((p["active_count_after"], p["practice_squad_count_after"]), (4, 1))
         self.assertTrue(any(r.startswith("PS eligibility") for r in p["reasons"]))
+        self.assertTrue(any("waivers" in r for r in p["reasons"]))
+        pv = self.preview("PS_DEMOTE", 6)
+        self.assertTrue(pv["legal"], pv["reasons"])
+        self.assertEqual((pv["active_count_after"], pv["practice_squad_count_after"]), (4, 2))
         p = self.preview("PS_PROMOTE", 5)
         self.assertTrue(p["legal"], p["reasons"])
         self.assertIsNone(p["cap_hit"])
-        self.assertLess(p["cap_savings"], 0)
+        expected = fa.te.prorated_minimum_salary(1, 255_000_000, week=WEEK)
+        self.assertEqual(p["cap_savings"], -expected)
         self.assertEqual(p["active_count_after"], 6)
 
     def test_ir_rules(self):
@@ -437,10 +444,26 @@ class PreviewMathTest(unittest.TestCase):
     def test_full_practice_squad(self):
         squad = [fa.with_contract(player(100 + i, f"P{i}", "WR", 50, 22, 0), SEASON) for i in range(12)]
         rookie = fa.with_contract(dict(ROOKIE), SEASON)
-        roster = {"ACTIVE": [rookie], "PS": squad, "IR": []}
-        out = fa.preview_move("PS_DEMOTE", rookie, roster, 1_000_000, SEASON, SEASON, False, {})
+        vet = fa.with_contract(dict(VET), SEASON)
+        roster = {"ACTIVE": [rookie, vet], "PS": squad, "IR": []}
+        out = fa.preview_move("PS_DEMOTE", rookie, roster, 1_000_000, SEASON, SEASON, False, {}, week=17)
         self.assertFalse(out["legal"])
-        self.assertEqual(out["practice_squad_count_after"], 13)
+        self.assertEqual(out["practice_squad_count_after"], 12)
+        # Vested veteran post-deadline goes to waivers -> FA even when PS is full
+        out_vet = fa.preview_move("PS_DEMOTE", vet, roster, 1_000_000, SEASON, SEASON, False, {}, week=17)
+        self.assertTrue(out_vet["legal"], out_vet["reasons"])
+        self.assertEqual(out_vet["practice_squad_count_after"], 12)
+
+    def test_ps_promote_prorates_in_season_and_postseason(self):
+        ps_p = fa.with_contract(dict(PS), SEASON)
+        roster = {"ACTIVE": [], "PS": [ps_p], "IR": []}
+        cap = 300_000_000
+        for wk in (5, 17, 19):
+            out = fa.preview_move("PS_PROMOTE", ps_p, roster, 10_000_000, SEASON, SEASON, False, {}, cap=cap, week=wk)
+            self.assertEqual(out["_contract"]["salary_by_year"],
+                             [fa.te.prorated_minimum_salary(1, cap, week=wk)])
+        off = fa.preview_move("PS_PROMOTE", ps_p, roster, 10_000_000, SEASON, SEASON + 1, False, {}, cap=cap, week=25)
+        self.assertEqual(off["_contract"]["salary_by_year"], [fa.ce.minimum_salary(2, cap)])
 
     def test_veteran_slots(self):
         vets = [fa.with_contract(player(100 + i, f"V{i}", "WR", 50, 28, 5), SEASON) for i in range(4)]

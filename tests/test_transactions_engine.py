@@ -330,9 +330,10 @@ def test_plan_practice_squad_in_season_uses_max_active_excluding_ir():
     assert [m["player_id"] for m in by_kind(t7_moves, "PS_PROMOTE")] == [777]
     assert by_kind(t7_moves, "PS_PROMOTE")[0]["contract"]["salary_by_year"] == [ce.minimum_salary(1, CAP)]
 
-    t8_demotes = [m for m in moves if m["team_id"] == 8 and m["kind"] == "PS_DEMOTE"]
-    assert len(t8_demotes) == 1
-    assert t8_demotes[0]["player_id"] != t8_roster[0]["id"]
+    t8_releases = [m for m in moves if m["team_id"] == 8 and m["kind"] == "RELEASE"]
+    assert len(t8_releases) == 1 and t8_releases[0].get("waiver_demotion") is True
+    assert t8_releases[0]["player_id"] != t8_roster[0]["id"]
+    assert [m for m in moves if m["team_id"] == 8 and m["kind"] == "PS_DEMOTE"] == []
 
     t9_demotes = [m for m in moves if m["team_id"] == 9 and m["kind"] == "PS_DEMOTE"]
     assert t9_demotes == []
@@ -344,7 +345,7 @@ def test_practice_squad_passes_week_and_respects_in_season_ir(fake_fits):
                        if p["team_id"] == 1 and p["status"] == "ROSTER" and p["ovr"] == 60]
     ir_pid = t1_non_starters[0]["id"]
     # Without week=17 (offseason target = S+1), roster_size 64 <= ROSTER_LIMIT 65 -> 0 demotes.
-    # With week=17 (in-season target = S), team 1 has 63 active + 1 IR -> 0 demotes; team 2 has 64 active -> 1 demote.
+    # With week=17 (in-season target = S), team 1 has 63 active + 1 IR -> 0 demotes; team 2 has 64 active -> 1 waiver RELEASE.
     for p in lg["players"].values():
         if p["ovr"] == 60:
             p["yoe"] = 0
@@ -369,8 +370,9 @@ def test_practice_squad_passes_week_and_respects_in_season_ir(fake_fits):
     cur = IrCursor(lg)
     moves = te.practice_squad(cur, S, "seed", week=17)
     assert cur.ir_weeks == [(S, 17)]
-    assert [m for m in moves if m["team_id"] == 1 and m["kind"] == "PS_DEMOTE"] == []
-    assert len([m for m in moves if m["team_id"] == 2 and m["kind"] == "PS_DEMOTE"]) == 1
+    assert [m for m in moves if m["team_id"] == 1 and m["kind"] in ("PS_DEMOTE", "RELEASE")] == []
+    t2_rel = [m for m in moves if m["team_id"] == 2 and m["kind"] == "RELEASE"]
+    assert len(t2_rel) == 1 and t2_rel[0].get("waiver_demotion") is True
 
 
 def test_prorated_minimum_salary_scales_regular_season_weeks_and_floors_postseason():
@@ -381,9 +383,10 @@ def test_prorated_minimum_salary_scales_regular_season_weeks_and_floors_postseas
     assert te.prorated_minimum_salary(2, CAP, week=17) == int(round(full * 2 / 18))
     assert te.prorated_minimum_salary(2, CAP, week=18) == int(round(full / 18))
     assert te.prorated_minimum_salary(2, CAP, week=19) == int(round(full / 18))
+    assert te.prorated_minimum_salary(2, CAP, week=24) == full
 
 
-def test_plan_practice_squad_in_season_prorates_promotion_and_waives_vested_veteran():
+def test_plan_practice_squad_in_season_prorates_promotion_and_waives_post_deadline():
     lg = base_league(roster_size=te.MAX_ACTIVE + 1)
     lg["target"] = S
     lg["week"] = 17
@@ -393,20 +396,23 @@ def test_plan_practice_squad_in_season_prorates_promotion_and_waives_vested_vete
     del lg["players"][t7_roster[-2]["id"]]
     lg["players"][777] = player(777, 7, "WR", 78, age=23, yoe=2, status="PS")
 
-    # Team 8: 64 active, lowest non-starter is a vested veteran (yoe=4) -> routed through waivers (RELEASE)
+    # Team 8: 64 active, lowest non-starter is a vested veteran (yoe=4) + 4 PS vets -> still waived (no PS vet slot gate)
     t8_fillers = sorted((p for p in lg["players"].values()
                          if p["team_id"] == 8 and p["status"] == "ROSTER" and p["ovr"] == 60),
                         key=lambda x: x["id"])
     for p in t8_fillers:
         p["yoe"] = 4
     vet_pid = t8_fillers[0]["id"]
+    for i in range(te.PS_VETERAN_SLOTS):
+        lg["players"][88_000 + i] = player(88_000 + i, 8, "WR", 58, age=29, yoe=6, status="PS")
 
-    # Team 9: 64 active, lowest non-starter has yoe=3 (RFA, < 4) -> direct PS_DEMOTE
+    # Team 9: 64 active, lowest non-starter has yoe=3 (RFA, < 4) -> also goes through waivers (RELEASE)
     t9_fillers = sorted((p for p in lg["players"].values()
                          if p["team_id"] == 9 and p["status"] == "ROSTER" and p["ovr"] == 60),
                         key=lambda x: x["id"])
     for p in t9_fillers:
         p["yoe"] = 3
+    rfa_pid = t9_fillers[0]["id"]
 
     moves = te.plan_practice_squad(lg, "s")
     t7_promos = [m for m in moves if m["team_id"] == 7 and m["kind"] == "PS_PROMOTE"]
@@ -418,8 +424,143 @@ def test_plan_practice_squad_in_season_prorates_promotion_and_waives_vested_vete
     assert [m["player_id"] for m in t8_moves if m["kind"] == "RELEASE"] == [vet_pid]
     assert [m for m in moves if m["player_id"] == vet_pid and m["kind"] == "SIGN"] == []
 
-    t9_demotes = [m for m in moves if m["team_id"] == 9 and m["kind"] == "PS_DEMOTE"]
-    assert len(t9_demotes) == 1
+    t9_moves = [m for m in moves if m["team_id"] == 9]
+    assert [m for m in t9_moves if m["kind"] == "PS_DEMOTE"] == []
+    assert [m["player_id"] for m in t9_moves if m["kind"] == "RELEASE"] == [rfa_pid]
+
+
+def test_plan_practice_squad_pre_deadline_exempts_vested_veterans_and_waives_non_vested():
+    lg = base_league(roster_size=te.MAX_ACTIVE + 1)
+    lg["target"] = S
+    lg["week"] = 5  # <= TRADE_DEADLINE_WEEK (8)
+    t8_fillers = sorted((p for p in lg["players"].values()
+                         if p["team_id"] == 8 and p["status"] == "ROSTER" and p["ovr"] == 60),
+                        key=lambda x: x["id"])
+    for p in t8_fillers:
+        p["yoe"] = 4
+    vet_pid = t8_fillers[0]["id"]
+
+    t9_fillers = sorted((p for p in lg["players"].values()
+                         if p["team_id"] == 9 and p["status"] == "ROSTER" and p["ovr"] == 60),
+                        key=lambda x: x["id"])
+    for p in t9_fillers:
+        p["yoe"] = 3
+    rfa_pid = t9_fillers[0]["id"]
+
+    moves = te.plan_practice_squad(lg, "s")
+    assert [m["player_id"] for m in moves if m["team_id"] == 8 and m["kind"] == "PS_DEMOTE"] == [vet_pid]
+    assert [m["player_id"] for m in moves if m["team_id"] == 9 and m["kind"] == "RELEASE"] == [rfa_pid]
+
+
+def test_ls_position_group_and_top_active_ls_protection():
+    from engines.gm_direction import SLOTS, TRADE_POS_WEIGHT, position_group
+
+    assert position_group("LS") == "LS"
+    assert position_group("ls") == "LS"
+    assert SLOTS["LS"] == 1
+    assert "LS" in TRADE_POS_WEIGHT
+
+    lg = base_league(roster_size=te.MAX_ACTIVE)
+    lg["target"] = S
+    lg["week"] = 17
+    # Team 1: 1 low-OVR active LS (55 OVR) -> 64 active, must NEVER demote/waive its sole LS
+    sole_ls = {"id": 9101, "team_id": 1, "pos": "LS", "group": "LS", "ovr": 55, "age": 27, "dev": "Normal",
+               "yoe": 5, "rookie_season": S - 5, "status": "ROSTER",
+               "contract": contract(1_000_000, 1, signed=S), "contract_start": S}
+    # Team 2: 1 IR LS (75 OVR) + 1 active LS (58 OVR) -> 64 active + 1 IR, sole active LS is still protected
+    ir_ls = {"id": 9201, "team_id": 2, "pos": "LS", "group": "LS", "ovr": 75, "age": 28, "dev": "Normal",
+             "yoe": 6, "rookie_season": S - 6, "status": "ROSTER", "ir": True,
+             "contract": contract(1_000_000, 1, signed=S), "contract_start": S}
+    act_ls = {"id": 9202, "team_id": 2, "pos": "LS", "group": "LS", "ovr": 58, "age": 25, "dev": "Normal",
+              "yoe": 2, "rookie_season": S - 2, "status": "ROSTER",
+              "contract": contract(1_000_000, 1, signed=S), "contract_start": S}
+    lg["players"].update({9101: sole_ls, 9201: ir_ls, 9202: act_ls})
+
+    ps_moves = te.plan_practice_squad(lg, "s")
+    assert all(m["player_id"] not in (9101, 9202) for m in ps_moves)
+
+    lg_cut = base_league(roster_size=te.ROSTER_LIMIT)
+    lg_cut["players"][9101] = dict(sole_ls)
+    cut_moves = te.plan_cutdown(lg_cut)
+    assert all(m["player_id"] != 9101 for m in cut_moves)
+
+
+def test_plan_waivers_pre_post_deadline_proration_and_released_deal_fallback():
+    # Pre-deadline (week 5): vested veteran skips waivers; non-vested claimed with 14/18 prorated year-0 salary
+    lg = base_league(roster_size=te.MAX_ACTIVE - 1)
+    lg["target"] = S
+    lg["week"] = 5
+    vet = player(9991, None, "WR", 85, age=29, yoe=5, aav=2_000_000, start=S, status="FA")
+    vet["contract"] = contract(2_000_000, 1, signed=S)
+    vet["contract_start"] = S
+    vet["from_team_id"] = 32
+    young = player(9992, None, "WR", 84, age=24, yoe=2, aav=1_800_000, start=S, status="FA")
+    young["contract"] = contract(1_800_000, 2, bonus=400_000, signed=S)
+    young["contract_start"] = S
+    young["from_team_id"] = 32
+    lg["players"].update({9991: vet, 9992: young})
+    moves, claims = te.plan_waivers(lg, [9991, 9992], "w")
+    assert [m["player_id"] for m in by_kind(moves, "WAIVER_CLAIM")] == [9992]
+    assert not [c for c in claims if c["player_id"] == 9991]
+    claimed_c = by_kind(moves, "WAIVER_CLAIM")[0]["contract"]
+    assert claimed_c["salary_by_year"][0] == te.prorate_salary(1_600_000, week=5)
+    assert claimed_c["salary_by_year"][1] == 1_600_000
+    assert claimed_c["bonus_by_year"] == [0, 0]
+
+    # Post-deadline (week 19 playoffs): vested veteran goes through waivers with 1/18 prorated year-0 salary
+    lg["week"] = 19
+    moves_po, _ = te.plan_waivers(lg, [9991], "w")
+    assert len(by_kind(moves_po, "WAIVER_CLAIM")) == 1
+    assert by_kind(moves_po, "WAIVER_CLAIM")[0]["contract"]["salary_by_year"] == [te.prorate_salary(2_000_000, week=19)]
+
+    # build_league falls back to RELEASED contract's team_id when player_seasons.team_id was cleared to None
+    built = te.build_league(
+        S, S, lg["teams"], lg["cap"],
+        {9991: {"id": 9991, "team_id": None, "last_team_id": None, "pos": "WR", "group": "WR",
+                "ovr": 85, "age": 29, "dev": "Normal", "yoe": 5, "rookie_season": S - 5, "released": True}},
+        {9991: {"id": 1, "player_id": 9991, "team_id": 12, "season": S, "length": 1, "years_remaining": 1,
+                "total_value": 2_000_000, "bonus": 0, "status": "RELEASED", "contract_type": "STANDARD",
+                "guaranteed": 0, "signed_season": S, "signed_week": None, "last_restructure_season": None,
+                "drafted_round": None, "years": {S: 2_000_000}}},
+        FITS, week=18,
+    )
+    assert built["players"][9991]["from_team_id"] == 12
+    assert built["players"][9991]["contract"] is not None
+
+
+def test_street_offers_scales_to_cap_and_prorates(fake_fits):
+    lg = base_league(roster_size=te.MAX_ACTIVE - 1)
+    for p in lg["players"].values():
+        if p["team_id"] == 1 and p["group"] == "WR":
+            p["ovr"] = 50
+    lg["players"][9901] = fa(9901, "WR", 76, age=25, yoe=2)
+    lg["cap"] = {t: 300_000_000 for t in TEAMS}
+
+    class StreetCur(FakeCursor):
+        def __init__(self, src):
+            super().__init__(src)
+            self.offers = []
+
+        def execute(self, sql, params=None):
+            s = " ".join(sql.split())
+            if s.startswith(("SAVEPOINT", "RELEASE SAVEPOINT", "ROLLBACK TO SAVEPOINT")):
+                self._rows = []
+            elif "FROM league_state" in s:
+                self._rows = [(17,)]
+            elif s.startswith("INSERT INTO contract_offers"):
+                self.offers.append(params)
+                self._rows = [(len(self.offers),)]
+            elif s.startswith("UPDATE contract_offers"):
+                self._rows = []
+            elif "to_regclass('injuries')" in s:
+                self._rows = [(False,)]
+            else:
+                super().execute(sql, params)
+
+    cur = StreetCur(lg)
+    offers, _ = te.street_offers(cur, S, "REGULAR_WEEK", "seed", week=17)
+    assert offers
+    assert all(o["total_value"] == te.prorated_minimum_salary(2, 300_000_000, week=17) for o in offers)
 
 
 def test_plan_waivers_in_season_uses_max_active_excluding_ir():

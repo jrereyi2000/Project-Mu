@@ -579,6 +579,7 @@ def test_p5loopd_in_season_street_fa_released_week_and_udfa_offers(tmp_path):
     orig_ps = cur.execute(
         "SELECT id, team_id, released_week FROM player_seasons WHERE season = 2028"
     ).fetchall()
+    orig_pc = cur.execute("SELECT id, status FROM player_contracts").fetchall()
 
     seed_lo = "fa-fix4-street-lo"
     seed_lo_replay = "fa-fix4-street-lo-replay"
@@ -725,6 +726,9 @@ def test_p5loopd_in_season_street_fa_released_week_and_udfa_offers(tmp_path):
         for ps_id, tid, rw in orig_ps:
             cur.execute("UPDATE player_seasons SET team_id = %s, released_week = %s WHERE id = %s",
                         (tid, rw, ps_id))
+        for pc_id, pc_st in orig_pc:
+            cur.execute("UPDATE player_contracts SET status = %s WHERE id = %s AND status IS DISTINCT FROM %s",
+                        (pc_st, pc_id, pc_st))
         for rid in run_ids:
             cur.execute("DELETE FROM league_office_runs WHERE id = %s", (rid,))
         conn.commit()
@@ -837,6 +841,7 @@ def test_p5loopd_in_season_practice_squad_promotions_demotions_and_limits(tmp_pa
     prom_contract = te.make_contract(1_000_000, 1, "MINIMUM", 2028, bonus_share=0.0, guar_share=0.0)
 
     orig_ps = cur.execute("SELECT id, team_id, released_week FROM player_seasons WHERE season = 2028").fetchall()
+    orig_pc = cur.execute("SELECT id, status FROM player_contracts").fetchall()
     seed = "ps-in-season-w17"
     run_id = None
     pending_ids = []
@@ -872,17 +877,19 @@ def test_p5loopd_in_season_practice_squad_promotions_demotions_and_limits(tmp_pa
 
         lists = (edits or {}).get("lists") or []
         by_pgid = {item["pgid"]: item for item in lists}
-        assert by_pgid[dem_player["pgid"]]["list"] == "PracticeSquad"
-        assert "contract" not in by_pgid[dem_player["pgid"]]
+        releases = set((edits or {}).get("release") or [])
+        # Post-trade-deadline (week 17 > 8): every in-season PS_DEMOTE (JR pending + CPU) goes through waivers -> RELEASE
+        assert dem_player["pgid"] in releases
+        assert dem_player["pgid"] not in by_pgid
         assert by_pgid[prom_player["pgid"]]["list"] == "Roster"
         assert by_pgid[prom_player["pgid"]]["contract"]["Length"] == 1
         assert any(item["list"] == "Roster" and item["pgid"] != prom_player["pgid"] for item in lists)
-        assert any(item["list"] == "PracticeSquad" and item["pgid"] != dem_player["pgid"] for item in lists)
         assert (summary or {}).get("practice_squad:PS_PROMOTE", 0) > 0
-        assert (summary or {}).get("practice_squad:PS_DEMOTE", 0) > 0
-        # L1: summary counts accepted moves only, matching the written edits (1 pending promote/demote + CPU moves)
+        assert (summary or {}).get("practice_squad:PS_DEMOTE", 0) == 0
+        assert (summary or {}).get("practice_squad:RELEASE", 0) > 0
+        # L1: summary counts accepted moves only, matching the written edits (1 pending PS_PROMOTE + 1 pending PS_DEMOTE release + CPU moves)
         assert summary["practice_squad:PS_PROMOTE"] == summary["list_to_roster"] - 1
-        assert summary["practice_squad:PS_DEMOTE"] == summary["list_to_practice_squad"] - 1
+        assert summary["practice_squad:RELEASE"] + summary.get("legality_release", 0) == summary["release"] - 1
         assert summary["practice_squad:SIGN"] == summary.get("sign_practice_squad", 0)
 
         # M-3396 (a): CPU in-season promotions carry week-17 prorated minimum salary (not full 1-year minimum)
@@ -931,6 +938,8 @@ def test_p5loopd_in_season_practice_squad_promotions_demotions_and_limits(tmp_pa
             cur.execute("DELETE FROM franchise_pending_moves WHERE id = ANY(%s)", (pending_ids,))
         for ps_id, tid, rw in orig_ps:
             cur.execute("UPDATE player_seasons SET team_id = %s, released_week = %s WHERE id = %s", (tid, rw, ps_id))
+        for pc_id, pc_st in orig_pc:
+            cur.execute("UPDATE player_contracts SET status = %s WHERE id = %s AND status IS DISTINCT FROM %s", (pc_st, pc_id, pc_st))
         if run_id is not None:
             cur.execute("DELETE FROM league_office_runs WHERE id = %s", (run_id,))
         conn.commit()
@@ -950,6 +959,7 @@ def test_p5loopd_omits_phantom_db_players_with_zero_refusals(tmp_path):
     snap["players"] = [p for p in snap["players"] if p["pgid"] not in phantom_pgids]
 
     orig_ps = cur.execute("SELECT id, team_id, released_week FROM player_seasons WHERE season = 2028").fetchall()
+    orig_pc = cur.execute("SELECT id, status FROM player_contracts").fetchall()
     seed = "ps-m1-phantom-drop"
     run_id = None
     try:
@@ -983,6 +993,8 @@ def test_p5loopd_omits_phantom_db_players_with_zero_refusals(tmp_path):
         cur.execute("DELETE FROM contract_offers WHERE season = 2028 AND seed = %s", (seed,))
         for ps_id, tid, rw in orig_ps:
             cur.execute("UPDATE player_seasons SET team_id = %s, released_week = %s WHERE id = %s", (tid, rw, ps_id))
+        for pc_id, pc_st in orig_pc:
+            cur.execute("UPDATE player_contracts SET status = %s WHERE id = %s AND status IS DISTINCT FROM %s", (pc_st, pc_id, pc_st))
         if run_id is not None:
             cur.execute("DELETE FROM league_office_runs WHERE id = %s", (run_id,))
         conn.commit()
@@ -991,10 +1003,11 @@ def test_p5loopd_omits_phantom_db_players_with_zero_refusals(tmp_path):
 
 @pytest.mark.skipif(not scratch_dsn(), reason=f"set {DSN_ENV} to a mu_scratch_* copy of madden_tune_p5loopd")
 def test_p5loopd_real_snapshot_audit_w17_and_replay_guard(tmp_path):
-    """M-3395 M1 / L1 / L2 + M-3396 on a copy of the real CAREER-TUNE-P5LOOPD snapshot at seed 'audit-w17':
+    """M-3395 M1 / L1 / L2 + M-3396 + M-3407 H1 / M-3411 Q1-Q5 on CAREER-TUNE-P5LOOPD at seed 'audit-w17':
     - 0 'not in the save' refusals and 0 legality releases;
-    - 29 active-roster demotions (23 direct PS_DEMOTE + 6 vested-veteran waiver RELEASEs);
-    - 7 prorated PS_PROMOTE moves and 76 PS SIGN moves with accepted == written counts;
+    - all 29 active-roster demotions at week 17 (> TRADE_DEADLINE_WEEK=8) go through waivers -> RELEASE;
+    - 7 prorated PS_PROMOTE moves, 2 prorated street_signings, and 84 PS SIGN moves with accepted == written;
+    - 0 teams with 0 active LS after week 17 cuts/moves;
     - replay on the same (season, REGULAR_WEEK, 17) hits the L2 WRITTEN guard with 0 PS moves;
     - original CAREER-TUNE-P5LOOPD sha256 is unchanged."""
     import hashlib
@@ -1016,6 +1029,7 @@ def test_p5loopd_real_snapshot_audit_w17_and_replay_guard(tmp_path):
     conn = psycopg.connect(dsn)
     cur = conn.cursor()
     orig_ps = cur.execute("SELECT id, team_id, released_week FROM player_seasons WHERE season = 2028").fetchall()
+    orig_pc = cur.execute("SELECT id, status FROM player_contracts").fetchall()
     run_ids = []
     seed = "audit-w17"
     seed_replay = "audit-w17-replay"
@@ -1054,14 +1068,44 @@ def test_p5loopd_real_snapshot_audit_w17_and_replay_guard(tmp_path):
         warnings1 = json.loads(reports1[-1]).get("warnings") or []
         assert not any("not in the save" in w or "refused" in w for w in warnings1)
         assert sum1.get("legality_release", 0) == 0
-        assert sum1["practice_squad:PS_DEMOTE"] == 23 == sum1["list_to_practice_squad"]
-        assert sum1["practice_squad:RELEASE"] == 6 == sum1["release"]
-        assert sum1["practice_squad:PS_DEMOTE"] + sum1["practice_squad:RELEASE"] == 29
+        assert sum1.get("practice_squad:PS_DEMOTE", 0) == 0 == sum1.get("list_to_practice_squad", 0)
+        assert sum1["practice_squad:RELEASE"] == 29 == sum1["release"]
         assert sum1["practice_squad:PS_PROMOTE"] == 7 == sum1["list_to_roster"]
-        assert sum1["practice_squad:SIGN"] == 76 == sum1["sign_practice_squad"]
+        assert sum1["practice_squad:SIGN"] == 84 == sum1["sign_practice_squad"]
+        assert sum1["street_signings"] == 2 == sum1["sign_roster"]
         for item in (edits1 or {}).get("lists") or []:
             if item["list"] == "Roster":
                 assert 0 < item["contract"]["SalaryYear0"] < 30
+        for item in (edits1 or {}).get("sign") or []:
+            if item["list"] == "Roster":
+                assert 0 < item["contract"]["SalaryYear0"] < 30
+                assert item["contract"]["BonusYear0"] == 0
+
+        # M-3407 H1: every team keeps at least 1 active (non-IR) LS after week 17 cuts/moves
+        post_state = {
+            pl["pgid"]: [pl["status"], pl["team_index"], bool((pl.get("injury") or {}).get("injured_reserve")), pl["position"]]
+            for pl in snap["players"]
+        }
+        for g in (edits1 or {}).get("release") or []:
+            if g in post_state:
+                post_state[g][0], post_state[g][1], post_state[g][2] = "FreeAgent", 32, False
+        for s in (edits1 or {}).get("sign") or []:
+            if s["pgid"] in post_state:
+                post_state[s["pgid"]][0] = "Signed" if s["list"] == "Roster" else "PracticeSquad"
+                post_state[s["pgid"]][1], post_state[s["pgid"]][2] = s["team_index"], False
+        for item in (edits1 or {}).get("lists") or []:
+            if item["pgid"] in post_state:
+                post_state[item["pgid"]][0] = "Signed" if item["list"] == "Roster" else "PracticeSquad"
+                post_state[item["pgid"]][1], post_state[item["pgid"]][2] = item["team_index"], False
+        for pe in (edits1 or {}).get("players") or []:
+            if "IsInjuredReserve" in (pe.get("set") or {}) and pe["pgid"] in post_state:
+                post_state[pe["pgid"]][2] = bool(pe["set"]["IsInjuredReserve"])
+        ls_zero = [
+            ti for ti in range(32)
+            if not any(st_v == "Signed" and ti_v == ti and not ir_v and pos_v == "LS"
+                       for st_v, ti_v, ir_v, pos_v in post_state.values())
+        ]
+        assert ls_zero == []
 
         # L2: replay on the written snapshot for (season=2028, stage='REGULAR_WEEK', week=17) skips step_practice_squad
         snap2 = deps.read_snapshot(str(save_copy))
@@ -1089,8 +1133,147 @@ def test_p5loopd_real_snapshot_audit_w17_and_replay_guard(tmp_path):
         cur.execute("DELETE FROM contract_offers WHERE season = 2028 AND seed IN (%s, %s)", (seed, seed_replay))
         for ps_id, tid, rw in orig_ps:
             cur.execute("UPDATE player_seasons SET team_id = %s, released_week = %s WHERE id = %s", (tid, rw, ps_id))
+        for pc_id, pc_st in orig_pc:
+            cur.execute("UPDATE player_contracts SET status = %s WHERE id = %s AND status IS DISTINCT FROM %s", (pc_st, pc_id, pc_st))
         for rid in run_ids:
             cur.execute("DELETE FROM league_office_runs WHERE id = %s", (rid,))
         conn.commit()
+        conn.close()
+    assert hashlib.sha256(p5loopd_src.read_bytes()).hexdigest() == sha_before
+
+
+@pytest.mark.skipif(not scratch_dsn(), reason=f"set {DSN_ENV} to a mu_scratch_* copy of madden_tune_p5loopd")
+def test_p5loopd_w17_written_reingest_to_w18_waiver_claims(tmp_path):
+    """M-3407 M2 + M-3407 H1 + M-3411 L3 on real CAREER-TUNE-P5LOOPD:
+    - Week 17 WRITTEN writes real save copy (0 teams with 0 active LS on read-back);
+    - Re-ingesting the written save via load_save.load_snapshot preserves released players' RELEASED contracts;
+    - Week 18 REGULAR_WEEK awards waiver_claims with non-None 1/18-prorated base salary and 0 bonus, and excludes
+      each player's releasing from_team_id."""
+    import hashlib
+    import shutil
+    from pathlib import Path
+    import psycopg
+    from pipeline import load_save
+
+    p5loopd_src = Path(os.environ.get(
+        "LEAGUE_OFFICE_P5LOOPD_SAVE",
+        "/mnt/c/Users/jrere/Documents/Madden NFL 27/saves/CAREER-TUNE-P5LOOPD",
+    ))
+    if not p5loopd_src.exists():
+        pytest.skip(f"real save not present at {p5loopd_src}")
+    sha_before = hashlib.sha256(p5loopd_src.read_bytes()).hexdigest()
+    save_copy = tmp_path / "CAREER-TUNE-P5LOOPD-W18"
+    shutil.copy2(p5loopd_src, save_copy)
+
+    class _NoCommitConn:
+        def __init__(self, real):
+            self._real = real
+
+        def commit(self):
+            pass
+
+        def rollback(self):
+            pass
+
+        def __getattr__(self, name):
+            return getattr(self._real, name)
+
+    class _NoCommitCur:
+        def __init__(self, real, conn_proxy):
+            self._real = real
+            self.connection = conn_proxy
+
+        def __getattr__(self, name):
+            return getattr(self._real, name)
+
+        def __iter__(self):
+            return iter(self._real)
+
+    conn = psycopg.connect(scratch_dsn())
+    try:
+        cur = _NoCommitCur(conn.cursor(), _NoCommitConn(conn))
+        snap17 = lo.Deps.read_snapshot(None, str(save_copy))
+        snap17["season"].update({"stage": "NFLSeason", "week_type": "RegularSeason", "week_index": 16})
+
+        class RealWriteDeps(RealFaDeps):
+            practice_squad = lo.Deps.practice_squad
+            waivers = lo.Deps.waivers
+            cutdown = lo.Deps.cutdown
+            pgid_map = lo.Deps.pgid_map
+            team_ids = lo.Deps.team_ids
+            league_caps = lo.Deps.league_caps
+            league_state = lo.Deps.league_state
+            previous_injuries = lo.Deps.previous_injuries
+            released_last_run = lo.Deps.released_last_run
+            staff_depth_chart = lo.Deps.staff_depth_chart
+            team_schemes = lo.Deps.team_schemes
+            jr_charts = lo.Deps.jr_charts
+            ps_without_contract = lo.Deps.ps_without_contract
+            read_snapshot = lo.Deps.read_snapshot
+            write_save = lo.Deps.write_save
+
+        deps17 = RealWriteDeps(snap17)
+        deps17.state = lo.Deps.league_state(None, str(save_copy))
+        deps17.prep_doc = {"players": [], "records": []}
+        deps17.pending_moves = lo.Deps.pending_moves.__get__(deps17, type(deps17))
+
+        rid17 = lo.run(cur, snap17, str(save_copy), "REGULAR_WEEK", seed="audit-w17", deps=deps17, out=[].append)
+        st17, err17, sum17 = cur.execute(
+            "SELECT status, error, summary FROM league_office_runs WHERE id = %s", (rid17,)
+        ).fetchone()
+        assert st17 == "WRITTEN", (st17, err17)
+        assert sum17["release"] == 29
+
+        snap18 = lo.Deps.read_snapshot(None, str(save_copy))
+        ls_zero = [
+            ti for ti in range(32)
+            if not any(p["team_index"] == ti and p["status"] == "Signed"
+                       and not (p.get("injury") or {}).get("injured_reserve") and p["position"] == "LS"
+                       for p in snap18["players"])
+        ]
+        assert ls_zero == []
+
+        snap18["season"].update({"stage": "NFLSeason", "week_type": "RegularSeason", "week_index": 17})
+        load_save.load_snapshot(cur, snap18)
+
+        rel_from_tid = dict(cur.execute(
+            """SELECT c.player_id, c.team_id FROM player_contracts c
+               JOIN player_seasons ps ON ps.player_id = c.player_id AND ps.season = c.season
+               WHERE c.season = 2028 AND ps.released_week = 17 AND c.status = 'RELEASED'"""
+        ).fetchall())
+        assert len(rel_from_tid) == 29
+
+        deps18 = RealWriteDeps(snap18)
+        deps18.state = lo.Deps.league_state(None, str(save_copy))
+        deps18.prep_doc = {"players": [], "records": []}
+        deps18.pending_moves = lo.Deps.pending_moves.__get__(deps18, type(deps18))
+
+        rid18 = lo.run(cur, snap18, str(save_copy), "REGULAR_WEEK", seed="audit-w18", deps=deps18, out=[].append)
+        st18, err18, edits18, sum18 = cur.execute(
+            "SELECT status, error, edits, summary FROM league_office_runs WHERE id = %s", (rid18,)
+        ).fetchone()
+        assert st18 == "WRITTEN", (st18, err18)
+        assert (sum18 or {}).get("waivers:WAIVER_CLAIM", 0) > 0
+
+        claim_rows = cur.execute(
+            """SELECT wc.player_id, wc.team_id, wc.awarded, p.madden_pgid
+               FROM waiver_claims wc
+               JOIN players p ON p.id = wc.player_id
+               WHERE wc.season = 2028 AND wc.week = 18"""
+        ).fetchall()
+        assert claim_rows
+        awarded = [r for r in claim_rows if r[2]]
+        assert len(awarded) == sum18["waivers:WAIVER_CLAIM"]
+        assert all(r[1] != rel_from_tid[r[0]] for r in claim_rows if r[0] in rel_from_tid)
+
+        signs_by_pgid = {s["pgid"]: s for s in (edits18 or {}).get("sign") or [] if s["list"] == "Roster"}
+        for _, _, _, pgid in awarded:
+            s = signs_by_pgid.get(pgid)
+            assert s is not None
+            assert s["contract"] is not None
+            assert s["contract"]["BonusYear0"] == 0
+            assert s["contract"]["SalaryYear0"] > 0
+    finally:
+        conn.rollback()
         conn.close()
     assert hashlib.sha256(p5loopd_src.read_bytes()).hexdigest() == sha_before

@@ -845,6 +845,43 @@ def test_pending_moves_marked_written_or_refused():
     assert p["summary"]["pending_written"] == 5 and p["summary"]["pending_refused"] == 2
 
 
+def test_pending_ps_demote_follows_nfl_waiver_rule_and_street_fa_prorates():
+    from engines import transactions_engine as te
+    # Week 5 (pre-deadline): vested (yoe=4) -> direct PracticeSquad; non-vested (yoe=2) -> waiver RELEASE.
+    snap5 = snapshot("NFLSeason", "RegularSeason", 4, players=[
+        player(1, 0, pos="QB", ovr=85, years_pro=4),
+        player(2, 0, pos="WR", ovr=70, years_pro=2),
+        player(3, 1, pos="WR", ovr=70, years_pro=4),
+    ])
+    deps5 = FakeDeps(snap5)
+    deps5.pending = [
+        {"id": 1, "team_id": CHI, "kind": "PS_DEMOTE", "payload": {"player_id": pid(1)}},
+        {"id": 2, "team_id": CHI, "kind": "PS_DEMOTE", "payload": {"player_id": pid(2)}},
+    ]
+    p5 = plan("REGULAR_WEEK", snap5, deps=deps5)
+    assert [l["pgid"] for l in p5["edits"]["lists"]] == [1]
+    assert p5["edits"]["lists"][0]["list"] == "PracticeSquad"
+    assert p5["edits"]["release"] == [2]
+
+    # Week 17 (post-deadline): vested (yoe=4) -> waiver RELEASE + street FA prorated to 2/18 of cap-scaled min.
+    snap17 = snapshot("NFLSeason", "RegularSeason", 16, players=[
+        player(1, 0, pos="QB", ovr=85, years_pro=4),
+        player(4, 32, status="FreeAgent", pos="WR", ovr=76, years_pro=2),
+    ])
+    deps17 = FakeDeps(snap17)
+    deps17.pending = [{"id": 1, "team_id": CHI, "kind": "PS_DEMOTE", "payload": {"player_id": pid(1)}}]
+    deps17.free_agent_pool = lambda c, s, t: [{"id": pid(4), "group": "WR", "ovr": 76, "age": 26, "yoe": 2}]
+    deps17.street = [{"player_id": pid(4), "team_id": AZ, "status": "ACCEPT",
+                      "offer": {"years": 1, "total_value": ce.minimum_salary(2), "bonus": 0}}]
+    p17 = plan("REGULAR_WEEK", snap17, deps=deps17)
+    assert p17["edits"]["release"] == [1]
+    assert "lists" not in p17["edits"]
+    expected_units = ce.to_madden(te.make_contract(
+        te.prorated_minimum_salary(2, 255_400_000, week=17), 1, "MINIMUM", SEASON, bonus_share=0.0, guar_share=0.0
+    ))["SalaryYear0"]
+    assert p17["edits"]["sign"][0]["contract"]["SalaryYear0"] == expected_units
+
+
 def test_record_written_updates_pending_and_stores_charts():
     deps = FakeDeps()
     deps.pending = [{"id": 1, "team_id": CHI, "kind": "RELEASE", "payload": {"player_id": pid(2)}},

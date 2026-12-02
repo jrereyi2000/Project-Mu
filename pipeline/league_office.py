@@ -1166,8 +1166,8 @@ class Deps:
     def signings_from_decisions(self, decisions, offers):
         return te.signings_from_decisions(decisions, offers)
 
-    def market_needs(self, cur, season, target):
-        return te.market_needs(te.fetch_league(cur, season, target))
+    def market_needs(self, cur, season, target, week=None):
+        return te.market_needs(te.fetch_league(cur, season, target, week=week))
 
     def udfa_market(self, prospects, needs, seed):
         from engines import free_agency_engine as fae
@@ -1484,9 +1484,21 @@ def step_pending(plan, moves):
                 c = p.get("contract") or (offer_contract(p, plan.target) if p.get("years") else None)
                 plan.change_list(g, "Roster", c, PRIORITY_JR, "JR's practice-squad promotion", tag, expect_team=team)
             elif k == "PS_DEMOTE":
-                if sum(1 for st, ti in plan.view.values()
-                       if st == "PracticeSquad" and ti == team) >= te.PRACTICE_SQUAD_LIMIT:
+                status, on_team = plan.roster_status(g)
+                if status in ("Signed", "PracticeSquad") and on_team == team and plan.on_ir(g):
+                    plan.note(tag, False, f"{plan.name(g)} is on injured reserve")
+                    continue
+                snap_p = plan.players.get(g) or {}
+                acc = max(0, (snap_p.get("years_pro") or 0) + (plan.target - plan.season))
+                waive = te.ps_demotion_waiver_subject(acc, plan.stage in IN_SEASON, plan.week)
+                ps_full = sum(1 for st, ti in plan.view.values()
+                              if st == "PracticeSquad" and ti == team) >= te.PRACTICE_SQUAD_LIMIT
+                if status in ("Signed", "PracticeSquad") and on_team == team and ps_full and not (
+                        waive and acc >= te.PS_VESTED_ACCRUED):
                     plan.note(tag, False, f"the practice squad is full ({te.PRACTICE_SQUAD_LIMIT})")
+                elif waive:
+                    plan.release_player(g, PRIORITY_JR, "JR's practice-squad demotion (waivers)", tag,
+                                        expect_team=team)
                 else:
                     plan.change_list(g, "PracticeSquad", None, PRIORITY_JR, "JR's practice-squad demotion", tag,
                                      expect_team=team)
@@ -2526,6 +2538,14 @@ def _sync_practice_squad_league(league, plan):
     return league
 
 
+def _week_already_written(cur, season, stage, week):
+    """True when (season, stage, week) already has a WRITTEN league_office_runs row (L2 replay guard)."""
+    cur.execute("""SELECT 1 FROM league_office_runs
+                   WHERE season = %s AND stage = %s AND week = %s AND status = 'WRITTEN' LIMIT 1""",
+                (season, stage, week))
+    return cur.fetchone() is not None
+
+
 def step_practice_squad(plan, deps, cur, seed, *, phases=("PS_DEMOTE", "PS_PROMOTE", "RELEASE", "SIGN")):
     """Practice-squad promotions, demotions, limit releases, and fills (CUTDOWN and IN_SEASON).
     Idempotent per (season, stage, week): skips once a WRITTEN run exists for the week (matching step_street_fa).
@@ -2533,10 +2553,7 @@ def step_practice_squad(plan, deps, cur, seed, *, phases=("PS_DEMOTE", "PS_PROMO
     PRACTICE_SQUAD_LIMIT (12) against both the save's pre-list-change slot count (save_writer.mjs plans `sign`
     before `lists`) and live post-move counts. Non-default `deps.practice_squad` overrides filter returned moves
     by `phases` without the `_sync_practice_squad_league` overlay and remain subject to the `plan`-level guards."""
-    cur.execute("""SELECT 1 FROM league_office_runs
-                   WHERE season = %s AND stage = %s AND week = %s AND status = 'WRITTEN' LIMIT 1""",
-                (plan.season, plan.stage, plan.week))
-    if cur.fetchone() is not None:
+    if _week_already_written(cur, plan.season, plan.stage, plan.week):
         return
     in_season = plan.stage in IN_SEASON
     limit = MAX_ACTIVE if in_season else ROSTER_LIMIT
@@ -2640,10 +2657,7 @@ def step_street_fa(plan, deps, cur, seed):
     """In-season street free agency: fill open active-list spots (post-injuries, post-waivers) and store offers.
     Idempotent per (season, stage, week): skips once a WRITTEN run exists for the week, and expires stale prior-attempt
     CPU offers for that week that have no matching signing before storing a new batch (M-3358 H1)."""
-    cur.execute("""SELECT 1 FROM league_office_runs
-                   WHERE season = %s AND stage = %s AND week = %s AND status = 'WRITTEN' LIMIT 1""",
-                (plan.season, plan.stage, plan.week))
-    if cur.fetchone() is not None:
+    if _week_already_written(cur, plan.season, plan.stage, plan.week):
         return
     cur.execute("""UPDATE contract_offers o
                    SET status = 'EXPIRED'
@@ -2672,7 +2686,12 @@ def step_street_fa(plan, deps, cur, seed):
                          )
                      )""",
                 (plan.season, plan.stage, plan.week))
-    raw_needs = deps.market_needs(cur, plan.season, plan.target) or {}
+    mn_params = inspect.signature(deps.market_needs).parameters
+    if plan.stage in IN_SEASON and ("week" in mn_params or any(
+            param.kind == inspect.Parameter.VAR_KEYWORD for param in mn_params.values())):
+        raw_needs = deps.market_needs(cur, plan.season, plan.target, week=plan.week) or {}
+    else:
+        raw_needs = deps.market_needs(cur, plan.season, plan.target) or {}
     if not raw_needs:
         return
     rosters_now = plan.rosters()
@@ -2707,6 +2726,16 @@ def step_street_fa(plan, deps, cur, seed):
     if not pool:
         return
     decisions = deps.street_market(pool, needs, seed) or []
+    if plan.stage in IN_SEASON:
+        sm_fn = getattr(deps, "street_market", None)
+        sm_func = getattr(sm_fn, "__func__", sm_fn)
+        from pipeline import league_office_personality as lop
+        is_default_sm = sm_func in (Deps.street_market, lop.PersonalityDeps.street_market)
+        decisions = te.scale_street_decisions(
+            decisions, pool, needs, week=plan.week,
+            default_cap=league_cap(plan.state, plan.snapshot),
+            only_unscaled_min=not is_default_sm,
+        )
     _apply_market_decisions(plan, deps, cur, decisions, "FREE_AGENT", seed, "STANDARD",
                             "street free agent", "street_signings")
 
@@ -2966,7 +2995,7 @@ def plan_stage(cur, snapshot, stage, seed, deps=None, wave=None, state=None, sou
         released = plan.step("last run's releases", deps.released_last_run, cur) or []
         rel_pids = [plan.pid(g) for g in released if plan.pid(g) is not None
                     and plan.roster_status(g)[0] == "FreeAgent"]
-        if rel_pids and mirror is None:
+        if rel_pids and mirror is None and not _week_already_written(cur, season, stage, week):
             plan.step("waivers", lambda: step_moves(plan, deps.waivers(cur, season, week, rel_pids, seed),
                                                     PRIORITY_STAGE, "waivers"))
         if mirror is None:
@@ -3349,6 +3378,9 @@ def record_written(cur, plan, run_id, deps=None):
             rel_week = 24
         cur.execute("UPDATE player_seasons SET released_week = %s WHERE season = %s AND player_id = ANY(%s::int[])",
                     (rel_week, season, released_pids))
+        cur.execute("""UPDATE player_contracts SET status = 'RELEASED'
+                       WHERE season = %s AND player_id = ANY(%s::int[]) AND status = 'ACTIVE'""",
+                    (season, released_pids))
     in_year_sign = (stage in IN_SEASON or stage in NEW_YEAR_STAGES
                     or (stage is None and week is not None and (1 <= week <= 23 or week >= 31)))
     for s in edits.get("sign") or []:
@@ -3362,6 +3394,8 @@ def record_written(cur, plan, run_id, deps=None):
         else:
             cur.execute("UPDATE player_seasons SET released_week = NULL WHERE season = %s AND player_id = %s",
                         (season, pid))
+        cur.execute("""UPDATE player_contracts SET status = 'SUPERSEDED'
+                       WHERE season = %s AND player_id = %s AND status = 'RELEASED'""", (season, pid))
     _record_trades(cur, plan, run_id)
     record_staff_presentation_ids(cur, (db.get("staff") or {}).get("written"))
     _record_mirror(cur, plan, run_id)

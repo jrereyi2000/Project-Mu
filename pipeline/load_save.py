@@ -918,6 +918,18 @@ def load_contracts(cur, snapshot, season, players, report, capture_id=None):
     # number (checked on the PC, 2026-10-29), so that is what is stored; the disagreements are only counted.
     report["contracts_cap_hit_differs"] = differs
     team_ids_ = {who[1] for who, _ in rows}
+    fa_pids = [who[0] for p in snapshot["players"]
+               if (who := players.get(p["pgid"])) is not None and who[1] is None]
+    if fa_pids:
+        # Keep a released player's deal RELEASED (rather than letting supersede_active turn it SUPERSEDED) so
+        # in-season waivers can price claims and exclude the releasing team across write -> re-ingest -> next week.
+        cur.execute("""UPDATE player_contracts c SET status = 'RELEASED'
+                       FROM player_seasons ps
+                       WHERE c.season = %s AND c.status = 'ACTIVE'
+                         AND c.player_id = ANY(%s::int[])
+                         AND ps.player_id = c.player_id AND ps.season = c.season
+                         AND ps.released_week IS NOT NULL""",
+                    (season, fa_pids))
     report["contracts_superseded"] = supersede_active(cur, season, team_ids_, [who[0] for who, _ in rows])
     for (pid, team, _, _), vals in rows:
         insert_contract(cur, player_id=pid, team_id=team, season=season, source="SCAN", capture_id=capture_id, **vals)

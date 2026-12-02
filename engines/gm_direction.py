@@ -33,20 +33,21 @@ VISION_EMPHASIS_WEIGHT = 1.15           # a vision's OFFENSE / DEFENSE emphasis 
 OFFENSE_GROUPS = ("QB", "RB", "WR", "TE", "OT", "IOL")
 DEFENSE_GROUPS = ("EDGE", "DT", "LB", "CB", "S")
 
-# Starter slots per group (S10's group map, with K and P apart).
+# Starter slots per group (S10's group map, with K, P, and LS apart).
 SLOTS = {"QB": 1, "RB": 1, "WR": 3, "TE": 1, "OT": 2, "IOL": 3, "EDGE": 2, "DT": 2, "LB": 2, "CB": 3, "S": 2,
-         "K": 1, "P": 1}
+         "K": 1, "P": 1, "LS": 1}
 # Veteran trade weight per group: starts from the mock draft's POSITIONAL_PREMIUM, with its own constant because
 # veteran value isn't draft value.
 TRADE_POS_WEIGHT = {"QB": 1.25, "OT": 1.12, "EDGE": 1.12, "CB": 1.10, "WR": 1.02, "DT": 1.00, "TE": 0.90,
-                    "IOL": 0.88, "LB": 0.85, "S": 0.82, "RB": 0.80, "K": 0.30, "P": 0.25}
+                    "IOL": 0.88, "LB": 0.85, "S": 0.82, "RB": 0.80, "K": 0.30, "P": 0.25, "LS": 0.20}
 
 
 def position_group(pos):
     from engines.mock_draft_engine import POSITION_GROUP_MAP
-    if pos in ("K", "P"):
-        return pos
-    g = POSITION_GROUP_MAP.get((pos or "").upper())
+    p = (pos or "").upper()
+    if p in ("K", "P", "LS"):
+        return p
+    g = POSITION_GROUP_MAP.get(p)
     return None if g in (None, "SPECIALISTS") else g
 
 

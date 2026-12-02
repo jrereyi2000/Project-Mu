@@ -167,7 +167,7 @@ from engines import free_agency_engine as fae
 from engines import personality_contract_context as pcc
 from engines import personality_contract_store as pcs
 from engines import transactions_engine as te
-from engines.gm_direction import SLOTS, position_group
+from engines.gm_direction import SLOTS, TRADE_DEADLINE_WEEK, position_group
 
 CONN_INFO = os.environ.get("DATABASE_URL", "host=localhost dbname=madden user=postgres password=postgres")
 ABBR_ALIASES = {"ARI": "AZ", "CRD": "AZ", "WSH": "WAS", "WTC": "WAS"}
@@ -722,7 +722,7 @@ def cap_years(players: list, caps: dict, season: int, T: int, years: int) -> lis
 
 
 def preview_move(kind: str, p: dict, roster: dict, room: Optional[int], season: int, T: int, post_june1: bool,
-                 pending: dict, cap: Optional[int] = None) -> dict:
+                 pending: dict, cap: Optional[int] = None, week: Optional[int] = None) -> dict:
     """The §2.7a MovePreview for one move (pure)."""
     status = roster_status(p)
     reasons, problems = [], []
@@ -756,24 +756,46 @@ def preview_move(kind: str, p: dict, roster: dict, room: Optional[int], season: 
         if status != "ACTIVE":
             bad("only an active-roster player can be moved to the practice squad")
         else:
+            acc = accrued(p, season, T)
+            waive = te.ps_demotion_waiver_subject(acc, T == season, week)
             active_n -= 1
-            ps_n += 1
-            ok, note = ps_eligibility(p, season, T, ps_veterans(roster["PS"], season, T))
-            if ok:
-                reasons.append(note)
+            if waive:
+                if acc >= te.PS_VESTED_ACCRUED:
+                    reasons.append(
+                        f"After trade deadline (week {TRADE_DEADLINE_WEEK}): vested veteran ({acc} seasons "
+                        "accrued) goes through waivers and becomes a free agent if unclaimed"
+                    )
+                else:
+                    ok, note = ps_eligibility(p, season, T, ps_veterans(roster["PS"], season, T))
+                    if ok:
+                        reasons.append(note)
+                    else:
+                        bad(note)
+                    reasons.append("In-season demotion goes through waivers before practice squad eligibility")
+                    if ps_n + 1 > te.PRACTICE_SQUAD_LIMIT:
+                        bad(f"the practice squad is full ({te.PRACTICE_SQUAD_LIMIT})")
+                if is_injured(p):
+                    bad("an injured player can't be moved to the practice squad")
             else:
-                bad(note)
-            if is_injured(p):
-                bad("an injured player can't be moved to the practice squad")
-            if ps_n > te.PRACTICE_SQUAD_LIMIT:
-                bad(f"the practice squad is full ({te.PRACTICE_SQUAD_LIMIT})")
+                ps_n += 1
+                ok, note = ps_eligibility(p, season, T, ps_veterans(roster["PS"], season, T))
+                if ok:
+                    reasons.append(note)
+                else:
+                    bad(note)
+                if is_injured(p):
+                    bad("an injured player can't be moved to the practice squad")
+                if ps_n > te.PRACTICE_SQUAD_LIMIT:
+                    bad(f"the practice squad is full ({te.PRACTICE_SQUAD_LIMIT})")
     elif kind == "PS_PROMOTE":
         if status != "PS":
             bad("only a practice-squad player can be promoted")
         else:
             active_n += 1
             ps_n -= 1
-            salary = ce.minimum_salary(accrued(p, season, T), cap)
+            salary = (te.prorated_minimum_salary(accrued(p, season, T), cap, week=week)
+                      if T == season and week is not None
+                      else ce.minimum_salary(accrued(p, season, T), cap))
             contract = te.make_contract(salary, 1, "MINIMUM", signed_season=T, bonus_share=0, guar_share=0)
             savings = -salary
             reasons.append(f"a 1-year minimum deal: ${salary:,}")
@@ -990,7 +1012,7 @@ def _preview(cur, ctx: dict, body: MoveIn) -> dict:
     p = _player(ctx, body.payload.player_id)
     year0 = _cap_now(cur, ctx)[0]
     return preview_move(body.kind, p, ctx["roster"], year0["room"], ctx["season"], ctx["T"], body.payload.post_june1,
-                        ctx["pending"], year0["cap"])
+                        ctx["pending"], year0["cap"], week=ctx["week"])
 
 
 def franchise_universe(cur) -> Optional[dict]:
