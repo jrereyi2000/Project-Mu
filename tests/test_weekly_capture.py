@@ -31,6 +31,7 @@ class RunTest(unittest.TestCase):
             step_coach_hot_seat=lambda season: None,   # Step 7d: never the live coaching carousel
             step_gm_hot_seat=lambda season: None,      # Step 7d: never the live GM hot seat
             step_season_archive=lambda season: None,   # Step 7d: never the live season archive
+            step_street_fa=lambda season, week=None: None,   # Step 7b: never opens a live DB here
             # Step 7e: never the live shadow ballots (they connect to award_ballots themselves); recorded apart
             # from `calls`, which stays the ordering of the capture/load/engines/articles steps.
             step_media_voters=lambda season, week=None: self.optional_steps.append((season, week)),
@@ -408,3 +409,56 @@ class StepScoutingTest(unittest.TestCase):
     def test_initialized_or_boardless_class_is_not_reinitialized(self):
         self.assertEqual(self.run_step(389, 389), [("catch_up", 2027, 1)])
         self.assertEqual(self.run_step(0, 0), [("catch_up", 2027, 1)])
+
+
+class StepStreetFaTest(unittest.TestCase):
+    """In-season street FA (Step 7b) runs after step_inbox and before step_scouting, and never crashes the week."""
+
+    def test_failure_only_warns(self):
+        logs = []
+        with mock.patch.object(wc, "log", logs.append), \
+                mock.patch("psycopg.connect", side_effect=RuntimeError("no db")):
+            self.assertEqual(wc.step_street_fa(2028, week=6), [])
+        self.assertTrue(any("[WARN] Street FA skipped" in m for m in logs))
+
+    def test_runs_in_step_7b_after_inbox_and_skips_when_disabled(self):
+        seen = []
+        steps = ("step_engines", "step_gm", "step_inbox", "step_street_fa", "step_scouting", "step_season_archive",
+                 "step_gm_hot_seat", "step_coach_hot_seat", "step_media_voters")
+        patchers = [mock.patch.object(wc, n, side_effect=lambda *a, _n=n, **k: seen.append(_n)) for n in steps]
+        for p in patchers:
+            p.start()
+        try:
+            wc.run_weekly_engines(2028, mode="weekly", log_fn=lambda m: None)
+            self.assertEqual(seen.index("step_street_fa"), seen.index("step_inbox") + 1)
+            self.assertLess(seen.index("step_street_fa"), seen.index("step_scouting"))
+            seen.clear()
+            wc.run_weekly_engines(2028, mode="weekly", log_fn=lambda m: None, street_fa=False)
+            self.assertNotIn("step_street_fa", seen)
+        finally:
+            for p in patchers:
+                p.stop()
+
+    def test_delegates_to_street_offers_and_skips_offseason_or_written_run(self):
+        from engines import transactions_engine as te
+        calls = []
+        conn = mock.MagicMock()
+        conn.__enter__.return_value = conn
+        cur = conn.cursor.return_value
+        # 1. Offseason week >= 24 skips immediately without touching street_offers.
+        with mock.patch("psycopg.connect", return_value=conn), \
+                mock.patch.object(te, "street_offers", side_effect=lambda *a, **k: calls.append(a)):
+            self.assertEqual(wc.step_street_fa(2028, week=26), [])
+        self.assertEqual(calls, [])
+
+        # 2. Week 6 with no league_office_runs row and no prior offers calls te.street_offers and commits.
+        cur.fetchone.side_effect = [(True,), None, (True,), None]
+        dec = [{"player_id": 55, "team_id": 1, "offer_index": 0, "status": "ACCEPT"}]
+        with mock.patch("psycopg.connect", return_value=conn), mock.patch.object(wc, "log", lambda m: None), \
+                mock.patch.object(te, "street_offers",
+                                  side_effect=lambda c, s, st, sd, week=None: (calls.append((s, st, week)),
+                                                                               ([{"offer_id": 1}], dec))[1]):
+            got = wc.step_street_fa(2028, week=6)
+        self.assertEqual(got, dec)
+        self.assertEqual(calls, [(2028, "REGULAR_WEEK", 6)])
+        conn.commit.assert_called()

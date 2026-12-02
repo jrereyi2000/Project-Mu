@@ -3,8 +3,8 @@
 `PersonalityDeps` is a `pipeline.league_office.Deps` whose engine calls pass each personality feature's inputs
 according to that feature's mode in the switchboard (`personality/features.py`), read once per write and frozen:
 
-  resign_decisions / run_wave / udfa_market   contract_inputs, when contracts_ambition / contracts_relationships
-                                              is not off (the contract plan's policy, PERSONALITY_CONTRACT_POLICY_PLAN)
+  resign_decisions / run_wave /               contract_inputs, when contracts_ambition / contracts_relationships
+  udfa_market / street_market                 is not off (the contract plan's policy, PERSONALITY_CONTRACT_POLICY_PLAN)
   progression_weekly                          development_config / development_context, when development_learning
                                               is not off (PERSONALITY_DEVELOPMENT_COACHING_PLAN U3)
   chart_adjustments                           opportunity score adjustments for CPU staff charts, used only when
@@ -529,6 +529,15 @@ class PersonalityDeps(lo.Deps):
                                       contract_inputs=self._contract_inputs(self.cur, prospects, lo.UDFA))
         feature, mode = self._contract_hook()
         return self._dual(feature, mode, 'udfa', base, adj)
+
+    def street_market(self, players, needs, seed):
+        from engines import free_agency_engine as fae
+        stage = (self.stage or {}).get('stage') or lo.REGULAR_WEEK
+        base = lambda: super(PersonalityDeps, self).street_market(players, needs, seed)      # noqa: E731
+        adj = lambda: fae.street_market(players, needs, seed,                                # noqa: E731
+                                        contract_inputs=self._contract_inputs(self.cur, players, stage))
+        feature, mode = self._contract_hook()
+        return self._dual(feature, mode, 'street', base, adj)
 
     # -- development learning (not run twice: the development policy's own shadow mode records the comparison)
     def progression_weekly(self, cur, season, week, snapshot, source_fingerprint):

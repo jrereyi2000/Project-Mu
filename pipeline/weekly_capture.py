@@ -708,6 +708,51 @@ def step_inbox(season):
         return None
 
 
+def step_street_fa(season, week=None, *, dsn=None, seed=None):
+    """In-season street free agency (Step 7b, engines/free_agency_engine.street_market): fills open active-list
+    spots and stores decided offers in contract_offers when league_office has not already run for the week.
+    Skipped during the offseason (week >= 24) or without league_state. Optional: a failure only logs a warning."""
+    try:
+        import psycopg
+        from pipeline.load_capture import DSN
+        from engines import transactions_engine as te
+        with psycopg.connect(dsn or DSN) as conn:
+            cur = conn.cursor()
+            if week is None:
+                cur.execute("SELECT current_week FROM league_state WHERE id = 1")
+                row = cur.fetchone()
+                week = int(row[0]) if row and row[0] is not None else None
+            if week is None or week >= te.OFFSEASON_START_WEEK:
+                return []
+            stage = "PLAYOFF_WEEK" if week >= 19 else "REGULAR_WEEK"
+            cur.execute("SELECT to_regclass('league_office_runs') IS NOT NULL")
+            if cur.fetchone()[0]:
+                cur.execute("""SELECT 1 FROM league_office_runs
+                               WHERE season = %s AND week = %s AND stage = %s
+                                 AND status IN ('WRITTEN', 'PLANNED') LIMIT 1""", (season, week, stage))
+                if cur.fetchone() is not None:
+                    return []
+            cur.execute("SELECT to_regclass('contract_offers') IS NOT NULL")
+            if not cur.fetchone()[0]:
+                return []
+            cur.execute("""SELECT 1 FROM contract_offers
+                           WHERE season = %s AND stage = %s AND week = %s AND from_user = false LIMIT 1""",
+                        (season, stage, week))
+            if cur.fetchone() is not None:
+                return []
+            run_seed = seed or f"weekly_capture:{season}:{stage}:{week}"
+            offers, decisions = te.street_offers(cur, season, stage, run_seed, week=week)
+            conn.commit()
+        if offers:
+            accepted = sum(1 for d in decisions if d.get("status") == "ACCEPT")
+            log(f"  Street FA week {week}: {len(offers)} offer(s), {accepted} accepted")
+        return decisions
+    except Exception as e:
+        traceback.print_exc()
+        log(f"  [WARN] Street FA skipped: {e!r}")
+        return []
+
+
 def media_voters_due(cur, season, week):
     """The shadow ballot scopes still to record for `season` at league `week`, in order: All-Pro from Week 19 and
     the six awards from Week 22 ([] before Week 19). A (season, scope) already in award_ballot_shadows is left out,
@@ -806,11 +851,13 @@ def step_media_voters(season, week=None):
         return []
 
 
-def run_weekly_engines(season, mode="weekly", log_fn=log, gm=True):
+def run_weekly_engines(season, mode="weekly", log_fn=log, gm=True, street_fa=True):
     """Runs the deterministic stats backfill & analytics engines (Step 7) plus weekly/playoff engines.
 
-    `gm=False` skips the GM trade proposals step (`step_gm`); an NFL mirror week uses it, because the real
-    week's roster moves take the place of the GM agents' proposals (NFL_WEEKLY_MIRROR_PLAN §2.10)."""
+    `gm=False` skips the GM trade proposals step (`step_gm`) and `step_street_fa`; an NFL mirror week uses it,
+    because the real week's roster moves take the place of the GM agents' proposals (NFL_WEEKLY_MIRROR_PLAN §2.10).
+    `street_fa=False` skips `step_street_fa` when `pipeline.league_office` will run in-season street free agency
+    directly against the save."""
     log_fn(f"Step 7: backfill + engines (season {season})")
     step_engines(season)
     if mode in ("weekly", "playoff"):
@@ -821,6 +868,11 @@ def run_weekly_engines(season, mode="weekly", log_fn=log, gm=True):
             log_fn("Step 7b: GM trade proposals skipped (NFL mirror week)")
         log_fn("Step 7b: front-office inbox")
         step_inbox(season)
+        if gm and street_fa:
+            log_fn("Step 7b: street free agency")
+            step_street_fa(season)
+        elif not gm:
+            log_fn("Step 7b: street free agency skipped (NFL mirror week)")
         log_fn("Step 7c: scouting")
         step_scouting(season)
     if mode in ("weekly", "playoff", "postgame"):

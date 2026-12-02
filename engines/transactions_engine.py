@@ -50,14 +50,17 @@ owner; a team without an entry uses CAP_BUFFER_SHARE, OFFERS_PER_WAVE and OFFER_
 today's offers exactly. Pricing, legality, the roster limit and the cap still bind; the re-sign stage is unchanged.
 """
 import hashlib
+import json
 
 from engines import contracts_engine as ce
 from engines import trade_value as tv
-from engines.free_agency_engine import ideal_years, wave_tier
+from engines.free_agency_engine import ideal_years, street_market, wave_tier
 from engines.gm_direction import (SLOTS, league_lines, positional_needs, position_group, slot_ovrs,
                                   starter_slots)
 
 ROSTER_LIMIT = 65                       # active roster, the roster-size mod (JR, D5)
+ROSTER_BUFFER = 2                       # keep room for injury replacements in season
+MAX_ACTIVE = ROSTER_LIMIT - ROSTER_BUFFER   # 63 active (non-IR) players a team, in season
 PRACTICE_SQUAD_LIMIT = 12               # the save's PracticeSquad list holds 12 slots (LEAGUE_OFFICE_PLAN §4.6)
 PS_MAX_ACCRUED = 2                      # NFL: 2 or fewer accrued seasons are practice-squad eligible
 PS_VETERAN_SLOTS = 4                    # NFL 2024 allows 6 of 16 with any accrued seasons; scaled to 12 slots
@@ -277,7 +280,9 @@ def contexts(league, ros=None, expiring=None):
                                                                                       for n in needs},
                   "starter_ids": {p["id"] for g in SLOTS for p in s[g]}, "rotation_ids": rot, "lines": lns,
                   "rotation_lines": rlines, "starter_ovr": starter_ovr, "position_bias": {}, "youth_bias": 0.0,
-                  "selling": False, "roster_count": len(r["roster"]), "ps_count": len(r["ps"]),
+                  "selling": False, "roster_count": len(r["roster"]),
+                  "active_count": sum(1 for p in r["roster"] if not p.get("ir")),
+                  "ps_count": len(r["ps"]),
                   "cap": cap_of(league, t), "cap_room": cap_of(league, t) - payroll(league, t, r["roster"]),
                   "win_pct": win_pct(team), "popularity_index": team.get("popularity_index"),
                   "facility_score": team.get("facility_score"),
@@ -636,15 +641,19 @@ def plan_offers(league, stage, wave, seed, *, spending=None):
     return offers
 
 
-def market_needs(league):
-    """The `needs` dict free_agency_engine.street_market / udfa_market take, with roster_spots under ROSTER_LIMIT
-    (0 when the team can't afford a minimum deal) and the report card's categories (`facility_grades`, what the
-    P5-12 personality facility sensitivities read; never the composite, so the base S_org term is unchanged)."""
+def market_needs(league, *, limit=None, active_only=None):
+    """The `needs` dict free_agency_engine.street_market / udfa_market take, with roster_spots under the
+    active-list limit in season (MAX_ACTIVE, excluding IR) or ROSTER_LIMIT in the offseason (0 when the team
+    can't afford a minimum deal) and the report card's categories (`facility_grades`, what the P5-12 personality
+    facility sensitivities read; never the composite, so the base S_org term is unchanged)."""
+    in_season = (league.get("target") == league.get("season")) if active_only is None else bool(active_only)
+    spot_limit = (MAX_ACTIVE if in_season else ROSTER_LIMIT) if limit is None else int(limit)
     out = {}
     for t, ctx in contexts(league).items():
         afford = ctx["cap_room"] >= ce.minimum_salary(0, ctx["cap"])
+        count = ctx["active_count"] if in_season else ctx["roster_count"]
         out[t] = {"needs": dict(ctx["needs_map"]), "starter_ovr": dict(ctx["starter_ovr"]),
-                  "roster_spots": max(0, ROSTER_LIMIT - ctx["roster_count"]) if afford else 0,
+                  "roster_spots": max(0, spot_limit - count) if afford else 0,
                   "win_pct": ctx["win_pct"], "direction": ctx["direction"],
                   "popularity_index": ctx.get("popularity_index"), "facility_grades": ctx.get("facility_grades")}
     return out
@@ -985,12 +994,45 @@ def fetch_fits(cur, season):
     return tv.fits_from_db(cur, season)
 
 
-def build_league(season, target, teams, caps, players, contracts, fits):
+def fetch_ir(cur, season, week=None):
+    """{player_id} currently marked on IR (`injuries.is_ir = true`) for `(season, week)` (latest recorded week
+    for `season` when `week` is None). Runs inside a savepoint so a minimal schema / fake cursor returns empty."""
+    try:
+        cur.execute("SAVEPOINT fetch_ir")
+        cur.execute("SELECT to_regclass('injuries') IS NOT NULL")
+        row = cur.fetchone()
+        if not row or not row[0]:
+            cur.execute("RELEASE SAVEPOINT fetch_ir")
+            return set()
+        if week is None:
+            cur.execute("SELECT MAX(week) FROM injuries WHERE season = %s", (season,))
+            wrow = cur.fetchone()
+            week = wrow[0] if wrow else None
+        if week is None:
+            cur.execute("RELEASE SAVEPOINT fetch_ir")
+            return set()
+        cur.execute("""SELECT DISTINCT player_id FROM injuries
+                       WHERE season = %s AND week = %s AND is_ir = true AND player_id IS NOT NULL""",
+                    (season, week))
+        out = {int(r[0]) for r in cur.fetchall() if r[0] is not None}
+        cur.execute("RELEASE SAVEPOINT fetch_ir")
+        return out
+    except Exception:  # noqa: BLE001 - a fake cursor or DB without injuries has no IR exclusions
+        try:
+            cur.execute("ROLLBACK TO SAVEPOINT fetch_ir")
+        except Exception:  # noqa: BLE001
+            pass
+        return set()
+
+
+def build_league(season, target, teams, caps, players, contracts, fits, ir_ids=()):
     """The plain-dict league the plan_* functions take. Status: ROSTER (on a team with an ACTIVE contract), PS (on
     a team without one: the save's practice-squad players have no contract row), FA (no team)."""
+    ir_set = set(ir_ids or ())
     out = {}
     for pid, p in players.items():
         p = dict(p)
+        p["ir"] = pid in ir_set
         row = contracts.get(pid)
         if row:
             p["contract"], p["contract_start"] = contract_from_db(row)
@@ -1010,10 +1052,12 @@ def build_league(season, target, teams, caps, players, contracts, fits):
     return {"season": season, "target": target, "teams": teams, "cap": caps, "players": out, "fits": fits}
 
 
-def fetch_league(cur, season, target=None):
+def fetch_league(cur, season, target=None, *, week=None):
     target = target_season(season) if target is None else target
+    ir_ids = fetch_ir(cur, season, week=week) if target == season else ()
     return build_league(season, target, fetch_teams(cur, season), fetch_caps(cur, season, target),
-                        fetch_players(cur, season), fetch_contracts(cur, season), fetch_fits(cur, season))
+                        fetch_players(cur, season), fetch_contracts(cur, season), fetch_fits(cur, season),
+                        ir_ids=ir_ids)
 
 
 def league_state_week(cur):
@@ -1035,19 +1079,41 @@ def league_state_week(cur):
     return int(row[0]) if row and row[0] is not None else None
 
 
-def store_offers(cur, offers, season, seed):
+def store_offers(cur, offers, season, seed, *, week=None):
     """INSERT each offer into contract_offers (OPEN, from_user false); sets offer["offer_id"]. The offer's `week` is
-    the league's, so the REPORTER can decide whether it is recent enough to interview (P5)."""
-    week = league_state_week(cur)
+    the league's (or `week` when passed), so the REPORTER can decide whether it is recent enough to interview (P5)."""
+    if week is None:
+        week = league_state_week(cur)
     for o in offers:
         cur.execute("""INSERT INTO contract_offers (season, stage, wave, kind, player_id, team_id, from_user, years,
                                                     total_value, bonus, guaranteed, status, seed, week)
                        VALUES (%s, %s, %s, %s, %s, %s, false, %s, %s, %s, %s, 'OPEN', %s, %s) RETURNING id""",
-                    (season, o["stage"], o["wave"], o["kind"], o["player_id"], o["team_id"], o["years"],
-                     o["total_value"], o["bonus"], o["guaranteed"], seed, week))
+                    (season, o["stage"], o.get("wave"), o["kind"], o["player_id"], o["team_id"], o["years"],
+                     o["total_value"], o.get("bonus", 0), o.get("guaranteed", 0), seed, week))
         row = cur.fetchone()
         o["offer_id"] = row[0] if row else None
     return offers
+
+
+def materialize_market_offers(decisions, stage, kind):
+    """Turn street_market / udfa_market decisions (whose `_market` helper sets `offer_index: None`) into a
+    concrete `offers` list for `store_offers` and copied decisions with non-None `offer_index` values."""
+    offers, indexed = [], []
+    for d in decisions or []:
+        o = dict(d.get("offer") or {})
+        o.setdefault("player_id", d.get("player_id"))
+        o.setdefault("team_id", d.get("team_id"))
+        o.setdefault("years", 1)
+        o.setdefault("total_value", 0)
+        o.setdefault("bonus", 0)
+        o.setdefault("guaranteed", 0)
+        o["stage"] = stage
+        o["wave"] = None
+        o["kind"] = kind
+        idx = len(offers)
+        offers.append(o)
+        indexed.append(dict(d, offer_index=idx, offer=o))
+    return offers, indexed
 
 
 def store_claims(cur, claims, season, week):
@@ -1096,3 +1162,32 @@ def rookie_signings(cur, season):
     """Rookie-scale deals for this draft's picks."""
     league = fetch_league(cur, season)
     return plan_rookies(league, fetch_prospects(cur, season))
+
+
+def street_offers(cur, season, stage, seed, *, week=None):
+    """Run in-season street_market for `season` (`target=season`), store every decided offer in `contract_offers`
+    with its status/utility/counter, and return `(offers, indexed_decisions)`."""
+    league = fetch_league(cur, season, season, week=week)
+    needs = market_needs(league)
+    pool = [dict(p, accrued_seasons=p.get("accrued_seasons", p.get("yoe") or 0)) for p in free_agents(league)]
+    if not pool or not any(n.get("roster_spots", 0) > 0 for n in needs.values()):
+        return [], []
+    decisions = street_market(pool, needs, seed)
+    offers, indexed = materialize_market_offers(decisions, stage, "FREE_AGENT")
+    if offers:
+        store_offers(cur, offers, season, seed, week=week)
+        status_map = {"ACCEPT": "ACCEPTED", "COUNTER": "COUNTERED", "REJECT": "REJECTED"}
+        for d in indexed:
+            o = offers[d["offer_index"]]
+            oid = o.get("offer_id")
+            st = status_map.get(d.get("status"))
+            if oid is None or st is None:
+                continue
+            counter = json.dumps(d["counter"]) if d.get("status") == "COUNTER" and d.get("counter") is not None else None
+            cur.execute("""UPDATE contract_offers
+                           SET status = %s,
+                               utility = COALESCE(%s, utility),
+                               counter = COALESCE(%s::jsonb, counter)
+                           WHERE id = %s""",
+                        (st, d.get("utility"), counter, oid))
+    return offers, indexed

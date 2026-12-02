@@ -1552,10 +1552,11 @@ def ingest_snapshot(snapshot_path, save_season, save_week, dry_run=False, no_art
         log_fn(f"Step 7: start-of-season calibration engines (season {save_season})")
         step_preseason_engines(save_season)
     else:
+        kw = {"street_fa": False} if league_office else {}
         if mirror_on:
-            run_weekly_engines(save_season, mode="weekly", log_fn=log_fn, gm=False)
+            run_weekly_engines(save_season, mode="weekly", log_fn=log_fn, gm=False, **kw)
         else:
-            run_weekly_engines(save_season, mode="weekly", log_fn=log_fn)
+            run_weekly_engines(save_season, mode="weekly", log_fn=log_fn, **kw)
         queue_nightly_jobs(save_season, save_week, log_fn=log_fn)
 
     # Step: league office (after the engines, before the articles, so they can report its moves; never fatal)

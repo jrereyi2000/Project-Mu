@@ -144,6 +144,10 @@ class RealFaDeps(FakeDeps):
     free_agent_pool = lo.Deps.free_agent_pool
     run_wave = lo.Deps.run_wave
     signings_from_decisions = lo.Deps.signings_from_decisions
+    market_needs = lo.Deps.market_needs
+    street_market = lo.Deps.street_market
+    udfa_market = lo.Deps.udfa_market
+    store_offers = lo.Deps.store_offers
 
     def sync_team_caps(self, cur, season, cap_dollars):
         self.calls.append(("sync_team_caps", season, cap_dollars))
@@ -219,6 +223,7 @@ def test_p5loopd_wave_closes_every_decided_offer_and_records_utility_counter_and
     orig = cur.execute("SELECT id, status FROM contract_offers WHERE season = 2027").fetchall()
     try:
         deps = RealFaDeps(snap)
+        deps.pending_moves = lo.Deps.pending_moves.__get__(deps, type(deps))
         deps.pgid_map = lambda c: dict(pgid_map)
         deps.team_ids = lambda c, s: {i: t for t, i in index.items()}
 
@@ -299,6 +304,7 @@ def test_p5loopd_wave2_sweep_expires_prior_wave_open_rows(tmp_path):
         assert before_open > 0
 
         deps = RealFaDeps(snap)
+        deps.pending_moves = lo.Deps.pending_moves.__get__(deps, type(deps))
         deps.pgid_map = lambda c: dict(pgid_map)
         deps.team_ids = lambda c, s: {i: t for t, i in index.items()}
 
@@ -326,5 +332,253 @@ def test_p5loopd_wave2_sweep_expires_prior_wave_open_rows(tmp_path):
             cur.execute("UPDATE contract_offers SET status = %s WHERE id = %s", (st, oid))
         if run_id is not None:
             cur.execute("DELETE FROM league_office_runs WHERE id = %s", (run_id,))
+        conn.commit()
+        conn.close()
+
+
+# ------------------------------------------------------------------ Fix 4 offline + real-PG tests ---
+def test_in_season_street_market_runs_after_injuries_and_stores_offers():
+    """Fix 4: in-season REGULAR_WEEK runs street_market after step_injuries (picking up newly opened IR spots),
+    stores FREE_AGENT offers with non-None offer_index, and writes ACCEPTED/REFUSED + utility in record_written."""
+    # CHI starts with 3 active players; DB reports 0 spots until step_injuries places pgid 1 on IR (+1 spot).
+    inj_player = player(1, 0, pos="WR", ovr=75)
+    inj_player["injury"] = {"status": "StrainedHamstring", "min_weeks": 6, "max_weeks": 6, "injured_reserve": False}
+    fa_ok = player(4, 32, status="FreeAgent", pos="WR", ovr=76, age=25, years_pro=3)
+    fa_missing_pgid = 999999
+    snap = snapshot(players=[inj_player, player(2, 0, pos="QB", ovr=80), player(3, 1, pos="CB", ovr=78), fa_ok])
+
+    class StreetDeps(FakeDeps):
+        street_market = lo.Deps.street_market
+
+        def market_needs(self, cur, season, target):
+            return {CHI: {"needs": {"WR": 5}, "starter_ovr": {"WR": 70}, "roster_spots": 0,
+                          "win_pct": 0.5, "direction": "CONTEND"},
+                    AZ: {"needs": {"WR": 2}, "starter_ovr": {"WR": 70}, "roster_spots": 0,
+                         "win_pct": 0.5, "direction": "REBUILD"}}
+
+        def free_agent_pool(self, cur, season, target):
+            return [
+                {"id": pid(4), "group": "WR", "ovr": 76, "age": 25, "yoe": 3},
+                {"id": fa_missing_pgid, "group": "WR", "ovr": 74, "age": 26, "yoe": 2},
+            ]
+
+    deps = StreetDeps(snap)
+    p = plan("REGULAR_WEEK", snap, deps)
+    assert [s["pgid"] for s in p["edits"]["sign"]] == [4]
+    assert ("store_offers", [("FREE_AGENT", pid(4), CHI)]) in deps.calls
+    assert len(p["db"]["offers"]) == 1
+    rec = p["db"]["offers"][0]
+    assert rec["status"] == "ACCEPTED" and rec["utility"] is not None
+    assert p["summary"].get("street_signings") == 1
+
+    cur = FakeCursor()
+    lo.record_written(cur, p, 42)
+    updates = [(s, a) for s, a in cur.sql if s.startswith("UPDATE contract_offers SET status = %s")]
+    assert updates and updates[0][1][0] == "ACCEPTED" and updates[0][1][1] is not None
+
+
+def test_udfa_stores_offers_with_utility_and_concrete_offer_index():
+    """Fix 4: step_udfa stores UDFA offers in contract_offers (avoiding offer_index=None) and records outcomes."""
+    players = [
+        player(1, 0, pos="QB", ovr=80),
+        player(30, 32, status="FreeAgent", years_pro=0, pos="WR", ovr=68),
+    ]
+    snap = snapshot("OffSeason", "OffSeason", 15, 10, players=players)
+
+    class UdfaDeps(FakeDeps):
+        udfa_market = lo.Deps.udfa_market
+
+        def market_needs(self, cur, season, target):
+            return {CHI: {"needs": {"WR": 5}, "starter_ovr": {"WR": 70}, "roster_spots": 3,
+                          "win_pct": 0.5, "direction": "REBUILD"}}
+
+    deps = UdfaDeps(snap)
+    p = plan("UDFA", snap, deps)
+    assert [s["pgid"] for s in p["edits"]["sign"]] == [30]
+    assert ("store_offers", [("UDFA", pid(30), CHI)]) in deps.calls
+    assert len(p["db"]["offers"]) == 1
+    assert p["db"]["offers"][0]["status"] == "ACCEPTED"
+    assert p["db"]["offers"][0]["utility"] is not None
+
+
+def test_record_written_writes_released_week_and_clears_on_sign():
+    """Fix 4: Mu's own releases set player_seasons.released_week (week in-season, 0 preseason, 24 offseason),
+    leaving switch releases NULL, and signings clear released_week without clobbering offseason prior teams."""
+    # In-season release + switch + sign
+    p_in = {
+        "db": {"pending": [], "charts": [], "injuries": [], "retirements": [], "offers": []},
+        "stage": "REGULAR_WEEK",
+        "season": SEASON,
+        "week": 6,
+        "calendar_year": SEASON,
+        "edits": {
+            "release": [2, 3],
+            "sign": [{"pgid": 3, "team_index": 0, "list": "Roster", "switch": True},
+                     {"pgid": 4, "team_index": 1, "list": "Roster"}],
+        },
+        "team_ids": {0: CHI, 1: AZ},
+        "pid_by_pgid": {2: pid(2), 3: pid(3), 4: pid(4)},
+    }
+    cur = FakeCursor()
+    lo.record_written(cur, p_in, 10)
+    rel_sql = [(s, a) for s, a in cur.sql if "SET released_week = %s" in s]
+    assert rel_sql and rel_sql[0][1] == (6, SEASON, [pid(2)])     # switch pgid 3 excluded
+    sign_sql = [(s, a) for s, a in cur.sql if "SET team_id = %s, released_week = NULL" in s]
+    assert [(a[0], a[2]) for _, a in sign_sql] == [(CHI, pid(3)), (AZ, pid(4))]
+
+    # Cutdown release -> released_week = 0
+    cur_cut = FakeCursor()
+    lo.record_written(cur_cut, dict(p_in, stage="CUTDOWN", week=31, edits={"release": [2]}), 11)
+    assert [(a[0], a[2]) for s, a in cur_cut.sql if "SET released_week = %s" in s] == [(0, [pid(2)])]
+
+    # Offseason FA signing -> clears released_week only (never overwrites prior team_id)
+    cur_fa = FakeCursor()
+    lo.record_written(cur_fa, dict(p_in, stage="FREE_AGENCY", week=26,
+                                   edits={"release": [2], "sign": [{"pgid": 4, "team_index": 1, "list": "Roster"}]}),
+                      12)
+    assert [(a[0], a[2]) for s, a in cur_fa.sql if "SET released_week = %s" in s] == [(24, [pid(2)])]
+    assert any("SET released_week = NULL WHERE season = %s AND player_id = %s" in s and a == (SEASON, pid(4))
+               for s, a in cur_fa.sql)
+
+
+def test_personality_deps_exposes_street_market(monkeypatch):
+    """PersonalityDeps.street_market passes contract_inputs under active mode and keeps baseline when off."""
+    from engines import free_agency_engine as fae
+    from tests import test_league_office_personality as tlop
+
+    seen = []
+    real_sm = fae.street_market
+
+    def spy_sm(players, needs, seed, *, contract_inputs=None):
+        seen.append(contract_inputs)
+        return real_sm(players, needs, seed, contract_inputs=contract_inputs)
+
+    monkeypatch.setattr(fae, "street_market", spy_sm)
+    deps_off = tlop.BaseDeps(tlop.snap_modes())
+    deps_off.begin_stage("REGULAR_WEEK", SEASON, 6, None, "seed")
+    deps_off.street_market([], {}, "seed")
+
+    deps_on = tlop.BaseDeps(tlop.snap_modes(contracts_ambition="active"))
+    deps_on.begin_stage("REGULAR_WEEK", SEASON, 6, None, "seed")
+    deps_on.street_market([{"id": pid(4), "group": "WR", "ovr": 75}], {}, "seed")
+    assert seen[0] is None
+    assert len(seen) >= 2 and seen[-1] is not None
+
+
+@pytest.mark.skipif(not scratch_dsn(), reason=f"set {DSN_ENV} to a mu_scratch_* copy of madden_tune_p5loopd")
+def test_p5loopd_in_season_street_fa_released_week_and_udfa_offers(tmp_path):
+    """Fix 4 on a real-PG scratch copy of madden_tune_p5loopd (season 2028 week 17):
+    1. market_needs(target=2028) uses MAX_ACTIVE=63 excluding IR (opening spots where 65-contract gate had 0).
+    2. lo.run(REGULAR_WEEK) runs street_market after step_injuries, stores FREE_AGENT offers (stage=REGULAR_WEEK,
+       week=17, utility non-null, 0 OPEN rows), and sets player_seasons.released_week=17 for Mu's releases.
+    3. weekly_capture.step_street_fa(2028, week=17) stores decided offers when no run blocks it.
+    4. lo.run(UDFA) stores UDFA offers (stage=UDFA, kind=UDFA, utility non-null, 0 OPEN rows).
+    """
+    from pipeline import weekly_capture as wc
+
+    conn, cur, snap, pgid_map, index, save = _p5loopd_fixture(tmp_path, season=2028)
+    snap["season"].update({"stage": "NFLSeason", "week_type": "RegularSeason", "week_index": 16})
+    orig_ir = set(te.fetch_ir(cur, 2028, week=17))
+    rev_pgid = {v: k for k, v in pgid_map.items()}
+    for p_dict in snap["players"]:
+        if rev_pgid.get(p_dict["pgid"]) in orig_ir:
+            p_dict["injury"] = {"status": "AchillesTear", "min_weeks": 0, "max_weeks": 0, "injured_reserve": True}
+    # Force one extra release via a queued PENDING RELEASE move so released_week=17 is guaranteed even if all
+    # rosters are <= MAX_ACTIVE.
+    rel_target = next(p for p in snap["players"]
+                      if p["status"] == "Signed" and not (p.get("injury") or {}).get("injured_reserve"))
+    rel_pid = next(k for k, v in pgid_map.items() if v == rel_target["pgid"])
+    rel_tid = next(t for t, i in index.items() if i == rel_target["team_index"])
+    orig_ps = cur.execute(
+        "SELECT id, team_id, released_week FROM player_seasons WHERE season = 2028"
+    ).fetchall()
+
+    seed_lo = "fa-fix4-street-lo"
+    seed_wc = "fa-fix4-street-wc"
+    seed_udfa = "fa-fix4-udfa"
+    run_ids = []
+    pending_id = None
+    try:
+        # 1. Active-list spot gate opens spots on 2028 week 17
+        league_2028 = te.fetch_league(cur, 2028, 2028, week=17)
+        needs_2028 = te.market_needs(league_2028)
+        assert any(n["roster_spots"] > 0 for n in needs_2028.values())
+
+        # 2. weekly_capture.step_street_fa stores decided offers when no run exists for week 17
+        existing_runs = cur.execute(
+            "SELECT id, status FROM league_office_runs WHERE season = 2028 AND week = 17 AND stage = 'REGULAR_WEEK'"
+        ).fetchall()
+        cur.execute("UPDATE league_office_runs SET status = 'FAILED' WHERE season = 2028 AND week = 17 "
+                    "AND stage = 'REGULAR_WEEK'")
+        conn.commit()
+        wc_dec = wc.step_street_fa(2028, week=17, dsn=scratch_dsn(), seed=seed_wc)
+        assert wc_dec
+        wc_rows = cur.execute(
+            "SELECT status, utility, week FROM contract_offers WHERE season = 2028 AND seed = %s", (seed_wc,)
+        ).fetchall()
+        assert wc_rows and all(st != "OPEN" and util is not None and wk == 17 for st, util, wk in wc_rows)
+        cur.execute("DELETE FROM contract_offers WHERE season = 2028 AND seed = %s", (seed_wc,))
+        for rid, st in existing_runs:
+            cur.execute("UPDATE league_office_runs SET status = %s WHERE id = %s", (st, rid))
+        conn.commit()
+
+        # 3. lo.run(REGULAR_WEEK) runs street_market, stores offers, and writes released_week=17
+        pending_id = cur.execute(
+            "INSERT INTO franchise_pending_moves (team_id, kind, payload) VALUES (%s, 'RELEASE', %s::jsonb) "
+            "RETURNING id", (rel_tid, json.dumps({"player_id": rel_pid})),
+        ).fetchone()[0]
+        conn.commit()
+
+        deps = RealFaDeps(snap)
+        deps.pending_moves = lo.Deps.pending_moves.__get__(deps, type(deps))
+        deps.pgid_map = lambda c: dict(pgid_map)
+        deps.team_ids = lambda c, s: {i: t for t, i in index.items()}
+
+        rid_lo = lo.run(cur, snap, save, "REGULAR_WEEK", seed=seed_lo, deps=deps, out=[].append)
+        run_ids.append(rid_lo)
+        st, err = cur.execute("SELECT status, error FROM league_office_runs WHERE id = %s", (rid_lo,)).fetchone()
+        assert st == "WRITTEN", (st, err)
+
+        street_rows = cur.execute(
+            """SELECT stage, wave, kind, status, utility, week
+               FROM contract_offers WHERE season = 2028 AND seed = %s""",
+            (seed_lo,),
+        ).fetchall()
+        assert street_rows
+        assert any(r[3] == "ACCEPTED" for r in street_rows)
+        assert all(r[0] == "REGULAR_WEEK" and r[1] is None and r[2] == "FREE_AGENT"
+                   and r[3] != "OPEN" and r[4] is not None and r[5] == 17 for r in street_rows)
+        got_rel_wk = cur.execute(
+            "SELECT released_week FROM player_seasons WHERE player_id = %s AND season = 2028", (rel_pid,)
+        ).fetchone()[0]
+        assert got_rel_wk == 17
+
+        # 4. lo.run(UDFA) stores UDFA offers with kind='UDFA', stage='UDFA', utility non-null, 0 OPEN
+        udfa_snap = snapshot("OffSeason", "OffSeason", 15, 10, year=2028, players=list(snap["players"]))
+        for p_dict in udfa_snap["players"]:
+            if p_dict["status"] == "FreeAgent":
+                p_dict["years_pro"] = 0
+        rid_udfa = lo.run(cur, udfa_snap, save, "UDFA", seed=seed_udfa, deps=deps, out=[].append)
+        run_ids.append(rid_udfa)
+        st_u, err_u = cur.execute("SELECT status, error FROM league_office_runs WHERE id = %s", (rid_udfa,)).fetchone()
+        assert st_u == "WRITTEN", (st_u, err_u)
+        udfa_rows = cur.execute(
+            "SELECT stage, wave, kind, status, utility FROM contract_offers WHERE season = 2028 AND seed = %s",
+            (seed_udfa,),
+        ).fetchall()
+        assert udfa_rows
+        assert all(r[0] == "UDFA" and r[1] is None and r[2] == "UDFA" and r[3] != "OPEN" and r[4] is not None
+                   for r in udfa_rows)
+    finally:
+        conn.rollback()
+        cur.execute("DELETE FROM contract_offers WHERE season = 2028 AND seed IN (%s, %s, %s)",
+                    (seed_lo, seed_wc, seed_udfa))
+        if pending_id is not None:
+            cur.execute("DELETE FROM franchise_pending_moves WHERE id = %s", (pending_id,))
+        for ps_id, tid, rw in orig_ps:
+            cur.execute("UPDATE player_seasons SET team_id = %s, released_week = %s WHERE id = %s",
+                        (tid, rw, ps_id))
+        for rid in run_ids:
+            cur.execute("DELETE FROM league_office_runs WHERE id = %s", (rid,))
         conn.commit()
         conn.close()

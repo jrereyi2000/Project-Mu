@@ -733,3 +733,35 @@ def test_a_high_ego_player_refuses_an_f_graded_team_through_the_planned_wave():
     bare = run_wave(pool, strip_grades(offers), 3, "s", contract_inputs={901: inp})[0]
     assert "refusals" not in bare and bare["status"] != "REJECT"
     assert "refusals" not in run_wave(pool, offers, 3, "s")[0]
+
+
+def test_market_needs_in_season_uses_active_list_excluding_ir():
+    """FA fix 4: in season (target == season), market_needs gates on MAX_ACTIVE (63) excluding IR players,
+    not the 65-man total contract count (which had 31/32 teams <= 0)."""
+    lg = base_league(roster_size=te.ROSTER_LIMIT)
+    lg["target"] = S
+    # Team 1: 65 contracts, 3 on IR -> 62 active -> 1 active-list spot under MAX_ACTIVE=63.
+    t1_players = [p for p in lg["players"].values() if p.get("team_id") == 1]
+    for p in t1_players[:3]:
+        p["ir"] = True
+    # Team 2: 65 contracts, 0 on IR -> 65 active -> 0 spots.
+    needs = te.market_needs(lg)
+    assert needs[1]["roster_spots"] == 1
+    assert needs[2]["roster_spots"] == 0
+    # Offseason (target > season) keeps the 65-man ROSTER_LIMIT gate.
+    lg_off = base_league(roster_size=te.ROSTER_LIMIT)
+    assert te.market_needs(lg_off)[1]["roster_spots"] == 0
+
+
+def test_materialize_market_offers_assigns_concrete_offer_indices():
+    decisions = [
+        {"player_id": 10, "team_id": 1, "offer_index": None, "status": "ACCEPT", "utility": 0.72,
+         "counter": None, "offer": {"years": 1, "total_value": 1_200_000, "bonus": 0, "guaranteed": 0}},
+        {"player_id": 11, "team_id": 2, "offer_index": None, "status": "REJECT", "utility": 0.41,
+         "counter": None, "offer": {"years": 1, "total_value": 900_000, "bonus": 0, "guaranteed": 0}},
+    ]
+    offers, indexed = te.materialize_market_offers(decisions, "REGULAR_WEEK", "FREE_AGENT")
+    assert len(offers) == 2 and len(indexed) == 2
+    assert [d["offer_index"] for d in indexed] == [0, 1]
+    assert all(o["stage"] == "REGULAR_WEEK" and o["wave"] is None and o["kind"] == "FREE_AGENT" for o in offers)
+    assert all(d["offer_index"] is None for d in decisions)   # inputs left untouched

@@ -270,7 +270,7 @@ def test_run_weekly_engines_gm_false_skips_the_gm_step(monkeypatch):
     patchers, called = {}, {}
     # `step_media_voters` is in this list explicitly (audit F9 follow-up): it opens its own connection, so if it
     # is not stubbed the call reaches the real driver and only the conftest live-DB guard stops it.
-    for name in ("step_engines", "step_gm", "step_inbox", "step_scouting", "step_season_archive",
+    for name in ("step_engines", "step_gm", "step_inbox", "step_street_fa", "step_scouting", "step_season_archive",
                  "step_gm_hot_seat", "step_coach_hot_seat", "step_media_voters"):
         patchers[name] = mock.patch.object(weekly_capture, name)
         called[name] = patchers[name].start()
@@ -279,12 +279,14 @@ def test_run_weekly_engines_gm_false_skips_the_gm_step(monkeypatch):
         weekly_capture.run_weekly_engines(SEASON, log_fn=logs.append, gm=False)
         assert called["step_engines"].called
         called["step_gm"].assert_not_called()
+        called["step_street_fa"].assert_not_called()
         called["step_inbox"].assert_called_once_with(SEASON)
         called["step_scouting"].assert_called_once_with(SEASON)
         assert any("GM trade proposals skipped (NFL mirror week)" in line for line in logs)
 
         weekly_capture.run_weekly_engines(SEASON, log_fn=logs.append)
         called["step_gm"].assert_called_once_with(SEASON)
+        called["step_street_fa"].assert_called_once_with(SEASON)
     finally:
         for patcher in patchers.values():
             patcher.stop()

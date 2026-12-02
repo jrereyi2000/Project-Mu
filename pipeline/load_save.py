@@ -478,7 +478,9 @@ def load_players(cur, snapshot, season, teams, report):
                     "ON CONFLICT (player_id, season) DO UPDATE SET team_id = EXCLUDED.team_id, "
                     "position = EXCLUDED.position, age = EXCLUDED.age, overall_rating = EXCLUDED.overall_rating, "
                     "years_of_experience = EXCLUDED.years_of_experience, dev_trait = EXCLUDED.dev_trait, "
-                    "archetype = EXCLUDED.archetype",
+                    "archetype = EXCLUDED.archetype, "
+                    "released_week = CASE WHEN EXCLUDED.team_id IS NOT NULL THEN NULL "
+                    "ELSE player_seasons.released_week END",
                     (pid, team, season, position(p["position"]), p["age"], p["overall"], p["years_pro"],
                      dev_trait(p["dev_trait"]), archetype(p["archetype"])))
         ids[p["pgid"]] = (pid, team, position(p["position"]), db_player_name(p["first_name"], p["last_name"]))

@@ -64,7 +64,8 @@ class FakeDeps(lo.Deps):
     def __init__(self, snap=None, **kw):
         self.snap = snap
         self.pending, self.engine_props, self.offers, self.drift_report, self.stored = [], [], [], {}, {}
-        self.resign, self.cpu, self.decisions, self.cut, self.ps, self.claims, self.udfa = [], [], [], [], [], [], []
+        self.resign, self.cpu, self.decisions, self.cut, self.ps, self.claims, self.udfa, self.street = (
+            [], [], [], [], [], [], [], [])
         self.prep_doc = {"players": [], "records": [SLIDERS]}
         self.event_ids = ["ev-1"]
         self.prev_inj, self.released, self.ps_ids, self.kept = {}, [], set(), set()
@@ -129,6 +130,17 @@ class FakeDeps(lo.Deps):
     def udfa_market(self, prospects, needs, seed):
         self.calls.append(("udfa", sorted(p["id"] for p in prospects)))
         return self.udfa
+
+    def street_market(self, players, needs, seed):
+        self.calls.append(("street", sorted(p["id"] for p in players)))
+        return self.street
+
+    def store_offers(self, cur, offers, season, seed, week=None):
+        base = 1000 + len([c for c in self.calls if c[0] == "store_offers"]) * 100
+        for i, o in enumerate(offers):
+            o["offer_id"] = base + i
+        self.calls.append(("store_offers", [(o["kind"], o["player_id"], o["team_id"]) for o in offers]))
+        return offers
 
     def cutdown(self, cur, season, seed, limit=lo.ROSTER_LIMIT):
         self.calls.append(("cutdown", limit))

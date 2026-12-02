@@ -226,8 +226,8 @@ PRO_BOWL_WEEK = 22                             # load_save stores playoffs as 19
 
 # ------------------------------------------------------------- roster rules ----
 ROSTER_LIMIT = te.ROSTER_LIMIT                 # 65 (roster-size mod, D5)
-ROSTER_BUFFER = 2                              # keep room for injury replacements: Madden never needs to act
-MAX_ACTIVE = ROSTER_LIMIT - ROSTER_BUFFER      # 63 active (non-IR) players a team, in season
+ROSTER_BUFFER = te.ROSTER_BUFFER               # keep room for injury replacements: Madden never needs to act
+MAX_ACTIVE = te.MAX_ACTIVE                     # 63 active (non-IR) players a team, in season
 IR_MIN_WEEKS = 4                               # IR placement needs 4+ weeks out (franchise_api's IR_MIN_WEEKS)
 HEALTHY = ("Uninjured", None)
 MIRROR_CATCH_UP = "CATCH_UP"     # engines.nfl_mirror.real_state.CATCH_UP, kept local to avoid a module-load cycle
@@ -1165,6 +1165,13 @@ class Deps:
     def udfa_market(self, prospects, needs, seed):
         from engines import free_agency_engine as fae
         return fae.udfa_market(prospects, needs, seed)
+
+    def street_market(self, players, needs, seed):
+        from engines import free_agency_engine as fae
+        return fae.street_market(players, needs, seed)
+
+    def store_offers(self, cur, offers, season, seed, week=None):
+        return te.store_offers(cur, offers, season, seed, week=week)
 
     def cutdown(self, cur, season, seed, limit=ROSTER_LIMIT):
         return te.cutdown(cur, season, seed, limit)
@@ -2388,6 +2395,58 @@ def plan_gm_offseason_stage(cur, league_stage, dry_run=False):
         return []
 
 
+def _apply_market_decisions(plan, deps, cur, decisions, kind, seed, contract_type, reason, count_key):
+    """Store street/UDFA decisions in contract_offers (assigning concrete offer_index values), queue Roster
+    signings for ACCEPTed offers, and record ACCEPTED/COUNTERED/REJECTED/REFUSED + offer_sweep for record_written."""
+    offers, indexed = te.materialize_market_offers(decisions, plan.stage, kind)
+    if not indexed:
+        return
+    if hasattr(deps, "store_offers"):
+        deps.store_offers(cur, offers, plan.season, seed, week=plan.week)
+    decided_pids = set()
+    for d in indexed:
+        o = offers[d["offer_index"]]
+        oid = o.get("offer_id")
+        pid = d.get("player_id")
+        if pid is not None:
+            decided_pids.add(pid)
+        st = d.get("status")
+        if st in ("REJECT", "COUNTER"):
+            if oid is not None:
+                plan.db["offers"].append({
+                    "tag": None, "id": oid,
+                    "status": "REJECTED" if st == "REJECT" else "COUNTERED",
+                    "utility": d.get("utility"),
+                    "counter": d.get("counter") if st == "COUNTER" else None,
+                })
+            continue
+        if st != "ACCEPT":
+            continue
+        g = plan.pgid(pid)
+        if g is None:
+            msg = f"{reason}: player {pid} has no madden_pgid"
+            plan.warn(msg)
+            if oid is not None:
+                plan.db["offers"].append({
+                    "tag": None, "id": oid, "status": "REFUSED", "reason": msg,
+                    "utility": d.get("utility"), "counter": None,
+                })
+            continue
+        tag = ("cpu_offer", oid) if oid is not None else (kind.lower(), pid)
+        ok = plan.sign_player(g, plan.team_index.get(d.get("team_id")), "Roster",
+                              offer_contract(o, plan.target, contract_type), PRIORITY_STAGE, reason, tag)
+        if oid is not None:
+            plan.db["offers"].append({
+                "tag": tag, "id": oid, "status": "ACCEPTED",
+                "utility": d.get("utility"), "counter": None,
+            })
+        if ok:
+            plan.counts[count_key] += 1
+    if decided_pids:
+        sweep = plan.db.setdefault("offer_sweep", {"stage": plan.stage, "wave": None, "decided": []})
+        sweep["decided"] = sorted(set(sweep.get("decided") or ()) | decided_pids)
+
+
 def step_udfa(plan, deps, cur, seed):
     from engines.gm_direction import position_group
     prospects = []
@@ -2401,16 +2460,50 @@ def step_udfa(plan, deps, cur, seed):
     if not prospects:
         return
     needs = deps.market_needs(cur, plan.season, plan.target)
-    for d in deps.udfa_market(prospects, needs, seed) or []:
-        if d.get("status") != "ACCEPT":
+    decisions = deps.udfa_market(prospects, needs, seed) or []
+    _apply_market_decisions(plan, deps, cur, decisions, "UDFA", seed, "UDFA",
+                            "undrafted free agent", "udfa_signings")
+
+
+def step_street_fa(plan, deps, cur, seed):
+    """In-season street free agency: fill open active-list spots (post-injuries, post-waivers) and store offers."""
+    raw_needs = deps.market_needs(cur, plan.season, plan.target) or {}
+    if not raw_needs:
+        return
+    rosters_now = plan.rosters()
+    needs = {}
+    for tid, ctx in raw_needs.items():
+        c = dict(ctx)
+        team_idx = plan.team_index.get(tid)
+        if team_idx is not None and "roster_spots" in c:
+            init_active = sum(
+                1 for p in plan.players.values()
+                if p.get("status") == "Signed" and p.get("team_index") == team_idx
+                and not (p.get("injury") or {}).get("injured_reserve")
+            )
+            live_active = sum(1 for g in rosters_now.get(team_idx, []) if not plan.on_ir(g))
+            delta = init_active - live_active
+            if delta > 0:
+                new_spots = int(c["roster_spots"]) + delta
+                if init_active >= MAX_ACTIVE - 15:
+                    new_spots = min(new_spots, max(0, MAX_ACTIVE - live_active))
+                c["roster_spots"] = max(0, new_spots)
+            elif delta < 0:
+                c["roster_spots"] = max(0, int(c["roster_spots"]) + delta)
+        needs[tid] = c
+    if all(ctx.get("roster_spots", 1) <= 0 for ctx in needs.values()):
+        return
+    pool = []
+    for p in deps.free_agent_pool(cur, plan.season, plan.target) or []:
+        g = plan.pgid(p.get("id"))
+        if g is not None and plan.roster_status(g)[0] != "FreeAgent":
             continue
-        o = d.get("offer") or {}
-        g = plan.pgid(d.get("player_id"))
-        if g is None:
-            continue
-        plan.sign_player(g, plan.team_index.get(d.get("team_id")), "Roster", offer_contract(o, plan.target, "UDFA"),
-                         PRIORITY_STAGE, "undrafted free agent")
-        plan.counts["udfa_signings"] += 1
+        pool.append(dict(p, accrued_seasons=p.get("accrued_seasons", p.get("yoe") or 0)))
+    if not pool:
+        return
+    decisions = deps.street_market(pool, needs, seed) or []
+    _apply_market_decisions(plan, deps, cur, decisions, "FREE_AGENT", seed, "STANDARD",
+                            "street free agent", "street_signings")
 
 
 def step_free_agency(plan, deps, cur, seed):
@@ -2671,6 +2764,8 @@ def plan_stage(cur, snapshot, stage, seed, deps=None, wave=None, state=None, sou
         if rel_pids and mirror is None:
             plan.step("waivers", lambda: step_moves(plan, deps.waivers(cur, season, week, rel_pids, seed),
                                                     PRIORITY_STAGE, "waivers"))
+        if mirror is None:
+            plan.step("street free agents", step_street_fa, plan, deps, cur, seed)
     else:
         if stage == OFFSEASON_START:
             plan.step("salary cap", step_salary_cap, plan, deps, cur)
@@ -3031,6 +3126,35 @@ def record_written(cur, plan, run_id, deps=None):
                              )
                          )""",
                     (season, decided, sweep_wave, sweep_stage, sweep_wave))
+    edits = plan.get("edits") or {}
+    stage = plan.get("stage")
+    switch_pgids = {s["pgid"] for s in (edits.get("sign") or []) if s.get("switch")}
+    released_pids = sorted({
+        pid_by_pgid[g] for g in (edits.get("release") or [])
+        if g not in switch_pgids and g in pid_by_pgid
+    })
+    if released_pids:
+        if stage in IN_SEASON or (stage is None and week is not None and 1 <= week <= 23):
+            rel_week = week
+        elif stage in NEW_YEAR_STAGES or (stage is None and week is not None and week >= 31):
+            rel_week = 0
+        else:
+            rel_week = 24
+        cur.execute("UPDATE player_seasons SET released_week = %s WHERE season = %s AND player_id = ANY(%s::int[])",
+                    (rel_week, season, released_pids))
+    in_year_sign = (stage in IN_SEASON or stage in NEW_YEAR_STAGES
+                    or (stage is None and week is not None and (1 <= week <= 23 or week >= 31)))
+    for s in edits.get("sign") or []:
+        pid = pid_by_pgid.get(s["pgid"])
+        to_team_id = plan["team_ids"].get(s.get("team_index"))
+        if pid is None:
+            continue
+        if in_year_sign and to_team_id is not None:
+            cur.execute("""UPDATE player_seasons SET team_id = %s, released_week = NULL
+                           WHERE season = %s AND player_id = %s""", (to_team_id, season, pid))
+        else:
+            cur.execute("UPDATE player_seasons SET released_week = NULL WHERE season = %s AND player_id = %s",
+                        (season, pid))
     _record_trades(cur, plan, run_id)
     record_staff_presentation_ids(cur, (db.get("staff") or {}).get("written"))
     _record_mirror(cur, plan, run_id)
@@ -3358,8 +3482,8 @@ def record_clone_sha(save_path, report=None, *, job="league-office", expect_befo
 # --------------------------------------------------- the operation record ----
 def plan_record(plan):
     """What record_written needs, as JSON (stored with the operation so --recover can finish the run)."""
-    return {"db": plan["db"], "season": plan["season"], "week": plan["week"], "calendar_year": plan["calendar_year"],
-            "wave": plan.get("wave"),
+    return {"db": plan["db"], "stage": plan.get("stage"), "season": plan["season"], "week": plan["week"],
+            "calendar_year": plan["calendar_year"], "wave": plan.get("wave"),
             "team_ids": {str(k): v for k, v in plan["team_ids"].items()},
             "pid_by_pgid": {str(k): v for k, v in plan["pid_by_pgid"].items()},
             "cap": {str(k): v for k, v in (plan.get("cap") or {}).items()},
@@ -3368,7 +3492,7 @@ def plan_record(plan):
 
 def plan_from_record(record, edits):
     """record_written's plan dict back from a stored operation record."""
-    return {"db": record["db"], "season": record["season"], "week": record["week"],
+    return {"db": record["db"], "stage": record.get("stage"), "season": record["season"], "week": record["week"],
             "calendar_year": record["calendar_year"], "edits": edits,
             "team_ids": {int(k): v for k, v in record["team_ids"].items()},
             "pid_by_pgid": {int(k): v for k, v in record["pid_by_pgid"].items()},
