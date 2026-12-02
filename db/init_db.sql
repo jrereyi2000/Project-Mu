@@ -618,8 +618,9 @@ CREATE TABLE IF NOT EXISTS contract_offers (
     guaranteed BIGINT NOT NULL DEFAULT 0,
     utility NUMERIC(6,4),                   -- free_agency_engine.offer_utility, NULL until scored
     status VARCHAR(10) NOT NULL DEFAULT 'OPEN'
-        CHECK (status IN ('OPEN','ACCEPTED','REJECTED','COUNTERED','WITHDRAWN','EXPIRED')),
+        CHECK (status IN ('OPEN','ACCEPTED','REJECTED','COUNTERED','WITHDRAWN','EXPIRED','REFUSED')),
     counter JSONB,                          -- {years, total_value, bonus, guaranteed} when COUNTERED
+    reason TEXT,                            -- refusal reason when REFUSED (2027_03_05)
     seed TEXT NOT NULL,
     week SMALLINT,                          -- engine week the offer was made (2027_02_18); NULL = undated
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -4398,5 +4399,6 @@ INSERT INTO schema_migrations (version, filename, checksum, source) VALUES
     ('2027_03_01_tuning_ledger', '2027_03_01_tuning_ledger.sql', '333760e0164b0f3a40c33b10d97cc3b5412a041714b2221f0ed71450b5171d3e', 'init_db.sql'),
     ('2027_03_02_coach_hot_seat_midseason', '2027_03_02_coach_hot_seat_midseason.sql', '7adf2fc4ddb8d41ca3df3594d6b7edfa397898d4d3742952916336c96efb1274', 'init_db.sql'),
     ('2027_03_03_relationship_producer_runs_stop', '2027_03_03_relationship_producer_runs_stop.sql', 'ebf7f706c222dc859c166596890e1c73890e935eda1ae5a3c0229ed356d94c8a', 'init_db.sql'),
-    ('2027_03_04_relationship_roster_observations_stop', '2027_03_04_relationship_roster_observations_stop.sql', 'ecc21f454c0664b62eb613db909667900a52ba23b061bbd2c29796fefe730657', 'init_db.sql')
+    ('2027_03_04_relationship_roster_observations_stop', '2027_03_04_relationship_roster_observations_stop.sql', 'ecc21f454c0664b62eb613db909667900a52ba23b061bbd2c29796fefe730657', 'init_db.sql'),
+    ('2027_03_05_contract_offer_refusal', '2027_03_05_contract_offer_refusal.sql', '73d2ecd02376f8adb8abcb3c5d0834a085802821e5458edc3728a95c1db83da9', 'init_db.sql')
 ON CONFLICT (version) DO NOTHING;

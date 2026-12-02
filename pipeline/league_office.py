@@ -948,6 +948,9 @@ class Plan:
             doc["release"] = list(self.release)
         if sign_out:
             doc["sign"] = sign_out
+            resolved_pids = sorted({pid for pid in (self.pid(s["pgid"]) for s in sign_out) if pid is not None})
+            if resolved_pids:
+                self.db["resolved_offer_players"] = resolved_pids
         if list_out:
             doc["lists"] = list_out
         trades = defaultdict(list)
@@ -1517,7 +1520,9 @@ def step_engine_trades(plan, proposals):
         # and every stop that approved a deal lost its re-signings, FA wave, UDFA and cut-down writes (audit-c1 F1).
         # A stop with no GM stage in the map passes None: only the week/window rules apply to it.
         stage = ge.LEAGUE_STAGE_GM_STAGE.get(plan.stage) if window == "OFFSEASON" else None
-        why = ge.stale_reason(p, plan.week, window, stage)
+        # every offseason proposal is stored at engine week OFFSEASON_WEEK (24) with expires_week 24; the stage rule
+        # (above) is what retires it, so the offseason is judged at the engine's own week, not the office's 25-32
+        why = ge.stale_reason(p, ge.OFFSEASON_WEEK if window == "OFFSEASON" else plan.week, window, stage)
         if why:
             rec["status"], rec["reason"] = "EXPIRED", why
             plan.note(tag, False, f"trade #{pid}: {why}")
@@ -2413,22 +2418,49 @@ def step_free_agency(plan, deps, cur, seed):
     offers = deps.cpu_offers(cur, plan.season, FREE_AGENCY, wave, seed) or []
     pool = deps.free_agent_pool(cur, plan.season, plan.target) or []
     decisions = deps.run_wave(pool, offers, wave, seed) or []
+    dec_by_offer, dec_by_player = {}, {}
     for d in decisions:
         o = offers[d["offer_index"]] if d.get("offer_index") is not None else (d.get("offer") or {})
-        if o.get("offer_id") is not None and d.get("status") in ("REJECT", "COUNTER"):
-            plan.db["offers"].append({"tag": None, "id": o["offer_id"],
-                                      "status": "REJECTED" if d["status"] == "REJECT" else "COUNTERED"})
+        oid = o.get("offer_id")
+        if oid is not None:
+            dec_by_offer[oid] = d
+        if d.get("player_id") is not None:
+            dec_by_player[d["player_id"]] = d
+        if oid is not None and d.get("status") in ("REJECT", "COUNTER"):
+            plan.db["offers"].append({
+                "tag": None, "id": oid,
+                "status": "REJECTED" if d["status"] == "REJECT" else "COUNTERED",
+                "utility": d.get("utility"),
+                "counter": d.get("counter") if d["status"] == "COUNTER" else None,
+            })
     for m in deps.signings_from_decisions(decisions, offers) or []:
+        oid = m.get("offer_id")
+        dec = dec_by_offer.get(oid) or dec_by_player.get(m.get("player_id")) or {}
         g = plan.pgid(m.get("player_id"))
         if g is None:
-            plan.warn(f"free agency: player {m.get('player_id')} has no madden_pgid")
+            msg = f"free agency: player {m.get('player_id')} has no madden_pgid"
+            plan.warn(msg)
+            if oid is not None:
+                plan.db["offers"].append({
+                    "tag": None, "id": oid, "status": "REFUSED", "reason": msg,
+                    "utility": dec.get("utility"), "counter": None,
+                })
             continue
-        tag = ("cpu_offer", m.get("offer_id"))
-        plan.sign_player(g, plan.team_index.get(m.get("team_id")), "Roster", m.get("contract"), PRIORITY_STAGE,
-                         "free agency", tag)
-        if m.get("offer_id") is not None:
-            plan.db["offers"].append({"tag": tag, "id": m["offer_id"], "status": "ACCEPTED"})
-        plan.counts["fa_signings"] += 1
+        tag = ("cpu_offer", oid)
+        ok = plan.sign_player(g, plan.team_index.get(m.get("team_id")), "Roster", m.get("contract"), PRIORITY_STAGE,
+                              "free agency", tag)
+        if oid is not None:
+            plan.db["offers"].append({
+                "tag": tag, "id": oid, "status": "ACCEPTED",
+                "utility": dec.get("utility"), "counter": None,
+            })
+        if ok:
+            plan.counts["fa_signings"] += 1
+    plan.db["offer_sweep"] = {
+        "stage": FREE_AGENCY,
+        "wave": wave,
+        "decided": sorted(dec_by_player),
+    }
 
 
 # ------------------------------------------------------------ progression ----
@@ -2718,11 +2750,15 @@ def plan_stage(cur, snapshot, stage, seed, deps=None, wave=None, state=None, sou
         ok, reason = plan.results.get(p["tag"], (False, "not planned"))
         p["status"], p["reason"] = ("WRITTEN" if ok else "REFUSED"), (None if ok else reason)
     for o in plan.db["offers"]:
-        ok = plan.results.get(o["tag"], (False,))[0] if o.get("tag") else True
-        if o.get("user") and ok:
-            plan.db["written_offer_ids"].append(o["id"])
-        if not ok:
-            o["skip"] = True                   # refused, or a deferred signing: stays as it is
+        ok, reason = plan.results.get(o["tag"], (False, "not planned")) if o.get("tag") else (True, None)
+        if o.get("user"):
+            if ok:
+                plan.db["written_offer_ids"].append(o["id"])
+            else:
+                o["skip"] = True                   # JR's offer is already ACCEPTED; leave it if refused
+        elif not ok:
+            o["status"] = "REFUSED"
+            o["reason"] = reason
     summary["written_offer_ids"] = sorted(set(plan.db["written_offer_ids"]))
     summary["pending_written"] = sum(1 for p in plan.db["pending"] if p["status"] == "WRITTEN")
     summary["pending_refused"] = sum(1 for p in plan.db["pending"] if p["status"] == "REFUSED")
@@ -2962,7 +2998,39 @@ def record_written(cur, plan, run_id, deps=None):
     for o in db["offers"]:
         if o.get("skip") or not o.get("status"):
             continue
-        cur.execute("UPDATE contract_offers SET status = %s WHERE id = %s", (o["status"], o["id"]))
+        cur.execute("""UPDATE contract_offers
+                       SET status = %s,
+                           utility = COALESCE(%s, utility),
+                           counter = COALESCE(%s::jsonb, counter),
+                           reason = %s
+                       WHERE id = %s""",
+                    (o["status"], o.get("utility"),
+                     json.dumps(o["counter"]) if o.get("counter") is not None else None,
+                     o.get("reason"), o["id"]))
+    sweep = db.get("offer_sweep")
+    resolved = list(db.get("resolved_offer_players") or ())
+    if sweep or resolved:
+        decided = sorted(set((sweep or {}).get("decided") or ()) | set(resolved))
+        sweep_stage = (sweep or {}).get("stage")
+        sweep_wave = (sweep or {}).get("wave")
+        cur.execute("""UPDATE contract_offers o
+                       SET status = 'EXPIRED'
+                       WHERE o.season = %s
+                         AND o.from_user = false
+                         AND o.status = 'OPEN'
+                         AND (
+                             o.player_id = ANY(%s::int[])
+                             OR (%s::smallint IS NOT NULL AND o.stage = %s::text AND o.wave < %s::smallint)
+                             OR EXISTS (
+                                 SELECT 1 FROM contract_offers x
+                                 WHERE x.season = o.season
+                                   AND x.stage = o.stage
+                                   AND x.wave IS NOT DISTINCT FROM o.wave
+                                   AND x.player_id = o.player_id
+                                   AND x.status <> 'OPEN'
+                             )
+                         )""",
+                    (season, decided, sweep_wave, sweep_stage, sweep_wave))
     _record_trades(cur, plan, run_id)
     record_staff_presentation_ids(cur, (db.get("staff") or {}).get("written"))
     _record_mirror(cur, plan, run_id)

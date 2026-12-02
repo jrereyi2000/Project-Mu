@@ -109,19 +109,20 @@ def _fixture(monkeypatch, tmp_path):
 
     def fake_run_week(cur, season, week, dry_run=False, llm=None, log=print, stage=None, **kw):
         """The one thing faked: the search. It stores what `gm_trade_engine.store` stores for an APPROVED CPU deal
-        (stage 1) and records the stage the way the real `run_week` does."""
+        (with `expires_week = OFFSEASON_WEEK`) and records the stage the way the real `run_week` does."""
+        gm_stage = stage or 1
         cur.execute("""INSERT INTO gm_trade_proposals (season, week, trade_window, trigger_kind, origin,
                            expires_week, team_a_id, team_b_id, legality, headline, rationale_a, rationale_b,
                            rationale_source, status, rumor_ok, flags, deal_hash, approved_at)
                        VALUES (%s, %s, 'OFFSEASON', 'NEED', 'ENGINE', %s, %s, %s, '{}', 'F1 deal', 'a', 'b',
                                'TEMPLATE', 'APPROVED', false, %s, %s, now()) RETURNING id""",
                     (season, week, week, teams[0], teams[1],
-                     ["talks:1", "auto_approved", "stage:1"], deal_hash))
+                     ["talks:1", "auto_approved", f"stage:{gm_stage}"], f"{deal_hash}-s{gm_stage}"))
         pid = cur.fetchone()[0]
         cur.execute("""INSERT INTO gm_trade_assets (proposal_id, from_team_id, to_team_id, asset_type, player_id)
                        VALUES (%s, %s, %s, 'PLAYER', %s)""", (pid, teams[0], teams[1], player_id))
-        ge.write_stage(cur, season, stage, 1)          # the real gm_offseason_state write (its `proposals` is a count)
-        calls.append({"stage": stage, "proposal": pid})
+        ge.write_stage(cur, season, gm_stage, 1)       # the real gm_offseason_state write (its `proposals` is a count)
+        calls.append({"stage": gm_stage, "proposal": pid})
         return {"season": season, "week": week, "window": "OFFSEASON", "expired": [],
                 "proposals": [{"id": pid}], "talks": {"agreed": [pid], "stalled": []},
                 "budget": None, "triggers": {}, "rechecked": []}
@@ -166,7 +167,7 @@ def test_an_offseason_start_run_with_an_approved_deal_ends_written(monkeypatch, 
                            (season,)).fetchone()[0] == 1
         # the DB side of the deal ran too: `record_written` executed it in Mu's books
         assert cur.execute("SELECT status FROM gm_trade_proposals WHERE deal_hash = %s",
-                           (deal_hash,)).fetchone()[0] == "EXECUTED"
+                           (f"{deal_hash}-s1",)).fetchone()[0] == "EXECUTED"
         summary = _summary(cur, run_id)
         assert summary["gm_stages"] == [1] and summary["engine_trades_written"] == 1
         assert json.loads(out[-1])["status"] == "WRITTEN"
@@ -196,6 +197,32 @@ def test_a_dry_run_plans_the_gm_stage_and_writes_no_row_of_it(monkeypatch, tmp_p
                            (deal_hash,)).fetchone()[0] == 0
         assert _summary(cur, run_id)["gm_stages"] == [1]         # ... and the plan shows what a write would do
         assert open(save, "rb").read() == b"INPUT SAVE"          # and no save was written
+    finally:
+        conn.rollback()
+        _cleanup(cur, [run_id] if run_id else [], season, week)
+        conn.commit()
+        conn.close()
+
+
+@pytest.mark.skipif(not scratch_dsn(), reason=f"set {DSN_ENV} to a mu_scratch_* database")
+def test_a_free_agency_run_with_stored_expires_week_executes_its_stage3_deal(monkeypatch, tmp_path):
+    """M-3315 F1b: FREE_AGENCY runs at plan.week 26 while stored deals carry expires_week = 24."""
+    conn, cur, deps, snap, save, calls, made, deal_hash, season, week = _fixture(monkeypatch, tmp_path)
+    run_id = None
+    try:
+        out = []
+        run_id = lo.run(cur, snap, save, "FREE_AGENCY", seed="f1b", deps=deps, out=out.append)
+        status, error = cur.execute("SELECT status, error FROM league_office_runs WHERE id = %s",
+                                    (run_id,)).fetchone()
+        assert status == "WRITTEN", (status, error)
+        assert [c["stage"] for c in calls] == [1, 2, 3]
+        s3_pid = cur.execute("SELECT id, status FROM gm_trade_proposals WHERE deal_hash = %s",
+                             (f"{deal_hash}-s3",)).fetchone()
+        assert s3_pid is not None and s3_pid[1] == "EXECUTED"
+        summary = _summary(cur, run_id)
+        assert summary["engine_trades_written"] == 1
+        assert s3_pid[0] not in summary["engine_trades_expired"]
+        assert len(summary["engine_trades_expired"]) == 2   # caught-up stages 1 and 2 expired at stage 3
     finally:
         conn.rollback()
         _cleanup(cur, [run_id] if run_id else [], season, week)

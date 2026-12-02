@@ -6336,11 +6336,13 @@ def sim_season(pilot, save=None, to="regular-season-end", watcher=None, folder=N
                                 loaded=asserted, doing="sim")
         verified, missing = _franchise_verification(asserted, head, disk)
     if disk is _UNREAD:
-        disk = _save_header(_latest_save(save_path, auto_path))
+        # On the load path the tile loads the named save, not a run-ahead autosave (`advance` uses
+        # the same rule; M-3316 LOW-10). Keep `_latest_save` for the in-place path above.
+        disk = _save_header(save_path)
     if head is None:
         head = disk
     if head is None:
-        week = _save_week(_latest_save(save_path, auto_path))
+        week = _save_week(_latest_save(save_path, auto_path) if franchise else save_path)
         if week is None:
             pilot.stop("can't read the week from the hub or the save", Stuck)
         head = {"year": None, "phase": "WEEK", "week": week}

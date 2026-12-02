@@ -74,3 +74,46 @@ def test_the_start_week_comes_from_the_save_when_the_hub_reads_it_low(tmp_path, 
                           folder=tmp_path / "none")
     assert out["status"] == "ok", out
     assert out["start_week"] == 7 and out["weeks_simmed"] == 12, out
+
+
+def test_start_week_ignores_run_ahead_autosave_on_load_path(tmp_path, notices, monkeypatch):
+    """M-3316 LOW-10 (audit-c1 repro_start_week.py S7): on the load path the tile loads the named save,
+    not a newer autosave ahead of it. Named save WEEK 1 + newer autosave WEEK 7 + hub reads 1..12 then
+    slips '18' and None (truly week 13 after 12 advances) must stop as incomplete."""
+    import os
+    import time
+
+    folder = tmp_path / "saves"
+    folder.mkdir()
+    sp = folder / "CAREER-TUNE-X"
+    ap = folder / "CAREER-TUNE-X-AUTOSAVE"
+    sp.write_bytes(b"named")
+    ap.write_bytes(b"auto")
+    now = time.time()
+    os.utime(sp, (now - 100, now - 100))
+    os.utime(ap, (now, now))
+
+    monkeypatch.setattr(jobs, "_guard_clone_sha", lambda *a, **k: None)
+    fake, _ = fake_madden(week=1)
+    p = make_pilot(tmp_path, fake)
+    heads = [{"year": 2026, "phase": "WEEK", "week": w} for w in range(1, 13)]
+    heads += [{"year": 2026, "phase": "WEEK", "week": 18}, None]
+    popped = []
+
+    def week_now(pilot, allow_unreadable=False):
+        popped.append(1)
+        return heads.pop(0) if heads else None
+
+    monkeypatch.setattr(jobs, "_week_now", week_now)
+    monkeypatch.setattr(
+        jobs, "_save_header",
+        lambda path: (
+            {"year": 2026, "phase": "WEEK", "week": 7 if str(path).endswith("-AUTOSAVE") else 1}
+            if len(popped) <= 1 else None
+        ),
+    )
+    out = jobs.sim_season(p, save="CAREER-TUNE-X", to="regular-season-end", watcher=lambda: False,
+                          folder=folder, preflight=False)
+    assert out["status"] == "stopped", out
+    assert out["start_week"] == 1, out
+    assert "cannot pass week 18" in out["reason"], out["reason"]

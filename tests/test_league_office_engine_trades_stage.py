@@ -88,3 +88,28 @@ def test_stale_reason_never_sees_a_stage_name():
     assert ge.stale_reason(p, 24, "OFFSEASON", 1) is None
     with pytest.raises(TypeError):
         ge.stale_reason(p, 24, "OFFSEASON", "OFFSEASON_START")
+
+
+@pytest.mark.parametrize("stop,stage", STOPS)
+def test_a_stored_deal_from_the_stops_own_stage_with_expires_week_is_planned(stop, stage):
+    """M-3315 F1b: stored offseason deals carry expires_week = OFFSEASON_WEEK (24); stops 2-9 must still plan them."""
+    p = {"id": 1, "trade_window": "OFFSEASON", "status": "APPROVED", "week": ge.OFFSEASON_WEEK,
+         "expires_week": ge.OFFSEASON_WEEK, "flags": ["auto_approved", f"stage:{stage}"], "assets": [], "refusals": 0}
+    records, _ = run_step(stop, [p])
+    assert (records[0]["status"], records[0]["reason"]) == (None, None)
+
+
+def test_a_stored_round_one_draft_day_deal_is_live_at_udfa_and_made_by_cutdown():
+    p = {"id": 3, "trade_window": "DRAFT_DAY", "status": "APPROVED", "week": ge.OFFSEASON_WEEK,
+         "expires_week": ge.OFFSEASON_WEEK, "flags": ["auto_approved", "round:1"], "assets": [], "refusals": 0}
+    records, _ = run_step("UDFA", [dict(p)])
+    assert records[0]["status"] is None
+    records, _ = run_step("CUTDOWN", [dict(p)])
+    assert records[0]["reason"] == "the pick was made"
+
+
+def test_in_season_expiry_with_expires_week_is_unchanged():
+    p = {"id": 2, "trade_window": "IN_SEASON", "status": "APPROVED", "week": 5, "expires_week": 5,
+         "flags": ["auto_approved"], "assets": [], "refusals": 0}
+    records, _ = run_step("REGULAR_WEEK", [p], week=6)
+    assert records[0]["reason"] == "expired after week 5"
