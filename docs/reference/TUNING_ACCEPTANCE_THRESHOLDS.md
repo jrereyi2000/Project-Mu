@@ -285,15 +285,18 @@ in-season (`ticks 1–23`):
   (`team_movement.tiers.shape`; JR 2026-12-02, M-3364 Q2) and `MIN_TIER_MOVERS = 20`. `player_seasons.role` is
   reported as the native second axis when populated, and prints `role axis: unmeasured` when all NULL.
 - **FA-1c · In-season signings per team-game:** players whose `team_id` goes from `NULL` (or absent after the
-  season's first observed tick) to an active-roster spot, plus cross-team practice-squad poaches (another team's
-  PracticeSquad to the signing team's active Roster; verified via `player_contracts` when contract history exists;
-  practice-squad additions, same-team promotions, and game-day elevations excluded per JR 2026-12-02 M-3396 & M-3411)
-  between consecutive `relationship_roster_observations` ticks `1–23` (`1` through `LAST_GAME_TICK`, capturing both
-  Mu-driven and Madden-driven active-roster pickups; JR 2026-12-02, M-3366 Q4, M-3396, M-3411), divided by
-  `2 * completed_games` for simulated seasons with at least 17 observed ticks in `1–23`, starting at tick `≤ 2`,
-  max tick gap `≤ 2`, and ending at tick `≥ 22` when completed games exceed 272 (seasons failing coverage are
-  `NOT MEASURED`). JR approved using Pro-Football-Reference transaction logs as the real-NFL baseline (`M-3338`);
-  because `pro-football-reference.com` blocks automated fetches with a Cloudflare HTTP 403 challenge,
+  season's first observed tick) to an active-roster spot, cross-team practice-squad poaches (another team's
+  PracticeSquad to the signing team's active Roster; verified via `player_contracts` when contract history exists),
+  and within-tick active-roster waiver claims (distinguished from trades via `waiver_claims`, `RELEASED` contract
+  rows, `released_week`, or `league_office_runs` releases while excluding `TRADED` contracts/transactions/proposals;
+  practice-squad additions, same-team promotions, game-day elevations, and trades excluded per JR 2026-12-02 M-3396,
+  M-3411 & M-3429) between consecutive `relationship_roster_observations` ticks `1–23` (`1` through
+  `LAST_GAME_TICK`, capturing both Mu-driven and Madden-driven active-roster pickups; JR 2026-12-02, M-3366 Q4,
+  M-3396, M-3411, M-3429), divided by `2 * completed_games` for simulated seasons with at least 17 observed ticks in
+  `1–23`, starting at tick `≤ 2`, max tick gap `≤ 2`, and ending within 2 ticks of the last played game tick (`≥ 22`
+  for a full postseason, `max(week)` on completed games or inferred from `completed_games` when stopped mid-playoffs;
+  seasons failing coverage are `NOT MEASURED`). JR approved using Pro-Football-Reference transaction logs as the real-NFL
+  baseline (`M-3338`); because `pro-football-reference.com` blocks automated fetches with a Cloudflare HTTP 403 challenge,
   `decision_targets.py` reads locally cached `pfr_transactions_<season>.html`/`.htm`/`.csv` files from
   `data/history/.cache/` or `data/tuning/` (active-roster signings between first game and Super Bowl — `signed`,
   `re-signed`, active-voice waiver claims, and cross-team practice-squad poaches, excluding practice-squad additions,

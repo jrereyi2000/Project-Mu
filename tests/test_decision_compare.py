@@ -2939,6 +2939,36 @@ def test_fa1c_excludes_practice_squad_moves_and_missing_start_or_large_gap_n2():
     assert C._fa1c_unmeasured_reason(playoff_ok) is None
 
 
+def test_fa1c_counts_within_tick_waiver_claims_and_nit_e_mid_playoffs():
+    # M-3429: within-tick waiver claim (obs[5]=True) counts in signings/waiver_claims;
+    # active->active trade (obs[5]=False) stays 0; PS->active poach does not double-count.
+    obs = [
+        (2026, 1, 1, 10, True, False), (2026, 2, 1, 11, True, True),    # waiver claim: +1
+        (2026, 1, 2, 12, True, False), (2026, 2, 2, 13, True, False),   # trade: 0
+        (2026, 1, 3, 14, False, False), (2026, 2, 3, 15, True, True),   # PS poach (counts once as ps_poach)
+        (2026, 1, 4, 16, True, False), (2026, 2, 4, 17, False, True),   # signed to PS after release -> excluded: 0
+    ]
+    res = C.fa_in_season_counts(obs, 2026, completed_games=285)
+    assert res["waiver_claims"] == 1
+    assert res["ps_poaches"] == 1
+    assert res["signings"] == 2
+
+    # M-3420 NIT-E: mid-playoff season observed through its last played game tick is measured
+    wc_obs = [(2027, t, 1, 1, True) for t in range(1, 20)]
+    assert C._fa1c_unmeasured_reason(C.fa_in_season_counts(wc_obs, 2027, 278)) is None
+    div_obs = [(2027, t, 1, 1, True) for t in range(1, 21)]
+    assert C._fa1c_unmeasured_reason(C.fa_in_season_counts(div_obs, 2027, 282)) is None
+    conf_obs = [(2027, t, 1, 1, True) for t in range(1, 22) if t != 20]
+    assert C._fa1c_unmeasured_reason(C.fa_in_season_counts(conf_obs, 2027, 284)) is None
+    # Observation stopping before the played playoff round stays NOT MEASURED
+    wc_short = C.fa_in_season_counts([(2027, t, 1, 1, True) for t in range(1, 18)], 2027, 278)
+    assert C._fa1c_unmeasured_reason(wc_short) == "ends at tick 17 < 18"
+    # Explicit DB last_game_week overrides game-count inference
+    explicit = C.fa_in_season_counts(wc_obs, 2027, 278)
+    explicit["last_game_week"] = 21
+    assert C._fa1c_unmeasured_reason(explicit) == "ends at tick 19 < 20"
+
+
 @pytest.mark.integration
 def test_fa1_reads_offers_and_tick_lt_26_observations_in_postgres():
     """Real Postgres, rolled back: FA-1a/b read status <> 'OPEN' and tick < 26 observations (ignoring tick 26
@@ -3208,5 +3238,129 @@ def test_fa1c_load_contracts_ps_exclusion_and_pro_bowl_tick_22_in_postgres():
             assert res["null_to_team"] == 1
             assert res["absent_to_team"] == 0
             assert res["ps_excluded"] == 1
+        finally:
+            conn.rollback()
+
+
+@pytest.mark.integration
+def test_fa1c_counts_within_tick_waiver_claims_and_excludes_trades_in_postgres():
+    """M-3429 on real Postgres, rolled back: within-tick active->active transitions count when
+    backed by awarded waiver_claims, a RELEASED contract row on the old team, player_seasons.released_week,
+    or a WRITTEN league_office_runs release, while trades (TRADED contract / transaction / proposal) stay 0."""
+    import psycopg
+    dsn = _scratch_dsn()
+    with psycopg.connect(dsn) as conn:
+        cur = conn.cursor()
+        try:
+            teams = []
+            for idx in range(3):
+                cur.execute("INSERT INTO teams (name, abbreviation) VALUES (%s, %s) RETURNING id",
+                            (f"WC Team {idx}", f"W{idx}T"))
+                teams.append(cur.fetchone()[0])
+            t_a, t_b, t_c = teams
+
+            pids = []
+            pgids = []
+            for idx in range(6):
+                pgid = 995000 + idx
+                cur.execute(
+                    "INSERT INTO players (player_name, madden_pgid) VALUES (%s, %s) RETURNING id",
+                    (f"WC Player {idx}", pgid),
+                )
+                pids.append(cur.fetchone()[0])
+                pgids.append(pgid)
+            p_wc, p_rel_c, p_rel_w, p_lor, p_trade, p_rel_then_trade = pids
+
+            caps = {}
+            for wk in (4, 5, 7, 8):
+                cur.execute(
+                    "INSERT INTO captures (folder, mode, season, week, status) "
+                    "VALUES (%s, 'save', 2048, %s, 'loaded') RETURNING id",
+                    (f"fa1c_wc_{wk}", wk),
+                )
+                caps[wk] = cur.fetchone()[0]
+
+            # All 6 players hold active contracts at both tick 4 and tick 5 (and p_rel_then_trade at 7->8).
+            contract_rows = [
+                (p_wc, t_a, 2048, 1, 1, 1000000, 0, 0, 0, False, "SUPERSEDED", "SCAN", caps[4]),
+                (p_wc, t_b, 2048, 1, 1, 1000000, 0, 0, 0, False, "ACTIVE", "SCAN", caps[5]),
+                (p_rel_c, t_a, 2048, 1, 1, 1000000, 0, 0, 0, False, "RELEASED", "SCAN", caps[4]),
+                (p_rel_c, t_b, 2048, 1, 1, 1000000, 0, 0, 0, False, "ACTIVE", "SCAN", caps[5]),
+                (p_rel_w, t_a, 2048, 1, 1, 1000000, 0, 0, 0, False, "SUPERSEDED", "SCAN", caps[4]),
+                (p_rel_w, t_b, 2048, 1, 1, 1000000, 0, 0, 0, False, "ACTIVE", "SCAN", caps[5]),
+                (p_lor, t_a, 2048, 1, 1, 1000000, 0, 0, 0, False, "SUPERSEDED", "SCAN", caps[4]),
+                (p_lor, t_b, 2048, 1, 1, 1000000, 0, 0, 0, False, "ACTIVE", "SCAN", caps[5]),
+                (p_trade, t_a, 2048, 2, 2, 5000000, 500000, 0, 0, False, "TRADED", "SCAN", caps[4]),
+                (p_trade, t_b, 2048, 2, 2, 5000000, 500000, 0, 0, False, "ACTIVE", "SCAN", caps[5]),
+                # Released earlier by t_c (week 2), then later traded t_a -> t_b (week 7->8): trade wins!
+                (p_rel_then_trade, t_c, 2048, 1, 1, 1000000, 0, 0, 0, False, "RELEASED", "SCAN", None),
+                (p_rel_then_trade, t_a, 2048, 2, 2, 4000000, 0, 0, 0, False, "TRADED", "SCAN", caps[7]),
+                (p_rel_then_trade, t_b, 2048, 2, 2, 4000000, 0, 0, 0, False, "ACTIVE", "SCAN", caps[8]),
+            ]
+            for row in contract_rows:
+                cur.execute(
+                    "INSERT INTO player_contracts "
+                    "(player_id, team_id, season, length, years_remaining, total_value, bonus, "
+                    "cut_savings, cut_penalty, no_trade_clause, status, source, capture_id) "
+                    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                    row,
+                )
+
+            cur.execute(
+                "INSERT INTO waiver_claims (season, week, player_id, team_id, priority, awarded) "
+                "VALUES (2048, 5, %s, %s, 1, TRUE)",
+                (p_wc, t_b),
+            )
+            cur.execute(
+                "INSERT INTO player_seasons (player_id, season, team_id, position, released_week) "
+                "VALUES (%s, 2048, %s, 'WR', 4)",
+                (p_rel_w, t_b),
+            )
+            cur.execute(
+                "INSERT INTO league_office_runs (season, week, stage, save_name, status, edits) "
+                "VALUES (2048, 4, 'REGULAR_WEEK', 'CAREER-TEST', 'WRITTEN', %s::jsonb)",
+                (f'{{"release": [{pgids[3]}]}}',),
+            )
+            cur.execute(
+                "INSERT INTO games (season, week, home_team_id, away_team_id, status) "
+                "VALUES (2048, 19, %s, %s, 'COMPLETED')",
+                (t_a, t_b),
+            )
+
+            obs_rows = [
+                (999, 2048, 4, 1, p_wc, t_a, "SAVE"),
+                (999, 2048, 5, 1, p_wc, t_b, "SAVE"),
+                (999, 2048, 4, 1, p_rel_c, t_a, "SAVE"),
+                (999, 2048, 5, 1, p_rel_c, t_b, "SAVE"),
+                (999, 2048, 4, 1, p_rel_w, t_a, "SAVE"),
+                (999, 2048, 5, 1, p_rel_w, t_b, "SAVE"),
+                (999, 2048, 4, 1, p_lor, t_a, "SAVE"),
+                (999, 2048, 5, 1, p_lor, t_b, "SAVE"),
+                (999, 2048, 4, 1, p_trade, t_a, "SAVE"),
+                (999, 2048, 5, 1, p_trade, t_b, "SAVE"),
+                (999, 2048, 4, 1, p_rel_then_trade, t_a, "SAVE"),
+                (999, 2048, 7, 1, p_rel_then_trade, t_a, "SAVE"),
+                (999, 2048, 8, 1, p_rel_then_trade, t_b, "SAVE"),
+            ]
+            for row in obs_rows:
+                cur.execute(
+                    "INSERT INTO relationship_roster_observations "
+                    "(league_id, season, tick, stop, player_id, team_id, source) "
+                    "VALUES (%s, %s, %s, %s, %s, %s, %s)",
+                    row,
+                )
+
+            in_obs = C.read_fa_in_season_observations(cur, [2048])
+            assert C.fa_in_season_counts([r for r in in_obs if r[2] == p_wc], 2048, 10)["waiver_claims"] == 1
+            assert C.fa_in_season_counts([r for r in in_obs if r[2] == p_rel_c], 2048, 10)["waiver_claims"] == 1
+            assert C.fa_in_season_counts([r for r in in_obs if r[2] == p_rel_w], 2048, 10)["waiver_claims"] == 1
+            assert C.fa_in_season_counts([r for r in in_obs if r[2] == p_lor], 2048, 10)["waiver_claims"] == 1
+            assert C.fa_in_season_counts([r for r in in_obs if r[2] == p_trade], 2048, 10)["waiver_claims"] == 0
+            assert C.fa_in_season_counts([r for r in in_obs if r[2] == p_rel_then_trade], 2048, 10)["waiver_claims"] == 0
+
+            res = C.fa_in_season_counts(in_obs, 2048, completed_games=10)
+            assert res["waiver_claims"] == 4
+            assert res["signings"] == 4
+            assert C.read_fa_last_game_weeks(cur, [2048]) == {2048: 19}
         finally:
             conn.rollback()

@@ -450,3 +450,36 @@ def test_pfr_classifier_m3_m3396_n3_and_season_band_precision_and_cache_dirs(tmp
     monkeypatch.setattr(D, "OUT_DIR", str(tuning_dir))
     found = D.find_cached_pfr_transactions([2024])
     assert found[2024][0].endswith("pfr_transactions_2024.html")
+
+
+def test_pfr_classifier_m3420_low_abd_and_nit_c():
+    # M-3420 LOW-D: passive claims after semicolon/and, with intervening "from <Team>", and "off of waivers" -> 0
+    assert D.is_active_roster_signing("Waived WR Xa Yb; claimed off waivers by the Bears") == 0
+    assert D.is_active_roster_signing("Waived WR Xa Yb and claimed by the Bears") == 0
+    assert D.is_active_roster_signing("WR Xa Yb claimed off waivers from the Detroit Lions by the Chicago Bears") == 0
+    assert D.is_active_roster_signing("WR Xa Yb claimed off of waivers by the Bears") == 0
+    assert D.is_active_roster_signing("Waived WR Xa Yb; claimed by the Bears") == 0
+    assert D.is_active_roster_signing("Claimed WR Xa Yb off waivers from the Bears; claimed TE Ab Cd by the Jets") == 1
+    # Active-voice claims remain 1
+    assert D.is_active_roster_signing("Claimed WR Xa Yb off waivers, originally signed by the Bears") == 1
+    assert D.is_active_roster_signing("Claimed WR Xa Yb off waivers (waived by the Bears)") == 1
+    assert D.is_active_roster_signing("The Lions claimed WR Xa Yb off waivers (waived by the Bears)") == 1
+
+    # M-3420 LOW-A: "of the <Team>" poaches -> 1; plain "from the practice squad" stays 0
+    assert D.is_active_roster_signing("Signed WR Xa Yb off the practice squad of the Bears") == 1
+    assert D.is_active_roster_signing("Signed WR Xa Yb from the practice squad of the Chicago Bears") == 1
+    assert D.is_active_roster_signing("Signed WR Xa Yb off the practice squad of the Bears to the active roster") == 1
+    assert D.is_active_roster_signing("Signed WR Xa Yb from the practice squad") == 0
+
+    # M-3420 LOW-B: same-team "the team's" / "their own" promotions & PS additions -> 0
+    assert D.is_active_roster_signing("Signed WR Xa Yb off the team's practice squad") == 0
+    assert D.is_active_roster_signing("Signed WR Xa Yb to the active roster from the team's practice squad") == 0
+    assert D.is_active_roster_signing("Signed WR Xa Yb off their own practice squad") == 0
+    assert D.is_active_roster_signing("Signed WR Xa Yb to the team's practice squad") == 0
+    assert D.is_active_roster_signing("Signed WR Xa Yb to their own practice squad") == 0
+
+    # M-3420 NIT-C: two-poach clause -> 2; team-named PS addition -> 0
+    assert D.is_active_roster_signing(
+        "Signed WR Ab Cd off the Bears practice squad and TE Ef Gh off the Jets practice squad"
+    ) == 2
+    assert D.is_active_roster_signing("Signed WR Xa Yb to the Bears practice squad") == 0

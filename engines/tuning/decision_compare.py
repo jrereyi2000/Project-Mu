@@ -822,9 +822,10 @@ def fa_in_season_counts(observations, season, completed_games, *, offers=None):
 
     Counts players whose `team_id` transitions from NULL (or absent after the season's first observed tick)
     to an active-roster team (`is_active_roster` is True or unknown `None`; PracticeSquad rows with
-    `is_active_roster=False` are excluded per JR 2026-12-02 M-3396), plus cross-team PracticeSquad-to-active-Roster
-    poaches (`prev_active is False`, `tid != prev_tid`, `is_active is True` per JR M-3411), between consecutive
-    ticks in `[1, 23]`. Same-team PracticeSquad promotions remain excluded.
+    `is_active_roster=False` are excluded per JR 2026-12-02 M-3396), cross-team PracticeSquad-to-active-Roster
+    poaches (`prev_active is False`, `tid != prev_tid`, `is_active is True` per JR M-3411), and within-tick
+    active-roster waiver claims (`obs[5]` is True with `tid != prev_tid`, trades excluded per JR M-3429),
+    between consecutive ticks in `[1, 23]`. Same-team PracticeSquad promotions remain excluded.
     Optional `offers` rows record diagnostic offer counts without entering the numerator.
     """
     by_tick_player = {}
@@ -832,47 +833,45 @@ def fa_in_season_counts(observations, season, completed_games, *, offers=None):
     for obs in observations or ():
         s, tick, pid, tid = obs[:4]
         is_active = obs[4] if len(obs) > 4 else None
+        is_claim = bool(obs[5]) if len(obs) > 5 else False
         if s != season or tick is None or pid is None:
             continue
         t = int(tick)
         if not (FA_IN_SEASON_MIN_TICK <= t <= FA_IN_SEASON_MAX_TICK):
             continue
         ticks_seen.add(t)
-        by_tick_player[(int(pid), t)] = (None if tid is None else int(tid), is_active)
+        by_tick_player[(int(pid), t)] = (None if tid is None else int(tid), is_active, is_claim)
 
     ticks = sorted(ticks_seen)
     ticks_observed = len(ticks)
     max_gap = max((b - a for a, b in zip(ticks, ticks[1:])), default=0)
-    null_to_team = absent_to_team = ps_poaches = ps_excluded = 0
+    null_to_team = absent_to_team = ps_poaches = waiver_claims = ps_excluded = 0
     if ticks_observed >= 2:
         min_tick = ticks[0]
         by_player = {}
         for (pid, t), state in sorted(by_tick_player.items()):
             by_player.setdefault(pid, []).append((t, state))
         for series in by_player.values():
-            first_tick, (prev_tid, prev_active) = series[0]
+            first_tick, (prev_tid, prev_active, _prev_claim) = series[0]
             if first_tick > min_tick and prev_tid is not None:
                 if prev_active is False:
                     ps_excluded += 1
                 else:
                     absent_to_team += 1
-            for _t, (tid, is_active) in series[1:]:
+            for _t, (tid, is_active, is_claim) in series[1:]:
                 if prev_tid is None and tid is not None:
                     if is_active is False:
                         ps_excluded += 1
                     else:
                         null_to_team += 1
-                elif (
-                    prev_tid is not None
-                    and tid is not None
-                    and tid != prev_tid
-                    and prev_active is False
-                    and is_active is True
-                ):
-                    ps_poaches += 1
+                elif prev_tid is not None and tid is not None and tid != prev_tid:
+                    if prev_active is False and is_active is True:
+                        ps_poaches += 1
+                    elif prev_active is not False and is_active is not False and is_claim:
+                        waiver_claims += 1
                 prev_tid, prev_active = tid, is_active
 
-    signings = null_to_team + absent_to_team + ps_poaches
+    signings = null_to_team + absent_to_team + ps_poaches + waiver_claims
     offers_decided = offers_accepted = offers_open_backlog = 0
     seen_offer_signings = set()
     for row in offers or ():
@@ -899,6 +898,7 @@ def fa_in_season_counts(observations, season, completed_games, *, offers=None):
         "null_to_team": null_to_team,
         "absent_to_team": absent_to_team,
         "ps_poaches": ps_poaches,
+        "waiver_claims": waiver_claims,
         "ps_excluded": ps_excluded,
         "ticks_observed": ticks_observed,
         "min_tick": ticks[0] if ticks else None,
@@ -1174,9 +1174,168 @@ def read_fa_prior_teams(cur, seasons):
     return out
 
 
+def _read_fa_waiver_claim_keys(cur, seasons, candidates):
+    """Identify which cross-team active-roster transitions `(s, pid, t0, prev_tid, t1, tid)` are
+    within-tick waiver claims rather than trades, returning `{(season, t1, player_id)}`.
+
+    Trades are excluded via `player_contracts.status = 'TRADED'`, `transactions.type = 'TRADED'`, or
+    `gm_trade_proposals` (`APPROVED`/`EXECUTED`). Non-trade transitions count as waiver claims when the store
+    records an awarded `waiver_claims` row, a `player_contracts.status = 'RELEASED'` row on `prev_tid`,
+    `player_seasons.released_week` in `[t0, t1]`, or a `WRITTEN` `league_office_runs` release in `[t0, t1]`.
+    """
+    if not candidates:
+        return set()
+
+    traded_contracts = {}
+    if table_exists(cur, "player_contracts"):
+        has_cap = table_exists(cur, "captures")
+        if has_cap:
+            sql = """
+                SELECT pc.season, pc.player_id, pc.team_id, c.week
+                  FROM player_contracts pc
+                  LEFT JOIN captures c ON c.id = pc.capture_id
+                 WHERE pc.season = ANY(%s) AND pc.status = 'TRADED'
+                   AND pc.player_id IS NOT NULL AND pc.team_id IS NOT NULL"""
+        else:
+            sql = """
+                SELECT season, player_id, team_id, NULL::smallint
+                  FROM player_contracts
+                 WHERE season = ANY(%s) AND status = 'TRADED'
+                   AND player_id IS NOT NULL AND team_id IS NOT NULL"""
+        for s, pid, tid, wk in _fetch(cur, sql, (seasons,)):
+            traded_contracts.setdefault((int(s), int(pid), int(tid)), []).append(
+                None if wk is None else int(wk)
+            )
+
+    traded_txns = {}
+    if table_exists(cur, "transactions"):
+        for s, wk, pid, ftid, ttid in _fetch(cur, """
+            SELECT season, week, player_id, from_team_id, to_team_id
+              FROM transactions
+             WHERE season = ANY(%s) AND type = 'TRADED'
+               AND player_id IS NOT NULL AND from_team_id IS NOT NULL AND to_team_id IS NOT NULL""", (seasons,)):
+            traded_txns.setdefault((int(s), int(pid), int(ftid), int(ttid)), []).append(
+                None if wk is None else int(wk)
+            )
+
+    traded_proposals = {}
+    if table_exists(cur, "gm_trade_proposals") and table_exists(cur, "gm_trade_assets"):
+        for s, wk, pid in _fetch(cur, """
+            SELECT p.season, p.week, a.player_id
+              FROM gm_trade_proposals p
+              JOIN gm_trade_assets a ON a.proposal_id = p.id
+             WHERE p.season = ANY(%s) AND p.status IN ('APPROVED', 'EXECUTED')
+               AND a.player_id IS NOT NULL""", (seasons,)):
+            traded_proposals.setdefault((int(s), int(pid)), []).append(
+                None if wk is None else int(wk)
+            )
+
+    awarded_claims = {}
+    if table_exists(cur, "waiver_claims"):
+        for s, wk, pid, tid in _fetch(cur, """
+            SELECT season, week, player_id, team_id
+              FROM waiver_claims
+             WHERE season = ANY(%s) AND awarded = TRUE
+               AND player_id IS NOT NULL AND team_id IS NOT NULL""", (seasons,)):
+            awarded_claims.setdefault((int(s), int(pid), int(tid)), []).append(int(wk))
+
+    released_contracts = {}
+    if table_exists(cur, "player_contracts"):
+        has_cap = table_exists(cur, "captures")
+        if has_cap:
+            sql = """
+                SELECT pc.season, pc.player_id, pc.team_id, c.week
+                  FROM player_contracts pc
+                  LEFT JOIN captures c ON c.id = pc.capture_id
+                 WHERE pc.season = ANY(%s) AND pc.status = 'RELEASED'
+                   AND pc.player_id IS NOT NULL AND pc.team_id IS NOT NULL"""
+        else:
+            sql = """
+                SELECT season, player_id, team_id, NULL::smallint
+                  FROM player_contracts
+                 WHERE season = ANY(%s) AND status = 'RELEASED'
+                   AND player_id IS NOT NULL AND team_id IS NOT NULL"""
+        for s, pid, tid, wk in _fetch(cur, sql, (seasons,)):
+            released_contracts.setdefault((int(s), int(pid), int(tid)), []).append(
+                None if wk is None else int(wk)
+            )
+
+    released_weeks = {}
+    if table_exists(cur, "player_seasons") and column_exists(cur, "player_seasons", "released_week"):
+        for s, pid, rw in _fetch(cur, """
+            SELECT season, player_id, released_week
+              FROM player_seasons
+             WHERE season = ANY(%s) AND released_week IS NOT NULL AND player_id IS NOT NULL""", (seasons,)):
+            released_weeks.setdefault((int(s), int(pid)), []).append(int(rw))
+
+    office_releases = {}
+    if (table_exists(cur, "league_office_runs") and table_exists(cur, "players")
+            and column_exists(cur, "players", "madden_pgid")):
+        raw_releases = _fetch(cur, """
+            SELECT season, week, edits->'release'
+              FROM league_office_runs
+             WHERE season = ANY(%s) AND status = 'WRITTEN'
+               AND week IS NOT NULL AND edits ? 'release'""", (seasons,))
+        pgids = set()
+        parsed_rows = []
+        for s, wk, rels in raw_releases:
+            if isinstance(rels, str):
+                try:
+                    rels = json.loads(rels)
+                except ValueError:
+                    rels = []
+            if not isinstance(rels, list):
+                continue
+            row_pgids = []
+            for g in rels:
+                try:
+                    gi = int(g)
+                except (TypeError, ValueError):
+                    continue
+                pgids.add(gi)
+                row_pgids.append(gi)
+            if row_pgids:
+                parsed_rows.append((int(s), int(wk), row_pgids))
+        if pgids:
+            pid_by_pgid = {
+                int(pgid): int(pid)
+                for pid, pgid in _fetch(
+                    cur, "SELECT id, madden_pgid FROM players WHERE madden_pgid = ANY(%s)", (sorted(pgids),)
+                )
+            }
+            for s, wk, row_pgids in parsed_rows:
+                for g in row_pgids:
+                    pid = pid_by_pgid.get(g)
+                    if pid is not None:
+                        office_releases.setdefault((s, pid), []).append(wk)
+
+    claimed_keys = set()
+    for s, pid, t0, prev_tid, t1, tid in candidates:
+        is_trade = (
+            any(w is None or (t0 - FA_IN_SEASON_MAX_GAP <= w <= t1)
+                for w in traded_contracts.get((s, pid, prev_tid), ()))
+            or any(w is None or (t0 <= w <= t1)
+                   for w in traded_txns.get((s, pid, prev_tid, tid), ()))
+            or any(w is None or (t0 <= w <= t1)
+                   for w in traded_proposals.get((s, pid), ()))
+        )
+        if is_trade:
+            continue
+        is_claim = (
+            any(t0 <= w <= t1 for w in awarded_claims.get((s, pid, tid), ()))
+            or any(w is None or w <= t0 for w in released_contracts.get((s, pid, prev_tid), ()))
+            or any(t0 <= rw <= t1 for rw in released_weeks.get((s, pid), ()))
+            or any(t0 <= w <= t1 for w in office_releases.get((s, pid), ()))
+        )
+        if is_claim:
+            claimed_keys.add((s, t1, pid))
+    return claimed_keys
+
+
 def read_fa_in_season_observations(cur, seasons):
-    """[(season, tick, player_id, team_id)] (or 5-tuple with `is_active_roster: bool|None` when `player_contracts`
-    and `captures` exist) for ticks 1–23 (latest stop per season/tick/player)."""
+    """[(season, tick, player_id, team_id)] (or 5/6-tuple with `is_active_roster: bool|None` and
+    `is_waiver_claim: bool` when `player_contracts` / waiver-release history exist) for ticks 1–23
+    (latest stop per season/tick/player)."""
     seasons = sorted(set(seasons))
     if not seasons or not table_exists(cur, "relationship_roster_observations"):
         return []
@@ -1191,58 +1350,90 @@ def read_fa_in_season_observations(cur, seasons):
            AND player_id IS NOT NULL
          ORDER BY season, tick, player_id{stop_ord}""",
                  (seasons, FA_IN_SEASON_MIN_TICK, FA_IN_SEASON_MAX_TICK))
-    if not obs or not (table_exists(cur, "player_contracts") and table_exists(cur, "captures")):
+    if not obs:
         return obs
 
-    caps = _fetch(cur, """
-        SELECT id, season, week
-          FROM captures
-         WHERE season = ANY(%s)
-         ORDER BY season, id""", (seasons,))
-    cap_by_season_tick = {}
-    caps_by_season = {}
-    for cid, s, w in caps:
-        caps_by_season.setdefault(int(s), []).append((int(cid), None if w is None else int(w)))
-    for s, scaps in caps_by_season.items():
-        for cid, w in scaps:
-            if w is not None and FA_IN_SEASON_MIN_TICK <= w <= FA_IN_SEASON_MAX_TICK:
-                cap_by_season_tick[(s, w)] = cid
-        if (s, 22) not in cap_by_season_tick:
-            pre_ids = [cid for cid, w in scaps if w is not None and w <= 21]
-            post_ids = [cid for cid, w in scaps if w is not None and w >= 23]
-            lo_id = max(pre_ids) if pre_ids else None
-            hi_id = min(post_ids) if post_ids else None
-            if lo_id is not None:
-                pro_bowl = [cid for cid, w in scaps
-                            if w is None and cid > lo_id and (hi_id is None or cid < hi_id)]
-                if pro_bowl:
-                    cap_by_season_tick[(s, 22)] = pro_bowl[0]
-
-    needed_caps = sorted(set(cap_by_season_tick.values()))
-    if not needed_caps:
-        return obs
     contracts_by_cap = {}
-    for cid, pid, tid in _fetch(cur, """
-        SELECT capture_id, player_id, team_id
-          FROM player_contracts
-         WHERE capture_id = ANY(%s) AND player_id IS NOT NULL AND team_id IS NOT NULL""",
-                                (needed_caps,)):
-        contracts_by_cap.setdefault(int(cid), set()).add((int(pid), int(tid)))
+    cap_by_season_tick = {}
+    if table_exists(cur, "player_contracts") and table_exists(cur, "captures"):
+        caps = _fetch(cur, """
+            SELECT id, season, week
+              FROM captures
+             WHERE season = ANY(%s)
+             ORDER BY season, id""", (seasons,))
+        caps_by_season = {}
+        for cid, s, w in caps:
+            caps_by_season.setdefault(int(s), []).append((int(cid), None if w is None else int(w)))
+        for s, scaps in caps_by_season.items():
+            for cid, w in scaps:
+                if w is not None and FA_IN_SEASON_MIN_TICK <= w <= FA_IN_SEASON_MAX_TICK:
+                    cap_by_season_tick[(s, w)] = cid
+            if (s, 22) not in cap_by_season_tick:
+                pre_ids = [cid for cid, w in scaps if w is not None and w <= 21]
+                post_ids = [cid for cid, w in scaps if w is not None and w >= 23]
+                lo_id = max(pre_ids) if pre_ids else None
+                hi_id = min(post_ids) if post_ids else None
+                if lo_id is not None:
+                    pro_bowl = [cid for cid, w in scaps
+                                if w is None and cid > lo_id and (hi_id is None or cid < hi_id)]
+                    if pro_bowl:
+                        cap_by_season_tick[(s, 22)] = pro_bowl[0]
+        needed_caps = sorted(set(cap_by_season_tick.values()))
+        if needed_caps:
+            for cid, pid, tid in _fetch(cur, """
+                SELECT capture_id, player_id, team_id
+                  FROM player_contracts
+                 WHERE capture_id = ANY(%s) AND player_id IS NOT NULL AND team_id IS NOT NULL""",
+                                        (needed_caps,)):
+                contracts_by_cap.setdefault(int(cid), set()).add((int(pid), int(tid)))
 
-    if not contracts_by_cap:
-        return obs
-
-    out = []
+    base = []
+    by_season_player = {}
     for s, t, pid, tid in obs:
         si, ti, pi = int(s), int(t), int(pid)
         ti_d = None if tid is None else int(tid)
         cid = cap_by_season_tick.get((si, ti))
-        if ti_d is not None and cid in contracts_by_cap:
+        if contracts_by_cap and ti_d is not None and cid in contracts_by_cap:
             is_active = (pi, ti_d) in contracts_by_cap[cid]
         else:
             is_active = None
-        out.append((si, ti, pi, ti_d, is_active))
-    return out
+        base.append((si, ti, pi, ti_d, is_active))
+        by_season_player.setdefault((si, pi), []).append((ti, ti_d, is_active))
+
+    candidates = []
+    for (si, pi), series in by_season_player.items():
+        if len(series) < 2:
+            continue
+        series.sort(key=lambda r: r[0])
+        for (t0, prev_tid, prev_active), (t1, tid, is_active) in zip(series, series[1:]):
+            if (prev_tid is not None and tid is not None and tid != prev_tid
+                    and prev_active is not False and is_active is not False):
+                candidates.append((si, pi, t0, prev_tid, t1, tid))
+
+    claimed_keys = _read_fa_waiver_claim_keys(cur, seasons, candidates)
+    if not contracts_by_cap and not claimed_keys:
+        return obs
+    return [
+        (si, ti, pi, ti_d, is_active, (si, ti, pi) in claimed_keys)
+        for si, ti, pi, ti_d, is_active in base
+    ]
+
+
+def read_fa_last_game_weeks(cur, seasons):
+    """{season: max_completed_game_week} for `FA-1c` end-of-window checks (NIT-E)."""
+    seasons = sorted(set(seasons))
+    if not seasons or not table_exists(cur, "games"):
+        return {}
+    return {
+        int(s): int(w)
+        for s, w in _fetch(
+            cur,
+            "SELECT season, max(week) FROM games "
+            "WHERE status = 'COMPLETED' AND week IS NOT NULL AND season = ANY(%s) GROUP BY 1",
+            (seasons,),
+        )
+        if w is not None
+    }
 
 
 def read_fa_offers(cur, seasons):
@@ -1339,6 +1530,7 @@ def extract(cur, season, league_current_season=None):
     fa_priors = read_fa_prior_teams(cur, window)
     fa_cohort = read_fa_cohort(cur, window)
     fa_in_obs = read_fa_in_season_observations(cur, window)
+    fa_last_game_weeks = read_fa_last_game_weeks(cur, window)
     fa_acceptance, fa_tiers, fa_in_season = {}, [], {}
     for s in window:
         fa_acceptance[s] = fa_acceptance_counts(fa_offers, fa_priors.get(s) or {}, s)
@@ -1349,6 +1541,8 @@ def extract(cur, season, league_current_season=None):
             fa_in_obs, s, (facts.get(s) or {}).get("completed_games", 0), offers=fa_offers,
         )
         entry.update(facts.get(s) or {})
+        if s in fa_last_game_weeks:
+            entry["last_game_week"] = fa_last_game_weeks[s]
         fa_in_season[s] = entry
 
     return {
@@ -1530,8 +1724,23 @@ def _fa1c_unmeasured_reason(entry):
         return f"max tick gap {max_gap} > {FA_IN_SEASON_MAX_GAP}"
     max_t = entry.get("max_tick")
     games = int(entry.get("completed_games") or 0)
-    if games > REGULAR_SEASON_GAMES and max_t is not None and int(max_t) < FA_IN_SEASON_MIN_END_TICK:
-        return f"ends at tick {max_t} < {FA_IN_SEASON_MIN_END_TICK}"
+    last_game_week = entry.get("last_game_week")
+    if last_game_week is not None:
+        last_played_tick = int(last_game_week)
+    elif games > 284:
+        last_played_tick = FA_IN_SEASON_MAX_TICK
+    elif games > 282:
+        last_played_tick = 21
+    elif games > 278:
+        last_played_tick = 20
+    elif games > REGULAR_SEASON_GAMES:
+        last_played_tick = 19
+    else:
+        last_played_tick = None
+    if last_played_tick is not None and last_played_tick > REGULAR_WEEKS and max_t is not None:
+        min_end = last_played_tick - FA_IN_SEASON_MAX_GAP + 1
+        if int(max_t) < min_end:
+            return f"ends at tick {max_t} < {min_end}"
     return None
 
 
@@ -2265,10 +2474,11 @@ def format_report(report):
                         )
         if fa_in_s:
             lines += ["", "### FA-1c In-season signings per team-game", "",
-                      "Counts players whose `team_id` goes from NULL or absent to an active Roster spot, plus "
-                      "cross-team PracticeSquad-to-active-Roster poaches (PracticeSquad additions, same-team "
-                      "promotions, and game-day elevations excluded) between consecutive "
-                      f"`relationship_roster_observations` ticks {FA_IN_SEASON_MIN_TICK}–{FA_IN_SEASON_MAX_TICK} "
+                      "Counts players whose `team_id` goes from NULL or absent to an active Roster spot, "
+                      "cross-team PracticeSquad-to-active-Roster poaches, and within-tick active-roster waiver "
+                      "claims (PracticeSquad additions, same-team promotions, game-day elevations, and trades "
+                      "excluded) between consecutive `relationship_roster_observations` ticks "
+                      f"{FA_IN_SEASON_MIN_TICK}–{FA_IN_SEASON_MAX_TICK} "
                       "(both Mu-driven and Madden-driven active-roster pickups).", "",
                       "| season | signings | obs ticks | completed games | team-games | per team-game |",
                       "|---|---:|---:|---:|---:|---:|"]

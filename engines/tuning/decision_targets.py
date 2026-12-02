@@ -408,16 +408,19 @@ def trade_counts(trade_rows, seasons, windows=None):
 # ---------------------------------------------------------------- in-season signings (FA-1c, PFR offline cache)
 
 PFR_SIGNING_RE = re.compile(r"\b(?:(?:re-)?signed|claimed)\b", re.IGNORECASE)
+_PFR_PS_DET = r"(?:the\s+team's\s+|their\s+own\s+|their\s+|own\s+|the\s+|a\s+)"
+_PFR_PS_TEAM_TO = r"(?:the\s+(?:(?-i:[A-Z])[A-Za-z'.-]*\s+|\d+ers\s+){1,3})"
 PFR_PRACTICE_SQUAD_RE = re.compile(
-    r"\bto\s+(?:the\s+|their\s+|a\s+)?practice\s+squad\b"
-    r"|\b(?:from|off)\s+(?:the\s+|their\s+|own\s+)?practice\s+squad\b",
+    rf"\bto\s+(?:{_PFR_PS_DET}|{_PFR_PS_TEAM_TO})?practice\s+squad\b"
+    rf"|\b(?:from|off)(?:\s+of)?\s+{_PFR_PS_DET}?practice\s+squad\b"
+    r"(?!\s+of\s+(?:the\s+)?(?-i:[A-Z0-9]))",
     re.IGNORECASE,
 )
 PFR_FUTURE_RE = re.compile(r"\breserve/futures?\b|\bfutures?\s+(?:contract|deal)s?\b", re.IGNORECASE)
 PFR_EXCLUDE_RE = re.compile(r"\bextensions?\b|restructur", re.IGNORECASE)
 PFR_CLAIMED_PASSIVE_RE = re.compile(
     r"(?i:\b(?:was|were)\s+claimed\b)"
-    r"|(?!^)\b(?i:claimed)\b(?:\s+(?i:(?:off|via)\s+waivers))?\s+(?i:by\s+(?:the\s+)?)[A-Z0-9]"
+    r"|\b(?i:claimed)\b[^(,;]*?\bby\s+(?:(?i:the)\s+)?[A-Z0-9]"
 )
 PFR_CLAUSE_SPLIT_RE = re.compile(
     r";\s*|\s+and\s+(?=(?:re-)?signed\b|waived\b|released\b|placed\b|activated\b|claimed\b|traded\b|promoted\b|elevated\b|designated\b|cut\b)",
@@ -500,6 +503,18 @@ def _count_players_in_span(span):
 
 def _count_clause_players(clause):
     """Count distinct players named in a single PFR signing/claim clause."""
+    matches = list(PFR_SIGNING_RE.finditer(clause))
+    if matches:
+        span = clause[matches[-1].end():].strip(" ,.;:")
+        segments = [seg.strip(" ,.;:") for seg in _PFR_SEGMENT_SPLIT_RE.split(span) if seg.strip(" ,.;:")]
+        if len(segments) >= 2 and sum(1 for seg in segments if _PFR_TRAILING_PHRASE_RE.search(seg)) >= 2:
+            total = 0
+            for seg in segments:
+                head = _PFR_TRAILING_PHRASE_RE.sub("", seg).strip(" ,.;:")
+                if head:
+                    total += _count_players_in_span(head)
+            if total > 0:
+                return total
     stripped = _PFR_TRAILING_PHRASE_RE.sub("", clause).strip(" ,.;:")
     matches = list(PFR_SIGNING_RE.finditer(stripped))
     if not matches:
