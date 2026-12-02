@@ -215,8 +215,9 @@ the shape underneath it. **The A5 verdict above is unchanged and the tiers are n
   through 2025. Coverage: the ranked cohort is the 75–83% of eligible players who have a draft row; the rest
   are reported as an `unrated` class and never forced into the bottom third.
 - **Mu quality:** the mean of the two seasons' `player_seasons.overall_rating`, over the drafted eligible
-  players (`players.draft_round` 1–7) so the cohort matches the real side; `player_seasons.role`
-  (starter / rotation / reserve) is Mu's second, native axis.
+  players (`players.draft_round` 1–7) so the cohort matches the real side; `player_seasons.role` (whatever
+  role strings the save carries — starter / rotation / reserve in the current saves) is Mu's second,
+  native axis.
 - **Comparison rule:** compare each tier's **share of the movers**, not its per-tier rate. Mu's report prints
   its own OVR ranges beside the real side's wAV floors (top third wAV ≥ 42, middle ≥ 22, bench ≥ 0 at the
   median pair), so a reader sees both scales and that a wAV-built tier is not a Madden OVR.
