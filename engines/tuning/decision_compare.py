@@ -56,6 +56,13 @@ Mu-side sources, per gate:
                            that many rookies, because then every bound pick must have entered; else the
                            split is unknown and both halves are None), and the roster bound
                            (signed-or-played slots / entrants) that sets what A1's population can produce.
+  FA-1 free agency         three rows (FREE_AGENCY_RESOLUTION_DIAGNOSIS.md §5): FA-1a cross-team acceptance
+                           (`contract_offers` ACCEPTED among `status <> 'OPEN'` joined to prior teams at
+                           `relationship_roster_observations` `tick < 26`), FA-1b signings by OVR third
+                           (`movement_tier_table`, drafted cohort at `tick < 26`, role axis unmeasured when
+                           `player_seasons.role` is NULL), FA-1c in-season signings per team-game
+                           (`stage IN ('REGULAR_WEEK','PLAYOFF_WEEK')` divided by `2 * completed_games`;
+                           `REPORT ONLY` until cached PFR transaction logs exist in `decision_targets`).
 
 Per-season count gates (A3 between seasons, A4 in-season trades, A5 team movement) are scored on a season's
 three consecutive-season mean, with each of those seasons also inside its band (TUNING_ACCEPTANCE_THRESHOLDS.md
@@ -95,6 +102,9 @@ LONG_MEDIAN_GROUPS = ("QB", "K", "P")
 STARTED_SEASON_WEEKS = 8                  # §7 decision 12: a started season is 8+ games started at his position
 STARTED_SOURCES = ("JR", "MU_COACH", "MADDEN")   # per slot JR > MU_COACH > MADDEN; MADDEN is the fallback
 UNSIGNED_SEASONS_END_CAREER = 2           # §7 decision 11: two consecutive seasons with no signed-or-played row end it
+FA_STAGES = ("FREE_AGENCY", "COMBINE")
+FA_IN_SEASON_STAGES = ("REGULAR_WEEK", "PLAYOFF_WEEK")
+FA_PRIOR_TICK = 26                        # tick < 26 is the last roster observation before FREE_AGENCY (tick 26)
 
 # Madden 27 positions -> decision_targets' position groups (D.group_of handles the nflverse spellings)
 MU_GROUPS = {
@@ -686,6 +696,140 @@ def movement_tier_shape(rows):
     return table
 
 
+_MISSING = object()
+
+
+def fa_acceptance_counts(offers, prior_teams, season, *, obs_present=None):
+    """FA-1a cross-team acceptance in `season` from decided `contract_offers` (`status <> 'OPEN'`).
+
+    offers: [(id, season, stage, wave, kind, player_id, team_id, status, from_user)].
+    prior_teams: {player_id: team_id|None} from relationship_roster_observations at tick < 26.
+    Only decided FREE_AGENT offers in FREE_AGENCY / COMBINE are counted; OPEN rows are counted
+    separately as `open_backlog` and never enter any denominator.
+    """
+    prior = prior_teams or {}
+    obs_count = len(prior)
+    has_obs = bool(obs_count) if obs_present is None else bool(obs_present)
+    by_status = {}
+    decided = accepted = open_backlog = 0
+    cross_team = same_team = had_no_team = no_obs = 0
+    for _oid, s, stage, _wave, kind, pid, tid, status, _from_user in offers:
+        if s != season or stage not in FA_STAGES or kind != "FREE_AGENT":
+            continue
+        if status == "OPEN":
+            open_backlog += 1
+            continue
+        decided += 1
+        by_status[status] = by_status.get(status, 0) + 1
+        if status != "ACCEPTED":
+            continue
+        accepted += 1
+        if not has_obs:
+            no_obs += 1
+            continue
+        prev = prior.get(pid, _MISSING)
+        if prev is _MISSING:
+            no_obs += 1
+        elif prev is None:
+            had_no_team += 1
+        elif prev == tid:
+            same_team += 1
+        else:
+            cross_team += 1
+    with_prior = cross_team + same_team
+    return {
+        "season": season,
+        "decided": decided,
+        "accepted": accepted,
+        "cross_team": cross_team,
+        "same_team": same_team,
+        "had_no_team": had_no_team,
+        "no_obs": no_obs,
+        "open_backlog": open_backlog,
+        "obs_count": obs_count,
+        "by_status": by_status,
+        "cross_team_share": (round(cross_team / accepted, 4) if accepted and has_obs else None),
+        "prior_team_cross_share": (round(cross_team / with_prior, 4) if with_prior and has_obs else None),
+    }
+
+
+def fa_tier_shape(cohort_rows, offers, prior_teams, season):
+    """FA-1b signings by quality tier for `season`, matching A5's `movement_tier_table` shape.
+
+    cohort_rows: [(player_id, season, overall_rating|None, role|None, draft_round|None)].
+    Returns None when `prior_teams` is empty (cannot resolve prior teams) or no cohort rows exist.
+    A player counts as a mover when he has a decided (`status <> 'OPEN'`) ACCEPTED FREE_AGENT offer in
+    FREE_AGENCY / COMBINE whose team differs from his tick < 26 team (including signing out of free agency).
+    """
+    prior = prior_teams or {}
+    if not prior:
+        return None
+    moved_pids = set()
+    for _oid, s, stage, _wave, kind, pid, tid, status, _from_user in offers:
+        if s != season or stage not in FA_STAGES or kind != "FREE_AGENT":
+            continue
+        if status == "OPEN" or status != "ACCEPTED" or pid is None:
+            continue
+        if pid not in prior or prior[pid] != tid:
+            moved_pids.add(pid)
+    eligible, quality, roles = {}, {}, {}
+    for pid, s, ovr, role, draft_round in cohort_rows:
+        if s != season or pid is None:
+            continue
+        eligible[pid] = pid in moved_pids
+        roles[pid] = role if role else "unrecorded"
+        try:
+            dr = int(draft_round) if draft_round is not None else None
+        except (TypeError, ValueError):
+            dr = None
+        drafted = dr is not None and 1 <= dr <= 7
+        quality[pid] = float(ovr) if (drafted and ovr is not None) else None
+    if not eligible:
+        return None
+    table = D.movement_tier_table(eligible, quality)
+    moved = sum(1 for v in eligible.values() if v)
+    table.update({
+        "season": season,
+        "pair": str(season),
+        "eligible": len(eligible),
+        "moved": moved,
+        "rate": round(moved / len(eligible), 4) if eligible else None,
+        "quality": "player_seasons.overall_rating (drafted cohort at free agency, tick < 26)",
+        "roles": D.movement_strata(eligible, roles),
+    })
+    return table
+
+
+def fa_in_season_counts(offers, season, completed_games):
+    """FA-1c in-season signings per team-game for `season` (`status <> 'OPEN'`)."""
+    decided = signings = open_backlog = 0
+    by_status, by_stage = {}, {}
+    for _oid, s, stage, _wave, _kind, _pid, _tid, status, _from_user in offers:
+        if s != season or stage not in FA_IN_SEASON_STAGES:
+            continue
+        if status == "OPEN":
+            open_backlog += 1
+            continue
+        decided += 1
+        by_status[status] = by_status.get(status, 0) + 1
+        if status == "ACCEPTED":
+            signings += 1
+            by_stage[stage] = by_stage.get(stage, 0) + 1
+    games = int(completed_games or 0)
+    team_games = 2 * games
+    return {
+        "season": season,
+        "decided": decided,
+        "signings": signings,
+        "open_backlog": open_backlog,
+        "by_status": by_status,
+        "by_stage": by_stage,
+        "completed_games": games,
+        "team_games": team_games,
+        "per_team_game": round(signings / team_games, 4) if team_games > 0 else None,
+    }
+
+
 def read_started_seasons(cur, season):
     """{player_id: set(seasons)} for seasons the player started at his own position (8+ games, chart in force).
 
@@ -927,6 +1071,66 @@ def read_retirement_rows(cur, season):
                   (season, season - UNSIGNED_SEASONS_END_CAREER))
 
 
+def read_fa_prior_teams(cur, seasons):
+    """{season: {player_id: team_id|None}} from the last observation before tick 26 in each season."""
+    seasons = sorted(set(seasons))
+    out = {s: {} for s in seasons}
+    if not seasons or not table_exists(cur, "relationship_roster_observations"):
+        return out
+    has_stop = column_exists(cur, "relationship_roster_observations", "stop")
+    stop_ord = ", stop DESC" if has_stop else ""
+    rows = _fetch(cur, f"""
+        SELECT DISTINCT ON (season, player_id) season, player_id, team_id
+          FROM relationship_roster_observations
+         WHERE season = ANY(%s) AND tick < %s AND player_id IS NOT NULL
+         ORDER BY season, player_id, tick DESC{stop_ord}""",
+                  (seasons, FA_PRIOR_TICK))
+    for s, pid, tid in rows:
+        out.setdefault(int(s), {})[int(pid)] = None if tid is None else int(tid)
+    return out
+
+
+def read_fa_offers(cur, seasons):
+    """[(id, season, stage, wave, kind, player_id, team_id, status, from_user)] for the seasons given."""
+    seasons = sorted(set(seasons))
+    if not seasons or not table_exists(cur, "contract_offers"):
+        return []
+    return _fetch(cur, """
+        SELECT id, season, stage, wave, kind, player_id, team_id, status, from_user
+          FROM contract_offers
+         WHERE season = ANY(%s)
+         ORDER BY season, id""", (seasons,))
+
+
+def read_fa_cohort(cur, seasons):
+    """[(player_id, season, overall_rating, role, draft_round)] for each season's tick < 26 FA cohort."""
+    seasons = sorted(set(seasons))
+    if not seasons or not table_exists(cur, "relationship_roster_observations"):
+        return []
+    has_offers = table_exists(cur, "contract_offers")
+    has_round = column_exists(cur, "players", "draft_round")
+    round_sql = "pl.draft_round" if has_round else "NULL"
+    join_pl = "LEFT JOIN players pl ON pl.id = op.player_id" if has_round else ""
+    offers_union = ("""
+        UNION
+        SELECT DISTINCT player_id, season
+          FROM contract_offers
+         WHERE season = ANY(%s) AND status <> 'OPEN'
+           AND stage IN ('FREE_AGENCY', 'COMBINE') AND kind = 'FREE_AGENT'
+           AND player_id IS NOT NULL""" if has_offers else "")
+    params = (seasons, FA_PRIOR_TICK, seasons) if has_offers else (seasons, FA_PRIOR_TICK)
+    return _fetch(cur, f"""
+        WITH obs_players AS (
+            SELECT DISTINCT player_id, season
+              FROM relationship_roster_observations
+             WHERE season = ANY(%s) AND tick < %s AND player_id IS NOT NULL{offers_union}
+        )
+        SELECT op.player_id, op.season, ps.overall_rating, ps.role, {round_sql}
+          FROM obs_players op
+          LEFT JOIN player_seasons ps ON ps.player_id = op.player_id AND ps.season = op.season
+          {join_pl}""", params)
+
+
 def extract(cur, season, league_current_season=None):
     """Every gate's observed value for `season`, as a plain JSON-able dict. Nothing is written.
 
@@ -975,6 +1179,19 @@ def extract(cur, season, league_current_season=None):
             movement_tiers.append(shape)
     movement = movement_pairs[-1] if movement_pairs else None
 
+    fa_offers = read_fa_offers(cur, window)
+    fa_priors = read_fa_prior_teams(cur, window)
+    fa_cohort = read_fa_cohort(cur, window)
+    fa_acceptance, fa_tiers, fa_in_season = {}, [], {}
+    for s in window:
+        fa_acceptance[s] = fa_acceptance_counts(fa_offers, fa_priors.get(s) or {}, s)
+        tier_tbl = fa_tier_shape(fa_cohort, fa_offers, fa_priors.get(s) or {}, s)
+        if tier_tbl and fa_acceptance[s]["decided"] > 0:
+            fa_tiers.append(tier_tbl)
+        entry = fa_in_season_counts(fa_offers, s, (facts.get(s) or {}).get("completed_games", 0))
+        entry.update(facts.get(s) or {})
+        fa_in_season[s] = entry
+
     return {
         "season": season,
         "meta": {
@@ -991,6 +1208,11 @@ def extract(cur, season, league_current_season=None):
         "movement_pairs": movement_pairs,
         "team_movement_tiers": movement_tiers[-1] if movement_tiers else None,
         "movement_tiers": movement_tiers,
+        "fa_resolution": {
+            "acceptance": fa_acceptance,
+            "tiers": fa_tiers,
+            "in_season": fa_in_season,
+        },
         "draft_by_round": draft_outcomes(draft_rows, started, season),
         "rookie_usage": rookie_usage([r for r in draft_rows if r[1] <= season]),
         "player_inflow": read_player_inflow(cur, [season]),
@@ -1134,6 +1356,82 @@ def _three_season_gate(code, title, series, per_band, mean_band, target, *,
     if note:
         detail = f"{detail}; {note}" if detail else note
     return Gate(code, title, _series_observed(series, fmt), target, verdict, detail)
+
+
+def _build_tier_shape_rows(tables, real_shape, min_cohort=MIN_MOVEMENT_PLAYERS):
+    """Build per-pair/per-season tier shape comparison rows against `real_shape`."""
+    real_top_median = ((real_shape.get("top") or {}).get("median"))
+    shape_pairs, mu_tables = [], []
+    for table in tables or ():
+        if not (table.get("eligible") or 0):
+            continue
+        pair = table.get("pair") or (
+            str(table["season"]) if "season" in table
+            else D.pair_key(table.get("from_season"), table.get("to_season"))
+        )
+        ranked_row = table.get("ranked") or {}
+        ranked_eligible = ranked_row.get("eligible") or 0
+        ranked_moved = ranked_row.get("moved") or 0
+        total_moved = table.get("moved") or 0
+        row = {
+            "pair": pair,
+            "mu": table,
+            "small_cohort": (table.get("eligible") or 0) < min_cohort,
+            "ranked_eligible": ranked_eligible,
+            "ranked_moved": ranked_moved,
+            "small_movers": 0 < ranked_moved < MIN_TIER_MOVERS,
+            "tiers": [],
+        }
+        for tier in table.get("tiers") or []:
+            band = real_shape.get(tier["label"]) or {}
+            share = tier.get("share_of_movers")
+            median = band.get("median")
+            row["tiers"].append({
+                "label": tier["label"],
+                "mu_eligible": tier.get("eligible"),
+                "mu_moved": tier.get("moved"),
+                "mu_rate": tier.get("rate"),
+                "mu_share": share,
+                "real_band": [band.get("lo"), band.get("hi")],
+                "real_median": median,
+                "delta": (share - median) if None not in (share, median) else None,
+            })
+        top = next((t for t in row["tiers"] if t["label"] == "top"), {})
+        can_rank = bool(row["tiers"]) and real_top_median is not None
+        row["reading"] = _shape_reading(
+            top.get("delta"),
+            ranked_moved=(ranked_moved if can_rank else None),
+            total_moved=total_moved,
+        )
+        shape_pairs.append(row)
+        mu_tables.append(table)
+    return shape_pairs, mu_tables
+
+
+def _tier_shape_gate(code, title, shape_pairs, real_top_median, empty_detail, target, *,
+                     extra_detail="", unit="pair(s)"):
+    """Format a REPORT_ONLY tier-shape Gate from `_build_tier_shape_rows` output."""
+    if not shape_pairs:
+        detail = empty_detail + (f"; {extra_detail}" if extra_detail else "")
+        return Gate(code, title, "—", target, REPORT_ONLY, detail)
+    rankable = [row for row in shape_pairs if row["tiers"] and row["tiers"][0]["delta"] is not None]
+    readable = [row for row in rankable if not row["small_movers"]]
+    unrankable = [row for row in shape_pairs if not (row["tiers"] and real_top_median is not None)]
+    if readable and real_top_median is not None:
+        mean_top = sum(row["tiers"][0]["mu_share"] for row in readable) / len(readable)
+        observed_text = (f"top third {mean_top:.0%} of ranked movers vs the real median "
+                         f"{real_top_median:.0%} over {len(readable)} {unit}")
+    elif rankable:
+        observed_text = ("— (too few ranked movers: "
+                         + ", ".join(f"{r['pair']} n={r['ranked_moved']}" for r in rankable) + ")")
+    elif any(r["tiers"] and real_top_median is not None and r["ranked_moved"] == 0 for r in shape_pairs):
+        observed_text = "— (0 ranked movers)"
+    else:
+        observed_text = "— (no pair ranked on both sides)"
+    detail = ("; ".join(f"{row['pair']} {row['reading']}" for row in shape_pairs)
+              + (f"; {len(unrankable)} {unit} not rankable on one side" if unrankable else "")
+              + (f"; {extra_detail}" if extra_detail else ""))
+    return Gate(code, title, observed_text, target, REPORT_ONLY, detail)
 
 
 def compare_decisions(observed, targets):
@@ -1330,67 +1628,109 @@ def compare_decisions(observed, targets):
             if tier.get("quality_lo") is not None:
                 real_cuts.setdefault(tier["label"], []).append(tier["quality_lo"])
     real_cuts = {label: D.band(vals).get("median") for label, vals in real_cuts.items()}
-    shape_pairs, mu_tables = [], []
-    for table in observed.get("movement_tiers") or []:
-        if not (table.get("eligible") or 0):
-            continue
-        pair = table.get("pair") or D.pair_key(table.get("from_season"), table.get("to_season"))
-        ranked_row = table.get("ranked") or {}
-        ranked_eligible = ranked_row.get("eligible") or 0
-        ranked_moved = ranked_row.get("moved") or 0
-        total_moved = table.get("moved") or 0
-        row = {"pair": pair, "mu": table,
-               "small_cohort": (table.get("eligible") or 0) < MIN_MOVEMENT_PLAYERS,
-               "ranked_eligible": ranked_eligible, "ranked_moved": ranked_moved,
-               "small_movers": 0 < ranked_moved < MIN_TIER_MOVERS, "tiers": []}
-        for tier in table.get("tiers") or []:
-            band = real_shape.get(tier["label"]) or {}
-            share = tier.get("share_of_movers")
-            median = band.get("median")
-            row["tiers"].append({
-                "label": tier["label"], "mu_eligible": tier.get("eligible"),
-                "mu_moved": tier.get("moved"), "mu_rate": tier.get("rate"), "mu_share": share,
-                "real_band": [band.get("lo"), band.get("hi")], "real_median": median,
-                "delta": (share - median) if None not in (share, median) else None,
-            })
-        top = next((t for t in row["tiers"] if t["label"] == "top"), {})
-        can_rank = bool(row["tiers"]) and real_top_median is not None
-        row["reading"] = _shape_reading(
-            top.get("delta"),
-            ranked_moved=(ranked_moved if can_rank else None),
-            total_moved=total_moved,
-        )
-        shape_pairs.append(row)
-        mu_tables.append(table)
+    shape_pairs, mu_tables = _build_tier_shape_rows(observed.get("movement_tiers") or [], real_shape)
+    empty_shape_detail = (
+        "this report predates the tier rows: it holds no movement_tiers, so the movers cannot be "
+        "split by quality — rerun decision_compare against the database to measure them"
+        if "movement_tiers" not in observed else
+        "no consecutive simulated seasons with players rated in both (player_seasons.overall_rating "
+        "and players.draft_round), so the movers cannot be split by quality"
+    )
+    gates.append(_tier_shape_gate(
+        "A5.shape", "Established players changing teams, by quality tier (report only)",
+        shape_pairs, real_top_median, empty_shape_detail,
+        "the real side's share of ranked movers in each tier ±10 points",
+    ))
 
-    if not shape_pairs:
-        detail = ("this report predates the tier rows: it holds no movement_tiers, so the movers cannot be "
-                  "split by quality — rerun decision_compare against the database to measure them"
-                  if "movement_tiers" not in observed else
-                  "no consecutive simulated seasons with players rated in both (player_seasons.overall_rating "
-                  "and players.draft_round), so the movers cannot be split by quality")
-        gates.append(Gate("A5.shape", "Established players changing teams, by quality tier (report only)", "—",
-                          "the real side's share of ranked movers in each tier ±10 points", REPORT_ONLY, detail))
+    # FA-1 free-agency resolution (FREE_AGENCY_RESOLUTION_DIAGNOSIS.md §5, M-3349)
+    fa_obs = observed.get("fa_resolution") or {}
+    fa_acc_by_s = fa_obs.get("acceptance") or {}
+    fa_acc_measured = [(s, e) for s, e in sorted(fa_acc_by_s.items())
+                       if e.get("decided", 0) > 0 and e.get("obs_count", 0) > 0 and e.get("accepted", 0) > 0]
+    total_decided = sum(e.get("decided", 0) for e in fa_acc_by_s.values())
+    total_acc = sum(e.get("accepted", 0) for e in fa_acc_by_s.values())
+    total_cross = sum(e.get("cross_team", 0) for e in fa_acc_by_s.values())
+    total_same = sum(e.get("same_team", 0) for e in fa_acc_by_s.values())
+    total_no_team = sum(e.get("had_no_team", 0) for e in fa_acc_by_s.values())
+    total_no_obs = sum(e.get("no_obs", 0) for e in fa_acc_by_s.values())
+    total_open_fa = sum(e.get("open_backlog", 0) for e in fa_acc_by_s.values())
+    total_obs_rows = sum(e.get("obs_count", 0) for e in fa_acc_by_s.values())
+    pooled_cross_share = round(total_cross / total_acc, 4) if (total_acc and total_obs_rows) else None
+    pooled_prior_share = (round(total_cross / (total_cross + total_same), 4)
+                          if (total_cross + total_same) and total_obs_rows else None)
+    if fa_acc_measured:
+        m_cross = sum(e["cross_team"] for _, e in fa_acc_measured)
+        m_acc = sum(e["accepted"] for _, e in fa_acc_measured)
+        m_share = m_cross / m_acc
+        per_s = ", ".join(f"{s} {e['cross_team_share']:.1%}" for s, e in fa_acc_measured)
+        fa1a_obs = f"{m_share:.1%} ({m_cross}/{m_acc}; {per_s})"
+        fa1a_detail = (f"same team {total_same}, had no prior team {total_no_team}, "
+                       f"{total_decided} decided offers")
+        if total_open_fa:
+            fa1a_detail += f"; {total_open_fa} OPEN backlog excluded"
+    elif total_decided > 0 and total_obs_rows == 0:
+        fa1a_obs = "—"
+        fa1a_detail = "no relationship_roster_observations at tick < 26 to resolve prior teams"
     else:
-        rankable = [row for row in shape_pairs if row["tiers"] and row["tiers"][0]["delta"] is not None]
-        readable = [row for row in rankable if not row["small_movers"]]
-        unrankable = [row for row in shape_pairs if not (row["tiers"] and real_top_median is not None)]
-        if readable and real_top_median is not None:
-            mean_top = sum(row["tiers"][0]["mu_share"] for row in readable) / len(readable)
-            observed_text = (f"top third {mean_top:.0%} of ranked movers vs the real median "
-                             f"{real_top_median:.0%} over {len(readable)} pair(s)")
-        elif rankable:
-            observed_text = ("— (too few ranked movers: "
-                             + ", ".join(f"{r['pair']} n={r['ranked_moved']}" for r in rankable) + ")")
-        elif any(r["tiers"] and real_top_median is not None and r["ranked_moved"] == 0 for r in shape_pairs):
-            observed_text = "— (0 ranked movers)"
-        else:
-            observed_text = "— (no pair ranked on both sides)"
-        detail = ("; ".join(f"{row['pair']} {row['reading']}" for row in shape_pairs)
-                  + (f"; {len(unrankable)} pair(s) not rankable on one side" if unrankable else ""))
-        gates.append(Gate("A5.shape", "Established players changing teams, by quality tier (report only)",
-                          observed_text, "the real side's share of ranked movers in each tier ±10 points",
-                          REPORT_ONLY, detail))
+        fa1a_obs = "—"
+        fa1a_detail = ("no decided free-agency offers (status <> 'OPEN') in window"
+                       + (f"; {total_open_fa} OPEN backlog excluded" if total_open_fa else ""))
+    gates.append(Gate("FA-1a", "FA cross-team acceptance (report only)",
+                      fa1a_obs, "— (report only; no real offer log)", REPORT_ONLY, fa1a_detail))
+
+    fa_shape_pairs, fa_tables = _build_tier_shape_rows(fa_obs.get("tiers") or [], real_shape)
+    fa_pooled_roles = D.pooled_strata(fa_tables, key="roles")
+    fa_roles_measured = any(r.get("label") != "unrecorded" for r in fa_pooled_roles)
+    fa_role_note = ("" if not fa_tables or fa_roles_measured
+                    else "role axis: unmeasured (player_seasons.role is NULL)")
+    fa1b_empty = ("no decided free-agency signings with tick < 26 prior observations and rated drafted players"
+                  if fa_obs else "report predates FA-1 rows — rerun decision_compare against the database")
+    gates.append(_tier_shape_gate(
+        "FA-1b", "FA signings by quality tier (report only)",
+        fa_shape_pairs, real_top_median, fa1b_empty,
+        "the real side's share of ranked movers in each tier ±10 points (report only)",
+        extra_detail=fa_role_note, unit="season(s)",
+    ))
+
+    fa_in_by_s = fa_obs.get("in_season") or {}
+    tfa_c = targets.get("in_season_signings") or {}
+    tfa_rate = tfa_c.get("rate") or {}
+    has_pfr_target = bool(tfa_c.get("available") and tfa_rate.get("median") is not None)
+    fa_c_series, fa_c_no_weekly = {}, []
+    for s, entry in sorted(fa_in_by_s.items()):
+        if entry.get("completed_games", 0) < MIN_SEASON_GAMES or not entry.get("team_games"):
+            continue
+        short = weekly_shortfall(entry)
+        if short:
+            fa_c_no_weekly.append(f"{s} ({short})")
+            continue
+        if entry.get("per_team_game") is not None:
+            fa_c_series[s] = entry["per_team_game"]
+    if not has_pfr_target:
+        fa1c_obs = _series_observed(fa_c_series, lambda v: f"{v:.4f}") if fa_c_series else "—"
+        fa1c_detail = ("PFR transaction logs not cached in data/history/.cache/ (report only)"
+                       if fa_c_series else
+                       "no season with full weekly league-office runs; PFR transaction logs not cached")
+        if fa_c_no_weekly:
+            fa1c_detail += "; seasons short of a planned regular season: " + ", ".join(fa_c_no_weekly)
+        gates.append(Gate("FA-1c", "In-season signings per team-game (report only)",
+                          fa1c_obs, "— (report only; PFR transactions not cached)",
+                          REPORT_ONLY, fa1c_detail))
+    else:
+        fa1c_med = tfa_rate["median"]
+        fa1c_mean_lo, fa1c_mean_hi = fa1c_med * (1 - RATE_TOL), fa1c_med * (1 + RATE_TOL)
+        fa1c_per_lo = tfa_rate.get("lo") if tfa_rate.get("lo") is not None else fa1c_mean_lo
+        fa1c_per_hi = tfa_rate.get("hi") if tfa_rate.get("hi") is not None else fa1c_mean_hi
+        fa1c_note = ("; seasons short of a planned regular season: " + ", ".join(fa_c_no_weekly)
+                     if fa_c_no_weekly else "")
+        gates.append(_three_season_gate(
+            "FA-1c", "In-season signings per team-game", fa_c_series,
+            (fa1c_per_lo, fa1c_per_hi), (fa1c_mean_lo, fa1c_mean_hi),
+            f"mean within ±{RATE_TOL:.0%} of {fa1c_med:.4f}; each season {fa1c_per_lo:.4f}–{fa1c_per_hi:.4f}",
+            fmt=lambda v: f"{v:.4f}",
+            missing_detail="the weekly league office has not run a full regular season",
+            note=fa1c_note,
+        ))
 
     # A6 draft by round
     dbr = observed["draft_by_round"]
@@ -1481,6 +1821,27 @@ def compare_decisions(observed, targets):
             "min_movers": MIN_TIER_MOVERS,
             "small_cohort": [row["pair"] for row in shape_pairs if row["small_cohort"]],
             "small_movers": [row["pair"] for row in shape_pairs if row["small_movers"]],
+        },
+        "fa_resolution": {
+            "acceptance_by_season": fa_acc_by_s,
+            "acceptance_pooled": {
+                "decided": total_decided,
+                "accepted": total_acc,
+                "cross_team": total_cross,
+                "same_team": total_same,
+                "had_no_team": total_no_team,
+                "no_obs": total_no_obs,
+                "open_backlog": total_open_fa,
+                "cross_team_share": pooled_cross_share,
+                "prior_team_cross_share": pooled_prior_share,
+            },
+            "tiers": fa_shape_pairs,
+            "mu_pooled_tiers": D.pooled_strata(fa_tables),
+            "mu_pooled_coverage": D.pooled_strata(fa_tables, key="ranked", include=("unrated",)),
+            "mu_pooled_roles": fa_pooled_roles,
+            "mu_roles_measured": fa_roles_measured,
+            "in_season_by_season": fa_in_by_s,
+            "pfr_target_available": has_pfr_target,
         },
     }
     return DecisionReport(season=season, gates=gates, meta=meta, reference=reference, overall=overall)
@@ -1631,6 +1992,96 @@ def format_report(report):
             for row in pooled_honours:
                 lines.append(f"| {row['label']} | {row['eligible']} | {row['moved']} | {_pct(row['rate'])} | "
                              f"{_pct(row['share_of_cohort'])} | {_pct(row['share_of_movers'])} |")
+
+    fa = report.reference.get("fa_resolution") or {}
+    acc_by_s = {s: e for s, e in (fa.get("acceptance_by_season") or {}).items()
+                if e.get("decided", 0) or e.get("open_backlog", 0)}
+    fa_tiers = fa.get("tiers") or []
+    fa_in_s = {s: e for s, e in (fa.get("in_season_by_season") or {}).items()
+               if e.get("completed_games", 0) or e.get("decided", 0) or e.get("open_backlog", 0)}
+    if acc_by_s or fa_tiers or fa_in_s:
+        lines += ["", "## FA-1: Free-agency resolution", "",
+                  "Every FA-1 row reads decided offers only (`status <> 'OPEN'`), joining offseason offers "
+                  "against each player's last `relationship_roster_observations` row at `tick < 26`."]
+        if acc_by_s:
+            lines += ["", "### FA-1a Cross-team acceptance", "",
+                      "| season | decided | accepted | cross-team | same-team | had no team | OPEN excluded | "
+                      "cross-team share | prior-team cross share |",
+                      "|---|---:|---:|---:|---:|---:|---:|---:|---:|"]
+            for s in sorted(acc_by_s):
+                e = acc_by_s[s]
+                lines.append(
+                    f"| {s} | {e.get('decided', 0)} | {e.get('accepted', 0)} | {e.get('cross_team', 0)} | "
+                    f"{e.get('same_team', 0)} | {e.get('had_no_team', 0)} | {e.get('open_backlog', 0)} | "
+                    f"{_pct(e.get('cross_team_share'))} | {_pct(e.get('prior_team_cross_share'))} |"
+                )
+        if fa_tiers:
+            lines += ["", "### FA-1b Signings by quality tier (report only)", "",
+                      "| season | tier | OVR range | eligible | moved | rate | share of cohort | share of movers |",
+                      "|---|---|---:|---:|---:|---:|---:|---:|"]
+            fa_tie_overlap = False
+            for row in fa_tiers:
+                mu = row["mu"]
+                mu_tiers = mu.get("tiers") or []
+                for idx in range(len(mu_tiers) - 1):
+                    if mu_tiers[idx].get("quality_lo") == mu_tiers[idx + 1].get("quality_hi"):
+                        fa_tie_overlap = True
+                for tier in mu_tiers:
+                    q = [tier.get("quality_lo"), tier.get("quality_hi")]
+                    lines.append(
+                        f"| {row['pair']} | {tier['label']} | {_q(q)} | {tier['eligible']} | "
+                        f"{tier['moved']} | {_pct(tier['rate'])} | {_pct(tier.get('share_of_cohort'))} | "
+                        f"{_pct(tier.get('share_of_movers'))} |"
+                    )
+                if (mu.get("unrated") or {}).get("eligible"):
+                    u = mu["unrated"]
+                    lines.append(
+                        f"| {row['pair']} | unrated | no draft round or no rating | {u['eligible']} | "
+                        f"{u['moved']} | {_pct(u['rate'])} | {_pct(u['share_of_cohort'])} | "
+                        f"{_pct(u['share_of_movers'])} |"
+                    )
+            if fa_tie_overlap:
+                lines += ["", "*Note: equal-mass thirds split tied OVR values deterministically by player id, "
+                              "so adjacent tier OVR ranges can overlap at a cut boundary.*"]
+            lines += ["", "Reading, season by season (FA-1b top third against the real A5 shape median):", ""]
+            for row in fa_tiers:
+                top = row["tiers"][0] if row["tiers"] else {}
+                ranked_moved = row.get("ranked_moved") or 0
+                ranked_elig = row.get("ranked_eligible") or 0
+                if not row["tiers"]:
+                    lines.append(f"- **{row['pair']}**: {row['reading']}")
+                elif ranked_moved == 0:
+                    lines.append(f"- **{row['pair']}**: {row['reading']} — 0 of {ranked_elig} ranked players moved")
+                else:
+                    lines.append(f"- **{row['pair']}**: {row['reading']} — top third supplied "
+                                 f"{top.get('mu_moved', 0)}/{ranked_moved} ranked movers "
+                                 f"({_pct(top.get('mu_share'))}) vs real median {_pct(top.get('real_median'))}")
+            fa_roles = fa.get("mu_pooled_roles") or []
+            if fa_roles:
+                lines += ["", "#### FA-1b roster role axis", ""]
+                if not fa.get("mu_roles_measured"):
+                    lines.append("role axis: unmeasured (`player_seasons.role` is NULL across these seasons).")
+                else:
+                    lines += ["| role | eligible | moved | rate | share of cohort | share of movers |",
+                              "|---|---:|---:|---:|---:|---:|"]
+                    for row in fa_roles:
+                        lines.append(
+                            f"| {row['label']} | {row['eligible']} | {row['moved']} | {_pct(row['rate'])} | "
+                            f"{_pct(row['share_of_cohort'])} | {_pct(row['share_of_movers'])} |"
+                        )
+        if fa_in_s:
+            lines += ["", "### FA-1c In-season signings per team-game", "",
+                      "| season | signings | completed games | team-games | per team-game | OPEN excluded |",
+                      "|---|---:|---:|---:|---:|---:|"]
+            for s in sorted(fa_in_s):
+                e = fa_in_s[s]
+                ptg = f"{e['per_team_game']:.4f}" if e.get("per_team_game") is not None else "—"
+                lines.append(
+                    f"| {s} | {e.get('signings', 0)} | {e.get('completed_games', 0)} | "
+                    f"{e.get('team_games', 0)} | {ptg} | {e.get('open_backlog', 0)} |"
+                )
+            if not fa.get("pfr_target_available"):
+                lines += ["", "*Real-NFL PFR transaction baseline not cached on disk; FA-1c stays REPORT ONLY.*"]
 
     reasons = [g for g in report.gates if g.verdict in (NOT_MEASURED, INCOMPLETE) and g.detail]
     if reasons:

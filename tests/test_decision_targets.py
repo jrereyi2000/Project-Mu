@@ -294,5 +294,106 @@ def test_build_targets_reads_csv_files_and_builds_tiers(tmp_path, monkeypatch):
     assert pair["tiers"][0]["label"] == "top" and pair["tiers"][0]["share_of_movers"] == 1.0
     assert {r["label"] for r in tiers["pooled"]["tiers"]} == {"top", "middle", "bench"}
     assert {r["label"] for r in tiers["pooled"]["coverage"]} == {"ranked", "unrated"}
+    assert doc["in_season_signings"]["available"] is False
     md = D.report_markdown(doc)
     assert "tier.moved / ranked.moved" in md and "2024-2025" in md
+    assert "In-season signings per team-game (FA-1c, PFR)" in md
+
+
+# ---------------------------------------------------------------- FA-1c offline PFR parser
+
+def test_parse_pfr_transactions_html_and_csv_and_signing_classifier():
+    html_text = """
+    <html><body>
+      <ul class="page_index">
+        <li><span>September 10, 2024</span>
+          <p>The New York Jets signed K Greg Zuerlein.</p>
+          <p>The Buffalo Bills signed WR Gabe Davis to the practice squad.</p>
+          <p>The Chicago Bears re-signed OL Ryan Bates and waived DB Josh Blackwell.</p>
+        </li>
+      </ul>
+      <!--
+      <table id="transactions">
+        <tr><th>Date</th><th>Team</th><th>Description</th></tr>
+        <tr><td>2024-10-05</td><td>DAL</td><td>Signed LB Nick Vigil off the Minnesota Vikings practice squad.</td></tr>
+        <tr><td>2024-10-06</td><td>MIN</td><td>Signed RB Myles Gaskin to a reserve/future contract.</td></tr>
+      </table>
+      -->
+    </body></html>
+    """
+    rows = D.parse_pfr_transactions(html_text, 2024, fmt="html")
+    assert len(rows) == 5
+    counts = [D.is_active_roster_signing(r["description"]) for r in rows]
+    # active roster: Zuerlein (1), Davis to PS (0), Bates (1), Vigil off PS (1), reserve/future (0)
+    assert counts == [1, 0, 1, 1, 0]
+
+    csv_text = "Date,Team,Transaction\n09/12/2024,NYG,Signed K Jude McAtamney.\n09/13/2024,NYG,Signed WR Isaiah Hodgins to the practice squad.\n"
+    csv_rows = D.parse_pfr_transactions(csv_text, 2024, fmt="csv")
+    assert len(csv_rows) == 2
+    assert [D.is_active_roster_signing(r["description"]) for r in csv_rows] == [1, 0]
+
+
+def test_in_season_signing_counts_uses_window_and_team_games():
+    windows = {2024: (D.dt.date(2024, 9, 5), D.dt.date(2025, 2, 9))}
+    tx = {
+        2024: [
+            {"date": D.dt.date(2024, 3, 15), "description": "Signed QB Kirk Cousins."},   # offseason
+            {"date": D.dt.date(2024, 9, 10), "description": "Signed K Greg Zuerlein."},  # in-season
+            {"date": D.dt.date(2024, 9, 11), "description": "Signed WR X to the practice squad."},
+            {"date": D.dt.date(2025, 1, 20), "description": "Re-signed TE Y."},            # playoff window
+        ]
+    }
+    res = D.in_season_signing_counts(tx, [2024], windows, {2024: 570})
+    assert res["available"] is True
+    assert res["signings"]["by_season"] == {"2024": 2}
+    assert res["team_games"]["by_season"] == {"2024": 570}
+    assert res["rate"]["by_season"] == {"2024": round(2 / 570, 4)}
+
+
+def test_build_targets_reads_cached_pfr_files_when_present(tmp_path, monkeypatch):
+    import csv
+
+    files = {}
+
+    def write_csv(name, fieldnames, rows):
+        p = tmp_path / name
+        p.parent.mkdir(parents=True, exist_ok=True)
+        with open(p, "w", newline="", encoding="utf-8") as fh:
+            w = csv.DictWriter(fh, fieldnames=fieldnames)
+            w.writeheader()
+            w.writerows(rows)
+        files[name] = str(p)
+
+    write_csv("nflverse_games.csv",
+              ["season", "game_type", "week", "gameday", "home_team", "away_team", "home_coach", "away_coach"],
+              [{"season": 2024, "game_type": "REG", "week": 1, "gameday": "2024-09-08",
+                "home_team": "AAA", "away_team": "BBB", "home_coach": "C1", "away_coach": "C2"},
+               {"season": 2024, "game_type": "SB", "week": 22, "gameday": "2025-02-09",
+                "home_team": "AAA", "away_team": "BBB", "home_coach": "C1", "away_coach": "C2"}])
+    write_csv("nflverse_players.csv", ["gsis_id", "birth_date", "position"], [])
+    write_csv("nflverse_draft_picks.csv",
+              ["gsis_id", "season", "round", "games", "seasons_started", "w_av", "probowls", "position"], [])
+    for s in range(D.ROSTER_FIRST, 2026):
+        write_csv(f"nflverse_roster_{s}.csv", ["gsis_id", "season", "status", "position"], [])
+    write_csv("nflverse_stats_player_reg_2024.csv", ["player_id", "games", "recent_team"],
+              [{"player_id": "p0", "games": 16, "recent_team": "AAA"}])
+    write_csv("nflverse_stats_player_reg_2025.csv", ["player_id", "games", "recent_team"],
+              [{"player_id": "p0", "games": 16, "recent_team": "BBB"}])
+    write_csv("nflverse_trades.csv", ["season", "trade_id", "pfr_id", "trade_date"], [])
+
+    (tmp_path / "pfr_transactions_2024.html").write_text(
+        "<ul class='page_index'><li><span>October 1, 2024</span>"
+        "<p>Signed LB A.</p><p>Signed WR B to the practice squad.</p></li></ul>",
+        encoding="utf-8",
+    )
+
+    monkeypatch.setattr(D, "_get", lambda url, cache_name, refresh=False: files[cache_name])
+    doc = D.build_targets([2024, 2025], pfr_dir=str(tmp_path))
+    iss = doc["in_season_signings"]
+    assert iss["available"] is True
+    assert iss["seasons_cached"] == [2024]
+    assert iss["signings"]["by_season"] == {"2024": 1}
+    assert iss["team_games"]["by_season"] == {"2024": 4}
+    assert iss["rate"]["by_season"] == {"2024": 0.25}
+    md = D.report_markdown(doc)
+    assert "0.2500" in md and "No cached PFR" not in md

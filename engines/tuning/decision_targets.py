@@ -38,11 +38,15 @@ its own line and the Pro Bowl honours axis, so a bench-heavy churn and a star ex
 aggregate A5 rule is untouched.
 """
 import argparse
+import csv
 import datetime as dt
+import html as htmllib
 import json
 import os
+import re
+from html.parser import HTMLParser
 
-from engines.history_backfill.sources import NFLVERSE, _get
+from engines.history_backfill.sources import CACHE_DIR as HISTORY_CACHE_DIR, NFLVERSE, _get
 
 OUT_DIR = os.path.join(os.path.dirname(__file__), "..", "..", "data", "tuning")
 DEFAULT_SEASONS = range(2015, 2026)
@@ -401,6 +405,261 @@ def trade_counts(trade_rows, seasons, windows=None):
     return out
 
 
+# ---------------------------------------------------------------- in-season signings (FA-1c, PFR offline cache)
+
+PFR_SIGNING_RE = re.compile(r"\b(?:re-)?signed\b", re.IGNORECASE)
+PFR_PRACTICE_SQUAD_RE = re.compile(r"\bto\s+(?:the\s+|their\s+)?practice\s+squad\b", re.IGNORECASE)
+PFR_FUTURE_RE = re.compile(r"\b(?:reserve/future|future\s+contract)\b", re.IGNORECASE)
+PFR_CLAUSE_SPLIT_RE = re.compile(
+    r";\s*|\s+and\s+(?=(?:re-)?signed\b|waived\b|released\b|placed\b|activated\b|claimed\b|traded\b|promoted\b|designated\b|cut\b)",
+    re.IGNORECASE,
+)
+_MONTHS = {
+    "january": 1, "jan": 1, "february": 2, "feb": 2, "march": 3, "mar": 3,
+    "april": 4, "apr": 4, "may": 5, "june": 6, "jun": 6, "july": 7, "jul": 7,
+    "august": 8, "aug": 8, "september": 9, "sep": 9, "sept": 9,
+    "october": 10, "oct": 10, "november": 11, "nov": 11, "december": 12, "dec": 12,
+}
+_DATE_TEXT_RE = re.compile(
+    r"\b(January|Jan|February|Feb|March|Mar|April|Apr|May|June|Jun|July|Jul|"
+    r"August|Aug|September|Sept|Sep|October|Oct|November|Nov|December|Dec)"
+    r"\.?\s+(\d{1,2})(?:,\s*(\d{4}))?\b",
+    re.IGNORECASE,
+)
+_DATE_SLASH_RE = re.compile(r"\b(\d{1,2})/(\d{1,2})/(\d{4})\b")
+_DATE_ISO_RE = re.compile(r"\b(\d{4})-(\d{2})-(\d{2})\b")
+_HTML_COMMENT_RE = re.compile(r"<!--(.*?)-->", re.DOTALL)
+
+
+def _parse_tx_date(text, season=None):
+    """Parse a PFR transaction date string into dt.date, or None."""
+    if not text:
+        return None
+    s = str(text).strip()
+    m = _DATE_ISO_RE.search(s)
+    if m:
+        try:
+            return dt.date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+        except ValueError:
+            return None
+    m = _DATE_SLASH_RE.search(s)
+    if m:
+        try:
+            return dt.date(int(m.group(3)), int(m.group(1)), int(m.group(2)))
+        except ValueError:
+            return None
+    m = _DATE_TEXT_RE.search(s)
+    if m:
+        month = _MONTHS[m.group(1).lower()]
+        day = int(m.group(2))
+        if m.group(3):
+            year = int(m.group(3))
+        elif season is not None:
+            year = int(season) + (1 if month <= 7 else 0)
+        else:
+            return None
+        try:
+            return dt.date(year, month, day)
+        except ValueError:
+            return None
+    return None
+
+
+def is_active_roster_signing(description):
+    """Count active-roster signing clauses in a PFR transaction line (excludes practice-squad & reserve/future)."""
+    if not description:
+        return 0
+    text = " ".join(str(description).split())
+    count = 0
+    for clause in PFR_CLAUSE_SPLIT_RE.split(text):
+        c = clause.strip()
+        if not c or not PFR_SIGNING_RE.search(c):
+            continue
+        if PFR_PRACTICE_SQUAD_RE.search(c) or PFR_FUTURE_RE.search(c):
+            continue
+        count += 1
+    return count
+
+
+class _PFRTransactionsHTMLParser(HTMLParser):
+    """Extracts (date_str, text) rows from PFR transaction pages (both table and ul.page_index layouts)."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.table_rows = []
+        self.list_entries = []
+        self._skip = 0
+        self._in_tr = False
+        self._in_cell = False
+        self._cell_parts = []
+        self._cur_row = []
+        self._in_li = False
+        self._in_date_tag = False
+        self._li_date = []
+        self._in_p = False
+        self._p_parts = []
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if tag in ("script", "style"):
+            self._skip += 1
+            return
+        if tag == "tr":
+            self._in_tr = True
+            self._cur_row = []
+        elif self._in_tr and tag in ("th", "td"):
+            self._in_cell = True
+            self._cell_parts = []
+        elif tag == "li":
+            self._in_li = True
+            self._li_date = []
+        elif self._in_li and tag in ("span", "strong", "b") and not self._in_p:
+            self._in_date_tag = True
+        elif self._in_li and tag == "p":
+            self._in_p = True
+            self._p_parts = []
+        elif tag == "p" and not self._in_li and not self._in_tr:
+            cls = a.get("class") or ""
+            if "tx" in cls or "transaction" in cls or not cls:
+                self._in_p = True
+                self._p_parts = []
+
+    def handle_endtag(self, tag):
+        if tag in ("script", "style"):
+            self._skip = max(0, self._skip - 1)
+            return
+        if tag == "tr" and self._in_tr:
+            if self._cur_row:
+                self.table_rows.append(self._cur_row)
+            self._in_tr = False
+            self._cur_row = []
+        elif self._in_tr and tag in ("th", "td") and self._in_cell:
+            self._cur_row.append(" ".join("".join(self._cell_parts).split()))
+            self._in_cell = False
+            self._cell_parts = []
+        elif self._in_li and tag in ("span", "strong", "b") and self._in_date_tag:
+            self._in_date_tag = False
+        elif tag == "p" and self._in_p:
+            text = " ".join("".join(self._p_parts).split())
+            if text:
+                self.list_entries.append((" ".join("".join(self._li_date).split()), text))
+            self._in_p = False
+            self._p_parts = []
+        elif tag == "li" and self._in_li:
+            self._in_li = False
+            self._in_date_tag = False
+            self._li_date = []
+
+    def handle_data(self, data):
+        if self._skip:
+            return
+        if self._in_cell:
+            self._cell_parts.append(data)
+        if self._in_p:
+            self._p_parts.append(data)
+        elif self._in_date_tag or (self._in_li and not self._in_p):
+            self._li_date.append(data)
+
+
+def parse_pfr_transactions(content, season, fmt="html"):
+    """Parse cached PFR transaction HTML or CSV text -> [{"date": dt.date, "description": str}]."""
+    out = []
+    if fmt == "csv":
+        reader = csv.DictReader(content.splitlines())
+        for row in reader:
+            norm = {str(k).strip().lower(): (v or "").strip() for k, v in row.items() if k}
+            d = _parse_tx_date(norm.get("date") or norm.get("tx_date"), season=season)
+            desc = norm.get("transaction") or norm.get("description") or norm.get("desc") or norm.get("notes") or ""
+            if d is not None and desc:
+                out.append({"date": d, "description": desc})
+        return out
+
+    # Unwrap HTML comments (PFR places some tables inside <!-- ... -->)
+    expanded = _HTML_COMMENT_RE.sub(lambda m: "\n" + m.group(1) + "\n", content)
+    parser = _PFRTransactionsHTMLParser()
+    parser.feed(htmllib.unescape(expanded))
+    parser.close()
+
+    for row in parser.table_rows:
+        if len(row) < 2:
+            continue
+        d = _parse_tx_date(row[0], season=season)
+        if d is None:
+            continue
+        desc = " ".join(c for c in row[1:] if c).strip()
+        if desc:
+            out.append({"date": d, "description": desc})
+
+    for date_text, text in parser.list_entries:
+        d = _parse_tx_date(date_text, season=season) or _parse_tx_date(text, season=season)
+        if d is not None and text:
+            out.append({"date": d, "description": text})
+    out.sort(key=lambda r: r["date"])
+    return out
+
+
+def find_cached_pfr_transactions(seasons, search_dirs=None):
+    """Locate locally cached PFR transaction files (never makes network requests). Returns {season: (path, fmt)}."""
+    dirs = list(search_dirs) if search_dirs is not None else [HISTORY_CACHE_DIR, OUT_DIR]
+    found = {}
+    for s in seasons:
+        for d in dirs:
+            if not d:
+                continue
+            for ext, fmt in ((".html", "html"), (".htm", "html"), (".csv", "csv")):
+                p = os.path.join(d, f"pfr_transactions_{s}{ext}")
+                if os.path.isfile(p):
+                    found[s] = (p, fmt)
+                    break
+            if s in found:
+                break
+    return found
+
+
+def in_season_signing_counts(tx_by_season, seasons, windows, team_games_by_season):
+    """Compute FA-1c real-NFL in-season signing rates from parsed PFR transactions (pure)."""
+    per_signings, per_team_games, per_rate = {}, {}, {}
+    for s in sorted(set(seasons)):
+        if s not in tx_by_season:
+            continue
+        lo, hi = windows.get(s, (None, None))
+        tg = int(team_games_by_season.get(s) or 0)
+        if lo is None or tg <= 0:
+            continue
+        cnt = sum(is_active_roster_signing(tx.get("description"))
+                  for tx in tx_by_season[s]
+                  if tx.get("date") is not None and lo <= tx["date"] <= hi)
+        per_signings[s] = cnt
+        per_team_games[s] = tg
+        per_rate[s] = round(cnt / tg, 4)
+
+    cached_seasons = sorted(per_rate)
+    if not cached_seasons:
+        return {
+            "source": "Pro-Football-Reference transaction logs (not cached; automated fetch blocked by "
+                      "Cloudflare HTTP 403 — place pfr_transactions_<season>.html in data/history/.cache/ "
+                      "and re-run)",
+            "available": False,
+            "seasons_cached": [],
+            "signings": {},
+            "team_games": {"by_season": {str(s): int(team_games_by_season[s])
+                                         for s in sorted(seasons) if team_games_by_season.get(s)}},
+            "rate": {},
+            "rule": "active-roster signings (signed / re-signed, excluding practice-squad additions and "
+                    "reserve/future deals) between first game and Super Bowl, divided by 2 * played games",
+        }
+    return {
+        "source": "Pro-Football-Reference cached transaction logs (data/history/.cache/pfr_transactions_<season>.*)",
+        "available": True,
+        "seasons_cached": cached_seasons,
+        "signings": season_band(per_signings),
+        "team_games": season_band(per_team_games),
+        "rate": season_band(per_rate),
+        "rule": "active-roster signings (signed / re-signed, excluding practice-squad additions and "
+                "reserve/future deals) between first game and Super Bowl, divided by 2 * played games",
+    }
+
+
 # ---------------------------------------------------------------- careers
 
 def player_careers(roster_rows):
@@ -511,10 +770,9 @@ def cut_only_summary(careers, seasons):
 
 # ---------------------------------------------------------------- output
 
-def build_targets(seasons=None, cache_refresh=False):
-    """Build the decision-target document. Reads nflverse CSVs through the shared cache."""
+def build_targets(seasons=None, cache_refresh=False, pfr_dir=None):
+    """Build the decision-target document. Reads nflverse CSVs through the shared cache and PFR logs offline."""
     seasons = list(seasons or DEFAULT_SEASONS)
-    import csv
 
     def path(release, name):
         # same cache naming as engines/tuning/targets.py, so files already downloaded are reused
@@ -524,14 +782,22 @@ def build_targets(seasons=None, cache_refresh=False):
         with open(p, newline="", encoding="utf-8") as fh:
             return list(csv.DictReader(fh))
 
-    # --- games: coaches (regular season) and the season windows used to split trades
+    # --- games: coaches (regular season), season windows, and team-games for FA-1c
     all_games = rows(path("schedules", "games.csv"))
     windows = season_windows((r.get("season"), r.get("gameday")) for r in all_games)
+    team_games_by_season = {}
     coach_rows = []
     for r in all_games:
-        if r.get("game_type") != "REG" or not r.get("season") or int(r["season"]) > max(seasons):
+        if not r.get("season"):
             continue
-        s, w = int(r["season"]), int(r.get("week") or 0)
+        s = int(r["season"])
+        if s in seasons and r.get("game_type") in ("REG", "WC", "DIV", "CON", "SB"):
+            played = "home_score" not in r or r.get("home_score") not in ("", "NA", None)
+            if played:
+                team_games_by_season[s] = team_games_by_season.get(s, 0) + 2
+        if r.get("game_type") != "REG" or s > max(seasons):
+            continue
+        w = int(r.get("week") or 0)
         coach_rows.append((s, w, r.get("home_team"), r.get("home_coach")))
         coach_rows.append((s, w, r.get("away_team"), r.get("away_coach")))
     coach_between, coach_mid = coach_changes(coach_rows, seasons)
@@ -649,6 +915,15 @@ def build_targets(seasons=None, cache_refresh=False):
     # --- trades, split by whether they happen while the season is running
     trades = trade_counts(rows(path("trades", "trades.csv")), seasons, windows)
 
+    # --- in-season signings per team-game (FA-1c, local PFR cache only; never fetched over network)
+    search_dirs = [pfr_dir] if pfr_dir is not None else None
+    pfr_files = find_cached_pfr_transactions(seasons, search_dirs=search_dirs)
+    tx_by_season = {}
+    for s, (pfr_path, fmt) in pfr_files.items():
+        with open(pfr_path, encoding="utf-8", errors="replace") as fh:
+            tx_by_season[s] = parse_pfr_transactions(fh.read(), s, fmt=fmt)
+    in_season_signings = in_season_signing_counts(tx_by_season, seasons, windows, team_games_by_season)
+
     top_season = max(seasons)
     tier_tables = list(movement_tier_pairs.values())
     movement_tiers = {
@@ -706,6 +981,10 @@ def build_targets(seasons=None, cache_refresh=False):
                             "the ranked cohort (career wAV here, accepted proxy; mean OVR on the Mu side), "
                             "compared by tier.moved / ranked.moved (ranked movers only), with unrated reported "
                             "on its own line",
+                "fa1": "JR, 2026-12-01 (M-3338 / M-3349): FA-1 measures free-agency resolution (FA-1a cross-team "
+                       "acceptance, FA-1b signings by quality tier, FA-1c in-season signings per team-game). "
+                       "FA-1c uses offline cached PFR transaction logs when present in data/history/.cache/ "
+                       "(automated PFR fetch is blocked by Cloudflare HTTP 403), staying REPORT ONLY until cached",
             },
             "positions": {g: sorted(v) for g, v in GROUPS.items()},
         },
@@ -715,6 +994,7 @@ def build_targets(seasons=None, cache_refresh=False):
         "coach_changes": {"between_seasons": coach_between, "midseason": coach_mid},
         "trades": trades,
         "team_movement": {"rate": movement, "players": movement_players, "tiers": movement_tiers},
+        "in_season_signings": in_season_signings,
         "draft_by_round": draft_by_round,
         "rookie_usage": rookie_usage,
     }
@@ -853,6 +1133,26 @@ def report_markdown(doc):
         L += ["", "## Rookie usage (first season, skill positions with recorded stats)", "",
               f"n={ru['n']}  ·  median games {ru['median_games']}  ·  "
               f"share with 8+ games {ru['share_8plus']:.0%}  ·  12+ games {ru['share_12plus']:.0%}"]
+
+    iss = doc.get("in_season_signings") or {}
+    if iss:
+        L += ["", "## In-season signings per team-game (FA-1c, PFR)", "",
+              f"- **Source:** {iss.get('source', '—')}",
+              f"- **Rule:** {iss.get('rule', '—')}"]
+        if iss.get("available") and (iss.get("rate") or {}).get("by_season"):
+            rb = iss["rate"]
+            sb = (iss.get("signings") or {}).get("by_season") or {}
+            tb = (iss.get("team_games") or {}).get("by_season") or {}
+            L += ["", f"Band: **{rb['lo']:.4f}–{rb['hi']:.4f}** per team-game "
+                      f"(median {rb['median']:.4f}, mean {rb['mean']:.4f})", "",
+                  "| Season | " + " | ".join(rb["by_season"]) + " |",
+                  "|---|" + "---:|" * len(rb["by_season"]),
+                  "| Signings | " + " | ".join(str(sb.get(s, "—")) for s in rb["by_season"]) + " |",
+                  "| Team-games | " + " | ".join(str(tb.get(s, "—")) for s in rb["by_season"]) + " |",
+                  "| Per team-game | " + " | ".join(f"{v:.4f}" for v in rb["by_season"].values()) + " |"]
+        else:
+            L += ["", "*No cached PFR transaction logs found on disk; FA-1c remains REPORT ONLY until "
+                      "`pfr_transactions_<season>.html` files are placed in `data/history/.cache/`.*"]
     return "\n".join(L) + "\n"
 
 
@@ -861,11 +1161,12 @@ def main(argv=None):
     ap.add_argument("--seasons", default=f"{DEFAULT_SEASONS[0]}-{DEFAULT_SEASONS[-1]}",
                     help="inclusive range, e.g. 2015-2025")
     ap.add_argument("--refresh", action="store_true", help="download the nflverse files again")
+    ap.add_argument("--pfr-dir", default=None, help="directory containing cached pfr_transactions_<season>.html/.csv")
     ap.add_argument("--out", default=os.path.join(OUT_DIR, "decision_targets.json"))
     ap.add_argument("--report", default=os.path.join(OUT_DIR, "decision_targets.md"))
     a = ap.parse_args(argv)
     lo, hi = (int(x) for x in a.seasons.split("-"))
-    doc = build_targets(range(lo, hi + 1), a.refresh)
+    doc = build_targets(range(lo, hi + 1), a.refresh, pfr_dir=a.pfr_dir)
     os.makedirs(os.path.dirname(a.out), exist_ok=True)
     with open(a.out, "w", encoding="utf-8") as fh:
         json.dump(doc, fh, indent=2)

@@ -324,7 +324,8 @@ def test_all_pass():
     rep = C.compare_decisions(observed(), targets())
     assert rep.overall == C.PASS
     assert all(g.verdict == C.PASS for g in rep.gates if g.verdict != C.REPORT_ONLY)
-    assert rep.counts()[C.PASS] == len(rep.gates) - 4   # inflow, offseason trades, mid-season and A5.shape: report only
+    # inflow, offseason trades, mid-season, A5.shape, FA-1a, FA-1b, FA-1c: report only
+    assert rep.counts()[C.PASS] == len(rep.gates) - 7
 
 
 def test_a_failing_gate_fails_the_report():
@@ -583,7 +584,7 @@ def test_report_is_json_serializable_and_prints_reasons():
 # ------------------------------------------------------------------ extract over a fake database
 
 TABLES = {"draft_prospects", "player_season_transitions", "draft_picks",
-          "coach_hot_seat", "staff_moves"}
+          "coach_hot_seat", "staff_moves", "contract_offers", "relationship_roster_observations"}
 GAMES = {2023: 285, 2024: 285, 2025: 285, 2026: 285, 2027: 40}
 WEEKS = {2023: 18, 2024: 18, 2025: 18, 2026: 18, 2027: 0}
 LAST_WEEK = {s: 23 for s in GAMES}
@@ -644,6 +645,17 @@ DEPTH_TEAMS = {11: 1, 12: 1, 13: 1, 14: 2, 15: 3}                               
 DEPTH_GAMES = {(2025, week, team) for week in range(1, 19) for team in (1, 2, 3)}
 DEPTH_GAMES |= {(2026, week, team) for week in range(1, 19) for team in (1, 2, 3)}
 DEPTH_GAMES -= {(2026, 5, 2), (2026, 3, 3)}        # team 2's and team 3's bye weeks in 2026
+
+
+FA_OFFERS = [
+    (1, 2026, "FREE_AGENCY", 1, "FREE_AGENT", 1, 2, "ACCEPTED", False),   # cross-team (prior 1 -> 2)
+    (2, 2026, "FREE_AGENCY", 1, "FREE_AGENT", 2, 1, "ACCEPTED", False),   # same-team (prior 1 -> 1)
+    (3, 2026, "FREE_AGENCY", 1, "FREE_AGENT", 3, 2, "ACCEPTED", False),   # had_no_team (prior None -> 2)
+    (4, 2026, "FREE_AGENCY", 1, "FREE_AGENT", 4, 2, "OPEN", False),       # OPEN backlog excluded
+    (5, 2026, "REGULAR_WEEK", None, "FREE_AGENT", 5, 3, "ACCEPTED", False),  # in-season signing
+]
+FA_PRIORS = {1: 1, 2: 1, 3: None, 4: 1, 5: 1}
+FA_COHORT = [(pid, 2026, 85 - pid, None, 1 if pid <= 4 else None) for pid in range(1, 10)]
 
 
 class FakeCursor:
@@ -736,6 +748,12 @@ class FakeCursor:
             self._rows = [(season, LAST_WEEK[season]) for season in self._seasons(p) if season in LAST_WEEK]
         elif "count(*) FROM games WHERE season" in s:
             self._rows = [(GAMES.get(p[0], 0),)]
+        elif "WITH obs_players AS" in s:
+            self._rows = [r for r in FA_COHORT if r[1] in self._seasons(p)]
+        elif "FROM contract_offers" in s:
+            self._rows = [r for r in FA_OFFERS if r[1] in self._seasons(p)]
+        elif "FROM relationship_roster_observations" in s:
+            self._rows = [(2026, pid, tid) for pid, tid in FA_PRIORS.items()] if 2026 in self._seasons(p) else []
         elif "ps.overall_rating" in s:
             self._rows = [r for r in MOVEMENT_ROWS if r[1] in self._seasons(p)]
         elif "FROM draft_prospects dp" in s:
@@ -791,6 +809,10 @@ def test_extract_reads_every_gate():
     assert obs["player_inflow"]["seasons"][2026]["undrafted"] == 1
     assert obs["player_inflow"]["seasons"][2026]["split_source"] == "exact"
     assert obs["player_inflow"]["seasons"][2026]["seed"] is True       # 2026 is this fake league's first season
+    assert obs["fa_resolution"]["acceptance"][2026]["decided"] == 3
+    assert obs["fa_resolution"]["acceptance"][2026]["open_backlog"] == 1
+    assert obs["fa_resolution"]["acceptance"][2026]["cross_team"] == 1
+    assert obs["fa_resolution"]["in_season"][2026]["signings"] == 1
     assert obs["data"]["regular_weeks_run"] == 18
 
 
@@ -2689,5 +2711,183 @@ def test_a5_reads_last_in_season_week_team_not_overwritten_player_seasons_in_pos
             assert (sh_42_43["eligible"], sh_42_43["moved"]) == (4, 2)
             assert [t["moved"] for t in sh_42_43["tiers"]] == [1, 0, 0]   # p1 (top) moved in 42->43
             assert sh_42_43["unrated"]["moved"] == 1
+        finally:
+            conn.rollback()
+
+
+# ------------------------------------------------------------------ FA-1 free-agency resolution (M-3349)
+
+def test_fa1a_excludes_open_backlog_and_uses_prior_observation():
+    offers = [
+        (1, 2026, "FREE_AGENCY", 1, "FREE_AGENT", 10, 2, "ACCEPTED", False),     # cross-team
+        (2, 2026, "COMBINE", 3, "FREE_AGENT", 11, 3, "ACCEPTED", False),         # cross-team
+        (3, 2026, "FREE_AGENCY", 1, "FREE_AGENT", 12, 1, "ACCEPTED", False),     # same-team
+        (4, 2026, "FREE_AGENCY", 1, "FREE_AGENT", 13, 4, "ACCEPTED", False),     # had_no_team
+        (5, 2026, "FREE_AGENCY", 1, "FREE_AGENT", 14, 2, "REJECTED", False),
+        (6, 2026, "FREE_AGENCY", 1, "FREE_AGENT", 15, 2, "OPEN", False),         # OPEN must be excluded
+        (7, 2026, "FREE_AGENCY", 1, "FREE_AGENT", 16, 2, "OPEN", False),
+        (8, 2026, "RESIGN", None, "RESIGN", 17, 1, "ACCEPTED", True),            # not FREE_AGENCY/FREE_AGENT
+        (9, 2026, "REGULAR_WEEK", None, "FREE_AGENT", 18, 2, "ACCEPTED", False), # in-season -> FA-1c
+    ]
+    prior = {10: 1, 11: 1, 12: 1, 13: None}
+    out = C.fa_acceptance_counts(offers, prior, 2026)
+    assert out["decided"] == 5 and out["accepted"] == 4
+    assert out["open_backlog"] == 2
+    assert out["cross_team"] == 2 and out["same_team"] == 1 and out["had_no_team"] == 1
+    assert out["cross_team_share"] == 0.5
+    assert out["prior_team_cross_share"] == round(2 / 3, 4)
+    # Without tick < 26 observations, cross-team shares stay None (cannot resolve prior teams)
+    no_obs = C.fa_acceptance_counts(offers, {}, 2026)
+    assert no_obs["cross_team_share"] is None and no_obs["no_obs"] == 4
+
+
+def test_fa1b_uses_movement_tier_table_and_unmeasured_role_handling():
+    # 6 drafted players (2 per OVR third) + 1 undrafted player, all observed at tick < 26
+    cohort = [(i, 2026, 90 - i, None, 1) for i in range(6)] + [(99, 2026, 85, None, None)]
+    prior = {i: 1 for i in range(6)}
+    prior[99] = None
+    offers = [
+        (1, 2026, "FREE_AGENCY", 1, "FREE_AGENT", 0, 2, "ACCEPTED", False),  # top moves
+        (2, 2026, "FREE_AGENCY", 1, "FREE_AGENT", 2, 1, "ACCEPTED", False),  # middle same-team -> NOT moved
+        (3, 2026, "FREE_AGENCY", 1, "FREE_AGENT", 4, 2, "ACCEPTED", False),  # bench moves
+        (4, 2026, "FREE_AGENCY", 1, "FREE_AGENT", 5, 2, "OPEN", False),      # OPEN excluded
+        (5, 2026, "FREE_AGENCY", 1, "FREE_AGENT", 99, 3, "ACCEPTED", False), # unrated moves
+    ]
+    tbl = C.fa_tier_shape(cohort, offers, prior, 2026)
+    assert tbl["eligible"] == 7 and tbl["moved"] == 3
+    assert tbl["ranked"]["eligible"] == 6 and tbl["ranked"]["moved"] == 2
+    assert [t["moved"] for t in tbl["tiers"]] == [1, 0, 1]
+    assert [t["share_of_movers"] for t in tbl["tiers"]] == [0.5, 0.0, 0.5]
+    assert tbl["unrated"]["moved"] == 1
+    assert C.fa_tier_shape(cohort, offers, {}, 2026) is None
+
+    real = real_pair_tiers(set(TOP[:33]) | set(MIDDLE[:33]) | set(BENCH[:34]))["2025-2026"]
+    rep = C.compare_decisions(
+        observed(fa_resolution={"acceptance": {2026: C.fa_acceptance_counts(offers, prior, 2026)},
+                                "tiers": [tbl], "in_season": {}}),
+        shape_targets({"2025-2026": real}),
+    )
+    assert _gate(rep, "FA-1b").verdict == C.REPORT_ONLY
+    assert rep.reference["fa_resolution"]["mu_roles_measured"] is False
+    text = C.format_report(rep)
+    assert "FA-1b Signings by quality tier" in text
+    assert "role axis: unmeasured" in text
+    assert "| unrecorded |" not in text
+
+
+def test_fa1c_in_season_signings_report_only_until_pfr_then_three_season_gate():
+    offers = [
+        (1, 2026, "REGULAR_WEEK", None, "FREE_AGENT", 10, 2, "ACCEPTED", False),
+        (2, 2026, "PLAYOFF_WEEK", None, "FREE_AGENT", 11, 3, "ACCEPTED", False),
+        (3, 2026, "REGULAR_WEEK", None, "FREE_AGENT", 12, 4, "OPEN", False),       # excluded
+        (4, 2026, "REGULAR_WEEK", None, "FREE_AGENT", 13, 4, "REJECTED", False),   # not ACCEPTED
+        (5, 2026, "FREE_AGENCY", 1, "FREE_AGENT", 14, 4, "ACCEPTED", False),       # offseason -> FA-1a/b
+    ]
+    c26 = C.fa_in_season_counts(offers, 2026, completed_games=250)  # 500 team-games -> 2/500 = 0.0040
+    assert c26["signings"] == 2 and c26["decided"] == 3 and c26["open_backlog"] == 1
+    assert c26["team_games"] == 500 and c26["per_team_game"] == 0.004
+
+    in_season = {}
+    for s in (2024, 2025, 2026):
+        entry = C.fa_in_season_counts(offers if s == 2026 else [(s, s, "REGULAR_WEEK", None, "FREE_AGENT", 10, 2, "ACCEPTED", False),
+                                                                (s, s, "REGULAR_WEEK", None, "FREE_AGENT", 11, 3, "ACCEPTED", False)],
+                                      s, completed_games=250)
+        entry.update(season_facts(completed_games=260, regular_weeks_run=18))
+        in_season[s] = entry
+
+    # Without PFR cached targets: REPORT ONLY
+    rep_no_pfr = C.compare_decisions(
+        observed(fa_resolution={"acceptance": {}, "tiers": [], "in_season": in_season}),
+        targets(),
+    )
+    assert _gate(rep_no_pfr, "FA-1c").verdict == C.REPORT_ONLY
+    assert rep_no_pfr.overall == C.PASS
+
+    # With PFR targets present: scored by _three_season_gate
+    tg_pass = targets()
+    tg_pass["in_season_signings"] = {"available": True, "rate": {"lo": 0.002, "median": 0.004, "hi": 0.006}}
+    rep_pass = C.compare_decisions(
+        observed(fa_resolution={"acceptance": {}, "tiers": [], "in_season": in_season}),
+        tg_pass,
+    )
+    assert _gate(rep_pass, "FA-1c").verdict == C.PASS
+
+    tg_fail = targets()
+    tg_fail["in_season_signings"] = {"available": True, "rate": {"lo": 0.05, "median": 0.08, "hi": 0.12}}
+    rep_fail = C.compare_decisions(
+        observed(fa_resolution={"acceptance": {}, "tiers": [], "in_season": in_season}),
+        tg_fail,
+    )
+    assert _gate(rep_fail, "FA-1c").verdict == C.FAIL
+
+
+@pytest.mark.integration
+def test_fa1_reads_offers_and_tick_lt_26_observations_in_postgres():
+    """Real Postgres, rolled back: FA-1a/b read status <> 'OPEN' and tick < 26 observations (ignoring tick 26
+    post-FA observations and overwritten player_seasons.team_id); FA-1c reads REGULAR_WEEK/PLAYOFF_WEEK."""
+    import psycopg
+    dsn = _scratch_dsn()
+    with psycopg.connect(dsn) as conn:
+        cur = conn.cursor()
+        try:
+            teams = []
+            for idx in range(3):
+                cur.execute("INSERT INTO teams (name, abbreviation) VALUES (%s, %s) RETURNING id",
+                            (f"FA1 Team {idx}", f"F{idx}T"))
+                teams.append(cur.fetchone()[0])
+            t_old, t_new, t_other = teams
+
+            pids = []
+            for i in range(4):
+                cur.execute("INSERT INTO players (player_name, draft_round) VALUES (%s, %s) RETURNING id",
+                            (f"FA1 Player {i}", 1 if i < 3 else None))
+                pid = cur.fetchone()[0]
+                pids.append(pid)
+                # Overwrite player_seasons.team_id with t_new (the post-FA team!) and NULL role
+                cur.execute("INSERT INTO player_seasons (player_id, season, team_id, position, overall_rating, role) "
+                            "VALUES (%s, 2045, %s, 'WR', %s, NULL)", (pid, t_new, 90 - i * 10))
+            p_cross, p_same, p_free, p_unrated = pids
+
+            # tick 25 (< 26) holds the true pre-FA teams; tick 26 already holds post-FA teams and must be ignored
+            obs_rows = [
+                (999, 2045, 25, 1, p_cross, t_old, "SAVE"),
+                (999, 2045, 25, 1, p_same, t_new, "SAVE"),
+                (999, 2045, 25, 1, p_free, None, "SAVE"),
+                (999, 2045, 25, 1, p_unrated, t_old, "SAVE"),
+                (999, 2045, 26, 1, p_cross, t_new, "SAVE"),   # must be ignored by tick < 26!
+            ]
+            for row in obs_rows:
+                cur.execute("INSERT INTO relationship_roster_observations "
+                            "(league_id, season, tick, stop, player_id, team_id, source) "
+                            "VALUES (%s, %s, %s, %s, %s, %s, %s)", row)
+
+            offer_rows = [
+                (2045, "FREE_AGENCY", 1, "FREE_AGENT", p_cross, t_new, False, 3, 3000, 1000, 2000, "ACCEPTED", "s1"),
+                (2045, "FREE_AGENCY", 1, "FREE_AGENT", p_same, t_new, False, 2, 2000, 500, 1000, "ACCEPTED", "s2"),
+                (2045, "FREE_AGENCY", 1, "FREE_AGENT", p_free, t_other, False, 1, 1000, 0, 0, "ACCEPTED", "s3"),
+                (2045, "FREE_AGENCY", 1, "FREE_AGENT", p_unrated, t_other, False, 1, 1000, 0, 0, "OPEN", "s4"),
+                (2045, "REGULAR_WEEK", None, "FREE_AGENT", p_unrated, t_other, False, 1, 1000, 0, 0, "ACCEPTED", "s5"),
+            ]
+            for row in offer_rows:
+                cur.execute("INSERT INTO contract_offers "
+                            "(season, stage, wave, kind, player_id, team_id, from_user, years, total_value, "
+                            "bonus, guaranteed, status, seed) "
+                            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)", row)
+
+            offers = C.read_fa_offers(cur, [2045])
+            priors = C.read_fa_prior_teams(cur, [2045])
+            cohort = C.read_fa_cohort(cur, [2045])
+
+            acc = C.fa_acceptance_counts(offers, priors[2045], 2045)
+            assert acc["decided"] == 3 and acc["accepted"] == 3 and acc["open_backlog"] == 1
+            assert acc["cross_team"] == 1 and acc["same_team"] == 1 and acc["had_no_team"] == 1
+            assert acc["cross_team_share"] == round(1 / 3, 4)
+
+            tiers = C.fa_tier_shape([r for r in cohort if r[0] in pids], offers, priors[2045], 2045)
+            assert tiers["eligible"] == 4 and tiers["moved"] == 2      # p_cross + p_free moved; p_same stayed
+            assert tiers["ranked"]["eligible"] == 3 and tiers["ranked"]["moved"] == 2
+
+            in_s = C.fa_in_season_counts(offers, 2045, completed_games=10)
+            assert in_s["signings"] == 1 and in_s["per_team_game"] == 0.05
         finally:
             conn.rollback()

@@ -265,6 +265,31 @@ somewhat less than their population share.
 - **Mu source:** each player's last in-season week team (`depth_charts` / `player_stats` weeks 1–23, fallback
   `player_seasons.team_id`), `player_seasons.overall_rating`, `player_seasons.role` and `players.draft_round`.
 
+#### FA-1. Free-agency resolution (`FREE_AGENCY_RESOLUTION_DIAGNOSIS.md` §5, M-3349)
+
+Three rows beside A5 reading decided offers only (`contract_offers.status <> 'OPEN'`, excluding any unswept `OPEN`
+backlog from every denominator):
+
+- **FA-1a · Cross-team acceptance (report only):** share of `ACCEPTED` offseason FA offers (`stage IN
+  ('FREE_AGENCY', 'COMBINE')`, `kind = 'FREE_AGENT'`) from a team other than the player's last observation before
+  free agency (`relationship_roster_observations` `distinct on (season, player_id)` at `tick < 26`). Reports both
+  `cross_team / accepted` and `cross_team / (cross_team + same_team)` alongside `had_no_team` and excluded `OPEN`
+  counts. Always `REPORT ONLY` (no real offer log in nflverse).
+- **FA-1b · Signings by quality tier (report only):** the same `movement_tier_table` equal-mass OVR thirds over
+  the drafted `tick < 26` free-agency cohort (`players.draft_round` 1–7, `player_seasons.overall_rating`), where a
+  mover is a player with an `ACCEPTED` offseason FA offer whose signing team differs from his `tick < 26` team
+  (including players signing out of free agency). Read against the real A5 wAV thirds (`team_movement.tiers.shape`)
+  and `MIN_TIER_MOVERS = 20`. `player_seasons.role` is reported as the native second axis when populated, and prints
+  `role axis: unmeasured` when all NULL.
+- **FA-1c · In-season signings per team-game:** `ACCEPTED` offers in `stage IN ('REGULAR_WEEK', 'PLAYOFF_WEEK')`
+  divided by `2 * completed_games` for seasons where the weekly league office ran (`weekly_shortfall` is `None`).
+  JR approved using Pro-Football-Reference transaction logs as the real-NFL baseline (`M-3338`); because
+  `pro-football-reference.com` blocks automated fetches with a Cloudflare HTTP 403 challenge, `decision_targets.py`
+  reads locally cached `pfr_transactions_<season>.html`/`.htm`/`.csv` files from `data/history/.cache/` (active-roster
+  signings between first game and Super Bowl, excluding practice-squad additions and reserve/future deals) without
+  network requests, and `FA-1c` stays `REPORT ONLY` until those cached files are placed on disk (then scores as a
+  3-season rate gate within ±20% relative of the PFR median and each season inside the observed band).
+
 ### A6. Draft by round (2015–2021 classes)
 
 | Round | n | median career games | median wAV | share with 2+ started seasons |
