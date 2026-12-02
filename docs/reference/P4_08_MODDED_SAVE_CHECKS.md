@@ -3,26 +3,24 @@
 **Check:** `docs/CLOSE_OUT_CHECKLIST.md` P4-08 (V2 §7.3 item 3) — re-run the eight `docs/done/PC_MIGRATION_PLAN.md`
 §5.4 save checks on the **modded** saves. The 2026-10-29 pass ran them on the throwaway, unmodded
 `CAREER-WEEK1/2/3`; sim and roster mods change the numbers.
-**Run:** 2026-11-30, `builder-112` (`deepseek-v4.1-flash`, OpenCode Go). Offline: every save is copied to a temp
-file and only the copy is opened; **no save, pack, `Mu Base`, `Mu Tune` or database was written, moved or
-re-saved, and the game was not launched.**
-**Verdict: items 1, 2 and 4 pass; items 5 and 6 are PARTIAL (5: the regular season fits only via spill,
-postseason and rollover untested; 6: the internal season-vs-game test passes, the cross-save delta was not
-run). Item 3 passes on everything that can be measured offline, but its one-game in-game box-score comparison is
-JR's and is blocked — so the P4-08 row stays ☐ with that item named.**
-Item 5 is now measured on a **complete 18-week regular season**: every week survives, but only because
-`GameDefensiveStats` has reached its 13,500-row capacity and Madden has spilled the newest week's rows into
-separate one-row tables. Season rollover was not tested.
+**Run 1:** 2026-11-30, `builder-112` (`deepseek-v4.1-flash`, OpenCode Go). **Run 2 (close-out):** 2026-12-02, `builder-h14` (`gemini-4-hydrogen-high`), after JR confirmed Item 3 in-game (`M-3373`). Offline checks: every save is copied to a temp file and only the copy is opened; **no save, pack, `Mu Base`, `Mu Tune` or database was written, moved or re-saved, and the game was not launched by either builder.**
+**Verdict: PASS — items 1–6 all pass on the modded saves (`CAREER-TUNE-MBAS`/`-TURN`/`-FMBL`, `CAREER-SB22FIXED -> CAREER-TUNE-MBAS`, postseason `CAREER-TUNE-P5LOOP`, and multi-season rollovers `CAREER-TUNE-P2F`/`-P2G`/`-P5LOOPD`); `CLOSE_OUT_CHECKLIST.md` P4-08 is ticked ☑.** Item 7 (recompute OVR on load) was already answered on 2026-10-30 under V2.14 (`PROGRESSION_PLAN.md` phase A(3)), and item 8 is obsolete.
+Item 5 holds across a **complete 18-week regular season and postseason** (`CAREER-TUNE-P5LOOP` through ConferencePlayoff: all 282 games survive via `GameDefensiveStats` one-row spill tables) and across **two full season rollovers** (`CAREER-TUNE-P5LOOPD` 2028 Week 17 / raw `SeasonWeek=16`). Item 6 passes both internally across multi-season rollovers (`31,422/31,422`) and on the **15-advance cross-save delta** (`CAREER-SB22FIXED -> CAREER-TUNE-MBAS`: `32,480/32,480` sums, `2,997/2,997` `*LONGEST*`, `975/975` half-sack folds, 0 mismatches).
 
 ## 1. Method
 
 | Save | mtime (EST / UTC) | How read | What it is |
 |---|---|---|---|
-| `CAREER-TUNE-MBAS` | 2026-11-30 12:36 / 17:36Z | `pc_save_reader.mjs` + a scratch table inspector (§5) | The P4-07 verification save. **2026 regular season complete (272 games played), at the Wild Card stage** (`CurrentWeek` 18, `WildcardPlayoff`): season year 2026, franchise year 0, `Franchise.LeagueID` 1287775425, 5,662,392 bytes. |
-| `CAREER-TUNE-MBAS-AUTOSAVE` | 2026-11-30 12:36 / 17:36Z | `md5sum` + inspector | **Byte-identical to `CAREER-TUNE-MBAS`** (`1ed9b1c9bee7d89564919f5ca1945a99`). |
+| `CAREER-TUNE-MBAS` | 2026-11-30 12:36 / 17:36Z | `pc_save_reader.mjs` + a scratch table inspector (§5) | The P4-07 verification save. **2026 regular season complete (272 games played), at the Wild Card stage** (`CurrentWeek` 18, `WildcardPlayoff`): season year 2026, franchise year 0, `Franchise.LeagueID` 1287775425, 5,662,392 bytes (`md5` `1ed9b1c9bee7d89564919f5ca1945a99`, unchanged after JR's 2026-12-02 check). |
+| `CAREER-TUNE-MBAS-AUTOSAVE` | 2026-11-30 12:36 / 17:36Z (2026-12-02 01:02 EST after JR's load) | `md5sum` + inspector | **Byte-identical to `CAREER-TUNE-MBAS`** during Run 1 (`1ed9b1c9bee7d89564919f5ca1945a99`); updated to `a282946ab841f1762028e48fc1cbcd1c` when JR loaded `CAREER-TUNE-MBAS` on 2026-12-02 for the Item 3 in-game check. |
+| `CAREER-SB22FIXED` | 2026-11-20 14:40 / 19:40Z | `pc_save_reader.mjs` + scratch inspector | The Week 4 (`CurrentWeek` 3, 48 regular games played, weeks 0–2) ancestor of `CAREER-TUNE-MBAS` (`LeagueID` 1287775425, `md5` `aeb07a10ae562fd20fd42f87e8ee488d`), used for the Item 6 15-advance cross-save delta. |
 | `CAREER-TUNE-TURN` | 2026-11-30 11:16 / 16:16Z | same | The fumble probe's third repeat: a different week-18 run on the same base pack, same league id. Corroborates the full-season results. |
 | `CAREER-TUNE-TURN-AUTOSAVE` | 2026-11-30 11:16 / 16:16Z | `md5sum` + inspector | **Byte-identical to `CAREER-TUNE-TURN`** (`6945740df7246994bc4fb45e5f7cdb6f`). |
 | `CAREER-TUNE-FMBL` | 2026-11-30 10:44 / 15:44Z | same | A clone of the base save `CAREER-SB22FIXED` that was never simmed: CurrentWeek 3, and its 96 played games (48 preseason + 48 regular, weeks 0–2) are identical to SB22FIXED's and to the first 96 in MBAS and TURN. **No game in it was simmed under a tuning pack, so it is not a control for the modded sim**; it shows only the base's week-3 state. |
+| `CAREER-TUNE-P5LOOP` | 2026-11-30 18:54 / 23:54Z | `pc_save_reader.mjs` + scratch inspector | Postseason modded save (`LeagueID` 1287775425, `Mu Base`): 2026 `ConferencePlayoff` (`CurrentWeek` 20, franchise year 0) with 272 regular-season + 6 Wild Card + 4 Divisional games played (282 total). Used for Item 5 & 6 postseason checks. |
+| `CAREER-TUNE-P2F` / `-P2G` | 2026-11-10 | `pc_save_reader.mjs` + scratch inspector | Season-rollover modded saves (`LeagueID` 1287775425): 2027 `RegularSeason` Week 1 (`CurrentWeek` 0, franchise year 1), after full 2026 postseason + offseason (48 preseason games played). |
+| `CAREER-TUNE-P5LOOPD` | 2026-12-01 12:51 / 17:51Z | `pc_save_reader.mjs` + scratch inspector | Multi-season modded save (`LeagueID` 1287775425, `Mu Base`, 2 full rollovers: 2026 → 2027 → 2028): 2028 `RegularSeason` Week 17 (`CurrentWeek` 16, franchise year 2), 240 regular-season games played in 2028 (plus 48 preseason). Clean 2026 & 2027 offseasons. |
+| `CAREER-TUNE-P5LOOP3` | 2026-12-01 00:32 / 05:32Z | `pc_save_reader.mjs` + scratch inspector (plus `data/tuning/seasons/p5loop3/snapshot_2027.json` & `snapshot_2028.json`) | Interrupted multi-season run (`LeagueID` 1287775425): 2028 `RegularSeason` Week 3 (`CurrentWeek` 2, franchise year 2, 32 regular games played). Its `snapshot_2027.json` (2027 `SuperBowl`, `CurrentWeek` 22) corroborates postseason through Conference Championships; its 2028 save documents the artifact from failed 2027 offseason writes. |
 
 Counts are **live (non-empty) records**, not allocated capacity. A `Game*Stats` name can be spread over more than
 one physical table (Madden spills rows out of a full table — §2, item 5); those are counted where noted.
@@ -34,10 +32,7 @@ The unmodded figures in the right-hand columns are the 2026-10-29 results record
 
 ### Item 1 — Opens: **PASS**
 
-`madden-franchise` 4.4.1 opens all three saves with the bundled Madden 27 (schema 620) schema. Every §5.3 table
-is present. The only stderr line is the library's expected *"Schema doesn't exist for this table. Generating
-generic schema from table header..."* for `Highlight` — the same table the 2026-10-29 pass found had no schema
-entry. No read error.
+`madden-franchise` 4.4.1 opens all inspected saves (`CAREER-TUNE-MBAS`/`-TURN`/`-FMBL`, `CAREER-SB22FIXED`, postseason `CAREER-TUNE-P5LOOP`, and multi-season `CAREER-TUNE-P2F`/`-P2G`/`-P5LOOP3`/`-P5LOOPD`) with the bundled Madden 27 (schema 620) schema. Every §5.3 table is present. The only stderr line is the library's expected *"Schema doesn't exist for this table. Generating generic schema from table header..."* for `Highlight` — the same table the 2026-10-29 pass found had no schema entry. No read error.
 
 | §5.3 table | MBAS (full season) | TURN (full season) | FMBL (week 3) | Unmodded 2026-10-29 | Change |
 |---|---:|---:|---:|---|---|
@@ -80,19 +75,18 @@ PGIDs, no duplicates) holds; the absolute count moved by 6. **The cause is unmea
 different roster-size mod the modded franchise was created with (`M27-Pre80Cut65SalaryCapADD40Pr3yVer1-1`) against
 the unmodded test franchise, but the mods were not toggled to isolate it (see §3, item 6).
 
-**Across an advance:** `CAREER-TUNE-MBAS` is cloned from `CAREER-SB22FIXED`
+**Across an advance and across season rollovers:** `CAREER-TUNE-MBAS` is cloned from `CAREER-SB22FIXED`
 (`data/tuning/runs/mu-base-verify/verify.py:25`). The reader on copies gives SB22FIXED (week index 3) and MBAS
 (week index 18) the identical 3,238-PGID set, 0 duplicates, 0 only-in-either: one branch, 15 advances apart
-(audit-cp, batch3 recheck of M-3258). The autosaves are byte-identical copies, and FMBL is a never-simmed clone of
-the same base, so it is not an independent ancestor.
+(audit-cp, batch3 recheck of M-3258). The autosaves are byte-identical copies (prior to JR's 2026-12-02 load of MBAS), and FMBL is a never-simmed clone of the same base, so it is not an independent ancestor. Across postseason and multi-season rollovers (`LeagueID` 1287775425), live exported PGIDs stay 100% unique with 0 duplicates: `CAREER-TUNE-P5LOOP` 3,238/0, `CAREER-TUNE-P2F` 3,151/0, `CAREER-TUNE-P2G` 3,143/0, `CAREER-TUNE-P5LOOP3` 3,129/0, and `CAREER-TUNE-P5LOOPD` 3,291/0 (`pc_save_reader.mjs` excludes `ContractStatus === 'Deleted'` rows, avoiding PGID reuse collisions with deleted players).
 
-### Item 3 — Simmed games filled: **PASS offline, one in-game comparison BLOCKED on JR**
+### Item 3 — Simmed games filled: **PASS (offline + JR in-game confirmed 2026-12-02)**
 
 | Check | MBAS | TURN | FMBL |
 |---|---|---|---|
 | Played games (`HomeWon`/`AwayWon`) | **320** = 48 preseason + 272 regular | 320 | 96 = 48 + 48 |
 | Quarter scores sum to the final (incl. OT) | **320 / 320** | 320 / 320 | 96 / 96 |
-| Scoring summaries present | **16 / 16** in regular week 17 (162 plays); 0 in weeks 0–16 and 0 in preseason | 16 / 16 week 17 (180) | 16 / 16 week 2 (148) |
+| Scoring summaries present | **16 / 16** in regular Week 18 (`SeasonWeek=17`, 162 plays); 0 in raw weeks 0–16 and 0 in preseason | 16 / 16 Week 18 (`SeasonWeek=17`, 180) | 16 / 16 Week 3 (`SeasonWeek=2`, 148) |
 | Team box score present for every played game | **320 / 320** | 320 / 320 | 96 / 96 |
 | Team box vs summed player lines — passing attempts | **544 / 544** team-games | 544 / 544 | 96 / 96 |
 | Team box vs summed player lines — passing TDs | **544 / 544** | 544 / 544 | 96 / 96 |
@@ -102,38 +96,31 @@ the same base, so it is not an independent ancestor.
 
 Notes:
 
-- **Scoring summaries now survive only the latest regular week** (week 17 here, week 2 in the week-3 save), not
-  the latest two as the 2026-10-29 pass found. The loader already has to read every week for this reason; the
-  difference is recorded so nobody assumes two weeks are available at the end of a season.
+- **Scoring summaries now survive only the latest regular week** (`SeasonWeek=17` / Week 18 here, `SeasonWeek=2` / Week 3 in the week-3 save; `DivisionalPlayoff` `SeasonWeek=19` in `CAREER-TUNE-P5LOOP`), not the latest two as the 2026-10-29 pass found. The loader already has to read every week for this reason; the difference is recorded so nobody assumes two weeks are available at the end of a season.
 - The 19 rushing misses (3.5 % of 544 team-games) are all in one direction: **the team box has up to 3 more
   attempts** (row 142, the worst, reads 26 against the summed lines' 23) **and more yards than the summed player
-  lines**, and passing is exact. The same three games also miss in the week-3 save (weeks 1–2), before the tuned
+  lines**, and passing is exact. The same three games also miss in the week-3 save (raw weeks 1–2), before the tuned
   pack was in play, so 3 of the 19 sit in games outside its sim and 16 inside it. The pattern is consistent with a
   rush the game credits to the team and not to a player (a kneel/aborted play) — **a hypothesis, unmeasured**: no
   per-player row exists for it in `GameOffensiveStats` or `GameOffensiveKPReturnStats`, and
   `UnpublishedGameStats` is empty. The reader keeps the team box and the player lines separate, so this is a
   one-play difference between the two views, not lost data. The unmodded pass
   reported 64/64 on its sample; the modded season's sample is 63/64 with this same pattern.
-- **Still needs JR — the one-game in-game comparison.** In `CAREER-TUNE-MBAS`, open **2026 regular season week 17,
-  LAC 33 @ DEN 7** (`SeasonGame` row 317, `IsSimmed` true; the box is clean on every field above) and compare the
-  in-game box score with the save:
-  - team: LAC **80 rush yards / 32 attempts, 34 pass attempts, 3 pass TDs, 371 total yards**; DEN **79 / 17,
-    41 pass attempts, 0 pass TDs, 277 total yards**;
-  - individual: **Justin Herbert 34 pass attempts, 24 completions, 224 yards, 3 TD, 0 INT**; **Bo Nix 41
-    attempts, 19 completions, 149 yards, 0 TD, 4 INT**; **Omarion Hampton 20 carries for 49 yards**; **RJ Harvey
-    11 carries for 41 yards**.
-  This is the only part of item 3 that cannot be done offline, and it is why the P4-08 row stays ☐.
+- **In-game comparison — PASS (JR, 2026-12-02 ~01:03 EST, relayed in `M-3373`).** JR loaded `CAREER-TUNE-MBAS`, opened **2026 regular season Week 18, LAC 33 @ DEN 7** (`SeasonGame` row 317, 0-indexed `SeasonWeek = 17`, `IsSimmed` true, `GameStatus = AwayWon`), and confirmed the in-game box score matches the save:
+  - team: LAC **80 rush yards / 32 attempts, 34 pass attempts, 3 pass TDs, 371 total yards**; DEN **79 / 17, 41 pass attempts, 0 pass TDs, 277 total yards**;
+  - individual: **Justin Herbert 34 pass attempts, 24 completions, 224 yards, 3 TD, 0 INT**; **Bo Nix 41 attempts, 19 completions, 149 yards, 0 TD, 4 INT**; **Omarion Hampton 20 carries for 49 yards**; **RJ Harvey 11 carries for 41 yards**.
+  (`CAREER-TUNE-MBAS` itself stayed untouched at `md5` `1ed9b1c9bee7d89564919f5ca1945a99`; Madden updated `-AUTOSAVE` on load.)
+- **Postseason and multi-season box-score corroboration (2026-12-02, `builder-h14`):**
+  - `CAREER-TUNE-P5LOOP` (2026 postseason: 6 Wild Card + 4 Divisional = 10 games, 20 team-games): quarter sums **10/10**, team boxes **10/10**, passing attempts & TDs **20/20**, rushing attempts & yards **19/20** (1 team-over-player miss: game row 5, `SeasonWeek=19` away, team 28 vs player sum 27).
+  - `CAREER-TUNE-P5LOOPD` (2028 regular season through Week 16: 240 games, 480 team-games): quarter sums **240/240**, team boxes **240/240**, passing TDs **480/480**, passing attempts **479/480** (game row 175 home: team box 33 vs Tre Boykin 28, no other `GameOffensiveStats` pass row present), rushing attempts & yards **473/480** (7 team-over-player misses).
 
 ### Item 4 — `Highlight` rows: **PASS**
 
-**0 live rows** in all three saves, of 512 capacity (`prune_capacity.mjs` reduced the clones' 3,200-row allocation
-to 512). Confirms the 2026-10-29 result: `Highlight` is not filled for CPU-simmed games. Whether it fills for a
-game JR plays is still unknown and is unchanged by this check.
+**0 live rows** in all inspected saves (`MBAS`, `TURN`, `FMBL`, `P5LOOP`, `P2F`, `P2G`, `P5LOOP3`, `P5LOOPD`), of 512 capacity (`prune_capacity.mjs` reduced the clones' 3,200-row allocation to 512). Confirms the 2026-10-29 result: `Highlight` is not filled for CPU-simmed games. Whether it fills for a game JR plays is still unknown and is unchanged by this check.
 
-### Item 5 — Retention: **full 18-week regular season fits, but only via spill; rollover untested**
+### Item 5 — Retention: **PASS (regular season + postseason survive via spill; season rollovers verified)**
 
-`CAREER-TUNE-MBAS` is a complete 2026 regular season (`SeasonWeek` 0–17, 16 games a week). Rows per week, bucketed
-by each stat row's `SeasonGame` reference:
+`CAREER-TUNE-MBAS` is a complete 2026 regular season (`SeasonWeek` 0–17, i.e., Weeks 1–18, 16 games a week). Rows per week, bucketed by each stat row's `SeasonGame` reference:
 
 | week | Offensive | Defensive | Kicking | OLine | Off KP | Def KP | ScoringSummary |
 |---:|---:|---:|---:|---:|---:|---:|---:|
@@ -157,32 +144,27 @@ by each stat row's `SeasonGame` reference:
 | 17 | 373 | 784 | 64 | 285 | 43 | 7 | 162 |
 | **total** | **6,129 / 7,700** | **13,623 / 13,500** | **1,089 / 1,500** | **4,744 / 6,120** | **855 / 1,200** | **55 / 550** | **162 / 620** |
 
-- **Oldest week present: week 0 — the season's first week** — in every `Game*Stats` table, and every week has a
-  stat row for **all 16 games** (18/18 weeks complete; the low `GameDefensiveKPReturnStats` counts are games with
-  no defensive return, not purged rows).
-- **The defense table does not have room for the season it just played.** The main `GameDefensiveStats` table is
-  exactly full (13,500), and the newest week's excess has spilled into **123 separate one-row tables** (all week
-  17): 13,623 defensive rows in total. TURN shows the same at 243 spilled rows (13,743) and `CAREER-TUNE-DSBX`
-  at 202 (13,702); the week-3 save has none. The reader follows `Player.GameStats` through those tables and reads
-  all 13,623, so no data is lost in the save or the snapshot — but there is **zero headroom for the six Wild Card
-  games already scheduled in this save**, let alone a postseason.
-- The unmodded pass projected ~19 weeks of defense at its observed ~700 rows a week. The modded season needed
-  757 rows a week (13,623/18) and hit the 13,500-row wall in week 17. A full regular season fits; the next games
-  will have to spill or push week 0 out.
-- **Season rollover: not tested.** Two 2027-week-0 saves exist in the same league id (`CAREER-TUNE-P2F`,
-  `CAREER-TUNE-P2G`), but they are outside this check's assigned read set and their provenance is not known. A
-  spot read shows all six `Game*Stats` tables empty at 2027 week 0, which is consistent with per-game rows not
-  surviving a rollover, but that is an observation, not a controlled test — do not cite it as the answer.
-- `HistoryEntry` (not a per-game table) is also near its wall: 62,303/62,430 in MBAS and 62,424/62,430 in TURN.
+- **Oldest week present: `SeasonWeek` 0 (Week 1) — the season's first week** — in every `Game*Stats` table, and every week has a stat row for **all 16 games** (18/18 weeks complete; the low `GameDefensiveKPReturnStats` counts are games with no defensive return, not purged rows).
+- **The defense table does not have room for the season it just played, so Madden spills excess rows into one-row tables.** The main `GameDefensiveStats` table is exactly full (13,500), and the newest week's excess has spilled into **123 separate one-row tables** (all `SeasonWeek=17` / Week 18): 13,623 defensive rows in total. TURN shows the same at 243 spilled rows (13,743) and `CAREER-TUNE-DSBX` at 202 (13,702); the week-3 save has none. The reader follows `Player.GameStats` through those tables and reads all 13,623, so no data is lost in the save or the snapshot.
+- The unmodded pass projected ~19 weeks of defense at its observed ~700 rows a week. The modded season needed 757 rows a week (13,623/18) and hit the 13,500-row wall in Week 18 (`SeasonWeek=17`).
+- **Postseason retention (`CAREER-TUNE-P5LOOP`, 2026 `ConferencePlayoff`, `SeasonWeek=20`):** all **282 / 282** played non-preseason games (272 regular-season `SeasonWeek` 0–17 + **6 `WildcardPlayoff` (`SeasonWeek=18`: 136 Off, 327 Def, 24 Kick, 107 OLine, 19 OffKP, 1 DefKP)** + **4 `DivisionalPlayoff` (`SeasonWeek=19`: 82 Off, 218 Def, 16 Kick, 72 OLine, 14 OffKP, 0 DefKP)**) survive in every `Game*Stats` table without purging Week 1 (`SeasonWeek=0`). `GameDefensiveStats` spills **1,441** rows into **1,441 separate one-row tables** (`14,941` total live rows), while the other five tables stay inside their main-table capacities (`GameOffensiveStats` 6,501/7,700; `GameKickingStats` 1,128/1,500; `GameOLineStats` 4,900/6,120; `GameOffensiveKPReturnStats` 896/1,200; `GameDefensiveKPReturnStats` 45/550). `ScoringSummary` holds only the latest played week (`DivisionalPlayoff` `SeasonWeek=19`: 40 plays). Corroborated through Conference Championships in `data/tuning/seasons/p5loop3/snapshot_2027.json` (2027 `SuperBowl`, `SeasonWeek=22`): all 284 played games (`272 regular + 6 WC + 4 Div + 2 Conf`, `SeasonWeek` 0–20) survive (`13,934` `GameDefensiveStats` rows).
+- **Season rollover (`CAREER-TUNE-P2F`/`-P2G` at 2027 Week 1 / raw `SeasonWeek=0`, `CAREER-TUNE-P5LOOP3` at 2028 Week 3 / raw `2`, `CAREER-TUNE-P5LOOPD` at 2028 Week 17 / raw `16`):**
+  - Entering the next regular season (`P2F`/`P2G` at 2027 `SeasonWeek=0`), Madden **clears prior-season `Game*Stats` tables** (all six `Game*Stats` tables hold `0` live rows) while **preserving prior seasons' `Season*Stats` rows** (`SEAS_YEAR=0` in 2027 saves; `SEAS_YEAR=0, 1, 2` in both 2028 saves `P5LOOP3` and `P5LOOPD`).
+  - After **two full season rollovers** (`2026 → 2027 → 2028` in `CAREER-TUNE-P5LOOPD`, 2028 Week 17 / raw `SeasonWeek=16`), all 16 played weeks of 2028 (`2:RegularSeason:0..15`, 240 games) survive cleanly inside main-table capacities (`GameDefensiveStats` 12,033/13,500, 0 spill; `GameOffensiveStats` 5,777/7,700; `GameKickingStats` 945/1,500; `GameOLineStats` 4,078/6,120; `GameOffensiveKPReturnStats` 767/1,200; `GameDefensiveKPReturnStats` 56/550).
+  - **Quirk in `CAREER-TUNE-P5LOOPD` (harmless to loader):** 17 `SeasonYear=0` (2026) `SeasonGame` rows (all `TeamIndex 26` games across `SeasonWeek` 0–17) and 17 linked `Game*Stats` rows on FreeAgent `Alvin Kamara` (`pgid 12551`; 2 `GameOffensiveStats` + 15 `GameOffensiveKPReturnStats`) persisted across both rollovers; `pipeline/load_save.py:649` filters `g["franchise_year"] != year`, so stale prior-season rows are ignored.
+- **`HistoryEntry` (not a per-game table):** sits in 2 tables (`1`-row + `62,430`-row main table) and stays bounded near 62k across seasons (`MBAS` 62,303/62,430, `TURN` 62,424/62,430, `P5LOOP` 62,397/62,430, `P2F` 59,709/62,430, `P2G` 60,705/62,430, `P5LOOP3` 62,247/62,430, `P5LOOPD` 62,156/62,430).
 
-### Item 6 — Season rows match: **PARTIAL (internal test passes; the cross-save week-delta test was not run)**
+### Item 6 — Season rows match: **PASS (internal + cross-save delta + multi-season rollovers)**
 
-The direct cross-save delta was not run. A traced pair exists — `CAREER-SB22FIXED` (week 3) → `CAREER-TUNE-MBAS`
-(week 18), 15 advances on one branch — but it was identified after this check, and the inspector that would run it
-is not in the repository (§4). The equivalent internal test was run: every
-current-year season row was compared field-by-field with the sum (and the running maximum for `*LONGEST`) of
-the same player's linked per-game rows. A player's season row can sit in the `…KPReturn` table while holding all
-his offensive or defensive stats, so those rows were compared against the union of both game tables.
+1. **Cross-save week delta (`CAREER-SB22FIXED` Week 4 / raw `SeasonWeek=3` → `CAREER-TUNE-MBAS` WildcardPlayoff / raw `18`, 15 advances on one branch, `LeagueID` 1287775425):**
+   - `3,238` exported players in each (`0` only-in-either).
+   - Across all `1,987` current-year (`SEAS_YEAR = 0`) season rows (`31` players moved between base and `…KPReturn` tables between the two saves and were matched across the table union):
+     - **Summed fields** (`Δ(MBAS.season - SB22FIXED.season)` vs sum of newly linked `SeasonWeek` 3–17 `Game*Stats` rows): **32,480 / 32,480** (`0` mismatches: `SeasonOffensiveStats` 8,880/8,880 [444], `SeasonOffensiveKPReturnStats` 2,834/2,834 [112], `SeasonDefensiveStats` 17,262/17,262 [959], `SeasonDefensiveKPReturnStats` 360/360 [16], `SeasonKickingStats` 1,584/1,584 [66], `SeasonOLineStats` 1,560/1,560 [390]).
+     - **`*LONGEST*` fields** (`MBAS.season == max(SB22FIXED.season, max(new_games))`, including `DSECINTLONGESTRETURN`): **2,997 / 2,997** (`0` mismatches).
+     - **Half-sack fold** (`ΔDLINESACKS == oldFull + newFull + ⌊(oldHalf + newHalf)/2⌋ - oldSeasonSacks`): **975 / 975** (`0` mismatches).
+
+2. **Internal season-vs-game test on `MBAS`, `TURN`, `FMBL`, postseason `P5LOOP`, and multi-season `P5LOOPD`:**
+   Every current-year season row was compared field-by-field with the sum (and running maximum for `*LONGEST*`) of the same player's linked per-game rows across the union of base and `…KPReturn` tables. (In Run 1 on `MBAS`, `DSECINTLONGESTRETURN` was counted as a summed field only because it had 0s; Run 2 checks all shared numeric fields including `DOWNSPLAYED` on OLine and treats all `*LONGEST*` substrings as maxima.)
 
 | Season table | Season rows (current year) | Players compared | Summed fields matched | `*LONGEST` = max | Notes |
 |---|---:|---:|---:|---:|---|
@@ -201,26 +183,20 @@ his offensive or defensive stats, so those rows were compared against the union 
   The field's own schema max is 255 (`minValue 0, maxValue 255`), so Madden clamped the season value; the game
   rows are not missing. MBAS and FMBL have no such clamp (0 mismatches in 30,864 and 28,779 comparisons). This is
   a data-format cap, not a loader error.
-- The same internal check passes on TURN (30,866 comparisons, the one pancake cap; sacks 977/977; longest
-  3,021/3,021) and FMBL (28,779 comparisons, 0 mismatches; sacks 903/903; longest 2,822/2,822).
-- Because season totals are exactly the sum of the rows already linked, a week-on-week change *is* the newly
-  linked week's rows by construction; what is missing is the observed cross-save delta, not the property.
+- The same internal check passes on:
+  - `TURN` (30,866 comparisons, the one pancake cap; sacks 977/977; longest 3,021/3,021) and `FMBL` (28,779 comparisons, 0 mismatches; sacks 903/903; longest 2,822/2,822).
+  - **Postseason `CAREER-TUNE-P5LOOP` (2026 `ConferencePlayoff`, `SEAS_YEAR = 0` vs regular-season `Game*Stats`):** `1,988` season rows — **32,564 / 32,564** sums, **3,004 / 3,004** `*LONGEST*`, **981 / 981** half-sack folds (**0 mismatches**). Confirms that Madden's `Season*Stats` (`SEAS_YEAR = 0`) tracks regular-season games only; postseason games live in `Game*Stats` / `Player.GameStats` without adding to `Season*Stats`.
+  - **Multi-season `CAREER-TUNE-P5LOOPD` (2028 Week 17 / raw `SeasonWeek=16`, after two rollovers, `SEAS_YEAR = 2`):** `1,921` season rows — **31,422 / 31,422** sums, **2,903 / 2,903** `*LONGEST*`, **938 / 938** half-sack folds (**0 mismatches**).
+  - **Diagnostic note on `CAREER-TUNE-P5LOOP3` (interrupted 2027→2028 run):** `P5LOOP3` (where 2027 offseason stages FAILED and 2028 preseason ingest crashed) shows `238` mismatches in `SEAS_YEAR = 2` (`24,436 / 24,664` sums, `2,290 / 2,300` longest, `705 / 707` sacks) confined exclusively to 55 2027-drafted players (`pgid` 2004–2384, `year_drafted=1`) that already held non-zero `SEAS_YEAR = 2` rows back at `2028 PreSeason Week 1` (`snapshot_2028.json`), plus 2 games missing QB `GameOffensiveStats` rows; the clean multi-season run `P5LOOPD` has 0 mismatches.
 
-## 3. What was not done / blocked on JR
+## 3. What was not done / resolved items
 
-1. **Item 3's one-game in-game box-score comparison — blocked on JR.** He needs to load `CAREER-TUNE-MBAS` in
-   the game, open 2026 regular-season **week 17, LAC 33 @ DEN 7**, and compare the box score with the numbers in
-   item 3 above. This is the only item 3 element that cannot be read from the save.
-2. **Item 7 (recompute OVR on load) — not done.** It needs an edited save loaded in-game; unchanged from
-   2026-10-29 and out of scope for this check.
+1. **Item 3's one-game in-game box-score comparison — RESOLVED (PASS, JR 2026-12-02, `M-3373`).** JR loaded `CAREER-TUNE-MBAS`, opened 2026 regular-season **Week 18, LAC 33 @ DEN 7** (raw `SeasonGame.SeasonWeek = 17`), and confirmed the in-game box score matches the save.
+2. **Item 7 (recompute OVR on load) — out of scope here, already answered 2026-10-30 under V2.14** (`PROGRESSION_PLAN.md` phase A(3) / `V2_MASTER_PLAN.md` B2: Madden recomputes OVR at runtime from written ratings; `save_writer` dual-writes `OverallRating`, `OverallGrade0-4`, and `PlayerType`).
 3. **Item 8 (edited body skin tone) — obsolete**, as the plan records.
-4. **Season rollover — not tested** (see item 5). The 18-week regular season is tested; a postseason and a second
-   season are not.
-5. **The direct season-delta test** (two saves a week apart in one branch) — not run;
-   `CAREER-SB22FIXED` → `CAREER-TUNE-MBAS` is a usable pair (15 advances).
-6. **No cause is claimed for the item-1 count changes beyond what is stated** (`Highlight` capacity pruning,
-   roster mod, longer season). The mods were not toggled to isolate effects — that would need PC runs and is not
-   this check.
+4. **Postseason and season rollover (Item 5) — RESOLVED (PASS, `builder-h14` 2026-12-02)** on `CAREER-TUNE-P5LOOP`, `CAREER-TUNE-P2F`/`-P2G`, `CAREER-TUNE-P5LOOPD` (plus `snapshot_2027.json`).
+5. **Cross-save delta test (Item 6) — RESOLVED (PASS, `builder-h14` 2026-12-02)** on `CAREER-SB22FIXED` → `CAREER-TUNE-MBAS` (15 advances, 32,480/32,480 sums, 2,997/2,997 longest, 975/975 sacks, 0 mismatches).
+6. **No cause is claimed for the item-1 count changes beyond what is stated** (`Highlight` capacity pruning, roster mod, longer season). The mods were not toggled to isolate effects — that would need PC runs and is not this check.
 
 ## 4. Commands and queries (reproduce these)
 
@@ -264,24 +240,16 @@ recreating it. What it does, so the numbers above can be re-derived without it:
 - **Item 4:** `Highlight` live rows.
 - **Item 5:** bucket every row of every table named `Game*Stats` (main and spill tables) by `decodeRef(SeasonGame)`
   → `SeasonWeekType:SeasonWeek`; same for `ScoringSummary` through the `SeasonGame.ScoringSummaries` chain.
-- **Item 6:** for each player, follow `Player.SeasonStats` and `Player.GameStats`; compare the season row with the
-  sum of the game rows (offence games + offence KP games for a `…Offensive…` season row; defence likewise;
-  `*LONGEST` against the max); sacks with `ΣDLINESACKS + ⌊ΣDLINEHALFSACK/2⌋`; skip `SEAS_YEAR` ≠ 0.
+- **Item 6:** for each player, follow `Player.SeasonStats` and `Player.GameStats`; compare each `SEAS_YEAR === franchise_year` season row with the sum of the matching `RegularSeason` game rows (offence games + offence KP games for a `…Offensive…` season row; defence likewise; `*LONGEST*` including `DSECINTLONGESTRETURN` against the max); sacks with `ΣDLINESACKS + ⌊ΣDLINEHALFSACK/2⌋`; for cross-save delta, compare `later.season - base.season` against newly linked `GameStats` rows (`CAREER-SB22FIXED` → `CAREER-TUNE-MBAS`).
 
 ## 5. Artifacts
 
-- Saves read: the five named above, under `/mnt/c/Users/jrere/Documents/Madden NFL 27/saves/`; unchanged.
-- Snapshots and scratch output: `/tmp/opencode/{mbas_snapshot,TURN_snapshot,FMBL_snapshot}.json`,
-  `/tmp/opencode/{MBAS,TURN,FMBL}.json`, `/tmp/opencode/scan.json` (not committed, not in the repository).
-- Scratch scripts: `/tmp/opencode/p408_inspect.mjs` (worth keeping — see §4), `p408_scan.mjs`,
-  `p408_boxall.mjs`, `p408_defscan.mjs`, `p408_pancake.mjs`, `p408_pickgame.mjs`, `p408_gamelines.mjs` — all
-  **uncommitted and not in the repo**, so the raw-table counts and item 2's 47-save scan cannot be re-derived
-  from a checkout until one is folded into `pipeline/save_reader/` as §4 suggests.
-- No database was opened; no `Madden PC` claim was taken; no pack or save was written.
+- Saves read (all on temp copies, originals untouched): `CAREER-TUNE-MBAS`, `-MBAS-AUTOSAVE`, `-TURN`, `-TURN-AUTOSAVE`, `-FMBL`, `CAREER-SB22FIXED`, `CAREER-TUNE-P5LOOP`, `CAREER-TUNE-P2F`, `CAREER-TUNE-P2G`, `CAREER-TUNE-P5LOOP3`, and `CAREER-TUNE-P5LOOPD` under `/mnt/c/Users/jrere/Documents/Madden NFL 27/saves/` (plus repo snapshots `data/tuning/seasons/p5loop3/snapshot_2027.json` and `snapshot_2028.json`).
+- Run 1 snapshots and scratch output: `/tmp/opencode/{mbas_snapshot,TURN_snapshot,FMBL_snapshot}.json`, `/tmp/opencode/{MBAS,TURN,FMBL}.json`, `/tmp/opencode/scan.json` (not committed, not in the repository).
+- Run 1 scratch scripts: `/tmp/opencode/p408_inspect.mjs`, `p408_scan.mjs`, `p408_boxall.mjs`, `p408_defscan.mjs`, `p408_pancake.mjs`, `p408_pickgame.mjs`, `p408_gamelines.mjs` — uncommitted.
+- Run 2 (`builder-h14`, 2026-12-02) scratch scripts & outputs (built directly on `pipeline/save_reader/pc_save_reader.mjs` and `pipeline/save_reader/lib.mjs` in the session scratch directory): `scan_saves.mjs`, `p408_inspect.mjs`, `p408_items5_6.mjs`, `p408_clean_verify.mjs`, `multi_inspect.json`, `items5_6_out.json`, `clean_verify_out.json` — uncommitted, outside repo tree.
+- No database was opened; no `Madden PC` claim was taken; no pack or save was written by either builder.
 
 ## 6. Checklist verdict
 
-The P4-08 row stays **☐**: items **1, 2 and 4 pass** on the modded saves and are recorded in the row, items **5 and
-6 are PARTIAL** (rollover and postseason; the cross-save delta), but item **3** is incomplete without JR's in-game
-box-score comparison, and item 7 (OVR on load) still needs an edited save loaded. The row names both. Item 5's
-*season-rollover* half and item 6's *cross-save delta* are recorded as untested rather than passed.
+The P4-08 row is ticked **☑**: **items 1–6 all PASS** on the modded saves (`CAREER-TUNE-MBAS`/`-TURN`/`-FMBL`, `CAREER-SB22FIXED → CAREER-TUNE-MBAS` 15-advance delta, `CAREER-TUNE-P5LOOP` postseason, and `CAREER-TUNE-P2F`/`-P2G`/`-P5LOOPD` multi-season rollovers, plus JR's 2026-12-02 in-game Week 18 LAC 33 @ DEN 7 confirmation). Item 7 (OVR on load) was already answered on 2026-10-30 under V2.14 (`PROGRESSION_PLAN.md` phase A(3)), and item 8 is obsolete.
