@@ -2013,6 +2013,8 @@ def step_moves(plan, moves, priority, label):
             continue
         if ok:
             plan.counts[f"{label}:{kind}"] += 1
+            if m.get("waiver_demotion"):
+                plan.counts[f"{label}:waiver_demotion"] += 1
         else:
             _, why = plan.results.get(tag, (False, "refused"))
             plan.warn(f"{label}: {kind} for {plan.name(g)} refused ({why})")
@@ -2489,7 +2491,7 @@ def _sync_practice_squad_league(league, plan):
     """Overlay `plan`'s in-flight roster, IR, contract, and claim state onto `league` so practice-squad
     planning sees moves and IR changes already planned earlier in this write, and mark any DB player absent
     from `plan.players` as off-roster (`GONE`) so stale DB rows do not leak into planning."""
-    if plan.stage in IN_SEASON and plan.week is not None:
+    if (plan.stage in IN_SEASON or plan.stage == CUTDOWN) and plan.week is not None:
         league["week"] = plan.week
     by_pid = league["players"]
     seen_pids = set()
@@ -2560,11 +2562,11 @@ def step_practice_squad(plan, deps, cur, seed, *, phases=("PS_DEMOTE", "PS_PROMO
     phase_set = set(phases)
     ps_fn = getattr(deps, "practice_squad", None)
     is_default = getattr(ps_fn, "__func__", ps_fn) is Deps.practice_squad
+    pass_week = plan.week if (in_season or plan.stage == CUTDOWN) else None
     if is_default:
         league = te.fetch_league(cur, plan.season, plan.target, week=plan.week if in_season else None)
         _sync_practice_squad_league(league, plan)
-        moves = te.plan_practice_squad(league, seed, limit=limit, phases=phases,
-                                       week=plan.week if in_season else None)
+        moves = te.plan_practice_squad(league, seed, limit=limit, phases=phases, week=pass_week)
     else:
         params = inspect.signature(deps.practice_squad).parameters
         has_varkw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())

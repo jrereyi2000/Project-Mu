@@ -881,6 +881,21 @@ def test_pending_ps_demote_follows_nfl_waiver_rule_and_street_fa_prorates():
     ))["SalaryYear0"]
     assert p17["edits"]["sign"][0]["contract"]["SalaryYear0"] == expected_units
 
+    # CUTDOWN (M-3427): non-vested PS_DEMOTE -> waiver RELEASE; vested (acc >= 4) -> direct PracticeSquad
+    snap_cut = snapshot("PreSeason", "PreSeason", 3, year=SEASON + 1, players=[
+        player(1, 0, pos="QB", ovr=85, years_pro=3),  # acc = 3 + 1 = 4 (vested)
+        player(2, 0, pos="WR", ovr=70, years_pro=1),  # acc = 1 + 1 = 2 (non-vested)
+    ])
+    deps_cut = FakeDeps(snap_cut)
+    deps_cut.pending = [
+        {"id": 1, "team_id": CHI, "kind": "PS_DEMOTE", "payload": {"player_id": pid(1)}},
+        {"id": 2, "team_id": CHI, "kind": "PS_DEMOTE", "payload": {"player_id": pid(2)}},
+    ]
+    p_cut = plan("CUTDOWN", snap_cut, deps=deps_cut)
+    assert [l["pgid"] for l in p_cut["edits"]["lists"]] == [1]
+    assert p_cut["edits"]["lists"][0]["list"] == "PracticeSquad"
+    assert p_cut["edits"]["release"] == [2]
+
 
 def test_record_written_updates_pending_and_stores_charts():
     deps = FakeDeps()

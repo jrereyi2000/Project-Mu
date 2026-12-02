@@ -271,3 +271,24 @@ def test_basis_line():
         "estimated at +4.5%/yr)")
     assert "estimated" in tv.basis_line(2038, {2036: 367_000_000}).split("(")[0]
 
+
+def test_ls_excluded_from_fit_market_and_priced_at_minimum():
+    from engines.contracts_engine import minimum_salary
+
+    base_rows = market_rows()
+    ls_rows = [("LS", 82, 3_500_000)] * 20
+    m_base = fit_market(base_rows)
+    m_with_ls = fit_market(base_rows + ls_rows)
+    assert m_with_ls == m_base
+    assert "LS" not in m_with_ls["a"] and "LS" not in m_with_ls["n"]
+
+    cap = 300_000_000
+    assert worth(60, "LS", m_with_ls, accrued=5, cap=cap) == float(minimum_salary(5, cap))
+    assert worth(95, "LS", m_with_ls, accrued=5, cap=cap) == float(minimum_salary(5, cap))
+    assert worth(80, "LS", m_with_ls, accrued=0) == float(minimum_salary(0))
+
+    ls_p = player(pid=77, group="LS", ovr=85, age=35, end=2036, hits={2036: minimum_salary(7, cap)})
+    ls_p["accrued"] = 7
+    val = player_value(ls_p, ctx("RETOOL", lines={"LS": 70}), {"market": dict(m_with_ls, cap=cap), "aging": FITS["aging"]}, 2036)
+    assert val["years"][0][1] == minimum_salary(7, cap)
+

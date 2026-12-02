@@ -987,7 +987,9 @@ def test_p5loopd_omits_phantom_db_players_with_zero_refusals(tmp_path):
         assert not (written_pgids & phantom_pgids)
         assert summary.get("practice_squad:SIGN", 0) == summary.get("sign_practice_squad", 0)
         assert summary.get("practice_squad:PS_PROMOTE", 0) == summary.get("list_to_roster", 0)
-        assert summary.get("practice_squad:PS_DEMOTE", 0) == summary.get("list_to_practice_squad", 0)
+        assert summary.get("practice_squad:PS_DEMOTE", 0) == 0 == summary.get("list_to_practice_squad", 0)
+        assert summary.get("practice_squad:RELEASE", 0) > 0
+        assert summary["practice_squad:RELEASE"] + summary.get("legality_release", 0) == summary.get("release", 0)
     finally:
         conn.rollback()
         cur.execute("DELETE FROM contract_offers WHERE season = 2028 AND seed = %s", (seed,))
@@ -1073,12 +1075,12 @@ def test_p5loopd_real_snapshot_audit_w17_and_replay_guard(tmp_path):
         assert sum1["practice_squad:PS_PROMOTE"] == 7 == sum1["list_to_roster"]
         assert sum1["practice_squad:SIGN"] == 84 == sum1["sign_practice_squad"]
         assert sum1["street_signings"] == 2 == sum1["sign_roster"]
-        for item in (edits1 or {}).get("lists") or []:
-            if item["list"] == "Roster":
-                assert 0 < item["contract"]["SalaryYear0"] < 30
+        promo_units = sorted(item["contract"]["SalaryYear0"] for item in (edits1 or {}).get("lists") or [] if item["list"] == "Roster")
+        assert promo_units == [18, 21, 21, 22, 22, 23, 23]
+        street_units = sorted(item["contract"]["SalaryYear0"] for item in (edits1 or {}).get("sign") or [] if item["list"] == "Roster")
+        assert street_units == [21, 23]
         for item in (edits1 or {}).get("sign") or []:
             if item["list"] == "Roster":
-                assert 0 < item["contract"]["SalaryYear0"] < 30
                 assert item["contract"]["BonusYear0"] == 0
 
         # M-3407 H1: every team keeps at least 1 active (non-IR) LS after week 17 cuts/moves
@@ -1277,3 +1279,155 @@ def test_p5loopd_w17_written_reingest_to_w18_waiver_claims(tmp_path):
         conn.rollback()
         conn.close()
     assert hashlib.sha256(p5loopd_src.read_bytes()).hexdigest() == sha_before
+
+
+@pytest.mark.skipif(not scratch_dsn(), reason=f"set {DSN_ENV} to a mu_scratch_* copy of madden_tune_p5loopd")
+def test_p5loopd_low1_failed_write_retry_does_not_duplicate_waiver_claims(tmp_path):
+    """LOW-1 on real CAREER-TUNE-P5LOOPD:
+    week-17 WRITTEN -> load_snapshot -> week-18 forced write failure (FAILED) -> week-18 retry (WRITTEN) ->
+    week-18 replay (WRITTEN) leaves one exact set of waiver_claims rows (no 2x duplicate on retry)."""
+    import shutil
+    from pathlib import Path
+    import psycopg
+    from pipeline import load_save
+
+    p5loopd_src = Path(os.environ.get(
+        "LEAGUE_OFFICE_P5LOOPD_SAVE",
+        "/mnt/c/Users/jrere/Documents/Madden NFL 27/saves/CAREER-TUNE-P5LOOPD",
+    ))
+    if not p5loopd_src.exists():
+        pytest.skip(f"real save not present at {p5loopd_src}")
+    save_copy = tmp_path / "CAREER-TUNE-P5LOOPD-RETRY"
+    shutil.copy2(p5loopd_src, save_copy)
+
+    conn = psycopg.connect(scratch_dsn())
+    cur = conn.cursor()
+    orig_ps = cur.execute("SELECT id, team_id, released_week FROM player_seasons WHERE season = 2028").fetchall()
+    orig_max_ps = cur.execute("SELECT COALESCE(MAX(id), 0) FROM player_seasons").fetchone()[0]
+    orig_pc = cur.execute("SELECT id, status FROM player_contracts").fetchall()
+    orig_max_pc = cur.execute("SELECT COALESCE(MAX(id), 0) FROM player_contracts").fetchone()[0]
+    orig_max_run = cur.execute("SELECT COALESCE(MAX(id), 0) FROM league_office_runs").fetchone()[0]
+    try:
+        snap17 = lo.Deps.read_snapshot(None, str(save_copy))
+        snap17["season"].update({"stage": "NFLSeason", "week_type": "RegularSeason", "week_index": 16})
+
+        class RealRetryDeps(RealFaDeps):
+            practice_squad = lo.Deps.practice_squad
+            waivers = lo.Deps.waivers
+            cutdown = lo.Deps.cutdown
+            pgid_map = lo.Deps.pgid_map
+            team_ids = lo.Deps.team_ids
+            league_caps = lo.Deps.league_caps
+            league_state = lo.Deps.league_state
+            previous_injuries = lo.Deps.previous_injuries
+            released_last_run = lo.Deps.released_last_run
+            staff_depth_chart = lo.Deps.staff_depth_chart
+            team_schemes = lo.Deps.team_schemes
+            jr_charts = lo.Deps.jr_charts
+            ps_without_contract = lo.Deps.ps_without_contract
+            read_snapshot = lo.Deps.read_snapshot
+            write_save = lo.Deps.write_save
+
+        def make_deps(snap):
+            d = RealRetryDeps(snap)
+            d.state = lo.Deps.league_state(None, str(save_copy))
+            d.prep_doc = {"players": [], "records": []}
+            d.pending_moves = lo.Deps.pending_moves.__get__(d, type(d))
+            return d
+
+        rid17 = lo.run(cur, snap17, str(save_copy), "REGULAR_WEEK", seed="audit-w17",
+                       deps=make_deps(snap17), out=[].append)
+        assert cur.execute("SELECT status FROM league_office_runs WHERE id = %s", (rid17,)).fetchone()[0] == "WRITTEN"
+
+        snap18 = lo.Deps.read_snapshot(None, str(save_copy))
+        snap18["season"].update({"stage": "NFLSeason", "week_type": "RegularSeason", "week_index": 17})
+        load_save.load_snapshot(cur, snap18)
+        conn.commit()
+
+        # 1) Forced write failure in week 18
+        deps_fail = make_deps(snap18)
+        deps_fail.write_save = lambda s, e, o: (False, "forced save_writer failure")
+        rid_fail = lo.run(cur, snap18, str(save_copy), "REGULAR_WEEK", seed="audit-w18",
+                            deps=deps_fail, out=[].append)
+        assert cur.execute("SELECT status FROM league_office_runs WHERE id = %s", (rid_fail,)).fetchone()[0] == "FAILED"
+        fail_total, fail_awarded = cur.execute(
+            "SELECT count(*), COALESCE(sum(awarded::int), 0) FROM waiver_claims WHERE season = 2028 AND week = 18"
+        ).fetchone()
+        assert fail_total > 0 and fail_awarded > 0
+
+        # 2) Retry in week 18 succeeds: claims stay at single count (no doubling)
+        rid_ok = lo.run(cur, snap18, str(save_copy), "REGULAR_WEEK", seed="audit-w18",
+                        deps=make_deps(snap18), out=[].append)
+        assert cur.execute("SELECT status FROM league_office_runs WHERE id = %s", (rid_ok,)).fetchone()[0] == "WRITTEN"
+        ok_total, ok_awarded, ok_distinct = cur.execute(
+            """SELECT count(*), COALESCE(sum(awarded::int), 0), count(DISTINCT (player_id, team_id))
+               FROM waiver_claims WHERE season = 2028 AND week = 18"""
+        ).fetchone()
+        assert ok_total == fail_total == ok_distinct
+        assert ok_awarded == fail_awarded
+
+        # 3) Replay after WRITTEN skips waivers and keeps counts identical
+        snap18_after = lo.Deps.read_snapshot(None, str(save_copy))
+        snap18_after["season"].update({"stage": "NFLSeason", "week_type": "RegularSeason", "week_index": 17})
+        rid_rep = lo.run(cur, snap18_after, str(save_copy), "REGULAR_WEEK", seed="audit-w18-replay",
+                         deps=make_deps(snap18_after), out=[].append)
+        assert cur.execute("SELECT status FROM league_office_runs WHERE id = %s", (rid_rep,)).fetchone()[0] == "WRITTEN"
+        rep_total, rep_awarded = cur.execute(
+            "SELECT count(*), COALESCE(sum(awarded::int), 0) FROM waiver_claims WHERE season = 2028 AND week = 18"
+        ).fetchone()
+        assert (rep_total, rep_awarded) == (ok_total, ok_awarded)
+    finally:
+        conn.rollback()
+        cur.execute("DELETE FROM waiver_claims WHERE season = 2028 AND week = 18")
+        cur.execute("DELETE FROM contract_offers WHERE season = 2028 AND seed IN ('audit-w17', 'audit-w18', 'audit-w18-replay')")
+        cur.execute("DELETE FROM player_contract_years WHERE contract_id IN (SELECT id FROM player_contracts WHERE id > %s)", (orig_max_pc,))
+        cur.execute("DELETE FROM player_contracts WHERE id > %s", (orig_max_pc,))
+        cur.execute("DELETE FROM player_seasons WHERE id > %s", (orig_max_ps,))
+        for ps_id, tid, rw in orig_ps:
+            cur.execute("UPDATE player_seasons SET team_id = %s, released_week = %s WHERE id = %s", (tid, rw, ps_id))
+        for pc_id, pc_st in orig_pc:
+            cur.execute("UPDATE player_contracts SET status = %s WHERE id = %s AND status IS DISTINCT FROM %s", (pc_st, pc_id, pc_st))
+        cur.execute("DELETE FROM league_office_runs WHERE id > %s", (orig_max_run,))
+        conn.commit()
+        conn.close()
+
+
+@pytest.mark.skipif(not scratch_dsn(), reason=f"set {DSN_ENV} to a mu_scratch_* copy of madden_tune_p5loopd")
+def test_p5loopd_low2_week8_vested_release_exempt_from_week9_waivers():
+    """LOW-2 on real madden_tune_p5loopd: vested veterans released in week 8 (released_week = 8) are exempt
+    when week 9 processes waivers, while non-vested week-8 releases still enter waivers."""
+    import psycopg
+
+    conn = psycopg.connect(scratch_dsn())
+    try:
+        cur = conn.cursor()
+        vets = [r[0] for r in cur.execute(
+            """SELECT ps.player_id FROM player_seasons ps
+               JOIN player_contracts c ON c.player_id = ps.player_id AND c.season = ps.season AND c.status = 'ACTIVE'
+               WHERE ps.season = 2028 AND ps.released_week IS NULL AND ps.team_id IS NOT NULL
+                 AND ps.years_of_experience >= 4 AND ps.overall_rating BETWEEN 72 AND 82
+               ORDER BY ps.player_id LIMIT 10"""
+        ).fetchall()]
+        nonv = [r[0] for r in cur.execute(
+            """SELECT ps.player_id FROM player_seasons ps
+               JOIN player_contracts c ON c.player_id = ps.player_id AND c.season = ps.season AND c.status = 'ACTIVE'
+               WHERE ps.season = 2028 AND ps.released_week IS NULL AND ps.team_id IS NOT NULL
+                 AND ps.years_of_experience <= 2 AND ps.overall_rating BETWEEN 72 AND 82
+               ORDER BY ps.player_id LIMIT 10"""
+        ).fetchall()]
+        assert vets and nonv
+        all_rel = vets + nonv
+        cur.execute("UPDATE player_seasons SET released_week = 8 WHERE season = 2028 AND player_id = ANY(%s)", (all_rel,))
+        cur.execute("UPDATE player_contracts SET status = 'RELEASED' WHERE season = 2028 AND player_id = ANY(%s) AND status = 'ACTIVE'", (all_rel,))
+        te.waivers(cur, 2028, 9, all_rel, "low2-probe")
+        vet_claims = cur.execute(
+            "SELECT count(*) FROM waiver_claims WHERE season = 2028 AND week = 9 AND player_id = ANY(%s)", (vets,)
+        ).fetchone()[0]
+        nonv_claims = cur.execute(
+            "SELECT count(*) FROM waiver_claims WHERE season = 2028 AND week = 9 AND player_id = ANY(%s)", (nonv,)
+        ).fetchone()[0]
+        assert vet_claims == 0
+        assert nonv_claims > 0
+    finally:
+        conn.rollback()
+        conn.close()

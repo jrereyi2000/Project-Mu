@@ -287,11 +287,16 @@ def test_practice_squad_limit_and_eligibility():
 
 def test_practice_squad_demotes_over_the_limit_and_promotes_into_open_spots():
     lg = base_league(roster_size=te.ROSTER_LIMIT + 2)
-    for p in lg["players"].values():                        # team 7's fillers are 2nd-year players
+    for p in lg["players"].values():                        # team 7's fillers are 2nd-year players (non-vested -> waivers)
         if p["team_id"] == 7 and p["ovr"] == 60:
             p["yoe"] = 0
-    moves = [m for m in te.plan_practice_squad(lg, "s") if m["team_id"] == 7]
-    assert len(by_kind(moves, "PS_DEMOTE")) == 2
+    moves_t7 = [m for m in te.plan_practice_squad(lg, "s") if m["team_id"] == 7]
+    assert len(by_kind(moves_t7, "RELEASE")) == 2
+    assert all(m.get("waiver_demotion") is True and m.get("list") == "Roster" for m in by_kind(moves_t7, "RELEASE"))
+    assert by_kind(moves_t7, "PS_DEMOTE") == []
+    # Vested veterans (yoe=4 -> acc=5 >= 4) at cutdown are exempt from waivers -> direct PS_DEMOTE
+    moves_t8 = [m for m in te.plan_practice_squad(lg, "s") if m["team_id"] == 8]
+    assert len(by_kind(moves_t8, "PS_DEMOTE")) == 2
     lg2 = base_league()
     ps = player(42, 8, "WR", 77, age=22, yoe=1, status="PS")      # better than team 8's weakest WR starter
     lg2["players"][42] = ps
@@ -317,7 +322,7 @@ def test_plan_practice_squad_in_season_uses_max_active_excluding_ir():
     for p in t8_roster[1:]:
         if p["ovr"] == 60:
             p["yoe"] = 0
-    # Team 9: 64 active + 0 IR + 12 PS -> PS at PRACTICE_SQUAD_LIMIT (12), 0 demotions
+    # Team 9: 64 active + 0 IR + 12 PS -> PS at PRACTICE_SQUAD_LIMIT (12), waived demotion still cuts to MAX_ACTIVE
     for i in range(te.PRACTICE_SQUAD_LIMIT):
         lg["players"][90_000 + i] = player(90_000 + i, 9, "WR", 58, age=22, yoe=0, status="PS")
     t9_roster = [p for p in lg["players"].values() if p["team_id"] == 9 and p["status"] == "ROSTER"]
@@ -337,6 +342,8 @@ def test_plan_practice_squad_in_season_uses_max_active_excluding_ir():
 
     t9_demotes = [m for m in moves if m["team_id"] == 9 and m["kind"] == "PS_DEMOTE"]
     assert t9_demotes == []
+    t9_releases = [m for m in moves if m["team_id"] == 9 and m["kind"] == "RELEASE" and m.get("list") == "Roster"]
+    assert len(t9_releases) == 1 and t9_releases[0].get("waiver_demotion") is True
 
 
 def test_practice_squad_passes_week_and_respects_in_season_ir(fake_fits):
@@ -720,12 +727,16 @@ def test_public_functions_cover_32_teams_and_store_rows(fake_fits):
         assert r == (S, "FREE_AGENCY", 3, "FREE_AGENT", o["player_id"], o["team_id"], o["years"], o["total_value"],
                      o["bonus"], o["guaranteed"], "seed", None)      # week: the fake has no league_state
 
-    # waivers: claims stored with awarded flags, one awarded per claimed player
+    # waivers: claims stored with awarded flags, one awarded per claimed non-vested player at cutdown (week=31)
     cur3 = FakeCursor(src2)
-    released = [p["id"] for p in src2["players"].values() if p["team_id"] == 1 and p["ovr"] == 75][:4]
+    released_ps = [p for p in src2["players"].values() if p["team_id"] == 1 and p["ovr"] == 75][:4]
+    for p in released_ps[:2]:
+        p["yoe"] = 1  # non-vested: subject to waivers at cutdown
+    released = [p["id"] for p in released_ps]
     moves = te.waivers(cur3, S, 31, released, "seed")
     rows = [p for sql, p in cur3.inserts if "INSERT INTO waiver_claims" in sql]
     assert rows and all(r[0] == S and r[1] == 31 for r in rows)
+    assert {r[2] for r in rows} == {p["id"] for p in released_ps[:2]}  # vested veterans exempt at cutdown
     for pid in {r[2] for r in rows}:
         assert sum(1 for r in rows if r[2] == pid and r[5]) == 1
     assert len(by_kind(moves, "WAIVER_CLAIM")) == len({r[2] for r in rows})
@@ -1053,3 +1064,93 @@ def test_materialize_market_offers_assigns_concrete_offer_indices():
     assert [d["offer_index"] for d in indexed] == [0, 1]
     assert all(o["stage"] == "REGULAR_WEEK" and o["wave"] is None and o["kind"] == "FREE_AGENT" for o in offers)
     assert all(d["offer_index"] is None for d in decisions)   # inputs left untouched
+
+
+def test_ls_asking_price_and_resign_at_minimum_without_shifting_non_ls():
+    lg = base_league()
+    ls_exp = {"id": 9150, "team_id": 1, "pos": "LS", "group": "LS", "ovr": 85, "age": 37, "dev": "Star",
+              "yoe": 12, "rookie_season": S - 12, "status": "ROSTER",
+              "contract": contract(1_200_000, 1, signed=S), "contract_start": S}
+    wr_exp = player(9151, 2, "WR", 82, age=26, yoe=4, aav=2_000_000, length=1, start=S)
+    lg["players"].update({9150: ls_exp, 9151: wr_exp})
+    lg["cap"][1] = 280_000_000
+
+    assert te.asking_price(ls_exp, FITS["market"], te.accrued(ls_exp, lg), lg["cap"][1]) == ce.minimum_salary(13, 280_000_000)
+
+    moves = te.plan_resign(lg, "ls-min-seed")
+    ls_move = next(m for m in moves if m["player_id"] == 9150)
+    assert ls_move["kind"] == "CONTRACT"
+    assert ls_move["ask"] == ce.minimum_salary(13, 280_000_000)
+    assert ls_move["total_value"] == ls_move["ask"] * ls_move["years"]
+
+
+def test_cutdown_waivers_exempts_vested_and_waives_non_vested():
+    lg = base_league(roster_size=te.ROSTER_LIMIT - 1)
+    lg["week"] = te.CUTDOWN_WEEK
+    vet = player(9993, None, "WR", 84, age=29, yoe=5, aav=1_500_000, start=S, status="FA")
+    vet["contract"] = contract(1_500_000, 2, signed=S)
+    vet["contract_start"] = S
+    vet["from_team_id"] = 32
+    young = player(9994, None, "WR", 82, age=23, yoe=1, aav=1_200_000, start=S, status="FA")
+    young["contract"] = contract(1_200_000, 2, signed=S)
+    young["contract_start"] = S
+    young["from_team_id"] = 32
+    lg["players"].update({9993: vet, 9994: young})
+
+    moves, claims = te.plan_waivers(lg, [9993, 9994], "cut-w")
+    assert [m["player_id"] for m in by_kind(moves, "WAIVER_CLAIM")] == [9994]
+    assert not [c for c in claims if c["player_id"] == 9993]
+
+
+def test_low2_waivers_uses_released_week_not_claim_week():
+    lg = base_league(roster_size=te.MAX_ACTIVE - 1)
+    lg["target"] = S
+    lg["week"] = 9  # post-deadline claim week
+    vet_w8 = player(9995, None, "WR", 85, age=29, yoe=5, aav=1_500_000, start=S, status="FA")
+    vet_w8["contract"] = contract(1_500_000, 1, signed=S)
+    vet_w8["contract_start"] = S
+    vet_w8["from_team_id"] = 32
+    vet_w8["released_week"] = te.TRADE_DEADLINE_WEEK  # released in week 8 -> exempt even when processed in week 9
+
+    vet_w9 = player(9996, None, "WR", 85, age=29, yoe=5, aav=1_500_000, start=S, status="FA")
+    vet_w9["contract"] = contract(1_500_000, 1, signed=S)
+    vet_w9["contract_start"] = S
+    vet_w9["from_team_id"] = 32
+    vet_w9["released_week"] = te.TRADE_DEADLINE_WEEK + 1  # released in week 9 -> subject to waivers
+    lg["players"].update({9995: vet_w8, 9996: vet_w9})
+
+    moves, claims = te.plan_waivers(lg, [9995, 9996], "w9")
+    assert [m["player_id"] for m in by_kind(moves, "WAIVER_CLAIM")] == [9996]
+    assert not [c for c in claims if c["player_id"] == 9995]
+
+
+def test_low1_store_claims_clears_unwritten_attempts_only():
+    class ClaimCur:
+        def __init__(self, has_written=False):
+            self.has_written = has_written
+            self.claims = [(S, 18, 101, 1, 1, True)]
+            self._rows = []
+
+        def execute(self, sql, params=None):
+            s = " ".join(sql.split())
+            self._rows = []
+            if s.startswith(("SAVEPOINT", "RELEASE SAVEPOINT", "ROLLBACK TO SAVEPOINT")):
+                return
+            if "to_regclass('league_office_runs')" in s:
+                self._rows = [(True,)]
+            elif s.startswith("DELETE FROM waiver_claims"):
+                if not self.has_written:
+                    self.claims = [c for c in self.claims if (c[0], c[1]) != (params[0], params[1])]
+            elif s.startswith("INSERT INTO waiver_claims"):
+                self.claims.append(params)
+
+        def fetchone(self):
+            return self._rows[0] if self._rows else None
+
+    cur_fail_retry = ClaimCur(has_written=False)
+    te.store_claims(cur_fail_retry, [{"player_id": 101, "team_id": 1, "priority": 1, "awarded": True}], S, 18)
+    assert len(cur_fail_retry.claims) == 1
+
+    cur_written = ClaimCur(has_written=True)
+    te.store_claims(cur_written, [{"player_id": 102, "team_id": 2, "priority": 2, "awarded": True}], S, 18)
+    assert len(cur_written.claims) == 2

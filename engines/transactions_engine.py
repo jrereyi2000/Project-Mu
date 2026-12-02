@@ -67,6 +67,7 @@ PS_VETERAN_SLOTS = 4                    # NFL 2024 allows 6 of 16 with any accru
 PS_VESTED_ACCRUED = ce.CBA["RFA_ACCRUED"] + 1  # 4+ accrued seasons: vested veterans skip waivers before trade deadline
 OFFSEASON_START_WEEK = ce.OFFSEASON_STAGE_WEEKS["OFFSEASON_START"]
 RESIGN_WEEK = ce.OFFSEASON_STAGE_WEEKS["RESIGN"]
+CUTDOWN_WEEK = ce.OFFSEASON_STAGE_WEEKS["CUTDOWN"]
 OFFSEASON_STAGES = set(ce.OFFSEASON_STAGE_WEEKS)
 
 # asking price
@@ -175,48 +176,54 @@ def contract_from_db(row):
     return c, start
 
 
-def _tv_player(p, years, end):
+def _tv_player(p, years, end, accrued_seasons=None):
     return {"id": p["id"], "team_id": p.get("team_id"), "group": p["group"], "ovr": p.get("ovr"),
-            "age": p.get("age"), "dev": p.get("dev"), "contract": {"end_season": end, "years": years}}
+            "age": p.get("age"), "dev": p.get("dev"), "yoe": p.get("yoe"), "accrued": accrued_seasons,
+            "contract": {"end_season": end, "years": years}}
 
 
 def asking_price(p, market, accrued_seasons=None, cap=None):
     """Season asking price: W(ovr, group) x age factor x the market's view of the dev premium, floored at the
-    league minimum."""
-    floor = ce.minimum_salary(accrued_seasons if accrued_seasons is not None else (p.get("yoe") or 0), cap)
-    if not p.get("group"):
+    league minimum. Minimum-only specialist groups (LS) ask exact minimum_salary(acc, cap)."""
+    acc = accrued_seasons if accrued_seasons is not None else (p.get("yoe") or 0)
+    floor = ce.minimum_salary(acc, cap)
+    if not p.get("group") or p["group"] in tv.MINIMUM_ONLY_GROUPS:
         return floor
     age = p.get("age") or 27
     age_f = max(ASK_AGE_FLOOR, 1 - ASK_AGE_STEP * max(0, age - ASK_AGE_PIVOT))
-    w = tv.worth(p.get("ovr"), p["group"], market) * age_f * tv.dev_premium(p, own=False)
+    w = tv.worth(p.get("ovr"), p["group"], market, accrued=acc, cap=cap) * age_f * tv.dev_premium(p, own=False)
     return int(round(max(floor, w)))
 
 
-def deal_value(p, ctx, fits, start, hits):
+def deal_value(p, ctx, fits, start, hits, accrued_seasons=None):
     """V_T of a deal paying hits[k] in season start + k (0 hits = he isn't paid that year but plays)."""
     if not p.get("group"):
         return 0
     years = {start + k: (h, False) for k, h in enumerate(hits)}
-    return tv.player_value(_tv_player(p, years, start + len(hits) - 1), ctx, fits, start)["value"]
+    return tv.player_value(_tv_player(p, years, start + len(hits) - 1, accrued_seasons=accrued_seasons),
+                           ctx, fits, start)["value"]
 
 
-def current_value(p, ctx, fits, season):
+def current_value(p, ctx, fits, season, accrued_seasons=None):
     """V_T of his current contract from `season` on (0 without a contract year there)."""
     if not p.get("group") or contract_year(p, season) is None:
         return 0
     end = end_season(p)
     hits = [hit_at(p, s) for s in range(season, end + 1)]
-    return deal_value(p, ctx, fits, season, hits)
+    return deal_value(p, ctx, fits, season, hits, accrued_seasons=accrued_seasons)
 
 
-def field_value(p, ctx, fits):
+def field_value(p, ctx, fits, accrued_seasons=None):
     """One season's on-field value to the team: W(ovr, group) x u_T x youth x dev premium, rounded to $10,000."""
     if not p.get("group"):
         return 0
     u = tv.utility(p, ctx) if ctx else 1.0
     own = bool(ctx) and p.get("team_id") == ctx.get("team_id")
     ym = (tv.youth_mult(p.get("age"), ctx.get("youth_bias")) if ctx else 1.0) * tv.dev_premium(p, own)
-    w = tv.worth(p.get("ovr"), p["group"], fits["market"]) * u * ym
+    acc = accrued_seasons if accrued_seasons is not None else (
+        p.get("accrued") if p.get("accrued") is not None else (p.get("yoe") or 0))
+    cap = ctx.get("cap") if ctx else (fits.get("market") or {}).get("cap")
+    w = tv.worth(p.get("ovr"), p["group"], fits["market"], accrued=acc, cap=cap) * u * ym
     return int(round(w / ce.MONEY_UNIT)) * ce.MONEY_UNIT
 
 
@@ -349,10 +356,11 @@ def plan_resign(league, seed, *, contract_inputs=None, decisions=None):
             if end == S:
                 ask = asking_price(p, fits["market"], accrued(p, league), cap)
                 yrs = ideal_years((p.get("age") or 27) + 1)
-                v = deal_value(p, ctx, fits, T, [ask] * yrs)
+                v = deal_value(p, ctx, fits, T, [ask] * yrs, accrued_seasons=accrued(p, league))
                 cands.append((v, p, "EXPIRING", ask, yrs))
             elif end == T:
-                cands.append((current_value(p, ctx, fits, T), p, "FINAL_YEAR", None, None))
+                cands.append((current_value(p, ctx, fits, T, accrued_seasons=accrued(p, league)), p,
+                              "FINAL_YEAR", None, None))
         cands.sort(key=lambda c: (-c[0], c[1]["id"]))
         for v, p, mode, ask, yrs in cands:
             inp = (contract_inputs or {}).get(p["id"])
@@ -422,7 +430,7 @@ def _resign_one(league, ctx, p, v, ask, yrs, tag_used, room, sal_groups, seed, i
             kind = next(k for lo, k in RFA_LEVELS if (p.get("ovr") or 0) >= lo)
             ctype = "RFA_TENDER"
         amount = ce.tender_value(kind, acc, cap)
-        tv_ = deal_value(p, ctx, fits, T, [amount])
+        tv_ = deal_value(p, ctx, fits, T, [amount], accrued_seasons=acc)
         if tv_ > 0 and amount <= room:
             c = make_contract(amount, 1, ctype, T, bonus_share=0.0, guar_share=0.0)
             return _move("CONTRACT", p, t, f"{kind} tender", offer_kind="TENDER", tender=kind, contract=c,
@@ -440,7 +448,7 @@ def _resign_one(league, ctx, p, v, ask, yrs, tag_used, room, sal_groups, seed, i
     if (p.get("ovr") or 0) >= TAG_MIN_OVR and _u01(seed, "test_market", league["season"], p["id"]) < TEST_MARKET_P:
         prior = hit_at(p, league["season"])
         salary = ce.tag_value(TAG_KIND, p["group"], sal_groups, prior, [cap])
-        v_tag = deal_value(p, ctx, fits, T, [salary])
+        v_tag = deal_value(p, ctx, fits, T, [salary], accrued_seasons=acc)
         if not tag_used and v_tag > 0 and salary <= room:
             c = make_contract(salary, 1, TAG_KIND, T, bonus_share=0.0, guar_share=1.0)
             return _move("TAG", p, t, "wants to test the market: tagged", tag=TAG_KIND, contract=c,
@@ -459,7 +467,7 @@ def _tag(league, ctx, p, room, sal_groups, reason, **extra):
     T, fits, cap, t = league["target"], league["fits"], ctx["cap"], ctx["team_id"]
     prior = hit_at(p, league["season"])
     salary = ce.tag_value(TAG_KIND, p["group"], sal_groups, prior, [cap])
-    v_tag = deal_value(p, ctx, fits, T, [salary])
+    v_tag = deal_value(p, ctx, fits, T, [salary], accrued_seasons=accrued(p, league))
     if v_tag > 0 and salary <= room:
         c = make_contract(salary, 1, TAG_KIND, T, bonus_share=0.0, guar_share=1.0)
         return _move("TAG", p, t, reason, tag=TAG_KIND, contract=c, value=v_tag, **extra), salary
@@ -481,7 +489,7 @@ def _resign_by_consent(league, ctx, p, v, ask, yrs, tag_used, room, sal_groups, 
     if ev["status"] == "COUNTER":
         k = ev["counter"]
         aav = k["total_value"] / max(1, k["years"])
-        v_c = deal_value(p, ctx, fits, T, [int(round(aav))] * k["years"])
+        v_c = deal_value(p, ctx, fits, T, [int(round(aav))] * k["years"], accrued_seasons=accrued(p, league))
         c = _contract_from_terms(k, T)
         cost = ce.cap_hit(c, 0)
         if v_c <= 0:
@@ -510,10 +518,11 @@ def _extend_or_option(league, ctx, p, sal_groups, inp=None, decisions=None, seed
     age_t = (p.get("age") or 27) + (T - S)
     this_hit = hit_at(p, T)
     if ok and p["id"] in ctx["starter_ids"] and age_t <= EXTEND_MAX_AGE:
-        ask = asking_price(p, fits["market"], accrued(p, league), ctx["cap"])
+        acc = accrued(p, league)
+        ask = asking_price(p, fits["market"], acc, ctx["cap"])
         yrs = ideal_years(age_t + 1)
-        marginal = (deal_value(p, ctx, fits, T, [this_hit] + [ask] * yrs)
-                    - deal_value(p, ctx, fits, T, [this_hit]))
+        marginal = (deal_value(p, ctx, fits, T, [this_hit] + [ask] * yrs, accrued_seasons=acc)
+                    - deal_value(p, ctx, fits, T, [this_hit], accrued_seasons=acc))
         if marginal > EXTEND_MIN_SURPLUS * ask * yrs:
             y = T - p["contract_start"]
             new = make_contract(ask, yrs, "STANDARD", T)
@@ -527,7 +536,8 @@ def _extend_or_option(league, ctx, p, sal_groups, inp=None, decisions=None, seed
                         k = ev["counter"]
                         new = _contract_from_terms(k, T)
                         hits = [this_hit] + [ce.cap_hit(new, i) for i in range(new["length"])]
-                        marginal = deal_value(p, ctx, fits, T, hits) - deal_value(p, ctx, fits, T, [this_hit])
+                        marginal = (deal_value(p, ctx, fits, T, hits, accrued_seasons=acc)
+                                    - deal_value(p, ctx, fits, T, [this_hit], accrued_seasons=acc))
                         if marginal <= EXTEND_MIN_SURPLUS * k["total_value"]:
                             new = None
                         else:
@@ -546,8 +556,9 @@ def _extend_or_option(league, ctx, p, sal_groups, inp=None, decisions=None, seed
             and T - p["contract_start"] == 3):
         opt = ce.fifth_year_option({"position": p["group"], "drafted_round": 1, "pro_bowls": p.get("pro_bowls") or 0,
                                     "playtime": p["id"] in ctx["starter_ids"]}, sal_groups)
-        marginal = (deal_value(p, ctx, fits, T, [this_hit, opt["salary"]])
-                    - deal_value(p, ctx, fits, T, [this_hit]))
+        acc = accrued(p, league)
+        marginal = (deal_value(p, ctx, fits, T, [this_hit, opt["salary"]], accrued_seasons=acc)
+                    - deal_value(p, ctx, fits, T, [this_hit], accrued_seasons=acc))
         if opt["salary"] and marginal > 0:
             # from T: the rookie deal's year 4 plus the option year (fully guaranteed, as since the 2020 CBA)
             out = dict(c, length=2, current_year=0, salary_by_year=[c["salary_by_year"][3], opt["salary"]],
@@ -621,7 +632,8 @@ def plan_offers(league, stage, wave, seed, *, spending=None):
                 hit = ce.cap_hit(c, 0)
                 if hit > room:
                     continue
-                v = deal_value(_outsider(p), ctx, fits, T, [ce.cap_hit(c, k) for k in range(yrs)])
+                v = deal_value(_outsider(p), ctx, fits, T, [ce.cap_hit(c, k) for k in range(yrs)],
+                               accrued_seasons=accrued(p, league))
                 if v <= 0:
                     continue
                 if best is None or (v, -p["id"]) > (best[0], -best[1]["id"]):
@@ -730,14 +742,30 @@ def _waiver_inherited_contract(p, T, in_season, week):
     return dict(c, current_year=0, length=len(sal), salary_by_year=sal, bonus_by_year=[0] * len(sal), guaranteed=0)
 
 
+def _waiver_exempt_vested(p, league, in_season, wk):
+    """Vested veterans (>= PS_VESTED_ACCRUED) skip waivers when released at or before TRADE_DEADLINE_WEEK
+    (including cutdown, released_week=0). Uses player_seasons.released_week when present, else falls back
+    to the current week (in season) or CUTDOWN stage/week."""
+    if accrued(p, league) < PS_VESTED_ACCRUED:
+        return False
+    rel_wk = p.get("released_week")
+    if rel_wk is not None:
+        return int(rel_wk) <= TRADE_DEADLINE_WEEK
+    if in_season:
+        return wk is not None and int(wk) <= TRADE_DEADLINE_WEEK
+    raw_wk = league.get("week")
+    return league.get("stage") == "CUTDOWN" or (raw_wk is not None and int(raw_wk) == CUTDOWN_WEEK)
+
+
 def plan_waivers(league, released, seed, limit=None):
     """Claims for the released players, best first. Every other team, in waiver order (worst record first,
     priority 1), claims a player who would start or hold a role (or fills a need group), whose inherited contract is
     worth its cap hit to it (V_T > 0) and fits its cap room; a team at the limit claims only by releasing its
-    lowest-value non-starter worth less than him (a paired RELEASE). In season, vested veterans (>= PS_VESTED_ACCRUED)
-    skip waivers before/at TRADE_DEADLINE_WEEK (8), and claimed deals prorate year-0 base salary by remaining
-    regular-season weeks (1/18 floor in postseason). When `limit` is None, in-season (`target == season`) uses
-    `MAX_ACTIVE` (63, excluding IR) and offseason uses `ROSTER_LIMIT` (65)."""
+    lowest-value non-starter worth less than him (a paired RELEASE). Vested veterans (>= PS_VESTED_ACCRUED)
+    released at cutdown or at/before TRADE_DEADLINE_WEEK (8) skip waivers (checked via `released_week <= 8`);
+    after week 8 all released players pass through waivers. In season, claimed deals prorate year-0 base salary
+    by remaining regular-season weeks (1/18 floor in postseason). When `limit` is None, in-season (`target == season`)
+    uses `MAX_ACTIVE` (63, excluding IR) and offseason uses `ROSTER_LIMIT` (65)."""
     T, fits = league["target"], league["fits"]
     in_season = T == league.get("season")
     wk = league.get("week") if in_season else None
@@ -755,16 +783,15 @@ def plan_waivers(league, released, seed, limit=None):
     rooms = {t: ctxs[t]["cap_room"] for t in ros}
     dropped = set()
     players = [league["players"][pid] for pid in dict.fromkeys(released) if pid in league["players"]]
-    players = [p for p in players if p.get("group")
-               and not (in_season and wk is not None and int(wk) <= TRADE_DEADLINE_WEEK
-                        and accrued(p, league) >= PS_VESTED_ACCRUED)]
-    players.sort(key=lambda p: (-field_value(p, None, fits), p["id"]))
+    players = [p for p in players if p.get("group") and not _waiver_exempt_vested(p, league, in_season, wk)]
+    players.sort(key=lambda p: (-field_value(p, None, fits, accrued_seasons=accrued(p, league)), p["id"]))
     former = {p["id"]: p.get("from_team_id", p.get("team_id")) for p in players}
     moves, claims = [], []
     for p in players:
         inherited = _waiver_inherited_contract(p, T, in_season, wk)
         if inherited is None:
             continue
+        acc = accrued(p, league)
         hit = ce.cap_hit(inherited, 0)
         hits = [ce.cap_hit(inherited, k) for k in range(inherited["length"])]
         claimants = []
@@ -775,13 +802,14 @@ def plan_waivers(league, released, seed, limit=None):
             q = _outsider(p)
             if projected_depth(q, ctx) > 2 and ctx["needs_map"].get(p["group"], 0) <= 0:
                 continue
-            if hit > rooms[t] or deal_value(q, ctx, fits, T, hits) <= 0:
+            if hit > rooms[t] or deal_value(q, ctx, fits, T, hits, accrued_seasons=acc) <= 0:
                 continue
             drop = None
             if counts[t] >= limit:
-                mine = field_value(q, ctx, fits)
+                mine = field_value(q, ctx, fits, accrued_seasons=acc)
                 keep = keep_by_team[t]
-                pool = [(field_value(r, ctx, fits), r["id"], r) for r in ros[t]["roster"]
+                pool = [(field_value(r, ctx, fits, accrued_seasons=accrued(r, league)), r["id"], r)
+                        for r in ros[t]["roster"]
                         if r["id"] not in keep and r["id"] not in dropped
                         and not (in_season and r.get("ir"))]
                 if not pool:
@@ -816,12 +844,13 @@ def ps_eligible(p, league):
 
 
 def ps_demotion_waiver_subject(accrued_seasons, in_season, week=None):
-    """NFL PS demotion waiver rule: every in-season demotion goes through waivers except vested veterans
-    (>= PS_VESTED_ACCRUED) before/at TRADE_DEADLINE_WEEK; after the deadline everyone goes through waivers."""
-    if not in_season:
-        return False
+    """NFL PS demotion waiver rule: in-season and cutdown demotions go through waivers except vested veterans
+    (>= PS_VESTED_ACCRUED) before/at TRADE_DEADLINE_WEEK (including cutdown); after the deadline everyone goes
+    through waivers."""
     if accrued_seasons < PS_VESTED_ACCRUED:
         return True
+    if not in_season:
+        return False
     return week is None or int(week) > TRADE_DEADLINE_WEEK
 
 
@@ -868,14 +897,15 @@ def scale_street_decisions(decisions, pool, needs, week=None, default_cap=None, 
 
 def plan_practice_squad(league, seed, limit=None, *, phases=("PS_DEMOTE", "PS_PROMOTE", "RELEASE", "SIGN"), week=None):
     """Practice squad moves for every team, worst record first (signings compete for the same free agents):
-    PS_DEMOTE eligible non-starters, lowest value first, while the active roster is over `limit` and the squad has
-    room (in season, every demotion except a vested veteran before/at `TRADE_DEADLINE_WEEK` emits `RELEASE` on
-    `list="Roster"` so he clears waivers; unclaimed vested veterans become free agents, while non-vested players who
-    clear waivers may sign to PS); PS_PROMOTE the best squad players who would start or hold a role, or fill a need
-    group, into open active spots (a 1-year minimum deal, prorated in season when `week` is known, that fits the cap
-    room); RELEASE (list PracticeSquad) squad players over PRACTICE_SQUAD_LIMIT or over the PS_VETERAN_SLOTS veteran
-    exceptions, lowest value first; SIGN eligible free agents (list PracticeSquad, no contract: the save's squad
-    players have no contract row) into the open slots, best value to the team first, a seeded tie-break.
+    PS_DEMOTE eligible non-starters, lowest value first, while the active roster is over `limit` (in season and at
+    cutdown, non-vested players and post-deadline vested veterans emit `RELEASE` on `list="Roster"` so they clear
+    waivers first regardless of whether the squad is full, while pre-deadline/cutdown vested veterans go direct
+    `PS_DEMOTE` only when the squad has room and veteran slots); PS_PROMOTE the best squad players who would start
+    or hold a role, or fill a need group, into open active spots (a 1-year minimum deal, prorated in season when
+    `week` is known, that fits the cap room); RELEASE (list PracticeSquad) squad players over PRACTICE_SQUAD_LIMIT
+    or over the PS_VETERAN_SLOTS veteran exceptions, lowest value first; SIGN eligible free agents (list
+    PracticeSquad, no contract: the save's squad players have no contract row) into the open slots, best value to
+    the team first, a seeded tie-break.
 
     When `limit` is None, in-season (`target == season`) uses `MAX_ACTIVE` (63, excluding IR) and offseason uses
     `ROSTER_LIMIT` (65)."""
@@ -901,15 +931,16 @@ def plan_practice_squad(league, seed, limit=None, *, phases=("PS_DEMOTE", "PS_PR
                 (p for p in roster
                  if p["id"] not in keep and not p.get("ir")
                  and not p.get("injured") and not p.get("ps_locked")),
-                key=lambda p: (field_value(p, ctx, fits), p["id"]),
+                key=lambda p: (field_value(p, ctx, fits, accrued_seasons=accrued(p, league)), p["id"]),
             )
             for p in cands:
-                if active_count() <= limit or len(ps) >= PRACTICE_SQUAD_LIMIT:
+                if active_count() <= limit:
                     break
                 kind = ps_eligible(p, league)
                 acc = accrued(p, league)
                 waive = ps_demotion_waiver_subject(acc, in_season, wk)
-                if not waive and kind == "VETERAN" and vets() >= PS_VETERAN_SLOTS:
+                if not waive and (len(ps) >= PRACTICE_SQUAD_LIMIT
+                                  or (kind == "VETERAN" and vets() >= PS_VETERAN_SLOTS)):
                     continue
                 sav = ce.cut_savings(p["contract"], contract_year(p, T)) if contract_year(p, T) is not None else 0
                 roster.remove(p)
@@ -1078,7 +1109,7 @@ def fetch_players(cur, season):
     for pid, tid, pos, ovr, age, dev, yoe, rel in cur.fetchall():
         out[pid] = {"id": pid, "team_id": tid if rel is None else None, "last_team_id": tid, "pos": pos,
                     "group": position_group(pos), "ovr": ovr, "age": age, "dev": dev, "yoe": yoe,
-                    "rookie_season": season - (yoe or 0), "released": rel is not None}
+                    "rookie_season": season - (yoe or 0), "released": rel is not None, "released_week": rel}
     return out
 
 
@@ -1243,7 +1274,29 @@ def materialize_market_offers(decisions, stage, kind):
     return offers, indexed
 
 
+def _clear_unwritten_claims(cur, season, week):
+    """Delete prior non-WRITTEN waiver_claims for `(season, week)` so a failed write + retry never duplicates rows."""
+    try:
+        cur.execute("SAVEPOINT clear_claims")
+        cur.execute("SELECT to_regclass('league_office_runs') IS NOT NULL")
+        row = cur.fetchone()
+        if row and row[0]:
+            cur.execute("""DELETE FROM waiver_claims
+                           WHERE season = %s AND week = %s
+                             AND NOT EXISTS (
+                                 SELECT 1 FROM league_office_runs
+                                 WHERE season = %s AND week = %s AND status = 'WRITTEN'
+                             )""", (season, week, season, week))
+        cur.execute("RELEASE SAVEPOINT clear_claims")
+    except Exception:  # noqa: BLE001 - fake cursors without savepoints / league_office_runs skip cleanup
+        try:
+            cur.execute("ROLLBACK TO SAVEPOINT clear_claims")
+        except Exception:  # noqa: BLE001
+            pass
+
+
 def store_claims(cur, claims, season, week):
+    _clear_unwritten_claims(cur, season, week)
     for c in claims:
         cur.execute("""INSERT INTO waiver_claims (season, week, player_id, team_id, priority, awarded)
                        VALUES (%s, %s, %s, %s, %s, %s)""",

@@ -31,7 +31,7 @@ import os
 import statistics
 
 from engines.cap_history import cap_in, league_caps
-from engines.contracts_engine import CBA
+from engines.contracts_engine import CBA, minimum_salary
 
 DISCOUNTS = {"CONTEND": (1.0, 0.55, 0.35, 0.25, 0.2), "RETOOL": (0.8, 0.75, 0.6, 0.5, 0.4),
              "REBUILD": (0.35, 0.8, 0.9, 0.9, 0.85)}
@@ -41,6 +41,7 @@ MIN_GROUP_ROWS = 15
 OVR_PIVOT = 75
 MARKET_PREMIUM = 1.20                 # JR, 2026-11-02 (CAP_RELATIVE_CONTRACTS_PLAN D2; 1.3 on the old cap-hit fit)
 FALLBACK_W75 = 3_900_000              # fit_market with no rows: W(75), premium included ($3M x the old 1.3)
+MINIMUM_ONLY_GROUPS = frozenset(("LS",))  # specialist positions priced flat at minimum_salary outside pooled fit_market
 STARTER_U, BACKUP_U, NEED_U = 1.0, 0.3, 0.5
 ROTATION_U = 0.65                     # the first player past a group's starter slots plays real snaps
 YOUTH_PIVOT_AGE = 28
@@ -90,8 +91,10 @@ def cap_adjust(rows, caps, season):
 
 def fit_market(rows):
     """rows: [(group, ovr, dollars)] (cap_adjust's output for the DB fit) -> {"b", "a_league", "a": {group: a}, "n": {group: rows}}. One slope, group
-    intercepts (within-group regression); groups under MIN_GROUP_ROWS use the league intercept."""
-    rows = [(g, o, h) for g, o, h in rows if g and o is not None and h and h > 0]
+    intercepts (within-group regression); groups under MIN_GROUP_ROWS use the league intercept. Groups in
+    MINIMUM_ONLY_GROUPS (LS) are excluded so they do not shift the pooled market slope or intercept."""
+    rows = [(g, o, h) for g, o, h in rows
+            if g and g not in MINIMUM_ONLY_GROUPS and o is not None and h and h > 0]
     if len(rows) < 2:                       # no data: a stub with W(75) = FALLBACK_W75 whatever the premium
         return {"b": 0.09, "a_league": math.log(FALLBACK_W75 / MARKET_PREMIUM), "a": {}, "n": {}}
     by = {}
@@ -114,8 +117,12 @@ def fit_market(rows):
     return {"b": b, "a_league": a_league, "a": a, "n": {g: len(p) for g, p in by.items()}}
 
 
-def worth(ovr, group, market):
-    """W(ovr, group): market worth in dollars for a season (x MARKET_PREMIUM)."""
+def worth(ovr, group, market, *, accrued=None, cap=None):
+    """W(ovr, group): market worth in dollars for a season (x MARKET_PREMIUM). Groups in MINIMUM_ONLY_GROUPS (LS)
+    are priced flat at minimum_salary(accrued, cap) with no premium and no OVR slope."""
+    if group in MINIMUM_ONLY_GROUPS:
+        use_cap = cap if cap is not None else (market or {}).get("cap")
+        return float(minimum_salary(0 if accrued is None else accrued, use_cap))
     a = market["a"].get(group, market["a_league"])
     return MARKET_PREMIUM * math.exp(a + market["b"] * ((ovr or 0) - OVR_PIVOT))
 
@@ -313,13 +320,15 @@ def player_value(p, ctx, fits, season):
     c = p.get("contract") or {}
     end = c.get("end_season", season)
     path = ovr_path(p.get("ovr"), p.get("age"), p["group"], p.get("dev"), fits["aging"])
+    acc_base = p.get("accrued") if p.get("accrued") is not None else (p.get("yoe") or 0)
+    use_cap = (ctx or {}).get("cap") or (fits.get("market") or {}).get("cap")
     total, rows, proj = 0.0, [], False
     for y in range(HORIZON):
         year = season + y
         if year > end:
             break                                            # he re-signs at market: no surplus after the deal
         hit, projected = (c.get("years") or {}).get(year, (0, False))
-        w = worth(path[y], p["group"], fits["market"]) * u * ym
+        w = worth(path[y], p["group"], fits["market"], accrued=acc_base + y, cap=use_cap) * u * ym
         total += d[y] * (w - (hit or 0))
         rows.append((year, round(w), hit or 0, bool(projected), d[y]))
         proj = proj or bool(projected)
