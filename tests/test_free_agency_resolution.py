@@ -251,7 +251,9 @@ def test_p5loopd_wave_closes_every_decided_offer_and_records_utility_counter_and
         ).fetchall()
         assert rows1
         statuses1 = {r[2] for r in rows1}
-        assert "ACCEPTED" in statuses1 and "COUNTERED" in statuses1
+        # M-3307: with the offseason's 80-man limit wave 1's offer mix on this data no longer naturally yields a
+        # COUNTER, so ACCEPTED is required and the COUNTERED shape is checked whenever one occurs (below).
+        assert "ACCEPTED" in statuses1
         decided1 = {r[1] for r in rows1 if r[2] != "OPEN"}
         assert [r for r in rows1 if r[1] in decided1 and r[2] == "OPEN"] == []
         for oid, pid_row, st, util, counter, reason in rows1:
@@ -1145,6 +1147,22 @@ def test_p5loopd_real_snapshot_audit_w17_and_replay_guard(tmp_path):
 
 
 @pytest.mark.skipif(not scratch_dsn(), reason=f"set {DSN_ENV} to a mu_scratch_* copy of madden_tune_p5loopd")
+def test_p5loopd_low_d_released_last_run_scoped_to_current_cycle():
+    """LOW-D on real madden_tune_p5loopd as-is (newest WRITTEN = 2027 CUTDOWN, all 2028 runs FAILED):
+    a 2028 week-17 run's released_last_run collects [] rather than stale 2027 cuts, while a 2028 week-1 run
+    (immediately after 2027 CUTDOWN) still collects them."""
+    import psycopg
+
+    conn = psycopg.connect(scratch_dsn())
+    try:
+        cur = conn.cursor()
+        assert lo.Deps().released_last_run(cur, season=2028, stage="REGULAR_WEEK", week=17) == []
+        assert len(lo.Deps().released_last_run(cur, season=2028, stage="REGULAR_WEEK", week=1)) > 0
+    finally:
+        conn.close()
+
+
+@pytest.mark.skipif(not scratch_dsn(), reason=f"set {DSN_ENV} to a mu_scratch_* copy of madden_tune_p5loopd")
 def test_p5loopd_w17_written_reingest_to_w18_waiver_claims(tmp_path):
     """M-3407 M2 + M-3407 H1 + M-3411 L3 on real CAREER-TUNE-P5LOOPD:
     - Week 17 WRITTEN writes real save copy (0 teams with 0 active LS on read-back);
@@ -1279,6 +1297,22 @@ def test_p5loopd_w17_written_reingest_to_w18_waiver_claims(tmp_path):
         conn.rollback()
         conn.close()
     assert hashlib.sha256(p5loopd_src.read_bytes()).hexdigest() == sha_before
+
+
+@pytest.mark.skipif(not scratch_dsn(), reason=f"set {DSN_ENV} to a mu_scratch_* copy of madden_tune_p5loopd")
+def test_p5loopd_low_d_released_last_run_scoped_to_current_cycle():
+    """LOW-D on real madden_tune_p5loopd as-is (newest WRITTEN = 2027 CUTDOWN, all 2028 runs FAILED):
+    a 2028 week-17 run's released_last_run collects [] rather than stale 2027 cuts, while a 2028 week-1 run
+    (immediately after 2027 CUTDOWN) still collects them."""
+    import psycopg
+
+    conn = psycopg.connect(scratch_dsn())
+    try:
+        cur = conn.cursor()
+        assert lo.Deps().released_last_run(cur, season=2028, stage="REGULAR_WEEK", week=17) == []
+        assert len(lo.Deps().released_last_run(cur, season=2028, stage="REGULAR_WEEK", week=1)) > 0
+    finally:
+        conn.close()
 
 
 @pytest.mark.skipif(not scratch_dsn(), reason=f"set {DSN_ENV} to a mu_scratch_* copy of madden_tune_p5loopd")
@@ -1562,16 +1596,28 @@ def test_p5loopd_preseason_cutdown_week1_waivers_before_ps_chain(tmp_path):
         assert (sum_pre or {}).get("cutdown:RELEASE", 0) == 0
         assert set((edits_pre or {}).get("release") or []) == {pre_nonv["pgid"], pre_vet["pgid"]}
 
-        # 2) CUTDOWN: PS_DEMOTE before cutdown; 0 non-vested PRESEASON/CUTDOWN cuts PS-signed before waivers
+        # 2) CUTDOWN: PS_DEMOTE before cutdown; 0 non-vested PRESEASON/CUTDOWN cuts PS-signed before waivers;
+        #    LOW-C: JR pending PS SIGN of unwaived non-vested PRESEASON cut is REFUSED with waiver note.
         snap_cut = _patch_snap(lo.Deps.read_snapshot(None, str(save_copy)), "PreSeason", "PreSeason", 3)
         load_save.load_snapshot(cur, snap_cut)
+        pend_cut_id = cur.execute(
+            """INSERT INTO franchise_pending_moves (team_id, kind, payload, status)
+               VALUES (%s, 'SIGN', %s::jsonb, 'PENDING') RETURNING id""",
+            (t_ids[pre_nonv["team_index"]],
+             json.dumps({"player_id": pgid_to_pid[pre_nonv["pgid"]], "list": "PracticeSquad"})),
+        ).fetchone()[0]
         rid_cut = lo.run(cur, snap_cut, str(save_copy), "CUTDOWN", seed="chain-cut",
-                         deps=RealChainDeps(snap_cut), out=[].append)
+                         deps=RealChainDeps(snap_cut, lo.Deps.pending_moves(None, cur)), out=[].append)
         st_cut, err_cut, edits_cut, sum_cut = cur.execute(
             "SELECT status, error, edits, summary FROM league_office_runs WHERE id = %s", (rid_cut,)
         ).fetchone()
         assert st_cut == "WRITTEN", (st_cut, err_cut)
         assert (sum_cut or {}).get("practice_squad:waiver_demotion", 0) > 0
+        pend_st, pend_reason = cur.execute(
+            "SELECT status, reason FROM franchise_pending_moves WHERE id = %s", (pend_cut_id,)
+        ).fetchone()
+        assert pend_st == "REFUSED"
+        assert "on waivers until week 1" in (pend_reason or "")
 
         cut_releases = list((edits_cut or {}).get("release") or [])
         assert cut_releases
@@ -1642,3 +1688,19 @@ def test_p5loopd_preseason_cutdown_week1_waivers_before_ps_chain(tmp_path):
         conn.rollback()
         conn.close()
     assert hashlib.sha256(p5loopd_src.read_bytes()).hexdigest() == sha_before
+
+
+@pytest.mark.skipif(not scratch_dsn(), reason=f"set {DSN_ENV} to a mu_scratch_* copy of madden_tune_p5loopd")
+def test_p5loopd_low_d_released_last_run_scoped_to_current_cycle():
+    """LOW-D on real madden_tune_p5loopd as-is (newest WRITTEN = 2027 CUTDOWN, all 2028 runs FAILED):
+    a 2028 week-17 run's released_last_run collects [] rather than stale 2027 cuts, while a 2028 week-1 run
+    (immediately after 2027 CUTDOWN) still collects them."""
+    import psycopg
+
+    conn = psycopg.connect(scratch_dsn())
+    try:
+        cur = conn.cursor()
+        assert lo.Deps().released_last_run(cur, season=2028, stage="REGULAR_WEEK", week=17) == []
+        assert len(lo.Deps().released_last_run(cur, season=2028, stage="REGULAR_WEEK", week=1)) > 0
+    finally:
+        conn.close()

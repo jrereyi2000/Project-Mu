@@ -1286,9 +1286,16 @@ class Deps:
                        ORDER BY player_id, week DESC""", (season, week))
         return {pid: {"week": wk, "mu_weeks_out": mu, "type": None} for pid, wk, mu, _ in cur.fetchall()}
 
-    def released_last_run(self, cur):
+    def released_last_run(self, cur, season=None, stage=None, week=None):
         """pgids released across every WRITTEN run since the last waiver run (including any releases that waiver
-        run itself made after its waiver step), stopping at offseason boundaries or earlier seasons."""
+        run itself made after its waiver step), scoped to the current `(season, stage)` cycle (LOW-D):
+        - `NEW_YEAR_STAGES` (`PRESEASON` / `CUTDOWN` of `season`): top WRITTEN run must be in `NEW_YEAR_STAGES`
+          for the same `season`; walks only `NEW_YEAR_STAGES` of `season`.
+        - `IN_SEASON` (`REGULAR_WEEK` / `PLAYOFF_WEEK` of `season`): top WRITTEN run must be `IN_SEASON` of
+          `season`, or (at `week == 1`) `NEW_YEAR_STAGES` of `season - 1`; walks `IN_SEASON` of `season` plus
+          `NEW_YEAR_STAGES` of `season - 1`.
+        - Other stages (offseason `OFFSEASON_START..UDFA`) or cross-season gaps return `[]`.
+        When called without `season` and `stage` (standalone probe/tests), uses the newest WRITTEN run's cycle."""
         cur.execute("""SELECT id, season, week, stage, edits, summary
                        FROM league_office_runs
                        WHERE status = 'WRITTEN'
@@ -1297,7 +1304,19 @@ class Deps:
         if not rows:
             return []
         top_season, top_stage = rows[0][1], rows[0][3]
-        if top_stage not in IN_SEASON and top_stage not in NEW_YEAR_STAGES:
+        if season is None and stage is None:
+            cur_season, cur_stage, cur_week = top_season, top_stage, week
+        else:
+            cur_season, cur_stage, cur_week = season, stage, week
+        if cur_stage not in IN_SEASON and cur_stage not in NEW_YEAR_STAGES:
+            return []
+        if cur_stage in IN_SEASON:
+            top_ok = (top_stage in IN_SEASON and top_season == cur_season) or (
+                cur_week == 1 and top_stage in NEW_YEAR_STAGES and top_season == cur_season - 1
+            )
+        else:
+            top_ok = top_stage in NEW_YEAR_STAGES and top_season == cur_season
+        if not top_ok:
             return []
 
         def _json(val):
@@ -1316,12 +1335,12 @@ class Deps:
 
         runs_to_collect = []
         for rid, s, wk, st, ed, sm in parsed:
-            if top_stage in IN_SEASON:
-                in_cycle = (st in IN_SEASON and s == top_season) or (
-                    st in NEW_YEAR_STAGES and s == top_season - 1
+            if cur_stage in IN_SEASON:
+                in_cycle = (st in IN_SEASON and s == cur_season) or (
+                    st in NEW_YEAR_STAGES and s == cur_season - 1
                 )
             else:
-                in_cycle = st in NEW_YEAR_STAGES and s == top_season
+                in_cycle = st in NEW_YEAR_STAGES and s == cur_season
             if not in_cycle:
                 break
             runs_to_collect.append(ed)
@@ -1335,6 +1354,14 @@ class Deps:
                 if g not in switches:
                     out.append(g)
         return list(dict.fromkeys(out))
+
+    def released_weeks(self, cur, season):
+        """{pgid: released_week} for players with a recorded release week in `season`."""
+        cur.execute("""SELECT p.madden_pgid, ps.released_week
+                       FROM player_seasons ps JOIN players p ON p.id = ps.player_id
+                       WHERE ps.season = %s AND ps.released_week IS NOT NULL AND p.madden_pgid IS NOT NULL""",
+                    (season,))
+        return {int(g): int(wk) for g, wk in cur.fetchall()}
 
     def ps_without_contract(self, cur, season):
         """player ids Project Mu has on a team with no ACTIVE contract (its practice-squad players)."""
@@ -1475,8 +1502,31 @@ def _payload_pgids(plan, ids):
     return out
 
 
-def step_pending(plan, moves):
+def _released_last_run(deps, cur, season=None, stage=None, week=None):
+    fn = deps.released_last_run
+    params = inspect.signature(fn).parameters
+    has_varkw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
+    kw = {}
+    if season is not None and ("season" in params or has_varkw):
+        kw["season"] = season
+    if stage is not None and ("stage" in params or has_varkw):
+        kw["stage"] = stage
+    if week is not None and ("week" in params or has_varkw):
+        kw["week"] = week
+    return fn(cur, **kw) or []
+
+
+def _released_weeks(deps, cur, season):
+    fn = getattr(deps, "released_weeks", None)
+    if fn is None:
+        return {}
+    return fn(cur, season) or {}
+
+
+def step_pending(plan, moves, unwaived_pgids=(), released_weeks=None):
     """JR's queued moves (priority 0). Each move's result goes to plan.db['pending'] after finalize."""
+    unwaived = set(unwaived_pgids or ())
+    rel_weeks = released_weeks or {}
     for m in moves:
         tag = ("pending", m["id"])
         plan.db["pending"].append({"id": m["id"], "tag": tag, "kind": m["kind"], "team_id": m["team_id"],
@@ -1498,8 +1548,17 @@ def step_pending(plan, moves):
             if k == "RELEASE":
                 plan.release_player(g, PRIORITY_JR, "JR's release", tag, expect_team=team)
             elif k == "SIGN":
+                lst = p.get("list") or "Roster"
+                if lst == "PracticeSquad" and g in unwaived:
+                    snap_p = plan.players.get(g) or {}
+                    acc = max(0, (snap_p.get("years_pro") or 0) + (plan.target - plan.season))
+                    rel_wk = rel_weeks.get(g)
+                    if acc < te.PS_VESTED_ACCRUED or (rel_wk is not None and int(rel_wk) > te.TRADE_DEADLINE_WEEK):
+                        until = "week 1" if plan.stage in NEW_YEAR_STAGES else "waivers clear"
+                        plan.note(tag, False, f"{plan.name(g)} is on waivers until {until}")
+                        continue
                 c = p.get("contract") or (offer_contract(p, plan.target) if p.get("years") else None)
-                plan.sign_player(g, team, p.get("list") or "Roster", c, PRIORITY_JR, "JR's signing", tag)
+                plan.sign_player(g, team, lst, c, PRIORITY_JR, "JR's signing", tag)
             elif k == "TRADE":
                 step_pending_trade(plan, team, p, tag)
             elif k in ("IR_PLACE", "IR_ACTIVATE"):
@@ -2615,7 +2674,7 @@ def step_practice_squad(plan, deps, cur, seed, *, phases=("PS_DEMOTE", "PS_PROMO
     is_default = getattr(ps_fn, "__func__", ps_fn) is Deps.practice_squad
     pass_week = plan.week if (in_season or plan.stage == CUTDOWN) else None
     if is_default:
-        unwaived = set(deps.released_last_run(cur) or ()) - set(plan.waived_pgids)
+        unwaived = set(_released_last_run(deps, cur, plan.season, plan.stage, plan.week)) - set(plan.waived_pgids)
         league = te.fetch_league(cur, plan.season, plan.target, week=plan.week if in_season else None)
         _sync_practice_squad_league(league, plan, unwaived_pgids=unwaived)
         moves = te.plan_practice_squad(league, seed, limit=limit, phases=phases, week=pass_week)
@@ -3015,7 +3074,20 @@ def plan_stage(cur, snapshot, stage, seed, deps=None, wave=None, state=None, sou
         plan.warn("no league state from the save: team cap fields and spare contract rows unknown")
 
     # 1-2. JR, then this week's auto-approved CPU deals (they lose to JR's claims, beat the stage's)
-    plan.step("pending moves", lambda: step_pending(plan, deps.pending_moves(cur)))
+    def _run_pending():
+        moves = deps.pending_moves(cur)
+        needs_lock = any(
+            m.get("kind") == "SIGN" and ((m.get("payload") or {}).get("list") or "Roster") == "PracticeSquad"
+            for m in (moves or [])
+        )
+        if needs_lock:
+            unwaived = set(_released_last_run(deps, cur, season, stage, week)) - set(plan.waived_pgids)
+            rel_wks = _released_weeks(deps, cur, season) if unwaived else {}
+        else:
+            unwaived, rel_wks = set(), {}
+        step_pending(plan, moves, unwaived_pgids=unwaived, released_weeks=rel_wks)
+
+    plan.step("pending moves", _run_pending)
     # A mirrored NFL week replaces the engine-trades step with the whole week (NFL_WEEKLY_MIRROR_PLAN §2.9). The box
     # tells a failed mirror step (a fetch failure: a plan error, so the run writes nothing) from "not a mirrored week".
     mirror_box = {}
@@ -3060,7 +3132,8 @@ def plan_stage(cur, snapshot, stage, seed, deps=None, wave=None, state=None, sou
         # step (it skips the mirror's own players). Waivers never run in a mirrored week (§2.9).
         if mirror is None or mirror.mode != MIRROR_CATCH_UP:
             plan.step("injuries", step_injuries, plan, prev, seed)
-        released = plan.step("last run's releases", deps.released_last_run, cur) or []
+        released = plan.step("last run's releases",
+                             lambda: _released_last_run(deps, cur, season, stage, week)) or []
         rel_pids = [plan.pid(g) for g in released if plan.pid(g) is not None
                     and plan.roster_status(g)[0] == "FreeAgent"]
         if mirror is None and not _week_already_written(cur, season, stage, week):

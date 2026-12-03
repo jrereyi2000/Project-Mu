@@ -1075,6 +1075,55 @@ def test_released_last_run_collects_every_written_run_since_last_waiver_run():
     cur_off = RunLedgerCur([(12, SEASON, 30, "UDFA", {"release": [99]}, {"waiver_run": False})])
     assert lo.Deps().released_last_run(cur_off) == []
 
+    # 4) LOW-D cycle scoping: newest WRITTEN = (SEASON - 1) CUTDOWN -> w17 of SEASON collects [], w1 collects it
+    assert lo.Deps().released_last_run(cur, season=SEASON + 1, stage="REGULAR_WEEK", week=17) == []
+    assert lo.Deps().released_last_run(cur, season=SEASON + 1, stage="REGULAR_WEEK", week=1) == [101, 103, 104]
+    assert lo.Deps().released_last_run(cur, season=SEASON + 1, stage="CUTDOWN", week=31) == []
+    assert lo.Deps().released_last_run(cur_rep, season=SEASON + 1, stage="REGULAR_WEEK", week=18) == [201, 202]
+    assert lo.Deps().released_last_run(cur_rep, season=SEASON + 2, stage="REGULAR_WEEK", week=17) == []
+
+
+def test_step_pending_ps_sign_enforces_1c_waiver_lock():
+    """LOW-C: JR's pending SIGN to PracticeSquad refuses unwaived non-vested cuts (and post-deadline vested cuts),
+    while allowing Roster re-signs and pre-deadline vested PS signings."""
+    snap_cut = snapshot("PreSeason", "PreSeason", 3, year=SEASON + 1, players=[
+        player(1, 0, pos="QB", ovr=85),
+        player(901, 32, status="FreeAgent", pos="WR", ovr=75, years_pro=1),  # non-vested (acc=2)
+        player(902, 32, status="FreeAgent", pos="WR", ovr=70, years_pro=5),  # vested (acc=6)
+        player(903, 32, status="FreeAgent", pos="CB", ovr=72, years_pro=1),  # non-vested re-sign to Roster
+    ])
+    deps_cut = FakeDeps(snap_cut)
+    deps_cut.released = [901, 902, 903]
+    deps_cut.pending = [
+        {"id": 10, "team_id": CHI, "kind": "SIGN", "payload": {"player_id": pid(901), "list": "PracticeSquad"}},
+        {"id": 11, "team_id": CHI, "kind": "SIGN", "payload": {"player_id": pid(902), "list": "PracticeSquad"}},
+        {"id": 12, "team_id": CHI, "kind": "SIGN",
+         "payload": {"player_id": pid(903), "list": "Roster", "years": 1, "total_value": 1_000_000}},
+    ]
+    p_cut = plan("CUTDOWN", snap_cut, deps_cut)
+    by_id = {r["id"]: r for r in p_cut["db"]["pending"]}
+    assert by_id[10]["status"] == "REFUSED"
+    assert "on waivers until week 1" in by_id[10]["reason"]
+    assert by_id[11]["status"] == "WRITTEN"
+    assert by_id[12]["status"] == "WRITTEN"
+    ps_signed = {s["pgid"] for s in (p_cut["edits"].get("sign") or []) if s["list"] == "PracticeSquad"}
+    assert 901 not in ps_signed and 902 in ps_signed
+
+    # Post-deadline vested veteran (released_week = 9 > 8) is also locked from JR's PS SIGN in season
+    snap_wk = snapshot("NFLSeason", "RegularSeason", 9, year=SEASON, players=[
+        player(1, 0, pos="QB", ovr=85),
+        player(902, 32, status="FreeAgent", pos="WR", ovr=70, years_pro=5),
+    ])
+    deps_wk = FakeDeps(snap_wk)
+    deps_wk.released = [902]
+    deps_wk.released_weeks = lambda cur, s: {902: 9}
+    deps_wk.pending = [
+        {"id": 20, "team_id": CHI, "kind": "SIGN", "payload": {"player_id": pid(902), "list": "PracticeSquad"}},
+    ]
+    p_wk = plan("REGULAR_WEEK", snap_wk, deps_wk)
+    assert p_wk["db"]["pending"][0]["status"] == "REFUSED"
+    assert "on waivers until waivers clear" in p_wk["db"]["pending"][0]["reason"]
+
 
 def test_cutdown_excludes_unwaived_non_vested_preseason_cuts_from_ps_sign():
     from engines import contracts_engine as ce, transactions_engine as te, trade_value as tv

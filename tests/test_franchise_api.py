@@ -432,6 +432,23 @@ class MovesTest(ApiTest):
         r = self.client.post("/api/franchise/CAR/moves/preview", json={"kind": "RELEASE", "payload": {"player_id": 99}})
         self.assertEqual(r.status_code, 404)
 
+    def test_ps_sign_unwaived_preview_and_409(self):
+        fa_row = {"player_id": 88, "name": "Cut Rookie", "position": "WR", "age": 22, "overall": 68, "yoe": 1,
+                  "archetype": None, "dev_trait": "Normal", "is_free_agent": True, "released_week": 0}
+        with mock.patch.object(fa, "free_agent", lambda cur, s, pid: dict(fa_row)), \
+                mock.patch.object(fa, "player_pgid", lambda cur, pid: 2142), \
+                mock.patch.object(fa, "unwaived_pgids", lambda cur, s, w: {2142}):
+            r = self.client.post("/api/franchise/CAR/moves/preview",
+                                 json={"kind": "SIGN", "payload": {"player_id": 88, "list": "PracticeSquad"}})
+            self.assertEqual(r.status_code, 200)
+            body = r.json()
+            self.assertFalse(body["legal"])
+            self.assertTrue(any("on waivers" in reason for reason in body["reasons"]))
+            q = self.client.post("/api/franchise/CAR/moves",
+                                 json={"kind": "SIGN", "payload": {"player_id": 88, "list": "PracticeSquad"}})
+            self.assertEqual(q.status_code, 409)
+            self.assertIn("on waivers", q.json()["detail"])
+
 
 class PreviewMathTest(unittest.TestCase):
     def test_promote_over_cap_is_illegal(self):
@@ -495,6 +512,29 @@ class PreviewMathTest(unittest.TestCase):
         self.assertEqual((fa.stage_for(5), fa.stage_for(20), fa.stage_for(26), fa.stage_for(27)),
                          ("REGULAR_WEEK", "PLAYOFF_WEEK", "FREE_AGENCY", "FREE_AGENCY"))
         self.assertEqual(fa.league_year(2036, 25), 2037)
+
+    def test_ps_sign_1c_waiver_lock(self):
+        roster = {"ACTIVE": [], "PS": [], "IR": []}
+        nonv = {"player_id": 88, "name": "Cut Rookie", "position": "WR", "yoe": 1, "is_free_agent": True}
+        vet = {"player_id": 89, "name": "Cut Vet", "position": "WR", "yoe": 5, "is_free_agent": True}
+        # Cutdown (T = SEASON + 1): unwaived non-vested refused with "on waivers until week 1"; vested allowed
+        out_cut = fa.preview_move("SIGN", nonv, roster, 10_000_000, SEASON, SEASON + 1, False, {},
+                                  week=31, move_list="PracticeSquad", unwaived=True)
+        self.assertFalse(out_cut["legal"])
+        self.assertTrue(any("on waivers until week 1" in r for r in out_cut["reasons"]))
+        out_vet = fa.preview_move("SIGN", vet, roster, 10_000_000, SEASON, SEASON + 1, False, {},
+                                  week=31, move_list="PracticeSquad", unwaived=True)
+        self.assertTrue(out_vet["legal"], out_vet["reasons"])
+        # Post-deadline vested veteran (released_week=9) refused in season
+        vet_late = dict(vet, released_week=9)
+        out_late = fa.preview_move("SIGN", vet_late, roster, 10_000_000, SEASON, SEASON, False, {},
+                                   week=10, move_list="PracticeSquad", unwaived=True)
+        self.assertFalse(out_late["legal"])
+        self.assertTrue(any("on waivers until waivers clear" in r for r in out_late["reasons"]))
+        # Cleared player (unwaived=False) is legal
+        out_ok = fa.preview_move("SIGN", nonv, roster, 10_000_000, SEASON, SEASON, False, {},
+                                 week=1, move_list="PracticeSquad", unwaived=False)
+        self.assertTrue(out_ok["legal"], out_ok["reasons"])
 
 
 class MedicalOverviewTest(ApiTest):

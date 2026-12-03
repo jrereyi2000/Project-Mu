@@ -24,7 +24,7 @@ read-shaped previews and are not gated either. No read or preview was restricted
 
 Shared shapes:
   QueuedMove   {move_id, kind, status: PENDING|WRITTEN|REFUSED|CANCELLED, created_at: ISO, player_id: int|null}
-  MoveKind     RELEASE | PS_PROMOTE | PS_DEMOTE | IR_PLACE | IR_ACTIVATE
+  MoveKind     RELEASE | PS_PROMOTE | PS_DEMOTE | IR_PLACE | IR_ACTIVATE | SIGN
   Contract     {length, years_left, through, total_value, guaranteed, contract_type}
   Utility      {utility, financial, opportunity, contention, scheme, persona}   (free_agency_engine.offer_utility)
 
@@ -171,7 +171,7 @@ from engines.gm_direction import SLOTS, TRADE_DEADLINE_WEEK, position_group
 
 CONN_INFO = os.environ.get("DATABASE_URL", "host=localhost dbname=madden user=postgres password=postgres")
 ABBR_ALIASES = {"ARI": "AZ", "CRD": "AZ", "WSH": "WAS", "WTC": "WAS"}
-MOVE_KINDS = ("RELEASE", "PS_PROMOTE", "PS_DEMOTE", "IR_PLACE", "IR_ACTIVATE")
+MOVE_KINDS = ("RELEASE", "PS_PROMOTE", "PS_DEMOTE", "IR_PLACE", "IR_ACTIVATE", "SIGN")
 IR_MIN_WEEKS = 4                 # NFL injured reserve: out at least four games
 MAX_OFFER_YEARS = 5
 CAP_SEED = "franchise_api"       # contracts_engine.next_cap seed for projected caps
@@ -197,6 +197,7 @@ class DepthChartIn(BaseModel):
 class MovePayload(BaseModel):
     player_id: int
     post_june1: bool = False
+    list: Optional[str] = None
 
 
 class MoveIn(BaseModel):
@@ -480,14 +481,23 @@ def team_context(cur, team_id: int, season: int) -> dict:
 def free_agent(cur, season: int, player_id: int) -> Optional[dict]:
     cur.execute("""SELECT ps.player_id, COALESCE(p.full_name, p.player_name), ps.position, ps.age, ps.overall_rating,
                           ps.years_of_experience, ps.archetype, ps.dev_trait,
-                          (ps.team_id IS NULL OR ps.released_week IS NOT NULL)
+                          (ps.team_id IS NULL OR ps.released_week IS NOT NULL), ps.released_week
                    FROM player_seasons ps JOIN players p ON p.id = ps.player_id
                    WHERE ps.season = %s AND ps.player_id = %s""", (season, player_id))
     r = cur.fetchone()
     if not r:
         return None
-    keys = ("player_id", "name", "position", "age", "overall", "yoe", "archetype", "dev_trait", "is_free_agent")
+    keys = ("player_id", "name", "position", "age", "overall", "yoe", "archetype", "dev_trait",
+            "is_free_agent", "released_week")
     return dict(zip(keys, r))
+
+
+def unwaived_pgids(cur, season: int, week: int) -> set:
+    """Madden pgids currently on waivers (released since the last waiver run, scoped to this cycle)."""
+    if not _regclass(cur, "league_office_runs"):
+        return set()
+    from pipeline import league_office as lo
+    return set(lo.Deps().released_last_run(cur, season=season, stage=stage_for(week), week=week) or ())
 
 
 def insert_offer(cur, season, stage, kind, player_id, team_id, years, total, bonus, guaranteed, utility, status,
@@ -722,7 +732,8 @@ def cap_years(players: list, caps: dict, season: int, T: int, years: int) -> lis
 
 
 def preview_move(kind: str, p: dict, roster: dict, room: Optional[int], season: int, T: int, post_june1: bool,
-                 pending: dict, cap: Optional[int] = None, week: Optional[int] = None) -> dict:
+                 pending: dict, cap: Optional[int] = None, week: Optional[int] = None,
+                 move_list: Optional[str] = None, unwaived: bool = False) -> dict:
     """The §2.7a MovePreview for one move (pure)."""
     status = roster_status(p)
     reasons, problems = [], []
@@ -818,6 +829,35 @@ def preview_move(kind: str, p: dict, roster: dict, room: Optional[int], season: 
                 bad(f"still injured: {weeks_out(p)} weeks out")
             if active_n > te.ROSTER_LIMIT:
                 bad(f"the active roster is full ({te.ROSTER_LIMIT})")
+    elif kind == "SIGN":
+        lst = move_list or p.get("list") or "Roster"
+        if lst not in ("Roster", "PracticeSquad"):
+            bad(f"list must be Roster or PracticeSquad, not {lst}")
+        elif p.get("is_free_agent") is False:
+            bad(f"{p['name']} isn't a free agent")
+        elif lst == "PracticeSquad":
+            ps_n += 1
+            ok, note = ps_eligibility(p, season, T, ps_veterans(roster["PS"], season, T))
+            if ok:
+                reasons.append(note)
+            else:
+                bad(note)
+            if is_injured(p):
+                bad("an injured player can't be moved to the practice squad")
+            if ps_n > te.PRACTICE_SQUAD_LIMIT:
+                bad(f"the practice squad is full ({te.PRACTICE_SQUAD_LIMIT})")
+            acc = accrued(p, season, T)
+            rel_wk = p.get("released_week")
+            if (unwaived or p.get("unwaived")) and (
+                acc < te.PS_VESTED_ACCRUED or (rel_wk is not None and int(rel_wk) > TRADE_DEADLINE_WEEK)
+            ):
+                until = "week 1" if T != season else "waivers clear"
+                bad(f"{p['name']} is on waivers until {until}")
+        else:
+            active_n += 1
+            limit = te.roster_limit(stage_for(week) if week is not None else None)
+            if active_n > limit:
+                bad(f"the active roster is full ({limit})")
 
     after = None if room is None else room + savings
     if after is not None and after < 0 and savings < 0:
@@ -1010,10 +1050,19 @@ def _staff(cur, ctx: dict) -> dict:
 
 
 def _preview(cur, ctx: dict, body: MoveIn) -> dict:
-    p = _player(ctx, body.payload.player_id)
+    if body.kind == "SIGN":
+        p = free_agent(cur, ctx["season"], body.payload.player_id)
+        if p is None:
+            raise HTTPException(404, f"player {body.payload.player_id} has no season row")
+        pgid = player_pgid(cur, p["player_id"])
+        unwaived = bool(pgid is not None and pgid in unwaived_pgids(cur, ctx["season"], ctx["week"]))
+    else:
+        p = _player(ctx, body.payload.player_id)
+        unwaived = False
     year0 = _cap_now(cur, ctx)[0]
     return preview_move(body.kind, p, ctx["roster"], year0["room"], ctx["season"], ctx["T"], body.payload.post_june1,
-                        ctx["pending"], year0["cap"], week=ctx["week"])
+                        ctx["pending"], year0["cap"], week=ctx["week"], move_list=body.payload.list,
+                        unwaived=unwaived)
 
 
 def franchise_universe(cur) -> Optional[dict]:
@@ -1234,6 +1283,8 @@ def queue_move(abbr: str, body: MoveIn):
             raise HTTPException(409, "; ".join(problems))
         contract = pv.pop("_contract", None)
         payload = {"player_id": body.payload.player_id, "post_june1": body.payload.post_june1, "preview": pv}
+        if body.payload.list:
+            payload["list"] = body.payload.list
         if contract:
             payload["contract"] = contract
         move = insert_move(cur, ctx["team"]["id"], body.kind, payload)
