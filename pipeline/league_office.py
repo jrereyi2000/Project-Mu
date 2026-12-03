@@ -3467,8 +3467,14 @@ def _emit_refused_offer_notices(cur, plan, offers):
         season, week, stage = plan["season"], plan["week"], plan.get("stage")
         offseason_stage = stage if stage not in IN_SEASON else None
         tick = store.tick_of(week, offseason_stage)
+        stage_upper = str(offseason_stage).upper() if offseason_stage else None
         if tick is not None and season is not None:
-            if tick >= store.TICKS_PER_SEASON:
+            # STAGE_WEEKS puts CUTDOWN=31 before PRESEASON=32, but real stop order is PRESEASON -> CUTDOWN -> week 1.
+            if stage_upper == "CUTDOWN":
+                expires_season, expires_week = int(season) + 1, 1
+            elif stage_upper == "PRESEASON":
+                expires_season, expires_week = int(season), store.TICKS_PER_SEASON
+            elif tick >= store.TICKS_PER_SEASON:
                 expires_season, expires_week = int(season) + 1, 1
             else:
                 expires_season, expires_week = int(season), tick + 1

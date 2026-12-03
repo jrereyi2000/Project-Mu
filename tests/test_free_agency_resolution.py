@@ -2404,8 +2404,9 @@ def test_p5loopd_refused_offer_notice_fallback_name_and_savepoint_isolation(monk
 
 @pytest.mark.skipif(not scratch_dsn(), reason=f"set {DSN_ENV} to a mu_scratch_* copy of madden_tune_p5loopd")
 def test_p5loopd_refused_offer_notice_one_week_expiry():
-    """LOW-3 on real Postgres (M-3491): a refused-offer notice stays in the Open list for one week only
-    (creation tick + 1, wrapping tick 32 -> season+1 tick 1), and expires the tick after."""
+    """LOW-3 / LOW-3b on real Postgres (M-3491, M-3497): a refused-offer notice stays in the Open list
+    for one week only in real stop order (PRESEASON -> CUTDOWN -> week 1 -> week 2), and expires after
+    the next stop."""
     import psycopg
     from fastapi.testclient import TestClient
     from engines.inbox import actors as inbox_actors
@@ -2473,10 +2474,10 @@ def test_p5loopd_refused_offer_notice_one_week_expiry():
                                       WHERE team_id = %s AND kind = 'LEAGUE_OFFICE' AND source_ref = %s""",
                                    (tid, f"offer_refused:{oid}")).fetchone()
 
-            t_cut, es_cut, ew_cut = _emit("CUTDOWN", 31, "cut")
-            assert (es_cut, ew_cut) == (season, 32)
             t_pre, es_pre, ew_pre = _emit("PRESEASON", 32, "pre")
-            assert (es_pre, ew_pre) == (season + 1, 1)
+            assert (es_pre, ew_pre) == (season, 32)
+            t_cut, es_cut, ew_cut = _emit("CUTDOWN", 31, "cut")
+            assert (es_cut, ew_cut) == (season + 1, 1)
             t_mid, es_mid, ew_mid = _emit("REGULAR_WEEK", 5, "mid")
             assert (es_mid, ew_mid) == (season, 6)
 
@@ -2491,14 +2492,15 @@ def test_p5loopd_refused_offer_notice_one_week_expiry():
             assert t_mid not in _open_ids(season, 7)
             assert cur.execute("SELECT status FROM inbox_threads WHERE id = %s", (t_mid,)).fetchone()[0] == "EXPIRED"
 
-            # CUTDOWN (season, 31) -> open at PRESEASON (season, 32), EXPIRED at (season+1, 1)
-            assert t_cut in _open_ids(season, 32)
-            # PRESEASON (season, 32) -> open at (season+1, 1), EXPIRED at (season+1, 2)
+            # Real stop order: PRESEASON (season, 32) -> CUTDOWN (season, 31) -> week 1 (season+1, 1) -> week 2
+            assert t_pre in _open_ids(season, 32)
+            open_cut = _open_ids(season, 31)
+            assert t_pre in open_cut and t_cut in open_cut
             open_w1 = _open_ids(season + 1, 1)
-            assert t_cut not in open_w1 and t_pre in open_w1
-            assert cur.execute("SELECT status FROM inbox_threads WHERE id = %s", (t_cut,)).fetchone()[0] == "EXPIRED"
-            assert t_pre not in _open_ids(season + 1, 2)
+            assert t_cut in open_w1 and t_pre not in open_w1
             assert cur.execute("SELECT status FROM inbox_threads WHERE id = %s", (t_pre,)).fetchone()[0] == "EXPIRED"
+            assert t_cut not in _open_ids(season + 1, 2)
+            assert cur.execute("SELECT status FROM inbox_threads WHERE id = %s", (t_cut,)).fetchone()[0] == "EXPIRED"
         finally:
             inbox_api._connect = orig_inb_connect
             inbox_actors.user_teams = orig_inb_users
