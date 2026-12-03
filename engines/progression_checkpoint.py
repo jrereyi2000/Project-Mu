@@ -589,7 +589,7 @@ def prepare_weekly_pass(cur, snapshot, season, week, *, source_fingerprint, conf
                         player_inputs=inputs, forms=forms, config=config)
 
 
-def prepare_offseason_pass(cur, snapshot, season, *, source_fingerprint, config=None):
+def prepare_offseason_pass(cur, snapshot, season, *, source_fingerprint, config=None, replace_prepared=False):
     """Reconcile earned season S-1 against annual-start targets; form resets to zero."""
     from engines import progression
     from engines import progression_offseason as offseason
@@ -618,7 +618,8 @@ def prepare_offseason_pass(cur, snapshot, season, *, source_fingerprint, config=
     with state._savepoint(cur):
         events = offseason.prepare_offseason(cur, rows, earned_season=season-1,
             application_season=season, source_fingerprint=source_fingerprint,
-            rules_version=RULES_VERSION, pgid_by_player=ids, config=config)
+            rules_version=RULES_VERSION, pgid_by_player=ids, config=config,
+            replace_prepared=replace_prepared)
         document = document_for_events(events, snapshot)
     return {"document": document, "event_ids": [e["event_id"] for e in events if e["status"] != "APPLIED"],
             "source_fingerprint": source_fingerprint, "edits_hash": fingerprint(document)}

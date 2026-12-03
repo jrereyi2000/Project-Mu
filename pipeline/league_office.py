@@ -978,6 +978,8 @@ class Plan:
                     entry["lists"] = lists
                 entries.append(entry)
             doc["trade"] = entries
+        if sign_out or list_out or trades:
+            doc["activeRosterMax"] = te.roster_limit(self.stage)
         charts = self._charts()
         if charts:
             doc["depthCharts"] = charts
@@ -1204,8 +1206,11 @@ class Deps:
                                               "can't run a week without it")
         return hook(cur, season, week, snapshot=snapshot, source_fingerprint=source_fingerprint)
 
-    def progression_offseason(self, cur, snapshot, target_season, source_fingerprint):
+    def progression_offseason(self, cur, snapshot, target_season, source_fingerprint, *, replace_prepared=False):
         from engines import progression_checkpoint as pc
+        if replace_prepared:
+            return pc.prepare_offseason_pass(cur, snapshot, target_season, source_fingerprint=source_fingerprint,
+                                             replace_prepared=True)
         return pc.prepare_offseason_pass(cur, snapshot, target_season, source_fingerprint=source_fingerprint)
 
     def progression_explain(self, cur, prepared):
@@ -2682,6 +2687,24 @@ def _week_already_written(cur, season, stage, week):
     return cur.fetchone() is not None
 
 
+def _offseason_start_needs_retry(cur, season, stage):
+    """True when `stage` is a later offseason stop and OFFSEASON_START failed without a WRITTEN run (or prior retry)
+    for `season`."""
+    if stage == OFFSEASON_START or stage not in te.OFFSEASON_STAGES:
+        return False
+    cur.execute(
+        """SELECT EXISTS (SELECT 1 FROM league_office_runs
+                          WHERE season = %s AND stage = 'OFFSEASON_START' AND status = 'FAILED')
+                  AND NOT EXISTS (SELECT 1 FROM league_office_runs
+                                  WHERE season = %s AND status = 'WRITTEN'
+                                    AND (stage = 'OFFSEASON_START'
+                                         OR summary->>'retried_offseason_start' = 'true'))""",
+        (season, season),
+    )
+    row = cur.fetchone()
+    return bool(row and row[0])
+
+
 def step_practice_squad(plan, deps, cur, seed, *, phases=("PS_DEMOTE", "PS_PROMOTE", "RELEASE", "SIGN")):
     """Practice-squad promotions, demotions, limit releases, and fills (CUTDOWN and IN_SEASON).
     Idempotent per (season, stage, week): skips once a WRITTEN run exists for the week (matching step_street_fa).
@@ -2807,12 +2830,26 @@ def step_udfa(plan, deps, cur, seed):
     if not raw_needs:
         return
     rosters_now = plan.rosters()
+    team_roster_len = {
+        t["team_index"]: len(t["roster"])
+        for t in (plan.snapshot.get("teams") or [])
+        if t.get("team_index") is not None and isinstance(t.get("roster"), list)
+    }
+    initial_signed = Counter(
+        p.get("team_index")
+        for p in plan.players.values()
+        if p.get("status") == "Signed" and p.get("team_index") is not None and p.get("team_index") < FREE_AGENT_TEAM
+    )
     needs = {}
     for tid, ctx in raw_needs.items():
         c = dict(ctx)
         team_idx = plan.team_index.get(tid)
         if team_idx is not None and "roster_spots" in c:
-            live_roster = len(rosters_now.get(team_idx, []))
+            signed_now = len(rosters_now.get(team_idx, []))
+            if team_idx in team_roster_len:
+                live_roster = team_roster_len[team_idx] + (signed_now - initial_signed[team_idx])
+            else:
+                live_roster = signed_now
             c["roster_spots"] = min(int(c["roster_spots"]), max(0, limit - live_roster))
         needs[tid] = c
     if all(ctx.get("roster_spots", 1) <= 0 for ctx in needs.values()):
@@ -3023,13 +3060,15 @@ def bootstrap_untracked_players(cur, snapshot, stage, season, source_fingerprint
     return len(rows)
 
 
-def prepare_progression(cur, deps, snapshot, stage, season, week, source_fingerprint, released):
+def prepare_progression(cur, deps, snapshot, stage, season, week, source_fingerprint, released,
+                        retry_offseason=False):
     """(prepared envelope unchanged, info) for a progression stage, else (None, None). Errors are raised."""
-    if stage not in PROGRESSION_STAGES:
+    if stage not in PROGRESSION_STAGES and not retry_offseason:
         return None, None
     if not source_fingerprint:
         raise ProgressionIntegrationError("progression needs the input save's sha256 (source_fingerprint)")
-    bootstrap_untracked_players(cur, snapshot, stage, season, source_fingerprint)
+    bootstrap_untracked_players(cur, snapshot, OFFSEASON_START if retry_offseason else stage, season,
+                                source_fingerprint)
     snap = eligible_snapshot(snapshot, released)
     try:
         if stage in IN_SEASON:
@@ -3038,7 +3077,15 @@ def prepare_progression(cur, deps, snapshot, stage, season, week, source_fingerp
         else:
             target = offseason_target_season(season)
             info = {"kind": "OFFSEASON", "earned_season": season, "target_season": target}
-            prepared = deps.progression_offseason(cur, snap, target, source_fingerprint)
+            if retry_offseason:
+                params = inspect.signature(deps.progression_offseason).parameters
+                if "replace_prepared" in params or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()):
+                    prepared = deps.progression_offseason(cur, snap, target, source_fingerprint,
+                                                          replace_prepared=True)
+                else:
+                    prepared = deps.progression_offseason(cur, snap, target, source_fingerprint)
+            else:
+                prepared = deps.progression_offseason(cur, snap, target, source_fingerprint)
     except TypeError as e:
         raise ProgressionIntegrationError(f"progression interface mismatch: {e}") from e
     check_prepared(prepared, source_fingerprint)
@@ -3105,6 +3152,7 @@ def plan_stage(cur, snapshot, stage, seed, deps=None, wave=None, state=None, sou
             wave = None
         wave = wave or (FA_WAVES if stage == COMBINE else 1)
     season, week = league_season(snapshot, stage), league_week(snapshot, stage)
+    retry_offseason_start = _offseason_start_needs_retry(cur, season, stage)
     calendar = snapshot["season"]["calendar_year"]
     begin = getattr(deps, "begin_stage", None)
     if begin is not None:
@@ -3196,7 +3244,7 @@ def plan_stage(cur, snapshot, stage, seed, deps=None, wave=None, state=None, sou
             plan.step("street free agents", step_street_fa, plan, deps, cur, seed)
             plan.step("practice squad fill", step_practice_squad, plan, deps, cur, seed, phases=("SIGN",))
     else:
-        if stage == OFFSEASON_START:
+        if stage == OFFSEASON_START or retry_offseason_start:
             plan.step("salary cap", step_salary_cap, plan, deps, cur)
         # one retirement decision per offseason (RETIREMENT_WINDOW_PLAN §2.1): the first stop with no WRITTEN
         # decision run for the season decides; every later stop runs the window before any signing or cut
@@ -3214,10 +3262,10 @@ def plan_stage(cur, snapshot, stage, seed, deps=None, wave=None, state=None, sou
                 if rec is not None:
                     plan.retirement_window = dict(rec, decision_run_id=window_in["decision"].get("run_id"),
                                                   decision_stop=window_in["decision"].get("stop"))
-        if stage == OFFSEASON_START:
+        if stage == OFFSEASON_START or retry_offseason_start:
             plan.step("promoted practice squads",
                       lambda: step_promoted_ps(plan, deps.ps_without_contract(cur, calendar)))
-        else:
+        if stage != OFFSEASON_START:
             kept = plan.step("kept retirees", deps.kept_retirees, cur, season) or set()
             if kept:
                 plan.step("restore retirees", step_restore_retirees, plan, kept, stored)
@@ -3259,7 +3307,7 @@ def plan_stage(cur, snapshot, stage, seed, deps=None, wave=None, state=None, sou
         plan.step("coach depth charts", step_coach_charts, plan, deps, cur, user_teams, jr_charts, schemes)
         if stage in IN_SEASON:
             plan.step("roster legality", step_legality, plan, MAX_ACTIVE)
-    if rating_rows and stage in PROGRESSION_STAGES:
+    if rating_rows and (stage in PROGRESSION_STAGES or retry_offseason_start):
         plan.counts["drift_ratings_left_to_progression"] = len(rating_rows)
     elif rating_rows:
         plan.step("drift ratings", step_drift_ratings, plan, deps, rating_rows)
@@ -3267,7 +3315,8 @@ def plan_stage(cur, snapshot, stage, seed, deps=None, wave=None, state=None, sou
     # 6. progression, prepared against the players this write keeps (eligibility fixed first), then one document
     league_edits, summary = plan.finalize()
     released = set(plan.release)
-    prepared, prog_info = prepare_progression(cur, deps, snapshot, stage, season, week, source_fingerprint, released)
+    prepared, prog_info = prepare_progression(cur, deps, snapshot, stage, season, week, source_fingerprint, released,
+                                              retry_offseason=retry_offseason_start)
     moved = {g: m for g, (m, _, _) in plan.claimed.items() if m in MOVE_FIELDS}
     edits = compose(league_edits, prepared["document"] if prepared else None, released, moved)
     for p in plan.db["pending"]:
@@ -3311,6 +3360,8 @@ def plan_stage(cur, snapshot, stage, seed, deps=None, wave=None, state=None, sou
         summary["personality"] = report()
     summary["retirement_window"] = retirement_window_summary(plan)
     summary["waiver_run"] = bool(plan.waiver_run)
+    if retry_offseason_start:
+        summary["retried_offseason_start"] = True
     if plan.db.get("mirror"):
         summary["mirror"] = dict(plan.db["mirror"])
     return {"stage": stage, "wave": plan.wave, "season": season, "week": week, "calendar_year": calendar,

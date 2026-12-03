@@ -50,6 +50,14 @@ test('countErrors allows 0 delta and reductions above 75, and parameterizes the 
     const over75 = countErrors([{ team: team.ShortName, record: team, delta: { ActiveRosterSize: 1 } }], undefined, { activeRosterMax: 75 });
     assert.equal(over75.length, 1);
     assert.match(over75[0], /above 75/);
+
+    // Stage-aware in-season ceiling (65) must NOT be floored at schema maxValue (75)
+    team.ActiveRosterSize = 65;
+    assert.deepEqual(countErrors([{ team: team.ShortName, record: team, delta: { ActiveRosterSize: 0 } }], undefined, { activeRosterMax: 65 }), []);
+    assert.deepEqual(countErrors([{ team: team.ShortName, record: team, delta: { ActiveRosterSize: -1 } }], undefined, { activeRosterMax: 65 }), []);
+    const over65 = countErrors([{ team: team.ShortName, record: team, delta: { ActiveRosterSize: 1 } }], undefined, { activeRosterMax: 65 });
+    assert.equal(over65.length, 1);
+    assert.match(over65[0], /above 65/);
   });
 });
 

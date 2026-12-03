@@ -190,7 +190,7 @@ export function countErrors(teamEdits, value = (t, k) => t.record[k], { activeRo
       if (!meta) continue;
       const bitCap = Number.isFinite(meta.length) ? (1 << meta.length) - 1 : Infinity;
       const ceiling = k === 'ActiveRosterSize' && Number.isFinite(activeRosterMax)
-        ? Math.min(bitCap, Math.max(meta.maxValue ?? 0, activeRosterMax))
+        ? Math.min(bitCap, activeRosterMax)
         : meta.maxValue;
       const effectiveMeta = d < 0
         ? { ...meta, maxValue: Infinity }

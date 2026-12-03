@@ -344,6 +344,15 @@ class FakeCursor:
                          json.dumps(r["summary"])) if r else None
         elif norm.startswith("SELECT season FROM league_office_runs"):
             self._ret = (SEASON,) if args[0] in runs else None
+        elif norm.startswith("SELECT EXISTS (SELECT 1 FROM league_office_runs"):
+            has_failed = any(r.get("stage") == "OFFSEASON_START" and r.get("status") == "FAILED" for r in runs.values())
+            has_written = any(
+                r.get("status") == "WRITTEN"
+                and (r.get("stage") == "OFFSEASON_START"
+                     or (r.get("summary") or {}).get("retried_offseason_start") is True)
+                for r in runs.values()
+            )
+            self._ret = (has_failed and not has_written,)
 
     def executemany(self, sql, rows):
         self.sql.append((" ".join(sql.split()), list(rows)))
@@ -2655,3 +2664,81 @@ def test_step_udfa_clamps_room_to_snapshot_roster_size():
     p = plan("UDFA", snap, deps)
     assert p["summary"]["udfa_signings"] == 2
     assert len(p["edits"]["sign"]) == 2
+
+
+def test_step_udfa_clamps_room_to_team_roster_list_plus_net_adds():
+    # CHI has 62 Signed players in `players`, but `teams[0]["roster"]` holds 78 pgids (e.g. double-drafted rookies
+    # sitting on two teams' Roster lists). UDFA must clamp against 78 + net_adds = 78 -> 2 spots (keeping 78 + 2 <= 80).
+    rostered = [player(i, 0, pos="WR", ovr=70) for i in range(1, 63)]
+    prospects = [player(1000 + i, 32, status="Draft", pos="WR", ovr=68, years_pro=0) for i in range(1, 6)]
+    snap = snapshot("OffSeason", "EndOfSeason", 0, year=SEASON, players=rostered + prospects)
+    snap["teams"][0]["roster"] = list(range(1, 79))
+    deps = FakeDeps(snap)
+    deps.market_needs = lambda cur, season, target, limit=None: {
+        CHI: {"needs": {"WR": 1.0}, "starter_ovr": {"WR": 70}, "roster_spots": 18,
+              "win_pct": 0.5, "direction": "CONTEND", "cap": 300_000_000},
+    }
+
+    def fake_udfa_market(cands, needs, seed):
+        spots = needs[CHI]["roster_spots"]
+        assert spots == 2
+        return [
+            {"status": "ACCEPT", "player_id": cands[i]["player_id"], "team_id": CHI,
+             "offer": {"player_id": cands[i]["player_id"], "team_id": CHI, "years": 3,
+                       "total_value": 2_400_000, "bonus": 0, "guaranteed": 0,
+                       "salary_by_year": [800_000, 800_000, 800_000]}}
+            for i in range(spots)
+        ]
+
+    deps.udfa_market = fake_udfa_market
+    p = plan("UDFA", snap, deps)
+    assert p["summary"]["udfa_signings"] == 2
+    assert len(p["edits"]["sign"]) == 2
+    assert p["edits"]["activeRosterMax"] == 80
+
+
+def test_stage_aware_active_roster_max():
+    # In-season (REGULAR_WEEK) must pass activeRosterMax=65; offseason pre-cutdown (UDFA) passes 80.
+    snap_reg = snapshot("NFLSeason", "RegularSeason", 3, players=[
+        player(1, 0, pos="QB", ovr=85),
+        player(4, 32, status="FreeAgent", pos="WR", ovr=78),
+    ])
+    deps_reg = FakeDeps(snap_reg)
+    deps_reg.street = [{"status": "ACCEPT", "player_id": pid(4), "team_id": CHI,
+                        "offer": {"player_id": pid(4), "team_id": CHI, "years": 1, "total_value": 1_000_000,
+                                  "bonus": 0, "guaranteed": 0, "salary_by_year": [1_000_000]}}]
+    p_reg = plan("REGULAR_WEEK", snap_reg, deps_reg)
+    assert p_reg["edits"]["activeRosterMax"] == 65
+
+
+def test_retry_failed_offseason_start_at_resign():
+    snap = snapshot("OffSeason", "OffSeason", 1, 1, players=[
+        player(1, 0, pos="QB", ovr=85),
+        player(2, 0, pos="WR", ovr=72),
+    ])
+    cur = FakeCursor()
+    # Seed a FAILED OFFSEASON_START run
+    cur.db["runs"][1] = {"status": "FAILED", "stage": "OFFSEASON_START", "save_name": "CAREER",
+                         "edits": {}, "summary": {}, "error": "save_writer refused"}
+    seen = {}
+
+    class RetryDeps(FakeDeps):
+        def progression_offseason(self, c, s, target, fp, *, replace_prepared=False):
+            seen["replace_prepared"] = replace_prepared
+            seen["target"] = target
+            return super().progression_offseason(c, s, target, fp)
+
+    deps = RetryDeps(snap, prep_doc={"players": [{"pgid": 1, "set": {"OverallRating": 86}}]})
+    p = lo.plan_stage(cur, snap, "RESIGN", "seed", deps=deps, state=STATE, source_fingerprint="fp-resign")
+    assert p["summary"].get("retried_offseason_start") is True
+    assert seen == {"replace_prepared": True, "target": SEASON + 1}
+    assert p["progression"]["kind"] == "OFFSEASON"
+    assert any(e["pgid"] == 1 for e in p["edits"]["players"])
+
+    # Once a WRITTEN retry exists, FREE_AGENCY must NOT retry OFFSEASON_START again
+    cur.db["runs"][2] = {"status": "WRITTEN", "stage": "RESIGN", "save_name": "CAREER",
+                         "edits": {}, "summary": {"retried_offseason_start": True}, "error": None}
+    p_fa = lo.plan_stage(cur, snapshot("OffSeason", "OffSeason", 2, 1, players=snap["players"]),
+                         "FREE_AGENCY", "seed", deps=deps, wave=1, state=STATE, source_fingerprint="fp-fa")
+    assert p_fa["summary"].get("retried_offseason_start") is None
+    assert p_fa["progression"] is None

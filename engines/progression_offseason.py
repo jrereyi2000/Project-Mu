@@ -95,7 +95,7 @@ def annual_start_ratings(cur, player_id, earned_season):
 
 
 def prepare_offseason(cur, rows, *, earned_season, application_season, source_fingerprint,
-                      rules_version, pgid_by_player=None, week=24, config=None):
+                      rules_version, pgid_by_player=None, week=24, config=None, replace_prepared=False):
     """Prepare full-year remainder events; caller supplies targets calculated from year start.
 
     Each row needs player_id and absolute target_ratings; optional band changes are
@@ -122,9 +122,15 @@ def prepare_offseason(cur, rows, *, earned_season, application_season, source_fi
                     if replay_state is None or replay_state["revision"] != existing["base_revision"]:
                         raise state.ProgressionStateError("pending offseason has a stale authoritative revision")
                     if existing["source_fingerprint"] != source_fingerprint:
-                        raise state.ProgressionStateError("pending offseason has a different source")
-                events.append(existing)
-                continue
+                        if not replace_prepared:
+                            raise state.ProgressionStateError("pending offseason has a different source")
+                        cur.execute("DELETE FROM progression_evidence_consumption WHERE event_id=%s",
+                                    (existing["event_id"],))
+                        cur.execute("DELETE FROM progression_events WHERE event_id=%s", (existing["event_id"],))
+                        existing = None
+                if existing is not None:
+                    events.append(existing)
+                    continue
             current = state.load_state(cur, pid)
             if current is None:
                 raise state.ProgressionStateError("explicit neutral bootstrap required")

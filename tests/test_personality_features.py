@@ -106,9 +106,9 @@ class FakeCursor:
 NOW = {'season': 2027, 'tick': 5}
 
 
-def shadow(cur, feature, season=2026, tick=10, version='v1'):
-    return pf.set_mode(cur, LEAGUE, feature, 'shadow', version=version, review_ref='r', now={'season': season,
-                                                                                               'tick': tick})
+def shadow(cur, feature, season=2026, tick=10, version='v1', config=None):
+    return pf.set_mode(cur, LEAGUE, feature, 'shadow', version=version, config={'k': 1} if config is None else config,
+                       review_ref='r', now={'season': season, 'tick': tick})
 
 
 def activate_all_before(cur, feature, now=NOW):
@@ -156,7 +156,8 @@ def test_contract_store_reads_the_switchboard():
     cur = FakeCursor()
     a = cs.read_contract_activation(cur, UNIVERSE)
     assert a['source'] == 'switchboard' and a['config']['mode'] == 'off'
-    pf.set_mode(cur, LEAGUE, 'contracts_ambition', 'shadow', version='contracts-v1', review_ref='r', now=NOW)
+    pf.set_mode(cur, LEAGUE, 'contracts_ambition', 'shadow', version='contracts-v1', config={'coefficient': 0.05},
+                review_ref='r', now=NOW)
     a = cs.read_contract_activation(cur, UNIVERSE)
     assert a['families']['ambition'] == 'shadow' and a['config']['mode'] == 'shadow'
 
@@ -266,14 +267,14 @@ def test_shadow_refused_when_the_database_ledger_lacks_the_migration():
 
 def test_shadow_allowed_when_the_database_ledger_has_the_migration():
     cur = FakeCursor()
-    assert pf.set_mode(cur, LEAGUE, 'producers', 'shadow', version='v1', review_ref='r',
+    assert pf.set_mode(cur, LEAGUE, 'producers', 'shadow', version='v1', config={'k': 1}, review_ref='r',
                        now=NOW)['to_mode'] == 'shadow'
 
 
 def test_no_ledger_query_for_a_feature_without_a_migration():
     cur = FakeCursor()
     cur.ledger.clear()
-    pf.set_mode(cur, LEAGUE, 'development_learning', 'shadow', version='v1', review_ref='r', now=NOW)
+    pf.set_mode(cur, LEAGUE, 'development_learning', 'shadow', version='v1', config={'k': 1}, review_ref='r', now=NOW)
     assert 'migration' not in cur.queries
     assert pf.REQUIREMENTS['development_learning'][1] is None
 
@@ -310,7 +311,7 @@ def test_active_still_needs_d3_with_the_migration_applied():
 
 def test_set_by_precedence_flag_then_env_then_model_and_no_fallback(monkeypatch):
     cur = FakeCursor()
-    receipt = pf.set_mode(cur, LEAGUE, 'producers', 'shadow', version='v1', review_ref='r', now=NOW,
+    receipt = pf.set_mode(cur, LEAGUE, 'producers', 'shadow', version='v1', config={'k': 1}, review_ref='r', now=NOW,
                           set_by='builder-11')
     assert receipt['set_by'] == 'builder-11'
     assert pf.config(cur, LEAGUE, 'producers')['set_by'] == 'builder-11'
@@ -318,11 +319,11 @@ def test_set_by_precedence_flag_then_env_then_model_and_no_fallback(monkeypatch)
 
     monkeypatch.setenv('MU_SET_BY', 'session-name')
     monkeypatch.setenv('MU_AGENT_MODEL', 'some-model')
-    assert pf.set_mode(FakeCursor(), LEAGUE, 'producers', 'shadow', version='v1', review_ref='r',
+    assert pf.set_mode(FakeCursor(), LEAGUE, 'producers', 'shadow', version='v1', config={'k': 1}, review_ref='r',
                        now=NOW)['set_by'] == 'session-name'
 
     monkeypatch.delenv('MU_SET_BY')
-    assert pf.set_mode(FakeCursor(), LEAGUE, 'producers', 'shadow', version='v1', review_ref='r',
+    assert pf.set_mode(FakeCursor(), LEAGUE, 'producers', 'shadow', version='v1', config={'k': 1}, review_ref='r',
                        now=NOW)['set_by'] == 'some-model'
 
     monkeypatch.delenv('MU_AGENT_MODEL')
@@ -456,13 +457,16 @@ class FakeConn:
         pass
 
 
-def test_cli_exit_codes_and_dsn_guard(monkeypatch):
+def test_cli_exit_codes_and_dsn_guard(monkeypatch, tmp_path):
     cur = FakeCursor()
     conn = FakeConn(cur)
     monkeypatch.setattr(pf, 'connect', lambda dsn: conn)
     out, err = [], []
     dsn = 'postgresql://u@localhost/madden_test'
-    assert pf.main(['set', 'producers', 'shadow', '--version', 'v1', '--review', 'ok', '--dsn', dsn],
+    cfg_path = tmp_path / 'cfg.json'
+    cfg_path.write_text('{"k": 1}')
+    assert pf.main(['set', 'producers', 'shadow', '--version', 'v1', '--review', 'ok',
+                    '--config', str(cfg_path), '--dsn', dsn],
                    out=out.append, err=err.append) == 0
     assert conn.commits == 1 and pf.mode(cur, LEAGUE, 'producers') == 'shadow'
     assert pf.main(['set', 'relationships', 'active', '--version', 'v1', '--review', 'x', '--dsn', dsn],
@@ -588,3 +592,23 @@ def test_producers_require_the_stop_migrations():
     ok, why = pf.migration_applied(cur, 'producers')
     assert ok is False and '2027_03_03_relationship_producer_runs_stop.sql' in why
     assert pf.migrations_for('coaching_tree_hiring') == ()
+
+
+def test_shadow_refuses_empty_config(monkeypatch, tmp_path):
+    cur = FakeCursor()
+    for bad_cfg in ({}, None):
+        with pytest.raises(pf.FeatureRefused, match='empty config'):
+            pf.set_mode(cur, LEAGUE, 'development_opportunity', 'shadow', version='v1',
+                        config=bad_cfg, review_ref='r', now=NOW)
+    assert pf.mode(cur, LEAGUE, 'development_opportunity') == 'off'
+
+    # CLI exits 4 (EXIT_REFUSED) when --config is omitted or points to {}
+    cfg_path = tmp_path / 'empty.json'
+    cfg_path.write_text('{}')
+    monkeypatch.setattr(pf, 'connect', lambda dsn: FakeConn(FakeCursor()))
+    dsn = 'postgresql://u@localhost/madden_tune'
+    assert pf.main(['set', 'development_opportunity', 'shadow', '--version', 'v1', '--review', 'r', '--dsn', dsn],
+                   out=lambda m: None, err=lambda m: None) == pf.EXIT_REFUSED
+    assert pf.main(['set', 'development_opportunity', 'shadow', '--version', 'v1', '--review', 'r',
+                    '--config', str(cfg_path), '--dsn', dsn],
+                   out=lambda m: None, err=lambda m: None) == pf.EXIT_REFUSED

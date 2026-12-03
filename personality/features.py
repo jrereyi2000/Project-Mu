@@ -443,6 +443,8 @@ def set_mode(cur, league_id, feature, mode, *, version, config=None, review_ref=
             cfg = deepcopy(cl['config']) if cl else {}
     else:
         cfg = _config(config)
+    if mode == 'shadow' and not cfg:
+        raise FeatureRefused(f'{feature} cannot enter shadow with an empty config {{}}')
     since = current['shadow_since'] if current['version'] == version else None
     if mode == 'shadow' and not (current['mode'] == 'shadow' and since is not None):
         since = dict(now)                         # a new shadow (or a new version) starts its season now
