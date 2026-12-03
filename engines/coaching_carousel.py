@@ -976,22 +976,29 @@ def staff_person_id(universe_id, creation_event):
 def staff_lifecycle_context(cur, season):
     """Build staff_lifecycle's context from the database's own applied `staff:coach` receipt, or None.
 
-    Returns None (observe-only) when the lifecycle tables are not migrated, when no single universe is registered,
-    or when no applied batch in `persona_lifecycle_batches` carries a validated `generated` `staff:coach` receipt.
+    Uses `sources.universe_id(cur, sources.league_id(cur))` to resolve the league's universe, then inspects
+    applied batches newest-first and stops at the newest batch that carries any `staff:coach` receipt.
+    The cutoff `{season, 'resign', 24}` places carousel events at the post-Super-Bowl resign boundary of `season`.
+    Returns None (observe-only) when the lifecycle tables are not migrated, no universe is registered for the
+    league, or the newest batch with a `staff:coach` receipt is not a validated `generated` `staff:coach` receipt.
     Never fabricates a receipt."""
-    cur.execute("SELECT to_regclass('persona_lifecycle_universes') IS NOT NULL, "
-                "to_regclass('persona_lifecycle_batches') IS NOT NULL")
-    row = cur.fetchone()
-    if not row or not (row[0] and row[1]):
+    from engines.relationship_producers import sources
+    from personality import lifecycle as L
+    try:
+        ready = sources.tables_ready(cur)
+        if not ready.get("lifecycle"):
+            return None
+        cur.execute("SELECT to_regclass('persona_lifecycle_batches') IS NOT NULL")
+        row = cur.fetchone()
+        if not row or not row[0]:
+            return None
+        uid = sources.universe_id(cur, sources.league_id(cur), ready=ready)
+    except Exception:  # noqa: BLE001
         return None
-    cur.execute("SELECT universe_id FROM persona_lifecycle_universes ORDER BY universe_id")
-    universes = [str(r[0]) for r in cur.fetchall()]
-    if len(universes) != 1:
+    if not uid:
         return None
-    uid = universes[0]
     cur.execute("SELECT manifest FROM persona_lifecycle_batches "
                 "WHERE universe_id = %s AND status = 'applied' ORDER BY applied_at DESC, batch_id DESC", (uid,))
-    from personality import lifecycle as L
     for (manifest,) in cur.fetchall():
         if isinstance(manifest, str):
             try:
@@ -1001,8 +1008,11 @@ def staff_lifecycle_context(cur, season):
         if not isinstance(manifest, dict):
             continue
         receipts = ((manifest.get("classifications") or {}).get("receipts") or [])
-        for r in receipts:
-            if isinstance(r, dict) and r.get("scope") == "staff:coach" and r.get("origin") == "generated":
+        staff_coach = [r for r in receipts if isinstance(r, dict) and r.get("scope") == "staff:coach"]
+        if not staff_coach:
+            continue
+        for r in staff_coach:
+            if r.get("origin") == "generated":
                 try:
                     valid = L.validate_receipt(r)
                 except L.LifecycleError:
@@ -1010,6 +1020,7 @@ def staff_lifecycle_context(cur, season):
                 return {"universe_id": uid,
                         "cutoff": {"season": int(season), "phase": "resign", "sequence": 24},
                         "receipt": valid}
+        return None
     return None
 
 
@@ -1034,33 +1045,35 @@ def staff_lifecycle(cur, events, context=None):
         r = LS.resolve_person(cur, uid, "coach", namespace, str(external_id), cutoff=cutoff, feature=STAFF_FEATURE,
                               current=True)
         return r["identity"]["source_person_id"] if r["status"] == "ready" else None
+    from engines import owner_context
     for e in events:
         alias = {"namespace": e["namespace"], "external_id": str(e["external_id"])}
         try:
-            if e["kind"] == "created":
-                if e.get("reused_row"):
-                    info["quarantined"].append(dict(e, reason="invented name matched an existing coach row"))
-                    continue
-                spid = staff_person_id(uid, e["event"])
-                LS.initialize_person(cur, uid, "coach", spid, "generated", cutoff["season"], cutoff=cutoff,
-                                     receipt=dict(receipt, creation_event=e["event"], creator=e["creator"]),
-                                     aliases=[alias])
-            elif e["kind"] == "promoted":
-                spid = resolve("db-coordinator", e["coordinator_id"])
-                if spid is None:
-                    info["pending"].append(dict(e, reason="coordinator identity unresolved"))
-                else:
-                    LS.bind_person(cur, uid, "coach", spid, [alias], cutoff=cutoff,
-                                   receipt={"event": e["event"], "evidence": "promotion"})
-            elif e["kind"] == "retained":
-                if resolve(e["namespace"], e["external_id"]) is None:
-                    info["pending"].append(dict(e, reason="identity unresolved"))
-            elif e["kind"] == "deleted":
-                spid = resolve("db-coordinator", e["external_id"])
-                if spid is not None:
-                    LS.archive_person(cur, uid, "coach", spid, cutoff=cutoff, reason=e["event"])
-                    LS.close_binding(cur, uid, "coach", "db-coordinator", str(e["external_id"]), cutoff=cutoff)
-        except L.LifecycleError as ex:
+            with owner_context._savepoint(cur):
+                if e["kind"] == "created":
+                    if e.get("reused_row"):
+                        info["quarantined"].append(dict(e, reason="invented name matched an existing coach row"))
+                        continue
+                    spid = staff_person_id(uid, e["event"])
+                    LS.initialize_person(cur, uid, "coach", spid, "generated", cutoff["season"], cutoff=cutoff,
+                                         receipt=dict(receipt, creation_event=e["event"], creator=e["creator"]),
+                                         aliases=[alias])
+                elif e["kind"] == "promoted":
+                    spid = resolve("db-coordinator", e["coordinator_id"])
+                    if spid is None:
+                        info["pending"].append(dict(e, reason="coordinator identity unresolved"))
+                    else:
+                        LS.bind_person(cur, uid, "coach", spid, [alias], cutoff=cutoff,
+                                       receipt={"event": e["event"], "evidence": "promotion"})
+                elif e["kind"] == "retained":
+                    if resolve(e["namespace"], e["external_id"]) is None:
+                        info["pending"].append(dict(e, reason="identity unresolved"))
+                elif e["kind"] == "deleted":
+                    spid = resolve("db-coordinator", e["external_id"])
+                    if spid is not None:
+                        LS.archive_person(cur, uid, "coach", spid, cutoff=cutoff, reason=e["event"])
+                        LS.close_binding(cur, uid, "coach", "db-coordinator", str(e["external_id"]), cutoff=cutoff)
+        except Exception as ex:  # noqa: BLE001 - one bad event quarantines instead of aborting the carousel
             info["quarantined"].append(dict(e, reason=str(ex)))
     return info
 

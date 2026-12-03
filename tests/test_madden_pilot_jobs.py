@@ -5513,3 +5513,47 @@ def test_boot_game_d29_q2_stops_at_first_opening_graphics_after_wipe(tmp_path, n
                           to="kickoff", watcher=lambda: False, folder=tmp_path / "none", launch=False)
     assert out4["status"] == "ok" and out4["screen"] == "GAME_KICKOFF_RECEIVE"
     assert "opening_graphics" not in out4["screen_checks"][-1]
+
+
+def test_advance_from_pro_day_stops_on_draft_without_simming_draft(tmp_path, notices, monkeypatch):
+    """M2 (M-3515): advancing from PRO_DAY lands on DRAFT and does not sim the draft."""
+    folder = _saves_folder(tmp_path, {"CAREER-TUNE-X": b"s7"})
+    auto = folder / "CAREER-TUNE-X-AUTOSAVE"
+    monkeypatch.setattr(jobs, "_save_header", _file_header)
+    fake, _ = fake_madden(start="HUB_WEEKLY")
+    draft_sims = []
+    monkeypatch.setattr(jobs, "_simulate_draft", lambda pilot: draft_sims.append(pilot.screen))
+
+    def sim_to_draft(pilot, timeout=jobs.ADVANCE_STOP_TIMEOUT, fingerprint=None):
+        auto.write_bytes(b"s11")
+        os.utime(auto, (2_000, 2_000))
+        fake.screen = "DRAFT_HUB"
+        return 1.0
+
+    monkeypatch.setattr(jobs, "_sim_one_week", sim_to_draft)
+    out = jobs.advance(_save_pilot(tmp_path, fake), save="CAREER-TUNE-X", franchise="TUNE-X",
+                       watcher=lambda: False, folder=folder, save_shas=tmp_path / "shas.json", quit=False)
+    assert out["status"] == "ok", out
+    assert out["to"]["stop"] == "DRAFT" and out["to"]["stage"] == 11
+    assert out["to_screen"] == "DRAFT_HUB"
+    assert draft_sims == []
+
+
+def test_advance_refuses_two_stop_jump_and_preserves_named_save(tmp_path, notices, monkeypatch):
+    """M2 (M-3515): advance refuses a jump past the next stop in STOP_ORDER without overwriting the save."""
+    folder = _saves_folder(tmp_path, {"CAREER-TUNE-X": b"s7"})
+    auto = folder / "CAREER-TUNE-X-AUTOSAVE"
+    monkeypatch.setattr(jobs, "_save_header", _file_header)
+    fake, _ = fake_madden(start="HUB_WEEKLY")
+
+    def sim_jump(pilot, timeout=jobs.ADVANCE_STOP_TIMEOUT, fingerprint=None):
+        auto.write_bytes(b"s15")  # PRO_DAY (7) -> RECAP_UDFA (15), skipping DRAFT (11)
+        os.utime(auto, (2_000, 2_000))
+        return 1.0
+
+    monkeypatch.setattr(jobs, "_sim_one_week", sim_jump)
+    out = jobs.advance(_save_pilot(tmp_path, fake), save="CAREER-TUNE-X", franchise="TUNE-X",
+                       watcher=lambda: False, folder=folder, save_shas=tmp_path / "shas.json", quit=False)
+    assert out["status"] == "stopped" and out["kind"] == "Stuck", out
+    assert "jumped past the next stop" in out["reason"]
+    assert (folder / "CAREER-TUNE-X").read_bytes() == b"s7"

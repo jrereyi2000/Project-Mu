@@ -188,15 +188,24 @@ def test_neutral_draws_unchanged():
 
 def test_staff_lifecycle_context_reads_applied_staff_coach_receipt():
     class FakeCur:
-        def __init__(self, ready=(True, True), universes=(), manifests=()):
-            self.ready, self.universes, self.manifests = ready, list(universes), list(manifests)
+        def __init__(self, ready=(True, True, True), league_id=123, universes=None, manifests=()):
+            self.ready = ready
+            self.league_id = league_id
+            self.universes = universes if universes is not None else {}
+            self.manifests = list(manifests)
             self._rows = []
 
         def execute(self, sql, params=None):
-            if 'to_regclass' in sql:
-                self._rows = [self.ready]
+            if 'persona_lifecycle_batches' in sql and 'to_regclass' in sql:
+                self._rows = [(self.ready[0],)]
+            elif 'to_regclass' in sql:
+                self._rows = [(self.ready[0], self.ready[1], self.ready[2])]
+            elif 'FROM league_state' in sql:
+                self._rows = [] if self.league_id is None else [(self.league_id,)]
             elif 'FROM persona_lifecycle_universes' in sql:
-                self._rows = [(u,) for u in self.universes]
+                lid = str(params[0]) if params else ''
+                uid = self.universes.get(lid)
+                self._rows = [] if uid is None else [(uid,)]
             elif 'FROM persona_lifecycle_batches' in sql:
                 self._rows = [(m,) for m in self.manifests]
             else:
@@ -208,18 +217,160 @@ def test_staff_lifecycle_context_reads_applied_staff_coach_receipt():
         def fetchall(self):
             return list(self._rows)
 
-    assert cc.staff_lifecycle_context(FakeCur(ready=(False, False)), 2028) is None
-    assert cc.staff_lifecycle_context(FakeCur(universes=[]), 2028) is None
-    assert cc.staff_lifecycle_context(FakeCur(universes=['mu:u1'], manifests=[{}]), 2028) is None
-    receipt = {
+    assert cc.staff_lifecycle_context(FakeCur(ready=(False, False, False)), 2028) is None
+    assert cc.staff_lifecycle_context(FakeCur(league_id=None), 2028) is None
+    assert cc.staff_lifecycle_context(FakeCur(universes={}), 2028) is None
+    assert cc.staff_lifecycle_context(FakeCur(universes={'123': 'mu:u1'}, manifests=[{}]), 2028) is None
+    gen_receipt = {
         'scope': 'staff:coach', 'origin': 'generated', 'reviewer': 'JR',
         'reviewed_at': '2026-11-19', 'effective_at': '2026-09-09',
         'reason': 'Carousel-created coaches', 'source_ref': 'engines/coaching_carousel.py',
         'source_sha256': 'a' * 64,
     }
+    real_receipt = dict(gen_receipt, origin='real', reason='Reviewed coaches')
+    # L1(a): picks the universe for league_state.madden_league_id even when multiple universes exist
     ctx = cc.staff_lifecycle_context(
-        FakeCur(universes=['mu:u1'], manifests=[{'classifications': {'receipts': [receipt]}}]), 2028)
+        FakeCur(league_id=123, universes={'123': 'mu:u1', '999': 'mu:u2'},
+                manifests=[{'classifications': {'receipts': [gen_receipt]}}]), 2028)
     assert ctx is not None
     assert ctx['universe_id'] == 'mu:u1'
     assert ctx['cutoff'] == {'season': 2028, 'phase': 'resign', 'sequence': 24}
     assert ctx['receipt']['scope'] == 'staff:coach' and ctx['receipt']['origin'] == 'generated'
+    # L1(b): stops at the newest batch that has any staff:coach receipt
+    assert cc.staff_lifecycle_context(
+        FakeCur(universes={'123': 'mu:u1'},
+                manifests=[{'classifications': {'receipts': [real_receipt]}},
+                           {'classifications': {'receipts': [gen_receipt]}}]), 2028) is None
+
+
+def test_staff_lifecycle_savepoint_quarantines_non_lifecycle_error(cur, monkeypatch):
+    """L2: a non-LifecycleError on one event rolls back to its savepoint and quarantines instead of aborting."""
+    savepoints = []
+    real_execute = cur.execute
+
+    def spy_execute(sql, params=None):
+        if sql.startswith(('SAVEPOINT ', 'ROLLBACK TO SAVEPOINT ', 'RELEASE SAVEPOINT ')):
+            savepoints.append(sql.split()[0])
+            return None
+        return real_execute(sql, params)
+
+    monkeypatch.setattr(cur, 'execute', spy_execute)
+    real_init = S.initialize_person
+    calls = []
+
+    def flaky_init(*a, **kw):
+        calls.append(a[3])
+        if len(calls) == 1:
+            raise RuntimeError('unexpected db error')
+        return real_init(*a, **kw)
+
+    monkeypatch.setattr(S, 'initialize_person', flaky_init)
+    events = [
+        created('carousel:1', 'db-coordinator', '101'),
+        created('carousel:2', 'db-coordinator', '102'),
+    ]
+    info = cc.staff_lifecycle(cur, events, context=ctx())
+    assert len(info['quarantined']) == 1
+    assert info['quarantined'][0]['external_id'] == '101'
+    assert 'unexpected db error' in info['quarantined'][0]['reason']
+    assert 'ROLLBACK' in savepoints and 'RELEASE' in savepoints
+    assert coach(cur, 'db-coordinator', '102')['status'] == 'ready'
+
+
+def _psql(*args, stdin=None):
+    import subprocess
+    try:
+        return subprocess.run(['docker', 'exec', '-i', 'madden-db', 'psql', '-U', 'postgres', *args],
+                              input=stdin, capture_output=True)
+    except FileNotFoundError:
+        return None
+
+
+def _run_h1_carousel_pg(dbname, with_batch):
+    import os
+    import psycopg
+    from psycopg.types.json import Jsonb
+    from tools.offseason_check import timelines as tl
+    from personality import lifecycle as L, lifecycle_store as LS
+    from pipeline import load_capture as lc, weekly_capture as wc
+    from engines import gm_rollover
+
+    _psql('-c', f'DROP DATABASE IF EXISTS "{dbname}" WITH (FORCE)')
+    _psql('-c', f'CREATE DATABASE "{dbname}"')
+    dsn = f'host=localhost dbname={dbname} user=postgres password=postgres'
+    old_db_url = os.environ.get('DATABASE_URL')
+    os.environ['DATABASE_URL'] = dsn
+    old_lc_dsn = None
+    try:
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        init_sql = open(os.path.join(root, 'db', 'init_db.sql'), 'rb').read()
+        loaded = _psql('-v', 'ON_ERROR_STOP=1', '-d', dbname, stdin=init_sql)
+        if loaded is None or loaded.returncode != 0:
+            pytest.skip(f'db/init_db.sql did not load into {dbname}')
+        old_lc_dsn = lc.DSN
+        lc.DSN = dsn
+        with psycopg.connect(dsn) as conn:
+            cur = conn.cursor()
+            ids = tl._repro_seed(cur, 'MIA')
+            cur.execute("UPDATE league_state SET madden_league_id = 777 WHERE id = 1")
+            if with_batch:
+                uni = L.new_universe('777', '0' * 64, start_season=2026, universe_uuid=uuid.UUID(int=7))
+                LS.register_universe(cur, uni)
+                rec = {'scope': 'staff:coach', 'origin': 'generated', 'reviewer': 'JR',
+                       'reviewed_at': '2026-11-19', 'effective_at': '2026-09-09',
+                       'reason': 'Carousel-created coaches', 'source_ref': 'engines/coaching_carousel.py',
+                       'source_sha256': 'a' * 64}
+                cur.execute(
+                    "INSERT INTO persona_lifecycle_batches (batch_id, universe_id, manifest, before_state, "
+                    "after_state, status, review_receipt) VALUES (%s,%s,%s,%s,%s,'applied',%s)",
+                    ('h1-batch-1', uni['universe_id'], Jsonb({'classifications': {'receipts': [rec]}}),
+                     Jsonb({}), Jsonb({}), Jsonb({'reviewer': 'JR'})),
+                )
+            conn.commit()
+        wc.step_coach_hot_seat(2030)
+        with psycopg.connect(dsn) as conn:
+            cur = conn.cursor()
+            cur.execute(
+                "INSERT INTO games (season, week, home_team_id, away_team_id, home_score, away_score, "
+                "status, game_type) VALUES (2030,22,%s,%s,17,31,'COMPLETED','SUPER_BOWL')",
+                (ids['BUF'], ids['PHI']),
+            )
+            gm_rollover.hot_seat_only(cur, 2031, log=lambda *a, **k: None)
+            conn.commit()
+        wc.step_coach_hot_seat(2030)
+        with psycopg.connect(dsn) as conn:
+            cur = conn.cursor()
+            cur.execute("SELECT COUNT(*) FROM persona_core_profiles")
+            profiles = cur.fetchone()[0]
+            cur.execute("SELECT COUNT(*) FROM persona_lifecycle_people")
+            people = cur.fetchone()[0]
+            cur.execute("SELECT COUNT(*) FROM persona_lifecycle_bindings")
+            bindings = cur.fetchone()[0]
+            cur.execute("SELECT season, team_id, coach_id, fired FROM coach_hot_seat ORDER BY 1,2")
+            hot_seat = cur.fetchall()
+            cur.execute("SELECT season, team_id, role, action, person FROM staff_moves ORDER BY 1,2,3,4,5")
+            moves = cur.fetchall()
+        return {'profiles': profiles, 'people': people, 'bindings': bindings,
+                'hot_seat': hot_seat, 'moves': moves}
+    finally:
+        if old_lc_dsn is not None:
+            lc.DSN = old_lc_dsn
+        if old_db_url is None:
+            os.environ.pop('DATABASE_URL', None)
+        else:
+            os.environ['DATABASE_URL'] = old_db_url
+        _psql('-c', f'DROP DATABASE IF EXISTS "{dbname}" WITH (FORCE)')
+
+
+def test_real_pg_h1_weekly_carousel_creates_personas_only_with_applied_batch():
+    """M1 / H1 (M-3515): accepted behaviour — weekly_capture creates carousel personas only with applied batch."""
+    pytest.importorskip('psycopg')
+    probe = _psql('-c', 'SELECT 1')
+    if probe is None or probe.returncode != 0:
+        pytest.skip('madden-db container not available')
+    no_batch = _run_h1_carousel_pg('mu_scratch_builder_h31_nobatch_test', with_batch=False)
+    with_batch = _run_h1_carousel_pg('mu_scratch_builder_h31_batch_test', with_batch=True)
+    assert (no_batch['profiles'], no_batch['people'], no_batch['bindings']) == (0, 0, 0)
+    assert (with_batch['profiles'], with_batch['people'], with_batch['bindings']) == (6, 6, 12)
+    assert with_batch['hot_seat'] == no_batch['hot_seat']
+    assert with_batch['moves'] == no_batch['moves']

@@ -810,3 +810,59 @@ def test_real_db_f2_a_summary_row_without_an_applied_count_is_incomplete(pg, tmp
     conn.close()
     assert section['status'] == 'INCOMPLETE'                       # no applied/would_apply/changed: no evidence
     assert any('carries no "applied"' in r for r in section['reasons'])
+
+
+def test_real_db_profiles_ignores_coordinator_collision_and_closed_bindings(pg):
+    """L4 (M-3515): real-PG check for db-coordinator id collision and closed (valid_to IS NOT NULL) bindings."""
+    import uuid
+    psycopg = pytest.importorskip('psycopg')
+    from personality import lifecycle as L, lifecycle_store as LS
+    conn = psycopg.connect(pg)
+    cur = conn.cursor()
+    cur.execute("DELETE FROM league_state WHERE id = 1")
+    cur.execute("INSERT INTO league_state (id, current_season, current_week, shape_season, madden_league_id) "
+                "VALUES (1, %s, 1, %s, 777)", (SEASON, SEASON))
+    cur.execute("INSERT INTO teams (id, name, city, abbreviation, conference, division) "
+                "VALUES (1, 'Ravens', 'Baltimore', 'BAL', 'AFC', 'AFC North') ON CONFLICT DO NOTHING")
+    cur.execute("INSERT INTO coaches (id, coach_name) VALUES (2, 'John Harbaugh') "
+                "ON CONFLICT DO NOTHING")
+    cur.execute("INSERT INTO coach_tenures (coach_id, team_id, start_season, end_season) VALUES (2, 1, %s, NULL)",
+                (SEASON,))
+    cur.execute("INSERT INTO coordinators (id, coordinator_name, side, scheme) "
+                "VALUES (2, 'Todd Monken', 'OFFENSIVE', 'West Coast') ON CONFLICT DO NOTHING")
+    uni = L.new_universe('777', '0' * 64, start_season=SEASON, universe_uuid=uuid.UUID(int=8))
+    LS.register_universe(cur, uni)
+    rec = {'scope': 'staff:coach', 'origin': 'generated', 'reviewer': 'JR', 'reviewed_at': '2026-11-19',
+           'effective_at': '2026-09-09', 'reason': 'L4 test', 'source_ref': 'tests/test_feature_readers_core.py',
+           'source_sha256': 'a' * 64}
+    cutoff_open = {'season': SEASON, 'phase': 'resign', 'sequence': 24}
+    cutoff_close = {'season': SEASON, 'phase': 'free_agency', 'sequence': 25}
+    p_coord = str(uuid.uuid5(L.LIFECYCLE_NS, 'coord-2'))
+    p_coach = str(uuid.uuid5(L.LIFECYCLE_NS, 'coach-2'))
+    # 1. Open db-coordinator alias with id='2' must NOT count as a bound coach
+    LS.initialize_person(cur, uni['universe_id'], 'coach', p_coord, 'generated', SEASON,
+                         cutoff=cutoff_open, receipt=rec,
+                         aliases=[{'namespace': 'db-coordinator', 'external_id': '2'}])
+    # 2. Closed db-coach alias with id='2' (valid_to IS NOT NULL) must NOT count either
+    LS.initialize_person(cur, uni['universe_id'], 'coach', p_coach, 'generated', SEASON,
+                         cutoff=cutoff_open, receipt=rec,
+                         aliases=[{'namespace': 'db-coach', 'external_id': '2'}])
+    LS.close_binding(cur, uni['universe_id'], 'coach', 'db-coach', '2', cutoff=cutoff_close)
+    conn.commit()
+    sec1 = fr.read(cur, 'profiles', ctx())
+    coaches1 = next(m['value']['coaches'] for m in sec1['metrics'] if m['key'] == 'roster_binding')
+    assert coaches1 == {'bound': 0, 'roster': 1, 'unbound': 1}
+
+    # 3. Open db-coach alias (valid_to IS NULL) on another coach counts as bound
+    cur.execute("INSERT INTO coaches (id, coach_name) VALUES (3, 'Mike Tomlin') ON CONFLICT DO NOTHING")
+    cur.execute("INSERT INTO coach_tenures (coach_id, team_id, start_season, end_season) VALUES (3, 1, %s, NULL)",
+                (SEASON,))
+    p_coach3 = str(uuid.uuid5(L.LIFECYCLE_NS, 'coach-3'))
+    LS.initialize_person(cur, uni['universe_id'], 'coach', p_coach3, 'generated', SEASON,
+                         cutoff={'season': SEASON, 'phase': 'free_agency', 'sequence': 26}, receipt=rec,
+                         aliases=[{'namespace': 'db-coach', 'external_id': '3'}])
+    conn.commit()
+    sec2 = fr.read(cur, 'profiles', ctx())
+    coaches2 = next(m['value']['coaches'] for m in sec2['metrics'] if m['key'] == 'roster_binding')
+    assert coaches2 == {'bound': 1, 'roster': 2, 'unbound': 1}
+    conn.close()

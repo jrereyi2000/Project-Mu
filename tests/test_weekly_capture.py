@@ -308,7 +308,7 @@ class CoachingCarouselSeasonsTest(unittest.TestCase):
         seasons = []
         conn = mock.MagicMock()
         conn.__enter__.return_value = conn
-        rep = lambda cur, s, log=None: (seasons.append(s), {"season": s, "hires": None, "coordinators_fired": [],
+        rep = lambda cur, s, log=None, **kw: (seasons.append(s), {"season": s, "hires": None, "coordinators_fired": [],
                                                              "hot_seat": {"status": "up to date", "fired": []}})[1]
         with mock.patch("psycopg.connect", return_value=conn), \
                 mock.patch.object(cc, "installed", return_value=True), mock.patch.object(cc, "run", side_effect=rep), \

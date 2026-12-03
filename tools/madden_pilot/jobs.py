@@ -429,6 +429,7 @@ PHASE_WORDS = ("STAFF WEEK", "STAFF", "RE-SIGN", "RESIGN", "FREE AGENCY", "COMBI
 # the stage numbers in between are internal and never shown as a stop.
 OFFSEASON_STOPS = {0: "STAFF", 1: "RE-SIGN", 2: "FA_PREP", 3: "FREE_AGENCY", 5: "COMBINE", 7: "PRO_DAY",
                    11: "DRAFT", 15: "RECAP_UDFA"}
+STOP_ORDER = tuple(sorted(OFFSEASON_STOPS))
 
 # "2026. WEEK 1" (OCR reads 1 as I or l, and may drop the space: "WEEKI")
 _WEEK_RE = re.compile(r"\b(20\d\d)\s*[.:,]?\s*WEEK\s*([0-9IL|!O]{1,2})\b")
@@ -5048,6 +5049,52 @@ def _stop_key(head):
     return (head.get("year"), head.get("phase"), head.get("week"), head.get("stage"))
 
 
+def _is_expected_next_stop(before, after):
+    """True when `after` is the immediate next stop after `before` (or cannot be compared).
+
+    Used by `advance` to refuse a multi-stop jump (for example FREE_AGENCY -> PRESEASON or
+    PRO_DAY -> RECAP_UDFA) before copying the autosave over the named save."""
+    if not before or not after or _stop_key(before) == _stop_key(after):
+        return True
+    by, bp = before.get("year"), before.get("phase")
+    ay, ap = after.get("year"), after.get("phase")
+    if bp == "WEEK":
+        bw = before.get("week")
+        if bw is None:
+            return True
+        if bw < 18:
+            return (ay, ap, after.get("week")) == (by, "WEEK", bw + 1)
+        return (ay, ap) == (by, "WILDCARD")
+    if bp == "WILDCARD":
+        return (ay, ap) == (by, "DIVISIONAL")
+    if bp == "DIVISIONAL":
+        return (ay, ap) == (by, "CONFERENCE")
+    if bp == "CONFERENCE":
+        return ay == by and ap in ("PRO BOWL", "SUPER BOWL")
+    if bp == "PRO BOWL":
+        return (ay, ap) == (by, "SUPER BOWL")
+    if bp == "SUPER BOWL":
+        return ap == "OFFSEASON" and after.get("stage") == 0 and ay in (by, None if by is None else by + 1)
+    if bp == "OFFSEASON":
+        bs = before.get("stage")
+        if bs not in STOP_ORDER:
+            return True
+        idx = STOP_ORDER.index(bs)
+        if idx + 1 < len(STOP_ORDER):
+            return ay == by and ap == "OFFSEASON" and after.get("stage") == STOP_ORDER[idx + 1]
+        return ap == "PRESEASON" and after.get("stage") in (0, 1) and ay in (by, None if by is None else by + 1)
+    if bp == "PRESEASON":
+        bs = before.get("stage")
+        if bs is None:
+            return True
+        if ap == "PRESEASON":
+            return ay == by and after.get("stage") == bs + 1
+        if ap == "WEEK":
+            return ay == by and after.get("week") == 1
+        return False
+    return True
+
+
 def _head_words(head):
     """A header read as words, for a stop reason that has to name the read it made ("2026 WEEK 3")."""
     if not head:
@@ -6546,10 +6593,6 @@ def advance(pilot, save=None, franchise=None, quit=True, watcher=None, folder=No
         # a new offseason screen is the point of P2-02, so stop after a minute rather than four
         _sim_one_week(pilot, timeout=ADVANCE_STOP_TIMEOUT,
                       fingerprint=lambda: _save_stamp(_latest_save(save_path, auto_path)))
-        if pilot.screen in DRAFT_SCREENS:
-            # the advance from Pro day lands ON draft week: simming the draft is the advance
-            # (2026-11-10: quitting off DRAFT_HUB stopped the season run with "no route")
-            _simulate_draft(pilot)
     # the sim lands on the coach-progress tabs first; read the header off the hub behind them.
     # Madden writes the new stop to the autosave, so the stop is read from the newest file: the
     # named save is only overwritten below.
@@ -6580,6 +6623,9 @@ def advance(pilot, save=None, franchise=None, quit=True, watcher=None, folder=No
         # hub read was `None` (`after = hub_read or after_save` above), `after` keeps the pre-settle
         # save read instead of the settled one, so the receipt can name a stop the settle has since
         # passed. The stop below is judged on `after_save`, which the settle does refresh.
+    if _stop_key(after_save) != _stop_key(before_save) and not _is_expected_next_stop(before_save, after_save):
+        pilot.stop(f"the advance jumped past the next stop "
+                   f"({_head_words(before_save)} -> {_head_words(after_save)})", Stuck)
     # Madden writes the new stop to the autosave and the named save is the copy made here, so the
     # copy is made after the last read above — a copy that runs before it left an autosave that
     # landed during the settle behind (M-3282 HIGH-2) — and before the "did it move" stop, so a
