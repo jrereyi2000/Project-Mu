@@ -18,9 +18,12 @@ run changes nothing (seeded draws).
 """
 import argparse
 import json
+import logging
 import math
 import os
 import random
+
+_log = logging.getLogger(__name__)
 
 from engines import coach_hot_seat as chs
 from engines import coach_madden_profile as cmp
@@ -1024,7 +1027,7 @@ def staff_lifecycle_context(cur, season):
     return None
 
 
-def staff_lifecycle(cur, events, context=None):
+def staff_lifecycle(cur, events, context=None, log=None):
     """Applies the cycle's staff events to the person lifecycle. context None = observe: nothing is read or written,
     the report counts the events. context {"universe_id", "cutoff", "receipt"} (receipt: JR's reviewed `staff:coach`
     generated classification) = initialize each created coach once (alias db-coordinator / db-coach), add the db-coach
@@ -1032,7 +1035,8 @@ def staff_lifecycle(cur, events, context=None):
     identity can't be resolved (a real coach still waiting for his reviewed profile, an unregistered person) stays
     pending; a conflict (e.g. an invented name matching an existing coach row) is quarantined, never merged."""
     info = {"mode": "enforce" if context else "observe", "events": len(events),
-            "created": sum(1 for e in events if e["kind"] == "created"), "pending": [], "quarantined": []}
+            "created": sum(1 for e in events if e["kind"] == "created"), "initialized": 0,
+            "pending": [], "quarantined": []}
     if not context:
         return info
     from personality import lifecycle as L, lifecycle_store as LS
@@ -1040,6 +1044,13 @@ def staff_lifecycle(cur, events, context=None):
     if receipt["scope"] != "staff:coach" or receipt["origin"] != "generated":
         raise L.LifecycleError("fictional coaches need a reviewed generated staff:coach receipt")
     uid, cutoff = context["universe_id"], L.validate_cutoff(context["cutoff"])
+
+    def _quarantine(event, reason):
+        info["quarantined"].append(dict(event, reason=reason))
+        msg = f"staff_lifecycle quarantined {event.get('kind')} {event.get('event')}: {reason}"
+        _log.warning(msg)
+        if log is not None:
+            log(f"  WARNING: {msg}")
 
     def resolve(namespace, external_id):
         r = LS.resolve_person(cur, uid, "coach", namespace, str(external_id), cutoff=cutoff, feature=STAFF_FEATURE,
@@ -1052,12 +1063,13 @@ def staff_lifecycle(cur, events, context=None):
             with owner_context._savepoint(cur):
                 if e["kind"] == "created":
                     if e.get("reused_row"):
-                        info["quarantined"].append(dict(e, reason="invented name matched an existing coach row"))
+                        _quarantine(e, "invented name matched an existing coach row")
                         continue
                     spid = staff_person_id(uid, e["event"])
                     LS.initialize_person(cur, uid, "coach", spid, "generated", cutoff["season"], cutoff=cutoff,
                                          receipt=dict(receipt, creation_event=e["event"], creator=e["creator"]),
                                          aliases=[alias])
+                    info["initialized"] += 1
                 elif e["kind"] == "promoted":
                     spid = resolve("db-coordinator", e["coordinator_id"])
                     if spid is None:
@@ -1073,8 +1085,10 @@ def staff_lifecycle(cur, events, context=None):
                     if spid is not None:
                         LS.archive_person(cur, uid, "coach", spid, cutoff=cutoff, reason=e["event"])
                         LS.close_binding(cur, uid, "coach", "db-coordinator", str(e["external_id"]), cutoff=cutoff)
+        except (KeyError, TypeError, AttributeError):
+            raise
         except Exception as ex:  # noqa: BLE001 - one bad event quarantines instead of aborting the carousel
-            info["quarantined"].append(dict(e, reason=str(ex)))
+            _quarantine(e, str(ex))
     return info
 
 
@@ -1614,7 +1628,7 @@ def hiring_cycle(cur, season, log=print, personality=None):
     # it prices anyone else; `annual` calls it again as a backstop.
     from engines import staff_contracts_run
     report["hiring_contracts"] = staff_contracts_run.file_hires(cur, nxt)
-    report["personality"] = staff_lifecycle(cur, events, personality)
+    report["personality"] = staff_lifecycle(cur, events, personality, log=log)
     # P5 report evidence: the cycle's coaching-tree/owner-shadow totals, when either family is on. Report-only; a
     # write failure is never allowed to fail the cycle (write_tree_sidecar returns None).
     if tree is not None or "owner_shadow" in report:

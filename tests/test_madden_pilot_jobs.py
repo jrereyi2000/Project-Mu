@@ -5516,7 +5516,7 @@ def test_boot_game_d29_q2_stops_at_first_opening_graphics_after_wipe(tmp_path, n
 
 
 def test_advance_from_pro_day_stops_on_draft_without_simming_draft(tmp_path, notices, monkeypatch):
-    """M2 (M-3515): advancing from PRO_DAY lands on DRAFT and does not sim the draft."""
+    """M2 (M-3515, N2 M-3523): advancing from PRO_DAY lands on DRAFT and does not sim the draft."""
     folder = _saves_folder(tmp_path, {"CAREER-TUNE-X": b"s7"})
     auto = folder / "CAREER-TUNE-X-AUTOSAVE"
     monkeypatch.setattr(jobs, "_save_header", _file_header)
@@ -5528,6 +5528,7 @@ def test_advance_from_pro_day_stops_on_draft_without_simming_draft(tmp_path, not
         auto.write_bytes(b"s11")
         os.utime(auto, (2_000, 2_000))
         fake.screen = "DRAFT_HUB"
+        pilot.look()  # real _sim_one_week wait leaves pilot.screen on the landing screen
         return 1.0
 
     monkeypatch.setattr(jobs, "_sim_one_week", sim_to_draft)
@@ -5540,7 +5541,7 @@ def test_advance_from_pro_day_stops_on_draft_without_simming_draft(tmp_path, not
 
 
 def test_advance_refuses_two_stop_jump_and_preserves_named_save(tmp_path, notices, monkeypatch):
-    """M2 (M-3515): advance refuses a jump past the next stop in STOP_ORDER without overwriting the save."""
+    """M2 (M-3515, M-3524): advance refuses a jump past the next stop without overwriting the named save."""
     folder = _saves_folder(tmp_path, {"CAREER-TUNE-X": b"s7"})
     auto = folder / "CAREER-TUNE-X-AUTOSAVE"
     monkeypatch.setattr(jobs, "_save_header", _file_header)
@@ -5557,3 +5558,71 @@ def test_advance_refuses_two_stop_jump_and_preserves_named_save(tmp_path, notice
     assert out["status"] == "stopped" and out["kind"] == "Stuck", out
     assert "jumped past the next stop" in out["reason"]
     assert (folder / "CAREER-TUNE-X").read_bytes() == b"s7"
+    assert auto.read_bytes() == b"s15"
+
+
+def test_is_expected_next_stop_accepts_playoff_and_super_bowl_via_save_header(monkeypatch):
+    """N1 (M-3523): real _save_header maps playoffs to WEEK 19-23 / PRO BOWL; all valid steps pass."""
+    def head(stage, week_type, idx, year=2026):
+        monkeypatch.setattr(
+            jobs, "_snapshot",
+            lambda _p: {"season": {"calendar_year": year, "stage": stage, "week_type": week_type, "week_index": idx}},
+        )
+        return jobs._save_header("x")
+
+    w18 = head("season", "RegularSeason", 17, 2026)
+    wc = head("season", "WildcardPlayoff", 0, 2026)
+    wc_next_yr = head("season", "WildcardPlayoff", 0, 2027)
+    div = head("season", "DivisionalPlayoff", 0, 2026)
+    conf = head("season", "ConferencePlayoff", 0, 2026)
+    pb = head("season", "ProBowl", 0, 2026)
+    sb = head("season", "SuperBowl", 0, 2026)
+    off0_same = head("offseason", "Offseason", 0, 2026)
+    off0_next = head("offseason", "Offseason", 0, 2027)
+
+    for a, b in (
+        (w18, wc),
+        (w18, wc_next_yr),
+        (wc, div),
+        (div, conf),
+        (conf, pb),
+        (pb, sb),
+        (conf, sb),
+        (sb, off0_same),
+        (sb, off0_next),
+    ):
+        assert jobs._is_expected_next_stop(a, b) is True, (a, b)
+
+    # Alternate CONFERENCE name (week=None) and None calendar_year
+    conf_alt = head("season", "ConferenceChampionship", 0, None)
+    pb_none_yr = head("season", "ProBowl", 0, None)
+    assert jobs._is_expected_next_stop(conf_alt, pb_none_yr) is True
+
+    # Multi-week in-season jumps remain refused
+    w1 = head("season", "RegularSeason", 0, 2026)
+    w8 = head("season", "RegularSeason", 7, 2026)
+    assert jobs._is_expected_next_stop(w1, w8) is False
+    assert jobs._is_expected_next_stop(w18, div) is False
+
+
+def test_advance_accepts_week_18_to_wildcard_via_save_header(tmp_path, notices, monkeypatch):
+    """N1 (M-3523): advance crossing RegularSeason idx17 -> WildcardPlayoff succeeds with real _save_header."""
+    folder = _saves_folder(tmp_path, {"CAREER-TUNE-X": b"w18"})
+    auto = folder / "CAREER-TUNE-X-AUTOSAVE"
+    snaps = {
+        b"w18": {"season": {"calendar_year": 2026, "stage": "season", "week_type": "RegularSeason", "week_index": 17}},
+        b"wc": {"season": {"calendar_year": 2027, "stage": "season", "week_type": "WildcardPlayoff", "week_index": 0}},
+    }
+    monkeypatch.setattr(jobs, "_snapshot", lambda p: snaps[Path(p).read_bytes()])
+    fake, _ = fake_madden(start="HUB_WEEKLY", week=18)
+
+    def sim_to_wc(pilot, timeout=jobs.ADVANCE_STOP_TIMEOUT, fingerprint=None):
+        auto.write_bytes(b"wc")
+        os.utime(auto, (2_000, 2_000))
+        return 1.0
+
+    monkeypatch.setattr(jobs, "_sim_one_week", sim_to_wc)
+    out = jobs.advance(_save_pilot(tmp_path, fake), save="CAREER-TUNE-X", franchise="TUNE-X",
+                       watcher=lambda: False, folder=folder, save_shas=tmp_path / "shas.json", quit=False)
+    assert out["status"] == "ok", out
+    assert (folder / "CAREER-TUNE-X").read_bytes() == b"wc"

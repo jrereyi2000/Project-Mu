@@ -5049,6 +5049,25 @@ def _stop_key(head):
     return (head.get("year"), head.get("phase"), head.get("week"), head.get("stage"))
 
 
+_PHASE_ORDER = {"WILDCARD": 19, "DIVISIONAL": 20, "CONFERENCE": 21, "PRO BOWL": 22, "SUPER BOWL": 23}
+
+
+def _inseason_order(head):
+    """Order an in-season or playoff stop by game week (1..18, 19..21, Pro Bowl=22, Super Bowl=23)."""
+    if not head:
+        return None
+    phase = head.get("phase")
+    if phase == "WEEK":
+        return head.get("week")
+    return _PHASE_ORDER.get(phase)
+
+
+def _same_year(by, ay, allow_next=False):
+    if by is None or ay is None:
+        return True
+    return ay in (by, by + 1) if allow_next else ay == by
+
+
 def _is_expected_next_stop(before, after):
     """True when `after` is the immediate next stop after `before` (or cannot be compared).
 
@@ -5058,39 +5077,34 @@ def _is_expected_next_stop(before, after):
         return True
     by, bp = before.get("year"), before.get("phase")
     ay, ap = after.get("year"), after.get("phase")
+    bw = _inseason_order(before)
+    if bw is not None:
+        if bw == 23:
+            return ap == "OFFSEASON" and after.get("stage") == 0 and _same_year(by, ay, allow_next=True)
+        aw = _inseason_order(after)
+        if aw is None:
+            return False
+        if not _same_year(by, ay, allow_next=(bw == 18 and aw == 19)):
+            return False
+        return aw == bw + 1 or (bw == 21 and aw == 23)
     if bp == "WEEK":
-        bw = before.get("week")
-        if bw is None:
-            return True
-        if bw < 18:
-            return (ay, ap, after.get("week")) == (by, "WEEK", bw + 1)
-        return (ay, ap) == (by, "WILDCARD")
-    if bp == "WILDCARD":
-        return (ay, ap) == (by, "DIVISIONAL")
-    if bp == "DIVISIONAL":
-        return (ay, ap) == (by, "CONFERENCE")
-    if bp == "CONFERENCE":
-        return ay == by and ap in ("PRO BOWL", "SUPER BOWL")
-    if bp == "PRO BOWL":
-        return (ay, ap) == (by, "SUPER BOWL")
-    if bp == "SUPER BOWL":
-        return ap == "OFFSEASON" and after.get("stage") == 0 and ay in (by, None if by is None else by + 1)
+        return True
     if bp == "OFFSEASON":
         bs = before.get("stage")
         if bs not in STOP_ORDER:
             return True
         idx = STOP_ORDER.index(bs)
         if idx + 1 < len(STOP_ORDER):
-            return ay == by and ap == "OFFSEASON" and after.get("stage") == STOP_ORDER[idx + 1]
-        return ap == "PRESEASON" and after.get("stage") in (0, 1) and ay in (by, None if by is None else by + 1)
+            return _same_year(by, ay) and ap == "OFFSEASON" and after.get("stage") == STOP_ORDER[idx + 1]
+        return ap == "PRESEASON" and after.get("stage") in (0, 1) and _same_year(by, ay, allow_next=True)
     if bp == "PRESEASON":
         bs = before.get("stage")
         if bs is None:
             return True
         if ap == "PRESEASON":
-            return ay == by and after.get("stage") == bs + 1
-        if ap == "WEEK":
-            return ay == by and after.get("week") == 1
+            return _same_year(by, ay) and after.get("stage") == bs + 1
+        if _inseason_order(after) == 1:
+            return _same_year(by, ay)
         return False
     return True
 

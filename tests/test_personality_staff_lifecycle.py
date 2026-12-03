@@ -5,6 +5,7 @@ schema for engines/fire_coordinator.fire/undo. coaching_carousel.hiring_cycle it
 = ANY); its events are exercised here through staff_lifecycle with the same event shapes, and its draws are pure and
 unchanged (coordinator_candidacy, opening_appeal, pick).
 """
+import os
 import uuid
 
 import pytest
@@ -65,7 +66,7 @@ def coach(cur, namespace, external_id):
 
 def test_observe_touches_nothing():
     info = cc.staff_lifecycle(None, [created('carousel:2026:CAR:OC', 'db-coordinator', 5)])
-    assert info == dict(mode='observe', events=1, created=1, pending=[], quarantined=[])
+    assert info == dict(mode='observe', events=1, created=1, initialized=0, pending=[], quarantined=[])
 
 
 def test_fictional_outsider_seeds_once_from_its_creation_event(cur):
@@ -243,8 +244,8 @@ def test_staff_lifecycle_context_reads_applied_staff_coach_receipt():
                            {'classifications': {'receipts': [gen_receipt]}}]), 2028) is None
 
 
-def test_staff_lifecycle_savepoint_quarantines_non_lifecycle_error(cur, monkeypatch):
-    """L2: a non-LifecycleError on one event rolls back to its savepoint and quarantines instead of aborting."""
+def test_staff_lifecycle_savepoint_quarantines_non_lifecycle_error(cur, monkeypatch, caplog):
+    """L2 / N3: a non-LifecycleError on one event rolls back, quarantines, logs, and reports initialized."""
     savepoints = []
     real_execute = cur.execute
 
@@ -269,12 +270,25 @@ def test_staff_lifecycle_savepoint_quarantines_non_lifecycle_error(cur, monkeypa
         created('carousel:1', 'db-coordinator', '101'),
         created('carousel:2', 'db-coordinator', '102'),
     ]
-    info = cc.staff_lifecycle(cur, events, context=ctx())
+    logs = []
+    info = cc.staff_lifecycle(cur, events, context=ctx(), log=logs.append)
+    assert info['created'] == 2
+    assert info['initialized'] == 1
     assert len(info['quarantined']) == 1
     assert info['quarantined'][0]['external_id'] == '101'
     assert 'unexpected db error' in info['quarantined'][0]['reason']
+    assert len(logs) == 1 and 'quarantined' in logs[0]
+    assert 'quarantined' in caplog.text
     assert 'ROLLBACK' in savepoints and 'RELEASE' in savepoints
     assert coach(cur, 'db-coordinator', '102')['status'] == 'ready'
+
+
+@pytest.mark.parametrize('exc_cls', [KeyError, TypeError, AttributeError])
+def test_staff_lifecycle_propagates_programming_errors(cur, monkeypatch, exc_cls):
+    """N3: KeyError, TypeError, and AttributeError propagate instead of being quarantined."""
+    monkeypatch.setattr(S, 'initialize_person', lambda *a, **kw: (_ for _ in ()).throw(exc_cls('bug')))
+    with pytest.raises(exc_cls):
+        cc.staff_lifecycle(cur, [created('carousel:1', 'db-coordinator', '101')], context=ctx())
 
 
 def _psql(*args, stdin=None):
@@ -286,8 +300,7 @@ def _psql(*args, stdin=None):
         return None
 
 
-def _run_h1_carousel_pg(dbname, with_batch):
-    import os
+def _run_h1_carousel_pg(dbname, with_batch, fault=False):
     import psycopg
     from psycopg.types.json import Jsonb
     from tools.offseason_check import timelines as tl
@@ -301,6 +314,7 @@ def _run_h1_carousel_pg(dbname, with_batch):
     old_db_url = os.environ.get('DATABASE_URL')
     os.environ['DATABASE_URL'] = dsn
     old_lc_dsn = None
+    real_init = LS.initialize_person
     try:
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         init_sql = open(os.path.join(root, 'db', 'init_db.sql'), 'rb').read()
@@ -337,7 +351,18 @@ def _run_h1_carousel_pg(dbname, with_batch):
             )
             gm_rollover.hot_seat_only(cur, 2031, log=lambda *a, **k: None)
             conn.commit()
-        wc.step_coach_hot_seat(2030)
+        if fault:
+            state = {'n': 0}
+
+            def flaky_init(cur, *a, **kw):
+                state['n'] += 1
+                if state['n'] == 1:
+                    real_init(cur, *a, **kw)  # writes rows first; savepoint must roll them back
+                    raise psycopg.errors.UniqueViolation('injected unique violation after write')
+                return real_init(cur, *a, **kw)
+
+            LS.initialize_person = flaky_init
+        reps = wc.step_coach_hot_seat(2030)
         with psycopg.connect(dsn) as conn:
             cur = conn.cursor()
             cur.execute("SELECT COUNT(*) FROM persona_core_profiles")
@@ -350,9 +375,12 @@ def _run_h1_carousel_pg(dbname, with_batch):
             hot_seat = cur.fetchall()
             cur.execute("SELECT season, team_id, role, action, person FROM staff_moves ORDER BY 1,2,3,4,5")
             moves = cur.fetchall()
+        personality = next(((r.get('hires') or {}).get('personality') for r in (reps or [])
+                            if (r.get('hires') or {}).get('personality')), None)
         return {'profiles': profiles, 'people': people, 'bindings': bindings,
-                'hot_seat': hot_seat, 'moves': moves}
+                'hot_seat': hot_seat, 'moves': moves, 'personality': personality}
     finally:
+        LS.initialize_person = real_init
         if old_lc_dsn is not None:
             lc.DSN = old_lc_dsn
         if old_db_url is None:
@@ -362,15 +390,33 @@ def _run_h1_carousel_pg(dbname, with_batch):
         _psql('-c', f'DROP DATABASE IF EXISTS "{dbname}" WITH (FORCE)')
 
 
+@pytest.mark.skipif(not os.environ.get('PERSONALITY_CAROUSEL_TEST_DSN'),
+                    reason='set PERSONALITY_CAROUSEL_TEST_DSN=1 to run real-PG carousel tests')
 def test_real_pg_h1_weekly_carousel_creates_personas_only_with_applied_batch():
     """M1 / H1 (M-3515): accepted behaviour — weekly_capture creates carousel personas only with applied batch."""
     pytest.importorskip('psycopg')
     probe = _psql('-c', 'SELECT 1')
     if probe is None or probe.returncode != 0:
         pytest.skip('madden-db container not available')
-    no_batch = _run_h1_carousel_pg('mu_scratch_builder_h31_nobatch_test', with_batch=False)
-    with_batch = _run_h1_carousel_pg('mu_scratch_builder_h31_batch_test', with_batch=True)
+    tag = uuid.uuid4().hex[:8]
+    no_batch = _run_h1_carousel_pg(f'mu_scratch_h1_nobatch_{tag}_test', with_batch=False)
+    with_batch = _run_h1_carousel_pg(f'mu_scratch_h1_batch_{tag}_test', with_batch=True)
     assert (no_batch['profiles'], no_batch['people'], no_batch['bindings']) == (0, 0, 0)
     assert (with_batch['profiles'], with_batch['people'], with_batch['bindings']) == (6, 6, 12)
     assert with_batch['hot_seat'] == no_batch['hot_seat']
     assert with_batch['moves'] == no_batch['moves']
+
+
+@pytest.mark.skipif(not os.environ.get('PERSONALITY_CAROUSEL_TEST_DSN'),
+                    reason='set PERSONALITY_CAROUSEL_TEST_DSN=1 to run real-PG carousel tests')
+def test_real_pg_l2_fault_rolls_back_savepoint_and_quarantines_one_event():
+    """L2 / N3 (M-3523): real PG savepoint rolls back partial writes on fault, quarantines 1, initializes 5."""
+    pytest.importorskip('psycopg')
+    probe = _psql('-c', 'SELECT 1')
+    if probe is None or probe.returncode != 0:
+        pytest.skip('madden-db container not available')
+    tag = uuid.uuid4().hex[:8]
+    res = _run_h1_carousel_pg(f'mu_scratch_l2_fault_{tag}_test', with_batch=True, fault=True)
+    assert (res['profiles'], res['people'], res['bindings']) == (5, 5, 10)
+    p = res['personality']
+    assert p['created'] == 6 and p['initialized'] == 5 and len(p['quarantined']) == 1
