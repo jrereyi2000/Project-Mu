@@ -2327,8 +2327,8 @@ def test_p5loopd_med1_low_g3_and_refused_offer_inbox_notice():
 
 @pytest.mark.skipif(not scratch_dsn(), reason=f"set {DSN_ENV} to a mu_scratch_* copy of madden_tune_p5loopd")
 def test_p5loopd_refused_offer_notice_fallback_name_and_savepoint_isolation(monkeypatch, caplog):
-    """LOW-2 on real Postgres: missing offer name/ids falls back to players.player_name, and a failing notice
-    never fails record_written or leaves the run non-WRITTEN."""
+    """LOW-2 / NIT-4 / NIT-6 on real Postgres: missing offer name/ids falls back to COALESCE(full_name, player_name),
+    and a DB error inside the notice savepoint rolls back only the savepoint so later SQL and the offer UPDATE survive."""
     import psycopg
     from engines.inbox import store as inbox_store
 
@@ -2338,7 +2338,7 @@ def test_p5loopd_refused_offer_notice_fallback_name_and_savepoint_isolation(monk
         season, week = cur.execute("SELECT current_season, current_week FROM league_state WHERE id = 1").fetchone()
         tid = cur.execute("SELECT id FROM teams ORDER BY id LIMIT 1").fetchone()[0]
         pid, db_name = cur.execute("""
-            SELECT p.id, p.player_name FROM players p
+            SELECT p.id, COALESCE(p.full_name, p.player_name) FROM players p
             JOIN player_seasons ps ON ps.player_id = p.id AND ps.season = %s
             WHERE p.player_name IS NOT NULL AND p.player_name <> ''
             LIMIT 1
@@ -2368,7 +2368,7 @@ def test_p5loopd_refused_offer_notice_fallback_name_and_savepoint_isolation(monk
                           (tid, f"offer_refused:{oid1}")).fetchone()
         assert row is not None and db_name in row[0]
 
-        # Now make store.create_thread raise: record_written still completes and leaves the run WRITTEN.
+        # Now make store.create_thread trigger a real DB error (aborts transaction unless SAVEPOINT rolls back).
         oid2 = cur.execute("""INSERT INTO contract_offers
                               (season, stage, wave, kind, player_id, team_id, from_user, years,
                                total_value, bonus, guaranteed, utility, status, seed, week)
@@ -2376,9 +2376,9 @@ def test_p5loopd_refused_offer_notice_fallback_name_and_savepoint_isolation(monk
                                       1200000, 0, 0, 1.0, 'ACCEPTED', 'test-seed-l2b', %s)
                               RETURNING id""", (season, pid, tid, week)).fetchone()[0]
         rid2 = cur.execute("""INSERT INTO league_office_runs (season, week, stage, save_name, status, summary, edits)
-                              VALUES (%s, %s, 'REGULAR_WEEK', 'CAREER-TUNE-P5LOOPD', 'WRITTEN', '{}'::jsonb, '{}'::jsonb)
+                              VALUES (%s, %s, 'REGULAR_WEEK', 'CAREER-TUNE-P5LOOPD', 'PLANNED', '{}'::jsonb, '{}'::jsonb)
                               RETURNING id""", (season, week)).fetchone()[0]
-        monkeypatch.setattr(inbox_store, "create_thread", lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("boom")))
+        monkeypatch.setattr(inbox_store, "create_thread", lambda c, *a, **kw: c.execute("SELECT 1/0"))
         plan2 = {
             "season": season, "calendar_year": season, "week": week, "stage": "REGULAR_WEEK",
             "edits": {}, "pid_by_pgid": {}, "team_ids": {},
@@ -2386,13 +2386,122 @@ def test_p5loopd_refused_offer_notice_fallback_name_and_savepoint_isolation(monk
                 "pending": [], "charts": [], "injuries": [], "retirements": [],
                 "engine_trades": [], "written_offer_ids": [], "resolved_offer_players": [],
                 "offers": [{"id": oid2, "user": True, "status": "REFUSED",
+                            "reason": "on waivers until waivers clear",
                             "team_id": tid, "player_id": pid, "player_name": db_name}],
             },
         }
         lo.record_written(cur, plan2, rid2)
-        status = cur.execute("SELECT status FROM league_office_runs WHERE id = %s", (rid2,)).fetchone()[0]
-        assert status == "WRITTEN"
+        # Connection must still be usable (not InFailedSqlTransaction), offer UPDATE must survive, and run can finish WRITTEN.
+        cur.execute("UPDATE league_office_runs SET status = 'WRITTEN' WHERE id = %s", (rid2,))
+        run_status = cur.execute("SELECT status FROM league_office_runs WHERE id = %s", (rid2,)).fetchone()[0]
+        offer_status = cur.execute("SELECT status FROM contract_offers WHERE id = %s", (oid2,)).fetchone()[0]
+        assert run_status == "WRITTEN" and offer_status == "REFUSED"
         assert any("refused offer notice skipped" in r.message for r in caplog.records)
+    finally:
+        conn.rollback()
+        conn.close()
+
+
+@pytest.mark.skipif(not scratch_dsn(), reason=f"set {DSN_ENV} to a mu_scratch_* copy of madden_tune_p5loopd")
+def test_p5loopd_refused_offer_notice_one_week_expiry():
+    """LOW-3 on real Postgres (M-3491): a refused-offer notice stays in the Open list for one week only
+    (creation tick + 1, wrapping tick 32 -> season+1 tick 1), and expires the tick after."""
+    import psycopg
+    from fastapi.testclient import TestClient
+    from engines.inbox import actors as inbox_actors
+    from server import api, inbox_api
+
+    class _NoCommitConn:
+        def __init__(self, real):
+            self._real = real
+        def commit(self):
+            pass
+        def rollback(self):
+            pass
+        def close(self):
+            pass
+        def __enter__(self):
+            return self
+        def __exit__(self, *a):
+            pass
+        def __getattr__(self, name):
+            return getattr(self._real, name)
+
+    conn = psycopg.connect(scratch_dsn())
+    try:
+        cur = conn.cursor()
+        season, _ = cur.execute("SELECT current_season, current_week FROM league_state WHERE id = 1").fetchone()
+        tid, abbr = cur.execute("SELECT id, abbreviation FROM teams ORDER BY id LIMIT 1").fetchone()
+        pid = cur.execute("""SELECT ps.player_id FROM player_seasons ps
+                             WHERE ps.season = %s AND ps.team_id IS NULL
+                             ORDER BY ps.overall_rating DESC NULLS LAST LIMIT 1""", (season,)).fetchone()[0]
+
+        gm_row = inbox_actors.current_gm(cur, tid)
+        assert gm_row is not None
+
+        orig_inb_connect = inbox_api._connect
+        orig_inb_users = inbox_actors.user_teams
+        try:
+            inbox_api._connect = lambda: _NoCommitConn(conn)
+            inbox_actors.user_teams = lambda: [abbr]
+            inbox_actors.take_control(cur, abbr, "GM", str(gm_row["id"]))
+            client = TestClient(api.app)
+
+            def _emit(stage, wk, tag):
+                oid = cur.execute("""INSERT INTO contract_offers
+                                     (season, stage, wave, kind, player_id, team_id, from_user, years,
+                                      total_value, bonus, guaranteed, utility, status, seed, week)
+                                     VALUES (%s, %s, 1, 'FREE_AGENT', %s, %s, true, 1,
+                                             1200000, 0, 0, 1.0, 'ACCEPTED', %s, %s)
+                                     RETURNING id""", (season, stage, pid, tid, f"test-exp-{tag}", wk)).fetchone()[0]
+                rid = cur.execute("""INSERT INTO league_office_runs (season, week, stage, save_name, status, summary, edits)
+                                     VALUES (%s, %s, %s, 'CAREER-TUNE-P5LOOPD', 'WRITTEN', '{}'::jsonb, '{}'::jsonb)
+                                     RETURNING id""", (season, wk, stage)).fetchone()[0]
+                plan = {
+                    "season": season, "calendar_year": season, "week": wk, "stage": stage,
+                    "edits": {}, "pid_by_pgid": {}, "team_ids": {},
+                    "db": {
+                        "pending": [], "charts": [], "injuries": [], "retirements": [],
+                        "engine_trades": [], "written_offer_ids": [], "resolved_offer_players": [],
+                        "offers": [{"id": oid, "user": True, "status": "REFUSED",
+                                    "reason": "on waivers until waivers clear",
+                                    "team_id": tid, "player_id": pid, "player_name": "Expiry Test"}],
+                    },
+                }
+                lo.record_written(cur, plan, rid)
+                return cur.execute("""SELECT id, expires_season, expires_week FROM inbox_threads
+                                      WHERE team_id = %s AND kind = 'LEAGUE_OFFICE' AND source_ref = %s""",
+                                   (tid, f"offer_refused:{oid}")).fetchone()
+
+            t_cut, es_cut, ew_cut = _emit("CUTDOWN", 31, "cut")
+            assert (es_cut, ew_cut) == (season, 32)
+            t_pre, es_pre, ew_pre = _emit("PRESEASON", 32, "pre")
+            assert (es_pre, ew_pre) == (season + 1, 1)
+            t_mid, es_mid, ew_mid = _emit("REGULAR_WEEK", 5, "mid")
+            assert (es_mid, ew_mid) == (season, 6)
+
+            def _open_ids(s, w):
+                cur.execute("UPDATE league_state SET current_season = %s, current_week = %s WHERE id = 1", (s, w))
+                res = client.get(f"/api/franchise/{abbr}/inbox?status=OPEN&limit=50")
+                assert res.status_code == 200, res.text
+                return {t["id"] for t in res.json()["threads"]}
+
+            # Mid-season week 5 -> open at week 6, EXPIRED at week 7
+            assert t_mid in _open_ids(season, 6)
+            assert t_mid not in _open_ids(season, 7)
+            assert cur.execute("SELECT status FROM inbox_threads WHERE id = %s", (t_mid,)).fetchone()[0] == "EXPIRED"
+
+            # CUTDOWN (season, 31) -> open at PRESEASON (season, 32), EXPIRED at (season+1, 1)
+            assert t_cut in _open_ids(season, 32)
+            # PRESEASON (season, 32) -> open at (season+1, 1), EXPIRED at (season+1, 2)
+            open_w1 = _open_ids(season + 1, 1)
+            assert t_cut not in open_w1 and t_pre in open_w1
+            assert cur.execute("SELECT status FROM inbox_threads WHERE id = %s", (t_cut,)).fetchone()[0] == "EXPIRED"
+            assert t_pre not in _open_ids(season + 1, 2)
+            assert cur.execute("SELECT status FROM inbox_threads WHERE id = %s", (t_pre,)).fetchone()[0] == "EXPIRED"
+        finally:
+            inbox_api._connect = orig_inb_connect
+            inbox_actors.user_teams = orig_inb_users
     finally:
         conn.rollback()
         conn.close()

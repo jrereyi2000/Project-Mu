@@ -3466,6 +3466,14 @@ def _emit_refused_offer_notices(cur, plan, offers):
     try:
         season, week, stage = plan["season"], plan["week"], plan.get("stage")
         offseason_stage = stage if stage not in IN_SEASON else None
+        tick = store.tick_of(week, offseason_stage)
+        if tick is not None and season is not None:
+            if tick >= store.TICKS_PER_SEASON:
+                expires_season, expires_week = int(season) + 1, 1
+            else:
+                expires_season, expires_week = int(season), tick + 1
+        else:
+            expires_season, expires_week = None, None
         for o in refused:
             tid, pid, pname = o.get("team_id"), o.get("player_id"), o.get("player_name")
             if tid is None or pid is None:
@@ -3475,7 +3483,7 @@ def _emit_refused_offer_notices(cur, plan, offers):
                     continue
                 tid, pid = row[0], row[1]
             if not pname:
-                cur.execute("SELECT player_name FROM players WHERE id = %s", (pid,))
+                cur.execute("SELECT COALESCE(full_name, player_name) FROM players WHERE id = %s", (pid,))
                 prow = cur.fetchone()
                 pname = prow[0] if prow and prow[0] else f"Player {pid}"
             cur.execute("SELECT abbreviation FROM teams WHERE id = %s", (tid,))
@@ -3501,6 +3509,8 @@ def _emit_refused_offer_notices(cur, plan, offers):
                 "season": season,
                 "week": week,
                 "offseason_stage": offseason_stage,
+                "expires_season": expires_season,
+                "expires_week": expires_week,
             }, enforce_cap=False)
             if thread_id is not None:
                 facts = {"offer_id": o["id"], "player_id": pid, "player": pname, "reason": reason}
