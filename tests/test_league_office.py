@@ -2626,3 +2626,32 @@ def test_step_accepted_offers_refuses_unwaived_cuts_at_cutdown_and_in_season():
     assert by_oid_w11[301]["status"] == "REFUSED"
     assert "on waivers until waivers clear" in by_oid_w11[301]["reason"]
     assert 301 not in p_w11["summary"]["written_offer_ids"]
+
+
+def test_step_udfa_clamps_room_to_snapshot_roster_size():
+    # Snapshot has CHI at 78 rostered players, while stale DB market_needs claims 24 open spots.
+    # UDFA must clamp CHI to 80 - 78 = 2 spots so the save never exceeds OFFSEASON_ROSTER_LIMIT (80).
+    rostered = [player(i, 0, pos="WR", ovr=70) for i in range(1, 79)]
+    prospects = [player(1000 + i, 32, status="Draft", pos="WR", ovr=68, years_pro=0) for i in range(1, 6)]
+    snap = snapshot("OffSeason", "EndOfSeason", 0, year=SEASON, players=rostered + prospects)
+    deps = FakeDeps(snap)
+    deps.market_needs = lambda cur, season, target, limit=None: {
+        CHI: {"needs": {"WR": 1.0}, "starter_ovr": {"WR": 70}, "roster_spots": 24,
+              "win_pct": 0.5, "direction": "CONTEND", "cap": 300_000_000},
+    }
+
+    def fake_udfa_market(cands, needs, seed):
+        spots = needs[CHI]["roster_spots"]
+        assert spots == 2
+        return [
+            {"status": "ACCEPT", "player_id": cands[i]["player_id"], "team_id": CHI,
+             "offer": {"player_id": cands[i]["player_id"], "team_id": CHI, "years": 3,
+                       "total_value": 2_400_000, "bonus": 0, "guaranteed": 0,
+                       "salary_by_year": [800_000, 800_000, 800_000]}}
+            for i in range(spots)
+        ]
+
+    deps.udfa_market = fake_udfa_market
+    p = plan("UDFA", snap, deps)
+    assert p["summary"]["udfa_signings"] == 2
+    assert len(p["edits"]["sign"]) == 2

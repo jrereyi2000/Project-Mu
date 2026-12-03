@@ -283,3 +283,105 @@ def test_mode_snapshot_is_stored_in_the_operation_and_reused_by_recovery(monkeyp
     monkeypatch.setattr(lop, 'deps_for', lambda c, s: seen.append(s) or lo.Deps())
     assert lo.recover(cur, run_id, out=lambda s: None) == "ALREADY_WRITTEN"
     assert seen == [modes]
+
+
+# ---------------------------------------------------------------------------- real-PG SQL & savepoints ---
+def test_live_development_inputs_reads_team_from_player_seasons_pg(scratch_pg, monkeypatch):
+    from engines import personality_development_inputs as pdi
+    cur = scratch_pg
+    cur.execute("CREATE TABLE players (id INT PRIMARY KEY, madden_pgid INT)")
+    cur.execute("CREATE TABLE player_seasons (id SERIAL PRIMARY KEY, player_id INT, team_id INT, season INT, released_week INT)")
+    cur.execute("CREATE TABLE coach_tenures (id SERIAL PRIMARY KEY, coach_id INT, team_id INT, start_season INT, end_season INT)")
+    cur.execute("INSERT INTO players (id, madden_pgid) VALUES (10, 1001), (11, 1002)")
+    cur.execute("INSERT INTO player_seasons (player_id, team_id, season, released_week) VALUES (10, 5, 2027, NULL), (10, 4, 2027, 2), (11, 6, 2026, NULL)")
+    cur.execute("INSERT INTO coach_tenures (coach_id, team_id, start_season, end_season) VALUES (77, 5, 2026, NULL)")
+
+    seen = []
+    monkeypatch.setattr(lop.LiveFeatures, "_universe_or_fail", lambda self, c, lid: {"universe_id": 1, "pgid_namespace": "madden"})
+    monkeypatch.setattr(pdi, "load_development_context",
+                        lambda c, **kw: seen.append((kw["player_id"], kw["staff_aliases"])) or {"ok": True})
+
+    out = lop.LiveFeatures().development_inputs(cur, 1, {10: {"pgid": 1001}, 11: {"pgid": 1002}}, season=2027, week=3)
+    assert out[10]["development_context"] == {"ok": True}
+    assert out[11]["development_context"] == {"ok": True}
+    assert seen == [(10, [("db-coach", "77")]), (11, [])]
+    cur.execute("SELECT 1")
+    assert cur.fetchone() == (1,)
+
+
+def test_progression_weekly_shadow_sql_error_rolls_back_savepoint_pg(scratch_pg, monkeypatch):
+    from engines import form_engine, progression_inputs
+    cur = scratch_pg
+    monkeypatch.setattr(progression_inputs, "fetch_inputs", lambda c, s, w: {10: {"pgid": 1}})
+    monkeypatch.setattr(form_engine, "weekly_form", lambda c, s, w: {})
+    monkeypatch.setattr(lo.Deps, "progression_weekly", lambda self, *a: {"baseline": True})
+
+    class BadSqlFeatures(FakeFeatures):
+        def development_inputs(self, c, lid, inputs, *, season, week):
+            c.execute("SELECT nonexistent_col FROM nonexistent_tbl")
+
+    d = lop.PersonalityDeps(cur, 1, snap_modes(development_learning="shadow"), features=BadSqlFeatures())
+    res = d.progression_weekly(cur, 2027, 1, {"players": [{"pgid": 1}]}, "fp")
+    assert res == {"baseline": True}
+    assert d.receipts[-1]["status"] == "error"
+    cur.execute("SELECT 1")
+    assert cur.fetchone() == (1,)
+
+
+def test_dual_shadow_sql_error_rolls_back_savepoint_pg(scratch_pg):
+    cur = scratch_pg
+    d = lop.PersonalityDeps(cur, 1, snap_modes(retirement="shadow"), features=FakeFeatures())
+
+    def bad_adj():
+        cur.execute("SELECT nonexistent_col FROM nonexistent_tbl")
+        return {"keep": False}
+
+    out = d._dual("retirement", "shadow", "player:1", lambda: (True, "ok"), bad_adj)
+    assert out == (True, "ok")
+    assert d.receipts[-1]["status"] == "error"
+    cur.execute("SELECT 1")
+    assert cur.fetchone() == (1,)
+
+
+def test_other_shadow_handlers_roll_back_savepoints_pg(scratch_pg, monkeypatch):
+    from engines import owner_policy as op, transactions_engine as te
+    from engines.agent_loops import player as player_loop
+    cur = scratch_pg
+
+    # 1) _counter_chooser
+    d = lop.PersonalityDeps(cur, 1, snap_modes(player_loop="shadow"), features=FakeFeatures())
+    monkeypatch.setattr(d, "_marquee_floor", lambda c, s: None)
+    monkeypatch.setattr(player_loop, "respond_contract", lambda *a, **kw: cur.execute("SELECT bad_col FROM bad_tbl"))
+    chooser = d._counter_chooser(cur, {"view": {}, "context": {}}, "shadow", lop._LoopLLM())
+    assert chooser({}, {"id": 1}, {"team_id": 2}, {}, 0, False) is None
+    assert d.receipts[-1]["status"] == "error"
+    cur.execute("SELECT 1")
+    assert cur.fetchone() == (1,)
+
+    # 2) chart_adjustments (coach_loop shadow)
+    d2 = lop.PersonalityDeps(cur, 1, snap_modes(coach_loop="shadow"), features=FakeFeatures())
+    monkeypatch.setattr(d2, "_coach_chart", lambda *a, **kw: cur.execute("SELECT bad_col FROM bad_tbl"))
+    assert d2.chart_adjustments(cur, 10, 2027, 1, [{"pgid": 1}], {}, {}) is None
+    assert d2.receipts[-1]["status"] == "error"
+    cur.execute("SELECT 1")
+    assert cur.fetchone() == (1,)
+
+    # 3) cpu_offers (owner_spending shadow)
+    d3 = lop.PersonalityDeps(cur, 1, snap_modes(owner_spending="shadow"), features=FakeFeatures())
+    monkeypatch.setattr(lo.Deps, "cpu_offers", lambda self, *a: [])
+    monkeypatch.setattr(d3, "_owner_views", lambda c: {1: {}})
+    monkeypatch.setattr(op, "spending", lambda v: {})
+    monkeypatch.setattr(te, "fetch_league", lambda *a, **kw: cur.execute("SELECT bad_col FROM bad_tbl"))
+    assert d3.cpu_offers(cur, 2027, "FREE_AGENCY", 1, 42) == []
+    assert d3.receipts[-1]["status"] == "error"
+    cur.execute("SELECT 1")
+    assert cur.fetchone() == (1,)
+
+    # 4) signings_from_decisions (owner_meddling shadow)
+    d4 = lop.PersonalityDeps(cur, 1, snap_modes(owner_meddling="shadow"), features=FakeFeatures())
+    monkeypatch.setattr(lo.Deps, "signings_from_decisions", lambda self, *a: [{"team_id": 1, "player_id": 2}])
+    monkeypatch.setattr(d4, "_owner_views", lambda c: cur.execute("SELECT bad_col FROM bad_tbl"))
+    assert d4.signings_from_decisions([], []) == [{"team_id": 1, "player_id": 2}]
+    assert d4.receipts[-1]["status"] == "error"
+    cur.execute("SELECT 1")
+    assert cur.fetchone() == (1,)

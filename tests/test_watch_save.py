@@ -1970,3 +1970,27 @@ class PressWeekLogTest(unittest.TestCase):
         self.assertEqual(len(lines), 2)
         self.assertIn("could not open", lines[0])
         self.assertIn("started in the background", lines[1])
+
+
+def test_trade_request_contexts_reads_player_seasons_pg(scratch_pg, monkeypatch):
+    from personality import core, store
+    cur = scratch_pg
+    cur.execute("CREATE TABLE players (id INT PRIMARY KEY, madden_pgid INT)")
+    cur.execute("CREATE TABLE player_seasons (id SERIAL PRIMARY KEY, player_id INT, team_id INT, season INT, released_week INT)")
+    cur.execute("INSERT INTO players (id, madden_pgid) VALUES (1, 101), (2, 102)")
+    cur.execute("INSERT INTO player_seasons (player_id, team_id, season, released_week) VALUES (1, 5, 2027, NULL), (2, 6, 2027, 3)")
+
+    monkeypatch.setattr(store, "resolve_alias", lambda c, uid, role, ns, ext: {"persona_id": f"p-{ext}"})
+    monkeypatch.setattr(store, "read", lambda c, ident: {"persona_id": ident["persona_id"]})
+    monkeypatch.setattr(core, "feature_view", lambda prof, feat: {})
+
+    class Clock:
+        ordinal = 10
+
+    universe = {"universe_id": 1, "pgid_namespace": "madden"}
+    ctxs = ws.trade_request_contexts(cur, universe, 2027, 4, Clock(), {}, set())
+    assert len(ctxs) == 1
+    ctx, team_id = ctxs[0]
+    assert ctx.persona_id == "p-101" and team_id == 5
+    cur.execute("SELECT 1")
+    assert cur.fetchone() == (1,)

@@ -171,22 +171,39 @@ export function countDelta(teamEdits, teamTable, team, delta) {
   for (const [k, v] of Object.entries(delta)) t.delta[k] = (t.delta[k] ?? 0) + v;
 }
 
+// Default modded offseason ActiveRosterSize ceiling (7-bit field; schema maxValue is 75, mod allows 80).
+// Passed as a parameter so callers can tighten or override it without touching countErrors.
+export const ACTIVE_ROSTER_CEILING = 80;
+
 // Checks the counts each team ends with (from `value(team, key)`); returns error messages.
-export function countErrors(teamEdits, value = (t, k) => t.record[k]) {
+export function countErrors(teamEdits, value = (t, k) => t.record[k], { activeRosterMax = ACTIVE_ROSTER_CEILING } = {}) {
   const errors = [];
   for (const t of teamEdits) {
     for (const [k, d] of Object.entries(t.delta)) {
+      if (d === 0) continue;
       const now = value(t, k);
+      if (!Number.isInteger(now)) {
+        errors.push(`${t.team} ${k}: ${now} ${d < 0 ? '-' : '+'} ${Math.abs(d)}: not a number`);
+        continue;
+      }
       const meta = fieldMeta(t.record, k);
-      const err = !Number.isInteger(now) ? 'not a number' : meta && fieldValueError(meta, now + d);
+      if (!meta) continue;
+      const bitCap = Number.isFinite(meta.length) ? (1 << meta.length) - 1 : Infinity;
+      const ceiling = k === 'ActiveRosterSize' && Number.isFinite(activeRosterMax)
+        ? Math.min(bitCap, Math.max(meta.maxValue ?? 0, activeRosterMax))
+        : meta.maxValue;
+      const effectiveMeta = d < 0
+        ? { ...meta, maxValue: Infinity }
+        : (Number.isFinite(ceiling) ? { ...meta, maxValue: ceiling } : meta);
+      const err = fieldValueError(effectiveMeta, now + d);
       if (err) errors.push(`${t.team} ${k}: ${now} ${d < 0 ? '-' : '+'} ${Math.abs(d)}: ${err}`);
     }
   }
   return errors;
 }
 
-export function applyCounts(teamEdits) {
-  const errors = countErrors(teamEdits);
+export function applyCounts(teamEdits, { activeRosterMax = ACTIVE_ROSTER_CEILING } = {}) {
+  const errors = countErrors(teamEdits, undefined, { activeRosterMax });
   if (errors.length) throw new Error(`edits refused, nothing written:\n  ${errors.join('\n  ')}`);
   for (const t of teamEdits) {
     for (const [k, d] of Object.entries(t.delta)) {
@@ -325,7 +342,7 @@ export function allocateContract(slots, block) {
 
 // Plans the signings without changing anything: { plan, errors }. `freedContracts`: PlayerContract references a
 // release in the same write leaves unreferenced (release plan's releases[].contract), usable as free rows.
-export async function planSign(franchise, items = [], { freedContracts = [] } = {}) {
+export async function planSign(franchise, items = [], { freedContracts = [], activeRosterMax = ACTIVE_ROSTER_CEILING } = {}) {
   const errors = [];
   const tables = moveTables(franchise);
   const ctx = await leagueContext(tables);
@@ -430,10 +447,11 @@ export async function planSign(franchise, items = [], { freedContracts = [] } = 
 
   const dry = ops.compute();
   errors.push(...dry.errors.map(e => `sign: ${e}`));
-  errors.push(...countErrors(teamEdits).map(e => `sign: ${e}`));
+  errors.push(...countErrors(teamEdits, undefined, { activeRosterMax }).map(e => `sign: ${e}`));
   const contractRecords = contracts ? contracts.records : null;
   return {
-    plan: { playerTable: PID, teamTable: teamTable.header.tableId, signs, ops, lists: ops.lists, teamEdits, contractRecords },
+    plan: { playerTable: PID, teamTable: teamTable.header.tableId, signs, ops, lists: ops.lists, teamEdits, contractRecords,
+      activeRosterMax },
     errors,
   };
 }
@@ -447,7 +465,7 @@ export function applySign(plan) {
     for (const [k, v] of Object.entries(s.set)) s.record[k] = v;
   }
   plan.ops.apply();
-  applyCounts(plan.teamEdits);
+  applyCounts(plan.teamEdits, { activeRosterMax: plan.activeRosterMax });
 }
 
 // Re-reads every signed player, his contract row, the lists and roster counts from the written file.

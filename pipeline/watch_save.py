@@ -1037,8 +1037,11 @@ def trade_request_contexts(cur, universe, season, tick, clock, modes, user_team_
     rel_policy = (rel_row.get("config") or {}).get("policy")
     cur.execute("SELECT to_regclass(%s) IS NOT NULL", (rs.EVENTS_TABLE,))
     have_events = bool(cur.fetchone()[0])
-    cur.execute("SELECT p.id, p.madden_pgid, p.team_id FROM players p WHERE p.team_id IS NOT NULL "
-                "AND p.madden_pgid IS NOT NULL ORDER BY p.id")
+    cur.execute("SELECT p.id, p.madden_pgid, ps.team_id FROM players p "
+                "JOIN player_seasons ps ON ps.player_id = p.id "
+                "WHERE ps.season = %s AND ps.team_id IS NOT NULL "
+                "AND ps.released_week IS NULL AND p.madden_pgid IS NOT NULL ORDER BY p.id",
+                (season,))
     out = []
     as_of = {"season": season, "tick": tick}
     for player_id, pgid, team_id in cur.fetchall():

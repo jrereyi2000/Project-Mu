@@ -2798,11 +2798,25 @@ def step_udfa(plan, deps, cur, seed):
                           "ovr": p.get("overall"), "age": p.get("age"), "pos": ls.position(p.get("position"))})
     if not prospects:
         return
+    limit = te.roster_limit(plan.stage)
     mn_params = inspect.signature(deps.market_needs).parameters
     if "limit" in mn_params or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in mn_params.values()):
-        needs = deps.market_needs(cur, plan.season, plan.target, limit=te.roster_limit(plan.stage))
+        raw_needs = deps.market_needs(cur, plan.season, plan.target, limit=limit) or {}
     else:
-        needs = deps.market_needs(cur, plan.season, plan.target)
+        raw_needs = deps.market_needs(cur, plan.season, plan.target) or {}
+    if not raw_needs:
+        return
+    rosters_now = plan.rosters()
+    needs = {}
+    for tid, ctx in raw_needs.items():
+        c = dict(ctx)
+        team_idx = plan.team_index.get(tid)
+        if team_idx is not None and "roster_spots" in c:
+            live_roster = len(rosters_now.get(team_idx, []))
+            c["roster_spots"] = min(int(c["roster_spots"]), max(0, limit - live_roster))
+        needs[tid] = c
+    if all(ctx.get("roster_spots", 1) <= 0 for ctx in needs.values()):
+        return
     decisions = deps.udfa_market(prospects, needs, seed) or []
     _apply_market_decisions(plan, deps, cur, decisions, "UDFA", seed, "UDFA",
                             "undrafted free agent", "udfa_signings")

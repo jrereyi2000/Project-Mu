@@ -162,6 +162,21 @@ def _savepoint(cur, name):
         return False
 
 
+def _release_savepoint(cur, name):
+    try:
+        cur.execute(f"RELEASE SAVEPOINT {name}")
+    except Exception:      # noqa: BLE001
+        pass
+
+
+def _rollback_savepoint(cur, name):
+    try:
+        cur.execute(f"ROLLBACK TO SAVEPOINT {name}")
+        cur.execute(f"RELEASE SAVEPOINT {name}")
+    except Exception:      # noqa: BLE001
+        pass
+
+
 class LiveFeatures:
     """Production adapters over the merged feature modules. Each returns plain data; tests replace the object."""
 
@@ -239,8 +254,15 @@ class LiveFeatures:
         from engines.personality_development_inputs import load_development_context
         from personality import lifecycle as plc
         universe = self._universe_or_fail(cur, league_id)
-        cur.execute('SELECT id, team_id FROM players WHERE id = ANY(%s)', (sorted(inputs),))
-        teams = dict(cur.fetchall())
+        if inputs:
+            cur.execute(
+                'SELECT player_id, team_id FROM player_seasons '
+                'WHERE season = %s AND player_id = ANY(%s) AND released_week IS NULL AND team_id IS NOT NULL',
+                (season, sorted(inputs)),
+            )
+            teams = dict(cur.fetchall())
+        else:
+            teams = {}
         out = {}
         for pid, data in inputs.items():
             hc = self.head_coach(cur, teams.get(pid), season) if teams.get(pid) else None
@@ -407,9 +429,14 @@ class PersonalityDeps(lo.Deps):
             return baseline()
         if mode == 'shadow':
             base = baseline()
+            saved = _savepoint(self.cur, "dual_shadow")
             try:
                 adj = adjusted()
+                if saved:
+                    _release_savepoint(self.cur, "dual_shadow")
             except Exception as e:      # noqa: BLE001 - shadow never fails the write
+                if saved:
+                    _rollback_savepoint(self.cur, "dual_shadow")
                 self.record(feature, mode, 'error', what=what, error=f'{type(e).__name__}: {e}')
                 return base
             self.record(feature, mode, 'recorded', what=what, baseline=base, adjusted=adj)
@@ -491,9 +518,14 @@ class PersonalityDeps(lo.Deps):
             name = team.get('name') or team.get('abbr')
             if name:
                 ctx['team_name'] = name
+            saved = mode != 'active' and _savepoint(cur, "counter_chooser_shadow")
             try:
                 res = player_loop.respond_contract(cur, view, offer, ctx, llm=llm.get(), seen=False)
+                if saved:
+                    _release_savepoint(cur, "counter_chooser_shadow")
             except Exception as e:      # noqa: BLE001 - shadow never fails the write
+                if saved:
+                    _rollback_savepoint(cur, "counter_chooser_shadow")
                 if mode == 'active':
                     raise
                 self.record('player_loop', mode, 'error', what=f'contract:{_player_id(player)}',
@@ -547,12 +579,17 @@ class PersonalityDeps(lo.Deps):
         from engines import form_engine as form
         from engines import progression_checkpoint as pc
         from engines.progression_inputs import fetch_inputs
+        saved = mode != 'active' and _savepoint(cur, "progression_weekly_shadow")
         try:
             config = self.features.development_config(self.row('development_learning'), mode)
-            saved = {p['pgid'] for p in snapshot.get('players', []) if p.get('pgid', 0) > 0}
-            inputs = {pid: d for pid, d in fetch_inputs(cur, season, week).items() if d.get('pgid') in saved}
+            saved_pgids = {p['pgid'] for p in snapshot.get('players', []) if p.get('pgid', 0) > 0}
+            inputs = {pid: d for pid, d in fetch_inputs(cur, season, week).items() if d.get('pgid') in saved_pgids}
             inputs = self.features.development_inputs(cur, self.league_id, inputs, season=season, week=week)
+            if saved:
+                _release_savepoint(cur, "progression_weekly_shadow")
         except Exception as e:      # noqa: BLE001
+            if saved:
+                _rollback_savepoint(cur, "progression_weekly_shadow")
             if mode == 'active':
                 raise
             self.record('development_learning', mode, 'error', what='weekly', error=f'{type(e).__name__}: {e}')
@@ -618,9 +655,14 @@ class PersonalityDeps(lo.Deps):
             return dev_baseline()
         if loop_mode == 'shadow':
             baseline = dev_baseline()
+            saved = _savepoint(cur, "coach_chart_shadow")
             try:
                 res = self._coach_chart(cur, team_id, season, week, roster, scheme, injuries)
+                if saved:
+                    _release_savepoint(cur, "coach_chart_shadow")
             except Exception as e:      # noqa: BLE001 - shadow never fails the write
+                if saved:
+                    _rollback_savepoint(cur, "coach_chart_shadow")
                 self.record('coach_loop', loop_mode, 'error', what=f'chart:{team_id}',
                             error=f'{type(e).__name__}: {e}')
                 return baseline
@@ -636,9 +678,14 @@ class PersonalityDeps(lo.Deps):
 
     # -- owners (OWNERS_SCOUTS_VOTERS_PLAN §2.3, U5)
     def _owner_views(self, cur):
+        saved = _savepoint(cur, "owner_user_teams")
         try:
             jr = set(self.user_team_ids(cur) or ())
+            if saved:
+                _release_savepoint(cur, "owner_user_teams")
         except Exception:      # noqa: BLE001 - no registry: the owner layer still skips gm_team_settings teams
+            if saved:
+                _rollback_savepoint(cur, "owner_user_teams")
             jr = set()
         return self.features.owner_views(cur, exclude=jr)
 
@@ -648,9 +695,14 @@ class PersonalityDeps(lo.Deps):
             return super().cpu_offers(cur, season, stage, wave, seed)
         from engines import owner_policy as op
         from engines import transactions_engine as te
+        saved = _savepoint(cur, "owner_spending_views")
         try:
             spending = {t: op.spending(v) for t, v in self._owner_views(cur).items()}
+            if saved:
+                _release_savepoint(cur, "owner_spending_views")
         except Exception as e:      # noqa: BLE001 - owner reads fail soft in both shadow and active (D15)
+            if saved:
+                _rollback_savepoint(cur, "owner_spending_views")
             log.warning('owner_spending (%s) owner read failed (%s: %s); falling back to baseline cpu_offers',
                         mode, type(e).__name__, e)
             self.record('owner_spending', mode, 'error', what=f'free_agency:{wave}', error=f'{type(e).__name__}: {e}')
@@ -668,12 +720,17 @@ class PersonalityDeps(lo.Deps):
                         offers=counts(offers))
             return offers
         base = super().cpu_offers(cur, season, stage, wave, seed)
+        saved = _savepoint(cur, "owner_spending_shadow")
         try:
             league = te.fetch_league(cur, season, te.target_season(season, stage=stage))
             adj = te.plan_offers(league, stage, wave, seed, spending=spending)
+            if saved:
+                _release_savepoint(cur, "owner_spending_shadow")
             self.record('owner_spending', mode, 'recorded', what=f'free_agency:{wave}', teams=len(spending),
                         baseline=counts(base), adjusted=counts(adj))
         except Exception as e:      # noqa: BLE001 - shadow never fails the write
+            if saved:
+                _rollback_savepoint(cur, "owner_spending_shadow")
             self.record('owner_spending', mode, 'error', what=f'free_agency:{wave}', error=f'{type(e).__name__}: {e}')
         return base
 
@@ -693,9 +750,14 @@ class PersonalityDeps(lo.Deps):
         season = s['season']
         week = s['week']
         tick = week if isinstance(week, int) and 1 <= week <= 32 else OFFSEASON_TICK
+        saved = _savepoint(cur, "owner_meddling_views")
         try:
             views = self._owner_views(cur)
+            if saved:
+                _release_savepoint(cur, "owner_meddling_views")
         except Exception as e:      # noqa: BLE001 - owner reads fail soft in both shadow and active (D15)
+            if saved:
+                _rollback_savepoint(cur, "owner_meddling_views")
             log.warning('owner_meddling (%s) owner read failed (%s: %s); keeping baseline signings',
                         mode, type(e).__name__, e)
             self.record('owner_meddling', mode, 'error', what='signings', error=f'{type(e).__name__}: {e}')

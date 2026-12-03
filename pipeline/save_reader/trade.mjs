@@ -27,8 +27,8 @@ import { NO_REF, decodeRef, encodeRef, packedRefs } from './lib.mjs';
 import { referenceError } from './record_edits.mjs';
 import { TEAM_LISTS } from './release.mjs';
 import {
-  allocateContract, applyCounts, contractSlots, countDelta, countErrors, fieldErrors, fieldMismatches,
-  leagueContext, ListOps, moveTables, readList, verifyListsAndCounts,
+  ACTIVE_ROSTER_CEILING, allocateContract, applyCounts, contractSlots, countDelta, countErrors, fieldErrors,
+  fieldMismatches, leagueContext, ListOps, moveTables, readList, verifyListsAndCounts,
 } from './sign.mjs';
 
 const TRADABLE = { Signed: 'Roster', PracticeSquad: 'PracticeSquad' };
@@ -64,7 +64,7 @@ export async function teamLists(tables, team) {
 
 // Plans the trades without changing anything: { plan, errors }. `contractTaken` holds `${table}:${row}` keys another
 // move of this write already assigned, so a promotion never takes the same PlayerContract row.
-export async function planTrade(franchise, items = [], { contractTaken = new Set() } = {}) {
+export async function planTrade(franchise, items = [], { contractTaken = new Set(), activeRosterMax = ACTIVE_ROSTER_CEILING } = {}) {
   const errors = [];
   const tables = moveTables(franchise);
   const ctx = await leagueContext(tables);
@@ -218,11 +218,11 @@ export async function planTrade(franchise, items = [], { contractTaken = new Set
   }
 
   errors.push(...ops.compute().errors.map(e => `trade: ${e}`));
-  errors.push(...countErrors(teamEdits).map(e => `trade: ${e}`));
+  errors.push(...countErrors(teamEdits, undefined, { activeRosterMax }).map(e => `trade: ${e}`));
   const contractRecords = slots?.contracts.records ?? null;
   return {
     plan: { playerTable: PID, teamTable: teamTable.header.tableId, moves, picks, ops, lists: ops.lists, teamEdits,
-      contractRecords },
+      contractRecords, activeRosterMax },
     errors,
   };
 }
@@ -237,7 +237,7 @@ export function applyTrade(plan) {
   }
   for (const pk of plan.picks) pk.record.CurrentTeam = pk.value;
   plan.ops.apply();
-  applyCounts(plan.teamEdits);
+  applyCounts(plan.teamEdits, { activeRosterMax: plan.activeRosterMax });
 }
 
 // Re-reads every traded player, pick, list and roster count from the written file.

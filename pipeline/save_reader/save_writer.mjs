@@ -83,7 +83,7 @@ import { applyRecordEdits, planRecordEdits, verifyRecordEdits } from './record_e
 import { applyRelease, planRelease, releaseSummary, verifyRelease } from './release.mjs';
 import { applyStaff, applyUserTeam, planStaff, planUserTeam, staffSummary, userTeamSummary, verifyStaff,
   verifyUserTeam } from './staff.mjs';
-import { applySign, planSign, refreshPlan, signSummary, verifySign } from './sign.mjs';
+import { ACTIVE_ROSTER_CEILING, applySign, planSign, refreshPlan, signSummary, verifySign } from './sign.mjs';
 import { applyTrade, planTrade, tradeSummary, verifyTrade } from './trade.mjs';
 import { applyListChanges, listChangeSummary, planListChanges, verifyListChanges } from './list_change.mjs';
 import { applyDepthCharts, depthChartSummary, planDepthCharts, verifyDepthCharts } from './depth_chart.mjs';
@@ -332,8 +332,10 @@ export async function writeSave(inputPath, edits, outPath, { overwriteOut = fals
     // order. Without a switch the old plan-everything-then-apply order is unchanged.
     const releasedEarly = Boolean(switchPgids.size && release && !release.errors.length);
     if (releasedEarly) applyRelease(release.plan);
+    const activeRosterMax = Number.isFinite(edits.activeRosterMax) ? edits.activeRosterMax : ACTIVE_ROSTER_CEILING;
     const sign = edits.sign?.length ? await planSign(franchise, edits.sign, {
-      freedContracts: (release?.plan.releases ?? []).map(r => r.contract).filter(Boolean) }) : null;
+      freedContracts: (release?.plan.releases ?? []).map(r => r.contract).filter(Boolean),
+      activeRosterMax }) : null;
     errors.push(...(sign?.errors ?? []));
     if (sign) errors.push(...avoidSwitchDealReuse(sign, release, switchPgids));
     // A trade that also promotes a practice-squad player takes a new contract from the same pool a signing uses, and
@@ -344,7 +346,7 @@ export async function writeSave(inputPath, edits, outPath, { overwriteOut = fals
     for (const r of release?.plan.releases ?? []) {
       if (r.contract && switchPgids.has(r.pgid)) contractTaken.add(`${r.contract.table}:${r.contract.row}`);
     }
-    const trade = edits.trade?.length ? await planTrade(franchise, edits.trade, { contractTaken }) : null;
+    const trade = edits.trade?.length ? await planTrade(franchise, edits.trade, { contractTaken, activeRosterMax }) : null;
     errors.push(...(trade?.errors ?? []));
     for (const m of trade?.plan.moves ?? []) {
       if (m.newContract) contractTaken.add(`${m.newContract.table}:${m.newContract.row}`);
@@ -356,7 +358,7 @@ export async function writeSave(inputPath, edits, outPath, { overwriteOut = fals
       for (const [l, after] of p.plan.ops.compute().results) project.set(`${l.table}:${l.row}`, after);
     }
     const lists = edits.lists?.length
-      ? await planListChanges(franchise, edits.lists, { contractTaken, project }) : null;
+      ? await planListChanges(franchise, edits.lists, { contractTaken, project, activeRosterMax }) : null;
     errors.push(...(lists?.errors ?? []));
     // Rosters as the other moves leave them, for the depth charts.
     const roster = { added: new Map(), removed: new Set() };
