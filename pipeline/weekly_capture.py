@@ -660,7 +660,7 @@ def step_coach_hot_seat(season):
                 return None
             for s in (season - 1, season):
                 if cc.owns(cur, s):             # never a season the offseason manifest staffed (2035)
-                    reports.append(cc.run(cur, s, log=log))
+                    reports.append(cc.run(cur, s, log=log, personality=cc.staff_lifecycle_context(cur, s)))
             conn.commit()
         for rep in reports:
             s, hs = rep["season"], rep["hot_seat"]

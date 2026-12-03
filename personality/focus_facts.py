@@ -24,6 +24,7 @@ from engines.relationship_producers.rules import FIRING_LINE, HOT_SEAT_PRESSURE
 FOCUS_TICK = 24
 PLAYOFF_GAME_TYPES = ('WILD_CARD', 'DIVISIONAL', 'CONFERENCE', 'SUPER_BOWL')
 COACH_NAMESPACES = ('db-coach', 'db-coordinator')
+HOLDER_NAMESPACES = COACH_NAMESPACES + ('db-owner',)
 OWNER_BIRTH_PREFIX = 'curated-owner:'
 YOUNG_STAR_MAX_AGE = 25
 QB_POSITIONS = ('QB',)
@@ -32,7 +33,7 @@ DEFENDER_POSITIONS = ('DE', 'DT', 'LE', 'RE', 'EDGE', 'DL', 'NT', 'LB', 'OLB', '
                       'CB', 'S', 'FS', 'SS', 'DB')
 SOURCES = ('teams', 'players', 'player_seasons', 'player_attributes', 'player_retirements', 'games',
            'gm_team_seasons', 'gm_profiles', 'coaches', 'coordinators', 'coach_tenures', 'coordinator_tenures',
-           'coach_hot_seat', 'coordinator_hot_seat')
+           'coach_hot_seat', 'coordinator_hot_seat', 'team_owners')
 PEOPLE_KEYS = ('qb1', 'young_star', 'top_defender', 'top_weapon', 'head_coach', 'gm')
 
 
@@ -56,11 +57,11 @@ def _holders(cur, universe_id):
                                               AND a.persona_id = p.persona_id AND a.namespace = ANY(%s)
              WHERE p.universe_id = %s AND p.persona_type IN ('coach', 'owner')
              ORDER BY p.persona_type, p.persona_id, a.namespace, a.external_id''',
-                                                       (list(COACH_NAMESPACES), universe_id)):
+                                                       (list(HOLDER_NAMESPACES), universe_id)):
         meta = metadata or {}
         h = out.setdefault(pid, dict(persona_id=pid, role=ptype, birth_key=birth_key,
-                                     traits=list(meta.get('traits') or []), ids={n: [] for n in COACH_NAMESPACES}))
-        if ns in COACH_NAMESPACES:
+                                     traits=list(meta.get('traits') or []), ids={n: [] for n in HOLDER_NAMESPACES}))
+        if ns in HOLDER_NAMESPACES:
             try:
                 h['ids'][ns].append(int(ext))
             except (TypeError, ValueError):
@@ -113,7 +114,7 @@ def facts(cur, universe_id, season, *, bindings=None):
                 SELECT id, abbreviation, name FROM teams ORDER BY id''')}
     by_abbr = {abbr: tid for tid, (abbr, _) in teams.items()}
 
-    hc_ten, co_ten = defaultdict(list), defaultdict(list)
+    hc_ten, co_ten, owner_ten = defaultdict(list), defaultdict(list), defaultdict(list)
     hc_names, co_names = {}, {}
     if ready['coach_tenures']:
         for cid, team, start, end in _rows(cur, '''/* q:coach_tenures */
@@ -125,6 +126,11 @@ def facts(cur, universe_id, season, *, bindings=None):
                 SELECT coordinator_id, team_id, role, start_season, end_season FROM coordinator_tenures
                  WHERE start_season <= %s ORDER BY coordinator_id, start_season''', (season + 1,)):
             co_ten[cid].append(dict(team=team, start=start, end=end, role=role, id=cid))
+    if ready['team_owners']:
+        for oid, team, start, end in _rows(cur, '''/* q:team_owners */
+                SELECT id, team_id, start_season, end_season FROM team_owners WHERE start_season <= %s
+                 ORDER BY id, start_season''', (season + 1,)):
+            owner_ten[oid].append(dict(team=team, start=start, end=end, role='OWNER', id=oid))
     if ready['coaches']:
         hc_names = dict(_rows(cur, '/* q:coaches */ SELECT id, coach_name FROM coaches'))
     if ready['coordinators']:
@@ -215,6 +221,13 @@ def facts(cur, universe_id, season, *, bindings=None):
         if h['role'] == 'owner':
             abbr = owner_team(h['birth_key'])
             team_id = by_abbr.get(abbr) if teams else None
+            if team_id is None and ready['team_owners'] and h['ids'].get('db-owner'):
+                otens = [t for oid in h['ids']['db-owner'] for t in owner_ten.get(oid, [])]
+                oseat = _seat_of(otens, season)
+                if oseat is not None:
+                    team_id = oseat['team']
+                    abbr = teams.get(team_id, (None, None))[0]
+                    f['source_ids'].append(f"team_owners:{oseat['id']}:{oseat['start']}")
             f['seat'] = 'OWNER'
             f['team'] = abbr
         else:

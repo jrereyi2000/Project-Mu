@@ -185,9 +185,6 @@ def test_person_scoped_real_receipt_makes_a_reviewed_coach_ready():
     assert got['reviewed_profile']['sliders'] == entry['profile']['sliders']
 
 
-@pytest.mark.xfail(strict=True, reason='M-2168: lifecycle._classify quarantines the blanket staff:coach '
-                                       'generated receipt against the person:coach:<spid> real one instead of '
-                                       'letting the more specific scope win')
 def test_blanket_generated_and_person_real_receipts_override_rather_than_conflict():
     sources = all_coach_sources()
     entry = next(e for e in SR.coach_entries(coach_docs(), UID, PI._coach_resolve(sources, {}))[0]

@@ -184,3 +184,42 @@ def test_neutral_draws_unchanged():
     assert cc.coordinator_candidacy(1, 1, 2, True, 3) == cc.coordinator_candidacy(1, 1, 2, True, 3)
     pool = [dict(key='a', score=0.5), dict(key='b', score=0.2)]
     assert cc.pick(pool, '2026:CAR:HC') is cc.pick(pool, '2026:CAR:HC')
+
+
+def test_staff_lifecycle_context_reads_applied_staff_coach_receipt():
+    class FakeCur:
+        def __init__(self, ready=(True, True), universes=(), manifests=()):
+            self.ready, self.universes, self.manifests = ready, list(universes), list(manifests)
+            self._rows = []
+
+        def execute(self, sql, params=None):
+            if 'to_regclass' in sql:
+                self._rows = [self.ready]
+            elif 'FROM persona_lifecycle_universes' in sql:
+                self._rows = [(u,) for u in self.universes]
+            elif 'FROM persona_lifecycle_batches' in sql:
+                self._rows = [(m,) for m in self.manifests]
+            else:
+                self._rows = []
+
+        def fetchone(self):
+            return self._rows[0] if self._rows else None
+
+        def fetchall(self):
+            return list(self._rows)
+
+    assert cc.staff_lifecycle_context(FakeCur(ready=(False, False)), 2028) is None
+    assert cc.staff_lifecycle_context(FakeCur(universes=[]), 2028) is None
+    assert cc.staff_lifecycle_context(FakeCur(universes=['mu:u1'], manifests=[{}]), 2028) is None
+    receipt = {
+        'scope': 'staff:coach', 'origin': 'generated', 'reviewer': 'JR',
+        'reviewed_at': '2026-11-19', 'effective_at': '2026-09-09',
+        'reason': 'Carousel-created coaches', 'source_ref': 'engines/coaching_carousel.py',
+        'source_sha256': 'a' * 64,
+    }
+    ctx = cc.staff_lifecycle_context(
+        FakeCur(universes=['mu:u1'], manifests=[{'classifications': {'receipts': [receipt]}}]), 2028)
+    assert ctx is not None
+    assert ctx['universe_id'] == 'mu:u1'
+    assert ctx['cutoff'] == {'season': 2028, 'phase': 'resign', 'sequence': 24}
+    assert ctx['receipt']['scope'] == 'staff:coach' and ctx['receipt']['origin'] == 'generated'

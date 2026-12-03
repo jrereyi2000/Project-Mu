@@ -77,9 +77,21 @@ def _one(cur, sql, params):
 def find_person(cur, universe_id, doc):
     """The core persona_id of a profile file's person in this universe, or None."""
     if doc.get('role') == 'OWNER':
-        return _one(cur, '''/* q:owner_person */ SELECT persona_id FROM persona_core_profiles
-                             WHERE universe_id = %s AND persona_type = 'owner' AND birth_key = %s''',
-                    (universe_id, f"curated-owner:{doc.get('team')}:{START_SEASON}"))
+        pid = _one(cur, '''/* q:owner_person */ SELECT persona_id FROM persona_core_profiles
+                            WHERE universe_id = %s AND persona_type = 'owner' AND birth_key = %s''',
+                   (universe_id, f"curated-owner:{doc.get('team')}:{START_SEASON}"))
+        if pid is not None:
+            return pid
+        oid = _one(cur, '''/* q:owner_id */ SELECT o.id FROM team_owners o JOIN teams t ON t.id = o.team_id
+                            WHERE t.abbreviation = %s AND o.start_season <= %s
+                              AND (o.end_season IS NULL OR o.end_season >= %s)''',
+                   (doc.get('team'), START_SEASON, START_SEASON))
+        if oid is None:
+            return None
+        return _one(cur, '''/* q:owner_alias */ SELECT persona_id FROM persona_core_aliases
+                             WHERE universe_id = %s AND persona_type = 'owner'
+                               AND namespace = 'db-owner' AND external_id = %s''',
+                    (universe_id, str(oid)))
     ref = doc.get('seed_ref') or {}
     if doc.get('role') == 'HC':
         ext = _one(cur, "/* q:coach_id */ SELECT id FROM coaches WHERE coach_name = %s", (ref.get('name'),))

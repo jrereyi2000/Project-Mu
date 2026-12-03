@@ -35,6 +35,7 @@ class League(StoreCursor):
         self.ovr = {100: 95, 101: 88, 102: 93, 103: 80}
         self.retired = []
         self.gms = [(5, 1, 'Eric DeCosta', 2019, None)]
+        self.team_owners = [(7, 1, 2026, None)]
         self.players_2026 = {('BAL', 'Lamar Jackson'): 100}
         self.aliases = {('db-coach', '10'): 'c1'}
         self.persona_types = {'c1': 'coach', 'o1': 'owner'}
@@ -78,10 +79,19 @@ class League(StoreCursor):
             self._result = [(pid,) for pid in self.retired]
         elif tag == 'gms':
             self._result = list(self.gms)
+        elif tag == 'team_owners':
+            self._result = [r for r in self.team_owners if r[2] <= p[0]]
         elif tag == 'coach_id':
             self._result = [(cid,) for cid, name in self.coaches if name == p[0]]
+        elif tag == 'owner_id':
+            tid = next((t[0] for t in self.teams if t[1] == p[0]), None)
+            self._result = [(oid,) for oid, t, s, e in self.team_owners
+                            if t == tid and s <= p[1] and (e is None or e >= p[2])]
         elif tag == 'alias':
             pid = self.aliases.get((p[1], p[2]))
+            self._result = [(pid,)] if pid else []
+        elif tag == 'owner_alias':
+            pid = self.aliases.get(('db-owner', p[1]))
             self._result = [(pid,)] if pid else []
         elif tag == 'owner_person':
             self._result = [(h[1],) for h in self.holders if h[0] == 'owner' and h[2] == p[1]]
@@ -388,3 +398,26 @@ def test_cli_exit_codes(monkeypatch, capsys):
                     '--dsn', dsn[1]]) == fr.EXIT_CONFLICT
     lg.ready = False
     assert fr.main(['season', '--season', '2030'] + dsn) == fr.EXIT_NOT_FOUND
+
+
+def test_lifecycle_imported_owner_resolves_via_db_owner_alias():
+    """Owners imported via personality_inventory staff carry birth_key='person:<uuid>' and a db-owner alias
+    rather than 'curated-owner:<TEAM>:2026'; both focus_run.find_person and focus_facts must resolve them."""
+    lg = League()
+    lg.holders = [
+        ('coach', 'c1', 'person:coach-uuid', {'traits': ['RING_CHASER']}, 'db-coach', '10'),
+        ('owner', 'o1', 'person:owner-uuid', {'traits': ['PATIENT_BUILDER']}, 'db-owner', '7'),
+    ]
+    lg.aliases[('db-owner', '7')] = 'o1'
+    odoc = owner_doc()
+    odoc['focus'] = {'want': {'text': 'keep Lamar Jackson healthy for a title run', 'subjects': [LAMAR],
+                              'until_season': None}, 'fear': None}
+    assert fr.find_person(lg, U, odoc) == 'o1'
+    facts = ff.facts(lg, U, S)
+    assert facts['o1']['team'] == 'BAL' and facts['o1']['team_id'] == 1
+    assert facts['o1']['won_super_bowl'] is True
+    assert 'team_owners:7:2026' in facts['o1']['source_ids']
+    rep = fr.run_season(lg, U, S, dry_run=True, docs=[coach_doc(), odoc])
+    assert rep['counts']['people'] == 2
+    assert rep['counts']['rows'] == 2
+    assert rep['counts']['would_replace'] >= 0

@@ -287,3 +287,15 @@ def test_compare_manifests():
     b = manifest_for(existing=_existing(a, 101))
     diff = L.compare_manifests(a, b)
     assert not diff['same'] and diff['changed']
+
+
+def test_classify_scope_precedence_and_same_scope_conflict():
+    spid = str(uuid.UUID(int=99))
+    by = L._receipts(classes(receipt('staff:coach', 'generated'), receipt(f'person:coach:{spid}', 'real')))
+    origin, rec, reason = L._classify(by, ['staff:coach', f'person:coach:{spid}'])
+    assert origin == 'real' and rec['scope'] == f'person:coach:{spid}' and reason is None
+    origin2, rec2, reason2 = L._classify(by, ['staff:coach', 'person:coach:other-uuid'])
+    assert origin2 == 'generated' and rec2['scope'] == 'staff:coach' and reason2 is None
+    conflict = L._receipts(classes(receipt(f'person:coach:{spid}', 'generated'),
+                                   receipt(f'person:coach:{spid}', 'real')))
+    assert L._classify(conflict, ['staff:coach', f'person:coach:{spid}']) == (None, None, 'classification_conflict')

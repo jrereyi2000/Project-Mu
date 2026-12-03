@@ -263,13 +263,18 @@ def _receipts(classifications):
 
 
 def _classify(by_scope, scopes):
-    """(origin, receipt, reason). Disagreeing receipts quarantine; none means pending."""
-    found = [r for s in scopes for r in by_scope.get(s, [])]
+    """(origin, receipt, reason). Most specific scope with receipts wins; disagreeing receipts at that scope
+    quarantine; none means pending (M-2168 / M-2173)."""
+    found = []
+    for scope in reversed(scopes):
+        found = by_scope.get(scope, [])
+        if found:
+            break
     if not found:
         return None, None, 'no_classification_receipt'
     if len({r['origin'] for r in found}) > 1:
         return None, None, 'classification_conflict'
-    return found[-1]['origin'], found[-1], None   # the most specific scope is listed last
+    return found[-1]['origin'], found[-1], None
 
 
 def validate_review(review, manifest_sha256=None, scopes=None):

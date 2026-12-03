@@ -973,6 +973,46 @@ def staff_person_id(universe_id, creation_event):
     return str(uuid.uuid5(L.LIFECYCLE_NS, f"{universe_id}|staff-create|{creation_event}"))
 
 
+def staff_lifecycle_context(cur, season):
+    """Build staff_lifecycle's context from the database's own applied `staff:coach` receipt, or None.
+
+    Returns None (observe-only) when the lifecycle tables are not migrated, when no single universe is registered,
+    or when no applied batch in `persona_lifecycle_batches` carries a validated `generated` `staff:coach` receipt.
+    Never fabricates a receipt."""
+    cur.execute("SELECT to_regclass('persona_lifecycle_universes') IS NOT NULL, "
+                "to_regclass('persona_lifecycle_batches') IS NOT NULL")
+    row = cur.fetchone()
+    if not row or not (row[0] and row[1]):
+        return None
+    cur.execute("SELECT universe_id FROM persona_lifecycle_universes ORDER BY universe_id")
+    universes = [str(r[0]) for r in cur.fetchall()]
+    if len(universes) != 1:
+        return None
+    uid = universes[0]
+    cur.execute("SELECT manifest FROM persona_lifecycle_batches "
+                "WHERE universe_id = %s AND status = 'applied' ORDER BY applied_at DESC, batch_id DESC", (uid,))
+    from personality import lifecycle as L
+    for (manifest,) in cur.fetchall():
+        if isinstance(manifest, str):
+            try:
+                manifest = json.loads(manifest)
+            except ValueError:
+                continue
+        if not isinstance(manifest, dict):
+            continue
+        receipts = ((manifest.get("classifications") or {}).get("receipts") or [])
+        for r in receipts:
+            if isinstance(r, dict) and r.get("scope") == "staff:coach" and r.get("origin") == "generated":
+                try:
+                    valid = L.validate_receipt(r)
+                except L.LifecycleError:
+                    continue
+                return {"universe_id": uid,
+                        "cutoff": {"season": int(season), "phase": "resign", "sequence": 24},
+                        "receipt": valid}
+    return None
+
+
 def staff_lifecycle(cur, events, context=None):
     """Applies the cycle's staff events to the person lifecycle. context None = observe: nothing is read or written,
     the report counts the events. context {"universe_id", "cutoff", "receipt"} (receipt: JR's reviewed `staff:coach`

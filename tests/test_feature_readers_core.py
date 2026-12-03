@@ -715,6 +715,18 @@ def test_only_selects_are_issued_when_tables_are_missing():
     all_queries_are_selects(db)
 
 
+def test_profiles_bound_coaches_queries_db_coach_open_bindings_only():
+    db = full_db()
+    fr.read(FakeCursor(db), 'profiles', ctx())
+    coach_sql = [sql for sql in db.queries if '/* q:bound_coaches */' in sql]
+    player_sql = [sql for sql in db.queries if '/* q:bound_players */' in sql]
+    assert len(coach_sql) == 1 and len(player_sql) == 1
+    assert "b.namespace = 'db-coach'" in coach_sql[0]
+    assert 'db-coordinator' not in coach_sql[0]
+    assert 'b.valid_to IS NULL' in coach_sql[0]
+    assert 'b.valid_to IS NULL' in player_sql[0]
+
+
 # ------------------------------------------------------ real PostgreSQL: the writer/reader summary shape ---
 # audit F2: the writer stores {"status", "counts"} and the reader read the whole object as the counts, so every
 # evolution/focus metric was NOT_MEASURED under REPORT_ONLY while both unit suites passed on the flat fixture.

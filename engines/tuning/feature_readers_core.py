@@ -523,12 +523,11 @@ def read_profiles(cur, ctx):
     players = _scalar(cur, '/* q:roster_players */ SELECT COUNT(*) FROM players')
     bound_players = _scalar(cur, '/* q:bound_players */ SELECT COUNT(*) FROM players p WHERE EXISTS '
                                  "(SELECT 1 FROM persona_lifecycle_bindings b WHERE b.namespace = 'db-player' "
-                                 'AND b.external_id = p.id::text)')
+                                 'AND b.external_id = p.id::text AND b.valid_to IS NULL)')
     coaches = _scalar(cur, '/* q:roster_coaches */ SELECT COUNT(*) FROM coaches')
     bound_coaches = _scalar(cur, '/* q:bound_coaches */ SELECT COUNT(*) FROM coaches c WHERE EXISTS '
-                                 '(SELECT 1 FROM persona_lifecycle_bindings b '
-                                 "WHERE b.namespace IN ('db-coach', 'db-coordinator') "
-                                 'AND b.external_id = c.id::text)')
+                                 "(SELECT 1 FROM persona_lifecycle_bindings b WHERE b.namespace = 'db-coach' "
+                                 'AND b.external_id = c.id::text AND b.valid_to IS NULL)')
     roster = players + coaches
     unbound = (players - bound_players) + (coaches - bound_coaches)
     metrics.append(_metric('roster_binding', 'Roster rows with a lifecycle binding',
