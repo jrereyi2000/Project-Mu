@@ -1096,3 +1096,79 @@ class UserTeamRuleTest(ApiTest):
         r = self.client.put("/api/franchise/ATL/depth-chart", json={"slots": {s: [] for s in dce.POSITION_SLOTS}})
         self.assertEqual(r.status_code, 403)
         self.assertEqual(r.json()["detail"], "ATL isn't one of your user teams (CAR)")
+
+
+class LowHAndLowG2Test(ApiTest):
+    """LOW-H + LOW-G2 + preview limits (M-3467): /offers waiver lock and 80-man offseason limits."""
+
+    def test_make_offer_refuses_unwaived_cut_with_409(self):
+        fa_nonv = {"player_id": 88, "name": "Rookie Cut", "position": "WR", "age": 22, "overall": 75,
+                   "yoe": 1, "archetype": "Deep Threat", "dev_trait": "Normal", "is_free_agent": True,
+                   "released_week": 5}
+        fa_vet = {"player_id": 89, "name": "Vet Cut", "position": "WR", "age": 29, "overall": 76,
+                  "yoe": 5, "archetype": "Deep Threat", "dev_trait": "Normal", "is_free_agent": True,
+                  "released_week": 5}
+        with mock.patch.object(fa, "free_agent", lambda cur, s, pid: fa_nonv if pid == 88 else fa_vet), \
+                mock.patch.object(fa, "player_pgid", lambda cur, pid: 880 if pid == 88 else 890), \
+                mock.patch.object(fa, "unwaived_pgids", lambda cur, s, w: {880, 890}):
+            r = self.client.post("/api/franchise/CAR/offers",
+                                 json={"player_id": 88, "years": 1, "total_value": 1_500_000,
+                                       "bonus": 0, "guaranteed": 0})
+            self.assertEqual(r.status_code, 409, r.text)
+            self.assertIn("on waivers until waivers clear", r.json()["detail"])
+
+            ok = self.client.post("/api/franchise/CAR/offers",
+                                  json={"player_id": 89, "years": 1, "total_value": 1_500_000,
+                                        "bonus": 0, "guaranteed": 0})
+            self.assertEqual(ok.status_code, 200, ok.text)
+
+    def test_offseason_active_cycle_uses_80_limit_for_offers_overview_roster_and_previews(self):
+        """LOW-G2 + NITs: when league_state lags at week 17 but a WRITTEN FREE_AGENCY run exists,
+        overview, roster, PS_PROMOTE/IR_ACTIVATE previews, and /offers all use the 80-man limit."""
+        c70 = contract_row(1000, 1, 1, 1_000_000, 0, {SEASON: 1_000_000}, ctype="MINIMUM")
+        active_70 = [
+            {"player_id": 1000 + i, "name": f"Player {i}", "position": "WR", "age": 24, "overall": 70,
+             "yoe": 2, "archetype": "Deep Threat", "dev_trait": "Normal", "injury": None,
+             "contract_row": dict(c70, player_id=1000 + i)}
+            for i in range(70)
+        ]
+        ps_p = {"player_id": 2001, "name": "Squad Guy", "position": "WR", "age": 23, "overall": 68,
+                "yoe": 1, "archetype": "Deep Threat", "dev_trait": "Normal", "injury": None, "contract_row": None}
+        ir_p = {"player_id": 2002, "name": "Healed IR", "position": "WR", "age": 25, "overall": 72,
+                "yoe": 3, "archetype": "Deep Threat", "dev_trait": "Normal",
+                "injury": {"injury": "Ankle", "weeks_out": 0, "on_ir": True},
+                "contract_row": dict(c70, player_id=2002)}
+        fa_p = {"player_id": 99, "name": "Offseason FA", "position": "WR", "age": 25, "overall": 76,
+                "yoe": 3, "archetype": "Deep Threat", "dev_trait": "Normal", "is_free_agent": True,
+                "released_week": None}
+        players = active_70 + [ps_p, ir_p]
+        self.cur.answers["FROM league_office_runs"] = (SEASON, 26, "FREE_AGENCY")
+        with mock.patch.object(fa, "_regclass", lambda cur, t: t == "league_office_runs" or t == "league_picks"), \
+                mock.patch.object(fa, "league_state", lambda cur: (SEASON, 17)), \
+                mock.patch.object(fa, "roster_players", lambda cur, tid, s, w: players), \
+                mock.patch.object(fa, "free_agent", lambda cur, s, pid: fa_p), \
+                mock.patch.object(fa, "player_pgid", lambda cur, pid: 990), \
+                mock.patch.object(fa, "season_games", lambda cur, s: []), \
+                mock.patch.object(fa, "team_names", lambda cur: {t["id"]: t for t in TEAMS.values()}):
+            ov = self.client.get("/api/franchise/CAR/overview")
+            self.assertEqual(ov.status_code, 200, ov.text)
+            self.assertEqual(ov.json()["roster_counts"]["limits"]["active"], 80)
+
+            rs = self.client.get("/api/franchise/CAR/roster")
+            self.assertEqual(rs.status_code, 200, rs.text)
+            self.assertEqual(rs.json()["limits"]["active"], 80)
+
+            pv_ps = self.client.post("/api/franchise/CAR/moves/preview",
+                                     json={"kind": "PS_PROMOTE", "payload": {"player_id": 2001}})
+            self.assertEqual(pv_ps.status_code, 200, pv_ps.text)
+            self.assertTrue(pv_ps.json()["legal"], pv_ps.json())
+
+            pv_ir = self.client.post("/api/franchise/CAR/moves/preview",
+                                     json={"kind": "IR_ACTIVATE", "payload": {"player_id": 2002}})
+            self.assertEqual(pv_ir.status_code, 200, pv_ir.text)
+            self.assertTrue(pv_ir.json()["legal"], pv_ir.json())
+
+            off = self.client.post("/api/franchise/CAR/offers",
+                                   json={"player_id": 99, "years": 1, "total_value": 2_000_000,
+                                         "bonus": 500_000, "guaranteed": 500_000})
+            self.assertEqual(off.status_code, 200, off.text)

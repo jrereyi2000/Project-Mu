@@ -1729,8 +1729,21 @@ def test_p5loopd_nit_t1_regular_week_17_ignores_stale_2027_cuts(tmp_path):
         staff_depth_chart = lo.Deps.staff_depth_chart
         team_schemes = lo.Deps.team_schemes
         jr_charts = lo.Deps.jr_charts
+        ps_without_contract = lo.Deps.ps_without_contract
         read_snapshot = lo.Deps.read_snapshot
         write_save = lo.Deps.write_save
+
+        def __init__(self, snap):
+            super().__init__(snap)
+            self.state = lo.Deps.league_state(None, str(save_copy))
+            self.waiver_calls = []
+
+        def waivers(self, cur, season, week, rel_pids, seed):
+            self.waiver_calls.append(list(rel_pids))
+            return lo.Deps.waivers(self, cur, season, week, rel_pids, seed)
+
+        def prepare_progression(self, *a, **kw):
+            return {"players": [], "records": []}, {"applied": 0}
 
         def madden_running(self):
             return False
@@ -1740,7 +1753,9 @@ def test_p5loopd_nit_t1_regular_week_17_ignores_stale_2027_cuts(tmp_path):
         cur = _NoCommitCur(conn.cursor(), _NoCommitConn(conn))
         snap = lo.Deps.read_snapshot(None, str(save_copy))
         deps = NitT1Deps(snap)
-        lo.run(cur, snap, str(save_copy), "REGULAR_WEEK", seed="nit-t1-w17", deps=deps, out=[].append)
+        rid = lo.run(cur, snap, str(save_copy), "REGULAR_WEEK", seed="nit-t1-w17", deps=deps, out=[].append)
+        assert deps.waiver_calls == [], f"stale 2027 cuts leaked into waivers: {deps.waiver_calls}"
+        assert lo.Deps.released_last_run(None, cur, season=2028, stage="REGULAR_WEEK", week=17) == []
         claims = cur.execute("SELECT count(*) FROM waiver_claims WHERE season = 2028 AND week = 17").fetchone()[0]
         assert claims == 0
     finally:
@@ -1765,6 +1780,33 @@ def test_p5loopd_low_g_udfa_uses_80_man_limit():
         )
         assert sum(n["roster_spots"] for n in needs_80.values()) == expected_total
         assert expected_total > 100
+
+        seen_limit = []
+        seen_needs = {}
+        class _UdfaPlan:
+            season, target, stage, seed = 2027, te.target_season(2027, stage="UDFA"), "UDFA", "udfa-80"
+            players = {999001: {"status": "FreeAgent", "years_pro": 0, "first_name": "Udfa",
+                                "last_name": "Rookie", "position": "WR", "age": 22, "overall": 65}}
+            counts = {"udfa_signings": 0}
+            db = {"offers": []}
+            def step(self, name, fn, *a, **k):
+                return fn(*a, **k)
+            def pid(self, g):
+                return 1
+            def pgid(self, pid):
+                return None
+            def warn(self, msg):
+                pass
+        class _UdfaDeps:
+            def market_needs(self, cur, season, target, limit=None):
+                seen_limit.append(limit)
+                return te.market_needs(league, limit=limit)
+            def udfa_market(self, prospects, needs, seed):
+                seen_needs.update(needs)
+                return []
+        lo.step_udfa(_UdfaPlan(), _UdfaDeps(), cur, "udfa-80")
+        assert seen_limit == [80]
+        assert sum(n["roster_spots"] for n in seen_needs.values()) == expected_total
     finally:
         conn.close()
 
@@ -1834,6 +1876,7 @@ def test_p5loopd_low_e_and_low_f_preseason_cutdown_week2_and_api(tmp_path):
             return iter(self._real)
 
     class ChainDeps(RealFaDeps):
+        accepted_offers = lo.Deps.accepted_offers
         practice_squad = lo.Deps.practice_squad
         waivers = lo.Deps.waivers
         cutdown = lo.Deps.cutdown
@@ -1888,14 +1931,32 @@ def test_p5loopd_low_e_and_low_f_preseason_cutdown_week2_and_api(tmp_path):
                                                     "payload": {"player_id": pre_pid}}]), out=[].append)
         assert cur.execute("SELECT status FROM league_office_runs WHERE id = %s", (rid_pre,)).fetchone()[0] == "WRITTEN"
 
-        # 2) CUTDOWN
+        # 2) CUTDOWN with an ACCEPTED JR offer for pre_pid (LOW-H: must be REFUSED, not signed)
+        cur.execute("ALTER TABLE contract_offers ADD COLUMN IF NOT EXISTS reason TEXT")
+        cur.execute("ALTER TABLE contract_offers DROP CONSTRAINT IF EXISTS contract_offers_status_check")
+        cur.execute("""ALTER TABLE contract_offers ADD CONSTRAINT contract_offers_status_check
+                       CHECK (status IN ('OPEN','ACCEPTED','REJECTED','COUNTERED','WITHDRAWN','EXPIRED','REFUSED'))""")
+        cur.execute("""INSERT INTO contract_offers (season, stage, wave, kind, player_id, team_id, from_user,
+                                                   years, total_value, bonus, guaranteed, status, seed, week)
+                       VALUES (2028, 'CUTDOWN', NULL, 'FREE_AGENT', %s, %s, true, 1, 1200000, 0, 0, 'ACCEPTED',
+                               'lowh-cut', 31)
+                       RETURNING id""", (pre_pid, tid0))
+        cut_offer_id = cur.fetchone()[0]
         snap_cut = _patch_snap(lo.Deps.read_snapshot(None, str(save_copy)), "PreSeason", "PreSeason", 3)
         load_save.load_snapshot(cur, snap_cut)
         rid_cut = lo.run(cur, snap_cut, str(save_copy), "CUTDOWN", seed="lowef-cut",
                          deps=ChainDeps(snap_cut), out=[].append)
-        assert cur.execute("SELECT status FROM league_office_runs WHERE id = %s", (rid_cut,)).fetchone()[0] == "WRITTEN"
+        st_cut, sum_cut = cur.execute(
+            "SELECT status, summary FROM league_office_runs WHERE id = %s", (rid_cut,)
+        ).fetchone()
+        assert st_cut == "WRITTEN"
+        assert cut_offer_id not in ((sum_cut or {}).get("written_offer_ids") or [])
+        off_st, off_reason = cur.execute(
+            "SELECT status, reason FROM contract_offers WHERE id = %s", (cut_offer_id,)
+        ).fetchone()
+        assert off_st == "REFUSED" and "on waivers until week 1" in (off_reason or "")
 
-        # LOW-F: league_state is still (2028, 17); API preview & POST /moves must still lock pre_pid on waivers
+        # LOW-F + LOW-H: league_state is still (2028, 17); API preview, POST /moves, and POST /offers must lock pre_pid
         abbr = cur.execute("SELECT abbreviation FROM teams WHERE id = %s", (tid0,)).fetchone()[0]
         orig_connect = fa._connect
         orig_req_user = fa.require_user_team
@@ -1911,6 +1972,11 @@ def test_p5loopd_low_e_and_low_f_preseason_cutdown_week2_and_api(tmp_path):
             mv = client.post(f"/api/franchise/{abbr}/moves",
                              json={"kind": "SIGN", "payload": {"player_id": pre_pid, "list": "PracticeSquad"}})
             assert mv.status_code == 409, mv.text
+            of = client.post(f"/api/franchise/{abbr}/offers",
+                             json={"player_id": pre_pid, "years": 1, "total_value": 1_200_000,
+                                   "bonus": 0, "guaranteed": 0})
+            assert of.status_code == 409, of.text
+            assert "on waivers until week 1" in of.json()["detail"]
         finally:
             fa._connect = orig_connect
             fa.require_user_team = orig_req_user
@@ -1968,4 +2034,96 @@ def test_p5loopd_nit_t2_free_agency_countered_row_shape(tmp_path):
         assert decs and decs[0]["status"] == "COUNTER"
         assert set(decs[0]["counter"]) == {"years", "total_value", "bonus", "guaranteed"}
     finally:
+        conn.close()
+
+
+@pytest.mark.skipif(not scratch_dsn(), reason=f"set {DSN_ENV} to a mu_scratch_* copy of madden_tune_p5loopd")
+def test_p5loopd_low_g2_and_in_season_low_h_api():
+    """LOW-G2 + in-season LOW-H (M-3467) on real PG:
+    1) With a WRITTEN FREE_AGENCY run, league_state at (2028, 17), and 70 active players on JR's team,
+       POST /offers is NOT refused for roster size (uses 80).
+    2) In-season POST /offers for an unwaived non-vested cut returns 409 ('on waivers until waivers clear')."""
+    import psycopg
+    from fastapi.testclient import TestClient
+    from server import api, franchise_api as fa_api
+
+    class _NoCommitConn:
+        def __init__(self, real):
+            self._real = real
+        def commit(self):
+            pass
+        def rollback(self):
+            pass
+        def __enter__(self):
+            return self
+        def __exit__(self, *a):
+            pass
+        def __getattr__(self, name):
+            return getattr(self._real, name)
+
+    conn = psycopg.connect(scratch_dsn())
+    try:
+        cur = conn.cursor()
+        season, week = cur.execute("SELECT current_season, current_week FROM league_state WHERE id = 1").fetchone()
+        tid, abbr = cur.execute("SELECT id, abbreviation FROM teams ORDER BY id LIMIT 1").fetchone()
+        fa_pid = cur.execute("""SELECT ps.player_id FROM player_seasons ps
+                                WHERE ps.season = %s AND ps.team_id IS NULL
+                                ORDER BY ps.overall_rating DESC NULLS LAST LIMIT 1""", (season,)).fetchone()[0]
+        nonv_pid, nonv_pgid = cur.execute("""SELECT ps.player_id, p.madden_pgid FROM player_seasons ps
+                                             JOIN players p ON p.id = ps.player_id
+                                             WHERE ps.season = %s AND ps.team_id IS NULL
+                                               AND COALESCE(ps.years_of_experience, 0) <= 1 AND p.madden_pgid IS NOT NULL
+                                             LIMIT 1""", (season,)).fetchone()
+        # 1) LOW-G2: WRITTEN FREE_AGENCY run while league_state stays at (season, week), 70 active players
+        cur.execute("""INSERT INTO league_office_runs (season, week, stage, save_name, status, summary, edits)
+                       VALUES (%s, 26, 'FREE_AGENCY', 'CAREER-TUNE-P5LOOPD', 'WRITTEN', '{}'::jsonb, '{}'::jsonb)""",
+                    (season,))
+        active_70 = [
+            {"player_id": 900000 + i, "name": f"Active {i}", "position": "WR", "age": 24, "overall": 70,
+             "yoe": 2, "archetype": "Deep Threat", "dev_trait": "Normal", "injury": None,
+             "contract_row": {"id": 900000 + i, "player_id": 900000 + i, "team_id": tid, "season": season,
+                              "length": 1, "years_remaining": 1, "total_value": 1_000_000, "bonus": 0,
+                              "status": "ACTIVE", "contract_type": "MINIMUM", "guaranteed": 0,
+                              "signed_season": season, "signed_week": None, "last_restructure_season": None,
+                              "drafted_round": None, "years": {season: 1_000_000}}}
+            for i in range(70)
+        ]
+        orig_connect = fa_api._connect
+        orig_req = fa_api.require_user_team
+        orig_roster = fa_api.roster_players
+        try:
+            fa_api._connect = lambda: _NoCommitConn(conn)
+            fa_api.require_user_team = lambda team: None
+            fa_api.roster_players = lambda c, t, s, w: active_70
+            client = TestClient(api.app)
+            ov = client.get(f"/api/franchise/{abbr}/overview")
+            assert ov.status_code == 200 and ov.json()["roster_counts"]["limits"]["active"] == 80
+            r_g2 = client.post(f"/api/franchise/{abbr}/offers",
+                               json={"player_id": fa_pid, "years": 1, "total_value": 5_000_000,
+                                     "bonus": 1_000_000, "guaranteed": 1_000_000})
+            assert r_g2.status_code == 200, r_g2.text
+        finally:
+            fa_api._connect = orig_connect
+            fa_api.require_user_team = orig_req
+            fa_api.roster_players = orig_roster
+
+        # 2) In-season LOW-H: WRITTEN REGULAR_WEEK run that released nonv_pgid
+        cur.execute("""INSERT INTO league_office_runs (season, week, stage, save_name, status, summary, edits)
+                       VALUES (%s, %s, 'REGULAR_WEEK', 'CAREER-TUNE-P5LOOPD', 'WRITTEN', '{"waiver_run": true}'::jsonb,
+                               %s::jsonb)""",
+                    (season, week, json.dumps({"release": [nonv_pgid]})))
+        try:
+            fa_api._connect = lambda: _NoCommitConn(conn)
+            fa_api.require_user_team = lambda team: None
+            client = TestClient(api.app)
+            r_h = client.post(f"/api/franchise/{abbr}/offers",
+                              json={"player_id": nonv_pid, "years": 1, "total_value": 1_200_000,
+                                    "bonus": 0, "guaranteed": 0})
+            assert r_h.status_code == 409, r_h.text
+            assert "on waivers until waivers clear" in r_h.json()["detail"]
+        finally:
+            fa_api._connect = orig_connect
+            fa_api.require_user_team = orig_req
+    finally:
+        conn.rollback()
         conn.close()

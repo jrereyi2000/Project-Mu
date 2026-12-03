@@ -50,9 +50,8 @@ MAX_OPEN = 6
 # the roster API reports and signings use; JR 2026-11-13, P8-16 F2), not the old 53: a franchise carrying 65 active
 # players made every net-incoming trade illegal ('roster: X 66 > 53').
 # The offseason ceiling is the same mod's other number: `Mu Base` installs M27-Pre80Cut65SalaryCapADD40Pr3yVer1-1
-# (pre-80, cut-65), so through the offseason stages before the cut-down a team may carry 80
-# (transactions_engine.OFFSEASON_ROSTER_LIMIT, JR D5, M-3307); from the cut-down on, stage 5, the in-season 65 binds
-# again (roster_max).
+# (pre-80, cut-65), so through the offseason and on draft day (including GM stage 5 at PRESEASON) a team may carry
+# 80 (transactions_engine.OFFSEASON_ROSTER_LIMIT, JR D5, M-3307 / M-3461); in season the 65 limit binds again (roster_max).
 ROSTER_MIN, ROSTER_MAX_IN_SEASON, ROSTER_MAX_OFFSEASON = 46, ROSTER_LIMIT, OFFSEASON_ROSTER_LIMIT
 TRADE_DEAD_MONEY = "cut_penalty"         # C4: the sending team takes a cap penalty (the PENALTY column)
 CAP_MARGIN, CAP_MARGIN_DERIVED = 1_000_000, 3_000_000
@@ -121,7 +120,7 @@ RUMOR_SHARE = 0.4
 OFFSEASON_WEEK = 24                      # league week of every offseason / draft-day proposal
 # The offseason window runs post-Super Bowl through the preseason over these stages; the draft stage weighs 3x.
 OFFSEASON_STAGES = ("post-Super Bowl", "re-signing", "free agency", "draft", "preseason")
-POST_CUTDOWN_GM_STAGE = len(OFFSEASON_STAGES)   # 5: LEAGUE_STAGE_GM_STAGE puts CUTDOWN and PRESEASON in it
+POST_CUTDOWN_GM_STAGE = len(OFFSEASON_STAGES)   # 5: LEAGUE_STAGE_GM_STAGE puts CUTDOWN and PRESEASON in it; kept for callers/tests
 DRAFT_STAGE = 4
 DRAFT_DAY_PICKS = 32                     # draft-day proposals: only while the GM agents make the Round 1 picks
 DRAFT_DAY_MAX_P = 0.5

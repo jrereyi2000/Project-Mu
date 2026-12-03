@@ -2558,3 +2558,71 @@ def test_the_progression_top_up_heals_a_never_tracked_player_on_real_postgres():
         state = ps.load_state(cur, pid_)
         assert state["application_season"] == 2026 and state["base_ratings"] == {"Speed": 85, "Awareness": 72}
         conn.rollback()
+
+
+def test_step_accepted_offers_refuses_unwaived_cuts_at_cutdown_and_in_season():
+    """LOW-H (M-3467): accepted JR offers for unwaived non-vested (or post-deadline) cuts are not signed and
+    are marked REFUSED at both CUTDOWN and REGULAR_WEEK, while pre-deadline vested cuts still sign."""
+    # 1) CUTDOWN
+    snap_cut = snapshot("PreSeason", "PreSeason", 3, year=SEASON + 1, players=[
+        player(1, 0, pos="QB", ovr=85),
+        player(901, 32, status="FreeAgent", pos="WR", ovr=75, years_pro=1),  # non-vested (acc=2)
+        player(902, 32, status="FreeAgent", pos="WR", ovr=70, years_pro=5),  # vested (acc=6)
+    ])
+    deps_cut = FakeDeps(snap_cut)
+    deps_cut.released = [901, 902]
+    deps_cut.offers = [
+        {"id": 101, "kind": "FREE_AGENT", "player_id": pid(901), "team_id": CHI, "years": 1,
+         "total_value": 1_000_000, "bonus": 0, "guaranteed": 0},
+        {"id": 102, "kind": "FREE_AGENT", "player_id": pid(902), "team_id": CHI, "years": 1,
+         "total_value": 1_500_000, "bonus": 0, "guaranteed": 0},
+    ]
+    p_cut = plan("CUTDOWN", snap_cut, deps_cut)
+    by_oid = {o["id"]: o for o in p_cut["db"]["offers"]}
+    assert by_oid[101]["status"] == "REFUSED"
+    assert "on waivers until week 1" in by_oid[101]["reason"]
+    assert 101 not in p_cut["summary"]["written_offer_ids"]
+    assert 102 in p_cut["summary"]["written_offer_ids"]
+    signed_cut = {s["pgid"] for s in (p_cut["edits"].get("sign") or []) if s["list"] == "Roster"}
+    assert 901 not in signed_cut and 902 in signed_cut
+
+    # 2) REGULAR_WEEK (week 5: non-vested refused, pre-deadline vested signed)
+    snap_w5 = snapshot("NFLSeason", "RegularSeason", 4, year=SEASON, players=[
+        player(1, 0, pos="QB", ovr=85),
+        player(901, 32, status="FreeAgent", pos="WR", ovr=75, years_pro=1),
+        player(902, 32, status="FreeAgent", pos="WR", ovr=70, years_pro=5),
+    ])
+    deps_w5 = FakeDeps(snap_w5)
+    deps_w5.released = [901, 902]
+    deps_w5.offers = [
+        {"id": 201, "kind": "FREE_AGENT", "player_id": pid(901), "team_id": CHI, "years": 1,
+         "total_value": 1_000_000, "bonus": 0, "guaranteed": 0},
+        {"id": 202, "kind": "FREE_AGENT", "player_id": pid(902), "team_id": CHI, "years": 1,
+         "total_value": 1_500_000, "bonus": 0, "guaranteed": 0},
+    ]
+    p_w5 = plan("REGULAR_WEEK", snap_w5, deps_w5)
+    by_oid_w5 = {o["id"]: o for o in p_w5["db"]["offers"]}
+    assert by_oid_w5[201]["status"] == "REFUSED"
+    assert "on waivers until waivers clear" in by_oid_w5[201]["reason"]
+    assert 201 not in p_w5["summary"]["written_offer_ids"]
+    assert 202 in p_w5["summary"]["written_offer_ids"]
+    signed_w5 = {s["pgid"] for s in (p_w5["edits"].get("sign") or []) if s["list"] == "Roster"}
+    assert 901 not in signed_w5 and 902 in signed_w5
+
+    # 3) REGULAR_WEEK post-deadline (week 11, released_week=10 -> vested cut also refused)
+    snap_w11 = snapshot("NFLSeason", "RegularSeason", 10, year=SEASON, players=[
+        player(1, 0, pos="QB", ovr=85),
+        player(902, 32, status="FreeAgent", pos="WR", ovr=70, years_pro=5),
+    ])
+    deps_w11 = FakeDeps(snap_w11)
+    deps_w11.released = [902]
+    deps_w11.released_weeks = lambda cur, s: {902: 10}
+    deps_w11.offers = [
+        {"id": 301, "kind": "FREE_AGENT", "player_id": pid(902), "team_id": CHI, "years": 1,
+         "total_value": 1_500_000, "bonus": 0, "guaranteed": 0},
+    ]
+    p_w11 = plan("REGULAR_WEEK", snap_w11, deps_w11)
+    by_oid_w11 = {o["id"]: o for o in p_w11["db"]["offers"]}
+    assert by_oid_w11[301]["status"] == "REFUSED"
+    assert "on waivers until waivers clear" in by_oid_w11[301]["reason"]
+    assert 301 not in p_w11["summary"]["written_offer_ids"]

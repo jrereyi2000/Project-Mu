@@ -1528,6 +1528,19 @@ def _released_weeks(deps, cur, season):
     return fn(cur, season) or {}
 
 
+def _unwaived_lock_reason(plan, g, unwaived, rel_weeks):
+    """Return the waiver-lock reason if `g` is an unwaived non-vested or post-deadline cut, else None."""
+    if g not in unwaived:
+        return None
+    snap_p = plan.players.get(g) or {}
+    acc = max(0, (snap_p.get("years_pro") or 0) + (plan.target - plan.season))
+    rel_wk = rel_weeks.get(g)
+    if acc < te.PS_VESTED_ACCRUED or (rel_wk is not None and int(rel_wk) > te.TRADE_DEADLINE_WEEK):
+        until = "week 1" if plan.stage in NEW_YEAR_STAGES else "waivers clear"
+        return f"{plan.name(g)} is on waivers until {until}"
+    return None
+
+
 def step_pending(plan, moves, unwaived_pgids=(), released_weeks=None):
     """JR's queued moves (priority 0). Each move's result goes to plan.db['pending'] after finalize."""
     unwaived = set(unwaived_pgids or ())
@@ -1554,14 +1567,10 @@ def step_pending(plan, moves, unwaived_pgids=(), released_weeks=None):
                 plan.release_player(g, PRIORITY_JR, "JR's release", tag, expect_team=team)
             elif k == "SIGN":
                 lst = p.get("list") or "Roster"
-                if g in unwaived:
-                    snap_p = plan.players.get(g) or {}
-                    acc = max(0, (snap_p.get("years_pro") or 0) + (plan.target - plan.season))
-                    rel_wk = rel_weeks.get(g)
-                    if acc < te.PS_VESTED_ACCRUED or (rel_wk is not None and int(rel_wk) > te.TRADE_DEADLINE_WEEK):
-                        until = "week 1" if plan.stage in NEW_YEAR_STAGES else "waivers clear"
-                        plan.note(tag, False, f"{plan.name(g)} is on waivers until {until}")
-                        continue
+                lock_reason = _unwaived_lock_reason(plan, g, unwaived, rel_weeks)
+                if lock_reason:
+                    plan.note(tag, False, lock_reason)
+                    continue
                 c = p.get("contract") or (offer_contract(p, plan.target) if p.get("years") else None)
                 plan.sign_player(g, team, lst, c, PRIORITY_JR, "JR's signing", tag)
             elif k == "TRADE":
@@ -1866,8 +1875,10 @@ def _planned_field_conflict(plan, pgid, fields):
     return None
 
 
-def step_accepted_offers(plan, offers):
+def step_accepted_offers(plan, offers, unwaived_pgids=(), released_weeks=None):
     """contract_offers JR's targets accepted (from_user)."""
+    unwaived = set(unwaived_pgids or ())
+    rel_weeks = released_weeks or {}
     for o in offers:
         tag = ("offer", o["id"])
         g, team = plan.pgid(o["player_id"]), plan.team_index.get(o["team_id"])
@@ -1876,6 +1887,11 @@ def step_accepted_offers(plan, offers):
             continue
         kind = o["kind"]
         if kind in ("FREE_AGENT", "UDFA"):
+            lock_reason = _unwaived_lock_reason(plan, g, unwaived, rel_weeks)
+            if lock_reason:
+                plan.note(tag, False, lock_reason)
+                plan.db["offers"].append({"tag": tag, "id": o["id"], "user": True, "refuse_on_block": True})
+                continue
             ok = plan.sign_player(g, team, "Roster", offer_contract(o, plan.target, "UDFA" if kind == "UDFA" else
                                   "STANDARD"), PRIORITY_OFFER, f"JR's accepted {kind.lower()} offer", tag)
         else:
@@ -3083,14 +3099,15 @@ def plan_stage(cur, snapshot, stage, seed, deps=None, wave=None, state=None, sou
         plan.warn("no league state from the save: team cap fields and spare contract rows unknown")
 
     # 1-2. JR, then this week's auto-approved CPU deals (they lose to JR's claims, beat the stage's)
+    def _unwaived_context():
+        unwaived = set(_released_last_run(deps, cur, season, stage, week)) - set(plan.waived_pgids)
+        rel_wks = _released_weeks(deps, cur, season) if unwaived else {}
+        return unwaived, rel_wks
+
     def _run_pending():
         moves = deps.pending_moves(cur)
         needs_lock = any(m.get("kind") == "SIGN" for m in (moves or []))
-        if needs_lock:
-            unwaived = set(_released_last_run(deps, cur, season, stage, week)) - set(plan.waived_pgids)
-            rel_wks = _released_weeks(deps, cur, season) if unwaived else {}
-        else:
-            unwaived, rel_wks = set(), {}
+        unwaived, rel_wks = _unwaived_context() if needs_lock else (set(), {})
         step_pending(plan, moves, unwaived_pgids=unwaived, released_weeks=rel_wks)
 
     plan.step("pending moves", _run_pending)
@@ -3123,7 +3140,13 @@ def plan_stage(cur, snapshot, stage, seed, deps=None, wave=None, state=None, sou
             if rec:
                 plan.add_records([rec["edit"]])
                 plan.db["mirror_setting"] = {"state": rec["state"], "season": season, "week": week}
-    plan.step("accepted offers", lambda: step_accepted_offers(plan, deps.accepted_offers(cur, season)))
+    def _run_accepted_offers():
+        offers = deps.accepted_offers(cur, season)
+        needs_lock = any(o.get("kind") in ("FREE_AGENT", "UDFA") for o in (offers or []))
+        unwaived, rel_wks = _unwaived_context() if needs_lock else (set(), {})
+        step_accepted_offers(plan, offers, unwaived_pgids=unwaived, released_weeks=rel_wks)
+
+    plan.step("accepted offers", _run_accepted_offers)
     # 3. drift
     stored = plan.step("stored contracts", deps.stored_contracts, cur, calendar) or {}
     drift = plan.step("drift check", deps.drift, snapshot, cur, calendar, week if stage in IN_SEASON else None) or {}
@@ -3238,6 +3261,9 @@ def plan_stage(cur, snapshot, stage, seed, deps=None, wave=None, state=None, sou
         if o.get("user"):
             if ok:
                 plan.db["written_offer_ids"].append(o["id"])
+            elif o.get("refuse_on_block"):
+                o["status"] = "REFUSED"
+                o["reason"] = reason
             else:
                 o["skip"] = True                   # JR's offer is already ACCEPTED; leave it if refused
         elif not ok:
