@@ -228,8 +228,9 @@ def test_the_offseason_limit_is_80_and_the_season_limit_is_65():
     through the offseason stages before the cut-down and 65 from the cut-down on. ROSTER_LIMIT stays the in-season
     number."""
     assert te.ROSTER_LIMIT == 65 and te.OFFSEASON_ROSTER_LIMIT == 80
-    for stage in ("OFFSEASON_START", "RESIGN", "FREE_AGENCY", "DRAFT", "UDFA", "PRESEASON"):
+    for stage in ("OFFSEASON_START", "RESIGN", "FREE_AGENCY", "COMBINE", "PRO_DAY", "DRAFT", "UDFA", "PRESEASON"):
         assert te.roster_limit(stage) == te.OFFSEASON_ROSTER_LIMIT
+        assert te.target_season(2027, stage=stage) == 2028
     for stage in (None, "CUTDOWN"):
         assert te.roster_limit(stage) == te.ROSTER_LIMIT       # a caller with no stage keeps 65
 

@@ -71,10 +71,12 @@ PS_VESTED_ACCRUED = ce.CBA["RFA_ACCRUED"] + 1  # 4+ accrued seasons: vested vete
 OFFSEASON_START_WEEK = ce.OFFSEASON_STAGE_WEEKS["OFFSEASON_START"]
 RESIGN_WEEK = ce.OFFSEASON_STAGE_WEEKS["RESIGN"]
 CUTDOWN_WEEK = ce.OFFSEASON_STAGE_WEEKS["CUTDOWN"]
-OFFSEASON_STAGES = set(ce.OFFSEASON_STAGE_WEEKS)
-# The stages where the game's 80 binds: the offseason before the cut-down (including PRESEASON, since PRESEASON no
-# longer trims to 65: M-3456/M-3461). OFFSEASON_STAGES also holds CUTDOWN, where the roster is cut to 65.
+OFFSEASON_STAGES = set(ce.OFFSEASON_STAGE_WEEKS) | {"COMBINE", "PRO_DAY"}
+# The stages where the game's 80 binds: the offseason before the cut-down (including COMBINE, PRO_DAY, and
+# PRESEASON, since PRESEASON no longer trims to 65: M-3456/M-3461). OFFSEASON_STAGES also holds CUTDOWN, where the
+# roster is cut to 65. NEW_YEAR_STAGES are the stops whose loader writes player_seasons for calendar_year = season + 1.
 PRE_CUTDOWN_STAGES = frozenset(OFFSEASON_STAGES - {"CUTDOWN"})
+NEW_YEAR_STAGES = frozenset({"PRESEASON", "CUTDOWN"})
 
 # asking price
 ASK_AGE_PIVOT, ASK_AGE_STEP, ASK_AGE_FLOOR = 29, 0.06, 0.6

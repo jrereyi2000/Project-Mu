@@ -557,6 +557,8 @@ class PreviewMathTest(unittest.TestCase):
 
         cur = CycleCur((SEASON, 32, "PRESEASON"))
         self.assertEqual(fa._active_cycle(cur, SEASON, 17), (SEASON, "PRESEASON", 32, SEASON + 1))
+        for st, wk in (("FREE_AGENCY", 26), ("COMBINE", 27), ("PRO_DAY", 28)):
+            self.assertEqual(fa._active_cycle(CycleCur((SEASON, wk, st)), SEASON, 17), (SEASON, st, wk, SEASON))
         # Stale prior-season CUTDOWN when league_state is in-season SEASON does NOT override (LOW-D)
         cur_old = CycleCur((SEASON - 1, 31, "CUTDOWN"))
         self.assertEqual(fa._active_cycle(cur_old, SEASON, 17), (SEASON, "REGULAR_WEEK", 17, SEASON))

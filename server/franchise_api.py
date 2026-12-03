@@ -495,16 +495,19 @@ def free_agent(cur, season: int, player_id: int) -> Optional[dict]:
 def _active_cycle(cur, season: int, week: int) -> tuple:
     """Return (cycle_season, cycle_stage, cycle_week, player_season) for waivers, limits, and SIGN preview.
     Offseason/preseason saves leave league_state at the prior season's last in-season week while
-    league_office_runs already holds WRITTEN offseason runs for `season` (LOW-F, LOW-G2)."""
+    league_office_runs already holds WRITTEN offseason runs for `season` (LOW-F, LOW-G2, MED-1).
+    player_season is season + 1 only in NEW_YEAR_STAGES (PRESEASON, CUTDOWN)."""
     stage = stage_for(week)
-    T = league_year(season, week)
     if week < te.OFFSEASON_START_WEEK and _regclass(cur, "league_office_runs"):
         cur.execute("""SELECT season, week, stage FROM league_office_runs
                        WHERE status = 'WRITTEN' ORDER BY id DESC LIMIT 1""")
         row = cur.fetchone()
         if row and row[0] == season and row[2] in te.OFFSEASON_STAGES:
-            return int(row[0]), row[2], int(row[1]), int(row[0]) + 1
-    return season, stage, week, T
+            c_season, c_stage, c_week = int(row[0]), row[2], int(row[1])
+            p_season = c_season + 1 if c_stage in te.NEW_YEAR_STAGES else c_season
+            return c_season, c_stage, c_week, p_season
+    p_season = season + 1 if stage in te.NEW_YEAR_STAGES else season
+    return season, stage, week, p_season
 
 
 def unwaived_pgids(cur, season: int, week: int) -> set:
@@ -1070,11 +1073,11 @@ def _staff(cur, ctx: dict) -> dict:
 
 
 def _preview(cur, ctx: dict, body: MoveIn) -> dict:
-    _, c_stage, c_week, c_T = _active_cycle(cur, ctx["season"], ctx["week"])
+    c_season, c_stage, c_week, fa_season = _active_cycle(cur, ctx["season"], ctx["week"])
     week, T = ctx["week"], ctx["T"]
     if body.kind == "SIGN":
-        fa_season = c_T if c_T != ctx["T"] else ctx["season"]
-        week, T = c_week, c_T
+        week = c_week
+        T = te.target_season(c_season, c_week, stage=c_stage)
         p = free_agent(cur, fa_season, body.payload.player_id)
         if p is None:
             raise HTTPException(404, f"player {body.payload.player_id} has no season row")
@@ -1446,8 +1449,8 @@ def make_offer(abbr: str, body: OfferIn):
     with _connect() as conn, conn.cursor() as cur:
         ctx = _context(cur, abbr)
         require_user_team(ctx["team"])
-        _, c_stage, _, c_T = _active_cycle(cur, ctx["season"], ctx["week"])
-        fa_season = c_T if c_T != ctx["T"] else ctx["season"]
+        c_season, c_stage, c_week, fa_season = _active_cycle(cur, ctx["season"], ctx["week"])
+        c_T = te.target_season(c_season, c_week, stage=c_stage)
         p = free_agent(cur, fa_season, body.player_id) or (
             free_agent(cur, ctx["season"], body.player_id) if fa_season != ctx["season"] else None
         )
