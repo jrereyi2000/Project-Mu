@@ -93,9 +93,16 @@ The auditor runs on JR's Claude plan. The DeepSeek builders don't, so they keep 
 
 When a builder posts a fix NOTICE:
 1. Pin a worktree at its sha.
-2. Rerun your repro and the same check tool the builder ran.
+2. Rerun your repro and the checks required for the batch's scope (see **Scoped vs. full rechecks** below).
 3. Check the new test fails on the parent commit.
 4. Reply with an `ANSWER` giving each item as **CLOSED** (with the evidence), **PARTIAL** or **OPEN** (what's still wrong, at `file:line`). A PARTIAL or OPEN item gets the same full fix brief as a new finding (§4.5), updated for what the fix changed.
+
+**Scoped vs. full rechecks (JR, 2026-12-03):**
+- **Scoped recheck (default for minor/follow-up fixes):** when a batch only fixes `LOW`/`NIT` items or localized API/inbox/query/spec/test changes (and does **not** alter core pipeline, save-write, or engine resolution logic), run **only** the repro/probe for each open finding, the targeted offline/real-PG tests for the changed paths, and the parent-failure check on the new tests. Skip `tools.offseason_check`, the full real-PG integration suite (e.g. all 29 `test_free_agency_resolution.py` cases), and full chain byte-identity regressions.
+- **Full integration recheck (when required):** run the full suite (`tools.offseason_check`, full real-PG suite, chain comparisons) **only when**:
+  1. A commit changes core pipeline, save-write, or engine resolution logic (`step_pending`, `step_waivers`, `step_cutdown`, `step_free_agency`, `staff_contracts`, `save_reader`), **or**
+  2. It is the **10th** commit since the last full integration recheck, **or**
+  3. JR or the orchestrator explicitly requests a full recheck.
 
 When everything in a line of work is closed, say so plainly in one message, as M-0234 did.
 
