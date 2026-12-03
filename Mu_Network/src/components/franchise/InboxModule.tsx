@@ -26,7 +26,7 @@ import { NO_USER_TEAM, SharedStyles, StateNote, franchiseFetch, useFranchiseData
 
 const KIND_LABEL: Record<string, string> = {
   GM_TALK: "Trade talks", CONTRACT: "Contract", ROLE_TALK: "Role", VISION: "Team vision", REPORTER: "Interview",
-  PRESS: "Press", PROSPECT: "Prospect", SCOUT: "Scout", OWNER: "Owner",
+  PRESS: "Press", PROSPECT: "Prospect", SCOUT: "Scout", OWNER: "Owner", LEAGUE_OFFICE: "League office",
 };
 const ROLE_LABEL: Record<string, string> = {
   GM: "General Manager", COACH: "Head Coach", PLAYER: "Player", WRITER: "Beat writer",

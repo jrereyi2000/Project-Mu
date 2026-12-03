@@ -13,8 +13,8 @@ plan_* function over plain dicts, and returns move dicts that pipeline/league_of
 league year the move counts against. cpu_offers returns offer dicts (run_wave's shape) instead and stores them in
 contract_offers; waivers stores every claim in waiver_claims.
 
-League year. `season` is league_state's season. Offseason work (weeks 24+, the stages of
-contracts_engine.OFFSEASON_STAGE_WEEKS) counts against the next league year, T = season + 1; in-season work against
+League year. `season` is league_state's season. Offseason work (weeks 24+, the stages of `OFFSEASON_STAGES` /
+`contracts_engine.OFFSEASON_STAGE_WEEKS`, including `COMBINE` and `PRO_DAY`) counts against the next league year, T = season + 1; in-season work against
 T = season. The DB keeps contracts by scan season with cap hits per calendar year, so a contract's year index at T is
 T - its first season, and a contract that ends in `season` is expiring at the offseason stages.
 

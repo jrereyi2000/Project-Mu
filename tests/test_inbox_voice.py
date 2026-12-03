@@ -477,7 +477,7 @@ def test_the_filler_ending_ban_reaches_the_inbox_voice(cur):
 # Batch C HIGH-1 (audit-h M-1955): the inbox voice carries D24's ending-filler ban alone. `gm_writer.STYLE_BANNED`
 # also bans the analyst words the GM's own line may not use, but those are routine vocabulary for a counterpart, so
 # importing the whole pattern rejected ordinary sentences in every one of the nine kinds.
-NINE_KINDS = ("CONTRACT", "GM_TALK", "OWNER", "PRESS", "PROSPECT", "REPORTER", "ROLE_TALK", "SCOUT", "VISION")
+NINE_KINDS = ("CONTRACT", "GM_TALK", "LEAGUE_OFFICE", "OWNER", "PRESS", "PROSPECT", "REPORTER", "ROLE_TALK", "SCOUT", "VISION")
 DOMAIN_SENTENCES = (
     "We can work through the process if the framework is fair.",
     "There is leverage and efficiency in this, and the market efficiency is real.",

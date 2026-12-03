@@ -1178,6 +1178,8 @@ def test_p5loopd_w17_written_reingest_to_w18_waiver_claims(tmp_path):
 
         def rollback(self):
             pass
+        def close(self):
+            pass
 
         def __getattr__(self, name):
             return getattr(self._real, name)
@@ -1467,6 +1469,8 @@ def test_p5loopd_preseason_cutdown_week1_waivers_before_ps_chain(tmp_path):
 
         def rollback(self):
             pass
+        def close(self):
+            pass
 
         def __getattr__(self, name):
             return getattr(self._real, name)
@@ -1698,6 +1702,8 @@ def test_p5loopd_nit_t1_regular_week_17_ignores_stale_2027_cuts(tmp_path):
             pass
         def rollback(self):
             pass
+        def close(self):
+            pass
         def __enter__(self):
             return self
         def __exit__(self, *a):
@@ -1863,6 +1869,8 @@ def test_p5loopd_low_e_and_low_f_preseason_cutdown_week2_and_api(tmp_path):
         def commit(self):
             pass
         def rollback(self):
+            pass
+        def close(self):
             pass
         def __enter__(self):
             return self
@@ -2063,6 +2071,8 @@ def test_p5loopd_low_g2_and_in_season_low_h_api():
             pass
         def rollback(self):
             pass
+        def close(self):
+            pass
         def __enter__(self):
             return self
         def __exit__(self, *a):
@@ -2152,6 +2162,8 @@ def test_p5loopd_med1_low_g3_and_refused_offer_inbox_notice():
             pass
         def rollback(self):
             pass
+        def close(self):
+            pass
         def __enter__(self):
             return self
         def __exit__(self, *a):
@@ -2215,22 +2227,35 @@ def test_p5loopd_med1_low_g3_and_refused_offer_inbox_notice():
                                         "bonus": 1_000_000, "guaranteed": 1_000_000})
                 assert off.status_code == 200, (st, off.text)
 
-            # 3) MED-1 at CUTDOWN: uses season+1 rows when they exist
+            # 3) MED-1 at CUTDOWN: uses season+1 rows when they exist (team_id=tid in season+1 overrides season's NULL)
             cur.execute("""INSERT INTO player_seasons (player_id, season, team_id, overall_rating, years_of_experience)
                            VALUES (%s, %s, NULL, 72, 1)
                            ON CONFLICT (player_id, season) DO NOTHING""", (ps_fa_pid, season + 1))
+            cut_pid = cur.execute("""
+                SELECT ps.player_id FROM player_seasons ps
+                WHERE ps.season = %s AND ps.team_id IS NULL AND ps.player_id <> %s
+                  AND COALESCE(ps.years_of_experience, 0) <= 2
+                LIMIT 1
+            """, (season, ps_fa_pid)).fetchone()[0]
+            cur.execute("""INSERT INTO player_seasons (player_id, season, team_id, overall_rating, years_of_experience)
+                           VALUES (%s, %s, %s, 70, 1)
+                           ON CONFLICT (player_id, season) DO NOTHING""", (cut_pid, season + 1, tid))
             cur.execute("""INSERT INTO league_office_runs (season, week, stage, save_name, status, summary, edits)
                            VALUES (%s, 31, 'CUTDOWN', 'CAREER-TUNE-P5LOOPD', 'WRITTEN', '{}'::jsonb, '{}'::jsonb)""",
                         (season,))
             pv_cut = client.post(f"/api/franchise/{abbr}/moves/preview",
                                  json={"kind": "SIGN", "payload": {"player_id": ps_fa_pid, "list": "PracticeSquad"}})
             assert pv_cut.status_code == 200, pv_cut.text
+            pv_s1 = client.post(f"/api/franchise/{abbr}/moves/preview",
+                                json={"kind": "SIGN", "payload": {"player_id": cut_pid, "list": "PracticeSquad"}})
+            assert pv_s1.status_code == 200 and pv_s1.json()["legal"] is False, pv_s1.text
+            assert "free agent" in " ".join(pv_s1.json()["reasons"]).lower()
         finally:
             fa_api._connect = orig_connect
             fa_api.require_user_team = orig_req
             fa_api.roster_players = orig_roster
 
-        # 4) JR REFUSED offer inbox notice via record_written
+        # 4) JR REFUSED offer inbox notice via record_written + inbox_api (LOW-1)
         oid = cur.execute("""INSERT INTO contract_offers
                              (season, stage, wave, kind, player_id, team_id, from_user, years,
                               total_value, bonus, guaranteed, utility, status, seed, week)
@@ -2254,13 +2279,120 @@ def test_p5loopd_med1_low_g3_and_refused_offer_inbox_notice():
         lo.record_written(cur, plan, rid)
         lo.record_written(cur, plan, rid)
         threads = cur.execute("""SELECT id, status, unread, subject FROM inbox_threads
-                                 WHERE team_id = %s AND kind = 'CONTRACT' AND source_ref = %s""",
+                                 WHERE team_id = %s AND kind = 'LEAGUE_OFFICE' AND source_ref = %s""",
                               (tid, f"offer_refused:{oid}")).fetchall()
         assert len(threads) == 1
         t_id, t_status, t_unread, t_subject = threads[0]
-        assert t_status == "CLOSED" and t_unread is True and "Test Player" in t_subject
+        assert t_status == "WAITING_JR" and t_unread is True and "Test Player" in t_subject
         msgs = cur.execute("SELECT body FROM inbox_messages WHERE thread_id = %s", (t_id,)).fetchall()
         assert len(msgs) == 1 and "waivers clear" in msgs[0][0]
+
+        from engines.inbox import actors as inbox_actors
+        from server import inbox_api
+        orig_inb_connect = inbox_api._connect
+        orig_inb_users = inbox_actors.user_teams
+        try:
+            inbox_api._connect = lambda: _NoCommitConn(conn)
+            inbox_actors.user_teams = lambda: [abbr]
+            client = TestClient(api.app)
+
+            # Without a controlled persona, the inbox stays empty
+            cur.execute("UPDATE controlled_personas SET active = FALSE WHERE team_id = %s", (tid,))
+            empty_res = client.get(f"/api/franchise/{abbr}/inbox?status=OPEN")
+            assert empty_res.status_code == 200 and empty_res.json()["threads"] == []
+
+            # With a controlled GM, status=OPEN lists the LEAGUE_OFFICE notice
+            gm_row = inbox_actors.current_gm(cur, tid)
+            assert gm_row is not None
+            inbox_actors.take_control(cur, abbr, "GM", str(gm_row["id"]))
+            open_res = client.get(f"/api/franchise/{abbr}/inbox?status=OPEN")
+            assert open_res.status_code == 200, open_res.text
+            found = [t for t in open_res.json()["threads"] if t["id"] == t_id]
+            assert len(found) == 1 and found[0]["kind"] == "LEAGUE_OFFICE"
+
+            # Unknown option -> 400 (never 500); ACKNOWLEDGE -> 200 and closes; second reply -> 409
+            bad_rep = client.post(f"/api/franchise/{abbr}/inbox/{t_id}/reply", json={"option_id": "BAD"})
+            assert bad_rep.status_code == 400
+            ack_rep = client.post(f"/api/franchise/{abbr}/inbox/{t_id}/reply", json={"option_id": "ACKNOWLEDGE"})
+            assert ack_rep.status_code == 200 and ack_rep.json()["thread"]["status"] == "CLOSED"
+            closed_rep = client.post(f"/api/franchise/{abbr}/inbox/{t_id}/reply", json={"option_id": "ACKNOWLEDGE"})
+            assert closed_rep.status_code == 409
+        finally:
+            inbox_api._connect = orig_inb_connect
+            inbox_actors.user_teams = orig_inb_users
+    finally:
+        conn.rollback()
+        conn.close()
+
+
+@pytest.mark.skipif(not scratch_dsn(), reason=f"set {DSN_ENV} to a mu_scratch_* copy of madden_tune_p5loopd")
+def test_p5loopd_refused_offer_notice_fallback_name_and_savepoint_isolation(monkeypatch, caplog):
+    """LOW-2 on real Postgres: missing offer name/ids falls back to players.player_name, and a failing notice
+    never fails record_written or leaves the run non-WRITTEN."""
+    import psycopg
+    from engines.inbox import store as inbox_store
+
+    conn = psycopg.connect(scratch_dsn())
+    try:
+        cur = conn.cursor()
+        season, week = cur.execute("SELECT current_season, current_week FROM league_state WHERE id = 1").fetchone()
+        tid = cur.execute("SELECT id FROM teams ORDER BY id LIMIT 1").fetchone()[0]
+        pid, db_name = cur.execute("""
+            SELECT p.id, p.player_name FROM players p
+            JOIN player_seasons ps ON ps.player_id = p.id AND ps.season = %s
+            WHERE p.player_name IS NOT NULL AND p.player_name <> ''
+            LIMIT 1
+        """, (season,)).fetchone()
+        oid1 = cur.execute("""INSERT INTO contract_offers
+                              (season, stage, wave, kind, player_id, team_id, from_user, years,
+                               total_value, bonus, guaranteed, utility, status, seed, week)
+                              VALUES (%s, 'REGULAR_WEEK', 1, 'FREE_AGENT', %s, %s, true, 1,
+                                      1200000, 0, 0, 1.0, 'ACCEPTED', 'test-seed-l2', %s)
+                              RETURNING id""", (season, pid, tid, week)).fetchone()[0]
+        rid1 = cur.execute("""INSERT INTO league_office_runs (season, week, stage, save_name, status, summary, edits)
+                              VALUES (%s, %s, 'REGULAR_WEEK', 'CAREER-TUNE-P5LOOPD', 'WRITTEN', '{}'::jsonb, '{}'::jsonb)
+                              RETURNING id""", (season, week)).fetchone()[0]
+        plan1 = {
+            "season": season, "calendar_year": season, "week": week, "stage": "REGULAR_WEEK",
+            "edits": {}, "pid_by_pgid": {}, "team_ids": {},
+            "db": {
+                "pending": [], "charts": [], "injuries": [], "retirements": [],
+                "engine_trades": [], "written_offer_ids": [], "resolved_offer_players": [],
+                "offers": [{"id": oid1, "user": True, "status": "REFUSED",
+                            "reason": "on waivers until waivers clear"}],
+            },
+        }
+        lo.record_written(cur, plan1, rid1)
+        row = cur.execute("""SELECT subject FROM inbox_threads
+                             WHERE team_id = %s AND kind = 'LEAGUE_OFFICE' AND source_ref = %s""",
+                          (tid, f"offer_refused:{oid1}")).fetchone()
+        assert row is not None and db_name in row[0]
+
+        # Now make store.create_thread raise: record_written still completes and leaves the run WRITTEN.
+        oid2 = cur.execute("""INSERT INTO contract_offers
+                              (season, stage, wave, kind, player_id, team_id, from_user, years,
+                               total_value, bonus, guaranteed, utility, status, seed, week)
+                              VALUES (%s, 'REGULAR_WEEK', 1, 'FREE_AGENT', %s, %s, true, 1,
+                                      1200000, 0, 0, 1.0, 'ACCEPTED', 'test-seed-l2b', %s)
+                              RETURNING id""", (season, pid, tid, week)).fetchone()[0]
+        rid2 = cur.execute("""INSERT INTO league_office_runs (season, week, stage, save_name, status, summary, edits)
+                              VALUES (%s, %s, 'REGULAR_WEEK', 'CAREER-TUNE-P5LOOPD', 'WRITTEN', '{}'::jsonb, '{}'::jsonb)
+                              RETURNING id""", (season, week)).fetchone()[0]
+        monkeypatch.setattr(inbox_store, "create_thread", lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("boom")))
+        plan2 = {
+            "season": season, "calendar_year": season, "week": week, "stage": "REGULAR_WEEK",
+            "edits": {}, "pid_by_pgid": {}, "team_ids": {},
+            "db": {
+                "pending": [], "charts": [], "injuries": [], "retirements": [],
+                "engine_trades": [], "written_offer_ids": [], "resolved_offer_players": [],
+                "offers": [{"id": oid2, "user": True, "status": "REFUSED",
+                            "team_id": tid, "player_id": pid, "player_name": db_name}],
+            },
+        }
+        lo.record_written(cur, plan2, rid2)
+        status = cur.execute("SELECT status FROM league_office_runs WHERE id = %s", (rid2,)).fetchone()[0]
+        assert status == "WRITTEN"
+        assert any("refused offer notice skipped" in r.message for r in caplog.records)
     finally:
         conn.rollback()
         conn.close()

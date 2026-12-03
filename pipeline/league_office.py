@@ -369,8 +369,8 @@ def league_week(snapshot, stage):
 
 
 def target_season(season, stage, week):
-    """The league year a move counts against (transactions_engine.target_season by week, so COMBINE and PRO_DAY,
-    which the engine's stage list lacks, count against the next league year too)."""
+    """The league year a move counts against (delegates to transactions_engine.target_season by week; COMBINE and
+    PRO_DAY are also in transactions_engine.OFFSEASON_STAGES)."""
     return te.target_season(season, week=week)
 
 
@@ -3453,58 +3453,69 @@ def record_staff_presentation_ids(cur, staff):
 
 
 def _emit_refused_offer_notices(cur, plan, offers):
-    """Emit one read-only inbox notice per JR accepted offer marked REFUSED by step_accepted_offers."""
+    """Emit one inbox notice per JR accepted offer marked REFUSED by step_accepted_offers. A notice that fails
+    never fails a save already written."""
     refused = [o for o in offers if o.get("user") and o.get("status") == "REFUSED"]
     if not refused:
         return
     from engines.inbox import actors, store
+    from engines.inbox.kinds import league_office as league_office_kind
     if not store.installed(cur):
         return
-    season, week, stage = plan["season"], plan["week"], plan.get("stage")
-    offseason_stage = stage if stage not in IN_SEASON else None
-    for o in refused:
-        tid, pid, pname = o.get("team_id"), o.get("player_id"), o.get("player_name")
-        if tid is None or pid is None:
-            cur.execute("SELECT team_id, player_id FROM contract_offers WHERE id = %s", (o["id"],))
-            row = cur.fetchone()
-            if not row:
-                continue
-            tid, pid = row[0], row[1]
-        if not pname:
-            cur.execute("SELECT name FROM players WHERE id = %s", (pid,))
-            prow = cur.fetchone()
-            pname = prow[0] if prow else f"Player {pid}"
-        cur.execute("SELECT abbreviation FROM teams WHERE id = %s", (tid,))
-        trow = cur.fetchone()
-        abbr = trow[0] if trow else None
-        actor = actors.actor_for(cur, abbr, "GM") if abbr else None
-        reason = o.get("reason") or "the signing was refused"
-        thread_id = store.create_thread(cur, {
-            "team_id": tid,
-            "kind": "CONTRACT",
-            "actor_role": actor.role if actor is not None else "TEAM",
-            "actor_id": str(actor.persona_id) if actor is not None else "TEAM",
-            "counterpart_type": "system",
-            "counterpart_id": "league_office",
-            "counterpart_name": "League Office",
-            "subject": f"Offer refused: {pname}"[:255],
-            "status": "CLOSED",
-            "started_by": "SYSTEM",
-            "source_ref": f"offer_refused:{o['id']}",
-            "link_table": "contract_offers",
-            "link_id": o["id"],
-            "state": {"offer_id": o["id"], "player_id": pid, "reason": reason},
-            "season": season,
-            "week": week,
-            "offseason_stage": offseason_stage,
-        }, enforce_cap=False)
-        if thread_id is not None:
-            body = f"Your accepted offer to {pname} could not be signed: {reason}. You can re-offer once waivers clear."
-            store.add_message(
-                cur, thread_id, "SYSTEM", body, "TEMPLATE",
-                facts={"offer_id": o["id"], "player_id": pid, "player": pname, "reason": reason},
-                at={"season": season, "week": week, "offseason_stage": offseason_stage},
-            )
+    cur.execute("SAVEPOINT refused_offer_notices")
+    try:
+        season, week, stage = plan["season"], plan["week"], plan.get("stage")
+        offseason_stage = stage if stage not in IN_SEASON else None
+        for o in refused:
+            tid, pid, pname = o.get("team_id"), o.get("player_id"), o.get("player_name")
+            if tid is None or pid is None:
+                cur.execute("SELECT team_id, player_id FROM contract_offers WHERE id = %s", (o["id"],))
+                row = cur.fetchone()
+                if not row:
+                    continue
+                tid, pid = row[0], row[1]
+            if not pname:
+                cur.execute("SELECT player_name FROM players WHERE id = %s", (pid,))
+                prow = cur.fetchone()
+                pname = prow[0] if prow and prow[0] else f"Player {pid}"
+            cur.execute("SELECT abbreviation FROM teams WHERE id = %s", (tid,))
+            trow = cur.fetchone()
+            abbr = trow[0] if trow else None
+            actor = actors.actor_for(cur, abbr, "GM") if abbr else None
+            reason = o.get("reason") or "the signing was refused"
+            thread_id = store.create_thread(cur, {
+                "team_id": tid,
+                "kind": league_office_kind.KIND,
+                "actor_role": actor.role if actor is not None else "TEAM",
+                "actor_id": str(actor.persona_id) if actor is not None else "TEAM",
+                "counterpart_type": league_office_kind.COUNTERPART_TYPE,
+                "counterpart_id": league_office_kind.COUNTERPART_ID,
+                "counterpart_name": league_office_kind.COUNTERPART_NAME,
+                "subject": f"Offer refused: {pname}"[:255],
+                "status": "OPEN",
+                "started_by": "SYSTEM",
+                "source_ref": f"offer_refused:{o['id']}",
+                "link_table": "contract_offers",
+                "link_id": o["id"],
+                "state": {"offer_id": o["id"], "player_id": pid, "reason": reason},
+                "season": season,
+                "week": week,
+                "offseason_stage": offseason_stage,
+            }, enforce_cap=False)
+            if thread_id is not None:
+                facts = {"offer_id": o["id"], "player_id": pid, "player": pname, "reason": reason}
+                body = league_office_kind.template("OFFER_REFUSED", facts)
+                store.add_message(
+                    cur, thread_id, "SYSTEM", body, "TEMPLATE",
+                    options=[dict(league_office_kind.ACKNOWLEDGE)],
+                    facts=facts,
+                    at={"season": season, "week": week, "offseason_stage": offseason_stage},
+                )
+        cur.execute("RELEASE SAVEPOINT refused_offer_notices")
+    except Exception as e:      # noqa: BLE001 - a notice never fails a save already written
+        cur.execute("ROLLBACK TO SAVEPOINT refused_offer_notices")
+        cur.execute("RELEASE SAVEPOINT refused_offer_notices")
+        log.warning("refused offer notice skipped: %s", e)
 
 
 def notify_staff_written(plan):

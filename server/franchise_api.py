@@ -1078,7 +1078,9 @@ def _preview(cur, ctx: dict, body: MoveIn) -> dict:
     if body.kind == "SIGN":
         week = c_week
         T = te.target_season(c_season, c_week, stage=c_stage)
-        p = free_agent(cur, fa_season, body.payload.player_id)
+        p = free_agent(cur, fa_season, body.payload.player_id) or (
+            free_agent(cur, ctx["season"], body.payload.player_id) if fa_season != ctx["season"] else None
+        )
         if p is None:
             raise HTTPException(404, f"player {body.payload.player_id} has no season row")
         pgid = player_pgid(cur, p["player_id"])
