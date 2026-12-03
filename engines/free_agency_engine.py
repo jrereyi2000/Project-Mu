@@ -82,7 +82,7 @@ import hashlib
 
 from engines.contracts_engine import minimum_salary
 from engines.report_card_engine import CATEGORIES, FACILITY_WEIGHTS, GRADE_SCORES, GRADES, score_to_grade
-from engines.trade_value import worth
+from engines.trade_value import MINIMUM_ONLY_GROUPS, worth
 
 W_DEFAULT = {"money": 0.45, "role": 0.25, "team": 0.20, "scheme": 0.10}
 
@@ -448,9 +448,12 @@ def accept_bar(player, in_season):
 
 def _counter_candidates(offer, player):
     """(raise step, candidate offer) for every COUNTER_STEP step up to COUNTER_MAX_RAISE, at his ideal term and
-    guarantee share (veterans keep a longer offered term)."""
-    vet = (player.get("age") or 27) >= VET_AGE
-    years = max(offer.get("years") or 1, ideal_years(player.get("age"))) if vet else ideal_years(player.get("age"))
+    guarantee share (veterans keep a longer offered term; minimum-only specialist groups stay capped at 1-2 years)."""
+    age = player.get("age") or 27
+    vet = age >= VET_AGE
+    years = max(offer.get("years") or 1, ideal_years(age)) if vet else ideal_years(age)
+    if player.get("group") in MINIMUM_ONLY_GROUPS:
+        years = 1 if age >= 35 else min(2, years)
     share = max(_guar_share(offer), GUAR_TARGET_VET if vet else GUAR_TARGET)
     bonus_share = (offer.get("bonus") or 0) / max(1, offer.get("total_value") or 1)
     base_aav = max(_aav(offer), 1.0)

@@ -1170,8 +1170,9 @@ class Deps:
     def signings_from_decisions(self, decisions, offers):
         return te.signings_from_decisions(decisions, offers)
 
-    def market_needs(self, cur, season, target, week=None):
-        return te.market_needs(te.fetch_league(cur, season, target, week=week))
+    def market_needs(self, cur, season, target, week=None, *, limit=None, active_only=None):
+        return te.market_needs(te.fetch_league(cur, season, target, week=week),
+                               limit=limit, active_only=active_only)
 
     def udfa_market(self, prospects, needs, seed):
         from engines import free_agency_engine as fae
@@ -1292,8 +1293,8 @@ class Deps:
         - `NEW_YEAR_STAGES` (`PRESEASON` / `CUTDOWN` of `season`): top WRITTEN run must be in `NEW_YEAR_STAGES`
           for the same `season`; walks only `NEW_YEAR_STAGES` of `season`.
         - `IN_SEASON` (`REGULAR_WEEK` / `PLAYOFF_WEEK` of `season`): top WRITTEN run must be `IN_SEASON` of
-          `season`, or (at `week == 1`) `NEW_YEAR_STAGES` of `season - 1`; walks `IN_SEASON` of `season` plus
-          `NEW_YEAR_STAGES` of `season - 1`.
+          `season`, or (at `REGULAR_WEEK` with `week <= 2`) `NEW_YEAR_STAGES` of `season - 1`; walks `IN_SEASON`
+          of `season` plus `NEW_YEAR_STAGES` of `season - 1`.
         - Other stages (offseason `OFFSEASON_START..UDFA`) or cross-season gaps return `[]`.
         When called without `season` and `stage` (standalone probe/tests), uses the newest WRITTEN run's cycle."""
         cur.execute("""SELECT id, season, week, stage, edits, summary
@@ -1312,7 +1313,11 @@ class Deps:
             return []
         if cur_stage in IN_SEASON:
             top_ok = (top_stage in IN_SEASON and top_season == cur_season) or (
-                cur_week == 1 and top_stage in NEW_YEAR_STAGES and top_season == cur_season - 1
+                cur_stage == REGULAR_WEEK
+                and cur_week is not None
+                and int(cur_week) <= 2
+                and top_stage in NEW_YEAR_STAGES
+                and top_season == cur_season - 1
             )
         else:
             top_ok = top_stage in NEW_YEAR_STAGES and top_season == cur_season
@@ -1549,7 +1554,7 @@ def step_pending(plan, moves, unwaived_pgids=(), released_weeks=None):
                 plan.release_player(g, PRIORITY_JR, "JR's release", tag, expect_team=team)
             elif k == "SIGN":
                 lst = p.get("list") or "Roster"
-                if lst == "PracticeSquad" and g in unwaived:
+                if g in unwaived:
                     snap_p = plan.players.get(g) or {}
                     acc = max(0, (snap_p.get("years_pro") or 0) + (plan.target - plan.season))
                     rel_wk = rel_weeks.get(g)
@@ -2774,7 +2779,11 @@ def step_udfa(plan, deps, cur, seed):
                           "ovr": p.get("overall"), "age": p.get("age"), "pos": ls.position(p.get("position"))})
     if not prospects:
         return
-    needs = deps.market_needs(cur, plan.season, plan.target)
+    mn_params = inspect.signature(deps.market_needs).parameters
+    if "limit" in mn_params or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in mn_params.values()):
+        needs = deps.market_needs(cur, plan.season, plan.target, limit=te.roster_limit(plan.stage))
+    else:
+        needs = deps.market_needs(cur, plan.season, plan.target)
     decisions = deps.udfa_market(prospects, needs, seed) or []
     _apply_market_decisions(plan, deps, cur, decisions, "UDFA", seed, "UDFA",
                             "undrafted free agent", "udfa_signings")
@@ -3076,10 +3085,7 @@ def plan_stage(cur, snapshot, stage, seed, deps=None, wave=None, state=None, sou
     # 1-2. JR, then this week's auto-approved CPU deals (they lose to JR's claims, beat the stage's)
     def _run_pending():
         moves = deps.pending_moves(cur)
-        needs_lock = any(
-            m.get("kind") == "SIGN" and ((m.get("payload") or {}).get("list") or "Roster") == "PracticeSquad"
-            for m in (moves or [])
-        )
+        needs_lock = any(m.get("kind") == "SIGN" for m in (moves or []))
         if needs_lock:
             unwaived = set(_released_last_run(deps, cur, season, stage, week)) - set(plan.waived_pgids)
             rel_wks = _released_weeks(deps, cur, season) if unwaived else {}
@@ -3193,6 +3199,8 @@ def plan_stage(cur, snapshot, stage, seed, deps=None, wave=None, state=None, sou
         plan.step("draft", _draft)
     elif stage == UDFA:
         plan.step("undrafted free agents", step_udfa, plan, deps, cur, seed)
+    elif stage == PRESEASON:
+        plan.step("preseason roster limit", step_cutdown, plan, deps, cur, seed, limit=te.OFFSEASON_ROSTER_LIMIT)
     elif stage == CUTDOWN:
         plan.step("practice squad demotions", step_practice_squad, plan, deps, cur, seed, phases=("PS_DEMOTE",))
         plan.step("cut-down", step_cutdown, plan, deps, cur, seed)

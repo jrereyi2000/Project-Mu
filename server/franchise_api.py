@@ -492,12 +492,28 @@ def free_agent(cur, season: int, player_id: int) -> Optional[dict]:
     return dict(zip(keys, r))
 
 
+def _active_cycle(cur, season: int, week: int) -> tuple:
+    """Return (cycle_season, cycle_stage, cycle_week, player_season) for waivers and SIGN preview.
+    Offseason/preseason saves leave league_state at the prior season's last in-season week while
+    league_office_runs already holds WRITTEN PRESEASON/CUTDOWN runs for `season` (LOW-F)."""
+    stage = stage_for(week)
+    T = league_year(season, week)
+    if week < te.OFFSEASON_START_WEEK and _regclass(cur, "league_office_runs"):
+        cur.execute("""SELECT season, week, stage FROM league_office_runs
+                       WHERE status = 'WRITTEN' ORDER BY id DESC LIMIT 1""")
+        row = cur.fetchone()
+        if row and row[0] == season and row[2] in ("PRESEASON", "CUTDOWN"):
+            return int(row[0]), row[2], int(row[1]), int(row[0]) + 1
+    return season, stage, week, T
+
+
 def unwaived_pgids(cur, season: int, week: int) -> set:
     """Madden pgids currently on waivers (released since the last waiver run, scoped to this cycle)."""
     if not _regclass(cur, "league_office_runs"):
         return set()
     from pipeline import league_office as lo
-    return set(lo.Deps().released_last_run(cur, season=season, stage=stage_for(week), week=week) or ())
+    c_season, c_stage, c_week, _ = _active_cycle(cur, season, week)
+    return set(lo.Deps().released_last_run(cur, season=c_season, stage=c_stage, week=c_week) or ())
 
 
 def insert_offer(cur, season, stage, kind, player_id, team_id, years, total, bonus, guaranteed, utility, status,
@@ -831,11 +847,11 @@ def preview_move(kind: str, p: dict, roster: dict, room: Optional[int], season: 
                 bad(f"the active roster is full ({te.ROSTER_LIMIT})")
     elif kind == "SIGN":
         lst = move_list or p.get("list") or "Roster"
-        if lst not in ("Roster", "PracticeSquad"):
-            bad(f"list must be Roster or PracticeSquad, not {lst}")
+        if lst != "PracticeSquad":
+            bad("active-roster signings go through contract offers, not direct SIGN (use list=PracticeSquad)")
         elif p.get("is_free_agent") is False:
             bad(f"{p['name']} isn't a free agent")
-        elif lst == "PracticeSquad":
+        else:
             ps_n += 1
             ok, note = ps_eligibility(p, season, T, ps_veterans(roster["PS"], season, T))
             if ok:
@@ -853,11 +869,6 @@ def preview_move(kind: str, p: dict, roster: dict, room: Optional[int], season: 
             ):
                 until = "week 1" if T != season else "waivers clear"
                 bad(f"{p['name']} is on waivers until {until}")
-        else:
-            active_n += 1
-            limit = te.roster_limit(stage_for(week) if week is not None else None)
-            if active_n > limit:
-                bad(f"the active roster is full ({limit})")
 
     after = None if room is None else room + savings
     if after is not None and after < 0 and savings < 0:
@@ -1050,8 +1061,13 @@ def _staff(cur, ctx: dict) -> dict:
 
 
 def _preview(cur, ctx: dict, body: MoveIn) -> dict:
+    week = ctx["week"]
+    T = ctx["T"]
     if body.kind == "SIGN":
-        p = free_agent(cur, ctx["season"], body.payload.player_id)
+        _, _, c_week, c_T = _active_cycle(cur, ctx["season"], ctx["week"])
+        fa_season = c_T if c_T != ctx["T"] else ctx["season"]
+        week, T = c_week, c_T
+        p = free_agent(cur, fa_season, body.payload.player_id)
         if p is None:
             raise HTTPException(404, f"player {body.payload.player_id} has no season row")
         pgid = player_pgid(cur, p["player_id"])
@@ -1060,8 +1076,8 @@ def _preview(cur, ctx: dict, body: MoveIn) -> dict:
         p = _player(ctx, body.payload.player_id)
         unwaived = False
     year0 = _cap_now(cur, ctx)[0]
-    return preview_move(body.kind, p, ctx["roster"], year0["room"], ctx["season"], ctx["T"], body.payload.post_june1,
-                        ctx["pending"], year0["cap"], week=ctx["week"], move_list=body.payload.list,
+    return preview_move(body.kind, p, ctx["roster"], year0["room"], ctx["season"], T, body.payload.post_june1,
+                        ctx["pending"], year0["cap"], week=week, move_list=body.payload.list,
                         unwaived=unwaived)
 
 
@@ -1429,8 +1445,9 @@ def make_offer(abbr: str, body: OfferIn):
                                         ctx["T"]), 0)
         if hit > year0["room"]:
             raise HTTPException(409, f"a ${hit:,} first-year cap hit doesn't fit ${year0['room']:,} of cap room")
-        if len(ctx["roster"]["ACTIVE"]) >= te.ROSTER_LIMIT:
-            raise HTTPException(409, f"the active roster is full ({te.ROSTER_LIMIT})")
+        limit = te.roster_limit(stage_for(ctx["week"]))
+        if len(ctx["roster"]["ACTIVE"]) >= limit:
+            raise HTTPException(409, f"the active roster is full ({limit})")
         teammates = ctx["roster"]["ACTIVE"] + ctx["roster"]["IR"]
         inputs = policy_inputs(cur, ctx, p, None)          # a free agent has no current team
         extra = {}

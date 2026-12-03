@@ -535,6 +535,31 @@ class PreviewMathTest(unittest.TestCase):
         out_ok = fa.preview_move("SIGN", nonv, roster, 10_000_000, SEASON, SEASON, False, {},
                                  week=1, move_list="PracticeSquad", unwaived=False)
         self.assertTrue(out_ok["legal"], out_ok["reasons"])
+        # NIT-S: Roster SIGN (or omitted list) is rejected in preview
+        out_ros = fa.preview_move("SIGN", nonv, roster, 10_000_000, SEASON, SEASON, False, {},
+                                  week=1, move_list="Roster", unwaived=False)
+        self.assertFalse(out_ros["legal"])
+        self.assertTrue(any("contract offers" in r for r in out_ros["reasons"]))
+
+    def test_low_f_active_cycle_uses_written_new_year_run_when_league_state_lags(self):
+        class CycleCur:
+            def __init__(self, row):
+                self.row = row
+                self.sqls = []
+
+            def execute(self, sql, params=None):
+                self.sqls.append((sql, params))
+
+            def fetchone(self):
+                if "to_regclass" in self.sqls[-1][0]:
+                    return ("league_office_runs",)
+                return self.row
+
+        cur = CycleCur((SEASON, 32, "PRESEASON"))
+        self.assertEqual(fa._active_cycle(cur, SEASON, 17), (SEASON, "PRESEASON", 32, SEASON + 1))
+        # Stale prior-season CUTDOWN when league_state is in-season SEASON does NOT override (LOW-D)
+        cur_old = CycleCur((SEASON - 1, 31, "CUTDOWN"))
+        self.assertEqual(fa._active_cycle(cur_old, SEASON, 17), (SEASON, "REGULAR_WEEK", 17, SEASON))
 
 
 class MedicalOverviewTest(ApiTest):
@@ -640,6 +665,21 @@ class MarketTest(ApiTest):
             r = self.client.post("/api/franchise/CAR/offers", json={"player_id": 50, "years": 1,
                                                                     "total_value": 900_000_000})
         self.assertEqual(r.status_code, 409)          # doesn't fit the cap
+        # LOW-G: at FREE_AGENCY (week 26), 70 active players is under the 80-man limit -> not 409
+        big_roster = [player(1000 + i, f"Depth {i}", "WR", 65, 23, 1) for i in range(70)]
+        with mock.patch.object(fa, "roster_players", lambda cur, tid, s, w: big_roster), \
+                mock.patch.object(fa, "league_state", lambda cur: (SEASON, 26)), \
+                mock.patch.object(fa, "free_agent", lambda cur, s, pid: dict(self.FA, is_free_agent=True)):
+            r70 = self.client.post("/api/franchise/CAR/offers", json={"player_id": 50, "years": 2,
+                                                                      "total_value": 6_000_000})
+        self.assertEqual(r70.status_code, 200)
+        # NIT-S: POST /moves SIGN with omitted list returns 409
+        with mock.patch.object(fa, "free_agent", lambda cur, s, pid: dict(self.FA, is_free_agent=True)), \
+                mock.patch.object(fa, "player_pgid", lambda cur, pid: 2142), \
+                mock.patch.object(fa, "unwaived_pgids", lambda cur, s, w: set()):
+            q = self.client.post("/api/franchise/CAR/moves", json={"kind": "SIGN", "payload": {"player_id": 50}})
+            self.assertEqual(q.status_code, 409)
+            self.assertIn("contract offers", q.json()["detail"])
 
 
 class ContractsTest(ApiTest):

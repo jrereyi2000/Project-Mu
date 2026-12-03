@@ -781,7 +781,10 @@ def test_udfa_signs_undrafted_rookies():
     snap = snapshot("OffSeason", "OffSeason", 15, 10, players=players)
     deps = FakeDeps(snap, udfa=[{"player_id": pid(30), "team_id": CHI, "status": "ACCEPT",
                                  "offer": {"years": 3, "total_value": 2_500_000, "bonus": 100_000}}])
+    seen_limits = []
+    deps.market_needs = lambda c, s, t, *, limit=None: seen_limits.append(limit) or {CHI: {"roster_spots": 5}}
     p = plan("UDFA", snap, deps, state=dict(STATE, spare_contract_rows=1))
+    assert seen_limits == [80]
     assert ("udfa", [pid(30)]) in deps.calls
     assert p["edits"]["sign"][0]["pgid"] == 30 and p["edits"]["sign"][0]["contract"]["Length"] == 3
 
@@ -804,10 +807,12 @@ def test_cutdown_releases_and_practice_squad():
     assert ("cutdown", lo.ROSTER_LIMIT) in deps.calls and "depthCharts" in p["edits"]
 
 
-def test_preseason_does_not_trim_rosters():
+def test_preseason_trims_only_above_80():
+    """PRESEASON >80 trim guard (M-3461): calls cutdown with limit=80 (OFFSEASON_ROSTER_LIMIT), never 65."""
     deps = FakeDeps()
     p = plan("PRESEASON", snapshot("PreSeason", "PreSeason", 0, year=SEASON + 1), deps)
-    assert all(c[0] != "cutdown" for c in deps.calls)
+    assert ("cutdown", lo.te.OFFSEASON_ROSTER_LIMIT) in deps.calls
+    assert ("cutdown", lo.ROSTER_LIMIT) not in deps.calls
     assert p["edits"].get("release", []) == []
 
 
@@ -1075,17 +1080,19 @@ def test_released_last_run_collects_every_written_run_since_last_waiver_run():
     cur_off = RunLedgerCur([(12, SEASON, 30, "UDFA", {"release": [99]}, {"waiver_run": False})])
     assert lo.Deps().released_last_run(cur_off) == []
 
-    # 4) LOW-D cycle scoping: newest WRITTEN = (SEASON - 1) CUTDOWN -> w17 of SEASON collects [], w1 collects it
+    # 4) LOW-D + LOW-E(a) cycle scoping: newest WRITTEN = (SEASON - 1) CUTDOWN -> w17 collects [], w1/w2 collect it
     assert lo.Deps().released_last_run(cur, season=SEASON + 1, stage="REGULAR_WEEK", week=17) == []
     assert lo.Deps().released_last_run(cur, season=SEASON + 1, stage="REGULAR_WEEK", week=1) == [101, 103, 104]
+    assert lo.Deps().released_last_run(cur, season=SEASON + 1, stage="REGULAR_WEEK", week=2) == [101, 103, 104]
+    assert lo.Deps().released_last_run(cur, season=SEASON + 1, stage="REGULAR_WEEK", week=3) == []
     assert lo.Deps().released_last_run(cur, season=SEASON + 1, stage="CUTDOWN", week=31) == []
     assert lo.Deps().released_last_run(cur_rep, season=SEASON + 1, stage="REGULAR_WEEK", week=18) == [201, 202]
     assert lo.Deps().released_last_run(cur_rep, season=SEASON + 2, stage="REGULAR_WEEK", week=17) == []
 
 
 def test_step_pending_ps_sign_enforces_1c_waiver_lock():
-    """LOW-C: JR's pending SIGN to PracticeSquad refuses unwaived non-vested cuts (and post-deadline vested cuts),
-    while allowing Roster re-signs and pre-deadline vested PS signings."""
+    """LOW-C + NIT-R (M-3461): JR's pending SIGN (both PracticeSquad and Roster) refuses unwaived non-vested
+    cuts (and post-deadline vested cuts), while allowing pre-deadline vested signings."""
     snap_cut = snapshot("PreSeason", "PreSeason", 3, year=SEASON + 1, players=[
         player(1, 0, pos="QB", ovr=85),
         player(901, 32, status="FreeAgent", pos="WR", ovr=75, years_pro=1),  # non-vested (acc=2)
@@ -1105,9 +1112,11 @@ def test_step_pending_ps_sign_enforces_1c_waiver_lock():
     assert by_id[10]["status"] == "REFUSED"
     assert "on waivers until week 1" in by_id[10]["reason"]
     assert by_id[11]["status"] == "WRITTEN"
-    assert by_id[12]["status"] == "WRITTEN"
+    assert by_id[12]["status"] == "REFUSED"
+    assert "on waivers until week 1" in by_id[12]["reason"]
     ps_signed = {s["pgid"] for s in (p_cut["edits"].get("sign") or []) if s["list"] == "PracticeSquad"}
-    assert 901 not in ps_signed and 902 in ps_signed
+    roster_signed = {s["pgid"] for s in (p_cut["edits"].get("sign") or []) if s["list"] == "Roster"}
+    assert 901 not in ps_signed and 902 in ps_signed and 903 not in roster_signed
 
     # Post-deadline vested veteran (released_week = 9 > 8) is also locked from JR's PS SIGN in season
     snap_wk = snapshot("NFLSeason", "RegularSeason", 9, year=SEASON, players=[

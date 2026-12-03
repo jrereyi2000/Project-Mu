@@ -242,12 +242,11 @@ def write_stage(cur, season, stage, proposals):
 
 def roster_max(window, stage=None):
     """The active-roster ceiling for a deal: ROSTER_MAX_IN_SEASON (65) in season; in the offseason and on draft day
-    ROSTER_MAX_OFFSEASON (80, the pre-80 cut-65 mod: M-3307) up to the cut-down, and 65 again from stage 5 on,
-    which closes out the cut-down and the preseason (LEAGUE_STAGE_GM_STAGE). A books dict with no stage keeps 65
-    in season and the 80 in the offseason."""
+    ROSTER_MAX_OFFSEASON (80, the pre-80 cut-65 mod: M-3307), including GM stage 5 which runs at PRESEASON
+    (M-3456/M-3461)."""
     if window == "IN_SEASON":
         return ROSTER_MAX_IN_SEASON
-    return ROSTER_MAX_IN_SEASON if stage == POST_CUTDOWN_GM_STAGE else ROSTER_MAX_OFFSEASON
+    return ROSTER_MAX_OFFSEASON
 
 
 def flag_value(p, key):
@@ -1487,7 +1486,8 @@ def persona_target_weight(b, tid, player, season, mode="BUY"):
         w *= 1.15
     if "CAP_MIND" in traits:
         market = ((b.get("fits") or {}).get("market")) or tv.fit_market([])
-        worth = tv.worth(player.get("ovr"), g, market)
+        acc = player.get("accrued") if player.get("accrued") is not None else player.get("yoe")
+        worth = tv.worth(player.get("ovr"), g, market, accrued=acc)
         hit = cap_hit_now(player, season)
         if mode == "BUY" and hit < 0.85 * worth:
             w *= 1.15

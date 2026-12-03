@@ -154,7 +154,7 @@ def test_the_offseason_roster_ceiling_is_80_until_the_cutdown_then_65_again():
     assert ge.roster_max("IN_SEASON") == 65
     assert ge.roster_max("OFFSEASON") == 80 and ge.roster_max("OFFSEASON", 1) == 80
     assert ge.roster_max("OFFSEASON", ge.DRAFT_STAGE) == 80 and ge.roster_max("DRAFT_DAY") == 80
-    assert ge.roster_max("OFFSEASON", ge.POST_CUTDOWN_GM_STAGE) == 65
+    assert ge.roster_max("OFFSEASON", ge.POST_CUTDOWN_GM_STAGE) == 80
     b = star_books()
     while len(b["roster"][1]) < ge.ROSTER_MAX_OFFSEASON:       # a team at the offseason's 80
         pid = 5000 + len(b["roster"][1])
@@ -166,7 +166,7 @@ def test_the_offseason_roster_ceiling_is_80_until_the_cutdown_then_65_again():
     chk = ge.check_legality(base_deal(), dict(b, window="OFFSEASON", stage=2))["roster"]
     assert chk["ok"] and chk["release"].get("AAA")             # in the offseason 80 is the max: he releases first
     chk = ge.check_legality(base_deal(), dict(b, window="OFFSEASON", stage=ge.POST_CUTDOWN_GM_STAGE))["roster"]
-    assert not chk["ok"]                                       # after the cut-down 65 binds again
+    assert chk["ok"] and chk["release"].get("AAA")             # stage 5 runs at PRESEASON: 80 still binds
 
 
 def test_injured_reserve_does_not_count_toward_the_roster_max():
@@ -1109,4 +1109,19 @@ def test_the_measured_leak_draw_includes_the_stalled_stage():
     assert m["leaks"] == 5
     # 15 of the 15 stalls end on a REJECT; the stage is seed-dependent, so the count is the observable
     assert m["outcomes"]["STALLED"] == 15 and m["outcomes"]["AGREED"] == 10
+
+
+def test_cap_mind_persona_target_weight_passes_accrued_for_ls():
+    """gm_trade_engine:1478 (M-3448): CAP_MIND compares cap_hit_now against tv.worth(..., accrued=).
+    A 10-year LS at $1.30M is a bargain against the veteran minimum (~$1.35M+) only when accrued is passed."""
+    import pytest
+    from engines import contracts_engine as ce, trade_value as tv
+    vet_min = ce.minimum_salary(10)
+    assert vet_min > ce.minimum_salary(0)
+    ls = make_player(999, 2, "LS", 70, age=33, hit=int(vet_min * 0.7))
+    ls["yoe"] = 10
+    b = {"gm": {1: {"traits": ["CAP_MIND"]}}, "fits": {"market": tv.fit_market([])}}
+    w_cap = ge.persona_target_weight(b, 1, ls, 2036, mode="BUY")
+    w_base = ge.target_weight(ls, 2036)
+    assert w_cap == pytest.approx(w_base * 1.15)
 

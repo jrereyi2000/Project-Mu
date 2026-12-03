@@ -1147,22 +1147,6 @@ def test_p5loopd_real_snapshot_audit_w17_and_replay_guard(tmp_path):
 
 
 @pytest.mark.skipif(not scratch_dsn(), reason=f"set {DSN_ENV} to a mu_scratch_* copy of madden_tune_p5loopd")
-def test_p5loopd_low_d_released_last_run_scoped_to_current_cycle():
-    """LOW-D on real madden_tune_p5loopd as-is (newest WRITTEN = 2027 CUTDOWN, all 2028 runs FAILED):
-    a 2028 week-17 run's released_last_run collects [] rather than stale 2027 cuts, while a 2028 week-1 run
-    (immediately after 2027 CUTDOWN) still collects them."""
-    import psycopg
-
-    conn = psycopg.connect(scratch_dsn())
-    try:
-        cur = conn.cursor()
-        assert lo.Deps().released_last_run(cur, season=2028, stage="REGULAR_WEEK", week=17) == []
-        assert len(lo.Deps().released_last_run(cur, season=2028, stage="REGULAR_WEEK", week=1)) > 0
-    finally:
-        conn.close()
-
-
-@pytest.mark.skipif(not scratch_dsn(), reason=f"set {DSN_ENV} to a mu_scratch_* copy of madden_tune_p5loopd")
 def test_p5loopd_w17_written_reingest_to_w18_waiver_claims(tmp_path):
     """M-3407 M2 + M-3407 H1 + M-3411 L3 on real CAREER-TUNE-P5LOOPD:
     - Week 17 WRITTEN writes real save copy (0 teams with 0 active LS on read-back);
@@ -1297,22 +1281,6 @@ def test_p5loopd_w17_written_reingest_to_w18_waiver_claims(tmp_path):
         conn.rollback()
         conn.close()
     assert hashlib.sha256(p5loopd_src.read_bytes()).hexdigest() == sha_before
-
-
-@pytest.mark.skipif(not scratch_dsn(), reason=f"set {DSN_ENV} to a mu_scratch_* copy of madden_tune_p5loopd")
-def test_p5loopd_low_d_released_last_run_scoped_to_current_cycle():
-    """LOW-D on real madden_tune_p5loopd as-is (newest WRITTEN = 2027 CUTDOWN, all 2028 runs FAILED):
-    a 2028 week-17 run's released_last_run collects [] rather than stale 2027 cuts, while a 2028 week-1 run
-    (immediately after 2027 CUTDOWN) still collects them."""
-    import psycopg
-
-    conn = psycopg.connect(scratch_dsn())
-    try:
-        cur = conn.cursor()
-        assert lo.Deps().released_last_run(cur, season=2028, stage="REGULAR_WEEK", week=17) == []
-        assert len(lo.Deps().released_last_run(cur, season=2028, stage="REGULAR_WEEK", week=1)) > 0
-    finally:
-        conn.close()
 
 
 @pytest.mark.skipif(not scratch_dsn(), reason=f"set {DSN_ENV} to a mu_scratch_* copy of madden_tune_p5loopd")
@@ -1702,5 +1670,302 @@ def test_p5loopd_low_d_released_last_run_scoped_to_current_cycle():
         cur = conn.cursor()
         assert lo.Deps().released_last_run(cur, season=2028, stage="REGULAR_WEEK", week=17) == []
         assert len(lo.Deps().released_last_run(cur, season=2028, stage="REGULAR_WEEK", week=1)) > 0
+    finally:
+        conn.close()
+
+
+@pytest.mark.skipif(not scratch_dsn(), reason=f"set {DSN_ENV} to a mu_scratch_* copy of madden_tune_p5loopd")
+def test_p5loopd_nit_t1_regular_week_17_ignores_stale_2027_cuts(tmp_path):
+    """NIT-T1 (M-3456): running lo.run REGULAR_WEEK 17 on p5loopd as-is (newest WRITTEN = 2027 CUTDOWN)
+    must pass cycle args so 2027 cuts are not fed into 2028 week-17 waivers."""
+    import shutil
+    from pathlib import Path
+    import psycopg
+
+    p5loopd_src = Path(os.environ.get(
+        "LEAGUE_OFFICE_P5LOOPD_SAVE",
+        "/mnt/c/Users/jrere/Documents/Madden NFL 27/saves/CAREER-TUNE-P5LOOPD",
+    ))
+    if not p5loopd_src.exists():
+        pytest.skip(f"real save not present at {p5loopd_src}")
+    save_copy = tmp_path / "CAREER-TUNE-P5LOOPD-NITT1"
+    shutil.copy2(p5loopd_src, save_copy)
+
+    class _NoCommitConn:
+        def __init__(self, real):
+            self._real = real
+        def commit(self):
+            pass
+        def rollback(self):
+            pass
+        def __enter__(self):
+            return self
+        def __exit__(self, *a):
+            pass
+        def __getattr__(self, name):
+            return getattr(self._real, name)
+
+    class _NoCommitCur:
+        def __init__(self, real, conn_proxy):
+            self._real = real
+            self.connection = conn_proxy
+        def __enter__(self):
+            return self
+        def __exit__(self, *a):
+            pass
+        def __getattr__(self, name):
+            return getattr(self._real, name)
+        def __iter__(self):
+            return iter(self._real)
+
+    class NitT1Deps(RealFaDeps):
+        waivers = lo.Deps.waivers
+        released_last_run = lo.Deps.released_last_run
+        pgid_map = lo.Deps.pgid_map
+        team_ids = lo.Deps.team_ids
+        league_caps = lo.Deps.league_caps
+        league_state = lo.Deps.league_state
+        previous_injuries = lo.Deps.previous_injuries
+        staff_depth_chart = lo.Deps.staff_depth_chart
+        team_schemes = lo.Deps.team_schemes
+        jr_charts = lo.Deps.jr_charts
+        read_snapshot = lo.Deps.read_snapshot
+        write_save = lo.Deps.write_save
+
+        def madden_running(self):
+            return False
+
+    conn = psycopg.connect(scratch_dsn())
+    try:
+        cur = _NoCommitCur(conn.cursor(), _NoCommitConn(conn))
+        snap = lo.Deps.read_snapshot(None, str(save_copy))
+        deps = NitT1Deps(snap)
+        lo.run(cur, snap, str(save_copy), "REGULAR_WEEK", seed="nit-t1-w17", deps=deps, out=[].append)
+        claims = cur.execute("SELECT count(*) FROM waiver_claims WHERE season = 2028 AND week = 17").fetchone()[0]
+        assert claims == 0
+    finally:
+        conn.rollback()
+        conn.close()
+
+
+@pytest.mark.skipif(not scratch_dsn(), reason=f"set {DSN_ENV} to a mu_scratch_* copy of madden_tune_p5loopd")
+def test_p5loopd_low_g_udfa_uses_80_man_limit():
+    """LOW-G (M-3456): UDFA market_needs uses roster_limit('UDFA') = 80, giving spots to teams under 80."""
+    import psycopg
+
+    conn = psycopg.connect(scratch_dsn())
+    try:
+        cur = conn.cursor()
+        league = te.fetch_league(cur, 2027, te.target_season(2027, stage="UDFA"))
+        needs_80 = te.market_needs(league, limit=te.roster_limit("UDFA"))
+        ctxs = te.contexts(league)
+        expected_total = sum(
+            max(0, 80 - ctx["roster_count"]) if ctx["cap_room"] >= te.ce.minimum_salary(0, ctx["cap"]) else 0
+            for ctx in ctxs.values()
+        )
+        assert sum(n["roster_spots"] for n in needs_80.values()) == expected_total
+        assert expected_total > 100
+    finally:
+        conn.close()
+
+
+@pytest.mark.skipif(not scratch_dsn(), reason=f"set {DSN_ENV} to a mu_scratch_* copy of madden_tune_p5loopd")
+def test_p5loopd_low_e_and_low_f_preseason_cutdown_week2_and_api(tmp_path):
+    """LOW-E(a) + LOW-F (M-3456) on real CAREER-TUNE-P5LOOPD copy:
+    1) PRESEASON JR release of a non-vested player -> CUTDOWN:
+       - LOW-F: with league_state left at (2028, 17) by the loader, POST /moves/preview SIGN PracticeSquad
+         returns legal=False ('on waivers until week 1') and POST /moves returns 409.
+    2) REGULAR_WEEK w1 forced FAILED -> REGULAR_WEEK w2 WRITTEN:
+       - LOW-E(a): w2 collects PRESEASON + CUTDOWN cuts and creates waiver_claims for the non-vested PRESEASON cut,
+         with 0 non-vested cuts PS-signed before that."""
+    import shutil
+    from pathlib import Path
+    import psycopg
+    from fastapi.testclient import TestClient
+    from pipeline import load_save
+    from server import api, franchise_api as fa
+
+    p5loopd_src = Path(os.environ.get(
+        "LEAGUE_OFFICE_P5LOOPD_SAVE",
+        "/mnt/c/Users/jrere/Documents/Madden NFL 27/saves/CAREER-TUNE-P5LOOPD",
+    ))
+    if not p5loopd_src.exists():
+        pytest.skip(f"real save not present at {p5loopd_src}")
+    save_copy = tmp_path / "CAREER-TUNE-P5LOOPD-LOWEF"
+    shutil.copy2(p5loopd_src, save_copy)
+
+    def _patch_snap(snap, stage, week_type, week_index):
+        snap["season"].update({
+            "calendar_year": 2029, "stage": stage, "week_type": week_type,
+            "week_index": week_index, "offseason_stage": None,
+        })
+        for pl in snap.get("players") or []:
+            inj = pl.get("injury") or {}
+            inj["injured_reserve"] = False
+            pl["injury"] = inj
+            pl["years_pro"] = int(pl.get("years_pro") or 0) + 1
+        return snap
+
+    class _NoCommitConn:
+        def __init__(self, real):
+            self._real = real
+        def commit(self):
+            pass
+        def rollback(self):
+            pass
+        def __enter__(self):
+            return self
+        def __exit__(self, *a):
+            pass
+        def __getattr__(self, name):
+            return getattr(self._real, name)
+
+    class _NoCommitCur:
+        def __init__(self, real, conn_proxy):
+            self._real = real
+            self.connection = conn_proxy
+        def __enter__(self):
+            return self
+        def __exit__(self, *a):
+            pass
+        def __getattr__(self, name):
+            return getattr(self._real, name)
+        def __iter__(self):
+            return iter(self._real)
+
+    class ChainDeps(RealFaDeps):
+        practice_squad = lo.Deps.practice_squad
+        waivers = lo.Deps.waivers
+        cutdown = lo.Deps.cutdown
+        pgid_map = lo.Deps.pgid_map
+        team_ids = lo.Deps.team_ids
+        league_caps = lo.Deps.league_caps
+        league_state = lo.Deps.league_state
+        previous_injuries = lo.Deps.previous_injuries
+        released_last_run = lo.Deps.released_last_run
+        staff_depth_chart = lo.Deps.staff_depth_chart
+        team_schemes = lo.Deps.team_schemes
+        jr_charts = lo.Deps.jr_charts
+        ps_without_contract = lo.Deps.ps_without_contract
+        read_snapshot = lo.Deps.read_snapshot
+        write_save = lo.Deps.write_save
+
+        def __init__(self, snap, pending=()):
+            super().__init__(snap)
+            self.state = lo.Deps.league_state(None, str(save_copy))
+            self.prep_doc = {"players": [], "records": []}
+            self._pending = list(pending)
+
+        def pending_moves(self, cur):
+            return list(self._pending)
+
+        def madden_running(self):
+            return False
+
+        def prepare_progression(self, *a, **kw):
+            return self.prep_doc, {"applied": 0}
+
+    conn = psycopg.connect(scratch_dsn())
+    try:
+        real_cur = conn.cursor()
+        cur = _NoCommitCur(real_cur, _NoCommitConn(conn))
+        snap_pre = _patch_snap(lo.Deps.read_snapshot(None, str(save_copy)), "PreSeason", "PreSeason", 0)
+        load_save.load_snapshot(cur, snap_pre)
+        pgid_to_pid = {g: p for p, g in lo.Deps.pgid_map(None, cur).items()}
+        idx_to_tid = lo.Deps.team_ids(None, cur, snap_pre)
+        pre_nonv = next(
+            pl for pl in snap_pre["players"]
+            if pl.get("status") == "Signed" and 0 <= (pl.get("team_index") or -1) < 32
+            and int(pl.get("years_pro") or 0) <= 1 and pl.get("pgid") in pgid_to_pid
+            and pl.get("position") not in ("K", "P", "LS", "QB")
+        )
+        tid0 = idx_to_tid[pre_nonv["team_index"]]
+        pre_pid = pgid_to_pid[pre_nonv["pgid"]]
+
+        # 1) PRESEASON with JR non-vested release
+        rid_pre = lo.run(cur, snap_pre, str(save_copy), "PRESEASON", seed="lowef-pre",
+                         deps=ChainDeps(snap_pre, [{"id": 1, "team_id": tid0, "kind": "RELEASE",
+                                                    "payload": {"player_id": pre_pid}}]), out=[].append)
+        assert cur.execute("SELECT status FROM league_office_runs WHERE id = %s", (rid_pre,)).fetchone()[0] == "WRITTEN"
+
+        # 2) CUTDOWN
+        snap_cut = _patch_snap(lo.Deps.read_snapshot(None, str(save_copy)), "PreSeason", "PreSeason", 3)
+        load_save.load_snapshot(cur, snap_cut)
+        rid_cut = lo.run(cur, snap_cut, str(save_copy), "CUTDOWN", seed="lowef-cut",
+                         deps=ChainDeps(snap_cut), out=[].append)
+        assert cur.execute("SELECT status FROM league_office_runs WHERE id = %s", (rid_cut,)).fetchone()[0] == "WRITTEN"
+
+        # LOW-F: league_state is still (2028, 17); API preview & POST /moves must still lock pre_pid on waivers
+        abbr = cur.execute("SELECT abbreviation FROM teams WHERE id = %s", (tid0,)).fetchone()[0]
+        orig_connect = fa._connect
+        orig_req_user = fa.require_user_team
+        try:
+            fa._connect = lambda: _NoCommitConn(conn)
+            fa.require_user_team = lambda team: None
+            client = TestClient(api.app)
+            pv = client.post(f"/api/franchise/{abbr}/moves/preview",
+                             json={"kind": "SIGN", "payload": {"player_id": pre_pid, "list": "PracticeSquad"}})
+            assert pv.status_code == 200, pv.text
+            assert pv.json()["legal"] is False
+            assert any("on waivers until week 1" in r for r in pv.json()["reasons"])
+            mv = client.post(f"/api/franchise/{abbr}/moves",
+                             json={"kind": "SIGN", "payload": {"player_id": pre_pid, "list": "PracticeSquad"}})
+            assert mv.status_code == 409, mv.text
+        finally:
+            fa._connect = orig_connect
+            fa.require_user_team = orig_req_user
+
+        # 3) Week 1 forced FAILED
+        snap_w1 = _patch_snap(lo.Deps.read_snapshot(None, str(save_copy)), "NFLSeason", "RegularSeason", 0)
+        load_save.load_snapshot(cur, snap_w1)
+        deps_w1 = ChainDeps(snap_w1)
+        def _boom(*a, **kw):
+            return False, "forced w1 failure"
+        deps_w1.write_save = _boom
+        rid_w1 = lo.run(cur, snap_w1, str(save_copy), "REGULAR_WEEK", seed="lowef-w1", deps=deps_w1, out=[].append)
+        assert cur.execute("SELECT status FROM league_office_runs WHERE id = %s", (rid_w1,)).fetchone()[0] == "FAILED"
+
+        # 4) Week 2 WRITTEN: LOW-E(a) collects PRESEASON + CUTDOWN cuts and waives pre_pid
+        snap_w2 = _patch_snap(lo.Deps.read_snapshot(None, str(save_copy)), "NFLSeason", "RegularSeason", 1)
+        load_save.load_snapshot(cur, snap_w2)
+        rid_w2 = lo.run(cur, snap_w2, str(save_copy), "REGULAR_WEEK", seed="lowef-w2",
+                         deps=ChainDeps(snap_w2), out=[].append)
+        st_w2, err_w2, sum_w2 = cur.execute(
+            "SELECT status, error, summary FROM league_office_runs WHERE id = %s", (rid_w2,)
+        ).fetchone()
+        assert st_w2 == "WRITTEN", (st_w2, err_w2)
+        assert (sum_w2 or {}).get("waiver_run") is True
+        w2_claims = cur.execute(
+            "SELECT count(*) FROM waiver_claims WHERE season = 2029 AND week = 2 AND player_id = %s",
+            (pre_pid,),
+        ).fetchone()[0]
+        assert w2_claims > 0
+    finally:
+        conn.rollback()
+        conn.close()
+
+
+@pytest.mark.skipif(not scratch_dsn(), reason=f"set {DSN_ENV} to a mu_scratch_* copy of madden_tune_p5loopd")
+def test_p5loopd_nit_t2_free_agency_countered_row_shape(tmp_path):
+    """NIT-T2 (M-3456): real-PG FREE_AGENCY wave with a tight cap/offer produces a COUNTERED row with valid terms."""
+    import psycopg
+
+    conn = psycopg.connect(scratch_dsn())
+    try:
+        cur = conn.cursor()
+        league = te.fetch_league(cur, 2027, te.target_season(2027, stage="FREE_AGENCY"))
+        fas = te.free_agents(league)
+        top_fa = max(fas, key=lambda p: p.get("ovr") or 0)
+        yrs = 2
+        ask = te.asking_price(top_fa, league["fits"]["market"], top_fa.get("yoe"), te.league_cap(league))
+        low_total = int(round(ask * 0.65)) * yrs
+        offer = {
+            "team_id": 1, "player_id": top_fa["id"], "years": yrs, "total_value": low_total,
+            "bonus": int(round(low_total * 0.25)), "guaranteed": int(round(low_total * 0.40)),
+            "projected_depth": 3, "stage": "FREE_AGENCY", "wave": 1,
+        }
+        decs = fa.run_wave([top_fa], [offer], 1, "nit-t2-counter")
+        assert decs and decs[0]["status"] == "COUNTER"
+        assert set(decs[0]["counter"]) == {"years", "total_value", "bonus", "guaranteed"}
     finally:
         conn.close()

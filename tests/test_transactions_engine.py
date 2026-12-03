@@ -228,9 +228,9 @@ def test_the_offseason_limit_is_80_and_the_season_limit_is_65():
     through the offseason stages before the cut-down and 65 from the cut-down on. ROSTER_LIMIT stays the in-season
     number."""
     assert te.ROSTER_LIMIT == 65 and te.OFFSEASON_ROSTER_LIMIT == 80
-    for stage in ("OFFSEASON_START", "RESIGN", "FREE_AGENCY", "DRAFT", "UDFA"):
+    for stage in ("OFFSEASON_START", "RESIGN", "FREE_AGENCY", "DRAFT", "UDFA", "PRESEASON"):
         assert te.roster_limit(stage) == te.OFFSEASON_ROSTER_LIMIT
-    for stage in (None, "CUTDOWN", "PRESEASON"):
+    for stage in (None, "CUTDOWN"):
         assert te.roster_limit(stage) == te.ROSTER_LIMIT       # a caller with no stage keeps 65
 
 
@@ -1190,11 +1190,10 @@ def test_lowb_ps_demotion_waiver_subject_offseason_vs_cutdown_and_in_season():
     for wk in (te.OFFSEASON_START_WEEK, te.RESIGN_WEEK, 26, 29, 30):
         assert te.ps_demotion_waiver_subject(1, False, wk) is False
         assert te.ps_demotion_waiver_subject(5, False, wk) is False
-    # Cutdown (CUTDOWN_WEEK=31 or omitted week in non-in-season plan_practice_squad): non-vested -> waivers
-    assert te.ps_demotion_waiver_subject(1, False, te.CUTDOWN_WEEK) is True
-    assert te.ps_demotion_waiver_subject(4, False, te.CUTDOWN_WEEK) is False
-    assert te.ps_demotion_waiver_subject(1, False, None) is True
-    assert te.ps_demotion_waiver_subject(4, False, None) is False
+    # Cutdown and Preseason (CUTDOWN_WEEK=31, PRESEASON=32, or omitted week in non-in-season): non-vested -> waivers
+    for wk in (te.CUTDOWN_WEEK, te.ce.OFFSEASON_STAGE_WEEKS["PRESEASON"], None):
+        assert te.ps_demotion_waiver_subject(1, False, wk) is True
+        assert te.ps_demotion_waiver_subject(4, False, wk) is False
     # In-season: non-vested always waivers; vested exempt <= deadline (8), waivers > deadline
     assert te.ps_demotion_waiver_subject(1, True, 5) is True
     assert te.ps_demotion_waiver_subject(4, True, 5) is False

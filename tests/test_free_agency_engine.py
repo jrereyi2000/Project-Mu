@@ -643,3 +643,15 @@ def test_the_grades_alone_supply_what_the_shift_and_the_refusal_read():
                                          abs=1e-6)
     # no grades at all: exactly the pre-P5 arithmetic
     assert "facility_sensitivity" not in score(veteran, NEUTRAL_TEAM, inp["view"], inp["policy"], inp["context"])
+
+
+def test_counter_candidates_cap_minimum_only_groups_at_1_to_2_years():
+    """NIT-N2 (M-3448): LS counters stay capped at 1 year (age >= 35) or 2 years (age < 35) like offer_years."""
+    from engines.free_agency_engine import _counter_candidates
+    offer = {"team_id": 1, "player_id": 99, "years": 1, "total_value": 1_200_000, "bonus": 0, "guaranteed": 0}
+    ls_31 = {"id": 99, "group": "LS", "age": 31, "ovr": 75}
+    ls_36 = {"id": 99, "group": "LS", "age": 36, "ovr": 75}
+    wr_31 = {"id": 99, "group": "WR", "age": 31, "ovr": 75}
+    assert {c["years"] for _, c in _counter_candidates(offer, ls_31)} == {2}
+    assert {c["years"] for _, c in _counter_candidates(offer, ls_36)} == {1}
+    assert {c["years"] for _, c in _counter_candidates(offer, wr_31)} == {4}

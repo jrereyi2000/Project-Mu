@@ -72,9 +72,9 @@ OFFSEASON_START_WEEK = ce.OFFSEASON_STAGE_WEEKS["OFFSEASON_START"]
 RESIGN_WEEK = ce.OFFSEASON_STAGE_WEEKS["RESIGN"]
 CUTDOWN_WEEK = ce.OFFSEASON_STAGE_WEEKS["CUTDOWN"]
 OFFSEASON_STAGES = set(ce.OFFSEASON_STAGE_WEEKS)
-# The stages where the game's 80 binds: the offseason before the cut-down. OFFSEASON_STAGES also holds CUTDOWN and
-# PRESEASON, where the roster is already down to 65, so the 80 stops at the cut-down (M-3307).
-PRE_CUTDOWN_STAGES = frozenset(OFFSEASON_STAGES - {"CUTDOWN", "PRESEASON"})
+# The stages where the game's 80 binds: the offseason before the cut-down (including PRESEASON, since PRESEASON no
+# longer trims to 65: M-3456/M-3461). OFFSEASON_STAGES also holds CUTDOWN, where the roster is cut to 65.
+PRE_CUTDOWN_STAGES = frozenset(OFFSEASON_STAGES - {"CUTDOWN"})
 
 # asking price
 ASK_AGE_PIVOT, ASK_AGE_STEP, ASK_AGE_FLOOR = 29, 0.06, 0.6
@@ -871,12 +871,12 @@ def ps_eligible(p, league):
 
 
 def ps_demotion_waiver_subject(accrued_seasons, in_season, week=None):
-    """NFL PS demotion waiver rule: in-season and cutdown (CUTDOWN_WEEK or omitted non-in-season week)
-    demotions go through waivers except vested veterans (>= PS_VESTED_ACCRUED) before/at TRADE_DEADLINE_WEEK
-    (including cutdown); after the deadline everyone goes through waivers. Offseason stages (RESIGN..UDFA,
-    weeks 24..30) do not route demotions through waivers."""
+    """NFL PS demotion waiver rule: in-season, cutdown, and preseason (week >= CUTDOWN_WEEK or omitted
+    non-in-season week) demotions go through waivers except vested veterans (>= PS_VESTED_ACCRUED) before/at
+    TRADE_DEADLINE_WEEK (including cutdown and preseason); after the deadline everyone goes through waivers.
+    Offseason stages (RESIGN..UDFA, weeks 24..30) do not route demotions through waivers."""
     if not in_season:
-        if week is None or int(week) == CUTDOWN_WEEK:
+        if week is None or int(week) >= CUTDOWN_WEEK:
             return accrued_seasons < PS_VESTED_ACCRUED
         return False
     if accrued_seasons < PS_VESTED_ACCRUED:
