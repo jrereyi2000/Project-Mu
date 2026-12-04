@@ -141,6 +141,8 @@ it says `league_state.madden_league_id is not set`, the load in step 2 did not h
 
 ```bash
 V=p502-1
+# Omitting --config uses the shipped reviewed default config in personality/features.py (DEFAULT_CONFIGS);
+# explicit --config '{}' is refused (exit 4), and feature-specific configs (e.g. development_opportunity) are validated.
 .venv/bin/python3 -m personality.features set producers     shadow --version $V --review "P5-02 observe-only season" --dsn "$DSN"
 .venv/bin/python3 -m personality.features set relationships shadow --version $V --review "P5-02 observe-only season" --dsn "$DSN"
 .venv/bin/python3 -m personality.features show --dsn "$DSN"     # both shadow, shadow_since = the league's now

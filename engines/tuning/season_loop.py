@@ -561,6 +561,26 @@ def season_finished(stops):
                 and not in_season((last.get("to") or {}).get("phase")))
 
 
+def verify_roster_integrity(snap, expected_picks=None):
+    """Raise StepFailed if a save snapshot has roster_integrity (I1-I5) violations or misplaced Mu picks (M-3557)."""
+    ri = (snap or {}).get("roster_integrity")
+    if isinstance(ri, dict) and ri.get("ok") is False:
+        violations = ri.get("violations") or []
+        sample = "; ".join(v.get("message") or str(v) for v in violations[:5])
+        raise StepFailed(f"roster_integrity failed ({len(violations)} violations): {sample}")
+    if expected_picks:
+        by_pgid = {p.get("pgid"): p for p in (snap or {}).get("players") or [] if p.get("pgid") is not None}
+        for pk in expected_picks:
+            g = pk.get("pgid")
+            want_team = pk.get("team_index")
+            row = by_pgid.get(g)
+            if not row or row.get("status") != "Signed" or row.get("team_index") != want_team:
+                raise StepFailed(
+                    f"draft pick pgid {g} expected Signed on team {want_team}, "
+                    f"got {row and (row.get('status'), row.get('team_index'))}"
+                )
+
+
 def walk_offseason(run, *, runner=None, python=None, max_stops=14, work_dir=None, environ=None,
                    saves_dir=None, allow_changed_save=False):
     """The P2-03 stage loop: advance one stop, ingest it, repeat until the next regular season.
@@ -579,6 +599,14 @@ def walk_offseason(run, *, runner=None, python=None, max_stops=14, work_dir=None
         if res.get("status") != "ok":
             break
         ingest(run, runner=runner, python=python, auto_init=n == 1, environ=environ, saves_dir=saves_dir)
+        save_path = os.path.join(saves_dir or SAVES_DIR, save_for(run))
+        if runner is None and os.path.exists(save_path):
+            snap_out = os.path.join(run_dir, "post_ingest_snapshot.json") if run_dir else None
+            proc = subprocess.run(["node", READER, save_path, *(["--out", snap_out] if snap_out else [])],
+                                  capture_output=True, text=True, check=False)
+            if proc.returncode == 0:
+                snap = json.loads(open(snap_out).read() if snap_out else proc.stdout)
+                verify_roster_integrity(snap)
         after = res.get("to") or {}
         if str(after.get("phase", "")).upper() == "WEEK":       # the next regular season has begun
             break

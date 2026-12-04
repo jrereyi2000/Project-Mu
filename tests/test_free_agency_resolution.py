@@ -1798,12 +1798,24 @@ def test_p5loopd_low_g_udfa_uses_80_man_limit():
 
         seen_limit = []
         seen_needs = {}
+        _team_index = {tid: i for i, tid in enumerate(sorted(league["teams"]))}
         class _UdfaPlan:
             season, target, stage, seed = 2027, te.target_season(2027, stage="UDFA"), "UDFA", "udfa-80"
             players = {999001: {"status": "FreeAgent", "years_pro": 0, "first_name": "Udfa",
                                 "last_name": "Rookie", "position": "WR", "age": 22, "overall": 65}}
+            team_index = _team_index
+            snapshot = {"teams": [{"team_index": _team_index[tid],
+                                   "roster": [p["id"] for p in league["players"].values()
+                                              if p.get("team_id") == tid and p.get("status") == "Signed"]}
+                                  for tid in sorted(league["teams"])]}
             counts = {"udfa_signings": 0}
             db = {"offers": []}
+            def rosters(self):
+                out = {idx: [] for idx in self.team_index.values()}
+                for p in league["players"].values():
+                    if p.get("status") == "Signed" and p.get("team_id") in self.team_index:
+                        out[self.team_index[p["team_id"]]].append(p["id"])
+                return out
             def step(self, name, fn, *a, **k):
                 return fn(*a, **k)
             def pid(self, g):

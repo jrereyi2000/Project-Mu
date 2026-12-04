@@ -103,6 +103,32 @@ REQUIREMENTS = {
     'media_voters': ('newsroom.award_ballots', '2027_02_02_owners_scouts_voters.sql'),
 }
 
+# Reviewed default config per feature (used when --config / config=None is omitted on shadow/active).
+DEFAULT_CONFIGS = {
+    **{f: {'enabled': True} for f in FEATURES},
+    'development_opportunity': {
+        'weights': {'youth_developer': 0.5, 'team_vision': 0.3, 'scheme_tendency': 0.2},
+        'max_depth_score_shift': 2.0,
+        'close_score_window': 5.0,
+        'max_scheme_score_shift': 2.0,
+    },
+}
+
+
+def _validate_feature_config(feature, cfg, version):
+    """Validate feature-specific config when entering shadow or active."""
+    if feature == 'development_opportunity':
+        from dataclasses import fields as dc_fields
+        from engines import personality_coaching as pc
+        allowed = {f.name for f in dc_fields(pc.CoachingConfig)}
+        unknown = sorted(set(cfg) - allowed)
+        if unknown:
+            raise FeatureRefused(f'{feature} config has unknown fields: {unknown}')
+        try:
+            pc.CoachingConfig.from_dict({**cfg, 'version': version, 'mode': 'enabled'})
+        except pc.CoachingPolicyError as exc:
+            raise FeatureRefused(f'{feature} config invalid: {exc}') from exc
+
 
 class FeatureError(Exception):
     """A bad request (exit 2) or, as FeatureRefused, a request a rule refuses (exit 4)."""
@@ -441,10 +467,14 @@ def set_mode(cur, league_id, feature, mode, *, version, config=None, review_ref=
         if mode == 'active' and not cfg:
             cl = _clearance(cur, league, feature, version)
             cfg = deepcopy(cl['config']) if cl else {}
+        if mode in ('shadow', 'active') and not cfg:
+            cfg = deepcopy(DEFAULT_CONFIGS.get(feature) or {})
     else:
         cfg = _config(config)
     if mode == 'shadow' and not cfg:
         raise FeatureRefused(f'{feature} cannot enter shadow with an empty config {{}}')
+    if mode in ('shadow', 'active'):
+        _validate_feature_config(feature, cfg, version)
     since = current['shadow_since'] if current['version'] == version else None
     if mode == 'shadow' and not (current['mode'] == 'shadow' and since is not None):
         since = dict(now)                         # a new shadow (or a new version) starts its season now

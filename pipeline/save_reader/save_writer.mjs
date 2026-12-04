@@ -83,10 +83,12 @@ import { applyRecordEdits, planRecordEdits, verifyRecordEdits } from './record_e
 import { applyRelease, planRelease, releaseSummary, verifyRelease } from './release.mjs';
 import { applyStaff, applyUserTeam, planStaff, planUserTeam, staffSummary, userTeamSummary, verifyStaff,
   verifyUserTeam } from './staff.mjs';
-import { ACTIVE_ROSTER_CEILING, applySign, planSign, refreshPlan, signSummary, verifySign } from './sign.mjs';
+import { ACTIVE_ROSTER_CEILING, applySign, countErrors, planSign, refreshPlan, signSummary, verifySign } from './sign.mjs';
 import { applyTrade, planTrade, tradeSummary, verifyTrade } from './trade.mjs';
 import { applyListChanges, listChangeSummary, planListChanges, verifyListChanges } from './list_change.mjs';
 import { applyDepthCharts, depthChartSummary, planDepthCharts, verifyDepthCharts } from './depth_chart.mjs';
+import { applyRedraft, planRedraft, redraftSummary, verifyRedraft } from './redraft.mjs';
+import { checkRosterIntegrity } from './roster_integrity.mjs';
 import { verifySetup } from './league_setup.mjs';
 
 // Player fields each move writes; a "players" edit of the same player may not set them too.
@@ -300,8 +302,18 @@ export async function writeSave(inputPath, edits, outPath, { overwriteOut = fals
     // autoUnempty: setting a field on an empty record turns it into a live one (a Roster signing with no free
     // PlayerContract row fills an empty one, sign.mjs / P1-08).
     const franchise = await Franchise.create(work, { autoParse: true, saveOnChange: false, autoUnempty: true });
+    const baselineIntegrity = await checkRosterIntegrity(franchise);
+    if (!baselineIntegrity.ok) {
+      console.error(`warning: input save has ${baselineIntegrity.violations.length} pre-existing roster_integrity violations`);
+    }
+    const activeRosterMax = Number.isFinite(edits.activeRosterMax) ? edits.activeRosterMax : ACTIVE_ROSTER_CEILING;
+    const hasRedraft = Boolean(edits.redraft && ((edits.redraft.reassign?.length) || (edits.redraft.sign?.length) || (edits.redraft.release?.length)));
+    const redraft = hasRedraft ? await planRedraft(franchise, edits.redraft, { activeRosterMax }) : null;
+    const redraftAppliedEarly = Boolean(redraft && !redraft.errors.length);
+    if (redraftAppliedEarly) applyRedraft(redraft.plan);
     const players = await playerTable(franchise);
     const { targets, errors } = planEdits(players, edits);
+    if (redraft) errors.push(...redraft.errors);
     const contract = await planContractEdits(franchise, players, edits);
     targets.push(...contract.targets);
     errors.push(...contract.errors);
@@ -332,10 +344,9 @@ export async function writeSave(inputPath, edits, outPath, { overwriteOut = fals
     // order. Without a switch the old plan-everything-then-apply order is unchanged.
     const releasedEarly = Boolean(switchPgids.size && release && !release.errors.length);
     if (releasedEarly) applyRelease(release.plan);
-    const activeRosterMax = Number.isFinite(edits.activeRosterMax) ? edits.activeRosterMax : ACTIVE_ROSTER_CEILING;
     const sign = edits.sign?.length ? await planSign(franchise, edits.sign, {
       freedContracts: (release?.plan.releases ?? []).map(r => r.contract).filter(Boolean),
-      activeRosterMax }) : null;
+      activeRosterMax, skipCountCheck: true }) : null;
     errors.push(...(sign?.errors ?? []));
     if (sign) errors.push(...avoidSwitchDealReuse(sign, release, switchPgids));
     // A trade that also promotes a practice-squad player takes a new contract from the same pool a signing uses, and
@@ -346,7 +357,7 @@ export async function writeSave(inputPath, edits, outPath, { overwriteOut = fals
     for (const r of release?.plan.releases ?? []) {
       if (r.contract && switchPgids.has(r.pgid)) contractTaken.add(`${r.contract.table}:${r.contract.row}`);
     }
-    const trade = edits.trade?.length ? await planTrade(franchise, edits.trade, { contractTaken, activeRosterMax }) : null;
+    const trade = edits.trade?.length ? await planTrade(franchise, edits.trade, { contractTaken, activeRosterMax, skipCountCheck: true }) : null;
     errors.push(...(trade?.errors ?? []));
     for (const m of trade?.plan.moves ?? []) {
       if (m.newContract) contractTaken.add(`${m.newContract.table}:${m.newContract.row}`);
@@ -358,8 +369,29 @@ export async function writeSave(inputPath, edits, outPath, { overwriteOut = fals
       for (const [l, after] of p.plan.ops.compute().results) project.set(`${l.table}:${l.row}`, after);
     }
     const lists = edits.lists?.length
-      ? await planListChanges(franchise, edits.lists, { contractTaken, project, activeRosterMax }) : null;
+      ? await planListChanges(franchise, edits.lists, { contractTaken, project, activeRosterMax, skipCountCheck: true }) : null;
     errors.push(...(lists?.errors ?? []));
+    // One combined per-team net delta check across release (if not already applied early), sign, trade, and lists.
+    const combinedTeamEdits = [];
+    const mergeTeamDelta = (t, delta) => {
+      let entry = combinedTeamEdits.find(x => x.record === t.record);
+      if (!entry) {
+        entry = { team: t.team, row: t.row, record: t.record, delta: {} };
+        combinedTeamEdits.push(entry);
+      }
+      for (const [k, v] of Object.entries(delta)) entry.delta[k] = (entry.delta[k] ?? 0) + v;
+    };
+    if (!releasedEarly) {
+      for (const t of release?.plan.teamEdits ?? []) {
+        const delta = {};
+        for (const [k, v] of Object.entries(t.set)) delta[k] = v - t.before[k];
+        mergeTeamDelta(t, delta);
+      }
+    }
+    for (const p of [sign, trade, lists]) {
+      for (const t of p?.plan.teamEdits ?? []) mergeTeamDelta(t, t.delta);
+    }
+    errors.push(...countErrors(combinedTeamEdits, undefined, { activeRosterMax }));
     // Rosters as the other moves leave them, for the depth charts.
     const roster = { added: new Map(), removed: new Set() };
     const add = (team, row) => roster.added.set(team, new Set([...(roster.added.get(team) ?? []), row]));
@@ -380,7 +412,7 @@ export async function writeSave(inputPath, edits, outPath, { overwriteOut = fals
     // a re-encoded save (the idempotency the userTeam block promises).
     const otherWork = (edits.players ?? []).length + (edits.records ?? []).length + (edits.staff ?? []).length
       + (edits.release ?? []).length + (edits.sign ?? []).length + (edits.trade ?? []).length
-      + (edits.lists ?? []).length + (edits.depthCharts ?? []).length;
+      + (edits.lists ?? []).length + (edits.depthCharts ?? []).length + (hasRedraft ? 1 : 0);
     if (userTeam && !otherWork && userTeam.plan.changes.length === 0) {
       copyFileSync(input, out);
       // A no-op hands the input back byte-identical, so it still has to pass the wiring check: the known-bad BUF27
@@ -445,11 +477,21 @@ export async function writeSave(inputPath, edits, outPath, { overwriteOut = fals
     if (staff) mismatches.push(...await verifyStaff(check, staff.plan));
     if (userTeam) mismatches.push(...await verifyUserTeam(check, userTeam.plan));
     if (release) mismatches.push(...await verifyRelease(check, release.plan));
+    if (redraft) mismatches.push(...await verifyRedraft(check, redraft.plan));
     if (sign) mismatches.push(...await verifySign(check, sign.plan));
     if (trade) mismatches.push(...await verifyTrade(check, trade.plan));
     if (lists) mismatches.push(...await verifyListChanges(check, lists.plan));
     if (depth) mismatches.push(...await verifyDepthCharts(check, depth.plan));
-    if (mismatches.length) throw new Error(`read-back failed:\n  ${mismatches.join('\n  ')}`);
+    const afterIntegrity = await checkRosterIntegrity(check);
+    const baselineKeys = new Set(baselineIntegrity.violations.map(v => v.key));
+    const newViolations = afterIntegrity.violations.filter(v => !baselineKeys.has(v.key));
+    if (newViolations.length) {
+      mismatches.push(...newViolations.map(v => `roster_integrity: ${v.message}`));
+    }
+    if (mismatches.length) {
+      rmSync(out, { force: true });
+      throw new Error(`read-back failed:\n  ${mismatches.join('\n  ')}`);
+    }
     // The user re-point's league-wide contract: league_setup.mjs's own verifySetup (one live user per real team, its
     // team's head coach, UserCharacter and UserEntity all one coach, that coach user-controlled, every user listed).
     // A userTeam write on a 32-user clone must pass it; when it does not, the output is deleted rather than handed back
@@ -471,6 +513,7 @@ export async function writeSave(inputPath, edits, outPath, { overwriteOut = fals
       contracts: new Set(targets.filter(t => t.contract).map(t => t.pgid)).size,
       records: new Set(records.targets.map(t => t.where)).size, recordFields: records.targets.length,
       staff: staff ? staffSummary(staff.plan) : null,
+      redraft: redraft ? redraftSummary(redraft.plan) : null,
       release: release ? releaseSummary(release.plan) : null, sign: sign ? signSummary(sign.plan) : null,
       trade: trade ? tradeSummary(trade.plan) : null, lists: lists ? listChangeSummary(lists.plan) : null,
       depthCharts: depth ? depthChartSummary(depth.plan) : null,

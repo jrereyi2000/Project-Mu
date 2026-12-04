@@ -61,6 +61,7 @@ import { tmpdir } from 'os';
 import { basename, join, resolve } from 'path';
 import { fileURLToPath } from 'url';
 import Franchise from 'madden-franchise';
+import { checkRosterIntegrity } from './roster_integrity.mjs';
 import {
   arrayRefs, arraySlots, calendarYear, capRoomUnits, decodeRef, depthSlotPgids, flagValue, isExportableGame, LEAGUE_SETTING_FALLBACK_INDEX,
   numberedFields, orderSliderRefs, pickRatings, plainFields, playerTraits, refFromValue, salaryCapUnits, schemaFieldName, STAT_KINDS,
@@ -686,6 +687,7 @@ export async function readSave(savePath) {
       league_settings: leagueSettings,
       draft_class: draftClass,
       draft_picks: draftPicks,
+      roster_integrity: await checkRosterIntegrity(franchise),
     };
   } finally {
     cleanup();

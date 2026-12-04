@@ -1196,7 +1196,7 @@ def _run_mirror_list_week(snap, player, wanted, to_index, trade, leg=None, label
                      card.name, None)] if trade else []
     result = mirror_diff.plan_rosters(snap, real, {gsis: player["pgid"]}, legs, codes,
                                       mirror_contracts.ContractBook({}), CAP)
-    p = lo.Plan(snap, lo.REGULAR_WEEK, 2026, 3, None, "u18", {}, {})
+    p = lo.Plan(snap, lo.PRESEASON, 2026, 3, None, "u18", {}, {})
     mirror = make_mirror(ops=result.ops, real_week=3)
     p.db["mirror"] = mirror.record()
     lo.step_nfl_mirror(p, mirror)
@@ -1624,7 +1624,7 @@ def test_r1_the_two_donor_case_reaches_the_save_with_distinct_players(tmp_path, 
     assert mirror.creates[0]["donor_pgid"] == 22087        # preserved donor identity
     assert [s["pgid"] for s in mirror.ps_signs] == [505]    # the best remaining eligible donor
     mirror.setting = None
-    p = lo.Plan(snap, lo.REGULAR_WEEK, 2026, 3, None, "u18r1", {}, {})
+    p = lo.Plan(snap, lo.PRESEASON, 2026, 3, None, "u18r1", {}, {})
     p.db["mirror"] = mirror.record()
     lo.step_nfl_mirror(p, mirror)
     assert p.db["mirror"]["outcomes"][f"mirror:create:{create_card.gsis_id}"][0] == "WRITTEN"

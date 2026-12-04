@@ -596,19 +596,30 @@ def test_producers_require_the_stop_migrations():
 
 def test_shadow_refuses_empty_config(monkeypatch, tmp_path):
     cur = FakeCursor()
-    for bad_cfg in ({}, None):
-        with pytest.raises(pf.FeatureRefused, match='empty config'):
-            pf.set_mode(cur, LEAGUE, 'development_opportunity', 'shadow', version='v1',
-                        config=bad_cfg, review_ref='r', now=NOW)
+    with pytest.raises(pf.FeatureRefused, match='empty config'):
+        pf.set_mode(cur, LEAGUE, 'development_opportunity', 'shadow', version='v1',
+                    config={}, review_ref='r', now=NOW)
+    with pytest.raises(pf.FeatureRefused, match='unknown fields'):
+        pf.set_mode(cur, LEAGUE, 'development_opportunity', 'shadow', version='v1',
+                    config={'k': 1}, review_ref='r', now=NOW)
+    with pytest.raises(pf.FeatureRefused, match='nonzero cap'):
+        pf.set_mode(cur, LEAGUE, 'development_opportunity', 'shadow', version='v1',
+                    config={'max_depth_score_shift': 0.0, 'max_scheme_score_shift': 0.0},
+                    review_ref='r', now=NOW)
     assert pf.mode(cur, LEAGUE, 'development_opportunity') == 'off'
 
-    # CLI exits 4 (EXIT_REFUSED) when --config is omitted or points to {}
+    # Omitting config uses DEFAULT_CONFIGS and succeeds; valid explicit config also succeeds
+    rec = pf.set_mode(cur, LEAGUE, 'development_opportunity', 'shadow', version='v1',
+                      config=None, review_ref='r', now=NOW)
+    assert rec['config'] == pf.DEFAULT_CONFIGS['development_opportunity']
+
+    # CLI exits 4 (EXIT_REFUSED) when --config points to {} and exits 0 when --config is omitted (default config)
     cfg_path = tmp_path / 'empty.json'
     cfg_path.write_text('{}')
     monkeypatch.setattr(pf, 'connect', lambda dsn: FakeConn(FakeCursor()))
     dsn = 'postgresql://u@localhost/madden_tune'
     assert pf.main(['set', 'development_opportunity', 'shadow', '--version', 'v1', '--review', 'r', '--dsn', dsn],
-                   out=lambda m: None, err=lambda m: None) == pf.EXIT_REFUSED
+                   out=lambda m: None, err=lambda m: None) == pf.EXIT_OK
     assert pf.main(['set', 'development_opportunity', 'shadow', '--version', 'v1', '--review', 'r',
                     '--config', str(cfg_path), '--dsn', dsn],
                    out=lambda m: None, err=lambda m: None) == pf.EXIT_REFUSED

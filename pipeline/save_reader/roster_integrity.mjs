@@ -1,0 +1,121 @@
+// Roster invariants I1-I5 for Madden 27 franchise saves (M-3557, p5sh2-double-draft/report.md).
+//
+// I1: Each player appears at most once across all teams' Roster and PracticeSquad lists, counting a repeat within one list.
+// I2: A player on team t's Roster has TeamIndex t and ContractStatus Signed; on its PracticeSquad, TeamIndex t and PracticeSquad.
+// I3: Every Signed player with TeamIndex < 32 is on his own team's Roster.
+// I4: ActiveRosterSize equals the Roster list length.
+// I5: A player with Draft status is on no team's list.
+import { arraySlots, decodeRef, packedRefs, playerRowsByPgid } from './lib.mjs';
+import { moveTables, readList } from './sign.mjs';
+
+export async function checkRosterIntegrity(franchise) {
+  const tables = moveTables(franchise);
+  const teamTable = await tables.byName('Team');
+  const playerTable = await tables.byName('Player');
+  const pidTableId = playerTable.header.tableId;
+
+  const playerByRow = new Map();
+  for (const [, rows] of playerRowsByPgid(playerTable)) {
+    for (const row of rows) playerByRow.set(row, playerTable.records[row]);
+  }
+
+  const violations = [];
+  const counts = { I1: 0, I2: 0, I3: 0, I4: 0, I5: 0 };
+  const add = (rule, info) => {
+    counts[rule] += 1;
+    violations.push({ rule, ...info });
+  };
+
+  // Track every list membership per player row across all teams' Roster and PracticeSquad.
+  const appearances = new Map(); // playerRow -> [{ team_index, team, list }]
+  const rosterTeamsByRow = new Map(); // playerRow -> Set(team_index)
+
+  for (const t of teamTable.records) {
+    if (t.isEmpty || t.TeamIndex >= 32) continue;
+    const teamIdx = t.TeamIndex;
+    const teamName = t.ShortName;
+    const rosterList = [];
+    const psList = [];
+
+    for (const [listName, refVal, outArr] of [['Roster', t.Roster, rosterList], ['PracticeSquad', t.PracticeSquad, psList]]) {
+      const list = await readList(tables, refVal);
+      if (!list) continue;
+      for (const d of packedRefs(list.before).refs) {
+        if (!d || d.table !== pidTableId) continue;
+        outArr.push(d.row);
+        const p = playerByRow.get(d.row);
+        const pgid = p?.PresentationId ?? null;
+        if (!appearances.has(d.row)) appearances.set(d.row, []);
+        appearances.get(d.row).push({ team_index: teamIdx, team: teamName, list: listName });
+        if (listName === 'Roster') {
+          if (!rosterTeamsByRow.has(d.row)) rosterTeamsByRow.set(d.row, new Set());
+          rosterTeamsByRow.get(d.row).add(teamIdx);
+        }
+        if (p) {
+          const wantStatus = listName === 'Roster' ? 'Signed' : 'PracticeSquad';
+          if (p.TeamIndex !== teamIdx || p.ContractStatus !== wantStatus) {
+            add('I2', {
+              key: `I2:${pgid}:${teamIdx}:${listName}`,
+              pgid,
+              team_index: teamIdx,
+              team: teamName,
+              list: listName,
+              message: `I2: pgid ${pgid} on ${teamName} ${listName} has TeamIndex=${p.TeamIndex} ContractStatus=${p.ContractStatus}`,
+            });
+          }
+          if (p.ContractStatus === 'Draft') {
+            add('I5', {
+              key: `I5:${pgid}:${teamIdx}:${listName}`,
+              pgid,
+              team_index: teamIdx,
+              team: teamName,
+              list: listName,
+              message: `I5: Draft prospect pgid ${pgid} is on ${teamName} ${listName}`,
+            });
+          }
+        }
+      }
+    }
+
+    if (t.ActiveRosterSize !== rosterList.length) {
+      add('I4', {
+        key: `I4:${teamIdx}`,
+        team_index: teamIdx,
+        team: teamName,
+        active_roster_size: t.ActiveRosterSize,
+        roster_length: rosterList.length,
+        message: `I4: ${teamName} ActiveRosterSize=${t.ActiveRosterSize} != Roster length=${rosterList.length}`,
+      });
+    }
+  }
+
+  for (const [row, locs] of appearances.entries()) {
+    if (locs.length > 1) {
+      const p = playerByRow.get(row);
+      const pgid = p?.PresentationId ?? null;
+      const where = locs.map(l => `${l.team} ${l.list}`).join(', ');
+      add('I1', {
+        key: `I1:${pgid}`,
+        pgid,
+        locations: locs,
+        message: `I1: pgid ${pgid} appears ${locs.length} times (${where})`,
+      });
+    }
+  }
+
+  for (const [row, p] of playerByRow.entries()) {
+    if (p.ContractStatus === 'Signed' && p.TeamIndex < 32) {
+      const onTeams = rosterTeamsByRow.get(row);
+      if (!onTeams || !onTeams.has(p.TeamIndex)) {
+        add('I3', {
+          key: `I3:${p.PresentationId}:${p.TeamIndex}`,
+          pgid: p.PresentationId,
+          team_index: p.TeamIndex,
+          message: `I3: Signed pgid ${p.PresentationId} has TeamIndex=${p.TeamIndex} but is not on that team's Roster`,
+        });
+      }
+    }
+  }
+
+  return { ok: violations.length === 0, counts, violations };
+}

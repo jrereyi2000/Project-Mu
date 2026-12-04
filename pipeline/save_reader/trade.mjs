@@ -64,7 +64,7 @@ export async function teamLists(tables, team) {
 
 // Plans the trades without changing anything: { plan, errors }. `contractTaken` holds `${table}:${row}` keys another
 // move of this write already assigned, so a promotion never takes the same PlayerContract row.
-export async function planTrade(franchise, items = [], { contractTaken = new Set(), activeRosterMax = ACTIVE_ROSTER_CEILING } = {}) {
+export async function planTrade(franchise, items = [], { contractTaken = new Set(), activeRosterMax = ACTIVE_ROSTER_CEILING, skipCountCheck = false } = {}) {
   const errors = [];
   const tables = moveTables(franchise);
   const ctx = await leagueContext(tables);
@@ -218,16 +218,16 @@ export async function planTrade(franchise, items = [], { contractTaken = new Set
   }
 
   errors.push(...ops.compute().errors.map(e => `trade: ${e}`));
-  errors.push(...countErrors(teamEdits, undefined, { activeRosterMax }).map(e => `trade: ${e}`));
+  if (!skipCountCheck) errors.push(...countErrors(teamEdits, undefined, { activeRosterMax }).map(e => `trade: ${e}`));
   const contractRecords = slots?.contracts.records ?? null;
   return {
     plan: { playerTable: PID, teamTable: teamTable.header.tableId, moves, picks, ops, lists: ops.lists, teamEdits,
-      contractRecords, activeRosterMax },
+      contractRecords, activeRosterMax, skipCountCheck },
     errors,
   };
 }
 
-export function applyTrade(plan) {
+export function applyTrade(plan, { skipCountCheck = plan.skipCountCheck ?? false } = {}) {
   for (const m of plan.moves) {
     if (m.newContract) {
       const c = plan.contractRecords[m.newContract.row];
@@ -237,7 +237,7 @@ export function applyTrade(plan) {
   }
   for (const pk of plan.picks) pk.record.CurrentTeam = pk.value;
   plan.ops.apply();
-  applyCounts(plan.teamEdits, { activeRosterMax: plan.activeRosterMax });
+  applyCounts(plan.teamEdits, { activeRosterMax: plan.activeRosterMax, skipCountCheck });
 }
 
 // Re-reads every traded player, pick, list and roster count from the written file.

@@ -578,6 +578,7 @@ class Plan:
         self.retirement_window = None   # summary["retirement_window"] minus roster_image (decision or window role)
         self.waiver_run = False
         self.waived_pgids = set()
+        self.redraft = None
 
     # -- lookups
     def pgid(self, player_id):
@@ -881,6 +882,10 @@ class Plan:
             return bool(e["set"]["IsInjuredReserve"])
         return self.ir.get(pgid, False)
 
+    def live_roster_count(self, team_index):
+        """Current Roster count (Signed players including IR) for `team_index` after planned moves."""
+        return len(self.rosters().get(team_index, []))
+
     # -- the document
     def finalize(self):
         """(edits document, summary). Resolves the queued signings against the free contract rows."""
@@ -978,7 +983,9 @@ class Plan:
                     entry["lists"] = lists
                 entries.append(entry)
             doc["trade"] = entries
-        if sign_out or list_out or trades:
+        if self.redraft:
+            doc["redraft"] = self.redraft
+        if sign_out or list_out or trades or self.redraft:
             doc["activeRosterMax"] = te.roster_limit(self.stage)
         charts = self._charts()
         if charts:
@@ -2499,10 +2506,11 @@ def step_staff(plan, cur, snapshot):
 
 
 def step_draft(plan, slots, boards, jr, seed, comp_schedule=None):
-    """Every pick from the team boards (JR's from the war room) signed with a rookie deal. `comp_schedule` is the
-    class's per-round comp-pick counts (index 0 = round 1; contracts_engine.round_for_overall_pick's shape), so a
-    compensatory pick's `drafted_round` lands in its awarded round (3-7). A class with no comp rows passes all
-    zeros (or None) and behaves exactly as before."""
+    """Plan every pick from the team boards (JR's from the war room) without writing signings at DRAFT (M-3557).
+    Madden sims the draft at DRAFT -> RECAP_UDFA, and `step_redraft` at RECAP_UDFA overrides Madden's picks with
+    these planned picks before UDFA runs. `comp_schedule` is the class's per-round comp-pick counts (index 0 = round 1;
+    contracts_engine.round_for_overall_pick's shape), so a compensatory pick's `drafted_round` lands in its awarded
+    round (3-7)."""
     prospects = {g: p for g, p in plan.players.items() if p.get("status") == "Draft"}
     by_name = defaultdict(list)
     for g, p in prospects.items():
@@ -2521,14 +2529,117 @@ def step_draft(plan, slots, boards, jr, seed, comp_schedule=None):
     fallback = sorted(prospects, key=lambda g: (order.get(g, 10 ** 6), -(prospects[g].get("overall") or 0), g))
     picks = choose_picks(slots, board_pgids, jr_pgids, fallback)
     cap = getattr(plan, "league_cap_dollars", None) or league_cap(getattr(plan, "state", None), getattr(plan, "snapshot", None))
+    planned = []
     for pk in picks:
         team = plan.team_index.get(pk["team_id"])
         c = ce.rookie_contract(min(max(1, pk["overall_pick"]), ce.CBA["DRAFT_PICKS"]), plan.target, cap,
                                comp_schedule=comp_schedule)
-        plan.sign_player(pk["pgid"], team, "Roster", c, PRIORITY_STAGE,
-                         f"drafted {pk['overall_pick']} ({pk['source'].lower()})")
+        block = plan._deal_block(pk["pgid"], c, None, None) if hasattr(plan, "_deal_block") else None
+        planned.append({
+            "pgid": pk["pgid"],
+            "team_id": pk["team_id"],
+            "team_index": team,
+            "overall_pick": pk["overall_pick"],
+            "round": c["drafted_round"],
+            "source": pk["source"],
+            "contract": c,
+            "block": block,
+        })
         plan.counts[f"draft_{pk['source'].lower()}"] += 1
-    return picks
+    if isinstance(getattr(plan, "db", None), dict):
+        plan.db["draft_plan"] = planned
+        plan.db["draft_class_pgids"] = sorted(prospects.keys())
+    return planned
+
+
+def step_redraft(plan, cur):
+    """At RECAP_UDFA, override Madden's simulated draft with the picks planned at DRAFT (M-3557, M-3566)."""
+    cur.execute(
+        """SELECT summary->'draft_plan', summary->'draft_class_pgids'
+           FROM league_office_runs
+           WHERE season = %s AND stage = %s AND summary ? 'draft_plan'
+           ORDER BY id DESC LIMIT 1""",
+        (plan.season, DRAFT),
+    )
+    row = cur.fetchone()
+    if not row or not row[0]:
+        return None
+    draft_plan = row[0]
+    class_pgids = set(row[1] or ())
+    mu_by_pgid = {int(pk["pgid"]): pk for pk in draft_plan if pk.get("pgid") is not None}
+
+    reassign, sign, release = [], [], []
+    for pk in draft_plan:
+        g = int(pk["pgid"])
+        team_idx = pk.get("team_index")
+        if team_idx is None:
+            team_idx = plan.team_index.get(pk.get("team_id"))
+        if team_idx is None or g not in plan.players:
+            continue
+        block = pk.get("block") or plan._deal_block(g, pk.get("contract"), None, None)
+        entry = {
+            "pgid": g,
+            "team_index": int(team_idx),
+            "draft_round": int(pk["round"]),
+            "draft_pick": int(pk["overall_pick"]),
+            "contract": block,
+        }
+        status, _ = plan.roster_status(g)
+        if status in ("Draft", "FreeAgent"):
+            sign.append(entry)
+        else:
+            reassign.append(entry)
+
+    # Any Madden-drafted player from the class who was not in Mu's draft plan is released to the UDFA pool.
+    for g, p in plan.players.items():
+        if g in mu_by_pgid:
+            continue
+        in_class = g in class_pgids or (
+            p.get("status") == "Signed" and (p.get("years_pro") or 0) == 0
+            and p.get("draft_round") is not None and 1 <= int(p["draft_round"]) <= 7
+        )
+        if in_class and plan.roster_status(g)[0] not in ("Draft", "FreeAgent"):
+            release.append(g)
+
+    if not reassign and not sign and not release:
+        return None
+
+    plan.redraft = {"reassign": reassign, "sign": sign, "release": release}
+    plan.counts["redraft_reassign"] = len(reassign)
+    plan.counts["redraft_sign"] = len(sign)
+    plan.counts["redraft_release"] = len(release)
+
+    # Update in-memory plan state so step_udfa sees post-redraft rosters and free agents.
+    roster_by_team = {
+        t["team_index"]: list(t["roster"])
+        for t in (plan.snapshot.get("teams") or [])
+        if t.get("team_index") is not None and isinstance(t.get("roster"), list)
+    }
+    def _drop_from_all_rosters(pg):
+        for rlist in roster_by_team.values():
+            while pg in rlist:
+                rlist.remove(pg)
+
+    for g in release:
+        _drop_from_all_rosters(g)
+        plan.view[g] = ("FreeAgent", FREE_AGENT_TEAM)
+        if g in plan.players:
+            plan.players[g]["status"] = "FreeAgent"
+            plan.players[g]["team_index"] = FREE_AGENT_TEAM
+    for entry in reassign + sign:
+        g, tidx = entry["pgid"], entry["team_index"]
+        _drop_from_all_rosters(g)
+        if tidx in roster_by_team:
+            roster_by_team[tidx].append(g)
+        plan.view[g] = ("Signed", tidx)
+        if g in plan.players:
+            plan.players[g]["status"] = "Signed"
+            plan.players[g]["team_index"] = tidx
+    for t in (plan.snapshot.get("teams") or []):
+        tidx = t.get("team_index")
+        if tidx in roster_by_team:
+            t["roster"] = roster_by_team[tidx]
+    return plan.redraft
 
 
 def plan_gm_offseason_stage(cur, league_stage, dry_run=False):
@@ -2688,18 +2799,37 @@ def _week_already_written(cur, season, stage, week):
 
 
 def _offseason_start_needs_retry(cur, season, stage):
-    """True when `stage` is a later offseason stop and OFFSEASON_START failed without a WRITTEN run (or prior retry)
-    for `season`."""
+    """True when `stage` is a later offseason stop and OFFSEASON_START failed without a WRITTEN run or any prior
+    retry (WRITTEN or FAILED) for `season`."""
     if stage == OFFSEASON_START or stage not in te.OFFSEASON_STAGES:
         return False
     cur.execute(
         """SELECT EXISTS (SELECT 1 FROM league_office_runs
                           WHERE season = %s AND stage = 'OFFSEASON_START' AND status = 'FAILED')
                   AND NOT EXISTS (SELECT 1 FROM league_office_runs
+                                  WHERE season = %s
+                                    AND ((stage = 'OFFSEASON_START' AND status = 'WRITTEN')
+                                         OR summary->>'retried_offseason_start' = 'true'))""",
+        (season, season),
+    )
+    row = cur.fetchone()
+    return bool(row and row[0])
+
+
+def _offseason_start_retry_exhausted(cur, season, stage):
+    """True when OFFSEASON_START failed, a retry already ran (and failed), and no WRITTEN OFFSEASON_START exists."""
+    if stage == OFFSEASON_START or stage not in te.OFFSEASON_STAGES:
+        return False
+    cur.execute(
+        """SELECT EXISTS (SELECT 1 FROM league_office_runs
+                          WHERE season = %s AND stage = 'OFFSEASON_START' AND status = 'FAILED')
+                  AND EXISTS (SELECT 1 FROM league_office_runs
+                              WHERE season = %s AND summary->>'retried_offseason_start' = 'true')
+                  AND NOT EXISTS (SELECT 1 FROM league_office_runs
                                   WHERE season = %s AND status = 'WRITTEN'
                                     AND (stage = 'OFFSEASON_START'
                                          OR summary->>'retried_offseason_start' = 'true'))""",
-        (season, season),
+        (season, season, season),
     )
     row = cur.fetchone()
     return bool(row and row[0])
@@ -2920,6 +3050,8 @@ def step_street_fa(plan, deps, cur, seed):
                 c["roster_spots"] = max(0, new_spots)
             elif delta < 0:
                 c["roster_spots"] = max(0, int(c["roster_spots"]) + delta)
+            elif plan.stage in IN_SEASON and init_active >= MAX_ACTIVE - 15:
+                c["roster_spots"] = min(max(0, int(c["roster_spots"])), max(0, MAX_ACTIVE - live_active))
         needs[tid] = c
     if all(ctx.get("roster_spots", 1) <= 0 for ctx in needs.values()):
         return
@@ -3153,6 +3285,7 @@ def plan_stage(cur, snapshot, stage, seed, deps=None, wave=None, state=None, sou
         wave = wave or (FA_WAVES if stage == COMBINE else 1)
     season, week = league_season(snapshot, stage), league_week(snapshot, stage)
     retry_offseason_start = _offseason_start_needs_retry(cur, season, stage)
+    retry_exhausted = False if retry_offseason_start else _offseason_start_retry_exhausted(cur, season, stage)
     calendar = snapshot["season"]["calendar_year"]
     begin = getattr(deps, "begin_stage", None)
     if begin is not None:
@@ -3160,6 +3293,8 @@ def plan_stage(cur, snapshot, stage, seed, deps=None, wave=None, state=None, sou
     teams = deps.team_ids(cur, snapshot)
     plan = Plan(snapshot, stage, season, week, wave if stage in FA_STAGES else None, seed, teams,
                 deps.pgid_map(cur), state)
+    if retry_exhausted:
+        plan.warn("OFFSEASON_START retry exhausted; skipping progression/cap/staff retry for this season")
     if state is None:
         plan.warn("no league state from the save: team cap fields and spare contract rows unknown")
 
@@ -3286,6 +3421,7 @@ def plan_stage(cur, snapshot, stage, seed, deps=None, wave=None, state=None, sou
             step_draft(plan, slots, boards, jr, seed, comp_schedule)
         plan.step("draft", _draft)
     elif stage == UDFA:
+        plan.step("redraft", step_redraft, plan, cur)
         plan.step("undrafted free agents", step_udfa, plan, deps, cur, seed)
     elif stage == PRESEASON:
         plan.step("preseason roster limit", step_cutdown, plan, deps, cur, seed, limit=te.OFFSEASON_ROSTER_LIMIT)
@@ -3364,6 +3500,9 @@ def plan_stage(cur, snapshot, stage, seed, deps=None, wave=None, state=None, sou
         summary["retried_offseason_start"] = True
     if plan.db.get("mirror"):
         summary["mirror"] = dict(plan.db["mirror"])
+    if plan.db.get("draft_plan") is not None:
+        summary["draft_plan"] = plan.db["draft_plan"]
+        summary["draft_class_pgids"] = plan.db.get("draft_class_pgids") or []
     return {"stage": stage, "wave": plan.wave, "season": season, "week": week, "calendar_year": calendar,
             "seed": seed, "edits": edits, "edits_hash": canonical_hash(edits), "league_edits": league_edits,
             "prepared": prepared, "progression": prog_info, "summary": summary, "drift": drift,
@@ -4247,12 +4386,15 @@ def run(cur, snapshot, save_path, stage="auto", dry_run=False, confirm_franchise
     if bind is not None:
         bind(run_id)
     gm_stages = plan_gm_offseason_stage(cur, stage, dry_run)   # a dry run plans too; its rows roll back below
+    retrying_offseason_start = _offseason_start_needs_retry(cur, meta["season"], stage)
     try:
         plan = plan_stage(cur, snapshot, stage, seed, deps=deps, wave=wave, state=state, source_fingerprint=input_sha)
     except Exception as e:
         conn.rollback()                          # nothing prepared survives
         if run_id is not None:
-            _finish_run(cur, run_id, "FAILED", error=f"planning failed: {type(e).__name__}: {e}")
+            fail_summary = {"retried_offseason_start": True} if retrying_offseason_start else None
+            _finish_run(cur, run_id, "FAILED", summary=fail_summary,
+                        error=f"planning failed: {type(e).__name__}: {e}")
             conn.commit()
         raise
     report = {"stage": plan["stage"], "wave": plan["wave"], "season": plan["season"], "week": plan["week"],

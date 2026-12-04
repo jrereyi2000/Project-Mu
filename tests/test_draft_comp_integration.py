@@ -361,14 +361,16 @@ class FakePlan:
 def test_league_office_gives_a_comp_pick_its_awarded_round():
     slots = [{"overall_pick": 97, "team_id": 1}]
     plan = FakePlan()
-    lo.step_draft(plan, slots, {}, {}, 1, [0, 0, 4, 0, 0, 0, 0])
-    assert plan.signs[0][2]["drafted_round"] == 3            # pick 97 is a Round-3 comp
-    assert plan.signs[0][3] == "drafted 97 (fallback)"
+    picks = lo.step_draft(plan, slots, {}, {}, 1, [0, 0, 4, 0, 0, 0, 0])
+    assert plan.signs == []                                     # DRAFT plans picks without signing (M-3557)
+    assert picks[0]["contract"]["drafted_round"] == 3           # pick 97 is a Round-3 comp
+    assert picks[0]["source"] == "FALLBACK"
 
     # a class with no comp rows behaves exactly as before (97 is a static Round-4 pick)
     for plan, schedule in ((FakePlan(), [0] * 7), (FakePlan(), None)):
-        lo.step_draft(plan, slots, {}, {}, 1, schedule)
-        assert plan.signs[0][2]["drafted_round"] == 4
+        picks = lo.step_draft(plan, slots, {}, {}, 1, schedule)
+        assert plan.signs == []
+        assert picks[0]["contract"]["drafted_round"] == 4
 
 
 def test_draft_inputs_builds_the_comp_schedule_from_draft_picks():

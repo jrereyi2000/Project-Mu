@@ -1424,7 +1424,7 @@
       "exits": {}
     },
     "DRAFT_LAUNCH": {
-      "note": "Seen 2026-11-10 (P2-02): after START THE NFL DRAFT, the page asks to kick off the 2027 draft with START DRAFTING and SIMULATE DRAFT. Project Mu has already written its picks into the save, so the pilot takes SIMULATE DRAFT and never drafts by hand (JR: 'click Draft and then click Simulate Draft'). Windows OCR reads the label as SIMULATEDRAFT.",
+      "note": "Seen 2026-11-10 (P2-02): after START THE NFL DRAFT, the page asks to kick off the 2027 draft with START DRAFTING and SIMULATE DRAFT. The pilot takes SIMULATE DRAFT to advance past the draft screen and never drafts by hand; Project Mu plans its picks at DRAFT and overrides Madden's simulated draft at RECAP_UDFA via `redraft` (M-3557). Windows OCR reads the label as SIMULATEDRAFT.",
       "all": [
         "START DRAFTING"
       ],

@@ -381,7 +381,7 @@ producers → relationships → profiles → evolution → focus_refresh
 
 For each feature:
 
-1. `python3 -m personality.features set <FEATURE> shadow --version <v> --review "..."` on the **tuning DB**.
+1. `python3 -m personality.features set <FEATURE> shadow --version <v> --review "..."` on the **tuning DB** (uses `DEFAULT_CONFIGS[<FEATURE>]` when `--config` is omitted; explicit `{}` or invalid feature config is refused with exit 4).
 2. Run one full simulated season (P2-05).
 3. Read the feature's report; compare against the decision targets (P3-06).
 4. Adjust the feature's constants; bump `<version>`; repeat.

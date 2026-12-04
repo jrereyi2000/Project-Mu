@@ -5554,7 +5554,8 @@ DRAFT_SIM_TIMEOUT = 600            # seconds the draft sim runs (JR: the draft o
 def _simulate_draft(pilot, timeout=DRAFT_SIM_TIMEOUT, poll=4.0):
     """Draft week: open the DRAFT tab, start the draft, take SIMULATE DRAFT, and wait for the next
     hub. Simming the draft IS the advance — Madden moves to the recap stop itself, so no ADVANCE
-    WEEK is pressed. Project Mu has already written its picks into the save (TUNING_LEAGUE.md §6)."""
+    WEEK is pressed. Project Mu plans its picks at DRAFT without writing them and overrides Madden's
+    simulated draft at RECAP_UDFA via `redraft` before UDFA runs (M-3557, TUNING_LEAGUE.md §6)."""
     frame, screen = pilot.look()
     if screen == "DRAFT_HUB":
         # the button OCRs as just START (2026-11-10, p2g), so the catalog anchors it on that word

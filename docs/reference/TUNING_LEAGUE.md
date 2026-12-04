@@ -491,8 +491,9 @@ advance (a franchise load, one week, a quit) plus a full weekly ingest per stop.
 ```
 
 Two places still belong to Madden inside that loop: the free-agency-week and UDFA live events must be skipped, and
-the draft screen only advances by simming the draft. The pilot sims the draft **after** Mu has written the picks,
-and the run must read the save back to confirm Madden kept them. The one exception to the loop is P4's supersim
+the draft screen only advances by simming the draft. Mu plans its picks at DRAFT without writing them, the pilot
+sims the draft, and Mu overrides Madden's simulated draft at RECAP_UDFA via `redraft` before UDFA runs (M-3557);
+the ingest checks `roster_integrity` (`I1-I5`) and stops with `StepFailed` if any violation remains after the write. The one exception to the loop is P4's supersim
 measurement, which only needs `--to regular-season-end` and never touches the offseason.
 
 **Week 1 has one more Madden gate:** the Weekly Hub's draft-class card ("Which rookies will we see in April's

@@ -56,7 +56,7 @@ export async function depthLists(tables, team) {
 // Plans the same-team list changes without changing anything: { plan, errors }. `contractTaken` excludes
 // PlayerContract rows another move of this write already assigned; `project` maps `${table}:${row}` to the list values
 // the earlier moves of the write leave, so a plan-time capacity check sees their result.
-export async function planListChanges(franchise, items = [], { contractTaken = new Set(), project = new Map(), activeRosterMax = ACTIVE_ROSTER_CEILING } = {}) {
+export async function planListChanges(franchise, items = [], { contractTaken = new Set(), project = new Map(), activeRosterMax = ACTIVE_ROSTER_CEILING, skipCountCheck = false } = {}) {
   const errors = [];
   const tables = moveTables(franchise);
   const ctx = await leagueContext(tables);
@@ -157,16 +157,16 @@ export async function planListChanges(franchise, items = [], { contractTaken = n
 
   const projectValues = l => project.get(`${l.table}:${l.row}`) ?? l.before;
   errors.push(...ops.compute(projectValues).errors.map(e => `list: ${e}`));
-  errors.push(...countErrors(teamEdits, undefined, { activeRosterMax }).map(e => `list: ${e}`));
+  if (!skipCountCheck) errors.push(...countErrors(teamEdits, undefined, { activeRosterMax }).map(e => `list: ${e}`));
   const contractRecords = slots?.contracts.records ?? null;
   return {
     plan: { playerTable: PID, teamTable: teamTable.header.tableId, moves, ops, lists: ops.lists, teamEdits,
-      contractRecords, activeRosterMax },
+      contractRecords, activeRosterMax, skipCountCheck },
     errors,
   };
 }
 
-export function applyListChanges(plan) {
+export function applyListChanges(plan, { skipCountCheck = plan.skipCountCheck ?? false } = {}) {
   for (const m of plan.moves) {
     if (m.contract) {
       const c = plan.contractRecords[m.contract.row];
@@ -175,7 +175,7 @@ export function applyListChanges(plan) {
     for (const [k, v] of Object.entries(m.set)) m.record[k] = v;
   }
   plan.ops.apply();
-  applyCounts(plan.teamEdits, { activeRosterMax: plan.activeRosterMax });
+  applyCounts(plan.teamEdits, { activeRosterMax: plan.activeRosterMax, skipCountCheck });
 }
 
 // Re-reads every changed player, his contract row, the lists and roster counts from the written file.

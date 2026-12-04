@@ -202,9 +202,11 @@ export function countErrors(teamEdits, value = (t, k) => t.record[k], { activeRo
   return errors;
 }
 
-export function applyCounts(teamEdits, { activeRosterMax = ACTIVE_ROSTER_CEILING } = {}) {
-  const errors = countErrors(teamEdits, undefined, { activeRosterMax });
-  if (errors.length) throw new Error(`edits refused, nothing written:\n  ${errors.join('\n  ')}`);
+export function applyCounts(teamEdits, { activeRosterMax = ACTIVE_ROSTER_CEILING, skipCountCheck = false } = {}) {
+  if (!skipCountCheck) {
+    const errors = countErrors(teamEdits, undefined, { activeRosterMax });
+    if (errors.length) throw new Error(`edits refused, nothing written:\n  ${errors.join('\n  ')}`);
+  }
   for (const t of teamEdits) {
     for (const [k, d] of Object.entries(t.delta)) {
       if (d) t.record[k] += d;
@@ -342,7 +344,7 @@ export function allocateContract(slots, block) {
 
 // Plans the signings without changing anything: { plan, errors }. `freedContracts`: PlayerContract references a
 // release in the same write leaves unreferenced (release plan's releases[].contract), usable as free rows.
-export async function planSign(franchise, items = [], { freedContracts = [], activeRosterMax = ACTIVE_ROSTER_CEILING } = {}) {
+export async function planSign(franchise, items = [], { freedContracts = [], activeRosterMax = ACTIVE_ROSTER_CEILING, skipCountCheck = false } = {}) {
   const errors = [];
   const tables = moveTables(franchise);
   const ctx = await leagueContext(tables);
@@ -447,16 +449,16 @@ export async function planSign(franchise, items = [], { freedContracts = [], act
 
   const dry = ops.compute();
   errors.push(...dry.errors.map(e => `sign: ${e}`));
-  errors.push(...countErrors(teamEdits, undefined, { activeRosterMax }).map(e => `sign: ${e}`));
+  if (!skipCountCheck) errors.push(...countErrors(teamEdits, undefined, { activeRosterMax }).map(e => `sign: ${e}`));
   const contractRecords = contracts ? contracts.records : null;
   return {
     plan: { playerTable: PID, teamTable: teamTable.header.tableId, signs, ops, lists: ops.lists, teamEdits, contractRecords,
-      activeRosterMax },
+      activeRosterMax, skipCountCheck },
     errors,
   };
 }
 
-export function applySign(plan) {
+export function applySign(plan, { skipCountCheck = plan.skipCountCheck ?? false } = {}) {
   for (const s of plan.signs) {
     if (s.contract) {
       const c = plan.contractRecords[s.contract.row];
@@ -465,7 +467,7 @@ export function applySign(plan) {
     for (const [k, v] of Object.entries(s.set)) s.record[k] = v;
   }
   plan.ops.apply();
-  applyCounts(plan.teamEdits, { activeRosterMax: plan.activeRosterMax });
+  applyCounts(plan.teamEdits, { activeRosterMax: plan.activeRosterMax, skipCountCheck });
 }
 
 // Re-reads every signed player, his contract row, the lists and roster counts from the written file.

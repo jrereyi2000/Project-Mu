@@ -778,10 +778,11 @@ def test_draft_signs_picks_from_boards_and_jr():
                                   {"overall_pick": 3, "team_id": AZ}],
                                  {AZ: [("Be Ta", "WR")]}, {2: ("Al Pha", "QB")}))
     p = plan("DRAFT", snap, deps, state=dict(STATE, spare_contract_rows=3))
-    got = [(s["pgid"], s["team_index"]) for s in p["edits"]["sign"]]
+    assert "sign" not in p["edits"]
+    got = [(s["pgid"], s["team_index"]) for s in p["summary"]["draft_plan"]]
     assert got == [(21, 1), (20, 0), (22, 1)]
     rookie = ce.rookie_contract(1, SEASON + 1, 25540 * 10_000)
-    assert p["edits"]["sign"][0]["contract"]["SalaryYear0"] == round(rookie["salary_by_year"][0] / 10_000)
+    assert p["summary"]["draft_plan"][0]["block"]["SalaryYear0"] == round(rookie["salary_by_year"][0] / 10_000)
     assert p["summary"]["draft_jr"] == 1 and p["summary"]["draft_board"] == 1 and p["summary"]["draft_fallback"] == 1
 
 
