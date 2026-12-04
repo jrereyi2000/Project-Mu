@@ -78,7 +78,7 @@ async function playerLists(tables, teams) {
   for (const team of teams) {
     for (const key of TEAM_LISTS) {
       const a = await readArray(tables, team[key], `${team.ShortName} ${key}`);
-      if (a) lists.push(a);
+      if (a) lists.push({ ...a, teamIndex: team.TeamIndex, key });
     }
     const dcRef = decodeRef(team.DepthChart);
     if (!dcRef) continue;
@@ -154,11 +154,12 @@ export async function planRelease(franchise, pgids, { exclude = new Set() } = {}
   const isReleased = ref => ref.table === playerTable.header.tableId && released.has(ref.row);
   for (const l of lists) {
     l.after = l.before;
-    const removed = l.before.map(decodeRef).filter(r => r && isReleased(r)).length;
-    if (!removed) continue;
+    const removedRefs = l.before.map(decodeRef).filter(r => r && isReleased(r));
+    if (!removedRefs.length) continue;
     if (!l.depth && !packedRefs(l.before).packed) { errors.push(`${l.label}: not packed from slot 0`); continue; }
     l.after = withoutRefs(l.before, isReleased);
-    l.removed = removed;
+    l.removed = removedRefs.length;
+    l.removedRows = removedRefs.map(r => r.row);
   }
   if (freeAgents) {
     const { refs, packed } = packedRefs(freeAgents.before);
@@ -172,10 +173,15 @@ export async function planRelease(franchise, pgids, { exclude = new Set() } = {}
 
   // Team roster counts.
   const teamEdits = [];
+  const releaseByRow = new Map(releases.map(r => [r.row, r]));
   for (const team of teams) {
     const out = releases.filter(r => r.teamIndex === team.TeamIndex && r.status === 'Signed');
-    if (!out.length) continue;
-    const drop = { ActiveRosterSize: out.filter(r => !r.ir).length, SalCapRosterSize: out.length,
+    const rosterList = lists.find(l => l.teamIndex === team.TeamIndex && l.key === 'Roster');
+    const extraRows = (rosterList?.removedRows ?? []).filter(row => !out.some(r => r.row === row));
+    if (!out.length && !extraRows.length) continue;
+    const extraNonIr = extraRows.filter(row => !releaseByRow.get(row)?.ir).length;
+    const drop = { ActiveRosterSize: out.filter(r => !r.ir).length + extraNonIr,
+      SalCapRosterSize: out.length + extraRows.length,
       SalCapNextYearRosterSize: out.filter(r => r.nextYear).length };
     const set = {};
     for (const k of ROSTER_COUNTS) {

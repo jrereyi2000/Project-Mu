@@ -6,8 +6,9 @@ import { tmpdir } from 'os';
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 import Franchise from 'madden-franchise';
+import { arraySlots, decodeRef, encodeRef, packedRefs } from '../lib.mjs';
 import { readSave } from '../pc_save_reader.mjs';
-import { moveTables } from '../sign.mjs';
+import { moveTables, readList } from '../sign.mjs';
 import { writeSave } from '../save_writer.mjs';
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
@@ -191,6 +192,64 @@ test('J1/J2/M-3597: final-state ARS handles C1-C4, T3, T4, IR FA sign, drifted t
       const sRepaired = await readSave(outRepaired);
       assert.equal(sRepaired.roster_integrity.ok, true, `repaired integrity: ${JSON.stringify(sRepaired.roster_integrity.violations)}`);
       assert.equal(await teamArs(outRepaired, det.team_index), 64);
+
+      // K1 D3: DET record 67, true 65, max 65, signs 1 -> REFUSED (true count 65 -> 66 exceeds 65).
+      const fa0 = before.players.find(p => p.status === 'FreeAgent' && p.team_index === 32 && !p.injury?.injured_reserve);
+      assert.ok(fa0);
+      await assert.rejects(
+        writeSave(drifted, {
+          sign: [{ pgid: fa0.pgid, team_index: det.team_index, list: 'Roster', contract: SAMPLE_CONTRACT }],
+          activeRosterMax: 65,
+        }, join(dir, 'OUT-K1-D3')),
+        /exceeds max 65/,
+      );
+
+      // K1 D4: DET record 63, true 65, max 63, releases 1 -> WRITTEN with ARS 64 and I4 = 0.
+      const driftedLow = join(dir, 'MUBASE-DRIFTED-LOW');
+      copyFileSync(inCopy, driftedLow);
+      const fLow = await Franchise.create(driftedLow, { autoParse: true, saveOnChange: false });
+      const teamTableLow = await moveTables(fLow).byName('Team');
+      const detRecLow = teamTableLow.records.find(r => !r.isEmpty && r.TeamIndex === det.team_index);
+      detRecLow.ActiveRosterSize -= 2;
+      await fLow.save(driftedLow);
+
+      const outD4 = join(dir, 'OUT-K1-D4');
+      await writeSave(driftedLow, {
+        release: [healthyDet.pgid],
+        activeRosterMax: 63,
+      }, outD4);
+      const sD4 = await readSave(outD4);
+      assert.equal(sD4.roster_integrity.ok, true, `D4 integrity: ${JSON.stringify(sD4.roster_integrity.violations)}`);
+      assert.equal(await teamArs(outD4, det.team_index), 64);
+
+      // K2 P3: releasing a player also listed on another team's Roster touches that team and updates its ARS and SalCapRosterSize.
+      const dupSave = join(dir, 'MUBASE-DUP');
+      copyFileSync(inCopy, dupSave);
+      const fDup = await Franchise.create(dupSave, { autoParse: true, saveOnChange: false });
+      const tDup = moveTables(fDup);
+      const pDup = await tDup.byName('Player');
+      const teamDup = await tDup.byName('Team');
+      const detPlayerRow = pDup.records.findIndex(r => !r.isEmpty && r.PresentationId === healthyDet.pgid);
+      assert.ok(detPlayerRow >= 0);
+      const chiRec = teamDup.records.find(r => !r.isEmpty && r.TeamIndex === chi.team_index);
+      const chiList = await readList(tDup, chiRec.Roster);
+      const chiRefs = packedRefs(chiList.before).refs;
+      const chiSlots = arraySlots(Object.keys(chiList.record.fields));
+      chiList.record[chiSlots[chiRefs.length]] = encodeRef(pDup.header.tableId, detPlayerRow);
+      chiRec.ActiveRosterSize += 1;
+      chiRec.SalCapRosterSize += 1;
+      await fDup.save(dupSave);
+
+      const outP3 = join(dir, 'OUT-K2-P3');
+      await writeSave(dupSave, {
+        release: [healthyDet.pgid],
+        activeRosterMax: 80,
+      }, outP3);
+      const sP3 = await readSave(outP3);
+      assert.equal(sP3.roster_integrity.ok, true, `P3 integrity: ${JSON.stringify(sP3.roster_integrity.violations)}`);
+      assert.equal(await teamArs(outP3, chi.team_index), 65);
+      const chiAfter = teamByShort(sP3, 'CHI');
+      assert.equal(chiAfter.cap.SalCapRosterSize, 65);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

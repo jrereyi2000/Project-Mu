@@ -279,6 +279,16 @@ export function planEdits(table, edits) {
   return { targets, errors };
 }
 
+function countListArs(rList, pidTableId, players) {
+  if (!rList) return 0;
+  let ars = 0;
+  for (const d of packedRefs(rList.before).refs) {
+    if (!d || d.table !== pidTableId) continue;
+    if (!players.records[d.row]?.IsInjuredReserve) ars += 1;
+  }
+  return ars;
+}
+
 export async function writeSave(inputPath, edits, outPath, { overwriteOut = false, confirmFranchiseClosed = false,
   maddenState } = {}) {
   const input = resolve(inputPath);
@@ -306,11 +316,16 @@ export async function writeSave(inputPath, edits, outPath, { overwriteOut = fals
     if (!baselineIntegrity.ok) {
       console.error(`warning: input save has ${baselineIntegrity.violations.length} pre-existing roster_integrity violations`);
     }
+    const players = await playerTable(franchise);
     const beforeArs = new Map();
     {
-      const preTeamTable = await moveTables(franchise).byName('Team');
+      const tables = moveTables(franchise);
+      const preTeamTable = await tables.byName('Team');
+      const pidTableId = players.header.tableId;
       for (const rec of preTeamTable.records) {
-        if (!rec.isEmpty && rec.TeamIndex < 32) beforeArs.set(rec.TeamIndex, rec.ActiveRosterSize);
+        if (rec.isEmpty || rec.TeamIndex >= 32) continue;
+        const rList = await readList(tables, rec.Roster);
+        beforeArs.set(rec.TeamIndex, countListArs(rList, pidTableId, players));
       }
     }
     const activeRosterMax = Number.isFinite(edits.activeRosterMax) ? edits.activeRosterMax : ACTIVE_ROSTER_CEILING;
@@ -318,7 +333,6 @@ export async function writeSave(inputPath, edits, outPath, { overwriteOut = fals
     const redraft = hasRedraft ? await planRedraft(franchise, edits.redraft, { activeRosterMax }) : null;
     const redraftAppliedEarly = Boolean(redraft && !redraft.errors.length);
     if (redraftAppliedEarly) applyRedraft(redraft.plan);
-    const players = await playerTable(franchise);
     const { targets, errors } = planEdits(players, edits);
     if (redraft) errors.push(...redraft.errors);
     const contract = await planContractEdits(franchise, players, edits);
@@ -418,6 +432,7 @@ export async function writeSave(inputPath, edits, outPath, { overwriteOut = fals
     const touchedTeams = new Set();
     for (const t of redraft?.plan.teamEdits ?? []) if (t.record.TeamIndex < 32) touchedTeams.add(t.record.TeamIndex);
     for (const r of release?.plan.releases ?? []) if (r.teamIndex < 32) touchedTeams.add(r.teamIndex);
+    for (const l of release?.plan.lists ?? []) if (l.removed && l.key === 'Roster' && l.teamIndex < 32) touchedTeams.add(l.teamIndex);
     for (const s of sign?.plan.signs ?? []) if (s.teamIndex < 32) touchedTeams.add(s.teamIndex);
     for (const m of trade?.plan.moves ?? []) {
       if (m.fromIndex < 32) touchedTeams.add(m.fromIndex);
@@ -500,15 +515,7 @@ export async function writeSave(inputPath, edits, outPath, { overwriteOut = fals
       for (const teamRec of teamTable.records) {
         if (teamRec.isEmpty || !touchedTeams.has(teamRec.TeamIndex)) continue;
         const rList = await readList(tables, teamRec.Roster);
-        let ars = 0;
-        if (rList) {
-          for (const d of packedRefs(rList.before).refs) {
-            if (!d || d.table !== pidTableId) continue;
-            const pRec = players.records[d.row];
-            if (!pRec?.IsInjuredReserve) ars += 1;
-          }
-        }
-        teamRec.ActiveRosterSize = ars;
+        teamRec.ActiveRosterSize = countListArs(rList, pidTableId, players);
       }
     }
     if (depth) applyDepthCharts(depth.plan);
