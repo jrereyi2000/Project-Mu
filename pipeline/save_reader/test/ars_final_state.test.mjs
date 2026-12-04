@@ -222,14 +222,18 @@ test('J1/J2/M-3597: final-state ARS handles C1-C4, T3, T4, IR FA sign, drifted t
       assert.equal(sD4.roster_integrity.ok, true, `D4 integrity: ${JSON.stringify(sD4.roster_integrity.violations)}`);
       assert.equal(await teamArs(outD4, det.team_index), 64);
 
-      // K2 P3: releasing a player also listed on another team's Roster touches that team and updates its ARS and SalCapRosterSize.
+      // K2 P3 (+ L2): releasing a player also listed on another team's Roster touches that team and updates its ARS, SalCapRosterSize, and SalCapNextYearRosterSize.
+      const nextYearDet = before.players.find(
+        p => p.team_index === det.team_index && p.status === 'Signed' && !p.injury?.injured_reserve
+          && (p.contract_length ?? 0) - (p.contract_year ?? 0) > 1,
+      ) ?? healthyDet;
       const dupSave = join(dir, 'MUBASE-DUP');
       copyFileSync(inCopy, dupSave);
       const fDup = await Franchise.create(dupSave, { autoParse: true, saveOnChange: false });
       const tDup = moveTables(fDup);
       const pDup = await tDup.byName('Player');
       const teamDup = await tDup.byName('Team');
-      const detPlayerRow = pDup.records.findIndex(r => !r.isEmpty && r.PresentationId === healthyDet.pgid);
+      const detPlayerRow = pDup.records.findIndex(r => !r.isEmpty && r.PresentationId === nextYearDet.pgid);
       assert.ok(detPlayerRow >= 0);
       const chiRec = teamDup.records.find(r => !r.isEmpty && r.TeamIndex === chi.team_index);
       const chiList = await readList(tDup, chiRec.Roster);
@@ -238,11 +242,13 @@ test('J1/J2/M-3597: final-state ARS handles C1-C4, T3, T4, IR FA sign, drifted t
       chiList.record[chiSlots[chiRefs.length]] = encodeRef(pDup.header.tableId, detPlayerRow);
       chiRec.ActiveRosterSize += 1;
       chiRec.SalCapRosterSize += 1;
+      const detHasNextYear = (nextYearDet.contract_length ?? 0) - (nextYearDet.contract_year ?? 0) > 1;
+      if (detHasNextYear) chiRec.SalCapNextYearRosterSize += 1;
       await fDup.save(dupSave);
 
       const outP3 = join(dir, 'OUT-K2-P3');
       await writeSave(dupSave, {
-        release: [healthyDet.pgid],
+        release: [nextYearDet.pgid],
         activeRosterMax: 80,
       }, outP3);
       const sP3 = await readSave(outP3);
@@ -250,6 +256,49 @@ test('J1/J2/M-3597: final-state ARS handles C1-C4, T3, T4, IR FA sign, drifted t
       assert.equal(await teamArs(outP3, chi.team_index), 65);
       const chiAfter = teamByShort(sP3, 'CHI');
       assert.equal(chiAfter.cap.SalCapRosterSize, 65);
+      if (detHasNextYear) {
+        assert.equal(chiAfter.cap.SalCapNextYearRosterSize, chi.cap.SalCapNextYearRosterSize);
+      }
+
+      // L1: a same-team duplicate in Roster counts every occurrence in finalRows so signing past max is refused.
+      const sameDupSave = join(dir, 'MUBASE-SAME-DUP');
+      copyFileSync(inCopy, sameDupSave);
+      const fSameDup = await Franchise.create(sameDupSave, { autoParse: true, saveOnChange: false });
+      const tSameDup = moveTables(fSameDup);
+      const pSameDup = await tSameDup.byName('Player');
+      const teamSameDup = await tSameDup.byName('Team');
+      const chiPlayer = before.players.find(p => p.team_index === chi.team_index && p.status === 'Signed' && !p.injury?.injured_reserve);
+      assert.ok(chiPlayer);
+      const chiPlayerRow = pSameDup.records.findIndex(r => !r.isEmpty && r.PresentationId === chiPlayer.pgid);
+      assert.ok(chiPlayerRow >= 0);
+      const chiRec2 = teamSameDup.records.find(r => !r.isEmpty && r.TeamIndex === chi.team_index);
+      const chiList2 = await readList(tSameDup, chiRec2.Roster);
+      const chiRefs2 = packedRefs(chiList2.before).refs;
+      const chiSlots2 = arraySlots(Object.keys(chiList2.record.fields));
+      chiList2.record[chiSlots2[chiRefs2.length]] = encodeRef(pSameDup.header.tableId, chiPlayerRow);
+      chiRec2.ActiveRosterSize += 1;
+      chiRec2.SalCapRosterSize += 1;
+      await fSameDup.save(sameDupSave);
+
+      const fa1 = before.players.find(p => p.status === 'FreeAgent' && p.team_index === 32 && !p.injury?.injured_reserve && p.pgid !== fa0.pgid);
+      assert.ok(fa1);
+      await assert.rejects(
+        writeSave(sameDupSave, {
+          sign: [{ pgid: fa0.pgid, team_index: chi.team_index, list: 'Roster', contract: SAMPLE_CONTRACT }],
+          activeRosterMax: 65,
+        }, join(dir, 'OUT-L1A')),
+        /CHI ActiveRosterSize: 66 -> 67: exceeds max 65/,
+      );
+      await assert.rejects(
+        writeSave(sameDupSave, {
+          sign: [
+            { pgid: fa0.pgid, team_index: chi.team_index, list: 'Roster', contract: SAMPLE_CONTRACT },
+            { pgid: fa1.pgid, team_index: chi.team_index, list: 'Roster', contract: SAMPLE_CONTRACT },
+          ],
+          activeRosterMax: 65,
+        }, join(dir, 'OUT-L1B')),
+        /CHI ActiveRosterSize: 66 -> 68: exceeds max 65/,
+      );
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

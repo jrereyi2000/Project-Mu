@@ -1435,6 +1435,9 @@ def recover_park(folder=None, watch=None, dry_run=False, log=print):
     pending = unrestored_park(folder)
     if pending is None:
         return {}, None
+    active = os.environ.get("MU_PILOT_ACTIVE_PARK")
+    if active and Path(pending).resolve() == Path(active).resolve():
+        return {}, None
     if dry_run:
         return {"park_dir": str(pending), "dry_run": True, "restored": []}, None
     info = restore_saves(park_dir=pending, folder=folder, watch=watch, log=log)
@@ -6185,20 +6188,39 @@ def _sole_tile_load(pilot, tile, folder):
     its own); the border must read on the target before Space. Anything unexpected — another save
     still on disk, a tile the park did not leave behind, an unreadable border — returns None, and
     the caller falls back to `_walk_to_tile`, which is the behaviour without the park."""
+    pilot.tile_aliases.clear()
+    disk_tiles = save_tiles(folder)
     allowed = {norm(tile), norm(tile + "-AUTOSAVE")}
     folded_allowed = {_tile_fold(t) for t in allowed}
-    if any(norm(t) not in allowed for t in save_tiles(folder)):
+    if any(norm(t) not in allowed for t in disk_tiles):
         return None                         # more than the target on disk: the walk's job
-    for word in pilot.frame.words:
-        if (_tile_shaped(word.get("text")) and norm(word["text"]) not in allowed
-                and _tile_fold(word["text"]) not in folded_allowed):
-            return None                     # a tile the park did not leave behind
+    has_disk_autosave = norm(tile + "-AUTOSAVE") in {norm(t) for t in disk_tiles}
+    frame_tiles = [str(w.get("text") or "").strip() for w in pilot.frame.words
+                   if _tile_shaped(w.get("text"))]
+    autosave_words = [t for t in frame_tiles if norm(t).endswith("-AUTOSAVE")]
+    main_words = [t for t in frame_tiles if not norm(t).endswith("-AUTOSAVE")]
+    if autosave_words and not has_disk_autosave:
+        return None                         # autosave tile on screen with no autosave on disk
+    if len({norm(t) for t in main_words}) > 1 or len({norm(t) for t in autosave_words}) > 1:
+        return None                         # multiple distinct tiles on screen: stale tile
+    sole = main_words[0] if len(main_words) == 1 else None
+    if autosave_words:
+        auto_base = norm(autosave_words[0][:-len("-AUTOSAVE")])
+        expected_bases = {norm(tile), _tile_fold(tile)}
+        if sole:
+            expected_bases.add(norm(sole))
+        if auto_base not in expected_bases and _tile_fold(auto_base) not in expected_bases:
+            return None                     # autosave belongs to a different tile
+    if sole and norm(sole) not in allowed and _tile_fold(sole) not in folded_allowed:
+        pilot.tile_alias(tile, sole)
 
     def labels():
-        # The park leaves one save, so a folded spelling can only be that tile (M-1349 F4).
+        # The park leaves one save, so a folded or sole-tile reading can only be that tile.
         out = [tile, tile + "-AUTOSAVE"]
-        out += [w["text"] for w in pilot.frame.words
-                if _tile_shaped(w.get("text")) and _tile_fold(w["text"]) in folded_allowed]
+        for word in pilot.frame.words:
+            txt = str(word.get("text") or "").strip()
+            if _tile_shaped(txt) and txt not in out:
+                out.append(txt)
         return out
 
     def on_target():
@@ -6212,8 +6234,9 @@ def _sole_tile_load(pilot, tile, folder):
         box = pilot.frame.find(here) if here else None
         there = pilot.frame.find(tile)
         if there is None:
-            for word in pilot.frame.words:          # a folded read of the tile
-                if _tile_fold(word.get("text")) == _tile_fold(tile):
+            for word in pilot.frame.words:          # a folded or aliased read of the tile
+                txt = str(word.get("text") or "").strip()
+                if _tile_fold(txt) == _tile_fold(tile) or (sole and norm(txt) == norm(sole)):
                     there = word.get("box")
                     break
         if not (there and box) or abs(there[0] - box[0]) < 20:
@@ -6520,7 +6543,8 @@ SAVE_SETTLE_POLL = 2.5
 
 @job("advance")
 def advance(pilot, save=None, franchise=None, quit=True, watcher=None, folder=None, progress=None,
-            preflight=True, preflight_state=None, allow_changed_save=False, save_shas=None):
+            preflight=True, preflight_state=None, allow_changed_save=False, save_shas=None,
+            park=False):
     """Advance a CAREER-TUNE-* franchise exactly ONE stop: a regular-season week, a playoff round or
     one offseason stage (P2-03). It reads the stop before and after, copies Madden's autosave over
     the named save, and quits to the franchise list so the league office can write the file.
@@ -6564,6 +6588,31 @@ def advance(pilot, save=None, franchise=None, quit=True, watcher=None, folder=No
     progress.update(preflight=checked)
     if not checked.get("ok"):
         return _preflight_refusal(checked, save=save)
+    active_park = os.environ.get("MU_PILOT_ACTIVE_PARK")
+    solo_requested = bool(active_park)
+    park_info = None
+    if park and not franchise:
+        if active_park and unrestored_park(folder) is not None:
+            solo_requested = True
+        else:
+            park_info = park_saves(save, managed=False, folder=folder, watch=watcher,
+                                   dry_run=getattr(pilot, "dry_run", False))
+            if not park_info.get("ok"):
+                return _refuse(park_info["why"], save=save, park=park_info, preflight=checked)
+            solo_requested = bool(park_info and park_info.get("ok"))
+    try:
+        return _advance_after_preflight(
+            pilot, save=save, franchise=franchise, quit=quit, folder=folder, progress=progress,
+            save_path=save_path, auto_path=auto_path, recovered=recovered, checked=checked,
+            solo_requested=solo_requested, park_info=park_info,
+        )
+    finally:
+        if park_info:
+            _finish_park(pilot, park_info, folder=folder, watch=watcher)
+
+
+def _advance_after_preflight(pilot, *, save, franchise, quit, folder, progress, save_path,
+                             auto_path, recovered, checked, solo_requested, park_info):
     if franchise:
         # P8-12 F3: the flag says the TUNE-* franchise is open; what the pilot loaded itself says
         # whether it is (kept before the flag is written over it, for the check below).
@@ -6571,7 +6620,7 @@ def advance(pilot, save=None, franchise=None, quit=True, watcher=None, folder=No
         pilot.loaded_franchise = norm(tile_name(franchise))
     else:
         asserted = _UNREAD
-        _load_franchise(pilot, tile_name(save), save=save, folder=folder)
+        _load_franchise(pilot, tile_name(save), save=save, folder=folder, solo=solo_requested)
     frame, screen0 = pilot.look()
     if screen0 not in DRAFT_SCREENS and pilot.frame.has("DRAFT") and not pilot.frame.has("GAMEDAY"):
         # Draft week replaces the GAMEDAY tab with a DRAFT tab, and the hub loads on whichever
@@ -6673,6 +6722,8 @@ def advance(pilot, save=None, franchise=None, quit=True, watcher=None, folder=No
               "to": after, "from_screen": screen0, "to_screen": landing, "quit": quit,
               "written": written, "saved": "autosave", "park_recovery": recovered,
               "preflight": checked}
+    if park_info is not None:
+        result["park"] = park_info
     if franchise:
         result["franchise_verified"] = verified
         if missing:

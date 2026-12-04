@@ -898,9 +898,52 @@ def run(name, *, base_save=BASE_SAVE, resume=False, offseason=True, max_stops=14
         progress.seed_week(seed_plan)       # re-recorded, so a second crash keeps it (M-3253 LOW-6)
     # whatever a previous run left open, start from CURRENT FRANCHISES (a no-op when already there)
     release(name, runner=runner, python=python)
+    folder = saves_dir or SAVES_DIR
+    watch_fn = (lambda: False) if runner is not None else None
+    from tools.madden_pilot import jobs as pilot_jobs
+    if os.path.isdir(folder):
+        _, park_why = pilot_jobs.recover_park(folder=folder, watch=watch_fn)
+        if park_why:
+            raise Refused(park_why)
     if not resume:
         clone(name, base_save, runner=runner, python=python)
         progress.add("clone")
+    park_info = None
+    prev_active_park = os.environ.get("MU_PILOT_ACTIVE_PARK")
+    if os.path.isfile(os.path.join(folder, save_for(name))):
+        park_info = pilot_jobs.park_saves(save_for(name), folder=folder, watch=watch_fn)
+        if not park_info.get("ok"):
+            raise Refused(park_info["why"])
+        if park_info.get("park_dir"):
+            os.environ["MU_PILOT_ACTIVE_PARK"] = park_info["park_dir"]
+    try:
+        return _run_body(
+            name, base_save=base_save, resume=resume, offseason=offseason, max_stops=max_stops,
+            max_weeks=max_weeks, fast_season=fast_season, targets_path=targets_path, runner=runner,
+            python=python, report_fn=report_fn, run_dir=run_dir, progress=progress, steps=steps,
+            season_done=season_done, seed_plan=seed_plan, saves_dir=saves_dir, do_report=do_report,
+            environ=environ, decision_fn=decision_fn, decision_targets=decision_targets,
+            feature_fn=feature_fn, feature_targets=feature_targets,
+            allow_changed_save=allow_changed_save, t0=t0, park_info=park_info,
+        )
+    finally:
+        if prev_active_park is None:
+            os.environ.pop("MU_PILOT_ACTIVE_PARK", None)
+        else:
+            os.environ["MU_PILOT_ACTIVE_PARK"] = prev_active_park
+        if park_info and park_info.get("moved"):
+            restored = pilot_jobs.restore_saves(park_dir=park_info["park_dir"], folder=folder, watch=watch_fn)
+            park_info["restore"] = restored
+            if not restored.get("ok"):
+                report_fn(f"[WARN] SAVES ARE PARKED: {park_info.get('park_dir')} was not restored "
+                          f"({restored.get('why')}); run `python3 -m tools.madden_pilot restore-saves`")
+
+
+def _run_body(name, *, base_save, resume, offseason, max_stops, max_weeks, fast_season,
+              targets_path, runner, python, report_fn, run_dir, progress, steps, season_done,
+              seed_plan, saves_dir, do_report, environ, decision_fn, decision_targets,
+              feature_fn, feature_targets, allow_changed_save, t0, park_info):
+    if not resume:
         # Seed the database from the week-1 clone, while every ConfidenceRating is still 50. The
         # neutral progression bootstrap is refused on a played season's save (confidence drifts
         # with results), and without state the league office stops OFFSEASON_START with
@@ -960,6 +1003,8 @@ def run(name, *, base_save=BASE_SAVE, resume=False, offseason=True, max_stops=14
     out = {"run_dir": run_dir, "steps": steps, "weeks": weeks, "stops": stops,
            "season_complete": season_ok, "db": db_for(name), "save": save_for(name),
            "seed_week": seed_plan}
+    if park_info is not None:
+        out["park"] = park_info
     if do_report and season_ok:
         out["report"] = report(snap, run_dir, targets_path=targets_path)
         report_fn(json.dumps(out["report"], indent=1))

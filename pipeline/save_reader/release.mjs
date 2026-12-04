@@ -182,7 +182,8 @@ export async function planRelease(franchise, pgids, { exclude = new Set() } = {}
     const extraNonIr = extraRows.filter(row => !releaseByRow.get(row)?.ir).length;
     const drop = { ActiveRosterSize: out.filter(r => !r.ir).length + extraNonIr,
       SalCapRosterSize: out.length + extraRows.length,
-      SalCapNextYearRosterSize: out.filter(r => r.nextYear).length };
+      SalCapNextYearRosterSize: out.filter(r => r.nextYear).length
+        + extraRows.filter(row => releaseByRow.get(row)?.nextYear).length };
     const set = {};
     for (const k of ROSTER_COUNTS) {
       const v = team[k] - drop[k];

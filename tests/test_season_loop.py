@@ -1062,3 +1062,48 @@ def test_allow_changed_save_reaches_the_pilot_and_is_off_by_default(tmp_path):
     L.walk_season("P5", runner=_runner(calls, stops=[_week(2)]), python="py", work_dir=str(tmp_path),
                   max_weeks=1, allow_changed_save=True)
     assert calls and all("--allow-changed-save" in c for c in calls if "advance" in c)
+
+
+def test_season_loop_parks_other_saves_and_restores_in_finally(tmp_path, monkeypatch):
+    """M-3614: season_loop parks other CAREER-* saves around the run and restores them in finally."""
+    saves = tmp_path / "saves"
+    saves.mkdir()
+    (saves / "CAREER-MUBASE").write_bytes(b"base")
+    (saves / "CAREER-OTHER").write_bytes(b"other")
+    seen_active = []
+
+    def runner(cmd, **kw):
+        if "clone-save" in cmd:
+            (saves / "CAREER-TUNE-PARK").write_bytes(b"tune")
+            return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+        if "advance" in cmd:
+            seen_active.append(os.environ.get("MU_PILOT_ACTIVE_PARK"))
+            assert sorted(p.name for p in saves.iterdir()) == ["CAREER-TUNE-PARK"]
+            return types.SimpleNamespace(
+                returncode=0,
+                stdout=json.dumps({"status": "ok", "to": {"year": 2026, "phase": "OFFSEASON", "stop": "STAFF"}}),
+                stderr="",
+            )
+        return types.SimpleNamespace(returncode=0, stdout=json.dumps({"status": "ok"}), stderr="")
+
+    out = L.run("park", runner=runner, python="py", seasons_dir=str(tmp_path / "s"),
+                saves_dir=str(saves), do_report=False, offseason=False, fast_season=False)
+    assert out["season_complete"] is True
+    assert seen_active and all(seen_active)
+    assert os.environ.get("MU_PILOT_ACTIVE_PARK") is None
+    assert sorted(p.name for p in saves.iterdir()) == ["CAREER-MUBASE", "CAREER-OTHER", "CAREER-TUNE-PARK"]
+    assert out["park"]["restore"]["ok"] is True
+
+    # Also restores in finally when the walk raises.
+    def failing_runner(cmd, **kw):
+        if "advance" in cmd:
+            raise RuntimeError("boom")
+        return runner(cmd, **kw)
+
+    try:
+        L.run("park", resume=True, runner=failing_runner, python="py", seasons_dir=str(tmp_path / "s"),
+              saves_dir=str(saves), do_report=False, offseason=False, fast_season=False)
+    except RuntimeError:
+        pass
+    assert os.environ.get("MU_PILOT_ACTIVE_PARK") is None
+    assert sorted(p.name for p in saves.iterdir()) == ["CAREER-MUBASE", "CAREER-OTHER", "CAREER-TUNE-PARK"]

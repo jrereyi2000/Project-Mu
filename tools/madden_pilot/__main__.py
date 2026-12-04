@@ -575,6 +575,9 @@ def build_parser():
     s.add_argument("--save", help="the CAREER-TUNE-* save (not needed with --resume: it is in the state)")
     s.add_argument("--no-quit", action="store_true", help="stay in the franchise after the advance")
     s.add_argument("--franchise", help="the TUNE-* franchise already loaded: advance it in place")
+    s.add_argument("--park-saves", action="store_true",
+                   help="park every other save in Mu Saves Parked/<stamp>/ first, read the one tile "
+                        "directly, and restore on exit")
     _preflight_flags(s)
     _sha_guard_flag(s)
     _step_flags(s)
@@ -875,7 +878,8 @@ def _run(args, run_dir, catalog, fmt, out):
             watcher = lambda: False  # noqa: E731
         result = jobs.advance(pilot, save=args.save, watcher=watcher, quit=not args.no_quit,
                               franchise=args.franchise, preflight=not args.no_preflight,
-                              allow_changed_save=args.allow_changed_save)
+                              allow_changed_save=args.allow_changed_save,
+                              park=args.park_saves)
     elif args.job == "watch-game":
         watcher = jobs.watcher_running
         if args.dry_run:

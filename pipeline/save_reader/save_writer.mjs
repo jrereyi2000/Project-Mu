@@ -453,13 +453,13 @@ export async function writeSave(inputPath, edits, outPath, { overwriteOut = fals
       for (const teamRec of teamTable.records) {
         if (teamRec.isEmpty || !touchedTeams.has(teamRec.TeamIndex)) continue;
         const rList = await readList(tables, teamRec.Roster);
-        const finalRows = new Set();
+        const finalRows = [];
         if (rList) {
           for (const d of packedRefs(rList.before).refs) {
-            if (d && d.table === pidTableId && !roster.removed.has(d.row)) finalRows.add(d.row);
+            if (d && d.table === pidTableId && !roster.removed.has(d.row)) finalRows.push(d.row);
           }
         }
-        for (const row of roster.added.get(teamRec.TeamIndex) ?? []) finalRows.add(row);
+        for (const row of roster.added.get(teamRec.TeamIndex) ?? []) finalRows.push(row);
         let finalArs = 0;
         for (const row of finalRows) {
           const pRec = players.records[row];

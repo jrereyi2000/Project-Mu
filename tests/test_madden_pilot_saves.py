@@ -706,3 +706,47 @@ def test_boot_game_handback_carries_the_park_restore(tmp_path, notices, monkeypa
     assert sorted(handback["park"]["restore"]["restored"]) == sorted(out["park"]["moved"])
     assert handback["park"]["restore"] == out["park"]["restore"]    # one outcome, both files
     assert names(folder) == sorted(bodies)
+
+
+def test_sole_tile_load_trusts_sole_unparked_save_on_ocr_digit_misread(tmp_path):
+    """M-3614: when the saves folder holds only the target (+ optional -AUTOSAVE), an OCR digit
+    misread like TUNE-P6SH3 for TUNE-P5SH3 is trusted and aliased so confirm_on accepts it."""
+    folder = tmp_path / "saves"
+    folder.mkdir()
+    (folder / "CAREER-TUNE-P5SH3").write_bytes(b"p5sh3")
+    (folder / "CAREER-TUNE-P5SH3-AUTOSAVE").write_bytes(b"p5sh3-auto")
+    fake, _ = fake_madden(tiles=("TUNE-P6SH3", "TUNE-P5SH3-AUTOSAVE"))
+    pilot = make_pilot(tmp_path, fake)
+    pilot.look()
+    assert jobs._sole_tile_load(pilot, "TUNE-P5SH3", folder) is True
+    assert pilot.tile_aliases.get("TUNE-P5SH3") == ["TUNE-P6SH3"]
+    pilot.confirm_on("FRANCHISE_LIST", "TUNE-P5SH3")
+
+
+def test_advance_park_saves_parks_uses_sole_tile_and_restores(tmp_path, notices, monkeypatch):
+    """M-3614: advance --park-saves parks other saves, uses _sole_tile_load, and restores on exit."""
+    folder = saves_tree(tmp_path)
+    bodies = {p.name: p.read_bytes() for p in folder.iterdir()}
+    fake, _ = fake_madden(tiles=("TUNE-X",), week=1)
+    pilot = make_pilot(tmp_path, fake)
+    monkeypatch.setattr(
+        jobs, "_save_header",
+        lambda path: {"year": 2026, "phase": "WEEK", "week": fake.week},
+    )
+    monkeypatch.setattr(jobs, "_is_expected_next_stop", lambda a, b: True)
+    out = jobs.advance(pilot, save=TARGET, watcher=lambda: False, folder=folder,
+                       preflight=False, park=True)
+    assert out["status"] == "ok"
+    assert out["park"]["ok"] is True and out["park"]["restore"]["ok"] is True
+    assert names(folder) == sorted(bodies)
+    assert jobs.unrestored_park(folder) is None
+
+
+def test_recover_park_skips_active_season_loop_park(tmp_path, monkeypatch):
+    """M-3614: MU_PILOT_ACTIVE_PARK tells recover_park not to undo season_loop's active park."""
+    folder = saves_tree(tmp_path)
+    parked = jobs.park_saves(TARGET, folder=folder, watch=lambda: False)
+    monkeypatch.setenv("MU_PILOT_ACTIVE_PARK", parked["park_dir"])
+    info, why = jobs.recover_park(folder, watch=lambda: False)
+    assert (info, why) == ({}, None)
+    assert jobs.unrestored_park(folder) == Path(parked["park_dir"])
