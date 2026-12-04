@@ -562,6 +562,13 @@ def season_finished(stops):
                 and not in_season((last.get("to") or {}).get("phase")))
 
 
+def offseason_finished(stops):
+    """True unless the offseason walk stopped early (handback, stopped, failed, or any non-ok status)."""
+    if not stops:
+        return True
+    return stops[-1].get("status") == "ok"
+
+
 def _violation_key(v):
     return v.get("key") or v.get("message") or str(v)
 
@@ -1001,12 +1008,31 @@ def _run_body(name, *, base_save, resume, offseason, max_stops, max_weeks, fast_
                                environ=environ, saves_dir=saves_dir,
                                allow_changed_save=allow_changed_save)
         progress.add("offseason")
+    offseason_ok = offseason_finished(stops) if (season_ok and offseason) else True
+    complete = bool(season_ok and offseason_ok)
+    if season_ok and offseason and not offseason_ok:
+        last = stops[-1] if stops else {}
+        report_fn(f"[WARN] the offseason stopped at stop_{len(stops):02d}: "
+                  f"{last.get('reason') or last.get('kind') or last.get('status') or last}"
+                  f" (screenshot in its stop_* run dir); no report")
     out = {"run_dir": run_dir, "steps": steps, "weeks": weeks, "stops": stops,
-           "season_complete": season_ok, "db": db_for(name), "save": save_for(name),
+           "season_complete": complete, "offseason_complete": offseason_ok,
+           "db": db_for(name), "save": save_for(name),
            "seed_week": seed_plan}
+    if not complete:
+        if not season_ok:
+            last = weeks[-1] if weeks else {}
+            out["stopped_at"] = {"phase": "season", "step": len(weeks),
+                                 "status": last.get("status"), "kind": last.get("kind"),
+                                 "reason": last.get("reason")}
+        elif not offseason_ok:
+            last = stops[-1] if stops else {}
+            out["stopped_at"] = {"phase": "offseason", "stop": f"stop_{len(stops):02d}",
+                                 "status": last.get("status"), "kind": last.get("kind"),
+                                 "reason": last.get("reason")}
     if park_info is not None:
         out["park"] = park_info
-    if do_report and season_ok:
+    if do_report and complete:
         out["report"] = report(snap, run_dir, targets_path=targets_path)
         report_fn(json.dumps(out["report"], indent=1))
         season = out["report"].get("season")
@@ -1093,9 +1119,18 @@ def main(argv=None):
     except StepFailed as e:
         print(f"stopped: {e}", file=sys.stderr)
         return 3
+    except KeyboardInterrupt:
+        print("stopped: interrupted (Ctrl-C)", file=sys.stderr)
+        return 130
     print(f"season run {args.run}: {out.get('minutes')} min, {len(out.get('weeks') or [])} in-season stops, "
           f"{len(out.get('stops') or [])} offseason stops, complete={out.get('season_complete')}, "
           f"report {out.get('report', {}).get('report')}")
+    if out.get("season_complete") is False:
+        stopped = out.get("stopped_at") or {}
+        print(f"stopped at {stopped.get('stop') or stopped.get('phase') or 'run'}: "
+              f"{stopped.get('reason') or stopped.get('kind') or stopped.get('status') or 'incomplete'}",
+              file=sys.stderr)
+        return 3
     return 0
 
 

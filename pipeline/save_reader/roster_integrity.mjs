@@ -1,8 +1,9 @@
 // Roster invariants I1-I5 for Madden 27 franchise saves (M-3557, p5sh2-double-draft/report.md).
 //
 // I1: Each player appears at most once across all teams' Roster and PracticeSquad lists, counting a repeat within one list.
-// I2: A player on team t's Roster has TeamIndex t and ContractStatus Signed (or Expiring during OffSeason stages
-//     1..2, OFFSEASON_START/STAFF through RESIGN, before FA); on its PracticeSquad, TeamIndex t and PracticeSquad.
+// I2: A player on team t's Roster has TeamIndex t and ContractStatus Signed (or Expiring during OffSeason
+//     CurrentWeek <= 1 with CurrentOffseasonStage === 1, OFFSEASON_START/STAFF through RESIGN, before FA_PREP);
+//     on its PracticeSquad, TeamIndex t and PracticeSquad.
 // I3: Every Signed player with TeamIndex < 32 is on his own team's Roster.
 // I4: ActiveRosterSize equals the Roster list length minus IR players on Roster.
 // I5: A player with Draft status is on no team's list.
@@ -13,12 +14,15 @@ export async function checkRosterIntegrity(franchise) {
   const tables = moveTables(franchise);
   const seasonTable = await tables.byName('SeasonInfo');
   const seasonInfo = seasonTable?.records?.find(r => !r.isEmpty) ?? null;
-  // Madden marks expiring-contract players Expiring on their team's Roster from OFFSEASON_START (STAFF, 1)
-  // through RESIGN (2), before FA (3). In-season (or when SeasonInfo is absent) Expiring on Roster still flags I2.
+  // Madden marks expiring-contract players Expiring on their team's Roster at OFFSEASON_START (week 0, stage 1)
+  // and RESIGN (week 1, stage 1), before FA_PREP (week 2, stage 1) and FA (week 3, stage 2). In-season (or when
+  // SeasonInfo is absent) Expiring on Roster still flags I2.
   const allowExpiringOnRoster = Boolean(
     seasonInfo &&
     seasonInfo.CurrentStage === 'OffSeason' &&
-    (seasonInfo.CurrentOffseasonStage == null || seasonInfo.CurrentOffseasonStage <= 2),
+    Number.isInteger(seasonInfo.CurrentWeek) &&
+    seasonInfo.CurrentWeek <= 1 &&
+    (seasonInfo.CurrentOffseasonStage == null || seasonInfo.CurrentOffseasonStage === 1),
   );
   const teamTable = await tables.byName('Team');
   const playerTable = await tables.byName('Player');

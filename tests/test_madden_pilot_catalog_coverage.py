@@ -710,6 +710,35 @@ def test_no_other_saved_look_matches_the_post_event_page():
     assert classify(live_week, CAT) == "HUB_GAMEDAY"
 
 
+def test_live_event_frenzy_matches_salairy_umlaut_ocr_and_plans_from_hub_roster(tmp_path):
+    """P5SH3/stop_04 (M-3651): Windows OCR read `SALÄRY OVERVIEW` on all 20 frames of the live
+    event tab, so `LIVE_EVENT_FRENZY` fell through to `HUB_WEEKLY` and `goto LIVE_EVENT_FRENZY`
+    from `HUB_ROSTER` looped until timeout."""
+    from tools.madden_pilot import screens
+    frame = screens.Frame(
+        lines=["UVEEVENT", "GAMEDAY", "WEEKLYHUB", "MANAGEROSTER", "OPTIONS",
+               "SAL\u00c4RY OVERVIEW", "DESIRED YEARS", "NEGOTIATE CONTRACT \u2022", "ADVANCE HOU"],
+        words=[{"text": "SAL\u00c4RY", "box": [1, 1, 1, 1], "line": 5},
+               {"text": "OVERVIEW", "box": [2, 1, 1, 1], "line": 5}],
+    )
+    assert classify(frame, CAT) == "LIVE_EVENT_FRENZY"
+    ended = screens.Frame(
+        lines=["LIVEEVENT", "GAMEDAY", "WEEKLYHUB", "MANAGEROSTER", "OPTIONS",
+               "SAL\u00c4RY OVERVIEW", "DESIRED YEARS", "OHRS"],
+        words=[{"text": "SAL\u00c4RY", "box": [1, 1, 1, 1], "line": 5},
+               {"text": "OVERVIEW", "box": [2, 1, 1, 1], "line": 5}],
+    )
+    assert classify(ended, CAT) == "LIVE_EVENT_PAGE_ENDED"
+    pilot, _ = _pilot(tmp_path, frame)
+    path = pilot.plan("HUB_ROSTER", "LIVE_EVENT_FRENZY")
+    assert path is not None
+    assert [(a, b) for a, b, _ in path] == [
+        ("HUB_ROSTER", "HUB_WEEKLY"),
+        ("HUB_WEEKLY", "HUB_GAMEDAY"),
+        ("HUB_GAMEDAY", "LIVE_EVENT_FRENZY"),
+    ], path
+
+
 # ------------------------------- the advance's own landing frame (M-3276 HIGH-2, M-3282 HIGH-2)
 def test_the_hub_frame_that_started_the_autosave_defect_reads_the_next_week():
     """`p5loopd/week_02` step 0030: written one second before the run's stop, reading `WEEK 3`

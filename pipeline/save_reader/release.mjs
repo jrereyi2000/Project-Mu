@@ -180,8 +180,9 @@ export async function planRelease(franchise, pgids, { exclude = new Set() } = {}
     const extraRows = (rosterList?.removedRows ?? []).filter(row => !out.some(r => r.row === row));
     if (!out.length && !extraRows.length) continue;
     const extraNonIr = extraRows.filter(row => !releaseByRow.get(row)?.ir).length;
+    const extraSigned = extraRows.filter(row => releaseByRow.get(row)?.status === 'Signed').length;
     const drop = { ActiveRosterSize: out.filter(r => !r.ir).length + extraNonIr,
-      SalCapRosterSize: out.length + extraRows.length,
+      SalCapRosterSize: out.filter(r => r.status === 'Signed').length + extraSigned,
       SalCapNextYearRosterSize: out.filter(r => r.nextYear).length
         + extraRows.filter(row => releaseByRow.get(row)?.nextYear).length };
     const set = {};
