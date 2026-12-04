@@ -279,6 +279,15 @@ export function planEdits(table, edits) {
   return { targets, errors };
 }
 
+function violationBaseAndMag(key) {
+  const parts = String(key ?? '').split(':');
+  if (parts.length >= 3 && (parts[0] === 'I1' || parts[0] === 'I4')) {
+    const mag = Math.abs(Number(parts[2]));
+    if (Number.isFinite(mag)) return [`${parts[0]}:${parts[1]}`, mag];
+  }
+  return [String(key ?? ''), 1];
+}
+
 export async function writeSave(inputPath, edits, outPath, { overwriteOut = false, confirmFranchiseClosed = false,
   maddenState } = {}) {
   const input = resolve(inputPath);
@@ -504,8 +513,15 @@ export async function writeSave(inputPath, edits, outPath, { overwriteOut = fals
     if (lists) mismatches.push(...await verifyListChanges(check, lists.plan));
     if (depth) mismatches.push(...await verifyDepthCharts(check, depth.plan));
     const afterIntegrity = await checkRosterIntegrity(check);
-    const baselineKeys = new Set(baselineIntegrity.violations.map(v => v.key));
-    const newViolations = afterIntegrity.violations.filter(v => !baselineKeys.has(v.key));
+    const baselineMags = new Map();
+    for (const v of baselineIntegrity.violations) {
+      const [base, mag] = violationBaseAndMag(v.key);
+      baselineMags.set(base, Math.max(baselineMags.get(base) ?? 0, mag));
+    }
+    const newViolations = afterIntegrity.violations.filter(v => {
+      const [base, mag] = violationBaseAndMag(v.key);
+      return !baselineMags.has(base) || mag > baselineMags.get(base);
+    });
     if (newViolations.length) {
       mismatches.push(...newViolations.map(v => `roster_integrity: ${v.message}`));
     }

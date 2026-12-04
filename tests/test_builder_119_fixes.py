@@ -97,40 +97,60 @@ def test_g2_verify_roster_integrity_warns_preexisting_raises_added(caplog):
         )
 
 
-def test_g3_repair_double_draft_preserves_current_year_uses_draft_picks_and_releases_elapsed():
-    class _Cur:
-        def __init__(self):
-            self.step = 0
-        def execute(self, sql, params=None):
-            self.step += 1
-        def fetchone(self):
-            return (
-                None,
-                None,
-                [{"pgid": 2264, "team_index": 20, "contract": {"Length": 4, "CurrentYear": 0, "SalaryYear0": 461, "SalaryYear2": 509}},
-                 {"pgid": 9999, "team_index": 5, "contract": {"Length": 4, "CurrentYear": 0, "SalaryYear0": 400}}],
-            )
-        def fetchall(self):
-            return [(1, 1), (1, 2)]
+def _psql(*args):
+    try:
+        return subprocess.run(
+            ["docker", "exec", "-i", "madden-db", "psql", "-U", "postgres", *args],
+            capture_output=True, text=True, check=False,
+        )
+    except FileNotFoundError:
+        return None
 
-    snap = {
-        "season": {"calendar_year": 2027},
-        "players": [
-            {"pgid": 2264, "status": "Signed", "years_pro": 2, "draft_round": 1, "draft_pick": 18,
-             "contract": {"current_year": 2}},
-            {"pgid": 2001, "status": "Signed", "years_pro": 1, "draft_round": 7, "draft_pick": 25},
-            {"pgid": 1001, "status": "Signed", "years_pro": 4, "draft_round": 3, "draft_pick": 80},
-        ],
-    }
-    doc = rdd.build_repair_doc(_Cur(), snap, 2026)
-    assert doc["redraft"]["reassign"][0]["draft_round"] == 1
-    assert doc["redraft"]["reassign"][0]["draft_pick"] == 1
-    assert doc["redraft"]["reassign"][0]["contract"]["CurrentYear"] == 2
-    assert doc["redraft"]["release"] == [2001]
-    assert doc["_skipped"] == [9999]
 
-    with pytest.raises(RuntimeError, match="before season"):
-        rdd.build_repair_doc(_Cur(), {"season": {"calendar_year": 2025}, "players": []}, 2026)
+def test_g3_repair_double_draft_real_pg_and_p5sh2_copy(tmp_path):
+    """H4 / G3: real-PG scratch copy of madden_tune_p5sh2 + P5SH2.input copy releases only the 5 Madden-only picks."""
+    psycopg = pytest.importorskip("psycopg")
+    p5sh2_input = os.path.join("data", "audit_reports", "audit-cp", "recheck-e0af701", "save", "P5SH2.input")
+    if not shutil.which("node") or not os.path.exists(p5sh2_input):
+        pytest.skip("node or P5SH2.input not available")
+
+    import uuid
+    db_name = f"mu_scratch_h4_{uuid.uuid4().hex[:10]}_test"
+    scratch_dsn = f"host=localhost dbname={db_name} user=postgres password=postgres"
+    made = _psql("-c", f'CREATE DATABASE "{db_name}" TEMPLATE madden_tune_p5sh2')
+    if made is None or made.returncode != 0:
+        pytest.skip(f"could not clone madden_tune_p5sh2: {made and made.stderr.strip()}")
+
+    try:
+        save_copy = tmp_path / "P5SH2.copy"
+        shutil.copyfile(p5sh2_input, save_copy)
+        out_save = tmp_path / "P5SH2.repaired"
+
+        res = rdd.repair_save(scratch_dsn, str(save_copy), str(out_save), season=2026)
+        assert res["reassign"] == 237
+        assert res["sign"] == 0
+        assert res["release"] == 5
+        assert res["skipped"] == [2116, 2032, 2320]
+
+        snap_before = lo.Deps.read_snapshot(None, str(save_copy))
+        with psycopg.connect(scratch_dsn, options="-c default_transaction_read_only=on") as conn:
+            with conn.cursor() as cur:
+                doc = rdd.build_repair_doc(cur, snap_before, 2026)
+                assert sorted(doc["redraft"]["release"]) == [2001, 2034, 2051, 2163, 2172]
+                with pytest.raises(RuntimeError, match="before season"):
+                    rdd.build_repair_doc(cur, {"season": {"calendar_year": 2025}, "players": []}, 2026)
+
+        snap_after = lo.Deps.read_snapshot(None, str(out_save))
+        assert snap_after["roster_integrity"]["ok"] is True
+        by_pgid = {p["pgid"]: p for p in snap_after["players"]}
+        for pgid, team_idx in [(2241, 15), (2284, 25), (2305, 4), (2306, 0)]:
+            assert by_pgid[pgid]["team_index"] == team_idx
+            assert by_pgid[pgid]["status"] == "Signed"
+        for pgid in [2001, 2034, 2051, 2163, 2172]:
+            assert by_pgid[pgid]["team_index"] == 32
+            assert by_pgid[pgid]["status"] == "FreeAgent"
+    finally:
+        _psql("-c", f'DROP DATABASE IF EXISTS "{db_name}" WITH (FORCE)')
 
 
 def test_g4_step_redraft_warns_when_no_plan():

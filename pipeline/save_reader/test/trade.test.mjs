@@ -150,3 +150,62 @@ test('a trade that can\'t be done writes nothing', { skip, timeout: 300_000 }, a
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+const mubasePath = join(repoRoot, 'data', 'baselines', 'CAREER-MUBASE.pristine');
+const skipMubase = existsSync(mubasePath) ? false : `no MUBASE save at ${mubasePath}`;
+
+test('trading an IR player keeps ActiveRosterSize unchanged while non-IR trade moves it by +-1 (MUBASE copy)', { skip: skipMubase, timeout: 300_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'mu-trade-ir-test-'));
+  try {
+    const inCopy = join(dir, 'MUBASE-COPY');
+    copyFileSync(mubasePath, inCopy);
+    const before = await readSave(inCopy);
+    const x = await inspect(inCopy);
+    const irPlayer = before.players.find(p => p.pgid === 16191);
+    assert.ok(irPlayer, 'pgid 16191 exists in MUBASE');
+    assert.equal(irPlayer.injury?.injured_reserve, true, 'pgid 16191 is on IR');
+    const det = before.teams.find(t => t.team_index === irPlayer.team_index);
+    const chi = before.teams.find(t => t.short_name === 'CHI');
+    assert.ok(det && chi);
+
+    const outIr = join(dir, 'MUBASE-IR-TRADED');
+    await writeSave(inCopy, {
+      trade: [{ from_team_index: det.team_index, to_team_index: chi.team_index, pgids: [16191] }],
+      activeRosterMax: 65,
+    }, outIr);
+
+    const afterIr = await readSave(outIr);
+    const yIr = await inspect(outIr);
+    assert.equal(afterIr.roster_integrity.ok, true, `integrity: ${JSON.stringify(afterIr.roster_integrity.violations)}`);
+    const detBeforeCounts = x.teams[det.team_index].counts;
+    const chiBeforeCounts = x.teams[chi.team_index].counts;
+    const detAfterCounts = yIr.teams[det.team_index].counts;
+    const chiAfterCounts = yIr.teams[chi.team_index].counts;
+    const detIrAfter = afterIr.players.filter(p => p.team_index === det.team_index && p.status === 'Signed' && p.injury?.injured_reserve).length;
+    const chiIrAfter = afterIr.players.filter(p => p.team_index === chi.team_index && p.status === 'Signed' && p.injury?.injured_reserve).length;
+
+    assert.equal(detAfterCounts[0], detBeforeCounts[0]);
+    assert.equal(chiAfterCounts[0], chiBeforeCounts[0]);
+    assert.equal(detAfterCounts[1], detBeforeCounts[1] - 1);
+    assert.equal(chiAfterCounts[1], chiBeforeCounts[1] + 1);
+    assert.equal(yIr.teams[det.team_index].roster.length - detIrAfter, detAfterCounts[0]);
+    assert.equal(yIr.teams[chi.team_index].roster.length - chiIrAfter, chiAfterCounts[0]);
+    assert.equal(chiIrAfter, 1);
+
+    // Non-IR trade still moves ActiveRosterSize by +-1.
+    const nonIr = before.players.find(p => p.team_index === chi.team_index && p.status === 'Signed' && !p.injury?.injured_reserve);
+    assert.ok(nonIr);
+    const outNonIr = join(dir, 'MUBASE-NONIR-TRADED');
+    await writeSave(inCopy, {
+      trade: [{ from_team_index: chi.team_index, to_team_index: det.team_index, pgids: [nonIr.pgid] }],
+      activeRosterMax: 70,
+    }, outNonIr);
+    const afterNonIr = await readSave(outNonIr);
+    const yNonIr = await inspect(outNonIr);
+    assert.equal(afterNonIr.roster_integrity.ok, true);
+    assert.equal(yNonIr.teams[chi.team_index].counts[0], chiBeforeCounts[0] - 1);
+    assert.equal(yNonIr.teams[det.team_index].counts[0], detBeforeCounts[0] + 1);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

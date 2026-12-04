@@ -566,6 +566,17 @@ def _violation_key(v):
     return v.get("key") or v.get("message") or str(v)
 
 
+def _violation_base_and_mag(key):
+    """Return (base_key, magnitude) so improving violations (e.g. I4 +2->+1, I1 3->2) don't raise."""
+    parts = str(key).split(":")
+    if len(parts) >= 3 and parts[0] in ("I1", "I4"):
+        try:
+            return f"{parts[0]}:{parts[1]}", abs(int(parts[2]))
+        except ValueError:
+            pass
+    return str(key), 1
+
+
 def _read_roster_snapshot(save_path, out_path=None):
     proc = subprocess.run(["node", READER, save_path, *(["--out", out_path] if out_path else [])],
                           capture_output=True, text=True, check=False)
@@ -574,30 +585,61 @@ def _read_roster_snapshot(save_path, out_path=None):
     return json.loads(open(out_path).read() if out_path else proc.stdout)
 
 
-def _expected_picks_for_recap(run, snap):
-    """Return DRAFT's planned picks when the latest ingested run is RECAP_UDFA, else None."""
+def _max_league_office_run_id(run):
+    try:
+        import psycopg
+    except ImportError:
+        return 0
+    try:
+        with psycopg.connect(dsn_for(run), options="-c default_transaction_read_only=on") as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT COALESCE(MAX(id), 0) FROM league_office_runs")
+                row = cur.fetchone()
+                return int(row[0]) if row and row[0] is not None else 0
+    except Exception as exc:  # noqa: BLE001
+        logging.getLogger(__name__).warning("league_office_runs max(id) query failed: %s", exc)
+        return 0
+
+
+def _expected_picks_for_recap(run, snap, *, after_run_id=None):
+    """Return DRAFT's planned picks when this ingest's WRITTEN run is lo.UDFA, else None."""
     try:
         import psycopg
     except ImportError:
         return None
     try:
+        from pipeline import league_office as lo
         with psycopg.connect(dsn_for(run), options="-c default_transaction_read_only=on") as conn:
             with conn.cursor() as cur:
-                cur.execute(
-                    "SELECT stage, season FROM league_office_runs ORDER BY id DESC LIMIT 1"
-                )
-                last = cur.fetchone()
-                if not last or last[0] != "RECAP_UDFA":
-                    return None
+                if after_run_id is None:
+                    cur.execute(
+                        "SELECT stage, season, status FROM league_office_runs ORDER BY id DESC LIMIT 1"
+                    )
+                    last = cur.fetchone()
+                    if not last or last[0] != lo.UDFA or last[2] != "WRITTEN":
+                        return None
+                    season = last[1]
+                else:
+                    cur.execute(
+                        """SELECT stage, season FROM league_office_runs
+                           WHERE id > %s AND status = 'WRITTEN'
+                           ORDER BY id DESC LIMIT 1""",
+                        (after_run_id,),
+                    )
+                    last = cur.fetchone()
+                    if not last or last[0] != lo.UDFA:
+                        return None
+                    season = last[1]
                 cur.execute(
                     """SELECT summary->'draft_plan' FROM league_office_runs
-                       WHERE season = %s AND stage = 'DRAFT' AND summary ? 'draft_plan'
+                       WHERE season = %s AND stage = %s AND status = 'WRITTEN' AND summary ? 'draft_plan'
                        ORDER BY id DESC LIMIT 1""",
-                    (last[1],),
+                    (season, lo.DRAFT),
                 )
                 row = cur.fetchone()
                 return row[0] if row and row[0] else None
-    except Exception:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
+        logging.getLogger(__name__).warning("_expected_picks_for_recap query failed: %s", exc)
         return None
 
 
@@ -608,8 +650,17 @@ def verify_roster_integrity(snap, expected_picks=None, *, baseline_keys=None):
     if baseline_keys is None:
         pre_existing, added = [], violations
     else:
-        pre_existing = [v for v in violations if _violation_key(v) in baseline_keys]
-        added = [v for v in violations if _violation_key(v) not in baseline_keys]
+        baseline_mags = {}
+        for k in baseline_keys:
+            base, mag = _violation_base_and_mag(k)
+            baseline_mags[base] = max(baseline_mags.get(base, 0), mag)
+        pre_existing, added = [], []
+        for v in violations:
+            base, mag = _violation_base_and_mag(_violation_key(v))
+            if base in baseline_mags and mag <= baseline_mags[base]:
+                pre_existing.append(v)
+            else:
+                added.append(v)
     if pre_existing:
         sample = "; ".join(v.get("message") or str(v) for v in pre_existing[:5])
         logging.getLogger(__name__).warning(
@@ -655,12 +706,13 @@ def walk_offseason(run, *, runner=None, python=None, max_stops=14, work_dir=None
         stops.append(res)
         if res.get("status") != "ok":
             break
+        prev_run_id = _max_league_office_run_id(run) if runner is None else None
         ingest(run, runner=runner, python=python, auto_init=n == 1, environ=environ, saves_dir=saves_dir)
         if runner is None and os.path.exists(save_path):
             snap_out = os.path.join(run_dir, "post_ingest_snapshot.json") if run_dir else None
             snap = _read_roster_snapshot(save_path, snap_out)
             if snap is not None:
-                expected_picks = _expected_picks_for_recap(run, snap)
+                expected_picks = _expected_picks_for_recap(run, snap, after_run_id=prev_run_id)
                 baseline_keys = verify_roster_integrity(
                     snap, expected_picks=expected_picks, baseline_keys=baseline_keys
                 )

@@ -25,7 +25,7 @@ def build_repair_doc(cur, snapshot, season):
         raise RuntimeError(f"save calendar_year {snap_cal_year} is before season {season}")
 
     cur.execute(
-        """SELECT summary->'draft_plan', summary->'draft_class_pgids', edits->'sign'
+        """SELECT id, summary->'draft_plan', summary->'draft_class_pgids', edits->'sign'
            FROM league_office_runs
            WHERE season = %s AND stage = 'DRAFT' AND status = 'WRITTEN'
            ORDER BY id DESC LIMIT 1""",
@@ -34,8 +34,24 @@ def build_repair_doc(cur, snapshot, season):
     row = cur.fetchone()
     if not row:
         raise RuntimeError(f"no WRITTEN DRAFT run found for season {season}")
-    draft_plan, class_pgids, legacy_signs = row
+    draft_run_id, draft_plan, class_pgids, legacy_signs = row
     players_by_pgid = {p["pgid"]: p for p in snapshot.get("players") or [] if p.get("pgid") is not None}
+
+    cur.execute(
+        """SELECT edits->'sign', edits->'lists'
+           FROM league_office_runs
+           WHERE id > %s AND status = 'WRITTEN'
+           ORDER BY id""",
+        (draft_run_id,),
+    )
+    later_signed_pgids = set()
+    for signs_edit, lists_edit in cur.fetchall():
+        for s in signs_edit or ():
+            if isinstance(s, dict) and s.get("pgid") is not None:
+                later_signed_pgids.add(int(s["pgid"]))
+        for lc in lists_edit or ():
+            if isinstance(lc, dict) and lc.get("pgid") is not None:
+                later_signed_pgids.add(int(lc["pgid"]))
 
     cur.execute(
         "SELECT round, overall_pick FROM draft_picks WHERE draft_season = %s ORDER BY overall_pick",
@@ -94,7 +110,7 @@ def build_repair_doc(cur, snapshot, season):
 
     elapsed = max(0, int(snap_cal_year) - int(season)) if snap_cal_year is not None else 0
     for g, p in players_by_pgid.items():
-        if g in mu_pgids:
+        if g in mu_pgids or g in later_signed_pgids:
             continue
         in_class = g in class_set or (
             p.get("status") == "Signed"

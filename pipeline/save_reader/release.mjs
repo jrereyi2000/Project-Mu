@@ -12,7 +12,7 @@
 //   * Smaller team lists: DraftedPlayers, MarketedPlayers, Offense/DefenseActiveAbilitiesPlayers, FocusTrainingList,
 //     DrillCompletedList, MiniGameCompletedList, TradePlayerBlackList; league-wide
 //     PlayerMarketingEval.TopMarketedPlayers.
-//   * Team.ActiveRosterSize = SalCapRosterSize = the Roster count, SalCapNextYearRosterSize = Roster players whose
+//   * Team.ActiveRosterSize = Roster count minus IR players, SalCapRosterSize = the Roster count, SalCapNextYearRosterSize = Roster players whose
 //     contract runs past this year (Length - CurrentYear > 1); all 32 teams match.
 //   * Free agents: TeamIndex 32, ContractStatus FreeAgent, Contract null (their PlayerContract row is gone), listed in
 //     League.FreeAgents (= Franchise.FreeAgents = the "FA" team's Roster, a Player[] row of 3,500 slots) in the

@@ -144,11 +144,12 @@ export async function planListChanges(franchise, items = [], { contractTaken = n
       errors.push(`${where}: no League.FreeAgents list`);
       continue;
     }
+    const arsDelta = p.IsInjuredReserve ? 0 : 1;
     if (toKey === 'Roster') {
-      countDelta(teamEdits, teamTable, team, { ActiveRosterSize: 1, SalCapRosterSize: 1,
+      countDelta(teamEdits, teamTable, team, { ActiveRosterSize: arsDelta, SalCapRosterSize: 1,
         SalCapNextYearRosterSize: nextYear });
     } else {
-      countDelta(teamEdits, teamTable, team, { ActiveRosterSize: -1, SalCapRosterSize: -1,
+      countDelta(teamEdits, teamTable, team, { ActiveRosterSize: -arsDelta, SalCapRosterSize: -1,
         SalCapNextYearRosterSize: -nextYear });
     }
     moves.push({ pgid, row, record: p, from: fromKey, list: toKey, teamIndex: team.TeamIndex, team: team.ShortName,
