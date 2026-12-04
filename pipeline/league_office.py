@@ -2563,6 +2563,7 @@ def step_redraft(plan, cur):
     )
     row = cur.fetchone()
     if not row or not row[0]:
+        plan.warn(f"step_redraft: no stored draft_plan for season {plan.season}")
         return None
     draft_plan = row[0]
     class_pgids = set(row[1] or ())

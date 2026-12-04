@@ -83,7 +83,7 @@ import { applyRecordEdits, planRecordEdits, verifyRecordEdits } from './record_e
 import { applyRelease, planRelease, releaseSummary, verifyRelease } from './release.mjs';
 import { applyStaff, applyUserTeam, planStaff, planUserTeam, staffSummary, userTeamSummary, verifyStaff,
   verifyUserTeam } from './staff.mjs';
-import { ACTIVE_ROSTER_CEILING, applySign, countErrors, planSign, refreshPlan, signSummary, verifySign } from './sign.mjs';
+import { ACTIVE_ROSTER_CEILING, applyCounts, applySign, countDelta, countErrors, moveTables, planSign, refreshPlan, signSummary, verifySign } from './sign.mjs';
 import { applyTrade, planTrade, tradeSummary, verifyTrade } from './trade.mjs';
 import { applyListChanges, listChangeSummary, planListChanges, verifyListChanges } from './list_change.mjs';
 import { applyDepthCharts, depthChartSummary, planDepthCharts, verifyDepthCharts } from './depth_chart.mjs';
@@ -371,7 +371,26 @@ export async function writeSave(inputPath, edits, outPath, { overwriteOut = fals
     const lists = edits.lists?.length
       ? await planListChanges(franchise, edits.lists, { contractTaken, project, activeRosterMax, skipCountCheck: true }) : null;
     errors.push(...(lists?.errors ?? []));
-    // One combined per-team net delta check across release (if not already applied early), sign, trade, and lists.
+    // One combined per-team net delta check across release (if not already applied early), sign, trade, lists, and IR toggles.
+    const irTeamEdits = [];
+    const irTargets = targets.filter(t => !t.contract && t.key === 'IsInjuredReserve');
+    if (irTargets.length) {
+      const teamTable = await moveTables(franchise).byName('Team');
+      const teamByIdx = new Map();
+      for (const rec of teamTable.records) {
+        if (!rec.isEmpty && rec.TeamIndex < 32) teamByIdx.set(rec.TeamIndex, rec);
+      }
+      const releasedPgids = new Set(release?.plan.releases?.map(r => r.pgid) ?? []);
+      for (const t of irTargets) {
+        if (releasedPgids.has(t.pgid)) continue;
+        if (t.record.ContractStatus !== 'Signed' || t.record.TeamIndex >= 32) continue;
+        const wasIr = Boolean(t.record.IsInjuredReserve);
+        const nowIr = Boolean(t.value);
+        if (wasIr === nowIr) continue;
+        const teamRec = teamByIdx.get(t.record.TeamIndex);
+        if (teamRec) countDelta(irTeamEdits, teamTable, teamRec, { ActiveRosterSize: nowIr ? -1 : 1 });
+      }
+    }
     const combinedTeamEdits = [];
     const mergeTeamDelta = (t, delta) => {
       let entry = combinedTeamEdits.find(x => x.record === t.record);
@@ -391,6 +410,7 @@ export async function writeSave(inputPath, edits, outPath, { overwriteOut = fals
     for (const p of [sign, trade, lists]) {
       for (const t of p?.plan.teamEdits ?? []) mergeTeamDelta(t, t.delta);
     }
+    for (const t of irTeamEdits) mergeTeamDelta(t, t.delta);
     errors.push(...countErrors(combinedTeamEdits, undefined, { activeRosterMax }));
     // Rosters as the other moves leave them, for the depth charts.
     const roster = { added: new Map(), removed: new Set() };
@@ -436,6 +456,7 @@ export async function writeSave(inputPath, edits, outPath, { overwriteOut = fals
     if (sign) applySign(sign.plan);
     if (trade) applyTrade(trade.plan);
     if (lists) applyListChanges(lists.plan);
+    if (irTeamEdits.length) applyCounts(irTeamEdits, { activeRosterMax, skipCountCheck: true });
     if (depth) applyDepthCharts(depth.plan);
     // Each move's read-back expects the lists and counts as the whole write left them.
     for (const m of [release, sign, trade, lists, depth]) if (m) refreshPlan(m.plan);

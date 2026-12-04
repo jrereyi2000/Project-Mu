@@ -144,8 +144,8 @@ export async function planRelease(franchise, pgids, { exclude = new Set() } = {}
       const c = (await tables.byId(contractRef.table)).records[contractRef.row];
       nextYear = c.Length - c.CurrentYear > 1;
     }
-    releases.push({ pgid, row, record: p, status: p.ContractStatus, teamIndex: p.TeamIndex, team: team.ShortName,
-      contract: contractRef, nextYear, set: FREE_AGENT_FIELDS(p.TeamIndex) });
+    releases.push({ pgid, row, record: p, status: p.ContractStatus, ir: Boolean(p.IsInjuredReserve),
+      teamIndex: p.TeamIndex, team: team.ShortName, contract: contractRef, nextYear, set: FREE_AGENT_FIELDS(p.TeamIndex) });
   }
 
   // Lists: take released players out and move the later entries up. Roster and PracticeSquad must be packed (their
@@ -175,7 +175,7 @@ export async function planRelease(franchise, pgids, { exclude = new Set() } = {}
   for (const team of teams) {
     const out = releases.filter(r => r.teamIndex === team.TeamIndex && r.status === 'Signed');
     if (!out.length) continue;
-    const drop = { ActiveRosterSize: out.length, SalCapRosterSize: out.length,
+    const drop = { ActiveRosterSize: out.filter(r => !r.ir).length, SalCapRosterSize: out.length,
       SalCapNextYearRosterSize: out.filter(r => r.nextYear).length };
     const set = {};
     for (const k of ROSTER_COUNTS) {

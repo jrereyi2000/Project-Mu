@@ -20,6 +20,10 @@ from pipeline import league_office as lo
 
 def build_repair_doc(cur, snapshot, season):
     """Build the `save_writer.mjs` redraft document for `season` from `league_office_runs`."""
+    snap_cal_year = (snapshot.get("season") or {}).get("calendar_year")
+    if snap_cal_year is not None and int(snap_cal_year) < int(season):
+        raise RuntimeError(f"save calendar_year {snap_cal_year} is before season {season}")
+
     cur.execute(
         """SELECT summary->'draft_plan', summary->'draft_class_pgids', edits->'sign'
            FROM league_office_runs
@@ -33,6 +37,12 @@ def build_repair_doc(cur, snapshot, season):
     draft_plan, class_pgids, legacy_signs = row
     players_by_pgid = {p["pgid"]: p for p in snapshot.get("players") or [] if p.get("pgid") is not None}
 
+    cur.execute(
+        "SELECT round, overall_pick FROM draft_picks WHERE draft_season = %s ORDER BY overall_pick",
+        (int(season) + 1,),
+    )
+    dp_rows = [(int(r[0]), int(r[1])) for r in cur.fetchall()]
+
     if draft_plan:
         mu_picks = [
             {
@@ -40,47 +50,55 @@ def build_repair_doc(cur, snapshot, season):
                 "team_index": int(pk["team_index"]),
                 "draft_round": int(pk["round"]),
                 "draft_pick": int(pk["overall_pick"]),
-                "contract": pk["block"],
+                "contract": dict(pk["block"]),
             }
             for pk in draft_plan
             if pk.get("pgid") is not None and pk.get("team_index") is not None
         ]
     elif legacy_signs:
-        # Legacy runs wrote signings directly at DRAFT; reconstruct picks from `edits->'sign'`.
+        # Legacy runs wrote signings directly at DRAFT; reconstruct picks from `edits->'sign'` + `draft_picks`.
         mu_picks = []
-        for idx, s in enumerate(legacy_signs, start=1):
+        for idx, s in enumerate(legacy_signs):
             g = int(s["pgid"])
-            p = players_by_pgid.get(g) or {}
-            rnd = p.get("draft_round") or min(7, ((idx - 1) // 32) + 1)
-            pick = p.get("draft_pick") or idx
+            if idx < len(dp_rows):
+                rnd, pick = dp_rows[idx]
+            else:
+                rnd = min(7, (idx // 32) + 1)
+                pick = idx + 1
             mu_picks.append({
                 "pgid": g,
                 "team_index": int(s["team_index"]),
-                "draft_round": int(rnd),
-                "draft_pick": int(pick),
-                "contract": s["contract"],
+                "draft_round": rnd,
+                "draft_pick": pick,
+                "contract": dict(s["contract"]),
             })
     else:
         raise RuntimeError(f"DRAFT run for season {season} has neither draft_plan nor legacy sign edits")
 
     mu_pgids = {pk["pgid"] for pk in mu_picks}
     class_set = set(int(x) for x in (class_pgids or ()))
-    reassign, sign, release = [], [], []
+    reassign, sign, release, skipped = [], [], [], []
     for pk in mu_picks:
         p = players_by_pgid.get(pk["pgid"])
         if not p:
+            skipped.append(pk["pgid"])
             continue
+        existing_contract = p.get("contract")
+        if isinstance(existing_contract, dict) and existing_contract.get("current_year") is not None:
+            length = max(1, int(pk["contract"].get("Length", 1)))
+            pk["contract"]["CurrentYear"] = min(int(existing_contract["current_year"]), length - 1)
         if p.get("status") in ("Draft", "FreeAgent"):
             sign.append(pk)
         else:
             reassign.append(pk)
 
+    elapsed = max(0, int(snap_cal_year) - int(season)) if snap_cal_year is not None else 0
     for g, p in players_by_pgid.items():
         if g in mu_pgids:
             continue
         in_class = g in class_set or (
             p.get("status") == "Signed"
-            and (p.get("years_pro") or 0) == 0
+            and (p.get("years_pro") or 0) == elapsed
             and p.get("draft_round") is not None
             and 1 <= int(p["draft_round"]) <= 7
         )
@@ -90,6 +108,7 @@ def build_repair_doc(cur, snapshot, season):
     return {
         "redraft": {"reassign": reassign, "sign": sign, "release": release},
         "activeRosterMax": 80,
+        "_skipped": skipped,
     }
 
 
@@ -98,6 +117,9 @@ def repair_save(dsn, save_path, out_path, *, season, dry_run=False, overwrite_ou
     with psycopg.connect(dsn) as conn:
         with conn.cursor() as cur:
             doc = build_repair_doc(cur, snap, season)
+    skipped = doc.pop("_skipped", [])
+    if skipped:
+        print(f"skipped {len(skipped)} missing/deleted pgids: {skipped}", file=sys.stderr)
     if dry_run:
         return {
             "dry_run": True,
@@ -105,6 +127,7 @@ def repair_save(dsn, save_path, out_path, *, season, dry_run=False, overwrite_ou
             "reassign": len(doc["redraft"]["reassign"]),
             "sign": len(doc["redraft"]["sign"]),
             "release": len(doc["redraft"]["release"]),
+            "skipped": skipped,
         }
     with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as fh:
         json.dump(doc, fh)
@@ -128,6 +151,7 @@ def repair_save(dsn, save_path, out_path, *, season, dry_run=False, overwrite_ou
         "reassign": len(doc["redraft"]["reassign"]),
         "sign": len(doc["redraft"]["sign"]),
         "release": len(doc["redraft"]["release"]),
+        "skipped": skipped,
     }
 
 

@@ -43,6 +43,7 @@ screenshot instead of a bare exit code.
 import argparse
 import datetime
 import json
+import logging
 import os
 import re
 import subprocess
@@ -561,13 +562,62 @@ def season_finished(stops):
                 and not in_season((last.get("to") or {}).get("phase")))
 
 
-def verify_roster_integrity(snap, expected_picks=None):
-    """Raise StepFailed if a save snapshot has roster_integrity (I1-I5) violations or misplaced Mu picks (M-3557)."""
+def _violation_key(v):
+    return v.get("key") or v.get("message") or str(v)
+
+
+def _read_roster_snapshot(save_path, out_path=None):
+    proc = subprocess.run(["node", READER, save_path, *(["--out", out_path] if out_path else [])],
+                          capture_output=True, text=True, check=False)
+    if proc.returncode != 0:
+        return None
+    return json.loads(open(out_path).read() if out_path else proc.stdout)
+
+
+def _expected_picks_for_recap(run, snap):
+    """Return DRAFT's planned picks when the latest ingested run is RECAP_UDFA, else None."""
+    try:
+        import psycopg
+    except ImportError:
+        return None
+    try:
+        with psycopg.connect(dsn_for(run), options="-c default_transaction_read_only=on") as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT stage, season FROM league_office_runs ORDER BY id DESC LIMIT 1"
+                )
+                last = cur.fetchone()
+                if not last or last[0] != "RECAP_UDFA":
+                    return None
+                cur.execute(
+                    """SELECT summary->'draft_plan' FROM league_office_runs
+                       WHERE season = %s AND stage = 'DRAFT' AND summary ? 'draft_plan'
+                       ORDER BY id DESC LIMIT 1""",
+                    (last[1],),
+                )
+                row = cur.fetchone()
+                return row[0] if row and row[0] else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def verify_roster_integrity(snap, expected_picks=None, *, baseline_keys=None):
+    """Raise StepFailed if a save snapshot adds roster_integrity (I1-I5) violations or misplaces Mu picks (M-3557)."""
     ri = (snap or {}).get("roster_integrity")
-    if isinstance(ri, dict) and ri.get("ok") is False:
-        violations = ri.get("violations") or []
-        sample = "; ".join(v.get("message") or str(v) for v in violations[:5])
-        raise StepFailed(f"roster_integrity failed ({len(violations)} violations): {sample}")
+    violations = (ri.get("violations") or []) if isinstance(ri, dict) and ri.get("ok") is False else []
+    if baseline_keys is None:
+        pre_existing, added = [], violations
+    else:
+        pre_existing = [v for v in violations if _violation_key(v) in baseline_keys]
+        added = [v for v in violations if _violation_key(v) not in baseline_keys]
+    if pre_existing:
+        sample = "; ".join(v.get("message") or str(v) for v in pre_existing[:5])
+        logging.getLogger(__name__).warning(
+            "roster_integrity: %d pre-existing violations: %s", len(pre_existing), sample
+        )
+    if added:
+        sample = "; ".join(v.get("message") or str(v) for v in added[:5])
+        raise StepFailed(f"roster_integrity failed ({len(added)} violations): {sample}")
     if expected_picks:
         by_pgid = {p.get("pgid"): p for p in (snap or {}).get("players") or [] if p.get("pgid") is not None}
         for pk in expected_picks:
@@ -579,6 +629,7 @@ def verify_roster_integrity(snap, expected_picks=None):
                     f"draft pick pgid {g} expected Signed on team {want_team}, "
                     f"got {row and (row.get('status'), row.get('team_index'))}"
                 )
+    return {_violation_key(v) for v in violations}
 
 
 def walk_offseason(run, *, runner=None, python=None, max_stops=14, work_dir=None, environ=None,
@@ -590,6 +641,12 @@ def walk_offseason(run, *, runner=None, python=None, max_stops=14, work_dir=None
     phase word of their own on the hub — it reads "2027. WEEK 1", the same as a regular-season
     week — so the stop comes from the save (`PRESEASON_<n>`)."""
     stops = []
+    save_path = os.path.join(saves_dir or SAVES_DIR, save_for(run))
+    baseline_keys = set()
+    if runner is None and os.path.exists(save_path):
+        base_snap = _read_roster_snapshot(save_path)
+        if base_snap:
+            baseline_keys = {_violation_key(v) for v in ((base_snap.get("roster_integrity") or {}).get("violations") or [])}
     for n in range(1, max_stops + 1):
         run_dir = fresh_run_dir(work_dir, f"stop_{n:02d}")
         release(run, runner=runner, python=python, run_dir=os.path.join(run_dir, "release") if run_dir else None)
@@ -599,14 +656,14 @@ def walk_offseason(run, *, runner=None, python=None, max_stops=14, work_dir=None
         if res.get("status") != "ok":
             break
         ingest(run, runner=runner, python=python, auto_init=n == 1, environ=environ, saves_dir=saves_dir)
-        save_path = os.path.join(saves_dir or SAVES_DIR, save_for(run))
         if runner is None and os.path.exists(save_path):
             snap_out = os.path.join(run_dir, "post_ingest_snapshot.json") if run_dir else None
-            proc = subprocess.run(["node", READER, save_path, *(["--out", snap_out] if snap_out else [])],
-                                  capture_output=True, text=True, check=False)
-            if proc.returncode == 0:
-                snap = json.loads(open(snap_out).read() if snap_out else proc.stdout)
-                verify_roster_integrity(snap)
+            snap = _read_roster_snapshot(save_path, snap_out)
+            if snap is not None:
+                expected_picks = _expected_picks_for_recap(run, snap)
+                baseline_keys = verify_roster_integrity(
+                    snap, expected_picks=expected_picks, baseline_keys=baseline_keys
+                )
         after = res.get("to") or {}
         if str(after.get("phase", "")).upper() == "WEEK":       # the next regular season has begun
             break

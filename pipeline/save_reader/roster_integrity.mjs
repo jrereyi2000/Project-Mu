@@ -3,7 +3,7 @@
 // I1: Each player appears at most once across all teams' Roster and PracticeSquad lists, counting a repeat within one list.
 // I2: A player on team t's Roster has TeamIndex t and ContractStatus Signed; on its PracticeSquad, TeamIndex t and PracticeSquad.
 // I3: Every Signed player with TeamIndex < 32 is on his own team's Roster.
-// I4: ActiveRosterSize equals the Roster list length.
+// I4: ActiveRosterSize equals the Roster list length minus IR players on Roster.
 // I5: A player with Draft status is on no team's list.
 import { arraySlots, decodeRef, packedRefs, playerRowsByPgid } from './lib.mjs';
 import { moveTables, readList } from './sign.mjs';
@@ -36,6 +36,7 @@ export async function checkRosterIntegrity(franchise) {
     const teamName = t.ShortName;
     const rosterList = [];
     const psList = [];
+    let irCount = 0;
 
     for (const [listName, refVal, outArr] of [['Roster', t.Roster, rosterList], ['PracticeSquad', t.PracticeSquad, psList]]) {
       const list = await readList(tables, refVal);
@@ -50,6 +51,7 @@ export async function checkRosterIntegrity(franchise) {
         if (listName === 'Roster') {
           if (!rosterTeamsByRow.has(d.row)) rosterTeamsByRow.set(d.row, new Set());
           rosterTeamsByRow.get(d.row).add(teamIdx);
+          if (p?.IsInjuredReserve) irCount += 1;
         }
         if (p) {
           const wantStatus = listName === 'Roster' ? 'Signed' : 'PracticeSquad';
@@ -77,14 +79,19 @@ export async function checkRosterIntegrity(franchise) {
       }
     }
 
-    if (t.ActiveRosterSize !== rosterList.length) {
+    const expectedActive = rosterList.length - irCount;
+    if (t.ActiveRosterSize !== expectedActive) {
+      const delta = t.ActiveRosterSize - expectedActive;
       add('I4', {
-        key: `I4:${teamIdx}`,
+        key: `I4:${teamIdx}:${delta}`,
         team_index: teamIdx,
         team: teamName,
         active_roster_size: t.ActiveRosterSize,
         roster_length: rosterList.length,
-        message: `I4: ${teamName} ActiveRosterSize=${t.ActiveRosterSize} != Roster length=${rosterList.length}`,
+        ir_count: irCount,
+        expected_active_roster_size: expectedActive,
+        delta,
+        message: `I4: ${teamName} ActiveRosterSize=${t.ActiveRosterSize} != Roster length=${rosterList.length} - IR=${irCount} (${expectedActive})`,
       });
     }
   }
@@ -95,8 +102,9 @@ export async function checkRosterIntegrity(franchise) {
       const pgid = p?.PresentationId ?? null;
       const where = locs.map(l => `${l.team} ${l.list}`).join(', ');
       add('I1', {
-        key: `I1:${pgid}`,
+        key: `I1:${pgid}:${locs.length}`,
         pgid,
+        count: locs.length,
         locations: locs,
         message: `I1: pgid ${pgid} appears ${locs.length} times (${where})`,
       });
