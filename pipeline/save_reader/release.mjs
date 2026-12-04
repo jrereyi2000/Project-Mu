@@ -33,7 +33,7 @@ export const TEAM_LISTS = [
   'DefenseActiveAbilitiesPlayers', 'FocusTrainingList', 'DrillCompletedList', 'MiniGameCompletedList',
   'TradePlayerBlackList',
 ];
-const RELEASABLE = { Signed: 'Roster', PracticeSquad: 'PracticeSquad' };
+const RELEASABLE = { Signed: 'Roster', PracticeSquad: 'PracticeSquad', Expiring: 'Roster' };
 const FREE_AGENT_FIELDS = old => ({
   TeamIndex: FREE_AGENT_TEAM, ContractStatus: 'FreeAgent', Contract: NO_REF, PrevTeamIndex: old,
   Mindset: 'FindATeam', PLYR_ISCAPTAIN: false, IsInjuredReserve: false, TradeStatus: 'None', WeeksWithTeam: 0,
@@ -144,7 +144,7 @@ export async function planRelease(franchise, pgids, { exclude = new Set() } = {}
       const c = (await tables.byId(contractRef.table)).records[contractRef.row];
       nextYear = c.Length - c.CurrentYear > 1;
     }
-    releases.push({ pgid, row, record: p, status: p.ContractStatus, ir: Boolean(p.IsInjuredReserve),
+    releases.push({ pgid, row, record: p, status: p.ContractStatus, listKey, ir: Boolean(p.IsInjuredReserve),
       teamIndex: p.TeamIndex, team: team.ShortName, contract: contractRef, nextYear, set: FREE_AGENT_FIELDS(p.TeamIndex) });
   }
 
@@ -175,7 +175,7 @@ export async function planRelease(franchise, pgids, { exclude = new Set() } = {}
   const teamEdits = [];
   const releaseByRow = new Map(releases.map(r => [r.row, r]));
   for (const team of teams) {
-    const out = releases.filter(r => r.teamIndex === team.TeamIndex && r.status === 'Signed');
+    const out = releases.filter(r => r.teamIndex === team.TeamIndex && r.listKey === 'Roster');
     const rosterList = lists.find(l => l.teamIndex === team.TeamIndex && l.key === 'Roster');
     const extraRows = (rosterList?.removedRows ?? []).filter(row => !out.some(r => r.row === row));
     if (!out.length && !extraRows.length) continue;

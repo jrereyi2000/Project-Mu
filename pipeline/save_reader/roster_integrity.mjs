@@ -1,7 +1,8 @@
 // Roster invariants I1-I5 for Madden 27 franchise saves (M-3557, p5sh2-double-draft/report.md).
 //
 // I1: Each player appears at most once across all teams' Roster and PracticeSquad lists, counting a repeat within one list.
-// I2: A player on team t's Roster has TeamIndex t and ContractStatus Signed; on its PracticeSquad, TeamIndex t and PracticeSquad.
+// I2: A player on team t's Roster has TeamIndex t and ContractStatus Signed (or Expiring during OffSeason stages
+//     1..2, OFFSEASON_START/STAFF through RESIGN, before FA); on its PracticeSquad, TeamIndex t and PracticeSquad.
 // I3: Every Signed player with TeamIndex < 32 is on his own team's Roster.
 // I4: ActiveRosterSize equals the Roster list length minus IR players on Roster.
 // I5: A player with Draft status is on no team's list.
@@ -10,6 +11,15 @@ import { moveTables, readList } from './sign.mjs';
 
 export async function checkRosterIntegrity(franchise) {
   const tables = moveTables(franchise);
+  const seasonTable = await tables.byName('SeasonInfo');
+  const seasonInfo = seasonTable?.records?.find(r => !r.isEmpty) ?? null;
+  // Madden marks expiring-contract players Expiring on their team's Roster from OFFSEASON_START (STAFF, 1)
+  // through RESIGN (2), before FA (3). In-season (or when SeasonInfo is absent) Expiring on Roster still flags I2.
+  const allowExpiringOnRoster = Boolean(
+    seasonInfo &&
+    seasonInfo.CurrentStage === 'OffSeason' &&
+    (seasonInfo.CurrentOffseasonStage == null || seasonInfo.CurrentOffseasonStage <= 2),
+  );
   const teamTable = await tables.byName('Team');
   const playerTable = await tables.byName('Player');
   const pidTableId = playerTable.header.tableId;
@@ -54,8 +64,10 @@ export async function checkRosterIntegrity(franchise) {
           if (p?.IsInjuredReserve) irCount += 1;
         }
         if (p) {
-          const wantStatus = listName === 'Roster' ? 'Signed' : 'PracticeSquad';
-          if (p.TeamIndex !== teamIdx || p.ContractStatus !== wantStatus) {
+          const statusOk = listName === 'Roster'
+            ? (p.ContractStatus === 'Signed' || (allowExpiringOnRoster && p.ContractStatus === 'Expiring'))
+            : p.ContractStatus === 'PracticeSquad';
+          if (p.TeamIndex !== teamIdx || !statusOk) {
             add('I2', {
               key: `I2:${pgid}:${teamIdx}:${listName}`,
               pgid,
