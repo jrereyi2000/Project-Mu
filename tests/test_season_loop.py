@@ -1087,7 +1087,7 @@ def test_season_loop_parks_other_saves_and_restores_in_finally(tmp_path, monkeyp
         return types.SimpleNamespace(returncode=0, stdout=json.dumps({"status": "ok"}), stderr="")
 
     out = L.run("park", runner=runner, python="py", seasons_dir=str(tmp_path / "s"),
-                saves_dir=str(saves), do_report=False, offseason=False, fast_season=False)
+                saves_dir=str(saves), do_report=False, offseason=False, fast_season=False, park=True)
     assert out["season_complete"] is True
     assert seen_active and all(seen_active)
     assert os.environ.get("MU_PILOT_ACTIVE_PARK") is None
@@ -1096,14 +1096,58 @@ def test_season_loop_parks_other_saves_and_restores_in_finally(tmp_path, monkeyp
 
     # Also restores in finally when the walk raises.
     def failing_runner(cmd, **kw):
+        if "clone-save" in cmd:
+            (saves / "CAREER-TUNE-PARK2").write_bytes(b"tune2")
+            return types.SimpleNamespace(returncode=0, stdout="", stderr="")
         if "advance" in cmd:
             raise RuntimeError("boom")
         return runner(cmd, **kw)
 
-    try:
-        L.run("park", resume=True, runner=failing_runner, python="py", seasons_dir=str(tmp_path / "s"),
-              saves_dir=str(saves), do_report=False, offseason=False, fast_season=False)
-    except RuntimeError:
-        pass
+    with pytest.raises(RuntimeError, match="boom"):
+        L.run("park2", runner=failing_runner, python="py", seasons_dir=str(tmp_path / "s"),
+              saves_dir=str(saves), do_report=False, offseason=False, fast_season=False, park=True)
     assert os.environ.get("MU_PILOT_ACTIVE_PARK") is None
-    assert sorted(p.name for p in saves.iterdir()) == ["CAREER-MUBASE", "CAREER-OTHER", "CAREER-TUNE-PARK"]
+    assert sorted(p.name for p in saves.iterdir()) == [
+        "CAREER-MUBASE", "CAREER-OTHER", "CAREER-TUNE-PARK", "CAREER-TUNE-PARK2"
+    ]
+
+
+def test_season_loop_fake_runner_never_touches_park_and_saves_dir_is_fenced(tmp_path, monkeypatch):
+    """M-3620 F1: fake-runner tests skip park/recover by default and SAVES_DIR is fenced off /mnt/c."""
+    from pathlib import Path
+    from tools.madden_pilot import jobs
+    assert not str(L.SAVES_DIR).startswith("/mnt/c")
+
+    saves = tmp_path / "saves"
+    saves.mkdir()
+    (saves / "CAREER-TUNE-P5SH3").write_bytes(b"target")
+    (saves / "CAREER-MU2026").write_bytes(b"mu")
+    parked = jobs.park_saves("CAREER-TUNE-P5SH3", folder=saves, watch=lambda: False)
+    assert parked["ok"] is True
+    monkeypatch.setattr(L, "SAVES_DIR", str(saves))
+
+    calls = []
+    L.run("unit", runner=_runner(calls, season_stops()), python="py", seasons_dir=str(tmp_path / "s"),
+          do_report=False, offseason=False)
+    assert jobs.unrestored_park(saves) == Path(parked["park_dir"])
+
+
+def test_season_loop_refuses_when_another_live_run_owns_park(tmp_path, monkeypatch):
+    """M-3620 F3: a second run refuses rather than restoring a live run's park."""
+    from pathlib import Path
+    from tools.madden_pilot import jobs
+    saves = tmp_path / "saves"
+    saves.mkdir()
+    (saves / "CAREER-TUNE-PARK").write_bytes(b"tune")
+    (saves / "CAREER-MUBASE").write_bytes(b"base")
+    parked = jobs.park_saves("CAREER-TUNE-PARK", folder=saves, watch=lambda: False)
+    manifest_path = Path(parked["park_dir"]) / jobs.PARK_MANIFEST
+    manifest = json.loads(manifest_path.read_text())
+    manifest["pid"] = 999999
+    manifest_path.write_text(json.dumps(manifest))
+    monkeypatch.setattr(jobs, "_pid_alive", lambda pid: pid == 999999)
+
+    with pytest.raises(L.Refused, match="refusing to restore"):
+        L.run("park", runner=_runner([], season_stops()), python="py", seasons_dir=str(tmp_path / "s"),
+              saves_dir=str(saves), do_report=False, offseason=False, park=True)
+    assert jobs.unrestored_park(saves) == Path(parked["park_dir"])

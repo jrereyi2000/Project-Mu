@@ -76,6 +76,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -1225,6 +1226,30 @@ def _park_keep(save):
     return {norm(save), norm(f"{save}-AUTOSAVE")}
 
 
+def _pid_alive(pid):
+    if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    return True
+
+
+def _manifest_owner_alive(manifest):
+    if not isinstance(manifest, dict):
+        return False
+    pid = manifest.get("pid")
+    host = manifest.get("host")
+    if pid is None or not host:
+        return False
+    return host == socket.gethostname() and _pid_alive(pid)
+
+
 def _reversal(park_dir, manifest, reason, moved_back, stuck, **extra):
     """Record a park that failed part-way and moved itself back; returns the refusal line.
 
@@ -1277,8 +1302,9 @@ def park_saves(save, managed=False, folder=None, watch=None, dry_run=False, log=
         return _park_no(f"no save {save} in {folder}", save=save)
     keep = _park_keep(save)
     entries = sorted(folder.iterdir(), key=lambda p: p.name.upper())
-    moving = [p for p in entries if norm(p.name) not in keep]
-    kept = sorted(p.name for p in entries if norm(p.name) in keep)
+    moving = [p for p in entries if norm(p.name).startswith(CAREER_PREFIX) and norm(p.name) not in keep]
+    moving_names = {p.name for p in moving}
+    kept = sorted(p.name for p in entries if p.name not in moving_names)
     counts = {"before": len(entries), "after": len(entries)}
     if dry_run:
         return {"ok": True, "dry_run": True, "save": save, "park_dir": None,
@@ -1290,6 +1316,7 @@ def park_saves(save, managed=False, folder=None, watch=None, dry_run=False, log=
     park_dir = _new_park_dir(park_root(folder))
     manifest = {
         "parked_at": datetime.datetime.now().isoformat(timespec="seconds"),
+        "pid": os.getpid(), "host": socket.gethostname(),
         "state": "moving", "target": save, "target_autosave": f"{save}-AUTOSAVE",
         "saves_dir": str(folder), "park_dir": str(park_dir),
         "entries": [_entry(p) for p in moving], "moved": [], "kept": kept,
@@ -1317,7 +1344,7 @@ def park_saves(save, managed=False, folder=None, watch=None, dry_run=False, log=
         return _park_no(reason, save=save, park_dir=str(park_dir), moved=moved, moved_back=back, stuck=stuck)
 
     left = sorted(p.name for p in folder.iterdir())
-    strays = [n for n in left if norm(n) not in keep]
+    strays = [n for n in left if norm(n).startswith(CAREER_PREFIX) and norm(n) not in keep]
     if strays:
         # Something appeared while the moves ran: never leave a half-parked folder. Put back what
         # this park moved, and refuse with the names rather than guess at the newcomer.
@@ -1435,9 +1462,19 @@ def recover_park(folder=None, watch=None, dry_run=False, log=print):
     pending = unrestored_park(folder)
     if pending is None:
         return {}, None
+    try:
+        manifest = json.loads((Path(pending) / PARK_MANIFEST).read_text())
+    except (OSError, ValueError):
+        manifest = {}
+    owner_alive = _manifest_owner_alive(manifest)
     active = os.environ.get("MU_PILOT_ACTIVE_PARK")
-    if active and Path(pending).resolve() == Path(active).resolve():
+    if active and Path(pending).resolve() == Path(active).resolve() and owner_alive:
         return {}, None
+    if owner_alive and manifest.get("pid") != os.getpid():
+        return {"park_dir": str(pending), "pid": manifest.get("pid"), "host": manifest.get("host")}, (
+            f"an active run (pid {manifest.get('pid')} on {manifest.get('host')}) owns {pending}; "
+            f"refusing to restore its live park"
+        )
     if dry_run:
         return {"park_dir": str(pending), "dry_run": True, "restored": []}, None
     info = restore_saves(park_dir=pending, folder=folder, watch=watch, log=log)
@@ -6179,6 +6216,69 @@ def _tile_shaped(text):
     return True
 
 
+# Glyph-confusable groups for sole-save OCR aliasing (M-3620 F5, M-3622):
+# 5<->6<->S, 0<->O, 1<->I/L/|/!, 8<->B, 2<->Z.
+_SOLE_CONFUSABLE_GROUPS = (
+    frozenset({"5", "6", "S"}),
+    frozenset({"0", "O"}),
+    frozenset({"1", "I", "L", "|", "!"}),
+    frozenset({"8", "B"}),
+    frozenset({"2", "Z"}),
+)
+
+
+def _glyph_confusable(a, b):
+    return any(a in grp and b in grp for grp in _SOLE_CONFUSABLE_GROUPS)
+
+
+def _parked_save_tiles(folder):
+    """Normalized tile names (without CAREER- / -AUTOSAVE) of every parked save under `folder`."""
+    tiles = set()
+    root = park_root(folder)
+    if not root.is_dir():
+        return tiles
+    for park_dir in root.iterdir():
+        if not park_dir.is_dir():
+            continue
+        manifest_path = park_dir / PARK_MANIFEST
+        if manifest_path.is_file() and _unrestored(park_dir):
+            try:
+                manifest = json.loads(manifest_path.read_text())
+                for entry in manifest.get("entries") or []:
+                    name = entry.get("name") if isinstance(entry, dict) else str(entry)
+                    n = norm(name)
+                    if n.startswith(CAREER_PREFIX):
+                        t = n[len(CAREER_PREFIX):]
+                        if t.endswith("-AUTOSAVE"):
+                            t = t[:-len("-AUTOSAVE")]
+                        tiles.add(t)
+            except (OSError, ValueError):
+                pass
+        for p in park_dir.iterdir():
+            n = norm(p.name)
+            if n.startswith(CAREER_PREFIX):
+                t = n[len(CAREER_PREFIX):]
+                if t.endswith("-AUTOSAVE"):
+                    t = t[:-len("-AUTOSAVE")]
+                tiles.add(t)
+    return tiles
+
+
+def _sole_alias_ok(sole, tile, folder):
+    """True only when `sole` is a bounded (<=2 glyph-confusable) OCR misread of `tile` and not another save."""
+    a, b = norm(sole), norm(tile)
+    if a == b:
+        return True
+    if a in _parked_save_tiles(folder):
+        return False
+    if len(a) != len(b):
+        return False
+    diffs = [(ca, cb) for ca, cb in zip(a, b) if ca != cb]
+    if len(diffs) > 2:
+        return False
+    return all(_glyph_confusable(ca, cb) for ca, cb in diffs)
+
+
 def _sole_tile_load(pilot, tile, folder):
     """Confirm the target tile directly when the saves folder holds only it (`--park-saves`).
 
@@ -6211,8 +6311,14 @@ def _sole_tile_load(pilot, tile, folder):
             expected_bases.add(norm(sole))
         if auto_base not in expected_bases and _tile_fold(auto_base) not in expected_bases:
             return None                     # autosave belongs to a different tile
-    if sole and norm(sole) not in allowed and _tile_fold(sole) not in folded_allowed:
-        pilot.tile_alias(tile, sole)
+    if sole and norm(sole) not in allowed:
+        if norm(sole) in _parked_save_tiles(folder):
+            return None
+        if _tile_fold(sole) not in folded_allowed:
+            if not _sole_alias_ok(sole, tile, folder):
+                return None
+            print(f"[pilot] trusting sole save {tile} for OCR read {sole}", flush=True)
+            pilot.tile_alias(tile, sole)
 
     def labels():
         # The park leaves one save, so a folded or sole-tile reading can only be that tile.

@@ -86,13 +86,13 @@ def test_park_moves_every_other_save_and_keeps_the_target_and_its_autosave(tmp_p
     out = jobs.park_saves(TARGET, folder=folder, watch=lambda: False)
 
     assert out["ok"] and out["verified"], out
-    assert names(folder) == ["CAREER-TUNE-X", "CAREER-TUNE-X-AUTOSAVE"]
-    assert out["counts"] == {"before": 7, "after": 2}
+    assert names(folder) == ["CAREER-TUNE-X", "CAREER-TUNE-X-AUTOSAVE", "desktop.ini"]
+    assert out["counts"] == {"before": 7, "after": 3}
     # the park is the saves folder's sibling, one timestamped folder per run
     park = Path(out["park_dir"])
     assert park.parent == tmp_path / jobs.PARK_DIRNAME
     assert names(park) == sorted(["CAREER-TUNE-P4A", "CAREER-TUNE-P4A-AUTOSAVE", "CAREER-MU2026",
-                                  "CAREER-2029SB", "desktop.ini", jobs.PARK_MANIFEST])
+                                  "CAREER-2029SB", jobs.PARK_MANIFEST])
     # the manifest says what moved, how big it was, when, and which save the run targets
     manifest = json.loads((park / jobs.PARK_MANIFEST).read_text())
     assert manifest["target"] == TARGET
@@ -184,7 +184,7 @@ def test_park_refuses_a_second_park_over_an_unrestored_one(tmp_path):
     out = jobs.park_saves("CAREER-TUNE-P4A", folder=folder, watch=lambda: False)
     assert not out["ok"] and "unrestored" in out["why"] and jobs.RESTORE_CMD in out["why"]
     assert out["park_dir"] == parked["park_dir"]
-    assert names(folder) == ["CAREER-TUNE-X", "CAREER-TUNE-X-AUTOSAVE"]   # nothing else moved
+    assert names(folder) == ["CAREER-TUNE-X", "CAREER-TUNE-X-AUTOSAVE", "desktop.ini"]   # nothing else moved
 
 
 # ------------------------------------------------------------------ the guards
@@ -210,7 +210,7 @@ def test_park_and_restore_refuse_while_the_watcher_runs(tmp_path):
     parked = jobs.park_saves(TARGET, folder=folder, watch=lambda: False)
     back = jobs.restore_saves(park_dir=parked["park_dir"], folder=folder, watch=lambda: True)
     assert not back["ok"] and "pipeline.watch_save" in back["why"]
-    assert names(folder) == ["CAREER-TUNE-X", "CAREER-TUNE-X-AUTOSAVE"]      # still parked
+    assert names(folder) == ["CAREER-TUNE-X", "CAREER-TUNE-X-AUTOSAVE", "desktop.ini"]      # still parked
 
 
 def test_park_refuses_a_missing_target_and_a_missing_folder(tmp_path):
@@ -267,7 +267,7 @@ def test_a_dry_run_names_what_it_would_park_and_moves_nothing(tmp_path):
     out = jobs.park_saves(TARGET, folder=folder, watch=lambda: False, dry_run=True)
     assert out["ok"] and out["dry_run"] and out["park_dir"] is None
     assert sorted(out["moved"]) == sorted(["CAREER-TUNE-P4A", "CAREER-TUNE-P4A-AUTOSAVE",
-                                           "CAREER-MU2026", "CAREER-2029SB", "desktop.ini"])
+                                           "CAREER-MU2026", "CAREER-2029SB"])
     assert len(names(folder)) == 7 and not (tmp_path / jobs.PARK_DIRNAME).exists()
 
 
@@ -283,7 +283,7 @@ def test_boot_game_with_the_park_on_reads_the_one_tile_and_restores_it(tmp_path,
     assert out["screen"] == "GAME_PREGAME_READY"
     checks = [c["check"] for c in out["screen_checks"]]
     assert checks == ["park", "load", "game-week", "gameday", "pregame"]
-    assert out["screen_checks"][0]["moved"] == 5
+    assert out["screen_checks"][0]["moved"] == 4
     assert out["screen_checks"][1]["solo"] is True                 # read, not searched
     # the one press is the step off the autosave tile; no sweep of the list
     list_arrows = [k["name"] for k in fake.key_log
@@ -345,7 +345,7 @@ def test_boot_game_restores_the_park_on_a_hand_back(tmp_path, notices, monkeypat
     assert names(folder) == sorted(bodies)                        # every save is back
     assert jobs.unrestored_park(folder) is None
     record = json.loads((tmp_path / "run" / "park.json").read_text())
-    assert record["restore"]["ok"] is True and len(record["restore"]["restored"]) == 5
+    assert record["restore"]["ok"] is True and len(record["restore"]["restored"]) == 4
 
 
 def test_boot_game_restores_the_park_on_a_forbidden_stop(tmp_path, notices, monkeypatch):
@@ -425,7 +425,7 @@ def test_another_saves_folder_job_restores_a_stale_park_first(tmp_path, notices,
                           dst="CAREER-TUNE-NEW", folder=folder)
 
     assert out["status"] == "ok", out
-    assert len(out["park_recovery"]["restored"]) == 5
+    assert len(out["park_recovery"]["restored"]) == 4
     assert "CAREER-MU2026" in names(folder)                       # the parked saves are back
     assert jobs.unrestored_park(folder) is None
 
@@ -479,9 +479,9 @@ def test_cli_restore_saves_dry_run_moves_nothing(tmp_path, notices, monkeypatch)
                   out=lambda line: None)
 
     assert rc == 0
-    assert names(folder) == ["CAREER-TUNE-X", "CAREER-TUNE-X-AUTOSAVE"]     # still parked
+    assert names(folder) == ["CAREER-TUNE-X", "CAREER-TUNE-X-AUTOSAVE", "desktop.ini"]     # still parked
     result = json.loads((tmp_path / "run" / "result.json").read_text())
-    assert result["status"] == "ok" and result["would_restore"] == 5
+    assert result["status"] == "ok" and result["would_restore"] == 4
     assert result["park_dir"] == parked["park_dir"]
 
 # ------------------------------------------- F1: a real FRANCHISE_LIST frame is not stray tiles
@@ -559,7 +559,7 @@ def test_boot_game_reports_solo_from_the_load_not_from_the_park(tmp_path, notice
     out = boot(tmp_path / "run", fake, folder, park=True)
 
     assert out["status"] == "ok", out
-    assert out["screen_checks"][0]["check"] == "park" and out["screen_checks"][0]["moved"] == 5
+    assert out["screen_checks"][0]["check"] == "park" and out["screen_checks"][0]["moved"] == 4
     load = [c for c in out["screen_checks"] if c["check"] == "load"][0]
     assert load["solo"] is False                          # the walk found it, and says so
 
@@ -750,3 +750,85 @@ def test_recover_park_skips_active_season_loop_park(tmp_path, monkeypatch):
     info, why = jobs.recover_park(folder, watch=lambda: False)
     assert (info, why) == ({}, None)
     assert jobs.unrestored_park(folder) == Path(parked["park_dir"])
+
+
+def test_park_saves_only_moves_career_files_and_survives_profile_rewrite(tmp_path):
+    """M-3620 F2: PROFILE-MADDEN, ROSTER-Official and subdirectories stay in place untouched."""
+    folder = tmp_path / "saves"
+    folder.mkdir()
+    (folder / "CAREER-TUNE-P5SH3").write_bytes(b"target")
+    (folder / "CAREER-MU2026").write_bytes(b"mu2026")
+    (folder / "CAREER-MUBASE").write_bytes(b"mubase")
+    (folder / "PROFILE-MADDEN").write_bytes(b"profile-v1")
+    (folder / "ROSTER-Official").write_bytes(b"roster-v1")
+    (folder / "ExtraDir").mkdir()
+
+    parked = jobs.park_saves("CAREER-TUNE-P5SH3", folder=folder, watch=lambda: False)
+    assert parked["ok"] is True
+    assert sorted(parked["moved"]) == ["CAREER-MU2026", "CAREER-MUBASE"]
+    assert names(folder) == ["CAREER-TUNE-P5SH3", "ExtraDir", "PROFILE-MADDEN", "ROSTER-Official"]
+
+    # Madden rewrites PROFILE-MADDEN during the season: restore still succeeds cleanly.
+    (folder / "PROFILE-MADDEN").write_bytes(b"profile-v2")
+    restored = jobs.restore_saves(park_dir=parked["park_dir"], folder=folder, watch=lambda: False)
+    assert restored["ok"] is True
+    assert (folder / "CAREER-MU2026").read_bytes() == b"mu2026"
+    assert (folder / "CAREER-MUBASE").read_bytes() == b"mubase"
+    assert (folder / "PROFILE-MADDEN").read_bytes() == b"profile-v2"
+
+
+def test_recover_park_refuses_live_owner_and_ignores_stale_active_env(tmp_path, monkeypatch):
+    """M-3620 F3 & F4: live owner PID refuses; dead owner PID restores even if MU_PILOT_ACTIVE_PARK is set."""
+    import socket
+    folder = saves_tree(tmp_path)
+    parked = jobs.park_saves(TARGET, folder=folder, watch=lambda: False)
+    manifest_path = Path(parked["park_dir"]) / jobs.PARK_MANIFEST
+    manifest = json.loads(manifest_path.read_text())
+    assert manifest["pid"] == os.getpid() and manifest["host"] == socket.gethostname()
+
+    # F3: another live PID on this host owns the park -> recover_park refuses without restoring.
+    manifest["pid"] = 999999
+    manifest_path.write_text(json.dumps(manifest))
+    monkeypatch.setattr(jobs, "_pid_alive", lambda pid: pid == 999999)
+    info, why = jobs.recover_park(folder, watch=lambda: False)
+    assert why and "refusing to restore" in why
+    assert jobs.unrestored_park(folder) == Path(parked["park_dir"])
+
+    # F4: dead owner PID + stale MU_PILOT_ACTIVE_PARK -> recover_park restores the crashed park.
+    monkeypatch.setenv("MU_PILOT_ACTIVE_PARK", parked["park_dir"])
+    monkeypatch.setattr(jobs, "_pid_alive", lambda pid: False)
+    info, why = jobs.recover_park(folder, watch=lambda: False)
+    assert why is None and sorted(info["restored"]) == sorted(parked["moved"])
+    assert jobs.unrestored_park(folder) is None
+
+
+def test_sole_tile_load_bounds_alias_and_rejects_parked_or_other_saves(tmp_path, capsys):
+    """M-3620 F5 & M-3622: accept <=2 glyph-confusable OCR misreads; reject non-confusable, length-diff, parked."""
+    folder = tmp_path / "saves"
+    folder.mkdir()
+    (folder / "CAREER-TUNE-P5SH3").write_bytes(b"p5sh3")
+    (folder / "CAREER-TUNE-P5SH3-AUTOSAVE").write_bytes(b"p5sh3-auto")
+    (folder / "CAREER-TUNE-P5SH2").write_bytes(b"p5sh2")
+    parked = jobs.park_saves("CAREER-TUNE-P5SH3", folder=folder, watch=lambda: False)
+    assert parked["ok"] is True
+
+    # Legitimate 1-char confusable misread (5 -> 6) is accepted and logged.
+    fake, _ = fake_madden(tiles=("TUNE-P6SH3", "TUNE-P5SH3-AUTOSAVE"))
+    pilot = make_pilot(tmp_path / "ok", fake)
+    pilot.look()
+    assert jobs._sole_tile_load(pilot, "TUNE-P5SH3", folder) is True
+    assert pilot.tile_aliases.get("TUNE-P5SH3") == ["TUNE-P6SH3"]
+    assert "trusting sole save TUNE-P5SH3 for OCR read TUNE-P6SH3" in capsys.readouterr().out
+
+    # Parked save name, non-confusable 1-char diff, and wrong-length reads are all refused.
+    for bad_tile in ("TUNE-P5SH2", "TUNE-ZZZZZZ", "TUNE-P5SH33"):
+        fake, _ = fake_madden(tiles=(bad_tile,))
+        pilot = make_pilot(tmp_path / f"bad_{bad_tile}", fake)
+        pilot.look()
+        assert jobs._sole_tile_load(pilot, "TUNE-P5SH3", folder) is None, bad_tile
+
+    # An AUTOSAVE tile whose base is a different save is refused.
+    fake, _ = fake_madden(tiles=("TUNE-P5SH3", "TUNE-P5SH2-AUTOSAVE"))
+    pilot = make_pilot(tmp_path / "bad_auto", fake)
+    pilot.look()
+    assert jobs._sole_tile_load(pilot, "TUNE-P5SH3", folder) is None

@@ -866,7 +866,7 @@ def _previous_seed_week(run_dir, progress=None):
 def run(name, *, base_save=BASE_SAVE, resume=False, offseason=True, max_stops=14, max_weeks=MAX_SEASON_STOPS,
         fast_season=False, targets_path=None, runner=None, python=None, report_fn=print, seasons_dir=None,
         saves_dir=None, do_report=True, environ=None, decision_fn=None, decision_targets=None,
-        feature_fn=None, feature_targets=None, allow_changed_save=False):
+        feature_fn=None, feature_targets=None, allow_changed_save=False, park=None):
     """Clone, walk the season, walk the offseason and report one season. Returns
     {"run_dir", "steps", "weeks", "stops", "season_complete", "report"} and, when `decision_fn` is given,
     "decisions", and then, when `feature_fn` is given, "feature_report"."""
@@ -899,9 +899,10 @@ def run(name, *, base_save=BASE_SAVE, resume=False, offseason=True, max_stops=14
     # whatever a previous run left open, start from CURRENT FRANCHISES (a no-op when already there)
     release(name, runner=runner, python=python)
     folder = saves_dir or SAVES_DIR
+    should_park = (runner is None) if park is None else bool(park)
     watch_fn = (lambda: False) if runner is not None else None
     from tools.madden_pilot import jobs as pilot_jobs
-    if os.path.isdir(folder):
+    if should_park and os.path.isdir(folder):
         _, park_why = pilot_jobs.recover_park(folder=folder, watch=watch_fn)
         if park_why:
             raise Refused(park_why)
@@ -910,7 +911,7 @@ def run(name, *, base_save=BASE_SAVE, resume=False, offseason=True, max_stops=14
         progress.add("clone")
     park_info = None
     prev_active_park = os.environ.get("MU_PILOT_ACTIVE_PARK")
-    if os.path.isfile(os.path.join(folder, save_for(name))):
+    if should_park and os.path.isfile(os.path.join(folder, save_for(name))):
         park_info = pilot_jobs.park_saves(save_for(name), folder=folder, watch=watch_fn)
         if not park_info.get("ok"):
             raise Refused(park_info["why"])

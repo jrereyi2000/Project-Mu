@@ -745,3 +745,17 @@ def scratch_pg():
             c.execute(f"DROP SCHEMA IF EXISTS {schema} CASCADE")
             conn.commit()
         conn.close()
+
+
+# ----------------------------------------------------------------- saves-folder firewall (F1, M-3620) ---
+@pytest.fixture(autouse=True)
+def saves_dir_firewall(tmp_path_factory, monkeypatch):
+    """Keep tests off the real PC saves folder (`/mnt/c/.../Madden NFL 27/saves`).
+
+    Sets `MADDEN_SAVES_DIR` and `engines.tuning.season_loop.SAVES_DIR` to a per-test temp folder
+    so an unpinned `season_loop.run()` or `jobs.recover_park()` can never touch a live park.
+    """
+    tmp_saves = tmp_path_factory.mktemp("saves")
+    monkeypatch.setenv("MADDEN_SAVES_DIR", str(tmp_saves))
+    import engines.tuning.season_loop as season_loop
+    monkeypatch.setattr(season_loop, "SAVES_DIR", str(tmp_saves))
