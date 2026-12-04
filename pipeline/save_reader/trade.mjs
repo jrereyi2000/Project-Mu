@@ -177,15 +177,15 @@ export async function planTrade(franchise, items = [], { contractTaken = new Set
       for (const l of fromLists.depth) {
         if (l.before.some(v => { const d = decodeRef(v); return d && d.table === PID && d.row === row; })) ops.remove(l, ref, { packed: false });
       }
+      const arsDelta = p.IsInjuredReserve ? 0 : 1;
       if (promoted) {
-        countDelta(teamEdits, teamTable, to, { ActiveRosterSize: 1, SalCapRosterSize: 1, SalCapNextYearRosterSize: nextYear });
+        countDelta(teamEdits, teamTable, to, { ActiveRosterSize: arsDelta, SalCapRosterSize: 1, SalCapNextYearRosterSize: nextYear });
       } else if (demoted) {
-        countDelta(teamEdits, teamTable, from, { ActiveRosterSize: -1, SalCapRosterSize: -1, SalCapNextYearRosterSize: -nextYear });
+        countDelta(teamEdits, teamTable, from, { ActiveRosterSize: -arsDelta, SalCapRosterSize: -1, SalCapNextYearRosterSize: -nextYear });
       } else if (fromKey === 'Roster') {
         const c = decodeRef(p.Contract);
         const cr = c ? (await tables.byId(c.table)).records[c.row] : null;
         const ny = cr ? (cr.Length - cr.CurrentYear > 1 ? 1 : 0) : 0;
-        const arsDelta = p.IsInjuredReserve ? 0 : 1;
         countDelta(teamEdits, teamTable, from, { ActiveRosterSize: -arsDelta, SalCapRosterSize: -1, SalCapNextYearRosterSize: -ny });
         countDelta(teamEdits, teamTable, to, { ActiveRosterSize: arsDelta, SalCapRosterSize: 1, SalCapNextYearRosterSize: ny });
       }

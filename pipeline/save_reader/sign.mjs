@@ -440,7 +440,8 @@ export async function planSign(franchise, items = [], { freedContracts = [], act
       }
     }
     if (item.list === 'Roster') {
-      countDelta(teamEdits, teamTable, team, { ActiveRosterSize: 1, SalCapRosterSize: 1,
+      const arsDelta = p.IsInjuredReserve ? 0 : 1;
+      countDelta(teamEdits, teamTable, team, { ActiveRosterSize: arsDelta, SalCapRosterSize: 1,
         SalCapNextYearRosterSize: contract.set.Length - contract.set.CurrentYear > 1 ? 1 : 0 });
     }
     signs.push({ pgid, row, record: p, from: p.ContractStatus, teamIndex: team.TeamIndex, team: team.ShortName,

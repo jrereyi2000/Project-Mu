@@ -566,12 +566,12 @@ def _violation_key(v):
     return v.get("key") or v.get("message") or str(v)
 
 
-def _violation_base_and_mag(key):
-    """Return (base_key, magnitude) so improving violations (e.g. I4 +2->+1, I1 3->2) don't raise."""
+def _violation_base_and_val(key):
+    """Return (base_key, signed_value) for I1/I4 so same-sign improving violations don't raise."""
     parts = str(key).split(":")
     if len(parts) >= 3 and parts[0] in ("I1", "I4"):
         try:
-            return f"{parts[0]}:{parts[1]}", abs(int(parts[2]))
+            return f"{parts[0]}:{parts[1]}", int(parts[2])
         except ValueError:
             pass
     return str(key), 1
@@ -650,14 +650,15 @@ def verify_roster_integrity(snap, expected_picks=None, *, baseline_keys=None):
     if baseline_keys is None:
         pre_existing, added = [], violations
     else:
-        baseline_mags = {}
+        baseline_vals = {}
         for k in baseline_keys:
-            base, mag = _violation_base_and_mag(k)
-            baseline_mags[base] = max(baseline_mags.get(base, 0), mag)
+            base, val = _violation_base_and_val(k)
+            baseline_vals.setdefault(base, []).append(val)
         pre_existing, added = [], []
         for v in violations:
-            base, mag = _violation_base_and_mag(_violation_key(v))
-            if base in baseline_mags and mag <= baseline_mags[base]:
+            base, val = _violation_base_and_val(_violation_key(v))
+            old_vals = baseline_vals.get(base, ())
+            if any(val * old > 0 and abs(val) <= abs(old) for old in old_vals):
                 pre_existing.append(v)
             else:
                 added.append(v)

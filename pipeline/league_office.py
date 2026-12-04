@@ -767,6 +767,8 @@ class Plan:
             return self.note(tag, False, f"list must be Roster or PracticeSquad, not {lst}")
         if lst is not None and lst == current:
             lst = None
+        if lst == "PracticeSquad" and self.on_ir(pgid):
+            return self.note(tag, False, f"{self.name(pgid)} is on injured reserve")
         if lst == "Roster":
             block = self._deal_block(pgid, contract, block)
             if block is None:
@@ -2507,7 +2509,7 @@ def step_staff(plan, cur, snapshot):
 
 def step_draft(plan, slots, boards, jr, seed, comp_schedule=None):
     """Plan every pick from the team boards (JR's from the war room) without writing signings at DRAFT (M-3557).
-    Madden sims the draft at DRAFT -> RECAP_UDFA, and `step_redraft` at RECAP_UDFA overrides Madden's picks with
+    Madden sims the draft at DRAFT -> UDFA, and `step_redraft` at UDFA overrides Madden's picks with
     these planned picks before UDFA runs. `comp_schedule` is the class's per-round comp-pick counts (index 0 = round 1;
     contracts_engine.round_for_overall_pick's shape), so a compensatory pick's `drafted_round` lands in its awarded
     round (3-7)."""
@@ -2553,7 +2555,7 @@ def step_draft(plan, slots, boards, jr, seed, comp_schedule=None):
 
 
 def step_redraft(plan, cur):
-    """At RECAP_UDFA, override Madden's simulated draft with the picks planned at DRAFT (M-3557, M-3566)."""
+    """At UDFA, override Madden's simulated draft with the picks planned at DRAFT (M-3557, M-3566)."""
     cur.execute(
         """SELECT summary->'draft_plan', summary->'draft_class_pgids'
            FROM league_office_runs

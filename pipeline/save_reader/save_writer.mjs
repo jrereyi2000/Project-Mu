@@ -77,13 +77,13 @@ import { tmpdir } from 'os';
 import { basename, join, resolve } from 'path';
 import { fileURLToPath } from 'url';
 import Franchise from 'madden-franchise';
-import { deletedRecord, encodeRef, fieldMeta, fieldValueError, livePlayerRecord, playerRowsByPgid } from './lib.mjs';
+import { deletedRecord, encodeRef, fieldMeta, fieldValueError, livePlayerRecord, packedRefs, playerRowsByPgid } from './lib.mjs';
 import { contractRecordOf, planContractEdits } from './contract_edits.mjs';
 import { applyRecordEdits, planRecordEdits, verifyRecordEdits } from './record_edits.mjs';
 import { applyRelease, planRelease, releaseSummary, verifyRelease } from './release.mjs';
 import { applyStaff, applyUserTeam, planStaff, planUserTeam, staffSummary, userTeamSummary, verifyStaff,
   verifyUserTeam } from './staff.mjs';
-import { ACTIVE_ROSTER_CEILING, applyCounts, applySign, countDelta, countErrors, moveTables, planSign, refreshPlan, signSummary, verifySign } from './sign.mjs';
+import { ACTIVE_ROSTER_CEILING, applySign, countErrors, moveTables, planSign, readList, refreshPlan, signSummary, verifySign } from './sign.mjs';
 import { applyTrade, planTrade, tradeSummary, verifyTrade } from './trade.mjs';
 import { applyListChanges, listChangeSummary, planListChanges, verifyListChanges } from './list_change.mjs';
 import { applyDepthCharts, depthChartSummary, planDepthCharts, verifyDepthCharts } from './depth_chart.mjs';
@@ -279,15 +279,6 @@ export function planEdits(table, edits) {
   return { targets, errors };
 }
 
-function violationBaseAndMag(key) {
-  const parts = String(key ?? '').split(':');
-  if (parts.length >= 3 && (parts[0] === 'I1' || parts[0] === 'I4')) {
-    const mag = Math.abs(Number(parts[2]));
-    if (Number.isFinite(mag)) return [`${parts[0]}:${parts[1]}`, mag];
-  }
-  return [String(key ?? ''), 1];
-}
-
 export async function writeSave(inputPath, edits, outPath, { overwriteOut = false, confirmFranchiseClosed = false,
   maddenState } = {}) {
   const input = resolve(inputPath);
@@ -314,6 +305,13 @@ export async function writeSave(inputPath, edits, outPath, { overwriteOut = fals
     const baselineIntegrity = await checkRosterIntegrity(franchise);
     if (!baselineIntegrity.ok) {
       console.error(`warning: input save has ${baselineIntegrity.violations.length} pre-existing roster_integrity violations`);
+    }
+    const beforeArs = new Map();
+    {
+      const preTeamTable = await moveTables(franchise).byName('Team');
+      for (const rec of preTeamTable.records) {
+        if (!rec.isEmpty && rec.TeamIndex < 32) beforeArs.set(rec.TeamIndex, rec.ActiveRosterSize);
+      }
     }
     const activeRosterMax = Number.isFinite(edits.activeRosterMax) ? edits.activeRosterMax : ACTIVE_ROSTER_CEILING;
     const hasRedraft = Boolean(edits.redraft && ((edits.redraft.reassign?.length) || (edits.redraft.sign?.length) || (edits.redraft.release?.length)));
@@ -380,26 +378,7 @@ export async function writeSave(inputPath, edits, outPath, { overwriteOut = fals
     const lists = edits.lists?.length
       ? await planListChanges(franchise, edits.lists, { contractTaken, project, activeRosterMax, skipCountCheck: true }) : null;
     errors.push(...(lists?.errors ?? []));
-    // One combined per-team net delta check across release (if not already applied early), sign, trade, lists, and IR toggles.
-    const irTeamEdits = [];
-    const irTargets = targets.filter(t => !t.contract && t.key === 'IsInjuredReserve');
-    if (irTargets.length) {
-      const teamTable = await moveTables(franchise).byName('Team');
-      const teamByIdx = new Map();
-      for (const rec of teamTable.records) {
-        if (!rec.isEmpty && rec.TeamIndex < 32) teamByIdx.set(rec.TeamIndex, rec);
-      }
-      const releasedPgids = new Set(release?.plan.releases?.map(r => r.pgid) ?? []);
-      for (const t of irTargets) {
-        if (releasedPgids.has(t.pgid)) continue;
-        if (t.record.ContractStatus !== 'Signed' || t.record.TeamIndex >= 32) continue;
-        const wasIr = Boolean(t.record.IsInjuredReserve);
-        const nowIr = Boolean(t.value);
-        if (wasIr === nowIr) continue;
-        const teamRec = teamByIdx.get(t.record.TeamIndex);
-        if (teamRec) countDelta(irTeamEdits, teamTable, teamRec, { ActiveRosterSize: nowIr ? -1 : 1 });
-      }
-    }
+    // Check SalCap counts via delta bookkeeping, and ActiveRosterSize from the final Roster state.
     const combinedTeamEdits = [];
     const mergeTeamDelta = (t, delta) => {
       let entry = combinedTeamEdits.find(x => x.record === t.record);
@@ -407,7 +386,10 @@ export async function writeSave(inputPath, edits, outPath, { overwriteOut = fals
         entry = { team: t.team, row: t.row, record: t.record, delta: {} };
         combinedTeamEdits.push(entry);
       }
-      for (const [k, v] of Object.entries(delta)) entry.delta[k] = (entry.delta[k] ?? 0) + v;
+      for (const [k, v] of Object.entries(delta)) {
+        if (k === 'ActiveRosterSize') continue;
+        entry.delta[k] = (entry.delta[k] ?? 0) + v;
+      }
     };
     if (!releasedEarly) {
       for (const t of release?.plan.teamEdits ?? []) {
@@ -419,9 +401,8 @@ export async function writeSave(inputPath, edits, outPath, { overwriteOut = fals
     for (const p of [sign, trade, lists]) {
       for (const t of p?.plan.teamEdits ?? []) mergeTeamDelta(t, t.delta);
     }
-    for (const t of irTeamEdits) mergeTeamDelta(t, t.delta);
     errors.push(...countErrors(combinedTeamEdits, undefined, { activeRosterMax }));
-    // Rosters as the other moves leave them, for the depth charts.
+    // Rosters as the other moves leave them, for final-state ARS and the depth charts.
     const roster = { added: new Map(), removed: new Set() };
     const add = (team, row) => roster.added.set(team, new Set([...(roster.added.get(team) ?? []), row]));
     for (const r of release?.plan.releases ?? []) roster.removed.add(r.row);
@@ -433,6 +414,53 @@ export async function writeSave(inputPath, edits, outPath, { overwriteOut = fals
     for (const m of lists?.plan.moves ?? []) {
       roster.removed.add(m.row);
       if (m.list === 'Roster') add(m.teamIndex, m.row);
+    }
+    const touchedTeams = new Set();
+    for (const t of redraft?.plan.teamEdits ?? []) if (t.record.TeamIndex < 32) touchedTeams.add(t.record.TeamIndex);
+    for (const r of release?.plan.releases ?? []) if (r.teamIndex < 32) touchedTeams.add(r.teamIndex);
+    for (const s of sign?.plan.signs ?? []) if (s.teamIndex < 32) touchedTeams.add(s.teamIndex);
+    for (const m of trade?.plan.moves ?? []) {
+      if (m.fromIndex < 32) touchedTeams.add(m.fromIndex);
+      if (m.toIndex < 32) touchedTeams.add(m.toIndex);
+    }
+    for (const m of lists?.plan.moves ?? []) if (m.teamIndex < 32) touchedTeams.add(m.teamIndex);
+    const irOverride = new Map();
+    for (const t of targets) {
+      if (!t.contract && t.key === 'IsInjuredReserve') {
+        irOverride.set(t.record, Boolean(t.value));
+        if (t.record.TeamIndex < 32) touchedTeams.add(t.record.TeamIndex);
+      }
+    }
+    if (touchedTeams.size) {
+      const tables = moveTables(franchise);
+      const teamTable = await tables.byName('Team');
+      const pidTableId = players.header.tableId;
+      for (const teamRec of teamTable.records) {
+        if (teamRec.isEmpty || !touchedTeams.has(teamRec.TeamIndex)) continue;
+        const rList = await readList(tables, teamRec.Roster);
+        const finalRows = new Set();
+        if (rList) {
+          for (const d of packedRefs(rList.before).refs) {
+            if (d && d.table === pidTableId && !roster.removed.has(d.row)) finalRows.add(d.row);
+          }
+        }
+        for (const row of roster.added.get(teamRec.TeamIndex) ?? []) finalRows.add(row);
+        let finalArs = 0;
+        for (const row of finalRows) {
+          const pRec = players.records[row];
+          const isIr = irOverride.has(pRec) ? irOverride.get(pRec) : Boolean(pRec?.IsInjuredReserve);
+          if (!isIr) finalArs += 1;
+        }
+        const wasArs = beforeArs.get(teamRec.TeamIndex);
+        const meta = fieldMeta(teamRec, 'ActiveRosterSize');
+        const bitCap = Number.isFinite(meta?.length) ? (1 << meta.length) - 1 : Infinity;
+        const ceiling = Number.isFinite(activeRosterMax)
+          ? Math.min(bitCap, activeRosterMax)
+          : (meta?.maxValue ?? Infinity);
+        if (Number.isInteger(wasArs) && finalArs > wasArs && finalArs > ceiling) {
+          errors.push(`${teamRec.ShortName} ActiveRosterSize: ${wasArs} -> ${finalArs}: exceeds max ${ceiling}`);
+        }
+      }
     }
     const depth = edits.depthCharts?.length ? await planDepthCharts(franchise, edits.depthCharts, { roster }) : null;
     errors.push(...(depth?.errors ?? []));
@@ -465,7 +493,24 @@ export async function writeSave(inputPath, edits, outPath, { overwriteOut = fals
     if (sign) applySign(sign.plan);
     if (trade) applyTrade(trade.plan);
     if (lists) applyListChanges(lists.plan);
-    if (irTeamEdits.length) applyCounts(irTeamEdits, { activeRosterMax, skipCountCheck: true });
+    if (touchedTeams.size) {
+      const tables = moveTables(franchise);
+      const teamTable = await tables.byName('Team');
+      const pidTableId = players.header.tableId;
+      for (const teamRec of teamTable.records) {
+        if (teamRec.isEmpty || !touchedTeams.has(teamRec.TeamIndex)) continue;
+        const rList = await readList(tables, teamRec.Roster);
+        let ars = 0;
+        if (rList) {
+          for (const d of packedRefs(rList.before).refs) {
+            if (!d || d.table !== pidTableId) continue;
+            const pRec = players.records[d.row];
+            if (!pRec?.IsInjuredReserve) ars += 1;
+          }
+        }
+        teamRec.ActiveRosterSize = ars;
+      }
+    }
     if (depth) applyDepthCharts(depth.plan);
     // Each move's read-back expects the lists and counts as the whole write left them.
     for (const m of [release, sign, trade, lists, depth]) if (m) refreshPlan(m.plan);
@@ -513,15 +558,8 @@ export async function writeSave(inputPath, edits, outPath, { overwriteOut = fals
     if (lists) mismatches.push(...await verifyListChanges(check, lists.plan));
     if (depth) mismatches.push(...await verifyDepthCharts(check, depth.plan));
     const afterIntegrity = await checkRosterIntegrity(check);
-    const baselineMags = new Map();
-    for (const v of baselineIntegrity.violations) {
-      const [base, mag] = violationBaseAndMag(v.key);
-      baselineMags.set(base, Math.max(baselineMags.get(base) ?? 0, mag));
-    }
-    const newViolations = afterIntegrity.violations.filter(v => {
-      const [base, mag] = violationBaseAndMag(v.key);
-      return !baselineMags.has(base) || mag > baselineMags.get(base);
-    });
+    const baselineKeys = new Set(baselineIntegrity.violations.map(v => v.key));
+    const newViolations = afterIntegrity.violations.filter(v => !baselineKeys.has(v.key));
     if (newViolations.length) {
       mismatches.push(...newViolations.map(v => `roster_integrity: ${v.message}`));
     }
