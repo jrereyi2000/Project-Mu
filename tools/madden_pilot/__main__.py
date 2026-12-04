@@ -640,6 +640,8 @@ def build_parser():
                        help="move a parked boot's saves back (crash recovery for boot-game --park-saves)")
     s.add_argument("--manifest", help="a park folder or its manifest.json (default: the newest unrestored "
                                       "park under the saves folder's sibling 'Mu Saves Parked/')")
+    s.add_argument("--force-live-owner", action="store_true",
+                   help="restore even when the park manifest's owner PID is still alive on this host")
     s = sub.add_parser("catch-up", parents=[common],
                        help="sim the real CAREER-* franchise one week at a time, waiting for the NFL mirror")
     s.add_argument("--save", required=True)
@@ -909,9 +911,9 @@ def _run(args, run_dir, catalog, fmt, out):
                                 allow_changed_save=args.allow_changed_save,
                                 keep_splash=args.keep_splash, **kw)
     elif args.job == "restore-saves":
-        kw = {}
+        kw = {"force_live_owner": args.force_live_owner}
         if args.dry_run:
-            kw = {"dry_run": True, "watcher": lambda: False}
+            kw.update({"dry_run": True, "watcher": lambda: False})
         result = jobs.restore_saves_job(pilot, park_dir=args.manifest, **kw)
     elif args.job == "catch-up":
         kw = {}

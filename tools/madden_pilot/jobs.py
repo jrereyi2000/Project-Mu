@@ -1371,7 +1371,8 @@ def park_saves(save, managed=False, folder=None, watch=None, dry_run=False, log=
             "verified": left == kept}
 
 
-def restore_saves(park_dir=None, folder=None, watch=None, dry_run=False, log=print):
+def restore_saves(park_dir=None, folder=None, watch=None, dry_run=False,
+                  force_live_owner=False, log=print):
     """Move every save a park holds back into the saves folder; nothing is deleted or overwritten.
 
     `park_dir` is a park folder (or its `manifest.json`); without it the newest unrestored park under
@@ -1398,6 +1399,18 @@ def restore_saves(park_dir=None, folder=None, watch=None, dry_run=False, log=pri
                 "why": "pipeline.watch_save is running: its scan of the saves folder would see the "
                        "parked state, so stop it first"}
     manifest = json.loads(manifest_path.read_text())
+    if not force_live_owner and _manifest_owner_alive(manifest) and manifest.get("pid") != os.getpid():
+        pid = manifest.get("pid")
+        host = manifest.get("host")
+        return {
+            "ok": False,
+            "park_dir": str(park_dir),
+            "pid": pid,
+            "host": host,
+            "why": (f"an active run (pid {pid} on {host}) owns {park_dir}; refusing to restore "
+                    f"its live park (check `ps -p {pid}` first, or pass --force-live-owner if "
+                    f"that PID is stale or reused)"),
+        }
     entries = manifest.get("entries") or []
     plan, missing, conflicts = [], [], []
     for entry in entries:
@@ -5662,7 +5675,35 @@ def _year_ocr_slip(a, b):
     return len(diff) == 1 and diff[0] == ("1", "7")
 
 
-def _headers_agree(head, disk, tile=None):
+def _week_ocr_slip(a, b):
+    """True when the **first** reading differs from the second only by the measured `8`-for-`3`
+    OCR slip (`P5SH3` week 13: hub drew "2026: WEEK 13" and Windows OCR read "2026: WEEK 18").
+
+    **Directional and single-digit**: only `8` read where disk has `3` counts (`18` vs `13`, `8` vs
+    `3`). Unlike `_year_ocr_slip`, weeks 8 and 18 are real weeks, so callers require a second
+    signal (e.g. `header_band.reread_week_digits(frame)`) before trusting it."""
+    sa, sb = str(a or ""), str(b or "")
+    if len(sa) != len(sb) or sa == sb:
+        return False
+    diff = [(x, y) for x, y in zip(sa, sb) if x != y]
+    return len(diff) == 1 and diff[0] == ("8", "3")
+
+
+def _week_slip_second_signal(head, disk, frame=None, reread_week=None):
+    """Confirm an 8->3 week OCR slip with a second signal, returning `(signal_name, value)` or None."""
+    if not _week_ocr_slip(head.get("week"), disk.get("week")):
+        return None
+    if head.get("year") is None or disk.get("year") is None or str(head["year"]) != str(disk["year"]):
+        return None
+    reread = reread_week if reread_week is not None else (
+        header_band.reread_week_digits(frame) if frame is not None else None
+    )
+    if reread is not None and reread == disk.get("week"):
+        return ("header_band_3x", reread)
+    return None
+
+
+def _headers_agree(head, disk, tile=None, frame=None, reread_week=None):
     """True when a hub header and a save's own header describe the same point in the same season.
 
     The `_verify_loaded` rule, in one place: the year must agree when both carry one, and when
@@ -5673,7 +5714,9 @@ def _headers_agree(head, disk, tile=None):
     `tile` is the tile the pilot proved it loaded (its own border read on CURRENT FRANCHISES, the
     `loads_franchise` screen). When that names this save, a year that differs only by the measured
     OCR slip (`_year_ocr_slip`) while the week and phase are identical is OCR's, not a different
-    franchise: the identity was proved at the tile, and the header's year is a second opinion."""
+    franchise: the identity was proved at the tile, and the header's year is a second opinion.
+    An `8`-for-`3` week slip (`_week_ocr_slip`) is only accepted behind `tile` AND a second signal
+    confirming the disk week (`header_band.reread_week_digits(frame)` or `reread_week`)."""
     if not head or not disk:
         return True
     both_weeks = head.get("phase") == disk.get("phase") == "WEEK"
@@ -5682,7 +5725,10 @@ def _headers_agree(head, disk, tile=None):
     # sim the wrong save" with everything else on the header right. Both are accepted only behind
     # the tile proof, so the tile remains the identity and the header its second opinion.
     week_slip = both_weeks and _year_ocr_slip(head.get("week"), disk.get("week"))
-    same_week = both_weeks and (head.get("week") == disk.get("week") or (tile and week_slip))
+    week_slip_83 = bool(tile and both_weeks
+                        and _week_slip_second_signal(head, disk, frame=frame, reread_week=reread_week))
+    same_week = both_weeks and (head.get("week") == disk.get("week")
+                                or (tile and (week_slip or week_slip_83)))
     if head.get("year") is not None and disk.get("year") is not None and head["year"] != disk["year"]:
         if not (tile and both_weeks and _year_ocr_slip(head["year"], disk["year"])):
             return False
@@ -5727,6 +5773,12 @@ def _verify_loaded(pilot, save, folder, head=_UNREAD, disk=_UNREAD, doing="sim")
         # The same 7->1 pair slips in the week as in the year (p5loopd week 7 read "2026 WEEK 1",
         # 2026-12-01), and the tile is already proved here, so the week gets the same tolerance.
         week_slip = week_read and _year_ocr_slip(head["week"], disk["week"])
+        if week_read and not week_slip and not slip and head["week"] != disk["week"]:
+            sig = _week_slip_second_signal(head, disk, frame=getattr(pilot, "frame", None))
+            if sig is not None:
+                week_slip = True
+                print(f"[pilot] trusting disk week {disk['week']} for OCR read {head['week']} "
+                      f"(second signal: {sig[0]}={sig[1]})", flush=True)
         if years_read and str(head["year"]) != str(disk["year"]) and not slip:
             pilot.stop(f"the loaded franchise is {head.get('year')}, but {save} holds "
                        f"{disk.get('year')}: refusing to {doing} the wrong save", Stuck, safety=True)
@@ -8405,7 +8457,8 @@ def _finish_park(pilot, park_info, folder=None, watch=None):
 
 # ------------------------------------------------------------------------------- restore-saves
 @job("restore-saves")
-def restore_saves_job(pilot, park_dir=None, folder=None, watcher=None, dry_run=False, progress=None):
+def restore_saves_job(pilot, park_dir=None, folder=None, watcher=None, dry_run=False,
+                      force_live_owner=False, progress=None):
     """Move a parked run's saves back: the crash-recovery half of `boot-game --park-saves`.
 
     Without `--manifest` the newest unrestored park under the saves folder's sibling
@@ -8413,7 +8466,8 @@ def restore_saves_job(pilot, park_dir=None, folder=None, watcher=None, dry_run=F
     folder is a no-op. Nothing is deleted or overwritten, and a conflict refuses the whole restore
     with the file named rather than half-restoring it (the same code path every pilot job's start
     runs through `recover_park`)."""
-    info = restore_saves(park_dir=park_dir, folder=folder, watch=watcher, dry_run=dry_run)
+    info = restore_saves(park_dir=park_dir, folder=folder, watch=watcher, dry_run=dry_run,
+                         force_live_owner=force_live_owner)
     if not info.get("ok"):
         return _refuse(info.get("why") or "the park could not be restored", park=info)
     if info.get("dry_run"):

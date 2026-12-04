@@ -832,3 +832,60 @@ def test_sole_tile_load_bounds_alias_and_rejects_parked_or_other_saves(tmp_path,
     pilot = make_pilot(tmp_path / "bad_auto", fake)
     pilot.look()
     assert jobs._sole_tile_load(pilot, "TUNE-P5SH3", folder) is None
+
+
+def test_restore_saves_refuses_live_owner_unless_forced(tmp_path, monkeypatch):
+    """M-3629 G1: restore_saves() and restore-saves CLI refuse a live foreign owner unless --force-live-owner."""
+    import hashlib
+    import subprocess
+    from tools.madden_pilot.__main__ import main
+
+    folder = saves_tree(tmp_path)
+    before_sha = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in folder.iterdir()}
+    parked = jobs.park_saves(TARGET, folder=folder, watch=lambda: False)
+    assert parked["ok"] is True
+    manifest_path = Path(parked["park_dir"]) / jobs.PARK_MANIFEST
+    manifest = json.loads(manifest_path.read_text())
+
+    # Own PID (season_loop finally path) still restores without force.
+    assert jobs.restore_saves(park_dir=parked["park_dir"], folder=folder, watch=lambda: False, dry_run=True)["ok"] is True
+
+    proc = subprocess.Popen(["sleep", "60"])
+    try:
+        manifest["pid"] = proc.pid
+        manifest_path.write_text(json.dumps(manifest))
+
+        # Both live and dry_run refuse, naming the PID and ps -p, leaving parked files untouched.
+        res_dry = jobs.restore_saves(folder=folder, watch=lambda: False, dry_run=True)
+        assert res_dry["ok"] is False and str(proc.pid) in res_dry["why"] and f"ps -p {proc.pid}" in res_dry["why"]
+        res_live = jobs.restore_saves(folder=folder, watch=lambda: False)
+        assert res_live["ok"] is False and str(proc.pid) in res_live["why"]
+        assert jobs.unrestored_park(folder) == Path(parked["park_dir"])
+
+        # CLI without --force-live-owner exits 1; with --force-live-owner exits 0 and restores.
+        monkeypatch.setenv("MADDEN_SAVES_DIR", str(folder))
+        monkeypatch.setattr(jobs, "watcher_running", lambda: False)
+        assert main(["restore-saves", "--run-dir", str(tmp_path / "cli_refuse")]) == 1
+        assert jobs.unrestored_park(folder) == Path(parked["park_dir"])
+        assert main(["restore-saves", "--force-live-owner", "--run-dir", str(tmp_path / "cli_force")]) == 0
+        assert jobs.unrestored_park(folder) is None
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+        proc.wait()
+
+    after_sha = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in folder.iterdir()}
+    assert after_sha == before_sha
+
+    # Also verify dead owner restores normally without --force-live-owner.
+    parked2 = jobs.park_saves(TARGET, folder=folder, watch=lambda: False)
+    m2_path = Path(parked2["park_dir"]) / jobs.PARK_MANIFEST
+    m2 = json.loads(m2_path.read_text())
+    sleeper = subprocess.Popen(["sleep", "60"])
+    m2["pid"] = sleeper.pid
+    m2_path.write_text(json.dumps(m2))
+    sleeper.kill()
+    sleeper.wait()
+    res_dead = jobs.restore_saves(folder=folder, watch=lambda: False)
+    assert res_dead["ok"] is True
+    assert {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in folder.iterdir()} == before_sha

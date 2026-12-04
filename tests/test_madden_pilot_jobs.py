@@ -468,6 +468,59 @@ def test_the_same_digit_slip_in_the_week_agrees_only_with_the_proved_tile():
                                tile="TUNE-P5LOOPD") is True               # 17 -> 11, the same slip
 
 
+def test_week_ocr_slip_8_for_3_requires_second_signal_and_is_directional(tmp_path, capsys):
+    """M-3630/M-3631: P5SH3 week 13 drew '2026: WEEK 13' and OCR read '2026: WEEK 18'.
+    Because 8 and 18 are real weeks, an 8->3 slip is only accepted behind a proved tile AND
+    a second signal confirming the disk week, and is logged."""
+    import json as _json
+    from types import SimpleNamespace as _NS
+
+    assert jobs._week_ocr_slip(18, 13) is True
+    assert jobs._week_ocr_slip(8, 3) is True
+    assert jobs._week_ocr_slip(13, 18) is False   # reverse direction refused
+    assert jobs._week_ocr_slip(8, 13) is False    # length mismatch refused
+    assert jobs._week_ocr_slip(88, 33) is False   # two-digit diff refused
+
+    head_18 = {"year": 2026, "phase": "WEEK", "week": 18}
+    disk_13 = {"year": 2026, "phase": "WEEK", "week": 13}
+    # Without a second signal, a synthetic real week-18 header against disk 13 still refuses.
+    assert jobs._headers_agree(head_18, disk_13, tile="TUNE-P5SH3") is False
+    assert jobs._headers_agree(head_18, disk_13, tile="TUNE-P5SH3", reread_week=18) is False
+    assert jobs._headers_agree(head_18, disk_13, tile="TUNE-P5SH3", reread_week=13) is True
+    # No tile proof -> refuses even with second signal.
+    assert jobs._headers_agree(head_18, disk_13, reread_week=13) is False
+    # Week 3/8 boundary: 8->3 accepted with second signal; reverse (3->8) refused.
+    assert jobs._headers_agree({"year": 2026, "phase": "WEEK", "week": 8},
+                               {"year": 2026, "phase": "WEEK", "week": 3},
+                               tile="TUNE-P5SH3", reread_week=3) is True
+    assert jobs._headers_agree({"year": 2026, "phase": "WEEK", "week": 3},
+                               {"year": 2026, "phase": "WEEK", "week": 8},
+                               tile="TUNE-P5SH3", reread_week=8) is False
+    # Reverse direction at 13 vs 18 refuses even with second signal.
+    assert jobs._headers_agree({"year": 2026, "phase": "WEEK", "week": 13},
+                               {"year": 2026, "phase": "WEEK", "week": 18},
+                               tile="TUNE-P5SH3", reread_week=18) is False
+
+    # Real P5SH3 fixture: 0028_HUB_WEEKLY.png (hub 13, OCR read 18) passes via 3x band reread and logs.
+    fixture = Path("data/tuning/seasons/P5SH3/week_10/steps/0028_HUB_WEEKLY.json")
+    if fixture.is_file():
+        data = _json.loads(fixture.read_text())
+        real_frame = Frame(fixture.with_suffix(".png"), lines=data["lines"], words=data["words"])
+        pilot = _NS(dry_run=False, frame=real_frame, tile_verified_this_run="TUNE-P5SH3",
+                    stop=lambda msg, *a, **kw: (_ for _ in ()).throw(AssertionError(msg)))
+        jobs._verify_loaded(pilot, "CAREER-TUNE-P5SH3", tmp_path, disk=disk_13)
+        out = capsys.readouterr().out
+        assert "trusting disk week 13 for OCR read 18" in out and "header_band_3x=13" in out
+
+    # Synthetic real week-18 frame with no PNG (no second signal) refuses via _verify_loaded.
+    stopped = []
+    synth_pilot = _NS(dry_run=False, frame=Frame(None, lines=["2026: WEEK 18"]),
+                      tile_verified_this_run="TUNE-P5SH3",
+                      stop=lambda msg, *a, **kw: stopped.append((msg, kw.get("safety"))))
+    jobs._verify_loaded(synth_pilot, "CAREER-TUNE-P5SH3", tmp_path, disk=disk_13)
+    assert stopped and "refusing to sim the wrong save" in stopped[0][0] and stopped[0][1] is True
+
+
 def test_the_advance_menu_is_forced_when_its_row_ocrs_as_one_word():
     """2026-12-01 (`p5-season-3x`, the 2026 STAFF-week advance): the menu's FORCE ADVANCE row read
     `FORCEAWANCE` on every frame, so `frame.has` was false and the route took READY TO ADVANCE — the

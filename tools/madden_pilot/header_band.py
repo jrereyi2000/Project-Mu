@@ -182,12 +182,8 @@ def _match(glyph, found):
     return distances[0][1], distances[0][0] / max(distances[1][0], 1e-9)
 
 
-def digits_from_band(png, year_box, week_box):
-    """The week's digits from the grayscaled band right of `week_box`, or None.
-
-    The cell is the space the digit occupies on the measured hub header (about 1.5 digit widths
-    after ``WEEK``); it is cropped, thresholded and matched. Returns an int 1-18."""
-    found = None
+def _crop_and_match(png, week_box, scale=1):
+    """Crop the digit cell right of `week_box` (upscaled by `scale` if > 1) and match templates."""
     if not png:
         return None
     found = templates()
@@ -208,12 +204,16 @@ def digits_from_band(png, year_box, week_box):
     y0 = int(week_box[1]) - round(height * 0.25)
     top, bottom = int(y0), int(week_box[1] + height + round(height * 0.25))
     try:
-        band = np.asarray(image.crop((x0, top, x0 + span, bottom))).astype(int)
+        crop = image.crop((x0, top, x0 + span, bottom))
+        if scale > 1:
+            crop = crop.resize((crop.width * scale, crop.height * scale), Image.BICUBIC)
+        band = np.asarray(crop).astype(int)
     except Exception:
         return None
     if band.size == 0:
         return None
-    runs = _runs(band > INK, max(6, round(height * 0.5)), round(height * 1.4))
+    scaled_h = height * scale
+    runs = _runs(band > INK, max(6, round(scaled_h * 0.5)), round(scaled_h * 1.4))
     if not runs or len(runs) > 2:
         return None
     digits, ratios = "", []
@@ -226,6 +226,36 @@ def digits_from_band(png, year_box, week_box):
     if any(ratio > AMBIGUOUS for ratio in ratios):
         return None                      # not sure enough: never guess the week
     return int(digits)
+
+
+def digits_from_band(png, year_box, week_box):
+    """The week's digits from the grayscaled band right of `week_box`, or None.
+
+    The cell is the space the digit occupies on the measured hub header (about 1.5 digit widths
+    after ``WEEK``); it is cropped, thresholded and matched. Returns an int 1-18."""
+    return _crop_and_match(png, week_box, scale=1)
+
+
+def reread_week_digits(frame):
+    """Re-read the hub header's week digits at 3x BICUBIC from the PNG as a second signal.
+
+    Unlike `anchor(frame)`, this also runs when OCR already read a digit after ``WEEK`` (e.g.
+    ``2026: WEEK 18`` when the pixels draw ``13``), so `_week_ocr_slip` can verify an 8->3 slip
+    against the frame's own pixels before trusting it. Returns int 1-18, or None."""
+    if frame is None or overlay(frame):
+        return None
+    groups = {}
+    for word in getattr(frame, "words", []) or []:
+        if word.get("box"):
+            groups.setdefault(word.get("line"), []).append(word)
+    for line in groups.values():
+        words = sorted(line, key=lambda w: (float(w["box"][0]), float(w["box"][1])))
+        for index, word in enumerate(words[:-1]):
+            if not _YEAR.fullmatch(str(word.get("text") or "").strip()):
+                continue
+            if _WEEK.fullmatch(str(words[index + 1].get("text") or "").strip().upper()):
+                return _crop_and_match(getattr(frame, "png", None), words[index + 1]["box"], scale=3)
+    return None
 
 
 def read_band_header(frame):
