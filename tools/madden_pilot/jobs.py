@@ -5252,11 +5252,15 @@ _ADVANCE_OTHER_LABELS = frozenset({
 })
 
 
+_READY_TARGET = norm("READY TO ADVANCE")
+
+
 def _has_force_like_row(frame):
     """True when the ADVANCE_MENU box holds a line resembling FORCE ADVANCE (fuzzy >= 0.6).
 
     Prevents a 4-row all-user menu whose FORCE ADVANCE row OCR mangled (e.g. `FORCEAWANCE`, or an
-    unaliased typo) from being mistaken for a 3-row single-user menu."""
+    unaliased typo) from being mistaken for a 3-row single-user menu. READY-like lines (including
+    no-space `READYTOADVANCE`) are skipped so they are never misclassified as FORCE-like."""
     from difflib import SequenceMatcher
     target = norm("FORCE ADVANCE")
     words = getattr(frame, "words", None) or []
@@ -5286,9 +5290,22 @@ def _has_force_like_row(frame):
         nl = norm(line)
         if not nl or nl in _ADVANCE_OTHER_LABELS:
             continue
+        if SequenceMatcher(None, nl.replace(" ", ""), "READYTOADVANCE").ratio() >= 0.75:
+            continue
         if SequenceMatcher(None, nl, target).ratio() >= 0.6:
             return True
     return False
+
+
+def _three_row_advance_gap_ok(frame):
+    """True when READY TO ADVANCE -> JUMP AHEAD vertical gap is under 4.0 READY box-heights.
+
+    Measured 2.86-3.05 on genuine 3-row menus and >= 4.96 on 4-row menus (M-3704 F1)."""
+    ready_box = frame.find("READY TO ADVANCE")
+    jump_box = frame.find("JUMP AHEAD")
+    if not ready_box or not jump_box or ready_box[3] <= 0:
+        return False
+    return (jump_box[1] - ready_box[1]) / ready_box[3] < 4.0
 
 
 def _force_advance_offered(frame, screen):
@@ -5304,9 +5321,10 @@ def _force_advance_offered(frame, screen):
 
     A genuine 3-row menu (e.g. a fresh `league_setup` single-user week-1 save, `PSHD/week_01`
     `0034_ADVANCE_MENU.json`) has `READY TO ADVANCE`, `JUMP AHEAD`, and `SIM TO MIDSEASON` all
-    readable and no row resembling `FORCE ADVANCE` (fuzzy >= 0.6) in the menu box: only that
-    positive evidence takes `READY TO ADVANCE`. A 4-row menu whose FORCE row mangled or dropped
-    without all 3 rows + clean menu box keeps the forced branch.
+    readable, a READY->JUMP AHEAD gap under 4.0 READY box-heights, and no row resembling `FORCE
+    ADVANCE` (fuzzy >= 0.6) in the menu box: only that positive evidence takes `READY TO ADVANCE`.
+    A 4-row menu whose FORCE row mangled or dropped without all 3 rows + 3-row gap + clean menu
+    box keeps the forced branch.
     """
     if frame.has("FORCE ADVANCE"):
         return True
@@ -5315,6 +5333,7 @@ def _force_advance_offered(frame, screen):
             and frame.has("JUMP AHEAD")
             and frame.has("SIM TO MIDSEASON")
             and not frame.has("NEXT WEEK")
+            and _three_row_advance_gap_ok(frame)
             and not _has_force_like_row(frame)):
         return False
     return screen == "ADVANCE_MENU" and frame.has("JUMP AHEAD") and not frame.has("NEXT WEEK")
@@ -5718,10 +5737,8 @@ def _year_ocr_slip(a, b):
     with everything else on the header right, 2026-12-01).
 
     **The slip is directional** (M-3276 MED-1): only a reading of `1` where the other side has `7`
-    counts, because that is the only direction ever measured. `7` read for `1` — the hub reading a
-    week 7 as 1 against a disk that says 1 — is not OCR's slip but a different point, and it
-    refuses. And only one digit may differ: 2026 against 2027, the pair that really would be two
-    saves at the same week, never agrees here."""
+    counts, because that is the only direction ever measured. Used only as a no-frame fallback
+    when neither a frame PNG nor pixel-reread digits are supplied."""
     sa, sb = str(a or ""), str(b or "")
     if len(sa) != len(sb) or sa == sb:
         return False
@@ -5729,60 +5746,15 @@ def _year_ocr_slip(a, b):
     return len(diff) == 1 and diff[0] == ("1", "7")
 
 
-def _year_ocr_slip_86(a, b):
-    """True when the **first** reading differs from the second only by the measured `8`-for-`6`
-    year OCR slip (`PSHD` week 1: hub drew "2026: WEEK 1" and Windows OCR read "2028: WEEK I").
-
-    **Directional and single-digit**: only `8` read where disk has `6` counts (`2028` vs `2026`).
-    Because 2026 and 2028 are both real years a save can be in, callers require a second signal
-    (`header_band.reread_year_digits(frame) == disk year`) before trusting it."""
-    sa, sb = str(a or ""), str(b or "")
-    if len(sa) != len(sb) or sa == sb:
-        return False
-    diff = [(x, y) for x, y in zip(sa, sb) if x != y]
-    return len(diff) == 1 and diff[0] == ("8", "6")
-
-
-def _year_slip_second_signal(head, disk, frame=None, reread_year=None):
-    """Confirm an 8->6 year OCR slip with a second signal, returning `(signal_name, value)` or None."""
-    if not _year_ocr_slip_86(head.get("year"), disk.get("year")):
-        return None
-    reread = reread_year if reread_year is not None else (
+def _reread_header_digits(frame=None, reread_year=None, reread_week=None):
+    """Return `(year, week)` from 3x pixel rereads (or explicit overrides)."""
+    ry = reread_year if reread_year is not None else (
         header_band.reread_year_digits(frame) if frame is not None else None
     )
-    if reread is not None and str(reread) == str(disk.get("year")):
-        return ("header_band_3x", reread)
-    return None
-
-
-def _week_ocr_slip(a, b):
-    """True when the **first** reading differs from the second only by the measured `8`-for-`3`
-    OCR slip (`P5SH3` week 13: hub drew "2026: WEEK 13" and Windows OCR read "2026: WEEK 18").
-
-    **Directional and single-digit**: only `8` read where disk has `3` counts (`18` vs `13`, `8` vs
-    `3`). Unlike `_year_ocr_slip`, weeks 8 and 18 are real weeks, so callers require a second
-    signal (e.g. `header_band.reread_week_digits(frame)`) before trusting it."""
-    sa, sb = str(a or ""), str(b or "")
-    if len(sa) != len(sb) or sa == sb:
-        return False
-    diff = [(x, y) for x, y in zip(sa, sb) if x != y]
-    return len(diff) == 1 and diff[0] == ("8", "3")
-
-
-def _week_slip_second_signal(head, disk, frame=None, reread_week=None, year_confirmed=False):
-    """Confirm an 8->3 week OCR slip with a second signal, returning `(signal_name, value)` or None."""
-    if not _week_ocr_slip(head.get("week"), disk.get("week")):
-        return None
-    if head.get("year") is None or disk.get("year") is None:
-        return None
-    if str(head["year"]) != str(disk["year"]) and not year_confirmed:
-        return None
-    reread = reread_week if reread_week is not None else (
+    rw = reread_week if reread_week is not None else (
         header_band.reread_week_digits(frame) if frame is not None else None
     )
-    if reread is not None and reread == disk.get("week"):
-        return ("header_band_3x", reread)
-    return None
+    return ry, rw
 
 
 def _headers_agree(head, disk, tile=None, frame=None, reread_week=None, reread_year=None):
@@ -5794,35 +5766,36 @@ def _headers_agree(head, disk, tile=None, frame=None, reread_week=None, reread_y
     "2027. WEEK 1" exactly like a regular-season one, so only the save can tell them apart.
 
     `tile` is the tile the pilot proved it loaded (its own border read on CURRENT FRANCHISES, the
-    `loads_franchise` screen). When that names this save, a year that differs only by the measured
-    OCR slip (`_year_ocr_slip`) while the week and phase are identical is OCR's, not a different
-    franchise: the identity was proved at the tile, and the header's year is a second opinion.
-    An `8`-for-`3` week slip (`_week_ocr_slip`) is only accepted behind `tile` AND a second signal
-    confirming the disk week (`header_band.reread_week_digits(frame)` or `reread_week`), and an
-    `8`-for-`6` year slip (`_year_ocr_slip_86`) is only accepted behind `tile` AND a second signal
-    confirming the disk year (`header_band.reread_year_digits(frame)` or `reread_year`)."""
+    `loads_franchise` screen). When `tile` is proved and both sides are `WEEK`, any OCR digit
+    disagreement is resolved by the general 3x pixel-reread rule (M-3707/M-3708): accept iff both
+    `reread_year_digits(frame) == disk.year` and `reread_week_digits(frame) == disk.week`
+    (regardless of which digits Windows OCR misread), and refuse if either reread is None or
+    disagrees. When no frame/reread is supplied (synthetic no-PNG callers), `_year_ocr_slip`
+    (`1<-7`) remains the fallback behind `tile`."""
     if not head or not disk:
         return True
     both_weeks = head.get("phase") == disk.get("phase") == "WEEK"
-    year_slip_17 = bool(tile and both_weeks and head.get("year") is not None
-                        and disk.get("year") is not None and _year_ocr_slip(head["year"], disk["year"]))
-    year_slip_86 = bool(tile and both_weeks
-                        and _year_slip_second_signal(head, disk, frame=frame, reread_year=reread_year))
-    year_slip = year_slip_17 or year_slip_86
-    # The same measured digit pair slips in the week as in the year: `p5loopd`'s week 7 hub read
-    # "2026 WEEK 1" (week_05/0021_HUB_WEEKLY.json, 2026-12-01) and the run stopped as "refusing to
-    # sim the wrong save" with everything else on the header right. Both are accepted only behind
-    # the tile proof, so the tile remains the identity and the header its second opinion.
-    week_slip = both_weeks and _year_ocr_slip(head.get("week"), disk.get("week"))
-    week_slip_83 = bool(tile and both_weeks
-                        and _week_slip_second_signal(head, disk, frame=frame, reread_week=reread_week,
-                                                     year_confirmed=year_slip_86))
-    same_week = both_weeks and (head.get("week") == disk.get("week")
-                                or (tile and (week_slip or week_slip_83)))
-    if head.get("year") is not None and disk.get("year") is not None and head["year"] != disk["year"]:
-        if not year_slip:
-            return False
-    return bool(same_week or head.get("phase") != "WEEK" or disk.get("phase") != "WEEK")
+    years_match = (head.get("year") is None or disk.get("year") is None
+                   or str(head["year"]) == str(disk["year"]))
+    weeks_match = (not both_weeks or head.get("week") == disk.get("week"))
+    if years_match and weeks_match:
+        return True
+    if not (tile and both_weeks):
+        return False
+    has_reread = (frame is not None) or (reread_year is not None) or (reread_week is not None)
+    if has_reread:
+        ry, rw = _reread_header_digits(frame=frame, reread_year=reread_year, reread_week=reread_week)
+        return bool(
+            ry is not None and rw is not None
+            and disk.get("year") is not None and disk.get("week") is not None
+            and str(ry) == str(disk["year"]) and rw == disk["week"]
+        )
+    year_ok = years_match or (
+        head.get("year") is not None and disk.get("year") is not None
+        and _year_ocr_slip(head["year"], disk["year"])
+    )
+    week_ok = weeks_match or _year_ocr_slip(head.get("week"), disk.get("week"))
+    return bool(year_ok and week_ok)
 
 
 def _verify_loaded(pilot, save, folder, head=_UNREAD, disk=_UNREAD, doing="sim"):
@@ -5850,40 +5823,35 @@ def _verify_loaded(pilot, save, folder, head=_UNREAD, disk=_UNREAD, doing="sim")
     tile = tile_name(save)
     named = norm(tile) in (proved, norm(f"{tile}-AUTOSAVE")) and bool(proved)
     if named:
-        # The tile the pilot proved it loaded *in this run* is the identity (its own border read on
-        # CURRENT FRANCHISES names this save, or its autosave). The hub's header is a second opinion,
-        # and on this save's rendering it is a poor one: "2027: WEEK 17" read "2021: WEEK l]" on
-        # 2026-12-01 (p5loop3, weeks 11 and 17), with the season right and the digit band reading the
-        # "1" of "17" alone. So a frame whose own year had to be forgiven is a misread frame, and its
-        # week is not evidence either; every other disagreement still refuses.
         years_read = bool(head and disk) and head.get("year") is not None and disk.get("year") is not None
-        slip = years_read and _year_ocr_slip(head["year"], disk["year"])
-        year_slip_86 = False
-        if (years_read and not slip and str(head["year"]) != str(disk["year"])
-                and head.get("phase") == disk.get("phase") == "WEEK"):
-            ysig = _year_slip_second_signal(head, disk, frame=getattr(pilot, "frame", None))
-            if ysig is not None:
-                slip = True
-                year_slip_86 = True
-                print(f"[pilot] trusting disk year {disk['year']} for OCR read {head['year']} "
-                      f"(second signal: {ysig[0]}={ysig[1]})", flush=True)
         week_read = (bool(head and disk) and head.get("phase") == disk.get("phase") == "WEEK"
                      and head.get("week") is not None and disk.get("week") is not None)
-        # The same 7->1 pair slips in the week as in the year (p5loopd week 7 read "2026 WEEK 1",
-        # 2026-12-01), and the tile is already proved here, so the week gets the same tolerance.
-        week_slip = week_read and _year_ocr_slip(head["week"], disk["week"])
-        if week_read and not week_slip and (not slip or year_slip_86) and head["week"] != disk["week"]:
-            sig = _week_slip_second_signal(head, disk, frame=getattr(pilot, "frame", None),
-                                           year_confirmed=year_slip_86)
-            if sig is not None:
-                week_slip = True
-                print(f"[pilot] trusting disk week {disk['week']} for OCR read {head['week']} "
-                      f"(second signal: {sig[0]}={sig[1]})", flush=True)
-        if years_read and str(head["year"]) != str(disk["year"]) and not slip:
+        year_diff = years_read and str(head["year"]) != str(disk["year"])
+        week_diff = week_read and head["week"] != disk["week"]
+        if year_diff or week_diff:
+            frame = getattr(pilot, "frame", None)
+            has_png = frame is not None and getattr(frame, "png", None) is not None
+            if has_png:
+                if head.get("phase") == disk.get("phase") == "WEEK":
+                    ry, rw = _reread_header_digits(frame=frame)
+                    if (ry is not None and rw is not None
+                            and str(ry) == str(disk["year"]) and rw == disk["week"]):
+                        print(
+                            f"[pilot] trusting disk {disk['year']} WEEK {disk['week']} for OCR read "
+                            f"{head.get('year')} WEEK {head.get('week')} "
+                            f"(header_band_3x: year={ry}, week={rw})",
+                            flush=True,
+                        )
+                        return None
+            else:
+                year_slip = year_diff and _year_ocr_slip(head["year"], disk["year"])
+                week_slip = week_diff and _year_ocr_slip(head["week"], disk["week"])
+                if (not year_diff or year_slip) and (not week_diff or week_slip):
+                    return None
+        if year_diff:
             pilot.stop(f"the loaded franchise is {head.get('year')}, but {save} holds "
                        f"{disk.get('year')}: refusing to {doing} the wrong save", Stuck, safety=True)
-        if (week_read and not week_slip
-                and head["week"] != disk["week"]):
+        if week_diff:
             pilot.stop(f"the loaded franchise is {head.get('year')} WEEK {head['week']}, but {save} "
                        f"holds {disk.get('year')} WEEK {disk['week']}: refusing to {doing} the wrong "
                        f"save", Stuck, safety=True)

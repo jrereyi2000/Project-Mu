@@ -1,0 +1,581 @@
+{
+ "step": 29,
+ "screen": "ADVANCE_MENU",
+ "png": "/home/jrereyi/Project-Mu/data/tuning/seasons/p5loopd/week_01/steps/0029_ADVANCE_MENU.png",
+ "lines": [
+  "z",
+  "GAMEDAY",
+  "CHICAGO",
+  "MANAGEROSTER",
+  "COACH CENTRAL",
+  "w 41-6",
+  "O VR",
+  "DEF",
+  "OFF",
+  "LEAGUE",
+  "CUT",
+  "OPTIONS",
+  "GAMEDAY",
+  "WEEKI",
+  "1:00 PM ET",
+  "Bank of America",
+  "8\".63/65",
+  "WEEK 2",
+  "WEEK 3",
+  "BEARS",
+  "0-0",
+  "BACK",
+  "PLAY SEASON GAME",
+  "READYTOADVANCE",
+  "a Partly Cl.",
+  "JUMP AHEAD",
+  "SIM TO MIDSEASON",
+  "ADVANCE WEEK",
+  "4 [C] D. CANALES",
+  "CAROLINA",
+  "0-0",
+  "PROFILE UNAVAILABLE"
+ ],
+ "words": [
+  {
+   "text": "z",
+   "box": [
+    92,
+    28,
+    12,
+    15
+   ],
+   "line": 0
+  },
+  {
+   "text": "GAMEDAY",
+   "box": [
+    138,
+    26,
+    84,
+    19
+   ],
+   "line": 1
+  },
+  {
+   "text": "CHICAGO",
+   "box": [
+    175,
+    635,
+    68,
+    21
+   ],
+   "line": 2
+  },
+  {
+   "text": "MANAGEROSTER",
+   "box": [
+    390,
+    25,
+    129,
+    20
+   ],
+   "line": 3
+  },
+  {
+   "text": "COACH",
+   "box": [
+    562,
+    25,
+    51,
+    20
+   ],
+   "line": 4
+  },
+  {
+   "text": "CENTRAL",
+   "box": [
+    618,
+    25,
+    69,
+    20
+   ],
+   "line": 4
+  },
+  {
+   "text": "w",
+   "box": [
+    550,
+    222,
+    18,
+    20
+   ],
+   "line": 5
+  },
+  {
+   "text": "41-6",
+   "box": [
+    572,
+    222,
+    36,
+    20
+   ],
+   "line": 5
+  },
+  {
+   "text": "O",
+   "box": [
+    657,
+    480,
+    12,
+    9
+   ],
+   "line": 6
+  },
+  {
+   "text": "VR",
+   "box": [
+    671,
+    480,
+    23,
+    9
+   ],
+   "line": 6
+  },
+  {
+   "text": "DEF",
+   "box": [
+    659,
+    563,
+    32,
+    9
+   ],
+   "line": 7
+  },
+  {
+   "text": "OFF",
+   "box": [
+    658,
+    646,
+    34,
+    8
+   ],
+   "line": 8
+  },
+  {
+   "text": "LEAGUE",
+   "box": [
+    726,
+    25,
+    57,
+    20
+   ],
+   "line": 9
+  },
+  {
+   "text": "CUT",
+   "box": [
+    714,
+    222,
+    34,
+    20
+   ],
+   "line": 10
+  },
+  {
+   "text": "OPTIONS",
+   "box": [
+    821,
+    25,
+    66,
+    20
+   ],
+   "line": 11
+  },
+  {
+   "text": "GAMEDAY",
+   "box": [
+    846,
+    117,
+    84,
+    20
+   ],
+   "line": 12
+  },
+  {
+   "text": "WEEKI",
+   "box": [
+    904,
+    228,
+    59,
+    20
+   ],
+   "line": 13
+  },
+  {
+   "text": "1:00",
+   "box": [
+    899,
+    611,
+    36,
+    15
+   ],
+   "line": 14
+  },
+  {
+   "text": "PM",
+   "box": [
+    942,
+    611,
+    26,
+    15
+   ],
+   "line": 14
+  },
+  {
+   "text": "ET",
+   "box": [
+    975,
+    611,
+    23,
+    15
+   ],
+   "line": 14
+  },
+  {
+   "text": "Bank",
+   "box": [
+    828,
+    629,
+    43,
+    15
+   ],
+   "line": 15
+  },
+  {
+   "text": "of",
+   "box": [
+    877,
+    629,
+    18,
+    15
+   ],
+   "line": 15
+  },
+  {
+   "text": "America",
+   "box": [
+    900,
+    629,
+    74,
+    15
+   ],
+   "line": 15
+  },
+  {
+   "text": "8\".63/65",
+   "box": [
+    1381,
+    22,
+    86,
+    25
+   ],
+   "line": 16
+  },
+  {
+   "text": "WEEK",
+   "box": [
+    1088,
+    222,
+    49,
+    20
+   ],
+   "line": 17
+  },
+  {
+   "text": "2",
+   "box": [
+    1141,
+    222,
+    10,
+    20
+   ],
+   "line": 17
+  },
+  {
+   "text": "WEEK",
+   "box": [
+    1258,
+    222,
+    50,
+    20
+   ],
+   "line": 18
+  },
+  {
+   "text": "3",
+   "box": [
+    1312,
+    222,
+    9,
+    20
+   ],
+   "line": 18
+  },
+  {
+   "text": "BEARS",
+   "box": [
+    178,
+    671,
+    251,
+    98
+   ],
+   "line": 19
+  },
+  {
+   "text": "0-0",
+   "box": [
+    175,
+    782,
+    38,
+    19
+   ],
+   "line": 20
+  },
+  {
+   "text": "BACK",
+   "box": [
+    213,
+    1027,
+    31,
+    15
+   ],
+   "line": 21
+  },
+  {
+   "text": "PLAY",
+   "box": [
+    597,
+    845,
+    59,
+    32
+   ],
+   "line": 22
+  },
+  {
+   "text": "SEASON",
+   "box": [
+    662,
+    845,
+    94,
+    32
+   ],
+   "line": 22
+  },
+  {
+   "text": "GAME",
+   "box": [
+    764,
+    845,
+    69,
+    32
+   ],
+   "line": 22
+  },
+  {
+   "text": "READYTOADVANCE",
+   "box": [
+    1020,
+    655,
+    164,
+    19
+   ],
+   "line": 23
+  },
+  {
+   "text": "a",
+   "box": [
+    873,
+    686,
+    23,
+    18
+   ],
+   "line": 24
+  },
+  {
+   "text": "Partly",
+   "box": [
+    907,
+    688,
+    53,
+    19
+   ],
+   "line": 24
+  },
+  {
+   "text": "Cl.",
+   "box": [
+    965,
+    688,
+    19,
+    15
+   ],
+   "line": 24
+  },
+  {
+   "text": "JUMP",
+   "box": [
+    1004,
+    713,
+    62,
+    11
+   ],
+   "line": 25
+  },
+  {
+   "text": "AHEAD",
+   "box": [
+    1072,
+    713,
+    79,
+    11
+   ],
+   "line": 25
+  },
+  {
+   "text": "SIM",
+   "box": [
+    1128,
+    754,
+    27,
+    21
+   ],
+   "line": 26
+  },
+  {
+   "text": "TO",
+   "box": [
+    1160,
+    754,
+    19,
+    21
+   ],
+   "line": 26
+  },
+  {
+   "text": "MIDSEASON",
+   "box": [
+    1184,
+    754,
+    89,
+    21
+   ],
+   "line": 26
+  },
+  {
+   "text": "ADVANCE",
+   "box": [
+    1008,
+    845,
+    126,
+    32
+   ],
+   "line": 27
+  },
+  {
+   "text": "WEEK",
+   "box": [
+    1140,
+    845,
+    79,
+    32
+   ],
+   "line": 27
+  },
+  {
+   "text": "4",
+   "box": [
+    1565,
+    28,
+    19,
+    15
+   ],
+   "line": 28
+  },
+  {
+   "text": "[C]",
+   "box": [
+    1602,
+    25,
+    18,
+    19
+   ],
+   "line": 28
+  },
+  {
+   "text": "D.",
+   "box": [
+    1629,
+    28,
+    13,
+    15
+   ],
+   "line": 28
+  },
+  {
+   "text": "CANALES",
+   "box": [
+    1646,
+    28,
+    61,
+    15
+   ],
+   "line": 28
+  },
+  {
+   "text": "CAROLINA",
+   "box": [
+    1650,
+    635,
+    74,
+    21
+   ],
+   "line": 29
+  },
+  {
+   "text": "0-0",
+   "box": [
+    1686,
+    782,
+    37,
+    19
+   ],
+   "line": 30
+  },
+  {
+   "text": "PROFILE",
+   "box": [
+    1532,
+    1028,
+    55,
+    15
+   ],
+   "line": 31
+  },
+  {
+   "text": "UNAVAILABLE",
+   "box": [
+    1591,
+    1028,
+    93,
+    15
+   ],
+   "line": 31
+  }
+ ],
+ "hash": "3c1840607cc6f8fc",
+ "loaded_franchise": "TUNE-P5LOOPD",
+ "t": 1796115716.552,
+ "timing_ms": {
+  "capture": 53.8,
+  "ocr": 128.6,
+  "save": 173.4,
+  "classify": 0.5
+ },
+ "transport": "daemon"
+}

@@ -1,0 +1,697 @@
+{
+ "step": 27,
+ "screen": "ADVANCE_MENU",
+ "png": "/home/jrereyi/Project-Mu/data/tuning/seasons/p5loopd/week_02-2/steps/0027_ADVANCE_MENU.png",
+ "lines": [
+  "z",
+  "GAMEDAY",
+  "DETROIT",
+  "MANAGE ROSTER",
+  "COACH CENTRAL",
+  "LEAGUE",
+  "OPTIONS",
+  "GAMEDAY",
+  "WEEK4",
+  "* MAOOEN",
+  "8:20 PM ET",
+  "Bank of America Stadium@",
+  "Overcast",
+  "BYE",
+  "WEEKS",
+  "w 31-13",
+  "L 30-24",
+  "O VR",
+  "DEF",
+  "OFF",
+  "8\".62/65",
+  "WEEK 6",
+  "O VR",
+  "READY TO ADVANCE",
+  "FORCE ADVANCE",
+  "JUMP AHEAD",
+  "SIM TO MIDSEASON",
+  "LIONS",
+  "3-0",
+  "WEEKLY RECAP",
+  "BACK",
+  ", PLAYSEASONGAME",
+  "ADVANCE WEEK",
+  "SELECT",
+  "S [C] D. CANALES",
+  "CAROLINA",
+  "2-1",
+  "PROFILE UNAVAILABLE"
+ ],
+ "words": [
+  {
+   "text": "z",
+   "box": [
+    92,
+    28,
+    12,
+    15
+   ],
+   "line": 0
+  },
+  {
+   "text": "GAMEDAY",
+   "box": [
+    138,
+    26,
+    84,
+    19
+   ],
+   "line": 1
+  },
+  {
+   "text": "DETROIT",
+   "box": [
+    175,
+    635,
+    65,
+    21
+   ],
+   "line": 2
+  },
+  {
+   "text": "MANAGE",
+   "box": [
+    390,
+    25,
+    66,
+    20
+   ],
+   "line": 3
+  },
+  {
+   "text": "ROSTER",
+   "box": [
+    460,
+    25,
+    59,
+    20
+   ],
+   "line": 3
+  },
+  {
+   "text": "COACH",
+   "box": [
+    562,
+    25,
+    51,
+    20
+   ],
+   "line": 4
+  },
+  {
+   "text": "CENTRAL",
+   "box": [
+    618,
+    25,
+    69,
+    20
+   ],
+   "line": 4
+  },
+  {
+   "text": "LEAGUE",
+   "box": [
+    726,
+    25,
+    57,
+    20
+   ],
+   "line": 5
+  },
+  {
+   "text": "OPTIONS",
+   "box": [
+    821,
+    25,
+    66,
+    20
+   ],
+   "line": 6
+  },
+  {
+   "text": "GAMEDAY",
+   "box": [
+    846,
+    117,
+    84,
+    20
+   ],
+   "line": 7
+  },
+  {
+   "text": "WEEK4",
+   "box": [
+    903,
+    228,
+    63,
+    20
+   ],
+   "line": 8
+  },
+  {
+   "text": "*",
+   "box": [
+    888,
+    409,
+    27,
+    26
+   ],
+   "line": 9
+  },
+  {
+   "text": "MAOOEN",
+   "box": [
+    919,
+    413,
+    66,
+    18
+   ],
+   "line": 9
+  },
+  {
+   "text": "8:20",
+   "box": [
+    898,
+    641,
+    38,
+    15
+   ],
+   "line": 10
+  },
+  {
+   "text": "PM",
+   "box": [
+    943,
+    641,
+    26,
+    15
+   ],
+   "line": 10
+  },
+  {
+   "text": "ET",
+   "box": [
+    976,
+    641,
+    23,
+    15
+   ],
+   "line": 10
+  },
+  {
+   "text": "Bank",
+   "box": [
+    828,
+    658,
+    43,
+    15
+   ],
+   "line": 11
+  },
+  {
+   "text": "of",
+   "box": [
+    877,
+    658,
+    18,
+    15
+   ],
+   "line": 11
+  },
+  {
+   "text": "America",
+   "box": [
+    900,
+    658,
+    74,
+    15
+   ],
+   "line": 11
+  },
+  {
+   "text": "Stadium@",
+   "box": [
+    981,
+    658,
+    90,
+    16
+   ],
+   "line": 11
+  },
+  {
+   "text": "Overcast",
+   "box": [
+    926,
+    718,
+    81,
+    14
+   ],
+   "line": 12
+  },
+  {
+   "text": "BYE",
+   "box": [
+    1083,
+    183,
+    73,
+    21
+   ],
+   "line": 13
+  },
+  {
+   "text": "WEEKS",
+   "box": [
+    1088,
+    222,
+    63,
+    20
+   ],
+   "line": 14
+  },
+  {
+   "text": "w",
+   "box": [
+    546,
+    222,
+    19,
+    20
+   ],
+   "line": 15
+  },
+  {
+   "text": "31-13",
+   "box": [
+    569,
+    222,
+    43,
+    20
+   ],
+   "line": 15
+  },
+  {
+   "text": "L",
+   "box": [
+    717,
+    222,
+    8,
+    20
+   ],
+   "line": 16
+  },
+  {
+   "text": "30-24",
+   "box": [
+    729,
+    222,
+    53,
+    20
+   ],
+   "line": 16
+  },
+  {
+   "text": "O",
+   "box": [
+    657,
+    480,
+    12,
+    9
+   ],
+   "line": 17
+  },
+  {
+   "text": "VR",
+   "box": [
+    671,
+    480,
+    23,
+    9
+   ],
+   "line": 17
+  },
+  {
+   "text": "DEF",
+   "box": [
+    659,
+    563,
+    32,
+    9
+   ],
+   "line": 18
+  },
+  {
+   "text": "OFF",
+   "box": [
+    658,
+    646,
+    34,
+    8
+   ],
+   "line": 19
+  },
+  {
+   "text": "8\".62/65",
+   "box": [
+    1382,
+    22,
+    87,
+    25
+   ],
+   "line": 20
+  },
+  {
+   "text": "WEEK",
+   "box": [
+    1258,
+    222,
+    50,
+    20
+   ],
+   "line": 21
+  },
+  {
+   "text": "6",
+   "box": [
+    1312,
+    222,
+    9,
+    20
+   ],
+   "line": 21
+  },
+  {
+   "text": "O",
+   "box": [
+    1206,
+    480,
+    12,
+    9
+   ],
+   "line": 22
+  },
+  {
+   "text": "VR",
+   "box": [
+    1220,
+    480,
+    23,
+    9
+   ],
+   "line": 22
+  },
+  {
+   "text": "READY",
+   "box": [
+    1230,
+    606,
+    48,
+    21
+   ],
+   "line": 23
+  },
+  {
+   "text": "TO",
+   "box": [
+    1282,
+    606,
+    20,
+    21
+   ],
+   "line": 23
+  },
+  {
+   "text": "ADVANCE",
+   "box": [
+    1305,
+    606,
+    72,
+    21
+   ],
+   "line": 23
+  },
+  {
+   "text": "FORCE",
+   "box": [
+    1230,
+    655,
+    54,
+    19
+   ],
+   "line": 24
+  },
+  {
+   "text": "ADVANCE",
+   "box": [
+    1287,
+    655,
+    80,
+    19
+   ],
+   "line": 24
+  },
+  {
+   "text": "JUMP",
+   "box": [
+    1213,
+    713,
+    62,
+    11
+   ],
+   "line": 25
+  },
+  {
+   "text": "AHEAD",
+   "box": [
+    1281,
+    713,
+    80,
+    11
+   ],
+   "line": 25
+  },
+  {
+   "text": "SIM",
+   "box": [
+    1337,
+    754,
+    28,
+    21
+   ],
+   "line": 26
+  },
+  {
+   "text": "TO",
+   "box": [
+    1370,
+    754,
+    19,
+    21
+   ],
+   "line": 26
+  },
+  {
+   "text": "MIDSEASON",
+   "box": [
+    1393,
+    754,
+    90,
+    21
+   ],
+   "line": 26
+  },
+  {
+   "text": "LIONS",
+   "box": [
+    178,
+    671,
+    227,
+    98
+   ],
+   "line": 27
+  },
+  {
+   "text": "3-0",
+   "box": [
+    175,
+    782,
+    37,
+    24
+   ],
+   "line": 28
+  },
+  {
+   "text": "WEEKLY",
+   "box": [
+    386,
+    845,
+    95,
+    32
+   ],
+   "line": 29
+  },
+  {
+   "text": "RECAP",
+   "box": [
+    489,
+    845,
+    75,
+    32
+   ],
+   "line": 29
+  },
+  {
+   "text": "BACK",
+   "box": [
+    213,
+    1027,
+    31,
+    15
+   ],
+   "line": 30
+  },
+  {
+   "text": ",",
+   "box": [
+    780,
+    864,
+    12,
+    20
+   ],
+   "line": 31
+  },
+  {
+   "text": "PLAYSEASONGAME",
+   "box": [
+    808,
+    845,
+    235,
+    32
+   ],
+   "line": 31
+  },
+  {
+   "text": "ADVANCE",
+   "box": [
+    1218,
+    845,
+    126,
+    32
+   ],
+   "line": 32
+  },
+  {
+   "text": "WEEK",
+   "box": [
+    1351,
+    845,
+    79,
+    32
+   ],
+   "line": 32
+  },
+  {
+   "text": "SELECT",
+   "box": [
+    106,
+    1027,
+    45,
+    15
+   ],
+   "line": 33
+  },
+  {
+   "text": "S",
+   "box": [
+    1567,
+    28,
+    17,
+    15
+   ],
+   "line": 34
+  },
+  {
+   "text": "[C]",
+   "box": [
+    1602,
+    25,
+    18,
+    19
+   ],
+   "line": 34
+  },
+  {
+   "text": "D.",
+   "box": [
+    1629,
+    28,
+    13,
+    15
+   ],
+   "line": 34
+  },
+  {
+   "text": "CANALES",
+   "box": [
+    1646,
+    28,
+    61,
+    15
+   ],
+   "line": 34
+  },
+  {
+   "text": "CAROLINA",
+   "box": [
+    1650,
+    635,
+    74,
+    21
+   ],
+   "line": 35
+  },
+  {
+   "text": "2-1",
+   "box": [
+    1694,
+    782,
+    29,
+    19
+   ],
+   "line": 36
+  },
+  {
+   "text": "PROFILE",
+   "box": [
+    1532,
+    1028,
+    55,
+    15
+   ],
+   "line": 37
+  },
+  {
+   "text": "UNAVAILABLE",
+   "box": [
+    1591,
+    1028,
+    93,
+    15
+   ],
+   "line": 37
+  }
+ ],
+ "hash": "3c1860785ec2fcfc",
+ "loaded_franchise": "TUNE-P5LOOPD",
+ "t": 1796118275.003,
+ "timing_ms": {
+  "capture": 44.2,
+  "ocr": 171.5,
+  "save": 178.9,
+  "classify": 1.6
+ },
+ "transport": "daemon"
+}

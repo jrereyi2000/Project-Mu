@@ -1,0 +1,889 @@
+{
+ "step": 24,
+ "screen": "HUB_WEEKLY",
+ "png": "/home/jrereyi/Project-Mu/data/tuning/seasons/PSHD/week_09/steps/0024_HUB_WEEKLY.png",
+ "lines": [
+  "GAMEDAY",
+  "ROSTER",
+  "COACH CENTRAL",
+  "LEAGUE",
+  "OPTIONS",
+  "2028: WEEK 8",
+  "VSBRONCOS(3-5-O)",
+  "e",
+  "IS SAMUEL SR",
+  "ABOUT TO GET",
+  "PAID?",
+  "Sit down withSamuel Sr- WR (7",
+  "and work out a deal.",
+  "Delegate",
+  "Cole Harrington I GM",
+  "\"I'll handle it, but getting a deal",
+  "done will likely cost more than",
+  "you're expecting.\"",
+  "PRACTICE",
+  "AVAILABLE",
+  "Training Complete",
+  "PRACTICE",
+  "AVAILABLE",
+  "Training Complete",
+  "News Center O",
+  "Titans WILL Cedric Gray (8 Tackles) named Week 8 AFC Defensive Player of the Week",
+  "SELECT",
+  "LVI- 6 [C] D. CAULES",
+  "THURSDAY",
+  "8:15 ET"
+ ],
+ "words": [
+  {
+   "text": "GAMEDAY",
+   "box": [
+    134,
+    25,
+    76,
+    21
+   ],
+   "line": 0
+  },
+  {
+   "text": "ROSTER",
+   "box": [
+    454,
+    25,
+    60,
+    21
+   ],
+   "line": 1
+  },
+  {
+   "text": "COACH",
+   "box": [
+    558,
+    25,
+    52,
+    21
+   ],
+   "line": 2
+  },
+  {
+   "text": "CENTRAL",
+   "box": [
+    615,
+    25,
+    70,
+    21
+   ],
+   "line": 2
+  },
+  {
+   "text": "LEAGUE",
+   "box": [
+    725,
+    25,
+    58,
+    21
+   ],
+   "line": 3
+  },
+  {
+   "text": "OPTIONS",
+   "box": [
+    821,
+    25,
+    68,
+    21
+   ],
+   "line": 4
+  },
+  {
+   "text": "2028:",
+   "box": [
+    229,
+    147,
+    38,
+    16
+   ],
+   "line": 5
+  },
+  {
+   "text": "WEEK",
+   "box": [
+    271,
+    147,
+    36,
+    16
+   ],
+   "line": 5
+  },
+  {
+   "text": "8",
+   "box": [
+    311,
+    147,
+    7,
+    16
+   ],
+   "line": 5
+  },
+  {
+   "text": "VSBRONCOS(3-5-O)",
+   "box": [
+    228,
+    165,
+    221,
+    30
+   ],
+   "line": 6
+  },
+  {
+   "text": "e",
+   "box": [
+    438,
+    257,
+    17,
+    18
+   ],
+   "line": 7
+  },
+  {
+   "text": "IS",
+   "box": [
+    115,
+    488,
+    31,
+    42
+   ],
+   "line": 8
+  },
+  {
+   "text": "SAMUEL",
+   "box": [
+    153,
+    488,
+    137,
+    42
+   ],
+   "line": 8
+  },
+  {
+   "text": "SR",
+   "box": [
+    297,
+    488,
+    44,
+    42
+   ],
+   "line": 8
+  },
+  {
+   "text": "ABOUT",
+   "box": [
+    113,
+    538,
+    116,
+    42
+   ],
+   "line": 9
+  },
+  {
+   "text": "TO",
+   "box": [
+    238,
+    537,
+    43,
+    42
+   ],
+   "line": 9
+  },
+  {
+   "text": "GET",
+   "box": [
+    289,
+    538,
+    63,
+    42
+   ],
+   "line": 9
+  },
+  {
+   "text": "PAID?",
+   "box": [
+    115,
+    587,
+    97,
+    42
+   ],
+   "line": 10
+  },
+  {
+   "text": "Sit",
+   "box": [
+    114,
+    658,
+    24,
+    15
+   ],
+   "line": 11
+  },
+  {
+   "text": "down",
+   "box": [
+    145,
+    658,
+    50,
+    15
+   ],
+   "line": 11
+  },
+  {
+   "text": "withSamuel",
+   "box": [
+    202,
+    657,
+    113,
+    16
+   ],
+   "line": 11
+  },
+  {
+   "text": "Sr-",
+   "box": [
+    322,
+    658,
+    32,
+    16
+   ],
+   "line": 11
+  },
+  {
+   "text": "WR",
+   "box": [
+    360,
+    658,
+    31,
+    15
+   ],
+   "line": 11
+  },
+  {
+   "text": "(7",
+   "box": [
+    398,
+    658,
+    17,
+    20
+   ],
+   "line": 11
+  },
+  {
+   "text": "and",
+   "box": [
+    114,
+    680,
+    33,
+    15
+   ],
+   "line": 12
+  },
+  {
+   "text": "work",
+   "box": [
+    153,
+    680,
+    48,
+    15
+   ],
+   "line": 12
+  },
+  {
+   "text": "out",
+   "box": [
+    207,
+    681,
+    30,
+    14
+   ],
+   "line": 12
+  },
+  {
+   "text": "a",
+   "box": [
+    244,
+    684,
+    9,
+    11
+   ],
+   "line": 12
+  },
+  {
+   "text": "deal.",
+   "box": [
+    260,
+    680,
+    41,
+    15
+   ],
+   "line": 12
+  },
+  {
+   "text": "Delegate",
+   "box": [
+    190,
+    754,
+    88,
+    22
+   ],
+   "line": 13
+  },
+  {
+   "text": "Cole",
+   "box": [
+    189,
+    780,
+    33,
+    12
+   ],
+   "line": 14
+  },
+  {
+   "text": "Harrington",
+   "box": [
+    231,
+    780,
+    81,
+    15
+   ],
+   "line": 14
+  },
+  {
+   "text": "I",
+   "box": [
+    317,
+    779,
+    2,
+    17
+   ],
+   "line": 14
+  },
+  {
+   "text": "GM",
+   "box": [
+    324,
+    780,
+    25,
+    12
+   ],
+   "line": 14
+  },
+  {
+   "text": "\"I'll",
+   "box": [
+    114,
+    819,
+    23,
+    15
+   ],
+   "line": 15
+  },
+  {
+   "text": "handle",
+   "box": [
+    144,
+    819,
+    61,
+    15
+   ],
+   "line": 15
+  },
+  {
+   "text": "it,",
+   "box": [
+    211,
+    819,
+    14,
+    19
+   ],
+   "line": 15
+  },
+  {
+   "text": "but",
+   "box": [
+    232,
+    819,
+    30,
+    15
+   ],
+   "line": 15
+  },
+  {
+   "text": "getting",
+   "box": [
+    270,
+    819,
+    65,
+    20
+   ],
+   "line": 15
+  },
+  {
+   "text": "a",
+   "box": [
+    343,
+    823,
+    9,
+    11
+   ],
+   "line": 15
+  },
+  {
+   "text": "deal",
+   "box": [
+    359,
+    819,
+    37,
+    15
+   ],
+   "line": 15
+  },
+  {
+   "text": "done",
+   "box": [
+    114,
+    841,
+    46,
+    15
+   ],
+   "line": 16
+  },
+  {
+   "text": "will",
+   "box": [
+    166,
+    841,
+    27,
+    15
+   ],
+   "line": 16
+  },
+  {
+   "text": "likely",
+   "box": [
+    201,
+    841,
+    43,
+    19
+   ],
+   "line": 16
+  },
+  {
+   "text": "cost",
+   "box": [
+    250,
+    842,
+    40,
+    14
+   ],
+   "line": 16
+  },
+  {
+   "text": "more",
+   "box": [
+    297,
+    845,
+    49,
+    11
+   ],
+   "line": 16
+  },
+  {
+   "text": "than",
+   "box": [
+    352,
+    841,
+    40,
+    15
+   ],
+   "line": 16
+  },
+  {
+   "text": "you're",
+   "box": [
+    113,
+    862,
+    58,
+    20
+   ],
+   "line": 17
+  },
+  {
+   "text": "expecting.\"",
+   "box": [
+    177,
+    862,
+    102,
+    20
+   ],
+   "line": 17
+  },
+  {
+   "text": "PRACTICE",
+   "box": [
+    512,
+    744,
+    160,
+    41
+   ],
+   "line": 18
+  },
+  {
+   "text": "AVAILABLE",
+   "box": [
+    510,
+    793,
+    176,
+    39
+   ],
+   "line": 19
+  },
+  {
+   "text": "Training",
+   "box": [
+    511,
+    853,
+    72,
+    19
+   ],
+   "line": 20
+  },
+  {
+   "text": "Complete",
+   "box": [
+    590,
+    853,
+    88,
+    19
+   ],
+   "line": 20
+  },
+  {
+   "text": "PRACTICE",
+   "box": [
+    910,
+    744,
+    160,
+    41
+   ],
+   "line": 21
+  },
+  {
+   "text": "AVAILABLE",
+   "box": [
+    908,
+    793,
+    176,
+    39
+   ],
+   "line": 22
+  },
+  {
+   "text": "Training",
+   "box": [
+    909,
+    853,
+    72,
+    19
+   ],
+   "line": 23
+  },
+  {
+   "text": "Complete",
+   "box": [
+    988,
+    853,
+    88,
+    19
+   ],
+   "line": 23
+  },
+  {
+   "text": "News",
+   "box": [
+    80,
+    967,
+    95,
+    25
+   ],
+   "line": 24
+  },
+  {
+   "text": "Center",
+   "box": [
+    188,
+    967,
+    107,
+    26
+   ],
+   "line": 24
+  },
+  {
+   "text": "O",
+   "box": [
+    366,
+    958,
+    50,
+    50
+   ],
+   "line": 24
+  },
+  {
+   "text": "Titans",
+   "box": [
+    445,
+    976,
+    56,
+    15
+   ],
+   "line": 25
+  },
+  {
+   "text": "WILL",
+   "box": [
+    506,
+    976,
+    45,
+    15
+   ],
+   "line": 25
+  },
+  {
+   "text": "Cedric",
+   "box": [
+    557,
+    976,
+    59,
+    15
+   ],
+   "line": 25
+  },
+  {
+   "text": "Gray",
+   "box": [
+    622,
+    976,
+    43,
+    19
+   ],
+   "line": 25
+  },
+  {
+   "text": "(8",
+   "box": [
+    671,
+    976,
+    17,
+    19
+   ],
+   "line": 25
+  },
+  {
+   "text": "Tackles)",
+   "box": [
+    695,
+    976,
+    75,
+    19
+   ],
+   "line": 25
+  },
+  {
+   "text": "named",
+   "box": [
+    777,
+    976,
+    60,
+    15
+   ],
+   "line": 25
+  },
+  {
+   "text": "Week",
+   "box": [
+    843,
+    976,
+    50,
+    15
+   ],
+   "line": 25
+  },
+  {
+   "text": "8",
+   "box": [
+    899,
+    976,
+    10,
+    15
+   ],
+   "line": 25
+  },
+  {
+   "text": "AFC",
+   "box": [
+    915,
+    976,
+    39,
+    15
+   ],
+   "line": 25
+  },
+  {
+   "text": "Defensive",
+   "box": [
+    960,
+    976,
+    89,
+    15
+   ],
+   "line": 25
+  },
+  {
+   "text": "Player",
+   "box": [
+    1055,
+    976,
+    55,
+    19
+   ],
+   "line": 25
+  },
+  {
+   "text": "of",
+   "box": [
+    1117,
+    976,
+    19,
+    15
+   ],
+   "line": 25
+  },
+  {
+   "text": "the",
+   "box": [
+    1142,
+    976,
+    29,
+    15
+   ],
+   "line": 25
+  },
+  {
+   "text": "Week",
+   "box": [
+    1176,
+    976,
+    50,
+    15
+   ],
+   "line": 25
+  },
+  {
+   "text": "SELECT",
+   "box": [
+    95,
+    1043,
+    45,
+    16
+   ],
+   "line": 26
+  },
+  {
+   "text": "LVI-",
+   "box": [
+    1545,
+    28,
+    24,
+    7
+   ],
+   "line": 27
+  },
+  {
+   "text": "6",
+   "box": [
+    1579,
+    28,
+    18,
+    16
+   ],
+   "line": 27
+  },
+  {
+   "text": "[C]",
+   "box": [
+    1615,
+    25,
+    18,
+    20
+   ],
+   "line": 27
+  },
+  {
+   "text": "D.",
+   "box": [
+    1643,
+    28,
+    13,
+    16
+   ],
+   "line": 27
+  },
+  {
+   "text": "CAULES",
+   "box": [
+    1660,
+    28,
+    62,
+    16
+   ],
+   "line": 27
+  },
+  {
+   "text": "THURSDAY",
+   "box": [
+    1689,
+    960,
+    53,
+    12
+   ],
+   "line": 28
+  },
+  {
+   "text": "8:15",
+   "box": [
+    1663,
+    977,
+    38,
+    24
+   ],
+   "line": 29
+  },
+  {
+   "text": "ET",
+   "box": [
+    1744,
+    977,
+    22,
+    24
+   ],
+   "line": 29
+  }
+ ],
+ "hash": "7cc0c0f8fc38f8c0",
+ "loaded_franchise": "TUNE-PSHD",
+ "t": 1796465383.835,
+ "timing_ms": {
+  "capture": 78.0,
+  "ocr": 119.1,
+  "save": 133.8,
+  "classify": 1.8
+ },
+ "transport": "daemon"
+}
