@@ -322,3 +322,70 @@ def match_contract_rows(rows, candidates, season=None, notes=None):
                 taken[pid] = i
                 matches[i] = pid
     return matches, problems
+
+
+def resolve_season_stat_names(existing, candidates):
+    """Choose a unique `player_name` per candidate for `season_stats`'s legacy
+    `UNIQUE (season, player_name, team_id, position)` key.
+
+    `existing`: iterable of `(player_id, player_name, team_id, position)` already in `season_stats` for the season
+    (`player_id` may be None for legacy rows).
+    `candidates`: iterable of `(player_id, short_name, full_name, team_id, position)` to upsert.
+
+    Rules:
+    - Stable across re-ingests: a player already in `season_stats` at the same `(team_id, position)` keeps its
+      existing `player_name` (so the existing holder keeps the short name and reruns are identical).
+    - Deterministic when multiple candidates compete for the same `(team_id, position)`: sorted by `player_id`.
+    - Fallback chain: `short_name` -> `full_name` -> `f"{full_name} ({player_id})"` (with a numeric suffix only
+      if even that is somehow occupied).
+    Returns `{player_id: chosen_name}`.
+    """
+    existing_by_pid = {}
+    occupied = {}
+    for pid, pname, tid, pos in existing:
+        occupied[(pname, tid, pos)] = pid
+        if pid is not None:
+            existing_by_pid[pid] = (pname, tid, pos)
+
+    by_pid = {}
+    for pid, short_name, full_name, tid, pos in candidates:
+        by_pid[pid] = (pid, (short_name or "").strip(), (full_name or "").strip(), tid, pos)
+
+    assigned = {}
+    ordered = [by_pid[pid] for pid in sorted(by_pid)]
+
+    # Pass 1: keep existing names for players whose (team_id, position) is unchanged.
+    for pid, short_name, full_name, tid, pos in ordered:
+        prev = existing_by_pid.get(pid)
+        if prev is not None and prev[1:] == (tid, pos):
+            assigned[pid] = prev[0]
+
+    # Pass 2: assign names for new season_stats rows or players whose (team_id, position) changed.
+    for pid, short_name, full_name, tid, pos in ordered:
+        if pid in assigned:
+            continue
+        prev = existing_by_pid.get(pid)
+        if prev is not None and occupied.get(prev) == pid:
+            del occupied[prev]
+        base = full_name or short_name
+        choices = []
+        if short_name:
+            choices.append(short_name)
+        if full_name and full_name not in choices:
+            choices.append(full_name)
+        choices.append(f"{base} ({pid})")
+        chosen = None
+        for cand in choices:
+            holder = occupied.get((cand, tid, pos))
+            if holder is None or holder == pid:
+                chosen = cand
+                break
+        if chosen is None:
+            n = 2
+            while (f"{base} ({pid}#{n})", tid, pos) in occupied:
+                n += 1
+            chosen = f"{base} ({pid}#{n})"
+        assigned[pid] = chosen
+        occupied[(chosen, tid, pos)] = pid
+
+    return assigned

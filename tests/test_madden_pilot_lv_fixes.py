@@ -513,8 +513,8 @@ def test_live_event_frenzy_empty_pool_classifies_and_excludes_non_frenzy():
     frame = Frame(png, doc["words"], doc["lines"], doc.get("size") or [1920, 1080])
     assert classify(frame, CAT) == "LIVE_EVENT_FRENZY"
 
-    # 0 HRS / OHRS must not match LIVE_EVENT_FRENZY.
-    ended = Frame(None, doc["words"], doc["lines"] + ["0 HRS"], doc.get("size") or [1920, 1080])
+    # OHRS must not match LIVE_EVENT_FRENZY.
+    ended = Frame(None, doc["words"], doc["lines"] + ["OHRS"], doc.get("size") or [1920, 1080])
     assert classify(ended, CAT) != "LIVE_EVENT_FRENZY"
 
     # Non-frenzy `No Players Available` screen (e.g. Coach Central / Free Agency) stays HUB_WEEKLY.
@@ -525,3 +525,22 @@ def test_live_event_frenzy_empty_pool_classifies_and_excludes_non_frenzy():
         [1920, 1080],
     )
     assert classify(non_frenzy, CAT) == "HUB_WEEKLY"
+
+
+def test_live_event_frenzy_hours_10_20_40_not_excluded_by_none():
+    """M-3730 F1: none=['OHRS'] must not match 10 HRS / 20 HRS / 40 HRS on empty or non-empty frenzy pages."""
+    empty_doc = json.loads((FIXTURES / "pshd_stop01_4_0130_live_event_frenzy_empty.json").read_text())
+    non_empty_lines = ["LIVE EVENT", "GAMEDAY", "WEEKLY HUB", "SALARY OVERVIEW", "DESIRED YEARS", "NEGOTIATE CONTRACT"]
+    for hrs in ("10 HRS", "20 HRS", "40 HRS"):
+        f_empty = Frame(None, empty_doc["words"], empty_doc["lines"] + [hrs], empty_doc.get("size") or [1920, 1080])
+        assert classify(f_empty, CAT) == "LIVE_EVENT_FRENZY", hrs
+        f_full = Frame(None, [], non_empty_lines + [hrs], [1920, 1080])
+        assert classify(f_full, CAT) == "LIVE_EVENT_FRENZY", hrs
+
+
+def test_empty_pool_hold_esc_opens_live_event_frenzy_modal():
+    """M-3733: PSHD/stop_01-5/steps/0020 confirms hold-Esc from empty-pool frenzy opens LIVE_EVENT_FRENZY_MODAL."""
+    doc = json.loads((FIXTURES / "pshd_stop01_5_0020_live_event_frenzy_modal.json").read_text())
+    png = str(FIXTURES / "pshd_stop01_5_0020_live_event_frenzy_modal.png")
+    frame = Frame(png, doc["words"], doc["lines"], doc.get("size") or [1920, 1080])
+    assert classify(frame, CAT) == "LIVE_EVENT_FRENZY_MODAL"

@@ -73,7 +73,7 @@ import sys
 
 import psycopg
 
-from pipeline.capture_matching import db_player_name
+from pipeline.capture_matching import db_player_name, resolve_season_stat_names
 from pipeline.coach_link import link_staff
 from pipeline.colleges import college_name
 from pipeline.contracts import insert_contract, supersede_active, upsert_team_cap
@@ -781,7 +781,8 @@ def load_team_scores(cur, games, report):
 
 def load_season_lines(cur, snapshot, season, players, report):
     year = snapshot["season"]["franchise_year"]
-    n = 0
+    ss_candidates = []
+    pending = []
     for p in snapshot["players"]:
         who = players.get(p["pgid"])
         if who is None:
@@ -790,6 +791,7 @@ def load_season_lines(cur, snapshot, season, players, report):
         if not rows:
             continue
         pid, team, pos, name = who
+        full = f"{p['first_name']} {p['last_name']}".strip()
         for group, vals in group_lines(rows).items():
             if group == "general":
                 table, vals = "season_stat_general", {k: vals[k] for k in ("games_played", "downs_played", "games_started")
@@ -797,22 +799,31 @@ def load_season_lines(cur, snapshot, season, players, report):
             else:
                 table = GROUPS[group][1]
             if table == "season_stats":
-                cols = list(vals)
-                cur.execute(f"INSERT INTO season_stats (season, player_id, player_name, team_id, position, source, "
-                            f"{', '.join(cols)}) VALUES (%s, %s, %s, %s, %s, 'CAPTURE', {', '.join(['%s'] * len(cols))}) "
-                            f"ON CONFLICT (season, player_id) WHERE player_id IS NOT NULL DO UPDATE SET "
-                            f"team_id = EXCLUDED.team_id, position = EXCLUDED.position, "
-                            + ", ".join(f"{c} = EXCLUDED.{c}" for c in cols),
-                            (season, pid, name, team, pos, *[vals[c] for c in cols]))
-            else:
-                cols = list(vals)
-                cur.execute(f"INSERT INTO {table} (season, player_id, team_id, position, source, {', '.join(cols)}) "
-                            f"VALUES (%s, %s, %s, %s, 'CAPTURE', {', '.join(['%s'] * len(cols))}) "
-                            f"ON CONFLICT (season, player_id) DO UPDATE SET team_id = EXCLUDED.team_id, "
-                            f"position = EXCLUDED.position, "
-                            + ", ".join(f"{c} = EXCLUDED.{c}" for c in cols),
-                            (season, pid, team, pos, *[vals[c] for c in cols]))
-            n += 1
+                ss_candidates.append((pid, name, full or name, team, pos))
+            pending.append((table, pid, team, pos, vals))
+    if ss_candidates:
+        cur.execute("SELECT player_id, player_name, team_id, position FROM season_stats WHERE season = %s", (season,))
+        ss_names = resolve_season_stat_names(cur.fetchall(), ss_candidates)
+    else:
+        ss_names = {}
+    n = 0
+    for table, pid, team, pos, vals in pending:
+        cols = list(vals)
+        if table == "season_stats":
+            cur.execute(f"INSERT INTO season_stats (season, player_id, player_name, team_id, position, source, "
+                        f"{', '.join(cols)}) VALUES (%s, %s, %s, %s, %s, 'CAPTURE', {', '.join(['%s'] * len(cols))}) "
+                        f"ON CONFLICT (season, player_id) WHERE player_id IS NOT NULL DO UPDATE SET "
+                        f"team_id = EXCLUDED.team_id, position = EXCLUDED.position, player_name = EXCLUDED.player_name, "
+                        + ", ".join(f"{c} = EXCLUDED.{c}" for c in cols),
+                        (season, pid, ss_names[pid], team, pos, *[vals[c] for c in cols]))
+        else:
+            cur.execute(f"INSERT INTO {table} (season, player_id, team_id, position, source, {', '.join(cols)}) "
+                        f"VALUES (%s, %s, %s, %s, 'CAPTURE', {', '.join(['%s'] * len(cols))}) "
+                        f"ON CONFLICT (season, player_id) DO UPDATE SET team_id = EXCLUDED.team_id, "
+                        f"position = EXCLUDED.position, "
+                        + ", ".join(f"{c} = EXCLUDED.{c}" for c in cols),
+                        (season, pid, team, pos, *[vals[c] for c in cols]))
+        n += 1
     report["season_line_rows"] = n
 
 

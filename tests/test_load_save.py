@@ -1003,6 +1003,62 @@ class LoadTinySnapshotTest(unittest.TestCase):
         self.cur.execute("ALTER TABLE player_career_counters_off RENAME TO player_career_counters")
         self.assertEqual(self.one("SELECT count(*) FROM player_career_counters WHERE season = %s", TEST_SEASON), (2,))
 
+    def test_season_stats_same_name_teammates_disambiguated(self):
+        """(a) Two same-name/team/pos players get distinct season_stats names; (b) rerun is stable;
+        (c) a player traded onto a team with his list-name twin updates cleanly; (d) full-name collision falls back."""
+        def make_wr(pgid, first, last, team_idx, catches):
+            return {"pgid": pgid, "row": pgid, "first_name": first, "last_name": last, "position": "WR",
+                    "archetype": "WR_Slot", "status": "Signed", "team_index": team_idx, "age": 24, "years_pro": 2,
+                    "jersey": 10 + (pgid % 80), "height_in": 73, "weight_lbs": 200, "dev_trait": "Star",
+                    "overall": 78, "ratings": {"Speed": 90}, "game_stats": [],
+                    "season_stats": [{"kind": "offense",
+                                      "stats": {"SEAS_YEAR": 1, "RECEIVECATCHES": catches, "RECEIVEYARDS": catches * 12}}],
+                    "contract": None, "injury": {"status": "Uninjured", "injured_reserve": False}}
+
+        snap = tiny_snapshot()
+        snap["players"].extend([
+            make_wr(900010, "Adonai", "Mitchell", 0, 20),
+            make_wr(900011, "Ashton", "Mitchell", 0, 15),
+            make_wr(900012, "Alex", "Mitchell", 1, 10),
+        ])
+        ls.load_snapshot(self.cur, snap, season=TEST_SEASON)
+
+        self.cur.execute("""
+            SELECT p.madden_pgid, s.player_id, s.player_name, s.team_id, s.position
+            FROM season_stats s JOIN players p ON p.id = s.player_id
+            WHERE s.season = %s AND p.madden_pgid IN (900010, 900011, 900012)
+            ORDER BY p.madden_pgid""", (TEST_SEASON,))
+        first_rows = self.cur.fetchall()
+        self.assertEqual([r[2] for r in first_rows], ["A. Mitchell", "Ashton Mitchell", "A. Mitchell"])
+
+        # (b) Rerun gives identical names and row counts.
+        ls.load_snapshot(self.cur, snap, season=TEST_SEASON)
+        self.cur.execute("""
+            SELECT p.madden_pgid, s.player_id, s.player_name, s.team_id, s.position
+            FROM season_stats s JOIN players p ON p.id = s.player_id
+            WHERE s.season = %s AND p.madden_pgid IN (900010, 900011, 900012)
+            ORDER BY p.madden_pgid""", (TEST_SEASON,))
+        self.assertEqual(self.cur.fetchall(), first_rows)
+
+        # (c) Player 900012 traded from team 1 (ARI) to team 0 (CHI), colliding with 900010 on DO UPDATE.
+        snap["players"][-1]["team_index"] = 0
+        ls.load_snapshot(self.cur, snap, season=TEST_SEASON)
+        self.cur.execute("""
+            SELECT p.madden_pgid, s.player_name
+            FROM season_stats s JOIN players p ON p.id = s.player_id
+            WHERE s.season = %s AND p.madden_pgid IN (900010, 900011, 900012)
+            ORDER BY p.madden_pgid""", (TEST_SEASON,))
+        self.assertEqual(self.cur.fetchall(),
+                         [(900010, "A. Mitchell"), (900011, "Ashton Mitchell"), (900012, "Alex Mitchell")])
+
+        # Full-name collision: another Ashton Mitchell on CHI falls back to "Ashton Mitchell (<player_id>)".
+        snap["players"].append(make_wr(900013, "Ashton", "Mitchell", 0, 5))
+        ls.load_snapshot(self.cur, snap, season=TEST_SEASON)
+        row = self.one("""
+            SELECT s.player_id, s.player_name FROM season_stats s JOIN players p ON p.id = s.player_id
+            WHERE s.season = %s AND p.madden_pgid = 900013""", TEST_SEASON)
+        self.assertEqual(row[1], f"Ashton Mitchell ({row[0]})")
+
 
 @pytest.mark.integration
 @unittest.skipUnless(os.path.exists(SAMPLE_SAVE) and shutil.which("node")

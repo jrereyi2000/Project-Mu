@@ -1,6 +1,8 @@
 """pipeline/load_capture.py helpers that need no database."""
 import json, os, tempfile, unittest
 
+import pytest
+
 from pipeline import load_capture as L
 
 
@@ -385,3 +387,69 @@ class LoadHighlightsTest(unittest.TestCase):
         self.assertEqual(len(injury_inserts), 1)
         sql, params = injury_inserts[0]
         self.assertEqual(params[:4], (2036, 1, 1, 101))
+
+
+@pytest.mark.integration
+class SeasonStatsDisambiguationTest(unittest.TestCase):
+    def test_load_weekly_disambiguates_same_name_teammates(self):
+        import psycopg
+        TEST_SEASON = 2098
+        with psycopg.connect(L.DSN) as conn:
+            cur = conn.cursor()
+            try:
+                cur.execute("SELECT id, name, abbreviation FROM teams ORDER BY id")
+                teams = cur.fetchall()
+                (t1_id, t1_name, t1_abbr), (t2_id, t2_name, t2_abbr) = teams[0], teams[1]
+                cur.execute(
+                    "INSERT INTO games (season, week, home_team_id, away_team_id, status) "
+                    "VALUES (%s, 1, %s, %s, 'SCHEDULED')",
+                    (TEST_SEASON, t1_id, t2_id),
+                )
+                cur.execute(
+                    "INSERT INTO players (player_name, full_name, origin) "
+                    "VALUES ('A. Mitchell', 'Adonai Mitchell', 'SAVE') RETURNING id"
+                )
+                pid1 = cur.fetchone()[0]
+                cur.execute(
+                    "INSERT INTO season_stats (season, player_id, player_name, team_id, position, receptions) "
+                    "VALUES (%s, %s, 'A. Mitchell', %s, 'WR', 20)",
+                    (TEST_SEASON, pid1, t1_id),
+                )
+                cur.execute(
+                    "INSERT INTO players (player_name, full_name, origin) "
+                    "VALUES ('A. Mitchell', 'Ashton Mitchell', 'SAVE') RETURNING id"
+                )
+                pid2 = cur.fetchone()[0]
+                cur.execute(
+                    "INSERT INTO player_seasons (player_id, team_id, season, position, age, overall_rating) "
+                    "VALUES (%s, %s, %s, 'WR', 24, 78)",
+                    (pid2, t1_id, TEST_SEASON),
+                )
+                with tempfile.TemporaryDirectory() as folder:
+                    with open(os.path.join(folder, "schedule.csv"), "w") as f:
+                        f.write("WEEK,MATCHUP,RESULT\n")
+                        f.write(f"Week 1,{t2_name} @ {t1_name},{t1_abbr} 21 - 10 {t2_abbr}\n")
+                    for tab, cols in L.TEAM_TABS.items():
+                        with open(os.path.join(folder, f"{tab}.csv"), "w") as f:
+                            f.write(",".join(["TEAM", *cols.keys()]) + "\n")
+                            for _, name, _ in teams:
+                                f.write(",".join([name] + ["0"] * len(cols)) + "\n")
+                    for cat in list(L.SEASON_OFFENSE) + list(L.CATEGORY):
+                        with open(os.path.join(folder, f"stats_{cat}.csv"), "w") as f:
+                            if cat == "receiving":
+                                f.write("NAME,POS,REC,YARDS,TD,AVG,AVG G,RAC,RAC AVG,LONG\n")
+                                f.write("A.Mitchell,WR,15,180,1,12.0,18.0,50,3.3,40\n")
+                            else:
+                                f.write("NAME,POS\n")
+                    with open(os.path.join(folder, "injuries.csv"), "w") as f:
+                        f.write("TEAM,PLAYER_NAME,POSITION,OVR,INJURY_TYPE,DURATION,WEEKS_REMAINING,IS_IR\n")
+                    report = {}
+                    L.load_weekly(cur, folder, TEST_SEASON, report)
+                cur.execute(
+                    "SELECT player_id, player_name FROM season_stats WHERE season = %s AND player_id = ANY(%s) "
+                    "ORDER BY player_id",
+                    (TEST_SEASON, [pid1, pid2]),
+                )
+                self.assertEqual(cur.fetchall(), [(pid1, "A. Mitchell"), (pid2, "Ashton Mitchell")])
+            finally:
+                conn.rollback()

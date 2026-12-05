@@ -1,0 +1,499 @@
+{
+ "step": 20,
+ "screen": "LIVE_EVENT_FRENZY_MODAL",
+ "png": "/home/jrereyi/Project-Mu/data/tuning/seasons/PSHD/stop_01-5/steps/0020_LIVE_EVENT_FRENZY_MODAL.png",
+ "lines": [
+  "z",
+  "LIVEEVENT",
+  "LCTRL",
+  "SELECT",
+  "GAMEDAY",
+  "WEEKLY HUB",
+  "MANAGEROSTER COACH CENTRAL LEAGUE",
+  "OPTIONS",
+  "RATINGS",
+  "192",
+  "L s [C] D. CANALES",
+  "ALLPLAYERS",
+  "OVERVIEW PLAYERDNA",
+  "SEASON HEALTH",
+  "No Players Available",
+  "ADVANCE FRENZY",
+  "Currently on hour 1. Advance to hour 2?",
+  "ADVANCE TO NEXT HOUR",
+  "SIMULATE TO OF FRENZY",
+  "CANCEL"
+ ],
+ "words": [
+  {
+   "text": "z",
+   "box": [
+    80,
+    28,
+    12,
+    16
+   ],
+   "line": 0
+  },
+  {
+   "text": "LIVEEVENT",
+   "box": [
+    127,
+    26,
+    95,
+    20
+   ],
+   "line": 1
+  },
+  {
+   "text": "LCTRL",
+   "box": [
+    106,
+    120,
+    26,
+    9
+   ],
+   "line": 2
+  },
+  {
+   "text": "SELECT",
+   "box": [
+    95,
+    1043,
+    45,
+    16
+   ],
+   "line": 3
+  },
+  {
+   "text": "GAMEDAY",
+   "box": [
+    255,
+    25,
+    76,
+    21
+   ],
+   "line": 4
+  },
+  {
+   "text": "WEEKLY",
+   "box": [
+    369,
+    25,
+    61,
+    21
+   ],
+   "line": 5
+  },
+  {
+   "text": "HUB",
+   "box": [
+    434,
+    25,
+    31,
+    21
+   ],
+   "line": 5
+  },
+  {
+   "text": "MANAGEROSTER",
+   "box": [
+    508,
+    25,
+    131,
+    21
+   ],
+   "line": 6
+  },
+  {
+   "text": "COACH",
+   "box": [
+    683,
+    25,
+    52,
+    21
+   ],
+   "line": 6
+  },
+  {
+   "text": "CENTRAL",
+   "box": [
+    740,
+    25,
+    69,
+    21
+   ],
+   "line": 6
+  },
+  {
+   "text": "LEAGUE",
+   "box": [
+    850,
+    25,
+    58,
+    21
+   ],
+   "line": 6
+  },
+  {
+   "text": "OPTIONS",
+   "box": [
+    946,
+    25,
+    67,
+    21
+   ],
+   "line": 7
+  },
+  {
+   "text": "RATINGS",
+   "box": [
+    958,
+    113,
+    67,
+    21
+   ],
+   "line": 8
+  },
+  {
+   "text": "192",
+   "box": [
+    1452,
+    25,
+    26,
+    21
+   ],
+   "line": 9
+  },
+  {
+   "text": "L",
+   "box": [
+    1562,
+    28,
+    7,
+    7
+   ],
+   "line": 10
+  },
+  {
+   "text": "s",
+   "box": [
+    1578,
+    28,
+    18,
+    16
+   ],
+   "line": 10
+  },
+  {
+   "text": "[C]",
+   "box": [
+    1615,
+    25,
+    18,
+    20
+   ],
+   "line": 10
+  },
+  {
+   "text": "D.",
+   "box": [
+    1643,
+    28,
+    13,
+    16
+   ],
+   "line": 10
+  },
+  {
+   "text": "CANALES",
+   "box": [
+    1660,
+    28,
+    62,
+    16
+   ],
+   "line": 10
+  },
+  {
+   "text": "ALLPLAYERS",
+   "box": [
+    413,
+    114,
+    97,
+    21
+   ],
+   "line": 11
+  },
+  {
+   "text": "OVERVIEW",
+   "box": [
+    702,
+    114,
+    90,
+    20
+   ],
+   "line": 12
+  },
+  {
+   "text": "PLAYERDNA",
+   "box": [
+    825,
+    113,
+    92,
+    21
+   ],
+   "line": 12
+  },
+  {
+   "text": "SEASON",
+   "box": [
+    1068,
+    113,
+    60,
+    21
+   ],
+   "line": 13
+  },
+  {
+   "text": "HEALTH",
+   "box": [
+    1133,
+    113,
+    57,
+    21
+   ],
+   "line": 13
+  },
+  {
+   "text": "No",
+   "box": [
+    824,
+    546,
+    33,
+    20
+   ],
+   "line": 14
+  },
+  {
+   "text": "Players",
+   "box": [
+    867,
+    546,
+    91,
+    25
+   ],
+   "line": 14
+  },
+  {
+   "text": "Available",
+   "box": [
+    966,
+    546,
+    114,
+    20
+   ],
+   "line": 14
+  },
+  {
+   "text": "ADVANCE",
+   "box": [
+    712,
+    645,
+    157,
+    41
+   ],
+   "line": 15
+  },
+  {
+   "text": "FRENZY",
+   "box": [
+    1081,
+    646,
+    126,
+    39
+   ],
+   "line": 15
+  },
+  {
+   "text": "Currently",
+   "box": [
+    754,
+    715,
+    97,
+    21
+   ],
+   "line": 16
+  },
+  {
+   "text": "on",
+   "box": [
+    858,
+    720,
+    24,
+    12
+   ],
+   "line": 16
+  },
+  {
+   "text": "hour",
+   "box": [
+    890,
+    715,
+    47,
+    17
+   ],
+   "line": 16
+  },
+  {
+   "text": "1.",
+   "box": [
+    943,
+    716,
+    12,
+    16
+   ],
+   "line": 16
+  },
+  {
+   "text": "Advance",
+   "box": [
+    962,
+    715,
+    92,
+    17
+   ],
+   "line": 16
+  },
+  {
+   "text": "to",
+   "box": [
+    1060,
+    716,
+    21,
+    16
+   ],
+   "line": 16
+  },
+  {
+   "text": "hour",
+   "box": [
+    1089,
+    715,
+    46,
+    17
+   ],
+   "line": 16
+  },
+  {
+   "text": "2?",
+   "box": [
+    1142,
+    716,
+    24,
+    16
+   ],
+   "line": 16
+  },
+  {
+   "text": "ADVANCE",
+   "box": [
+    856,
+    802,
+    81,
+    20
+   ],
+   "line": 17
+  },
+  {
+   "text": "TO",
+   "box": [
+    941,
+    802,
+    22,
+    20
+   ],
+   "line": 17
+  },
+  {
+   "text": "NEXT",
+   "box": [
+    968,
+    802,
+    44,
+    20
+   ],
+   "line": 17
+  },
+  {
+   "text": "HOUR",
+   "box": [
+    1017,
+    802,
+    47,
+    20
+   ],
+   "line": 17
+  },
+  {
+   "text": "SIMULATE",
+   "box": [
+    849,
+    857,
+    79,
+    21
+   ],
+   "line": 18
+  },
+  {
+   "text": "TO",
+   "box": [
+    932,
+    857,
+    20,
+    21
+   ],
+   "line": 18
+  },
+  {
+   "text": "OF",
+   "box": [
+    990,
+    857,
+    19,
+    21
+   ],
+   "line": 18
+  },
+  {
+   "text": "FRENZY",
+   "box": [
+    1013,
+    857,
+    58,
+    21
+   ],
+   "line": 18
+  },
+  {
+   "text": "CANCEL",
+   "box": [
+    931,
+    913,
+    59,
+    21
+   ],
+   "line": 19
+  }
+ ],
+ "hash": "fe380000981c3c00",
+ "loaded_franchise": "TUNE-PSHD",
+ "t": 1796499101.16,
+ "timing_ms": {
+  "capture": 127.8,
+  "ocr": 137.0,
+  "save": 239.8,
+  "classify": 0.5
+ },
+ "transport": "daemon"
+}

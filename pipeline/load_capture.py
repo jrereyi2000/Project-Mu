@@ -18,7 +18,7 @@ from datetime import datetime
 import psycopg
 
 from pipeline.capture_matching import (all_caps, db_player_name, db_week, dec, full_key, match_contract_rows, match_roster,
-                                       name_case, name_key, num, one_slip)
+                                       name_case, name_key, num, one_slip, resolve_season_stat_names)
 
 DSN = os.environ.get("DATABASE_URL", "host=localhost dbname=madden user=postgres password=postgres")
 
@@ -803,6 +803,18 @@ def load_weekly(cur, folder, season, report, season_stats=True):
                     f"ON CONFLICT (team_id, season) DO UPDATE SET " + ", ".join(f"{c} = EXCLUDED.{c}" for c in cols),
                     (tid, season, *[vals[c] for c in cols]))
     names = {pid: pn for pid, _, _, _, pn in players}
+    ss_writes = [(pid, team, pos) for table, pid, team, pos, _ in writes if table == "season_stats"]
+    if ss_writes:
+        ss_pids = sorted({pid for pid, _, _ in ss_writes})
+        cur.execute("SELECT id, full_name FROM players WHERE id = ANY(%s)", (ss_pids,))
+        full_names = dict(cur.fetchall())
+        cur.execute("SELECT player_id, player_name, team_id, position FROM season_stats WHERE season = %s", (season,))
+        ss_names = resolve_season_stat_names(
+            cur.fetchall(),
+            [(pid, names[pid], full_names.get(pid) or names[pid], team, pos) for pid, team, pos in ss_writes],
+        )
+    else:
+        ss_names = {}
     for table, pid, team, pos, vals in writes:
         cols = list(vals)
         if table == "season_stats":
@@ -811,7 +823,7 @@ def load_weekly(cur, folder, season, report, season_stats=True):
                         f"ON CONFLICT (season, player_id) WHERE player_id IS NOT NULL DO UPDATE SET team_id = EXCLUDED.team_id, "
                         f"position = EXCLUDED.position, player_name = EXCLUDED.player_name, "
                         + ", ".join(f"{c} = EXCLUDED.{c}" for c in cols),
-                        (season, pid, names[pid], team, pos, *[vals[c] for c in cols]))
+                        (season, pid, ss_names[pid], team, pos, *[vals[c] for c in cols]))
         else:
             cur.execute(f"INSERT INTO {table} (season, player_id, team_id, position, {', '.join(cols)}) "
                         f"VALUES (%s, %s, %s, %s, {', '.join(['%s'] * len(cols))}) ON CONFLICT (season, player_id) DO UPDATE SET "
