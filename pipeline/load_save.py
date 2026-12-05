@@ -67,6 +67,7 @@ Save lines are stored as line_source CAPTURED, season rows as source CAPTURE and
 real data read from Madden, which is what readers treat those values as.
 """
 import argparse
+from collections import defaultdict
 import json
 import os
 import sys
@@ -451,7 +452,9 @@ def same_player_identity(db_player, snap_p, teams=None):
     """True when a DB `players` row and a snapshot player dict represent the same person.
 
     Madden reuses `PresentationId` (`pgid`) after a player retires/is purged (e.g. for a new `Draft` prospect),
-    so `madden_pgid` alone is not lifetime-unique across seasons.
+    so `madden_pgid` alone is not lifetime-unique across seasons. Mismatches only when the snapshot slot is
+    now a `Draft` prospect or the normalized full name differs; draft facts (round/pick/team) are NOT a veto
+    because Mu's UDFA redraft rewrites them in the save.
     """
     if snap_p.get("status") == "Draft":
         return False
@@ -464,17 +467,6 @@ def same_player_identity(db_player, snap_p, teams=None):
         snap_short = db_player_name(snap_p.get("first_name") or "", snap_p.get("last_name") or "").strip().lower()
         db_short = db_player["player_name"].strip().lower()
         if db_short != snap_short and db_short != snap_full.lower():
-            return False
-    d_round, d_pick = db_player.get("draft_round"), db_player.get("draft_pick")
-    s_round, s_pick = snap_p.get("draft_round"), snap_p.get("draft_pick")
-    if d_round is not None and s_round is not None and d_round != s_round:
-        return False
-    if d_pick is not None and s_pick is not None and d_pick != s_pick:
-        return False
-    if teams is not None and db_player.get("draft_team_id") is not None:
-        s_team_idx = snap_p.get("draft_team_index")
-        s_team = teams.get(s_team_idx) if s_team_idx is not None else None
-        if s_team is not None and db_player["draft_team_id"] != s_team:
             return False
     return True
 
@@ -509,18 +501,10 @@ def load_players(cur, snapshot, season, teams, report):
             cleared_rows.append(db_info)
             cleared_pgids += 1
 
-    # Index cleared players by (full_name_lower, draft_round, draft_pick) for unique identity re-match if moved.
-    reclaim_by_key = {}
-    ambiguous_keys = set()
+    # Index cleared players by normalized full name; draft facts are a tie-breaker when names collide.
+    reclaim_by_name = defaultdict(list)
     for info in cleared_rows:
-        key = ((info["full_name"] or "").strip().lower(), info["draft_round"], info["draft_pick"])
-        if key in ambiguous_keys:
-            continue
-        if key in reclaim_by_key:
-            del reclaim_by_key[key]
-            ambiguous_keys.add(key)
-        else:
-            reclaim_by_key[key] = info
+        reclaim_by_name[(info["full_name"] or "").strip().lower()].append(info)
 
     ids, created, created_ids, drafted, rematched = {}, 0, {}, 0, 0
     for p in snapshot["players"]:
@@ -531,9 +515,21 @@ def load_players(cur, snapshot, season, teams, report):
         draft_round, draft_pick, draft_team = draft_values(p, teams)
         full = f"{p['first_name']} {p['last_name']}".strip()
         if pid is None:
-            key = (full.lower(), draft_round, draft_pick)
-            reclaim = reclaim_by_key.pop(key, None) if key not in ambiguous_keys else None
+            candidates = reclaim_by_name.get(full.lower()) or []
+            reclaim = None
+            if len(candidates) == 1:
+                reclaim = candidates[0]
+            elif len(candidates) > 1:
+                tied = [c for c in candidates
+                        if c["draft_round"] == draft_round and c["draft_pick"] == draft_pick]
+                if len(tied) == 1:
+                    reclaim = tied[0]
+                elif len(tied) > 1 and draft_team is not None:
+                    tied2 = [c for c in tied if c["draft_team_id"] == draft_team]
+                    if len(tied2) == 1:
+                        reclaim = tied2[0]
             if reclaim is not None and same_player_identity(reclaim, p, teams):
+                candidates.remove(reclaim)
                 pid = reclaim["id"]
                 cur.execute(
                     "UPDATE players SET madden_pgid = %s, height = %s, weight = %s, player_number = %s, "
@@ -570,6 +566,20 @@ def load_players(cur, snapshot, season, teams, report):
                     (pid, team, season, position(p["position"]), p["age"], p["overall"], p["years_pro"],
                      dev_trait(p["dev_trait"]), archetype(p["archetype"])))
         ids[p["pgid"]] = (pid, team, position(p["position"]), db_player_name(p["first_name"], p["last_name"]))
+    # F3: a cleared pid that was not re-matched is gone from the save's active rosters; mark released and supersede
+    # any ACTIVE contract for this season so it doesn't linger on a team roster or cap sheet.
+    unrematched_pids = [info["id"] for info in cleared_rows if info["madden_pgid"] is None]
+    if unrematched_pids:
+        cur.execute(
+            "UPDATE player_seasons SET team_id = NULL, released_week = COALESCE(released_week, 0) "
+            "WHERE season = %s AND player_id = ANY(%s::int[]) AND team_id IS NOT NULL",
+            (season, unrematched_pids),
+        )
+        cur.execute(
+            "UPDATE player_contracts SET status = 'SUPERSEDED' "
+            "WHERE season = %s AND player_id = ANY(%s::int[]) AND status = 'ACTIVE'",
+            (season, unrematched_pids),
+        )
     report["players"] = len(ids)
     report["players_created"] = created
     report["players_created_ids"] = created_ids
@@ -577,6 +587,7 @@ def load_players(cur, snapshot, season, teams, report):
     report["players_undrafted"] = len(ids) - drafted
     report["pgids_cleared"] = cleared_pgids
     report["pgids_rematched"] = rematched
+    report["pgids_cleared_unrematched"] = len(unrematched_pids)
     return ids
 
 

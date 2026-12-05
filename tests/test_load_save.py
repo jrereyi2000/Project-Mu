@@ -1145,6 +1145,14 @@ class LoadTinySnapshotTest(unittest.TestCase):
         ls.load_snapshot(self.cur, snap1, season=TEST_SEASON)
         pid_jp = self.one("SELECT id FROM players WHERE madden_pgid = 900030")[0]
         pid_mv = self.one("SELECT id FROM players WHERE madden_pgid = 900031")[0]
+        # Give Jordan Phillips an ACTIVE contract so F3's superseding is verified too
+        self.cur.execute("SELECT id FROM teams WHERE abbreviation = 'CHI'")
+        chi_id = self.cur.fetchone()[0]
+        self.cur.execute(
+            "INSERT INTO player_contracts (player_id, team_id, season, source, status, total_value, "
+            "years_remaining) VALUES (%s, %s, %s, 'SCAN', 'ACTIVE', 1000000, 1)",
+            (pid_jp, chi_id, TEST_SEASON),
+        )
 
         # Snapshot 2: 900030 is now a Draft prospect, 900031 is another Draft prospect, Moved Veteran moved to 900032
         snap2 = tiny_snapshot()
@@ -1162,14 +1170,42 @@ class LoadTinySnapshotTest(unittest.TestCase):
             {"pgid": 900032, "row": 900032, "first_name": "Moved", "last_name": "Veteran", "position": "QB",
              "archetype": "QB_FieldGeneral", "status": "Signed", "team_index": 0, "age": 28, "years_pro": 5,
              "jersey": 12, "height_in": 75, "weight_lbs": 220, "dev_trait": "Star", "overall": 82,
-             "draft_round": 1, "draft_pick": 5, "ratings": {}, "game_stats": [], "season_stats": [],
+             "draft_round": 2, "draft_pick": 11, "ratings": {}, "game_stats": [], "season_stats": [],
              "contract": None, "injury": {"status": "Uninjured", "injured_reserve": False}},
         ])
         r2 = ls.load_snapshot(self.cur, snap2, season=TEST_SEASON)
-        self.assertGreaterEqual(r2["pgids_cleared"], 2)
+        self.assertEqual(r2["pgids_cleared"], 2)
         self.assertEqual(r2["pgids_rematched"], 1)
+        self.assertEqual(r2["pgids_cleared_unrematched"], 1)
+        self.assertEqual(r2["players_created"], 0)
         self.assertIsNone(self.one("SELECT madden_pgid FROM players WHERE id = %s", pid_jp)[0])
         self.assertEqual(self.one("SELECT madden_pgid FROM players WHERE id = %s", pid_mv)[0], 900032)
+        # F3: un-rematched pid_jp is released from roster and its ACTIVE contract is SUPERSEDED
+        self.assertEqual(
+            self.one("SELECT team_id, released_week FROM player_seasons WHERE player_id = %s AND season = %s",
+                     pid_jp, TEST_SEASON),
+            (None, 0),
+        )
+        self.assertEqual(
+            self.one("SELECT status FROM player_contracts WHERE player_id = %s AND season = %s",
+                     pid_jp, TEST_SEASON)[0],
+            "SUPERSEDED",
+        )
+
+    def test_same_pgid_changed_draft_facts_keeps_pid_and_creates_zero(self):
+        """M-3748 F1: same pgid + same name + changed draft facts (e.g. after Mu's UDFA redraft) must keep
+        the existing player_id, clear 0 pgids, and create 0 players."""
+        snap1 = tiny_snapshot()
+        snap1["players"][0].update(draft_round=1, draft_pick=8, draft_team_index=0)
+        ls.load_snapshot(self.cur, snap1, season=TEST_SEASON)
+        pid0 = self.one("SELECT id FROM players WHERE madden_pgid = 900001")[0]
+
+        snap2 = tiny_snapshot()
+        snap2["players"][0].update(draft_round=2, draft_pick=9, draft_team_index=1)
+        r2 = ls.load_snapshot(self.cur, snap2, season=TEST_SEASON)
+        self.assertEqual(r2["pgids_cleared"], 0)
+        self.assertEqual(r2["players_created"], 0)
+        self.assertEqual(self.one("SELECT id FROM players WHERE madden_pgid = 900001")[0], pid0)
 
 
 @pytest.mark.integration

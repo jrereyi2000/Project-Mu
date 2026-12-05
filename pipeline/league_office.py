@@ -1041,7 +1041,8 @@ class Plan:
                         "target_season": self.target, "players_edited": len(players), "records": len(records),
                         "depth_charts": len(charts), "deferred": len(self.deferred), "warnings": len(self.warnings),
                         "errors": len(self.errors), "free_contract_rows_left": self.free_rows,
-                        "written_offer_ids": list(self.db["written_offer_ids"])})
+                        "written_offer_ids": list(self.db["written_offer_ids"]),
+                        "mismatched_pgids": len(self.mismatched_pgids)})
         if self.db.get("salary_cap"):
             summary["salary_cap"] = dict(self.db["salary_cap"])
         return doc, summary
@@ -2571,17 +2572,22 @@ def step_draft(plan, slots, boards, jr, seed, comp_schedule=None):
     picks = choose_picks(slots, board_pgids, jr_pgids, fallback)
     cap = getattr(plan, "league_cap_dollars", None) or league_cap(getattr(plan, "state", None), getattr(plan, "snapshot", None))
     planned = []
+    comps = list(comp_schedule or ()) + [0] * 7
     for pk in picks:
         team = plan.team_index.get(pk["team_id"])
         c = ce.rookie_contract(min(max(1, pk["overall_pick"]), ce.CBA["DRAFT_PICKS"]), plan.target, cap,
                                comp_schedule=comp_schedule)
+        rnd = c["drafted_round"]
+        prior_picks = 32 * (rnd - 1) + sum(comps[:rnd - 1])
+        pick_in_round = max(1, int(pk["overall_pick"]) - prior_picks)
         block = plan._deal_block(pk["pgid"], c, None, None) if hasattr(plan, "_deal_block") else None
         planned.append({
             "pgid": pk["pgid"],
             "team_id": pk["team_id"],
             "team_index": team,
             "overall_pick": pk["overall_pick"],
-            "round": c["drafted_round"],
+            "round": rnd,
+            "pick_in_round": pick_in_round,
             "source": pk["source"],
             "contract": c,
             "block": block,
@@ -2610,6 +2616,15 @@ def step_redraft(plan, cur):
     class_pgids = set(row[1] or ())
     mu_by_pgid = {int(pk["pgid"]): pk for pk in draft_plan if pk.get("pgid") is not None}
 
+    # F2: PLYR_DRAFTPICK is pick-within-round (1..32+comp), not overall_pick. Derive from overall_pick order per
+    # round when an older stored draft_plan lacks pick_in_round.
+    in_round_by_overall = {}
+    round_seq = defaultdict(int)
+    for pk in sorted(draft_plan, key=lambda x: int(x.get("overall_pick") or 0)):
+        rnd = int(pk["round"])
+        round_seq[rnd] += 1
+        in_round_by_overall[int(pk.get("overall_pick") or 0)] = round_seq[rnd]
+
     reassign, sign, release = [], [], []
     for pk in draft_plan:
         g = int(pk["pgid"])
@@ -2619,11 +2634,14 @@ def step_redraft(plan, cur):
         if team_idx is None or g not in plan.players:
             continue
         block = pk.get("block") or plan._deal_block(g, pk.get("contract"), None, None)
+        pick_in_round = pk.get("pick_in_round")
+        if pick_in_round is None:
+            pick_in_round = in_round_by_overall.get(int(pk.get("overall_pick") or 0), 1)
         entry = {
             "pgid": g,
             "team_index": int(team_idx),
             "draft_round": int(pk["round"]),
-            "draft_pick": int(pk["overall_pick"]),
+            "draft_pick": int(pick_in_round),
             "contract": block,
         }
         status, _ = plan.roster_status(g)
@@ -3911,6 +3929,23 @@ def record_written(cur, plan, run_id, deps=None):
                         (season, pid))
         cur.execute("""UPDATE player_contracts SET status = 'SUPERSEDED'
                        WHERE season = %s AND player_id = %s AND status = 'RELEASED'""", (season, pid))
+    redraft = edits.get("redraft") or {}
+    for entry in (redraft.get("reassign") or []) + (redraft.get("sign") or []):
+        pid = pid_by_pgid.get(entry.get("pgid"))
+        if pid is not None:
+            d_team = plan["team_ids"].get(entry.get("team_index"))
+            cur.execute(
+                "UPDATE players SET draft_round = %s, draft_pick = %s, draft_team_id = %s WHERE id = %s",
+                (entry.get("draft_round"), entry.get("draft_pick"), d_team, pid),
+            )
+    for raw_g in redraft.get("release") or []:
+        g = raw_g.get("pgid") if isinstance(raw_g, dict) else raw_g
+        pid = pid_by_pgid.get(g)
+        if pid is not None:
+            cur.execute(
+                "UPDATE players SET draft_round = NULL, draft_pick = NULL, draft_team_id = NULL WHERE id = %s",
+                (pid,),
+            )
     _record_trades(cur, plan, run_id)
     record_staff_presentation_ids(cur, (db.get("staff") or {}).get("written"))
     _record_mirror(cur, plan, run_id)

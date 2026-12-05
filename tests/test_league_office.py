@@ -2752,13 +2752,16 @@ def test_plan_refuses_mismatched_pgid_identity_and_non_udfa_draft_sign():
         player(2548, 32, status="Draft", first="Carlos", last="Medrano", pos="HB", years_pro=0),
         player(2537, 32, status="Draft", first="Julius", last="Woodson", pos="HB", years_pro=0),
         player(999, 32, status="FreeAgent", first="Real", last="FreeAgent", pos="WR", years_pro=3),
+        {**player(777, 0, status="Signed", first="Redrafted", last="Rookie", pos="WR", years_pro=0),
+         "draft_round": 2, "draft_pick": 9},
     ]
     snap = snapshot("RegularSeason", "NFLSeason", 2, 1, players=snap_players)
-    pgid_by_pid = {1972: 2548, 694: 2537, 500: 999}
+    pgid_by_pid = {1972: 2548, 694: 2537, 500: 999, 700: 777}
     db_identities = {
         1972: {"player_name": "J. Phillips", "full_name": "Jordan Phillips", "draft_round": 2, "draft_pick": 20},
         694: {"player_name": "M. Edwards Jr", "full_name": "Mario Edwards Jr", "draft_round": 2, "draft_pick": 3},
         500: {"player_name": "R. FreeAgent", "full_name": "Real FreeAgent", "draft_round": None, "draft_pick": None},
+        700: {"player_name": "R. Rookie", "full_name": "Redrafted Rookie", "draft_round": 1, "draft_pick": 8},
     }
     plan = lo.Plan(snap, lo.REGULAR_WEEK, 2027, 1, None, "seed", {i: i + 1 for i in range(32)},
                    pgid_by_pid, STATE, db_identities=db_identities)
@@ -2767,9 +2770,13 @@ def test_plan_refuses_mismatched_pgid_identity_and_non_udfa_draft_sign():
     assert plan.pid(2548) is None
     assert plan.pid(2537) is None
     assert plan.pgid(500) == 999
+    # M-3748 F1/F4: changed draft facts on same pgid + same name is NOT a mismatch
+    assert plan.pgid(700) == 777
     assert not plan.sign_player(2548, 1, "PracticeSquad", None, lo.PRIORITY_STAGE, "ps", tag="t1")
     assert not plan.set_fields(2537, {"SpeedRating": 70}, tag="t2")
     assert not plan.release_player(2548, lo.PRIORITY_STAGE, "rel", tag="t3")
+    _, reg_summary = plan.finalize()
+    assert reg_summary["mismatched_pgids"] == 2
     # Even a non-mismatched Draft prospect cannot be signed in REGULAR_WEEK
     snap2 = snapshot("RegularSeason", "NFLSeason", 2, 1,
                      players=[player(888, 32, status="Draft", first="Future", last="Rookie", pos="QB", years_pro=0)])
@@ -2780,3 +2787,78 @@ def test_plan_refuses_mismatched_pgid_identity_and_non_udfa_draft_sign():
     assert p_udfa.sign_player(888, 0, "PracticeSquad", None, lo.PRIORITY_STAGE, "udfa", tag="t5")
     doc, _ = p_udfa.finalize()
     assert doc["sign"] == [{"pgid": 888, "team_index": 0, "list": "PracticeSquad", "allow_draft": True}]
+
+
+def test_step_draft_and_redraft_use_pick_within_round():
+    """M-3748 F2: step_draft & step_redraft write pick-within-round (<= round slot count), not overall_pick."""
+    prospects = [
+        player(1001, 32, status="Draft", first="Pick", last="One", pos="QB", years_pro=0),
+        player(1002, 32, status="Draft", first="RoundTwo", last="First", pos="WR", years_pro=0),
+        player(1003, 32, status="Draft", first="RoundFour", last="First", pos="HB", years_pro=0),
+    ]
+    snap = snapshot("OffSeason", "Draft", 1, 12, players=prospects)
+    plan = lo.Plan(snap, lo.DRAFT, 2027, 12, None, "seed", {i: i + 1 for i in range(32)}, {}, STATE)
+    slots = [
+        {"overall_pick": 1, "team_id": 1},
+        {"overall_pick": 33, "team_id": 2},
+        {"overall_pick": 101, "team_id": 3},   # with 4 round-3 comp picks, 101 is round 4 pick 1
+    ]
+    comp_schedule = [0, 0, 4, 0, 0, 0, 0]
+    planned = lo.step_draft(plan, slots, {}, {}, "seed", comp_schedule=comp_schedule)
+    by_overall = {pk["overall_pick"]: pk for pk in planned}
+    assert (by_overall[1]["round"], by_overall[1]["pick_in_round"]) == (1, 1)
+    assert (by_overall[33]["round"], by_overall[33]["pick_in_round"]) == (2, 1)
+    assert (by_overall[101]["round"], by_overall[101]["pick_in_round"]) == (4, 1)
+
+    class _FakeCur:
+        def execute(self, sql, params=()):
+            pass
+
+        def fetchone(self):
+            return (planned, [1001, 1002, 1003])
+
+    udfa_snap = snapshot("OffSeason", "UDFA", 1, 15, players=[
+        {**player(1001, 0, status="Signed", first="Pick", last="One", pos="QB", years_pro=0),
+         "draft_round": 1, "draft_pick": 1},
+        {**player(1002, 1, status="Signed", first="RoundTwo", last="First", pos="WR", years_pro=0),
+         "draft_round": 2, "draft_pick": 1},
+        player(1003, 32, status="Draft", first="RoundFour", last="First", pos="HB", years_pro=0),
+    ])
+    p_udfa = lo.Plan(udfa_snap, lo.UDFA, 2027, 15, None, "seed", {i: i + 1 for i in range(32)}, {}, STATE)
+    redraft = lo.step_redraft(p_udfa, _FakeCur())
+    entries = {e["pgid"]: e for e in redraft["reassign"] + redraft["sign"]}
+    assert entries[1001]["draft_pick"] == 1
+    assert entries[1002]["draft_pick"] == 1
+    assert entries[1003]["draft_pick"] == 1
+    assert all(1 <= e["draft_pick"] <= 32 + comp_schedule[e["draft_round"] - 1] for e in entries.values())
+
+
+def test_record_written_updates_redraft_db_draft_facts():
+    """M-3748 F1: record_written syncs players.draft_round/draft_pick/draft_team_id on WRITTEN redraft."""
+    executed = []
+
+    class _RecCur:
+        def execute(self, sql, params=()):
+            executed.append((" ".join(sql.split()), params))
+
+    plan = {
+        "calendar_year": 2027, "week": 15, "season": 2027, "stage": lo.UDFA,
+        "team_ids": {0: 10, 1: 20},
+        "pid_by_pgid": {1001: 501, 1002: 502, 1003: 503},
+        "edits": {
+            "redraft": {
+                "reassign": [{"pgid": 1001, "team_index": 0, "draft_round": 1, "draft_pick": 1}],
+                "sign": [{"pgid": 1002, "team_index": 1, "draft_round": 2, "draft_pick": 5}],
+                "release": [1003],
+            }
+        },
+        "db": {"pending": [], "charts": [], "injuries": [], "retirements": [], "offers": [],
+               "engine_trades": [], "staff": {}},
+    }
+    lo.record_written(_RecCur(), plan, run_id=1)
+    updates = [(sql, p) for sql, p in executed if "UPDATE players SET draft_round" in sql]
+    assert updates == [
+        ("UPDATE players SET draft_round = %s, draft_pick = %s, draft_team_id = %s WHERE id = %s", (1, 1, 10, 501)),
+        ("UPDATE players SET draft_round = %s, draft_pick = %s, draft_team_id = %s WHERE id = %s", (2, 5, 20, 502)),
+        ("UPDATE players SET draft_round = NULL, draft_pick = NULL, draft_team_id = NULL WHERE id = %s", (503,)),
+    ]
