@@ -563,10 +563,12 @@ def season_finished(stops):
 
 
 def offseason_finished(stops):
-    """True unless the offseason walk stopped early (handback, stopped, failed, or any non-ok status)."""
+    """True when the offseason walk ended with an ok stop reaching the next regular season."""
     if not stops:
         return True
-    return stops[-1].get("status") == "ok"
+    last = stops[-1]
+    return (last.get("status") == "ok"
+            and str((last.get("to") or {}).get("phase", "")).upper() == "WEEK")
 
 
 def _violation_key(v):
@@ -1012,8 +1014,12 @@ def _run_body(name, *, base_save, resume, offseason, max_stops, max_weeks, fast_
     complete = bool(season_ok and offseason_ok)
     if season_ok and offseason and not offseason_ok:
         last = stops[-1] if stops else {}
+        offseason_reason = (last.get("reason")
+                            or ("max_stops reached before the next regular season"
+                                if last.get("status") == "ok" else None)
+                            or last.get("kind") or last.get("status"))
         report_fn(f"[WARN] the offseason stopped at stop_{len(stops):02d}: "
-                  f"{last.get('reason') or last.get('kind') or last.get('status') or last}"
+                  f"{offseason_reason or last}"
                   f" (screenshot in its stop_* run dir); no report")
     out = {"run_dir": run_dir, "steps": steps, "weeks": weeks, "stops": stops,
            "season_complete": complete, "offseason_complete": offseason_ok,
@@ -1027,9 +1033,14 @@ def _run_body(name, *, base_save, resume, offseason, max_stops, max_weeks, fast_
                                  "reason": last.get("reason")}
         elif not offseason_ok:
             last = stops[-1] if stops else {}
-            out["stopped_at"] = {"phase": "offseason", "stop": f"stop_{len(stops):02d}",
+            offseason_reason = (last.get("reason")
+                                or ("max_stops reached before the next regular season"
+                                    if last.get("status") == "ok" else None))
+            out["stopped_at"] = {"phase": "offseason", "stop_index": f"stop_{len(stops):02d}",
+                                 "run_dir": last.get("run_dir"),
+                                 "madden_stop": (last.get("from_stop") or {}).get("stop"),
                                  "status": last.get("status"), "kind": last.get("kind"),
-                                 "reason": last.get("reason")}
+                                 "reason": offseason_reason}
     if park_info is not None:
         out["park"] = park_info
     if do_report and complete:
@@ -1127,7 +1138,9 @@ def main(argv=None):
           f"report {out.get('report', {}).get('report')}")
     if out.get("season_complete") is False:
         stopped = out.get("stopped_at") or {}
-        print(f"stopped at {stopped.get('stop') or stopped.get('phase') or 'run'}: "
+        where_parts = [p for p in (stopped.get("madden_stop"), stopped.get("run_dir")) if p]
+        where = " ".join(where_parts) if where_parts else (stopped.get("stop_index") or stopped.get("phase") or "run")
+        print(f"stopped at {where}: "
               f"{stopped.get('reason') or stopped.get('kind') or stopped.get('status') or 'incomplete'}",
               file=sys.stderr)
         return 3

@@ -36,6 +36,7 @@ substring rule: nothing else about a frame's text changes.
 import fnmatch
 import json
 import re
+from difflib import SequenceMatcher
 from pathlib import Path
 
 CATALOG = Path(__file__).with_name("catalog.json")
@@ -506,7 +507,49 @@ def _encloses(px, up_band, down_band, left, right, bright, width, height):
     return _enclosing_rectangle(px, up_band, down_band, left, right, bright, width)
 
 
-def border_highlight(frame, labels, reach=0.06, bright=170, cover=0.85, aliases=None):
+def _fuzzy_option_box(frame, label, labels, exact_boxes, min_ratio=0.75, min_margin=0.20):
+    """Return the unique OCR line box matching `label` when exact/alias lookup missed.
+
+    Only accepts a line >= 4 chars whose similarity to `label` is at least `min_ratio`
+    and beats every other option in `labels` by at least `min_margin`, and never claims
+    a line whose box overlaps an already-matched option.
+    """
+    target = norm(label)
+    if len(target) < 4:
+        return None
+    norm_opts = [(opt, norm(opt)) for opt in labels]
+    candidates = []
+    for group in frame._groups:
+        toks = [norm(w["text"]) for w in group if norm(w["text"])]
+        line_norm = " ".join(toks)
+        if len(line_norm) < 4:
+            continue
+        boxes = [w["box"] for w in group if w.get("box")]
+        if not boxes:
+            continue
+        lbox = _union(boxes)
+        lx0, ly0, lw, lh = (float(v) for v in lbox)
+        lx1, ly1 = lx0 + lw, ly0 + lh
+        if any(
+            not (ex + ew <= lx0 or lx1 <= ex or ey + eh <= ly0 or ly1 <= ey)
+            for _, (ex, ey, ew, eh) in exact_boxes
+        ):
+            continue
+        scores = [(opt, SequenceMatcher(None, line_norm, onorm).ratio())
+                  for opt, onorm in norm_opts if onorm]
+        my_score = next((s for opt, s in scores if opt == label), 0.0)
+        other_best = max((s for opt, s in scores if opt != label), default=0.0)
+        if my_score >= min_ratio and my_score - other_best >= min_margin:
+            candidates.append((my_score, lbox))
+    if not candidates:
+        return None
+    candidates.sort(key=lambda item: item[0], reverse=True)
+    if len(candidates) > 1 and candidates[0][0] == candidates[1][0]:
+        return None
+    return candidates[0][1]
+
+
+def border_highlight(frame, labels, reach=0.06, bright=170, cover=0.85, aliases=None, fuzzy=False):
     """The one label whose OCR box lies **inside** Madden's selection rectangle, or None.
 
     Madden marks the selected row either with a white outline around it or a light filled row
@@ -542,6 +585,7 @@ def border_highlight(frame, labels, reach=0.06, bright=170, cover=0.85, aliases=
         span = max(4, int(height * reach))
         aliases = aliases or {}
         boxes: list[tuple[str, tuple[float, float, float, float]]] = []
+        missing: list[str] = []
         for label in labels:
             box = frame.find(label)
             if box is None:
@@ -553,6 +597,16 @@ def border_highlight(frame, labels, reach=0.06, bright=170, cover=0.85, aliases=
                 x, y, w, h = (float(v) for v in box)
                 if w > 0 and h > 0:
                     boxes.append((label, (x, y, w, h)))
+            else:
+                missing.append(label)
+        if fuzzy and missing:
+            exact_boxes = list(boxes)
+            for label in missing:
+                fbox = _fuzzy_option_box(frame, label, labels, exact_boxes)
+                if fbox:
+                    x, y, w, h = (float(v) for v in fbox)
+                    if w > 0 and h > 0:
+                        boxes.append((label, (x, y, w, h)))
         if not boxes:
             return None
 

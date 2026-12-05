@@ -586,7 +586,7 @@ def test_a_stopped_advance_ends_the_offseason_loop_without_raising(tmp_path):
     assert out["stops"][0]["screenshot"].endswith("stop.png")
     assert out["season_complete"] is False
     assert out["offseason_complete"] is False
-    assert out["stopped_at"]["stop"] == "stop_01"
+    assert out["stopped_at"]["stop_index"] == "stop_01"
 
 
 def test_no_offseason_stops_after_the_postseason(tmp_path):
@@ -624,7 +624,7 @@ def test_the_season_report_is_followed_by_a_decision_report(tmp_path):
 
     out = L.run("unit", runner=_runner(calls, season_stops()), python="py", seasons_dir=str(tmp_path / "s"),
                 saves_dir="/saves", targets_path=_targets_file(tmp_path), report_fn=lambda s: None,
-                decision_fn=decision_fn, decision_targets="dt.json")
+                offseason=False, decision_fn=decision_fn, decision_targets="dt.json")
     assert seen == {"run": "unit", "season": 2026, "out_dir": out["run_dir"], "targets": "dt.json"}
     assert out["decisions"]["verdict"] == "INCOMPLETE"
     run_json = json.load(open(os.path.join(out["run_dir"], "run.json")))
@@ -683,7 +683,7 @@ def test_a_failing_decision_step_still_writes_run_json(tmp_path):
 
     out = L.run("unit", runner=_runner([], season_stops()), python="py", seasons_dir=str(tmp_path / "s"),
                 saves_dir="/saves", targets_path=tpath, report_fn=lambda s: None,
-                decision_fn=decision_fn)
+                offseason=False, decision_fn=decision_fn)
     assert out["decisions"] == {"skipped": "PermissionError: denied"}
     run_json = json.load(open(os.path.join(out["run_dir"], "run.json")))
     assert run_json["decisions"]["skipped"].startswith("PermissionError")
@@ -1196,7 +1196,7 @@ def test_offseason_handback_is_incomplete_skips_reports_and_exits_nonzero(tmp_pa
     run_json = json.loads((seasons_dir / "unit" / "run.json").read_text())
     assert run_json["season_complete"] is False
     assert run_json["offseason_complete"] is False
-    assert run_json["stopped_at"]["stop"] == "stop_04"
+    assert run_json["stopped_at"]["stop_index"] == "stop_04"
     assert "report" not in run_json
     assert not (seasons_dir / "unit" / "season_2026.md").exists()
 
@@ -1215,7 +1215,7 @@ def test_offseason_resume_after_handback_reaches_end_and_completes(tmp_path):
     first = L.run("unit", runner=_runner([], season_stops() + first_stops), python="py",
                   seasons_dir=seasons_dir, saves_dir="/saves", do_report=False)
     assert first["season_complete"] is False
-    assert first["stopped_at"]["stop"] == "stop_04"
+    assert first["stopped_at"]["stop_index"] == "stop_04"
 
     resumed_stops = [
         {"status": "ok", "to": {"year": 2026, "phase": "OFFSEASON", "stop": "DRAFT"}},
@@ -1226,3 +1226,79 @@ def test_offseason_resume_after_handback_reaches_end_and_completes(tmp_path):
     assert second["season_complete"] is True
     assert second["offseason_complete"] is True
     assert second["stops"][-1]["to"]["phase"] == "WEEK"
+
+
+def test_offseason_max_stops_before_week_is_incomplete(tmp_path, monkeypatch, capsys):
+    """M-3658 B-F1: hitting max_stops before WEEK is incomplete, skips reports, and exits 3."""
+    off_stops = [
+        {"status": "ok", "to": {"year": 2026, "phase": "OFFSEASON", "stop": "RESIGN"}},
+        {"status": "ok", "to": {"year": 2026, "phase": "OFFSEASON", "stop": "FA_PREP"}},
+        {"status": "ok", "to": {"year": 2026, "phase": "OFFSEASON", "stop": "FREE_AGENCY"}},
+    ]
+    seasons_dir = tmp_path / "s"
+    targets = _targets_file(tmp_path)
+    monkeypatch.setattr(L, "SEASONS_DIR", str(seasons_dir))
+    monkeypatch.setattr(L, "SAVES_DIR", "/saves")
+    monkeypatch.setattr(L, "run", lambda name, **k: L._run_body(
+        name, base_save=L.BASE_SAVE, resume=k.get("resume", False),
+        offseason=k.get("offseason", True), max_stops=k.get("max_stops", 3),
+        max_weeks=k.get("max_weeks", L.MAX_SEASON_STOPS), fast_season=k.get("fast_season", False),
+        targets_path=k.get("targets_path"), runner=_runner([], season_stops() + off_stops),
+        python="py", report_fn=k.get("report_fn", print),
+        run_dir=str(seasons_dir / name),
+        progress=L.Progress(str(seasons_dir / name), name, L.save_for(name), L.db_for(name), resume=k.get("resume", False)),
+        steps=[], season_done=False, seed_plan=None, saves_dir="/saves",
+        do_report=k.get("do_report", True), environ=None,
+        decision_fn=None, decision_targets=None, feature_fn=None, feature_targets=None,
+        allow_changed_save=False, t0=0.0, park_info=None,
+    ))
+    (seasons_dir / "unit").mkdir(parents=True)
+    monkeypatch.setattr(L, "snapshot", lambda *a, **k: open(seasons_dir / "unit" / "snapshot.json", "w").write(json.dumps(_snapshot())))
+    rc = L.main(["--run", "unit", "--max-stops", "3", "--targets", targets])
+    assert rc == 3
+    err = capsys.readouterr().err
+    assert "max_stops reached before the next regular season" in err
+    run_json = json.loads((seasons_dir / "unit" / "run.json").read_text())
+    assert run_json["season_complete"] is False
+    assert run_json["offseason_complete"] is False
+    assert run_json["stopped_at"]["stop_index"] == "stop_03"
+    assert run_json["stopped_at"]["reason"] == "max_stops reached before the next regular season"
+    assert "report" not in run_json
+    assert not (seasons_dir / "unit" / "season_2026.md").exists()
+
+
+def test_offseason_handback_after_resume_records_run_dir_and_madden_stop(tmp_path, monkeypatch, capsys):
+    """M-3658 B-F2: stopped_at records run_dir and madden_stop and main prints both."""
+    handback = {"status": "handback", "kind": "Stuck",
+                "reason": "goto LIVE_EVENT_FRENZY timed out on HUB_ROSTER",
+                "run_dir": "/runs/unit/stop_01-2",
+                "from_stop": {"year": 2026, "phase": "OFFSEASON", "stop": "FREE_AGENCY"}}
+    seasons_dir = tmp_path / "s"
+    first = L.run("unit", runner=_runner([], season_stops() + [
+        {"status": "ok", "to": {"year": 2026, "phase": "OFFSEASON", "stop": "RESIGN"}},
+        {"status": "handback", "kind": "Stuck", "reason": "stop 2"},
+    ]), python="py", seasons_dir=str(seasons_dir), saves_dir="/saves", do_report=False)
+    assert first["season_complete"] is False
+
+    monkeypatch.setattr(L, "SEASONS_DIR", str(seasons_dir))
+    monkeypatch.setattr(L, "SAVES_DIR", "/saves")
+    monkeypatch.setattr(L, "run", lambda name, **k: L._run_body(
+        name, base_save=L.BASE_SAVE, resume=True,
+        offseason=True, max_stops=14, max_weeks=L.MAX_SEASON_STOPS, fast_season=False,
+        targets_path=None, runner=_runner([], [handback]),
+        python="py", report_fn=k.get("report_fn", print),
+        run_dir=str(seasons_dir / name),
+        progress=L.Progress(str(seasons_dir / name), name, L.save_for(name), L.db_for(name), resume=True),
+        steps=[], season_done=True, seed_plan=None, saves_dir="/saves",
+        do_report=False, environ=None,
+        decision_fn=None, decision_targets=None, feature_fn=None, feature_targets=None,
+        allow_changed_save=False, t0=0.0, park_info=None,
+    ))
+    rc = L.main(["--run", "unit", "--resume", "--no-report"])
+    assert rc == 3
+    err = capsys.readouterr().err
+    assert "stop_01-2" in err and "FREE_AGENCY" in err
+    run_json = json.loads((seasons_dir / "unit" / "run.json").read_text())
+    assert run_json["stopped_at"]["run_dir"] == "/runs/unit/stop_01-2"
+    assert run_json["stopped_at"]["madden_stop"] == "FREE_AGENCY"
+    assert run_json["stopped_at"]["stop_index"] == "stop_01"

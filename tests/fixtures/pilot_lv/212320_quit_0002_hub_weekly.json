@@ -1,0 +1,1125 @@
+{
+ "step": 2,
+ "screen": "HUB_WEEKLY",
+ "png": null,
+ "lines": [
+  "UVEEVENT",
+  "GAMEDAY",
+  "WEEKLYHUB",
+  "MANAGEROSTER COACH CENTRAL LEAGUE",
+  "OPTIONS",
+  "RATINGS",
+  "145",
+  "ALL",
+  "litiJ",
+  "ALL PLAYERS",
+  "SLOT",
+  "VERTICAL THREAT",
+  "BREAKING NEWS!",
+  "OVEWIEW PLAYERONA",
+  "PUKA",
+  "P.NACUA",
+  "G.PICKENS",
+  "COLWE",
+  "81 OUR I WR",
+  "MONWENU",
+  "li*i]",
+  "NACI-IA",
+  "SUPERSTARX-FACTOR",
+  "SAL\u00c4RY OVERVIEW",
+  "DESIRED YEARS",
+  "4",
+  "DESIREOAPY",
+  "86.8M",
+  "SEASONHE\u00c5ITH",
+  "AGE, 26",
+  "I WH16LB",
+  "PL\u00c4YER STATUS",
+  "FOCUS: Love Of The Game",
+  "8 [c] D.cauus",
+  "INIERESI",
+  "DESIRED SIGNING BONUS",
+  "$64.1M",
+  "2027 TEAM OAP",
+  "MINDSET: Looking for the next opportunity.",
+  "i-",
+  "u unm",
+  "News Center",
+  "PLAYERCARD",
+  "DEAD",
+  "0S21.2M",
+  "CAP SPACE",
+  "\u2022 $85.9M",
+  "HOLO",
+  "PLAYER CAP HIT",
+  "\u2022 $84.8M",
+  "TOUL CAP",
+  "\"10M",
+  "Browns emphasize the trenches with the extension of edge rusher Jared Verse",
+  "FREE",
+  "REMAINING",
+  "PROFILEUUVAILABIE"
+ ],
+ "words": [
+  {
+   "text": "UVEEVENT",
+   "box": [
+    86,
+    17,
+    63,
+    14
+   ],
+   "line": 0
+  },
+  {
+   "text": "GAMEDAY",
+   "box": [
+    171,
+    17,
+    51,
+    14
+   ],
+   "line": 1
+  },
+  {
+   "text": "WEEKLYHUB",
+   "box": [
+    247,
+    17,
+    64,
+    14
+   ],
+   "line": 2
+  },
+  {
+   "text": "MANAGEROSTER",
+   "box": [
+    340,
+    17,
+    87,
+    14
+   ],
+   "line": 3
+  },
+  {
+   "text": "COACH",
+   "box": [
+    456,
+    17,
+    34,
+    14
+   ],
+   "line": 3
+  },
+  {
+   "text": "CENTRAL",
+   "box": [
+    494,
+    17,
+    46,
+    14
+   ],
+   "line": 3
+  },
+  {
+   "text": "LEAGUE",
+   "box": [
+    567,
+    17,
+    38,
+    14
+   ],
+   "line": 3
+  },
+  {
+   "text": "OPTIONS",
+   "box": [
+    631,
+    17,
+    45,
+    14
+   ],
+   "line": 4
+  },
+  {
+   "text": "RATINGS",
+   "box": [
+    639,
+    75,
+    45,
+    14
+   ],
+   "line": 5
+  },
+  {
+   "text": "145",
+   "box": [
+    968,
+    17,
+    17,
+    14
+   ],
+   "line": 6
+  },
+  {
+   "text": "ALL",
+   "box": [
+    101,
+    76,
+    18,
+    14
+   ],
+   "line": 7
+  },
+  {
+   "text": "litiJ",
+   "box": [
+    80,
+    415,
+    51,
+    53
+   ],
+   "line": 8
+  },
+  {
+   "text": "ALL",
+   "box": [
+    276,
+    76,
+    18,
+    14
+   ],
+   "line": 9
+  },
+  {
+   "text": "PLAYERS",
+   "box": [
+    297,
+    76,
+    45,
+    14
+   ],
+   "line": 9
+  },
+  {
+   "text": "SLOT",
+   "box": [
+    229,
+    262,
+    21,
+    11
+   ],
+   "line": 10
+  },
+  {
+   "text": "VERTICAL",
+   "box": [
+    224,
+    353,
+    40,
+    11
+   ],
+   "line": 11
+  },
+  {
+   "text": "THREAT",
+   "box": [
+    267,
+    353,
+    33,
+    11
+   ],
+   "line": 11
+  },
+  {
+   "text": "BREAKING",
+   "box": [
+    255,
+    644,
+    87,
+    20
+   ],
+   "line": 12
+  },
+  {
+   "text": "NEWS!",
+   "box": [
+    347,
+    644,
+    59,
+    20
+   ],
+   "line": 12
+  },
+  {
+   "text": "OVEWIEW",
+   "box": [
+    469,
+    76,
+    60,
+    13
+   ],
+   "line": 13
+  },
+  {
+   "text": "PLAYERONA",
+   "box": [
+    550,
+    75,
+    62,
+    14
+   ],
+   "line": 13
+  },
+  {
+   "text": "PUKA",
+   "box": [
+    543,
+    121,
+    53,
+    11
+   ],
+   "line": 14
+  },
+  {
+   "text": "P.NACUA",
+   "box": [
+    148,
+    144,
+    57,
+    17
+   ],
+   "line": 15
+  },
+  {
+   "text": "G.PICKENS",
+   "box": [
+    148,
+    235,
+    69,
+    17
+   ],
+   "line": 16
+  },
+  {
+   "text": "COLWE",
+   "box": [
+    148,
+    417,
+    54,
+    17
+   ],
+   "line": 17
+  },
+  {
+   "text": "81",
+   "box": [
+    148,
+    444,
+    10,
+    11
+   ],
+   "line": 18
+  },
+  {
+   "text": "OUR",
+   "box": [
+    161,
+    444,
+    17,
+    11
+   ],
+   "line": 18
+  },
+  {
+   "text": "I",
+   "box": [
+    187,
+    445,
+    2,
+    10
+   ],
+   "line": 18
+  },
+  {
+   "text": "WR",
+   "box": [
+    195,
+    444,
+    15,
+    11
+   ],
+   "line": 18
+  },
+  {
+   "text": "MONWENU",
+   "box": [
+    148,
+    508,
+    75,
+    17
+   ],
+   "line": 19
+  },
+  {
+   "text": "li*i]",
+   "box": [
+    444,
+    136,
+    71,
+    60
+   ],
+   "line": 20
+  },
+  {
+   "text": "NACI-IA",
+   "box": [
+    543,
+    138,
+    121,
+    43
+   ],
+   "line": 21
+  },
+  {
+   "text": "SUPERSTARX-FACTOR",
+   "box": [
+    572,
+    193,
+    115,
+    14
+   ],
+   "line": 22
+  },
+  {
+   "text": "SAL\u00c4RY",
+   "box": [
+    439,
+    250,
+    61,
+    8
+   ],
+   "line": 23
+  },
+  {
+   "text": "OVERVIEW",
+   "box": [
+    504,
+    250,
+    81,
+    8
+   ],
+   "line": 23
+  },
+  {
+   "text": "DESIRED",
+   "box": [
+    439,
+    279,
+    34,
+    11
+   ],
+   "line": 24
+  },
+  {
+   "text": "YEARS",
+   "box": [
+    476,
+    279,
+    26,
+    11
+   ],
+   "line": 24
+  },
+  {
+   "text": "4",
+   "box": [
+    439,
+    297,
+    8,
+    17
+   ],
+   "line": 25
+  },
+  {
+   "text": "DESIREOAPY",
+   "box": [
+    559,
+    279,
+    52,
+    11
+   ],
+   "line": 26
+  },
+  {
+   "text": "86.8M",
+   "box": [
+    559,
+    296,
+    48,
+    18
+   ],
+   "line": 27
+  },
+  {
+   "text": "SEASONHE\u00c5ITH",
+   "box": [
+    712,
+    75,
+    81,
+    14
+   ],
+   "line": 28
+  },
+  {
+   "text": "AGE,",
+   "box": [
+    752,
+    193,
+    23,
+    14
+   ],
+   "line": 29
+  },
+  {
+   "text": "26",
+   "box": [
+    779,
+    193,
+    13,
+    14
+   ],
+   "line": 29
+  },
+  {
+   "text": "I",
+   "box": [
+    867,
+    193,
+    2,
+    14
+   ],
+   "line": 30
+  },
+  {
+   "text": "WH16LB",
+   "box": [
+    879,
+    193,
+    54,
+    14
+   ],
+   "line": 30
+  },
+  {
+   "text": "PL\u00c4YER",
+   "box": [
+    756,
+    250,
+    58,
+    8
+   ],
+   "line": 31
+  },
+  {
+   "text": "STATUS",
+   "box": [
+    819,
+    250,
+    60,
+    8
+   ],
+   "line": 31
+  },
+  {
+   "text": "FOCUS:",
+   "box": [
+    756,
+    394,
+    37,
+    14
+   ],
+   "line": 32
+  },
+  {
+   "text": "Love",
+   "box": [
+    815,
+    397,
+    33,
+    11
+   ],
+   "line": 32
+  },
+  {
+   "text": "Of",
+   "box": [
+    853,
+    397,
+    16,
+    11
+   ],
+   "line": 32
+  },
+  {
+   "text": "The",
+   "box": [
+    873,
+    397,
+    27,
+    11
+   ],
+   "line": 32
+  },
+  {
+   "text": "Game",
+   "box": [
+    904,
+    397,
+    40,
+    11
+   ],
+   "line": 32
+  },
+  {
+   "text": "8",
+   "box": [
+    1051,
+    19,
+    12,
+    10
+   ],
+   "line": 33
+  },
+  {
+   "text": "[c]",
+   "box": [
+    1075,
+    17,
+    12,
+    13
+   ],
+   "line": 33
+  },
+  {
+   "text": "D.cauus",
+   "box": [
+    1094,
+    19,
+    52,
+    10
+   ],
+   "line": 33
+  },
+  {
+   "text": "INIERESI",
+   "box": [
+    1044,
+    321,
+    36,
+    10
+   ],
+   "line": 34
+  },
+  {
+   "text": "DESIRED",
+   "box": [
+    439,
+    328,
+    34,
+    10
+   ],
+   "line": 35
+  },
+  {
+   "text": "SIGNING",
+   "box": [
+    477,
+    328,
+    33,
+    10
+   ],
+   "line": 35
+  },
+  {
+   "text": "BONUS",
+   "box": [
+    513,
+    328,
+    29,
+    10
+   ],
+   "line": 35
+  },
+  {
+   "text": "$64.1M",
+   "box": [
+    439,
+    344,
+    45,
+    19
+   ],
+   "line": 36
+  },
+  {
+   "text": "2027",
+   "box": [
+    439,
+    517,
+    40,
+    8
+   ],
+   "line": 37
+  },
+  {
+   "text": "TEAM",
+   "box": [
+    484,
+    517,
+    42,
+    8
+   ],
+   "line": 37
+  },
+  {
+   "text": "OAP",
+   "box": [
+    532,
+    517,
+    30,
+    8
+   ],
+   "line": 37
+  },
+  {
+   "text": "MINDSET:",
+   "box": [
+    756,
+    418,
+    50,
+    14
+   ],
+   "line": 38
+  },
+  {
+   "text": "Looking",
+   "box": [
+    815,
+    421,
+    54,
+    14
+   ],
+   "line": 38
+  },
+  {
+   "text": "for",
+   "box": [
+    875,
+    421,
+    20,
+    11
+   ],
+   "line": 38
+  },
+  {
+   "text": "the",
+   "box": [
+    899,
+    421,
+    22,
+    11
+   ],
+   "line": 38
+  },
+  {
+   "text": "next",
+   "box": [
+    926,
+    422,
+    30,
+    10
+   ],
+   "line": 38
+  },
+  {
+   "text": "opportunity.",
+   "box": [
+    960,
+    421,
+    86,
+    14
+   ],
+   "line": 38
+  },
+  {
+   "text": "i-",
+   "box": [
+    84,
+    514,
+    25,
+    32
+   ],
+   "line": 39
+  },
+  {
+   "text": "u",
+   "box": [
+    148,
+    599,
+    8,
+    10
+   ],
+   "line": 40
+  },
+  {
+   "text": "unm",
+   "box": [
+    161,
+    599,
+    42,
+    10
+   ],
+   "line": 40
+  },
+  {
+   "text": "News",
+   "box": [
+    55,
+    643,
+    63,
+    16
+   ],
+   "line": 41
+  },
+  {
+   "text": "Center",
+   "box": [
+    127,
+    643,
+    71,
+    17
+   ],
+   "line": 41
+  },
+  {
+   "text": "PLAYERCARD",
+   "box": [
+    65,
+    693,
+    55,
+    11
+   ],
+   "line": 42
+  },
+  {
+   "text": "DEAD",
+   "box": [
+    554,
+    544,
+    20,
+    11
+   ],
+   "line": 43
+  },
+  {
+   "text": "0S21.2M",
+   "box": [
+    667,
+    561,
+    61,
+    19
+   ],
+   "line": 44
+  },
+  {
+   "text": "CAP",
+   "box": [
+    782,
+    544,
+    16,
+    11
+   ],
+   "line": 45
+  },
+  {
+   "text": "SPACE",
+   "box": [
+    801,
+    544,
+    25,
+    11
+   ],
+   "line": 45
+  },
+  {
+   "text": "\u2022",
+   "box": [
+    781,
+    565,
+    9,
+    9
+   ],
+   "line": 46
+  },
+  {
+   "text": "$85.9M",
+   "box": [
+    797,
+    561,
+    47,
+    19
+   ],
+   "line": 46
+  },
+  {
+   "text": "HOLO",
+   "box": [
+    915,
+    544,
+    22,
+    11
+   ],
+   "line": 47
+  },
+  {
+   "text": "PLAYER",
+   "box": [
+    1011,
+    544,
+    30,
+    11
+   ],
+   "line": 48
+  },
+  {
+   "text": "CAP",
+   "box": [
+    1044,
+    544,
+    16,
+    11
+   ],
+   "line": 48
+  },
+  {
+   "text": "HIT",
+   "box": [
+    1063,
+    544,
+    13,
+    11
+   ],
+   "line": 48
+  },
+  {
+   "text": "\u2022",
+   "box": [
+    1010,
+    565,
+    9,
+    9
+   ],
+   "line": 49
+  },
+  {
+   "text": "$84.8M",
+   "box": [
+    1025,
+    561,
+    48,
+    19
+   ],
+   "line": 49
+  },
+  {
+   "text": "TOUL",
+   "box": [
+    1143,
+    543,
+    28,
+    11
+   ],
+   "line": 50
+  },
+  {
+   "text": "CAP",
+   "box": [
+    1174,
+    543,
+    16,
+    11
+   ],
+   "line": 50
+  },
+  {
+   "text": "\"10M",
+   "box": [
+    1146,
+    561,
+    42,
+    19
+   ],
+   "line": 51
+  },
+  {
+   "text": "Browns",
+   "box": [
+    475,
+    649,
+    45,
+    10
+   ],
+   "line": 52
+  },
+  {
+   "text": "emphasize",
+   "box": [
+    524,
+    649,
+    64,
+    12
+   ],
+   "line": 52
+  },
+  {
+   "text": "the",
+   "box": [
+    592,
+    649,
+    19,
+    10
+   ],
+   "line": 52
+  },
+  {
+   "text": "trenches",
+   "box": [
+    615,
+    649,
+    54,
+    10
+   ],
+   "line": 52
+  },
+  {
+   "text": "with",
+   "box": [
+    672,
+    649,
+    25,
+    10
+   ],
+   "line": 52
+  },
+  {
+   "text": "the",
+   "box": [
+    702,
+    649,
+    19,
+    10
+   ],
+   "line": 52
+  },
+  {
+   "text": "extension",
+   "box": [
+    725,
+    649,
+    57,
+    10
+   ],
+   "line": 52
+  },
+  {
+   "text": "of",
+   "box": [
+    787,
+    649,
+    12,
+    10
+   ],
+   "line": 52
+  },
+  {
+   "text": "edge",
+   "box": [
+    803,
+    649,
+    30,
+    12
+   ],
+   "line": 52
+  },
+  {
+   "text": "rusher",
+   "box": [
+    837,
+    649,
+    38,
+    10
+   ],
+   "line": 52
+  },
+  {
+   "text": "Jared",
+   "box": [
+    880,
+    649,
+    34,
+    10
+   ],
+   "line": 52
+  },
+  {
+   "text": "Verse",
+   "box": [
+    918,
+    649,
+    36,
+    10
+   ],
+   "line": 52
+  },
+  {
+   "text": "FREE",
+   "box": [
+    1046,
+    636,
+    30,
+    18
+   ],
+   "line": 53
+  },
+  {
+   "text": "REMAINING",
+   "box": [
+    1220,
+    659,
+    46,
+    10
+   ],
+   "line": 54
+  },
+  {
+   "text": "PROFILEUUVAILABIE",
+   "box": [
+    1028,
+    694,
+    102,
+    11
+   ],
+   "line": 55
+  }
+ ],
+ "hash": "fc7810c4e4c0f9e1",
+ "loaded_franchise": "TUNE-P5LOOP3",
+ "t": 1796091801.146,
+ "timing_ms": {
+  "capture": 39.3,
+  "ocr": 88.4,
+  "save": 65.8,
+  "classify": 1.1
+ },
+ "transport": "daemon"
+}

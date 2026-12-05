@@ -1308,13 +1308,15 @@ class Pilot:
                 read = self.highlight_reader(frame, labels, spec)
             else:
                 read = border_highlight(frame, labels, reach=spec.get("border_reach", 0.06),
-                                        aliases=spec.get("aliases"))
+                                        aliases=spec.get("aliases"),
+                                        fuzzy=bool(spec.get("fuzzy_options")))
         elif mode == "border":
             if self.highlight_reader:
                 read = self.highlight_reader(frame, labels, spec)
             else:
                 read = border_highlight(frame, labels, reach=spec.get("border_reach", 0.06),
-                                        aliases=spec.get("aliases"))
+                                        aliases=spec.get("aliases"),
+                                        fuzzy=bool(spec.get("fuzzy_options")))
                 if read is None and spec.get("rail"):
                     # A rail whose card wraps its label onto two OCR lines has no single box for the
                     # border read; its outline is still readable as geometry (`rail_selected`). The

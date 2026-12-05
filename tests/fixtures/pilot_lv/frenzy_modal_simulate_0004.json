@@ -1,0 +1,843 @@
+{
+ "step": 4,
+ "screen": "LIVE_EVENT_FRENZY_MODAL",
+ "png": "frenzy_modal_simulate_0004.png",
+ "lines": [
+  "z",
+  "LIVEEVENT",
+  "LCTRL",
+  "GAMEDAY",
+  "WEEKLY",
+  "MANAGE ROSTER",
+  "COACH CENTRAL LEAGUE",
+  "OVERVIEW PLAYERDNA",
+  "OPTIONS",
+  "RATINGS",
+  "P.NACUA",
+  "980VR WR",
+  "G.PICKENS",
+  "89 OVR WR",
+  "C.OLAVE",
+  "81 OVR WR",
+  "ALL PLAYERS",
+  "SLOT",
+  "SLOT",
+  "DEEP THREAT",
+  "Ii0J ii\u00c5ACUA",
+  "60",
+  "DESIRED YEARS",
+  "5",
+  "DESIRED SIGNING BONUS",
+  "$80.1M",
+  "SUPERSTAR X-FACTOR",
+  "DESIRED",
+  "$86.8M",
+  "SEASON HEALTH",
+  "AGE: 26",
+  "MORALE",
+  "6 [C] D. CANALES",
+  "INTEREST",
+  "HEALTH",
+  "1000/0",
+  "PATIENCE",
+  "ADVANCE FREE AGENT FRENZY",
+  "Currently on hour 1. Advance to hour 2?",
+  "ADVANCE HOUR",
+  "SIMULATE TO END OF FRENZY",
+  "CANCEL",
+  "SELECT"
+ ],
+ "words": [
+  {
+   "text": "z",
+   "box": [
+    80,
+    28,
+    12,
+    16
+   ],
+   "line": 0
+  },
+  {
+   "text": "LIVEEVENT",
+   "box": [
+    127,
+    26,
+    95,
+    20
+   ],
+   "line": 1
+  },
+  {
+   "text": "LCTRL",
+   "box": [
+    106,
+    120,
+    26,
+    9
+   ],
+   "line": 2
+  },
+  {
+   "text": "GAMEDAY",
+   "box": [
+    255,
+    25,
+    76,
+    21
+   ],
+   "line": 3
+  },
+  {
+   "text": "WEEKLY",
+   "box": [
+    370,
+    25,
+    60,
+    21
+   ],
+   "line": 4
+  },
+  {
+   "text": "MANAGE",
+   "box": [
+    508,
+    25,
+    66,
+    21
+   ],
+   "line": 5
+  },
+  {
+   "text": "ROSTER",
+   "box": [
+    579,
+    25,
+    60,
+    21
+   ],
+   "line": 5
+  },
+  {
+   "text": "COACH",
+   "box": [
+    683,
+    25,
+    52,
+    21
+   ],
+   "line": 6
+  },
+  {
+   "text": "CENTRAL",
+   "box": [
+    740,
+    25,
+    69,
+    21
+   ],
+   "line": 6
+  },
+  {
+   "text": "LEAGUE",
+   "box": [
+    850,
+    25,
+    57,
+    21
+   ],
+   "line": 6
+  },
+  {
+   "text": "OVERVIEW",
+   "box": [
+    702,
+    114,
+    90,
+    20
+   ],
+   "line": 7
+  },
+  {
+   "text": "PLAYERDNA",
+   "box": [
+    825,
+    113,
+    92,
+    21
+   ],
+   "line": 7
+  },
+  {
+   "text": "OPTIONS",
+   "box": [
+    946,
+    25,
+    67,
+    21
+   ],
+   "line": 8
+  },
+  {
+   "text": "RATINGS",
+   "box": [
+    958,
+    113,
+    67,
+    21
+   ],
+   "line": 9
+  },
+  {
+   "text": "P.NACUA",
+   "box": [
+    220,
+    216,
+    84,
+    26
+   ],
+   "line": 10
+  },
+  {
+   "text": "980VR",
+   "box": [
+    220,
+    257,
+    45,
+    16
+   ],
+   "line": 11
+  },
+  {
+   "text": "WR",
+   "box": [
+    292,
+    257,
+    22,
+    16
+   ],
+   "line": 11
+  },
+  {
+   "text": "G.PICKENS",
+   "box": [
+    220,
+    353,
+    102,
+    26
+   ],
+   "line": 12
+  },
+  {
+   "text": "89",
+   "box": [
+    220,
+    394,
+    15,
+    16
+   ],
+   "line": 13
+  },
+  {
+   "text": "OVR",
+   "box": [
+    240,
+    394,
+    25,
+    16
+   ],
+   "line": 13
+  },
+  {
+   "text": "WR",
+   "box": [
+    292,
+    394,
+    22,
+    16
+   ],
+   "line": 13
+  },
+  {
+   "text": "C.OLAVE",
+   "box": [
+    220,
+    490,
+    81,
+    26
+   ],
+   "line": 14
+  },
+  {
+   "text": "81",
+   "box": [
+    220,
+    531,
+    14,
+    16
+   ],
+   "line": 15
+  },
+  {
+   "text": "OVR",
+   "box": [
+    239,
+    531,
+    25,
+    16
+   ],
+   "line": 15
+  },
+  {
+   "text": "WR",
+   "box": [
+    291,
+    531,
+    22,
+    16
+   ],
+   "line": 15
+  },
+  {
+   "text": "ALL",
+   "box": [
+    413,
+    114,
+    26,
+    21
+   ],
+   "line": 16
+  },
+  {
+   "text": "PLAYERS",
+   "box": [
+    444,
+    114,
+    66,
+    21
+   ],
+   "line": 16
+  },
+  {
+   "text": "SLOT",
+   "box": [
+    342,
+    257,
+    31,
+    16
+   ],
+   "line": 17
+  },
+  {
+   "text": "SLOT",
+   "box": [
+    342,
+    394,
+    31,
+    16
+   ],
+   "line": 18
+  },
+  {
+   "text": "DEEP",
+   "box": [
+    341,
+    531,
+    30,
+    16
+   ],
+   "line": 19
+  },
+  {
+   "text": "THREAT",
+   "box": [
+    375,
+    531,
+    49,
+    16
+   ],
+   "line": 19
+  },
+  {
+   "text": "Ii0J",
+   "box": [
+    671,
+    195,
+    102,
+    99
+   ],
+   "line": 20
+  },
+  {
+   "text": "ii\u00c5ACUA",
+   "box": [
+    814,
+    182,
+    182,
+    91
+   ],
+   "line": 20
+  },
+  {
+   "text": "60",
+   "box": [
+    557,
+    352,
+    32,
+    19
+   ],
+   "line": 21
+  },
+  {
+   "text": "DESIRED",
+   "box": [
+    658,
+    420,
+    51,
+    16
+   ],
+   "line": 22
+  },
+  {
+   "text": "YEARS",
+   "box": [
+    713,
+    420,
+    40,
+    16
+   ],
+   "line": 22
+  },
+  {
+   "text": "5",
+   "box": [
+    658,
+    446,
+    10,
+    26
+   ],
+   "line": 23
+  },
+  {
+   "text": "DESIRED",
+   "box": [
+    658,
+    493,
+    51,
+    16
+   ],
+   "line": 24
+  },
+  {
+   "text": "SIGNING",
+   "box": [
+    714,
+    493,
+    50,
+    16
+   ],
+   "line": 24
+  },
+  {
+   "text": "BONUS",
+   "box": [
+    769,
+    493,
+    43,
+    16
+   ],
+   "line": 24
+  },
+  {
+   "text": "$80.1M",
+   "box": [
+    658,
+    518,
+    68,
+    28
+   ],
+   "line": 25
+  },
+  {
+   "text": "SUPERSTAR",
+   "box": [
+    858,
+    290,
+    89,
+    21
+   ],
+   "line": 26
+  },
+  {
+   "text": "X-FACTOR",
+   "box": [
+    951,
+    290,
+    79,
+    21
+   ],
+   "line": 26
+  },
+  {
+   "text": "DESIRED",
+   "box": [
+    838,
+    420,
+    51,
+    16
+   ],
+   "line": 27
+  },
+  {
+   "text": "$86.8M",
+   "box": [
+    838,
+    445,
+    73,
+    28
+   ],
+   "line": 28
+  },
+  {
+   "text": "SEASON",
+   "box": [
+    1068,
+    113,
+    60,
+    21
+   ],
+   "line": 29
+  },
+  {
+   "text": "HEALTH",
+   "box": [
+    1133,
+    113,
+    57,
+    21
+   ],
+   "line": 29
+  },
+  {
+   "text": "AGE:",
+   "box": [
+    1129,
+    290,
+    34,
+    21
+   ],
+   "line": 30
+  },
+  {
+   "text": "26",
+   "box": [
+    1169,
+    290,
+    19,
+    21
+   ],
+   "line": 30
+  },
+  {
+   "text": "MORALE",
+   "box": [
+    1180,
+    483,
+    47,
+    15
+   ],
+   "line": 31
+  },
+  {
+   "text": "6",
+   "box": [
+    1579,
+    28,
+    18,
+    16
+   ],
+   "line": 32
+  },
+  {
+   "text": "[C]",
+   "box": [
+    1615,
+    25,
+    18,
+    20
+   ],
+   "line": 32
+  },
+  {
+   "text": "D.",
+   "box": [
+    1643,
+    28,
+    13,
+    16
+   ],
+   "line": 32
+  },
+  {
+   "text": "CANALES",
+   "box": [
+    1660,
+    28,
+    62,
+    16
+   ],
+   "line": 32
+  },
+  {
+   "text": "INTEREST",
+   "box": [
+    1568,
+    483,
+    54,
+    15
+   ],
+   "line": 33
+  },
+  {
+   "text": "HEALTH",
+   "box": [
+    1378,
+    483,
+    42,
+    15
+   ],
+   "line": 34
+  },
+  {
+   "text": "1000/0",
+   "box": [
+    1373,
+    505,
+    51,
+    26
+   ],
+   "line": 35
+  },
+  {
+   "text": "PATIENCE",
+   "box": [
+    1764,
+    483,
+    54,
+    15
+   ],
+   "line": 36
+  },
+  {
+   "text": "ADVANCE",
+   "box": [
+    712,
+    645,
+    157,
+    41
+   ],
+   "line": 37
+  },
+  {
+   "text": "FREE",
+   "box": [
+    878,
+    646,
+    77,
+    39
+   ],
+   "line": 37
+  },
+  {
+   "text": "AGENT",
+   "box": [
+    962,
+    645,
+    110,
+    41
+   ],
+   "line": 37
+  },
+  {
+   "text": "FRENZY",
+   "box": [
+    1081,
+    646,
+    125,
+    39
+   ],
+   "line": 37
+  },
+  {
+   "text": "Currently",
+   "box": [
+    754,
+    715,
+    97,
+    21
+   ],
+   "line": 38
+  },
+  {
+   "text": "on",
+   "box": [
+    858,
+    720,
+    24,
+    12
+   ],
+   "line": 38
+  },
+  {
+   "text": "hour",
+   "box": [
+    890,
+    715,
+    47,
+    17
+   ],
+   "line": 38
+  },
+  {
+   "text": "1.",
+   "box": [
+    943,
+    716,
+    12,
+    16
+   ],
+   "line": 38
+  },
+  {
+   "text": "Advance",
+   "box": [
+    962,
+    715,
+    92,
+    17
+   ],
+   "line": 38
+  },
+  {
+   "text": "to",
+   "box": [
+    1060,
+    716,
+    21,
+    16
+   ],
+   "line": 38
+  },
+  {
+   "text": "hour",
+   "box": [
+    1089,
+    715,
+    46,
+    17
+   ],
+   "line": 38
+  },
+  {
+   "text": "2?",
+   "box": [
+    1142,
+    716,
+    24,
+    16
+   ],
+   "line": 38
+  },
+  {
+   "text": "ADVANCE",
+   "box": [
+    866,
+    801,
+    73,
+    21
+   ],
+   "line": 39
+  },
+  {
+   "text": "HOUR",
+   "box": [
+    1011,
+    801,
+    42,
+    21
+   ],
+   "line": 39
+  },
+  {
+   "text": "SIMULATE",
+   "box": [
+    836,
+    858,
+    88,
+    20
+   ],
+   "line": 40
+  },
+  {
+   "text": "TO",
+   "box": [
+    928,
+    858,
+    22,
+    20
+   ],
+   "line": 40
+  },
+  {
+   "text": "END",
+   "box": [
+    955,
+    858,
+    34,
+    20
+   ],
+   "line": 40
+  },
+  {
+   "text": "OF",
+   "box": [
+    994,
+    858,
+    22,
+    20
+   ],
+   "line": 40
+  },
+  {
+   "text": "FRENZY",
+   "box": [
+    1020,
+    858,
+    65,
+    20
+   ],
+   "line": 40
+  },
+  {
+   "text": "CANCEL",
+   "box": [
+    931,
+    913,
+    59,
+    21
+   ],
+   "line": 41
+  },
+  {
+   "text": "SELECT",
+   "box": [
+    95,
+    1043,
+    45,
+    16
+   ],
+   "line": 42
+  }
+ ],
+ "loaded_franchise": "TUNE-P2C"
+}

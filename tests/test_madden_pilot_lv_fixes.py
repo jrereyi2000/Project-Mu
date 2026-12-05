@@ -46,7 +46,7 @@ import pytest
 from tools.madden_pilot import header_band, jobs
 from tools.madden_pilot.__main__ import ScriptedMadden
 from tools.madden_pilot.navigate import Forbidden, Pilot
-from tools.madden_pilot.screens import UNKNOWN, Frame, classify, load_catalog
+from tools.madden_pilot.screens import UNKNOWN, Frame, border_highlight, classify, load_catalog
 
 CAT = load_catalog()
 FIXTURES = Path(__file__).with_name("fixtures") / "pilot_lv"
@@ -435,3 +435,52 @@ def test_a_logo_only_title_frame_gets_no_space_and_stops_truthfully(tmp_path, no
     assert out["status"] == "stopped" and out["kind"] == Forbidden.kind, out
     assert "does not carry its own prompt" in out["reason"], out
     assert "space" not in fake.keys
+
+
+# ------------------------------------------------ M-3661 / M-3662 / M-3658 A-F1
+def test_frenzy_modal_garbled_advance_to_next_hour_reads_selected():
+    """Real P5SH3 stop_01-4/0020: `ADVANCE TO NEXT HOIn` resolves to `ADVANCE TO NEXT HOUR`."""
+    frame = fixture_frame("p5sh3_stop01_4_0020_modal")
+    assert classify(frame, CAT) == "LIVE_EVENT_FRENZY_MODAL"
+    spec = CAT["screens"]["LIVE_EVENT_FRENZY_MODAL"]
+    hl = border_highlight(frame, spec["options"], aliases=spec.get("aliases"),
+                          fuzzy=bool(spec.get("fuzzy_options")))
+    assert hl == "ADVANCE TO NEXT HOUR", hl
+
+
+def test_frenzy_modal_simulate_selected_still_reads_simulate():
+    """Real modal frame with SIMULATE selected still reads SIMULATE."""
+    frame = fixture_frame("frenzy_modal_simulate_0004")
+    assert classify(frame, CAT) == "LIVE_EVENT_FRENZY_MODAL"
+    spec = CAT["screens"]["LIVE_EVENT_FRENZY_MODAL"]
+    hl = border_highlight(frame, spec["options"], aliases=spec.get("aliases"),
+                          fuzzy=bool(spec.get("fuzzy_options")))
+    assert hl == "SIMULATE", hl
+
+
+@pytest.mark.parametrize("garbled", ["S", "NEXT"])
+def test_frenzy_modal_ambiguous_reads_stay_unreadable(garbled):
+    """Short or ambiguous OCR text on the selected row must stay unreadable (None)."""
+    doc = json.loads((FIXTURES / "p5sh3_stop01_4_0020_modal.json").read_text())
+    png = str(FIXTURES / doc["png"])
+    # Replace the selected ADVANCE TO NEXT HOIn line with the ambiguous token at the same box.
+    words = [w for w in doc["words"] if w.get("line") != 31]
+    sel_boxes = [w["box"] for w in doc["words"] if w.get("line") == 31]
+    x0 = min(b[0] for b in sel_boxes)
+    y0 = min(b[1] for b in sel_boxes)
+    x1 = max(b[0] + b[2] for b in sel_boxes)
+    y1 = max(b[1] + b[3] for b in sel_boxes)
+    words.append({"text": garbled, "box": [x0, y0, x1 - x0, y1 - y0], "line": 31})
+    lines = [garbled if ln == "ADVANCE TO NEXT HOIn" else ln for ln in doc["lines"]]
+    frame = Frame(png, words, lines, doc.get("size") or [1920, 1080])
+    spec = CAT["screens"]["LIVE_EVENT_FRENZY_MODAL"]
+    hl = border_highlight(frame, spec["options"], aliases=spec.get("aliases"),
+                          fuzzy=bool(spec.get("fuzzy_options")))
+    assert hl is None, (garbled, hl)
+
+
+def test_ended_live_event_without_zero_hrs_reads_hub_weekly_not_frenzy():
+    """M-3658 A-F1: 212320_quit/0002 (ended LIVE EVENT with unread 0 HRS) reads HUB_WEEKLY."""
+    frame = fixture_frame("212320_quit_0002_hub_weekly")
+    assert classify(frame, CAT) == "HUB_WEEKLY"
+    assert CAT["screens"]["LIVE_EVENT_FRENZY"]["any"] == ["NEGOTIATE CONTRACT", "NEGO*"]

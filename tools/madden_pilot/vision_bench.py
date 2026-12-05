@@ -130,7 +130,9 @@ def build_labels(pilot_root: str | Path | None = None,
                 pass
             try:
                 selected = border_highlight(Frame(str(png), words, lines), options,
-                                            reach=spec.get("border_reach", 0.06))
+                                            reach=spec.get("border_reach", 0.06),
+                                            aliases=spec.get("aliases"),
+                                            fuzzy=bool(spec.get("fuzzy_options")))
             except (OSError, ValueError):
                 selected = None
         labels.append({"png": str(png), "source": "catalog", "screen": screen,

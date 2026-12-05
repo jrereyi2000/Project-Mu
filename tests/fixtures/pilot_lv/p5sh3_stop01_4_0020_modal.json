@@ -1,0 +1,593 @@
+{
+ "step": 20,
+ "screen": "LIVE_EVENT_FRENZY_MODAL",
+ "png": "p5sh3_stop01_4_0020_modal.png",
+ "lines": [
+  "IIVEEVENT",
+  "P.NACUA",
+  "O.GOEDERT",
+  "RRICE",
+  "O",
+  "*LECT",
+  "WEEKLY",
+  "MBUGEROSTER",
+  "COACH CENTREL",
+  "LEAGUE",
+  "OVERVIEW",
+  "OPTIONS",
+  "TINGS",
+  "110]",
+  "OESIREO YEARS",
+  "6",
+  "O\u20acSIR[D SIGNING BOWS",
+  "96.6M",
+  "SUPERSTAR X-FACTOR",
+  "DESIRED",
+  "S35.4M",
+  "AGE 26",
+  "MOULE",
+  "500/0",
+  "2161B",
+  "100%",
+  "S [C] D.CAULES",
+  "INTEREST",
+  "PATIENCE",
+  "ADVANCE FRENZY",
+  "Currently on hour 1. Advance to hour 2?",
+  "ADVANCE TO NEXT HOIn",
+  "SIMULATE TOENOOFFRENZY",
+  "CANCEL"
+ ],
+ "words": [
+  {
+   "text": "IIVEEVENT",
+   "box": [
+    86,
+    17,
+    63,
+    14
+   ],
+   "line": 0
+  },
+  {
+   "text": "P.NACUA",
+   "box": [
+    148,
+    144,
+    56,
+    17
+   ],
+   "line": 1
+  },
+  {
+   "text": "O.GOEDERT",
+   "box": [
+    148,
+    235,
+    72,
+    17
+   ],
+   "line": 2
+  },
+  {
+   "text": "RRICE",
+   "box": [
+    148,
+    326,
+    40,
+    17
+   ],
+   "line": 3
+  },
+  {
+   "text": "O",
+   "box": [
+    76,
+    448,
+    13,
+    11
+   ],
+   "line": 4
+  },
+  {
+   "text": "*LECT",
+   "box": [
+    65,
+    693,
+    30,
+    11
+   ],
+   "line": 5
+  },
+  {
+   "text": "WEEKLY",
+   "box": [
+    248,
+    17,
+    39,
+    14
+   ],
+   "line": 6
+  },
+  {
+   "text": "MBUGEROSTER",
+   "box": [
+    340,
+    17,
+    86,
+    14
+   ],
+   "line": 7
+  },
+  {
+   "text": "COACH",
+   "box": [
+    456,
+    17,
+    34,
+    13
+   ],
+   "line": 8
+  },
+  {
+   "text": "CENTREL",
+   "box": [
+    494,
+    17,
+    46,
+    14
+   ],
+   "line": 8
+  },
+  {
+   "text": "LEAGUE",
+   "box": [
+    567,
+    17,
+    38,
+    14
+   ],
+   "line": 9
+  },
+  {
+   "text": "OVERVIEW",
+   "box": [
+    469,
+    76,
+    59,
+    13
+   ],
+   "line": 10
+  },
+  {
+   "text": "OPTIONS",
+   "box": [
+    631,
+    17,
+    44,
+    13
+   ],
+   "line": 11
+  },
+  {
+   "text": "TINGS",
+   "box": [
+    653,
+    75,
+    30,
+    14
+   ],
+   "line": 12
+  },
+  {
+   "text": "110]",
+   "box": [
+    448,
+    130,
+    67,
+    66
+   ],
+   "line": 13
+  },
+  {
+   "text": "OESIREO",
+   "box": [
+    439,
+    279,
+    34,
+    11
+   ],
+   "line": 14
+  },
+  {
+   "text": "YEARS",
+   "box": [
+    476,
+    279,
+    26,
+    11
+   ],
+   "line": 14
+  },
+  {
+   "text": "6",
+   "box": [
+    439,
+    297,
+    8,
+    17
+   ],
+   "line": 15
+  },
+  {
+   "text": "O\u20acSIR[D",
+   "box": [
+    439,
+    328,
+    34,
+    10
+   ],
+   "line": 16
+  },
+  {
+   "text": "SIGNING",
+   "box": [
+    477,
+    328,
+    33,
+    10
+   ],
+   "line": 16
+  },
+  {
+   "text": "BOWS",
+   "box": [
+    513,
+    328,
+    29,
+    10
+   ],
+   "line": 16
+  },
+  {
+   "text": "96.6M",
+   "box": [
+    439,
+    344,
+    49,
+    19
+   ],
+   "line": 17
+  },
+  {
+   "text": "SUPERSTAR",
+   "box": [
+    572,
+    193,
+    59,
+    14
+   ],
+   "line": 18
+  },
+  {
+   "text": "X-FACTOR",
+   "box": [
+    634,
+    193,
+    52,
+    14
+   ],
+   "line": 18
+  },
+  {
+   "text": "DESIRED",
+   "box": [
+    559,
+    279,
+    34,
+    11
+   ],
+   "line": 19
+  },
+  {
+   "text": "S35.4M",
+   "box": [
+    559,
+    296,
+    47,
+    18
+   ],
+   "line": 20
+  },
+  {
+   "text": "AGE",
+   "box": [
+    753,
+    193,
+    19,
+    14
+   ],
+   "line": 21
+  },
+  {
+   "text": "26",
+   "box": [
+    779,
+    193,
+    13,
+    14
+   ],
+   "line": 21
+  },
+  {
+   "text": "MOULE",
+   "box": [
+    786,
+    321,
+    31,
+    10
+   ],
+   "line": 22
+  },
+  {
+   "text": "500/0",
+   "box": [
+    787,
+    336,
+    28,
+    17
+   ],
+   "line": 23
+  },
+  {
+   "text": "2161B",
+   "box": [
+    904,
+    193,
+    29,
+    14
+   ],
+   "line": 24
+  },
+  {
+   "text": "100%",
+   "box": [
+    915,
+    336,
+    33,
+    17
+   ],
+   "line": 25
+  },
+  {
+   "text": "S",
+   "box": [
+    1051,
+    19,
+    12,
+    10
+   ],
+   "line": 26
+  },
+  {
+   "text": "[C]",
+   "box": [
+    1075,
+    17,
+    12,
+    13
+   ],
+   "line": 26
+  },
+  {
+   "text": "D.CAULES",
+   "box": [
+    1094,
+    19,
+    52,
+    10
+   ],
+   "line": 26
+  },
+  {
+   "text": "INTEREST",
+   "box": [
+    1044,
+    321,
+    36,
+    10
+   ],
+   "line": 27
+  },
+  {
+   "text": "PATIENCE",
+   "box": [
+    1174,
+    321,
+    36,
+    10
+   ],
+   "line": 28
+  },
+  {
+   "text": "ADVANCE",
+   "box": [
+    475,
+    429,
+    105,
+    27
+   ],
+   "line": 29
+  },
+  {
+   "text": "FRENZY",
+   "box": [
+    720,
+    429,
+    84,
+    26
+   ],
+   "line": 29
+  },
+  {
+   "text": "Currently",
+   "box": [
+    503,
+    475,
+    65,
+    15
+   ],
+   "line": 30
+  },
+  {
+   "text": "on",
+   "box": [
+    572,
+    478,
+    16,
+    9
+   ],
+   "line": 30
+  },
+  {
+   "text": "hour",
+   "box": [
+    594,
+    475,
+    30,
+    12
+   ],
+   "line": 30
+  },
+  {
+   "text": "1.",
+   "box": [
+    629,
+    476,
+    7,
+    11
+   ],
+   "line": 30
+  },
+  {
+   "text": "Advance",
+   "box": [
+    641,
+    475,
+    61,
+    12
+   ],
+   "line": 30
+  },
+  {
+   "text": "to",
+   "box": [
+    707,
+    476,
+    13,
+    11
+   ],
+   "line": 30
+  },
+  {
+   "text": "hour",
+   "box": [
+    725,
+    475,
+    31,
+    12
+   ],
+   "line": 30
+  },
+  {
+   "text": "2?",
+   "box": [
+    761,
+    476,
+    16,
+    11
+   ],
+   "line": 30
+  },
+  {
+   "text": "ADVANCE",
+   "box": [
+    571,
+    533,
+    54,
+    13
+   ],
+   "line": 31
+  },
+  {
+   "text": "TO",
+   "box": [
+    627,
+    533,
+    15,
+    13
+   ],
+   "line": 31
+  },
+  {
+   "text": "NEXT",
+   "box": [
+    645,
+    533,
+    30,
+    13
+   ],
+   "line": 31
+  },
+  {
+   "text": "HOIn",
+   "box": [
+    678,
+    533,
+    31,
+    13
+   ],
+   "line": 31
+  },
+  {
+   "text": "SIMULATE",
+   "box": [
+    566,
+    570,
+    53,
+    14
+   ],
+   "line": 32
+  },
+  {
+   "text": "TOENOOFFRENZY",
+   "box": [
+    621,
+    570,
+    93,
+    14
+   ],
+   "line": 32
+  },
+  {
+   "text": "CANCEL",
+   "box": [
+    621,
+    607,
+    39,
+    14
+   ],
+   "line": 33
+  }
+ ],
+ "hash": "fcf8d0e4981c3c00",
+ "loaded_franchise": "TUNE-P5SH3",
+ "t": 1796434689.595,
+ "timing_ms": {
+  "capture": 31.9,
+  "ocr": 113.2,
+  "save": 93.2,
+  "classify": 1.1
+ },
+ "transport": "daemon"
+}

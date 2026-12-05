@@ -1637,6 +1637,7 @@
       "default": "ADVANCE TO NEXT HOUR",
       "nav": "vertical",
       "highlight": "border",
+      "fuzzy_options": true,
       "unreadable_selection": "stop",
       "confirm_ok": [
         "SIMULATE",
@@ -1693,12 +1694,7 @@
       ],
       "any": [
         "NEGOTIATE CONTRACT",
-        "ALL PLAYERS",
-        "RATINGS",
-        "PLAYERDNA",
-        "DESIRED APY",
-        "INTEREST",
-        "PATIENCE"
+        "NEGO*"
       ],
       "none": [],
       "highlight": null,
