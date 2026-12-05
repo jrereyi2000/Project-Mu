@@ -1059,6 +1059,118 @@ class LoadTinySnapshotTest(unittest.TestCase):
             WHERE s.season = %s AND p.madden_pgid = 900013""", TEST_SEASON)
         self.assertEqual(row[1], f"Ashton Mitchell ({row[0]})")
 
+    def test_season_stats_s1_null_holder_s2a_traded_first_s3_pos_move(self):
+        """M-3739 F1/F2: (S1) legacy NULL-player_id row counts as occupied; (S2a) traded player listed first
+        updates cleanly; (S3) holder moving WR->TE on same team while twin stays at WR updates cleanly."""
+        def make_player(pgid, first, last, pos, team_idx, catches):
+            return {"pgid": pgid, "row": pgid, "first_name": first, "last_name": last, "position": pos,
+                    "archetype": "WR_Slot" if pos == "WR" else "TE_VerticalThreat", "status": "Signed",
+                    "team_index": team_idx, "age": 24, "years_pro": 2, "jersey": 10 + (pgid % 80),
+                    "height_in": 73, "weight_lbs": 210, "dev_trait": "Star", "overall": 78,
+                    "ratings": {"Speed": 90}, "game_stats": [],
+                    "season_stats": [{"kind": "offense",
+                                      "stats": {"SEAS_YEAR": 1, "RECEIVECATCHES": catches, "RECEIVEYARDS": catches * 10}}],
+                    "contract": None, "injury": {"status": "Uninjured", "injured_reserve": False}}
+
+        # S1: legacy NULL-player_id row holds ('A. Mitchell', team 0, 'WR')
+        self.cur.execute("SELECT id FROM teams WHERE abbreviation = 'CHI'")
+        chi_id = self.cur.fetchone()[0]
+        self.cur.execute(
+            "INSERT INTO season_stats (season, player_id, player_name, team_id, position, receptions) "
+            "VALUES (%s, NULL, 'A. Mitchell', %s, 'WR', 9)",
+            (TEST_SEASON, chi_id),
+        )
+        snap = tiny_snapshot()
+        snap["players"].append(make_player(900020, "Adonai", "Mitchell", "WR", 0, 12))
+        ls.load_snapshot(self.cur, snap, season=TEST_SEASON)
+        row = self.one("""
+            SELECT s.player_name FROM season_stats s JOIN players p ON p.id = s.player_id
+            WHERE s.season = %s AND p.madden_pgid = 900020""", TEST_SEASON)
+        self.assertEqual(row[0], "Adonai Mitchell")
+
+        # S2a: Adonai ('A. Mitchell' on CHI via fresh snapshot) & Ashton ('Ashton Mitchell' on CHI) ->
+        # Ashton traded CHI->ARI and listed FIRST in snapshot.
+        self.cur.execute("DELETE FROM season_stats WHERE season = %s AND player_id IS NULL", (TEST_SEASON,))
+        snap2 = tiny_snapshot()
+        snap2["players"].extend([
+            make_player(900021, "Adonai", "Mitchell", "WR", 0, 20),
+            make_player(900022, "Ashton", "Mitchell", "WR", 0, 15),
+        ])
+        ls.load_snapshot(self.cur, snap2, season=TEST_SEASON)
+        # Trade Ashton to ARI (team_index 1) and put Ashton FIRST
+        snap2_traded = tiny_snapshot()
+        snap2_traded["players"].extend([
+            make_player(900022, "Ashton", "Mitchell", "WR", 1, 16),
+            make_player(900021, "Adonai", "Mitchell", "WR", 0, 21),
+        ])
+        ls.load_snapshot(self.cur, snap2_traded, season=TEST_SEASON)
+        self.cur.execute("""
+            SELECT p.madden_pgid, s.player_name, s.team_id
+            FROM season_stats s JOIN players p ON p.id = s.player_id
+            WHERE s.season = %s AND p.madden_pgid IN (900021, 900022)
+            ORDER BY p.madden_pgid""", (TEST_SEASON,))
+        rows_s2a = self.cur.fetchall()
+        self.assertEqual([(r[0], r[1]) for r in rows_s2a], [(900021, "A. Mitchell"), (900022, "A. Mitchell")])
+
+        # S3: both back on CHI, Adonai moves WR -> TE while Ashton (listed FIRST) takes 'A. Mitchell' at WR.
+        snap3 = tiny_snapshot()
+        snap3["players"].extend([
+            make_player(900022, "Ashton", "Mitchell", "WR", 0, 18),
+            make_player(900021, "Adonai", "Mitchell", "TE", 0, 22),
+        ])
+        ls.load_snapshot(self.cur, snap3, season=TEST_SEASON)
+        self.cur.execute("""
+            SELECT p.madden_pgid, s.player_name, s.position
+            FROM season_stats s JOIN players p ON p.id = s.player_id
+            WHERE s.season = %s AND p.madden_pgid IN (900021, 900022)
+            ORDER BY p.madden_pgid""", (TEST_SEASON,))
+        self.assertEqual(self.cur.fetchall(), [(900021, "A. Mitchell", "TE"), (900022, "A. Mitchell", "WR")])
+
+    def test_load_players_clears_reused_pgid_and_rematches_moved_player(self):
+        """Reused pgids (e.g. retired veteran's pgid given to a new Draft prospect) clear the old player's
+        madden_pgid, and a player who moved to a new pgid is re-matched by identity."""
+        snap1 = tiny_snapshot()
+        snap1["players"].extend([
+            {"pgid": 900030, "row": 900030, "first_name": "Jordan", "last_name": "Phillips", "position": "DT",
+             "archetype": "DT_RunStopper", "status": "Signed", "team_index": 0, "age": 35, "years_pro": 13,
+             "jersey": 99, "height_in": 78, "weight_lbs": 330, "dev_trait": "Normal", "overall": 72,
+             "draft_round": 2, "draft_pick": 20, "ratings": {}, "game_stats": [], "season_stats": [],
+             "contract": None, "injury": {"status": "Uninjured", "injured_reserve": False}},
+            {"pgid": 900031, "row": 900031, "first_name": "Moved", "last_name": "Veteran", "position": "QB",
+             "archetype": "QB_FieldGeneral", "status": "Signed", "team_index": 0, "age": 28, "years_pro": 5,
+             "jersey": 12, "height_in": 75, "weight_lbs": 220, "dev_trait": "Star", "overall": 82,
+             "draft_round": 1, "draft_pick": 5, "ratings": {}, "game_stats": [], "season_stats": [],
+             "contract": None, "injury": {"status": "Uninjured", "injured_reserve": False}},
+        ])
+        ls.load_snapshot(self.cur, snap1, season=TEST_SEASON)
+        pid_jp = self.one("SELECT id FROM players WHERE madden_pgid = 900030")[0]
+        pid_mv = self.one("SELECT id FROM players WHERE madden_pgid = 900031")[0]
+
+        # Snapshot 2: 900030 is now a Draft prospect, 900031 is another Draft prospect, Moved Veteran moved to 900032
+        snap2 = tiny_snapshot()
+        snap2["players"].extend([
+            {"pgid": 900030, "row": 900030, "first_name": "Carlos", "last_name": "Medrano", "position": "HB",
+             "archetype": "HB_ElusiveBack", "status": "Draft", "team_index": 32, "age": 22, "years_pro": 0,
+             "jersey": 25, "height_in": 70, "weight_lbs": 205, "dev_trait": "Normal", "overall": 70,
+             "draft_round": 3, "draft_pick": 15, "ratings": {}, "game_stats": [], "season_stats": [],
+             "contract": None, "injury": {"status": "Uninjured", "injured_reserve": False}},
+            {"pgid": 900031, "row": 900031, "first_name": "Draft", "last_name": "Rookie", "position": "CB",
+             "archetype": "CB_ManToMan", "status": "Draft", "team_index": 32, "age": 21, "years_pro": 0,
+             "jersey": 21, "height_in": 72, "weight_lbs": 190, "dev_trait": "Normal", "overall": 71,
+             "ratings": {}, "game_stats": [], "season_stats": [],
+             "contract": None, "injury": {"status": "Uninjured", "injured_reserve": False}},
+            {"pgid": 900032, "row": 900032, "first_name": "Moved", "last_name": "Veteran", "position": "QB",
+             "archetype": "QB_FieldGeneral", "status": "Signed", "team_index": 0, "age": 28, "years_pro": 5,
+             "jersey": 12, "height_in": 75, "weight_lbs": 220, "dev_trait": "Star", "overall": 82,
+             "draft_round": 1, "draft_pick": 5, "ratings": {}, "game_stats": [], "season_stats": [],
+             "contract": None, "injury": {"status": "Uninjured", "injured_reserve": False}},
+        ])
+        r2 = ls.load_snapshot(self.cur, snap2, season=TEST_SEASON)
+        self.assertGreaterEqual(r2["pgids_cleared"], 2)
+        self.assertEqual(r2["pgids_rematched"], 1)
+        self.assertIsNone(self.one("SELECT madden_pgid FROM players WHERE id = %s", pid_jp)[0])
+        self.assertEqual(self.one("SELECT madden_pgid FROM players WHERE id = %s", pid_mv)[0], 900032)
+
 
 @pytest.mark.integration
 @unittest.skipUnless(os.path.exists(SAMPLE_SAVE) and shutil.which("node")

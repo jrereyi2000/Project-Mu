@@ -42,7 +42,7 @@ import { arraySlots, decodeRef, encodeRef, fieldMeta, fieldValueError, packedRef
 
 export const FREE_AGENT_TEAM = 32;
 export const ROSTER_COUNTS = ['ActiveRosterSize', 'SalCapRosterSize', 'SalCapNextYearRosterSize'];
-const SIGNABLE = new Set(['FreeAgent', 'Draft']);
+const SIGNABLE = new Set(['FreeAgent']);
 const STATUS_FOR_LIST = { Roster: 'Signed', PracticeSquad: 'PracticeSquad' };
 const CONTRACT_TABLE = 'PlayerContract';
 // Terms a reused PlayerContract row starts from before the contract block is set over them.
@@ -385,7 +385,15 @@ export async function planSign(franchise, items = [], { freedContracts = [], act
     const hit = ctx.playerRow(pgid);
     if (hit.error) { errors.push(`sign ${hit.error}`); continue; }
     const { row, record: p } = hit;
-    if (!SIGNABLE.has(p.ContractStatus)) { errors.push(`${where}: ${p.ContractStatus} on team ${p.TeamIndex}, not a free agent or draft prospect`); continue; }
+    const allowDraft = Boolean(item?.allow_draft);
+    if (p.ContractStatus === 'Draft' && !allowDraft) {
+      errors.push(`${where}: Draft on team ${p.TeamIndex}, Draft signing requires allow_draft`);
+      continue;
+    }
+    if (p.ContractStatus !== 'FreeAgent' && p.ContractStatus !== 'Draft') {
+      errors.push(`${where}: ${p.ContractStatus} on team ${p.TeamIndex}, not a free agent or draft prospect`);
+      continue;
+    }
     const team = ctx.teamByIndex.get(item.team_index);
     if (!team) { errors.push(`${where}: no team ${item.team_index}`); continue; }
     const status = STATUS_FOR_LIST[item.list];

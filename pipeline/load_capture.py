@@ -18,7 +18,7 @@ from datetime import datetime
 import psycopg
 
 from pipeline.capture_matching import (all_caps, db_player_name, db_week, dec, full_key, match_contract_rows, match_roster,
-                                       name_case, name_key, num, one_slip, resolve_season_stat_names)
+                                       name_case, name_key, num, one_slip, park_moved_season_stats)
 
 DSN = os.environ.get("DATABASE_URL", "host=localhost dbname=madden user=postgres password=postgres")
 
@@ -809,8 +809,8 @@ def load_weekly(cur, folder, season, report, season_stats=True):
         cur.execute("SELECT id, full_name FROM players WHERE id = ANY(%s)", (ss_pids,))
         full_names = dict(cur.fetchall())
         cur.execute("SELECT player_id, player_name, team_id, position FROM season_stats WHERE season = %s", (season,))
-        ss_names = resolve_season_stat_names(
-            cur.fetchall(),
+        ss_names = park_moved_season_stats(
+            cur, season, cur.fetchall(),
             [(pid, names[pid], full_names.get(pid) or names[pid], team, pos) for pid, team, pos in ss_writes],
         )
     else:

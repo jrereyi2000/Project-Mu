@@ -73,7 +73,7 @@ import sys
 
 import psycopg
 
-from pipeline.capture_matching import db_player_name, resolve_season_stat_names
+from pipeline.capture_matching import db_player_name, park_moved_season_stats
 from pipeline.coach_link import link_staff
 from pipeline.colleges import college_name
 from pipeline.contracts import insert_contract, supersede_active, upsert_team_cap
@@ -447,25 +447,111 @@ def draft_values(p, teams):
     return p.get("draft_round"), p.get("draft_pick"), teams.get(team_index) if team_index is not None else None
 
 
+def same_player_identity(db_player, snap_p, teams=None):
+    """True when a DB `players` row and a snapshot player dict represent the same person.
+
+    Madden reuses `PresentationId` (`pgid`) after a player retires/is purged (e.g. for a new `Draft` prospect),
+    so `madden_pgid` alone is not lifetime-unique across seasons.
+    """
+    if snap_p.get("status") == "Draft":
+        return False
+    snap_full = f"{snap_p.get('first_name') or ''} {snap_p.get('last_name') or ''}".strip()
+    db_full = (db_player.get("full_name") or "").strip()
+    if db_full and snap_full:
+        if db_full.lower() != snap_full.lower():
+            return False
+    elif db_player.get("player_name") and snap_full:
+        snap_short = db_player_name(snap_p.get("first_name") or "", snap_p.get("last_name") or "").strip().lower()
+        db_short = db_player["player_name"].strip().lower()
+        if db_short != snap_short and db_short != snap_full.lower():
+            return False
+    d_round, d_pick = db_player.get("draft_round"), db_player.get("draft_pick")
+    s_round, s_pick = snap_p.get("draft_round"), snap_p.get("draft_pick")
+    if d_round is not None and s_round is not None and d_round != s_round:
+        return False
+    if d_pick is not None and s_pick is not None and d_pick != s_pick:
+        return False
+    if teams is not None and db_player.get("draft_team_id") is not None:
+        s_team_idx = snap_p.get("draft_team_index")
+        s_team = teams.get(s_team_idx) if s_team_idx is not None else None
+        if s_team is not None and db_player["draft_team_id"] != s_team:
+            return False
+    return True
+
+
 def load_players(cur, snapshot, season, teams, report):
-    cur.execute("SELECT madden_pgid, id FROM players WHERE madden_pgid IS NOT NULL")
-    by_pgid = dict(cur.fetchall())
-    ids, created, created_ids, drafted = {}, 0, {}, 0
+    cur.execute(
+        "SELECT id, player_name, full_name, madden_pgid, draft_round, draft_pick, draft_team_id "
+        "FROM players WHERE madden_pgid IS NOT NULL"
+    )
+    by_pgid = {}
+    db_by_id = {}
+    for pid, pname, full_name, pgid, d_round, d_pick, d_team in cur.fetchall():
+        info = {
+            "id": pid, "player_name": pname, "full_name": full_name,
+            "madden_pgid": pgid, "draft_round": d_round, "draft_pick": d_pick, "draft_team_id": d_team,
+        }
+        by_pgid[pgid] = info
+        db_by_id[pid] = info
+
+    # Pass 1: detect reused pgids across ALL snapshot players (including Draft/Retired) and clear stale links.
+    cleared_pgids = 0
+    cleared_rows = []
+    for p in snapshot["players"]:
+        pgid = p.get("pgid")
+        if pgid is None or pgid not in by_pgid:
+            continue
+        db_info = by_pgid[pgid]
+        if not same_player_identity(db_info, p, teams):
+            cur.execute("UPDATE players SET madden_pgid = NULL WHERE id = %s", (db_info["id"],))
+            db_info["madden_pgid"] = None
+            del by_pgid[pgid]
+            cleared_rows.append(db_info)
+            cleared_pgids += 1
+
+    # Index cleared players by (full_name_lower, draft_round, draft_pick) for unique identity re-match if moved.
+    reclaim_by_key = {}
+    ambiguous_keys = set()
+    for info in cleared_rows:
+        key = ((info["full_name"] or "").strip().lower(), info["draft_round"], info["draft_pick"])
+        if key in ambiguous_keys:
+            continue
+        if key in reclaim_by_key:
+            del reclaim_by_key[key]
+            ambiguous_keys.add(key)
+        else:
+            reclaim_by_key[key] = info
+
+    ids, created, created_ids, drafted, rematched = {}, 0, {}, 0, 0
     for p in snapshot["players"]:
         if p["status"] not in LOADED_STATUSES:
             continue
-        pid = by_pgid.get(p["pgid"])
+        db_info = by_pgid.get(p["pgid"])
+        pid = db_info["id"] if db_info is not None else None
         draft_round, draft_pick, draft_team = draft_values(p, teams)
         full = f"{p['first_name']} {p['last_name']}".strip()
         if pid is None:
-            cur.execute("INSERT INTO players (player_name, full_name, height, weight, player_number, origin, "
-                        "madden_pgid, draft_round, draft_pick, draft_team_id) "
-                        "VALUES (%s, %s, %s, %s, %s, 'SAVE', %s, %s, %s, %s) RETURNING id",
-                        (db_player_name(p["first_name"], p["last_name"]), full, height_text(p["height_in"]),
-                         p["weight_lbs"], p["jersey"], p["pgid"], draft_round, draft_pick, draft_team))
-            pid = cur.fetchone()[0]
-            created += 1
-            created_ids[pid] = p["pgid"]
+            key = (full.lower(), draft_round, draft_pick)
+            reclaim = reclaim_by_key.pop(key, None) if key not in ambiguous_keys else None
+            if reclaim is not None and same_player_identity(reclaim, p, teams):
+                pid = reclaim["id"]
+                cur.execute(
+                    "UPDATE players SET madden_pgid = %s, height = %s, weight = %s, player_number = %s, "
+                    "retired_season = NULL WHERE id = %s",
+                    (p["pgid"], height_text(p["height_in"]), p["weight_lbs"], p["jersey"], pid),
+                )
+                reclaim["madden_pgid"] = p["pgid"]
+                by_pgid[p["pgid"]] = reclaim
+                rematched += 1
+            else:
+                cur.execute("INSERT INTO players (player_name, full_name, height, weight, player_number, origin, "
+                            "madden_pgid, draft_round, draft_pick, draft_team_id) "
+                            "VALUES (%s, %s, %s, %s, %s, 'SAVE', %s, %s, %s, %s) RETURNING id",
+                            (db_player_name(p["first_name"], p["last_name"]), full, height_text(p["height_in"]),
+                             p["weight_lbs"], p["jersey"], p["pgid"], draft_round, draft_pick, draft_team))
+                pid = cur.fetchone()[0]
+                created += 1
+                created_ids[pid] = p["pgid"]
         else:
             # A roster row clears a captured retirement (SEASON_CONTINUITY_PLAN D8): he is playing again.
             cur.execute("UPDATE players SET height = %s, weight = %s, player_number = %s, retired_season = NULL "
@@ -489,6 +575,8 @@ def load_players(cur, snapshot, season, teams, report):
     report["players_created_ids"] = created_ids
     report["players_drafted"] = drafted                       # this snapshot's loaded players with a Madden draft round
     report["players_undrafted"] = len(ids) - drafted
+    report["pgids_cleared"] = cleared_pgids
+    report["pgids_rematched"] = rematched
     return ids
 
 
@@ -803,7 +891,7 @@ def load_season_lines(cur, snapshot, season, players, report):
             pending.append((table, pid, team, pos, vals))
     if ss_candidates:
         cur.execute("SELECT player_id, player_name, team_id, position FROM season_stats WHERE season = %s", (season,))
-        ss_names = resolve_season_stat_names(cur.fetchall(), ss_candidates)
+        ss_names = park_moved_season_stats(cur, season, cur.fetchall(), ss_candidates)
     else:
         ss_names = {}
     n = 0

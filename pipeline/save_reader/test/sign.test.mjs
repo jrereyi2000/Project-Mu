@@ -93,9 +93,9 @@ test('signs a free agent and a prospect to rosters (reusing released contract ro
         release: cut.map(p => p.pgid),
         sign: [
           { pgid: fa[0].pgid, team_index: NYG, list: 'Roster', contract },
-          { pgid: pros[0].pgid, team_index: DAL, list: 'Roster', contract: { Length: 1, SalaryYear0: 75 } },
+          { pgid: pros[0].pgid, team_index: DAL, list: 'Roster', contract: { Length: 1, SalaryYear0: 75 }, allow_draft: true },
           { pgid: fa[1].pgid, team_index: CHI, list: 'PracticeSquad' },
-          { pgid: pros[1].pgid, team_index: DAL, list: 'PracticeSquad' },
+          { pgid: pros[1].pgid, team_index: DAL, list: 'PracticeSquad', allow_draft: true },
         ],
       };
       const out = join(dir, 'CAREER-SIGNED');
@@ -202,3 +202,18 @@ test('a free-agent signing with no release fills an empty PlayerContract row (P1
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+test('refuses signing a Draft-status player unless allow_draft is true', { skip, timeout: 600_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'mu-sign-draft-refuse-'));
+  try {
+    const a = await readSave(savePath);
+    const pros = a.players.find(p => p.status === 'Draft');
+    const out = join(dir, 'CAREER-REFUSED');
+    await assert.rejects(
+      () => writeSave(savePath, { sign: [{ pgid: pros.pgid, team_index: 0, list: 'PracticeSquad' }] }, out),
+      /Draft signing requires allow_draft/,
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -2743,3 +2743,40 @@ def test_retry_failed_offseason_start_at_resign():
                          "FREE_AGENCY", "seed", deps=deps, wave=1, state=STATE, source_fingerprint="fp-fa")
     assert p_fa["summary"].get("retried_offseason_start") is None
     assert p_fa["progression"] is None
+
+
+def test_plan_refuses_mismatched_pgid_identity_and_non_udfa_draft_sign():
+    """M-3743: Plan drops pgids whose snapshot identity disagrees with DB player, refuses edits on them,
+    and refuses Draft-status signings outside UDFA."""
+    snap_players = [
+        player(2548, 32, status="Draft", first="Carlos", last="Medrano", pos="HB", years_pro=0),
+        player(2537, 32, status="Draft", first="Julius", last="Woodson", pos="HB", years_pro=0),
+        player(999, 32, status="FreeAgent", first="Real", last="FreeAgent", pos="WR", years_pro=3),
+    ]
+    snap = snapshot("RegularSeason", "NFLSeason", 2, 1, players=snap_players)
+    pgid_by_pid = {1972: 2548, 694: 2537, 500: 999}
+    db_identities = {
+        1972: {"player_name": "J. Phillips", "full_name": "Jordan Phillips", "draft_round": 2, "draft_pick": 20},
+        694: {"player_name": "M. Edwards Jr", "full_name": "Mario Edwards Jr", "draft_round": 2, "draft_pick": 3},
+        500: {"player_name": "R. FreeAgent", "full_name": "Real FreeAgent", "draft_round": None, "draft_pick": None},
+    }
+    plan = lo.Plan(snap, lo.REGULAR_WEEK, 2027, 1, None, "seed", {i: i + 1 for i in range(32)},
+                   pgid_by_pid, STATE, db_identities=db_identities)
+    assert plan.pgid(1972) is None
+    assert plan.pgid(694) is None
+    assert plan.pid(2548) is None
+    assert plan.pid(2537) is None
+    assert plan.pgid(500) == 999
+    assert not plan.sign_player(2548, 1, "PracticeSquad", None, lo.PRIORITY_STAGE, "ps", tag="t1")
+    assert not plan.set_fields(2537, {"SpeedRating": 70}, tag="t2")
+    assert not plan.release_player(2548, lo.PRIORITY_STAGE, "rel", tag="t3")
+    # Even a non-mismatched Draft prospect cannot be signed in REGULAR_WEEK
+    snap2 = snapshot("RegularSeason", "NFLSeason", 2, 1,
+                     players=[player(888, 32, status="Draft", first="Future", last="Rookie", pos="QB", years_pro=0)])
+    p_reg = lo.Plan(snap2, lo.REGULAR_WEEK, 2027, 1, None, "seed", {i: i + 1 for i in range(32)}, {}, STATE)
+    assert not p_reg.sign_player(888, 0, "PracticeSquad", None, lo.PRIORITY_STAGE, "ps", tag="t4")
+    # In UDFA, signing a Draft prospect is allowed and sets allow_draft=True
+    p_udfa = lo.Plan(snap2, lo.UDFA, 2027, 15, None, "seed", {i: i + 1 for i in range(32)}, {}, STATE)
+    assert p_udfa.sign_player(888, 0, "PracticeSquad", None, lo.PRIORITY_STAGE, "udfa", tag="t5")
+    doc, _ = p_udfa.finalize()
+    assert doc["sign"] == [{"pgid": 888, "team_index": 0, "list": "PracticeSquad", "allow_draft": True}]

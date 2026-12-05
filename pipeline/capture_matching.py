@@ -324,6 +324,9 @@ def match_contract_rows(rows, candidates, season=None, notes=None):
     return matches, problems
 
 
+_LEGACY_HOLDER = object()
+
+
 def resolve_season_stat_names(existing, candidates):
     """Choose a unique `player_name` per candidate for `season_stats`'s legacy
     `UNIQUE (season, player_name, team_id, position)` key.
@@ -343,7 +346,7 @@ def resolve_season_stat_names(existing, candidates):
     existing_by_pid = {}
     occupied = {}
     for pid, pname, tid, pos in existing:
-        occupied[(pname, tid, pos)] = pid
+        occupied[(pname, tid, pos)] = _LEGACY_HOLDER if pid is None else pid
         if pid is not None:
             existing_by_pid[pid] = (pname, tid, pos)
 
@@ -389,3 +392,25 @@ def resolve_season_stat_names(existing, candidates):
         occupied[(chosen, tid, pos)] = pid
 
     return assigned
+
+
+def park_moved_season_stats(cur, season, existing, candidates):
+    """Resolve `season_stats` names and park any existing row whose `(player_name, team_id, position)`
+    is changing onto `'~mu-move-' || player_id` before row-by-row upserts run, so a new holder's write
+    cannot collide with an old holder's not-yet-updated row on the legacy unique key."""
+    ss_names = resolve_season_stat_names(existing, candidates)
+    by_pid = {pid: (tid, pos) for pid, _, _, tid, pos in candidates}
+    to_park = []
+    for pid, pname, tid, pos in existing:
+        if pid is None or pid not in ss_names:
+            continue
+        new_tid, new_pos = by_pid[pid]
+        if (pname, tid, pos) != (ss_names[pid], new_tid, new_pos):
+            to_park.append(pid)
+    if to_park:
+        cur.execute(
+            "UPDATE season_stats SET player_name = '~mu-move-' || player_id "
+            "WHERE season = %s AND player_id = ANY(%s)",
+            (season, to_park),
+        )
+    return ss_names

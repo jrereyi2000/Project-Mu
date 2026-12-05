@@ -524,7 +524,7 @@ def _name_key(first, last=None):
 class Plan:
     """Collects moves for one write and turns them into the save_writer document (see the module docstring)."""
 
-    def __init__(self, snapshot, stage, season, week, wave, seed, teams, pgid_by_pid, state=None):
+    def __init__(self, snapshot, stage, season, week, wave, seed, teams, pgid_by_pid, state=None, db_identities=None):
         self.snapshot, self.stage, self.season, self.week, self.wave, self.seed = (
             snapshot, stage, season, week, wave, seed)
         self.calendar = snapshot["season"]["calendar_year"]
@@ -535,6 +535,7 @@ class Plan:
         self.pgid_by_pid = dict(pgid_by_pid)
         self.pid_by_pgid = {g: p for p, g in self.pgid_by_pid.items()}
         self.players = {p["pgid"]: p for p in snapshot.get("players") or [] if p.get("pgid") is not None}
+        self.mismatched_pgids = {}
         self.state = state
         self.league_cap_dollars = league_cap(state, snapshot)
         contract0 = next((p["contract"] for p in self.players.values()
@@ -579,6 +580,20 @@ class Plan:
         self.waiver_run = False
         self.waived_pgids = set()
         self.redraft = None
+        if db_identities:
+            from pipeline.load_save import same_player_identity
+            for pid, g in list(self.pgid_by_pid.items()):
+                snap_p = self.players.get(g)
+                db_info = db_identities.get(pid)
+                if snap_p is not None and db_info is not None and not same_player_identity(db_info, snap_p):
+                    snap_name = f"{snap_p.get('first_name', '')} {snap_p.get('last_name', '')}".strip()
+                    db_name = db_info.get("full_name") or db_info.get("player_name") or f"pid {pid}"
+                    self.mismatched_pgids[g] = (pid, db_name, snap_name)
+                    del self.pgid_by_pid[pid]
+                    if self.pid_by_pgid.get(g) == pid:
+                        del self.pid_by_pgid[g]
+                    self.warn(f"pgid {g}: snapshot identity {snap_name!r} ({snap_p.get('status')}) "
+                              f"disagrees with DB player {pid} ({db_name!r}); skipping edits")
 
     # -- lookups
     def pgid(self, player_id):
@@ -642,6 +657,8 @@ class Plan:
 
     # -- moves
     def release_player(self, pgid, priority, reason, tag=None, expect_team=None):
+        if pgid in self.mismatched_pgids:
+            return self.note(tag, False, f"pgid {pgid} snapshot identity disagrees with DB player")
         if pgid not in self.players:
             return self.note(tag, False, f"pgid {pgid} not in the save")
         if pgid in self.claimed and self.claimed[pgid][0] == "release":
@@ -688,11 +705,15 @@ class Plan:
     def sign_player(self, pgid, team_index, lst, contract, priority, reason, tag=None, offset=None, block=None):
         """Queues a signing (resolved in finalize, after every release freed its contract row). `contract` is a
         contracts_engine dict for the league year (`offset` defaults to the stage's), `block` a ready writer block."""
+        if pgid in self.mismatched_pgids:
+            return self.note(tag, False, f"pgid {pgid} snapshot identity disagrees with DB player")
         if pgid not in self.players:
             return self.note(tag, False, f"pgid {pgid} not in the save")
         if team_index is None or not 0 <= team_index < FREE_AGENT_TEAM:
             return self.note(tag, False, f"no team for {self.name(pgid)}")
         status, _ = self.roster_status(pgid)
+        if status == "Draft" and self.stage != UDFA:
+            return self.note(tag, False, f"{self.name(pgid)} is Draft in stage {self.stage}, refusing sign")
         if status not in ("FreeAgent", "Draft"):
             return self.note(tag, False, f"{self.name(pgid)} is {status}, not a free agent or draft prospect")
         if lst not in ("Roster", "PracticeSquad"):
@@ -716,6 +737,8 @@ class Plan:
         a signing), a demotion to PracticeSquad leaves his old deal unreferenced (the dead money a release charges) and
         writes the contract reference away. Nothing goes through free agency.
         """
+        if pgid in self.mismatched_pgids:
+            return self.note(tag, False, f"pgid {pgid} snapshot identity disagrees with DB player")
         if pgid not in self.players:
             return self.note(tag, False, f"pgid {pgid} not in the save")
         status, team = self.roster_status(pgid)
@@ -753,6 +776,8 @@ class Plan:
         """Moves a player to another team's roster. `lst` (when the trade also changes his list, audit-5 U18 R4) is the
         destination list; a promotion needs a new deal (`contract`/`block`), a demotion leaves the old deal
         unreferenced. Without it his current list travels with him."""
+        if pgid in self.mismatched_pgids:
+            return self.note(tag, False, f"pgid {pgid} snapshot identity disagrees with DB player")
         if pgid not in self.players:
             return self.note(tag, False, f"pgid {pgid} not in the save")
         status, team = self.roster_status(pgid)
@@ -806,6 +831,8 @@ class Plan:
     def set_fields(self, pgid, fields, tag=None):
         """Player fields. A field already planned with a different value is a CompositionError (steps decide
         eligibility first; nothing is overwritten)."""
+        if pgid in self.mismatched_pgids:
+            return self.note(tag, False, f"pgid {pgid} snapshot identity disagrees with DB player")
         if pgid not in self.players:
             return self.note(tag, False, f"pgid {pgid} not in the save")
         if pgid in self.claimed and self.claimed[pgid][0] == "release":
@@ -819,6 +846,8 @@ class Plan:
 
     def set_contract(self, pgid, priority, reason, tag=None, contract=None, block=None, offset=None):
         """Rewrites a rostered player's own contract record (players edit "contract" block)."""
+        if pgid in self.mismatched_pgids:
+            return self.note(tag, False, f"pgid {pgid} snapshot identity disagrees with DB player")
         if pgid not in self.players:
             return self.note(tag, False, f"pgid {pgid} not in the save")
         status, team = self.roster_status(pgid)
@@ -909,6 +938,8 @@ class Plan:
                 self.counts["sign_practice_squad"] += 1
             if s.get("switch"):
                 sign_out[-1]["switch"] = True
+            if self.stage == UDFA and (self.players.get(g) or {}).get("status") == "Draft":
+                sign_out[-1]["allow_draft"] = True
             self.note(s["tag"], True, s["reason"])
         # Same-team list changes resolve like signings: a promotion takes a new deal (a free row first, an empty one
         # otherwise), a demotion already freed its old row's cap room when it was planned.
@@ -1068,6 +1099,14 @@ class Deps:
     def pgid_map(self, cur):
         cur.execute("SELECT id, madden_pgid FROM players WHERE madden_pgid IS NOT NULL")
         return {int(p): int(g) for p, g in cur.fetchall()}
+
+    def db_player_identities(self, cur):
+        cur.execute("SELECT id, player_name, full_name, draft_round, draft_pick "
+                    "FROM players WHERE madden_pgid IS NOT NULL")
+        return {
+            int(r[0]): {"player_name": r[1], "full_name": r[2], "draft_round": r[3], "draft_pick": r[4]}
+            for r in cur.fetchall()
+        }
 
     # -- the NFL weekly mirror (NFL_WEEKLY_MIRROR_PLAN §2.9). Defaults plan nothing, so every plan without the mirror
     #    (every test fake, every ordinary run) is unchanged. default_deps installs the real adapter.
@@ -3297,7 +3336,8 @@ def plan_stage(cur, snapshot, stage, seed, deps=None, wave=None, state=None, sou
         begin(stage, season, week, wave if stage in FA_STAGES else None, seed)
     teams = deps.team_ids(cur, snapshot)
     plan = Plan(snapshot, stage, season, week, wave if stage in FA_STAGES else None, seed, teams,
-                deps.pgid_map(cur), state)
+                deps.pgid_map(cur), state,
+                db_identities=deps.db_player_identities(cur) if hasattr(deps, "db_player_identities") else None)
     if retry_exhausted:
         plan.warn("OFFSEASON_START retry exhausted; skipping progression/cap/staff retry for this season")
     if state is None:
