@@ -5305,7 +5305,8 @@ def _three_row_advance_gap_ok(frame):
     jump_box = frame.find("JUMP AHEAD")
     if not ready_box or not jump_box or ready_box[3] <= 0:
         return False
-    return (jump_box[1] - ready_box[1]) / ready_box[3] < 4.0
+    gap = (jump_box[1] - ready_box[1]) / ready_box[3]
+    return 0 < gap < 4.0
 
 
 def _force_advance_offered(frame, screen):
@@ -5830,8 +5831,8 @@ def _verify_loaded(pilot, save, folder, head=_UNREAD, disk=_UNREAD, doing="sim")
         week_diff = week_read and head["week"] != disk["week"]
         if year_diff or week_diff:
             frame = getattr(pilot, "frame", None)
-            has_png = frame is not None and getattr(frame, "png", None) is not None
-            if has_png:
+            if frame is not None:
+                # Non-WEEK headers with a frame stay strict (safe direction, M-3714 N3).
                 if head.get("phase") == disk.get("phase") == "WEEK":
                     ry, rw = _reread_header_digits(frame=frame)
                     if (ry is not None and rw is not None

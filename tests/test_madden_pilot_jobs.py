@@ -597,6 +597,73 @@ def test_pshd_0021_and_2028_pixel_reread_behaviour(tmp_path, capsys):
     jobs._verify_loaded(synth_pilot, "CAREER-TUNE-PSHD", tmp_path, disk=disk_2026)
     assert stopped and "refusing to sim the wrong save" in stopped[0][0] and stopped[0][1] is True
 
+    # M-3714 N2: a Frame with png=None refuses the 1<-7 fallback in both _headers_agree and _verify_loaded.
+    no_png_frame = Frame(None, lines=["2021: WEEK 11"])
+    head_2021 = {"year": 2021, "phase": "WEEK", "week": 11}
+    disk_2027 = {"year": 2027, "phase": "WEEK", "week": 11}
+    assert jobs._headers_agree(head_2021, disk_2027, tile="TUNE-PSHD", frame=no_png_frame) is False
+    stopped_n2 = []
+    pilot_n2 = _NS(dry_run=False, frame=no_png_frame, tile_verified_this_run="TUNE-PSHD",
+                   stop=lambda msg, *a, **kw: stopped_n2.append((msg, kw.get("safety"))))
+    jobs._verify_loaded(pilot_n2, "CAREER-TUNE-PSHD", tmp_path, disk=disk_2027)
+    assert stopped_n2 and "refusing to sim the wrong save" in stopped_n2[0][0] and stopped_n2[0][1] is True
+
+
+def test_reread_header_band_rejects_off_band_and_duplicate_anchors(tmp_path):
+    """M-3714 F3: _find_header_words restricts anchors to the header band and rejects duplicates."""
+    from tools.madden_pilot import header_band
+    import json as _json
+
+    base_path = Path("tests/fixtures/pilot_lv/pshd_0024_hub_weekly.json")
+    doc = _json.loads(base_path.read_text())
+    png = base_path.with_suffix(".png")
+    real_frame = Frame(png, lines=doc["lines"], words=doc["words"], size=doc.get("size") or [1920, 1080])
+    assert header_band.reread_year_digits(real_frame) == 2026
+    assert header_band.reread_week_digits(real_frame) == 9
+
+    # V1: fake lower news-ticker `2026 WEEK 9` line after the header -> real header still wins,
+    # and fake line alone (V2: header year OCR'd as 2O28:) gives None.
+    max_line = max((w.get("line", 0) for w in doc["words"]), default=0) + 1
+    fake_words = [
+        {"text": "2026:", "box": [230, 607, 45, 20], "line": max_line},
+        {"text": "WEEK", "box": [280, 607, 45, 20], "line": max_line},
+        {"text": "9", "box": [330, 607, 15, 20], "line": max_line},
+    ]
+    v1 = Frame(png, lines=doc["lines"] + ["2026: WEEK 9"], words=list(doc["words"]) + fake_words,
+               size=doc.get("size") or [1920, 1080])
+    assert header_band.reread_year_digits(v1) == 2026
+    assert header_band.reread_week_digits(v1) == 9
+
+    # V2: header year mangled so only the off-band fake line matches -> None.
+    v2_words = [
+        {**w, "text": "2O28:"} if str(w.get("text", "")).startswith("202") else w
+        for w in doc["words"]
+    ] + fake_words
+    v2 = Frame(png, lines=doc["lines"], words=v2_words, size=doc.get("size") or [1920, 1080])
+    assert header_band.reread_year_digits(v2) is None
+    assert header_band.reread_week_digits(v2) is None
+
+    # V3: fake off-band line listed first in OCR order -> real header still wins.
+    v3 = Frame(png, lines=doc["lines"], words=fake_words + list(doc["words"]),
+               size=doc.get("size") or [1920, 1080])
+    assert header_band.reread_year_digits(v3) == 2026
+    assert header_band.reread_week_digits(v3) == 9
+
+    # V4: header words merged into `2028:WEEK` with fake off-band line -> None.
+    v4_words = [w for w in doc["words"] if str(w.get("text", "")).upper() != "WEEK"] + fake_words
+    v4 = Frame(png, lines=doc["lines"], words=v4_words, size=doc.get("size") or [1920, 1080])
+    assert header_band.reread_year_digits(v4) is None
+    assert header_band.reread_week_digits(v4) is None
+
+    # Duplicate qualifying header-band pairs -> None.
+    dup_words = list(doc["words"]) + [
+        {"text": "2026:", "box": [240, 190, 45, 20], "line": max_line + 1},
+        {"text": "WEEK", "box": [290, 190, 45, 20], "line": max_line + 1},
+    ]
+    dup = Frame(png, lines=doc["lines"], words=dup_words, size=doc.get("size") or [1920, 1080])
+    assert header_band.reread_year_digits(dup) is None
+    assert header_band.reread_week_digits(dup) is None
+
 
 def test_the_advance_menu_is_forced_when_its_row_ocrs_as_one_word():
     """2026-12-01 (`p5-season-3x`, the 2026 STAFF-week advance): the menu's FORCE ADVANCE row read
@@ -661,6 +728,24 @@ def test_three_row_advance_menu_without_force_advance_uses_ready_to_advance():
     no_force_words = [w for w in d0027["words"] if "FORCE" not in str(w.get("text", "")).upper()]
     frame_0027 = Frame(f0027.with_suffix(".png"), lines=no_force_lines, words=no_force_words)
     assert jobs._force_advance_offered(frame_0027, "ADVANCE_MENU") is True
+
+    # M-3714 N1: negative READY -> JUMP AHEAD gap must not pass _three_row_advance_gap_ok.
+    neg_gap = Frame(
+        None,
+        lines=["JUMP AHEAD", "READY TO ADVANCE", "SIM TO MIDSEASON"],
+        words=[
+            {"text": "JUMP", "box": [100, 100, 60, 20], "line": 0},
+            {"text": "AHEAD", "box": [165, 100, 60, 20], "line": 0},
+            {"text": "READY", "box": [100, 200, 60, 20], "line": 1},
+            {"text": "TO", "box": [165, 200, 25, 20], "line": 1},
+            {"text": "ADVANCE", "box": [195, 200, 80, 20], "line": 1},
+            {"text": "SIM", "box": [100, 300, 40, 20], "line": 2},
+            {"text": "TO", "box": [145, 300, 25, 20], "line": 2},
+            {"text": "MIDSEASON", "box": [175, 300, 100, 20], "line": 2},
+        ],
+    )
+    assert jobs._three_row_advance_gap_ok(neg_gap) is False
+    assert jobs._force_advance_offered(neg_gap, "ADVANCE_MENU") is True
 
 
 def test_the_advance_menu_is_pinned_to_the_top_before_forcing(tmp_path, notices):

@@ -504,3 +504,24 @@ def test_frenzy_modal_multiple_fuzzy_lines_stays_unreadable():
     hl = border_highlight(frame, spec["options"], aliases=spec.get("aliases"),
                           fuzzy=bool(spec.get("fuzzy_options")))
     assert hl is None, hl
+
+
+def test_live_event_frenzy_empty_pool_classifies_and_excludes_non_frenzy():
+    """M-3724/M-3725: empty-pool Free Agent Frenzy classifies as LIVE_EVENT_FRENZY."""
+    doc = json.loads((FIXTURES / "pshd_stop01_4_0130_live_event_frenzy_empty.json").read_text())
+    png = str(FIXTURES / "pshd_stop01_4_0130_live_event_frenzy_empty.png")
+    frame = Frame(png, doc["words"], doc["lines"], doc.get("size") or [1920, 1080])
+    assert classify(frame, CAT) == "LIVE_EVENT_FRENZY"
+
+    # 0 HRS / OHRS must not match LIVE_EVENT_FRENZY.
+    ended = Frame(None, doc["words"], doc["lines"] + ["0 HRS"], doc.get("size") or [1920, 1080])
+    assert classify(ended, CAT) != "LIVE_EVENT_FRENZY"
+
+    # Non-frenzy `No Players Available` screen (e.g. Coach Central / Free Agency) stays HUB_WEEKLY.
+    non_frenzy = Frame(
+        None,
+        [],
+        ["LIVE EVENT", "GAMEDAY", "WEEKLY HUB", "MANAGE ROSTER", "COACH CENTRAL", "OPTIONS", "No Players Available"],
+        [1920, 1080],
+    )
+    assert classify(non_frenzy, CAT) == "HUB_WEEKLY"

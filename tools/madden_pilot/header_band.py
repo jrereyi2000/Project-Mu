@@ -236,22 +236,55 @@ def digits_from_band(png, year_box, week_box):
     return _crop_and_match(png, week_box, scale=1)
 
 
+def _frame_dimensions(frame):
+    """(width, height) from `frame.png` or `frame.size`, else (None, None)."""
+    png = getattr(frame, "png", None)
+    if png:
+        try:
+            from PIL import Image
+            with Image.open(png) as img:
+                w, h = img.size
+            if w > 0 and h > 0:
+                return float(w), float(h)
+        except Exception:
+            pass
+    size = getattr(frame, "size", None)
+    if size and len(size) == 2 and size[0] > 0 and size[1] > 0:
+        return float(size[0]), float(size[1])
+    return None, None
+
+
 def _find_header_words(frame):
-    """(year_word, week_word) when `frame` is not an overlay and has `<year> WEEK`, else (None, None)."""
+    """(year_word, week_word) when `frame` is not an overlay and has one header-band `<year> WEEK` pair."""
     if frame is None or overlay(frame):
+        return None, None
+    width, height = _frame_dimensions(frame)
+    if not width or not height:
         return None, None
     groups = {}
     for word in getattr(frame, "words", []) or []:
         if word.get("box"):
             groups.setdefault(word.get("line"), []).append(word)
+    qualifying = []
     for line in groups.values():
         words = sorted(line, key=lambda w: (float(w["box"][0]), float(w["box"][1])))
         for index, word in enumerate(words[:-1]):
             if not _YEAR.fullmatch(str(word.get("text") or "").strip()):
                 continue
-            if _WEEK.fullmatch(str(words[index + 1].get("text") or "").strip().upper()):
-                return word, words[index + 1]
-    return None, None
+            if not _WEEK.fullmatch(str(words[index + 1].get("text") or "").strip().upper()):
+                continue
+            bx, by = float(word["box"][0]), float(word["box"][1])
+            if not (0.10 <= by / height <= 0.23 and bx / width <= 0.18):
+                continue
+            rest = words[index + 2:]
+            if len(rest) > 1:
+                continue
+            if len(rest) == 1 and len(str(rest[0].get("text") or "").strip()) > 2:
+                continue
+            qualifying.append((word, words[index + 1]))
+    if len(qualifying) != 1:
+        return None, None
+    return qualifying[0]
 
 
 def _crop_and_match_year(png, year_word, scale=3):
@@ -306,9 +339,9 @@ def _crop_and_match_year(png, year_word, scale=3):
 def reread_week_digits(frame):
     """Re-read the hub header's week digits at 3x BICUBIC from the PNG as a second signal.
 
-    Unlike `anchor(frame)`, this also runs when OCR already read a digit after ``WEEK`` (e.g.
-    ``2026: WEEK 18`` when the pixels draw ``13``), so `_week_ocr_slip` can verify an 8->3 slip
-    against the frame's own pixels before trusting it. Returns int 1-18, or None."""
+    Used by `_verify_loaded` and `_headers_agree` to verify any week OCR disagreement against the
+    frame's own pixels (M-3707/M-3708) when `_find_header_words` finds a unique header-band
+    `<year> WEEK` pair. Returns int 1-18, or None."""
     _, week_word = _find_header_words(frame)
     if week_word is None:
         return None
@@ -318,8 +351,9 @@ def reread_week_digits(frame):
 def reread_year_digits(frame):
     """Re-read the hub header's 4-digit year at 3x BICUBIC from the PNG as a second signal.
 
-    Used to verify a directional 8->6 year OCR slip (e.g. ``2028: WEEK I`` when the pixels draw
-    ``2026``) against the frame's own pixels before trusting it. Returns int 2000-2099, or None."""
+    Used by `_verify_loaded` and `_headers_agree` to verify any year OCR disagreement against the
+    frame's own pixels (M-3707/M-3708) when `_find_header_words` finds a unique header-band
+    `<year> WEEK` pair. Returns int 2000-2099, or None."""
     year_word, _ = _find_header_words(frame)
     if year_word is None:
         return None
