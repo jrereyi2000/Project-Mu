@@ -236,14 +236,10 @@ def digits_from_band(png, year_box, week_box):
     return _crop_and_match(png, week_box, scale=1)
 
 
-def reread_week_digits(frame):
-    """Re-read the hub header's week digits at 3x BICUBIC from the PNG as a second signal.
-
-    Unlike `anchor(frame)`, this also runs when OCR already read a digit after ``WEEK`` (e.g.
-    ``2026: WEEK 18`` when the pixels draw ``13``), so `_week_ocr_slip` can verify an 8->3 slip
-    against the frame's own pixels before trusting it. Returns int 1-18, or None."""
+def _find_header_words(frame):
+    """(year_word, week_word) when `frame` is not an overlay and has `<year> WEEK`, else (None, None)."""
     if frame is None or overlay(frame):
-        return None
+        return None, None
     groups = {}
     for word in getattr(frame, "words", []) or []:
         if word.get("box"):
@@ -254,8 +250,80 @@ def reread_week_digits(frame):
             if not _YEAR.fullmatch(str(word.get("text") or "").strip()):
                 continue
             if _WEEK.fullmatch(str(words[index + 1].get("text") or "").strip().upper()):
-                return _crop_and_match(getattr(frame, "png", None), words[index + 1]["box"], scale=3)
-    return None
+                return word, words[index + 1]
+    return None, None
+
+
+def _crop_and_match_year(png, year_word, scale=3):
+    """Crop the 4-digit year cell in `year_word` (upscaled by `scale`) and match templates."""
+    if not png:
+        return None
+    found = templates()
+    if found is None:
+        return None
+    box = year_word["box"]
+    height = int(box[3])
+    if height < 8:
+        return None
+    try:
+        import numpy as np
+        from PIL import Image
+        image = Image.open(png).convert("L")
+    except Exception:
+        return None
+    x0 = max(0, int(box[0]) - 2)
+    y0 = max(0, int(box[1]) - round(height * 0.25))
+    x1 = int(box[0] + box[2]) + 2
+    y1 = int(box[1] + height + round(height * 0.25))
+    try:
+        crop = image.crop((x0, y0, x1, y1))
+        if scale > 1:
+            crop = crop.resize((crop.width * scale, crop.height * scale), Image.BICUBIC)
+        band = np.asarray(crop).astype(int)
+    except Exception:
+        return None
+    if band.size == 0:
+        return None
+    scaled_h = height * scale
+    runs = _runs(band > INK, max(6, round(scaled_h * 0.72)), round(scaled_h * 1.4))
+    text = str(year_word.get("text") or "").strip()
+    if len(runs) == 5 and text[-1:] in ".:,":
+        runs = runs[:4]
+    if len(runs) != 4:
+        return None
+    digits, ratios = "", []
+    for _, glyph in runs:
+        digit, ratio = _match(glyph, found)
+        digits += digit
+        ratios.append(ratio)
+    if not digits.isdigit() or not 2000 <= int(digits) <= 2099:
+        return None
+    if any(ratio > AMBIGUOUS for ratio in ratios):
+        return None
+    return int(digits)
+
+
+def reread_week_digits(frame):
+    """Re-read the hub header's week digits at 3x BICUBIC from the PNG as a second signal.
+
+    Unlike `anchor(frame)`, this also runs when OCR already read a digit after ``WEEK`` (e.g.
+    ``2026: WEEK 18`` when the pixels draw ``13``), so `_week_ocr_slip` can verify an 8->3 slip
+    against the frame's own pixels before trusting it. Returns int 1-18, or None."""
+    _, week_word = _find_header_words(frame)
+    if week_word is None:
+        return None
+    return _crop_and_match(getattr(frame, "png", None), week_word["box"], scale=3)
+
+
+def reread_year_digits(frame):
+    """Re-read the hub header's 4-digit year at 3x BICUBIC from the PNG as a second signal.
+
+    Used to verify a directional 8->6 year OCR slip (e.g. ``2028: WEEK I`` when the pixels draw
+    ``2026``) against the frame's own pixels before trusting it. Returns int 2000-2099, or None."""
+    year_word, _ = _find_header_words(frame)
+    if year_word is None:
+        return None
+    return _crop_and_match_year(getattr(frame, "png", None), year_word, scale=3)
 
 
 def read_band_header(frame):

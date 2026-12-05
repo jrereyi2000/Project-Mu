@@ -521,6 +521,59 @@ def test_week_ocr_slip_8_for_3_requires_second_signal_and_is_directional(tmp_pat
     assert stopped and "refusing to sim the wrong save" in stopped[0][0] and stopped[0][1] is True
 
 
+def test_year_ocr_slip_8_for_6_requires_second_signal_and_is_directional(tmp_path, capsys):
+    """M-3697/M-3698/M-3699: PSHD week 1 drew '2026: WEEK 1' and OCR read '2028: WEEK I'.
+    Because 2026 and 2028 are both real years, an 8->6 slip is only accepted behind a proved tile
+    AND a second signal confirming the disk year (header_band.reread_year_digits), and is logged."""
+    import json as _json
+    from types import SimpleNamespace as _NS
+    from tools.madden_pilot import header_band
+
+    assert jobs._year_ocr_slip_86(2028, 2026) is True
+    assert jobs._year_ocr_slip_86(2026, 2028) is False   # reverse direction refused
+    assert jobs._year_ocr_slip_86(2027, 2026) is False
+    assert jobs._year_ocr_slip_86(2828, 2626) is False   # two-digit diff refused
+
+    head_2028 = {"year": 2028, "phase": "WEEK", "week": 1}
+    disk_2026 = {"year": 2026, "phase": "WEEK", "week": 1}
+    assert jobs._headers_agree(head_2028, disk_2026, tile="TUNE-PSHD") is False
+    assert jobs._headers_agree(head_2028, disk_2026, tile="TUNE-PSHD", reread_year=2028) is False
+    assert jobs._headers_agree(head_2028, disk_2026, tile="TUNE-PSHD", reread_year=2026) is True
+    assert jobs._headers_agree(head_2028, disk_2026, reread_year=2026) is False  # no tile proof
+
+    # Real PSHD 0021 fixture (tracked): pixels draw 2026, OCR read 2028 -> accepts and logs.
+    fixture = Path("tests/fixtures/pilot_lv/pshd_0021_hub_weekly_draft_card.json")
+    data = _json.loads(fixture.read_text())
+    real_frame = Frame(fixture.with_suffix(".png"), lines=data["lines"], words=data["words"])
+    assert header_band.reread_year_digits(real_frame) == 2026
+    pilot = _NS(dry_run=False, frame=real_frame, tile_verified_this_run="TUNE-PSHD",
+                stop=lambda msg, *a, **kw: (_ for _ in ()).throw(AssertionError(msg)))
+    jobs._verify_loaded(pilot, "CAREER-TUNE-PSHD", tmp_path, disk=disk_2026)
+    out = capsys.readouterr().out
+    assert "trusting disk year 2026 for OCR read 2028" in out and "header_band_3x=2026" in out
+
+    # Real 2028 hub frame from p5loopd against 2026 disk refuses via _verify_loaded.
+    real_2028 = Path("tests/fixtures/pilot_lv/p5loopd_2028_0034_hub_weekly.json")
+    d2028 = _json.loads(real_2028.read_text())
+    frame_2028 = Frame(real_2028.with_suffix(".png"), lines=d2028["lines"], words=d2028["words"])
+    assert header_band.reread_year_digits(frame_2028) == 2028
+    stopped_2028 = []
+    pilot_2028 = _NS(dry_run=False, frame=frame_2028, tile_verified_this_run="TUNE-PSHD",
+                     stop=lambda msg, *a, **kw: stopped_2028.append((msg, kw.get("safety"))))
+    jobs._verify_loaded(pilot_2028, "CAREER-TUNE-PSHD", tmp_path,
+                       disk={"year": 2026, "phase": "WEEK", "week": 2})
+    assert stopped_2028 and "refusing to sim the wrong save" in stopped_2028[0][0]
+    assert stopped_2028[0][1] is True
+
+    # Synthetic 2028 frame with no PNG (no second signal) refuses via _verify_loaded.
+    stopped = []
+    synth_pilot = _NS(dry_run=False, frame=Frame(None, lines=["2028: WEEK 1"]),
+                      tile_verified_this_run="TUNE-PSHD",
+                      stop=lambda msg, *a, **kw: stopped.append((msg, kw.get("safety"))))
+    jobs._verify_loaded(synth_pilot, "CAREER-TUNE-PSHD", tmp_path, disk=disk_2026)
+    assert stopped and "refusing to sim the wrong save" in stopped[0][0] and stopped[0][1] is True
+
+
 def test_the_advance_menu_is_forced_when_its_row_ocrs_as_one_word():
     """2026-12-01 (`p5-season-3x`, the 2026 STAFF-week advance): the menu's FORCE ADVANCE row read
     `FORCEAWANCE` on every frame, so `frame.has` was false and the route took READY TO ADVANCE — the
@@ -548,6 +601,26 @@ def test_a_readable_ready_row_is_not_evidence_of_a_single_user_menu():
     frame = Frame(None, lines=lines)
     assert frame.has("READY TO ADVANCE") and not frame.has("FORCE ADVANCE")
     assert jobs._force_advance_offered(frame, "ADVANCE_MENU") is True
+
+
+def test_three_row_advance_menu_without_force_advance_uses_ready_to_advance():
+    """M-3698/M-3699: a genuine 3-row ADVANCE_MENU (READY TO ADVANCE / JUMP AHEAD / SIM TO MIDSEASON
+    with no FORCE-like row in the menu box) selects READY TO ADVANCE instead of looping on FORCE.
+    A 4-row menu with a mangled FORCE row keeps the forced branch."""
+    import json as _json
+
+    fixture = Path("tests/fixtures/pilot_lv/pshd_0034_advance_menu.json")
+    data = _json.loads(fixture.read_text())
+    real_3row = Frame(fixture.with_suffix(".png"), lines=data["lines"], words=data["words"])
+    assert jobs._force_advance_offered(real_3row, "ADVANCE_MENU") is False
+
+    # A 4-row menu whose FORCE row OCR mangled (fuzzy >= 0.6 to FORCE ADVANCE) keeps forced branch.
+    mangled_4row = Frame(None, lines=["READY TO ADVANCE", "FORCE XDVANCE", "JUMP AHEAD", "SIM TO MIDSEASON"])
+    assert jobs._force_advance_offered(mangled_4row, "ADVANCE_MENU") is True
+
+    # Missing SIM TO MIDSEASON (OCR dropped a row) keeps the conservative forced branch.
+    dropped_row = Frame(None, lines=["READY TO ADVANCE", "JUMP AHEAD", "ADVANCE WEEK"])
+    assert jobs._force_advance_offered(dropped_row, "ADVANCE_MENU") is True
 
 
 def test_the_advance_menu_is_pinned_to_the_top_before_forcing(tmp_path, notices):

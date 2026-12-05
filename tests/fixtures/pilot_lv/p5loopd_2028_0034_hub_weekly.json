@@ -1,0 +1,544 @@
+{
+ "step": 39,
+ "screen": "HUB_WEEKLY",
+ "png": "/home/jrereyi/Project-Mu/data/tuning/seasons/p5loopd/week_01-49/steps/0039_HUB_WEEKLY.png",
+ "lines": [
+  "GAMEDAY",
+  "MANAGE ROSTER",
+  "COACH CENTRAL",
+  "LEAGUE",
+  "OPTIONS",
+  "UPGRADES",
+  "AVAILABLE FOR",
+  "PANTHERS PLAYERS",
+  "View players with upgrades",
+  "available",
+  "486",
+  "26 [C] C.O'LEARY",
+  "LVL",
+  "2028: WEEK 2",
+  "VSBRONCOS(O-I-O)",
+  "PRACTICE",
+  "AVAILABLE",
+  "Training Complete",
+  "SCOUT COLLEGE",
+  "PLAYERS",
+  "Evaluate Prospects and set up",
+  "your draft board in preparation",
+  "for the NFL Draft",
+  "SELECT",
+  "CREATESAVEPOINT BACK"
+ ],
+ "words": [
+  {
+   "text": "GAMEDAY",
+   "box": [
+    134,
+    25,
+    76,
+    21
+   ],
+   "line": 0
+  },
+  {
+   "text": "MANAGE",
+   "box": [
+    383,
+    25,
+    67,
+    21
+   ],
+   "line": 1
+  },
+  {
+   "text": "ROSTER",
+   "box": [
+    454,
+    25,
+    60,
+    21
+   ],
+   "line": 1
+  },
+  {
+   "text": "COACH",
+   "box": [
+    558,
+    25,
+    52,
+    21
+   ],
+   "line": 2
+  },
+  {
+   "text": "CENTRAL",
+   "box": [
+    615,
+    25,
+    70,
+    21
+   ],
+   "line": 2
+  },
+  {
+   "text": "LEAGUE",
+   "box": [
+    725,
+    25,
+    58,
+    21
+   ],
+   "line": 3
+  },
+  {
+   "text": "OPTIONS",
+   "box": [
+    821,
+    25,
+    68,
+    21
+   ],
+   "line": 4
+  },
+  {
+   "text": "UPGRADES",
+   "box": [
+    909,
+    681,
+    169,
+    39
+   ],
+   "line": 5
+  },
+  {
+   "text": "AVAILABLE",
+   "box": [
+    908,
+    728,
+    168,
+    37
+   ],
+   "line": 6
+  },
+  {
+   "text": "FOR",
+   "box": [
+    1084,
+    727,
+    60,
+    39
+   ],
+   "line": 6
+  },
+  {
+   "text": "PANTHERS",
+   "box": [
+    910,
+    773,
+    163,
+    39
+   ],
+   "line": 7
+  },
+  {
+   "text": "PLAYERS",
+   "box": [
+    1081,
+    773,
+    138,
+    39
+   ],
+   "line": 7
+  },
+  {
+   "text": "View",
+   "box": [
+    908,
+    832,
+    45,
+    15
+   ],
+   "line": 8
+  },
+  {
+   "text": "players",
+   "box": [
+    959,
+    832,
+    65,
+    19
+   ],
+   "line": 8
+  },
+  {
+   "text": "with",
+   "box": [
+    1029,
+    832,
+    38,
+    15
+   ],
+   "line": 8
+  },
+  {
+   "text": "upgrades",
+   "box": [
+    1074,
+    832,
+    86,
+    19
+   ],
+   "line": 8
+  },
+  {
+   "text": "available",
+   "box": [
+    909,
+    853,
+    77,
+    15
+   ],
+   "line": 9
+  },
+  {
+   "text": "486",
+   "box": [
+    1314,
+    25,
+    29,
+    21
+   ],
+   "line": 10
+  },
+  {
+   "text": "26",
+   "box": [
+    1563,
+    28,
+    39,
+    16
+   ],
+   "line": 11
+  },
+  {
+   "text": "[C]",
+   "box": [
+    1620,
+    25,
+    18,
+    20
+   ],
+   "line": 11
+  },
+  {
+   "text": "C.O'LEARY",
+   "box": [
+    1648,
+    28,
+    74,
+    16
+   ],
+   "line": 11
+  },
+  {
+   "text": "LVL",
+   "box": [
+    1530,
+    28,
+    24,
+    7
+   ],
+   "line": 12
+  },
+  {
+   "text": "2028:",
+   "box": [
+    229,
+    147,
+    37,
+    16
+   ],
+   "line": 13
+  },
+  {
+   "text": "WEEK",
+   "box": [
+    270,
+    147,
+    36,
+    16
+   ],
+   "line": 13
+  },
+  {
+   "text": "2",
+   "box": [
+    310,
+    147,
+    7,
+    16
+   ],
+   "line": 13
+  },
+  {
+   "text": "VSBRONCOS(O-I-O)",
+   "box": [
+    228,
+    165,
+    217,
+    30
+   ],
+   "line": 14
+  },
+  {
+   "text": "PRACTICE",
+   "box": [
+    114,
+    744,
+    160,
+    41
+   ],
+   "line": 15
+  },
+  {
+   "text": "AVAILABLE",
+   "box": [
+    112,
+    793,
+    176,
+    39
+   ],
+   "line": 16
+  },
+  {
+   "text": "Training",
+   "box": [
+    113,
+    853,
+    72,
+    19
+   ],
+   "line": 17
+  },
+  {
+   "text": "Complete",
+   "box": [
+    192,
+    853,
+    88,
+    19
+   ],
+   "line": 17
+  },
+  {
+   "text": "SCOUT",
+   "box": [
+    511,
+    702,
+    110,
+    41
+   ],
+   "line": 18
+  },
+  {
+   "text": "COLLEGE",
+   "box": [
+    629,
+    702,
+    140,
+    41
+   ],
+   "line": 18
+  },
+  {
+   "text": "PLAYERS",
+   "box": [
+    512,
+    750,
+    145,
+    41
+   ],
+   "line": 19
+  },
+  {
+   "text": "Evaluate",
+   "box": [
+    511,
+    811,
+    77,
+    15
+   ],
+   "line": 20
+  },
+  {
+   "text": "Prospects",
+   "box": [
+    594,
+    811,
+    94,
+    19
+   ],
+   "line": 20
+  },
+  {
+   "text": "and",
+   "box": [
+    694,
+    811,
+    32,
+    15
+   ],
+   "line": 20
+  },
+  {
+   "text": "set",
+   "box": [
+    733,
+    812,
+    27,
+    14
+   ],
+   "line": 20
+  },
+  {
+   "text": "up",
+   "box": [
+    767,
+    815,
+    21,
+    15
+   ],
+   "line": 20
+  },
+  {
+   "text": "your",
+   "box": [
+    510,
+    836,
+    40,
+    15
+   ],
+   "line": 21
+  },
+  {
+   "text": "draft",
+   "box": [
+    557,
+    832,
+    45,
+    15
+   ],
+   "line": 21
+  },
+  {
+   "text": "board",
+   "box": [
+    609,
+    832,
+    53,
+    15
+   ],
+   "line": 21
+  },
+  {
+   "text": "in",
+   "box": [
+    669,
+    832,
+    13,
+    15
+   ],
+   "line": 21
+  },
+  {
+   "text": "preparation",
+   "box": [
+    689,
+    832,
+    106,
+    19
+   ],
+   "line": 21
+  },
+  {
+   "text": "for",
+   "box": [
+    511,
+    853,
+    26,
+    15
+   ],
+   "line": 22
+  },
+  {
+   "text": "the",
+   "box": [
+    544,
+    853,
+    29,
+    15
+   ],
+   "line": 22
+  },
+  {
+   "text": "NFL",
+   "box": [
+    579,
+    853,
+    35,
+    15
+   ],
+   "line": 22
+  },
+  {
+   "text": "Draft",
+   "box": [
+    620,
+    853,
+    47,
+    15
+   ],
+   "line": 22
+  },
+  {
+   "text": "SELECT",
+   "box": [
+    95,
+    1043,
+    45,
+    16
+   ],
+   "line": 23
+  },
+  {
+   "text": "CREATESAVEPOINT",
+   "box": [
+    203,
+    1043,
+    121,
+    16
+   ],
+   "line": 24
+  },
+  {
+   "text": "BACK",
+   "box": [
+    387,
+    1043,
+    32,
+    16
+   ],
+   "line": 24
+  }
+ ],
+ "hash": "7c1838c0c0e8f8f8",
+ "loaded_franchise": "TUNE-P5LOOPD",
+ "t": 1796145445.729,
+ "timing_ms": {
+  "capture": 61.2,
+  "ocr": 147.3,
+  "save": 230.4,
+  "classify": 0.8
+ },
+ "transport": "daemon"
+}

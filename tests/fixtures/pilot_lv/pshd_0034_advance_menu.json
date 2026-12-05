@@ -1,0 +1,558 @@
+{
+ "step": 34,
+ "screen": "ADVANCE_MENU",
+ "png": "/home/jrereyi/Project-Mu/data/tuning/seasons/PSHD/week_01/steps/0034_ADVANCE_MENU.png",
+ "lines": [
+  "WEEKLY HUB",
+  "ROSTER",
+  "COACH CENTRAL",
+  "w 41-6",
+  "LEAGUE",
+  "CUT DAY",
+  "OPTIONS",
+  "GAMEDAY",
+  "WEEK I",
+  "1:00 PM FT",
+  "Bank of America",
+  "WEEK 2",
+  "WEEK",
+  "OVR",
+  "DEF",
+  "CHICAGO",
+  "BEARS",
+  "0-0",
+  "BACK",
+  "GAME",
+  "READY TO ADVANCE",
+  "Partly Cl'",
+  "JUMP AHEAD",
+  "SIM TO MIDSEASON",
+  "ADVANCE WEEK",
+  "LVI- 4 [C] D. CAULES",
+  "CAROLINA",
+  "KHERS",
+  "PROFILE UNAVAILABLE"
+ ],
+ "words": [
+  {
+   "text": "WEEKLY",
+   "box": [
+    244,
+    25,
+    61,
+    21
+   ],
+   "line": 0
+  },
+  {
+   "text": "HUB",
+   "box": [
+    309,
+    25,
+    31,
+    21
+   ],
+   "line": 0
+  },
+  {
+   "text": "ROSTER",
+   "box": [
+    454,
+    25,
+    60,
+    21
+   ],
+   "line": 1
+  },
+  {
+   "text": "COACH",
+   "box": [
+    558,
+    25,
+    52,
+    21
+   ],
+   "line": 2
+  },
+  {
+   "text": "CENTRAL",
+   "box": [
+    615,
+    25,
+    70,
+    21
+   ],
+   "line": 2
+  },
+  {
+   "text": "w",
+   "box": [
+    545,
+    226,
+    19,
+    20
+   ],
+   "line": 3
+  },
+  {
+   "text": "41-6",
+   "box": [
+    568,
+    226,
+    37,
+    20
+   ],
+   "line": 3
+  },
+  {
+   "text": "LEAGUE",
+   "box": [
+    725,
+    25,
+    58,
+    21
+   ],
+   "line": 4
+  },
+  {
+   "text": "CUT",
+   "box": [
+    713,
+    226,
+    34,
+    20
+   ],
+   "line": 5
+  },
+  {
+   "text": "DAY",
+   "box": [
+    752,
+    226,
+    34,
+    20
+   ],
+   "line": 5
+  },
+  {
+   "text": "OPTIONS",
+   "box": [
+    821,
+    25,
+    68,
+    21
+   ],
+   "line": 6
+  },
+  {
+   "text": "GAMEDAY",
+   "box": [
+    847,
+    119,
+    86,
+    20
+   ],
+   "line": 7
+  },
+  {
+   "text": "WEEK",
+   "box": [
+    906,
+    232,
+    51,
+    20
+   ],
+   "line": 8
+  },
+  {
+   "text": "I",
+   "box": [
+    960,
+    232,
+    6,
+    20
+   ],
+   "line": 8
+  },
+  {
+   "text": "1:00",
+   "box": [
+    901,
+    621,
+    36,
+    15
+   ],
+   "line": 9
+  },
+  {
+   "text": "PM",
+   "box": [
+    944,
+    621,
+    27,
+    15
+   ],
+   "line": 9
+  },
+  {
+   "text": "FT",
+   "box": [
+    978,
+    621,
+    23,
+    15
+   ],
+   "line": 9
+  },
+  {
+   "text": "Bank",
+   "box": [
+    828,
+    639,
+    44,
+    15
+   ],
+   "line": 10
+  },
+  {
+   "text": "of",
+   "box": [
+    878,
+    639,
+    19,
+    15
+   ],
+   "line": 10
+  },
+  {
+   "text": "America",
+   "box": [
+    902,
+    639,
+    75,
+    15
+   ],
+   "line": 10
+  },
+  {
+   "text": "WEEK",
+   "box": [
+    1092,
+    226,
+    51,
+    20
+   ],
+   "line": 11
+  },
+  {
+   "text": "2",
+   "box": [
+    1147,
+    226,
+    10,
+    20
+   ],
+   "line": 11
+  },
+  {
+   "text": "WEEK",
+   "box": [
+    1265,
+    226,
+    51,
+    20
+   ],
+   "line": 12
+  },
+  {
+   "text": "OVR",
+   "box": [
+    1212,
+    488,
+    38,
+    9
+   ],
+   "line": 13
+  },
+  {
+   "text": "DEF",
+   "box": [
+    1214,
+    572,
+    33,
+    9
+   ],
+   "line": 14
+  },
+  {
+   "text": "CHICAGO",
+   "box": [
+    165,
+    645,
+    69,
+    21
+   ],
+   "line": 15
+  },
+  {
+   "text": "BEARS",
+   "box": [
+    168,
+    682,
+    255,
+    99
+   ],
+   "line": 16
+  },
+  {
+   "text": "0-0",
+   "box": [
+    165,
+    795,
+    39,
+    19
+   ],
+   "line": 17
+  },
+  {
+   "text": "BACK",
+   "box": [
+    203,
+    1043,
+    32,
+    16
+   ],
+   "line": 18
+  },
+  {
+   "text": "GAME",
+   "box": [
+    763,
+    859,
+    70,
+    32
+   ],
+   "line": 19
+  },
+  {
+   "text": "READY",
+   "box": [
+    1024,
+    665,
+    55,
+    20
+   ],
+   "line": 20
+  },
+  {
+   "text": "TO",
+   "box": [
+    1083,
+    665,
+    22,
+    20
+   ],
+   "line": 20
+  },
+  {
+   "text": "ADVANCE",
+   "box": [
+    1109,
+    665,
+    80,
+    20
+   ],
+   "line": 20
+  },
+  {
+   "text": "Partly",
+   "box": [
+    909,
+    699,
+    53,
+    19
+   ],
+   "line": 21
+  },
+  {
+   "text": "Cl'",
+   "box": [
+    968,
+    699,
+    19,
+    15
+   ],
+   "line": 21
+  },
+  {
+   "text": "JUMP",
+   "box": [
+    1007,
+    724,
+    63,
+    12
+   ],
+   "line": 22
+  },
+  {
+   "text": "AHEAD",
+   "box": [
+    1076,
+    724,
+    81,
+    12
+   ],
+   "line": 22
+  },
+  {
+   "text": "SIM",
+   "box": [
+    1133,
+    766,
+    28,
+    21
+   ],
+   "line": 23
+  },
+  {
+   "text": "TO",
+   "box": [
+    1166,
+    766,
+    20,
+    21
+   ],
+   "line": 23
+  },
+  {
+   "text": "MIDSEASON",
+   "box": [
+    1190,
+    766,
+    91,
+    21
+   ],
+   "line": 23
+  },
+  {
+   "text": "ADVANCE",
+   "box": [
+    1011,
+    859,
+    128,
+    32
+   ],
+   "line": 24
+  },
+  {
+   "text": "WEEK",
+   "box": [
+    1145,
+    859,
+    81,
+    32
+   ],
+   "line": 24
+  },
+  {
+   "text": "LVI-",
+   "box": [
+    1545,
+    28,
+    24,
+    7
+   ],
+   "line": 25
+  },
+  {
+   "text": "4",
+   "box": [
+    1578,
+    28,
+    19,
+    16
+   ],
+   "line": 25
+  },
+  {
+   "text": "[C]",
+   "box": [
+    1615,
+    25,
+    18,
+    20
+   ],
+   "line": 25
+  },
+  {
+   "text": "D.",
+   "box": [
+    1643,
+    28,
+    13,
+    16
+   ],
+   "line": 25
+  },
+  {
+   "text": "CAULES",
+   "box": [
+    1660,
+    28,
+    62,
+    16
+   ],
+   "line": 25
+  },
+  {
+   "text": "CAROLINA",
+   "box": [
+    1664,
+    645,
+    76,
+    21
+   ],
+   "line": 26
+  },
+  {
+   "text": "KHERS",
+   "box": [
+    1442,
+    682,
+    296,
+    99
+   ],
+   "line": 27
+  },
+  {
+   "text": "PROFILE",
+   "box": [
+    1544,
+    1044,
+    56,
+    16
+   ],
+   "line": 28
+  },
+  {
+   "text": "UNAVAILABLE",
+   "box": [
+    1604,
+    1044,
+    94,
+    16
+   ],
+   "line": 28
+  }
+ ],
+ "hash": "3c1840405cc2f8fc",
+ "loaded_franchise": "TUNE-PSHD",
+ "t": 1796459914.333,
+ "timing_ms": {
+  "capture": 73.2,
+  "ocr": 127.7,
+  "save": 186.6,
+  "classify": 0.7
+ },
+ "transport": "daemon"
+}
