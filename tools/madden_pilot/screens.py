@@ -714,6 +714,57 @@ def border_highlight(frame, labels, reach=0.06, bright=170, cover=0.85, aliases=
         return distinct[0] if len(distinct) == 1 else None
 
 
+def dialog_button_highlight(frame, dialog_spec, bright=170, cover=0.85):
+    """Read a centered dialog's selected button by geometry when button OCR text is missing.
+
+    Anchors on `dialog_spec["anchor"]` (e.g. ``ARE YOU SURE YOU WANT TO QUIT``), scans the
+    centered horizontal strip below it for a single bright filled button band, and accepts a
+    result only when both the band count and the matching ``dy_min..dy_max`` option are unique.
+    """
+    if not dialog_spec or not frame.png or not Path(frame.png).exists():
+        return None
+    anchor_box = frame.find(dialog_spec.get("anchor") or "")
+    if anchor_box is None:
+        return None
+    qbottom = float(anchor_box[1]) + float(anchor_box[3])
+    options = dialog_spec.get("options") or []
+    if not options:
+        return None
+    from PIL import Image
+    with Image.open(frame.png) as opened:
+        img = opened.convert("L")
+        width, height = img.size
+        px = img.load()
+        cx = width // 2
+        half_span = max(40, int(width * 0.08))
+        x0, x1 = max(0, cx - half_span), min(width, cx + half_span)
+        if x1 <= x0:
+            return None
+        y_lo = max(0, int(qbottom + 0.015 * width))
+        y_hi = min(height, int(qbottom + 0.10 * width))
+        bright_rows = [
+            row for row in range(y_lo, y_hi)
+            if sum(1 for col in range(x0, x1) if px[col, row] >= bright) / (x1 - x0) >= cover
+        ]
+        bands: list[list[int]] = []
+        for row in bright_rows:
+            if bands and row - bands[-1][-1] <= 4:
+                bands[-1].append(row)
+            else:
+                bands.append([row])
+        min_h, max_h = int(0.018 * width), int(0.045 * width)
+        btn_bands = [b for b in bands if min_h <= (b[-1] - b[0] + 1) <= max_h]
+        if len(btn_bands) != 1:
+            return None
+        band = btn_bands[0]
+        dy = ((band[0] + band[-1]) / 2.0 - qbottom) / float(width)
+        hits = [
+            opt["label"] for opt in options
+            if float(opt["dy_min"]) <= dy <= float(opt["dy_max"])
+        ]
+        return hits[0] if len(hits) == 1 else None
+
+
 def rail_band(frame, rail, tol=6):
     """The one selected card's outline on a vertical rail, as (top, bottom) pixel rows, or None.
 

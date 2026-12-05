@@ -471,7 +471,7 @@ def test_highlight_keeps_the_measured_blind_press_where_the_selection_never_read
     p = Pilot(CAT, tmp_path, driver=driver, sleep=lambda s: None, clock=lambda: 0.0)
     p.frame, p.screen, p.step = before, "QUIT_CONFIRM", 1
     p.highlight("YES")
-    assert driver.keys == ["down"]
+    assert driver.keys == ["up"]
 
 
 def test_highlight_still_reads_a_known_selection_and_moves_one_verified_press_at_a_time(tmp_path, notices):

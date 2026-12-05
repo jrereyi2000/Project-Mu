@@ -380,3 +380,73 @@ def test_build_labels_maps_catalog_screens_and_presentation(tmp_path):
     # A missing presentation file is skipped quietly.
     assert len(vision_bench.build_labels(pilot_root=tmp_path / "runs",
                                          presentation_path=tmp_path / "absent.json")) == 1
+
+
+def test_quit_confirm_dialog_button_highlight_without_option_ocr(tmp_path):
+    """M-3760: QUIT_CONFIRM with neither YES nor NO in OCR reads the single bright button by geometry."""
+    from PIL import ImageDraw
+    from tools.madden_pilot import navigate, screens
+
+    cat = screens.load_catalog()
+    spec = cat["screens"]["QUIT_CONFIRM"]
+    dlg = spec["dialog_buttons"]
+    words = [
+        {"text": "WARNING", "box": [874, 700, 163, 43], "line": 0},
+        {"text": "Are", "box": [795, 768, 38, 18], "line": 1},
+        {"text": "you", "box": [839, 773, 37, 17], "line": 1},
+        {"text": "sure", "box": [883, 774, 45, 14], "line": 1},
+        {"text": "you", "box": [935, 775, 37, 17], "line": 1},
+        {"text": "want", "box": [979, 773, 50, 17], "line": 1},
+        {"text": "to", "box": [1036, 773, 20, 17], "line": 1},
+        {"text": "quit?", "box": [1064, 774, 51, 21], "line": 1},
+    ]
+    lines = ["WARNING", "Are you sure you want to quit?"]
+
+    # NO selected (matches PSHD/stop_01-7/steps/0050_QUIT_CONFIRM.png: band at y=896..951)
+    no_png = tmp_path / "quit_no.png"
+    im = Image.new("RGB", (1920, 1080), (15, 18, 25))
+    ImageDraw.Draw(im).rectangle([660, 896, 1260, 951], fill=(245, 245, 245))
+    im.save(no_png)
+    fr_no = screens.Frame(str(no_png), words, lines)
+    assert screens.border_highlight(fr_no, spec["options"]) is None
+    assert screens.dialog_button_highlight(fr_no, dlg) == "NO"
+
+    # YES selected (band at y=840..895)
+    yes_png = tmp_path / "quit_yes.png"
+    im2 = Image.new("RGB", (1920, 1080), (15, 18, 25))
+    ImageDraw.Draw(im2).rectangle([660, 840, 1260, 895], fill=(245, 245, 245))
+    im2.save(yes_png)
+    fr_yes = screens.Frame(str(yes_png), words, lines)
+    assert screens.dialog_button_highlight(fr_yes, dlg) == "YES"
+
+    # Single-candidate guard: both bands bright -> None (never guesses)
+    both_png = tmp_path / "quit_both.png"
+    im3 = Image.new("RGB", (1920, 1080), (15, 18, 25))
+    d3 = ImageDraw.Draw(im3)
+    d3.rectangle([660, 840, 1260, 895], fill=(245, 245, 245))
+    d3.rectangle([660, 896, 1260, 951], fill=(245, 245, 245))
+    im3.save(both_png)
+    assert screens.dialog_button_highlight(screens.Frame(str(both_png), words, lines), dlg) is None
+
+    # Pilot.highlight("YES") on NO frame presses up onto YES instead of stopping Stuck
+    class _FakeDriver:
+        def __init__(self, frames):
+            self.frames = list(frames)
+            self.keys = []
+
+        def call(self, cmd):
+            if cmd[0] == "key":
+                self.keys.append(cmd[cmd.index("--name") + 1])
+                return {"ok": True}
+            if cmd[0] == "look":
+                fr = self.frames.pop(0)
+                out = cmd[cmd.index("--out") + 1]
+                Image.open(fr.png).save(out)
+                return {"ok": True, "words": fr.words, "lines": fr.lines, "png": out}
+            return {"ok": True}
+
+    driver = _FakeDriver([fr_no, fr_yes])
+    p = navigate.Pilot(cat, tmp_path, driver=driver, sleep=lambda s: None, clock=lambda: 0.0)
+    p.look()
+    p.highlight("YES")
+    assert driver.keys == ["up"]
