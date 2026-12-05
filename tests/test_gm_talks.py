@@ -906,3 +906,27 @@ def test_talk_diagnostics_is_quiet_on_a_season_with_no_talks():
         "status": [], "posture": [], "action": [], "pairs": [], "quality": [], "leaks": []})), 2036)
     assert d["talks"] == 0 and d["breakdown_share"] is None and d["counters_per_talk"] is None
     assert d["rivals"] == {"division": 0, "conference": 0, "other": 0}
+
+
+def test_borderline_cpu_talk_without_strict_counters_uses_floor_slack(monkeypatch):
+    """M-3766: when no legal counter reaches the strict floor, a borderline offer within CPU_FLOOR_SLACK
+    is accepted instead of immediately REJECTed; deeply negative offers still REJECT."""
+    b, v = setup()
+    borderline = [pl(STAR, 2, 1), pk(4, 1, 1, 2)]              # sg = -4,147 (< strict floor, within $2.5M slack)
+    monkeypatch.setattr(gn, "counter_options", lambda *a, **k: [])
+    opts = gt.options_for(b, v, TALK, 2, borderline)
+    assert [o.action for o in opts] == ["ACCEPT"]
+
+    lopsided = [pl(STAR, 2, 1), pk(7, 1, 1, 2)]                # too far below even the relaxed floor? check judge
+    j_deep = gn.judge(b, v, {"a": 1, "b": 2, "assets": lopsided}, 1, 2, -gt.CPU_FLOOR_SLACK)
+    if not j_deep["ok"]:
+        opts_deep = gt.options_for(b, v, TALK, 2, lopsided)
+        assert [o.action for o in opts_deep] == ["REJECT"]
+    else:
+        # Force a deeply negative surplus via judge monkeypatch to verify REJECT still fires below relaxed floor
+        monkeypatch.setattr(gn, "judge", lambda b_, v_, d_, u_, g_, res_: {
+            "legal": True, "checks": {}, "su": 1_000_000, "sg": -5_000_000,
+            "floor": 120_000 + res_, "mood": "INSULTED", "ok": -5_000_000 >= 120_000 + res_,
+        })
+        opts_deep = gt.options_for(b, v, TALK, 2, borderline)
+        assert [o.action for o in opts_deep] == ["REJECT"]

@@ -41,6 +41,9 @@ SQUEEZE_BASE = 0.3
 OPTION_K = 3
 LEAK_BASE = 0.12
 STAGE_W = {"OPENED": 0.6, "CLOSE": 1.0, "STALLED": 1.3}
+# CPU-vs-CPU talks whose opening offer has no legal counter reaching the strict floor would otherwise immediately
+# REJECT on turn 2; allow a $2.5M tolerance in that fallback so borderline deals can agree or counter (M-3766).
+CPU_FLOOR_SLACK = 2_500_000
 
 
 # --------------------------------------------------------------- lazy imports ----
@@ -226,6 +229,11 @@ def _options_for_response(b, valuer, talk, actor, offer):
     if left <= 0:
         return [Option("WALK_AWAY", "WALK_AWAY", None, None, None, None)]
     opts = _gn().counter_options(b, valuer, deal, offerer, actor, reserve, counters_made)
+    if not opts and CPU_FLOOR_SLACK > 0:
+        j_relaxed = _gn().judge(b, valuer, deal, offerer, actor, reserve - CPU_FLOOR_SLACK)
+        if j_relaxed["ok"]:
+            return [Option("ACCEPT", "ACCEPT", "MEET", list(offer), j_relaxed["sg"], j_relaxed["su"])]
+        opts = _gn().counter_options(b, valuer, deal, offerer, actor, reserve - CPU_FLOOR_SLACK, counters_made)
     options = []
     for i, c in enumerate(opts):
         key = "MEET" if i == 0 else ("HOLD" if i == len(opts) - 1 else f"HOLD{i + 1}")
