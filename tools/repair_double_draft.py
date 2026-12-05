@@ -18,11 +18,72 @@ import psycopg
 from pipeline import league_office as lo
 
 
+def expected_rookie_years_pro(snapshot, season):
+    """Return expected `years_pro` for `season`'s draftees at `snapshot`'s stage, or raise if out of window.
+
+    Rookies drafted in `season` have `years_pro == 0` from `DRAFT`/`UDFA` of `season` through `PRESEASON`/`CUTDOWN`
+    and `REGULAR_WEEK`/`PLAYOFF_WEEK` of `season + 1`. At the `season + 1` offseason rollover (`OFFSEASON_START` through
+    `DRAFT` of `season + 1`), Madden increments their `years_pro` to `1`. Any stage before `DRAFT` of `season` or
+    at/after `UDFA` of `season + 1` (where a newer class exists) is outside the supported repair window and refused.
+    """
+    snap_season = snapshot.get("season") or {}
+    cal_year = snap_season.get("calendar_year")
+    if cal_year is None:
+        raise RuntimeError("snapshot missing season.calendar_year")
+    cal_year = int(cal_year)
+    season = int(season)
+    if cal_year < season:
+        raise RuntimeError(f"save calendar_year {cal_year} is before season {season}")
+
+    try:
+        stage = lo.detect_stage(snapshot)
+    except lo.StageError as exc:
+        raise RuntimeError(f"cannot determine save stage for repair: {exc}") from exc
+
+    if cal_year == season:
+        if stage in (lo.DRAFT, lo.UDFA):
+            return 0
+        raise RuntimeError(f"stage {stage} at calendar_year {cal_year} is before draft season {season}")
+
+    if cal_year == season + 1:
+        if stage in (lo.PRESEASON, lo.CUTDOWN, lo.REGULAR_WEEK, lo.PLAYOFF_WEEK):
+            return 0
+        if stage in (lo.OFFSEASON_START, lo.RESIGN, lo.FREE_AGENCY, lo.COMBINE, lo.PRO_DAY, lo.DRAFT):
+            return 1
+        raise RuntimeError(
+            f"stage {stage} at calendar_year {cal_year} is outside the supported repair window for season {season}"
+        )
+
+    raise RuntimeError(f"save calendar_year {cal_year} is past the supported repair window for season {season}")
+
+
+def classify_release_candidates(players_by_pgid, mu_pgids, later_signed_pgids, class_set, expected_yp):
+    """Classify non-Mu players into release list (round 1-7 draftees at `expected_yp`) and operator breakdown.
+
+    Never releases undrafted `class_set` members. Shared by both `--dry-run` and apply paths.
+    """
+    release = []
+    breakdown = {"drafted": {}, "undrafted": {}}
+    for g, p in players_by_pgid.items():
+        if g in mu_pgids or g in later_signed_pgids:
+            continue
+        if p.get("status") != "Signed":
+            continue
+        yp = int(p.get("years_pro") or 0)
+        dr = p.get("draft_round")
+        is_drafted = dr is not None and 1 <= int(dr) <= 7
+        if is_drafted and yp == expected_yp:
+            release.append(g)
+        if g in class_set or (is_drafted and yp in (0, 1)):
+            bucket = "drafted" if is_drafted else "undrafted"
+            key = f"yp{yp}"
+            breakdown[bucket][key] = breakdown[bucket].get(key, 0) + 1
+    return release, breakdown
+
+
 def build_repair_doc(cur, snapshot, season):
     """Build the `save_writer.mjs` redraft document for `season` from `league_office_runs`."""
-    snap_cal_year = (snapshot.get("season") or {}).get("calendar_year")
-    if snap_cal_year is not None and int(snap_cal_year) < int(season):
-        raise RuntimeError(f"save calendar_year {snap_cal_year} is before season {season}")
+    expected_yp = expected_rookie_years_pro(snapshot, season)
 
     cur.execute(
         """SELECT id, summary->'draft_plan', summary->'draft_class_pgids', edits->'sign'
@@ -108,23 +169,15 @@ def build_repair_doc(cur, snapshot, season):
         else:
             reassign.append(pk)
 
-    elapsed = max(0, int(snap_cal_year) - int(season)) if snap_cal_year is not None else 0
-    for g, p in players_by_pgid.items():
-        if g in mu_pgids or g in later_signed_pgids:
-            continue
-        in_class = g in class_set or (
-            p.get("status") == "Signed"
-            and (p.get("years_pro") or 0) == elapsed
-            and p.get("draft_round") is not None
-            and 1 <= int(p["draft_round"]) <= 7
-        )
-        if in_class and p.get("status") not in ("Draft", "FreeAgent"):
-            release.append(g)
+    release, breakdown = classify_release_candidates(
+        players_by_pgid, mu_pgids, later_signed_pgids, class_set, expected_yp
+    )
 
     return {
         "redraft": {"reassign": reassign, "sign": sign, "release": release},
         "activeRosterMax": 80,
         "_skipped": skipped,
+        "_breakdown": breakdown,
     }
 
 
@@ -134,6 +187,7 @@ def repair_save(dsn, save_path, out_path, *, season, dry_run=False, overwrite_ou
         with conn.cursor() as cur:
             doc = build_repair_doc(cur, snap, season)
     skipped = doc.pop("_skipped", [])
+    breakdown = doc.pop("_breakdown", {})
     if skipped:
         print(f"skipped {len(skipped)} missing/deleted pgids: {skipped}", file=sys.stderr)
     if dry_run:
@@ -143,6 +197,7 @@ def repair_save(dsn, save_path, out_path, *, season, dry_run=False, overwrite_ou
             "reassign": len(doc["redraft"]["reassign"]),
             "sign": len(doc["redraft"]["sign"]),
             "release": len(doc["redraft"]["release"]),
+            "breakdown": breakdown,
             "skipped": skipped,
         }
     with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as fh:
@@ -167,6 +222,7 @@ def repair_save(dsn, save_path, out_path, *, season, dry_run=False, overwrite_ou
         "reassign": len(doc["redraft"]["reassign"]),
         "sign": len(doc["redraft"]["sign"]),
         "release": len(doc["redraft"]["release"]),
+        "breakdown": breakdown,
         "skipped": skipped,
     }
 

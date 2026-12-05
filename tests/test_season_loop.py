@@ -1370,3 +1370,88 @@ def test_offseason_all_stages_written_completes(tmp_path, monkeypatch):
                 run_status_reader=lambda run, *, after_run_id=None: next(seq))
     assert res["season_complete"] is True
     assert res["offseason_complete"] is True
+
+
+def _run_offseason_main(tmp_path, monkeypatch, off_stops, *, run_status_reader=None, runner_override=None):
+    seasons_dir = tmp_path / "s"
+    targets = _targets_file(tmp_path)
+    monkeypatch.setattr(L, "SEASONS_DIR", str(seasons_dir))
+    monkeypatch.setattr(L, "SAVES_DIR", "/saves")
+    monkeypatch.setattr(L, "run", lambda name, **k: L._run_body(
+        name, base_save=L.BASE_SAVE, resume=False,
+        offseason=True, max_stops=14, max_weeks=L.MAX_SEASON_STOPS, fast_season=False,
+        targets_path=k.get("targets_path"), runner=runner_override or _runner([], season_stops() + off_stops),
+        python="py", report_fn=k.get("report_fn", print),
+        run_dir=str(seasons_dir / name),
+        progress=L.Progress(str(seasons_dir / name), name, L.save_for(name), L.db_for(name), resume=False),
+        steps=[], season_done=False, seed_plan=None, saves_dir="/saves",
+        do_report=k.get("do_report", True), environ=None,
+        decision_fn=None, decision_targets=None, feature_fn=None, feature_targets=None,
+        allow_changed_save=False, t0=0.0, park_info=None, run_status_reader=run_status_reader,
+    ))
+    (seasons_dir / "unit").mkdir(parents=True)
+    monkeypatch.setattr(L, "snapshot", lambda *a, **k: open(seasons_dir / "unit" / "snapshot.json", "w").write(json.dumps(_snapshot())))
+    rc = L.main(["--run", "unit", "--targets", targets])
+    run_json = json.loads((seasons_dir / "unit" / "run.json").read_text())
+    return rc, run_json
+
+
+@pytest.mark.parametrize("stop_name", ["DRAFT", "RE-SIGN"])
+def test_offseason_missing_league_office_row_fails_stop(tmp_path, monkeypatch, capsys, stop_name):
+    """L2: DRAFT or RE-SIGN with no new league_office_runs row fails with LeagueOfficeMissing and rc 3."""
+    off_stops = [{"status": "ok", "to": {"year": 2026, "phase": "OFFSEASON", "stop": stop_name}}]
+    rc, run_json = _run_offseason_main(
+        tmp_path, monkeypatch, off_stops, run_status_reader=lambda run, *, after_run_id=None: []
+    )
+    capsys.readouterr()
+    assert rc == 3
+    assert run_json["stopped_at"]["kind"] == "LeagueOfficeMissing"
+    assert stop_name in run_json["stopped_at"]["reason"]
+
+
+def test_offseason_unreadable_status_reader_fails_stop(tmp_path, monkeypatch, capsys):
+    """L1: unreadable league_office_runs (DB error or missing psycopg) fails stop with LeagueOfficeUnreadable, rc 3."""
+    import psycopg
+    off_stops = [{"status": "ok", "to": {"year": 2026, "phase": "OFFSEASON", "stop": "COMBINE"}}]
+    monkeypatch.setattr(L, "dsn_for", lambda run: "host=localhost dbname=mu_scratch_unit_test")
+    monkeypatch.setattr(L, "_max_league_office_run_id", lambda run: 5)
+    monkeypatch.setattr(psycopg, "connect", lambda *a, **k: (_ for _ in ()).throw(psycopg.OperationalError("db down")))
+
+    def _failing_reader(run, *, after_run_id=None):
+        return L._read_league_office_runs(run, after_run_id=after_run_id)
+
+    rc, run_json = _run_offseason_main(tmp_path, monkeypatch, off_stops, run_status_reader=_failing_reader)
+    capsys.readouterr()
+    assert rc == 3
+    assert run_json["stopped_at"]["kind"] == "LeagueOfficeUnreadable"
+
+
+def test_offseason_unreadable_max_run_id_fails_stop(tmp_path, monkeypatch):
+    """L1: _max_league_office_run_id must not fall back to 0; unreadable DB fails stop with LeagueOfficeUnreadable."""
+    import psycopg
+    monkeypatch.setattr(L, "dsn_for", lambda run: "host=localhost dbname=mu_scratch_unit_test")
+    monkeypatch.setattr(psycopg, "connect", lambda *a, **k: (_ for _ in ()).throw(psycopg.OperationalError("db down")))
+    monkeypatch.setattr(L, "release", lambda *a, **k: None)
+    monkeypatch.setattr(L, "advance", lambda *a, **k: {"status": "ok", "to": {"year": 2026, "phase": "OFFSEASON", "stop": "COMBINE"}})
+    monkeypatch.setattr(L, "ingest", lambda *a, **k: (_ for _ in ()).throw(AssertionError("ingest should not run")))
+    stops = L.walk_offseason("unit", saves_dir=str(tmp_path), max_stops=1)
+    assert len(stops) == 1
+    assert stops[0]["status"] == "failed"
+    assert stops[0]["kind"] == "LeagueOfficeUnreadable"
+
+
+def test_l1_missing_psycopg_raises_unreadable(monkeypatch):
+    """L1: missing psycopg raises LeagueOfficeUnreadableError in both _max_league_office_run_id and _read_league_office_runs."""
+    import builtins
+    real_import = builtins.__import__
+
+    def _no_psycopg(name, *args, **kwargs):
+        if name == "psycopg":
+            raise ImportError("no psycopg")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", _no_psycopg)
+    with pytest.raises(L.LeagueOfficeUnreadableError):
+        L._max_league_office_run_id("unit")
+    with pytest.raises(L.LeagueOfficeUnreadableError):
+        L._read_league_office_runs("unit", after_run_id=0)

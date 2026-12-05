@@ -496,8 +496,9 @@ def test_frenzy_modal_multiple_fuzzy_lines_stays_unreadable():
     for w in sel_words:
         b = list(w["box"])
         b[1] = max(0, b[1] - 80)
-        words.append({"text": w["text"], "box": b, "line": max_line})
-    lines = list(doc["lines"]) + ["ADVANCE TO NEXT HOIn"]
+        t = "HOI" if w["text"] == "HOIn" else w["text"]
+        words.append({"text": t, "box": b, "line": max_line})
+    lines = list(doc["lines"]) + ["ADVANCE TO NEXT HOI"]
     frame = Frame(png, words, lines, doc.get("size") or [1920, 1080])
     spec = CAT["screens"]["LIVE_EVENT_FRENZY_MODAL"]
     hl = border_highlight(frame, spec["options"], aliases=spec.get("aliases"),

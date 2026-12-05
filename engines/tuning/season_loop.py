@@ -594,11 +594,15 @@ def _read_roster_snapshot(save_path, out_path=None):
     return json.loads(open(out_path).read() if out_path else proc.stdout)
 
 
+class LeagueOfficeUnreadableError(RuntimeError):
+    """Raised when `league_office_runs` cannot be queried (missing psycopg or DB error)."""
+
+
 def _max_league_office_run_id(run):
     try:
         import psycopg
-    except ImportError:
-        return 0
+    except ImportError as exc:
+        raise LeagueOfficeUnreadableError("psycopg is not installed") from exc
     try:
         with psycopg.connect(dsn_for(run), options="-c default_transaction_read_only=on") as conn:
             with conn.cursor() as cur:
@@ -607,15 +611,15 @@ def _max_league_office_run_id(run):
                 return int(row[0]) if row and row[0] is not None else 0
     except Exception as exc:  # noqa: BLE001
         logging.getLogger(__name__).warning("league_office_runs max(id) query failed: %s", exc)
-        return 0
+        raise LeagueOfficeUnreadableError(f"league_office_runs max(id) query failed: {exc}") from exc
 
 
 def _read_league_office_runs(run, *, after_run_id=None):
-    """Return league_office_runs rows created after `after_run_id` (read-only), or [] on error."""
+    """Return league_office_runs rows created after `after_run_id` (read-only), or raise LeagueOfficeUnreadableError."""
     try:
         import psycopg
-    except ImportError:
-        return []
+    except ImportError as exc:
+        raise LeagueOfficeUnreadableError("psycopg is not installed") from exc
     try:
         with psycopg.connect(dsn_for(run), options="-c default_transaction_read_only=on") as conn:
             with conn.cursor() as cur:
@@ -637,7 +641,7 @@ def _read_league_office_runs(run, *, after_run_id=None):
                 ]
     except Exception as exc:  # noqa: BLE001
         logging.getLogger(__name__).warning("league_office_runs status query failed: %s", exc)
-        return []
+        raise LeagueOfficeUnreadableError(f"league_office_runs status query failed: {exc}") from exc
 
 
 def _expected_picks_for_recap(run, snap, *, after_run_id=None):
@@ -747,17 +751,29 @@ def walk_offseason(run, *, runner=None, python=None, max_stops=14, work_dir=None
         stops.append(res)
         if res.get("status") != "ok":
             break
-        prev_run_id = _max_league_office_run_id(run) if runner is None else 0
+        stop_name = (
+            (res.get("to") or {}).get("stop")
+            or (res.get("from_stop") or {}).get("stop")
+            or (res.get("to") or {}).get("phase")
+            or "offseason"
+        )
+        try:
+            prev_run_id = _max_league_office_run_id(run) if runner is None else 0
+        except LeagueOfficeUnreadableError as exc:
+            res["status"] = "failed"
+            res["kind"] = "LeagueOfficeUnreadable"
+            res["reason"] = f"{stop_name} {exc}"
+            break
         ingest(run, runner=runner, python=python, auto_init=n == 1, environ=environ, saves_dir=saves_dir)
         if run_status_reader is not None or runner is None:
             reader = run_status_reader or _read_league_office_runs
-            new_runs = reader(run, after_run_id=prev_run_id)
-            stop_name = (
-                (res.get("to") or {}).get("stop")
-                or (res.get("from_stop") or {}).get("stop")
-                or (res.get("to") or {}).get("phase")
-                or "offseason"
-            )
+            try:
+                new_runs = reader(run, after_run_id=prev_run_id)
+            except LeagueOfficeUnreadableError as exc:
+                res["status"] = "failed"
+                res["kind"] = "LeagueOfficeUnreadable"
+                res["reason"] = f"{stop_name} {exc}"
+                break
             bad = next((r for r in (new_runs or ()) if r.get("status") != "WRITTEN"), None)
             if bad is not None:
                 err = bad.get("error") or f"status={bad.get('status')}"
@@ -765,7 +781,7 @@ def walk_offseason(run, *, runner=None, python=None, max_stops=14, work_dir=None
                 res["kind"] = "LeagueOfficeFailed"
                 res["reason"] = f"{stop_name} league office {bad.get('stage')} {bad.get('status')}: {err}"
                 break
-            if not new_runs and str(stop_name).upper() in ("RESIGN", "DRAFT", "RECAP_UDFA", "UDFA", "CUTDOWN"):
+            if not new_runs and str(stop_name).upper() in ("RE-SIGN", "DRAFT", "RECAP_UDFA"):
                 if str(stop_name).upper() not in seen_written_stops:
                     res["status"] = "failed"
                     res["kind"] = "LeagueOfficeMissing"
