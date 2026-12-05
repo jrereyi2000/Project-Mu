@@ -58,7 +58,7 @@ export async function planRedraft(franchise, spec = {}, { contractTaken = new Se
   const moves = [];
 
   const slots = (reassignItems.length || signItems.length) ? await contractSlots(franchise, tables, playerTable) : null;
-  const contracts = slots?.contracts ?? null;
+  const contracts = slots?.contracts ?? (releaseItems.length ? await tables.byName('PlayerContract') : null);
   if (slots) {
     // Exclude contracts already reserved by earlier blocks if any.
     slots.free = slots.free.filter(r => !contractTaken.has(`${contracts.header.tableId}:${r}`));

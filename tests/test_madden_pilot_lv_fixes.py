@@ -484,3 +484,22 @@ def test_ended_live_event_without_zero_hrs_reads_hub_weekly_not_frenzy():
     frame = fixture_frame("212320_quit_0002_hub_weekly")
     assert classify(frame, CAT) == "HUB_WEEKLY"
     assert CAT["screens"]["LIVE_EVENT_FRENZY"]["any"] == ["NEGOTIATE CONTRACT", "NEGO*"]
+
+
+def test_frenzy_modal_multiple_fuzzy_lines_stays_unreadable():
+    """M-3667 N1: multiple qualifying fuzzy lines for an option must return None."""
+    doc = json.loads((FIXTURES / "p5sh3_stop01_4_0020_modal.json").read_text())
+    png = str(FIXTURES / doc["png"])
+    words = list(doc["words"])
+    sel_words = [w for w in doc["words"] if w.get("line") == 31]
+    max_line = max((w.get("line", 0) for w in words), default=0) + 1
+    for w in sel_words:
+        b = list(w["box"])
+        b[1] = max(0, b[1] - 80)
+        words.append({"text": w["text"], "box": b, "line": max_line})
+    lines = list(doc["lines"]) + ["ADVANCE TO NEXT HOIn"]
+    frame = Frame(png, words, lines, doc.get("size") or [1920, 1080])
+    spec = CAT["screens"]["LIVE_EVENT_FRENZY_MODAL"]
+    hl = border_highlight(frame, spec["options"], aliases=spec.get("aliases"),
+                          fuzzy=bool(spec.get("fuzzy_options")))
+    assert hl is None, hl

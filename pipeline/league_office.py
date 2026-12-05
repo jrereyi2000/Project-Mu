@@ -2594,6 +2594,8 @@ def step_redraft(plan, cur):
             reassign.append(entry)
 
     # Any Madden-drafted player from the class who was not in Mu's draft plan is released to the UDFA pool.
+    # Not added to plan.claimed so step_udfa can sign him in the same write (release+sign compose cleanly;
+    # save_writer.mjs verifies the final signed state via verifySign and the cleared draft fields via verifyRedraft).
     for g, p in plan.players.items():
         if g in mu_by_pgid:
             continue

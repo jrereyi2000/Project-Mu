@@ -541,10 +541,7 @@ def _fuzzy_option_box(frame, label, labels, exact_boxes, min_ratio=0.75, min_mar
         other_best = max((s for opt, s in scores if opt != label), default=0.0)
         if my_score >= min_ratio and my_score - other_best >= min_margin:
             candidates.append((my_score, lbox))
-    if not candidates:
-        return None
-    candidates.sort(key=lambda item: item[0], reverse=True)
-    if len(candidates) > 1 and candidates[0][0] == candidates[1][0]:
+    if len(candidates) != 1:
         return None
     return candidates[0][1]
 

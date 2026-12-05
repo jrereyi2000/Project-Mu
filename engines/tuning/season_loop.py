@@ -610,6 +610,36 @@ def _max_league_office_run_id(run):
         return 0
 
 
+def _read_league_office_runs(run, *, after_run_id=None):
+    """Return league_office_runs rows created after `after_run_id` (read-only), or [] on error."""
+    try:
+        import psycopg
+    except ImportError:
+        return []
+    try:
+        with psycopg.connect(dsn_for(run), options="-c default_transaction_read_only=on") as conn:
+            with conn.cursor() as cur:
+                if after_run_id is None:
+                    cur.execute(
+                        "SELECT id, stage, season, week, status, error FROM league_office_runs ORDER BY id DESC LIMIT 1"
+                    )
+                else:
+                    cur.execute(
+                        """SELECT id, stage, season, week, status, error
+                           FROM league_office_runs
+                           WHERE id > %s
+                           ORDER BY id ASC""",
+                        (after_run_id,),
+                    )
+                return [
+                    {"id": r[0], "stage": r[1], "season": r[2], "week": r[3], "status": r[4], "error": r[5]}
+                    for r in cur.fetchall()
+                ]
+    except Exception as exc:  # noqa: BLE001
+        logging.getLogger(__name__).warning("league_office_runs status query failed: %s", exc)
+        return []
+
+
 def _expected_picks_for_recap(run, snap, *, after_run_id=None):
     """Return DRAFT's planned picks when this ingest's WRITTEN run is lo.UDFA, else None."""
     try:
@@ -694,7 +724,7 @@ def verify_roster_integrity(snap, expected_picks=None, *, baseline_keys=None):
 
 
 def walk_offseason(run, *, runner=None, python=None, max_stops=14, work_dir=None, environ=None,
-                   saves_dir=None, allow_changed_save=False):
+                   saves_dir=None, allow_changed_save=False, run_status_reader=None):
     """The P2-03 stage loop: advance one stop, ingest it, repeat until the next regular season.
 
     The stops are the eight offseason stages, the preseason weeks and the cut day; the loop ends
@@ -702,6 +732,7 @@ def walk_offseason(run, *, runner=None, python=None, max_stops=14, work_dir=None
     phase word of their own on the hub — it reads "2027. WEEK 1", the same as a regular-season
     week — so the stop comes from the save (`PRESEASON_<n>`)."""
     stops = []
+    seen_written_stops = set()
     save_path = os.path.join(saves_dir or SAVES_DIR, save_for(run))
     baseline_keys = set()
     if runner is None and os.path.exists(save_path):
@@ -716,8 +747,33 @@ def walk_offseason(run, *, runner=None, python=None, max_stops=14, work_dir=None
         stops.append(res)
         if res.get("status") != "ok":
             break
-        prev_run_id = _max_league_office_run_id(run) if runner is None else None
+        prev_run_id = _max_league_office_run_id(run) if runner is None else 0
         ingest(run, runner=runner, python=python, auto_init=n == 1, environ=environ, saves_dir=saves_dir)
+        if run_status_reader is not None or runner is None:
+            reader = run_status_reader or _read_league_office_runs
+            new_runs = reader(run, after_run_id=prev_run_id)
+            stop_name = (
+                (res.get("to") or {}).get("stop")
+                or (res.get("from_stop") or {}).get("stop")
+                or (res.get("to") or {}).get("phase")
+                or "offseason"
+            )
+            bad = next((r for r in (new_runs or ()) if r.get("status") != "WRITTEN"), None)
+            if bad is not None:
+                err = bad.get("error") or f"status={bad.get('status')}"
+                res["status"] = "failed"
+                res["kind"] = "LeagueOfficeFailed"
+                res["reason"] = f"{stop_name} league office {bad.get('stage')} {bad.get('status')}: {err}"
+                break
+            if not new_runs and str(stop_name).upper() in ("RESIGN", "DRAFT", "RECAP_UDFA", "UDFA", "CUTDOWN"):
+                if str(stop_name).upper() not in seen_written_stops:
+                    res["status"] = "failed"
+                    res["kind"] = "LeagueOfficeMissing"
+                    res["reason"] = f"{stop_name} produced no league_office_runs row"
+                    break
+            for r in (new_runs or ()):
+                if r.get("status") == "WRITTEN":
+                    seen_written_stops.add(str(stop_name).upper())
         if runner is None and os.path.exists(save_path):
             snap_out = os.path.join(run_dir, "post_ingest_snapshot.json") if run_dir else None
             snap = _read_roster_snapshot(save_path, snap_out)
@@ -875,7 +931,7 @@ def _previous_seed_week(run_dir, progress=None):
 def run(name, *, base_save=BASE_SAVE, resume=False, offseason=True, max_stops=14, max_weeks=MAX_SEASON_STOPS,
         fast_season=False, targets_path=None, runner=None, python=None, report_fn=print, seasons_dir=None,
         saves_dir=None, do_report=True, environ=None, decision_fn=None, decision_targets=None,
-        feature_fn=None, feature_targets=None, allow_changed_save=False, park=None):
+        feature_fn=None, feature_targets=None, allow_changed_save=False, park=None, run_status_reader=None):
     """Clone, walk the season, walk the offseason and report one season. Returns
     {"run_dir", "steps", "weeks", "stops", "season_complete", "report"} and, when `decision_fn` is given,
     "decisions", and then, when `feature_fn` is given, "feature_report"."""
@@ -935,6 +991,7 @@ def run(name, *, base_save=BASE_SAVE, resume=False, offseason=True, max_stops=14
             environ=environ, decision_fn=decision_fn, decision_targets=decision_targets,
             feature_fn=feature_fn, feature_targets=feature_targets,
             allow_changed_save=allow_changed_save, t0=t0, park_info=park_info,
+            run_status_reader=run_status_reader,
         )
     finally:
         if prev_active_park is None:
@@ -952,7 +1009,7 @@ def run(name, *, base_save=BASE_SAVE, resume=False, offseason=True, max_stops=14
 def _run_body(name, *, base_save, resume, offseason, max_stops, max_weeks, fast_season,
               targets_path, runner, python, report_fn, run_dir, progress, steps, season_done,
               seed_plan, saves_dir, do_report, environ, decision_fn, decision_targets,
-              feature_fn, feature_targets, allow_changed_save, t0, park_info):
+              feature_fn, feature_targets, allow_changed_save, t0, park_info, run_status_reader=None):
     if not resume:
         # Seed the database from the week-1 clone, while every ConfidenceRating is still 50. The
         # neutral progression bootstrap is refused on a played season's save (confidence drifts
@@ -1008,7 +1065,7 @@ def _run_body(name, *, base_save, resume, offseason, max_stops, max_weeks, fast_
     if season_ok and offseason:
         stops = walk_offseason(name, runner=runner, python=python, max_stops=max_stops, work_dir=run_dir,
                                environ=environ, saves_dir=saves_dir,
-                               allow_changed_save=allow_changed_save)
+                               allow_changed_save=allow_changed_save, run_status_reader=run_status_reader)
         progress.add("offseason")
     offseason_ok = offseason_finished(stops) if (season_ok and offseason) else True
     complete = bool(season_ok and offseason_ok)

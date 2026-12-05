@@ -528,6 +528,13 @@ export async function writeSave(inputPath, edits, outPath, { overwriteOut = fals
       const r = (release?.plan.releases ?? []).find(x => x.pgid === s.pgid);
       if (r) for (const k of Object.keys(s.set)) delete r.set[k];
     }
+    // A redraft-released player may also be signed (e.g. UDFA) in the same write: verifySign reads back the
+    // signing's fields (TeamIndex, ContractStatus, Contract, Mindset, WeeksWithTeam), while verifyRedraft keeps
+    // the cleared draft fields (PLYR_DRAFTROUND/PICK/TEAM).
+    for (const s of sign?.plan.signs ?? []) {
+      const r = (redraft?.plan.moves ?? []).find(x => x.kind === 'release' && x.pgid === s.pgid);
+      if (r) for (const k of Object.keys(s.set)) delete r.set[k];
+    }
     const staged = join(dir, 'out');
     await franchise.save(staged);
     try {

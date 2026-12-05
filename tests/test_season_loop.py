@@ -1302,3 +1302,71 @@ def test_offseason_handback_after_resume_records_run_dir_and_madden_stop(tmp_pat
     assert run_json["stopped_at"]["run_dir"] == "/runs/unit/stop_01-2"
     assert run_json["stopped_at"]["madden_stop"] == "FREE_AGENCY"
     assert run_json["stopped_at"]["stop_index"] == "stop_01"
+
+
+def test_offseason_failed_league_office_run_stops_and_exits_3(tmp_path, monkeypatch, capsys):
+    """M-3671 H1: a FAILED league_office_runs row at an offseason stop fails the walk and exits 3."""
+    off_stops = [
+        {"status": "ok", "from_stop": {"year": 2026, "phase": "OFFSEASON", "stop": "RESIGN"},
+         "to": {"year": 2026, "phase": "OFFSEASON", "stop": "RESIGN"}},
+        {"status": "ok", "from_stop": {"year": 2026, "phase": "OFFSEASON", "stop": "DRAFT"},
+         "to": {"year": 2026, "phase": "OFFSEASON", "stop": "RECAP_UDFA"}},
+        {"status": "ok", "to": {"year": 2027, "phase": "WEEK", "week": 1}},
+    ]
+    call_idx = {"n": 0}
+    def fake_reader(run, *, after_run_id=None):
+        call_idx["n"] += 1
+        if call_idx["n"] == 1:
+            return [{"id": 10, "stage": "RESIGN", "season": 2026, "week": 25, "status": "WRITTEN", "error": None}]
+        return [{"id": 28, "stage": "UDFA", "season": 2026, "week": 30, "status": "FAILED",
+                 "error": "read-back failed: redraft pgid 2001 TeamIndex: wrote 32, read 14"}]
+
+    seasons_dir = tmp_path / "s"
+    targets = _targets_file(tmp_path)
+    monkeypatch.setattr(L, "SEASONS_DIR", str(seasons_dir))
+    monkeypatch.setattr(L, "SAVES_DIR", "/saves")
+    monkeypatch.setattr(L, "run", lambda name, **k: L._run_body(
+        name, base_save=L.BASE_SAVE, resume=False,
+        offseason=True, max_stops=14, max_weeks=L.MAX_SEASON_STOPS, fast_season=False,
+        targets_path=k.get("targets_path"), runner=_runner([], season_stops() + off_stops),
+        python="py", report_fn=k.get("report_fn", print),
+        run_dir=str(seasons_dir / name),
+        progress=L.Progress(str(seasons_dir / name), name, L.save_for(name), L.db_for(name), resume=False),
+        steps=[], season_done=False, seed_plan=None, saves_dir="/saves",
+        do_report=k.get("do_report", True), environ=None,
+        decision_fn=None, decision_targets=None, feature_fn=None, feature_targets=None,
+        allow_changed_save=False, t0=0.0, park_info=None, run_status_reader=fake_reader,
+    ))
+    (seasons_dir / "unit").mkdir(parents=True)
+    monkeypatch.setattr(L, "snapshot", lambda *a, **k: open(seasons_dir / "unit" / "snapshot.json", "w").write(json.dumps(_snapshot())))
+    rc = L.main(["--run", "unit", "--targets", targets])
+    assert rc == 3
+    capsys.readouterr()
+    run_json = json.loads((seasons_dir / "unit" / "run.json").read_text())
+    assert run_json["season_complete"] is False
+    assert run_json["offseason_complete"] is False
+    assert len(run_json["stops"]) == 2
+    assert "RECAP_UDFA" in run_json["stopped_at"]["reason"]
+    assert "redraft pgid 2001 TeamIndex: wrote 32, read 14" in run_json["stopped_at"]["reason"]
+    assert "report" not in run_json
+    assert not (seasons_dir / "unit" / "season_2026.md").exists()
+
+
+def test_offseason_all_stages_written_completes(tmp_path, monkeypatch):
+    """M-3671 H1: when every offseason stop's league_office_runs row is WRITTEN, the run completes."""
+    off_stops = [
+        {"status": "ok", "to": {"year": 2026, "phase": "OFFSEASON", "stop": "RESIGN"}},
+        {"status": "ok", "to": {"year": 2026, "phase": "OFFSEASON", "stop": "RECAP_UDFA"}},
+        {"status": "ok", "to": {"year": 2027, "phase": "WEEK", "week": 1}},
+    ]
+    seq = iter([
+        [{"id": 10, "stage": "RESIGN", "status": "WRITTEN", "error": None}],
+        [{"id": 28, "stage": "UDFA", "status": "WRITTEN", "error": None}],
+        [{"id": 29, "stage": "REGULAR_WEEK", "status": "WRITTEN", "error": None}],
+    ])
+    seasons_dir = tmp_path / "s"
+    res = L.run("unit", runner=_runner([], season_stops() + off_stops), python="py",
+                seasons_dir=str(seasons_dir), saves_dir="/saves", do_report=False,
+                run_status_reader=lambda run, *, after_run_id=None: next(seq))
+    assert res["season_complete"] is True
+    assert res["offseason_complete"] is True
