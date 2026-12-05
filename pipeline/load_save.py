@@ -69,7 +69,9 @@ real data read from Madden, which is what readers treat those values as.
 import argparse
 from collections import defaultdict
 import json
+import logging
 import os
+import re
 import sys
 
 import psycopg
@@ -77,6 +79,7 @@ import psycopg
 from pipeline.capture_matching import db_player_name, park_moved_season_stats
 from pipeline.coach_link import link_staff
 from pipeline.colleges import college_name
+from pipeline.commentary_names import drop_suffixes, strip_accents
 from pipeline.contracts import insert_contract, supersede_active, upsert_team_cap
 from pipeline import draft_board
 from pipeline.draft_board import write_board
@@ -87,6 +90,7 @@ from engines import prospect_ids
 from engines import depth_chart_engine
 
 DSN = os.environ.get("DATABASE_URL", "host=localhost dbname=madden user=postgres password=postgres")
+log = logging.getLogger(__name__)
 
 
 class LoadError(Exception):
@@ -448,6 +452,18 @@ def draft_values(p, teams):
     return p.get("draft_round"), p.get("draft_pick"), teams.get(team_index) if team_index is not None else None
 
 
+def normalize_player_name(name):
+    """Canonical full-name key for identity matching: strip accents, drop suffixes (Jr/Sr/II-V),
+    casefold, remove punctuation, and collapse whitespace."""
+    if not name:
+        return ""
+    s = strip_accents(str(name).strip())
+    s = drop_suffixes(s)
+    s = s.casefold()
+    s = re.sub(r"[^a-z0-9\s]", "", s)
+    return " ".join(s.split())
+
+
 def same_player_identity(db_player, snap_p, teams=None):
     """True when a DB `players` row and a snapshot player dict represent the same person.
 
@@ -461,14 +477,81 @@ def same_player_identity(db_player, snap_p, teams=None):
     snap_full = f"{snap_p.get('first_name') or ''} {snap_p.get('last_name') or ''}".strip()
     db_full = (db_player.get("full_name") or "").strip()
     if db_full and snap_full:
-        if db_full.lower() != snap_full.lower():
+        if normalize_player_name(db_full) != normalize_player_name(snap_full):
             return False
     elif db_player.get("player_name") and snap_full:
-        snap_short = db_player_name(snap_p.get("first_name") or "", snap_p.get("last_name") or "").strip().lower()
-        db_short = db_player["player_name"].strip().lower()
-        if db_short != snap_short and db_short != snap_full.lower():
+        snap_short = normalize_player_name(
+            db_player_name(snap_p.get("first_name") or "", snap_p.get("last_name") or "")
+        )
+        db_short = normalize_player_name(db_player["player_name"])
+        if db_short != snap_short and db_short != normalize_player_name(snap_full):
             return False
     return True
+
+
+def _resolve_pass2_rematches(cleared_rows, snapshot, by_pgid, teams, report):
+    """Match cleared DB rows to unmapped snapshot players by normalized name.
+
+    Requires unique on BOTH sides (exactly one cleared DB row and one unmapped snapshot player per
+    normalized name); otherwise requires a unique `(draft_round, draft_pick)` (then `draft_team_id`)
+    tie-break on both sides, else leaves unmatched with a warning.
+    """
+    reclaim_by_name = defaultdict(list)
+    for info in cleared_rows:
+        key = normalize_player_name(info["full_name"] or "")
+        if key:
+            reclaim_by_name[key].append(info)
+
+    unmapped_by_name = defaultdict(list)
+    for p in snapshot["players"]:
+        if p["status"] not in LOADED_STATUSES:
+            continue
+        if by_pgid.get(p["pgid"]) is not None:
+            continue
+        full = f"{p['first_name']} {p['last_name']}".strip()
+        key = normalize_player_name(full)
+        if key:
+            unmapped_by_name[key].append(p)
+
+    rematch_by_pgid = {}
+    warnings = []
+    for norm_name, snap_cands in unmapped_by_name.items():
+        db_cands = reclaim_by_name.get(norm_name) or []
+        if not db_cands:
+            continue
+        if len(db_cands) == 1 and len(snap_cands) == 1:
+            c, s = db_cands[0], snap_cands[0]
+            if same_player_identity(c, s, teams):
+                rematch_by_pgid[s["pgid"]] = c
+            continue
+
+        matched_db_ids = set()
+        for s in snap_cands:
+            d_round, d_pick, d_team = draft_values(s, teams)
+            db_avail = [c for c in db_cands if c["id"] not in matched_db_ids]
+            db_tied = [c for c in db_avail if c["draft_round"] == d_round and c["draft_pick"] == d_pick]
+            snap_tied = [sp for sp in snap_cands if draft_values(sp, teams)[:2] == (d_round, d_pick)]
+            match = None
+            if len(db_tied) == 1 and len(snap_tied) == 1:
+                match = db_tied[0]
+            elif (len(db_tied) > 1 or len(snap_tied) > 1) and d_team is not None:
+                db_tied2 = [c for c in db_tied if c["draft_team_id"] == d_team]
+                snap_tied2 = [sp for sp in snap_tied if draft_values(sp, teams)[2] == d_team]
+                if len(db_tied2) == 1 and len(snap_tied2) == 1:
+                    match = db_tied2[0]
+            if match is not None and same_player_identity(match, s, teams):
+                rematch_by_pgid[s["pgid"]] = match
+                matched_db_ids.add(match["id"])
+            elif len(db_tied) > 1 or len(snap_tied) > 1 or (len(db_cands) > 1 and not db_tied):
+                msg = (
+                    f"pgid reclaim ambiguous for {norm_name!r} (snap pgid {s.get('pgid')}, "
+                    f"db_cands={len(db_cands)}, snap_cands={len(snap_cands)}); leaving unmatched"
+                )
+                log.warning(msg)
+                warnings.append(msg)
+    if warnings:
+        report["reclaim_warnings"] = warnings
+    return rematch_by_pgid
 
 
 def load_players(cur, snapshot, season, teams, report):
@@ -501,10 +584,7 @@ def load_players(cur, snapshot, season, teams, report):
             cleared_rows.append(db_info)
             cleared_pgids += 1
 
-    # Index cleared players by normalized full name; draft facts are a tie-breaker when names collide.
-    reclaim_by_name = defaultdict(list)
-    for info in cleared_rows:
-        reclaim_by_name[(info["full_name"] or "").strip().lower()].append(info)
+    rematch_by_pgid = _resolve_pass2_rematches(cleared_rows, snapshot, by_pgid, teams, report)
 
     ids, created, created_ids, drafted, rematched = {}, 0, {}, 0, 0
     for p in snapshot["players"]:
@@ -515,21 +595,8 @@ def load_players(cur, snapshot, season, teams, report):
         draft_round, draft_pick, draft_team = draft_values(p, teams)
         full = f"{p['first_name']} {p['last_name']}".strip()
         if pid is None:
-            candidates = reclaim_by_name.get(full.lower()) or []
-            reclaim = None
-            if len(candidates) == 1:
-                reclaim = candidates[0]
-            elif len(candidates) > 1:
-                tied = [c for c in candidates
-                        if c["draft_round"] == draft_round and c["draft_pick"] == draft_pick]
-                if len(tied) == 1:
-                    reclaim = tied[0]
-                elif len(tied) > 1 and draft_team is not None:
-                    tied2 = [c for c in tied if c["draft_team_id"] == draft_team]
-                    if len(tied2) == 1:
-                        reclaim = tied2[0]
-            if reclaim is not None and same_player_identity(reclaim, p, teams):
-                candidates.remove(reclaim)
+            reclaim = rematch_by_pgid.get(p["pgid"])
+            if reclaim is not None:
                 pid = reclaim["id"]
                 cur.execute(
                     "UPDATE players SET madden_pgid = %s, height = %s, weight = %s, player_number = %s, "

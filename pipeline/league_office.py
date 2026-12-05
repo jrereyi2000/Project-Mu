@@ -2161,12 +2161,19 @@ def step_drift_ratings(plan, deps, rows):
 
 def step_moves(plan, moves, priority, label):
     """transactions_engine move dicts -> writer moves."""
+    skipped_for = set()
     for m in moves or []:
-        g = plan.pgid(m.get("player_id"))
         kind = m.get("kind")
+        if kind == "RELEASE" and m.get("for_player_id") in skipped_for:
+            plan.warn(f"{label}: skipping make-room RELEASE for player {m.get('player_id')} "
+                      f"(claim/signing for {m.get('for_player_id')} was skipped)")
+            continue
+        g = plan.pgid(m.get("player_id"))
         team = plan.team_index.get(m.get("team_id"))
         if g is None:
             plan.warn(f"{label}: player {m.get('player_id')} has no madden_pgid ({kind})")
+            if kind in ("SIGN", "WAIVER_CLAIM") and m.get("player_id") is not None:
+                skipped_for.add(m.get("player_id"))
             continue
         tag = ("move", label, m.get("player_id"))
         reason = m.get("reason") or label
@@ -2175,6 +2182,8 @@ def step_moves(plan, moves, priority, label):
         elif kind in ("SIGN", "WAIVER_CLAIM"):
             lst = m.get("list") or "Roster"
             ok = plan.sign_player(g, team, lst, m.get("contract"), priority, reason, tag=tag)
+            if not ok and m.get("player_id") is not None:
+                skipped_for.add(m.get("player_id"))
         elif kind in ("CONTRACT", "EXTENSION", "TAG", "OPTION"):
             if m.get("contract"):
                 ok = plan.set_contract(g, priority, reason, tag=tag, contract=m["contract"])
@@ -2943,7 +2952,10 @@ def step_practice_squad(plan, deps, cur, seed, *, phases=("PS_DEMOTE", "PS_PROMO
         team for status, team in plan.view.values()
         if status == "PracticeSquad" and team is not None and team < FREE_AGENT_TEAM
     )
+    mismatched_pids = {pid for pid, _, _ in plan.mismatched_pgids.values()}
     for m in moves:
+        if m.get("player_id") in mismatched_pids:
+            continue
         kind = m.get("kind")
         g = plan.pgid(m.get("player_id"))
         team = plan.team_index.get(m.get("team_id"))
@@ -3117,8 +3129,11 @@ def step_street_fa(plan, deps, cur, seed):
         needs[tid] = c
     if all(ctx.get("roster_spots", 1) <= 0 for ctx in needs.values()):
         return
+    mismatched_pids = {pid for pid, _, _ in plan.mismatched_pgids.values()}
     pool = []
     for p in deps.free_agent_pool(cur, plan.season, plan.target) or []:
+        if p.get("id") in mismatched_pids:
+            continue
         g = plan.pgid(p.get("id"))
         if g is not None and (plan.roster_status(g)[0] != "FreeAgent" or g in plan.claimed):
             continue
@@ -3289,17 +3304,19 @@ def prepare_progression(cur, deps, snapshot, stage, season, week, source_fingerp
     return prepared, info
 
 
-def compose(edits, progression_doc, released=(), moved=None):
+def compose(edits, progression_doc, released=(), moved=None, mismatched=()):
     """The ONE save_writer document: the league office's moves plus the progression document. A player or record
     field set by both with different values, or a progression players edit of a released player (or of a move's own
     field), is a CompositionError. Neither input is changed."""
     if not progression_doc:
         return copy.deepcopy(edits)
-    released, moved = set(released or ()), dict(moved or {})
+    released, moved, mismatched = set(released or ()), dict(moved or {}), set(mismatched or ())
     out = copy.deepcopy(edits)
     players = {e["pgid"]: e for e in out.get("players") or []}
     for e in progression_doc.get("players") or []:
         g = e["pgid"]
+        if g in mismatched:
+            continue
         if g in released:
             raise CompositionError(f"pgid {g}: progression edit for a player this write releases")
         clash = [k for k in MOVE_FIELDS.get(moved.get(g), ()) if k in (e.get("set") or {})]
@@ -3517,7 +3534,8 @@ def plan_stage(cur, snapshot, stage, seed, deps=None, wave=None, state=None, sou
     prepared, prog_info = prepare_progression(cur, deps, snapshot, stage, season, week, source_fingerprint, released,
                                               retry_offseason=retry_offseason_start)
     moved = {g: m for g, (m, _, _) in plan.claimed.items() if m in MOVE_FIELDS}
-    edits = compose(league_edits, prepared["document"] if prepared else None, released, moved)
+    edits = compose(league_edits, prepared["document"] if prepared else None, released, moved,
+                    mismatched=plan.mismatched_pgids)
     for p in plan.db["pending"]:
         ok, reason = plan.results.get(p["tag"], (False, "not planned"))
         p["status"], p["reason"] = ("WRITTEN" if ok else "REFUSED"), (None if ok else reason)

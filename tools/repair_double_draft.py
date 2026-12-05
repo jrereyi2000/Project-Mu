@@ -121,12 +121,24 @@ def build_repair_doc(cur, snapshot, season):
     dp_rows = [(int(r[0]), int(r[1])) for r in cur.fetchall()]
 
     if draft_plan:
+        in_round_by_overall = {}
+        round_seq = {}
+        for pk in sorted(draft_plan, key=lambda x: int(x.get("overall_pick") or 0)):
+            rnd = int(pk["round"])
+            round_seq[rnd] = round_seq.get(rnd, 0) + 1
+            ov = int(pk.get("overall_pick") or 0)
+            if ov:
+                in_round_by_overall[ov] = round_seq[rnd]
         mu_picks = [
             {
                 "pgid": int(pk["pgid"]),
                 "team_index": int(pk["team_index"]),
                 "draft_round": int(pk["round"]),
-                "draft_pick": int(pk["overall_pick"]),
+                "draft_pick": (
+                    int(pk["pick_in_round"])
+                    if pk.get("pick_in_round") is not None
+                    else in_round_by_overall.get(int(pk.get("overall_pick") or 0), 1)
+                ),
                 "contract": dict(pk["block"]),
             }
             for pk in draft_plan
@@ -135,13 +147,15 @@ def build_repair_doc(cur, snapshot, season):
     elif legacy_signs:
         # Legacy runs wrote signings directly at DRAFT; reconstruct picks from `edits->'sign'` + `draft_picks`.
         mu_picks = []
+        round_seq = {}
         for idx, s in enumerate(legacy_signs):
             g = int(s["pgid"])
             if idx < len(dp_rows):
-                rnd, pick = dp_rows[idx]
+                rnd, _ov = dp_rows[idx]
             else:
                 rnd = min(7, (idx // 32) + 1)
-                pick = idx + 1
+            round_seq[rnd] = round_seq.get(rnd, 0) + 1
+            pick = round_seq[rnd]
             mu_picks.append({
                 "pgid": g,
                 "team_index": int(s["team_index"]),

@@ -22,6 +22,7 @@ every seated coach's Contract* against his row, user wiring (verifySetup, all fo
 and an empty re-plan (`coach_save_sync.plan_staff_edits`). After the load: the link's counts and the F1 check
 (`start_years_from_save`). The scratch DB is dropped and the copies deleted unless --keep.
 """
+import copy
 import json
 import os
 import shutil
@@ -330,6 +331,7 @@ class E2E:
         target = int(((summary or {}).get("target_season")) or self.season + 1)
         rep = self.check_ledger(label)
         if n == len(WRITES):
+            self.check_redraft_reingest(snap)
             proj = checks.projection_summary(rep, self.season)
             self.meta["projected_next_season"] = proj
             fired = "; ".join(f"{t} {k} {w} ${int(b):,} over {y}" for t, k, w, b, y in proj["buyouts"]
@@ -400,6 +402,87 @@ class E2E:
         self.add("user_wiring", label, ok, f"verifySetup: {len(w['problems'])} problems, {w['users']} users, "
                  f"{len(w['empty_seats'])} empty seats" + (f"; e.g. {w['problems'][0]}" if w["problems"] else ""),
                  **w)
+
+    def check_redraft_reingest(self, snap):
+        """Redraft WRITTEN -> re-ingest -> 0 players created (M-3748 / M-3757)."""
+        from pipeline import league_office as lo
+        from pipeline import load_save as ls
+
+        prospect = next(
+            (p for p in (snap.get("players") or []) if p.get("status") == "Draft" and p.get("pgid") is not None),
+            None,
+        )
+        if prospect is None:
+            self.add("redraft_reingest", "UDFA", False, "no Draft prospect in snapshot")
+            return
+        pgid = prospect["pgid"]
+        snap_pre = copy.deepcopy(snap)
+        for p in snap_pre["players"]:
+            if p.get("pgid") == pgid:
+                p.update(status="Signed", team_index=1, years_pro=0, draft_round=4, draft_pick=20,
+                         draft_team_index=1)
+                break
+        snap_post = copy.deepcopy(snap)
+        for p in snap_post["players"]:
+            if p.get("pgid") == pgid:
+                p.update(status="Signed", team_index=0, years_pro=0, draft_round=1, draft_pick=1,
+                         draft_team_index=0)
+                break
+
+        def go(cur):
+            ls.load_snapshot(cur, snap_pre, season=self.season, capture_folder="e2e_redraft_pre")
+            cur.execute("SELECT id FROM players WHERE madden_pgid = %s", (pgid,))
+            pid_pre = cur.fetchone()[0]
+            t_ids = ls.team_ids(cur, snap_pre)
+            cur.execute(
+                "INSERT INTO league_office_runs (save_name, season, stage, status, edits, summary) "
+                "VALUES ('e2e_redraft', %s, 'UDFA', 'WRITTEN', '{}'::jsonb, '{}'::jsonb) RETURNING id",
+                (self.season,),
+            )
+            run_id = cur.fetchone()[0]
+            plan = {
+                "season": self.season,
+                "calendar_year": self.season,
+                "stage": lo.UDFA,
+                "week": None,
+                "pgid_by_pid": {pid_pre: pgid},
+                "pid_by_pgid": {pgid: pid_pre},
+                "team_ids": t_ids,
+                "edits": {
+                    "redraft": {
+                        "reassign": [{"pgid": pgid, "team_index": 0, "draft_round": 1, "draft_pick": 1}],
+                        "sign": [],
+                        "release": [],
+                    }
+                },
+                "db": {
+                    "pending": [], "engine_trades": [], "charts": [], "injuries": [],
+                    "retirements": [], "offers": [], "written_offer_ids": [], "salary_cap": None,
+                },
+            }
+            lo.record_written(cur, plan, run_id)
+            rep2 = ls.load_snapshot(cur, snap_post, season=self.season, capture_folder="e2e_redraft_post")
+            cur.execute(
+                "SELECT id, draft_round, draft_pick, draft_team_id FROM players WHERE madden_pgid = %s",
+                (pgid,),
+            )
+            row_after = cur.fetchone()
+            return pid_pre, t_ids[0], rep2, row_after
+
+        pid_pre, t0, rep2, row_after = self.cursor_do(go, rollback=True)
+        ok = (
+            rep2["players_created"] == 0
+            and rep2["pgids_cleared"] == 0
+            and rep2["pgids_rematched"] == 0
+            and row_after == (pid_pre, 1, 1, t0)
+        )
+        self.add(
+            "redraft_reingest",
+            "UDFA",
+            ok,
+            f"pgid {pgid} pid {pid_pre}: created={rep2['players_created']}, cleared={rep2['pgids_cleared']}, "
+            f"rematched={rep2['pgids_rematched']}, draft={row_after[1:] if row_after else None}",
+        )
 
     # -------------------------------------------------------------------------------------------- run
     def run(self):
