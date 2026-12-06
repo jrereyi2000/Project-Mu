@@ -1994,3 +1994,61 @@ def test_trade_request_contexts_reads_player_seasons_pg(scratch_pg, monkeypatch)
     assert ctx.persona_id == "p-101" and team_id == 5
     cur.execute("SELECT 1")
     assert cur.fetchone() == (1,)
+
+
+def test_register_tuning_universe_and_setup_tuning_dsn(monkeypatch):
+    from personality import lifecycle as L, lifecycle_store as LS
+    snap = {"franchise": {"league_id": 1287775425}, "season": {"calendar_year": 2026}, "players": []}
+    stored = {}
+    commits = []
+
+    class Cur:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    class Conn:
+        def cursor(self):
+            return Cur()
+
+        def commit(self):
+            commits.append(True)
+
+        def rollback(self):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    monkeypatch.setattr(LS, "available", lambda cur: True)
+    monkeypatch.setattr(LS, "universe_for_league", lambda cur, lid: stored.get(str(lid)))
+
+    def fake_import(cur, universe, *, league_id, snapshot_sha256):
+        stored[str(league_id)] = universe
+        return {"universe_id": universe["universe_id"], "league_id": str(league_id),
+                "initial_snapshot_sha256": snapshot_sha256, "reused": False}
+
+    monkeypatch.setattr(LS, "import_universe", fake_import)
+    logs = []
+    res1 = ws.register_tuning_universe("dbname=madden_tune_x", snap, 2026, log_fn=logs.append,
+                                       connect=lambda dsn: Conn())
+    assert res1["status"] == "registered" and len(commits) == 1
+    assert any("registered lifecycle universe" in m for m in logs)
+    res2 = ws.register_tuning_universe("dbname=madden_tune_x", snap, 2026, log_fn=logs.append,
+                                       connect=lambda dsn: Conn())
+    assert res2 == {"status": "exists", "universe_id": res1["universe_id"]}
+    assert len(commits) == 1
+
+    # setup_tuning_dsn calls register_tuning_universe on fresh seed and on auto_init over seeded DB
+    calls = []
+    monkeypatch.setattr(ws.franchises, "db_exists", lambda db: True)
+    monkeypatch.setattr(ws.franchises, "db_state", lambda dsn: "seeded")
+    monkeypatch.setattr(ws, "register_tuning_universe", lambda dsn, s, season, log_fn=ws.log: calls.append((dsn, season)))
+    assert ws.setup_tuning_dsn("madden_tune_x", "dbname=madden_tune_x", "CAREER-TUNE-X", 2026, 1,
+                               auto_init=True, snapshot=snap, log_fn=logs.append) is False
+    assert calls == [("dbname=madden_tune_x", 2026)]

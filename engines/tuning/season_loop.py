@@ -448,7 +448,65 @@ def snapshot(run, out_path, *, runner=None, saves_dir=None):
     return _run_cmd(runner, ["node", READER, save_path, "--out", str(out_path)], "save reader")
 
 
-def plan_seed_week(run, *, runner=None, python=None, run_dir=None, environ=None, saves_dir=None):
+def _seed_week_personality(run, snap_path, save_season, week, *, environ=None, connect=None):
+    """Run tick-1 personality steps (producers, coach promises, trade requests) on the seeded week when missing.
+
+    `ingest-clone` runs `--auto-init` before the operator's switchboard modes exist — or returns `same_week`
+    when the operator pre-created the tuning DB to set modes before `season_loop` — so tick 1 would otherwise
+    be missing from `relationship_producer_runs` (M-3795 item 5). Idempotent and best-effort.
+    """
+    from pipeline import watch_save as ws
+    dsn = dsn_for(run)
+    prev_no_llm = os.environ.get("MU_NO_LLM")
+    target_no_llm = (environ or {}).get("MU_NO_LLM") or prev_no_llm or "1"
+    os.environ["MU_NO_LLM"] = target_no_llm
+    try:
+        modes = ws.personality_modes(dsn)
+        if connect is None:
+            import psycopg
+            connect = psycopg.connect
+        have_prod = have_promise = have_tr = False
+        with connect(dsn) as conn, conn.cursor() as cur:
+            cur.execute("SELECT to_regclass('relationship_producer_runs') IS NOT NULL")
+            if cur.fetchone()[0]:
+                cur.execute("SELECT 1 FROM relationship_producer_runs WHERE season = %s AND tick = %s LIMIT 1",
+                            (save_season, week))
+                have_prod = cur.fetchone() is not None
+            cur.execute("SELECT to_regclass('agent_loop_decisions') IS NOT NULL")
+            if cur.fetchone()[0]:
+                cur.execute("SELECT 1 FROM agent_loop_decisions WHERE season = %s AND tick = %s "
+                            "AND persona_type = 'coach' AND kind IN ('PROMISE', 'PROMISE_REVIEW') LIMIT 1",
+                            (save_season, week))
+                have_promise = cur.fetchone() is not None
+            cur.execute("SELECT to_regclass('personality_shadow_summaries') IS NOT NULL")
+            if cur.fetchone()[0]:
+                cur.execute("SELECT 1 FROM personality_shadow_summaries WHERE feature = 'trade_requests' "
+                            "AND season = %s AND (summary->'ticks') ? %s LIMIT 1",
+                            (save_season, str(week)))
+                have_tr = cur.fetchone() is not None
+        out = {}
+        if not have_prod:
+            out["relationship_producers"] = ws.step_relationship_producers(
+                snap_path, save_season, dsn=dsn, modes=modes, connect=connect)
+        if not have_promise:
+            out["coach_promises"] = ws.step_coach_promises(
+                snap_path, save_season, dsn=dsn, modes=modes, connect=connect)
+        if not have_tr:
+            out["trade_requests"] = ws.step_trade_requests(
+                snap_path, save_season, dsn=dsn, modes=modes, connect=connect)
+        return out
+    except Exception as exc:      # noqa: BLE001 - never fail the seeded week on optional personality steps
+        logging.getLogger(__name__).warning("seed-week personality steps failed for %s: %s", run, exc)
+        return {"error": str(exc)}
+    finally:
+        if prev_no_llm is None:
+            os.environ.pop("MU_NO_LLM", None)
+        else:
+            os.environ["MU_NO_LLM"] = prev_no_llm
+
+
+def plan_seed_week(run, *, runner=None, python=None, run_dir=None, environ=None, saves_dir=None,
+                   seed_personality_fn=None):
     """Plan the week the tuning database was seeded at, so the season does not start one week late.
 
     The `--auto-init` load that creates the database cannot run the league office — it happens before the
@@ -471,6 +529,7 @@ def plan_seed_week(run, *, runner=None, python=None, run_dir=None, environ=None,
     Success is the office's own word: `status: "WRITTEN"` in the report it prints. `pipeline.league_office`
     exits 0 after a FAILED run (a save_writer refusal, a read-back mismatch, the save changing mid-run), so the
     exit code alone read a failed week as `plan-seed-week:ok` (audit M-3253 HIGH-4)."""
+    custom_runner = runner is not None
     runner, python = runner or subprocess.run, python or sys.executable
     snap_path = os.path.join(str(run_dir or os.path.join(SEASONS_DIR, run)), "seed_snapshot.json")
     try:
@@ -501,7 +560,12 @@ def plan_seed_week(run, *, runner=None, python=None, run_dir=None, environ=None,
     if status != "WRITTEN":
         detail = (rep or {}).get("error") or f"the league office ended {status or 'without a status'}"
         return {"status": "failed", "error": detail[-600:]}
-    return {"status": "ok", "season": season.get("calendar_year"), "week": season.get("week_index", 0) + 1}
+    seed_season = season.get("calendar_year")
+    seed_week = season.get("week_index", 0) + 1
+    p_fn = seed_personality_fn or (None if custom_runner else _seed_week_personality)
+    if p_fn is not None:
+        p_fn(run, snap_path, seed_season, seed_week, environ=environ)
+    return {"status": "ok", "season": seed_season, "week": seed_week}
 
 
 # ---------- the walks ----------

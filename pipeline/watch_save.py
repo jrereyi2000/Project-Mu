@@ -133,6 +133,46 @@ def log(msg):
     print(f"[{datetime.datetime.now():%H:%M:%S}] [watch_save] {msg}", flush=True)
 
 
+def register_tuning_universe(dsn, snapshot, save_season=None, log_fn=log, connect=None):
+    """Idempotently register a personality lifecycle universe in a tuning database from its snapshot.
+
+    Implements JR's 2026-11-13 ruling for tuning DBs: without a `persona_lifecycle_universes` row,
+    relationship producers hold every envelope as `universe_unregistered` and league-office personality
+    adapters raise `StageError`. Registers only when the lifecycle tables exist and the league has no
+    universe yet; never creates player/staff profiles and never raises on failure.
+    """
+    if not snapshot or not isinstance(snapshot, dict):
+        return None
+    league_id = (snapshot.get("franchise") or {}).get("league_id")
+    if league_id is None:
+        return None
+    season_val = save_season if save_season is not None else (snapshot.get("season") or {}).get("calendar_year")
+    start_season = int(season_val) if season_val is not None else 2026
+    try:
+        if connect is None:
+            import psycopg
+            connect = psycopg.connect
+        from personality import lifecycle as L, lifecycle_store as LS
+        with connect(dsn) as conn:
+            with conn.cursor() as cur:
+                if not LS.available(cur):
+                    conn.rollback()
+                    return None
+                existing = LS.universe_for_league(cur, league_id)
+                if existing is not None:
+                    conn.rollback()
+                    return {"status": "exists", "universe_id": existing["universe_id"]}
+                snap_sha = L.snapshot_sha256(snapshot)
+                universe = L.new_universe(str(league_id), snap_sha, start_season=start_season)
+                receipt = LS.import_universe(cur, universe, league_id=str(league_id), snapshot_sha256=snap_sha)
+            conn.commit()
+        log_fn(f"Personality: registered lifecycle universe {receipt['universe_id']} for league {league_id}.")
+        return {"status": "registered", "universe_id": receipt["universe_id"]}
+    except Exception as e:      # noqa: BLE001 - a universe setup error must not fail the ingest
+        log_fn(f"[WARN] could not register lifecycle universe: {e}")
+        return None
+
+
 def setup_tuning_dsn(db, dsn, save_name, save_season, save_week, auto_init=False, reseed=False,
                      confirm_reseed=None, dry_run=False, log_fn=log, league_id=None, snapshot=None,
                      save_sha256=None):
@@ -140,9 +180,10 @@ def setup_tuning_dsn(db, dsn, save_name, save_season, save_week, auto_init=False
 
     Tuning clones deliberately get no registry entry: the registry is keyed by LeagueID and every clone carries
     the live franchise's, so registering one would collide with the live franchise. `league_id` is only stamped
-    into league_state (the personality universe key). Returns "seeded" when this call created and seeded the
-    database (the load that follows is the first one), "no_op" when a dry run would have needed to set it up,
-    else False. Without --auto-init/--reseed it does nothing, as before.
+    into league_state (the personality universe key). When `snapshot` is provided and not `dry_run`, also
+    registers a lifecycle universe idempotently (`register_tuning_universe`). Returns "seeded" when this call
+    created and seeded the database (the load that follows is the first one), "no_op" when a dry run would have
+    needed to set it up, else False. Without --auto-init/--reseed it does nothing, as before.
     """
     if not (auto_init or reseed):
         return False
@@ -175,7 +216,11 @@ def setup_tuning_dsn(db, dsn, save_name, save_season, save_week, auto_init=False
         # personality universe resolvable without giving the tuning copy a registry entry.
         if league_id is not None and str(league_id).lstrip("-").isdigit():
             franchises.stamp_league_id(dsn, int(league_id))
+        if snapshot is not None:
+            register_tuning_universe(dsn, snapshot, save_season, log_fn=log_fn)
         return "seeded"
+    if auto_init and not dry_run and snapshot is not None:
+        register_tuning_universe(dsn, snapshot, save_season, log_fn=log_fn)
     return False
 
 

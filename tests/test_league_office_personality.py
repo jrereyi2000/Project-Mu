@@ -179,6 +179,19 @@ def test_contract_policy_from_the_snapshot():
     cfg = lop.contract_policy(snap_modes(contracts_ambition='shadow'), counterfactual=True)
     assert cfg['mode'] == 'active' and cfg['ambition_enabled']
 
+    # Legacy {'enabled': True} placeholder in stored switchboard config is ignored (M-3795),
+    # while genuine unknown keys still raise ContractPolicyError.
+    legacy = snap_modes(contracts_ambition='shadow', contracts_relationships='shadow')
+    legacy['features']['contracts_ambition']['config'] = {'enabled': True}
+    legacy['features']['contracts_relationships']['config'] = {'enabled': True}
+    cfg = lop.contract_policy(legacy, counterfactual=True)
+    assert cfg['mode'] == 'active' and cfg['ambition_enabled'] and cfg['relationship_enabled']
+    bad = snap_modes(contracts_ambition='shadow')
+    bad['features']['contracts_ambition']['config'] = {'bogus': 1}
+    from engines.personality_contract_policy import ContractPolicyError
+    with pytest.raises(ContractPolicyError):
+        lop.contract_policy(bad)
+
 
 # ------------------------------------------------------------------------------------------- retirement ---
 def retire_snap():

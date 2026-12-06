@@ -104,8 +104,19 @@ REQUIREMENTS = {
 }
 
 # Reviewed default config per feature (used when --config / config=None is omitted on shadow/active).
+_CONTRACT_DEFAULT_CONFIG = {
+    'coefficient': 0.10,
+    'aggregate_cap': 0.08,
+    'contender_floor': 0.70,
+    'attachment_bonus': {'none': 0.0, 'weak': 0.015, 'established': 0.035, 'strong': 0.055},
+    'home_bonus': 0.01,
+    'grudge_penalty': 0.03,
+}
+
 DEFAULT_CONFIGS = {
     **{f: {'enabled': True} for f in FEATURES},
+    'contracts_ambition': dict(_CONTRACT_DEFAULT_CONFIG),
+    'contracts_relationships': dict(_CONTRACT_DEFAULT_CONFIG),
     'development_opportunity': {
         'weights': {'youth_developer': 0.5, 'team_vision': 0.3, 'scheme_tendency': 0.2},
         'max_depth_score_shift': 2.0,
@@ -127,6 +138,16 @@ def _validate_feature_config(feature, cfg, version):
         try:
             pc.CoachingConfig.from_dict({**cfg, 'version': version, 'mode': 'enabled'})
         except pc.CoachingPolicyError as exc:
+            raise FeatureRefused(f'{feature} config invalid: {exc}') from exc
+    elif feature in ('contracts_ambition', 'contracts_relationships'):
+        from engines import personality_contract_policy as cp
+        merged = dict(cp.TRIAL_CONFIG)
+        merged.update({k: v for k, v in cfg.items()
+                       if k not in ('mode', 'ambition_enabled', 'relationship_enabled', 'report_path')})
+        merged['version'] = version
+        try:
+            cp.validate_contract_policy(merged)
+        except cp.ContractPolicyError as exc:
             raise FeatureRefused(f'{feature} config invalid: {exc}') from exc
 
 

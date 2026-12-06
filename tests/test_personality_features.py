@@ -146,7 +146,7 @@ def test_unknown_feature_and_mode_are_bad_requests():
 
 def test_universe_id_resolves_to_its_league():
     cur = FakeCursor()
-    shadow(cur, 'contracts_ambition')
+    shadow(cur, 'contracts_ambition', config={'coefficient': 0.05})
     assert pf.config(cur, UNIVERSE, 'contracts_ambition')['mode'] == 'shadow'
     assert pf.mode(cur, 'mu:00000000-0000-4000-8000-000000000009', 'contracts_ambition') == 'off'
 
@@ -623,3 +623,19 @@ def test_shadow_refuses_empty_config(monkeypatch, tmp_path):
     assert pf.main(['set', 'development_opportunity', 'shadow', '--version', 'v1', '--review', 'r',
                     '--config', str(cfg_path), '--dsn', dsn],
                    out=lambda m: None, err=lambda m: None) == pf.EXIT_REFUSED
+
+
+def test_contract_default_configs_validate_and_reject_enabled_placeholder():
+    from engines import personality_contract_store as cs
+    cur = FakeCursor()
+    for feature in ('contracts_ambition', 'contracts_relationships'):
+        with pytest.raises(pf.FeatureRefused, match='config invalid'):
+            pf.set_mode(cur, LEAGUE, feature, 'shadow', version='v1',
+                        config={'enabled': True}, review_ref='r', now=NOW)
+        rec = pf.set_mode(cur, LEAGUE, feature, 'shadow', version='v1',
+                          config=None, review_ref='r', now=NOW)
+        assert rec['config'] == pf.DEFAULT_CONFIGS[feature]
+        assert 'enabled' not in rec['config']
+    act = cs.read_contract_activation(cur, UNIVERSE)
+    assert act['config']['mode'] == 'shadow'
+    assert act['config']['ambition_enabled'] is True and act['config']['relationship_enabled'] is True

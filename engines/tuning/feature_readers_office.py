@@ -943,9 +943,11 @@ def read_development_opportunity(cur, ctx):
     else:
         metrics.append(_metric("snap_all", "snap share, all players", None, status=NOT_MEASURED,
                                note=f"not measured: season_stat_general is not migrated (season {season})"))
+    role_note = ("starter = depth 1 in a stored chart"
+                 if starters_known else
+                 "starter = depth 1 in a stored chart, so without a chart row the role split is not measured")
     reasons = [f"cohorts follow the coaching plan: youth <= {YOUTH_MAX_AGE}, mid {YOUTH_MAX_AGE + 1}.."
-               f"{VETERAN_MIN_AGE - 1}, veteran >= {VETERAN_MIN_AGE}; starter = depth 1 in a stored chart, so "
-               f"without a chart row the role split is not measured"]
+               f"{VETERAN_MIN_AGE - 1}, veteran >= {VETERAN_MIN_AGE}; {role_note}"]
     if receipts and not complete:
         reasons.append("the counterfactual exists but the realized snap share could not be read")
     incomplete = None

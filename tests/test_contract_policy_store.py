@@ -220,6 +220,22 @@ def test_activation_rejects_bad_switchboard_mode(monkeypatch):
         cs.read_contract_activation(object(), U)
 
 
+def test_activation_ignores_legacy_enabled_placeholder_only(monkeypatch):
+    from engines.personality_contract_policy import ContractPolicyError
+    rows = {'contracts_ambition': {'mode': 'shadow', 'version': 'v1', 'config': {'enabled': True}},
+            'contracts_relationships': {'mode': 'shadow', 'version': 'v1', 'config': {'enabled': True}}}
+    fake = types.ModuleType('personality.features')
+    fake.config = lambda cur, uid, name: rows.get(name)
+    monkeypatch.setitem(sys.modules, 'personality.features', fake)
+    import personality
+    monkeypatch.setattr(personality, 'features', fake, raising=False)
+    a = cs.read_contract_activation(object(), U)
+    assert a['config']['mode'] == 'shadow'
+    rows['contracts_ambition']['config'] = {'bogus': 1}
+    with pytest.raises(ContractPolicyError):
+        cs.read_contract_activation(object(), U)
+
+
 # --------------------------------------------------------------- migration ----
 def test_migration_is_additive_checked_and_seeds_nothing():
     sql = MIGRATION.read_text()

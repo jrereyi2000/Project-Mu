@@ -1791,3 +1791,103 @@ def test_walk_season_and_offseason_missing_regular_week_row_fails(tmp_path):
     assert len(stops_nokey) == 1
     assert stops_nokey[0]["status"] == "failed"
     assert stops_nokey[0]["kind"] == "LeagueOfficeMissing"
+
+
+def test_plan_seed_week_runs_seed_personality_when_written(tmp_path, monkeypatch):
+    """M-3795 item 5: plan_seed_week runs tick-1 personality steps when league_office writes WRITTEN."""
+    seen = []
+
+    def runner(cmd, **kw):
+        if cmd[0] == "node":
+            out_path = cmd[cmd.index("--out") + 1]
+            with open(out_path, "w") as fh:
+                json.dump({"season": {"calendar_year": 2026, "week_index": 0,
+                                      "week_type": "RegularSeason", "stage": "NFLSeason"}}, fh)
+            return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+        return types.SimpleNamespace(returncode=0, stdout=json.dumps({"run_id": 1, "status": "WRITTEN"}), stderr="")
+
+    res = L.plan_seed_week("unit", runner=runner, python="py", run_dir=str(tmp_path), saves_dir=str(tmp_path),
+                           seed_personality_fn=lambda r, sp, s, w, environ=None: seen.append((r, sp, s, w)))
+    assert res == {"status": "ok", "season": 2026, "week": 1}
+    assert len(seen) == 1 and seen[0][0] == "unit" and seen[0][2:] == (2026, 1)
+
+    # _seed_week_personality calls producers/promises/trade_requests only when tick 1 is missing
+    from pipeline import watch_save as ws
+    step_calls = []
+    monkeypatch.setattr(ws, "personality_modes", lambda dsn: {"features": {}})
+    monkeypatch.setattr(ws, "step_relationship_producers",
+                        lambda sp, s, **kw: step_calls.append(("producers", s)) or {"status": "HELD"})
+    monkeypatch.setattr(ws, "step_coach_promises",
+                        lambda sp, s, **kw: step_calls.append(("promises", s)) or {"status": "off"})
+    monkeypatch.setattr(ws, "step_trade_requests",
+                        lambda sp, s, **kw: step_calls.append(("trade", s)) or {"status": "off"})
+
+    class FakeCur:
+        def __init__(self, present):
+            self.present = present
+            self._last = False
+
+        def execute(self, sql, params=()):
+            if "to_regclass" in sql:
+                self._res = (True,)
+            elif "relationship_producer_runs" in sql:
+                self._res = (1,) if self.present else None
+            elif "agent_loop_decisions" in sql:
+                self._res = (1,) if self.present else None
+            elif "personality_shadow_summaries" in sql:
+                self._res = (1,) if self.present else None
+
+        def fetchone(self):
+            return self._res
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    class FakeConn:
+        def __init__(self, present):
+            self.present = present
+
+        def cursor(self):
+            return FakeCur(self.present)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    L._seed_week_personality("unit", "/tmp/seed.json", 2026, 1, connect=lambda dsn: FakeConn(False))
+    assert step_calls == [("producers", 2026), ("promises", 2026), ("trade", 2026)]
+    step_calls.clear()
+    L._seed_week_personality("unit", "/tmp/seed.json", 2026, 1, connect=lambda dsn: FakeConn(True))
+    assert step_calls == []
+
+
+def test_resume_ingests_missing_cutdown_before_advancing(tmp_path):
+    """M-3795 item 5 (tick 31): resuming on PRESEASON_3 (CUTDOWN) ingests CUTDOWN before advancing."""
+    calls = []
+
+    def runner(cmd, **kw):
+        calls.append([str(c) for c in cmd])
+        if "quit" in cmd:
+            return types.SimpleNamespace(returncode=0, stdout=json.dumps({"status": "ok", "screen": "FRANCHISE_LIST"}),
+                                         stderr="")
+        if cmd[0] == "node":
+            out_path = cmd[cmd.index("--out") + 1]
+            with open(out_path, "w") as fh:
+                json.dump({"season": {"calendar_year": 2027, "week_index": 3,
+                                      "week_type": "PreSeason", "stage": "PreSeason"}}, fh)
+            return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+        return types.SimpleNamespace(returncode=0, stdout="ok", stderr="")
+
+    rows = [None, {"id": 32, "stage": "CUTDOWN", "season": 2026, "week": 31, "status": "WRITTEN", "error": None}]
+    stage = L._ensure_current_week_planned(
+        "unit", runner=runner, python="py", run_dir=str(tmp_path), saves_dir=str(tmp_path),
+        week_status_reader=lambda run, s, st, wk: rows.pop(0) if (s, st, wk) == (2026, "CUTDOWN", 31) else None,
+    )
+    assert stage == "CUTDOWN"
+    assert any("pipeline.watch_save" in " ".join(c) for c in calls)
+    assert not any("pipeline.league_office" in " ".join(c) for c in calls)

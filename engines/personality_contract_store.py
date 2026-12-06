@@ -213,7 +213,10 @@ def read_contract_activation(cur, universe_id):
         modes[family] = row.get('mode') or 'off'
         if modes[family] not in MODES:
             raise ContractStoreError(f'switchboard mode for {name} must be one of {", ".join(MODES)}')
-        cfg.update({k: v for k, v in (row.get('config') or {}).items()
+        raw_cfg = row.get('config') or {}
+        if raw_cfg == {'enabled': True}:
+            raw_cfg = {}
+        cfg.update({k: v for k, v in raw_cfg.items()
                     if k not in ('mode', 'ambition_enabled', 'relationship_enabled')})
         if row.get('version'):
             cfg['version'] = row['version']

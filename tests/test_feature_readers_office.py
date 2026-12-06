@@ -386,6 +386,7 @@ def test_development_opportunity_computes_youth_and_veteran_snap_share():
     assert metric(section, "snap:veteran:backup")["value"] == 0.333
     assert metric(section, "snap:mid:backup")["status"] == R.NOT_MEASURED
     assert "compensatory_picks_run" in metric(section, "snap:mid:starter")["note"]
+    assert not any("without a chart row the role split is not measured" in reason for reason in section["reasons"])
 
 
 def test_development_opportunity_without_depth_charts_leaves_the_roles_unmeasured():

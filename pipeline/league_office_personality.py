@@ -139,7 +139,10 @@ def contract_policy(snapshot, *, counterfactual=False):
         row = ((snapshot or {}).get('features') or {}).get(name) or {}
         m = row.get('mode') or 'off'
         modes[family] = 'active' if counterfactual and m == 'shadow' else m
-        cfg.update({k: v for k, v in (row.get('config') or {}).items()
+        raw_cfg = row.get('config') or {}
+        if raw_cfg == {'enabled': True}:
+            raw_cfg = {}
+        cfg.update({k: v for k, v in raw_cfg.items()
                     if k not in ('mode', 'ambition_enabled', 'relationship_enabled', 'report_path')})
         if row.get('version'):
             cfg['version'] = row['version']
