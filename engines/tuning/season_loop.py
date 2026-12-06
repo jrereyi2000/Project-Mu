@@ -736,14 +736,26 @@ def _ensure_current_week_planned(run, *, runner=None, python=None, run_dir=None,
                                  force_ingest=False):
     """Ensure the save's current `(season, stage, week)` has a `WRITTEN` `league_office_runs` row.
 
-    If missing, ingests the save first; if still missing or `FAILED`, replans directly via
-    `pipeline.league_office` on the current save. Raises `StepFailed` on any failure so the
-    caller never advances an unplanned or failed week.
+    Quits any loaded franchise via `release()` first (requiring `status == 'ok'` on `FRANCHISE_LIST`
+    before touching the save). If the row is missing, ingests the save first; if still missing or
+    `FAILED`, replans directly via `pipeline.league_office`. Returns the stage read from the save
+    (or `None` when skipped under legacy mocks), and raises `StepFailed` on any failure so the
+    caller never advances an unplanned or failed week or writes while Madden holds the franchise.
     """
     if week_status_reader is None and run_status_reader is None and runner is not None:
         if force_ingest:
+            rel = release(run, runner=runner, python=python,
+                          run_dir=os.path.join(run_dir, "release") if run_dir else None)
+            if rel.get("status") != "ok":
+                why = rel.get("reason") or rel.get("why") or "not on FRANCHISE_LIST"
+                raise StepFailed(f"franchise may still be open (quit returned {rel.get('status')}: {why})")
             ingest(run, runner=runner, python=python, auto_init=False, environ=environ, saves_dir=saves_dir)
-        return
+        return None
+    rel = release(run, runner=runner, python=python,
+                  run_dir=os.path.join(run_dir, "release") if run_dir else None)
+    if rel.get("status") != "ok":
+        why = rel.get("reason") or rel.get("why") or "not on FRANCHISE_LIST"
+        raise StepFailed(f"franchise may still be open (quit returned {rel.get('status')}: {why})")
     try:
         snap_path, season, stage, week = _save_stage_info(
             run, runner=runner, run_dir=run_dir, saves_dir=saves_dir,
@@ -765,11 +777,15 @@ def _ensure_current_week_planned(run, *, runner=None, python=None, run_dir=None,
         _plan_stage_on_save(
             run, snap_path, stage, runner=runner, python=python, environ=environ, saves_dir=saves_dir,
         )
+    return stage
 
 
 def _handle_changed_save_stop(run, res, *, runner=None, python=None, run_dir=None, environ=None,
                               saves_dir=None, run_status_reader=None, week_status_reader=None):
-    """Capture, ingest, and plan the save when a non-ok stop changed `save_sha256` (M-3760)."""
+    """Quit, capture, ingest, and plan the save when a non-ok stop changed `save_sha256` (M-3760)."""
+    orig_status = res.get("status", "stop")
+    orig_kind = res.get("kind")
+    orig_reason = res.get("reason")
     try:
         _ensure_current_week_planned(
             run, runner=runner, python=python, run_dir=run_dir, environ=environ,
@@ -778,9 +794,13 @@ def _handle_changed_save_stop(run, res, *, runner=None, python=None, run_dir=Non
         )
         res["save_changed_ingested"] = True
     except StepFailed as exc:
+        if orig_kind is not None:
+            res["pilot_kind"] = orig_kind
+        if orig_reason is not None:
+            res["pilot_reason"] = orig_reason
         res["status"] = "failed"
         res["kind"] = "LeagueOfficeFailed"
-        res["reason"] = f"save changed during {res.get('status', 'stop')} and ingest/plan failed: {exc}"
+        res["reason"] = f"save changed during {orig_status} and ingest/plan failed: {exc}"
 
 
 def _check_post_ingest_runs(run, res, stop_name, prev_run_id, *, run_status_reader=None, runner=None,
@@ -804,8 +824,8 @@ def _check_post_ingest_runs(run, res, stop_name, prev_run_id, *, run_status_read
         res["reason"] = f"{stop_name} league office {bad.get('stage')} {bad.get('status')}: {err}"
         return False
     is_week_step = (
-        str((res.get("to") or {}).get("phase", "")).upper() == "WEEK"
-        or str(stop_name).upper() == "WEEK"
+        in_season((res.get("to") or {}).get("phase"))
+        or in_season(stop_name)
     )
     is_required_offseason = (
         str(stop_name).upper() in ("RE-SIGN", "DRAFT", "RECAP_UDFA")
@@ -817,24 +837,43 @@ def _check_post_ingest_runs(run, res, stop_name, prev_run_id, *, run_status_read
         res["reason"] = f"{stop_name} produced no league_office_runs row"
         return False
     if week_status_reader is not None or runner is None:
-        prev_hdr = res.get("from") or res.get("from_stop") or {}
-        if str(prev_hdr.get("phase", "")).upper() == "WEEK":
-            prev_year, prev_week = prev_hdr.get("year"), prev_hdr.get("week")
-            if prev_year is not None and prev_week is not None:
+        week_run = next(
+            (r for r in reversed(new_runs or ())
+             if r.get("stage") in ("REGULAR_WEEK", "PLAYOFF_WEEK") and r.get("status") == "WRITTEN"),
+            None,
+        )
+        if is_week_step and str(stop_name).upper() != "PRO BOWL" and week_run is None:
+            res["status"] = "failed"
+            res["kind"] = "LeagueOfficeMissing"
+            res["reason"] = f"{stop_name} produced no WRITTEN REGULAR_WEEK/PLAYOFF_WEEK league_office_runs row"
+            return False
+        if week_run is not None:
+            cur_season, cur_week, cur_stage = week_run.get("season"), week_run.get("week"), week_run.get("stage")
+            if cur_season is None or cur_week is None:
+                res["status"] = "failed"
+                res["kind"] = "LeagueOfficeMissing"
+                res["reason"] = f"{cur_stage} run {week_run.get('id')} has no (season, week) to verify prior week"
+                return False
+            check_week = None
+            if cur_stage == "REGULAR_WEEK" and int(cur_week) >= 2:
+                check_week = int(cur_week) - 1
+            elif cur_stage == "PLAYOFF_WEEK" and int(cur_week) == 19:
+                check_week = 18
+            if check_week is not None:
                 try:
                     prev_row = (week_status_reader or _latest_league_office_run_for_week)(
-                        run, prev_year, "REGULAR_WEEK", prev_week,
+                        run, cur_season, "REGULAR_WEEK", check_week,
                     )
                 except LeagueOfficeUnreadableError as exc:
                     res["status"] = "failed"
                     res["kind"] = "LeagueOfficeUnreadable"
-                    res["reason"] = f"WEEK {prev_week} {exc}"
+                    res["reason"] = f"WEEK {check_week} {exc}"
                     return False
                 if prev_row is None or prev_row.get("status") != "WRITTEN":
                     res["status"] = "failed"
                     res["kind"] = "LeagueOfficeMissing"
                     res["reason"] = (
-                        f"WEEK {prev_week} ({prev_year}) had no WRITTEN league_office_runs row before advance"
+                        f"WEEK {check_week} ({cur_season}) had no WRITTEN league_office_runs row before advance"
                     )
                     return False
     if seen_written_stops is not None:
@@ -1216,8 +1255,9 @@ def _run_body(name, *, base_save, resume, offseason, max_stops, max_weeks, fast_
               seed_plan, saves_dir, do_report, environ, decision_fn, decision_targets,
               feature_fn, feature_targets, allow_changed_save, t0, park_info, run_status_reader=None,
               week_status_reader=None):
+    resumed_stage = None
     if resume and not fast_season:
-        _ensure_current_week_planned(
+        resumed_stage = _ensure_current_week_planned(
             name, runner=runner, python=python, run_dir=run_dir, environ=environ,
             saves_dir=saves_dir, run_status_reader=run_status_reader,
             week_status_reader=week_status_reader,
@@ -1275,13 +1315,17 @@ def _run_body(name, *, base_save, resume, offseason, max_stops, max_weeks, fast_
         progress.add("ingest-playoffs")
         progress.season_done()
     stops = []
-    if season_ok and offseason:
+    already_in_next_season = bool(resume and season_done and resumed_stage in ("REGULAR_WEEK", "PLAYOFF_WEEK"))
+    if season_ok and offseason and not already_in_next_season:
         stops = walk_offseason(name, runner=runner, python=python, max_stops=max_stops, work_dir=run_dir,
                                environ=environ, saves_dir=saves_dir,
                                allow_changed_save=allow_changed_save, run_status_reader=run_status_reader,
                                week_status_reader=week_status_reader)
         progress.add("offseason")
-    offseason_ok = offseason_finished(stops) if (season_ok and offseason) else True
+    offseason_ok = (
+        True if already_in_next_season
+        else (offseason_finished(stops) if (season_ok and offseason) else True)
+    )
     complete = bool(season_ok and offseason_ok)
     if season_ok and offseason and not offseason_ok:
         last = stops[-1] if stops else {}

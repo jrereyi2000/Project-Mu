@@ -1470,12 +1470,19 @@ def _init_resume_progress(seasons_dir, name="unit", *, season_done=True):
 
 
 def test_resume_failed_week_replans_before_advance_and_refuses_if_plan_fails(tmp_path):
-    """M-3760 Cause 1: when latest league_office_runs for current (season, stage, week) is FAILED,
-    resume replans on the current save before any advance, and refuses (0 advances) if replan fails."""
+    """M-3760 Cause 1 & F3/F8: when latest league_office_runs for current (season, stage, week) is FAILED,
+    resume replans on the current save before any advance (keyed by snapshot's (season, stage, week)),
+    refuses (0 advances) if replan fails, and on season_done=True at REGULAR_WEEK never enters walk_offseason."""
     seasons_dir = tmp_path / "s"
     _init_resume_progress(seasons_dir, season_done=True)
     calls = []
-    # Replan fails -> StepFailed raised, 0 advance calls
+    seen_keys = []
+
+    def reader_fail(run, s, st, wk):
+        seen_keys.append((s, st, wk))
+        return {"id": 33, "stage": "REGULAR_WEEK", "season": s, "week": wk, "status": "FAILED", "error": "boom"}
+
+    # Replan fails -> StepFailed raised, 0 advance calls; key matches snapshot's (2026, REGULAR_WEEK, 1)
     with pytest.raises(L.StepFailed, match="REGULAR_WEEK replan failed"):
         L.run(
             "unit",
@@ -1485,25 +1492,48 @@ def test_resume_failed_week_replans_before_advance_and_refuses_if_plan_fails(tmp
             seasons_dir=str(seasons_dir),
             saves_dir="/saves",
             do_report=False,
-            week_status_reader=lambda run, s, st, wk: {
-                "id": 33, "stage": "REGULAR_WEEK", "season": s, "week": wk, "status": "FAILED", "error": "boom"
-            },
+            week_status_reader=reader_fail,
         )
+    assert seen_keys == [(2026, "REGULAR_WEEK", 1)]
     assert not any("advance" in c for c in calls)
     assert any("pipeline.league_office" in " ".join(c) for c in calls)
+    joined0 = [" ".join(c) for c in calls]
+    assert next(i for i, j in enumerate(joined0) if "quit" in j) < next(i for i, j in enumerate(joined0) if "pipeline.league_office" in j)
 
-    # Replan succeeds -> pipeline.league_office runs BEFORE advance
-    calls2 = []
-    res = L.run(
+    # M-3777 F3: season_done=True when save is already at REGULAR_WEEK W1 -> replan runs, 0 advances, offseason finished
+    calls_f3 = []
+    res_f3 = L.run(
         "unit",
         resume=True,
-        runner=_runner(calls2, [{"status": "ok", "to": {"year": 2027, "phase": "WEEK", "week": 2}}]),
+        runner=_runner(calls_f3),
         python="py",
         seasons_dir=str(seasons_dir),
         saves_dir="/saves",
         do_report=False,
+        week_status_reader=lambda run, s, st, wk: {
+            "id": 33, "stage": "REGULAR_WEEK", "season": s, "week": wk, "status": "FAILED", "error": "boom"
+        },
+    )
+    assert res_f3["season_complete"] is True
+    assert res_f3["offseason_complete"] is True
+    assert not any("advance" in c for c in calls_f3)
+    assert any("pipeline.league_office" in " ".join(c) for c in calls_f3)
+
+    # In-season resume (season_done=False): replan succeeds -> pipeline.league_office runs BEFORE advance
+    seasons_dir2 = tmp_path / "s2"
+    _init_resume_progress(seasons_dir2, season_done=False)
+    calls2 = []
+    res = L.run(
+        "unit",
+        resume=True,
+        offseason=False,
+        runner=_runner(calls2, [{"status": "ok", "to": {"year": 2026, "phase": "WEEK", "week": 2}}, STAFF]),
+        python="py",
+        seasons_dir=str(seasons_dir2),
+        saves_dir="/saves",
+        do_report=False,
         run_status_reader=lambda run, *, after_run_id=None: [
-            {"id": 34, "stage": "REGULAR_WEEK", "status": "WRITTEN", "error": None}
+            {"id": 34, "stage": "REGULAR_WEEK", "season": 2026, "week": 2, "status": "WRITTEN", "error": None}
         ],
         week_status_reader=lambda run, s, st, wk: (
             {"id": 33, "stage": "REGULAR_WEEK", "season": s, "week": wk, "status": "FAILED", "error": "boom"}
@@ -1518,8 +1548,9 @@ def test_resume_failed_week_replans_before_advance_and_refuses_if_plan_fails(tmp
 
 
 def test_handback_after_save_sha_changed_ingests_before_next_advance(tmp_path):
-    """M-3760 Cause 2: stop_01-7 handback with changed save_sha256 ingests/plans the save's real week
-    before stop_01-8 can advance."""
+    """M-3760 Cause 2 & F2/F7/F8: stop_01-7 handback with changed save_sha256 quits first, ingests/plans
+    the save's real week, refuses without watch_save/league_office if quit fails, and stop_01-8 with W2
+    missing refuses with LeagueOfficeMissing."""
     seasons_dir = tmp_path / "s"
     _init_resume_progress(seasons_dir, season_done=True)
     stop_01_7 = {
@@ -1537,10 +1568,43 @@ def test_handback_after_save_sha_changed_ingests_before_next_advance(tmp_path):
         "save_sha256": "15801839b668909a3db68b495d78533f722e6a06cdf372969218113aa074e197",
         "save_sha256_after": "3295e9bbb25afa75ca7500a146ad3e42493dcab173bbb434082c37b27a23bc15",
     }
+
+    # F2 & F7: if quit does not reach FRANCHISE_LIST, 0 watch_save and 0 league_office calls, pilot_reason preserved
+    calls_open = []
+    base_open = _runner(calls_open, [dict(stop_01_7)])
+
+    def runner_quit_stuck(cmd, **kw):
+        if "quit" in cmd:
+            calls_open.append([str(c) for c in cmd])
+            return types.SimpleNamespace(
+                returncode=1,
+                stdout=json.dumps({"status": "handback", "screen": "QUIT_CONFIRM", "reason": "still on QUIT_CONFIRM"}),
+                stderr="",
+            )
+        return base_open(cmd, **kw)
+
+    stopped = L.walk_offseason(
+        "unit",
+        runner=runner_quit_stuck,
+        python="py",
+        saves_dir="/saves",
+        run_status_reader=lambda run, *, after_run_id=None: [],
+        week_status_reader=lambda run, s, st, wk: None,
+    )
+    assert len(stopped) == 1
+    assert stopped[0]["status"] == "failed"
+    assert stopped[0]["kind"] == "LeagueOfficeFailed"
+    assert "save changed during handback" in stopped[0]["reason"]
+    assert "franchise may still be open" in stopped[0]["reason"]
+    assert stopped[0]["pilot_kind"] == "Stuck"
+    assert stopped[0]["pilot_reason"] == "highlight on QUIT_CONFIRM is unreadable"
+    assert not any("pipeline.watch_save" in " ".join(c) for c in calls_open)
+    assert not any("pipeline.league_office" in " ".join(c) for c in calls_open)
+
+    # Quit ok -> quit -> snapshot -> ingest -> plan order; then stop_01-8 with W2 missing refuses
     calls = []
-    # During stop_01-7, week 2 has no WRITTEN row yet until ingest runs
     ingested_w2 = {"done": False}
-    base_runner = _runner(calls, [stop_01_7])
+    base_runner = _runner(calls, [dict(stop_01_7)])
 
     def runner_with_ingest(cmd, **kw):
         res = base_runner(cmd, **kw)
@@ -1553,47 +1617,81 @@ def test_handback_after_save_sha_changed_ingests_before_next_advance(tmp_path):
             return {"id": 34, "stage": st, "season": s, "week": wk, "status": "WRITTEN", "error": None}
         return {"id": 33, "stage": st, "season": s, "week": wk, "status": "WRITTEN", "error": None}
 
-    first = L.run(
+    first = L.walk_offseason(
         "unit",
-        resume=True,
         runner=runner_with_ingest,
         python="py",
-        seasons_dir=str(seasons_dir),
+        work_dir=str(seasons_dir / "unit"),
         saves_dir="/saves",
-        do_report=False,
         run_status_reader=lambda run, *, after_run_id=None: [
-            {"id": 34, "stage": "REGULAR_WEEK", "status": "WRITTEN", "error": None}
+            {"id": 34, "stage": "REGULAR_WEEK", "season": 2027, "week": 2, "status": "WRITTEN", "error": None}
         ],
         week_status_reader=week_reader,
     )
-    assert first["stops"][0]["save_changed_ingested"] is True
+    assert first[0]["save_changed_ingested"] is True
     joined = [" ".join(c) for c in calls]
     adv_idx = next(i for i, j in enumerate(joined) if "advance" in j)
+    quit_after_idx = next(i for i, j in enumerate(joined) if i > adv_idx and "quit" in j)
+    snap_idx = next(i for i, j in enumerate(joined) if i > adv_idx and "pc_save_reader" in j)
     ing_idx = next(i for i, j in enumerate(joined) if "pipeline.watch_save" in j)
-    assert adv_idx < ing_idx
+    assert adv_idx < quit_after_idx < snap_idx < ing_idx
 
-    # Now stop_01-8 runs on resume only after W2 is WRITTEN
-    calls2 = []
-    second = L.run(
+    # stop_01-8 replay with W2 still missing -> LeagueOfficeMissing refusal
+    refused_w2 = L.walk_offseason(
         "unit",
-        resume=True,
-        runner=_runner(calls2, [stop_01_8]),
+        runner=_runner([], [dict(stop_01_8)]),
         python="py",
-        seasons_dir=str(seasons_dir),
         saves_dir="/saves",
-        do_report=False,
         run_status_reader=lambda run, *, after_run_id=None: [
-            {"id": 35, "stage": "REGULAR_WEEK", "status": "WRITTEN", "error": None}
+            {"id": 35, "stage": "REGULAR_WEEK", "season": 2027, "week": 3, "status": "WRITTEN", "error": None}
+        ],
+        week_status_reader=lambda run, s, st, wk: None if wk == 2 else {"id": 35, "status": "WRITTEN"},
+    )
+    assert refused_w2[0]["status"] == "failed"
+    assert refused_w2[0]["kind"] == "LeagueOfficeMissing"
+    assert "WEEK 2 (2027)" in refused_w2[0]["reason"]
+
+    # stop_01-8 replay when W2 IS WRITTEN -> completes
+    second = L.walk_offseason(
+        "unit",
+        runner=_runner([], [dict(stop_01_8)]),
+        python="py",
+        saves_dir="/saves",
+        run_status_reader=lambda run, *, after_run_id=None: [
+            {"id": 35, "stage": "REGULAR_WEEK", "season": 2027, "week": 3, "status": "WRITTEN", "error": None}
         ],
         week_status_reader=lambda run, s, st, wk: {
-            "id": 34, "stage": "REGULAR_WEEK", "season": s, "week": wk, "status": "WRITTEN", "error": None
+            "id": 34, "stage": "REGULAR_WEEK", "season": 2027, "week": wk, "status": "WRITTEN", "error": None
         },
     )
-    assert second["season_complete"] is True
+    assert second[0]["status"] == "ok"
 
 
 def test_walk_season_and_offseason_missing_regular_week_row_fails(tmp_path):
-    """M-3760 H1: every REGULAR_WEEK step in walk_season and walk_offseason requires a WRITTEN row."""
+    """M-3760 H1 & M-3777 F1: REGULAR_WEEK checks derive (season, week) from the ingested run (never OCR
+    headers) and require (season, REGULAR_WEEK, week-1) WRITTEN for week>=2 and week 18 for PLAYOFF_WEEK 19."""
+    # F1: OCR header misreads 2028 on a 2026 week-4 stop, while WRITTEN rows exist for 2026 W3 & W4 -> PASS
+    stops_ocr_slip = L.walk_season(
+        "unit",
+        max_weeks=1,
+        runner=_runner([], [{
+            "status": "ok",
+            "from": {"year": 2028, "phase": "WEEK", "week": 4},
+            "to": {"year": 2028, "phase": "WEEK", "week": 4},
+        }]),
+        python="py",
+        saves_dir="/saves",
+        run_status_reader=lambda run, *, after_run_id=None: [
+            {"id": 4, "stage": "REGULAR_WEEK", "season": 2026, "week": 4, "status": "WRITTEN", "error": None}
+        ],
+        week_status_reader=lambda run, s, st, wk: (
+            {"id": 3, "stage": "REGULAR_WEEK", "season": 2026, "week": 3, "status": "WRITTEN"}
+            if (s, st, wk) == (2026, "REGULAR_WEEK", 3) else None
+        ),
+    )
+    assert len(stops_ocr_slip) == 1
+    assert stops_ocr_slip[0]["status"] == "ok"
+
     # walk_season: WEEK 2 with no league_office_runs row -> LeagueOfficeMissing
     stops_s = L.walk_season(
         "unit",
@@ -1629,7 +1727,7 @@ def test_walk_season_and_offseason_missing_regular_week_row_fails(tmp_path):
         python="py",
         saves_dir="/saves",
         run_status_reader=lambda run, *, after_run_id=None: [
-            {"id": 35, "stage": "REGULAR_WEEK", "status": "WRITTEN", "error": None}
+            {"id": 35, "stage": "REGULAR_WEEK", "season": 2027, "week": 3, "status": "WRITTEN", "error": None}
         ],
         week_status_reader=lambda run, s, st, wk: None if wk == 2 else {"id": 35, "status": "WRITTEN"},
     )
@@ -1638,7 +1736,7 @@ def test_walk_season_and_offseason_missing_regular_week_row_fails(tmp_path):
     assert stops_prev[0]["kind"] == "LeagueOfficeMissing"
     assert "WEEK 2" in stops_prev[0]["reason"]
 
-    # walk_season: WEEK 18 -> WILDCARD also verifies WEEK 18 had a WRITTEN row
+    # walk_season: PLAYOFF_WEEK 19 (WILDCARD) verifies REGULAR_WEEK 18 had a WRITTEN row
     stops_w18 = L.walk_season(
         "unit",
         runner=_runner([], [{
@@ -1649,7 +1747,7 @@ def test_walk_season_and_offseason_missing_regular_week_row_fails(tmp_path):
         python="py",
         saves_dir="/saves",
         run_status_reader=lambda run, *, after_run_id=None: [
-            {"id": 40, "stage": "PLAYOFF_WEEK", "status": "WRITTEN", "error": None}
+            {"id": 40, "stage": "PLAYOFF_WEEK", "season": 2027, "week": 19, "status": "WRITTEN", "error": None}
         ],
         week_status_reader=lambda run, s, st, wk: None if wk == 18 else {"id": 40, "status": "WRITTEN"},
     )
@@ -1657,3 +1755,18 @@ def test_walk_season_and_offseason_missing_regular_week_row_fails(tmp_path):
     assert stops_w18[0]["status"] == "failed"
     assert stops_w18[0]["kind"] == "LeagueOfficeMissing"
     assert "WEEK 18" in stops_w18[0]["reason"]
+
+    # F1: missing (season, week) on ingested run refuses rather than skipping silently
+    stops_nokey = L.walk_season(
+        "unit",
+        runner=_runner([], [_week(4)]),
+        python="py",
+        saves_dir="/saves",
+        run_status_reader=lambda run, *, after_run_id=None: [
+            {"id": 41, "stage": "REGULAR_WEEK", "season": None, "week": 4, "status": "WRITTEN", "error": None}
+        ],
+        week_status_reader=lambda run, s, st, wk: {"id": 40, "status": "WRITTEN"},
+    )
+    assert len(stops_nokey) == 1
+    assert stops_nokey[0]["status"] == "failed"
+    assert stops_nokey[0]["kind"] == "LeagueOfficeMissing"

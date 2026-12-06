@@ -1,0 +1,262 @@
+{
+ "step": 50,
+ "screen": "QUIT_CONFIRM",
+ "png": "/home/jrereyi/Project-Mu/data/tuning/seasons/PSHD/stop_01-7/steps/0050_QUIT_CONFIRM.png",
+ "lines": [
+  "GAMEDAY",
+  "MANAGE ROSTER",
+  "COACH CENTRAL",
+  "LEAGUE",
+  "OPTIONS",
+  "WARNING",
+  "Are you sure you want to quit?",
+  "234",
+  "10 [C] D.CANALES",
+  "(1-0-0)",
+  "LINEFORAN",
+  "EXTENSION?",
+  "SELECT"
+ ],
+ "words": [
+  {
+   "text": "GAMEDAY",
+   "box": [
+    145,
+    8,
+    76,
+    22
+   ],
+   "line": 0
+  },
+  {
+   "text": "MANAGE",
+   "box": [
+    393,
+    13,
+    67,
+    22
+   ],
+   "line": 1
+  },
+  {
+   "text": "ROSTER",
+   "box": [
+    464,
+    14,
+    60,
+    23
+   ],
+   "line": 1
+  },
+  {
+   "text": "COACH",
+   "box": [
+    568,
+    17,
+    53,
+    22
+   ],
+   "line": 2
+  },
+  {
+   "text": "CENTRAL",
+   "box": [
+    626,
+    18,
+    69,
+    22
+   ],
+   "line": 2
+  },
+  {
+   "text": "LEAGUE",
+   "box": [
+    735,
+    20,
+    58,
+    22
+   ],
+   "line": 3
+  },
+  {
+   "text": "OPTIONS",
+   "box": [
+    831,
+    22,
+    68,
+    23
+   ],
+   "line": 4
+  },
+  {
+   "text": "WARNING",
+   "box": [
+    874,
+    700,
+    163,
+    43
+   ],
+   "line": 5
+  },
+  {
+   "text": "Are",
+   "box": [
+    795,
+    768,
+    38,
+    18
+   ],
+   "line": 6
+  },
+  {
+   "text": "you",
+   "box": [
+    839,
+    773,
+    37,
+    17
+   ],
+   "line": 6
+  },
+  {
+   "text": "sure",
+   "box": [
+    883,
+    774,
+    45,
+    14
+   ],
+   "line": 6
+  },
+  {
+   "text": "you",
+   "box": [
+    935,
+    775,
+    37,
+    17
+   ],
+   "line": 6
+  },
+  {
+   "text": "want",
+   "box": [
+    979,
+    773,
+    50,
+    17
+   ],
+   "line": 6
+  },
+  {
+   "text": "to",
+   "box": [
+    1036,
+    773,
+    20,
+    17
+   ],
+   "line": 6
+  },
+  {
+   "text": "quit?",
+   "box": [
+    1064,
+    774,
+    51,
+    21
+   ],
+   "line": 6
+  },
+  {
+   "text": "234",
+   "box": [
+    1324,
+    32,
+    29,
+    22
+   ],
+   "line": 7
+  },
+  {
+   "text": "10",
+   "box": [
+    1574,
+    41,
+    33,
+    16
+   ],
+   "line": 8
+  },
+  {
+   "text": "[C]",
+   "box": [
+    1625,
+    39,
+    19,
+    20
+   ],
+   "line": 8
+  },
+  {
+   "text": "D.CANALES",
+   "box": [
+    1653,
+    42,
+    80,
+    18
+   ],
+   "line": 8
+  },
+  {
+   "text": "(1-0-0)",
+   "box": [
+    342,
+    152,
+    79,
+    32
+   ],
+   "line": 9
+  },
+  {
+   "text": "LINEFORAN",
+   "box": [
+    109,
+    489,
+    200,
+    45
+   ],
+   "line": 10
+  },
+  {
+   "text": "EXTENSION?",
+   "box": [
+    108,
+    539,
+    210,
+    45
+   ],
+   "line": 11
+  },
+  {
+   "text": "SELECT",
+   "box": [
+    84,
+    1025,
+    46,
+    17
+   ],
+   "line": 12
+  }
+ ],
+ "hash": "7ccccef8f0003c18",
+ "loaded_franchise": "TUNE-PSHD",
+ "t": 1796509615.381,
+ "timing_ms": {
+  "capture": 82.9,
+  "ocr": 200.1,
+  "save": 225.9,
+  "classify": 0.7
+ },
+ "transport": "daemon"
+}

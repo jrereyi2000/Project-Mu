@@ -456,11 +456,9 @@ def test_highlight_stops_before_the_first_arrow_when_only_the_selection_is_unrea
     assert read_stop(tmp_path)["kind"] == "Stuck"
 
 
-def test_highlight_keeps_the_measured_blind_press_where_the_selection_never_reads(tmp_path, notices):
-    """M-1052 (audit-cp): QUIT_CONFIRM's selected NO is absent from Windows OCR, so the TUNE quit
-    depends on one blind Down landing on YES (110 of 159 captured quit frames). The strict rule is
-    per screen; a screen without `unreadable_selection: stop` keeps it: real frame 0003 reads YES
-    and no selection, one Down makes 0004 read YES."""
+def test_highlight_reads_quit_confirm_no_by_geometry_and_presses_up_onto_yes(tmp_path, notices):
+    """M-3760 / M-3777 F6: real frame 0003 drops NO from OCR while YES is read; dialog_button_highlight
+    reads NO (not unreadable) and Pilot.highlight('YES') presses up once onto 0004 (YES)."""
     before, after = quit_frame("0003"), quit_frame("0004")
     options = CAT["screens"]["QUIT_CONFIRM"]["options"]
     assert "unreadable_selection" not in CAT["screens"]["QUIT_CONFIRM"]
@@ -472,6 +470,28 @@ def test_highlight_keeps_the_measured_blind_press_where_the_selection_never_read
     p.frame, p.screen, p.step = before, "QUIT_CONFIRM", 1
     p.highlight("YES")
     assert driver.keys == ["up"]
+
+
+def test_highlight_stops_stuck_when_quit_confirm_has_neither_ocr_nor_geometry(tmp_path, notices):
+    """M-3777 F6: when both border_highlight and dialog_button_highlight fail AND 'YES' has no OCR box,
+    Pilot.highlight('YES') stops Stuck with zero keys (never presses blind)."""
+    words = [
+        {"text": "WARNING", "box": [874, 700, 163, 43], "line": 0},
+        {"text": "Are", "box": [795, 768, 38, 18], "line": 1},
+        {"text": "you", "box": [839, 773, 37, 17], "line": 1},
+        {"text": "sure", "box": [883, 774, 45, 14], "line": 1},
+        {"text": "you", "box": [935, 775, 37, 17], "line": 1},
+        {"text": "want", "box": [979, 773, 50, 17], "line": 1},
+        {"text": "to", "box": [1036, 773, 20, 17], "line": 1},
+        {"text": "quit?", "box": [1064, 774, 51, 21], "line": 1},
+    ]
+    fr = Frame(None, words, ["WARNING", "Are you sure you want to quit?"])
+    driver = FakeMadden("QUIT_CONFIRM")
+    p = Pilot(CAT, tmp_path, driver=driver, sleep=lambda s: None, clock=lambda: 0.0)
+    p.frame, p.screen, p.step = fr, "QUIT_CONFIRM", 1
+    with pytest.raises(Stuck, match="no on-screen box"):
+        p.highlight("YES")
+    assert driver.keys == []
 
 
 def test_highlight_still_reads_a_known_selection_and_moves_one_verified_press_at_a_time(tmp_path, notices):

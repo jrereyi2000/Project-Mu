@@ -419,12 +419,12 @@ def test_quit_confirm_dialog_button_highlight_without_option_ocr(tmp_path):
     fr_yes = screens.Frame(str(yes_png), words, lines)
     assert screens.dialog_button_highlight(fr_yes, dlg) == "YES"
 
-    # Single-candidate guard: both bands bright -> None (never guesses)
+    # Single-candidate guard: two separated bright bands (both button height, >4px gap) -> None (never guesses)
     both_png = tmp_path / "quit_both.png"
     im3 = Image.new("RGB", (1920, 1080), (15, 18, 25))
     d3 = ImageDraw.Draw(im3)
-    d3.rectangle([660, 840, 1260, 895], fill=(245, 245, 245))
-    d3.rectangle([660, 896, 1260, 951], fill=(245, 245, 245))
+    d3.rectangle([660, 840, 1260, 888], fill=(245, 245, 245))
+    d3.rectangle([660, 898, 1260, 946], fill=(245, 245, 245))
     im3.save(both_png)
     assert screens.dialog_button_highlight(screens.Frame(str(both_png), words, lines), dlg) is None
 
@@ -450,3 +450,50 @@ def test_quit_confirm_dialog_button_highlight_without_option_ocr(tmp_path):
     p.look()
     p.highlight("YES")
     assert driver.keys == ["up"]
+
+
+def test_real_pshd_quit_confirm_fixture_reads_no_and_presses_up(tmp_path):
+    """M-3777 F5: real PSHD stop_01-7 0050_QUIT_CONFIRM frame drops YES/NO from OCR; border_highlight is
+    None, dialog_button_highlight reads NO, and Pilot.highlight('YES') presses up once."""
+    from pathlib import Path
+    from PIL import ImageDraw
+    from tools.madden_pilot import navigate, screens
+
+    cat = screens.load_catalog()
+    spec = cat["screens"]["QUIT_CONFIRM"]
+    fix_dir = Path(__file__).resolve().parent / "fixtures" / "quit_confirm"
+    doc = json.loads((fix_dir / "pshd_0050_QUIT_CONFIRM.json").read_text())
+    png = str(fix_dir / "pshd_0050_QUIT_CONFIRM.png")
+    fr = screens.Frame(png, doc["words"], doc["lines"])
+    assert fr.find("YES") is None and fr.find("NO") is None
+    assert screens.border_highlight(fr, spec["options"]) is None
+    assert screens.dialog_button_highlight(fr, spec["dialog_buttons"]) == "NO"
+
+    # Second frame simulates YES highlighted after pressing up
+    yes_png = tmp_path / "yes.png"
+    im = Image.new("RGB", (1920, 1080), (15, 18, 25))
+    ImageDraw.Draw(im).rectangle([660, 840, 1260, 895], fill=(245, 245, 245))
+    im.save(yes_png)
+    fr_yes = screens.Frame(str(yes_png), doc["words"], doc["lines"])
+
+    class _Driver:
+        def __init__(self):
+            self.frames = [fr, fr_yes]
+            self.keys = []
+
+        def call(self, cmd):
+            if cmd[0] == "key":
+                self.keys.append(cmd[cmd.index("--name") + 1])
+                return {"ok": True}
+            if cmd[0] == "look":
+                cur = self.frames.pop(0)
+                out = cmd[cmd.index("--out") + 1]
+                Image.open(cur.png).save(out)
+                return {"ok": True, "words": cur.words, "lines": cur.lines, "png": out}
+            return {"ok": True}
+
+    d = _Driver()
+    p = navigate.Pilot(cat, tmp_path, driver=d, sleep=lambda s: None, clock=lambda: 0.0)
+    p.look()
+    p.highlight("YES")
+    assert d.keys == ["up"]
