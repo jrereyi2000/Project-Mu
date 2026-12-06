@@ -916,8 +916,13 @@ def resume_talks(cur, b, valuer, rng, llm, log=None):
             log(f"  talk #{nid}: already played this stop")
             continue
         offer_turn = next((t for t in reversed(turns) if t.get("assets")), None)
+        offer = _engine_assets(b, offer_turn["assets"]) if offer_turn is not None else []
+        if not _ge().cpu_deal(b, {"a": _initiator(talk), "b": talk["gm_team_id"]}):
+            _stall(cur, b, valuer, talk, offer, "one side is now user-controlled")
+            rep["stalled"].append(nid)
+            log(f"  talk #{nid}: one side is now user-controlled; stalled")
+            continue
         if offer_turn is not None:
-            offer = _engine_assets(b, offer_turn["assets"])
             why = _rejudge(b, valuer, talk, offer)
             if why:
                 _stall(cur, b, valuer, talk, offer, why)

@@ -908,25 +908,75 @@ def test_talk_diagnostics_is_quiet_on_a_season_with_no_talks():
     assert d["rivals"] == {"division": 0, "conference": 0, "other": 0}
 
 
-def test_borderline_cpu_talk_without_strict_counters_uses_floor_slack(monkeypatch):
-    """M-3766: when no legal counter reaches the strict floor, a borderline offer within CPU_FLOOR_SLACK
-    is accepted instead of immediately REJECTed; deeply negative offers still REJECT."""
-    b, v = setup()
-    borderline = [pl(STAR, 2, 1), pk(4, 1, 1, 2)]              # sg = -4,147 (< strict floor, within $2.5M slack)
-    monkeypatch.setattr(gn, "counter_options", lambda *a, **k: [])
-    opts = gt.options_for(b, v, TALK, 2, borderline)
-    assert [o.action for o in opts] == ["ACCEPT"]
+def test_borderline_cpu_talk_without_strict_counters_uses_floor_slack():
+    """M-3766 / M-3776 A4: with real judge + real counter_options (zero stubs), a legal offer within
+    CPU_FLOOR_SLACK when no strict counter exists is ACCEPTed, while a legal offer below floor - CPU_FLOOR_SLACK
+    unconditionally REJECTs, and a user-controlled team deal never routes to CPU talks."""
+    def _no_counter_books():
+        b, _ = setup()
+        b["picks"] = {k: o for k, o in b["picks"].items() if not (o == 1 and not (k[0] == 2037 and k[1] == 4))}
+        b["booked_players"] = set(b["roster"][1])
+        return b
 
-    lopsided = [pl(STAR, 2, 1), pk(7, 1, 1, 2)]                # too far below even the relaxed floor? check judge
-    j_deep = gn.judge(b, v, {"a": 1, "b": 2, "assets": lopsided}, 1, 2, -gt.CPU_FLOOR_SLACK)
-    if not j_deep["ok"]:
-        opts_deep = gt.options_for(b, v, TALK, 2, lopsided)
-        assert [o.action for o in opts_deep] == ["REJECT"]
-    else:
-        # Force a deeply negative surplus via judge monkeypatch to verify REJECT still fires below relaxed floor
-        monkeypatch.setattr(gn, "judge", lambda b_, v_, d_, u_, g_, res_: {
-            "legal": True, "checks": {}, "su": 1_000_000, "sg": -5_000_000,
-            "floor": 120_000 + res_, "mood": "INSULTED", "ok": -5_000_000 >= 120_000 + res_,
-        })
-        opts_deep = gt.options_for(b, v, TALK, 2, borderline)
-        assert [o.action for o in opts_deep] == ["REJECT"]
+    # Borderline legal offer within CPU_FLOOR_SLACK ($2.5M) -> ACCEPT
+    b1 = _no_counter_books()
+    v1 = ge.Valuer(b1, FITS)
+    offer = [pl(STAR, 2, 1), pk(4, 1, 1, 2)]
+    assert gn.counter_options(b1, v1, {"a": 1, "b": 2, "assets": offer}, 1, 2, 47129, 0) == []
+    assert [o.action for o in gt.options_for(b1, v1, TALK, 2, offer)] == ["ACCEPT"]
+
+    # Legal offer below floor - CPU_FLOOR_SLACK -> unconditional REJECT
+    b2 = _no_counter_books()
+    b2["players"][STAR]["ovr"] = 84
+    b2["players"][STAR]["age"] = 27
+    b2["players"][STAR]["contract"]["end_season"] = 2037
+    b2["players"][STAR]["contract"]["years"] = {2036: (1_000_000, False), 2037: (1_000_000, False)}
+    v2 = ge.Valuer(b2, FITS)
+    res = gn.reserve_for(2036, 1, b2["gm"][2].get("aggressiveness", 0.5))
+    j_strict = gn.judge(b2, v2, {"a": 1, "b": 2, "assets": offer}, 1, 2, res)
+    j_relaxed = gn.judge(b2, v2, {"a": 1, "b": 2, "assets": offer}, 1, 2, res - gt.CPU_FLOOR_SLACK)
+    assert j_strict["legal"] is True and j_relaxed["ok"] is False
+    assert [o.action for o in gt.options_for(b2, v2, TALK, 2, offer)] == ["REJECT"]
+
+    # User-controlled team deal never routes to CPU talks / CPU_FLOOR_SLACK
+    b3 = _no_counter_books()
+    b3["gm"][1]["user_controlled"] = True
+    assert ge.cpu_deal(b3, {"a": 1, "b": 2, "assets": offer}) is False
+
+
+def test_resume_talks_stalls_if_side_became_user_controlled(monkeypatch):
+    """M-3776 A7: a carried-over CPU talk must stall (never auto-accept) if either side is now user-controlled."""
+    b, v = setup()
+    b["gm"][1]["user_controlled"] = True
+    stalled_calls = []
+
+    class _Cur:
+        def __init__(self):
+            self._rows = [(77,)]
+
+        def execute(self, sql, params=()):
+            s = " ".join(sql.split())
+            if "WHERE season = %s AND kind = 'CPU' AND status = 'OPEN'" in s:
+                self._rows = [(77,)]
+            else:
+                self._rows = []
+            return self
+
+        def fetchall(self):
+            return list(self._rows)
+
+        def fetchone(self):
+            return None
+
+    monkeypatch.setattr(gt, "stall_orphan_talks", lambda *a, **k: None)
+    monkeypatch.setattr(gt, "_talk", lambda cur, nid: dict(TALK, id=nid, status="OPEN"))
+    monkeypatch.setattr(gt, "_turns", lambda cur, nid: [
+        {"turn_no": 1, "actor": "GM_A", "action": "OFFER", "actor_team_id": 1, "assets": OPENING, "week": 3, "stage": None}
+    ])
+    monkeypatch.setattr(gt, "_stall", lambda cur, books, valuer, talk, offer, reason, status="STALLED": stalled_calls.append((talk["id"], reason, status)))
+    monkeypatch.setattr(gt, "advance_talk", lambda *a, **k: (_ for _ in ()).throw(AssertionError("advance_talk must not run")))
+
+    rep = gt.resume_talks(_Cur(), b, v, random.Random(1), None)
+    assert rep["stalled"] == [77]
+    assert rep["agreed"] == []
+    assert stalled_calls == [(77, "one side is now user-controlled", "STALLED")]

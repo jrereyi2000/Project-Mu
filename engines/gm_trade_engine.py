@@ -340,7 +340,7 @@ def poisson(rng, lam):
 
 def weekly_budget(season, week, executed, decided, open_count, first_week=1, target=IN_SEASON_TARGET):
     """{n, e_w, p_exec, target}: this week's new proposals. e_w = (target - executed) x shape_w / remaining shape;
-    n ~ Poisson(e_w / p_exec), seeded random.Random(f"{season}:{week}"), capped at max_new(week) (4; 8 and 14 in
+    n ~ Poisson(e_w / p_exec), seeded random.Random(f"{season}:{week}"), capped at max_new(week) (6; 12 and 21 in
     the two deadline weeks) and by IN_SEASON_MAX_OPEN open proposals."""
     tgt = scaled_target(target, first_week)
     remaining = sum(week_shape(w) for w in range(week, TRADE_DEADLINE_WEEK + 1))
