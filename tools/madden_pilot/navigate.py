@@ -26,7 +26,8 @@ import time
 from collections import deque
 from pathlib import Path
 
-from tools.madden_pilot.screens import (UNKNOWN, Frame, border_highlight, classify, label_match,
+from tools.madden_pilot.screens import (UNKNOWN, Frame, border_highlight, classify,
+                                        dialog_button_highlight, label_match,
                                         nearest_screens, norm, rail_band, unknown_signature)
 from tools.madden_pilot import sim, win
 
@@ -1310,6 +1311,8 @@ class Pilot:
                 read = border_highlight(frame, labels, reach=spec.get("border_reach", 0.06),
                                         aliases=spec.get("aliases"),
                                         fuzzy=bool(spec.get("fuzzy_options")))
+                if read is None and spec.get("dialog_buttons"):
+                    read = dialog_button_highlight(frame, spec["dialog_buttons"])
         elif mode == "border":
             if self.highlight_reader:
                 read = self.highlight_reader(frame, labels, spec)
@@ -1317,6 +1320,8 @@ class Pilot:
                 read = border_highlight(frame, labels, reach=spec.get("border_reach", 0.06),
                                         aliases=spec.get("aliases"),
                                         fuzzy=bool(spec.get("fuzzy_options")))
+                if read is None and spec.get("dialog_buttons"):
+                    read = dialog_button_highlight(frame, spec["dialog_buttons"])
                 if read is None and spec.get("rail"):
                     # A rail whose card wraps its label onto two OCR lines has no single box for the
                     # border read; its outline is still readable as geometry (`rail_selected`). The

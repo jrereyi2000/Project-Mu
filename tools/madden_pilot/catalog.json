@@ -609,6 +609,13 @@
       "default": "NO",
       "nav": "vertical",
       "highlight": "ocr_order",
+      "dialog_buttons": {
+        "anchor": "ARE YOU SURE YOU WANT TO QUIT",
+        "options": [
+          {"label": "YES", "dy_min": 0.028, "dy_max": 0.050},
+          {"label": "NO", "dy_min": 0.056, "dy_max": 0.080}
+        ]
+      },
       "confirm_ok": [
         "YES",
         "NO"
