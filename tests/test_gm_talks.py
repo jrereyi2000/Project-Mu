@@ -908,35 +908,47 @@ def test_talk_diagnostics_is_quiet_on_a_season_with_no_talks():
     assert d["rivals"] == {"division": 0, "conference": 0, "other": 0}
 
 
-def test_borderline_cpu_talk_without_strict_counters_uses_floor_slack():
-    """M-3766 / M-3776 A4: with real judge + real counter_options (zero stubs), a legal offer within
-    CPU_FLOOR_SLACK when no strict counter exists is ACCEPTed, while a legal offer below floor - CPU_FLOOR_SLACK
-    unconditionally REJECTs, and a user-controlled team deal never routes to CPU talks."""
-    def _no_counter_books():
+def test_borderline_cpu_talk_without_strict_counters_uses_floor_slack(monkeypatch):
+    """M-3766 / M-3776 A4 / M-3782 F1: with real judge + real counter_options (zero stubs), a legal
+    offer within CPU_FLOOR_SLACK when no strict counter exists is ACCEPTed, an offer even just outside
+    floor - CPU_FLOOR_SLACK unconditionally REJECTs, the 1-dollar boundary slack=gap vs slack=gap-1 is
+    pinned, and a user-controlled team deal never routes to CPU talks."""
+    def _no_counter_books(sal=None):
         b, _ = setup()
         b["picks"] = {k: o for k, o in b["picks"].items() if not (o == 1 and not (k[0] == 2037 and k[1] == 4))}
         b["booked_players"] = set(b["roster"][1])
+        if sal is not None:
+            b["players"][STAR]["contract"]["end_season"] = 2037
+            b["players"][STAR]["contract"]["years"] = {2036: (sal, False), 2037: (sal, False)}
         return b
 
-    # Borderline legal offer within CPU_FLOOR_SLACK ($2.5M) -> ACCEPT
-    b1 = _no_counter_books()
-    v1 = ge.Valuer(b1, FITS)
     offer = [pl(STAR, 2, 1), pk(4, 1, 1, 2)]
-    assert gn.counter_options(b1, v1, {"a": 1, "b": 2, "assets": offer}, 1, 2, 47129, 0) == []
-    assert [o.action for o in gt.options_for(b1, v1, TALK, 2, offer)] == ["ACCEPT"]
 
-    # Legal offer below floor - CPU_FLOOR_SLACK -> unconditional REJECT
-    b2 = _no_counter_books()
-    b2["players"][STAR]["ovr"] = 84
-    b2["players"][STAR]["age"] = 27
-    b2["players"][STAR]["contract"]["end_season"] = 2037
-    b2["players"][STAR]["contract"]["years"] = {2036: (1_000_000, False), 2037: (1_000_000, False)}
-    v2 = ge.Valuer(b2, FITS)
-    res = gn.reserve_for(2036, 1, b2["gm"][2].get("aggressiveness", 0.5))
-    j_strict = gn.judge(b2, v2, {"a": 1, "b": 2, "assets": offer}, 1, 2, res)
-    j_relaxed = gn.judge(b2, v2, {"a": 1, "b": 2, "assets": offer}, 1, 2, res - gt.CPU_FLOOR_SLACK)
-    assert j_strict["legal"] is True and j_relaxed["ok"] is False
-    assert [o.action for o in gt.options_for(b2, v2, TALK, 2, offer)] == ["REJECT"]
+    # Tight offers bracketing the real CPU_FLOOR_SLACK ($2.5M): ~$2.496M deficit -> ACCEPT; ~$2.505M -> REJECT
+    b_in = _no_counter_books(sal=3_910_000)
+    v_in = ge.Valuer(b_in, FITS)
+    res_in = gn.reserve_for(TALK["season"], TALK["id"], b_in["gm"][2].get("aggressiveness", 0.5))
+    j_in = gn.judge(b_in, v_in, {"a": 1, "b": 2, "assets": offer}, 1, 2, res_in)
+    gap_in = j_in["floor"] - j_in["sg"]
+    assert 2_400_000 < gap_in <= gt.CPU_FLOOR_SLACK
+    assert gn.counter_options(b_in, v_in, {"a": 1, "b": 2, "assets": offer}, 1, 2, res_in, 0) == []
+    assert [o.action for o in gt.options_for(b_in, v_in, TALK, 2, offer)] == ["ACCEPT"]
+
+    b_out = _no_counter_books(sal=3_900_000)
+    v_out = ge.Valuer(b_out, FITS)
+    res_out = gn.reserve_for(TALK["season"], TALK["id"], b_out["gm"][2].get("aggressiveness", 0.5))
+    j_out = gn.judge(b_out, v_out, {"a": 1, "b": 2, "assets": offer}, 1, 2, res_out)
+    gap_out = j_out["floor"] - j_out["sg"]
+    assert gt.CPU_FLOOR_SLACK < gap_out < 2_600_000
+    assert gn.counter_options(b_out, v_out, {"a": 1, "b": 2, "assets": offer}, 1, 2, res_out, 0) == []
+    assert [o.action for o in gt.options_for(b_out, v_out, TALK, 2, offer)] == ["REJECT"]
+
+    # Exact 1-dollar boundary on one legal no-counter offer: slack == gap -> ACCEPT, slack == gap - 1 -> REJECT
+    with monkeypatch.context() as m:
+        m.setattr(gt, "CPU_FLOOR_SLACK", gap_out)
+        assert [o.action for o in gt.options_for(b_out, v_out, TALK, 2, offer)] == ["ACCEPT"]
+        m.setattr(gt, "CPU_FLOOR_SLACK", gap_out - 1)
+        assert [o.action for o in gt.options_for(b_out, v_out, TALK, 2, offer)] == ["REJECT"]
 
     # User-controlled team deal never routes to CPU talks / CPU_FLOOR_SLACK
     b3 = _no_counter_books()
@@ -945,10 +957,18 @@ def test_borderline_cpu_talk_without_strict_counters_uses_floor_slack():
 
 
 def test_resume_talks_stalls_if_side_became_user_controlled(monkeypatch):
-    """M-3776 A7: a carried-over CPU talk must stall (never auto-accept) if either side is now user-controlled."""
-    b, v = setup()
-    b["gm"][1]["user_controlled"] = True
-    stalled_calls = []
+    """M-3776 A7 / M-3782 F2: a carried-over CPU talk with well-formed stored assets stalls (never
+    reaches advance_talk) if either side is now user-controlled, while a CPU companion reaches advance_talk."""
+    b_cpu, v_cpu = setup()
+    abbr = {tid: t["abbr"] for tid, t in b_cpu["teams"].items()}
+    stored_opening = [
+        {"type": "PLAYER", "player_id": a["player_id"], "from": abbr[a["from"]], "to": abbr[a["to"]]}
+        if a["type"] == "PLAYER" else
+        {"type": "PICK", "draft_season": a["pick"][0], "round": a["pick"][1],
+         "original_team": abbr[a["pick"][2]], "from": abbr[a["from"]], "to": abbr[a["to"]]}
+        for a in OPENING
+    ]
+    assert gt._rejudge(b_cpu, v_cpu, TALK, gt._engine_assets(b_cpu, stored_opening)) is None
 
     class _Cur:
         def __init__(self):
@@ -968,15 +988,38 @@ def test_resume_talks_stalls_if_side_became_user_controlled(monkeypatch):
         def fetchone(self):
             return None
 
+    turns_stored = [
+        {"turn_no": 1, "actor": "GM_A", "action": "OFFER", "actor_team_id": 1,
+         "assets": stored_opening, "week": 3, "stage": None}
+    ]
     monkeypatch.setattr(gt, "stall_orphan_talks", lambda *a, **k: None)
     monkeypatch.setattr(gt, "_talk", lambda cur, nid: dict(TALK, id=nid, status="OPEN"))
-    monkeypatch.setattr(gt, "_turns", lambda cur, nid: [
-        {"turn_no": 1, "actor": "GM_A", "action": "OFFER", "actor_team_id": 1, "assets": OPENING, "week": 3, "stage": None}
-    ])
-    monkeypatch.setattr(gt, "_stall", lambda cur, books, valuer, talk, offer, reason, status="STALLED": stalled_calls.append((talk["id"], reason, status)))
-    monkeypatch.setattr(gt, "advance_talk", lambda *a, **k: (_ for _ in ()).throw(AssertionError("advance_talk must not run")))
+    monkeypatch.setattr(gt, "_turns", lambda cur, nid: turns_stored)
 
-    rep = gt.resume_talks(_Cur(), b, v, random.Random(1), None)
+    # 1. User-controlled side -> stalls immediately, advance_talk never called
+    b_user, v_user = setup()
+    b_user["gm"][1]["user_controlled"] = True
+    stalled_calls = []
+    with monkeypatch.context() as m:
+        m.setattr(gt, "_stall", lambda cur, books, valuer, talk, offer, reason, status="STALLED":
+                  stalled_calls.append((talk["id"], reason, status)))
+        m.setattr(gt, "advance_talk", lambda *a, **k:
+                  (_ for _ in ()).throw(AssertionError("advance_talk must not run")))
+        rep = gt.resume_talks(_Cur(), b_user, v_user, random.Random(1), None)
     assert rep["stalled"] == [77]
     assert rep["agreed"] == []
     assert stalled_calls == [(77, "one side is now user-controlled", "STALLED")]
+
+    # 2. Companion: both sides CPU-controlled -> _rejudge passes and advance_talk runs
+    stalled_cpu = []
+    advanced_cpu = []
+    with monkeypatch.context() as m:
+        m.setattr(gt, "_stall", lambda cur, books, valuer, talk, offer, reason, status="STALLED":
+                  stalled_cpu.append((talk["id"], reason, status)))
+        m.setattr(gt, "advance_talk", lambda cur, books, valuer, talk, rng, llm:
+                  advanced_cpu.append(talk["id"]) or "AGREED")
+        rep_cpu = gt.resume_talks(_Cur(), b_cpu, v_cpu, random.Random(1), None)
+    assert rep_cpu["agreed"] == [77]
+    assert rep_cpu["stalled"] == []
+    assert stalled_cpu == []
+    assert advanced_cpu == [77]

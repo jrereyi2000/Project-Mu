@@ -302,6 +302,8 @@ def test_n3_main_refuses_apply_on_non_scratch_without_matching_allow_real_db(mon
         ("madden_tune_pshd", ["--run-id", "31", "--db", "madden_tune_pshd", "--apply"]),
         ("madden_mu2026", ["--run-id", "31", "--db", "madden_mu2026", "--apply"]),
         ("madden_tune_pshd", ["--run-id", "31", "--db", "madden_tune_pshd", "--apply", "--allow-real-db", "other_db"]),
+        ("mu_scratch_b2_test", ["--run-id", "31", "--db", "mu_scratch_b2_test", "--apply", "--allow-real-db", "other_db"]),
+        ("mu_scratch_b2_test", ["--run-id", "31", "--db", "mu_scratch_b2_test", "--allow-real-db", "other_db"]),
     ]:
         fake_conn = MagicMock()
         fake_cur = MagicMock()
@@ -418,48 +420,63 @@ def test_n5_step_street_fa_skips_mismatched_pgids_before_market():
 # ------------------------------------------------------------ A6 real PG ---
 @pytest.mark.integration
 def test_a6_real_pg_pass2_veteran_rookie_collision_rolled_back():
-    """A6: real-PG Pass 2 collision against madden_test (always rolled back)."""
+    """A6 / M-3784 B1: real-PG Pass 2 collision against a per-test mu_scratch_* DB templated from TEST_DB_NAME."""
     import psycopg
+    from tests.conftest import TEST_DB_NAME
 
-    with psycopg.connect(ls.DSN) as conn:
-        with conn.cursor() as cur:
-            cur.execute("SELECT id FROM teams ORDER BY id LIMIT 2")
-            t_ids = [r[0] for r in cur.fetchall()]
-            assert len(t_ids) == 2
-            cur.execute("DELETE FROM players WHERE madden_pgid IN (990500, 990601, 990602)")
-            cur.execute(
-                "INSERT INTO players (player_name, full_name, madden_pgid, draft_round, draft_pick, draft_team_id) "
-                "VALUES ('J. Smith', 'J.J. Smith', 990500, 1, 5, %s) RETURNING id",
-                (t_ids[0],),
-            )
-            vet_pid = cur.fetchone()[0]
-            snap = {
-                "players": [
-                    _snap_player(990500, "New", "Prospect", status="Draft", team_index=32),
-                    _snap_player(990601, "J.J.", "Smith", draft_round=3, draft_pick=12, draft_team_index=1),
-                    _snap_player(990602, "J.J.", "Smith", draft_round=1, draft_pick=5, draft_team_index=0),
-                ]
-            }
-            report = {}
-            ids = ls.load_players(cur, snap, 2027, {0: t_ids[0], 1: t_ids[1]}, report)
-            assert ids[990602][0] == vet_pid
-            assert ids[990601][0] != vet_pid
-            assert report["pgids_rematched"] == 1
-            assert report["players_created"] == 1
-        conn.rollback()
-
-
-@pytest.mark.integration
-def test_a6_real_pg_repair_redraft_facts_guard_and_apply():
-    """A6: real-PG repair_redraft_facts refuses madden_test without --allow-real-db madden_test and commits on mu_scratch_*."""
-    import psycopg
-
-    scratch_db = "mu_scratch_builder_139_rrf_test"
+    scratch_db = "mu_scratch_builder_140_pass2_test"
     admin_dsn = "host=localhost dbname=postgres user=postgres password=postgres"
     with psycopg.connect(admin_dsn, autocommit=True) as aconn:
         with aconn.cursor() as acur:
-            acur.execute(f"DROP DATABASE IF EXISTS {scratch_db}")
-            acur.execute(f"CREATE DATABASE {scratch_db} TEMPLATE madden_test")
+            acur.execute(f'DROP DATABASE IF EXISTS "{scratch_db}"')
+            acur.execute(f'CREATE DATABASE "{scratch_db}" TEMPLATE "{TEST_DB_NAME}"')
+    try:
+        scratch_dsn = f"host=localhost dbname={scratch_db} user=postgres password=postgres"
+        with psycopg.connect(scratch_dsn) as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT id FROM teams ORDER BY id LIMIT 2")
+                t_ids = [r[0] for r in cur.fetchall()]
+                assert len(t_ids) == 2
+                cur.execute("DELETE FROM players WHERE madden_pgid IN (990500, 990601, 990602)")
+                cur.execute(
+                    "INSERT INTO players (player_name, full_name, madden_pgid, draft_round, draft_pick, draft_team_id) "
+                    "VALUES ('J. Smith', 'J.J. Smith', 990500, 1, 5, %s) RETURNING id",
+                    (t_ids[0],),
+                )
+                vet_pid = cur.fetchone()[0]
+                snap = {
+                    "players": [
+                        _snap_player(990500, "New", "Prospect", status="Draft", team_index=32),
+                        _snap_player(990601, "J.J.", "Smith", draft_round=3, draft_pick=12, draft_team_index=1),
+                        _snap_player(990602, "J.J.", "Smith", draft_round=1, draft_pick=5, draft_team_index=0),
+                    ]
+                }
+                report = {}
+                ids = ls.load_players(cur, snap, 2027, {0: t_ids[0], 1: t_ids[1]}, report)
+                assert ids[990602][0] == vet_pid
+                assert ids[990601][0] != vet_pid
+                assert report["pgids_rematched"] == 1
+                assert report["players_created"] == 1
+            conn.rollback()
+    finally:
+        with psycopg.connect(admin_dsn, autocommit=True) as aconn:
+            with aconn.cursor() as acur:
+                acur.execute(f'DROP DATABASE IF EXISTS "{scratch_db}"')
+
+
+@pytest.mark.integration
+def test_a6_real_pg_repair_redraft_facts_guard_and_apply(monkeypatch):
+    """A6 / M-3784 B1/B2: real-PG repair_redraft_facts refuses mismatched --allow-real-db even on scratch,
+    refuses non-scratch current_database() without matching --allow-real-db, and commits on mu_scratch_*."""
+    import psycopg
+    from tests.conftest import TEST_DB_NAME
+
+    scratch_db = "mu_scratch_builder_140_rrf_test"
+    admin_dsn = "host=localhost dbname=postgres user=postgres password=postgres"
+    with psycopg.connect(admin_dsn, autocommit=True) as aconn:
+        with aconn.cursor() as acur:
+            acur.execute(f'DROP DATABASE IF EXISTS "{scratch_db}"')
+            acur.execute(f'CREATE DATABASE "{scratch_db}" TEMPLATE "{TEST_DB_NAME}"')
     try:
         scratch_dsn = f"host=localhost dbname={scratch_db} user=postgres password=postgres"
         with psycopg.connect(scratch_dsn) as conn:
@@ -486,16 +503,77 @@ def test_a6_real_pg_repair_redraft_facts_guard_and_apply():
                 run_id = cur.fetchone()[0]
             conn.commit()
 
+        # B2: mismatched --allow-real-db is refused even on mu_scratch_*
+        assert rrf.main(["--run-id", str(run_id), "--db", scratch_db, "--apply", "--allow-real-db", "wrong_db"]) == 2
+        assert rrf.main(["--run-id", str(run_id), "--db", scratch_db, "--allow-real-db", "wrong_db"]) == 2
+
+        # Non-scratch DB guard tested via mocked current_database() while connected to scratch_db
+        real_connect = rrf.psycopg.connect
+
+        class _FakeDbNameCur:
+            def __init__(self, inner):
+                self._inner = inner
+                self._override = None
+
+            def execute(self, sql, params=None):
+                if "SELECT current_database()" in sql:
+                    self._override = ("fake_prod_db",)
+                    return self
+                self._override = None
+                return self._inner.execute(sql, params) if params is not None else self._inner.execute(sql)
+
+            def fetchone(self):
+                if self._override is not None:
+                    res = self._override
+                    self._override = None
+                    return res
+                return self._inner.fetchone()
+
+            def __getattr__(self, name):
+                return getattr(self._inner, name)
+
+            def __enter__(self):
+                self._inner.__enter__()
+                return self
+
+            def __exit__(self, *args):
+                return self._inner.__exit__(*args)
+
+        class _FakeDbNameConn:
+            def __init__(self, inner):
+                self._inner = inner
+
+            def cursor(self):
+                return _FakeDbNameCur(self._inner.cursor())
+
+            def __getattr__(self, name):
+                return getattr(self._inner, name)
+
+            def __enter__(self):
+                self._inner.__enter__()
+                return self
+
+            def __exit__(self, *args):
+                return self._inner.__exit__(*args)
+
+        with monkeypatch.context() as m:
+            m.setattr(rrf.psycopg, "connect", lambda dsn: _FakeDbNameConn(real_connect(dsn)))
+            assert rrf.main(["--run-id", str(run_id), "--db", scratch_db, "--apply"]) == 2
+            assert rrf.main(["--run-id", str(run_id), "--db", scratch_db, "--apply", "--allow-real-db", "wrong_db"]) == 2
+
+        with psycopg.connect(scratch_dsn) as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT draft_round, draft_pick, draft_team_id FROM players WHERE id = %s", (pid,))
+                assert cur.fetchone() == (4, 20, t1)
+
+        # Real apply on scratch DB succeeds (with no flag and with matching --allow-real-db)
         assert rrf.main(["--run-id", str(run_id), "--db", scratch_db, "--apply"]) == 0
+        assert rrf.main(["--run-id", str(run_id), "--db", scratch_db, "--apply", "--allow-real-db", scratch_db]) == 0
         with psycopg.connect(scratch_dsn) as conn:
             with conn.cursor() as cur:
                 cur.execute("SELECT draft_round, draft_pick, draft_team_id FROM players WHERE id = %s", (pid,))
                 assert cur.fetchone() == (1, 1, t0)
-
-        # Non-scratch DB (madden_test) must refuse --apply without matching --allow-real-db
-        assert rrf.main(["--run-id", "1", "--db", "madden_test", "--apply"]) == 2
-        assert rrf.main(["--run-id", "1", "--db", "madden_test", "--apply", "--allow-real-db", "wrong_db"]) == 2
     finally:
         with psycopg.connect(admin_dsn, autocommit=True) as aconn:
             with aconn.cursor() as acur:
-                acur.execute(f"DROP DATABASE IF EXISTS {scratch_db}")
+                acur.execute(f'DROP DATABASE IF EXISTS "{scratch_db}"')

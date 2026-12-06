@@ -1596,10 +1596,27 @@ def test_handback_after_save_sha_changed_ingests_before_next_advance(tmp_path):
     assert stopped[0]["kind"] == "LeagueOfficeFailed"
     assert "save changed during handback" in stopped[0]["reason"]
     assert "franchise may still be open" in stopped[0]["reason"]
+    assert "screen=QUIT_CONFIRM" in stopped[0]["reason"]
+    assert "still on QUIT_CONFIRM" in stopped[0]["reason"]
     assert stopped[0]["pilot_kind"] == "Stuck"
     assert stopped[0]["pilot_reason"] == "highlight on QUIT_CONFIRM is unreadable"
     assert not any("pipeline.watch_save" in " ".join(c) for c in calls_open)
     assert not any("pipeline.league_office" in " ".join(c) for c in calls_open)
+
+    # N2: resume when Madden is not running surfaces quit's why and screen clearly
+    with pytest.raises(L.StepFailed, match="Madden is not running") as exc_n2:
+        L._ensure_current_week_planned(
+            "unit",
+            runner=lambda cmd, **kw: types.SimpleNamespace(
+                returncode=1,
+                stdout=json.dumps({"status": "stopped", "why": "Madden is not running"}),
+                stderr="",
+            ),
+            python="py",
+            saves_dir="/saves",
+            week_status_reader=lambda run, s, st, wk: None,
+        )
+    assert "screen=unknown" in str(exc_n2.value)
 
     # Quit ok -> quit -> snapshot -> ingest -> plan order; then stop_01-8 with W2 missing refuses
     calls = []
@@ -1635,6 +1652,10 @@ def test_handback_after_save_sha_changed_ingests_before_next_advance(tmp_path):
     snap_idx = next(i for i, j in enumerate(joined) if i > adv_idx and "pc_save_reader" in j)
     ing_idx = next(i for i, j in enumerate(joined) if "pipeline.watch_save" in j)
     assert adv_idx < quit_after_idx < snap_idx < ing_idx
+    quit_run_dirs = [c[c.index("--run-dir") + 1] for c in calls if "quit" in c and "--run-dir" in c]
+    assert len(quit_run_dirs) == 2
+    assert quit_run_dirs[0] != quit_run_dirs[1]
+    assert "release-changed-save" in quit_run_dirs[1]
 
     # stop_01-8 replay with W2 still missing -> LeagueOfficeMissing refusal
     refused_w2 = L.walk_offseason(

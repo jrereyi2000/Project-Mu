@@ -494,6 +494,32 @@ def test_highlight_stops_stuck_when_quit_confirm_has_neither_ocr_nor_geometry(tm
     assert driver.keys == []
 
 
+def test_highlight_quit_confirm_falls_back_to_blind_down_when_both_readers_fail_but_yes_reads(tmp_path, notices):
+    """M-3777 N4: when both border_highlight and dialog_button_highlight return None on QUIT_CONFIRM
+    while 'YES' still has an OCR box, Pilot.highlight('YES') falls back to one blind down."""
+    after = quit_frame("0004")
+    options = CAT["screens"]["QUIT_CONFIRM"]["options"]
+    words = [
+        {"text": "WARNING", "box": [874, 700, 163, 43], "line": 0},
+        {"text": "Are", "box": [795, 768, 38, 18], "line": 1},
+        {"text": "you", "box": [839, 773, 37, 17], "line": 1},
+        {"text": "sure", "box": [883, 774, 45, 14], "line": 1},
+        {"text": "you", "box": [935, 775, 37, 17], "line": 1},
+        {"text": "want", "box": [979, 773, 50, 17], "line": 1},
+        {"text": "to", "box": [1036, 773, 20, 17], "line": 1},
+        {"text": "quit?", "box": [1064, 774, 51, 21], "line": 1},
+        {"text": "YES", "box": [935, 825, 45, 22], "line": 2},
+    ]
+    fr = Frame(None, words, ["WARNING", "Are you sure you want to quit?", "YES"])
+    assert border_highlight(fr, options) is None
+    assert fr.find("YES") is not None
+    driver = _TwoFrameMadden(fr, after)
+    p = Pilot(CAT, tmp_path, driver=driver, sleep=lambda s: None, clock=lambda: 0.0)
+    p.frame, p.screen, p.step = fr, "QUIT_CONFIRM", 1
+    p.highlight("YES")
+    assert driver.keys == ["down"]
+
+
 def test_highlight_still_reads_a_known_selection_and_moves_one_verified_press_at_a_time(tmp_path, notices):
     """The other callers' contract, unchanged: a readable selection is followed exactly as
     before, one arrow per verified read (jobs.py:931/934/1154/1390/2107/2476/2483, the catalog's

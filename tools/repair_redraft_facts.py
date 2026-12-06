@@ -213,11 +213,11 @@ def main(argv: list[str] | None = None) -> int:
             cur.execute("SELECT current_database()")
             row = cur.fetchone()
             dbname = (row[0] if row and row[0] else None) or getattr(getattr(conn, "info", None), "dbname", None) or ""
-            if args.apply and not dbname.startswith("mu_scratch_"):
+            if (args.apply and not dbname.startswith("mu_scratch_")) or args.allow_real_db is not None:
                 if args.allow_real_db != dbname:
                     print(
-                        f"Refusing --apply on {dbname!r}: only mu_scratch_* accepts --apply without "
-                        f"--allow-real-db {dbname!r} (got {args.allow_real_db!r}).",
+                        f"Refusing on {dbname!r}: --allow-real-db must equal {dbname!r} "
+                        f"(only mu_scratch_* accepts --apply without it; got {args.allow_real_db!r}).",
                         file=sys.stderr,
                     )
                     conn.rollback()

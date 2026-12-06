@@ -731,6 +731,17 @@ def _plan_stage_on_save(run, snap_path, stage, *, runner=None, python=None, envi
     return rep
 
 
+def _require_quit_ok(rel):
+    if rel.get("status") == "ok":
+        return
+    why = rel.get("reason") or rel.get("why") or "not on FRANCHISE_LIST"
+    screen = rel.get("screen") or "unknown"
+    raise StepFailed(
+        f"quit did not reach FRANCHISE_LIST (status={rel.get('status')}, screen={screen}; "
+        f"franchise may still be open if Madden is running): {why}"
+    )
+
+
 def _ensure_current_week_planned(run, *, runner=None, python=None, run_dir=None, environ=None,
                                  saves_dir=None, run_status_reader=None, week_status_reader=None,
                                  force_ingest=False):
@@ -742,20 +753,17 @@ def _ensure_current_week_planned(run, *, runner=None, python=None, run_dir=None,
     (or `None` when skipped under legacy mocks), and raises `StepFailed` on any failure so the
     caller never advances an unplanned or failed week or writes while Madden holds the franchise.
     """
+    release_name = "release-changed-save" if force_ingest else "release-resume"
     if week_status_reader is None and run_status_reader is None and runner is not None:
         if force_ingest:
             rel = release(run, runner=runner, python=python,
-                          run_dir=os.path.join(run_dir, "release") if run_dir else None)
-            if rel.get("status") != "ok":
-                why = rel.get("reason") or rel.get("why") or "not on FRANCHISE_LIST"
-                raise StepFailed(f"franchise may still be open (quit returned {rel.get('status')}: {why})")
+                          run_dir=fresh_run_dir(run_dir, release_name))
+            _require_quit_ok(rel)
             ingest(run, runner=runner, python=python, auto_init=False, environ=environ, saves_dir=saves_dir)
         return None
     rel = release(run, runner=runner, python=python,
-                  run_dir=os.path.join(run_dir, "release") if run_dir else None)
-    if rel.get("status") != "ok":
-        why = rel.get("reason") or rel.get("why") or "not on FRANCHISE_LIST"
-        raise StepFailed(f"franchise may still be open (quit returned {rel.get('status')}: {why})")
+                  run_dir=fresh_run_dir(run_dir, release_name))
+    _require_quit_ok(rel)
     try:
         snap_path, season, stage, week = _save_stage_info(
             run, runner=runner, run_dir=run_dir, saves_dir=saves_dir,
