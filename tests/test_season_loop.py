@@ -1637,3 +1637,23 @@ def test_walk_season_and_offseason_missing_regular_week_row_fails(tmp_path):
     assert stops_prev[0]["status"] == "failed"
     assert stops_prev[0]["kind"] == "LeagueOfficeMissing"
     assert "WEEK 2" in stops_prev[0]["reason"]
+
+    # walk_season: WEEK 18 -> WILDCARD also verifies WEEK 18 had a WRITTEN row
+    stops_w18 = L.walk_season(
+        "unit",
+        runner=_runner([], [{
+            "status": "ok",
+            "from": {"year": 2027, "phase": "WEEK", "week": 18},
+            "to": {"year": 2027, "phase": "WILDCARD", "week": 1},
+        }]),
+        python="py",
+        saves_dir="/saves",
+        run_status_reader=lambda run, *, after_run_id=None: [
+            {"id": 40, "stage": "PLAYOFF_WEEK", "status": "WRITTEN", "error": None}
+        ],
+        week_status_reader=lambda run, s, st, wk: None if wk == 18 else {"id": 40, "status": "WRITTEN"},
+    )
+    assert len(stops_w18) == 1
+    assert stops_w18[0]["status"] == "failed"
+    assert stops_w18[0]["kind"] == "LeagueOfficeMissing"
+    assert "WEEK 18" in stops_w18[0]["reason"]

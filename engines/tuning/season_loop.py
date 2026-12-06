@@ -816,7 +816,7 @@ def _check_post_ingest_runs(run, res, stop_name, prev_run_id, *, run_status_read
         res["kind"] = "LeagueOfficeMissing"
         res["reason"] = f"{stop_name} produced no league_office_runs row"
         return False
-    if is_week_step and (week_status_reader is not None or runner is None):
+    if week_status_reader is not None or runner is None:
         prev_hdr = res.get("from") or res.get("from_stop") or {}
         if str(prev_hdr.get("phase", "")).upper() == "WEEK":
             prev_year, prev_week = prev_hdr.get("year"), prev_hdr.get("week")
