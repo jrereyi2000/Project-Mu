@@ -540,6 +540,10 @@ def test_media_voters_tuning_no_awards_baseline_is_report_only_per_p5_q2():
     assert section["status"] == "REPORT_ONLY"
     assert metric(section, "differs_share")["status"] == "NOT_MEASURED"
     assert any("M-1096 P5 Q2" in r for r in section["reasons"])
+    dist = metric(section, "vote_distribution")
+    assert dist["status"] == "REPORT_ONLY"
+    assert dist["value"]["awards"]["MVP"] == {"points": 90, "votes": 18}
+    assert dist["value"]["all_pro_votes"]["max"] == 18.0
 
     # With an `awards` baseline present yet 0 diffed rows (or 0 ballots), still INCOMPLETE.
     cur_with_awards = FakeCursor(award_ballot_shadows=[("MVP", "AWARDS", "p:1", "Shadow Star", None, None, 90, 18)],
@@ -548,6 +552,42 @@ def test_media_voters_tuning_no_awards_baseline_is_report_only_per_p5_q2():
     cur_no_ballots = FakeCursor(award_ballot_shadows=[("MVP", "AWARDS", "p:1", "Shadow Star", None, None, 90, 18)],
                                 award_ballots=[], awards=[])
     assert R.read(cur_no_ballots, "media_voters", ctx())["status"] == "INCOMPLETE"
+
+
+def test_media_voters_reports_vote_distribution_with_tally_and_without_points():
+    tally = [{"id": 1, "points": 120, "first_place": 10}, {"id": 2, "points": 80, "first_place": 10}]
+    cur = FakeCursor(
+        award_ballot_shadows=[
+            ("MVP", "AWARDS", "p:1", "Shadow Star", None, None, 120, 10, tally),
+            ("First Team All-Pro:QB:1", "ALL_PRO", "p:1", "Shadow Star", None, None, None, 2, None),
+            ("First Team All-Pro:RB:1", "ALL_PRO", "p:2", "Runner", None, None, None, 1, None),
+        ],
+        award_ballots=[("MVP", "ESPN"), ("MVP", "SI"), ("ALL_PRO:QB", "ESPN"), ("ALL_PRO:QB", "SI")],
+        awards=[],
+    )
+    section = R.read(cur, "media_voters", ctx())
+    dist = metric(section, "vote_distribution")
+    assert dist["status"] == "REPORT_ONLY"
+    assert dist["value"]["awards"]["MVP"] == {
+        "points": 120, "votes": 10, "points_share": 0.6, "runner_up_margin": 40, "first_place_share": 0.5,
+    }
+    assert dist["value"]["unanimous_awards_share"] == 0.0
+    assert dist["value"]["all_pro_votes"] == {
+        "n": 2, "min": 1.0, "p25": 1.25, "median": 1.5, "p75": 1.75, "max": 2.0,
+        "unanimous": 1, "unanimous_share": 0.5,
+    }
+    json.dumps(dist["value"])
+
+    # Rows without points/votes/tally leave vote_distribution NOT_MEASURED while section stays REPORT_ONLY.
+    cur_empty = FakeCursor(
+        award_ballot_shadows=[("First Team All-Pro:QB:1", "ALL_PRO", "p:1", "Shadow Star", None, None, None, None)],
+        award_ballots=[("ALL_PRO:QB", "ESPN")],
+        awards=[],
+    )
+    sec_empty = R.read(cur_empty, "media_voters", ctx())
+    assert sec_empty["status"] == "REPORT_ONLY"
+    assert metric(sec_empty, "vote_distribution")["status"] == "NOT_MEASURED"
+    assert metric(sec_empty, "vote_distribution")["value"] is None
 
 
 # ------------------------------------------------------------------------------------------------ fail-soft

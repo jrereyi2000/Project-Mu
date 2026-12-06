@@ -1622,13 +1622,18 @@ def ingest_snapshot(snapshot_path, save_season, save_week, dry_run=False, no_art
             log_fn(f"League office retry, by hand: {lo_result['retry_command']}")
         return report_league_office(lo_result, save_name, log_fn=log_fn)
 
+    preseason_error = None
+
     def result():
-        return {"status": "success", "dry_run": False, "season": save_season, "week": save_week,
-                "load_report": load_report, "league_office": lo_result, "relationship_producers": producers,
-                "coach_promises": coach_promises, "personality_evolution": evolution,
-                "focus_refresh": focus_refresh, "trade_requests": trade_requests, "new_players": new_players,
-                "personality_identities": personality_identities,
-                "nfl_mirror_week": bool(mirror_on)}
+        out = {"status": "success", "dry_run": False, "season": save_season, "week": save_week,
+               "load_report": load_report, "league_office": lo_result, "relationship_producers": producers,
+               "coach_promises": coach_promises, "personality_evolution": evolution,
+               "focus_refresh": focus_refresh, "trade_requests": trade_requests, "new_players": new_players,
+               "personality_identities": personality_identities,
+               "nfl_mirror_week": bool(mirror_on)}
+        if preseason_error is not None:
+            out["preseason_engines"] = {"status": "failed", "error": preseason_error}
+        return out
 
     if stage_only:
         # An offseason stop: no weekly slate or mod pack, but OFFSEASON_START runs the post-Super-Bowl
@@ -1640,16 +1645,26 @@ def ingest_snapshot(snapshot_path, save_season, save_week, dry_run=False, no_art
                 run_offseason_start_engines(save_season, log_fn=log_fn)
             elif stage == "PRESEASON" or (stage == "CUTDOWN" and _preseason_engines_needed(dsn, save_season)):
                 log_fn(f"Step 7: start-of-season calibration engines (season {save_season})")
-                step_preseason_engines(save_season)
+                try:
+                    step_preseason_engines(save_season)
+                except Exception as exc:  # noqa: BLE001 - fail-soft on stage_only so step_league_office() still runs
+                    preseason_error = f"{type(exc).__name__}: {exc}"
+                    log_fn(f"[WARN] Preseason engines failed on {stage} (continuing to league office): {preseason_error}")
         lo_line = step_league_office()
         rw_notice = retirement_window_notice(lo_result)
         rw_line, rw_priority = rw_notice if rw_notice else ("", "default")
         if rw_line:
             log_fn(rw_line)
-        send_notify(f"Ingested season {save_season} offseason stage from {save_name}. {lo_line or ''} "
-                    f"{rw_line}".strip(),
-                    title="Mu: offseason stage done", priority=rw_priority,
-                    tags=("white_check_mark",) if rw_priority == "default" else ("warning",))
+        parts = [f"Ingested season {save_season} offseason stage from {save_name}."]
+        if preseason_error:
+            parts.append(f"Preseason engines failed ({preseason_error}).")
+        if lo_line:
+            parts.append(lo_line)
+        if rw_line:
+            parts.append(rw_line)
+        priority = "high" if (rw_priority == "high" or preseason_error) else rw_priority
+        tags = ("warning",) if priority != "default" else ("white_check_mark",)
+        send_notify(" ".join(parts), title="Mu: offseason stage done", priority=priority, tags=tags)
         return result()
 
     if no_engines:

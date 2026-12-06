@@ -2522,33 +2522,11 @@ class StageOnlyEngineHooksTest(unittest.TestCase):
         off_ne.assert_not_called()
         pre_ne.assert_not_called()
 
-
-@pytest.mark.integration
-class StageOnlyOffseasonStartRealDbTest(unittest.TestCase):
-    """M-3830 #1 real-PG check: OFFSEASON_START populates gm_team_seasons.hot_seat_inputs on a scratch DB."""
-
-    def test_offseason_start_populates_gm_hot_seat_and_owner_patience(self):
-        import psycopg
-        from engines.tuning import feature_readers_owners as FRO
-        dsn = os.environ.get("MU_PROGRESSION_STATE_TEST_DSN")
-        if not dsn:
-            self.skipTest("explicit scratch DSN not supplied")
-        with psycopg.connect(dsn) as conn:
-            name = conn.execute("SELECT current_database()").fetchone()[0]
-            if "mu_scratch_" not in name:
-                self.skipTest("mu_scratch_* database required")
-            if not conn.execute(
-                "SELECT to_regclass('public.gm_team_seasons') IS NOT NULL "
-                "AND to_regclass('public.coach_hot_seat') IS NOT NULL"
-            ).fetchone()[0]:
-                self.skipTest("missing gm_team_seasons or coach_hot_seat")
-        with tempfile.TemporaryDirectory() as td:
-            snap_path = os.path.join(td, "save.json")
-            with open(snap_path, "w") as fh:
-                json.dump({"season": {"calendar_year": 2026, "stage": "OffSeason",
-                                      "week_index": 0, "offseason_stage": 1}}, fh)
-            with mock.patch.dict(os.environ, {"DATABASE_URL": dsn}), \
-                 mock.patch("pipeline.load_save.load", return_value={"league_state": "kept", "players": 0, "games_completed": 285}), \
+    def _run_stage_with_adp_failure(self, season_dict, *, preseason_needed=True):
+        logs = []
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self._snap(tmp, season_dict=season_dict)
+            with mock.patch("pipeline.load_save.load", return_value={}), \
                  mock.patch("pipeline.watch_save.bootstrap_new_players", return_value={}), \
                  mock.patch("pipeline.watch_save.bootstrap_new_people", return_value={}), \
                  mock.patch("pipeline.watch_save.personality_modes", return_value=None), \
@@ -2557,19 +2535,195 @@ class StageOnlyOffseasonStartRealDbTest(unittest.TestCase):
                  mock.patch("pipeline.watch_save.step_personality_evolution", return_value={"status": "off"}), \
                  mock.patch("pipeline.watch_save.step_focus_refresh", return_value={"status": "off"}), \
                  mock.patch("pipeline.watch_save.step_trade_requests", return_value={"status": "off"}), \
-                 mock.patch("pipeline.watch_save.send_notify"):
-                # pipeline.load_capture.DSN is bound at import time; sync it for this scratch test
-                import pipeline.load_capture as lc
-                with mock.patch.object(lc, "DSN", dsn):
-                    res = ws.ingest_snapshot(
-                        snap_path, 2026, None, save_name="CAREER-A",
-                        league_office=False, stage_only=True, log_fn=lambda m: None,
-                    )
+                 mock.patch("pipeline.watch_save._preseason_engines_needed", return_value=preseason_needed), \
+                 mock.patch("engines.fantasy_adp_engine.generate_preseason_adp",
+                            side_effect=RuntimeError("no 2027 ADP pool")), \
+                 mock.patch("pipeline.watch_save.run_league_office",
+                            return_value={"status": "written"}) as lo_mock, \
+                 mock.patch("pipeline.watch_save.report_league_office", return_value="League office wrote CAREER-A"), \
+                 mock.patch("pipeline.watch_save.send_notify") as notify_mock, \
+                 mock.patch("pipeline.notify.notify", return_value=False):
+                res = ws.ingest_snapshot(
+                    path, 2027, None, save_name="CAREER-A", save_path=path,
+                    league_office=True, stage_only=True, log_fn=logs.append,
+                )
+        return res, lo_mock, notify_mock, logs
+
+    def test_preseason_engine_failure_does_not_block_league_office(self):
+        for season_dict in (
+            {"calendar_year": 2027, "stage": "PreSeason", "week_type": "PreSeason", "week_index": 0},
+            {"calendar_year": 2027, "stage": "PreSeason", "week_type": "PreSeason", "week_index": 3},
+        ):
+            res, lo_mock, notify_mock, logs = self._run_stage_with_adp_failure(season_dict)
             self.assertEqual(res["status"], "success")
+            self.assertEqual(res["preseason_engines"]["status"], "failed")
+            self.assertIn("no 2027 ADP pool", res["preseason_engines"]["error"])
+            lo_mock.assert_called_once()
+            self.assertTrue(any("Preseason engines failed" in m for m in logs))
+            notify_args, notify_kw = notify_mock.call_args
+            self.assertIn("Preseason engines failed", notify_args[0])
+            self.assertEqual(notify_kw["priority"], "high")
+
+
+@pytest.mark.integration
+class StageOnlyOffseasonStartRealDbTest(unittest.TestCase):
+    """M-3830 / M-3840 real-PG checks: stage_only OFFSEASON_START + idempotency + PRESEASON/CUTDOWN gate."""
+
+    def _connect_scratch(self, *tables):
+        import psycopg
+        dsn = os.environ.get("MU_PROGRESSION_STATE_TEST_DSN")
+        if not dsn:
+            self.skipTest("explicit scratch DSN not supplied")
         with psycopg.connect(dsn) as conn:
-            cur = conn.cursor()
-            cur.execute("SELECT count(hot_seat_inputs) FROM gm_team_seasons WHERE season = 2026")
-            self.assertEqual(cur.fetchone()[0], 32)
-            sec = FRO.read(cur, "owner_patience", {"season": 2026, "mode": "shadow", "targets": {}})
-            self.assertEqual(sec["status"], "REPORT_ONLY")
-            self.assertEqual(sec["reasons"], [])
+            name = conn.execute("SELECT current_database()").fetchone()[0]
+            if "mu_scratch_" not in name:
+                self.skipTest("mu_scratch_* database required")
+            for tbl in tables:
+                if not conn.execute("SELECT to_regclass(%s) IS NOT NULL", (f"public.{tbl}",)).fetchone()[0]:
+                    self.skipTest(f"missing {tbl}")
+        return dsn
+
+    def _run_stage_only_real_db(self, dsn, snap_path, save_season):
+        import pipeline.load_capture as lc
+        import engines.napper_lineup_engine as nle
+        import engines.napper_weekly as nw
+        import engines.season_ledger as sl
+        with mock.patch.dict(os.environ, {"DATABASE_URL": dsn, "MU_NO_LLM": "1"}), \
+             mock.patch("pipeline.load_save.load",
+                        return_value={"league_state": "kept", "players": 0, "games_completed": 285}), \
+             mock.patch("pipeline.watch_save.bootstrap_new_players", return_value={}), \
+             mock.patch("pipeline.watch_save.bootstrap_new_people", return_value={}), \
+             mock.patch("pipeline.watch_save.personality_modes", return_value=None), \
+             mock.patch("pipeline.watch_save.step_relationship_producers", return_value={"status": "off"}), \
+             mock.patch("pipeline.watch_save.step_coach_promises", return_value={"status": "off"}), \
+             mock.patch("pipeline.watch_save.step_personality_evolution", return_value={"status": "off"}), \
+             mock.patch("pipeline.watch_save.step_focus_refresh", return_value={"status": "off"}), \
+             mock.patch("pipeline.watch_save.step_trade_requests", return_value={"status": "off"}), \
+             mock.patch("pipeline.watch_save.send_notify"), \
+             mock.patch("pipeline.notify.notify", return_value=False), \
+             mock.patch.object(lc, "DSN", dsn), \
+             mock.patch.object(nle, "DATABASE_URL", dsn), \
+             mock.patch.object(nw, "DATABASE_URL", dsn), \
+             mock.patch.object(sl, "CONN_INFO", dsn):
+            return ws.ingest_snapshot(
+                snap_path, save_season, None, save_name="CAREER-A",
+                league_office=False, stage_only=True, log_fn=lambda m: None,
+            )
+
+    def _offseason_counts(self, cur):
+        counts = {}
+        queries = {
+            "hot_seat_score": "SELECT count(hot_seat_score) FROM gm_team_seasons WHERE season = 2026",
+            "hot_seat_inputs": "SELECT count(hot_seat_inputs) FROM gm_team_seasons WHERE season = 2026",
+            "gm_open_seats": "SELECT count(*) FROM gm_profiles WHERE end_season IS NULL",
+            "staff_moves": "SELECT count(*) FROM staff_moves WHERE season = 2026",
+            "coach_hot_seat": "SELECT count(*) FROM coach_hot_seat WHERE season = 2026",
+            "coordinator_hot_seat": "SELECT count(*) FROM coordinator_hot_seat WHERE season = 2026",
+            "league_seasons": "SELECT count(*) FROM league_seasons WHERE season = 2026",
+            "award_ballot_shadows": "SELECT count(*) FROM award_ballot_shadows WHERE season = 2026",
+            "award_ballots": "SELECT count(*) FROM award_ballots WHERE season = 2026",
+        }
+        for key, sql in queries.items():
+            cur.execute(sql)
+            counts[key] = cur.fetchone()[0]
+        return counts
+
+    def test_offseason_start_populates_gm_hot_seat_and_owner_patience(self):
+        import psycopg
+        from engines.tuning import feature_readers_owners as FRO
+        dsn = self._connect_scratch(
+            "gm_team_seasons", "gm_profiles", "staff_moves", "coach_hot_seat",
+            "coordinator_hot_seat", "league_seasons", "award_ballot_shadows", "award_ballots",
+        )
+        with psycopg.connect(dsn) as conn:
+            score_before, inputs_before = conn.execute(
+                "SELECT count(hot_seat_score), count(hot_seat_inputs) FROM gm_team_seasons WHERE season = 2026"
+            ).fetchone()
+        self.assertEqual(score_before, 0, "expected undecided 2026 hot_seat_score before OFFSEASON_START ingest")
+        self.assertEqual(inputs_before, 0, "expected empty 2026 hot_seat_inputs before OFFSEASON_START ingest")
+
+        with tempfile.TemporaryDirectory() as td:
+            snap_path = os.path.join(td, "save.json")
+            with open(snap_path, "w") as fh:
+                json.dump({"season": {"calendar_year": 2026, "stage": "OffSeason",
+                                      "week_index": 0, "offseason_stage": 1}}, fh)
+            res = self._run_stage_only_real_db(dsn, snap_path, 2026)
+            self.assertEqual(res["status"], "success")
+
+            with psycopg.connect(dsn) as conn:
+                cur = conn.cursor()
+                after_first = self._offseason_counts(cur)
+                self.assertEqual(after_first["hot_seat_score"], 32)
+                self.assertEqual(after_first["hot_seat_inputs"], 32)
+                sec = FRO.read(cur, "owner_patience", {"season": 2026, "mode": "shadow", "targets": {}})
+                self.assertEqual(sec["status"], "REPORT_ONLY")
+                self.assertEqual(sec["reasons"], [])
+
+            # Re-ingesting OFFSEASON_START must be idempotent across all offseason tables.
+            res2 = self._run_stage_only_real_db(dsn, snap_path, 2026)
+            self.assertEqual(res2["status"], "success")
+            with psycopg.connect(dsn) as conn:
+                after_second = self._offseason_counts(conn.cursor())
+                self.assertEqual(after_second, after_first)
+
+    def test_preseason_and_cutdown_gate_real_db(self):
+        import psycopg
+        dsn = self._connect_scratch("gm_team_seasons", "scout_prospects", "league_state", "fantasy_projections")
+        with psycopg.connect(dsn) as conn:
+            row = conn.execute(
+                "SELECT count(*), count(fo_quality_at) FROM gm_team_seasons WHERE season = 2027"
+            ).fetchone()
+            self.assertGreater(row[0], 0, "expected 2027 gm_team_seasons rows on scratch DB")
+            self.assertEqual(row[1], 0, "expected empty 2027 fo_quality_at before PRESEASON ingest")
+            # Put league_state on the preceding offseason stop so step_scouting_season passes step=1.
+            conn.execute("UPDATE league_state SET current_season = 2026, current_week = 30 WHERE id = 1")
+            conn.commit()
+
+        with tempfile.TemporaryDirectory() as td:
+            pre_path = os.path.join(td, "pre.json")
+            cut_path = os.path.join(td, "cut.json")
+            with open(pre_path, "w") as fh:
+                json.dump({"season": {"calendar_year": 2027, "stage": "PreSeason",
+                                      "week_type": "PreSeason", "week_index": 0}}, fh)
+            with open(cut_path, "w") as fh:
+                json.dump({"season": {"calendar_year": 2027, "stage": "PreSeason",
+                                      "week_type": "PreSeason", "week_index": 3}}, fh)
+
+            res = self._run_stage_only_real_db(dsn, pre_path, 2027)
+            self.assertEqual(res["status"], "success")
+
+            with psycopg.connect(dsn) as conn:
+                fo_after = conn.execute(
+                    "SELECT count(fo_quality_at) FROM gm_team_seasons WHERE season = 2027"
+                ).fetchone()[0]
+                self.assertGreaterEqual(fo_after, 31)
+                sp_min, sp_max = conn.execute(
+                    "SELECT min(first_step), max(first_step) FROM scout_prospects WHERE draft_season = 2028"
+                ).fetchone()
+                self.assertEqual((sp_min, sp_max), (1, 1))
+                fp_after = conn.execute(
+                    "SELECT count(*) FROM fantasy_projections WHERE season = 2027 AND week = 1"
+                ).fetchone()[0]
+                self.assertGreater(fp_after, 0)
+                picks_after = conn.execute("SELECT count(*) FROM draft_picks").fetchone()[0]
+
+            # CUTDOWN sees existing 2027 gm_team_seasons rows and skips step_preseason_engines.
+            with mock.patch("pipeline.watch_save.step_preseason_engines",
+                            wraps=ws.step_preseason_engines) as pre_spy:
+                res_cut = self._run_stage_only_real_db(dsn, cut_path, 2027)
+            self.assertEqual(res_cut["status"], "success")
+            pre_spy.assert_not_called()
+
+            # Re-ingesting PRESEASON is idempotent.
+            res_re = self._run_stage_only_real_db(dsn, pre_path, 2027)
+            self.assertEqual(res_re["status"], "success")
+            with psycopg.connect(dsn) as conn:
+                self.assertEqual(
+                    conn.execute("SELECT count(fo_quality_at) FROM gm_team_seasons WHERE season = 2027").fetchone()[0],
+                    fo_after,
+                )
+                self.assertEqual(
+                    conn.execute("SELECT count(*) FROM fantasy_projections WHERE season = 2027 AND week = 1").fetchone()[0],
+                    fp_after,
+                )
+                self.assertEqual(conn.execute("SELECT count(*) FROM draft_picks").fetchone()[0], picks_after)

@@ -841,6 +841,72 @@ def read_scout_directors(cur, ctx):
 
 
 # ---------------------------------------------------------------------------- media_voters
+def _int_or_round(val):
+    if val is None:
+        return None
+    f = float(val)
+    return int(f) if f.is_integer() else round(f, 3)
+
+
+def _awards_vote_distribution(rows, ballots):
+    """Per-AWARDS vote distribution and All-Pro vote spread from `award_ballot_shadows` + `award_ballots`."""
+    awards_dist = {}
+    unanimous_awards = []
+    voters_by_award = {}
+    for b in ballots or ():
+        if len(b) >= 2 and b[0] is not None and b[1] is not None:
+            voters_by_award.setdefault(str(b[0]), set()).add(str(b[1]))
+    all_pro_voters = len({v for k, vs in voters_by_award.items() if k.startswith("ALL_PRO:") for v in vs})
+
+    for r in rows:
+        if r["scope"] != "AWARDS":
+            continue
+        pts, votes, tally = r["points"], r["votes"], r["tally"]
+        if pts is None and votes is None and not (isinstance(tally, list) and tally):
+            continue
+        entry = {}
+        if pts is not None:
+            entry["points"] = _int_or_round(pts)
+        if votes is not None:
+            entry["votes"] = votes
+        if isinstance(tally, list) and tally:
+            tally_pts = [_num(t.get("points")) for t in tally
+                         if isinstance(t, dict) and _num(t.get("points")) is not None]
+            total_pts = sum(tally_pts)
+            win_pts = pts if pts is not None else (tally_pts[0] if tally_pts else None)
+            if win_pts is not None and total_pts > 0:
+                entry["points_share"] = round(win_pts / total_pts, 3)
+            if len(tally_pts) >= 2 and win_pts is not None:
+                entry["runner_up_margin"] = _int_or_round(win_pts - tally_pts[1])
+            fp_votes = [int(_num(t.get("first_place"))) for t in tally
+                        if isinstance(t, dict) and _num(t.get("first_place")) is not None]
+            total_fp = sum(fp_votes)
+            if votes is not None and total_fp > 0:
+                entry["first_place_share"] = round(votes / total_fp, 3)
+                unanimous_awards.append(votes == total_fp)
+        elif votes is not None:
+            award_voters = len(voters_by_award.get(str(r["award_key"]), ()))
+            if award_voters > 0 and votes <= award_voters:
+                entry["first_place_share"] = round(votes / award_voters, 3)
+                unanimous_awards.append(votes == award_voters)
+        awards_dist[str(r["award_key"])] = entry
+
+    all_pro_votes = [r["votes"] for r in rows if r["scope"] == "ALL_PRO" and r["votes"] is not None]
+    out = {}
+    if awards_dist:
+        out["awards"] = awards_dist
+    if unanimous_awards:
+        out["unanimous_awards_share"] = _share(sum(1 for u in unanimous_awards if u), len(unanimous_awards))
+    if all_pro_votes:
+        ap_summary = _quantiles(all_pro_votes)
+        if all_pro_voters > 0 and max(all_pro_votes) <= all_pro_voters:
+            unam = sum(1 for v in all_pro_votes if v == all_pro_voters)
+            ap_summary["unanimous"] = unam
+            ap_summary["unanimous_share"] = _share(unam, len(all_pro_votes))
+        out["all_pro_votes"] = ap_summary
+    return out
+
+
 def read_media_voters(cur, ctx):
     """Ballot-only shadow consensus from `award_ballot_shadows` (differs vs `awards`) and the ballots cast, or the
     active `awards`/`award_ballots` rows. Shadow with no shadow rows is an explicit INCOMPLETE, never a pass.
@@ -851,21 +917,25 @@ def read_media_voters(cur, ctx):
     season = ctx["season"]
     rd = _Read()
     shadows = rd.q(cur, "award_ballot_shadows",
-                   "SELECT award_key, scope, winner_id, winner_name, baseline_winner_id, differs, points, votes "
-                   "FROM award_ballot_shadows WHERE season = %s", (season,))
+                   "SELECT award_key, scope, winner_id, winner_name, baseline_winner_id, differs, points, votes, "
+                   "tally FROM award_ballot_shadows WHERE season = %s", (season,))
     ballots = rd.q(cur, "award_ballots", "SELECT award, voter FROM award_ballots WHERE season = %s", (season,))
     awards = rd.q(cur, "awards", "SELECT award_type, player_name FROM awards WHERE season = %s", (season,))
     sources = ["award_ballot_shadows", "award_ballots", "awards"]
     metrics, reasons, missing = [], [], list(rd.reason())
 
     rows = [{"award_key": r[0], "scope": r[1], "winner_id": r[2], "winner_name": r[3], "baseline": r[4],
-             "differs": r[5], "points": r[6], "votes": r[7]} for r in shadows or ()]
+             "differs": r[5], "points": _num(r[6]),
+             "votes": int(_num(r[7])) if _num(r[7]) is not None else None,
+             "tally": _json(r[8]) if len(r) > 8 else None}
+            for r in shadows or ()]
     decided = [r for r in rows if r["differs"] is not None]
     differ = [r for r in decided if r["differs"]]
     major = [r for r in rows if r["scope"] == "AWARDS"]
     detail = {str(r["award_key"]): {"winner": r["winner_name"], "baseline": r["baseline"], "differs": r["differs"]}
               for r in major}
     all_pro = [r for r in rows if r["scope"] == "ALL_PRO"]
+    vote_dist = _awards_vote_distribution(rows, ballots)
     metrics.append(_metric("shadow_rows", "award_ballot_shadows rows", len(rows), None, REPORT_ONLY,
                            f"consensus winners the shadow ballot produced for season {season} "
                            f"({len(all_pro)} All-Pro slot(s), {len(major)} award(s))"))
@@ -881,6 +951,11 @@ def read_media_voters(cur, ctx):
     metrics.append(_metric("awards_detail", "Award-by-award shadow winners", detail or None, None,
                            REPORT_ONLY if detail else NOT_MEASURED,
                            None if detail else "not measured: no award_ballot_shadows row with scope AWARDS"))
+    metrics.append(_metric("vote_distribution", "Shadow ballot vote distribution", vote_dist or None, None,
+                           REPORT_ONLY if vote_dist else NOT_MEASURED,
+                           "winner points/first-place votes (plus share and runner-up margin when tally is recorded) "
+                           "and All-Pro vote spread" if vote_dist
+                           else "not measured: no points or votes recorded in award_ballot_shadows"))
     metrics.append(_metric("awards_rows", "Stored awards rows", len(awards or ()), None, REPORT_ONLY,
                            "the live `awards` table for the season: the baseline the shadow diff is taken against, "
                            "never written by a shadow run"))

@@ -552,6 +552,22 @@ def test_real_db_f3_media_voters_without_a_baseline_is_report_only_when_awards_e
     assert any('M-1096 P5 Q2' in r for r in section.reasons)
     assert report.overall == C.COMPLETE
 
+    # Recorded points/votes/tally populates vote_distribution on real PostgreSQL (Decimal -> JSON-safe).
+    with psycopg.connect(pg, autocommit=True) as conn:
+        conn.execute("INSERT INTO award_ballot_shadows (season, scope, award_key, winner_id, winner_name, points, "
+                     "votes, differs, tally) VALUES (%s, 'AWARDS', 'MVP', 'p:1', 'Star', 110, 12, NULL, %s::jsonb)",
+                     (SEASON, json.dumps([{"id": 1, "points": 110, "first_place": 12},
+                                          {"id": 2, "points": 90, "first_place": 8}])))
+    conn = psycopg.connect(pg)
+    report_dist = C.extract(conn.cursor(), SEASON, targets={}, outputs_root=str(tmp_path))
+    conn.close()
+    sec_dist = next(s for s in report_dist.sections if s.feature == 'media_voters')
+    vote_dist = next(m for m in sec_dist.metrics if m.key == 'vote_distribution')
+    assert vote_dist.status == C.REPORT_ONLY
+    assert vote_dist.value['awards']['MVP'] == {
+        'points': 110, 'votes': 12, 'points_share': 0.55, 'runner_up_margin': 20, 'first_place_share': 0.6,
+    }
+
     # When an awards baseline exists yet 0 shadow rows carried differs, media_voters stays INCOMPLETE.
     with psycopg.connect(pg, autocommit=True) as conn:
         conn.execute("INSERT INTO awards (season, award_type, player_name) VALUES (%s, 'MVP', 'Live Star')", (SEASON,))
