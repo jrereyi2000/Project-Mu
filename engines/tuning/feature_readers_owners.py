@@ -889,14 +889,12 @@ def read_media_voters(cur, ctx):
         if shadows is not None and not rows:
             missing.append(f"0 award_ballot_shadows rows for season {season} (run_ballot_shadow records them at Week "
                            "19 ALL_PRO and Week 22 AWARDS; a season without those postgame ingests has none)")
-        elif rows and not decided:
-            # Rows with no awards baseline are not a diff: without one baseline-carrying row the shadow's only
-            # comparative signal is absent, so the section is INCOMPLETE instead of a REPORT_ONLY that counts as
-            # complete (audit F3; F5's baseline refresh fills these once the Week 19/22 articles store `awards`).
-            missing.append(f"0 of {len(rows)} award_ballot_shadows row(s) for season {season} carry an `awards` "
-                           "baseline, so `differs` is not measurable yet")
         elif rows and ballots is not None and not ballots:
             missing.append(f"0 award_ballots rows for season {season} (the shadow winners have no ballots behind them)")
+        elif rows and awards and not decided:
+            # Rows with an `awards` baseline present yet 0 diffed rows mean the baseline diff failed (audit F3/F5).
+            missing.append(f"0 of {len(rows)} award_ballot_shadows row(s) for season {season} carry an `awards` "
+                           "baseline, so `differs` is not measurable yet")
     else:
         if awards is not None and not awards:
             missing.append(f"no awards rows for season {season} (the active ballot path stores them)")
@@ -904,7 +902,13 @@ def read_media_voters(cur, ctx):
             reasons.append(f"no award_ballots rows for season {season} (the active path stores one per voter, or the "
                            "article path decided the winners)")
     if rows and not decided:
-        reasons.append("no shadow winner has an awards baseline, so the diff share is not measurable yet")
+        if awards is not None and not awards:
+            # M-1096 P5 Q2 (JR, 2026-11-13): in a tuning / --no-articles season `awards` has 0 rows, so
+            # winners + ballots without a baseline diff is complete evidence (differs_share stays NOT_MEASURED).
+            reasons.append(f"no stored `awards` baseline for season {season} (tuning / no-articles season): "
+                           "shadow winners + ballots recorded; differs_share stays NOT_MEASURED (M-1096 P5 Q2)")
+        else:
+            reasons.append("no shadow winner has an awards baseline, so the diff share is not measurable yet")
     return _section(feature, ctx, metrics, reasons, missing, sources)
 
 

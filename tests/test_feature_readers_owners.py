@@ -532,6 +532,24 @@ def test_media_voters_reads_the_active_awards():
     assert section["status"] == "REPORT_ONLY"
 
 
+def test_media_voters_tuning_no_awards_baseline_is_report_only_per_p5_q2():
+    cur = FakeCursor(award_ballot_shadows=[("MVP", "AWARDS", "p:1", "Shadow Star", None, None, 90, 18),
+                                           ("First Team All-Pro:QB:1", "ALL_PRO", "p:1", "Shadow Star", None, None, None, 18)],
+                     award_ballots=[("MVP", "ESPN")], awards=[])
+    section = R.read(cur, "media_voters", ctx())
+    assert section["status"] == "REPORT_ONLY"
+    assert metric(section, "differs_share")["status"] == "NOT_MEASURED"
+    assert any("M-1096 P5 Q2" in r for r in section["reasons"])
+
+    # With an `awards` baseline present yet 0 diffed rows (or 0 ballots), still INCOMPLETE.
+    cur_with_awards = FakeCursor(award_ballot_shadows=[("MVP", "AWARDS", "p:1", "Shadow Star", None, None, 90, 18)],
+                                 award_ballots=[("MVP", "ESPN")], awards=[("MVP", "Live Star")])
+    assert R.read(cur_with_awards, "media_voters", ctx())["status"] == "INCOMPLETE"
+    cur_no_ballots = FakeCursor(award_ballot_shadows=[("MVP", "AWARDS", "p:1", "Shadow Star", None, None, 90, 18)],
+                                award_ballots=[], awards=[])
+    assert R.read(cur_no_ballots, "media_voters", ctx())["status"] == "INCOMPLETE"
+
+
 # ------------------------------------------------------------------------------------------------ fail-soft
 def test_a_table_that_cannot_be_read_is_incomplete_never_an_exception():
     cur = FakeCursor(coach_hot_seat=RuntimeError("UndefinedTable: coach_hot_seat"),

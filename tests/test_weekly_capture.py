@@ -435,3 +435,52 @@ class StepStreetFaTest(unittest.TestCase):
         finally:
             for p in patchers:
                 p.stop()
+
+
+class RunOffseasonStartEnginesTest(unittest.TestCase):
+    """M-3830 #1: OFFSEASON_START runs archive -> GM hot seat -> coaching carousel -> media_voters in order."""
+
+    def test_run_offseason_start_engines_order(self):
+        seen = []
+        steps = ("step_season_archive", "step_gm_hot_seat", "step_coach_hot_seat", "step_media_voters")
+        patchers = [
+            mock.patch.object(wc, n, side_effect=lambda *a, _n=n, **k: seen.append((_n, a, k)))
+            for n in steps
+        ]
+        for p in patchers:
+            p.start()
+        try:
+            wc.run_offseason_start_engines(2026, log_fn=lambda m: None)
+        finally:
+            for p in patchers:
+                p.stop()
+        self.assertEqual(
+            seen,
+            [
+                ("step_season_archive", (2026,), {}),
+                ("step_gm_hot_seat", (2026,), {}),
+                ("step_coach_hot_seat", (2026,), {}),
+                ("step_media_voters", (2026,), {"week": 24}),
+            ],
+        )
+
+    def test_step_scouting_season_passes_step_one_when_league_state_is_prior_season(self):
+        from engines import fo_quality, scouting_engine as se
+        cur = mock.MagicMock()
+        cur.fetchone.side_effect = [
+            (True,),   # to_regclass('gm_team_seasons')
+            None,      # information_schema.columns dev_quality
+            (389,),    # draft_prospects count
+        ]
+        conn = mock.MagicMock()
+        conn.__enter__.return_value = conn
+        conn.cursor.return_value = cur
+        with mock.patch("psycopg.connect", return_value=conn), \
+                mock.patch.object(fo_quality, "recompute", return_value={}), \
+                mock.patch.object(se, "installed", return_value=True), \
+                mock.patch.object(se, "current_step", return_value=(2026, 27)), \
+                mock.patch.object(se, "init", return_value={"first_step": 1}) as mock_init, \
+                mock.patch.object(wc, "log") as mock_log:
+            out = wc.step_scouting_season(2027)
+        mock_init.assert_called_once_with(cur, 2028, step=1, log=mock_log)
+        self.assertEqual(out["scouting_init"], {"first_step": 1})

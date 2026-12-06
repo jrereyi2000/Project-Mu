@@ -2432,3 +2432,144 @@ class RegisterTuningUniverseRealDbTest(unittest.TestCase):
                                "--snapshot", os.path.join(cap_nw, "save.json"), "--dsn", self.dsn])
             self.assertEqual(rc2, 0)
             self.assertTrue(json.loads(buf2.getvalue())["reused"])
+
+
+class StageOnlyEngineHooksTest(unittest.TestCase):
+    """M-3830 #1: stage_only runs OFFSEASON_START post-Super-Bowl engines and PRESEASON/CUTDOWN calibration."""
+
+    def _snap(self, tmp, *, season_dict):
+        path = os.path.join(tmp, "save.json")
+        with open(path, "w") as fh:
+            json.dump({"season": season_dict}, fh)
+        return path
+
+    def _run_stage(self, season_dict, *, save_season=2026, no_engines=False, preseason_needed=True):
+        order = []
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self._snap(tmp, season_dict=season_dict)
+            with mock.patch("pipeline.load_save.load", side_effect=lambda *a, **k: order.append("load") or {}), \
+                 mock.patch("pipeline.watch_save.bootstrap_new_players", return_value={}), \
+                 mock.patch("pipeline.watch_save.bootstrap_new_people", return_value={}), \
+                 mock.patch("pipeline.watch_save.personality_modes", return_value=None), \
+                 mock.patch("pipeline.watch_save.step_relationship_producers", return_value={"status": "off"}), \
+                 mock.patch("pipeline.watch_save.step_coach_promises", return_value={"status": "off"}), \
+                 mock.patch("pipeline.watch_save.step_personality_evolution", return_value={"status": "off"}), \
+                 mock.patch("pipeline.watch_save.step_focus_refresh", return_value={"status": "off"}), \
+                 mock.patch("pipeline.watch_save.step_trade_requests", return_value={"status": "off"}), \
+                 mock.patch("pipeline.watch_save.run_offseason_start_engines",
+                            side_effect=lambda s, log_fn=None: order.append(("offseason_start", s))) as off_eng, \
+                 mock.patch("pipeline.watch_save.step_preseason_engines",
+                            side_effect=lambda s: order.append(("preseason", s))) as pre_eng, \
+                 mock.patch("pipeline.watch_save._preseason_engines_needed", return_value=preseason_needed) as need_pre, \
+                 mock.patch("pipeline.watch_save.run_league_office",
+                            side_effect=lambda *a, **k: order.append("league_office") or {"status": "written"}), \
+                 mock.patch("pipeline.watch_save.report_league_office", return_value=""), \
+                 mock.patch("pipeline.watch_save.send_notify"):
+                ws.ingest_snapshot(
+                    path, save_season, None, save_name="CAREER-A", save_path=path,
+                    league_office=True, no_engines=no_engines, stage_only=True, log_fn=lambda m: None,
+                )
+        return order, off_eng, pre_eng, need_pre
+
+    def test_offseason_start_runs_post_sb_engines_before_league_office(self):
+        order, off_eng, pre_eng, _ = self._run_stage(
+            {"calendar_year": 2026, "stage": "OffSeason", "week_index": 0, "offseason_stage": 1},
+            save_season=2026,
+        )
+        self.assertEqual(order, ["load", ("offseason_start", 2026), "league_office"])
+        off_eng.assert_called_once_with(2026, log_fn=mock.ANY)
+        pre_eng.assert_not_called()
+
+    def test_preseason_runs_preseason_engines_before_league_office(self):
+        order, off_eng, pre_eng, _ = self._run_stage(
+            {"calendar_year": 2027, "stage": "PreSeason", "week_type": "PreSeason", "week_index": 0},
+            save_season=2027,
+        )
+        self.assertEqual(order, ["load", ("preseason", 2027), "league_office"])
+        pre_eng.assert_called_once_with(2027)
+        off_eng.assert_not_called()
+
+    def test_cutdown_runs_preseason_engines_only_when_needed(self):
+        order_skip, _, pre_skip, need_skip = self._run_stage(
+            {"calendar_year": 2027, "stage": "PreSeason", "week_type": "PreSeason", "week_index": 3},
+            save_season=2027, preseason_needed=False,
+        )
+        self.assertEqual(order_skip, ["load", "league_office"])
+        need_skip.assert_called_once()
+        pre_skip.assert_not_called()
+
+        order_run, _, pre_run, _ = self._run_stage(
+            {"calendar_year": 2027, "stage": "PreSeason", "week_type": "PreSeason", "week_index": 3},
+            save_season=2027, preseason_needed=True,
+        )
+        self.assertEqual(order_run, ["load", ("preseason", 2027), "league_office"])
+        pre_run.assert_called_once_with(2027)
+
+    def test_resign_and_no_engines_skip_boundary_engines(self):
+        order_resign, off_r, pre_r, _ = self._run_stage(
+            {"calendar_year": 2026, "stage": "OffSeason", "week_index": 1, "offseason_stage": 1},
+            save_season=2026,
+        )
+        self.assertEqual(order_resign, ["load", "league_office"])
+        off_r.assert_not_called()
+        pre_r.assert_not_called()
+
+        order_ne, off_ne, pre_ne, _ = self._run_stage(
+            {"calendar_year": 2026, "stage": "OffSeason", "week_index": 0, "offseason_stage": 1},
+            save_season=2026, no_engines=True,
+        )
+        self.assertEqual(order_ne, ["load", "league_office"])
+        off_ne.assert_not_called()
+        pre_ne.assert_not_called()
+
+
+@pytest.mark.integration
+class StageOnlyOffseasonStartRealDbTest(unittest.TestCase):
+    """M-3830 #1 real-PG check: OFFSEASON_START populates gm_team_seasons.hot_seat_inputs on a scratch DB."""
+
+    def test_offseason_start_populates_gm_hot_seat_and_owner_patience(self):
+        import psycopg
+        from engines.tuning import feature_readers_owners as FRO
+        dsn = os.environ.get("MU_PROGRESSION_STATE_TEST_DSN")
+        if not dsn:
+            self.skipTest("explicit scratch DSN not supplied")
+        with psycopg.connect(dsn) as conn:
+            name = conn.execute("SELECT current_database()").fetchone()[0]
+            if "mu_scratch_" not in name:
+                self.skipTest("mu_scratch_* database required")
+            if not conn.execute(
+                "SELECT to_regclass('public.gm_team_seasons') IS NOT NULL "
+                "AND to_regclass('public.coach_hot_seat') IS NOT NULL"
+            ).fetchone()[0]:
+                self.skipTest("missing gm_team_seasons or coach_hot_seat")
+        with tempfile.TemporaryDirectory() as td:
+            snap_path = os.path.join(td, "save.json")
+            with open(snap_path, "w") as fh:
+                json.dump({"season": {"calendar_year": 2026, "stage": "OffSeason",
+                                      "week_index": 0, "offseason_stage": 1}}, fh)
+            with mock.patch.dict(os.environ, {"DATABASE_URL": dsn}), \
+                 mock.patch("pipeline.load_save.load", return_value={"league_state": "kept", "players": 0, "games_completed": 285}), \
+                 mock.patch("pipeline.watch_save.bootstrap_new_players", return_value={}), \
+                 mock.patch("pipeline.watch_save.bootstrap_new_people", return_value={}), \
+                 mock.patch("pipeline.watch_save.personality_modes", return_value=None), \
+                 mock.patch("pipeline.watch_save.step_relationship_producers", return_value={"status": "off"}), \
+                 mock.patch("pipeline.watch_save.step_coach_promises", return_value={"status": "off"}), \
+                 mock.patch("pipeline.watch_save.step_personality_evolution", return_value={"status": "off"}), \
+                 mock.patch("pipeline.watch_save.step_focus_refresh", return_value={"status": "off"}), \
+                 mock.patch("pipeline.watch_save.step_trade_requests", return_value={"status": "off"}), \
+                 mock.patch("pipeline.watch_save.send_notify"):
+                # pipeline.load_capture.DSN is bound at import time; sync it for this scratch test
+                import pipeline.load_capture as lc
+                with mock.patch.object(lc, "DSN", dsn):
+                    res = ws.ingest_snapshot(
+                        snap_path, 2026, None, save_name="CAREER-A",
+                        league_office=False, stage_only=True, log_fn=lambda m: None,
+                    )
+            self.assertEqual(res["status"], "success")
+        with psycopg.connect(dsn) as conn:
+            cur = conn.cursor()
+            cur.execute("SELECT count(hot_seat_inputs) FROM gm_team_seasons WHERE season = 2026")
+            self.assertEqual(cur.fetchone()[0], 32)
+            sec = FRO.read(cur, "owner_patience", {"season": 2026, "mode": "shadow", "targets": {}})
+            self.assertEqual(sec["status"], "REPORT_ONLY")
+            self.assertEqual(sec["reasons"], [])

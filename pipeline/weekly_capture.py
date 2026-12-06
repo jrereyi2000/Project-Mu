@@ -812,6 +812,23 @@ def step_media_voters(season, week=None):
         return []
 
 
+def run_offseason_start_engines(season, log_fn=log):
+    """End-of-season steps at OFFSEASON_START once the Super Bowl is complete, before the league office plans staff.
+
+    Week 23 (PRO BOWL) runs before the Super Bowl is played, so OFFSEASON_START is the first ingest that sees
+    SUPER_BOWL COMPLETED: archiving the season, running the GM hot seat before the carousel, finishing the coaching
+    carousel (including hiring_cycle and vacant GM fills), and catching up any media_voters shadow scope/baseline.
+    """
+    log_fn(f"Step 7d: season archive (season {season})")
+    step_season_archive(season)
+    log_fn(f"Step 7d: GM hot seat (before the carousel, season {season})")
+    step_gm_hot_seat(season)
+    log_fn(f"Step 7d: coaching carousel (season {season})")
+    step_coach_hot_seat(season)
+    log_fn(f"Step 7e: media voters (shadow ballots, season {season})")
+    step_media_voters(season, week=24)
+
+
 def run_weekly_engines(season, mode="weekly", log_fn=log, gm=True, street_fa=False):
     """Runs the deterministic stats backfill & analytics engines (Step 7) plus weekly/playoff engines.
 
@@ -937,7 +954,9 @@ def step_scouting_season(season):
             if se.installed(cur):
                 cur.execute("SELECT count(*) FROM draft_prospects WHERE draft_season = %s", (season + 1,))
                 if cur.fetchone()[0]:
-                    out["scouting_init"] = se.init(cur, season + 1, log=log)
+                    cur_season, cur_step = se.current_step(cur)
+                    step = 1 if (cur_step is None or cur_season < season) else None
+                    out["scouting_init"] = se.init(cur, season + 1, step=step, log=log)
                 else:
                     log(f"  Scouting init skipped: no {season + 1} draft board loaded")
             conn.commit()

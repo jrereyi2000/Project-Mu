@@ -84,7 +84,14 @@ from db import franchises
 from pipeline.load_save import current_week
 from pipeline.notify import env, notify as send_notify
 from pipeline import weekly_freeze
-from pipeline.weekly_capture import run_weekly_engines, step_articles, step_preseason_engines, step_rookie_headshots, WeekStopped
+from pipeline.weekly_capture import (
+    run_offseason_start_engines,
+    run_weekly_engines,
+    step_articles,
+    step_preseason_engines,
+    step_rookie_headshots,
+    WeekStopped,
+)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CAPTURES = os.path.join(ROOT, "captures")
@@ -1530,6 +1537,32 @@ def report_league_office(result, save_name, log_fn=log):
     return f"League office {status.replace('_', ' ')}{run}"
 
 
+def _detect_stage_safe(snapshot):
+    """Best-effort stage detection for ingest_snapshot; returns None when minimal test snapshots lack stage keys."""
+    from pipeline import league_office as lo
+    try:
+        return lo.detect_stage(snapshot)
+    except lo.StageError:
+        return None
+
+
+def _preseason_engines_needed(dsn, season):
+    """True when CUTDOWN runs without PRESEASON having already populated the season's gm_team_seasons/projections."""
+    if not dsn:
+        return False
+    try:
+        import psycopg
+        with psycopg.connect(dsn) as conn, conn.cursor() as cur:
+            cur.execute("SELECT to_regclass('gm_team_seasons') IS NOT NULL")
+            if cur.fetchone()[0]:
+                cur.execute("SELECT 1 FROM gm_team_seasons WHERE season = %s LIMIT 1", (season,))
+                return cur.fetchone() is None
+            cur.execute("SELECT 1 FROM fantasy_projections WHERE season = %s AND week = 1 LIMIT 1", (season,))
+            return cur.fetchone() is None
+    except Exception:  # noqa: BLE001 - best-effort guard; step_preseason_engines handles its own errors
+        return True
+
+
 def ingest_snapshot(snapshot_path, save_season, save_week, dry_run=False, no_articles=False, no_engines=False,
                     save_name="", log_fn=log, save_path=None, league_office=False, league_office_dry_run=False,
                     save_sha256=None, stage_only=False):
@@ -1598,7 +1631,16 @@ def ingest_snapshot(snapshot_path, save_season, save_week, dry_run=False, no_art
                 "nfl_mirror_week": bool(mirror_on)}
 
     if stage_only:
-        # An offseason stop: no current week, so no weekly engines, articles or mod pack.
+        # An offseason stop: no weekly slate or mod pack, but OFFSEASON_START runs the post-Super-Bowl
+        # archive/GM hot seat/coaching carousel before step_staff, and PRESEASON (or CUTDOWN if PRESEASON was
+        # skipped) runs step_preseason_engines before the league office plans the new season.
+        stage = _detect_stage_safe(snapshot)
+        if not no_engines:
+            if stage == "OFFSEASON_START":
+                run_offseason_start_engines(save_season, log_fn=log_fn)
+            elif stage == "PRESEASON" or (stage == "CUTDOWN" and _preseason_engines_needed(dsn, save_season)):
+                log_fn(f"Step 7: start-of-season calibration engines (season {save_season})")
+                step_preseason_engines(save_season)
         lo_line = step_league_office()
         rw_notice = retirement_window_notice(lo_result)
         rw_line, rw_priority = rw_notice if rw_notice else ("", "default")

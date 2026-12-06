@@ -534,11 +534,11 @@ def test_real_db_f3_four_features_in_shadow_with_no_receipts_is_incomplete(pg, t
     assert 'no owner_spending receipts' in ' '.join(by_feature['owner_spending'].reasons)
 
 
-def test_real_db_f3_media_voters_without_a_baseline_is_incomplete(pg, tmp_path):
+def test_real_db_f3_media_voters_without_a_baseline_is_report_only_when_awards_empty_else_incomplete(pg, tmp_path):
     psycopg = pytest.importorskip('psycopg')
     _shadow_only(pg, ['media_voters'])
     with psycopg.connect(pg, autocommit=True) as conn:
-        conn.execute('TRUNCATE award_ballot_shadows, award_ballots')
+        conn.execute('TRUNCATE award_ballot_shadows, award_ballots, awards')
         conn.execute("INSERT INTO award_ballot_shadows (season, scope, award_key, winner_id, differs) "
                      "VALUES (%s, 'ALL_PRO', 'First Team All-Pro:QB:1', 'p:1', NULL)", (SEASON,))
         conn.execute("INSERT INTO award_ballots (season, award, voter, ranking, ballot_version) "
@@ -548,9 +548,21 @@ def test_real_db_f3_media_voters_without_a_baseline_is_incomplete(pg, tmp_path):
     report = C.extract(cur, SEASON, targets={}, outputs_root=str(tmp_path))
     conn.close()
     section = next(s for s in report.sections if s.feature == 'media_voters')
-    assert section.status == C.INCOMPLETE
-    assert any('carry an `awards` baseline' in r for r in section.reasons)
-    assert report.overall == C.INCOMPLETE
+    assert section.status == C.REPORT_ONLY
+    assert any('M-1096 P5 Q2' in r for r in section.reasons)
+    assert report.overall == C.COMPLETE
+
+    # When an awards baseline exists yet 0 shadow rows carried differs, media_voters stays INCOMPLETE.
+    with psycopg.connect(pg, autocommit=True) as conn:
+        conn.execute("INSERT INTO awards (season, award_type, player_name) VALUES (%s, 'MVP', 'Live Star')", (SEASON,))
+    conn = psycopg.connect(pg)
+    cur = conn.cursor()
+    report2 = C.extract(cur, SEASON, targets={}, outputs_root=str(tmp_path))
+    conn.close()
+    section2 = next(s for s in report2.sections if s.feature == 'media_voters')
+    assert section2.status == C.INCOMPLETE
+    assert any('carry an `awards` baseline' in r for r in section2.reasons)
+    assert report2.overall == C.INCOMPLETE
 
 
 def test_real_db_f3_an_all_not_measured_evolution_row_is_incomplete(pg, tmp_path):
