@@ -5,9 +5,10 @@ pick-within-round using the season's `DRAFT` `summary->'draft_plan'` (and maps `
 from the same plan), and updates `players.draft_round`, `draft_pick`, `draft_team_id` (or sets them to
 NULL for `redraft.release`).
 
-Dry-run by default; pass `--apply` to commit changes.
+Dry-run by default; pass `--apply` to commit changes. Applying to a `madden_tune_*`
+database additionally requires `--allow-tune-db`.
 
-  python3 -m tools.repair_redraft_facts --run-id 31 [--db madden_tune_pshd] [--apply]
+  python3 -m tools.repair_redraft_facts --run-id 31 [--db madden_tune_pshd] [--apply --allow-tune-db]
 """
 from __future__ import annotations
 
@@ -172,6 +173,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--db", default=None, help="PostgreSQL database name or DSN (defaults to DATABASE_URL)")
     ap.add_argument("--snapshot", default=None, help="Optional snapshot JSON path for team_index -> team_id mapping")
     ap.add_argument("--apply", action="store_true", help="Commit the updates (default is dry-run)")
+    ap.add_argument(
+        "--allow-tune-db",
+        action="store_true",
+        help="Required with --apply when the target database name starts with madden_tune_",
+    )
     args = ap.parse_args(argv)
 
     snapshot = None
@@ -181,6 +187,13 @@ def main(argv: list[str] | None = None) -> int:
 
     dsn = _resolve_dsn(args.db)
     with psycopg.connect(dsn) as conn:
+        dbname = getattr(getattr(conn, "info", None), "dbname", None) or ""
+        if args.apply and dbname.startswith("madden_tune_") and not args.allow_tune_db:
+            print(
+                f"Refusing --apply on {dbname!r} without --allow-tune-db (dry-run or use a scratch copy).",
+                file=sys.stderr,
+            )
+            return 2
         with conn.cursor() as cur:
             summary = repair_redraft_facts(cur, args.run_id, apply=args.apply, snapshot=snapshot)
         if args.apply:

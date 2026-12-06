@@ -222,6 +222,17 @@ def test_n3_repair_redraft_facts_dry_run_and_apply():
     ]
 
 
+def test_n3_main_refuses_apply_on_madden_tune_without_flag(monkeypatch, capsys):
+    fake_conn = MagicMock()
+    fake_conn.info.dbname = "madden_tune_pshd"
+    fake_conn.__enter__.return_value = fake_conn
+    monkeypatch.setattr(rrf.psycopg, "connect", lambda dsn: fake_conn)
+    rc = rrf.main(["--run-id", "31", "--db", "madden_tune_pshd", "--apply"])
+    assert rc == 2
+    assert "--allow-tune-db" in capsys.readouterr().err
+    fake_conn.commit.assert_not_called()
+
+
 # ---------------------------------------------------------------------- N4 ---
 def test_n4_repair_double_draft_writes_pick_within_round():
     class _Cur:
