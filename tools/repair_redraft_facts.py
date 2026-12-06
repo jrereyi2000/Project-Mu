@@ -5,10 +5,11 @@ pick-within-round using the season's `DRAFT` `summary->'draft_plan'` (and maps `
 from the same plan), and updates `players.draft_round`, `draft_pick`, `draft_team_id` (or sets them to
 NULL for `redraft.release`).
 
-Dry-run by default; pass `--apply` to commit changes. Applying to a `madden_tune_*`
-database additionally requires `--allow-tune-db`.
+Dry-run by default; pass `--apply` to commit changes. Without a flag, `--apply` is only
+allowed on `mu_scratch_*` databases; any other database requires `--allow-real-db <DB_NAME>`
+matching `current_database()`.
 
-  python3 -m tools.repair_redraft_facts --run-id 31 [--db madden_tune_pshd] [--apply --allow-tune-db]
+  python3 -m tools.repair_redraft_facts --run-id 31 [--db madden_tune_pshd] [--apply --allow-real-db madden_tune_pshd]
 """
 from __future__ import annotations
 
@@ -78,17 +79,22 @@ def repair_redraft_facts(cur, run_id: int, *, apply: bool = False, snapshot: dic
             team_id_by_index.setdefault(int(t_idx), int(tid))
 
     cur.execute(
-        "SELECT madden_pgid, id, draft_round, draft_pick, draft_team_id FROM players WHERE madden_pgid IS NOT NULL"
+        "SELECT madden_pgid, id, draft_round, draft_pick, draft_team_id, full_name "
+        "FROM players WHERE madden_pgid IS NOT NULL"
     )
-    by_pgid = {
-        int(pgid): {"id": int(pid), "draft_round": dr, "draft_pick": dp, "draft_team_id": dt}
-        for pgid, pid, dr, dp, dt in cur.fetchall()
-    }
+    by_pgid = {}
+    for row in cur.fetchall():
+        pgid, pid, dr, dp, dt = row[:5]
+        full_name = row[5] if len(row) > 5 else None
+        by_pgid[int(pgid)] = {
+            "id": int(pid), "draft_round": dr, "draft_pick": dp, "draft_team_id": dt, "full_name": full_name,
+        }
 
     updated = 0
     unchanged = 0
     missing_pgids: list[int] = []
     missing_teams: list[int] = []
+    changes: list[dict] = []
 
     for entry in (redraft.get("reassign") or []) + (redraft.get("sign") or []):
         pgid = entry.get("pgid")
@@ -126,6 +132,13 @@ def repair_redraft_facts(cur, run_id: int, *, apply: bool = False, snapshot: dic
             unchanged += 1
             continue
         updated += 1
+        changes.append({
+            "pid": pinfo["id"],
+            "pgid": pgid,
+            "full_name": pinfo.get("full_name"),
+            "old": [pinfo["draft_round"], pinfo["draft_pick"], pinfo["draft_team_id"]],
+            "new": [d_round, d_pick, d_team],
+        })
         if apply:
             cur.execute(
                 "UPDATE players SET draft_round = %s, draft_pick = %s, draft_team_id = %s WHERE id = %s",
@@ -147,6 +160,13 @@ def repair_redraft_facts(cur, run_id: int, *, apply: bool = False, snapshot: dic
             released_already_null += 1
             continue
         released_cleared += 1
+        changes.append({
+            "pid": pinfo["id"],
+            "pgid": g,
+            "full_name": pinfo.get("full_name"),
+            "old": [pinfo["draft_round"], pinfo["draft_pick"], pinfo["draft_team_id"]],
+            "new": [None, None, None],
+        })
         if apply:
             cur.execute(
                 "UPDATE players SET draft_round = NULL, draft_pick = NULL, draft_team_id = NULL WHERE id = %s",
@@ -164,6 +184,7 @@ def repair_redraft_facts(cur, run_id: int, *, apply: bool = False, snapshot: dic
         "released_already_null": released_already_null,
         "missing_pgids": sorted(set(missing_pgids)),
         "missing_teams": sorted(set(missing_teams)),
+        "changes": changes,
     }
 
 
@@ -174,9 +195,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--snapshot", default=None, help="Optional snapshot JSON path for team_index -> team_id mapping")
     ap.add_argument("--apply", action="store_true", help="Commit the updates (default is dry-run)")
     ap.add_argument(
-        "--allow-tune-db",
-        action="store_true",
-        help="Required with --apply when the target database name starts with madden_tune_",
+        "--allow-real-db",
+        default=None,
+        metavar="DB_NAME",
+        help="Required with --apply for non-mu_scratch_* databases; must equal current_database()",
     )
     args = ap.parse_args(argv)
 
@@ -187,14 +209,19 @@ def main(argv: list[str] | None = None) -> int:
 
     dsn = _resolve_dsn(args.db)
     with psycopg.connect(dsn) as conn:
-        dbname = getattr(getattr(conn, "info", None), "dbname", None) or ""
-        if args.apply and dbname.startswith("madden_tune_") and not args.allow_tune_db:
-            print(
-                f"Refusing --apply on {dbname!r} without --allow-tune-db (dry-run or use a scratch copy).",
-                file=sys.stderr,
-            )
-            return 2
         with conn.cursor() as cur:
+            cur.execute("SELECT current_database()")
+            row = cur.fetchone()
+            dbname = (row[0] if row and row[0] else None) or getattr(getattr(conn, "info", None), "dbname", None) or ""
+            if args.apply and not dbname.startswith("mu_scratch_"):
+                if args.allow_real_db != dbname:
+                    print(
+                        f"Refusing --apply on {dbname!r}: only mu_scratch_* accepts --apply without "
+                        f"--allow-real-db {dbname!r} (got {args.allow_real_db!r}).",
+                        file=sys.stderr,
+                    )
+                    conn.rollback()
+                    return 2
             summary = repair_redraft_facts(cur, args.run_id, apply=args.apply, snapshot=snapshot)
         if args.apply:
             conn.commit()

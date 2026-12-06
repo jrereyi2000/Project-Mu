@@ -79,7 +79,7 @@ import psycopg
 from pipeline.capture_matching import db_player_name, park_moved_season_stats
 from pipeline.coach_link import link_staff
 from pipeline.colleges import college_name
-from pipeline.commentary_names import drop_suffixes, strip_accents
+from pipeline.commentary_names import SUFFIX_PATTERN, drop_suffixes, strip_accents
 from pipeline.contracts import insert_contract, supersede_active, upsert_team_cap
 from pipeline import draft_board
 from pipeline.draft_board import write_board
@@ -452,14 +452,33 @@ def draft_values(p, teams):
     return p.get("draft_round"), p.get("draft_pick"), teams.get(team_index) if team_index is not None else None
 
 
-def normalize_player_name(name):
-    """Canonical full-name key for identity matching: strip accents, drop suffixes (Jr/Sr/II-V),
-    casefold, remove punctuation, and collapse whitespace."""
+_NON_DECOMPOSING_FOLD = str.maketrans({
+    "ø": "o", "Ø": "O",
+    "æ": "ae", "Æ": "AE",
+    "ð": "d", "Ð": "D",
+    "þ": "th", "Þ": "TH",
+    "ß": "ss",
+    "ł": "l", "Ł": "L",
+})
+
+
+def _explicit_suffix(name):
+    """Return normalized trailing suffix ('JR', 'SR', 'II'..'V') if present, else ''."""
     if not name:
         return ""
-    s = strip_accents(str(name).strip())
+    m = SUFFIX_PATTERN.search(str(name).strip())
+    return re.sub(r"[^A-Z0-9]", "", m.group(1).upper()) if m else ""
+
+
+def normalize_player_name(name):
+    """Canonical full-name key for identity matching: strip accents, drop suffixes (Jr/Sr/II-V),
+    casefold, map hyphens to spaces, remove punctuation, and collapse whitespace."""
+    if not name:
+        return ""
+    s = str(name).strip().translate(_NON_DECOMPOSING_FOLD)
+    s = strip_accents(s)
     s = drop_suffixes(s)
-    s = s.casefold()
+    s = s.casefold().replace("-", " ")
     s = re.sub(r"[^a-z0-9\s]", "", s)
     return " ".join(s.split())
 
@@ -468,15 +487,19 @@ def same_player_identity(db_player, snap_p, teams=None):
     """True when a DB `players` row and a snapshot player dict represent the same person.
 
     Madden reuses `PresentationId` (`pgid`) after a player retires/is purged (e.g. for a new `Draft` prospect),
-    so `madden_pgid` alone is not lifetime-unique across seasons. Mismatches only when the snapshot slot is
-    now a `Draft` prospect or the normalized full name differs; draft facts (round/pick/team) are NOT a veto
-    because Mu's UDFA redraft rewrites them in the save.
+    so `madden_pgid` alone is not lifetime-unique across seasons. Mismatches when the snapshot slot is
+    now a `Draft` prospect, when the normalized full name differs, or when both raw names carry differing
+    explicit suffixes (e.g. 'Sr' vs 'Jr'); draft facts (round/pick/team) are NOT a Pass 1 veto because
+    Mu's UDFA redraft rewrites them in the save.
     """
     if snap_p.get("status") == "Draft":
         return False
     snap_full = f"{snap_p.get('first_name') or ''} {snap_p.get('last_name') or ''}".strip()
     db_full = (db_player.get("full_name") or "").strip()
     if db_full and snap_full:
+        s_db, s_snap = _explicit_suffix(db_full), _explicit_suffix(snap_full)
+        if s_db and s_snap and s_db != s_snap:
+            return False
         if normalize_player_name(db_full) != normalize_player_name(snap_full):
             return False
     elif db_player.get("player_name") and snap_full:
@@ -521,11 +544,28 @@ def _resolve_pass2_rematches(cleared_rows, snapshot, by_pgid, teams, report):
             continue
         if len(db_cands) == 1 and len(snap_cands) == 1:
             c, s = db_cands[0], snap_cands[0]
-            if same_player_identity(c, s, teams):
+            snap_full = f"{s.get('first_name') or ''} {s.get('last_name') or ''}".strip()
+            s_db, s_snap = _explicit_suffix(c.get("full_name") or ""), _explicit_suffix(snap_full)
+            d_round, _d_pick, d_team = draft_values(s, teams)
+            suffix_conflict = bool(s_db and s_snap and s_db != s_snap)
+            draft_conflict = (
+                (c.get("draft_round") is not None and d_round is not None and c.get("draft_round") != d_round)
+                or (c.get("draft_team_id") is not None and d_team is not None and c.get("draft_team_id") != d_team)
+            )
+            if suffix_conflict or draft_conflict:
+                why = "differing suffixes" if suffix_conflict else "differing draft round/team"
+                msg = (
+                    f"pgid reclaim refused for {norm_name!r} ({why}: db pid {c['id']} "
+                    f"{c.get('full_name')!r}, snap pgid {s.get('pgid')} {snap_full!r})"
+                )
+                log.warning(msg)
+                warnings.append(msg)
+            elif same_player_identity(c, s, teams):
                 rematch_by_pgid[s["pgid"]] = c
             continue
 
         matched_db_ids = set()
+        unmatched_snaps = []
         for s in snap_cands:
             d_round, d_pick, d_team = draft_values(s, teams)
             db_avail = [c for c in db_cands if c["id"] not in matched_db_ids]
@@ -542,13 +582,17 @@ def _resolve_pass2_rematches(cleared_rows, snapshot, by_pgid, teams, report):
             if match is not None and same_player_identity(match, s, teams):
                 rematch_by_pgid[s["pgid"]] = match
                 matched_db_ids.add(match["id"])
-            elif len(db_tied) > 1 or len(snap_tied) > 1 or (len(db_cands) > 1 and not db_tied):
-                msg = (
-                    f"pgid reclaim ambiguous for {norm_name!r} (snap pgid {s.get('pgid')}, "
-                    f"db_cands={len(db_cands)}, snap_cands={len(snap_cands)}); leaving unmatched"
-                )
-                log.warning(msg)
-                warnings.append(msg)
+            else:
+                unmatched_snaps.append(s)
+        unmatched_db = [c for c in db_cands if c["id"] not in matched_db_ids]
+        if unmatched_db and unmatched_snaps:
+            msg = (
+                f"pgid reclaim ambiguous for {norm_name!r} "
+                f"(db_pids={[c['id'] for c in unmatched_db]}, "
+                f"snap_pgids={[sp.get('pgid') for sp in unmatched_snaps]}); leaving unmatched"
+            )
+            log.warning(msg)
+            warnings.append(msg)
     if warnings:
         report["reclaim_warnings"] = warnings
     return rematch_by_pgid

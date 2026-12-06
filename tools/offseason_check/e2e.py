@@ -404,35 +404,35 @@ class E2E:
                  **w)
 
     def check_redraft_reingest(self, snap):
-        """Redraft WRITTEN -> re-ingest -> 0 players created (M-3748 / M-3757)."""
+        """Redraft WRITTEN -> re-ingest -> 0 players created, plus unsynced pre-fix mismatch -> 0 created (M-3748 / M-3757 / M-3775 A5)."""
         from pipeline import league_office as lo
         from pipeline import load_save as ls
 
-        prospect = next(
-            (p for p in (snap.get("players") or []) if p.get("status") == "Draft" and p.get("pgid") is not None),
-            None,
-        )
-        if prospect is None:
-            self.add("redraft_reingest", "UDFA", False, "no Draft prospect in snapshot")
+        prospects = [
+            p for p in (snap.get("players") or []) if p.get("status") == "Draft" and p.get("pgid") is not None
+        ]
+        if len(prospects) < 2:
+            self.add("redraft_reingest", "UDFA", False, "need at least 2 Draft prospects in snapshot")
             return
-        pgid = prospect["pgid"]
+        pgid_sync = prospects[0]["pgid"]
+        pgid_unsync = prospects[1]["pgid"]
         snap_pre = copy.deepcopy(snap)
         for p in snap_pre["players"]:
-            if p.get("pgid") == pgid:
+            if p.get("pgid") in (pgid_sync, pgid_unsync):
                 p.update(status="Signed", team_index=1, years_pro=0, draft_round=4, draft_pick=20,
                          draft_team_index=1)
-                break
         snap_post = copy.deepcopy(snap)
         for p in snap_post["players"]:
-            if p.get("pgid") == pgid:
+            if p.get("pgid") in (pgid_sync, pgid_unsync):
                 p.update(status="Signed", team_index=0, years_pro=0, draft_round=1, draft_pick=1,
                          draft_team_index=0)
-                break
 
         def go(cur):
             ls.load_snapshot(cur, snap_pre, season=self.season, capture_folder="e2e_redraft_pre")
-            cur.execute("SELECT id FROM players WHERE madden_pgid = %s", (pgid,))
-            pid_pre = cur.fetchone()[0]
+            cur.execute("SELECT id FROM players WHERE madden_pgid = %s", (pgid_sync,))
+            pid_sync = cur.fetchone()[0]
+            cur.execute("SELECT id FROM players WHERE madden_pgid = %s", (pgid_unsync,))
+            pid_unsync = cur.fetchone()[0]
             t_ids = ls.team_ids(cur, snap_pre)
             cur.execute(
                 "INSERT INTO league_office_runs (save_name, season, stage, status, edits, summary) "
@@ -445,12 +445,12 @@ class E2E:
                 "calendar_year": self.season,
                 "stage": lo.UDFA,
                 "week": None,
-                "pgid_by_pid": {pid_pre: pgid},
-                "pid_by_pgid": {pgid: pid_pre},
+                "pgid_by_pid": {pid_sync: pgid_sync},
+                "pid_by_pgid": {pgid_sync: pid_sync},
                 "team_ids": t_ids,
                 "edits": {
                     "redraft": {
-                        "reassign": [{"pgid": pgid, "team_index": 0, "draft_round": 1, "draft_pick": 1}],
+                        "reassign": [{"pgid": pgid_sync, "team_index": 0, "draft_round": 1, "draft_pick": 1}],
                         "sign": [],
                         "release": [],
                     }
@@ -464,24 +464,31 @@ class E2E:
             rep2 = ls.load_snapshot(cur, snap_post, season=self.season, capture_folder="e2e_redraft_post")
             cur.execute(
                 "SELECT id, draft_round, draft_pick, draft_team_id FROM players WHERE madden_pgid = %s",
-                (pgid,),
+                (pgid_sync,),
             )
-            row_after = cur.fetchone()
-            return pid_pre, t_ids[0], rep2, row_after
+            row_sync = cur.fetchone()
+            cur.execute(
+                "SELECT id FROM players WHERE madden_pgid = %s",
+                (pgid_unsync,),
+            )
+            row_unsync = cur.fetchone()
+            return pid_sync, pid_unsync, t_ids[0], rep2, row_sync, row_unsync
 
-        pid_pre, t0, rep2, row_after = self.cursor_do(go, rollback=True)
+        pid_sync, pid_unsync, t0, rep2, row_sync, row_unsync = self.cursor_do(go, rollback=True)
         ok = (
             rep2["players_created"] == 0
             and rep2["pgids_cleared"] == 0
             and rep2["pgids_rematched"] == 0
-            and row_after == (pid_pre, 1, 1, t0)
+            and row_sync == (pid_sync, 1, 1, t0)
+            and row_unsync == (pid_unsync,)
         )
         self.add(
             "redraft_reingest",
             "UDFA",
             ok,
-            f"pgid {pgid} pid {pid_pre}: created={rep2['players_created']}, cleared={rep2['pgids_cleared']}, "
-            f"rematched={rep2['pgids_rematched']}, draft={row_after[1:] if row_after else None}",
+            f"synced pgid {pgid_sync}->pid {pid_sync}, unsynced pgid {pgid_unsync}->pid {pid_unsync}: "
+            f"created={rep2['players_created']}, cleared={rep2['pgids_cleared']}, "
+            f"rematched={rep2['pgids_rematched']}, draft={row_sync[1:] if row_sync else None}",
         )
 
     # -------------------------------------------------------------------------------------------- run

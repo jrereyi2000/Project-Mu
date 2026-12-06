@@ -19,12 +19,81 @@ from tools import repair_redraft_facts as rrf
         ("Ja'Marr Chase", "JaMarr", "Chase"),
         ("José Alvarado", "Jose", "Alvarado"),
         ("Walter Nolen III", "Walter", "Nolen"),
+        ("Jaxon Smith-Njigba", "Jaxon", "Smith Njigba"),
+        ("Bjørn Berg", "Bjorn", "Berg"),
     ],
 )
 def test_n1_same_player_identity_normalizes_punctuation_accents_suffixes(db_name, first, last):
     db_row = {"full_name": db_name, "player_name": None}
     snap_p = {"status": "Signed", "first_name": first, "last_name": last}
     assert ls.same_player_identity(db_row, snap_p) is True
+
+
+def test_a2_differing_explicit_suffixes_refused_in_pass1_and_pass2():
+    """M-3775 A2: 'Tim Smith Sr' and 'Tim Smith Jr' must not merge in Pass 1 or Pass 2."""
+    assert ls.same_player_identity(
+        {"full_name": "Tim Smith Sr", "player_name": None},
+        {"status": "Signed", "first_name": "Tim", "last_name": "Smith Jr"},
+    ) is False
+
+    cur = _FakeLoadPlayersCur([
+        {"id": 1, "player_name": "T. Smith", "full_name": "Tim Smith Sr",
+         "madden_pgid": 10, "draft_round": 2, "draft_pick": 5, "draft_team_id": 1},
+    ])
+    snap = {
+        "players": [
+            _snap_player(10, "New", "Prospect", status="Draft", team_index=32),
+            _snap_player(20, "Tim", "Smith Jr", draft_round=1, draft_pick=3, draft_team_index=0),
+        ]
+    }
+    report = {}
+    ids = ls.load_players(cur, snap, 2027, {0: 1, 1: 2}, report)
+    assert ids[20][0] != 1
+    assert report["pgids_rematched"] == 0
+    assert report["players_created"] == 1
+    assert len(report.get("reclaim_warnings") or []) == 1
+
+
+def test_a2_exact_same_name_unique_path_with_differing_draft_round_and_team_refuses_and_warns():
+    """M-3775 A2 (X1c): unique Pass 2 match refuses when both round and team are non-NULL and differ."""
+    cur = _FakeLoadPlayersCur([
+        {"id": 1, "player_name": "C. Jones", "full_name": "Chris Jones",
+         "madden_pgid": 10, "draft_round": 2, "draft_pick": 5, "draft_team_id": 5},
+    ])
+    snap = {
+        "players": [
+            _snap_player(10, "New", "Prospect", status="Draft", team_index=32),
+            _snap_player(20, "Chris", "Jones", draft_round=6, draft_pick=30, draft_team_index=0),
+        ]
+    }
+    report = {}
+    ids = ls.load_players(cur, snap, 2027, {0: 1}, report)
+    assert ids[20][0] != 1
+    assert report["pgids_rematched"] == 0
+    assert report["players_created"] == 1
+    assert len(report.get("reclaim_warnings") or []) == 1
+
+
+def test_a3_single_db_vs_multiple_snap_without_tiebreak_warns():
+    """M-3775 A3 (X2): 1 cleared DB row vs 2 unmapped same-name snap players with no tiebreak warns."""
+    cur = _FakeLoadPlayersCur([
+        {"id": 1, "player_name": "J. Smith", "full_name": "John Smith",
+         "madden_pgid": 10, "draft_round": 2, "draft_pick": 5, "draft_team_id": 1},
+    ])
+    snap = {
+        "players": [
+            _snap_player(10, "Tim", "Draft", status="Draft", team_index=32),
+            _snap_player(13, "John", "Smith", draft_round=7, draft_pick=30, draft_team_index=0),
+            _snap_player(12, "John", "Smith", draft_round=3, draft_pick=1, draft_team_index=0),
+        ]
+    }
+    report = {}
+    ids = ls.load_players(cur, snap, 2027, {0: 1}, report)
+    assert ids[13][0] != 1 and ids[12][0] != 1
+    assert report["pgids_rematched"] == 0
+    assert report["players_created"] == 2
+    assert len(report.get("reclaim_warnings") or []) == 1
+    assert "john smith" in report["reclaim_warnings"][0]
 
 
 # ---------------------------------------------------------------------- N2 ---
@@ -174,7 +243,10 @@ class _FakeRepairFactsCur:
         elif s.startswith("SELECT summary->'draft_plan'"):
             self._one = (self.draft_plan,)
         elif s.startswith("SELECT madden_pgid, id, draft_round, draft_pick, draft_team_id"):
-            self._all = list(self.player_rows)
+            self._all = [
+                (r[0], r[1], r[2], r[3], r[4], f"Player {r[1]}") if len(r) == 5 else r
+                for r in self.player_rows
+            ]
         elif s.startswith("UPDATE players SET draft_round"):
             self.updates.append(params)
 
@@ -208,6 +280,9 @@ def test_n3_repair_redraft_facts_dry_run_and_apply():
     assert dry["applied"] is False
     assert dry["updated"] == 2
     assert dry["released_cleared"] == 1
+    assert len(dry["changes"]) == 3
+    assert dry["changes"][0]["old"] == [3, 12, 99]
+    assert dry["changes"][0]["new"] == [2, 1, 15]
     assert cur_dry.updates == []
 
     cur_app = _FakeRepairFactsCur(run_row=run_row, draft_plan=draft_plan, player_rows=player_rows)
@@ -222,15 +297,22 @@ def test_n3_repair_redraft_facts_dry_run_and_apply():
     ]
 
 
-def test_n3_main_refuses_apply_on_madden_tune_without_flag(monkeypatch, capsys):
-    fake_conn = MagicMock()
-    fake_conn.info.dbname = "madden_tune_pshd"
-    fake_conn.__enter__.return_value = fake_conn
-    monkeypatch.setattr(rrf.psycopg, "connect", lambda dsn: fake_conn)
-    rc = rrf.main(["--run-id", "31", "--db", "madden_tune_pshd", "--apply"])
-    assert rc == 2
-    assert "--allow-tune-db" in capsys.readouterr().err
-    fake_conn.commit.assert_not_called()
+def test_n3_main_refuses_apply_on_non_scratch_without_matching_allow_real_db(monkeypatch, capsys):
+    for db_name, argv in [
+        ("madden_tune_pshd", ["--run-id", "31", "--db", "madden_tune_pshd", "--apply"]),
+        ("madden_mu2026", ["--run-id", "31", "--db", "madden_mu2026", "--apply"]),
+        ("madden_tune_pshd", ["--run-id", "31", "--db", "madden_tune_pshd", "--apply", "--allow-real-db", "other_db"]),
+    ]:
+        fake_conn = MagicMock()
+        fake_cur = MagicMock()
+        fake_cur.fetchone.return_value = (db_name,)
+        fake_conn.cursor.return_value.__enter__.return_value = fake_cur
+        fake_conn.__enter__.return_value = fake_conn
+        monkeypatch.setattr(rrf.psycopg, "connect", lambda dsn: fake_conn)
+        rc = rrf.main(argv)
+        assert rc == 2
+        assert "--allow-real-db" in capsys.readouterr().err
+        fake_conn.commit.assert_not_called()
 
 
 # ---------------------------------------------------------------------- N4 ---
@@ -331,3 +413,89 @@ def test_n5_step_street_fa_skips_mismatched_pgids_before_market():
     cur.fetchone.return_value = None
     lo.step_street_fa(plan, deps, cur, seed=1)
     deps.street_market.assert_not_called()
+
+
+# ------------------------------------------------------------ A6 real PG ---
+@pytest.mark.integration
+def test_a6_real_pg_pass2_veteran_rookie_collision_rolled_back():
+    """A6: real-PG Pass 2 collision against madden_test (always rolled back)."""
+    import psycopg
+
+    with psycopg.connect(ls.DSN) as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT id FROM teams ORDER BY id LIMIT 2")
+            t_ids = [r[0] for r in cur.fetchall()]
+            assert len(t_ids) == 2
+            cur.execute("DELETE FROM players WHERE madden_pgid IN (990500, 990601, 990602)")
+            cur.execute(
+                "INSERT INTO players (player_name, full_name, madden_pgid, draft_round, draft_pick, draft_team_id) "
+                "VALUES ('J. Smith', 'J.J. Smith', 990500, 1, 5, %s) RETURNING id",
+                (t_ids[0],),
+            )
+            vet_pid = cur.fetchone()[0]
+            snap = {
+                "players": [
+                    _snap_player(990500, "New", "Prospect", status="Draft", team_index=32),
+                    _snap_player(990601, "J.J.", "Smith", draft_round=3, draft_pick=12, draft_team_index=1),
+                    _snap_player(990602, "J.J.", "Smith", draft_round=1, draft_pick=5, draft_team_index=0),
+                ]
+            }
+            report = {}
+            ids = ls.load_players(cur, snap, 2027, {0: t_ids[0], 1: t_ids[1]}, report)
+            assert ids[990602][0] == vet_pid
+            assert ids[990601][0] != vet_pid
+            assert report["pgids_rematched"] == 1
+            assert report["players_created"] == 1
+        conn.rollback()
+
+
+@pytest.mark.integration
+def test_a6_real_pg_repair_redraft_facts_guard_and_apply():
+    """A6: real-PG repair_redraft_facts refuses madden_test without --allow-real-db madden_test and commits on mu_scratch_*."""
+    import psycopg
+
+    scratch_db = "mu_scratch_builder_139_rrf_test"
+    admin_dsn = "host=localhost dbname=postgres user=postgres password=postgres"
+    with psycopg.connect(admin_dsn, autocommit=True) as aconn:
+        with aconn.cursor() as acur:
+            acur.execute(f"DROP DATABASE IF EXISTS {scratch_db}")
+            acur.execute(f"CREATE DATABASE {scratch_db} TEMPLATE madden_test")
+    try:
+        scratch_dsn = f"host=localhost dbname={scratch_db} user=postgres password=postgres"
+        with psycopg.connect(scratch_dsn) as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT id FROM teams ORDER BY id LIMIT 2")
+                t0, t1 = [r[0] for r in cur.fetchall()]
+                cur.execute(
+                    "INSERT INTO players (player_name, full_name, madden_pgid, draft_round, draft_pick, draft_team_id) "
+                    "VALUES ('T. Rookie', 'Test Rookie', 991001, 4, 20, %s) RETURNING id",
+                    (t1,),
+                )
+                pid = cur.fetchone()[0]
+                draft_plan = [{"pgid": 991001, "team_index": 0, "team_id": t0, "round": 1, "overall_pick": 1}]
+                cur.execute(
+                    "INSERT INTO league_office_runs (save_name, season, stage, status, edits, summary) "
+                    "VALUES ('test', 2026, 'DRAFT', 'WRITTEN', '{}'::jsonb, %s::jsonb)",
+                    (ls.json.dumps({"draft_plan": draft_plan}),),
+                )
+                cur.execute(
+                    "INSERT INTO league_office_runs (save_name, season, stage, status, edits, summary) "
+                    "VALUES ('test', 2026, 'UDFA', 'WRITTEN', %s::jsonb, '{}'::jsonb) RETURNING id",
+                    (ls.json.dumps({"redraft": {"reassign": [{"pgid": 991001, "team_index": 0, "draft_round": 1, "draft_pick": 1}], "sign": [], "release": []}}),),
+                )
+                run_id = cur.fetchone()[0]
+            conn.commit()
+
+        assert rrf.main(["--run-id", str(run_id), "--db", scratch_db, "--apply"]) == 0
+        with psycopg.connect(scratch_dsn) as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT draft_round, draft_pick, draft_team_id FROM players WHERE id = %s", (pid,))
+                assert cur.fetchone() == (1, 1, t0)
+
+        # Non-scratch DB (madden_test) must refuse --apply without matching --allow-real-db
+        assert rrf.main(["--run-id", "1", "--db", "madden_test", "--apply"]) == 2
+        assert rrf.main(["--run-id", "1", "--db", "madden_test", "--apply", "--allow-real-db", "wrong_db"]) == 2
+    finally:
+        with psycopg.connect(admin_dsn, autocommit=True) as aconn:
+            with aconn.cursor() as acur:
+                acur.execute(f"DROP DATABASE IF EXISTS {scratch_db}")
