@@ -476,7 +476,9 @@ def check(cur, league_id, feature, target, *, version, now, force_reason=None):
 def set_mode(cur, league_id, feature, mode, *, version, config=None, review_ref=None, now, force_reason=None,
              set_by=None):
     """Change one feature's mode under D2/D3 (module docstring). Returns the change receipt. config None keeps the
-    current config (or, going active on a clearance, the clearance's config). set_by is resolved by _actor."""
+    current config (or, going active on a clearance, the clearance's config), replacing a stored legacy
+    `{'enabled': True}` placeholder with `DEFAULT_CONFIGS[feature]` when going to `shadow` or `active`
+    (`off` preserves it). set_by is resolved by _actor."""
     _feature(feature), _mode(mode)
     _text(version, 'version')
     set_by = _actor(set_by, 'set_by', mode=mode)

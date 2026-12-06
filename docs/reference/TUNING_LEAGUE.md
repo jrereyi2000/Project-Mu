@@ -58,10 +58,16 @@ measures the held queue instead of the trust graph. JR's ruling: register the un
 `relationship_producers flush` alone is not a fix (with no universe it holds everything again).
 
 - **Auto-registration (`pipeline.watch_save`, `register_tuning_universe`):** every non-dry-run tuning `--dsn` ingest
-  of a `CAREER-TUNE*` clone into a `madden_tune_*` database (whether `--auto-init` is set or not) idempotently
-  registers `persona_lifecycle_universes` once `league_state.madden_league_id` is stamped and writes
-  `captures/<timestamp>/universe.json` beside `captures/<timestamp>/save.json` on both the initial registration
-  (`registered`) and every subsequent ingest (`exists`).
+  of a `CAREER-TUNE*` clone into a `madden_tune_*` database **that goes ahead** (`--auto-init`/`--reseed` fresh
+  seed, `new_week`, `new_stage`, or `--force`; never on `--dry-run`, a refused ingest, or a `no_op` return such
+  as `same_week`, `same_stage`, `older_week`, `season_gap`, or `no_current_week`) idempotently registers
+  `persona_lifecycle_universes` and writes `captures/<timestamp>/universe.json` beside
+  `captures/<timestamp>/save.json` on both the initial registration (`registered`) and every subsequent
+  proceeding ingest (`exists`). On a fresh seed (`--auto-init`/`--reseed`), `setup_tuning_dsn` stamps
+  `league_state.madden_league_id` before registering; on a subsequent proceeding ingest without seeding,
+  `process_save` calls `register_tuning_universe` right before `run_ingest` using the snapshot's
+  `franchise.league_id` directly (without re-checking `league_state.madden_league_id`, though
+  `personality_inventory register` and `apply` still check that stamp).
 - **Recommended setup order (before starting `season_loop`):**
   1. **Pre-create the database** on the week-1 clone (`pipeline.watch_save --once --auto-init --dsn ...`), which
      creates/seeds `madden_tune_<run>`, stamps `league_state`, registers the universe, and writes
@@ -70,10 +76,12 @@ measures the held queue instead of the trust graph. JR's ruling: register the un
      identities, run `export` → `preview` → `apply --snapshot` → `bind-players` below.
   3. **Start `engines.tuning.season_loop`** so tick 1 (`_seed_week_personality`) and every subsequent week run
      with the registered universe and switchboard modes already in place.
-- **Start-season constraint:** `start_season` (and `start_cutoff`, `{season, "league_start", 0}`) is set by
-  whichever ingest first registers the universe (`save_season` / `calendar_year` of that snapshot). `preview`
-  refuses any cutoff earlier than `start_cutoff` (`cutoff precedes the universe start`), so a `roster:2026` anchor
-  must be registered from a 2026 snapshot before advancing into 2027.
+- **Start-season constraint:** `start_season` (and `start_cutoff`, `{season, "league_start", 0}`) is anchored to
+  `snapshot["season"]["calendar_year"]` of whichever proceeding ingest first registers the universe (falling
+  back to `save_season` only if the snapshot omits `calendar_year`, so `--season` overrides cannot desync
+  `start_season` from the hashed snapshot). `preview` refuses any cutoff earlier than `start_cutoff`
+  (`cutoff precedes the universe start`), so a `roster:2026` anchor must be registered from a 2026 snapshot
+  before advancing into 2027.
 - **Which `universe.json` + `save.json` pair to use:** do **not** run `personality_inventory universe` to mint a
   second random `mu:<uuid>` on an already-registered database (`register` refuses a second universe for the same
   league with exit 4). Instead:

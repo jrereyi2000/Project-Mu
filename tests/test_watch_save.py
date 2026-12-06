@@ -2046,7 +2046,7 @@ def test_register_tuning_universe_and_setup_tuning_dsn(monkeypatch):
     assert res2 == {"status": "exists", "universe_id": res1["universe_id"]}
     assert len(commits) == 1
 
-    # setup_tuning_dsn calls register_tuning_universe on fresh seed and on auto_init over seeded DB
+    # setup_tuning_dsn registers on fresh seed ("seeded"), not when DB is already seeded
     calls = []
     monkeypatch.setattr(ws.franchises, "db_exists", lambda db: True)
     monkeypatch.setattr(ws.franchises, "db_state", lambda dsn: "seeded")
@@ -2054,7 +2054,69 @@ def test_register_tuning_universe_and_setup_tuning_dsn(monkeypatch):
                         lambda dsn, s, season, log_fn=ws.log, **kw: calls.append((dsn, season, kw)))
     assert ws.setup_tuning_dsn("madden_tune_x", "dbname=madden_tune_x", "CAREER-TUNE-X", 2026, 1,
                                auto_init=True, snapshot=snap, log_fn=logs.append) is False
-    assert calls == [("dbname=madden_tune_x", 2026, {})]
+    assert calls == []
+
+    monkeypatch.setattr(ws.franchises, "db_state", lambda dsn: "empty")
+    monkeypatch.setattr(ws.franchises, "stamp_league_id", lambda dsn, lid: None)
+    monkeypatch.setattr("db.seed_clean_db.run_clean_seed", lambda **kw: None)
+    assert ws.setup_tuning_dsn("madden_tune_x", "dbname=madden_tune_x", "CAREER-TUNE-X", 2026, 1,
+                               auto_init=True, snapshot=snap, run_folder="/tmp/run_seed",
+                               log_fn=logs.append) == "seeded"
+    assert calls == [("dbname=madden_tune_x", 2026, {"out_path": "/tmp/run_seed/universe.json"})]
+
+
+def test_register_tuning_universe_anchors_start_season_to_snapshot(monkeypatch):
+    """NIT: a --season override must not desync universe start_season from snapshot calendar_year."""
+    from personality import lifecycle_store as LS
+    stored = {}
+
+    class Cur:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    class Conn:
+        def cursor(self):
+            return Cur()
+
+        def commit(self):
+            pass
+
+        def rollback(self):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    monkeypatch.setattr(LS, "available", lambda cur: True)
+    monkeypatch.setattr(LS, "universe_for_league", lambda cur, lid: stored.get(str(lid)))
+
+    def fake_import(cur, universe, *, league_id, snapshot_sha256):
+        stored[str(league_id)] = universe
+        return {"universe_id": universe["universe_id"], "league_id": str(league_id),
+                "initial_snapshot_sha256": snapshot_sha256, "reused": False}
+
+    monkeypatch.setattr(LS, "import_universe", fake_import)
+    logs = []
+    snap_with_year = {"franchise": {"league_id": 1287775425}, "season": {"calendar_year": 2027}, "players": []}
+    res = ws.register_tuning_universe("dbname=madden_tune_x", snap_with_year, save_season=2028,
+                                      log_fn=logs.append, connect=lambda dsn: Conn())
+    assert res["status"] == "registered"
+    assert stored["1287775425"]["start_season"] == 2027
+    assert stored["1287775425"]["start_cutoff"]["season"] == 2027
+    assert any("anchoring universe start_season to snapshot (2027)" in m for m in logs)
+
+    # Without snapshot calendar_year, falls back to save_season
+    stored.clear()
+    snap_no_year = {"franchise": {"league_id": 1287775425}, "season": {}, "players": []}
+    ws.register_tuning_universe("dbname=madden_tune_x", snap_no_year, save_season=2028,
+                                log_fn=lambda m: None, connect=lambda dsn: Conn())
+    assert stored["1287775425"]["start_season"] == 2028
 
 
 def test_register_tuning_universe_writes_file_on_register_and_exists_and_logs_none(tmp_path, monkeypatch):
@@ -2119,26 +2181,115 @@ def test_register_tuning_universe_writes_file_on_register_and_exists_and_logs_no
     assert json.loads(u1.read_text()) == json.loads(u2.read_text()) == stored["1287775425"]
 
 
-def test_setup_tuning_dsn_registers_without_auto_init_and_respects_guards(tmp_path, monkeypatch):
-    """F2: setup_tuning_dsn registers on every non-dry-run tuning ingest even with auto_init=False."""
-    snap = {"franchise": {"league_id": 1287775425}, "season": {"calendar_year": 2026}, "players": []}
+def test_process_save_registers_only_on_proceeding_tuning_ingest(tmp_path, monkeypatch):
+    """M-3818 A1: register_tuning_universe runs only on proceeding tuning ingests, never on no-op/refused/dry-run."""
     calls = []
+    events = []
     monkeypatch.setattr(ws, "register_tuning_universe",
-                        lambda dsn, s, season, log_fn=ws.log, **kw: calls.append((dsn, season, kw)))
-    # Non-auto-init tuning ingest registers and passes captures/<ts>/universe.json
-    assert ws.setup_tuning_dsn("madden_tune_x", "dbname=madden_tune_x", "CAREER-TUNE-X", 2026, 2,
+                        lambda dsn, s, season, log_fn=ws.log, **kw: (
+                            calls.append((dsn, season, kw)), events.append("register")))
+
+    # setup_tuning_dsn without seeding never calls register_tuning_universe
+    snap = {"franchise": {"league_id": 1287775425}, "season": {"calendar_year": 2027, "week_index": 2,
+                                                                 "week_type": "RegularSeason", "stage": "NFLSeason"},
+            "players": []}
+    assert ws.setup_tuning_dsn("madden_tune_x", "dbname=madden_tune_x", "CAREER-TUNE-X", 2027, 3,
                                auto_init=False, reseed=False, dry_run=False, snapshot=snap,
-                               run_folder=str(tmp_path), log_fn=lambda m: None) is False
-    assert calls == [("dbname=madden_tune_x", 2026, {"out_path": str(tmp_path / "universe.json")})]
-    calls.clear()
-    # Non-tuning DB, non-tuning save, and dry_run do not register
-    ws.setup_tuning_dsn("madden_mu2026", "dbname=madden_mu2026", "CAREER-TUNE-X", 2026, 2,
-                        auto_init=False, snapshot=snap, run_folder=str(tmp_path), log_fn=lambda m: None)
-    ws.setup_tuning_dsn("madden_tune_x", "dbname=madden_tune_x", "CAREER-MU2026", 2026, 2,
-                        auto_init=False, snapshot=snap, run_folder=str(tmp_path), log_fn=lambda m: None)
-    ws.setup_tuning_dsn("madden_tune_x", "dbname=madden_tune_x", "CAREER-TUNE-X", 2026, 2,
-                        auto_init=False, dry_run=True, snapshot=snap, run_folder=str(tmp_path), log_fn=lambda m: None)
+                               run_folder=str(tmp_path / "setup"), log_fn=lambda m: None) is False
     assert calls == []
+
+    monkeypatch.setattr(ws.franchises, "db_exists", lambda db: True)
+    monkeypatch.setattr(ws.franchises, "db_state", lambda dsn: "seeded")
+    monkeypatch.setattr(ws, "freeze_week", lambda *a, **kw: None)
+    monkeypatch.setattr(ws, "send_notify", lambda *a, **kw: None)
+    monkeypatch.setattr(ws, "run_ingest",
+                        lambda *a, **kw: (events.append("run_ingest"),
+                                          {"status": "ok", "dry_run": kw.get("dry_run", False)})[1])
+
+    def run_case(name, *, save_name="CAREER-TUNE-X", db="madden_tune_x", stored=(2027, 3),
+                 snap_week_idx=2, snap_season=2027, week_type="RegularSeason", stage="NFLSeason",
+                 lo_done=True, no_lo=True, auto_init=False, force=False, dry_run=False, explicit_dsn=True):
+        calls.clear()
+        events.clear()
+        save_file = tmp_path / name / save_name
+        save_file.parent.mkdir(parents=True, exist_ok=True)
+        save_file.write_bytes(b"dummy")
+        run_dir = tmp_path / f"{name}_cap"
+        cur_snap = {
+            "franchise": {"league_id": 1287775425},
+            "season": {"calendar_year": snap_season, "week_index": snap_week_idx,
+                       "week_type": week_type, "stage": stage},
+            "players": [],
+        }
+
+        def fake_snap(sp, rf, reader_script=None):
+            os.makedirs(rf, exist_ok=True)
+            p = os.path.join(rf, "save.json")
+            with open(p, "w") as fh:
+                json.dump(cur_snap, fh)
+            return p
+
+        monkeypatch.setattr(ws, "snapshot_save", fake_snap)
+        monkeypatch.setattr(ws, "get_league_state", lambda dsn: stored)
+        monkeypatch.setattr(ws, "league_office_stage",
+                            lambda s, log_fn=ws.log: ({"stage": "RESIGN", "season": snap_season, "week": 25}
+                                                      if stage == "OffSeason" else None))
+        monkeypatch.setattr(ws, "league_office_stage_done", lambda dsn, st: lo_done)
+        if not explicit_dsn:
+            monkeypatch.setattr(ws, "route_franchise",
+                                lambda *a, **kw: {"status": "ok", "db": db, "dsn": f"dbname={db}", "seeded": False})
+        res = ws.process_save(str(save_file), dsn=(f"dbname={db}" if explicit_dsn else None),
+                              auto_init=auto_init, force=force, dry_run=dry_run,
+                              no_league_office=no_lo, no_freeze=True, run_folder=str(run_dir),
+                              log_fn=lambda m: None)
+        return res, run_dir
+
+    # No-ops (same_week, older_week, season_gap, no_current_week, same_stage) and auto_init over seeded DB: 0 calls
+    for case, kw in [
+        ("same_week", dict(stored=(2027, 3), snap_week_idx=2)),
+        ("same_week_auto_init", dict(stored=(2027, 3), snap_week_idx=2, auto_init=True)),
+        ("older_week", dict(stored=(2027, 3), snap_week_idx=0)),
+        ("season_gap", dict(stored=(2028, 1), snap_season=2027, snap_week_idx=2)),
+        ("no_current_week", dict(stored=(2027, 3), snap_week_idx=0, week_type="OffSeason", stage="OffSeason")),
+        ("same_stage", dict(stored=(2027, 3), snap_week_idx=0, week_type="OffSeason", stage="OffSeason",
+                            no_lo=False, lo_done=True)),
+    ]:
+        res, run_dir = run_case(case, **kw)
+        assert res["status"] == "no_op", case
+        assert not run_dir.exists(), case
+        assert calls == [], case
+
+    # Dry run (even with force=True), non-tuning DB, non-tuning save, and routed non-DSN: 0 calls
+    res, _ = run_case("dry_run", force=True, dry_run=True)
+    assert res["dry_run"] is True and calls == []
+    res, _ = run_case("nontune_db", db="madden_mu2026", save_name="CAREER-MU2026", snap_week_idx=3)
+    assert res["status"] == "ok" and calls == []
+    res, _ = run_case("nontune_save", db="madden_tune_x", save_name="CAREER-MU2026", snap_week_idx=3)
+    assert res["status"] == "ok" and calls == []
+    res, _ = run_case("routed_live", db="madden_mu2026", save_name="CAREER-MU2026", snap_week_idx=3,
+                      explicit_dsn=False)
+    assert res["status"] == "ok" and calls == []
+
+    # Refused ingests: destination mismatch & unseeded DB without auto_init -> raises before register
+    with pytest.raises(ws.WatcherError):
+        run_case("refused_dest", db="madden_mu2026", save_name="CAREER-TUNE-X", snap_week_idx=3)
+    assert calls == []
+    with pytest.raises(ws.WatcherError):
+        run_case("refused_unseeded", stored=(None, None), snap_week_idx=3)
+    assert calls == []
+
+    # Proceeding ingests (new_week, new_stage, force=True): register runs before run_ingest, folder kept
+    for case, kw in [
+        ("new_week", dict(stored=(2027, 3), snap_week_idx=3)),
+        ("new_stage", dict(stored=(2027, 3), snap_week_idx=0, week_type="OffSeason", stage="OffSeason",
+                           no_lo=False, lo_done=False)),
+        ("forced", dict(stored=(2027, 3), snap_week_idx=2, force=True)),
+    ]:
+        res, run_dir = run_case(case, **kw)
+        assert res["status"] == "ok", case
+        assert run_dir.exists(), case
+        assert calls == [("dbname=madden_tune_x", 2027, {"out_path": str(run_dir / "universe.json")})], case
+        assert events == ["register", "run_ingest"], case
 
 
 @pytest.mark.integration
@@ -2221,30 +2372,63 @@ class RegisterTuningUniverseRealDbTest(unittest.TestCase):
             self.assertEqual(rc, 0)
             self.assertTrue(json.loads(buf.getvalue())["reused"])
 
-            # Clear universe, then run process_save(..., dsn=self.dsn, auto_init=False) -> 1 row + universe.json
+            # Clear universe, then run no-op ingests (same_week, older_week) -> 0 rows, capture deleted
             with self.conn.cursor() as cur:
                 cur.execute("DELETE FROM persona_lifecycle_universes WHERE league_id = %s", (str(self.league_id),))
             self.conn.commit()
             save_file = os.path.join(td, "CAREER-TUNE-TEST")
             with open(save_file, "wb") as fh:
                 fh.write(b"dummy")
-            cap2 = os.path.join(td, "cap2")
-            os.makedirs(cap2, exist_ok=True)
-            snap2_path = os.path.join(cap2, "save.json")
-            with open(snap2_path, "w") as fh:
-                json.dump(snap, fh)
-            with mock.patch("pipeline.watch_save.snapshot_save", return_value=snap2_path), \
-                 mock.patch("pipeline.watch_save.is_tuning_db", return_value=True), \
-                 mock.patch("pipeline.watch_save.run_ingest", return_value={"status": "ok"}), \
-                 mock.patch("pipeline.watch_save.freeze_week", return_value=None):
-                res = ws.process_save(save_file, dsn=self.dsn, auto_init=False, force=True,
-                                      no_league_office=True, no_freeze=True, run_folder=cap2,
-                                      log_fn=lambda m: None)
-            self.assertEqual(res["status"], "ok")
-            self.assertTrue(os.path.exists(os.path.join(cap2, "universe.json")))
+
+            def run_process(cap_name, *, season, week_idx, force=False):
+                cap_dir = os.path.join(td, cap_name)
+                os.makedirs(cap_dir, exist_ok=True)
+                s_data = {"meta": {"game_year": 27}, "franchise": {"league_id": self.league_id},
+                          "season": {"calendar_year": season, "week_index": week_idx,
+                                     "week_type": "RegularSeason", "stage": "NFLSeason"},
+                          "players": []}
+                s_path = os.path.join(cap_dir, "save.json")
+                with open(s_path, "w") as fh:
+                    json.dump(s_data, fh)
+                with mock.patch("pipeline.watch_save.snapshot_save", return_value=s_path), \
+                     mock.patch("pipeline.watch_save.is_tuning_db", return_value=True), \
+                     mock.patch("pipeline.watch_save.run_ingest", return_value={"status": "ok"}), \
+                     mock.patch("pipeline.watch_save.freeze_week", return_value=None):
+                    res = ws.process_save(save_file, dsn=self.dsn, auto_init=False, force=force,
+                                          no_league_office=True, no_freeze=True, run_folder=cap_dir,
+                                          log_fn=lambda m: None)
+                return res, cap_dir
+
+            # same_week no-op
+            res_sw, cap_sw = run_process("cap_sw", season=self.season, week_idx=max(0, self.week - 1))
+            self.assertEqual((res_sw["status"], res_sw["reason"]), ("no_op", "same_week"))
+            self.assertFalse(os.path.exists(cap_sw))
+            # older_week / season_gap no-op
+            old_season, old_idx = (self.season, 0) if self.week > 1 else (self.season - 1, 0)
+            res_ow, cap_ow = run_process("cap_ow", season=old_season, week_idx=old_idx)
+            self.assertEqual(res_ow["status"], "no_op")
+            self.assertFalse(os.path.exists(cap_ow))
+            with self.conn.cursor() as cur:
+                count_noop = cur.execute(
+                    "SELECT count(*) FROM persona_lifecycle_universes WHERE league_id = %s",
+                    (str(self.league_id),),
+                ).fetchone()[0]
+            self.assertEqual(count_noop, 0)
+
+            # new_week proceeding ingest -> 1 row, capture kept, register -> reused: true
+            res_nw, cap_nw = run_process("cap_nw", season=self.season, week_idx=self.week)
+            self.assertEqual((res_nw["status"], res_nw["classification"]), ("ok", "new_week"))
+            self.assertTrue(os.path.exists(os.path.join(cap_nw, "universe.json")))
+            self.assertTrue(os.path.exists(os.path.join(cap_nw, "save.json")))
             with self.conn.cursor() as cur:
                 count = cur.execute(
                     "SELECT count(*) FROM persona_lifecycle_universes WHERE league_id = %s",
                     (str(self.league_id),),
                 ).fetchone()[0]
             self.assertEqual(count, 1)
+            buf2 = io.StringIO()
+            with contextlib.redirect_stdout(buf2):
+                rc2 = pi.main(["register", "--universe", os.path.join(cap_nw, "universe.json"),
+                               "--snapshot", os.path.join(cap_nw, "save.json"), "--dsn", self.dsn])
+            self.assertEqual(rc2, 0)
+            self.assertTrue(json.loads(buf2.getvalue())["reused"])
