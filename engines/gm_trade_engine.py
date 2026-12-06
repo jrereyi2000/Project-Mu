@@ -33,7 +33,7 @@ from engines.gm_direction import (SLOTS, TRADE_DEADLINE_WEEK, TRADE_POS_WEIGHT, 
 from engines.transactions_engine import OFFSEASON_ROSTER_LIMIT, ROSTER_LIMIT
 
 # Budget (JR, 2026-10-20)
-IN_SEASON_TARGET = 20                    # JR, 2026-10-20 (was 17), with the 2025 trade shapes below
+IN_SEASON_TARGET = 30                    # JR, 2026-12-05 (was 20, 1.5x M-3766), with the 2025 trade shapes below
 TALK_STALL = 0.60                        # share of CPU-to-CPU talks that break down. Measured, not assumed:
                                          # P3-08's re-run of the 2036 weeks 4-8 replay (2026-11-12, deterministic
                                          # once the books and rosters load in identity order, a9ba5a1e/d6ce55fd)
@@ -44,8 +44,8 @@ TALK_STALL = 0.60                        # share of CPU-to-CPU talks that break 
 OFFSEASON_RANGE = (15, 20)               # drawn per offseason: random.Random(f"offseason:{season}")
 DEADLINE_WEIGHT = 3                      # the last two weeks before the deadline weigh 3x
 PRIOR_EXEC = (3, 2)                      # Beta(3, 2): p_exec starts at 0.6
-MAX_NEW_PER_WEEK = 4
-MAX_OPEN = 6
+MAX_NEW_PER_WEEK = 6
+MAX_OPEN = 9
 # Legality (sub-plan §1.1). The game's own active-roster limit is 65 (transactions_engine.ROSTER_LIMIT, the number
 # the roster API reports and signings use; JR 2026-11-13, P8-16 F2), not the old 53: a franchise carrying 65 active
 # players made every net-incoming trade illegal ('roster: X 66 > 53').
@@ -303,8 +303,8 @@ def stale_reason(p, week, window="IN_SEASON", stage=None, pick=None, round_no=No
 # In-season weekly shape (2025: 13 of 22 trades in the final 8 days, 8 on deadline day): weeks 1-6 weigh 1, the
 # week before the deadline 3, deadline week 6, so weeks 7-8 carry 9/15 = 60% of the target.
 IN_SEASON_SHAPE = {TRADE_DEADLINE_WEEK - 1: 3, TRADE_DEADLINE_WEEK: 6}
-IN_SEASON_MAX_NEW = {TRADE_DEADLINE_WEEK - 1: 8, TRADE_DEADLINE_WEEK: 14}    # other weeks: MAX_NEW_PER_WEEK
-IN_SEASON_MAX_OPEN = 16
+IN_SEASON_MAX_NEW = {TRADE_DEADLINE_WEEK - 1: 12, TRADE_DEADLINE_WEEK: 21}   # other weeks: MAX_NEW_PER_WEEK
+IN_SEASON_MAX_OPEN = 24
 
 
 def week_shape(week):

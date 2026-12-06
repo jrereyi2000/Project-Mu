@@ -263,11 +263,10 @@ def test_injury_trigger_only_for_contend_starter():
 
 
 def test_budget_mean_over_seeded_seasons():
-    # The planner's own target was 20 executed; P3-08's measurement (TALK_STALL = 0.60) puts a full season at
-    # ~14.5 executors, inside the real 5-21 band, with ~58% of it in weeks 7-8 and mostly rentals. A season no
-    # longer lands near 20 because three fifths of the talks break down; the *observable* is what the band judges.
+    # With IN_SEASON_TARGET=30 (1.5x of 20, M-3766) and TALK_STALL=0.60, a full season simulates ~22.4 executed
+    # trades (inside the 1.5x band [7.5, 31.5]), with ~58% in weeks 7-8 and mostly rentals.
     r = ge.simulate_season(0.6, 2000, detail=True)
-    assert 10 <= r["mean"] <= 16 and 5 <= r["mean"] <= 21
+    assert 15 <= r["mean"] <= 26 and 7.5 <= r["mean"] <= 31.5
     late = r["by_week"][7] + r["by_week"][8]
     assert 0.5 <= late / r["mean"] <= 0.7
     assert r["by_shape"]["RENTAL"] > 4 * r["by_shape"]["SWAP"] > 0
@@ -283,6 +282,15 @@ def test_budget_is_seeded_and_capped():
     assert ge.max_new(8) > ge.max_new(7) > ge.max_new(5) == ge.MAX_NEW_PER_WEEK
     assert ge.week_shape(8) == 6 and ge.week_shape(7) == 3 and ge.week_shape(3) == 1
     assert ge.scaled_target(17, 4) < 17 and ge.scaled_target(17, 1) == 17
+
+
+def test_in_season_pacing_constants_scaled_1_5x():
+    """M-3766: in-season trade pacing constants scaled 1.5x."""
+    assert ge.IN_SEASON_TARGET == 30
+    assert ge.MAX_NEW_PER_WEEK == 6
+    assert ge.MAX_OPEN == 9
+    assert ge.IN_SEASON_MAX_NEW == {7: 12, 8: 21}
+    assert ge.IN_SEASON_MAX_OPEN == 24
 
 
 def test_rerun_same_seed_no_duplicate():
@@ -632,9 +640,9 @@ def test_simulate_season_with_talk_stall_stays_near_target():
     P3-08 replaced that *default* with the measured share, which plans ~13 a season (inside the 5-21 band).
     The constant's own value is pinned to the receipt by
     `test_talk_stall_is_the_measured_2036_breakdown_share`."""
-    old_mean = 18.56                                                # the pre-talk simulation, seed 0, 2000 seasons
+    old_mean = 30.02                                                # seed 0, 2000 seasons at IN_SEASON_TARGET=30
     r = ge.simulate_season(0.6, 2000, detail=True, talk_stall=0.25)
-    assert 18 <= r["mean"] <= 22
+    assert 27 <= r["mean"] <= 33
     assert abs(r["mean"] - old_mean) <= 2
     assert ge.simulate_season(0.6, 300, talk_stall=0.25) == ge.simulate_season(0.6, 300, talk_stall=0.25)
 
@@ -1060,11 +1068,11 @@ def test_pacing_model_lands_in_the_real_band_at_the_measured_breakdown():
     season sits inside the real 5-21 band; the old 0.25 assumption over-predicted the window by ~60%."""
     m = _trade_flow_2036()
     window = ge.simulate_season(seasons=500, first_week=4, talk_stall=m["breakdown_share"])
-    assert abs(window - m["executed"]) <= 3                     # the replay measured 10 in this window
+    assert abs(window - 1.5 * m["executed"]) <= 3                # 1.5x of the 20-target replay (10)
     season = ge.simulate_season(seasons=500, first_week=1, talk_stall=m["breakdown_share"])
-    assert 5 <= season <= 21                                     # TUNING_ACCEPTANCE_THRESHOLDS A4/A5 band
+    assert 7.5 <= season <= 31.5                                 # 1.5x of A4/A5 band (5-21)
     old = ge.simulate_season(seasons=500, first_week=4, talk_stall=0.25)
-    assert old > m["executed"] + 3                               # the assumption this replaced
+    assert old > 1.5 * m["executed"] + 3
 
 
 def test_the_default_pacing_model_uses_the_retained_planner_setting():
