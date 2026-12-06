@@ -236,6 +236,23 @@ def test_activation_ignores_legacy_enabled_placeholder_only(monkeypatch):
         cs.read_contract_activation(object(), U)
 
 
+def test_activation_strips_report_path_matching_contract_policy(monkeypatch):
+    """F5: read_contract_activation strips report_path just like set_mode and contract_policy."""
+    from personality import features as real_pf
+    rows = {'contracts_ambition': {'mode': 'shadow', 'version': 'v1',
+                                   'config': {**real_pf.DEFAULT_CONFIGS['contracts_ambition'],
+                                              'report_path': 'verify_output/x.json'}},
+            'contracts_relationships': {'mode': 'off'}}
+    fake = types.ModuleType('personality.features')
+    fake.config = lambda cur, uid, name: rows.get(name)
+    monkeypatch.setitem(sys.modules, 'personality.features', fake)
+    import personality
+    monkeypatch.setattr(personality, 'features', fake, raising=False)
+    a = cs.read_contract_activation(object(), U)
+    assert a['config']['mode'] == 'shadow'
+    assert 'report_path' not in a['config']
+
+
 # --------------------------------------------------------------- migration ----
 def test_migration_is_additive_checked_and_seeds_nothing():
     sql = MIGRATION.read_text()

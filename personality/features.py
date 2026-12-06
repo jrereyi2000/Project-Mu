@@ -126,6 +126,14 @@ DEFAULT_CONFIGS = {
 }
 
 
+CONTRACT_META_KEYS = ('mode', 'ambition_enabled', 'relationship_enabled', 'report_path')
+
+
+def is_legacy_placeholder(cfg):
+    """True when `cfg` is the pre-M-3795 `{'enabled': True}` switchboard placeholder."""
+    return cfg == {'enabled': True}
+
+
 def _validate_feature_config(feature, cfg, version):
     """Validate feature-specific config when entering shadow or active."""
     if feature == 'development_opportunity':
@@ -142,8 +150,7 @@ def _validate_feature_config(feature, cfg, version):
     elif feature in ('contracts_ambition', 'contracts_relationships'):
         from engines import personality_contract_policy as cp
         merged = dict(cp.TRIAL_CONFIG)
-        merged.update({k: v for k, v in cfg.items()
-                       if k not in ('mode', 'ambition_enabled', 'relationship_enabled', 'report_path')})
+        merged.update({k: v for k, v in cfg.items() if k not in CONTRACT_META_KEYS})
         merged['version'] = version
         try:
             cp.validate_contract_policy(merged)
@@ -485,11 +492,17 @@ def set_mode(cur, league_id, feature, mode, *, version, config=None, review_ref=
     current = rows.get(feature) or _off(feature)
     if config is None:
         cfg = deepcopy(current['config']) if current['version'] == version else {}
+        default_cfg = DEFAULT_CONFIGS.get(feature) or {}
+        if (mode in ('shadow', 'active') and is_legacy_placeholder(cfg)
+                and not is_legacy_placeholder(default_cfg)):
+            cfg = {}
         if mode == 'active' and not cfg:
             cl = _clearance(cur, league, feature, version)
             cfg = deepcopy(cl['config']) if cl else {}
+            if is_legacy_placeholder(cfg) and not is_legacy_placeholder(default_cfg):
+                cfg = {}
         if mode in ('shadow', 'active') and not cfg:
-            cfg = deepcopy(DEFAULT_CONFIGS.get(feature) or {})
+            cfg = deepcopy(default_cfg)
     else:
         cfg = _config(config)
     if mode == 'shadow' and not cfg:

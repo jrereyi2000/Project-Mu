@@ -400,6 +400,7 @@ def test_development_opportunity_without_depth_charts_leaves_the_roles_unmeasure
     assert metric(section, "snap_all")["value"] == 1.0
     assert metric(section, "snap:youth:starter")["status"] == R.NOT_MEASURED
     assert "depth-1 chart row" in metric(section, "snap:youth:backup")["note"]
+    assert any("without a chart row the role split is not measured" in reason for reason in section["reasons"])
     assert section["status"] == R.REPORT_ONLY
 
 
@@ -414,6 +415,7 @@ def test_development_opportunity_without_the_stat_table_still_reports_flips():
     assert metric(section, "swap_flips")["value"] == 1
     assert metric(section, "snap_all")["status"] == R.NOT_MEASURED
     assert any("snap share could not be read" in reason for reason in section["reasons"])
+    assert not any("without a chart row the role split is not measured" in reason for reason in section["reasons"])
 
 
 # ---------------------------------------------------------------------------------------------- coach loop ---

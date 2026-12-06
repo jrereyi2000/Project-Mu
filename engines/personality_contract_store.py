@@ -195,6 +195,24 @@ def _default_config():
     return deepcopy(TRIAL_CONFIG)
 
 
+CONTRACT_META_KEYS = ('mode', 'ambition_enabled', 'relationship_enabled', 'report_path')
+
+
+def clean_contract_config(raw_cfg, *, features_mod=None):
+    """Strip a legacy `{'enabled': True}` placeholder and switchboard/report meta keys."""
+    raw = raw_cfg or {}
+    if features_mod is None:
+        try:
+            from personality import features as features_mod
+        except ImportError:
+            features_mod = None
+    checker = getattr(features_mod, 'is_legacy_placeholder', None)
+    if checker(raw) if checker is not None else raw == {'enabled': True}:
+        return {}
+    meta = getattr(features_mod, 'CONTRACT_META_KEYS', CONTRACT_META_KEYS)
+    return {k: v for k, v in raw.items() if k not in meta}
+
+
 def read_contract_activation(cur, universe_id):
     """{config: a policy config, source: 'default' | 'switchboard', families: {ambition, relationship: mode}}.
 
@@ -213,11 +231,7 @@ def read_contract_activation(cur, universe_id):
         modes[family] = row.get('mode') or 'off'
         if modes[family] not in MODES:
             raise ContractStoreError(f'switchboard mode for {name} must be one of {", ".join(MODES)}')
-        raw_cfg = row.get('config') or {}
-        if raw_cfg == {'enabled': True}:
-            raw_cfg = {}
-        cfg.update({k: v for k, v in raw_cfg.items()
-                    if k not in ('mode', 'ambition_enabled', 'relationship_enabled')})
+        cfg.update(clean_contract_config(row.get('config'), features_mod=features))
         if row.get('version'):
             cfg['version'] = row['version']
         notes[family] = row.get('review_note')

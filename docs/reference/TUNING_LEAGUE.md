@@ -50,26 +50,53 @@ Consequence of having no registry entry: a tuning database has **no user team**,
 notifications and the next-week mod pack are skipped. That is correct for a tuning league — every decision in it
 is a CPU decision, which is exactly what P5 measures.
 
-### Register the lifecycle universe (P5-02's blocker, JR 2026-11-16)
+### Register the lifecycle universe (P5-02's blocker, JR 2026-11-16; auto-registered since M-3795/M-3807)
 
 A tuning database starts with **no registered personality lifecycle universe**, so every relationship envelope the
 producers find is held `universe_unregistered`, `persona_relationship_events` stays empty, and a shadow season
 measures the held queue instead of the trust graph. JR's ruling: register the universe in the tuning database —
-`relationship_producers flush` alone is not a fix (with no universe it holds everything again). It is a
-per-database step, done from that run's own save snapshot:
+`relationship_producers flush` alone is not a fix (with no universe it holds everything again).
+
+- **Auto-registration (`pipeline.watch_save`, `register_tuning_universe`):** every non-dry-run tuning `--dsn` ingest
+  of a `CAREER-TUNE*` clone into a `madden_tune_*` database (whether `--auto-init` is set or not) idempotently
+  registers `persona_lifecycle_universes` once `league_state.madden_league_id` is stamped and writes
+  `captures/<timestamp>/universe.json` beside `captures/<timestamp>/save.json` on both the initial registration
+  (`registered`) and every subsequent ingest (`exists`).
+- **Recommended setup order (before starting `season_loop`):**
+  1. **Pre-create the database** on the week-1 clone (`pipeline.watch_save --once --auto-init --dsn ...`), which
+     creates/seeds `madden_tune_<run>`, stamps `league_state`, registers the universe, and writes
+     `captures/<timestamp>/universe.json` beside `save.json`.
+  2. **Set switchboard modes** (`python3 -m personality.features set ...`) — and, when running with reviewed
+     identities, run `export` → `preview` → `apply --snapshot` → `bind-players` below.
+  3. **Start `engines.tuning.season_loop`** so tick 1 (`_seed_week_personality`) and every subsequent week run
+     with the registered universe and switchboard modes already in place.
+- **Start-season constraint:** `start_season` (and `start_cutoff`, `{season, "league_start", 0}`) is set by
+  whichever ingest first registers the universe (`save_season` / `calendar_year` of that snapshot). `preview`
+  refuses any cutoff earlier than `start_cutoff` (`cutoff precedes the universe start`), so a `roster:2026` anchor
+  must be registered from a 2026 snapshot before advancing into 2027.
+- **Which `universe.json` + `save.json` pair to use:** do **not** run `personality_inventory universe` to mint a
+  second random `mu:<uuid>` on an already-registered database (`register` refuses a second universe for the same
+  league with exit 4). Instead:
+  - To verify registration (`register` → `"reused": true`) or run `preview` at `start_cutoff`, pair `universe.json`
+    with the **starting** capture's `save.json` (the capture whose `snapshot_sha256` matches
+    `universe.json["initial_snapshot_sha256"]`).
+  - To run `preview` / `apply --snapshot` at a later cutoff (after `start_cutoff`), pair that capture's
+    `captures/<timestamp>/universe.json` (same registered record) with that same capture's `save.json`.
+
+If you pre-register or re-verify by hand, `personality_inventory register` takes the matching pair:
 
 ```bash
 DSN="host=localhost dbname=madden_tune_p502 user=postgres password=postgres"   # the run's madden_tune_* database
-SNAP="captures/2026-11-13_111130/save.json"  # the reader snapshot this database was ingested from: watch_save's
-                                             # captures/<timestamp>/save.json, or the run's data/tuning/seasons/<run>/snapshot.json
+CAP="captures/2026-11-13_111130"             # the registering capture (or the matching start snapshot + universe.json)
+SNAP="$CAP/save.json"
+UNI="$CAP/universe.json"                     # written by watch_save; or minted once via `personality_inventory universe` before any ingest
 
-.venv/bin/python3 -m tools.personality_inventory universe --snapshot "$SNAP" --out /tmp/opencode/universe.json
-.venv/bin/python3 -m tools.personality_inventory register --universe /tmp/opencode/universe.json \
+.venv/bin/python3 -m tools.personality_inventory register --universe "$UNI" \
     --snapshot "$SNAP" --dsn "$DSN"
 ```
 
-The fingerprint is an identity anchor, not a re-read: keep the file you registered with, because a re-run with a
-different snapshot is refused (which is the point — it catches "registered from the wrong save").
+The fingerprint is an identity anchor, not a re-read: keep the starting `save.json` you registered with, because
+`register` and a `start_cutoff` `preview` refuse a different snapshot (catching "registered from the wrong save").
 
 - **Idempotent.** Re-running the same pair prints `"reused": true` and writes nothing; `--dry-run` rolls back.
 - **Refused, exit 4, reason printed:** a universe built for another league than the snapshot; a universe whose
@@ -98,8 +125,10 @@ binding `db-player` for the players that ingest already wrote.
 
 ```bash
 DSN="host=localhost dbname=madden_tune_p502 user=postgres password=postgres"   # the run's madden_tune_* database
-SNAP="captures/2026-11-13_111130/save.json"   # the snapshot this database was ingested from (same file as register)
-UID="$(python3 -c "import json;print(json.load(open('/tmp/opencode/universe.json'))['universe_id'])")"
+CAP="captures/2026-11-13_111130"              # the snapshot capture (for start_cutoff, the registering capture)
+SNAP="$CAP/save.json"
+UNI="$CAP/universe.json"
+UID="$(python3 -c "import json;print(json.load(open('$UNI'))['universe_id'])")"
 
 # 1. the state this database is in: the preview's `existing` input (it has seeded legacy GM persona rows)
 .venv/bin/python3 -m tools.personality_inventory export --universe "$UID" --dsn "$DSN" \
@@ -107,7 +136,7 @@ UID="$(python3 -c "import json;print(json.load(open('/tmp/opencode/universe.json
 
 # 2. the manifest JR reviews (exit 3 means some people are still unclassified; the manifest is still written)
 .venv/bin/python3 -m tools.personality_inventory preview --snapshot "$SNAP" \
-    --universe /tmp/opencode/universe.json --classifications /tmp/opencode/classifications.json \
+    --universe "$UNI" --classifications /tmp/opencode/classifications.json \
     --cutoff /tmp/opencode/cutoff.json --existing /tmp/opencode/export.json --out /tmp/opencode/manifest.json
 
 # 3. the reviewed apply; --snapshot is the evidence `register` insists on, re-checked before any write

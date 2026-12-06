@@ -639,3 +639,74 @@ def test_contract_default_configs_validate_and_reject_enabled_placeholder():
     act = cs.read_contract_activation(cur, UNIVERSE)
     assert act['config']['mode'] == 'shadow'
     assert act['config']['ambition_enabled'] is True and act['config']['relationship_enabled'] is True
+
+
+def test_set_mode_legacy_placeholder_with_config_none_and_explicit_refusal():
+    """F4: stored {'enabled': True} at same version falls back to DEFAULT_CONFIGS on config=None, while explicit refuses."""
+    for feature in ('contracts_ambition', 'contracts_relationships'):
+        cur = FakeCursor()
+        cur.modes[(LEAGUE, feature)] = {
+            'mode': 'shadow', 'version': 'v1', 'config': {'enabled': True},
+            'review_ref': 'r', 'ss': 2026, 'st': 10, 'set_by': 'legacy',
+        }
+        # Re-asserting shadow at same version with config=None converts placeholder -> DEFAULT_CONFIGS and keeps shadow_since
+        rec = pf.set_mode(cur, LEAGUE, feature, 'shadow', version='v1', config=None,
+                          review_ref='r', now={'season': 2026, 'tick': 15})
+        assert rec['config'] == pf.DEFAULT_CONFIGS[feature]
+        assert rec['shadow_since'] == {'season': 2026, 'tick': 10}
+
+        # Promoting legacy row directly to active with clearance (config=None) also converts placeholder -> default/clearance
+        cur.modes[(LEAGUE, feature)] = {
+            'mode': 'shadow', 'version': 'v1', 'config': {'enabled': True},
+            'review_ref': 'r', 'ss': 2026, 'st': 10, 'set_by': 'legacy',
+        }
+        activate_all_before(cur, feature, now={'season': 2027, 'tick': 5})
+        cur.clearances[(LEAGUE, feature, 'v1')] = {
+            'feature': feature, 'version': 'v1', 'source_db': 'madden_tune_x', 'source_label': 'x',
+            'fs': 2026, 'ft': 1, 'ts': 2027, 'tt': 1, 'report_path': '/tmp/r.md',
+            'report_sha256': 'a' * 64, 'config': {'enabled': True}, 'cleared_by': 'jr',
+        }
+        act_rec = pf.set_mode(cur, LEAGUE, feature, 'active', version='v1', config=None,
+                              review_ref='r', now={'season': 2027, 'tick': 5})
+        assert act_rec['config'] == pf.DEFAULT_CONFIGS[feature]
+        assert act_rec['shadow_since'] == {'season': 2026, 'tick': 10}
+
+        # Explicit {'enabled': True} is still refused, while off with config=None keeps the stored config
+        cur.modes[(LEAGUE, feature)] = {
+            'mode': 'shadow', 'version': 'v1', 'config': {'enabled': True},
+            'review_ref': 'r', 'ss': 2026, 'st': 10, 'set_by': 'legacy',
+        }
+        with pytest.raises(pf.FeatureRefused, match='config invalid'):
+            pf.set_mode(cur, LEAGUE, feature, 'shadow', version='v1', config={'enabled': True},
+                        review_ref='r', now={'season': 2027, 'tick': 5})
+        off_rec = pf.set_mode(cur, LEAGUE, feature, 'off', version='v1', config=None,
+                              review_ref='r', now={'season': 2027, 'tick': 5})
+        assert off_rec['config'] == {'enabled': True}
+
+
+@pytest.mark.skipif(not os.environ.get('PERSONALITY_FEATURES_TEST_DSN'), reason='opt-in scratch database')
+def test_set_mode_legacy_placeholder_real_pg():
+    import psycopg
+    dsn = os.environ['PERSONALITY_FEATURES_TEST_DSN']
+    assert pf.database_name(dsn) not in ('madden', 'madden_2036', 'postgres')
+    with psycopg.connect(dsn) as conn:
+        cur = conn.cursor()
+        if not pf.tables_ready(cur):
+            pytest.skip('switchboard tables not migrated in scratch DB')
+        row = cur.execute('SELECT madden_league_id FROM league_state WHERE id = 1').fetchone()
+        if not row or row[0] is None:
+            pytest.skip('scratch DB has no league_state.madden_league_id')
+        lid = int(row[0])
+        cur.execute(
+            "INSERT INTO personality_feature_modes (league_id, feature, mode, version, config, review_ref, "
+            "shadow_since_season, shadow_since_tick, set_by) VALUES (%s, %s, 'shadow', 'pg-v1', %s, 'r', 2026, 3, 'test') "
+            "ON CONFLICT (league_id, feature) DO UPDATE SET mode = EXCLUDED.mode, version = EXCLUDED.version, "
+            "config = EXCLUDED.config, shadow_since_season = EXCLUDED.shadow_since_season, "
+            "shadow_since_tick = EXCLUDED.shadow_since_tick",
+            (lid, 'contracts_ambition', pf._jsonb({'enabled': True})),
+        )
+        rec = pf.set_mode(cur, lid, 'contracts_ambition', 'shadow', version='pg-v1', config=None,
+                          review_ref='r', now={'season': 2027, 'tick': 1})
+        assert rec['config'] == pf.DEFAULT_CONFIGS['contracts_ambition']
+        assert rec['shadow_since'] == {'season': 2026, 'tick': 3}
+        conn.rollback()

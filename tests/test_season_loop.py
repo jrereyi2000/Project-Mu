@@ -1866,6 +1866,51 @@ def test_plan_seed_week_runs_seed_personality_when_written(tmp_path, monkeypatch
     assert step_calls == []
 
 
+def test_plan_seed_week_runs_personality_before_failed_office_and_persists_result(tmp_path, monkeypatch, capsys):
+    """F6/F7: seed_personality_fn runs before league_office even on FAILED/StepFailed, and persists result."""
+    events = []
+
+    def make_runner(office_stdout=None, office_rc=0):
+        def runner(cmd, **kw):
+            if cmd[0] == "node":
+                out_path = cmd[cmd.index("--out") + 1]
+                with open(out_path, "w") as fh:
+                    json.dump({"season": {"calendar_year": 2026, "week_index": 0,
+                                          "week_type": "RegularSeason", "stage": "NFLSeason"}}, fh)
+                return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+            events.append("office")
+            return types.SimpleNamespace(returncode=office_rc, stdout=office_stdout or "", stderr="err")
+        return runner
+
+    def pers_fn(run, sp, s, w, environ=None):
+        events.append("personality")
+        return {"relationship_producers": {"status": "HELD"}}
+
+    res_fail = L.plan_seed_week(
+        "unit", runner=make_runner(json.dumps({"run_id": 2, "status": "FAILED", "error": "boom"})),
+        python="py", run_dir=str(tmp_path), saves_dir=str(tmp_path), seed_personality_fn=pers_fn,
+    )
+    assert events == ["personality", "office"]
+    assert res_fail["status"] == "failed"
+    assert res_fail["personality"] == {"relationship_producers": {"status": "HELD"}}
+
+    events.clear()
+    res_rc = L.plan_seed_week(
+        "unit", runner=make_runner("", office_rc=1),
+        python="py", run_dir=str(tmp_path), saves_dir=str(tmp_path),
+        seed_personality_fn=lambda r, sp, s, w, environ=None: events.append("personality") or {"error": "p-boom"},
+    )
+    assert events == ["personality", "office"]
+    assert res_rc["status"] == "failed" and res_rc["personality"] == {"error": "p-boom"}
+
+    # _seed_week_personality prints [WARN] on failure so it is visible in the run log
+    from pipeline import watch_save as ws
+    monkeypatch.setattr(ws, "personality_modes", lambda dsn: (_ for _ in ()).throw(RuntimeError("db down")))
+    err_out = L._seed_week_personality("unit", "/tmp/seed.json", 2026, 1)
+    assert err_out == {"error": "db down"}
+    assert "[WARN] seed-week personality steps failed for unit: db down" in capsys.readouterr().out
+
+
 def test_resume_ingests_missing_cutdown_before_advancing(tmp_path):
     """M-3795 item 5 (tick 31): resuming on PRESEASON_3 (CUTDOWN) ingests CUTDOWN before advancing."""
     calls = []
@@ -1891,3 +1936,38 @@ def test_resume_ingests_missing_cutdown_before_advancing(tmp_path):
     assert stage == "CUTDOWN"
     assert any("pipeline.watch_save" in " ".join(c) for c in calls)
     assert not any("pipeline.league_office" in " ".join(c) for c in calls)
+
+
+def test_run_resume_ingests_missing_cutdown_before_any_advance(tmp_path):
+    """F8: full season_loop.run(resume=True) on PreSeason week_index 3 (CUTDOWN 2026/31) ingests before any advance."""
+    seasons_dir = tmp_path / "s"
+    _init_resume_progress(seasons_dir, season_done=False)
+    calls = []
+    cutdown_rows = [None, {"id": 32, "stage": "CUTDOWN", "season": 2026, "week": 31, "status": "WRITTEN", "error": None}]
+    base_runner = _runner(calls, [STOPPED])
+
+    def runner(cmd, **kw):
+        if cmd[0] == "node":
+            calls.append([str(c) for c in cmd])
+            out_path = cmd[cmd.index("--out") + 1]
+            with open(out_path, "w") as fh:
+                json.dump({"season": {"calendar_year": 2027, "week_index": 3,
+                                      "week_type": "PreSeason", "stage": "PreSeason"}}, fh)
+            return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+        return base_runner(cmd, **kw)
+
+    def ws_reader(run, s, st, wk):
+        if (s, st, wk) == (2026, "CUTDOWN", 31):
+            return cutdown_rows.pop(0)
+        return {"id": 32, "stage": st, "season": s, "week": wk, "status": "WRITTEN", "error": None}
+
+    out = L.run(
+        "unit", resume=True, runner=runner, python="py",
+        seasons_dir=str(seasons_dir), saves_dir="/saves", do_report=False, offseason=False,
+        week_status_reader=ws_reader,
+    )
+    assert out["season_complete"] is False
+    cmd_strings = [" ".join(c) for c in calls]
+    ingest_idx = next(i for i, s in enumerate(cmd_strings) if "pipeline.watch_save" in s)
+    adv_idx = next(i for i, s in enumerate(cmd_strings) if "advance" in s)
+    assert ingest_idx < adv_idx

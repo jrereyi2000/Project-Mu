@@ -496,7 +496,7 @@ def _seed_week_personality(run, snap_path, save_season, week, *, environ=None, c
                 snap_path, save_season, dsn=dsn, modes=modes, connect=connect)
         return out
     except Exception as exc:      # noqa: BLE001 - never fail the seeded week on optional personality steps
-        logging.getLogger(__name__).warning("seed-week personality steps failed for %s: %s", run, exc)
+        print(f"[WARN] seed-week personality steps failed for {run}: {exc}", flush=True)
         return {"error": str(exc)}
     finally:
         if prev_no_llm is None:
@@ -543,6 +543,10 @@ def plan_seed_week(run, *, runner=None, python=None, run_dir=None, environ=None,
     if season.get("week_type") != "RegularSeason" or stage in ("offseason", "preseason"):
         return {"status": "skipped", "why": f"the seeded save is not at a regular-season week "
                                             f"({stage or season.get('week_type')!r})"}
+    seed_season = season.get("calendar_year")
+    seed_week = season.get("week_index", 0) + 1
+    p_fn = seed_personality_fn or (None if custom_runner else _seed_week_personality)
+    pers = p_fn(run, snap_path, seed_season, seed_week, environ=environ) if p_fn is not None else None
     cmd = [python, "-m", "pipeline.league_office", "--snapshot", snap_path,
            "--save", os.path.join(saves_dir or SAVES_DIR, save_for(run)), "--dsn", dsn_for(run),
            "--stage", "REGULAR_WEEK", "--confirm-franchise-closed"]
@@ -551,21 +555,22 @@ def plan_seed_week(run, *, runner=None, python=None, run_dir=None, environ=None,
         # an exported but empty MU_NO_LLM= is the same as unset: the model seams read "" as calls
         # allowed (audit M-3275 LOW-B); an explicit "0" is still the operator's override
         env["MU_NO_LLM"] = "1"                             # a tuning week spends no API budget (P2-07)
+
+    def _with_pers(payload):
+        if pers is not None:
+            payload["personality"] = pers
+        return payload
+
     try:
         proc = _run_cmd(runner, cmd, "plan the seed week", env=env)
     except StepFailed as exc:
-        return {"status": "failed", "error": str(exc)[-600:]}
+        return _with_pers({"status": "failed", "error": str(exc)[-600:]})
     rep = _last_json_object(proc.stdout or "")
     status = (rep or {}).get("status")
     if status != "WRITTEN":
         detail = (rep or {}).get("error") or f"the league office ended {status or 'without a status'}"
-        return {"status": "failed", "error": detail[-600:]}
-    seed_season = season.get("calendar_year")
-    seed_week = season.get("week_index", 0) + 1
-    p_fn = seed_personality_fn or (None if custom_runner else _seed_week_personality)
-    if p_fn is not None:
-        p_fn(run, snap_path, seed_season, seed_week, environ=environ)
-    return {"status": "ok", "season": seed_season, "week": seed_week}
+        return _with_pers({"status": "failed", "error": detail[-600:]})
+    return _with_pers({"status": "ok", "season": seed_season, "week": seed_week})
 
 
 # ---------- the walks ----------
