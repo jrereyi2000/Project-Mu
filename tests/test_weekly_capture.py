@@ -484,3 +484,85 @@ class RunOffseasonStartEnginesTest(unittest.TestCase):
             out = wc.step_scouting_season(2027)
         mock_init.assert_called_once_with(cur, 2028, step=1, log=mock_log)
         self.assertEqual(out["scouting_init"], {"first_step": 1})
+
+
+class StepPreseasonEnginesTest(unittest.TestCase):
+    """M-3849 N1: the continuity/GM/scouting tail still runs when the fantasy block fails, then WeekStopped raises."""
+
+    def _run_with(self, *, adp_side_effect=None, proj_side_effect=None):
+        order = []
+        with mock.patch("engines.fantasy_adp_engine.generate_preseason_adp",
+                        side_effect=adp_side_effect) as m_adp, \
+                mock.patch("engines.excitement_projection.project_scheduled_games",
+                           side_effect=lambda s: order.append("excitement")) as m_exc, \
+                mock.patch("engines.fantasy_projection_engine.project_weeks",
+                           side_effect=proj_side_effect) as m_proj, \
+                mock.patch("engines.napper_weekly.run_napper_week",
+                           side_effect=lambda *a, **k: order.append("napper")) as m_nap, \
+                mock.patch.object(wc, "step_season_ledger",
+                                  side_effect=lambda s: order.append(("ledger", s))) as m_ledger, \
+                mock.patch.object(wc, "step_gm_rollover",
+                                  side_effect=lambda s: order.append(("gm_rollover", s))) as m_gm, \
+                mock.patch.object(wc, "step_scouting_season",
+                                  side_effect=lambda s: order.append(("scouting_season", s))) as m_scout, \
+                mock.patch.object(wc, "log", lambda m: None):
+            try:
+                wc.step_preseason_engines(2027)
+                raised = None
+            except BaseException as exc:
+                raised = exc
+        return raised, order, m_adp, m_exc, m_proj, m_nap, m_ledger, m_gm, m_scout
+
+    def test_adp_failure_still_runs_tail_and_reraises(self):
+        raised, order, _m_adp, m_exc, m_proj, m_nap, m_ledger, m_gm, m_scout = self._run_with(
+            adp_side_effect=RuntimeError("no ADP pool")
+        )
+        self.assertIsInstance(raised, wc.WeekStopped)
+        self.assertIn("no ADP pool", str(raised))
+        m_exc.assert_not_called()
+        m_proj.assert_not_called()
+        m_nap.assert_not_called()
+        m_ledger.assert_called_once_with(2027)
+        m_gm.assert_called_once_with(2027)
+        m_scout.assert_called_once_with(2027)
+        self.assertEqual(order, [("ledger", 2027), ("gm_rollover", 2027), ("scouting_season", 2027)])
+
+    def test_projection_failure_still_runs_tail_and_reraises(self):
+        raised, order, m_adp, m_exc, m_proj, m_nap, m_ledger, m_gm, m_scout = self._run_with(
+            proj_side_effect=RuntimeError("proj boom")
+        )
+        self.assertIsInstance(raised, wc.WeekStopped)
+        self.assertIn("proj boom", str(raised))
+        m_adp.assert_called_once_with(season=2027, redraft=True)
+        m_exc.assert_called_once_with(2027)
+        m_proj.assert_called_once_with(2027, [1])
+        m_nap.assert_not_called()
+        m_ledger.assert_called_once_with(2027)
+        m_gm.assert_called_once_with(2027)
+        m_scout.assert_called_once_with(2027)
+        self.assertEqual(order, ["excitement", ("ledger", 2027), ("gm_rollover", 2027), ("scouting_season", 2027)])
+
+    def test_keyboard_interrupt_propagates_without_running_tail(self):
+        raised, order, *_rest, m_ledger, m_gm, m_scout = self._run_with(
+            adp_side_effect=KeyboardInterrupt()
+        )
+        self.assertIsInstance(raised, KeyboardInterrupt)
+        m_ledger.assert_not_called()
+        m_gm.assert_not_called()
+        m_scout.assert_not_called()
+        self.assertEqual(order, [])
+
+    def test_success_runs_all_steps_and_tail_in_order(self):
+        raised, order, m_adp, m_exc, m_proj, m_nap, m_ledger, m_gm, m_scout = self._run_with()
+        self.assertIsNone(raised)
+        m_adp.assert_called_once_with(season=2027, redraft=True)
+        m_exc.assert_called_once_with(2027)
+        m_proj.assert_called_once_with(2027, [1])
+        m_nap.assert_called_once()
+        m_ledger.assert_called_once_with(2027)
+        m_gm.assert_called_once_with(2027)
+        m_scout.assert_called_once_with(2027)
+        self.assertEqual(
+            order,
+            ["excitement", "napper", ("ledger", 2027), ("gm_rollover", 2027), ("scouting_season", 2027)],
+        )

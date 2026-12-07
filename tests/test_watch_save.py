@@ -2538,6 +2538,9 @@ class StageOnlyEngineHooksTest(unittest.TestCase):
                  mock.patch("pipeline.watch_save._preseason_engines_needed", return_value=preseason_needed), \
                  mock.patch("engines.fantasy_adp_engine.generate_preseason_adp",
                             side_effect=RuntimeError("no 2027 ADP pool")), \
+                 mock.patch("pipeline.weekly_capture.step_season_ledger", return_value=None) as ledger_mock, \
+                 mock.patch("pipeline.weekly_capture.step_gm_rollover", return_value=None) as gm_mock, \
+                 mock.patch("pipeline.weekly_capture.step_scouting_season", return_value={}) as scout_mock, \
                  mock.patch("pipeline.watch_save.run_league_office",
                             return_value={"status": "written"}) as lo_mock, \
                  mock.patch("pipeline.watch_save.report_league_office", return_value="League office wrote CAREER-A"), \
@@ -2547,17 +2550,22 @@ class StageOnlyEngineHooksTest(unittest.TestCase):
                     path, 2027, None, save_name="CAREER-A", save_path=path,
                     league_office=True, stage_only=True, log_fn=logs.append,
                 )
-        return res, lo_mock, notify_mock, logs
+        return res, lo_mock, notify_mock, logs, ledger_mock, gm_mock, scout_mock
 
     def test_preseason_engine_failure_does_not_block_league_office(self):
         for season_dict in (
             {"calendar_year": 2027, "stage": "PreSeason", "week_type": "PreSeason", "week_index": 0},
             {"calendar_year": 2027, "stage": "PreSeason", "week_type": "PreSeason", "week_index": 3},
         ):
-            res, lo_mock, notify_mock, logs = self._run_stage_with_adp_failure(season_dict)
+            res, lo_mock, notify_mock, logs, ledger_mock, gm_mock, scout_mock = self._run_stage_with_adp_failure(
+                season_dict
+            )
             self.assertEqual(res["status"], "success")
             self.assertEqual(res["preseason_engines"]["status"], "failed")
             self.assertIn("no 2027 ADP pool", res["preseason_engines"]["error"])
+            ledger_mock.assert_called_once_with(2027)
+            gm_mock.assert_called_once_with(2027)
+            scout_mock.assert_called_once_with(2027)
             lo_mock.assert_called_once()
             self.assertTrue(any("Preseason engines failed" in m for m in logs))
             notify_args, notify_kw = notify_mock.call_args

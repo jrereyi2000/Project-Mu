@@ -864,7 +864,10 @@ def step_preseason_engines(season):
     1. Preseason Fantasy ADP (runs 100 simulated drafts, writes Week 1 ADP board).
     2. Scheduled Game Excitement Projections (pre-game E for all scheduled games).
     3. Week 1 Fantasy Projections (points, matchup stars, pos ranks).
-    Then (optional, never stops the run) Napper week 1 AI lineups (engines/napper_weekly.py, no trades)."""
+    Then (optional, never stops the run) Napper week 1 AI lineups (engines/napper_weekly.py, no trades),
+    and the continuity/GM/scouting tail (`step_season_ledger`, `step_gm_rollover`, `step_scouting_season`),
+    which still runs when the fantasy block fails before re-raising `WeekStopped` (M-3849 N1)."""
+    preseason_err = None
     try:
         from engines.fantasy_adp_engine import generate_preseason_adp
         from engines.excitement_projection import project_scheduled_games
@@ -880,20 +883,23 @@ def step_preseason_engines(season):
         project_weeks(season, [1])
     except Exception as e:
         traceback.print_exc()
-        raise WeekStopped(f"Preseason engines failed after the load: {e!r}")
-    # Napper: week 1 AI lineups from the new projections (no trades before week 1). Optional, never stops the run.
-    try:
-        from engines.napper_weekly import run_napper_week
-        log("  Napper: week 1 AI lineups...")
-        run_napper_week(season, 1, trades=False, log=log)
-    except Exception as e:
-        log(f"  [WARN] Napper week 1 lineups skipped: {e!r}")
+        preseason_err = WeekStopped(f"Preseason engines failed after the load: {e!r}")
+    if preseason_err is None:
+        # Napper: week 1 AI lineups from the new projections (no trades before week 1). Optional, never stops the run.
+        try:
+            from engines.napper_weekly import run_napper_week
+            log("  Napper: week 1 AI lineups...")
+            run_napper_week(season, 1, trades=False, log=log)
+        except Exception as e:
+            log(f"  [WARN] Napper week 1 lineups skipped: {e!r}")
     # Player season ledger (continuity plan phase 2a): each player's fate since last season. Optional.
     step_season_ledger(season)
     # GM agents (team management step 3): the season rollover. Optional, never stops the run.
     step_gm_rollover(season)
     # Scouting (team management step 4): fo_quality from the drafts with real rookie ratings, the new class's rows.
     step_scouting_season(season)
+    if preseason_err is not None:
+        raise preseason_err
 
 
 def step_season_ledger(season):
