@@ -1,6 +1,6 @@
 # Project Mu: Retire-Active Plan
 
-**Status:** approved by JR (2026-12-07); building, wave 2 of 2 done.
+**Status:** built and on main (2026-12-07). (Approved by JR 2026-12-07.)
 
 **As built:**
 - **U1 (`retire.mjs`):** `pipeline/save_reader/retire.mjs` imports shared helpers from `release.mjs`, `sign.mjs`, and `trade.mjs` to avoid duplication; sets `PrevTeamIndex` for rostered players (`Signed`, `PracticeSquad`, `Expiring`) and leaves `PrevTeamIndex` intact for `FreeAgent` (`TeamIndex === 32`); refuses `Draft`, already-`Retired`, duplicates, franchise-tagged, depth-locked, and conflicting `players`/move edits.
