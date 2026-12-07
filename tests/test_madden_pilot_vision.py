@@ -1101,3 +1101,184 @@ def test_staged_three_card_ttf_frame_does_not_read_create_load_or_press_space(tm
     p_boot_conf.look()
     assert p_boot_conf.confirm_on("MAIN_MENU", "FRANCHISE") is True
     assert d_boot_conf.keys == ["space"]
+
+
+def test_staged_slate_slot_ttf_returns_none_and_goto_presses_no_keys(tmp_path):
+    """M-3963 R3: a T T F staged frame whose slot 2 (or slot 1) is a flat placeholder slate
+    (non_blue >= 0.30, std < 10.0) with green_share == 0 must return (None, None) and goto must
+    press no keys when it sees it on every look."""
+    from PIL import ImageDraw
+    from tools.madden_pilot import navigate, screens
+
+    cat = screens.load_catalog()
+    fr_continue, doc = _load_card_fixture("protorunc_0106_MAIN_MENU")
+    fr_empty, _ = _load_card_fixture("p5sh2_0004_MAIN_MENU")
+    fx, fy, fw, fh = [float(v) for v in fr_continue.find("FRANCHISE")[:4]]
+    fbot = fy + fh
+
+    # Composite K2-like frame: real CONTINUE art + lit bar in slot 1, flat slate in slot 2,
+    # undrawn dark-blue slot 3 from p5sh2_0004_MAIN_MENU.
+    im_k2 = Image.open(fr_continue.png).convert("RGB")
+    im_empty = Image.open(fr_empty.png).convert("RGB").resize(im_k2.size)
+    slot3_box = (int(fx + 1.40 * fw), int(fbot + 0.10 * fw),
+                 int(fx + 2.10 * fw), int(fbot + 0.70 * fw))
+    im_k2.paste(im_empty.crop(slot3_box), slot3_box[:2])
+    dr_k2 = ImageDraw.Draw(im_k2)
+    dr_k2.rectangle([int(fx + 0.76 * fw), int(fbot + 0.16 * fw),
+                     int(fx + 1.29 * fw), int(fbot + 0.44 * fw)], fill=(150, 160, 175))
+    k2_png = tmp_path / "k2_slate_slot2.png"
+    im_k2.save(k2_png)
+    fr_k2 = screens.Frame(str(k2_png), doc["words"], doc["lines"])
+
+    assert screens.classify(fr_k2, cat) == "MAIN_MENU"
+    assert screens.landing_card_read(fr_k2) == (None, None)
+    assert screens.landing_card_highlight(fr_k2) is None
+
+    # Also fail safe when slot 1 is a flat slate with textured slot 2 and empty slot 3.
+    im_s1 = im_k2.copy()
+    dr_s1 = ImageDraw.Draw(im_s1)
+    dr_s1.rectangle([int(fx + 0.05 * fw), int(fbot + 0.16 * fw),
+                     int(fx + 0.58 * fw), int(fbot + 0.44 * fw)], fill=(150, 160, 175))
+    mid_y = int(fbot + 0.30 * fw)
+    dr_s1.rectangle([int(fx + 0.76 * fw), int(fbot + 0.16 * fw),
+                     int(fx + 1.29 * fw), mid_y], fill=(180, 190, 210))
+    dr_s1.rectangle([int(fx + 0.76 * fw), mid_y,
+                     int(fx + 1.29 * fw), int(fbot + 0.44 * fw)], fill=(70, 90, 130))
+    s1_png = tmp_path / "k2_slate_slot1.png"
+    im_s1.save(s1_png)
+    fr_s1 = screens.Frame(str(s1_png), doc["words"], doc["lines"])
+    assert screens.landing_card_read(fr_s1) == (None, None)
+
+    class _StaticDriver:
+        def __init__(self, fr):
+            self.fr = fr
+            self.keys = []
+
+        def call(self, cmd):
+            if cmd[0] == "key":
+                self.keys.append(cmd[cmd.index("--name") + 1])
+                return {"ok": True}
+            if cmd[0] == "look":
+                out = cmd[cmd.index("--out") + 1]
+                Image.open(self.fr.png).save(out)
+                return {"ok": True, "words": self.fr.words, "lines": self.fr.lines, "png": out}
+            return {"ok": True}
+
+    d_stuck = _StaticDriver(fr_k2)
+    p_stuck = navigate.Pilot(cat, tmp_path / "k2_stuck", driver=d_stuck,
+                             sleep=lambda s: None, clock=lambda: 0.0)
+    with pytest.raises(navigate.Stuck):
+        p_stuck.goto("FRANCHISE_LIST")
+    assert d_stuck.keys == []
+
+
+def test_confirm_on_body_2card_requires_agreement_and_uses_step_token(tmp_path):
+    """M-3963 R4: confirm_on('MAIN_MENU', 'FRANCHISE') requires the second look to match the
+    first body_2card card (refusing SEARCH -> CREATE / LOAD with zero keys), and uses the
+    monotonic per-look step counter rather than id(frame)."""
+    from PIL import ImageDraw
+    from tools.madden_pilot import navigate, screens
+
+    cat = screens.load_catalog()
+    fr_continue, doc = _load_card_fixture("protorunc_0106_MAIN_MENU")
+    fx, fy, fw, fh = [float(v) for v in fr_continue.find("FRANCHISE")[:4]]
+    body_y0 = int(fy + fh + 0.16 * fw)
+    body_y1 = int(fy + fh + 0.44 * fw)
+    mid_y = (body_y0 + body_y1) // 2
+
+    def _synth_2card(lit_idx, name):
+        im = Image.new("RGB", (1922, 997), (15, 40, 110))
+        dr = ImageDraw.Draw(im)
+        for m0, m1 in ((0.05, 0.58), (0.76, 1.29)):
+            dr.rectangle([int(fx + m0 * fw), body_y0, int(fx + m1 * fw), mid_y],
+                         fill=(180, 190, 210))
+            dr.rectangle([int(fx + m0 * fw), mid_y, int(fx + m1 * fw), body_y1],
+                         fill=(70, 90, 130))
+        m0, m1 = ((0.05, 0.58), (0.76, 1.29))[lit_idx]
+        dr.rectangle([int(fx + m0 * fw), int(fy + fh + 0.48 * fw),
+                      int(fx + m1 * fw), int(fy + fh + 0.58 * fw)], fill=(245, 245, 245))
+        out = tmp_path / name
+        im.save(out)
+        return screens.Frame(str(out), doc["words"], doc["lines"])
+
+    fr_2card_cl = _synth_2card(0, "s_cl.png")
+    fr_2card_search = _synth_2card(1, "s_se.png")
+    assert screens.landing_card_read(fr_2card_cl) == ("CREATE / LOAD", "body_2card")
+    assert screens.landing_card_read(fr_2card_search) == ("SEARCH", "body_2card")
+
+    class _SeqDriver:
+        def __init__(self, frames):
+            self.frames = list(frames)
+            self.idx = 0
+            self.keys = []
+
+        def call(self, cmd):
+            if cmd[0] == "key":
+                self.keys.append(cmd[cmd.index("--name") + 1])
+                return {"ok": True}
+            if cmd[0] == "look":
+                cur = self.frames[min(self.idx, len(self.frames) - 1)]
+                self.idx += 1
+                out = cmd[cmd.index("--out") + 1]
+                Image.open(cur.png).save(out)
+                return {"ok": True, "words": cur.words, "lines": cur.lines, "png": out}
+            return {"ok": True}
+
+    # Disagreement between look 1 (SEARCH) and look 2 (CREATE / LOAD) refuses Space.
+    d_disagree = _SeqDriver([fr_2card_search, fr_2card_cl])
+    p_disagree = navigate.Pilot(cat, tmp_path / "r4_disagree", driver=d_disagree,
+                                sleep=lambda s: None, clock=lambda: 0.0)
+    p_disagree.look()
+    with pytest.raises(navigate.Stuck) as exc:
+        p_disagree.confirm_on("MAIN_MENU", "FRANCHISE")
+    assert "disagreed" in str(exc.value)
+    assert d_disagree.keys == []
+
+    # Step-counter token cannot be spoofed by an earlier look's id(frame) or reused across looks.
+    d_tok = _SeqDriver([fr_2card_cl, fr_2card_cl, fr_continue])
+    p_tok = navigate.Pilot(cat, tmp_path / "r4_token", driver=d_tok,
+                           sleep=lambda s: None, clock=lambda: 0.0)
+    p_tok.look()
+    p_tok._landing_2card_confirmed = (p_tok.step, "CREATE / LOAD")
+    p_tok.look(fresh=True)  # step increments to 2 -> prior confirmation token is stale
+    with pytest.raises(navigate.Stuck) as exc_tok:
+        p_tok.confirm_on("MAIN_MENU", "FRANCHISE")
+    assert "CONTINUE" in str(exc_tok.value)
+    assert d_tok.keys == []
+
+    # Verify goto stores (step, card) rather than (id(frame), card).
+    list_words = [{"text": "CURRENT", "box": [100, 50, 120, 30], "line": 0},
+                  {"text": "FRANCHISES", "box": [230, 50, 160, 30], "line": 0}]
+    fr_list = screens.Frame(None, list_words, ["CURRENT FRANCHISES"])
+
+    class _GotoDriver(_SeqDriver):
+        def call(self, cmd):
+            if cmd[0] == "key" and cmd[cmd.index("--name") + 1] == "space":
+                self.keys.append("space")
+                self.frames = [fr_list]
+                self.idx = 0
+                return {"ok": True}
+            if cmd[0] == "look":
+                cur = self.frames[min(self.idx, len(self.frames) - 1)]
+                self.idx += 1
+                out = cmd[cmd.index("--out") + 1]
+                if cur.png:
+                    Image.open(cur.png).save(out)
+                return {"ok": True, "words": cur.words, "lines": cur.lines,
+                        "png": out if cur.png else None}
+            return super().call(cmd)
+
+    observed_tokens = []
+    orig_confirm = navigate.Pilot.confirm_on
+
+    def _spy_confirm(self, screen, label, *args, **kwargs):
+        observed_tokens.append((self._landing_2card_confirmed, self.step))
+        return orig_confirm(self, screen, label, *args, **kwargs)
+
+    d_goto = _GotoDriver([fr_2card_cl, fr_2card_cl])
+    p_goto = navigate.Pilot(cat, tmp_path / "r4_goto_tok", driver=d_goto,
+                            sleep=lambda s: None, clock=lambda: 0.0)
+    p_goto.confirm_on = _spy_confirm.__get__(p_goto, navigate.Pilot)
+    p_goto.goto("FRANCHISE_LIST")
+    assert observed_tokens == [((2, "CREATE / LOAD"), 2)]
+    assert d_goto.keys == ["space"]

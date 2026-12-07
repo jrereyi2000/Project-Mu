@@ -779,6 +779,7 @@ _LANDING_CARD_MIN_STD = 18.0
 _LANDING_UNIFORM_MAX_STD = 5.0
 _LANDING_TURF_GREEN_MIN = 0.15
 _LANDING_TURF_NON_GREEN_MAX = 0.10
+_LANDING_SLATE_MAX_STD = 10.0
 
 
 def readable_image(frame):
@@ -910,9 +911,13 @@ def _resolve_landing_card_with_source(slot_idx, frame, opened, fx, fy, fw, fh):
     if present == [True, True, True]:
         return _LANDING_CARD_SLOTS[slot_idx][0], "body_3card"
     if present == [True, True, False]:
-        # Staged 3-card draw before SEARCH appears has green turf CREATE / LOAD art in slot 2.
+        # Staged 3-card draw before SEARCH appears has green turf CREATE / LOAD art in slot 2,
+        # or a flat placeholder slate (nb >= 0.30, std < 10.0) before artwork loads.
         if (metrics[1][2] >= _LANDING_TURF_GREEN_MIN
                 and metrics[0][2] < _LANDING_TURF_NON_GREEN_MAX):
+            return None, None
+        if any(nb >= _LANDING_CARD_MIN_NON_BLUE and std < _LANDING_SLATE_MAX_STD
+               for nb, std, _ in metrics[:2]):
             return None, None
         return (_LANDING_TWO_CARD_NAMES[slot_idx], "body_2card") if slot_idx < 2 else (None, None)
     return None, None

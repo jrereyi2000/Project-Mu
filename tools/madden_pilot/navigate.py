@@ -1842,14 +1842,21 @@ class Pilot:
             card, card_src = landing_card_read(self.frame)
             confirmed = getattr(self, "_landing_2card_confirmed", None)
             self._landing_2card_confirmed = None
-            if card is not None and card_src == "body_2card" and confirmed != (id(self.frame), card):
+            if card is not None and card_src == "body_2card" and confirmed != (self.step, card):
                 # Body-path 2-card (T T F) needs a second look to agree before pressing Space.
+                first_card = card
                 self.idle(1.0)
                 _, screen2 = self.look(fresh=True)
                 if screen2 != screen:
                     self.stop(f"re-reading {screen} landed on {screen2}; not confirming "
                               f"{label!r}", Stuck)
+                if not readable_image(self.frame):
+                    self.stop(f"screenshot on {screen} is unreadable; cannot verify FRANCHISE "
+                              f"cards before confirming {label!r}", Stuck)
                 card, card_src = landing_card_read(self.frame)
+                if card_src == "body_2card" and card != first_card:
+                    self.stop(f"two looks on {screen} disagreed on body_2card ({first_card!r} "
+                              f"vs {card!r}); not confirming {label!r}", Stuck)
             if card is not None:
                 if card != "CREATE / LOAD":
                     self.stop(f"MAIN_MENU already shows the Franchise cards with {card!r} "
@@ -2079,7 +2086,7 @@ class Pilot:
                                     landing_guard(frame, screen)
                                 continue
                             self._landing_2card_seen = None
-                            self._landing_2card_confirmed = (id(self.frame), card)
+                            self._landing_2card_confirmed = (self.step, card)
                         else:
                             self._landing_2card_seen = None
                         if card in ("CONTINUE", "SEARCH"):
