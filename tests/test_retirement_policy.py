@@ -263,3 +263,233 @@ def test_retirement_replay_distortion_cap_real_pg():
         assert report['median_moved_further'] == []
         assert report['pass'] is True
         conn.rollback()
+
+
+def test_evaluate_active_retirement_min_review_age_and_status_exclusion():
+    act = rp.calibrated_active_policy()
+    view = {'status': 'stored', 'traits': ['LEGACY_BUILDER'], 'sliders': {}}
+    for age in (21, 22, 23):
+        for status in ('FreeAgent', 'Signed', 'PracticeSquad', 'Expiring'):
+            d = rp.evaluate_active_retirement(
+                ctx(age=age, position='HB',
+                    ability={'coverage': 'complete', 'employability': 0.1},
+                    opportunity={'coverage': 'complete', 'has_contract': status != 'FreeAgent',
+                                 'offer_ids': [], 'market_open': True},
+                    feature_view=view),
+                act, features_enabled=True, production=True, native_status=status,
+            )
+            assert d.base['eligible'] is False
+            assert d.final_p == 0.0
+            assert d.intent == 'AVAILABLE'
+            assert 'below_review_age' in d.warnings
+
+    draft = rp.evaluate_active_retirement(
+        ctx(age=26, position='HB', ability={'coverage': 'complete', 'employability': 0.0}),
+        act, production=True, native_status='Draft',
+    )
+    assert draft.base['eligible'] is False and draft.final_p == 0.0 and draft.intent == 'AVAILABLE'
+    assert 'ineligible_native_status:Draft' in draft.warnings
+
+    blocked = rp.evaluate_active_retirement(ctx(age=None, position='QB'), act, production=True)
+    assert blocked.intent == 'BLOCKED_DATA' and blocked.final_p is None
+
+
+def test_evaluate_active_retirement_deterministic_draw_and_replay():
+    act = rp.calibrated_active_policy()
+    for i in range(100):
+        c = ctx(person_key=f'active:{i}', age=29, position='WR',
+                ability={'coverage': 'complete', 'employability': 0.2},
+                opportunity={'coverage': 'complete', 'has_contract': False, 'offer_ids': [], 'market_open': True})
+        d = rp.evaluate_active_retirement(c, act, production=True, native_status='FreeAgent')
+        expected_draw = rp.annual_draw(c.universe_id, c.person_key, c.earned_season, act.seed_version)
+        assert d.draw == expected_draw
+        assert d.intent == ('RETIRE_INTENT' if d.draw < d.final_p else 'AVAILABLE')
+        assert rp.evaluate_active_retirement(c, act, production=True, native_status='FreeAgent') == d
+
+
+def test_calibrated_active_policy_production_valid_smooth_and_sensitive():
+    act = rp.calibrated_active_policy()
+    assert act.version == rp.CALIBRATED_ACTIVE_POLICY_VERSION
+    assert act.review_only is False and act.min_review_age == 24
+    rp.validate_policy(act, production=True)
+    assert rp.policy_from_dict(json.loads(json.dumps(rp.policy_to_dict(act)))) == act
+    assert set(act.curves) == {'QB', 'RB', 'WR', 'TE', 'OL', 'DL', 'LB', 'DB', 'SPEC'}
+    assert 'LEDGE' not in act.position_groups and 'REDGE' not in act.position_groups
+
+    for grp, knots in act.curves.items():
+        ps = [rp._sigmoid(rp._curve(knots, a)) for a in range(24, 60)]
+        assert all(0.0 < p < 1.0 for p in ps), grp
+        assert max(b - a for a, b in zip(ps, ps[1:])) < 0.2, grp
+
+    # Longevity ordering at age 30 (RB > WR > OL > QB > SPEC)
+    p30 = {pos: rp.baseline_probability(ctx(position=pos, age=30), act).p for pos in ('HB', 'WR', 'LT', 'QB', 'K')}
+    assert p30['HB'] > p30['WR'] > p30['LT'] > p30['QB'] > p30['K']
+
+    # OVR / age / opportunity sensitivity
+    elite_signed = rp.evaluate_active_retirement(
+        ctx(age=27, position='WR', ability={'coverage': 'complete', 'employability': 1.0},
+            opportunity={'coverage': 'complete', 'has_contract': True, 'offer_ids': [], 'market_open': False}),
+        act, production=True, native_status='Signed',
+    )
+    solid_signed = rp.evaluate_active_retirement(
+        ctx(age=27, position='WR', ability={'coverage': 'complete', 'employability': 0.75},
+            opportunity={'coverage': 'complete', 'has_contract': True, 'offer_ids': [], 'market_open': False}),
+        act, production=True, native_status='Signed',
+    )
+    marginal_fa_closed = rp.evaluate_active_retirement(
+        ctx(age=27, position='WR', ability={'coverage': 'complete', 'employability': 0.2},
+            opportunity={'coverage': 'complete', 'has_contract': False, 'offer_ids': [], 'market_open': False}),
+        act, production=True, native_status='FreeAgent',
+    )
+    marginal_fa_open = rp.evaluate_active_retirement(
+        ctx(age=27, position='WR', ability={'coverage': 'complete', 'employability': 0.2},
+            opportunity={'coverage': 'complete', 'has_contract': False, 'offer_ids': [], 'market_open': True}),
+        act, production=True, native_status='FreeAgent',
+    )
+    older_fa_open = rp.evaluate_active_retirement(
+        ctx(age=31, position='WR', ability={'coverage': 'complete', 'employability': 0.2},
+            opportunity={'coverage': 'complete', 'has_contract': False, 'offer_ids': [], 'market_open': True}),
+        act, production=True, native_status='FreeAgent',
+    )
+    assert elite_signed.final_p < 0.02
+    assert elite_signed.final_p < solid_signed.final_p < marginal_fa_closed.final_p < marginal_fa_open.final_p < older_fa_open.final_p
+
+
+def test_retirement_replay_score_combined_pool_and_offline_calibration():
+    import random
+    from tools import retirement_replay as rr
+
+    # Direct score_combined_pool arithmetic and quantile check
+    native = [
+        {'pgid': 1, 'position': 'QB', 'age': 38},
+        {'pgid': 2, 'position': 'QB', 'age': 36},
+        {'pgid': 3, 'position': 'QB', 'age': 35},
+        {'pgid': 4, 'position': 'HB', 'age': 33},
+        {'pgid': 5, 'position': 'HB', 'age': 32},
+    ]
+    kept = [{'pgid': 3}]
+    active_ret = [
+        {'pgid': 10, 'position': 'QB', 'age': 26},
+        {'pgid': 11, 'position': 'QB', 'age': 28},
+        {'pgid': 12, 'position': 'HB', 'age': 25},
+        {'pgid': 13, 'position': 'HB', 'age': 26},
+    ]
+    scored = rr.score_combined_pool(native, active_ret, kept=kept, targets_path=RETIREMENT_TARGETS_FIXTURE)
+    assert scored['native_retired'] == 5
+    assert scored['kept'] == 1
+    assert scored['active_retired'] == 4
+    assert scored['combined_retired'] == 8
+    assert scored['by_group']['QB']['combined']['n'] == 4
+    assert scored['by_group']['QB']['quantiles']['median']['target'] == 29.12
+    assert scored['summary']['closer_to_target'] is True
+    assert scored['summary']['combined_mean_abs_error'] < scored['summary']['native_mean_abs_error']
+
+    # Synthetic league offline replay using calibrated_policy + calibrated_active_policy
+    rng = random.Random(2026)
+    group_specs = [
+        ('QB', 'QB', 110), ('RB', 'HB', 190), ('WR', 'WR', 270), ('TE', 'TE', 150),
+        ('OL', 'LT', 400), ('DL', 'DT', 380), ('LB', 'MLB', 330), ('DB', 'CB', 420),
+        ('K', 'K', 35), ('P', 'P', 35),
+    ]
+    native_players, active_players = [], []
+    pgid = 1000
+    for _grp, pos, n in group_specs:
+        for _ in range(max(1, round(n * 0.03))):
+            age = rng.choices([32, 33, 34, 35, 36, 37, 38], weights=[2, 4, 6, 7, 6, 4, 2])[0]
+            native_players.append({'pgid': pgid, 'position': pos, 'age': age, 'overall': rng.randint(68, 84)})
+            pgid += 1
+        for _ in range(n):
+            age = rng.choices(
+                [22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34],
+                weights=[12, 14, 15, 14, 12, 10, 8, 6, 4, 3, 2, 1.5, 1],
+            )[0]
+            is_fa = rng.random() < 0.18
+            ovr = rng.randint(58, 70) if is_fa else (rng.randint(64, 92) if age >= 28 else rng.randint(61, 88))
+            active_players.append({
+                'pgid': pgid, 'position': pos, 'age': age, 'overall': ovr,
+                'status': 'FreeAgent' if is_fa else 'Signed',
+            })
+            pgid += 1
+
+    report = rr.replay_combined_offline(
+        native_players, active_players, targets_path=RETIREMENT_TARGETS_FIXTURE
+    )
+    assert report['active_retired'] > 0
+    assert report['combined_retired'] == report['native_retired'] - report['kept'] + report['active_retired']
+    assert all(p['age'] >= 24 for p in report['active_retired_players'])
+    assert report['summary']['combined_mean_abs_error'] < report['summary']['native_mean_abs_error']
+    assert report['pass'] is True
+    formatted = rr.format_report(report)
+    assert 'Combined retirement replay' in formatted and 'P3-03 quantile MAE' in formatted
+
+
+def test_retirement_replay_db_include_active_mock_and_cli(monkeypatch):
+    from personality import features as pf
+    from tools import retirement_replay as rr
+
+    receipts = [
+        {'feature': 'retirement', 'what': 'player:101', 'baseline': [False, 'retired: age 37, OVR 75']},
+        {'feature': 'retirement', 'what': 'player:102', 'baseline': [False, 'retired: age 36, OVR 76']},
+        {'feature': 'retirement', 'what': 'active:201', 'baseline': [True, 'active: age 28, OVR 62']},
+    ]
+    pos_by_pgid = {101: 'QB', 102: 'HB', 201: 'HB', 202: 'WR', 203: 'HB', 204: 'WR'}
+    active_rows = [
+        (201, 'HB', 28, 60, None, None),
+        (202, 'WR', 26, 61, None, None),
+        (203, 'HB', 22, 60, None, None),   # below min_review_age -> never retired
+        (204, 'WR', 27, 90, 5, None),      # elite signed starter -> kept active
+    ]
+
+    class FakeCur:
+        def __init__(self):
+            self._result = []
+            self._one = None
+
+        def execute(self, sql, params=()):
+            self._result, self._one = [], None
+            if 'FROM league_state' in sql:
+                self._one = (1,)
+            elif 'FROM league_office_runs' in sql:
+                self._result = [(7, 'OFFSEASON_START', 'WRITTEN', {'receipts': receipts})]
+            elif 'p.madden_pgid = %s' in sql:
+                pg = params[0]
+                self._one = (pos_by_pgid.get(pg),)
+            elif 'ORDER BY p.madden_pgid' in sql:
+                self._result = list(active_rows)
+
+        def fetchone(self):
+            return self._one
+
+        def fetchall(self):
+            return self._result
+
+    monkeypatch.setattr(pf, 'config', lambda cur, lid, feat: {'version': rp.CALIBRATED_POLICY_VERSION, 'config': {}})
+
+    def fake_live_retirement(self, cur, league_id, row, mode, *, player, season, seed):
+        pol = rp.policy_from_dict(dict(row['config']['policy'], version=row['version']))
+        c = rr._player_to_context(player, universe_id='u-mock', season=season)
+        d = rp.evaluate_annual(c, pol, features_enabled=False, production=False)
+        # Override draw for active marginal players so test doesn't depend on hash luck
+        if player['pgid'] in (201, 202):
+            return {'keep': False, 'reason': 'retired', 'decision': {'policy_version': pol.version,
+                                                                       'final_p': d.final_p, 'draw': 0.01}}
+        return {'keep': d.intent == 'AVAILABLE', 'reason': 'ok', 'decision': rp.to_dict(d)}
+
+    monkeypatch.setattr(rr.LiveFeatures, 'retirement', fake_live_retirement)
+
+    keep_only = rr.replay_retirement(FakeCur(), season=2026, targets_path=RETIREMENT_TARGETS_FIXTURE,
+                                     include_active=False)
+    assert 'include_active' not in keep_only
+    assert keep_only['total_receipts'] == 2
+    assert 'Distortion cap' in rr.format_report(keep_only)
+
+    combined = rr.replay_retirement(FakeCur(), season=2026, targets_path=RETIREMENT_TARGETS_FIXTURE,
+                                    include_active=True)
+    assert combined['include_active'] is True
+    assert combined['native_retired'] == 2
+    assert combined['active_evaluated'] == 4
+    assert combined['active_retired'] == 2
+    assert combined['combined_retired'] == 4
+    assert combined['combined']['summary']['closer_to_target'] is True
+    assert combined['pass'] is True
+    assert rr.main(['--dsn', 'postgresql://localhost/postgres', '--include-active']) == rr.EXIT_INVALID

@@ -7,8 +7,9 @@ Pure: frozen dataclasses in, frozen dataclasses out. No database, clock, global 
   baseline_probability(ctx, policy) -> ProbabilityBreakdown
   personality_adjustment(ctx, base, policy) -> dict
   evaluate_annual(ctx, policy, *, features_enabled=False, checkpoint='OPEN', production=False) -> RetirementDecision
-  validate_policy(policy, *, production=False) / synthetic_policy() / policy_from_dict(d) / policy_to_dict(p)
-  to_dict(obj) / canonical_json(value) / canonical_hash(value)
+  evaluate_active_retirement(ctx, policy, *, features_enabled=False, checkpoint='OPEN', production=False, native_status=None) -> RetirementDecision
+  validate_policy(policy, *, production=False) / synthetic_policy() / calibrated_policy() / calibrated_active_policy()
+  policy_from_dict(d) / policy_to_dict(p) / to_dict(obj) / canonical_json(value) / canonical_hash(value)
 
 Baseline (neutral): p_base = sigmoid(age_position + ability + health + opportunity). The age/position intercept is a
 piecewise-linear curve over the policy's knots, extended linearly past the ends: there is no age cliff, maximum age
@@ -44,6 +45,7 @@ DECISION_NAMESPACE = uuid.uuid5(uuid.NAMESPACE_URL, 'project-mu:retirement-decis
 
 CHECKPOINTS = ('OPEN', 'MARKET_CLOSE', 'ROLLOVER_REVIEW')
 INTENTS = ('AVAILABLE', 'RETIRE_INTENT', 'BLOCKED_DATA')
+ACTIVE_RETIREMENT_STATUSES = frozenset({'FreeAgent', 'Signed', 'PracticeSquad', 'Expiring'})
 COVERAGES = ('complete', 'partial', 'unknown')
 GOAL_KINDS = ('record', 'title', 'role')
 GOAL_STATUSES = ('reachable', 'tied', 'surpassed', 'unreachable', 'unknown')
@@ -280,6 +282,22 @@ _GROUPS = {'QB': 'QB', 'HB': 'RB', 'FB': 'RB', 'WR': 'SKILL', 'TE': 'SKILL', 'LT
            'LOLB': 'LB', 'MLB': 'LB', 'ROLB': 'LB', 'MIKE': 'LB',
            'SAM': 'LB', 'WILL': 'LB', 'CB': 'DB', 'FS': 'DB', 'SS': 'DB', 'K': 'SPEC', 'P': 'SPEC', 'LS': 'SPEC'}
 CALIBRATED_POLICY_VERSION = 'p3-05-calibrated-v1'
+CALIBRATED_ACTIVE_POLICY_VERSION = 'p3-05-retire-active-v1'
+
+_ACTIVE_GROUP_ALIASES = {
+    'RB': 'RB', 'OL': 'OL', 'G': 'OL', 'T': 'OL', 'OT': 'OL', 'OG': 'OL',
+    'DL': 'DL', 'DE': 'DL', 'NT': 'DL', 'LB': 'LB', 'ILB': 'LB', 'OLB': 'LB',
+    'DB': 'DB', 'S': 'DB', 'SAF': 'DB',
+}
+
+
+def _calibrated_position_groups(*, include_group_aliases=False):
+    groups = dict(_GROUPS)
+    groups['WR'] = 'WR'
+    groups['TE'] = 'TE'
+    if include_group_aliases:
+        groups.update(_ACTIVE_GROUP_ALIASES)
+    return groups
 
 
 def synthetic_policy():
@@ -307,9 +325,7 @@ def calibrated_policy(version=CALIBRATED_POLICY_VERSION):
     retirement-age quantiles (data/tuning/decision_targets.json: passes Madden's retirees through at p >= 0.94
     near/above P3-03 p75 while keeping only genuinely premature high-OVR retirees, staying within the <=10%
     keep-only distortion cap; modifiers remain zeroed at runtime unless features_enabled=True with stored inputs)."""
-    groups = dict(_GROUPS)
-    groups['WR'] = 'WR'
-    groups['TE'] = 'TE'
+    groups = _calibrated_position_groups()
     curves = {
         'QB': ((24, -1.6), (29, 0.4), (34, 2.8), (38, 4.6), (42, 5.4)),
         'RB': ((23, -1.0), (27, 1.3), (30, 3.2), (33, 4.8), (37, 5.6)),
@@ -325,6 +341,31 @@ def calibrated_policy(version=CALIBRATED_POLICY_VERSION):
         version=version, review_only=False, seed_version=1, min_review_age=24,
         position_groups=groups, curves=curves,
         term_weights={'ability': 1.2, 'health': 1.0, 'contract': 0.8, 'no_offer': 0.9}, term_bound=2.0,
+        modifier_coefficients={'legacy_builder': -0.35, 'ring_chaser': -0.3, 'attachment': -0.25},
+        modifier_bound=0.6, established_seasons=6, attachment_tiers=('EARNED', 'DEEP')), production=True)
+
+
+def calibrated_active_policy(version=CALIBRATED_ACTIVE_POLICY_VERSION):
+    """P3-05 production RetirementPolicy calibrated for active-player retirement (`RETIRE_ACTIVE`, RETIRE_ACTIVE_PLAN
+    §2.2): evaluates active players (FreeAgent, Signed, PracticeSquad, Expiring) aged >= min_review_age (24) with
+    strong ability/contract sensitivity so aging backups and marginal veterans retire at NFL-like rates while elite
+    starters stay active longer, pulling the combined pool toward P3-03 drafted retirement-age quantiles."""
+    groups = _calibrated_position_groups(include_group_aliases=True)
+    curves = {
+        'QB': ((24, -2.8), (28, -2.1), (32, -1.2), (36, -0.1), (40, 1.1)),
+        'RB': ((24, -1.3), (27, -0.5), (30, 0.3), (33, 1.3), (36, 2.3)),
+        'WR': ((24, -1.5), (27, -0.7), (30, 0.1), (33, 1.1), (36, 2.2)),
+        'TE': ((24, -2.5), (28, -1.5), (31, -0.6), (34, 0.5), (38, 1.7)),
+        'OL': ((24, -2.6), (28, -1.5), (31, -0.6), (34, 0.5), (38, 1.7)),
+        'DL': ((24, -2.3), (28, -1.3), (31, -0.4), (34, 0.6), (38, 1.8)),
+        'LB': ((24, -1.7), (27, -1.0), (30, -0.2), (33, 0.8), (37, 2.0)),
+        'DB': ((24, -1.8), (27, -1.1), (30, -0.3), (33, 0.7), (37, 1.9)),
+        'SPEC': ((24, -3.5), (29, -2.7), (34, -1.6), (39, -0.2), (44, 1.2)),
+    }
+    return validate_policy(RetirementPolicy(
+        version=version, review_only=False, seed_version=1, min_review_age=24,
+        position_groups=groups, curves=curves,
+        term_weights={'ability': 2.5, 'health': 1.0, 'contract': 1.2, 'no_offer': 0.8}, term_bound=3.0,
         modifier_coefficients={'legacy_builder': -0.35, 'ring_chaser': -0.3, 'attachment': -0.25},
         modifier_bound=0.6, established_seasons=6, attachment_tiers=('EARNED', 'DEEP')), production=True)
 
@@ -506,15 +547,15 @@ def personality_adjustment(ctx, base, policy):
 
 # ------------------------------------------------------------------------------------------- evaluate ---
 
-def _context_hash(ctx, policy, features_enabled, checkpoint):
-    return canonical_hash({'engine': POLICY_ENGINE, 'context': ctx, 'policy': policy,
-                           'features_enabled': features_enabled, 'checkpoint': checkpoint})
+def _context_hash(ctx, policy, features_enabled, checkpoint, *, native_status=None):
+    payload = {'engine': POLICY_ENGINE, 'context': ctx, 'policy': policy,
+               'features_enabled': features_enabled, 'checkpoint': checkpoint}
+    if native_status is not None:
+        payload['native_status'] = native_status
+    return canonical_hash(payload)
 
 
-def evaluate_annual(ctx, policy, *, features_enabled=False, checkpoint='OPEN', production=False):
-    """One checkpoint review. The draw is the person's annual draw (same at every checkpoint); new evidence moves the
-    threshold, never the draw. intent: RETIRE_INTENT when draw < final_p, AVAILABLE otherwise, BLOCKED_DATA when an
-    essential input is missing or (effects enabled) the profile view is an error."""
+def _evaluate_decision(ctx, policy, *, features_enabled=False, checkpoint='OPEN', production=False, native_status=None):
     if not isinstance(ctx, RetirementContext):
         _fail('ctx must be a RetirementContext')
     validate_policy(policy, production=production)
@@ -537,6 +578,11 @@ def evaluate_annual(ctx, policy, *, features_enabled=False, checkpoint='OPEN', p
     if base.p is None:
         intent = 'BLOCKED_DATA'
         warnings.extend(f'missing:{m}' for m in base.missing)
+    elif native_status is not None and native_status not in ACTIVE_RETIREMENT_STATUSES:
+        warnings.append(f'ineligible_native_status:{native_status}')
+        base = ProbabilityBreakdown(0.0, {}, (), False, policy.version, tuple(warnings))
+        final_p = 0.0
+        intent = 'AVAILABLE'
     elif features_enabled:
         view = ctx.feature_view
         if view is not None and view.get('status') == 'error':
@@ -553,5 +599,22 @@ def evaluate_annual(ctx, policy, *, features_enabled=False, checkpoint='OPEN', p
         decision_id=did, universe_id=ctx.universe_id, person_key=ctx.person_key, earned_season=ctx.earned_season,
         checkpoint=checkpoint, draw=draw, draw_hex=dhex, seed_algorithm=SEED_ALGORITHM,
         seed_version=policy.seed_version, base=to_dict(base), modifiers=to_dict(modifiers), final_p=final_p,
-        intent=intent, input_hash=_context_hash(ctx, policy, features_enabled, checkpoint),
+        intent=intent, input_hash=_context_hash(ctx, policy, features_enabled, checkpoint, native_status=native_status),
         policy_version=policy.version, features_enabled=bool(features_enabled), warnings=tuple(warnings))
+
+
+def evaluate_annual(ctx, policy, *, features_enabled=False, checkpoint='OPEN', production=False):
+    """One checkpoint review. The draw is the person's annual draw (same at every checkpoint); new evidence moves the
+    threshold, never the draw. intent: RETIRE_INTENT when draw < final_p, AVAILABLE otherwise, BLOCKED_DATA when an
+    essential input is missing or (effects enabled) the profile view is an error."""
+    return _evaluate_decision(ctx, policy, features_enabled=features_enabled, checkpoint=checkpoint,
+                              production=production)
+
+
+def evaluate_active_retirement(ctx, policy, *, features_enabled=False, checkpoint='OPEN', production=False,
+                               native_status=None):
+    """Evaluate a native-active player (`FreeAgent`, `Signed`, `PracticeSquad`, `Expiring`) for `RETIRE_ACTIVE`
+    using the deterministic annual draw. Below `min_review_age` (and for ineligible statuses such as `Draft` when
+    `native_status` is provided), returns `eligible=False`, `final_p=0.0`, `intent='AVAILABLE'`."""
+    return _evaluate_decision(ctx, policy, features_enabled=features_enabled, checkpoint=checkpoint,
+                              production=production, native_status=native_status)
