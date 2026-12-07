@@ -447,7 +447,7 @@ def test_live_features_retirement_real_pg():
     from engines import retirement_policy as rp
 
     dsn = os.environ['PERSONALITY_FEATURES_TEST_DSN']
-    assert pf.database_name(dsn) not in ('madden', 'madden_2036', 'postgres')
+    assert (pf.database_name(dsn) or '').startswith('mu_scratch_')
     with psycopg.connect(dsn) as conn:
         cur = conn.cursor()
         row = cur.execute('SELECT madden_league_id FROM league_state WHERE id = 1').fetchone()

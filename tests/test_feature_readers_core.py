@@ -373,6 +373,10 @@ def test_relationships_shadow_without_a_numeric_policy_is_explicitly_not_measure
     db = FakeDB(relationship_events=trust_events())          # no reviewed trust config in the switchboard
     section = fr.read(FakeCursor(db), 'relationships', ctx(mode='shadow'))
     assert section['status'] == 'REPORT_ONLY'
+    assert metric(section, 'trust_quantiles')['status'] == 'NOT_MEASURED'
+    assert metric(section, 'capped_share')['status'] == 'NOT_MEASURED'
+    assert any('not measured:' in reason for reason in section['reasons'])
+    assert metric(section, 'events')['value'] == 7
 
 
 def test_relationships_legacy_placeholder_gives_explicit_upgrade_reason():
@@ -381,10 +385,8 @@ def test_relationships_legacy_placeholder_gives_explicit_upgrade_reason():
     section = fr.read(FakeCursor(db), 'relationships', ctx(mode='shadow'))
     assert section['status'] == 'REPORT_ONLY'
     assert metric(section, 'trust_quantiles')['status'] == 'NOT_MEASURED'
-    assert any("legacy {'enabled': True} placeholder" in r for r in section['reasons'])
-    assert metric(section, 'trust_quantiles')['status'] == 'NOT_MEASURED'
     assert metric(section, 'capped_share')['status'] == 'NOT_MEASURED'
-    assert any('not measured:' in reason for reason in section['reasons'])
+    assert any("legacy {'enabled': True} placeholder" in r for r in section['reasons'])
     assert metric(section, 'events')['value'] == 7
 
 

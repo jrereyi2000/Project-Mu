@@ -320,7 +320,7 @@ def test_trade_request_contexts_real_pg():
     from pipeline.league_office_personality import LiveFeatures
 
     dsn = os.environ['PERSONALITY_FEATURES_TEST_DSN']
-    assert pf.database_name(dsn) not in ('madden', 'madden_2036', 'postgres')
+    assert (pf.database_name(dsn) or '').startswith('mu_scratch_')
     with psycopg.connect(dsn) as conn:
         cur = conn.cursor()
         row = cur.execute('SELECT madden_league_id FROM league_state WHERE id = 1').fetchone()

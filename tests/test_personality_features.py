@@ -539,7 +539,7 @@ def test_migration_is_transactional_checked_and_seeds_nothing():
 def test_scratch_migration_twice_and_incompatible_table_refused():
     import psycopg
     dsn = os.environ['PERSONALITY_FEATURES_TEST_DSN']
-    assert pf.database_name(dsn) not in ('madden', 'madden_2036', 'postgres')
+    assert (pf.database_name(dsn) or '').startswith('mu_scratch_')
     with psycopg.connect(dsn, autocommit=True) as conn:
         cur = conn.cursor()
         cur.execute('CREATE SCHEMA IF NOT EXISTS pf_test')
@@ -777,11 +777,49 @@ def test_specific_policy_guards_for_dev_trade_and_retirement():
     assert act_ret['config']['policy']['review_only'] is False
 
 
+@pytest.mark.parametrize('feature', [
+    'contracts_ambition', 'contracts_relationships',
+    'relationships', 'development_learning', 'trade_requests', 'retirement',
+])
+def test_explicit_config_shadow_over_placeholder_resets_shadow_since_and_preserves_numeric_reshadow(feature):
+    """N1 (M-3870): set shadow with an explicit numeric config over a stored placeholder resets shadow_since
+    so an immediate set active still fails D3; numeric -> numeric re-shadow keeps shadow_since."""
+    cur = FakeCursor()
+    cur.modes[(LEAGUE, feature)] = {
+        'mode': 'shadow', 'version': 'v1', 'config': {'enabled': True},
+        'review_ref': 'r', 'ss': 2026, 'st': 1, 'set_by': 'legacy',
+    }
+    activate_all_before(cur, feature, now={'season': 2027, 'tick': 5})
+    rec = pf.set_mode(cur, LEAGUE, feature, 'shadow', version='v1',
+                      config=pf.DEFAULT_CONFIGS[feature], review_ref='r',
+                      now={'season': 2027, 'tick': 5})
+    assert rec['shadow_since'] == {'season': 2027, 'tick': 5}
+    assert rec['config'] == pf.DEFAULT_CONFIGS[feature]
+    with pytest.raises(pf.FeatureRefused, match='D3'):
+        pf.set_mode(cur, LEAGUE, feature, 'active', version='v1', config=None,
+                    review_ref='r', now={'season': 2027, 'tick': 5})
+
+    # Scenario G: numeric -> numeric re-shadow preserves shadow_since
+    rec2 = pf.set_mode(cur, LEAGUE, feature, 'shadow', version='v1',
+                       config=pf.DEFAULT_CONFIGS[feature], review_ref='r',
+                       now={'season': 2027, 'tick': 9})
+    assert rec2['shadow_since'] == {'season': 2027, 'tick': 5}
+
+
+def test_real_pg_dsn_guard_requires_mu_scratch_prefix(monkeypatch):
+    for bad_dsn in ('postgresql://u@localhost/madden_tune_protorunb',
+                    'postgresql://u@localhost/madden_test',
+                    'postgresql://u@localhost/madden_2036'):
+        monkeypatch.setenv('PERSONALITY_FEATURES_TEST_DSN', bad_dsn)
+        with pytest.raises(AssertionError):
+            test_set_mode_legacy_placeholder_real_pg()
+
+
 @pytest.mark.skipif(not os.environ.get('PERSONALITY_FEATURES_TEST_DSN'), reason='opt-in scratch database')
 def test_set_mode_legacy_placeholder_real_pg():
     import psycopg
     dsn = os.environ['PERSONALITY_FEATURES_TEST_DSN']
-    assert pf.database_name(dsn) not in ('madden', 'madden_2036', 'postgres')
+    assert (pf.database_name(dsn) or '').startswith('mu_scratch_')
     with psycopg.connect(dsn) as conn:
         cur = conn.cursor()
         if not pf.tables_ready(cur):
@@ -790,7 +828,20 @@ def test_set_mode_legacy_placeholder_real_pg():
         if not row or row[0] is None:
             pytest.skip('scratch DB has no league_state.madden_league_id')
         lid = int(row[0])
-        for feature in ('contracts_ambition', 'relationships', 'development_learning', 'trade_requests', 'retirement'):
+        real_default_features = (
+            'contracts_ambition', 'contracts_relationships',
+            'relationships', 'development_learning', 'trade_requests', 'retirement',
+        )
+        for feature in real_default_features:
+            for earlier in pf.FEATURES[:pf.FEATURES.index(feature)]:
+                cur.execute(
+                    "INSERT INTO personality_feature_modes (league_id, feature, mode, version, config, review_ref, "
+                    "shadow_since_season, shadow_since_tick, set_by) VALUES (%s, %s, 'active', 'pg-v1', %s, 'r', 2026, 1, 'test') "
+                    "ON CONFLICT (league_id, feature) DO UPDATE SET mode = EXCLUDED.mode, version = EXCLUDED.version, "
+                    "config = EXCLUDED.config, shadow_since_season = EXCLUDED.shadow_since_season, "
+                    "shadow_since_tick = EXCLUDED.shadow_since_tick",
+                    (lid, earlier, pf._jsonb(pf.DEFAULT_CONFIGS.get(earlier, {'enabled': True}))),
+                )
             cur.execute(
                 "INSERT INTO personality_feature_modes (league_id, feature, mode, version, config, review_ref, "
                 "shadow_since_season, shadow_since_tick, set_by) VALUES (%s, %s, 'shadow', 'pg-v1', %s, 'r', 2026, 3, 'test') "
@@ -803,7 +854,25 @@ def test_set_mode_legacy_placeholder_real_pg():
             with pytest.raises(pf.FeatureRefused, match='legacy'):
                 pf.set_mode(cur, lid, feature, 'active', version='pg-v1', config=None,
                             review_ref='r', now={'season': 2027, 'tick': 1}, force_reason='test')
-            # set shadow upgrades the placeholder and resets shadow_since to now (2027, 1)
+            # N1: explicit numeric config over stored placeholder also resets shadow_since and blocks same-season active (D3)
+            exp_rec = pf.set_mode(cur, lid, feature, 'shadow', version='pg-v1',
+                                  config=pf.DEFAULT_CONFIGS[feature], review_ref='r',
+                                  now={'season': 2027, 'tick': 5})
+            assert exp_rec['shadow_since'] == {'season': 2027, 'tick': 5}
+            with pytest.raises(pf.FeatureRefused, match='D3'):
+                pf.set_mode(cur, lid, feature, 'active', version='pg-v1', config=None,
+                            review_ref='r', now={'season': 2027, 'tick': 5})
+            # Re-shadowing an already numeric row keeps shadow_since (scenario G)
+            keep_rec = pf.set_mode(cur, lid, feature, 'shadow', version='pg-v1',
+                                   config=pf.DEFAULT_CONFIGS[feature], review_ref='r',
+                                   now={'season': 2027, 'tick': 9})
+            assert keep_rec['shadow_since'] == {'season': 2027, 'tick': 5}
+            # Restore placeholder and check config=None upgrade resets shadow_since to now (2027, 1)
+            cur.execute(
+                "UPDATE personality_feature_modes SET config = %s, shadow_since_season = 2026, "
+                "shadow_since_tick = 3 WHERE league_id = %s AND feature = %s",
+                (pf._jsonb({'enabled': True}), lid, feature),
+            )
             rec = pf.set_mode(cur, lid, feature, 'shadow', version='pg-v1', config=None,
                               review_ref='r', now={'season': 2027, 'tick': 1})
             assert rec['config'] == pf.DEFAULT_CONFIGS[feature]
@@ -816,7 +885,7 @@ def test_active_via_numeric_shadow_and_clearance_real_pg(tmp_path):
     """L3/Q1 real-PG: full D2/D3 activation requires numeric shadow or non-placeholder clearance."""
     import psycopg
     dsn = os.environ['PERSONALITY_FEATURES_TEST_DSN']
-    assert pf.database_name(dsn) not in ('madden', 'madden_2036', 'postgres')
+    assert (pf.database_name(dsn) or '').startswith('mu_scratch_')
     report_file = tmp_path / 'shadow_report.md'
     report_file.write_text('# shadow ok\n', encoding='utf-8')
     with psycopg.connect(dsn) as conn:

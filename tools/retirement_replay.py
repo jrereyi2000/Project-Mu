@@ -1,7 +1,8 @@
 """Replay Madden retirees through LiveFeatures.retirement and verify the P3-05 keep-only distortion cap.
 
-  python3 -m tools.retirement_replay --dsn <dsn> [--season 2026] [--max-keep-share 0.10]
-                                     [--max-mean-shift 1.0] [--json verify_output/retirement_replay.json]
+  python3 -m tools.retirement_replay --dsn <dsn> [--season 2026] [--targets PATH]
+                                     [--max-keep-share 0.10] [--max-mean-shift 1.0]
+                                     [--json verify_output/retirement_replay.json]
 
 Read-only: connects, replays the season's recorded `feature='retirement'` receipts from `league_office_runs`
 through `pipeline.league_office_personality.LiveFeatures.retirement`, compares the baseline vs post-keep
@@ -38,7 +39,13 @@ _MADDEN_GROUP_ALIASES = {
 
 
 def load_targets(path=DEFAULT_TARGETS):
-    doc = json.loads(Path(path).read_text(encoding='utf-8'))
+    target_path = Path(path)
+    if not target_path.exists():
+        raise FileNotFoundError(
+            f'targets file not found: {target_path} '
+            f'(pass --targets or generate with python3 -m engines.tuning.decision_targets)'
+        )
+    doc = json.loads(target_path.read_text(encoding='utf-8'))
     pos_map = dict(_MADDEN_GROUP_ALIASES)
     for grp, codes in (doc.get('meta') or {}).get('positions', {}).items():
         for code in codes:

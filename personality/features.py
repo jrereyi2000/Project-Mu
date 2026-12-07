@@ -659,9 +659,10 @@ def set_mode(cur, league_id, feature, mode, *, version, config=None, review_ref=
              set_by=None):
     """Change one feature's mode under D2/D3 (module docstring). Returns the change receipt. config None keeps the
     current config (or, going active on a clearance, the clearance's config), replacing a stored legacy
-    `{'enabled': True}` placeholder with `DEFAULT_CONFIGS[feature]` when going to `shadow` (resetting
-    `shadow_since` so D3 requires a full simulated season on the numeric config), while `active` refuses a
-    stored or cleared legacy placeholder (`off` preserves it). set_by is resolved by _actor."""
+    `{'enabled': True}` placeholder with `DEFAULT_CONFIGS[feature]` when going to `shadow`; going to `shadow`
+    over a stored legacy placeholder resets `shadow_since` whether `config` is None or explicit numeric so D3
+    requires a full simulated season on the numeric config, while `active` refuses a stored or cleared legacy
+    placeholder (`off` preserves it). set_by is resolved by _actor."""
     _feature(feature), _mode(mode)
     _text(version, 'version')
     set_by = _actor(set_by, 'set_by', mode=mode)
@@ -675,7 +676,12 @@ def set_mode(cur, league_id, feature, mode, *, version, config=None, review_ref=
     if why:
         raise FeatureRefused(why)
     current = rows.get(feature) or _off(feature)
-    upgraded_placeholder = False
+    upgraded_placeholder = (
+        mode == 'shadow'
+        and _has_real_default(feature)
+        and current['version'] == version
+        and is_legacy_placeholder(current['config'])
+    )
     if config is None:
         cfg = deepcopy(current['config']) if current['version'] == version else {}
         default_cfg = DEFAULT_CONFIGS.get(feature) or {}
@@ -690,7 +696,6 @@ def set_mode(cur, league_id, feature, mode, *, version, config=None, review_ref=
                         f're-shadow with a real config before activating')
             elif mode == 'shadow':
                 cfg = {}
-                upgraded_placeholder = True
         if mode == 'active' and not cfg:
             cl = _clearance(cur, league, feature, version)
             cfg = deepcopy(cl['config']) if cl else {}

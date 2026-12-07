@@ -2,10 +2,13 @@
 from dataclasses import replace
 import hashlib
 import json
+from pathlib import Path
 
 import pytest
 
 from engines import retirement_policy as rp
+
+RETIREMENT_TARGETS_FIXTURE = Path(__file__).resolve().parent / 'fixtures' / 'retirement_decision_targets.json'
 
 POL = rp.synthetic_policy()
 
@@ -220,11 +223,17 @@ def test_calibrated_policy_is_production_smooth_and_supports_pc_positions():
     assert p30['HB'] > p30['WR'] > p30['LT'] > p30['QB'] > p30['K']
 
 
-def test_retirement_replay_targets_and_distortion_cap_helper():
+def test_retirement_replay_targets_and_distortion_cap_helper(tmp_path):
     from tools import retirement_replay as rr
-    pos_map, drafted = rr.load_targets()
+    pos_map, drafted = rr.load_targets(RETIREMENT_TARGETS_FIXTURE)
     assert pos_map['HB'] == 'RB' and pos_map['REDG'] == 'DL' and pos_map['MIKE'] == 'LB'
     assert 'QB' in drafted and drafted['QB']['median'] > 0
+    if rr.DEFAULT_TARGETS.exists():
+        live_pos_map, live_drafted = rr.load_targets()
+        assert live_pos_map == pos_map
+        assert live_drafted == drafted
+    with pytest.raises(FileNotFoundError, match='--targets'):
+        rr.load_targets(tmp_path / 'missing_decision_targets.json')
     assert rr._parse_baseline({'baseline': [False, 'retired: age 36, OVR 78']}) == (False, 36, 78)
 
 
@@ -238,10 +247,13 @@ def test_retirement_replay_distortion_cap_real_pg():
     from tools import retirement_replay as rr
 
     dsn = os.environ['PERSONALITY_FEATURES_TEST_DSN']
-    assert pf.database_name(dsn) not in ('madden', 'madden_2036', 'postgres')
+    assert (pf.database_name(dsn) or '').startswith('mu_scratch_')
+    targets = rr.DEFAULT_TARGETS if rr.DEFAULT_TARGETS.exists() else RETIREMENT_TARGETS_FIXTURE
     with psycopg.connect(dsn) as conn:
         cur = conn.cursor()
-        report = rr.replay_retirement(cur, season=2026, mode='shadow', max_keep_share=0.10, max_mean_shift=1.0)
+        report = rr.replay_retirement(
+            cur, season=2026, mode='shadow', targets_path=targets, max_keep_share=0.10, max_mean_shift=1.0
+        )
         assert report['total_receipts'] == 55
         assert report['evaluated'] == 50 and report['blocked'] == 5
         assert report['policy_version'] == report['switchboard_version']
