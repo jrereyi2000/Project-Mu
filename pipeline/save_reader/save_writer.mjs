@@ -12,6 +12,7 @@
 //              {"action": "create", "key": "coach-311", "team_index": 7, "position": "HeadCoach",
 //               "profile": {...}, "visuals_template": 9010, "contract": {...}}],
 //    "release": [12345, ...],
+//    "retire": [12346, ...],
 //    "sign":  [{"pgid": 123, "team_index": 3, "list": "Roster", "contract": {"Length": 3, "SalaryYear0": 105, ...}}],
 //    "trade": [{"from_team_index": 3, "to_team_index": 12, "pgids": [123], "picks": [{"tableId": 4540, "row": 17}],
 //               "lists": [{"pgid": 456, "list": "Roster", "contract": {...}}]}],
@@ -31,6 +32,8 @@
 //   plans and applies BEFORE the player moves; its report lists each new PresentationId for Mu to store.
 // * "release" sends rostered players to free agency (release.mjs: status, team, contract, team lists and depth charts,
 //   the free-agent list, roster counts).
+// * "retire" retires active players (retire.mjs: supports FreeAgent, Signed, PracticeSquad, Expiring; cleans up team
+//   lists, depth charts, roster counts, and League.FreeAgents, sets ContractStatus Retired, TeamIndex 32, Contract null).
 // * "sign" signs free agents and draft prospects to a Roster (reusing an unreferenced PlayerContract row, e.g. one a
 //   release in the same write leaves, else filling an empty one: sign.mjs) or a PracticeSquad (sign.mjs). A sign item
 //   with "switch": true declares a mid-season team switch: its pgid is also in "release", and the signing must be to a
@@ -55,13 +58,13 @@
 //   "staff" block, and refuses while Madden27.exe runs unless --confirm-franchise-closed (or
 //   LEAGUE_OFFICE_FRANCHISE_CLOSED=1), the league office's own franchise-closed guard. It writes the save only: the
 //   in-game switch also lives in the profile (PROFILE-MADDEN), which this block does not touch (M-1905).
-// A player may appear in only one of release / sign / trade / lists, and a signed, traded or list-changed player's
+// A player may appear in only one of release / retire / sign / trade / lists, and a retired, signed, traded or list-changed player's
 // "players" edit may not set a field the move sets (TeamIndex, ContractStatus, ...). One exception is a declared
 // switch: the same pgid in "release" and in a "sign" item with "switch": true, to a different team than the player's
 // current one. The release writes the old deal (its contract row is left unreferenced, the dead cap Madden charges)
 // and the sign writes the new contract to a different team; without the flag the same pgid in both moves is refused,
 // as is a switch sign to the player's current team, a flagged sign with no release, and every other overlap. Moves
-// apply in the order staff, release, sign, trade, lists, depthCharts, each against the lists as the earlier ones left
+// apply in the order staff, release, retire, sign, trade, lists, depthCharts, each against the lists as the earlier ones left
 // them, so a staff release can free the Coach seat a create fills, a release can free the contract row a signing
 // takes, and a depth chart can list a player signed, traded or list-changed in the same write.
 //
@@ -81,6 +84,7 @@ import { deletedRecord, encodeRef, fieldMeta, fieldValueError, livePlayerRecord,
 import { contractRecordOf, planContractEdits } from './contract_edits.mjs';
 import { applyRecordEdits, planRecordEdits, verifyRecordEdits } from './record_edits.mjs';
 import { applyRelease, planRelease, releaseSummary, verifyRelease } from './release.mjs';
+import { applyRetire, planRetire, retireSummary, verifyRetire } from './retire.mjs';
 import { applyStaff, applyUserTeam, planStaff, planUserTeam, staffSummary, userTeamSummary, verifyStaff,
   verifyUserTeam } from './staff.mjs';
 import { ACTIVE_ROSTER_CEILING, applySign, countErrors, moveTables, planSign, readList, refreshPlan, signSummary, verifySign } from './sign.mjs';
@@ -96,9 +100,13 @@ const MOVE_FIELDS = {
   sign: ['TeamIndex', 'ContractStatus', 'Contract', 'Mindset', 'WeeksWithTeam'],
   trade: ['TeamIndex', 'ContractStatus', 'Contract', 'PrevTeamIndex', 'WeeksWithTeam', 'PLYR_ISCAPTAIN', 'TradeStatus'],
   list: ['TeamIndex', 'ContractStatus', 'Contract', 'Mindset', 'WeeksWithTeam'],
+  retire: [
+    'TeamIndex', 'ContractStatus', 'Contract', 'PrevTeamIndex',
+    'PLYR_ISCAPTAIN', 'IsInjuredReserve', 'TradeStatus', 'WeeksWithTeam',
+  ],
 };
 
-// Errors for a pgid named by more than one of release / sign / trade / lists, or by a move and a "players" edit that
+// Errors for a pgid named by more than one of release / retire / sign / trade / lists, or by a move and a "players" edit that
 // sets a field the move sets (release.mjs itself refuses any "players" edit of a released player). One exception: a
 // release plus a sign of the same player to a DIFFERENT team, when the sign item sets "switch": true. `currentTeams`
 // maps pgid -> the player's TeamIndex in the save, so a switch back to the same team (a promotion, not a switch) is
@@ -110,6 +118,11 @@ export function moveConflicts(edits, currentTeams = new Map()) {
   const release = edits.release ?? [];
   const signs = edits.sign ?? [];
   for (const pgid of release) note(pgid, 'release');
+  if (edits.retire !== undefined && edits.retire !== null && !Array.isArray(edits.retire)) {
+    errors.push('retire: must be an array of pgids');
+  } else {
+    for (const pgid of edits.retire ?? []) note(pgid, 'retire');
+  }
   for (const s of signs) note(s?.pgid, 'sign');
   for (const t of edits.trade ?? []) {
     for (const pgid of t?.pgids ?? []) note(pgid, 'trade');
@@ -147,6 +160,9 @@ export function moveConflicts(edits, currentTeams = new Map()) {
     for (const move of where.get(e.pgid) ?? []) {
       const clash = Object.keys(e.set ?? {}).filter(k => (MOVE_FIELDS[move] ?? []).includes(k));
       if (clash.length) errors.push(`pgid ${e.pgid}: a players edit sets ${clash.join(', ')}, which the ${move} move sets`);
+      if (move === 'retire' && e.contract && Object.keys(e.contract).length) {
+        errors.push(`pgid ${e.pgid}: a players contract edit conflicts with retire`);
+      }
     }
   }
   const traded = new Set((edits.trade ?? []).flatMap(t => t?.picks ?? []).map(p => `${p?.tableId}:${p?.row}`));
@@ -359,6 +375,9 @@ export async function writeSave(inputPath, edits, outPath, { overwriteOut = fals
     const release = edits.release?.length
       ? await planRelease(franchise, edits.release, { exclude: new Set(targets.map(t => t.pgid)) }) : null;
     errors.push(...(release?.errors ?? []));
+    const retire = edits.retire?.length
+      ? await planRetire(franchise, edits.retire, { activeRosterMax, skipCountCheck: true }) : null;
+    errors.push(...(retire?.errors ?? []));
     // A declared switch is one weekly move written as a release and then a signing of the same player. Plan and apply
     // the release first so the signing is planned against the free agent it really becomes (status, team, freed
     // contract row, free-agent list); the signing still applies after the other field edits, in release-then-sign
@@ -412,7 +431,7 @@ export async function writeSave(inputPath, edits, outPath, { overwriteOut = fals
         mergeTeamDelta(t, delta);
       }
     }
-    for (const p of [sign, trade, lists]) {
+    for (const p of [retire, sign, trade, lists]) {
       for (const t of p?.plan.teamEdits ?? []) mergeTeamDelta(t, t.delta);
     }
     errors.push(...countErrors(combinedTeamEdits, undefined, { activeRosterMax }));
@@ -420,6 +439,7 @@ export async function writeSave(inputPath, edits, outPath, { overwriteOut = fals
     const roster = { added: new Map(), removed: new Set() };
     const add = (team, row) => roster.added.set(team, new Set([...(roster.added.get(team) ?? []), row]));
     for (const r of release?.plan.releases ?? []) roster.removed.add(r.row);
+    for (const r of retire?.plan.retires ?? []) roster.removed.add(r.row);
     for (const s of sign?.plan.signs ?? []) if (s.list === 'Roster') add(s.teamIndex, s.row);
     for (const m of trade?.plan.moves ?? []) {
       roster.removed.add(m.row);
@@ -433,6 +453,8 @@ export async function writeSave(inputPath, edits, outPath, { overwriteOut = fals
     for (const t of redraft?.plan.teamEdits ?? []) if (t.record.TeamIndex < 32) touchedTeams.add(t.record.TeamIndex);
     for (const r of release?.plan.releases ?? []) if (r.teamIndex < 32) touchedTeams.add(r.teamIndex);
     for (const l of release?.plan.lists ?? []) if (l.removed && l.key === 'Roster' && l.teamIndex < 32) touchedTeams.add(l.teamIndex);
+    for (const r of retire?.plan.retires ?? []) if (r.teamIndex < 32) touchedTeams.add(r.teamIndex);
+    for (const l of retire?.plan.lists ?? []) if (l.removed && l.key === 'Roster' && l.teamIndex < 32) touchedTeams.add(l.teamIndex);
     for (const s of sign?.plan.signs ?? []) if (s.teamIndex < 32) touchedTeams.add(s.teamIndex);
     for (const m of trade?.plan.moves ?? []) {
       if (m.fromIndex < 32) touchedTeams.add(m.fromIndex);
@@ -483,8 +505,9 @@ export async function writeSave(inputPath, edits, outPath, { overwriteOut = fals
     // Re-pointing a save that already carries exactly these links is a no-op: the output is a byte-identical copy, not
     // a re-encoded save (the idempotency the userTeam block promises).
     const otherWork = (edits.players ?? []).length + (edits.records ?? []).length + (edits.staff ?? []).length
-      + (edits.release ?? []).length + (edits.sign ?? []).length + (edits.trade ?? []).length
-      + (edits.lists ?? []).length + (edits.depthCharts ?? []).length + (hasRedraft ? 1 : 0);
+      + (edits.release ?? []).length + (edits.retire ?? []).length + (edits.sign ?? []).length
+      + (edits.trade ?? []).length + (edits.lists ?? []).length + (edits.depthCharts ?? []).length
+      + (hasRedraft ? 1 : 0);
     if (userTeam && !otherWork && userTeam.plan.changes.length === 0) {
       copyFileSync(input, out);
       // A no-op hands the input back byte-identical, so it still has to pass the wiring check: the known-bad BUF27
@@ -497,7 +520,7 @@ export async function writeSave(inputPath, edits, outPath, { overwriteOut = fals
         }
       }
       return { out, players: 0, fields: 0, contracts: 0, records: 0, recordFields: 0, staff: null, release: null,
-        sign: null, trade: null, lists: null, depthCharts: null, switches: [],
+        retire: null, sign: null, trade: null, lists: null, depthCharts: null, switches: [],
         userTeam: { ...userTeamSummary(userTeam.plan), unchanged: true }, verified: true };
     }
     for (const t of targets) t.record[t.key] = t.value;
@@ -505,6 +528,7 @@ export async function writeSave(inputPath, edits, outPath, { overwriteOut = fals
     if (staff) await applyStaff(staff.plan);
     if (userTeam) applyUserTeam(userTeam.plan);
     if (release && !releasedEarly) applyRelease(release.plan);
+    if (retire) applyRetire(retire.plan);
     if (sign) applySign(sign.plan);
     if (trade) applyTrade(trade.plan);
     if (lists) applyListChanges(lists.plan);
@@ -520,7 +544,7 @@ export async function writeSave(inputPath, edits, outPath, { overwriteOut = fals
     }
     if (depth) applyDepthCharts(depth.plan);
     // Each move's read-back expects the lists and counts as the whole write left them.
-    for (const m of [release, sign, trade, lists, depth]) if (m) refreshPlan(m.plan);
+    for (const m of [release, retire, sign, trade, lists, depth]) if (m) refreshPlan(m.plan);
     // A switch player's release fields are overwritten by his signing: verifySign reads those back, so leave only the
     // fields the release alone wrote to verifyRelease.
     for (const s of sign?.plan.signs ?? []) {
@@ -566,6 +590,7 @@ export async function writeSave(inputPath, edits, outPath, { overwriteOut = fals
     if (staff) mismatches.push(...await verifyStaff(check, staff.plan));
     if (userTeam) mismatches.push(...await verifyUserTeam(check, userTeam.plan));
     if (release) mismatches.push(...await verifyRelease(check, release.plan));
+    if (retire) mismatches.push(...await verifyRetire(check, retire.plan));
     if (redraft) mismatches.push(...await verifyRedraft(check, redraft.plan));
     if (sign) mismatches.push(...await verifySign(check, sign.plan));
     if (trade) mismatches.push(...await verifyTrade(check, trade.plan));
@@ -603,7 +628,9 @@ export async function writeSave(inputPath, edits, outPath, { overwriteOut = fals
       records: new Set(records.targets.map(t => t.where)).size, recordFields: records.targets.length,
       staff: staff ? staffSummary(staff.plan) : null,
       redraft: redraft ? redraftSummary(redraft.plan) : null,
-      release: release ? releaseSummary(release.plan) : null, sign: sign ? signSummary(sign.plan) : null,
+      release: release ? releaseSummary(release.plan) : null,
+      retire: retire ? retireSummary(retire.plan) : null,
+      sign: sign ? signSummary(sign.plan) : null,
       trade: trade ? tradeSummary(trade.plan) : null, lists: lists ? listChangeSummary(lists.plan) : null,
       depthCharts: depth ? depthChartSummary(depth.plan) : null,
       userTeam: userTeam ? userTeamSummary(userTeam.plan) : null,
@@ -639,6 +666,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1
     if (report.staff) console.error(`staff: ${report.staff.released} released, ${report.staff.assigned} assigned, `
       + `${report.staff.created} created ${JSON.stringify(report.staff)}`);
     if (report.release) console.error(`released to free agency: ${JSON.stringify(report.release)}`);
+    if (report.retire) console.error(`retired: ${JSON.stringify(report.retire)}`);
     if (report.sign) console.error(`signed: ${report.sign.signed} (${report.sign.roster} roster, ${report.sign.practice_squad} practice squad) ${JSON.stringify(report.sign)}`);
     if (report.switches.length) console.error(`switched teams: ${report.switches.length} ${JSON.stringify(report.switches)}`);
     if (report.trade) console.error(`traded: ${report.trade.players} players, ${report.trade.picks} picks ${JSON.stringify(report.trade)}`);
