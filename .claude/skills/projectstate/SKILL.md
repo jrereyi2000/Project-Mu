@@ -83,8 +83,11 @@ say which message it sits in.
 
 ### F. Close-out checklist
 ```bash
-grep -c '| ☑ ' docs/CLOSE_OUT_CHECKLIST.md; grep -c '| ◐ ' docs/CLOSE_OUT_CHECKLIST.md; grep -c '| ☐ ' docs/CLOSE_OUT_CHECKLIST.md
-grep -n '| ☐ ' docs/CLOSE_OUT_CHECKLIST.md | head -20
+# Count detail rows only (skip §0.1 summary rows before line 80 and "| ☐ | ID |" table headers)
+sed -n '80,$p' docs/CLOSE_OUT_CHECKLIST.md | grep -c '^| ☑ '
+sed -n '80,$p' docs/CLOSE_OUT_CHECKLIST.md | grep -c '^| ◐ '
+sed -n '80,$p' docs/CLOSE_OUT_CHECKLIST.md | grep -v '^| ☐ | ID |' | grep -c '^| ☐ '
+sed -n '80,$p' docs/CLOSE_OUT_CHECKLIST.md | grep -v '^| ☐ | ID |' | grep -n '^| ☐ ' | head -20
 ```
 Report the counts and the open rows that (i) a builder could start, (ii) are waiting on a PC run, or (iii) are waiting
 on JR. Do not move a status letter.
