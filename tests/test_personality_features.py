@@ -439,6 +439,26 @@ def test_activate_cleared_follows_the_order_and_stops_at_the_first_gap(tmp_path)
     assert out[4] == {'feature': 'focus_refresh', 'status': 'stopped', 'reason': 'no clearance imported'}
 
 
+def test_activate_cleared_activates_cleared_profiles_even_when_batch_applied(tmp_path):
+    real = FakeCursor()
+    real.batch = True
+    path = report(tmp_path)
+    for feature in ('producers', 'relationships', 'profiles', 'evolution'):
+        tune = FakeCursor()
+        shadow(tune, feature, season=2025)
+        pf.import_clearance(real, LEAGUE, pf.export_clearance(tune, LEAGUE, feature, source_label='T', now=NOW,
+                                                              report_path=path))
+    out = pf.activate_cleared(real, LEAGUE, now={'season': 2026, 'tick': 1}, review_ref='go')
+    assert [(o['feature'], o['status']) for o in out[:4]] == [
+        ('producers', 'activated'),
+        ('relationships', 'activated'),
+        ('profiles', 'activated'),
+        ('evolution', 'activated'),
+    ]
+    assert pf.mode(real, LEAGUE, 'profiles') == 'active'
+    assert pf.config(real, LEAGUE, 'profiles')['version'] == 'v1'
+
+
 # ----------------------------------------------------------------------------------------------- CLI ---
 class FakeConn:
     def __init__(self, cur):

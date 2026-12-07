@@ -917,11 +917,14 @@ def activate_cleared(cur, league_id, *, now, review_ref, set_by=None):
     out = []
     for feature in FEATURES:
         rows = _read_rows(cur, league)
-        if _is_active(cur, league, rows, feature):
+        if (rows.get(feature) or {}).get('mode') == 'active':
             out.append({'feature': feature, 'status': 'already_active'})
             continue
         cl = _clearance(cur, league, feature)
         if cl is None:
+            if _is_active(cur, league, rows, feature):
+                out.append({'feature': feature, 'status': 'already_active'})
+                continue
             out.append({'feature': feature, 'status': 'stopped', 'reason': 'no clearance imported'})
             break
         try:
