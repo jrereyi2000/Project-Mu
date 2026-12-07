@@ -423,3 +423,88 @@ def test_migration_and_writer_on_real_postgres():
         with pytest.raises(led.FrozenVersion):
             led.record(cur, "TALK_STALL", "0.62", "v2", set_by="builder-53", replace=True)
         conn.execute("DROP TABLE IF EXISTS tuning_ledger_freezes, tuning_ledger")
+
+
+# ---------------------------------------------------------------------------- clearances, populate, export ---
+
+def test_frozen_json_snapshot_is_valid_and_canonical():
+    frozen_path = os.path.join(ROOT, "data", "tuning", "frozen.json")
+    payload = json.loads(open(frozen_path, encoding="utf-8").read())
+    assert payload["schema"] == "mu-tuning-ledger-v1"
+    assert payload["freezes"] == []
+    constants = payload["constants"]
+    assert payload["constant_count"] == len(constants) == 338
+    seen = set()
+    for row in constants:
+        name = row["constant_name"]
+        decl = led.declaration(name)
+        assert row["value_type"] == decl.value_type
+        assert row["value"] == led.canonical_value(name, row["value"])
+        assert row["version"]
+        assert row["report_path"]
+        assert row["run_label"]
+        assert row["set_by"]
+        pair = (name, row["version"])
+        assert pair not in seen, f"duplicate pair {pair}"
+        seen.add(pair)
+    by_name = {r["constant_name"]: r for r in constants}
+    assert by_name["TALK_STALL"]["value"] == "0.6" and by_name["TALK_STALL"]["version"] == "v3"
+    assert by_name["supersim_pass_play.short_pass_yardage"]["value"] == "4.5"
+    assert by_name["retirement.active_guards.signed_ovr_min"]["value"] == "75"
+    assert by_name["free_agency.facility_refusal_band"]["value"] == "F"
+    assert by_name["transactions.roster_limit"]["value"] == "65"
+
+
+def test_clearance_entries_verifies_report_sha256_and_flattens(tmp_path):
+    report = tmp_path / "features_2026.md"
+    report.write_text("# Feature report\n", encoding="utf-8")
+    digest = hashlib.sha256(report.read_bytes()).hexdigest()
+    cdir = tmp_path / "clearances"
+    cdir.mkdir()
+    doc = {
+        "schema": "personality-feature-clearance-v1",
+        "feature": "development_opportunity",
+        "version": "protorunc-1",
+        "shadow_from": {"season": 2026, "tick": 1},
+        "shadow_to": {"season": 2027, "tick": 1},
+        "report_path": str(report),
+        "report_sha256": digest,
+        "source_db": "madden_tune_protorunc",
+        "source_label": "CAREER-TUNE-PROTORUNC",
+        "source_league_id": 1287775425,
+        "config": {
+            "close_score_window": 5.0,
+            "max_depth_score_shift": 2.0,
+            "max_scheme_score_shift": 2.0,
+            "weights": {"youth_developer": 0.5, "team_vision": 0.3, "scheme_tendency": 0.2},
+        },
+    }
+    (cdir / "development_opportunity.json").write_text(json.dumps(doc), encoding="utf-8")
+    entries = led.clearance_entries(cdir)
+    assert len(entries) == 6
+    assert {e["constant_name"]: e["value"] for e in entries}["development_opportunity.close_score_window"] == "5"
+
+    doc["report_sha256"] = "0" * 64
+    (cdir / "development_opportunity.json").write_text(json.dumps(doc), encoding="utf-8")
+    with pytest.raises(led.LedgerError, match="report_sha256"):
+        led.clearance_entries(cdir)
+
+
+def test_cli_populate_and_export_roundtrip_from_frozen_json(monkeypatch, capsys, tmp_path):
+    cli, connect, cur = _cli(monkeypatch)
+    frozen_path = os.path.join(ROOT, "data", "tuning", "frozen.json")
+    assert cli.main(["populate", "--from-json", frozen_path, "--dsn", "x"], connect=connect) == 0
+    assert "populated 338 constant rows" in capsys.readouterr().out
+
+    out_json = tmp_path / "exported.json"
+    assert cli.main(["export", "--dsn", "x", "--out", str(out_json)], connect=connect) == 0
+    assert "exported 338 constants" in capsys.readouterr().out
+    assert json.loads(out_json.read_text(encoding="utf-8")) == json.loads(open(frozen_path, encoding="utf-8").read())
+    assert len(led.show(cur)) == 338
+
+
+def test_cli_populate_refuses_non_scratch_database(monkeypatch, capsys):
+    cli, connect, _cur = _cli(monkeypatch, name="madden_mu2026")
+    frozen_path = os.path.join(ROOT, "data", "tuning", "frozen.json")
+    assert cli.main(["populate", "--from-json", frozen_path, "--dsn", "x"], connect=connect) == 2
+    assert "mu_scratch_" in capsys.readouterr().err

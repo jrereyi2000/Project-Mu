@@ -28,10 +28,13 @@ else `MU_SET_BY`, else `MU_AGENT_MODEL`, and there is no literal 'JR' fallback (
 
 Rollback: `DROP TABLE tuning_ledger_freezes, tuning_ledger`.
 """
+import hashlib
+import json
 import math
 import os
 import re
 from dataclasses import dataclass
+from pathlib import Path
 
 TABLE = "tuning_ledger"
 FREEZES = "tuning_ledger_freezes"
@@ -115,13 +118,178 @@ def declaration(name):
     return decl
 
 
-# The frozen constants P6-03 records. P3-08's receipt set TALK_STALL (docs/reference/TUNING_LEDGER.md); a constant
-# is declared here when its own versioned entry is written, not before.
-DECLARED.update({
-    "TALK_STALL": _declaration(
-        "TALK_STALL", "float", unit="share",
-        description="share of CPU-to-CPU trade talks that break down (engines/gm_trade_engine.py, planner only)"),
-})
+# The frozen constants P6-03 records. P3-08's receipt set TALK_STALL (docs/reference/TUNING_LEDGER.md); P6-03
+# registers P4-06/P4-07 supersim, PROTORUNC's 20 clearances, RETIRE_ACTIVE guards, P5-12 FA sensitivities,
+# trade-pacing limits, P7-01 roster limits, and P1-09/P1-10/P8-10 media/inbox budgets.
+_BOOL_FEATURES = (
+    "producers", "profiles", "evolution", "focus_refresh", "coach_loop", "player_loop",
+    "owner_patience", "owner_hiring", "coaching_tree_hiring", "owner_spending",
+    "owner_meddling", "scout_directors", "media_voters",
+)
+_RELATIONSHIP_DELTAS = (
+    "interaction.mixed.meaningful", "interaction.mixed.routine",
+    "interaction.negative.meaningful", "interaction.negative.routine",
+    "interaction.positive.meaningful", "interaction.positive.routine",
+    "promise.broken", "promise.kept",
+    "treatment.consultation.mixed", "treatment.consultation.negative", "treatment.consultation.positive",
+    "treatment.dismissal.mixed", "treatment.dismissal.negative", "treatment.dismissal.positive",
+    "treatment.disrespect.mixed", "treatment.disrespect.negative", "treatment.disrespect.positive",
+    "treatment.recognition.mixed", "treatment.recognition.negative", "treatment.recognition.positive",
+    "treatment.support.mixed", "treatment.support.negative", "treatment.support.positive",
+)
+_REACTION_SEVERITIES = ("eager", "encouraged", "frustrated", "mixed", "neutral", "uncertain")
+_ATTACHMENT_TIERS = ("weak", "established", "strong")
+_CONTRACT_TIERS = ("none", "weak", "established", "strong")
+_DEV_LEARNING_WEIGHTS = ("drive", "film", "technical_preparation", "coasting", "teaching", "qb_teaching", "mentor")
+_DEV_OPP_WEIGHTS = ("youth_developer", "team_vision", "scheme_tendency")
+_RETIRE_GROUPS = ("QB", "RB", "WR", "TE", "OL", "DL", "LB", "DB", "SPEC")
+_RETIRE_ATTACH_TIERS = ("EARNED", "DEEP", "NONE", "WEAK", "ESTABLISHED", "STRONG")
+_RETIRE_POLICY_KNOTS = {
+    "QB": (24, 29, 34, 38, 42), "RB": (23, 27, 30, 33, 37), "WR": (23, 27, 30, 33, 37),
+    "TE": (23, 29, 32, 35, 39), "OL": (23, 29, 32, 35, 39), "DL": (23, 29, 32, 35, 39),
+    "LB": (23, 28, 31, 34, 38), "DB": (23, 28, 31, 34, 38), "SPEC": (24, 30, 37, 40, 44),
+}
+_RETIRE_ACTIVE_KNOTS = {
+    "QB": (24, 28, 32, 36, 40), "RB": (24, 27, 30, 33, 36), "WR": (24, 27, 30, 33, 36),
+    "TE": (24, 28, 31, 34, 38), "OL": (24, 28, 31, 34, 38), "DL": (24, 28, 31, 34, 38),
+    "LB": (24, 27, 30, 33, 37), "DB": (24, 27, 30, 33, 37), "SPEC": (24, 29, 34, 39, 44),
+}
+_RETIRE_POSITIONS = (
+    "C", "CB", "DB", "DE", "DL", "DT", "FB", "FS", "G", "HB", "ILB", "K", "LB", "LE", "LEDG", "LG",
+    "LOLB", "LS", "LT", "MIKE", "MLB", "NT", "OG", "OL", "OLB", "OT", "P", "QB", "RB", "RE", "REDG",
+    "RG", "ROLB", "RT", "S", "SAF", "SAM", "SS", "T", "TE", "WILL", "WR",
+)
+_FLOOR_SLOTS = (
+    ("QB", 1), ("RB", 1), ("WR", 3), ("TE", 1), ("OT", 2), ("IOL", 3),
+    ("EDGE", 2), ("DT", 2), ("LB", 2), ("CB", 3), ("S", 2), ("K", 1), ("P", 1), ("LS", 1),
+)
+_GRADES = ("A+", "A", "A-", "B+", "B", "B-", "C+", "C", "C-", "D+", "D", "D-", "F", "F-")
+
+
+def _register_defaults():
+    specs = [
+        # Trade flow (P3-08 + M-3766)
+        ("TALK_STALL", "float", "share", (), "share of CPU-to-CPU trade talks that break down (engines/gm_trade_engine.py, planner only)"),
+        ("IN_SEASON_TARGET", "int", "trades", (), "in-season CPU trade target (engines/gm_trade_engine.py, M-3766)"),
+        ("MAX_NEW_PER_WEEK", "int", "talks", (), "max new CPU trade talks opened in a normal week (engines/gm_trade_engine.py)"),
+        ("MAX_OPEN", "int", "talks", (), "max concurrent open CPU trade talks (engines/gm_trade_engine.py)"),
+        ("IN_SEASON_MAX_OPEN", "int", "talks", (), "max concurrent in-season open trade talks (engines/gm_trade_engine.py)"),
+        ("MAX_BLOCKBUSTERS", "int", "trades", (), "max in-season blockbuster trades per season (engines/gm_trade_engine.py)"),
+        # P4 Supersim (P4_06_SUPERSIM_TUNE.md §10 / Mu_MuSupersimP4Final.fbmod + P4-05 noise gate)
+        ("supersim_pass_play.throwto_weight_playbook_odds", "int", "weight", (), "playbook weight in supersim pass target choice"),
+        ("supersim_pass_play.throwto_weight_matchup_odds", "int", "weight", (), "matchup weight in supersim pass target choice"),
+        ("supersim_pass_play.short_pass_yardage", "float", "yards", (), "short pass completion yardage parameter"),
+        ("supersim_pass_play.openreceiver_maxinitialyac_distance", "float", "yards", (), "max initial YAC distance for open receivers"),
+        ("supersim_receiver_routes.rb_flat_left.y", "float", "yards", (), "RB left flat route release depth"),
+        ("supersim_receiver_routes.rb_flat_right.y", "float", "yards", (), "RB right flat route release depth"),
+        ("supersim_receiver_routes.rb_angle.y", "float", "yards", (), "RB angle route release depth"),
+        ("supersim_receiver_routes.swing_left.y", "float", "yards", (), "RB left swing route release depth"),
+        ("supersim_receiver_routes.swing_right.y", "float", "yards", (), "RB right swing route release depth"),
+        ("supersim_fumble_offenserecover_chance.max_player1", "int", "percent", (), "max offensive fumble recovery chance"),
+        ("supersim_fumble_offenserecover_chance.min_player1", "int", "percent", (), "min offensive fumble recovery chance"),
+        ("supersim_receiver_routes.max_route_distance_variance_percent", "int", "percent", (), "Sabos D48 route distance variance percent verified in Mu_MuSupersimP4Final.fbmod"),
+        ("supersim_loop.NOISE_FLOOR", "float", "score", (), "P4-05 minimum score drop required to count as a supersim gain"),
+        ("supersim_loop.GAIN", "float", "share", (), "relative supersim score gain threshold alongside NOISE_FLOOR"),
+        # P5-12 Free-agency facility sensitivities (engines/free_agency_engine.py)
+        ("free_agency.family_travel_weight", "float", "weight", (), "veteran/LOYAL weight for family_treatment and team_travel"),
+        ("free_agency.ego_facility_penalty", "float", "utility", (), "high-ego utility penalty for D-or-worse locker/weight room"),
+        ("free_agency.high_ego_threshold", "int", "score", (), "0-100 ego threshold for facility penalty and F refusal"),
+        ("free_agency.facility_refusal_band", "enum", "grade", _GRADES, "facility composite letter grade refused outright by high-ego players"),
+        ("free_agency.org_contention_weight", "float", "weight", (), "weight of contention in S_org blend"),
+        ("free_agency.org_facility_weight", "float", "weight", (), "weight of facility_score in S_org blend"),
+        # P7-01 Roster limits (engines/transactions_engine.py)
+        ("transactions.roster_limit", "int", "players", (), "in-season/cutdown active roster cap (M27-Pre80Cut65 mod)"),
+        ("transactions.offseason_roster_limit", "int", "players", (), "preseason/offseason roster cap before cutdown"),
+        # P1-09 / P1-10 / P8-10 Media and inbox budgets
+        ("inbox.INBOX_LLM_BUDGET_S", "float", "seconds", (), "per-reply LLM timeout before falling back to template"),
+        ("press.BASE_PATIENCE", "int", "questions", (), "postgame press conference baseline reporter patience"),
+        # Trade requests (PROTORUNC clearance)
+        ("trade_requests.baseline_probability", "float", "probability", (), "baseline player trade request probability"),
+        ("trade_requests.higher_probability", "float", "probability", (), "elevated player trade request probability"),
+        ("trade_requests.lower_probability", "float", "probability", (), "reduced player trade request probability"),
+        ("trade_requests.role_observations", "int", "ticks", (), "role observation window before trade request trigger"),
+        ("trade_requests.breach_observations", "int", "ticks", (), "breach observation window for trade requests"),
+        ("trade_requests.repair_observations", "int", "ticks", (), "repair observation window for trade requests"),
+        ("trade_requests.reactivity_rule", "enum", None, ("trait-v1",), "trade request reactivity rule"),
+        # Development learning & opportunity (PROTORUNC clearances)
+        ("development_learning.max_annual_abs_points", "float", "points", (), "max annual absolute rating delta from personality"),
+        ("development_learning.max_annual_ovr_difference", "float", "ovr", (), "max annual OVR difference from personality development"),
+        ("development_learning.max_per_rating_annual_difference", "float", "points", (), "max annual single-rating difference from personality"),
+        ("development_learning.max_relative_change", "float", "share", (), "max relative annual development change"),
+        ("development_opportunity.close_score_window", "float", "ovr", (), "close-call depth chart OVR window"),
+        ("development_opportunity.max_depth_score_shift", "float", "ovr", (), "max depth-chart score adjustment"),
+        ("development_opportunity.max_scheme_score_shift", "float", "ovr", (), "max scheme-fit score adjustment"),
+        # Relationships (PROTORUNC clearance)
+        ("relationships.trust.cap", "float", "trust", (), "symmetric trust score bound (+/-cap)"),
+        ("relationships.trust.positive_half_life_ticks", "int", "ticks", (), "positive trust decay half-life in relationship ticks"),
+        ("relationships.trust.breach_floor.material", "float", "trust", (), "minimum negative trust floor on material breach"),
+        ("relationships.trust.breach_floor.minor", "float", "trust", (), "minimum negative trust floor on minor breach"),
+        ("relationships.trust.repair_step.acknowledgment", "float", "share", (), "repair fraction on acknowledgment"),
+        ("relationships.trust.repair_step.commitment_met", "float", "share", (), "repair fraction on commitment met"),
+        ("relationships.trust.repair_step.reconciliation", "float", "share", (), "repair fraction on reconciliation"),
+        ("relationships.trust.repair_step.restitution", "float", "share", (), "repair fraction on restitution"),
+        ("relationships.reactions.sustained_role_windows", "int", "windows", (), "consecutive role windows required for sustained reaction"),
+        # Retirement versions & active guards (PROTORUNC clearance + RETIRE_ACTIVE_PLAN)
+        ("retirement.policy_version", "enum", None, ("p3-05-calibrated-v1", "synthetic-review-v1"), "keep-only retirement policy version"),
+        ("retirement.active_policy_version", "enum", None, ("p3-05-retire-active-v1", "p3-05-retire-active-v3"), "RETIRE_ACTIVE policy version"),
+        ("retirement.active_guards.signed_ovr_min", "int", "ovr", (), "OVR floor protecting Signed/Expiring players under 35 from RETIRE_ACTIVE"),
+    ]
+    for feat in _BOOL_FEATURES:
+        specs.append((f"{feat}.enabled", "bool", None, (), f"PROTORUNC switchboard enable flag for {feat}"))
+    for prefix in ("contracts_ambition", "contracts_relationships"):
+        specs.extend([
+            (f"{prefix}.aggregate_cap", "float", "utility", (), f"{prefix} max aggregate utility shift"),
+            (f"{prefix}.coefficient", "float", "weight", (), f"{prefix} policy utility coefficient"),
+            (f"{prefix}.contender_floor", "float", "score", (), f"{prefix} contender floor threshold"),
+            (f"{prefix}.grudge_penalty", "float", "utility", (), f"{prefix} grudge utility penalty"),
+            (f"{prefix}.home_bonus", "float", "utility", (), f"{prefix} hometown utility bonus"),
+        ])
+        for tier in _CONTRACT_TIERS:
+            specs.append((f"{prefix}.attachment_bonus.{tier}", "float", "utility", (), f"{prefix} attachment bonus ({tier})"))
+    for w in _DEV_LEARNING_WEIGHTS:
+        specs.append((f"development_learning.weights.{w}", "float", "weight", (), f"development_learning weight ({w})"))
+    for w in _DEV_OPP_WEIGHTS:
+        specs.append((f"development_opportunity.weights.{w}", "float", "weight", (), f"development_opportunity weight ({w})"))
+    for code in _RELATIONSHIP_DELTAS:
+        specs.append((f"relationships.trust.deltas.{code}", "float", "trust", (), f"relationship trust delta ({code})"))
+    for sev in _REACTION_SEVERITIES:
+        specs.append((f"relationships.reactions.severity.{sev}", "float", "severity", (), f"reaction severity weight ({sev})"))
+    for tier in _ATTACHMENT_TIERS:
+        specs.extend([
+            (f"relationships.attachment.tiers.{tier}.min_affirmative", "int", "count", (), f"min affirmative events for {tier} attachment"),
+            (f"relationships.attachment.tiers.{tier}.min_connections", "int", "count", (), f"min distinct connections for {tier} attachment"),
+            (f"relationships.attachment.tiers.{tier}.min_tenure_ticks", "int", "ticks", (), f"min tenure ticks for {tier} attachment"),
+        ])
+    for branch, knots_map in (("policy", _RETIRE_POLICY_KNOTS), ("active_policy", _RETIRE_ACTIVE_KNOTS)):
+        specs.extend([
+            (f"retirement.{branch}.established_seasons", "int", "seasons", (), f"retirement {branch} established-season threshold"),
+            (f"retirement.{branch}.min_review_age", "int", "years", (), f"retirement {branch} minimum review age"),
+            (f"retirement.{branch}.modifier_bound", "float", "logit", (), f"retirement {branch} personality modifier bound"),
+            (f"retirement.{branch}.review_only", "bool", None, (), f"retirement {branch} review-only flag"),
+            (f"retirement.{branch}.seed_version", "int", "version", (), f"retirement {branch} PRNG seed version"),
+            (f"retirement.{branch}.term_bound", "float", "logit", (), f"retirement {branch} individual term clamp"),
+            (f"retirement.{branch}.modifier_coefficients.attachment", "float", "logit", (), f"retirement {branch} attachment modifier coefficient"),
+            (f"retirement.{branch}.modifier_coefficients.legacy_builder", "float", "logit", (), f"retirement {branch} legacy_builder modifier coefficient"),
+            (f"retirement.{branch}.modifier_coefficients.ring_chaser", "float", "logit", (), f"retirement {branch} ring_chaser modifier coefficient"),
+            (f"retirement.{branch}.term_weights.ability", "float", "weight", (), f"retirement {branch} ability term weight"),
+            (f"retirement.{branch}.term_weights.contract", "float", "weight", (), f"retirement {branch} contract term weight"),
+            (f"retirement.{branch}.term_weights.health", "float", "weight", (), f"retirement {branch} health term weight"),
+            (f"retirement.{branch}.term_weights.no_offer", "float", "weight", (), f"retirement {branch} no-offer term weight"),
+            (f"retirement.{branch}.attachment_tiers[0]", "enum", None, _RETIRE_ATTACH_TIERS, f"retirement {branch} attachment tier 0"),
+            (f"retirement.{branch}.attachment_tiers[1]", "enum", None, _RETIRE_ATTACH_TIERS, f"retirement {branch} attachment tier 1"),
+        ])
+        for grp, ages in knots_map.items():
+            for age in ages:
+                specs.append((f"retirement.{branch}.curves.{grp}[{age}]", "float", "logit", (), f"retirement {branch} curve logit ({grp} age {age})"))
+        for pos in _RETIRE_POSITIONS:
+            specs.append((f"retirement.{branch}.position_groups.{pos}", "enum", None, _RETIRE_GROUPS, f"retirement {branch} group mapping ({pos})"))
+    for grp, _floor in _FLOOR_SLOTS:
+        specs.append((f"retirement.active_guards.position_floor[{grp}]", "int", "players", (), f"RETIRE_ACTIVE per-team positional floor ({grp})"))
+    for name, vtype, unit, values, desc in specs:
+        DECLARED[name] = _declaration(name, vtype, unit=unit, values=values, description=desc)
+
+
+_register_defaults()
 
 
 def canonical_value(name, value):
@@ -395,3 +563,382 @@ def diff(cur, version_a, version_b):
             status = "changed"
         changes.append({"constant_name": name, "status": status, "before": old, "after": new})
     return changes
+
+
+def all_rows(cur):
+    """Every row in the tuning ledger, ordered deterministically for export."""
+    _require(cur)
+    columns = ", ".join(COLUMNS)
+    cur.execute(f"SELECT {columns} FROM {TABLE} ORDER BY scope, constant_name, version, id")
+    return [_row(row) for row in cur.fetchall()]
+
+
+def list_freezes(cur):
+    """Every frozen-version declaration, ordered by version."""
+    _require(cur)
+    columns = ", ".join(FREEZE_COLUMNS)
+    cur.execute(f"SELECT {columns} FROM {FREEZES} ORDER BY version")
+    return [_freeze_row(row) for row in cur.fetchall()]
+
+
+# ------------------------------------------------------------------------------------ clearances & export ---
+
+_REPO_ROOT = Path(__file__).resolve().parent.parent.parent
+_DEFAULT_CLEARANCES = _REPO_ROOT / "data" / "tuning" / "seasons" / "PROTORUNC" / "clearances"
+_DEFAULT_RECIPE = _REPO_ROOT / "data" / "mod_builds" / "mu_supersim_p4_final" / "recipe.json"
+_PROTORUNC_SHA256 = "7e79cbb404fe55443e5f37564c699563c3216fdb21384ff4a7c6f65f94065183"
+
+
+def _repo_rel(path_value):
+    text = str(path_value or "").strip()
+    if not text:
+        return None
+    root_prefix = str(_REPO_ROOT).rstrip("/") + "/"
+    return text[len(root_prefix):] if text.startswith(root_prefix) else text
+
+
+def _flatten_config(obj, prefix):
+    """Flatten a nested clearance config dict/list into (constant_name, value) pairs."""
+    if isinstance(obj, dict):
+        for key in sorted(obj):
+            yield from _flatten_config(obj[key], f"{prefix}.{key}")
+    elif isinstance(obj, list):
+        if obj and all(isinstance(item, list) and len(item) == 2 for item in obj):
+            for age, val in obj:
+                yield f"{prefix}[{age}]", val
+        else:
+            for idx, item in enumerate(obj):
+                yield f"{prefix}[{idx}]", item
+    else:
+        yield prefix, obj
+
+
+def _verify_clearance_report(doc, clearance_path):
+    report_sha = doc.get("report_sha256")
+    report_path = doc.get("report_path")
+    candidates = []
+    if report_path:
+        candidates.append(Path(report_path))
+        candidates.append(_REPO_ROOT / _repo_rel(report_path))
+    candidates.append(clearance_path.parent.parent / "features_2026.md")
+    for candidate in candidates:
+        if candidate.is_file():
+            actual = hashlib.sha256(candidate.read_bytes()).hexdigest()
+            if report_sha and actual != report_sha:
+                raise LedgerError(
+                    f"{clearance_path.name}: report_sha256 {report_sha} does not match {candidate} ({actual})")
+            return actual
+    return report_sha
+
+
+def clearance_entries(clearances_dir=None):
+    """Load and validate all PROTORUNC-style clearance JSON files into ledger entry dicts."""
+    cdir = Path(clearances_dir) if clearances_dir is not None else _DEFAULT_CLEARANCES
+    if not cdir.is_dir():
+        raise LedgerError(f"clearances directory not found: {cdir}")
+    files = sorted(cdir.glob("*.json"))
+    if not files:
+        raise LedgerError(f"no clearance JSON files found in {cdir}")
+    entries = []
+    for path in files:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        if doc.get("schema") != "personality-feature-clearance-v1":
+            raise LedgerError(f"{path.name}: unexpected clearance schema {doc.get('schema')!r}")
+        feature = doc["feature"]
+        version = doc["version"]
+        season = int((doc.get("shadow_from") or {}).get("season") or 2026)
+        report_rel = _repo_rel(doc.get("report_path"))
+        verified_sha = _verify_clearance_report(doc, path)
+        run_label = doc.get("source_label")
+        note = (f"clearance {path.name}; source_db={doc.get('source_db')}; "
+                f"league={doc.get('source_league_id')}; report_sha256={verified_sha}")
+        for name, raw_val in _flatten_config(doc.get("config", {}), feature):
+            decl = declaration(name)
+            entries.append({
+                "constant_name": name,
+                "value": canonical_value(name, raw_val),
+                "value_type": decl.value_type,
+                "unit": decl.unit,
+                "version": version,
+                "season": season,
+                "scope": feature,
+                "report_path": report_rel,
+                "run_label": run_label,
+                "note": note,
+            })
+    return entries
+
+
+_P4_SUPERSIM_CONSTANTS = (
+    ("supersim_pass_play.throwto_weight_playbook_odds", "40", "Sabos 0, vanilla 85"),
+    ("supersim_pass_play.throwto_weight_matchup_odds", "60", "Sabos 100, vanilla 15"),
+    ("supersim_pass_play.short_pass_yardage", "4.5", "Sabos 3, vanilla 5"),
+    ("supersim_pass_play.openreceiver_maxinitialyac_distance", "5.5", "Sabos 4, vanilla 7"),
+    ("supersim_receiver_routes.rb_flat_left.y", "-1", "Sabos -4, vanilla 1"),
+    ("supersim_receiver_routes.rb_flat_right.y", "-1", "Sabos -4, vanilla 1"),
+    ("supersim_receiver_routes.rb_angle.y", "0", "Sabos -4, vanilla 3"),
+    ("supersim_receiver_routes.swing_left.y", "-1", "Sabos -4, vanilla 1"),
+    ("supersim_receiver_routes.swing_right.y", "-1", "Sabos -4, vanilla 1"),
+    ("supersim_fumble_offenserecover_chance.max_player1", "55", "Sabos 82, vanilla 55"),
+    ("supersim_fumble_offenserecover_chance.min_player1", "45", "Sabos 82, vanilla 45"),
+    ("supersim_receiver_routes.max_route_distance_variance_percent", "60",
+     "Sabos D48 60 (vanilla 0); verified clean in Mu_MuSupersimP4Final.fbmod (audit-cp M-3187/M-3196)"),
+)
+
+
+def _verify_p4_recipe(recipe_path):
+    if not recipe_path or not Path(recipe_path).is_file():
+        return
+    recipe = json.loads(Path(recipe_path).read_text(encoding="utf-8"))
+    by_key = {(op["asset"].rsplit("/", 1)[-1], op["path"]): op["value"]
+              for op in recipe.get("ops", []) if op.get("op") == "ebx-set"}
+    for name, expected, _note in _P4_SUPERSIM_CONSTANTS:
+        asset, field = name.split(".", 1)
+        if (asset, field) not in by_key:
+            raise LedgerError(f"{recipe_path}: missing {asset}.{field}")
+        actual = canonical_value(name, by_key[(asset, field)])
+        if actual != canonical_value(name, expected):
+            raise LedgerError(f"{recipe_path}: {name} is {actual}, expected {expected}")
+
+
+def _make_entry(name, raw_val, version, *, season=2026, scope=None, report_path=None, run_label=None, note=None):
+    decl = declaration(name)
+    return {
+        "constant_name": name,
+        "value": canonical_value(name, raw_val),
+        "value_type": decl.value_type,
+        "unit": decl.unit,
+        "version": _version(version),
+        "season": season,
+        "scope": scope,
+        "report_path": report_path,
+        "run_label": run_label,
+        "note": note,
+    }
+
+
+def canonical_entries(clearances_dir=None, *, recipe_path=None):
+    """Build the complete P6-03 ledger entries from PROTORUNC clearances and P4/P3/P5/P7 receipts."""
+    cdir = Path(clearances_dir) if clearances_dir is not None else _DEFAULT_CLEARANCES
+    rpath = Path(recipe_path) if recipe_path is not None else _DEFAULT_RECIPE
+    _verify_p4_recipe(rpath)
+
+    entries = [
+        # Trade flow (P3-08 + M-3766)
+        _make_entry("TALK_STALL", "0.6", "v3", season=2036, scope="planner",
+                    report_path="docs/reference/TUNING_LEDGER.md", run_label="p3-08-remeasure",
+                    note="JR 2026-11-13: deterministic 2036 w4-8 replay 15/25 stalled = 60.0%"),
+        _make_entry("IN_SEASON_TARGET", "30", "m-3766", season=2026, scope="trade_pacing",
+                    report_path="data/tuning/seasons/PROTORUNC/decisions_2026.md", run_label="CAREER-TUNE-PROTORUNC",
+                    note="JR 2026-12-05 M-3766 (1.5x 20->30, fce58549); PROTORUNC A4=16 in 5-21 band"),
+        _make_entry("MAX_NEW_PER_WEEK", "6", "m-3766", season=2026, scope="trade_pacing",
+                    report_path="data/tuning/seasons/PROTORUNC/decisions_2026.md", run_label="CAREER-TUNE-PROTORUNC",
+                    note="JR 2026-12-05 M-3766 (4->6, fce58549)"),
+        _make_entry("MAX_OPEN", "9", "m-3766", season=2026, scope="trade_pacing",
+                    report_path="data/tuning/seasons/PROTORUNC/decisions_2026.md", run_label="CAREER-TUNE-PROTORUNC",
+                    note="JR 2026-12-05 M-3766 (6->9, fce58549)"),
+        _make_entry("IN_SEASON_MAX_OPEN", "24", "m-3766", season=2026, scope="trade_pacing",
+                    report_path="data/tuning/seasons/PROTORUNC/decisions_2026.md", run_label="CAREER-TUNE-PROTORUNC",
+                    note="JR 2026-12-05 M-3766 (16->24, fce58549)"),
+        _make_entry("MAX_BLOCKBUSTERS", "2", "v1", season=2026, scope="trade_pacing",
+                    report_path="docs/reference/TUNING_LEDGER.md", run_label="p3-08-remeasure",
+                    note="engines/gm_trade_engine.py seasonal blockbuster cap"),
+        # P4-05 supersim loop gate
+        _make_entry("supersim_loop.NOISE_FLOOR", "0.03", "p4-05", season=2026, scope="supersim_loop",
+                    report_path="docs/reference/P4_05_NOISE_FLOOR.md", run_label="p4-05-noise-floor-2",
+                    note="15.0% baseline spread (0.213 vs 0.245) -> --repeats 3 and 0.03 noise floor"),
+        _make_entry("supersim_loop.GAIN", "0.02", "p4-05", season=2026, scope="supersim_loop",
+                    report_path="docs/reference/P4_06_SUPERSIM_TUNE.md", run_label="p4-06-tune",
+                    note="relative supersim acceptance threshold max(0.02*best, 0.03)"),
+    ]
+    # P4-06 / P4-07 supersim constants
+    for name, val, note in _P4_SUPERSIM_CONSTANTS:
+        entries.append(_make_entry(
+            name, val, "p4-final", season=2026, scope="supersim",
+            report_path="docs/reference/P4_06_SUPERSIM_TUNE.md", run_label="mu-base-verify",
+            note=f"{note}; Mu_MuSupersimP4Final.fbmod (Mu Tune 0.1707, Mu Base 0.1730, PROTORUNC 0.163)"))
+
+    # P5 PROTORUNC 20 feature clearances
+    entries.extend(clearance_entries(cdir))
+
+    # RETIRE_ACTIVE policy versions & guards (RETIRE_ACTIVE_PLAN.md, cf1debc4, a99ad4df)
+    entries.extend([
+        _make_entry("retirement.policy_version", "p3-05-calibrated-v1", "protorunc-1", season=2026,
+                    scope="retirement", report_path="docs/done/RETIRE_ACTIVE_PLAN.md",
+                    run_label="CAREER-TUNE-PROTORUNC",
+                    note="keep-only retirement policy version (engines/retirement_policy.py)"),
+        _make_entry("retirement.active_policy_version", "p3-05-retire-active-v3", "protorunc-1", season=2026,
+                    scope="retirement", report_path="docs/done/RETIRE_ACTIVE_PLAN.md",
+                    run_label="CAREER-TUNE-PROTORUNC",
+                    note="RETIRE_ACTIVE policy version; 236 counterfactual retirements in 180-260 band"),
+        _make_entry("retirement.active_guards.signed_ovr_min", "75", "signed_ovr_75", season=2026,
+                    scope="retirement", report_path="docs/done/RETIRE_ACTIVE_PLAN.md",
+                    run_label="CAREER-TUNE-PROTORUNC",
+                    note="JR-C / cf1debc4: Signed/Expiring players with OVR >= 75 and age < 35 protected"),
+    ])
+    for grp, floor in _FLOOR_SLOTS:
+        entries.append(_make_entry(
+            f"retirement.active_guards.position_floor[{grp}]", floor, "protorunc-1", season=2026,
+            scope="retirement", report_path="docs/done/RETIRE_ACTIVE_PLAN.md",
+            run_label="CAREER-TUNE-PROTORUNC",
+            note="ActiveRetirementGuards per-team positional floor from engines.gm_direction.SLOTS (IR excluded)"))
+
+    # P5-12 Free agency facility sensitivities (engines/free_agency_engine.py, M-3902 / 53a627d2)
+    entries.extend([
+        _make_entry("free_agency.family_travel_weight", "0.25", "p5-12", season=2026, scope="free_agency",
+                    report_path="docs/CLOSE_OUT_CHECKLIST.md", run_label="M-3902",
+                    note="P5-12 veteran (age >= 30) or LOYAL weight on family_treatment and team_travel"),
+        _make_entry("free_agency.ego_facility_penalty", "0.05", "p5-12", season=2026, scope="free_agency",
+                    report_path="docs/CLOSE_OUT_CHECKLIST.md", run_label="M-3902",
+                    note="P5-12 flat -0.05 utility penalty when ego >= 85 and locker_room or weight_room <= D+"),
+        _make_entry("free_agency.high_ego_threshold", "85", "p5-12", season=2026, scope="free_agency",
+                    report_path="docs/CLOSE_OUT_CHECKLIST.md", run_label="M-3902",
+                    note="P5-12 high-ego threshold on 0-100 scale (slider >= 8.5)"),
+        _make_entry("free_agency.facility_refusal_band", "F", "p5-12", season=2026, scope="free_agency",
+                    report_path="docs/CLOSE_OUT_CHECKLIST.md", run_label="M-3902",
+                    note="P5-12 Q2: high-ego player refuses F-graded facility team outright"),
+        _make_entry("free_agency.org_contention_weight", "0.7", "p5-12", season=2026, scope="free_agency",
+                    report_path="docs/CLOSE_OUT_CHECKLIST.md", run_label="M-3902",
+                    note="S_org = 0.70 S_contention + 0.30 facility_score (engines/free_agency_engine.py)"),
+        _make_entry("free_agency.org_facility_weight", "0.3", "p5-12", season=2026, scope="free_agency",
+                    report_path="docs/CLOSE_OUT_CHECKLIST.md", run_label="M-3902",
+                    note="S_org = 0.70 S_contention + 0.30 facility_score (engines/free_agency_engine.py)"),
+    ])
+
+    # P7-01 Roster limits & P1-09/P1-10/P8-10 operational budgets
+    entries.extend([
+        _make_entry("transactions.roster_limit", "65", "p7-01", season=2026, scope="roster",
+                    report_path="docs/CLOSE_OUT_CHECKLIST.md", run_label="CAREER-MUBASE",
+                    note="M27-Pre80Cut65SalaryCapADD40Pr3yVer1-1 active cut-day roster limit (JR verified)"),
+        _make_entry("transactions.offseason_roster_limit", "80", "p7-01", season=2026, scope="roster",
+                    report_path="docs/CLOSE_OUT_CHECKLIST.md", run_label="CAREER-MUBASE",
+                    note="M27-Pre80Cut65SalaryCapADD40Pr3yVer1-1 preseason/offseason roster cap"),
+        _make_entry("inbox.INBOX_LLM_BUDGET_S", "10", "p8-10", season=2026, scope="inbox",
+                    report_path="docs/reference/P8_PAGE_CHECKS_2026-11-12.md", run_label="p8-09-presser",
+                    note="raised 4.0 -> 10.0 s in dc961851 after P8-10 live GM_TALK latency"),
+        _make_entry("press.BASE_PATIENCE", "14", "p1-10", season=2026, scope="press",
+                    report_path="docs/reference/P1_LATENCY_AND_INBOX_GATE.md", run_label="p1-10",
+                    note="corpus re-check over 175 transcripts (mean 11.95 questions/presser)"),
+    ])
+    return entries
+
+
+def populate_entries(cur, entries, *, set_by=None, replace=False):
+    """Record a list of ledger entries (each carrying its own version and receipt). Returns stored rows."""
+    actor_value = actor(set_by)
+    out = []
+    for entry in entries:
+        out.append(record(
+            cur,
+            entry["constant_name"],
+            entry["value"],
+            entry["version"],
+            unit=entry.get("unit"),
+            season=entry.get("season"),
+            scope=entry.get("scope"),
+            report_path=entry.get("report_path"),
+            run_label=entry.get("run_label"),
+            note=entry.get("note"),
+            set_by=entry.get("set_by") or actor_value,
+            replace=replace,
+        ))
+    return out
+
+
+def export_snapshot(cur=None, *, entries=None, freezes=None, include_db_meta=False):
+    """Export the tuning ledger as a deterministic JSON-serializable snapshot dict."""
+    if cur is not None:
+        rows = all_rows(cur)
+        freeze_rows = list_freezes(cur)
+    else:
+        rows = list(entries or [])
+        freeze_rows = list(freezes or [])
+
+    constants_out = []
+    for row in sorted(rows, key=lambda r: (r.get("scope") or "", r["constant_name"], r["version"])):
+        item = {
+            "constant_name": row["constant_name"],
+            "value": canonical_value(row["constant_name"], row["value"]),
+            "value_type": row["value_type"],
+            "unit": row.get("unit"),
+            "version": row["version"],
+            "season": row.get("season"),
+            "scope": row.get("scope"),
+            "report_path": row.get("report_path"),
+            "run_label": row.get("run_label"),
+            "set_by": row.get("set_by"),
+            "note": row.get("note"),
+        }
+        if include_db_meta:
+            if row.get("id") is not None:
+                item["id"] = row["id"]
+            if row.get("set_at") is not None:
+                sa = row["set_at"]
+                item["set_at"] = sa.isoformat() if hasattr(sa, "isoformat") else str(sa)
+        constants_out.append(item)
+
+    freezes_out = []
+    for f in freeze_rows:
+        fitem = {
+            "version": f["version"],
+            "frozen_by": f["frozen_by"],
+            "report_path": f.get("report_path"),
+            "run_label": f.get("run_label"),
+            "note": f.get("note"),
+        }
+        if include_db_meta and f.get("frozen_at") is not None:
+            fa = f["frozen_at"]
+            fitem["frozen_at"] = fa.isoformat() if hasattr(fa, "isoformat") else str(fa)
+        freezes_out.append(fitem)
+
+    return {
+        "schema": "mu-tuning-ledger-v1",
+        "generated_by": "tools.tuning_ledger",
+        "sources": {
+            "protorunc": {
+                "run_label": "CAREER-TUNE-PROTORUNC",
+                "source_db": "madden_tune_protorunc",
+                "source_league_id": 1287775425,
+                "version": "protorunc-1",
+                "report_path": "data/tuning/seasons/PROTORUNC/features_2026.md",
+                "report_sha256": _PROTORUNC_SHA256,
+                "season_report_path": "data/tuning/seasons/PROTORUNC/season_2026.md",
+                "season_score": 0.163,
+                "decisions_report_path": "data/tuning/seasons/PROTORUNC/decisions_2026.md",
+            },
+            "p4_supersim": {
+                "version": "p4-final",
+                "report_path": "docs/reference/P4_06_SUPERSIM_TUNE.md",
+                "run_label": "mu-base-verify",
+                "mod_name": "Mu_MuSupersimP4Final.fbmod",
+                "mu_tune_score": 0.1707,
+                "mu_base_score": 0.1730,
+            },
+            "retire_active": {
+                "plan_path": "docs/done/RETIRE_ACTIVE_PLAN.md",
+                "policy_version": "p3-05-calibrated-v1",
+                "active_policy_version": "p3-05-retire-active-v3",
+                "guard_version": "signed_ovr_75",
+            },
+            "trade_flow": {
+                "report_path": "docs/reference/TUNING_LEDGER.md",
+                "talk_stall_version": "v3",
+                "talk_stall_run": "p3-08-remeasure",
+                "pacing_version": "m-3766",
+                "pacing_run": "CAREER-TUNE-PROTORUNC",
+            },
+            "free_agency_p5_12": {
+                "version": "p5-12",
+                "report_path": "docs/CLOSE_OUT_CHECKLIST.md",
+                "run_label": "M-3902",
+            },
+            "roster_limits_p7_01": {
+                "version": "p7-01",
+                "report_path": "docs/CLOSE_OUT_CHECKLIST.md",
+                "run_label": "CAREER-MUBASE",
+            },
+        },
+        "constant_count": len(constants_out),
+        "constants": constants_out,
+        "freezes": freezes_out,
+    }

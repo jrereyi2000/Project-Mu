@@ -2,6 +2,8 @@
 
   python3 -m tools.tuning_ledger add --constant NAME --value V --version V1 [--unit u] [--season N] [--scope s]
                                      [--report PATH] [--run LABEL] [--note TEXT] [--replace] [--set-by WHO]
+  python3 -m tools.tuning_ledger populate [--from-json PATH | --from-clearances DIR] [--replace] [--set-by WHO]
+  python3 -m tools.tuning_ledger export [--out PATH] [--from-clearances DIR] [--set-by WHO] [--include-db-meta]
   python3 -m tools.tuning_ledger show [--constant NAME] [--version V1] [--json]
   python3 -m tools.tuning_ledger diff V1 V2
   python3 -m tools.tuning_ledger freeze --version V [--report PATH] [--run LABEL] [--note TEXT] [--replace]
@@ -142,6 +144,53 @@ def _freeze(args, conn):
     return 0
 
 
+def _load_entries_for_populate(args):
+    if args.from_clearances is not None:
+        return led.canonical_entries(clearances_dir=args.from_clearances)
+    if args.canonical:
+        return led.canonical_entries()
+    json_path = args.from_json or os.path.join(str(led._REPO_ROOT), "data", "tuning", "frozen.json")
+    try:
+        with open(json_path, encoding="utf-8") as fh:
+            payload = json.load(fh)
+    except OSError as err:
+        raise led.LedgerError(f"cannot read {json_path}: {err}") from err
+    entries = payload.get("constants")
+    if not isinstance(entries, list):
+        raise led.LedgerError(f"{json_path}: expected a 'constants' list")
+    return entries
+
+
+def _populate(args, conn):
+    cur = conn.cursor()
+    _write_target(conn, args.dsn)
+    entries = _load_entries_for_populate(args)
+    rows = led.populate_entries(cur, entries, set_by=args.set_by, replace=args.replace)
+    conn.commit()
+    print(f"populated {len(rows)} constant rows")
+    return 0
+
+
+def _export(args, conn):
+    if conn is not None:
+        snapshot = led.export_snapshot(conn.cursor(), include_db_meta=args.include_db_meta)
+    else:
+        actor_value = led.actor(args.set_by)
+        entries = led.canonical_entries(clearances_dir=args.from_clearances)
+        for entry in entries:
+            entry["set_by"] = entry.get("set_by") or actor_value
+        snapshot = led.export_snapshot(entries=entries)
+    rendered = json.dumps(snapshot, indent=2) + "\n"
+    if args.out:
+        os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
+        with open(args.out, "w", encoding="utf-8") as fh:
+            fh.write(rendered)
+        print(f"exported {snapshot['constant_count']} constants to {args.out}")
+    else:
+        sys.stdout.write(rendered)
+    return 0
+
+
 def main(argv=None, connect=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--dsn", default=os.environ.get("DATABASE_URL"), help="PostgreSQL DSN (default DATABASE_URL)")
@@ -166,6 +215,22 @@ def main(argv=None, connect=None):
     add.add_argument("--replace", action="store_true", help="overwrite the (constant, version) row in place")
     add.add_argument("--set-by", help="who set it (default MU_SET_BY, else MU_AGENT_MODEL)")
 
+    populate = verbs.add_parser("populate", help="populate a scratch ledger from frozen.json or clearances")
+    dsn_option(populate)
+    populate.add_argument("--from-json", help="snapshot JSON path (default data/tuning/frozen.json)")
+    populate.add_argument("--from-clearances", help="PROTORUNC clearances directory (builds canonical entries)")
+    populate.add_argument("--canonical", action="store_true", help="build canonical entries from default clearances/receipts")
+    populate.add_argument("--replace", action="store_true", help="overwrite existing (constant, version) rows")
+    populate.add_argument("--set-by", help="who set it (default MU_SET_BY, else MU_AGENT_MODEL)")
+
+    export = verbs.add_parser("export", help="export the tuning ledger as mu-tuning-ledger-v1 JSON")
+    dsn_option(export)
+    export.add_argument("--out", help="write JSON to PATH (default stdout)")
+    export.add_argument("--from-clearances", help="build offline from clearances dir without reading a DB")
+    export.add_argument("--canonical", action="store_true", help="build offline from default clearances/receipts without a DB")
+    export.add_argument("--include-db-meta", action="store_true", help="include row id and set_at/frozen_at timestamps")
+    export.add_argument("--set-by", help="who set it for offline export (default MU_SET_BY, else MU_AGENT_MODEL)")
+
     show = verbs.add_parser("show", help="the latest row per constant, one constant, or one version")
     dsn_option(show)
     show.add_argument("--constant")
@@ -188,15 +253,19 @@ def main(argv=None, connect=None):
     freeze.add_argument("--set-by")
 
     args = parser.parse_args(argv)
-    if not args.dsn:
+    offline_export = args.command == "export" and (args.canonical or args.from_clearances is not None)
+    if not args.dsn and not offline_export:
         parser.error("no DSN: pass --dsn or set DATABASE_URL")
 
-    handler = {"add": _add, "show": _show, "diff": _diff, "freeze": _freeze}[args.command]
-    try:
-        conn = (connect or _connect)(args.dsn)
-    except Exception as err:                # noqa: BLE001 - a bad DSN is a bad request, not a traceback
-        print(f"cannot connect to {args.dsn!r}: {err}", file=sys.stderr)
-        return 2
+    handler = {"add": _add, "populate": _populate, "export": _export,
+               "show": _show, "diff": _diff, "freeze": _freeze}[args.command]
+    conn = None
+    if not offline_export:
+        try:
+            conn = (connect or _connect)(args.dsn)
+        except Exception as err:            # noqa: BLE001 - a bad DSN is a bad request, not a traceback
+            print(f"cannot connect to {args.dsn!r}: {err}", file=sys.stderr)
+            return 2
     try:
         return handler(args, conn)
     except PermissionError as err:
@@ -209,10 +278,11 @@ def main(argv=None, connect=None):
         print(str(err), file=sys.stderr)
         return 2
     finally:
-        try:
-            conn.close()
-        except Exception:                   # noqa: BLE001 - a fake or already-closed connection is fine
-            pass
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:               # noqa: BLE001 - a fake or already-closed connection is fine
+                pass
 
 
 if __name__ == "__main__":

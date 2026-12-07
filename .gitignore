@@ -15,10 +15,11 @@ data/*
 !data/history/
 !data/gm_voices_2026.json
 data/history/.cache/
-# The P5 feature-target policy is committed (§1.1 data/tuning/); the generated targets stay ignored.
+# The P5 feature-target policy and P6-03 tuning ledger snapshot are committed (§1.1 data/tuning/); generated targets stay ignored.
 !data/tuning/
 data/tuning/*
 !data/tuning/feature_targets.json
+!data/tuning/frozen.json
 
 # Database dumps
 db/backups/

@@ -4,16 +4,18 @@ The frozen constants, their values, versions and the receipt that justifies each
 Nothing in here is retuned mid-run: a change after 2026 week 1 needs a version bump, a reason and a note that the
 live run's history breaks (CLOSE_OUT_CHECKLIST §0).
 
-P6-03 still owns the full ledger. The section below is the first entry, written by the work that changed the value
-(**P3-08**, 2026-11-12, re-measured the same night by `p3-08-remeasure` after audit-q3's M-0962); the other
-constants are added at P6-03.
+**Populated for P6-03 (2026-12-07, `builder-155`):** **338** declared constants exported in
+[`data/tuning/frozen.json`](../../data/tuning/frozen.json) (`schema: mu-tuning-ledger-v1`) from the **PROTORUNC**
+clearances, **P4-06/P4-07** (`Mu_MuSupersimP4Final.fbmod`), **P3-08/M-3766** trade pacing, **RETIRE_ACTIVE_PLAN**,
+**P5-12** free-agency facility sensitivities, **P7-01** roster limits, and **P1-09/P1-10/P8-10** budgets.
+`freezes` stays empty until **P6-05** (after the **P6-04** active dress rehearsal).
 
-## The ledger's machinery (built 2026-11-17, P6-03's table/writer/CLI — the P6 *run* still waits on P5)
+## The ledger's machinery (`db/migrations/2027_03_01_tuning_ledger.sql`)
 
-The record lives in two tables, not in this file: `tuning_ledger` and `tuning_ledger_freezes`, from
-`db/migrations/2027_03_01_tuning_ledger.sql` (mirrored in `db/init_db.sql`). This document stays the human-readable
-receipt beside them; the tables are what "every frozen constant, its value, its version and the report/run that set
-it" is queried from.
+The relational record lives in `tuning_ledger` and `tuning_ledger_freezes`, from
+`db/migrations/2027_03_01_tuning_ledger.sql` (mirrored in `db/init_db.sql`). This document and
+`data/tuning/frozen.json` are the committed human- and machine-readable receipts beside them; the tables are what
+"every frozen constant, its value, its version and the report/run that set it" is queried from.
 
 ### One row per (constant, version)
 
@@ -42,6 +44,10 @@ Reads run anywhere.
 python3 -m tools.tuning_ledger add --constant NAME --value V --version V1 \
         [--unit u] [--season N] [--scope s] [--report PATH] [--run LABEL] [--note TEXT] \
         [--replace] [--set-by WHO]
+python3 -m tools.tuning_ledger populate [--from-json PATH | --from-clearances DIR | --canonical] \
+        [--replace] [--set-by WHO]
+python3 -m tools.tuning_ledger export [--out PATH] [--from-clearances DIR | --canonical] \
+        [--set-by WHO] [--include-db-meta]
 python3 -m tools.tuning_ledger show  [--constant NAME] [--version V1] [--json]
 python3 -m tools.tuning_ledger diff  V1 V2 [--json]
 python3 -m tools.tuning_ledger freeze --version V [--report PATH] [--run LABEL] [--note TEXT] [--replace]
@@ -49,6 +55,10 @@ python3 -m tools.tuning_ledger freeze --version V [--report PATH] [--run LABEL] 
 
 - `add` validates the value against the declaration, refuses a duplicate pair without `--replace`, and prints the
   row and its receipt.
+- `populate` records a full batch (by default from `data/tuning/frozen.json`, or built from `--from-clearances`) into
+  a `mu_scratch_*` database, validating every constant against `DECLARED`.
+- `export` dumps `tuning_ledger` + `tuning_ledger_freezes` from `--dsn`, or builds `mu-tuning-ledger-v1` offline
+  with `--canonical` / `--from-clearances` (and verifies `features_2026.md` SHA-256 and `mu_supersim_p4_final/recipe.json`).
 - `show` prints the latest row per constant (default), one constant's latest, or every row of one version.
 - `diff` prints what changed, was added or was removed between two versions — the table P6-05's freeze declaration
   cites.
@@ -63,22 +73,172 @@ python3 -m tools.tuning_ledger freeze --version V [--report PATH] [--run LABEL] 
 
 1. Declare it once in `engines/tuning/tuning_ledger.py`:
    `declare("NAME", "float" | "int" | "bool" | "enum", unit=..., values=(...) for an enum, description=...)` —
-   or add the entry to the `DECLARED` registry written out there.
+   or add the entry to `_register_defaults()`.
 2. Record it under the version the run produced, with the report and run label that justify it:
    `add --constant NAME --value ... --version <V> --report <path> --run <label>`.
-3. Add its human-readable entry to this document (the table below is the shape).
+3. Re-export `data/tuning/frozen.json` and add its human-readable entry to this document.
 4. At P6-05, `freeze --version <V>` and cite `diff <previous> <V>` in the declaration.
 
-Nothing is frozen for real constants yet: P6-03's run waits on P5, and this machinery records whatever that run
-produces.
+---
 
-## Trade flow — `TALK_STALL` (`engines/gm_trade_engine.py`)
+## Summary of frozen domains (P6-03, 338 constants)
 
-| Version | Value | Date | Source | State |
-|---|---:|---|---|---|
-| v1 | 0.25 | 2026-10-20 | assumed ("share of CPU-to-CPU talks that break down", an estimate) | superseded |
-| v2 | 0.64 | 2026-11-12 | P3-08 replay, 2036 weeks 4–8 on one physical layout of a fresh clone of `madden_2036` | superseded; its receipt did not reproduce (M-0962) |
-| **v3** | **0.60** | **2026-11-13** | the re-measured replay below (15 STALLED of 25 talks), row-order independent | **current** (JR's call, 2026-11-13) |
+| Domain / Scope | Version | Count | Report / Receipt | Run Label |
+|---|---|---:|---|---|
+| Trade flow (`TALK_STALL`) | `v3` | 1 | `docs/reference/TUNING_LEDGER.md` | `p3-08-remeasure` |
+| Trade pacing (`IN_SEASON_TARGET`, `MAX_NEW_PER_WEEK`, `MAX_OPEN`, `IN_SEASON_MAX_OPEN`) | `m-3766` | 4 | `data/tuning/seasons/PROTORUNC/decisions_2026.md` | `CAREER-TUNE-PROTORUNC` |
+| Trade pacing (`MAX_BLOCKBUSTERS`) | `v1` | 1 | `docs/reference/TUNING_LEDGER.md` | `p3-08-remeasure` |
+| Supersim (`Mu_MuSupersimP4Final.fbmod`, 11 tuned + 1 verified `base_ops`) | `p4-final` | 12 | `docs/reference/P4_06_SUPERSIM_TUNE.md` (§10) | `mu-base-verify` |
+| Supersim loop (`NOISE_FLOOR`, `GAIN`) | `p4-05` | 2 | `docs/reference/P4_05_NOISE_FLOOR.md` / `P4_06_SUPERSIM_TUNE.md` | `p4-05-noise-floor-2` / `p4-06-tune` |
+| Personality clearances (all 20 features) | `protorunc-1` | 291 | `data/tuning/seasons/PROTORUNC/features_2026.md` (`sha256: 7e79cbb4…`) | `CAREER-TUNE-PROTORUNC` |
+| Retirement policy versions + `RETIRE_ACTIVE` positional floors | `protorunc-1` | 16 | `docs/done/RETIRE_ACTIVE_PLAN.md` | `CAREER-TUNE-PROTORUNC` |
+| Retirement `Signed`/`Expiring` OVR guard (`signed_ovr_min`) | `signed_ovr_75` | 1 | `docs/done/RETIRE_ACTIVE_PLAN.md` (`cf1debc4`) | `CAREER-TUNE-PROTORUNC` |
+| Free agency facility sensitivities (`P5-12`) | `p5-12` | 6 | `docs/CLOSE_OUT_CHECKLIST.md` (`53a627d2`) | `M-3902` |
+| Active & offseason roster limits (`P7-01`) | `p7-01` | 2 | `docs/CLOSE_OUT_CHECKLIST.md` | `CAREER-MUBASE` |
+| Operational budgets (`INBOX_LLM_BUDGET_S`, `BASE_PATIENCE`) | `p8-10`, `p1-10` | 2 | `P8_PAGE_CHECKS_2026-11-12.md`, `P1_LATENCY_AND_INBOX_GATE.md` | `p8-09-presser`, `p1-10` |
+
+**Progression (`engines/progression.py`, P3-02 / P3-04a):** baseline constants stand unchanged (`PROGRESSION_FIT_2026-11-12.md` §9: no cross-seed constant recommendation across seeds 0–2; nothing applied).
+
+---
+
+## P4 Supersim — `Mu_MuSupersimP4Final.fbmod` (`p4-final`)
+
+Receipt: [`docs/reference/P4_06_SUPERSIM_TUNE.md`](P4_06_SUPERSIM_TUNE.md) §10 (`d48-supersim-fumble-probe` **0.1707**, σ 0.0055; verified on `Mu Base` via `mu-base-verify` at **0.1730**, σ 0.0114; verified in `PROTORUNC` `data/tuning/seasons/PROTORUNC/season_2026.md` at **0.163**, 247/398 inside band, 0 stats > 2 widths).
+
+| Constant | Type / Unit | Value | Version | Sabos / Vanilla | Receipt |
+|---|---|---:|---|---|---|
+| `supersim_pass_play.throwto_weight_playbook_odds` | `int` · weight | `40` | `p4-final` | 0 / 85 | `P4_06_SUPERSIM_TUNE.md` §10 (`mu-base-verify`) |
+| `supersim_pass_play.throwto_weight_matchup_odds` | `int` · weight | `60` | `p4-final` | 100 / 15 | `P4_06_SUPERSIM_TUNE.md` §10 (`mu-base-verify`) |
+| `supersim_pass_play.short_pass_yardage` | `float` · yards | `4.5` | `p4-final` | 3 / 5 | `P4_06_SUPERSIM_TUNE.md` §10 (`mu-base-verify`) |
+| `supersim_pass_play.openreceiver_maxinitialyac_distance` | `float` · yards | `5.5` | `p4-final` | 4 / 7 | `P4_06_SUPERSIM_TUNE.md` §10 (`mu-base-verify`) |
+| `supersim_receiver_routes.rb_flat_left.y` | `float` · yards | `-1` | `p4-final` | -4 / 1 | `P4_06_SUPERSIM_TUNE.md` §10 (`mu-base-verify`) |
+| `supersim_receiver_routes.rb_flat_right.y` | `float` · yards | `-1` | `p4-final` | -4 / 1 | `P4_06_SUPERSIM_TUNE.md` §10 (`mu-base-verify`) |
+| `supersim_receiver_routes.rb_angle.y` | `float` · yards | `0` | `p4-final` | -4 / 3 | `P4_06_SUPERSIM_TUNE.md` §10 (`mu-base-verify`) |
+| `supersim_receiver_routes.swing_left.y` | `float` · yards | `-1` | `p4-final` | -4 / 1 | `P4_06_SUPERSIM_TUNE.md` §10 (`mu-base-verify`) |
+| `supersim_receiver_routes.swing_right.y` | `float` · yards | `-1` | `p4-final` | -4 / 1 | `P4_06_SUPERSIM_TUNE.md` §10 (`mu-base-verify`) |
+| `supersim_fumble_offenserecover_chance.max_player1` | `int` · percent | `55` | `p4-final` | 82 / 55 | `P4_06_SUPERSIM_TUNE.md` §10 (`mu-base-verify`) |
+| `supersim_fumble_offenserecover_chance.min_player1` | `int` · percent | `45` | `p4-final` | 82 / 45 | `P4_06_SUPERSIM_TUNE.md` §10 (`mu-base-verify`) |
+| `supersim_receiver_routes.max_route_distance_variance_percent` | `int` · percent | `60` | `p4-final` | 60 / 0 | `P4_06_SUPERSIM_TUNE.md` §10 (`M-3187`/`M-3196`, clean in `Mu Base`) |
+| `supersim_loop.NOISE_FLOOR` | `float` · score | `0.03` | `p4-05` | — | `P4_05_NOISE_FLOOR.md` (`p4-05-noise-floor-2`) |
+| `supersim_loop.GAIN` | `float` · share | `0.02` | `p4-05` | — | `P4_06_SUPERSIM_TUNE.md` (`p4-06-tune`) |
+
+---
+
+## P5 PROTORUNC Clearances (`protorunc-1`)
+
+All 20 features in `data/tuning/seasons/PROTORUNC/clearances/*.json` (schema `personality-feature-clearance-v1`,
+`version = protorunc-1`, `source_db = madden_tune_protorunc`, `source_label = CAREER-TUNE-PROTORUNC`,
+`source_league_id = 1287775425`, season `2026` tick `1` → season `2027` tick `1`), verified against:
+- `data/tuning/seasons/PROTORUNC/features_2026.md` (`sha256: 7e79cbb404fe55443e5f37564c699563c3216fdb21384ff4a7c6f65f94065183`, verdict **`COMPLETE`**: 5 PASS, 0 FAIL, 15 REPORT_ONLY, 0 INCOMPLETE, 0 OFF)
+- `data/tuning/seasons/PROTORUNC/decisions_2026.md` (0 FAIL; `A3.between_seasons = 6`, `A4.in_season = 16`)
+- `data/tuning/seasons/PROTORUNC/season_2026.md` (`score = 0.163`, 247/398 inside band)
+
+### Enable-flagged features (`*.enabled = true`, 13 features)
+
+`producers`, `profiles`, `evolution`, `focus_refresh`, `coach_loop`, `player_loop`, `owner_patience`,
+`owner_hiring`, `coaching_tree_hiring`, `owner_spending`, `owner_meddling`, `scout_directors`, `media_voters`
+(13 `bool` entries, `value = true`, `version = protorunc-1`).
+
+### `contracts_ambition` & `contracts_relationships` (`protorunc-1`, 9 constants each)
+
+| Constant suffix | Type / Unit | Value |
+|---|---|---:|
+| `aggregate_cap` | `float` · utility | `0.08` |
+| `coefficient` | `float` · weight | `0.1` |
+| `contender_floor` | `float` · score | `0.7` |
+| `grudge_penalty` | `float` · utility | `0.03` |
+| `home_bonus` | `float` · utility | `0.01` |
+| `attachment_bonus.{none,weak,established,strong}` | `float` · utility | `0` / `0.015` / `0.035` / `0.055` |
+
+### `development_learning` (`protorunc-1`, 11 constants)
+
+| Constant | Type / Unit | Value |
+|---|---|---:|
+| `development_learning.max_annual_abs_points` | `float` · points | `6` |
+| `development_learning.max_annual_ovr_difference` | `float` · ovr | `1.5` |
+| `development_learning.max_per_rating_annual_difference` | `float` · points | `2` |
+| `development_learning.max_relative_change` | `float` · share | `0.35` |
+| `development_learning.weights.{drive,film,technical_preparation,teaching}` | `float` · weight | `0.15` |
+| `development_learning.weights.{coasting,qb_teaching,mentor}` | `float` · weight | `-0.2` / `0.2` / `0.1` |
+
+### `development_opportunity` (`protorunc-1`, 6 constants)
+
+| Constant | Type / Unit | Value |
+|---|---|---:|
+| `development_opportunity.close_score_window` | `float` · ovr | `5` |
+| `development_opportunity.max_depth_score_shift` | `float` · ovr | `2` |
+| `development_opportunity.max_scheme_score_shift` | `float` · ovr | `2` |
+| `development_opportunity.weights.{youth_developer,team_vision,scheme_tendency}` | `float` · weight | `0.5` / `0.3` / `0.2` |
+
+### `trade_requests` (`protorunc-1`, 7 constants)
+
+| Constant | Type / Unit | Value |
+|---|---|---:|
+| `trade_requests.baseline_probability` | `float` · probability | `0.08` |
+| `trade_requests.higher_probability` | `float` · probability | `0.14` |
+| `trade_requests.lower_probability` | `float` · probability | `0.04` |
+| `trade_requests.role_observations` | `int` · ticks | `4` |
+| `trade_requests.breach_observations` | `int` · ticks | `2` |
+| `trade_requests.repair_observations` | `int` · ticks | `2` |
+| `trade_requests.reactivity_rule` | `enum` | `trait-v1` |
+
+### `relationships` (`protorunc-1`, 47 constants)
+
+| Group | Constants | Values |
+|---|---|---|
+| Trust cap & decay | `cap`, `positive_half_life_ticks` | `0.8`, `32` |
+| Breach floor | `breach_floor.material`, `breach_floor.minor` | `-0.25`, `-0.05` |
+| Repair steps | `repair_step.{acknowledgment,commitment_met,reconciliation,restitution}` | `0`, `0.5`, `1`, `0.5` |
+| Trust deltas (23 codes) | `interaction.{positive,negative,mixed}.{routine,meaningful}`, `promise.{kept,broken}`, `treatment.{consultation,dismissal,disrespect,recognition,support}.{positive,mixed,negative}` | full table in `data/tuning/frozen.json` |
+| Attachment tiers (9) | `weak` `(1, 0, 16)`, `established` `(3, 1, 48)`, `strong` `(6, 2, 96)` (`min_affirmative`, `min_connections`, `min_tenure_ticks`) | — |
+| Reactions (7) | `sustained_role_windows = 2`; `severity.{eager,encouraged,frustrated,mixed,neutral,uncertain}` | `0.5`, `0.5`, `0.6`, `0.4`, `0`, `0.4` |
+
+---
+
+## Retirement & `RETIRE_ACTIVE` (`PROTORUNC` + `docs/done/RETIRE_ACTIVE_PLAN.md`)
+
+Receipts: `data/tuning/seasons/PROTORUNC/clearances/retirement.json` (`protorunc-1`), `docs/done/RETIRE_ACTIVE_PLAN.md` (`cf1debc4`, `a99ad4df`, `a7fddab5`): **236** combined counterfactual retirements in the 180–260 band.
+
+| Constant / Group | Version | Value | Receipt |
+|---|---|---|---|
+| `retirement.policy_version` | `protorunc-1` | `p3-05-calibrated-v1` | `RETIRE_ACTIVE_PLAN.md` / `engines/retirement_policy.py` |
+| `retirement.policy.*` (91 constants: `min_review_age=24`, `established_seasons=6`, `seed_version=1`, `review_only=false`, `term_bound=2`, `term_weights={ability:1.2, health:1, contract:0.8, no_offer:0.9}`, `modifier_bound=0.6`, `modifier_coefficients={legacy_builder:-0.35, ring_chaser:-0.3, attachment:-0.25}`, `attachment_tiers=['EARNED','DEEP']`, 9×5 curve knots, 42 `position_groups`) | `protorunc-1` | full values in `data/tuning/frozen.json` | `PROTORUNC/clearances/retirement.json` |
+| `retirement.active_policy_version` | `protorunc-1` | `p3-05-retire-active-v3` | `RETIRE_ACTIVE_PLAN.md` / `engines/retirement_policy.py` |
+| `retirement.active_policy.*` (91 constants: `min_review_age=24`, `established_seasons=6`, `seed_version=1`, `review_only=false`, `term_bound=3`, `term_weights={ability:2.5, health:1, contract:1.2, no_offer:0.8}`, `modifier_bound=0.6`, `modifier_coefficients={legacy_builder:-0.35, ring_chaser:-0.3, attachment:-0.25}`, `attachment_tiers=['EARNED','DEEP']`, 9×5 curve knots, 42 `position_groups`) | `protorunc-1` | full values in `data/tuning/frozen.json` | `PROTORUNC/clearances/retirement.json` |
+| `retirement.active_guards.signed_ovr_min` | `signed_ovr_75` | `75` (`int` · ovr; `Signed`/`Expiring` age `< 35` protected) | `RETIRE_ACTIVE_PLAN.md` (`cf1debc4`) |
+| `retirement.active_guards.position_floor[QB..LS]` (14 slots) | `protorunc-1` | `QB=1, RB=1, WR=3, TE=1, OT=2, IOL=3, EDGE=2, DT=2, LB=2, CB=3, S=2, K=1, P=1, LS=1` (`IR` excluded) | `RETIRE_ACTIVE_PLAN.md` (`a99ad4df`) |
+
+---
+
+## Free agency, roster limits, and operational budgets
+
+| Constant | Type / Unit | Value | Version | Receipt |
+|---|---|---:|---|---|
+| `free_agency.family_travel_weight` | `float` · weight | `0.25` | `p5-12` | `docs/CLOSE_OUT_CHECKLIST.md` (`M-3902` / `53a627d2`) |
+| `free_agency.ego_facility_penalty` | `float` · utility | `0.05` | `p5-12` | `docs/CLOSE_OUT_CHECKLIST.md` (`M-3902` / `53a627d2`) |
+| `free_agency.high_ego_threshold` | `int` · score | `85` | `p5-12` | `docs/CLOSE_OUT_CHECKLIST.md` (`M-3902` / `53a627d2`) |
+| `free_agency.facility_refusal_band` | `enum` · grade | `F` | `p5-12` | `docs/CLOSE_OUT_CHECKLIST.md` (`M-3902` / `53a627d2`) |
+| `free_agency.org_contention_weight` | `float` · weight | `0.7` | `p5-12` | `engines/free_agency_engine.py` (`M-3902`) |
+| `free_agency.org_facility_weight` | `float` · weight | `0.3` | `p5-12` | `engines/free_agency_engine.py` (`M-3902`) |
+| `transactions.roster_limit` | `int` · players | `65` | `p7-01` | `docs/CLOSE_OUT_CHECKLIST.md` (`CAREER-MUBASE`) |
+| `transactions.offseason_roster_limit` | `int` · players | `80` | `p7-01` | `docs/CLOSE_OUT_CHECKLIST.md` (`CAREER-MUBASE`) |
+| `inbox.INBOX_LLM_BUDGET_S` | `float` · seconds | `10` | `p8-10` | `docs/reference/P8_PAGE_CHECKS_2026-11-12.md` (`dc961851`) |
+| `press.BASE_PATIENCE` | `int` · questions | `14` | `p1-10` | `docs/reference/P1_LATENCY_AND_INBOX_GATE.md` (`p1-10`) |
+
+---
+
+## Trade flow — `TALK_STALL` & pacing (`engines/gm_trade_engine.py`)
+
+| Constant | Version | Value | Date | Source | State |
+|---|---|---:|---|---|---|
+| `TALK_STALL` | v1 | 0.25 | 2026-10-20 | assumed ("share of CPU-to-CPU talks that break down", an estimate) | superseded |
+| `TALK_STALL` | v2 | 0.64 | 2026-11-12 | P3-08 replay, 2036 weeks 4–8 on one physical layout of a fresh clone of `madden_2036` | superseded; its receipt did not reproduce (M-0962) |
+| **`TALK_STALL`** | **v3** | **0.6** | **2026-11-13** | the re-measured replay below (15 STALLED of 25 talks), row-order independent | **current** (JR's call, 2026-11-13) |
+| `IN_SEASON_TARGET` | `m-3766` | 30 | 2026-12-05 | JR M-3766 (1.5× 20 → 30, `fce58549`); PROTORUNC `A4.in_season = 16` (5–21 band) | **current** |
+| `MAX_NEW_PER_WEEK` | `m-3766` | 6 | 2026-12-05 | JR M-3766 (4 → 6, `fce58549`) | **current** |
+| `MAX_OPEN` | `m-3766` | 9 | 2026-12-05 | JR M-3766 (6 → 9, `fce58549`) | **current** |
+| `IN_SEASON_MAX_OPEN` | `m-3766` | 24 | 2026-12-05 | JR M-3766 (16 → 24, `fce58549`) | **current** |
+| `MAX_BLOCKBUSTERS` | `v1` | 2 | 2026-10-20 | `engines/gm_trade_engine.py` seasonal blockbuster cap | **current** |
 
 **Why v2.** `UNILATERAL_TRADE_ENGINE_PLAN` (§3 R1, §9.1) and `GM_TALK_VOICE_PLAN` changed how CPU talks are played,
 so the 0.25 assumption was void. P1-25 had already measured 62.5% (pre-voice) and 65.4% (post-voice) breakdowns but
@@ -210,6 +370,7 @@ replay itself, and the numbers above, are unaffected.
 - `IN_SEASON_TARGET = 20`, `MAX_NEW_PER_WEEK = 4`, `IN_SEASON_MAX_OPEN = 16`: weeks 4–7 sourced exactly what the
   budget asked for (1, 2, 4, 8 talks), so they were budget-bound; only week 8 fell short (14 requested, 10
   sourced). The result is inside the band, so raising the caps would add failed talks without adding trades.
+  *(Later bumped 2026-12-05 by JR M-3766 / `fce58549` to `30 / 6 / 24` with `MAX_OPEN = 9`; `PROTORUNC` `decisions_2026.md` measured `A4.in_season = 16` in the 5–21 band — see the Trade flow table above.)*
 - `SHAPE_MIX` (80 RENTAL / 15 SWAP / 5 BLOCKBUSTER): not retuned on one window. **Residual:** the replay's owned
   deals were **4 RENTAL, 20 SWAP and 1 BLOCKBUSTER** (3 / 7 / 0 executed), so rentals are 16% of proposals and 30%
   of executions against the planner's 80% — the mix is still an assumption, and a full-season replay should
