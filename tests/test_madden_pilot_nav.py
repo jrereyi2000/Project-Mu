@@ -1323,4 +1323,7 @@ def test_goto_stops_stuck_on_two_screen_oscillation_loop(tmp_path, monkeypatch):
     with pytest.raises(Stuck) as exc:
         pilot.goto("FRANCHISE_LIST", timeout=600)
     assert "oscillating" in str(exc.value)
-    assert pilot.step < 30, f"looped {pilot.step} steps instead of stopping on oscillation"
+    assert pilot.step == 13 and len(fake.keys) == 12, (
+        f"expected oscillation stop on 5th MAIN_MENU visit (step 13, 12 keys), "
+        f"got step={pilot.step}, keys={len(fake.keys)}"
+    )

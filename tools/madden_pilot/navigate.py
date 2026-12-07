@@ -1827,11 +1827,15 @@ class Pilot:
                     cur = label
             if cur is None or not same_option(cur, label):
                 self.stop(f"highlight on {screen} is {cur!r}, not {label!r}; not confirming", Stuck)
-        if (screen == "MAIN_MENU" and label_match(label, "FRANCHISE")
-                and not self.highlight_reader and readable_image(self.frame)):
+        if screen == "MAIN_MENU" and label_match(label, "FRANCHISE") and not self.highlight_reader:
             # Real Madden draws the CONTINUE / CREATE / LOAD / SEARCH cards inline under FRANCHISE
             # even when Windows OCR drops the card labels; Space there clicks the selected card,
             # not a FRANCHISE tile, so only CREATE / LOAD (or an explicit FRANCHISE border) is safe.
+            # Fail closed when the screenshot cannot be read (missing/corrupt PNG or no PIL)
+            # instead of falling back to a blind Space.
+            if not readable_image(self.frame):
+                self.stop(f"screenshot on {screen} is unreadable; cannot verify FRANCHISE "
+                          f"cards before confirming {label!r}", Stuck)
             card = landing_card_highlight(self.frame)
             if card is not None:
                 if card != "CREATE / LOAD":
@@ -2042,8 +2046,10 @@ class Pilot:
                                     self.stop(refused, Forbidden)
                     _, nxt, steps = path[0]
                     if (screen == "MAIN_MENU" and nxt == "FRANCHISE_LANDING"
-                            and target != "FRANCHISE_LANDING" and not self.highlight_reader
-                            and readable_image(self.frame)):
+                            and target != "FRANCHISE_LANDING" and not self.highlight_reader):
+                        if not readable_image(self.frame):
+                            self.stop(f"screenshot on {screen} is unreadable; cannot verify "
+                                      f"FRANCHISE cards toward {target}", Stuck)
                         card = landing_card_highlight(self.frame)
                         if card in ("CONTINUE", "SEARCH"):
                             # OCR dropped the card words on FRANCHISE_LANDING; step onto
@@ -2057,6 +2063,17 @@ class Pilot:
                             if max_hops is not None and hops >= int(max_hops) and screen != target:
                                 self.stop(f"goto {target} took {hops} of {max_hops} allowed hops "
                                           f"and is on {screen}", Stuck)
+                            continue
+                        if card is None and border_highlight(
+                                self.frame, ["FRANCHISE"],
+                                reach=self.spec(screen).get("border_reach", 0.06)) is None:
+                            # Transitional MAIN_MENU frame before the cards finish animating in:
+                            # re-look (bounded by `same > stuck_limit` and `timeout`) instead of
+                            # stopping Stuck on the first look.
+                            self.idle(poll)
+                            frame, screen = self.look()
+                            if landing_guard is not None:
+                                landing_guard(frame, screen)
                             continue
                     if self.spec(screen).get("wait_or_back"):
                         backs += 1

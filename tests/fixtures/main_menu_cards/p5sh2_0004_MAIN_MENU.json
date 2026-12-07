@@ -1,0 +1,157 @@
+{
+ "step": 4,
+ "screen": "MAIN_MENU",
+ "png": "/home/jrereyi/Project-Mu/data/tuning/seasons/p5sh2/week_14/steps/0004_MAIN_MENU.png",
+ "lines": [
+  "SPORTS",
+  "LEVEL",
+  "TEAM PASS",
+  "Max. Level Reached",
+  "AUTHENTIC",
+  "PERSONA ENGINE",
+  "ONLINE LEAGUES",
+  "FRANCHISE"
+ ],
+ "words": [
+  {
+   "text": "SPORTS",
+   "box": [
+    52,
+    54,
+    35,
+    7
+   ],
+   "line": 0
+  },
+  {
+   "text": "LEVEL",
+   "box": [
+    165,
+    47,
+    49,
+    14
+   ],
+   "line": 1
+  },
+  {
+   "text": "TEAM",
+   "box": [
+    187,
+    184,
+    53,
+    15
+   ],
+   "line": 2
+  },
+  {
+   "text": "PASS",
+   "box": [
+    247,
+    184,
+    51,
+    15
+   ],
+   "line": 2
+  },
+  {
+   "text": "Max.",
+   "box": [
+    318,
+    142,
+    39,
+    15
+   ],
+   "line": 3
+  },
+  {
+   "text": "Level",
+   "box": [
+    364,
+    142,
+    45,
+    15
+   ],
+   "line": 3
+  },
+  {
+   "text": "Reached",
+   "box": [
+    416,
+    142,
+    78,
+    15
+   ],
+   "line": 3
+  },
+  {
+   "text": "AUTHENTIC",
+   "box": [
+    271,
+    443,
+    72,
+    16
+   ],
+   "line": 4
+  },
+  {
+   "text": "PERSONA",
+   "box": [
+    379,
+    443,
+    58,
+    16
+   ],
+   "line": 5
+  },
+  {
+   "text": "ENGINE",
+   "box": [
+    441,
+    443,
+    44,
+    16
+   ],
+   "line": 5
+  },
+  {
+   "text": "ONLINE",
+   "box": [
+    520,
+    443,
+    45,
+    16
+   ],
+   "line": 6
+  },
+  {
+   "text": "LEAGUES",
+   "box": [
+    569,
+    443,
+    54,
+    16
+   ],
+   "line": 6
+  },
+  {
+   "text": "FRANCHISE",
+   "box": [
+    145,
+    494,
+    617,
+    59
+   ],
+   "line": 7
+  }
+ ],
+ "hash": "7c7c38080000f8f8",
+ "loaded_franchise": null,
+ "t": 1796317172.344,
+ "timing_ms": {
+  "capture": 88.8,
+  "ocr": 146.6,
+  "save": 223.4,
+  "classify": 0.8
+ },
+ "transport": "daemon"
+}

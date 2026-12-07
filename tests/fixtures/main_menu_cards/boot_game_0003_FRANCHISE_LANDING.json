@@ -1,0 +1,518 @@
+{
+ "step": 3,
+ "screen": "FRANCHISE_LANDING",
+ "png": "/home/jrereyi/Project-Mu/data/pilot_runs/2026-11-17_045353_boot-game/steps/0003_FRANCHISE_LANDING.png",
+ "lines": [
+  "SPORTS",
+  "SELECT",
+  "LEVEL",
+  "Max. Level Reached",
+  "TEAM PASS",
+  "AUTHENTIC",
+  "PERSONA ENGINE",
+  "ONLINE LEAGUES",
+  "FRANCHISE",
+  "Feel like a real NFL coach and build your roster, powered by the new",
+  "Persona Engine. Play in a connected Franchise season with friends.",
+  "CREATE/ LOAD",
+  "HELP",
+  "SEARCH",
+  "EXIT",
+  "WON'T GO BACK AGAIN",
+  "Alex Warren"
+ ],
+ "words": [
+  {
+   "text": "SPORTS",
+   "box": [
+    52,
+    54,
+    35,
+    7
+   ],
+   "line": 0
+  },
+  {
+   "text": "SELECT",
+   "box": [
+    95,
+    1043,
+    45,
+    16
+   ],
+   "line": 1
+  },
+  {
+   "text": "LEVEL",
+   "box": [
+    165,
+    47,
+    49,
+    14
+   ],
+   "line": 2
+  },
+  {
+   "text": "Max.",
+   "box": [
+    318,
+    142,
+    39,
+    15
+   ],
+   "line": 3
+  },
+  {
+   "text": "Level",
+   "box": [
+    364,
+    142,
+    45,
+    15
+   ],
+   "line": 3
+  },
+  {
+   "text": "Reached",
+   "box": [
+    416,
+    142,
+    78,
+    15
+   ],
+   "line": 3
+  },
+  {
+   "text": "TEAM",
+   "box": [
+    187,
+    184,
+    53,
+    15
+   ],
+   "line": 4
+  },
+  {
+   "text": "PASS",
+   "box": [
+    247,
+    184,
+    51,
+    15
+   ],
+   "line": 4
+  },
+  {
+   "text": "AUTHENTIC",
+   "box": [
+    313,
+    443,
+    72,
+    16
+   ],
+   "line": 5
+  },
+  {
+   "text": "PERSONA",
+   "box": [
+    421,
+    443,
+    58,
+    16
+   ],
+   "line": 6
+  },
+  {
+   "text": "ENGINE",
+   "box": [
+    483,
+    443,
+    44,
+    16
+   ],
+   "line": 6
+  },
+  {
+   "text": "ONLINE",
+   "box": [
+    562,
+    443,
+    45,
+    16
+   ],
+   "line": 7
+  },
+  {
+   "text": "LEAGUES",
+   "box": [
+    611,
+    443,
+    54,
+    16
+   ],
+   "line": 7
+  },
+  {
+   "text": "FRANCHISE",
+   "box": [
+    145,
+    494,
+    617,
+    59
+   ],
+   "line": 8
+  },
+  {
+   "text": "Feel",
+   "box": [
+    145,
+    576,
+    42,
+    16
+   ],
+   "line": 9
+  },
+  {
+   "text": "like",
+   "box": [
+    196,
+    576,
+    33,
+    16
+   ],
+   "line": 9
+  },
+  {
+   "text": "a",
+   "box": [
+    236,
+    580,
+    10,
+    12
+   ],
+   "line": 9
+  },
+  {
+   "text": "real",
+   "box": [
+    254,
+    576,
+    36,
+    16
+   ],
+   "line": 9
+  },
+  {
+   "text": "NFL",
+   "box": [
+    299,
+    576,
+    42,
+    16
+   ],
+   "line": 9
+  },
+  {
+   "text": "coach",
+   "box": [
+    348,
+    576,
+    60,
+    16
+   ],
+   "line": 9
+  },
+  {
+   "text": "and",
+   "box": [
+    416,
+    576,
+    37,
+    16
+   ],
+   "line": 9
+  },
+  {
+   "text": "build",
+   "box": [
+    462,
+    576,
+    49,
+    16
+   ],
+   "line": 9
+  },
+  {
+   "text": "your",
+   "box": [
+    518,
+    580,
+    48,
+    16
+   ],
+   "line": 9
+  },
+  {
+   "text": "roster,",
+   "box": [
+    573,
+    577,
+    67,
+    19
+   ],
+   "line": 9
+  },
+  {
+   "text": "powered",
+   "box": [
+    649,
+    576,
+    90,
+    20
+   ],
+   "line": 9
+  },
+  {
+   "text": "by",
+   "box": [
+    748,
+    576,
+    23,
+    20
+   ],
+   "line": 9
+  },
+  {
+   "text": "the",
+   "box": [
+    778,
+    576,
+    34,
+    16
+   ],
+   "line": 9
+  },
+  {
+   "text": "new",
+   "box": [
+    820,
+    580,
+    43,
+    12
+   ],
+   "line": 9
+  },
+  {
+   "text": "Persona",
+   "box": [
+    145,
+    599,
+    85,
+    16
+   ],
+   "line": 10
+  },
+  {
+   "text": "Engine.",
+   "box": [
+    238,
+    599,
+    76,
+    20
+   ],
+   "line": 10
+  },
+  {
+   "text": "Play",
+   "box": [
+    323,
+    599,
+    42,
+    20
+   ],
+   "line": 10
+  },
+  {
+   "text": "in",
+   "box": [
+    373,
+    599,
+    15,
+    16
+   ],
+   "line": 10
+  },
+  {
+   "text": "a",
+   "box": [
+    396,
+    603,
+    10,
+    12
+   ],
+   "line": 10
+  },
+  {
+   "text": "connected",
+   "box": [
+    413,
+    599,
+    111,
+    16
+   ],
+   "line": 10
+  },
+  {
+   "text": "Franchise",
+   "box": [
+    533,
+    599,
+    102,
+    16
+   ],
+   "line": 10
+  },
+  {
+   "text": "season",
+   "box": [
+    642,
+    603,
+    73,
+    12
+   ],
+   "line": 10
+  },
+  {
+   "text": "with",
+   "box": [
+    722,
+    599,
+    44,
+    16
+   ],
+   "line": 10
+  },
+  {
+   "text": "friends.",
+   "box": [
+    774,
+    599,
+    79,
+    16
+   ],
+   "line": 10
+  },
+  {
+   "text": "CREATE/",
+   "box": [
+    172,
+    863,
+    94,
+    29
+   ],
+   "line": 11
+  },
+  {
+   "text": "LOAD",
+   "box": [
+    271,
+    866,
+    50,
+    24
+   ],
+   "line": 11
+  },
+  {
+   "text": "HELP",
+   "box": [
+    203,
+    1043,
+    30,
+    16
+   ],
+   "line": 12
+  },
+  {
+   "text": "SEARCH",
+   "box": [
+    607,
+    855,
+    60,
+    21
+   ],
+   "line": 13
+  },
+  {
+   "text": "EXIT",
+   "box": [
+    442,
+    1043,
+    26,
+    16
+   ],
+   "line": 14
+  },
+  {
+   "text": "WON'T",
+   "box": [
+    1458,
+    1035,
+    68,
+    11
+   ],
+   "line": 15
+  },
+  {
+   "text": "GO",
+   "box": [
+    1531,
+    1035,
+    31,
+    11
+   ],
+   "line": 15
+  },
+  {
+   "text": "BACK",
+   "box": [
+    1566,
+    1035,
+    57,
+    11
+   ],
+   "line": 15
+  },
+  {
+   "text": "AGAIN",
+   "box": [
+    1626,
+    1035,
+    66,
+    11
+   ],
+   "line": 15
+  },
+  {
+   "text": "Alex",
+   "box": [
+    1458,
+    1049,
+    39,
+    12
+   ],
+   "line": 16
+  },
+  {
+   "text": "Warren",
+   "box": [
+    1501,
+    1049,
+    65,
+    12
+   ],
+   "line": 16
+  }
+ ],
+ "hash": "3c1800607078f8fc",
+ "loaded_franchise": null
+}

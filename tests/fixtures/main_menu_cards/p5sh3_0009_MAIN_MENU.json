@@ -1,0 +1,378 @@
+{
+ "step": 9,
+ "screen": "MAIN_MENU",
+ "png": "/home/jrereyi/Project-Mu/data/tuning/seasons/P5SH3/week_06/steps/0009_MAIN_MENU.png",
+ "lines": [
+  "LEVEL",
+  "Max Level Reached",
+  "TEAM PASS",
+  "AUTHENTIC PERSONAENGINE",
+  "ONLINELEAGLIES",
+  "FRANCHISE",
+  "Feel like a real NFL coach and build your roster, powered by the new",
+  "Persona Engine. Play in a connected Franchise season with friends.",
+  "PROFILEUUVAILABIE"
+ ],
+ "words": [
+  {
+   "text": "LEVEL",
+   "box": [
+    112,
+    31,
+    32,
+    10
+   ],
+   "line": 0
+  },
+  {
+   "text": "Max",
+   "box": [
+    213,
+    94,
+    24,
+    10
+   ],
+   "line": 1
+  },
+  {
+   "text": "Level",
+   "box": [
+    244,
+    94,
+    30,
+    10
+   ],
+   "line": 1
+  },
+  {
+   "text": "Reached",
+   "box": [
+    278,
+    94,
+    52,
+    10
+   ],
+   "line": 1
+  },
+  {
+   "text": "TEAM",
+   "box": [
+    126,
+    122,
+    35,
+    10
+   ],
+   "line": 2
+  },
+  {
+   "text": "PASS",
+   "box": [
+    166,
+    122,
+    34,
+    10
+   ],
+   "line": 2
+  },
+  {
+   "text": "AUTHENTIC",
+   "box": [
+    182,
+    295,
+    48,
+    10
+   ],
+   "line": 3
+  },
+  {
+   "text": "PERSONAENGINE",
+   "box": [
+    254,
+    295,
+    70,
+    10
+   ],
+   "line": 3
+  },
+  {
+   "text": "ONLINELEAGLIES",
+   "box": [
+    348,
+    295,
+    68,
+    10
+   ],
+   "line": 4
+  },
+  {
+   "text": "FRANCHISE",
+   "box": [
+    98,
+    328,
+    410,
+    40
+   ],
+   "line": 5
+  },
+  {
+   "text": "Feel",
+   "box": [
+    98,
+    383,
+    28,
+    11
+   ],
+   "line": 6
+  },
+  {
+   "text": "like",
+   "box": [
+    132,
+    383,
+    22,
+    11
+   ],
+   "line": 6
+  },
+  {
+   "text": "a",
+   "box": [
+    159,
+    386,
+    7,
+    8
+   ],
+   "line": 6
+  },
+  {
+   "text": "real",
+   "box": [
+    171,
+    383,
+    24,
+    11
+   ],
+   "line": 6
+  },
+  {
+   "text": "NFL",
+   "box": [
+    201,
+    383,
+    28,
+    11
+   ],
+   "line": 6
+  },
+  {
+   "text": "coach",
+   "box": [
+    233,
+    383,
+    40,
+    11
+   ],
+   "line": 6
+  },
+  {
+   "text": "and",
+   "box": [
+    278,
+    383,
+    25,
+    11
+   ],
+   "line": 6
+  },
+  {
+   "text": "build",
+   "box": [
+    309,
+    383,
+    33,
+    11
+   ],
+   "line": 6
+  },
+  {
+   "text": "your",
+   "box": [
+    346,
+    386,
+    32,
+    10
+   ],
+   "line": 6
+  },
+  {
+   "text": "roster,",
+   "box": [
+    383,
+    384,
+    44,
+    12
+   ],
+   "line": 6
+  },
+  {
+   "text": "powered",
+   "box": [
+    433,
+    383,
+    60,
+    13
+   ],
+   "line": 6
+  },
+  {
+   "text": "by",
+   "box": [
+    499,
+    383,
+    16,
+    13
+   ],
+   "line": 6
+  },
+  {
+   "text": "the",
+   "box": [
+    519,
+    383,
+    23,
+    11
+   ],
+   "line": 6
+  },
+  {
+   "text": "new",
+   "box": [
+    547,
+    386,
+    29,
+    8
+   ],
+   "line": 6
+  },
+  {
+   "text": "Persona",
+   "box": [
+    98,
+    398,
+    57,
+    11
+   ],
+   "line": 7
+  },
+  {
+   "text": "Engine.",
+   "box": [
+    160,
+    398,
+    51,
+    14
+   ],
+   "line": 7
+  },
+  {
+   "text": "Play",
+   "box": [
+    217,
+    398,
+    28,
+    14
+   ],
+   "line": 7
+  },
+  {
+   "text": "in",
+   "box": [
+    250,
+    398,
+    10,
+    11
+   ],
+   "line": 7
+  },
+  {
+   "text": "a",
+   "box": [
+    265,
+    401,
+    7,
+    8
+   ],
+   "line": 7
+  },
+  {
+   "text": "connected",
+   "box": [
+    276,
+    398,
+    74,
+    11
+   ],
+   "line": 7
+  },
+  {
+   "text": "Franchise",
+   "box": [
+    356,
+    398,
+    68,
+    11
+   ],
+   "line": 7
+  },
+  {
+   "text": "season",
+   "box": [
+    429,
+    401,
+    48,
+    8
+   ],
+   "line": 7
+  },
+  {
+   "text": "with",
+   "box": [
+    482,
+    398,
+    29,
+    11
+   ],
+   "line": 7
+  },
+  {
+   "text": "friends.",
+   "box": [
+    516,
+    398,
+    53,
+    11
+   ],
+   "line": 7
+  },
+  {
+   "text": "PROFILEUUVAILABIE",
+   "box": [
+    1028,
+    694,
+    102,
+    11
+   ],
+   "line": 8
+  }
+ ],
+ "hash": "8000006077fcfcf0",
+ "loaded_franchise": null,
+ "t": 1796415375.821,
+ "timing_ms": {
+  "capture": 32.2,
+  "ocr": 64.3,
+  "save": 106.7,
+  "classify": 0.7
+ },
+ "transport": "daemon"
+}

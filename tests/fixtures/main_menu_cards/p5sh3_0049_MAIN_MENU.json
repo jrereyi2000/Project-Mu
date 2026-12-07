@@ -1,0 +1,220 @@
+{
+ "step": 49,
+ "screen": "MAIN_MENU",
+ "png": "/home/jrereyi/Project-Mu/data/tuning/seasons/P5SH3/week_01/steps/0049_MAIN_MENU.png",
+ "lines": [
+  "SPORTS",
+  "LEVEL",
+  "Max. Level Reached",
+  "TEAM PASS",
+  "AUTHENTIC",
+  "PERSONA ENGINE",
+  "ONLINE LEAGUES",
+  "FRANCHISE",
+  "O Leagues",
+  "SELECT HELP",
+  "PROFILE UNAVAILABLE"
+ ],
+ "words": [
+  {
+   "text": "SPORTS",
+   "box": [
+    53,
+    54,
+    34,
+    7
+   ],
+   "line": 0
+  },
+  {
+   "text": "LEVEL",
+   "box": [
+    165,
+    47,
+    49,
+    14
+   ],
+   "line": 1
+  },
+  {
+   "text": "Max.",
+   "box": [
+    318,
+    142,
+    39,
+    15
+   ],
+   "line": 2
+  },
+  {
+   "text": "Level",
+   "box": [
+    364,
+    142,
+    45,
+    15
+   ],
+   "line": 2
+  },
+  {
+   "text": "Reached",
+   "box": [
+    416,
+    142,
+    78,
+    15
+   ],
+   "line": 2
+  },
+  {
+   "text": "TEAM",
+   "box": [
+    187,
+    184,
+    53,
+    15
+   ],
+   "line": 3
+  },
+  {
+   "text": "PASS",
+   "box": [
+    247,
+    184,
+    51,
+    15
+   ],
+   "line": 3
+  },
+  {
+   "text": "AUTHENTIC",
+   "box": [
+    271,
+    443,
+    72,
+    16
+   ],
+   "line": 4
+  },
+  {
+   "text": "PERSONA",
+   "box": [
+    379,
+    443,
+    58,
+    16
+   ],
+   "line": 5
+  },
+  {
+   "text": "ENGINE",
+   "box": [
+    441,
+    443,
+    44,
+    16
+   ],
+   "line": 5
+  },
+  {
+   "text": "ONLINE",
+   "box": [
+    520,
+    443,
+    45,
+    16
+   ],
+   "line": 6
+  },
+  {
+   "text": "LEAGUES",
+   "box": [
+    569,
+    443,
+    54,
+    16
+   ],
+   "line": 6
+  },
+  {
+   "text": "FRANCHISE",
+   "box": [
+    145,
+    494,
+    617,
+    59
+   ],
+   "line": 7
+  },
+  {
+   "text": "O",
+   "box": [
+    144,
+    576,
+    12,
+    16
+   ],
+   "line": 8
+  },
+  {
+   "text": "Leagues",
+   "box": [
+    164,
+    576,
+    89,
+    20
+   ],
+   "line": 8
+  },
+  {
+   "text": "SELECT",
+   "box": [
+    95,
+    1043,
+    45,
+    16
+   ],
+   "line": 9
+  },
+  {
+   "text": "HELP",
+   "box": [
+    203,
+    1043,
+    30,
+    16
+   ],
+   "line": 9
+  },
+  {
+   "text": "PROFILE",
+   "box": [
+    1544,
+    1044,
+    56,
+    16
+   ],
+   "line": 10
+  },
+  {
+   "text": "UNAVAILABLE",
+   "box": [
+    1604,
+    1044,
+    94,
+    16
+   ],
+   "line": 10
+  }
+ ],
+ "hash": "3c383020007cfcf8",
+ "loaded_franchise": null,
+ "t": 1796401834.742,
+ "timing_ms": {
+  "capture": 66.5,
+  "ocr": 116.9,
+  "save": 180.7,
+  "classify": 0.6
+ },
+ "transport": "daemon"
+}

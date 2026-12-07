@@ -696,7 +696,7 @@
       }
     },
     "PROGRESSION_WARNING": {
-      "note": "Spike b6: loading a franchise offline. Drawn over CURRENT FRANCHISES, so it comes before FRANCHISE_LIST. Proceed is highlighted on arrival; the franchise loads in about 25 s. PROCEED WITHOUT PROGRESSION is the only confirm a load or step suggestion takes; CANCEL is the catalogued back-out to FRANCHISE_LIST that goto/quit takes (it is drawn, so the highlight check reads it, and it loads nothing). Both are catalog confirms because a confirm step must be in confirm_ok (D13, M-1792 NEW-A).",
+      "note": "Spike b6: loading a franchise offline. Drawn over CURRENT FRANCHISES, so it comes before FRANCHISE_LIST. Proceed is highlighted on arrival; the franchise loads in about 25 s. PROCEED WITHOUT PROGRESSION is the only confirm a load or step suggestion takes; CANCEL is the catalogued back-out to FRANCHISE_LIST that goto/quit takes (it is drawn, so the highlight check reads it, and it loads nothing) — note that when PROGRESSION_WARNING was opened from MAIN_MENU's CONTINUE card instead of CURRENT FRANCHISES, CANCEL actually returns to the landing panel (MAIN_MENU, PROTORUNC 0107->0108). Both are catalog confirms because a confirm step must be in confirm_ok (D13, M-1792 NEW-A).",
       "all": [
         "PROGRESSION WARNING"
       ],
@@ -2189,7 +2189,7 @@
       }
     },
     "MAIN_MENU": {
-      "note": "Observed G0 2026-11-01 main-menu Franchise selection; words re-anchored 2026-11-10 after a P2-01 run (parse step 0002 of 2026-11-10_013118_sim-season) where stylised AUTHENTIC read as LUTHENTIC and flipped the screen to UNKNOWN. JR 2026-11-10: the mode rail is vertical and one Down press moves ULTIMATE TEAM -> FRANCHISE, which is how a run starting on another mode can reach this screen (not yet modelled as an exit). Only Franchise may be confirmed; other modes are not authorized. Absent on Mu Franchise Only: the one-mode main menu reads as FRANCHISE_LANDING (2026-11-11).",
+      "note": "Observed G0 2026-11-01 main-menu Franchise selection; words re-anchored 2026-11-10 after a P2-01 run (parse step 0002 of 2026-11-10_013118_sim-season) where stylised AUTHENTIC read as LUTHENTIC and flipped the screen to UNKNOWN. JR 2026-11-10: the mode rail is vertical and one Down press moves ULTIMATE TEAM -> FRANCHISE, which is how a run starting on another mode can reach this screen (not yet modelled as an exit). Only Franchise may be confirmed; other modes are not authorized. Absent on Mu Franchise Only: the one-mode main menu reads as FRANCHISE_LANDING (2026-11-11). On current captures (M-3940), every MAIN_MENU frame with cards drawn is the FRANCHISE_LANDING panel whose card labels Windows OCR dropped, so Space there clicks whichever card (CONTINUE, CREATE / LOAD, SEARCH) is highlighted rather than a mode tile.",
       "all": [
         "FRANCHISE"
       ],

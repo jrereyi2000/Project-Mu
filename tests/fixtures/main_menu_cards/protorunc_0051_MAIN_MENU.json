@@ -1,0 +1,472 @@
+{
+ "step": 51,
+ "screen": "MAIN_MENU",
+ "png": "/home/jrereyi/Project-Mu/data/tuning/seasons/PROTORUNC/week_01-2/steps/0051_MAIN_MENU.png",
+ "lines": [
+  "LEVEL",
+  "Max. Level Reached",
+  "d TEAM PASS",
+  "AUTHENTIC",
+  "PERSONA ENGINE",
+  "ONLINE LEAGUES",
+  "FRANCHISE",
+  "Feel like a real NFL coach and build your roster, powered by the new",
+  "Persona Engine. Play in a connected Franchise season with friends.",
+  "Please Wait",
+  "SELECT",
+  "HELP",
+  "SIGN IN TOEA"
+ ],
+ "words": [
+  {
+   "text": "LEVEL",
+   "box": [
+    227,
+    43,
+    46,
+    13
+   ],
+   "line": 0
+  },
+  {
+   "text": "Max.",
+   "box": [
+    369,
+    131,
+    36,
+    14
+   ],
+   "line": 1
+  },
+  {
+   "text": "Level",
+   "box": [
+    411,
+    131,
+    42,
+    14
+   ],
+   "line": 1
+  },
+  {
+   "text": "Reached",
+   "box": [
+    459,
+    131,
+    72,
+    14
+   ],
+   "line": 1
+  },
+  {
+   "text": "d",
+   "box": [
+    211,
+    164,
+    27,
+    27
+   ],
+   "line": 2
+  },
+  {
+   "text": "TEAM",
+   "box": [
+    248,
+    170,
+    49,
+    14
+   ],
+   "line": 2
+  },
+  {
+   "text": "PASS",
+   "box": [
+    303,
+    170,
+    47,
+    14
+   ],
+   "line": 2
+  },
+  {
+   "text": "AUTHENTIC",
+   "box": [
+    325,
+    409,
+    67,
+    15
+   ],
+   "line": 3
+  },
+  {
+   "text": "PERSONA",
+   "box": [
+    425,
+    409,
+    54,
+    15
+   ],
+   "line": 4
+  },
+  {
+   "text": "ENGINE",
+   "box": [
+    482,
+    409,
+    41,
+    15
+   ],
+   "line": 4
+  },
+  {
+   "text": "ONLINE",
+   "box": [
+    555,
+    409,
+    42,
+    15
+   ],
+   "line": 5
+  },
+  {
+   "text": "LEAGUES",
+   "box": [
+    600,
+    409,
+    50,
+    15
+   ],
+   "line": 5
+  },
+  {
+   "text": "FRANCHISE",
+   "box": [
+    209,
+    456,
+    569,
+    54
+   ],
+   "line": 6
+  },
+  {
+   "text": "Feel",
+   "box": [
+    209,
+    532,
+    39,
+    15
+   ],
+   "line": 7
+  },
+  {
+   "text": "like",
+   "box": [
+    256,
+    532,
+    30,
+    15
+   ],
+   "line": 7
+  },
+  {
+   "text": "a",
+   "box": [
+    293,
+    535,
+    9,
+    12
+   ],
+   "line": 7
+  },
+  {
+   "text": "real",
+   "box": [
+    309,
+    532,
+    34,
+    15
+   ],
+   "line": 7
+  },
+  {
+   "text": "NFL",
+   "box": [
+    351,
+    532,
+    39,
+    15
+   ],
+   "line": 7
+  },
+  {
+   "text": "coach",
+   "box": [
+    396,
+    532,
+    56,
+    15
+   ],
+   "line": 7
+  },
+  {
+   "text": "and",
+   "box": [
+    459,
+    532,
+    34,
+    15
+   ],
+   "line": 7
+  },
+  {
+   "text": "build",
+   "box": [
+    501,
+    532,
+    46,
+    15
+   ],
+   "line": 7
+  },
+  {
+   "text": "your",
+   "box": [
+    553,
+    535,
+    44,
+    15
+   ],
+   "line": 7
+  },
+  {
+   "text": "roster,",
+   "box": [
+    604,
+    533,
+    62,
+    17
+   ],
+   "line": 7
+  },
+  {
+   "text": "powered",
+   "box": [
+    674,
+    532,
+    83,
+    18
+   ],
+   "line": 7
+  },
+  {
+   "text": "by",
+   "box": [
+    765,
+    532,
+    22,
+    18
+   ],
+   "line": 7
+  },
+  {
+   "text": "the",
+   "box": [
+    793,
+    532,
+    31,
+    15
+   ],
+   "line": 7
+  },
+  {
+   "text": "new",
+   "box": [
+    832,
+    535,
+    40,
+    12
+   ],
+   "line": 7
+  },
+  {
+   "text": "Persona",
+   "box": [
+    209,
+    553,
+    79,
+    15
+   ],
+   "line": 8
+  },
+  {
+   "text": "Engine.",
+   "box": [
+    295,
+    553,
+    70,
+    18
+   ],
+   "line": 8
+  },
+  {
+   "text": "Play",
+   "box": [
+    373,
+    553,
+    39,
+    18
+   ],
+   "line": 8
+  },
+  {
+   "text": "in",
+   "box": [
+    419,
+    553,
+    14,
+    15
+   ],
+   "line": 8
+  },
+  {
+   "text": "a",
+   "box": [
+    441,
+    557,
+    9,
+    11
+   ],
+   "line": 8
+  },
+  {
+   "text": "connected",
+   "box": [
+    456,
+    553,
+    103,
+    15
+   ],
+   "line": 8
+  },
+  {
+   "text": "Franchise",
+   "box": [
+    567,
+    553,
+    94,
+    15
+   ],
+   "line": 8
+  },
+  {
+   "text": "season",
+   "box": [
+    668,
+    557,
+    67,
+    11
+   ],
+   "line": 8
+  },
+  {
+   "text": "with",
+   "box": [
+    741,
+    553,
+    41,
+    15
+   ],
+   "line": 8
+  },
+  {
+   "text": "friends.",
+   "box": [
+    789,
+    553,
+    73,
+    15
+   ],
+   "line": 8
+  },
+  {
+   "text": "Please",
+   "box": [
+    1706,
+    897,
+    51,
+    11
+   ],
+   "line": 9
+  },
+  {
+   "text": "Wait",
+   "box": [
+    1760,
+    897,
+    35,
+    11
+   ],
+   "line": 9
+  },
+  {
+   "text": "SELECT",
+   "box": [
+    163,
+    963,
+    41,
+    15
+   ],
+   "line": 10
+  },
+  {
+   "text": "HELP",
+   "box": [
+    262,
+    963,
+    28,
+    15
+   ],
+   "line": 11
+  },
+  {
+   "text": "SIGN",
+   "box": [
+    347,
+    963,
+    26,
+    15
+   ],
+   "line": 12
+  },
+  {
+   "text": "IN",
+   "box": [
+    378,
+    963,
+    10,
+    15
+   ],
+   "line": 12
+  },
+  {
+   "text": "TOEA",
+   "box": [
+    393,
+    963,
+    33,
+    15
+   ],
+   "line": 12
+  }
+ ],
+ "hash": "38382878387cfcf0",
+ "loaded_franchise": null,
+ "t": 1796654855.472,
+ "timing_ms": {
+  "capture": 61.8,
+  "ocr": 102.9,
+  "save": 137.0,
+  "classify": 1.3
+ },
+ "transport": "daemon"
+}

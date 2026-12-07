@@ -516,34 +516,54 @@ def _draw_landing_card_png(path, words, card_index):
     im.save(path)
 
 
+def _load_card_fixture(name, *, strip_cards=False):
+    from tools.madden_pilot import screens
+
+    fix_dir = Path(__file__).resolve().parent / "fixtures" / "main_menu_cards"
+    doc = json.loads((fix_dir / f"{name}.json").read_text())
+    png = str(fix_dir / f"{name}.png")
+    words = doc["words"]
+    lines = doc["lines"]
+    if strip_cards:
+        words = [
+            w for w in words
+            if not w["text"].upper().startswith(("CONTINUE", "CREATE", "LOAD", "SEARCH", "/"))
+        ]
+        lines = [
+            ln for ln in lines
+            if not any(tok in ln.upper() for tok in ("CONTINUE", "CREATE", "LOAD", "SEARCH"))
+        ]
+    return screens.Frame(png, words, lines), doc
+
+
 def test_protorunc_main_menu_reads_continue_card_and_navigates_to_create_load(tmp_path):
-    """M-3940: PROTORUNC 0106_MAIN_MENU drops CONTINUE/CREATE/SEARCH from OCR so classify returns
-    MAIN_MENU; landing_card_highlight reads CONTINUE, confirm_on refuses Space on CONTINUE, and
-    goto('FRANCHISE_LIST') steps right onto CREATE / LOAD before confirming."""
+    """M-3940 / M-3947 N2: real MAIN_MENU frames drop CONTINUE/CREATE/SEARCH from OCR so classify
+    returns MAIN_MENU; landing_card_highlight reads CONTINUE, CREATE / LOAD (1922x997 and 1279x718),
+    and SEARCH (1920x1080), confirm_on refuses Space on CONTINUE, and goto('FRANCHISE_LIST') steps
+    onto CREATE / LOAD before confirming."""
+    from PIL import ImageDraw
     from tools.madden_pilot import navigate, screens
 
     cat = screens.load_catalog()
-    fix_dir = Path(__file__).resolve().parent / "fixtures" / "main_menu_cards"
-    doc = json.loads((fix_dir / "protorunc_0106_MAIN_MENU.json").read_text())
-    png = str(fix_dir / "protorunc_0106_MAIN_MENU.png")
-    fr_continue = screens.Frame(png, doc["words"], doc["lines"])
+    fr_continue, doc = _load_card_fixture("protorunc_0106_MAIN_MENU")
     assert screens.classify(fr_continue, cat) == "MAIN_MENU"
     assert screens.landing_card_highlight(fr_continue) == "CONTINUE"
 
-    # Synthetic CREATE / LOAD, SEARCH, and ambiguous dual-bar frames sharing the same OCR
-    c2_png = tmp_path / "c2.png"
-    _draw_landing_card_png(c2_png, doc["words"], 1)
-    fr_create = screens.Frame(str(c2_png), doc["words"], doc["lines"])
+    # Real CREATE / LOAD (1922x997 and 1279x718) and SEARCH (1920x1080) MAIN_MENU frames
+    fr_create, _ = _load_card_fixture("protorunc_0051_MAIN_MENU")
+    assert screens.classify(fr_create, cat) == "MAIN_MENU"
     assert screens.landing_card_highlight(fr_create) == "CREATE / LOAD"
 
-    c3_png = tmp_path / "c3.png"
-    _draw_landing_card_png(c3_png, doc["words"], 2)
-    fr_search = screens.Frame(str(c3_png), doc["words"], doc["lines"])
+    fr_create_720, _ = _load_card_fixture("p5sh3_0009_MAIN_MENU")
+    assert screens.classify(fr_create_720, cat) == "MAIN_MENU"
+    assert screens.landing_card_highlight(fr_create_720) == "CREATE / LOAD"
+
+    fr_search, _ = _load_card_fixture("p5sh3_0049_MAIN_MENU")
+    assert screens.classify(fr_search, cat) == "MAIN_MENU"
     assert screens.landing_card_highlight(fr_search) == "SEARCH"
 
     both_png = tmp_path / "both.png"
-    from PIL import ImageDraw
-    im_both = Image.open(png).convert("RGB")
+    im_both = Image.open(fr_continue.png).convert("RGB")
     fbox = next(w["box"] for w in doc["words"] if w["text"].upper() == "FRANCHISE")
     fx, fy, fw, fh = fbox
     ImageDraw.Draw(im_both).rectangle(
@@ -697,3 +717,214 @@ def test_main_menu_confirm_refuses_unreadable_real_png_without_card_bar(tmp_path
     with pytest.raises(navigate.Stuck):
         p.confirm_on("MAIN_MENU", "FRANCHISE")
     assert d.keys == []
+
+
+def test_two_card_game_in_progress_landing_reads_create_load_and_search(tmp_path, monkeypatch):
+    """M-3947 M1: on Madden's real two-card GAME IN PROGRESS landing (CREATE / LOAD in slot 1,
+    SEARCH in slot 2, empty slot 3), landing_card_highlight, goto, and highlighted() never read
+    one card off or step right onto SEARCH."""
+    from PIL import ImageDraw
+    from tools.madden_pilot import navigate, screens
+
+    cat = screens.load_catalog()
+    fr_full, _ = _load_card_fixture("boot_game_0003_FRANCHISE_LANDING")
+    fr_stripped, _ = _load_card_fixture("boot_game_0003_FRANCHISE_LANDING", strip_cards=True)
+
+    # (i) Real boot-game PNG: CREATE / LOAD in slot 1, never CONTINUE (both full and stripped OCR)
+    assert screens.classify(fr_full, cat) == "FRANCHISE_LANDING"
+    assert screens.classify(fr_stripped, cat) == "MAIN_MENU"
+    assert screens.landing_card_highlight(fr_full) == "CREATE / LOAD"
+    assert screens.landing_card_highlight(fr_stripped) == "CREATE / LOAD"
+
+    # Repaint slot 2 white bar (SEARCH in the two-card layout): must read SEARCH, never CREATE / LOAD
+    slot2_png = tmp_path / "two_card_slot2.png"
+    im = Image.open(fr_stripped.png).convert("RGB")
+    fx, fy, fw, fh = fr_stripped.find("FRANCHISE")[:4]
+    dr = ImageDraw.Draw(im)
+    dr.rectangle([int(fx + 0.05 * fw), int(fy + fh + 0.45 * fw),
+                  int(fx + 0.70 * fw), int(fy + fh + 0.64 * fw)], fill=(40, 60, 110))
+    dr.rectangle([int(fx + 0.76 * fw), int(fy + fh + 0.48 * fw),
+                  int(fx + 1.29 * fw), int(fy + fh + 0.58 * fw)], fill=(245, 245, 245))
+    im.save(slot2_png)
+    fr_slot2 = screens.Frame(str(slot2_png), fr_stripped.words, fr_stripped.lines)
+    assert screens.landing_card_highlight(fr_slot2) == "SEARCH"
+
+    # (ii) Stripped two-card frame (MAIN_MENU): goto("FRANCHISE_LIST") presses space directly (no right)
+    list_words = [{"text": "CURRENT", "box": [100, 50, 120, 30], "line": 0},
+                  {"text": "FRANCHISES", "box": [230, 50, 160, 30], "line": 0}]
+    fr_list = screens.Frame(None, list_words, ["CURRENT FRANCHISES"])
+
+    class _TwoCardDriver:
+        def __init__(self, frames, start_idx=0):
+            self.frames = list(frames)
+            self.idx = start_idx
+            self.keys = []
+
+        def call(self, cmd):
+            if cmd[0] == "key":
+                key = cmd[cmd.index("--name") + 1]
+                self.keys.append(key)
+                if key == "right":
+                    self.idx = min(len(self.frames) - 1, self.idx + 1)
+                elif key == "left":
+                    self.idx = max(0, self.idx - 1)
+                elif key == "space":
+                    self.idx = len(self.frames) - 1
+                return {"ok": True}
+            if cmd[0] == "look":
+                cur = self.frames[self.idx]
+                out = cmd[cmd.index("--out") + 1]
+                if cur.png:
+                    Image.open(cur.png).save(out)
+                return {"ok": True, "words": cur.words, "lines": cur.lines,
+                        "png": out if cur.png else None}
+            return {"ok": True}
+
+    d_direct = _TwoCardDriver([fr_stripped, fr_list])
+    p_direct = navigate.Pilot(cat, tmp_path / "direct", driver=d_direct,
+                              sleep=lambda s: None, clock=lambda: 0.0)
+    p_direct.goto("FRANCHISE_LIST")
+    assert d_direct.keys == ["space"]
+    assert p_direct.screen == "FRANCHISE_LIST"
+
+    # Starting on slot 2 (SEARCH) steps left onto slot 1 (CREATE / LOAD) then presses space
+    d_search = _TwoCardDriver([fr_stripped, fr_slot2, fr_list], start_idx=1)
+    p_search = navigate.Pilot(cat, tmp_path / "from_search", driver=d_search,
+                              sleep=lambda s: None, clock=lambda: 0.0)
+    p_search.goto("FRANCHISE_LIST")
+    assert d_search.keys == ["left", "space"]
+    assert p_search.screen == "FRANCHISE_LIST"
+
+    # (iii) FRANCHISE_LANDING with border_highlight forced to None: highlighted() reads CREATE / LOAD
+    monkeypatch.setattr(navigate, "border_highlight", lambda *a, **kw: None)
+    d_hl = _TwoCardDriver([fr_full])
+    p_hl = navigate.Pilot(cat, tmp_path / "hl", driver=d_hl,
+                          sleep=lambda s: None, clock=lambda: 0.0)
+    assert p_hl.look()[1] == "FRANCHISE_LANDING"
+    assert p_hl.highlighted() == "CREATE / LOAD"
+
+
+def test_main_menu_cardless_transitional_relooks_bounded(tmp_path):
+    """M-3947 L1: a card-less transitional MAIN_MENU frame idles and re-looks until cards draw,
+    stopping Stuck with zero keys if cards never draw within stuck_limit."""
+    from tools.madden_pilot import navigate, screens
+
+    cat = screens.load_catalog()
+    fr_cardless, _ = _load_card_fixture("p5sh2_0004_MAIN_MENU")
+    fr_continue, _ = _load_card_fixture("protorunc_0106_MAIN_MENU")
+    fr_create, _ = _load_card_fixture("protorunc_0051_MAIN_MENU")
+    assert screens.classify(fr_cardless, cat) == "MAIN_MENU"
+    assert screens.landing_card_highlight(fr_cardless) is None
+
+    list_words = [{"text": "CURRENT", "box": [100, 50, 120, 30], "line": 0},
+                  {"text": "FRANCHISES", "box": [230, 50, 160, 30], "line": 0}]
+    fr_list = screens.Frame(None, list_words, ["CURRENT FRANCHISES"])
+
+    class _AnimDriver:
+        def __init__(self, cardless_looks):
+            self.cardless_looks = cardless_looks
+            self.looks = 0
+            self.idx = 0
+            self.frames = [fr_continue, fr_create, fr_list]
+            self.keys = []
+
+        def call(self, cmd):
+            if cmd[0] == "key":
+                key = cmd[cmd.index("--name") + 1]
+                self.keys.append(key)
+                if key == "right":
+                    self.idx = 1
+                elif key == "space":
+                    self.idx = 2
+                return {"ok": True}
+            if cmd[0] == "look":
+                self.looks += 1
+                cur = fr_cardless if self.looks <= self.cardless_looks else self.frames[self.idx]
+                out = cmd[cmd.index("--out") + 1]
+                if cur.png:
+                    Image.open(cur.png).save(out)
+                return {"ok": True, "words": cur.words, "lines": cur.lines,
+                        "png": out if cur.png else None}
+            return {"ok": True}
+
+    d_ok = _AnimDriver(cardless_looks=2)
+    p_ok = navigate.Pilot(cat, tmp_path / "anim_ok", driver=d_ok,
+                          sleep=lambda s: None, clock=lambda: 0.0)
+    p_ok.goto("FRANCHISE_LIST")
+    assert d_ok.keys == ["right", "space"]
+    assert p_ok.screen == "FRANCHISE_LIST"
+
+    d_stuck = _AnimDriver(cardless_looks=99)
+    p_stuck = navigate.Pilot(cat, tmp_path / "anim_stuck", driver=d_stuck,
+                             sleep=lambda s: None, clock=lambda: 0.0)
+    with pytest.raises(navigate.Stuck):
+        p_stuck.goto("FRANCHISE_LIST")
+    assert d_stuck.keys == []
+    assert d_stuck.looks == p_stuck.stuck_limit + 2
+
+
+def test_main_menu_unreadable_image_fails_closed(tmp_path, monkeypatch):
+    """M-3947 L2: when readable_image is False (no PIL or unreadable PNG) and no highlight_reader
+    is set, confirm_on and goto on MAIN_MENU -> FRANCHISE fail closed with zero key presses."""
+    from tools.madden_pilot import navigate, screens
+
+    cat = screens.load_catalog()
+    fr_continue, _ = _load_card_fixture("protorunc_0106_MAIN_MENU")
+    monkeypatch.setattr(navigate, "readable_image", lambda frame: False)
+
+    class _StaticDriver:
+        def __init__(self):
+            self.keys = []
+
+        def call(self, cmd):
+            if cmd[0] == "look":
+                out = cmd[cmd.index("--out") + 1]
+                Image.open(fr_continue.png).save(out)
+                return {"ok": True, "words": fr_continue.words,
+                        "lines": fr_continue.lines, "png": out}
+            if cmd[0] == "key":
+                self.keys.append(cmd[cmd.index("--name") + 1])
+                return {"ok": True}
+            return {"ok": True}
+
+    d_conf = _StaticDriver()
+    p_conf = navigate.Pilot(cat, tmp_path / "conf_unreadable", driver=d_conf,
+                            sleep=lambda s: None, clock=lambda: 0.0)
+    p_conf.look()
+    with pytest.raises(navigate.Stuck) as exc:
+        p_conf.confirm_on("MAIN_MENU", "FRANCHISE")
+    assert "unreadable" in str(exc.value)
+    assert d_conf.keys == []
+
+    d_goto = _StaticDriver()
+    p_goto = navigate.Pilot(cat, tmp_path / "goto_unreadable", driver=d_goto,
+                            sleep=lambda s: None, clock=lambda: 0.0)
+    with pytest.raises(navigate.Stuck):
+        p_goto.goto("FRANCHISE_LIST")
+    assert d_goto.keys == []
+
+
+def test_condensed_franchise_anchor_rejected(tmp_path):
+    """M-3947 L3: a condensed FRANCHISE headline (aspect ratio ~5.7 vs normal ~10.4) is rejected
+    so shifted slot windows can never misread CREATE / LOAD as SEARCH or CONTINUE."""
+    from PIL import ImageDraw
+    from tools.madden_pilot import screens
+
+    fr_full, _ = _load_card_fixture("halftime_0021_FRANCHISE_LANDING")
+    fr_stripped, _ = _load_card_fixture("halftime_0021_FRANCHISE_LANDING", strip_cards=True)
+    assert screens.landing_card_highlight(fr_full) is None
+    assert screens.landing_card_highlight(fr_stripped) is None
+
+    # A bar falling inside the condensed slot-3 window (which overlaps CREATE / LOAD's x-range)
+    # would read SEARCH without the aspect-ratio check; must return None.
+    shifted_png = tmp_path / "condensed_shifted.png"
+    im = Image.new("RGB", (1920, 1080), (15, 25, 50))
+    fx, fy, fw, fh = fr_stripped.find("FRANCHISE")[:4]
+    ImageDraw.Draw(im).rectangle(
+        [int(fx + 1.47 * fw), int(fy + fh + 0.48 * fw),
+         int(fx + 1.98 * fw), int(fy + fh + 0.58 * fw)],
+        fill=(245, 245, 245),
+    )
+    im.save(shifted_png)
+    fr_shifted = screens.Frame(str(shifted_png), fr_stripped.words, fr_stripped.lines)
+    assert screens.landing_card_highlight(fr_shifted) is None

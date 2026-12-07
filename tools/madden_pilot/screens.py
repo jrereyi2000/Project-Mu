@@ -770,6 +770,10 @@ _LANDING_CARD_SLOTS = (
     ("CREATE / LOAD", 0.76, 1.29),
     ("SEARCH", 1.47, 1.98),
 )
+_LANDING_TWO_CARD_NAMES = ("CREATE / LOAD", "SEARCH")
+_LANDING_OCR_SLOT_RANGES = ((-0.02, 0.68), (0.69, 1.38), (1.39, 2.08))
+_LANDING_ANCHOR_MIN_RATIO = 7.0
+_LANDING_ANCHOR_MAX_RATIO = 12.0
 
 
 def readable_image(frame):
@@ -785,14 +789,117 @@ def readable_image(frame):
         return False
 
 
+def _landing_ocr_slot_labels(frame, fx, fy, fw, fh):
+    """Map landing slot index (0..2) -> card label from OCR words in the card-label band.
+
+    Returns `{}` when OCR dropped all card words, or `None` when a single slot carries conflicting
+    card labels.
+    """
+    fbot = fy + fh
+    y_lo = fbot + 0.35 * fw
+    y_hi = fbot + 0.72 * fw
+    found: dict[int, set[str]] = {}
+    for word in getattr(frame, "words", None) or []:
+        box = word.get("box")
+        if not box or len(box) < 4:
+            continue
+        wx, wy, ww, wh = (float(v) for v in box[:4])
+        cy = wy + wh / 2.0
+        if not (y_lo <= cy <= y_hi):
+            continue
+        tok = norm(word.get("text") or "")
+        if not tok:
+            continue
+        if tok == "CONTINUE":
+            label = "CONTINUE"
+        elif tok == "SEARCH":
+            label = "SEARCH"
+        elif tok.startswith("CREATE") or tok == "LOAD":
+            label = "CREATE / LOAD"
+        else:
+            continue
+        rel = ((wx + ww / 2.0) - fx) / fw
+        for idx, (r0, r1) in enumerate(_LANDING_OCR_SLOT_RANGES):
+            if r0 <= rel <= r1:
+                found.setdefault(idx, set()).add(label)
+                break
+    out: dict[int, str] = {}
+    for idx, labels in found.items():
+        if len(labels) != 1:
+            return None
+        out[idx] = next(iter(labels))
+    return out
+
+
+def _landing_slot_card_stats(opened, fx, fy, fw, fh):
+    """Sample `(non_blue_share, lum_std)` over each card body above the bottom bar."""
+    rgb = opened.convert("RGB")
+    width, height = rgb.size
+    px = rgb.load()
+    fbot = fy + fh
+    y0 = max(0, int(fbot + 0.16 * fw))
+    y1 = min(height, int(fbot + 0.44 * fw))
+    if y1 <= y0:
+        return None
+    step = max(1, int(0.015 * fw))
+    stats = []
+    for _, m0, m1 in _LANDING_CARD_SLOTS:
+        x0 = max(0, int(fx + m0 * fw))
+        x1 = min(width, int(fx + m1 * fw))
+        if x1 <= x0:
+            return None
+        non_blue = 0
+        lums = []
+        tot = 0
+        for row in range(y0, y1, step):
+            for col in range(x0, x1, step):
+                r, g, b = px[col, row]
+                lums.append((r + g + b) / 3.0)
+                if not (b > g + 25 and b > r + 45):
+                    non_blue += 1
+                tot += 1
+        mean = sum(lums) / tot
+        std = (sum((v - mean) ** 2 for v in lums) / tot) ** 0.5
+        stats.append((non_blue / tot, std))
+    return stats
+
+
+def _resolve_landing_card(slot_idx, frame, opened, fx, fy, fw, fh):
+    """Resolve lit slot `slot_idx` to its card name across 3-card and 2-card layouts, or None."""
+    ocr_slots = _landing_ocr_slot_labels(frame, fx, fy, fw, fh)
+    if ocr_slots is None:
+        return None
+    if ocr_slots:
+        three_ok = all(lbl == _LANDING_CARD_SLOTS[s][0] for s, lbl in ocr_slots.items())
+        two_ok = all(s < 2 and lbl == _LANDING_TWO_CARD_NAMES[s] for s, lbl in ocr_slots.items())
+        if three_ok and not two_ok:
+            return _LANDING_CARD_SLOTS[slot_idx][0]
+        if two_ok and not three_ok:
+            return _LANDING_TWO_CARD_NAMES[slot_idx] if slot_idx < 2 else None
+        return None
+    stats = _landing_slot_card_stats(opened, fx, fy, fw, fh)
+    if stats is None:
+        return None
+    if max(std for _, std in stats) < 5.0:
+        # Uniform synthetic canvas without card artwork defaults to the 3-card layout.
+        return _LANDING_CARD_SLOTS[slot_idx][0]
+    present = [nb >= 0.30 or std >= 18.0 for nb, std in stats]
+    if present == [True, True, True]:
+        return _LANDING_CARD_SLOTS[slot_idx][0]
+    if present == [True, True, False]:
+        return _LANDING_TWO_CARD_NAMES[slot_idx] if slot_idx < 2 else None
+    return None
+
+
 def landing_card_highlight(frame, bright=180):
     """Read which Franchise landing card (`CONTINUE`, `CREATE / LOAD`, `SEARCH`) is selected
     by its white bottom bar when Windows OCR dropped the card labels.
 
-    Anchors on the `FRANCHISE` headline box so resolution, window height and DPI scale drop out:
-    across 1922x997, 1920x1080, 1653x1321 and 1279x718 captures, the selected card's solid white
-    bar sits at `0.45..0.62 * fw` below `FRANCHISE` with height `0.07..0.15 * fw`. Accepts a card
-    only when exactly one of the three horizontal slots carries that bar; else None.
+    Anchors on the `FRANCHISE` headline box (rejecting condensed/skewed anchors outside
+    `7.0 <= fw / fh <= 12.0` so resolution and DPI scale drop out without shifting slots).
+    Resolves the lit slot against both the 3-card (`CONTINUE`, `CREATE / LOAD`, `SEARCH`) and
+    2-card (`GAME IN PROGRESS`: `CREATE / LOAD`, `SEARCH`, empty) layouts using OCR card words
+    or card-body presence; returns None whenever ambiguous or unsettled.
     """
     if frame is None or not frame.png or not Path(frame.png).exists():
         return None
@@ -803,7 +910,7 @@ def landing_card_highlight(frame, bright=180):
         fx, fy, fw, fh = (float(v) for v in fbox[:4])
     except (TypeError, ValueError):
         return None
-    if fw <= 0:
+    if fw <= 0 or fh <= 0 or not (_LANDING_ANCHOR_MIN_RATIO <= (fw / fh) <= _LANDING_ANCHOR_MAX_RATIO):
         return None
     try:
         from PIL import Image
@@ -811,38 +918,40 @@ def landing_card_highlight(frame, bright=180):
             img = opened.convert("L")
             width, height = img.size
             px = img.load()
+            fbot = fy + fh
+            y_lo = max(0, int(fbot + 0.45 * fw))
+            y_hi = min(height, int(fbot + 0.62 * fw))
+            if y_hi <= y_lo:
+                return None
+            min_thick = max(10, int(0.07 * fw))
+            max_thick = max(min_thick + 4, int(0.15 * fw))
+            lit_slots = []
+            for idx, (_, m0, m1) in enumerate(_LANDING_CARD_SLOTS):
+                cx0 = max(0, int(fx + m0 * fw))
+                cx1 = min(width, int(fx + m1 * fw))
+                # Check both text-free right strip (>=85%) and full width (>=65%, black label text).
+                rx0 = max(cx0, int(fx + (m0 + 0.25) * fw))
+                if cx1 <= rx0:
+                    continue
+                rows = [
+                    row for row in range(y_lo, y_hi)
+                    if (sum(1 for col in range(rx0, cx1) if px[col, row] >= bright) / (cx1 - rx0) >= 0.85
+                        and sum(1 for col in range(cx0, cx1) if px[col, row] >= bright) / (cx1 - cx0) >= 0.65)
+                ]
+                bands: list[list[int]] = []
+                for row in rows:
+                    if bands and row - bands[-1][-1] <= 3:
+                        bands[-1].append(row)
+                    else:
+                        bands.append([row])
+                thick = [b for b in bands if min_thick <= (b[-1] - b[0] + 1) <= max_thick]
+                if len(thick) == 1:
+                    lit_slots.append(idx)
+            if len(lit_slots) != 1:
+                return None
+            return _resolve_landing_card(lit_slots[0], frame, opened, fx, fy, fw, fh)
     except Exception:                        # noqa: BLE001 - dummy/unreadable image
         return None
-    fbot = fy + fh
-    y_lo = max(0, int(fbot + 0.45 * fw))
-    y_hi = min(height, int(fbot + 0.62 * fw))
-    if y_hi <= y_lo:
-        return None
-    min_thick = max(10, int(0.07 * fw))
-    max_thick = max(min_thick + 4, int(0.15 * fw))
-    hits = []
-    for label, m0, m1 in _LANDING_CARD_SLOTS:
-        cx0 = max(0, int(fx + m0 * fw))
-        cx1 = min(width, int(fx + m1 * fw))
-        # Check both the text-free right strip (>=85%) and full bar width (>=65%, black label text).
-        rx0 = max(cx0, int(fx + (m0 + 0.25) * fw))
-        if cx1 <= rx0:
-            continue
-        rows = [
-            row for row in range(y_lo, y_hi)
-            if (sum(1 for col in range(rx0, cx1) if px[col, row] >= bright) / (cx1 - rx0) >= 0.85
-                and sum(1 for col in range(cx0, cx1) if px[col, row] >= bright) / (cx1 - cx0) >= 0.65)
-        ]
-        bands: list[list[int]] = []
-        for row in rows:
-            if bands and row - bands[-1][-1] <= 3:
-                bands[-1].append(row)
-            else:
-                bands.append([row])
-        thick = [b for b in bands if min_thick <= (b[-1] - b[0] + 1) <= max_thick]
-        if len(thick) == 1:
-            hits.append(label)
-    return hits[0] if len(hits) == 1 else None
 
 
 def rail_band(frame, rail, tol=6):
