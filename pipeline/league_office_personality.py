@@ -333,36 +333,36 @@ class LiveFeatures:
         return oc.record_decision(cur, **decision)
 
     # -- retirement
-    def retirement(self, cur, league_id, row, mode, *, player, season, seed):
-        """{keep, reason, decision} from the retirement policy for a player Madden retired, or None when the
-        policy can't decide (blocked data, no identity)."""
-        from engines import retirement_context as rc
+    def _retirement_policy(self, row, mode, *, active=False):
         from engines import retirement_policy as rp
-        from personality import features as pf, lifecycle as plc, store
-        universe = self._universe_or_fail(cur, league_id)
+        from personality import features as pf
         cfg = row.get('config') or {}
         row_version = row.get('version')
-        placeholder_fallback = False
-        if cfg.get('policy') is not None:
-            policy_dict = dict(cfg['policy'])
-            if row_version:
-                policy_dict['version'] = row_version
-            elif 'version' not in policy_dict:
-                policy_dict['version'] = rp.CALIBRATED_POLICY_VERSION
-            policy = rp.policy_from_dict(policy_dict)
+        default_version = rp.CALIBRATED_ACTIVE_POLICY_VERSION if active else rp.CALIBRATED_POLICY_VERSION
+        raw = cfg.get('active_policy') if active and cfg.get('active_policy') is not None else cfg.get('policy')
+        if raw is not None:
+            policy_dict = dict(raw)
         elif 'curves' in cfg:
-            policy_dict = {k: v for k, v in cfg.items() if k != 'report_path'}
-            if row_version:
-                policy_dict['version'] = row_version
-            elif 'version' not in policy_dict:
-                policy_dict['version'] = rp.CALIBRATED_POLICY_VERSION
-            policy = rp.policy_from_dict(policy_dict)
+            policy_dict = {k: v for k, v in cfg.items() if k not in ('report_path', 'active_policy')}
         elif mode == 'shadow':
-            placeholder_fallback = pf.is_legacy_placeholder(cfg)
-            policy = rp.calibrated_policy(version=row_version or rp.CALIBRATED_POLICY_VERSION)
+            factory = rp.calibrated_active_policy if active else rp.calibrated_policy
+            return factory(version=row_version or default_version), pf.is_legacy_placeholder(cfg)
         else:
-            raise lo.StageError('retirement is active without a reviewed policy in its switchboard config')
+            label = 'active policy' if active else 'policy'
+            raise lo.StageError(f'retirement is active without a reviewed {label} in its switchboard config')
+        if row_version:
+            policy_dict['version'] = row_version
+        elif 'version' not in policy_dict:
+            policy_dict['version'] = default_version
+        return rp.policy_from_dict(policy_dict), False
+
+    def _retirement_context(self, cur, league_id, *, player, season, extra_evidence=None):
+        from engines import retirement_context as rc
+        from personality import lifecycle as plc, store
+        universe = self._universe_or_fail(cur, league_id)
         uid, pgid = universe['universe_id'], player.get('pgid')
+        if pgid is None:
+            return None
         ident = store.resolve_alias(cur, uid, 'player', plc.pgid_namespace(universe), str(pgid))
         if ident is None:
             return None
@@ -380,11 +380,25 @@ class LiveFeatures:
             'profile': {'version': rc.EVIDENCE_VERSION, 'universe_id': uid, 'source_event_ids': [f'profile:{pgid}'],
                         'as_of': tick, 'coverage': 'complete', 'fingerprint': f'rev:{(profile or {}).get("revision")}',
                         'data': rc.profile_view(profile)}}
+        if extra_evidence:
+            for domain, spec in extra_evidence.items():
+                evidence[domain] = {
+                    'version': rc.EVIDENCE_VERSION, 'universe_id': uid, 'source_event_ids': [f'save:{pgid}'],
+                    'as_of': tick, **spec}
         snap = {'universe_id': uid, 'person_key': ident.birth_key,
                 'identity_status': 'verified', 'player_id': int(pid), 'pgid': int(pgid), 'earned_season': season,
                 'decision_season': season, 'age': player.get('age'), 'age_status': 'known' if player.get('age')
                 else 'unknown', 'position': player.get('position')}
-        ctx = rc.build_context(snap, evidence, feature_mode='effects')
+        return rc.build_context(snap, evidence, feature_mode='effects')
+
+    def retirement(self, cur, league_id, row, mode, *, player, season, seed):
+        """{keep, reason, decision} from the retirement policy for a player Madden retired, or None when the
+        policy can't decide (blocked data, no identity)."""
+        from engines import retirement_policy as rp
+        policy, placeholder_fallback = self._retirement_policy(row, mode, active=False)
+        ctx = self._retirement_context(cur, league_id, player=player, season=season)
+        if ctx is None:
+            return None
         d = rp.evaluate_annual(ctx, policy, features_enabled=True, production=mode == 'active')
         if d.intent == 'BLOCKED_DATA':
             return None
@@ -394,6 +408,47 @@ class LiveFeatures:
         if placeholder_fallback:
             reason += ' (legacy placeholder fallback)'
         out = {'keep': keep, 'reason': reason, 'decision': rp.to_dict(d)}
+        if placeholder_fallback:
+            out['placeholder_fallback'] = True
+        return out
+
+    _BASE_RETIREMENT = retirement
+
+    def active_retirement(self, cur, league_id, row, mode, *, player, season, seed):
+        """{retire, reason, decision} from the active-retirement policy for a native-active player, or None when the
+        policy can't decide (blocked data, no identity)."""
+        if getattr(self.retirement, '__func__', self.retirement) is not LiveFeatures._BASE_RETIREMENT:
+            res = self.retirement(cur, league_id, row, mode, player=player, season=season, seed=seed)
+            if isinstance(res, dict) and 'retire' not in res and 'keep' in res:
+                res = dict(res, retire=not bool(res['keep']))
+            return res
+        from engines import retirement_policy as rp
+        policy, placeholder_fallback = self._retirement_policy(row, mode, active=True)
+        status = player.get('status')
+        extra = {
+            'opportunity': {
+                'coverage': 'complete',
+                'fingerprint': f'opp:{status}',
+                'data': {
+                    'has_contract': status in ('Signed', 'PracticeSquad', 'Expiring'),
+                    'offer_ids': [],
+                    'market_open': False,
+                },
+            }
+        }
+        ctx = self._retirement_context(cur, league_id, player=player, season=season, extra_evidence=extra)
+        if ctx is None:
+            return None
+        d = rp.evaluate_active_retirement(ctx, policy, features_enabled=True, production=mode == 'active',
+                                          native_status=status)
+        if d.intent == 'BLOCKED_DATA':
+            return None
+        retire = d.intent == 'RETIRE_INTENT'
+        reason = (f"{'retired' if retire else 'kept active'} by the active retirement policy {d.policy_version}: "
+                  f"p {d.final_p:.3f}, draw {d.draw:.3f}")
+        if placeholder_fallback:
+            reason += ' (legacy placeholder fallback)'
+        out = {'retire': retire, 'reason': reason, 'decision': rp.to_dict(d)}
         if placeholder_fallback:
             out['placeholder_fallback'] = True
         return out
@@ -835,6 +890,25 @@ class PersonalityDeps(lo.Deps):
         if isinstance(out, tuple):
             return out
         return bool(out['keep']), out['reason']
+
+    def active_retirement_decision(self, cur, player, season, seed):
+        mode = self.mode('retirement')
+        base = lambda: super(PersonalityDeps, self).active_retirement_decision(cur, player, season, seed)   # noqa: E731
+        if mode == 'off':
+            return base()
+
+        def adjusted():
+            r = self.features.active_retirement(cur, self.league_id, self.row('retirement'), mode, player=player,
+                                                season=season, seed=seed)
+            if r is None:                     # blocked data / unknown identity: baseline stays active
+                retire, reason = base()
+                return {'retire': retire, 'reason': f'{reason} (active retirement policy blocked)', 'blocked': True}
+            return r
+
+        out = self._dual('retirement', mode, f"active:{player.get('pgid')}", base, adjusted)
+        if isinstance(out, tuple):
+            return out
+        return bool(out['retire']), out['reason']
 
 
 def deps_for(cur, snapshot):

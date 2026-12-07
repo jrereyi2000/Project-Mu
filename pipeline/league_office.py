@@ -255,6 +255,8 @@ MOVE_FIELDS = {
     "trade": ("TeamIndex", "ContractStatus", "Contract", "PrevTeamIndex", "WeeksWithTeam", "PLYR_ISCAPTAIN",
               "TradeStatus"),
     "list": ("TeamIndex", "ContractStatus", "Contract", "Mindset", "WeeksWithTeam"),
+    "retire": ("TeamIndex", "ContractStatus", "Contract", "PrevTeamIndex", "PLYR_ISCAPTAIN", "IsInjuredReserve",
+               "TradeStatus", "WeeksWithTeam"),
 }
 FREE_AGENT_TEAM = ls.FREE_AGENT_TEAM_INDEX
 FRANCHISE_CLOSED_ENV = "LEAGUE_OFFICE_FRANCHISE_CLOSED"
@@ -548,7 +550,7 @@ class Plan:
         self.view = {g: (p.get("status"), p.get("team_index")) for g, p in self.players.items()}
         self.ir = {g: bool((p.get("injury") or {}).get("injured_reserve")) for g, p in self.players.items()}
         self.edits = {}            # pgid -> {"set": {field: value}, "contract": block or None}
-        self.release, self.trades, self.signs = [], [], []
+        self.release, self.trades, self.signs, self.retires = [], [], [], []
         self.list_changes = []     # same-team Roster/PracticeSquad changes (audit-5 U18 R3)
         self.trade_lists = {}      # pgid -> {"list", "contract"} for a trade that also changes the player's list (R4)
         self.records = []
@@ -687,6 +689,42 @@ class Plan:
         self.view[pgid] = ("FreeAgent", FREE_AGENT_TEAM)
         self.ir[pgid] = False
         self.counts["release"] += 1
+        return self.note(tag, True, reason)
+
+    def retire_player(self, pgid, priority, reason, tag=None):
+        """Retires an active player (Signed, PracticeSquad, FreeAgent, Expiring) via save_writer's 'retire' block."""
+        if pgid in self.mismatched_pgids:
+            return self.note(tag, False, f"pgid {pgid} snapshot identity disagrees with DB player")
+        if pgid not in self.players:
+            return self.note(tag, False, f"pgid {pgid} not in the save")
+        status, team = self.roster_status(pgid)
+        if status not in ("Signed", "PracticeSquad", "FreeAgent", "Expiring"):
+            return self.note(tag, False, f"{self.name(pgid)} is {status}, cannot retire")
+        if status in ("Signed", "PracticeSquad", "Expiring") and (team is None or team >= FREE_AGENT_TEAM):
+            return self.note(tag, False, f"{self.name(pgid)} is {status} on team {team}, not a rostered player")
+        if pgid in self.edits:
+            edit = self.edits[pgid]
+            clash = [k for k in MOVE_FIELDS["retire"] if k in (edit.get("set") or {})]
+            if clash or edit.get("contract"):
+                parts = []
+                if clash:
+                    parts.append(f"sets {', '.join(clash)}")
+                if edit.get("contract"):
+                    parts.append("has a contract edit")
+                why = f"{self.name(pgid)} has conflicting players edit ({'; '.join(parts)})"
+                self.warn(f"{self.name(pgid)}: not retired ({reason}): {why}")
+                return self.note(tag, False, why)
+        if not self._claim(pgid, "retire", team, priority, tag):
+            return False
+        self.retires.append(pgid)
+        block = snapshot_block(self.players[pgid].get("contract")) if status == "Signed" else None
+        if status == "Signed" and block:
+            self.free_rows += 1
+            room, nxt, base = release_cap(block)
+            self._cap(team, room, nxt, -base)
+        self.view[pgid] = ("Retired", FREE_AGENT_TEAM)
+        self.ir[pgid] = False
+        self.counts["retired_by_mu"] += 1
         return self.note(tag, True, reason)
 
     def _deal_block(self, pgid, contract, block=None, offset=None):
@@ -854,7 +892,7 @@ class Plan:
         old = self.players[pgid].get("contract")
         if status != "Signed" or not old:
             return self.note(tag, False, f"{self.name(pgid)} has no contract record ({status})")
-        if pgid in self.claimed and self.claimed[pgid][0] in ("release", "sign"):
+        if pgid in self.claimed and self.claimed[pgid][0] in ("release", "sign", "retire"):
             return self.note(tag, False, f"{self.name(pgid)} already has a {self.claimed[pgid][0]} this write")
         have = self.edits.get(pgid)
         if have and have.get("contract") is not None:
@@ -969,6 +1007,8 @@ class Plan:
             if clash:
                 raise CompositionError(f"pgid {g}: the {moved[g]} move sets {', '.join(clash)}, also in a players edit")
             block = e.get("contract")
+            if block is not None and moved.get(g) == "retire":
+                raise CompositionError(f"pgid {g}: a contract edit is planned for a retired player")
             if g in self.contracts_written:
                 st["PLYR_CAPSALARY"] = _clamp(block_hit(self.contracts_written[g], 0), CAPSALARY_RANGE)
             entry = {"pgid": g, "set": st}
@@ -995,6 +1035,8 @@ class Plan:
             doc["records"] = records
         if self.release:
             doc["release"] = list(self.release)
+        if self.retires:
+            doc["retire"] = list(self.retires)
         if sign_out:
             doc["sign"] = sign_out
             resolved_pids = sorted({pid for pid in (self.pid(s["pgid"]) for s in sign_out) if pid is not None})
@@ -1304,6 +1346,11 @@ class Deps:
         """(mu_keep, reason) for a player Madden retired: today's seeded age/OVR rule (PersonalityDeps asks the
         retirement policy by switchboard mode)."""
         return keep_retired(player, season, seed)
+
+    def active_retirement_decision(self, cur, player, season, seed):
+        """(mu_retire, reason) for a native-active player (PersonalityDeps asks the active-retirement policy by
+        switchboard mode)."""
+        return False, "native active; retire-active off"
 
     def team_schemes(self, cur, season):
         cur.execute("SELECT to_regclass('coordinator_tenures') IS NOT NULL")
@@ -2290,7 +2337,29 @@ def step_retirements(plan, seed, deps=None, cur=None, authority=None, prior_imag
             plan.view[g] = ("Retired", None)   # signable only in a later write
             plan.image_overrides[g] = ("FreeAgent", FREE_AGENT_TEAM)
             plan.counts["unretired"] += 1
-    return {"decided": decided, "restored": restored, "blocked": blocked}
+    active_retired = []
+    if deps is not None and hasattr(deps, "active_retirement_decision"):
+        for g, p in sorted(plan.players.items()):
+            if p.get("status") not in ("Signed", "PracticeSquad", "FreeAgent", "Expiring"):
+                continue
+            age = p.get("age")
+            if isinstance(age, bool) or not isinstance(age, int) or age < 24:
+                continue
+            retire, reason = deps.active_retirement_decision(cur, p, plan.season, seed)
+            if not retire:
+                continue
+            if plan.retire_player(g, PRIORITY_STAGE, reason, tag=f"retire-active:{g}"):
+                pid = plan.pid(g)
+                if pid is not None:
+                    plan.db["retirements"].append({
+                        "player_id": pid,
+                        "mu_keep": False,
+                        "madden_retired": False,
+                        "reason": reason,
+                    })
+                decided[str(g)] = {"player_id": pid, "keep": False, "reason": reason}
+                active_retired.append({"pgid": g, "player_id": pid, "status": p.get("status"), "reason": reason})
+    return {"decided": decided, "restored": restored, "blocked": blocked, "active_retired": active_retired}
 
 
 def step_retirement_window(plan, deps, cur, source_fingerprint, inputs, authority):
@@ -3270,7 +3339,7 @@ def bootstrap_untracked_players(cur, snapshot, stage, season, source_fingerprint
 
 
 def prepare_progression(cur, deps, snapshot, stage, season, week, source_fingerprint, released,
-                        retry_offseason=False):
+                        retry_offseason=False, retired=()):
     """(prepared envelope unchanged, info) for a progression stage, else (None, None). Errors are raised."""
     if stage not in PROGRESSION_STAGES and not retry_offseason:
         return None, None
@@ -3278,7 +3347,7 @@ def prepare_progression(cur, deps, snapshot, stage, season, week, source_fingerp
         raise ProgressionIntegrationError("progression needs the input save's sha256 (source_fingerprint)")
     bootstrap_untracked_players(cur, snapshot, OFFSEASON_START if retry_offseason else stage, season,
                                 source_fingerprint)
-    snap = eligible_snapshot(snapshot, released)
+    snap = eligible_snapshot(snapshot, set(released) | set(retired))
     try:
         if stage in IN_SEASON:
             info = {"kind": "WEEKLY", "season": season, "week": week}
@@ -3532,7 +3601,7 @@ def plan_stage(cur, snapshot, stage, seed, deps=None, wave=None, state=None, sou
     league_edits, summary = plan.finalize()
     released = set(plan.release)
     prepared, prog_info = prepare_progression(cur, deps, snapshot, stage, season, week, source_fingerprint, released,
-                                              retry_offseason=retry_offseason_start)
+                                              retry_offseason=retry_offseason_start, retired=set(plan.retires))
     moved = {g: m for g, (m, _, _) in plan.claimed.items() if m in MOVE_FIELDS}
     edits = compose(league_edits, prepared["document"] if prepared else None, released, moved,
                     mismatched=plan.mismatched_pgids)
@@ -3624,6 +3693,10 @@ def verify_read_back(edits, snapshot):
         p = players.get(g)
         if not p or p.get("status") != "FreeAgent" or p.get("team_index") != FREE_AGENT_TEAM:
             bad.append(f"pgid {g}: released but {p and (p.get('status'), p.get('team_index'))}")
+    for g in edits.get("retire") or []:
+        p = players.get(g)
+        if not p or p.get("status") != "Retired" or p.get("team_index") != FREE_AGENT_TEAM:
+            bad.append(f"pgid {g}: retired but {p and (p.get('status'), p.get('team_index'))}")
     for s in edits.get("sign") or []:
         p = players.get(s["pgid"])
         want = "Signed" if s["list"] == "Roster" else "PracticeSquad"
@@ -3873,9 +3946,10 @@ def record_written(cur, plan, run_id, deps=None):
                     (i["mu_weeks_out"], season, week, i["player_id"]))
     for r in db["retirements"]:
         cur.execute("""INSERT INTO retirement_decisions (season, player_id, madden_retired, mu_keep, reason)
-                       VALUES (%s, %s, true, %s, %s) ON CONFLICT (season, player_id) DO UPDATE
-                       SET madden_retired = true, mu_keep = EXCLUDED.mu_keep, reason = EXCLUDED.reason""",
-                    (plan["season"], r["player_id"], r["mu_keep"], r["reason"]))
+                       VALUES (%s, %s, %s, %s, %s) ON CONFLICT (season, player_id) DO UPDATE
+                       SET madden_retired = EXCLUDED.madden_retired, mu_keep = EXCLUDED.mu_keep,
+                           reason = EXCLUDED.reason""",
+                    (plan["season"], r["player_id"], bool(r.get("madden_retired", True)), r["mu_keep"], r["reason"]))
     for o in db["offers"]:
         if o.get("skip") or not o.get("status"):
             continue
