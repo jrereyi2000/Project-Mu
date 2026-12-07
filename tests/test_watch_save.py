@@ -2572,6 +2572,75 @@ class StageOnlyEngineHooksTest(unittest.TestCase):
             self.assertIn("Preseason engines failed", notify_args[0])
             self.assertEqual(notify_kw["priority"], "high")
 
+    def test_preseason_engines_needed_retries_cutdown_when_projections_missing(self):
+        """M-3902 N1-R1: GM tail row present without week-1 fantasy_projections must trigger CUTDOWN retry."""
+        def fake_connect_factory(has_gm, has_fp):
+            class Cur:
+                def __init__(self):
+                    self.q = ""
+
+                def execute(self, sql, params=None):
+                    self.q = sql
+
+                def fetchone(self):
+                    if "to_regclass('gm_team_seasons')" in self.q:
+                        return (True,)
+                    if "FROM gm_team_seasons" in self.q:
+                        return (1,) if has_gm else None
+                    if "FROM fantasy_projections" in self.q:
+                        return (1,) if has_fp else None
+                    return None
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *a):
+                    pass
+
+            class Conn:
+                def cursor(self):
+                    return Cur()
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *a):
+                    pass
+
+            return lambda *a, **kw: Conn()
+
+        with mock.patch("psycopg.connect", side_effect=fake_connect_factory(has_gm=True, has_fp=False)):
+            self.assertTrue(ws._preseason_engines_needed("dsn", 2027))
+        with mock.patch("psycopg.connect", side_effect=fake_connect_factory(has_gm=True, has_fp=True)):
+            self.assertFalse(ws._preseason_engines_needed("dsn", 2027))
+
+        # CUTDOWN stage_only run invokes step_preseason_engines once when GM exists but projections are missing
+        with mock.patch("psycopg.connect", side_effect=fake_connect_factory(has_gm=True, has_fp=False)), \
+             tempfile.TemporaryDirectory() as tmp:
+            path = self._snap(
+                tmp,
+                season_dict={"calendar_year": 2027, "stage": "PreSeason", "week_type": "PreSeason", "week_index": 3},
+            )
+            with mock.patch("pipeline.load_save.load", return_value={}), \
+                 mock.patch("pipeline.watch_save.bootstrap_new_players", return_value={}), \
+                 mock.patch("pipeline.watch_save.bootstrap_new_people", return_value={}), \
+                 mock.patch("pipeline.watch_save.personality_modes", return_value=None), \
+                 mock.patch("pipeline.watch_save.step_relationship_producers", return_value={"status": "off"}), \
+                 mock.patch("pipeline.watch_save.step_coach_promises", return_value={"status": "off"}), \
+                 mock.patch("pipeline.watch_save.step_personality_evolution", return_value={"status": "off"}), \
+                 mock.patch("pipeline.watch_save.step_focus_refresh", return_value={"status": "off"}), \
+                 mock.patch("pipeline.watch_save.step_trade_requests", return_value={"status": "off"}), \
+                 mock.patch("pipeline.watch_save.step_preseason_engines", return_value={"status": "ok"}) as pre_eng, \
+                 mock.patch("pipeline.watch_save.run_league_office", return_value={"status": "written"}), \
+                 mock.patch("pipeline.watch_save.report_league_office", return_value=""), \
+                 mock.patch("pipeline.watch_save.send_notify"), \
+                 mock.patch.dict(os.environ, {"DATABASE_URL": "dsn"}):
+                ws.ingest_snapshot(
+                    path, 2027, None, save_name="CAREER-A", save_path=path,
+                    league_office=True, stage_only=True, log_fn=lambda m: None,
+                )
+            pre_eng.assert_called_once_with(2027)
+
 
 @pytest.mark.integration
 class StageOnlyOffseasonStartRealDbTest(unittest.TestCase):

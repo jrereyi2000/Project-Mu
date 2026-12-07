@@ -549,6 +549,17 @@ class Plan:
         # current view: pgid -> (status, team_index); IR view: pgid -> bool
         self.view = {g: (p.get("status"), p.get("team_index")) for g, p in self.players.items()}
         self.ir = {g: bool((p.get("injury") or {}).get("injured_reserve")) for g, p in self.players.items()}
+        self.tagged_pgids = {
+            t["franchise_tagged_pgid"]
+            for t in (snapshot.get("teams") or [])
+            if t.get("franchise_tagged_pgid") is not None
+        }
+        self.locked_pgids = {
+            g
+            for t in (snapshot.get("teams") or [])
+            for g in (t.get("locked_pgids") or ())
+            if g is not None
+        }
         self.edits = {}            # pgid -> {"set": {field: value}, "contract": block or None}
         self.release, self.trades, self.signs, self.retires = [], [], [], []
         self.list_changes = []     # same-team Roster/PracticeSquad changes (audit-5 U18 R3)
@@ -674,6 +685,14 @@ class Plan:
             return self.note(tag, False, f"{self.name(pgid)} is {status}, not on a roster")
         if expect_team is not None and team != expect_team:
             return self.note(tag, False, f"{self.name(pgid)} is on team {team}, not {expect_team}")
+        if pgid in self.tagged_pgids:
+            why = f"{self.name(pgid)} is franchise-tagged, cannot retire"
+            self.warn(f"{self.name(pgid)}: not retired ({reason}): {why}")
+            return self.note(tag, False, why)
+        if pgid in self.locked_pgids:
+            why = f"{self.name(pgid)} is locked in a depth chart, cannot retire"
+            self.warn(f"{self.name(pgid)}: not retired ({reason}): {why}")
+            return self.note(tag, False, why)
         if pgid in self.edits:
             # The writer refuses a players edit of a released player; this write already planned one for him.
             self.warn(f"{self.name(pgid)}: not released ({reason}): an edit for him is already planned this write")
@@ -702,6 +721,14 @@ class Plan:
             return self.note(tag, False, f"{self.name(pgid)} is {status}, cannot retire")
         if status in ("Signed", "PracticeSquad", "Expiring") and (team is None or team >= FREE_AGENT_TEAM):
             return self.note(tag, False, f"{self.name(pgid)} is {status} on team {team}, not a rostered player")
+        if pgid in self.tagged_pgids:
+            why = f"{self.name(pgid)} is franchise-tagged, cannot retire"
+            self.warn(f"{self.name(pgid)}: not retired ({reason}): {why}")
+            return self.note(tag, False, why)
+        if pgid in self.locked_pgids:
+            why = f"{self.name(pgid)} is locked in a depth chart, cannot retire"
+            self.warn(f"{self.name(pgid)}: not retired ({reason}): {why}")
+            return self.note(tag, False, why)
         if pgid in self.edits:
             edit = self.edits[pgid]
             clash = [k for k in MOVE_FIELDS["retire"] if k in (edit.get("set") or {})]
@@ -1346,6 +1373,10 @@ class Deps:
         """(mu_keep, reason) for a player Madden retired: today's seeded age/OVR rule (PersonalityDeps asks the
         retirement policy by switchboard mode)."""
         return keep_retired(player, season, seed)
+
+    def active_retirement_min_age(self):
+        """Minimum review age for active-retirement eligibility (None when off)."""
+        return 24
 
     def active_retirement_decision(self, cur, player, season, seed):
         """(mu_retire, reason) for a native-active player (PersonalityDeps asks the active-retirement policy by
@@ -2338,28 +2369,77 @@ def step_retirements(plan, seed, deps=None, cur=None, authority=None, prior_imag
             plan.image_overrides[g] = ("FreeAgent", FREE_AGENT_TEAM)
             plan.counts["unretired"] += 1
     active_retired = []
+    skipped_active = Counter()
     if deps is not None and hasattr(deps, "active_retirement_decision"):
-        for g, p in sorted(plan.players.items()):
-            if p.get("status") not in ("Signed", "PracticeSquad", "FreeAgent", "Expiring"):
-                continue
-            age = p.get("age")
-            if isinstance(age, bool) or not isinstance(age, int) or age < 24:
-                continue
-            retire, reason = deps.active_retirement_decision(cur, p, plan.season, seed)
-            if not retire:
-                continue
-            if plan.retire_player(g, PRIORITY_STAGE, reason, tag=f"retire-active:{g}"):
-                pid = plan.pid(g)
-                if pid is not None:
-                    plan.db["retirements"].append({
-                        "player_id": pid,
-                        "mu_keep": False,
-                        "madden_retired": False,
-                        "reason": reason,
-                    })
-                decided[str(g)] = {"player_id": pid, "keep": False, "reason": reason}
-                active_retired.append({"pgid": g, "player_id": pid, "status": p.get("status"), "reason": reason})
-    return {"decided": decided, "restored": restored, "blocked": blocked, "active_retired": active_retired}
+        min_age_fn = getattr(deps, "active_retirement_min_age", None)
+        min_age = min_age_fn() if min_age_fn is not None else 24
+        if min_age is not None:
+            from engines.gm_direction import SLOTS as RETIRE_ACTIVE_POSITION_FLOORS, position_group
+            user_fn = getattr(deps, "user_team_ids", None)
+            user_ids = (user_fn(cur) or set()) if user_fn is not None else set()
+            user_idx = frozenset(i for i, t in plan.teams.items() if t in user_ids)
+            roster_pos_counts = Counter()
+            all_pos_counts = Counter()
+            for pg, (st, ti) in plan.view.items():
+                if ti is None or ti >= FREE_AGENT_TEAM or st not in ("Signed", "PracticeSquad", "Expiring"):
+                    continue
+                grp = position_group(ls.position((plan.players.get(pg) or {}).get("position")))
+                if grp is None:
+                    continue
+                all_pos_counts[(ti, grp)] += 1
+                if st in ("Signed", "Expiring"):
+                    roster_pos_counts[(ti, grp)] += 1
+            for g, p in sorted(plan.players.items()):
+                status, team = plan.roster_status(g)
+                if status not in ("Signed", "PracticeSquad", "FreeAgent", "Expiring"):
+                    continue
+                age = p.get("age")
+                if isinstance(age, bool) or not isinstance(age, int) or age < min_age:
+                    continue
+                if g in plan.tagged_pgids or g in plan.locked_pgids:
+                    skipped_active["tagged_or_locked"] += 1
+                    continue
+                rostered = status in ("Signed", "PracticeSquad", "Expiring") and team is not None and team < FREE_AGENT_TEAM
+                if rostered and team in user_idx:
+                    skipped_active["user_team"] += 1
+                    continue
+                ovr = p.get("overall")
+                if (status == "Signed" and not isinstance(ovr, bool)
+                        and isinstance(ovr, (int, float)) and ovr >= 80 and age < 35):
+                    skipped_active["signed_ovr_80"] += 1
+                    continue
+                grp = position_group(ls.position(p.get("position"))) if rostered else None
+                floor = RETIRE_ACTIVE_POSITION_FLOORS.get(grp, 0) if grp else 0
+                if rostered and floor > 0:
+                    cur_cnt = (roster_pos_counts[(team, grp)]
+                               if status in ("Signed", "Expiring") else all_pos_counts[(team, grp)])
+                    if cur_cnt <= floor:
+                        skipped_active["position_floor"] += 1
+                        continue
+                retire, reason = deps.active_retirement_decision(cur, p, plan.season, seed)
+                if not retire:
+                    continue
+                if plan.retire_player(g, PRIORITY_STAGE, reason, tag=f"retire-active:{g}"):
+                    if rostered and grp is not None:
+                        all_pos_counts[(team, grp)] -= 1
+                        if status in ("Signed", "Expiring"):
+                            roster_pos_counts[(team, grp)] -= 1
+                    pid = plan.pid(g)
+                    if pid is None:
+                        plan.warn(f"{plan.name(g)}: retired by active policy but not in players (no madden_pgid); not recorded")
+                    else:
+                        plan.db["retirements"].append({
+                            "player_id": pid,
+                            "mu_keep": False,
+                            "madden_retired": False,
+                            "reason": reason,
+                        })
+                    decided[str(g)] = {"player_id": pid, "keep": False, "reason": reason}
+                    active_retired.append({"pgid": g, "player_id": pid, "status": status, "reason": reason})
+    out_rec = {"decided": decided, "restored": restored, "blocked": blocked, "active_retired": active_retired}
+    if skipped_active:
+        out_rec["active_skipped"] = dict(skipped_active)
+    return out_rec
 
 
 def step_retirement_window(plan, deps, cur, source_fingerprint, inputs, authority):

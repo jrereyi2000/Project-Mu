@@ -204,21 +204,27 @@ def test_contract_policy_from_the_snapshot():
 # ------------------------------------------------------------------------------------------- retirement ---
 def retire_snap():
     return tlo.snapshot("OffSeason", "OffSeason", 0, 1, players=[
-        tlo.player(1, 0, pos="QB", ovr=85), tlo.player(2, 0, years_pro=1),
+        tlo.player(1, 32, status="FreeAgent", pos="WR", ovr=75, age=29),
+        tlo.player(2, 32, status="FreeAgent", years_pro=1, age=28),
         tlo.player(8, 32, status="Retired", age=30, ovr=80), tlo.player(9, 32, status="Retired", age=37, ovr=70)])
 
 
 def test_retirement_shadow_keeps_todays_rule_and_records_the_policy():
     snap = retire_snap()
     base = tlo.plan("OFFSEASON_START", snap, tlo.FakeDeps(snap))
-    d = PDeps(snap_modes(retirement='shadow'), snap)
+    d = PDeps(snap_modes(retirement='shadow'), snap, features=FakeFeatures(retire_pgids={2}))
     p = tlo.plan("OFFSEASON_START", snap, d)
     assert p["db"]["retirements"] == base["db"]["retirements"]
     assert p["edits"] == base["edits"]
     rec = [r for r in d.receipts if r['feature'] == 'retirement']
-    assert len(rec) == 4 and all(r['status'] == 'recorded' for r in rec)
-    assert {r['what'] for r in rec} == {'player:8', 'player:9', 'active:1', 'active:2'}
-    assert p["summary"]["personality"]["counts"] == {'retirement:shadow:recorded': 4}
+    # F7: only retire-intent active decisions are recorded in receipts; stay-active stays in summary counters
+    assert len(rec) == 3 and all(r['status'] == 'recorded' for r in rec)
+    assert {r['what'] for r in rec} == {'player:8', 'player:9', 'active:2'}
+    assert p["summary"]["personality"]["counts"] == {'retirement:shadow:recorded': 3}
+    assert p["summary"]["personality"]["active_retirement"] == {
+        'evaluated': 2, 'retire': 1, 'stay': 1, 'blocked': 0, 'error': 0,
+        'by_status': {'FreeAgent': 1}, 'by_age_bucket': {'27-29': 1},
+    }
 
 
 def test_retirement_active_uses_the_policy_and_falls_back_when_blocked():
@@ -248,12 +254,14 @@ def test_base_deps_retirement_is_keep_retired():
 
 def test_active_retirement_off_shadow_active_and_exclusions():
     snap = tlo.snapshot("OffSeason", "OffSeason", 0, 1, players=[
-        tlo.player(1, 0, pos="QB", ovr=85, age=28),
-        tlo.player(2, 0, years_pro=1, age=25),
+        tlo.player(1, 0, pos="QB", ovr=85, age=28),   # protected by Q-d (Signed OVR >= 80 & last QB)
+        tlo.player(2, 0, pos="HB", years_pro=1, age=25),
+        tlo.player(6, 0, pos="HB", years_pro=1, age=26),  # 2nd HB so team 0 > RB floor=1 for player 2
         tlo.player(3, 32, status="FreeAgent", age=30, ovr=65),
         tlo.player(4, 32, status="Draft", age=22, ovr=72),
         tlo.player(5, 0, age=23, ovr=68),
-        tlo.player(99, 0, age=29, ovr=68),
+        tlo.player(99, 32, status="FreeAgent", age=29, ovr=68),
+        tlo.player(100, 32, status="FreeAgent", pos="WR", ovr=72, age=29),  # eligible stay-active player
     ])
 
     # off: no active_retirement calls, no retire edits
@@ -262,19 +270,21 @@ def test_active_retirement_off_shadow_active_and_exclusions():
     assert "retire" not in p_off["edits"]
     assert [c for c in d_off.features.calls if c[0] == 'active_retirement'] == []
 
-    # shadow: counterfactual active:<pgid> receipts recorded, no retire edits
+    # shadow: counterfactual active:<pgid> receipts recorded for retire-intent only (F7); stay/blocked in summary
     d_shadow = PDeps(snap_modes(retirement='shadow'), snap, features=FakeFeatures(retire_pgids={2, 3}))
     p_shadow = tlo.plan("OFFSEASON_START", snap, d_shadow)
     assert "retire" not in p_shadow["edits"]
     assert p_shadow["summary"].get("retired_by_mu", 0) == 0
     active_recs = [r for r in d_shadow.receipts if r['feature'] == 'retirement' and r['what'].startswith('active:')]
-    assert {r['what'] for r in active_recs} == {'active:1', 'active:2', 'active:3', 'active:99'}
-    assert all(r['status'] == 'recorded' and r['baseline'][0] is False for r in active_recs)
-    by_what = {r['what']: r for r in active_recs}
-    assert by_what['active:2']['adjusted']['retire'] is True
-    assert by_what['active:99']['adjusted']['blocked'] is True
+    assert {r['what'] for r in active_recs} == {'active:2', 'active:3'}
+    assert all(r['status'] == 'recorded' and r['baseline'][0] is False and r['adjusted']['retire'] is True
+               for r in active_recs)
+    assert p_shadow["summary"]["personality"]["active_retirement"] == {
+        'evaluated': 5, 'retire': 2, 'stay': 2, 'blocked': 1, 'error': 0,
+        'by_status': {'Signed': 1, 'FreeAgent': 1}, 'by_age_bucket': {'24-26': 1, '30-32': 1},
+    }
 
-    # active: retire edits emitted, counts updated, madden_retired=False, Draft & age < 24 excluded
+    # active: retire edits emitted, counts updated, madden_retired=False, Q-d/Draft/age<24 excluded
     d_active = PDeps(snap_modes(retirement='active'), snap, features=FakeFeatures(retire_pgids={2, 3}))
     p_active = tlo.plan("OFFSEASON_START", snap, d_active)
     assert p_active["edits"]["retire"] == [2, 3]
@@ -286,7 +296,7 @@ def test_active_retirement_off_shadow_active_and_exclusions():
     assert p_active["summary"]["retirement_window"]["roster_image"]["2"] == ["Retired", 32]
     assert p_active["summary"]["retirement_window"]["roster_image"]["3"] == ["Retired", 32]
     called_pgids = {c[1] for c in d_active.features.calls if c[0] == 'active_retirement'}
-    assert called_pgids == {1, 2, 3, 99}  # Draft (4) and age < 24 (5) never called
+    assert called_pgids == {2, 3, 99, 100}  # Q-d protected (1), Draft (4), age < 24 (5), and floor-protected HB (6) skipped
     assert d_active.active_retirement_decision(None, tlo.player(99, 0, age=29), 2026, 's')[0] is False
 
 
@@ -329,11 +339,33 @@ def test_live_features_active_retirement_policies_and_evidence(monkeypatch):
     assert res_signed['decision']['base']['terms']['opportunity'] < 0.0
     assert res_fa['decision']['base']['terms']['opportunity'] == 0.0
 
-    # Replay-style config with only 'policy' key falls back to cfg['policy']
-    replay_row = {'version': rp.CALIBRATED_ACTIVE_POLICY_VERSION,
-                  'config': {'policy': rp.policy_to_dict(rp.calibrated_active_policy())}}
-    res_replay = lf.active_retirement(cur, LEAGUE, replay_row, 'active', player=fa, season=2026, seed='s')
-    assert res_replay['decision']['policy_version'] == rp.CALIBRATED_ACTIVE_POLICY_VERSION
+    # Q-a (F1): policy-only config NEVER falls back to keep-only curves for active players:
+    # active raises StageError, and shadow uses calibrated_active_policy (not calibrated_policy).
+    keep_only_cfg = {'policy': rp.policy_to_dict(rp.calibrated_policy())}
+    with pytest.raises(lo.StageError, match='reviewed active policy'):
+        lf.active_retirement(cur, LEAGUE, {'version': rp.CALIBRATED_POLICY_VERSION, 'config': keep_only_cfg},
+                             'active', player=fa, season=2026, seed='s')
+    res_keep_shadow = lf.active_retirement(cur, LEAGUE, {'version': 'sb-keep-only', 'config': keep_only_cfg},
+                                           'shadow', player=fa, season=2026, seed='s')
+    expected_shadow_p = rp.evaluate_active_retirement(
+        lf._retirement_context(cur, LEAGUE, player=fa, season=2026, extra_evidence={
+            'opportunity': {'coverage': 'complete', 'fingerprint': 'opp:FreeAgent',
+                            'data': {'has_contract': False, 'offer_ids': [], 'market_open': False}}
+        }),
+        rp.calibrated_active_policy(version='sb-keep-only'),
+        features_enabled=True, production=False, native_status='FreeAgent',
+    ).final_p
+    assert res_keep_shadow['decision']['final_p'] == pytest.approx(expected_shadow_p)
+
+    # F10: active_retirement_min_age reads policy.min_review_age instead of hardcoded 24
+    custom_act = rp.policy_to_dict(rp.calibrated_active_policy())
+    custom_act['min_review_age'] = 26
+    custom_modes = snap_modes(retirement='active')
+    custom_modes['features']['retirement']['config'] = {
+        'policy': rp.policy_to_dict(rp.calibrated_policy()),
+        'active_policy': custom_act,
+    }
+    assert lop.PersonalityDeps(None, LEAGUE, custom_modes).active_retirement_min_age() == 26
 
     # Draft returns retire=False; missing age (BLOCKED_DATA) returns None
     res_draft = lf.active_retirement(cur, LEAGUE, {'config': pf.DEFAULT_CONFIGS['retirement']},

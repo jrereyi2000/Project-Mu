@@ -757,8 +757,10 @@ def test_specific_policy_guards_for_dev_trade_and_retirement():
         pf.set_mode(cur, LEAGUE, 'trade_requests', 'active', version=tr.OFFLINE_POLICY_VERSION,
                     config=None, review_ref='r', now=NOW, force_reason='test')
 
-    # retirement: active refuses review_only=True synthetic-review-v1 and Q4 refuses mismatched nested version
-    syn_ret = {'policy': rp.policy_to_dict(rp.synthetic_policy())}
+    # retirement: active refuses review_only=True synthetic-review-v1, requires both policy and active_policy,
+    # and Q4 refuses mismatched nested version
+    syn_ret = {'policy': rp.policy_to_dict(rp.synthetic_policy()),
+               'active_policy': rp.policy_to_dict(rp.calibrated_active_policy('synthetic-review-v1'))}
     with pytest.raises(pf.FeatureRefused, match='review-only'):
         pf.set_mode(cur, LEAGUE, 'retirement', 'active', version='synthetic-review-v1',
                     config=syn_ret, review_ref='r', now=NOW, force_reason='test')
@@ -787,16 +789,20 @@ def test_specific_policy_guards_for_dev_trade_and_retirement():
                     config={'policy': rp.policy_to_dict(rp.calibrated_policy('sw-v1')),
                             'active_policy': 'bad'},
                     review_ref='r', now=NOW)
-    # Backwards-compatible configs without active_policy (policy-only and flat-curve) still work
-    pol_only = pf.set_mode(cur, LEAGUE, 'retirement', 'active', version='sw-pol-only',
-                           config={'policy': rp.policy_to_dict(rp.calibrated_policy('sw-pol-only'))},
-                           review_ref='r', now=NOW, force_reason='test')
-    assert 'active_policy' not in pol_only['config']
+    # Q-a (F1 + F3): active mode refuses policy-only, active_policy-only, and flat-curve configs
+    with pytest.raises(pf.FeatureRefused, match="missing 'active_policy'"):
+        pf.set_mode(cur, LEAGUE, 'retirement', 'active', version='sw-pol-only',
+                    config={'policy': rp.policy_to_dict(rp.calibrated_policy('sw-pol-only'))},
+                    review_ref='r', now=NOW, force_reason='test')
+    with pytest.raises(pf.FeatureRefused, match="missing 'policy'"):
+        pf.set_mode(cur, LEAGUE, 'retirement', 'active', version='sw-act-only',
+                    config={'active_policy': rp.policy_to_dict(rp.calibrated_active_policy('sw-act-only'))},
+                    review_ref='r', now=NOW, force_reason='test')
     flat_pol = rp.policy_to_dict(rp.calibrated_policy('sw-flat'))
     flat_pol.pop('version', None)
-    flat_res = pf.set_mode(cur, LEAGUE, 'retirement', 'active', version='sw-flat',
-                           config=flat_pol, review_ref='r', now=NOW, force_reason='test')
-    assert 'curves' in flat_res['config']
+    with pytest.raises(pf.FeatureRefused, match="requires both 'policy' and 'active_policy'"):
+        pf.set_mode(cur, LEAGUE, 'retirement', 'active', version='sw-flat',
+                    config=flat_pol, review_ref='r', now=NOW, force_reason='test')
     with pytest.raises(pf.FeatureRefused, match='does not match switchboard version'):
         pf.set_mode(cur, LEAGUE, 'trade_requests', 'shadow', version='sw-v1',
                     config=tr.policy_to_dict(tr.default_policy('other-v9')),
@@ -805,6 +811,51 @@ def test_specific_policy_guards_for_dev_trade_and_retirement():
                           config=None, review_ref='r', now=NOW, force_reason='test')
     assert act_ret['config']['policy']['review_only'] is False
     assert act_ret['config']['active_policy']['review_only'] is False
+
+
+def test_retirement_active_policy_requires_new_version_and_fresh_shadow_season():
+    """Q-c (F4): adding or changing active_policy at the same version is refused; new version resets shadow_since."""
+    from engines import retirement_policy as rp
+
+    cur = FakeCursor()
+    activate_all_before(cur, 'retirement')
+    keep = rp.policy_to_dict(rp.calibrated_policy())
+    keep.pop('version', None)
+    act1 = rp.policy_to_dict(rp.calibrated_active_policy())
+    act1.pop('version', None)
+    act2 = dict(act1, min_review_age=25)
+
+    # Keep-only shadow for a full season cannot activate at that version, and cannot add active_policy at v1
+    pf.set_mode(cur, LEAGUE, 'retirement', 'shadow', version='ret-v1', config={'policy': keep},
+                review_ref='r', now={'season': 2025, 'tick': 24})
+    why_check = pf.check(cur, LEAGUE, 'retirement', 'active', version='ret-v1', now={'season': 2026, 'tick': 24})
+    assert why_check and 'active_policy' in why_check
+    with pytest.raises(pf.FeatureRefused, match='new switchboard version'):
+        pf.set_mode(cur, LEAGUE, 'retirement', 'shadow', version='ret-v1',
+                    config={'policy': keep, 'active_policy': act1},
+                    review_ref='r', now={'season': 2026, 'tick': 23})
+
+    # Bumping to ret-v2 resets shadow_since and requires a fresh full shadow season before active
+    r_v2 = pf.set_mode(cur, LEAGUE, 'retirement', 'shadow', version='ret-v2',
+                       config={'policy': keep, 'active_policy': act1},
+                       review_ref='r', now={'season': 2026, 'tick': 23})
+    assert r_v2['shadow_since'] == {'season': 2026, 'tick': 23}
+    assert pf.check(cur, LEAGUE, 'retirement', 'active', version='ret-v2', now={'season': 2026, 'tick': 24}) is not None
+
+    # Mutating active_policy at ret-v2 is refused; identical re-shadow preserves shadow_since; ret-v3 resets
+    with pytest.raises(pf.FeatureRefused, match='new switchboard version'):
+        pf.set_mode(cur, LEAGUE, 'retirement', 'shadow', version='ret-v2',
+                    config={'policy': keep, 'active_policy': act2},
+                    review_ref='r', now={'season': 2026, 'tick': 24})
+    r_v2_same = pf.set_mode(cur, LEAGUE, 'retirement', 'shadow', version='ret-v2',
+                            config={'policy': keep, 'active_policy': act1},
+                            review_ref='r', now={'season': 2026, 'tick': 24})
+    assert r_v2_same['shadow_since'] == {'season': 2026, 'tick': 23}
+    assert pf.check(cur, LEAGUE, 'retirement', 'active', version='ret-v2', now={'season': 2027, 'tick': 24}) is None
+    r_v3 = pf.set_mode(cur, LEAGUE, 'retirement', 'shadow', version='ret-v3',
+                       config={'policy': keep, 'active_policy': act2},
+                       review_ref='r', now={'season': 2027, 'tick': 24})
+    assert r_v3['shadow_since'] == {'season': 2027, 'tick': 24}
 
 
 @pytest.mark.parametrize('feature', [

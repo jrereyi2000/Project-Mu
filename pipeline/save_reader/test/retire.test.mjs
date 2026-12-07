@@ -350,6 +350,16 @@ test('retire composes with non-conflicting players edit and release/sign on the 
     assert.equal(report.release.released, 1);
     assert.equal(report.sign.signed, 1);
 
+    // F10: retire's unreferenced contract row is reusable by sign when no spare/empty rows are needed.
+    const outReuse = join(dir, 'CAREER-RETIRE-SIGN-ONLY');
+    const reuseReport = await writeSave(savePath, {
+      retire: [toRetire.pgid],
+      sign: [{ pgid: toSign.pgid, team_index: 15, list: 'Roster', contract: { Length: 2, SalaryYear0: 90, SalaryYear1: 95 } }],
+    }, outReuse);
+    assert.equal(reuseReport.verified, true);
+    assert.equal(reuseReport.retire.contracts_left_unreferenced, 1);
+    assert.equal(reuseReport.sign.signed, 1);
+
     const b = await readSave(out);
     assert.equal(b.roster_integrity.ok, true, `integrity: ${JSON.stringify(b.roster_integrity.violations)}`);
     const retiredPlayer = b.players.find(p => p.pgid === toRetire.pgid);

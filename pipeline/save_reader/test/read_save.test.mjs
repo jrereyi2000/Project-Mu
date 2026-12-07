@@ -317,6 +317,12 @@ test('reads a real Madden 27 save without changing it', { skip, timeout: 120_000
     if (Number.isInteger(t.cap?.SalCapRosterSize)) {
       assert.equal(t.roster.length, t.cap.SalCapRosterSize, `${t.short_name} roster length matches its roster size`);
     }
+    assert.ok(t.franchise_tagged_pgid === null || pgidSet.has(t.franchise_tagged_pgid),
+      `${t.short_name} franchise_tagged_pgid is null or exported`);
+    assert.ok(Array.isArray(t.locked_pgids), `${t.short_name} locked_pgids array`);
+    for (const pgid of t.locked_pgids) {
+      assert.ok(pgidSet.has(pgid), `${t.short_name} locked_pgids pgid ${pgid} is an exported player`);
+    }
   }
   assert.ok(Array.isArray(s.free_agents), 'free_agents array present');
   assert.equal(new Set(s.free_agents).size, s.free_agents.length, 'free_agents has no duplicates');

@@ -385,7 +385,7 @@ export async function writeSave(inputPath, edits, outPath, { overwriteOut = fals
     const releasedEarly = Boolean(switchPgids.size && release && !release.errors.length);
     if (releasedEarly) applyRelease(release.plan);
     const sign = edits.sign?.length ? await planSign(franchise, edits.sign, {
-      freedContracts: (release?.plan.releases ?? []).map(r => r.contract).filter(Boolean),
+      freedContracts: [...(release?.plan.releases ?? []), ...(retire?.plan.retires ?? [])].map(r => r.contract).filter(Boolean),
       activeRosterMax, skipCountCheck: true }) : null;
     errors.push(...(sign?.errors ?? []));
     if (sign) errors.push(...avoidSwitchDealReuse(sign, release, switchPgids));

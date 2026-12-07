@@ -339,10 +339,10 @@ class LiveFeatures:
         cfg = row.get('config') or {}
         row_version = row.get('version')
         default_version = rp.CALIBRATED_ACTIVE_POLICY_VERSION if active else rp.CALIBRATED_POLICY_VERSION
-        raw = cfg.get('active_policy') if active and cfg.get('active_policy') is not None else cfg.get('policy')
+        raw = cfg.get('active_policy') if active else cfg.get('policy')
         if raw is not None:
             policy_dict = dict(raw)
-        elif 'curves' in cfg:
+        elif not active and 'curves' in cfg:
             policy_dict = {k: v for k, v in cfg.items() if k not in ('report_path', 'active_policy')}
         elif mode == 'shadow':
             factory = rp.calibrated_active_policy if active else rp.calibrated_policy
@@ -412,16 +412,9 @@ class LiveFeatures:
             out['placeholder_fallback'] = True
         return out
 
-    _BASE_RETIREMENT = retirement
-
     def active_retirement(self, cur, league_id, row, mode, *, player, season, seed):
         """{retire, reason, decision} from the active-retirement policy for a native-active player, or None when the
         policy can't decide (blocked data, no identity)."""
-        if getattr(self.retirement, '__func__', self.retirement) is not LiveFeatures._BASE_RETIREMENT:
-            res = self.retirement(cur, league_id, row, mode, player=player, season=season, seed=seed)
-            if isinstance(res, dict) and 'retire' not in res and 'keep' in res:
-                res = dict(res, retire=not bool(res['keep']))
-            return res
         from engines import retirement_policy as rp
         policy, placeholder_fallback = self._retirement_policy(row, mode, active=True)
         status = player.get('status')
@@ -469,6 +462,10 @@ class PersonalityDeps(lo.Deps):
         self._fa_rank = {}
         self._owner_vetoes = {}
         self._marquee_floors = {}
+        self._active_retirement_summary = {
+            'evaluated': 0, 'retire': 0, 'stay': 0, 'blocked': 0, 'error': 0,
+            'by_status': {}, 'by_age_bucket': {},
+        }
 
     # -- hooks the league office calls
     def bind_run(self, run_id):
@@ -482,8 +479,15 @@ class PersonalityDeps(lo.Deps):
         for r in self.receipts:
             key = f"{r['feature']}:{r['mode']}:{r['status']}"
             counts[key] = counts.get(key, 0) + 1
-        return {'modes': {f: self.mode(f) for f in LEAGUE_OFFICE_FEATURES}, 'counts': counts,
-                'receipts': self.receipts}
+        out = {'modes': {f: self.mode(f) for f in LEAGUE_OFFICE_FEATURES}, 'counts': counts,
+               'receipts': self.receipts}
+        if self._active_retirement_summary['evaluated'] > 0:
+            out['active_retirement'] = dict(
+                self._active_retirement_summary,
+                by_status=dict(self._active_retirement_summary['by_status']),
+                by_age_bucket=dict(self._active_retirement_summary['by_age_bucket']),
+            )
+        return out
 
     # -- modes
     def mode(self, feature):
@@ -891,24 +895,68 @@ class PersonalityDeps(lo.Deps):
             return out
         return bool(out['keep']), out['reason']
 
+    def active_retirement_min_age(self):
+        mode = self.mode('retirement')
+        if mode == 'off':
+            return None
+        if hasattr(self.features, '_retirement_policy'):
+            policy, _ = self.features._retirement_policy(self.row('retirement'), mode, active=True)
+            return int(policy.min_review_age)
+        return 24
+
     def active_retirement_decision(self, cur, player, season, seed):
         mode = self.mode('retirement')
         base = lambda: super(PersonalityDeps, self).active_retirement_decision(cur, player, season, seed)   # noqa: E731
         if mode == 'off':
             return base()
+        summary = self._active_retirement_summary
+        summary['evaluated'] += 1
+        status = str(player.get('status') or 'UNKNOWN')
+        age = player.get('age')
+        bucket = ('unknown' if isinstance(age, bool) or not isinstance(age, int)
+                  else '<24' if age < 24 else '24-26' if age <= 26 else '27-29' if age <= 29
+                  else '30-32' if age <= 32 else '33+')
+        what = f"active:{player.get('pgid')}"
 
-        def adjusted():
-            r = self.features.active_retirement(cur, self.league_id, self.row('retirement'), mode, player=player,
-                                                season=season, seed=seed)
-            if r is None:                     # blocked data / unknown identity: baseline stays active
-                retire, reason = base()
-                return {'retire': retire, 'reason': f'{reason} (active retirement policy blocked)', 'blocked': True}
-            return r
+        if mode == 'shadow':
+            b_res = base()
+            saved = _savepoint(self.cur, "dual_shadow")
+            try:
+                adj = self.features.active_retirement(cur, self.league_id, self.row('retirement'), mode,
+                                                      player=player, season=season, seed=seed)
+                if saved:
+                    _release_savepoint(self.cur, "dual_shadow")
+            except Exception as e:      # noqa: BLE001 - shadow never fails the write
+                if saved:
+                    _rollback_savepoint(self.cur, "dual_shadow")
+                summary['error'] += 1
+                self.record('retirement', mode, 'error', what=what, error=f'{type(e).__name__}: {e}')
+                return b_res
+            if adj is None:
+                summary['blocked'] += 1
+                return b_res
+            if adj.get('retire'):
+                summary['retire'] += 1
+                summary['by_status'][status] = summary['by_status'].get(status, 0) + 1
+                summary['by_age_bucket'][bucket] = summary['by_age_bucket'].get(bucket, 0) + 1
+                self.record('retirement', mode, 'recorded', what=what, baseline=b_res, adjusted=adj)
+            else:
+                summary['stay'] += 1
+            return b_res
 
-        out = self._dual('retirement', mode, f"active:{player.get('pgid')}", base, adjusted)
-        if isinstance(out, tuple):
-            return out
-        return bool(out['retire']), out['reason']
+        adj = self.features.active_retirement(cur, self.league_id, self.row('retirement'), mode,
+                                              player=player, season=season, seed=seed)
+        if adj is None:
+            summary['blocked'] += 1
+            return base()
+        if adj.get('retire'):
+            summary['retire'] += 1
+            summary['by_status'][status] = summary['by_status'].get(status, 0) + 1
+            summary['by_age_bucket'][bucket] = summary['by_age_bucket'].get(bucket, 0) + 1
+            self.record('retirement', mode, 'applied', what=what, adjusted=adj)
+        else:
+            summary['stay'] += 1
+        return bool(adj['retire']), adj['reason']
 
 
 def deps_for(cur, snapshot):

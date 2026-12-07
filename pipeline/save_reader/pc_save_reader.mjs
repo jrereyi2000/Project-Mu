@@ -493,16 +493,39 @@ async function listPgids(tables, bits, playerTableId, pgidByRow) {
   return out;
 }
 
-// Team.Roster / Team.PracticeSquad → one entry per real team: { team_index, roster: [pgid], practice_squad: [pgid] },
-// both in list order. readSave attaches the two arrays to the matching teams[] entry.
+// Team.Roster / Team.PracticeSquad / Team.FranchiseTaggedPlayer / DepthChart.LockedEntries → one entry per real team:
+// { team_index, roster: [pgid], practice_squad: [pgid], franchise_tagged_pgid: pgid | null, locked_pgids: [pgid] }.
+// readSave attaches these fields to the matching teams[] entry.
 async function readLists(tables, teamTable, playerTableId, pgidByRow) {
   const lists = [];
   for (const team of teamTable.records) {
     if (team.isEmpty || !(team.TeamIndex >= 0 && team.TeamIndex < REAL_TEAMS)) continue;
+    const tagRef = decodeRef(team.FranchiseTaggedPlayer);
+    const taggedPgid = tagRef && tagRef.table === playerTableId ? pgidByRow.get(tagRef.row) ?? null : null;
+    const lockedPgids = [];
+    const dcRef = decodeRef(team.DepthChart);
+    const dc = dcRef && (await tables.byId(dcRef.table))?.records[dcRef.row];
+    if (dc && 'LockedEntries' in dc.fields) {
+      const lockRef = decodeRef(dc.LockedEntries);
+      const lockArr = lockRef && await tables.byId(lockRef.table);
+      const holder = lockArr?.records[lockRef.row];
+      if (holder) {
+        for (const slot of arraySlots(fieldNames(holder))) {
+          const entryRef = decodeRef(holder[slot]);
+          if (!entryRef) continue;
+          const entry = (await tables.byId(entryRef.table))?.records[entryRef.row];
+          const pRef = entry && decodeRef(entry.Player);
+          const lPgid = pRef && pRef.table === playerTableId ? pgidByRow.get(pRef.row) : null;
+          if (lPgid != null && !lockedPgids.includes(lPgid)) lockedPgids.push(lPgid);
+        }
+      }
+    }
     lists.push({
       team_index: team.TeamIndex,
       roster: await listPgids(tables, team.Roster, playerTableId, pgidByRow),
       practice_squad: await listPgids(tables, team.PracticeSquad, playerTableId, pgidByRow),
+      franchise_tagged_pgid: taggedPgid,
+      locked_pgids: lockedPgids,
     });
   }
   return lists.sort((a, b) => a.team_index - b.team_index);
@@ -652,7 +675,14 @@ export async function readSave(savePath) {
     const teamByIndex = new Map(teams.map(t => [t.team_index, t]));
     for (const list of await readLists(tables, teamTable, playerTable.header.tableId, pgidByRow)) {
       const team = teamByIndex.get(list.team_index);
-      if (team) Object.assign(team, { roster: list.roster, practice_squad: list.practice_squad });
+      if (team) {
+        Object.assign(team, {
+          roster: list.roster,
+          practice_squad: list.practice_squad,
+          franchise_tagged_pgid: list.franchise_tagged_pgid,
+          locked_pgids: list.locked_pgids,
+        });
+      }
     }
     const freeAgents = await readFreeAgents(tables, playerTable.header.tableId, pgidByRow);
     // reader_version 8: every live coach (free agents too) and each real team's HC / OC / DC seats.

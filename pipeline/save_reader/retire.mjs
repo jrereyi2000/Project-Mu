@@ -1,5 +1,5 @@
 // Retires active NFL players inside an open franchise, for save_writer.mjs's "retire": [pgid, ...] block
-// (docs/in_progress/RETIRE_ACTIVE_PLAN.md §2.1).
+// (docs/done/RETIRE_ACTIVE_PLAN.md §2.1).
 //
 // Like release.mjs and list_change.mjs, it plans against the save before anything changes, applies, and verifies the
 // written file:

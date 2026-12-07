@@ -1580,7 +1580,7 @@ def _detect_stage_safe(snapshot):
 
 
 def _preseason_engines_needed(dsn, season):
-    """True when CUTDOWN runs without PRESEASON having already populated the season's gm_team_seasons/projections."""
+    """True when CUTDOWN runs without PRESEASON having populated both gm_team_seasons and week-1 fantasy_projections."""
     if not dsn:
         return False
     try:
@@ -1589,7 +1589,8 @@ def _preseason_engines_needed(dsn, season):
             cur.execute("SELECT to_regclass('gm_team_seasons') IS NOT NULL")
             if cur.fetchone()[0]:
                 cur.execute("SELECT 1 FROM gm_team_seasons WHERE season = %s LIMIT 1", (season,))
-                return cur.fetchone() is None
+                if cur.fetchone() is None:
+                    return True
             cur.execute("SELECT 1 FROM fantasy_projections WHERE season = %s AND week = 1 LIMIT 1", (season,))
             return cur.fetchone() is None
     except Exception:  # noqa: BLE001 - best-effort guard; step_preseason_engines handles its own errors

@@ -197,12 +197,13 @@ def test_step_retirements_excludes_retires_from_progression_and_records_madden_r
     from tests import test_league_office as tlo
 
     snap = tlo.snapshot("OffSeason", "OffSeason", 0, 1, players=[
-        tlo.player(1, 0, pos="QB", ovr=85, age=27),
-        tlo.player(2, 0, status="Signed", ovr=62, age=31),
+        tlo.player(1, 0, pos="QB", ovr=85, age=27),   # protected by Q-d (Signed OVR >= 80, last QB)
+        tlo.player(2, 0, pos="HB", status="Signed", ovr=62, age=31),
         tlo.player(3, 32, status="FreeAgent", ovr=60, age=29),
         tlo.player(4, 32, status="Draft", ovr=70, age=22),
         tlo.player(5, 0, status="Signed", ovr=65, age=23),
         tlo.player(6, 0, status="Signed", ovr=65, age=None),
+        tlo.player(7, 0, pos="HB", status="Signed", ovr=74, age=26),  # 2nd HB so team 0 stays above RB floor=1
         tlo.player(8, 32, status="Retired", ovr=70, age=36),
     ])
 
@@ -224,8 +225,9 @@ def test_step_retirements_excludes_retires_from_progression_and_records_madden_r
     deps.progression_offseason = capture_offseason
     p = tlo.plan("OFFSEASON_START", snap, deps)
 
-    # Active decision was never called for Draft (4), age < 24 (5), missing age (6), or Retired (8)
-    assert [c[1] for c in deps.calls if c[0] == "active_retire"] == [1, 2, 3]
+    # Active decision was never called for Q-d protected (1), Draft (4), age < 24 (5), missing age (6),
+    # RB-floor-protected 2nd HB (7, after 2 retired and left team 0 at RB floor=1), or Retired (8).
+    assert [c[1] for c in deps.calls if c[0] == "active_retire"] == [2, 3]
     assert p["edits"]["retire"] == [2, 3]
     assert p["summary"]["retired_by_mu"] == 2
     # Offseason progression excluded Mu-retired players 2 and 3
@@ -266,3 +268,57 @@ def test_step_retirements_excludes_retires_from_progression_and_records_madden_r
     # verify_read_back checks retired status/team
     assert lo.verify_read_back({"retire": [2]}, {"players": [{"pgid": 2, "status": "Retired", "team_index": 32}]}) == []
     assert lo.verify_read_back({"retire": [2]}, {"players": [{"pgid": 2, "status": "Signed", "team_index": 0}]})
+
+
+def test_step_retirements_enforces_eligibility_floors_tags_locks_and_min_age():
+    """Q-d (F5), F9, and F10: user teams, Signed OVR>=80 (unless age>=35), position floors, tagged/locked, min_review_age, pid=None warn."""
+    from pipeline import league_office as lo
+    from tests import test_league_office as tlo
+
+    snap = tlo.snapshot("OffSeason", "OffSeason", 0, 1, players=[
+        tlo.player(10, 0, pos="QB", status="Signed", ovr=64, age=31),   # team 0 QB #1
+        tlo.player(11, 0, pos="QB", status="Signed", ovr=62, age=30),   # team 0 QB #2 -> one retires, last kept
+        tlo.player(12, 0, pos="K", status="Signed", ovr=65, age=32),    # team 0 only K -> floor protects
+        tlo.player(13, 0, pos="P", status="Signed", ovr=65, age=32),    # team 0 only P -> floor protects
+        tlo.player(14, 0, pos="WR", status="Signed", ovr=84, age=34),   # Signed OVR>=80, age<35 -> protected
+        tlo.player(15, 0, pos="WR", status="Signed", ovr=84, age=35),   # Signed OVR>=80, age>=35 -> eligible (WR count=4 > floor 3)
+        tlo.player(16, 0, pos="WR", status="Signed", ovr=68, age=29),
+        tlo.player(17, 0, pos="WR", status="Signed", ovr=68, age=29),
+        tlo.player(18, 0, pos="WR", status="Signed", ovr=68, age=29),
+        tlo.player(19, 0, pos="RB", status="Signed", ovr=68, age=29),   # team 0 RB #1 (floor 1 -> protected since 20,21 skipped before)
+        tlo.player(20, 0, pos="RB", status="Signed", ovr=68, age=29),   # team 0 RB #2 (tagged)
+        tlo.player(21, 0, pos="RB", status="Signed", ovr=68, age=29),   # team 0 RB #3 (depth-locked)
+        tlo.player(22, 1, pos="RB", status="Signed", ovr=64, age=31),   # team 1 (user team) -> protected
+        tlo.player(23, 1, pos="RB", status="Signed", ovr=64, age=31),   # team 1 RB #2 -> protected
+        tlo.player(24, 32, pos="TE", status="FreeAgent", ovr=60, age=25),  # skipped when min_review_age=26
+        tlo.player(25, 32, pos="TE", status="FreeAgent", ovr=60, age=29),  # eligible, no DB pid -> warns
+    ])
+    snap["teams"][0]["franchise_tagged_pgid"] = 20
+    snap["teams"][0]["locked_pgids"] = [21]
+
+    class GuardDeps(tlo.FakeDeps):
+        def user_team_ids(self, cur):
+            return {tlo.AZ}  # team_index 1
+
+        def active_retirement_min_age(self):
+            return 26
+
+        def active_retirement_decision(self, cur, player, season, seed):
+            self.calls.append(("active_retire", player["pgid"]))
+            return True, f"retire {player['pgid']}"
+
+    pgid_by_pid = {tlo.pid(g): g for g in range(10, 25)}  # omit 25 -> pid is None
+    p = lo.Plan(snap, lo.OFFSEASON_START, tlo.SEASON, 24, None, "seed", {0: tlo.CHI, 1: tlo.AZ},
+                pgid_by_pid, state=tlo.STATE)
+    deps = GuardDeps(snap)
+    # Direct Plan.retire_player refuses tagged/locked (F9)
+    assert p.retire_player(20, lo.PRIORITY_STAGE, "tagged") is False
+    assert p.retire_player(21, lo.PRIORITY_STAGE, "locked") is False
+
+    res = lo.step_retirements(p, "seed", deps=deps, cur=None, source_fingerprint="fp")
+    retired_pgids = [r["pgid"] for r in res["active_retired"]]
+    assert retired_pgids == [10, 15, 16, 19, 25]
+    assert res["active_skipped"] == {
+        "position_floor": 5, "signed_ovr_80": 1, "tagged_or_locked": 2, "user_team": 2,
+    }
+    assert any("no madden_pgid" in w for w in p.warnings)

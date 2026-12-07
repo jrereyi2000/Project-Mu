@@ -219,6 +219,22 @@ def _has_real_default(feature):
     return bool(default_cfg) and not is_legacy_placeholder(default_cfg)
 
 
+def _has_retirement_policy_pair(cfg):
+    return (
+        isinstance(cfg, dict)
+        and isinstance(cfg.get('policy'), dict)
+        and isinstance(cfg.get('active_policy'), dict)
+    )
+
+
+def _active_policy_key(cfg):
+    ap = (cfg or {}).get('active_policy')
+    if not isinstance(ap, dict):
+        return None
+    stripped = {k: v for k, v in ap.items() if k != 'version'}
+    return json.dumps(stripped, sort_keys=True, separators=(',', ':'))
+
+
 def _validate_feature_config(feature, cfg, version, mode='shadow'):
     """Validate feature-specific config when entering shadow or active."""
     if feature == 'relationships':
@@ -306,11 +322,18 @@ def _validate_feature_config(feature, cfg, version, mode='shadow'):
             unknown = sorted(set(cfg) - {'policy', 'active_policy', 'report_path'})
             if unknown:
                 raise FeatureRefused(f'{feature} config has unknown fields: {unknown}')
+            if mode == 'active':
+                if cfg.get('policy') is None:
+                    raise FeatureRefused(f"{feature} active mode requires both 'policy' and 'active_policy' (missing 'policy')")
+                if cfg.get('active_policy') is None:
+                    raise FeatureRefused(f"{feature} active mode requires both 'policy' and 'active_policy' (missing 'active_policy')")
             if 'policy' in cfg:
                 _check_policy_dict(cfg.get('policy'), 'policy')
             if 'active_policy' in cfg:
                 _check_policy_dict(cfg.get('active_policy'), 'active_policy')
         else:
+            if mode == 'active':
+                raise FeatureRefused(f"{feature} active mode requires both 'policy' and 'active_policy'")
             allowed = {f.name for f in dc_fields(rp.RetirementPolicy)}
             unknown = sorted(set(cfg) - (allowed | {'report_path'}))
             if unknown:
@@ -623,15 +646,25 @@ def _refusal(cur, league, rows, feature, target, version, now, force_reason):
         if _has_real_default(feature) and is_legacy_placeholder(row.get('config')):
             cl = _clearance(cur, league, feature, version)
             if cl is not None and not is_legacy_placeholder(cl.get('config')):
-                return None
+                if feature != 'retirement' or _has_retirement_policy_pair(cl.get('config')):
+                    return None
             return (f'D3: {feature} {version} shadow ran a legacy {{"enabled": True}} placeholder; '
                     f're-shadow with a real config for one full simulated season before activating')
+        if feature == 'retirement' and not _has_retirement_policy_pair(row.get('config')):
+            cl = _clearance(cur, league, feature, version)
+            if cl is not None and _has_retirement_policy_pair(cl.get('config')):
+                return None
+            return (f"D3: {feature} {version} shadow config must include both 'policy' and 'active_policy'; "
+                    f're-shadow under a new switchboard version for one full simulated season before activating')
         return None
     cl = _clearance(cur, league, feature, version)
     if cl is not None:
         if _has_real_default(feature) and is_legacy_placeholder(cl.get('config')):
             return (f'D3: {feature} {version} clearance holds a legacy {{"enabled": True}} placeholder; '
                     f're-shadow with a real config before activating')
+        if feature == 'retirement' and not _has_retirement_policy_pair(cl.get('config')):
+            return (f"D3: {feature} {version} clearance is missing 'policy' or 'active_policy'; "
+                    f're-shadow with both under a new switchboard version before activating')
         return None
     since = row.get('shadow_since') if row.get('version') == version else None
     where = (f'shadow since {since["season"]} tick {since["tick"]}' if since else f'no shadow of version {version}')
@@ -719,6 +752,14 @@ def set_mode(cur, league_id, feature, mode, *, version, config=None, review_ref=
         raise FeatureRefused(f'{feature} cannot enter shadow with an empty config {{}}')
     if mode in ('shadow', 'active'):
         _validate_feature_config(feature, cfg, version, mode=mode)
+    if (feature == 'retirement' and mode in ('shadow', 'active')
+            and current['mode'] in ('shadow', 'active') and current['version'] == version
+            and not is_legacy_placeholder(current['config'])
+            and _active_policy_key(current['config']) != _active_policy_key(cfg)):
+        raise FeatureRefused(
+            f'D3: adding or changing retirement active_policy requires a new switchboard version '
+            f'(current version {version!r}) and a fresh full simulated season in shadow'
+        )
     since = current['shadow_since'] if current['version'] == version else None
     if mode == 'shadow' and (upgraded_placeholder or not (current['mode'] == 'shadow' and since is not None)):
         since = dict(now)                         # a new shadow, new version, or placeholder upgrade starts now

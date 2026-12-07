@@ -31,6 +31,8 @@ ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_TARGETS = ROOT / 'data' / 'tuning' / 'decision_targets.json'
 REFUSED_DBS = ('madden_2036', 'postgres')
 EXIT_OK, EXIT_INVALID, EXIT_CAP_FAIL = 0, 2, 4
+DEFAULT_MIN_COMBINED_RETIRED = 180
+DEFAULT_MAX_COMBINED_RETIRED = 260
 
 # Madden 27 save positions -> P3-03 drafted retirement-age groups in decision_targets.json
 _MADDEN_GROUP_ALIASES = {
@@ -321,6 +323,8 @@ def replay_combined_offline(
     season=2026,
     features_enabled=False,
     targets_path=DEFAULT_TARGETS,
+    min_combined_retired=DEFAULT_MIN_COMBINED_RETIRED,
+    max_combined_retired=DEFAULT_MAX_COMBINED_RETIRED,
 ):
     """Evaluate synthetic/fixture native retirees and active players offline and score the combined pool against
     P3-03 `retirement_age.drafted` without a database."""
@@ -376,6 +380,7 @@ def replay_combined_offline(
             })
 
     scored = score_combined_pool(native_records, active_retired_players, targets_path=targets_path)
+    volume_ok = bool(min_combined_retired <= scored['combined_retired'] <= max_combined_retired)
     return {
         **scored,
         'season': int(season),
@@ -388,7 +393,17 @@ def replay_combined_offline(
         'active_blocked': active_blocked,
         'kept_players': kept_players,
         'active_retired_players': active_retired_players,
-        'pass': bool(native_evaluated > 0 and active_evaluated > 0 and scored['summary']['closer_to_target']),
+        'volume_ok': volume_ok,
+        'combined_thresholds': {
+            'min_combined_retired': int(min_combined_retired),
+            'max_combined_retired': int(max_combined_retired),
+        },
+        'pass': bool(
+            native_evaluated > 0
+            and active_evaluated > 0
+            and scored['summary']['closer_to_target']
+            and volume_ok
+        ),
     }
 
 
@@ -436,6 +451,32 @@ def _load_active_players(cur, season, native_pgids, active_receipts):
         (int(season),),
     )
     rows = cur.fetchall()
+    cur.execute("SELECT to_regclass('player_contracts') IS NOT NULL")
+    rc_row = cur.fetchone()
+    has_contracts = bool(rc_row and rc_row[0])
+    active_contracts = {}
+    if has_contracts:
+        cur.execute(
+            'SELECT p.madden_pgid, c.years_remaining '
+            'FROM player_contracts c '
+            'JOIN players p ON p.id = c.player_id '
+            "WHERE c.season = %s AND c.status = 'ACTIVE' AND p.madden_pgid IS NOT NULL",
+            (int(season),),
+        )
+        for c_pgid, yr in cur.fetchall():
+            active_contracts[int(c_pgid)] = int(yr) if yr is not None else 1
+
+    def _status_for(pg, team_id, released_week):
+        if team_id is None or released_week is not None:
+            return 'FreeAgent', False
+        if not has_contracts:
+            return 'Signed', True
+        if pg not in active_contracts:
+            return 'PracticeSquad', True
+        if active_contracts[pg] <= 0:
+            return 'Expiring', True
+        return 'Signed', True
+
     players = []
     seen = set()
     for pgid, pos, age, ovr, team_id, released_week in rows:
@@ -443,14 +484,14 @@ def _load_active_players(cur, season, native_pgids, active_receipts):
         if pg in native_pgids or pg in seen:
             continue
         seen.add(pg)
-        is_fa = team_id is None or released_week is not None
+        status, has_contract = _status_for(pg, team_id, released_week)
         players.append({
             'pgid': pg,
             'position': pos,
             'age': age,
             'overall': ovr,
-            'has_contract': not is_fa,
-            'status': 'FreeAgent' if is_fa else 'Signed',
+            'has_contract': has_contract,
+            'status': status,
         })
     if players or not active_receipts:
         return players
@@ -468,19 +509,22 @@ def _load_active_players(cur, season, native_pgids, active_receipts):
         )
         pr = cur.fetchone()
         pos = pr[0] if pr else None
-        is_fa = True if not pr else (pr[1] is None or pr[2] is not None)
+        if not pr:
+            status, has_contract = 'FreeAgent', False
+        else:
+            status, has_contract = _status_for(pg, pr[1], pr[2])
         players.append({
             'pgid': pg,
             'position': pos,
             'age': age,
             'overall': ovr,
-            'has_contract': not is_fa,
-            'status': 'FreeAgent' if is_fa else 'Signed',
+            'has_contract': has_contract,
+            'status': status,
         })
     return players
 
 
-def _active_policy_from_config(cfg, *, version=None):
+def _active_policy_from_config(cfg, *, version=None, mode='shadow'):
     if isinstance(cfg, dict) and cfg.get('active_policy') is not None:
         policy_dict = dict(cfg['active_policy'])
         if version:
@@ -488,6 +532,8 @@ def _active_policy_from_config(cfg, *, version=None):
         elif 'version' not in policy_dict:
             policy_dict['version'] = rp.CALIBRATED_ACTIVE_POLICY_VERSION
         return rp.policy_from_dict(policy_dict)
+    if mode == 'active':
+        raise ValueError('retirement replay in active mode requires active_policy in switchboard config')
     return rp.calibrated_active_policy(version=version or rp.CALIBRATED_ACTIVE_POLICY_VERSION)
 
 
@@ -503,6 +549,8 @@ def replay_retirement(
     seed='retirement-replay',
     include_active=False,
     active_players=None,
+    min_combined_retired=DEFAULT_MIN_COMBINED_RETIRED,
+    max_combined_retired=DEFAULT_MAX_COMBINED_RETIRED,
 ):
     """Replay recorded Madden retirees through LiveFeatures.retirement and evaluate keep-only distortion or
     (when `include_active=True`) the combined retirement pool against P3-03 drafted targets."""
@@ -651,12 +699,15 @@ def replay_retirement(
     if not include_active:
         return report
 
-    active_policy = _active_policy_from_config(cfg)
+    active_policy = _active_policy_from_config(cfg, mode=mode)
+    keep_cfg = cfg.get('policy') if isinstance(cfg, dict) and isinstance(cfg.get('policy'), dict) else None
+    if keep_cfg is None:
+        keep_cfg = rp.policy_to_dict(rp.calibrated_policy())
     active_row = {
         'feature': 'retirement',
         'mode': mode,
         'version': active_policy.version,
-        'config': {'policy': rp.policy_to_dict(active_policy)},
+        'config': {'policy': dict(keep_cfg), 'active_policy': rp.policy_to_dict(active_policy)},
     }
     candidates = (list(active_players) if active_players is not None
                   else _load_active_players(cur, season, native_pgids, active_receipts))
@@ -677,15 +728,12 @@ def replay_retirement(
             'has_contract': cand.get('has_contract'),
             'status': status,
         }
-        if hasattr(lf, 'active_retirement'):
-            res = lf.active_retirement(cur, league_id, active_row, mode, player=player, season=int(season), seed=seed)
-        else:
-            res = lf.retirement(cur, league_id, active_row, mode, player=player, season=int(season), seed=seed)
+        res = lf.active_retirement(cur, league_id, active_row, mode, player=player, season=int(season), seed=seed)
         if res is None:
             active_blocked_pgids.append(pgid)
             continue
         active_evaluated += 1
-        retire = bool(res['retire']) if 'retire' in res else (not bool(res['keep']))
+        retire = bool(res['retire'])
         if retire:
             dec = res.get('decision') or {}
             active_retired_players.append({
@@ -702,6 +750,7 @@ def replay_retirement(
     combined = score_combined_pool(
         native_records, active_retired_players, pos_map=pos_map, drafted_targets=drafted_targets
     )
+    volume_ok = bool(min_combined_retired <= combined['combined_retired'] <= max_combined_retired)
     report.update({
         'include_active': True,
         'active_policy_version': active_policy.version,
@@ -713,7 +762,17 @@ def replay_retirement(
         'combined_retired': combined['combined_retired'],
         'active_retired_players': active_retired_players,
         'combined': combined,
-        'pass': bool(evaluated > 0 and active_evaluated > 0 and combined['summary']['closer_to_target']),
+        'volume_ok': volume_ok,
+        'combined_thresholds': {
+            'min_combined_retired': int(min_combined_retired),
+            'max_combined_retired': int(max_combined_retired),
+        },
+        'pass': bool(
+            evaluated > 0
+            and active_evaluated > 0
+            and combined['summary']['closer_to_target']
+            and volume_ok
+        ),
     })
     return report
 
@@ -725,11 +784,17 @@ def _fmt_stat(v):
 def format_report(report):
     if report.get('include_active'):
         comb = report.get('combined') or report
+        bounds = report.get('combined_thresholds') or {
+            'min_combined_retired': DEFAULT_MIN_COMBINED_RETIRED,
+            'max_combined_retired': DEFAULT_MAX_COMBINED_RETIRED,
+        }
         lines = [
             f"Combined retirement replay season={report.get('season')} "
             f"(active_policy={report.get('active_policy_version')})",
             f"Counts: native_retired={comb['native_retired']} kept={comb['kept']} "
-            f"active_retired={comb['active_retired']} combined_retired={comb['combined_retired']}",
+            f"active_retired={comb['active_retired']} combined_retired={comb['combined_retired']} "
+            f"(band {bounds['min_combined_retired']}..{bounds['max_combined_retired']}, "
+            f"volume_ok={report.get('volume_ok')})",
             f"P3-03 quantile MAE: native={comb['summary']['native_mean_abs_error']} -> "
             f"combined={comb['summary']['combined_mean_abs_error']} "
             f"-> {'PASS' if report.get('pass') else 'FAIL'}",
@@ -795,6 +860,8 @@ def main(argv=None):
                     help='evaluate active players and score combined retirement pool against P3-03 targets')
     ap.add_argument('--max-keep-share', type=float, default=0.10)
     ap.add_argument('--max-mean-shift', type=float, default=1.0)
+    ap.add_argument('--min-combined-retired', type=int, default=DEFAULT_MIN_COMBINED_RETIRED)
+    ap.add_argument('--max-combined-retired', type=int, default=DEFAULT_MAX_COMBINED_RETIRED)
     ap.add_argument('--json', dest='json_out', help='optional JSON report output path')
     args = ap.parse_args(argv)
 
@@ -816,6 +883,8 @@ def main(argv=None):
             max_keep_share=args.max_keep_share,
             max_mean_shift=args.max_mean_shift,
             include_active=args.include_active,
+            min_combined_retired=args.min_combined_retired,
+            max_combined_retired=args.max_combined_retired,
         )
     except Exception as exc:  # noqa: BLE001
         print(f'retirement_replay: {exc}', file=sys.stderr)
