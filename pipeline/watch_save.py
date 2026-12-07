@@ -1087,12 +1087,21 @@ def trade_request_clock(universe_id, season, tick):
 
 
 def trade_request_policy(modes, mode):
-    """The request policy from the switchboard's trade_requests config ('policy'), or the offline illustration
-    policy in shadow; None when active without a reviewed policy (the store refuses the offline one)."""
+    """The request policy from the switchboard's trade_requests config (flat RequestPolicy fields or
+    {'policy': ...}), or the offline illustration policy in shadow when unconfigured; None when active
+    without a reviewed policy (the store refuses the offline one)."""
+    from dataclasses import fields as dc_fields
     from engines import player_trade_requests as tr
     from personality import features as pf
     row = ((modes or {}).get("features") or {}).get("trade_requests") or {}
-    cfg = (row.get("config") or {}).get("policy")
+    raw_cfg = row.get("config") or {}
+    cfg = raw_cfg.get("policy")
+    if cfg is None and not pf.is_legacy_placeholder(raw_cfg):
+        policy_keys = {f.name for f in dc_fields(tr.RequestPolicy)}
+        if any(k in raw_cfg for k in policy_keys - {"version"}):
+            cfg = {k: v for k, v in raw_cfg.items() if k in policy_keys}
+            if "version" not in cfg:
+                cfg["version"] = row.get("version") or tr.DEFAULT_POLICY_VERSION
     if cfg is not None:
         return tr.policy_from_dict(cfg)
     return tr.offline_illustration_policy() if mode == "shadow" else None
@@ -1107,7 +1116,16 @@ def trade_request_contexts(cur, universe, season, tick, clock, modes, user_team_
     from personality import reactions as rx, relationships as rel, relationship_store as rs
     uid = universe["universe_id"]
     rel_row = ((modes or {}).get("features") or {}).get("relationships") or {}
-    rel_policy = (rel_row.get("config") or {}).get("policy")
+    rel_cfg = rel_row.get("config") or {}
+    rel_policy = rel_cfg.get("policy")
+    if rel_policy is None and rel_row.get("mode") in ("shadow", "active") and any(
+        rel_cfg.get(k) is not None for k in ("trust", "attachment", "reactions")
+    ):
+        rel_policy = {
+            "mode": "enabled" if rel_row.get("mode") == "active" else "observe",
+            "rule_version": rel_row.get("version") or "relationships-v1",
+            **{k: rel_cfg[k] for k in ("trust", "attachment", "reactions") if rel_cfg.get(k) is not None},
+        }
     cur.execute("SELECT to_regclass(%s) IS NOT NULL", (rs.EVENTS_TABLE,))
     have_events = bool(cur.fetchone()[0])
     cur.execute("SELECT p.id, p.madden_pgid, ps.team_id FROM players p "

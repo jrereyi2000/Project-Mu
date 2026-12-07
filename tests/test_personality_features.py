@@ -107,7 +107,7 @@ NOW = {'season': 2027, 'tick': 5}
 
 
 def shadow(cur, feature, season=2026, tick=10, version='v1', config=None):
-    return pf.set_mode(cur, LEAGUE, feature, 'shadow', version=version, config={'k': 1} if config is None else config,
+    return pf.set_mode(cur, LEAGUE, feature, 'shadow', version=version, config=config,
                        review_ref='r', now={'season': season, 'tick': tick})
 
 
@@ -274,7 +274,7 @@ def test_shadow_allowed_when_the_database_ledger_has_the_migration():
 def test_no_ledger_query_for_a_feature_without_a_migration():
     cur = FakeCursor()
     cur.ledger.clear()
-    pf.set_mode(cur, LEAGUE, 'development_learning', 'shadow', version='v1', config={'k': 1}, review_ref='r', now=NOW)
+    pf.set_mode(cur, LEAGUE, 'development_learning', 'shadow', version='v1', config=None, review_ref='r', now=NOW)
     assert 'migration' not in cur.queries
     assert pf.REQUIREMENTS['development_learning'][1] is None
 
@@ -684,6 +684,77 @@ def test_set_mode_legacy_placeholder_with_config_none_and_explicit_refusal():
         assert off_rec['config'] == {'enabled': True}
 
 
+@pytest.mark.parametrize('feature', ['relationships', 'development_learning', 'trade_requests', 'retirement'])
+def test_four_new_default_configs_validate_and_reject_placeholders(feature):
+    cur = FakeCursor()
+    assert not pf.is_legacy_placeholder(pf.DEFAULT_CONFIGS[feature])
+    with pytest.raises(pf.FeatureRefused):
+        pf.set_mode(cur, LEAGUE, feature, 'shadow', version='v1', config={'enabled': True}, review_ref='r', now=NOW)
+    with pytest.raises(pf.FeatureRefused):
+        pf.set_mode(cur, LEAGUE, feature, 'shadow', version='v1', config={'k': 1}, review_ref='r', now=NOW)
+    rec = pf.set_mode(cur, LEAGUE, feature, 'shadow', version='v1', config=None, review_ref='r', now=NOW)
+    assert rec['config'] == pf.DEFAULT_CONFIGS[feature]
+
+    # Legacy {'enabled': True} stored on disk converts to DEFAULT_CONFIGS on config=None while preserving shadow_since
+    cur.modes[(LEAGUE, feature)] = {
+        'mode': 'shadow', 'version': 'v1', 'config': {'enabled': True},
+        'review_ref': 'r', 'ss': 2026, 'st': 10, 'set_by': 'legacy',
+    }
+    rec2 = pf.set_mode(cur, LEAGUE, feature, 'shadow', version='v1', config=None,
+                       review_ref='r', now={'season': 2026, 'tick': 15})
+    assert rec2['config'] == pf.DEFAULT_CONFIGS[feature]
+    assert rec2['shadow_since'] == {'season': 2026, 'tick': 10}
+
+    # Promoting to active via clearance converts legacy placeholder too
+    cur.modes[(LEAGUE, feature)] = {
+        'mode': 'shadow', 'version': 'v1', 'config': {'enabled': True},
+        'review_ref': 'r', 'ss': 2026, 'st': 10, 'set_by': 'legacy',
+    }
+    activate_all_before(cur, feature, now={'season': 2027, 'tick': 5})
+    cur.clearances[(LEAGUE, feature, 'v1')] = {
+        'feature': feature, 'version': 'v1', 'source_db': 'madden_tune_x', 'source_label': 'x',
+        'fs': 2026, 'ft': 1, 'ts': 2027, 'tt': 1, 'report_path': '/tmp/r.md',
+        'report_sha256': 'a' * 64, 'config': {'enabled': True}, 'cleared_by': 'jr',
+    }
+    act = pf.set_mode(cur, LEAGUE, feature, 'active', version='v1', config=None,
+                      review_ref='r', now={'season': 2027, 'tick': 5})
+    assert act['config'] == pf.DEFAULT_CONFIGS[feature]
+    if feature == 'relationships':
+        pol = pf.relationship_policy(pf.config(cur, LEAGUE, 'relationships'))
+        assert pol['mode'] == 'enabled' and pol['trust'] == pf.DEFAULT_CONFIGS['relationships']['trust']
+
+
+def test_specific_policy_guards_for_dev_trade_and_retirement():
+    from engines import player_trade_requests as tr, retirement_policy as rp
+    cur = FakeCursor()
+    # development_learning: rejects zero weights and OVR bound > 1.5
+    bad_dev = dict(pf.DEFAULT_CONFIGS['development_learning'], weights={})
+    with pytest.raises(pf.FeatureRefused, match='nonzero weight'):
+        pf.set_mode(cur, LEAGUE, 'development_learning', 'shadow', version='v1', config=bad_dev, review_ref='r', now=NOW)
+    over_dev = dict(pf.DEFAULT_CONFIGS['development_learning'], max_annual_ovr_difference=2.0)
+    with pytest.raises(pf.FeatureRefused, match='P5 bound'):
+        pf.set_mode(cur, LEAGUE, 'development_learning', 'shadow', version='v1', config=over_dev, review_ref='r', now=NOW)
+
+    # trade_requests: active refuses offline-illustration-v1
+    activate_all_before(cur, 'trade_requests')
+    off_tr = tr.policy_to_dict(tr.offline_illustration_policy())
+    with pytest.raises(pf.FeatureRefused, match='offline illustration'):
+        pf.set_mode(cur, LEAGUE, 'trade_requests', 'active', version=tr.OFFLINE_POLICY_VERSION,
+                    config=off_tr, review_ref='r', now=NOW, force_reason='test')
+    with pytest.raises(pf.FeatureRefused, match='offline illustration'):
+        pf.set_mode(cur, LEAGUE, 'trade_requests', 'active', version=tr.OFFLINE_POLICY_VERSION,
+                    config=None, review_ref='r', now=NOW, force_reason='test')
+
+    # retirement: active refuses review_only=True synthetic-review-v1
+    syn_ret = {'policy': rp.policy_to_dict(rp.synthetic_policy())}
+    with pytest.raises(pf.FeatureRefused, match='review-only'):
+        pf.set_mode(cur, LEAGUE, 'retirement', 'active', version='synthetic-review-v1',
+                    config=syn_ret, review_ref='r', now=NOW, force_reason='test')
+    act_ret = pf.set_mode(cur, LEAGUE, 'retirement', 'active', version='p3-05-calibrated-v1',
+                          config=None, review_ref='r', now=NOW, force_reason='test')
+    assert act_ret['config']['policy']['review_only'] is False
+
+
 @pytest.mark.skipif(not os.environ.get('PERSONALITY_FEATURES_TEST_DSN'), reason='opt-in scratch database')
 def test_set_mode_legacy_placeholder_real_pg():
     import psycopg
@@ -697,16 +768,17 @@ def test_set_mode_legacy_placeholder_real_pg():
         if not row or row[0] is None:
             pytest.skip('scratch DB has no league_state.madden_league_id')
         lid = int(row[0])
-        cur.execute(
-            "INSERT INTO personality_feature_modes (league_id, feature, mode, version, config, review_ref, "
-            "shadow_since_season, shadow_since_tick, set_by) VALUES (%s, %s, 'shadow', 'pg-v1', %s, 'r', 2026, 3, 'test') "
-            "ON CONFLICT (league_id, feature) DO UPDATE SET mode = EXCLUDED.mode, version = EXCLUDED.version, "
-            "config = EXCLUDED.config, shadow_since_season = EXCLUDED.shadow_since_season, "
-            "shadow_since_tick = EXCLUDED.shadow_since_tick",
-            (lid, 'contracts_ambition', pf._jsonb({'enabled': True})),
-        )
-        rec = pf.set_mode(cur, lid, 'contracts_ambition', 'shadow', version='pg-v1', config=None,
-                          review_ref='r', now={'season': 2027, 'tick': 1})
-        assert rec['config'] == pf.DEFAULT_CONFIGS['contracts_ambition']
-        assert rec['shadow_since'] == {'season': 2026, 'tick': 3}
+        for feature in ('contracts_ambition', 'relationships', 'development_learning', 'trade_requests', 'retirement'):
+            cur.execute(
+                "INSERT INTO personality_feature_modes (league_id, feature, mode, version, config, review_ref, "
+                "shadow_since_season, shadow_since_tick, set_by) VALUES (%s, %s, 'shadow', 'pg-v1', %s, 'r', 2026, 3, 'test') "
+                "ON CONFLICT (league_id, feature) DO UPDATE SET mode = EXCLUDED.mode, version = EXCLUDED.version, "
+                "config = EXCLUDED.config, shadow_since_season = EXCLUDED.shadow_since_season, "
+                "shadow_since_tick = EXCLUDED.shadow_since_tick",
+                (lid, feature, pf._jsonb({'enabled': True})),
+            )
+            rec = pf.set_mode(cur, lid, feature, 'shadow', version='pg-v1', config=None,
+                              review_ref='r', now={'season': 2027, 'tick': 1})
+            assert rec['config'] == pf.DEFAULT_CONFIGS[feature]
+            assert rec['shadow_since'] == {'season': 2026, 'tick': 3}
         conn.rollback()

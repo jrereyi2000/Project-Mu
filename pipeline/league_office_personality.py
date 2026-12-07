@@ -338,8 +338,10 @@ class LiveFeatures:
         cfg = row.get('config') or {}
         if cfg.get('policy') is not None:
             policy = rp.policy_from_dict(cfg['policy'])
+        elif 'curves' in cfg:
+            policy = rp.policy_from_dict({k: v for k, v in cfg.items() if k != 'report_path'})
         elif mode == 'shadow':
-            policy = rp.synthetic_policy()                  # review-only numbers, recorded never used
+            policy = rp.calibrated_policy()
         else:
             raise lo.StageError('retirement is active without a reviewed policy in its switchboard config')
         uid, pgid = universe['universe_id'], player.get('pgid')

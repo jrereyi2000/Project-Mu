@@ -201,3 +201,18 @@ def test_decision_ids_and_hash_are_stable_text():
     d = rp.evaluate_annual(ctx(), POL)
     assert len(d.input_hash) == 64 and d.decision_id.count('-') == 4
     assert rp.to_dict(d)['seed_algorithm'] == rp.SEED_ALGORITHM
+
+
+def test_calibrated_policy_is_production_smooth_and_supports_pc_positions():
+    cal = rp.calibrated_policy()
+    assert cal.review_only is False
+    rp.validate_policy(cal, production=True)
+    assert rp.evaluate_annual(ctx(position='MIKE', age=30), cal, production=True).intent in ('AVAILABLE', 'RETIRE_INTENT')
+    assert rp.evaluate_annual(ctx(position='REDG', age=31), cal, production=True).intent in ('AVAILABLE', 'RETIRE_INTENT')
+    for grp, knots in cal.curves.items():
+        ps = [rp._sigmoid(rp._curve(knots, a)) for a in range(24, 60)]
+        assert all(0.0 < p < 1.0 for p in ps)
+        assert max(b - a for a, b in zip(ps, ps[1:])) < 0.2
+    # P3-03 longevity ordering at age 30: RB > WR > OL > QB > SPEC
+    p30 = {pos: rp.baseline_probability(ctx(position=pos, age=30), cal).p for pos in ('HB', 'WR', 'LT', 'QB', 'K')}
+    assert p30['HB'] > p30['WR'] > p30['LT'] > p30['QB'] > p30['K']

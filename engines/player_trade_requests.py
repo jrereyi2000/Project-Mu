@@ -38,6 +38,7 @@ ENGINE_VERSION = 'trade-request-v1'
 SEED_ALGORITHM = 'sha256-json-be64-v1'
 SEED_TAG = 'trade-request-v1'
 OFFLINE_POLICY_VERSION = 'offline-illustration-v1'
+DEFAULT_POLICY_VERSION = 'trade-requests-v1'
 TICK_STRIDE = 1000
 REQUEST_NAMESPACE = uuid.uuid5(uuid.NAMESPACE_URL, 'project-mu:player-trade-requests')
 
@@ -347,6 +348,10 @@ def policy_from_dict(d):
     return _build(RequestPolicy, d)
 
 
+def policy_to_dict(policy):
+    return to_dict(policy)
+
+
 def qualification_from_dict(d):
     return _build(Qualification, d)
 
@@ -407,6 +412,14 @@ def control_context(team_id, *, user_team_ids, suggestions_on):
 def offline_illustration_policy(reactivity_rule='trait-v1'):
     """.05/.10/.15 synthetic odds for fixtures only; rejected for enabled persistence."""
     return RequestPolicy(OFFLINE_POLICY_VERSION, 4, 2, 2, 0.10, 0.05, 0.15, reactivity_rule)
+
+
+def default_policy(version=DEFAULT_POLICY_VERSION, reactivity_rule='trait-v1'):
+    """Reviewed starter RequestPolicy for switchboard shadow/active defaults (never offline-illustration-v1)."""
+    return validate_policy(
+        RequestPolicy(version, 4, 2, 2, 0.08, 0.04, 0.14, reactivity_rule),
+        enabled=True,
+    )
 
 
 def validate_policy(policy, *, enabled=False):

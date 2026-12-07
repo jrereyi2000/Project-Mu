@@ -244,3 +244,45 @@ def test_step_gm_signals_skip_user_teams(monkeypatch):
     answers = iter([(7,), (True, True)])
     cur.fetchone.side_effect = lambda: next(answers)
     assert wc.trade_request_signals(cur, 2026, 4) == []
+
+
+def test_trade_request_policy_loads_default_switchboard_config_and_rejects_offline_in_active():
+    m = modes(trade_requests='active')
+    m['features']['trade_requests']['version'] = 'tr-prod-v1'
+    m['features']['trade_requests']['config'] = dict(pf.DEFAULT_CONFIGS['trade_requests'])
+    pol = ws.trade_request_policy(m, 'active')
+    assert pol.version == 'tr-prod-v1' and pol.version != tr.OFFLINE_POLICY_VERSION
+    tr.validate_policy(pol, enabled=True)
+
+    # Legacy placeholder falls back to None in active, offline illustration in shadow
+    m['features']['trade_requests']['config'] = {'enabled': True}
+    assert ws.trade_request_policy(m, 'active') is None
+    assert ws.trade_request_policy(m, 'shadow').version == tr.OFFLINE_POLICY_VERSION
+
+
+def test_trade_request_contexts_reads_relationships_switchboard_config(monkeypatch):
+    from personality import core, reactions as rx, relationships as rel, relationship_store as rs, store
+    cur = mock.MagicMock()
+    cur.fetchone.return_value = (True,)
+    cur.fetchall.return_value = [(1, 101, 5)]
+    monkeypatch.setattr(store, 'resolve_alias', lambda c, uid, role, ns, ext: {'persona_id': 'p-101'})
+    monkeypatch.setattr(store, 'read', lambda c, ident: {'persona_id': 'p-101', 'traits': []})
+    monkeypatch.setattr(core, 'feature_view', lambda prof, feat: {'status': 'stored', 'traits': [], 'persona_id': 'p-101'})
+    monkeypatch.setattr(rs, 'read_events', lambda c, subject, as_of: [])
+    seen = {}
+
+    def proj_rel(events, *, subject, as_of, known_through, policy, calendar):
+        seen['policy'] = policy
+        return {'subject': subject, 'edges': [], 'input_hash': 'rel-h'}
+
+    monkeypatch.setattr(rel, 'project_relationships', proj_rel)
+    monkeypatch.setattr(rx, 'project_reactions', lambda *a, **k: {'mode': 'observe', 'reactions': [], 'input_hash': 'rx-h'})
+    monkeypatch.setattr(tr, 'incidents_from_shared', lambda *a, **k: [])
+
+    m = modes(relationships='shadow', trade_requests='shadow')
+    m['features']['relationships']['config'] = dict(pf.DEFAULT_CONFIGS['relationships'])
+    ctxs = ws.trade_request_contexts(cur, {'universe_id': 'u', 'pgid_namespace': 'madden'}, 2026, 4,
+                                     ws.trade_request_clock('u', 2026, 4), m, set())
+    assert len(ctxs) == 1
+    assert seen['policy']['mode'] == 'observe'
+    assert seen['policy']['trust'] == pf.DEFAULT_CONFIGS['relationships']['trust']

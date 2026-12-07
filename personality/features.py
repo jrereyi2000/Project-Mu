@@ -113,10 +113,86 @@ _CONTRACT_DEFAULT_CONFIG = {
     'grudge_penalty': 0.03,
 }
 
+
+def _relationship_default_config():
+    from personality import relationships as rel
+    deltas = {code: 0.0 for code in rel.CONTRIBUTION_CODES}
+    deltas.update({
+        'interaction.positive.routine': 0.08,
+        'interaction.positive.meaningful': 0.16,
+        'interaction.negative.routine': -0.08,
+        'interaction.negative.meaningful': -0.16,
+        'treatment.support.positive': 0.15,
+        'treatment.support.negative': -0.15,
+        'treatment.consultation.positive': 0.12,
+        'treatment.consultation.negative': -0.12,
+        'treatment.recognition.positive': 0.20,
+        'treatment.recognition.negative': -0.15,
+        'treatment.dismissal.negative': -0.45,
+        'treatment.dismissal.mixed': -0.25,
+        'treatment.disrespect.negative': -0.30,
+        'treatment.disrespect.mixed': -0.15,
+        'promise.kept': 0.20,
+        'promise.broken': -0.40,
+    })
+    return {
+        'trust': {
+            'cap': 0.8,
+            'positive_half_life_ticks': 32,
+            'deltas': deltas,
+            'breach_floor': {'material': -0.25, 'minor': -0.05},
+            'repair_step': {'acknowledgment': 0.0, 'restitution': 0.5, 'commitment_met': 0.5, 'reconciliation': 1.0},
+        },
+        'attachment': {
+            'tiers': {
+                'weak': {'min_tenure_ticks': 16, 'min_affirmative': 1, 'min_connections': 0},
+                'established': {'min_tenure_ticks': 48, 'min_affirmative': 3, 'min_connections': 1},
+                'strong': {'min_tenure_ticks': 96, 'min_affirmative': 6, 'min_connections': 2},
+            },
+        },
+        'reactions': {
+            'sustained_role_windows': 2,
+            'severity': {'frustrated': 0.6, 'uncertain': 0.4, 'encouraged': 0.5, 'eager': 0.5,
+                         'mixed': 0.4, 'neutral': 0.0},
+        },
+    }
+
+
+def _retirement_default_config():
+    from engines import retirement_policy as rp
+    return {'policy': rp.policy_to_dict(rp.calibrated_policy())}
+
+
 DEFAULT_CONFIGS = {
     **{f: {'enabled': True} for f in FEATURES},
+    'relationships': _relationship_default_config(),
     'contracts_ambition': dict(_CONTRACT_DEFAULT_CONFIG),
     'contracts_relationships': dict(_CONTRACT_DEFAULT_CONFIG),
+    'development_learning': {
+        'weights': {
+            'drive': 0.15,
+            'film': 0.15,
+            'technical_preparation': 0.15,
+            'coasting': -0.20,
+            'teaching': 0.15,
+            'qb_teaching': 0.20,
+            'mentor': 0.10,
+        },
+        'max_relative_change': 0.35,
+        'max_annual_abs_points': 6.0,
+        'max_annual_ovr_difference': 1.5,
+        'max_per_rating_annual_difference': 2.0,
+    },
+    'trade_requests': {
+        'role_observations': 4,
+        'breach_observations': 2,
+        'repair_observations': 2,
+        'baseline_probability': 0.08,
+        'lower_probability': 0.04,
+        'higher_probability': 0.14,
+        'reactivity_rule': 'trait-v1',
+    },
+    'retirement': _retirement_default_config(),
     'development_opportunity': {
         'weights': {'youth_developer': 0.5, 'team_vision': 0.3, 'scheme_tendency': 0.2},
         'max_depth_score_shift': 2.0,
@@ -134,9 +210,88 @@ def is_legacy_placeholder(cfg):
     return cfg == {'enabled': True}
 
 
-def _validate_feature_config(feature, cfg, version):
+def _validate_feature_config(feature, cfg, version, mode='shadow'):
     """Validate feature-specific config when entering shadow or active."""
-    if feature == 'development_opportunity':
+    if feature == 'relationships':
+        from personality import reactions as rx, relationships as rel
+        unknown = sorted(set(cfg) - {'trust', 'attachment', 'reactions', 'report_path'})
+        if unknown:
+            raise FeatureRefused(f'{feature} config has unknown fields: {unknown}')
+        policy = {'mode': 'enabled', 'rule_version': version}
+        for key in ('trust', 'attachment', 'reactions'):
+            if cfg.get(key) is not None:
+                policy[key] = cfg[key]
+        try:
+            rel.validate_policy(policy)
+            if policy.get('reactions') is not None:
+                rx.validate_reaction_policy(policy)
+        except (rel.PolicyError, rx.ReactionPolicyError) as exc:
+            raise FeatureRefused(f'{feature} config invalid: {exc}') from exc
+    elif feature == 'development_learning':
+        from dataclasses import fields as dc_fields
+        from engines import personality_development as pdev
+        allowed = {f.name for f in dc_fields(pdev.DevelopmentConfig)}
+        unknown = sorted(set(cfg) - (allowed | {'report_path'}))
+        if unknown:
+            raise FeatureRefused(f'{feature} config has unknown fields: {unknown}')
+        clean = {k: v for k, v in cfg.items() if k in allowed}
+        try:
+            dc = pdev.DevelopmentConfig.from_dict({**clean, 'version': version, 'mode': 'enabled'})
+        except pdev.DevelopmentPolicyError as exc:
+            raise FeatureRefused(f'{feature} config invalid: {exc}') from exc
+        if not dc.weights or not any(dc.weights.values()):
+            raise FeatureRefused(f'{feature} config invalid: weights must include at least one nonzero weight')
+        if dc.max_annual_ovr_difference > pdev.P5_MAX_ANNUAL_OVR_DIFFERENCE:
+            raise FeatureRefused(
+                f'{feature} config invalid: max_annual_ovr_difference {dc.max_annual_ovr_difference} '
+                f'exceeds P5 bound {pdev.P5_MAX_ANNUAL_OVR_DIFFERENCE}')
+    elif feature == 'trade_requests':
+        from dataclasses import fields as dc_fields
+        from engines import player_trade_requests as tr
+        if 'policy' in cfg:
+            unknown = sorted(set(cfg) - {'policy', 'report_path'})
+            if unknown:
+                raise FeatureRefused(f'{feature} config has unknown fields: {unknown}')
+            raw = cfg.get('policy')
+            if not isinstance(raw, dict):
+                raise FeatureRefused(f'{feature} config invalid: policy must be an object')
+            policy_dict = dict(raw)
+        else:
+            allowed = {f.name for f in dc_fields(tr.RequestPolicy)}
+            unknown = sorted(set(cfg) - (allowed | {'report_path'}))
+            if unknown:
+                raise FeatureRefused(f'{feature} config has unknown fields: {unknown}')
+            policy_dict = {k: v for k, v in cfg.items() if k in allowed}
+        if 'version' not in policy_dict:
+            policy_dict['version'] = version
+        try:
+            pol = tr.policy_from_dict(policy_dict)
+            tr.validate_policy(pol, enabled=(mode == 'active'))
+        except tr.TradeRequestError as exc:
+            raise FeatureRefused(f'{feature} config invalid: {exc}') from exc
+    elif feature == 'retirement':
+        from dataclasses import fields as dc_fields
+        from engines import retirement_policy as rp
+        if 'policy' in cfg:
+            unknown = sorted(set(cfg) - {'policy', 'report_path'})
+            if unknown:
+                raise FeatureRefused(f'{feature} config has unknown fields: {unknown}')
+            raw = cfg.get('policy')
+            if not isinstance(raw, dict):
+                raise FeatureRefused(f'{feature} config invalid: policy must be an object')
+            policy_dict = dict(raw)
+        else:
+            allowed = {f.name for f in dc_fields(rp.RetirementPolicy)}
+            unknown = sorted(set(cfg) - (allowed | {'report_path'}))
+            if unknown:
+                raise FeatureRefused(f'{feature} config has unknown fields: {unknown}')
+            policy_dict = {k: v for k, v in cfg.items() if k in allowed}
+        try:
+            pol = rp.policy_from_dict(policy_dict)
+            rp.validate_policy(pol, production=(mode == 'active'))
+        except rp.RetirementPolicyError as exc:
+            raise FeatureRefused(f'{feature} config invalid: {exc}') from exc
+    elif feature == 'development_opportunity':
         from dataclasses import fields as dc_fields
         from engines import personality_coaching as pc
         allowed = {f.name for f in dc_fields(pc.CoachingConfig)}
@@ -510,7 +665,7 @@ def set_mode(cur, league_id, feature, mode, *, version, config=None, review_ref=
     if mode == 'shadow' and not cfg:
         raise FeatureRefused(f'{feature} cannot enter shadow with an empty config {{}}')
     if mode in ('shadow', 'active'):
-        _validate_feature_config(feature, cfg, version)
+        _validate_feature_config(feature, cfg, version, mode=mode)
     since = current['shadow_since'] if current['version'] == version else None
     if mode == 'shadow' and not (current['mode'] == 'shadow' and since is not None):
         since = dict(now)                         # a new shadow (or a new version) starts its season now

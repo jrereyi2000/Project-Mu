@@ -398,3 +398,27 @@ def test_other_shadow_handlers_roll_back_savepoints_pg(scratch_pg, monkeypatch):
     assert d4.receipts[-1]["status"] == "error"
     cur.execute("SELECT 1")
     assert cur.fetchone() == (1,)
+
+
+def test_live_features_development_and_retirement_defaults(monkeypatch):
+    from engines import personality_development as pdev, retirement_policy as rp
+    lf = lop.LiveFeatures()
+    dc = lf.development_config({'version': 'v1', 'config': pf.DEFAULT_CONFIGS['development_learning']}, 'shadow')
+    assert dc.mode == 'shadow' and dc.max_annual_ovr_difference == pdev.P5_MAX_ANNUAL_OVR_DIFFERENCE
+    assert all(getattr(dc, f) > 0 for f in pdev.CAP_FIELDS)
+
+    monkeypatch.setattr(lf, '_universe_or_fail', lambda c, lid: {'universe_id': 'u-test'})
+    monkeypatch.setattr('personality.store.resolve_alias', lambda *a: type('Id', (), {'birth_key': 'pk:1'})())
+    monkeypatch.setattr('personality.store.read', lambda *a: None)
+    cur = type('C', (), {
+        'execute': lambda self, sql, params=(): None,
+        'fetchone': lambda self: (10,),
+    })()
+    player = {'pgid': 857, 'age': 35, 'position': 'TE', 'overall': 78}
+    # Legacy shadow config falls back to calibrated_policy (not synthetic-review-v1)
+    res_shadow = lf.retirement(cur, LEAGUE, {'config': {'enabled': True}}, 'shadow', player=player, season=2026, seed='s')
+    assert res_shadow['decision']['policy_version'] == rp.CALIBRATED_POLICY_VERSION
+    # Active config from DEFAULT_CONFIGS runs production validation cleanly
+    res_active = lf.retirement(cur, LEAGUE, {'config': pf.DEFAULT_CONFIGS['retirement']}, 'active',
+                               player=player, season=2026, seed='s')
+    assert res_active['decision']['policy_version'] == rp.CALIBRATED_POLICY_VERSION

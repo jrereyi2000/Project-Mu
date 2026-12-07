@@ -20,6 +20,7 @@ from engines.progression_policy import FIXED_SKILLS, MENTAL_SKILLS, PHYSICAL_SKI
 
 POLICY_SCHEMA = "personality_development_v1"
 MODES = ("off", "shadow", "enabled")
+P5_MAX_ANNUAL_OVR_DIFFERENCE = 1.5
 WEIGHT_KEYS = frozenset(("drive", "film", "technical_preparation", "coasting",
                          "teaching", "qb_teaching", "mentor"))
 NONNEGATIVE_WEIGHTS = frozenset(("drive", "film", "technical_preparation", "teaching",
