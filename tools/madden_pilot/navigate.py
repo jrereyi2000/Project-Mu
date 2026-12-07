@@ -28,7 +28,8 @@ from pathlib import Path
 
 from tools.madden_pilot.screens import (UNKNOWN, Frame, border_highlight, classify,
                                         dialog_button_highlight, label_match,
-                                        nearest_screens, norm, rail_band, unknown_signature)
+                                        landing_card_highlight, nearest_screens, norm,
+                                        rail_band, readable_image, unknown_signature)
 from tools.madden_pilot import sim, win
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -1313,6 +1314,8 @@ class Pilot:
                                         fuzzy=bool(spec.get("fuzzy_options")))
                 if read is None and spec.get("dialog_buttons"):
                     read = dialog_button_highlight(frame, spec["dialog_buttons"])
+                if read is None and spec.get("landing_cards"):
+                    read = landing_card_highlight(frame)
         elif mode == "border":
             if self.highlight_reader:
                 read = self.highlight_reader(frame, labels, spec)
@@ -1322,6 +1325,8 @@ class Pilot:
                                         fuzzy=bool(spec.get("fuzzy_options")))
                 if read is None and spec.get("dialog_buttons"):
                     read = dialog_button_highlight(frame, spec["dialog_buttons"])
+                if read is None and spec.get("landing_cards"):
+                    read = landing_card_highlight(frame)
                 if read is None and spec.get("rail"):
                     # A rail whose card wraps its label onto two OCR lines has no single box for the
                     # border read; its outline is still readable as geometry (`rail_selected`). The
@@ -1822,6 +1827,21 @@ class Pilot:
                     cur = label
             if cur is None or not same_option(cur, label):
                 self.stop(f"highlight on {screen} is {cur!r}, not {label!r}; not confirming", Stuck)
+        if (screen == "MAIN_MENU" and label_match(label, "FRANCHISE")
+                and not self.highlight_reader and readable_image(self.frame)):
+            # Real Madden draws the CONTINUE / CREATE / LOAD / SEARCH cards inline under FRANCHISE
+            # even when Windows OCR drops the card labels; Space there clicks the selected card,
+            # not a FRANCHISE tile, so only CREATE / LOAD (or an explicit FRANCHISE border) is safe.
+            card = landing_card_highlight(self.frame)
+            if card is not None:
+                if card != "CREATE / LOAD":
+                    self.stop(f"MAIN_MENU already shows the Franchise cards with {card!r} "
+                              f"highlighted; refusing confirm {label!r} (Space would press "
+                              f"{card})", Stuck)
+            elif border_highlight(self.frame, [label],
+                                  reach=spec.get("border_reach", 0.06)) is None:
+                self.stop(f"highlight on {screen} is unreadable and no CREATE / LOAD card is "
+                          f"selected; not confirming {label!r}", Stuck)
         self.press("select", wait=wait, _confirm=True)
         if screen == "USER_TEAM_ACTIONS" and same_option(label, SWITCH_CHARACTER):
             # Recorded, not acted on: the guarded switch itself is unchanged. Its one measured
@@ -1973,6 +1993,7 @@ class Pilot:
                 if landing_guard is not None:
                     landing_guard(frame, screen)
                 same, backs, prev, unknown_run, hops = 0, 0, None, 0, 0
+                seen_screens, revisits = set(), {}
                 while screen != target:
                     if self.recover_back:
                         self.take_back(wait=poll)
@@ -2001,6 +2022,12 @@ class Pilot:
                         continue
                     unknown_run = 0
                     same = same + 1 if screen == prev else 0
+                    if prev is not None and screen != prev and screen in seen_screens:
+                        revisits[screen] = revisits.get(screen, 0) + 1
+                        if revisits[screen] > self.spec(screen).get("repeat", 0) + self.stuck_limit:
+                            self.stop(f"oscillating between {prev} and {screen} toward {target}",
+                                      Stuck)
+                    seen_screens.add(screen)
                     prev = screen
                     if same > self.spec(screen).get("repeat", 0) + self.stuck_limit:
                         self.stop(f"still on {screen} after {same} tries toward {target}", Stuck)
@@ -2014,6 +2041,23 @@ class Pilot:
                                 if refused:
                                     self.stop(refused, Forbidden)
                     _, nxt, steps = path[0]
+                    if (screen == "MAIN_MENU" and nxt == "FRANCHISE_LANDING"
+                            and target != "FRANCHISE_LANDING" and not self.highlight_reader
+                            and readable_image(self.frame)):
+                        card = landing_card_highlight(self.frame)
+                        if card in ("CONTINUE", "SEARCH"):
+                            # OCR dropped the card words on FRANCHISE_LANDING; step onto
+                            # CREATE / LOAD horizontally rather than letting confirm FRANCHISE
+                            # press Space on CONTINUE (which opens PROGRESSION_WARNING).
+                            self.press("right" if card == "CONTINUE" else "left")
+                            hops += 1
+                            frame, screen = self.look()
+                            if landing_guard is not None:
+                                landing_guard(frame, screen)
+                            if max_hops is not None and hops >= int(max_hops) and screen != target:
+                                self.stop(f"goto {target} took {hops} of {max_hops} allowed hops "
+                                          f"and is on {screen}", Stuck)
+                            continue
                     if self.spec(screen).get("wait_or_back"):
                         backs += 1
                     self._run_steps(screen, steps)

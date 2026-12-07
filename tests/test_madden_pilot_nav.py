@@ -1307,3 +1307,20 @@ def test_an_unretried_cursor_press_leaves_the_screen_alone(tmp_path):
     before = fake.looks
     pilot.press("right")
     assert fake.looks == before and pilot.cursor == 1
+
+
+def test_goto_stops_stuck_on_two_screen_oscillation_loop(tmp_path, monkeypatch):
+    """M-3940: a 2-screen oscillation (MAIN_MENU -> PROGRESSION_WARNING -> CANCEL -> MAIN_MENU)
+    stops Stuck at stuck_limit instead of alternating until timeout."""
+    monkeypatch.setitem(SCREEN_LINES, "MAIN_MENU",
+                        ["FRANCHISE", "AUTHENTIC", "PERSONA ENGINE", "ONLINE LEAGUES"])
+    moves = {
+        ("MAIN_MENU", "space"): "PROGRESSION_WARNING",
+        ("PROGRESSION_WARNING", "space"): lambda h: "MAIN_MENU" if h == "CANCEL" else "HUB_WEEKLY",
+    }
+    fake = FakeMadden("MAIN_MENU", moves=moves)
+    pilot = make_pilot(tmp_path, fake)
+    with pytest.raises(Stuck) as exc:
+        pilot.goto("FRANCHISE_LIST", timeout=600)
+    assert "oscillating" in str(exc.value)
+    assert pilot.step < 30, f"looped {pilot.step} steps instead of stopping on oscillation"

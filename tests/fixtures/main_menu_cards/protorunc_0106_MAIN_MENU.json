@@ -1,0 +1,156 @@
+{
+ "step": 106,
+ "screen": "MAIN_MENU",
+ "png": "/home/jrereyi/Project-Mu/data/tuning/seasons/PROTORUNC/week_01/steps/0106_MAIN_MENU.png",
+ "lines": [
+  "LEVEL",
+  "Max. Level Reached",
+  "d TEAM PASS",
+  "AUTHENTIC",
+  "PERSONA ENGINE",
+  "ONLINE LEAGUES",
+  "FRANCHISE"
+ ],
+ "words": [
+  {
+   "text": "LEVEL",
+   "box": [
+    227,
+    43,
+    46,
+    13
+   ],
+   "line": 0
+  },
+  {
+   "text": "Max.",
+   "box": [
+    369,
+    131,
+    36,
+    14
+   ],
+   "line": 1
+  },
+  {
+   "text": "Level",
+   "box": [
+    411,
+    131,
+    42,
+    14
+   ],
+   "line": 1
+  },
+  {
+   "text": "Reached",
+   "box": [
+    459,
+    131,
+    72,
+    14
+   ],
+   "line": 1
+  },
+  {
+   "text": "d",
+   "box": [
+    211,
+    164,
+    27,
+    27
+   ],
+   "line": 2
+  },
+  {
+   "text": "TEAM",
+   "box": [
+    248,
+    170,
+    49,
+    14
+   ],
+   "line": 2
+  },
+  {
+   "text": "PASS",
+   "box": [
+    303,
+    170,
+    47,
+    14
+   ],
+   "line": 2
+  },
+  {
+   "text": "AUTHENTIC",
+   "box": [
+    325,
+    409,
+    67,
+    15
+   ],
+   "line": 3
+  },
+  {
+   "text": "PERSONA",
+   "box": [
+    425,
+    409,
+    54,
+    15
+   ],
+   "line": 4
+  },
+  {
+   "text": "ENGINE",
+   "box": [
+    482,
+    409,
+    41,
+    15
+   ],
+   "line": 4
+  },
+  {
+   "text": "ONLINE",
+   "box": [
+    555,
+    409,
+    42,
+    15
+   ],
+   "line": 5
+  },
+  {
+   "text": "LEAGUES",
+   "box": [
+    600,
+    409,
+    50,
+    15
+   ],
+   "line": 5
+  },
+  {
+   "text": "FRANCHISE",
+   "box": [
+    209,
+    456,
+    569,
+    54
+   ],
+   "line": 6
+  }
+ ],
+ "hash": "7c3c1808007cfcf8",
+ "loaded_franchise": null,
+ "t": 1796654108.847,
+ "timing_ms": {
+  "capture": 88.7,
+  "ocr": 89.6,
+  "save": 99.6,
+  "classify": 0.8
+ },
+ "transport": "daemon"
+}

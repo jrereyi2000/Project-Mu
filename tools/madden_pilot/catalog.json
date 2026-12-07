@@ -2137,6 +2137,7 @@
       "nav": "horizontal",
       "highlight": "border",
       "border_reach": 0.2,
+      "landing_cards": true,
       "confirm_ok": [
         "CREATE / LOAD"
       ],

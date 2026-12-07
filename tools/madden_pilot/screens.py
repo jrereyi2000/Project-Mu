@@ -765,6 +765,86 @@ def dialog_button_highlight(frame, dialog_spec, bright=170, cover=0.85):
         return hits[0] if len(hits) == 1 else None
 
 
+_LANDING_CARD_SLOTS = (
+    ("CONTINUE", 0.05, 0.58),
+    ("CREATE / LOAD", 0.76, 1.29),
+    ("SEARCH", 1.47, 1.98),
+)
+
+
+def readable_image(frame):
+    """True when `frame.png` exists on disk and opens as a valid raster image."""
+    if frame is None or not frame.png or not Path(frame.png).exists():
+        return False
+    try:
+        from PIL import Image
+        with Image.open(frame.png) as opened:
+            opened.verify()
+        return True
+    except Exception:                        # noqa: BLE001 - dummy/corrupt PNGs in tests
+        return False
+
+
+def landing_card_highlight(frame, bright=180):
+    """Read which Franchise landing card (`CONTINUE`, `CREATE / LOAD`, `SEARCH`) is selected
+    by its white bottom bar when Windows OCR dropped the card labels.
+
+    Anchors on the `FRANCHISE` headline box so resolution, window height and DPI scale drop out:
+    across 1922x997, 1920x1080, 1653x1321 and 1279x718 captures, the selected card's solid white
+    bar sits at `0.45..0.62 * fw` below `FRANCHISE` with height `0.07..0.15 * fw`. Accepts a card
+    only when exactly one of the three horizontal slots carries that bar; else None.
+    """
+    if frame is None or not frame.png or not Path(frame.png).exists():
+        return None
+    fbox = frame.find("FRANCHISE")
+    if fbox is None:
+        return None
+    try:
+        fx, fy, fw, fh = (float(v) for v in fbox[:4])
+    except (TypeError, ValueError):
+        return None
+    if fw <= 0:
+        return None
+    try:
+        from PIL import Image
+        with Image.open(frame.png) as opened:
+            img = opened.convert("L")
+            width, height = img.size
+            px = img.load()
+    except Exception:                        # noqa: BLE001 - dummy/unreadable image
+        return None
+    fbot = fy + fh
+    y_lo = max(0, int(fbot + 0.45 * fw))
+    y_hi = min(height, int(fbot + 0.62 * fw))
+    if y_hi <= y_lo:
+        return None
+    min_thick = max(10, int(0.07 * fw))
+    max_thick = max(min_thick + 4, int(0.15 * fw))
+    hits = []
+    for label, m0, m1 in _LANDING_CARD_SLOTS:
+        cx0 = max(0, int(fx + m0 * fw))
+        cx1 = min(width, int(fx + m1 * fw))
+        # Check both the text-free right strip (>=85%) and full bar width (>=65%, black label text).
+        rx0 = max(cx0, int(fx + (m0 + 0.25) * fw))
+        if cx1 <= rx0:
+            continue
+        rows = [
+            row for row in range(y_lo, y_hi)
+            if (sum(1 for col in range(rx0, cx1) if px[col, row] >= bright) / (cx1 - rx0) >= 0.85
+                and sum(1 for col in range(cx0, cx1) if px[col, row] >= bright) / (cx1 - cx0) >= 0.65)
+        ]
+        bands: list[list[int]] = []
+        for row in rows:
+            if bands and row - bands[-1][-1] <= 3:
+                bands[-1].append(row)
+            else:
+                bands.append([row])
+        thick = [b for b in bands if min_thick <= (b[-1] - b[0] + 1) <= max_thick]
+        if len(thick) == 1:
+            hits.append(label)
+    return hits[0] if len(hits) == 1 else None
+
+
 def rail_band(frame, rail, tol=6):
     """The one selected card's outline on a vertical rail, as (top, bottom) pixel rows, or None.
 
