@@ -280,11 +280,11 @@ def test_active_retirement_off_shadow_active_and_exclusions():
     assert all(r['status'] == 'recorded' and r['baseline'][0] is False and r['adjusted']['retire'] is True
                for r in active_recs)
     assert p_shadow["summary"]["personality"]["active_retirement"] == {
-        'evaluated': 5, 'retire': 2, 'stay': 2, 'blocked': 1, 'error': 0,
+        'evaluated': 6, 'retire': 2, 'stay': 3, 'blocked': 1, 'error': 0,
         'by_status': {'Signed': 1, 'FreeAgent': 1}, 'by_age_bucket': {'24-26': 1, '30-32': 1},
     }
 
-    # active: retire edits emitted, counts updated, madden_retired=False, Q-d/Draft/age<24 excluded
+    # active: retire edits emitted, counts updated, madden_retired=False, Draft/age<24 excluded; policy asked first (NF-2)
     d_active = PDeps(snap_modes(retirement='active'), snap, features=FakeFeatures(retire_pgids={2, 3}))
     p_active = tlo.plan("OFFSEASON_START", snap, d_active)
     assert p_active["edits"]["retire"] == [2, 3]
@@ -296,8 +296,52 @@ def test_active_retirement_off_shadow_active_and_exclusions():
     assert p_active["summary"]["retirement_window"]["roster_image"]["2"] == ["Retired", 32]
     assert p_active["summary"]["retirement_window"]["roster_image"]["3"] == ["Retired", 32]
     called_pgids = {c[1] for c in d_active.features.calls if c[0] == 'active_retirement'}
-    assert called_pgids == {2, 3, 99, 100}  # Q-d protected (1), Draft (4), age < 24 (5), and floor-protected HB (6) skipped
+    assert called_pgids == {1, 2, 3, 6, 99, 100}
     assert d_active.active_retirement_decision(None, tlo.player(99, 0, age=29), 2026, 's')[0] is False
+
+
+def test_active_retirement_policy_first_and_guard_blocked_receipts():
+    """NF-2: guards apply only after policy picks retire=True, and PersonalityDeps tags blocked receipts."""
+    snap = tlo.snapshot("OffSeason", "OffSeason", 0, 1, players=[
+        tlo.player(1, 0, pos="QB", ovr=85, age=28),   # policy picks -> blocked by signed_ovr_80
+        tlo.player(2, 0, pos="HB", ovr=62, age=28),   # policy picks -> retires (RB count 2 -> 1)
+        tlo.player(6, 0, pos="HB", ovr=62, age=28),   # policy picks -> blocked by position_floor (RB count == 1)
+        tlo.player(7, 1, pos="WR", ovr=62, age=28),   # policy picks -> blocked by user_team
+        tlo.player(8, 0, pos="K", ovr=65, age=30),    # protected by floor, but policy says stay -> not in skipped
+        tlo.player(9, 0, pos="P", ovr=65, age=30),    # protected by floor, but policy says stay -> not in skipped
+    ])
+
+    class UserDeps(PDeps):
+        def user_team_ids(self, cur):
+            return {tlo.AZ}
+
+    d_shadow = UserDeps(snap_modes(retirement='shadow'), snap, features=FakeFeatures(retire_pgids={1, 2, 6, 7}))
+    p_shadow = tlo.plan("OFFSEASON_START", snap, d_shadow)
+    assert "retire" not in p_shadow["edits"]
+    assert "active_skipped" not in p_shadow["summary"]["retirement_window"]
+    ar_sh = p_shadow["summary"]["personality"]["active_retirement"]
+    assert ar_sh["retire"] == 1 and ar_sh["stay"] == 2 and ar_sh["blocked_by_guard"] == 3
+    assert ar_sh["by_guard"] == {'signed_ovr_80': 1, 'position_floor': 1, 'user_team': 1}
+    sh_by_what = {r["what"]: r for r in d_shadow.receipts if r["what"].startswith("active:")}
+    assert sh_by_what["active:1"]["status"] == "recorded" and sh_by_what["active:1"]["blocked_by_guard"] == "signed_ovr_80"
+    assert sh_by_what["active:6"]["blocked_by_guard"] == "position_floor"
+    assert sh_by_what["active:7"]["blocked_by_guard"] == "user_team"
+    assert "blocked_by_guard" not in sh_by_what["active:2"]
+
+    d_active = UserDeps(snap_modes(retirement='active'), snap, features=FakeFeatures(retire_pgids={1, 2, 6, 7}))
+    p_active = tlo.plan("OFFSEASON_START", snap, d_active)
+    assert p_active["edits"]["retire"] == [2]
+    assert p_active["summary"]["retirement_window"]["active_skipped"] == {
+        'signed_ovr_80': 1, 'position_floor': 1, 'user_team': 1,
+    }
+    ar_act = p_active["summary"]["personality"]["active_retirement"]
+    assert ar_act["retire"] == 1 and ar_act["stay"] == 2 and ar_act["blocked_by_guard"] == 3
+    assert ar_act["by_guard"] == {'signed_ovr_80': 1, 'position_floor': 1, 'user_team': 1}
+    act_by_what = {r["what"]: r for r in d_active.receipts if r["what"].startswith("active:")}
+    assert act_by_what["active:2"]["status"] == "applied"
+    assert act_by_what["active:1"]["status"] == "blocked" and act_by_what["active:1"]["blocked_by_guard"] == "signed_ovr_80"
+    assert act_by_what["active:6"]["status"] == "blocked" and act_by_what["active:6"]["blocked_by_guard"] == "position_floor"
+    assert act_by_what["active:7"]["status"] == "blocked" and act_by_what["active:7"]["blocked_by_guard"] == "user_team"
 
 
 def test_live_features_active_retirement_policies_and_evidence(monkeypatch):

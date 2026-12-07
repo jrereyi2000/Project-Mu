@@ -403,7 +403,7 @@ def test_retirement_replay_score_combined_pool_and_offline_calibration():
                 [22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34],
                 weights=[8, 10, 13, 14, 14, 13, 10, 7, 5, 3, 2, 1.5, 1],
             )[0]
-            is_fa = rng.random() < 0.42
+            is_fa = rng.random() < 0.22
             ovr = rng.randint(56, 68) if is_fa else (rng.randint(64, 92) if age >= 28 else rng.randint(61, 88))
             active_players.append({
                 'pgid': pgid, 'position': pos, 'age': age, 'overall': ovr,
@@ -418,6 +418,8 @@ def test_retirement_replay_score_combined_pool_and_offline_calibration():
     assert report['combined_retired'] == report['native_retired'] - report['kept'] + report['active_retired']
     assert 180 <= report['combined_retired'] <= 260
     assert report['volume_ok'] is True
+    assert report['signed_retired'] <= 80 and report['signed_ok'] is True
+    assert report['worsened_groups'] == [] and report['no_group_worsened'] is True
     assert all(p['age'] >= 24 for p in report['active_retired_players'])
     assert report['summary']['combined_mean_abs_error'] < report['summary']['native_mean_abs_error']
     assert report['pass'] is True
@@ -533,3 +535,165 @@ def test_retirement_replay_db_include_active_mock_and_cli(monkeypatch):
     assert combined['combined']['summary']['closer_to_target'] is True
     assert combined['pass'] is True
     assert rr.main(['--dsn', 'postgresql://localhost/postgres', '--include-active']) == rr.EXIT_INVALID
+
+
+def test_retirement_replay_snapshot_guards_and_jr2_pass_rules(tmp_path, monkeypatch):
+    """NF-1 + JR-2: save-snapshot guards reduce raw picks, fail when guarded<180, worsened_groups, or signed>80."""
+    import random
+    from personality import features as pf
+    from tools import retirement_replay as rr
+
+    rng = random.Random(2026)
+    group_specs = [
+        ('QB', 'QB', 120), ('RB', 'HB', 210), ('WR', 'WR', 320), ('TE', 'TE', 170),
+        ('OL', 'LT', 460), ('DL', 'DT', 430), ('LB', 'MLB', 380), ('DB', 'CB', 490),
+        ('K', 'K', 35), ('P', 'P', 35),
+    ]
+    native_players, snap_players = [], []
+    pgid = 1000
+    for _grp, pos, n in group_specs:
+        for _ in range(max(1, round(n * 0.02))):
+            age = rng.choices([32, 33, 34, 35, 36, 37, 38], weights=[2, 4, 6, 7, 6, 4, 2])[0]
+            native_players.append({'pgid': pgid, 'position': pos, 'age': age, 'overall': rng.randint(68, 84)})
+            pgid += 1
+        for i in range(n):
+            age = rng.choices(
+                [22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34],
+                weights=[8, 10, 13, 14, 14, 13, 10, 7, 5, 3, 2, 1.5, 1],
+            )[0]
+            is_fa = rng.random() < 0.22
+            ovr = rng.randint(56, 68) if is_fa else (rng.randint(64, 92) if age >= 28 else rng.randint(61, 88))
+            snap_players.append({
+                'pgid': pgid, 'position': pos, 'age': age, 'overall': ovr,
+                'status': 'FreeAgent' if is_fa else 'Signed',
+                'team_index': 32 if is_fa else (i % 32),
+            })
+            pgid += 1
+
+    # Add a tagged player and an Expiring OVR>=80 star who would retire without guards
+    tagged_p = {'pgid': 9001, 'position': 'WR', 'age': 34, 'overall': 58, 'status': 'Signed', 'team_index': 0}
+    exp_star = {'pgid': 9002, 'position': 'WR', 'age': 29, 'overall': 88, 'status': 'Expiring', 'team_index': 0}
+    snap_players.extend([tagged_p, exp_star])
+    snap_doc = {
+        'teams': [{'team_index': 0, 'franchise_tagged_pgid': 9001, 'locked_pgids': []}],
+        'players': snap_players,
+    }
+    guarded_rep = rr.replay_combined_offline(
+        native_players, [], snapshot=snap_doc, user_team_indexes={1}, targets_path=RETIREMENT_TARGETS_FIXTURE
+    )
+    assert guarded_rep['pool_source'] == 'save_snapshot'
+    assert guarded_rep['active_guard_blocked'] > 0
+    assert guarded_rep['active_retired'] < guarded_rep['active_retired_raw']
+    assert 180 <= guarded_rep['combined_retired'] <= 260
+    assert guarded_rep['pass'] is True
+
+    # Guarded drop below 180 FAILs even when raw count is in band (180..260)
+    raw_in_band_players = [
+        {'pgid': 5000 + i, 'position': 'WR', 'age': 34, 'overall': 85, 'status': 'Signed', 'team_index': i % 30}
+        for i in range(200)
+    ]
+    raw_vs_guarded = rr.replay_combined_offline(
+        [{'pgid': 1, 'position': 'QB', 'age': 38, 'overall': 70}],
+        raw_in_band_players,
+        active_policy=rp.calibrated_policy(),
+        targets_path=RETIREMENT_TARGETS_FIXTURE,
+    )
+    assert raw_vs_guarded['active_retired_raw'] >= 180
+    assert raw_vs_guarded['combined_retired'] < 180
+    assert raw_vs_guarded['volume_ok'] is False and raw_vs_guarded['pass'] is False
+
+    # Position group MAE worsening FAILs even when overall MAE improves and volume is in band
+    nat_good_rb = [
+        {'pgid': 1, 'position': 'QB', 'age': 39, 'overall': 70},
+        {'pgid': 2, 'position': 'QB', 'age': 38, 'overall': 70},
+        {'pgid': 3, 'position': 'HB', 'age': 27, 'overall': 70},
+        {'pgid': 4, 'position': 'HB', 'age': 28, 'overall': 70},
+    ]
+    act_bad_rb = [{'pgid': 10 + i, 'position': 'HB', 'age': 34, 'status': 'FreeAgent'} for i in range(5)] + [
+        {'pgid': 100 + i, 'position': 'QB', 'age': 29, 'status': 'FreeAgent'} for i in range(5)
+    ]
+    worsened_sc = rr.score_combined_pool(nat_good_rb, act_bad_rb, targets_path=RETIREMENT_TARGETS_FIXTURE)
+    worsened_flags = rr._combined_pass_flags(
+        worsened_sc, act_bad_rb, native_evaluated=4, active_evaluated=10,
+        min_combined_retired=1, max_combined_retired=50, max_signed_retired=80,
+    )
+    assert 'RB' in worsened_flags['worsened_groups']
+    assert worsened_flags['no_group_worsened'] is False and worsened_flags['pass'] is False
+
+    # signed_retired > max_signed_retired FAILs
+    act_many_signed = [{'pgid': 200 + i, 'position': 'QB', 'age': 29, 'status': 'Signed'} for i in range(5)]
+    signed_sc = rr.score_combined_pool(
+        [{'pgid': 1, 'position': 'QB', 'age': 39, 'overall': 70}],
+        act_many_signed, targets_path=RETIREMENT_TARGETS_FIXTURE,
+    )
+    signed_flags = rr._combined_pass_flags(
+        signed_sc, act_many_signed, native_evaluated=1, active_evaluated=5,
+        min_combined_retired=1, max_combined_retired=50, max_signed_retired=4,
+    )
+    assert signed_flags['signed_retired'] == 5
+    assert signed_flags['signed_ok'] is False and signed_flags['pass'] is False
+
+    # DB replay_retirement --snapshot JSON & --pool roster_image
+    snap_file = tmp_path / 'snap.json'
+    snap_file.write_text(json.dumps({
+        'teams': [{'team_index': 0, 'franchise_tagged_pgid': None, 'locked_pgids': []}],
+        'players': [
+            {'pgid': 201, 'position': 'HB', 'age': 28, 'overall': 60, 'status': 'FreeAgent', 'team_index': 32},
+            {'pgid': 202, 'position': 'WR', 'age': 29, 'overall': 85, 'status': 'Signed', 'team_index': 0},
+        ],
+    }), encoding='utf-8')
+
+    class ImgCur:
+        def __init__(self):
+            self._one = None
+            self._all = []
+
+        def execute(self, sql, params=()):
+            self._one, self._all = None, []
+            if 'FROM league_state' in sql:
+                self._one = (1,)
+            elif "summary->'personality'" in sql:
+                self._all = [(7, 'OFFSEASON_START', 'WRITTEN', {
+                    'receipts': [{'feature': 'retirement', 'what': 'player:101', 'baseline': [False, 'retired: age 37, OVR 75']}]
+                })]
+            elif "summary->'retirement_window'->'roster_image'" in sql:
+                self._one = (7, 'OFFSEASON_START', {'201': ['FreeAgent', 32], '202': ['Signed', 0]})
+            elif 'p.madden_pgid = %s' in sql:
+                self._one = ('QB',)
+            elif 'ORDER BY p.madden_pgid' in sql:
+                self._all = [(201, 'HB', 28, 60, None, None)]
+            elif 'FROM player_seasons' in sql:
+                self._all = [(201, 'HB', 28, 60), (202, 'WR', 29, 85)]
+            elif "to_regclass('player_contracts')" in sql:
+                self._one = (False,)
+
+        def fetchone(self):
+            return self._one
+
+        def fetchall(self):
+            return self._all
+
+    monkeypatch.setattr(pf, 'config', lambda cur, lid, feat: {'version': rp.CALIBRATED_POLICY_VERSION, 'config': {}})
+    monkeypatch.setattr(rr.LiveFeatures, 'retirement', lambda self, cur, lid, row, mode, **kw: {
+        'keep': False, 'reason': 'retire', 'decision': {'policy_version': row['version'], 'final_p': 0.9, 'draw': 0.1},
+    })
+    monkeypatch.setattr(rr.LiveFeatures, 'active_retirement', lambda self, cur, lid, row, mode, **kw: {
+        'retire': True, 'reason': 'retire', 'decision': {'policy_version': row['version'], 'final_p': 0.8, 'draw': 0.1},
+    })
+
+    snap_rep = rr.replay_retirement(
+        ImgCur(), season=2026, targets_path=RETIREMENT_TARGETS_FIXTURE,
+        include_active=True, snapshot_path=str(snap_file), min_combined_retired=1, max_combined_retired=10,
+    )
+    assert snap_rep['pool_source'] == 'save_snapshot'
+    assert snap_rep['active_retired_raw'] == 2 and snap_rep['active_retired'] == 1
+    assert snap_rep['active_skipped'] == {'signed_ovr_80': 1}
+    assert snap_rep['secondary_db_pool']['label'] == 'secondary_db_player_seasons'
+
+    img_rep = rr.replay_retirement(
+        ImgCur(), season=2026, targets_path=RETIREMENT_TARGETS_FIXTURE,
+        include_active=True, pool_mode='roster_image', min_combined_retired=1, max_combined_retired=10,
+    )
+    assert img_rep['pool_source'] == 'decision_roster_image'
+    assert img_rep['active_skipped'] == {'signed_ovr_80': 1}
+    assert 'Secondary report' in rr.format_report(img_rep)

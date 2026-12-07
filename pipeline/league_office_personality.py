@@ -462,9 +462,10 @@ class PersonalityDeps(lo.Deps):
         self._fa_rank = {}
         self._owner_vetoes = {}
         self._marquee_floors = {}
+        self._active_guards = None
         self._active_retirement_summary = {
-            'evaluated': 0, 'retire': 0, 'stay': 0, 'blocked': 0, 'error': 0,
-            'by_status': {}, 'by_age_bucket': {},
+            'evaluated': 0, 'retire': 0, 'stay': 0, 'blocked': 0, 'blocked_by_guard': 0, 'error': 0,
+            'by_status': {}, 'by_age_bucket': {}, 'by_guard': {},
         }
 
     # -- hooks the league office calls
@@ -482,11 +483,17 @@ class PersonalityDeps(lo.Deps):
         out = {'modes': {f: self.mode(f) for f in LEAGUE_OFFICE_FEATURES}, 'counts': counts,
                'receipts': self.receipts}
         if self._active_retirement_summary['evaluated'] > 0:
-            out['active_retirement'] = dict(
+            ar = dict(
                 self._active_retirement_summary,
                 by_status=dict(self._active_retirement_summary['by_status']),
                 by_age_bucket=dict(self._active_retirement_summary['by_age_bucket']),
             )
+            if ar.get('blocked_by_guard'):
+                ar['by_guard'] = dict(self._active_retirement_summary['by_guard'])
+            else:
+                ar.pop('blocked_by_guard', None)
+                ar.pop('by_guard', None)
+            out['active_retirement'] = ar
         return out
 
     # -- modes
@@ -904,6 +911,38 @@ class PersonalityDeps(lo.Deps):
             return int(policy.min_review_age)
         return 24
 
+    @staticmethod
+    def _active_age_bucket(age):
+        return ('unknown' if isinstance(age, bool) or not isinstance(age, int)
+                else '<24' if age < 24 else '24-26' if age <= 26 else '27-29' if age <= 29
+                else '30-32' if age <= 32 else '33+')
+
+    def bind_active_guards(self, guards):
+        self._active_guards = guards
+
+    def record_active_guard_blocked(self, player, guard_reason):
+        summary = self._active_retirement_summary
+        status = str(player.get('status') or 'UNKNOWN')
+        bucket = self._active_age_bucket(player.get('age'))
+        what = f"active:{player.get('pgid')}"
+        for rec in reversed(self.receipts):
+            if rec.get('feature') == 'retirement' and rec.get('what') == what and rec.get('status') == 'applied':
+                rec['status'] = 'blocked'
+                rec['blocked_by_guard'] = guard_reason
+                break
+        if summary['retire'] > 0:
+            summary['retire'] -= 1
+        if summary['by_status'].get(status, 0) > 1:
+            summary['by_status'][status] -= 1
+        else:
+            summary['by_status'].pop(status, None)
+        if summary['by_age_bucket'].get(bucket, 0) > 1:
+            summary['by_age_bucket'][bucket] -= 1
+        else:
+            summary['by_age_bucket'].pop(bucket, None)
+        summary['blocked_by_guard'] += 1
+        summary['by_guard'][guard_reason] = summary['by_guard'].get(guard_reason, 0) + 1
+
     def active_retirement_decision(self, cur, player, season, seed):
         mode = self.mode('retirement')
         base = lambda: super(PersonalityDeps, self).active_retirement_decision(cur, player, season, seed)   # noqa: E731
@@ -912,11 +951,9 @@ class PersonalityDeps(lo.Deps):
         summary = self._active_retirement_summary
         summary['evaluated'] += 1
         status = str(player.get('status') or 'UNKNOWN')
-        age = player.get('age')
-        bucket = ('unknown' if isinstance(age, bool) or not isinstance(age, int)
-                  else '<24' if age < 24 else '24-26' if age <= 26 else '27-29' if age <= 29
-                  else '30-32' if age <= 32 else '33+')
-        what = f"active:{player.get('pgid')}"
+        bucket = self._active_age_bucket(player.get('age'))
+        pgid = player.get('pgid')
+        what = f"active:{pgid}"
 
         if mode == 'shadow':
             b_res = base()
@@ -936,10 +973,20 @@ class PersonalityDeps(lo.Deps):
                 summary['blocked'] += 1
                 return b_res
             if adj.get('retire'):
-                summary['retire'] += 1
-                summary['by_status'][status] = summary['by_status'].get(status, 0) + 1
-                summary['by_age_bucket'][bucket] = summary['by_age_bucket'].get(bucket, 0) + 1
-                self.record('retirement', mode, 'recorded', what=what, baseline=b_res, adjusted=adj)
+                guard_reason = (self._active_guards.check(pgid, player)
+                                if self._active_guards is not None and pgid is not None else None)
+                if guard_reason is not None:
+                    summary['blocked_by_guard'] += 1
+                    summary['by_guard'][guard_reason] = summary['by_guard'].get(guard_reason, 0) + 1
+                    self.record('retirement', mode, 'recorded', what=what, baseline=b_res, adjusted=adj,
+                                blocked_by_guard=guard_reason)
+                else:
+                    if self._active_guards is not None and pgid is not None:
+                        self._active_guards.record_retire(pgid, player)
+                    summary['retire'] += 1
+                    summary['by_status'][status] = summary['by_status'].get(status, 0) + 1
+                    summary['by_age_bucket'][bucket] = summary['by_age_bucket'].get(bucket, 0) + 1
+                    self.record('retirement', mode, 'recorded', what=what, baseline=b_res, adjusted=adj)
             else:
                 summary['stay'] += 1
             return b_res

@@ -830,6 +830,9 @@ def test_retirement_active_policy_requires_new_version_and_fresh_shadow_season()
                 review_ref='r', now={'season': 2025, 'tick': 24})
     why_check = pf.check(cur, LEAGUE, 'retirement', 'active', version='ret-v1', now={'season': 2026, 'tick': 24})
     assert why_check and 'active_policy' in why_check
+    with pytest.raises(pf.FeatureRefused, match='active_policy'):
+        pf.export_clearance(cur, LEAGUE, 'retirement', source_label='TUNE', now={'season': 2026, 'tick': 24},
+                            report_path=__file__)
     with pytest.raises(pf.FeatureRefused, match='new switchboard version'):
         pf.set_mode(cur, LEAGUE, 'retirement', 'shadow', version='ret-v1',
                     config={'policy': keep, 'active_policy': act1},

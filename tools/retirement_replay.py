@@ -1,19 +1,26 @@
 """Replay Madden retirees through LiveFeatures.retirement and verify keep-only or combined P3-03 calibration.
 
   python3 -m tools.retirement_replay --dsn <dsn> [--season 2026] [--targets PATH]
-                                     [--include-active]
+                                     [--include-active] [--snapshot PATH]
+                                     [--pool auto|snapshot|roster_image|db]
+                                     [--universes u1,u2,...]
                                      [--max-keep-share 0.10] [--max-mean-shift 1.0]
+                                     [--min-combined-retired 180] [--max-combined-retired 260]
+                                     [--max-signed-retired 80]
                                      [--json verify_output/retirement_replay.json]
 
 Read-only: connects, replays the season's recorded `feature='retirement'` receipts from `league_office_runs`
 through `pipeline.league_office_personality.LiveFeatures.retirement`, compares the baseline vs post-keep
-(or combined `native_retired - kept + active_retired` when `--include-active` is set) retirement-age
-distributions against `data/tuning/decision_targets.json` (`retirement_age.drafted`).
+(or combined `native_retired - kept + active_retired` after `step_retirements` guards when `--include-active`
+is set, using `--snapshot <pc_save_reader json>` or the decision run's `roster_image`, with `player_seasons`
+DB-pool retained only as a labelled secondary report) retirement-age distributions against
+`data/tuning/decision_targets.json` (`retirement_age.drafted`).
 Refuses `madden_2036` and `postgres` and rolls back on close.
 """
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 import json
 import math
 import os
@@ -25,6 +32,7 @@ import sys
 from engines import retirement_context as rc
 from engines import retirement_policy as rp
 from personality import features as pf
+from pipeline.league_office import ActiveRetirementGuards, Deps as LeagueOfficeDeps
 from pipeline.league_office_personality import LiveFeatures
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -33,6 +41,7 @@ REFUSED_DBS = ('madden_2036', 'postgres')
 EXIT_OK, EXIT_INVALID, EXIT_CAP_FAIL = 0, 2, 4
 DEFAULT_MIN_COMBINED_RETIRED = 180
 DEFAULT_MAX_COMBINED_RETIRED = 260
+DEFAULT_MAX_SIGNED_RETIRED = 80
 
 # Madden 27 save positions -> P3-03 drafted retirement-age groups in decision_targets.json
 _MADDEN_GROUP_ALIASES = {
@@ -313,6 +322,103 @@ def _player_to_context(player, *, universe_id, season):
     )
 
 
+def _evaluate_and_guard_active(
+    candidates,
+    *,
+    decide_fn,
+    guards,
+    native_pgids=(),
+    pos_map=None,
+):
+    """Evaluate active candidates with `decide_fn` and filter retire picks through `ActiveRetirementGuards`."""
+    active_evaluated = 0
+    active_blocked_pgids = []
+    raw_picks = []
+    guarded_picks = []
+    active_skipped = Counter()
+    guard_blocked_players = []
+
+    ordered = sorted(candidates or (), key=lambda c: (_pgid_of(c) is None, _pgid_of(c) or 0))
+    for cand in ordered:
+        status = cand.get('status')
+        if status not in ('Signed', 'PracticeSquad', 'FreeAgent', 'Expiring'):
+            continue
+        pgid = _pgid_of(cand)
+        if pgid is not None and pgid in native_pgids:
+            continue
+        res = decide_fn(cand)
+        if res is None:
+            active_blocked_pgids.append(pgid)
+            continue
+        active_evaluated += 1
+        if not res.get('retire'):
+            continue
+        grp = _group_for(cand.get('position'), pos_map) if pos_map is not None else cand.get('group')
+        rec = {
+            'pgid': pgid,
+            'position': cand.get('position'),
+            'group': grp,
+            'age': _int_or_none(cand.get('age')),
+            'overall': _ovr_of(cand),
+            'status': status,
+            'team_index': _int_or_none(cand.get('team_index')),
+            'final_p': round(float(res.get('final_p') or 0.0), 4),
+            'draw': round(float(res.get('draw') or 0.0), 4),
+        }
+        raw_picks.append(rec)
+        is_ir = bool((cand.get('injury') or {}).get('injured_reserve') or cand.get('injured_reserve'))
+        block_reason = (guards.check(pgid, cand, status=status, team=rec['team_index'], is_ir=is_ir)
+                        if guards is not None and pgid is not None else None)
+        if block_reason is not None:
+            active_skipped[block_reason] += 1
+            guard_blocked_players.append({**rec, 'guard_reason': block_reason})
+            continue
+        if guards is not None and pgid is not None:
+            guards.record_retire(pgid, cand, status=status, team=rec['team_index'], is_ir=is_ir)
+        guarded_picks.append(rec)
+
+    return (
+        active_evaluated,
+        active_blocked_pgids,
+        raw_picks,
+        guarded_picks,
+        dict(active_skipped),
+        guard_blocked_players,
+    )
+
+
+def _combined_pass_flags(
+    scored,
+    guarded_picks,
+    *,
+    native_evaluated,
+    active_evaluated,
+    min_combined_retired,
+    max_combined_retired,
+    max_signed_retired,
+):
+    signed_retired = sum(1 for p in guarded_picks if p.get('status') == 'Signed')
+    volume_ok = bool(min_combined_retired <= scored['combined_retired'] <= max_combined_retired)
+    no_group_worsened = len(scored['summary']['worsened_groups']) == 0
+    signed_ok = bool(signed_retired <= max_signed_retired)
+    passed = bool(
+        native_evaluated > 0
+        and active_evaluated > 0
+        and scored['summary']['closer_to_target']
+        and no_group_worsened
+        and signed_ok
+        and volume_ok
+    )
+    return {
+        'signed_retired': signed_retired,
+        'signed_ok': signed_ok,
+        'no_group_worsened': no_group_worsened,
+        'worsened_groups': list(scored['summary']['worsened_groups']),
+        'volume_ok': volume_ok,
+        'pass': passed,
+    }
+
+
 def replay_combined_offline(
     native_players,
     active_players,
@@ -325,15 +431,25 @@ def replay_combined_offline(
     targets_path=DEFAULT_TARGETS,
     min_combined_retired=DEFAULT_MIN_COMBINED_RETIRED,
     max_combined_retired=DEFAULT_MAX_COMBINED_RETIRED,
+    max_signed_retired=DEFAULT_MAX_SIGNED_RETIRED,
+    snapshot=None,
+    user_team_indexes=(),
+    tagged_pgids=(),
+    locked_pgids=(),
 ):
-    """Evaluate synthetic/fixture native retirees and active players offline and score the combined pool against
-    P3-03 `retirement_age.drafted` without a database."""
+    """Evaluate synthetic/fixture native retirees and active players offline through `ActiveRetirementGuards`
+    and score the combined pool against P3-03 `retirement_age.drafted` without a database."""
     keep_pol = keep_policy or rp.calibrated_policy()
     act_pol = active_policy or rp.calibrated_active_policy()
+    pos_map, drafted_targets = load_targets(targets_path)
 
     native_records, kept_players = [], []
     native_evaluated = native_blocked = 0
+    native_pgids = set()
     for p in native_players or ():
+        pg = _pgid_of(p)
+        if pg is not None:
+            native_pgids.add(pg)
         ctx = _player_to_context(p, universe_id=universe_id, season=season)
         d = rp.evaluate_annual(ctx, keep_pol, features_enabled=features_enabled, production=not keep_pol.review_only)
         if d.intent == 'BLOCKED_DATA':
@@ -342,7 +458,7 @@ def replay_combined_offline(
         native_evaluated += 1
         kept = d.intent == 'AVAILABLE'
         rec = {
-            'pgid': _pgid_of(p),
+            'pgid': pg,
             'position': p.get('position'),
             'age': _int_or_none(p.get('age')),
             'overall': _ovr_of(p),
@@ -354,56 +470,75 @@ def replay_combined_offline(
         if kept:
             kept_players.append(rec)
 
-    active_retired_players = []
-    active_evaluated = active_blocked = 0
-    for p in active_players or ():
-        status = p.get('status')
-        if status == 'Draft':
-            continue
-        ctx = _player_to_context(p, universe_id=universe_id, season=season)
+    pool_players = list(snapshot.get('players') or ()) if snapshot is not None else list(active_players or ())
+    if snapshot is not None:
+        guards = ActiveRetirementGuards.from_snapshot(snapshot, user_team_indexes=user_team_indexes)
+    else:
+        guards = ActiveRetirementGuards(
+            pool_players,
+            tagged_pgids=tagged_pgids,
+            locked_pgids=locked_pgids,
+            user_team_indexes=user_team_indexes,
+        )
+
+    def _decide_offline(cand):
+        ctx = _player_to_context(cand, universe_id=universe_id, season=season)
         d = rp.evaluate_active_retirement(
-            ctx, act_pol, features_enabled=features_enabled, production=not act_pol.review_only, native_status=status
+            ctx, act_pol, features_enabled=features_enabled, production=not act_pol.review_only,
+            native_status=cand.get('status'),
         )
         if d.intent == 'BLOCKED_DATA':
-            active_blocked += 1
-            continue
-        active_evaluated += 1
-        if d.intent == 'RETIRE_INTENT':
-            active_retired_players.append({
-                'pgid': _pgid_of(p),
-                'position': p.get('position'),
-                'age': _int_or_none(p.get('age')),
-                'overall': _ovr_of(p),
-                'status': status,
-                'final_p': round(float(d.final_p or 0.0), 4),
-                'draw': round(float(d.draw or 0.0), 4),
-            })
+            return None
+        return {'retire': d.intent == 'RETIRE_INTENT', 'final_p': d.final_p, 'draw': d.draw}
 
-    scored = score_combined_pool(native_records, active_retired_players, targets_path=targets_path)
-    volume_ok = bool(min_combined_retired <= scored['combined_retired'] <= max_combined_retired)
+    (
+        active_evaluated,
+        active_blocked_pgids,
+        raw_picks,
+        guarded_picks,
+        active_skipped,
+        guard_blocked_players,
+    ) = _evaluate_and_guard_active(
+        pool_players,
+        decide_fn=_decide_offline,
+        guards=guards,
+        native_pgids=native_pgids,
+        pos_map=pos_map,
+    )
+
+    scored = score_combined_pool(native_records, guarded_picks, pos_map=pos_map, drafted_targets=drafted_targets)
+    flags = _combined_pass_flags(
+        scored,
+        guarded_picks,
+        native_evaluated=native_evaluated,
+        active_evaluated=active_evaluated,
+        min_combined_retired=min_combined_retired,
+        max_combined_retired=max_combined_retired,
+        max_signed_retired=max_signed_retired,
+    )
     return {
         **scored,
         'season': int(season),
         'include_active': True,
+        'pool_source': 'save_snapshot' if snapshot is not None else 'active_players',
         'keep_policy_version': keep_pol.version,
         'active_policy_version': act_pol.version,
         'native_evaluated': native_evaluated,
         'native_blocked': native_blocked,
         'active_evaluated': active_evaluated,
-        'active_blocked': active_blocked,
+        'active_blocked': len(active_blocked_pgids),
+        'active_retired_raw': len(raw_picks),
+        'active_guard_blocked': len(guard_blocked_players),
+        'active_skipped': active_skipped,
         'kept_players': kept_players,
-        'active_retired_players': active_retired_players,
-        'volume_ok': volume_ok,
+        'active_retired_players': guarded_picks,
+        'active_guard_blocked_players': guard_blocked_players,
         'combined_thresholds': {
             'min_combined_retired': int(min_combined_retired),
             'max_combined_retired': int(max_combined_retired),
+            'max_signed_retired': int(max_signed_retired),
         },
-        'pass': bool(
-            native_evaluated > 0
-            and active_evaluated > 0
-            and scored['summary']['closer_to_target']
-            and volume_ok
-        ),
+        **flags,
     }
 
 
@@ -524,6 +659,78 @@ def _load_active_players(cur, season, native_pgids, active_receipts):
     return players
 
 
+def _load_snapshot_doc(snapshot=None, snapshot_path=None):
+    if snapshot is not None:
+        return snapshot
+    if snapshot_path is None:
+        return None
+    p = Path(snapshot_path)
+    if not p.exists():
+        raise FileNotFoundError(f'snapshot file not found: {p}')
+    return json.loads(p.read_text(encoding='utf-8'))
+
+
+def _load_roster_image_pool(cur, season):
+    """Build active-pool rows from the season's decision run `roster_image` joined with `player_seasons`."""
+    cur.execute(
+        "SELECT id, stage, summary->'retirement_window'->'roster_image' "
+        "FROM league_office_runs "
+        "WHERE season = %s AND status = 'WRITTEN' "
+        "AND summary->'retirement_window'->'roster_image' IS NOT NULL "
+        "ORDER BY (stage = 'OFFSEASON_START') DESC, "
+        "(summary->'retirement_window'->>'role' = 'decision') DESC, id DESC LIMIT 1",
+        (int(season),),
+    )
+    row = cur.fetchone()
+    if not row or len(row) != 3 or not isinstance(row[2], dict) or not row[2]:
+        return None, None
+    run_id, stage, roster_image = int(row[0]), row[1], row[2]
+    cur.execute(
+        'SELECT p.madden_pgid, ps.position, ps.age, ps.overall_rating '
+        'FROM player_seasons ps '
+        'JOIN players p ON p.id = ps.player_id '
+        'WHERE ps.season = %s AND p.madden_pgid IS NOT NULL',
+        (int(season),),
+    )
+    ps_map = {int(pg): (pos, age, ovr) for pg, pos, age, ovr in cur.fetchall()}
+    players = []
+    for pg_key, pair in sorted(roster_image.items(), key=lambda kv: int(kv[0])):
+        try:
+            pg = int(pg_key)
+        except (TypeError, ValueError):
+            continue
+        if not isinstance(pair, (list, tuple)) or len(pair) < 2:
+            continue
+        status, team_index = pair[0], _int_or_none(pair[1])
+        pos, age, ovr = ps_map.get(pg, (None, None, None))
+        players.append({
+            'pgid': pg,
+            'position': pos,
+            'age': age,
+            'overall': ovr,
+            'status': status,
+            'team_index': team_index,
+            'has_contract': status in ('Signed', 'PracticeSquad', 'Expiring'),
+        })
+    return players, {'run_id': run_id, 'stage': stage}
+
+
+def _resolve_user_team_indexes(cur, snapshot=None, user_team_indexes=None):
+    if user_team_indexes is not None:
+        return frozenset(int(ti) for ti in user_team_indexes if ti is not None)
+    if cur is None:
+        return frozenset()
+    try:
+        lo_deps = LeagueOfficeDeps()
+        user_ids = lo_deps.user_team_ids(cur) or set()
+        if not user_ids:
+            return frozenset()
+        teams = lo_deps.team_ids(cur, snapshot or {'teams': []})
+        return frozenset(int(i) for i, tid in teams.items() if tid in user_ids)
+    except Exception:  # noqa: BLE001 - mock/fake cursors without teams table
+        return frozenset()
+
+
 def _active_policy_from_config(cfg, *, version=None, mode='shadow'):
     if isinstance(cfg, dict) and cfg.get('active_policy') is not None:
         policy_dict = dict(cfg['active_policy'])
@@ -549,11 +756,18 @@ def replay_retirement(
     seed='retirement-replay',
     include_active=False,
     active_players=None,
+    snapshot=None,
+    snapshot_path=None,
+    pool_mode='auto',
+    user_team_indexes=None,
     min_combined_retired=DEFAULT_MIN_COMBINED_RETIRED,
     max_combined_retired=DEFAULT_MAX_COMBINED_RETIRED,
+    max_signed_retired=DEFAULT_MAX_SIGNED_RETIRED,
+    universes=None,
 ):
     """Replay recorded Madden retirees through LiveFeatures.retirement and evaluate keep-only distortion or
-    (when `include_active=True`) the combined retirement pool against P3-03 drafted targets."""
+    (when `include_active=True`) the combined retirement pool after `step_retirements` guards against P3-03
+    drafted targets."""
     cur.execute('SELECT madden_league_id FROM league_state WHERE id = 1')
     ls_row = cur.fetchone()
     if not ls_row or ls_row[0] is None:
@@ -709,70 +923,184 @@ def replay_retirement(
         'version': active_policy.version,
         'config': {'policy': dict(keep_cfg), 'active_policy': rp.policy_to_dict(active_policy)},
     }
-    candidates = (list(active_players) if active_players is not None
-                  else _load_active_players(cur, season, native_pgids, active_receipts))
-    active_evaluated, active_blocked_pgids = 0, []
-    active_retired_players = []
-    for cand in candidates:
-        status = cand.get('status')
-        if status == 'Draft':
-            continue
-        pgid = _pgid_of(cand)
-        if pgid is not None and pgid in native_pgids:
-            continue
+    snap_doc = _load_snapshot_doc(snapshot=snapshot, snapshot_path=snapshot_path)
+    resolved_user_idx = _resolve_user_team_indexes(cur, snapshot=snap_doc, user_team_indexes=user_team_indexes)
+
+    roster_img_meta = None
+    if pool_mode == 'snapshot':
+        if snap_doc is None:
+            raise ValueError('--pool snapshot requires --snapshot')
+        pool_source = 'save_snapshot'
+        candidates = list(snap_doc.get('players') or ())
+        guards = ActiveRetirementGuards.from_snapshot(snap_doc, user_team_indexes=resolved_user_idx)
+    elif pool_mode == 'roster_image':
+        img_players, roster_img_meta = _load_roster_image_pool(cur, season)
+        if not img_players:
+            raise ValueError(f'no decision roster_image found in league_office_runs for season {season}')
+        pool_source = 'decision_roster_image'
+        candidates = img_players
+        guards = ActiveRetirementGuards(candidates, user_team_indexes=resolved_user_idx)
+    elif pool_mode == 'db':
+        pool_source = 'db_player_seasons (secondary)'
+        candidates = _load_active_players(cur, season, native_pgids, active_receipts)
+        guards = ActiveRetirementGuards(candidates, user_team_indexes=resolved_user_idx)
+    elif snap_doc is not None:
+        pool_source = 'save_snapshot'
+        candidates = list(snap_doc.get('players') or ())
+        guards = ActiveRetirementGuards.from_snapshot(snap_doc, user_team_indexes=resolved_user_idx)
+    elif active_players is not None:
+        pool_source = 'active_players'
+        candidates = list(active_players)
+        guards = ActiveRetirementGuards(candidates, user_team_indexes=resolved_user_idx)
+    else:
+        img_players, roster_img_meta = _load_roster_image_pool(cur, season)
+        if img_players:
+            pool_source = 'decision_roster_image'
+            candidates = img_players
+            guards = ActiveRetirementGuards(candidates, user_team_indexes=resolved_user_idx)
+        else:
+            pool_source = 'db_player_seasons (secondary)'
+            candidates = _load_active_players(cur, season, native_pgids, active_receipts)
+            guards = ActiveRetirementGuards(candidates, user_team_indexes=resolved_user_idx)
+
+    def _decide_live(cand):
         player = {
-            'pgid': pgid,
+            'pgid': _pgid_of(cand),
             'age': _int_or_none(cand.get('age')),
             'position': cand.get('position'),
             'overall': _ovr_of(cand),
             'has_contract': cand.get('has_contract'),
-            'status': status,
+            'status': cand.get('status'),
         }
         res = lf.active_retirement(cur, league_id, active_row, mode, player=player, season=int(season), seed=seed)
         if res is None:
-            active_blocked_pgids.append(pgid)
-            continue
-        active_evaluated += 1
-        retire = bool(res['retire'])
-        if retire:
-            dec = res.get('decision') or {}
-            active_retired_players.append({
-                'pgid': pgid,
-                'position': cand.get('position'),
-                'group': _group_for(cand.get('position'), pos_map),
-                'age': _int_or_none(cand.get('age')),
-                'overall': _ovr_of(cand),
-                'status': status,
-                'final_p': round(float(dec.get('final_p') or 0.0), 4),
-                'draw': round(float(dec.get('draw') or 0.0), 4),
-            })
+            return None
+        dec = res.get('decision') or {}
+        return {'retire': bool(res['retire']), 'final_p': dec.get('final_p') or 0.0, 'draw': dec.get('draw') or 0.0}
+
+    (
+        active_evaluated,
+        active_blocked_pgids,
+        raw_picks,
+        active_retired_players,
+        active_skipped,
+        guard_blocked_players,
+    ) = _evaluate_and_guard_active(
+        candidates,
+        decide_fn=_decide_live,
+        guards=guards,
+        native_pgids=native_pgids,
+        pos_map=pos_map,
+    )
 
     combined = score_combined_pool(
         native_records, active_retired_players, pos_map=pos_map, drafted_targets=drafted_targets
     )
-    volume_ok = bool(min_combined_retired <= combined['combined_retired'] <= max_combined_retired)
+    flags = _combined_pass_flags(
+        combined,
+        active_retired_players,
+        native_evaluated=evaluated,
+        active_evaluated=active_evaluated,
+        min_combined_retired=min_combined_retired,
+        max_combined_retired=max_combined_retired,
+        max_signed_retired=max_signed_retired,
+    )
+
+    secondary_db_pool = None
+    if pool_source in ('save_snapshot', 'decision_roster_image') and active_players is None:
+        db_candidates = _load_active_players(cur, season, native_pgids, active_receipts)
+        db_guards = ActiveRetirementGuards(db_candidates, user_team_indexes=resolved_user_idx)
+        db_eval, db_blk, db_raw, db_grd, db_skp, _ = _evaluate_and_guard_active(
+            db_candidates,
+            decide_fn=_decide_live,
+            guards=db_guards,
+            native_pgids=native_pgids,
+            pos_map=pos_map,
+        )
+        db_comb = score_combined_pool(native_records, db_grd, pos_map=pos_map, drafted_targets=drafted_targets)
+        db_flags = _combined_pass_flags(
+            db_comb,
+            db_grd,
+            native_evaluated=evaluated,
+            active_evaluated=db_eval,
+            min_combined_retired=min_combined_retired,
+            max_combined_retired=max_combined_retired,
+            max_signed_retired=max_signed_retired,
+        )
+        secondary_db_pool = {
+            'label': 'secondary_db_player_seasons',
+            'active_evaluated': db_eval,
+            'active_blocked': len(db_blk),
+            'active_retired_raw': len(db_raw),
+            'active_retired': db_comb['active_retired'],
+            'combined_retired': db_comb['combined_retired'],
+            'active_skipped': db_skp,
+            'native_mean_abs_error': db_comb['summary']['native_mean_abs_error'],
+            'combined_mean_abs_error': db_comb['summary']['combined_mean_abs_error'],
+            **db_flags,
+        }
+
+    universe_spread = None
+    if universes:
+        spread_rows = []
+        keep_pol = rp.policy_from_dict(dict(keep_cfg, version=version))
+        for uid in universes:
+            u_rep = replay_combined_offline(
+                native_records,
+                candidates,
+                keep_policy=keep_pol,
+                active_policy=active_policy,
+                universe_id=str(uid),
+                season=season,
+                targets_path=targets_path,
+                min_combined_retired=min_combined_retired,
+                max_combined_retired=max_combined_retired,
+                max_signed_retired=max_signed_retired,
+                snapshot=snap_doc,
+                user_team_indexes=resolved_user_idx,
+            )
+            spread_rows.append({
+                'universe_id': str(uid),
+                'active_retired_raw': u_rep['active_retired_raw'],
+                'active_retired': u_rep['active_retired'],
+                'combined_retired': u_rep['combined_retired'],
+                'signed_retired': u_rep['signed_retired'],
+                'combined_mean_abs_error': u_rep['summary']['combined_mean_abs_error'],
+                'worsened_groups': u_rep['worsened_groups'],
+                'pass': u_rep['pass'],
+            })
+        universe_spread = {
+            'runs': spread_rows,
+            'min_combined': min(r['combined_retired'] for r in spread_rows),
+            'max_combined': max(r['combined_retired'] for r in spread_rows),
+            'all_pass': all(r['pass'] for r in spread_rows),
+        }
+
     report.update({
         'include_active': True,
+        'pool_source': pool_source,
+        'roster_image_run': roster_img_meta,
         'active_policy_version': active_policy.version,
         'active_evaluated': active_evaluated,
         'active_blocked': len(active_blocked_pgids),
         'active_blocked_pgids': active_blocked_pgids,
+        'active_retired_raw': len(raw_picks),
+        'active_guard_blocked': len(guard_blocked_players),
+        'active_skipped': active_skipped,
         'native_retired': combined['native_retired'],
         'active_retired': combined['active_retired'],
         'combined_retired': combined['combined_retired'],
         'active_retired_players': active_retired_players,
+        'active_guard_blocked_players': guard_blocked_players,
         'combined': combined,
-        'volume_ok': volume_ok,
+        'secondary_db_pool': secondary_db_pool,
+        'universe_spread': universe_spread,
         'combined_thresholds': {
             'min_combined_retired': int(min_combined_retired),
             'max_combined_retired': int(max_combined_retired),
+            'max_signed_retired': int(max_signed_retired),
         },
-        'pass': bool(
-            evaluated > 0
-            and active_evaluated > 0
-            and combined['summary']['closer_to_target']
-            and volume_ok
-        ),
+        **flags,
     })
     return report
 
@@ -787,14 +1115,22 @@ def format_report(report):
         bounds = report.get('combined_thresholds') or {
             'min_combined_retired': DEFAULT_MIN_COMBINED_RETIRED,
             'max_combined_retired': DEFAULT_MAX_COMBINED_RETIRED,
+            'max_signed_retired': DEFAULT_MAX_SIGNED_RETIRED,
         }
+        raw_act = report.get('active_retired_raw', comb['active_retired'])
+        guard_blk = report.get('active_guard_blocked', 0)
+        skipped = report.get('active_skipped') or {}
         lines = [
             f"Combined retirement replay season={report.get('season')} "
-            f"(active_policy={report.get('active_policy_version')})",
+            f"(active_policy={report.get('active_policy_version')}, pool={report.get('pool_source', 'unknown')})",
             f"Counts: native_retired={comb['native_retired']} kept={comb['kept']} "
+            f"active_raw={raw_act} guard_blocked={guard_blk} {skipped} "
             f"active_retired={comb['active_retired']} combined_retired={comb['combined_retired']} "
             f"(band {bounds['min_combined_retired']}..{bounds['max_combined_retired']}, "
             f"volume_ok={report.get('volume_ok')})",
+            f"Guards & quality: signed_retired={report.get('signed_retired', 0)}<={bounds.get('max_signed_retired', DEFAULT_MAX_SIGNED_RETIRED)} "
+            f"(signed_ok={report.get('signed_ok')}), worsened_groups={report.get('worsened_groups', [])} "
+            f"(no_group_worsened={report.get('no_group_worsened')})",
             f"P3-03 quantile MAE: native={comb['summary']['native_mean_abs_error']} -> "
             f"combined={comb['summary']['combined_mean_abs_error']} "
             f"-> {'PASS' if report.get('pass') else 'FAIL'}",
@@ -812,6 +1148,25 @@ def format_report(report):
             mae_str = (f"{row['native_mae']:.2f}->{row['combined_mae']:.2f}"
                        if row['native_mae'] is not None and row['combined_mae'] is not None else 'n/a')
             lines.append(f"{grp:5s} | {n_str:20s} | {a_s['n']:6d} | {c_str:29s} | {t_str:28s} | {mae_str}")
+        sec = report.get('secondary_db_pool')
+        if sec:
+            lines.append('')
+            lines.append(
+                f"Secondary report (DB player_seasons pool): active_raw={sec['active_retired_raw']} "
+                f"active_retired={sec['active_retired']} combined={sec['combined_retired']} "
+                f"signed={sec['signed_retired']} mae={sec['native_mean_abs_error']}->{sec['combined_mean_abs_error']} "
+                f"worsened={sec['worsened_groups']} -> {'PASS' if sec['pass'] else 'FAIL'}"
+            )
+        spread = report.get('universe_spread')
+        if spread:
+            lines.append('')
+            lines.append(f"Universe spread (combined {spread['min_combined']}..{spread['max_combined']}, all_pass={spread['all_pass']}):")
+            for r in spread['runs']:
+                lines.append(
+                    f"  {r['universe_id']}: combined={r['combined_retired']} active={r['active_retired']} "
+                    f"signed={r['signed_retired']} mae={r['combined_mean_abs_error']} worsened={r['worsened_groups']} "
+                    f"-> {'PASS' if r['pass'] else 'FAIL'}"
+                )
         return '\n'.join(lines)
 
     lines = [
@@ -857,11 +1212,16 @@ def main(argv=None):
                     help='use stored switchboard config as-is instead of upgrading legacy placeholder')
     ap.add_argument('--targets', default=str(DEFAULT_TARGETS))
     ap.add_argument('--include-active', action='store_true',
-                    help='evaluate active players and score combined retirement pool against P3-03 targets')
+                    help='evaluate active players through step_retirements guards and score combined pool')
+    ap.add_argument('--snapshot', help='pc_save_reader.mjs JSON snapshot for active pool + guards')
+    ap.add_argument('--pool', choices=('auto', 'snapshot', 'roster_image', 'db'), default='auto',
+                    help='active pool source (auto: --snapshot, else decision roster_image, else secondary DB)')
+    ap.add_argument('--universes', help='optional comma-separated universe IDs to report multi-universe spread')
     ap.add_argument('--max-keep-share', type=float, default=0.10)
     ap.add_argument('--max-mean-shift', type=float, default=1.0)
     ap.add_argument('--min-combined-retired', type=int, default=DEFAULT_MIN_COMBINED_RETIRED)
     ap.add_argument('--max-combined-retired', type=int, default=DEFAULT_MAX_COMBINED_RETIRED)
+    ap.add_argument('--max-signed-retired', type=int, default=DEFAULT_MAX_SIGNED_RETIRED)
     ap.add_argument('--json', dest='json_out', help='optional JSON report output path')
     args = ap.parse_args(argv)
 
@@ -869,6 +1229,8 @@ def main(argv=None):
     if db_name is None or db_name in REFUSED_DBS:
         print(f'retirement_replay: refusing database {db_name!r}', file=sys.stderr)
         return EXIT_INVALID
+
+    universes = [u.strip() for u in (args.universes or '').split(',') if u.strip()] or None
 
     import psycopg
     conn = psycopg.connect(args.dsn)
@@ -883,8 +1245,12 @@ def main(argv=None):
             max_keep_share=args.max_keep_share,
             max_mean_shift=args.max_mean_shift,
             include_active=args.include_active,
+            snapshot_path=args.snapshot,
+            pool_mode=args.pool,
             min_combined_retired=args.min_combined_retired,
             max_combined_retired=args.max_combined_retired,
+            max_signed_retired=args.max_signed_retired,
+            universes=universes,
         )
     except Exception as exc:  # noqa: BLE001
         print(f'retirement_replay: {exc}', file=sys.stderr)

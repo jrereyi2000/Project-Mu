@@ -282,7 +282,7 @@ _GROUPS = {'QB': 'QB', 'HB': 'RB', 'FB': 'RB', 'WR': 'SKILL', 'TE': 'SKILL', 'LT
            'LOLB': 'LB', 'MLB': 'LB', 'ROLB': 'LB', 'MIKE': 'LB',
            'SAM': 'LB', 'WILL': 'LB', 'CB': 'DB', 'FS': 'DB', 'SS': 'DB', 'K': 'SPEC', 'P': 'SPEC', 'LS': 'SPEC'}
 CALIBRATED_POLICY_VERSION = 'p3-05-calibrated-v1'
-CALIBRATED_ACTIVE_POLICY_VERSION = 'p3-05-retire-active-v2'
+CALIBRATED_ACTIVE_POLICY_VERSION = 'p3-05-retire-active-v3'
 
 _ACTIVE_GROUP_ALIASES = {
     'RB': 'RB', 'OL': 'OL', 'G': 'OL', 'T': 'OL', 'OT': 'OL', 'OG': 'OL',
@@ -350,18 +350,18 @@ def calibrated_active_policy(version=CALIBRATED_ACTIVE_POLICY_VERSION):
     §2.2): evaluates active players (FreeAgent, Signed, PracticeSquad, Expiring) aged >= min_review_age (24) with
     strong ability/contract sensitivity so aging backups and marginal veterans retire at NFL-like rates while elite
     starters stay active longer, pulling the combined pool toward P3-03 drafted retirement-age quantiles while
-    keeping total annual combined retirements within the 180-260 league intake band."""
+    keeping total annual combined retirements within the 180-260 league intake band after Q-d/JR-5 guards."""
     groups = _calibrated_position_groups(include_group_aliases=True)
     curves = {
-        'QB': ((24, -4.5), (28, -3.8), (32, -2.9), (36, -1.8), (40, -0.6)),
-        'RB': ((24, -3.0), (27, -2.2), (30, -1.4), (33, -0.4), (36, 0.6)),
-        'WR': ((24, -3.2), (27, -2.4), (30, -1.6), (33, -0.6), (36, 0.5)),
-        'TE': ((24, -4.2), (28, -3.2), (31, -2.3), (34, -1.2), (38, 0.0)),
-        'OL': ((24, -4.3), (28, -3.2), (31, -2.3), (34, -1.2), (38, 0.0)),
-        'DL': ((24, -4.0), (28, -3.0), (31, -2.1), (34, -1.1), (38, 0.1)),
-        'LB': ((24, -3.4), (27, -2.7), (30, -1.9), (33, -0.9), (37, 0.3)),
-        'DB': ((24, -3.5), (27, -2.8), (30, -2.0), (33, -1.0), (37, 0.2)),
-        'SPEC': ((24, -5.2), (29, -4.4), (34, -3.3), (39, -1.9), (44, -0.5)),
+        'QB': ((24, -4.0), (28, -3.25), (32, -2.35), (36, -1.25), (40, -0.05)),
+        'RB': ((24, -1.05), (27, -0.90), (30, -0.80), (33, -0.60), (36, 0.05)),
+        'WR': ((24, -2.65), (27, -1.85), (30, -1.05), (33, -0.05), (36, 0.95)),
+        'TE': ((24, -3.65), (28, -2.65), (31, -1.75), (34, -0.65), (38, 0.55)),
+        'OL': ((24, -3.75), (28, -2.65), (31, -1.75), (34, -0.65), (38, 0.55)),
+        'DL': ((24, -3.45), (28, -2.45), (31, -1.55), (34, -0.55), (38, 0.65)),
+        'LB': ((24, -2.85), (27, -2.15), (30, -1.35), (33, -0.35), (37, 0.75)),
+        'DB': ((24, -2.95), (27, -2.25), (30, -1.45), (33, -0.45), (37, 0.65)),
+        'SPEC': ((24, -4.65), (29, -3.85), (34, -2.75), (39, -1.35), (44, 0.05)),
     }
     return validate_policy(RetirementPolicy(
         version=version, review_only=False, seed_version=1, min_review_age=24,

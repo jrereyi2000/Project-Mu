@@ -838,6 +838,10 @@ def export_clearance(cur, league_id, feature, *, source_label, now, report_path=
         raise FeatureRefused(
             f'D3: {feature} {row["version"]} shadow holds a legacy {{"enabled": True}} placeholder; '
             f're-shadow with a real config before exporting a clearance')
+    if feature == 'retirement' and not _has_retirement_policy_pair(row.get('config')):
+        raise FeatureRefused(
+            f"D3: retirement {row['version']} shadow config must include both 'policy' and 'active_policy'; "
+            f're-shadow under a new switchboard version before exporting a clearance')
     if not full_shadow_season(row['shadow_since'], now):
         since = row['shadow_since']
         raise FeatureRefused(f'D3: {feature} {row["version"]} has not had a full simulated season in shadow '
