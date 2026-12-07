@@ -117,3 +117,152 @@ def test_planner_is_pure_and_deterministic():
     src = open(re_.__file__).read()
     for forbidden in ('subprocess', 'psycopg', 'open(', 'save_writer.mjs\'', 'os.environ'):
         assert forbidden not in src
+
+
+# ----------------------------------------------------------------------- league_office RETIRE_ACTIVE ---
+def test_plan_retire_player_accepts_active_statuses_and_updates_cap_and_view():
+    from pipeline import league_office as lo
+    from tests import test_league_office as tlo
+
+    snap = tlo.snapshot("OffSeason", "OffSeason", 0, 1, players=[
+        tlo.player(1, 0, status="Signed", age=32),
+        tlo.player(2, 0, status="PracticeSquad", age=28),
+        tlo.player(3, 32, status="FreeAgent", age=30),
+        tlo.player(4, 1, status="Expiring", age=31, contract_=None),
+        tlo.player(5, 32, status="Draft", age=22),
+        tlo.player(6, 32, status="Retired", age=35),
+    ])
+    snap["players"][3]["contract"] = None
+    p = lo.Plan(snap, lo.OFFSEASON_START, tlo.SEASON, 24, None, "seed", {0: tlo.CHI, 1: tlo.AZ},
+                {tlo.pid(i): i for i in range(1, 7)}, state=tlo.STATE)
+
+    assert p.retire_player(1, lo.PRIORITY_STAGE, "retire signed", tag="r1") is True
+    assert p.retire_player(2, lo.PRIORITY_STAGE, "retire ps", tag="r2") is True
+    assert p.retire_player(3, lo.PRIORITY_STAGE, "retire fa", tag="r3") is True
+    assert p.retire_player(4, lo.PRIORITY_STAGE, "retire exp", tag="r4") is True
+    assert p.retire_player(5, lo.PRIORITY_STAGE, "draft", tag="r5") is False
+    assert p.retire_player(6, lo.PRIORITY_STAGE, "already retired", tag="r6") is False
+    assert p.retire_player(1, lo.PRIORITY_STAGE, "duplicate", tag="r1b") is False
+
+    assert p.retires == [1, 2, 3, 4]
+    assert p.counts["retired_by_mu"] == 4
+    assert p.free_rows == 1  # only Signed player 1 freed a contract row
+    assert p.cap[0][0] != 0  # release_cap applied for Signed player 1
+    assert p.view[1] == ("Retired", lo.FREE_AGENT_TEAM)
+    assert p.ir[1] is False
+
+    doc, summary = p.finalize()
+    assert doc["retire"] == [1, 2, 3, 4]
+    assert summary["retired_by_mu"] == 4
+
+
+def test_plan_retire_player_conflicts_and_finalize_guards():
+    from pipeline import league_office as lo
+    from tests import test_league_office as tlo
+
+    snap = tlo.snapshot("OffSeason", "OffSeason", 0, 1, players=[
+        tlo.player(1, 0, status="Signed", age=32),
+        tlo.player(2, 0, status="Signed", age=30),
+        tlo.player(3, 0, status="Signed", age=29),
+        tlo.player(4, 0, status="Signed", age=28),
+    ])
+    p = lo.Plan(snap, lo.OFFSEASON_START, tlo.SEASON, 24, None, "seed", {0: tlo.CHI, 1: tlo.AZ},
+                {tlo.pid(i): i for i in range(1, 5)}, state=tlo.STATE)
+
+    # Already claimed by release -> refused
+    assert p.release_player(1, lo.PRIORITY_STAGE, "cut", tag="cut1") is True
+    assert p.retire_player(1, lo.PRIORITY_STAGE, "retire cut", tag="ret1") is False
+
+    # Conflicting MOVE_FIELDS["retire"] edit -> refused
+    p.set_fields(2, {"ContractStatus": "FreeAgent"})
+    assert p.retire_player(2, lo.PRIORITY_STAGE, "clash field", tag="ret2") is False
+
+    # Conflicting contract edit -> refused
+    p.set_contract(3, lo.PRIORITY_STAGE, "new deal", contract=tlo.contract(length=2, cur=0, sal=(200, 200), bon=(0, 0)))
+    assert p.retire_player(3, lo.PRIORITY_STAGE, "clash contract", tag="ret3") is False
+
+    # Non-conflicting players edit allowed before retire_player, but MOVE_FIELDS["retire"] added after raises on finalize
+    p.set_fields(4, {"SpeedRating": 77})
+    assert p.retire_player(4, lo.PRIORITY_STAGE, "retire ok", tag="ret4") is True
+    doc, _ = p.finalize()
+    assert doc["retire"] == [4]
+
+    p.set_fields(4, {"TeamIndex": 0})
+    with pytest.raises(lo.CompositionError, match="TeamIndex"):
+        p.finalize()
+
+
+def test_step_retirements_excludes_retires_from_progression_and_records_madden_retired_false():
+    from pipeline import league_office as lo
+    from tests import test_league_office as tlo
+
+    snap = tlo.snapshot("OffSeason", "OffSeason", 0, 1, players=[
+        tlo.player(1, 0, pos="QB", ovr=85, age=27),
+        tlo.player(2, 0, status="Signed", ovr=62, age=31),
+        tlo.player(3, 32, status="FreeAgent", ovr=60, age=29),
+        tlo.player(4, 32, status="Draft", ovr=70, age=22),
+        tlo.player(5, 0, status="Signed", ovr=65, age=23),
+        tlo.player(6, 0, status="Signed", ovr=65, age=None),
+        tlo.player(8, 32, status="Retired", ovr=70, age=36),
+    ])
+
+    class ActiveRetireDeps(tlo.FakeDeps):
+        def active_retirement_decision(self, cur, player, season, seed):
+            self.calls.append(("active_retire", player["pgid"]))
+            if player["pgid"] in (2, 3):
+                return True, f"retired active pgid {player['pgid']}"
+            return False, "stay active"
+
+    deps = ActiveRetireDeps(snap, prep_doc={"players": [{"pgid": 1, "set": {"ExperiencePoints": 0}}], "records": []})
+    deps.offseason_seen = []
+    orig_offseason = deps.progression_offseason
+
+    def capture_offseason(cur, s, target_season, source_fingerprint):
+        deps.offseason_seen = sorted(pl["pgid"] for pl in s["players"])
+        return orig_offseason(cur, s, target_season, source_fingerprint)
+
+    deps.progression_offseason = capture_offseason
+    p = tlo.plan("OFFSEASON_START", snap, deps)
+
+    # Active decision was never called for Draft (4), age < 24 (5), missing age (6), or Retired (8)
+    assert [c[1] for c in deps.calls if c[0] == "active_retire"] == [1, 2, 3]
+    assert p["edits"]["retire"] == [2, 3]
+    assert p["summary"]["retired_by_mu"] == 2
+    # Offseason progression excluded Mu-retired players 2 and 3
+    assert 2 not in deps.offseason_seen and 3 not in deps.offseason_seen and 1 in deps.offseason_seen
+    # db["retirements"] marks madden_retired=False for Mu-retired active players and leaves native retiree true
+    by_pid = {r["player_id"]: r for r in p["db"]["retirements"]}
+    assert by_pid[tlo.pid(2)] == {
+        "player_id": tlo.pid(2), "mu_keep": False, "madden_retired": False, "reason": "retired active pgid 2"
+    }
+    assert by_pid[tlo.pid(3)] == {
+        "player_id": tlo.pid(3), "mu_keep": False, "madden_retired": False, "reason": "retired active pgid 3"
+    }
+    assert by_pid[tlo.pid(8)].get("madden_retired", True) is True
+    assert [r["pgid"] for r in p["summary"]["retirement_window"]["active_retired"]] == [2, 3]
+
+    # record_written persists madden_retired=False for active retirements and True for Madden retirees
+    class RecordCur:
+        def __init__(self):
+            self.inserts = []
+
+        def execute(self, sql, params=()):
+            if "INSERT INTO retirement_decisions" in sql:
+                self.inserts.append(params)
+
+        def fetchall(self):
+            return []
+
+        def fetchone(self):
+            return None
+
+    rc = RecordCur()
+    lo.record_written(rc, p, 101, deps=deps)
+    assert sorted(rc.inserts) == sorted([
+        (tlo.SEASON, tlo.pid(2), False, False, "retired active pgid 2"),
+        (tlo.SEASON, tlo.pid(3), False, False, "retired active pgid 3"),
+        (tlo.SEASON, tlo.pid(8), True, False, by_pid[tlo.pid(8)]["reason"]),
+    ])
+    # verify_read_back checks retired status/team
+    assert lo.verify_read_back({"retire": [2]}, {"players": [{"pgid": 2, "status": "Retired", "team_index": 32}]}) == []
+    assert lo.verify_read_back({"retire": [2]}, {"players": [{"pgid": 2, "status": "Signed", "team_index": 0}]})

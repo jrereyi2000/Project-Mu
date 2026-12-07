@@ -763,11 +763,40 @@ def test_specific_policy_guards_for_dev_trade_and_retirement():
         pf.set_mode(cur, LEAGUE, 'retirement', 'active', version='synthetic-review-v1',
                     config=syn_ret, review_ref='r', now=NOW, force_reason='test')
     assert 'version' not in pf.DEFAULT_CONFIGS['retirement']['policy']
+    assert 'version' not in pf.DEFAULT_CONFIGS['retirement']['active_policy']
+    assert pf.DEFAULT_CONFIGS['retirement']['active_policy']['review_only'] is False
     assert 'version' not in pf.DEFAULT_CONFIGS['trade_requests']
     with pytest.raises(pf.FeatureRefused, match='does not match switchboard version'):
         pf.set_mode(cur, LEAGUE, 'retirement', 'shadow', version='sw-v1',
                     config={'policy': rp.policy_to_dict(rp.calibrated_policy('other-v9'))},
                     review_ref='r', now=NOW)
+    with pytest.raises(pf.FeatureRefused, match='does not match switchboard version'):
+        pf.set_mode(cur, LEAGUE, 'retirement', 'shadow', version='sw-v1',
+                    config={'policy': rp.policy_to_dict(rp.calibrated_policy('sw-v1')),
+                            'active_policy': rp.policy_to_dict(rp.calibrated_active_policy('other-v9'))},
+                    review_ref='r', now=NOW)
+    with pytest.raises(pf.FeatureRefused, match='review-only'):
+        syn_act = rp.policy_to_dict(rp.synthetic_policy())
+        syn_act['version'] = 'sw-v1'
+        pf.set_mode(cur, LEAGUE, 'retirement', 'active', version='sw-v1',
+                    config={'policy': rp.policy_to_dict(rp.calibrated_policy('sw-v1')),
+                            'active_policy': syn_act},
+                    review_ref='r', now=NOW, force_reason='test')
+    with pytest.raises(pf.FeatureRefused, match='active_policy must be an object'):
+        pf.set_mode(cur, LEAGUE, 'retirement', 'shadow', version='sw-v1',
+                    config={'policy': rp.policy_to_dict(rp.calibrated_policy('sw-v1')),
+                            'active_policy': 'bad'},
+                    review_ref='r', now=NOW)
+    # Backwards-compatible configs without active_policy (policy-only and flat-curve) still work
+    pol_only = pf.set_mode(cur, LEAGUE, 'retirement', 'active', version='sw-pol-only',
+                           config={'policy': rp.policy_to_dict(rp.calibrated_policy('sw-pol-only'))},
+                           review_ref='r', now=NOW, force_reason='test')
+    assert 'active_policy' not in pol_only['config']
+    flat_pol = rp.policy_to_dict(rp.calibrated_policy('sw-flat'))
+    flat_pol.pop('version', None)
+    flat_res = pf.set_mode(cur, LEAGUE, 'retirement', 'active', version='sw-flat',
+                           config=flat_pol, review_ref='r', now=NOW, force_reason='test')
+    assert 'curves' in flat_res['config']
     with pytest.raises(pf.FeatureRefused, match='does not match switchboard version'):
         pf.set_mode(cur, LEAGUE, 'trade_requests', 'shadow', version='sw-v1',
                     config=tr.policy_to_dict(tr.default_policy('other-v9')),
@@ -775,6 +804,7 @@ def test_specific_policy_guards_for_dev_trade_and_retirement():
     act_ret = pf.set_mode(cur, LEAGUE, 'retirement', 'active', version='sw-v1',
                           config=None, review_ref='r', now=NOW, force_reason='test')
     assert act_ret['config']['policy']['review_only'] is False
+    assert act_ret['config']['active_policy']['review_only'] is False
 
 
 @pytest.mark.parametrize('feature', [

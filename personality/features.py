@@ -162,7 +162,9 @@ def _retirement_default_config():
     from engines import retirement_policy as rp
     policy = rp.policy_to_dict(rp.calibrated_policy())
     policy.pop('version', None)
-    return {'policy': policy}
+    active_policy = rp.policy_to_dict(rp.calibrated_active_policy())
+    active_policy.pop('version', None)
+    return {'policy': policy, 'active_policy': active_policy}
 
 
 DEFAULT_CONFIGS = {
@@ -283,31 +285,37 @@ def _validate_feature_config(feature, cfg, version, mode='shadow'):
     elif feature == 'retirement':
         from dataclasses import fields as dc_fields
         from engines import retirement_policy as rp
-        if 'policy' in cfg:
-            unknown = sorted(set(cfg) - {'policy', 'report_path'})
+
+        def _check_policy_dict(raw, label):
+            if not isinstance(raw, dict):
+                raise FeatureRefused(f'{feature} config invalid: {label} must be an object')
+            policy_dict = dict(raw)
+            if 'version' not in policy_dict:
+                policy_dict['version'] = version
+            elif policy_dict['version'] != version:
+                raise FeatureRefused(
+                    f'{feature} config invalid: {label} version {policy_dict["version"]!r} '
+                    f'does not match switchboard version {version!r}')
+            try:
+                pol = rp.policy_from_dict(policy_dict)
+                rp.validate_policy(pol, production=(mode == 'active'))
+            except rp.RetirementPolicyError as exc:
+                raise FeatureRefused(f'{feature} config invalid: {exc}') from exc
+
+        if 'policy' in cfg or 'active_policy' in cfg:
+            unknown = sorted(set(cfg) - {'policy', 'active_policy', 'report_path'})
             if unknown:
                 raise FeatureRefused(f'{feature} config has unknown fields: {unknown}')
-            raw = cfg.get('policy')
-            if not isinstance(raw, dict):
-                raise FeatureRefused(f'{feature} config invalid: policy must be an object')
-            policy_dict = dict(raw)
+            if 'policy' in cfg:
+                _check_policy_dict(cfg.get('policy'), 'policy')
+            if 'active_policy' in cfg:
+                _check_policy_dict(cfg.get('active_policy'), 'active_policy')
         else:
             allowed = {f.name for f in dc_fields(rp.RetirementPolicy)}
             unknown = sorted(set(cfg) - (allowed | {'report_path'}))
             if unknown:
                 raise FeatureRefused(f'{feature} config has unknown fields: {unknown}')
-            policy_dict = {k: v for k, v in cfg.items() if k in allowed}
-        if 'version' not in policy_dict:
-            policy_dict['version'] = version
-        elif policy_dict['version'] != version:
-            raise FeatureRefused(
-                f'{feature} config invalid: policy version {policy_dict["version"]!r} '
-                f'does not match switchboard version {version!r}')
-        try:
-            pol = rp.policy_from_dict(policy_dict)
-            rp.validate_policy(pol, production=(mode == 'active'))
-        except rp.RetirementPolicyError as exc:
-            raise FeatureRefused(f'{feature} config invalid: {exc}') from exc
+            _check_policy_dict({k: v for k, v in cfg.items() if k in allowed}, 'policy')
     elif feature == 'development_opportunity':
         from dataclasses import fields as dc_fields
         from engines import personality_coaching as pc
