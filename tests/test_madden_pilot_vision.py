@@ -501,18 +501,33 @@ def test_real_pshd_quit_confirm_fixture_reads_no_and_presses_up(tmp_path):
 
 
 def _draw_landing_card_png(path, words, card_index):
-    """Draw a synthetic 1922x997 image matching `FRANCHISE` box with one card bottom bar lit."""
+    """Draw a synthetic 1922x997 image matching `FRANCHISE` box with textured card bodies and one
+    card bottom bar lit (or blank dark blue without card bodies when `card_index is None`)."""
     from PIL import ImageDraw
 
     im = Image.new("RGB", (1922, 997), (15, 25, 50))
     fbox = next(w["box"] for w in words if w["text"].upper() == "FRANCHISE")
     fx, fy, fw, fh = fbox
     if card_index is not None:
-        m0, m1 = ((0.05, 0.58), (0.76, 1.29), (1.47, 1.98))[card_index]
+        dr = ImageDraw.Draw(im)
+        slots = ((0.05, 0.58), (0.76, 1.29), (1.47, 1.98))
+        # Textured card bodies matching the 3-card layout (slot 2 green turf for CREATE / LOAD).
+        body_y0 = int(fy + fh + 0.16 * fw)
+        body_y1 = int(fy + fh + 0.44 * fw)
+        palettes = (
+            ((180, 195, 220), (45, 70, 120)),
+            ((45, 135, 55), (170, 200, 175)),
+            ((165, 175, 190), (85, 95, 115)),
+        )
+        for (m0, m1), (c_a, c_b) in zip(slots, palettes):
+            bx0, bx1 = int(fx + m0 * fw), int(fx + m1 * fw)
+            mid_y = (body_y0 + body_y1) // 2
+            dr.rectangle([bx0, body_y0, bx1, mid_y], fill=c_a)
+            dr.rectangle([bx0, mid_y, bx1, body_y1], fill=c_b)
+        m0, m1 = slots[card_index]
         y0 = int(fy + fh + 0.48 * fw)
         y1 = int(fy + fh + 0.58 * fw)
-        ImageDraw.Draw(im).rectangle([int(fx + m0 * fw), y0, int(fx + m1 * fw), y1],
-                                     fill=(245, 245, 245))
+        dr.rectangle([int(fx + m0 * fw), y0, int(fx + m1 * fw), y1], fill=(245, 245, 245))
     im.save(path)
 
 
@@ -928,3 +943,161 @@ def test_condensed_franchise_anchor_rejected(tmp_path):
     im.save(shifted_png)
     fr_shifted = screens.Frame(str(shifted_png), fr_stripped.words, fr_stripped.lines)
     assert screens.landing_card_highlight(fr_shifted) is None
+
+
+def test_landing_card_uniform_canvas_returns_none(tmp_path):
+    """M-3955 R2: a uniform/mid-fade canvas without card bodies (max(std) < 5.0) must return
+    None instead of defaulting to 3-card naming."""
+    from PIL import ImageDraw
+    from tools.madden_pilot import screens
+
+    fr_src, doc = _load_card_fixture("protorunc_0106_MAIN_MENU")
+    fx, fy, fw, fh = fr_src.find("FRANCHISE")[:4]
+    uniform_png = tmp_path / "uniform_bar.png"
+    im = Image.new("RGB", (1922, 997), (15, 25, 50))
+    ImageDraw.Draw(im).rectangle(
+        [int(fx + 0.05 * fw), int(fy + fh + 0.48 * fw),
+         int(fx + 0.58 * fw), int(fy + fh + 0.58 * fw)],
+        fill=(245, 245, 245),
+    )
+    im.save(uniform_png)
+    fr_uniform = screens.Frame(str(uniform_png), doc["words"], doc["lines"])
+    assert screens.landing_card_highlight(fr_uniform) is None
+
+
+def test_staged_three_card_ttf_frame_does_not_read_create_load_or_press_space(tmp_path):
+    """M-3955 R1: a 3-card frame caught before slot 3 (SEARCH) is drawn (pattern T T F with
+    CONTINUE lit and OCR card words dropped) must not read CREATE / LOAD or press Space first;
+    and a body-path 2-card (T T F) read requires second-look agreement in goto and confirm_on."""
+    from PIL import ImageDraw
+    from tools.madden_pilot import navigate, screens
+
+    cat = screens.load_catalog()
+    fr_continue, doc = _load_card_fixture("protorunc_0106_MAIN_MENU")
+    fr_create, _ = _load_card_fixture("protorunc_0051_MAIN_MENU")
+    fr_empty, _ = _load_card_fixture("p5sh2_0004_MAIN_MENU")
+    fx, fy, fw, fh = [float(v) for v in fr_continue.find("FRANCHISE")[:4]]
+    slot3_box = (int(fx + 1.40 * fw), int(fy + fh + 0.10 * fw),
+                 int(fx + 2.05 * fw), int(fy + fh + 0.70 * fw))
+
+    im_ttf = Image.open(fr_continue.png).convert("RGB")
+    im_empty = Image.open(fr_empty.png).convert("RGB").resize(im_ttf.size)
+    im_ttf.paste(im_empty.crop(slot3_box), slot3_box[:2])
+    ttf_png = tmp_path / "ttf_composite.png"
+    im_ttf.save(ttf_png)
+    fr_ttf = screens.Frame(str(ttf_png), doc["words"], doc["lines"])
+
+    assert screens.classify(fr_ttf, cat) == "MAIN_MENU"
+    assert screens.landing_card_highlight(fr_ttf) != "CREATE / LOAD"
+    assert screens.landing_card_highlight(fr_ttf) is None
+
+    list_words = [{"text": "CURRENT", "box": [100, 50, 120, 30], "line": 0},
+                  {"text": "FRANCHISES", "box": [230, 50, 160, 30], "line": 0}]
+    fr_list = screens.Frame(None, list_words, ["CURRENT FRANCHISES"])
+
+    class _Driver:
+        def __init__(self, frames, space_to=None):
+            self.frames = list(frames)
+            self.idx = 0
+            self.space_to = space_to
+            self.keys = []
+
+        def call(self, cmd):
+            if cmd[0] == "key":
+                key = cmd[cmd.index("--name") + 1]
+                self.keys.append(key)
+                if key == "right":
+                    self.idx = min(len(self.frames) - 1, self.idx + 1)
+                elif key == "space" and self.space_to is not None:
+                    self.idx = self.space_to
+                return {"ok": True}
+            if cmd[0] == "look":
+                cur = self.frames[min(self.idx, len(self.frames) - 1)]
+                out = cmd[cmd.index("--out") + 1]
+                if cur.png:
+                    Image.open(cur.png).save(out)
+                return {"ok": True, "words": cur.words, "lines": cur.lines,
+                        "png": out if cur.png else None}
+            return {"ok": True}
+
+    # Persistent TTF frame stops Stuck with zero keys (never presses space).
+    d_stuck = _Driver([fr_ttf, fr_list], space_to=1)
+    p_stuck = navigate.Pilot(cat, tmp_path / "ttf_stuck", driver=d_stuck,
+                             sleep=lambda s: None, clock=lambda: 0.0)
+    with pytest.raises(navigate.Stuck):
+        p_stuck.goto("FRANCHISE_LIST")
+    assert d_stuck.keys == []
+
+    # Staged draw completing on look 2: idles past TTF on look 1, then steps right -> space.
+    class _StagedDriver(_Driver):
+        def __init__(self):
+            super().__init__([fr_ttf, fr_continue, fr_create, fr_list], space_to=3)
+            self.looks = 0
+
+        def call(self, cmd):
+            if cmd[0] == "look":
+                self.looks += 1
+                if self.looks == 2 and self.idx == 0:
+                    self.idx = 1
+            return super().call(cmd)
+
+    d_staged = _StagedDriver()
+    p_staged = navigate.Pilot(cat, tmp_path / "ttf_staged", driver=d_staged,
+                              sleep=lambda s: None, clock=lambda: 0.0)
+    p_staged.goto("FRANCHISE_LIST")
+    assert d_staged.keys == ["right", "space"]
+    assert p_staged.screen == "FRANCHISE_LIST"
+
+    # Synthetic neutral-textured T T F frame (passes single-frame body_2card): goto and
+    # confirm_on must still re-look before acting and refuse Space if look 2 reveals CONTINUE.
+    synth_2card_png = tmp_path / "synth_ttf.png"
+    im_s = Image.new("RGB", (1922, 997), (15, 40, 110))
+    dr_s = ImageDraw.Draw(im_s)
+    body_y0 = int(fy + fh + 0.16 * fw)
+    body_y1 = int(fy + fh + 0.44 * fw)
+    mid_y = (body_y0 + body_y1) // 2
+    for m0, m1 in ((0.05, 0.58), (0.76, 1.29)):
+        dr_s.rectangle([int(fx + m0 * fw), body_y0, int(fx + m1 * fw), mid_y], fill=(180, 190, 210))
+        dr_s.rectangle([int(fx + m0 * fw), mid_y, int(fx + m1 * fw), body_y1], fill=(70, 90, 130))
+    dr_s.rectangle([int(fx + 0.05 * fw), int(fy + fh + 0.48 * fw),
+                    int(fx + 0.58 * fw), int(fy + fh + 0.58 * fw)], fill=(245, 245, 245))
+    im_s.save(synth_2card_png)
+    fr_synth_2card = screens.Frame(str(synth_2card_png), doc["words"], doc["lines"])
+    assert screens.landing_card_read(fr_synth_2card) == ("CREATE / LOAD", "body_2card")
+
+    class _FlipOnSecondLook(_Driver):
+        def __init__(self, frames, space_to=None):
+            super().__init__(frames, space_to=space_to)
+            self.looks = 0
+
+        def call(self, cmd):
+            if cmd[0] == "look":
+                self.looks += 1
+                if self.looks == 2 and self.idx == 0:
+                    self.idx = 1
+            return super().call(cmd)
+
+    d_flip = _FlipOnSecondLook([fr_synth_2card, fr_continue, fr_create, fr_list], space_to=3)
+    p_flip = navigate.Pilot(cat, tmp_path / "flip_goto", driver=d_flip,
+                            sleep=lambda s: None, clock=lambda: 0.0)
+    p_flip.goto("FRANCHISE_LIST")
+    assert d_flip.keys == ["right", "space"]
+    assert p_flip.screen == "FRANCHISE_LIST"
+
+    d_conf = _FlipOnSecondLook([fr_synth_2card, fr_continue])
+    p_conf = navigate.Pilot(cat, tmp_path / "flip_confirm", driver=d_conf,
+                            sleep=lambda s: None, clock=lambda: 0.0)
+    p_conf.look()
+    with pytest.raises(navigate.Stuck) as exc:
+        p_conf.confirm_on("MAIN_MENU", "FRANCHISE")
+    assert "CONTINUE" in str(exc.value)
+    assert d_conf.keys == []
+
+    # Direct confirm_on on real 2-card frame agrees across 2 looks and confirms Space.
+    fr_boot_stripped, _ = _load_card_fixture("boot_game_0003_FRANCHISE_LANDING", strip_cards=True)
+    d_boot_conf = _Driver([fr_boot_stripped, fr_boot_stripped])
+    p_boot_conf = navigate.Pilot(cat, tmp_path / "boot_confirm", driver=d_boot_conf,
+                                 sleep=lambda s: None, clock=lambda: 0.0)
+    p_boot_conf.look()
+    assert p_boot_conf.confirm_on("MAIN_MENU", "FRANCHISE") is True
+    assert d_boot_conf.keys == ["space"]

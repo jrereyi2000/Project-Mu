@@ -774,6 +774,11 @@ _LANDING_TWO_CARD_NAMES = ("CREATE / LOAD", "SEARCH")
 _LANDING_OCR_SLOT_RANGES = ((-0.02, 0.68), (0.69, 1.38), (1.39, 2.08))
 _LANDING_ANCHOR_MIN_RATIO = 7.0
 _LANDING_ANCHOR_MAX_RATIO = 12.0
+_LANDING_CARD_MIN_NON_BLUE = 0.30
+_LANDING_CARD_MIN_STD = 18.0
+_LANDING_UNIFORM_MAX_STD = 5.0
+_LANDING_TURF_GREEN_MIN = 0.15
+_LANDING_TURF_NON_GREEN_MAX = 0.10
 
 
 def readable_image(frame):
@@ -831,8 +836,8 @@ def _landing_ocr_slot_labels(frame, fx, fy, fw, fh):
     return out
 
 
-def _landing_slot_card_stats(opened, fx, fy, fw, fh):
-    """Sample `(non_blue_share, lum_std)` over each card body above the bottom bar."""
+def _landing_slot_metrics(opened, fx, fy, fw, fh):
+    """Sample `(non_blue_share, lum_std, green_share)` over each card body above the bottom bar."""
     rgb = opened.convert("RGB")
     width, height = rgb.size
     px = rgb.load()
@@ -842,13 +847,14 @@ def _landing_slot_card_stats(opened, fx, fy, fw, fh):
     if y1 <= y0:
         return None
     step = max(1, int(0.015 * fw))
-    stats = []
+    metrics = []
     for _, m0, m1 in _LANDING_CARD_SLOTS:
         x0 = max(0, int(fx + m0 * fw))
         x1 = min(width, int(fx + m1 * fw))
         if x1 <= x0:
             return None
         non_blue = 0
+        green = 0
         lums = []
         tot = 0
         for row in range(y0, y1, step):
@@ -857,61 +863,88 @@ def _landing_slot_card_stats(opened, fx, fy, fw, fh):
                 lums.append((r + g + b) / 3.0)
                 if not (b > g + 25 and b > r + 45):
                     non_blue += 1
+                if g > r + 15 and g > b + 15:
+                    green += 1
                 tot += 1
         mean = sum(lums) / tot
         std = (sum((v - mean) ** 2 for v in lums) / tot) ** 0.5
-        stats.append((non_blue / tot, std))
-    return stats
+        metrics.append((non_blue / tot, std, green / tot))
+    return metrics
 
 
-def _resolve_landing_card(slot_idx, frame, opened, fx, fy, fw, fh):
-    """Resolve lit slot `slot_idx` to its card name across 3-card and 2-card layouts, or None."""
+def _landing_slot_card_stats(opened, fx, fy, fw, fh):
+    """Sample `(non_blue_share, lum_std)` over each card body above the bottom bar."""
+    metrics = _landing_slot_metrics(opened, fx, fy, fw, fh)
+    if metrics is None:
+        return None
+    return [(nb, std) for nb, std, _ in metrics]
+
+
+def _resolve_landing_card_with_source(slot_idx, frame, opened, fx, fy, fw, fh):
+    """Resolve lit slot `slot_idx` to `(card_name, source)`, or `(None, None)`.
+
+    `source` is `'ocr'`, `'body_3card'`, or `'body_2card'` so callers can require a second-look
+    agreement before acting on a body-path 2-card `(T, T, F)` read.
+    """
     ocr_slots = _landing_ocr_slot_labels(frame, fx, fy, fw, fh)
     if ocr_slots is None:
-        return None
+        return None, None
     if ocr_slots:
         three_ok = all(lbl == _LANDING_CARD_SLOTS[s][0] for s, lbl in ocr_slots.items())
         two_ok = all(s < 2 and lbl == _LANDING_TWO_CARD_NAMES[s] for s, lbl in ocr_slots.items())
         if three_ok and not two_ok:
-            return _LANDING_CARD_SLOTS[slot_idx][0]
+            return _LANDING_CARD_SLOTS[slot_idx][0], "ocr"
         if two_ok and not three_ok:
-            return _LANDING_TWO_CARD_NAMES[slot_idx] if slot_idx < 2 else None
-        return None
-    stats = _landing_slot_card_stats(opened, fx, fy, fw, fh)
-    if stats is None:
-        return None
-    if max(std for _, std in stats) < 5.0:
-        # Uniform synthetic canvas without card artwork defaults to the 3-card layout.
-        return _LANDING_CARD_SLOTS[slot_idx][0]
-    present = [nb >= 0.30 or std >= 18.0 for nb, std in stats]
+            return (_LANDING_TWO_CARD_NAMES[slot_idx], "ocr") if slot_idx < 2 else (None, None)
+        return None, None
+    metrics = _landing_slot_metrics(opened, fx, fy, fw, fh)
+    if metrics is None:
+        return None, None
+    if max(std for _, std, _ in metrics) < _LANDING_UNIFORM_MAX_STD:
+        # Uniform or mid-fade canvas without card artwork fails safe to None.
+        return None, None
+    present = [
+        nb >= _LANDING_CARD_MIN_NON_BLUE or std >= _LANDING_CARD_MIN_STD
+        for nb, std, _ in metrics
+    ]
     if present == [True, True, True]:
-        return _LANDING_CARD_SLOTS[slot_idx][0]
+        return _LANDING_CARD_SLOTS[slot_idx][0], "body_3card"
     if present == [True, True, False]:
-        return _LANDING_TWO_CARD_NAMES[slot_idx] if slot_idx < 2 else None
-    return None
+        # Staged 3-card draw before SEARCH appears has green turf CREATE / LOAD art in slot 2.
+        if (metrics[1][2] >= _LANDING_TURF_GREEN_MIN
+                and metrics[0][2] < _LANDING_TURF_NON_GREEN_MAX):
+            return None, None
+        return (_LANDING_TWO_CARD_NAMES[slot_idx], "body_2card") if slot_idx < 2 else (None, None)
+    return None, None
 
 
-def landing_card_highlight(frame, bright=180):
-    """Read which Franchise landing card (`CONTINUE`, `CREATE / LOAD`, `SEARCH`) is selected
-    by its white bottom bar when Windows OCR dropped the card labels.
+def _resolve_landing_card(slot_idx, frame, opened, fx, fy, fw, fh):
+    """Resolve lit slot `slot_idx` to its card name across 3-card and 2-card layouts, or None."""
+    card, _ = _resolve_landing_card_with_source(slot_idx, frame, opened, fx, fy, fw, fh)
+    return card
+
+
+def landing_card_read(frame, bright=180):
+    """Read `(card_name, source)` for the lit Franchise landing card (`None, None` if unsettled).
 
     Anchors on the `FRANCHISE` headline box (rejecting condensed/skewed anchors outside
     `7.0 <= fw / fh <= 12.0` so resolution and DPI scale drop out without shifting slots).
     Resolves the lit slot against both the 3-card (`CONTINUE`, `CREATE / LOAD`, `SEARCH`) and
     2-card (`GAME IN PROGRESS`: `CREATE / LOAD`, `SEARCH`, empty) layouts using OCR card words
-    or card-body presence; returns None whenever ambiguous or unsettled.
+    (`source='ocr'`) or card-body presence (`source='body_3card'|'body_2card'`); returns
+    `(None, None)` whenever ambiguous, uniform, or unsettled.
     """
     if frame is None or not frame.png or not Path(frame.png).exists():
-        return None
+        return None, None
     fbox = frame.find("FRANCHISE")
     if fbox is None:
-        return None
+        return None, None
     try:
         fx, fy, fw, fh = (float(v) for v in fbox[:4])
     except (TypeError, ValueError):
-        return None
+        return None, None
     if fw <= 0 or fh <= 0 or not (_LANDING_ANCHOR_MIN_RATIO <= (fw / fh) <= _LANDING_ANCHOR_MAX_RATIO):
-        return None
+        return None, None
     try:
         from PIL import Image
         with Image.open(frame.png) as opened:
@@ -922,7 +955,7 @@ def landing_card_highlight(frame, bright=180):
             y_lo = max(0, int(fbot + 0.45 * fw))
             y_hi = min(height, int(fbot + 0.62 * fw))
             if y_hi <= y_lo:
-                return None
+                return None, None
             min_thick = max(10, int(0.07 * fw))
             max_thick = max(min_thick + 4, int(0.15 * fw))
             lit_slots = []
@@ -948,10 +981,17 @@ def landing_card_highlight(frame, bright=180):
                 if len(thick) == 1:
                     lit_slots.append(idx)
             if len(lit_slots) != 1:
-                return None
-            return _resolve_landing_card(lit_slots[0], frame, opened, fx, fy, fw, fh)
+                return None, None
+            return _resolve_landing_card_with_source(lit_slots[0], frame, opened, fx, fy, fw, fh)
     except Exception:                        # noqa: BLE001 - dummy/unreadable image
-        return None
+        return None, None
+
+
+def landing_card_highlight(frame, bright=180):
+    """Read which Franchise landing card (`CONTINUE`, `CREATE / LOAD`, `SEARCH`) is selected
+    by its white bottom bar when Windows OCR dropped the card labels."""
+    card, _ = landing_card_read(frame, bright=bright)
+    return card
 
 
 def rail_band(frame, rail, tol=6):

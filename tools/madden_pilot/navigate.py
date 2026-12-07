@@ -28,7 +28,8 @@ from pathlib import Path
 
 from tools.madden_pilot.screens import (UNKNOWN, Frame, border_highlight, classify,
                                         dialog_button_highlight, label_match,
-                                        landing_card_highlight, nearest_screens, norm,
+                                        landing_card_highlight, landing_card_read,
+                                        nearest_screens, norm,
                                         rail_band, readable_image, unknown_signature)
 from tools.madden_pilot import sim, win
 
@@ -688,6 +689,8 @@ class Pilot:
         self.recovery_ok = False
         self._recovering = 0
         self.unknown_run = 0
+        self._landing_2card_seen = None
+        self._landing_2card_confirmed = None
         self.cursor = None                 # hint only: never authorizes a press (F7)
         self.process_identity = process_identity
         if loaded_state_path is _UNSET:
@@ -1836,7 +1839,17 @@ class Pilot:
             if not readable_image(self.frame):
                 self.stop(f"screenshot on {screen} is unreadable; cannot verify FRANCHISE "
                           f"cards before confirming {label!r}", Stuck)
-            card = landing_card_highlight(self.frame)
+            card, card_src = landing_card_read(self.frame)
+            confirmed = getattr(self, "_landing_2card_confirmed", None)
+            self._landing_2card_confirmed = None
+            if card is not None and card_src == "body_2card" and confirmed != (id(self.frame), card):
+                # Body-path 2-card (T T F) needs a second look to agree before pressing Space.
+                self.idle(1.0)
+                _, screen2 = self.look(fresh=True)
+                if screen2 != screen:
+                    self.stop(f"re-reading {screen} landed on {screen2}; not confirming "
+                              f"{label!r}", Stuck)
+                card, card_src = landing_card_read(self.frame)
             if card is not None:
                 if card != "CREATE / LOAD":
                     self.stop(f"MAIN_MENU already shows the Franchise cards with {card!r} "
@@ -1993,6 +2006,8 @@ class Pilot:
                 self.stop(refused, Forbidden, safety=True)
             end = self.clock() + timeout
             with self.recovering():
+                self._landing_2card_seen = None
+                self._landing_2card_confirmed = None
                 frame, screen = self.look()
                 if landing_guard is not None:
                     landing_guard(frame, screen)
@@ -2000,6 +2015,7 @@ class Pilot:
                 seen_screens, revisits = set(), {}
                 while screen != target:
                     if self.recover_back:
+                        self._landing_2card_seen = None
                         self.take_back(wait=poll)
                         frame, screen = self.look()
                         if landing_guard is not None:
@@ -2008,6 +2024,7 @@ class Pilot:
                     if self.clock() >= end:
                         self.stop(f"goto {target} timed out on {screen}", Stuck)
                     if screen == UNKNOWN:
+                        self._landing_2card_seen = None
                         video = self.spec(self.last_known)
                         if video.get("wait_or_back"):
                             # A video's frames are UNKNOWN every look; a screen whose OCR merely
@@ -2050,7 +2067,21 @@ class Pilot:
                         if not readable_image(self.frame):
                             self.stop(f"screenshot on {screen} is unreadable; cannot verify "
                                       f"FRANCHISE cards toward {target}", Stuck)
-                        card = landing_card_highlight(self.frame)
+                        card, card_src = landing_card_read(self.frame)
+                        if card_src == "body_2card":
+                            if self._landing_2card_seen != card:
+                                # Body-path 2-card (T T F) needs a second look to agree before
+                                # acting, guarding against a staged 3-card draw before slot 3 draws.
+                                self._landing_2card_seen = card
+                                self.idle(poll)
+                                frame, screen = self.look(fresh=True)
+                                if landing_guard is not None:
+                                    landing_guard(frame, screen)
+                                continue
+                            self._landing_2card_seen = None
+                            self._landing_2card_confirmed = (id(self.frame), card)
+                        else:
+                            self._landing_2card_seen = None
                         if card in ("CONTINUE", "SEARCH"):
                             # OCR dropped the card words on FRANCHISE_LANDING; step onto
                             # CREATE / LOAD horizontally rather than letting confirm FRANCHISE
@@ -2071,10 +2102,12 @@ class Pilot:
                             # re-look (bounded by `same > stuck_limit` and `timeout`) instead of
                             # stopping Stuck on the first look.
                             self.idle(poll)
-                            frame, screen = self.look()
+                            frame, screen = self.look(fresh=True)
                             if landing_guard is not None:
                                 landing_guard(frame, screen)
                             continue
+                    else:
+                        self._landing_2card_seen = None
                     if self.spec(screen).get("wait_or_back"):
                         backs += 1
                     self._run_steps(screen, steps)
