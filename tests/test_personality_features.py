@@ -642,20 +642,20 @@ def test_contract_default_configs_validate_and_reject_enabled_placeholder():
 
 
 def test_set_mode_legacy_placeholder_with_config_none_and_explicit_refusal():
-    """F4: stored {'enabled': True} at same version falls back to DEFAULT_CONFIGS on config=None, while explicit refuses."""
+    """Q1/F4: set shadow upgrades stored {'enabled': True} -> DEFAULT_CONFIGS and resets shadow_since; set active refuses placeholder."""
     for feature in ('contracts_ambition', 'contracts_relationships'):
         cur = FakeCursor()
         cur.modes[(LEAGUE, feature)] = {
             'mode': 'shadow', 'version': 'v1', 'config': {'enabled': True},
             'review_ref': 'r', 'ss': 2026, 'st': 10, 'set_by': 'legacy',
         }
-        # Re-asserting shadow at same version with config=None converts placeholder -> DEFAULT_CONFIGS and keeps shadow_since
+        # Re-asserting shadow at same version with config=None converts placeholder -> DEFAULT_CONFIGS and restarts shadow_since
         rec = pf.set_mode(cur, LEAGUE, feature, 'shadow', version='v1', config=None,
                           review_ref='r', now={'season': 2026, 'tick': 15})
         assert rec['config'] == pf.DEFAULT_CONFIGS[feature]
-        assert rec['shadow_since'] == {'season': 2026, 'tick': 10}
+        assert rec['shadow_since'] == {'season': 2026, 'tick': 15}
 
-        # Promoting legacy row directly to active with clearance (config=None) also converts placeholder -> default/clearance
+        # Promoting legacy row directly to active (config=None) refuses stored placeholder AND placeholder clearance (Q1)
         cur.modes[(LEAGUE, feature)] = {
             'mode': 'shadow', 'version': 'v1', 'config': {'enabled': True},
             'review_ref': 'r', 'ss': 2026, 'st': 10, 'set_by': 'legacy',
@@ -666,10 +666,9 @@ def test_set_mode_legacy_placeholder_with_config_none_and_explicit_refusal():
             'fs': 2026, 'ft': 1, 'ts': 2027, 'tt': 1, 'report_path': '/tmp/r.md',
             'report_sha256': 'a' * 64, 'config': {'enabled': True}, 'cleared_by': 'jr',
         }
-        act_rec = pf.set_mode(cur, LEAGUE, feature, 'active', version='v1', config=None,
-                              review_ref='r', now={'season': 2027, 'tick': 5})
-        assert act_rec['config'] == pf.DEFAULT_CONFIGS[feature]
-        assert act_rec['shadow_since'] == {'season': 2026, 'tick': 10}
+        with pytest.raises(pf.FeatureRefused, match='legacy'):
+            pf.set_mode(cur, LEAGUE, feature, 'active', version='v1', config=None,
+                        review_ref='r', now={'season': 2027, 'tick': 5})
 
         # Explicit {'enabled': True} is still refused, while off with config=None keeps the stored config
         cur.modes[(LEAGUE, feature)] = {
@@ -695,7 +694,7 @@ def test_four_new_default_configs_validate_and_reject_placeholders(feature):
     rec = pf.set_mode(cur, LEAGUE, feature, 'shadow', version='v1', config=None, review_ref='r', now=NOW)
     assert rec['config'] == pf.DEFAULT_CONFIGS[feature]
 
-    # Legacy {'enabled': True} stored on disk converts to DEFAULT_CONFIGS on config=None while preserving shadow_since
+    # Legacy {'enabled': True} stored on disk upgrades to DEFAULT_CONFIGS on set shadow, resetting shadow_since for D3
     cur.modes[(LEAGUE, feature)] = {
         'mode': 'shadow', 'version': 'v1', 'config': {'enabled': True},
         'review_ref': 'r', 'ss': 2026, 'st': 10, 'set_by': 'legacy',
@@ -703,9 +702,9 @@ def test_four_new_default_configs_validate_and_reject_placeholders(feature):
     rec2 = pf.set_mode(cur, LEAGUE, feature, 'shadow', version='v1', config=None,
                        review_ref='r', now={'season': 2026, 'tick': 15})
     assert rec2['config'] == pf.DEFAULT_CONFIGS[feature]
-    assert rec2['shadow_since'] == {'season': 2026, 'tick': 10}
+    assert rec2['shadow_since'] == {'season': 2026, 'tick': 15}
 
-    # Promoting to active via clearance converts legacy placeholder too
+    # set active (config=None) refuses stored or cleared legacy {'enabled': True} placeholder (M1 / Q1)
     cur.modes[(LEAGUE, feature)] = {
         'mode': 'shadow', 'version': 'v1', 'config': {'enabled': True},
         'review_ref': 'r', 'ss': 2026, 'st': 10, 'set_by': 'legacy',
@@ -716,6 +715,19 @@ def test_four_new_default_configs_validate_and_reject_placeholders(feature):
         'fs': 2026, 'ft': 1, 'ts': 2027, 'tt': 1, 'report_path': '/tmp/r.md',
         'report_sha256': 'a' * 64, 'config': {'enabled': True}, 'cleared_by': 'jr',
     }
+    with pytest.raises(pf.FeatureRefused, match='legacy'):
+        pf.set_mode(cur, LEAGUE, feature, 'active', version='v1', config=None,
+                    review_ref='r', now={'season': 2027, 'tick': 5})
+    with pytest.raises(pf.FeatureRefused, match='legacy'):
+        pf.export_clearance(cur, LEAGUE, feature, source_label='x', now={'season': 2027, 'tick': 5},
+                            report_path=__file__)
+
+    # After a full shadow season on the numeric config (or a non-placeholder clearance), active succeeds
+    pf.set_mode(cur, LEAGUE, feature, 'shadow', version='v1', config=None,
+                review_ref='r', now={'season': 2026, 'tick': 15})
+    with pytest.raises(pf.FeatureRefused, match='D3'):
+        pf.set_mode(cur, LEAGUE, feature, 'active', version='v1', config=None,
+                    review_ref='r', now={'season': 2026, 'tick': 25})
     act = pf.set_mode(cur, LEAGUE, feature, 'active', version='v1', config=None,
                       review_ref='r', now={'season': 2027, 'tick': 5})
     assert act['config'] == pf.DEFAULT_CONFIGS[feature]
@@ -745,12 +757,22 @@ def test_specific_policy_guards_for_dev_trade_and_retirement():
         pf.set_mode(cur, LEAGUE, 'trade_requests', 'active', version=tr.OFFLINE_POLICY_VERSION,
                     config=None, review_ref='r', now=NOW, force_reason='test')
 
-    # retirement: active refuses review_only=True synthetic-review-v1
+    # retirement: active refuses review_only=True synthetic-review-v1 and Q4 refuses mismatched nested version
     syn_ret = {'policy': rp.policy_to_dict(rp.synthetic_policy())}
     with pytest.raises(pf.FeatureRefused, match='review-only'):
         pf.set_mode(cur, LEAGUE, 'retirement', 'active', version='synthetic-review-v1',
                     config=syn_ret, review_ref='r', now=NOW, force_reason='test')
-    act_ret = pf.set_mode(cur, LEAGUE, 'retirement', 'active', version='p3-05-calibrated-v1',
+    assert 'version' not in pf.DEFAULT_CONFIGS['retirement']['policy']
+    assert 'version' not in pf.DEFAULT_CONFIGS['trade_requests']
+    with pytest.raises(pf.FeatureRefused, match='does not match switchboard version'):
+        pf.set_mode(cur, LEAGUE, 'retirement', 'shadow', version='sw-v1',
+                    config={'policy': rp.policy_to_dict(rp.calibrated_policy('other-v9'))},
+                    review_ref='r', now=NOW)
+    with pytest.raises(pf.FeatureRefused, match='does not match switchboard version'):
+        pf.set_mode(cur, LEAGUE, 'trade_requests', 'shadow', version='sw-v1',
+                    config=tr.policy_to_dict(tr.default_policy('other-v9')),
+                    review_ref='r', now=NOW)
+    act_ret = pf.set_mode(cur, LEAGUE, 'retirement', 'active', version='sw-v1',
                           config=None, review_ref='r', now=NOW, force_reason='test')
     assert act_ret['config']['policy']['review_only'] is False
 
@@ -777,8 +799,70 @@ def test_set_mode_legacy_placeholder_real_pg():
                 "shadow_since_tick = EXCLUDED.shadow_since_tick",
                 (lid, feature, pf._jsonb({'enabled': True})),
             )
+            # Q1/M1: active with config=None refuses stored legacy placeholder even after full season (and even with force_reason)
+            with pytest.raises(pf.FeatureRefused, match='legacy'):
+                pf.set_mode(cur, lid, feature, 'active', version='pg-v1', config=None,
+                            review_ref='r', now={'season': 2027, 'tick': 1}, force_reason='test')
+            # set shadow upgrades the placeholder and resets shadow_since to now (2027, 1)
             rec = pf.set_mode(cur, lid, feature, 'shadow', version='pg-v1', config=None,
                               review_ref='r', now={'season': 2027, 'tick': 1})
             assert rec['config'] == pf.DEFAULT_CONFIGS[feature]
-            assert rec['shadow_since'] == {'season': 2026, 'tick': 3}
+            assert rec['shadow_since'] == {'season': 2027, 'tick': 1}
+        conn.rollback()
+
+
+@pytest.mark.skipif(not os.environ.get('PERSONALITY_FEATURES_TEST_DSN'), reason='opt-in scratch database')
+def test_active_via_numeric_shadow_and_clearance_real_pg(tmp_path):
+    """L3/Q1 real-PG: full D2/D3 activation requires numeric shadow or non-placeholder clearance."""
+    import psycopg
+    dsn = os.environ['PERSONALITY_FEATURES_TEST_DSN']
+    assert pf.database_name(dsn) not in ('madden', 'madden_2036', 'postgres')
+    report_file = tmp_path / 'shadow_report.md'
+    report_file.write_text('# shadow ok\n', encoding='utf-8')
+    with psycopg.connect(dsn) as conn:
+        cur = conn.cursor()
+        if not pf.tables_ready(cur):
+            pytest.skip('switchboard tables not migrated in scratch DB')
+        row = cur.execute('SELECT madden_league_id FROM league_state WHERE id = 1').fetchone()
+        if not row or row[0] is None:
+            pytest.skip('scratch DB has no league_state.madden_league_id')
+        lid = int(row[0])
+        for f in pf.FEATURES[:pf.FEATURES.index('retirement')]:
+            cur.execute(
+                "INSERT INTO personality_feature_modes (league_id, feature, mode, version, config, review_ref, "
+                "shadow_since_season, shadow_since_tick, set_by) VALUES (%s, %s, 'active', 'pg-v1', %s, 'r', 2026, 1, 'test') "
+                "ON CONFLICT (league_id, feature) DO UPDATE SET mode = EXCLUDED.mode, version = EXCLUDED.version, "
+                "config = EXCLUDED.config, shadow_since_season = EXCLUDED.shadow_since_season, "
+                "shadow_since_tick = EXCLUDED.shadow_since_tick",
+                (lid, f, pf._jsonb(pf.DEFAULT_CONFIGS[f])),
+            )
+        # Stored legacy placeholder for retirement cannot go active directly (Q1)
+        cur.execute(
+            "INSERT INTO personality_feature_modes (league_id, feature, mode, version, config, review_ref, "
+            "shadow_since_season, shadow_since_tick, set_by) VALUES (%s, 'retirement', 'shadow', 'pg-ret-v1', %s, 'r', 2026, 1, 'test') "
+            "ON CONFLICT (league_id, feature) DO UPDATE SET mode = EXCLUDED.mode, version = EXCLUDED.version, "
+            "config = EXCLUDED.config, shadow_since_season = EXCLUDED.shadow_since_season, "
+            "shadow_since_tick = EXCLUDED.shadow_since_tick",
+            (lid, pf._jsonb({'enabled': True})),
+        )
+        with pytest.raises(pf.FeatureRefused, match='legacy'):
+            pf.set_mode(cur, lid, 'retirement', 'active', version='pg-ret-v1', config=None,
+                        review_ref='r', now={'season': 2027, 'tick': 1})
+        # Upgrading to numeric config in 2027 tick 1 requires waiting for 2028 tick >= 1 (D3)
+        pf.set_mode(cur, lid, 'retirement', 'shadow', version='pg-ret-v1', config=None,
+                    review_ref='r', now={'season': 2027, 'tick': 1})
+        with pytest.raises(pf.FeatureRefused, match='D3'):
+            pf.set_mode(cur, lid, 'retirement', 'active', version='pg-ret-v1', config=None,
+                        review_ref='r', now={'season': 2027, 'tick': 24})
+        # Valid non-placeholder clearance allows activation for a cleared version
+        pf.set_mode(cur, lid, 'retirement', 'shadow', version='pg-ret-v2', config=None,
+                    review_ref='r', now={'season': 2026, 'tick': 1})
+        doc = pf.export_clearance(cur, lid, 'retirement', source_label='CAREER-TUNE-PG',
+                                  now={'season': 2027, 'tick': 1}, report_path=str(report_file))
+        pf.import_clearance(cur, lid, doc, cleared_by='test')
+        pf.set_mode(cur, lid, 'retirement', 'off', version='pg-ret-v2', review_ref='r',
+                    now={'season': 2027, 'tick': 1})
+        act = pf.set_mode(cur, lid, 'retirement', 'active', version='pg-ret-v2', config=None,
+                          review_ref='r', now={'season': 2027, 'tick': 1})
+        assert act['to_mode'] == 'active' and act['config'] == pf.DEFAULT_CONFIGS['retirement']
         conn.rollback()

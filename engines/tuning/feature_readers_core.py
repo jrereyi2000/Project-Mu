@@ -351,6 +351,10 @@ def _relationship_policy(cur, ctx, mode, available):
     if row is None:
         return None, 'no personality_feature_modes row for relationships'
     config = _dict(_loads(row[0]))
+    from personality import features as pf
+    if pf.is_legacy_placeholder(config):
+        return None, ("the relationships config is a legacy {'enabled': True} placeholder "
+                      "(run python3 -m personality.features set relationships shadow to upgrade)")
     version = ctx.get('version') or row[1]
     policy = {'mode': 'enabled' if mode == 'active' else 'observe',
               'rule_version': version or 'relationships-observation'}

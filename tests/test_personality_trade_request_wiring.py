@@ -254,6 +254,14 @@ def test_trade_request_policy_loads_default_switchboard_config_and_rejects_offli
     assert pol.version == 'tr-prod-v1' and pol.version != tr.OFFLINE_POLICY_VERSION
     tr.validate_policy(pol, enabled=True)
 
+    # Q4: nested {'policy': ...} also binds to the switchboard row's version unless offline-illustration-v1
+    nested = tr.policy_to_dict(tr.default_policy('stale-v0'))
+    m['features']['trade_requests']['config'] = {'policy': nested}
+    pol_nested = ws.trade_request_policy(m, 'active')
+    assert pol_nested.version == 'tr-prod-v1'
+    m['features']['trade_requests']['config'] = {'policy': tr.policy_to_dict(tr.offline_illustration_policy())}
+    assert ws.trade_request_policy(m, 'active').version == tr.OFFLINE_POLICY_VERSION
+
     # Legacy placeholder falls back to None in active, offline illustration in shadow
     m['features']['trade_requests']['config'] = {'enabled': True}
     assert ws.trade_request_policy(m, 'active') is None
@@ -286,3 +294,57 @@ def test_trade_request_contexts_reads_relationships_switchboard_config(monkeypat
     assert len(ctxs) == 1
     assert seen['policy']['mode'] == 'observe'
     assert seen['policy']['trust'] == pf.DEFAULT_CONFIGS['relationships']['trust']
+
+    # L4: active trade_requests must NOT consume shadow relationships (consumers stay neutral until active)
+    seen.clear()
+    m_forced = modes(relationships='shadow', trade_requests='active')
+    m_forced['features']['relationships']['config'] = dict(pf.DEFAULT_CONFIGS['relationships'])
+    ctxs_forced = ws.trade_request_contexts(cur, {'universe_id': 'u', 'pgid_namespace': 'madden'}, 2026, 4,
+                                            ws.trade_request_clock('u', 2026, 4), m_forced, set())
+    assert len(ctxs_forced) == 1
+    assert 'policy' not in seen and ctxs_forced[0][0].incidents == ()
+
+    # L2: review_trade_requests flags shadow legacy placeholder fallback explicitly
+    m_leg = modes(trade_requests='shadow')
+    m_leg['features']['trade_requests']['config'] = {'enabled': True}
+    rep = ws.review_trade_requests(cur, {'universe_id': 'u'}, 2026, 4, 'shadow', m_leg, contexts=[], user_team_ids=set())
+    assert rep['placeholder_fallback'] is True and rep['policy_version'] == tr.OFFLINE_POLICY_VERSION
+
+
+@pytest.mark.skipif(not __import__('os').environ.get('PERSONALITY_FEATURES_TEST_DSN'),
+                    reason='opt-in scratch database')
+def test_trade_request_contexts_real_pg():
+    """L3/L4 real-PG: real relationship projection produces incidents > 0 in shadow, stays neutral if active while relationships is shadow."""
+    import os
+    import psycopg
+    from pipeline.league_office_personality import LiveFeatures
+
+    dsn = os.environ['PERSONALITY_FEATURES_TEST_DSN']
+    assert pf.database_name(dsn) not in ('madden', 'madden_2036', 'postgres')
+    with psycopg.connect(dsn) as conn:
+        cur = conn.cursor()
+        row = cur.execute('SELECT madden_league_id FROM league_state WHERE id = 1').fetchone()
+        if not row or row[0] is None:
+            pytest.skip('scratch DB has no league_state.madden_league_id')
+        lid = int(row[0])
+        u = LiveFeatures()._universe_or_fail(cur, lid)
+        m = pf.snapshot(cur, lid)
+        m['features']['relationships'] = {
+            'feature': 'relationships', 'mode': 'shadow', 'version': 'pg-rel-v1',
+            'config': dict(pf.DEFAULT_CONFIGS['relationships']),
+        }
+        m['features']['trade_requests'] = {
+            'feature': 'trade_requests', 'mode': 'shadow', 'version': 'pg-tr-v1',
+            'config': dict(pf.DEFAULT_CONFIGS['trade_requests']),
+        }
+        clock = ws.trade_request_clock(u['universe_id'], 2026, 8)
+        ctxs = ws.trade_request_contexts(cur, u, 2026, 8, clock, m, set())
+        assert len(ctxs) > 0
+        assert sum(1 for c, _ in ctxs if c.incidents) > 0
+
+        # L4: active trade_requests with shadow relationships must stay neutral (0 incidents)
+        m['features']['trade_requests']['mode'] = 'active'
+        ctxs_active = ws.trade_request_contexts(cur, u, 2026, 8, clock, m, set())
+        assert len(ctxs_active) == len(ctxs)
+        assert sum(1 for c, _ in ctxs_active if c.incidents) == 0
+        conn.rollback()

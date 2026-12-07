@@ -25,7 +25,8 @@ role together; attachment needs an enabled relationship view, an eligible tier, 
 (no reviewed career-preference mechanism). Friend counts and hometown are never read. With features off, a missing
 profile or an empty view, the decision equals the neutral one exactly.
 
-No coefficient here is calibrated or approved. `synthetic_policy()` is review-only; production validation refuses
+`synthetic_policy()` is review-only / uncalibrated; `calibrated_policy()` carries the P3-05
+keep-only calibrated curves (approved on the switchboard per league). Production validation refuses
 any review-only policy, so offline numbers can never reach a live decision by accident.
 """
 from __future__ import annotations
@@ -276,7 +277,7 @@ def policy_to_dict(policy):
 
 _GROUPS = {'QB': 'QB', 'HB': 'RB', 'FB': 'RB', 'WR': 'SKILL', 'TE': 'SKILL', 'LT': 'OL', 'LG': 'OL', 'C': 'OL',
            'RG': 'OL', 'RT': 'OL', 'LE': 'DL', 'RE': 'DL', 'DT': 'DL', 'LEDG': 'DL', 'REDG': 'DL',
-           'LEDGE': 'DL', 'REDGE': 'DL', 'LOLB': 'LB', 'MLB': 'LB', 'ROLB': 'LB', 'MIKE': 'LB',
+           'LOLB': 'LB', 'MLB': 'LB', 'ROLB': 'LB', 'MIKE': 'LB',
            'SAM': 'LB', 'WILL': 'LB', 'CB': 'DB', 'FS': 'DB', 'SS': 'DB', 'K': 'SPEC', 'P': 'SPEC', 'LS': 'SPEC'}
 CALIBRATED_POLICY_VERSION = 'p3-05-calibrated-v1'
 
@@ -302,22 +303,23 @@ def synthetic_policy():
 
 
 def calibrated_policy(version=CALIBRATED_POLICY_VERSION):
-    """P3-05 production RetirementPolicy calibrated against P3-03 drafted NFL retirement-age quantiles
-    (data/tuning/decision_targets.json: p25/median/p75/p90 by position; modifiers remain zeroed at runtime
-    unless features_enabled=True with stored modifier inputs)."""
+    """P3-05 production RetirementPolicy calibrated for keep-only filtering against P3-03 drafted NFL
+    retirement-age quantiles (data/tuning/decision_targets.json: passes Madden's retirees through at p >= 0.94
+    near/above P3-03 p75 while keeping only genuinely premature high-OVR retirees, staying within the <=10%
+    keep-only distortion cap; modifiers remain zeroed at runtime unless features_enabled=True with stored inputs)."""
     groups = dict(_GROUPS)
     groups['WR'] = 'WR'
     groups['TE'] = 'TE'
     curves = {
-        'QB': ((24, -3.5), (29, -1.2), (34, 0.8), (38, 2.2), (42, 3.4)),
-        'RB': ((23, -3.2), (27, -0.5), (30, 1.2), (32, 2.4), (35, 3.6)),
-        'WR': ((23, -3.2), (27, -0.6), (30, 1.0), (33, 2.3), (36, 3.5)),
-        'TE': ((23, -3.4), (29, -0.3), (31, 0.9), (34, 2.3), (37, 3.5)),
-        'OL': ((23, -3.5), (29, -0.3), (32, 1.1), (34, 2.2), (37, 3.4)),
-        'DL': ((23, -3.4), (29, -0.3), (31, 0.9), (34, 2.2), (37, 3.4)),
-        'LB': ((23, -3.3), (28, -0.5), (30, 0.9), (32, 2.1), (35, 3.4)),
-        'DB': ((23, -3.3), (28, -0.5), (30, 0.9), (33, 2.2), (36, 3.4)),
-        'SPEC': ((24, -3.8), (31, -0.8), (37, 1.1), (39, 2.2), (43, 3.4)),
+        'QB': ((24, -1.6), (29, 0.4), (34, 2.8), (38, 4.6), (42, 5.4)),
+        'RB': ((23, -1.0), (27, 1.3), (30, 3.2), (33, 4.8), (37, 5.6)),
+        'WR': ((23, -1.1), (27, 1.1), (30, 3.0), (33, 4.6), (37, 5.4)),
+        'TE': ((23, -1.4), (29, 1.3), (32, 3.1), (35, 4.6), (39, 5.4)),
+        'OL': ((23, -1.4), (29, 1.2), (32, 3.0), (35, 4.6), (39, 5.4)),
+        'DL': ((23, -1.4), (29, 1.2), (32, 3.0), (35, 4.6), (39, 5.4)),
+        'LB': ((23, -1.2), (28, 1.1), (31, 2.9), (34, 4.6), (38, 5.4)),
+        'DB': ((23, -1.2), (28, 1.0), (31, 2.8), (34, 4.5), (38, 5.4)),
+        'SPEC': ((24, -1.8), (30, 0.2), (37, 2.6), (40, 4.0), (44, 4.8)),
     }
     return validate_policy(RetirementPolicy(
         version=version, review_only=False, seed_version=1, min_review_age=24,

@@ -160,7 +160,9 @@ def _relationship_default_config():
 
 def _retirement_default_config():
     from engines import retirement_policy as rp
-    return {'policy': rp.policy_to_dict(rp.calibrated_policy())}
+    policy = rp.policy_to_dict(rp.calibrated_policy())
+    policy.pop('version', None)
+    return {'policy': policy}
 
 
 DEFAULT_CONFIGS = {
@@ -208,6 +210,11 @@ CONTRACT_META_KEYS = ('mode', 'ambition_enabled', 'relationship_enabled', 'repor
 def is_legacy_placeholder(cfg):
     """True when `cfg` is the pre-M-3795 `{'enabled': True}` switchboard placeholder."""
     return cfg == {'enabled': True}
+
+
+def _has_real_default(feature):
+    default_cfg = DEFAULT_CONFIGS.get(feature) or {}
+    return bool(default_cfg) and not is_legacy_placeholder(default_cfg)
 
 
 def _validate_feature_config(feature, cfg, version, mode='shadow'):
@@ -264,6 +271,10 @@ def _validate_feature_config(feature, cfg, version, mode='shadow'):
             policy_dict = {k: v for k, v in cfg.items() if k in allowed}
         if 'version' not in policy_dict:
             policy_dict['version'] = version
+        elif policy_dict['version'] != version:
+            raise FeatureRefused(
+                f'{feature} config invalid: policy version {policy_dict["version"]!r} '
+                f'does not match switchboard version {version!r}')
         try:
             pol = tr.policy_from_dict(policy_dict)
             tr.validate_policy(pol, enabled=(mode == 'active'))
@@ -286,6 +297,12 @@ def _validate_feature_config(feature, cfg, version, mode='shadow'):
             if unknown:
                 raise FeatureRefused(f'{feature} config has unknown fields: {unknown}')
             policy_dict = {k: v for k, v in cfg.items() if k in allowed}
+        if 'version' not in policy_dict:
+            policy_dict['version'] = version
+        elif policy_dict['version'] != version:
+            raise FeatureRefused(
+                f'{feature} config invalid: policy version {policy_dict["version"]!r} '
+                f'does not match switchboard version {version!r}')
         try:
             pol = rp.policy_from_dict(policy_dict)
             rp.validate_policy(pol, production=(mode == 'active'))
@@ -595,8 +612,18 @@ def _refusal(cur, league, rows, feature, target, version, now, force_reason):
     row = rows.get(feature) or {}
     if (row.get('mode') in ('shadow', 'active') and row.get('version') == version
             and full_shadow_season(row.get('shadow_since'), now)):
+        if _has_real_default(feature) and is_legacy_placeholder(row.get('config')):
+            cl = _clearance(cur, league, feature, version)
+            if cl is not None and not is_legacy_placeholder(cl.get('config')):
+                return None
+            return (f'D3: {feature} {version} shadow ran a legacy {{"enabled": True}} placeholder; '
+                    f're-shadow with a real config for one full simulated season before activating')
         return None
-    if _clearance(cur, league, feature, version) is not None:
+    cl = _clearance(cur, league, feature, version)
+    if cl is not None:
+        if _has_real_default(feature) and is_legacy_placeholder(cl.get('config')):
+            return (f'D3: {feature} {version} clearance holds a legacy {{"enabled": True}} placeholder; '
+                    f're-shadow with a real config before activating')
         return None
     since = row.get('shadow_since') if row.get('version') == version else None
     where = (f'shadow since {since["season"]} tick {since["tick"]}' if since else f'no shadow of version {version}')
@@ -632,8 +659,9 @@ def set_mode(cur, league_id, feature, mode, *, version, config=None, review_ref=
              set_by=None):
     """Change one feature's mode under D2/D3 (module docstring). Returns the change receipt. config None keeps the
     current config (or, going active on a clearance, the clearance's config), replacing a stored legacy
-    `{'enabled': True}` placeholder with `DEFAULT_CONFIGS[feature]` when going to `shadow` or `active`
-    (`off` preserves it). set_by is resolved by _actor."""
+    `{'enabled': True}` placeholder with `DEFAULT_CONFIGS[feature]` when going to `shadow` (resetting
+    `shadow_since` so D3 requires a full simulated season on the numeric config), while `active` refuses a
+    stored or cleared legacy placeholder (`off` preserves it). set_by is resolved by _actor."""
     _feature(feature), _mode(mode)
     _text(version, 'version')
     set_by = _actor(set_by, 'set_by', mode=mode)
@@ -647,17 +675,29 @@ def set_mode(cur, league_id, feature, mode, *, version, config=None, review_ref=
     if why:
         raise FeatureRefused(why)
     current = rows.get(feature) or _off(feature)
+    upgraded_placeholder = False
     if config is None:
         cfg = deepcopy(current['config']) if current['version'] == version else {}
         default_cfg = DEFAULT_CONFIGS.get(feature) or {}
-        if (mode in ('shadow', 'active') and is_legacy_placeholder(cfg)
-                and not is_legacy_placeholder(default_cfg)):
-            cfg = {}
+        if _has_real_default(feature) and is_legacy_placeholder(cfg):
+            if mode == 'active':
+                cl = _clearance(cur, league, feature, version)
+                if cl is not None and not is_legacy_placeholder(cl.get('config')):
+                    cfg = deepcopy(cl['config'])
+                else:
+                    raise FeatureRefused(
+                        f'D3: {feature} {version} shadow ran a legacy {{"enabled": True}} placeholder; '
+                        f're-shadow with a real config before activating')
+            elif mode == 'shadow':
+                cfg = {}
+                upgraded_placeholder = True
         if mode == 'active' and not cfg:
             cl = _clearance(cur, league, feature, version)
             cfg = deepcopy(cl['config']) if cl else {}
-            if is_legacy_placeholder(cfg) and not is_legacy_placeholder(default_cfg):
-                cfg = {}
+            if _has_real_default(feature) and is_legacy_placeholder(cfg):
+                raise FeatureRefused(
+                    f'D3: {feature} {version} clearance holds a legacy {{"enabled": True}} placeholder; '
+                    f're-shadow with a real config before activating')
         if mode in ('shadow', 'active') and not cfg:
             cfg = deepcopy(default_cfg)
     else:
@@ -667,8 +707,8 @@ def set_mode(cur, league_id, feature, mode, *, version, config=None, review_ref=
     if mode in ('shadow', 'active'):
         _validate_feature_config(feature, cfg, version, mode=mode)
     since = current['shadow_since'] if current['version'] == version else None
-    if mode == 'shadow' and not (current['mode'] == 'shadow' and since is not None):
-        since = dict(now)                         # a new shadow (or a new version) starts its season now
+    if mode == 'shadow' and (upgraded_placeholder or not (current['mode'] == 'shadow' and since is not None)):
+        since = dict(now)                         # a new shadow, new version, or placeholder upgrade starts now
     if mode == 'off':
         since = None
     cur.execute('/* q:upsert */ INSERT INTO personality_feature_modes (league_id, feature, mode, version, config, '
@@ -740,6 +780,10 @@ def export_clearance(cur, league_id, feature, *, source_label, now, report_path=
     row = _read_rows(cur, league).get(feature)
     if row is None or row['mode'] not in ('shadow', 'active'):
         raise FeatureRefused(f'{feature} is not in shadow on this franchise: nothing to clear')
+    if _has_real_default(feature) and is_legacy_placeholder(row.get('config')):
+        raise FeatureRefused(
+            f'D3: {feature} {row["version"]} shadow holds a legacy {{"enabled": True}} placeholder; '
+            f're-shadow with a real config before exporting a clearance')
     if not full_shadow_season(row['shadow_since'], now):
         since = row['shadow_since']
         raise FeatureRefused(f'D3: {feature} {row["version"]} has not had a full simulated season in shadow '

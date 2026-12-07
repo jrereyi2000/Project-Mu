@@ -415,10 +415,81 @@ def test_live_features_development_and_retirement_defaults(monkeypatch):
         'fetchone': lambda self: (10,),
     })()
     player = {'pgid': 857, 'age': 35, 'position': 'TE', 'overall': 78}
-    # Legacy shadow config falls back to calibrated_policy (not synthetic-review-v1)
+    # Legacy shadow config falls back to calibrated_policy (not synthetic-review-v1) with explicit note (L2)
     res_shadow = lf.retirement(cur, LEAGUE, {'config': {'enabled': True}}, 'shadow', player=player, season=2026, seed='s')
     assert res_shadow['decision']['policy_version'] == rp.CALIBRATED_POLICY_VERSION
+    assert res_shadow['placeholder_fallback'] is True
+    assert 'legacy placeholder fallback' in res_shadow['reason']
+    # Q4: switchboard version propagates to nested, flat, and fallback retirement policies
+    res_ver = lf.retirement(cur, LEAGUE, {'version': 'sb-ret-v2', 'config': pf.DEFAULT_CONFIGS['retirement']},
+                            'active', player=player, season=2026, seed='s')
+    assert res_ver['decision']['policy_version'] == 'sb-ret-v2'
+    res_shadow_ver = lf.retirement(cur, LEAGUE, {'version': 'sb-ret-v2', 'config': {'enabled': True}},
+                                   'shadow', player=player, season=2026, seed='s')
+    assert res_shadow_ver['decision']['policy_version'] == 'sb-ret-v2'
     # Active config from DEFAULT_CONFIGS runs production validation cleanly
     res_active = lf.retirement(cur, LEAGUE, {'config': pf.DEFAULT_CONFIGS['retirement']}, 'active',
                                player=player, season=2026, seed='s')
     assert res_active['decision']['policy_version'] == rp.CALIBRATED_POLICY_VERSION
+    # NIT 4: development_config enforces P5_MAX_ANNUAL_OVR_DIFFERENCE (1.5) even on raw/pre-existing rows
+    over_cfg = dict(pf.DEFAULT_CONFIGS['development_learning'], max_annual_ovr_difference=2.0)
+    with pytest.raises(lo.StageError, match='P5 bound'):
+        lf.development_config({'version': 'v1', 'config': over_cfg}, 'shadow')
+
+
+@pytest.mark.skipif(not __import__('os').environ.get('PERSONALITY_FEATURES_TEST_DSN'),
+                    reason='opt-in scratch database')
+def test_live_features_retirement_real_pg():
+    """L3: LiveFeatures.retirement evaluates real receipts against real PG players + persona store."""
+    import os
+    import re
+    import psycopg
+    from engines import retirement_policy as rp
+
+    dsn = os.environ['PERSONALITY_FEATURES_TEST_DSN']
+    assert pf.database_name(dsn) not in ('madden', 'madden_2036', 'postgres')
+    with psycopg.connect(dsn) as conn:
+        cur = conn.cursor()
+        row = cur.execute('SELECT madden_league_id FROM league_state WHERE id = 1').fetchone()
+        if not row or row[0] is None:
+            pytest.skip('scratch DB has no league_state.madden_league_id')
+        lid = int(row[0])
+        run_rows = cur.execute(
+            "SELECT summary->'personality' FROM league_office_runs "
+            "WHERE season = 2026 AND status = 'WRITTEN' AND summary->'personality' IS NOT NULL "
+            "ORDER BY id DESC"
+        ).fetchall()
+        ret = []
+        for (pers,) in run_rows:
+            recs = pers.get('receipts') if isinstance(pers, dict) else pers
+            ret = [r for r in (recs or []) if isinstance(r, dict) and r.get('feature') == 'retirement']
+            if ret:
+                break
+        if not ret:
+            pytest.skip('scratch DB has no WRITTEN 2026 retirement receipts')
+        lf = lop.LiveFeatures()
+        evaluated = 0
+        for rec in ret:
+            pgid = int(rec['what'].split(':')[1])
+            base_txt = rec['baseline'][1]
+            age = int(re.search(r'age\s+(\d+)', base_txt).group(1))
+            ovr = int(re.search(r'OVR\s+(\d+)', base_txt).group(1))
+            pos_row = cur.execute(
+                'SELECT ps.position FROM player_seasons ps JOIN players p ON p.id = ps.player_id '
+                'WHERE p.madden_pgid = %s AND ps.season = 2026',
+                (pgid,),
+            ).fetchone()
+            pos = pos_row[0] if pos_row else None
+            res = lf.retirement(
+                cur, lid, {'version': 'pg-ret-v1', 'config': pf.DEFAULT_CONFIGS['retirement']},
+                'active', player={'pgid': pgid, 'age': age, 'position': pos, 'overall': ovr},
+                season=2026, seed='pg-test',
+            )
+            if res is not None:
+                evaluated += 1
+                assert res['decision']['policy_version'] == 'pg-ret-v1'
+                assert res['decision']['intent'] in ('AVAILABLE', 'RETIRE_INTENT')
+                if evaluated >= 3:
+                    break
+        assert evaluated >= 1
+        conn.rollback()

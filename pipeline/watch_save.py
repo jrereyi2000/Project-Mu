@@ -1088,41 +1088,50 @@ def trade_request_clock(universe_id, season, tick):
 
 def trade_request_policy(modes, mode):
     """The request policy from the switchboard's trade_requests config (flat RequestPolicy fields or
-    {'policy': ...}), or the offline illustration policy in shadow when unconfigured; None when active
-    without a reviewed policy (the store refuses the offline one)."""
+    {'policy': ...}), tying RequestPolicy.version to the switchboard row's version unless the stored policy is
+    offline-illustration-v1; falls back to the offline illustration policy in shadow when unconfigured, and None
+    when active without a reviewed policy (the store refuses the offline one)."""
     from dataclasses import fields as dc_fields
     from engines import player_trade_requests as tr
     from personality import features as pf
     row = ((modes or {}).get("features") or {}).get("trade_requests") or {}
     raw_cfg = row.get("config") or {}
-    cfg = raw_cfg.get("policy")
+    row_version = row.get("version")
+    cfg = dict(raw_cfg["policy"]) if isinstance(raw_cfg.get("policy"), dict) else None
     if cfg is None and not pf.is_legacy_placeholder(raw_cfg):
         policy_keys = {f.name for f in dc_fields(tr.RequestPolicy)}
         if any(k in raw_cfg for k in policy_keys - {"version"}):
             cfg = {k: v for k, v in raw_cfg.items() if k in policy_keys}
-            if "version" not in cfg:
-                cfg["version"] = row.get("version") or tr.DEFAULT_POLICY_VERSION
     if cfg is not None:
+        if row_version and cfg.get("version") != tr.OFFLINE_POLICY_VERSION:
+            cfg["version"] = row_version
+        elif "version" not in cfg:
+            cfg["version"] = row_version or tr.DEFAULT_POLICY_VERSION
         return tr.policy_from_dict(cfg)
     return tr.offline_illustration_policy() if mode == "shadow" else None
 
 
-def trade_request_contexts(cur, universe, season, tick, clock, modes, user_team_ids):
+def trade_request_contexts(cur, universe, season, tick, clock, modes, user_team_ids, *, mode=None):
     """[(RequestContext, current team_id)] for every player persona on a team: the relationships plan's incidents
-    (only while its policy is in the switchboard's relationships config; otherwise none, so nobody qualifies) and
-    the core's trade_requests view. Players without a stored persona are skipped."""
+    (only while its policy is in the switchboard's relationships config, and never consuming shadow relationships
+    into an active trade_requests decision; otherwise none, so nobody qualifies) and the core's trade_requests
+    view. Players without a stored persona are skipped."""
     from engines import player_trade_requests as tr
     from personality import core, lifecycle as plc, store
     from personality import reactions as rx, relationships as rel, relationship_store as rs
     uid = universe["universe_id"]
-    rel_row = ((modes or {}).get("features") or {}).get("relationships") or {}
+    features = (modes or {}).get("features") or {}
+    tr_mode = mode or (features.get("trade_requests") or {}).get("mode") or "off"
+    rel_row = features.get("relationships") or {}
+    rel_mode = rel_row.get("mode") or "off"
     rel_cfg = rel_row.get("config") or {}
-    rel_policy = rel_cfg.get("policy")
-    if rel_policy is None and rel_row.get("mode") in ("shadow", "active") and any(
+    allow_rel = rel_mode == "active" or (rel_mode == "shadow" and tr_mode != "active")
+    rel_policy = rel_cfg.get("policy") if allow_rel else None
+    if allow_rel and rel_policy is None and any(
         rel_cfg.get(k) is not None for k in ("trust", "attachment", "reactions")
     ):
         rel_policy = {
-            "mode": "enabled" if rel_row.get("mode") == "active" else "observe",
+            "mode": "enabled" if rel_mode == "active" else "observe",
             "rule_version": rel_row.get("version") or "relationships-v1",
             **{k: rel_cfg[k] for k in ("trust", "attachment", "reactions") if rel_cfg.get(k) is not None},
         }
@@ -1187,12 +1196,14 @@ def review_trade_requests(cur, universe, season, tick, mode, modes, *, contexts=
     recorded and the others carry on."""
     from engines import player_trade_request_store as trs
     from engines import player_trade_requests as tr
+    from personality import features as pf
     clock = trade_request_clock(universe["universe_id"], season, tick)
     policy = trade_request_policy(modes, mode)
     if policy is None:
         return {"status": "skipped", "reason": "no_policy", "decisions": []}
     if contexts is None:
-        contexts = trade_request_contexts(cur, universe, season, tick, clock, modes, user_team_ids)
+        contexts = trade_request_contexts(cur, universe, season, tick, clock, modes, user_team_ids, mode=mode)
+    raw_cfg = (((modes or {}).get("features") or {}).get("trade_requests") or {}).get("config") or {}
     decisions, counts = [], {}
     for ctx, team_id in contexts:
         try:
@@ -1226,7 +1237,11 @@ def review_trade_requests(cur, universe, season, tick, mode, modes, *, contexts=
                    "error": f"{type(e).__name__}: {e}"}
         counts[row["outcome"]] = counts.get(row["outcome"], 0) + 1
         decisions.append(row)
-    return {"status": mode, "counts": counts, "decisions": decisions, "clock": tr.to_dict(clock)}
+    out = {"status": mode, "policy_version": policy.version, "counts": counts, "decisions": decisions,
+           "clock": tr.to_dict(clock)}
+    if pf.is_legacy_placeholder(raw_cfg):
+        out["placeholder_fallback"] = True
+    return out
 
 
 def step_trade_requests(snapshot_path, save_season, dsn=None, log_fn=log, connect=None, modes=None):

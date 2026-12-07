@@ -207,6 +207,8 @@ def test_calibrated_policy_is_production_smooth_and_supports_pc_positions():
     cal = rp.calibrated_policy()
     assert cal.review_only is False
     rp.validate_policy(cal, production=True)
+    assert 'LEDG' in cal.position_groups and 'REDG' in cal.position_groups
+    assert 'LEDGE' not in cal.position_groups and 'REDGE' not in cal.position_groups
     assert rp.evaluate_annual(ctx(position='MIKE', age=30), cal, production=True).intent in ('AVAILABLE', 'RETIRE_INTENT')
     assert rp.evaluate_annual(ctx(position='REDG', age=31), cal, production=True).intent in ('AVAILABLE', 'RETIRE_INTENT')
     for grp, knots in cal.curves.items():
@@ -216,3 +218,36 @@ def test_calibrated_policy_is_production_smooth_and_supports_pc_positions():
     # P3-03 longevity ordering at age 30: RB > WR > OL > QB > SPEC
     p30 = {pos: rp.baseline_probability(ctx(position=pos, age=30), cal).p for pos in ('HB', 'WR', 'LT', 'QB', 'K')}
     assert p30['HB'] > p30['WR'] > p30['LT'] > p30['QB'] > p30['K']
+
+
+def test_retirement_replay_targets_and_distortion_cap_helper():
+    from tools import retirement_replay as rr
+    pos_map, drafted = rr.load_targets()
+    assert pos_map['HB'] == 'RB' and pos_map['REDG'] == 'DL' and pos_map['MIKE'] == 'LB'
+    assert 'QB' in drafted and drafted['QB']['median'] > 0
+    assert rr._parse_baseline({'baseline': [False, 'retired: age 36, OVR 78']}) == (False, 36, 78)
+
+
+@pytest.mark.skipif(not __import__('os').environ.get('PERSONALITY_FEATURES_TEST_DSN'),
+                    reason='opt-in scratch database')
+def test_retirement_replay_distortion_cap_real_pg():
+    """M2/Q2/L1/L3: real-PG replay via LiveFeatures.retirement satisfies <=10% keep-only distortion cap."""
+    import os
+    import psycopg
+    from personality import features as pf
+    from tools import retirement_replay as rr
+
+    dsn = os.environ['PERSONALITY_FEATURES_TEST_DSN']
+    assert pf.database_name(dsn) not in ('madden', 'madden_2036', 'postgres')
+    with psycopg.connect(dsn) as conn:
+        cur = conn.cursor()
+        report = rr.replay_retirement(cur, season=2026, mode='shadow', max_keep_share=0.10, max_mean_shift=1.0)
+        assert report['total_receipts'] == 55
+        assert report['evaluated'] == 50 and report['blocked'] == 5
+        assert report['policy_version'] == report['switchboard_version']
+        assert report['keep_share_total'] <= 0.10
+        assert report['keep_share_evaluated'] <= 0.10
+        assert report['max_abs_mean_shift'] <= 1.0
+        assert report['median_moved_further'] == []
+        assert report['pass'] is True
+        conn.rollback()

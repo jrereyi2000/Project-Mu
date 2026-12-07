@@ -244,9 +244,14 @@ class LiveFeatures:
 
     # -- development learning
     def development_config(self, row, mode):
-        from engines.personality_development import DevelopmentConfig
-        return DevelopmentConfig.from_dict(dict(_fields(DevelopmentConfig, row.get('config')), version=row.get(
+        from engines.personality_development import DevelopmentConfig, P5_MAX_ANNUAL_OVR_DIFFERENCE
+        dc = DevelopmentConfig.from_dict(dict(_fields(DevelopmentConfig, row.get('config')), version=row.get(
             'version') or '', mode='enabled' if mode == 'active' else 'shadow'))
+        if dc.max_annual_ovr_difference > P5_MAX_ANNUAL_OVR_DIFFERENCE:
+            raise lo.StageError(
+                f'development_learning max_annual_ovr_difference {dc.max_annual_ovr_difference} '
+                f'exceeds P5 bound {P5_MAX_ANNUAL_OVR_DIFFERENCE}')
+        return dc
 
     def development_inputs(self, cur, league_id, inputs, *, season, week):
         """inputs (progression_inputs.fetch_inputs) with a frozen development_context per player. Teaching stays
@@ -333,15 +338,28 @@ class LiveFeatures:
         policy can't decide (blocked data, no identity)."""
         from engines import retirement_context as rc
         from engines import retirement_policy as rp
-        from personality import lifecycle as plc, store
+        from personality import features as pf, lifecycle as plc, store
         universe = self._universe_or_fail(cur, league_id)
         cfg = row.get('config') or {}
+        row_version = row.get('version')
+        placeholder_fallback = False
         if cfg.get('policy') is not None:
-            policy = rp.policy_from_dict(cfg['policy'])
+            policy_dict = dict(cfg['policy'])
+            if row_version:
+                policy_dict['version'] = row_version
+            elif 'version' not in policy_dict:
+                policy_dict['version'] = rp.CALIBRATED_POLICY_VERSION
+            policy = rp.policy_from_dict(policy_dict)
         elif 'curves' in cfg:
-            policy = rp.policy_from_dict({k: v for k, v in cfg.items() if k != 'report_path'})
+            policy_dict = {k: v for k, v in cfg.items() if k != 'report_path'}
+            if row_version:
+                policy_dict['version'] = row_version
+            elif 'version' not in policy_dict:
+                policy_dict['version'] = rp.CALIBRATED_POLICY_VERSION
+            policy = rp.policy_from_dict(policy_dict)
         elif mode == 'shadow':
-            policy = rp.calibrated_policy()
+            placeholder_fallback = pf.is_legacy_placeholder(cfg)
+            policy = rp.calibrated_policy(version=row_version or rp.CALIBRATED_POLICY_VERSION)
         else:
             raise lo.StageError('retirement is active without a reviewed policy in its switchboard config')
         uid, pgid = universe['universe_id'], player.get('pgid')
@@ -373,7 +391,12 @@ class LiveFeatures:
         keep = d.intent == 'AVAILABLE'
         reason = (f"{'kept' if keep else 'retired'} by the retirement policy {d.policy_version}: "
                   f"p {d.final_p:.3f}, draw {d.draw:.3f}")
-        return {'keep': keep, 'reason': reason, 'decision': rp.to_dict(d)}
+        if placeholder_fallback:
+            reason += ' (legacy placeholder fallback)'
+        out = {'keep': keep, 'reason': reason, 'decision': rp.to_dict(d)}
+        if placeholder_fallback:
+            out['placeholder_fallback'] = True
+        return out
 
 
 class PersonalityDeps(lo.Deps):
