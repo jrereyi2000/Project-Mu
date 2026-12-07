@@ -687,7 +687,7 @@ def test_retirement_replay_snapshot_guards_and_jr2_pass_rules(tmp_path, monkeypa
     )
     assert snap_rep['pool_source'] == 'save_snapshot'
     assert snap_rep['active_retired_raw'] == 2 and snap_rep['active_retired'] == 1
-    assert snap_rep['active_skipped'] == {'signed_ovr_80': 1}
+    assert snap_rep['active_skipped'] == {'signed_ovr_75': 1}
     assert snap_rep['secondary_db_pool']['label'] == 'secondary_db_player_seasons'
 
     img_rep = rr.replay_retirement(
@@ -695,5 +695,5 @@ def test_retirement_replay_snapshot_guards_and_jr2_pass_rules(tmp_path, monkeypa
         include_active=True, pool_mode='roster_image', min_combined_retired=1, max_combined_retired=10,
     )
     assert img_rep['pool_source'] == 'decision_roster_image'
-    assert img_rep['active_skipped'] == {'signed_ovr_80': 1}
+    assert img_rep['active_skipped'] == {'signed_ovr_75': 1}
     assert 'Secondary report' in rr.format_report(img_rep)

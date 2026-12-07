@@ -254,7 +254,7 @@ def test_base_deps_retirement_is_keep_retired():
 
 def test_active_retirement_off_shadow_active_and_exclusions():
     snap = tlo.snapshot("OffSeason", "OffSeason", 0, 1, players=[
-        tlo.player(1, 0, pos="QB", ovr=85, age=28),   # protected by Q-d (Signed OVR >= 80 & last QB)
+        tlo.player(1, 0, pos="QB", ovr=85, age=28),   # protected by Q-d/JR-C (Signed OVR >= 75 & last QB)
         tlo.player(2, 0, pos="HB", years_pro=1, age=25),
         tlo.player(6, 0, pos="HB", years_pro=1, age=26),  # 2nd HB so team 0 > RB floor=1 for player 2
         tlo.player(3, 32, status="FreeAgent", age=30, ovr=65),
@@ -303,7 +303,7 @@ def test_active_retirement_off_shadow_active_and_exclusions():
 def test_active_retirement_policy_first_and_guard_blocked_receipts():
     """NF-2: guards apply only after policy picks retire=True, and PersonalityDeps tags blocked receipts."""
     snap = tlo.snapshot("OffSeason", "OffSeason", 0, 1, players=[
-        tlo.player(1, 0, pos="QB", ovr=85, age=28),   # policy picks -> blocked by signed_ovr_80
+        tlo.player(1, 0, pos="QB", ovr=85, age=28),   # policy picks -> blocked by signed_ovr_75
         tlo.player(2, 0, pos="HB", ovr=62, age=28),   # policy picks -> retires (RB count 2 -> 1)
         tlo.player(6, 0, pos="HB", ovr=62, age=28),   # policy picks -> blocked by position_floor (RB count == 1)
         tlo.player(7, 1, pos="WR", ovr=62, age=28),   # policy picks -> blocked by user_team
@@ -321,9 +321,9 @@ def test_active_retirement_policy_first_and_guard_blocked_receipts():
     assert "active_skipped" not in p_shadow["summary"]["retirement_window"]
     ar_sh = p_shadow["summary"]["personality"]["active_retirement"]
     assert ar_sh["retire"] == 1 and ar_sh["stay"] == 2 and ar_sh["blocked_by_guard"] == 3
-    assert ar_sh["by_guard"] == {'signed_ovr_80': 1, 'position_floor': 1, 'user_team': 1}
+    assert ar_sh["by_guard"] == {'signed_ovr_75': 1, 'position_floor': 1, 'user_team': 1}
     sh_by_what = {r["what"]: r for r in d_shadow.receipts if r["what"].startswith("active:")}
-    assert sh_by_what["active:1"]["status"] == "recorded" and sh_by_what["active:1"]["blocked_by_guard"] == "signed_ovr_80"
+    assert sh_by_what["active:1"]["status"] == "recorded" and sh_by_what["active:1"]["blocked_by_guard"] == "signed_ovr_75"
     assert sh_by_what["active:6"]["blocked_by_guard"] == "position_floor"
     assert sh_by_what["active:7"]["blocked_by_guard"] == "user_team"
     assert "blocked_by_guard" not in sh_by_what["active:2"]
@@ -332,14 +332,14 @@ def test_active_retirement_policy_first_and_guard_blocked_receipts():
     p_active = tlo.plan("OFFSEASON_START", snap, d_active)
     assert p_active["edits"]["retire"] == [2]
     assert p_active["summary"]["retirement_window"]["active_skipped"] == {
-        'signed_ovr_80': 1, 'position_floor': 1, 'user_team': 1,
+        'signed_ovr_75': 1, 'position_floor': 1, 'user_team': 1,
     }
     ar_act = p_active["summary"]["personality"]["active_retirement"]
     assert ar_act["retire"] == 1 and ar_act["stay"] == 2 and ar_act["blocked_by_guard"] == 3
-    assert ar_act["by_guard"] == {'signed_ovr_80': 1, 'position_floor': 1, 'user_team': 1}
+    assert ar_act["by_guard"] == {'signed_ovr_75': 1, 'position_floor': 1, 'user_team': 1}
     act_by_what = {r["what"]: r for r in d_active.receipts if r["what"].startswith("active:")}
     assert act_by_what["active:2"]["status"] == "applied"
-    assert act_by_what["active:1"]["status"] == "blocked" and act_by_what["active:1"]["blocked_by_guard"] == "signed_ovr_80"
+    assert act_by_what["active:1"]["status"] == "blocked" and act_by_what["active:1"]["blocked_by_guard"] == "signed_ovr_75"
     assert act_by_what["active:6"]["status"] == "blocked" and act_by_what["active:6"]["blocked_by_guard"] == "position_floor"
     assert act_by_what["active:7"]["status"] == "blocked" and act_by_what["active:7"]["blocked_by_guard"] == "user_team"
 

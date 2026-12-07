@@ -49,7 +49,7 @@ Source-only inventory for [PERSONALITY_RETIREMENT_PLAN.md](../done/PERSONALITY_R
 
 1. **Restore proof (G4, Q1 first half).** On a disposable `CAREER-TUNE-*` clone with the watcher paused: save at the offseason start (Retired present), apply a restore of three players (expired contract, 2+ years left, practice squad), then save at the next stage and after the rollover. Read back status, TeamIndex, contract row, roster/depth/PS lists, cap and transactions. Extended to late stops by the retirement window: §5 step 2.
 2. **Purge stage and row reuse (A2).** Count named vs total Player rows per offseason stage to settle which note is right. Extended into the per-stop retirement census: §5 step 1 (`tools/retirement_stage_census.py`).
-3. **Retire-active proof (Q1 second half).** Only after (1): set an active contracted player to Retired at the offseason start and check cap/dead money and the next advance.
+3. **Retire-active proof (Q1 second half).** Only after (1): set an active contracted player to Retired at the offseason start and check cap/dead money and the next advance. *(Tested 2026-12-07 on `CAREER-TUNE-RETSPIKE2` in M-3926; see §6.)*
 4. **Arbitrator workflow (R2).** JR decides whether the tool stays; if it does, document its stage, inputs and edited fields from its own docs before any isolated test.
 
 ## 5. Retirement window: PC checklist and proof file
@@ -81,3 +81,9 @@ Run on a disposable `CAREER-TUNE-*` clone with the save watcher paused (`/madden
 - `schema_version` is the reader's `meta.reader_version` at proof time; a reader change denies every restore (`schema_mismatch`) until the proof is redone.
 - `load_proof` (`pipeline/retirement_window.py`) refuses a file that is unreadable or malformed, has another `kind`, lacks `approved_by` / `approved_on`, or lists `RETIRE_ACTIVE` as proven; a broken proof stops the run loudly rather than silently denying.
 - `authority_for_run` stamps the current run's save hash onto the proof: the proof covers a class of save (reader schema + stages), not one file. `proof_save_hash` stays as the record of which save proved it.
+
+## 6. `RETIRE_ACTIVE` save write and dead-money rule (JR-D, M-3926 / M-3930)
+
+- **Save-writer behavior (`pipeline/save_reader/retire.mjs`):** Retiring an active player (`FreeAgent`, `Signed`, `PracticeSquad`, or `Expiring`) removes rostered players from team lists and `DepthChart` slots, updates roster counts, removes from `League.FreeAgents` if present, sets `ContractStatus = "Retired"`, `TeamIndex = 32`, and clears `Contract = NO_REF`, leaving any prior `PlayerContract` record unreferenced in the table (matching `pipeline/save_reader/release.mjs`).
+- **PC spike proof (`M-3926`, 2026-12-07):** On `CAREER-TUNE-RETSPIKE2` (`2026-12-07_081036_advance`), retiring a `Signed` player (`pgid 10823`, 4-yr deal with `$26.59M` remaining prorated bonus) at `SuperBowl` (`WEEK 23`) via `save_writer.mjs` `{"retire": [10823]}` and advancing into `2026 OFFSEASON STAFF` read back `status='Retired'`, `team_index=32`, `contract=None`, and charged **0 dead money** (`cap_penalties` rolled normally `189 -> 122`).
+- **JR ruling (`JR-D`, M-3930, 2026-12-07):** **0 dead money** (`Contract = NO_REF`, matching `release.mjs`) on retirement is confirmed as the intended behavior.

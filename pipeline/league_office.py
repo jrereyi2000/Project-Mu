@@ -2402,11 +2402,11 @@ class ActiveRetirementGuards:
             return "user_team"
         ovr = p.get("overall") if p.get("overall") is not None else p.get("overall_rating")
         age = p.get("age")
-        # JR-5: protect OVR >= 80 on Expiring players as well as Signed (age < 35)
+        # JR-C / JR-5: protect OVR >= 75 on Expiring players as well as Signed (age < 35)
         if (status in ("Signed", "Expiring") and not isinstance(ovr, bool)
-                and isinstance(ovr, (int, float)) and ovr >= 80
+                and isinstance(ovr, (int, float)) and ovr >= 75
                 and not isinstance(age, bool) and isinstance(age, int) and age < 35):
-            return "signed_ovr_80"
+            return "signed_ovr_75"
         grp = position_group(ls.position(p.get("position"))) if rostered else None
         floor = RETIRE_ACTIVE_POSITION_FLOORS.get(grp, 0) if grp else 0
         if rostered and floor > 0 and not is_ir:
