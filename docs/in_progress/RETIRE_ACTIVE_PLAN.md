@@ -1,6 +1,10 @@
 # Project Mu: Retire-Active Plan
 
-**Status:** approved by JR (2026-12-07); building, wave 1 of 2.
+**Status:** approved by JR (2026-12-07); building, wave 1 of 2 done.
+
+**As built:**
+- **U1 (`retire.mjs`):** `pipeline/save_reader/retire.mjs` imports shared helpers from `release.mjs`, `sign.mjs`, and `trade.mjs` to avoid duplication; sets `PrevTeamIndex` for rostered players (`Signed`, `PracticeSquad`, `Expiring`) and leaves `PrevTeamIndex` intact for `FreeAgent` (`TeamIndex === 32`); refuses `Draft`, already-`Retired`, duplicates, franchise-tagged, depth-locked, and conflicting `players`/move edits.
+- **U2 (`retirement_policy.py`, `retirement_replay.py`):** shares `_evaluate_decision` between `evaluate_annual` and `evaluate_active_retirement`; adds `calibrated_active_policy` (`p3-05-retire-active-v1`) alongside `calibrated_policy` so `RetirementPolicy` fields and existing callers remain backwards-compatible; extends `tools/retirement_replay.py` with `--include-active`, `score_combined_pool`, and `replay_combined_offline`.
 **Builds on:** `PROJECT_SPEC.md` §1.1, §2.17, §7.11; [`PERSONALITY_RETIREMENT_PLAN.md`](../done/PERSONALITY_RETIREMENT_PLAN.md); [`RETIREMENT_AUTHORITY.md`](../reference/RETIREMENT_AUTHORITY.md); [`RETIREMENT_WINDOW_PLAN.md`](../done/RETIREMENT_WINDOW_PLAN.md).
 
 **Goal:** Let Project Mu retire native-active NFL players (`FreeAgent`, `Signed`, `PracticeSquad`) at the `RETIREMENT` offseason stage through a verified `save_writer.mjs` path, and calibrate the combined retirement pool toward `P3-03` real-NFL retirement ages and career lengths.
@@ -166,3 +170,5 @@ None open (`D1`–`D3` answered 2026-12-07). Only the **PC spike** (`R1`/`R2`) r
 
 | Unit | Wave | Branch | Worktree | Result | Merge |
 |---|---|---|---|---|---|
+| U1 | 1 | `subagent-U1-save-writer-retire-self-c9f7b17d` | `/home/jrereyi/.gemini/antigravity-cli/worktrees/1699aa39-c5a3-42da-8ce3-f1246ea22482/subagent-U1-save-writer-retire-self-c9f7b17d` | merged | `7b9334f3` |
+| U2 | 1 | `subagent-U2-retirement-policy-replay-self-9b8fa4ec` | `/home/jrereyi/.gemini/antigravity-cli/worktrees/1699aa39-c5a3-42da-8ce3-f1246ea22482/subagent-U2-retirement-policy-replay-self-9b8fa4ec` | merged | `7183aa2b` |
