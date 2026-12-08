@@ -3007,3 +3007,50 @@ def test_retiree_pid_ignores_linked_namesake_and_requires_compatible_draft_facts
     plan_bad = lo.Plan(snap, lo.OFFSEASON_START, SEASON, 24, None, "seed",
                        {0: CHI, 1: AZ}, {}, db_identities=ident_wrong_draft)
     assert plan_bad.retiree_pid(phillips) is None
+
+
+def test_retiree_pid_uses_draft_year_base_2027_and_allows_exact_draft_match():
+    """M-4088 F-A: retiree_pid uses DRAFT_YEAR_BASE (2027) even when snapshot base_calendar_year is 2026,
+    and resolves a unique drafted candidate with matching round/pick even when entry_season differs by >1."""
+    # Undrafted rookie-class player: year_drafted=-1 -> 2027-1=2026; entry_season=2027 is within ±1 of 2026,
+    # whereas base_calendar_year=2026 would compute 2025 and reject (+2).
+    undrafted = player(2601, 32, status="Retired", pos="WR", age=25, ovr=68)
+    undrafted.update(row=2120, first_name="Tyler", last_name="Batty", year_drafted=-1,
+                     draft_round=None, draft_pick=None, draft_team_index=None)
+    # Drafted veteran whose entry_season is >1 year off from 2027 + year_drafted (like Rice / Lowry).
+    drafted_gap = player(2602, 32, status="Retired", pos="WR", age=40, ovr=80)
+    drafted_gap.update(row=2121, first_name="Jerry", last_name="Rice", year_drafted=-11,
+                       draft_round=1, draft_pick=16, draft_team_index=None)
+    snap = snapshot("OffSeason", "OffSeason", 0, 1, players=[undrafted, drafted_gap])
+    snap["season"]["base_calendar_year"] = 2026
+
+    ident = {
+        3001: {"full_name": "Tyler Batty", "player_name": "T. Batty", "madden_pgid": None,
+               "draft_round": None, "draft_pick": None, "draft_team_id": None, "position": "WR", "entry_season": 2027},
+        3002: {"full_name": "Jerry Rice", "player_name": "J. Rice", "madden_pgid": None,
+               "draft_round": 1, "draft_pick": 16, "draft_team_id": None, "position": "WR", "entry_season": 2007},
+    }
+    plan = lo.Plan(snap, lo.OFFSEASON_START, SEASON, 24, None, "seed",
+                   {0: CHI, 1: AZ}, {}, db_identities=ident)
+    assert plan.retiree_pid(undrafted) == 3001
+    assert plan.retiree_pid(drafted_gap) == 3002
+
+    # Undrafted player genuinely outside ±1 of DRAFT_YEAR_BASE is still rejected.
+    ident_far = {
+        3001: {"full_name": "Tyler Batty", "player_name": "T. Batty", "madden_pgid": None,
+               "draft_round": None, "draft_pick": None, "draft_team_id": None, "position": "WR", "entry_season": 2024},
+    }
+    plan_far = lo.Plan(snap, lo.OFFSEASON_START, SEASON, 24, None, "seed",
+                       {0: CHI, 1: AZ}, {}, db_identities=ident_far)
+    assert plan_far.retiree_pid(undrafted) is None
+
+    # When two drafted candidates share round/pick from different eras, ±1 entry gate disambiguates them.
+    ident_two = {
+        3002: {"full_name": "Jerry Rice", "player_name": "J. Rice", "madden_pgid": None,
+               "draft_round": 1, "draft_pick": 16, "draft_team_id": None, "position": "WR", "entry_season": 2007},
+        3003: {"full_name": "Jerry Rice", "player_name": "J. Rice", "madden_pgid": None,
+               "draft_round": 1, "draft_pick": 16, "draft_team_id": None, "position": "WR", "entry_season": 2016},
+    }
+    plan_two = lo.Plan(snap, lo.OFFSEASON_START, SEASON, 24, None, "seed",
+                       {0: CHI, 1: AZ}, {}, db_identities=ident_two)
+    assert plan_two.retiree_pid(drafted_gap) == 3003

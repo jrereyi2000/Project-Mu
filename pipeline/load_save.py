@@ -791,6 +791,11 @@ def _match_unlinked_retiree(cands, snap_p, teams):
             tied2 = [c for c in tied if c.get("draft_team_id") == d_team]
             if len(tied2) == 1:
                 return tied2[0]
+            if len(tied2) > 1:
+                tied = tied2
+        pool = tied if len(tied) > 1 else viable
+        if all(c.get("retired_season") is not None and c.get("madden_pgid") is None for c in pool):
+            return min(pool, key=lambda c: c["id"])
     return None
 
 

@@ -179,6 +179,7 @@ from engines import cap_history
 from engines import contracts_engine as ce
 from engines import transactions_engine as te
 from engines.draft_order import COMP_SOURCES as DRAFT_COMP_SOURCES, has_pick_suffix
+from engines.nfl_history.link import DRAFT_YEAR_BASE
 from pipeline import load_save as ls
 from pipeline import retirement_window as rw
 from pipeline.retirement_edits import plan_retirement_edits
@@ -644,9 +645,14 @@ class Plan:
         d_round, d_pick, d_team = ls.draft_values(ret_p, self.teams)
         snap_pos = ls.position(ret_p["position"]) if ret_p.get("position") else None
         yd = ret_p.get("year_drafted")
-        base_yr = (self.snapshot.get("season") or {}).get("base_calendar_year") or 2026
-        snap_draft_year = (yd if yd > 1900 else base_yr + yd) if isinstance(yd, int) else None
+        snap_draft_year = (
+            (yd if yd > 1900 else DRAFT_YEAR_BASE + yd)
+            if isinstance(yd, int) and not isinstance(yd, bool)
+            else None
+        )
+        has_draft_pick = d_round is not None and d_pick is not None
         viable = []
+        draft_matched = []
         for pid, info in self.db_identities.items():
             # Never return a player linked to another pgid.
             if pid in self.pgid_by_pid:
@@ -666,11 +672,17 @@ class Plan:
                     continue
             elif db_round is not None or db_pick is not None:
                 continue
+            if has_draft_pick:
+                draft_matched.append(pid)
             if snap_draft_year is not None and info.get("entry_season") is not None:
                 if abs(int(info["entry_season"]) - snap_draft_year) > 1:
                     continue
             viable.append(pid)
-        return viable[0] if len(viable) == 1 else None
+        if len(viable) == 1:
+            return viable[0]
+        if not viable and len(draft_matched) == 1:
+            return draft_matched[0]
+        return None
 
     def expected_identities(self):
         """Expected identity map (`{pgid: {name, status, age}}`) for save_writer F4 guard."""

@@ -1351,6 +1351,25 @@ class LoadTinySnapshotTest(unittest.TestCase):
             self.assertIsNone(ident[twin_rows[0][0]]["madden_pgid"])
             self.assertEqual(ident[twin_rows[0][0]]["draft_round"], 2)
             self.assertEqual(ident[twin_rows[0][0]]["draft_pick"], 5)
+
+            # M-4088 F-B Case C: two same-name, same-position undrafted retirees on recycled pgids
+            # loaded 3 times must stay 2 players rows and 2 player_retirements rows.
+            lc1 = dict(l1, pgid=908101, first_name="New3", last_name="UndraftLive1")
+            lc2 = dict(l2, pgid=908102, first_name="New3", last_name="UndraftLive2")
+            rc1 = dict(snap_a["players"][0], pgid=908101, row=14, first_name="New3", last_name="UndraftTwin",
+                       position="DT", draft_round=None, draft_pick=None, draft_team_index=None)
+            rc2 = dict(snap_a["players"][0], pgid=908102, row=15, first_name="New3", last_name="UndraftTwin",
+                       position="DT", draft_round=None, draft_pick=None, draft_team_index=None)
+            snap_c = dict(snap_a, players=[lc1, lc2, rc1, rc2])
+            for expected_new in (2, 0, 0):
+                rep_c = {}
+                ls.load_retirements(self.cur, snap_c, TEST_SEASON, {}, rep_c)
+                self.assertEqual(rep_c["retirements"], expected_new)
+                self.cur.execute("SELECT id FROM players WHERE full_name = 'New3 UndraftTwin' ORDER BY id")
+                c_pids = [r[0] for r in self.cur.fetchall()]
+                self.assertEqual(len(c_pids), 2)
+                self.cur.execute("SELECT count(*) FROM player_retirements WHERE player_id = ANY(%s)", (c_pids,))
+                self.assertEqual(self.cur.fetchone()[0], 2)
         finally:
             self.cur.execute("ROLLBACK TO SAVEPOINT new2_new3_pg")
             self.cur.execute("RELEASE SAVEPOINT new2_new3_pg")

@@ -157,3 +157,38 @@ def test_unlinked_retiree_match_only_on_recycled_retired_candidates_and_one_to_o
     assert ls.load_retirements(cur, snap_b, 2027, {0: 100}, {}) == 2
     cur.execute("SELECT count(*) FROM players WHERE full_name = 'Chris Jones'")
     assert cur.fetchone()[0] == 2
+
+
+def test_same_name_same_pos_undrafted_recycled_pgid_retirees_are_idempotent():
+    """M-4088 F-B: two same-name, same-position undrafted retirees on recycled pgids stay 2 rows across 3 loads,
+    and _match_unlinked_retiree never breaks ties when an unretired (just-cleared) candidate is involved."""
+    conn = _db()
+    cur = FakeCursor(conn)
+    conn.execute("INSERT INTO players (player_name, full_name, origin, madden_pgid) VALUES ('L. One', 'Live One', 'SAVE', 900901)")
+    conn.execute("INSERT INTO players (player_name, full_name, origin, madden_pgid) VALUES ('L. Two', 'Live Two', 'SAVE', 900902)")
+    l1 = {"pgid": 900901, "first_name": "Live", "last_name": "One", "status": "Signed", "position": "QB",
+          "team_index": 0, "height_in": 74, "weight_lbs": 220, "jersey": 10}
+    l2 = {"pgid": 900902, "first_name": "Live", "last_name": "Two", "status": "Signed", "position": "QB",
+          "team_index": 0, "height_in": 74, "weight_lbs": 220, "jersey": 12}
+    r1 = {"pgid": 900901, "first_name": "Chris", "last_name": "Jones", "status": "Retired", "position": "DT",
+          "team_index": 32, "height_in": 78, "weight_lbs": 310, "jersey": 95}
+    r2 = {"pgid": 900902, "first_name": "Chris", "last_name": "Jones", "status": "Retired", "position": "DT",
+          "team_index": 32, "height_in": 77, "weight_lbs": 305, "jersey": 96}
+    snap = {"season": {"week_type": "RegularSeason", "week_index": 1}, "players": [l1, l2, r1, r2]}
+
+    assert ls.load_retirements(cur, snap, 2027, {0: 100}, {}) == 2
+    assert ls.load_retirements(cur, snap, 2027, {0: 100}, {}) == 0
+    assert ls.load_retirements(cur, snap, 2027, {0: 100}, {}) == 0
+    cur.execute("SELECT count(*) FROM players WHERE full_name = 'Chris Jones'")
+    assert cur.fetchone()[0] == 2
+    cur.execute("SELECT count(*) FROM player_retirements WHERE player_name = 'C. Jones'")
+    assert cur.fetchone()[0] == 2
+
+    # Unretired (just-cleared) candidate in a tie must still return None rather than guessing.
+    cands_mixed = [
+        {"id": 10, "full_name": "Chris Jones", "player_name": "C. Jones", "madden_pgid": None,
+         "retired_season": 2026, "draft_round": None, "draft_pick": None, "draft_team_id": None, "position": "DT"},
+        {"id": 11, "full_name": "Chris Jones", "player_name": "C. Jones", "madden_pgid": None,
+         "retired_season": None, "draft_round": None, "draft_pick": None, "draft_team_id": None, "position": "DT"},
+    ]
+    assert ls._match_unlinked_retiree(cands_mixed, r1, {0: 100}) is None
