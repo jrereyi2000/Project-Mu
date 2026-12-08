@@ -146,6 +146,17 @@ def _union(boxes):
     return [x0, y0, x1 - x0, y1 - y0]
 
 
+def _norm_line(text):
+    """Upper-case normalized line with standalone ``0 HRS`` / ``O HRS`` collapsed to ``0HRS``.
+
+    Clean OCR splits ``0 HRS`` across two tokens, whereas ``catalog.json`` cannot match ``0 HRS``
+    via ``Frame.has`` without hitting ``10 HRS`` / ``20 HRS``; folding only standalone
+    ``[0O] HRS`` (not ``10 HRS`` / ``IO HRS``) keeps live-vs-ended unambiguous.
+    """
+    normalized = norm(text)
+    return re.sub(r"(?<![A-Z0-9])[0O]\s+HRS(?![A-Z0-9])", "0HRS", normalized)
+
+
 class Frame:
     """One look: `png` path, OCR `words` ([{"text", "box": [x, y, w, h], "line"}]) and `lines`.
 
@@ -181,7 +192,7 @@ class Frame:
         else:
             self.raw_lines = [ln if isinstance(ln, str) else ln.get("text", "") for ln in lines]
             self.lines = [_fold_words(ln) for ln in self.raw_lines]
-        self._norm_lines = [norm(ln) for ln in self.lines]
+        self._norm_lines = [_norm_line(ln) for ln in self.lines]
 
     @property
     def text(self):
@@ -645,9 +656,19 @@ def border_highlight(frame, labels, reach=0.06, bright=170, cover=0.85, aliases=
             max_gap = max(6 * h, 0.10 * height)
             for up in above:
                 for down in below:
-                    if down[0] - up[1] < 0 or down[0] - up[1] > max_gap:
+                    gap = down[0] - up[1]
+                    if gap < 0 or gap > max_gap:
                         continue
-                    if abs(up[2] - down[2]) <= max(24.0, 0.15 * w):
+                    if abs(up[2] - down[2]) > max(24.0, 0.15 * w):
+                        continue
+                    # Require a closed rectangle around the row, except when two thin horizontal
+                    # runs hug a single row closely (no cross-control gap spanning neighbours).
+                    if (_enclosing_rectangle(px, [up[0], up[1]], [down[0], down[1]],
+                                             (up[2] + down[2]) // 2,
+                                             (up[3] + down[3]) // 2,
+                                             bright, width)
+                            or (gap <= 2 * h and not covers(up[0] - 1, x0, x1)
+                                and not covers(down[1] + 1, x0, x1))):
                         outlined = True
                         break
                 if outlined:

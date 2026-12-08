@@ -1671,7 +1671,8 @@
         "DESIRED YEARS"
       ],
       "any": [
-        "OHRS"
+        "OHRS",
+        "0HRS"
       ],
       "none": [],
       "highlight": null,
@@ -1714,7 +1715,8 @@
         }
       ],
       "none": [
-        "OHRS"
+        "OHRS",
+        "0HRS"
       ],
       "highlight": null,
       "confirm_ok": [],
