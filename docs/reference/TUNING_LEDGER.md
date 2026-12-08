@@ -4,15 +4,15 @@ The frozen constants, their values, versions and the receipt that justifies each
 Nothing in here is retuned mid-run: a change after 2026 week 1 needs a version bump, a reason and a note that the
 live run's history breaks (CLOSE_OUT_CHECKLIST §0).
 
-**Populated for P6-03 (2026-12-07 `builder-155`, hardened 2026-12-08 `builder-158`):** **338** declared constants exported in
+**Populated for P6-03 (2026-12-07 `builder-155`, hardened & expanded 2026-12-08 `builder-158` / `builder-162`):** **2,519** declared constants across **12** versions exported in
 [`data/tuning/frozen.json`](../../data/tuning/frozen.json) (`schema: mu-tuning-ledger-v1`) from the **PROTORUNC**
-clearances, **P4-06/P4-07** (`Mu_MuSupersimP4Final.fbmod`), **P3-08/M-3766** trade pacing, **RETIRE_ACTIVE_PLAN**,
-**P5-12** free-agency facility sensitivities, **P7-01** roster limits, and **P1-09/P1-10/P8-10** budgets.
+clearances, **P4-06/P4-07** (`Mu_MuSupersimP4Final.fbmod`, all 2,184 `ebx-set` recipe constants), **P3-02/P3-04a** progression `AGE_BAND_OFFSET`, **P3-08/M-3766** trade pacing, **RETIRE_ACTIVE_PLAN** (including `signed_max_age`),
+**P5-12** free-agency facility sensitivities (including `VET_AGE`, `EGO_ROOM_WORST`), **P7-01** roster limits, and **P1-09/P1-10/P8-10** budgets.
 `freezes` stays empty until **P6-05** (after the **P6-04** active dress rehearsal).
 
 ## The ledger's machinery (`db/migrations/2027_03_01_tuning_ledger.sql`)
 
-`data/tuning/frozen.json` (and this document) are the **authoritative committed record** of the 338 P6-03 constants
+`data/tuning/frozen.json` (and this document) are the **authoritative committed record** of the 2,519 P6-03 constants
 and their committed receipts (`data/tuning/seasons/PROTORUNC/clearances/*.json`, `features_2026.md`, `decisions_2026.md`,
 `season_2026.md`, and `data/mod_builds/mu_supersim_p4_final/recipe.json`). The relational tables `tuning_ledger` and
 `tuning_ledger_freezes` (`db/migrations/2027_03_01_tuning_ledger.sql`, mirrored in `db/init_db.sql`) are scratch-only
@@ -81,29 +81,30 @@ python3 -m tools.tuning_ledger freeze --version V [--report PATH] [--run LABEL] 
 2. Record it under the version the run produced, with the report and run label that justify it:
    `add --constant NAME --value ... --version <V> --report <path> --run <label>`.
 3. Re-export `data/tuning/frozen.json` and add its human-readable entry to this document.
-4. At P6-05, freezing is **per version**: freeze every active version in `data/tuning/frozen.json` (11 versions:
-   `protorunc-1`, `p4-final`, `p5-12`, `m-3766`, `p4-05`, `p7-01`, `v3`, `v1`, `signed_ovr_75`, `p8-10`, `p1-10`) via
+4. At P6-05, freezing is **per version**: freeze every active version in `data/tuning/frozen.json` (12 versions:
+   `protorunc-1`, `p4-final`, `p5-12`, `p3-04a`, `m-3766`, `p4-05`, `p7-01`, `signed_ovr_75`, `v3`, `v1`, `p8-10`, `p1-10`) via
    `freeze --version <V>` and cite `diff <previous> <V>` (or the `frozen.json` release snapshot) in the declaration.
 
 ---
 
-## Summary of frozen domains (P6-03, 338 constants)
+## Summary of frozen domains (P6-03, 2,519 constants)
 
 | Domain / Scope | Version | Count | Report / Receipt | Run Label |
 |---|---|---:|---|---|
 | Trade flow (`TALK_STALL`) | `v3` | 1 | `docs/reference/TUNING_LEDGER.md` | `p3-08-remeasure` |
 | Trade pacing (`IN_SEASON_TARGET`, `MAX_NEW_PER_WEEK`, `MAX_OPEN`, `IN_SEASON_MAX_OPEN`) | `m-3766` | 4 | `data/tuning/seasons/PROTORUNC/decisions_2026.md` | `CAREER-TUNE-PROTORUNC` |
 | Trade pacing (`MAX_BLOCKBUSTERS`) | `v1` | 1 | `docs/reference/TUNING_LEDGER.md` | `2026-10-20-spotrac` |
-| Supersim (`Mu_MuSupersimP4Final.fbmod`, 11 tuned + 1 verified `base_ops`) | `p4-final` | 12 | `docs/reference/P4_06_SUPERSIM_TUNE.md` (§10) | `mu-base-verify` |
+| Supersim (`Mu_MuSupersimP4Final.fbmod`, 12 primary + 2,172 Sabos `base_ops` in `recipe.json`) | `p4-final` | 2,184 | `docs/reference/P4_06_SUPERSIM_TUNE.md` (§10) & `recipe.json` | `mu-base-verify` |
 | Supersim loop (`NOISE_FLOOR`, `GAIN`) | `p4-05` | 2 | `docs/reference/P4_05_NOISE_FLOOR.md` / `P4_06_SUPERSIM_TUNE.md` | `p4-05-noise-floor-2` / `p4-06-tune` |
+| Progression (`AGE_BAND_OFFSET[0..5]`, 2035→2036 Madden backtest) | `p3-04a` | 6 | `docs/reference/PROGRESSION_FIT_2026-11-12.md` (§9) | `2035-2036-backtest` |
 | Personality clearances (all 20 features) | `protorunc-1` | 291 | `data/tuning/seasons/PROTORUNC/features_2026.md` (`sha256: 7e79cbb4…`) | `CAREER-TUNE-PROTORUNC` |
 | Retirement policy versions + `RETIRE_ACTIVE` positional floors | `protorunc-1` | 16 | `docs/done/RETIRE_ACTIVE_PLAN.md` | `CAREER-TUNE-PROTORUNC` |
-| Retirement `Signed`/`Expiring` OVR guard (`signed_ovr_min`) | `signed_ovr_75` | 1 | `docs/done/RETIRE_ACTIVE_PLAN.md` (`cf1debc4`) | `CAREER-TUNE-PROTORUNC` |
-| Free agency facility sensitivities (`P5-12`) | `p5-12` | 6 | `docs/CLOSE_OUT_CHECKLIST.md` (`53a627d2`) | `M-3902` |
+| Retirement `Signed`/`Expiring` guards (`signed_ovr_min`, `signed_max_age`) | `signed_ovr_75` | 2 | `docs/done/RETIRE_ACTIVE_PLAN.md` (`cf1debc4`) | `CAREER-TUNE-PROTORUNC` |
+| Free agency facility sensitivities (`P5-12`, including `VET_AGE`, `EGO_ROOM_WORST`) | `p5-12` | 8 | `docs/CLOSE_OUT_CHECKLIST.md` (`53a627d2`) | `M-3902` |
 | Active & offseason roster limits (`P7-01`) | `p7-01` | 2 | `docs/CLOSE_OUT_CHECKLIST.md` | `CAREER-MUBASE` |
 | Operational budgets (`INBOX_LLM_BUDGET_S`, `BASE_PATIENCE`) | `p8-10`, `p1-10` | 2 | `P8_PAGE_CHECKS_2026-11-12.md`, `P1_LATENCY_AND_INBOX_GATE.md` | `p8-09-presser`, `p1-10` |
 
-**Progression (`engines/progression.py`, P3-02 / P3-04a):** baseline constants stand unchanged (`PROGRESSION_FIT_2026-11-12.md` §9: no cross-seed constant recommendation across seeds 0–2; nothing applied).
+**Progression (`engines/progression.py`, P3-02 / P3-04a):** `AGE_BAND_OFFSET[0..5]` (`-0.86, -0.76, -0.65, -0.28, -0.19, -0.19`) from the 2035→2036 Madden backtest is recorded under `p3-04a` (`PROGRESSION_FIT_2026-11-12.md` §9: no cross-seed constant recommendation survived across seeds 0–2, so baseline holds).
 
 ---
 
@@ -125,8 +126,20 @@ Receipt: [`docs/reference/P4_06_SUPERSIM_TUNE.md`](P4_06_SUPERSIM_TUNE.md) §10 
 | `supersim_fumble_offenserecover_chance.max_player1` | `int` · percent | `55` | `p4-final` | 82 / 55 | `P4_06_SUPERSIM_TUNE.md` §10 (`mu-base-verify`) |
 | `supersim_fumble_offenserecover_chance.min_player1` | `int` · percent | `45` | `p4-final` | 82 / 45 | `P4_06_SUPERSIM_TUNE.md` §10 (`mu-base-verify`) |
 | `supersim_receiver_routes.max_route_distance_variance_percent` | `int` · percent | `60` | `p4-final` | 60 / 0 | `P4_06_SUPERSIM_TUNE.md` §10 (`M-3187`/`M-3196`, clean in `Mu Base`) |
+| Remaining 2,172 Sabos `base_op` constants (`data/mod_builds/mu_supersim_p4_final/recipe.json`) | `int` / `float` | full values in `data/tuning/frozen.json` | `p4-final` | — | `recipe.json` (`sha256: 6f0c9d46…`) |
 | `supersim_loop.NOISE_FLOOR` | `float` · score | `0.03` | `p4-05` | — | `P4_05_NOISE_FLOOR.md` (`p4-05-noise-floor-2`) |
 | `supersim_loop.GAIN` | `float` · share | `0.02` | `p4-05` | — | `P4_06_SUPERSIM_TUNE.md` (`p4-06-tune`) |
+
+### Progression (`p3-04a`, 6 constants)
+
+| Constant | Type / Unit | Value | Version | Receipt |
+|---|---|---:|---|---|
+| `progression.AGE_BAND_OFFSET[0]` (`<=23`) | `float` · ovr | `-0.86` | `p3-04a` | `PROGRESSION_FIT_2026-11-12.md` §9 (`2035-2036-backtest`) |
+| `progression.AGE_BAND_OFFSET[1]` (`24-26`) | `float` · ovr | `-0.76` | `p3-04a` | `PROGRESSION_FIT_2026-11-12.md` §9 (`2035-2036-backtest`) |
+| `progression.AGE_BAND_OFFSET[2]` (`27-29`) | `float` · ovr | `-0.65` | `p3-04a` | `PROGRESSION_FIT_2026-11-12.md` §9 (`2035-2036-backtest`) |
+| `progression.AGE_BAND_OFFSET[3]` (`30-31`) | `float` · ovr | `-0.28` | `p3-04a` | `PROGRESSION_FIT_2026-11-12.md` §9 (`2035-2036-backtest`) |
+| `progression.AGE_BAND_OFFSET[4]` (`32-33`) | `float` · ovr | `-0.19` | `p3-04a` | `PROGRESSION_FIT_2026-11-12.md` §9 (`2035-2036-backtest`) |
+| `progression.AGE_BAND_OFFSET[5]` (`34+`) | `float` · ovr | `-0.19` | `p3-04a` | `PROGRESSION_FIT_2026-11-12.md` §9 (`2035-2036-backtest`) |
 
 ---
 
@@ -212,6 +225,7 @@ Receipts: `data/tuning/seasons/PROTORUNC/clearances/retirement.json` (`protorunc
 | `retirement.active_policy_version` | `protorunc-1` | `p3-05-retire-active-v3` | `RETIRE_ACTIVE_PLAN.md` / `engines/retirement_policy.py` |
 | `retirement.active_policy.*` (102 constants: `min_review_age=24`, `established_seasons=6`, `seed_version=1`, `review_only=false`, `term_bound=3`, `term_weights={ability:2.5, health:1, contract:1.2, no_offer:0.8}`, `modifier_bound=0.6`, `modifier_coefficients={legacy_builder:-0.35, ring_chaser:-0.3, attachment:-0.25}`, `attachment_tiers=['EARNED','DEEP']`, 9×5 curve knots, 42 `position_groups`) | `protorunc-1` | full values in `data/tuning/frozen.json` | `PROTORUNC/clearances/retirement.json` |
 | `retirement.active_guards.signed_ovr_min` | `signed_ovr_75` | `75` (`int` · ovr; `Signed`/`Expiring` age `< 35` protected) | `RETIRE_ACTIVE_PLAN.md` (`cf1debc4`) |
+| `retirement.active_guards.signed_max_age` | `signed_ovr_75` | `35` (`int` · years; exclusive upper age bound `< 35`) | `RETIRE_ACTIVE_PLAN.md` (`cf1debc4`) |
 | `retirement.active_guards.position_floor[QB..LS]` (14 slots) | `protorunc-1` | `QB=1, RB=1, WR=3, TE=1, OT=2, IOL=3, EDGE=2, DT=2, LB=2, CB=3, S=2, K=1, P=1, LS=1` (`IR` excluded) | `RETIRE_ACTIVE_PLAN.md` (`a99ad4df`) |
 
 ---
@@ -226,6 +240,8 @@ Receipts: `data/tuning/seasons/PROTORUNC/clearances/retirement.json` (`protorunc
 | `free_agency.facility_refusal_band` | `enum` · grade | `F` | `p5-12` | `docs/CLOSE_OUT_CHECKLIST.md` (`M-3902` / `53a627d2`) |
 | `free_agency.org_contention_weight` | `float` · weight | `0.7` | `p5-12` | `engines/free_agency_engine.py` (`M-3902`) |
 | `free_agency.org_facility_weight` | `float` · weight | `0.3` | `p5-12` | `engines/free_agency_engine.py` (`M-3902`) |
+| `free_agency.vet_age` | `int` · years | `30` | `p5-12` | `engines/free_agency_engine.py` (`VET_AGE`, `M-3902`) |
+| `free_agency.ego_room_worst` | `enum` · grade | `D+` | `p5-12` | `engines/free_agency_engine.py` (`EGO_ROOM_WORST`, `M-3902`) |
 | `transactions.roster_limit` | `int` · players | `65` | `p7-01` | `docs/CLOSE_OUT_CHECKLIST.md` (`CAREER-MUBASE`) |
 | `transactions.offseason_roster_limit` | `int` · players | `80` | `p7-01` | `docs/CLOSE_OUT_CHECKLIST.md` (`CAREER-MUBASE`) |
 | `inbox.INBOX_LLM_BUDGET_S` | `float` · seconds | `10` | `p8-10` | `docs/reference/P8_PAGE_CHECKS_2026-11-12.md` (`dc961851`) |

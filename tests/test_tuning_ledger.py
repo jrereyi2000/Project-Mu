@@ -433,7 +433,7 @@ def test_frozen_json_snapshot_is_valid_and_canonical():
     assert payload["schema"] == "mu-tuning-ledger-v1"
     assert payload["freezes"] == []
     constants = payload["constants"]
-    assert payload["constant_count"] == len(constants) == 338
+    assert payload["constant_count"] == len(constants) == 2519
     seen = set()
     for row in constants:
         name = row["constant_name"]
@@ -456,6 +456,12 @@ def test_frozen_json_snapshot_is_valid_and_canonical():
 
 
 def test_clearance_entries_verifies_report_sha256_and_flattens(tmp_path):
+    led.declare("synthetic_feature.close_score_window", "float")
+    led.declare("synthetic_feature.max_depth_score_shift", "float")
+    led.declare("synthetic_feature.max_scheme_score_shift", "float")
+    led.declare("synthetic_feature.weights.youth_developer", "float")
+    led.declare("synthetic_feature.weights.team_vision", "float")
+    led.declare("synthetic_feature.weights.scheme_tendency", "float")
     report = tmp_path / "features_2026.md"
     report.write_text("# Feature report\n", encoding="utf-8")
     digest = hashlib.sha256(report.read_bytes()).hexdigest()
@@ -463,7 +469,7 @@ def test_clearance_entries_verifies_report_sha256_and_flattens(tmp_path):
     cdir.mkdir()
     doc = {
         "schema": "personality-feature-clearance-v1",
-        "feature": "development_opportunity",
+        "feature": "synthetic_feature",
         "version": "synthetic-1",
         "shadow_from": {"season": 2026, "tick": 1},
         "shadow_to": {"season": 2027, "tick": 1},
@@ -479,14 +485,14 @@ def test_clearance_entries_verifies_report_sha256_and_flattens(tmp_path):
             "weights": {"youth_developer": 0.5, "team_vision": 0.3, "scheme_tendency": 0.2},
         },
     }
-    (cdir / "development_opportunity.json").write_text(json.dumps(doc), encoding="utf-8")
+    (cdir / "synthetic_feature.json").write_text(json.dumps(doc), encoding="utf-8")
     entries = led.clearance_entries(cdir)
     assert len(entries) == 6
-    assert {e["constant_name"]: e["value"] for e in entries}["development_opportunity.close_score_window"] == "5"
+    assert {e["constant_name"]: e["value"] for e in entries}["synthetic_feature.close_score_window"] == "5"
     assert "config_sha256=" in entries[0]["note"]
 
     doc["report_sha256"] = "0" * 64
-    (cdir / "development_opportunity.json").write_text(json.dumps(doc), encoding="utf-8")
+    (cdir / "synthetic_feature.json").write_text(json.dumps(doc), encoding="utf-8")
     with pytest.raises(led.LedgerError, match="report_sha256"):
         led.clearance_entries(cdir)
 
@@ -495,13 +501,13 @@ def test_cli_populate_and_export_roundtrip_from_frozen_json(monkeypatch, capsys,
     cli, connect, cur = _cli(monkeypatch)
     frozen_path = os.path.join(ROOT, "data", "tuning", "frozen.json")
     assert cli.main(["populate", "--from-json", frozen_path, "--dsn", "x"], connect=connect) == 0
-    assert "populated 338 constant rows" in capsys.readouterr().out
+    assert "populated 2519 constant rows" in capsys.readouterr().out
 
     out_json = tmp_path / "exported.json"
     assert cli.main(["export", "--dsn", "x", "--out", str(out_json)], connect=connect) == 0
-    assert "exported 338 constants" in capsys.readouterr().out
+    assert "exported 2519 constants" in capsys.readouterr().out
     assert json.loads(out_json.read_text(encoding="utf-8")) == json.loads(open(frozen_path, encoding="utf-8").read())
-    assert len(led.show(cur)) == 338
+    assert len(led.show(cur)) == 2519
 
 
 def test_cli_populate_refuses_non_scratch_database(monkeypatch, capsys):
@@ -527,7 +533,7 @@ def test_cli_populate_refuses_non_scratch_database(monkeypatch, capsys):
 
 def test_frozen_json_matches_live_code_constants():
     import dataclasses
-    from engines import free_agency_engine, gm_trade_engine, retirement_policy, transactions_engine
+    from engines import free_agency_engine, gm_trade_engine, progression, retirement_policy, transactions_engine
     from engines.gm_direction import SLOTS as gm_direction_slots
     from engines.inbox import voice as inbox_voice
     from engines.tuning import supersim_loop
@@ -552,31 +558,38 @@ def test_frozen_json_matches_live_code_constants():
         "retirement.policy_version": retirement_policy.CALIBRATED_POLICY_VERSION,
         "retirement.active_policy_version": retirement_policy.CALIBRATED_ACTIVE_POLICY_VERSION,
         "retirement.active_guards.signed_ovr_min": league_office.RETIRE_ACTIVE_SIGNED_OVR_MIN,
+        "retirement.active_guards.signed_max_age": league_office.RETIRE_ACTIVE_SIGNED_MAX_AGE,
         "free_agency.family_travel_weight": free_agency_engine.FAMILY_TRAVEL_W,
         "free_agency.ego_facility_penalty": free_agency_engine.EGO_PENALTY,
         "free_agency.high_ego_threshold": free_agency_engine.HIGH_EGO,
         "free_agency.facility_refusal_band": free_agency_engine.REFUSAL_BAND,
         "free_agency.org_contention_weight": free_agency_engine.ORG_CONTENTION_W,
         "free_agency.org_facility_weight": free_agency_engine.ORG_FACILITY_W,
+        "free_agency.vet_age": free_agency_engine.VET_AGE,
+        "free_agency.ego_room_worst": free_agency_engine.EGO_ROOM_WORST,
         "transactions.roster_limit": transactions_engine.ROSTER_LIMIT,
         "transactions.offseason_roster_limit": transactions_engine.OFFSEASON_ROSTER_LIMIT,
         "inbox.INBOX_LLM_BUDGET_S": inbox_voice.INBOX_LLM_BUDGET_S,
         "press.BASE_PATIENCE": press_agents.BASE_PATIENCE,
     }
+    for idx, val in enumerate(progression.AGE_BAND_OFFSET):
+        live_map[f"progression.AGE_BAND_OFFSET[{idx}]"] = val
     for grp, floor in gm_direction_slots.items():
         live_map[f"retirement.active_guards.position_floor[{grp}]"] = floor
 
-    assert league_office.RETIRE_ACTIVE_SIGNED_MAX_AGE == 35
     for name, raw_val in live_map.items():
         assert led.canonical_value(name, raw_val) == frozen[name], name
 
-    # Recipe constants (12) against committed recipe.json
+    # Recipe constants (all 2,184 ebx-set ops) against committed recipe.json
     recipe = json.loads(open(os.path.join(ROOT, "data", "mod_builds", "mu_supersim_p4_final", "recipe.json"), encoding="utf-8").read())
     by_key = {(op["asset"].rsplit("/", 1)[-1], op["path"]): op["value"]
               for op in recipe["ops"] if op.get("op") == "ebx-set"}
+    assert len(by_key) == 2184
+    for (asset, field), val in by_key.items():
+        name = f"{asset}.{field}"
+        assert led.canonical_value(name, val) == frozen[name], name
     for name, expected, _note in led._P4_SUPERSIM_CONSTANTS:
         asset, field = name.split(".", 1)
-        assert led.canonical_value(name, by_key[(asset, field)]) == frozen[name]
         assert led.canonical_value(name, expected) == frozen[name]
 
     # All 189 retirement.{policy,active_policy}.* rows from live retirement_policy
@@ -603,14 +616,22 @@ def test_frozen_json_matches_live_code_constants():
 
 
 def test_canonical_entries_reads_live_engine_constants(monkeypatch):
-    from engines import gm_trade_engine
+    from engines import free_agency_engine, gm_trade_engine, progression
     from pipeline import league_office
 
     monkeypatch.setattr(gm_trade_engine, "MAX_OPEN", 10)
     monkeypatch.setattr(league_office, "RETIRE_ACTIVE_SIGNED_OVR_MIN", 78)
+    monkeypatch.setattr(league_office, "RETIRE_ACTIVE_SIGNED_MAX_AGE", 36)
+    monkeypatch.setattr(free_agency_engine, "VET_AGE", 31)
+    monkeypatch.setattr(free_agency_engine, "EGO_ROOM_WORST", "D")
+    monkeypatch.setattr(progression, "AGE_BAND_OFFSET", (-0.80, -0.76, -0.65, -0.28, -0.19, -0.19))
     by_name = {e["constant_name"]: e["value"] for e in led.canonical_entries()}
     assert by_name["MAX_OPEN"] == "10"
     assert by_name["retirement.active_guards.signed_ovr_min"] == "78"
+    assert by_name["retirement.active_guards.signed_max_age"] == "36"
+    assert by_name["free_agency.vet_age"] == "31"
+    assert by_name["free_agency.ego_room_worst"] == "D"
+    assert by_name["progression.AGE_BAND_OFFSET[0]"] == "-0.8"
 
 
 def _copy_protorunc_tree(tmp_path):
@@ -752,7 +773,7 @@ def test_pg_populate_and_export_roundtrip_byte_identical_to_frozen_json(monkeypa
     import psycopg
     from tools import tuning_ledger as cli
 
-    monkeypatch.setenv("MU_SET_BY", "builder-158")
+    monkeypatch.setenv("MU_SET_BY", "builder-162")
     frozen_path = os.path.join(ROOT, "data", "tuning", "frozen.json")
     out_json = tmp_path / "pg_exported.json"
     with psycopg.connect(PG_DSN, autocommit=True) as conn:
@@ -762,10 +783,120 @@ def test_pg_populate_and_export_roundtrip_byte_identical_to_frozen_json(monkeypa
         conn.execute(open(MIGRATION).read())
 
     assert cli.main(["populate", "--from-json", frozen_path, "--dsn", PG_DSN], connect=None) == 0
-    assert "populated 338 constant rows" in capsys.readouterr().out
+    assert "populated 2519 constant rows" in capsys.readouterr().out
     assert cli.main(["export", "--dsn", PG_DSN, "--out", str(out_json)], connect=None) == 0
-    assert "exported 338 constants" in capsys.readouterr().out
+    assert "exported 2519 constants" in capsys.readouterr().out
     assert out_json.read_bytes() == open(frozen_path, "rb").read()
+
+    with psycopg.connect(PG_DSN, autocommit=True) as conn:
+        conn.execute("DROP TABLE IF EXISTS tuning_ledger_freezes, tuning_ledger")
+
+
+def test_clearance_manifest_rejects_version_rename_tamper(monkeypatch, capsys, tmp_path):
+    """M-4005 NEW-1: manifest checks key off feature, so renaming version to protorunc-2 cannot bypass."""
+    cli, connect, _cur = _cli(monkeypatch)
+    cdir, _report = _copy_protorunc_tree(tmp_path)
+    req_path = cdir / "trade_requests.json"
+    doc = json.loads(req_path.read_text(encoding="utf-8"))
+    doc["version"] = "protorunc-2"
+    doc["config"]["baseline_probability"] = 0.16
+    req_path.write_text(json.dumps(doc), encoding="utf-8")
+
+    with pytest.raises(led.LedgerError, match="protorunc-1"):
+        led.canonical_entries(clearances_dir=cdir)
+    out_json = tmp_path / "tampered.json"
+    assert cli.main(["export", "--from-clearances", str(cdir), "--out", str(out_json)], connect=connect) == 2
+    assert "protorunc-1" in capsys.readouterr().err
+    assert not out_json.exists()
+
+
+def test_cli_export_canonical_is_byte_identical_to_frozen_json(monkeypatch, capsys, tmp_path):
+    """M-4005 NEW-1: offline `export --canonical` produces bytes identical to data/tuning/frozen.json."""
+    cli, connect, _cur = _cli(monkeypatch)
+    monkeypatch.setenv("MU_SET_BY", "builder-162")
+    frozen_path = os.path.join(ROOT, "data", "tuning", "frozen.json")
+    out_json = tmp_path / "canonical.json"
+    assert cli.main(["export", "--canonical", "--out", str(out_json)], connect=connect) == 0
+    assert "exported 2519 constants" in capsys.readouterr().out
+    assert out_json.read_bytes() == open(frozen_path, "rb").read()
+
+
+def test_p4_recipe_sha256_and_db_export_fail_closed(monkeypatch, capsys, tmp_path):
+    """M-4005 NEW-2: _verify_p4_recipe checks _P4_RECIPE_SHA256, and DB export never fabricates recipe_verified."""
+    cli, connect, cur = _cli(monkeypatch)
+    # 1. Non-constant edit to recipe.json still fails _P4_RECIPE_SHA256 check
+    rec_copy = tmp_path / "recipe_extra.json"
+    recipe_src = json.loads(
+        open(os.path.join(ROOT, "data", "mod_builds", "mu_supersim_p4_final", "recipe.json"), encoding="utf-8").read()
+    )
+    recipe_src["extra_tamper"] = True
+    rec_copy.write_text(json.dumps(recipe_src), encoding="utf-8")
+    with pytest.raises(led.LedgerError, match="recipe_sha256"):
+        led._verify_p4_recipe(rec_copy)
+    with pytest.raises(led.LedgerError, match="recipe_sha256"):
+        led.canonical_entries(recipe_path=rec_copy)
+
+    # 2. Direct export_snapshot(cur) defaults unverified and refuses recipe_verified=True without sha
+    led.record(cur, "TALK_STALL", "0.6", "v3", set_by="builder-162")
+    direct = led.export_snapshot(cur)
+    assert direct["sources"]["p4_supersim"]["recipe_verified"] is False
+    assert direct["sources"]["p4_supersim"]["recipe_sha256"] is None
+    with pytest.raises(led.LedgerError, match="requires recipe_sha256"):
+        led.export_snapshot(cur, recipe_verified=True)
+
+    # 3. populate --canonical --no-recipe-check --recipe /nonexistent followed by export --dsn stays unverified
+    cli2, connect2, _cur2 = _cli(monkeypatch)
+    missing = tmp_path / "nonexistent_recipe.json"
+    assert cli2.main(
+        ["populate", "--canonical", "--no-recipe-check", "--recipe", str(missing), "--dsn", "x"],
+        connect=connect2,
+    ) == 0
+    capsys.readouterr()
+    out_unverified = tmp_path / "db_after_nocheck.json"
+    assert cli2.main(["export", "--dsn", "x", "--out", str(out_unverified)], connect=connect2) == 0
+    capsys.readouterr()
+    payload = json.loads(out_unverified.read_text(encoding="utf-8"))
+    assert payload["sources"]["p4_supersim"]["recipe_verified"] is False
+    assert payload["sources"]["p4_supersim"]["recipe_sha256"] is None
+    frozen_bytes = open(os.path.join(ROOT, "data", "tuning", "frozen.json"), "rb").read()
+    assert out_unverified.read_bytes() != frozen_bytes
+
+    # 4. export --dsn with --recipe /nonexistent fails closed; --no-recipe-check exports unverified
+    assert cli2.main(["export", "--dsn", "x", "--recipe", str(missing)], connect=connect2) == 2
+    capsys.readouterr()
+    out_nocheck = tmp_path / "db_nocheck.json"
+    assert cli2.main(["export", "--dsn", "x", "--no-recipe-check", "--out", str(out_nocheck)], connect=connect2) == 0
+    capsys.readouterr()
+    p_nocheck = json.loads(out_nocheck.read_text(encoding="utf-8"))
+    assert p_nocheck["sources"]["p4_supersim"]["recipe_verified"] is False
+    assert p_nocheck["sources"]["p4_supersim"]["recipe_sha256"] is None
+
+
+@needs_pg
+def test_pg_populate_no_recipe_check_does_not_export_verified(monkeypatch, capsys, tmp_path):
+    import psycopg
+    from tools import tuning_ledger as cli
+
+    monkeypatch.setenv("MU_SET_BY", "builder-162")
+    out_json = tmp_path / "pg_unverified.json"
+    with psycopg.connect(PG_DSN, autocommit=True) as conn:
+        name = conn.execute("SELECT current_database()").fetchone()[0]
+        assert name.startswith("mu_scratch_")
+        conn.execute("DROP TABLE IF EXISTS tuning_ledger_freezes, tuning_ledger")
+        conn.execute(open(MIGRATION).read())
+
+    missing = tmp_path / "nonexistent_recipe.json"
+    assert cli.main(
+        ["populate", "--canonical", "--no-recipe-check", "--recipe", str(missing), "--dsn", PG_DSN],
+        connect=None,
+    ) == 0
+    capsys.readouterr()
+    assert cli.main(["export", "--dsn", PG_DSN, "--out", str(out_json)], connect=None) == 0
+    capsys.readouterr()
+    payload = json.loads(out_json.read_text(encoding="utf-8"))
+    assert payload["sources"]["p4_supersim"]["recipe_verified"] is False
+    assert payload["sources"]["p4_supersim"]["recipe_sha256"] is None
+    assert out_json.read_bytes() != open(os.path.join(ROOT, "data", "tuning", "frozen.json"), "rb").read()
 
     with psycopg.connect(PG_DSN, autocommit=True) as conn:
         conn.execute("DROP TABLE IF EXISTS tuning_ledger_freezes, tuning_ledger")

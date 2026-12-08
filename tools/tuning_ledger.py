@@ -175,6 +175,16 @@ def _load_entries_for_populate(args):
     entries = payload.get("constants")
     if not isinstance(entries, list):
         raise led.LedgerError(f"{json_path}: expected a 'constants' list")
+    p4_verified = (payload.get("sources") or {}).get("p4_supersim", {}).get("recipe_verified")
+    if p4_verified is False:
+        out = []
+        for entry in entries:
+            item = dict(entry)
+            note = str(item.get("note") or "")
+            if item.get("version") == "p4-final" and "recipe_verified=false" not in note:
+                item["note"] = f"{note}; recipe_verified=false" if note else "recipe_verified=false"
+            out.append(item)
+        return out
     return entries
 
 
@@ -189,8 +199,18 @@ def _populate(args, conn):
 
 
 def _export(args, conn):
+    recipe_info = led._verify_p4_recipe(
+        args.recipe if args.recipe is not None else led._DEFAULT_RECIPE,
+        verify_recipe=not args.no_recipe_check,
+    )
     if conn is not None:
-        snapshot = led.export_snapshot(conn.cursor(), include_db_meta=args.include_db_meta)
+        snapshot = led.export_snapshot(
+            conn.cursor(),
+            include_db_meta=args.include_db_meta,
+            recipe_verified=recipe_info["recipe_verified"],
+            recipe_path=recipe_info["recipe_path"],
+            recipe_sha256=recipe_info["recipe_sha256"],
+        )
     else:
         actor_value = led.actor(args.set_by)
         entries = led.canonical_entries(
@@ -200,10 +220,6 @@ def _export(args, conn):
         )
         for entry in entries:
             entry["set_by"] = entry.get("set_by") or actor_value
-        recipe_info = led._verify_p4_recipe(
-            args.recipe if args.recipe is not None else led._DEFAULT_RECIPE,
-            verify_recipe=not args.no_recipe_check,
-        )
         snapshot = led.export_snapshot(
             entries=entries,
             recipe_verified=recipe_info["recipe_verified"],

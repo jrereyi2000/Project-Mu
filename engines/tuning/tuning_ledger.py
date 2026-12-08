@@ -163,7 +163,37 @@ _RETIRE_ACTIVE_POSITIONS = (
     "LOLB", "LS", "LT", "MIKE", "MLB", "NT", "OG", "OL", "OLB", "OT", "P", "QB", "RB", "RE", "REDG",
     "RG", "ROLB", "RT", "S", "SAF", "SAM", "SS", "T", "TE", "WILL", "WR",
 )
+_PROGRESSION_BANDS = ("<=23", "24-26", "27-29", "30-31", "32-33", "34+")
+_P4_SUPERSIM_NAMES = frozenset({
+    "supersim_pass_play.throwto_weight_playbook_odds",
+    "supersim_pass_play.throwto_weight_matchup_odds",
+    "supersim_pass_play.short_pass_yardage",
+    "supersim_pass_play.openreceiver_maxinitialyac_distance",
+    "supersim_receiver_routes.rb_flat_left.y",
+    "supersim_receiver_routes.rb_flat_right.y",
+    "supersim_receiver_routes.rb_angle.y",
+    "supersim_receiver_routes.swing_left.y",
+    "supersim_receiver_routes.swing_right.y",
+    "supersim_fumble_offenserecover_chance.max_player1",
+    "supersim_fumble_offenserecover_chance.min_player1",
+    "supersim_receiver_routes.max_route_distance_variance_percent",
+})
+
+
+def _load_recipe_ebx(recipe_path):
+    recipe = json.loads(Path(recipe_path).read_text(encoding="utf-8"))
+    out = {}
+    for op in recipe.get("ops", []):
+        if op.get("op") != "ebx-set":
+            continue
+        asset = op["asset"].rsplit("/", 1)[-1]
+        out[f"{asset}.{op['path']}"] = op["value"]
+    return out
+
+
 _GRADES = ("A+", "A", "A-", "B+", "B", "B-", "C+", "C", "C-", "D+", "D", "D-", "F", "F-")
+_REPO_ROOT_EARLY = Path(__file__).resolve().parent.parent.parent
+_DEFAULT_RECIPE_EARLY = _REPO_ROOT_EARLY / "data" / "mod_builds" / "mu_supersim_p4_final" / "recipe.json"
 
 
 def _register_defaults():
@@ -197,6 +227,8 @@ def _register_defaults():
         ("free_agency.facility_refusal_band", "enum", "grade", _GRADES, "facility composite letter grade refused outright by high-ego players"),
         ("free_agency.org_contention_weight", "float", "weight", (), "weight of contention in S_org blend"),
         ("free_agency.org_facility_weight", "float", "weight", (), "weight of facility_score in S_org blend"),
+        ("free_agency.vet_age", "int", "years", (), "veteran age threshold for family_travel_weight (engines/free_agency_engine.py VET_AGE)"),
+        ("free_agency.ego_room_worst", "enum", "grade", _GRADES, "worst locker/weight room grade triggering high-ego penalty (EGO_ROOM_WORST)"),
         # P7-01 Roster limits (engines/transactions_engine.py)
         ("transactions.roster_limit", "int", "players", (), "in-season/cutdown active roster cap (M27-Pre80Cut65 mod)"),
         ("transactions.offseason_roster_limit", "int", "players", (), "preseason/offseason roster cap before cutdown"),
@@ -232,8 +264,17 @@ def _register_defaults():
         # Retirement versions & active guards (PROTORUNC clearance + RETIRE_ACTIVE_PLAN)
         ("retirement.policy_version", "enum", None, ("p3-05-calibrated-v1", "synthetic-review-v1"), "keep-only retirement policy version"),
         ("retirement.active_policy_version", "enum", None, ("p3-05-retire-active-v1", "p3-05-retire-active-v3"), "RETIRE_ACTIVE policy version"),
-        ("retirement.active_guards.signed_ovr_min", "int", "ovr", (), "OVR floor protecting Signed/Expiring players under 35 from RETIRE_ACTIVE"),
+        ("retirement.active_guards.signed_ovr_min", "int", "ovr", (), "OVR floor protecting Signed/Expiring players under RETIRE_ACTIVE_SIGNED_MAX_AGE from RETIRE_ACTIVE"),
+        ("retirement.active_guards.signed_max_age", "int", "years", (), "exclusive age ceiling (< age) protecting Signed/Expiring players from RETIRE_ACTIVE"),
     ]
+    for idx, band in enumerate(_PROGRESSION_BANDS):
+        specs.append((f"progression.AGE_BAND_OFFSET[{idx}]", "float", "ovr", (),
+                      f"progression per-age-band OVR calibration offset ({band})"))
+    for name, val in sorted(_load_recipe_ebx(_DEFAULT_RECIPE_EARLY).items()):
+        if name in _P4_SUPERSIM_NAMES:
+            continue
+        vtype = "bool" if isinstance(val, bool) else ("float" if isinstance(val, float) else "int")
+        specs.append((name, vtype, None, (), "Sabos Franchise Mod / Mu_MuSupersimP4Final.fbmod recipe constant"))
     for feat in _BOOL_FEATURES:
         specs.append((f"{feat}.enabled", "bool", None, (), f"PROTORUNC switchboard enable flag for {feat}"))
     for prefix in ("contracts_ambition", "contracts_relationships"):
@@ -708,10 +749,11 @@ def clearance_entries(clearances_dir=None, *, expected_protorunc_sha256=_PROTORU
         if not flat:
             raise LedgerError(f"{path.name}: clearance config produced 0 entries")
         config_sha = _config_sha256(config)
-        if version == "protorunc-1":
+        if feature in _PROTORUNC_CLEARANCE_MANIFEST:
+            if version != "protorunc-1":
+                raise LedgerError(
+                    f"{path.name}: PROTORUNC manifest feature {feature!r} must have version 'protorunc-1', got {version!r}")
             verified_sha = _verify_clearance_report(doc, path, expected_sha256=expected_protorunc_sha256)
-            if feature not in _PROTORUNC_CLEARANCE_MANIFEST:
-                raise LedgerError(f"{path.name}: unexpected protorunc-1 feature {feature!r}")
             exp_count, exp_csha = _PROTORUNC_CLEARANCE_MANIFEST[feature]
             if len(flat) != exp_count:
                 raise LedgerError(
@@ -720,6 +762,8 @@ def clearance_entries(clearances_dir=None, *, expected_protorunc_sha256=_PROTORU
                 raise LedgerError(
                     f"{path.name}: config_sha256 {config_sha} does not match expected {exp_csha} for {feature}")
         else:
+            if version == "protorunc-1":
+                raise LedgerError(f"{path.name}: unexpected protorunc-1 feature {feature!r}")
             verified_sha = _verify_clearance_report(doc, path)
         seen_features.add(feature)
         season = int((doc.get("shadow_from") or {}).get("season") or 2026)
@@ -766,13 +810,14 @@ _P4_SUPERSIM_CONSTANTS = (
 )
 
 
-def _verify_p4_recipe(recipe_path, *, verify_recipe=True):
+def _verify_p4_recipe(recipe_path, *, verify_recipe=True, expected_sha256=_P4_RECIPE_SHA256):
     if not verify_recipe:
         return {"recipe_verified": False, "recipe_path": _repo_rel(recipe_path), "recipe_sha256": None}
     if not recipe_path or not Path(recipe_path).is_file():
         raise LedgerError(
             f"P4 supersim recipe not found: {recipe_path} (pass --recipe PATH or --no-recipe-check)")
     raw_bytes = Path(recipe_path).read_bytes()
+    recipe_sha = hashlib.sha256(raw_bytes).hexdigest()
     recipe = json.loads(raw_bytes.decode("utf-8"))
     by_key = {(op["asset"].rsplit("/", 1)[-1], op["path"]): op["value"]
               for op in recipe.get("ops", []) if op.get("op") == "ebx-set"}
@@ -783,10 +828,13 @@ def _verify_p4_recipe(recipe_path, *, verify_recipe=True):
         actual = canonical_value(name, by_key[(asset, field)])
         if actual != canonical_value(name, expected):
             raise LedgerError(f"{recipe_path}: {name} is {actual}, expected {expected}")
+    if expected_sha256 is not None and recipe_sha != expected_sha256:
+        raise LedgerError(
+            f"{recipe_path}: recipe_sha256 {recipe_sha} does not match expected {expected_sha256}")
     return {
         "recipe_verified": True,
         "recipe_path": _repo_rel(recipe_path),
-        "recipe_sha256": hashlib.sha256(raw_bytes).hexdigest(),
+        "recipe_sha256": recipe_sha,
     }
 
 
@@ -808,7 +856,7 @@ def _make_entry(name, raw_val, version, *, season=2026, scope=None, report_path=
 
 def canonical_entries(clearances_dir=None, *, recipe_path=None, verify_recipe=True):
     """Build the complete P6-03 ledger entries from PROTORUNC clearances and live engine/receipt sources."""
-    from engines import free_agency_engine, gm_trade_engine, retirement_policy, transactions_engine
+    from engines import free_agency_engine, gm_trade_engine, progression, retirement_policy, transactions_engine
     from engines.gm_direction import SLOTS as gm_direction_slots
     from engines.inbox import voice as inbox_voice
     from engines.tuning import supersim_loop
@@ -818,6 +866,8 @@ def canonical_entries(clearances_dir=None, *, recipe_path=None, verify_recipe=Tr
     cdir = Path(clearances_dir) if clearances_dir is not None else _DEFAULT_CLEARANCES
     rpath = Path(recipe_path) if recipe_path is not None else _DEFAULT_RECIPE
     _verify_p4_recipe(rpath, verify_recipe=verify_recipe)
+    recipe_source = rpath if rpath.is_file() else _DEFAULT_RECIPE
+    recipe_values = _load_recipe_ebx(recipe_source)
 
     entries = [
         # Trade flow (P3-08 + M-3766)
@@ -847,12 +897,28 @@ def canonical_entries(clearances_dir=None, *, recipe_path=None, verify_recipe=Tr
                     report_path="docs/reference/P4_06_SUPERSIM_TUNE.md", run_label="p4-06-tune",
                     note="relative supersim acceptance threshold max(0.02*best, 0.03)"),
     ]
-    # P4-06 / P4-07 supersim constants
-    for name, val, note in _P4_SUPERSIM_CONSTANTS:
+    # P4-06 / P4-07 supersim constants (12 primary + 2,172 Sabos base_op constants in recipe.json)
+    recipe_suffix = "" if verify_recipe else "; recipe_verified=false"
+    for name, _val, note in _P4_SUPERSIM_CONSTANTS:
         entries.append(_make_entry(
-            name, val, "p4-final", season=2026, scope="supersim",
+            name, recipe_values[name], "p4-final", season=2026, scope="supersim",
             report_path="docs/reference/P4_06_SUPERSIM_TUNE.md", run_label="mu-base-verify",
-            note=f"{note}; Mu_MuSupersimP4Final.fbmod (Mu Tune 0.1707, Mu Base 0.1730, PROTORUNC 0.163)"))
+            note=f"{note}; Mu_MuSupersimP4Final.fbmod (Mu Tune 0.1707, Mu Base 0.1730, PROTORUNC 0.163){recipe_suffix}"))
+    for name in sorted(recipe_values):
+        if name in _P4_SUPERSIM_NAMES:
+            continue
+        entries.append(_make_entry(
+            name, recipe_values[name], "p4-final", season=2026, scope="supersim",
+            report_path="docs/reference/P4_06_SUPERSIM_TUNE.md", run_label="mu-base-verify",
+            note=f"Sabos Franchise Mod / Mu_MuSupersimP4Final.fbmod base_op{recipe_suffix}"))
+
+    # P3-02 / P3-04a progression calibration (engines/progression.py AGE_BAND_OFFSET)
+    for idx, band in enumerate(_PROGRESSION_BANDS):
+        entries.append(_make_entry(
+            f"progression.AGE_BAND_OFFSET[{idx}]", progression.AGE_BAND_OFFSET[idx], "p3-04a",
+            season=2036, scope="progression", report_path="docs/reference/PROGRESSION_FIT_2026-11-12.md",
+            run_label="2035-2036-backtest",
+            note=f"band {band}; 2035->2036 Madden backtest (1,385 players), baseline kept per PROGRESSION_FIT_2026-11-12.md §9"))
 
     # P5 PROTORUNC 20 feature clearances
     entries.extend(clearance_entries(cdir, require_all_protorunc=True))
@@ -873,6 +939,11 @@ def canonical_entries(clearances_dir=None, *, recipe_path=None, verify_recipe=Tr
                     note=(f"JR-C / cf1debc4: Signed/Expiring players with OVR >= "
                           f"{league_office.RETIRE_ACTIVE_SIGNED_OVR_MIN} and age < "
                           f"{league_office.RETIRE_ACTIVE_SIGNED_MAX_AGE} protected")),
+        _make_entry("retirement.active_guards.signed_max_age", league_office.RETIRE_ACTIVE_SIGNED_MAX_AGE,
+                    "signed_ovr_75", season=2026, scope="retirement", report_path="docs/done/RETIRE_ACTIVE_PLAN.md",
+                    run_label="CAREER-TUNE-PROTORUNC",
+                    note=(f"JR-C / cf1debc4: exclusive upper age bound (< {league_office.RETIRE_ACTIVE_SIGNED_MAX_AGE}) "
+                          f"for RETIRE_ACTIVE signed protection")),
     ])
     for grp, floor in gm_direction_slots.items():
         entries.append(_make_entry(
@@ -901,6 +972,12 @@ def canonical_entries(clearances_dir=None, *, recipe_path=None, verify_recipe=Tr
         _make_entry("free_agency.org_facility_weight", free_agency_engine.ORG_FACILITY_W, "p5-12", season=2026,
                     scope="free_agency", report_path="docs/CLOSE_OUT_CHECKLIST.md", run_label="M-3902",
                     note="S_org = 0.70 S_contention + 0.30 facility_score (engines/free_agency_engine.py)"),
+        _make_entry("free_agency.vet_age", free_agency_engine.VET_AGE, "p5-12", season=2026,
+                    scope="free_agency", report_path="docs/CLOSE_OUT_CHECKLIST.md", run_label="M-3902",
+                    note="P5-12 veteran age threshold (>= 30) for family_travel_weight (engines/free_agency_engine.py VET_AGE)"),
+        _make_entry("free_agency.ego_room_worst", free_agency_engine.EGO_ROOM_WORST, "p5-12", season=2026,
+                    scope="free_agency", report_path="docs/CLOSE_OUT_CHECKLIST.md", run_label="M-3902",
+                    note="P5-12 worst locker/weight room grade (<= D+) triggering high-ego penalty (EGO_ROOM_WORST)"),
     ])
 
     # P7-01 Roster limits & P1-09/P1-10/P8-10 operational budgets
@@ -946,7 +1023,7 @@ def populate_entries(cur, entries, *, set_by=None, replace=False):
 
 
 def export_snapshot(cur=None, *, entries=None, freezes=None, include_db_meta=False,
-                    recipe_verified=True, recipe_path=None, recipe_sha256=None):
+                    recipe_verified=False, recipe_path=None, recipe_sha256=None):
     """Export the tuning ledger as a deterministic JSON-serializable snapshot dict."""
     if cur is not None:
         rows = all_rows(cur)
@@ -992,8 +1069,18 @@ def export_snapshot(cur=None, *, entries=None, freezes=None, include_db_meta=Fal
             fitem["frozen_at"] = fa.isoformat() if hasattr(fa, "isoformat") else str(fa)
         freezes_out.append(fitem)
 
+    unverified_db_p4 = any(
+        row.get("version") == "p4-final" and "recipe_verified=false" in str(row.get("note") or "")
+        for row in rows
+    )
+    effective_recipe_verified = bool(recipe_verified) and not unverified_db_p4
     resolved_recipe_path = _repo_rel(recipe_path) if recipe_path else _repo_rel(_DEFAULT_RECIPE)
-    resolved_recipe_sha = (recipe_sha256 if recipe_sha256 is not None else _P4_RECIPE_SHA256) if recipe_verified else None
+    if effective_recipe_verified:
+        if not recipe_sha256:
+            raise LedgerError("export_snapshot(recipe_verified=True) requires recipe_sha256")
+        resolved_recipe_sha = recipe_sha256
+    else:
+        resolved_recipe_sha = None
 
     return {
         "schema": "mu-tuning-ledger-v1",
@@ -1021,7 +1108,7 @@ def export_snapshot(cur=None, *, entries=None, freezes=None, include_db_meta=Fal
                 "mod_name": "Mu_MuSupersimP4Final.fbmod",
                 "recipe_path": resolved_recipe_path,
                 "recipe_sha256": resolved_recipe_sha,
-                "recipe_verified": bool(recipe_verified),
+                "recipe_verified": effective_recipe_verified,
                 "mu_tune_score": 0.1707,
                 "mu_base_score": 0.1730,
             },
@@ -1049,6 +1136,11 @@ def export_snapshot(cur=None, *, entries=None, freezes=None, include_db_meta=Fal
                 "version": "p7-01",
                 "report_path": "docs/CLOSE_OUT_CHECKLIST.md",
                 "run_label": "CAREER-MUBASE",
+            },
+            "progression_p3_04a": {
+                "version": "p3-04a",
+                "report_path": "docs/reference/PROGRESSION_FIT_2026-11-12.md",
+                "run_label": "2035-2036-backtest",
             },
         },
         "constant_count": len(constants_out),
