@@ -45,6 +45,7 @@ OCR_BACKEND_ENV = "MU_PILOT_OCR"
 DEFAULT_SEAT_URL = "http://127.0.0.1:17420"
 SEAT_PROBE_TIMEOUT_S = 0.25
 AGENT = Path(__file__).resolve().with_name("win_agent.py")
+CPU_OCR = Path(__file__).resolve().with_name("cpu_ocr.py")
 
 # The shared loopback token (§2.1): the daemon and the Seat 2 bridge answer `POST /call` and
 # `POST /shutdown` only with this header. It is a shared secret read from a state file both sides can
@@ -234,8 +235,13 @@ def seat2_token() -> str:
 
 
 def local_agent_sha256() -> str:
-    """`win_agent.py`'s sha256 as this checkout holds it, compared with a daemon's `/health`."""
-    return hashlib.sha256(AGENT.read_bytes()).hexdigest()
+    """`win_agent.py` + `cpu_ocr.py` sha256 as this checkout holds them, compared with a daemon's `/health`."""
+    h = hashlib.sha256()
+    h.update(AGENT.read_bytes())
+    if CPU_OCR.is_file():
+        h.update(b"\0")
+        h.update(CPU_OCR.read_bytes())
+    return h.hexdigest()
 
 
 def daemon_enabled() -> bool:

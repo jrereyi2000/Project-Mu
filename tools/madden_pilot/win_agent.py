@@ -712,13 +712,17 @@ def _load_cpu_ocr():
 def ocr_backend_mode(override: str | None = None) -> str:
     """Resolve OCR backend mode from CLI ``override`` or ``MU_PILOT_OCR``:
 
-    * ``'auto'`` (default when unset/empty): CPU RapidOCR first, clean fallback to ``winrt`` if
-      ``rapidocr``/``cv2``/``onnxruntime`` is not installed;
-    * ``'cpu'`` (also accepts ``'rapidocr'``): require CPU RapidOCR (no silent fallback);
+    * ``'cpu'`` (default when unset/empty, matching ``DEFAULT_OCR_BACKEND``; also accepts
+      ``'rapidocr'``): require CPU RapidOCR (no silent fallback);
+    * ``'auto'``: CPU RapidOCR first, clean fallback to ``winrt`` if ``rapidocr``/``cv2``/
+      ``onnxruntime`` is not installed;
     * ``'winrt'`` (also accepts ``'windows'``): force Windows ``winrt`` OCR.
     """
-    raw = (override if override is not None else os.environ.get(OCR_BACKEND_ENV) or "").strip().lower()
-    if not raw or raw == "auto":
+    raw_override = (override or "").strip() if override is not None else ""
+    raw = (raw_override or os.environ.get(OCR_BACKEND_ENV) or "").strip().lower()
+    if not raw:
+        return DEFAULT_OCR_BACKEND
+    if raw == "auto":
         return "auto"
     if raw in ("cpu", "rapidocr"):
         return "cpu"
@@ -1511,7 +1515,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--out", required=True)
     s.add_argument("--ocr", action="store_true")
     s.add_argument("--ocr-backend", dest="ocr_backend", default=None,
-                   help=f"OCR backend override (auto, cpu, winrt; default {OCR_BACKEND_ENV} else cpu with winrt fallback)")
+                   help=f"OCR backend override (auto, cpu, winrt; default {OCR_BACKEND_ENV} else {DEFAULT_OCR_BACKEND})")
     s.add_argument("--hash", action="store_true",
                    help="also return the frame's 64-bit average hash (hex); pair it with no --ocr for a "
                         "cheap 'has the screen changed?' look")
@@ -1550,7 +1554,7 @@ def build_parser() -> argparse.ArgumentParser:
                    help="click a measured screen point with --x/--y (refused without it; the point "
                         "must still resolve to EA's own EA Splash Screen root)")
     s.add_argument("--ocr-backend", dest="ocr_backend", default=None,
-                   help=f"OCR backend override (auto, cpu, winrt; default {OCR_BACKEND_ENV} else cpu with winrt fallback)")
+                   help=f"OCR backend override (auto, cpu, winrt; default {OCR_BACKEND_ENV} else {DEFAULT_OCR_BACKEND})")
     s.set_defaults(fn=cmd_click)
     s = sub.add_parser("record")
     s.add_argument("--title", default=MADDEN_TITLE)
@@ -1613,9 +1617,15 @@ def session_id() -> int:
 
 
 def agent_sha256() -> str:
-    """The sha256 of this file, so a client can tell a stale daemon from the current code (R5)."""
+    """The sha256 of this file and sibling `cpu_ocr.py`, so a client can tell a stale daemon (R5)."""
     try:
-        return hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
+        h = hashlib.sha256()
+        h.update(Path(__file__).read_bytes())
+        cpu_path = Path(__file__).resolve().with_name("cpu_ocr.py")
+        if cpu_path.is_file():
+            h.update(b"\0")
+            h.update(cpu_path.read_bytes())
+        return h.hexdigest()
     except OSError:
         return ""
 

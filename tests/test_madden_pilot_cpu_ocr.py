@@ -270,6 +270,7 @@ def test_cpu_ocr_bgr_and_image_rescale_back_to_original_coords(monkeypatch):
 
 def test_win_agent_defaults_to_cpu_ocr_end_to_end(monkeypatch, tmp_path):
     """win_agent defaults to cpu_ocr with no winrt stubbed and returns identical lines/words."""
+    pytest.importorskip("rapidocr")
     import importlib.util
     import types
 
@@ -434,3 +435,65 @@ def test_pause_menu_super_sim_alias_highlights_super(tmp_path):
     spec = CAT["screens"]["PAUSE_MENU"]
     assert classify(frame, CAT) == "PAUSE_MENU"
     assert border_highlight(frame, spec["options"], aliases=spec.get("aliases")) == "SUPER"
+
+
+def test_player_card_stats_and_contracts_alias_highlights_split_ccontracts(tmp_path):
+    """MED-1: cpu_ocr splits STATS & CONTRACTS into STATS & + oversized CCONTRACTS; alias recovers it."""
+    png = tmp_path / "player_card.png"
+    img = Image.new("RGB", (400, 900), (15, 18, 28))
+    d = ImageDraw.Draw(img)
+    # PLAYER_CARD k=2 rail outline spanning STATS & and CCONTRACTS (y=313..408)
+    d.rectangle([20, 313, 200, 408], outline=(240, 240, 240), width=3)
+    img.save(png)
+
+    words = [
+        {"text": "GOALS", "box": [53, 175, 48, 22], "line": 0},
+        {"text": "VIEW", "box": [53, 250, 40, 20], "line": 1},
+        {"text": "IN", "box": [98, 250, 18, 20], "line": 1},
+        {"text": "DEPTH", "box": [120, 250, 48, 20], "line": 1},
+        {"text": "CHART", "box": [59, 285, 40, 20], "line": 2},
+        {"text": "STATS", "box": [53, 360, 40, 24], "line": 3},
+        {"text": "&", "box": [93, 360, 8, 24], "line": 3},
+        {"text": "CCONTRACTS", "box": [44, 375, 148, 24], "line": 4},
+        {"text": "EDIT", "box": [53, 800, 38, 22], "line": 5},
+        {"text": "PLAYER", "box": [96, 800, 60, 22], "line": 5},
+    ]
+    frame = Frame(
+        str(png),
+        words,
+        ["GOALS", "VIEW IN DEPTH", "CHART", "STATS &", "CCONTRACTS", "EDIT PLAYER"],
+        size=(400, 900),
+    )
+    spec = CAT["screens"]["PLAYER_CARD"]
+    assert border_highlight(
+        frame,
+        spec["options"],
+        reach=spec.get("border_reach", 0.06),
+        aliases=spec.get("aliases"),
+    ) == "STATS & CONTRACTS"
+
+
+def test_cpu_ocr_displaced_word_box_falls_back_to_line_box():
+    """LOW-1: when word_results places a word's centre outside ±4 px of its line box, split the line box."""
+    fake_out = SimpleNamespace(
+        txts=[" CONTRACTS", "STATS & CONTRACTS"],
+        boxes=[
+            [[41, 373], [113, 373], [113, 397], [41, 397]],
+            [[41, 420], [211, 420], [211, 444], [41, 444]],
+        ],
+        word_results=[
+            [("CONTRACTS", 0.99, [[113, 373], [194, 373], [194, 397], [113, 397]])],
+            [
+                ("STATS", 0.99, [[41, 420], [91, 420], [91, 444], [41, 444]]),
+                ("&", 0.99, [[96, 420], [106, 420], [106, 444], [96, 444]]),
+                ("CONTRACTS", 0.99, [[230, 420], [320, 420], [320, 444], [230, 444]]),
+            ],
+        ],
+    )
+    lines, words = cpu_ocr.rapid_result_to_words(fake_out, sx=1.0, sy=1.0)
+    assert lines == [" CONTRACTS", "STATS & CONTRACTS"]
+    assert words[0] == {"text": "CONTRACTS", "box": [41, 373, 72, 24], "line": 0}
+    assert [w["text"] for w in words[1:]] == ["STATS", "&", "CONTRACTS"]
+    for w in words[1:]:
+        cx = w["box"][0] + w["box"][2] / 2.0
+        assert 41 - 4 <= cx <= 211 + 4

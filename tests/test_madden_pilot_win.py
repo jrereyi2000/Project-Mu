@@ -1595,3 +1595,41 @@ def test_convert_args_forwards_mu_pilot_ocr_only_when_set(win, monkeypatch, tmp_
     key_args = win.convert_args(["key", "--name", "space"])
     assert "--ocr-backend" not in key_args
 
+
+def test_local_agent_sha256_tracks_cpu_ocr_and_restarts_stale_daemon(win, daemon, monkeypatch, tmp_path):
+    """LOW-4: win.local_agent_sha256 matches win_agent.agent_sha256 and detects cpu_ocr.py edits."""
+    import importlib.util
+    import types
+
+    for name in ("win32api", "win32con", "win32gui", "win32process"):
+        monkeypatch.setitem(sys.modules, name, types.ModuleType(name))
+
+    agent_path = Path(win.AGENT)
+    spec = importlib.util.spec_from_file_location("wa_hash_match", agent_path)
+    agent_mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(agent_mod)
+    assert win.local_agent_sha256() == agent_mod.agent_sha256()
+
+    old_sha = win.local_agent_sha256()
+    state, _srv = daemon(sha=old_sha)
+    state.on_shutdown = lambda: setattr(state, "alive", False)
+
+    cpu_copy = tmp_path / "cpu_ocr.py"
+    cpu_copy.write_text(Path(win.CPU_OCR).read_text() + "\n# edited cpu_ocr\n")
+    monkeypatch.setattr(win, "CPU_OCR", cpu_copy)
+    new_sha = win.local_agent_sha256()
+    assert new_sha != old_sha
+
+    fresh = _FakeDaemon(new_sha)
+    fsrv = _serve(fresh)
+    state_file = tmp_path / "daemon-state.json"
+    try:
+        _fake_popen(win, monkeypatch,
+                    on_start=lambda argv, kw: _write_state(state_file, fsrv, fresh.sha))
+        out = win.call(["windows"])
+        assert out == {"ok": True, "via": "daemon"}
+        assert state.shutdowns == 1
+        assert fresh.calls == [{"args": ["windows"], "timeout": win.DEFAULT_TIMEOUT_S}]
+    finally:
+        _stop(fsrv)
+

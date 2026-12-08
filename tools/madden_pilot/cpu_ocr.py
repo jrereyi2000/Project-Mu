@@ -134,16 +134,27 @@ def rapid_result_to_words(out: Any, sx: float = 1.0, sy: float = 1.0) -> tuple[l
     words: list[dict] = []
     if wres is not None and len(wres) == len(txts):
         for li, (line_txt, line_words) in enumerate(zip(txts, wres)):
+            line_box = _poly_to_box(boxes[li], sx, sy) if li < len(boxes) else None
             if line_words:
                 aligned = _align_word_results(str(line_txt), line_words, li, sx, sy)
                 if aligned is not None:
-                    words.extend(aligned)
+                    line_out = aligned
                 else:
+                    line_out = []
                     for item in line_words:
                         wtxt, poly = str(item[0]), item[2]
-                        words.extend(_split_line_words(wtxt, _poly_to_box(poly, sx, sy), li))
+                        line_out.extend(_split_line_words(wtxt, _poly_to_box(poly, sx, sy), li))
+                if line_box is not None and any(
+                    not (
+                        line_box[0] - 4 <= w["box"][0] + w["box"][2] / 2.0 <= line_box[0] + line_box[2] + 4
+                        and line_box[1] - 4 <= w["box"][1] + w["box"][3] / 2.0 <= line_box[1] + line_box[3] + 4
+                    )
+                    for w in line_out
+                ):
+                    line_out = _split_line_words(str(line_txt).strip(), line_box, li)
+                words.extend(line_out)
             else:
-                b = _poly_to_box(boxes[li], sx, sy) if li < len(boxes) else [0, 0, 1, 1]
+                b = line_box if line_box is not None else [0, 0, 1, 1]
                 words.extend(_split_line_words(str(line_txt), b, li))
     else:
         for li, line_txt in enumerate(txts):

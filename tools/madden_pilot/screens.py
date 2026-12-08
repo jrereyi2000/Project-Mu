@@ -1137,7 +1137,9 @@ QUARTER_SECONDS = 15 * 60      # no game clock reads higher than a full quarter
 _QUARTER_LABEL = {"1ST": "1ST", "IST": "1ST", "2ND": "2ND", "3RD": "3RD", "4TH": "4TH",
                   "OT": "OT"}
 _QUARTER_NUM = {"1ST": 1, "IST": 1, "2ND": 2, "3RD": 3, "4TH": 4, "OT": "OT"}
-_QUARTER_LINE_RE = re.compile(r"\b(1ST|IST|2ND|3RD|4TH|OT)\b")
+_QUARTER_LINE_RE = re.compile(
+    r"\b(1ST|IST|2ND|3RD|4TH|OT)(?:\b|(?=\d{1,2}\s*[:;.]\s*\d{2}(?!\d)))"
+)
 _CLOCK_RE = re.compile(r"(\d{1,2})\s*[:;.]\s*(\d{2})(?!\d)")
 _TIME_WORD_RE = re.compile(
     r"\d{1,2}:\d{2}|:\d{2}|^(1ST|2ND|3RD|4TH|OT|HALF|FINAL|KICKOFF)$")

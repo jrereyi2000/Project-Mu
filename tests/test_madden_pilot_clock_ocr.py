@@ -267,6 +267,14 @@ class HorizontalClockTest(unittest.TestCase):
         self.assertIsNone(extract_clock(frame(lines=[":40", "2ND"])))
         self.assertIsNone(extract_clock(None))
 
+    def test_glued_quarter_and_clock_reads_on_one_line(self):
+        """LOW-2: cpu_ocr glues quarter and clock (e.g. '1st10:57')."""
+        read = extract_clock(frame(lines=["1st10:57"]))
+        self.assertEqual(read, {"quarter": "1ST", "clock": "10:57", "quarter_num": 1,
+                                "seconds": 657, "source": "ocr_pair"})
+        self.assertEqual(extract_clock(frame(lines=["OT4:00"]))["seconds"], 240)
+        self.assertIsNone(extract_clock(frame(lines=["1st35"])))
+
 
 # ---------------------------------------------------------------- SUPERSIM_MENU under an overlay
 # The plan's survey of drive/steps/0004..0018 (section 0.3 / 2.4): the probe overlay sat over the

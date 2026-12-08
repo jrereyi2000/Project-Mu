@@ -459,8 +459,7 @@ def test_state_file_holds_port_token_pid_session_and_sha(agent, tmp_path):
         assert info["pid"] == os.getpid()
         assert info["session_id"] == agent.session_id()
         assert re.fullmatch(r"[0-9a-f]{32}", info["token"])
-        assert info["agent_sha256"] == hashlib.sha256(
-            Path(agent.__file__).read_bytes()).hexdigest()
+        assert info["agent_sha256"] == agent.agent_sha256()
         assert isinstance(info["started"], str) and info["started"]
     finally:
         srv.server_close()
@@ -882,7 +881,7 @@ def test_default_ocr_uses_cpu_ocr_with_cached_engine_for_png_and_memory(agent, m
 
 
 def test_auto_ocr_falls_back_to_winrt_when_rapidocr_missing(agent, monkeypatch, rig, tmp_path):
-    monkeypatch.delenv("MU_PILOT_OCR", raising=False)
+    monkeypatch.setenv("MU_PILOT_OCR", "auto")
     monkeypatch.setitem(sys.modules, "rapidocr", None)
     rec = install_winrt(monkeypatch)
     install_mss(monkeypatch, Image.new("RGB", (320, 180), (5, 6, 7)))
@@ -893,6 +892,26 @@ def test_auto_ocr_falls_back_to_winrt_when_rapidocr_missing(agent, monkeypatch, 
     assert res["ocr_backend"] == "winrt"
     assert res["lines"] == ["MAIN MENU", "FRANCHISE"]
     assert rec["engine_builds"] == 1
+
+
+def test_unset_ocr_defaults_to_cpu_and_refuses_silent_winrt_fallback(agent, monkeypatch, rig, tmp_path):
+    """LOW-3: unset MU_PILOT_OCR resolves to DEFAULT_OCR_BACKEND ('cpu'), never silent auto->winrt."""
+    monkeypatch.delenv("MU_PILOT_OCR", raising=False)
+    monkeypatch.setitem(sys.modules, "rapidocr", None)
+    install_winrt(monkeypatch)
+    install_mss(monkeypatch, Image.new("RGB", (320, 180), (5, 6, 7)))
+    out = tmp_path / "frame.png"
+
+    assert agent.ocr_backend_mode() == agent.DEFAULT_OCR_BACKEND == "cpu"
+    refused = agent.run_command(["look", "--title", "Madden", "--out", str(out), "--ocr"])
+    assert refused["ok"] is False
+    assert "rapidocr" in refused["error"]
+
+    monkeypatch.setenv("MU_PILOT_OCR", "winrt")
+    assert agent.ocr_backend_mode("") == "winrt"
+    fallback = agent.run_command(["look", "--title", "Madden", "--out", str(out), "--ocr",
+                                  "--ocr-backend", "auto"])
+    assert fallback["ok"] is True and fallback["ocr_backend"] == "winrt"
 
 
 def test_explicit_cpu_ocr_refuses_fallback_and_cli_flag_overrides_env(agent, monkeypatch, rig, tmp_path):
@@ -1021,4 +1040,30 @@ def test_execute_never_runs_a_command_whose_lock_wait_timed_out(agent, monkeypat
         holder.join(JOIN_S)
         if agent.COMMAND_LOCK.locked():                # never leave the module's lock held
             agent.COMMAND_LOCK.release()
+
+
+def test_agent_sha256_changes_when_cpu_ocr_changes(monkeypatch, tmp_path):
+    """LOW-4: agent_sha256 covers both win_agent.py and sibling cpu_ocr.py."""
+    import importlib.util
+    import shutil
+
+    for name in ("win32api", "win32con", "win32gui", "win32process"):
+        monkeypatch.setitem(sys.modules, name, types.ModuleType(name))
+
+    wa_copy = tmp_path / "win_agent.py"
+    cpu_copy = tmp_path / "cpu_ocr.py"
+    shutil.copy2(Path(__file__).resolve().parents[1] / "tools" / "madden_pilot" / "win_agent.py", wa_copy)
+    shutil.copy2(Path(__file__).resolve().parents[1] / "tools" / "madden_pilot" / "cpu_ocr.py", cpu_copy)
+
+    def _load(name):
+        spec = importlib.util.spec_from_file_location(name, wa_copy)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+
+    sha1 = _load("wa_sha_probe_1").agent_sha256()
+    cpu_copy.write_text(cpu_copy.read_text() + "\n# cpu_ocr change\n")
+    sha2 = _load("wa_sha_probe_2").agent_sha256()
+    assert sha1 != hashlib.sha256(wa_copy.read_bytes()).hexdigest()
+    assert sha1 != sha2
 
