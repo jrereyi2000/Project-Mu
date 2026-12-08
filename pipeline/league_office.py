@@ -2313,6 +2313,10 @@ def _apply_free_agent_flip(plan, out):
     return done
 
 
+RETIRE_ACTIVE_SIGNED_OVR_MIN = 75
+RETIRE_ACTIVE_SIGNED_MAX_AGE = 35
+
+
 class ActiveRetirementGuards:
     """Q-d / F9 / JR-5 eligibility and positional-floor guards shared by step_retirements and tools.retirement_replay."""
 
@@ -2404,8 +2408,8 @@ class ActiveRetirementGuards:
         age = p.get("age")
         # JR-C / JR-5: protect OVR >= 75 on Expiring players as well as Signed (age < 35)
         if (status in ("Signed", "Expiring") and not isinstance(ovr, bool)
-                and isinstance(ovr, (int, float)) and ovr >= 75
-                and not isinstance(age, bool) and isinstance(age, int) and age < 35):
+                and isinstance(ovr, (int, float)) and ovr >= RETIRE_ACTIVE_SIGNED_OVR_MIN
+                and not isinstance(age, bool) and isinstance(age, int) and age < RETIRE_ACTIVE_SIGNED_MAX_AGE):
             return "signed_ovr_75"
         grp = position_group(ls.position(p.get("position"))) if rostered else None
         floor = RETIRE_ACTIVE_POSITION_FLOORS.get(grp, 0) if grp else 0

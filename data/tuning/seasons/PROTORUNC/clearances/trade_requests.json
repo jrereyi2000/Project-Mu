@@ -1,0 +1,27 @@
+{
+ "config": {
+  "baseline_probability": 0.08,
+  "breach_observations": 2,
+  "higher_probability": 0.14,
+  "lower_probability": 0.04,
+  "reactivity_rule": "trait-v1",
+  "repair_observations": 2,
+  "role_observations": 4
+ },
+ "feature": "trade_requests",
+ "report_path": "/home/jrereyi/Project-Mu/data/tuning/seasons/PROTORUNC/features_2026.md",
+ "report_sha256": "7e79cbb404fe55443e5f37564c699563c3216fdb21384ff4a7c6f65f94065183",
+ "schema": "personality-feature-clearance-v1",
+ "shadow_from": {
+  "season": 2026,
+  "tick": 1
+ },
+ "shadow_to": {
+  "season": 2027,
+  "tick": 1
+ },
+ "source_db": "madden_tune_protorunc",
+ "source_label": "CAREER-TUNE-PROTORUNC",
+ "source_league_id": 1287775425,
+ "version": "protorunc-1"
+}

@@ -2,8 +2,10 @@
 
   python3 -m tools.tuning_ledger add --constant NAME --value V --version V1 [--unit u] [--season N] [--scope s]
                                      [--report PATH] [--run LABEL] [--note TEXT] [--replace] [--set-by WHO]
-  python3 -m tools.tuning_ledger populate [--from-json PATH | --from-clearances DIR] [--replace] [--set-by WHO]
-  python3 -m tools.tuning_ledger export [--out PATH] [--from-clearances DIR] [--set-by WHO] [--include-db-meta]
+  python3 -m tools.tuning_ledger populate [--from-json PATH | --from-clearances DIR | --canonical]
+                                          [--recipe PATH] [--no-recipe-check] [--replace] [--set-by WHO]
+  python3 -m tools.tuning_ledger export [--out PATH] [--from-clearances DIR | --canonical] [--recipe PATH]
+                                        [--no-recipe-check] [--set-by WHO] [--include-db-meta]
   python3 -m tools.tuning_ledger show [--constant NAME] [--version V1] [--json]
   python3 -m tools.tuning_ledger diff V1 V2
   python3 -m tools.tuning_ledger freeze --version V [--report PATH] [--run LABEL] [--note TEXT] [--replace]
@@ -22,6 +24,7 @@ Exit 0 ok, 1 a ledger conflict (a duplicate version without --replace, a frozen 
 import argparse
 import json
 import os
+import re
 import sys
 
 from engines.tuning import tuning_ledger as led
@@ -53,11 +56,18 @@ def _dbname(conn, dsn):
         return "?"
 
 
+def _redact_dsn(dsn):
+    text = str(dsn or "")
+    text = re.sub(r"://([^:@/\s]+):([^@/\s]+)@", r"://\1:***@", text)
+    text = re.sub(r"(?i)(\bpassword\s*=\s*)(?:'[^']*'|\"[^\"]*\"|\S+)", r"\1***", text)
+    return text
+
+
 def _write_target(conn, dsn):
     name = _dbname(conn, dsn)
     if not str(name).startswith(WRITE_PREFIX):
         raise PermissionError(f"refusing {name!r}: the tuning ledger writes only to a {WRITE_PREFIX}* database "
-                              f"(a read-only `show`/`diff` runs anywhere); DSN {dsn}")
+                              f"(a read-only `show`/`diff` runs anywhere); DSN {_redact_dsn(dsn)}")
     print(f"target: {name}")
     return name
 
@@ -146,9 +156,16 @@ def _freeze(args, conn):
 
 def _load_entries_for_populate(args):
     if args.from_clearances is not None:
-        return led.canonical_entries(clearances_dir=args.from_clearances)
+        return led.canonical_entries(
+            clearances_dir=args.from_clearances,
+            recipe_path=args.recipe,
+            verify_recipe=not args.no_recipe_check,
+        )
     if args.canonical:
-        return led.canonical_entries()
+        return led.canonical_entries(
+            recipe_path=args.recipe,
+            verify_recipe=not args.no_recipe_check,
+        )
     json_path = args.from_json or os.path.join(str(led._REPO_ROOT), "data", "tuning", "frozen.json")
     try:
         with open(json_path, encoding="utf-8") as fh:
@@ -176,10 +193,23 @@ def _export(args, conn):
         snapshot = led.export_snapshot(conn.cursor(), include_db_meta=args.include_db_meta)
     else:
         actor_value = led.actor(args.set_by)
-        entries = led.canonical_entries(clearances_dir=args.from_clearances)
+        entries = led.canonical_entries(
+            clearances_dir=args.from_clearances,
+            recipe_path=args.recipe,
+            verify_recipe=not args.no_recipe_check,
+        )
         for entry in entries:
             entry["set_by"] = entry.get("set_by") or actor_value
-        snapshot = led.export_snapshot(entries=entries)
+        recipe_info = led._verify_p4_recipe(
+            args.recipe if args.recipe is not None else led._DEFAULT_RECIPE,
+            verify_recipe=not args.no_recipe_check,
+        )
+        snapshot = led.export_snapshot(
+            entries=entries,
+            recipe_verified=recipe_info["recipe_verified"],
+            recipe_path=recipe_info["recipe_path"],
+            recipe_sha256=recipe_info["recipe_sha256"],
+        )
     rendered = json.dumps(snapshot, indent=2) + "\n"
     if args.out:
         os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
@@ -220,6 +250,8 @@ def main(argv=None, connect=None):
     populate.add_argument("--from-json", help="snapshot JSON path (default data/tuning/frozen.json)")
     populate.add_argument("--from-clearances", help="PROTORUNC clearances directory (builds canonical entries)")
     populate.add_argument("--canonical", action="store_true", help="build canonical entries from default clearances/receipts")
+    populate.add_argument("--recipe", help="path to Mu_MuSupersimP4Final recipe.json for --canonical/--from-clearances")
+    populate.add_argument("--no-recipe-check", action="store_true", help="skip P4 supersim recipe.json verification")
     populate.add_argument("--replace", action="store_true", help="overwrite existing (constant, version) rows")
     populate.add_argument("--set-by", help="who set it (default MU_SET_BY, else MU_AGENT_MODEL)")
 
@@ -228,6 +260,8 @@ def main(argv=None, connect=None):
     export.add_argument("--out", help="write JSON to PATH (default stdout)")
     export.add_argument("--from-clearances", help="build offline from clearances dir without reading a DB")
     export.add_argument("--canonical", action="store_true", help="build offline from default clearances/receipts without a DB")
+    export.add_argument("--recipe", help="path to Mu_MuSupersimP4Final recipe.json for offline canonical export")
+    export.add_argument("--no-recipe-check", action="store_true", help="skip P4 supersim recipe.json verification (recorded in export)")
     export.add_argument("--include-db-meta", action="store_true", help="include row id and set_at/frozen_at timestamps")
     export.add_argument("--set-by", help="who set it for offline export (default MU_SET_BY, else MU_AGENT_MODEL)")
 
@@ -264,7 +298,7 @@ def main(argv=None, connect=None):
         try:
             conn = (connect or _connect)(args.dsn)
         except Exception as err:            # noqa: BLE001 - a bad DSN is a bad request, not a traceback
-            print(f"cannot connect to {args.dsn!r}: {err}", file=sys.stderr)
+            print(f"cannot connect to {_redact_dsn(args.dsn)!r}: {err}", file=sys.stderr)
             return 2
     try:
         return handler(args, conn)

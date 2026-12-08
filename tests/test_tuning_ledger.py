@@ -464,7 +464,7 @@ def test_clearance_entries_verifies_report_sha256_and_flattens(tmp_path):
     doc = {
         "schema": "personality-feature-clearance-v1",
         "feature": "development_opportunity",
-        "version": "protorunc-1",
+        "version": "synthetic-1",
         "shadow_from": {"season": 2026, "tick": 1},
         "shadow_to": {"season": 2027, "tick": 1},
         "report_path": str(report),
@@ -483,6 +483,7 @@ def test_clearance_entries_verifies_report_sha256_and_flattens(tmp_path):
     entries = led.clearance_entries(cdir)
     assert len(entries) == 6
     assert {e["constant_name"]: e["value"] for e in entries}["development_opportunity.close_score_window"] == "5"
+    assert "config_sha256=" in entries[0]["note"]
 
     doc["report_sha256"] = "0" * 64
     (cdir / "development_opportunity.json").write_text(json.dumps(doc), encoding="utf-8")
@@ -506,5 +507,265 @@ def test_cli_populate_and_export_roundtrip_from_frozen_json(monkeypatch, capsys,
 def test_cli_populate_refuses_non_scratch_database(monkeypatch, capsys):
     cli, connect, _cur = _cli(monkeypatch, name="madden_mu2026")
     frozen_path = os.path.join(ROOT, "data", "tuning", "frozen.json")
-    assert cli.main(["populate", "--from-json", frozen_path, "--dsn", "x"], connect=connect) == 2
-    assert "mu_scratch_" in capsys.readouterr().err
+    assert cli.main(
+        ["populate", "--from-json", frozen_path, "--dsn", "host=localhost dbname=madden_mu2026 password=supersecret"],
+        connect=connect,
+    ) == 2
+    err = capsys.readouterr().err
+    assert "mu_scratch_" in err
+    assert "supersecret" not in err
+    assert "password=***" in err
+
+    assert cli.main(
+        ["populate", "--from-json", frozen_path, "--dsn", "postgresql://postgres:supersecret@localhost/madden_mu2026"],
+        connect=connect,
+    ) == 2
+    err = capsys.readouterr().err
+    assert "supersecret" not in err
+    assert "postgres:***@localhost" in err
+
+
+def test_frozen_json_matches_live_code_constants():
+    import dataclasses
+    from engines import free_agency_engine, gm_trade_engine, retirement_policy, transactions_engine
+    from engines.gm_direction import SLOTS as gm_direction_slots
+    from engines.inbox import voice as inbox_voice
+    from engines.tuning import supersim_loop
+    from newsroom import press_agents
+    from personality import features as pf
+    from pipeline import league_office
+
+    frozen_path = os.path.join(ROOT, "data", "tuning", "frozen.json")
+    payload = json.loads(open(frozen_path, encoding="utf-8").read())
+    frozen = {row["constant_name"]: row["value"] for row in payload["constants"]}
+    assert set(led.DECLARED) == set(frozen) == {r["constant_name"] for r in payload["constants"]}
+
+    live_map = {
+        "TALK_STALL": gm_trade_engine.TALK_STALL,
+        "IN_SEASON_TARGET": gm_trade_engine.IN_SEASON_TARGET,
+        "MAX_NEW_PER_WEEK": gm_trade_engine.MAX_NEW_PER_WEEK,
+        "MAX_OPEN": gm_trade_engine.MAX_OPEN,
+        "IN_SEASON_MAX_OPEN": gm_trade_engine.IN_SEASON_MAX_OPEN,
+        "MAX_BLOCKBUSTERS": gm_trade_engine.MAX_BLOCKBUSTERS,
+        "supersim_loop.NOISE_FLOOR": supersim_loop.NOISE_FLOOR,
+        "supersim_loop.GAIN": supersim_loop.GAIN,
+        "retirement.policy_version": retirement_policy.CALIBRATED_POLICY_VERSION,
+        "retirement.active_policy_version": retirement_policy.CALIBRATED_ACTIVE_POLICY_VERSION,
+        "retirement.active_guards.signed_ovr_min": league_office.RETIRE_ACTIVE_SIGNED_OVR_MIN,
+        "free_agency.family_travel_weight": free_agency_engine.FAMILY_TRAVEL_W,
+        "free_agency.ego_facility_penalty": free_agency_engine.EGO_PENALTY,
+        "free_agency.high_ego_threshold": free_agency_engine.HIGH_EGO,
+        "free_agency.facility_refusal_band": free_agency_engine.REFUSAL_BAND,
+        "free_agency.org_contention_weight": free_agency_engine.ORG_CONTENTION_W,
+        "free_agency.org_facility_weight": free_agency_engine.ORG_FACILITY_W,
+        "transactions.roster_limit": transactions_engine.ROSTER_LIMIT,
+        "transactions.offseason_roster_limit": transactions_engine.OFFSEASON_ROSTER_LIMIT,
+        "inbox.INBOX_LLM_BUDGET_S": inbox_voice.INBOX_LLM_BUDGET_S,
+        "press.BASE_PATIENCE": press_agents.BASE_PATIENCE,
+    }
+    for grp, floor in gm_direction_slots.items():
+        live_map[f"retirement.active_guards.position_floor[{grp}]"] = floor
+
+    assert league_office.RETIRE_ACTIVE_SIGNED_MAX_AGE == 35
+    for name, raw_val in live_map.items():
+        assert led.canonical_value(name, raw_val) == frozen[name], name
+
+    # Recipe constants (12) against committed recipe.json
+    recipe = json.loads(open(os.path.join(ROOT, "data", "mod_builds", "mu_supersim_p4_final", "recipe.json"), encoding="utf-8").read())
+    by_key = {(op["asset"].rsplit("/", 1)[-1], op["path"]): op["value"]
+              for op in recipe["ops"] if op.get("op") == "ebx-set"}
+    for name, expected, _note in led._P4_SUPERSIM_CONSTANTS:
+        asset, field = name.split(".", 1)
+        assert led.canonical_value(name, by_key[(asset, field)]) == frozen[name]
+        assert led.canonical_value(name, expected) == frozen[name]
+
+    # All 189 retirement.{policy,active_policy}.* rows from live retirement_policy
+    ret_count = 0
+    for branch, pol in (
+        ("policy", retirement_policy.calibrated_policy()),
+        ("active_policy", retirement_policy.calibrated_active_policy()),
+    ):
+        d = dataclasses.asdict(pol)
+        d.pop("version", None)
+        for name, val in led._flatten_config(d, f"retirement.{branch}"):
+            assert led.canonical_value(name, val) == frozen[name], name
+            ret_count += 1
+    assert ret_count == 189
+
+    # All 291 PROTORUNC clearance rows against personality.features.DEFAULT_CONFIGS
+    clearance_count = 0
+    for feat in sorted(led._PROTORUNC_CLEARANCE_MANIFEST):
+        cfg = pf.DEFAULT_CONFIGS[feat]
+        for name, val in led._flatten_config(cfg, feat):
+            assert led.canonical_value(name, val) == frozen[name], name
+            clearance_count += 1
+    assert clearance_count == 291
+
+
+def test_canonical_entries_reads_live_engine_constants(monkeypatch):
+    from engines import gm_trade_engine
+    from pipeline import league_office
+
+    monkeypatch.setattr(gm_trade_engine, "MAX_OPEN", 10)
+    monkeypatch.setattr(league_office, "RETIRE_ACTIVE_SIGNED_OVR_MIN", 78)
+    by_name = {e["constant_name"]: e["value"] for e in led.canonical_entries()}
+    assert by_name["MAX_OPEN"] == "10"
+    assert by_name["retirement.active_guards.signed_ovr_min"] == "78"
+
+
+def _copy_protorunc_tree(tmp_path):
+    import shutil
+
+    src_root = os.path.join(ROOT, "data", "tuning", "seasons", "PROTORUNC")
+    dst_root = tmp_path / "data" / "tuning" / "seasons" / "PROTORUNC"
+    shutil.copytree(os.path.join(src_root, "clearances"), dst_root / "clearances")
+    report = dst_root / "features_2026.md"
+    shutil.copy2(os.path.join(src_root, "features_2026.md"), report)
+    return dst_root / "clearances", report
+
+
+def test_clearance_entries_fails_closed_on_tampering_and_missing_files(tmp_path):
+    cdir, report = _copy_protorunc_tree(tmp_path)
+    # Rewrite clearance report_path to point inside tmp_path so fallback isn't masking missing report tests
+    for p in sorted(cdir.glob("*.json")):
+        d = json.loads(p.read_text(encoding="utf-8"))
+        d["report_path"] = str(report)
+        p.write_text(json.dumps(d), encoding="utf-8")
+
+    # 1. Config value edited (trust.cap = 99) -> LedgerError
+    rel_path = cdir / "relationships.json"
+    rel_doc = json.loads(rel_path.read_text(encoding="utf-8"))
+    orig_rel = json.dumps(rel_doc)
+    rel_doc["config"]["trust"]["cap"] = 99.0
+    rel_path.write_text(json.dumps(rel_doc), encoding="utf-8")
+    with pytest.raises(led.LedgerError, match="config_sha256"):
+        led.clearance_entries(cdir)
+    rel_path.write_text(orig_rel, encoding="utf-8")
+
+    # 2. Dropped key in config -> LedgerError
+    rel_doc = json.loads(rel_path.read_text(encoding="utf-8"))
+    del rel_doc["config"]["trust"]["cap"]
+    rel_path.write_text(json.dumps(rel_doc), encoding="utf-8")
+    with pytest.raises(led.LedgerError, match="expected 47 entries"):
+        led.clearance_entries(cdir)
+    rel_path.write_text(orig_rel, encoding="utf-8")
+
+    # 3. Missing report_sha256 -> LedgerError
+    rel_doc = json.loads(rel_path.read_text(encoding="utf-8"))
+    del rel_doc["report_sha256"]
+    rel_path.write_text(json.dumps(rel_doc), encoding="utf-8")
+    with pytest.raises(led.LedgerError, match="missing report_sha256"):
+        led.clearance_entries(cdir)
+    rel_path.write_text(orig_rel, encoding="utf-8")
+
+    # 4. _PROTORUNC_SHA256 mismatch (modified report + matching report_sha256 on protorunc-1) -> LedgerError
+    report_bytes = report.read_bytes()
+    tampered_report = report_bytes + b"\n# tampered\n"
+    report.write_bytes(tampered_report)
+    tampered_sha = hashlib.sha256(tampered_report).hexdigest()
+    orig_docs = {}
+    for p in sorted(cdir.glob("*.json")):
+        orig_docs[p] = p.read_text(encoding="utf-8")
+        d = json.loads(orig_docs[p])
+        d["report_sha256"] = tampered_sha
+        p.write_text(json.dumps(d), encoding="utf-8")
+    with pytest.raises(led.LedgerError, match="expected"):
+        led.clearance_entries(cdir)
+    for p, txt in orig_docs.items():
+        p.write_text(txt, encoding="utf-8")
+    report.write_bytes(report_bytes)
+
+    # 5. Report file missing everywhere (with real or bogus report_sha256) -> LedgerError
+    report.unlink()
+    for p in sorted(cdir.glob("*.json")):
+        d = json.loads(p.read_text(encoding="utf-8"))
+        d["report_path"] = str(tmp_path / "nonexistent" / "features_2026.md")
+        p.write_text(json.dumps(d), encoding="utf-8")
+    with pytest.raises(led.LedgerError, match="report file not found"):
+        led.clearance_entries(cdir)
+
+    rel_doc = json.loads(rel_path.read_text(encoding="utf-8"))
+    rel_doc["report_sha256"] = "f" * 64
+    rel_path.write_text(json.dumps(rel_doc), encoding="utf-8")
+    with pytest.raises(led.LedgerError, match="report file not found"):
+        led.clearance_entries(cdir)
+
+
+def test_canonical_entries_refuses_missing_clearance_file(tmp_path):
+    cdir, _report = _copy_protorunc_tree(tmp_path)
+    (cdir / "trade_requests.json").unlink()
+    with pytest.raises(led.LedgerError, match="missing PROTORUNC clearances: trade_requests"):
+        led.canonical_entries(clearances_dir=cdir)
+
+
+def test_p4_recipe_verification_fails_closed_and_supports_flags(monkeypatch, capsys, tmp_path):
+    cli, connect, _cur = _cli(monkeypatch)
+    missing_recipe = tmp_path / "missing_recipe.json"
+    with pytest.raises(led.LedgerError, match="recipe not found"):
+        led.canonical_entries(recipe_path=missing_recipe)
+
+    bad_recipe = tmp_path / "bad_recipe.json"
+    recipe_src = json.loads(
+        open(os.path.join(ROOT, "data", "mod_builds", "mu_supersim_p4_final", "recipe.json"), encoding="utf-8").read()
+    )
+    for op in recipe_src["ops"]:
+        if op.get("op") == "ebx-set" and op["asset"].endswith("supersim_pass_play") and op["path"] == "short_pass_yardage":
+            op["value"] = 9.0
+    bad_recipe.write_text(json.dumps(recipe_src), encoding="utf-8")
+    with pytest.raises(led.LedgerError, match="short_pass_yardage"):
+        led.canonical_entries(recipe_path=bad_recipe)
+
+    out_skip = tmp_path / "skip_recipe.json"
+    assert cli.main(
+        ["export", "--canonical", "--no-recipe-check", "--recipe", str(missing_recipe), "--out", str(out_skip)],
+        connect=connect,
+    ) == 0
+    capsys.readouterr()
+    exported_skip = json.loads(out_skip.read_text(encoding="utf-8"))
+    assert exported_skip["sources"]["p4_supersim"]["recipe_verified"] is False
+    assert exported_skip["sources"]["p4_supersim"]["recipe_sha256"] is None
+
+    out_ok = tmp_path / "with_recipe.json"
+    valid_recipe = os.path.join(ROOT, "data", "mod_builds", "mu_supersim_p4_final", "recipe.json")
+    assert cli.main(["export", "--canonical", "--recipe", valid_recipe, "--out", str(out_ok)], connect=connect) == 0
+    exported_ok = json.loads(out_ok.read_text(encoding="utf-8"))
+    assert exported_ok["sources"]["p4_supersim"]["recipe_verified"] is True
+    assert exported_ok["sources"]["p4_supersim"]["recipe_sha256"] == led._P4_RECIPE_SHA256
+
+
+def test_repo_rel_normalizes_foreign_prefix_in_export(tmp_path):
+    assert led._repo_rel("/some/other/worktree/data/tuning/seasons/PROTORUNC/features_2026.md") == (
+        "data/tuning/seasons/PROTORUNC/features_2026.md"
+    )
+    cdir, _report = _copy_protorunc_tree(tmp_path)
+    p = cdir / "coach_loop.json"
+    doc = json.loads(p.read_text(encoding="utf-8"))
+    doc["report_path"] = "/foreign/host/checkout/data/tuning/seasons/PROTORUNC/features_2026.md"
+    p.write_text(json.dumps(doc), encoding="utf-8")
+    entries = led.clearance_entries(cdir, require_all_protorunc=True)
+    coach_entries = [e for e in entries if e["scope"] == "coach_loop"]
+    assert coach_entries[0]["report_path"] == "data/tuning/seasons/PROTORUNC/features_2026.md"
+
+
+@needs_pg
+def test_pg_populate_and_export_roundtrip_byte_identical_to_frozen_json(monkeypatch, capsys, tmp_path):
+    import psycopg
+    from tools import tuning_ledger as cli
+
+    monkeypatch.setenv("MU_SET_BY", "builder-158")
+    frozen_path = os.path.join(ROOT, "data", "tuning", "frozen.json")
+    out_json = tmp_path / "pg_exported.json"
+    with psycopg.connect(PG_DSN, autocommit=True) as conn:
+        name = conn.execute("SELECT current_database()").fetchone()[0]
+        assert name.startswith("mu_scratch_")
+        conn.execute("DROP TABLE IF EXISTS tuning_ledger_freezes, tuning_ledger")
+        conn.execute(open(MIGRATION).read())
+
+    assert cli.main(["populate", "--from-json", frozen_path, "--dsn", PG_DSN], connect=None) == 0
+    assert "populated 338 constant rows" in capsys.readouterr().out
+    assert cli.main(["export", "--dsn", PG_DSN, "--out", str(out_json)], connect=None) == 0
+    assert "exported 338 constants" in capsys.readouterr().out
+    assert out_json.read_bytes() == open(frozen_path, "rb").read()
+
+    with psycopg.connect(PG_DSN, autocommit=True) as conn:
+        conn.execute("DROP TABLE IF EXISTS tuning_ledger_freezes, tuning_ledger")

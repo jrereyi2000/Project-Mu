@@ -4,7 +4,7 @@ The frozen constants, their values, versions and the receipt that justifies each
 Nothing in here is retuned mid-run: a change after 2026 week 1 needs a version bump, a reason and a note that the
 live run's history breaks (CLOSE_OUT_CHECKLIST §0).
 
-**Populated for P6-03 (2026-12-07, `builder-155`):** **338** declared constants exported in
+**Populated for P6-03 (2026-12-07 `builder-155`, hardened 2026-12-08 `builder-158`):** **338** declared constants exported in
 [`data/tuning/frozen.json`](../../data/tuning/frozen.json) (`schema: mu-tuning-ledger-v1`) from the **PROTORUNC**
 clearances, **P4-06/P4-07** (`Mu_MuSupersimP4Final.fbmod`), **P3-08/M-3766** trade pacing, **RETIRE_ACTIVE_PLAN**,
 **P5-12** free-agency facility sensitivities, **P7-01** roster limits, and **P1-09/P1-10/P8-10** budgets.
@@ -12,10 +12,12 @@ clearances, **P4-06/P4-07** (`Mu_MuSupersimP4Final.fbmod`), **P3-08/M-3766** tra
 
 ## The ledger's machinery (`db/migrations/2027_03_01_tuning_ledger.sql`)
 
-The relational record lives in `tuning_ledger` and `tuning_ledger_freezes`, from
-`db/migrations/2027_03_01_tuning_ledger.sql` (mirrored in `db/init_db.sql`). This document and
-`data/tuning/frozen.json` are the committed human- and machine-readable receipts beside them; the tables are what
-"every frozen constant, its value, its version and the report/run that set it" is queried from.
+`data/tuning/frozen.json` (and this document) are the **authoritative committed record** of the 338 P6-03 constants
+and their committed receipts (`data/tuning/seasons/PROTORUNC/clearances/*.json`, `features_2026.md`, `decisions_2026.md`,
+`season_2026.md`, and `data/mod_builds/mu_supersim_p4_final/recipe.json`). The relational tables `tuning_ledger` and
+`tuning_ledger_freezes` (`db/migrations/2027_03_01_tuning_ledger.sql`, mirrored in `db/init_db.sql`) are scratch-only
+on writes by design (`madden_mu2026` and `madden_test` do not carry them); they are populated in `mu_scratch_*`
+databases to validate types, run `show`/`diff` comparisons, and verify deterministic round-trip export.
 
 ### One row per (constant, version)
 
@@ -45,9 +47,9 @@ python3 -m tools.tuning_ledger add --constant NAME --value V --version V1 \
         [--unit u] [--season N] [--scope s] [--report PATH] [--run LABEL] [--note TEXT] \
         [--replace] [--set-by WHO]
 python3 -m tools.tuning_ledger populate [--from-json PATH | --from-clearances DIR | --canonical] \
-        [--replace] [--set-by WHO]
+        [--recipe PATH] [--no-recipe-check] [--replace] [--set-by WHO]
 python3 -m tools.tuning_ledger export [--out PATH] [--from-clearances DIR | --canonical] \
-        [--set-by WHO] [--include-db-meta]
+        [--recipe PATH] [--no-recipe-check] [--set-by WHO] [--include-db-meta]
 python3 -m tools.tuning_ledger show  [--constant NAME] [--version V1] [--json]
 python3 -m tools.tuning_ledger diff  V1 V2 [--json]
 python3 -m tools.tuning_ledger freeze --version V [--report PATH] [--run LABEL] [--note TEXT] [--replace]
@@ -58,7 +60,9 @@ python3 -m tools.tuning_ledger freeze --version V [--report PATH] [--run LABEL] 
 - `populate` records a full batch (by default from `data/tuning/frozen.json`, or built from `--from-clearances`) into
   a `mu_scratch_*` database, validating every constant against `DECLARED`.
 - `export` dumps `tuning_ledger` + `tuning_ledger_freezes` from `--dsn`, or builds `mu-tuning-ledger-v1` offline
-  with `--canonical` / `--from-clearances` (and verifies `features_2026.md` SHA-256 and `mu_supersim_p4_final/recipe.json`).
+  with `--canonical` / `--from-clearances` (failing closed unless `features_2026.md` SHA-256, all 20 clearance config
+  SHA-256s/counts, and `mu_supersim_p4_final/recipe.json` verify; pass `--recipe PATH` or `--no-recipe-check` to override
+  the recipe check, recorded in `sources.p4_supersim.recipe_verified`).
 - `show` prints the latest row per constant (default), one constant's latest, or every row of one version.
 - `diff` prints what changed, was added or was removed between two versions — the table P6-05's freeze declaration
   cites.
@@ -77,7 +81,9 @@ python3 -m tools.tuning_ledger freeze --version V [--report PATH] [--run LABEL] 
 2. Record it under the version the run produced, with the report and run label that justify it:
    `add --constant NAME --value ... --version <V> --report <path> --run <label>`.
 3. Re-export `data/tuning/frozen.json` and add its human-readable entry to this document.
-4. At P6-05, `freeze --version <V>` and cite `diff <previous> <V>` in the declaration.
+4. At P6-05, freezing is **per version**: freeze every active version in `data/tuning/frozen.json` (11 versions:
+   `protorunc-1`, `p4-final`, `p5-12`, `m-3766`, `p4-05`, `p7-01`, `v3`, `v1`, `signed_ovr_75`, `p8-10`, `p1-10`) via
+   `freeze --version <V>` and cite `diff <previous> <V>` (or the `frozen.json` release snapshot) in the declaration.
 
 ---
 
@@ -87,7 +93,7 @@ python3 -m tools.tuning_ledger freeze --version V [--report PATH] [--run LABEL] 
 |---|---|---:|---|---|
 | Trade flow (`TALK_STALL`) | `v3` | 1 | `docs/reference/TUNING_LEDGER.md` | `p3-08-remeasure` |
 | Trade pacing (`IN_SEASON_TARGET`, `MAX_NEW_PER_WEEK`, `MAX_OPEN`, `IN_SEASON_MAX_OPEN`) | `m-3766` | 4 | `data/tuning/seasons/PROTORUNC/decisions_2026.md` | `CAREER-TUNE-PROTORUNC` |
-| Trade pacing (`MAX_BLOCKBUSTERS`) | `v1` | 1 | `docs/reference/TUNING_LEDGER.md` | `p3-08-remeasure` |
+| Trade pacing (`MAX_BLOCKBUSTERS`) | `v1` | 1 | `docs/reference/TUNING_LEDGER.md` | `2026-10-20-spotrac` |
 | Supersim (`Mu_MuSupersimP4Final.fbmod`, 11 tuned + 1 verified `base_ops`) | `p4-final` | 12 | `docs/reference/P4_06_SUPERSIM_TUNE.md` (§10) | `mu-base-verify` |
 | Supersim loop (`NOISE_FLOOR`, `GAIN`) | `p4-05` | 2 | `docs/reference/P4_05_NOISE_FLOOR.md` / `P4_06_SUPERSIM_TUNE.md` | `p4-05-noise-floor-2` / `p4-06-tune` |
 | Personality clearances (all 20 features) | `protorunc-1` | 291 | `data/tuning/seasons/PROTORUNC/features_2026.md` (`sha256: 7e79cbb4…`) | `CAREER-TUNE-PROTORUNC` |
@@ -202,9 +208,9 @@ Receipts: `data/tuning/seasons/PROTORUNC/clearances/retirement.json` (`protorunc
 | Constant / Group | Version | Value | Receipt |
 |---|---|---|---|
 | `retirement.policy_version` | `protorunc-1` | `p3-05-calibrated-v1` | `RETIRE_ACTIVE_PLAN.md` / `engines/retirement_policy.py` |
-| `retirement.policy.*` (91 constants: `min_review_age=24`, `established_seasons=6`, `seed_version=1`, `review_only=false`, `term_bound=2`, `term_weights={ability:1.2, health:1, contract:0.8, no_offer:0.9}`, `modifier_bound=0.6`, `modifier_coefficients={legacy_builder:-0.35, ring_chaser:-0.3, attachment:-0.25}`, `attachment_tiers=['EARNED','DEEP']`, 9×5 curve knots, 42 `position_groups`) | `protorunc-1` | full values in `data/tuning/frozen.json` | `PROTORUNC/clearances/retirement.json` |
+| `retirement.policy.*` (87 constants: `min_review_age=24`, `established_seasons=6`, `seed_version=1`, `review_only=false`, `term_bound=2`, `term_weights={ability:1.2, health:1, contract:0.8, no_offer:0.9}`, `modifier_bound=0.6`, `modifier_coefficients={legacy_builder:-0.35, ring_chaser:-0.3, attachment:-0.25}`, `attachment_tiers=['EARNED','DEEP']`, 9×5 curve knots, 27 `position_groups`) | `protorunc-1` | full values in `data/tuning/frozen.json` | `PROTORUNC/clearances/retirement.json` |
 | `retirement.active_policy_version` | `protorunc-1` | `p3-05-retire-active-v3` | `RETIRE_ACTIVE_PLAN.md` / `engines/retirement_policy.py` |
-| `retirement.active_policy.*` (91 constants: `min_review_age=24`, `established_seasons=6`, `seed_version=1`, `review_only=false`, `term_bound=3`, `term_weights={ability:2.5, health:1, contract:1.2, no_offer:0.8}`, `modifier_bound=0.6`, `modifier_coefficients={legacy_builder:-0.35, ring_chaser:-0.3, attachment:-0.25}`, `attachment_tiers=['EARNED','DEEP']`, 9×5 curve knots, 42 `position_groups`) | `protorunc-1` | full values in `data/tuning/frozen.json` | `PROTORUNC/clearances/retirement.json` |
+| `retirement.active_policy.*` (102 constants: `min_review_age=24`, `established_seasons=6`, `seed_version=1`, `review_only=false`, `term_bound=3`, `term_weights={ability:2.5, health:1, contract:1.2, no_offer:0.8}`, `modifier_bound=0.6`, `modifier_coefficients={legacy_builder:-0.35, ring_chaser:-0.3, attachment:-0.25}`, `attachment_tiers=['EARNED','DEEP']`, 9×5 curve knots, 42 `position_groups`) | `protorunc-1` | full values in `data/tuning/frozen.json` | `PROTORUNC/clearances/retirement.json` |
 | `retirement.active_guards.signed_ovr_min` | `signed_ovr_75` | `75` (`int` · ovr; `Signed`/`Expiring` age `< 35` protected) | `RETIRE_ACTIVE_PLAN.md` (`cf1debc4`) |
 | `retirement.active_guards.position_floor[QB..LS]` (14 slots) | `protorunc-1` | `QB=1, RB=1, WR=3, TE=1, OT=2, IOL=3, EDGE=2, DT=2, LB=2, CB=3, S=2, K=1, P=1, LS=1` (`IR` excluded) | `RETIRE_ACTIVE_PLAN.md` (`a99ad4df`) |
 

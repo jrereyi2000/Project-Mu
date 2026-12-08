@@ -1,0 +1,539 @@
+{
+ "config": {
+  "active_policy": {
+   "attachment_tiers": [
+    "EARNED",
+    "DEEP"
+   ],
+   "curves": {
+    "DB": [
+     [
+      24,
+      -2.95
+     ],
+     [
+      27,
+      -2.25
+     ],
+     [
+      30,
+      -1.45
+     ],
+     [
+      33,
+      -0.45
+     ],
+     [
+      37,
+      0.65
+     ]
+    ],
+    "DL": [
+     [
+      24,
+      -3.45
+     ],
+     [
+      28,
+      -2.45
+     ],
+     [
+      31,
+      -1.55
+     ],
+     [
+      34,
+      -0.55
+     ],
+     [
+      38,
+      0.65
+     ]
+    ],
+    "LB": [
+     [
+      24,
+      -2.85
+     ],
+     [
+      27,
+      -2.15
+     ],
+     [
+      30,
+      -1.35
+     ],
+     [
+      33,
+      -0.35
+     ],
+     [
+      37,
+      0.75
+     ]
+    ],
+    "OL": [
+     [
+      24,
+      -3.75
+     ],
+     [
+      28,
+      -2.65
+     ],
+     [
+      31,
+      -1.75
+     ],
+     [
+      34,
+      -0.65
+     ],
+     [
+      38,
+      0.55
+     ]
+    ],
+    "QB": [
+     [
+      24,
+      -4.0
+     ],
+     [
+      28,
+      -3.25
+     ],
+     [
+      32,
+      -2.35
+     ],
+     [
+      36,
+      -1.25
+     ],
+     [
+      40,
+      -0.05
+     ]
+    ],
+    "RB": [
+     [
+      24,
+      -1.05
+     ],
+     [
+      27,
+      -0.9
+     ],
+     [
+      30,
+      -0.8
+     ],
+     [
+      33,
+      -0.6
+     ],
+     [
+      36,
+      0.05
+     ]
+    ],
+    "SPEC": [
+     [
+      24,
+      -4.65
+     ],
+     [
+      29,
+      -3.85
+     ],
+     [
+      34,
+      -2.75
+     ],
+     [
+      39,
+      -1.35
+     ],
+     [
+      44,
+      0.05
+     ]
+    ],
+    "TE": [
+     [
+      24,
+      -3.65
+     ],
+     [
+      28,
+      -2.65
+     ],
+     [
+      31,
+      -1.75
+     ],
+     [
+      34,
+      -0.65
+     ],
+     [
+      38,
+      0.55
+     ]
+    ],
+    "WR": [
+     [
+      24,
+      -2.65
+     ],
+     [
+      27,
+      -1.85
+     ],
+     [
+      30,
+      -1.05
+     ],
+     [
+      33,
+      -0.05
+     ],
+     [
+      36,
+      0.95
+     ]
+    ]
+   },
+   "established_seasons": 6,
+   "min_review_age": 24,
+   "modifier_bound": 0.6,
+   "modifier_coefficients": {
+    "attachment": -0.25,
+    "legacy_builder": -0.35,
+    "ring_chaser": -0.3
+   },
+   "position_groups": {
+    "C": "OL",
+    "CB": "DB",
+    "DB": "DB",
+    "DE": "DL",
+    "DL": "DL",
+    "DT": "DL",
+    "FB": "RB",
+    "FS": "DB",
+    "G": "OL",
+    "HB": "RB",
+    "ILB": "LB",
+    "K": "SPEC",
+    "LB": "LB",
+    "LE": "DL",
+    "LEDG": "DL",
+    "LG": "OL",
+    "LOLB": "LB",
+    "LS": "SPEC",
+    "LT": "OL",
+    "MIKE": "LB",
+    "MLB": "LB",
+    "NT": "DL",
+    "OG": "OL",
+    "OL": "OL",
+    "OLB": "LB",
+    "OT": "OL",
+    "P": "SPEC",
+    "QB": "QB",
+    "RB": "RB",
+    "RE": "DL",
+    "REDG": "DL",
+    "RG": "OL",
+    "ROLB": "LB",
+    "RT": "OL",
+    "S": "DB",
+    "SAF": "DB",
+    "SAM": "LB",
+    "SS": "DB",
+    "T": "OL",
+    "TE": "TE",
+    "WILL": "LB",
+    "WR": "WR"
+   },
+   "review_only": false,
+   "seed_version": 1,
+   "term_bound": 3.0,
+   "term_weights": {
+    "ability": 2.5,
+    "contract": 1.2,
+    "health": 1.0,
+    "no_offer": 0.8
+   }
+  },
+  "policy": {
+   "attachment_tiers": [
+    "EARNED",
+    "DEEP"
+   ],
+   "curves": {
+    "DB": [
+     [
+      23,
+      -1.2
+     ],
+     [
+      28,
+      1.0
+     ],
+     [
+      31,
+      2.8
+     ],
+     [
+      34,
+      4.5
+     ],
+     [
+      38,
+      5.4
+     ]
+    ],
+    "DL": [
+     [
+      23,
+      -1.4
+     ],
+     [
+      29,
+      1.2
+     ],
+     [
+      32,
+      3.0
+     ],
+     [
+      35,
+      4.6
+     ],
+     [
+      39,
+      5.4
+     ]
+    ],
+    "LB": [
+     [
+      23,
+      -1.2
+     ],
+     [
+      28,
+      1.1
+     ],
+     [
+      31,
+      2.9
+     ],
+     [
+      34,
+      4.6
+     ],
+     [
+      38,
+      5.4
+     ]
+    ],
+    "OL": [
+     [
+      23,
+      -1.4
+     ],
+     [
+      29,
+      1.2
+     ],
+     [
+      32,
+      3.0
+     ],
+     [
+      35,
+      4.6
+     ],
+     [
+      39,
+      5.4
+     ]
+    ],
+    "QB": [
+     [
+      24,
+      -1.6
+     ],
+     [
+      29,
+      0.4
+     ],
+     [
+      34,
+      2.8
+     ],
+     [
+      38,
+      4.6
+     ],
+     [
+      42,
+      5.4
+     ]
+    ],
+    "RB": [
+     [
+      23,
+      -1.0
+     ],
+     [
+      27,
+      1.3
+     ],
+     [
+      30,
+      3.2
+     ],
+     [
+      33,
+      4.8
+     ],
+     [
+      37,
+      5.6
+     ]
+    ],
+    "SPEC": [
+     [
+      24,
+      -1.8
+     ],
+     [
+      30,
+      0.2
+     ],
+     [
+      37,
+      2.6
+     ],
+     [
+      40,
+      4.0
+     ],
+     [
+      44,
+      4.8
+     ]
+    ],
+    "TE": [
+     [
+      23,
+      -1.4
+     ],
+     [
+      29,
+      1.3
+     ],
+     [
+      32,
+      3.1
+     ],
+     [
+      35,
+      4.6
+     ],
+     [
+      39,
+      5.4
+     ]
+    ],
+    "WR": [
+     [
+      23,
+      -1.1
+     ],
+     [
+      27,
+      1.1
+     ],
+     [
+      30,
+      3.0
+     ],
+     [
+      33,
+      4.6
+     ],
+     [
+      37,
+      5.4
+     ]
+    ]
+   },
+   "established_seasons": 6,
+   "min_review_age": 24,
+   "modifier_bound": 0.6,
+   "modifier_coefficients": {
+    "attachment": -0.25,
+    "legacy_builder": -0.35,
+    "ring_chaser": -0.3
+   },
+   "position_groups": {
+    "C": "OL",
+    "CB": "DB",
+    "DT": "DL",
+    "FB": "RB",
+    "FS": "DB",
+    "HB": "RB",
+    "K": "SPEC",
+    "LE": "DL",
+    "LEDG": "DL",
+    "LG": "OL",
+    "LOLB": "LB",
+    "LS": "SPEC",
+    "LT": "OL",
+    "MIKE": "LB",
+    "MLB": "LB",
+    "P": "SPEC",
+    "QB": "QB",
+    "RE": "DL",
+    "REDG": "DL",
+    "RG": "OL",
+    "ROLB": "LB",
+    "RT": "OL",
+    "SAM": "LB",
+    "SS": "DB",
+    "TE": "TE",
+    "WILL": "LB",
+    "WR": "WR"
+   },
+   "review_only": false,
+   "seed_version": 1,
+   "term_bound": 2.0,
+   "term_weights": {
+    "ability": 1.2,
+    "contract": 0.8,
+    "health": 1.0,
+    "no_offer": 0.9
+   }
+  }
+ },
+ "feature": "retirement",
+ "report_path": "/home/jrereyi/Project-Mu/data/tuning/seasons/PROTORUNC/features_2026.md",
+ "report_sha256": "7e79cbb404fe55443e5f37564c699563c3216fdb21384ff4a7c6f65f94065183",
+ "schema": "personality-feature-clearance-v1",
+ "shadow_from": {
+  "season": 2026,
+  "tick": 1
+ },
+ "shadow_to": {
+  "season": 2027,
+  "tick": 1
+ },
+ "source_db": "madden_tune_protorunc",
+ "source_label": "CAREER-TUNE-PROTORUNC",
+ "source_league_id": 1287775425,
+ "version": "protorunc-1"
+}

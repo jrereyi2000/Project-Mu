@@ -1,0 +1,89 @@
+{
+ "config": {
+  "attachment": {
+   "tiers": {
+    "established": {
+     "min_affirmative": 3,
+     "min_connections": 1,
+     "min_tenure_ticks": 48
+    },
+    "strong": {
+     "min_affirmative": 6,
+     "min_connections": 2,
+     "min_tenure_ticks": 96
+    },
+    "weak": {
+     "min_affirmative": 1,
+     "min_connections": 0,
+     "min_tenure_ticks": 16
+    }
+   }
+  },
+  "reactions": {
+   "severity": {
+    "eager": 0.5,
+    "encouraged": 0.5,
+    "frustrated": 0.6,
+    "mixed": 0.4,
+    "neutral": 0.0,
+    "uncertain": 0.4
+   },
+   "sustained_role_windows": 2
+  },
+  "trust": {
+   "breach_floor": {
+    "material": -0.25,
+    "minor": -0.05
+   },
+   "cap": 0.8,
+   "deltas": {
+    "interaction.mixed.meaningful": 0.0,
+    "interaction.mixed.routine": 0.0,
+    "interaction.negative.meaningful": -0.16,
+    "interaction.negative.routine": -0.08,
+    "interaction.positive.meaningful": 0.16,
+    "interaction.positive.routine": 0.08,
+    "promise.broken": -0.4,
+    "promise.kept": 0.2,
+    "treatment.consultation.mixed": 0.0,
+    "treatment.consultation.negative": -0.12,
+    "treatment.consultation.positive": 0.12,
+    "treatment.dismissal.mixed": -0.25,
+    "treatment.dismissal.negative": -0.45,
+    "treatment.dismissal.positive": 0.0,
+    "treatment.disrespect.mixed": -0.15,
+    "treatment.disrespect.negative": -0.3,
+    "treatment.disrespect.positive": 0.0,
+    "treatment.recognition.mixed": 0.0,
+    "treatment.recognition.negative": -0.15,
+    "treatment.recognition.positive": 0.2,
+    "treatment.support.mixed": 0.0,
+    "treatment.support.negative": -0.15,
+    "treatment.support.positive": 0.15
+   },
+   "positive_half_life_ticks": 32,
+   "repair_step": {
+    "acknowledgment": 0.0,
+    "commitment_met": 0.5,
+    "reconciliation": 1.0,
+    "restitution": 0.5
+   }
+  }
+ },
+ "feature": "relationships",
+ "report_path": "/home/jrereyi/Project-Mu/data/tuning/seasons/PROTORUNC/features_2026.md",
+ "report_sha256": "7e79cbb404fe55443e5f37564c699563c3216fdb21384ff4a7c6f65f94065183",
+ "schema": "personality-feature-clearance-v1",
+ "shadow_from": {
+  "season": 2026,
+  "tick": 1
+ },
+ "shadow_to": {
+  "season": 2027,
+  "tick": 1
+ },
+ "source_db": "madden_tune_protorunc",
+ "source_label": "CAREER-TUNE-PROTORUNC",
+ "source_league_id": 1287775425,
+ "version": "protorunc-1"
+}

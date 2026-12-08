@@ -1,0 +1,33 @@
+{
+ "config": {
+  "max_annual_abs_points": 6.0,
+  "max_annual_ovr_difference": 1.5,
+  "max_per_rating_annual_difference": 2.0,
+  "max_relative_change": 0.35,
+  "weights": {
+   "coasting": -0.2,
+   "drive": 0.15,
+   "film": 0.15,
+   "mentor": 0.1,
+   "qb_teaching": 0.2,
+   "teaching": 0.15,
+   "technical_preparation": 0.15
+  }
+ },
+ "feature": "development_learning",
+ "report_path": "/home/jrereyi/Project-Mu/data/tuning/seasons/PROTORUNC/features_2026.md",
+ "report_sha256": "7e79cbb404fe55443e5f37564c699563c3216fdb21384ff4a7c6f65f94065183",
+ "schema": "personality-feature-clearance-v1",
+ "shadow_from": {
+  "season": 2026,
+  "tick": 1
+ },
+ "shadow_to": {
+  "season": 2027,
+  "tick": 1
+ },
+ "source_db": "madden_tune_protorunc",
+ "source_label": "CAREER-TUNE-PROTORUNC",
+ "source_league_id": 1287775425,
+ "version": "protorunc-1"
+}
