@@ -736,15 +736,25 @@ def test_p4_recipe_verification_fails_closed_and_supports_flags(monkeypatch, cap
     with pytest.raises(led.LedgerError, match="short_pass_yardage"):
         led.canonical_entries(recipe_path=bad_recipe)
 
+    out_missing = tmp_path / "missing_out.json"
+    assert cli.main(
+        ["export", "--canonical", "--no-recipe-check", "--recipe", str(missing_recipe), "--out", str(out_missing)],
+        connect=connect,
+    ) == 2
+    assert "recipe not found" in capsys.readouterr().err
+    assert not out_missing.exists()
+
     out_skip = tmp_path / "skip_recipe.json"
     assert cli.main(
-        ["export", "--canonical", "--no-recipe-check", "--recipe", str(missing_recipe), "--out", str(out_skip)],
+        ["export", "--canonical", "--no-recipe-check", "--recipe", str(bad_recipe), "--out", str(out_skip)],
         connect=connect,
     ) == 0
     capsys.readouterr()
     exported_skip = json.loads(out_skip.read_text(encoding="utf-8"))
     assert exported_skip["sources"]["p4_supersim"]["recipe_verified"] is False
     assert exported_skip["sources"]["p4_supersim"]["recipe_sha256"] is None
+    by_name_skip = {r["constant_name"]: r["value"] for r in exported_skip["constants"]}
+    assert by_name_skip["supersim_pass_play.short_pass_yardage"] == "9"
 
     out_ok = tmp_path / "with_recipe.json"
     valid_recipe = os.path.join(ROOT, "data", "mod_builds", "mu_supersim_p4_final", "recipe.json")
@@ -836,19 +846,27 @@ def test_p4_recipe_sha256_and_db_export_fail_closed(monkeypatch, capsys, tmp_pat
     with pytest.raises(led.LedgerError, match="recipe_sha256"):
         led.canonical_entries(recipe_path=rec_copy)
 
-    # 2. Direct export_snapshot(cur) defaults unverified and refuses recipe_verified=True without sha
+    # 2. Direct export_snapshot(cur) defaults unverified and refuses recipe_verified=True without sha or p4 rows
     led.record(cur, "TALK_STALL", "0.6", "v3", set_by="builder-162")
     direct = led.export_snapshot(cur)
     assert direct["sources"]["p4_supersim"]["recipe_verified"] is False
     assert direct["sources"]["p4_supersim"]["recipe_sha256"] is None
     with pytest.raises(led.LedgerError, match="requires recipe_sha256"):
         led.export_snapshot(cur, recipe_verified=True)
+    with pytest.raises(led.LedgerError, match="DB p4-final missing 2184"):
+        led.export_snapshot(cur, recipe_verified=True, recipe_sha256=led._P4_RECIPE_SHA256)
 
-    # 3. populate --canonical --no-recipe-check --recipe /nonexistent followed by export --dsn stays unverified
+    # 3. populate --canonical --no-recipe-check --recipe /nonexistent is refused (N-2);
+    #    populate --canonical --no-recipe-check followed by export --dsn stays unverified
     cli2, connect2, _cur2 = _cli(monkeypatch)
     missing = tmp_path / "nonexistent_recipe.json"
     assert cli2.main(
         ["populate", "--canonical", "--no-recipe-check", "--recipe", str(missing), "--dsn", "x"],
+        connect=connect2,
+    ) == 2
+    assert "recipe not found" in capsys.readouterr().err
+    assert cli2.main(
+        ["populate", "--canonical", "--no-recipe-check", "--dsn", "x"],
         connect=connect2,
     ) == 0
     capsys.readouterr()
@@ -889,6 +907,11 @@ def test_pg_populate_no_recipe_check_does_not_export_verified(monkeypatch, capsy
     assert cli.main(
         ["populate", "--canonical", "--no-recipe-check", "--recipe", str(missing), "--dsn", PG_DSN],
         connect=None,
+    ) == 2
+    assert "recipe not found" in capsys.readouterr().err
+    assert cli.main(
+        ["populate", "--canonical", "--no-recipe-check", "--dsn", PG_DSN],
+        connect=None,
     ) == 0
     capsys.readouterr()
     assert cli.main(["export", "--dsn", PG_DSN, "--out", str(out_json)], connect=None) == 0
@@ -900,3 +923,143 @@ def test_pg_populate_no_recipe_check_does_not_export_verified(monkeypatch, capsy
 
     with psycopg.connect(PG_DSN, autocommit=True) as conn:
         conn.execute("DROP TABLE IF EXISTS tuning_ledger_freezes, tuning_ledger")
+
+
+def test_import_does_not_read_recipe_json_and_declared_matches_recipe(tmp_path):
+    """M-4057 N-1: importing tuning_ledger does not touch recipe.json; _load_recipe_ebx raises LedgerError."""
+    import subprocess
+    import sys
+
+    probe = (
+        "import pathlib, sys\n"
+        "orig = pathlib.Path.read_text\n"
+        "def guarded(self, *a, **kw):\n"
+        "    if self.name == 'recipe.json':\n"
+        "        raise AssertionError(f'unexpected recipe.json read at import: {self}')\n"
+        "    return orig(self, *a, **kw)\n"
+        "pathlib.Path.read_text = guarded\n"
+        "from engines.tuning import tuning_ledger as led\n"
+        "assert len(led.DECLARED) == 2519, len(led.DECLARED)\n"
+    )
+    res = subprocess.run([sys.executable, "-c", probe], cwd=ROOT, capture_output=True, text=True, check=False)
+    assert res.returncode == 0, res.stderr
+
+    with pytest.raises(led.LedgerError, match="cannot read P4 recipe"):
+        led._load_recipe_ebx(tmp_path / "missing_recipe.json")
+
+    recipe = json.loads(
+        open(os.path.join(ROOT, "data", "mod_builds", "mu_supersim_p4_final", "recipe.json"), encoding="utf-8").read()
+    )
+    by_key = {(op["asset"].rsplit("/", 1)[-1], op["path"]): op["value"]
+              for op in recipe["ops"] if op.get("op") == "ebx-set"}
+    assert len(by_key) == 2184
+    primary_expected = {n: exp for n, exp, _note in led._P4_SUPERSIM_CONSTANTS}
+    for (asset, field), val in by_key.items():
+        name = f"{asset}.{field}"
+        decl = led.declaration(name)
+        if name in primary_expected:
+            assert led.canonical_value(name, val) == led.canonical_value(name, primary_expected[name])
+            continue
+        expected_type = "bool" if isinstance(val, bool) else ("float" if isinstance(val, float) else "int")
+        assert decl.value_type == expected_type, (name, decl.value_type, expected_type)
+
+
+def test_new2_db_export_refuses_tampered_p4_rows_and_default_populate_flags(monkeypatch, capsys, tmp_path):
+    """M-4057 NEW-2: default from-json populate refuses --no-recipe-check/--recipe; DB export verifies p4-final values."""
+    # (c) Default-path repro: populate --no-recipe-check --recipe /nonexistent (no --canonical) is refused
+    cli0, connect0, cur0 = _cli(monkeypatch)
+    missing = tmp_path / "nonexistent_recipe.json"
+    assert cli0.main(["populate", "--no-recipe-check", "--recipe", str(missing), "--dsn", "x"], connect=connect0) == 2
+    assert "--canonical or --from-clearances" in capsys.readouterr().err
+    assert led.show(cur0) == []
+
+    assert cli0.main(["populate", "--no-recipe-check", "--dsn", "x"], connect=connect0) == 2
+    assert "--canonical or --from-clearances" in capsys.readouterr().err
+    frozen_path = os.path.join(ROOT, "data", "tuning", "frozen.json")
+    valid_recipe = os.path.join(ROOT, "data", "mod_builds", "mu_supersim_p4_final", "recipe.json")
+    assert cli0.main(["populate", "--from-json", frozen_path, "--recipe", valid_recipe, "--dsn", "x"], connect=connect0) == 2
+    assert "--canonical or --from-clearances" in capsys.readouterr().err
+
+    # (a) populate --canonical, then `add` a tampered p4-final value --replace, then export --dsn -> exit 2
+    cli1, connect1, _cur1 = _cli(monkeypatch)
+    assert cli1.main(["populate", "--canonical", "--dsn", "x"], connect=connect1) == 0
+    assert cli1.main(
+        ["add", "--constant", "supersim_pass_play.short_pass_yardage", "--value", "9.5",
+         "--version", "p4-final", "--replace", "--dsn", "x"],
+        connect=connect1,
+    ) == 0
+    capsys.readouterr()
+    out_a = tmp_path / "tampered_add.json"
+    assert cli1.main(["export", "--dsn", "x", "--out", str(out_a)], connect=connect1) == 2
+    err_a = capsys.readouterr().err
+    assert "supersim_pass_play.short_pass_yardage=9.5 != recipe 4.5" in err_a
+    assert not out_a.exists()
+
+    # (b) populate --from-json with a tampered p4-final value (recipe_verified left true), then export --dsn -> exit 2
+    cli2, connect2, _cur2 = _cli(monkeypatch)
+    tampered_frozen = tmp_path / "frozen_tampered.json"
+    doc = json.loads(open(frozen_path, encoding="utf-8").read())
+    for row in doc["constants"]:
+        if row["constant_name"] == "supersim_pass_play.throwto_weight_playbook_odds":
+            row["value"] = "85"
+    tampered_frozen.write_text(json.dumps(doc), encoding="utf-8")
+    assert cli2.main(["populate", "--from-json", str(tampered_frozen), "--dsn", "x"], connect=connect2) == 0
+    capsys.readouterr()
+    out_b = tmp_path / "tampered_json.json"
+    assert cli2.main(["export", "--dsn", "x", "--out", str(out_b)], connect=connect2) == 2
+    err_b = capsys.readouterr().err
+    assert "supersim_pass_play.throwto_weight_playbook_odds=85 != recipe 40" in err_b
+    assert not out_b.exists()
+
+
+@needs_pg
+def test_pg_new2_db_export_refuses_add_and_from_json_tamper_and_default_flags(monkeypatch, capsys, tmp_path):
+    import psycopg
+    from tools import tuning_ledger as cli
+
+    monkeypatch.setenv("MU_SET_BY", "builder-165")
+    frozen_path = os.path.join(ROOT, "data", "tuning", "frozen.json")
+    missing = tmp_path / "nonexistent_recipe.json"
+
+    with psycopg.connect(PG_DSN, autocommit=True) as conn:
+        name = conn.execute("SELECT current_database()").fetchone()[0]
+        assert name.startswith("mu_scratch_")
+        conn.execute("DROP TABLE IF EXISTS tuning_ledger_freezes, tuning_ledger")
+        conn.execute(open(MIGRATION).read())
+
+    try:
+        # (c) default from-json path refuses --no-recipe-check / --recipe
+        assert cli.main(["populate", "--no-recipe-check", "--recipe", str(missing), "--dsn", PG_DSN], connect=None) == 2
+        assert "--canonical or --from-clearances" in capsys.readouterr().err
+
+        # (a) populate --canonical, add tampered short_pass_yardage=9.5 --replace, export --dsn -> exit 2
+        assert cli.main(["populate", "--canonical", "--dsn", PG_DSN], connect=None) == 0
+        assert cli.main(
+            ["add", "--constant", "supersim_pass_play.short_pass_yardage", "--value", "9.5",
+             "--version", "p4-final", "--replace", "--dsn", PG_DSN],
+            connect=None,
+        ) == 0
+        capsys.readouterr()
+        out_a = tmp_path / "pg_tampered_add.json"
+        assert cli.main(["export", "--dsn", PG_DSN, "--out", str(out_a)], connect=None) == 2
+        assert "supersim_pass_play.short_pass_yardage=9.5 != recipe 4.5" in capsys.readouterr().err
+        assert not out_a.exists()
+
+        # (b) populate --from-json tampered frozen.json, export --dsn -> exit 2
+        with psycopg.connect(PG_DSN, autocommit=True) as conn:
+            conn.execute("TRUNCATE tuning_ledger, tuning_ledger_freezes RESTART IDENTITY")
+        tampered_frozen = tmp_path / "pg_frozen_tampered.json"
+        doc = json.loads(open(frozen_path, encoding="utf-8").read())
+        for row in doc["constants"]:
+            if row["constant_name"] == "supersim_pass_play.throwto_weight_playbook_odds":
+                row["value"] = "85"
+        tampered_frozen.write_text(json.dumps(doc), encoding="utf-8")
+        assert cli.main(["populate", "--from-json", str(tampered_frozen), "--dsn", PG_DSN], connect=None) == 0
+        capsys.readouterr()
+        out_b = tmp_path / "pg_tampered_json.json"
+        assert cli.main(["export", "--dsn", PG_DSN, "--out", str(out_b)], connect=None) == 2
+        assert "supersim_pass_play.throwto_weight_playbook_odds=85 != recipe 40" in capsys.readouterr().err
+        assert not out_b.exists()
+    finally:
+        with psycopg.connect(PG_DSN, autocommit=True) as conn:
+            conn.execute("DROP TABLE IF EXISTS tuning_ledger_freezes, tuning_ledger")

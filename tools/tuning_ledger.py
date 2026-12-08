@@ -155,6 +155,8 @@ def _freeze(args, conn):
 
 
 def _load_entries_for_populate(args):
+    if args.from_json is not None and (args.from_clearances is not None or args.canonical):
+        raise led.LedgerError("--from-json cannot be combined with --canonical or --from-clearances")
     if args.from_clearances is not None:
         return led.canonical_entries(
             clearances_dir=args.from_clearances,
@@ -165,6 +167,11 @@ def _load_entries_for_populate(args):
         return led.canonical_entries(
             recipe_path=args.recipe,
             verify_recipe=not args.no_recipe_check,
+        )
+    if args.recipe is not None or args.no_recipe_check:
+        raise led.LedgerError(
+            "--recipe and --no-recipe-check are only meaningful with --canonical or --from-clearances "
+            "(the default --from-json path loads a pre-built snapshot JSON)"
         )
     json_path = args.from_json or os.path.join(str(led._REPO_ROOT), "data", "tuning", "frozen.json")
     try:
@@ -267,7 +274,8 @@ def main(argv=None, connect=None):
     populate.add_argument("--from-clearances", help="PROTORUNC clearances directory (builds canonical entries)")
     populate.add_argument("--canonical", action="store_true", help="build canonical entries from default clearances/receipts")
     populate.add_argument("--recipe", help="path to Mu_MuSupersimP4Final recipe.json for --canonical/--from-clearances")
-    populate.add_argument("--no-recipe-check", action="store_true", help="skip P4 supersim recipe.json verification")
+    populate.add_argument("--no-recipe-check", action="store_true",
+                          help="skip P4 supersim recipe.json verification for --canonical/--from-clearances")
     populate.add_argument("--replace", action="store_true", help="overwrite existing (constant, version) rows")
     populate.add_argument("--set-by", help="who set it (default MU_SET_BY, else MU_AGENT_MODEL)")
 
