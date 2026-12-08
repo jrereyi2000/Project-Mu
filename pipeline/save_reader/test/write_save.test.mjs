@@ -520,15 +520,16 @@ async function twinSave(dir, name, fromRow) {
   return path;
 }
 
-// The live (non-Deleted) Player row for a pgid in a written save, plus the open franchise for a contract read.
+// The live (non-Deleted, non-Retired) Player row for a pgid in a written save, plus the open franchise for a contract read.
 async function liveRowOf(path, pgid) {
   const f = await Franchise.create(path, { autoParse: true, saveOnChange: false });
   const t = f.getTableByName('Player');
   await t.readRecords();
   const live = t.records.map((record, row) => ({ row, record }))
-    .filter(({ record }) => !record.isEmpty && record.PresentationId === pgid && record.ContractStatus !== 'Deleted');
+    .filter(({ record }) => !record.isEmpty && record.PresentationId === pgid
+      && record.ContractStatus !== 'Deleted' && record.ContractStatus !== 'Retired');
   assert.equal(live.length, 1, `one live row for pgid ${pgid}`);
-  return { f, ...live[0] };
+  return { f, ...live[0], table: t };
 }
 
 test('a Deleted row sharing the pgid is not the row written, read back, contracted or released',
@@ -608,6 +609,90 @@ test('a Deleted row below the live player does not overwrite his team for a swit
       await assert.rejects(writeSave(after,
         { release: [ACHANE], sign: [{ pgid: ACHANE, team_index: 11, list: 'Roster', contract: { Length: 1, SalaryYear0: 70 }, switch: true }] },
         join(dir, 'CAREER-SAME-TEAM')), /switch sign is to the current team \(11\)/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+// M-3285: at a season rollover Madden can recycle a Retired player's PresentationId onto a new live player
+// (e.g. CAREER-TUNE-P6REH3 stop_08: Julian Felix Draft at row 2050 + Jordan Phillips Retired at row 2119 on pgid 2548).
+// CAREER-GIANTS-AUTOSAVE has Draft row 1 (pgid 352), ACHANE row 6 (Signed, pgid 22692), and Retired row 767 (pgid 12948).
+async function twinRetiredSave(dir, name, retiredRow, pgid) {
+  const path = join(dir, name);
+  copyFileSync(savePath, path);
+  const f = await Franchise.create(path, { autoParse: true, saveOnChange: false });
+  const t = f.getTableByName('Player');
+  await t.readRecords();
+  t.records[retiredRow].ContractStatus = 'Retired';
+  t.records[retiredRow].TeamIndex = 32;
+  t.records[retiredRow].PresentationId = pgid;
+  await f.save(path);
+  return path;
+}
+
+test('1 live + 1 Retired sharing a pgid resolves to the live row across edits, contracts, moves, and switches; 2 live + 1 Retired still refuses',
+  { skip, timeout: 600_000 }, async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mu-write-retired-dup-'));
+    try {
+      // Retired row 767 sits BELOW Draft row 1 (P6REH3 stop_08 shape) and Signed row 6 (ACHANE).
+      const draftTwin = await twinRetiredSave(dir, 'draft-twin.save', 767, 352);
+      const draftOut = join(dir, 'CAREER-DRAFT-TWIN-EDITED');
+      const dr = await writeSave(draftTwin, { players: [{ pgid: 352, set: { ConfidenceRating: 66, ExperiencePoints: 0, SkillPoints: 0 } }] }, draftOut);
+      assert.equal(dr.verified, true);
+      const dl = await liveRowOf(draftOut, 352);
+      assert.equal(dl.row, 1);
+      assert.equal(dl.record.ConfidenceRating, 66);
+      assert.equal(dl.table.records[767].ContractStatus, 'Retired');
+      assert.notEqual(dl.table.records[767].ConfidenceRating, 66);
+
+      // Retired row 4 sits ABOVE Signed row 6 (ACHANE), and Retired row 767 sits BELOW Signed row 6.
+      const before = await twinRetiredSave(dir, 'before.save', 4, ACHANE);
+      const edited = join(dir, 'CAREER-RETIRED-DUP-EDITED');
+      const report = await writeSave(before, { players: [{ pgid: ACHANE, set: { ConfidenceRating: 77 } }] }, edited);
+      assert.equal(report.verified, true);
+      const live = await liveRowOf(edited, ACHANE);
+      assert.equal(live.row, ACHANE_ROW);
+      assert.equal(live.record.ConfidenceRating, 77);
+
+      // Contract edit lands on the live player's PlayerContract.
+      const contracted = join(dir, 'CAREER-RETIRED-DUP-CONTRACT');
+      const c = await writeSave(before, { players: [{ pgid: ACHANE, contract: { Length: 7 } }] }, contracted);
+      assert.equal(c.contracts, 1);
+
+      // Release targets the live row rather than failing with "pgid 22692: 2 players".
+      const released = join(dir, 'CAREER-RETIRED-DUP-RELEASE');
+      const r = await writeSave(before, { release: [ACHANE] }, released);
+      assert.equal(r.release.released, 1);
+
+      // Switch check uses the live row's TeamIndex (11), not a Retired row's 32 sitting below it.
+      const below = await twinRetiredSave(dir, 'below.save', 767, ACHANE);
+      await assert.rejects(writeSave(below,
+        { release: [ACHANE], sign: [{ pgid: ACHANE, team_index: 11, list: 'Roster', contract: { Length: 1, SalaryYear0: 70 }, switch: true }] },
+        join(dir, 'CAREER-RETIRED-DUP-SWITCH')), /switch sign is to the current team \(11\)/);
+
+      // leagueContext / planListChanges resolves the live row (MIA PS is full, so it reaches the list check).
+      const beforeFr = await Franchise.create(before, { autoParse: true, saveOnChange: false });
+      const planned = await planListChanges(beforeFr, [{ pgid: ACHANE, team_index: 11, list: 'PracticeSquad' }]);
+      assert.deepEqual(planned.errors.filter(e => /2 players/.test(e)), [], 'list change resolved the live row');
+      assert.match(planned.errors.join('\n'), /MIA PracticeSquad/, 'list change reached the list itself');
+
+      // Unrecycled 0 live + 1 Retired still resolves for player edits (e.g. xp_edits / un-retire).
+      const unrecycled = join(dir, 'CAREER-RETIRED-ONLY-EDIT');
+      const ur = await writeSave(savePath, { players: [{ pgid: 12948, set: { ConfidenceRating: 55 } }] }, unrecycled);
+      assert.equal(ur.verified, true);
+
+      // 2 live + 1 Retired still refuses with "pgid 22692: 2 players".
+      const twoLive = join(dir, 'two-live-plus-retired.save');
+      copyFileSync(below, twoLive);
+      {
+        const f = await Franchise.create(twoLive, { autoParse: true, saveOnChange: false });
+        const t = f.getTableByName('Player');
+        await t.readRecords();
+        t.records[8].PresentationId = ACHANE;
+        await f.save(twoLive);
+      }
+      await assert.rejects(writeSave(twoLive, { release: [ACHANE] }, join(dir, 'CAREER-TWO-LIVE-RETIRED')),
+        /pgid 22692: 2 players/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

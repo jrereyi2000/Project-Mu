@@ -78,8 +78,8 @@ export async function leagueContext(tables) {
   const playerTable = await tables.byName('Player');
   const teamTable = await tables.byName('Team');
   const teams = teamTable.records.filter(t => !t.isEmpty && t.TeamIndex < FREE_AGENT_TEAM);
-  // A Deleted row Madden kept is never the player a move means (lib.mjs deletedRecord); a pgid with two live rows
-  // still lands here twice and playerRow refuses it.
+  // Deleted rows and superseded Retired rows (when a live row shares the pgid) are excluded by playerRowsByPgid;
+  // two live rows still land here twice and playerRow refuses it.
   const rowsByPgid = playerRowsByPgid(playerTable);
   return {
     playerTable, teamTable, teams, rowsByPgid,

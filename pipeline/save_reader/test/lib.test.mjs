@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   arraySlots, arrayRefs, calendarYear, capRoomUnits, decodeRef, deletedRecord, depthSlotPgids, encodeRef, fieldValueError, flagValue, isExportableGame, isGenericIntMeta, isRefValue, livePlayerRecord, NO_REF, playerRowsByPgid,
-  numberedFields, orderSliderRefs, packedRefs, packRefs, pickRatings, plainFields, playerTraits, rawCapRoom, rawSalaryCap, refFromValue, salaryCapUnits, SALARY_CAP_OFFSET,
+  numberedFields, orderSliderRefs, packedRefs, packRefs, pickRatings, plainFields, playerTraits, rawCapRoom, rawSalaryCap, refFromValue, retiredRecord, salaryCapUnits, SALARY_CAP_OFFSET,
   SALARY_CAP_RAW_RANGE, SAL_CAP_ROOM_BIAS, schemaFieldName, weightLbs, withoutRefs,
 } from '../lib.mjs';
 
@@ -239,4 +239,43 @@ test('playerRowsByPgid skips empty and Deleted rows and keeps a real duplicate a
   const twinMap = playerRowsByPgid(twin);
   assert.deepEqual(twinMap.get(7), [0, 1]);
   assert.equal(livePlayerRecord(twin, twinMap, 7), null);
+});
+
+test('retiredRecord marks Retired rows and playerRowsByPgid prefers live rows over superseded Retired rows', () => {
+  assert.equal(retiredRecord({ ContractStatus: 'Retired' }), true);
+  for (const status of ['Signed', 'Draft', 'FreeAgent', 'PracticeSquad', 'Deleted', undefined]) {
+    assert.equal(retiredRecord({ ContractStatus: status }), false);
+  }
+  assert.equal(retiredRecord({ get ContractStatus() { throw new Error('unreadable'); } }), false);
+
+  const records = [
+    { isEmpty: false, PresentationId: 10, ContractStatus: 'Retired', TeamIndex: 32 },   // 0: Retired above live
+    { isEmpty: false, PresentationId: 10, ContractStatus: 'Draft', TeamIndex: 32 },     // 1: live Draft prospect
+    { isEmpty: false, PresentationId: 11, ContractStatus: 'Signed', TeamIndex: 5 },     // 2: live Signed below Retired
+    { isEmpty: false, PresentationId: 11, ContractStatus: 'Retired', TeamIndex: 32 },   // 3: Retired below live
+    { isEmpty: false, PresentationId: 11, ContractStatus: 'Retired', TeamIndex: 32 },   // 4: second Retired
+    { isEmpty: false, PresentationId: 12, ContractStatus: 'Retired', TeamIndex: 32 },   // 5: unrecycled Retired only
+    { isEmpty: false, PresentationId: 13, ContractStatus: 'Signed', TeamIndex: 2 },     // 6: 2 live + 1 Retired
+    { isEmpty: false, PresentationId: 13, ContractStatus: 'FreeAgent', TeamIndex: 32 }, // 7: second live
+    { isEmpty: false, PresentationId: 13, ContractStatus: 'Retired', TeamIndex: 32 },   // 8: Retired
+    { isEmpty: false, PresentationId: 14, ContractStatus: 'Retired', TeamIndex: 32 },   // 9: 2 Retired, 0 live
+    { isEmpty: false, PresentationId: 14, ContractStatus: 'Retired', TeamIndex: 32 },   // 10: second Retired
+  ];
+  const table = { records };
+  const byPgid = playerRowsByPgid(table);
+
+  assert.deepEqual(byPgid.get(10), [1], 'Draft live row supersedes Retired row sitting above it');
+  assert.equal(livePlayerRecord(table, byPgid, 10), records[1]);
+
+  assert.deepEqual(byPgid.get(11), [2], 'Signed live row supersedes multiple Retired rows sitting below it');
+  assert.equal(livePlayerRecord(table, byPgid, 11), records[2]);
+
+  assert.deepEqual(byPgid.get(12), [5], 'unrecycled Retired-only pgid still resolves');
+  assert.equal(livePlayerRecord(table, byPgid, 12), records[5]);
+
+  assert.deepEqual(byPgid.get(13), [6, 7], '2 live + 1 Retired keeps both live rows ambiguous (still refused)');
+  assert.equal(livePlayerRecord(table, byPgid, 13), null);
+
+  assert.deepEqual(byPgid.get(14), [9, 10], '2 Retired + 0 live stays ambiguous');
+  assert.equal(livePlayerRecord(table, byPgid, 14), null);
 });

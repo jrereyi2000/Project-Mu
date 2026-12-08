@@ -31,8 +31,8 @@ export async function planContractEdits(franchise, playerTable, edits) {
   const errors = [];
   if (!contractEdits.length) return { targets, errors };
 
-  // A Deleted row Madden kept is not a player holding a contract (lib.mjs deletedRecord): counting it would make a
-  // live player's deal look shared, and matching it would hide the live player behind two "hits".
+  // Deleted rows and superseded Retired rows (when a live row shares the pgid) are excluded by playerRowsByPgid so
+  // they neither hide the live player nor make his contract look shared.
   const byPgid = playerRowsByPgid(playerTable);
   const holders = new Map();         // contract reference bits -> how many live players point at it
   for (const rows of byPgid.values()) {

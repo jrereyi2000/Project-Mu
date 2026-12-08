@@ -113,7 +113,8 @@ export async function planRelease(franchise, pgids, { exclude = new Set() } = {}
   const teams = teamTable.records.filter(t => !t.isEmpty && t.TeamIndex < FREE_AGENT_TEAM);
   const teamByIndex = new Map(teams.map(t => [t.TeamIndex, t]));
 
-  // A Deleted row Madden kept is never the player a release means; a pgid with two live rows is still refused below.
+  // Deleted rows and superseded Retired rows (when a live row shares the pgid) are excluded by playerRowsByPgid;
+  // a pgid with two live rows is still refused below.
   const rowsByPgid = playerRowsByPgid(playerTable);
   const { lists, locked } = await playerLists(tables, teams);
   const freeAgents = await readArray(tables, league?.records[0]?.FreeAgents, 'League.FreeAgents');

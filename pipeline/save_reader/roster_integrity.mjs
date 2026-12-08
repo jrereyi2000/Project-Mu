@@ -7,7 +7,7 @@
 // I3: Every Signed player with TeamIndex < 32 is on his own team's Roster.
 // I4: ActiveRosterSize equals the Roster list length minus IR players on Roster.
 // I5: A player with Draft status is on no team's list.
-import { arraySlots, decodeRef, packedRefs, playerRowsByPgid } from './lib.mjs';
+import { arraySlots, decodeRef, deletedRecord, packedRefs } from './lib.mjs';
 import { moveTables, readList } from './sign.mjs';
 
 export async function checkRosterIntegrity(franchise) {
@@ -29,9 +29,9 @@ export async function checkRosterIntegrity(franchise) {
   const pidTableId = playerTable.header.tableId;
 
   const playerByRow = new Map();
-  for (const [, rows] of playerRowsByPgid(playerTable)) {
-    for (const row of rows) playerByRow.set(row, playerTable.records[row]);
-  }
+  playerTable.records.forEach((r, row) => {
+    if (!r.isEmpty && !deletedRecord(r)) playerByRow.set(row, r);
+  });
 
   const violations = [];
   const counts = { I1: 0, I2: 0, I3: 0, I4: 0, I5: 0 };

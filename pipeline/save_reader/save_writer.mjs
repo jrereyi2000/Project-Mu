@@ -80,7 +80,7 @@ import { tmpdir } from 'os';
 import { basename, join, resolve } from 'path';
 import { fileURLToPath } from 'url';
 import Franchise from 'madden-franchise';
-import { deletedRecord, encodeRef, fieldMeta, fieldValueError, livePlayerRecord, packedRefs, playerRowsByPgid } from './lib.mjs';
+import { encodeRef, fieldMeta, fieldValueError, livePlayerRecord, packedRefs, playerRowsByPgid } from './lib.mjs';
 import { contractRecordOf, planContractEdits } from './contract_edits.mjs';
 import { applyRecordEdits, planRecordEdits, verifyRecordEdits } from './record_edits.mjs';
 import { applyRelease, planRelease, releaseSummary, verifyRelease } from './release.mjs';
@@ -263,19 +263,9 @@ async function playerTable(franchise) {
 
 // Finds each edit's record and checks every value; returns { targets, errors } without changing anything.
 export function planEdits(table, edits) {
-  const byPgid = new Map();
-  table.records.forEach(r => {
-    if (r.isEmpty) return;
-    // A player Madden removed but keeps in the table (`ContractStatus` "Deleted", no team) can share
-    // its PresentationId with the player who took the id: `CAREER-TUNE-P5LOOP3` on 2026-12-01 held 81
-    // Deleted rows, three of them sharing a pgid with a 2027 draftee, and every weekly write of that
-    // season was refused whole ("pgid 2431: 2 players"). A Deleted row is never edited — it has no
-    // team, no contract and no list — so the live player is the one the edit means.
-    if (deletedRecord(r)) return;
-    const list = byPgid.get(r.PresentationId) ?? [];
-    list.push(r);
-    byPgid.set(r.PresentationId, list);
-  });
+  // Use the shared pgid map (lib.mjs playerRowsByPgid) so Deleted rows and Retired rows superseded by a live
+  // player sharing the PresentationId never block edits, while 2+ live rows remain refused.
+  const byPgid = playerRowsByPgid(table);
   const targets = [];
   const errors = [];
   for (const edit of edits.players ?? []) {
@@ -284,7 +274,7 @@ export function planEdits(table, edits) {
       errors.push(`pgid ${edit.pgid}: ${hits.length} players`);
       continue;
     }
-    const record = hits[0];
+    const record = table.records[hits[0]];
     for (const [key, value] of Object.entries(edit.set ?? {})) {
       const meta = fieldMeta(record, key);
       const err = meta ? fieldValueError(meta, value) : 'no such Player field';
@@ -359,8 +349,8 @@ export async function writeSave(inputPath, edits, outPath, { overwriteOut = fals
     // A switch sign names the player's release explicitly; the flag is the only way the same pgid may be in both.
     const switchPgids = new Set((edits.sign ?? []).filter(s => s?.switch === true).map(s => s.pgid));
     const currentTeams = new Map();
-    // The live player's team, never a Deleted row's 32 (lib.mjs playerRowsByPgid): a Deleted row below the live
-    // player would otherwise make a same-team switch look like a real one. Two live rows keep today's last-wins.
+    // The live player's team, never a Deleted or superseded Retired row's 32 (lib.mjs playerRowsByPgid).
+    // Two live rows keep today's last-wins.
     for (const [pgid, rows] of playerRowsByPgid(players)) {
       currentTeams.set(pgid, players.records[rows[rows.length - 1]].TeamIndex);
     }

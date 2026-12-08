@@ -17,17 +17,32 @@ export function deletedRecord(r) {
   try { return r.ContractStatus === 'Deleted'; } catch { return false; }
 }
 
-// Every live player's rows by PresentationId, in row order: the shared map for a pgid lookup. A Deleted row is
-// never the player a write means, so it is left out (and can never make the id look ambiguous), while a pgid with
-// two LIVE rows keeps both so each caller still refuses it ("pgid N: 2 players") instead of picking one.
+// A Player record Madden marked Retired (kept in the table with TeamIndex 32 and Contract null). At a season
+// rollover Madden can recycle a Retired player's PresentationId onto a new live player, leaving 1 live + 1+ Retired
+// sharing that pgid (`CAREER-TUNE-P6REH3` stop_08, M-3285: Julian Felix Draft + Jordan Phillips Retired on pgid 2548).
+export function retiredRecord(r) {
+  try { return r.ContractStatus === 'Retired'; } catch { return false; }
+}
+
+// Every player's rows by PresentationId, in row order: the shared map for a pgid lookup. A Deleted row is never the
+// player a write means, so it is left out. When a pgid has at least one live (non-Deleted, non-Retired) row, Retired
+// rows sharing that pgid are superseded and left out so `1 live + 1+ Retired` resolves unambiguously to the live row
+// while `2+ live` still keeps all live rows so callers refuse it ("pgid N: 2 players"). When a pgid has only Retired
+// row(s), those stay in the map so retire.mjs still refuses already-Retired and player edits on unrecycled retirees
+// still resolve.
 export function playerRowsByPgid(table) {
-  const byPgid = new Map();
+  const liveByPgid = new Map();
+  const retiredByPgid = new Map();
   table.records.forEach((r, row) => {
     if (r.isEmpty || deletedRecord(r)) return;
-    const rows = byPgid.get(r.PresentationId);
-    if (rows) rows.push(row); else byPgid.set(r.PresentationId, [row]);
+    const target = retiredRecord(r) ? retiredByPgid : liveByPgid;
+    const rows = target.get(r.PresentationId);
+    if (rows) rows.push(row); else target.set(r.PresentationId, [row]);
   });
-  return byPgid;
+  for (const [pgid, rows] of retiredByPgid) {
+    if (!liveByPgid.has(pgid)) liveByPgid.set(pgid, rows);
+  }
+  return liveByPgid;
 }
 
 // The record of the one live row a pgid names, or null when the table holds none or more than one live row.

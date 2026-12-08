@@ -370,3 +370,60 @@ test('retire composes with non-conflicting players edit and release/sign on the 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('retire resolves 1 live + 1 Retired sharing a pgid to the live row while still refusing 0 live + 1 Retired and 2 live',
+  { skip, timeout: 300_000 }, async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mu-retire-recycled-'));
+    try {
+      const a = await readSave(savePath);
+      const signed = a.players.find(p => p.status === 'Signed' && p.team_index < 32);
+      const draft = a.players.find(p => p.status === 'Draft');
+      const retired = a.players.find(p => p.status === 'Retired');
+      assert.ok(signed && draft && retired);
+
+      // Copy save and collide the Retired row's pgid with `signed` (1 live Signed + 1 Retired).
+      const dupSigned = join(dir, 'dup-signed.save');
+      copyFileSync(savePath, dupSigned);
+      {
+        const f = await Franchise.create(dupSigned, { autoParse: true, saveOnChange: false });
+        const pt = await moveTables(f).byName('Player');
+        pt.records[retired.row].PresentationId = signed.pgid;
+        await f.save(dupSigned);
+      }
+      const out = join(dir, 'CAREER-RETIRED-DUP');
+      const report = await writeSave(dupSigned, { retire: [signed.pgid] }, out);
+      assert.equal(report.verified, true);
+      assert.equal(report.retire.retired, 1);
+      const fAfter = await Franchise.create(out, { autoParse: true, saveOnChange: false });
+      const ptAfter = await moveTables(fAfter).byName('Player');
+      assert.equal(ptAfter.records[signed.row].ContractStatus, 'Retired');
+      assert.equal(ptAfter.records[retired.row].ContractStatus, 'Retired');
+
+      // 1 Draft + 1 Retired sharing a pgid resolves to Draft and refuses Draft retirement.
+      const dupDraft = join(dir, 'dup-draft.save');
+      copyFileSync(savePath, dupDraft);
+      {
+        const f = await Franchise.create(dupDraft, { autoParse: true, saveOnChange: false });
+        const pt = await moveTables(f).byName('Player');
+        pt.records[retired.row].PresentationId = draft.pgid;
+        await f.save(dupDraft);
+      }
+      await assert.rejects(writeSave(dupDraft, { retire: [draft.pgid] }, join(dir, 'CAREER-BAD-DRAFT')),
+        /Draft prospect cannot retire/);
+
+      // 2 live + 1 Retired still refuses with "2 players".
+      const dupTwoLive = join(dir, 'dup-two-live.save');
+      copyFileSync(dupSigned, dupTwoLive);
+      {
+        const f = await Franchise.create(dupTwoLive, { autoParse: true, saveOnChange: false });
+        const pt = await moveTables(f).byName('Player');
+        const other = a.players.find(p => p.status === 'FreeAgent' && p.pgid !== signed.pgid);
+        pt.records[other.row].PresentationId = signed.pgid;
+        await f.save(dupTwoLive);
+      }
+      await assert.rejects(writeSave(dupTwoLive, { retire: [signed.pgid] }, join(dir, 'CAREER-BAD-TWOLIVE')),
+        new RegExp(`pgid ${signed.pgid}: 2 players`));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
