@@ -672,16 +672,24 @@ class Plan:
                     continue
             elif db_round is not None or db_pick is not None:
                 continue
+            entry_gap = (
+                abs(int(info["entry_season"]) - snap_draft_year)
+                if snap_draft_year is not None and info.get("entry_season") is not None
+                else None
+            )
             if has_draft_pick:
-                draft_matched.append(pid)
-            if snap_draft_year is not None and info.get("entry_season") is not None:
-                if abs(int(info["entry_season"]) - snap_draft_year) > 1:
-                    continue
+                draft_matched.append((pid, db_team, entry_gap))
+            if entry_gap is not None and entry_gap > 1:
+                continue
             viable.append(pid)
         if len(viable) == 1:
             return viable[0]
         if not viable and len(draft_matched) == 1:
-            return draft_matched[0]
+            pid, db_team, entry_gap = draft_matched[0]
+            if db_team is not None and d_team is not None and db_team == d_team:
+                return pid
+            if (db_team is None or d_team is None) and entry_gap is not None and entry_gap <= 2:
+                return pid
         return None
 
     def expected_identities(self):

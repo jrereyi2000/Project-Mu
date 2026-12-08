@@ -3010,14 +3010,14 @@ def test_retiree_pid_ignores_linked_namesake_and_requires_compatible_draft_facts
 
 
 def test_retiree_pid_uses_draft_year_base_2027_and_allows_exact_draft_match():
-    """M-4088 F-A: retiree_pid uses DRAFT_YEAR_BASE (2027) even when snapshot base_calendar_year is 2026,
-    and resolves a unique drafted candidate with matching round/pick even when entry_season differs by >1."""
+    """M-4088 F-A / M-4101 N-1: retiree_pid uses DRAFT_YEAR_BASE (2027) even when snapshot base_calendar_year is 2026,
+    and rejects a >2-year entry gap on the draft-match fallback when the draft team is unknown."""
     # Undrafted rookie-class player: year_drafted=-1 -> 2027-1=2026; entry_season=2027 is within ±1 of 2026,
     # whereas base_calendar_year=2026 would compute 2025 and reject (+2).
     undrafted = player(2601, 32, status="Retired", pos="WR", age=25, ovr=68)
     undrafted.update(row=2120, first_name="Tyler", last_name="Batty", year_drafted=-1,
                      draft_round=None, draft_pick=None, draft_team_index=None)
-    # Drafted veteran whose entry_season is >1 year off from 2027 + year_drafted (like Rice / Lowry).
+    # Drafted veteran whose entry_season is 9 years off with no known draft team -> uncertain -> None (M-4101 N-1).
     drafted_gap = player(2602, 32, status="Retired", pos="WR", age=40, ovr=80)
     drafted_gap.update(row=2121, first_name="Jerry", last_name="Rice", year_drafted=-11,
                        draft_round=1, draft_pick=16, draft_team_index=None)
@@ -3033,7 +3033,7 @@ def test_retiree_pid_uses_draft_year_base_2027_and_allows_exact_draft_match():
     plan = lo.Plan(snap, lo.OFFSEASON_START, SEASON, 24, None, "seed",
                    {0: CHI, 1: AZ}, {}, db_identities=ident)
     assert plan.retiree_pid(undrafted) == 3001
-    assert plan.retiree_pid(drafted_gap) == 3002
+    assert plan.retiree_pid(drafted_gap) is None
 
     # Undrafted player genuinely outside ±1 of DRAFT_YEAR_BASE is still rejected.
     ident_far = {
@@ -3054,3 +3054,39 @@ def test_retiree_pid_uses_draft_year_base_2027_and_allows_exact_draft_match():
     plan_two = lo.Plan(snap, lo.OFFSEASON_START, SEASON, 24, None, "seed",
                        {0: CHI, 1: AZ}, {}, db_identities=ident_two)
     assert plan_two.retiree_pid(drafted_gap) == 3003
+
+
+def test_retiree_pid_draft_fallback_requires_matching_team_or_narrow_gap():
+    """M-4101 N-1: draft-match fallback accepts only a known matching draft team or an unknown team with |gap| <= 2."""
+    ret = player(2777, 32, status="Retired", pos="WR", age=31, ovr=70)
+    ret.update(row=5, first_name="Sam", last_name="Namesake", year_drafted=-8,
+               draft_round=3, draft_pick=10, draft_team_index=0)  # snap_draft_year = 2019, CHI
+    ret_noteam = dict(ret, draft_team_index=None)
+    snap = snapshot("OffSeason", "OffSeason", 0, 1, players=[ret])
+    snap_noteam = snapshot("OffSeason", "OffSeason", 0, 1, players=[ret_noteam])
+
+    def cand(team_id, entry):
+        return {"full_name": "Sam Namesake", "player_name": "S. Namesake", "madden_pgid": None,
+                "draft_round": 3, "draft_pick": 10, "draft_team_id": team_id, "position": "WR", "entry_season": entry}
+
+    # Known matching draft team accepts even a large entry-year gap (Case 3).
+    p_match_team = lo.Plan(snap, lo.OFFSEASON_START, SEASON, 24, None, "seed",
+                           {0: CHI, 1: AZ}, {}, db_identities={10: cand(CHI, 1995)})
+    assert p_match_team.retiree_pid(ret) == 10
+
+    # Unknown draft team accepts |gap| == 2, rejects |gap| > 2 (Cases 1, 4, 8).
+    p_gap2 = lo.Plan(snap, lo.OFFSEASON_START, SEASON, 24, None, "seed",
+                     {0: CHI, 1: AZ}, {}, db_identities={10: cand(None, 2021)})
+    assert p_gap2.retiree_pid(ret) == 10
+
+    p_case1 = lo.Plan(snap, lo.OFFSEASON_START, SEASON, 24, None, "seed",
+                      {0: CHI, 1: AZ}, {}, db_identities={10: cand(None, 1995)})
+    assert p_case1.retiree_pid(ret) is None
+
+    p_case4 = lo.Plan(snap_noteam, lo.OFFSEASON_START, SEASON, 24, None, "seed",
+                      {0: CHI, 1: AZ}, {}, db_identities={10: cand(AZ, 1995)})
+    assert p_case4.retiree_pid(ret_noteam) is None
+
+    p_case8 = lo.Plan(snap, lo.OFFSEASON_START, SEASON, 24, None, "seed",
+                      {0: CHI, 1: AZ}, {}, db_identities={10: cand(AZ, 2020), 11: cand(None, 1995)})
+    assert p_case8.retiree_pid(ret) is None
