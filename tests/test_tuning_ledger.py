@@ -1063,3 +1063,141 @@ def test_pg_new2_db_export_refuses_add_and_from_json_tamper_and_default_flags(mo
     finally:
         with psycopg.connect(PG_DSN, autocommit=True) as conn:
             conn.execute("DROP TABLE IF EXISTS tuning_ledger_freezes, tuning_ledger")
+
+
+def test_f1_db_export_ignores_tampered_cwd_recipe_and_uses_verified_recipe(monkeypatch, capsys, tmp_path):
+    """M-4072 F-1: DB export compares against the exact sha-verified recipe, ignoring CWD data/ or /x/data/ splits."""
+    cli, connect, _cur = _cli(monkeypatch)
+    frozen_path = os.path.join(ROOT, "data", "tuning", "frozen.json")
+    repo_recipe_path = os.path.join(ROOT, "data", "mod_builds", "mu_supersim_p4_final", "recipe.json")
+
+    # 1. CWD trap: tampered CWD data/.../recipe.json + tampered frozen_85.json in DB -> export --dsn must exit 2
+    cwd_recipe = tmp_path / "data" / "mod_builds" / "mu_supersim_p4_final" / "recipe.json"
+    cwd_recipe.parent.mkdir(parents=True)
+    rec = json.loads(open(repo_recipe_path, encoding="utf-8").read())
+    for op in rec["ops"]:
+        if op.get("op") == "ebx-set" and op["asset"].rsplit("/", 1)[-1] == "supersim_pass_play" and op["path"] == "throwto_weight_playbook_odds":
+            op["value"] = 85
+    cwd_recipe.write_text(json.dumps(rec), encoding="utf-8")
+
+    f_doc = json.loads(open(frozen_path, encoding="utf-8").read())
+    for row in f_doc["constants"]:
+        if row["constant_name"] == "supersim_pass_play.throwto_weight_playbook_odds" and row["version"] == "p4-final":
+            row["value"] = "85"
+    tampered_frozen = tmp_path / "frozen_85.json"
+    tampered_frozen.write_text(json.dumps(f_doc), encoding="utf-8")
+
+    monkeypatch.chdir(tmp_path)
+    assert cli.main(["populate", "--from-json", str(tampered_frozen), "--dsn", "x"], connect=connect) == 0
+    capsys.readouterr()
+    out_cwd = tmp_path / "cwd_out.json"
+    assert cli.main(["export", "--dsn", "x", "--out", str(out_cwd)], connect=connect) == 2
+    assert "supersim_pass_play.throwto_weight_playbook_odds=85 != recipe 40" in capsys.readouterr().err
+    assert not out_cwd.exists()
+
+    # Direct verify_p4_rows_against_recipe("data/...") also ignores CWD tampered recipe
+    assert led._resolve_recipe_path("data/mod_builds/mu_supersim_p4_final/recipe.json") == led._REPO_ROOT / "data/mod_builds/mu_supersim_p4_final/recipe.json"
+
+    # Valid repo DB exported from CWD with tampered CWD data/.../recipe.json succeeds (ignores CWD recipe)
+    cli_ok, connect_ok, _cur_ok = _cli(monkeypatch)
+    assert cli_ok.main(["populate", "--from-json", frozen_path, "--dsn", "x"], connect=connect_ok) == 0
+    capsys.readouterr()
+    out_ok = tmp_path / "cwd_clean_out.json"
+    assert cli_ok.main(["export", "--dsn", "x", "--out", str(out_ok)], connect=connect_ok) == 0
+    capsys.readouterr()
+    assert json.loads(out_ok.read_text(encoding="utf-8")) == json.loads(open(frozen_path, encoding="utf-8").read())
+
+    # 2. --recipe /x/data/... variant: compares DB rows against that exact --recipe copy, not repo root's copy
+    cli2, connect2, _cur2 = _cli(monkeypatch)
+    ext_recipe = tmp_path / "ext" / "data" / "mod_builds" / "mu_supersim_p4_final" / "recipe.json"
+    ext_recipe.parent.mkdir(parents=True)
+    ext_doc = json.loads(open(repo_recipe_path, encoding="utf-8").read())
+    target_name = None
+    orig_val = None
+    for op in ext_doc["ops"]:
+        if op.get("op") == "ebx-set":
+            name = f"{op['asset'].rsplit('/', 1)[-1]}.{op['path']}"
+            if name not in led._P4_SUPERSIM_NAMES and isinstance(op["value"], int):
+                target_name = name
+                orig_val = op["value"]
+                op["value"] = orig_val + 7
+                break
+    assert target_name is not None
+    ext_bytes = json.dumps(ext_doc).encode("utf-8")
+    ext_recipe.write_bytes(ext_bytes)
+    monkeypatch.setitem(led._verify_p4_recipe.__kwdefaults__, "expected_sha256", hashlib.sha256(ext_bytes).hexdigest())
+
+    assert cli2.main(["populate", "--from-json", frozen_path, "--dsn", "x"], connect=connect2) == 0
+    capsys.readouterr()
+    out_ext = tmp_path / "ext_out.json"
+    assert cli2.main(["export", "--dsn", "x", "--recipe", str(ext_recipe), "--out", str(out_ext)], connect=connect2) == 2
+    assert f"{target_name}={orig_val} != recipe {orig_val + 7}" in capsys.readouterr().err
+    assert not out_ext.exists()
+
+
+@needs_pg
+def test_pg_f1_db_export_ignores_tampered_cwd_recipe(monkeypatch, capsys, tmp_path):
+    """M-4072 F-1 on real PG: path_split.sh CWD trap refuses tampered DB and accepts valid DB."""
+    import psycopg
+    from tools import tuning_ledger as cli
+
+    monkeypatch.setenv("MU_SET_BY", "builder-167")
+    frozen_path = os.path.join(ROOT, "data", "tuning", "frozen.json")
+    repo_recipe_path = os.path.join(ROOT, "data", "mod_builds", "mu_supersim_p4_final", "recipe.json")
+
+    cwd_recipe = tmp_path / "data" / "mod_builds" / "mu_supersim_p4_final" / "recipe.json"
+    cwd_recipe.parent.mkdir(parents=True)
+    rec = json.loads(open(repo_recipe_path, encoding="utf-8").read())
+    for op in rec["ops"]:
+        if op.get("op") == "ebx-set" and op["asset"].rsplit("/", 1)[-1] == "supersim_pass_play" and op["path"] == "throwto_weight_playbook_odds":
+            op["value"] = 85
+    cwd_recipe.write_text(json.dumps(rec), encoding="utf-8")
+
+    f_doc = json.loads(open(frozen_path, encoding="utf-8").read())
+    for row in f_doc["constants"]:
+        if row["constant_name"] == "supersim_pass_play.throwto_weight_playbook_odds" and row["version"] == "p4-final":
+            row["value"] = "85"
+    tampered_frozen = tmp_path / "pg_frozen_85.json"
+    tampered_frozen.write_text(json.dumps(f_doc), encoding="utf-8")
+
+    with psycopg.connect(PG_DSN, autocommit=True) as conn:
+        name = conn.execute("SELECT current_database()").fetchone()[0]
+        assert name.startswith("mu_scratch_")
+        conn.execute("DROP TABLE IF EXISTS tuning_ledger_freezes, tuning_ledger")
+        conn.execute(open(MIGRATION).read())
+
+    try:
+        monkeypatch.chdir(tmp_path)
+        assert cli.main(["populate", "--from-json", str(tampered_frozen), "--dsn", PG_DSN], connect=None) == 0
+        capsys.readouterr()
+        out_bad = tmp_path / "pg_cwd_out.json"
+        assert cli.main(["export", "--dsn", PG_DSN, "--out", str(out_bad)], connect=None) == 2
+        assert "supersim_pass_play.throwto_weight_playbook_odds=85 != recipe 40" in capsys.readouterr().err
+        assert not out_bad.exists()
+    finally:
+        with psycopg.connect(PG_DSN, autocommit=True) as conn:
+            conn.execute("DROP TABLE IF EXISTS tuning_ledger_freezes, tuning_ledger")
+
+
+def test_f2_malformed_recipe_json_exits_2_without_traceback(monkeypatch, capsys, tmp_path):
+    """M-4072 F-2: invalid JSON or malformed ops in P4 recipe raises LedgerError (exit 2) without traceback."""
+    cli, connect, _cur = _cli(monkeypatch)
+    bad_json = tmp_path / "bad_recipe.json"
+    bad_json.write_text("{not json", encoding="utf-8")
+    bad_ops = tmp_path / "bad_ops.json"
+    bad_ops.write_text(json.dumps({"ops": [{"op": "ebx-set"}]}), encoding="utf-8")
+
+    out_path = tmp_path / "never.json"
+    for argv in (
+        ["export", "--canonical", "--recipe", str(bad_json), "--out", str(out_path)],
+        ["export", "--canonical", "--no-recipe-check", "--recipe", str(bad_json), "--out", str(out_path)],
+        ["export", "--dsn", "x", "--recipe", str(bad_json), "--out", str(out_path)],
+        ["populate", "--canonical", "--recipe", str(bad_json), "--dsn", "x"],
+        ["export", "--canonical", "--recipe", str(bad_ops), "--out", str(out_path)],
+    ):
+        assert cli.main(argv, connect=connect) == 2
+        err = capsys.readouterr().err
+        assert "cannot read P4 recipe" in err
+        assert "Traceback" not in err
+        assert not out_path.exists()
+

@@ -217,6 +217,7 @@ def _export(args, conn):
             recipe_verified=recipe_info["recipe_verified"],
             recipe_path=recipe_info["recipe_path"],
             recipe_sha256=recipe_info["recipe_sha256"],
+            recipe_map=recipe_info["recipe_map"],
         )
     else:
         actor_value = led.actor(args.set_by)

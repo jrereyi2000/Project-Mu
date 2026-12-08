@@ -180,24 +180,41 @@ _P4_SUPERSIM_NAMES = frozenset({
 })
 
 
-def _load_recipe_ebx(recipe_path):
+def _parse_recipe_ebx(raw_text, recipe_path):
+    """Parse P4 recipe JSON text into {asset.field: value}, raising LedgerError on malformed input."""
     try:
-        raw_text = Path(recipe_path).read_text(encoding="utf-8")
         recipe = json.loads(raw_text)
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as err:
+    except (UnicodeDecodeError, json.JSONDecodeError) as err:
         raise LedgerError(f"cannot read P4 recipe {recipe_path}: {err}") from err
     if not isinstance(recipe, dict):
         raise LedgerError(f"cannot read P4 recipe {recipe_path}: expected a JSON object")
+    ops = recipe.get("ops", [])
+    if not isinstance(ops, list):
+        raise LedgerError(f"cannot read P4 recipe {recipe_path}: expected 'ops' list")
     out = {}
-    for op in recipe.get("ops", []):
-        if op.get("op") != "ebx-set":
-            continue
-        asset = op["asset"].rsplit("/", 1)[-1]
-        out[f"{asset}.{op['path']}"] = op["value"]
+    try:
+        for op in ops:
+            if not isinstance(op, dict):
+                raise LedgerError(f"cannot read P4 recipe {recipe_path}: expected object in 'ops'")
+            if op.get("op") != "ebx-set":
+                continue
+            asset = op["asset"].rsplit("/", 1)[-1]
+            out[f"{asset}.{op['path']}"] = op["value"]
+    except (KeyError, TypeError, AttributeError) as err:
+        raise LedgerError(f"cannot read P4 recipe {recipe_path}: {err}") from err
     return out
 
 
+def _load_recipe_ebx(recipe_path):
+    try:
+        raw_text = Path(recipe_path).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as err:
+        raise LedgerError(f"cannot read P4 recipe {recipe_path}: {err}") from err
+    return _parse_recipe_ebx(raw_text, recipe_path)
+
+
 _GRADES = ("A+", "A", "A-", "B+", "B", "B-", "C+", "C", "C-", "D+", "D", "D-", "F", "F-")
+# 156 supersim assets with non-primary base_op constants (2,172 total); the 157th asset holds only primaries.
 _P4_RECIPE_DECLARED = (
     ('supersim_blitz_left', ('deep_left_zone_tackle_chance', 'medium_left_zone_tackle_chance', 'medium_middle_zone_tackle_chance', 'medium_right_zone_tackle_chance', 'short_left_zone_tackle_chance', 'short_middle_zone_tackle_chance', 'short_right_zone_tackle_chance'), ()),
     ('supersim_blitz_middle', ('deep_middle_zone_tackle_chance', 'medium_left_zone_tackle_chance', 'medium_middle_zone_tackle_chance', 'medium_right_zone_tackle_chance', 'short_left_zone_tackle_chance', 'short_middle_zone_tackle_chance', 'short_right_zone_tackle_chance'), ()),
@@ -976,20 +993,22 @@ _P4_SUPERSIM_CONSTANTS = (
 
 def _verify_p4_recipe(recipe_path, *, verify_recipe=True, expected_sha256=_P4_RECIPE_SHA256):
     if not verify_recipe:
-        return {"recipe_verified": False, "recipe_path": _repo_rel(recipe_path), "recipe_sha256": None}
+        return {"recipe_verified": False, "recipe_path": _repo_rel(recipe_path), "recipe_sha256": None,
+                "recipe_map": None}
     if not recipe_path or not Path(recipe_path).is_file():
         raise LedgerError(
             f"P4 supersim recipe not found: {recipe_path} (pass --recipe PATH or --no-recipe-check)")
-    raw_bytes = Path(recipe_path).read_bytes()
+    try:
+        raw_bytes = Path(recipe_path).read_bytes()
+        raw_text = raw_bytes.decode("utf-8")
+    except (OSError, UnicodeDecodeError) as err:
+        raise LedgerError(f"cannot read P4 recipe {recipe_path}: {err}") from err
     recipe_sha = hashlib.sha256(raw_bytes).hexdigest()
-    recipe = json.loads(raw_bytes.decode("utf-8"))
-    by_key = {(op["asset"].rsplit("/", 1)[-1], op["path"]): op["value"]
-              for op in recipe.get("ops", []) if op.get("op") == "ebx-set"}
+    recipe_map = _parse_recipe_ebx(raw_text, recipe_path)
     for name, expected, _note in _P4_SUPERSIM_CONSTANTS:
-        asset, field = name.split(".", 1)
-        if (asset, field) not in by_key:
-            raise LedgerError(f"{recipe_path}: missing {asset}.{field}")
-        actual = canonical_value(name, by_key[(asset, field)])
+        if name not in recipe_map:
+            raise LedgerError(f"{recipe_path}: missing {name}")
+        actual = canonical_value(name, recipe_map[name])
         if actual != canonical_value(name, expected):
             raise LedgerError(f"{recipe_path}: {name} is {actual}, expected {expected}")
     if expected_sha256 is not None and recipe_sha != expected_sha256:
@@ -999,6 +1018,7 @@ def _verify_p4_recipe(recipe_path, *, verify_recipe=True, expected_sha256=_P4_RE
         "recipe_verified": True,
         "recipe_path": _repo_rel(recipe_path),
         "recipe_sha256": recipe_sha,
+        "recipe_map": recipe_map,
     }
 
 
@@ -1029,10 +1049,13 @@ def canonical_entries(clearances_dir=None, *, recipe_path=None, verify_recipe=Tr
 
     cdir = Path(clearances_dir) if clearances_dir is not None else _DEFAULT_CLEARANCES
     rpath = Path(recipe_path) if recipe_path is not None else _DEFAULT_RECIPE
-    _verify_p4_recipe(rpath, verify_recipe=verify_recipe)
-    if not rpath.is_file():
-        raise LedgerError(f"P4 supersim recipe not found: {rpath}")
-    recipe_values = _load_recipe_ebx(rpath)
+    recipe_info = _verify_p4_recipe(rpath, verify_recipe=verify_recipe)
+    if recipe_info["recipe_map"] is not None:
+        recipe_values = recipe_info["recipe_map"]
+    else:
+        if not rpath.is_file():
+            raise LedgerError(f"P4 supersim recipe not found: {rpath}")
+        recipe_values = _load_recipe_ebx(rpath)
 
     entries = [
         # Trade flow (P3-08 + M-3766)
@@ -1191,16 +1214,15 @@ def _resolve_recipe_path(recipe_path):
     if recipe_path is None:
         return _DEFAULT_RECIPE
     p = Path(recipe_path)
-    if not p.is_absolute() and not p.is_file():
-        candidate = _REPO_ROOT / p
-        if candidate.is_file():
-            return candidate
+    if not p.is_absolute():
+        return _REPO_ROOT / p
     return p
 
 
-def verify_p4_rows_against_recipe(rows, recipe_path=None):
+def verify_p4_rows_against_recipe(rows, recipe_path=None, *, recipe_map=None):
     """Verify that DB p4-final rows match the P4 recipe's 2,184 keys and canonical values."""
-    recipe_map = _load_recipe_ebx(_resolve_recipe_path(recipe_path))
+    if recipe_map is None:
+        recipe_map = _load_recipe_ebx(_resolve_recipe_path(recipe_path))
     p4_rows = {}
     for row in rows:
         if row.get("version") != "p4-final":
@@ -1226,7 +1248,7 @@ def verify_p4_rows_against_recipe(rows, recipe_path=None):
 
 
 def export_snapshot(cur=None, *, entries=None, freezes=None, include_db_meta=False,
-                    recipe_verified=False, recipe_path=None, recipe_sha256=None):
+                    recipe_verified=False, recipe_path=None, recipe_sha256=None, recipe_map=None):
     """Export the tuning ledger as a deterministic JSON-serializable snapshot dict."""
     if cur is not None:
         rows = all_rows(cur)
@@ -1282,7 +1304,7 @@ def export_snapshot(cur=None, *, entries=None, freezes=None, include_db_meta=Fal
         if not recipe_sha256:
             raise LedgerError("export_snapshot(recipe_verified=True) requires recipe_sha256")
         if cur is not None:
-            verify_p4_rows_against_recipe(rows, recipe_path)
+            verify_p4_rows_against_recipe(rows, recipe_path, recipe_map=recipe_map)
         resolved_recipe_sha = recipe_sha256
     else:
         resolved_recipe_sha = None
