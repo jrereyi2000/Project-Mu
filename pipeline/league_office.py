@@ -539,6 +539,16 @@ class Plan:
         self.pid_by_pgid = {g: p for p, g in self.pgid_by_pid.items()}
         ambiguous = []
         self.players = players_by_pgid(snapshot, on_ambiguous="skip", conflicts=ambiguous)
+        # Pre-step snapshot identities (step_redraft mutates self.players statuses/teams for step_udfa).
+        self._initial_identities = {
+            g: {
+                "first_name": p.get("first_name"),
+                "last_name": p.get("last_name"),
+                "status": p.get("status"),
+                "age": p.get("age"),
+            }
+            for g, p in self.players.items()
+        }
         self.superseded_retired = superseded_retired_rows(snapshot)
         self.superseded_retired_pgids = {g for g, _, _ in self.superseded_retired}
         self.db_identities = dict(db_identities or {})
@@ -626,42 +636,59 @@ class Plan:
         return self.pid_by_pgid.get(pgid)
 
     def retiree_pid(self, ret_p):
-        """Find a superseded `Retired` snapshot row's DB player_id from `db_identities`, never the live holder's."""
+        """Find a superseded `Retired` snapshot row's unlinked DB player_id with compatible draft facts."""
         if not self.db_identities:
             return None
-        matches = [
-            (pid, info) for pid, info in self.db_identities.items()
-            if ls.same_player_identity(info, ret_p)
-        ]
-        if len(matches) == 1:
-            return matches[0][0]
-        if len(matches) > 1:
-            d_round = ret_p.get("draft_round")
-            d_pick = ret_p.get("draft_pick")
-            tied = [
-                (pid, info) for pid, info in matches
-                if info.get("draft_round") == d_round and info.get("draft_pick") == d_pick
-            ]
-            if len(tied) == 1:
-                return tied[0][0]
-        return None
+        ret_pgid = ret_p.get("pgid")
+        mismatched_pid = self.mismatched_pgids.get(ret_pgid, (None,))[0] if ret_pgid is not None else None
+        d_round, d_pick, d_team = ls.draft_values(ret_p, self.teams)
+        snap_pos = ls.position(ret_p["position"]) if ret_p.get("position") else None
+        yd = ret_p.get("year_drafted")
+        base_yr = (self.snapshot.get("season") or {}).get("base_calendar_year") or 2026
+        snap_draft_year = (yd if yd > 1900 else base_yr + yd) if isinstance(yd, int) else None
+        viable = []
+        for pid, info in self.db_identities.items():
+            # Never return a player linked to another pgid.
+            if pid in self.pgid_by_pid:
+                continue
+            db_pgid = info.get("madden_pgid")
+            if db_pgid is not None and not (db_pgid == ret_pgid and mismatched_pid == pid):
+                continue
+            if not ls.same_player_identity(info, ret_p, self.teams):
+                continue
+            if info.get("position") and snap_pos and ls.position(info["position"]) != snap_pos:
+                continue
+            db_round, db_pick, db_team = info.get("draft_round"), info.get("draft_pick"), info.get("draft_team_id")
+            if d_round is not None or d_pick is not None:
+                if db_round != d_round or db_pick != d_pick:
+                    continue
+                if db_team is not None and d_team is not None and db_team != d_team:
+                    continue
+            elif db_round is not None or db_pick is not None:
+                continue
+            if snap_draft_year is not None and info.get("entry_season") is not None:
+                if abs(int(info["entry_season"]) - snap_draft_year) > 1:
+                    continue
+            viable.append(pid)
+        return viable[0] if len(viable) == 1 else None
 
     def expected_identities(self):
         """Expected identity map (`{pgid: {name, status, age}}`) for save_writer F4 guard."""
         out = {}
         for g, snap_p in self.players.items():
+            base = self._initial_identities.get(g) or snap_p
             pid = self.pid(g)
             db_info = self.db_identities.get(pid) if pid is not None else None
             name = (db_info.get("full_name") or db_info.get("player_name")) if db_info else None
             if not name:
-                name = f"{snap_p.get('first_name') or ''} {snap_p.get('last_name') or ''}".strip()
+                name = f"{base.get('first_name') or ''} {base.get('last_name') or ''}".strip()
             exp = {}
             if name:
                 exp["name"] = name
-            if snap_p.get("status"):
-                exp["status"] = snap_p["status"]
-            if snap_p.get("age") is not None:
-                exp["age"] = snap_p["age"]
+            if base.get("status"):
+                exp["status"] = base["status"]
+            if base.get("age") is not None:
+                exp["age"] = base["age"]
             if exp:
                 out[g] = exp
         return out
@@ -1214,10 +1241,26 @@ class Deps:
         return {int(p): int(g) for p, g in cur.fetchall()}
 
     def db_player_identities(self, cur):
-        cur.execute("SELECT id, player_name, full_name, draft_round, draft_pick "
-                    "FROM players WHERE madden_pgid IS NOT NULL")
+        cur.execute(
+            "SELECT p.id, p.player_name, p.full_name, p.madden_pgid, p.draft_round, p.draft_pick, "
+            "p.draft_team_id, p.retired_season, "
+            "(SELECT ps.position FROM player_seasons ps WHERE ps.player_id = p.id ORDER BY ps.season DESC LIMIT 1), "
+            "(SELECT MAX(ps.season - ps.years_of_experience) FROM player_seasons ps "
+            "WHERE ps.player_id = p.id AND ps.years_of_experience IS NOT NULL) "
+            "FROM players p"
+        )
         return {
-            int(r[0]): {"player_name": r[1], "full_name": r[2], "draft_round": r[3], "draft_pick": r[4]}
+            int(r[0]): {
+                "player_name": r[1],
+                "full_name": r[2],
+                "madden_pgid": r[3],
+                "draft_round": r[4],
+                "draft_pick": r[5],
+                "draft_team_id": r[6],
+                "retired_season": r[7],
+                "position": r[8],
+                "entry_season": r[9],
+            }
             for r in cur.fetchall()
         }
 

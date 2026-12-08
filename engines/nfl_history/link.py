@@ -259,13 +259,14 @@ def snapshot_extras(snapshot):
     except Exception:       # pragma: no cover
         def college_name(ref):
             return None
+    from pipeline.snapshot_players import players_by_pgid
     out = {}
-    for p in (snapshot or {}).get("players", []):
+    for pgid, p in players_by_pgid((snapshot or {}).get("players") or (), on_ambiguous="skip").items():
         yd = p.get("year_drafted")
         draft = None
         if isinstance(yd, int):
             draft = yd if yd > 1900 else DRAFT_YEAR_BASE + yd
-        out[p.get("pgid")] = {"draft_year": draft, "college": college_name(p.get("college"))}
+        out[pgid] = {"draft_year": draft, "college": college_name(p.get("college"))}
     return out
 
 

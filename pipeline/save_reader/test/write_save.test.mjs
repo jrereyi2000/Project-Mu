@@ -715,7 +715,9 @@ test('1 live + 1 Retired sharing a pgid resolves to the live row across edits, c
       );
       assert.equal(existsSync(badReleaseOut), false);
 
-      const liveDraft = (await readSave(draftTwin)).players.find(p => p.pgid === 352 && p.status === 'Draft');
+      const draftSnap = await readSave(draftTwin);
+      const liveDraft = draftSnap.players.find(p => p.pgid === 352 && p.status === 'Draft');
+      const liveAchane = draftSnap.players.find(p => p.pgid === ACHANE && p.status === 'Signed');
       const goodExpectOut = join(dir, 'CAREER-F4-GOOD');
       const okRep = await writeSave(draftTwin, {
         players: [{
@@ -725,6 +727,50 @@ test('1 live + 1 Retired sharing a pgid resolves to the live row across edits, c
         }],
       }, goodExpectOut);
       assert.equal(okRep.verified, true);
+
+      // M-4073 NEW-1: redraft sign + release + players edit on the redraft-signed pgid with pre-write expect.
+      const redraftBadExpectOut = join(dir, 'CAREER-F4-REDRAFT-BAD');
+      await assert.rejects(
+        writeSave(draftTwin, {
+          redraft: {
+            release: [ACHANE],
+            sign: [{
+              pgid: 352, team_index: 11, draft_round: 3, draft_pick: 6,
+              contract: { Length: 4, CurrentYear: 0, SalaryYear0: 80, SalaryYear1: 90, SalaryYear2: 100, SalaryYear3: 110, BonusYear0: 20, BonusYear1: 20, BonusYear2: 20, BonusYear3: 20 },
+            }],
+          },
+          expect: {
+            352: { name: `${liveDraft.first_name} ${liveDraft.last_name}`, status: 'Signed', age: liveDraft.age },
+          },
+        }, redraftBadExpectOut),
+        /identity mismatch/,
+      );
+      assert.equal(existsSync(redraftBadExpectOut), false);
+
+      const redraftExpectOut = join(dir, 'CAREER-F4-REDRAFT-GOOD');
+      const redraftRep = await writeSave(draftTwin, {
+        redraft: {
+          release: [ACHANE],
+          sign: [{
+            pgid: 352, team_index: 11, draft_round: 3, draft_pick: 6,
+            contract: { Length: 4, CurrentYear: 0, SalaryYear0: 80, SalaryYear1: 90, SalaryYear2: 100, SalaryYear3: 110, BonusYear0: 20, BonusYear1: 20, BonusYear2: 20, BonusYear3: 20 },
+          }],
+        },
+        players: [{
+          pgid: 352,
+          expect: { name: `${liveDraft.first_name} ${liveDraft.last_name}`, status: 'Draft', age: liveDraft.age },
+          set: { ConfidenceRating: 62 },
+        }],
+        expect: {
+          [ACHANE]: { name: `${liveAchane.first_name} ${liveAchane.last_name}`, status: 'Signed', age: liveAchane.age },
+          352: { name: `${liveDraft.first_name} ${liveDraft.last_name}`, status: 'Draft', age: liveDraft.age },
+        },
+      }, redraftExpectOut);
+      assert.equal(redraftRep.verified, true);
+      const afterRedraftSnap = await readSave(redraftExpectOut);
+      assert.equal(afterRedraftSnap.roster_integrity.ok, true);
+      const written352 = afterRedraftSnap.players.find(p => p.pgid === 352 && p.status === 'Signed');
+      assert.ok(written352 && written352.confidence === 62);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

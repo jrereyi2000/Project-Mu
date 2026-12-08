@@ -2926,3 +2926,84 @@ def test_recycled_pgid_plan_verify_and_retirement_guards_both_orders():
     pe = next(e for e in planned["edits"]["players"] if e["pgid"] == 2548)
     assert pe["expect"] == {"name": "Julian Felix", "status": "Signed", "age": 22}
     assert planned["edits"]["expect"]["2548"] == {"name": "Julian Felix", "status": "Signed", "age": 22}
+
+
+def test_plan_stage_udfa_redraft_preserves_pre_write_expect_statuses():
+    """M-4073 NEW-1: step_redraft in-memory status mutations must not overwrite pre-write save status in expect."""
+    felix = player(2548, 32, status="Draft", pos="HB", age=22, ovr=66, years_pro=0)
+    felix.update(first_name="Julian", last_name="Felix", draft_round=3, draft_pick=6)
+    rookie = player(2004, 0, status="Signed", pos="WR", age=23, ovr=68, years_pro=0)
+    rookie.update(first_name="Jake", last_name="Evans", draft_round=4, draft_pick=12)
+    snap_udfa = snapshot("OffSeason", "OffSeason", 0, 10, players=[felix, rookie])
+
+    plan_obj = lo.Plan(snap_udfa, lo.UDFA, SEASON, 0, None, "seed", {0: CHI, 5: AZ}, {101: 2548, 102: 2004})
+
+    class _RedraftCur:
+        def execute(self, *a, **k):
+            pass
+
+        def fetchone(self):
+            return (
+                [{
+                    "pgid": 2548, "team_index": 5, "round": 3, "pick_in_round": 6, "overall_pick": 70,
+                    "contract": {"length": 4, "salary_by_year": [1, 1, 1, 1], "bonus_by_year": [0, 0, 0, 0]},
+                }],
+                [2548, 2004],
+            )
+
+    rd = lo.step_redraft(plan_obj, _RedraftCur())
+    assert rd is not None
+    assert plan_obj.players[2548]["status"] == "Signed"
+    assert plan_obj.players[2004]["status"] == "FreeAgent"
+    # A players[] edit riding alongside the redraft-signed player still gets the pre-write Draft status.
+    plan_obj.set_fields(2548, {"ConfidenceRating": 50}, tag="redraft-conf")
+    league_edits, _ = plan_obj.finalize()
+    doc = lo.compose(league_edits, None, expected_identities=plan_obj.expected_identities())
+    assert doc["expect"]["2548"] == {"name": "Julian Felix", "status": "Draft", "age": 22}
+    assert doc["expect"]["2004"] == {"name": "Jake Evans", "status": "Signed", "age": 23}
+    pe = next(e for e in doc["players"] if e["pgid"] == 2548)
+    assert pe["expect"] == {"name": "Julian Felix", "status": "Draft", "age": 22}
+
+
+def test_retiree_pid_ignores_linked_namesake_and_requires_compatible_draft_facts():
+    """M-4073 NEW-2: retiree_pid must resolve unlinked retirees with compatible draft facts, never a linked namesake."""
+    felix = player(2548, 32, status="Draft", pos="HB", age=22, ovr=66)
+    felix.update(row=2050, first_name="Julian", last_name="Felix", draft_round=3, draft_pick=6)
+    phillips = player(2548, 32, status="Retired", pos="DT", age=34, ovr=71)
+    phillips.update(row=2119, first_name="Jordan", last_name="Phillips", draft_round=2, draft_pick=20, year_drafted=-12)
+    other = player(15244, 0, status="Signed", pos="DT", age=23, ovr=74)
+    other.update(row=100, first_name="Jordan", last_name="Phillips", draft_round=5, draft_pick=5, year_drafted=-2)
+    snap = snapshot("OffSeason", "OffSeason", 0, 1, players=[felix, phillips, other])
+
+    # Case 1: unlinked retiree 1972 (madden_pgid=None, draft 2/20) + active linked namesake 1971 (15244, draft 5/5).
+    ident_both = {
+        1971: {"full_name": "Jordan Phillips", "player_name": "J. Phillips", "madden_pgid": 15244,
+               "draft_round": 5, "draft_pick": 5, "position": "DT", "entry_season": 2024},
+        1972: {"full_name": "Jordan Phillips", "player_name": "J. Phillips", "madden_pgid": None,
+               "draft_round": 2, "draft_pick": 20, "position": "DT", "entry_season": 2014},
+    }
+    plan_both = lo.Plan(snap, lo.OFFSEASON_START, SEASON, 24, None, "seed",
+                        {0: CHI, 1: AZ}, {1971: 15244}, db_identities=ident_both)
+    assert plan_both.retiree_pid(phillips) == 1972
+    rec_both = lo.step_retirements(plan_both, "seed")
+    assert rec_both["decided"]["2548"]["player_id"] == 1972
+    assert any(r["player_id"] == 1972 for r in plan_both.db["retirements"])
+    assert not any(r["player_id"] == 1971 for r in plan_both.db["retirements"])
+
+    # Case 2: only the active linked namesake 1971 is present -> retiree_pid returns None, records nothing.
+    ident_linked_only = {1971: ident_both[1971]}
+    plan_only = lo.Plan(snap, lo.OFFSEASON_START, SEASON, 24, None, "seed",
+                        {0: CHI, 1: AZ}, {1971: 15244}, db_identities=ident_linked_only)
+    assert plan_only.retiree_pid(phillips) is None
+    rec_only = lo.step_retirements(plan_only, "seed")
+    assert rec_only["decided"]["2548"]["player_id"] is None
+    assert plan_only.db["retirements"] == []
+
+    # Case 3: unlinked namesake with incompatible draft facts is rejected -> None.
+    ident_wrong_draft = {
+        1973: {"full_name": "Jordan Phillips", "player_name": "J. Phillips", "madden_pgid": None,
+               "draft_round": 5, "draft_pick": 5, "position": "DT", "entry_season": 2024},
+    }
+    plan_bad = lo.Plan(snap, lo.OFFSEASON_START, SEASON, 24, None, "seed",
+                       {0: CHI, 1: AZ}, {}, db_identities=ident_wrong_draft)
+    assert plan_bad.retiree_pid(phillips) is None

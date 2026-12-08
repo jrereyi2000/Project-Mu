@@ -86,7 +86,6 @@ from pipeline.draft_board import write_board
 from pipeline.ingest_prospects import Prospect
 from pipeline.load_capture import team_line_totals
 from pipeline.prospect_ratings import store_prospect_ratings
-from pipeline.snapshot_players import group_players_by_pgid, players_by_pgid, superseded_retired_rows
 from engines import prospect_ids
 from engines import depth_chart_engine
 
@@ -713,6 +712,7 @@ def load_players(cur, snapshot, season, teams, report):
     report["pgids_cleared"] = cleared_pgids
     report["pgids_rematched"] = rematched
     report["pgids_cleared_unrematched"] = len(unrematched_pids)
+    report["pgids_cleared_unrematched_ids"] = unrematched_pids
     return ids
 
 
@@ -760,10 +760,11 @@ def retirement_season(snapshot, season):
 
 
 def _match_unlinked_retiree(cands, snap_p, teams):
-    """Pick the unique unlinked DB player matching a `Retired` snapshot row by identity (+ draft tie-break)."""
+    """Pick the unique unlinked DB player matching a `Retired` snapshot row by identity, position, and draft facts."""
     full = f"{snap_p.get('first_name') or ''} {snap_p.get('last_name') or ''}".strip()
     s_snap = _explicit_suffix(full)
     d_round, d_pick, d_team = draft_values(snap_p, teams)
+    snap_pos = position(snap_p["position"]) if snap_p.get("position") else None
     viable = []
     for c in cands:
         if not same_player_identity(c, snap_p, teams):
@@ -771,7 +772,11 @@ def _match_unlinked_retiree(cands, snap_p, teams):
         s_db = _explicit_suffix(c.get("full_name") or "")
         if s_db and s_snap and s_db != s_snap:
             continue
+        if c.get("position") and snap_pos and c["position"] != snap_pos:
+            continue
         if c.get("draft_round") is not None and d_round is not None and c.get("draft_round") != d_round:
+            continue
+        if c.get("draft_pick") is not None and d_pick is not None and c.get("draft_pick") != d_pick:
             continue
         if c.get("draft_team_id") is not None and d_team is not None and c.get("draft_team_id") != d_team:
             continue
@@ -796,8 +801,9 @@ def load_retirements(cur, snapshot, season, teams, report, capture_id=None):
     per (season, player); a later roster scan or signing clears `players.retired_season` (D8).
 
     Identity-checked against `same_player_identity`: when a `Retired` player's `pgid` was recycled onto another
-    player, we never stamp `retired_season` onto that other player and instead match the retiree's unlinked DB row
-    by identity (or insert one with `madden_pgid = NULL` when no unlinked row exists). Returns the count."""
+    player, we never stamp `retired_season` onto that other player and instead match the retiree's retired or
+    just-cleared unlinked DB row by identity/position/draft facts (one-to-one within a load, or insert once with
+    `madden_pgid = NULL` and draft facts when no unlinked row exists). Returns the count."""
     all_players = snapshot.get("players") or []
     rows = [p for p in all_players if p.get("status") == "Retired"]
     if not rows:
@@ -806,8 +812,10 @@ def load_retirements(cur, snapshot, season, teams, report, capture_id=None):
     cur.execute("SAVEPOINT _load_ret_cols")
     try:
         cur.execute(
-            "SELECT id, player_name, full_name, madden_pgid, retired_season, "
-            "draft_round, draft_pick, draft_team_id FROM players"
+            "SELECT p.id, p.player_name, p.full_name, p.madden_pgid, p.retired_season, "
+            "p.draft_round, p.draft_pick, p.draft_team_id, "
+            "(SELECT ps.position FROM player_seasons ps WHERE ps.player_id = p.id ORDER BY ps.season DESC LIMIT 1) "
+            "FROM players p"
         )
         db_rows = cur.fetchall()
         cur.execute("RELEASE SAVEPOINT _load_ret_cols")
@@ -818,19 +826,21 @@ def load_retirements(cur, snapshot, season, teams, report, capture_id=None):
         cur.execute("SELECT id, player_name, full_name, madden_pgid, retired_season FROM players")
         db_rows = cur.fetchall()
         has_draft_cols = False
+    just_cleared = set(report.get("pgids_cleared_unrematched_ids") or ())
     by_pgid = {}
     unlinked_by_name = defaultdict(list)
     already_retired = set()
     for row in db_rows:
         pid, pname, full_name, m_pgid, ret_season = row[:5]
-        d_round, d_pick, d_team = row[5:8] if has_draft_cols else (None, None, None)
+        d_round, d_pick, d_team, pos = row[5:9] if has_draft_cols else (None, None, None, None)
         info = {
             "id": pid, "player_name": pname, "full_name": full_name, "madden_pgid": m_pgid,
-            "retired_season": ret_season, "draft_round": d_round, "draft_pick": d_pick, "draft_team_id": d_team,
+            "retired_season": ret_season, "draft_round": d_round, "draft_pick": d_pick,
+            "draft_team_id": d_team, "position": pos,
         }
         if m_pgid is not None:
             by_pgid[m_pgid] = info
-        else:
+        elif ret_season is not None or pid in just_cleared:
             key = normalize_player_name(full_name or pname or "")
             if key:
                 unlinked_by_name[key].append(info)
@@ -844,36 +854,52 @@ def load_retirements(cur, snapshot, season, teams, report, capture_id=None):
     # A player Madden keeps `Retired` past the purge (Kelce, Rodgers in the G4 run) is still on the list every load;
     # without this he got a fresh row for each new season and the ledger labelled him RETIRED year after year. A
     # restored player has `players.retired_season` cleared (D8), so a genuine second retirement still counts.
+    used_pids = set()
     count = 0
     for p in rows:
         pgid = p.get("pgid")
         full = f"{p['first_name']} {p['last_name']}".strip()
         short = db_player_name(p["first_name"], p["last_name"])
         db_info = by_pgid.get(pgid) if pgid is not None else None
+        is_recycled = pgid is not None and (
+            pgid in live_pgids or (db_info is not None and not same_player_identity(db_info, p, teams))
+        )
         pid = None
         if db_info is not None and same_player_identity(db_info, p, teams):
             pid = db_info["id"]
-        else:
+        elif is_recycled:
             norm = normalize_player_name(full)
-            cands = list(unlinked_by_name.get(norm, ()))
+            cands = [c for c in unlinked_by_name.get(norm, ()) if c["id"] not in used_pids]
             if not cands:
                 short_norm = normalize_player_name(short)
                 if short_norm:
-                    cands = list(unlinked_by_name.get(short_norm, ()))
+                    cands = [c for c in unlinked_by_name.get(short_norm, ()) if c["id"] not in used_pids]
             matched = _match_unlinked_retiree(cands, p, teams) if cands else None
             if matched is not None:
                 pid = matched["id"]
         if pid is None:
             assign_pgid = pgid if (pgid is not None and pgid not in by_pgid and pgid not in live_pgids) else None
-            cur.execute(
-                "INSERT INTO players (player_name, full_name, height, weight, player_number, origin, madden_pgid) "
-                "VALUES (%s, %s, %s, %s, %s, 'SAVE', %s) RETURNING id",
-                (short, full, height_text(p["height_in"]), p["weight_lbs"], p["jersey"], assign_pgid),
-            )
+            d_round, d_pick, d_team = draft_values(p, teams)
+            pos = position(p["position"]) if p.get("position") else None
+            if has_draft_cols:
+                cur.execute(
+                    "INSERT INTO players (player_name, full_name, height, weight, player_number, origin, madden_pgid, "
+                    "draft_round, draft_pick, draft_team_id) "
+                    "VALUES (%s, %s, %s, %s, %s, 'SAVE', %s, %s, %s, %s) RETURNING id",
+                    (short, full, height_text(p["height_in"]), p["weight_lbs"], p["jersey"], assign_pgid,
+                     d_round, d_pick, d_team),
+                )
+            else:
+                cur.execute(
+                    "INSERT INTO players (player_name, full_name, height, weight, player_number, origin, madden_pgid) "
+                    "VALUES (%s, %s, %s, %s, %s, 'SAVE', %s) RETURNING id",
+                    (short, full, height_text(p["height_in"]), p["weight_lbs"], p["jersey"], assign_pgid),
+                )
             pid = cur.fetchone()[0]
             new_info = {
                 "id": pid, "player_name": short, "full_name": full, "madden_pgid": assign_pgid,
-                "retired_season": None, "draft_round": None, "draft_pick": None, "draft_team_id": None,
+                "retired_season": retired_after, "draft_round": d_round, "draft_pick": d_pick,
+                "draft_team_id": d_team, "position": pos,
             }
             if assign_pgid is not None:
                 by_pgid[assign_pgid] = new_info
@@ -881,6 +907,7 @@ def load_retirements(cur, snapshot, season, teams, report, capture_id=None):
                 norm = normalize_player_name(full)
                 if norm:
                     unlinked_by_name[norm].append(new_info)
+        used_pids.add(pid)
         if pid in already_retired:
             continue
         cur.execute("INSERT INTO player_retirements (season, player_id, player_name, position, team_id, capture_id) "

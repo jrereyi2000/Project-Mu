@@ -292,7 +292,7 @@ export function planIdentityExpectations(table, edits) {
 }
 
 // Finds each edit's record and checks every value; returns { targets, errors } without changing anything.
-export function planEdits(table, edits) {
+export function planEdits(table, edits, { skipStatusFor = null } = {}) {
   // Use the shared pgid map (lib.mjs playerRowsByPgid) so Deleted rows and Retired rows superseded by a live
   // player sharing the PresentationId never block edits, while 2+ live rows remain refused.
   const byPgid = playerRowsByPgid(table);
@@ -305,7 +305,8 @@ export function planEdits(table, edits) {
       continue;
     }
     const record = table.records[hits[0]];
-    const exp = edit.expect ?? edits.expect?.[String(edit.pgid)];
+    const rawExp = edit.expect ?? edits.expect?.[String(edit.pgid)];
+    const exp = rawExp && skipStatusFor?.has(edit.pgid) ? { ...rawExp, status: undefined } : rawExp;
     const mismatch = identityMismatch(record, exp);
     if (mismatch) {
       errors.push(`pgid ${edit.pgid} identity mismatch: ${mismatch}`);
@@ -377,7 +378,8 @@ export async function writeSave(inputPath, edits, outPath, { overwriteOut = fals
     const redraft = hasRedraft ? await planRedraft(franchise, edits.redraft, { activeRosterMax }) : null;
     const redraftAppliedEarly = Boolean(redraft && !redraft.errors.length);
     if (redraftAppliedEarly) applyRedraft(redraft.plan);
-    const { targets, errors } = planEdits(players, edits);
+    const skipStatusFor = redraftAppliedEarly ? new Set(redraft.plan.moves.map(m => m.pgid)) : null;
+    const { targets, errors } = planEdits(players, edits, { skipStatusFor });
     if (redraft) errors.push(...redraft.errors);
     const contract = await planContractEdits(franchise, players, edits);
     targets.push(...contract.targets);

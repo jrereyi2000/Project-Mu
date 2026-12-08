@@ -127,3 +127,33 @@ def test_recycled_pgid_does_not_stamp_live_player_or_duplicate_retiree():
         assert rows[3][1:] == ("Old Timer", None, 2027)
         cur.execute("SELECT player_id, season FROM player_retirements ORDER BY id")
         assert cur.fetchall() == [(1, 2026), (rows[3][0], 2027)]
+
+
+def test_unlinked_retiree_match_only_on_recycled_retired_candidates_and_one_to_one():
+    """M-4073 NEW-3: unlinked match never touches unrecycled pgids or active unlinked namesakes, and keeps
+    two same-name retirees on recycled pgids distinct (one-to-one within a load)."""
+    conn = _db()
+    cur = FakeCursor(conn)
+    # Player 1 (John Retiree) is unlinked and NOT retired (retired_season=NULL) — must not match unrecycled 900777.
+    conn.execute("UPDATE players SET madden_pgid = NULL, retired_season = NULL WHERE id = 1")
+    unrecycled = {"pgid": 900777, "first_name": "John", "last_name": "Retiree", "status": "Retired", "position": "DT",
+                  "team_index": 32, "height_in": 74, "weight_lbs": 290, "jersey": 91}
+    snap_a = {"season": {"week_type": "RegularSeason", "week_index": 1}, "players": [unrecycled]}
+    assert ls.load_retirements(cur, snap_a, 2027, {0: 100}, {}) == 1
+    cur.execute("SELECT id, madden_pgid, retired_season FROM players WHERE id = 1")
+    assert cur.fetchone() == (1, None, None)
+
+    # Case B: two same-name retirees on recycled pgids must stay 2 distinct rows across two loads.
+    conn.execute("INSERT INTO players (player_name, full_name, origin, madden_pgid) VALUES ('L. Two', 'Live Two', 'SAVE', 900802)")
+    l1 = {"pgid": 900002, "first_name": "Tom", "last_name": "Passer", "status": "Signed", "position": "QB",
+          "team_index": 0, "height_in": 74, "weight_lbs": 220, "jersey": 10}
+    l2 = {"pgid": 900802, "first_name": "Live", "last_name": "Two", "status": "Signed", "position": "QB",
+          "team_index": 0, "height_in": 74, "weight_lbs": 220, "jersey": 12}
+    r1 = {"pgid": 900002, "first_name": "Chris", "last_name": "Jones", "status": "Retired", "position": "DT",
+          "team_index": 32, "height_in": 78, "weight_lbs": 310, "jersey": 95}
+    r2 = {"pgid": 900802, "first_name": "Chris", "last_name": "Jones", "status": "Retired", "position": "WR",
+          "team_index": 32, "height_in": 73, "weight_lbs": 205, "jersey": 85}
+    snap_b = {"season": {"week_type": "RegularSeason", "week_index": 1}, "players": [l1, l2, r1, r2]}
+    assert ls.load_retirements(cur, snap_b, 2027, {0: 100}, {}) == 2
+    cur.execute("SELECT count(*) FROM players WHERE full_name = 'Chris Jones'")
+    assert cur.fetchone()[0] == 2

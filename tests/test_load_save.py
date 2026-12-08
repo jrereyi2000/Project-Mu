@@ -1209,8 +1209,8 @@ class LoadTinySnapshotTest(unittest.TestCase):
 
     def test_recycled_pgid_with_retired_row_keeps_one_retiree_and_never_retires_live_player(self):
         """F1 real-PG regression (P6REH3 pgid 2548 shape): loading Draft+Retired twice in both orders, then
-        Signed+Retired across two loads, never duplicates Phillips, never sets retired_season on Felix, and
-        never overwrites Phillips's draft facts from Felix."""
+        Signed+Retired across two loads, never duplicates the retiree, never sets retired_season on the live
+        player, and never overwrites the retiree's draft facts from the live player."""
         for felix_first in (True, False):
             self.cur.execute("SAVEPOINT f1_order")
             try:
@@ -1218,7 +1218,7 @@ class LoadTinySnapshotTest(unittest.TestCase):
                 snap0["season"] = {"calendar_year": TEST_SEASON, "franchise_year": TEST_SEASON,
                                    "week_type": "OffSeason", "week_index": 0, "stage": "OffSeason"}
                 snap0["players"] = [
-                    {"pgid": 902548, "row": 2119, "first_name": "Jordan", "last_name": "Phillips",
+                    {"pgid": 902548, "row": 2119, "first_name": "F1Test", "last_name": "Retiree",
                      "position": "DT", "archetype": "DT_RunStopper", "status": "Retired", "team_index": 32,
                      "age": 34, "years_pro": 12, "jersey": 99, "height_in": 78, "weight_lbs": 330,
                      "dev_trait": "Normal", "overall": 71, "draft_round": 2, "draft_pick": 20,
@@ -1227,18 +1227,18 @@ class LoadTinySnapshotTest(unittest.TestCase):
                 ]
                 r0 = ls.load_snapshot(self.cur, snap0, season=TEST_SEASON)
                 self.assertEqual(r0["retirements"], 1)
-                pid_phillips = self.one("SELECT id FROM players WHERE full_name = 'Jordan Phillips'")[0]
+                pid_retiree = self.one("SELECT id FROM players WHERE full_name = 'F1Test Retiree'")[0]
 
                 felix_draft = {
-                    "pgid": 902548, "row": 2050, "first_name": "Julian", "last_name": "Felix",
+                    "pgid": 902548, "row": 2050, "first_name": "F1Test", "last_name": "Rookie",
                     "position": "HB", "archetype": "HB_ElusiveBack", "status": "Draft", "team_index": 32,
                     "age": 22, "years_pro": 0, "jersey": 25, "height_in": 70, "weight_lbs": 205,
                     "dev_trait": "Normal", "overall": 66, "draft_round": 3, "draft_pick": 6, "draft_team_index": 0,
                     "ratings": {}, "game_stats": [], "season_stats": [], "contract": None,
                     "injury": {"status": "Uninjured", "injured_reserve": False},
                 }
-                phillips_ret = dict(snap0["players"][0])
-                pair_draft = [felix_draft, phillips_ret] if felix_first else [phillips_ret, felix_draft]
+                retiree_row = dict(snap0["players"][0])
+                pair_draft = [felix_draft, retiree_row] if felix_first else [retiree_row, felix_draft]
 
                 for wk in (1, 2):
                     s = tiny_snapshot()
@@ -1248,11 +1248,11 @@ class LoadTinySnapshotTest(unittest.TestCase):
                     rep = ls.load_snapshot(self.cur, s, season=TEST_SEASON + 1)
                     self.assertEqual(rep["pgids_cleared"], 0)
                     self.assertEqual(rep["retirements"], 0)
-                    # Phillips's draft_team_id stays NULL (not filled from Felix's Draft row).
-                    self.assertIsNone(self.one("SELECT draft_team_id FROM players WHERE id = %s", pid_phillips)[0])
+                    # Retiree's draft_team_id stays NULL (not filled from Rookie's Draft row).
+                    self.assertIsNone(self.one("SELECT draft_team_id FROM players WHERE id = %s", pid_retiree)[0])
 
                 felix_signed = dict(felix_draft, status="Signed", team_index=0)
-                pair_signed = [felix_signed, phillips_ret] if felix_first else [phillips_ret, felix_signed]
+                pair_signed = [felix_signed, retiree_row] if felix_first else [retiree_row, felix_signed]
                 s3 = tiny_snapshot()
                 s3["season"] = {"calendar_year": TEST_SEASON + 2, "franchise_year": TEST_SEASON + 2,
                                 "week_type": "PreSeason", "week_index": 0, "stage": "PreSeason"}
@@ -1269,17 +1269,91 @@ class LoadTinySnapshotTest(unittest.TestCase):
                 self.assertEqual(r4["pgids_cleared"], 0)
                 self.assertEqual(r4["retirements"], 0)
 
-                self.cur.execute("SELECT id, madden_pgid, retired_season FROM players WHERE full_name = 'Jordan Phillips'")
-                self.assertEqual(self.cur.fetchall(), [(pid_phillips, None, TEST_SEASON)])
-                self.cur.execute("SELECT id, madden_pgid, retired_season FROM players WHERE full_name = 'Julian Felix'")
-                felix_rows = self.cur.fetchall()
-                self.assertEqual(len(felix_rows), 1)
-                self.assertEqual(felix_rows[0][1:], (902548, None))
-                self.cur.execute("SELECT season, player_id FROM player_retirements ORDER BY id")
-                self.assertEqual(self.cur.fetchall(), [(TEST_SEASON, pid_phillips)])
+                self.cur.execute("SELECT id, madden_pgid, retired_season FROM players WHERE full_name = 'F1Test Retiree'")
+                self.assertEqual(self.cur.fetchall(), [(pid_retiree, None, TEST_SEASON)])
+                self.cur.execute("SELECT id, madden_pgid, retired_season FROM players WHERE full_name = 'F1Test Rookie'")
+                rookie_rows = self.cur.fetchall()
+                self.assertEqual(len(rookie_rows), 1)
+                self.assertEqual(rookie_rows[0][1:], (902548, None))
+                self.cur.execute(
+                    "SELECT season, player_id FROM player_retirements WHERE player_id = %s ORDER BY id",
+                    (pid_retiree,),
+                )
+                self.assertEqual(self.cur.fetchall(), [(TEST_SEASON, pid_retiree)])
             finally:
                 self.cur.execute("ROLLBACK TO SAVEPOINT f1_order")
                 self.cur.execute("RELEASE SAVEPOINT f1_order")
+
+    def test_load_retirements_unlinked_match_and_db_player_identities_real_pg(self):
+        """M-4073 NEW-2 & NEW-3 real-PG regression: unlinked active WR namesake stays unretired; two recycled-pgid
+        same-name retirees stay 2 rows with draft facts across 2 loads; Deps.db_player_identities includes unlinked."""
+        from pipeline.league_office import Deps
+
+        self.cur.execute("SAVEPOINT new2_new3_pg")
+        try:
+            # Case A: active unlinked WR namesake must not be stamped retired by an unrecycled DT retirement.
+            self.cur.execute(
+                "INSERT INTO players (player_name, full_name, madden_pgid, origin) "
+                "VALUES ('N. ThreeWr', 'New3 NameSame', NULL, 'SAVE') RETURNING id"
+            )
+            pid_active_wr = self.cur.fetchone()[0]
+            self.cur.execute(
+                "INSERT INTO player_seasons (player_id, season, position) VALUES (%s, %s, 'WR')",
+                (pid_active_wr, TEST_SEASON),
+            )
+            snap_a = tiny_snapshot()
+            snap_a["season"] = {"calendar_year": TEST_SEASON, "franchise_year": TEST_SEASON,
+                                "week_type": "RegularSeason", "week_index": 1, "stage": "InSeason"}
+            snap_a["players"] = [
+                {"pgid": 907777, "row": 1, "first_name": "New3", "last_name": "NameSame",
+                 "position": "DT", "archetype": "DT_RunStopper", "status": "Retired", "team_index": 32,
+                 "age": 34, "years_pro": 12, "jersey": 99, "height_in": 78, "weight_lbs": 330,
+                 "dev_trait": "Normal", "overall": 71, "draft_round": 3, "draft_pick": 10,
+                 "ratings": {}, "game_stats": [], "season_stats": [], "contract": None,
+                 "injury": {"status": "Uninjured", "injured_reserve": False}},
+            ]
+            rep_a = {}
+            ls.load_retirements(self.cur, snap_a, TEST_SEASON, {}, rep_a)
+            self.assertEqual(rep_a["retirements"], 1)
+            self.assertIsNone(self.one("SELECT retired_season FROM players WHERE id = %s", pid_active_wr)[0])
+
+            # Case B: two distinct same-name retirees on recycled pgids stay 2 rows with draft facts across 2 loads.
+            l1 = dict(tiny_snapshot()["players"][0], pgid=908001, first_name="New3", last_name="LiveOne", status="Signed")
+            l2 = dict(tiny_snapshot()["players"][0], pgid=908002, first_name="New3", last_name="LiveTwo", status="Signed")
+            r1 = dict(snap_a["players"][0], pgid=908001, row=12, first_name="New3", last_name="TwinRet",
+                      position="DT", draft_round=2, draft_pick=5)
+            r2 = dict(snap_a["players"][0], pgid=908002, row=13, first_name="New3", last_name="TwinRet",
+                      position="WR", draft_round=6, draft_pick=30)
+            snap_b = dict(snap_a, players=[l1, l2, r1, r2])
+            rep_b1 = {}
+            ls.load_retirements(self.cur, snap_b, TEST_SEASON, {}, rep_b1)
+            self.assertEqual(rep_b1["retirements"], 2)
+            self.cur.execute(
+                "SELECT id, madden_pgid, retired_season, draft_round, draft_pick FROM players "
+                "WHERE full_name = 'New3 TwinRet' ORDER BY draft_round"
+            )
+            twin_rows = self.cur.fetchall()
+            self.assertEqual(len(twin_rows), 2)
+            self.assertEqual([r[1:] for r in twin_rows], [(None, TEST_SEASON, 2, 5), (None, TEST_SEASON, 6, 30)])
+
+            rep_b2 = {}
+            ls.load_retirements(self.cur, snap_b, TEST_SEASON, {}, rep_b2)
+            self.assertEqual(rep_b2["retirements"], 0)
+            self.cur.execute(
+                "SELECT count(*) FROM player_retirements WHERE player_id = ANY(%s)",
+                ([r[0] for r in twin_rows],),
+            )
+            self.assertEqual(self.cur.fetchone()[0], 2)
+
+            # NEW-2: Deps.db_player_identities includes unlinked retirees with draft facts.
+            ident = Deps().db_player_identities(self.cur)
+            self.assertIn(twin_rows[0][0], ident)
+            self.assertIsNone(ident[twin_rows[0][0]]["madden_pgid"])
+            self.assertEqual(ident[twin_rows[0][0]]["draft_round"], 2)
+            self.assertEqual(ident[twin_rows[0][0]]["draft_pick"], 5)
+        finally:
+            self.cur.execute("ROLLBACK TO SAVEPOINT new2_new3_pg")
+            self.cur.execute("RELEASE SAVEPOINT new2_new3_pg")
 
 
 @pytest.mark.integration

@@ -83,7 +83,7 @@ def superseded_retired_rows(
         players_or_snapshot, positive_only=positive_only
     ).items():
         if live and retired:
-            live_row = live[0] if len(live) == 1 else live[-1]
+            live_row = live[0]
             for ret_row in retired:
                 out.append((pgid, ret_row, live_row))
     return out

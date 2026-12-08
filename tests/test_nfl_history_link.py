@@ -147,6 +147,17 @@ def test_snapshot_extras_draft_year():
     assert ex[1]["draft_year"] == 2023 and ex[2]["draft_year"] == 2019
 
 
+def test_snapshot_extras_prefers_live_over_superseded_retired_both_orders():
+    """M-4073 NEW-5: snapshot_extras resolves 1 live + 1 Retired to the live row and skips 2 live rows."""
+    live = {"pgid": 2548, "status": "Draft", "year_drafted": 0, "college": None}
+    ret = {"pgid": 2548, "status": "Retired", "year_drafted": -12, "college": None}
+    for rows in ([live, ret], [ret, live]):
+        ex = L.snapshot_extras({"players": rows})
+        assert ex[2548]["draft_year"] == 2027
+    ex_dup = L.snapshot_extras({"players": [live, {"pgid": 2548, "status": "Signed", "year_drafted": -5}]})
+    assert 2548 not in ex_dup
+
+
 def test_overrides_file_header():
     with open(os.path.join(ROOT, "data", "history", "nfl_link_overrides.csv")) as f:
         assert f.readline().strip().split(",") == list(L.OVERRIDE_COLUMNS)
