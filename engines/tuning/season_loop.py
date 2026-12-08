@@ -51,6 +51,8 @@ import sys
 import time
 import traceback
 
+from pipeline.snapshot_players import players_by_pgid
+
 ROOT = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
 SEASONS_DIR = os.path.join(ROOT, "data", "tuning", "seasons")
 BASE_SAVE = "CAREER-MU2026"
@@ -1030,7 +1032,7 @@ def verify_roster_integrity(snap, expected_picks=None, *, baseline_keys=None):
         sample = "; ".join(v.get("message") or str(v) for v in added[:5])
         raise StepFailed(f"roster_integrity failed ({len(added)} violations): {sample}")
     if expected_picks:
-        by_pgid = {p.get("pgid"): p for p in (snap or {}).get("players") or [] if p.get("pgid") is not None}
+        by_pgid = players_by_pgid(snap, on_ambiguous="skip")
         for pk in expected_picks:
             g = pk.get("pgid")
             want_team = pk.get("team_index")

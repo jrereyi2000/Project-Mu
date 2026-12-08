@@ -80,7 +80,7 @@ import { tmpdir } from 'os';
 import { basename, join, resolve } from 'path';
 import { fileURLToPath } from 'url';
 import Franchise from 'madden-franchise';
-import { encodeRef, fieldMeta, fieldValueError, livePlayerRecord, packedRefs, playerRowsByPgid } from './lib.mjs';
+import { encodeRef, fieldMeta, fieldValueError, identityMismatch, livePlayerRecord, packedRefs, playerRowsByPgid } from './lib.mjs';
 import { contractRecordOf, planContractEdits } from './contract_edits.mjs';
 import { applyRecordEdits, planRecordEdits, verifyRecordEdits } from './record_edits.mjs';
 import { applyRelease, planRelease, releaseSummary, verifyRelease } from './release.mjs';
@@ -261,6 +261,36 @@ async function playerTable(franchise) {
   return all.reduce((best, t) => (!best || t.records.length > best.records.length ? t : best), null);
 }
 
+// Checks every `expect` identity guard across edits.expect and item.expect on players/sign/lists/redraft before
+// any move or edit runs.
+export function planIdentityExpectations(table, edits) {
+  const byPgid = playerRowsByPgid(table);
+  const errors = [];
+  const seen = new Set();
+  const check = (pgid, expect, label) => {
+    if (!expect || pgid === undefined || pgid === null) return;
+    const key = `${pgid}:${JSON.stringify(expect)}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    const hits = byPgid.get(pgid) ?? [];
+    if (hits.length !== 1) return;
+    const mismatch = identityMismatch(table.records[hits[0]], expect);
+    if (mismatch) errors.push(`pgid ${pgid} (${label}) identity mismatch: ${mismatch}`);
+  };
+  for (const e of edits.players ?? []) check(e?.pgid, e?.expect, 'players');
+  for (const s of edits.sign ?? []) check(s?.pgid, s?.expect, 'sign');
+  for (const l of edits.lists ?? []) check(l?.pgid, l?.expect, 'lists');
+  for (const entry of [...(edits.redraft?.reassign ?? []), ...(edits.redraft?.sign ?? []),
+    ...(edits.redraft?.release ?? [])]) {
+    if (entry && typeof entry === 'object') check(entry.pgid, entry.expect, 'redraft');
+  }
+  for (const [pgidKey, expect] of Object.entries(edits.expect ?? {})) {
+    const pgid = Number(pgidKey);
+    if (Number.isInteger(pgid)) check(pgid, expect, 'expect');
+  }
+  return errors;
+}
+
 // Finds each edit's record and checks every value; returns { targets, errors } without changing anything.
 export function planEdits(table, edits) {
   // Use the shared pgid map (lib.mjs playerRowsByPgid) so Deleted rows and Retired rows superseded by a live
@@ -275,6 +305,12 @@ export function planEdits(table, edits) {
       continue;
     }
     const record = table.records[hits[0]];
+    const exp = edit.expect ?? edits.expect?.[String(edit.pgid)];
+    const mismatch = identityMismatch(record, exp);
+    if (mismatch) {
+      errors.push(`pgid ${edit.pgid} identity mismatch: ${mismatch}`);
+      continue;
+    }
     for (const [key, value] of Object.entries(edit.set ?? {})) {
       const meta = fieldMeta(record, key);
       const err = meta ? fieldValueError(meta, value) : 'no such Player field';
@@ -323,6 +359,8 @@ export async function writeSave(inputPath, edits, outPath, { overwriteOut = fals
       console.error(`warning: input save has ${baselineIntegrity.violations.length} pre-existing roster_integrity violations`);
     }
     const players = await playerTable(franchise);
+    const identityErrors = planIdentityExpectations(players, edits);
+    if (identityErrors.length) throw new Error(`edits refused, nothing written:\n  ${identityErrors.join('\n  ')}`);
     const beforeArs = new Map();
     {
       const tables = moveTables(franchise);

@@ -38,6 +38,7 @@ from pathlib import Path
 
 from pipeline import retirement_edits as re_
 from pipeline.league_office import stage_and_wave
+from pipeline.snapshot_players import players_by_pgid
 
 AUTHORITY_VERSION = re_.AUTHORITY_VERSION
 ACTION = 'KEEP_NATIVE_RETIREE'
@@ -73,7 +74,7 @@ def sign_block(contract: dict, current_year: int) -> dict:
 def _signed_restores(branch: dict) -> list[dict]:
     """The save_writer `sign` moves for a signed branch: each player's remaining contract on his old team."""
     prior = json.loads(Path(branch['contract_from']).read_text(encoding='utf-8'))
-    prior_by_pgid = {p.get('pgid'): p for p in prior.get('players') or ()}
+    prior_by_pgid = players_by_pgid(prior, on_ambiguous='skip')
     signs = []
     for entry in branch['players']:
         pgid = int(entry['pgid'])
@@ -97,7 +98,7 @@ def plan_branch(branch: dict, *, fixture_id: str, schema_version: int) -> dict:
     stop, wave = stage_and_wave(snapshot)
     if stop != branch['stage']:
         raise ValueError(f"{branch['name']}: snapshot is {stop}, config says {branch['stage']}")
-    by_pgid = {p.get('pgid'): p for p in snapshot.get('players') or ()}
+    by_pgid = players_by_pgid(snapshot, on_ambiguous='skip')
     source_hash = _sha256(branch['source_save'])
     baseline, decisions = {}, []
     for entry in branch['players']:

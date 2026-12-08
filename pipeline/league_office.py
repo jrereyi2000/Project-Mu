@@ -182,6 +182,7 @@ from engines.draft_order import COMP_SOURCES as DRAFT_COMP_SOURCES, has_pick_suf
 from pipeline import load_save as ls
 from pipeline import retirement_window as rw
 from pipeline.retirement_edits import plan_retirement_edits
+from pipeline.snapshot_players import players_by_pgid, superseded_retired_rows
 
 log = logging.getLogger("league_office")
 
@@ -536,7 +537,11 @@ class Plan:
         self.team_index = {v: k for k, v in self.teams.items()}     # team_id -> team_index
         self.pgid_by_pid = dict(pgid_by_pid)
         self.pid_by_pgid = {g: p for p, g in self.pgid_by_pid.items()}
-        self.players = {p["pgid"]: p for p in snapshot.get("players") or [] if p.get("pgid") is not None}
+        ambiguous = []
+        self.players = players_by_pgid(snapshot, on_ambiguous="skip", conflicts=ambiguous)
+        self.superseded_retired = superseded_retired_rows(snapshot)
+        self.superseded_retired_pgids = {g for g, _, _ in self.superseded_retired}
+        self.db_identities = dict(db_identities or {})
         self.mismatched_pgids = {}
         self.state = state
         self.league_cap_dollars = league_cap(state, snapshot)
@@ -593,6 +598,11 @@ class Plan:
         self.waiver_run = False
         self.waived_pgids = set()
         self.redraft = None
+        for _pgid, kind, _count, msg in ambiguous:
+            if kind == "live":
+                self.errors.append(msg)
+            else:
+                self.warn(msg)
         if db_identities:
             from pipeline.load_save import same_player_identity
             for pid, g in list(self.pgid_by_pid.items()):
@@ -614,6 +624,47 @@ class Plan:
 
     def pid(self, pgid):
         return self.pid_by_pgid.get(pgid)
+
+    def retiree_pid(self, ret_p):
+        """Find a superseded `Retired` snapshot row's DB player_id from `db_identities`, never the live holder's."""
+        if not self.db_identities:
+            return None
+        matches = [
+            (pid, info) for pid, info in self.db_identities.items()
+            if ls.same_player_identity(info, ret_p)
+        ]
+        if len(matches) == 1:
+            return matches[0][0]
+        if len(matches) > 1:
+            d_round = ret_p.get("draft_round")
+            d_pick = ret_p.get("draft_pick")
+            tied = [
+                (pid, info) for pid, info in matches
+                if info.get("draft_round") == d_round and info.get("draft_pick") == d_pick
+            ]
+            if len(tied) == 1:
+                return tied[0][0]
+        return None
+
+    def expected_identities(self):
+        """Expected identity map (`{pgid: {name, status, age}}`) for save_writer F4 guard."""
+        out = {}
+        for g, snap_p in self.players.items():
+            pid = self.pid(g)
+            db_info = self.db_identities.get(pid) if pid is not None else None
+            name = (db_info.get("full_name") or db_info.get("player_name")) if db_info else None
+            if not name:
+                name = f"{snap_p.get('first_name') or ''} {snap_p.get('last_name') or ''}".strip()
+            exp = {}
+            if name:
+                exp["name"] = name
+            if snap_p.get("status"):
+                exp["status"] = snap_p["status"]
+            if snap_p.get("age") is not None:
+                exp["age"] = snap_p["age"]
+            if exp:
+                out[g] = exp
+        return out
 
     def name(self, pgid):
         p = self.players.get(pgid) or {}
@@ -2320,11 +2371,16 @@ RETIRE_ACTIVE_SIGNED_MAX_AGE = 35
 class ActiveRetirementGuards:
     """Q-d / F9 / JR-5 eligibility and positional-floor guards shared by step_retirements and tools.retirement_replay."""
 
-    def __init__(self, players, *, view=None, ir=None, tagged_pgids=(), locked_pgids=(), user_team_indexes=()):
+    def __init__(self, players, *, view=None, ir=None, tagged_pgids=(), locked_pgids=(), user_team_indexes=(),
+                 superseded_retired_pgids=()):
         if isinstance(players, dict):
             self.players = dict(players)
+            self.superseded_retired_pgids = frozenset(superseded_retired_pgids or ())
         else:
-            self.players = {p["pgid"]: p for p in (players or ()) if p.get("pgid") is not None}
+            self.players = players_by_pgid(players, on_ambiguous="skip")
+            self.superseded_retired_pgids = frozenset(
+                superseded_retired_pgids or (g for g, _, _ in superseded_retired_rows(players))
+            )
         self.view = dict(view) if view is not None else {
             g: (p.get("status"), p.get("team_index")) for g, p in self.players.items()
         }
@@ -2362,6 +2418,7 @@ class ActiveRetirementGuards:
             tagged_pgids=plan.tagged_pgids,
             locked_pgids=plan.locked_pgids,
             user_team_indexes=user_team_indexes,
+            superseded_retired_pgids=getattr(plan, "superseded_retired_pgids", ()),
         )
 
     @classmethod
@@ -2384,6 +2441,7 @@ class ActiveRetirementGuards:
         copy.tagged_pgids = self.tagged_pgids
         copy.locked_pgids = self.locked_pgids
         copy.user_team_indexes = self.user_team_indexes
+        copy.superseded_retired_pgids = self.superseded_retired_pgids
         copy.roster_pos_counts = Counter(self.roster_pos_counts)
         copy.all_pos_counts = Counter(self.all_pos_counts)
         return copy
@@ -2397,6 +2455,10 @@ class ActiveRetirementGuards:
                 status = v_st
             if team is None:
                 team = v_ti
+        if pgid in self.superseded_retired_pgids and (
+            status == "Retired" or (player is not None and player.get("status") == "Retired")
+        ):
+            return "recycled_pgid"
         if is_ir is None:
             is_ir = self.ir.get(pgid, bool((p.get("injury") or {}).get("injured_reserve")))
         if pgid in self.tagged_pgids or pgid in self.locked_pgids:
@@ -2446,6 +2508,17 @@ def step_retirements(plan, seed, deps=None, cur=None, authority=None, prior_imag
     with one it goes through plan_retirement_edits and keeps the previous run's status and team. Returns the
     decision record {"decided": {pgid: {player_id, keep, reason}}, "restored": [...], "blocked": [...]}."""
     decided, kept, rows = {}, [], {}
+    for g, ret_p, live_p in sorted(getattr(plan, "superseded_retired", ()) or (), key=lambda x: x[0]):
+        ret_pid = plan.retiree_pid(ret_p) if hasattr(plan, "retiree_pid") else None
+        ret_name = f"{ret_p.get('first_name', '')} {ret_p.get('last_name', '')}".strip() or f"pgid {g}"
+        live_name = f"{live_p.get('first_name', '')} {live_p.get('last_name', '')}".strip() or f"pgid {g}"
+        reason = f"retired on recycled pgid {g} (now held by {live_name}, {live_p.get('status')}); no save edit"
+        decided[str(g)] = {"player_id": ret_pid, "keep": False, "reason": reason, "recycled_pgid": True}
+        plan.warn(f"{ret_name}: {reason}")
+        if ret_pid is not None:
+            plan.db["retirements"].append({"player_id": ret_pid, "mu_keep": False, "reason": reason})
+            plan.counts["retired_by_madden"] += 1
+            plan.counts["retired_recycled_pgid"] += 1
     for g, p in sorted(plan.players.items()):
         if p.get("status") != "Retired":
             continue
@@ -2604,15 +2677,34 @@ def step_retirement_window(plan, deps, cur, source_fingerprint, inputs, authorit
     plan.counts["window_blocked"] += len(blocked)
     plan.counts["window_conflicts"] += len(report["conflicts"])
     plan.counts["window_vanished_rostered"] += sum(1 for v in vanished if v["kind"] == "VANISHED_ROSTERED")
+    prior_decided = {str(k): v for k, v in (inputs.get("decided") or {}).items()}
+    for g, ret_p, live_p in sorted(getattr(plan, "superseded_retired", ()) or (), key=lambda x: x[0]):
+        d = prior_decided.get(str(g))
+        if d is not None and d.get("keep") is False:
+            continue
+        ret_pid = plan.retiree_pid(ret_p) if hasattr(plan, "retiree_pid") else None
+        ret_name = f"{ret_p.get('first_name', '')} {ret_p.get('last_name', '')}".strip() or f"pgid {g}"
+        live_name = f"{live_p.get('first_name', '')} {live_p.get('last_name', '')}".strip() or f"pgid {g}"
+        reason = f"retired on recycled pgid {g} (now held by {live_name}, {live_p.get('status')}); no save restore"
+        plan.warn(f"retirement window {report['stop']}: {ret_name}: {reason}")
+        plan.counts["window_recycled_pgid"] += 1
+        if ret_pid is not None:
+            record(g, False, f"window:recycled_pgid:{stage}", player_id=ret_pid)
     return dict(report, role="window", restored=restored, blocked=blocked)
 
 
 def step_restore_retirees(plan, kept, stored):
     """Signs a kept retiree (now a free agent) back to his old team when his stored contract runs into the league
     year (RETIREMENT_WINDOW_SIGNING_RESTORE_PLAN §2.2). No stored contract leaves him a free agent and warns."""
+    superseded = getattr(plan, "superseded_retired_pgids", ()) or ()
     for pid in sorted(kept):
         g = plan.pgid(pid)
-        if g is None or plan.roster_status(g)[0] != "FreeAgent":
+        if g is None:
+            continue
+        if g in superseded or g in plan.mismatched_pgids:
+            plan.warn(f"restore retiree pid {pid} (pgid {g}): pgid recycled or mismatched; no save edit")
+            continue
+        if plan.roster_status(g)[0] != "FreeAgent":
             continue
         st = stored.get(pid)
         y = plan.target - st[1] if st else None
@@ -3553,12 +3645,51 @@ def prepare_progression(cur, deps, snapshot, stage, season, week, source_fingerp
     return prepared, info
 
 
-def compose(edits, progression_doc, released=(), moved=None, mismatched=()):
+def _attach_expected_identities(doc, expected_identities):
+    """Attach F4 expected identities to `players` edits and `doc['expect']` for all pgid-keyed edits."""
+    if not expected_identities:
+        return doc
+    expect_map = {}
+    for e in doc.get("players") or []:
+        g = e.get("pgid")
+        if g in expected_identities:
+            exp = dict(expected_identities[g])
+            if "expect" not in e:
+                e["expect"] = exp
+            expect_map[str(g)] = dict(e["expect"])
+    pgids = set()
+    for g in doc.get("release") or []:
+        pgids.add(g)
+    for g in doc.get("retire") or []:
+        pgids.add(g)
+    for s in doc.get("sign") or []:
+        if isinstance(s, dict) and s.get("pgid") is not None:
+            pgids.add(s["pgid"])
+    for t in doc.get("trade") or []:
+        for g in (t or {}).get("pgids") or []:
+            pgids.add(g)
+    for l in doc.get("lists") or []:
+        if isinstance(l, dict) and l.get("pgid") is not None:
+            pgids.add(l["pgid"])
+    redraft = doc.get("redraft") or {}
+    for entry in (redraft.get("reassign") or []) + (redraft.get("sign") or []) + (redraft.get("release") or []):
+        g = entry.get("pgid") if isinstance(entry, dict) else entry
+        if g is not None:
+            pgids.add(g)
+    for g in sorted(pgids):
+        if g in expected_identities:
+            expect_map[str(g)] = dict(expected_identities[g])
+    if expect_map:
+        doc["expect"] = expect_map
+    return doc
+
+
+def compose(edits, progression_doc, released=(), moved=None, mismatched=(), expected_identities=None):
     """The ONE save_writer document: the league office's moves plus the progression document. A player or record
     field set by both with different values, or a progression players edit of a released player (or of a move's own
     field), is a CompositionError. Neither input is changed."""
     if not progression_doc:
-        return copy.deepcopy(edits)
+        return _attach_expected_identities(copy.deepcopy(edits), expected_identities)
     released, moved, mismatched = set(released or ()), dict(moved or {}), set(mismatched or ())
     out = copy.deepcopy(edits)
     players = {e["pgid"]: e for e in out.get("players") or []}
@@ -3592,7 +3723,7 @@ def compose(edits, progression_doc, released=(), moved=None, mismatched=()):
             have[k] = v
     if records:
         out["records"] = records
-    return out
+    return _attach_expected_identities(out, expected_identities)
 
 
 # ------------------------------------------------------------- plan_stage ----
@@ -3784,7 +3915,7 @@ def plan_stage(cur, snapshot, stage, seed, deps=None, wave=None, state=None, sou
                                               retry_offseason=retry_offseason_start, retired=set(plan.retires))
     moved = {g: m for g, (m, _, _) in plan.claimed.items() if m in MOVE_FIELDS}
     edits = compose(league_edits, prepared["document"] if prepared else None, released, moved,
-                    mismatched=plan.mismatched_pgids)
+                    mismatched=plan.mismatched_pgids, expected_identities=plan.expected_identities())
     for p in plan.db["pending"]:
         ok, reason = plan.results.get(p["tag"], (False, "not planned"))
         p["status"], p["reason"] = ("WRITTEN" if ok else "REFUSED"), (None if ok else reason)
@@ -3867,7 +3998,7 @@ def report_summary(summary):
 def verify_read_back(edits, snapshot):
     """Independent check of a written copy's snapshot against the document: released players are free agents,
     signed and traded players on their new teams, player fields as written. Returns mismatches."""
-    players = {p["pgid"]: p for p in snapshot.get("players") or []}
+    players = players_by_pgid(snapshot, on_ambiguous="skip")
     bad = []
     for g in edits.get("release") or []:
         p = players.get(g)

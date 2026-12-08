@@ -85,3 +85,45 @@ def test_a_player_madden_keeps_retired_is_not_recorded_again():
     assert ls.load_retirements(cur, later, 2027, {0: 100}, {}) == 0        # already retired: no new row
     cur.execute("SELECT count(*) FROM player_retirements")
     assert cur.fetchone()[0] == 2
+
+
+def test_recycled_pgid_does_not_stamp_live_player_or_duplicate_retiree():
+    """F1: when a live player holds a retired player's old pgid, load_retirements never stamps the live
+    player retired and matches an unlinked retiree row by identity (or inserts once with madden_pgid=NULL)."""
+    for live_first in (True, False):
+        conn = _db()
+        cur = FakeCursor(conn)
+        # Player 1 (John Retiree) lost madden_pgid (cleared on live promotion) and already retired in 2026.
+        conn.execute("UPDATE players SET madden_pgid = NULL, retired_season = 2026 WHERE id = 1")
+        conn.execute(
+            "INSERT INTO player_retirements (season, player_id, player_name, position) VALUES (2026, 1, 'J. Retiree', 'QB')"
+        )
+        # Live newcomer Julian Felix now holds pgid 900001 in DB and snapshot.
+        conn.execute(
+            "INSERT INTO players (player_name, full_name, origin, madden_pgid) VALUES ('J. Felix', 'Julian Felix', 'SAVE', 900001)"
+        )
+        live = {"pgid": 900001, "first_name": "Julian", "last_name": "Felix", "status": "Signed", "position": "HB",
+                "team_index": 0, "height_in": 71, "weight_lbs": 205, "jersey": 25}
+        retired = {"pgid": 900001, "first_name": "John", "last_name": "Retiree", "status": "Retired", "position": "QB",
+                   "team_index": 32, "height_in": 74, "weight_lbs": 220, "jersey": 9}
+        # Also include an unrecorded recycled retiree whose DB row never existed before.
+        live2 = {"pgid": 900002, "first_name": "Tom", "last_name": "Passer", "status": "Signed", "position": "QB",
+                 "team_index": 0, "height_in": 74, "weight_lbs": 220, "jersey": 10}
+        new_ret = {"pgid": 900002, "first_name": "Old", "last_name": "Timer", "status": "Retired", "position": "DT",
+                   "team_index": 32, "height_in": 75, "weight_lbs": 310, "jersey": 98}
+        players = [live, retired, live2, new_ret] if live_first else [retired, live, new_ret, live2]
+        snap = {"season": {"week_type": "RegularSeason", "week_index": 1}, "players": players}
+
+        n1 = ls.load_retirements(cur, snap, 2027, {0: 100}, {})
+        assert n1 == 1
+        n2 = ls.load_retirements(cur, snap, 2027, {0: 100}, {})
+        assert n2 == 0
+        # Live players (Felix id=3, Passer id=2) keep retired_season NULL and have zero retirement rows.
+        cur.execute("SELECT id, full_name, madden_pgid, retired_season FROM players ORDER BY id")
+        rows = cur.fetchall()
+        assert rows[0] == (1, "John Retiree", None, 2026)
+        assert rows[1] == (2, "Tom Passer", 900002, None)
+        assert rows[2] == (3, "Julian Felix", 900001, None)
+        assert rows[3][1:] == ("Old Timer", None, 2027)
+        cur.execute("SELECT player_id, season FROM player_retirements ORDER BY id")
+        assert cur.fetchall() == [(1, 2026), (rows[3][0], 2027)]

@@ -300,3 +300,17 @@ def test_cli_dry_run(tmp_path):
     assert not any("player_form" in sql for sql, _ in cur.calls)
     conn.rollback.assert_called_once()
     conn.commit.assert_not_called()
+
+
+def test_build_form_document_recycled_pgid_uses_live_row_both_orders():
+    """F2: build_form_document picks the live row over a Retired row sharing pgid in both orders."""
+    base = ratings_for("WR", 75)
+    live = player(2548, base, 50)
+    live["status"] = "Signed"
+    retired = {"pgid": 2548, "status": "Retired", "position": "DT", "archetype": "DT_RunStopper",
+               "ratings": {"Speed": 50}, "confidence": 50}
+    for players in ([live, retired], [retired, live]):
+        doc, _ = fe.build_form_document(snapshot(players), {1: base}, {1: 2.0}, {1: 2548}, doc=DOC)
+        sets = {e["pgid"]: e["set"] for e in doc["players"]}
+        assert "OverallRating" in sets[2548]
+        assert sets[2548]["OverallRating"] > ow.predict_ovr(DOC, "WR", base)[0]

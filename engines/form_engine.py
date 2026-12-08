@@ -39,6 +39,7 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence
 from engines import ovr_weights as ow
 from engines import progression
 from engines import progression_save as psave
+from pipeline.snapshot_players import players_by_pgid
 
 log = logging.getLogger("form_engine")
 
@@ -226,7 +227,7 @@ def build_form_document(snapshot: Dict[str, Any], base_by_player: Dict[int, Dict
     base + overlay(form) (rating_edits' dual-write: OVR, grades, PlayerType recomputed when a rating changes), and
     one row (player_id, form, overlay); ConfidenceRating `morale` for every player whose value differs."""
     doc = doc or ow.load_weights()
-    players = {p["pgid"]: p for p in snapshot.get("players") or [] if p.get("pgid") is not None}
+    players = players_by_pgid(snapshot, on_ambiguous="skip")
     rows, form_rows = [], []
     missing = 0
     for pid, pgid in pgid_by_player.items():

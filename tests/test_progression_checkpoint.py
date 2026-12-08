@@ -195,3 +195,14 @@ def test_normalize_save_ratings_clamps_madden_100s_only():
     # Non-integers are the guard's business, not the normaliser's.
     assert cp.normalize_save_ratings({"Speed": 99.5}) == {"Speed": 99.5}
     assert cp.normalize_save_ratings(None) == {}
+
+
+def test_verify_document_recycled_pgid_checks_live_row_both_orders():
+    """F2: verify_document picks the live row rather than a Retired row sharing pgid."""
+    live = {"pgid": 2548, "status": "Draft", "ratings": {"Speed": 91}, "archetype_grades": [70],
+            "overall": 70, "archetype": "HB_ElusiveBack", "confidence": 50, "dev_trait": "Normal", "traits": {}}
+    retired = {"pgid": 2548, "status": "Retired", "ratings": {"Speed": 65}, "archetype_grades": [71],
+               "overall": 71, "archetype": "DT_RunStopper", "confidence": 50, "dev_trait": "Normal", "traits": {}}
+    doc = {"players": [{"pgid": 2548, "set": {"SpeedRating": 91}}], "records": []}
+    for players in ([live, retired], [retired, live]):
+        cp.verify_document(doc, {"players": players, "league_settings": {}})

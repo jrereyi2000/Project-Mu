@@ -1971,3 +1971,12 @@ def test_run_resume_ingests_missing_cutdown_before_any_advance(tmp_path):
     ingest_idx = next(i for i, s in enumerate(cmd_strings) if "pipeline.watch_save" in s)
     adv_idx = next(i for i, s in enumerate(cmd_strings) if "advance" in s)
     assert ingest_idx < adv_idx
+
+
+def test_verify_roster_integrity_recycled_pgid_picks_live_row_both_orders():
+    """F3: a Retired row sharing a draft pick's pgid must not mask the live Signed player in either row order."""
+    signed_felix = {"pgid": 2548, "row": 2050, "status": "Signed", "team_index": 5}
+    retired_phillips = {"pgid": 2548, "row": 2119, "status": "Retired", "team_index": 32}
+    for rows in ([signed_felix, retired_phillips], [retired_phillips, signed_felix]):
+        snap = {"players": rows, "roster_integrity": {"ok": True, "violations": []}}
+        L.verify_roster_integrity(snap, expected_picks=[{"pgid": 2548, "team_index": 5}])

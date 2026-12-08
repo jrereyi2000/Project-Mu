@@ -25,7 +25,8 @@ export function retiredRecord(r) {
 }
 
 // Every player's rows by PresentationId, in row order: the shared map for a pgid lookup. A Deleted row is never the
-// player a write means, so it is left out. When a pgid has at least one live (non-Deleted, non-Retired) row, Retired
+// player a write means, so it is left out. Non-standard statuses `Created` and `None` count as live and fail safe as
+// "pgid N: 2 players" if sharing a pgid. When a pgid has at least one live (non-Deleted, non-Retired) row, Retired
 // rows sharing that pgid are superseded and left out so `1 live + 1+ Retired` resolves unambiguously to the live row
 // while `2+ live` still keeps all live rows so callers refuse it ("pgid N: 2 players"). When a pgid has only Retired
 // row(s), those stay in the map so retire.mjs still refuses already-Retired and player edits on unrecycled retirees
@@ -50,6 +51,88 @@ export function playerRowsByPgid(table) {
 export function livePlayerRecord(table, byPgid, pgid) {
   const rows = byPgid.get(pgid) ?? [];
   return rows.length === 1 ? table.records[rows[0]] : null;
+}
+
+const NON_DECOMPOSING_FOLD = new Map([
+  ['ø', 'o'], ['Ø', 'O'], ['æ', 'ae'], ['Æ', 'AE'], ['ð', 'd'], ['Ð', 'D'],
+  ['þ', 'th'], ['Þ', 'TH'], ['ß', 'ss'], ['ł', 'l'], ['Ł', 'L'],
+]);
+const SUFFIX_RE = /\s+(?:Jr\.?|Sr\.?|II|III|IV|V)$/i;
+
+export function explicitSuffix(name) {
+  if (!name) return '';
+  const m = SUFFIX_RE.exec(String(name).trim());
+  return m ? m[0].trim().replace(/[^A-Za-z0-9]/g, '').toUpperCase() : '';
+}
+
+export function normalizePlayerName(name) {
+  if (!name) return '';
+  let s = String(name).trim().replace(/[øØæÆðÐþÞßłŁ]/g, ch => NON_DECOMPOSING_FOLD.get(ch) ?? ch);
+  s = s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
+  s = s.replace(SUFFIX_RE, '').toLowerCase().replace(/-/g, ' ').replace(/[^a-z0-9\s]/g, '');
+  return s.trim().replace(/\s+/g, ' ');
+}
+
+function safeRecordProp(record, key) {
+  try { return record?.[key]; } catch { return undefined; }
+}
+
+// Verify a resolved Madden Player record against an `expect` identity object ({name?, first_name?, last_name?,
+// status?, age?, year_drafted?}). Returns null on match or a mismatch description string.
+export function identityMismatch(record, expect) {
+  if (!expect || typeof expect !== 'object') return null;
+  if (!record) return 'no live record';
+  const recFirst = String(safeRecordProp(record, 'FirstName') ?? '').trim();
+  const recLast = String(safeRecordProp(record, 'LastName') ?? '').trim();
+  const recFull = `${recFirst} ${recLast}`.trim();
+  const recShort = recFirst && recLast ? `${recFirst[0]}. ${recLast}` : recFull;
+  if (expect.name !== undefined && expect.name !== null) {
+    const expName = String(expect.name).trim();
+    const sExp = explicitSuffix(expName);
+    const sRec = explicitSuffix(recFull);
+    if (sExp && sRec && sExp !== sRec) {
+      return `expected name ${JSON.stringify(expName)}, found ${JSON.stringify(recFull)}`;
+    }
+    const nExp = normalizePlayerName(expName);
+    const nRec = normalizePlayerName(recFull);
+    const nShort = normalizePlayerName(recShort);
+    const isShortForm = /^[a-z]\.?\s+/i.test(expName);
+    if (nExp !== nRec && !(isShortForm && nExp === nShort)) {
+      return `expected name ${JSON.stringify(expName)}, found ${JSON.stringify(recFull)}`;
+    }
+  }
+  if (expect.first_name !== undefined && expect.first_name !== null) {
+    if (normalizePlayerName(expect.first_name) !== normalizePlayerName(recFirst)) {
+      return `expected first_name ${JSON.stringify(expect.first_name)}, found ${JSON.stringify(recFirst)}`;
+    }
+  }
+  if (expect.last_name !== undefined && expect.last_name !== null) {
+    const expLast = String(expect.last_name).trim();
+    const sExp = explicitSuffix(expLast);
+    const sRec = explicitSuffix(recLast);
+    if ((sExp && sRec && sExp !== sRec) || normalizePlayerName(expLast) !== normalizePlayerName(recLast)) {
+      return `expected last_name ${JSON.stringify(expect.last_name)}, found ${JSON.stringify(recLast)}`;
+    }
+  }
+  if (expect.status !== undefined && expect.status !== null) {
+    const recStatus = safeRecordProp(record, 'ContractStatus');
+    if (recStatus !== expect.status) {
+      return `expected status ${JSON.stringify(expect.status)}, found ${JSON.stringify(recStatus)}`;
+    }
+  }
+  if (Number.isInteger(expect.age)) {
+    const recAge = safeRecordProp(record, 'Age');
+    if (recAge !== expect.age) {
+      return `expected age ${expect.age}, found ${recAge}`;
+    }
+  }
+  if (Number.isInteger(expect.year_drafted)) {
+    const recDrafted = safeRecordProp(record, 'YearDrafted');
+    if (recDrafted !== expect.year_drafted) {
+      return `expected year_drafted ${expect.year_drafted}, found ${recDrafted}`;
+    }
+  }
+  return null;
 }
 
 export function decodeRef(bits) {

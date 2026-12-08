@@ -693,6 +693,38 @@ test('1 live + 1 Retired sharing a pgid resolves to the live row across edits, c
       }
       await assert.rejects(writeSave(twoLive, { release: [ACHANE] }, join(dir, 'CAREER-TWO-LIVE-RETIRED')),
         /pgid 22692: 2 players/);
+
+      // F4 identity guard: mismatched expect is refused without writing output; matching expect succeeds.
+      const badExpectOut = join(dir, 'CAREER-F4-BAD');
+      await assert.rejects(
+        writeSave(draftTwin, {
+          players: [{ pgid: 352, expect: { name: 'Jordan Phillips', status: 'Retired' }, set: { ConfidenceRating: 60 } }],
+        }, badExpectOut),
+        /identity mismatch/,
+      );
+      assert.equal(existsSync(badExpectOut), false);
+
+      // Top-level edits.expect guards move-only edits (e.g. release) too.
+      const badReleaseOut = join(dir, 'CAREER-F4-BAD-REL');
+      await assert.rejects(
+        writeSave(before, {
+          release: [ACHANE],
+          expect: { [ACHANE]: { name: 'Wrong Person', status: 'Signed' } },
+        }, badReleaseOut),
+        /identity mismatch/,
+      );
+      assert.equal(existsSync(badReleaseOut), false);
+
+      const liveDraft = (await readSave(draftTwin)).players.find(p => p.pgid === 352 && p.status === 'Draft');
+      const goodExpectOut = join(dir, 'CAREER-F4-GOOD');
+      const okRep = await writeSave(draftTwin, {
+        players: [{
+          pgid: 352,
+          expect: { name: `${liveDraft.first_name} ${liveDraft.last_name}`, status: 'Draft', age: liveDraft.age },
+          set: { ConfidenceRating: 61 },
+        }],
+      }, goodExpectOut);
+      assert.equal(okRep.verified, true);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

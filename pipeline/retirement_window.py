@@ -87,11 +87,16 @@ def classify(players: list[dict], *, stage: str, wave: int | None, season: int,
     i = STOP_ORDER.index(stop)
     expected_prior = STOP_ORDER[i - 1] if i > 0 else None
     stage_gap = prior_stop is not None and prior_stop not in (expected_prior, stop)
-    present = {}
+    live, retired = {}, {}
     for p in players or ():
-        if p.get('pgid') is None:
+        if p.get('pgid') is None or p.get('status') == 'Deleted':
             continue
-        present.setdefault(_key(p['pgid']), p)
+        bucket = retired if p.get('status') == 'Retired' else live
+        bucket.setdefault(_key(p['pgid']), []).append(p)
+    present = {k: rows[0] for k, rows in live.items() if len(rows) == 1}
+    for k, rows in retired.items():
+        if k not in live and len(rows) == 1:
+            present[k] = rows[0]
     decided_retired, restore, conflicts, carried, vanished, purged = [], [], [], [], [], []
     for k in sorted(present, key=int):
         p = present[k]

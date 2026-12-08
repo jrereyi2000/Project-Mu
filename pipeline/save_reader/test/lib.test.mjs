@@ -1,7 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  arraySlots, arrayRefs, calendarYear, capRoomUnits, decodeRef, deletedRecord, depthSlotPgids, encodeRef, fieldValueError, flagValue, isExportableGame, isGenericIntMeta, isRefValue, livePlayerRecord, NO_REF, playerRowsByPgid,
+  arraySlots, arrayRefs, calendarYear, capRoomUnits, decodeRef, deletedRecord, depthSlotPgids, encodeRef,
+  explicitSuffix, fieldValueError, flagValue, identityMismatch, isExportableGame, isGenericIntMeta, isRefValue,
+  livePlayerRecord, NO_REF, normalizePlayerName, playerRowsByPgid,
   numberedFields, orderSliderRefs, packedRefs, packRefs, pickRatings, plainFields, playerTraits, rawCapRoom, rawSalaryCap, refFromValue, retiredRecord, salaryCapUnits, SALARY_CAP_OFFSET,
   SALARY_CAP_RAW_RANGE, SAL_CAP_ROOM_BIAS, schemaFieldName, weightLbs, withoutRefs,
 } from '../lib.mjs';
@@ -278,4 +280,21 @@ test('retiredRecord marks Retired rows and playerRowsByPgid prefers live rows ov
 
   assert.deepEqual(byPgid.get(14), [9, 10], '2 Retired + 0 live stays ambiguous');
   assert.equal(livePlayerRecord(table, byPgid, 14), null);
+});
+
+test('identityMismatch verifies name (incl. normalized/short/suffix), status, and age', () => {
+  const felix = { FirstName: 'Julian', LastName: 'Felix', ContractStatus: 'Draft', Age: 22, YearDrafted: 2027 };
+  assert.equal(identityMismatch(felix, { name: 'Julian Felix', status: 'Draft', age: 22 }), null);
+  assert.equal(identityMismatch(felix, { name: 'J. Felix', status: 'Draft' }), null);
+  assert.match(identityMismatch(felix, { name: 'Jordan Phillips', status: 'Retired' }), /expected name/);
+  assert.match(identityMismatch(felix, { name: 'Julian Felix', status: 'Signed' }), /expected status/);
+  assert.match(identityMismatch(felix, { name: 'Julian Felix', age: 34 }), /expected age/);
+
+  const jr = { FirstName: 'Kenneth', LastName: 'Walker Jr.', ContractStatus: 'Signed', Age: 26 };
+  assert.equal(identityMismatch(jr, { name: 'Kenneth Walker', status: 'Signed' }), null);
+  assert.match(identityMismatch(jr, { name: 'Kenneth Walker Sr.' }), /expected name/);
+  const accented = { FirstName: 'José', LastName: 'Łukasz-Smith', ContractStatus: 'Signed', Age: 24 };
+  assert.equal(identityMismatch(accented, { name: 'Jose Lukasz Smith' }), null);
+  assert.equal(explicitSuffix('Walker Jr.'), 'JR');
+  assert.equal(normalizePlayerName('José Łukasz-Smith Jr.'), 'jose lukasz smith');
 });

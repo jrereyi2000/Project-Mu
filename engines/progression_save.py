@@ -33,6 +33,7 @@ import sys
 from typing import Any, Dict, Iterable, List, Optional
 
 from engines import ovr_weights as ow
+from pipeline.snapshot_players import players_by_pgid
 from engines import progression
 
 log = logging.getLogger("progression_save")
@@ -150,7 +151,7 @@ def ovr_fields(doc: Dict[str, Any], position: str, ratings: Dict[str, int], old_
 
 
 def _players_by_pgid(snapshot: Dict[str, Any]) -> Dict[int, Dict[str, Any]]:
-    return {p["pgid"]: p for p in snapshot.get("players") or [] if p.get("pgid") is not None}
+    return players_by_pgid(snapshot, on_ambiguous="skip")
 
 
 def rating_edits(rows: Iterable[Dict[str, Any]], snapshot: Dict[str, Any],
@@ -223,8 +224,8 @@ def rating_edits(rows: Iterable[Dict[str, Any]], snapshot: Dict[str, Any],
 def morale_edits(snapshot: Dict[str, Any], value: int = MORALE_NEUTRAL) -> List[Dict[str, Any]]:
     """`players` edits setting ConfidenceRating to `value` for every player whose confidence differs."""
     return [{"pgid": p["pgid"], "set": {"ConfidenceRating": value}}
-            for p in snapshot.get("players") or []
-            if p.get("pgid") is not None and p.get("confidence") is not None and p["confidence"] != value]
+            for p in _players_by_pgid(snapshot).values()
+            if p.get("confidence") is not None and p["confidence"] != value]
 
 
 def xp_edits(snapshot: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -234,7 +235,7 @@ def xp_edits(snapshot: Dict[str, Any]) -> List[Dict[str, Any]]:
     Sliders alone do not remove points earned before Mu took ownership.
     """
     return [{"pgid": p["pgid"], "set": {"ExperiencePoints": 0, "SkillPoints": 0}}
-            for p in snapshot.get("players") or [] if p.get("pgid") is not None and p["pgid"] > 0]
+            for p in players_by_pgid(snapshot, positive_only=True, on_ambiguous="skip").values()]
 
 
 def merge_players(*edit_lists: Iterable[Dict[str, Any]]) -> List[Dict[str, Any]]:

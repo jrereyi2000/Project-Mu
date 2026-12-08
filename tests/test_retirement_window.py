@@ -203,3 +203,15 @@ def test_module_is_pure():
              for a in getattr(n, 'names', [])} | {(n.module or '').split('.')[0] for n in ast.walk(tree)
                                                     if isinstance(n, ast.ImportFrom)}
     assert not names & {'psycopg2', 'subprocess', 'pipeline', 'db', 'engines'}
+
+
+def test_classify_recycled_pgid_picks_live_row_both_orders():
+    """F2: classify resolves a recycled pgid to the live row in both row orders, never scheduling a restore."""
+    live = {'pgid': 2548, 'status': 'Draft', 'team_index': 32}
+    retired = {'pgid': 2548, 'status': 'Retired', 'team_index': 32}
+    for players in ([live, retired], [retired, live]):
+        rep = rw.classify(players, stage='RESIGN', wave=None, season=2027, decided={},
+                          prior_image={'2548': ['Signed', 5]}, prior_stop='OFFSEASON_START',
+                          window_restores={})
+        assert rep['restore'] == []
+        assert rep['conflicts'] == []

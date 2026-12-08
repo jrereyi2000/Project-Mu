@@ -28,6 +28,8 @@ import sys
 
 import psycopg
 
+from pipeline.snapshot_players import players_by_pgid
+
 from engines import cap_history
 from engines import contracts_engine as ce
 from pipeline import load_save as ls
@@ -147,7 +149,7 @@ def _save_team(p, teams):
 def compare_ratings(snapshot, state):
     out = []
     ids = state["player_ids"]
-    for p in snapshot["players"]:
+    for p in players_by_pgid(snapshot, on_ambiguous="skip").values():
         pid = ids.get(p["pgid"])
         base = state["base_ratings"].get(pid) if pid is not None else None
         if not base or not p.get("ratings"):
@@ -164,7 +166,7 @@ def compare_ratings(snapshot, state):
 def compare_contracts(snapshot, state, season):
     out, seen = [], set()
     ids, stored = state["player_ids"], state["contracts"]
-    for p in snapshot["players"]:
+    for p in players_by_pgid(snapshot, on_ambiguous="skip").values():
         pid = ids.get(p["pgid"])
         if pid is None:
             continue
@@ -196,7 +198,7 @@ def compare_contracts(snapshot, state, season):
 def compare_rosters(snapshot, state):
     out, seen = [], set()
     ids, rosters = state["player_ids"], state["rosters"]
-    for p in snapshot["players"]:
+    for p in players_by_pgid(snapshot, on_ambiguous="skip").values():
         found = _save_team(p, state["teams"])
         pid = ids.get(p["pgid"])
         who = {"player_id": pid, "pgid": p["pgid"], "name": _name(p), "field": "team_id"}

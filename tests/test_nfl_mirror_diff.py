@@ -717,3 +717,15 @@ def test_postseason_parquet_deals_through_plan_rosters(tmp_path):
     # The window closes before the 2027 league year: a March 2027 deal is not a 2026-season deal.
     march = ContractBook({"00-otc": [_otc("Bills", "2027-03-05", year_signed=2027, years=4, apy=12.0)]})
     assert march.contract_for("00-otc", "2027-03-10", CAP, team="BUF")["contract_type"] == "MINIMUM"
+
+
+def test_plan_rosters_recycled_pgid_uses_live_row_both_orders():
+    """F2: nfl_mirror.diff._players picks the live row over a Retired row sharing pgid."""
+    live = madden(2548, "Julian", "Felix", 0, status="Signed", position="WR")
+    retired = madden(2548, "Jordan", "Phillips", 32, status="Retired", position="DT")
+    real = real_week({"BUF": [real_player("00-felix", "Julian Felix", "BUF", position="WR")]})
+    for players in ([live, retired], [retired, live]):
+        res = diff.plan_rosters(snapshot(*players), real, {"00-felix": 2548}, [], TEAMS,
+                                ContractBook({}), CAP)
+        trades = [op for op in res.ops if op["kind"] in ("release", "sign")]
+        assert [(op["kind"], op["pgid"]) for op in trades] == [("release", 2548), ("sign", 2548)]

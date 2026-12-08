@@ -16,6 +16,7 @@ import tempfile
 import psycopg
 
 from pipeline import league_office as lo
+from pipeline.snapshot_players import players_by_pgid
 
 
 def expected_rookie_years_pro(snapshot, season):
@@ -96,7 +97,7 @@ def build_repair_doc(cur, snapshot, season):
     if not row:
         raise RuntimeError(f"no WRITTEN DRAFT run found for season {season}")
     draft_run_id, draft_plan, class_pgids, legacy_signs = row
-    players_by_pgid = {p["pgid"]: p for p in snapshot.get("players") or [] if p.get("pgid") is not None}
+    players_by_pgid_map = players_by_pgid(snapshot, on_ambiguous="skip")
 
     cur.execute(
         """SELECT edits->'sign', edits->'lists'
@@ -170,7 +171,7 @@ def build_repair_doc(cur, snapshot, season):
     class_set = set(int(x) for x in (class_pgids or ()))
     reassign, sign, release, skipped = [], [], [], []
     for pk in mu_picks:
-        p = players_by_pgid.get(pk["pgid"])
+        p = players_by_pgid_map.get(pk["pgid"])
         if not p:
             skipped.append(pk["pgid"])
             continue
@@ -184,7 +185,7 @@ def build_repair_doc(cur, snapshot, season):
             reassign.append(pk)
 
     release, breakdown = classify_release_candidates(
-        players_by_pgid, mu_pgids, later_signed_pgids, class_set, expected_yp
+        players_by_pgid_map, mu_pgids, later_signed_pgids, class_set, expected_yp
     )
 
     return {

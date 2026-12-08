@@ -86,6 +86,7 @@ from pipeline.draft_board import write_board
 from pipeline.ingest_prospects import Prospect
 from pipeline.load_capture import team_line_totals
 from pipeline.prospect_ratings import store_prospect_ratings
+from pipeline.snapshot_players import group_players_by_pgid, players_by_pgid, superseded_retired_rows
 from engines import prospect_ids
 from engines import depth_chart_engine
 
@@ -614,19 +615,32 @@ def load_players(cur, snapshot, season, teams, report):
         db_by_id[pid] = info
 
     # Pass 1: detect reused pgids across ALL snapshot players (including Draft/Retired) and clear stale links.
+    # Group by pgid first so a Draft row sharing a pgid with a matching Retired row does not clear the Retired
+    # holder's link while no LOADED_STATUSES player claims the pgid; once a LOADED_STATUSES player owns the pgid,
+    # check against LOADED_STATUSES rows so the live newcomer clears the old holder and takes madden_pgid cleanly.
+    snap_by_pgid = defaultdict(list)
+    for p in snapshot["players"]:
+        if p.get("status") == "Deleted":
+            continue
+        pgid = p.get("pgid")
+        if pgid is not None:
+            snap_by_pgid[pgid].append(p)
+
     cleared_pgids = 0
     cleared_rows = []
-    for p in snapshot["players"]:
-        pgid = p.get("pgid")
-        if pgid is None or pgid not in by_pgid:
+    for pgid, db_info in list(by_pgid.items()):
+        rows = snap_by_pgid.get(pgid)
+        if not rows:
             continue
-        db_info = by_pgid[pgid]
-        if not same_player_identity(db_info, p, teams):
-            cur.execute("UPDATE players SET madden_pgid = NULL WHERE id = %s", (db_info["id"],))
-            db_info["madden_pgid"] = None
-            del by_pgid[pgid]
-            cleared_rows.append(db_info)
-            cleared_pgids += 1
+        loaded_rows = [r for r in rows if r.get("status") in LOADED_STATUSES]
+        check_rows = loaded_rows if loaded_rows else rows
+        if any(same_player_identity(db_info, r, teams) for r in check_rows):
+            continue
+        cur.execute("UPDATE players SET madden_pgid = NULL WHERE id = %s", (db_info["id"],))
+        db_info["madden_pgid"] = None
+        del by_pgid[pgid]
+        cleared_rows.append(db_info)
+        cleared_pgids += 1
 
     rematch_by_pgid = _resolve_pass2_rematches(cleared_rows, snapshot, by_pgid, teams, report)
 
@@ -707,18 +721,28 @@ def load_player_draft_facts(cur, snapshot, teams, report):
     snapshot player that already has a players row, not only the roster statuses load_players writes: the A1/A2
     drafted cohort is careers that ENDED, and a Retired player never goes through load_players. A NULL column is
     filled; a stored value is never overwritten (the row may have been loaded before reader v9)."""
-    cur.execute("SELECT madden_pgid, id, draft_round, draft_pick, draft_team_id FROM players "
-                "WHERE madden_pgid IS NOT NULL")
-    stored = {r[0]: r[1:] for r in cur.fetchall()}
+    cur.execute("SELECT madden_pgid, id, draft_round, draft_pick, draft_team_id, player_name, full_name "
+                "FROM players WHERE madden_pgid IS NOT NULL")
+    stored = {
+        r[0]: (
+            r[1],
+            r[2],
+            r[3],
+            r[4],
+            {"id": r[1], "draft_round": r[2], "draft_pick": r[3], "draft_team_id": r[4],
+             "player_name": r[5], "full_name": r[6]},
+        )
+        for r in cur.fetchall()
+    }
     filled = 0
     for p in snapshot.get("players") or []:
         old = stored.get(p["pgid"])
-        if old is None:
+        if old is None or not same_player_identity(old[4], p, teams):
             continue
         draft_round, draft_pick, draft_team = draft_values(p, teams)
         if draft_round is None and draft_pick is None and draft_team is None:
             continue
-        if not any(o is None and n is not None for o, n in zip(old[1:], (draft_round, draft_pick, draft_team))):
+        if not any(o is None and n is not None for o, n in zip(old[1:4], (draft_round, draft_pick, draft_team))):
             continue
         cur.execute("UPDATE players SET draft_round = COALESCE(draft_round, %s), draft_pick = COALESCE(draft_pick, %s), "
                     "draft_team_id = COALESCE(draft_team_id, %s) WHERE id = %s",
@@ -735,43 +759,138 @@ def retirement_season(snapshot, season):
     return season - 1 if wt == "PreSeason" else season
 
 
+def _match_unlinked_retiree(cands, snap_p, teams):
+    """Pick the unique unlinked DB player matching a `Retired` snapshot row by identity (+ draft tie-break)."""
+    full = f"{snap_p.get('first_name') or ''} {snap_p.get('last_name') or ''}".strip()
+    s_snap = _explicit_suffix(full)
+    d_round, d_pick, d_team = draft_values(snap_p, teams)
+    viable = []
+    for c in cands:
+        if not same_player_identity(c, snap_p, teams):
+            continue
+        s_db = _explicit_suffix(c.get("full_name") or "")
+        if s_db and s_snap and s_db != s_snap:
+            continue
+        if c.get("draft_round") is not None and d_round is not None and c.get("draft_round") != d_round:
+            continue
+        if c.get("draft_team_id") is not None and d_team is not None and c.get("draft_team_id") != d_team:
+            continue
+        viable.append(c)
+    if len(viable) == 1:
+        return viable[0]
+    if len(viable) > 1:
+        tied = [c for c in viable if c.get("draft_round") == d_round and c.get("draft_pick") == d_pick]
+        if len(tied) == 1:
+            return tied[0]
+        if len(tied) > 1 and d_team is not None:
+            tied2 = [c for c in tied if c.get("draft_team_id") == d_team]
+            if len(tied2) == 1:
+                return tied2[0]
+    return None
+
+
 def load_retirements(cur, snapshot, season, teams, report, capture_id=None):
     """Madden's native retirements from the save (SEASON_CONTINUITY_PLAN phase 2b): every Player row whose
     `ContractStatus` is `Retired` gets a `player_retirements` row for the season he retired after and
     `players.retired_season` set, so `engines/season_ledger.py` can label the boundary RETIRED. Idempotent: one row
-    per (season, player); a later roster scan or signing clears `players.retired_season` (D8). Returns the count."""
-    rows = [p for p in snapshot.get("players") or [] if p.get("status") == "Retired"]
+    per (season, player); a later roster scan or signing clears `players.retired_season` (D8).
+
+    Identity-checked against `same_player_identity`: when a `Retired` player's `pgid` was recycled onto another
+    player, we never stamp `retired_season` onto that other player and instead match the retiree's unlinked DB row
+    by identity (or insert one with `madden_pgid = NULL` when no unlinked row exists). Returns the count."""
+    all_players = snapshot.get("players") or []
+    rows = [p for p in all_players if p.get("status") == "Retired"]
     if not rows:
         report["retirements"] = 0
         return 0
-    cur.execute("SELECT madden_pgid, id FROM players WHERE madden_pgid IS NOT NULL")
-    by_pgid = dict(cur.fetchall())
+    cur.execute("SAVEPOINT _load_ret_cols")
+    try:
+        cur.execute(
+            "SELECT id, player_name, full_name, madden_pgid, retired_season, "
+            "draft_round, draft_pick, draft_team_id FROM players"
+        )
+        db_rows = cur.fetchall()
+        cur.execute("RELEASE SAVEPOINT _load_ret_cols")
+        has_draft_cols = True
+    except Exception:
+        cur.execute("ROLLBACK TO SAVEPOINT _load_ret_cols")
+        cur.execute("RELEASE SAVEPOINT _load_ret_cols")
+        cur.execute("SELECT id, player_name, full_name, madden_pgid, retired_season FROM players")
+        db_rows = cur.fetchall()
+        has_draft_cols = False
+    by_pgid = {}
+    unlinked_by_name = defaultdict(list)
+    already_retired = set()
+    for row in db_rows:
+        pid, pname, full_name, m_pgid, ret_season = row[:5]
+        d_round, d_pick, d_team = row[5:8] if has_draft_cols else (None, None, None)
+        info = {
+            "id": pid, "player_name": pname, "full_name": full_name, "madden_pgid": m_pgid,
+            "retired_season": ret_season, "draft_round": d_round, "draft_pick": d_pick, "draft_team_id": d_team,
+        }
+        if m_pgid is not None:
+            by_pgid[m_pgid] = info
+        else:
+            key = normalize_player_name(full_name or pname or "")
+            if key:
+                unlinked_by_name[key].append(info)
+        if ret_season is not None:
+            already_retired.add(pid)
+    live_pgids = {
+        p.get("pgid") for p in all_players
+        if p.get("pgid") is not None and p.get("status") not in ("Retired", "Deleted")
+    }
     retired_after = retirement_season(snapshot, season)
     # A player Madden keeps `Retired` past the purge (Kelce, Rodgers in the G4 run) is still on the list every load;
     # without this he got a fresh row for each new season and the ledger labelled him RETIRED year after year. A
     # restored player has `players.retired_season` cleared (D8), so a genuine second retirement still counts.
-    cur.execute("SELECT id FROM players WHERE retired_season IS NOT NULL")
-    already_retired = {r[0] for r in cur.fetchall()}
     count = 0
     for p in rows:
-        pid = by_pgid.get(p["pgid"])
+        pgid = p.get("pgid")
         full = f"{p['first_name']} {p['last_name']}".strip()
+        short = db_player_name(p["first_name"], p["last_name"])
+        db_info = by_pgid.get(pgid) if pgid is not None else None
+        pid = None
+        if db_info is not None and same_player_identity(db_info, p, teams):
+            pid = db_info["id"]
+        else:
+            norm = normalize_player_name(full)
+            cands = list(unlinked_by_name.get(norm, ()))
+            if not cands:
+                short_norm = normalize_player_name(short)
+                if short_norm:
+                    cands = list(unlinked_by_name.get(short_norm, ()))
+            matched = _match_unlinked_retiree(cands, p, teams) if cands else None
+            if matched is not None:
+                pid = matched["id"]
         if pid is None:
-            cur.execute("INSERT INTO players (player_name, full_name, height, weight, player_number, origin, "
-                        "madden_pgid) VALUES (%s, %s, %s, %s, %s, 'SAVE', %s) RETURNING id",
-                        (db_player_name(p["first_name"], p["last_name"]), full, height_text(p["height_in"]),
-                         p["weight_lbs"], p["jersey"], p["pgid"]))
+            assign_pgid = pgid if (pgid is not None and pgid not in by_pgid and pgid not in live_pgids) else None
+            cur.execute(
+                "INSERT INTO players (player_name, full_name, height, weight, player_number, origin, madden_pgid) "
+                "VALUES (%s, %s, %s, %s, %s, 'SAVE', %s) RETURNING id",
+                (short, full, height_text(p["height_in"]), p["weight_lbs"], p["jersey"], assign_pgid),
+            )
             pid = cur.fetchone()[0]
-            by_pgid[p["pgid"]] = pid
+            new_info = {
+                "id": pid, "player_name": short, "full_name": full, "madden_pgid": assign_pgid,
+                "retired_season": None, "draft_round": None, "draft_pick": None, "draft_team_id": None,
+            }
+            if assign_pgid is not None:
+                by_pgid[assign_pgid] = new_info
+            else:
+                norm = normalize_player_name(full)
+                if norm:
+                    unlinked_by_name[norm].append(new_info)
         if pid in already_retired:
             continue
         cur.execute("INSERT INTO player_retirements (season, player_id, player_name, position, team_id, capture_id) "
                     "VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT DO NOTHING",
-                    (retired_after, pid, db_player_name(p["first_name"], p["last_name"]), position(p["position"]),
+                    (retired_after, pid, short, position(p["position"]),
                      teams.get(p.get("team_index")), capture_id))
         cur.execute("UPDATE players SET retired_season = %s "
                     "WHERE id = %s AND (retired_season IS NULL OR retired_season = %s)",
                     (retired_after, pid, retired_after))
+        already_retired.add(pid)
         count += 1
     report["retirements"] = count
     return count
@@ -792,6 +911,8 @@ def load_player_attributes(cur, snapshot, season, players, report, capture_folde
     folder = capture_folder or f"save_{season}"
     candidates = {}
     for p in snapshot["players"]:
+        if p.get("status") not in LOADED_STATUSES:
+            continue
         who = players.get(p["pgid"])
         ratings = p.get("ratings")
         if who is None or not ratings:
@@ -900,6 +1021,8 @@ def load_game_lines(cur, snapshot, games, players, report):
     lines = {}            # (game id, player id) -> [madden rows]
     meta = {}
     for p in snapshot["players"]:
+        if p.get("status") not in LOADED_STATUSES:
+            continue
         who = players.get(p["pgid"])
         if who is None:
             continue
@@ -994,6 +1117,8 @@ def load_season_lines(cur, snapshot, season, players, report):
     ss_candidates = []
     pending = []
     for p in snapshot["players"]:
+        if p.get("status") not in LOADED_STATUSES:
+            continue
         who = players.get(p["pgid"])
         if who is None:
             continue
@@ -1106,6 +1231,8 @@ def load_career_counters(cur, snapshot, season, players, capture_id, report):
     read_at = snapshot.get("meta", {}).get("read_at")
     n = 0
     for p in snapshot["players"]:
+        if p.get("status") not in LOADED_STATUSES:
+            continue
         who = players.get(p["pgid"])
         if who is None:
             continue
@@ -1127,6 +1254,8 @@ def load_career_counters(cur, snapshot, season, players, capture_id, report):
 def load_contracts(cur, snapshot, season, players, report, capture_id=None):
     rows, differs = [], 0
     for p in snapshot["players"]:
+        if p.get("status") not in LOADED_STATUSES:
+            continue
         who = players.get(p["pgid"])
         if who is None or who[1] is None or not p.get("contract") or not p["contract"].get("length"):
             continue
@@ -1140,7 +1269,8 @@ def load_contracts(cur, snapshot, season, players, report, capture_id=None):
     report["contracts_cap_hit_differs"] = differs
     team_ids_ = {who[1] for who, _ in rows}
     fa_pids = [who[0] for p in snapshot["players"]
-               if (who := players.get(p["pgid"])) is not None and who[1] is None]
+               if p.get("status") in LOADED_STATUSES
+               and (who := players.get(p["pgid"])) is not None and who[1] is None]
     if fa_pids:
         # Keep a released player's deal RELEASED (rather than letting supersede_active turn it SUPERSEDED) so
         # in-season waivers can price claims and exclude the releasing team across write -> re-ingest -> next week.
@@ -1164,6 +1294,8 @@ def load_injuries(cur, snapshot, season, week, players, report):
     cur.execute("DELETE FROM injuries WHERE season = %s AND week = %s", (season, week))
     n = 0
     for p in snapshot["players"]:
+        if p.get("status") not in LOADED_STATUSES:
+            continue
         who = players.get(p["pgid"])
         inj = p.get("injury") or {}
         if who is None or who[1] is None or (inj.get("status") == "Uninjured" and not inj.get("injured_reserve")):

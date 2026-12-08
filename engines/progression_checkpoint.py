@@ -17,6 +17,7 @@ from engines import progression_save as psave
 from engines import form_engine as form
 from engines import ovr_weights as ow
 from engines import personality_development as pdev
+from pipeline.snapshot_players import players_by_pgid
 
 RULES_VERSION = "progression-2026-10-31-v1"
 
@@ -360,7 +361,7 @@ def prepare_pass(cur, snapshot, season, week, *, source_fingerprint,
         raise state.ProgressionStateError(stale_state_message(stale, season, week))
     events = []
     with state._savepoint(cur):
-        players = {p["pgid"]: p for p in snapshot.get("players", []) if p.get("pgid") is not None}
+        players = players_by_pgid(snapshot, on_ambiguous="skip")
         for pid, inputs in sorted(player_inputs.items()):
             inputs = dict(inputs)
             inputs.setdefault("actual_dev_before", players.get(inputs.get("pgid"), {}).get("dev_trait"))
@@ -376,7 +377,7 @@ def prepare_pass(cur, snapshot, season, week, *, source_fingerprint,
 
 def verify_document(document, observed):
     """Read-back verification of exactly the progression-owned edit fields."""
-    players = {p["pgid"]: p for p in observed.get("players", []) if p.get("pgid", 0) > 0}
+    players = players_by_pgid(observed, positive_only=True, on_ambiguous="skip")
     names = {"OverallRating": "overall", "PlayerType": "archetype", "ConfidenceRating": "confidence",
              "TraitDevelopment": "dev_trait"}
     for edit in document.get("players", []):
@@ -428,7 +429,7 @@ def acknowledge_pass(cur, prepared, observed, *, output_fingerprint, writer_veri
         raise state.ProgressionStateError("verified writer receipt and unchanged edits required")
     verify_document(prepared["document"], observed)
     with state._savepoint(cur):
-        observed_players = {p["pgid"]: p for p in observed.get("players", [])}
+        observed_players = players_by_pgid(observed, on_ambiguous="skip")
         for identity in prepared["event_ids"]:
             event = state._load_event(cur, identity)
             if event is None:
@@ -518,7 +519,7 @@ def bootstrap_pass(cur, snapshot, season, *, source_fingerprint, form_neutral=Fa
                    pgid_by_player=None):
     """Explicit setup from a known-neutral save. Raw ingests never call this."""
     ids = pgid_by_player if pgid_by_player is not None else psave.fetch_pgid_map(cur)
-    players = {p["pgid"]: p for p in snapshot.get("players", []) if p.get("pgid", 0) > 0}
+    players = players_by_pgid(snapshot, positive_only=True, on_ambiguous="skip")
     out = []
     with state._savepoint(cur):
         for pid, pgid in sorted(ids.items()):
@@ -538,7 +539,7 @@ def bootstrap_newcomers(cur, snapshot, season, *, source_fingerprint, pgid_by_pl
     apply and his form starts neutral. `bootstrap_untracked` is the eligibility rule callers should use;
     this is the low-level id-driven form.
     """
-    players = {p["pgid"]: p for p in snapshot.get("players", []) if p.get("pgid", 0) > 0}
+    players = players_by_pgid(snapshot, positive_only=True, on_ambiguous="skip")
     out = []
     with state._savepoint(cur):
         for pid, pgid in sorted((pgid_by_player or {}).items()):
@@ -563,7 +564,7 @@ def bootstrap_untracked(cur, snapshot, season, *, source_fingerprint):
     whole league. A player with event history but no state is deliberately left alone — `prepare_pass` keeps
     refusing him. Returns (seeded rows, pgids the snapshot has no ratings for).
     """
-    players = {p["pgid"]: p for p in snapshot.get("players", []) if p.get("pgid", 0) > 0}
+    players = players_by_pgid(snapshot, positive_only=True, on_ambiguous="skip")
     if not players:
         return [], []
     cur.execute("""SELECT p.id, p.madden_pgid FROM players p
@@ -607,7 +608,7 @@ def prepare_offseason_pass(cur, snapshot, season, *, source_fingerprint, config=
         traits=psave.snapshot_traits(snapshot, ids), baseline_ratings=bases, band_overrides=bands,
         log=lambda message: None)
     rows = [row for row in result["results"] if row["player_id"] in bases]
-    observed_players = {p["pgid"]: p for p in snapshot.get("players", [])}
+    observed_players = players_by_pgid(snapshot, on_ambiguous="skip")
     for row in rows:
         row["actual_dev_before"] = observed_players.get(ids.get(row["player_id"]), {}).get("dev_trait")
         # Preserve lasting physical injury-band changes while keeping the reviewed

@@ -2862,3 +2862,67 @@ def test_record_written_updates_redraft_db_draft_facts():
         ("UPDATE players SET draft_round = %s, draft_pick = %s, draft_team_id = %s WHERE id = %s", (2, 5, 20, 502)),
         ("UPDATE players SET draft_round = NULL, draft_pick = NULL, draft_team_id = NULL WHERE id = %s", (503,)),
     ]
+
+
+def test_recycled_pgid_plan_verify_and_retirement_guards_both_orders():
+    """F2 + F2b + F4: live row wins in Plan/verify_read_back regardless of row order; keep/window/restore/active
+    guards plan NO save edit for a superseded Retired player (record + warn only); compose attaches expect."""
+    felix = player(2548, 32, status="Draft", pos="HB", age=22, ovr=66)
+    felix.update(row=2050, first_name="Julian", last_name="Felix", draft_round=3, draft_pick=6)
+    phillips = player(2548, 32, status="Retired", pos="DT", age=30, ovr=80)
+    phillips.update(row=2119, first_name="Jordan", last_name="Phillips", draft_round=2, draft_pick=20)
+    ident = {3237: {"id": 3237, "full_name": "Jordan Phillips", "player_name": "J. Phillips",
+                    "draft_round": 2, "draft_pick": 20}}
+
+    for rows in ([felix, phillips], [phillips, felix]):
+        snap = snapshot("OffSeason", "OffSeason", 0, 1, players=rows)
+        plan_obj = lo.Plan(snap, lo.OFFSEASON_START, SEASON, 24, None, "seed",
+                           {0: CHI, 1: AZ}, {3237: 2548}, db_identities=ident)
+        assert plan_obj.players[2548]["first_name"] == "Julian"
+        assert plan_obj.view[2548] == ("Draft", 32)
+        assert 2548 in plan_obj.mismatched_pgids
+        assert lo.verify_read_back(
+            {"players": [{"pgid": 2548, "set": {"ContractStatus": "Draft", "ConfidenceRating": 50}}]},
+            snap,
+        ) == []
+
+        rec = lo.step_retirements(plan_obj, "seed")
+        assert rec["decided"]["2548"]["keep"] is False
+        assert rec["decided"]["2548"]["player_id"] == 3237
+        assert plan_obj.edits.get(2548) is None
+        assert any("recycled pgid 2548" in w for w in plan_obj.warnings)
+        assert {"player_id": 3237, "mu_keep": False, "reason": rec["decided"]["2548"]["reason"]} in plan_obj.db["retirements"]
+
+        # ActiveRetirementGuards blocks superseded Retired row
+        guards = lo.ActiveRetirementGuards.from_snapshot(snap)
+        assert guards.check(2548, phillips) == "recycled_pgid"
+
+        # step_retirement_window plans no restore edit for recycled pgid
+        wrec = lo.step_retirement_window(
+            plan_obj, FakeDeps(snap), None, "fp",
+            {"decided": {}, "prior_image": {"2548": ["Signed", 0]}, "prior_stop": "OFFSEASON_START", "window_restores": {}},
+            None,
+        )
+        assert wrec["restored"] == []
+        assert plan_obj.edits.get(2548) is None
+        assert plan_obj.counts["window_recycled_pgid"] >= 1
+
+        # step_restore_retirees skips recycled/mismatched pgid with no save edit
+        plan_obj.pgid_by_pid[3237] = 2548
+        lo.step_restore_retirees(plan_obj, {3237}, {3237: ({"length": 2, "salary_by_year": [100, 100], "bonus_by_year": [0, 0]}, SEASON, CHI)})
+        assert not plan_obj.signs
+
+    # F4: plan_stage fills expected identity from db_identities into edits
+    felix_signed = player(2548, 0, status="Signed", pos="HB", age=22, ovr=72)
+    felix_signed.update(first_name="Julian", last_name="Felix")
+    snap_fa = snapshot("InSeason", "RegularSeason", 1, players=[felix_signed, phillips])
+
+    class _IdentDeps(FakeDeps):
+        def db_player_identities(self, cur):
+            return {pid(2548): {"full_name": "Julian Felix", "player_name": "J. Felix"}}
+
+    deps_id = _IdentDeps(snap_fa, prep_doc={"players": [{"pgid": 2548, "set": {"ExperiencePoints": 0}}], "records": []})
+    planned = plan("REGULAR_WEEK", snap_fa, deps_id)
+    pe = next(e for e in planned["edits"]["players"] if e["pgid"] == 2548)
+    assert pe["expect"] == {"name": "Julian Felix", "status": "Signed", "age": 22}
+    assert planned["edits"]["expect"]["2548"] == {"name": "Julian Felix", "status": "Signed", "age": 22}

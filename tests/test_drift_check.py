@@ -209,6 +209,15 @@ class FetchTest(unittest.TestCase):
         self.assertEqual([(e["field"], e["expected"], e["found"]) for e in report["ratings"]], [("Awareness", 80, 75)])
         self.assertEqual(report["salary_cap"], [{"season": SEASON, "field": "team_salary_cap", "expected": 301_200_000, "found": 250_000_000}])
 
+    def test_recycled_pgid_ignores_superseded_retired_row(self):
+        """F2: a Retired row sharing a live player's pgid does not cause false roster/contract/rating drift."""
+        snap = snapshot()
+        ret_dup = dict(snap["players"][0], status="Retired", team_index=32,
+                       ratings={"Speed": 40, "Awareness": 40}, contract=None)
+        for players in (snap["players"] + [ret_dup], [ret_dup] + snap["players"]):
+            s = dict(snap, players=players)
+            self.assertEqual(dc.compare(s, state(), SEASON), {k: [] for k in dc.KINDS})
+
 
 if __name__ == "__main__":
     unittest.main()

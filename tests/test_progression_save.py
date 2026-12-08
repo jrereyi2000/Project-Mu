@@ -266,6 +266,27 @@ class PassEditsTest(unittest.TestCase):
         self.assertEqual(len(doc["records"]), 4)
         self.assertTrue(any("breakout_scenarios_field" in w for w in warnings))
 
+    def test_recycled_pgid_prefers_live_row_both_orders(self):
+        base_ratings = {k: 75 for k in ("Speed", "Awareness", "Catching", "RouteRunningShort",
+                                        "RouteRunningMedium", "RouteRunningDeep", "Acceleration",
+                                        "Agility", "Jumping", "Release", "CatchInTraffic", "SpectacularCatch",
+                                        "ChangeOfDirection", "BallCarrierVision", "StiffArm", "SpinMove", "JukeMove")}
+        live = {"pgid": 2548, "status": "Signed", "position": "WR", "archetype": "WR_DeepThreat",
+                "archetype_grades": [75, 72, 70], "ratings": dict(base_ratings),
+                "confidence": 60, "dev_trait": "Normal", "traits": {"PT_HAPPYFEET": True}}
+        retired = {"pgid": 2548, "status": "Retired", "position": "DT", "archetype": "DT_RunStopper",
+                   "archetype_grades": [71], "ratings": {"Speed": 60, "Awareness": 70},
+                   "confidence": 50, "dev_trait": "Normal", "traits": {}}
+        rows = [{"player_id": 1, "ratings_diff": {"Speed": 2}, "dev_before": "Normal", "dev_after": "Normal",
+                 "behaviour_changes": None}]
+        for players in ([live, retired], [retired, live]):
+            snap = {"players": players, "league_settings": {"sliders": {}}}
+            edits = ps.rating_edits(rows, snap, {1: 2548}, doc=DOC)
+            self.assertEqual(len(edits), 1)
+            self.assertEqual(edits[0]["set"]["SpeedRating"], 77)
+            self.assertEqual(ps.snapshot_traits(snap, {1: 2548}), {1: {"PT_HAPPYFEET": True}})
+            self.assertEqual(ps.morale_edits(snap, 50), [{"pgid": 2548, "set": {"ConfidenceRating": 50}}])
+
 
 def _sample_ready():
     return (os.path.exists(SAMPLE_SAVE) and shutil.which("node")

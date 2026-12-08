@@ -50,6 +50,7 @@ import datetime
 import logging
 
 from engines.nfl_history import link as link_engine
+from pipeline.snapshot_players import players_by_pgid
 
 try:        # a snapshot's college is a reference into Madden's static college tables, not a name
     from pipeline.colleges import college_name
@@ -91,7 +92,7 @@ class MirrorRosterPlan:
 # ---------- snapshot shapes ----------
 
 def _players(snapshot):
-    return {int(p["pgid"]): p for p in (snapshot or {}).get("players") or [] if p.get("pgid") is not None}
+    return {int(g): p for g, p in players_by_pgid(snapshot, on_ambiguous="skip").items()}
 
 
 def _codes(team_index):
