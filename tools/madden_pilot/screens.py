@@ -151,10 +151,19 @@ def _norm_line(text):
 
     Clean OCR splits ``0 HRS`` across two tokens, whereas ``catalog.json`` cannot match ``0 HRS``
     via ``Frame.has`` without hitting ``10 HRS`` / ``20 HRS``; folding only standalone
-    ``[0O] HRS`` (not ``10 HRS`` / ``IO HRS``) keeps live-vs-ended unambiguous.
+    ``[0O] HRS`` (not ``10 HRS`` / ``IO HRS`` or split ``1 0 HRS`` / ``I 0 HRS``) keeps
+    live-vs-ended unambiguous.
     """
     normalized = norm(text)
-    return re.sub(r"(?<![A-Z0-9])[0O]\s+HRS(?![A-Z0-9])", "0HRS", normalized)
+
+    def _replace(match):
+        prefix = normalized[:match.start()].rstrip()
+        prev_tok = prefix.rsplit(" ", 1)[-1] if prefix else ""
+        if prev_tok and re.fullmatch(r"[0-9OIL|]+", prev_tok):
+            return match.group(0)
+        return "0HRS"
+
+    return re.sub(r"(?<![A-Z0-9])[0O]\s+HRS(?![A-Z0-9])", _replace, normalized)
 
 
 class Frame:
@@ -661,13 +670,14 @@ def border_highlight(frame, labels, reach=0.06, bright=170, cover=0.85, aliases=
                         continue
                     if abs(up[2] - down[2]) > max(24.0, 0.15 * w):
                         continue
-                    # Require a closed rectangle around the row, except when two thin horizontal
-                    # runs hug a single row closely (no cross-control gap spanning neighbours).
+                    # Require a closed rectangle around the row, or two unclipped horizontal border
+                    # runs within max_gap (a fill clipped at `span` fails `not covers`, while rounded
+                    # corners or occluded right edges on buttons still match).
                     if (_enclosing_rectangle(px, [up[0], up[1]], [down[0], down[1]],
                                              (up[2] + down[2]) // 2,
                                              (up[3] + down[3]) // 2,
                                              bright, width)
-                            or (gap <= 2 * h and not covers(up[0] - 1, x0, x1)
+                            or (not covers(up[0] - 1, x0, x1)
                                 and not covers(down[1] + 1, x0, x1))):
                         outlined = True
                         break

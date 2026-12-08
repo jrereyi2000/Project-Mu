@@ -1664,7 +1664,7 @@
       }
     },
     "LIVE_EVENT_PAGE_ENDED": {
-      "note": "The LIVE EVENT tab **after** the event has ended — the page the clear lands on, and the page the game returns to when OK on `FREE AGENCY ENDED` is taken (2026-12-01, audit-c1 M-3297 NEW-HIGH-1). It is the same contract board as `LIVE_EVENT_FRENZY` (`SAL*RY` + `OVERVIEW` — Windows OCR reads `SALÄRY OVERVIEW` on `P5SH3/stop_04`, M-3651 — `DESIRED YEARS`, no `NEGOTIATE CONTRACT` rectangle on the post-event frames) and its header still reads the tab's headline, but its count reads `OHRS` — zero hours, the reading `_live_event_hours` folds to 0 — so the tab outlives the event. Measured landings: `p5loopd/week_01-48` step 0031 and `p5loopd/stop_03-5` step 0026 straight after OK on `FREE_AGENCY_ENDED`, and `p5loopd/quit2|quit3` step 0001 and `2026-12-01_064643_quit`/`071036_quit` step 0001 on a loaded save; 900 frames in 9 runs. **Its two exits are tab presses, and both are measured:** `C` (`tab_next`) reaches `HUB_GAMEDAY` (`week_01-48` 0031→0033, `stop_03-5` 0026→0028, quit2, quit3, `071036_quit`) and `Z` (`tab_prev`) reaches the OPTIONS page (`064643_quit` 0001→0003). Holding Escape on it opens nothing: `p5loopd` stop_01-3 spent 309 frames and `2026-12-01_063809_quit` 292 on four holds per look, on a build whose only exit it was. Space is never pressed here (no `confirm_ok`, `never_select`), because the board's rows are contract decisions Project Mu owns. The entry sits **ahead of** `LIVE_EVENT_FRENZY` in catalog order so the 0-hour reading wins the tab, while `LIVE_EVENT_FRENZY` keeps only its modal exit for the live page (`plan(LIVE_EVENT_FRENZY, ADVANCE_MENU)` stays the modal walk, M-3270 HIGH-1a).",
+      "note": "The LIVE EVENT tab **after** the event has ended — the page the clear lands on, and the page the game returns to when OK on `FREE AGENCY ENDED` is taken (2026-12-01, audit-c1 M-3297 NEW-HIGH-1). It is the same contract board as `LIVE_EVENT_FRENZY` (`SAL*RY` + `OVERVIEW` — Windows OCR reads `SALÄRY OVERVIEW` on `P5SH3/stop_04`, M-3651 — `DESIRED YEARS`, no `NEGOTIATE CONTRACT` rectangle on the post-event frames) and its header still reads the tab's headline, but its count reads `OHRS` — zero hours, the reading `_live_event_hours` folds to 0 — so the tab outlives the event. **Empty-pool `0HRS` reading (2026-12-08, M-4015/M-4027 MED-1):** when the frenzy pool is empty after `FREE_AGENCY_ENDED`, the board reads `NO PLAYERS AVAILABLE` + `FREE AGENT FRENZY` + `SEASON HEALTH` + `OHRS`/`0HRS` (without `SALARY OVERVIEW` / `DESIRED YEARS`), so `also` matches those 1,418 frames here instead of falling through `LIVE_EVENT_FRENZY`'s `none: [\"OHRS\", \"0HRS\"]` onto `HUB_WEEKLY`. Measured landings: `p5loopd/week_01-48` step 0031 and `p5loopd/stop_03-5` step 0026 straight after OK on `FREE_AGENCY_ENDED`, and `p5loopd/quit2|quit3` step 0001 and `2026-12-01_064643_quit`/`071036_quit` step 0001 on a loaded save; 900 frames in 9 runs. **Its two exits are tab presses, and both are measured:** `C` (`tab_next`) reaches `HUB_GAMEDAY` (`week_01-48` 0031→0033, `stop_03-5` 0026→0028, quit2, quit3, `071036_quit`) and `Z` (`tab_prev`) reaches the OPTIONS page (`064643_quit` 0001→0003). Holding Escape on it opens nothing: `p5loopd` stop_01-3 spent 309 frames and `2026-12-01_063809_quit` 292 on four holds per look, on a build whose only exit it was. Space is never pressed here (no `confirm_ok`, `never_select`), because the board's rows are contract decisions Project Mu owns. The entry sits **ahead of** `LIVE_EVENT_FRENZY` in catalog order so the 0-hour reading wins the tab, while `LIVE_EVENT_FRENZY` keeps only its modal exit for the live page (`plan(LIVE_EVENT_FRENZY, ADVANCE_MENU)` stays the modal walk, M-3270 HIGH-1a).",
       "all": [
         "SAL*RY*",
         "OVERVIEW",
@@ -1673,6 +1673,19 @@
       "any": [
         "OHRS",
         "0HRS"
+      ],
+      "also": [
+        {
+          "all": [
+            "NO PLAYERS AVAILABLE",
+            "FREE AGENT FRENZY",
+            "SEASON HEALTH"
+          ],
+          "any": [
+            "OHRS",
+            "0HRS"
+          ]
+        }
       ],
       "none": [],
       "highlight": null,

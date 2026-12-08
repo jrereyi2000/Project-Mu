@@ -6,7 +6,8 @@ length, and bounded intra-op threads. Output matches ``win_agent.py``'s ``(lines
 contract (``{"text", "box": [x, y, w, h], "line": index}`` in original image coordinates).
 
 The engine is lazy-loaded so importing this module has zero runtime cost and never requires
-``rapidocr`` until ``ocr_path`` / ``ocr_image`` / ``ocr_bgr`` is called.
+``rapidocr`` until ``ocr_path`` / ``ocr_image`` / ``ocr_bgr`` is called. Optional dependency:
+``rapidocr>=3.0.0`` (with ``onnxruntime``; not ``rapidocr-onnxruntime``).
 
     python3 -m tools.madden_pilot.cpu_ocr path/to/frame.png
 """
@@ -22,31 +23,42 @@ DEFAULT_MAX_WIDTH = 1280
 DEFAULT_LIMIT_SIDE_LEN = 960
 DEFAULT_THREADS = 8
 
-_ENGINE: Any = None
+_ENGINES: dict[tuple[int, int], Any] = {}
 
 
 def ocr_engine(threads: int = DEFAULT_THREADS, limit_side_len: int = DEFAULT_LIMIT_SIDE_LEN):
-    """Cached CPU-only RapidOCR PP-OCRv5 instance (0 GPU VRAM)."""
-    global _ENGINE
-    if _ENGINE is None:
-        os.environ.setdefault("CUDA_VISIBLE_DEVICES", "")
-        os.environ.setdefault("ORT_LOGGING_LEVEL", "3")
+    """Cached CPU-only RapidOCR PP-OCRv5 instance (0 GPU VRAM), keyed by ``(threads, limit_side_len)``."""
+    key = (int(threads), int(limit_side_len))
+    engine = _ENGINES.get(key)
+    if engine is None:
         from rapidocr import EngineType, LangRec, ModelType, OCRVersion, RapidOCR
 
-        _ENGINE = RapidOCR(params={
-            "Global.use_cls": False,
-            "EngineConfig.onnxruntime.intra_op_num_threads": int(threads),
-            "Det.engine_type": EngineType.ONNXRUNTIME,
-            "Det.ocr_version": OCRVersion.PPOCRV5,
-            "Det.model_type": ModelType.MOBILE,
-            "Det.limit_side_len": int(limit_side_len),
-            "Det.limit_type": "max",
-            "Rec.engine_type": EngineType.ONNXRUNTIME,
-            "Rec.ocr_version": OCRVersion.PPOCRV5,
-            "Rec.lang_type": LangRec.EN,
-            "Rec.model_type": ModelType.MOBILE,
-        })
-    return _ENGINE
+        prior_cuda = os.environ.get("CUDA_VISIBLE_DEVICES")
+        prior_ort = os.environ.get("ORT_LOGGING_LEVEL")
+        os.environ.setdefault("CUDA_VISIBLE_DEVICES", "")
+        os.environ.setdefault("ORT_LOGGING_LEVEL", "3")
+        try:
+            engine = RapidOCR(params={
+                "Global.use_cls": False,
+                "EngineConfig.onnxruntime.intra_op_num_threads": key[0],
+                "Det.engine_type": EngineType.ONNXRUNTIME,
+                "Det.ocr_version": OCRVersion.PPOCRV5,
+                "Det.model_type": ModelType.MOBILE,
+                "Det.limit_side_len": key[1],
+                "Det.limit_type": "max",
+                "Rec.engine_type": EngineType.ONNXRUNTIME,
+                "Rec.ocr_version": OCRVersion.PPOCRV5,
+                "Rec.lang_type": LangRec.EN,
+                "Rec.model_type": ModelType.MOBILE,
+            })
+        except BaseException:
+            if prior_cuda is None:
+                os.environ.pop("CUDA_VISIBLE_DEVICES", None)
+            if prior_ort is None:
+                os.environ.pop("ORT_LOGGING_LEVEL", None)
+            raise
+        _ENGINES[key] = engine
+    return engine
 
 
 def _poly_to_box(poly, sx: float = 1.0, sy: float = 1.0) -> list[int]:
@@ -85,8 +97,7 @@ def rapid_result_to_words(out: Any, sx: float = 1.0, sy: float = 1.0) -> tuple[l
             if line_words:
                 for item in line_words:
                     wtxt, poly = str(item[0]), item[2]
-                    for tok in wtxt.split():
-                        words.append({"text": tok, "box": _poly_to_box(poly, sx, sy), "line": li})
+                    words.extend(_split_line_words(wtxt, _poly_to_box(poly, sx, sy), li))
             else:
                 b = _poly_to_box(boxes[li], sx, sy) if li < len(boxes) else [0, 0, 1, 1]
                 words.extend(_split_line_words(str(line_txt), b, li))
