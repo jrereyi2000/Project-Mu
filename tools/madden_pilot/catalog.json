@@ -28,7 +28,7 @@
   "screens": {
     "ROSTER_LIST": {
       "unknown_back": true,
-      "note": "The team's full roster list — the page `HUB_ROSTER`'s own `ROSTER` row opens, and the only route to a HEALTHY player (`INJURY_LIST` is the injury report and can never list one: M-1892 FINDING A). **MEASURED LIVE 2026-11-17, `tier-t-verdict` step 0155 (the first look anyone took at this page; pinned as `tests/fixtures/pilot_playeredit/roster_list_0155`):** the Panthers' roster — the columns NAME, POS, AGE, OVR, DEV, MOR, SAVINGS, PENALTY, the selected player's own card preview on the right, and the footer `SELECT VIEW PLAYER CARD / SORT / BACK`. The anchors this entry was built on from the shared list widget hold exactly: `VIEW PLAYER CARD`, `PLAYER NAME` and `SORT` all read, and NONE of the injury table's own words (CONV, INJURY, LEN, IR, RET, CURRENT STATUS, DURATION) is on the frame. That is what keeps an injury frame out of here, and it is why this entry is listed BEFORE `INJURY_LIST`: a roster frame reads here, an injury frame falls through to its own entry unchanged (replayed over every saved look outside this wave's own live runs it claims none). Space acts on the selected row — `SELECT VIEW PLAYER CARD`, nothing else — so the confirm is the row the caller names, the same shape as `USER_TEAMS` and `INJURY_LIST`: `confirm_ok` is the wildcard but `confirm_needs_highlight` demands the border on that exact row and `confirm_needs` demands the footer word on the frame, so a frame that is not this list can never take a press. Nothing here edits, trades, releases or advances; Back returns to `HUB_ROSTER`.",
+      "note": "The team's full roster list — the page `HUB_ROSTER`'s own `ROSTER` row opens, and the only route to a HEALTHY player (`INJURY_LIST` is the injury report and can never list one: M-1892 FINDING A). **MEASURED LIVE 2026-11-17, `tier-t-verdict` step 0155 (the first look anyone took at this page; pinned as `tests/fixtures/pilot_playeredit/roster_list_0155`):** the Panthers' roster — the columns NAME, CONV, POS, AGE, OVR, DEV, MOR, SAVINGS, PENALTY, the selected player's own card preview on the right, and the footer `SELECT VIEW PLAYER CARD / SORT / BACK`. The anchors this entry was built on from the shared list widget hold exactly: `VIEW PLAYER CARD`, `PLAYER NAME` and `SORT` all read, and NONE of the injury table's own words (INJURY, LEN, IR, RET, CURRENT STATUS, DURATION) is on the frame (`CONV` appears on the full roster table too — Windows OCR misread it as `COW`, whereas CPU OCR reads `CONV`, so `CONV` is not excluded here; M-4091). That is what keeps an injury frame out of here, and it is why this entry is listed BEFORE `INJURY_LIST`: a roster frame reads here, an injury frame falls through to its own entry unchanged (replayed over every saved look outside this wave's own live runs it claims none). Space acts on the selected row — `SELECT VIEW PLAYER CARD`, nothing else — so the confirm is the row the caller names, the same shape as `USER_TEAMS` and `INJURY_LIST`: `confirm_ok` is the wildcard but `confirm_needs_highlight` demands the border on that exact row and `confirm_needs` demands the footer word on the frame, so a frame that is not this list can never take a press. Nothing here edits, trades, releases or advances; Back returns to `HUB_ROSTER`.",
       "all": [
         "VIEW PLAYER CARD"
       ],
@@ -37,7 +37,6 @@
         "SORT"
       ],
       "none": [
-        "CONV",
         "INJURY",
         "LEN",
         "IR",
@@ -299,6 +298,11 @@
       "default": "RESUME",
       "nav": "vertical",
       "highlight": "ocr_order",
+      "aliases": {
+        "SUPER": [
+          "SUPER SIM"
+        ]
+      },
       "confirm_ok": [
         "RESUME",
         "SUPER",
@@ -1105,9 +1109,9 @@
       }
     },
     "PLAYER_EDIT": {
-      "note": "Madden's EDIT PLAYER screen on its PLAYER INFO tab (MEASURED 2026-11-17, builder-39, `_nav/0024.png`): a full 3D character render over a form — FIRST NAME, LAST NAME, POSITION, JERSEY #, HANDEDNESS, COLLEGE, AGE — with the tab row PLAYER INFO / PERSONA / RATINGS / CONTRACT / APPAREL / APPEARANCE and a SELECT / ROTATE / BACK footer. Every field here writes into the save, so nothing on this screen is confirmable: Space is refused by `never_select` (no policy can lift it) and `confirm_ok` is empty. The form is reached from PLAYER_CARD's own EDIT PLAYER rail row; Backspace raises PLAYER_EDIT_EXIT, whose default is SAVE CHANGES, so a route leaves through `Pilot.discard_changes`. Anchored on HANDEDNESS, a form row no other screen shows (the `FILL OUT YOUR INFO` heading is styled and does not OCR).",
+      "note": "Madden's EDIT PLAYER screen on its PLAYER INFO tab (MEASURED 2026-11-17, builder-39, `_nav/0024.png`): a full 3D character render over a form — FIRST NAME, LAST NAME, POSITION, JERSEY #, HANDEDNESS, COLLEGE, AGE — with the tab row PLAYER INFO / PERSONA / RATINGS / CONTRACT / APPAREL / APPEARANCE and a SELECT / ROTATE / BACK footer. Every field here writes into the save, so nothing on this screen is confirmable: Space is refused by `never_select` (no policy can lift it) and `confirm_ok` is empty. The form is reached from PLAYER_CARD's own EDIT PLAYER rail row; Backspace raises PLAYER_EDIT_EXIT, whose default is SAVE CHANGES, so a route leaves through `Pilot.discard_changes`. Anchored on `HANDEDNES*` (covers both Windows OCR's `HANDEDNESS` and CPU OCR's narrow-font `HaNDEDNeSsS`; M-4091), a form row no other screen shows (the `FILL OUT YOUR INFO` heading is styled and does not OCR).",
       "all": [
-        "HANDEDNESS"
+        "HANDEDNES*"
       ],
       "any": [
         "FIRST NAME",

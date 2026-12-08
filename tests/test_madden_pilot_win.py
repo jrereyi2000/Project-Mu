@@ -1574,3 +1574,24 @@ def test_a_stale_seat2_bridge_is_logged_once_and_never_restarted(win, monkeypatc
     finally:
         _stop(bsrv)
 
+
+def test_convert_args_forwards_mu_pilot_ocr_only_when_set(win, monkeypatch, tmp_path):
+    out = tmp_path / "shot.png"
+    monkeypatch.delenv("MU_PILOT_OCR", raising=False)
+    base = win.convert_args(["look", "--title", "Madden", "--out", str(out), "--ocr"])
+    assert "--ocr-backend" not in base
+
+    monkeypatch.setenv("MU_PILOT_OCR", "winrt")
+    forwarded = win.convert_args(["look", "--title", "Madden", "--out", str(out), "--ocr"])
+    assert forwarded[-2:] == ["--ocr-backend", "winrt"]
+
+    explicit = win.convert_args(["look", "--title", "Madden", "--out", str(out), "--ocr",
+                                 "--ocr-backend", "cpu"])
+    assert explicit.count("--ocr-backend") == 1 and explicit[-1] == "cpu"
+
+    click_args = win.convert_args(["click", "--screen", "--phrase", "Continue", "--anchor", "Unable"])
+    assert click_args[-2:] == ["--ocr-backend", "winrt"]
+
+    key_args = win.convert_args(["key", "--name", "space"])
+    assert "--ocr-backend" not in key_args
+

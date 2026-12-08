@@ -266,3 +266,171 @@ def test_cpu_ocr_bgr_and_image_rescale_back_to_original_coords(monkeypatch):
     lines2, words2 = cpu_ocr.ocr_image(pil_img, max_width=960)
     assert seen_shapes == [(540, 960, 3), (540, 960, 3)]
     assert lines2 == lines and words2 == words
+
+
+def test_win_agent_defaults_to_cpu_ocr_end_to_end(monkeypatch, tmp_path):
+    """win_agent defaults to cpu_ocr with no winrt stubbed and returns identical lines/words."""
+    import importlib.util
+    import types
+
+    for name in ("win32api", "win32con", "win32gui", "win32process"):
+        monkeypatch.setitem(sys.modules, name, types.ModuleType(name))
+
+    img = Image.new("RGB", (640, 200), (20, 20, 20))
+    d = ImageDraw.Draw(img)
+    d.text((40, 60), "READY TO ADVANCE", (245, 245, 245))
+
+    class Session:
+        def grab(self, region):
+            return SimpleNamespace(size=img.size, bgra=img.tobytes("raw", "BGRX"))
+        def __enter__(self):
+            return self
+        def __exit__(self, *exc):
+            return False
+
+    mss_mod = types.ModuleType("mss")
+    mss_mod.mss = Session
+    monkeypatch.setitem(sys.modules, "mss", mss_mod)
+    monkeypatch.delenv("MU_PILOT_OCR", raising=False)
+
+    agent_path = ROOT / "tools" / "madden_pilot" / "win_agent.py"
+    spec = importlib.util.spec_from_file_location("madden_pilot_win_agent_cpu_e2e", agent_path)
+    agent = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(agent)
+
+    monkeypatch.setattr(agent, "find_window", lambda title_re: {
+        "hwnd": 7, "title": "Madden NFL 27", "pid": 1, "exe": "Madden27.exe",
+        "rect": [0, 0, 640, 200], "foreground": True, "minimized": False,
+        "elevated": False, "style": "0x14000000", "exstyle": "0x0",
+    })
+    monkeypatch.setattr(agent, "focus_window", lambda hwnd: True)
+    monkeypatch.setattr(agent, "in_abort_corner", lambda: False)
+
+    out = tmp_path / "look.png"
+    saved = agent.run_command(["look", "--title", "Madden", "--out", str(out), "--ocr"])
+    memory = agent.run_command(["look", "--title", "Madden", "--out", str(out), "--no-save", "--ocr"])
+    assert saved["ok"] is True and memory["ok"] is True
+    assert saved["ocr_backend"] == memory["ocr_backend"] == "cpu"
+    assert saved["lines"] == memory["lines"]
+    assert any("READY TO ADVANCE" in line for line in saved["lines"])
+    assert saved["words"] == memory["words"] and len(saved["words"]) >= 3
+
+
+def test_navigate_write_step_records_ocr_backend(tmp_path):
+    from tools.madden_pilot.navigate import Pilot
+
+    class FakeDriver:
+        def call(self, cmd):
+            out = None
+            for i, arg in enumerate(cmd):
+                if arg == "--out" and i + 1 < len(cmd):
+                    out = Path(cmd[i + 1])
+            Image.new("RGB", (640, 360), (15, 20, 30)).save(out)
+            return {
+                "ok": True,
+                "png": str(out),
+                "size": [640, 360],
+                "lines": ["READY TO ADVANCE", "JUMP AHEAD", "SIM TO MIDSEASON"],
+                "words": [
+                    {"text": "READY", "box": [20, 40, 60, 20], "line": 1},
+                    {"text": "TO", "box": [85, 40, 25, 20], "line": 1},
+                    {"text": "ADVANCE", "box": [115, 40, 80, 20], "line": 1},
+                ],
+                "digest": "abc",
+                "hash": "0" * 16,
+                "ocr_backend": "cpu",
+                "timing_ms": {"capture": 1.0, "ocr": 2.0, "save": 1.0},
+            }
+
+    pilot = Pilot(CAT, tmp_path / "run", driver=FakeDriver())
+    _frame, screen = pilot.look(fresh=True)
+    assert screen == "ADVANCE_MENU"
+    step_doc = json.loads((tmp_path / "run" / "steps" / "0001_ADVANCE_MENU.json").read_text())
+    assert step_doc["ocr_backend"] == "cpu"
+
+
+def test_cpu_ocr_rejoins_split_word_results_fragments():
+    """Spaced display text like FRANCHISE split by RapidOCR into FR/A/N/C/HISE rejoins into one word."""
+    fake_out = SimpleNamespace(
+        txts=["FRANCHISE"],
+        boxes=[[[90, 320], [515, 320], [515, 376], [90, 376]]],
+        word_results=[[
+            ("FR", 0.99, [[90, 320], [177, 320], [177, 373], [90, 373]]),
+            ("A", 0.99, [[187, 320], [229, 320], [229, 373], [187, 373]]),
+            ("N", 0.99, [[240, 320], [282, 320], [282, 374], [240, 374]]),
+            ("C", 0.99, [[294, 321], [335, 321], [335, 374], [294, 374]]),
+            ("HISE", 0.99, [[348, 321], [503, 322], [503, 375], [348, 374]]),
+        ]],
+    )
+    lines, words = cpu_ocr.rapid_result_to_words(fake_out, sx=1.5, sy=1.5)
+    assert lines == ["FRANCHISE"]
+    assert len(words) == 1
+    assert words[0]["text"] == "FRANCHISE"
+    assert words[0]["box"][0] == 135 and words[0]["box"][2] == 619
+
+
+def test_roster_list_classifies_with_conv_column_present():
+    """Full roster frames carry a CONV column (read accurately by cpu_ocr); must still classify ROSTER_LIST."""
+    lines = ["ROSTER", "PLAYER NAME", "NAME", "CONV", "POS", "AGE", "OVR", "VIEW PLAYER CARD", "SORT"]
+    frame = Frame(None, None, lines)
+    assert classify(frame, CAT) == "ROSTER_LIST"
+
+    injury = Frame(None, None, ["ROSTER", "PLAYER NAME", "NAME", "CONV", "POS", "INJURY", "VIEW PLAYER CARD"])
+    assert classify(injury, CAT) == "INJURY_LIST"
+
+
+def test_player_edit_classifies_cpu_ocr_handedness_spelling():
+    """Narrow-font HaNDEDNeSsS from cpu_ocr must still classify PLAYER_EDIT."""
+    frame = Frame(None, None, ["PLAYER INFO", "FIRST NAME", "LAST NAME", "HaNDEDNeSsS", "COLLEGE"])
+    assert classify(frame, CAT) == "PLAYER_EDIT"
+
+
+def test_border_highlight_disambiguates_tab_and_panel_duplicates_and_checks_both_band_edges(tmp_path):
+    """Multi-occurrence labels (MANAGE ROSTER tab vs ROSTER row; right-card STATS vs menu STATS)
+    and light-fill bands whose outer edge is narrower than their text-adjacent edge still resolve."""
+    png = tmp_path / "menu.png"
+    img = Image.new("RGB", (1200, 800), (20, 25, 35))
+    d = ImageDraw.Draw(img)
+    # Selected top tab pill around MANAGE ROSTER (bright box at x=400..560, y=50..90)
+    d.rectangle([400, 50, 560, 90], outline=(240, 240, 240), width=3)
+    # Selected right-card STATS pill (x=950..1040, y=260..300)
+    d.rectangle([950, 260, 1040, 300], outline=(240, 240, 240), width=3)
+    # Selected left menu row ADJUST LINEUP with a fill whose top row is slightly narrower than the text
+    d.rectangle([45, 198, 220, 210], fill=(240, 240, 240))
+    d.rectangle([40, 200, 280, 220], fill=(240, 240, 240))
+    d.rectangle([40, 256, 280, 272], fill=(240, 240, 240))
+    img.save(png)
+
+    words = [
+        {"text": "MANAGE", "box": [408, 60, 70, 20], "line": 0},
+        {"text": "ROSTER", "box": [482, 60, 70, 20], "line": 0},
+        {"text": "ADJUST", "box": [50, 222, 90, 32], "line": 1},
+        {"text": "LINEUP", "box": [145, 222, 95, 32], "line": 1},
+        {"text": "STATS", "box": [960, 270, 70, 20], "line": 2},
+        {"text": "ROSTER", "box": [50, 300, 70, 32], "line": 3},
+        {"text": "CONTRACTS", "box": [50, 350, 110, 32], "line": 4},
+        {"text": "DEPTH", "box": [50, 380, 60, 20], "line": 5},
+        {"text": "CHART", "box": [115, 380, 60, 20], "line": 5},
+        {"text": "STATS", "box": [50, 420, 70, 32], "line": 6},
+    ]
+    frame = Frame(str(png), words, ["MANAGE ROSTER", "ADJUST LINEUP", "STATS", "ROSTER", "CONTRACTS", "DEPTH CHART", "STATS"])
+    assert border_highlight(frame, ["ADJUST LINEUP", "ROSTER", "CONTRACTS", "DEPTH CHART", "STATS"]) == "ADJUST LINEUP"
+
+
+def test_pause_menu_super_sim_alias_highlights_super(tmp_path):
+    """cpu_ocr reads SUPERSIM/SUPER SIM where Windows OCR truncated to SUPER; PAUSE_MENU alias maps it."""
+    png = tmp_path / "pause.png"
+    img = Image.new("RGB", (600, 400), (20, 25, 35))
+    d = ImageDraw.Draw(img)
+    d.rectangle([40, 140, 240, 180], fill=(240, 240, 240))
+    img.save(png)
+    words = [
+        {"text": "RESUME", "box": [50, 60, 80, 24], "line": 0},
+        {"text": "SUPERSIM", "box": [50, 148, 100, 24], "line": 1},
+        {"text": "QUIT", "box": [50, 220, 50, 24], "line": 2},
+        {"text": "GAME", "box": [105, 220, 55, 24], "line": 2},
+    ]
+    frame = Frame(str(png), words, ["RESUME", "SUPERSIM", "QUIT GAME"])
+    spec = CAT["screens"]["PAUSE_MENU"]
+    assert classify(frame, CAT) == "PAUSE_MENU"
+    assert border_highlight(frame, spec["options"], aliases=spec.get("aliases")) == "SUPER"

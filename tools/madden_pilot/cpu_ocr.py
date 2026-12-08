@@ -1,4 +1,4 @@
-"""CPU-only OCR engine prototype for the Madden pilot (0 GPU VRAM).
+"""CPU-only OCR engine for the Madden pilot (0 GPU VRAM).
 
 Uses RapidOCR (PP-OCRv5 mobile detection + English PP-OCRv5 mobile recognition) over
 ONNXRuntime CPUExecutionProvider with angle classification disabled, capped detection max side
@@ -19,8 +19,8 @@ import time
 from pathlib import Path
 from typing import Any
 
-DEFAULT_MAX_WIDTH = 1280
-DEFAULT_LIMIT_SIDE_LEN = 960
+DEFAULT_MAX_WIDTH = 1440
+DEFAULT_LIMIT_SIDE_LEN = 1440
 DEFAULT_THREADS = 8
 
 _ENGINES: dict[tuple[int, int], Any] = {}
@@ -82,6 +82,46 @@ def _split_line_words(text: str, box: list[int], line_idx: int) -> list[dict]:
     return out
 
 
+def _union_box(boxes: list[list[int]]) -> list[int]:
+    x0 = min(b[0] for b in boxes)
+    y0 = min(b[1] for b in boxes)
+    x1 = max(b[0] + b[2] for b in boxes)
+    y1 = max(b[1] + b[3] for b in boxes)
+    return [x0, y0, max(1, x1 - x0), max(1, y1 - y0)]
+
+
+def _align_word_results(line_txt: str, line_words: Any, li: int, sx: float, sy: float) -> list[dict] | None:
+    """Rejoin RapidOCR sub-word ``word_results`` fragments (e.g. ``FR A N C HISE``) into whole tokens."""
+    tokens = line_txt.split()
+    if not tokens or not line_words:
+        return None
+    items = [(str(item[0]), _poly_to_box(item[2], sx, sy)) for item in line_words]
+    if len(tokens) == 1 and len(items) > 1:
+        joined = "".join(t.replace(" ", "") for t, _ in items)
+        if joined == tokens[0]:
+            return [{"text": tokens[0], "box": _union_box([b for _, b in items]), "line": li}]
+    if len(items) > len(tokens):
+        out: list[dict] = []
+        idx = 0
+        for tok in tokens:
+            acc = ""
+            boxes: list[list[int]] = []
+            while idx < len(items) and len(acc) < len(tok):
+                part = items[idx][0].replace(" ", "")
+                if not part:
+                    idx += 1
+                    continue
+                acc += part
+                boxes.append(items[idx][1])
+                idx += 1
+            if acc != tok or not boxes:
+                return None
+            out.append({"text": tok, "box": _union_box(boxes), "line": li})
+        if idx == len(items):
+            return out
+    return None
+
+
 def rapid_result_to_words(out: Any, sx: float = 1.0, sy: float = 1.0) -> tuple[list[str], list[dict]]:
     """Convert a RapidOCR output object into ``win_agent``'s ``(lines, words)`` shape."""
     raw_txts = getattr(out, "txts", None)
@@ -95,9 +135,13 @@ def rapid_result_to_words(out: Any, sx: float = 1.0, sy: float = 1.0) -> tuple[l
     if wres is not None and len(wres) == len(txts):
         for li, (line_txt, line_words) in enumerate(zip(txts, wres)):
             if line_words:
-                for item in line_words:
-                    wtxt, poly = str(item[0]), item[2]
-                    words.extend(_split_line_words(wtxt, _poly_to_box(poly, sx, sy), li))
+                aligned = _align_word_results(str(line_txt), line_words, li, sx, sy)
+                if aligned is not None:
+                    words.extend(aligned)
+                else:
+                    for item in line_words:
+                        wtxt, poly = str(item[0]), item[2]
+                        words.extend(_split_line_words(wtxt, _poly_to_box(poly, sx, sy), li))
             else:
                 b = _poly_to_box(boxes[li], sx, sy) if li < len(boxes) else [0, 0, 1, 1]
                 words.extend(_split_line_words(str(line_txt), b, li))

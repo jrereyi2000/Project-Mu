@@ -224,14 +224,15 @@ class Frame:
             return any(compact in ln.replace(" ", "") for ln in self._norm_lines)
         return False
 
-    def find(self, phrase):
-        """The [x, y, w, h] box of `phrase` (a run of consecutive OCR words on one line, or one
-        word containing it). None when it isn't on screen or the words carry no boxes."""
+    def find_all(self, phrase):
+        """Return ``[(box, exact_line), ...]`` for every match of `phrase` in reading order."""
         p = norm(phrase)
         if not p:
-            return None
+            return []
+        matches: list[tuple[list[int], bool]] = []
         for g in self._groups:
             toks = [norm(w["text"]) for w in g]
+            whole = " ".join(t for t in toks if t)
             for i in range(len(toks)):
                 joined = ""
                 for j in range(i, len(toks)):
@@ -239,10 +240,18 @@ class Frame:
                     if (joined == p or (j == i and f" {p} " in f" {joined} ")
                             or (" " in p and joined.replace(" ", "") == p.replace(" ", ""))):
                         boxes = [w["box"] for w in g[i:j + 1] if w.get("box")]
-                        return _union(boxes) if boxes else None
+                        if boxes:
+                            matches.append((_union(boxes), whole == p))
+                        break
                     if len(joined) >= len(p):
                         break
-        return None
+        return matches
+
+    def find(self, phrase):
+        """The [x, y, w, h] box of `phrase` (a run of consecutive OCR words on one line, or one
+        word containing it). None when it isn't on screen or the words carry no boxes."""
+        hits = self.find_all(phrase)
+        return hits[0][0] if hits else None
 
     def lines_with_rows(self):
         """[(line text, centre y of its words or None)] in OCR order, for positional rules.
@@ -601,21 +610,42 @@ def border_highlight(frame, labels, reach=0.06, bright=170, cover=0.85, aliases=
         px = img.load()
         span = max(4, int(height * reach))
         aliases = aliases or {}
-        boxes: list[tuple[str, tuple[float, float, float, float]]] = []
+        raw_cands: list[tuple[str, list[tuple[tuple[float, float, float, float], bool]]]] = []
         missing: list[str] = []
         for label in labels:
-            box = frame.find(label)
-            if box is None:
+            hits = frame.find_all(label)
+            if not hits:
                 for reading in aliases.get(label) or []:
-                    box = frame.find(reading)
-                    if box is not None:
+                    hits = frame.find_all(reading)
+                    if hits:
                         break
-            if box:
-                x, y, w, h = (float(v) for v in box)
-                if w > 0 and h > 0:
-                    boxes.append((label, (x, y, w, h)))
+            valid = [
+                ((float(b[0]), float(b[1]), float(b[2]), float(b[3])), exact)
+                for b, exact in hits if b and float(b[2]) > 0 and float(b[3]) > 0
+            ]
+            if valid:
+                raw_cands.append((label, valid))
             else:
                 missing.append(label)
+        anchor_xs = sorted(cands[0][0][0] for _, cands in raw_cands if len(cands) == 1)
+        col_x: float | None = None
+        if len(anchor_xs) >= 3 and (anchor_xs[-1] - anchor_xs[0]) <= max(40.0, 0.08 * width):
+            col_x = anchor_xs[len(anchor_xs) // 2]
+        boxes: list[tuple[str, tuple[float, float, float, float]]] = []
+        for label, cands in raw_cands:
+            if len(cands) == 1:
+                boxes.append((label, cands[0][0]))
+            else:
+                exact_only = [b for b, exact in cands if exact]
+                pool = exact_only if exact_only else [b for b, _ in cands]
+                if len(pool) > 1 and col_x is not None:
+                    best_b = min(pool, key=lambda b: abs(b[0] - col_x))
+                    if abs(best_b[0] - col_x) <= max(40.0, 0.08 * width):
+                        boxes.append((label, best_b))
+                    else:
+                        boxes.append((label, pool[0]))
+                else:
+                    boxes.append((label, pool[0]))
         if fuzzy and missing:
             exact_boxes = list(boxes)
             for label in missing:
@@ -650,12 +680,11 @@ def border_highlight(frame, labels, reach=0.06, bright=170, cover=0.85, aliases=
                     bands.append([row])
             runs: list[tuple[int, int, int, int]] = []      # (top, bottom, run_left, run_right)
             for band in bands:
-                run = _row_run(px, band[0], center, width, bright) or \
-                    _row_run(px, band[-1], center, width, bright)
-                if run is None:
-                    continue
-                if run[0] <= x0 + 2 and run[1] >= x1 - 2:
-                    runs.append((band[0], band[-1], run[0], run[1]))
+                for edge in (band[0], band[-1]):
+                    run = _row_run(px, edge, center, width, bright)
+                    if run is not None and run[0] <= x0 + 2 and run[1] >= x1 - 2:
+                        runs.append((band[0], band[-1], run[0], run[1]))
+                        break
 
             filled = any(top <= y + 2 and bottom >= y + h - 2 for top, bottom, *_ in runs)
             outlined = False

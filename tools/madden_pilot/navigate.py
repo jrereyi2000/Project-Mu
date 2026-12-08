@@ -967,6 +967,7 @@ class Pilot:
             png_path = str(out_png) if out_png.exists() else (out.get("png") or str(out_png))
             frame = Frame(png_path, out.get("words", []), out.get("lines"), out.get("size"))
             frame.hash = out.get("hash")
+            frame.ocr_backend = out.get("ocr_backend")
             if not sim.ocr_looks_empty(frame):
                 break
             if attempt < OCR_RETRIES:
@@ -985,6 +986,9 @@ class Pilot:
                "t": round(started_at, 3), "timing_ms": timing, "transport": transport_name()}
         if repeat_of is not None:
             doc["repeat_of"] = repeat_of
+        ocr_backend = getattr(frame, "ocr_backend", None)
+        if ocr_backend:
+            doc["ocr_backend"] = ocr_backend
         (steps / f"{self.step:04d}_{screen}.json").write_text(json.dumps(doc, indent=1))
 
     # ------------------------------------------------------- unknown screens (plan §2.5)

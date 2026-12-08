@@ -43,4 +43,4 @@ pyobjc-framework-Vision>=10.0; sys_platform == 'darwin'
 rembg[cpu]>=2.0.0        # [cpu] brings the onnxruntime backend; Background removal for headshots/rookie_headshots.py
 streamlit>=1.35.0        # Internal debug dashboards (dashboards/)
 streamlink>=6.7.0        # Video stream ingestion (pipeline/ingest_stream.py)
-# rapidocr>=3.0.0        # Optional (not installed by default): CPU OCR prototype tools/madden_pilot/cpu_ocr.py (with onnxruntime; not rapidocr-onnxruntime)
+# rapidocr>=3.0.0        # Optional on WSL (default backend in tools/madden_pilot/win_agent.py, pinned for Windows in tools/madden_pilot/requirements-win.txt; with onnxruntime, not rapidocr-onnxruntime)

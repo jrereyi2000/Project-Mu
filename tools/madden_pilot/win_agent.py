@@ -6,8 +6,8 @@ one JSON line and exits 0 when ``"ok": true``, 1 otherwise:
 
     windows [--title RE]                                  list visible top-level windows
     focus   --title RE                                    bring a matching window to the front
-    look    --title RE --out PNG [--ocr] [--small PNG] [--hash] [--digest] [--no-save]
-                                                          capture the client area (+ Windows OCR)
+    look    --title RE --out PNG [--ocr] [--ocr-backend auto|cpu|winrt] [--small PNG] [--hash] [--digest] [--no-save]
+                                                          capture the client area (+ CPU OCR by default, MU_PILOT_OCR override, winrt fallback)
     key     --name NAME [--hold S] [--times N] [--gap S] [--title RE]   scan-code SendInput
     click   (--screen --phrase TEXT --anchor TEXT | --title RE --phrase TEXT |
              --x X --y Y --allow-point)                   one left click, by the words OCR reads on
@@ -72,6 +72,7 @@ import ctypes
 import errno
 import getpass
 import hashlib
+import importlib.util
 import io
 import json
 import os
@@ -141,6 +142,9 @@ KEY_DEADLINE_S = 40.0
 MAX_TIMES = 100
 MAX_HOLD_S = 10.0
 SMALL_WIDTH = 960
+OCR_BACKEND_ENV = "MU_PILOT_OCR"
+DEFAULT_OCR_BACKEND = "cpu"
+OCR_BACKENDS = ("auto", "cpu", "winrt")
 # 600 s, raised from 30 (JR, 2026-11-13): Madden's halftime show alone runs over three minutes, so a
 # segment worth inspecting does not fit in a 30 s burst. `win.call` derives its own timeout from
 # `--seconds` for the same reason, and `tools/madden_pilot/capture.py` chains bursts when a caller
@@ -687,6 +691,40 @@ def frame_digest(image, size: tuple[int, int] = DIGEST_SIZE) -> str:
 
 # One OcrEngine per process (plan S4): building one per look is a measured cost of the one-shot path.
 _OCR_ENGINE = None
+_CPU_OCR_MOD = None
+_LAST_OCR_BACKEND: str | None = None
+
+
+def _load_cpu_ocr():
+    """Load the sibling ``cpu_ocr.py`` by file path without importing the repo package."""
+    global _CPU_OCR_MOD
+    if _CPU_OCR_MOD is None:
+        cpu_path = Path(__file__).resolve().with_name("cpu_ocr.py")
+        spec = importlib.util.spec_from_file_location("mu_pilot_cpu_ocr", cpu_path)
+        if spec is None or spec.loader is None:
+            raise AgentError(f"could not load cpu_ocr module from {cpu_path}")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        _CPU_OCR_MOD = mod
+    return _CPU_OCR_MOD
+
+
+def ocr_backend_mode(override: str | None = None) -> str:
+    """Resolve OCR backend mode from CLI ``override`` or ``MU_PILOT_OCR``:
+
+    * ``'auto'`` (default when unset/empty): CPU RapidOCR first, clean fallback to ``winrt`` if
+      ``rapidocr``/``cv2``/``onnxruntime`` is not installed;
+    * ``'cpu'`` (also accepts ``'rapidocr'``): require CPU RapidOCR (no silent fallback);
+    * ``'winrt'`` (also accepts ``'windows'``): force Windows ``winrt`` OCR.
+    """
+    raw = (override if override is not None else os.environ.get(OCR_BACKEND_ENV) or "").strip().lower()
+    if not raw or raw == "auto":
+        return "auto"
+    if raw in ("cpu", "rapidocr"):
+        return "cpu"
+    if raw in ("winrt", "windows"):
+        return "winrt"
+    raise AgentError(f"unknown {OCR_BACKEND_ENV}={raw!r}; expected auto, cpu, or winrt")
 
 
 def ocr_engine():
@@ -750,14 +788,40 @@ async def _ocr_image(image) -> list[dict]:
     return await _lines_from_stream(stream)
 
 
-def ocr(path: str) -> tuple[list[str], list[dict]]:
-    """(line texts, words) where each word is {"text", "box": [x, y, w, h], "line": index}."""
+def _winrt_ocr(path: str) -> tuple[list[str], list[dict]]:
     return _words(asyncio.run(_ocr(path)))
 
 
-def ocr_image(image) -> tuple[list[str], list[dict]]:
-    """``ocr`` for an in-memory image; the words carry the same shape."""
+def _winrt_ocr_image(image) -> tuple[list[str], list[dict]]:
     return _words(asyncio.run(_ocr_image(image)))
+
+
+def _run_with_backend(cpu_call, winrt_call, arg, backend: str | None = None) -> tuple[list[str], list[dict]]:
+    global _LAST_OCR_BACKEND
+    mode = ocr_backend_mode(backend)
+    if mode == "winrt":
+        _LAST_OCR_BACKEND = "winrt"
+        return winrt_call(arg)
+    try:
+        mod = _load_cpu_ocr()
+        result = cpu_call(mod, arg)
+        _LAST_OCR_BACKEND = "cpu"
+        return result
+    except (ModuleNotFoundError, ImportError):
+        if mode == "cpu":
+            raise
+        _LAST_OCR_BACKEND = "winrt"
+        return winrt_call(arg)
+
+
+def ocr(path: str, backend: str | None = None) -> tuple[list[str], list[dict]]:
+    """(line texts, words) where each word is {"text", "box": [x, y, w, h], "line": index}."""
+    return _run_with_backend(lambda mod, p: mod.ocr_path(p), _winrt_ocr, path, backend=backend)
+
+
+def ocr_image(image, backend: str | None = None) -> tuple[list[str], list[dict]]:
+    """``ocr`` for an in-memory image; the words carry the same shape."""
+    return _run_with_backend(lambda mod, im: mod.ocr_image(im), _winrt_ocr_image, image, backend=backend)
 
 
 # ---------------------------------------------------------------- commands
@@ -816,12 +880,17 @@ def cmd_look(a) -> dict:
         out["small"] = a.small
     ocr_ms = 0.0
     if a.ocr:
+        global _LAST_OCR_BACKEND
+        _LAST_OCR_BACKEND = None
+        backend = getattr(a, "ocr_backend", None)
         t0 = time.monotonic()
         if a.no_save:
-            out["lines"], out["words"] = ocr_image(image)
+            out["lines"], out["words"] = ocr_image(image) if backend is None else ocr_image(image, backend=backend)
         else:
-            out["lines"], out["words"] = ocr(a.out)
+            out["lines"], out["words"] = ocr(a.out) if backend is None else ocr(a.out, backend=backend)
         ocr_ms = (time.monotonic() - t0) * 1000.0
+        if _LAST_OCR_BACKEND is not None:
+            out["ocr_backend"] = _LAST_OCR_BACKEND
     out["timing_ms"] = {"capture": round(capture_ms, 1), "ocr": round(ocr_ms, 1),
                         "save": round(save_ms, 1)}
     return out
@@ -1103,7 +1172,8 @@ def cmd_click(a) -> dict:
         raise AgentError(f"{w['title']!r} is a layered window (exstyle {w['exstyle']}): its pixels are "
                          f"not its own to capture — use --screen for a surface like this", window=w)
     shot = capture(w["rect"])
-    lines, words = ocr_image(shot["image"])
+    backend = getattr(a, "ocr_backend", None)
+    lines, words = ocr_image(shot["image"]) if backend is None else ocr_image(shot["image"], backend=backend)
     box = _phrase_box(words, a.phrase)
     matched = "exact"
     if box is None:
@@ -1156,7 +1226,8 @@ def _click_on_screen(a) -> dict:
         raise AgentError("--screen needs at least one --anchor: the phrase alone is not proof of where "
                          "to press")
     rect, image = grab_screen()
-    lines, words = ocr_image(image)
+    backend = getattr(a, "ocr_backend", None)
+    lines, words = ocr_image(image) if backend is None else ocr_image(image, backend=backend)
     joined = " ".join(lines).casefold()
     hit = [x for x in anchors if x.casefold() in joined]
     if not hit:
@@ -1223,13 +1294,13 @@ def _click_on_screen(a) -> dict:
         raise AgentError(f"the window under ({x}, {y}) changed between the read and the press: "
                          f"refusing", lines=lines[:20], root=root, now=again)
     send_click(x, y)
-    post = _post_click(x, y, a.phrase)
+    post = _post_click(x, y, a.phrase, backend=backend)
     return {"ok": True, "clicked": [x, y], "route": "screen", "phrase": a.phrase, "anchors": hit,
             "matched": matched, "box": box, "anchor_px": int(distance), "screen": rect,
             "post_click": post, "lines": lines[:20], **_root_receipt(root)}
 
 
-def _post_click(x: int, y: int, phrase: str) -> dict:
+def _post_click(x: int, y: int, phrase: str, backend: str | None = None) -> dict:
     """What the screen reads and holds right after a press: the outcome, not the coordinates.
 
     A press that landed is not the same as a press that worked (audit-cp M-2953 M2): the dialog may
@@ -1239,7 +1310,7 @@ def _post_click(x: int, y: int, phrase: str) -> dict:
     still = None
     try:
         _rect, image = grab_screen()
-        _lines, words = ocr_image(image)
+        _lines, words = ocr_image(image) if backend is None else ocr_image(image, backend=backend)
         still = bool(_phrase_boxes(words, phrase) or _phrase_boxes_tail(words, phrase))
     except Exception:                     # noqa: BLE001 - an unreadable recapture proves nothing
         still = None
@@ -1439,6 +1510,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--title", required=True)
     s.add_argument("--out", required=True)
     s.add_argument("--ocr", action="store_true")
+    s.add_argument("--ocr-backend", dest="ocr_backend", default=None,
+                   help=f"OCR backend override (auto, cpu, winrt; default {OCR_BACKEND_ENV} else cpu with winrt fallback)")
     s.add_argument("--hash", action="store_true",
                    help="also return the frame's 64-bit average hash (hex); pair it with no --ocr for a "
                         "cheap 'has the screen changed?' look")
@@ -1476,6 +1549,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--allow-point", action="store_true", dest="allow_point",
                    help="click a measured screen point with --x/--y (refused without it; the point "
                         "must still resolve to EA's own EA Splash Screen root)")
+    s.add_argument("--ocr-backend", dest="ocr_backend", default=None,
+                   help=f"OCR backend override (auto, cpu, winrt; default {OCR_BACKEND_ENV} else cpu with winrt fallback)")
     s.set_defaults(fn=cmd_click)
     s = sub.add_parser("record")
     s.add_argument("--title", default=MADDEN_TITLE)

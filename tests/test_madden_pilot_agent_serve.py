@@ -53,6 +53,11 @@ def agent(monkeypatch):
         monkeypatch.setitem(sys.modules, name, mod)
     mod = _load("madden_pilot_win_agent_serve_under_test", PILOT / "win_agent.py")
     monkeypatch.setattr(mod, "_OCR_ENGINE", None)
+    if hasattr(mod, "_CPU_OCR_MOD"):
+        monkeypatch.setattr(mod, "_CPU_OCR_MOD", None)
+    if hasattr(mod, "_LAST_OCR_BACKEND"):
+        monkeypatch.setattr(mod, "_LAST_OCR_BACKEND", None)
+    monkeypatch.delenv("MU_PILOT_OCR", raising=False)
     return mod
 
 
@@ -805,6 +810,7 @@ def test_look_no_save_writes_no_file_and_returns_a_null_png(agent, monkeypatch, 
 
 def test_in_memory_ocr_and_png_ocr_read_identically_with_one_engine(agent, monkeypatch, rig,
                                                                     tmp_path):
+    monkeypatch.setenv("MU_PILOT_OCR", "winrt")
     monkeypatch.setattr(agent, "_OCR_ENGINE", None)
     rec = install_winrt(monkeypatch)
     image = Image.new("RGB", (320, 180), (5, 6, 7))
@@ -817,6 +823,7 @@ def test_in_memory_ocr_and_png_ocr_read_identically_with_one_engine(agent, monke
 
     assert saved["png"] == str(out) and out.exists()
     assert memory["png"] is None
+    assert saved["ocr_backend"] == memory["ocr_backend"] == "winrt"
     assert saved["lines"] == memory["lines"] == ["MAIN MENU", "FRANCHISE"]
     assert saved["words"] == memory["words"]
     assert saved["words"][0] == {"text": "MAIN", "box": [1, 2, 3, 4], "line": 0}
@@ -826,6 +833,88 @@ def test_in_memory_ocr_and_png_ocr_read_identically_with_one_engine(agent, monke
     assert rec["seen"][0] == rec["seen"][1]          # same bytes reach the engine both ways
     assert Image.open(io.BytesIO(rec["seen"][0])).size == (320, 180)
     assert rec["engine_builds"] == 1                 # the OcrEngine is cached
+
+
+def _install_fake_rapidocr(monkeypatch, lines=None):
+    rec = {"builds": 0, "calls": 0}
+    lines = lines or [("ADVANCE WEEK", [("ADVANCE", (10, 20, 90, 20)), ("WEEK", (105, 20, 60, 20))])]
+
+    class FakeRapidOCR:
+        def __init__(self, params):
+            rec["builds"] += 1
+
+        def __call__(self, resized, use_cls=False, return_word_box=True):
+            rec["calls"] += 1
+            txts = [t for t, _ in lines]
+            boxes = [[[10, 20], [170, 20], [170, 40], [10, 40]] for _ in lines]
+            wres = [[(wt, 0.99, [[x, y], [x + w, y], [x + w, y + h], [x, y + h]])
+                     for wt, (x, y, w, h) in wlist] for _, wlist in lines]
+            return types.SimpleNamespace(txts=txts, boxes=boxes, word_results=wres)
+
+    fake_mod = _module(
+        "rapidocr",
+        EngineType=types.SimpleNamespace(ONNXRUNTIME="ort"),
+        LangRec=types.SimpleNamespace(EN="en"),
+        ModelType=types.SimpleNamespace(MOBILE="mobile"),
+        OCRVersion=types.SimpleNamespace(PPOCRV5="ppocrv5"),
+        RapidOCR=FakeRapidOCR,
+    )
+    monkeypatch.setitem(sys.modules, "rapidocr", fake_mod)
+    return rec
+
+
+def test_default_ocr_uses_cpu_ocr_with_cached_engine_for_png_and_memory(agent, monkeypatch, rig, tmp_path):
+    monkeypatch.delenv("MU_PILOT_OCR", raising=False)
+    rec = _install_fake_rapidocr(monkeypatch)
+    image = Image.new("RGB", (320, 180), (5, 6, 7))
+    install_mss(monkeypatch, image)
+    out = tmp_path / "frame.png"
+
+    saved = agent.run_command(["look", "--title", "Madden", "--out", str(out), "--ocr"])
+    memory = agent.run_command(["look", "--title", "Madden", "--out", str(out), "--no-save", "--ocr"])
+
+    assert saved["ok"] is True and memory["ok"] is True
+    assert saved["ocr_backend"] == memory["ocr_backend"] == "cpu"
+    assert saved["lines"] == memory["lines"] == ["ADVANCE WEEK"]
+    assert saved["words"] == memory["words"]
+    assert rec["builds"] == 1
+    assert rec["calls"] == 2
+
+
+def test_auto_ocr_falls_back_to_winrt_when_rapidocr_missing(agent, monkeypatch, rig, tmp_path):
+    monkeypatch.delenv("MU_PILOT_OCR", raising=False)
+    monkeypatch.setitem(sys.modules, "rapidocr", None)
+    rec = install_winrt(monkeypatch)
+    install_mss(monkeypatch, Image.new("RGB", (320, 180), (5, 6, 7)))
+    out = tmp_path / "frame.png"
+
+    res = agent.run_command(["look", "--title", "Madden", "--out", str(out), "--ocr"])
+    assert res["ok"] is True
+    assert res["ocr_backend"] == "winrt"
+    assert res["lines"] == ["MAIN MENU", "FRANCHISE"]
+    assert rec["engine_builds"] == 1
+
+
+def test_explicit_cpu_ocr_refuses_fallback_and_cli_flag_overrides_env(agent, monkeypatch, rig, tmp_path):
+    monkeypatch.setenv("MU_PILOT_OCR", "cpu")
+    monkeypatch.setitem(sys.modules, "rapidocr", None)
+    install_winrt(monkeypatch)
+    install_mss(monkeypatch, Image.new("RGB", (320, 180), (5, 6, 7)))
+    out = tmp_path / "frame.png"
+
+    refused = agent.run_command(["look", "--title", "Madden", "--out", str(out), "--ocr"])
+    assert refused["ok"] is False
+    assert "No module named 'rapidocr'" in refused["error"] or "rapidocr" in refused["error"]
+
+    overridden = agent.run_command(["look", "--title", "Madden", "--out", str(out), "--ocr",
+                                    "--ocr-backend", "winrt"])
+    assert overridden["ok"] is True
+    assert overridden["ocr_backend"] == "winrt"
+    assert overridden["lines"] == ["MAIN MENU", "FRANCHISE"]
+
+    monkeypatch.setenv("MU_PILOT_OCR", "bogus")
+    bad = agent.run_command(["look", "--title", "Madden", "--out", str(out), "--ocr"])
+    assert bad["ok"] is False and "MU_PILOT_OCR" in bad["error"]
 
 
 def test_the_plan_constants_are_the_measured_ones(agent):

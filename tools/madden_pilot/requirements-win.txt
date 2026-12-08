@@ -2,6 +2,8 @@ mss==10.2.0
 pillow==13.0.0
 pywin32==312
 typing_extensions==4.16.0
+rapidocr>=3.0.0
+onnxruntime>=1.20.0
 winrt-runtime==4.0.3
 winrt-Windows.Foundation==4!10.0.28000.2705
 winrt-Windows.Foundation.Collections==4!10.0.28000.2705

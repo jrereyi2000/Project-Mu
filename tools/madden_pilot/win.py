@@ -41,6 +41,7 @@ from typing import Any, Sequence
 DEFAULT_PYTHON = "/mnt/c/Madden27Modding/MuPilot/venv/Scripts/python.exe"
 SEAT_URL_ENV = "MU_PILOT_SEAT_URL"
 SEAT_LOCAL_ENV = "MU_PILOT_LOCAL"
+OCR_BACKEND_ENV = "MU_PILOT_OCR"
 DEFAULT_SEAT_URL = "http://127.0.0.1:17420"
 SEAT_PROBE_TIMEOUT_S = 0.25
 AGENT = Path(__file__).resolve().with_name("win_agent.py")
@@ -621,6 +622,15 @@ def convert_args(cmd: Sequence[Any]) -> list[str]:
         else:
             out.append(str(a))
         i += 1
+    ocr_backend = (os.environ.get(OCR_BACKEND_ENV) or "").strip()
+    if (
+        ocr_backend
+        and out
+        and out[0] in ("look", "click")
+        and "--ocr-backend" not in out
+        and not any(x.startswith("--ocr-backend=") for x in out)
+    ):
+        out += ["--ocr-backend", ocr_backend]
     return out
 
 
