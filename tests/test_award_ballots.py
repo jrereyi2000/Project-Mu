@@ -97,8 +97,36 @@ def test_a_dominant_stat_leader_wins_and_the_minimum_games_rule(season):
     assert t["DPOY"][0]["id"] == star["player_id"] and t["DPOY"][0]["first_place"] >= 15
     star["games"] = 6
     assert star["player_id"] not in {c["id"] for c in ac.candidates_from_lines(lines, "DPOY", wins)}
-    star["games"] = None                     # no games row: counts as eligible
+    star["games"] = None                     # no games row, but the line has stats: counts as eligible
     assert star["player_id"] in {c["id"] for c in ac.candidates_from_lines(lines, "DPOY", wins)}
+
+
+def test_a_zero_stat_player_with_no_games_row_is_not_a_candidate(season):
+    """M-4175 defect 1: a parked draftee (a player_seasons row for the season, no games row and no stats) filled
+    the OROY/DROY pool and won an award with nothing on his line."""
+    lines, wins = [dict(ln) for ln in season[0]], dict(season[1])
+    blank = {k: None for k in ("pass_yards", "pass_tds", "interceptions", "pass_rating", "rush_yards",
+                               "rush_tds", "rush_attempts", "receptions", "rec_yards", "rec_tds", "fumb",
+                               "tackles", "tfl", "sacks", "ints", "deflections", "forced_fumbles", "tds",
+                               "fgm", "fga", "fg_pct", "xpm", "punts", "punt_yards", "punt_net_avg",
+                               "punts_in20", "kr_returns", "kr_yards", "kr_avg", "kr_tds", "pr_returns",
+                               "pr_yards", "pr_avg", "pr_tds", "sacks_allowed")}
+    parked_wr = {"player_id": 999001, "name": "Parked Rookie", "team_id": 1, "position": "WR",
+                 "overall_rating": 71, "rookie": True, "games": None, "downs_played": None}
+    parked_edge = {"player_id": 999002, "name": "Parked Defender", "team_id": 1, "position": "REDG",
+                   "overall_rating": 70, "rookie": True, "games": None, "downs_played": None}
+    for ln in (parked_wr, parked_edge):
+        ln.update(blank)
+    lines += [parked_wr, parked_edge]
+    assert not ac.eligible(parked_wr) and not ac.eligible(parked_edge)
+    for award in ("OROY", "DROY", "MVP", "OPOY", "DPOY"):
+        ids = {c["id"] for c in ac.candidates_from_lines(lines, award, wins)}
+        assert parked_wr["player_id"] not in ids, award
+        assert parked_edge["player_id"] not in ids, award
+    # the capture lacking the games row for a player who did play stays eligible: his line has stats
+    statline = dict(parked_edge, player_id=999003, games=None, sacks=9, tackles=50)
+    assert ac.eligible(statline)
+    assert statline["player_id"] in {c["id"] for c in ac.candidates_from_lines(lines + [statline], "DROY", wins)}
 
 
 def test_ballots_are_deterministic_and_leaned_by_voter_traits(season):

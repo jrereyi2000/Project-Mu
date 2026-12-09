@@ -14,7 +14,9 @@ the comparison pool, so the voters' leans (weights on the metric names) are on o
 
 MVP/OPOY: offensive players; DPOY: defenders; OROY/DROY: the same, rookies only (years_of_experience 0); COTY:
 coty_scores (engines/coty_engine.py), base = (coty_score - 50) / 10. Minimum games rule: a player needs MIN_GAMES
-games played (season_stat_general); a player with no games row counts as eligible (the capture may lack it).
+games played (season_stat_general). A player with no games row stays eligible only when his line carries a stat
+(the capture may lack the row for someone who played); a player with no games row and no stats never appeared
+that season — a draftee parked on a roster row, say — and is not a candidate (M-4175 defect 1).
 
   fetch_lines(cur, season) -> [line]          one dict per player-season with every stat the metrics read
   fetch_team_wins(cur, season) -> {team_id: wins}
@@ -36,6 +38,12 @@ MIN_GAMES = 10                 # of 17
 POOL = 15                      # candidates per award the panel sees
 SLOT_POOL = 12                 # candidates per All-Pro slot
 METRICS = ("production", "efficiency", "wins", "record_pace", "rating")
+# every stat a line carries: one non-zero value is eligible()'s evidence that a player appeared in a game
+STAT_FIELDS = ("pass_yards", "pass_tds", "interceptions", "pass_rating", "rush_yards", "rush_tds",
+               "rush_attempts", "receptions", "rec_yards", "rec_tds", "fumb", "tackles", "tfl", "sacks", "ints",
+               "deflections", "forced_fumbles", "tds", "fgm", "fga", "fg_pct", "xpm", "punts", "punt_yards",
+               "punt_net_avg", "punts_in20", "kr_returns", "kr_yards", "kr_avg", "kr_tds", "pr_returns",
+               "pr_yards", "pr_avg", "pr_tds", "sacks_allowed")
 
 QB_POS = {"QB"}
 RB_POS = {"HB", "RB", "FB"}
@@ -89,9 +97,19 @@ def zscores(values: dict) -> dict:
     return {k: (v - mean) / sd for k, v in values.items()}
 
 
+def has_stats(line) -> bool:
+    """True when any stat in the line is non-zero: the evidence that a player appeared in a game that season."""
+    return any(_num(line.get(k)) for k in STAT_FIELDS)
+
+
 def eligible(line) -> bool:
+    """MIN_GAMES games played, from season_stat_general. A missing games row is not a free pass: a player with
+    no row is eligible only when his line carries stats, and a no-row/no-stat player (a draftee parked on a
+    roster row, M-4175 defect 1) never played, so he is not a candidate."""
     g = line.get("games")
-    return g is None or g >= MIN_GAMES
+    if g is None:
+        return has_stats(line)
+    return g >= MIN_GAMES
 
 
 def position_group(pos):
