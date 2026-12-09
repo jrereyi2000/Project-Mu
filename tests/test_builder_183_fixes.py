@@ -9,7 +9,9 @@ The staff presentation ids: `pipeline/league_office.record_staff_presentation_id
 allocated, and a profile still holding a new id (a rolled-back staff write, a coach deleted in the save, a save
 restored to an earlier point) is stale by construction — the id is `max(live PresentationId) + 1`. M-4271 skipped
 such a record, which left the holder linked to the save's new record and the created coach unlinked (M-4280 NEW-G1);
-it is now cleared and reported before the new id is written, and `written` is the UPDATE's rowcount.
+it is now cleared and reported before the new id is written, and `written` is the UPDATE's rowcount. The write's own
+report is covered at `record_written` level: the clear is listed in `summary.staff` and warned, the recorded
+`summary["warnings"]` counts that warning too, and a re-record of a profile's own id adds neither.
 
 Both real tests use a scratch PostgreSQL database built from `db/init_db.sql`.
 """
@@ -152,6 +154,90 @@ def test_each_cleared_holder_is_reported():
                 assert written == 2
                 assert cleared == [{"key": "coach-902", "presentation_id": 700,
                                     "person_kind": "COACH", "person_id": 900}]
+    finally:
+        _drop(name)
+
+
+def _written_plan(staff_written):
+    """The smallest plan `record_written` walks: no pending moves, charts, injuries, offers, trades or mirror, so only
+    the staff presentation-id block does anything. `summary["warnings"]` starts at the plan-time count (0)."""
+    return {
+        "db": {"pending": [], "charts": [], "injuries": [], "retirements": [], "offers": [],
+               "staff": {"written": staff_written}},
+        "edits": {}, "pid_by_pgid": {}, "team_ids": {},
+        "calendar_year": S, "season": S, "week": 24,
+        "summary": {"warnings": 0},
+        "warnings": [],
+    }
+
+
+@pytest.mark.integration
+def test_record_written_records_the_clear_and_warns_once():
+    """M-4286 NIT-1 + NIT-3 at `record_written` level: the report and the warning the write itself makes.
+
+    `test_the_next_plan_has_nothing_for_the_seat_after_the_clear` also passes on the parent, so it cannot carry the
+    acceptance alone. This asserts `summary.staff.presentation_ids_cleared`, exactly one clear warning in both
+    `plan["warnings"]` and the recorded `summary["warnings"]` count (plan-time 0 + the clear), and the rows the write
+    left. On `9bb5d3fe` the summary counted only the plan-time warnings (NIT-3) and this test fails on it."""
+    import psycopg
+
+    from pipeline import league_office as lo
+
+    name = _make_scratch()
+    try:
+        with psycopg.connect(_dsn(name), autocommit=True) as conn:
+            with conn.cursor() as cur:
+                _staff_profiles(cur)
+                plan = _written_plan({"presentation_ids": [
+                    {"key": "coach-902", "presentation_id": 700},
+                    {"key": "coord-901", "presentation_id": 701},
+                ]})
+                lo.record_written(cur, plan, 77)
+
+                staff = plan["summary"]["staff"]
+                assert staff["presentation_ids_recorded"] == 2
+                assert staff["presentation_ids_cleared"] == [
+                    {"key": "coach-902", "presentation_id": 700, "person_kind": "COACH", "person_id": 900}]
+                assert len(plan["warnings"]) == 1, plan["warnings"]
+                assert "cleared presentation id 700" in plan["warnings"][0]
+                assert plan["summary"]["warnings"] == 1, \
+                    "the recorded summary counts the clear warning, not only the plan-time ones (NIT-3)"
+                cur.execute("""SELECT person_kind, person_id, presentation_id FROM coach_madden_profiles
+                               ORDER BY id""")
+                assert cur.fetchall() == [("COACH", 900, None), ("COORD", 901, 701), ("COACH", 902, 700)]
+    finally:
+        _drop(name)
+
+
+@pytest.mark.integration
+def test_record_written_a_re_record_of_its_own_id_adds_no_clear_or_warning():
+    """M-4286 NIT-1, the other half: the holder *is* the person, so nothing is cleared and nothing is warned.
+
+    The update still runs (a re-record of its own id is not skipped)."""
+    import psycopg
+
+    from pipeline import league_office as lo
+
+    name = _make_scratch()
+    try:
+        with psycopg.connect(_dsn(name), autocommit=True) as conn:
+            with conn.cursor() as cur:
+                cur.execute("""INSERT INTO coach_madden_profiles
+                                   (person_kind, person_id, source, presentation_id, first_name, last_name, age,
+                                    position, archetype, seed)
+                               VALUES ('COACH', 902, 'CREATED', 700, 'Own', 'Profile', 50, 'HeadCoach',
+                                       'Leader', 'seed-902')""")
+                plan = _written_plan({"presentation_ids": [{"key": "coach-902", "presentation_id": 700}]})
+                lo.record_written(cur, plan, 78)
+
+                staff = plan["summary"]["staff"]
+                assert staff["presentation_ids_recorded"] == 1
+                assert "presentation_ids_cleared" not in staff
+                assert plan["warnings"] == []
+                assert plan["summary"]["warnings"] == 0
+                cur.execute("SELECT presentation_id FROM coach_madden_profiles WHERE person_kind = 'COACH' "
+                            "AND person_id = 902")
+                assert cur.fetchone() == (700,)
     finally:
         _drop(name)
 

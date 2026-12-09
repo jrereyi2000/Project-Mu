@@ -4455,6 +4455,11 @@ def record_written(cur, plan, run_id, deps=None):
         log.warning(msg)
         if plan.get("warnings") is not None:
             plan["warnings"].append(msg)
+            # The recorded summary's count is the plan-time one; a clear is a warning this run really made, so the
+            # count reflects the list (M-4286 NIT-3).
+            summary = plan.get("summary")
+            if summary is not None:
+                summary["warnings"] = len(plan["warnings"])
     _record_mirror(cur, plan, run_id)
     _apply_db(cur, plan, deps)
 
