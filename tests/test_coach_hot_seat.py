@@ -332,9 +332,9 @@ class SettleFullControlTests(unittest.TestCase):
 class MidseasonTests(unittest.TestCase):
     """JR's rule (2026-11-17): a head coach may be fired mid-season only for severe underperformance, and only if he
     is not newly hired. `midseason_seat` is pure, in hot_seat's shape, and files phase MIDSEASON. A team's games
-    played are wins + losses (Madden's regular-season record), so the evidence bar is the point of each record below:
-    the brief's 0-6 case is only six games and is proven not-fired on the bar, and the tenure boundary is proven at
-    0-8, the first winless record that clears MIDSEASON_MIN_GAMES."""
+    played are its wins, losses and ties (Madden's regular-season record), so the evidence bar is the point of each
+    record below: the brief's 0-6 case is only six games and is proven not-fired on the bar, and the tenure boundary
+    is proven at 0-8, the first winless record that clears MIDSEASON_MIN_GAMES."""
 
     def row(self, team_id=1, wins=0, losses=8, **kw):
         r = coach(team_id, wins, 8.0)
@@ -372,6 +372,15 @@ class MidseasonTests(unittest.TestCase):
         self.assertEqual(midseason_seat([self.row(wins=4, losses=6)], SEASON)[1]["inputs"]["safe"],
                          "4-6, not severe")
         self.assertEqual(midseason_seat([self.row(wins=2, losses=5)], SEASON)[1]["inputs"]["safe"],
+                         "7 games played")
+
+    def test_ties_count_as_games_played(self):
+        """M-4222 NIT: `games` was wins + losses, so a record with a tie was one game short of the evidence bar."""
+        h = midseason_seat([self.row(wins=1, losses=6, ties=1)], SEASON)[1]
+        self.assertEqual(h["inputs"]["games"], 8)                    # 1-6-1 is eight games, not seven
+        self.assertNotEqual(h["inputs"]["safe"], "7 games played")
+        # the same record without the tie is seven games and the bar alone holds him
+        self.assertEqual(midseason_seat([self.row(wins=1, losses=6)], SEASON)[1]["inputs"]["safe"],
                          "7 games played")
 
     def test_the_league_cap_is_three_worst_first(self):

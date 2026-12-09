@@ -235,14 +235,15 @@ def run_weekly_swarm(
 
     Each slate is skipped when it already exists (unless force). Returns {"season", "week", "status",
     "national", "fantasy", "social"}: status is "published", "dry_run", "skipped_exists", "skipped_locked",
-    "failed_no_articles", "failed_no_posts" or "season_complete" for the run as a whole; national/fantasy/social
-    give each part's own status ("published", "dry_run", "skipped_exists", "not_requested", "no_fantasy_week",
-    "failed_no_articles", "failed_no_posts", "skipped_no_articles"). A desk is `failed_no_articles` when it planned
-    articles in a live run and not one was saved (every writer call failed), and an Agent Wire slate is
-    `failed_no_posts` for the same reason (newsroom/social_publish.py `run_social_week`): the run reports that
-    instead of `published`, so the week is retried rather than recorded as done. That week's own Agent Wire stage
-    is skipped (`skipped_no_articles`) — it would plan SHARE posts for articles that do not exist and then read as
-    finished — so the rerun writes the articles and the Agent Wire together (JR's ruling, board M-1446).
+    "failed_no_articles", "failed_no_posts", "failed_no_replies" or "season_complete" for the run as a whole;
+    national/fantasy/social give each part's own status ("published", "dry_run", "skipped_exists", "not_requested",
+    "no_fantasy_week", "failed_no_articles", "failed_no_posts", "failed_no_replies", "skipped_no_articles"). A desk
+    is `failed_no_articles` when it planned articles in a live run and not one was saved (every writer call
+    failed), an Agent Wire slate is `failed_no_posts` for the same reason, and `failed_no_replies` when it wrote its
+    posts but not one of the replies it planned (newsroom/social_publish.py `run_social_week`): the run reports
+    that instead of `published`, so the week is retried rather than recorded as done. That week's own Agent Wire
+    stage is skipped (`skipped_no_articles`) — it would plan SHARE posts for articles that do not exist and then
+    read as finished — so the rerun writes the articles and the Agent Wire together (JR's ruling, board M-1446).
 
     Progress is logged and never silent (P8-17, newsroom/media_guard.py): stdout is line-buffered, each stage
     names itself, a heartbeat repeats the stage with its elapsed time every MU_MEDIA_HEARTBEAT_S (default 60 s),
@@ -503,8 +504,8 @@ def _run_weekly_swarm(
                 # failed still returned `published`, contrary to the docstring).
                 if any(todo[desk] == "failed_no_articles" for desk in ("national", "fantasy")):
                     overall = "failed_no_articles"
-                elif todo["social"] == "failed_no_posts":
-                    overall = "failed_no_posts"
+                elif todo["social"] in ("failed_no_posts", "failed_no_replies"):
+                    overall = todo["social"]
                 else:
                     overall = done
                 return {**result, "status": overall, **todo}

@@ -286,3 +286,98 @@ def test_the_leaders_tool_filters_and_labels_rookies_by_the_shared_rule(monkeypa
     # filter is the shared rule and not the data
     assert everyone["leaders"][0].startswith("1. Second Year Edge")
     assert "second-year" in everyone["leaders"][0]
+
+
+# ----------------------------------- the five-year player context and the top-rated experience label (M-4257) ---
+# NEW-B: `_build_five_year_player_context` ran its arc on the raw stored experience (so an in-season second-year with
+# exp 1 read "Rookie Baseline Season") and on position labels the data does not carry (LEDG/REDG/MIKE/WILL/SAM were
+# not DE/MLB/OLB, so an edge's primary average was 0 and he too read "Rookie Baseline Season"). NEW-C2:
+# `get_top_rated_players` printed the raw `exp` number. Both read the shared rule now.
+DOSSIER_FIXTURE = """
+INSERT INTO league_state (id, current_season, current_week) VALUES (1, {s}, 18);
+INSERT INTO teams (id, name, city, abbreviation, conference, division) VALUES
+    (1, 'Alpha', 'Alpha City', 'ALP', 'AFC', 'AFC East'),
+    (2, 'Beta',  'Beta City',  'BET', 'NFC', 'NFC East');
+INSERT INTO players (id, player_name, full_name, rookie_season) VALUES
+    (1, 'Vance',  'Rio Vance',         NULL),
+    (2, 'Hutch',  'Aidan Hutchinson',  NULL),
+    (3, 'Rook',   'First Year Rookie', {s}),
+    (4, 'Parked', 'Parked Draftee',    NULL);
+-- (exp, next exp, stamp) per player: Vance is an in-season second-year (1, no S+1 row), Hutchinson a veteran LEDG
+-- (4/4), the rookie an in-season exp-0 (0, none, stamped) and the draftee parked on the S row (0/0).
+INSERT INTO player_seasons (player_id, season, team_id, position, overall_rating, age, years_of_experience) VALUES
+    (1, {s}, 1, 'QB',   86, 24, 1),
+    (2, {s}, 2, 'LEDG', 88, 28, 4), (2, {n}, 2, 'LEDG', 88, 28, 4),
+    (3, {s}, 1, 'WR',   70, 22, 0),
+    (4, {s}, 2, 'WR',   68, 22, 0), (4, {n}, 2, 'WR', 68, 22, 0);
+-- a prior season each for the two veterans, so the arc has a baseline to compare against
+INSERT INTO player_seasons (player_id, season, team_id, position, overall_rating, age, years_of_experience) VALUES
+    (1, {p}, 1, 'QB',   83, 23, 0),
+    (2, {p}, 2, 'LEDG', 85, 27, 3);
+INSERT INTO season_stats (season, player_name, player_id, team_id, position, pass_yards, pass_tds, interceptions) VALUES
+    ({p}, 'Vance', 1, 1, 'QB', 3200, 25, 10),
+    ({s}, 'Vance', 1, 1, 'QB', 2400, 18, 8);
+INSERT INTO season_stat_general (season, player_id, team_id, position, games_played) VALUES
+    ({p}, 1, 1, 'QB', 17), ({s}, 1, 1, 'QB', 15),
+    ({p}, 2, 2, 'LEDG', 17), ({s}, 2, 2, 'LEDG', 14);
+INSERT INTO season_stat_defense (season, player_id, team_id, position, tackles, sacks, tfl) VALUES
+    ({p}, 2, 2, 'LEDG', 50, 11, 14),
+    ({s}, 2, 2, 'LEDG', 40, 9, 12);
+"""
+
+
+@pytest.mark.integration
+def test_the_five_year_context_is_never_a_rookie_baseline_for_a_non_rookie(monkeypatch):
+    """M-4257 NEW-B: an in-season exp-1 quarterback with a prior line and an LEDG veteran are never "Rookie Baseline
+    Season", and the position map reaches the edge's averages. Fails on `b4a695cf` (both read "Rookie Baseline
+    Season": the exp <= 1 test and the unmapped LEDG)."""
+    from newsroom import db_tools
+    import psycopg
+    name = _make_scratch()
+    try:
+        with psycopg.connect(_scratch_dsn(name)) as conn:
+            with conn.cursor() as cur:
+                cur.execute(DOSSIER_FIXTURE.format(s=SEASON, p=SEASON - 1, n=SEASON + 1))
+            conn.commit()
+        monkeypatch.setattr(db_tools, "db", type("DB", (), {"db_conn_info": _scratch_dsn(name)})())
+        qb = json.loads(db_tools.get_player_season_stats.invoke("Rio Vance"))
+        edge = json.loads(db_tools.get_player_season_stats.invoke("Aidan Hutchinson"))
+        rookie = json.loads(db_tools.get_player_season_stats.invoke("First Year Rookie"))
+        parked = json.loads(db_tools.get_player_season_stats.invoke("Parked Draftee"))
+    finally:
+        _drop_scratch(name)
+    assert qb["experience"] == "second-year", qb["experience"]
+    assert qb["career_arc_assessment"] != "Rookie Baseline Season", qb["career_arc_assessment"]
+    assert "avg_pass_yds" in qb["five_year_per_season_averages"]
+    # the LEDG veteran's line is read as an edge's: tackles and sacks, never the fall-through "no baseline"
+    assert "avg_sacks" in edge["five_year_per_season_averages"], edge["five_year_per_season_averages"]
+    assert edge["career_arc_assessment"] != "Rookie Baseline Season", edge["career_arc_assessment"]
+    # the label still exists for the two players it describes, and only for them
+    assert rookie["career_arc_assessment"] == "Rookie Baseline Season"
+    assert parked["career_arc_assessment"] == "No Prior Baseline Recorded"
+
+
+@pytest.mark.integration
+def test_the_top_rated_tool_prints_the_shared_experience_label(monkeypatch):
+    """M-4257 NEW-C2: `get_top_rated_players` printed the raw stored exp, so a real rookie after an offseason load
+    read "exp 1" and a parked draftee "exp 0". It carries the shared label now, like the other writer tools. Fails
+    on `b4a695cf`."""
+    from newsroom import db_tools
+    import psycopg
+    name = _make_scratch()
+    try:
+        with psycopg.connect(_scratch_dsn(name)) as conn:
+            with conn.cursor() as cur:
+                cur.execute(DOSSIER_FIXTURE.format(s=SEASON, p=SEASON - 1, n=SEASON + 1))
+            conn.commit()
+        monkeypatch.setattr(db_tools, "db", type("DB", (), {"db_conn_info": _scratch_dsn(name)})())
+        payload = json.loads(db_tools.get_top_rated_players(limit=10, season=SEASON))
+    finally:
+        _drop_scratch(name)
+    lines = payload["players"]
+    by_name = {line.split(" (ID")[0].split(". ", 1)[1]: line for line in lines}
+    assert "second-year" in by_name["Rio Vance"], by_name["Rio Vance"]          # exp 1, no S+1 row
+    assert "veteran (4 seasons in the league)" in by_name["Aidan Hutchinson"], by_name["Aidan Hutchinson"]
+    assert "rookie (first league season)" in by_name["First Year Rookie"]
+    assert "not yet in the league this season (incoming draftee)" in by_name["Parked Draftee"]
+    assert "exp 1 " not in json.dumps(payload) and "exp 0 " not in json.dumps(payload)

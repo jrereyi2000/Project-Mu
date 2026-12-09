@@ -813,10 +813,11 @@ def run_social_week(conn_info: str, season: int, week: int, model: str = None, d
     and no reply is a run that stopped part-way, and it is resumed — the posts already stored are reused and only
     the missing ones are written, so a killed run costs no model call for what it saved.
 
-    Status: `published`, `dry_run`, `skipped_exists`; or `failed_no_posts` when the run planned posts and wrote not
+    Status: `published`, `dry_run`, `skipped_exists`; `failed_no_posts` when the run planned posts and wrote not
     one of them (every writer call failed, every post was a duplicate, or a resumed week reused its stored posts
-    while every new reply failed), so a week with no Agent Wire post built by this run is never reported as
-    published while it stays owed."""
+    while every new reply failed), or `failed_no_replies` when it wrote its posts but planned replies and saved
+    none of them (M-4222 NIT), so a week with an Agent Wire slate that this run did not finish is never reported
+    as published while it stays owed."""
     import psycopg
     cfg = load_config()
     model = model or cfg["model"]
@@ -879,7 +880,15 @@ def run_social_week(conn_info: str, season: int, week: int, model: str = None, d
     # return `published` with 0 saved, so the log and the run's status claimed a slate that does not exist). It
     # reports `failed_no_posts`, the Agent Wire twin of the article desks' `failed_no_articles` (weekly_run), and the
     # week stays owed: a slate with no post is not a finished slate (`slate_finished`), so the rerun writes it.
-    status = "failed_no_posts" if planned and not written else "published"
+    # A run that wrote its posts but not one of the replies it planned is not published either (M-4222 NIT: the
+    # reply pass is what finishes the slate, so a week with posts and no reply is still owed and resumed).
+    replies_planned = len(replies)
+    if planned and not written:
+        status = "failed_no_posts"
+    elif replies_planned and not saved_r:
+        status = "failed_no_replies"
+    else:
+        status = "published"
     return {"status": status, "saved": total_saved, "not_saved": total_failed, "trends": len(trends),
             "cost_usd": round(writer.cost, 4), "cost_notes": dict(writer.cost_notes), "usage": dict(writer.usage)}
 

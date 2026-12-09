@@ -57,7 +57,9 @@ Writes, for that season:
                              first) as source MADDEN for the save's current week (pgid -> player id through the
                              players loaded; empty slots and players not loaded are skipped)
   league_state               current week from the save (never moves back; only for the league's season or the
-                             next one) and, with --commit, a `captures` row (mode `save`) for the run
+                             next one); a save at an offseason stop also moves the league's current season to its
+                             offseason week (M-4257 F1), so the league is in the offseason even when no Super Bowl
+                             load did, and with --commit a `captures` row (mode `save`) for the run
 
 The report also carries, for reader_version >= 4, `league_settings` (the four progression / regression slider records'
 values and the dev-trait regression flag, null while unknown) and `settings_warnings` (every slider value that isn't 0:
@@ -89,7 +91,7 @@ from pipeline.prospect_ratings import store_prospect_ratings
 from engines import prospect_ids
 from engines import depth_chart_engine
 from engines import rookie_rule
-from engines.season_state import season_is_finished
+from engines.season_state import record_offseason_stop, season_is_finished, snapshot_is_offseason
 
 DSN = os.environ.get("DATABASE_URL", "host=localhost dbname=madden user=postgres password=postgres")
 log = logging.getLogger(__name__)
@@ -710,11 +712,14 @@ def load_players(cur, snapshot, season, teams, report):
             dict(pid=pid, team=team, season=season, pos=position(p["position"]), age=p["age"],
                  ovr=p["overall"], exp=p["years_pro"], dev=dev_trait(p["dev_trait"]),
                  arch=archetype(p["archetype"]), frozen=finished))
-        # the stamp: this load first records him in this season at experience 0, and the season isn't over. Only a
-        # rostered status counts (M-4245 NEW-L2): an exp-0 free agent who never plays must not make that season his
-        # first league season, and the roster captures carry no free agents at all.
-        if p["status"] in ROOKIE_STAMP_STATUSES and rookie_rule.stamp_rookie_season(
-                cur, pid, season, p["years_pro"], finished=finished):
+        # the stamp: this load first records him in this season at experience 0, and the season isn't over. A
+        # rostered status counts (M-4245 NEW-L2), and so does an exp-0 free agent the save's own season line shows
+        # playing in S (M-4257 F2): a rookie cut before the database's first stamping load is still that season's
+        # rookie. An exp-0 free agent with no games in the line is never stamped (a draftee parked on a roster row),
+        # and the roster captures carry no free agents at all.
+        stamps = p["status"] in ROOKIE_STAMP_STATUSES or (
+            p["status"] == "FreeAgent" and (season_games_played(p, snapshot["season"]["franchise_year"]) or 0) > 0)
+        if stamps and rookie_rule.stamp_rookie_season(cur, pid, season, p["years_pro"], finished=finished):
             stamped += 1
         ids[p["pgid"]] = (pid, team, position(p["position"]), db_player_name(p["first_name"], p["last_name"]))
     # F3: a cleared pid that was not re-matched is gone from the save's active rosters; mark released and supersede
@@ -1827,6 +1832,10 @@ def load_snapshot(cur, snapshot, season=None, capture_id=None, capture_folder=No
     load_personality(cur, snapshot, season, players, report, personality_context, board, capture_folder)
     league_settings_report(snapshot, report)
     update_league_state(cur, season, week, report)
+    # an offseason stop is the league's offseason: move league_state there even when no Super Bowl load did, so the
+    # SQL half of the rookie rule agrees with the Python half (M-4257 F1)
+    if snapshot_is_offseason(snapshot):
+        record_offseason_stop(cur, season, report)
     return report
 
 

@@ -434,8 +434,19 @@ def _build_five_year_team_context(cur, team_id: int, season: int) -> dict:
     }
 
 
+# Madden's depth-chart positions -> the labels the five-year player blocks below name (M-4257 NEW-B). The data
+# carries LEDG/REDG/MIKE/WILL/SAM; the blocks read DE/MLB/OLB, so an unmapped edge or linebacker fell through every
+# branch and read "Rookie Baseline Season" with a primary average of 0.
+FIVE_YEAR_POSITION = {"LEDG": "DE", "REDG": "DE", "MIKE": "MLB", "WILL": "OLB", "SAM": "OLB"}
+
+
 def _build_five_year_player_context(cur, player_id: int, player_name: str, position: str, experience: int,
-                                    season: int, current_stats: dict) -> dict:
+                                    season: int, current_stats: dict, next_experience: int = None,
+                                    rookie_season: int = None, context: dict = None) -> dict:
+    pos = FIVE_YEAR_POSITION.get((position or "").upper(), position)
+    # his seasons in the league by the shared rule, never the raw stored number (M-4257 NEW-B): an offseason load
+    # can store 1 for a real rookie, so `experience <= 1` called in-season second-years rookies.
+    seasons_before = rookie_rule.league_seasons(experience, next_experience, rookie_season, season, context)
     cur.execute("""
         SELECT ssl.season, t.abbreviation, ssl.games_played,
                ssl.pass_yards, ssl.pass_tds, ssl.interceptions,
@@ -463,7 +474,8 @@ def _build_five_year_player_context(cur, player_id: int, player_name: str, posit
         return {
             "five_year_statline_summary": ["No prior recorded seasons (rookie or first year in database)"],
             "five_year_per_season_averages": {},
-            "career_arc_assessment": "Rookie Baseline Season" if experience <= 1 else "No Prior Baseline Recorded",
+            "career_arc_assessment": ("Rookie Baseline Season" if seasons_before == 0
+                                      else "No Prior Baseline Recorded"),
         }
 
     summary = []
@@ -499,26 +511,26 @@ def _build_five_year_player_context(cur, player_id: int, player_name: str, posit
         tfl = r[15] or 0
 
         parts = [f"{sy} ({tabbr}): {gp} G"]
-        if position == "QB" or pyds > 500:
+        if pos == "QB" or pyds > 500:
             parts.append(f"{pyds:,} pass yds, {ptds} TD, {pints} INT")
             if ryds > 50:
                 parts.append(f"{ryds} rush yds, {rtds} TD")
-        elif position in ("HB", "RB"):
+        elif pos in ("HB", "RB"):
             parts.append(f"{ryds:,} rush yds, {rtds} TD")
             if recs > 10:
                 parts.append(f"{recs} rec, {recyds} rec yds")
-        elif position in ("WR", "TE"):
+        elif pos in ("WR", "TE"):
             parts.append(f"{recs} rec, {recyds:,} yds, {rectds} TD")
-        elif position in ("DT", "DE", "MLB", "OLB", "CB", "FS", "SS"):
+        elif pos in ("DT", "DE", "MLB", "OLB", "CB", "FS", "SS"):
             def_str = f"{tkl} tkl"
             if sck > 0:
                 def_str += f", {sck:g} sck"
-            if tfl > 0 and position in ("DT", "DE", "MLB", "OLB"):
+            if tfl > 0 and pos in ("DT", "DE", "MLB", "OLB"):
                 def_str += f", {tfl} TFL"
             if ints > 0:
                 def_str += f", {ints} INT"
             parts.append(def_str)
-        elif position in ("K", "P"):
+        elif pos in ("K", "P"):
             parts.append(f"{gp} games active")
         else:
             parts.append(f"{gp} games started/played")
@@ -534,45 +546,49 @@ def _build_five_year_player_context(cur, player_id: int, player_name: str, posit
     primary_avg = 0.0
     primary_curr = 0.0
 
-    if position == "QB" or tot_pass_yds > 1000:
+    if pos == "QB" or tot_pass_yds > 1000:
         averages["avg_pass_yds"] = round(tot_pass_yds / n_seasons)
         averages["avg_pass_tds"] = round(tot_pass_tds / n_seasons, 1)
         primary_avg = tot_pass_yds / n_seasons
         primary_curr = current_stats.get("pass_yards", 0)
-    elif position in ("HB", "RB"):
+    elif pos in ("HB", "RB"):
         averages["avg_rush_yds"] = round(tot_rush_yds / n_seasons)
         averages["avg_rush_tds"] = round(tot_rush_tds / n_seasons, 1)
         primary_avg = tot_rush_yds / n_seasons
         primary_curr = current_stats.get("rush_yards", 0)
-    elif position in ("WR", "TE"):
+    elif pos in ("WR", "TE"):
         averages["avg_receptions"] = round(tot_rec / n_seasons, 1)
         averages["avg_rec_yds"] = round(tot_rec_yds / n_seasons)
         averages["avg_rec_tds"] = round(tot_rec_tds / n_seasons, 1)
         primary_avg = tot_rec_yds / n_seasons
         primary_curr = current_stats.get("rec_yards", 0)
-    elif position in ("DT", "DE", "MLB", "OLB", "CB", "FS", "SS"):
+    elif pos in ("DT", "DE", "MLB", "OLB", "CB", "FS", "SS"):
         averages["avg_tackles"] = round(tot_tackles / n_seasons, 1)
         averages["avg_sacks"] = round(tot_sacks / n_seasons, 1)
         averages["avg_ints"] = round(tot_ints / n_seasons, 1)
         primary_avg = (tot_sacks * 25.0 + tot_tackles) / n_seasons
         primary_curr = current_stats.get("sacks", 0.0) * 25.0 + current_stats.get("tackles", 0)
 
-    # Arc assessment
+    # Arc assessment (M-4257 NEW-B: the shared rule's seasons, and a non-rookie with no baseline never reads
+    # "Rookie Baseline Season")
     curr_gp = current_stats.get("games_played", 0)
-    if experience <= 1 or not primary_avg or primary_avg <= 0:
+    if seasons_before == 0:
         arc = "Rookie Baseline Season"
+    elif not primary_avg or primary_avg <= 0:
+        arc = "No Prior Baseline Recorded"
     elif not curr_gp or curr_gp == 0:
         arc = "Awaiting Regular-Season Snaps"
     else:
         pace = (primary_curr / curr_gp) * 17.0
         ratio = pace / primary_avg
         if ratio >= 1.25:
-            arc = "Career-Best Breakout Campaign" if experience <= 4 else "Late-Career Resurgence"
+            arc = ("Career-Best Breakout Campaign" if seasons_before is not None and seasons_before <= 3
+                   else "Late-Career Resurgence")
         elif ratio >= 1.10:
             arc = "Surging Above Career Baseline"
         elif 0.85 <= ratio < 1.10:
             arc = "In Prime / Consistent with Career Norms"
-        elif ratio < 0.75 and experience >= 7:
+        elif ratio < 0.75 and (experience or 0) >= 7:
             arc = "Age-Related Decline / Slower Pace"
         elif ratio < 0.85:
             arc = "Pacing Below Established Baseline"
@@ -723,8 +739,9 @@ def get_player_season_stats(player_identifier: str) -> str:
                     "sacks": float((s_row[5] if s_row else 0.0) or 0.0),
                     "ints": (s_row[6] if s_row else 0) or 0,
                 }
-                five_yr = _build_five_year_player_context(cur, target_id, row[0], row[1], row[15] or 0, s_val, curr_stats)
                 rookie_ctx = rookie_rule.season_context(cur, s_val)
+                five_yr = _build_five_year_player_context(cur, target_id, row[0], row[1], row[15], s_val, curr_stats,
+                                                          row[27], row[28], rookie_ctx)
 
                 result = {
                     "player_id": target_id,
@@ -1914,22 +1931,25 @@ def get_season_standings(season: int = 0) -> str:
 
 @tool
 def get_top_rated_players(limit: int = 200, season: int = 0) -> str:
-    """Fetch the league's highest-rated players by Madden OVR (ties broken by popularity), every position, one compact line each: rank, player ID, name, position, team, OVR, age, years of experience, and season totals (passing/rushing/receiving; tackles/sacks/INT/forced fumbles for listed defenders; FG for kickers; net average for punters). Use this, not the popularity list, to build league-wide player rankings such as a Top 100. Long snappers are excluded. limit is capped at 300."""
+    """Fetch the league's highest-rated players by Madden OVR (ties broken by popularity), every position, one compact line each: rank, player ID, name, position, team, OVR, age, league experience by the shared season-aware rule (rookie / second-year / veteran; never the raw stored number), and season totals (passing/rushing/receiving; tackles/sacks/INT/forced fumbles for listed defenders; FG for kickers; net average for punters). Use this, not the popularity list, to build league-wide player rankings such as a Top 100. Long snappers are excluded. limit is capped at 300."""
     try:
         lim = max(1, min(int(limit), 300))
         s_val = resolve_season(season)
         with psycopg.connect(db.db_conn_info) as conn:
             with conn.cursor() as cur:
+                rookie_ctx = rookie_rule.season_context(cur, s_val)
                 cur.execute("""
                     SELECT p.id, COALESCE(p.full_name, p.player_name), ps.position, t.city || ' ' || t.name,
                            ps.overall_rating, ps.age, ps.years_of_experience,
                            ss.pass_yards, ss.pass_tds, ss.interceptions, ss.rush_yards, ss.rush_tds,
                            ss.receptions, ss.rec_yards, ss.rec_tds,
                            l.def_tackles, l.def_sacks, l.def_ints, l.def_forced_fumbles,
-                           l.kick_fgm, l.kick_fga, l.punt_net_average, ps.released_week
+                           l.kick_fgm, l.kick_fga, l.punt_net_average, ps.released_week,
+                           nxt.years_of_experience, p.rookie_season
                     FROM player_seasons ps
                     JOIN players p ON ps.player_id = p.id
                     JOIN teams t ON ps.team_id = t.id
+                    LEFT JOIN player_seasons nxt ON nxt.player_id = ps.player_id AND nxt.season = ps.season + 1
                     LEFT JOIN season_stats ss ON ss.player_name = p.player_name AND ss.season = ps.season
                                              AND ss.team_id = ps.team_id
                     LEFT JOIN season_stat_lines l ON l.season = ps.season AND l.player_id = ps.player_id
@@ -1944,7 +1964,7 @@ def get_top_rated_players(limit: int = 200, season: int = 0) -> str:
                 lines = []
                 for i, r in enumerate(rows, 1):
                     (pid, name, pos, team, ovr, age, exp, py, ptd, ints, ry, rtd, rec, rcy, rctd,
-                     tkl, sacks, d_ints, ff, fgm, fga, net_avg, rel) = r
+                     tkl, sacks, d_ints, ff, fgm, fga, net_avg, rel, next_exp, rookie_season) = r
                     team = team_label(team, rel, s_val)
                     stats = []
                     if py:
@@ -1959,15 +1979,18 @@ def get_top_rated_players(limit: int = 200, season: int = 0) -> str:
                         stats.append(f"{_num(fgm)}/{_num(fga)} FG")
                     if net_avg is not None:
                         stats.append(f"{_num(net_avg)} net punt avg")
-                    lines.append(f"{i}. {name} (ID {pid}) | {pos} | {team} | OVR {ovr} | age {age} | exp {exp}"
+                    exp_word = rookie_rule.experience_label(exp, next_exp, rookie_season, s_val, rookie_ctx)
+                    lines.append(f"{i}. {name} (ID {pid}) | {pos} | {team} | OVR {ovr} | age {age} | exp {exp_word}"
                                  + (f" | {'; '.join(stats)}" if stats else ""))
                 return json.dumps({
                     "season": s_val,
                     "count": len(lines),
                     "note": "Ordered by Madden OVR. Stats are season totals so far: passing, rushing, receiving, and for "
-                            "defenders tackles/sacks/INT/forced fumbles, kickers FG, punters net average. Madden lists only "
-                            "the leaders in each category, so a defender with no stats shown has unknown numbers, not zeros; "
-                            "offensive linemen have none. Use get_player_season_stats for a player's full profile.",
+                            "defenders tackles/sacks/INT/forced fumbles, kickers FG, punters net average. Experience is "
+                            "the shared season-aware label (rookie / second-year / veteran), never the raw stored number. "
+                            "Madden lists only the leaders in each category, so a defender with no stats shown has unknown "
+                            "numbers, not zeros; offensive linemen have none. Use get_player_season_stats for a player's "
+                            "full profile.",
                     "players": lines,
                 }, indent=2)
     except Exception as e:

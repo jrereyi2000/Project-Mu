@@ -24,6 +24,10 @@ offseason and only learns a deal expired when the next load clears the team (M-4
 
 A stretch of season that is still being played is never finished, so a trade, a capture or a re-load updates the
 current season's team as before.
+
+`record_offseason_stop` keeps `league_state` honest for every other reader: a save load at an offseason stop moves
+the league's current season into its offseason week, so the SQL half of the rookie rule (`finished_season_sql`)
+agrees with the Python half even when the Super Bowl capture was skipped (M-4257 F1).
 """
 
 
@@ -87,13 +91,41 @@ def snapshot_offseason_recorded(cur, season) -> bool:
     return cur.fetchone() is not None
 
 
+def record_offseason_stop(cur, season, report=None) -> bool:
+    """Move `league_state` to its offseason week when a save load records an offseason stop for the league's current
+    season (M-4257 F1). Returns True when it moved the week.
+
+    An offseason stop reports the season that just finished and Madden has already rolled the rosters, but
+    `league_state` only reached its offseason when a Super Bowl load moved it (week 23 with the game COMPLETED, or
+    week 24). A capture set that skipped the Super Bowl load (week 18 straight to the offseason) left it at week 18,
+    so `finished_season_sql` — the SQL half of the parked-draftee test — said the season was still being played while
+    `league_season_is_finished` said it was over: the SQL rule counted the coming class, parked on the finished
+    season's rows, as that season's rookies. Recording the stop here puts every reader of `league_state` (the trade
+    window, the office's stages, the rookie rule) in the offseason the save is actually in.
+
+    Only the league's own current season moves, and never back: a load for another season, or a week already in the
+    offseason, leaves `league_state` alone.
+    """
+    from engines.gm_trade_engine import OFFSEASON_WEEK
+    cur.execute("SELECT current_season, current_week FROM league_state WHERE id = 1")
+    row = cur.fetchone()
+    if row is None or row[0] != season or (row[1] is not None and row[1] >= OFFSEASON_WEEK):
+        return False
+    cur.execute("UPDATE league_state SET current_week = %s WHERE id = 1", (OFFSEASON_WEEK,))
+    if report is not None:
+        report["league_state"] = (f"{season} week {row[1]} -> {season} week {OFFSEASON_WEEK} "
+                                  f"(offseason stop)")
+    return True
+
+
 def finished_season_sql(season_expr: str = "ps.season") -> str:
-    """The SQL twin of `league_season_is_finished`, for a query that reads a season's rows (M-4245 NEW-M1).
+    """The SQL half of `league_season_is_finished`, for a query that reads a season's rows (M-4245 NEW-M1, M-4257 F1).
 
     `season_expr` is the season being read (for example `ps.season`). True when `league_state` has moved past it or
     is in its offseason window (`engines.gm_trade_engine.league_window`: week 23 with its Super Bowl COMPLETED, or
-    week 24+). The recorded snapshot stage is not part of it: a query that reads a stored season runs against a
-    database whose league_state has already been moved by the load that recorded the stage.
+    week 24+). The recorded snapshot stage is not read here: `record_offseason_stop` moves `league_state` into that
+    window on the load that records an offseason stop, so a query over a stored season finds the league there, and
+    the two halves agree (the Python half still reads the stage as well, for a capture taken before the week moved).
     """
     from engines.gm_trade_engine import OFFSEASON_WEEK, SUPER_BOWL_WEEK
     return ("EXISTS (SELECT 1 FROM league_state ls WHERE ls.id = 1 AND ("

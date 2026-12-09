@@ -418,6 +418,13 @@ class ArticleStageTests(unittest.TestCase):
         self.assertEqual(res["social"], "failed_no_posts")
         self.assertEqual(res["status"], "failed_no_posts")
 
+    def test_an_agent_wire_slate_that_saved_posts_but_no_reply_is_not_published(self):
+        """M-4222 NIT: the post pass saved, the reply pass saved nothing; the slate is unfinished and owed, so the
+        run reports the desk's own status rather than `published`."""
+        res, _ = self._run(social=True, social_status="failed_no_replies")
+        self.assertEqual(res["social"], "failed_no_replies")
+        self.assertEqual(res["status"], "failed_no_replies")
+
     def test_a_rerun_that_saves_its_articles_writes_the_agent_wire_once(self):
         res, _ = self._run(social=True)
         self.assertEqual([call["week"] for call in self.captured["socials"]], [3])

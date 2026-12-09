@@ -163,7 +163,7 @@ def midseason_seat(rows, season, max_fires=MIDSEASON_MAX_FIRES):
     `fired` (he was already fired in any phase this season). The conditions:
     - not newly hired: tenure >= MIN_TENURE seasons (an owner's `min_tenure_delta` still applies), so his first
       season with the team is exempt;
-    - enough evidence: at least MIDSEASON_MIN_GAMES games played;
+    - enough evidence: at least MIDSEASON_MIN_GAMES games played (wins, losses and ties — a tie is a game);
     - severe: wins <= MIDSEASON_SEVERE_WINS with at least MIDSEASON_SEVERE_LOSSES losses (an 0-8, 1-7 or 2-6
       start) and the Black Monday score (hot_seat's own terms, shared through _seat_terms) at or above the owner's
       line + MIDSEASON_SEVERE_MARGIN -- a bar above the end-of-season line, not the same one;
@@ -174,7 +174,7 @@ def midseason_seat(rows, season, max_fires=MIDSEASON_MAX_FIRES):
     out = {}
     for r in rows:
         wins, losses, exp, tenure, run, dry, terms = _seat_terms(r, season)
-        games = wins + losses
+        games = wins + losses + (r.get("ties") or 0)        # a tie is a game played (M-4222 NIT)
         line, min_tenure, own = _owner_terms(r, MIN_TENURE)
         severe_line = round(line + MIDSEASON_SEVERE_MARGIN, 3)
         score = round(sum(terms.values()), 3)

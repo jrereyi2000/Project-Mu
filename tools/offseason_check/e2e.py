@@ -326,11 +326,13 @@ class E2E:
             self.free_agent_probe(snap)
 
     def free_agent_probe(self, snap):
-        """One rostered player, the save now calling him a free agent: his season-S row must lose its team.
+        """One rostered player, the save now calling him a free agent: his season-S row must lose its team and keep
+        the age and experience it was played with.
 
         Runs a full `load_save` on a copy of the snapshot with that one player flipped to FreeAgent, inside a
         savepoint that is rolled back, so nothing of the probe reaches the league the stages write. On `3965ea07`
-        the frozen team keeps him on the roster and the row fails (M-4245 NEW-H1)."""
+        the frozen team keeps him on the roster and the row fails (M-4245 NEW-H1); the age/exp assertion is the
+        NIT from M-4222/M-4257 — the probe reported the frozen values but never checked them."""
         import copy as _copy
         from pipeline import load_save as ls
         probe = next((p for p in (snap.get("players") or [])
@@ -340,10 +342,14 @@ class E2E:
             self.add("free_agent_probe", "OFFSEASON_START", False, "no rostered player in the snapshot to probe")
             return
         pgid = probe["pgid"]
-        probed = None
+        probed = before = None
         with safety.connect_scratch(self.dsn) as conn:
             cur = conn.cursor()
             try:
+                cur.execute("""SELECT ps.team_id, ps.age, ps.years_of_experience
+                               FROM player_seasons ps JOIN players p ON p.id = ps.player_id
+                               WHERE p.madden_pgid = %s AND ps.season = %s""", (pgid, self.season))
+                before = cur.fetchone()
                 cur.execute("SAVEPOINT e2e_free_agent")
                 snap2 = _copy.deepcopy(snap)
                 for p in snap2["players"]:
@@ -356,11 +362,15 @@ class E2E:
                 probed = cur.fetchone()
             finally:
                 conn.rollback()
-        self.add("free_agent_probe", "OFFSEASON_START", probed is not None and probed[0] is None,
+        frozen = (before is not None and probed is not None
+                  and probed[1] == before[1] and probed[2] == before[2])
+        self.add("free_agent_probe", "OFFSEASON_START", probed is not None and probed[0] is None and frozen,
                  f"pgid {pgid} ({probe.get('first_name')} {probe.get('last_name')}) is FreeAgent in the save; "
                  f"his season {self.season} row after the load: team {probed[0] if probed else 'missing'}, "
-                 f"age {probed[1] if probed else '?'}, exp {probed[2] if probed else '?'}"
-                 + (" — the frozen team kept him on the roster (3965ea07)" if probed and probed[0] is not None else ""))
+                 f"age {probed[1] if probed else '?'}, exp {probed[2] if probed else '?'} "
+                 f"(was age {before[1] if before else '?'}, exp {before[2] if before else '?'})"
+                 + (" — the frozen team kept him on the roster (3965ea07)" if probed and probed[0] is not None else "")
+                 + ("" if frozen or probed is None else " — the finished season's age/experience moved"))
 
     def write(self, stage, wave, n):
         from engines import coach_save_sync as cs

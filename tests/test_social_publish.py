@@ -674,7 +674,7 @@ class EmptySlateStatusTests(unittest.TestCase):
         def cost_line(self):
             return "cost $0.0000"
 
-    def _run_week(self, publish_results):
+    def _run_week(self, publish_results, replies=()):
         import psycopg
         plan = {"assignments": [{"kind": "BEAT", "agent_id": "beat_1", "handle": "@beat1",
                                  "subject": {"type": "team", "id": 1, "label": "Panthers"}}], "counts": {"BEAT": 1}}
@@ -684,7 +684,8 @@ class EmptySlateStatusTests(unittest.TestCase):
                                   lambda *a: {"teams": {}, "week": 22, "recap_games": [], "preview_games": []}), \
                 mock.patch.object(social, "plan_social_week", lambda *a, **k: plan), \
                 mock.patch.object(social, "format_plan", lambda *a: ""), \
-                mock.patch.object(social, "plan_replies", lambda *a, **k: []), \
+                mock.patch.object(social, "plan_replies", lambda *a, **k: list(replies)), \
+                mock.patch.object(social, "_find_game", lambda *a, **k: None), \
                 mock.patch.object(social, "ensure_followers", lambda *a, **k: {}), \
                 mock.patch.object(social, "refresh_trends", lambda *a, **k: []), \
                 mock.patch.object(social, "_Writer", self._Writer), \
@@ -718,6 +719,16 @@ class EmptySlateStatusTests(unittest.TestCase):
         self.assertEqual(res["status"], "failed_no_posts")
         self.assertEqual(res["saved"], 0)
         self.assertEqual(res["not_saved"], 0)
+
+    def test_posts_saved_but_every_reply_failed_is_not_published(self):
+        """M-4222 NIT: a run that wrote its posts and not one of the replies it planned still read `published`,
+        although the reply pass is what finishes the slate and the week stays owed."""
+        reply = {"id": 2, "parent": {"id": 1}, "assignment": {"kind": "REPLY"}}
+        res = self._run_week([([{"id": 1, "posted_at": "x", "assignment": {"kind": "BEAT"}}], 0, 0), ([], 17, 0)],
+                             replies=[reply])
+        self.assertEqual(res["status"], "failed_no_replies")
+        self.assertEqual(res["saved"], 1)
+        self.assertEqual(res["not_saved"], 17)
 
     def test_a_resumed_week_whose_new_replies_were_saved_is_published(self):
         res = self._run_week([([{"id": 1, "posted_at": "x", "reused": True}], 0, 0),
