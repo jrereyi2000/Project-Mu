@@ -69,6 +69,8 @@ import json
 import os
 import re
 
+from engines.rookie_rule import ROOKIE_RULE
+
 FACT_GATE_MODEL = os.environ.get("FACT_GATE_MODEL") or "deepseek-v4.1-flash"
 DEFAULT_MODEL = "deepseek-v4.1-flash"
 
@@ -118,8 +120,7 @@ wrong most often, and a number does not excuse a wrong person, status or result:
 a record, an award, a status word, a team or a role, is that person in the evidence, on the same team \
 and in the same role? This pass is about the claims attached to people, not about whether every name \
 is mentioned: a name that carries no claim is not an error.
-2. Every status word ("rookie", "second-year", "veteran"): check it against that player's \
-years_of_experience in the evidence (0 = rookie, 1 = second-year, 2 or more = veteran). A draft \
+2. Every status word ("rookie", "second-year", "veteran"): """ + ROOKIE_RULE + """ A draft \
 status ("undrafted", "first-round pick") is only CONTRADICTED when the evidence states a different \
 draft round or pick; with no draft round in the evidence it is UNSUPPORTED, never an error.
 3. Every game result: the winner, the loser and the exact score, as a (winner, loser, score) triple. \

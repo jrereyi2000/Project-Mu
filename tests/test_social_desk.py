@@ -888,8 +888,11 @@ def topic_data(week=10, season=2036):
         "desk:teams": teams, "desk:games": games, "desk:player_lines": lines,
         "topics:power": [(week - 1, 1, 5, 2, "7-2"), (week - 1, 2, 6, -4, "7-2"), (week, 1, 7, 9, "9-1")],
         "topics:coty": [(1, 3, "Coach Three", ["undefeated"], 33)],
-        "topics:hot_seat": [(season - 1, 11, 111, "Shaky Coach", 0.9, False, "BLACK_MONDAY"),
-                            (season, 12, 112, "Fired Coach", 1.4, True, "BLACK_MONDAY")],
+        "topics:hot_seat": [(season - 1, 11, 111, "Shaky Coach", 0.9, False, "BLACK_MONDAY", None, None, None),
+                            (season, 12, 112, "Fired Coach", 1.4, True, "BLACK_MONDAY", None, None, None),
+                            (season, 13, 113, "Mid Coach", 1.5, True, "MIDSEASON", "8", "1", "7")],
+        # the mid-season row's decision week: the team reached its 8 games by Week 9 (M-4206 F2)
+        "topics:midseason_week": [(9,)],
         "topics:playoff_exit_weeks": [],
         "topics:contract_year": [(501, "Walk Year", "WR", 4)],
         "topics:rookies": [(601, "Rookie Late", "HB", 8, week, 1, 0, 0, 500, 0, 3)],
@@ -931,7 +934,10 @@ class LeagueTopicTests(unittest.TestCase):
         top = next(t for t in topics if t["topic_id"].startswith("power_top"))
         self.assertEqual(top["subjects"], [{"type": "team", "id": 5}])        # Week N-1's ranking, not Week N's
         self.assertIn("power_move:6:2036:9", ids)
-        self.assertFalse([i for i in ids if i.startswith(("coty_race", "coaches_fired"))])   # no week on those rows
+        # no week on the Black Monday rows here, so it is not post-season news yet; the MIDSEASON row IS dated
+        # (its decision week is 9, so Week 10 is its one news week — M-4206 F2)
+        self.assertNotIn("coaches_fired:2036", ids)
+        self.assertIn("coaches_fired_midseason:2036:10", ids)
         self.assertIn("hot_seat:2036:10", ids)                  # last season's survivor
         self.assertIn("contract_year:2036:10", ids)
         self.assertFalse([i for i in ids if i.startswith("roy_race")])          # its latest game is Week N
@@ -964,7 +970,8 @@ class LeagueTopicTests(unittest.TestCase):
         """A coach fired after his team's playoff exit is news once, the week after the loss (`PLAYOFF_EXIT`)."""
         def data(week):
             d = topic_data(week)
-            d["topics:hot_seat"] = [(2036, 12, 112, "Exit Coach", 1.4, True, "PLAYOFF_EXIT")]
+            d["topics:hot_seat"] = [(2036, 12, 112, "Exit Coach", 1.4, True, "PLAYOFF_EXIT",
+                                     None, None, None)]
             d["topics:playoff_exit_weeks"] = [(12, 20)]           # team 12's last playoff game was Week 20
             return d
         at_news_week = load_league_topics(FakeCursor(data(21)), 2036, 21)
@@ -976,13 +983,30 @@ class LeagueTopicTests(unittest.TestCase):
             self.assertFalse([i for i in ids if i.startswith("coaches_fired")],
                              f"the exit firing is stale by Week {week}")
 
-    def test_a_midseason_firing_is_not_reported_in_the_postseason(self):
-        """A `MIDSEASON` firing has no week on its row, so the post-season slate leaves it out rather than
-        re-reporting it, months later, as Black Monday news."""
-        d = topic_data(20)
-        d["topics:hot_seat"] = [(2036, 12, 112, "Midseason Coach", 1.4, True, "MIDSEASON")]
-        ids = {t["topic_id"] for t in load_league_topics(FakeCursor(d), 2036, 20)}
-        self.assertFalse([i for i in ids if i.startswith("coaches_fired")])
+    def test_a_super_bowl_losers_exit_firing_is_clamped_to_the_last_publication_week(self):
+        """M-4206 F3: the Super Bowl loser's last game is Week 23, so its firing would be Week 24 news and there is
+        no Week 24 slate; the window clamps to the last publication week instead of dropping the firing for ever."""
+        d = topic_data(23)
+        d["topics:hot_seat"] = [(2036, 12, 112, "SB Loser Coach", 1.4, True, "PLAYOFF_EXIT", None, None, None)]
+        d["topics:playoff_exit_weeks"] = [(12, 23)]               # its last playoff game was the Super Bowl
+        topics = load_league_topics(FakeCursor(d), 2036, 23)
+        topic = next(t for t in topics if t["topic_id"].startswith("coaches_fired_exits"))
+        self.assertIn("SB Loser Coach fired by the City12 Team12 after its playoff exit", topic["focus"][0])
+        ids = {t["topic_id"] for t in load_league_topics(FakeCursor(topic_data(22)), 2036, 22)}
+        self.assertFalse([i for i in ids if i.startswith("coaches_fired_exits")])
+
+    def test_a_midseason_firing_is_news_the_week_after_its_decision_week(self):
+        """M-4206 F2: a `MIDSEASON` firing has no week on its row, so its decision week comes from the record it was
+        fired on (`inputs.games`, the first week the team had played that many); it is news the week after."""
+        for week in (9, 11, 12, 19, 20):
+            ids = {t["topic_id"] for t in load_league_topics(FakeCursor(topic_data(week)), 2036, week)}
+            self.assertFalse([i for i in ids if i.startswith("coaches_fired_midseason")],
+                             f"the mid-season firing is not Week {week} news")
+        topics = load_league_topics(FakeCursor(topic_data(10)), 2036, 10)
+        topic = next(t for t in topics if t["topic_id"] == "coaches_fired_midseason:2036:10")
+        self.assertEqual(topic["label"], "Coaches fired")
+        self.assertEqual(topic["subjects"], [{"type": "coach", "id": 113}])
+        self.assertIn("Mid Coach fired by the City13 Team13 mid-season after a 1-7 start", topic["focus"][0])
 
     def test_missing_tables_mean_no_topics_of_that_type(self):
         data = topic_data(10)
@@ -991,6 +1015,65 @@ class LeagueTopicTests(unittest.TestCase):
         self.assertFalse([i for i in ids if i.startswith(("power_", "hot_seat"))])
         self.assertIn("contract_year:2036:10", ids)
         self.assertEqual(load_league_topics(FakeCursor({}), 2036, 10), [])
+
+
+class MidseasonWeekTests(unittest.TestCase):
+    def test_decision_week_is_the_first_week_the_team_reached_the_record(self):
+        """M-4206 F2: the row stores the record he was fired on; the plan asks which week the team first had that
+        many completed games, one team at a time, on regular-season games only."""
+        from newsroom.social_desk import _midseason_weeks
+        weeks = {(1, 8): 9, (2, 10): 12}
+
+        class Cur:
+            def __init__(self):
+                self.calls, self.params = 0, None
+
+            def execute(self, sql, params=None):
+                self.calls += 1
+                self.params = params
+                assert "COALESCE(game_type, 'REGULAR_SEASON') = 'REGULAR_SEASON'" in sql
+
+            def fetchone(self):
+                return (weeks[(self.params[1], self.params[3])],)
+
+        cur = Cur()
+        self.assertEqual(_midseason_weeks(cur, 2036, {1: 8, 2: 10}), {1: 9, 2: 12})
+        self.assertEqual(cur.calls, 2)
+        self.assertEqual(_midseason_weeks(Cur(), 2036, {3: 0}), {3: None})
+
+
+class TopicSQLTests(unittest.TestCase):
+    def test_the_rookie_topic_uses_the_shared_season_aware_rule(self):
+        """M-4206 F4: `years_of_experience = 0` named parked draftees instead of the real rookies; the query now
+        carries engines/rookie_rule.py's rule and its next-season join."""
+        from engines.rookie_rule import ROOKIE_JOIN_SQL, ROOKIE_SQL
+        cur = FakeCursor(topic_data(10))
+        load_league_topics(cur, 2036, 10)
+        (sql, _params), = [(s, p) for s, p in cur.log if "topics:rookies" in s]
+        flat = " ".join(sql.split())
+        self.assertIn(ROOKIE_SQL.format(cur="pse", nxt="pse_next"), flat)
+        self.assertIn(ROOKIE_JOIN_SQL.format(cur="pse", nxt="pse_next"), flat)
+        self.assertNotIn("pse.years_of_experience = 0", flat)
+
+    def test_a_null_game_type_is_read_as_regular_season_in_the_player_lines(self):
+        """M-4206 F5: `games.game_type` is nullable, so the player-line query COALESCEs it instead of dropping the
+        line from every season total."""
+        cur = FakeCursor(topic_data(10))
+        load_league_topics(cur, 2036, 10)
+        (sql, _params), = [(s, p) for s, p in cur.log if "desk:player_lines" in s]
+        self.assertIn("COALESCE(g.game_type, 'REGULAR_SEASON') AS game_type", " ".join(sql.split()))
+
+
+class SeasonTotalsNullGameTypeTests(unittest.TestCase):
+    def test_a_null_game_type_counts_as_regular_season(self):
+        """M-4206 F5: a NULL game_type must not drop a line from the season totals (the SQL COALESCEs it; the
+        reader treats a missing or NULL value as regular season too)."""
+        ctx = league(week=10)
+        for l in ctx["player_lines"]:
+            l["game_type"] = None
+        W = Week(ctx)
+        self.assertEqual(W.season_totals[(10, 1, "QB")]["games"], 9)
+        self.assertEqual(W.season_totals[(10, 1, "QB")]["pass_yards"], 9 * 250)
 
 
 # --------------------------------------------------------------- trade leaks (commit 8376564, kept by U3) ---

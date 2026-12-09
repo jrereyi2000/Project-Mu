@@ -16,8 +16,8 @@ ROWS = [
     {"id": 13, "name": "Cal Rowe", "team_id": 3, "position": "TE", "games": 17,
      "metrics": {"production": 0.6, "efficiency": -0.3, "wins": 0.1, "record_pace": 0.0}, "base_score": 0.28},
 ]
-EXPERIENCE = [(11, 0), (12, 4), (13, 7)]
-ROOKIE_EXPERIENCE = [(11, 0), (12, 0), (13, 0)]
+EXPERIENCE = [(11, 0, None), (12, 4, 4), (13, 7, 7)]
+ROOKIE_EXPERIENCE = [(11, 0, 0), (12, 0, 0), (13, 0, 0)]
 
 COTY_ROWS = [
     {"id": 51, "name": "Ann Head", "team_id": 1, "position": "HC", "games": None,
@@ -106,16 +106,17 @@ def test_unknown_code_lists_the_six_valid_codes_and_never_queries():
 
 
 @pytest.mark.parametrize("code", ["OROY", "DROY"])
-def test_rookie_awards_header_and_rows_state_yoe_zero(code):
+def test_rookie_awards_header_and_rows_state_the_shared_rookie_rule(code):
     rows = [dict(r, position="RB") for r in ROWS]
     text, _, cur = call(code.lower(), rows=rows, experience=ROOKIE_EXPERIENCE)
     header, *lines = text.splitlines()
     assert header.startswith(f"2036 {code} candidate race")
-    assert "every listed player has years_of_experience 0" in header
+    assert "every listed player is a rookie in this season" in header
     assert "second-year" in header and "contradicts this tool" in header
+    assert "years_of_experience 0" not in header          # the stored number is never the rule
     assert len(lines) == len(rows)
-    assert all("YOE 0 (rookie)" in line for line in lines)
-    assert all("YOE 0" in line and "YOE 4" not in line for line in lines)
+    assert all("rookie (first league season)" in line for line in lines)
+    assert all("veteran" not in line for line in lines)
     experience_sql = [params for sql, params in cur.queries if "player_seasons" in sql]
     assert experience_sql == [(2036, [11, 12, 13])]
 
@@ -123,10 +124,10 @@ def test_rookie_awards_header_and_rows_state_yoe_zero(code):
 def test_a_non_rookie_award_shows_real_experience_and_no_rookie_claim():
     text, _, _ = call("MVP")
     header, *lines = text.splitlines()
-    assert "years_of_experience 0" not in header and "second-year" not in header
-    assert "YOE 3" not in text
-    assert "YOE 0 (rookie)" in lines[0]                 # Rio Vance, year one
-    assert "YOE 4" in lines[1] and "YOE 7" in lines[2]
+    assert "rookie in this season" not in header and "second-year" not in header
+    assert "YOE" not in text
+    assert "rookie (first league season)" in lines[0]   # Rio Vance, exp 0 with no next-season row
+    assert "veteran (4 seasons in the league)" in lines[1] and "veteran (7 seasons in the league)" in lines[2]
 
 
 def test_renderer_keeps_the_engine_order_and_shows_team_position_games_metrics():
@@ -136,14 +137,14 @@ def test_renderer_keeps_the_engine_order_and_shows_team_position_games_metrics()
         {"id": 12, "name": "Dez Hall", "team_id": 2, "position": "WR", "games": 16,
          "metrics": {"production": 1.2, "efficiency": 0.4, "wins": -0.2, "record_pace": 0.0}, "base_score": 9.9},
     ]
-    header, *lines = _render_award_race("MVP", 2036, rows, {11: 3, 12: 0}, {1: "KC", 2: "BUF"}).splitlines()
+    header, *lines = _render_award_race("MVP", 2036, rows, {11: (3, 3), 12: (0, None)}, {1: "KC", 2: "BUF"}).splitlines()
     assert header.startswith("2036 MVP candidate race")
     assert "CANDIDATE RACE, NOT THE RESULT" in header and "Mu-internal" in header
     assert [line.split(" | ")[0] for line in lines] == ["1. Rio Vance", "2. Dez Hall"]   # not re-sorted by score
     first = lines[0].split(" | ")
-    assert first[1] == "KC" and first[2] == "QB" and first[3] == "17 G" and first[4] == "YOE 3"
+    assert first[1] == "KC" and first[2] == "QB" and first[3] == "17 G" and first[4] == "veteran (3 seasons in the league)"
     assert "production +1.90, efficiency +1.10, wins +0.70, record pace +0.00" in first[5]
-    assert lines[1].split(" | ")[4] == "YOE 0 (rookie)"
+    assert lines[1].split(" | ")[4] == "rookie (first league season)"
 
 
 def test_renderer_caps_at_ten_and_handles_missing_games_and_team():
@@ -156,7 +157,7 @@ def test_renderer_caps_at_ten_and_handles_missing_games_and_team():
     assert "top 10" in header and "pool of up to 15" in header
     assert len(lines) == AWARD_RACE_LIMIT == 10
     assert lines[0].startswith("1. Player 1") and lines[-1].startswith("10. Player 10")
-    assert "team 99" in lines[0] and "? G" in lines[0] and "YOE ?" in lines[0]   # never invent a team or a zero
+    assert "team 99" in lines[0] and "? G" in lines[0] and "experience unknown" in lines[0]   # never invent one
 
 
 def test_coty_rows_are_coaches_with_record_inputs_and_no_experience():

@@ -704,6 +704,27 @@ class EmptySlateStatusTests(unittest.TestCase):
         self.assertEqual(res["status"], "published")
         self.assertEqual(res["saved"], 1)
 
+    def test_a_resumed_week_that_reused_its_posts_and_wrote_no_reply_is_not_published(self):
+        """M-4206 F6: a resume reuses the stored posts and writes only what is missing; when every new reply
+        fails, this run saved nothing and the label must say so (the week is still owed)."""
+        res = self._run_week([([{"id": 1, "posted_at": "x", "reused": True}], 0, 0), ([], 20, 0)])
+        self.assertEqual(res["status"], "failed_no_posts")
+        self.assertEqual(res["saved"], 1)              # the stored post is still counted as the slate's
+        self.assertEqual(res["not_saved"], 20)
+
+    def test_a_slate_of_duplicates_only_is_not_published(self):
+        """M-4206 F6: 0 saved and 0 failed (every post came back a duplicate) used to read `published`."""
+        res = self._run_week([([], 0, 0), ([], 0, 0)])
+        self.assertEqual(res["status"], "failed_no_posts")
+        self.assertEqual(res["saved"], 0)
+        self.assertEqual(res["not_saved"], 0)
+
+    def test_a_resumed_week_whose_new_replies_were_saved_is_published(self):
+        res = self._run_week([([{"id": 1, "posted_at": "x", "reused": True}], 0, 0),
+                              ([{"id": 2, "posted_at": "x"}], 0, 0)])
+        self.assertEqual(res["status"], "published")
+        self.assertEqual(res["saved"], 2)
+
 
 if __name__ == "__main__":
     unittest.main()

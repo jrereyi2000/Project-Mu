@@ -12,6 +12,7 @@ from engines.coach_profile import coach_profile, fetch_team_coach, fetch_team_st
 from engines.game_script_engine import get_script, render_script
 from engines import award_candidates as ac
 from engines import clutch_engine as clutch
+from engines import rookie_rule
 from engines.player_splits import (BLEND_GAMES, DIMENSIONS, MIN_GAMES, compute_splits, defense_groups,
                                    player_lines, stat_group, STATS as SPLIT_STATS)
 from engines.records_engine import (current_franchise, holder_season, league_holders, rank as record_rank,
@@ -4312,8 +4313,8 @@ AWARD_RACE_LABELS = {
     "MVP": "Most Valuable Player, offense (voters lean quarterback)",
     "OPOY": "Offensive Player of the Year",
     "DPOY": "Defensive Player of the Year",
-    "OROY": "Offensive Rookie of the Year, rookies only: years_of_experience 0",
-    "DROY": "Defensive Rookie of the Year, rookies only: years_of_experience 0",
+    "OROY": "Offensive Rookie of the Year, rookies only: his first league season",
+    "DROY": "Defensive Rookie of the Year, rookies only: his first league season",
     "COTY": "Coach of the Year, head coaches",
 }
 AWARD_RACE_METRICS = (("production", "production"), ("efficiency", "efficiency"), ("wins", "wins"),
@@ -4329,7 +4330,9 @@ def _award_z(v) -> str:
 
 def _render_award_race(award: str, season: int, rows: list, experience: dict, team_abbrs: dict) -> str:
     """Pure. The text get_award_race returns. rows are engines.award_candidates.candidates() in its order (best
-    base score first), experience is {player_id: years_of_experience}, team_abbrs is {team_id: abbreviation}."""
+    base score first), experience is {player_id: (this season's years_of_experience, next season's or None)}, and
+    team_abbrs is {team_id: abbreviation}. The status word comes from engines/rookie_rule.py's season-aware rule,
+    never from one stored number (M-4205 F1)."""
     award = (award or "").strip().upper()
     if not rows:
         return (f"No candidates for {award} in season {season}: the league has no eligible {award} rows for "
@@ -4342,11 +4345,10 @@ def _render_award_race(award: str, season: int, rows: list, experience: dict, te
             "CANDIDATE RACE, NOT THE RESULT: no award has been won here, and the base score and metric z-scores "
             "are Mu-internal ranking numbers, never to be quoted as award results, vote counts or stats.")
     if award in AWARD_RACE_ROOKIE_CODES:
-        head += (" Rookies only by construction: every listed player has years_of_experience 0, so calling a "
-                 "listed player a second-year player or a veteran, or naming a rookie who is not on this list, "
-                 "contradicts this tool.")
+        head += (" Rookies only by construction: every listed player is a rookie in this season (his first league "
+                 "season), so calling a listed player a second-year player or a veteran contradicts this tool.")
     elif award == "COTY":
-        head += " Head coaches only; each row shows his record inputs (win%) instead of years of experience."
+        head += " Head coaches only; each row shows his record inputs (win%) instead of experience."
 
     lines = [head]
     for i, c in enumerate(shown, 1):
@@ -4364,17 +4366,8 @@ def _render_award_race(award: str, season: int, rows: list, experience: dict, te
             parts.append(f"production {_award_z(metrics.get('production'))}, wins {_award_z(wins_z)}")
         else:
             parts.append(f"{c.get('games') if c.get('games') is not None else '?'} G")
-            yoe = experience.get(c.get("id"))
-            try:
-                yoe = int(yoe) if yoe is not None else None
-            except (TypeError, ValueError):
-                yoe = None
-            if yoe is None:
-                parts.append("YOE ?")
-            elif yoe == 0:
-                parts.append("YOE 0 (rookie)")
-            else:
-                parts.append(f"YOE {yoe}")
+            this_exp, next_exp = experience.get(c.get("id"), (None, None))
+            parts.append(rookie_rule.experience_label(this_exp, next_exp))
             parts.append(", ".join(f"{label} {_award_z(metrics.get(key))}"
                                    for key, label in AWARD_RACE_METRICS if key in metrics))
         lines.append(" | ".join(parts))
@@ -4390,11 +4383,14 @@ def get_award_race(award: str, season: int = 0) -> str:
     of the Year), COTY (Coach of the Year, head coaches).
 
     Returns the top 10 candidates in the order Mu's award model ranks them: rank, name, team abbreviation, position,
-    games, years_of_experience and the metric z-scores the voters weigh (production, efficiency, wins, record pace).
+    games, his experience status (rookie, second-year or veteran) and the metric z-scores the voters weigh
+    (production, efficiency, wins, record pace).
     COTY lists head coaches with their record inputs (win%) and no experience.
 
-    OROY and DROY are rookies by construction: every listed player has years_of_experience 0. Never call a listed
-    player a second-year player or a veteran, and never name a rookie who is not on this list.
+    OROY and DROY are rookies by construction: every listed player is a rookie in that season (his first league
+    season, read by the shared season-aware rule — his stored experience may already have been advanced by an
+    offseason load, so 1 does not mean second-year there). Never call a listed player a second-year player or a
+    veteran, and never name a rookie who is not on this list.
 
     This is the candidate race, NOT the result. No award has been won in this tool: the base score and the
     z-scores are Mu-internal ranking numbers and must not be quoted as award results, vote counts or stats. Use the
@@ -4412,10 +4408,15 @@ def get_award_race(award: str, season: int = 0) -> str:
                     return _render_award_race(code, s_val, [], {}, {})
                 experience = {}
                 if code != "COTY":
-                    cur.execute("SELECT player_id, years_of_experience FROM player_seasons "
-                                "WHERE season = %s AND player_id = ANY(%s)",
+                    # this season's and next season's stored experience, for the shared season-aware rookie rule
+                    # (engines/rookie_rule.py): a real rookie of a post-offseason season carries exp 1 on both rows.
+                    cur.execute("""SELECT ps.player_id, ps.years_of_experience, nxt.years_of_experience
+                                   FROM player_seasons ps
+                                   LEFT JOIN player_seasons nxt ON nxt.player_id = ps.player_id
+                                                                AND nxt.season = ps.season + 1
+                                   WHERE ps.season = %s AND ps.player_id = ANY(%s)""",
                                 (s_val, [c["id"] for c in rows]))
-                    experience = {pid: yoe for pid, yoe in cur.fetchall()}
+                    experience = {pid: (this_exp, next_exp) for pid, this_exp, next_exp in cur.fetchall()}
                 cur.execute("SELECT id, abbreviation FROM teams")
                 abbrs = {tid: abbr for tid, abbr in cur.fetchall() if abbr}
         return _render_award_race(code, s_val, rows, experience, abbrs)

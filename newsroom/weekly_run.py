@@ -30,6 +30,7 @@ import time
 
 from newsroom import media_guard
 from newsroom.model_default import DEFAULT_WRITER_MODEL
+from newsroom.season_landscape import PUBLICATION_FINAL_WEEK
 
 DEFAULT_MODEL = DEFAULT_WRITER_MODEL   # every article; teammates below work on non-articles
 # The short-call sites moved to `glm-5.3-flash` on OpenCode Go by JR's 2026-11-13 decision
@@ -40,7 +41,7 @@ DEFAULT_MODEL = DEFAULT_WRITER_MODEL   # every article; teammates below work on 
 # (PROJECT_SPEC §7.3, §7.8, §7.12).
 MEMORY_MODEL = os.environ.get("AGENT_MEMORY_MODEL") or "glm-5.3-flash"
 SOCIAL_MODEL = os.environ.get("SOCIAL_MODEL") or "glm-5.3-flash"
-FINAL_WEEK = 23                 # Super Bowl week (see POSTSEASON_EDITORIAL_SLATES)
+FINAL_WEEK = PUBLICATION_FINAL_WEEK   # the Super Bowl week, the last slate (see POSTSEASON_EDITORIAL_SLATES)
 # How many articles are written at once in the one national + fantasy pool, and how many Agent Wire posts at once.
 # The article stage is about as long as the slowest article (measurement in the newsroom parallelization plan
 # §0 S11), and the Gemini key's 2,000 requests/min limit is far above the full-width peak (D1). An env var wins.
@@ -234,8 +235,8 @@ def run_weekly_swarm(
 
     Each slate is skipped when it already exists (unless force). Returns {"season", "week", "status",
     "national", "fantasy", "social"}: status is "published", "dry_run", "skipped_exists", "skipped_locked",
-    "failed_no_articles" or "season_complete" for the run as a whole; national/fantasy/social give each part's
-    own status ("published", "dry_run", "skipped_exists", "not_requested", "no_fantasy_week",
+    "failed_no_articles", "failed_no_posts" or "season_complete" for the run as a whole; national/fantasy/social
+    give each part's own status ("published", "dry_run", "skipped_exists", "not_requested", "no_fantasy_week",
     "failed_no_articles", "failed_no_posts", "skipped_no_articles"). A desk is `failed_no_articles` when it planned
     articles in a live run and not one was saved (every writer call failed), and an Agent Wire slate is
     `failed_no_posts` for the same reason (newsroom/social_publish.py `run_social_week`): the run reports that
@@ -496,10 +497,16 @@ def _run_weekly_swarm(
                     todo["social"] = done if res.get("status") in ("published", "dry_run") else res.get("status")
                 else:
                     print(f"[Newsroom] Agent Wire posts: {todo['social']}.")
-                # A desk that planned articles and saved none is not a published week: say so in the run's
-                # own status, so the log and the caller's result never read `published` for an empty slate.
-                overall = "failed_no_articles" if any(
-                    todo[desk] == "failed_no_articles" for desk in ("national", "fantasy")) else done
+                # A desk that planned work and saved none is not a published week: say so in the run's own status,
+                # so the log and the caller's result never read `published` for an empty slate. The Agent Wire
+                # twin (`failed_no_posts`) counts too (M-4206 F1: `overall` ignored it, so a week whose posts all
+                # failed still returned `published`, contrary to the docstring).
+                if any(todo[desk] == "failed_no_articles" for desk in ("national", "fantasy")):
+                    overall = "failed_no_articles"
+                elif todo["social"] == "failed_no_posts":
+                    overall = "failed_no_posts"
+                else:
+                    overall = done
                 return {**result, "status": overall, **todo}
             finally:
                 beat.stage(f"releasing the Week {week} advisory lock")

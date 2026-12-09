@@ -9,6 +9,9 @@ in a brief that carried no coach index at all (docs/reference/FACT_GATE_FLAG_TRI
 """
 
 REGULAR_SEASON_FINAL_WEEK = 18
+# The last publication week of a season: the Super Bowl week (Weeks 19-23 are Wild Card, Divisional, Conference,
+# the Super Bowl bye and the Super Bowl). weekly_run.FINAL_WEEK and the Agent Wire's firing windows share it.
+PUBLICATION_FINAL_WEEK = 23
 
 
 def division_standings(teams, games, before_week: int, history_chips: dict | None = None) -> dict:

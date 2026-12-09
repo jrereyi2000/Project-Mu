@@ -25,9 +25,10 @@ import zlib
 
 from engines.agent_loops.player import LEAK_MAX_PER_WEEK, statement_text
 from engines.game_script_engine import script_summary
+from engines.rookie_rule import ROOKIE_JOIN_SQL, ROOKIE_SQL
 from newsroom.fantasy_desk import fantasy_phase
 from newsroom.roster_moves import TRADE_DEADLINE_WEEK
-from newsroom.season_landscape import REGULAR_SEASON_FINAL_WEEK, division_standings
+from newsroom.season_landscape import PUBLICATION_FINAL_WEEK, REGULAR_SEASON_FINAL_WEEK, division_standings
 
 # The week's size and mix come from week_mix (AGENT_WIRE_VOICE_PLAN §2.4, JR's D4): a total of 80-130 posts that grows
 # with the news, split by `mix_weights` in newsroom/config/social_desk.json scaled by the week's signals, with seeded
@@ -456,7 +457,8 @@ def fetch_player_lines(cur, season: int, week: int) -> list:
     (player_stats names are abbreviated). Each line carries its game's `game_type`, because a season total is
     regular-season only while a recap line can be a playoff game (M-4175 defect 2)."""
     cur.execute("""/* desk:player_lines */
-        SELECT g.week, g.game_type, ps.game_id, ps.team_id, ps.position, ps.player_name,
+        SELECT g.week, COALESCE(g.game_type, 'REGULAR_SEASON') AS game_type, ps.game_id, ps.team_id, ps.position,
+               ps.player_name,
                COALESCE(m.full_name, ps.player_name) AS full_name, m.player_id, COALESCE(m.popularity, 0) AS popularity,
                ps.completions, ps.pass_attempts, ps.pass_yards, ps.pass_tds, ps.interceptions,
                ps.rush_attempts, ps.rush_yards, ps.rush_tds, ps.receptions, ps.rec_yards, ps.rec_tds,
@@ -1149,10 +1151,12 @@ class Week:
         race a post cites. A playoff game's line counts toward the season the game belongs to but never toward these
         totals — otherwise postseason yards land in a regular-season leaderboard (M-4175 defect 2: the 2026 Week 22
         slate cited 6,047 passing yards, which was Burrow's 5,147 regular-season yards plus 900 in the playoffs).
-        A line without a `game_type` counts as regular season, as the pre-column fixtures do."""
+        A line without a `game_type` counts as regular season, as the pre-column fixtures do; the SQL above also
+        COALESCEs a NULL `games.game_type` to regular season, so a NULL never drops a line from a total
+        (M-4206 F5)."""
         tot = {}
         for l in self.ctx["player_lines"]:
-            if l.get("game_type", REGULAR_GAME_TYPE) != REGULAR_GAME_TYPE:
+            if (l.get("game_type") or REGULAR_GAME_TYPE) != REGULAR_GAME_TYPE:
                 continue
             key = (l["player_id"] or l["short_name"], l["team_id"], l["position"])
             t = tot.setdefault(key, {"name": l["name"], "team_id": l["team_id"], "position": l["position"],
@@ -1748,6 +1752,31 @@ def _team_name(teams, tid):
     return f"{t['city']} {t['name']}" if t else f"team {tid}"
 
 
+def _midseason_weeks(cur, season: int, games_by_team: dict) -> dict:
+    """{team_id: the first completed regular-season week by which the team had played that many games}.
+
+    A MIDSEASON firing (engines/coach_hot_seat.py `midseason_seat`) is decided by the weekly run after a week's
+    games with the record it was fired on stored in the row's `inputs`; `decided_at` is the clock of the run that
+    stored it, which a reconstruction or tuning run stamps with one day for every row, so the decision week comes
+    from the evidence instead: the first week the team's completed games reach `inputs.games`. The firing is news
+    the week after it, like every other firing (M-4206 F2)."""
+    out = {}
+    for team_id, games in games_by_team.items():
+        if not games:
+            out[team_id] = None
+            continue
+        cur.execute("""/* topics:midseason_week */
+            SELECT MIN(week) FROM (
+                SELECT week, COUNT(*) OVER (ORDER BY week) AS n FROM games
+                 WHERE season = %s AND status = 'COMPLETED'
+                   AND COALESCE(game_type, 'REGULAR_SEASON') = 'REGULAR_SEASON'
+                   AND (home_team_id = %s OR away_team_id = %s)) x
+            WHERE n >= %s""", (season, team_id, team_id, games))
+        row = cur.fetchone()
+        out[team_id] = row[0] if row else None
+    return out
+
+
 def _last_playoff_weeks(cur, season: int) -> dict:
     """{team_id: week of that team's last completed playoff game} for `season`; {} before the postseason.
     A coach fired after his team's playoff exit (phase PLAYOFF_EXIT) is news the week after that game."""
@@ -1810,7 +1839,9 @@ def load_stored_topics(cur, season: int, week: int, teams: dict) -> list:
     def hot_seat():
         res = []
         cur.execute("""/* topics:hot_seat */
-            SELECT h.season, h.team_id, h.coach_id, c.coach_name, h.score, h.fired, h.phase FROM coach_hot_seat h
+            SELECT h.season, h.team_id, h.coach_id, c.coach_name, h.score, h.fired, h.phase,
+                   h.inputs->>'games', h.inputs->>'wins', h.inputs->>'losses'
+            FROM coach_hot_seat h
             JOIN coaches c ON c.id = h.coach_id WHERE h.season IN (%s, %s)""", (season - 1, season))
         rows = cur.fetchall()
         fired = [r for r in rows if r[0] == season and r[5]]
@@ -1818,18 +1849,33 @@ def load_stored_topics(cur, season: int, week: int, teams: dict) -> list:
         # still posted the Week 18 run's Black Monday firings as news, three weeks after they were decided). The
         # Black Monday phase is decided in the Week 18 run, so it belongs to Week 19's slate
         # (engines/coach_hot_seat.py: "the Week 19 articles already see the firings"); a playoff-exit firing is news
-        # the week after that team's last playoff game. A MIDSEASON firing carries no week here, so the post-season
-        # slate leaves it out rather than re-reporting it out of date.
+        # the week after that team's last playoff game. A MIDSEASON firing carries no week on its row, so its
+        # decision week comes from the row's own evidence (inputs.games: the record he was fired on) via
+        # _midseason_weeks below (M-4206 F2).
         black_monday = [r for r in fired if r[6] == "BLACK_MONDAY" and week == REGULAR_SEASON_FINAL_WEEK + 1]
         if black_monday:
             res.append(_topic(f"coaches_fired:{season}", "HOT_TAKE", "Black Monday",
                               [{"type": "coach", "id": r[2]} for r in black_monday],
                               [f"{r[3]} fired by the {_team_name(teams, r[1])}" for r in black_monday[:4]], 0.7))
+        mid = [r for r in fired if r[6] == "MIDSEASON"]
+        if mid:
+            weeks = _savepoint(cur, "agent_wire_topics_midseason_weeks",
+                               lambda: _midseason_weeks(cur, season, {r[1]: int(r[7]) for r in mid if r[7]}), {})
+            mid = [r for r in mid if weeks.get(r[1]) is not None and week == weeks[r[1]] + 1]
+        if mid:
+            res.append(_topic(f"coaches_fired_midseason:{season}:{week}", "HOT_TAKE", "Coaches fired",
+                              [{"type": "coach", "id": r[2]} for r in mid],
+                              [f"{r[3]} fired by the {_team_name(teams, r[1])} mid-season after a "
+                               f"{r[8] or '?'}-{r[9] or '?'} start" for r in mid[:4]], 0.6))
         exits = [r for r in fired if r[6] == "PLAYOFF_EXIT"]
         if exits:
             last_game = _savepoint(cur, "agent_wire_topics_playoff_exits",
                                    lambda: _last_playoff_weeks(cur, season), {})
-            exits = [r for r in exits if last_game.get(r[1]) is not None and week == last_game[r[1]] + 1]
+            # The Super Bowl loser's last game is the Super Bowl (Week 23), so its firing would be Week 24 news and
+            # there is no Week 24 slate: clamp to the last publication week, so a slate rebuilt after the Super Bowl
+            # (a repair or a rerun of Week 23) still reports it instead of dropping it for ever (M-4206 F3).
+            exits = [r for r in exits if last_game.get(r[1]) is not None
+                     and week == min(last_game[r[1]] + 1, PUBLICATION_FINAL_WEEK)]
         if exits:
             res.append(_topic(f"coaches_fired_exits:{season}:{week}", "HOT_TAKE", "Coaches fired",
                               [{"type": "coach", "id": r[2]} for r in exits],
@@ -1863,6 +1909,9 @@ def load_stored_topics(cur, season: int, week: int, teams: dict) -> list:
                         for r in rows], 0.4)]
 
     def rookies():
+        # The rookie flag is the shared season-aware rule (engines/rookie_rule.py, M-4206 F4): a real rookie of a
+        # post-offseason season carries exp 1 on his row, and a draftee parked on a roster row carries 0, so
+        # `years_of_experience = 0` named the parked draftees instead of the real rookies.
         cur.execute("""/* topics:rookies */
             SELECT ps.player_id, COALESCE(p.full_name, p.player_name), pse.position, pse.team_id, MAX(g.week),
                    COUNT(*), SUM(ps.pass_yards), SUM(ps.pass_tds), SUM(ps.rush_yards), SUM(ps.rec_yards),
@@ -1871,10 +1920,14 @@ def load_stored_topics(cur, season: int, week: int, teams: dict) -> list:
             JOIN games g ON g.id = ps.game_id
             JOIN players p ON p.id = ps.player_id
             JOIN player_seasons pse ON pse.player_id = ps.player_id AND pse.season = g.season
-            WHERE g.season = %s AND g.week < %s AND g.status = 'COMPLETED' AND g.game_type = 'REGULAR_SEASON'
-              AND pse.years_of_experience = 0
+            {rookie_join}
+            WHERE g.season = %s AND g.week < %s AND g.status = 'COMPLETED'
+              AND COALESCE(g.game_type, 'REGULAR_SEASON') = 'REGULAR_SEASON'
+              AND {rookie}
             GROUP BY 1, 2, 3, 4
-            ORDER BY SUM(ps.pass_yards) / 25.0 + SUM(ps.rush_yards) / 10.0 + SUM(ps.rec_yards) / 10.0 DESC LIMIT 3""",
+            ORDER BY SUM(ps.pass_yards) / 25.0 + SUM(ps.rush_yards) / 10.0 + SUM(ps.rec_yards) / 10.0 DESC LIMIT 3"""
+                    .format(rookie=ROOKIE_SQL.format(cur="pse", nxt="pse_next"),
+                            rookie_join=ROOKIE_JOIN_SQL.format(cur="pse", nxt="pse_next")),
                     (season, week))
         rows = [r for r in cur.fetchall() if r[4] is not None and r[4] < week]
         if not rows:

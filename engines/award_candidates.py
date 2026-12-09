@@ -12,7 +12,9 @@ the comparison pool, so the voters' leans (weights on the metric names) are on o
   rating       his roster overall (player_seasons.overall_rating): the reputation term, used mostly for linemen,
                long snappers and special teamers, whose stats say little
 
-MVP/OPOY: offensive players; DPOY: defenders; OROY/DROY: the same, rookies only (years_of_experience 0); COTY:
+MVP/OPOY: offensive players; DPOY: defenders; OROY/DROY: the same, rookies only by the season-aware rule in
+engines/rookie_rule.py (a player's first league season, measured from the next season's row when an offseason load
+has already advanced this one; M-4205 F1); COTY:
 coty_scores (engines/coty_engine.py), base = (coty_score - 50) / 10. Minimum games rule: a player needs MIN_GAMES
 games played (season_stat_general). A player with no games row stays eligible only when his line carries a stat
 (the capture may lack the row for someone who played); a player with no games row and no stats never appeared
@@ -30,6 +32,7 @@ from __future__ import annotations
 
 import statistics
 
+from engines.rookie_rule import ROOKIE_JOIN_SQL, ROOKIE_SQL
 from newsroom.all_pro import ALL_SLOT_QUOTAS, SLOT_COMPATIBLE_POSITIONS
 
 AWARDS = ("MVP", "OPOY", "DPOY", "OROY", "DROY", "COTY")
@@ -38,12 +41,6 @@ MIN_GAMES = 10                 # of 17
 POOL = 15                      # candidates per award the panel sees
 SLOT_POOL = 12                 # candidates per All-Pro slot
 METRICS = ("production", "efficiency", "wins", "record_pace", "rating")
-# every stat a line carries: one non-zero value is eligible()'s evidence that a player appeared in a game
-STAT_FIELDS = ("pass_yards", "pass_tds", "interceptions", "pass_rating", "rush_yards", "rush_tds",
-               "rush_attempts", "receptions", "rec_yards", "rec_tds", "fumb", "tackles", "tfl", "sacks", "ints",
-               "deflections", "forced_fumbles", "tds", "fgm", "fga", "fg_pct", "xpm", "punts", "punt_yards",
-               "punt_net_avg", "punts_in20", "kr_returns", "kr_yards", "kr_avg", "kr_tds", "pr_returns",
-               "pr_yards", "pr_avg", "pr_tds", "sacks_allowed")
 
 QB_POS = {"QB"}
 RB_POS = {"HB", "RB", "FB"}
@@ -299,7 +296,7 @@ def fetch_team_wins(cur, season) -> dict:
 
 LINE_SQL = """
 SELECT ps.player_id, COALESCE(p.full_name, p.player_name), ps.team_id, ps.position, ps.overall_rating,
-       COALESCE(ps.years_of_experience, 99) = 0 AS rookie, g.games_played, g.downs_played,
+       {rookie} AS rookie, g.games_played, g.downs_played,
        s.pass_yards, s.pass_tds, s.interceptions, s.pass_rating, s.rush_yards, s.rush_tds, s.rush_attempts,
        s.receptions, s.rec_yards, s.rec_tds, s.fumb,
        d.tackles, d.tfl, d.sacks, d.ints, d.deflections, d.forced_fumbles, d.tds,
@@ -307,6 +304,7 @@ SELECT ps.player_id, COALESCE(p.full_name, p.player_name), ps.team_id, ps.positi
        kr.returns, kr.yards, kr.average, kr.tds, pr.returns, pr.yards, pr.average, pr.tds, b.sacks_allowed
 FROM player_seasons ps
 JOIN players p ON p.id = ps.player_id
+{rookie_join}
 LEFT JOIN season_stat_general g ON g.season = ps.season AND g.player_id = ps.player_id
 LEFT JOIN (SELECT player_id, sum(pass_yards) pass_yards, sum(pass_tds) pass_tds, sum(interceptions) interceptions,
                   max(pass_rating) pass_rating, sum(rush_yards) rush_yards, sum(rush_tds) rush_tds,
@@ -321,13 +319,17 @@ LEFT JOIN season_stat_kickreturn kr ON kr.season = ps.season AND kr.player_id = 
 LEFT JOIN season_stat_puntreturn pr ON pr.season = ps.season AND pr.player_id = ps.player_id
 LEFT JOIN season_stat_blocking b ON b.season = ps.season AND b.player_id = ps.player_id
 WHERE ps.season = %(s)s AND ps.team_id IS NOT NULL
-"""
+""".format(rookie=ROOKIE_SQL.format(cur="ps", nxt="ps_next"),
+           rookie_join=ROOKIE_JOIN_SQL.format(cur="ps", nxt="ps_next"))
 LINE_FIELDS = ("player_id", "name", "team_id", "position", "overall_rating", "rookie", "games", "downs_played",
                "pass_yards", "pass_tds", "interceptions", "pass_rating", "rush_yards", "rush_tds", "rush_attempts",
                "receptions", "rec_yards", "rec_tds", "fumb", "tackles", "tfl", "sacks", "ints", "deflections",
                "forced_fumbles", "tds", "fgm", "fga", "fg_pct", "xpm", "punts", "punt_yards", "punt_net_avg",
                "punts_in20", "kr_returns", "kr_yards", "kr_avg", "kr_tds", "pr_returns", "pr_yards", "pr_avg",
                "pr_tds", "sacks_allowed")
+# every stat a line carries: one non-zero value is eligible()'s evidence that a player appeared in a game
+# (derived from LINE_FIELDS so a new stat in LINE_SQL is never silently missed; M-4205 F3)
+STAT_FIELDS = LINE_FIELDS[LINE_FIELDS.index("pass_yards"):]
 
 
 def fetch_lines(cur, season) -> list:

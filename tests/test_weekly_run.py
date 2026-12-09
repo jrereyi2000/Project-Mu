@@ -224,7 +224,7 @@ class ArticleStageTests(unittest.TestCase):
     def _run(self, *, dry_run=False, national=True, fantasy=True, social=False,
              national_exists=False, fantasy_exists=False,
              article_workers=None, social_workers=None, max_workers=None,
-             nat_saved=True, fan_saved=True, unfinished=None,
+             nat_saved=True, fan_saved=True, unfinished=None, social_status="published",
              fact_gate="19 articles written, 19 fact-gated (0 flagged)"):
         conn = _RunConn()
         captured = {"conn": conn, "connects": [], "planners": [], "runs": [], "socials": []}
@@ -265,7 +265,7 @@ class ArticleStageTests(unittest.TestCase):
 
         def fake_social(conn_info, season, week, **kw):
             captured["socials"].append({"week": week, **kw})
-            return {"status": "dry_run" if kw.get("dry_run") else "published", "saved": 0}
+            return {"status": "dry_run" if kw.get("dry_run") else social_status, "saved": 0}
 
         def fake_connect(*a, **kw):
             captured["connects"].append(kw)
@@ -410,6 +410,13 @@ class ArticleStageTests(unittest.TestCase):
         self.assertEqual(self.captured["socials"], [])
         self.assertEqual(res["social"], "skipped_no_articles")
         self.assertEqual(res["status"], "failed_no_articles")
+
+    def test_an_agent_wire_slate_that_saved_no_post_is_not_published(self):
+        """M-4206 F1: `overall` only looked at failed_no_articles, so a week whose Agent Wire posts all failed
+        still returned `published`, contrary to the docstring."""
+        res, _ = self._run(social=True, social_status="failed_no_posts")
+        self.assertEqual(res["social"], "failed_no_posts")
+        self.assertEqual(res["status"], "failed_no_posts")
 
     def test_a_rerun_that_saves_its_articles_writes_the_agent_wire_once(self):
         res, _ = self._run(social=True)

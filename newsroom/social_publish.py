@@ -756,7 +756,8 @@ def _publish(conn, cur, ctx, assignments, writer, followers, cfg, slot, tagger, 
             acct = writer.accounts.get(a.get("agent_id"), {})
             saved.append({"id": existing["id"], "assignment": a, "text": existing["text"], "likes": existing["likes"],
                           "posted_at": existing["posted_at"], "agent_id": a.get("agent_id"),
-                          "handle": acct.get("handle", a.get("handle")), "display_name": acct.get("display_name", a.get("handle"))})
+                          "handle": acct.get("handle", a.get("handle")), "display_name": acct.get("display_name", a.get("handle")),
+                          "reused": True})
             log(f"⏭️  [ALREADY PUBLISHED] {a.get('handle', a.get('agent_id'))} {a['kind']} (#{existing['id']})")
         else:
             to_write.append(a)
@@ -812,8 +813,10 @@ def run_social_week(conn_info: str, season: int, week: int, model: str = None, d
     and no reply is a run that stopped part-way, and it is resumed — the posts already stored are reused and only
     the missing ones are written, so a killed run costs no model call for what it saved.
 
-    Status: `published`, `dry_run`, `skipped_exists`; or `failed_no_posts` when the run planned posts and not one was
-    saved (every writer call failed), so a week with no Agent Wire post is never reported as published."""
+    Status: `published`, `dry_run`, `skipped_exists`; or `failed_no_posts` when the run planned posts and wrote not
+    one of them (every writer call failed, every post was a duplicate, or a resumed week reused its stored posts
+    while every new reply failed), so a week with no Agent Wire post built by this run is never reported as
+    published while it stays owed."""
     import psycopg
     cfg = load_config()
     model = model or cfg["model"]
@@ -861,6 +864,12 @@ def run_social_week(conn_info: str, season: int, week: int, model: str = None, d
     total_saved = len(saved) + len(saved_r)
     total_failed = failed + failed_r
     retried = retried_posts + retried_r
+    # Posts this run actually wrote, as opposed to the ones it reused from a resumed week: a run that planned posts
+    # and wrote none of them is `failed_no_posts`, never `published`. That holds when every writer call failed, when
+    # a resumed week's stored posts were reused while every new reply failed, and when every post came back a
+    # duplicate (0 saved, 0 failed) — M-4175 defect 4's twin edge cases (M-4206 F6).
+    written = sum(1 for p in list(saved) + list(saved_r) if not p.get("reused"))
+    planned = len(first) + len(replies)
     summary = f"[Agent Wire] Saved {total_saved} posts ({total_failed} not saved"
     if retried:
         summary += f", {retried} retried after a rate limit"
@@ -870,7 +879,7 @@ def run_social_week(conn_info: str, season: int, week: int, model: str = None, d
     # return `published` with 0 saved, so the log and the run's status claimed a slate that does not exist). It
     # reports `failed_no_posts`, the Agent Wire twin of the article desks' `failed_no_articles` (weekly_run), and the
     # week stays owed: a slate with no post is not a finished slate (`slate_finished`), so the rerun writes it.
-    status = "failed_no_posts" if total_saved == 0 and total_failed else "published"
+    status = "failed_no_posts" if planned and not written else "published"
     return {"status": status, "saved": total_saved, "not_saved": total_failed, "trends": len(trends),
             "cost_usd": round(writer.cost, 4), "cost_notes": dict(writer.cost_notes), "usage": dict(writer.usage)}
 

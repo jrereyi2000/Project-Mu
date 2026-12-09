@@ -90,7 +90,10 @@ def test_rubric_runs_the_three_passes_before_numbers():
     assert "three passes FIRST" in rubric
     assert "Every named person" in rubric
     assert "years_of_experience" in rubric
-    assert "0 = rookie" in rubric
+    # M-4175 defect 5 / M-4205 F1: the status-word rule is the shared season-aware one, never "0 = rookie".
+    assert "his first in the league" in rubric
+    assert "next season's years_of_experience - 1" in rubric
+    assert "0 = rookie" not in rubric
     assert "(winner, loser, score)" in rubric
     assert '"not in evidence"' in rubric
     assert "Never use outside knowledge" in rubric
