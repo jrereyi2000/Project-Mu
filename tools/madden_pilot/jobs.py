@@ -7107,11 +7107,16 @@ def _start_game(pilot):
         # Measured: the receiving view needs no key; the CPU kicks and Madden advances to the
         # offensive play call on its own (F8). Require the scorebug clock as context so a
         # KICKOFF ticker alone can never start this branch, then wait for the real transition.
+        # Also accept GAME_KICKOFF if a pre-play-call kickoff scorebug banner appeared before
+        # the kicking team's kickoff play-call panel and then transitioned into GAME_KICKOFF.
         if read_game_clock(pilot.frame) is None:
             pilot.stop("watch-game: the receiving kickoff frame has no readable scorebug clock; "
                        "not sending any key to a kick state nobody has measured", Stuck)
-        _, screen = wait_known(pilot, ["GAME_PLAY_CALL"], GAME_INTRO_TIMEOUT, poll=2.0,
+        _, screen = wait_known(pilot, ["GAME_PLAY_CALL", "GAME_KICKOFF"], GAME_INTRO_TIMEOUT, poll=2.0,
                                what="the automatic receiving kickoff transition to the play call")
+        if screen == "GAME_KICKOFF":
+            pilot.press("select", hold=KICK_HOLD, _confirm=True, wait=2.0)   # a hold, not a tap (S-1)
+            return screen, "kicking"
         return screen, "receiving"
     return screen, "in-play"
 

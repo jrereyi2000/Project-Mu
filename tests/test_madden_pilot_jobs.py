@@ -14,7 +14,7 @@ from tools.madden_pilot import __main__ as cli
 from tools.madden_pilot import jobs
 from tools.madden_pilot.__main__ import LOADING, ScriptedMadden
 from tools.madden_pilot.navigate import Pilot, Stuck
-from tools.madden_pilot.screens import UNKNOWN, Frame, load_catalog
+from tools.madden_pilot.screens import UNKNOWN, Frame, classify, load_catalog
 
 CAT = load_catalog()
 
@@ -5877,3 +5877,101 @@ def test_advance_accepts_week_18_to_wildcard_via_save_header(tmp_path, notices, 
                        watcher=lambda: False, folder=folder, save_shas=tmp_path / "shas.json", quit=False)
     assert out["status"] == "ok", out
     assert (folder / "CAREER-TUNE-X").read_bytes() == b"wc"
+
+
+def test_kickoff_play_call_not_classified_as_receive_and_waits_for_game_kickoff(tmp_path, notices):
+    """M-4126 / M-4141 / M-4142: kicking kickoff play-call (CAR / SPECIAL TEAMS, NORMAL / HEAVY /
+    ONSIDE, KICKOFF LEFT / MIDDLE / RIGHT) must not classify as GAME_KICKOFF_RECEIVE, and
+    jobs._start_game must accept GAME_KICKOFF after an initial KICKOFF scorebug banner and kick.
+    """
+    playcall_lines = [
+        "CAR/ SPECIAL TEAMS", "NORMAL", "HEAVY", "ONSIDE", "3 PLAYS",
+        "KICKOFF LEFT", "KICKOFF MIDDLE", "KICKOFF RIGHT", "KICKOFF NORMAL",
+        "SUPER SIM", "TAB COACH ADJUSTMENTS", "1st 11:00", "KICKOFF", "35", "WEEK 2",
+    ]
+    playcall_frame = Frame(None, [{"text": ln, "box": [100, 40 * i, 200, 30], "line": i}
+                                  for i, ln in enumerate(playcall_lines)], playcall_lines, [2882, 1623])
+    assert classify(playcall_frame, CAT) == UNKNOWN
+
+    wg_steps = (Path(__file__).resolve().parents[1] / "data" / "pilot_runs"
+                / "2026-12-08_142951_watch-game" / "steps")
+    if wg_steps.is_dir():
+        for step in range(50, 58):
+            matches = sorted(wg_steps.glob(f"{step:04d}_*.json"))
+            assert matches, step
+            doc = json.loads(matches[0].read_text())
+            assert classify(Frame(None, doc["words"], doc["lines"], doc.get("size")), CAT) == UNKNOWN, step
+        for step in range(58, 70):
+            matches = sorted(wg_steps.glob(f"{step:04d}_*.json"))
+            assert matches, step
+            doc = json.loads(matches[0].read_text())
+            assert classify(Frame(None, doc["words"], doc["lines"], doc.get("size")), CAT) == "GAME_KICKOFF", step
+
+    banner_words = [
+        {"text": "1st", "box": [2200, 1450, 50, 30], "line": 0},
+        {"text": "11:00", "box": [2260, 1450, 80, 30], "line": 0},
+        {"text": "KICKOFF", "box": [2360, 1450, 110, 30], "line": 1},
+    ]
+    banner_lines = ["1st 11:00", "KICKOFF"]
+
+    class KickingAfterBanner(ScriptedMadden):
+        def __init__(self):
+            super().__init__(CAT, start="HUB_GAMEDAY", tiles=("TUNE-X",), out=lambda s: None)
+            self._seq = [
+                (banner_words, banner_lines),
+                (playcall_frame.words, playcall_frame.lines),
+            ]
+            self._at_kickoff = False
+
+        def game_key(self, name, label, select):
+            if name == select and self.screen == "GAME_PREGAME_READY" and label == "READY":
+                self.pending = []
+                self.go("GAME_KICKOFF_RECEIVE")
+                return True
+            return super().game_key(name, label, select)
+
+        def call(self, cmd):
+            if cmd[0] == "look" and self.screen == "GAME_KICKOFF_RECEIVE" and not self._at_kickoff:
+                self.looks += 1
+                if self._seq:
+                    w, ln = self._seq.pop(0)
+                    return {"ok": True, "png": None, "words": w, "lines": ln, "size": [2882, 1623]}
+                self._at_kickoff = True
+                self.go("GAME_KICKOFF")
+            return super().call(cmd)
+
+    fake = KickingAfterBanner()
+    pilot = make_pilot(tmp_path / "kick", fake)
+    screen, how = jobs._start_game(pilot)
+    assert (screen, how) == ("GAME_KICKOFF", "kicking")
+    kick_presses = [e for e in fake.key_log if e["screen"] == "GAME_KICKOFF" and e["name"] == "space"]
+    assert len(kick_presses) == 1 and kick_presses[0]["hold"] == jobs.KICK_HOLD, kick_presses
+
+    # Receiving branch still advances to GAME_PLAY_CALL as "receiving"
+    class ReceivingMadden(ScriptedMadden):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self._rx_looks = 0
+
+        def game_key(self, name, label, select):
+            if name == select and self.screen == "GAME_PREGAME_READY" and label == "READY":
+                self.pending = []
+                self.go("GAME_KICKOFF_RECEIVE")
+                return True
+            return super().game_key(name, label, select)
+
+        def call(self, cmd):
+            if cmd[0] == "look" and self.screen == "GAME_KICKOFF_RECEIVE":
+                self._rx_looks += 1
+                if self._rx_looks >= 2:
+                    self.go("GAME_PLAY_CALL")
+                    return super().call(cmd)
+                self.looks += 1
+                return {"ok": True, "png": None, "words": banner_words, "lines": banner_lines,
+                        "size": [2882, 1623]}
+            return super().call(cmd)
+
+    fake_rx = ReceivingMadden(CAT, start="HUB_GAMEDAY", tiles=("TUNE-X",), out=lambda s: None)
+    pilot_rx = make_pilot(tmp_path / "rx", fake_rx)
+    screen_rx, how_rx = jobs._start_game(pilot_rx)
+    assert (screen_rx, how_rx) == ("GAME_PLAY_CALL", "receiving")

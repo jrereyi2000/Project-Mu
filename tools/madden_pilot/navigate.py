@@ -26,10 +26,10 @@ import time
 from collections import deque
 from pathlib import Path
 
-from tools.madden_pilot.screens import (UNKNOWN, Frame, border_highlight, classify,
-                                        dialog_button_highlight, label_match,
+from tools.madden_pilot.screens import (UNKNOWN, Frame, _frame_size, border_highlight,
+                                        classify, dialog_button_highlight, label_match,
                                         landing_card_highlight, landing_card_read,
-                                        nearest_screens, norm,
+                                        menu_option_box, nearest_screens, norm,
                                         rail_band, readable_image, unknown_signature)
 from tools.madden_pilot import sim, win
 
@@ -160,11 +160,18 @@ def rail_band_lines(frame, rail, band):
     """
     if frame is None or band is None:
         return []
+    width, _ = _frame_size(frame)
+    scale_x = (width / 1920.0) if width else 1.0
     try:
-        x0, x1 = (float(v) for v in (rail.get("x") or [0.0, 1e9])[:2])
+        x_spec = rail.get("x")
+        if x_spec is not None:
+            x0, x1 = (float(v) * scale_x for v in x_spec[:2])
+        else:
+            x0, x1 = 0.0, 1e9
         top, bottom = float(band[0]), float(band[1])
     except (TypeError, ValueError):
         return []
+    margin = RAIL_WORD_MARGIN * scale_x
     groups = {}
     for word in getattr(frame, "words", None) or []:
         box = word.get("box")
@@ -176,7 +183,7 @@ def rail_band_lines(frame, rail, band):
             continue
         if y < top or y + height > bottom:
             continue
-        if left < x0 - RAIL_WORD_MARGIN or left + width > x1 + RAIL_WORD_MARGIN:
+        if left < x0 - margin or left + width > x1 + margin:
             continue
         groups.setdefault(word.get("line", len(groups)), []).append(word)
     return [" ".join(norm(w.get("text") or "") for w in line).strip() for line in groups.values()]
@@ -245,9 +252,11 @@ def rail_layout_refusal(frame, spec):
     rows = list(rail.get("rows") or [])
     if not rows or frame is None:
         return None
+    _, frame_height = _frame_size(frame)
+    scale_y = (frame_height / 1080.0) if frame_height else 1.0
     try:
-        top, pitch = float(rail["top"]), float(rail["pitch"])
-        height = float(rail.get("height") or 95)
+        top, pitch = float(rail["top"]) * scale_y, float(rail["pitch"]) * scale_y
+        height = float(rail.get("height") or 95) * scale_y
     except (KeyError, TypeError, ValueError):
         return None
     if pitch <= 0:
@@ -1407,10 +1416,12 @@ class Pilot:
         ordinary border read decides and this never runs), and exactly one row-height selection
         rectangle sits inside that gap.
         """
-        anchors = (self.spec(screen).get("row_anchors") or {}).get(label)
+        spec = self.spec(screen)
+        anchors = (spec.get("row_anchors") or {}).get(label)
         if not anchors or len(anchors) != 2 or self.frame is None:
             return False
-        if self.frame.find(label) is not None:
+        if menu_option_box(self.frame, label, options=spec.get("options") or [],
+                           aliases=spec.get("aliases"), nav=spec.get("nav", "vertical")) is not None:
             return False
         return self.row_selected_between(anchors[0], anchors[1])
 
@@ -1426,13 +1437,16 @@ class Pilot:
         rail = spec.get("rail")
         if not rail or not rail.get("rows"):
             return None
-        band = rail_band(frame or self.frame, rail)
+        frame = frame or self.frame
+        band = rail_band(frame, rail)
         if band is None:
             return None
-        top = float(rail["top"])
-        pitch = float(rail["pitch"])
-        height = float(rail.get("height") or (band[1] - band[0] + 1))
-        tol = float(rail.get("tolerance", 6))
+        _, frame_height = _frame_size(frame)
+        scale_y = (frame_height / 1080.0) if frame_height else 1.0
+        top = float(rail["top"]) * scale_y
+        pitch = float(rail["pitch"]) * scale_y
+        height = float(rail["height"]) * scale_y if rail.get("height") else float(band[1] - band[0] + 1)
+        tol = float(rail.get("tolerance", 6)) * scale_y
         rows = list(rail["rows"])
         if pitch <= 0:
             return None
@@ -1604,9 +1618,13 @@ class Pilot:
                     self.stop(f"highlight on {screen} is unreadable; {label!r} is not shown "
                               f"selected and no key is pressed", Stuck)
             key = fwd
-            a, b = (self.frame.find(cur) if cur else None), self.frame.find(label)
-            if b is None and norm(label) == "SUPER":
-                b = self.frame.find("SUPER SIM")
+            nav = spec.get("nav", "vertical")
+            aliases = spec.get("aliases")
+            a = (menu_option_box(self.frame, cur, options=opts, aliases=aliases, nav=nav)
+                 if cur else None)
+            fallbacks = ("SUPER SIM",) if norm(label) == "SUPER" else ()
+            b = menu_option_box(self.frame, label, options=opts, aliases=aliases, nav=nav,
+                                fallback_phrases=fallbacks)
             if cur is None and b is None:
                 # Neither the selection nor the target is readable: an arrow now is a blind
                 # press onto whatever the cursor happens to sit on (M-1000 finding 2 left it on

@@ -1259,3 +1259,206 @@ def test_the_real_coker_card_rail_is_refused_offline(tmp_path):
     assert "SET AS" in str(stop.value), str(stop.value)
     assert driver.keys == [], driver.keys
 
+
+def test_hub_roster_highlight_ignores_manage_roster_tab_and_selects_menu_row(tmp_path):
+    """M-4138 Finding A / M-4141 / M-4142: Pilot.highlight('ROSTER') on HUB_ROSTER must target the
+    left-menu ROSTER row (x~58, y=390), never the top tab bar's MANAGE ROSTER (x=682, y=30), and
+    _row_confirm_ok must still confirm ROSTER when its own menu word vanishes while MANAGE ROSTER
+    remains readable.
+    """
+    from tools.madden_pilot.screens import menu_option_box
+
+    base_words = [
+        {"text": "GAMEDAY", "box": [240, 30, 120, 48], "line": 0},
+        {"text": "WEEKLY", "box": [380, 30, 110, 48], "line": 1},
+        {"text": "HUB", "box": [498, 30, 60, 48], "line": 1},
+        {"text": "MANAGE", "box": [572, 30, 104, 50], "line": 2},
+        {"text": "ROSTER", "box": [682, 30, 110, 50], "line": 2},
+        {"text": "ADJUST", "box": [60, 298, 94, 48], "line": 3},
+        {"text": "LINEUP", "box": [162, 298, 94, 48], "line": 3},
+        {"text": "ROSTER", "box": [58, 390, 104, 52], "line": 4},
+        {"text": "CONTRACTS", "box": [58, 482, 144, 48], "line": 5},
+        {"text": "DEPTH", "box": [58, 574, 88, 48], "line": 6},
+        {"text": "CHART", "box": [152, 574, 88, 48], "line": 6},
+        {"text": "TEAM", "box": [58, 666, 76, 48], "line": 7},
+        {"text": "SALARY", "box": [140, 666, 98, 48], "line": 7},
+        {"text": "INJURY", "box": [58, 758, 94, 48], "line": 8},
+        {"text": "REPORT", "box": [158, 758, 98, 48], "line": 8},
+        {"text": "TRADE", "box": [58, 850, 86, 48], "line": 9},
+        {"text": "TEAM", "box": [58, 942, 76, 48], "line": 10},
+        {"text": "SCHEMES", "box": [140, 942, 118, 48], "line": 10},
+    ]
+    from PIL import Image
+    png_on_adjust = tmp_path / "adjust.png"
+    img = Image.new("L", (2882, 1623), 20)
+    px = img.load()
+    # White filled band over ADJUST LINEUP (y=290..356)
+    for y in range(290, 356):
+        for x in range(48, 300):
+            px[x, y] = 240
+    img.save(png_on_adjust)
+
+    png_on_roster = tmp_path / "roster.png"
+    img2 = Image.new("L", (2882, 1623), 20)
+    px2 = img2.load()
+    # White filled band over ROSTER (y=382..448)
+    for y in range(382, 448):
+        for x in range(48, 300):
+            px2[x, y] = 240
+    img2.save(png_on_roster)
+
+    f_adjust = Frame(str(png_on_adjust), base_words, size=[2882, 1623])
+    f_roster = Frame(str(png_on_roster), base_words, size=[2882, 1623])
+    spec_hr = CAT["screens"]["HUB_ROSTER"]
+    box = menu_option_box(f_adjust, "ROSTER", options=spec_hr["options"], aliases=spec_hr["aliases"])
+    assert box == [58.0, 390.0, 104.0, 52.0], box
+
+    pilot, driver = _pilot(tmp_path / "p1", [f_adjust, f_roster])
+    pilot.look()
+    pilot.highlight("ROSTER")
+    assert driver.presses == ["down"], driver.keys
+
+    # Also when ROSTER vanishes from the left menu while MANAGE ROSTER stays in the tab bar,
+    # _row_confirm_ok must ignore MANAGE ROSTER and confirm via the selection band between anchors.
+    vanished_words = [w for w in base_words if not (w["line"] == 4 and w["text"] == "ROSTER")]
+    f_vanished = Frame(str(png_on_roster), vanished_words, size=[2882, 1623])
+    pilot2, driver2 = _pilot(tmp_path / "p2", f_vanished)
+    pilot2.look()
+    assert pilot2._row_confirm_ok("ROSTER", "HUB_ROSTER") is True
+    pilot2.highlight("ROSTER")
+    assert driver2.presses == [], driver2.keys
+
+    # Check other highlight() callers with duplicate/substring screen text:
+    # 1. PAUSE_MENU: SUPER vs SUPER BOWL ticker below
+    pause_words = [
+        {"text": "RESUME", "box": [100, 100, 100, 30], "line": 0},
+        {"text": "SUPER", "box": [100, 200, 100, 30], "line": 1},
+        {"text": "QUIT", "box": [100, 300, 60, 30], "line": 2},
+        {"text": "GAME", "box": [168, 300, 60, 30], "line": 2},
+        {"text": "SUPER", "box": [600, 50, 90, 24], "line": 3},
+        {"text": "BOWL", "box": [700, 50, 80, 24], "line": 3},
+    ]
+    f_pause = Frame(None, pause_words, size=[1920, 1080])
+    assert menu_option_box(f_pause, "SUPER", options=CAT["screens"]["PAUSE_MENU"]["options"]) == [100.0, 200.0, 100.0, 30.0]
+
+    # 2. HUB_OPTIONS: OPTIONS tab vs GAME OPTIONS menu row
+    opt_words = [
+        {"text": "OPTIONS", "box": [1100, 30, 110, 30], "line": 0},
+        {"text": "USER", "box": [43, 255, 60, 20], "line": 1},
+        {"text": "SETTINGS", "box": [110, 255, 90, 20], "line": 1},
+        {"text": "LEAGUE", "box": [43, 317, 80, 21], "line": 2},
+        {"text": "SETTINGS", "box": [130, 317, 90, 21], "line": 2},
+        {"text": "GAME", "box": [43, 369, 60, 21], "line": 3},
+        {"text": "OPTIONS", "box": [110, 369, 90, 21], "line": 3},
+    ]
+    f_opt = Frame(None, opt_words, size=[1920, 1080])
+    assert menu_option_box(f_opt, "GAME OPTIONS", options=CAT["screens"]["HUB_OPTIONS"]["options"]) == [43.0, 369.0, 157.0, 21.0]
+
+    # 3. FRANCHISE_LANDING (horizontal): CREATE / LOAD
+    land_words = [
+        {"text": "CONTINUE", "box": [172, 866, 103, 24], "line": 0},
+        {"text": "CREATE", "box": [607, 854, 65, 24], "line": 1},
+        {"text": "/", "box": [674, 854, 8, 24], "line": 1},
+        {"text": "LOAD", "box": [684, 854, 40, 24], "line": 1},
+        {"text": "SEARCH", "box": [1042, 855, 60, 21], "line": 2},
+    ]
+    f_land = Frame(None, land_words, size=[1920, 1080])
+    assert menu_option_box(f_land, "CREATE / LOAD", options=CAT["screens"]["FRANCHISE_LANDING"]["options"], nav="horizontal") == [607.0, 854.0, 117.0, 24.0]
+
+    # Real item7_r2 trace frames when data/pilot_runs is present:
+    r2_dir = CORPUS / "2026-12-08_cpu_ocr_item7_r2" / "steps"
+    if (r2_dir / "0019_HUB_ROSTER.json").is_file():
+        d19 = json.loads((r2_dir / "0019_HUB_ROSTER.json").read_text())
+        fr19 = Frame(str(r2_dir / "0019_HUB_ROSTER.png"), d19["words"], d19["lines"])
+        assert menu_option_box(fr19, "ROSTER", options=spec_hr["options"], aliases=spec_hr["aliases"]) == [58.0, 390.0, 100.0, 50.0]
+        p_real, d_real = _pilot(tmp_path / "p_real", [fr19, f_roster])
+        p_real.look()
+        p_real.highlight("ROSTER")
+        assert d_real.presses == ["down"], d_real.keys
+
+
+def test_player_card_rail_scales_to_2882x1623_synthetic_and_real_corpus(tmp_path):
+    """M-4138 Finding B / M-4141 / M-4142: rail_band, rail_layout_refusal, rail_selected, and
+    rail_walk scale 1080p rail geometry to frame size (2882x1623) while ignoring off-height blocks.
+    """
+    from PIL import Image
+    from tools.madden_pilot.navigate import rail_layout_refusal
+    from tools.madden_pilot.screens import rail_band as band_of
+
+    w, h = 2882, 1623
+    sy = h / 1080.0
+    png = tmp_path / "card_2882.png"
+    img = Image.new("L", (w, h), 20)
+    px = img.load()
+    # Scaled GOALS outline at 2882x1623: rows 198..340 (143 px tall) inside scaled x=[30, 218]
+    for y in range(198, 341):
+        px[38, y] = 240
+        px[205, y] = 240
+    for x in range(38, 206):
+        px[x, 198] = 240
+        px[x, 340] = 240
+    # Spurious 120-px solid white block at y=1419..1538 (like item7_r5): must NOT confuse rail_band
+    for y in range(1419, 1539):
+        for x in range(0, 250):
+            px[x, y] = 240
+    img.save(png)
+
+    words = [
+        {"text": "PLAYER", "box": [248, 482, 136, 36], "line": 0},
+        {"text": "PROFILE", "box": [392, 482, 142, 36], "line": 0},
+        {"text": "GOALS", "box": [94, 278, 60, 36], "line": 1},
+        {"text": "VEW", "box": [62, 406, 34, 34], "line": 2},
+        {"text": "INDEPTH", "box": [102, 406, 72, 34], "line": 2},
+        {"text": "CHART", "box": [92, 430, 50, 30], "line": 3},
+        {"text": "STATS", "box": [84, 542, 50, 34], "line": 4},
+        {"text": "&", "box": [140, 542, 10, 34], "line": 4},
+        {"text": "CONTRACTS", "box": [62, 562, 108, 34], "line": 5},
+        {"text": "REMOVE", "box": [78, 678, 56, 34], "line": 6},
+        {"text": "AS", "box": [140, 678, 22, 34], "line": 6},
+        {"text": "CAAPTAIN", "box": [80, 700, 78, 34], "line": 7},
+        {"text": "ADD", "box": [60, 815, 34, 34], "line": 8},
+        {"text": "TO", "box": [100, 815, 22, 34], "line": 8},
+        {"text": "TRADE", "box": [122, 815, 50, 34], "line": 8},
+        {"text": "BLOCK", "box": [94, 841, 46, 28], "line": 9},
+        {"text": "TRADE", "box": [70, 963, 54, 36], "line": 10},
+        {"text": "AWAY", "box": [124, 963, 48, 36], "line": 10},
+        {"text": "RELEASE", "box": [88, 1097, 66, 38], "line": 11},
+        {"text": "EDIT", "box": [74, 1235, 32, 36], "line": 12},
+        {"text": "PLAYER", "box": [116, 1235, 50, 36], "line": 12},
+    ]
+    frame = Frame(str(png), words, size=[w, h])
+    spec_pc = CAT["screens"]["PLAYER_CARD"]
+    assert abs(sy - 1.502777) < 1e-4
+    assert band_of(frame, spec_pc["rail"]) == (198, 340)
+    assert rail_layout_refusal(frame, spec_pc) is None
+    pilot, _ = _pilot(tmp_path / "syn", frame)
+    pilot.look()
+    assert pilot.rail_selected() == (0, "GOALS")
+
+    # Real 2882x1623 corpus frames from item7_r5 and item7_r6 when data/pilot_runs is present:
+    r5_card = CORPUS / "2026-12-08_cpu_ocr_item7_r5" / "steps" / "0002_PLAYER_CARD.json"
+    if r5_card.is_file():
+        d5 = json.loads(r5_card.read_text())
+        f5 = Frame(str(r5_card.with_suffix(".png")), d5["words"], d5["lines"])
+        assert band_of(f5, spec_pc["rail"]) == (198, 340)
+        assert rail_layout_refusal(f5, spec_pc) is None
+        p5, _ = _pilot(tmp_path / "r5", f5)
+        p5.look()
+        assert p5.rail_selected() == (0, "GOALS")
+
+    r6_dir = CORPUS / "2026-12-08_cpu_ocr_item7_r6" / "steps"
+    r6_cards = [r6_dir / f"000{k}_PLAYER_CARD.json" for k in range(1, 9)]
+    if all(p.is_file() for p in r6_cards):
+        frames6 = []
+        for p in r6_cards:
+            dk = json.loads(p.read_text())
+            frames6.append(Frame(str(p.with_suffix(".png")), dk["words"], dk["lines"]))
+        p6, d6 = _pilot(tmp_path / "r6", frames6)
+        p6.look()
+        assert p6.rail_selected() == (0, "GOALS")
+        p6.rail_walk("EDIT PLAYER")
+        assert p6.rail_selected() == (7, "EDIT PLAYER")
+        p6.confirm_on("PLAYER_CARD", "EDIT PLAYER")
+        assert d6.presses == ["down"] * 7 + ["space"], d6.keys
+
+

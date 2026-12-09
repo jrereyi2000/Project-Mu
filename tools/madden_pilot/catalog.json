@@ -200,7 +200,7 @@
       "exits": {}
     },
     "GAME_KICKOFF_RECEIVE": {
-      "note": "MEASURED 2026-11-12 (data/pilot_runs/audit-visual-supersim-0806e87/steps/0047_UNKNOWN.*): the receiving team's pre-snap kickoff. KICKOFF as its own banner line over the scorebug (1st 11:00), Carolina receiver selected, players downfield, and none of the kicking panel's controls. The receiver does not kick: the CPU kicks and the game advances on its own to the offensive play call (same run: Q1 10:56 COACH SUGGESTIONS/PLAY CALL, no agent key). No Space, Enter or any other key is pressed here; watch-game waits for GAME_PLAY_CALL and then uses the existing guarded pause/supersim route. `line_is` is what keeps a later '(...) KICKOFF ON CHI 35' ticker from counting as this pre-snap state, and no player surname is used as an anchor because it changes with the roster.",
+      "note": "MEASURED 2026-11-12 (data/pilot_runs/audit-visual-supersim-0806e87/steps/0047_UNKNOWN.*): the receiving team's pre-snap kickoff. KICKOFF as its own banner line over the scorebug (1st 11:00), Carolina receiver selected, players downfield, and none of the kicking panel's controls. The receiver does not kick: the CPU kicks and the game advances on its own to the offensive play call (same run: Q1 10:56 COACH SUGGESTIONS/PLAY CALL, no agent key). No Space, Enter or any other key is pressed here; watch-game waits for GAME_PLAY_CALL and then uses the existing guarded pause/supersim route. `line_is` is what keeps a later '(...) KICKOFF ON CHI 35' ticker from counting as this pre-snap state, and no player surname is used as an anchor because it changes with the roster. Kicking kickoff play-call plays (KICKOFF LEFT, KICKOFF MIDDLE, KICKOFF RIGHT, KICKOFF NORMAL) are excluded in `none` so kicking teams wait into GAME_KICKOFF instead of triggering the receiving branch (M-4126 / M-4141).",
       "all": [
         "KICKOFF"
       ],
@@ -212,6 +212,10 @@
         "DEEP KICK",
         "PLACEMENT",
         "POWER SQUIB",
+        "KICKOFF LEFT",
+        "KICKOFF MIDDLE",
+        "KICKOFF RIGHT",
+        "KICKOFF NORMAL",
         "RESUME",
         "QUIT GAME",
         "CURRENT FRANCHISES",
@@ -1173,14 +1177,17 @@
       "aliases": {
         "VIEW IN DEPTH CHART": [
           "VIP\" IN DEPTH",
-          "IN DEPTH CHART"
+          "IN DEPTH CHART",
+          "VEW INDEPTH CHART",
+          "VIEW IN DEPTH CHT"
         ],
         "STATS & CONTRACTS": [
           "CONTRACTS",
           "STATS &"
         ],
         "REMOVE AS CAPTAIN": [
-          "REMOVEAS CAPTAIN"
+          "REMOVEAS CAPTAIN",
+          "REMOVE AS CAAPTAIN"
         ],
         "TRADE AWAY": [
           "TRADEAWAY"
@@ -2091,7 +2098,9 @@
         "CUSTOM PLAY OPTIONS",
         "NEWS CENTER",
         "SIMULATING",
-        "ADVANCING"
+        "ADVANCING",
+        "PREPARING GAME",
+        "PLEASE STAND BY"
       ],
       "confirm_ok": [
         "PRESS ANY BUTTON",

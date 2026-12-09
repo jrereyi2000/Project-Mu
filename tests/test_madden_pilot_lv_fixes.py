@@ -544,3 +544,56 @@ def test_empty_pool_hold_esc_opens_live_event_frenzy_modal():
     png = str(FIXTURES / "pshd_stop01_5_0020_live_event_frenzy_modal.png")
     frame = Frame(png, doc["words"], doc["lines"], doc.get("size") or [1920, 1080])
     assert classify(frame, CAT) == "LIVE_EVENT_FRENZY_MODAL"
+
+
+def test_preparing_game_with_clean_madden_word_stays_unknown_and_wait_menu_waits(tmp_path):
+    """M-4138 Launch note / M-4141 / M-4142: PREPARING GAME / PLEASE STAND BY. with clean 'MADDEN'
+    must classify UNKNOWN (PREPARING_GAME), not TITLE_SCREEN, so wait_menu waits for PRESS ANY
+    BUTTON instead of failing Forbidden.
+    """
+    from tools.madden_pilot.screens import unknown_signature
+
+    prep_lines = [
+        "18", "MADDEN", "EA", "SPORTS",
+        "Warning: Read Before Playing",
+        "PREPARING GAME",
+        "PLEASE STAND BY.",
+        "C2026 ELECTRONIC ARTS INC.",
+        "Frostbite",
+    ]
+    prep_frame = Frame(None, [{"text": w, "box": [100, 40 * i, 120, 30], "line": i}
+                              for i, w in enumerate(prep_lines)], prep_lines, [1920, 1080])
+    assert classify(prep_frame, CAT) == UNKNOWN
+    sig, _ = unknown_signature(prep_frame, CAT)
+    assert sig == "PREPARING_GAME"
+
+    launch_step = (Path(__file__).resolve().parents[1] / "data" / "pilot_runs"
+                   / "2026-12-08_185204_launch" / "steps" / "0001_TITLE_SCREEN.json")
+    if launch_step.is_file():
+        doc = json.loads(launch_step.read_text())
+        real_frame = Frame(None, doc["words"], doc["lines"], doc.get("size"))
+        assert classify(real_frame, CAT) == UNKNOWN
+        real_sig, _ = unknown_signature(real_frame, CAT)
+        assert real_sig == "PREPARING_GAME"
+
+    class BootPrepMadden(ScriptedMadden):
+        def __init__(self):
+            super().__init__(CAT, start="TITLE_SCREEN", tiles=("TUNE-X",), out=lambda s: None)
+            self._prep_looks = 2
+
+        def call(self, cmd):
+            if cmd[0] == "look" and self._prep_looks > 0:
+                self._prep_looks -= 1
+                self.looks += 1
+                return {"ok": True, "png": None, "words": prep_frame.words,
+                        "lines": prep_frame.lines, "size": [1920, 1080]}
+            return super().call(cmd)
+
+    fake = BootPrepMadden()
+    t = [0.0]
+    pilot = Pilot(CAT, tmp_path / "run", driver=fake, sleep=lambda s: t.__setitem__(0, t[0] + s),
+                  clock=lambda: t[0])
+    _, screen = jobs.wait_menu(pilot, timeout=30.0, poll=1.0, stall=0)
+    assert screen in jobs.MENU_SCREENS
+    assert any(entry["screen"] == "TITLE_SCREEN" and entry["name"] == "space"
+               for entry in fake.key_log), fake.key_log

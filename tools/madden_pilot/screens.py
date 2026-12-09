@@ -575,6 +575,106 @@ def _fuzzy_option_box(frame, label, labels, exact_boxes, min_ratio=0.75, min_mar
     return candidates[0][1]
 
 
+def _find_option_hits(frame, label, aliases=None, fallback_phrases=()):
+    """Return valid ``[(box, exact_line), ...]`` matches for `label`, aliases, or fallback phrases."""
+    hits = frame.find_all(label)
+    if not hits and aliases:
+        for reading in aliases.get(label) or []:
+            hits = frame.find_all(reading)
+            if hits:
+                break
+    if not hits and fallback_phrases:
+        for phrase in fallback_phrases:
+            hits = frame.find_all(phrase)
+            if hits:
+                break
+    return [
+        ((float(b[0]), float(b[1]), float(b[2]), float(b[3])), exact)
+        for b, exact in hits if b and float(b[2]) > 0 and float(b[3]) > 0
+    ]
+
+
+def _menu_axis_anchor(raw_cands, nav, axis_dim, min_anchors):
+    """Return `(axis_pos, tol)` when a strict majority (>= `min_anchors`) of single-hit options
+    cluster along `nav` within `tol`, tolerating a stray header/tab hit outside the menu.
+    """
+    idx = 0 if nav == "vertical" else 1
+    tol = max(40.0, 0.08 * float(axis_dim))
+    coords = sorted(cands[0][0][idx] for _, cands in raw_cands if len(cands) == 1)
+    if len(coords) < min_anchors:
+        return None, tol
+    best_cluster: list[float] = []
+    for c in coords:
+        cluster = [x for x in coords if abs(x - c) <= tol]
+        if len(cluster) > len(best_cluster):
+            best_cluster = cluster
+    if len(best_cluster) >= min_anchors and len(best_cluster) * 2 > len(coords):
+        return best_cluster[len(best_cluster) // 2], tol
+    return None, tol
+
+
+def _pick_option_box(cands, nav="vertical", axis_pos=None, tol=0.0, *, allow_unaligned=True):
+    """Choose the menu box for one option from `cands`, preferring alignment then exact-line hits."""
+    pool_cands = cands
+    if axis_pos is not None:
+        idx = 0 if nav == "vertical" else 1
+        aligned = [(b, exact) for b, exact in cands if abs(b[idx] - axis_pos) <= tol]
+        if aligned:
+            pool_cands = aligned
+        elif not allow_unaligned:
+            return None
+    exact_only = [b for b, exact in pool_cands if exact]
+    pool = exact_only if exact_only else [b for b, _ in pool_cands]
+    if len(pool) > 1 and axis_pos is not None:
+        idx = 0 if nav == "vertical" else 1
+        best_b = min(pool, key=lambda b: abs(b[idx] - axis_pos))
+        if abs(best_b[idx] - axis_pos) <= tol:
+            return best_b
+    return pool[0]
+
+
+def resolve_option_boxes(frame, labels, width, aliases=None, nav="vertical", min_anchors=3):
+    """Resolve `[(label, box), ...]` and `missing` for menu `labels`, disambiguating repeats."""
+    raw_cands: list[tuple[str, list[tuple[tuple[float, float, float, float], bool]]]] = []
+    missing: list[str] = []
+    for label in labels:
+        valid = _find_option_hits(frame, label, aliases=aliases)
+        if valid:
+            raw_cands.append((label, valid))
+        else:
+            missing.append(label)
+    axis_pos, tol = _menu_axis_anchor(raw_cands, nav, width, min_anchors)
+    boxes = [
+        (label, _pick_option_box(cands, nav=nav, axis_pos=axis_pos, tol=tol))
+        for label, cands in raw_cands
+    ]
+    return boxes, missing
+
+
+def menu_option_box(frame, label, *, options=(), aliases=None, nav="vertical", fallback_phrases=()):
+    """The `[x, y, w, h]` box of `label` in the screen's menu region, or None.
+
+    Uses `options` to locate the menu column (`nav="vertical"`) or row (`nav="horizontal"`), so a
+    header/tab substring like `MANAGE ROSTER` (`y=30`) never hijacks `ROSTER` (`y=390`) on
+    `HUB_ROSTER`. When the menu axis is known and every hit sits outside it, returns None.
+    """
+    if frame is None or not label:
+        return None
+    valid = _find_option_hits(frame, label, aliases=aliases, fallback_phrases=fallback_phrases)
+    if not valid:
+        return None
+    width, height = _frame_size(frame)
+    axis_dim = (width or 1920.0) if nav == "vertical" else (height or 1080.0)
+    raw_cands = []
+    for opt in options:
+        opt_valid = _find_option_hits(frame, opt, aliases=aliases)
+        if opt_valid:
+            raw_cands.append((opt, opt_valid))
+    axis_pos, tol = _menu_axis_anchor(raw_cands, nav, axis_dim, min_anchors=2)
+    box = _pick_option_box(valid, nav=nav, axis_pos=axis_pos, tol=tol, allow_unaligned=False)
+    return list(box) if box is not None else None
+
+
 def border_highlight(frame, labels, reach=0.06, bright=170, cover=0.85, aliases=None, fuzzy=False):
     """The one label whose OCR box lies **inside** Madden's selection rectangle, or None.
 
@@ -610,42 +710,7 @@ def border_highlight(frame, labels, reach=0.06, bright=170, cover=0.85, aliases=
         px = img.load()
         span = max(4, int(height * reach))
         aliases = aliases or {}
-        raw_cands: list[tuple[str, list[tuple[tuple[float, float, float, float], bool]]]] = []
-        missing: list[str] = []
-        for label in labels:
-            hits = frame.find_all(label)
-            if not hits:
-                for reading in aliases.get(label) or []:
-                    hits = frame.find_all(reading)
-                    if hits:
-                        break
-            valid = [
-                ((float(b[0]), float(b[1]), float(b[2]), float(b[3])), exact)
-                for b, exact in hits if b and float(b[2]) > 0 and float(b[3]) > 0
-            ]
-            if valid:
-                raw_cands.append((label, valid))
-            else:
-                missing.append(label)
-        anchor_xs = sorted(cands[0][0][0] for _, cands in raw_cands if len(cands) == 1)
-        col_x: float | None = None
-        if len(anchor_xs) >= 3 and (anchor_xs[-1] - anchor_xs[0]) <= max(40.0, 0.08 * width):
-            col_x = anchor_xs[len(anchor_xs) // 2]
-        boxes: list[tuple[str, tuple[float, float, float, float]]] = []
-        for label, cands in raw_cands:
-            if len(cands) == 1:
-                boxes.append((label, cands[0][0]))
-            else:
-                exact_only = [b for b, exact in cands if exact]
-                pool = exact_only if exact_only else [b for b, _ in cands]
-                if len(pool) > 1 and col_x is not None:
-                    best_b = min(pool, key=lambda b: abs(b[0] - col_x))
-                    if abs(best_b[0] - col_x) <= max(40.0, 0.08 * width):
-                        boxes.append((label, best_b))
-                    else:
-                        boxes.append((label, pool[0]))
-                else:
-                    boxes.append((label, pool[0]))
+        boxes, missing = resolve_option_boxes(frame, labels, width, aliases=aliases)
         if fuzzy and missing:
             exact_boxes = list(boxes)
             for label in missing:
@@ -1090,12 +1155,19 @@ def rail_band(frame, rail, tol=6):
             width, height = img.size
     except Exception:                        # noqa: BLE001 - an unreadable image is no read
         return None
-    x0, x1 = (int(v) for v in rail.get("x", [0, width]))
+    x_spec = rail.get("x")
+    scale_x = width / 1920.0
+    scale_y = height / 1080.0
+    if x_spec is not None:
+        x0, x1 = (int(round(float(v) * scale_x)) for v in x_spec[:2])
+    else:
+        x0, x1 = 0, width
     x0, x1 = max(0, x0), min(width, x1)
     if x1 <= x0:
         return None
     bright = int(rail.get("bright", 200))
-    minimum = int(rail.get("min_height", 60))
+    tol_px = int(round(float(tol) * scale_y))
+    minimum = int(round(float(rail.get("min_height", 60)) * scale_y))
     runs: list[list[int]] = []
     current: list[int] = []
     for row in range(height):
@@ -1112,9 +1184,14 @@ def rail_band(frame, rail, tol=6):
             current = []
     if current:
         runs.append(current)
-    tall = [run for run in runs if len(run) >= minimum]
-    limit = int(rail.get("height", 0)) + tol
-    tall = [run for run in tall if not limit or len(run) <= limit]
+    spec_height = float(rail.get("height", 0) or 0)
+    if spec_height > 0:
+        height_px = spec_height * scale_y
+        lo = max(minimum, int(round(height_px)) - tol_px)
+        hi = int(round(height_px)) + tol_px
+        tall = [run for run in runs if lo <= len(run) <= hi]
+    else:
+        tall = [run for run in runs if len(run) >= minimum]
     if len(tall) != 1:
         return None
     return tall[0][0], tall[0][-1]
