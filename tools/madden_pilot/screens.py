@@ -77,14 +77,18 @@ OCR_WORD_ALIASES = {
 # because the digit is the true reading of that position and OCR is the side that reads it as a
 # letter. A clone name is *not* letters only — `TUNE-NF1` and `TUNE-P4A` each carry a digit (audit-c1
 # L3 corrected the old "letters only" sentence here) — so the digit is fixed and the letter is the
-# misread: I->1, O->0, S->5, B->8, Z->2, and A->4, the pair plan section 4's own tile example
+# misread: I->1, L->1, O->0, S->5, B->8, Z->2, and A->4, the pair plan section 4's own tile example
 # (`TUNE-UA` matches `TUNE-U4`) is written with. Applied to both sides of a tile-name comparison
-# only; no other label is folded.
-_GLYPH_FOLD = str.maketrans({"I": "1", "O": "0", "S": "5", "B": "8", "Z": "2", "A": "4"})
+# only; no other label is folded. **L->1 is the second half of the I/1 pair** (M-4299/M-4307): the
+# winrt backend reads a capital I as its lowercase `l` (``TUNE-P6WlNDOW`` for ``TUNE-P6WINDOW``),
+# `norm` upper-cases it to `L`, and without this fold the highlighted tile never matched and a load
+# stopped before it pressed anything.
+_GLYPH_FOLD = str.maketrans({"I": "1", "L": "1", "O": "0", "S": "5", "B": "8", "Z": "2",
+                             "A": "4"})
 
 
 def fold_glyphs(s):
-    """Fold the glyphs OCR confuses in a tile name: I→1, O→0, S→5, B→8, Z→2, A→4.
+    """Fold the glyphs OCR confuses in a tile name: I→1, L→1, O→0, S→5, B→8, Z→2, A→4.
 
     Use it on **both** sides of a tile-name comparison (`label_match` does), never as a general
     normalisation: `SO` and `50` are the same string after this, which is only safe where the
@@ -118,7 +122,8 @@ def label_match(label, pattern):
 
     A tile name (a pattern that carries a digit and a `-`, e.g. `TUNE-NF1`) is also compared with
     the glyphs OCR confuses folded on both sides (`fold_glyphs`: TUNE-NFI reads as TUNE-NF1,
-    TUNE-UA as TUNE-U4). No other label is folded: a menu label has no digit-and-dash shape whose
+    TUNE-UA as TUNE-U4, and TUNE-P6WINDOW as TUNE-P6WlNDOW on the winrt backend, whose lower-case
+    `l` is the capital I). No other label is folded: a menu label has no digit-and-dash shape whose
     reading is already fixed, and folding it could only make two different labels the same.
     """
     pat = " ".join(re.sub(r"[^A-Z0-9&\-*?]+", " ", str(pattern).upper()).split())

@@ -15,6 +15,9 @@ ranking, and asserts that its docstring forbids using it to authorize a key (pla
 
 The R7 guard lives here too: no two clone names the repo records may fold to the same tile name.
 """
+import json
+from pathlib import Path
+
 import pytest
 
 from tools.madden_pilot import screens
@@ -80,7 +83,30 @@ def test_fold_glyphs_maps_the_measured_pairs():
     assert fold_glyphs("IOSBZ") == "10582"
     assert fold_glyphs("TUNE-NFI") == "TUNE-NF1"
     assert fold_glyphs("TUNE-UA") == "TUNE-U4", "the A/4 pair §4's tile example is written with"
+    assert fold_glyphs("L") == "1", "the second half of the I/1 pair (M-4299, winrt's lower-case l)"
     assert fold_glyphs("tune-ua") == "tune-ua", "the fold is upper-case, like every comparison"
+
+
+def test_a_winrt_tile_read_matches_through_the_l_for_I_fold():
+    """M-4299/M-4307 (c): the winrt backend reads a title-case clone's capital I as lower-case `l`.
+
+    `MU_PILOT_OCR=winrt` read `CAREER-TUNE-P6WINDOW`'s highlighted tile as ``TUNE-P6WlNDOW`` on
+    the P6-04 route, so `highlighted()` answered None and the load stopped before it pressed
+    anything. `norm` upper-cases the reading to `L`; folding `L -> 1` on both sides of the
+    tile-name comparison is what makes it match, exactly as the I -> 1 pair already did.
+    """
+    assert label_match("TUNE-P6WlNDOW", "TUNE-P6WINDOW")
+    assert label_match("TUNE-P6WLNDOW", "TUNE-P6WINDOW")      # norm's own upper-case read
+    assert label_match("TUNE-P6WINDOW", "TUNE-P6WINDOW")      # and the clean read, unchanged
+
+    real = (Path(__file__).resolve().parents[1] / "data" / "tuning" / "seasons" / "P6WINDOW"
+            / "week_01-3" / "steps" / "0009_FRANCHISE_LIST.json")
+    if real.is_file():
+        doc = json.loads(real.read_text())
+        frame = Frame(None, doc["words"], doc["lines"])
+        assert frame.has("TUNE-P6WlNDOW"), "the saved frame's own reading"
+        assert any(label_match(line, "TUNE-P6WINDOW") for line in frame.lines
+                   if "P6W" in line.upper())
 
 
 def test_a_tile_name_matches_through_the_fold():

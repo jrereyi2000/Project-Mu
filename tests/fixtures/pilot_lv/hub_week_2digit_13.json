@@ -1,0 +1,740 @@
+{
+ "step": 28,
+ "screen": "HUB_WEEKLY",
+ "png": "hub_week_2digit_13.png",
+ "lines": [
+  "GAMEDAY",
+  "MANAGE ROSTER",
+  "2026: WEEK 18",
+  "@VIKINGS (3-8-0)",
+  "COACH",
+  "LEAGUE",
+  "OPTIONS",
+  "PRACTICE",
+  "AVAILABLE",
+  "Training Complete",
+  "SCOUTING: FOCUS",
+  "PLAYER",
+  "Select Prospects for additional",
+  "game film review by your scouts",
+  "63/65",
+  "VIEW PLAYOFF",
+  "PICTURE",
+  "See who's IN if the season ended",
+  "today",
+  "PRACTICE",
+  "AVAILABLE",
+  "Training Complete",
+  "News Center",
+  "*LECT",
+  "CREAIESN\u00c6POINT",
+  "Broncos REDG Drew Sanders (3 Sacks) named Week 12 AFC Defensive Player of the Week",
+  "[c] D.cauus",
+  "TI'URS:O\u00c5Y",
+  "8:15 PMPT",
+  "ucK"
+ ],
+ "words": [
+  {
+   "text": "GAMEDAY",
+   "box": [
+    91,
+    17,
+    51,
+    14
+   ],
+   "line": 0
+  },
+  {
+   "text": "MANAGE",
+   "box": [
+    257,
+    17,
+    44,
+    14
+   ],
+   "line": 1
+  },
+  {
+   "text": "ROSTER",
+   "box": [
+    304,
+    17,
+    40,
+    14
+   ],
+   "line": 1
+  },
+  {
+   "text": "2026:",
+   "box": [
+    154,
+    98,
+    25,
+    10
+   ],
+   "line": 2
+  },
+  {
+   "text": "WEEK",
+   "box": [
+    182,
+    98,
+    24,
+    10
+   ],
+   "line": 2
+  },
+  {
+   "text": "18",
+   "box": [
+    208,
+    98,
+    8,
+    10
+   ],
+   "line": 2
+  },
+  {
+   "text": "@VIKINGS",
+   "box": [
+    154,
+    112,
+    71,
+    16
+   ],
+   "line": 3
+  },
+  {
+   "text": "(3-8-0)",
+   "box": [
+    230,
+    110,
+    55,
+    20
+   ],
+   "line": 3
+  },
+  {
+   "text": "COACH",
+   "box": [
+    373,
+    17,
+    34,
+    14
+   ],
+   "line": 4
+  },
+  {
+   "text": "LEAGUE",
+   "box": [
+    484,
+    17,
+    38,
+    14
+   ],
+   "line": 5
+  },
+  {
+   "text": "OPTIONS",
+   "box": [
+    548,
+    17,
+    45,
+    14
+   ],
+   "line": 6
+  },
+  {
+   "text": "PRACTICE",
+   "box": [
+    342,
+    495,
+    107,
+    27
+   ],
+   "line": 7
+  },
+  {
+   "text": "AVAILABLE",
+   "box": [
+    341,
+    527,
+    117,
+    26
+   ],
+   "line": 8
+  },
+  {
+   "text": "Training",
+   "box": [
+    342,
+    567,
+    47,
+    13
+   ],
+   "line": 9
+  },
+  {
+   "text": "Complete",
+   "box": [
+    394,
+    567,
+    59,
+    13
+   ],
+   "line": 9
+  },
+  {
+   "text": "SCOUTING:",
+   "box": [
+    606,
+    481,
+    119,
+    27
+   ],
+   "line": 10
+  },
+  {
+   "text": "FOCUS",
+   "box": [
+    732,
+    481,
+    71,
+    27
+   ],
+   "line": 10
+  },
+  {
+   "text": "PLAYER",
+   "box": [
+    607,
+    513,
+    82,
+    26
+   ],
+   "line": 11
+  },
+  {
+   "text": "Select",
+   "box": [
+    606,
+    553,
+    37,
+    10
+   ],
+   "line": 12
+  },
+  {
+   "text": "Prospects",
+   "box": [
+    648,
+    553,
+    62,
+    13
+   ],
+   "line": 12
+  },
+  {
+   "text": "for",
+   "box": [
+    714,
+    553,
+    18,
+    10
+   ],
+   "line": 12
+  },
+  {
+   "text": "additional",
+   "box": [
+    736,
+    553,
+    58,
+    10
+   ],
+   "line": 12
+  },
+  {
+   "text": "game",
+   "box": [
+    606,
+    570,
+    33,
+    10
+   ],
+   "line": 13
+  },
+  {
+   "text": "film",
+   "box": [
+    643,
+    567,
+    21,
+    10
+   ],
+   "line": 13
+  },
+  {
+   "text": "review",
+   "box": [
+    669,
+    567,
+    39,
+    10
+   ],
+   "line": 13
+  },
+  {
+   "text": "by",
+   "box": [
+    712,
+    567,
+    14,
+    13
+   ],
+   "line": 13
+  },
+  {
+   "text": "your",
+   "box": [
+    729,
+    570,
+    27,
+    10
+   ],
+   "line": 13
+  },
+  {
+   "text": "scouts",
+   "box": [
+    760,
+    568,
+    41,
+    9
+   ],
+   "line": 13
+  },
+  {
+   "text": "63/65",
+   "box": [
+    951,
+    16,
+    33,
+    16
+   ],
+   "line": 14
+  },
+  {
+   "text": "VIEW",
+   "box": [
+    870,
+    481,
+    61,
+    26
+   ],
+   "line": 15
+  },
+  {
+   "text": "PLAYOFF",
+   "box": [
+    936,
+    481,
+    95,
+    27
+   ],
+   "line": 15
+  },
+  {
+   "text": "PICTURE",
+   "box": [
+    871,
+    513,
+    92,
+    27
+   ],
+   "line": 16
+  },
+  {
+   "text": "See",
+   "box": [
+    871,
+    553,
+    22,
+    10
+   ],
+   "line": 17
+  },
+  {
+   "text": "who's",
+   "box": [
+    897,
+    553,
+    35,
+    10
+   ],
+   "line": 17
+  },
+  {
+   "text": "IN",
+   "box": [
+    936,
+    553,
+    11,
+    10
+   ],
+   "line": 17
+  },
+  {
+   "text": "if",
+   "box": [
+    952,
+    553,
+    7,
+    10
+   ],
+   "line": 17
+  },
+  {
+   "text": "the",
+   "box": [
+    963,
+    553,
+    19,
+    10
+   ],
+   "line": 17
+  },
+  {
+   "text": "season",
+   "box": [
+    986,
+    556,
+    42,
+    7
+   ],
+   "line": 17
+  },
+  {
+   "text": "ended",
+   "box": [
+    1033,
+    553,
+    36,
+    10
+   ],
+   "line": 17
+  },
+  {
+   "text": "today",
+   "box": [
+    871,
+    567,
+    34,
+    13
+   ],
+   "line": 18
+  },
+  {
+   "text": "PRACTICE",
+   "box": [
+    78,
+    505,
+    110,
+    27
+   ],
+   "line": 19
+  },
+  {
+   "text": "AVAILABLE",
+   "box": [
+    77,
+    538,
+    121,
+    27
+   ],
+   "line": 20
+  },
+  {
+   "text": "Training",
+   "box": [
+    78,
+    579,
+    49,
+    13
+   ],
+   "line": 21
+  },
+  {
+   "text": "Complete",
+   "box": [
+    132,
+    579,
+    60,
+    13
+   ],
+   "line": 21
+  },
+  {
+   "text": "News",
+   "box": [
+    55,
+    643,
+    63,
+    16
+   ],
+   "line": 22
+  },
+  {
+   "text": "Center",
+   "box": [
+    127,
+    643,
+    71,
+    17
+   ],
+   "line": 22
+  },
+  {
+   "text": "*LECT",
+   "box": [
+    65,
+    693,
+    30,
+    11
+   ],
+   "line": 23
+  },
+  {
+   "text": "CREAIESN\u00c6POINT",
+   "box": [
+    137,
+    693,
+    80,
+    11
+   ],
+   "line": 24
+  },
+  {
+   "text": "Broncos",
+   "box": [
+    298,
+    649,
+    50,
+    10
+   ],
+   "line": 25
+  },
+  {
+   "text": "REDG",
+   "box": [
+    352,
+    649,
+    35,
+    10
+   ],
+   "line": 25
+  },
+  {
+   "text": "Drew",
+   "box": [
+    391,
+    649,
+    33,
+    10
+   ],
+   "line": 25
+  },
+  {
+   "text": "Sanders",
+   "box": [
+    427,
+    649,
+    50,
+    10
+   ],
+   "line": 25
+  },
+  {
+   "text": "(3",
+   "box": [
+    481,
+    649,
+    11,
+    12
+   ],
+   "line": 25
+  },
+  {
+   "text": "Sacks)",
+   "box": [
+    497,
+    649,
+    40,
+    12
+   ],
+   "line": 25
+  },
+  {
+   "text": "named",
+   "box": [
+    542,
+    649,
+    40,
+    10
+   ],
+   "line": 25
+  },
+  {
+   "text": "Week",
+   "box": [
+    586,
+    649,
+    33,
+    10
+   ],
+   "line": 25
+  },
+  {
+   "text": "12",
+   "box": [
+    622,
+    649,
+    11,
+    10
+   ],
+   "line": 25
+  },
+  {
+   "text": "AFC",
+   "box": [
+    637,
+    649,
+    26,
+    10
+   ],
+   "line": 25
+  },
+  {
+   "text": "Defensive",
+   "box": [
+    667,
+    649,
+    59,
+    10
+   ],
+   "line": 25
+  },
+  {
+   "text": "Player",
+   "box": [
+    730,
+    649,
+    37,
+    12
+   ],
+   "line": 25
+  },
+  {
+   "text": "of",
+   "box": [
+    772,
+    649,
+    12,
+    10
+   ],
+   "line": 25
+  },
+  {
+   "text": "the",
+   "box": [
+    788,
+    649,
+    19,
+    10
+   ],
+   "line": 25
+  },
+  {
+   "text": "Week",
+   "box": [
+    811,
+    649,
+    33,
+    10
+   ],
+   "line": 25
+  },
+  {
+   "text": "[c]",
+   "box": [
+    1075,
+    17,
+    12,
+    13
+   ],
+   "line": 26
+  },
+  {
+   "text": "D.cauus",
+   "box": [
+    1094,
+    19,
+    52,
+    10
+   ],
+   "line": 26
+  },
+  {
+   "text": "TI'URS:O\u00c5Y",
+   "box": [
+    1124,
+    638,
+    36,
+    8
+   ],
+   "line": 27
+  },
+  {
+   "text": "8:15",
+   "box": [
+    1107,
+    650,
+    25,
+    15
+   ],
+   "line": 28
+  },
+  {
+   "text": "PMPT",
+   "box": [
+    1136,
+    650,
+    41,
+    15
+   ],
+   "line": 28
+  },
+  {
+   "text": "ucK",
+   "box": [
+    259,
+    693,
+    22,
+    11
+   ],
+   "line": 29
+  }
+ ],
+ "hash": "500c1e16e0f6f0c0",
+ "loaded_franchise": "TUNE-P5SH3",
+ "t": 1796416010.609,
+ "timing_ms": {
+  "capture": 39.0,
+  "ocr": 73.0,
+  "save": 70.5,
+  "classify": 0.9
+ },
+ "transport": "daemon",
+ "note": "M-4299/M-4307 two-digit week fixture, cropped to the header band and padded black so the frame stays 1920x1080; source P5SH3 P5SH3/week_10/steps/0028_HUB_WEEKLY.json"
+}

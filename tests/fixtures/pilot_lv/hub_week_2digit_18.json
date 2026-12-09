@@ -1,0 +1,348 @@
+{
+ "step": 46,
+ "screen": "HUB_WEEKLY",
+ "png": "hub_week_2digit_18.png",
+ "lines": [
+  "GAMEDAY",
+  "2026: WEEK 18",
+  "MANAGE ROSTER",
+  "COACH",
+  "LEAGUE",
+  "OPTIONS",
+  "63/65",
+  "8 [c] D.cauus",
+  "VSFALCONS(ll-5-O)",
+  "PRACTICE",
+  "AVAILABLE",
+  "Training Complete",
+  "VIEW PLAYOFF",
+  "PICTURE",
+  "See who's IN if the season ended",
+  "today",
+  "*LECT",
+  "CREAIESN\u00c6POINT"
+ ],
+ "words": [
+  {
+   "text": "GAMEDAY",
+   "box": [
+    91,
+    17,
+    51,
+    14
+   ],
+   "line": 0
+  },
+  {
+   "text": "2026:",
+   "box": [
+    154,
+    98,
+    25,
+    10
+   ],
+   "line": 1
+  },
+  {
+   "text": "WEEK",
+   "box": [
+    182,
+    98,
+    24,
+    10
+   ],
+   "line": 1
+  },
+  {
+   "text": "18",
+   "box": [
+    208,
+    98,
+    9,
+    10
+   ],
+   "line": 1
+  },
+  {
+   "text": "MANAGE",
+   "box": [
+    257,
+    17,
+    44,
+    14
+   ],
+   "line": 2
+  },
+  {
+   "text": "ROSTER",
+   "box": [
+    304,
+    17,
+    40,
+    14
+   ],
+   "line": 2
+  },
+  {
+   "text": "COACH",
+   "box": [
+    373,
+    17,
+    34,
+    14
+   ],
+   "line": 3
+  },
+  {
+   "text": "LEAGUE",
+   "box": [
+    484,
+    17,
+    38,
+    14
+   ],
+   "line": 4
+  },
+  {
+   "text": "OPTIONS",
+   "box": [
+    548,
+    17,
+    45,
+    14
+   ],
+   "line": 5
+  },
+  {
+   "text": "63/65",
+   "box": [
+    952,
+    16,
+    33,
+    16
+   ],
+   "line": 6
+  },
+  {
+   "text": "8",
+   "box": [
+    1051,
+    19,
+    12,
+    10
+   ],
+   "line": 7
+  },
+  {
+   "text": "[c]",
+   "box": [
+    1075,
+    17,
+    12,
+    13
+   ],
+   "line": 7
+  },
+  {
+   "text": "D.cauus",
+   "box": [
+    1094,
+    19,
+    52,
+    10
+   ],
+   "line": 7
+  },
+  {
+   "text": "VSFALCONS(ll-5-O)",
+   "box": [
+    154,
+    110,
+    142,
+    20
+   ],
+   "line": 8
+  },
+  {
+   "text": "PRACTICE",
+   "box": [
+    78,
+    495,
+    106,
+    27
+   ],
+   "line": 9
+  },
+  {
+   "text": "AVAILABLE",
+   "box": [
+    76,
+    527,
+    117,
+    26
+   ],
+   "line": 10
+  },
+  {
+   "text": "Training",
+   "box": [
+    77,
+    567,
+    48,
+    13
+   ],
+   "line": 11
+  },
+  {
+   "text": "Complete",
+   "box": [
+    130,
+    567,
+    58,
+    13
+   ],
+   "line": 11
+  },
+  {
+   "text": "VIEW",
+   "box": [
+    341,
+    481,
+    61,
+    26
+   ],
+   "line": 12
+  },
+  {
+   "text": "PLAYOFF",
+   "box": [
+    407,
+    481,
+    95,
+    27
+   ],
+   "line": 12
+  },
+  {
+   "text": "PICTURE",
+   "box": [
+    342,
+    513,
+    92,
+    27
+   ],
+   "line": 13
+  },
+  {
+   "text": "See",
+   "box": [
+    342,
+    553,
+    22,
+    10
+   ],
+   "line": 14
+  },
+  {
+   "text": "who's",
+   "box": [
+    368,
+    553,
+    35,
+    10
+   ],
+   "line": 14
+  },
+  {
+   "text": "IN",
+   "box": [
+    407,
+    553,
+    11,
+    10
+   ],
+   "line": 14
+  },
+  {
+   "text": "if",
+   "box": [
+    423,
+    553,
+    7,
+    10
+   ],
+   "line": 14
+  },
+  {
+   "text": "the",
+   "box": [
+    434,
+    553,
+    19,
+    10
+   ],
+   "line": 14
+  },
+  {
+   "text": "season",
+   "box": [
+    457,
+    556,
+    42,
+    7
+   ],
+   "line": 14
+  },
+  {
+   "text": "ended",
+   "box": [
+    504,
+    553,
+    36,
+    10
+   ],
+   "line": 14
+  },
+  {
+   "text": "today",
+   "box": [
+    342,
+    567,
+    34,
+    13
+   ],
+   "line": 15
+  },
+  {
+   "text": "*LECT",
+   "box": [
+    65,
+    693,
+    30,
+    11
+   ],
+   "line": 16
+  },
+  {
+   "text": "CREAIESN\u00c6POINT",
+   "box": [
+    137,
+    693,
+    80,
+    11
+   ],
+   "line": 17
+  }
+ ],
+ "hash": "58303070e0e0f8f8",
+ "loaded_franchise": "TUNE-P5SH3",
+ "t": 1796419811.842,
+ "timing_ms": {
+  "capture": 65.2,
+  "ocr": 98.3,
+  "save": 108.9,
+  "classify": 0.8
+ },
+ "transport": "daemon",
+ "note": "M-4299/M-4307 two-digit week fixture, cropped to the header band and padded black so the frame stays 1920x1080; source P5SH3 P5SH3/week_05-2/steps/0046_HUB_WEEKLY.json"
+}

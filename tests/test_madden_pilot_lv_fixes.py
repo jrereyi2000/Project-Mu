@@ -597,3 +597,65 @@ def test_preparing_game_with_clean_madden_word_stays_unknown_and_wait_menu_waits
     assert screen in jobs.MENU_SCREENS
     assert any(entry["screen"] == "TITLE_SCREEN" and entry["name"] == "space"
                for entry in fake.key_log), fake.key_log
+
+
+# ---------------------------------------------------------------- M-4299/M-4307 two-digit weeks
+def test_a_two_digit_week_reads_correctly_from_the_header_band():
+    """M-4299/M-4307 (a): the audit's measured two-digit rereads, on tracked fixtures.
+
+    The cpu-default run stopped at 2027 WEEK 11 because the band reread returned a confident
+    **7** for 11 (the old crop started one pixel past the `WEEK` box and clipped the first digit),
+    and the corpus measured 12 -> None, 13 -> 13, 16 -> 15. Each value now reads itself from the
+    frame's own pixels, or refuses — never a confident wrong digit.
+    """
+    for value in (11, 12, 13, 16, 18):
+        frame = fixture_frame(f"hub_week_2digit_{value}")
+        assert header_band.reread_week_digits(frame) == value, value
+        assert header_band.reread_year_digits(frame) in (2026, 2027), value
+
+
+def test_the_cpu_backends_truncated_week_token_is_never_a_confident_week():
+    """M-4299/M-4307 (b): the cpu backend draws `2027: WEEK 1]` for `WEEK 11`.
+
+    `_WEEK_RE` alone takes the `1` because the bracket ends the word, which is how the guard
+    came to compare a real week 11 against a read week 1. The truncation is now refused as a
+    week, and the header band reads the digit cell's own pixels: 11.
+    """
+    frame = fixture_frame("hub_week_2digit_11")
+    header = next(line for line in frame.lines if line.upper().startswith("2027"))
+    assert header == "2027: WEEK 1]"
+    assert jobs._WEEK_RE.search(header.upper()).group(2) == "1"      # what the old read took
+    assert jobs.read_header(frame) == {"year": 2027, "phase": "WEEK", "week": 11}
+
+    # With no PNG there is no band, so the truncated token must read None, never week 1.
+    assert jobs.read_header(Frame(None, frame.words, frame.lines)) is None
+
+    # A clean two-digit read is still believed exactly as before (no band involved).
+    clean = Frame(None, [{"text": "2027:", "box": [225, 140, 44, 29], "line": 0},
+                         {"text": "WEEK", "box": [269, 140, 40, 29], "line": 0},
+                         {"text": "12", "box": [309, 140, 26, 29], "line": 0}],
+                  ["2027: WEEK 12"])
+    assert jobs.read_header(clean) == {"year": 2027, "phase": "WEEK", "week": 12}
+
+
+def test_a_two_digit_week_is_never_settled_by_the_pixel_reread():
+    """M-4307: `_verify_loaded` must not trust the band for a two-digit week.
+
+    The frame draws 2026/13 (P5SH3 0028's pixels really are 13) while OCR read 18 and the save
+    says 13: the old rule accepted it off the matching reread. A two-digit reread is the measured
+    error itself, so the same shape now stops (`Stuck`, `safety=True`) even when it agrees.
+    """
+    from types import SimpleNamespace as NS
+
+    frame = fixture_frame("hub_week_2digit_13")
+    disk = {"year": 2026, "phase": "WEEK", "week": 13}
+    assert header_band.reread_week_digits(frame) == 13
+    assert not jobs._week_reread_trusted(disk)
+    assert jobs._headers_agree({"year": 2026, "phase": "WEEK", "week": 18}, disk,
+                               tile="TUNE-P5SH3", frame=frame) is False
+    stopped = []
+    pilot = NS(dry_run=False, frame=frame, tile_verified_this_run="TUNE-P5SH3",
+               stop=lambda msg, *a, **kw: stopped.append((msg, kw.get("safety"))))
+    jobs._verify_loaded(pilot, "CAREER-TUNE-P5SH3", Path("/nonexistent"), disk=disk)
+    assert stopped and "refusing to sim the wrong save" in stopped[0][0]
+    assert stopped[0][1] is True

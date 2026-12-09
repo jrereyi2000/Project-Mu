@@ -1,0 +1,1421 @@
+{
+ "step": 19,
+ "screen": "HUB_WEEKLY",
+ "png": "hub_week_2digit_11.png",
+ "lines": [
+  "z",
+  "GAMEDAY",
+  "WEEKLY HUB",
+  "MANAGE ROSTER",
+  "COACH CENTRAL",
+  "LEAGUE",
+  "OPTIONS",
+  "C",
+  "2027: WEEK 1]",
+  "ETS",
+  "VS JETS (3-6-0)",
+  "MOCK",
+  "ny",
+  "RAF",
+  "ny",
+  "Atlanta Falcons",
+  "New Orlean",
+  "IS YOUNG ABOUT",
+  "Philadelphia (from New Orleans",
+  "TO GET PAID?",
+  "Sit down with Young - LEDG (84)",
+  "and work out a deal.",
+  "Delegate",
+  "PRACTICE",
+  "PRACTICE",
+  "Cole Harrington | GM",
+  "Q",
+  "AVAILABLE",
+  "AVAILABLE",
+  "MOCK DRAFT 2",
+  "\"Ill handle it, but getting a deal",
+  "done will likely cost more than",
+  "Training Complete",
+  "Training Complete",
+  "draft took place this week",
+  "See where picks would land if the",
+  "you're expecting.'\"",
+  "nu",
+  "R",
+  "News Center",
+  "5 Tackles, 0 Deflections, 1 Interceptions for Week 10 AFC Defensive Player of the Week Talanoa Hufanga",
+  "1:00 PMET",
+  "SUNDAY",
+  "SELECT",
+  "HOLD TO DELEGATE",
+  "!TAB CREATE SAVEPOINT",
+  "BACK",
+  "T",
+  "Hiruy Tir feft DJAktive, Keith Phelps & Khemist",
+  "BEN FRANKLINREMIX"
+ ],
+ "words": [
+  {
+   "text": "z",
+   "box": [
+    72,
+    20,
+    28,
+    32
+   ],
+   "line": 0
+  },
+  {
+   "text": "GAMEDAY",
+   "box": [
+    136,
+    19,
+    75,
+    32
+   ],
+   "line": 1
+  },
+  {
+   "text": "WEEKLY",
+   "box": [
+    241,
+    19,
+    69,
+    32
+   ],
+   "line": 2
+  },
+  {
+   "text": "HUB",
+   "box": [
+    311,
+    19,
+    39,
+    32
+   ],
+   "line": 2
+  },
+  {
+   "text": "MANAGE",
+   "box": [
+    385,
+    19,
+    64,
+    32
+   ],
+   "line": 3
+  },
+  {
+   "text": "ROSTER",
+   "box": [
+    455,
+    19,
+    64,
+    32
+   ],
+   "line": 3
+  },
+  {
+   "text": "COACH",
+   "box": [
+    556,
+    19,
+    53,
+    32
+   ],
+   "line": 4
+  },
+  {
+   "text": "CENTRAL",
+   "box": [
+    615,
+    19,
+    75,
+    32
+   ],
+   "line": 4
+  },
+  {
+   "text": "LEAGUE",
+   "box": [
+    720,
+    17,
+    67,
+    33
+   ],
+   "line": 5
+  },
+  {
+   "text": "OPTIONS",
+   "box": [
+    821,
+    19,
+    68,
+    32
+   ],
+   "line": 6
+  },
+  {
+   "text": "C",
+   "box": [
+    920,
+    17,
+    36,
+    36
+   ],
+   "line": 7
+  },
+  {
+   "text": "2027:",
+   "box": [
+    225,
+    140,
+    44,
+    29
+   ],
+   "line": 8
+  },
+  {
+   "text": "WEEK",
+   "box": [
+    269,
+    140,
+    40,
+    29
+   ],
+   "line": 8
+  },
+  {
+   "text": "1]",
+   "box": [
+    309,
+    140,
+    13,
+    29
+   ],
+   "line": 8
+  },
+  {
+   "text": "ETS",
+   "box": [
+    128,
+    153,
+    81,
+    35
+   ],
+   "line": 9
+  },
+  {
+   "text": "VS",
+   "box": [
+    232,
+    157,
+    25,
+    41
+   ],
+   "line": 10
+  },
+  {
+   "text": "JETS",
+   "box": [
+    259,
+    157,
+    49,
+    41
+   ],
+   "line": 10
+  },
+  {
+   "text": "(3-6-0)",
+   "box": [
+    316,
+    159,
+    85,
+    43
+   ],
+   "line": 10
+  },
+  {
+   "text": "MOCK",
+   "box": [
+    1325,
+    303,
+    83,
+    36
+   ],
+   "line": 11
+  },
+  {
+   "text": "ny",
+   "box": [
+    1517,
+    293,
+    27,
+    21
+   ],
+   "line": 12
+  },
+  {
+   "text": "RAF",
+   "box": [
+    1332,
+    325,
+    55,
+    27
+   ],
+   "line": 13
+  },
+  {
+   "text": "ny",
+   "box": [
+    1499,
+    323,
+    35,
+    23
+   ],
+   "line": 14
+  },
+  {
+   "text": "Atlanta",
+   "box": [
+    1539,
+    343,
+    40,
+    25
+   ],
+   "line": 15
+  },
+  {
+   "text": "Falcons",
+   "box": [
+    1576,
+    349,
+    45,
+    25
+   ],
+   "line": 15
+  },
+  {
+   "text": "New",
+   "box": [
+    1471,
+    495,
+    28,
+    25
+   ],
+   "line": 16
+  },
+  {
+   "text": "Orlean",
+   "box": [
+    1500,
+    501,
+    44,
+    28
+   ],
+   "line": 16
+  },
+  {
+   "text": "IS",
+   "box": [
+    109,
+    532,
+    40,
+    53
+   ],
+   "line": 17
+  },
+  {
+   "text": "YOUNG",
+   "box": [
+    155,
+    532,
+    111,
+    53
+   ],
+   "line": 17
+  },
+  {
+   "text": "ABOUT",
+   "box": [
+    279,
+    532,
+    120,
+    53
+   ],
+   "line": 17
+  },
+  {
+   "text": "Philadelphia",
+   "box": [
+    1441,
+    552,
+    83,
+    32
+   ],
+   "line": 18
+  },
+  {
+   "text": "(from",
+   "box": [
+    1524,
+    555,
+    37,
+    31
+   ],
+   "line": 18
+  },
+  {
+   "text": "New",
+   "box": [
+    1572,
+    557,
+    28,
+    29
+   ],
+   "line": 18
+  },
+  {
+   "text": "Orleans",
+   "box": [
+    1604,
+    559,
+    53,
+    32
+   ],
+   "line": 18
+  },
+  {
+   "text": "TO",
+   "box": [
+    113,
+    580,
+    37,
+    56
+   ],
+   "line": 19
+  },
+  {
+   "text": "GET",
+   "box": [
+    169,
+    580,
+    56,
+    56
+   ],
+   "line": 19
+  },
+  {
+   "text": "PAID?",
+   "box": [
+    235,
+    580,
+    103,
+    56
+   ],
+   "line": 19
+  },
+  {
+   "text": "Sit",
+   "box": [
+    115,
+    649,
+    21,
+    35
+   ],
+   "line": 20
+  },
+  {
+   "text": "down",
+   "box": [
+    149,
+    649,
+    45,
+    35
+   ],
+   "line": 20
+  },
+  {
+   "text": "with",
+   "box": [
+    207,
+    649,
+    35,
+    35
+   ],
+   "line": 20
+  },
+  {
+   "text": "Young",
+   "box": [
+    248,
+    649,
+    57,
+    35
+   ],
+   "line": 20
+  },
+  {
+   "text": "-",
+   "box": [
+    312,
+    649,
+    11,
+    35
+   ],
+   "line": 20
+  },
+  {
+   "text": "LEDG",
+   "box": [
+    324,
+    649,
+    51,
+    35
+   ],
+   "line": 20
+  },
+  {
+   "text": "(84)",
+   "box": [
+    381,
+    649,
+    45,
+    35
+   ],
+   "line": 20
+  },
+  {
+   "text": "and",
+   "box": [
+    113,
+    675,
+    33,
+    27
+   ],
+   "line": 21
+  },
+  {
+   "text": "work",
+   "box": [
+    153,
+    675,
+    47,
+    27
+   ],
+   "line": 21
+  },
+  {
+   "text": "out",
+   "box": [
+    207,
+    675,
+    33,
+    27
+   ],
+   "line": 21
+  },
+  {
+   "text": "a",
+   "box": [
+    243,
+    675,
+    11,
+    27
+   ],
+   "line": 21
+  },
+  {
+   "text": "deal.",
+   "box": [
+    261,
+    675,
+    43,
+    27
+   ],
+   "line": 21
+  },
+  {
+   "text": "Delegate",
+   "box": [
+    189,
+    745,
+    89,
+    37
+   ],
+   "line": 22
+  },
+  {
+   "text": "PRACTICE",
+   "box": [
+    507,
+    735,
+    164,
+    60
+   ],
+   "line": 23
+  },
+  {
+   "text": "PRACTICE",
+   "box": [
+    905,
+    737,
+    167,
+    55
+   ],
+   "line": 24
+  },
+  {
+   "text": "Cole",
+   "box": [
+    189,
+    775,
+    32,
+    23
+   ],
+   "line": 25
+  },
+  {
+   "text": "Harrington",
+   "box": [
+    232,
+    775,
+    81,
+    23
+   ],
+   "line": 25
+  },
+  {
+   "text": "|",
+   "box": [
+    315,
+    775,
+    9,
+    23
+   ],
+   "line": 25
+  },
+  {
+   "text": "GM",
+   "box": [
+    327,
+    775,
+    20,
+    23
+   ],
+   "line": 25
+  },
+  {
+   "text": "Q",
+   "box": [
+    413,
+    759,
+    19,
+    17
+   ],
+   "line": 26
+  },
+  {
+   "text": "AVAILABLE",
+   "box": [
+    517,
+    783,
+    176,
+    56
+   ],
+   "line": 27
+  },
+  {
+   "text": "AVAILABLE",
+   "box": [
+    908,
+    784,
+    177,
+    56
+   ],
+   "line": 28
+  },
+  {
+   "text": "MOCK",
+   "box": [
+    1311,
+    764,
+    96,
+    55
+   ],
+   "line": 29
+  },
+  {
+   "text": "DRAFT",
+   "box": [
+    1420,
+    764,
+    104,
+    55
+   ],
+   "line": 29
+  },
+  {
+   "text": "2",
+   "box": [
+    1529,
+    764,
+    23,
+    55
+   ],
+   "line": 29
+  },
+  {
+   "text": "\"Ill",
+   "box": [
+    109,
+    808,
+    37,
+    32
+   ],
+   "line": 30
+  },
+  {
+   "text": "handle",
+   "box": [
+    149,
+    808,
+    57,
+    32
+   ],
+   "line": 30
+  },
+  {
+   "text": "it,",
+   "box": [
+    209,
+    809,
+    19,
+    31
+   ],
+   "line": 30
+  },
+  {
+   "text": "but",
+   "box": [
+    236,
+    809,
+    25,
+    32
+   ],
+   "line": 30
+  },
+  {
+   "text": "getting",
+   "box": [
+    273,
+    809,
+    61,
+    32
+   ],
+   "line": 30
+  },
+  {
+   "text": "a",
+   "box": [
+    343,
+    811,
+    8,
+    31
+   ],
+   "line": 30
+  },
+  {
+   "text": "deal",
+   "box": [
+    364,
+    811,
+    37,
+    32
+   ],
+   "line": 30
+  },
+  {
+   "text": "done",
+   "box": [
+    113,
+    836,
+    45,
+    27
+   ],
+   "line": 31
+  },
+  {
+   "text": "will",
+   "box": [
+    167,
+    836,
+    32,
+    27
+   ],
+   "line": 31
+  },
+  {
+   "text": "likely",
+   "box": [
+    199,
+    836,
+    45,
+    27
+   ],
+   "line": 31
+  },
+  {
+   "text": "cost",
+   "box": [
+    252,
+    836,
+    41,
+    27
+   ],
+   "line": 31
+  },
+  {
+   "text": "more",
+   "box": [
+    296,
+    836,
+    51,
+    27
+   ],
+   "line": 31
+  },
+  {
+   "text": "than",
+   "box": [
+    349,
+    836,
+    41,
+    27
+   ],
+   "line": 31
+  },
+  {
+   "text": "Training",
+   "box": [
+    513,
+    847,
+    71,
+    28
+   ],
+   "line": 32
+  },
+  {
+   "text": "Complete",
+   "box": [
+    592,
+    847,
+    85,
+    29
+   ],
+   "line": 32
+  },
+  {
+   "text": "Training",
+   "box": [
+    909,
+    847,
+    72,
+    27
+   ],
+   "line": 33
+  },
+  {
+   "text": "Complete",
+   "box": [
+    989,
+    847,
+    87,
+    28
+   ],
+   "line": 33
+  },
+  {
+   "text": "draft",
+   "box": [
+    1305,
+    847,
+    51,
+    27
+   ],
+   "line": 34
+  },
+  {
+   "text": "took",
+   "box": [
+    1359,
+    847,
+    41,
+    27
+   ],
+   "line": 34
+  },
+  {
+   "text": "place",
+   "box": [
+    1404,
+    847,
+    51,
+    27
+   ],
+   "line": 34
+  },
+  {
+   "text": "this",
+   "box": [
+    1457,
+    847,
+    37,
+    27
+   ],
+   "line": 34
+  },
+  {
+   "text": "week",
+   "box": [
+    1503,
+    847,
+    41,
+    27
+   ],
+   "line": 34
+  },
+  {
+   "text": "See",
+   "box": [
+    1307,
+    827,
+    32,
+    27
+   ],
+   "line": 35
+  },
+  {
+   "text": "where",
+   "box": [
+    1347,
+    827,
+    55,
+    27
+   ],
+   "line": 35
+  },
+  {
+   "text": "picks",
+   "box": [
+    1409,
+    827,
+    45,
+    27
+   ],
+   "line": 35
+  },
+  {
+   "text": "would",
+   "box": [
+    1463,
+    827,
+    49,
+    27
+   ],
+   "line": 35
+  },
+  {
+   "text": "land",
+   "box": [
+    1516,
+    827,
+    41,
+    27
+   ],
+   "line": 35
+  },
+  {
+   "text": "if",
+   "box": [
+    1561,
+    827,
+    13,
+    27
+   ],
+   "line": 35
+  },
+  {
+   "text": "the",
+   "box": [
+    1579,
+    827,
+    32,
+    27
+   ],
+   "line": 35
+  },
+  {
+   "text": "you're",
+   "box": [
+    115,
+    860,
+    53,
+    27
+   ],
+   "line": 36
+  },
+  {
+   "text": "expecting.'\"",
+   "box": [
+    176,
+    860,
+    101,
+    27
+   ],
+   "line": 36
+  },
+  {
+   "text": "nu",
+   "box": [
+    1820,
+    929,
+    99,
+    88
+   ],
+   "line": 37
+  },
+  {
+   "text": "R",
+   "box": [
+    35,
+    961,
+    35,
+    35
+   ],
+   "line": 38
+  },
+  {
+   "text": "News",
+   "box": [
+    83,
+    957,
+    95,
+    40
+   ],
+   "line": 39
+  },
+  {
+   "text": "Center",
+   "box": [
+    189,
+    959,
+    108,
+    40
+   ],
+   "line": 39
+  },
+  {
+   "text": "5",
+   "box": [
+    443,
+    967,
+    11,
+    31
+   ],
+   "line": 40
+  },
+  {
+   "text": "Tackles,",
+   "box": [
+    464,
+    967,
+    76,
+    31
+   ],
+   "line": 40
+  },
+  {
+   "text": "0",
+   "box": [
+    540,
+    967,
+    11,
+    31
+   ],
+   "line": 40
+  },
+  {
+   "text": "Deflections,",
+   "box": [
+    561,
+    967,
+    107,
+    31
+   ],
+   "line": 40
+  },
+  {
+   "text": "1",
+   "box": [
+    668,
+    967,
+    11,
+    31
+   ],
+   "line": 40
+  },
+  {
+   "text": "Interceptions",
+   "box": [
+    684,
+    967,
+    123,
+    31
+   ],
+   "line": 40
+  },
+  {
+   "text": "for",
+   "box": [
+    812,
+    967,
+    25,
+    31
+   ],
+   "line": 40
+  },
+  {
+   "text": "Week",
+   "box": [
+    848,
+    967,
+    45,
+    31
+   ],
+   "line": 40
+  },
+  {
+   "text": "10",
+   "box": [
+    899,
+    967,
+    15,
+    31
+   ],
+   "line": 40
+  },
+  {
+   "text": "AFC",
+   "box": [
+    924,
+    968,
+    36,
+    31
+   ],
+   "line": 40
+  },
+  {
+   "text": "Defensive",
+   "box": [
+    971,
+    968,
+    87,
+    31
+   ],
+   "line": 40
+  },
+  {
+   "text": "Player",
+   "box": [
+    1063,
+    968,
+    56,
+    31
+   ],
+   "line": 40
+  },
+  {
+   "text": "of",
+   "box": [
+    1124,
+    968,
+    20,
+    31
+   ],
+   "line": 40
+  },
+  {
+   "text": "the",
+   "box": [
+    1149,
+    968,
+    31,
+    31
+   ],
+   "line": 40
+  },
+  {
+   "text": "Week",
+   "box": [
+    1185,
+    968,
+    47,
+    31
+   ],
+   "line": 40
+  },
+  {
+   "text": "Talanoa",
+   "box": [
+    1243,
+    968,
+    71,
+    31
+   ],
+   "line": 40
+  },
+  {
+   "text": "Hufanga",
+   "box": [
+    1319,
+    968,
+    76,
+    31
+   ],
+   "line": 40
+  },
+  {
+   "text": "1:00",
+   "box": [
+    1657,
+    971,
+    44,
+    36
+   ],
+   "line": 41
+  },
+  {
+   "text": "PMET",
+   "box": [
+    1705,
+    971,
+    61,
+    36
+   ],
+   "line": 41
+  },
+  {
+   "text": "SUNDAY",
+   "box": [
+    1696,
+    956,
+    41,
+    19
+   ],
+   "line": 42
+  },
+  {
+   "text": "SELECT",
+   "box": [
+    91,
+    1032,
+    55,
+    36
+   ],
+   "line": 43
+  },
+  {
+   "text": "HOLD",
+   "box": [
+    200,
+    1040,
+    35,
+    23
+   ],
+   "line": 44
+  },
+  {
+   "text": "TO",
+   "box": [
+    241,
+    1040,
+    16,
+    23
+   ],
+   "line": 44
+  },
+  {
+   "text": "DELEGATE",
+   "box": [
+    260,
+    1040,
+    65,
+    23
+   ],
+   "line": 44
+  },
+  {
+   "text": "!TAB",
+   "box": [
+    347,
+    1039,
+    25,
+    27
+   ],
+   "line": 45
+  },
+  {
+   "text": "CREATE",
+   "box": [
+    387,
+    1039,
+    48,
+    27
+   ],
+   "line": 45
+  },
+  {
+   "text": "SAVEPOINT",
+   "box": [
+    440,
+    1039,
+    71,
+    27
+   ],
+   "line": 45
+  },
+  {
+   "text": "BACK",
+   "box": [
+    567,
+    1037,
+    37,
+    28
+   ],
+   "line": 46
+  },
+  {
+   "text": "T",
+   "box": [
+    1349,
+    1039,
+    21,
+    25
+   ],
+   "line": 47
+  },
+  {
+   "text": "Hiruy",
+   "box": [
+    1457,
+    1044,
+    28,
+    23
+   ],
+   "line": 48
+  },
+  {
+   "text": "Tir",
+   "box": [
+    1487,
+    1044,
+    13,
+    23
+   ],
+   "line": 48
+  },
+  {
+   "text": "feft",
+   "box": [
+    1507,
+    1044,
+    20,
+    23
+   ],
+   "line": 48
+  },
+  {
+   "text": "DJAktive,",
+   "box": [
+    1533,
+    1044,
+    51,
+    23
+   ],
+   "line": 48
+  },
+  {
+   "text": "Keith",
+   "box": [
+    1589,
+    1044,
+    24,
+    23
+   ],
+   "line": 48
+  },
+  {
+   "text": "Phelps",
+   "box": [
+    1616,
+    1044,
+    36,
+    23
+   ],
+   "line": 48
+  },
+  {
+   "text": "&",
+   "box": [
+    1653,
+    1044,
+    5,
+    23
+   ],
+   "line": 48
+  },
+  {
+   "text": "Khemist",
+   "box": [
+    1665,
+    1044,
+    43,
+    23
+   ],
+   "line": 48
+  },
+  {
+   "text": "BEN",
+   "box": [
+    1456,
+    1029,
+    27,
+    21
+   ],
+   "line": 49
+  },
+  {
+   "text": "FRANKLINREMIX",
+   "box": [
+    1485,
+    1029,
+    105,
+    21
+   ],
+   "line": 49
+  }
+ ],
+ "hash": "1840c6c6fe3cfcc0",
+ "loaded_franchise": "TUNE-P6WINDOW",
+ "t": 1796846222.011,
+ "timing_ms": {
+  "capture": 50.8,
+  "ocr": 1272.1,
+  "save": 140.7,
+  "classify": 2.1
+ },
+ "transport": "daemon",
+ "ocr_backend": "cpu",
+ "note": "M-4299/M-4307 two-digit week fixture, cropped to the header band and padded black so the frame stays 1920x1080; source P6WINDOW P6WINDOW/week_11/steps/0019_HUB_WEEKLY.json"
+}

@@ -469,11 +469,14 @@ def test_the_same_digit_slip_in_the_week_agrees_only_with_the_proved_tile():
 
 
 def test_general_pixel_reread_accepts_any_ocr_slip_when_both_digits_match(tmp_path, capsys):
-    """M-3707/M-3708: General pixel-reread rule behind a proved tile.
+    """M-3707/M-3708 + M-4299/M-4307: the general pixel-reread rule behind a proved tile.
 
-    Accepts when the tile is proved, reread_year_digits(frame) == disk.year AND
-    reread_week_digits(frame) == disk.week, regardless of what digits Windows OCR misread.
-    Refuses when either reread is None or disagrees (including F2: PSHD 0021 against disk 2026/7)."""
+    Accepts when the tile is proved, the year reread equals disk.year and — **for a one-digit
+    week** — the week reread equals disk.week, regardless of what digits Windows OCR misread.
+    Refuses when either reread is None or disagrees (including F2: PSHD 0021 against disk 2026/7).
+    **A two-digit week is never settled this way** (M-4299/M-4307): the two-digit reread is the
+    measured error (`WEEK 11 -> 7`, `WEEK 16 -> 15`), so `P5SH3 0028`'s 2026/13 stops even though
+    its pixels do draw 13."""
     import json as _json
     from types import SimpleNamespace as _NS
     from tools.madden_pilot import header_band
@@ -484,32 +487,41 @@ def test_general_pixel_reread_accepts_any_ocr_slip_when_both_digits_match(tmp_pa
     assert jobs._headers_agree(head_18, disk_13, tile="TUNE-P5SH3") is False
     assert jobs._headers_agree(head_18, disk_13, tile="TUNE-P5SH3", reread_week=13) is False
     assert jobs._headers_agree(head_18, disk_13, tile="TUNE-P5SH3", reread_year=2026, reread_week=18) is False
-    assert jobs._headers_agree(head_18, disk_13, tile="TUNE-P5SH3", reread_year=2026, reread_week=13) is True
+    # A two-digit week is not answered by the pixel reread at all, even when it reads correctly.
+    assert jobs._headers_agree(head_18, disk_13, tile="TUNE-P5SH3", reread_year=2026, reread_week=13) is False
     # No tile proof -> refuses even with matching rereads.
     assert jobs._headers_agree(head_18, disk_13, reread_year=2026, reread_week=13) is False
 
-    # Any OCR slip (e.g. 3->8 or 9->8 + 6->8) is accepted when both rereads match disk.
+    # Any one-digit OCR slip (e.g. 3->8 or 9->8 + 6->8) is accepted when both rereads match disk.
     assert jobs._headers_agree({"year": 2026, "phase": "WEEK", "week": 3},
                                {"year": 2026, "phase": "WEEK", "week": 8},
                                tile="TUNE-P5SH3", reread_year=2026, reread_week=8) is True
     assert jobs._headers_agree({"year": 2028, "phase": "WEEK", "week": 8},
                                {"year": 2026, "phase": "WEEK", "week": 9},
                                tile="TUNE-PSHD", reread_year=2026, reread_week=9) is True
+    # ... but a two-digit week in the same shape refuses.
+    assert jobs._headers_agree({"year": 2028, "phase": "WEEK", "week": 18},
+                               {"year": 2026, "phase": "WEEK", "week": 13},
+                               tile="TUNE-PSHD", reread_year=2026, reread_week=13) is False
 
-    # Real P5SH3 fixture: 0028_HUB_WEEKLY.png (hub 2026/13, OCR read 2026/18) passes and logs.
+    # Real P5SH3 fixture: 0028_HUB_WEEKLY.png (hub 2026/13, OCR read 2026/18) STOPS now — the
+    # pixels do draw 13, and that is exactly the two-digit read the hand-off forbids trusting.
     fixture = Path("data/tuning/seasons/P5SH3/week_10/steps/0028_HUB_WEEKLY.json")
     if fixture.is_file():
         data = _json.loads(fixture.read_text())
         real_frame = Frame(fixture.with_suffix(".png"), lines=data["lines"], words=data["words"])
+        assert header_band.reread_week_digits(real_frame) == 13
+        stopped_13 = []
         pilot = _NS(dry_run=False, frame=real_frame, tile_verified_this_run="TUNE-P5SH3",
-                    stop=lambda msg, *a, **kw: (_ for _ in ()).throw(AssertionError(msg)))
+                    stop=lambda msg, *a, **kw: stopped_13.append((msg, kw.get("safety"))))
         jobs._verify_loaded(pilot, "CAREER-TUNE-P5SH3", tmp_path, disk=disk_13)
         out = capsys.readouterr().out
-        assert "trusting disk 2026 WEEK 13 for OCR read 2026 WEEK 18" in out
-        assert "year=2026, week=13" in out
+        assert "refusing the two-digit week 13 on a pixel reread" in out
+        assert stopped_13 and "refusing to sim the wrong save" in stopped_13[0][0]
+        assert stopped_13[0][1] is True
 
     # Real PSHD week_09 0024 fixture (tracked): pixels draw 2026/9, OCR read 2028/8 -> passes against 2026/9,
-    # refuses against real week 8 (2026/8).
+    # refuses against real week 8 (2026/8). One digit either way, so the reread still settles it.
     pshd_0024 = Path("tests/fixtures/pilot_lv/pshd_0024_hub_weekly.json")
     d24 = _json.loads(pshd_0024.read_text())
     frame_0024 = Frame(pshd_0024.with_suffix(".png"), lines=d24["lines"], words=d24["words"])

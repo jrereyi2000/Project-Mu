@@ -1,0 +1,820 @@
+{
+ "step": 50,
+ "screen": "HUB_WEEKLY",
+ "png": "hub_week_2digit_12.png",
+ "lines": [
+  "GAMEDAY",
+  "2026: WEEK 12",
+  "MANAGE ROSTER",
+  "COACH",
+  "LEAGUE",
+  "OPTIONS",
+  "63/65",
+  "[c] D.cauus",
+  "eun",
+  "@BUCCANEERS (7-3-0)",
+  "e",
+  "WILL CAROLINA",
+  "LOCKUP VAN NOY",
+  "LONG-TERM?",
+  "Van Noy - LEDG (79) is prepared",
+  "to negotiate a new deal",
+  "Delegate",
+  "Cole Harrington I GM",
+  "\"I'll handle it, but getting a deal",
+  "done will likely cost more than",
+  "you're expecting.\"",
+  "CREATE SAVEPOIW",
+  "IS GIPSON WORTH",
+  "RE-SIGNING?",
+  "Meet with Gipson - REDG (71) to",
+  "begin negotiations on a new",
+  "contract.",
+  "PRACTICE",
+  "AVAILABLE",
+  "Training Complete"
+ ],
+ "words": [
+  {
+   "text": "GAMEDAY",
+   "box": [
+    91,
+    17,
+    51,
+    14
+   ],
+   "line": 0
+  },
+  {
+   "text": "2026:",
+   "box": [
+    154,
+    98,
+    25,
+    10
+   ],
+   "line": 1
+  },
+  {
+   "text": "WEEK",
+   "box": [
+    182,
+    98,
+    24,
+    10
+   ],
+   "line": 1
+  },
+  {
+   "text": "12",
+   "box": [
+    208,
+    98,
+    9,
+    10
+   ],
+   "line": 1
+  },
+  {
+   "text": "MANAGE",
+   "box": [
+    257,
+    17,
+    44,
+    14
+   ],
+   "line": 2
+  },
+  {
+   "text": "ROSTER",
+   "box": [
+    304,
+    17,
+    40,
+    14
+   ],
+   "line": 2
+  },
+  {
+   "text": "COACH",
+   "box": [
+    373,
+    17,
+    34,
+    14
+   ],
+   "line": 3
+  },
+  {
+   "text": "LEAGUE",
+   "box": [
+    484,
+    17,
+    38,
+    14
+   ],
+   "line": 4
+  },
+  {
+   "text": "OPTIONS",
+   "box": [
+    548,
+    17,
+    45,
+    14
+   ],
+   "line": 5
+  },
+  {
+   "text": "63/65",
+   "box": [
+    951,
+    16,
+    33,
+    16
+   ],
+   "line": 6
+  },
+  {
+   "text": "[c]",
+   "box": [
+    1075,
+    17,
+    12,
+    13
+   ],
+   "line": 7
+  },
+  {
+   "text": "D.cauus",
+   "box": [
+    1094,
+    19,
+    52,
+    10
+   ],
+   "line": 7
+  },
+  {
+   "text": "eun",
+   "box": [
+    56,
+    98,
+    94,
+    30
+   ],
+   "line": 8
+  },
+  {
+   "text": "@BUCCANEERS",
+   "box": [
+    154,
+    112,
+    103,
+    16
+   ],
+   "line": 9
+  },
+  {
+   "text": "(7-3-0)",
+   "box": [
+    262,
+    110,
+    54,
+    20
+   ],
+   "line": 9
+  },
+  {
+   "text": "e",
+   "box": [
+    286,
+    171,
+    11,
+    11
+   ],
+   "line": 10
+  },
+  {
+   "text": "WILL",
+   "box": [
+    77,
+    320,
+    54,
+    26
+   ],
+   "line": 11
+  },
+  {
+   "text": "CAROLINA",
+   "box": [
+    136,
+    320,
+    110,
+    27
+   ],
+   "line": 11
+  },
+  {
+   "text": "LOCKUP",
+   "box": [
+    78,
+    352,
+    90,
+    27
+   ],
+   "line": 12
+  },
+  {
+   "text": "VAN",
+   "box": [
+    173,
+    352,
+    44,
+    26
+   ],
+   "line": 12
+  },
+  {
+   "text": "NOY",
+   "box": [
+    223,
+    352,
+    44,
+    27
+   ],
+   "line": 12
+  },
+  {
+   "text": "LONG-TERM?",
+   "box": [
+    78,
+    384,
+    146,
+    27
+   ],
+   "line": 13
+  },
+  {
+   "text": "Van",
+   "box": [
+    76,
+    429,
+    24,
+    10
+   ],
+   "line": 14
+  },
+  {
+   "text": "Noy",
+   "box": [
+    104,
+    429,
+    24,
+    13
+   ],
+   "line": 14
+  },
+  {
+   "text": "-",
+   "box": [
+    132,
+    435,
+    3,
+    2
+   ],
+   "line": 14
+  },
+  {
+   "text": "LEDG",
+   "box": [
+    140,
+    429,
+    33,
+    10
+   ],
+   "line": 14
+  },
+  {
+   "text": "(79)",
+   "box": [
+    177,
+    429,
+    24,
+    13
+   ],
+   "line": 14
+  },
+  {
+   "text": "is",
+   "box": [
+    205,
+    429,
+    9,
+    10
+   ],
+   "line": 14
+  },
+  {
+   "text": "prepared",
+   "box": [
+    218,
+    429,
+    55,
+    13
+   ],
+   "line": 14
+  },
+  {
+   "text": "to",
+   "box": [
+    77,
+    444,
+    12,
+    9
+   ],
+   "line": 15
+  },
+  {
+   "text": "negotiate",
+   "box": [
+    94,
+    443,
+    57,
+    13
+   ],
+   "line": 15
+  },
+  {
+   "text": "a",
+   "box": [
+    156,
+    446,
+    6,
+    7
+   ],
+   "line": 15
+  },
+  {
+   "text": "new",
+   "box": [
+    166,
+    446,
+    25,
+    7
+   ],
+   "line": 15
+  },
+  {
+   "text": "deal",
+   "box": [
+    195,
+    443,
+    24,
+    10
+   ],
+   "line": 15
+  },
+  {
+   "text": "Delegate",
+   "box": [
+    126,
+    491,
+    57,
+    14
+   ],
+   "line": 16
+  },
+  {
+   "text": "Cole",
+   "box": [
+    126,
+    508,
+    21,
+    8
+   ],
+   "line": 17
+  },
+  {
+   "text": "Harrington",
+   "box": [
+    153,
+    508,
+    52,
+    10
+   ],
+   "line": 17
+  },
+  {
+   "text": "I",
+   "box": [
+    208,
+    507,
+    2,
+    12
+   ],
+   "line": 17
+  },
+  {
+   "text": "GM",
+   "box": [
+    213,
+    508,
+    16,
+    8
+   ],
+   "line": 17
+  },
+  {
+   "text": "\"I'll",
+   "box": [
+    77,
+    533,
+    15,
+    10
+   ],
+   "line": 18
+  },
+  {
+   "text": "handle",
+   "box": [
+    96,
+    533,
+    40,
+    10
+   ],
+   "line": 18
+  },
+  {
+   "text": "it,",
+   "box": [
+    140,
+    533,
+    9,
+    12
+   ],
+   "line": 18
+  },
+  {
+   "text": "but",
+   "box": [
+    154,
+    533,
+    19,
+    10
+   ],
+   "line": 18
+  },
+  {
+   "text": "getting",
+   "box": [
+    177,
+    533,
+    43,
+    13
+   ],
+   "line": 18
+  },
+  {
+   "text": "a",
+   "box": [
+    225,
+    536,
+    6,
+    7
+   ],
+   "line": 18
+  },
+  {
+   "text": "deal",
+   "box": [
+    235,
+    533,
+    24,
+    10
+   ],
+   "line": 18
+  },
+  {
+   "text": "done",
+   "box": [
+    77,
+    547,
+    30,
+    10
+   ],
+   "line": 19
+  },
+  {
+   "text": "will",
+   "box": [
+    110,
+    547,
+    18,
+    10
+   ],
+   "line": 19
+  },
+  {
+   "text": "likely",
+   "box": [
+    133,
+    547,
+    28,
+    13
+   ],
+   "line": 19
+  },
+  {
+   "text": "cost",
+   "box": [
+    165,
+    548,
+    26,
+    9
+   ],
+   "line": 19
+  },
+  {
+   "text": "more",
+   "box": [
+    195,
+    550,
+    32,
+    7
+   ],
+   "line": 19
+  },
+  {
+   "text": "than",
+   "box": [
+    231,
+    547,
+    26,
+    10
+   ],
+   "line": 19
+  },
+  {
+   "text": "you're",
+   "box": [
+    76,
+    561,
+    38,
+    13
+   ],
+   "line": 20
+  },
+  {
+   "text": "expecting.\"",
+   "box": [
+    118,
+    561,
+    65,
+    13
+   ],
+   "line": 20
+  },
+  {
+   "text": "CREATE",
+   "box": [
+    259,
+    693,
+    32,
+    11
+   ],
+   "line": 21
+  },
+  {
+   "text": "SAVEPOIW",
+   "box": [
+    294,
+    693,
+    46,
+    11
+   ],
+   "line": 21
+  },
+  {
+   "text": "IS",
+   "box": [
+    342,
+    467,
+    20,
+    27
+   ],
+   "line": 22
+  },
+  {
+   "text": "GIPSON",
+   "box": [
+    367,
+    467,
+    82,
+    27
+   ],
+   "line": 22
+  },
+  {
+   "text": "WORTH",
+   "box": [
+    454,
+    467,
+    84,
+    27
+   ],
+   "line": 22
+  },
+  {
+   "text": "RE-SIGNING?",
+   "box": [
+    342,
+    499,
+    145,
+    27
+   ],
+   "line": 23
+  },
+  {
+   "text": "Meet",
+   "box": [
+    342,
+    539,
+    29,
+    10
+   ],
+   "line": 24
+  },
+  {
+   "text": "with",
+   "box": [
+    375,
+    539,
+    25,
+    10
+   ],
+   "line": 24
+  },
+  {
+   "text": "Gipson",
+   "box": [
+    405,
+    539,
+    41,
+    13
+   ],
+   "line": 24
+  },
+  {
+   "text": "-",
+   "box": [
+    451,
+    545,
+    3,
+    1
+   ],
+   "line": 24
+  },
+  {
+   "text": "REDG",
+   "box": [
+    459,
+    539,
+    34,
+    10
+   ],
+   "line": 24
+  },
+  {
+   "text": "(71)",
+   "box": [
+    498,
+    539,
+    20,
+    13
+   ],
+   "line": 24
+  },
+  {
+   "text": "to",
+   "box": [
+    522,
+    540,
+    12,
+    9
+   ],
+   "line": 24
+  },
+  {
+   "text": "begin",
+   "box": [
+    342,
+    553,
+    31,
+    13
+   ],
+   "line": 25
+  },
+  {
+   "text": "negotiations",
+   "box": [
+    378,
+    553,
+    75,
+    13
+   ],
+   "line": 25
+  },
+  {
+   "text": "on",
+   "box": [
+    457,
+    556,
+    14,
+    7
+   ],
+   "line": 25
+  },
+  {
+   "text": "a",
+   "box": [
+    476,
+    556,
+    6,
+    7
+   ],
+   "line": 25
+  },
+  {
+   "text": "new",
+   "box": [
+    486,
+    556,
+    25,
+    7
+   ],
+   "line": 25
+  },
+  {
+   "text": "contract.",
+   "box": [
+    342,
+    568,
+    54,
+    9
+   ],
+   "line": 26
+  },
+  {
+   "text": "PRACTICE",
+   "box": [
+    607,
+    495,
+    106,
+    27
+   ],
+   "line": 27
+  },
+  {
+   "text": "AVAILABLE",
+   "box": [
+    605,
+    527,
+    117,
+    26
+   ],
+   "line": 28
+  },
+  {
+   "text": "Training",
+   "box": [
+    606,
+    567,
+    48,
+    13
+   ],
+   "line": 29
+  },
+  {
+   "text": "Complete",
+   "box": [
+    659,
+    567,
+    58,
+    13
+   ],
+   "line": 29
+  }
+ ],
+ "hash": "5840f0f8f838f8f8",
+ "loaded_franchise": "TUNE-P5SH3",
+ "t": 1796415722.195,
+ "timing_ms": {
+  "capture": 37.0,
+  "ocr": 69.4,
+  "save": 70.5,
+  "classify": 1.2
+ },
+ "transport": "daemon",
+ "note": "M-4299/M-4307 two-digit week fixture, cropped to the header band and padded black so the frame stays 1920x1080; source P5SH3 P5SH3/week_08/steps/0050_HUB_WEEKLY.json"
+}

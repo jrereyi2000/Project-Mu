@@ -171,19 +171,117 @@ def _runs(mask, min_h, max_w):
 
 
 def _match(glyph, found):
-    """(digit, ratio) for one ink box, against the templates normalised to the template grid."""
+    """(digit, ratio) for one ink box, against the templates normalised to the template grid.
+
+    The digit's **hole count** is a second, structural read (M-4299/M-4307). A glyph with one
+    enclosed background region cannot be the `5` a bare distance match picks for it, and that is
+    exactly the measured two-digit failure: on `PROTORUNA/week_14/steps/0038` the header's own
+    `16` came back as `15` because the `6`'s loop scored 40 against the `5` template's 68. The
+    candidate set is therefore every digit whose template has the same number of holes, and only
+    the distance ranking inside that set is used; with no template of that hole count the whole
+    set is kept (a drawn glyph may fill a small loop at this size)."""
     import numpy as np
     from PIL import Image
     entries, (height, width) = found
     image = Image.fromarray((glyph * 255).astype(np.uint8)).resize((width, height), Image.BILINEAR)
     sample = np.asarray(image) / 255.0
-    distances = sorted((float(((sample - template) ** 2).sum()), digit)
-                       for digit, template in entries.items())
-    return distances[0][1], distances[0][0] / max(distances[1][0], 1e-9)
+    distances = {digit: float(((sample - template) ** 2).sum())
+                 for digit, template in entries.items()}
+    ordered = sorted(distances.items(), key=lambda item: item[1])
+    best_digit, best = ordered[0]
+    runner_up = ordered[1][1] if len(ordered) > 1 else best
+    ratio = best / max(runner_up, 1e-9)
+    mine = _holes(sample > 0.5)
+    same = [(digit, distance) for digit, distance in ordered
+            if _template_holes(entries)[digit] == mine]
+    if same and same[0][1] <= best * 2.0:
+        # A hole-consistent digit within twice the best distance is the read: this is what turns
+        # the measured 16 back into a 6 (the 5 scored 40, the 6 with its loop 68, both < 2x).
+        return same[0][0], ratio
+    return best_digit, ratio
 
 
-def _crop_and_match(png, week_box, scale=1):
-    """Crop the digit cell right of `week_box` (upscaled by `scale` if > 1) and match templates."""
+_HOLES = {}
+
+
+def _holes(mask):
+    """The number of background regions of a glyph's ink mask that do not touch its border.
+
+    One hole reads `0`/`6`/`9`, two read `8`, none read the rest. A 28x16 mask, so the flood fill
+    is over a few hundred pixels; numpy only, because the pilot's Windows requirements carry no
+    scipy.
+    """
+    import numpy as np
+    ink = np.asarray(mask, dtype=bool)
+    height, width = ink.shape
+    seen = np.zeros_like(ink)
+    inside = 0
+    for y0 in range(height):
+        for x0 in range(width):
+            if ink[y0, x0] or seen[y0, x0]:
+                continue
+            stack = [(y0, x0)]
+            seen[y0, x0] = True
+            touches = False
+            while stack:
+                y, x = stack.pop()
+                if y in (0, height - 1) or x in (0, width - 1):
+                    touches = True
+                for ny, nx in ((y - 1, x), (y + 1, x), (y, x - 1), (y, x + 1)):
+                    if 0 <= ny < height and 0 <= nx < width and not ink[ny, nx] and not seen[ny, nx]:
+                        seen[ny, nx] = True
+                        stack.append((ny, nx))
+            if not touches:
+                inside += 1
+    return inside
+
+
+def _template_holes(entries):
+    """Hole count per template digit, worked out once per template set."""
+    key = id(entries)
+    if key not in _HOLES:
+        _HOLES[key] = {digit: _holes(template > 0.5) for digit, template in entries.items()}
+    return _HOLES[key]
+
+
+def _ink_row_band(pixels, x0, x1, y0, y1, mid):
+    """The block of contiguous ink rows in `[y0, y1)` that holds row `mid` (else the nearest one).
+
+    The OCR word box is generous: on `P6WINDOW/week_11/steps/0019` the `1]` box is 29 px tall while
+    the glyphs are 16, and its bottom reaches into the headline below the header. `_runs` splits by
+    column only, so a column that carries ink on both lines became one tall "glyph" and the cell
+    read `7` for `11` (M-4299). The header is one line, so the crop is cut to the ink block the
+    `WEEK` word's own middle row sits in."""
+    rows = [row for row in range(max(0, int(y0)), int(y1))
+            if (pixels[row, max(0, int(x0)):int(x1)] > INK).any()]
+    if not rows:
+        return None
+    blocks, current = [], [rows[0]]
+    for row in rows[1:]:
+        if row == current[-1] + 1:
+            current.append(row)
+        else:
+            blocks.append(current)
+            current = [row]
+    blocks.append(current)
+
+    def distance(block):
+        if block[0] <= mid <= block[-1]:
+            return 0
+        return min(abs(block[0] - mid), abs(block[-1] - mid))
+
+    return min(blocks, key=distance)
+
+
+def _crop_and_match(png, week_box, scale=1, digit_box=None):
+    """Crop the week's digit cell and match templates; the `WEEK` word's box anchors it.
+
+    `digit_box` is the OCR digit word's own box on the header line when the frame carries one. The
+    crop then starts at that word's left edge, which is the only anchor that cannot clip a first
+    digit — `P6WINDOW/week_11` draws `11` one pixel right of the `WEEK` box, so the old
+    box-plus-gap crop started inside the first `1` and read `7` (M-4299). With no digit word the
+    crop starts just right of `WEEK` and spans about 2.6 digit heights, which holds two digits.
+    """
     if not png:
         return None
     found = templates()
@@ -198,22 +296,28 @@ def _crop_and_match(png, week_box, scale=1):
     height = int(week_box[3])
     if height < 8:
         return None
-    gap = max(1, round(height * 0.15))
-    x0 = int(week_box[0] + week_box[2]) + gap
-    span = max(8, round(height * 2.6))
-    y0 = int(week_box[1]) - round(height * 0.25)
-    top, bottom = int(y0), int(week_box[1] + height + round(height * 0.25))
+    pixels = np.asarray(image).astype(int)
+    if digit_box is not None:
+        x0 = max(0, int(digit_box[0]) - 1)
+        x1 = int(digit_box[0] + digit_box[2]) + round(height * 1.1)
+    else:
+        x0 = int(week_box[0] + week_box[2]) + 1
+        x1 = x0 + max(8, round(height * 2.6))
+    top = int(week_box[1])
+    band = _ink_row_band(pixels, x0, x1, top, int(top + height), int(top + height / 2))
+    if band is None:
+        return None
     try:
-        crop = image.crop((x0, top, x0 + span, bottom))
+        crop = image.crop((x0, band[0], x1, band[-1] + 1))
         if scale > 1:
             crop = crop.resize((crop.width * scale, crop.height * scale), Image.BICUBIC)
-        band = np.asarray(crop).astype(int)
+        glyphs = np.asarray(crop).astype(int)
     except Exception:
         return None
-    if band.size == 0:
+    if glyphs.size == 0:
         return None
-    scaled_h = height * scale
-    runs = _runs(band > INK, max(6, round(scaled_h * 0.5)), round(scaled_h * 1.4))
+    scaled_h = (band[-1] - band[0] + 1) * scale
+    runs = _runs(glyphs > INK, max(6, round(scaled_h * 0.5)), round(scaled_h * 1.4))
     if not runs or len(runs) > 2:
         return None
     digits, ratios = "", []
@@ -228,12 +332,14 @@ def _crop_and_match(png, week_box, scale=1):
     return int(digits)
 
 
-def digits_from_band(png, year_box, week_box):
+def digits_from_band(png, year_box, week_box, digit_box=None):
     """The week's digits from the grayscaled band right of `week_box`, or None.
 
     The cell is the space the digit occupies on the measured hub header (about 1.5 digit widths
-    after ``WEEK``); it is cropped, thresholded and matched. Returns an int 1-18."""
-    return _crop_and_match(png, week_box, scale=1)
+    after ``WEEK``); it is cropped, thresholded and matched. `digit_box` is the OCR digit word's
+    own box where the line carried one, so a clipped first digit is impossible. Returns an int
+    1-18."""
+    return _crop_and_match(png, week_box, scale=1, digit_box=digit_box)
 
 
 def _frame_dimensions(frame):
@@ -254,13 +360,17 @@ def _frame_dimensions(frame):
     return None, None
 
 
-def _find_header_words(frame):
-    """(year_word, week_word) when `frame` is not an overlay and has one header-band `<year> WEEK` pair."""
+def _header_words(frame):
+    """(year_word, week_word, digit_word) for the frame's one header-band `<year> WEEK [n]` line.
+
+    `digit_word` is the OCR word in the digit cell, or None when OCR dropped the digit. Only the
+    header line qualifies: the year word, then `WEEK`, both inside the band's own measured box,
+    with at most one short word after them (M-1395 LV1's overlay is refused by `overlay`)."""
     if frame is None or overlay(frame):
-        return None, None
+        return None, None, None
     width, height = _frame_dimensions(frame)
     if not width or not height:
-        return None, None
+        return None, None, None
     groups = {}
     for word in getattr(frame, "words", []) or []:
         if word.get("box"):
@@ -281,10 +391,16 @@ def _find_header_words(frame):
                 continue
             if len(rest) == 1 and len(str(rest[0].get("text") or "").strip()) > 2:
                 continue
-            qualifying.append((word, words[index + 1]))
+            qualifying.append((word, words[index + 1], rest[0] if rest else None))
     if len(qualifying) != 1:
-        return None, None
+        return None, None, None
     return qualifying[0]
+
+
+def _find_header_words(frame):
+    """(year_word, week_word) when `frame` is the header band's own line (digit word not needed)."""
+    year, week, _ = _header_words(frame)
+    return year, week
 
 
 def _crop_and_match_year(png, year_word, scale=3):
@@ -305,20 +421,23 @@ def _crop_and_match_year(png, year_word, scale=3):
     except Exception:
         return None
     x0 = max(0, int(box[0]) - 2)
-    y0 = max(0, int(box[1]) - round(height * 0.25))
+    y0 = int(box[1])
     x1 = int(box[0] + box[2]) + 2
-    y1 = int(box[1] + height + round(height * 0.25))
+    pixels = np.asarray(image).astype(int)
+    band = _ink_row_band(pixels, x0, x1, y0, int(y0 + height), int(y0 + height / 2))
+    if band is None:
+        return None
     try:
-        crop = image.crop((x0, y0, x1, y1))
+        crop = image.crop((x0, band[0], x1, band[-1] + 1))
         if scale > 1:
             crop = crop.resize((crop.width * scale, crop.height * scale), Image.BICUBIC)
-        band = np.asarray(crop).astype(int)
+        glyphs = np.asarray(crop).astype(int)
     except Exception:
         return None
-    if band.size == 0:
+    if glyphs.size == 0:
         return None
-    scaled_h = height * scale
-    runs = _runs(band > INK, max(6, round(scaled_h * 0.72)), round(scaled_h * 1.4))
+    scaled_h = (band[-1] - band[0] + 1) * scale
+    runs = _runs(glyphs > INK, max(6, round(scaled_h * 0.72)), round(scaled_h * 1.4))
     text = str(year_word.get("text") or "").strip()
     if len(runs) == 5 and text[-1:] in ".:,":
         runs = runs[:4]
@@ -340,37 +459,96 @@ def reread_week_digits(frame):
     """Re-read the hub header's week digits at 3x BICUBIC from the PNG as a second signal.
 
     Used by `_verify_loaded` and `_headers_agree` to verify any week OCR disagreement against the
-    frame's own pixels (M-3707/M-3708) when `_find_header_words` finds a unique header-band
-    `<year> WEEK` pair. Returns int 1-18, or None."""
-    _, week_word = _find_header_words(frame)
+    frame's own pixels (M-3707/M-3708) when `_header_words` finds a unique header-band
+    `<year> WEEK [n]` line. The OCR digit word's own box anchors the crop when there is one.
+    Returns int 1-18, or None."""
+    _, week_word, digit_word = _header_words(frame)
     if week_word is None:
         return None
-    return _crop_and_match(getattr(frame, "png", None), week_word["box"], scale=3)
+    return _crop_and_match(getattr(frame, "png", None), week_word["box"], scale=3,
+                           digit_box=digit_word["box"] if digit_word is not None else None)
 
 
 def reread_year_digits(frame):
     """Re-read the hub header's 4-digit year at 3x BICUBIC from the PNG as a second signal.
 
     Used by `_verify_loaded` and `_headers_agree` to verify any year OCR disagreement against the
-    frame's own pixels (M-3707/M-3708) when `_find_header_words` finds a unique header-band
+    frame's own pixels (M-3707/M-3708) when `_header_words` finds a unique header-band
     `<year> WEEK` pair. Returns int 2000-2099, or None."""
-    year_word, _ = _find_header_words(frame)
+    year_word, _, _ = _header_words(frame)
     if year_word is None:
         return None
     return _crop_and_match_year(getattr(frame, "png", None), year_word, scale=3)
+
+
+def _anchor_words(frame):
+    """(year word, WEEK word, digit word) when one OCR line IS the header, else three Nones.
+
+    `digit_word` is the token OCR drew in the digit cell: None when it dropped the digit, and the
+    token itself when it is one mangled glyph (M-1790) or a glyph pair whose box is one digit cell
+    wide — the measured ``1]`` for ``11`` (M-4299), which is OCR's truncated second digit and not a
+    week of its own."""
+    if overlay(frame):
+        return None, None, None
+    groups = {}
+    for word in getattr(frame, "words", []) or []:
+        if word.get("box"):
+            groups.setdefault(word.get("line"), []).append(word)
+    for line in groups.values():
+        words = sorted(line, key=lambda w: (float(w["box"][0]), float(w["box"][1])))
+        for index, word in enumerate(words):
+            if not _YEAR.fullmatch(str(word.get("text") or "").strip()):
+                continue
+            if index + 1 >= len(words):
+                continue                      # a year with nothing after it is not the header
+            if not _WEEK.fullmatch(str(words[index + 1].get("text") or "").strip().upper()):
+                continue                      # ... the word right after it has to be WEEK
+            rest = words[index + 2:]
+            if not rest:
+                if str(word.get("text") or "").strip().endswith(":"):
+                    continue                  # the preseason guard: colon + no digit word
+                return word, words[index + 1], None   # the digit was dropped: the band's own job
+            mangled = str(rest[0].get("text") or "").strip()
+            if len(rest) != 1:
+                continue                  # a sentence after WEEK, or OCR did read the digit
+            if len(mangled) == 1 and not mangled.isdigit():
+                return word, words[index + 1], rest[0]   # one mangled glyph (M-1790)
+            if (len(mangled) == 2 and not any(ch.isalnum() for ch in mangled[1:])
+                    and _one_digit_cell(rest[0], words[index + 1])):
+                # ``1]`` / ``L]``: the second digit OCR drew as a bracket, in one digit-wide box.
+                return word, words[index + 1], rest[0]
+    return None, None, None
+
+
+def _one_digit_cell(word, week_word):
+    """True when `word`'s box is no wider than about one digit of the header's own size."""
+    try:
+        width = float(word["box"][2])
+        height = float(week_word["box"][3])
+    except (KeyError, IndexError, TypeError, ValueError):
+        return False
+    return height >= 6 and width <= height * 1.7
+
+
+def anchor(frame):
+    """(year word, WEEK word) when one OCR line IS the header, else (None, None)."""
+    year, week, _ = _anchor_words(frame)
+    return year, week
 
 
 def read_band_header(frame):
     """{"year", "phase": "WEEK", "week"} read from the header band, or None.
 
     Only for the failed look `read_header` is documented on: a line that is the header and
-    nothing else (the year word, then ``WEEK``) and no digit word — or one single mangled glyph
-    where the digit is drawn (M-1790). Whatever is uncertain gives None, so the caller's
-    hand-back and every other header path stay as they were."""
-    year, week = anchor(frame)
+    nothing else (the year word, then ``WEEK``) and no digit word — or one mangled glyph where the
+    digit is drawn (M-1790), or the measured two-character truncation ``1]`` whose box is one digit
+    cell wide (M-4299). Whatever is uncertain gives None, so the caller's hand-back and every other
+    header path stay as they were."""
+    year, week, digit = _anchor_words(frame)
     if year is None:
         return None
-    week_number = digits_from_band(getattr(frame, "png", None), year["box"], week["box"])
+    week_number = digits_from_band(getattr(frame, "png", None), year["box"], week["box"],
+                                   digit_box=digit["box"] if digit is not None else None)
     if week_number is None:
         return None
     return {"year": int(_YEAR.match(str(year["text"]).strip()).group(0).rstrip(".:,")),
