@@ -235,3 +235,112 @@ def test_resolve_person(monkeypatch):
     monkeypatch.setattr(persona_store, "resolve_alias", lambda cur, u, role, ns, ext: Ident() if ext == "7" else None)
     assert coach.resolve_person(None, U, {"role": "player", "namespace": "db-player", "external_id": 7}) == PLAYER_REF
     assert coach.resolve_person(None, U, {"role": "player", "namespace": "db-player", "external_id": 8}) is None
+
+
+@pytest.mark.parametrize("bad_qb,drop_ids", [
+    ([2, 3], {1}),          # demote missing from slot
+    ([1, 3], {2}),          # promote missing from slot
+    ([2, 1, 3], set()),     # promote already ahead of demote
+    (None, {1, 2, 3}),      # slot itself missing from neutral_chart
+])
+def test_choose_chart_redecides_and_overwrites_stale_swap_replay(bad_qb, drop_ids):
+    store = base.MemoryStore()
+    opts = coach.chart_options(NEUTRAL, CANDS, close_window=2.0)
+    first = coach.choose_chart(
+        None, 5, 2026, 4, PLAIN_COACH, opts,
+        llm=lambda p: '{"choice": "SWAP:QB:2:1", "message": "Name2 Last2 starts."}',
+        league_id=1, neutral_chart=NEUTRAL, candidates=CANDS, close_window=2.0, store=store,
+    )
+    assert first["decision"]["chosen_key"] == "SWAP:QB:2:1"
+
+    new_neutral = dict(NEUTRAL)
+    if bad_qb is None:
+        del new_neutral["QB"]
+    else:
+        new_neutral["QB"] = bad_qb
+    new_cands = [c for c in CANDS if c["player_id"] not in drop_ids]
+    new_opts = coach.chart_options(new_neutral, new_cands, close_window=2.0)
+
+    healed = coach.choose_chart(
+        None, 5, 2026, 4, PLAIN_COACH, new_opts, llm=None,
+        league_id=1, neutral_chart=new_neutral, candidates=new_cands, close_window=2.0, store=store,
+    )
+    d = healed["decision"]
+    assert d["replayed"] is False
+    assert d["chosen_key"] in {o.key for o in new_opts}
+    assert healed["chart"] == coach.apply_option(new_neutral, d["option"])
+
+    stored = store.get(1, 2026, 4, "CHART", "team:5:chart")
+    assert stored["chosen_key"] == d["chosen_key"]
+    assert [o["key"] for o in stored["options"]] == [o.key for o in new_opts]
+
+    again = coach.choose_chart(
+        None, 5, 2026, 4, PLAIN_COACH, new_opts, llm=None,
+        league_id=1, neutral_chart=new_neutral, candidates=new_cands, close_window=2.0, store=store,
+    )
+    assert again["decision"]["replayed"] is True
+    assert again["chart"] == healed["chart"]
+    assert store.get(1, 2026, 4, "CHART", "team:5:chart") == stored
+
+
+def test_apply_option_rejects_stale_swap():
+    swap_opt = next(o for o in coach.chart_options(NEUTRAL, CANDS, close_window=2.0) if o.key == "SWAP:QB:2:1")
+    with pytest.raises(base.AgentLoopError):
+        coach.apply_option({"QB": [2, 3]}, swap_opt)
+    with pytest.raises(base.AgentLoopError):
+        coach.apply_option({"WR": [10, 11, 12, 13]}, swap_opt)
+
+
+@pytest.mark.integration
+def test_choose_chart_stale_replay_real_pg():
+    import os
+    import psycopg
+
+    dsn = os.environ.get("TEST_DATABASE_URL", "host=localhost dbname=madden_test user=postgres password=postgres")
+    conn = psycopg.connect(dsn)
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT to_regclass('agent_loop_decisions') IS NOT NULL")
+            if not cur.fetchone()[0]:
+                pytest.skip("agent_loop_decisions not migrated in madden_test")
+            lid = 990172
+            opts = coach.chart_options(NEUTRAL, CANDS, close_window=2.0)
+            first = coach.choose_chart(
+                cur, 5, 2027, 1, PLAIN_COACH, opts,
+                llm=lambda p: '{"choice": "SWAP:QB:2:1", "message": "Name2 Last2 starts."}',
+                league_id=lid, neutral_chart=NEUTRAL, candidates=CANDS, close_window=2.0,
+            )
+            assert first["decision"]["chosen_key"] == "SWAP:QB:2:1"
+
+            new_neutral = dict(NEUTRAL, QB=[2, 3])
+            new_cands = [c for c in CANDS if c["player_id"] != 1]
+            new_opts = coach.chart_options(new_neutral, new_cands, close_window=2.0)
+
+            healed = coach.choose_chart(
+                cur, 5, 2027, 1, PLAIN_COACH, new_opts, llm=None,
+                league_id=lid, neutral_chart=new_neutral, candidates=new_cands, close_window=2.0,
+            )
+            d = healed["decision"]
+            assert d["replayed"] is False
+            assert d["chosen_key"] in {o.key for o in new_opts}
+            assert healed["chart"] == coach.apply_option(new_neutral, d["option"])
+
+            row = cur.execute(
+                "SELECT chosen_key, policy_key, choice_source, options FROM agent_loop_decisions "
+                "WHERE league_id = %s AND season = 2027 AND tick = 1 AND kind = 'CHART' "
+                "AND subject_key = 'team:5:chart'",
+                (lid,),
+            ).fetchone()
+            assert row is not None
+            assert row[0] == d["chosen_key"] and row[1] == d["policy_key"] and row[2] == d["choice_source"]
+            assert [o["key"] for o in row[3]] == [o.key for o in new_opts]
+
+            again = coach.choose_chart(
+                cur, 5, 2027, 1, PLAIN_COACH, new_opts, llm=None,
+                league_id=lid, neutral_chart=new_neutral, candidates=new_cands, close_window=2.0,
+            )
+            assert again["decision"]["replayed"] is True
+            assert again["chart"] == healed["chart"]
+    finally:
+        conn.rollback()
+        conn.close()

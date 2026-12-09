@@ -111,14 +111,36 @@ def _okey(option):
     return option.key if isinstance(option, base.Option) else option["key"]
 
 
+def _valid_chart_option(neutral_chart, option):
+    """True when `option` can be applied to `neutral_chart` without dropping or inverting a SWAP."""
+    if option is None:
+        return False
+    d = _detail(option)
+    if not d:
+        return True
+    slot = d.get("slot")
+    ids = neutral_chart.get(slot) or []
+    demote, promote = d.get("demote"), d.get("promote")
+    if demote not in ids or promote not in ids:
+        return False
+    return ids.index(demote) < ids.index(promote)
+
+
 def apply_option(neutral_chart, option):
     """The chart an option stands for: NEUTRAL is the staff chart; a SWAP trades the two men's places."""
     chart = {slot: list(ids) for slot, ids in neutral_chart.items()}
     d = _detail(option)
     if not d:
         return chart
-    ids = chart[d["slot"]]
-    a, b = ids.index(d["demote"]), ids.index(d["promote"])
+    slot = d.get("slot")
+    if slot not in chart:
+        raise base.AgentLoopError(f"stale chart option: slot {slot!r} absent from neutral_chart")
+    ids = chart[slot]
+    demote, promote = d.get("demote"), d.get("promote")
+    if demote not in ids or promote not in ids:
+        raise base.AgentLoopError(
+            f"stale chart option at {slot}: demote={demote!r} or promote={promote!r} absent from slot")
+    a, b = ids.index(demote), ids.index(promote)
     ids[a], ids[b] = ids[b], ids[a]
     return chart
 
@@ -199,15 +221,23 @@ def choose_chart(cur, team_id, season, tick, coach_view, options, *, llm, league
                  close_window, playing_time=None, open_promises=(), facts=None, seen=False, store=None,
                  cause_refs=()):
     """The coach's chart for this tick and its decision row. One decision per team per tick
-    (subject 'team:<id>:chart'); a starting-QB call or a benched incumbent is a marquee case."""
+    (subject 'team:<id>:chart'); a starting-QB call or a benched incumbent is a marquee case. If a replayed
+    CHART option is stale against `neutral_chart`, re-decides against the current options and overwrites the
+    stored row so it agrees with the applied chart."""
     persona = dict(coach_view or {}, persona_type="coach")
     weights = chart_weights(options, coach_view, neutral_chart=neutral_chart, candidates=candidates,
                             close_window=close_window, playing_time=playing_time, open_promises=open_promises)
+    facts_payload = facts if facts is not None else chart_facts(team_id, options, candidates)
+    marquee = chart_marquee(options, candidates)
     decision = base.decide(cur, league_id=league_id, season=season, tick=tick, kind="CHART",
                            subject=f"team:{team_id}:chart", options=options, persona=persona, weights=weights,
-                           facts=facts if facts is not None else chart_facts(team_id, options, candidates),
-                           seen=seen, llm=llm, marquee=chart_marquee(options, candidates), store=store,
+                           facts=facts_payload, seen=seen, llm=llm, marquee=marquee, store=store,
                            cause_refs=cause_refs)
+    if decision["replayed"] and not _valid_chart_option(neutral_chart, decision["option"]):
+        decision = base.decide(cur, league_id=league_id, season=season, tick=tick, kind="CHART",
+                               subject=f"team:{team_id}:chart", options=options, persona=persona, weights=weights,
+                               facts=facts_payload, seen=seen, llm=llm, marquee=marquee, store=store,
+                               cause_refs=cause_refs, replace=True)
     return {"chart": apply_option(neutral_chart, decision["option"]), "decision": decision}
 
 

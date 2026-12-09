@@ -277,9 +277,9 @@ class MemoryStore:
         row = self.rows.get(_key(league_id, season, tick, kind, subject_key))
         return deepcopy(row) if row else None
 
-    def put(self, row):
+    def put(self, row, *, replace=False):
         k = _key(row["league_id"], row["season"], row["tick"], row["kind"], row["subject_key"])
-        if k in self.rows:
+        if k in self.rows and not replace:
             return deepcopy(self.rows[k]), False
         self.rows[k] = deepcopy(row)
         return deepcopy(row), True
@@ -318,12 +318,21 @@ class SqlStore:
         r = self.cur.fetchone()
         return self._row(r) if r else None
 
-    def put(self, row):
+    def put(self, row, *, replace=False):
         from psycopg.types.json import Jsonb
         vals = [row[f] for f in ROW_FIELDS]
         for i, f in enumerate(ROW_FIELDS):
             if f in ("options", "facts", "cause_refs"):
                 vals[i] = Jsonb(vals[i])
+        if replace:
+            key_cols = {"league_id", "season", "tick", "kind", "subject_key"}
+            updates = ", ".join(f"{f} = EXCLUDED.{f}" for f in ROW_FIELDS if f not in key_cols)
+            self.cur.execute("INSERT INTO agent_loop_decisions (" + ", ".join(ROW_FIELDS) + ") VALUES ("
+                             + ", ".join(["%s"] * len(ROW_FIELDS)) + ") "
+                             "ON CONFLICT (league_id, season, tick, kind, subject_key) DO UPDATE SET "
+                             + updates + " RETURNING id", vals)
+            self.cur.fetchone()
+            return deepcopy(row), True
         self.cur.execute("INSERT INTO agent_loop_decisions (" + ", ".join(ROW_FIELDS) + ") VALUES ("
                          + ", ".join(["%s"] * len(ROW_FIELDS)) + ") "
                          "ON CONFLICT (league_id, season, tick, kind, subject_key) DO NOTHING RETURNING id", vals)
@@ -359,10 +368,12 @@ def marquee_available(store, league_id, season, tick, limit=MARQUEE_PER_WEEK):
 # ------------------------------------------------------------------------------------------------ decide ---
 
 def decide(cur, *, league_id, season, tick, kind, subject, options, persona, weights, facts, seen, llm,
-           marquee=False, persona_block=None, history=(), cause_refs=(), visibility="private", store=None):
+           marquee=False, persona_block=None, history=(), cause_refs=(), visibility="private", store=None,
+           replace=False):
     """The decision for one case (module docstring). seen: JR's thread, a presser answer or a leak (always use the
-    model). marquee: a CPU case that may use the model while the week's MARQUEE_PER_WEEK budget lasts. Returns the
-    stored row plus `option` (the chosen option dict) and `replayed`."""
+    model). marquee: a CPU case that may use the model while the week's MARQUEE_PER_WEEK budget lasts. replace=True
+    re-decides and overwrites an existing stored row (used when a caller detects a stale replayed option). Returns
+    the stored row plus `option` (the chosen option dict) and `replayed`."""
     if kind not in KINDS:
         raise AgentLoopError(f"kind must be one of {KINDS}")
     if visibility not in VISIBILITIES:
@@ -371,9 +382,10 @@ def decide(cur, *, league_id, season, tick, kind, subject, options, persona, wei
         raise AgentLoopError("subject must be text")
     rows = _check_options(options)
     st = store_for(cur, store)
-    prior = st.get(league_id, season, tick, kind, subject)
-    if prior is not None:
-        return _finish(prior, replayed=True)
+    if not replace:
+        prior = st.get(league_id, season, tick, kind, subject)
+        if prior is not None:
+            return _finish(prior, replayed=True)
     rng = rng_for(season, tick, kind, subject)
     policy_key = policy_choice(rows, persona, weights, rng)
     use_model = bool(seen) or (bool(marquee) and kind in MARQUEE_KINDS
@@ -392,7 +404,7 @@ def decide(cur, *, league_id, season, tick, kind, subject, options, persona, wei
            "persona_id": persona.get("persona_id"), "options": rows, "policy_key": policy_key,
            "chosen_key": chosen, "choice_source": source, "text": text, "visibility": visibility,
            "facts": deepcopy(facts), "cause_refs": list(cause_refs)}
-    stored, _new = st.put(row)
+    stored, _new = st.put(row, replace=True) if replace else st.put(row)
     return _finish(stored, replayed=not _new)
 
 

@@ -187,6 +187,32 @@ def test_failed_coach_loop_never_fails_a_shadow_write(memory):
     assert any(r['feature'] == 'coach_loop' and r['status'] == 'error' for r in d.receipts)
 
 
+def test_coach_loop_active_rerun_after_stale_chart_is_idempotent(monkeypatch, memory):
+    monkeypatch.setattr(base, 'policy_choice',
+                        lambda options, persona, weights, rng:
+                        next((o['key'] for o in options if o['key'].startswith('SWAP:QB:')), options[0]['key']))
+    d = deps(coach_loop='active', features=ChartFeatures())
+    adj1 = d.chart_adjustments(None, 1, SEASON, WEEK, ROSTER, {}, {})
+    assert 'QB' in adj1
+    row1 = memory.find(LEAGUE, SEASON, 'CHART')[0]
+    assert row1['chosen_key'].startswith('SWAP:QB:')
+
+    # Roster changes (QB 1 removed): rerun must not crash, must heal stored decision, and stay idempotent.
+    roster2 = [p for p in ROSTER if p['player_id'] != 1]
+    adj2 = d.chart_adjustments(None, 1, SEASON, WEEK, roster2, {}, {})
+    row2 = memory.find(LEAGUE, SEASON, 'CHART')[0]
+    assert row2['chosen_key'] != row1['chosen_key']
+    expected_adj2 = None if row2['chosen_key'] == 'NEUTRAL' else lop.swap_adjustments(
+        next(o for o in row2['options'] if o['key'] == row2['chosen_key']))
+    assert adj2 == expected_adj2
+    chart2 = dce.staff_depth_chart(roster2, {}, {}, score_adjustments=adj2)
+    assert chart2['QB'] == [2]
+
+    adj3 = d.chart_adjustments(None, 1, SEASON, WEEK, roster2, {}, {})
+    row3 = memory.find(LEAGUE, SEASON, 'CHART')[0]
+    assert adj3 == adj2 and row3 == row2
+
+
 # ------------------------------------------------------------------------------------ CPU contracts ---
 def test_player_loop_off_leaves_free_agency_unchanged(memory):
     players, offers = tfa.wave_fixture(12)

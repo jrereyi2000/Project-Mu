@@ -150,9 +150,9 @@ class FakeCursor:
         if sql.startswith("INSERT"):
             key = tuple(params[:5])
             new = key not in self.rows
-            if new:
+            if new or "DO UPDATE SET" in sql:
                 self.rows[key] = [p.obj if hasattr(p, "obj") else p for p in params]
-            self.result = [(1,)] if new else []
+            self.result = [(1,)] if (new or "DO UPDATE SET" in sql) else []
         elif "count(*)" in sql:
             lid, season, tick, kinds = params
             self.result = [(sum(1 for k, r in self.rows.items() if k[:3] == (lid, season, tick)
@@ -179,6 +179,24 @@ def test_sql_store_round_trip():
     assert first["chosen_key"] == again["chosen_key"] == "A" and again["replayed"]
     assert base.SqlStore(cur).find(1, 2026, "CHART")[0]["subject_key"] == "team:5:chart"
     assert base.SqlStore(cur).count_model(1, 2026, 5) == 0
+
+
+def test_decide_replace_overwrites_stored_row_memory_and_sql():
+    new_opts = [base.Option("A", "KEEP", {}, "Keep it")]
+    for store, cur in ((base.MemoryStore(), None), (None, FakeCursor())):
+        first = base.decide(cur, league_id=1, season=2026, tick=5, kind="CHART", subject="team:5:chart",
+                            options=OPTS, persona={}, weights={"B": 1}, facts=FACTS, seen=False, llm=None,
+                            store=store)
+        assert first["chosen_key"] == "B" and not first["replayed"]
+        replaced = base.decide(cur, league_id=1, season=2026, tick=5, kind="CHART", subject="team:5:chart",
+                               options=new_opts, persona={}, weights={"A": 1}, facts={"team": "Carolina"},
+                               seen=False, llm=None, store=store, replace=True)
+        assert replaced["chosen_key"] == "A" and not replaced["replayed"]
+        assert [o["key"] for o in replaced["options"]] == ["A"]
+        again = base.decide(cur, league_id=1, season=2026, tick=5, kind="CHART", subject="team:5:chart",
+                            options=new_opts, persona={}, weights={"A": 1}, facts={"team": "Carolina"},
+                            seen=False, llm=None, store=store)
+        assert again["replayed"] and again["chosen_key"] == "A" and again["facts"] == {"team": "Carolina"}
 
 
 def test_migration_text_matches_the_definition():
