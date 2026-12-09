@@ -385,3 +385,43 @@ def test_e2e_on_a_save_copy(tmp_path):
     failed = [c for c in found if c.status == rp.FAIL]
     assert not failed, rp.table(failed)
     assert safety.sha256_file(SAVE) == meta["save_sha256"]
+
+
+def test_the_offseason_stop_probe_records_a_failing_load_as_a_fail_row(tmp_path, monkeypatch):
+    """M-4278 NIT: a load that raises inside `offseason_stop_probe` is a FAIL row, not an e2e abort.
+
+    `got` was assigned only after `load_snapshot` returned, so an exception left it unbound and the probe's own
+    `self.add` raised `UnboundLocalError`, taking the whole e2e run down instead of failing one check."""
+    from tools.offseason_check import e2e
+    from pipeline import load_save as ls
+
+    save = tmp_path / "CAREER-X"
+    save.write_bytes(b"franchise")
+    run = e2e.E2E(save, log=lambda *a: None)
+
+    class Conn:
+        def cursor(self):
+            class Cur:
+                def execute(self, sql, params=None):
+                    pass
+
+                def fetchone(self):
+                    return None
+            return Cur()
+
+        def rollback(self):
+            pass
+
+    class Scratch:
+        def __enter__(self):
+            return Conn()
+
+        def __exit__(self, *a):
+            return False
+
+    monkeypatch.setattr(e2e.safety, "connect_scratch", lambda dsn: Scratch())
+    monkeypatch.setattr(ls, "load_snapshot", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("reader failed")))
+    run.offseason_stop_probe({"season": {"stage": "NFLSeason"}})
+    check = run.checks[-1]
+    assert check.name == "record_offseason_stop" and check.status == rp.FAIL
+    assert "reader failed" in check.detail

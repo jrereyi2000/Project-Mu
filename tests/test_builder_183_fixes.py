@@ -1,16 +1,17 @@
-"""builder-183's batch (M-4271): NEW-F1a and the staff presentation-id guard.
+"""builder-183's batch (M-4271) and builder-184's follow-up (M-4280).
 
 NEW-F1a: `record_offseason_stop` pins `league_state` at (S, 24) for the whole offseason, so
 `server/franchise_api._active_cycle` must read the latest WRITTEN `league_office_runs` row whenever the league is in
 its offseason — not only below week 24. Otherwise the CUTDOWN roster limit reads 80 instead of 65, SIGN previews and
 `/offers` look up free agents on season S instead of S+1, and the waiver lock is scoped to the week-24 run.
 
-The staff guard: `pipeline/league_office.record_staff_presentation_ids` wrote a new `presentation_id` with no holder
-check, so a profile still holding an id no live save coach has (a rolled-back staff write, a coach deleted in the
-save, a save restored to an earlier point) collided with a new one and raised on `coach_madden_profiles_pid` *after*
-the save was written.
+The staff presentation ids: `pipeline/league_office.record_staff_presentation_ids` stores the ids `staff.mjs`
+allocated, and a profile still holding a new id (a rolled-back staff write, a coach deleted in the save, a save
+restored to an earlier point) is stale by construction — the id is `max(live PresentationId) + 1`. M-4271 skipped
+such a record, which left the holder linked to the save's new record and the created coach unlinked (M-4280 NEW-G1);
+it is now cleared and reported before the new id is written, and `written` is the UPDATE's rowcount.
 
-Both real tests use a scratch PostgreSQL database built from `db/init_db.sql` and fail on `7d15a13a`.
+Both real tests use a scratch PostgreSQL database built from `db/init_db.sql`.
 """
 import pathlib
 
@@ -97,15 +98,16 @@ def test_a_cutdown_run_at_week_31_is_the_cycle_after_an_offseason_load():
         _drop(name)
 
 
-# --------------------------------------- the staff presentation-id guard (coach_madden_profiles_pid) ---
+# ------------------------------------ staff presentation ids: clear the stale holder, then write ---
 @pytest.mark.integration
-def test_a_presentation_id_a_stale_profile_holds_is_skipped_not_written_over():
-    """A new Coach.PresentationId that a stale profile still holds is skipped, not raised (M-4271).
+def test_a_stale_holder_is_cleared_and_the_new_presentation_id_written():
+    """M-4280 NEW-G1: the new id is fresh by construction, so a profile still holding it is stale and cleared.
 
-    `staff.mjs` allocates `max(live PresentationId) + 1`, so an id a profile holds for a coach no live save has can
-    be reallocated. On `7d15a13a` the unguarded UPDATE raised `UniqueViolation` on `coach_madden_profiles_pid` and
-    aborted the league-office transaction after the save write; the record must instead stay with the person the
-    index already links, exactly as `coach_link._linked_by_other` leaves it."""
+    `staff.mjs` allocates `max(live PresentationId) + 1`, so no live save coach has the id when the write happens.
+    The guard M-4271 added skipped the record instead, which left the stale holder linked to the record the save had
+    just created for someone else and the created coach unlinked; the next `plan_staff_edits` then released that
+    record and recreated the coach (a duplicate), or moved the new record into the holder's seat (the wrong coach in
+    the game). On `5118c479` this test reads `written == 1`, 900 keeps 700 and 902 stays NULL."""
     import psycopg
 
     from pipeline import league_office as lo
@@ -114,28 +116,117 @@ def test_a_presentation_id_a_stale_profile_holds_is_skipped_not_written_over():
     try:
         with psycopg.connect(_dsn(name), autocommit=True) as conn:
             with conn.cursor() as cur:
-                def profile(person_kind, person_id, pid, first):
-                    cur.execute("""INSERT INTO coach_madden_profiles
-                                       (person_kind, person_id, source, presentation_id, first_name, last_name, age,
-                                        position, archetype, seed)
-                                   VALUES (%s, %s, 'SAVE', %s, %s, 'Profile', 50, %s, 'Leader', %s)""",
-                                (person_kind, person_id, pid, first,
-                                 "HeadCoach" if person_kind == "COACH" else "OffensiveCoordinator",
-                                 f"seed-{person_id}"))
-
-                profile("COACH", 900, 700, "Stale")       # holds 700; his save coach is gone
-                profile("COORD", 901, None, "Applied")    # the created coach the new id belongs to
-                profile("COACH", 902, None, "Collided")   # the created coach whose id 700 is reused
+                _staff_profiles(cur)
                 written = lo.record_staff_presentation_ids(cur, {"presentation_ids": [
                     {"key": "coach-902", "presentation_id": 700},
                     {"key": "coord-901", "presentation_id": 701},
                 ]})
-                assert written == 1
+                assert written == 2, "both records are written, not one skipped"
                 cur.execute("""SELECT person_kind, person_id, presentation_id FROM coach_madden_profiles
                                ORDER BY id""")
                 rows = cur.fetchall()
-                assert rows[0] == ("COACH", 900, 700), "the stale holder keeps the id"
+                assert rows[0] == ("COACH", 900, None), "the stale holder is cleared"
                 assert rows[1] == ("COORD", 901, 701), "the other record is applied"
-                assert rows[2] == ("COACH", 902, None), "the colliding record is skipped, not written"
+                assert rows[2] == ("COACH", 902, 700), "the created coach gets the id"
     finally:
         _drop(name)
+
+
+@pytest.mark.integration
+def test_each_cleared_holder_is_reported():
+    """M-4280: a clear is never silent — the caller gets one row per holder it unlinked (and warns on it)."""
+    import psycopg
+
+    from pipeline import league_office as lo
+
+    name = _make_scratch()
+    try:
+        with psycopg.connect(_dsn(name), autocommit=True) as conn:
+            with conn.cursor() as cur:
+                _staff_profiles(cur)
+                cleared = []
+                written = lo.record_staff_presentation_ids(cur, {"presentation_ids": [
+                    {"key": "coach-902", "presentation_id": 700},
+                    {"key": "coord-901", "presentation_id": 701},
+                ]}, cleared)
+                assert written == 2
+                assert cleared == [{"key": "coach-902", "presentation_id": 700,
+                                    "person_kind": "COACH", "person_id": 900}]
+    finally:
+        _drop(name)
+
+
+def _staff_profiles(cur):
+    """The acceptance fixture: COACH 900 holds 700 (his save coach is gone), COACH 902 and COORD 901 have none."""
+    def profile(person_kind, person_id, pid, first):
+        cur.execute("""INSERT INTO coach_madden_profiles
+                           (person_kind, person_id, source, presentation_id, first_name, last_name, age,
+                            position, archetype, seed)
+                       VALUES (%s, %s, 'SAVE', %s, %s, 'Profile', 50, %s, 'Leader', %s)""",
+                    (person_kind, person_id, pid, first,
+                     "HeadCoach" if person_kind == "COACH" else "OffensiveCoordinator",
+                     f"seed-{person_id}"))
+
+    profile("COACH", 900, 700, "Stale")
+    profile("COORD", 901, None, "Applied")
+    profile("COACH", 902, None, "Created")
+
+
+@pytest.mark.integration
+def test_a_key_naming_no_profile_is_not_counted_as_written():
+    """M-4278 NIT: `written` is the UPDATE's rowcount, so a key with no profile row is not counted."""
+    import psycopg
+
+    from pipeline import league_office as lo
+
+    name = _make_scratch()
+    try:
+        with psycopg.connect(_dsn(name), autocommit=True) as conn:
+            with conn.cursor() as cur:
+                cur.execute("""INSERT INTO coach_madden_profiles
+                                   (person_kind, person_id, source, presentation_id, first_name, last_name, age,
+                                    position, archetype, seed)
+                               VALUES ('COACH', 902, 'CREATED', NULL, 'Real', 'Profile', 50, 'HeadCoach',
+                                       'Leader', 'seed-902')""")
+                cleared = []
+                written = lo.record_staff_presentation_ids(cur, {"presentation_ids": [
+                    {"key": "coach-902", "presentation_id": 700},
+                    {"key": "coach-999", "presentation_id": 701},   # no such profile
+                ]}, cleared)
+                assert written == 1, "only the row that was actually written counts"
+                assert cleared == []
+    finally:
+        _drop(name)
+
+
+def test_the_next_plan_has_nothing_for_the_seat_after_the_clear():
+    """M-4280 acceptance: with the holder cleared and the created coach holding 700, the next plan is empty.
+
+    The audit's `nextrun.py` scenario A on the fix: `plan_staff_edits` sees the seat already holds Mu's man (700).
+    Under the M-4271 guard it released 700 and created coach-50 a second time."""
+    from engines import coach_save_sync as cs
+    from tests.test_coach_save_sync import (_coord, _db, _hc, _profile, _save_coach, _seat, _snapshot, FINISHED,
+                                            TARGET)
+    from tests.test_inbox_store import FakeCursor
+
+    teams = [(1, "CAR", 0)]
+    conn, snap = _db(teams), _snapshot(teams)
+    _hc(conn, 41, "Old Coach", 1, FINISHED - 3, FINISHED)
+    _profile(conn, "COACH", 41)                       # cleared by record_staff_presentation_ids
+    _hc(conn, 50, "New Coach", 1, TARGET)
+    _profile(conn, "COACH", 50, 700)                  # the created coach now holds the save's id
+    _coord(conn, 300, "O C", 1, "OC", FINISHED - 2)
+    _profile(conn, "COORD", 300, 101, "OffensiveCoordinator")
+    _coord(conn, 301, "D C", 1, "DC", FINISHED - 2)
+    _profile(conn, "COORD", 301, 102, "DefensiveCoordinator")
+    _seat(snap, 0, "hc", 700)
+    _seat(snap, 0, "oc", 101)
+    _seat(snap, 0, "dc", 102)
+    _save_coach(snap, 700, "New", "Coach", 0)
+    _save_coach(snap, 749, "T", "Pl", 5)
+
+    result = cs.plan_staff_edits(FakeCursor(conn), snap, TARGET)
+    assert [a for a in result["staff"] if a.get("position") == "HeadCoach"] == [], result["staff"]
+    assert result["staff"] == [], result["staff"]
+    assert [s for s in result["skipped"] if s.get("role") == "HeadCoach"] == []
+

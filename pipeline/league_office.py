@@ -4163,16 +4163,26 @@ def writer_staff_report(text):
     return None
 
 
-def record_staff_presentation_ids(cur, staff):
+def _affected_rows(cur):
+    """How many rows the last UPDATE changed (`cur.rowcount`). A fake cursor that has no rowcount changed the one
+    row its statement named; psycopg answers 0 for an UPDATE that matched nothing."""
+    n = getattr(cur, "rowcount", None)
+    return 1 if n is None else max(n, 0)
+
+
+def record_staff_presentation_ids(cur, staff, cleared=None):
     """Store the ids staff.mjs gave the created coaches back on coach_madden_profiles: presentation_id and
-    written_at for each profile the writer names. Returns how many profiles it updated.
+    written_at for each profile the writer names. Returns how many profiles it actually updated — `cur.rowcount`,
+    so a key naming no profile is not counted (M-4278 NIT).
 
     A new id can collide with a profile still holding one: `staff.mjs` allocates `max(live PresentationId) + 1`, so
     a profile keeps an id no live save coach has after a staff write rolled back following the save write, a coach
-    deleted in the save, or a save restored to an earlier point. The `coach_madden_profiles_pid` unique index would
-    then raise after the save was already written and abort the league-office transaction, so a record a different
-    Mu person holds is skipped — the same narrow guard as `coach_link._linked_by_other`, and, like it, it leaves the
-    stale link with the person already holding it (M-4271)."""
+    deleted in the save, or a save restored to an earlier point. The new id is fresh by construction, so that holder
+    is stale: it is cleared first and each clear is appended to `cleared` (dicts of key, presentation_id,
+    person_kind, person_id). Keeping the stale link instead — the guard M-4271 added — pointed it at the record the
+    save had just created for a different person and left the created coach unlinked, so the next run recreated him
+    or moved the new record into the holder's seat (M-4280 NEW-G1). The `coach_madden_profiles_pid` unique index
+    never sees the collision, so a write that already reached the save cannot abort on it."""
     ids = (staff or {}).get("presentation_ids") or []
     if not ids or not _staff_table(cur, "coach_madden_profiles"):
         return 0
@@ -4185,13 +4195,19 @@ def record_staff_presentation_ids(cur, staff):
         if not ident.isdigit():
             continue
         person_kind = "COORD" if kind == "coord" else "COACH"
+        person_id = int(ident)
         cur.execute("SELECT person_kind, person_id FROM coach_madden_profiles WHERE presentation_id = %s", (pid,))
         holder = cur.fetchone()
-        if holder is not None and (holder[0], holder[1]) != (person_kind, int(ident)):
-            continue
+        if holder is not None and (holder[0], holder[1]) != (person_kind, person_id):
+            cur.execute("""UPDATE coach_madden_profiles SET presentation_id = NULL
+                           WHERE presentation_id = %s AND (person_kind, person_id) <> (%s, %s)""",
+                        (pid, person_kind, person_id))
+            if cleared is not None and _affected_rows(cur):
+                cleared.append({"key": key, "presentation_id": pid,
+                                "person_kind": holder[0], "person_id": holder[1]})
         cur.execute("""UPDATE coach_madden_profiles SET presentation_id = %s, written_at = now()
-                       WHERE person_kind = %s AND person_id = %s""", (pid, person_kind, int(ident)))
-        written += 1
+                       WHERE person_kind = %s AND person_id = %s""", (pid, person_kind, person_id))
+        written += _affected_rows(cur)
     return written
 
 
@@ -4424,7 +4440,21 @@ def record_written(cur, plan, run_id, deps=None):
                 (pid,),
             )
     _record_trades(cur, plan, run_id)
-    record_staff_presentation_ids(cur, (db.get("staff") or {}).get("written"))
+    cleared = []
+    recorded = record_staff_presentation_ids(cur, (db.get("staff") or {}).get("written"), cleared)
+    if recorded or cleared:
+        summary = plan.get("summary")
+        if summary is not None:         # --recover's record has no summary; the warning below still reports
+            staff_summary = summary.setdefault("staff", {})
+            staff_summary["presentation_ids_recorded"] = recorded
+            if cleared:
+                staff_summary["presentation_ids_cleared"] = cleared
+    for c in cleared:
+        msg = (f"staff write: cleared presentation id {c['presentation_id']} from the stale profile "
+               f"{c['person_kind']} {c['person_id']} so {c['key']} can take it")
+        log.warning(msg)
+        if plan.get("warnings") is not None:
+            plan["warnings"].append(msg)
     _record_mirror(cur, plan, run_id)
     _apply_db(cur, plan, deps)
 

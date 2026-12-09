@@ -340,6 +340,7 @@ class E2E:
         from engines import contracts_engine as ce
         from engines import gm_trade_engine as ge
         from pipeline import load_save as ls
+        got, error = None, None
         with safety.connect_scratch(self.dsn) as conn:
             cur = conn.cursor()
             try:
@@ -350,12 +351,16 @@ class E2E:
                 ls.load_snapshot(cur, off, season=self.season, capture_folder="e2e_offseason_stop")
                 cur.execute("SELECT current_season, current_week FROM league_state WHERE id = 1")
                 got = cur.fetchone()
+            except Exception as e:          # noqa: BLE001 - a load that raises is a FAIL row, never an e2e abort
+                error = f"{type(e).__name__}: {e}"
             finally:
                 conn.rollback()
+        detail = (f"offseason save load with league_state at week {ce.REGULAR_SEASON_WEEKS}: league_state "
+                  f"{got} (want ({self.season}, {ge.OFFSEASON_WEEK}))")
+        if error:
+            detail += f"; the load raised {error}"
         self.add("record_offseason_stop", "OFFSEASON_START",
-                 got is not None and (got[0], got[1]) == (self.season, ge.OFFSEASON_WEEK),
-                 f"offseason save load with league_state at week {ce.REGULAR_SEASON_WEEKS}: league_state "
-                 f"{got} (want ({self.season}, {ge.OFFSEASON_WEEK}))")
+                 got is not None and (got[0], got[1]) == (self.season, ge.OFFSEASON_WEEK), detail)
 
     def free_agent_probe(self, snap):
         """One rostered player, the save now calling him a free agent: his season-S row must lose its team and keep
