@@ -15,6 +15,7 @@ from langchain_core.tools import tool
 from newsroom.db_tools import db, fetch_moves, resolve_season
 from newsroom.run_context import context_season, cutoff_week
 from newsroom.roster_moves import move_line, on_roster, week_label
+from engines import rookie_rule
 
 GROUP = {"QB": "QB", "HB": "RB", "FB": "RB", "WR": "WR", "TE": "TE", "K": "K", "DEF": "DEF", "DST": "DEF"}
 GROUPS = ("QB", "RB", "WR", "TE", "K", "DEF")
@@ -71,18 +72,23 @@ def _roster(cur, season: int) -> dict:
     'released' and free_agent True, and is out of the depth order."""
     cur.execute("""
         SELECT p.id, COALESCE(p.full_name, p.player_name), p.player_name, ps.position, ps.team_id, t.abbreviation,
-               ps.overall_rating, ps.age, ps.years_of_experience, ps.released_week
+               ps.overall_rating, ps.age, ps.years_of_experience, ps.released_week, nxt.years_of_experience
         FROM player_seasons ps
         JOIN players p ON p.id = ps.player_id
         JOIN teams t ON t.id = ps.team_id
+        LEFT JOIN player_seasons nxt ON nxt.player_id = ps.player_id AND nxt.season = ps.season + 1
         WHERE ps.season = %s AND ps.position IN ('QB', 'HB', 'FB', 'WR', 'TE', 'K', 'DEF')
     """, (season,))
     roster, by_slot = {}, defaultdict(list)
     cut = cutoff_week(season)
-    for pid, name, short, pos, team_id, abbr, ovr, age, exp, released in cur.fetchall():
+    for pid, name, short, pos, team_id, abbr, ovr, age, exp, released, next_exp in cur.fetchall():
         g = GROUP[pos]
+        # the shared season-aware rookie rule (M-4222 NEW-2): this season's and next season's stored
+        # experience, because an offseason load can store 1 for a real rookie and 0 for a parked draftee
         roster[pid] = {"name": name, "short": short, "position": pos, "group": g, "team_id": team_id,
-                       "team": abbr, "ovr": ovr, "age": age, "exp": exp}
+                       "team": abbr, "ovr": ovr, "age": age, "exp": exp, "next_exp": next_exp,
+                       "rookie": rookie_rule.is_rookie(exp, next_exp),
+                       "experience": rookie_rule.experience_label(exp, next_exp)}
         if not on_roster(released, cut):
             roster[pid].update(depth="released", free_agent=True, released_week=released)
             continue
@@ -593,7 +599,8 @@ def get_fantasy_player_profile(player_identifier: str, season: int = 0) -> str:
             }
         return json.dumps({
             "player": f"{r['name']} (ID {pid})", "position": r["position"], "team": r["team"], "depth": r["depth"],
-            "ovr": r["ovr"], "age": r["age"], "years_experience": r["exp"], "season": s,
+            "ovr": r["ovr"], "age": r["age"], "years_experience": r["exp"], "experience": r["experience"],
+            "rookie": r["rookie"], "season": s,
             "draft": ({"adp": adp["adp"], "earliest_pick": adp["min"], "latest_pick": adp["max"],
                        "drafted_in_pct_of_leagues": adp["draft_pct"]} if adp else "not on the draft board"),
             "rest_of_season": ({"ros_rank": now.get("ros_rank"), "ros_points": now.get("ros"),
@@ -612,8 +619,9 @@ def get_fantasy_player_profile(player_identifier: str, season: int = 0) -> str:
 def get_fantasy_draft_board(position: str = "ALL", limit: int = 60, rookies_only: bool = False,
                             strategy: str = "", season: int = 0) -> str:
     """Preseason fantasy draft board from 100 simulated 12-team PPR drafts: ADP (average pick; undrafted counts
-    as pick 181), earliest and latest pick, % of leagues that drafted him, plus OVR, age, years of experience
-    (0 = rookie), depth slot and his team's pass/rush offense rank. rookies_only limits to rookies. strategy
+    as pick 181), earliest and latest pick, % of leagues that drafted him, plus OVR, age, league experience under
+    the shared season-aware rookie rule (rookie = his first league season), depth slot and his team's pass/rush
+    offense rank. rookies_only limits to rookies by that rule (never one stored years_of_experience). strategy
     (BPA, HERO_RB, ZERO_RB, RB_HEAVY, EARLY_QB, EARLY_TE) adds the ADP among managers using that strategy.
     Once games are played it also shows season PPR so far and positional finish (for ADP checkpoints and draft
     retros). Use for Draft Tiers, Sleepers & Busts, Rookie Rankings and Draft Retro."""
@@ -647,7 +655,7 @@ def get_fantasy_draft_board(position: str = "ALL", limit: int = 60, rookies_only
             ranked = sorted((p for p in roster if roster[p]["group"] == g), key=lambda p: -totals.get(p, 0.0))
             finish.update({p: f"{g}{i}" for i, p in enumerate(ranked, start=1)})
         rows = [pid for pid in adp if pid in roster and (group is None or roster[pid]["group"] == group)
-                and (not rookies_only or roster[pid]["exp"] == 0)]
+                and (not rookies_only or roster[pid]["rookie"])]
         rows.sort(key=lambda pid: (adp[pid]["adp"], pid))
         out = []
         for i, pid in enumerate(rows[:max(1, min(int(limit), 200))], start=1):
@@ -655,7 +663,8 @@ def get_fantasy_draft_board(position: str = "ALL", limit: int = 60, rookies_only
             rng = f"{a['min']}–{a['max']}" if a["min"] else "undrafted"
             p_rank, r_rank = off.get(r["team_id"], (None, None))
             line = (f"{i}. {r['name']} (ID {pid}) | {r['position']} {r['team']} {r['depth']} | ADP {a['adp']:.1f} "
-                    f"(range {rng}, drafted in {a['draft_pct']:.0f}%) | OVR {r['ovr']} | age {r['age']} | exp {r['exp']} | "
+                    f"(range {rng}, drafted in {a['draft_pct']:.0f}%) | OVR {r['ovr']} | age {r['age']} | "
+                    f"{r['experience']} | "
                     f"team pass off #{p_rank or '—'}, rush off #{r_rank or '—'}")
             if strat:
                 sa = strat_adp.get(pid)

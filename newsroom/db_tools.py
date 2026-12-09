@@ -621,10 +621,12 @@ def get_player_season_stats(player_identifier: str) -> str:
                         fp.adp_rank,
                         ps.age, ps.years_of_experience, p.height, p.weight,
                         ps.spike_index, ps.r_rating, ps.f_platform, ps.t_success,
-                        ps.a_awards, ps.e_exposure, ps.s_playoff, ss.pass_sacks, ps.released_week
+                        ps.a_awards, ps.e_exposure, ps.s_playoff, ss.pass_sacks, ps.released_week,
+                        nxt.years_of_experience
                     FROM player_seasons ps
                     JOIN players p ON ps.player_id = p.id
                     LEFT JOIN teams t ON ps.team_id = t.id
+                    LEFT JOIN player_seasons nxt ON nxt.player_id = ps.player_id AND nxt.season = ps.season + 1
                     LEFT JOIN season_stats ss ON p.player_name = ss.player_name AND ss.season = ps.season
                     LEFT JOIN fantasy_projections fp ON p.player_name = fp.player_name AND fp.season = ps.season AND fp.week = 1
                     WHERE p.id = %s AND ps.season = %s
@@ -729,7 +731,11 @@ def get_player_season_stats(player_identifier: str) -> str:
                     "position": row[1],
                     "team": team_label(row[2], row[26], s_val) or "Free Agent",
                     "age": row[14],
+                    # the stored number and the shared rule's reading (M-4222 NEW-2): an offseason load can
+                    # store 1 for a real rookie, so the label is what a writer should use
                     "years_of_experience": row[15],
+                    "rookie": rookie_rule.is_rookie(row[15], row[27]),
+                    "experience": rookie_rule.experience_label(row[15], row[27]),
                     "height": row[16] or "N/A",
                     "weight": f"{row[17]} lbs" if row[17] else "N/A",
                     "madden_ovr": row[3],
@@ -1998,8 +2004,15 @@ LEADER_SELECT_COLUMNS = (
     "l.punt_punts", "l.punt_average", "l.punt_net_average", "l.punt_inside_20",
     "l.kr_returns", "l.kr_yards", "l.kr_average", "l.kr_tds",
     "l.pr_returns", "l.pr_yards", "l.pr_average", "l.pr_tds", "l.blk_sacks_allowed",
-    "ps.years_of_experience",
+    # this season's and next season's stored experience: the two rows the shared rookie rule reads
+    # (engines/rookie_rule.py), so a line's status word and a rookies_only filter can never be the
+    # raw `years_of_experience = 0` test again (M-4222 NEW-2).
+    "ps.years_of_experience", "nxt.years_of_experience",
 )
+
+# Index into a LEADER_SELECT_COLUMNS row: the two experience columns, in statement order.
+LEADER_THIS_EXP_INDEX = LEADER_SELECT_COLUMNS.index("ps.years_of_experience")
+LEADER_NEXT_EXP_INDEX = LEADER_SELECT_COLUMNS.index("nxt.years_of_experience")
 
 
 def leader_order_column(category):
@@ -2031,8 +2044,12 @@ def leader_listing(rows, category, label, season, team_identifier="", rookies_on
     """
     lines = []
     for i, r in enumerate(rows, 1):
-        head = f"{i}. {r[1]} (ID {r[0]}) | {r[2]} | {r[3] or 'Free Agent'}" + (f" | {r[4]} G" if r[4] else "") \
-            + (" | rookie" if r[34] == 0 else (f" | exp {r[34]}" if r[34] is not None else ""))
+        # the status word comes from the shared season-aware rookie rule, never from one stored number
+        # (M-4222 NEW-2): r[34] is this season's stored experience, r[35] next season's or None.
+        next_exp = r[LEADER_NEXT_EXP_INDEX] if len(r) > LEADER_NEXT_EXP_INDEX else None
+        head = (f"{i}. {r[1]} (ID {r[0]}) | {r[2]} | {r[3] or 'Free Agent'}"
+                + (f" | {r[4]} G" if r[4] else "")
+                + f" | {rookie_rule.experience_label(r[LEADER_THIS_EXP_INDEX], next_exp)}")
         if category == "field_goals":
             body = kicking_line(r[14], r[15], r[16], r[17], r[18], r[19], r[20])
         elif category == "punting":
@@ -2078,7 +2095,7 @@ def leader_listing(rows, category, label, season, team_identifier="", rookies_on
 @tool
 def get_defense_special_teams_leaders(category: str = "sacks", team_identifier: str = "", limit: int = 15,
                                       season: int = 0, rookies_only: bool = False) -> str:
-    """Season leaders in a defensive or special-teams category, league-wide or for one team (team name or abbreviation): each player's full defensive line (tackles, sacks, TFL, INT, pass deflections, forced fumbles, fumble recoveries, defensive TDs) or kicking/punting/return line. category: sacks, interceptions, tackles, tackles_for_loss, pass_deflections, forced_fumbles, takeaways, defensive_tds, field_goals, punting, kick_returns, punt_returns, sacks_allowed (offensive linemen). Each line shows the player's years of experience (rookie = first season). rookies_only=True lists rookies only (for Defensive Rookie of the Year). Use it for a team's defensive playmakers, an opponent's pass rushers or ball hawks, All-Pro defense and special teams, and award races. Rows are ranked only by the requested category, and every line names that ranking; for a tackle leaderboard ask for category='tackles'. limit is capped at 50."""
+    """Season leaders in a defensive or special-teams category, league-wide or for one team (team name or abbreviation): each player's full defensive line (tackles, sacks, TFL, INT, pass deflections, forced fumbles, fumble recoveries, defensive TDs) or kicking/punting/return line. category: sacks, interceptions, tackles, tackles_for_loss, pass_deflections, forced_fumbles, takeaways, defensive_tds, field_goals, punting, kick_returns, punt_returns, sacks_allowed (offensive linemen). Each line names the player's league experience under the newsroom's shared season-aware rookie rule (rookie = his first league season, second-year, veteran), never one stored number. rookies_only=True lists rookies only by that rule (for Defensive Rookie of the Year; an offseason load can store 1 for a real rookie and 0 for a draftee parked on a roster row). Use it for a team's defensive playmakers, an opponent's pass rushers or ball hawks, All-Pro defense and special teams, and award races. Rows are ranked only by the requested category, and every line names that ranking; for a tackle leaderboard ask for category='tackles'. limit is capped at 50."""
     try:
         cat = str(category or "sacks").strip().lower().replace(" ", "_")
         if cat not in LEADER_CATEGORIES:
@@ -2093,13 +2110,17 @@ def get_defense_special_teams_leaders(category: str = "sacks", team_identifier: 
                     team_id = _resolve_team_id(cur, team_identifier)
                     if not team_id:
                         return f"Team '{team_identifier}' not found."
+                # the shared season-aware rookie rule, as SQL fragments (M-4222 NEW-2)
+                rookie_join = rookie_rule.ROOKIE_JOIN_SQL.format(cur="ps", nxt="nxt")
+                rookie_filter = rookie_rule.ROOKIE_SQL.format(cur="ps", nxt="nxt")
                 cur.execute(f"""
                     SELECT {", ".join(LEADER_SELECT_COLUMNS)}
                     FROM season_stat_lines l
                     LEFT JOIN player_seasons ps ON ps.player_id = l.player_id AND ps.season = l.season
+                    {rookie_join}
                     LEFT JOIN teams t ON t.id = COALESCE(ps.team_id, l.team_id)
                     WHERE l.season = %s AND {row_filter} AND (%s::int IS NULL OR COALESCE(ps.team_id, l.team_id) = %s::int)
-                      AND (NOT %s OR ps.years_of_experience = 0)
+                      AND (NOT %s OR {rookie_filter})
                     ORDER BY {order_expr} DESC NULLS LAST, l.def_tackles DESC NULLS LAST, l.player_id
                     LIMIT %s;
                 """, (s_val, team_id, team_id, bool(rookies_only), lim))
@@ -2124,10 +2145,11 @@ def get_top_popular_players(limit: int = 20, season: int = 0) -> str:
                         ps.position, t.name as team, t.id as team_id,
                         ps.overall_rating,
                         ROUND(ps.popularity_index::numeric, 2) as pop,
-                        ps.age, ps.years_of_experience, ps.released_week
+                        ps.age, ps.years_of_experience, ps.released_week, nxt.years_of_experience
                     FROM player_seasons ps
                     JOIN players p ON ps.player_id = p.id
                     JOIN teams t ON ps.team_id = t.id
+                    LEFT JOIN player_seasons nxt ON nxt.player_id = ps.player_id AND nxt.season = ps.season + 1
                     WHERE ps.season = %s
                     ORDER BY ps.popularity_index DESC NULLS LAST
                     LIMIT %s;
@@ -2147,7 +2169,10 @@ def get_top_popular_players(limit: int = 20, season: int = 0) -> str:
                         "overall_rating": r[5],
                         "popularity_index": float(r[6]) if r[6] is not None else 0.0,
                         "age": r[7],
-                        "years_of_experience": r[8]
+                        # the shared season-aware rookie rule, never the raw stored number (M-4222 NEW-2)
+                        "years_of_experience": r[8],
+                        "rookie": rookie_rule.is_rookie(r[8], r[10]),
+                        "experience": rookie_rule.experience_label(r[8], r[10])
                     })
 
                 result = {
@@ -2393,9 +2418,11 @@ def get_team_roster_depth_chart(team_identifier: str, season: int = 0) -> str:
                         ps.position,
                         ps.overall_rating,
                         ps.age,
-                        ps.years_of_experience
+                        ps.years_of_experience,
+                        nxt.years_of_experience
                     FROM player_seasons ps
                     JOIN players p ON ps.player_id = p.id
+                    LEFT JOIN player_seasons nxt ON nxt.player_id = ps.player_id AND nxt.season = ps.season + 1
                     WHERE ps.team_id = %s AND ps.season = %s AND (ps.released_week IS NULL OR ps.released_week > %s)
                     ORDER BY ps.overall_rating DESC;
                 """, (team_id, s_val, on_roster_n(s_val)))
@@ -2413,7 +2440,7 @@ def get_team_roster_depth_chart(team_identifier: str, season: int = 0) -> str:
                 tot_age = 0
 
                 aged = 0
-                for name, pos, ovr, age, exp in players:
+                for name, pos, ovr, age, exp, next_exp in players:
                     # a player created by a CPU signing (pipeline/load_transactions) has no rating or age until the
                     # next roster scan
                     ovr = ovr or 0
@@ -2436,7 +2463,11 @@ def get_team_roster_depth_chart(team_identifier: str, season: int = 0) -> str:
                         "position": pos,
                         "overall_rating": ovr,
                         "age": age,
-                        "experience": exp,
+                        # the shared season-aware rookie rule, with the stored number kept beside it
+                        # (M-4222 NEW-2): a stored 1 can be a real rookie after an offseason load
+                        "experience": rookie_rule.experience_label(exp, next_exp),
+                        "rookie": rookie_rule.is_rookie(exp, next_exp),
+                        "stored_years_of_experience": exp,
                         "tier": tier,
                         "age_bracket": age_flag
                     })

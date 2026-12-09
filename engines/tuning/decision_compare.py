@@ -1681,6 +1681,16 @@ def _series_observed(series, fmt):
     return f"{fmt(sum(series.values()) / n)} (mean of {parts})"
 
 
+def _band_missing(band):
+    """True when a targets band is not a usable (lo, hi) pair.
+
+    A band comes from the targets JSON through `b.get("lo")` / `b.get("hi")`, so a targets file missing a
+    band (or one of its ends) reaches the gate as None. Reading `band[0]` then raised TypeError and killed the
+    whole report (M-4223 LOW-2); the gate now scores that row NOT MEASURED with the reason instead.
+    """
+    return band is None or len(band) != 2 or band[0] is None or band[1] is None
+
+
 def _three_season_gate(code, title, series, per_band, mean_band, target, *,
                        fmt=lambda v: f"{v:g}", missing_detail="", note=""):
     """A per-season count gate scored on a 3-season mean with each season inside its band (§1, §7.4).
@@ -1692,10 +1702,16 @@ def _three_season_gate(code, title, series, per_band, mean_band, target, *,
     before the window check, so a one-season window was read as a one-season mean and FAILed A4 22 against the
     mean band 5–21 although 22 sits inside the per-season band 3–25). PASS only when all WINDOW_SEASONS are
     measured, every one is inside `per_band` and the mean is inside `mean_band`; a measured season outside its
-    band is FAIL.
+    band is FAIL. A band absent from the targets file scores NOT MEASURED with the reason, never a TypeError
+    (M-4223 LOW-2).
     """
     if not series:
         return Gate(code, title, "—", target, NOT_MEASURED, missing_detail)
+    observed = _series_observed(series, fmt)
+    if _band_missing(per_band):
+        return Gate(code, title, observed, target, NOT_MEASURED,
+                    "the targets file has no per-season band for this check"
+                    + (f"; {missing_detail}" if missing_detail else ""))
     values = list(series.values())
     bad = [(s, v) for s, v in sorted(series.items())
            if not (per_band[0] - 1e-9 <= v <= per_band[1] + 1e-9)]
@@ -1708,6 +1724,10 @@ def _three_season_gate(code, title, series, per_band, mean_band, target, *,
                   "seasons")
     else:
         mean = sum(values) / len(values)
+        if _band_missing(mean_band):
+            return Gate(code, title, observed, target, NOT_MEASURED,
+                        f"the targets file has no 3-season mean band for this check"
+                        + (f"; {missing_detail}" if missing_detail else ""))
         if not (mean_band[0] - 1e-9 <= mean <= mean_band[1] + 1e-9):
             verdict = FAIL
             detail = (f"the {len(values)}-season mean {fmt(mean)} is outside "
@@ -1717,7 +1737,7 @@ def _three_season_gate(code, title, series, per_band, mean_band, target, *,
             detail = ""
     if note:
         detail = f"{detail}; {note}" if detail else note
-    return Gate(code, title, _series_observed(series, fmt), target, verdict, detail)
+    return Gate(code, title, observed, target, verdict, detail)
 
 
 def _fa1c_unmeasured_reason(entry):

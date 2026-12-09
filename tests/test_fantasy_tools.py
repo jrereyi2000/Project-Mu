@@ -82,6 +82,35 @@ class WeekRuleTests(unittest.TestCase):
         self.assertTrue(all(n.startswith("get_fantasy_") for n in names))
 
 
+class RosterRookieRuleTests(unittest.TestCase):
+    """M-4222 NEW-2: `_roster` decides rookie status with the shared season-aware rule (engines/rookie_rule.py),
+    so the fantasy draft board's `rookies_only` never names a parked draftee or misses a real rookie."""
+
+    def test_roster_reads_this_and_next_seasons_experience(self):
+        rows = [(1, "Real Rook", "R", "WR", 1, "ALP", 80, 22, 1, None, 1),
+                (2, "Parked", "P", "WR", 1, "ALP", 70, 22, 0, None, 0),
+                (3, "In Season", "IS", "TE", 2, "BET", 75, 21, 0, None, None),
+                (4, "Vet", "V", "QB", 2, "BET", 90, 30, 5, None, 5)]
+
+        class Cur:
+            def execute(self, sql, params=None):
+                self.sql = sql
+                self.rows = rows
+
+            def fetchall(self):
+                return self.rows
+
+        cur = Cur()
+        roster = ft._roster(cur, 2026)
+        self.assertIn("nxt.years_of_experience", cur.sql)
+        self.assertTrue(roster[1]["rookie"])
+        self.assertEqual(roster[1]["experience"], "rookie (first league season)")
+        self.assertFalse(roster[2]["rookie"])                  # a draftee parked on a roster row
+        self.assertTrue(roster[3]["rookie"])                   # in season, no next-season row yet
+        self.assertFalse(roster[4]["rookie"])
+        self.assertEqual(roster[4]["experience"], "veteran (5 seasons in the league)")
+
+
 class DispatcherToolSetTests(unittest.TestCase):
     def test_fantasy_tools_only_for_fantasy_articles(self):
         fake = SimpleNamespace(tools=["base"])

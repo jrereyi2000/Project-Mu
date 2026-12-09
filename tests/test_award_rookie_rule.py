@@ -5,10 +5,13 @@ The unit half pins the rule's truth table, the SQL fragment the award engine act
 `engines.award_candidates.candidates()` on a scratch PostgreSQL built from `db/init_db.sql`, with the four players
 the audit's acceptance names: a real rookie of a post-offseason season (exp 1 on his row and on next season's), a
 draftee parked on a roster row (exp 0/0, no games, no stats), a veteran, and an in-season exp-0 rookie with no
-next-season row. It fails on `533a03dd` (the real rookie is missing from the pool there).
+next-season row. It fails on `533a03dd` (the real rookie is missing from the pool there). The writer-tools half
+runs `newsroom.db_tools.get_defense_special_teams_leaders(rookies_only=True)` on the same kind of scratch
+database and fails on `9799b51d` (M-4222 NEW-2: the tool was still on the raw `years_of_experience = 0` test).
 
 Run the integration half: python3 -m pytest -m integration tests/test_award_rookie_rule.py
 """
+import json
 import os
 import pathlib
 import uuid
@@ -138,3 +141,74 @@ def test_candidates_through_line_sql_identify_the_real_rookies():
         assert oroy[0]["games"] == 17 and droy[0]["games"] == 16
     finally:
         _drop_scratch(name)
+
+
+# --------------------------------------------------------- the newsroom writer tools (M-4222 NEW-2) ---
+# `get_defense_special_teams_leaders(rookies_only=True)` is the tool documented "for Defensive Rookie of the
+# Year", and `newsroom/fantasy_tools.py`'s draft board reads the same rule. Both were still on the raw
+# `years_of_experience = 0` test on `9799b51d`, so on a post-offseason database they named the parked
+# draftees and returned "No listed players" for the real rookie sack leaders.
+WRITER_FIXTURE = """
+INSERT INTO teams (id, name, city, abbreviation, conference, division) VALUES
+    (1, 'Alpha', 'Alpha City', 'ALP', 'AFC', 'AFC East'),
+    (2, 'Beta',  'Beta City',  'BET', 'NFC', 'NFC East');
+INSERT INTO players (id, player_name, full_name) VALUES
+    (1, 'Bailey',         'Bailey Rusher'),
+    (2, 'Bain Jr.',       'Bain Junior'),
+    (3, 'Season Rook',    'In Season Rookie'),
+    (4, 'Parked Rook',    'Parked Draftee'),
+    (5, 'Second Year',    'Second Year Edge');
+-- the same four states as FIXTURE, now with a sack line each: a real rookie after an offseason load (1/1),
+-- a real rookie in season with no next-season row (0/None), a draftee parked on a roster row (0/0) and a
+-- second-year player (2/2). The parked draftee leads every list on sacks, so the old `= 0` filter's
+-- answer is unmistakable.
+INSERT INTO player_seasons (player_id, season, team_id, position, overall_rating, years_of_experience) VALUES
+    (1, {s}, 1, 'LEDG', 84, 1), (1, {n}, 1, 'LEDG', 84, 1),
+    (2, {s}, 2, 'REDG', 83, 1), (2, {n}, 2, 'REDG', 83, 1),
+    (3, {s}, 1, 'EDGE', 75, 0),
+    (4, {s}, 2, 'LEDG', 70, 0), (4, {n}, 2, 'LEDG', 70, 0),
+    (5, {s}, 1, 'REDG', 81, 2), (5, {n}, 1, 'REDG', 81, 2);
+INSERT INTO season_stat_defense (season, player_id, team_id, position, tackles, sacks, tfl) VALUES
+    ({s}, 1, 1, 'LEDG', 55, 12, 18),
+    ({s}, 2, 2, 'REDG', 48, 11, 15),
+    ({s}, 3, 1, 'EDGE', 30, 5, 8),
+    ({s}, 4, 2, 'LEDG', 60, 13, 20),
+    ({s}, 5, 1, 'REDG', 70, 14, 22);
+"""
+
+
+@pytest.mark.integration
+def test_the_leaders_tool_filters_and_labels_rookies_by_the_shared_rule(monkeypatch):
+    """M-4222 NEW-2: the DROY leaders tool lists the real rookies, never the parked draftee.
+
+    Acceptance on `madden_tune_p6reh3` 2026 sacks is Bailey (12) then Bain Jr. (11); the fixture keeps the
+    same shape. On `9799b51d` this returns the parked draftee and the in-season rookie only, and prints a raw
+    "exp 0" label, so every assertion here fails on the parent.
+    """
+    from newsroom import db_tools
+    import psycopg
+    name = _make_scratch()
+    try:
+        with psycopg.connect(_scratch_dsn(name)) as conn:
+            with conn.cursor() as cur:
+                cur.execute(WRITER_FIXTURE.format(s=SEASON, n=SEASON + 1))
+            conn.commit()
+        monkeypatch.setattr(db_tools, "db", type("DB", (), {"db_conn_info": _scratch_dsn(name)})())
+        rookies = json.loads(db_tools.get_defense_special_teams_leaders(
+            category="sacks", limit=10, season=SEASON, rookies_only=True))
+        everyone = json.loads(db_tools.get_defense_special_teams_leaders(
+            category="sacks", limit=10, season=SEASON, rookies_only=False))
+    finally:
+        _drop_scratch(name)
+    lines = rookies["leaders"]
+    assert rookies["rookies_only"] is True
+    assert [line.split(" (ID")[0] for line in lines] == [
+        "1. Bailey Rusher", "2. Bain Junior", "3. In Season Rookie"], lines
+    assert "rookie (first league season)" in lines[0]      # 1/1 after the offseason load
+    assert "rookie (first league season)" in lines[2]      # 0/None in season
+    text = json.dumps(rookies)
+    assert "Parked Draftee" not in text and "Second Year Edge" not in text
+    # the same statement, unfiltered: the second-year player leads and is labelled second-year, so the
+    # filter is the shared rule and not the data
+    assert everyone["leaders"][0].startswith("1. Second Year Edge")
+    assert "second-year" in everyone["leaders"][0]

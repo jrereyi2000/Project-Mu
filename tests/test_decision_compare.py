@@ -509,6 +509,46 @@ def test_three_seasons_in_band_pass_on_the_mean():
     assert g.observed == "6 (mean of 2024 5, 2025 6, 2026 7)"
 
 
+# ------------------------------------------------------- a missing band is a clean row (M-4223 LOW-2)
+
+def test_a_targets_file_without_a_per_season_band_scores_not_measured():
+    """LOW-2: `b.get("lo")`/`b.get("hi")` give None for a band the targets file lacks, and reading band[0]
+    raised TypeError and killed the whole report."""
+    obs = observed()
+    obs["coach_changes"]["by_season"] = {2024: cc_entry(between=5), 2025: cc_entry(between=6),
+                                        2026: cc_entry(between=7)}
+    t = targets()
+    del t["coach_changes"]["between_seasons"]
+    g = _gate(C.compare_decisions(obs, t), "A3.between_seasons")
+    assert g.verdict == C.NOT_MEASURED
+    assert "no per-season band" in g.detail
+    assert g.observed == "6 (mean of 2024 5, 2025 6, 2026 7)"     # the counts are still reported
+
+
+def test_a_targets_file_without_a_mean_band_scores_not_measured():
+    """The mean test runs only on a full window; a missing mean band must not raise there either.
+
+    A4's per-season band is a constant (3–25) while its mean band comes from the targets file, so this is the
+    caller that reaches the mean test with no mean band.
+    """
+    obs = observed()
+    obs["trades"]["by_season"] = {s: trade_entry(in_season=13) for s in (2024, 2025, 2026)}
+    t = targets()
+    del t["trades"]["in_season"]
+    g = _gate(C.compare_decisions(obs, t), "A4.in_season")
+    assert g.verdict == C.NOT_MEASURED
+    assert "no 3-season mean band" in g.detail
+
+
+def test_a_half_band_never_raises_on_any_caller():
+    """Every call site passes `(b.get("lo"), b.get("hi"))`: a band with one end missing is not a band."""
+    for per_band, mean_band in (((None, None), (5, 21)), (None, None), ((3, 25), (None, None)),
+                                ((3, None), (5, 21))):
+        g = C._three_season_gate("X", "title", {2024: 5, 2025: 6, 2026: 7}, per_band, mean_band, "target")
+        assert g.verdict == C.NOT_MEASURED
+        assert "targets file has no" in g.detail
+
+
 def test_a4_mean_is_in_5_21_but_each_season_must_be_in_3_25():
     """{4, 30, 10} has a mean of 14.7 in 5-21, but 30 is above the per-season band of 3-25."""
     obs = observed()

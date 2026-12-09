@@ -24,11 +24,14 @@ from newsroom.db_tools import get_defense_special_teams_leaders, get_player_sche
 # --- fixtures (values from verify_output/v3_pilot/20261030_195619_499948/packet.json) ---
 
 def leader_row(pid, name, position, tackles, sacks=0, tfl=0, ints=0, pd=0, ff=0, fr=0,
-               def_td=0, games=17, yoe=4):
-    values = [0] * 35
+               def_td=0, games=17, yoe=4, next_yoe=None):
+    """One LEADER_SELECT_COLUMNS row: 34 stat columns, then this season's and next season's stored experience
+    (the two rows the shared rookie rule reads, M-4222 NEW-2). `next_yoe` defaults to `yoe`."""
+    values = [0] * len(db_tools.LEADER_SELECT_COLUMNS)
     values[0], values[1], values[2], values[3], values[4] = pid, name, position, "Carolina Panthers", games
     values[5], values[6], values[7], values[8], values[9] = tackles, sacks, tfl, ints, pd
     values[10], values[11], values[12], values[34] = ff, fr, def_td, yoe
+    values[35] = yoe if next_yoe is None else next_yoe
     return tuple(values)
 
 
@@ -168,7 +171,7 @@ def test_the_leaders_statement_orders_by_the_column_leader_rank_value_reads(monk
     now built from one tuple, and this drives the tool itself for all 13 categories: the row order
     the SQL asks for is the one the indexes point into, and the printed 'ranked by' figure is the
     value of the column the statement orders by."""
-    row = tuple(100 + i for i in range(35))
+    row = tuple(100 + i for i in range(len(db_tools.LEADER_SELECT_COLUMNS)))
     cur = LeaderCursor(row)
     monkeypatch.setattr(db_tools, "psycopg", type("P", (), {"connect": staticmethod(lambda *a, **k: FakeConn(cur))}))
     monkeypatch.setattr(db_tools, "resolve_season", lambda season=0: 2036)
@@ -176,7 +179,11 @@ def test_the_leaders_statement_orders_by_the_column_leader_rank_value_reads(monk
     sql = cur.queries[-1][0]
     columns = _top_level_columns(sql.split("SELECT", 1)[1].split("FROM season_stat_lines", 1)[0])
     assert tuple(columns) == db_tools.LEADER_SELECT_COLUMNS               # one definition of the row order
-    assert len(columns) == 35
+    assert len(columns) == 36
+    # the rookies_only filter is the shared season-aware rule, never one stored number (M-4222 NEW-2)
+    from engines import rookie_rule
+    assert rookie_rule.ROOKIE_SQL.format(cur="ps", nxt="nxt") in sql
+    assert "ps.years_of_experience = 0" not in sql
     order_column = sql.split("ORDER BY", 1)[1].split(" DESC NULLS LAST", 1)[0].strip().lstrip("-").strip()
     label = db_tools.LEADER_CATEGORIES[category][2]
     if category == "takeaways":

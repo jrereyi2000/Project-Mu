@@ -26,7 +26,8 @@ and turns absence into UNSUPPORTED, never CONTRADICTED. The same rule covers the
 the dispatcher hands it over uncut, so the only cut is this visible one.
 
 The fix is coverage, not the model. The rubric runs three passes before it weighs any number:
-every named person's team and role, every status word against `years_of_experience`, and every
+every named person's team and role, every status word against the shared season-aware rookie rule
+(`engines/rookie_rule.py` — never one stored `years_of_experience`), and every
 game result as a (winner, loser, score) triple. That is the class of error the first veracity pass
 missed (the fabricated Isaiah Carson, docs/reference/MODEL_ROUTING_EVALUATION.md §8.1).
 
