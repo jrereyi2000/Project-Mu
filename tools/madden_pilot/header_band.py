@@ -336,10 +336,27 @@ def digits_from_band(png, year_box, week_box, digit_box=None):
     """The week's digits from the grayscaled band right of `week_box`, or None.
 
     The cell is the space the digit occupies on the measured hub header (about 1.5 digit widths
-    after ``WEEK``); it is cropped, thresholded and matched. `digit_box` is the OCR digit word's
-    own box where the line carried one, so a clipped first digit is impossible. Returns an int
-    1-18."""
-    return _crop_and_match(png, week_box, scale=1, digit_box=digit_box)
+    after ``WEEK``); it is cropped, thresholded and matched at two upscales that must agree
+    (`_week_digits`). `digit_box` is the OCR digit word's own box where the line carried one, so a
+    clipped first digit is impossible. Returns an int 1-18."""
+    return _week_digits(png, week_box, digit_box=digit_box)
+
+
+def _week_digits(png, week_box, digit_box=None):
+    """The week's digits, read at two independent upscales that have to agree, or None.
+
+    A single upscale can be confidently wrong in a way no ratio gate sees (M-4299/M-4307): the
+    corpus's `PROTORUNB/week_09/0022` reads `15` at 3x and `16` at 4x for a header that draws 16.
+    Across all 1,201 saved hub frames with a readable header, 3x and 4x agree on 1,200 and
+    disagree only on that frame, so their agreement is a second, independent reading and a
+    disagreement is no read. One `None` is a refusal too — an upscale that cannot decide is
+    saying the cell is not clear.
+    """
+    readings = [_crop_and_match(png, week_box, scale=scale, digit_box=digit_box)
+                for scale in (3, 4)]
+    if readings[0] is None or readings[0] != readings[1]:
+        return None
+    return readings[0]
 
 
 def _frame_dimensions(frame):
@@ -456,17 +473,17 @@ def _crop_and_match_year(png, year_word, scale=3):
 
 
 def reread_week_digits(frame):
-    """Re-read the hub header's week digits at 3x BICUBIC from the PNG as a second signal.
+    """Re-read the hub header's week digits from the PNG as a second signal.
 
     Used by `_verify_loaded` and `_headers_agree` to verify any week OCR disagreement against the
     frame's own pixels (M-3707/M-3708) when `_header_words` finds a unique header-band
-    `<year> WEEK [n]` line. The OCR digit word's own box anchors the crop when there is one.
-    Returns int 1-18, or None."""
+    `<year> WEEK [n]` line. The OCR digit word's own box anchors the crop when there is one, and
+    two upscales have to agree (`_week_digits`). Returns int 1-18, or None."""
     _, week_word, digit_word = _header_words(frame)
     if week_word is None:
         return None
-    return _crop_and_match(getattr(frame, "png", None), week_word["box"], scale=3,
-                           digit_box=digit_word["box"] if digit_word is not None else None)
+    return _week_digits(getattr(frame, "png", None), week_word["box"],
+                        digit_box=digit_word["box"] if digit_word is not None else None)
 
 
 def reread_year_digits(frame):
