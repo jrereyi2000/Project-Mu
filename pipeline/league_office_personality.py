@@ -757,14 +757,17 @@ class PersonalityDeps(lo.Deps):
                 self.record('coach_loop', loop_mode, 'error', what=f'chart:{team_id}',
                             error=f'{type(e).__name__}: {e}')
                 return baseline
+            decision = res['decision']
+            extra = {'healed_from': decision['healed_from']} if decision.get('healed_from') else {}
             self.record('coach_loop', loop_mode, 'recorded', what=f'chart:{team_id}', baseline=baseline,
-                        chosen=res['decision']['chosen_key'], subject=res['decision']['subject_key'])
+                        chosen=decision['chosen_key'], subject=decision['subject_key'], **extra)
             return baseline
         res = self._coach_chart(cur, team_id, season, week, roster, scheme, injuries)
         decision = res['decision']
         out = dev_baseline() if decision['chosen_key'] == 'NEUTRAL' else swap_adjustments(decision['option'])
+        extra = {'healed_from': decision['healed_from']} if decision.get('healed_from') else {}
         self.record('coach_loop', loop_mode, 'applied', what=f'chart:{team_id}', chosen=decision['chosen_key'],
-                    subject=decision['subject_key'], adjustments=out)
+                    subject=decision['subject_key'], adjustments=out, **extra)
         return out
 
     # -- owners (OWNERS_SCOUTS_VOTERS_PLAN §2.3, U5)

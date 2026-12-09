@@ -29,10 +29,14 @@ Every coefficient is a review-only estimate (plan §2.2).
 from __future__ import annotations
 
 from copy import deepcopy
+import logging
+import math
 
 from engines import depth_chart_engine as dce
 from engines import personality_coaching as pc
 from engines.agent_loops import base
+
+log = logging.getLogger(__name__)
 
 CHART_VARIANTS = 3
 PROMISE_REVIEW_WEEKS = 3      # JR, 2026-11-03 (plan §8 Q2)
@@ -111,19 +115,42 @@ def _okey(option):
     return option.key if isinstance(option, base.Option) else option["key"]
 
 
-def _valid_chart_option(neutral_chart, option):
-    """True when `option` can be applied to `neutral_chart` without dropping or inverting a SWAP."""
+def _same_chart_detail(a, b, *, gap_tol=1e-9):
+    """True when two option detail dicts match on every field, with `gap` compared within `gap_tol`."""
+    da = dict(a or {})
+    db = dict(b or {})
+    if set(da) != set(db):
+        return False
+    for k, va in da.items():
+        vb = db[k]
+        if k == "gap":
+            if (isinstance(va, bool) or isinstance(vb, bool)
+                    or not isinstance(va, (int, float)) or not isinstance(vb, (int, float))):
+                return False
+            if not (math.isfinite(va) and math.isfinite(vb)) or abs(float(va) - float(vb)) > gap_tol:
+                return False
+        elif isinstance(va, bool) or isinstance(vb, bool) or va != vb:
+            return False
+    return True
+
+
+def _valid_chart_option(options, option, neutral_chart=None):
+    """True when `option` matches a current option (same key and detail) and is not inverted on `neutral_chart`."""
     if option is None:
         return False
+    key = _okey(option)
     d = _detail(option)
+    if not any(_okey(cur_opt) == key and _same_chart_detail(_detail(cur_opt), d) for cur_opt in (options or ())):
+        return False
     if not d:
         return True
-    slot = d.get("slot")
-    ids = neutral_chart.get(slot) or []
-    demote, promote = d.get("demote"), d.get("promote")
-    if demote not in ids or promote not in ids:
-        return False
-    return ids.index(demote) < ids.index(promote)
+    if neutral_chart is not None:
+        slot = d.get("slot")
+        ids = neutral_chart.get(slot) or []
+        demote, promote = d.get("demote"), d.get("promote")
+        if demote not in ids or promote not in ids or ids.index(demote) >= ids.index(promote):
+            return False
+    return True
 
 
 def apply_option(neutral_chart, option):
@@ -222,8 +249,9 @@ def choose_chart(cur, team_id, season, tick, coach_view, options, *, llm, league
                  cause_refs=()):
     """The coach's chart for this tick and its decision row. One decision per team per tick
     (subject 'team:<id>:chart'); a starting-QB call or a benched incumbent is a marquee case. If a replayed
-    CHART option is stale against `neutral_chart`, re-decides against the current options and overwrites the
-    stored row so it agrees with the applied chart."""
+    CHART option is stale (not among the current `options` with the same key and equal `detail`, or incompatible
+    with `neutral_chart`), logs a warning, re-decides against the current options, overwrites the stored row
+    so it agrees with the applied chart, and sets `healed_from` on the decision."""
     persona = dict(coach_view or {}, persona_type="coach")
     weights = chart_weights(options, coach_view, neutral_chart=neutral_chart, candidates=candidates,
                             close_window=close_window, playing_time=playing_time, open_promises=open_promises)
@@ -233,11 +261,17 @@ def choose_chart(cur, team_id, season, tick, coach_view, options, *, llm, league
                            subject=f"team:{team_id}:chart", options=options, persona=persona, weights=weights,
                            facts=facts_payload, seen=seen, llm=llm, marquee=marquee, store=store,
                            cause_refs=cause_refs)
-    if decision["replayed"] and not _valid_chart_option(neutral_chart, decision["option"]):
+    if decision["replayed"] and not _valid_chart_option(options, decision["option"], neutral_chart):
+        old_key = decision["chosen_key"]
+        log.warning(
+            "healing stale CHART decision for league=%s season=%s tick=%s team=%s (old=%s)",
+            league_id, season, tick, team_id, old_key,
+        )
         decision = base.decide(cur, league_id=league_id, season=season, tick=tick, kind="CHART",
                                subject=f"team:{team_id}:chart", options=options, persona=persona, weights=weights,
                                facts=facts_payload, seen=seen, llm=llm, marquee=marquee, store=store,
                                cause_refs=cause_refs, replace=True)
+        decision["healed_from"] = old_key
     return {"chart": apply_option(neutral_chart, decision["option"]), "decision": decision}
 
 

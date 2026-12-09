@@ -196,12 +196,15 @@ def test_coach_loop_active_rerun_after_stale_chart_is_idempotent(monkeypatch, me
     assert 'QB' in adj1
     row1 = memory.find(LEAGUE, SEASON, 'CHART')[0]
     assert row1['chosen_key'].startswith('SWAP:QB:')
+    assert 'healed_from' not in d.receipts[-1]
 
     # Roster changes (QB 1 removed): rerun must not crash, must heal stored decision, and stay idempotent.
     roster2 = [p for p in ROSTER if p['player_id'] != 1]
     adj2 = d.chart_adjustments(None, 1, SEASON, WEEK, roster2, {}, {})
     row2 = memory.find(LEAGUE, SEASON, 'CHART')[0]
     assert row2['chosen_key'] != row1['chosen_key']
+    assert d.receipts[-1]['healed_from'] == row1['chosen_key']
+    assert 'healed_from' not in row2['facts']
     expected_adj2 = None if row2['chosen_key'] == 'NEUTRAL' else lop.swap_adjustments(
         next(o for o in row2['options'] if o['key'] == row2['chosen_key']))
     assert adj2 == expected_adj2
@@ -211,6 +214,49 @@ def test_coach_loop_active_rerun_after_stale_chart_is_idempotent(monkeypatch, me
     adj3 = d.chart_adjustments(None, 1, SEASON, WEEK, roster2, {}, {})
     row3 = memory.find(LEAGUE, SEASON, 'CHART')[0]
     assert adj3 == adj2 and row3 == row2
+    assert 'healed_from' not in d.receipts[-1]
+
+
+def test_coach_loop_active_redecides_when_gap_widens_and_uses_stored_swap(monkeypatch, memory):
+    monkeypatch.setattr(base, 'policy_choice',
+                        lambda options, persona, weights, rng:
+                        next((o['key'] for o in options if o['key'] == 'SWAP:QB:2:1'), options[0]['key']))
+    roster1 = [person(2, 'QB', 89.5) if p['player_id'] == 2 else p for p in ROSTER]
+    d = deps(coach_loop='active', features=ChartFeatures())
+    adj1 = d.chart_adjustments(None, 1, SEASON, WEEK, roster1, {}, {})
+    assert adj1['QB'][2] == pytest.approx(0.51)
+
+    # Gap widens from 0.5 to 1.5 with the same [1, 2] neutral order and same key SWAP:QB:2:1.
+    roster2 = [person(2, 'QB', 88.5) if p['player_id'] == 2 else p for p in ROSTER]
+    adj2 = d.chart_adjustments(None, 1, SEASON, WEEK, roster2, {}, {})
+    row2 = memory.find(LEAGUE, SEASON, 'CHART')[0]
+    assert row2['chosen_key'] == 'SWAP:QB:2:1'
+    assert d.receipts[-1]['healed_from'] == 'SWAP:QB:2:1'
+    assert 'healed_from' not in row2['facts']
+
+    for row in memory.find(LEAGUE, SEASON, 'CHART'):
+        if row['chosen_key'].startswith('SWAP:'):
+            opt = next(o for o in row['options'] if o['key'] == row['chosen_key'])
+            det = opt['detail']
+            chart = dce.staff_depth_chart(roster2, {}, {}, score_adjustments=lop.swap_adjustments(opt))
+            assert chart[det['slot']].index(det['promote']) < chart[det['slot']].index(det['demote'])
+    assert adj2['QB'][2] == pytest.approx(1.51)
+    assert dce.staff_depth_chart(roster2, {}, {}, score_adjustments=adj2)['QB'][:2] == [2, 1]
+
+
+def test_coach_loop_shadow_stale_replay_records_healed_from(monkeypatch, memory):
+    monkeypatch.setattr(base, 'policy_choice',
+                        lambda options, persona, weights, rng:
+                        next((o['key'] for o in options if o['key'] == 'SWAP:QB:2:1'), options[0]['key']))
+    roster1 = [person(2, 'QB', 89.5) if p['player_id'] == 2 else p for p in ROSTER]
+    d = deps(development_opportunity='active', coach_loop='shadow', features=ChartFeatures())
+    d.chart_adjustments(None, 1, SEASON, WEEK, roster1, {}, {})
+    assert 'healed_from' not in d.receipts[-1]
+
+    roster2 = [person(2, 'QB', 88.5) if p['player_id'] == 2 else p for p in ROSTER]
+    d.chart_adjustments(None, 1, SEASON, WEEK, roster2, {}, {})
+    rec = [r for r in d.receipts if r['feature'] == 'coach_loop'][-1]
+    assert rec['status'] == 'recorded' and rec['healed_from'] == 'SWAP:QB:2:1'
 
 
 # ------------------------------------------------------------------------------------ CPU contracts ---
