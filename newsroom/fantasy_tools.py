@@ -72,7 +72,8 @@ def _roster(cur, season: int) -> dict:
     'released' and free_agent True, and is out of the depth order."""
     cur.execute("""
         SELECT p.id, COALESCE(p.full_name, p.player_name), p.player_name, ps.position, ps.team_id, t.abbreviation,
-               ps.overall_rating, ps.age, ps.years_of_experience, ps.released_week, nxt.years_of_experience
+               ps.overall_rating, ps.age, ps.years_of_experience, ps.released_week, nxt.years_of_experience,
+               p.rookie_season
         FROM player_seasons ps
         JOIN players p ON p.id = ps.player_id
         JOIN teams t ON t.id = ps.team_id
@@ -81,14 +82,14 @@ def _roster(cur, season: int) -> dict:
     """, (season,))
     roster, by_slot = {}, defaultdict(list)
     cut = cutoff_week(season)
-    for pid, name, short, pos, team_id, abbr, ovr, age, exp, released, next_exp in cur.fetchall():
+    for pid, name, short, pos, team_id, abbr, ovr, age, exp, released, next_exp, rookie_season in cur.fetchall():
         g = GROUP[pos]
         # the shared season-aware rookie rule (M-4222 NEW-2): this season's and next season's stored
         # experience, because an offseason load can store 1 for a real rookie and 0 for a parked draftee
         roster[pid] = {"name": name, "short": short, "position": pos, "group": g, "team_id": team_id,
                        "team": abbr, "ovr": ovr, "age": age, "exp": exp, "next_exp": next_exp,
-                       "rookie": rookie_rule.is_rookie(exp, next_exp),
-                       "experience": rookie_rule.experience_label(exp, next_exp)}
+                       "rookie": rookie_rule.is_rookie(exp, next_exp, rookie_season, season),
+                       "experience": rookie_rule.experience_label(exp, next_exp, rookie_season, season)}
         if not on_roster(released, cut):
             roster[pid].update(depth="released", free_agent=True, released_week=released)
             continue

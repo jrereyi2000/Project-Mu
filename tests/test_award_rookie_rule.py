@@ -1,13 +1,17 @@
-"""The season-aware rookie rule (M-4175 defect 5, M-4205 F1, M-4206 F4): `engines/rookie_rule.py`.
+"""The season-aware rookie rule (M-4175 defect 5, M-4205 F1, M-4206 F4, M-4222 NEW-2, M-4237): `engines/rookie_rule.py`.
 
-The unit half pins the rule's truth table, the SQL fragment the award engine actually runs, and the derivation of
-`STAT_FIELDS` from `LINE_FIELDS` (M-4205 F3). The integration half runs the real `LINE_SQL` through
+The unit half pins the rule's truth table (the `players.rookie_season` stamp first, the neighbouring-row fallback for
+a player recorded before the stamp), the SQL fragment the award engine actually runs, the derivation of `STAT_FIELDS`
+from `LINE_FIELDS` (M-4205 F3), the `stamp_rookie_season` write (once, never restamped, never from a finished-season
+load) and NEW-C1's label/flag agreement. The integration half runs the real `LINE_SQL` through
 `engines.award_candidates.candidates()` on a scratch PostgreSQL built from `db/init_db.sql`, with the four players
-the audit's acceptance names: a real rookie of a post-offseason season (exp 1 on his row and on next season's), a
+the audit's acceptance names — a real rookie of a post-offseason season (exp 1 on his row and on next season's), a
 draftee parked on a roster row (exp 0/0, no games, no stats), a veteran, and an in-season exp-0 rookie with no
-next-season row. It fails on `533a03dd` (the real rookie is missing from the pool there). The writer-tools half
-runs `newsroom.db_tools.get_defense_special_teams_leaders(rookies_only=True)` on the same kind of scratch
-database and fails on `9799b51d` (M-4222 NEW-2: the tool was still on the raw `years_of_experience = 0` test).
+next-season row — plus a **stamped** real rookie whose rows an old offseason load had already advanced (exp 2/3, the
+`madden_tune_p5_shadow` case NEW-A measured: the fallback turns him into a second-year player, the stamp does not).
+The writer-tools half runs `newsroom.db_tools.get_defense_special_teams_leaders(rookies_only=True)` on the same kind
+of scratch database and fails on `9799b51d` (M-4222 NEW-2: the tool was still on the raw `years_of_experience = 0`
+test).
 
 Run the integration half: python3 -m pytest -m integration tests/test_award_rookie_rule.py
 """
@@ -19,7 +23,8 @@ import uuid
 import pytest
 
 from engines import award_candidates as ac
-from engines.rookie_rule import is_rookie, league_seasons, ROOKIE_JOIN_SQL, ROOKIE_SQL
+from engines import rookie_rule
+from engines.rookie_rule import experience_label, is_rookie, league_seasons
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 ADMIN_DSN = os.environ.get("ADMIN_DATABASE_URL",
@@ -44,11 +49,41 @@ def test_the_shared_rule_both_ways(this_exp, next_exp, rookie, prior):
     assert league_seasons(this_exp, next_exp) == prior
 
 
+@pytest.mark.parametrize("season,rookie_season,prior", [
+    (2026, 2026, 0),        # his first league season
+    (2027, 2026, 1),        # second-year, whatever the stored rows say
+    (2029, 2026, 3),        # fourth-year
+    (2026, 2027, -1),       # a draftee read for a season before his first one
+])
+def test_the_stamp_decides_when_the_player_has_one(season, rookie_season, prior):
+    """NEW-1 Option 1 / M-4235 NEW-A: the stamp is authoritative even when an old load advanced both rows (the
+    p5_shadow case: a real 2026 rookie stored 2/3 read `1` from the fallback and was called second-year)."""
+    assert league_seasons(2, 3, rookie_season, season) == prior
+    assert is_rookie(2, 3, rookie_season, season) is (prior == 0)
+    # the legacy formula with no stamp is exactly the neighbouring-row rule
+    assert league_seasons(2, 3) == 2
+
+
+def test_the_status_word_never_calls_a_parked_draftee_a_rookie():
+    """M-4235 NEW-C1: `experience_label(0, 0)` said 'rookie' while `is_rookie(0, 0)` was False. The label that
+    starts with 'rookie' is the rookie, and only then."""
+    assert experience_label(0, 0) == "not yet in the league this season (incoming draftee)"
+    assert experience_label(0, 0, 2027, 2026) == "not yet in the league this season (incoming draftee)"
+    for case in [(1, 1), (0, None), (0, 0), (1, None), (2, 2), (4, 4), (None, None), (None, 0), (5, None),
+                 (0, 0, 2026, 2026), (2, 3, 2028, 2026), (0, 0, 2028, 2026), (2, 3, 2025, 2026)]:
+        args = case[:2]
+        stamp, season = case[2:] if len(case) > 2 else (None, None)
+        word = experience_label(*args, stamp, season)
+        assert word.startswith("rookie") is is_rookie(*args, stamp, season), (case, word)
+
+
 def test_the_award_query_uses_the_shared_fragment():
     """The engine's rookie flag is the shared SQL, not a hand-kept `years_of_experience = 0` (M-4205 F1)."""
-    assert ROOKIE_SQL.format(cur="ps", nxt="ps_next") in ac.LINE_SQL
-    assert ROOKIE_JOIN_SQL.format(cur="ps", nxt="ps_next") in ac.LINE_SQL
+    assert rookie_rule.rookie_sql(cur="ps", nxt="ps_next", ply="p") in ac.LINE_SQL
+    assert rookie_rule.rookie_join_sql(cur="ps", nxt="ps_next") in ac.LINE_SQL
     assert "years_of_experience = 0" not in ac.LINE_SQL
+    # the stamp is read from the players row the query already joins, with the neighbour fallback beside it
+    assert "p.rookie_season = ps.season" in ac.LINE_SQL
 
 
 def test_stat_fields_are_derived_from_line_fields():
@@ -56,6 +91,33 @@ def test_stat_fields_are_derived_from_line_fields():
     assert ac.STAT_FIELDS == ac.LINE_FIELDS[ac.LINE_FIELDS.index("pass_yards"):]
     assert len(ac.STAT_FIELDS) == 35
     assert ac.STAT_FIELDS[0] == "pass_yards" and ac.STAT_FIELDS[-1] == "sacks_allowed"
+
+
+class _StampCursor:
+    """A cursor that answers the stamp UPDATE the way psycopg does (`rowcount`)."""
+
+    def __init__(self, rowcount=1):
+        self.rowcount = rowcount
+        self.calls = []
+
+    def execute(self, sql, args):
+        self.calls.append((sql, args))
+
+
+def test_the_stamp_is_written_once_and_never_by_a_finished_season_load():
+    """M-4237: an in-season load that first records a player at experience 0 stamps that season; an offseason load
+    carrying the coming draft class does not, a player already stamped keeps his season (the WHERE clause), and a
+    non-zero experience is never a first season."""
+    cur = _StampCursor(rowcount=1)
+    assert rookie_rule.stamp_rookie_season(cur, 7, SEASON, 0, finished=False) is True
+    assert cur.calls == [(rookie_rule.ROOKIE_STAMP_SQL, (SEASON, 7))]
+    assert "rookie_season IS NULL" in cur.calls[0][0]        # set once: a restamp is refused by the statement
+    cur = _StampCursor(rowcount=0)
+    assert rookie_rule.stamp_rookie_season(cur, 7, SEASON, 0, finished=False) is False   # already stamped
+    cur = _StampCursor()
+    assert rookie_rule.stamp_rookie_season(cur, 8, SEASON, 0, finished=True) is False    # offseason load
+    assert rookie_rule.stamp_rookie_season(cur, 8, SEASON, 1, finished=False) is False   # not his first season
+    assert cur.calls == []
 
 
 # ---------------------------------------------------------------------------------------- real Postgres ---
@@ -90,28 +152,34 @@ INSERT INTO teams (id, name, city, abbreviation, conference, division) VALUES
     (2, 'Beta',  'Beta City',  'BET', 'NFC', 'NFC East');
 INSERT INTO games (id, season, week, home_team_id, away_team_id, home_score, away_score, status, game_type) VALUES
     (1, {s}, 1, 1, 2, 24, 17, 'COMPLETED', 'REGULAR_SEASON');
-INSERT INTO players (id, player_name, full_name) VALUES
-    (1, 'Real Rook',     'Real Rookie'),
-    (2, 'Parked Rook',   'Parked Draftee'),
-    (3, 'Old Vet',       'Veteran Player'),
-    (4, 'Season Rook',   'In Season Rookie'),
-    (5, 'Real Def',      'Real Defender');
+INSERT INTO players (id, player_name, full_name, rookie_season) VALUES
+    (1, 'Real Rook',     'Real Rookie',         {s}),
+    (2, 'Parked Rook',   'Parked Draftee',      NULL),
+    (3, 'Old Vet',       'Veteran Player',      NULL),
+    (4, 'Season Rook',   'In Season Rookie',    {s}),
+    (5, 'Real Def',      'Real Defender',       {s}),
+    (6, 'Advanced Rook', 'Advanced Rookie',     {s});
 -- season, player, team, position, ovr, years_of_experience  (the next-season row carries the offseason value)
+-- player 6 is the NEW-A case: an old offseason load advanced BOTH his rows, so the fallback reads 2 / 3 -> 2, a
+-- second-year player; his stamp says his first league season is {s}.
 INSERT INTO player_seasons (player_id, season, team_id, position, overall_rating, years_of_experience) VALUES
     (1, {s}, 1, 'WR', 80, 1), (1, {n}, 1, 'WR', 80, 1),
     (2, {s}, 1, 'WR', 70, 0), (2, {n}, 1, 'WR', 70, 0),
     (3, {s}, 2, 'WR', 85, 4), (3, {n}, 2, 'WR', 85, 4),
     (4, {s}, 1, 'WR', 75, 0),
-    (5, {s}, 2, 'LEDG', 82, 1), (5, {n}, 2, 'LEDG', 82, 1);
+    (5, {s}, 2, 'LEDG', 82, 1), (5, {n}, 2, 'LEDG', 82, 1),
+    (6, {s}, 1, 'WR', 78, 2), (6, {n}, 1, 'WR', 78, 3);
 INSERT INTO season_stat_general (season, player_id, team_id, position, games_played, downs_played) VALUES
     ({s}, 1, 1, 'WR', 17, 900),
     ({s}, 3, 2, 'WR', 17, 950),
     ({s}, 4, 1, 'WR', 17, 800),
-    ({s}, 5, 2, 'LEDG', 16, 800);
+    ({s}, 5, 2, 'LEDG', 16, 800),
+    ({s}, 6, 1, 'WR', 16, 820);
 INSERT INTO season_stats (season, player_name, player_id, team_id, position, receptions, rec_yards, rec_tds) VALUES
-    ({s}, 'Real Rook',   1, 1, 'WR', 80, 1100, 8),
-    ({s}, 'Old Vet',     3, 2, 'WR', 90, 1300, 11),
-    ({s}, 'Season Rook', 4, 1, 'WR', 60, 700, 4);
+    ({s}, 'Real Rook',     1, 1, 'WR', 80, 1100, 8),
+    ({s}, 'Old Vet',       3, 2, 'WR', 90, 1300, 11),
+    ({s}, 'Season Rook',   4, 1, 'WR', 60, 700, 4),
+    ({s}, 'Advanced Rook', 6, 1, 'WR', 70, 950, 7);
 INSERT INTO season_stat_defense (season, player_id, team_id, position, sacks, tackles, tfl) VALUES
     ({s}, 5, 2, 'LEDG', 12, 50, 15);
 """
@@ -130,8 +198,9 @@ def test_candidates_through_line_sql_identify_the_real_rookies():
                 cur.execute("ROLLBACK")
         oroy_names = {c["name"] for c in oroy}
         droy_names = {c["name"] for c in droy}
-        # the real 2026 rookies (exp 1 on both rows, and the in-season exp 0 one) are the pool;
-        assert oroy_names == {"Real Rookie", "In Season Rookie"}, oroy_names
+        # the real 2026 rookies (exp 1 on both rows, the in-season exp 0 one, and the stamped one whose rows an old
+        # load advanced) are the pool;
+        assert oroy_names == {"Real Rookie", "In Season Rookie", "Advanced Rookie"}, oroy_names
         assert droy_names == {"Real Defender"}, droy_names
         # the parked draftee (exp 0/0, no games, no stats) and the veteran are in neither pool
         assert "Parked Draftee" not in oroy_names | droy_names
@@ -139,6 +208,9 @@ def test_candidates_through_line_sql_identify_the_real_rookies():
         # every listed rookie has real production, and the order is the engine's base score
         assert oroy[0]["name"] == "Real Rookie"
         assert oroy[0]["games"] == 17 and droy[0]["games"] == 16
+        # without his stamp the advanced rookie reads 2 / 3 -> second-year, which is why the fallback alone cannot
+        # answer for a database an old offseason load touched (NEW-A)
+        assert rookie_rule.league_seasons(2, 3) == 2
     finally:
         _drop_scratch(name)
 
@@ -152,12 +224,12 @@ WRITER_FIXTURE = """
 INSERT INTO teams (id, name, city, abbreviation, conference, division) VALUES
     (1, 'Alpha', 'Alpha City', 'ALP', 'AFC', 'AFC East'),
     (2, 'Beta',  'Beta City',  'BET', 'NFC', 'NFC East');
-INSERT INTO players (id, player_name, full_name) VALUES
-    (1, 'Bailey',         'Bailey Rusher'),
-    (2, 'Bain Jr.',       'Bain Junior'),
-    (3, 'Season Rook',    'In Season Rookie'),
-    (4, 'Parked Rook',    'Parked Draftee'),
-    (5, 'Second Year',    'Second Year Edge');
+INSERT INTO players (id, player_name, full_name, rookie_season) VALUES
+    (1, 'Bailey',         'Bailey Rusher',      {s}),
+    (2, 'Bain Jr.',       'Bain Junior',        {s}),
+    (3, 'Season Rook',    'In Season Rookie',   {s}),
+    (4, 'Parked Rook',    'Parked Draftee',     NULL),
+    (5, 'Second Year',    'Second Year Edge',   NULL);
 -- the same four states as FIXTURE, now with a sack line each: a real rookie after an offseason load (1/1),
 -- a real rookie in season with no next-season row (0/None), a draftee parked on a roster row (0/0) and a
 -- second-year player (2/2). The parked draftee leads every list on sacks, so the old `= 0` filter's

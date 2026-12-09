@@ -16,8 +16,11 @@ ROWS = [
     {"id": 13, "name": "Cal Rowe", "team_id": 3, "position": "TE", "games": 17,
      "metrics": {"production": 0.6, "efficiency": -0.3, "wins": 0.1, "record_pace": 0.0}, "base_score": 0.28},
 ]
-EXPERIENCE = [(11, 0, None), (12, 4, 4), (13, 7, 7)]
-ROOKIE_EXPERIENCE = [(11, 0, 0), (12, 0, 0), (13, 0, 0)]
+# (player id, this season's years_of_experience, next season's or None, players.rookie_season or None)
+EXPERIENCE = [(11, 0, None, None), (12, 4, 4, None), (13, 7, 7, None)]
+# three real rookies: in season with no next-season row, after an offseason load (1/1), and one whose stamp says
+# 2036 although an old load advanced his rows (the fallback alone would read him as a parked draftee)
+ROOKIE_EXPERIENCE = [(11, 0, None, None), (12, 1, 1, None), (13, 0, 0, 2036)]
 
 COTY_ROWS = [
     {"id": 51, "name": "Ann Head", "team_id": 1, "position": "HC", "games": None,
@@ -137,7 +140,8 @@ def test_renderer_keeps_the_engine_order_and_shows_team_position_games_metrics()
         {"id": 12, "name": "Dez Hall", "team_id": 2, "position": "WR", "games": 16,
          "metrics": {"production": 1.2, "efficiency": 0.4, "wins": -0.2, "record_pace": 0.0}, "base_score": 9.9},
     ]
-    header, *lines = _render_award_race("MVP", 2036, rows, {11: (3, 3), 12: (0, None)}, {1: "KC", 2: "BUF"}).splitlines()
+    header, *lines = _render_award_race("MVP", 2036, rows, {11: (3, 3, None), 12: (0, None, None)},
+                                        {1: "KC", 2: "BUF"}).splitlines()
     assert header.startswith("2036 MVP candidate race")
     assert "CANDIDATE RACE, NOT THE RESULT" in header and "Mu-internal" in header
     assert [line.split(" | ")[0] for line in lines] == ["1. Rio Vance", "2. Dez Hall"]   # not re-sorted by score

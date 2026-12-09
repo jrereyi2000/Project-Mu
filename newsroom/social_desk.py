@@ -25,7 +25,7 @@ import zlib
 
 from engines.agent_loops.player import LEAK_MAX_PER_WEEK, statement_text
 from engines.game_script_engine import script_summary
-from engines.rookie_rule import ROOKIE_JOIN_SQL, ROOKIE_SQL
+from engines import rookie_rule
 from newsroom.fantasy_desk import fantasy_phase
 from newsroom.roster_moves import TRADE_DEADLINE_WEEK
 from newsroom.season_landscape import PUBLICATION_FINAL_WEEK, REGULAR_SEASON_FINAL_WEEK, division_standings
@@ -1909,8 +1909,9 @@ def load_stored_topics(cur, season: int, week: int, teams: dict) -> list:
                         for r in rows], 0.4)]
 
     def rookies():
-        # The rookie flag is the shared season-aware rule (engines/rookie_rule.py, M-4206 F4): a real rookie of a
-        # post-offseason season carries exp 1 on his row, and a draftee parked on a roster row carries 0, so
+        # The rookie flag is the shared season-aware rule (engines/rookie_rule.py, M-4206 F4, M-4237): a stamped
+        # player answers from his first league season, and an older one falls back to the neighbouring rows (a real
+        # rookie of a post-offseason season carries exp 1, a draftee parked on a roster row 0), so
         # `years_of_experience = 0` named the parked draftees instead of the real rookies.
         cur.execute("""/* topics:rookies */
             SELECT ps.player_id, COALESCE(p.full_name, p.player_name), pse.position, pse.team_id, MAX(g.week),
@@ -1926,8 +1927,8 @@ def load_stored_topics(cur, season: int, week: int, teams: dict) -> list:
               AND {rookie}
             GROUP BY 1, 2, 3, 4
             ORDER BY SUM(ps.pass_yards) / 25.0 + SUM(ps.rush_yards) / 10.0 + SUM(ps.rec_yards) / 10.0 DESC LIMIT 3"""
-                    .format(rookie=ROOKIE_SQL.format(cur="pse", nxt="pse_next"),
-                            rookie_join=ROOKIE_JOIN_SQL.format(cur="pse", nxt="pse_next")),
+                    .format(rookie=rookie_rule.rookie_sql(cur="pse", nxt="pse_next", ply="p"),
+                            rookie_join=rookie_rule.rookie_join_sql(cur="pse", nxt="pse_next")),
                     (season, week))
         rows = [r for r in cur.fetchall() if r[4] is not None and r[4] < week]
         if not rows:

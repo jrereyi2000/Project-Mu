@@ -19,6 +19,8 @@ import psycopg
 
 from pipeline.capture_matching import (all_caps, db_player_name, db_week, dec, full_key, match_contract_rows, match_roster,
                                        name_case, name_key, num, one_slip, park_moved_season_stats)
+from engines import rookie_rule
+from engines.season_state import season_is_finished
 
 DSN = os.environ.get("DATABASE_URL", "host=localhost dbname=madden user=postgres password=postgres")
 
@@ -173,6 +175,12 @@ def load_roster(cur, folder, season, report):
     cur.execute("SELECT id, player_name, full_name FROM players")
     stored_names = {i: (pn, fn) for i, pn, fn in cur.fetchall()}
 
+    # NEW-1 Option 1 (M-4237): a roster capture during the offseason is loaded for league_state's season, which is
+    # the season that just finished; Madden has already rolled age, years pro and roster into the coming year, so the
+    # finished season's team, age and experience are frozen (engines/season_state.py). Returns the row's team.
+    finished = season_is_finished(cur, season)
+    report["finished_season"] = finished
+
     def same_text(a, b):
         return re.sub(r"[^A-Z]", "", (a or "").upper()) == re.sub(r"[^A-Z]", "", (b or "").upper())
 
@@ -192,19 +200,30 @@ def load_roster(cur, folder, season, report):
         cur.execute("""INSERT INTO player_seasons (player_id, season, team_id, position, age, overall_rating,
                            years_of_experience, dev_trait, archetype, role)
                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                       ON CONFLICT (player_id, season) DO UPDATE SET team_id = EXCLUDED.team_id,
-                           position = EXCLUDED.position, age = EXCLUDED.age, overall_rating = EXCLUDED.overall_rating,
-                           years_of_experience = EXCLUDED.years_of_experience, dev_trait = EXCLUDED.dev_trait,
-                           archetype = EXCLUDED.archetype, role = EXCLUDED.role, released_week = NULL""",
+                       ON CONFLICT (player_id, season) DO UPDATE SET
+                           team_id = CASE WHEN %s::boolean THEN player_seasons.team_id ELSE EXCLUDED.team_id END,
+                           position = EXCLUDED.position,
+                           age = CASE WHEN %s::boolean THEN player_seasons.age ELSE EXCLUDED.age END,
+                           overall_rating = EXCLUDED.overall_rating,
+                           years_of_experience = CASE WHEN %s::boolean THEN player_seasons.years_of_experience
+                                                      ELSE EXCLUDED.years_of_experience END,
+                           dev_trait = EXCLUDED.dev_trait, archetype = EXCLUDED.archetype, role = EXCLUDED.role,
+                           released_week = CASE WHEN %s::boolean THEN player_seasons.released_week ELSE NULL END
+                       RETURNING team_id, years_of_experience""",
                     (pid, season, p["team_id"], p["position"], p["age"], p["ovr"], p["experience"], p["dev"],
-                     p["archetype"], p["role"]))
+                     p["archetype"], p["role"], finished, finished, finished, finished))
+        written_team, written_exp = cur.fetchone()
+        # the stamp: this load first records him in this season at experience 0, and the season isn't over
+        if rookie_rule.stamp_rookie_season(cur, pid, season, written_exp, finished=finished):
+            report["rookie_season_stamped"] = report.get("rookie_season_stamped", 0) + 1
+        return written_team
 
     changed_team = 0
     for pid, how, p in matched:
         old = next(e for e in existing if e["id"] == pid)
-        if old["team_id"] is not None and old["team_id"] != p["team_id"]:
+        written_team = write(pid, p)
+        if old["team_id"] is not None and old["team_id"] != written_team:
             changed_team += 1
-        write(pid, p)
     for p in new:
         cur.execute("INSERT INTO players (player_name) VALUES (%s) RETURNING id", (db_player_name(p["first"], p["last"]),))
         write(cur.fetchone()[0], p)

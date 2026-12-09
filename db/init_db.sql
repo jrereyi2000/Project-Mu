@@ -4232,6 +4232,15 @@ CREATE TABLE IF NOT EXISTS tuning_ledger_freezes (
 );
 
 -- ---------------------------------------------------------------------------
+-- Player rookie stamp (db/migrations/2027_03_06_player_rookie_season.sql; engines/rookie_rule.py, NEW-1 Option 1)
+-- ---------------------------------------------------------------------------
+
+-- The player's first league season, stamped once by the first in-season load that records him at experience 0.
+-- NULL for a player recorded before the stamp existed: the rookie rule falls back to the neighbouring season's
+-- row for him. (Appended last, as the migration appends it, so a fresh build matches the migrated databases.)
+ALTER TABLE players ADD COLUMN IF NOT EXISTS rookie_season INT;
+
+-- ---------------------------------------------------------------------------
 -- Migration ledger (schema_migrations; db/migrate.py)
 -- ---------------------------------------------------------------------------
 
@@ -4400,5 +4409,6 @@ INSERT INTO schema_migrations (version, filename, checksum, source) VALUES
     ('2027_03_02_coach_hot_seat_midseason', '2027_03_02_coach_hot_seat_midseason.sql', '7adf2fc4ddb8d41ca3df3594d6b7edfa397898d4d3742952916336c96efb1274', 'init_db.sql'),
     ('2027_03_03_relationship_producer_runs_stop', '2027_03_03_relationship_producer_runs_stop.sql', 'ebf7f706c222dc859c166596890e1c73890e935eda1ae5a3c0229ed356d94c8a', 'init_db.sql'),
     ('2027_03_04_relationship_roster_observations_stop', '2027_03_04_relationship_roster_observations_stop.sql', 'ecc21f454c0664b62eb613db909667900a52ba23b061bbd2c29796fefe730657', 'init_db.sql'),
-    ('2027_03_05_contract_offer_refusal', '2027_03_05_contract_offer_refusal.sql', '73d2ecd02376f8adb8abcb3c5d0834a085802821e5458edc3728a95c1db83da9', 'init_db.sql')
+    ('2027_03_05_contract_offer_refusal', '2027_03_05_contract_offer_refusal.sql', '73d2ecd02376f8adb8abcb3c5d0834a085802821e5458edc3728a95c1db83da9', 'init_db.sql'),
+    ('2027_03_06_player_rookie_season', '2027_03_06_player_rookie_season.sql', '06d99c7805e3a034406fec58a1b59b3653a9a334fde0a9dbd35b70e96bf95782', 'init_db.sql')
 ON CONFLICT (version) DO NOTHING;

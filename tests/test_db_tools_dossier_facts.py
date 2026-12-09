@@ -179,10 +179,10 @@ def test_the_leaders_statement_orders_by_the_column_leader_rank_value_reads(monk
     sql = cur.queries[-1][0]
     columns = _top_level_columns(sql.split("SELECT", 1)[1].split("FROM season_stat_lines", 1)[0])
     assert tuple(columns) == db_tools.LEADER_SELECT_COLUMNS               # one definition of the row order
-    assert len(columns) == 36
-    # the rookies_only filter is the shared season-aware rule, never one stored number (M-4222 NEW-2)
+    assert len(columns) == 37
+    # the rookies_only filter is the shared season-aware rule, never one stored number (M-4222 NEW-2, M-4237)
     from engines import rookie_rule
-    assert rookie_rule.ROOKIE_SQL.format(cur="ps", nxt="nxt") in sql
+    assert rookie_rule.rookie_sql(cur="ps", nxt="nxt", ply="p") in sql
     assert "ps.years_of_experience = 0" not in sql
     order_column = sql.split("ORDER BY", 1)[1].split(" DESC NULLS LAST", 1)[0].strip().lstrip("-").strip()
     label = db_tools.LEADER_CATEGORIES[category][2]

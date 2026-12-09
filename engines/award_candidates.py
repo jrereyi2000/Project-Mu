@@ -13,8 +13,8 @@ the comparison pool, so the voters' leans (weights on the metric names) are on o
                long snappers and special teamers, whose stats say little
 
 MVP/OPOY: offensive players; DPOY: defenders; OROY/DROY: the same, rookies only by the season-aware rule in
-engines/rookie_rule.py (a player's first league season, measured from the next season's row when an offseason load
-has already advanced this one; M-4205 F1); COTY:
+engines/rookie_rule.py (his stamped first league season, else the next season's row when an older player has no
+stamp; M-4205 F1, M-4237); COTY:
 coty_scores (engines/coty_engine.py), base = (coty_score - 50) / 10. Minimum games rule: a player needs MIN_GAMES
 games played (season_stat_general). A player with no games row stays eligible only when his line carries a stat
 (the capture may lack the row for someone who played); a player with no games row and no stats never appeared
@@ -32,7 +32,7 @@ from __future__ import annotations
 
 import statistics
 
-from engines.rookie_rule import ROOKIE_JOIN_SQL, ROOKIE_SQL
+from engines import rookie_rule
 from newsroom.all_pro import ALL_SLOT_QUOTAS, SLOT_COMPATIBLE_POSITIONS
 
 AWARDS = ("MVP", "OPOY", "DPOY", "OROY", "DROY", "COTY")
@@ -319,8 +319,8 @@ LEFT JOIN season_stat_kickreturn kr ON kr.season = ps.season AND kr.player_id = 
 LEFT JOIN season_stat_puntreturn pr ON pr.season = ps.season AND pr.player_id = ps.player_id
 LEFT JOIN season_stat_blocking b ON b.season = ps.season AND b.player_id = ps.player_id
 WHERE ps.season = %(s)s AND ps.team_id IS NOT NULL
-""".format(rookie=ROOKIE_SQL.format(cur="ps", nxt="ps_next"),
-           rookie_join=ROOKIE_JOIN_SQL.format(cur="ps", nxt="ps_next"))
+""".format(rookie=rookie_rule.rookie_sql(cur="ps", nxt="ps_next", ply="p"),
+           rookie_join=rookie_rule.rookie_join_sql(cur="ps", nxt="ps_next"))
 LINE_FIELDS = ("player_id", "name", "team_id", "position", "overall_rating", "rookie", "games", "downs_played",
                "pass_yards", "pass_tds", "interceptions", "pass_rating", "rush_yards", "rush_tds", "rush_attempts",
                "receptions", "rec_yards", "rec_tds", "fumb", "tackles", "tfl", "sacks", "ints", "deflections",

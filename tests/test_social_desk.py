@@ -1046,13 +1046,13 @@ class TopicSQLTests(unittest.TestCase):
     def test_the_rookie_topic_uses_the_shared_season_aware_rule(self):
         """M-4206 F4: `years_of_experience = 0` named parked draftees instead of the real rookies; the query now
         carries engines/rookie_rule.py's rule and its next-season join."""
-        from engines.rookie_rule import ROOKIE_JOIN_SQL, ROOKIE_SQL
+        from engines import rookie_rule
         cur = FakeCursor(topic_data(10))
         load_league_topics(cur, 2036, 10)
         (sql, _params), = [(s, p) for s, p in cur.log if "topics:rookies" in s]
         flat = " ".join(sql.split())
-        self.assertIn(ROOKIE_SQL.format(cur="pse", nxt="pse_next"), flat)
-        self.assertIn(ROOKIE_JOIN_SQL.format(cur="pse", nxt="pse_next"), flat)
+        self.assertIn(rookie_rule.rookie_sql(cur="pse", nxt="pse_next", ply="p"), flat)
+        self.assertIn(rookie_rule.rookie_join_sql(cur="pse", nxt="pse_next"), flat)
         self.assertNotIn("pse.years_of_experience = 0", flat)
 
     def test_a_null_game_type_is_read_as_regular_season_in_the_player_lines(self):

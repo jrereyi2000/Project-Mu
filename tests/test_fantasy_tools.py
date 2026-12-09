@@ -87,10 +87,11 @@ class RosterRookieRuleTests(unittest.TestCase):
     so the fantasy draft board's `rookies_only` never names a parked draftee or misses a real rookie."""
 
     def test_roster_reads_this_and_next_seasons_experience(self):
-        rows = [(1, "Real Rook", "R", "WR", 1, "ALP", 80, 22, 1, None, 1),
-                (2, "Parked", "P", "WR", 1, "ALP", 70, 22, 0, None, 0),
-                (3, "In Season", "IS", "TE", 2, "BET", 75, 21, 0, None, None),
-                (4, "Vet", "V", "QB", 2, "BET", 90, 30, 5, None, 5)]
+        # the last column is the player's rookie stamp (players.rookie_season, M-4237)
+        rows = [(1, "Real Rook", "R", "WR", 1, "ALP", 80, 22, 1, None, 1, 2026),
+                (2, "Parked", "P", "WR", 1, "ALP", 70, 22, 0, None, 0, None),
+                (3, "In Season", "IS", "TE", 2, "BET", 75, 21, 0, None, None, 2026),
+                (4, "Vet", "V", "QB", 2, "BET", 90, 30, 5, None, 5, None)]
 
         class Cur:
             def execute(self, sql, params=None):
@@ -103,6 +104,7 @@ class RosterRookieRuleTests(unittest.TestCase):
         cur = Cur()
         roster = ft._roster(cur, 2026)
         self.assertIn("nxt.years_of_experience", cur.sql)
+        self.assertIn("p.rookie_season", cur.sql)
         self.assertTrue(roster[1]["rookie"])
         self.assertEqual(roster[1]["experience"], "rookie (first league season)")
         self.assertFalse(roster[2]["rookie"])                  # a draftee parked on a roster row

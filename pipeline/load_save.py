@@ -88,6 +88,8 @@ from pipeline.load_capture import team_line_totals
 from pipeline.prospect_ratings import store_prospect_ratings
 from engines import prospect_ids
 from engines import depth_chart_engine
+from engines import rookie_rule
+from engines.season_state import season_is_finished
 
 DSN = os.environ.get("DATABASE_URL", "host=localhost dbname=madden user=postgres password=postgres")
 log = logging.getLogger(__name__)
@@ -643,6 +645,13 @@ def load_players(cur, snapshot, season, teams, report):
 
     rematch_by_pgid = _resolve_pass2_rematches(cleared_rows, snapshot, by_pgid, teams, report)
 
+    # NEW-1 Option 1 (M-4237): a load taken at an offseason stop reports the season that just finished while Madden
+    # has already rolled every player's age, years pro and roster into the coming year. That season's row is a
+    # record of a season played, so its team, age and years_of_experience are frozen here (engines/season_state.py).
+    finished = season_is_finished(cur, season, snapshot)
+    report["finished_season"] = finished
+    stamped = 0
+
     ids, created, created_ids, drafted, rematched = {}, 0, {}, 0, 0
     for p in snapshot["players"]:
         if p["status"] not in LOADED_STATUSES:
@@ -679,21 +688,33 @@ def load_players(cur, snapshot, season, teams, report):
         if draft_round is not None:
             drafted += 1
         team = teams.get(p["team_index"]) if p["status"] != "FreeAgent" else None
-        cur.execute("INSERT INTO player_seasons (player_id, team_id, season, position, age, overall_rating, "
-                    "years_of_experience, dev_trait, archetype) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) "
-                    "ON CONFLICT (player_id, season) DO UPDATE SET team_id = EXCLUDED.team_id, "
-                    "position = EXCLUDED.position, age = EXCLUDED.age, overall_rating = EXCLUDED.overall_rating, "
-                    "years_of_experience = EXCLUDED.years_of_experience, dev_trait = EXCLUDED.dev_trait, "
-                    "archetype = EXCLUDED.archetype, "
-                    "released_week = CASE WHEN EXCLUDED.team_id IS NOT NULL THEN NULL "
-                    "ELSE player_seasons.released_week END",
-                    (pid, team, season, position(p["position"]), p["age"], p["overall"], p["years_pro"],
-                     dev_trait(p["dev_trait"]), archetype(p["archetype"])))
+        cur.execute(
+            "INSERT INTO player_seasons (player_id, team_id, season, position, age, overall_rating, "
+            "years_of_experience, dev_trait, archetype) "
+            "VALUES (%(pid)s, %(team)s, %(season)s, %(pos)s, %(age)s, %(ovr)s, %(exp)s, %(dev)s, %(arch)s) "
+            "ON CONFLICT (player_id, season) DO UPDATE SET "
+            # a finished season keeps the team, age and experience it was played with; a season in progress updates
+            "team_id = CASE WHEN %(frozen)s::boolean THEN player_seasons.team_id ELSE EXCLUDED.team_id END, "
+            "position = EXCLUDED.position, "
+            "age = CASE WHEN %(frozen)s::boolean THEN player_seasons.age ELSE EXCLUDED.age END, "
+            "overall_rating = EXCLUDED.overall_rating, "
+            "years_of_experience = CASE WHEN %(frozen)s::boolean THEN player_seasons.years_of_experience "
+            "                           ELSE EXCLUDED.years_of_experience END, "
+            "dev_trait = EXCLUDED.dev_trait, archetype = EXCLUDED.archetype, "
+            "released_week = CASE WHEN %(frozen)s::boolean THEN player_seasons.released_week "
+            "                     WHEN EXCLUDED.team_id IS NOT NULL THEN NULL "
+            "                     ELSE player_seasons.released_week END",
+            dict(pid=pid, team=team, season=season, pos=position(p["position"]), age=p["age"],
+                 ovr=p["overall"], exp=p["years_pro"], dev=dev_trait(p["dev_trait"]),
+                 arch=archetype(p["archetype"]), frozen=finished))
+        # the stamp: this load first records him in this season at experience 0, and the season isn't over
+        if rookie_rule.stamp_rookie_season(cur, pid, season, p["years_pro"], finished=finished):
+            stamped += 1
         ids[p["pgid"]] = (pid, team, position(p["position"]), db_player_name(p["first_name"], p["last_name"]))
     # F3: a cleared pid that was not re-matched is gone from the save's active rosters; mark released and supersede
     # any ACTIVE contract for this season so it doesn't linger on a team roster or cap sheet.
     unrematched_pids = [info["id"] for info in cleared_rows if info["madden_pgid"] is None]
-    if unrematched_pids:
+    if unrematched_pids and not finished:
         cur.execute(
             "UPDATE player_seasons SET team_id = NULL, released_week = COALESCE(released_week, 0) "
             "WHERE season = %s AND player_id = ANY(%s::int[]) AND team_id IS NOT NULL",
@@ -713,6 +734,7 @@ def load_players(cur, snapshot, season, teams, report):
     report["pgids_rematched"] = rematched
     report["pgids_cleared_unrematched"] = len(unrematched_pids)
     report["pgids_cleared_unrematched_ids"] = unrematched_pids
+    report["rookie_season_stamped"] = stamped
     return ids
 
 
