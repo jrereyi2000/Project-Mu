@@ -8,7 +8,7 @@ import re
 import unittest
 from unittest import mock
 
-from newsroom.social_desk import ROLE_CAPS, Accounts, Week, plan_social_week, plan_team_wakeup, tidy_name
+from newsroom.social_desk import ROLE_CAPS, Accounts, Week, plan_social_week, plan_team_wakeup, tidy_name, week_topics
 
 PUNDITS = ("STEPHEN_A", "MCAFEE", "SHANNON", "OCHOCINCO", "JJ_WATT", "RG3", "COWHERD", "WINGO", "EISEN", "CLARK", "SKIP_TWEET")
 
@@ -875,25 +875,47 @@ def topic_data(week=10, season=2036):
     teams = [(t["id"], t["name"], t["city"], t["abbr"], t["conference"], t["division"]) for t in ctx["teams"].values()]
     games = [(g["id"], g["week"], g["home_team_id"], g["away_team_id"], g["home_score"], g["away_score"], g["status"],
               g["game_time"], g["game_type"], g["excitement_index"], g["projected_excitement"]) for g in ctx["games"]]
-    cols = ("week", "game_id", "team_id", "position", "short_name", "name", "player_id", "popularity", "completions",
-            "pass_attempts", "pass_yards", "pass_tds", "interceptions", "rush_attempts", "rush_yards", "rush_tds",
-            "receptions", "rec_yards", "rec_tds", "fantasy_points")
+    game_types = {g["id"]: g["game_type"] for g in ctx["games"]}
+    cols = ("week", "game_type", "game_id", "team_id", "position", "short_name", "name", "player_id", "popularity",
+            "completions", "pass_attempts", "pass_yards", "pass_tds", "interceptions", "rush_attempts", "rush_yards",
+            "rush_tds", "receptions", "rec_yards", "rec_tds", "fantasy_points")
     lines = []
     for l in ctx["player_lines"]:
         if l["week"] == week and l["team_id"] == 9 and l["position"] == "QB":
             l = {**l, "pass_yards": 9000, "pass_tds": 40}          # Week N: must never count
-        lines.append(tuple(l[c] for c in cols))
+        lines.append(tuple({**l, "game_type": game_types[l["game_id"]]}[c] for c in cols))
     return {
         "desk:teams": teams, "desk:games": games, "desk:player_lines": lines,
         "topics:power": [(week - 1, 1, 5, 2, "7-2"), (week - 1, 2, 6, -4, "7-2"), (week, 1, 7, 9, "9-1")],
         "topics:coty": [(1, 3, "Coach Three", ["undefeated"], 33)],
         "topics:hot_seat": [(season - 1, 11, 111, "Shaky Coach", 0.9, False, "BLACK_MONDAY"),
                             (season, 12, 112, "Fired Coach", 1.4, True, "BLACK_MONDAY")],
+        "topics:playoff_exit_weeks": [],
         "topics:contract_year": [(501, "Walk Year", "WR", 4)],
         "topics:rookies": [(601, "Rookie Late", "HB", 8, week, 1, 0, 0, 500, 0, 3)],
         "topics:injuries": [(week - 1, 2, 701, "Hurt Star", "QB", "6 weeks", "Knee", False),
                             (week, 3, 702, "Future Hurt", "QB", "8 weeks", "Ankle", True)],
     }
+
+
+class SeasonTotalsTests(unittest.TestCase):
+    """M-4175 defect 2: a season total is a regular-season total, so a playoff game's line never inflates the
+    leaderboards, records and paces that every season topic cites."""
+
+    def test_playoff_lines_do_not_count_toward_the_season_totals(self):
+        ctx = league(week=21, playoff={19: [(17, 1, "COMPLETED")], 20: [(1, 2, "COMPLETED")]})
+        kinds = {g["id"]: g["game_type"] for g in ctx["games"]}
+        for l in ctx["player_lines"]:
+            l["game_type"] = kinds[l["game_id"]]
+        W = Week(ctx)
+        qb = W.season_totals[(10, 1, "QB")]                  # Team 1's QB, 250 passing yards a game
+        self.assertEqual(qb["games"], 18)                    # his 18 regular-season games, not 20
+        self.assertEqual(qb["pass_yards"], 4500)             # 18 x 250; the two playoff lines added 500 before the fix
+        self.assertTrue([l for l in W.recap_lines if l["game_type"] != "REGULAR_SEASON"],
+                        "the playoff game still recaps its own week's lines")
+        yds = [f for t in week_topics(W) for f in t["focus"] if "pass yds" in f]
+        self.assertTrue(yds)
+        self.assertFalse([f for f in yds if "5,000" in f or "6,000" in f], f"no playoff-inflated total: {yds}")
 
 
 class LeagueTopicTests(unittest.TestCase):
@@ -923,12 +945,44 @@ class LeagueTopicTests(unittest.TestCase):
                 self.assertIn(week, params)
 
     def test_after_the_regular_season_coty_and_firings_join(self):
-        topics = load_league_topics(FakeCursor(topic_data(20)), 2036, 20)
+        topics = load_league_topics(FakeCursor(topic_data(19)), 2036, 19)
         ids = {t["topic_id"] for t in topics}
         self.assertIn("coty_race:2036", ids)
         self.assertIn("coaches_fired:2036", ids)
         coty = next(t for t in topics if t["topic_id"] == "coty_race:2036")
         self.assertNotIn("score", json.dumps(coty).lower())
+
+    def test_black_monday_firings_are_week_19_news_only(self):
+        """M-4175 defect 3: the Week 18 run's firings belong to the Week 19 slate, not to every later playoff week
+        (the 2026 Week 22 slate posted three-week-old Black Monday firings as news)."""
+        for week in (20, 21, 22, 23, 24):
+            ids = {t["topic_id"] for t in load_league_topics(FakeCursor(topic_data(week)), 2036, week)}
+            self.assertFalse([i for i in ids if i.startswith("coaches_fired")],
+                             f"no firing news in the Week {week} slate")
+
+    def test_a_playoff_exit_firing_is_news_the_week_after_that_game(self):
+        """A coach fired after his team's playoff exit is news once, the week after the loss (`PLAYOFF_EXIT`)."""
+        def data(week):
+            d = topic_data(week)
+            d["topics:hot_seat"] = [(2036, 12, 112, "Exit Coach", 1.4, True, "PLAYOFF_EXIT")]
+            d["topics:playoff_exit_weeks"] = [(12, 20)]           # team 12's last playoff game was Week 20
+            return d
+        at_news_week = load_league_topics(FakeCursor(data(21)), 2036, 21)
+        topic = next(t for t in at_news_week if t["topic_id"].startswith("coaches_fired_exits"))
+        self.assertEqual(topic["label"], "Coaches fired")
+        self.assertEqual(topic["subjects"], [{"type": "coach", "id": 112}])
+        for week in (20, 22):
+            ids = {t["topic_id"] for t in load_league_topics(FakeCursor(data(week)), 2036, week)}
+            self.assertFalse([i for i in ids if i.startswith("coaches_fired")],
+                             f"the exit firing is stale by Week {week}")
+
+    def test_a_midseason_firing_is_not_reported_in_the_postseason(self):
+        """A `MIDSEASON` firing has no week on its row, so the post-season slate leaves it out rather than
+        re-reporting it, months later, as Black Monday news."""
+        d = topic_data(20)
+        d["topics:hot_seat"] = [(2036, 12, 112, "Midseason Coach", 1.4, True, "MIDSEASON")]
+        ids = {t["topic_id"] for t in load_league_topics(FakeCursor(d), 2036, 20)}
+        self.assertFalse([i for i in ids if i.startswith("coaches_fired")])
 
     def test_missing_tables_mean_no_topics_of_that_type(self):
         data = topic_data(10)

@@ -810,7 +810,10 @@ def run_social_week(conn_info: str, season: int, week: int, model: str = None, d
 
     A week whose slate already finished (posts and replies stored) is skipped unless `force`; a week with posts
     and no reply is a run that stopped part-way, and it is resumed — the posts already stored are reused and only
-    the missing ones are written, so a killed run costs no model call for what it saved."""
+    the missing ones are written, so a killed run costs no model call for what it saved.
+
+    Status: `published`, `dry_run`, `skipped_exists`; or `failed_no_posts` when the run planned posts and not one was
+    saved (every writer call failed), so a week with no Agent Wire post is never reported as published."""
     import psycopg
     cfg = load_config()
     model = model or cfg["model"]
@@ -856,13 +859,19 @@ def run_social_week(conn_info: str, season: int, week: int, model: str = None, d
             trends = refresh_trends(cur, season, week, cfg)
             conn.commit()
     total_saved = len(saved) + len(saved_r)
+    total_failed = failed + failed_r
     retried = retried_posts + retried_r
-    summary = f"[Agent Wire] Saved {total_saved} posts ({failed + failed_r} not saved"
+    summary = f"[Agent Wire] Saved {total_saved} posts ({total_failed} not saved"
     if retried:
         summary += f", {retried} retried after a rate limit"
     summary += f"); {len(trends)} trends. Tokens: {dict(writer.usage)}; {writer.cost_line()}."
     log(summary)
-    return {"status": "published", "saved": total_saved, "not_saved": failed + failed_r, "trends": len(trends),
+    # A slate whose every writer call failed is not a published slate (M-4175 defect 4: a 402 on every call used to
+    # return `published` with 0 saved, so the log and the run's status claimed a slate that does not exist). It
+    # reports `failed_no_posts`, the Agent Wire twin of the article desks' `failed_no_articles` (weekly_run), and the
+    # week stays owed: a slate with no post is not a finished slate (`slate_finished`), so the rerun writes it.
+    status = "failed_no_posts" if total_saved == 0 and total_failed else "published"
+    return {"status": status, "saved": total_saved, "not_saved": total_failed, "trends": len(trends),
             "cost_usd": round(writer.cost, 4), "cost_notes": dict(writer.cost_notes), "usage": dict(writer.usage)}
 
 

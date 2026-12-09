@@ -645,5 +645,65 @@ class SlateStateTests(unittest.TestCase):
         self.assertIn("never finished (a run stopped part-way); resuming", line[0])
 
 
+class EmptySlateStatusTests(unittest.TestCase):
+    """M-4175 defect 4: `run_social_week` never reports `published` for a slate that saved nothing.
+
+    The 2026 Week 22 media sample returned `published` with 0 saved and 117 not saved when every writer call
+    failed on a 402, so the log and the caller's status claimed a slate that does not exist."""
+
+    class _Conn:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def cursor(self):
+            cur = MagicMock()
+            cur.fetchone.return_value = (0, 0)           # an unfinished week: the run proceeds
+            cur.fetchall.return_value = []
+            return cur
+
+        def commit(self):
+            pass
+
+    class _Writer:
+        def __init__(self, *a, **k):
+            self.usage, self.cost, self.cost_notes = {}, 0.0, {}
+
+        def cost_line(self):
+            return "cost $0.0000"
+
+    def _run_week(self, publish_results):
+        import psycopg
+        plan = {"assignments": [{"kind": "BEAT", "agent_id": "beat_1", "handle": "@beat1",
+                                 "subject": {"type": "team", "id": 1, "label": "Panthers"}}], "counts": {"BEAT": 1}}
+        with mock.patch.object(psycopg, "connect", lambda *a, **kw: self._Conn()), \
+                mock.patch.object(social, "social_slate_state", lambda *a, **k: (0, 0)), \
+                mock.patch.object(social, "load_week_context",
+                                  lambda *a: {"teams": {}, "week": 22, "recap_games": [], "preview_games": []}), \
+                mock.patch.object(social, "plan_social_week", lambda *a, **k: plan), \
+                mock.patch.object(social, "format_plan", lambda *a: ""), \
+                mock.patch.object(social, "plan_replies", lambda *a, **k: []), \
+                mock.patch.object(social, "ensure_followers", lambda *a, **k: {}), \
+                mock.patch.object(social, "refresh_trends", lambda *a, **k: []), \
+                mock.patch.object(social, "_Writer", self._Writer), \
+                mock.patch.object(social, "_model_client", lambda model: None), \
+                mock.patch("newsroom.swarm_dispatcher.EntityTaggingService", lambda conn: None), \
+                mock.patch.object(social, "_publish", side_effect=publish_results):
+            return social.run_social_week("dsn", 2026, 22, log=lambda *a: None)
+
+    def test_a_slate_where_every_call_failed_is_not_published(self):
+        res = self._run_week([([], 100, 0), ([], 17, 0)])
+        self.assertEqual(res["status"], "failed_no_posts")
+        self.assertEqual(res["saved"], 0)
+        self.assertEqual(res["not_saved"], 117)
+
+    def test_a_slate_that_saved_anything_is_published(self):
+        res = self._run_week([([{"id": 1, "posted_at": "x"}], 99, 0), ([], 17, 0)])
+        self.assertEqual(res["status"], "published")
+        self.assertEqual(res["saved"], 1)
+
+
 if __name__ == "__main__":
     unittest.main()

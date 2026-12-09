@@ -53,6 +53,9 @@ ROLE_CAPS = {"pundit": 3, "fantasy": 4, "beat": 2, "fan": 2, "bandwagon": 3, "me
 # National accounts added by the voice plan (D7): a label-first aggregator and a stats account.
 AGGREGATOR_ARCHETYPE = "AGGREGATOR"
 STATS_ARCHETYPE = "STATS_DESK"
+# A season total is a regular-season total (M-4175 defect 2): only lines from a REGULAR_SEASON game count toward the
+# leaderboards, records and paces; a playoff game's line is news for its own week, never a season stat.
+REGULAR_GAME_TYPE = "REGULAR_SEASON"
 
 # Ex-player pundits keep their national voice but lean toward their old team (agreed with JR on Oct 14).
 # FORMER_PLAYER accounts get the same slant from their agent_memories.assigned_team_id.
@@ -450,9 +453,10 @@ def load_week_context(cur, season: int, week: int) -> dict:
 
 def fetch_player_lines(cur, season: int, week: int) -> list:
     """Offensive player lines from completed games before publication week `week`, matched to players on that team
-    (player_stats names are abbreviated)."""
+    (player_stats names are abbreviated). Each line carries its game's `game_type`, because a season total is
+    regular-season only while a recap line can be a playoff game (M-4175 defect 2)."""
     cur.execute("""/* desk:player_lines */
-        SELECT g.week, ps.game_id, ps.team_id, ps.position, ps.player_name,
+        SELECT g.week, g.game_type, ps.game_id, ps.team_id, ps.position, ps.player_name,
                COALESCE(m.full_name, ps.player_name) AS full_name, m.player_id, COALESCE(m.popularity, 0) AS popularity,
                ps.completions, ps.pass_attempts, ps.pass_yards, ps.pass_tds, ps.interceptions,
                ps.rush_attempts, ps.rush_yards, ps.rush_tds, ps.receptions, ps.rec_yards, ps.rec_tds,
@@ -469,7 +473,7 @@ def fetch_player_lines(cur, season: int, week: int) -> list:
         ) m ON TRUE
         WHERE g.season = %s AND g.week < %s AND g.status = 'COMPLETED'
     """, (season, week))
-    line_cols = ("week", "game_id", "team_id", "position", "short_name", "name", "player_id", "popularity",
+    line_cols = ("week", "game_type", "game_id", "team_id", "position", "short_name", "name", "player_id", "popularity",
                  "completions", "pass_attempts", "pass_yards", "pass_tds", "interceptions",
                  "rush_attempts", "rush_yards", "rush_tds", "receptions", "rec_yards", "rec_tds", "fantasy_points")
     lines = []
@@ -1141,8 +1145,15 @@ class Week:
 
     # -- players
     def _season_totals(self):
+        """Regular-season totals per player, the source of every season leaderboard, ranking, record pace and award
+        race a post cites. A playoff game's line counts toward the season the game belongs to but never toward these
+        totals — otherwise postseason yards land in a regular-season leaderboard (M-4175 defect 2: the 2026 Week 22
+        slate cited 6,047 passing yards, which was Burrow's 5,147 regular-season yards plus 900 in the playoffs).
+        A line without a `game_type` counts as regular season, as the pre-column fixtures do."""
         tot = {}
         for l in self.ctx["player_lines"]:
+            if l.get("game_type", REGULAR_GAME_TYPE) != REGULAR_GAME_TYPE:
+                continue
             key = (l["player_id"] or l["short_name"], l["team_id"], l["position"])
             t = tot.setdefault(key, {"name": l["name"], "team_id": l["team_id"], "position": l["position"],
                                      "player_id": l["player_id"], "popularity": l["popularity"], "games": 0,
@@ -1737,6 +1748,20 @@ def _team_name(teams, tid):
     return f"{t['city']} {t['name']}" if t else f"team {tid}"
 
 
+def _last_playoff_weeks(cur, season: int) -> dict:
+    """{team_id: week of that team's last completed playoff game} for `season`; {} before the postseason.
+    A coach fired after his team's playoff exit (phase PLAYOFF_EXIT) is news the week after that game."""
+    cur.execute("""/* topics:playoff_exit_weeks */
+        SELECT team_id, MAX(week) FROM (
+            SELECT home_team_id AS team_id, week FROM games
+             WHERE season = %s AND status = 'COMPLETED' AND game_type <> %s
+            UNION ALL
+            SELECT away_team_id AS team_id, week FROM games
+             WHERE season = %s AND status = 'COMPLETED' AND game_type <> %s) x
+        GROUP BY team_id""", (season, REGULAR_GAME_TYPE, season, REGULAR_GAME_TYPE))
+    return {r[0]: r[1] for r in cur.fetchall() if r[0] is not None and r[1] is not None}
+
+
 def load_stored_topics(cur, season: int, week: int, teams: dict) -> list:
     """Topics from stored data before Week `week` (each source in its own savepoint; a missing table or column means
     no topics of that type). Rows carrying a week are filtered again here, so nothing from Week N onward slips in."""
@@ -1788,11 +1813,28 @@ def load_stored_topics(cur, season: int, week: int, teams: dict) -> list:
             SELECT h.season, h.team_id, h.coach_id, c.coach_name, h.score, h.fired, h.phase FROM coach_hot_seat h
             JOIN coaches c ON c.id = h.coach_id WHERE h.season IN (%s, %s)""", (season - 1, season))
         rows = cur.fetchall()
-        fired_now = [r for r in rows if r[0] == season and r[5] and week > REGULAR_SEASON_FINAL_WEEK]
-        if fired_now:
+        fired = [r for r in rows if r[0] == season and r[5]]
+        # A firing is news only in the publication week that first covers it (M-4175 defect 3: the 2026 Week 22 slate
+        # still posted the Week 18 run's Black Monday firings as news, three weeks after they were decided). The
+        # Black Monday phase is decided in the Week 18 run, so it belongs to Week 19's slate
+        # (engines/coach_hot_seat.py: "the Week 19 articles already see the firings"); a playoff-exit firing is news
+        # the week after that team's last playoff game. A MIDSEASON firing carries no week here, so the post-season
+        # slate leaves it out rather than re-reporting it out of date.
+        black_monday = [r for r in fired if r[6] == "BLACK_MONDAY" and week == REGULAR_SEASON_FINAL_WEEK + 1]
+        if black_monday:
             res.append(_topic(f"coaches_fired:{season}", "HOT_TAKE", "Black Monday",
-                              [{"type": "coach", "id": r[2]} for r in fired_now],
-                              [f"{r[3]} fired by the {_team_name(teams, r[1])}" for r in fired_now[:4]], 0.7))
+                              [{"type": "coach", "id": r[2]} for r in black_monday],
+                              [f"{r[3]} fired by the {_team_name(teams, r[1])}" for r in black_monday[:4]], 0.7))
+        exits = [r for r in fired if r[6] == "PLAYOFF_EXIT"]
+        if exits:
+            last_game = _savepoint(cur, "agent_wire_topics_playoff_exits",
+                                   lambda: _last_playoff_weeks(cur, season), {})
+            exits = [r for r in exits if last_game.get(r[1]) is not None and week == last_game[r[1]] + 1]
+        if exits:
+            res.append(_topic(f"coaches_fired_exits:{season}:{week}", "HOT_TAKE", "Coaches fired",
+                              [{"type": "coach", "id": r[2]} for r in exits],
+                              [f"{r[3]} fired by the {_team_name(teams, r[1])} after its playoff exit"
+                               for r in exits[:4]], 0.6))
         shaky = sorted((r for r in rows if r[0] == season - 1 and not r[5] and float(r[4] or 0) >= 0.6),
                        key=lambda r: -float(r[4] or 0))[:3]
         if shaky and week <= REGULAR_SEASON_FINAL_WEEK:
