@@ -494,15 +494,18 @@ def free_agent(cur, season: int, player_id: int) -> Optional[dict]:
 
 def _active_cycle(cur, season: int, week: int) -> tuple:
     """Return (cycle_season, cycle_stage, cycle_week, player_season) for waivers, limits, and SIGN preview.
-    Offseason/preseason saves leave league_state at the prior season's last in-season week while
-    league_office_runs already holds WRITTEN offseason runs for `season` (LOW-F, LOW-G2, MED-1).
-    player_season is season + 1 only in NEW_YEAR_STAGES (PRESEASON, CUTDOWN)."""
+    The league is in its offseason from week 24 on (`record_offseason_stop` pins league_state at (S, 24) on the
+    first offseason save load, `engines.season_state` M-4257 F1), and a lagging league_state — week 23 with the
+    Super Bowl COMPLETED, or a save set that skipped the Super Bowl load — is the offseason too. Whenever it is,
+    league_office_runs holds the WRITTEN offseason runs for `season` and the latest one at or after the league's
+    own week names the stage the office actually reached (LOW-F, LOW-G2, MED-1, NEW-F1a). player_season is
+    season + 1 only in NEW_YEAR_STAGES (PRESEASON, CUTDOWN)."""
     stage = stage_for(week)
-    if week < te.OFFSEASON_START_WEEK and _regclass(cur, "league_office_runs"):
+    if week <= te.OFFSEASON_START_WEEK and _regclass(cur, "league_office_runs"):
         cur.execute("""SELECT season, week, stage FROM league_office_runs
                        WHERE status = 'WRITTEN' ORDER BY id DESC LIMIT 1""")
         row = cur.fetchone()
-        if row and row[0] == season and row[2] in te.OFFSEASON_STAGES:
+        if row and row[0] == season and row[1] >= week and row[2] in te.OFFSEASON_STAGES:
             c_season, c_stage, c_week = int(row[0]), row[2], int(row[1])
             p_season = c_season + 1 if c_stage in te.NEW_YEAR_STAGES else c_season
             return c_season, c_stage, c_week, p_season

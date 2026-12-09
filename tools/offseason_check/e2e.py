@@ -299,7 +299,9 @@ class E2E:
         finished and stamps nothing (M-4237), nothing the save calls a free agent is still on a team in the season's
         rows, and — once, inside a savepoint that is rolled back — one rostered player the save now calls a free
         agent leaves the season-S roster, which `3965ea07`'s frozen team did not do. e2e used to load the save once,
-        in season, and never re-ingest, so the freeze path never ran inside it (audit-c1, M-4245)."""
+        in season, and never re-ingest, so the freeze path never ran inside it (audit-c1, M-4245). The copy is a
+        week-1 save, so the reingest presets league_state to the stop's week; the offseason-stop probe below is what
+        exercises `record_offseason_stop` itself (M-4271 NIT)."""
         from pipeline import load_save as ls
         from pipeline import league_office as lo
         week = lo.STAGE_WEEKS.get(stage)
@@ -324,6 +326,36 @@ class E2E:
                  f"{self.season}", free_agents=len(fa_pgids), still_rostered=stuck)
         if n == 1:
             self.free_agent_probe(snap)
+            self.offseason_stop_probe(snap)
+
+    def offseason_stop_probe(self, snap):
+        """An offseason save load moves league_state into the offseason by itself (M-4257 F1, M-4271 NIT).
+
+        The e2e copy is a week-1 in-season save, so no stage reingest carries an offseason stop of its own: it
+        presets league_state to the stop's week instead, so `record_offseason_stop` never had to move anything here.
+        This probe loads the same snapshot relabelled as the offseason stop the stop writes against (the season the
+        save reports then is the one that just finished), with league_state put back at the last regular-season week
+        first, inside a savepoint that is rolled back, and checks the load moved it to the offseason week."""
+        import copy as _copy
+        from engines import contracts_engine as ce
+        from engines import gm_trade_engine as ge
+        from pipeline import load_save as ls
+        with safety.connect_scratch(self.dsn) as conn:
+            cur = conn.cursor()
+            try:
+                cur.execute("SAVEPOINT e2e_offseason_stop")
+                cur.execute("UPDATE league_state SET current_week = %s WHERE id = 1", (ce.REGULAR_SEASON_WEEKS,))
+                off = _copy.deepcopy(snap)
+                off["season"].update(stage="OffSeason", week_type="OffSeason", week_index=0)
+                ls.load_snapshot(cur, off, season=self.season, capture_folder="e2e_offseason_stop")
+                cur.execute("SELECT current_season, current_week FROM league_state WHERE id = 1")
+                got = cur.fetchone()
+            finally:
+                conn.rollback()
+        self.add("record_offseason_stop", "OFFSEASON_START",
+                 got is not None and (got[0], got[1]) == (self.season, ge.OFFSEASON_WEEK),
+                 f"offseason save load with league_state at week {ce.REGULAR_SEASON_WEEKS}: league_state "
+                 f"{got} (want ({self.season}, {ge.OFFSEASON_WEEK}))")
 
     def free_agent_probe(self, snap):
         """One rostered player, the save now calling him a free agent: his season-S row must lose its team and keep

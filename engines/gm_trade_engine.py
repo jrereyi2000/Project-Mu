@@ -157,9 +157,10 @@ SUPER_BOWL_WEEK = 23
 
 
 def league_window(cur):
-    """(season, engine week, window) for league_state. The league stays at week 23 from the Super Bowl until the
-    Season scan starts the next season, so week 23 with its game COMPLETED is the offseason (engine week 24);
-    week 24+ is the offseason too. Otherwise window_for(week) (None = closed)."""
+    """(season, engine week, window) for league_state. An offseason save load pins league_state at week 24
+    (`engines.season_state.record_offseason_stop`), and the Super Bowl load leaves week 23 with its game COMPLETED:
+    both are the offseason (engine week 24), and so is any week 24+ before the Season scan starts the next season.
+    Otherwise window_for(week) (None = closed)."""
     cur.execute("SELECT current_season, current_week FROM league_state WHERE id = 1")
     season, week = cur.fetchone()
     if week >= OFFSEASON_WEEK:

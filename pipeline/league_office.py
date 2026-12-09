@@ -4165,7 +4165,14 @@ def writer_staff_report(text):
 
 def record_staff_presentation_ids(cur, staff):
     """Store the ids staff.mjs gave the created coaches back on coach_madden_profiles: presentation_id and
-    written_at for each profile the writer names. Returns how many profiles it updated."""
+    written_at for each profile the writer names. Returns how many profiles it updated.
+
+    A new id can collide with a profile still holding one: `staff.mjs` allocates `max(live PresentationId) + 1`, so
+    a profile keeps an id no live save coach has after a staff write rolled back following the save write, a coach
+    deleted in the save, or a save restored to an earlier point. The `coach_madden_profiles_pid` unique index would
+    then raise after the save was already written and abort the league-office transaction, so a record a different
+    Mu person holds is skipped — the same narrow guard as `coach_link._linked_by_other`, and, like it, it leaves the
+    stale link with the person already holding it (M-4271)."""
     ids = (staff or {}).get("presentation_ids") or []
     if not ids or not _staff_table(cur, "coach_madden_profiles"):
         return 0
@@ -4178,6 +4185,10 @@ def record_staff_presentation_ids(cur, staff):
         if not ident.isdigit():
             continue
         person_kind = "COORD" if kind == "coord" else "COACH"
+        cur.execute("SELECT person_kind, person_id FROM coach_madden_profiles WHERE presentation_id = %s", (pid,))
+        holder = cur.fetchone()
+        if holder is not None and (holder[0], holder[1]) != (person_kind, int(ident)):
+            continue
         cur.execute("""UPDATE coach_madden_profiles SET presentation_id = %s, written_at = now()
                        WHERE person_kind = %s AND person_id = %s""", (pid, person_kind, int(ident)))
         written += 1
