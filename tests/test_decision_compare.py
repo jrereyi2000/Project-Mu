@@ -444,6 +444,51 @@ def test_one_season_is_not_the_gate():
     assert "1 of 3 seasons" in g.detail
 
 
+def test_a_one_season_window_is_never_scored_on_the_three_season_mean():
+    """M-4211 / M-4200(c): A4 22 on a one-season window is INCOMPLETE, not a FAIL of the mean band.
+
+    22 sits inside A4's per-season band (3-25) but outside the 3-season mean band (5-21); 22 is a real
+    per-season count, so the mean band is not a reading of it. On P6REH3 2026 the mean test ran first and
+    scored the one-season window as a one-season mean, turning a documented INCOMPLETE into a FAIL.
+    """
+    obs = observed()
+    obs["trades"]["by_season"] = {2026: trade_entry(in_season=22)}
+    obs["trades"]["in_season"] = 22
+    g = _gate(C.compare_decisions(obs, targets()), "A4.in_season")
+    assert g.verdict == C.INCOMPLETE
+    assert g.observed == "22 (1 of 3 seasons)"
+    assert "1 of 3 seasons" in g.detail and "mean" not in g.detail
+
+
+def test_a_two_season_window_is_incomplete_and_prints_no_mean():
+    """The mean band describes three seasons; two measured seasons are INCOMPLETE and read as two counts."""
+    obs = observed()
+    obs["trades"]["by_season"] = {2024: trade_entry(in_season=22), 2025: trade_entry(in_season=22)}
+    obs["trades"]["in_season"] = 22
+    g = _gate(C.compare_decisions(obs, targets()), "A4.in_season")
+    assert g.verdict == C.INCOMPLETE
+    assert g.observed == "2024 22, 2025 22 (2 of 3 seasons)"
+    assert "mean" not in g.observed and "2 of 3 seasons" in g.detail
+
+
+def test_a_true_three_season_mean_near_22_still_fails():
+    """The fix must not launder a real 3-season mean: {22, 22, 22} sits in 3-25 each season but not in 5-21."""
+    obs = observed()
+    obs["trades"]["by_season"] = {s: trade_entry(in_season=22) for s in (2024, 2025, 2026)}
+    obs["trades"]["in_season"] = 22
+    g = _gate(C.compare_decisions(obs, targets()), "A4.in_season")
+    assert g.verdict == C.FAIL and "3-season mean 22" in g.detail
+
+
+def test_a_partial_window_with_a_season_outside_its_band_still_fails():
+    """The per-season band applies to any window; only the mean needs the full three seasons."""
+    obs = observed()
+    obs["trades"]["by_season"] = {2026: trade_entry(in_season=30)}
+    obs["trades"]["in_season"] = 30
+    g = _gate(C.compare_decisions(obs, targets()), "A4.in_season")
+    assert g.verdict == C.FAIL and "2026 30" in g.detail
+
+
 def test_each_season_must_sit_inside_the_band():
     """{3, 9, 9} has a mean of 7 (inside 4-10) but 3 is below the per-season band, so the gate fails."""
     obs = observed()

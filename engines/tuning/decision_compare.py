@@ -1667,45 +1667,54 @@ def _series_key(key):
 
 
 def _series_observed(series, fmt):
-    """'mean (2024 5, 2025 4, 2026 5)', or '<value> (1 of 3 seasons)' for a partial window."""
+    """'mean (2024 5, 2025 4, 2026 5)', or '5, 6 (2 of 3 seasons)' for a partial window.
+
+    A partial window never prints a mean: the mean band describes three seasons, so a one- or two-season
+    average shown beside it invites the reader to take it as the figure the band scores (M-4211).
+    """
     n = len(series)
-    mean = sum(series.values()) / n
+    parts = ", ".join(f"{_series_key(k)} {fmt(v)}" for k, v in sorted(series.items()))
     if n == 1:
         return f"{fmt(next(iter(series.values())))} (1 of {WINDOW_SEASONS} seasons)"
-    parts = ", ".join(f"{_series_key(k)} {fmt(v)}" for k, v in sorted(series.items()))
     if n < WINDOW_SEASONS:
-        return f"{fmt(mean)} (mean of {n}; {n} of {WINDOW_SEASONS} seasons: {parts})"
-    return f"{fmt(mean)} (mean of {parts})"
+        return f"{parts} ({n} of {WINDOW_SEASONS} seasons)"
+    return f"{fmt(sum(series.values()) / n)} (mean of {parts})"
 
 
 def _three_season_gate(code, title, series, per_band, mean_band, target, *,
                        fmt=lambda v: f"{v:g}", missing_detail="", note=""):
     """A per-season count gate scored on a 3-season mean with each season inside its band (§1, §7.4).
 
-    series: {season: value} for the seasons that could be measured, oldest first. PASS only when all
-    WINDOW_SEASONS are measured, every one is inside `per_band` and the mean is inside `mean_band`; any
-    measured season or mean outside its band is FAIL; a partially measured window is INCOMPLETE, never a pass.
+    series: {season: value} for the seasons that could be measured, oldest first. Each measured season is
+    tested against `per_band` first, because that band is a per-season reading and applies to any window. The
+    `mean_band` is a three-season statistic, so it is tested only once WINDOW_SEASONS are measured: a short
+    window is INCOMPLETE, never scored on its own mean and never a pass (M-4211 — the mean test used to run
+    before the window check, so a one-season window was read as a one-season mean and FAILed A4 22 against the
+    mean band 5–21 although 22 sits inside the per-season band 3–25). PASS only when all WINDOW_SEASONS are
+    measured, every one is inside `per_band` and the mean is inside `mean_band`; a measured season outside its
+    band is FAIL.
     """
     if not series:
         return Gate(code, title, "—", target, NOT_MEASURED, missing_detail)
     values = list(series.values())
-    mean = sum(values) / len(values)
     bad = [(s, v) for s, v in sorted(series.items())
            if not (per_band[0] - 1e-9 <= v <= per_band[1] + 1e-9)]
     if bad:
         verdict = FAIL
         detail = "outside the per-season band: " + ", ".join(f"{_series_key(s)} {fmt(v)}" for s, v in bad)
-    elif not (mean_band[0] - 1e-9 <= mean <= mean_band[1] + 1e-9):
-        verdict = FAIL
-        detail = (f"the {len(values)}-season mean {fmt(mean)} is outside "
-                  f"{fmt(mean_band[0])}–{fmt(mean_band[1])}")
     elif len(values) < WINDOW_SEASONS:
         verdict = INCOMPLETE
         detail = (f"{len(values)} of {WINDOW_SEASONS} seasons; the gate needs three consecutive simulated "
                   "seasons")
     else:
-        verdict = PASS
-        detail = ""
+        mean = sum(values) / len(values)
+        if not (mean_band[0] - 1e-9 <= mean <= mean_band[1] + 1e-9):
+            verdict = FAIL
+            detail = (f"the {len(values)}-season mean {fmt(mean)} is outside "
+                      f"{fmt(mean_band[0])}–{fmt(mean_band[1])}")
+        else:
+            verdict = PASS
+            detail = ""
     if note:
         detail = f"{detail}; {note}" if detail else note
     return Gate(code, title, _series_observed(series, fmt), target, verdict, detail)
