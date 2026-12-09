@@ -68,7 +68,14 @@ import {
   weightLbs,
 } from './lib.mjs';
 
-export const READER_VERSION = 10;
+// reader_version 11 reads games from EVERY table named SeasonGame, not just the largest one (M-4306 F1). Madden's
+// main SeasonGame table holds 429 records; when a season's schedule no longer fits beside the previous season's
+// games, the overflow games are stored one per further table called SeasonGame, and the largest-table-only read
+// exported 123 of that season's 272 regular-season games while dropping 149 silently (every weekly ingest of 2027 on
+// the P6REH3 lineage). Each game now carries `table_id` and `game_key` ("<tableId>:<row>") because `row` is only
+// unique inside its own table; pipeline/load_save.py keys its games dict and each line's `game_row` on that value.
+// A game seen twice is exported once (natural key: season, week type, week, teams).
+export const READER_VERSION = 11;
 
 // Real teams are TeamIndex 0..31 (32 = free agents; the Team table has a few more rows).
 const REAL_TEAMS = 32;
@@ -101,6 +108,13 @@ function tableReader(franchise) {
     byName: async name => {
       const all = await Promise.all(franchise.getAllTablesByName(name).map(load));
       return all.reduce((best, t) => (!best || t.records.length > best.records.length ? t : best), null);
+    },
+    // Every table with this name, largest first. SeasonGame needs all of them: Madden's main SeasonGame table has
+    // 429 records and, once a season's schedule no longer fits (2027 on a franchise that still holds 2026), the
+    // overflow games are stored one per table in further tables called SeasonGame (see readGames).
+    allByName: async name => {
+      const all = await Promise.all(franchise.getAllTablesByName(name).map(load));
+      return all.sort((a, b) => b.records.length - a.records.length);
     },
     byId: id => load(franchise.getTableById(id)),
   };
@@ -264,43 +278,68 @@ export async function readStaff(tables, teamTable, coachTableId) {
   return staff.sort((a, b) => a.team_index - b.team_index);
 }
 
-async function readGames(tables, gameTable, teamTableId, teamIndexByRow, baseCalendarYear) {
+// One game's identity across the SeasonGame tables. `row` alone is not unique: the main 429-record table and each
+// overflow table number their own rows from 0, and load_save keys its games dict (and each player line's game_row)
+// on this value.
+export const gameKey = (tableId, row) => `${tableId}:${row}`;
+
+// Every game in the save, from EVERY table named SeasonGame.
+//
+// Madden's main SeasonGame table holds 429 records. A franchise that still carries the previous season's games plus
+// its preseason and playoffs is at that capacity when the next schedule is created, so the remaining games each get
+// their own one-record SeasonGame table (2027 on the P6REH3 lineage: 123 regular-season games in the main table and
+// 149 in 162 single-record tables, plus the 13 playoff games). Reading only the largest table lost 149 of 272 games
+// on every weekly ingest of that season (M-4306 F1).
+//
+// A game is de-duplicated on its natural key (season, week type, week, teams), so a game that appears twice — the
+// main table and an overflow table — is exported once. The season fields come from the row itself.
+export async function readGames(tables, gameTables, teamTableId, teamIndexByRow, baseCalendarYear) {
   const teamOf = bits => {
     const ref = decodeRef(bits);
     return ref && ref.table === teamTableId ? teamIndexByRow.get(ref.row) ?? null : null;
   };
   const games = [];
-  for (const [row, g] of gameTable.records.entries()) {
-    if (g.isEmpty) continue;
-    const names = fieldNames(g);
-    const game = {
-      row,
-      franchise_year: g.SeasonYear,
-      calendar_year: calendarYear(baseCalendarYear, g.SeasonYear),
-      week_type: g.SeasonWeekType,
-      week_index: g.SeasonWeek,
-      status: g.GameStatus,
-      simmed: g.IsSimmed,
-      home_team_index: teamOf(g.HomeTeam),
-      away_team_index: teamOf(g.AwayTeam),
-      home_score: g.HomeScore,
-      away_score: g.AwayScore,
-      home_quarters: numberedFields(g, names, 'HomeScoreQuarter'),
-      away_quarters: numberedFields(g, names, 'AwayScoreQuarter'),
-      home_ot: g.HomeScoreOT,
-      away_ot: g.AwayScoreOT,
-      overtime: g.IsOvertimeGame,
-      game_of_the_week: g.IsGameOfTheWeek,
-      time_of_day: g.TimeOfDay,
-      weather: {
-        weather: g.Weather, icon: g.WeatherIconId, temperature: g.Temperature, wind: g.Wind, wind_speed: g.WindSpeed,
-        precipitation: g.Precipitation, cloud_cover: g.CloudCover,
-      },
-      scoring_plays: await readScoringPlays(tables, g.ScoringSummaries),
-      home_team_stats: await readTeamStats(tables, g.HomeTeamStatCache),
-      away_team_stats: await readTeamStats(tables, g.AwayTeamStatCache),
-    };
-    if (isExportableGame(game)) games.push(game);
+  const seen = new Set();
+  for (const gameTable of gameTables) {
+    const tableId = gameTable.header.tableId;
+    for (const [row, g] of gameTable.records.entries()) {
+      if (g.isEmpty) continue;
+      const names = fieldNames(g);
+      const game = {
+        row,
+        table_id: tableId,
+        game_key: gameKey(tableId, row),
+        franchise_year: g.SeasonYear,
+        calendar_year: calendarYear(baseCalendarYear, g.SeasonYear),
+        week_type: g.SeasonWeekType,
+        week_index: g.SeasonWeek,
+        status: g.GameStatus,
+        simmed: g.IsSimmed,
+        home_team_index: teamOf(g.HomeTeam),
+        away_team_index: teamOf(g.AwayTeam),
+        home_score: g.HomeScore,
+        away_score: g.AwayScore,
+        home_quarters: numberedFields(g, names, 'HomeScoreQuarter'),
+        away_quarters: numberedFields(g, names, 'AwayScoreQuarter'),
+        home_ot: g.HomeScoreOT,
+        away_ot: g.AwayScoreOT,
+        overtime: g.IsOvertimeGame,
+        game_of_the_week: g.IsGameOfTheWeek,
+        time_of_day: g.TimeOfDay,
+        weather: {
+          weather: g.Weather, icon: g.WeatherIconId, temperature: g.Temperature, wind: g.Wind, wind_speed: g.WindSpeed,
+          precipitation: g.Precipitation, cloud_cover: g.CloudCover,
+        },
+        scoring_plays: await readScoringPlays(tables, g.ScoringSummaries),
+        home_team_stats: await readTeamStats(tables, g.HomeTeamStatCache),
+        away_team_stats: await readTeamStats(tables, g.AwayTeamStatCache),
+      };
+      if (!isExportableGame(game)) continue;
+      const natural = `${game.franchise_year}|${game.week_type}|${game.week_index}|${game.home_team_index}|${game.away_team_index}`;
+      if (seen.has(natural)) continue;
+      seen.add(natural);
+      games.push(game);
+    }
   }
   return games;
 }
@@ -416,11 +455,18 @@ export function draftFacts(record) {
   };
 }
 
-export async function readPlayers(tables, playerTable, gameTableId, teamTableId, teamIndexByRow) {
-  const gameRowByRef = bits => {
-    const ref = decodeRef(bits);
-    return ref && ref.table === gameTableId ? ref.row : null;
-  };
+// A player stat row's SeasonGame field -> the game key of the table it lives in (see gameKey), or null. Exported so
+// the multi-table rule can be tested without a save.
+export const gameRowResolver = gameTableIds => bits => {
+  const ref = decodeRef(bits);
+  return ref && gameTableIds.has(ref.table) ? gameKey(ref.table, ref.row) : null;
+};
+
+export async function readPlayers(tables, playerTable, gameTableIds, teamTableId, teamIndexByRow) {
+  // `gameTableIds` is every table named SeasonGame (a Set, or a single id for callers with one table): a player's
+  // stat row points at the table its game lives in, and the main table is not the only one (readGames).
+  const gameTables = gameTableIds instanceof Set ? gameTableIds : new Set([gameTableIds]);
+  const gameRowByRef = gameRowResolver(gameTables);
   const teamOfRef = bits => {
     const ref = decodeRef(bits);
     return ref && ref.table === teamTableId ? teamIndexByRow.get(ref.row) ?? null : null;
@@ -663,12 +709,13 @@ export async function readSave(savePath) {
     // Franchise.LeagueID is random per franchise and kept across saves and weeks (pipeline/watch_save.py routes on it).
     const franchiseInfo = (await tables.byName('Franchise')).records[0];
     const teamTable = await tables.byName('Team');
-    const gameTable = await tables.byName('SeasonGame');
+    const gameTables = await tables.allByName('SeasonGame');
     const playerTable = await tables.byName('Player');
     const { teams, teamIndexByRow } = readTeams(teamTable);
     const season = readSeason(info);
-    const games = await readGames(tables, gameTable, teamTable.header.tableId, teamIndexByRow, season.base_calendar_year);
-    const players = await readPlayers(tables, playerTable, gameTable.header.tableId, teamTable.header.tableId, teamIndexByRow);
+    const games = await readGames(tables, gameTables, teamTable.header.tableId, teamIndexByRow, season.base_calendar_year);
+    const players = await readPlayers(tables, playerTable, new Set(gameTables.map(t => t.header.tableId)),
+                                      teamTable.header.tableId, teamIndexByRow);
     const pgidByRow = new Map(players.map(p => [p.row, p.pgid]));
     // reader_version 7: attach each real team's roster and practice squad to its teams[] entry, and export the league
     // free-agent list at the top level.

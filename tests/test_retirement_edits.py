@@ -229,8 +229,10 @@ def test_step_retirements_excludes_retires_from_progression_and_records_madden_r
     assert [c[1] for c in deps.calls if c[0] == "active_retire"] == [1, 2, 3, 7]
     assert p["edits"]["retire"] == [2, 3]
     assert p["summary"]["retired_by_mu"] == 2
-    # Offseason progression excluded Mu-retired players 2 and 3
-    assert 2 not in deps.offseason_seen and 3 not in deps.offseason_seen and 1 in deps.offseason_seen
+    # M-4306 F2: a retired player is still a row in this save and the writer accepts his rating edits, so the
+    # offseason reconcile keeps him — withholding him left 158 states frozen a season behind and refused the whole
+    # 2028 WEEK 1 plan (the regression this test used to pin). Only players this write RELEASES are withheld.
+    assert 2 in deps.offseason_seen and 3 in deps.offseason_seen and 1 in deps.offseason_seen
     # db["retirements"] marks madden_retired=False for Mu-retired active players and leaves native retiree true
     by_pid = {r["player_id"]: r for r in p["db"]["retirements"]}
     assert by_pid[tlo.pid(2)] == {

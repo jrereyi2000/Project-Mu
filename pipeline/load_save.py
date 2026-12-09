@@ -1038,7 +1038,8 @@ def load_player_attributes(cur, snapshot, season, players, report, capture_folde
 
 
 def load_games(cur, snapshot, season, teams, report):
-    """Upserts this franchise year's games; returns {snapshot game row: (game id, week, home id, away id)}."""
+    """Upserts this franchise year's games; returns {snapshot game key (reader `game_key`, else `row`): (game id, week,
+    home id, away id, done, game)}."""
     year = snapshot["season"]["franchise_year"]
     games, completed = {}, 0
     for g in snapshot["games"]:
@@ -1066,7 +1067,9 @@ def load_games(cur, snapshot, season, teams, report):
                 cur.execute("UPDATE games SET home_score = %s, away_score = %s, status = 'COMPLETED', "
                             "excitement_index = NULL WHERE id = %s", (g["home_score"], g["away_score"], gid))
         completed += done
-        games[g["row"]] = (gid, week, home, away, done, g)
+        # `game_key` (table id + row, reader v11) is unique across the SeasonGame tables Madden spreads a season
+        # over; older snapshots carry only `row`, which is unique inside the one table they read.
+        games[g.get("game_key", g["row"])] = (gid, week, home, away, done, g)
     report["games"] = len(games)
     report["games_completed"] = completed
     return games

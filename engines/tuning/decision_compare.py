@@ -1691,8 +1691,25 @@ def _band_missing(band):
     return band is None or len(band) != 2 or band[0] is None or band[1] is None
 
 
+def _dropped_season(entry):
+    """A short reason a season cannot be scored by a 3-season gate, or None when it can (M-4306 F1 part 2).
+
+    A window used to read "1 of 3 seasons" with no reason when a season was dropped for a thin schedule, which
+    looks the same as a season that was never played. Every gate that skips a season on `completed_games` says so.
+    """
+    games = int((entry or {}).get("completed_games") or 0)
+    if games < MIN_SEASON_GAMES:
+        return f"only {games} completed games, needs {MIN_SEASON_GAMES}"
+    return None
+
+
+def _dropped_note(dropped):
+    kept = [d for d in (dropped or []) if d]
+    return ("left out of this gate: " + "; ".join(kept)) if kept else ""
+
+
 def _three_season_gate(code, title, series, per_band, mean_band, target, *,
-                       fmt=lambda v: f"{v:g}", missing_detail="", note=""):
+                       fmt=lambda v: f"{v:g}", missing_detail="", note="", dropped=()):
     """A per-season count gate scored on a 3-season mean with each season inside its band (§1, §7.4).
 
     series: {season: value} for the seasons that could be measured, oldest first. Each measured season is
@@ -1706,7 +1723,11 @@ def _three_season_gate(code, title, series, per_band, mean_band, target, *,
     (M-4223 LOW-2).
     """
     if not series:
-        return Gate(code, title, "—", target, NOT_MEASURED, missing_detail)
+        detail = missing_detail
+        dropped_note = _dropped_note(dropped)
+        if dropped_note:
+            detail = f"{detail}; {dropped_note}" if detail else dropped_note
+        return Gate(code, title, "—", target, NOT_MEASURED, detail)
     observed = _series_observed(series, fmt)
     if _band_missing(per_band):
         return Gate(code, title, observed, target, NOT_MEASURED,
@@ -1737,6 +1758,9 @@ def _three_season_gate(code, title, series, per_band, mean_band, target, *,
             detail = ""
     if note:
         detail = f"{detail}; {note}" if detail else note
+    dropped_note = _dropped_note(dropped)
+    if dropped_note:
+        detail = f"{detail}; {dropped_note}" if detail else dropped_note
     return Gate(code, title, observed, target, verdict, detail)
 
 
@@ -1918,8 +1942,14 @@ def compare_decisions(observed, targets):
     m = tcc.get("midseason") or {}
     cc_by = cc.get("by_season") or {}
     between_series, mid_series = {}, {}
+    dropped_cc = []
     for s, entry in cc_by.items():
-        if entry.get("completed_games", 0) < MIN_SEASON_GAMES or not entry.get("teams"):
+        dropped = _dropped_season(entry)
+        if dropped:
+            dropped_cc.append(f"{s} ({dropped})")
+            continue
+        if not entry.get("teams"):
+            dropped_cc.append(f"{s} (no team rows)")
             continue
         mid_series[s] = entry.get("midseason", 0)
         if entry.get("hot_seat_rows"):
@@ -1940,7 +1970,7 @@ def compare_decisions(observed, targets):
         "A3.between_seasons", "HC changes between seasons", between_series,
         (b.get("lo"), b.get("hi")), (b.get("lo"), b.get("hi")),
         f"{b.get('lo')}–{b.get('hi')} each season and on the 3-season mean",
-        missing_detail=missing_cc, note=vac_note))
+        missing_detail=missing_cc, note=vac_note, dropped=dropped_cc))
     # A3.midseason stays report-only (JR, 2026-11-10) until he rules on the interim head coach and turns the gate
     # on; the count now measures Mu's MIDSEASON phase (coach_hot_seat.midseason_seat, JR's rule of 2026-11-17).
     if no_season:
@@ -1958,9 +1988,11 @@ def compare_decisions(observed, targets):
     tr = observed["trades"]
     ttr = (targets.get("trades") or {}).get("in_season") or {}
     weeks = (observed.get("data") or {}).get("regular_weeks_run", 0)
-    trade_series, no_weekly, seed_week = {}, [], []
+    trade_series, no_weekly, seed_week, dropped_tr = {}, [], [], []
     for s, entry in (tr.get("by_season") or {}).items():
-        if entry.get("completed_games", 0) < MIN_SEASON_GAMES:
+        dropped = _dropped_season(entry)
+        if dropped:
+            dropped_tr.append(f"{s} ({dropped})")
             continue
         short = weekly_shortfall(entry)
         if short:
@@ -1974,6 +2006,8 @@ def compare_decisions(observed, targets):
                   f"({weeks} of {REGULAR_WEEKS} regular-season weeks in this one), so the trade engine never "
                   f"saw the whole season; the gate needs three consecutive seasons of {REGULAR_WEEKS - 1}–"
                   f"{REGULAR_WEEKS} REGULAR_WEEK runs, week {SEED_WEEK} being the seed week the walk cannot plan")
+        if dropped_tr:
+            detail += "; " + _dropped_note(dropped_tr)
         gates.append(Gate("A4.in_season", "In-season trades (Week 1 → season end)", "—",
                           f"{A4_SEASON_LO}–{A4_SEASON_HI} each season; mean {ttr.get('lo')}–{ttr.get('hi')}",
                           NOT_MEASURED, detail))
@@ -1989,7 +2023,7 @@ def compare_decisions(observed, targets):
             (A4_SEASON_LO, A4_SEASON_HI), (ttr.get("lo"), ttr.get("hi")),
             f"{A4_SEASON_LO}–{A4_SEASON_HI} each season; mean {ttr.get('lo')}–{ttr.get('hi')}",
             missing_detail="the weekly league office has not run a full regular season",
-            note="; ".join(notes)))
+            note="; ".join(notes), dropped=dropped_tr))
     toff = (targets.get("trades") or {}).get("offseason") or {}
     gates.append(Gate("A4.offseason", "Offseason trades (reference)", tr["offseason"],
                       f"{toff.get('lo')}–{toff.get('hi')}", REPORT_ONLY,
@@ -2113,7 +2147,9 @@ def compare_decisions(observed, targets):
     has_pfr_target = bool(tfa_c.get("available") and tfa_rate.get("median") is not None)
     fa_c_series, fa_c_no_obs = {}, []
     for s, entry in sorted(fa_in_by_s.items()):
-        if entry.get("completed_games", 0) < MIN_SEASON_GAMES or not entry.get("team_games"):
+        dropped = _dropped_season(entry)
+        if dropped or not entry.get("team_games"):
+            fa_c_no_obs.append(f"{s} ({dropped or 'no team_games'})")
             continue
         reason = _fa1c_unmeasured_reason(entry)
         if reason:

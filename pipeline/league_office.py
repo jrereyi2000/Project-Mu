@@ -3675,14 +3675,24 @@ def bootstrap_untracked_players(cur, snapshot, stage, season, source_fingerprint
 
 def prepare_progression(cur, deps, snapshot, stage, season, week, source_fingerprint, released,
                         retry_offseason=False, retired=()):
-    """(prepared envelope unchanged, info) for a progression stage, else (None, None). Errors are raised."""
+    """(prepared envelope unchanged, info) for a progression stage, else (None, None). Errors are raised.
+
+    `retired` is accepted for its callers but no longer withholds anybody: a retired player is still a row in
+    this save, and withholding him left his authoritative season behind forever (M-4306 F2). Only `released`
+    removes a player, because save_writer refuses a players edit of a player the same write releases.
+    """
     if stage not in PROGRESSION_STAGES and not retry_offseason:
         return None, None
     if not source_fingerprint:
         raise ProgressionIntegrationError("progression needs the input save's sha256 (source_fingerprint)")
     bootstrap_untracked_players(cur, snapshot, OFFSEASON_START if retry_offseason else stage, season,
                                 source_fingerprint)
-    snap = eligible_snapshot(snapshot, set(released) | set(retired))
+    # Only the players this write RELEASES are withheld: release.mjs refuses a players edit of a released player.
+    # A retired player's row is still in the save (status Retired, team 32) and the writer accepts rating edits for
+    # him, so he must stay in the reconcile or his authoritative season never advances — Mu retired 158 players at
+    # the 2026 OFFSEASON_START and left every one of them at 2026, and one who was signed again refused the whole
+    # 2028 WEEK 1 plan (M-4306 F2).
+    snap = eligible_snapshot(snapshot, set(released))
     try:
         if stage in IN_SEASON:
             info = {"kind": "WEEKLY", "season": season, "week": week}
@@ -3705,6 +3715,8 @@ def prepare_progression(cur, deps, snapshot, stage, season, week, source_fingerp
     info.update(events=len(prepared["event_ids"]), players=len(prepared["document"].get("players") or []),
                 records=len(prepared["document"].get("records") or []), edits_hash=prepared["edits_hash"],
                 released_excluded=len(released))
+    if prepared.get("aligned"):
+        info["aligned"] = len(prepared["aligned"])
     return prepared, info
 
 

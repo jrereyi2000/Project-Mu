@@ -590,12 +590,83 @@ def prepare_weekly_pass(cur, snapshot, season, week, *, source_fingerprint, conf
                         player_inputs=inputs, forms=forms, config=config)
 
 
+def reconcile_players(cur, saved_pgids):
+    """{player_id: pgid} for every player this save carries that the offseason pass must reconcile (M-4306 F2).
+
+    The authoritative population is the state table, not `players.madden_pgid`: `load_save` pass 1 clears that
+    link when a slot's identity changes (a retired holder whose PresentationId is reused) and reclaims it on a
+    later load, and while it is cleared the pass used to drop the player silently. His own receipts still record
+    the pgid they were prepared for (`metadata.pgid`), so that is the fallback identity, and it is only taken when
+    no other player already claims the pgid in this save (a genuinely reused pgid stays excluded, and
+    `prepare_pass` keeps refusing it).
+    """
+    ids = {pid: pgid for pid, pgid in psave.fetch_pgid_map(cur).items() if pgid in saved_pgids}
+    claimed = set(ids.values())
+    # A progression-only schema may have no `madden_pgid` column at all (the receipt tables can be applied to a
+    # database that only carries `players.id`); the pgid map above is then the caller's own business.
+    cur.execute("""SELECT column_name FROM information_schema.columns
+                   WHERE table_name = 'players' AND table_schema = current_schema()
+                     AND column_name IN ('id', 'madden_pgid')""")
+    if "madden_pgid" not in {name for (name,) in cur.fetchall()}:
+        return ids
+    cur.execute("""SELECT s.player_id, e.metadata->>'pgid'
+                   FROM progression_player_state s
+                   LEFT JOIN players p ON p.id = s.player_id
+                   JOIN LATERAL (SELECT metadata FROM progression_events ev
+                                 WHERE ev.player_id = s.player_id ORDER BY ev.created_at DESC LIMIT 1) e ON TRUE
+                   WHERE p.id IS NULL OR p.madden_pgid IS NULL""")
+    for pid, pgid in cur.fetchall():
+        try:
+            pgid = int(pgid)
+        except (TypeError, ValueError):
+            continue
+        if pgid in saved_pgids and int(pid) not in ids and pgid not in claimed:
+            ids[int(pid)] = pgid
+            claimed.add(pgid)
+    return ids
+
+
+def stale_alignment_rows(cur, ids, covered, observed_players, season, bases):
+    """Zero-development reconcile rows for state-bearing players the roster query did not develop (M-4306 F2).
+
+    `run_progression` builds its rows from `player_seasons` for the earned season, so a player with an
+    authoritative state who has no row there — retired or off a roster that year, a rookie signed after the
+    season, or one whose save link was cleared and reclaimed — was dropped silently and his state never reached
+    the application season. He then refuses every weekly plan once he is signed again, for the whole league.
+    Such a player is aligned to the season with the save's own ratings as the target: Mu has nothing to award
+    (he played no season Mu tracked), and the save is authoritative, so the receipt is a no-op on the save
+    (`reconcile_annual` against the observed values) that only moves his authoritative season forward.
+    """
+    rows = []
+    for pid, pgid in ids.items():
+        if pid in covered or pid not in bases:
+            continue
+        current = state.load_state(cur, pid)
+        if current is None or int(current["application_season"]) >= int(season):
+            continue
+        player = observed_players.get(pgid) or {}
+        base = current["base_ratings"]
+        observed = player.get("ratings") or {}
+        target = {}
+        for key, value in base.items():
+            value_observed = observed.get(key)
+            target[key] = int(round(value_observed)) if isinstance(value_observed, (int, float)) else value
+        rows.append({"player_id": pid, "position": player.get("position") or "",
+                     "target_ratings": target, "target_band": current["band"]})
+    return rows
+
+
 def prepare_offseason_pass(cur, snapshot, season, *, source_fingerprint, config=None, replace_prepared=False):
-    """Reconcile earned season S-1 against annual-start targets; form resets to zero."""
+    """Reconcile earned season S-1 against annual-start targets; form resets to zero.
+
+    Selection is anchored on the authoritative state table (every player in this save that has state), so a
+    player the roster query cannot develop is aligned rather than dropped (see `reconcile_players` and
+    `stale_alignment_rows`). Returns `aligned` (the pgids reconciled without development) beside the envelope.
+    """
     from engines import progression
     from engines import progression_offseason as offseason
     saved_pgids = {p["pgid"] for p in snapshot.get("players", []) if p.get("pgid", 0) > 0}
-    ids = {pid: pgid for pid, pgid in psave.fetch_pgid_map(cur).items() if pgid in saved_pgids}
+    ids = reconcile_players(cur, saved_pgids)
     bases, bands = {}, {}
     for pid in ids:
         current = state.load_state(cur, pid)
@@ -616,6 +687,8 @@ def prepare_offseason_pass(cur, snapshot, season, *, source_fingerprint, config=
         if row.get("group_ceilings"):
             row["target_band"] = {"floor": row["floor"], "spread": row["spread"],
                                   "group_ceilings": row["group_ceilings"]}
+    aligned = stale_alignment_rows(cur, ids, {row["player_id"] for row in rows}, observed_players, season, bases)
+    rows += aligned
     with state._savepoint(cur):
         events = offseason.prepare_offseason(cur, rows, earned_season=season-1,
             application_season=season, source_fingerprint=source_fingerprint,
@@ -623,4 +696,5 @@ def prepare_offseason_pass(cur, snapshot, season, *, source_fingerprint, config=
             replace_prepared=replace_prepared)
         document = document_for_events(events, snapshot)
     return {"document": document, "event_ids": [e["event_id"] for e in events if e["status"] != "APPLIED"],
-            "source_fingerprint": source_fingerprint, "edits_hash": fingerprint(document)}
+            "source_fingerprint": source_fingerprint, "edits_hash": fingerprint(document),
+            "aligned": [ids[row["player_id"]] for row in aligned]}
