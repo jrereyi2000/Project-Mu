@@ -221,6 +221,24 @@ _PROFILE_COLUMNS = ("person_kind", "person_id", "source", "presentation_id", "fi
                     "tendencies", "visuals_template", "portrait_id", "portrait_status", "headshot_path", "seed")
 
 
+def _linked_by_other(cur, person_kind, person_id, presentation_id):
+    """True when a different Mu person already holds this save record's PresentationId.
+
+    Madden's record can end up with two Mu identities: a poached coordinator promoted to head coach keeps his
+    save record's PresentationId when the carousel re-identifies his profile as a COACH (COACH_SAVE_WRITES_PLAN
+    D2), while his old coordinator entity still covers the season that has just finished, so a later load of that
+    season's staff asks to link the same record to the coordinator. Writing a second row would break the one-record
+    index (`coach_madden_profiles_pid`); the record stays with the person already linked to it (M-4245, found by
+    the e2e re-ingest).
+    """
+    if presentation_id is None:
+        return False
+    cur.execute("SELECT person_kind, person_id FROM coach_madden_profiles WHERE presentation_id = %s",
+                (presentation_id,))
+    holder = cur.fetchone()
+    return holder is not None and (holder[0], holder[1]) != (person_kind, person_id)
+
+
 def _upsert_profile(cur, person_kind, person_id, desired):
     """Insert or update the linked row; returns True only when it wrote (a rerun with identical values writes none).
 
@@ -308,6 +326,11 @@ def link_staff(cur, snapshot, season):
                 unmatched.append({"team_index": idx, "team_id": team_id, "role": role, "mu_name": mu_name,
                                   "save_name": save_name, "save_pgid": pgid, "reason": "name mismatch"})
                 continue
+            if _linked_by_other(cur, person_kind, person_id, save.get("pgid")):
+                unmatched.append({"team_index": idx, "team_id": team_id, "role": role, "mu_name": mu_name,
+                                  "save_name": save_name, "save_pgid": pgid,
+                                  "reason": "save record already linked to another Mu person"})
+                continue
             _upsert_profile(cur, person_kind, person_id,
                             _desired_row(person_kind, person_id, save, seat_position))
             linked += 1
@@ -336,6 +359,8 @@ def link_staff(cur, snapshot, season):
                     (person_kind, person_id))
         existing = cur.fetchone()
         if existing and existing[0] in seated:
+            continue
+        if _linked_by_other(cur, person_kind, person_id, save.get("pgid")):
             continue
         if _upsert_profile(cur, person_kind, person_id,
                            _desired_row(person_kind, person_id, save, save.get("position"))):

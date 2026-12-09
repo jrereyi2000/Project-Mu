@@ -311,3 +311,23 @@ def test_the_save_sets_a_starting_coachs_contract_years(monkeypatch):
     years = calls[0]["years_from"]
     assert years[(1, "HC", 41)] == (5, 1), years          # CAR's head coach, the save's term
     assert all(v[0] == 4 and v[1] == 2 for k, v in years.items() if k != (1, "HC", 41))
+
+
+def test_a_record_already_linked_to_another_person_is_reported_not_duplicated():
+    """A poached coordinator promoted to head coach keeps his save record's PresentationId on his COACH profile
+    (COACH_SAVE_WRITES_PLAN D2) while his old coordinator tenure still covers the season that just finished, so a
+    later load of that season's staff asks to link the same record to the coordinator. It must be reported, not
+    written: two rows on one PresentationId would break the one-record index (M-4245, found by the e2e re-ingest)."""
+    conn = _league()
+    cursor = FakeCursor(conn)
+    assert cl.link_staff(cursor, _snapshot(), SEASON)["linked"] == 6
+    # the promotion: Brad Idzik's coordinator profile becomes the head-coach profile of the same save record (101)
+    conn.execute("UPDATE coach_madden_profiles SET person_kind = 'COACH', person_id = 400, position = 'HeadCoach' "
+                 "WHERE person_kind = 'COORD' AND person_id = 300")
+    result = cl.link_staff(cursor, _snapshot(), SEASON)
+    assert result["linked"] == 5
+    held = [u for u in result["unmatched"] if u["reason"] == "save record already linked to another Mu person"]
+    assert len(held) == 1 and held[0]["save_pgid"] == 101
+    rows = _profiles(conn)
+    assert len(rows) == 6                                     # no second row for the record
+    assert sum(1 for r in rows if r[3] == 101) == 1

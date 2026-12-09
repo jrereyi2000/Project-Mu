@@ -11,11 +11,16 @@ A roster capture has no stage of its own: `pipeline/load_capture.py` loads it fo
 the season that just finished while the league is in the offseason (`engines.gm_trade_engine.league_window`: week
 23 with its Super Bowl COMPLETED, or week 24+, is the offseason; the Season scan is what moves the league on).
 
-`season_is_finished` is the one test both loaders ask before writing age, years_of_experience or team into an
-existing season row:
+`season_is_finished` is the one test both loaders ask before writing age or years_of_experience into an existing
+season row:
 
 - the snapshot being loaded is at an offseason stop for that same season, or
-- the league has moved past the season, or is in its offseason.
+- the league has moved past the season, or is in its offseason, or the last save load recorded an offseason stop
+  for it (`snapshot_offseason_recorded`).
+
+Age and years_of_experience are the frozen values: they are what that season was played with. The team and
+`released_week` stay live, because the offseason league office reads the season-S rows as the live roster all
+offseason and only learns a deal expired when the next load clears the team (M-4245 NEW-H1, JR option (a)).
 
 A stretch of season that is still being played is never finished, so a trade, a capture or a re-load updates the
 current season's team as before.
@@ -41,7 +46,8 @@ def snapshot_is_offseason(snapshot) -> bool:
 
 
 def league_season_is_finished(cur, season) -> bool:
-    """True when `season` is over in the database: the league has moved past it, or it is in the offseason.
+    """True when `season` is over in the database: the league has moved past it, it is in the offseason, or the
+    last save load recorded an offseason stop for it.
 
     The offseason test delegates to `engines.gm_trade_engine.league_window` (the one definition of the league's
     window), imported lazily: the loaders sit below it in the import order. A database without a `league_state` row
@@ -57,12 +63,50 @@ def league_season_is_finished(cur, season) -> bool:
     if season > league_season:
         return False
     from engines.gm_trade_engine import league_window
-    return league_window(cur)[2] == "OFFSEASON"
+    return league_window(cur)[2] == "OFFSEASON" or snapshot_offseason_recorded(cur, season)
+
+
+def snapshot_offseason_recorded(cur, season) -> bool:
+    """True when the last save load recorded for `season` was at an offseason stop (M-4245 NEW-L2).
+
+    A roster capture has no stage of its own, so `load_capture` asks `league_state` — which can be stuck before
+    week 23, or at week 23 before its Super Bowl game row is COMPLETED, and would then reopen a finished season's
+    freeze and overwrite a played row with post-rollover values. `pipeline/load_save` writes one
+    `player_career_counters` row per matched player with the load's own stage (`counter_position`: OFFSEASON for an
+    offseason save, PRESEASON for a preseason one, the played week in season), so this is the snapshot stage the
+    capture can read: the recorded OFFSEASON row can only come from a load that reported `season` over (a
+    preseason save reports the new calendar year, and the Pro Bowl records PROBOWL). A database without that table,
+    or one whose loads recorded no career totals, keeps the league_state-only test.
+    """
+    cur.execute("SELECT to_regclass('public.player_career_counters')")
+    row = cur.fetchone()
+    if not row or row[0] is None:
+        return False
+    cur.execute("SELECT 1 FROM player_career_counters WHERE season = %s AND stage = 'OFFSEASON' LIMIT 1",
+                (season,))
+    return cur.fetchone() is not None
+
+
+def finished_season_sql(season_expr: str = "ps.season") -> str:
+    """The SQL twin of `league_season_is_finished`, for a query that reads a season's rows (M-4245 NEW-M1).
+
+    `season_expr` is the season being read (for example `ps.season`). True when `league_state` has moved past it or
+    is in its offseason window (`engines.gm_trade_engine.league_window`: week 23 with its Super Bowl COMPLETED, or
+    week 24+). The recorded snapshot stage is not part of it: a query that reads a stored season runs against a
+    database whose league_state has already been moved by the load that recorded the stage.
+    """
+    from engines.gm_trade_engine import OFFSEASON_WEEK, SUPER_BOWL_WEEK
+    return ("EXISTS (SELECT 1 FROM league_state ls WHERE ls.id = 1 AND ("
+            f"ls.current_season > {season_expr} OR (ls.current_season = {season_expr} AND ("
+            f"ls.current_week >= {OFFSEASON_WEEK} OR (ls.current_week = {SUPER_BOWL_WEEK} AND EXISTS ("
+            f"SELECT 1 FROM games g WHERE g.season = {season_expr} AND g.week = {SUPER_BOWL_WEEK} "
+            "AND g.status = 'COMPLETED'))))))")
 
 
 def season_is_finished(cur, season, snapshot=None) -> bool:
-    """True when `season`'s player_seasons row is a finished record the loaders must not overwrite (age, years of
-    experience, team). `snapshot` is the save snapshot for a save load, None for a capture."""
+    """True when `season`'s player_seasons row is a finished record the loaders must not overwrite (age and years
+    of experience; the team and released_week stay live — M-4245 NEW-H1). `snapshot` is the save snapshot for a
+    save load, None for a capture."""
     if snapshot is not None and _snapshot_season(snapshot) == season and snapshot_is_offseason(snapshot):
         return True
     return league_season_is_finished(cur, season)

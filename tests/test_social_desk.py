@@ -1053,7 +1053,8 @@ class TopicSQLTests(unittest.TestCase):
         flat = " ".join(sql.split())
         self.assertIn(rookie_rule.rookie_sql(cur="pse", nxt="pse_next", ply="p"), flat)
         self.assertIn(rookie_rule.rookie_join_sql(cur="pse", nxt="pse_next"), flat)
-        self.assertNotIn("pse.years_of_experience = 0", flat)
+        # the raw exp-0 test exists only inside the fragment's parked-draftee guard (M-4245 NEW-M1)
+        self.assertIn(rookie_rule.LEGACY_ROOKIE_SQL.format(cur="pse", nxt="pse_next"), flat)
 
     def test_a_null_game_type_is_read_as_regular_season_in_the_player_lines(self):
         """M-4206 F5: `games.game_type` is nullable, so the player-line query COALESCEs it instead of dropping the

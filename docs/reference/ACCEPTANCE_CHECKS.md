@@ -42,6 +42,9 @@ python3 -m tools.offseason_check invariant --dsn "host=localhost dbname=mu_scrat
 - a fresh `mu_scratch_offseason_<random>_test` database (`init_db.sql`, then `seed_clean_db --season 2026`);
 - `load_save` of the copy, then `league_office setup`;
 - a scripted Black Monday and the real `hiring_cycle`;
+- before each write, a `load_save` re-ingest of the copy with `league_state` moved to the stop's week (the live
+  advance → ingest → write order; M-4245), plus a rolled-back probe that flips one rostered player to FreeAgent and
+  requires his season row to lose its team — the freeze path that used to run nowhere in this check;
 - `league_office` at OFFSEASON_START, RESIGN, FREE_AGENCY wave 1 and COMBINE, with the real save writer writing the copy.
 
 After every write it checks the rules above. After the load it reports the starting-seat link counts (linked / created / released / skipped) and checks F1. The output is a PASS/FAIL table, plus a JSON report with `--json`.

@@ -70,6 +70,8 @@ def _roster(cur, season: int) -> dict:
     """player_id -> skill-player profile, with depth = OVR order within team and position group. A player released
     by the article's week (roster_moves.on_roster) keeps his old team (his past lines are with it) but has depth
     'released' and free_agent True, and is out of the depth order."""
+    # the database-wide half of the shared rookie rule, before the roster query so the caller can still read it
+    rookie_ctx = rookie_rule.season_context(cur, season)
     cur.execute("""
         SELECT p.id, COALESCE(p.full_name, p.player_name), p.player_name, ps.position, ps.team_id, t.abbreviation,
                ps.overall_rating, ps.age, ps.years_of_experience, ps.released_week, nxt.years_of_experience,
@@ -88,8 +90,8 @@ def _roster(cur, season: int) -> dict:
         # experience, because an offseason load can store 1 for a real rookie and 0 for a parked draftee
         roster[pid] = {"name": name, "short": short, "position": pos, "group": g, "team_id": team_id,
                        "team": abbr, "ovr": ovr, "age": age, "exp": exp, "next_exp": next_exp,
-                       "rookie": rookie_rule.is_rookie(exp, next_exp, rookie_season, season),
-                       "experience": rookie_rule.experience_label(exp, next_exp, rookie_season, season)}
+                       "rookie": rookie_rule.is_rookie(exp, next_exp, rookie_season, season, rookie_ctx),
+                       "experience": rookie_rule.experience_label(exp, next_exp, rookie_season, season, rookie_ctx)}
         if not on_roster(released, cut):
             roster[pid].update(depth="released", free_agent=True, released_week=released)
             continue

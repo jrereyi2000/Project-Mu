@@ -724,6 +724,7 @@ def get_player_season_stats(player_identifier: str) -> str:
                     "ints": (s_row[6] if s_row else 0) or 0,
                 }
                 five_yr = _build_five_year_player_context(cur, target_id, row[0], row[1], row[15] or 0, s_val, curr_stats)
+                rookie_ctx = rookie_rule.season_context(cur, s_val)
 
                 result = {
                     "player_id": target_id,
@@ -734,8 +735,8 @@ def get_player_season_stats(player_identifier: str) -> str:
                     # the stored number and the shared rule's reading (M-4222 NEW-2): an offseason load can
                     # store 1 for a real rookie, so the label is what a writer should use
                     "years_of_experience": row[15],
-                    "rookie": rookie_rule.is_rookie(row[15], row[27], row[28], s_val),
-                    "experience": rookie_rule.experience_label(row[15], row[27], row[28], s_val),
+                    "rookie": rookie_rule.is_rookie(row[15], row[27], row[28], s_val, rookie_ctx),
+                    "experience": rookie_rule.experience_label(row[15], row[27], row[28], s_val, rookie_ctx),
                     "height": row[16] or "N/A",
                     "weight": f"{row[17]} lbs" if row[17] else "N/A",
                     "madden_ovr": row[3],
@@ -2033,7 +2034,7 @@ def leader_rank_value(row, category):
     return row[LEADER_RANK_VALUE[category]]
 
 
-def leader_listing(rows, category, label, season, team_identifier="", rookies_only=False):
+def leader_listing(rows, category, label, season, team_identifier="", rookies_only=False, context=None):
     """Render one leaders query so each line names the metric that ranks it.
 
     Rows come back ordered by `label` only, but every line prints the player's full
@@ -2051,7 +2052,7 @@ def leader_listing(rows, category, label, season, team_identifier="", rookies_on
         rookie_season = r[LEADER_ROOKIE_SEASON_INDEX] if len(r) > LEADER_ROOKIE_SEASON_INDEX else None
         head = (f"{i}. {r[1]} (ID {r[0]}) | {r[2]} | {r[3] or 'Free Agent'}"
                 + (f" | {r[4]} G" if r[4] else "")
-                + f" | {rookie_rule.experience_label(r[LEADER_THIS_EXP_INDEX], next_exp, rookie_season, season)}")
+                + f" | {rookie_rule.experience_label(r[LEADER_THIS_EXP_INDEX], next_exp, rookie_season, season, context)}")
         if category == "field_goals":
             body = kicking_line(r[14], r[15], r[16], r[17], r[18], r[19], r[20])
         elif category == "punting":
@@ -2112,9 +2113,11 @@ def get_defense_special_teams_leaders(category: str = "sacks", team_identifier: 
                     team_id = _resolve_team_id(cur, team_identifier)
                     if not team_id:
                         return f"Team '{team_identifier}' not found."
-                # the shared season-aware rookie rule, as SQL fragments (M-4222 NEW-2, M-4237)
+                # the shared season-aware rookie rule, as SQL fragments (M-4222 NEW-2, M-4237); the database-wide
+                # half is read first so the statement below stays the last query the test can read
                 rookie_join = rookie_rule.rookie_join_sql(cur="ps", nxt="nxt")
                 rookie_filter = rookie_rule.rookie_sql(cur="ps", nxt="nxt", ply="p")
+                rookie_ctx = rookie_rule.season_context(cur, s_val)
                 cur.execute(f"""
                     SELECT {", ".join(LEADER_SELECT_COLUMNS)}
                     FROM season_stat_lines l
@@ -2128,7 +2131,8 @@ def get_defense_special_teams_leaders(category: str = "sacks", team_identifier: 
                     LIMIT %s;
                 """, (s_val, team_id, team_id, bool(rookies_only), lim))
                 rows = cur.fetchall()
-                return json.dumps(leader_listing(rows, cat, label, s_val, team_identifier or "", bool(rookies_only)),
+                return json.dumps(leader_listing(rows, cat, label, s_val, team_identifier or "", bool(rookies_only),
+                                                 rookie_ctx),
                                   indent=2)
     except Exception as e:
         return f"Error: {str(e)}"
@@ -2162,6 +2166,7 @@ def get_top_popular_players(limit: int = 20, season: int = 0) -> str:
                     return f"No player popularity data found for Season {s_val}."
 
                 players = []
+                rookie_ctx = rookie_rule.season_context(cur, s_val)
                 for r in rows:
                     players.append({
                         "player_id": r[0],
@@ -2174,8 +2179,8 @@ def get_top_popular_players(limit: int = 20, season: int = 0) -> str:
                         "age": r[7],
                         # the shared season-aware rookie rule, never the raw stored number (M-4222 NEW-2)
                         "years_of_experience": r[8],
-                        "rookie": rookie_rule.is_rookie(r[8], r[10], r[11], s_val),
-                        "experience": rookie_rule.experience_label(r[8], r[10], r[11], s_val)
+                        "rookie": rookie_rule.is_rookie(r[8], r[10], r[11], s_val, rookie_ctx),
+                        "experience": rookie_rule.experience_label(r[8], r[10], r[11], s_val, rookie_ctx)
                     })
 
                 result = {
@@ -2442,6 +2447,7 @@ def get_team_roster_depth_chart(team_identifier: str, season: int = 0) -> str:
                 blue_chips = 0
                 youth_count = 0
                 tot_age = 0
+                rookie_ctx = rookie_rule.season_context(cur, s_val)
 
                 aged = 0
                 for name, pos, ovr, age, exp, next_exp, rookie_season in players:
@@ -2469,8 +2475,8 @@ def get_team_roster_depth_chart(team_identifier: str, season: int = 0) -> str:
                         "age": age,
                         # the shared season-aware rookie rule, with the stored number kept beside it
                         # (M-4222 NEW-2): a stored 1 can be a real rookie after an offseason load
-                        "experience": rookie_rule.experience_label(exp, next_exp, rookie_season, s_val),
-                        "rookie": rookie_rule.is_rookie(exp, next_exp, rookie_season, s_val),
+                        "experience": rookie_rule.experience_label(exp, next_exp, rookie_season, s_val, rookie_ctx),
+                        "rookie": rookie_rule.is_rookie(exp, next_exp, rookie_season, s_val, rookie_ctx),
                         "stored_years_of_experience": exp,
                         "tier": tier,
                         "age_bracket": age_flag
@@ -4363,7 +4369,8 @@ def _award_z(v) -> str:
         return "n/a"
 
 
-def _render_award_race(award: str, season: int, rows: list, experience: dict, team_abbrs: dict) -> str:
+def _render_award_race(award: str, season: int, rows: list, experience: dict, team_abbrs: dict,
+                       context=None) -> str:
     """Pure. The text get_award_race returns. rows are engines.award_candidates.candidates() in its order (best
     base score first), experience is {player_id: (this season's years_of_experience, next season's or None, the
     player's rookie stamp or None)}, and team_abbrs is {team_id: abbreviation}. The status word comes from
@@ -4402,7 +4409,7 @@ def _render_award_race(award: str, season: int, rows: list, experience: dict, te
         else:
             parts.append(f"{c.get('games') if c.get('games') is not None else '?'} G")
             this_exp, next_exp, rookie_season = experience.get(c.get("id"), (None, None, None))
-            parts.append(rookie_rule.experience_label(this_exp, next_exp, rookie_season, season))
+            parts.append(rookie_rule.experience_label(this_exp, next_exp, rookie_season, season, context))
             parts.append(", ".join(f"{label} {_award_z(metrics.get(key))}"
                                    for key, label in AWARD_RACE_METRICS if key in metrics))
         lines.append(" | ".join(parts))
@@ -4442,6 +4449,7 @@ def get_award_race(award: str, season: int = 0) -> str:
                 if not rows:
                     return _render_award_race(code, s_val, [], {}, {})
                 experience = {}
+                rookie_ctx = None
                 if code != "COTY":
                     # this season's and next season's stored experience and the player's rookie stamp, for the shared
                     # season-aware rookie rule (engines/rookie_rule.py): a real rookie of a post-offseason season
@@ -4455,8 +4463,9 @@ def get_award_race(award: str, season: int = 0) -> str:
                                 (s_val, [c["id"] for c in rows]))
                     experience = {pid: (this_exp, next_exp, rookie_season)
                                   for pid, this_exp, next_exp, rookie_season in cur.fetchall()}
+                    rookie_ctx = rookie_rule.season_context(cur, s_val)
                 cur.execute("SELECT id, abbreviation FROM teams")
                 abbrs = {tid: abbr for tid, abbr in cur.fetchall() if abbr}
-        return _render_award_race(code, s_val, rows, experience, abbrs)
+        return _render_award_race(code, s_val, rows, experience, abbrs, rookie_ctx)
     except Exception as e:
         return f"Error: {str(e)}"

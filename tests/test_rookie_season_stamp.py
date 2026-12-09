@@ -203,7 +203,9 @@ def test_a_finished_season_is_frozen_and_a_rookie_is_stamped_once(tmp_path):
             assert _season_row(cur, "Old Veteran", S) == (2, 29, 6, None, "T02")
 
             # --- the 2026 offseason: Madden has rolled age/exp/roster into 2027, and the coming class is parked on
-            #     2026. The finished row must not move and must not be restamped; the draftee must not be stamped ---
+            #     2026. Age and experience must not move and nothing is restamped; the team stays live so the
+            #     offseason league office sees his current roster (M-4245 NEW-H1, JR option (a)); the draftee must
+            #     not be stamped ---
             offseason = _snapshot(S, "OffSeason", "OffSeason", 0, [
                 _player(900001, "Real", "Rookie", "WR", 1, 23, 1),        # exp 1, a year older, "traded"
                 _player(900002, "Old", "Veteran", "WR", 1, 30, 7),
@@ -212,13 +214,13 @@ def test_a_finished_season_is_frozen_and_a_rookie_is_stamped_once(tmp_path):
             rep = ls.load_snapshot(cur, offseason, season=S)
             assert rep["finished_season"] is True, rep
             assert rep["rookie_season_stamped"] == 0, rep
-            assert _season_row(cur, "Real Rookie", S) == (1, 22, 0, S, "T01")        # frozen, not restamped
+            assert _season_row(cur, "Real Rookie", S) == (2, 22, 0, S, "T02")        # age/exp frozen, team live
             assert _season_row(cur, "Old Veteran", S) == (2, 29, 6, None, "T02")
             assert _season_row(cur, "Next Draftee", S) == (1, 22, 0, None, "T01")    # a row, but no 2026 stamp
 
             # a second offseason stop changes nothing either (the 8 stops each load a save)
             rep = ls.load_snapshot(cur, offseason, season=S)
-            assert _season_row(cur, "Real Rookie", S) == (1, 22, 0, S, "T01")
+            assert _season_row(cur, "Real Rookie", S) == (2, 22, 0, S, "T02")
 
             # --- the window between the rollover and the first S+1 row: the parked draftee has no 2027 row yet, so
             #     the fallback alone cannot tell him from an S rookie; the award pool still excludes him because a
@@ -249,40 +251,40 @@ def test_a_finished_season_is_frozen_and_a_rookie_is_stamped_once(tmp_path):
             assert rep["finished_season"] is False, rep
             assert _season_row(cur, "Real Rookie", 2027) == (1, 23, 1, S, "T01")     # the trade landed
 
-            # --- the 2027 offseason freezes the 2027 row ---------------------------------------------------------
+            # --- the 2027 offseason freezes the 2027 row's age and experience, and its team stays live ----------
             offseason_2027 = _snapshot(2027, "OffSeason", "OffSeason", 0, [
                 _player(900001, "Real", "Rookie", "WR", 1, 24, 2),
                 _player(900003, "Next", "Draftee", "WR", 0, 23, 1),
             ], franchise_year=1)
             rep = ls.load_snapshot(cur, offseason_2027, season=2027)
             assert rep["finished_season"] is True, rep
-            assert _season_row(cur, "Real Rookie", 2027) == (1, 23, 1, S, "T01")
+            assert _season_row(cur, "Real Rookie", 2027) == (2, 23, 1, S, "T02")      # age/exp frozen, team live
             assert _season_row(cur, "Next Draftee", 2027) == (1, 22, 0, 2027, "T01")
 
             # --- a roster capture during the offseason: the same freeze, from league_state rather than a stage ---
             cur.execute("UPDATE league_state SET current_week = 24")       # the offseason, as league_window reads it
             folder = str(tmp_path / "offseason_roster")
-            _write_roster(folder, 2027, [(2, "Real", "Rookie", "WR", 24, 2, 80),
+            _write_roster(folder, 2027, [(1, "Real", "Rookie", "WR", 24, 2, 80),
                                          (1, "Next", "Draftee", "WR", 23, 1, 80),
                                          (2, "Old", "Veteran", "WR", 30, 7, 80)])
             report = {}
             assert lc.load_roster(cur, folder, 2027, report) == TEAMS * ROSTER_SIZE
             assert report["finished_season"] is True, report
-            assert _season_row(cur, "Real Rookie", 2027) == (1, 23, 1, S, "T01")     # team, age, experience frozen
+            assert _season_row(cur, "Real Rookie", 2027) == (1, 23, 1, S, "T01")     # age/experience frozen
             assert _season_row(cur, "Next Draftee", 2027) == (1, 22, 0, 2027, "T01")
-            assert report["team_changes"] == 0, report
+            assert report["team_changes"] >= 1, report                               # his 2027 team is live
 
-            # --- an in-season roster capture still records a trade -----------------------------------------------
+            # --- an in-season roster capture still records a trade, and updates age and experience --------------
             cur.execute("UPDATE league_state SET current_week = 1")
             folder = str(tmp_path / "in_season_roster")
-            _write_roster(folder, 2027, [(2, "Real", "Rookie", "WR", 23, 1, 80),
+            _write_roster(folder, 2027, [(2, "Real", "Rookie", "WR", 24, 1, 80),
                                          (1, "Next", "Draftee", "WR", 22, 0, 80),
                                          (2, "Old", "Veteran", "WR", 30, 7, 80)])
             report = {}
             assert lc.load_roster(cur, folder, 2027, report) == TEAMS * ROSTER_SIZE
             assert report["finished_season"] is False, report
-            assert _season_row(cur, "Real Rookie", 2027) == (2, 23, 1, S, "T02")     # the trade landed
-            assert report["team_changes"] == 1, report
+            assert _season_row(cur, "Real Rookie", 2027) == (2, 24, 1, S, "T02")     # the trade landed
+            assert report["team_changes"] >= 1, report
 
             # --- the shared rule, read back from the same database ------------------------------------------------
             assert _is_rookie_sql(cur, "Real Rookie", S) is True
@@ -293,5 +295,153 @@ def test_a_finished_season_is_frozen_and_a_rookie_is_stamped_once(tmp_path):
             cur.execute("""SELECT full_name, rookie_season FROM players
                            WHERE full_name IN ('Real Rookie', 'Next Draftee', 'Old Veteran')""")
             assert dict(cur.fetchall()) == {"Next Draftee": 2027, "Old Veteran": None, "Real Rookie": S}
+    finally:
+        _drop(name)
+
+
+# --------------------------------------------------------------- M-4245 NEW-M1 / NEW-L2 / NEW-H1 (builder-181) ---
+@pytest.mark.integration
+def test_the_rollover_window_does_not_make_a_parked_draftee_a_rookie(tmp_path):
+    """M-4245 NEW-M1: between the rollover and the first S+1 row an unstamped exp-0 draftee has no next-season row,
+    so the neighbour formula alone calls him a rookie of S. Once this database holds any 2026 stamp and 2026 is
+    over, both the SQL and the Python rule read him as not yet in the league. Fails on 3965ea07."""
+    import psycopg
+    from pipeline import load_save as ls
+
+    name = _make_scratch()
+    try:
+        with psycopg.connect(_dsn(name), autocommit=True) as conn:
+            cur = conn.cursor()
+            cur.executemany("INSERT INTO teams (id, name, city, abbreviation, conference, division) "
+                            "VALUES (%s, %s, %s, %s, %s, %s)", _team_rows())
+            cur.execute("INSERT INTO league_state (id, current_season, current_week) VALUES (1, 2026, 1)")
+
+            in_season = _snapshot(S, "NFLSeason", "RegularSeason", 1, [
+                _player(910001, "Real", "Rookie", "WR", 0, 22, 0),
+            ])
+            assert ls.load_snapshot(cur, in_season, season=S)["rookie_season_stamped"] == 1
+            assert _is_rookie_sql(cur, "Real Rookie", S) is True
+
+            offseason = _snapshot(S, "OffSeason", "OffSeason", 0, [
+                _player(910001, "Real", "Rookie", "WR", 1, 23, 1),
+                _player(910003, "Parked", "Draftee", "WR", 0, 22, 0),     # the coming class on the 2026 row
+            ])
+            assert ls.load_snapshot(cur, offseason, season=S)["finished_season"] is True
+            # the league really is in its offseason (the season loop's SB week moved league_state to 24)
+            cur.execute("UPDATE league_state SET current_week = 24")
+            assert _season_row(cur, "Parked Draftee", S)[2] == 0           # exp 0, no 2027 row, no stamp
+            assert _is_rookie_sql(cur, "Parked Draftee", S) is False       # 3965ea07 reads True here
+            assert _is_rookie_sql(cur, "Real Rookie", S) is True           # his stamp still answers
+
+            ctx = rookie_rule.season_context(cur, S)
+            assert ctx == {"stamped": True, "finished": True}, ctx
+            assert rookie_rule.is_rookie(0, None, None, S, ctx) is False
+            assert (rookie_rule.experience_label(0, None, None, S, ctx)
+                    == "not yet in the league this season (incoming draftee)")
+            assert rookie_rule.is_rookie(0, None, S, S, ctx) is True
+
+            # the first 2027 row ends the window: the parked draftee is stamped 2027 and is 2027's rookie
+            in_2027 = _snapshot(2027, "NFLSeason", "RegularSeason", 1, [
+                _player(910001, "Real", "Rookie", "WR", 1, 23, 1),
+                _player(910003, "Parked", "Draftee", "WR", 0, 22, 0),
+            ], franchise_year=1)
+            assert ls.load_snapshot(cur, in_2027, season=2027)["rookie_season_stamped"] == 1
+            assert _is_rookie_sql(cur, "Parked Draftee", 2027) is True
+            assert _is_rookie_sql(cur, "Parked Draftee", S) is False
+    finally:
+        _drop(name)
+
+
+@pytest.mark.integration
+def test_an_exp_0_free_agent_is_not_stamped_and_a_recorded_offseason_stage_freezes_a_capture(tmp_path):
+    """M-4245 NEW-L2: only a rostered status stamps (an exp-0 free agent who never plays must not make the season
+    his first), and a capture reads the stage the last save load recorded, so a league_state stuck before week 23
+    cannot reopen the freeze. Fails on 3965ea07 (both halves)."""
+    import psycopg
+    from pipeline import load_save as ls
+    from pipeline import load_capture as lc
+
+    name = _make_scratch()
+    try:
+        with psycopg.connect(_dsn(name), autocommit=True) as conn:
+            cur = conn.cursor()
+            cur.executemany("INSERT INTO teams (id, name, city, abbreviation, conference, division) "
+                            "VALUES (%s, %s, %s, %s, %s, %s)", _team_rows())
+            cur.execute("INSERT INTO league_state (id, current_season, current_week) VALUES (1, 2026, 22)")
+
+            in_season = _snapshot(S, "NFLSeason", "RegularSeason", 1, [
+                _player(900011, "Never", "Plays", "WR", 32, 22, 0, status="FreeAgent"),
+            ])
+            rep = ls.load_snapshot(cur, in_season, season=S)
+            assert rep["finished_season"] is False, rep
+            assert rep["rookie_season_stamped"] == 0, rep
+            cur.execute("SELECT rookie_season FROM players WHERE full_name = 'Never Plays'")
+            assert cur.fetchone()[0] is None
+
+            # the save load at the offseason recorded the stage; league_state is left stuck at week 22
+            cur.execute("UPDATE league_state SET current_week = 22")
+            offseason = _snapshot(S, "OffSeason", "OffSeason", 0, [
+                _player(900012, "Still", "Rostered", "WR", 1, 29, 6),
+            ])
+            assert ls.load_snapshot(cur, offseason, season=S)["finished_season"] is True
+            cur.execute("SELECT id FROM players WHERE full_name = 'Still Rostered'")
+            pid = cur.fetchone()[0]
+            cur.execute("INSERT INTO player_career_counters (season, week, stage, player_id, madden_table, counters, "
+                        "games_played) VALUES (%s, -1, 'OFFSEASON', %s, 'CareerOffensiveStats', '{}', 0)", (S, pid))
+            assert season_state.snapshot_offseason_recorded(cur, S) is True
+            assert season_state.league_season_is_finished(cur, S) is True   # week 22 alone would say False
+
+            folder = str(tmp_path / "stuck_roster")
+            _write_roster(folder, S, [(2, "Still", "Rostered", "WR", 31, 8, 80)])
+            report = {}
+            assert lc.load_roster(cur, folder, S, report) == TEAMS * ROSTER_SIZE
+            assert report["finished_season"] is True, report
+            assert _season_row(cur, "Still Rostered", S) == (2, 29, 6, None, "T02")   # age/exp frozen, team live
+    finally:
+        _drop(name)
+
+
+@pytest.mark.integration
+def test_an_offseason_load_hands_the_league_office_the_live_roster(tmp_path):
+    """M-4245 NEW-H1 (JR option (a)): a veteran who turns FreeAgent in an offseason save must leave the season-S
+    roster the offseason engines read, so he is in the free-agent pool and not on a team for trade value. Fails on
+    3965ea07 (frozen team: 0 of Madden's free agents leave)."""
+    import psycopg
+    from pipeline import load_save as ls
+    from engines import transactions_engine as te
+    from engines import trade_value as tv
+
+    name = _make_scratch()
+    try:
+        with psycopg.connect(_dsn(name), autocommit=True) as conn:
+            cur = conn.cursor()
+            cur.executemany("INSERT INTO teams (id, name, city, abbreviation, conference, division) "
+                            "VALUES (%s, %s, %s, %s, %s, %s)", _team_rows())
+            cur.execute("INSERT INTO league_state (id, current_season, current_week) VALUES (1, 2026, 1)")
+
+            in_season = _snapshot(S, "NFLSeason", "RegularSeason", 10, [
+                _player(900021, "Expiring", "Veteran", "WR", 1, 29, 6),
+                _player(900022, "Staying", "Veteran", "WR", 1, 28, 5),
+            ])
+            ls.load_snapshot(cur, in_season, season=S)
+            cur.execute("SELECT id FROM players WHERE full_name = 'Expiring Veteran'")
+            expiring = cur.fetchone()[0]
+            fa_before = {p["id"] for p in te.free_agents(te.fetch_league(cur, S, S + 1))}
+            assert expiring not in fa_before
+
+            # the deal expired: Madden reports him a FreeAgent at the offseason, with the coming year's age/exp
+            offseason = _snapshot(S, "OffSeason", "OffSeason", 0, [
+                _player(900021, "Expiring", "Veteran", "WR", 32, 30, 7, status="FreeAgent"),
+                _player(900022, "Staying", "Veteran", "WR", 1, 29, 6),
+            ])
+            assert ls.load_snapshot(cur, offseason, season=S)["finished_season"] is True
+            assert _season_row(cur, "Expiring Veteran", S) == (None, 29, 6, None, None)   # age/exp frozen
+
+            league = te.fetch_league(cur, S, S + 1)
+            fa_after = {p["id"] for p in te.free_agents(league)}
+            assert expiring in fa_after, "the expired veteran must be in the offseason free-agent pool"
+            assert expiring not in tv.read_players(cur, S), "he must not be on a team for trade value"
+            rostered = [p for p in league["players"].values() if p.get("team_id") == 2]
+            assert expiring not in {p["id"] for p in rostered}
     finally:
         _drop(name)

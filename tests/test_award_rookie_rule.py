@@ -81,7 +81,9 @@ def test_the_award_query_uses_the_shared_fragment():
     """The engine's rookie flag is the shared SQL, not a hand-kept `years_of_experience = 0` (M-4205 F1)."""
     assert rookie_rule.rookie_sql(cur="ps", nxt="ps_next", ply="p") in ac.LINE_SQL
     assert rookie_rule.rookie_join_sql(cur="ps", nxt="ps_next") in ac.LINE_SQL
-    assert "years_of_experience = 0" not in ac.LINE_SQL
+    # the neighbour formula and the parked-draftee guard are the fragment's, not a copy (M-4245 NEW-M1)
+    assert rookie_rule.LEGACY_ROOKIE_SQL.format(cur="ps", nxt="ps_next") in ac.LINE_SQL
+    assert "rp.rookie_season = ps.season" in ac.LINE_SQL
     # the stamp is read from the players row the query already joins, with the neighbour fallback beside it
     assert "p.rookie_season = ps.season" in ac.LINE_SQL
 

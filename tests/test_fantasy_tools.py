@@ -101,6 +101,9 @@ class RosterRookieRuleTests(unittest.TestCase):
             def fetchall(self):
                 return self.rows
 
+            def fetchone(self):
+                return self.rows[0] if self.rows else None
+
         cur = Cur()
         roster = ft._roster(cur, 2026)
         self.assertIn("nxt.years_of_experience", cur.sql)

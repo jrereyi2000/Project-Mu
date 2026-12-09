@@ -1170,7 +1170,7 @@ class LoadTinySnapshotTest(unittest.TestCase):
             {"pgid": 900032, "row": 900032, "first_name": "Moved", "last_name": "Veteran", "position": "QB",
              "archetype": "QB_FieldGeneral", "status": "Signed", "team_index": 0, "age": 28, "years_pro": 5,
              "jersey": 12, "height_in": 75, "weight_lbs": 220, "dev_trait": "Star", "overall": 82,
-             "draft_round": 2, "draft_pick": 11, "ratings": {}, "game_stats": [], "season_stats": [],
+             "draft_round": 1, "draft_pick": 5, "ratings": {}, "game_stats": [], "season_stats": [],
              "contract": None, "injury": {"status": "Uninjured", "injured_reserve": False}},
         ])
         r2 = ls.load_snapshot(self.cur, snap2, season=TEST_SEASON)

@@ -14,7 +14,11 @@ The flow is the auditor's verify_e2e / verify_final / verify_last run, packaged:
    fixture did) and the real `coaching_carousel.hiring_cycle(season)`, which files its hires' deals. With the career
    fixture on (the default), Reid and J. Harbaugh get their pre-season career records first, so a retread can win.
 4. **The writes.** `pipeline.league_office` at OFFSEASON_START, RESIGN, FREE_AGENCY wave 1 and one catch-up stage
-   (COMBINE), each on the league copy with the real save writer, after reading the copy fresh.
+   (COMBINE), each on the league copy with the real save writer, after reading the copy fresh. Before each write the
+   copy is re-ingested (`load_save`) with league_state moved to the stage's week, the way the live loop does
+   (advance -> ingest -> office write), so the loaders' finished-season freeze runs inside this check (M-4245
+   NEW-H1): nothing the save calls a free agent may still be on a team in the season's rows, and the offseason load
+   must not restamp a parked draftee.
 
 After every write: the write itself, the original's sha256, pc_save_reader's read-back, the staff-contract invariant
 (projected through annual(season) and annual(season + 1) in a rolled-back transaction), one live row per person,
@@ -287,10 +291,82 @@ class E2E:
         self.add("hire_rows", stage, not bad, f"{len(hires)} hires for {nxt}, {len(bad)} without exactly one live "
                  f"row signed {nxt}" + (f"; e.g. {bad[0]}" if bad else ""), problems=bad)
 
+    def reingest(self, snap, stage, n):
+        """Ingest the copy before the stage's office write, the way the live loop does (advance -> ingest -> write).
+
+        The check has to run the company the freeze runs in: `load_save` on a copy that is past its season is what
+        the offseason engines read back (M-4245 NEW-H1). Three rows prove it here: the load reports the season
+        finished and stamps nothing (M-4237), nothing the save calls a free agent is still on a team in the season's
+        rows, and — once, inside a savepoint that is rolled back — one rostered player the save now calls a free
+        agent leaves the season-S roster, which `3965ea07`'s frozen team did not do. e2e used to load the save once,
+        in season, and never re-ingest, so the freeze path never ran inside it (audit-c1, M-4245)."""
+        from pipeline import load_save as ls
+        from pipeline import league_office as lo
+        week = lo.STAGE_WEEKS.get(stage)
+        fa_pgids = [p["pgid"] for p in (snap.get("players") or [])
+                    if p.get("status") == "FreeAgent" and p.get("pgid") is not None]
+
+        def go(cur):
+            if week is not None:
+                cur.execute("UPDATE league_state SET current_week = GREATEST(current_week, %s) WHERE id = 1", (week,))
+            rep = ls.load_snapshot(cur, snap, season=self.season, capture_folder=f"e2e_reingest_{n}")
+            cur.execute("""SELECT count(*) FROM player_seasons ps JOIN players p ON p.id = ps.player_id
+                           WHERE ps.season = %s AND ps.team_id IS NOT NULL AND p.madden_pgid = ANY(%s)""",
+                        (self.season, fa_pgids))
+            return rep, cur.fetchone()[0]
+
+        rep, stuck = self.cursor_do(go, rollback=False)
+        self.add("reingest", stage, rep["finished_season"] and rep["rookie_season_stamped"] == 0,
+                 f"load_save on the copy: {rep['players']} players, finished season {rep['finished_season']}, "
+                 f"{rep['rookie_season_stamped']} stamped")
+        self.add("reingest_free_agents_off_roster", stage, stuck == 0,
+                 f"{stuck} of {len(fa_pgids)} players the save calls FreeAgent are still on a team in season "
+                 f"{self.season}", free_agents=len(fa_pgids), still_rostered=stuck)
+        if n == 1:
+            self.free_agent_probe(snap)
+
+    def free_agent_probe(self, snap):
+        """One rostered player, the save now calling him a free agent: his season-S row must lose its team.
+
+        Runs a full `load_save` on a copy of the snapshot with that one player flipped to FreeAgent, inside a
+        savepoint that is rolled back, so nothing of the probe reaches the league the stages write. On `3965ea07`
+        the frozen team keeps him on the roster and the row fails (M-4245 NEW-H1)."""
+        import copy as _copy
+        from pipeline import load_save as ls
+        probe = next((p for p in (snap.get("players") or [])
+                      if p.get("status") == "Signed" and p.get("pgid") is not None
+                      and p.get("team_index") != 32), None)
+        if probe is None:
+            self.add("free_agent_probe", "OFFSEASON_START", False, "no rostered player in the snapshot to probe")
+            return
+        pgid = probe["pgid"]
+        probed = None
+        with safety.connect_scratch(self.dsn) as conn:
+            cur = conn.cursor()
+            try:
+                cur.execute("SAVEPOINT e2e_free_agent")
+                snap2 = _copy.deepcopy(snap)
+                for p in snap2["players"]:
+                    if p.get("pgid") == pgid:
+                        p.update(status="FreeAgent", team_index=32)
+                ls.load_snapshot(cur, snap2, season=self.season, capture_folder="e2e_fa_probe")
+                cur.execute("""SELECT ps.team_id, ps.age, ps.years_of_experience
+                               FROM player_seasons ps JOIN players p ON p.id = ps.player_id
+                               WHERE p.madden_pgid = %s AND ps.season = %s""", (pgid, self.season))
+                probed = cur.fetchone()
+            finally:
+                conn.rollback()
+        self.add("free_agent_probe", "OFFSEASON_START", probed is not None and probed[0] is None,
+                 f"pgid {pgid} ({probe.get('first_name')} {probe.get('last_name')}) is FreeAgent in the save; "
+                 f"his season {self.season} row after the load: team {probed[0] if probed else 'missing'}, "
+                 f"age {probed[1] if probed else '?'}, exp {probed[2] if probed else '?'}"
+                 + (" — the frozen team kept him on the roster (3965ea07)" if probed and probed[0] is not None else ""))
+
     def write(self, stage, wave, n):
         from engines import coach_save_sync as cs
         label = stage if wave is None else f"{stage}:{wave}"
         snap_before = self.read(self.league, f"snap_before_{n}.json")
+        self.reingest(snap_before, stage, n)
         if n == 1:
             plan = self.cursor_do(lambda cur: cs.plan_staff_edits(cur, snap_before, self.season + 1))
             counts = checks.staff_action_counts(plan["staff"])
