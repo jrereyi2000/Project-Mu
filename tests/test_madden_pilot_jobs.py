@@ -891,26 +891,126 @@ def test_done_never_compares_a_week_nobody_read():
 
 
 def test_a_weekless_hub_on_a_preseason_save_uses_the_save_header(tmp_path, notices, monkeypatch):
-    """M-4342 L1 (LOW, safe direction): a sim_season started from a PRESEASON save stopped with
-    "refusing to sim an unknown week" whenever every hub look dropped the digit.
+    """M-4342 L1 (LOW): a sim_season started from a PRESEASON save stopped with "refusing to sim an
+    unknown week" whenever every hub look dropped the digit.
 
     A PRESEASON (or OFFSEASON) save is the case the hub cannot show: its own header names the
-    phase and its stage is the stop, so the run uses the disk header and sims on. The parent
-    stops before the loop."""
+    phase and its stage is the stop, so the run uses the disk header and sims on. The save's own
+    header stays the stop until it reaches the regular season (audit-c1 M-4391 F1), so the run
+    arrives at week 2 only after the save itself names week 1 and then week 2."""
     fake, _ = fake_madden(week=1)
     p = make_pilot(tmp_path, fake)
-    heads = [jobs.read_header(_weekless_frame()),
-             {"year": 2026, "phase": "WEEK", "week": 2}]
+    run = _PreseasonRun([("PRESEASON", 2), ("PRESEASON", 3), ("WEEK", 1), ("WEEK", 2)])
+    looks = [jobs.read_header(_weekless_frame())]      # the start's hub look carries no digit
     monkeypatch.setattr(jobs, "_week_now",
-                        lambda pilot, allow_unreadable=False: heads.pop(0) if heads
-                        else {"year": 2026, "phase": "WEEK", "week": 2})
-    monkeypatch.setattr(jobs, "_save_header",
-                        lambda path: {"year": 2026, "phase": "PRESEASON", "week": None,
-                                      "stage": 2, "stop": "PRESEASON_2"})
+                        lambda pilot, allow_unreadable=False: looks.pop(0) if looks
+                        else run.hub(pilot))
+    monkeypatch.setattr(jobs, "_save_header", run.header)
+    monkeypatch.setattr(jobs, "_sim_one_week", run.sim)
     out = jobs.sim_season(p, save="CAREER-TUNE-X", to="week 2", watcher=lambda: False,
                           folder=tmp_path / "none", preflight=False)
     assert out["status"] == "ok", out
-    assert out["weeks_simmed"] == 1 and out["end_week"] == 2, out
+    assert out["weeks_simmed"] == 3 and out["end_week"] == 2, out
+    assert out["start_week"] == 1 and out["end_phase"] == "WEEK", out
+
+
+# ------------------------------------- M-4391 F1: a preseason hub is not a regular-season week
+class _PreseasonRun:
+    """A save and hub that move one stop per advance.
+
+    `phases` is the run's stops in order: ``("PRESEASON", 3)``, ``("WEEK", 1)``, …
+    `header` is the save's own header (`_save_header`), `hub` what the hub draws — a preseason
+    stage is drawn exactly like a regular-season week (`2026: WEEK 3`), which is F1 — and `sim`
+    is one advance, standing in for `_sim_one_week`'s presses.
+    """
+
+    def __init__(self, phases):
+        self.phases = list(phases)
+        self.i = 0
+
+    def header(self, path):
+        phase, n = self.phases[self.i]
+        if phase == "PRESEASON":
+            return {"year": 2026, "phase": "PRESEASON", "week": None, "stage": n,
+                    "stop": f"PRESEASON_{n}"}
+        return {"year": 2026, "phase": phase, "week": n if phase == "WEEK" else None}
+
+    def hub(self, pilot, allow_unreadable=False):
+        return {"year": 2026, "phase": "WEEK", "week": self.phases[self.i][1]}
+
+    def sim(self, pilot, **kw):
+        self.i = min(self.i + 1, len(self.phases) - 1)
+
+
+def _sim_from_preseason(tmp_path, monkeypatch, phases, to):
+    fake, _ = fake_madden(week=1)
+    p = make_pilot(tmp_path, fake)
+    run = _PreseasonRun(phases)
+    monkeypatch.setattr(jobs, "_week_now", run.hub)
+    monkeypatch.setattr(jobs, "_save_header", run.header)
+    monkeypatch.setattr(jobs, "_sim_one_week", run.sim)
+    return jobs.sim_season(p, save="CAREER-TUNE-X", to=to, watcher=lambda: False,
+                           folder=tmp_path / "none", preflight=False)
+
+
+def _colon_preseason_frame():
+    """The tracked hub look `2027: WEEK 3 VS TEXANS`, drawn by a PRESEASON_3 save (F1's real frame)."""
+    path = Path("tests/fixtures/pilot_lv/hub_week_preseason_colon_0030.json")
+    doc = json.loads(path.read_text())
+    return Frame(path.with_suffix(".png"), doc["words"], doc["lines"], doc.get("size") or [1920, 1080])
+
+
+def test_a_preseason_hub_never_reads_as_the_regular_season_week_it_draws(tmp_path, notices, monkeypatch):
+    """M-4391 F1 (MED): `2027: WEEK 3` on a PRESEASON_3 save made `sim_season(to="week 2")` return
+    `ok` with `weeks_simmed: 0` on **real** colon preseason frames (the parent stopped Stuck).
+
+    The save decides the phase (`_advance_after_preflight`'s rule): the run sims its preseason
+    stages, arrives at the regular-season week 1, and only then counts weeks."""
+    frame = _colon_preseason_frame()
+    assert jobs.read_header(frame) == {"year": 2027, "phase": "WEEK", "week": 3}   # the stage drawn
+    out = _sim_from_preseason(tmp_path, monkeypatch,
+                              [("PRESEASON", 3), ("PRESEASON", 4), ("WEEK", 1), ("WEEK", 2)],
+                              to="week 2")
+    assert out["status"] == "ok", out
+    assert out["weeks_simmed"] == 3, out        # never `ok` with 0 weeks: the stages count
+    assert out["end_week"] == 2 and out["start_week"] == 1, out
+
+
+def test_the_season_end_from_a_preseason_save_is_exercised_and_proved(tmp_path, notices, monkeypatch):
+    """F1's season-end half: `to="regular-season-end"` from a PRESEASON save runs the whole season
+    instead of reporting `ok` with 0 weeks, and the end-of-season proof counts from week 1.
+
+    (The audit's fake raised `AttributeError` on this path, so the end state was never observed.)"""
+    phases = [("PRESEASON", 3), ("PRESEASON", 4)] + [("WEEK", w) for w in range(1, 19)]
+    phases += [("WILDCARD", None)]
+    out = _sim_from_preseason(tmp_path, monkeypatch, phases, to="regular-season-end")
+    assert out["status"] == "ok", out
+    assert out["weeks_simmed"] == 20 and out["end_phase"] == "WILDCARD", out   # 2 preseason + 18
+    assert out["start_week"] == 1, out
+
+
+def test_a_preseason_run_whose_save_stops_reading_hands_back(tmp_path, notices, monkeypatch):
+    """F1's safe direction: with the hub's stage-looking week unprovable, an unreadable save header
+    hands the run back instead of counting a preseason stage as a regular-season week."""
+    fake, _ = fake_madden(week=1)
+    p = make_pilot(tmp_path, fake)
+    reads = [{"year": 2026, "phase": "PRESEASON", "week": None, "stage": 3, "stop": "PRESEASON_3"}]
+    monkeypatch.setattr(jobs, "_week_now",
+                        lambda pilot, allow_unreadable=False: {"year": 2026, "phase": "WEEK", "week": 3})
+    monkeypatch.setattr(jobs, "_save_header", lambda path: reads[0] if reads else None)
+    monkeypatch.setattr(jobs, "_sim_one_week", lambda pilot, **kw: reads.clear())
+    out = jobs.sim_season(p, save="CAREER-TUNE-X", to="week 2", watcher=lambda: False,
+                          folder=tmp_path / "none", preflight=False)
+    assert out["status"] == "stopped", out
+    assert "preseason" in out["reason"], out
+
+
+def test_done_treats_a_preseason_or_offseason_head_as_before_the_regular_season():
+    """F1's `_done` half: PRESEASON/OFFSEASON are *before* a regular season, not past week 18."""
+    for phase in ("PRESEASON", "OFFSEASON", "CUTDOWN"):
+        assert jobs._done("regular-season-end", None, {"year": 2027, "phase": phase, "week": None}) is False
+    assert jobs._done("regular-season-end", None, {"year": 2027, "phase": "WILDCARD", "week": None}) is True
+    assert jobs._done("regular-season-end", None, {"year": 2027, "phase": "WEEK", "week": 18}) is False
 
 
 def test_an_unread_week_header_never_names_an_advance_receipt_stop():

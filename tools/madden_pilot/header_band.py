@@ -27,6 +27,11 @@ capture, no extra driver command:
 * **The glyphs are matched against Madden's condensed numerals** — the ten digit images
   ``pipeline.attribute_reader`` trained from the PS5 attribute captures
   (``pipeline/attribute_digits.json``), the same numeral font the hub header draws.
+* **The year is read the same way, from the cell left of ``WEEK``** (JR's 2026-12-10 decision,
+  audit-c1 M-4391 R1): a header OCR read without its year word (247 real frames) or with a year
+  digit misread (a drawn 2027 read as 2021) gets its year from the picture, and a cell that cannot
+  be read leaves the header unproven, so the caller stops rather than accepting another season's
+  save at the same week.
 * **An unsure read is no read.** One or two glyphs, each with a best/second-best template
   distance ratio under ``AMBIGUOUS``, and a value of 1-18, or ``None`` and the caller hands back.
   A wrong week would send a run at another week's game, which is worse than a hand-back.
@@ -88,59 +93,6 @@ def _texts(frame):
     out = [str(w.get("text") or "") for w in getattr(frame, "words", []) or []]
     out += [str(line) for line in getattr(frame, "lines", []) or []]
     return out
-
-
-def anchor(frame):
-    """(year word, WEEK word) when one OCR line IS the header, else (None, None).
-
-    The line has to be the header and nothing else: a ``<year>`` word (``2026`` / ``2026.``)
-    immediately followed by a bare ``WEEK`` word that is the line's last. ``2026. WEEK`` and
-    ``2026 WEEK`` anchor; ``2026. WEEK 3`` does not (OCR read the digit, and `_WEEK_RE` has
-    already taken it), and neither does a sentence that merely contains a year and ``Week`` —
-    the sim overlay's ``Simulating 2026 Regular Season Week 17``, which the audit's fix took for
-    the header and read the overlay's own digits from (M-1395 LV1). A frame holding the overlay
-    anchors nothing at all.
-
-    The colon form (``2027: WEEK``) anchors too since JR's 2026-12-10 decision (M-4373): the
-    preseason hub draws the same header, so the caller's save still decides the phase, and the
-    band reads the header's own digit cell instead of leaving every colon frame unproven. The
-    words anchor the band; they never decide what week it is — the digit cell's pixels do, and an
-    unsure read is still no read. A year and WEEK glued into one word (``2028:WEEKU``,
-    ``2027:WEEK``) also anchors as the header; its digit cell lies **inside** the token, so the
-    band cannot crop it and the read stays unproven (``week: None``) — a person looks rather than
-    a wrong week being invented.
-
-    **A mangled digit still anchors** (M-1790, 2026-11-16): the live week-4 hub read its digit as
-    ``a`` — ``2026: WEEK a`` — and OCR printed that one glyph in the digit's own cell, so the line
-    is the header and the cell has a numeral in it. The words then carry the year, ``WEEK`` and one
-    single-character token that is not a digit, which anchors (either separator) and the glyph is
-    read from the pixels like a dropped one. A word of two or more characters there is a sentence,
-    not a digit cell, and never anchors."""
-    if overlay(frame):
-        return None, None
-    groups = {}
-    for word in getattr(frame, "words", []) or []:
-        if word.get("box"):
-            groups.setdefault(word.get("line"), []).append(word)
-    for line in groups.values():
-        words = sorted(line, key=lambda w: (float(w["box"][0]), float(w["box"][1])))
-        for index, word in enumerate(words):
-            if not _YEAR.fullmatch(str(word.get("text") or "").strip()):
-                continue
-            if index + 1 >= len(words):
-                continue                      # a year with nothing after it is not the header
-            if not _WEEK.fullmatch(str(words[index + 1].get("text") or "").strip().upper()):
-                continue                      # ... the word right after it has to be WEEK
-            rest = words[index + 2:]
-            if not rest:
-                if str(word.get("text") or "").strip().endswith(":"):
-                    continue                  # the preseason guard: colon + no digit word
-                return word, words[index + 1]     # the digit was dropped: the band's own job
-            mangled = str(rest[0].get("text") or "").strip()
-            if len(rest) != 1 or len(mangled) != 1 or mangled.isdigit():
-                continue                  # a sentence after WEEK, or OCR did read the digit
-            return word, words[index + 1]     # one mangled glyph in the digit cell (M-1790)
-    return None, None
 
 
 def _runs(mask, min_h, max_w):
@@ -430,6 +382,88 @@ def _crop_and_match_year(png, year_word, scale=3):
     return int(digits)
 
 
+def year_from_band(png, week_box, scale=3):
+    """The hub header's 4-digit year read from the pixels **left of the `WEEK` word**, or None.
+
+    The year is drawn in the same condensed numerals as the week (``2027: WEEK 3``), and OCR can
+    drop it entirely — the 247 yearless header frames of M-4342 Y1 — or read one of its digits
+    wrong (``2021`` for a drawn ``2027``, p5loop3). The cell is found from the header line's own
+    geometry, never from an OCR digit: the crop ends just left of the ``WEEK`` word, runs about
+    4.4 character heights back, is cut to the ink row the ``WEEK`` word sits in, and its glyph runs
+    are taken from the right **as one contiguous cell** — the digits and their colon/period are
+    separated by a couple of pixels, while the card or tab label further left is a wider gap away.
+
+    Four glyph runs are matched against Madden's numerals at `scale`; a fifth run is dropped only
+    when it is a period/colon (well under half the width of the digits). An unsure glyph or a run
+    count other than four is **no read** (audit-c1 M-4391 R1: the year has to be proved from the
+    pixels, or the caller stops — a wrong year would accept another season's save).
+
+    Checked on the audit's 4,105-frame header corpus: on every frame that also carries a year word
+    it reads exactly what `_crop_and_match_year` reads from that word (0 disagreements, 0 no-reads),
+    and it reads the year on all five yearless Y1 fixtures (2026, 2026, 2028, 2027, 2026).
+    """
+    if not png:
+        return None
+    found = templates()
+    if found is None:
+        return None
+    try:
+        import numpy as np
+        from PIL import Image
+        image = Image.open(png).convert("L")
+    except Exception:
+        return None
+    height = int(week_box[3])
+    if height < 8:
+        return None
+    pixels = np.asarray(image).astype(int)
+    x1 = int(week_box[0]) - max(1, round(height * 0.12))
+    x0 = max(0, x1 - round(height * 4.4))
+    if x1 - x0 < height * 2:
+        return None
+    top = int(week_box[1])
+    band = _ink_row_band(pixels, x0, x1, top, int(top + height), int(top + height / 2))
+    if band is None:
+        return None
+    try:
+        crop = image.crop((x0, band[0], x1, band[-1] + 1))
+        if scale > 1:
+            crop = crop.resize((crop.width * scale, crop.height * scale), Image.BICUBIC)
+        glyphs = np.asarray(crop).astype(int)
+    except Exception:
+        return None
+    if glyphs.size == 0:
+        return None
+    scaled_h = (band[-1] - band[0] + 1) * scale
+    runs = _runs(glyphs > INK, max(6, round(scaled_h * 0.5)), round(scaled_h * 1.4))
+    if not runs:
+        return None
+    # The year cell is the contiguous run of glyphs next to `WEEK`; anything further left is the
+    # card/tab label, separated by a wider gap than the digits' own.
+    gap = max(2, round(height * 0.35)) * scale
+    cell = [runs[-1]]
+    for offset, glyph in reversed(runs[:-1]):
+        if cell[0][0] - (offset + glyph.shape[1]) > gap:
+            break
+        cell.insert(0, (offset, glyph))
+    if len(cell) == 5:
+        widths = [glyph.shape[1] for _, glyph in cell]
+        if widths[-1] * 2 < max(widths[:-1]):
+            cell = cell[:-1]                  # the period/colon after the year
+    if len(cell) != 4:
+        return None
+    digits, ratios = "", []
+    for _, glyph in cell:
+        digit, ratio = _match(glyph, found)
+        digits += digit
+        ratios.append(ratio)
+    if not digits.isdigit() or not 2000 <= int(digits) <= 2099:
+        return None
+    if any(ratio > AMBIGUOUS for ratio in ratios):
+        return None
+    return int(digits)
+
+
 def reread_week_digits(frame):
     """Re-read the hub header's week digits from the PNG as a second signal.
 
@@ -531,7 +565,13 @@ def read_band_header(frame):
     nothing else (the year word, then ``WEEK``) and no digit word — or one mangled glyph where the
     digit is drawn (M-1790), or the measured two-character truncation ``1]`` whose box is one digit
     cell wide (M-4299). Whatever is uncertain gives None, so the caller's hand-back and every other
-    header path stay as they were."""
+    header path stay as they were.
+
+    **The year is read from the pixels too** (JR's decision, 2026-12-10, audit-c1 M-4391 R1): the
+    hub's year glyphs are on screen next to the week's, and OCR misreads them — ``2021`` for a
+    drawn ``2027`` on 14 of the corpus's colon frames, ``2028:`` for a drawn 2026 on 62 more — so
+    the drawn year wins and the OCR token is only the fallback when the cell cannot be read. The
+    header's own year cell is the word the anchor found, read by `_crop_and_match_year`."""
     year, week, digit = _anchor_words(frame)
     if year is None:
         return None
@@ -544,5 +584,7 @@ def read_band_header(frame):
                                    digit_box=digit["box"] if digit is not None else None)
     if week_number is None:
         return None
-    return {"year": int(_YEAR.match(str(year["text"]).strip()).group(0).rstrip(".:,")),
-            "phase": "WEEK", "week": week_number}
+    drawn = _crop_and_match_year(getattr(frame, "png", None), year, scale=3)
+    if drawn is None:
+        drawn = int(_YEAR.match(str(year["text"]).strip()).group(0).rstrip(".:,"))
+    return {"year": drawn, "phase": "WEEK", "week": week_number}

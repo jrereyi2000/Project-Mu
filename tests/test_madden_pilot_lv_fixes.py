@@ -872,25 +872,26 @@ def test_a_week_like_line_with_no_digit_is_a_week_header_and_a_sentence_is_not()
 
 
 # ------------------------------------- M-4342 Y1: a header with no year word is a WEEK header
-@pytest.mark.parametrize("name,drawn", [
-    ("hub_week_yearless_0043_week3", 3),
-    ("hub_week_yearless_0004_week4", 4),
-    ("hub_week_yearless_001419_week1", 1),
-    ("hub_week_yearless_232102_week17", 17),
-    ("hub_week_yearless_0125_week7", 7),
+@pytest.mark.parametrize("name,drawn,year", [
+    ("hub_week_yearless_0043_week3", 3, 2026),
+    ("hub_week_yearless_0004_week4", 4, 2026),
+    ("hub_week_yearless_001419_week1", 1, 2028),
+    ("hub_week_yearless_232102_week17", 17, 2027),
+    ("hub_week_yearless_0125_week7", 7, 2026),
 ])
-def test_a_header_ocr_read_without_its_year_word_is_a_week_header_never_none(name, drawn):
+def test_a_header_ocr_read_without_its_year_word_is_a_week_header_never_none(name, drawn, year):
     """M-4342 Y1 (HIGH, predates 2a9f427e): the header line OCR'd **without its year word**.
 
     Shapes measured on 247 real regular-season frames — `WEEK a` (64), `WEEK3`/`WEEK9` (46),
     `WEEK 99` (26), `WEEKS`, `WEEK99`, `WEEKII`, `WEEK 9`, `WEEK l]`, `WEEK I`, `WEEKI` — returned
     None from `read_header`, which `_verify_loaded` read as "no header on screen" and accepted at
     **any** week (36 of 36 wrong saves). The fixtures are five of the audit's own frames, cropped
-    to their header rows: each is a WEEK header whose year is unproven, and its week is the drawn
-    one or None — never the OCR token's digit."""
+    to their header rows: each is a WEEK header whose week is the drawn one or None — never the
+    OCR token's digit — and whose year is read from the band's own pixels (JR's 2026-12-10
+    decision, audit-c1 M-4391 R1), so the same week of another season can no longer load."""
     head = jobs.read_header(fixture_frame(name))
     assert head is not None, name
-    assert head["phase"] == "WEEK" and head["year"] is None, (name, head)
+    assert head["phase"] == "WEEK" and head["year"] == year, (name, head)
     assert head["week"] in (drawn, None), (name, head)
 
 
@@ -905,6 +906,30 @@ def test_the_yearless_header_reads_its_digit_cell_and_never_the_ocr_digit():
     assert jobs.read_header(fixture_frame("hub_week_yearless_232102_week17"))["week"] == 17
     assert jobs.read_header(fixture_frame("hub_week_yearless_0125_week7"))["week"] == 7
     assert jobs.read_header(fixture_frame("hub_week_yearless_0043_week3"))["week"] is None
+
+
+def test_a_yearless_week_header_proves_its_own_season_and_stops_on_another():
+    """M-4391 R1 (LOW, JR's decision: read the year from the band's pixels).
+
+    `032218/0004` draws 2026 WEEK 4, and on the parent its read carried no year, so a **2028** WEEK 4
+    save was accepted on both tile states — the 2026-11-10 incident shape, narrowed to "same week,
+    another season". The header now proves its own year from the pixels: the right 2026 save is
+    accepted and the 2028 one stops, proved and unproved."""
+    from types import SimpleNamespace as NS
+
+    frame = fixture_frame("hub_week_yearless_0004_week4")
+    head = jobs.read_header(frame)
+    assert head == {"year": 2026, "phase": "WEEK", "week": 4}, head
+    for proved in ("TUNE-X", ""):
+        stopped = []
+        pilot = NS(dry_run=False, frame=frame, tile_verified_this_run=proved,
+                   stop=lambda msg, *a, **kw: stopped.append((msg, kw.get("safety"))))
+        jobs._verify_loaded(pilot, "CAREER-TUNE-X", Path("/nonexistent"), head=head,
+                            disk={"year": 2026, "phase": "WEEK", "week": 4})
+        assert stopped == [], (proved, stopped)
+        jobs._verify_loaded(pilot, "CAREER-TUNE-X", Path("/nonexistent"), head=head,
+                            disk={"year": 2028, "phase": "WEEK", "week": 4})
+        assert stopped and stopped[-1][1] is True, (proved, stopped)
 
 
 @pytest.mark.parametrize("name,drawn", [
@@ -952,7 +977,7 @@ def test_a_draft_card_hub_header_is_unproven_never_none():
     from types import SimpleNamespace as NS
 
     frame = fixture_frame("hub_week_draft_card_0002")
-    assert jobs.read_header(frame) == {"year": None, "phase": "WEEK", "week": None}
+    assert jobs.read_header(frame) == {"year": 2026, "phase": "WEEK", "week": None}
     stopped = []
     pilot = NS(dry_run=False, frame=frame, tile_verified_this_run="TUNE-X",
                stop=lambda msg, *a, **kw: stopped.append(msg))

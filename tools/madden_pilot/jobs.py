@@ -139,7 +139,8 @@ TITLE_QUIT_TIMEOUT = 120                  # seconds to press the title's own con
 # looks before it presses the title's prompt or walks its route.
 BOOT_HOLD_LOOKS = 3
 BOOT_HOLD_POLL = 2.0
-MAX_SIM_WEEKS = 30                 # safety cap on NEXT WEEK presses in one run
+MAX_SIM_WEEKS = 40                 # safety cap on NEXT WEEK presses in one run (an offseason or
+                                   # preseason start reaches the regular season first, M-4391 F1)
 ADVANCE_STOP_TIMEOUT = 90          # seconds an `advance` waits for a catalogued landing screen
 SIM_TIMEOUT = 240                  # seconds for one NEXT WEEK (spike: under 20 s)
 LOAD_TIMEOUT = 120                 # seconds for a franchise to load (spike: about 25 s)
@@ -613,7 +614,12 @@ def _yearless_week_header(frame):
     digit cell is inside the token, so its pixels are never read — the week stays None and the
     caller stops rather than inventing one. When a separate token sits in the digit cell
     (`WEEK a`, `WEEK 99`, `WEEK l]`), that token's box bounds the band's crop and the digits come
-    from the frame's own pixels — never from the OCR token."""
+    from the frame's own pixels — never from the OCR token.
+
+    **The year is read from the band too** (JR's decision, 2026-12-10, audit-c1 M-4391 R1): the
+    4-digit cell left of this word is on screen even when OCR dropped the year word, and
+    `read_header` reads it with `header_band.year_from_band`. A cell it cannot prove leaves the
+    header unproven, so a save at the same week of another season stops rather than loading."""
     if frame is None:
         return None
     width, height = header_band._frame_dimensions(frame)
@@ -740,16 +746,19 @@ def read_header(frame):
         # A header line OCR read without its year word at all (`WEEK3`, `WEEK a`, `WEEK l]`,
         # `WEEKS`, …): 247 real regular-season frames that `read_header` returned None for, and
         # `_verify_loaded` accepted a wrong save at any week (36 of 36) because None means "no
-        # header" (M-4342 Y1). It is a WEEK header: the year is unknown, and the week comes from
-        # the band's own pixels where a separate digit token bounds the cell (never the OCR
-        # digit), else it stays unread so the caller stops.
+        # header" (M-4342 Y1). It is a WEEK header: the week comes from the band's own pixels where
+        # a separate digit token bounds the cell (never the OCR digit), and so does the year (JR's
+        # decision, 2026-12-10, audit-c1 M-4391 R1) — the 4-digit cell left of `WEEK`. A year the
+        # band cannot prove leaves the header unproven, so a wrong season at the same week stops
+        # instead of being accepted (`032218/0004` drew 2026 WEEK 4 and accepted a 2028 WEEK 4 save).
         week_word, digit_word, glued = yearless
+        year = header_band.year_from_band(getattr(frame, "png", None), week_word["box"])
         week = None
-        if not glued:
+        if not glued and year is not None:
             week = header_band.digits_from_band(
                 getattr(frame, "png", None), week_word["box"], week_word["box"],
                 digit_box=digit_word["box"] if digit_word is not None else None)
-        return {"year": None, "phase": "WEEK", "week": week}
+        return {"year": year, "phase": "WEEK", "week": week}
     # The postseason/offseason header may carry no year ("WILDCARD WEEK", "STAFF WEEK"). Match
     # whole tokens at the start of a short line, so a "RE-SIGNING?" card is not read as RE-SIGN.
     # A frame that also carries a year-less `WEEK n` line is a regular-season hub, and a bare round
@@ -5925,7 +5934,11 @@ def _done(kind, n, head):
         return (head.get("phase") == "WEEK" and isinstance(head.get("week"), int)
                 and head["week"] >= n)
     if kind == "regular-season-end":
-        return head.get("phase") != "WEEK"
+        # A PRESEASON or OFFSEASON phase is *before* a regular season, not past the one the run
+        # means (audit-c1 M-4391 F1): a run started there sims into the season instead of reporting
+        # a complete season with 0 weeks simmed. A postseason round, the Pro Bowl or the Super Bowl
+        # is past week 18, so those still end the run.
+        return head.get("phase") not in ("WEEK", "PRESEASON", "OFFSEASON", "CUTDOWN")
     # playoffs-end: past the post-season phases (todo: those headers aren't catalogued yet)
     return head.get("phase") != "WEEK" and any(w in (head.get("phase") or "") for w in OFFSEASON_WORDS)
 
@@ -6870,6 +6883,11 @@ def sim_season(pilot, save=None, to="regular-season-end", watcher=None, folder=N
     A `CAREER-TUNE-*` clone whose sha256 changed since its last recorded run is refused with both
     hashes named before anything is launched or pressed (`--allow-changed-save` overrides, and
     the receipt says so; MADDEN_PILOT.md §5.9).
+
+    **A PRESEASON or OFFSEASON save decides the start, not the hub** (audit-c1 M-4391 F1): Madden
+    draws the preseason hub exactly like a regular-season week (`2028: WEEK 3`), so the save's own
+    header is the start and the stop after every advance until the save reaches the regular season.
+    Before this rule a run from a `PRESEASON_3` save reported `ok` with `weeks_simmed: 0`.
     """
     why = save_name_refusal(save, managed=managed, verb="simmed")
     if why:
@@ -6948,6 +6966,13 @@ def sim_season(pilot, save=None, to="regular-season-end", watcher=None, folder=N
         disk = _save_header(save_path)
     if head is None:
         head = disk
+    if isinstance(disk, dict) and disk.get("phase") in ("PRESEASON", "OFFSEASON"):
+        # A preseason or offseason save's own header is the stop, never the hub's (audit-c1 M-4391
+        # F1): Madden draws the preseason hub exactly like a regular-season one (`2027: WEEK 3`),
+        # and the colon band-read now gives that line an int week, so taking the hub made a run
+        # started from a PRESEASON_3 save "arrive" at once (`status: ok`, `weeks_simmed: 0`). The
+        # save decides the phase here exactly as `_advance_after_preflight` does at :7183.
+        head = disk
     if _week_header_unread(head) and isinstance(disk, dict) and isinstance(disk.get("week"), int):
         # A WEEK header with no digit proves nothing on its own; the save's own header does
         # (audit-c1 M-4342 N1). The hub's year is kept for the read, the save supplies the week.
@@ -6981,6 +7006,12 @@ def sim_season(pilot, save=None, to="regular-season-end", watcher=None, folder=N
     save_week = disk.get("week") if isinstance(disk, dict) and isinstance(disk.get("week"), int) else None
     hub_week = head.get("week") if isinstance(head.get("week"), int) else None
     start_week = save_week if save_week is not None else hub_week
+    preseason_start = isinstance(disk, dict) and disk.get("phase") in ("PRESEASON", "OFFSEASON")
+    if preseason_start:
+        # A run started in a preseason or offseason stage reaches the regular season at week 1, so
+        # the end-of-season proof counts from week 1 (audit-c1 M-4391 F1): the save's own stage
+        # index is not a regular-season week, and `save_week`/`hub_week` are both None here.
+        start_week = 1
     progress.update(start_week=start_week, start_phase=head["phase"], end_week=head.get("week"))
     start_phase = head["phase"]
     last_week_read = head.get("week") if head.get("phase") == "WEEK" and \
@@ -6993,6 +7024,22 @@ def sim_season(pilot, save=None, to="regular-season-end", watcher=None, folder=N
         _sim_one_week(pilot, fingerprint=lambda: _save_stamp(_latest_save(save_path, auto_path)))
         weeks += 1
         new = _week_now(pilot, allow_unreadable=True)
+        if preseason_start:
+            # The hub draws a preseason stage exactly like a regular-season week (`2028: WEEK 3`),
+            # so its int week is a stage, never the week to compare (audit-c1 M-4391 F1). Until the
+            # save itself reaches the regular season the save's own header is the stop, as
+            # `_advance_after_preflight` reads it after every advance; then the hub is read again.
+            save_head = _save_header(_latest_save(save_path, auto_path))
+            if not isinstance(save_head, dict):
+                # The hub's int week is a stage here, so an unreadable save leaves the run with no
+                # proof of where it is: hand back rather than count a preseason stage as a week.
+                pilot.stop("the save's own header can't be read while the run is in the preseason: "
+                           "the hub's week is a preseason stage, so the season can't be proved", Stuck)
+            if save_head.get("phase") in ("PRESEASON", "OFFSEASON"):
+                new = save_head
+            elif save_head.get("phase") == "WEEK":
+                preseason_start = False
+                new = _proven_head(new) or save_head
         if new is not None and new.get("phase") == "WEEK" and isinstance(new.get("week"), int):
             last_week_read = new["week"]
         if (new is None or _week_header_unread(new)) and isinstance(head.get("week"), int) \
@@ -7018,7 +7065,8 @@ def sim_season(pilot, save=None, to="regular-season-end", watcher=None, folder=N
             pilot.stop(f"the header didn't move the week off {head}", Stuck)
         head = new
         progress.update(weeks_simmed=weeks, end_week=head.get("week"), end_phase=head["phase"])
-    if kind == "regular-season-end" and head.get("phase") != "WEEK" and start_phase == "WEEK":
+    if kind == "regular-season-end" and head.get("phase") != "WEEK" \
+            and start_phase in ("WEEK", "PRESEASON", "OFFSEASON"):
         # `regular-season-end` is proved, not assumed (audit-cp M-3147 LOW-1): a hub card read as a
         # postseason phase ended a v1 baseline at week 16 (its save held 240 of 272 games played,
         # though only 13 weeks had been simmed) while the run still reported `ok`. Two proofs hold
@@ -7032,7 +7080,8 @@ def sim_season(pilot, save=None, to="regular-season-end", watcher=None, folder=N
         #   weeks and the mtime fallback then walked the header into POSTSEASON. Every complete run
         #   on disk satisfies S + weeks >= 19 (the 2026-11-30 replay's pairs are 1+18, 2+17, 3+16,
         #   4+15, 6+13, 12+7 and 14+5), and the known partials fail it (4+10, and 4+13 for each v1
-        #   baseline).
+        #   baseline). A run started in a preseason or offseason stage counts from week 1, the first
+        #   regular-season week it can reach (audit-c1 M-4391 F1).
         #
         # A phase word that arrives before either proof hands back naming all of it, instead of
         # reporting a season that was never simmed.
