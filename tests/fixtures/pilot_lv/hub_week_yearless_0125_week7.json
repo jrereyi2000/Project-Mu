@@ -1,0 +1,346 @@
+{
+ "step": 125,
+ "screen": "HUB_WEEKLY",
+ "png": "hub_week_yearless_0125_week7.png",
+ "lines": [
+  "GAMEDAY",
+  "MANAGE ROSTER",
+  "COACH CENTRAL",
+  "LEAGUE",
+  "OPTIONS",
+  "7 [Cl D. CAULES",
+  "WEEK 1",
+  "VS (5-1-0)",
+  "PRACTICE",
+  "AVAILABLE",
+  "Training Complete",
+  "SELECT UCK",
+  "UPGRADES",
+  "AVAILABLE FOR",
+  "PANTHERS PLAYERS",
+  "View players with upgrades",
+  "available"
+ ],
+ "words": [
+  {
+   "text": "GAMEDAY",
+   "box": [
+    199,
+    23,
+    70,
+    19
+   ],
+   "line": 0
+  },
+  {
+   "text": "MANAGE",
+   "box": [
+    429,
+    23,
+    61,
+    19
+   ],
+   "line": 1
+  },
+  {
+   "text": "ROSTER",
+   "box": [
+    494,
+    23,
+    55,
+    19
+   ],
+   "line": 1
+  },
+  {
+   "text": "COACH",
+   "box": [
+    590,
+    23,
+    48,
+    19
+   ],
+   "line": 2
+  },
+  {
+   "text": "CENTRAL",
+   "box": [
+    643,
+    23,
+    64,
+    19
+   ],
+   "line": 2
+  },
+  {
+   "text": "LEAGUE",
+   "box": [
+    744,
+    23,
+    54,
+    19
+   ],
+   "line": 3
+  },
+  {
+   "text": "OPTIONS",
+   "box": [
+    833,
+    23,
+    63,
+    19
+   ],
+   "line": 4
+  },
+  {
+   "text": "7",
+   "box": [
+    1534,
+    26,
+    15,
+    15
+   ],
+   "line": 5
+  },
+  {
+   "text": "[Cl",
+   "box": [
+    1566,
+    23,
+    16,
+    19
+   ],
+   "line": 5
+  },
+  {
+   "text": "D.",
+   "box": [
+    1591,
+    26,
+    12,
+    15
+   ],
+   "line": 5
+  },
+  {
+   "text": "CAULES",
+   "box": [
+    1607,
+    26,
+    57,
+    15
+   ],
+   "line": 5
+  },
+  {
+   "text": "WEEK",
+   "box": [
+    325,
+    136,
+    34,
+    14
+   ],
+   "line": 6
+  },
+  {
+   "text": "1",
+   "box": [
+    362,
+    136,
+    6,
+    14
+   ],
+   "line": 6
+  },
+  {
+   "text": "VS",
+   "box": [
+    286,
+    155,
+    24,
+    22
+   ],
+   "line": 7
+  },
+  {
+   "text": "(5-1-0)",
+   "box": [
+    443,
+    152,
+    72,
+    28
+   ],
+   "line": 7
+  },
+  {
+   "text": "PRACTICE",
+   "box": [
+    180,
+    687,
+    148,
+    38
+   ],
+   "line": 8
+  },
+  {
+   "text": "AVAILABLE",
+   "box": [
+    178,
+    732,
+    163,
+    36
+   ],
+   "line": 9
+  },
+  {
+   "text": "Training",
+   "box": [
+    179,
+    787,
+    67,
+    18
+   ],
+   "line": 10
+  },
+  {
+   "text": "Complete",
+   "box": [
+    252,
+    787,
+    81,
+    18
+   ],
+   "line": 10
+  },
+  {
+   "text": "SELECT",
+   "box": [
+    163,
+    963,
+    41,
+    15
+   ],
+   "line": 11
+  },
+  {
+   "text": "UCK",
+   "box": [
+    432,
+    963,
+    30,
+    15
+   ],
+   "line": 11
+  },
+  {
+   "text": "UPGRADES",
+   "box": [
+    547,
+    629,
+    155,
+    36
+   ],
+   "line": 12
+  },
+  {
+   "text": "AVAILABLE",
+   "box": [
+    546,
+    672,
+    155,
+    34
+   ],
+   "line": 13
+  },
+  {
+   "text": "FOR",
+   "box": [
+    709,
+    671,
+    54,
+    36
+   ],
+   "line": 13
+  },
+  {
+   "text": "PANTHERS",
+   "box": [
+    548,
+    713,
+    151,
+    36
+   ],
+   "line": 14
+  },
+  {
+   "text": "PLAYERS",
+   "box": [
+    706,
+    713,
+    127,
+    36
+   ],
+   "line": 14
+  },
+  {
+   "text": "View",
+   "box": [
+    546,
+    768,
+    42,
+    14
+   ],
+   "line": 15
+  },
+  {
+   "text": "players",
+   "box": [
+    593,
+    768,
+    60,
+    18
+   ],
+   "line": 15
+  },
+  {
+   "text": "with",
+   "box": [
+    657,
+    768,
+    35,
+    14
+   ],
+   "line": 15
+  },
+  {
+   "text": "upgrades",
+   "box": [
+    699,
+    768,
+    79,
+    18
+   ],
+   "line": 15
+  },
+  {
+   "text": "available",
+   "box": [
+    547,
+    787,
+    71,
+    14
+   ],
+   "line": 16
+  }
+ ],
+ "hash": "7c3030d0c0e0f8f8",
+ "loaded_franchise": "TUNE-RETSPIKE2",
+ "t": 1796648348.957,
+ "timing_ms": {
+  "capture": 88.3,
+  "ocr": 120.3,
+  "save": 164.3,
+  "classify": 0.6
+ },
+ "transport": "daemon"
+}

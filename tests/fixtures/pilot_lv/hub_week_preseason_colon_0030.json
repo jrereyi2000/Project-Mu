@@ -1,0 +1,936 @@
+{
+ "step": 30,
+ "screen": "HUB_WEEKLY",
+ "png": "hub_week_preseason_colon_0030.png",
+ "lines": [
+  "GAMEDAY",
+  "MANAGE ROSTER",
+  "2027: WEEK",
+  "@STEELERS (2-0-0)",
+  "COACH CENTRAL",
+  "LEAGUE",
+  "OPTIONS",
+  "234",
+  "UPGRADES",
+  "AVAILABLE FOR",
+  "LVL",
+  "[C] D. CANALES",
+  "11",
+  "PRESEASON wOu",
+  "FOR FREELING?",
+  "Freeling - LT (76) wants addition",
+  "preseason work to sharpen his",
+  "game before Week 1.",
+  "Delegate",
+  "Cole Harrington I GM",
+  "\"We'll get him the extra reps he",
+  "needs. \"",
+  "GET FOR",
+  "WEEKI",
+  "Use the preseason to review free",
+  "agents, explore trades, and make",
+  "final roster moves before Week 1.",
+  "BACK",
+  "PRACTICE",
+  "AVAILABLE",
+  "Training Complete",
+  "PANTHERS PLAYERS",
+  "View players with upgrades",
+  "available",
+  "SELECT",
+  "HOLD DELEGATE",
+  "CREATESAVEPOINT"
+ ],
+ "words": [
+  {
+   "text": "GAMEDAY",
+   "box": [
+    134,
+    25,
+    76,
+    21
+   ],
+   "line": 0
+  },
+  {
+   "text": "MANAGE",
+   "box": [
+    383,
+    25,
+    67,
+    21
+   ],
+   "line": 1
+  },
+  {
+   "text": "ROSTER",
+   "box": [
+    454,
+    25,
+    60,
+    21
+   ],
+   "line": 1
+  },
+  {
+   "text": "2027:",
+   "box": [
+    229,
+    147,
+    37,
+    16
+   ],
+   "line": 2
+  },
+  {
+   "text": "WEEK",
+   "box": [
+    270,
+    147,
+    36,
+    16
+   ],
+   "line": 2
+  },
+  {
+   "text": "@STEELERS",
+   "box": [
+    229,
+    168,
+    118,
+    24
+   ],
+   "line": 3
+  },
+  {
+   "text": "(2-0-0)",
+   "box": [
+    354,
+    165,
+    85,
+    30
+   ],
+   "line": 3
+  },
+  {
+   "text": "COACH CENTRAL",
+   "box": [
+    558,
+    25,
+    127,
+    21
+   ],
+   "line": 4
+  },
+  {
+   "text": "LEAGUE",
+   "box": [
+    725,
+    25,
+    58,
+    21
+   ],
+   "line": 5
+  },
+  {
+   "text": "OPTIONS",
+   "box": [
+    821,
+    25,
+    68,
+    21
+   ],
+   "line": 6
+  },
+  {
+   "text": "234",
+   "box": [
+    1324,
+    25,
+    29,
+    21
+   ],
+   "line": 7
+  },
+  {
+   "text": "UPGRADES",
+   "box": [
+    1307,
+    681,
+    168,
+    39
+   ],
+   "line": 8
+  },
+  {
+   "text": "AVAILABLE",
+   "box": [
+    1306,
+    728,
+    168,
+    37
+   ],
+   "line": 9
+  },
+  {
+   "text": "FOR",
+   "box": [
+    1482,
+    727,
+    60,
+    39
+   ],
+   "line": 9
+  },
+  {
+   "text": "LVL",
+   "box": [
+    1542,
+    28,
+    24,
+    7
+   ],
+   "line": 10
+  },
+  {
+   "text": "[C]",
+   "box": [
+    1615,
+    25,
+    18,
+    20
+   ],
+   "line": 11
+  },
+  {
+   "text": "D.",
+   "box": [
+    1643,
+    28,
+    13,
+    16
+   ],
+   "line": 11
+  },
+  {
+   "text": "CANALES",
+   "box": [
+    1660,
+    28,
+    62,
+    16
+   ],
+   "line": 11
+  },
+  {
+   "text": "11",
+   "box": [
+    1574,
+    28,
+    21,
+    16
+   ],
+   "line": 12
+  },
+  {
+   "text": "PRESEASON",
+   "box": [
+    114,
+    508,
+    193,
+    41
+   ],
+   "line": 13
+  },
+  {
+   "text": "wOu",
+   "box": [
+    315,
+    508,
+    106,
+    41
+   ],
+   "line": 13
+  },
+  {
+   "text": "FOR",
+   "box": [
+    114,
+    557,
+    62,
+    40
+   ],
+   "line": 14
+  },
+  {
+   "text": "FREELING?",
+   "box": [
+    185,
+    556,
+    173,
+    41
+   ],
+   "line": 14
+  },
+  {
+   "text": "Freeling",
+   "box": [
+    113,
+    625,
+    70,
+    19
+   ],
+   "line": 15
+  },
+  {
+   "text": "-",
+   "box": [
+    190,
+    634,
+    5,
+    2
+   ],
+   "line": 15
+  },
+  {
+   "text": "LT",
+   "box": [
+    202,
+    625,
+    22,
+    15
+   ],
+   "line": 15
+  },
+  {
+   "text": "(76)",
+   "box": [
+    231,
+    625,
+    35,
+    19
+   ],
+   "line": 15
+  },
+  {
+   "text": "wants",
+   "box": [
+    272,
+    626,
+    56,
+    14
+   ],
+   "line": 15
+  },
+  {
+   "text": "addition",
+   "box": [
+    334,
+    625,
+    72,
+    15
+   ],
+   "line": 15
+  },
+  {
+   "text": "preseason",
+   "box": [
+    113,
+    650,
+    94,
+    15
+   ],
+   "line": 16
+  },
+  {
+   "text": "work",
+   "box": [
+    213,
+    646,
+    46,
+    15
+   ],
+   "line": 16
+  },
+  {
+   "text": "to",
+   "box": [
+    265,
+    647,
+    18,
+    14
+   ],
+   "line": 16
+  },
+  {
+   "text": "sharpen",
+   "box": [
+    290,
+    646,
+    72,
+    19
+   ],
+   "line": 16
+  },
+  {
+   "text": "his",
+   "box": [
+    369,
+    646,
+    24,
+    15
+   ],
+   "line": 16
+  },
+  {
+   "text": "game",
+   "box": [
+    113,
+    671,
+    50,
+    15
+   ],
+   "line": 17
+  },
+  {
+   "text": "before",
+   "box": [
+    169,
+    667,
+    61,
+    15
+   ],
+   "line": 17
+  },
+  {
+   "text": "Week",
+   "box": [
+    235,
+    667,
+    50,
+    15
+   ],
+   "line": 17
+  },
+  {
+   "text": "1.",
+   "box": [
+    290,
+    667,
+    10,
+    15
+   ],
+   "line": 17
+  },
+  {
+   "text": "Delegate",
+   "box": [
+    187,
+    739,
+    85,
+    21
+   ],
+   "line": 18
+  },
+  {
+   "text": "Cole",
+   "box": [
+    186,
+    764,
+    32,
+    12
+   ],
+   "line": 19
+  },
+  {
+   "text": "Harrington",
+   "box": [
+    227,
+    764,
+    78,
+    15
+   ],
+   "line": 19
+  },
+  {
+   "text": "I",
+   "box": [
+    310,
+    763,
+    2,
+    17
+   ],
+   "line": 19
+  },
+  {
+   "text": "GM",
+   "box": [
+    317,
+    764,
+    24,
+    12
+   ],
+   "line": 19
+  },
+  {
+   "text": "\"We'll",
+   "box": [
+    113,
+    802,
+    46,
+    15
+   ],
+   "line": 20
+  },
+  {
+   "text": "get",
+   "box": [
+    166,
+    803,
+    29,
+    18
+   ],
+   "line": 20
+  },
+  {
+   "text": "him",
+   "box": [
+    202,
+    802,
+    30,
+    15
+   ],
+   "line": 20
+  },
+  {
+   "text": "the",
+   "box": [
+    239,
+    802,
+    29,
+    15
+   ],
+   "line": 20
+  },
+  {
+   "text": "extra",
+   "box": [
+    274,
+    803,
+    46,
+    14
+   ],
+   "line": 20
+  },
+  {
+   "text": "reps",
+   "box": [
+    327,
+    806,
+    40,
+    15
+   ],
+   "line": 20
+  },
+  {
+   "text": "he",
+   "box": [
+    373,
+    802,
+    21,
+    15
+   ],
+   "line": 20
+  },
+  {
+   "text": "needs.",
+   "box": [
+    113,
+    823,
+    57,
+    15
+   ],
+   "line": 21
+  },
+  {
+   "text": "\"",
+   "box": [
+    172,
+    823,
+    5,
+    5
+   ],
+   "line": 21
+  },
+  {
+   "text": "GET",
+   "box": [
+    511,
+    702,
+    61,
+    41
+   ],
+   "line": 22
+  },
+  {
+   "text": "FOR",
+   "box": [
+    697,
+    702,
+    62,
+    41
+   ],
+   "line": 22
+  },
+  {
+   "text": "WEEKI",
+   "box": [
+    510,
+    751,
+    118,
+    39
+   ],
+   "line": 23
+  },
+  {
+   "text": "Use",
+   "box": [
+    511,
+    811,
+    34,
+    15
+   ],
+   "line": 24
+  },
+  {
+   "text": "the",
+   "box": [
+    551,
+    811,
+    29,
+    15
+   ],
+   "line": 24
+  },
+  {
+   "text": "preseason",
+   "box": [
+    586,
+    815,
+    94,
+    15
+   ],
+   "line": 24
+  },
+  {
+   "text": "to",
+   "box": [
+    687,
+    812,
+    18,
+    14
+   ],
+   "line": 24
+  },
+  {
+   "text": "review",
+   "box": [
+    712,
+    811,
+    59,
+    15
+   ],
+   "line": 24
+  },
+  {
+   "text": "free",
+   "box": [
+    777,
+    811,
+    37,
+    15
+   ],
+   "line": 24
+  },
+  {
+   "text": "agents,",
+   "box": [
+    511,
+    833,
+    65,
+    18
+   ],
+   "line": 25
+  },
+  {
+   "text": "explore",
+   "box": [
+    583,
+    832,
+    67,
+    19
+   ],
+   "line": 25
+  },
+  {
+   "text": "trades,",
+   "box": [
+    656,
+    832,
+    62,
+    18
+   ],
+   "line": 25
+  },
+  {
+   "text": "and",
+   "box": [
+    725,
+    832,
+    32,
+    15
+   ],
+   "line": 25
+  },
+  {
+   "text": "make",
+   "box": [
+    764,
+    832,
+    48,
+    15
+   ],
+   "line": 25
+  },
+  {
+   "text": "final",
+   "box": [
+    511,
+    853,
+    36,
+    15
+   ],
+   "line": 26
+  },
+  {
+   "text": "roster",
+   "box": [
+    554,
+    854,
+    55,
+    14
+   ],
+   "line": 26
+  },
+  {
+   "text": "moves",
+   "box": [
+    616,
+    857,
+    59,
+    11
+   ],
+   "line": 26
+  },
+  {
+   "text": "before",
+   "box": [
+    681,
+    853,
+    61,
+    15
+   ],
+   "line": 26
+  },
+  {
+   "text": "Week",
+   "box": [
+    747,
+    853,
+    50,
+    15
+   ],
+   "line": 26
+  },
+  {
+   "text": "1.",
+   "box": [
+    802,
+    853,
+    10,
+    15
+   ],
+   "line": 26
+  },
+  {
+   "text": "BACK",
+   "box": [
+    571,
+    1043,
+    32,
+    16
+   ],
+   "line": 27
+  },
+  {
+   "text": "PRACTICE",
+   "box": [
+    910,
+    744,
+    160,
+    41
+   ],
+   "line": 28
+  },
+  {
+   "text": "AVAILABLE",
+   "box": [
+    908,
+    793,
+    176,
+    39
+   ],
+   "line": 29
+  },
+  {
+   "text": "Training",
+   "box": [
+    909,
+    853,
+    72,
+    19
+   ],
+   "line": 30
+  },
+  {
+   "text": "Complete",
+   "box": [
+    988,
+    853,
+    88,
+    19
+   ],
+   "line": 30
+  },
+  {
+   "text": "PANTHERS",
+   "box": [
+    1308,
+    773,
+    163,
+    39
+   ],
+   "line": 31
+  },
+  {
+   "text": "PLAYERS",
+   "box": [
+    1479,
+    773,
+    138,
+    39
+   ],
+   "line": 31
+  },
+  {
+   "text": "View",
+   "box": [
+    1306,
+    832,
+    45,
+    15
+   ],
+   "line": 32
+  },
+  {
+   "text": "players",
+   "box": [
+    1357,
+    832,
+    65,
+    19
+   ],
+   "line": 32
+  },
+  {
+   "text": "with",
+   "box": [
+    1427,
+    832,
+    38,
+    15
+   ],
+   "line": 32
+  },
+  {
+   "text": "upgrades",
+   "box": [
+    1472,
+    832,
+    86,
+    19
+   ],
+   "line": 32
+  },
+  {
+   "text": "available",
+   "box": [
+    1307,
+    853,
+    77,
+    15
+   ],
+   "line": 33
+  },
+  {
+   "text": "SELECT",
+   "box": [
+    95,
+    1043,
+    45,
+    16
+   ],
+   "line": 34
+  },
+  {
+   "text": "HOLD",
+   "box": [
+    203,
+    1043,
+    33,
+    16
+   ],
+   "line": 35
+  },
+  {
+   "text": "DELEGATE",
+   "box": [
+    263,
+    1043,
+    62,
+    16
+   ],
+   "line": 35
+  },
+  {
+   "text": "CREATESAVEPOINT",
+   "box": [
+    387,
+    1043,
+    121,
+    16
+   ],
+   "line": 36
+  }
+ ],
+ "hash": "5880f6f0c80cf8f8",
+ "loaded_franchise": "TUNE-P5LOOPD",
+ "t": 1796134650.382,
+ "timing_ms": {
+  "capture": 97.2,
+  "ocr": 285.9,
+  "save": 344.2,
+  "classify": 1.4
+ },
+ "transport": "daemon"
+}

@@ -1,0 +1,479 @@
+{
+ "step": 48,
+ "screen": "HUB_WEEKLY",
+ "png": "hub_week_yearless_bye_0048.png",
+ "lines": [
+  "GAMEDAY",
+  "WEEK",
+  "PRACTICE",
+  "AVAILABLE",
+  "Training Complete",
+  "News Center",
+  "SELECT CREATE SAVEPOINT",
+  "MANAGEROSTER",
+  "COACH CENTRAL",
+  "LEAGUE",
+  "OPTIONS",
+  "8\".85/65",
+  "S. Barkley's 29 stalled any hopes of the Eagles getting a win against the Rams' and K. Williams",
+  "BACK",
+  "4 [C] D.CANALES",
+  "LVL",
+  "SUNDAY",
+  "1:00 PM CT",
+  "UNAVAILABLE"
+ ],
+ "words": [
+  {
+   "text": "GAMEDAY",
+   "box": [
+    141,
+    119,
+    80,
+    22
+   ],
+   "line": 0
+  },
+  {
+   "text": "WEEK",
+   "box": [
+    284,
+    270,
+    62,
+    25
+   ],
+   "line": 1
+  },
+  {
+   "text": "PRACTICE",
+   "box": [
+    115,
+    882,
+    174,
+    43
+   ],
+   "line": 2
+  },
+  {
+   "text": "AVAILABLE",
+   "box": [
+    113,
+    935,
+    191,
+    42
+   ],
+   "line": 3
+  },
+  {
+   "text": "Training",
+   "box": [
+    114,
+    1000,
+    78,
+    21
+   ],
+   "line": 4
+  },
+  {
+   "text": "Complete",
+   "box": [
+    200,
+    1000,
+    95,
+    21
+   ],
+   "line": 4
+  },
+  {
+   "text": "News",
+   "box": [
+    84,
+    1203,
+    100,
+    26
+   ],
+   "line": 5
+  },
+  {
+   "text": "Center",
+   "box": [
+    198,
+    1203,
+    113,
+    27
+   ],
+   "line": 5
+  },
+  {
+   "text": "SELECT",
+   "box": [
+    100,
+    1283,
+    48,
+    16
+   ],
+   "line": 6
+  },
+  {
+   "text": "CREATE",
+   "box": [
+    214,
+    1283,
+    50,
+    16
+   ],
+   "line": 6
+  },
+  {
+   "text": "SAVEPOINT",
+   "box": [
+    269,
+    1283,
+    72,
+    16
+   ],
+   "line": 6
+  },
+  {
+   "text": "MANAGEROSTER",
+   "box": [
+    404,
+    119,
+    138,
+    22
+   ],
+   "line": 7
+  },
+  {
+   "text": "COACH",
+   "box": [
+    588,
+    119,
+    55,
+    22
+   ],
+   "line": 8
+  },
+  {
+   "text": "CENTRAL",
+   "box": [
+    648,
+    119,
+    74,
+    22
+   ],
+   "line": 8
+  },
+  {
+   "text": "LEAGUE",
+   "box": [
+    764,
+    119,
+    61,
+    22
+   ],
+   "line": 9
+  },
+  {
+   "text": "OPTIONS",
+   "box": [
+    865,
+    119,
+    71,
+    22
+   ],
+   "line": 10
+  },
+  {
+   "text": "8\".85/65",
+   "box": [
+    1466,
+    117,
+    91,
+    26
+   ],
+   "line": 11
+  },
+  {
+   "text": "S.",
+   "box": [
+    469,
+    1211,
+    16,
+    16
+   ],
+   "line": 12
+  },
+  {
+   "text": "Barkley's",
+   "box": [
+    492,
+    1211,
+    84,
+    20
+   ],
+   "line": 12
+  },
+  {
+   "text": "29",
+   "box": [
+    583,
+    1211,
+    22,
+    16
+   ],
+   "line": 12
+  },
+  {
+   "text": "stalled",
+   "box": [
+    612,
+    1211,
+    61,
+    16
+   ],
+   "line": 12
+  },
+  {
+   "text": "any",
+   "box": [
+    681,
+    1215,
+    33,
+    16
+   ],
+   "line": 12
+  },
+  {
+   "text": "hopes",
+   "box": [
+    720,
+    1211,
+    58,
+    20
+   ],
+   "line": 12
+  },
+  {
+   "text": "of",
+   "box": [
+    784,
+    1211,
+    20,
+    16
+   ],
+   "line": 12
+  },
+  {
+   "text": "the",
+   "box": [
+    810,
+    1211,
+    31,
+    16
+   ],
+   "line": 12
+  },
+  {
+   "text": "Eagles",
+   "box": [
+    847,
+    1211,
+    62,
+    20
+   ],
+   "line": 12
+  },
+  {
+   "text": "getting",
+   "box": [
+    916,
+    1211,
+    67,
+    20
+   ],
+   "line": 12
+  },
+  {
+   "text": "a",
+   "box": [
+    990,
+    1215,
+    10,
+    12
+   ],
+   "line": 12
+  },
+  {
+   "text": "win",
+   "box": [
+    1006,
+    1211,
+    32,
+    16
+   ],
+   "line": 12
+  },
+  {
+   "text": "against",
+   "box": [
+    1045,
+    1211,
+    69,
+    20
+   ],
+   "line": 12
+  },
+  {
+   "text": "the",
+   "box": [
+    1121,
+    1211,
+    31,
+    16
+   ],
+   "line": 12
+  },
+  {
+   "text": "Rams'",
+   "box": [
+    1158,
+    1211,
+    56,
+    16
+   ],
+   "line": 12
+  },
+  {
+   "text": "and",
+   "box": [
+    1221,
+    1211,
+    34,
+    16
+   ],
+   "line": 12
+  },
+  {
+   "text": "K.",
+   "box": [
+    1262,
+    1211,
+    15,
+    16
+   ],
+   "line": 12
+  },
+  {
+   "text": "Williams",
+   "box": [
+    1283,
+    1211,
+    76,
+    16
+   ],
+   "line": 12
+  },
+  {
+   "text": "BACK",
+   "box": [
+    408,
+    1283,
+    34,
+    16
+   ],
+   "line": 13
+  },
+  {
+   "text": "4",
+   "box": [
+    1663,
+    122,
+    20,
+    17
+   ],
+   "line": 14
+  },
+  {
+   "text": "[C]",
+   "box": [
+    1702,
+    119,
+    19,
+    21
+   ],
+   "line": 14
+  },
+  {
+   "text": "D.CANALES",
+   "box": [
+    1731,
+    122,
+    83,
+    17
+   ],
+   "line": 14
+  },
+  {
+   "text": "LVL",
+   "box": [
+    1628,
+    122,
+    25,
+    8
+   ],
+   "line": 15
+  },
+  {
+   "text": "SUNDAY",
+   "box": [
+    1786,
+    1195,
+    42,
+    13
+   ],
+   "line": 16
+  },
+  {
+   "text": "1:00",
+   "box": [
+    1749,
+    1213,
+    43,
+    25
+   ],
+   "line": 17
+  },
+  {
+   "text": "PM",
+   "box": [
+    1799,
+    1213,
+    32,
+    25
+   ],
+   "line": 17
+  },
+  {
+   "text": "CT",
+   "box": [
+    1838,
+    1213,
+    26,
+    25
+   ],
+   "line": 17
+  },
+  {
+   "text": "UNAVAILABLE",
+   "box": [
+    1690,
+    1284,
+    99,
+    16
+   ],
+   "line": 18
+  }
+ ],
+ "loaded_franchise": "TUNE-P2A"
+}

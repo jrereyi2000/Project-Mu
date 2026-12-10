@@ -890,6 +890,40 @@ def test_done_never_compares_a_week_nobody_read():
     assert jobs._done("week", 6, None) is False
 
 
+def test_a_weekless_hub_on_a_preseason_save_uses_the_save_header(tmp_path, notices, monkeypatch):
+    """M-4342 L1 (LOW, safe direction): a sim_season started from a PRESEASON save stopped with
+    "refusing to sim an unknown week" whenever every hub look dropped the digit.
+
+    A PRESEASON (or OFFSEASON) save is the case the hub cannot show: its own header names the
+    phase and its stage is the stop, so the run uses the disk header and sims on. The parent
+    stops before the loop."""
+    fake, _ = fake_madden(week=1)
+    p = make_pilot(tmp_path, fake)
+    heads = [jobs.read_header(_weekless_frame()),
+             {"year": 2026, "phase": "WEEK", "week": 2}]
+    monkeypatch.setattr(jobs, "_week_now",
+                        lambda pilot, allow_unreadable=False: heads.pop(0) if heads
+                        else {"year": 2026, "phase": "WEEK", "week": 2})
+    monkeypatch.setattr(jobs, "_save_header",
+                        lambda path: {"year": 2026, "phase": "PRESEASON", "week": None,
+                                      "stage": 2, "stop": "PRESEASON_2"})
+    out = jobs.sim_season(p, save="CAREER-TUNE-X", to="week 2", watcher=lambda: False,
+                          folder=tmp_path / "none", preflight=False)
+    assert out["status"] == "ok", out
+    assert out["weeks_simmed"] == 1 and out["end_week"] == 2, out
+
+
+def test_an_unread_week_header_never_names_an_advance_receipt_stop():
+    """M-4342 L3 (NIT): the advance receipt used `hub_head or before_save`, so a `WEEK None`
+    read (truthy dict) became the receipt's stop. `_proven_head` drops it, and the save's own
+    header stands in."""
+    assert jobs._proven_head({"year": 2026, "phase": "WEEK", "week": None}) is None
+    read = {"year": 2026, "phase": "WEEK", "week": 4}
+    assert jobs._proven_head(read) is read
+    assert jobs._proven_head(None) is None
+    assert jobs._proven_head({"year": 2026, "phase": "WILDCARD", "week": None}) is not None
+
+
 class ByeMadden(ScriptedMadden):
     """A fake whose hub opens on the GAMEDAY tab, and whose week `bye` is a bye week: no
     "2026. WEEK N" header anywhere and BYE WEEK where the matchup line would be (check-d,

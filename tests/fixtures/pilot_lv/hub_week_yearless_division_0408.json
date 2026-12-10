@@ -1,0 +1,777 @@
+{
+ "step": 408,
+ "screen": "HUB_WEEKLY",
+ "png": "hub_week_yearless_division_0408.png",
+ "lines": [
+  "GAMEDAY",
+  "UPGRADES",
+  "AVAILABLE FOR",
+  "MANAGE ROSTER",
+  "WEEK",
+  "COACH CENTRAL",
+  "LEAGUE",
+  "OPTIONS",
+  "10 [Cl D. CAULES",
+  "PANTHERS PLAYERS",
+  "View players with upgrades",
+  "available",
+  "Delegate",
+  "Cole Harrington I GM",
+  "\"If your team is set to progress players",
+  "automatically, we will handle all available upgrades.",
+  "If not, we will leave them for you to upgrade.\"",
+  "NFC EAST",
+  "Ph Eagles\u00af",
+  "Waa.",
+  "VIEW PLAYOFF",
+  "BUCKET",
+  "View the playoff picture for the",
+  "season",
+  "SELECT",
+  "HOLO TO DELEGATE",
+  "CREATESAVEPOINT",
+  "uCK"
+ ],
+ "words": [
+  {
+   "text": "GAMEDAY",
+   "box": [
+    199,
+    23,
+    70,
+    19
+   ],
+   "line": 0
+  },
+  {
+   "text": "UPGRADES",
+   "box": [
+    175,
+    448,
+    160,
+    37
+   ],
+   "line": 1
+  },
+  {
+   "text": "AVAILABLE",
+   "box": [
+    174,
+    492,
+    159,
+    36
+   ],
+   "line": 2
+  },
+  {
+   "text": "FOR",
+   "box": [
+    341,
+    491,
+    57,
+    37
+   ],
+   "line": 2
+  },
+  {
+   "text": "MANAGE",
+   "box": [
+    429,
+    23,
+    61,
+    19
+   ],
+   "line": 3
+  },
+  {
+   "text": "ROSTER",
+   "box": [
+    494,
+    23,
+    55,
+    19
+   ],
+   "line": 3
+  },
+  {
+   "text": "WEEK",
+   "box": [
+    398,
+    155,
+    55,
+    22
+   ],
+   "line": 4
+  },
+  {
+   "text": "COACH",
+   "box": [
+    590,
+    23,
+    48,
+    19
+   ],
+   "line": 5
+  },
+  {
+   "text": "CENTRAL",
+   "box": [
+    643,
+    23,
+    64,
+    19
+   ],
+   "line": 5
+  },
+  {
+   "text": "LEAGUE",
+   "box": [
+    744,
+    23,
+    54,
+    19
+   ],
+   "line": 6
+  },
+  {
+   "text": "OPTIONS",
+   "box": [
+    833,
+    23,
+    63,
+    19
+   ],
+   "line": 7
+  },
+  {
+   "text": "10",
+   "box": [
+    1518,
+    26,
+    30,
+    15
+   ],
+   "line": 8
+  },
+  {
+   "text": "[Cl",
+   "box": [
+    1566,
+    23,
+    16,
+    19
+   ],
+   "line": 8
+  },
+  {
+   "text": "D.",
+   "box": [
+    1591,
+    26,
+    12,
+    15
+   ],
+   "line": 8
+  },
+  {
+   "text": "CAULES",
+   "box": [
+    1607,
+    26,
+    57,
+    15
+   ],
+   "line": 8
+  },
+  {
+   "text": "PANTHERS",
+   "box": [
+    176,
+    535,
+    155,
+    37
+   ],
+   "line": 9
+  },
+  {
+   "text": "PLAYERS",
+   "box": [
+    339,
+    535,
+    131,
+    37
+   ],
+   "line": 9
+  },
+  {
+   "text": "View",
+   "box": [
+    174,
+    599,
+    43,
+    14
+   ],
+   "line": 10
+  },
+  {
+   "text": "players",
+   "box": [
+    222,
+    599,
+    62,
+    18
+   ],
+   "line": 10
+  },
+  {
+   "text": "with",
+   "box": [
+    289,
+    599,
+    36,
+    14
+   ],
+   "line": 10
+  },
+  {
+   "text": "upgrades",
+   "box": [
+    332,
+    599,
+    81,
+    18
+   ],
+   "line": 10
+  },
+  {
+   "text": "available",
+   "box": [
+    175,
+    619,
+    73,
+    14
+   ],
+   "line": 11
+  },
+  {
+   "text": "Delegate",
+   "box": [
+    245,
+    687,
+    81,
+    20
+   ],
+   "line": 12
+  },
+  {
+   "text": "Cole",
+   "box": [
+    244,
+    711,
+    31,
+    11
+   ],
+   "line": 13
+  },
+  {
+   "text": "Harrington",
+   "box": [
+    283,
+    711,
+    75,
+    14
+   ],
+   "line": 13
+  },
+  {
+   "text": "I",
+   "box": [
+    362,
+    710,
+    2,
+    16
+   ],
+   "line": 13
+  },
+  {
+   "text": "GM",
+   "box": [
+    369,
+    711,
+    23,
+    11
+   ],
+   "line": 13
+  },
+  {
+   "text": "\"If",
+   "box": [
+    174,
+    747,
+    13,
+    14
+   ],
+   "line": 14
+  },
+  {
+   "text": "your",
+   "box": [
+    190,
+    751,
+    26,
+    14
+   ],
+   "line": 14
+  },
+  {
+   "text": "team",
+   "box": [
+    221,
+    748,
+    29,
+    13
+   ],
+   "line": 14
+  },
+  {
+   "text": "is",
+   "box": [
+    255,
+    747,
+    9,
+    14
+   ],
+   "line": 14
+  },
+  {
+   "text": "set",
+   "box": [
+    267,
+    748,
+    18,
+    13
+   ],
+   "line": 14
+  },
+  {
+   "text": "to",
+   "box": [
+    290,
+    748,
+    12,
+    13
+   ],
+   "line": 14
+  },
+  {
+   "text": "progress",
+   "box": [
+    306,
+    751,
+    54,
+    14
+   ],
+   "line": 14
+  },
+  {
+   "text": "players",
+   "box": [
+    364,
+    747,
+    42,
+    18
+   ],
+   "line": 14
+  },
+  {
+   "text": "automatically,",
+   "box": [
+    174,
+    767,
+    82,
+    18
+   ],
+   "line": 15
+  },
+  {
+   "text": "we",
+   "box": [
+    260,
+    771,
+    17,
+    10
+   ],
+   "line": 15
+  },
+  {
+   "text": "will",
+   "box": [
+    281,
+    767,
+    17,
+    14
+   ],
+   "line": 15
+  },
+  {
+   "text": "handle",
+   "box": [
+    303,
+    767,
+    38,
+    14
+   ],
+   "line": 15
+  },
+  {
+   "text": "all",
+   "box": [
+    345,
+    767,
+    12,
+    14
+   ],
+   "line": 15
+  },
+  {
+   "text": "available",
+   "box": [
+    361,
+    767,
+    51,
+    14
+   ],
+   "line": 15
+  },
+  {
+   "text": "upgrades.",
+   "box": [
+    415,
+    767,
+    59,
+    18
+   ],
+   "line": 15
+  },
+  {
+   "text": "If",
+   "box": [
+    175,
+    787,
+    7,
+    14
+   ],
+   "line": 16
+  },
+  {
+   "text": "not,",
+   "box": [
+    186,
+    788,
+    22,
+    16
+   ],
+   "line": 16
+  },
+  {
+   "text": "we",
+   "box": [
+    212,
+    791,
+    17,
+    10
+   ],
+   "line": 16
+  },
+  {
+   "text": "will",
+   "box": [
+    233,
+    787,
+    17,
+    14
+   ],
+   "line": 16
+  },
+  {
+   "text": "leave",
+   "box": [
+    255,
+    787,
+    30,
+    14
+   ],
+   "line": 16
+  },
+  {
+   "text": "them",
+   "box": [
+    289,
+    787,
+    30,
+    14
+   ],
+   "line": 16
+  },
+  {
+   "text": "for",
+   "box": [
+    323,
+    787,
+    17,
+    14
+   ],
+   "line": 16
+  },
+  {
+   "text": "you",
+   "box": [
+    344,
+    791,
+    21,
+    14
+   ],
+   "line": 16
+  },
+  {
+   "text": "to",
+   "box": [
+    370,
+    788,
+    11,
+    13
+   ],
+   "line": 16
+  },
+  {
+   "text": "upgrade.\"",
+   "box": [
+    386,
+    787,
+    56,
+    18
+   ],
+   "line": 16
+  },
+  {
+   "text": "NFC",
+   "box": [
+    541,
+    315,
+    21,
+    10
+   ],
+   "line": 17
+  },
+  {
+   "text": "EAST",
+   "box": [
+    566,
+    318,
+    26,
+    9
+   ],
+   "line": 17
+  },
+  {
+   "text": "Ph",
+   "box": [
+    573,
+    352,
+    12,
+    9
+   ],
+   "line": 18
+  },
+  {
+   "text": "Eagles\u00af",
+   "box": [
+    633,
+    345,
+    38,
+    13
+   ],
+   "line": 18
+  },
+  {
+   "text": "Waa.",
+   "box": [
+    577,
+    416,
+    28,
+    7
+   ],
+   "line": 19
+  },
+  {
+   "text": "VIEW",
+   "box": [
+    546,
+    668,
+    84,
+    36
+   ],
+   "line": 20
+  },
+  {
+   "text": "PLAYOFF",
+   "box": [
+    638,
+    667,
+    131,
+    38
+   ],
+   "line": 20
+  },
+  {
+   "text": "BUCKET",
+   "box": [
+    548,
+    712,
+    140,
+    38
+   ],
+   "line": 21
+  },
+  {
+   "text": "View",
+   "box": [
+    546,
+    768,
+    42,
+    14
+   ],
+   "line": 22
+  },
+  {
+   "text": "the",
+   "box": [
+    593,
+    768,
+    27,
+    14
+   ],
+   "line": 22
+  },
+  {
+   "text": "playoff",
+   "box": [
+    625,
+    768,
+    59,
+    18
+   ],
+   "line": 22
+  },
+  {
+   "text": "picture",
+   "box": [
+    690,
+    768,
+    59,
+    18
+   ],
+   "line": 22
+  },
+  {
+   "text": "for",
+   "box": [
+    754,
+    768,
+    24,
+    14
+   ],
+   "line": 22
+  },
+  {
+   "text": "the",
+   "box": [
+    785,
+    768,
+    27,
+    14
+   ],
+   "line": 22
+  },
+  {
+   "text": "season",
+   "box": [
+    547,
+    791,
+    58,
+    10
+   ],
+   "line": 23
+  },
+  {
+   "text": "SELECT",
+   "box": [
+    163,
+    963,
+    41,
+    15
+   ],
+   "line": 24
+  },
+  {
+   "text": "HOLO",
+   "box": [
+    262,
+    963,
+    31,
+    15
+   ],
+   "line": 25
+  },
+  {
+   "text": "TO",
+   "box": [
+    297,
+    963,
+    16,
+    15
+   ],
+   "line": 25
+  },
+  {
+   "text": "DELEGATE",
+   "box": [
+    318,
+    963,
+    57,
+    15
+   ],
+   "line": 25
+  },
+  {
+   "text": "CREATESAVEPOINT",
+   "box": [
+    432,
+    963,
+    112,
+    15
+   ],
+   "line": 26
+  },
+  {
+   "text": "uCK",
+   "box": [
+    602,
+    963,
+    30,
+    15
+   ],
+   "line": 27
+  }
+ ],
+ "hash": "587070707030f8f8",
+ "loaded_franchise": "TUNE-RETSPIKE2",
+ "t": 1796648585.504,
+ "timing_ms": {
+  "capture": 71.0,
+  "ocr": 108.9,
+  "save": 164.6,
+  "classify": 1.7
+ },
+ "transport": "daemon"
+}

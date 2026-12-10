@@ -1,0 +1,728 @@
+{
+ "step": 1,
+ "screen": "HUB_WEEKLY",
+ "png": "hub_week_yearless_001419_week1.png",
+ "lines": [
+  "GAMEDAY",
+  "WEEK I",
+  "MANAGE ROSTER",
+  "COACH",
+  "LEAGUE",
+  "OPTIONS",
+  "68/80",
+  "UNCARO I A",
+  "1 RESOLVETHE",
+  "LLOYD HOLDOUT?",
+  "Seeking a new agreement, oye-",
+  "MIKE (88) haschosep tp hold out",
+  "Delegate",
+  "Cole Harrir,gtonlGM",
+  "\"We'll put Lloyd on the trade",
+  "block\"",
+  "News Center",
+  "PRACTICE",
+  "AVAILABLE",
+  "Training Complete",
+  "RD7 PK27 Rams: DT Julian Hurts",
+  "TRAINING CAMP",
+  "Preseason Week 1 kicks off with",
+  "Training Camp.",
+  "- Michigan",
+  "CREATE SAVEPOIW",
+  "[c] D.cauus",
+  "8:00 PM",
+  "PROFILEUUVAILABIE"
+ ],
+ "words": [
+  {
+   "text": "GAMEDAY",
+   "box": [
+    91,
+    17,
+    51,
+    14
+   ],
+   "line": 0
+  },
+  {
+   "text": "WEEK",
+   "box": [
+    181,
+    98,
+    24,
+    10
+   ],
+   "line": 1
+  },
+  {
+   "text": "I",
+   "box": [
+    207,
+    98,
+    3,
+    10
+   ],
+   "line": 1
+  },
+  {
+   "text": "MANAGE",
+   "box": [
+    257,
+    17,
+    44,
+    14
+   ],
+   "line": 2
+  },
+  {
+   "text": "ROSTER",
+   "box": [
+    304,
+    17,
+    40,
+    14
+   ],
+   "line": 2
+  },
+  {
+   "text": "COACH",
+   "box": [
+    373,
+    17,
+    34,
+    14
+   ],
+   "line": 3
+  },
+  {
+   "text": "LEAGUE",
+   "box": [
+    484,
+    17,
+    38,
+    14
+   ],
+   "line": 4
+  },
+  {
+   "text": "OPTIONS",
+   "box": [
+    548,
+    17,
+    45,
+    14
+   ],
+   "line": 5
+  },
+  {
+   "text": "68/80",
+   "box": [
+    942,
+    16,
+    34,
+    16
+   ],
+   "line": 6
+  },
+  {
+   "text": "UNCARO",
+   "box": [
+    69,
+    319,
+    117,
+    28
+   ],
+   "line": 7
+  },
+  {
+   "text": "I",
+   "box": [
+    200,
+    320,
+    5,
+    26
+   ],
+   "line": 7
+  },
+  {
+   "text": "A",
+   "box": [
+    222,
+    319,
+    15,
+    27
+   ],
+   "line": 7
+  },
+  {
+   "text": "1",
+   "box": [
+    56,
+    345,
+    14,
+    21
+   ],
+   "line": 8
+  },
+  {
+   "text": "RESOLVETHE",
+   "box": [
+    78,
+    352,
+    139,
+    27
+   ],
+   "line": 8
+  },
+  {
+   "text": "LLOYD",
+   "box": [
+    78,
+    384,
+    65,
+    27
+   ],
+   "line": 9
+  },
+  {
+   "text": "HOLDOUT?",
+   "box": [
+    150,
+    384,
+    116,
+    27
+   ],
+   "line": 9
+  },
+  {
+   "text": "Seeking",
+   "box": [
+    77,
+    429,
+    47,
+    13
+   ],
+   "line": 10
+  },
+  {
+   "text": "a",
+   "box": [
+    128,
+    432,
+    7,
+    7
+   ],
+   "line": 10
+  },
+  {
+   "text": "new",
+   "box": [
+    139,
+    432,
+    25,
+    7
+   ],
+   "line": 10
+  },
+  {
+   "text": "agreement,",
+   "box": [
+    167,
+    430,
+    68,
+    12
+   ],
+   "line": 10
+  },
+  {
+   "text": "oye-",
+   "box": [
+    250,
+    429,
+    29,
+    14
+   ],
+   "line": 10
+  },
+  {
+   "text": "MIKE",
+   "box": [
+    77,
+    443,
+    29,
+    10
+   ],
+   "line": 11
+  },
+  {
+   "text": "(88)",
+   "box": [
+    110,
+    443,
+    24,
+    13
+   ],
+   "line": 11
+  },
+  {
+   "text": "haschosep",
+   "box": [
+    139,
+    443,
+    67,
+    14
+   ],
+   "line": 11
+  },
+  {
+   "text": "tp",
+   "box": [
+    211,
+    444,
+    12,
+    12
+   ],
+   "line": 11
+  },
+  {
+   "text": "hold",
+   "box": [
+    227,
+    443,
+    25,
+    10
+   ],
+   "line": 11
+  },
+  {
+   "text": "out",
+   "box": [
+    257,
+    444,
+    19,
+    9
+   ],
+   "line": 11
+  },
+  {
+   "text": "Delegate",
+   "box": [
+    126,
+    491,
+    57,
+    14
+   ],
+   "line": 12
+  },
+  {
+   "text": "Cole",
+   "box": [
+    126,
+    508,
+    21,
+    8
+   ],
+   "line": 13
+  },
+  {
+   "text": "Harrir,gtonlGM",
+   "box": [
+    153,
+    507,
+    76,
+    12
+   ],
+   "line": 13
+  },
+  {
+   "text": "\"We'll",
+   "box": [
+    77,
+    533,
+    31,
+    10
+   ],
+   "line": 14
+  },
+  {
+   "text": "put",
+   "box": [
+    112,
+    534,
+    20,
+    12
+   ],
+   "line": 14
+  },
+  {
+   "text": "Lloyd",
+   "box": [
+    136,
+    533,
+    31,
+    13
+   ],
+   "line": 14
+  },
+  {
+   "text": "on",
+   "box": [
+    172,
+    536,
+    14,
+    7
+   ],
+   "line": 14
+  },
+  {
+   "text": "the",
+   "box": [
+    191,
+    533,
+    19,
+    10
+   ],
+   "line": 14
+  },
+  {
+   "text": "trade",
+   "box": [
+    214,
+    533,
+    33,
+    10
+   ],
+   "line": 14
+  },
+  {
+   "text": "block\"",
+   "box": [
+    77,
+    547,
+    39,
+    10
+   ],
+   "line": 15
+  },
+  {
+   "text": "News",
+   "box": [
+    55,
+    643,
+    63,
+    16
+   ],
+   "line": 16
+  },
+  {
+   "text": "Center",
+   "box": [
+    127,
+    643,
+    71,
+    17
+   ],
+   "line": 16
+  },
+  {
+   "text": "PRACTICE",
+   "box": [
+    342,
+    495,
+    107,
+    27
+   ],
+   "line": 17
+  },
+  {
+   "text": "AVAILABLE",
+   "box": [
+    341,
+    527,
+    117,
+    26
+   ],
+   "line": 18
+  },
+  {
+   "text": "Training",
+   "box": [
+    342,
+    567,
+    47,
+    13
+   ],
+   "line": 19
+  },
+  {
+   "text": "Complete",
+   "box": [
+    394,
+    567,
+    59,
+    13
+   ],
+   "line": 19
+  },
+  {
+   "text": "RD7",
+   "box": [
+    298,
+    649,
+    24,
+    10
+   ],
+   "line": 20
+  },
+  {
+   "text": "PK27",
+   "box": [
+    326,
+    649,
+    30,
+    10
+   ],
+   "line": 20
+  },
+  {
+   "text": "Rams:",
+   "box": [
+    367,
+    649,
+    35,
+    10
+   ],
+   "line": 20
+  },
+  {
+   "text": "DT",
+   "box": [
+    407,
+    649,
+    16,
+    10
+   ],
+   "line": 20
+  },
+  {
+   "text": "Julian",
+   "box": [
+    428,
+    649,
+    34,
+    10
+   ],
+   "line": 20
+  },
+  {
+   "text": "Hurts",
+   "box": [
+    467,
+    649,
+    32,
+    10
+   ],
+   "line": 20
+  },
+  {
+   "text": "TRAINING",
+   "box": [
+    606,
+    513,
+    105,
+    27
+   ],
+   "line": 21
+  },
+  {
+   "text": "CAMP",
+   "box": [
+    717,
+    513,
+    65,
+    27
+   ],
+   "line": 21
+  },
+  {
+   "text": "Preseason",
+   "box": [
+    606,
+    553,
+    63,
+    10
+   ],
+   "line": 22
+  },
+  {
+   "text": "Week",
+   "box": [
+    673,
+    553,
+    33,
+    10
+   ],
+   "line": 22
+  },
+  {
+   "text": "1",
+   "box": [
+    710,
+    553,
+    3,
+    10
+   ],
+   "line": 22
+  },
+  {
+   "text": "kicks",
+   "box": [
+    718,
+    553,
+    30,
+    10
+   ],
+   "line": 22
+  },
+  {
+   "text": "off",
+   "box": [
+    752,
+    553,
+    18,
+    10
+   ],
+   "line": 22
+  },
+  {
+   "text": "with",
+   "box": [
+    773,
+    553,
+    25,
+    10
+   ],
+   "line": 22
+  },
+  {
+   "text": "Training",
+   "box": [
+    606,
+    567,
+    48,
+    13
+   ],
+   "line": 23
+  },
+  {
+   "text": "Camp.",
+   "box": [
+    659,
+    567,
+    37,
+    13
+   ],
+   "line": 23
+  },
+  {
+   "text": "-",
+   "box": [
+    503,
+    655,
+    3,
+    1
+   ],
+   "line": 24
+  },
+  {
+   "text": "Michigan",
+   "box": [
+    511,
+    649,
+    52,
+    12
+   ],
+   "line": 24
+  },
+  {
+   "text": "CREATE",
+   "box": [
+    259,
+    693,
+    32,
+    11
+   ],
+   "line": 25
+  },
+  {
+   "text": "SAVEPOIW",
+   "box": [
+    294,
+    693,
+    46,
+    11
+   ],
+   "line": 25
+  },
+  {
+   "text": "[c]",
+   "box": [
+    1075,
+    17,
+    12,
+    13
+   ],
+   "line": 26
+  },
+  {
+   "text": "D.cauus",
+   "box": [
+    1094,
+    19,
+    52,
+    10
+   ],
+   "line": 26
+  },
+  {
+   "text": "8:00",
+   "box": [
+    1105,
+    650,
+    30,
+    15
+   ],
+   "line": 27
+  },
+  {
+   "text": "PM",
+   "box": [
+    1139,
+    650,
+    21,
+    15
+   ],
+   "line": 27
+  },
+  {
+   "text": "PROFILEUUVAILABIE",
+   "box": [
+    1028,
+    694,
+    102,
+    11
+   ],
+   "line": 28
+  }
+ ],
+ "hash": "7cc0d8e8f030f8c0",
+ "loaded_franchise": "TUNE-P5LOOP3",
+ "t": 1796102059.583,
+ "timing_ms": {
+  "capture": 16.9,
+  "ocr": 74.5,
+  "save": 68.7,
+  "classify": 0.9
+ },
+ "transport": "daemon"
+}

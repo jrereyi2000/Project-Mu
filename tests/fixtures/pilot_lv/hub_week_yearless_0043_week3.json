@@ -1,0 +1,512 @@
+{
+ "step": 43,
+ "screen": "HUB_WEEKLY",
+ "png": "hub_week_yearless_0043_week3.png",
+ "lines": [
+  "GAMEDAY",
+  "WEEK3",
+  "MANAGE ROSTER",
+  "COACH CENTRAL",
+  "LEAGUE",
+  "OPTIONS",
+  "65/85",
+  "4 [Cl D. CAULES",
+  "@ BROWNS (1-1-0)",
+  "PRACTICE",
+  "AVAILABLE",
+  "Training Complete",
+  "SELECT UCK",
+  "UPGRADES",
+  "AVAILABLE FOR",
+  "PANTHERS PLAYERS",
+  "View players with upgrades",
+  "available",
+  "SCOUTING:",
+  "REGIONAL FOCUS",
+  "Assign your regional scouts a",
+  "position to focus their evaluation",
+  "efforts on"
+ ],
+ "words": [
+  {
+   "text": "GAMEDAY",
+   "box": [
+    199,
+    23,
+    70,
+    19
+   ],
+   "line": 0
+  },
+  {
+   "text": "WEEK3",
+   "box": [
+    325,
+    136,
+    43,
+    14
+   ],
+   "line": 1
+  },
+  {
+   "text": "MANAGE",
+   "box": [
+    429,
+    23,
+    61,
+    19
+   ],
+   "line": 2
+  },
+  {
+   "text": "ROSTER",
+   "box": [
+    494,
+    23,
+    55,
+    19
+   ],
+   "line": 2
+  },
+  {
+   "text": "COACH",
+   "box": [
+    590,
+    23,
+    48,
+    19
+   ],
+   "line": 3
+  },
+  {
+   "text": "CENTRAL",
+   "box": [
+    643,
+    23,
+    64,
+    19
+   ],
+   "line": 3
+  },
+  {
+   "text": "LEAGUE",
+   "box": [
+    744,
+    23,
+    54,
+    19
+   ],
+   "line": 4
+  },
+  {
+   "text": "OPTIONS",
+   "box": [
+    833,
+    23,
+    63,
+    19
+   ],
+   "line": 5
+  },
+  {
+   "text": "65/85",
+   "box": [
+    1393,
+    22,
+    46,
+    22
+   ],
+   "line": 6
+  },
+  {
+   "text": "4",
+   "box": [
+    1531,
+    26,
+    18,
+    15
+   ],
+   "line": 7
+  },
+  {
+   "text": "[Cl",
+   "box": [
+    1566,
+    23,
+    16,
+    19
+   ],
+   "line": 7
+  },
+  {
+   "text": "D.",
+   "box": [
+    1591,
+    26,
+    12,
+    15
+   ],
+   "line": 7
+  },
+  {
+   "text": "CAULES",
+   "box": [
+    1607,
+    26,
+    57,
+    15
+   ],
+   "line": 7
+  },
+  {
+   "text": "@",
+   "box": [
+    286,
+    155,
+    17,
+    22
+   ],
+   "line": 8
+  },
+  {
+   "text": "BROWNS",
+   "box": [
+    309,
+    155,
+    84,
+    22
+   ],
+   "line": 8
+  },
+  {
+   "text": "(1-1-0)",
+   "box": [
+    399,
+    152,
+    67,
+    28
+   ],
+   "line": 8
+  },
+  {
+   "text": "PRACTICE",
+   "box": [
+    180,
+    687,
+    148,
+    38
+   ],
+   "line": 9
+  },
+  {
+   "text": "AVAILABLE",
+   "box": [
+    178,
+    732,
+    163,
+    36
+   ],
+   "line": 10
+  },
+  {
+   "text": "Training",
+   "box": [
+    179,
+    787,
+    67,
+    18
+   ],
+   "line": 11
+  },
+  {
+   "text": "Complete",
+   "box": [
+    252,
+    787,
+    81,
+    18
+   ],
+   "line": 11
+  },
+  {
+   "text": "SELECT",
+   "box": [
+    163,
+    963,
+    41,
+    15
+   ],
+   "line": 12
+  },
+  {
+   "text": "UCK",
+   "box": [
+    432,
+    963,
+    30,
+    15
+   ],
+   "line": 12
+  },
+  {
+   "text": "UPGRADES",
+   "box": [
+    547,
+    629,
+    155,
+    36
+   ],
+   "line": 13
+  },
+  {
+   "text": "AVAILABLE",
+   "box": [
+    546,
+    672,
+    155,
+    34
+   ],
+   "line": 14
+  },
+  {
+   "text": "FOR",
+   "box": [
+    709,
+    671,
+    54,
+    36
+   ],
+   "line": 14
+  },
+  {
+   "text": "PANTHERS",
+   "box": [
+    548,
+    713,
+    151,
+    36
+   ],
+   "line": 15
+  },
+  {
+   "text": "PLAYERS",
+   "box": [
+    706,
+    713,
+    127,
+    36
+   ],
+   "line": 15
+  },
+  {
+   "text": "View",
+   "box": [
+    546,
+    768,
+    42,
+    14
+   ],
+   "line": 16
+  },
+  {
+   "text": "players",
+   "box": [
+    593,
+    768,
+    60,
+    18
+   ],
+   "line": 16
+  },
+  {
+   "text": "with",
+   "box": [
+    657,
+    768,
+    35,
+    14
+   ],
+   "line": 16
+  },
+  {
+   "text": "upgrades",
+   "box": [
+    699,
+    768,
+    79,
+    18
+   ],
+   "line": 16
+  },
+  {
+   "text": "available",
+   "box": [
+    547,
+    787,
+    71,
+    14
+   ],
+   "line": 17
+  },
+  {
+   "text": "SCOUTING:",
+   "box": [
+    914,
+    648,
+    166,
+    38
+   ],
+   "line": 18
+  },
+  {
+   "text": "REGIONAL",
+   "box": [
+    915,
+    693,
+    149,
+    37
+   ],
+   "line": 19
+  },
+  {
+   "text": "FOCUS",
+   "box": [
+    1072,
+    692,
+    98,
+    38
+   ],
+   "line": 19
+  },
+  {
+   "text": "Assign",
+   "box": [
+    913,
+    749,
+    55,
+    17
+   ],
+   "line": 20
+  },
+  {
+   "text": "your",
+   "box": [
+    974,
+    752,
+    37,
+    14
+   ],
+   "line": 20
+  },
+  {
+   "text": "regional",
+   "box": [
+    1017,
+    749,
+    66,
+    17
+   ],
+   "line": 20
+  },
+  {
+   "text": "scouts",
+   "box": [
+    1089,
+    750,
+    57,
+    13
+   ],
+   "line": 20
+  },
+  {
+   "text": "a",
+   "box": [
+    1151,
+    752,
+    9,
+    11
+   ],
+   "line": 20
+  },
+  {
+   "text": "position",
+   "box": [
+    914,
+    768,
+    66,
+    18
+   ],
+   "line": 21
+  },
+  {
+   "text": "to",
+   "box": [
+    986,
+    769,
+    17,
+    13
+   ],
+   "line": 21
+  },
+  {
+   "text": "focus",
+   "box": [
+    1009,
+    768,
+    47,
+    14
+   ],
+   "line": 21
+  },
+  {
+   "text": "their",
+   "box": [
+    1062,
+    768,
+    37,
+    14
+   ],
+   "line": 21
+  },
+  {
+   "text": "evaluation",
+   "box": [
+    1105,
+    768,
+    84,
+    14
+   ],
+   "line": 21
+  },
+  {
+   "text": "efforts",
+   "box": [
+    914,
+    787,
+    59,
+    14
+   ],
+   "line": 22
+  },
+  {
+   "text": "on",
+   "box": [
+    979,
+    791,
+    19,
+    10
+   ],
+   "line": 22
+  }
+ ],
+ "hash": "7c383858c0e0f8f8",
+ "loaded_franchise": "TUNE-RETSPIKE2",
+ "t": 1796648275.632,
+ "timing_ms": {
+  "capture": 72.3,
+  "ocr": 143.7,
+  "save": 182.1,
+  "classify": 1.1
+ },
+ "transport": "daemon"
+}

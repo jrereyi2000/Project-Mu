@@ -1,0 +1,336 @@
+{
+ "step": 4,
+ "screen": "HUB_WEEKLY",
+ "png": "hub_week_yearless_0004_week4.png",
+ "lines": [
+  "GAMEDAY",
+  "WEEK a",
+  "MANAGE ROSTER",
+  "COACH CENTRAL",
+  "LEAGUE",
+  "OPTIONS",
+  "VS LIONS (1-2-0)",
+  "PRACTICE",
+  "AVAILABLE",
+  "Training Complete",
+  "PRACTICE",
+  "AVAILABLE",
+  "Training Complete",
+  "SELECT",
+  "CREATEUVEPOINT UCK",
+  "LW- 4 [Cl D. CAULES",
+  "PROFILE UNAVAILABLE"
+ ],
+ "words": [
+  {
+   "text": "GAMEDAY",
+   "box": [
+    199,
+    23,
+    70,
+    19
+   ],
+   "line": 0
+  },
+  {
+   "text": "WEEK",
+   "box": [
+    325,
+    136,
+    34,
+    14
+   ],
+   "line": 1
+  },
+  {
+   "text": "a",
+   "box": [
+    362,
+    136,
+    7,
+    14
+   ],
+   "line": 1
+  },
+  {
+   "text": "MANAGE",
+   "box": [
+    429,
+    23,
+    61,
+    19
+   ],
+   "line": 2
+  },
+  {
+   "text": "ROSTER",
+   "box": [
+    494,
+    23,
+    55,
+    19
+   ],
+   "line": 2
+  },
+  {
+   "text": "COACH",
+   "box": [
+    590,
+    23,
+    48,
+    19
+   ],
+   "line": 3
+  },
+  {
+   "text": "CENTRAL",
+   "box": [
+    643,
+    23,
+    64,
+    19
+   ],
+   "line": 3
+  },
+  {
+   "text": "LEAGUE",
+   "box": [
+    744,
+    23,
+    54,
+    19
+   ],
+   "line": 4
+  },
+  {
+   "text": "OPTIONS",
+   "box": [
+    833,
+    23,
+    63,
+    19
+   ],
+   "line": 5
+  },
+  {
+   "text": "VS",
+   "box": [
+    286,
+    155,
+    24,
+    22
+   ],
+   "line": 6
+  },
+  {
+   "text": "LIONS",
+   "box": [
+    316,
+    155,
+    54,
+    22
+   ],
+   "line": 6
+  },
+  {
+   "text": "(1-2-0)",
+   "box": [
+    377,
+    152,
+    73,
+    28
+   ],
+   "line": 6
+  },
+  {
+   "text": "PRACTICE",
+   "box": [
+    181,
+    701,
+    152,
+    39
+   ],
+   "line": 7
+  },
+  {
+   "text": "AVAILABLE",
+   "box": [
+    179,
+    747,
+    168,
+    37
+   ],
+   "line": 8
+  },
+  {
+   "text": "Training",
+   "box": [
+    180,
+    804,
+    69,
+    18
+   ],
+   "line": 9
+  },
+  {
+   "text": "Complete",
+   "box": [
+    255,
+    804,
+    84,
+    18
+   ],
+   "line": 9
+  },
+  {
+   "text": "PRACTICE",
+   "box": [
+    548,
+    687,
+    147,
+    38
+   ],
+   "line": 10
+  },
+  {
+   "text": "AVAILABLE",
+   "box": [
+    546,
+    732,
+    162,
+    36
+   ],
+   "line": 11
+  },
+  {
+   "text": "Training",
+   "box": [
+    547,
+    787,
+    66,
+    18
+   ],
+   "line": 12
+  },
+  {
+   "text": "Complete",
+   "box": [
+    620,
+    787,
+    81,
+    18
+   ],
+   "line": 12
+  },
+  {
+   "text": "SELECT",
+   "box": [
+    163,
+    963,
+    41,
+    15
+   ],
+   "line": 13
+  },
+  {
+   "text": "CREATEUVEPOINT",
+   "box": [
+    262,
+    963,
+    112,
+    15
+   ],
+   "line": 14
+  },
+  {
+   "text": "UCK",
+   "box": [
+    432,
+    963,
+    30,
+    15
+   ],
+   "line": 14
+  },
+  {
+   "text": "LW-",
+   "box": [
+    1501,
+    26,
+    22,
+    6
+   ],
+   "line": 15
+  },
+  {
+   "text": "4",
+   "box": [
+    1531,
+    26,
+    18,
+    15
+   ],
+   "line": 15
+  },
+  {
+   "text": "[Cl",
+   "box": [
+    1566,
+    23,
+    16,
+    19
+   ],
+   "line": 15
+  },
+  {
+   "text": "D.",
+   "box": [
+    1591,
+    26,
+    12,
+    15
+   ],
+   "line": 15
+  },
+  {
+   "text": "CAULES",
+   "box": [
+    1607,
+    26,
+    57,
+    15
+   ],
+   "line": 15
+  },
+  {
+   "text": "PROFILE",
+   "box": [
+    1500,
+    964,
+    52,
+    15
+   ],
+   "line": 16
+  },
+  {
+   "text": "UNAVAILABLE",
+   "box": [
+    1555,
+    964,
+    87,
+    15
+   ],
+   "line": 16
+  }
+ ],
+ "hash": "7c000070f0f0f8f8",
+ "loaded_franchise": null,
+ "t": 1796631744.885,
+ "timing_ms": {
+  "capture": 99.8,
+  "ocr": 112.5,
+  "save": 173.3,
+  "classify": 0.7
+ },
+ "transport": "daemon"
+}

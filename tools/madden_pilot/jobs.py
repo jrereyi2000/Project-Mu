@@ -592,6 +592,72 @@ def _weekless_header_year(frame):
     return None
 
 
+def _yearless_week_header(frame):
+    """(week word, digit word, glued) for a header band whose WEEK line OCR read without its year.
+
+    Covers the shapes audit-c1 measured on 247 real regular-season frames (M-4342 Y1): a header
+    line OCR read as a lone `WEEK…` word — `WEEK3`/`WEEK9` (46), `WEEK 99` (26), `WEEKS` (23),
+    `WEEK99` (23), `WEEKII` (22), `WEEK 9` (19), `WEEK l]` (15), `WEEK I` (5), `WEEKI` (4),
+    `WEEK a` (64) — with no year word at all. `read_header` used to return None for every one,
+    and `_verify_loaded` read None as "no header on screen" and accepted a save at **any** week
+    (36 of 36 wrong saves). The header is a regular-season WEEK header whose year and digit both
+    failed, so it is handed back as `{WEEK, week or None}`, never None.
+
+    Only the header's own line qualifies: the word starts with `WEEK`, is first on its line,
+    sits in the measured header band (`0.10 <= y/H <= 0.23`, `x/W <= 0.25`), is drawn in capitals
+    (a mixed-case `WeekType` is a UI label, never the header), and has at most one short token
+    after it. `WEEKLY` is the hub title, and a **bare** `WEEK` is the BYE WEEK / DIVISIONAL WEEK
+    header, so neither is read here. A year-led line is the band's own path, not this one.
+
+    `glued` is true when OCR glued the digit into the WEEK word (`WEEK3`, `WEEKS`, `WEEKII`): the
+    digit cell is inside the token, so its pixels are never read — the week stays None and the
+    caller stops rather than inventing one. When a separate token sits in the digit cell
+    (`WEEK a`, `WEEK 99`, `WEEK l]`), that token's box bounds the band's crop and the digits come
+    from the frame's own pixels — never from the OCR token."""
+    if frame is None:
+        return None
+    width, height = header_band._frame_dimensions(frame)
+    groups = {}
+    for word in getattr(frame, "words", None) or []:
+        if word.get("box"):
+            groups.setdefault(word.get("line"), []).append(word)
+    if not width or not height or not groups:
+        return None
+    for line in groups.values():
+        ordered = sorted(line, key=lambda w: (float(w["box"][0]), float(w["box"][1])))
+        if not ordered:
+            continue
+        first = ordered[0]
+        text = str(first.get("text") or "").strip()
+        up = text.upper()
+        if not up.startswith("WEEK") or up.startswith("WEEKLY"):
+            continue
+        if text != up:
+            continue                      # the header is drawn in capitals; `WeekType` is UI text
+        try:
+            bx, by = float(first["box"][0]), float(first["box"][1])
+        except (KeyError, IndexError, TypeError, ValueError):
+            continue
+        if not (0.10 <= by / height <= 0.23 and bx / width <= 0.25):
+            continue
+        tail = ordered[1:]
+        if any(re.fullmatch(r"20\d\d[.:,]?", str(w.get("text") or "").strip()) for w in tail):
+            return None                   # a year-led header is `read_band_header`'s own
+        if len(tail) > 1:
+            continue                      # a sentence after WEEK is not the header
+        digit_word = None
+        if tail:
+            token = str(tail[0].get("text") or "").strip()
+            if len(token) > 2 or token.upper().startswith("WEEK"):
+                continue
+            digit_word = tail[0]
+        glued = len(up) > len("WEEK")
+        if not glued and digit_word is None:
+            continue                      # a bare WEEK is BYE WEEK / DIVISIONAL WEEK
+        return first, digit_word, glued
+    return None
+
+
 def read_header(frame):
     """The hub header as {"year", "phase", "week"}: phase "WEEK" with week N for the regular
     season ("2026. WEEK 1"), else the header's words (e.g. "WILD CARD") and week None.
@@ -669,6 +735,21 @@ def read_header(frame):
         # None here used to mean "no header" and `_verify_loaded` accepted it at any week; a WEEK
         # header with no week is unproven, so it stops.
         return {"year": weekless_year, "phase": "WEEK", "week": None}
+    yearless = _yearless_week_header(frame)
+    if yearless is not None:
+        # A header line OCR read without its year word at all (`WEEK3`, `WEEK a`, `WEEK l]`,
+        # `WEEKS`, …): 247 real regular-season frames that `read_header` returned None for, and
+        # `_verify_loaded` accepted a wrong save at any week (36 of 36) because None means "no
+        # header" (M-4342 Y1). It is a WEEK header: the year is unknown, and the week comes from
+        # the band's own pixels where a separate digit token bounds the cell (never the OCR
+        # digit), else it stays unread so the caller stops.
+        week_word, digit_word, glued = yearless
+        week = None
+        if not glued:
+            week = header_band.digits_from_band(
+                getattr(frame, "png", None), week_word["box"], week_word["box"],
+                digit_box=digit_word["box"] if digit_word is not None else None)
+        return {"year": None, "phase": "WEEK", "week": week}
     # The postseason/offseason header may carry no year ("WILDCARD WEEK", "STAFF WEEK"). Match
     # whole tokens at the start of a short line, so a "RE-SIGNING?" card is not read as RE-SIGN.
     # A frame that also carries a year-less `WEEK n` line is a regular-season hub, and a bare round
@@ -703,6 +784,14 @@ def _week_header_unread(head):
     """
     return (isinstance(head, dict) and head.get("phase") == "WEEK"
             and not isinstance(head.get("week"), int))
+
+
+def _proven_head(head):
+    """`head`, or None when it is a WEEK header whose digit did not read.
+
+    Receipts name a stop; a `WEEK None` from an unread digit is not a stop, so the save's own
+    header stands in for it (audit-c1 M-4342 L3)."""
+    return None if _week_header_unread(head) else head
 
 
 def read_game_clock(frame):
@@ -6870,12 +6959,18 @@ def sim_season(pilot, save=None, to="regular-season-end", watcher=None, folder=N
         head = {"year": None, "phase": "WEEK", "week": week}
     if _week_header_unread(head):
         # Both the hub and the save header failed to name a week, and the hub still says WEEK:
-        # an unknown week is never simmed (M-4342 N1).
-        week = _save_week(_latest_save(save_path, auto_path) if franchise else save_path)
-        if week is None:
-            pilot.stop(f"the hub reads {head.get('year')} WEEK with no readable digit and the save "
-                       f"has no week either: refusing to sim an unknown week", Stuck)
-        head = {"year": head.get("year"), "phase": "WEEK", "week": int(week)}
+        # an unknown week is never simmed (M-4342 N1). A PRESEASON or OFFSEASON save is the
+        # exception the hub cannot show: its own header names the phase and its stage is the
+        # stop, so a run started from it uses the disk header instead of stopping with no week
+        # (audit-c1 M-4342 L1).
+        if isinstance(disk, dict) and disk.get("phase") in ("PRESEASON", "OFFSEASON"):
+            head = disk
+        else:
+            week = _save_week(_latest_save(save_path, auto_path) if franchise else save_path)
+            if week is None:
+                pilot.stop(f"the hub reads {head.get('year')} WEEK with no readable digit and the save "
+                           f"has no week either: refusing to sim an unknown week", Stuck)
+            head = {"year": head.get("year"), "phase": "WEEK", "week": int(week)}
     # The start week the end-of-season proof counts from is the SAVE's own header when it reads, and
     # the hub only as the fallback (M-3228 F2, audit-c1 M-3298 §4). The hub OCR slips on the
     # year-carrying header — `p5loopd/week_05/0021` and `week_01-6/0022` read `WEEK 1` where the save
@@ -7086,7 +7181,7 @@ def _advance_after_preflight(pilot, *, save, franchise, quit, folder, progress, 
     # in the offseason the hub usually carries no phase word and its cards say things like "STAFF
     # SHAKE", so the save's own stage is the stop; the hub header is only used in season.
     before = before_save if (before_save or {}).get("phase") in ("OFFSEASON", "PRESEASON") \
-        else (hub_head or before_save)
+        else (_proven_head(hub_head) or before_save)
     verified, missing = None, []
     if franchise:
         # P8-12 F3 (JR's ruling, M-1364 §4): this job presses the advance and then copies the
@@ -7113,7 +7208,7 @@ def _advance_after_preflight(pilot, *, save, franchise, quit, folder, progress, 
         pilot.look()
     else:
         hub_read = _week_now(pilot, allow_unreadable=True)
-        after = hub_read or after_save
+        after = _proven_head(hub_read) or after_save
     landing = pilot.screen
     # "Did the advance move?" is judged over a bounded settle and the copy comes *after* the last
     # read (M-3276 HIGH-2, M-3282 HIGH-2). Madden writes the autosave a beat after the sim overlay

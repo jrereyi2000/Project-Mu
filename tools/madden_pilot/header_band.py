@@ -11,9 +11,12 @@ capture, no extra driver command:
 
 * **The anchor is the frame's own OCR words, and the line has to BE the header.** The band is
   read only when one OCR line is exactly a year word (``2026`` / ``2026.`` / ``2026:``)
-  immediately followed by a bare ``WEEK`` word and nothing after it, which is exactly the failed
-  look. The digits are then the glyphs immediately right of the ``WEEK`` word — the cell
-  measured at x 308-322, y 147-163 of the audit's 1920x1080 frames. A number elsewhere on the
+  immediately followed by a bare ``WEEK`` word and nothing after it, or the whole header glued
+  into one word (``2028:WEEKU`` / ``2027:WEEK``), which is exactly the failed look. The colon
+  form anchors too since JR's 2026-12-10 decision (M-4373); a glued token has its digit cell
+  inside the word, so it anchors the header but yields no read. The digits are then the glyphs
+  immediately right of the ``WEEK`` word — the cell measured at x 308-322, y 147-163 of the
+  audit's 1920x1080 frames. A number elsewhere on the
   header (``2026``, the week number in a news line) is never the week, and a ``WEEK`` word that
   already carries its digit (``WEEK12``) is left to the existing reader, so this path cannot
   widen what counts as the week. **A sentence that merely holds a year and the word ``Week`` is
@@ -43,6 +46,9 @@ REGULAR_WEEKS = 18        # a regular-season week is 1-18; anything else is not 
 
 _YEAR = re.compile(r"20\d\d[.:,]?")
 _WEEK = re.compile(r"WEEK")
+# A year and the WEEK token OCR glued into one word (`2028:WEEKU`, `2027:WEEK`), a real hub
+# header whose digit cell W1 measures inside the token (M-4373/JR, 2026-12-10).
+_GLUED_YEAR_WEEK = re.compile(r"20\d\d[.:,]?WEEK\S*")
 # The sim overlay's own sentence, never the header (M-1395 LV1).
 OVERLAY_WORDS = ("SIMULATING", "ADVANCING")
 
@@ -95,11 +101,14 @@ def anchor(frame):
     the header and read the overlay's own digits from (M-1395 LV1). A frame holding the overlay
     anchors nothing at all.
 
-    The colon form (``2027: WEEK``) does not anchor *on its own*, and that is deliberate: the
-    preseason hub draws the same header, so a colon header with no digit word is left to the
-    phase paths and the caller's save (``PRESEASON``), never read as regular-season week N — a
-    ``--to week N`` started in the preseason must not see preseason week N as regular week N and
-    stop early. Where OCR reads the digit, ``_WEEK_RE`` takes ``2026: WEEK 7`` as it always did.
+    The colon form (``2027: WEEK``) anchors too since JR's 2026-12-10 decision (M-4373): the
+    preseason hub draws the same header, so the caller's save still decides the phase, and the
+    band reads the header's own digit cell instead of leaving every colon frame unproven. The
+    words anchor the band; they never decide what week it is — the digit cell's pixels do, and an
+    unsure read is still no read. A year and WEEK glued into one word (``2028:WEEKU``,
+    ``2027:WEEK``) also anchors as the header; its digit cell lies **inside** the token, so the
+    band cannot crop it and the read stays unproven (``week: None``) — a person looks rather than
+    a wrong week being invented.
 
     **A mangled digit still anchors** (M-1790, 2026-11-16): the live week-4 hub read its digit as
     ``a`` — ``2026: WEEK a`` — and OCR printed that one glyph in the digit's own cell, so the line
@@ -470,7 +479,15 @@ def _anchor_words(frame):
     for line in groups.values():
         words = sorted(line, key=lambda w: (float(w["box"][0]), float(w["box"][1])))
         for index, word in enumerate(words):
-            if not _YEAR.fullmatch(str(word.get("text") or "").strip()):
+            text = str(word.get("text") or "").strip()
+            if _GLUED_YEAR_WEEK.fullmatch(text.upper()):
+                # The whole header is one OCR word: year, WEEK and the mangled/glued digit cell.
+                # Anchoring it keeps the header read a WEEK header (never a phase or no header);
+                # the crop right of the token cannot see a digit drawn inside it, so no read.
+                if words[index + 1:]:
+                    continue              # a sentence after the token is not the header
+                return word, word, None
+            if not _YEAR.fullmatch(text):
                 continue
             if index + 1 >= len(words):
                 continue                      # a year with nothing after it is not the header
@@ -478,8 +495,6 @@ def _anchor_words(frame):
                 continue                      # ... the word right after it has to be WEEK
             rest = words[index + 2:]
             if not rest:
-                if str(word.get("text") or "").strip().endswith(":"):
-                    continue                  # the preseason guard: colon + no digit word
                 return word, words[index + 1], None   # the digit was dropped: the band's own job
             mangled = str(rest[0].get("text") or "").strip()
             if len(rest) != 1:
@@ -519,6 +534,11 @@ def read_band_header(frame):
     header path stay as they were."""
     year, week, digit = _anchor_words(frame)
     if year is None:
+        return None
+    if year is week:
+        # A glued `2028:WEEKU` / `2027:WEEK` token: the digit cell is inside the token, so a crop
+        # right of it reads nothing. The caller keeps the header unproven (week None) rather than
+        # taking a glyph of the token for a week.
         return None
     week_number = digits_from_band(getattr(frame, "png", None), year["box"], week["box"],
                                    digit_box=digit["box"] if digit is not None else None)
