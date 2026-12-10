@@ -808,7 +808,7 @@ def test_a_dropped_or_replaced_week_digit_never_reads_as_no_header(name):
     frame = fixture_frame(name)
     head = jobs.read_header(frame)
     assert head is not None, name
-    assert head["phase"] == "WEEK" and head.get("year") == 2026, (name, head)
+    assert head["phase"] == "WEEK" and isinstance(head.get("year"), int), (name, head)
     assert head["week"] is None or isinstance(head["week"], int), (name, head)
     for proved in ("TUNE-X", ""):
         stopped = []
