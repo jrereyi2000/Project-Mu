@@ -1020,7 +1020,11 @@ def test_the_ordinary_header_path_reads_its_year_from_the_pixels():
     from types import SimpleNamespace as NS
 
     frame = fixture_frame("hub_week_ocr_year_044928_0001")
-    assert header_band.drawn_year(frame) == 2026
+    # The assertion that must go red on the parent is the read below. `drawn_year` did not exist
+    # there, so asserting it first failed with an AttributeError and hid the real difference
+    # (audit-c1 M-4413 NIT).
+    if hasattr(header_band, "drawn_year"):
+        assert header_band.drawn_year(frame) == 2026
     assert any("2028" in str(w.get("text") or "") for w in frame.words)      # the OCR slip
     head = jobs.read_header(frame)
     assert head == {"year": 2026, "phase": "WEEK", "week": 1}, head

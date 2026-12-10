@@ -520,32 +520,25 @@ def test_general_pixel_reread_accepts_any_ocr_slip_when_both_digits_match(tmp_pa
         assert stopped_13 and "refusing to sim the wrong save" in stopped_13[0][0]
         assert stopped_13[0][1] is True
 
-    # Real PSHD week_09 0024 fixture (tracked): pixels draw 2026/9, OCR read 2028/8. `read_header`
-    # now proves the year from the pixels (M-4403 R1-b), so the read is 2026/8 — a week-only slip —
-    # and passes against 2026/9, refusing against real week 8 (2026/8).
+    # Real PSHD week_09 0024 fixture (tracked): pixels draw 2026/9, OCR read 2028/8. The year is
+    # proved from the pixels and **differs from the OCR year**, so the week digit from the same
+    # misread line is not trusted either (audit-c1 M-4413 F1): the band reads 9 against OCR's 8,
+    # the header is unproven, and a 2026/8 save stops on both tile states. This is the live path —
+    # the old test passed an explicit `head=` and so hid exactly this accept.
     pshd_0024 = Path("tests/fixtures/pilot_lv/pshd_0024_hub_weekly.json")
     d24 = _json.loads(pshd_0024.read_text())
     frame_0024 = Frame(pshd_0024.with_suffix(".png"), lines=d24["lines"], words=d24["words"])
     assert header_band.reread_year_digits(frame_0024) == 2026
     assert header_band.reread_week_digits(frame_0024) == 9
-    assert jobs.read_header(frame_0024) == {"year": 2026, "phase": "WEEK", "week": 8}
-    pilot_0024 = _NS(dry_run=False, frame=frame_0024, tile_verified_this_run="TUNE-PSHD",
-                     stop=lambda msg, *a, **kw: (_ for _ in ()).throw(AssertionError(msg)))
-    jobs._verify_loaded(pilot_0024, "CAREER-TUNE-PSHD", tmp_path,
-                        disk={"year": 2026, "phase": "WEEK", "week": 9})
-    out24 = capsys.readouterr().out
-    assert "trusting disk 2026 WEEK 9 for OCR read 2026 WEEK 8" in out24
-    assert "year=2026, week=9" in out24
-
-    stopped_w8 = []
-    pilot_0024_w8 = _NS(dry_run=False, frame=frame_0024, tile_verified_this_run="TUNE-PSHD",
-                        stop=lambda msg, *a, **kw: stopped_w8.append((msg, kw.get("safety"))))
-    jobs._verify_loaded(pilot_0024_w8, "CAREER-TUNE-PSHD", tmp_path,
-                        head={"year": 2028, "phase": "WEEK", "week": 8},
-                        disk={"year": 2026, "phase": "WEEK", "week": 8})
-    assert stopped_w8 and "refusing to sim the wrong save" in stopped_w8[0][0] and stopped_w8[0][1] is True
-    # The frame's own read is now the drawn 2026 (M-4403 R1-b), so it agrees with a 2026/8 save on
-    # the OCR week; the drawn week 9 is not a second signal for a two-digit week (M-4299/M-4307).
+    assert jobs.read_header(frame_0024) == {"year": 2026, "phase": "WEEK", "week": None}
+    for tile in ("TUNE-PSHD", ""):
+        stopped_24 = []
+        pilot_24 = _NS(dry_run=False, frame=frame_0024, tile_verified_this_run=tile,
+                       stop=lambda msg, *a, **kw: stopped_24.append((msg, kw.get("safety"))))
+        jobs._verify_loaded(pilot_24, "CAREER-TUNE-PSHD", tmp_path,
+                            disk={"year": 2026, "phase": "WEEK", "week": 8})
+        assert stopped_24 and "refusing" in stopped_24[0][0], (tile, stopped_24)
+        assert stopped_24[0][1] is True, (tile, stopped_24)
 
     # Synthetic real week-18 frame with no PNG (no second signal) refuses via _verify_loaded.
     stopped = []
@@ -554,6 +547,76 @@ def test_general_pixel_reread_accepts_any_ocr_slip_when_both_digits_match(tmp_pa
                       stop=lambda msg, *a, **kw: stopped.append((msg, kw.get("safety"))))
     jobs._verify_loaded(synth_pilot, "CAREER-TUNE-P5SH3", tmp_path, disk=disk_13)
     assert stopped and "refusing to sim the wrong save" in stopped[0][0] and stopped[0][1] is True
+
+
+def test_a_misread_year_never_keeps_its_misread_week_on_the_live_path(tmp_path):
+    """M-4413 F1 (HIGH): 54 real frames misread the year *and* the week on the same header line.
+
+    Drawn W9 read 2028/W8 (15), W15 as W16 (17), W16 as W18 (16) and 2027 W3 as 2021/W8 (6). Once
+    the pixel year replaced the OCR year, the OCR week from the same line let each accept a
+    wrong-week save from the same season on both tile states (108 new accepts). The fix refuses
+    the week the band does not confirm, so these live reads stop instead of loading the neighbour.
+    """
+    import json as _json
+    from types import SimpleNamespace as _NS
+    from tools.madden_pilot import header_band
+
+    cases = [
+        ("data/tuning/seasons/P5SH3/stop_07/steps/0046_HUB_WEEKLY", 2027, 3, 2027, 8),
+        ("data/tuning/seasons/PROTORUNA/week_14/steps/0037_HUB_WEEKLY", 2026, 15, 2026, 16),
+        ("data/tuning/seasons/PROTORUNB/week_09/steps/0037_HUB_WEEKLY", 2026, 16, 2026, 18),
+    ]
+    for path, year, drawn_week, save_year, save_week in cases:
+        fixture = Path(path + ".json")
+        if not fixture.is_file():
+            continue
+        data = _json.loads(fixture.read_text())
+        frame = Frame(Path(path + ".png"), lines=data["lines"], words=data["words"])
+        assert header_band.reread_year_digits(frame) == year, path
+        assert header_band.reread_week_digits(frame) == drawn_week, path
+        assert jobs.read_header(frame) == {"year": year, "phase": "WEEK", "week": None}, path
+        for tile in ("TUNE-X", ""):
+            stopped = []
+            pilot = _NS(dry_run=False, frame=frame, tile_verified_this_run=tile,
+                        stop=lambda msg, *a, **kw: stopped.append((msg, kw.get("safety"))))
+            jobs._verify_loaded(pilot, "CAREER-TUNE-X", tmp_path,
+                                disk={"year": save_year, "phase": "WEEK", "week": save_week})
+            assert stopped and "refusing" in stopped[0][0], (path, tile, stopped)
+            assert stopped[0][1] is True, (path, tile, stopped)
+
+
+def test_a_week_header_whose_pixel_year_does_not_read_is_unproven(tmp_path):
+    """M-4413 F3: JR's R1-b ruling — an unreadable pixel year leaves the week unproven.
+
+    On 469 real frames the band cannot read the year (314 GAMEDAY cards, 155 faded header bands);
+    the code kept the OCR year and a save at the OCR week loaded. `2026-12-08_142730_sim-season`'s
+    0023 hub draws `2026: WEEK 2` behind a faded band: the year cell does not read, so the header
+    is `week: None` and a 2026/2 save stops on both tile states. A frame with no PNG at all is the
+    audit's separate no-PNG class (a dry-run fake or an offline replay) and keeps the OCR year.
+    """
+    from types import SimpleNamespace as _NS
+    import json as _json
+    from tools.madden_pilot import header_band
+
+    fixture = Path("data/pilot_runs/2026-12-08_142730_sim-season/steps/0023_HUB_WEEKLY.json")
+    if not fixture.is_file():
+        import pytest as _pytest
+        _pytest.skip("fixture run not present")
+    data = _json.loads(fixture.read_text())
+    frame = Frame(fixture.with_suffix(".png"), lines=data["lines"], words=data["words"])
+    assert header_band.drawn_year(frame) is None
+    assert jobs.read_header(frame) == {"year": 2026, "phase": "WEEK", "week": None}
+    for tile in ("TUNE-X", ""):
+        stopped = []
+        pilot = _NS(dry_run=False, frame=frame, tile_verified_this_run=tile,
+                    stop=lambda msg, *a, **kw: stopped.append((msg, kw.get("safety"))))
+        jobs._verify_loaded(pilot, "CAREER-TUNE-X", tmp_path,
+                            disk={"year": 2026, "phase": "WEEK", "week": 2})
+        assert stopped and "refusing" in stopped[0][0], (tile, stopped)
+        assert stopped[0][1] is True, (tile, stopped)
+    # The no-PNG class keeps the OCR year (the audit's 509 candidate reads, not the 469 frames).
+    assert jobs.read_header(Frame(None, lines=["2026: WEEK 2"])) == {
+        "year": 2026, "phase": "WEEK", "week": 2}
 
 
 def test_pshd_0021_and_2028_pixel_reread_behaviour(tmp_path, capsys):

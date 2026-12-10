@@ -199,13 +199,15 @@ def test_an_offseason_start_is_refused_before_anything_is_loaded_or_pressed(tmp_
 
 
 def test_the_preseason_switch_never_takes_a_stale_autosave_week(tmp_path, notices, monkeypatch):
-    """M-4403 F3 (LOW, timing-dependent): the switch took the hub's stage number for a week.
+    """M-4413 F2 (LOW, timing-dependent): the switch took a stale autosave's WEEK for the switch.
 
-    The named save is PRESEASON_3; an earlier stopped run left a newer `-AUTOSAVE` at WEEK 1 and
-    Madden's own write lags, so `_latest_save` returns that stale autosave at the switch. The hub
-    draws preseason stage 4 exactly like a regular-season week (`2027: WEEK 4`), and the run
-    reported `ok, end_week 4` while the game was at PRESEASON_4. The switch now re-reads the save
-    over the settle and refuses when the hub's week disagrees with it.
+    The real preseason stages are PRESEASON_0..3 and the hub draws stage k as `WEEK k+1`
+    (`PRESEASON_1` -> `2027: WEEK 2`); `PRESEASON_4` does not exist. An earlier stopped run left a
+    newer `-AUTOSAVE` at WEEK 2 and Madden's own write lags, so `_latest_save` returns that stale
+    autosave at the switch. Its WEEK 2 matched the hub's drawn stage and the run switched to the
+    regular season early. `to=week 3` reported `ok, end_week 3` while the game was at PRESEASON_2
+    (same on the parent). The settle now takes only a file this run's advance wrote (`before`'s
+    start mtimes), so the stale autosave is never the switch's answer and the run hands back.
     """
     import os
     import time
@@ -216,16 +218,16 @@ def test_the_preseason_switch_never_takes_a_stale_autosave_week(tmp_path, notice
     ap = folder / "CAREER-TUNE-X-AUTOSAVE"
     sp.write_bytes(b"named")
     ap.write_bytes(b"auto")
-    now = time.time()
-    os.utime(sp, (now - 100, now - 100))
-    os.utime(ap, (now, now))
+    start = time.time()
+    os.utime(sp, (start - 100, start - 100))     # both predate this run: neither has moved yet
+    os.utime(ap, (start - 50, start - 50))       # ... and the stale autosave is the newer file
 
     def save_header(path):
         if str(path).endswith("-AUTOSAVE"):
-            return _wk(1)                    # the run-ahead autosave the earlier run left behind
-        return _pre(3)
+            return _wk(2)                    # the run-ahead autosave the earlier run left behind
+        return _pre(0)
 
-    heads = [_wk(3), _wk(4), None, None, None]
+    heads = [_wk(1), _wk(2), _wk(3), None, None, None]
     monkeypatch.setattr(jobs, "_week_now",
                         lambda pilot, allow_unreadable=False: heads.pop(0) if heads else None)
     monkeypatch.setattr(jobs, "_save_header", save_header)
@@ -234,8 +236,59 @@ def test_the_preseason_switch_never_takes_a_stale_autosave_week(tmp_path, notice
     monkeypatch.setattr(jobs, "_guard_clone_sha", lambda *a, **k: None)
     fake, _ = fake_madden(week=1)
     p = make_pilot(tmp_path, fake)
-    out = jobs.sim_season(p, save="CAREER-TUNE-X", to="week 2", watcher=lambda: False,
+    out = jobs.sim_season(p, save="CAREER-TUNE-X", to="week 3", watcher=lambda: False,
                           folder=folder, preflight=False, quit=False)
     assert out["status"] != "ok", out
     assert out["status"] == "stopped" and out["kind"] == "Stuck", out
-    assert "switch reads" in out["reason"], out["reason"]
+    # Neither a league-week read (`end_week`) nor a false regular-season start was taken.
+    assert out.get("weeks_simmed") in (0, 1), out
+
+
+def test_the_preseason_switch_requires_a_readable_hub_week(tmp_path, notices, monkeypatch):
+    """M-4413 F2: a weekless hub no longer skips the switch's agreement check.
+
+    The named save moved during the run and reads WEEK 5, while the hub's header dropped its digit
+    (`2027: WEEK`). The parent treated the weekless hub as no hub at all (`_proven_head` -> None)
+    and took the save's WEEK read as the switch; the fix stops, because neither read proves the
+    regular season has started.
+    """
+    import os
+    import time
+
+    folder = tmp_path / "saves"
+    folder.mkdir()
+    sp = folder / "CAREER-TUNE-X"
+    ap = folder / "CAREER-TUNE-X-AUTOSAVE"
+    sp.write_bytes(b"named")
+    ap.write_bytes(b"auto")
+    start = time.time()
+    os.utime(sp, (start - 200, start - 200))     # the run's start read, before any advance
+    os.utime(ap, (start - 300, start - 300))
+
+    def sim(pilot, **kw):
+        # This run's advance writes the named save; only now has its timestamp moved.
+        os.utime(sp, (time.time() + 5, time.time() + 5))
+
+    calls = {"n": 0}
+
+    def save_header(path):
+        calls["n"] += 1
+        if calls["n"] == 1:                     # the start read, before anything is pressed
+            return _pre(0)
+        return _wk(5)                           # the moved save's post-advance read
+
+    heads = [_wk(1), {"year": 2027, "phase": "WEEK", "week": None}, None, None]
+    monkeypatch.setattr(jobs, "_week_now",
+                        lambda pilot, allow_unreadable=False: heads.pop(0) if heads else None)
+    monkeypatch.setattr(jobs, "_save_header", save_header)
+    monkeypatch.setattr(jobs, "_sim_one_week", sim)
+    monkeypatch.setattr(jobs, "_load_franchise", lambda *a, **k: None)
+    monkeypatch.setattr(jobs, "_guard_clone_sha", lambda *a, **k: None)
+    fake, _ = fake_madden(week=1)
+    p = make_pilot(tmp_path, fake)
+    out = jobs.sim_season(p, save="CAREER-TUNE-X", to="week 6", watcher=lambda: False,
+                          folder=folder, preflight=False, quit=False)
+    assert out["status"] != "ok", out
+    assert out["status"] == "stopped" and out["kind"] == "Stuck", out
+    assert "no readable week" in out["reason"], out["reason"]
+

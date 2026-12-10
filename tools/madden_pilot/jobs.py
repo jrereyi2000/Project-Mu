@@ -679,9 +679,13 @@ def read_header(frame):
 
     **The year is proved from the pixels on this path too** (JR's 2026-12-10 decision, audit-c1
     M-4403 R1-b): when the line OCR read carries its year word, the drawn year wins wherever
-    `header_band.drawn_year` can read the cell — 103 corpus frames draw 2026 and read `2028:`, and
-    55 of them accepted a 2028 save at the drawn week. A cell that does not read keeps the OCR
-    year (the colon band path's fallback), so a header OCR read is never turned into a stop.
+    `header_band.drawn_year` can read the cell — 153 corpus frames are corrected (103 draw 2026
+    and read `2028:`, 50 draw 2027 and read `2021:`), all checked by eye. A real frame (its PNG
+    exists) whose year cell cannot be read is left **unproven** — `week: None` — rather than
+    loaded on the OCR year (JR's R1-b ruling, audit-c1 M-4413 F3); a frame with no PNG (a dry-run
+    fake or an offline replay) keeps the OCR year. **The week from a misread line is not trusted
+    either** (audit-c1 M-4413 F1): when the drawn year differs from the OCR year, the OCR week is
+    kept only if the band's own pixels read the same week, otherwise the header is unproven.
 
     A week header whose digit OCR dropped or replaced and whose band read also fails is handed
     back as {"phase": "WEEK", "week": None}, never None (audit-c1 M-4342 N2): None means "no
@@ -720,15 +724,31 @@ def read_header(frame):
             digits = m.group(2).translate(str.maketrans({"I": "1", "L": "1", "|": "1", "!": "1", "O": "0"}))
             if digits.isdigit():
                 year = int(m.group(1))
+                week = int(digits)
                 drawn = header_band.drawn_year(frame)
-                if drawn is not None:
-                    # The header's own line draws its year in the same condensed numerals as its
-                    # week, and OCR misreads it — 103 corpus frames draw 2026 and read `2028:`, of
-                    # which 55 accepted a 2028 save at the drawn week (audit-c1 M-4403 R1-b, JR's
-                    # 2026-12-10 ruling: the pixel year everywhere). A cell that does not read
-                    # keeps the OCR year, as the colon band path does.
+                if drawn is None:
+                    # JR's R1-b ruling (2026-12-10, audit-c1 M-4403/M-4413 F3): a week read whose
+                    # year the pixels cannot prove leaves the header unproven, so `_verify_loaded`
+                    # stops. It covers the 469 real frames whose year cell does not read (the
+                    # audit's own count leaves out the 509 candidate reads with no PNG). A frame
+                    # whose PNG is missing is not a live look — a dry-run fake, an offline replay
+                    # or a frame saved without its picture — and keeps the OCR year the colon path
+                    # falls back to.
+                    png = getattr(frame, "png", None)
+                    if png and header_band.has_picture(frame):
+                        week = None
+                elif drawn != year:
+                    # The same line's year word was misread, so its week digit cannot be trusted
+                    # either (audit-c1 M-4413 F1): 54 corpus frames draw W9/W15/W16/W3 and OCR
+                    # read both year and week wrong, and keeping the OCR week let them accept a
+                    # wrong-week save from the same season on both tile states. The band's own
+                    # digits are the only second signal; where it reads nothing or another week
+                    # the read is unproven (None) and the caller stops. It is used only to
+                    # refuse — a band read never settles a two-digit disagreement (M-4299).
+                    if header_band.reread_week_digits(frame) != week:
+                        week = None
                     year = drawn
-                return {"year": year, "phase": "WEEK", "week": int(digits)}
+                return {"year": year, "phase": "WEEK", "week": week}
     for line in frame.lines:
         m = _PHASE_RE.search(str(line).upper())
         if m:
@@ -6892,7 +6912,25 @@ def _offseason_start_refusal(disk):
     return None
 
 
-def _settled_save_header(pilot, first, save_path, auto_path):
+def _moved_since(before, path, save_path, auto_path):
+    """True when `path` has been written since the run started (`before` holds the start mtimes).
+
+    The preseason switch may take a WEEK read only from a save file this run's own advance wrote
+    (audit-c1 M-4413 F2). An earlier stopped run's `-AUTOSAVE` can be the newest file in the
+    folder and still sit at WEEK 2 from a previous season's advance; its mtime never moves during
+    this run, so it is never the switch's answer. `before` None keeps the caller's old behaviour
+    (nothing to compare against)."""
+    if not isinstance(before, dict):
+        return True
+    key = "autosave" if Path(path) == Path(auto_path) else "save"
+    start = before.get(key)
+    if start is None:
+        return True                  # the file was not there at the start: nothing to compare
+    now = _mtime(path)
+    return now is not None and now > start
+
+
+def _settled_save_header(pilot, first, save_path, auto_path, before=None):
     """The newest save file's own header, taken only when two reads agree (the preseason switch).
 
     `advance` re-reads a stop over `SAVE_SETTLE_LOOKS` because Madden writes the autosave a beat
@@ -6900,16 +6938,29 @@ def _settled_save_header(pilot, first, save_path, auto_path):
     M-4403 F3). A single read there can name a run-ahead `-AUTOSAVE` an earlier stopped run left at
     WEEK 1 while the real advance is still a preseason stage, and the hub draws that stage exactly
     like a regular-season week. `first` is the read the caller already made; the polls go through
-    `pilot.sleep` (never `time.sleep`), and a header that stops changing is the file's own answer."""
+    `pilot.sleep` (never `time.sleep`), and a header that stops changing is the file's own answer.
+
+    **Only a file written since this run started may answer** (audit-c1 M-4413 F2): a stale
+    `-AUTOSAVE` at WEEK 2 with a lagging write still matched the hub's drawn stage `WEEK 3` before
+    this rule, because the settle kept returning the stale file. `before` is the run's start
+    mtimes; when the newest file has not moved, the poll waits. A settle that never sees a moved
+    file returns None, so the caller stops with both reads rather than simming from a guess."""
     head = first
+    moved = False
     for _ in range(SAVE_SETTLE_LOOKS):
         if not isinstance(head, dict):
             return head
         pilot.sleep(SAVE_SETTLE_POLL)
-        again = _save_header(_latest_save(save_path, auto_path))
+        path = _latest_save(save_path, auto_path)
+        if not _moved_since(before, path, save_path, auto_path):
+            continue
+        moved = True
+        again = _save_header(path)
         if _stop_key(again) == _stop_key(head):
             return again
         head = again
+    if before is not None and not moved:
+        return None
     return head
 
 
@@ -7114,9 +7165,10 @@ def sim_season(pilot, save=None, to="regular-season-end", watcher=None, folder=N
                 # settle (audit-c1 M-4403 F3): a run-ahead `-AUTOSAVE` an earlier stopped run left
                 # at WEEK 1, plus a lagging write, makes a single read name the wrong stop while
                 # the hub draws the preseason stage as `WEEK 4`. Re-read over the bound `advance`
-                # uses; if the save still says WEEK, the hub has to agree on the week or the run
-                # hands back instead of simming from a guess.
-                save_head = _settled_save_header(pilot, save_head, save_path, auto_path)
+                # uses, and take only a save file this run's own advance wrote (audit-c1 M-4413
+                # F2); if the save still says WEEK, the hub must read a week and agree on it, or
+                # the run hands back instead of simming from a guess.
+                save_head = _settled_save_header(pilot, save_head, save_path, auto_path, before=before)
                 if not isinstance(save_head, dict):
                     pilot.stop("the save's own header can't be read at the preseason switch: the "
                                "hub's week is a preseason stage, so the season can't be proved", Stuck)
@@ -7124,9 +7176,16 @@ def sim_season(pilot, save=None, to="regular-season-end", watcher=None, folder=N
                 new = save_head
             elif save_head.get("phase") == "WEEK":
                 hub = _proven_head(new)
-                if isinstance(hub, dict) and hub.get("phase") == "WEEK" \
-                        and isinstance(hub.get("week"), int) \
-                        and isinstance(save_head.get("week"), int) \
+                if not (isinstance(hub, dict) and hub.get("phase") == "WEEK"
+                        and isinstance(hub.get("week"), int)):
+                    # A weekless hub proves no week, and the save's WEEK read is the one that may
+                    # have come from a run-ahead autosave: without the hub's own week neither
+                    # proves the stop (audit-c1 M-4413 F2).
+                    pilot.stop(f"the preseason to regular-season switch reads {save_head.get('year')} "
+                               f"WEEK {save_head.get('week')} from the save, but the hub has no "
+                               f"readable week: neither proves the stop, so the run hands back "
+                               f"instead of simming from a guess", Stuck)
+                if isinstance(save_head.get("week"), int) \
                         and hub["week"] != save_head["week"]:
                     pilot.stop(f"the preseason to regular-season switch reads {save_head.get('year')} "
                                f"WEEK {save_head['week']} from the save and {hub.get('year')} WEEK "

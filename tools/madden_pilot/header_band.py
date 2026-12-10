@@ -466,6 +466,25 @@ def year_from_band(png, week_box, scale=3):
     return int(digits)
 
 
+def has_picture(frame):
+    """True when the frame's own PNG is on disk and a picture PIL can open.
+
+    The ordinary path uses this to tell a **real look** — whose year cell failing to read leaves
+    the header unproven (JR's R1-b ruling, audit-c1 M-4413 F3) — from a synthetic or offline frame
+    (a dry-run fake, a replay with no PNG, a test's stub bytes) that keeps the OCR-year fallback.
+    A missing path, a stub file or an unreadable image is not a picture."""
+    png = getattr(frame, "png", None)
+    if not png:
+        return False
+    try:
+        from PIL import Image
+        with Image.open(png) as image:
+            image.verify()
+        return True
+    except Exception:
+        return False
+
+
 def drawn_year(frame):
     """The hub header's 4-digit year read from the pixels **of its own line**, or None.
 
@@ -474,9 +493,11 @@ def drawn_year(frame):
     misreads — 103 of the corpus's frames draw 2026 and read `2028:` (55 of them then accepted a
     2028 save at the drawn week) and 50 draw 2027 and read `2021:` — so the drawn year wins
     wherever the cell can be read (JR's 2026-12-10 decision, audit-c1 M-4403 R1-b);
-    `year_from_band` reads all 153 of those frames correctly. `None` is "the cell did not read",
-    and the caller keeps the OCR year, exactly as the colon band path does: a header whose cell
-    cannot be read is not turned into a stop when OCR did name a year.
+    `year_from_band` reads all 153 of those frames correctly. `None` is "the cell did not read":
+    the ordinary caller now leaves the header unproven (`week: None`, a stop) on a real frame
+    whose PNG exists (JR's R1-b ruling, audit-c1 M-4413 F3), and keeps the OCR year only for a
+    frame with no PNG (a dry-run fake or an offline replay). The colon band path still falls back
+    to the OCR year for its own reads.
     """
     _, week = _find_header_words(frame)
     if week is None:
