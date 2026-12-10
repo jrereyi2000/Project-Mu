@@ -3721,6 +3721,8 @@ def prepare_progression(cur, deps, snapshot, stage, season, week, source_fingerp
                                    for a in prepared["aligned"]]
     if prepared.get("stale_skipped"):
         info["stale_skipped"] = prepared["stale_skipped"]
+    if prepared.get("caught_up"):
+        info["caught_up"] = prepared["caught_up"]
     return prepared, info
 
 

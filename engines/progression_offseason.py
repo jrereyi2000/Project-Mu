@@ -94,6 +94,75 @@ def annual_start_ratings(cur, player_id, earned_season):
     return dict(current["base_ratings"])
 
 
+def prepare_catch_up(cur, rows, *, application_season, source_fingerprint, rules_version,
+                     pgid_by_player=None, week=24, config=None, replace_prepared=False):
+    """Prepare zero-development catch-up receipts for in-save states 2 or more seasons behind.
+
+    `prepare_offseason` can only reconcile a state whose application season is `application_season - 1`; a
+    straggler further behind had no route forward, so it refused every weekly plan for the whole league once
+    he was in the save (M-4344 NEW-1, player 1628). This receipt closes that gap without inventing
+    development: the save is the authority (each target is the save's own rating, so the write is a no-op) and
+    the receipt only moves his application season to `application_season`, marked `aligned: true` and
+    `catch_up_from: <the season he was stuck at>`. Each row needs player_id, target_ratings, target_band,
+    position and catch_up_from; the caller selects only players this save carries and has ratings for.
+    """
+    events = []
+    with state._savepoint(cur):
+        for row in rows:
+            pid = row["player_id"]
+            ordinal = f"catch-up:{int(row['catch_up_from'])}"
+            existing = next((e for e in state.load_events(cur, pid, application_season, status=None)
+                             if e["kind"] == "OFFSEASON" and e["ordinal"] == ordinal
+                             and e["rules_version"] == rules_version), None)
+            if existing:
+                if existing["status"] == "APPLIED":
+                    replay_state = state.load_state(cur, pid)
+                    if (replay_state is None or replay_state["revision"] != existing["base_revision"] + 1
+                            or replay_state["application_season"] != existing["application_season"]):
+                        raise state.ProgressionStateError("historical catch-up replay cannot overwrite newer state")
+                if existing["status"] != "APPLIED":
+                    replay_state = state.load_state(cur, pid)
+                    if replay_state is None or replay_state["revision"] != existing["base_revision"]:
+                        raise state.ProgressionStateError("pending catch-up has a stale authoritative revision")
+                    if existing["source_fingerprint"] != source_fingerprint:
+                        if not replace_prepared:
+                            raise state.ProgressionStateError("pending catch-up has a different source")
+                        cur.execute("DELETE FROM progression_evidence_consumption WHERE event_id=%s",
+                                    (existing["event_id"],))
+                        cur.execute("DELETE FROM progression_events WHERE event_id=%s", (existing["event_id"],))
+                        existing = None
+                if existing is not None:
+                    events.append(existing)
+                    continue
+            current = state.load_state(cur, pid)
+            if current is None:
+                raise state.ProgressionStateError("explicit neutral bootstrap required")
+            if current["application_season"] >= application_season:
+                raise state.ProgressionStateError(
+                    f"player {pid}: a catch-up receipt only moves a state forward (his state is at "
+                    f"{current['application_season']}, and this pass applies {application_season})")
+            target = row.get("target_ratings")
+            if not target:
+                raise state.ProgressionStateError(f"player {pid}: catch-up target ratings missing")
+            band = copy.deepcopy(row.get("target_band", current["band"]))
+            pgid = (pgid_by_player or {}).get(pid, row.get("pgid"))
+            if pgid is None:
+                raise state.ProgressionStateError(f"player {pid}: save pgid missing")
+            metadata = {"week": week, "application_week": 0, "pgid": pgid, "position": row.get("position"),
+                        "form": 0.0, "fractions": {}, "annual_start": target, "annual_entitlement": {},
+                        "annual_target": target, "decisions": [], "desired_label": policy.summarize_band(band, config),
+                        "actual_dev_write": None, "aligned": True, "catch_up_from": int(row["catch_up_from"])}
+            metadata["report_context"] = state.capture_report_context(
+                cur, current, position=row.get("position"), actual_dev_before=row.get("actual_dev_before"))
+            events.append(state.prepare_event(
+                cur, player_id=pid, earned_season=application_season,
+                application_season=application_season, kind="OFFSEASON", ordinal=ordinal,
+                rules_version=rules_version, source_fingerprint=source_fingerprint,
+                base_revision=current["revision"], candidate_base=target, candidate_band=band, overlay={},
+                annual_deltas={}, evidence_ids=(), evidence_purpose="offseason-catch-up", metadata=metadata))
+    return events
+
+
 def prepare_offseason(cur, rows, *, earned_season, application_season, source_fingerprint,
                       rules_version, pgid_by_player=None, week=24, config=None, replace_prepared=False):
     """Prepare full-year remainder events; caller supplies targets calculated from year start.

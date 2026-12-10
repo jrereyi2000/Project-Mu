@@ -9,6 +9,7 @@ F2 — the 2028 week-1 plan refused on one player whose progression state was st
 reconcile selected players by `players.madden_pgid` + a `player_seasons` row for the earned season, so a player with
 state whose save link had been cleared, or who had no row for that season, was dropped silently for ever.
 """
+import inspect
 import json
 
 import pytest
@@ -84,17 +85,25 @@ def test_reconcile_players_finds_a_state_whose_save_link_was_cleared(scratch):
 def test_reconcile_players_never_adopts_a_draft_prospect_on_a_recycled_pgid(scratch):
     """M-4319 F2b: madden_tune_wndw's player 1057 Neville Hewitt had his state at pgid 2816, which the save now
     gives to Cody Knight, a 22-year-old Draft QB. The recovery adopted him (54 of 55 ratings differ) and the develop
-    path would have written the veteran's targets onto the prospect's save row."""
+    path would have written the veteran's targets onto the prospect's save row.
+
+    The case is driven through whichever `reconcile_players` signature the checkout has, so on the pre-fix code the
+    test fails on the adoption itself, not on the signature (audit-cp's parent-shape test, M-4345)."""
     conn, cur, _, _ = scratch
     cur.execute("ALTER TABLE players ADD COLUMN madden_pgid INT")
     cur.execute("ALTER TABLE players ADD COLUMN full_name TEXT")
     _state_with_receipt(cur, player_id=1, pgid=101)
     cur.execute("UPDATE players SET madden_pgid = NULL, full_name = 'Neville Hewitt' WHERE id = 1")
     knight = _save_player(pgid=101, status="Draft", first="Cody", last="Knight")
-    assert cp.reconcile_players(cur, {"players": [knight]}) == {}
+    saved = {101} if list(inspect.signature(cp.reconcile_players).parameters)[1] == "saved_pgids" else {
+        "players": [knight]}
+    assert cp.reconcile_players(cur, saved) == {}, f"adopted the Draft prospect: {cp.reconcile_players(cur, saved)}"
     # a non-Draft holder of the same slot is a different person too: the name still has to match
     vet = _save_player(pgid=101, status="Signed", first="Cody", last="Knight")
     assert cp.reconcile_players(cur, {"players": [vet]}) == {}
+    # a slot with no name proves nothing either (M-4345's same_player_identity suspicion)
+    nameless = _save_player(pgid=101, status="Signed", first="", last="")
+    assert cp.reconcile_players(cur, {"players": [nameless]}) == {}
     # the same man in the same slot is still recoverable
     assert cp.reconcile_players(cur, {"players": [_save_player(status="Retired")]}) == {1: 101}
 

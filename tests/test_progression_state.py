@@ -47,7 +47,8 @@ def test_overlay_does_not_contaminate_permanent_base():
 def scratch():
     dsn = os.environ.get("MU_PROGRESSION_STATE_TEST_DSN")
     if not dsn:
-        pytest.skip("set MU_PROGRESSION_STATE_TEST_DSN to madden_test or a mu_scratch_* database")
+        pytest.skip("set MU_PROGRESSION_STATE_TEST_DSN to a database whose name contains 'test' "
+                    "(madden_test or a mu_scratch_*_test clone)")
     database = psycopg.conninfo.conninfo_to_dict(dsn).get("dbname", "")
     if "test" not in database or database == "madden_2036":
         pytest.fail("progression integration tests require explicitly named test database")

@@ -344,9 +344,10 @@ def stale_state_message(stale, application_season, season_week=None):
     return (f"weekly progression for season {application_season}{week} needs every player's authoritative season "
             f"to be {application_season}, and {len(stale)} of this save's players are not: "
             f"{who}{more}. One of them refuses the plan for the whole league, so each one's state has to be "
-            f"reconciled to {application_season} first (the {application_season - 1}->{application_season} "
-            f"offseason does that for a player who is behind) — `python3 -m tools.progression_state_check` lists "
-            f"each one with the evidence that his save pgid changed hands: a veteran leaves, and a different, "
+            f"reconciled to {application_season} first — the {application_season - 1}->{application_season} "
+            f"offseason reconciles a state at {application_season - 1} and files a zero-development catch-up "
+            f"receipt for an in-save player two or more seasons behind — `python3 -m tools.progression_state_check` "
+            f"lists each one with the evidence that his save pgid changed hands: a veteran leaves, and a different, "
             f"much younger player appears in the new league year under the veteran's recycled PresentationId "
             f"while `players`, matched on the pgid, still holds the veteran's row (M-3285)")
 
@@ -648,7 +649,13 @@ def reconcile_players(cur, snapshot):
     him. `load_save.same_player_identity` refuses a Draft slot and a different full name; a recovery that cannot
     prove identity is dropped (player 1628 is linked, so he does not need this path).
     """
-    saved = players_by_pgid(snapshot, positive_only=True, on_ambiguous="skip")
+    conflicts = []
+    saved = players_by_pgid(snapshot, positive_only=True, on_ambiguous="skip", conflicts=conflicts)
+    for pgid, kind, count, message in conflicts:
+        # NIT (M-4345): an ambiguous pgid used to leave the lookup with no line at all, so a recovery that
+        # depended on it looked like a player the save never carried.
+        log.warning("progression reconcile leaves pgid %s out of the save lookup: %s (ambiguous, so no player "
+                    "identity can be proved from it)", pgid, message)
     saved_pgids = set(saved)
     ids = {pid: pgid for pid, pgid in psave.fetch_pgid_map(cur).items() if pgid in saved_pgids}
     claimed = set(ids.values())
@@ -677,8 +684,13 @@ def reconcile_players(cur, snapshot):
             continue
         if pgid not in saved_pgids or int(pid) in ids or pgid in claimed:
             continue
-        # No Mu row, or no name on it: nothing can prove the save's holder is this player.
+        # No Mu row, or no name on it: nothing can prove the save's holder is this player (M-4345's
+        # `same_player_identity` suspicion closes here too: a nameless slot can name nobody either).
         if not has_row or not any(db_info.get(c) for c in names):
+            continue
+        if not _name_parts(saved[pgid]):
+            log.warning("progression reconcile does not recover player %s onto pgid %s: the save's slot has no "
+                        "name, so the holder cannot be proved", pid, pgid)
             continue
         if not same_player_identity(db_info, saved[pgid]):
             continue
@@ -717,17 +729,56 @@ def stale_alignment_rows(cur, ids, covered, observed_players, season, bases):
     return rows
 
 
+def catch_up_rows(cur, ids, observed_players, season):
+    """Zero-development catch-up rows for in-save states 2 or more seasons behind `season` (M-4344 NEW-1).
+
+    `prepare_offseason` reconciles only a state at `season - 1`, so a state further behind (madden_tune_p6reh3's
+    1628, Retired with his state at 2026 during the 2028 pass) had no route forward and refused every weekly
+    plan once he was back in the save. His receipt keeps the save as the authority: the target is the save's own
+    rating for each field he has (Mu awards nothing — he played no season Mu tracked), and it only moves his
+    authoritative season forward, marked `aligned: true` and `catch_up_from`. `ids` is `reconcile_players`'
+    `{player_id: pgid}`, so every row is a player this save carries. Returns `(rows, unrated)`; an in-save
+    player the snapshot has no ratings for cannot be aligned and is named as unrated instead.
+    """
+    rows, unrated = [], []
+    for pid, pgid in sorted(ids.items()):
+        current = state.load_state(cur, pid)
+        if current is None or int(current["application_season"]) >= int(season) - 1:
+            continue
+        player = observed_players.get(pgid) or {}
+        base = current["base_ratings"]
+        observed = player.get("ratings") or {}
+        if not observed:
+            unrated.append({"player_id": pid, "pgid": pgid, "name": _name_parts(player) or None,
+                            "status": player.get("status"),
+                            "state_season": int(current["application_season"]),
+                            "reason": "in the save but carries no ratings to align to"})
+            continue
+        target = {}
+        for key, value in base.items():
+            value_observed = observed.get(key)
+            # A legacy 100 (Madden stores it for a handful of all-time ratings, see `normalize_save_ratings`)
+            # is written as 99, the model's ceiling, so the receipt can be prepared and its read-back checked.
+            target[key] = (max(0, min(99, int(round(value_observed))))
+                           if isinstance(value_observed, (int, float)) else value)
+        rows.append({"player_id": pid, "position": player.get("position") or "",
+                     "target_ratings": target, "target_band": current["band"], "aligned": True,
+                     "catch_up_from": int(current["application_season"]),
+                     "actual_dev_before": player.get("dev_trait")})
+    return rows, unrated
+
 def prepare_offseason_pass(cur, snapshot, season, *, source_fingerprint, config=None, replace_prepared=False):
     """Reconcile earned season S-1 against annual-start targets; form resets to zero.
 
     Selection is anchored on the authoritative state table (every player in this save that has state), so a
     player the roster query cannot develop is aligned rather than dropped (see `reconcile_players` and
-    `stale_alignment_rows`). Only a state at `season - 1` is reconciled: a state 2 or more seasons behind (a
-    Retired player whose last season Mu tracked is older, madden_tune_p6window's Tre Avery at 2026) or somehow
-    ahead is skipped and named, never handed to `prepare_offseason` — one such straggler used to raise for the
-    whole league and refuse the 2028 offseason (M-4319 F2c). Returns `aligned` (the players reconciled without
-    development, each marked `aligned` on its receipt) and `stale_skipped` (the named stragglers) beside the
-    envelope.
+    `stale_alignment_rows`). A state at `season - 1` is reconciled; a state 2 or more seasons behind is caught
+    up by a zero-development receipt (see `catch_up_rows` and `progression_offseason.prepare_catch_up`), so an
+    in-save straggler no longer refuses the weekly plan that follows (M-4344 NEW-1); a state ahead of the season
+    is a hard refusal (`M-4344 NEW-2`) because this offseason has already been applied for him, or the
+    application season was set past the save. Returns `aligned` (the players reconciled without development,
+    each marked `aligned` on its receipt), `caught_up` (the 2+-behind states advanced the same way, with
+    `catch_up_from`) and `stale_skipped` (an in-save player with no ratings to align to) beside the envelope.
     """
     from engines import progression
     from engines import progression_offseason as offseason
@@ -740,16 +791,18 @@ def prepare_offseason_pass(cur, snapshot, season, *, source_fingerprint, config=
         if current is None:
             continue
         applied = int(current["application_season"])
-        if applied != int(season) - 1:
-            player = observed_players.get(ids[pid]) or {}
-            skipped.append({"player_id": pid, "pgid": ids[pid], "name": _name_parts(player) or None,
-                            "status": player.get("status"), "state_season": applied,
-                            "reason": ("state is ahead of the season being reconciled" if applied > int(season) - 1
-                                       else "state is 2 or more seasons behind")})
-            continue
-        bases[pid] = offseason.annual_start_ratings(cur, pid, season - 1)
-        bands[pid] = current["band"]
-    skipped = _name_skipped(cur, skipped)
+        if applied > int(season) - 1:
+            raise state.ProgressionStateError(
+                f"player {pid} (pgid {ids[pid]}) is reconciled at {applied}, ahead of the {int(season) - 1}->"
+                f"{season} offseason being prepared: this offseason has already been applied for him, or his "
+                f"application season was set past the save. Refusing to prepare a partial pass; reconcile his "
+                f"state back to {int(season) - 1} first (python3 -m tools.progression_state_check lists every "
+                f"player off the season)")
+        if applied == int(season) - 1:
+            bases[pid] = offseason.annual_start_ratings(cur, pid, season - 1)
+            bands[pid] = current["band"]
+    catch_rows, unrated = catch_up_rows(cur, ids, observed_players, season)
+    skipped = _name_skipped(cur, skipped + unrated)
     if not bases:
         raise state.ProgressionStateError("explicit neutral bootstrap is required before offseason progression")
     result = progression.run_progression(cur.connection, season, commit=False, dry_run=True,
@@ -770,16 +823,26 @@ def prepare_offseason_pass(cur, snapshot, season, *, source_fingerprint, config=
             application_season=season, source_fingerprint=source_fingerprint,
             rules_version=RULES_VERSION, pgid_by_player=ids, config=config,
             replace_prepared=replace_prepared)
+        if catch_rows:
+            events += offseason.prepare_catch_up(cur, catch_rows, application_season=season,
+                source_fingerprint=source_fingerprint, rules_version=RULES_VERSION,
+                pgid_by_player=ids, config=config, replace_prepared=replace_prepared)
         document = document_for_events(events, snapshot)
+    named_rows = aligned + catch_rows
     aligned_names = {}
-    unnamed = [row["player_id"] for row in aligned
+    unnamed = [row["player_id"] for row in named_rows
                if not _name_parts(observed_players.get(ids[row["player_id"]]))]
     if unnamed:
         aligned_names = _db_player_names(cur, unnamed)
+
+    def _name(row):
+        return (_name_parts(observed_players.get(ids[row["player_id"]]))
+                or aligned_names.get(row["player_id"]))
+
     return {"document": document, "event_ids": [e["event_id"] for e in events if e["status"] != "APPLIED"],
             "source_fingerprint": source_fingerprint, "edits_hash": fingerprint(document),
-            "aligned": [{"player_id": row["player_id"], "pgid": ids[row["player_id"]],
-                         "name": _name_parts(observed_players.get(ids[row["player_id"]]))
-                                 or aligned_names.get(row["player_id"])}
+            "aligned": [{"player_id": row["player_id"], "pgid": ids[row["player_id"]], "name": _name(row)}
                         for row in aligned],
+            "caught_up": [{"player_id": row["player_id"], "pgid": ids[row["player_id"]], "name": _name(row),
+                           "catch_up_from": row["catch_up_from"]} for row in catch_rows],
             "stale_skipped": skipped}

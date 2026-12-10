@@ -13,6 +13,10 @@ PresentationId to a different, much younger player — while `players`, matched 
 veteran's row and his stored state. Each row here carries the evidence: his stored seasons' age and position,
 and whether the age goes backwards between two of them, which one person's never does.
 
+A state two or more seasons behind is caught up by the offseason pass itself since M-4344 NEW-1: an in-save
+straggler gets a zero-development receipt that only moves his authoritative season forward, so this report
+should be empty (or name only a player who entered the save after that pass) after an offseason stop.
+
 `player_seasons` alone cannot say who blocks a plan: the plan refuses on the players in its own save snapshot,
 so a row this command calls in season (the database has a `player_seasons` row for that season) need not be in
 the save at all. It therefore counts every player whose state is not the season and can only **over**-count
@@ -109,8 +113,9 @@ def summary_lines(rows: Sequence[Mapping[str, Any]], *, database: str, season: i
     if blocking:
         lines.append(f"{len(blocking)} player(s) in season {season} are not reconciled to it ({reused} with a "
                      f"reused pgid), and a weekly plan for {season} refuses while any of them is: reconcile "
-                     f"each one's state to {season} first (the {season - 1}->{season} offseason does that for a "
-                     f"player who is behind) (M-3285)")
+                     f"each one's state to {season} first (the {season - 1}->{season} offseason reconciles a "
+                     f"state at {season - 1}, and files a zero-development catch-up receipt for an in-save "
+                     f"player two or more seasons behind) (M-3285, M-4344 NEW-1)")
     else:
         lines.append(f"none of the {len(rows)} player(s) off season {season} is in it, so no weekly plan for "
                      f"{season} is blocked by them")
