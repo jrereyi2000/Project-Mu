@@ -398,9 +398,11 @@ def year_from_band(png, week_box, scale=3):
     count other than four is **no read** (audit-c1 M-4391 R1: the year has to be proved from the
     pixels, or the caller stops — a wrong year would accept another season's save).
 
-    Checked on the audit's 4,105-frame header corpus: on every frame that also carries a year word
-    it reads exactly what `_crop_and_match_year` reads from that word (0 disagreements, 0 no-reads),
-    and it reads the year on all five yearless Y1 fixtures (2026, 2026, 2028, 2027, 2026).
+    Checked on the audit's 4,105-frame header corpus: wherever **both** this function and
+    `_crop_and_match_year` (the OCR year word's own box) read, they read the same year — 3,922
+    frames, 0 disagreements; on another 69 frames the year word reads and this cell does not, so
+    the colon path falls back to the OCR year there; both read nothing on 114. It reads the year on
+    all five yearless Y1 fixtures (2026, 2026, 2028, 2027, 2026), which have no year word at all.
     """
     if not png:
         return None
