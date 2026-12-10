@@ -15,7 +15,9 @@ and whether the age goes backwards between two of them, which one person's never
 
 A state two or more seasons behind is caught up by the offseason pass itself since M-4344 NEW-1: an in-save
 straggler gets a zero-development receipt that only moves his authoritative season forward, so this report
-should be empty (or name only a player who entered the save after that pass) after an offseason stop.
+should be empty (or name only a player who entered the save after that pass) after an offseason stop. The one
+in-save case it keeps naming is a player the save carries with no ratings at all: the pass cannot align or
+catch up what it cannot rate, so it names him in `stale_skipped` and leaves him for a person or a later save.
 
 `player_seasons` alone cannot say who blocks a plan: the plan refuses on the players in its own save snapshot,
 so a row this command calls in season (the database has a `player_seasons` row for that season) need not be in

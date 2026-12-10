@@ -116,7 +116,8 @@ def test_offseason_refuses_a_state_ahead_of_the_season(scratch, monkeypatch):
     _setup(monkeypatch, cur, [(1, 2028, 101), (2, 2027, 102)])   # 1 already applied 2028, 2 reconciles
     snap = _snapshot(_player(101, "Signed", "Applied", "Player"),
                      _player(102, "Signed", "Behind", "Player"))
-    with pytest.raises(state.ProgressionStateError, match=r"player 1 \(pgid 101\).*ahead of the 2027->2028"):
+    with pytest.raises(state.ProgressionStateError,
+                       match=r"player 1 \(pgid 101, Applied Player\) is reconciled at 2028, ahead of the 2027->2028"):
         cp.prepare_offseason_pass(cur, snap, 2028, source_fingerprint="builder-190-ahead")
     # Nothing was prepared for the state that is legitimately at season-1 either: the pass refuses whole.
     assert not [e for e in state.load_events(cur, 2, 2027, status=None) if e["kind"] == "OFFSEASON"]

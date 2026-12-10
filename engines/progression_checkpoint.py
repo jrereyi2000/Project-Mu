@@ -651,11 +651,12 @@ def reconcile_players(cur, snapshot):
     """
     conflicts = []
     saved = players_by_pgid(snapshot, positive_only=True, on_ambiguous="skip", conflicts=conflicts)
-    for pgid, kind, count, message in conflicts:
+    for _pgid, _kind, _count, message in conflicts:
         # NIT (M-4345): an ambiguous pgid used to leave the lookup with no line at all, so a recovery that
-        # depended on it looked like a player the save never carried.
-        log.warning("progression reconcile leaves pgid %s out of the save lookup: %s (ambiguous, so no player "
-                    "identity can be proved from it)", pgid, message)
+        # depended on it looked like a player the save never carried. The message already names the pgid, so the
+        # line does not repeat it (M-4372 NIT).
+        log.warning("progression reconcile leaves the save's slot out of the lookup: %s (ambiguous, so no player "
+                    "identity can be proved from it)", message)
     saved_pgids = set(saved)
     ids = {pid: pgid for pid, pgid in psave.fetch_pgid_map(cur).items() if pgid in saved_pgids}
     claimed = set(ids.values())
@@ -767,6 +768,74 @@ def catch_up_rows(cur, ids, observed_players, season):
                      "actual_dev_before": player.get("dev_trait")})
     return rows, unrated
 
+
+def split_ahead(cur, ahead):
+    """(earned, newcomers) for states ahead of the pass season, as `[(player_id, application_season)]` (M-4372 NEW-A).
+
+    `ahead` is `[(player_id, application_season)]`. A state is *earned* when the player has any receipt at all:
+    `bootstrap_untracked` only seeds a player with no `progression_player_state` row and no `progression_events`
+    row, so a head with no events is exactly a bootstrap-only newcomer — in the reported case one a watch ingest
+    seeded at `season + 1` (via `league_office.setup_application_season`) at a later offseason stop, after a
+    failed OFFSEASON_START. The season's own offseason did not produce that state, so the retry must not refuse
+    the whole pass for him (a refused retry is recorded as used and never runs again); he is named and left out.
+    A state with event history is still a hard refusal (`M-4344 NEW-2`, the `madden_tune_wndw` re-run).
+    """
+    if not ahead:
+        return [], []
+    cur.execute("SELECT DISTINCT player_id FROM progression_events WHERE player_id = ANY(%s)",
+                ([pid for pid, _ in ahead],))
+    earned_ids = {int(pid) for (pid,) in cur.fetchall()}
+    earned = [(pid, applied) for pid, applied in ahead if pid in earned_ids]
+    newcomers = [(pid, applied) for pid, applied in ahead if pid not in earned_ids]
+    return earned, newcomers
+
+
+def name_state_rows(cur, rows, ids, observed_players):
+    """Add pgid and name to `[(player_id, application_season)]`, falling back to the database like `_name_skipped`."""
+    missing = [pid for pid, _ in rows if not _name_parts(observed_players.get(ids.get(pid)))]
+    names = _db_player_names(cur, missing) if missing else {}
+    return [{"player_id": pid, "pgid": ids.get(pid),
+             "name": _name_parts(observed_players.get(ids.get(pid))) or names.get(pid),
+             "state_season": applied} for pid, applied in rows]
+
+
+def ahead_state_message(rows, season):
+    """The one refusal for states ahead of the offseason, naming and counting the whole cohort (M-4344 NEW-2)."""
+    apply_season = int(season)
+
+    def who(row):
+        name = f", {row['name']}" if row.get("name") else ""
+        return f"player {row['player_id']} (pgid {row['pgid']}{name})"
+
+    def at(row):
+        return f"{who(row)} at {row['state_season']}"
+
+    if len(rows) == 1:
+        return (f"{who(rows[0])} is reconciled at {rows[0]['state_season']}, ahead of the "
+                f"{apply_season - 1}->{apply_season} offseason being prepared: this offseason has already been "
+                f"applied for him, or his application season was set past the save. Refusing to prepare a partial "
+                f"pass; reconcile his state back to {apply_season - 1} first (python3 -m "
+                f"tools.progression_state_check lists every player off the season)")
+    shown = "; ".join(at(row) for row in rows[:5])
+    more = f"; and {len(rows) - 5} more" if len(rows) > 5 else ""
+    return (f"{len(rows)} players are reconciled ahead of the {apply_season - 1}->{apply_season} offseason being "
+            f"prepared: {shown}{more}. This offseason has already been applied for them, or their application "
+            f"season was set past the save. Refusing to prepare a partial pass; reconcile each ahead state back to "
+            f"{apply_season - 1} first (python3 -m tools.progression_state_check lists every player off the season)")
+
+
+def name_ahead_newcomers(rows, season):
+    """Name and log every bootstrap-only newcomer the pass leaves out, and say why (M-4372 NEW-A)."""
+    for row in rows:
+        row["reason"] = (f"bootstrap-seeded newcomer at {row['state_season']}, ahead of the "
+                         f"{int(season) - 1}->{season} offseason: no progression events, so this pass did not "
+                         f"produce his state")
+        log.warning("progression offseason leaves bootstrap newcomer %s %s (pgid %s) out of the %s->%s pass: state "
+                    "at %s with no event history", row["player_id"], row["name"] or "?", row["pgid"],
+                    int(season) - 1, season, row["state_season"])
+    return rows
+
+
 def prepare_offseason_pass(cur, snapshot, season, *, source_fingerprint, config=None, replace_prepared=False):
     """Reconcile earned season S-1 against annual-start targets; form resets to zero.
 
@@ -774,35 +843,40 @@ def prepare_offseason_pass(cur, snapshot, season, *, source_fingerprint, config=
     player the roster query cannot develop is aligned rather than dropped (see `reconcile_players` and
     `stale_alignment_rows`). A state at `season - 1` is reconciled; a state 2 or more seasons behind is caught
     up by a zero-development receipt (see `catch_up_rows` and `progression_offseason.prepare_catch_up`), so an
-    in-save straggler no longer refuses the weekly plan that follows (M-4344 NEW-1); a state ahead of the season
-    is a hard refusal (`M-4344 NEW-2`) because this offseason has already been applied for him, or the
-    application season was set past the save. Returns `aligned` (the players reconciled without development,
-    each marked `aligned` on its receipt), `caught_up` (the 2+-behind states advanced the same way, with
-    `catch_up_from`) and `stale_skipped` (an in-save player with no ratings to align to) beside the envelope.
+    in-save straggler no longer refuses the weekly plan that follows (M-4344 NEW-1). A state ahead of the season
+    is a hard refusal (`M-4344 NEW-2`) when the player has event history — this offseason has already been
+    applied for him, or his application season was set past the save — and the refusal names the whole cohort. A
+    bootstrap-only newcomer (no events) seeded ahead at a later offseason stop is named and left out instead, so
+    a failed OFFSEASON_START's retry is not refused whole for him (M-4372 NEW-A). Returns `aligned` (the players
+    reconciled without development, each marked `aligned` on its receipt), `caught_up` (the 2+-behind states
+    advanced the same way, with `catch_up_from`), `stale_skipped` (an in-save player with no ratings to align to)
+    and `ahead_skipped` (the bootstrap-only newcomers left out) beside the envelope.
     """
     from engines import progression
     from engines import progression_offseason as offseason
 
     observed_players = players_by_pgid(snapshot, on_ambiguous="skip")
     ids = reconcile_players(cur, snapshot)
-    bases, bands, skipped = {}, {}, []
+    bases, bands, ahead = {}, {}, []
     for pid in sorted(ids):
         current = state.load_state(cur, pid)
         if current is None:
             continue
         applied = int(current["application_season"])
         if applied > int(season) - 1:
-            raise state.ProgressionStateError(
-                f"player {pid} (pgid {ids[pid]}) is reconciled at {applied}, ahead of the {int(season) - 1}->"
-                f"{season} offseason being prepared: this offseason has already been applied for him, or his "
-                f"application season was set past the save. Refusing to prepare a partial pass; reconcile his "
-                f"state back to {int(season) - 1} first (python3 -m tools.progression_state_check lists every "
-                f"player off the season)")
+            ahead.append((pid, applied))
+            continue
         if applied == int(season) - 1:
             bases[pid] = offseason.annual_start_ratings(cur, pid, season - 1)
             bands[pid] = current["band"]
+    ahead_earned, ahead_newcomers = split_ahead(cur, ahead)
+    if ahead_earned:
+        raise state.ProgressionStateError(ahead_state_message(
+            name_state_rows(cur, ahead_earned, ids, observed_players), season))
+    ahead_skipped = name_ahead_newcomers(
+        name_state_rows(cur, ahead_newcomers, ids, observed_players), season)
     catch_rows, unrated = catch_up_rows(cur, ids, observed_players, season)
-    skipped = _name_skipped(cur, skipped + unrated)
+    skipped = _name_skipped(cur, unrated)
     if not bases:
         raise state.ProgressionStateError("explicit neutral bootstrap is required before offseason progression")
     result = progression.run_progression(cur.connection, season, commit=False, dry_run=True,
@@ -845,4 +919,4 @@ def prepare_offseason_pass(cur, snapshot, season, *, source_fingerprint, config=
                         for row in aligned],
             "caught_up": [{"player_id": row["player_id"], "pgid": ids[row["player_id"]], "name": _name(row),
                            "catch_up_from": row["catch_up_from"]} for row in catch_rows],
-            "stale_skipped": skipped}
+            "stale_skipped": skipped, "ahead_skipped": ahead_skipped}

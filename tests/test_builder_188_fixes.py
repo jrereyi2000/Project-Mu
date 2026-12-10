@@ -71,7 +71,7 @@ def test_offseason_pass_catches_up_a_state_two_seasons_behind_and_names_him(scra
     assert seen["bases"] == {2: BASE, 3: BASE}, "only states at season-1 reach the development pass; the straggler never does"
     assert prepared["stale_skipped"] == [], "an in-save straggler is caught up, not dropped"
     assert prepared["caught_up"] == [{"player_id": 1, "pgid": 101, "name": "Tre Avery", "catch_up_from": 2026}]
-    assert "1" not in seen["bases"], "the catch-up is a zero-development receipt, never a run_progression row"
+    assert 1 not in seen["bases"], "the catch-up is a zero-development receipt, never a run_progression row"
     assert [a["player_id"] for a in prepared["aligned"]] == [3]
     assert prepared["aligned"][0]["name"] == "Aligned Player" and prepared["aligned"][0]["pgid"] == 103
     events = state.load_events(cur, 3, 2027, status=None)
