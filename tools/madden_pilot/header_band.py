@@ -50,6 +50,7 @@ INK = 150                 # grey level of the header's white numerals on the hub
 REGULAR_WEEKS = 18        # a regular-season week is 1-18; anything else is not a week
 GLUED_YEAR_SPAN = 2.2     # a glued token's year cell, in token heights (4 numerals + their colon)
 GLUED_WEEK_TRIM = 0.5     # ... and its trailing week digit's left edge, in token heights
+WEEK_LETTERS_SPAN = 2.3   # a `WEEK<digits>` token's `WEEK` letters, in token heights
 
 _YEAR = re.compile(r"20\d\d[.:,]?")
 _WEEK = re.compile(r"WEEK")
@@ -61,6 +62,9 @@ _GLUED_YEAR_WEEK = re.compile(r"20\d\d[.:,]?WEEK\S*")
 # is the documented no-read (`_anchor_words`), and the shape `2027:` + `WEEK` as two words is the
 # ordinary band path, never this one.
 _GLUED_WITH_DIGIT = re.compile(r"20\d\d[.:,]?WEEK\S+")
+# A `WEEK` word that carries its digits (`WEEKII` for a drawn `WEEK 11`, `WEEK3`): the year is its
+# own word, and the week's digit cell is right of the letters. Both are read from the pixels.
+_WEEK_CARRIED = re.compile(r"WEEK\S+")
 # The sim overlay's own sentence, never the header (M-1395 LV1).
 OVERLAY_WORDS = ("SIMULATING", "ADVANCING")
 
@@ -346,6 +350,53 @@ def glued_token(frame):
     return found[0] if len(found) == 1 else None
 
 
+def carried_week_word(year_word, week_token, qualifies=True):
+    """The `WEEK` letters' own box when the week word carries its digits (`WEEKII`), else None.
+
+    The 2027 WEEK 11 load of the RPLY replay (2026-12-10) read `2027:` then `WEEKII`: the year its
+    own word, and `WEEK` with `11` drawn **inside** the token as two narrow `I`s. `_WEEK_RE` in
+    `read_header` still matches that line and would translate `II` to 11 - OCR's digit, not the
+    drawn one (a drawn 13 reads `WEEKII` too) - so the week has to come from the pixels. The token's
+    own left edge gives the `WEEK` letters (`WEEK_LETTERS_SPAN` heights, measured at 36 px for a
+    16 px header on this screen), and the digit cell is what lies right of that box, which is
+    exactly what the ordinary two-upscale match reads."""
+    if not qualifies:
+        return None
+    try:
+        box = [float(v) for v in week_token["box"][:4]]
+    except (KeyError, IndexError, TypeError, ValueError):
+        return None
+    return {"text": "WEEK", "line": week_token.get("line"), "carried": True,
+            "box": [box[0], box[1], max(8.0, box[3] * WEEK_LETTERS_SPAN), box[3]]}
+
+
+def read_carried_header(frame):
+    """{"year", "phase": "WEEK", "week"} when the `WEEK` word carries its digits, else None.
+
+    None means the frame has no such header, so every other read path applies. Both cells are read
+    from the frame's own pixels at two upscales that must agree - the week right of the `WEEK`
+    letters, the year left of it - and one that cannot be proved is handed back as an unproven
+    WEEK header, which is what `_verify_loaded` stops on.
+
+    Measured (2027 WEEK 11, `data/tuning/seasons/RPLY/week_07/steps/0022_HUB_WEEKLY.png`): `11` and
+    `2027` read at both upscales with a 2.3 h letters box (2.2-2.4 h all read 11; 2.0-2.1 h and
+    2.5 h read nothing, so a wrong span is a stop, never a wrong week)."""
+    year_word, week_word, _ = _header_words(frame)
+    if week_word is None or not week_word.get("carried"):
+        return None
+    png = getattr(frame, "png", None)
+    week = _week_digits(png, week_word["box"])
+    drawn = _crop_and_match_year(png, year_word, scale=3)
+    if drawn is None and year_word is not None:
+        try:
+            drawn = int(_YEAR.match(str(year_word.get("text") or "").strip()).group(0).rstrip(".:,"))
+        except (AttributeError, ValueError, TypeError):
+            drawn = None
+    if week is None or drawn is None:
+        return {"year": drawn, "phase": "WEEK", "week": None}
+    return {"year": drawn, "phase": "WEEK", "week": week}
+
+
 def read_glued_header(frame):
     """{"year", "phase": "WEEK", "week"} for a glued `YYYY:WEEK<glyph>` header, or None.
 
@@ -414,10 +465,18 @@ def _header_words(frame):
         for index, word in enumerate(words[:-1]):
             if not _YEAR.fullmatch(str(word.get("text") or "").strip()):
                 continue
-            if not _WEEK.fullmatch(str(words[index + 1].get("text") or "").strip().upper()):
-                continue
+            nxt = str(words[index + 1].get("text") or "").strip()
+            carried = carried_week_word(word, words[index + 1],
+                                        _WEEK_CARRIED.fullmatch(nxt.upper())
+                                        and not nxt.upper().startswith("WEEKLY")
+                                        and nxt == nxt.upper() and not words[index + 2:])
             bx, by = float(word["box"][0]), float(word["box"][1])
             if not (0.10 <= by / height <= 0.23 and bx / width <= 0.18):
+                continue
+            if carried is not None:
+                qualifying.append((word, carried, None))
+                continue
+            if not _WEEK.fullmatch(nxt.upper()):
                 continue
             rest = words[index + 2:]
             if len(rest) > 1:

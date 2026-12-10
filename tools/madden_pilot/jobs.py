@@ -714,6 +714,12 @@ def read_header(frame):
         # digit, which is the one measured wrong (5 read as 6), so the glued read comes first and
         # answers from the token's own cells: proved, or an unproven WEEK header. (M-4427)
         return glued
+    carried = header_band.read_carried_header(frame)
+    if carried is not None:
+        # `2027:` then `WEEKII` - `WEEK` with its two digits drawn inside the token (a drawn 13
+        # reads the same). `_WEEK_RE` would translate `II` to 11, so the week comes from the
+        # pixels right of the `WEEK` letters instead. Proved, or unproven. (M-4427)
+        return carried
     truncated_year = None
     for line in frame.lines:
         up = str(line).upper()

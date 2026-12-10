@@ -1137,3 +1137,52 @@ def test_only_a_glued_token_that_still_carries_its_digit_is_read_this_way():
     # ... and the ordinary band path still reads the digit right of the `WEEK` word (this frame
     # draws 5; the crop is the same one that read 4 on the week-4 load of the same screen).
     assert header_band.read_band_header(ordinary) == {"year": 2027, "phase": "WEEK", "week": 5}
+
+
+def test_a_week_word_that_carries_its_digits_reads_them_from_the_pixels():
+    """M-4427, the two-digit half: `2027:` then `WEEKII` must read the drawn 11, not OCR's `II`.
+
+    The 2027 WEEK 11 load of the replay (2026-12-10) read `2027:` as its own word and `WEEKII` for
+    a drawn `2027: WEEK 11`. `_WEEK_RE` matches that token and translates `II` to 11 - which is
+    OCR's digit, and a drawn 13 reads `WEEKII` just the same - so the week has to come from the
+    pixels right of the `WEEK` letters, and the year from the pixels left of them.
+    """
+    frame = fixture_frame("hub_week_carried_0011")
+    assert any(str(w.get("text") or "") == "WEEKII" for w in frame.words)     # the carried slip
+
+    assert jobs.read_header(frame) == {"year": 2027, "phase": "WEEK", "week": 11}
+    assert header_band.drawn_year(frame) == 2027
+    assert header_band.reread_year_digits(frame) == 2027
+    assert header_band.reread_week_digits(frame) == 11
+    assert header_band.read_carried_header(frame) == {"year": 2027, "phase": "WEEK", "week": 11}
+
+    from types import SimpleNamespace as NS
+
+    stopped = []
+    pilot = NS(dry_run=False, frame=frame, tile_verified_this_run="TUNE-RPLY",
+               stop=lambda msg, *a, **kw: stopped.append((msg, kw.get("safety"))))
+    jobs._verify_loaded(pilot, "CAREER-TUNE-RPLY", Path("/nonexistent"),
+                        disk={"year": 2027, "phase": "WEEK", "week": 11})
+    assert stopped == [], stopped
+    jobs._verify_loaded(pilot, "CAREER-TUNE-RPLY", Path("/nonexistent"),
+                        disk={"year": 2027, "phase": "WEEK", "week": 13})
+    assert stopped and "refusing to sim the wrong save" in stopped[0][0], stopped
+    assert stopped[0][1] is True
+
+
+def test_a_carried_digit_cell_that_cannot_be_read_stays_unproven():
+    """The carried shape reads pixels or nothing: a cell over blank background is a stop."""
+    png = str(FIXTURES / "hub_week_carried_0011.png")
+    # the header's own year word, and a `WEEKII` token moved onto empty background
+    blank = Frame(png, [{"text": "2027:", "box": [229, 147, 37, 16], "line": 1},
+                        {"text": "WEEKII", "box": [960, 700, 48, 16], "line": 2}],
+                  ["2027: WEEKII"])
+    # out of the band box: not the header at all, so no carried read
+    assert header_band.read_carried_header(blank) is None
+    assert header_band.glued_token(blank) is None
+
+    in_band = Frame(png, [{"text": "2027:", "box": [229, 147, 37, 16], "line": 1},
+                          {"text": "WEEKII", "box": [1240, 147, 48, 16], "line": 1}],
+                    ["2027: WEEKII"])
+    assert header_band.read_carried_header(in_band)["week"] is None
+    assert jobs.read_header(in_band) == {"year": 2027, "phase": "WEEK", "week": None}

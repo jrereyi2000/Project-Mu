@@ -1,0 +1,1201 @@
+{
+ "step": 22,
+ "screen": "HUB_WEEKLY",
+ "png": "hub_week_carried_0011.png",
+ "lines": [
+  "GAMEDAY",
+  "ROSTER",
+  "COACH CENTRAL",
+  "LEAGUE",
+  "2027: WEEKII",
+  "VS JETS (2-7-0)",
+  "BRISKER OUT",
+  "MULTIPLE WEEKS",
+  "Jaquan Brisker -SS-(80) is",
+  "IS VALENTINE NEXT",
+  "expected to miss at least 7 eeks",
+  "with a Broken Wrist injur",
+  "IN LINE FOR AN",
+  "OPTIONS",
+  "e",
+  "282",
+  "PRACTICE",
+  "AVAILABLE",
+  "Training Complete",
+  "Delegate",
+  "Cole Harrington I GM",
+  "\"We'll place Brisker on Injured",
+  "Reserve.\"",
+  "News Center",
+  "SELECT",
+  "EXTENSION?",
+  "Meet with Valentine - CB (77) to",
+  "begin negotiations on a new",
+  "contract.",
+  "PRACTICE",
+  "AVAILABLE",
+  "Training Complete",
+  "LVI- 13 [C] D. CAULES",
+  "MOCK DRAFT",
+  "See where picks would",
+  "draft took place this we",
+  "SUNDAY",
+  "1:00 ET",
+  "Week IO AFC Defensive Player of the Week CB Joey Porter (2 Tackles, 1 Deflections, 2 Interceptions)",
+  "CREATESAVEPOINT UCK"
+ ],
+ "words": [
+  {
+   "text": "GAMEDAY",
+   "box": [
+    134,
+    25,
+    76,
+    21
+   ],
+   "line": 0
+  },
+  {
+   "text": "ROSTER",
+   "box": [
+    454,
+    25,
+    60,
+    21
+   ],
+   "line": 1
+  },
+  {
+   "text": "COACH",
+   "box": [
+    558,
+    25,
+    52,
+    21
+   ],
+   "line": 2
+  },
+  {
+   "text": "CENTRAL",
+   "box": [
+    615,
+    25,
+    70,
+    21
+   ],
+   "line": 2
+  },
+  {
+   "text": "LEAGUE",
+   "box": [
+    725,
+    25,
+    58,
+    21
+   ],
+   "line": 3
+  },
+  {
+   "text": "2027:",
+   "box": [
+    229,
+    147,
+    37,
+    16
+   ],
+   "line": 4
+  },
+  {
+   "text": "WEEKII",
+   "box": [
+    270,
+    147,
+    48,
+    16
+   ],
+   "line": 4
+  },
+  {
+   "text": "VS",
+   "box": [
+    228,
+    168,
+    27,
+    24
+   ],
+   "line": 5
+  },
+  {
+   "text": "JETS",
+   "box": [
+    261,
+    168,
+    45,
+    24
+   ],
+   "line": 5
+  },
+  {
+   "text": "(2-7-0)",
+   "box": [
+    313,
+    165,
+    83,
+    30
+   ],
+   "line": 5
+  },
+  {
+   "text": "BRISKER",
+   "box": [
+    115,
+    516,
+    146,
+    42
+   ],
+   "line": 6
+  },
+  {
+   "text": "OUT",
+   "box": [
+    269,
+    516,
+    67,
+    42
+   ],
+   "line": 6
+  },
+  {
+   "text": "MULTIPLE",
+   "box": [
+    115,
+    566,
+    160,
+    42
+   ],
+   "line": 7
+  },
+  {
+   "text": "WEEKS",
+   "box": [
+    282,
+    565,
+    122,
+    43
+   ],
+   "line": 7
+  },
+  {
+   "text": "Jaquan",
+   "box": [
+    114,
+    637,
+    68,
+    20
+   ],
+   "line": 8
+  },
+  {
+   "text": "Brisker",
+   "box": [
+    189,
+    637,
+    64,
+    15
+   ],
+   "line": 8
+  },
+  {
+   "text": "-SS-(80)",
+   "box": [
+    260,
+    637,
+    83,
+    20
+   ],
+   "line": 8
+  },
+  {
+   "text": "is",
+   "box": [
+    350,
+    637,
+    13,
+    15
+   ],
+   "line": 8
+  },
+  {
+   "text": "IS",
+   "box": [
+    512,
+    654,
+    30,
+    41
+   ],
+   "line": 9
+  },
+  {
+   "text": "VALENTINE",
+   "box": [
+    548,
+    655,
+    180,
+    39
+   ],
+   "line": 9
+  },
+  {
+   "text": "NEXT",
+   "box": [
+    737,
+    655,
+    83,
+    39
+   ],
+   "line": 9
+  },
+  {
+   "text": "expected",
+   "box": [
+    114,
+    659,
+    87,
+    19
+   ],
+   "line": 10
+  },
+  {
+   "text": "to",
+   "box": [
+    208,
+    660,
+    18,
+    14
+   ],
+   "line": 10
+  },
+  {
+   "text": "miss",
+   "box": [
+    233,
+    659,
+    42,
+    15
+   ],
+   "line": 10
+  },
+  {
+   "text": "at",
+   "box": [
+    281,
+    660,
+    17,
+    14
+   ],
+   "line": 10
+  },
+  {
+   "text": "least",
+   "box": [
+    306,
+    659,
+    43,
+    15
+   ],
+   "line": 10
+  },
+  {
+   "text": "7",
+   "box": [
+    356,
+    659,
+    9,
+    15
+   ],
+   "line": 10
+  },
+  {
+   "text": "eeks",
+   "box": [
+    389,
+    659,
+    42,
+    15
+   ],
+   "line": 10
+  },
+  {
+   "text": "with",
+   "box": [
+    113,
+    680,
+    39,
+    16
+   ],
+   "line": 11
+  },
+  {
+   "text": "a",
+   "box": [
+    159,
+    684,
+    10,
+    12
+   ],
+   "line": 11
+  },
+  {
+   "text": "Broken",
+   "box": [
+    176,
+    680,
+    65,
+    16
+   ],
+   "line": 11
+  },
+  {
+   "text": "Wrist",
+   "box": [
+    247,
+    680,
+    48,
+    16
+   ],
+   "line": 11
+  },
+  {
+   "text": "injur",
+   "box": [
+    302,
+    680,
+    38,
+    20
+   ],
+   "line": 11
+  },
+  {
+   "text": "IN",
+   "box": [
+    512,
+    703,
+    32,
+    39
+   ],
+   "line": 12
+  },
+  {
+   "text": "LINE",
+   "box": [
+    554,
+    703,
+    69,
+    39
+   ],
+   "line": 12
+  },
+  {
+   "text": "FOR",
+   "box": [
+    632,
+    702,
+    62,
+    41
+   ],
+   "line": 12
+  },
+  {
+   "text": "AN",
+   "box": [
+    701,
+    703,
+    46,
+    39
+   ],
+   "line": 12
+  },
+  {
+   "text": "OPTIONS",
+   "box": [
+    821,
+    25,
+    68,
+    21
+   ],
+   "line": 13
+  },
+  {
+   "text": "e",
+   "box": [
+    825,
+    257,
+    17,
+    17
+   ],
+   "line": 14
+  },
+  {
+   "text": "282",
+   "box": [
+    1316,
+    25,
+    30,
+    21
+   ],
+   "line": 15
+  },
+  {
+   "text": "PRACTICE",
+   "box": [
+    1308,
+    744,
+    160,
+    41
+   ],
+   "line": 16
+  },
+  {
+   "text": "AVAILABLE",
+   "box": [
+    1306,
+    793,
+    176,
+    39
+   ],
+   "line": 17
+  },
+  {
+   "text": "Training",
+   "box": [
+    1307,
+    853,
+    72,
+    19
+   ],
+   "line": 18
+  },
+  {
+   "text": "Complete",
+   "box": [
+    1386,
+    853,
+    88,
+    19
+   ],
+   "line": 18
+  },
+  {
+   "text": "Delegate",
+   "box": [
+    190,
+    754,
+    88,
+    22
+   ],
+   "line": 19
+  },
+  {
+   "text": "Cole",
+   "box": [
+    189,
+    780,
+    33,
+    12
+   ],
+   "line": 20
+  },
+  {
+   "text": "Harrington",
+   "box": [
+    231,
+    780,
+    81,
+    15
+   ],
+   "line": 20
+  },
+  {
+   "text": "I",
+   "box": [
+    317,
+    779,
+    2,
+    17
+   ],
+   "line": 20
+  },
+  {
+   "text": "GM",
+   "box": [
+    324,
+    780,
+    25,
+    12
+   ],
+   "line": 20
+  },
+  {
+   "text": "\"We'll",
+   "box": [
+    114,
+    819,
+    47,
+    15
+   ],
+   "line": 21
+  },
+  {
+   "text": "place",
+   "box": [
+    169,
+    819,
+    49,
+    20
+   ],
+   "line": 21
+  },
+  {
+   "text": "Brisker",
+   "box": [
+    224,
+    819,
+    64,
+    15
+   ],
+   "line": 21
+  },
+  {
+   "text": "on",
+   "box": [
+    295,
+    823,
+    22,
+    11
+   ],
+   "line": 21
+  },
+  {
+   "text": "Injured",
+   "box": [
+    325,
+    819,
+    61,
+    20
+   ],
+   "line": 21
+  },
+  {
+   "text": "Reserve.\"",
+   "box": [
+    114,
+    841,
+    86,
+    15
+   ],
+   "line": 22
+  },
+  {
+   "text": "News",
+   "box": [
+    80,
+    967,
+    95,
+    25
+   ],
+   "line": 23
+  },
+  {
+   "text": "Center",
+   "box": [
+    188,
+    967,
+    107,
+    26
+   ],
+   "line": 23
+  },
+  {
+   "text": "SELECT",
+   "box": [
+    95,
+    1043,
+    45,
+    16
+   ],
+   "line": 24
+  },
+  {
+   "text": "EXTENSION?",
+   "box": [
+    512,
+    750,
+    203,
+    41
+   ],
+   "line": 25
+  },
+  {
+   "text": "Meet",
+   "box": [
+    511,
+    811,
+    44,
+    15
+   ],
+   "line": 26
+  },
+  {
+   "text": "with",
+   "box": [
+    561,
+    811,
+    38,
+    15
+   ],
+   "line": 26
+  },
+  {
+   "text": "Valentine",
+   "box": [
+    605,
+    811,
+    85,
+    15
+   ],
+   "line": 26
+  },
+  {
+   "text": "-",
+   "box": [
+    696,
+    819,
+    5,
+    3
+   ],
+   "line": 26
+  },
+  {
+   "text": "CB",
+   "box": [
+    708,
+    811,
+    25,
+    15
+   ],
+   "line": 26
+  },
+  {
+   "text": "(77)",
+   "box": [
+    740,
+    811,
+    34,
+    19
+   ],
+   "line": 26
+  },
+  {
+   "text": "to",
+   "box": [
+    781,
+    812,
+    18,
+    14
+   ],
+   "line": 26
+  },
+  {
+   "text": "begin",
+   "box": [
+    511,
+    832,
+    48,
+    19
+   ],
+   "line": 27
+  },
+  {
+   "text": "negotiations",
+   "box": [
+    566,
+    832,
+    113,
+    19
+   ],
+   "line": 27
+  },
+  {
+   "text": "on",
+   "box": [
+    685,
+    836,
+    21,
+    11
+   ],
+   "line": 27
+  },
+  {
+   "text": "a",
+   "box": [
+    713,
+    836,
+    9,
+    11
+   ],
+   "line": 27
+  },
+  {
+   "text": "new",
+   "box": [
+    729,
+    836,
+    37,
+    11
+   ],
+   "line": 27
+  },
+  {
+   "text": "contract.",
+   "box": [
+    511,
+    854,
+    82,
+    14
+   ],
+   "line": 28
+  },
+  {
+   "text": "PRACTICE",
+   "box": [
+    910,
+    744,
+    160,
+    41
+   ],
+   "line": 29
+  },
+  {
+   "text": "AVAILABLE",
+   "box": [
+    908,
+    793,
+    176,
+    39
+   ],
+   "line": 30
+  },
+  {
+   "text": "Training",
+   "box": [
+    909,
+    853,
+    72,
+    19
+   ],
+   "line": 31
+  },
+  {
+   "text": "Complete",
+   "box": [
+    988,
+    853,
+    88,
+    19
+   ],
+   "line": 31
+  },
+  {
+   "text": "LVI-",
+   "box": [
+    1534,
+    28,
+    24,
+    7
+   ],
+   "line": 32
+  },
+  {
+   "text": "13",
+   "box": [
+    1566,
+    28,
+    31,
+    16
+   ],
+   "line": 32
+  },
+  {
+   "text": "[C]",
+   "box": [
+    1615,
+    25,
+    18,
+    20
+   ],
+   "line": 32
+  },
+  {
+   "text": "D.",
+   "box": [
+    1643,
+    28,
+    13,
+    16
+   ],
+   "line": 32
+  },
+  {
+   "text": "CAULES",
+   "box": [
+    1660,
+    28,
+    62,
+    16
+   ],
+   "line": 32
+  },
+  {
+   "text": "MOCK",
+   "box": [
+    1706,
+    771,
+    100,
+    41
+   ],
+   "line": 33
+  },
+  {
+   "text": "DRAFT",
+   "box": [
+    1815,
+    772,
+    105,
+    39
+   ],
+   "line": 33
+  },
+  {
+   "text": "See",
+   "box": [
+    1705,
+    832,
+    34,
+    15
+   ],
+   "line": 34
+  },
+  {
+   "text": "where",
+   "box": [
+    1744,
+    832,
+    57,
+    15
+   ],
+   "line": 34
+  },
+  {
+   "text": "picks",
+   "box": [
+    1807,
+    832,
+    46,
+    19
+   ],
+   "line": 34
+  },
+  {
+   "text": "would",
+   "box": [
+    1858,
+    832,
+    54,
+    15
+   ],
+   "line": 34
+  },
+  {
+   "text": "draft",
+   "box": [
+    1705,
+    853,
+    45,
+    15
+   ],
+   "line": 35
+  },
+  {
+   "text": "took",
+   "box": [
+    1757,
+    853,
+    41,
+    15
+   ],
+   "line": 35
+  },
+  {
+   "text": "place",
+   "box": [
+    1804,
+    853,
+    48,
+    19
+   ],
+   "line": 35
+  },
+  {
+   "text": "this",
+   "box": [
+    1858,
+    853,
+    32,
+    15
+   ],
+   "line": 35
+  },
+  {
+   "text": "we",
+   "box": [
+    1895,
+    857,
+    25,
+    11
+   ],
+   "line": 35
+  },
+  {
+   "text": "SUNDAY",
+   "box": [
+    1695,
+    960,
+    40,
+    12
+   ],
+   "line": 36
+  },
+  {
+   "text": "1:00",
+   "box": [
+    1661,
+    977,
+    41,
+    24
+   ],
+   "line": 37
+  },
+  {
+   "text": "ET",
+   "box": [
+    1745,
+    977,
+    22,
+    24
+   ],
+   "line": 37
+  },
+  {
+   "text": "Week",
+   "box": [
+    444,
+    976,
+    50,
+    15
+   ],
+   "line": 38
+  },
+  {
+   "text": "IO",
+   "box": [
+    499,
+    976,
+    19,
+    15
+   ],
+   "line": 38
+  },
+  {
+   "text": "AFC",
+   "box": [
+    524,
+    976,
+    39,
+    15
+   ],
+   "line": 38
+  },
+  {
+   "text": "Defensive",
+   "box": [
+    569,
+    976,
+    89,
+    15
+   ],
+   "line": 38
+  },
+  {
+   "text": "Player",
+   "box": [
+    664,
+    976,
+    55,
+    19
+   ],
+   "line": 38
+  },
+  {
+   "text": "of",
+   "box": [
+    726,
+    976,
+    19,
+    15
+   ],
+   "line": 38
+  },
+  {
+   "text": "the",
+   "box": [
+    751,
+    976,
+    29,
+    15
+   ],
+   "line": 38
+  },
+  {
+   "text": "Week",
+   "box": [
+    785,
+    976,
+    50,
+    15
+   ],
+   "line": 38
+  },
+  {
+   "text": "CB",
+   "box": [
+    841,
+    976,
+    25,
+    15
+   ],
+   "line": 38
+  },
+  {
+   "text": "Joey",
+   "box": [
+    873,
+    976,
+    44,
+    19
+   ],
+   "line": 38
+  },
+  {
+   "text": "Porter",
+   "box": [
+    923,
+    976,
+    58,
+    15
+   ],
+   "line": 38
+  },
+  {
+   "text": "(2",
+   "box": [
+    988,
+    976,
+    16,
+    19
+   ],
+   "line": 38
+  },
+  {
+   "text": "Tackles,",
+   "box": [
+    1011,
+    976,
+    72,
+    19
+   ],
+   "line": 38
+  },
+  {
+   "text": "1",
+   "box": [
+    1089,
+    976,
+    5,
+    15
+   ],
+   "line": 38
+  },
+  {
+   "text": "Deflections,",
+   "box": [
+    1102,
+    976,
+    106,
+    19
+   ],
+   "line": 38
+  },
+  {
+   "text": "2",
+   "box": [
+    1215,
+    976,
+    9,
+    15
+   ],
+   "line": 38
+  },
+  {
+   "text": "Interceptions)",
+   "box": [
+    1232,
+    976,
+    126,
+    19
+   ],
+   "line": 38
+  },
+  {
+   "text": "CREATESAVEPOINT",
+   "box": [
+    387,
+    1043,
+    121,
+    16
+   ],
+   "line": 39
+  },
+  {
+   "text": "UCK",
+   "box": [
+    571,
+    1043,
+    32,
+    16
+   ],
+   "line": 39
+  }
+ ],
+ "hash": "1800f1f3fe3e1f00",
+ "loaded_franchise": "TUNE-RPLY",
+ "t": 1796938709.021,
+ "timing_ms": {
+  "capture": 53.4,
+  "ocr": 159.2,
+  "save": 143.2,
+  "classify": 2.5
+ },
+ "transport": "daemon",
+ "ocr_backend": "winrt",
+ "source": "data/tuning/seasons/RPLY/week_07/steps/0022_HUB_WEEKLY.png"
+}
