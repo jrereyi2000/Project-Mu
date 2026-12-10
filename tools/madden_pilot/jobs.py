@@ -139,8 +139,9 @@ TITLE_QUIT_TIMEOUT = 120                  # seconds to press the title's own con
 # looks before it presses the title's prompt or walks its route.
 BOOT_HOLD_LOOKS = 3
 BOOT_HOLD_POLL = 2.0
-MAX_SIM_WEEKS = 40                 # safety cap on NEXT WEEK presses in one run (an offseason or
-                                   # preseason start reaches the regular season first, M-4391 F1)
+MAX_SIM_WEEKS = 30                 # safety cap on NEXT WEEK presses in one run (a preseason start
+                                   # reaches the regular season first, M-4391 F1; an offseason start
+                                   # is refused outright, M-4403 F4)
 ADVANCE_STOP_TIMEOUT = 90          # seconds an `advance` waits for a catalogued landing screen
 SIM_TIMEOUT = 240                  # seconds for one NEXT WEEK (spike: under 20 s)
 LOAD_TIMEOUT = 120                 # seconds for a franchise to load (spike: about 25 s)
@@ -676,6 +677,12 @@ def read_header(frame):
     numeral templates). It is a fallback only — a digit OCR did read is believed unchanged, and
     `_WEEK_RE` is not widened, so a number that is not the week is never taken for it.
 
+    **The year is proved from the pixels on this path too** (JR's 2026-12-10 decision, audit-c1
+    M-4403 R1-b): when the line OCR read carries its year word, the drawn year wins wherever
+    `header_band.drawn_year` can read the cell — 103 corpus frames draw 2026 and read `2028:`, and
+    55 of them accepted a 2028 save at the drawn week. A cell that does not read keeps the OCR
+    year (the colon band path's fallback), so a header OCR read is never turned into a stop.
+
     A week header whose digit OCR dropped or replaced and whose band read also fails is handed
     back as {"phase": "WEEK", "week": None}, never None (audit-c1 M-4342 N2): None means "no
     header on screen" and `_verify_loaded` accepted it against any save, so 274 real frames with
@@ -712,7 +719,16 @@ def read_header(frame):
         if m:
             digits = m.group(2).translate(str.maketrans({"I": "1", "L": "1", "|": "1", "!": "1", "O": "0"}))
             if digits.isdigit():
-                return {"year": int(m.group(1)), "phase": "WEEK", "week": int(digits)}
+                year = int(m.group(1))
+                drawn = header_band.drawn_year(frame)
+                if drawn is not None:
+                    # The header's own line draws its year in the same condensed numerals as its
+                    # week, and OCR misreads it — 103 corpus frames draw 2026 and read `2028:`, of
+                    # which 55 accepted a 2028 save at the drawn week (audit-c1 M-4403 R1-b, JR's
+                    # 2026-12-10 ruling: the pixel year everywhere). A cell that does not read
+                    # keeps the OCR year, as the colon band path does.
+                    year = drawn
+                return {"year": year, "phase": "WEEK", "week": int(digits)}
     for line in frame.lines:
         m = _PHASE_RE.search(str(line).upper())
         if m:
@@ -6859,6 +6875,44 @@ def _save_stamp(path):
     return (st.st_mtime_ns, st.st_size)
 
 
+def _offseason_start_refusal(disk):
+    """Why a `sim-season` run may not start from this save, or None (JR's ruling, audit-c1 M-4403 F4).
+
+    The pilot never sims through the offseason (`docs/reference/TUNING_LEAGUE.md` §6, JR
+    2026-11-09): every offseason stage is driven one at a time through the save writer, because
+    `sim_season` has no draft step — only `advance` runs `_simulate_draft`. Before the fix a run
+    from an OFFSEASON save pressed the weekly advance through all 24 stages (and, once the proof
+    counted them, reported a false season); it now hands back before anything is loaded or pressed.
+    A PRESEASON start stays: the save's own header decides where the run starts (M-4391 F1).
+    """
+    if isinstance(disk, dict) and disk.get("phase") == "OFFSEASON":
+        return ("sim-season does not start from an offseason save: the pilot never sims through the "
+                "offseason (TUNING_LEAGUE.md §6) — drive each stage with `advance`, then sim from the "
+                "preseason or regular season")
+    return None
+
+
+def _settled_save_header(pilot, first, save_path, auto_path):
+    """The newest save file's own header, taken only when two reads agree (the preseason switch).
+
+    `advance` re-reads a stop over `SAVE_SETTLE_LOOKS` because Madden writes the autosave a beat
+    after the sim overlay clears; the preseason→regular switch needs the same bound (audit-c1
+    M-4403 F3). A single read there can name a run-ahead `-AUTOSAVE` an earlier stopped run left at
+    WEEK 1 while the real advance is still a preseason stage, and the hub draws that stage exactly
+    like a regular-season week. `first` is the read the caller already made; the polls go through
+    `pilot.sleep` (never `time.sleep`), and a header that stops changing is the file's own answer."""
+    head = first
+    for _ in range(SAVE_SETTLE_LOOKS):
+        if not isinstance(head, dict):
+            return head
+        pilot.sleep(SAVE_SETTLE_POLL)
+        again = _save_header(_latest_save(save_path, auto_path))
+        if _stop_key(again) == _stop_key(head):
+            return again
+        head = again
+    return head
+
+
 @job("sim-season")
 def sim_season(pilot, save=None, to="regular-season-end", watcher=None, folder=None, quit=True, progress=None,
                franchise=None, managed=False, preflight=True, preflight_state=None,
@@ -6884,10 +6938,13 @@ def sim_season(pilot, save=None, to="regular-season-end", watcher=None, folder=N
     hashes named before anything is launched or pressed (`--allow-changed-save` overrides, and
     the receipt says so; MADDEN_PILOT.md §5.9).
 
-    **A PRESEASON or OFFSEASON save decides the start, not the hub** (audit-c1 M-4391 F1): Madden
-    draws the preseason hub exactly like a regular-season week (`2028: WEEK 3`), so the save's own
-    header is the start and the stop after every advance until the save reaches the regular season.
-    Before this rule a run from a `PRESEASON_3` save reported `ok` with `weeks_simmed: 0`.
+    **A PRESEASON save decides the start, not the hub** (audit-c1 M-4391 F1): Madden draws the
+    preseason hub exactly like a regular-season week (`2028: WEEK 3`), so the save's own header is
+    the start and the stop after every advance until the save reaches the regular season. Before
+    this rule a run from a `PRESEASON_3` save reported `ok` with `weeks_simmed: 0`. **An OFFSEASON
+    save is refused before anything is loaded or pressed** (JR's ruling, 2026-12-10, audit-c1 M-4403
+    F4): the pilot never sims through the offseason (TUNING_LEAGUE.md §6) — `advance` presses one
+    stage at a time, and this job sims weeks.
     """
     why = save_name_refusal(save, managed=managed, verb="simmed")
     if why:
@@ -6939,6 +6996,7 @@ def sim_season(pilot, save=None, to="regular-season-end", watcher=None, folder=N
         _allow_tile(pilot, tile)
     progress.update(save=save, to=to, weeks_simmed=0, managed=bool(managed))
 
+    disk = _UNREAD
     if franchise:
         # The operator says this franchise is already loaded: go straight to its hub. Checking
         # the screen here is wrong — the Advance menu is inside a franchise but is not a hub. What
@@ -6947,9 +7005,15 @@ def sim_season(pilot, save=None, to="regular-season-end", watcher=None, folder=N
         pilot.loaded_franchise = norm(tile_name(franchise))
     else:
         asserted = _UNREAD
+        # The named save's own header, read before the load: a run that starts in the offseason is
+        # refused with no franchise opened and no key pressed (JR's ruling, 2026-12-10, audit-c1
+        # M-4403 F4 — the pilot never sims through the offseason, TUNING_LEAGUE.md §6).
+        disk = _save_header(save_path)
+        why = _offseason_start_refusal(disk)
+        if why:
+            return _refuse(why, save=save)
         _load_franchise(pilot, tile, save=save, folder=folder)
     head = _week_now(pilot, allow_unreadable=True)
-    disk = _UNREAD
     verified, missing = None, []
     if franchise:
         # P8-12 F3 (JR's ruling, M-1364 §4): an in-place run drives a franchise the operator says
@@ -6957,6 +7021,9 @@ def sim_season(pilot, save=None, to="regular-season-end", watcher=None, folder=N
         # wrong load here sims and writes someone else's season (the M-0814/M-1349 defect class).
         # The save read is the fallback below's anyway, so it is made once and shared.
         disk = _save_header(_latest_save(save_path, auto_path))
+        why = _offseason_start_refusal(disk)
+        if why:
+            return _refuse(why, save=save)
         _verify_named_franchise(pilot, save, franchise, head=head, disk=disk, folder=folder,
                                 loaded=asserted, doing="sim")
         verified, missing = _franchise_verification(asserted, head, disk)
@@ -6971,7 +7038,7 @@ def sim_season(pilot, save=None, to="regular-season-end", watcher=None, folder=N
         # F1): Madden draws the preseason hub exactly like a regular-season one (`2027: WEEK 3`),
         # and the colon band-read now gives that line an int week, so taking the hub made a run
         # started from a PRESEASON_3 save "arrive" at once (`status: ok`, `weeks_simmed: 0`). The
-        # save decides the phase here exactly as `_advance_after_preflight` does at :7183.
+        # save decides the phase here exactly as `_advance_after_preflight` does for its own stop.
         head = disk
     if _week_header_unread(head) and isinstance(disk, dict) and isinstance(disk.get("week"), int):
         # A WEEK header with no digit proves nothing on its own; the save's own header does
@@ -7000,27 +7067,34 @@ def sim_season(pilot, save=None, to="regular-season-end", watcher=None, folder=N
     # the hub only as the fallback (M-3228 F2, audit-c1 M-3298 §4). The hub OCR slips on the
     # year-carrying header — `p5loopd/week_05/0021` and `week_01-6/0022` read `WEEK 1` where the save
     # held 7, `p5loop3/week_07-3/0030` `2021 WEEK 1` where it held 2027/17 — and every measured slip
-    # reads the week LOWER. `proved_advances` is `start_week + weeks >= 19`, so a low start week makes
-    # the proof stricter and hands a complete season back at its end (the direction M-3298 records;
-    # M-3293 had it backwards).
+    # reads the week LOWER. `proved_advances` is `start_week + regular_weeks >= 19`, so a low start
+    # week makes the proof stricter and hands a complete season back at its end (the direction
+    # M-3298 records; M-3293 had it backwards).
     save_week = disk.get("week") if isinstance(disk, dict) and isinstance(disk.get("week"), int) else None
     hub_week = head.get("week") if isinstance(head.get("week"), int) else None
     start_week = save_week if save_week is not None else hub_week
     preseason_start = isinstance(disk, dict) and disk.get("phase") in ("PRESEASON", "OFFSEASON")
     if preseason_start:
-        # A run started in a preseason or offseason stage reaches the regular season at week 1, so
+        # A run started in a preseason stage reaches the regular season at week 1, so
         # the end-of-season proof counts from week 1 (audit-c1 M-4391 F1): the save's own stage
-        # index is not a regular-season week, and `save_week`/`hub_week` are both None here.
+        # index is not a regular-season week, and `save_week`/`hub_week` are both None here. (An
+        # offseason start never gets this far: `_offseason_start_refusal` hands it back.)
         start_week = 1
     progress.update(start_week=start_week, start_phase=head["phase"], end_week=head.get("week"))
     start_phase = head["phase"]
     last_week_read = head.get("week") if head.get("phase") == "WEEK" and \
         isinstance(head.get("week"), int) else None
     weeks = 0
+    regular_weeks = 0
     while not _done(kind, n, head):
         if weeks >= MAX_SIM_WEEKS:
             pilot.stop(f"simmed {weeks} weeks without reaching {to}", Stuck)
         pre = _mtime(_latest_save(save_path, auto_path))
+        if not preseason_start:
+            # The end-of-season proof counts regular-season advances only (audit-c1 M-4403 F2): a
+            # preseason stage is not a week, so an advance taken before the regular season must
+            # not loosen `start_week + regular_weeks >= 19`.
+            regular_weeks += 1
         _sim_one_week(pilot, fingerprint=lambda: _save_stamp(_latest_save(save_path, auto_path)))
         weeks += 1
         new = _week_now(pilot, allow_unreadable=True)
@@ -7035,11 +7109,31 @@ def sim_season(pilot, save=None, to="regular-season-end", watcher=None, folder=N
                 # proof of where it is: hand back rather than count a preseason stage as a week.
                 pilot.stop("the save's own header can't be read while the run is in the preseason: "
                            "the hub's week is a preseason stage, so the season can't be proved", Stuck)
+            if save_head.get("phase") == "WEEK":
+                # The switch from the preseason to the regular season is the one read taken with a
+                # settle (audit-c1 M-4403 F3): a run-ahead `-AUTOSAVE` an earlier stopped run left
+                # at WEEK 1, plus a lagging write, makes a single read name the wrong stop while
+                # the hub draws the preseason stage as `WEEK 4`. Re-read over the bound `advance`
+                # uses; if the save still says WEEK, the hub has to agree on the week or the run
+                # hands back instead of simming from a guess.
+                save_head = _settled_save_header(pilot, save_head, save_path, auto_path)
+                if not isinstance(save_head, dict):
+                    pilot.stop("the save's own header can't be read at the preseason switch: the "
+                               "hub's week is a preseason stage, so the season can't be proved", Stuck)
             if save_head.get("phase") in ("PRESEASON", "OFFSEASON"):
                 new = save_head
             elif save_head.get("phase") == "WEEK":
+                hub = _proven_head(new)
+                if isinstance(hub, dict) and hub.get("phase") == "WEEK" \
+                        and isinstance(hub.get("week"), int) \
+                        and isinstance(save_head.get("week"), int) \
+                        and hub["week"] != save_head["week"]:
+                    pilot.stop(f"the preseason to regular-season switch reads {save_head.get('year')} "
+                               f"WEEK {save_head['week']} from the save and {hub.get('year')} WEEK "
+                               f"{hub['week']} from the hub: neither proves the stop, so the run "
+                               f"hands back instead of simming from a guess", Stuck)
                 preseason_start = False
-                new = _proven_head(new) or save_head
+                new = hub or save_head
         if new is not None and new.get("phase") == "WEEK" and isinstance(new.get("week"), int):
             last_week_read = new["week"]
         if (new is None or _week_header_unread(new)) and isinstance(head.get("week"), int) \
@@ -7080,17 +7174,23 @@ def sim_season(pilot, save=None, to="regular-season-end", watcher=None, folder=N
         #   weeks and the mtime fallback then walked the header into POSTSEASON. Every complete run
         #   on disk satisfies S + weeks >= 19 (the 2026-11-30 replay's pairs are 1+18, 2+17, 3+16,
         #   4+15, 6+13, 12+7 and 14+5), and the known partials fail it (4+10, and 4+13 for each v1
-        #   baseline). A run started in a preseason or offseason stage counts from week 1, the first
-        #   regular-season week it can reach (audit-c1 M-4391 F1).
+        #   baseline). A run started in a preseason stage counts from week 1, the first
+        #   regular-season week it can reach (audit-c1 M-4391 F1), and only its **regular-season**
+        #   advances count (audit-c1 M-4403 F2): the stages before week 1 are not weeks, so they
+        #   must not loosen the proof — D1 (a PRESEASON_1 start) and D4 (an OFFSEASON_0 start) were
+        #   `ok` with the save at W16 and W10 because each pre-week-1 advance was counted as one.
         #
         # A phase word that arrives before either proof hands back naming all of it, instead of
         # reporting a season that was never simmed.
         proved_week = isinstance(last_week_read, int) and last_week_read >= 18
-        proved_advances = isinstance(start_week, int) and start_week + weeks >= 19
+        proved_advances = isinstance(start_week, int) and start_week + regular_weeks >= 19
         if not (proved_week and proved_advances):
+            counted = f"{weeks} advance(s) from week {start_week}"
+            if regular_weeks != weeks:
+                counted += f" (only {regular_weeks} of them a regular-season week)"
             pilot.stop(f"sim-season stopped at {head} after {weeks} week(s) from week {start_week}, but the "
-                       f"last regular-season header it read was week {last_week_read} and {weeks} advance(s) "
-                       f"from week {start_week} cannot pass week 18: the regular season is not complete, so "
+                       f"last regular-season header it read was week {last_week_read} and {counted} "
+                       f"cannot pass week 18: the regular season is not complete, so "
                        f"the run is handed back rather than reported ok", Stuck)
     saved = _savepoint(pilot, tile_name(save).removesuffix("-AUTOSAVE"))
     if not save.upper().endswith("-AUTOSAVE") and auto_path.is_file() and \

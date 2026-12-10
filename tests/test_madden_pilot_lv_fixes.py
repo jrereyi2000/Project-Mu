@@ -1005,3 +1005,32 @@ def test_a_year_only_slip_at_a_two_digit_week_is_settled_by_the_year_reread():
     # A two-digit WEEK disagreement still stops even when both rereads agree with each other.
     assert jobs._headers_agree({"year": 2027, "phase": "WEEK", "week": 12}, disk,
                                tile="TUNE-P6WINDOW", frame=frame) is False
+
+
+# ---------------------------- M-4403 R1-b: the ordinary OCR line's year is proved from the pixels
+def test_the_ordinary_header_path_reads_its_year_from_the_pixels():
+    """M-4403 R1-b (MED, JR's 2026-12-10 ruling: the pixel year everywhere).
+
+    `2026-12-05_044928_quit/steps/0001_HUB_WEEKLY_DRAFT_CARD` draws `2026: WEEK 1` and Windows OCR
+    reads the year word as `2028:`. `read_header` believed the OCR year, so a **2028** WEEK 1 save
+    was accepted at the drawn week — one of 103 such frames, 55 of which accepted the wrong
+    season's save on both tile states. The header's own year cell is on screen: the drawn year wins,
+    the right 2026 save is accepted and the 2028 one stops, proved and unproved.
+    """
+    from types import SimpleNamespace as NS
+
+    frame = fixture_frame("hub_week_ocr_year_044928_0001")
+    assert header_band.drawn_year(frame) == 2026
+    assert any("2028" in str(w.get("text") or "") for w in frame.words)      # the OCR slip
+    head = jobs.read_header(frame)
+    assert head == {"year": 2026, "phase": "WEEK", "week": 1}, head
+    for proved in ("TUNE-X", ""):
+        stopped = []
+        pilot = NS(dry_run=False, frame=frame, tile_verified_this_run=proved,
+                   stop=lambda msg, *a, **kw: stopped.append((msg, kw.get("safety"))))
+        jobs._verify_loaded(pilot, "CAREER-TUNE-X", Path("/nonexistent"), head=head,
+                            disk={"year": 2026, "phase": "WEEK", "week": 1})
+        assert stopped == [], (proved, stopped)
+        jobs._verify_loaded(pilot, "CAREER-TUNE-X", Path("/nonexistent"), head=head,
+                            disk={"year": 2028, "phase": "WEEK", "week": 1})
+        assert stopped and stopped[-1][1] is True, (proved, stopped)

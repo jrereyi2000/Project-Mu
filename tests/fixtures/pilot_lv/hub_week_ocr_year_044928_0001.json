@@ -1,0 +1,1317 @@
+{
+ "step": 1,
+ "screen": "HUB_WEEKLY_DRAFT_CARD",
+ "png": "hub_week_ocr_year_044928_0001.png",
+ "lines": [
+  "GAMEDAY",
+  "2028: WEEK I",
+  "VS BEARS (0-0-0)",
+  "OKIE",
+  "E SEE IN",
+  "APRIL'S DRAFT?",
+  "Choose the type of draft class",
+  "you want to use for this season",
+  "Delegate",
+  "Cole Harrington I GM",
+  "\"We'll use an auto-generated draft class this",
+  "year. It's a new group of incoming prospects",
+  "ready for our scouts to evaluate.",
+  "ROSTER",
+  "COACH CENTRAL",
+  "LEAGUE",
+  "OPTIONS",
+  "LVI- 4 [C] D. CAULES",
+  "PRACTICE",
+  "AVAILABLE",
+  "Training Complete",
+  "PRACTICE",
+  "AVAILABLE",
+  "Training Complete",
+  "BUILD THE BOARD",
+  "Hire your scouts, assign their",
+  "regions, and start shaping the",
+  "draft board for the year ahead.",
+  "ISASTAFFSH",
+  "UPCOMING?",
+  "ung hd Hiring Staff is",
+  "this week",
+  "SUNDAY",
+  "BREAKING NEWS! O",
+  "News Center",
+  "SELECT",
+  "Bears got it done in the end and have extended key LG Joe Thuney for the next 4 ye",
+  "PROFILE UNAVAILABLE"
+ ],
+ "words": [
+  {
+   "text": "GAMEDAY",
+   "box": [
+    134,
+    25,
+    76,
+    21
+   ],
+   "line": 0
+  },
+  {
+   "text": "2028:",
+   "box": [
+    229,
+    147,
+    38,
+    16
+   ],
+   "line": 1
+  },
+  {
+   "text": "WEEK",
+   "box": [
+    271,
+    147,
+    36,
+    16
+   ],
+   "line": 1
+  },
+  {
+   "text": "I",
+   "box": [
+    310,
+    147,
+    4,
+    16
+   ],
+   "line": 1
+  },
+  {
+   "text": "VS",
+   "box": [
+    228,
+    168,
+    27,
+    24
+   ],
+   "line": 2
+  },
+  {
+   "text": "BEARS",
+   "box": [
+    261,
+    168,
+    64,
+    24
+   ],
+   "line": 2
+  },
+  {
+   "text": "(0-0-0)",
+   "box": [
+    332,
+    165,
+    85,
+    30
+   ],
+   "line": 2
+  },
+  {
+   "text": "OKIE",
+   "box": [
+    291,
+    488,
+    78,
+    42
+   ],
+   "line": 3
+  },
+  {
+   "text": "E",
+   "box": [
+    246,
+    534,
+    16,
+    45
+   ],
+   "line": 4
+  },
+  {
+   "text": "SEE",
+   "box": [
+    271,
+    537,
+    58,
+    42
+   ],
+   "line": 4
+  },
+  {
+   "text": "IN",
+   "box": [
+    339,
+    538,
+    33,
+    41
+   ],
+   "line": 4
+  },
+  {
+   "text": "APRIL'S",
+   "box": [
+    113,
+    587,
+    126,
+    42
+   ],
+   "line": 5
+  },
+  {
+   "text": "DRAFT?",
+   "box": [
+    248,
+    587,
+    131,
+    42
+   ],
+   "line": 5
+  },
+  {
+   "text": "Choose",
+   "box": [
+    114,
+    658,
+    71,
+    15
+   ],
+   "line": 6
+  },
+  {
+   "text": "the",
+   "box": [
+    191,
+    658,
+    30,
+    15
+   ],
+   "line": 6
+  },
+  {
+   "text": "type",
+   "box": [
+    227,
+    659,
+    42,
+    19
+   ],
+   "line": 6
+  },
+  {
+   "text": "of",
+   "box": [
+    275,
+    658,
+    19,
+    15
+   ],
+   "line": 6
+  },
+  {
+   "text": "draft",
+   "box": [
+    300,
+    658,
+    47,
+    15
+   ],
+   "line": 6
+  },
+  {
+   "text": "class",
+   "box": [
+    354,
+    658,
+    46,
+    15
+   ],
+   "line": 6
+  },
+  {
+   "text": "you",
+   "box": [
+    113,
+    684,
+    33,
+    15
+   ],
+   "line": 7
+  },
+  {
+   "text": "want",
+   "box": [
+    152,
+    681,
+    46,
+    14
+   ],
+   "line": 7
+  },
+  {
+   "text": "to",
+   "box": [
+    206,
+    681,
+    18,
+    14
+   ],
+   "line": 7
+  },
+  {
+   "text": "use",
+   "box": [
+    231,
+    684,
+    32,
+    11
+   ],
+   "line": 7
+  },
+  {
+   "text": "for",
+   "box": [
+    270,
+    680,
+    26,
+    15
+   ],
+   "line": 7
+  },
+  {
+   "text": "this",
+   "box": [
+    304,
+    680,
+    32,
+    15
+   ],
+   "line": 7
+  },
+  {
+   "text": "season",
+   "box": [
+    343,
+    684,
+    65,
+    11
+   ],
+   "line": 7
+  },
+  {
+   "text": "Delegate",
+   "box": [
+    190,
+    754,
+    88,
+    22
+   ],
+   "line": 8
+  },
+  {
+   "text": "Cole",
+   "box": [
+    189,
+    780,
+    33,
+    12
+   ],
+   "line": 9
+  },
+  {
+   "text": "Harrington",
+   "box": [
+    231,
+    780,
+    81,
+    15
+   ],
+   "line": 9
+  },
+  {
+   "text": "I",
+   "box": [
+    317,
+    779,
+    2,
+    17
+   ],
+   "line": 9
+  },
+  {
+   "text": "GM",
+   "box": [
+    324,
+    780,
+    25,
+    12
+   ],
+   "line": 9
+  },
+  {
+   "text": "\"We'll",
+   "box": [
+    114,
+    819,
+    36,
+    15
+   ],
+   "line": 10
+  },
+  {
+   "text": "use",
+   "box": [
+    156,
+    823,
+    25,
+    11
+   ],
+   "line": 10
+  },
+  {
+   "text": "an",
+   "box": [
+    185,
+    823,
+    16,
+    11
+   ],
+   "line": 10
+  },
+  {
+   "text": "auto-generated",
+   "box": [
+    207,
+    819,
+    113,
+    20
+   ],
+   "line": 10
+  },
+  {
+   "text": "draft",
+   "box": [
+    325,
+    819,
+    36,
+    15
+   ],
+   "line": 10
+  },
+  {
+   "text": "class",
+   "box": [
+    367,
+    819,
+    36,
+    15
+   ],
+   "line": 10
+  },
+  {
+   "text": "this",
+   "box": [
+    407,
+    819,
+    26,
+    15
+   ],
+   "line": 10
+  },
+  {
+   "text": "year.",
+   "box": [
+    113,
+    845,
+    34,
+    15
+   ],
+   "line": 11
+  },
+  {
+   "text": "It's",
+   "box": [
+    154,
+    841,
+    19,
+    15
+   ],
+   "line": 11
+  },
+  {
+   "text": "a",
+   "box": [
+    178,
+    845,
+    8,
+    11
+   ],
+   "line": 11
+  },
+  {
+   "text": "new",
+   "box": [
+    191,
+    845,
+    30,
+    11
+   ],
+   "line": 11
+  },
+  {
+   "text": "group",
+   "box": [
+    225,
+    845,
+    42,
+    15
+   ],
+   "line": 11
+  },
+  {
+   "text": "of",
+   "box": [
+    273,
+    841,
+    15,
+    15
+   ],
+   "line": 11
+  },
+  {
+   "text": "incoming",
+   "box": [
+    293,
+    841,
+    63,
+    19
+   ],
+   "line": 11
+  },
+  {
+   "text": "prospects",
+   "box": [
+    362,
+    842,
+    74,
+    18
+   ],
+   "line": 11
+  },
+  {
+   "text": "ready",
+   "box": [
+    114,
+    862,
+    41,
+    20
+   ],
+   "line": 12
+  },
+  {
+   "text": "for",
+   "box": [
+    159,
+    862,
+    21,
+    16
+   ],
+   "line": 12
+  },
+  {
+   "text": "our",
+   "box": [
+    185,
+    866,
+    23,
+    12
+   ],
+   "line": 12
+  },
+  {
+   "text": "scouts",
+   "box": [
+    214,
+    863,
+    49,
+    15
+   ],
+   "line": 12
+  },
+  {
+   "text": "to",
+   "box": [
+    267,
+    863,
+    15,
+    15
+   ],
+   "line": 12
+  },
+  {
+   "text": "evaluate.",
+   "box": [
+    287,
+    862,
+    63,
+    16
+   ],
+   "line": 12
+  },
+  {
+   "text": "ROSTER",
+   "box": [
+    454,
+    25,
+    60,
+    21
+   ],
+   "line": 13
+  },
+  {
+   "text": "COACH",
+   "box": [
+    558,
+    25,
+    52,
+    21
+   ],
+   "line": 14
+  },
+  {
+   "text": "CENTRAL",
+   "box": [
+    615,
+    25,
+    70,
+    21
+   ],
+   "line": 14
+  },
+  {
+   "text": "LEAGUE",
+   "box": [
+    725,
+    25,
+    58,
+    21
+   ],
+   "line": 15
+  },
+  {
+   "text": "OPTIONS",
+   "box": [
+    821,
+    25,
+    68,
+    21
+   ],
+   "line": 16
+  },
+  {
+   "text": "LVI-",
+   "box": [
+    1545,
+    28,
+    24,
+    7
+   ],
+   "line": 17
+  },
+  {
+   "text": "4",
+   "box": [
+    1578,
+    28,
+    19,
+    16
+   ],
+   "line": 17
+  },
+  {
+   "text": "[C]",
+   "box": [
+    1615,
+    25,
+    18,
+    20
+   ],
+   "line": 17
+  },
+  {
+   "text": "D.",
+   "box": [
+    1643,
+    28,
+    13,
+    16
+   ],
+   "line": 17
+  },
+  {
+   "text": "CAULES",
+   "box": [
+    1660,
+    28,
+    62,
+    16
+   ],
+   "line": 17
+  },
+  {
+   "text": "PRACTICE",
+   "box": [
+    512,
+    744,
+    160,
+    41
+   ],
+   "line": 18
+  },
+  {
+   "text": "AVAILABLE",
+   "box": [
+    510,
+    793,
+    176,
+    39
+   ],
+   "line": 19
+  },
+  {
+   "text": "Training",
+   "box": [
+    511,
+    853,
+    72,
+    19
+   ],
+   "line": 20
+  },
+  {
+   "text": "Complete",
+   "box": [
+    590,
+    853,
+    88,
+    19
+   ],
+   "line": 20
+  },
+  {
+   "text": "PRACTICE",
+   "box": [
+    910,
+    744,
+    160,
+    41
+   ],
+   "line": 21
+  },
+  {
+   "text": "AVAILABLE",
+   "box": [
+    908,
+    793,
+    176,
+    39
+   ],
+   "line": 22
+  },
+  {
+   "text": "Training",
+   "box": [
+    909,
+    853,
+    72,
+    19
+   ],
+   "line": 23
+  },
+  {
+   "text": "Complete",
+   "box": [
+    988,
+    853,
+    88,
+    19
+   ],
+   "line": 23
+  },
+  {
+   "text": "BUILD",
+   "box": [
+    1308,
+    751,
+    96,
+    40
+   ],
+   "line": 24
+  },
+  {
+   "text": "THE",
+   "box": [
+    1412,
+    751,
+    62,
+    39
+   ],
+   "line": 24
+  },
+  {
+   "text": "BOARD",
+   "box": [
+    1483,
+    750,
+    114,
+    41
+   ],
+   "line": 24
+  },
+  {
+   "text": "Hire",
+   "box": [
+    1307,
+    811,
+    35,
+    15
+   ],
+   "line": 25
+  },
+  {
+   "text": "your",
+   "box": [
+    1347,
+    815,
+    40,
+    15
+   ],
+   "line": 25
+  },
+  {
+   "text": "scouts,",
+   "box": [
+    1394,
+    812,
+    64,
+    17
+   ],
+   "line": 25
+  },
+  {
+   "text": "assign",
+   "box": [
+    1465,
+    811,
+    56,
+    19
+   ],
+   "line": 25
+  },
+  {
+   "text": "their",
+   "box": [
+    1528,
+    811,
+    40,
+    15
+   ],
+   "line": 25
+  },
+  {
+   "text": "regions,",
+   "box": [
+    1307,
+    832,
+    70,
+    19
+   ],
+   "line": 26
+  },
+  {
+   "text": "and",
+   "box": [
+    1384,
+    832,
+    32,
+    15
+   ],
+   "line": 26
+  },
+  {
+   "text": "start",
+   "box": [
+    1423,
+    833,
+    43,
+    14
+   ],
+   "line": 26
+  },
+  {
+   "text": "shaping",
+   "box": [
+    1473,
+    832,
+    69,
+    19
+   ],
+   "line": 26
+  },
+  {
+   "text": "the",
+   "box": [
+    1549,
+    832,
+    29,
+    15
+   ],
+   "line": 26
+  },
+  {
+   "text": "draft",
+   "box": [
+    1307,
+    853,
+    45,
+    15
+   ],
+   "line": 27
+  },
+  {
+   "text": "board",
+   "box": [
+    1359,
+    853,
+    53,
+    15
+   ],
+   "line": 27
+  },
+  {
+   "text": "for",
+   "box": [
+    1419,
+    853,
+    26,
+    15
+   ],
+   "line": 27
+  },
+  {
+   "text": "the",
+   "box": [
+    1452,
+    853,
+    29,
+    15
+   ],
+   "line": 27
+  },
+  {
+   "text": "year",
+   "box": [
+    1486,
+    857,
+    39,
+    15
+   ],
+   "line": 27
+  },
+  {
+   "text": "ahead.",
+   "box": [
+    1532,
+    853,
+    58,
+    15
+   ],
+   "line": 27
+  },
+  {
+   "text": "ISASTAFFSH",
+   "box": [
+    1706,
+    723,
+    214,
+    41
+   ],
+   "line": 28
+  },
+  {
+   "text": "UPCOMING?",
+   "box": [
+    1705,
+    771,
+    207,
+    55
+   ],
+   "line": 29
+  },
+  {
+   "text": "ung",
+   "box": [
+    1727,
+    836,
+    26,
+    16
+   ],
+   "line": 30
+  },
+  {
+   "text": "hd",
+   "box": [
+    1760,
+    828,
+    33,
+    19
+   ],
+   "line": 30
+  },
+  {
+   "text": "Hiring",
+   "box": [
+    1799,
+    832,
+    50,
+    19
+   ],
+   "line": 30
+  },
+  {
+   "text": "Staff",
+   "box": [
+    1856,
+    832,
+    47,
+    15
+   ],
+   "line": 30
+  },
+  {
+   "text": "is",
+   "box": [
+    1909,
+    832,
+    11,
+    15
+   ],
+   "line": 30
+  },
+  {
+   "text": "this",
+   "box": [
+    1705,
+    853,
+    32,
+    15
+   ],
+   "line": 31
+  },
+  {
+   "text": "week",
+   "box": [
+    1742,
+    853,
+    48,
+    15
+   ],
+   "line": 31
+  },
+  {
+   "text": "SUNDAY",
+   "box": [
+    1695,
+    960,
+    41,
+    12
+   ],
+   "line": 32
+  },
+  {
+   "text": "BREAKING",
+   "box": [
+    381,
+    968,
+    131,
+    31
+   ],
+   "line": 33
+  },
+  {
+   "text": "NEWS!",
+   "box": [
+    519,
+    968,
+    89,
+    31
+   ],
+   "line": 33
+  },
+  {
+   "text": "O",
+   "box": [
+    632,
+    958,
+    50,
+    50
+   ],
+   "line": 33
+  },
+  {
+   "text": "News",
+   "box": [
+    80,
+    967,
+    95,
+    25
+   ],
+   "line": 34
+  },
+  {
+   "text": "Center",
+   "box": [
+    188,
+    967,
+    107,
+    26
+   ],
+   "line": 34
+  },
+  {
+   "text": "SELECT",
+   "box": [
+    95,
+    1043,
+    45,
+    16
+   ],
+   "line": 35
+  },
+  {
+   "text": "Bears",
+   "box": [
+    711,
+    976,
+    52,
+    15
+   ],
+   "line": 36
+  },
+  {
+   "text": "got",
+   "box": [
+    769,
+    977,
+    30,
+    18
+   ],
+   "line": 36
+  },
+  {
+   "text": "it",
+   "box": [
+    806,
+    976,
+    10,
+    15
+   ],
+   "line": 36
+  },
+  {
+   "text": "done",
+   "box": [
+    823,
+    976,
+    45,
+    15
+   ],
+   "line": 36
+  },
+  {
+   "text": "in",
+   "box": [
+    874,
+    976,
+    13,
+    15
+   ],
+   "line": 36
+  },
+  {
+   "text": "the",
+   "box": [
+    894,
+    976,
+    29,
+    15
+   ],
+   "line": 36
+  },
+  {
+   "text": "end",
+   "box": [
+    929,
+    976,
+    32,
+    15
+   ],
+   "line": 36
+  },
+  {
+   "text": "and",
+   "box": [
+    968,
+    976,
+    32,
+    15
+   ],
+   "line": 36
+  },
+  {
+   "text": "have",
+   "box": [
+    1007,
+    976,
+    42,
+    15
+   ],
+   "line": 36
+  },
+  {
+   "text": "extended",
+   "box": [
+    1055,
+    976,
+    84,
+    15
+   ],
+   "line": 36
+  },
+  {
+   "text": "key",
+   "box": [
+    1146,
+    976,
+    30,
+    19
+   ],
+   "line": 36
+  },
+  {
+   "text": "LG",
+   "box": [
+    1182,
+    976,
+    24,
+    15
+   ],
+   "line": 36
+  },
+  {
+   "text": "Joe",
+   "box": [
+    1213,
+    976,
+    34,
+    15
+   ],
+   "line": 36
+  },
+  {
+   "text": "Thuney",
+   "box": [
+    1253,
+    976,
+    66,
+    19
+   ],
+   "line": 36
+  },
+  {
+   "text": "for",
+   "box": [
+    1325,
+    976,
+    26,
+    15
+   ],
+   "line": 36
+  },
+  {
+   "text": "the",
+   "box": [
+    1358,
+    976,
+    29,
+    15
+   ],
+   "line": 36
+  },
+  {
+   "text": "next",
+   "box": [
+    1393,
+    977,
+    38,
+    14
+   ],
+   "line": 36
+  },
+  {
+   "text": "4",
+   "box": [
+    1437,
+    976,
+    11,
+    15
+   ],
+   "line": 36
+  },
+  {
+   "text": "ye",
+   "box": [
+    1453,
+    980,
+    23,
+    15
+   ],
+   "line": 36
+  },
+  {
+   "text": "PROFILE",
+   "box": [
+    1544,
+    1044,
+    56,
+    16
+   ],
+   "line": 37
+  },
+  {
+   "text": "UNAVAILABLE",
+   "box": [
+    1604,
+    1044,
+    94,
+    16
+   ],
+   "line": 37
+  }
+ ],
+ "hash": "180046f6fe3c39c0",
+ "loaded_franchise": "TUNE-PSHD",
+ "t": 1796464168.934,
+ "timing_ms": {
+  "capture": 104.2,
+  "ocr": 313.7,
+  "save": 170.6,
+  "classify": 1.6
+ },
+ "transport": "daemon"
+}

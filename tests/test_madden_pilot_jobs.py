@@ -520,27 +520,32 @@ def test_general_pixel_reread_accepts_any_ocr_slip_when_both_digits_match(tmp_pa
         assert stopped_13 and "refusing to sim the wrong save" in stopped_13[0][0]
         assert stopped_13[0][1] is True
 
-    # Real PSHD week_09 0024 fixture (tracked): pixels draw 2026/9, OCR read 2028/8 -> passes against 2026/9,
-    # refuses against real week 8 (2026/8). One digit either way, so the reread still settles it.
+    # Real PSHD week_09 0024 fixture (tracked): pixels draw 2026/9, OCR read 2028/8. `read_header`
+    # now proves the year from the pixels (M-4403 R1-b), so the read is 2026/8 — a week-only slip —
+    # and passes against 2026/9, refusing against real week 8 (2026/8).
     pshd_0024 = Path("tests/fixtures/pilot_lv/pshd_0024_hub_weekly.json")
     d24 = _json.loads(pshd_0024.read_text())
     frame_0024 = Frame(pshd_0024.with_suffix(".png"), lines=d24["lines"], words=d24["words"])
     assert header_band.reread_year_digits(frame_0024) == 2026
     assert header_band.reread_week_digits(frame_0024) == 9
+    assert jobs.read_header(frame_0024) == {"year": 2026, "phase": "WEEK", "week": 8}
     pilot_0024 = _NS(dry_run=False, frame=frame_0024, tile_verified_this_run="TUNE-PSHD",
                      stop=lambda msg, *a, **kw: (_ for _ in ()).throw(AssertionError(msg)))
     jobs._verify_loaded(pilot_0024, "CAREER-TUNE-PSHD", tmp_path,
                         disk={"year": 2026, "phase": "WEEK", "week": 9})
     out24 = capsys.readouterr().out
-    assert "trusting disk 2026 WEEK 9 for OCR read 2028 WEEK 8" in out24
+    assert "trusting disk 2026 WEEK 9 for OCR read 2026 WEEK 8" in out24
     assert "year=2026, week=9" in out24
 
     stopped_w8 = []
     pilot_0024_w8 = _NS(dry_run=False, frame=frame_0024, tile_verified_this_run="TUNE-PSHD",
                         stop=lambda msg, *a, **kw: stopped_w8.append((msg, kw.get("safety"))))
     jobs._verify_loaded(pilot_0024_w8, "CAREER-TUNE-PSHD", tmp_path,
+                        head={"year": 2028, "phase": "WEEK", "week": 8},
                         disk={"year": 2026, "phase": "WEEK", "week": 8})
     assert stopped_w8 and "refusing to sim the wrong save" in stopped_w8[0][0] and stopped_w8[0][1] is True
+    # The frame's own read is now the drawn 2026 (M-4403 R1-b), so it agrees with a 2026/8 save on
+    # the OCR week; the drawn week 9 is not a second signal for a two-digit week (M-4299/M-4307).
 
     # Synthetic real week-18 frame with no PNG (no second signal) refuses via _verify_loaded.
     stopped = []
@@ -574,6 +579,14 @@ def test_pshd_0021_and_2028_pixel_reread_behaviour(tmp_path, capsys):
     pilot = _NS(dry_run=False, frame=real_frame, tile_verified_this_run="TUNE-PSHD",
                 stop=lambda msg, *a, **kw: (_ for _ in ()).throw(AssertionError(msg)))
     jobs._verify_loaded(pilot, "CAREER-TUNE-PSHD", tmp_path, disk=disk_2026)
+    out = capsys.readouterr().out
+    # M-4403 R1-b (JR's 2026-12-10 decision): `read_header` now proves the year from the frame's
+    # own pixels, so the live path reads the drawn 2026/1 and needs no reread at all.
+    assert jobs.read_header(real_frame) == {"year": 2026, "phase": "WEEK", "week": 1}
+    assert "trusting" not in out, out
+    # The reread receipt itself still settles an explicit OCR-year read against the disk (the path
+    # a caller that hands over its own read takes).
+    jobs._verify_loaded(pilot, "CAREER-TUNE-PSHD", tmp_path, head=head_2028, disk=disk_2026)
     out = capsys.readouterr().out
     assert "trusting disk 2026 WEEK 1 for OCR read 2028 WEEK 1" in out
     assert "year=2026, week=1" in out

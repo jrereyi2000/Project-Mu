@@ -117,3 +117,125 @@ def test_start_week_ignores_run_ahead_autosave_on_load_path(tmp_path, notices, m
     assert out["status"] == "stopped", out
     assert out["start_week"] == 1, out
     assert "cannot pass week 18" in out["reason"], out["reason"]
+
+
+# ------------------------------------------- M-4403 F2/F3/F4: a preseason start's own holes
+def _pre(n):
+    return {"year": 2027, "phase": "PRESEASON", "week": None, "stage": n, "stop": f"PRESEASON_{n}"}
+
+
+def _wk(n):
+    return {"year": 2027, "phase": "WEEK", "week": n}
+
+
+def _scripted(tmp_path, monkeypatch, stops):
+    """A run whose save and hub read `stops[i]` and whose advance moves one stop on.
+
+    Returns `(pilot, state)`; `stops` is a list of `(save_header, hub_read)`; a `None` save header
+    is an unreadable save and a `None` hub read a look with no header on it."""
+    state = {"i": 0, "sims": 0}
+
+    def hub(pilot, allow_unreadable=False):
+        return stops[state["i"]][1]
+
+    def save(path):
+        return stops[state["i"]][0]
+
+    def sim(pilot, **kw):
+        state["sims"] += 1
+        state["i"] = min(state["i"] + 1, len(stops) - 1)
+
+    monkeypatch.setattr(jobs, "_week_now", hub)
+    monkeypatch.setattr(jobs, "_save_header", save)
+    monkeypatch.setattr(jobs, "_sim_one_week", sim)
+    monkeypatch.setattr(jobs, "_load_franchise", lambda *a, **k: None)
+    monkeypatch.setattr(jobs, "_guard_clone_sha", lambda *a, **k: None)
+    fake, _ = fake_madden(week=1)
+    return make_pilot(tmp_path, fake), state
+
+
+def test_a_preseason_starts_stages_are_not_counted_as_regular_season_weeks(tmp_path, notices, monkeypatch):
+    """M-4403 F2 (MED): the season-end proof counted pre-week-1 stages as regular-season weeks.
+
+    `start_week` was forced to 1 for a PRESEASON start and `weeks` counted every advance, so each
+    of the three stages loosened `start_week + weeks >= 19`. With the d48-style header jump (the
+    hub reads "WEEK 18" at true week 15 and then drops) the run reported `ok, POSTSEASON` with the
+    save at W16. It now stops: only 15 of the 18 advances were regular-season weeks, and
+    `1 + 15` cannot pass week 18.
+    """
+    stops = [(_pre(1), _wk(1)), (_pre(2), _wk(2)), (_pre(3), _wk(3))]
+    stops += [(_wk(w), _wk(w)) for w in range(1, 15)]        # the regular season, read true
+    stops += [(None, {"year": 2027, "phase": "WEEK", "week": 18}),   # the slip at true week 15
+              (None, None), (None, None)]
+    p, _ = _scripted(tmp_path, monkeypatch, stops)
+    out = jobs.sim_season(p, save="CAREER-TUNE-X", to="regular-season-end", watcher=lambda: False,
+                          folder=tmp_path / "none", preflight=False, quit=False)
+    assert out["status"] == "stopped" and out["kind"] == "Stuck", out
+    assert "regular season is not complete" in out["reason"], out["reason"]
+    assert "only 15 of them a regular-season week" in out["reason"], out["reason"]
+
+
+def test_an_offseason_start_is_refused_before_anything_is_loaded_or_pressed(tmp_path, notices, monkeypatch):
+    """M-4403 F4 (JR's ruling, 2026-12-10): `sim-season` never sims through the offseason.
+
+    Before the fix an OFFSEASON_0 start pressed the weekly advance through every offseason stage
+    (24 advances) — and, with F2, reported a 20-week false season from a save at W10. The pilot
+    never sims through the offseason (`TUNING_LEAGUE.md` §6: each stage is driven one at a time
+    by `advance`), so the run hands back with no franchise loaded and no key pressed.
+    """
+    pressed = []
+    monkeypatch.setattr(jobs, "_save_header",
+                        lambda path: {"year": 2027, "phase": "OFFSEASON", "week": None, "stage": 0})
+    monkeypatch.setattr(jobs, "_load_franchise", lambda *a, **k: pressed.append("load"))
+    monkeypatch.setattr(jobs, "_sim_one_week", lambda *a, **k: pressed.append("sim"))
+    monkeypatch.setattr(jobs, "_guard_clone_sha", lambda *a, **k: None)
+    fake, _ = fake_madden(week=1)
+    p = make_pilot(tmp_path, fake)
+    out = jobs.sim_season(p, save="CAREER-TUNE-X", to="regular-season-end", watcher=lambda: False,
+                          folder=tmp_path / "none", preflight=False)
+    assert out["status"] == "refused", out
+    assert "offseason" in out["why"], out["why"]
+    assert pressed == [], pressed
+
+
+def test_the_preseason_switch_never_takes_a_stale_autosave_week(tmp_path, notices, monkeypatch):
+    """M-4403 F3 (LOW, timing-dependent): the switch took the hub's stage number for a week.
+
+    The named save is PRESEASON_3; an earlier stopped run left a newer `-AUTOSAVE` at WEEK 1 and
+    Madden's own write lags, so `_latest_save` returns that stale autosave at the switch. The hub
+    draws preseason stage 4 exactly like a regular-season week (`2027: WEEK 4`), and the run
+    reported `ok, end_week 4` while the game was at PRESEASON_4. The switch now re-reads the save
+    over the settle and refuses when the hub's week disagrees with it.
+    """
+    import os
+    import time
+
+    folder = tmp_path / "saves"
+    folder.mkdir()
+    sp = folder / "CAREER-TUNE-X"
+    ap = folder / "CAREER-TUNE-X-AUTOSAVE"
+    sp.write_bytes(b"named")
+    ap.write_bytes(b"auto")
+    now = time.time()
+    os.utime(sp, (now - 100, now - 100))
+    os.utime(ap, (now, now))
+
+    def save_header(path):
+        if str(path).endswith("-AUTOSAVE"):
+            return _wk(1)                    # the run-ahead autosave the earlier run left behind
+        return _pre(3)
+
+    heads = [_wk(3), _wk(4), None, None, None]
+    monkeypatch.setattr(jobs, "_week_now",
+                        lambda pilot, allow_unreadable=False: heads.pop(0) if heads else None)
+    monkeypatch.setattr(jobs, "_save_header", save_header)
+    monkeypatch.setattr(jobs, "_sim_one_week", lambda pilot, **kw: None)
+    monkeypatch.setattr(jobs, "_load_franchise", lambda *a, **k: None)
+    monkeypatch.setattr(jobs, "_guard_clone_sha", lambda *a, **k: None)
+    fake, _ = fake_madden(week=1)
+    p = make_pilot(tmp_path, fake)
+    out = jobs.sim_season(p, save="CAREER-TUNE-X", to="week 2", watcher=lambda: False,
+                          folder=folder, preflight=False, quit=False)
+    assert out["status"] != "ok", out
+    assert out["status"] == "stopped" and out["kind"] == "Stuck", out
+    assert "switch reads" in out["reason"], out["reason"]

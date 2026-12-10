@@ -466,6 +466,24 @@ def year_from_band(png, week_box, scale=3):
     return int(digits)
 
 
+def drawn_year(frame):
+    """The hub header's 4-digit year read from the pixels **of its own line**, or None.
+
+    For the ordinary OCR path: `read_header`'s first read is a line whose year *and* week digit
+    OCR both read (`2028: WEEK 1`), so nothing looked at the picture. The year word is what OCR
+    misreads — 103 of the corpus's frames draw 2026 and read `2028:` (55 of them then accepted a
+    2028 save at the drawn week) and 50 draw 2027 and read `2021:` — so the drawn year wins
+    wherever the cell can be read (JR's 2026-12-10 decision, audit-c1 M-4403 R1-b);
+    `year_from_band` reads all 153 of those frames correctly. `None` is "the cell did not read",
+    and the caller keeps the OCR year, exactly as the colon band path does: a header whose cell
+    cannot be read is not turned into a stop when OCR did name a year.
+    """
+    _, week = _find_header_words(frame)
+    if week is None:
+        return None
+    return year_from_band(getattr(frame, "png", None), week["box"])
+
+
 def reread_week_digits(frame):
     """Re-read the hub header's week digits from the PNG as a second signal.
 
