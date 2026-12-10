@@ -8,6 +8,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import logging
 import math
 from collections import defaultdict
 from engines import progression_state as state
@@ -20,6 +21,8 @@ from engines import personality_development as pdev
 from pipeline.snapshot_players import players_by_pgid
 
 RULES_VERSION = "progression-2026-10-31-v1"
+
+log = logging.getLogger(__name__)
 
 
 def fingerprint(value):
@@ -590,39 +593,97 @@ def prepare_weekly_pass(cur, snapshot, season, week, *, source_fingerprint, conf
                         player_inputs=inputs, forms=forms, config=config)
 
 
-def reconcile_players(cur, saved_pgids):
+def _name_parts(player):
+    """`'First Last'` from a snapshot player row, or ''."""
+    return f"{(player or {}).get('first_name') or ''} {(player or {}).get('last_name') or ''}".strip()
+
+
+def _db_player_names(cur, player_ids):
+    """{player_id: name} from `players` when the schema carries a name column; {} otherwise."""
+    ids = [int(pid) for pid in player_ids]
+    if not ids:
+        return {}
+    cur.execute("""SELECT column_name FROM information_schema.columns
+                   WHERE table_name = 'players' AND table_schema = current_schema()
+                     AND column_name IN ('full_name', 'player_name')""")
+    columns = {name for (name,) in cur.fetchall()}
+    if not columns:
+        return {}
+    column = "full_name" if "full_name" in columns else "player_name"
+    cur.execute(f"SELECT id, {column} FROM players WHERE id = ANY(%s)", (ids,))
+    return {int(pid): name for pid, name in cur.fetchall() if name}
+
+
+def _name_skipped(cur, skipped):
+    """Name every skipped straggler from the database when the save no longer carries him, and warn per player.
+
+    M-4319 F2c: the 2028 offseason must name the player it leaves behind (Tre Avery, player 96) instead of
+    raising for the whole league.
+    """
+    missing = [s["player_id"] for s in skipped if not s.get("name")]
+    if missing:
+        names = _db_player_names(cur, missing)
+        for row in skipped:
+            row["name"] = row.get("name") or names.get(row["player_id"])
+    for row in skipped:
+        log.warning("progression offseason skips player %s %s (pgid %s, %s, state at %s): %s",
+                    row["player_id"], row["name"] or "?", row["pgid"], row["status"] or "status unknown",
+                    row["state_season"], row["reason"])
+    return skipped
+
+
+def reconcile_players(cur, snapshot):
     """{player_id: pgid} for every player this save carries that the offseason pass must reconcile (M-4306 F2).
 
     The authoritative population is the state table, not `players.madden_pgid`: `load_save` pass 1 clears that
     link when a slot's identity changes (a retired holder whose PresentationId is reused) and reclaims it on a
     later load, and while it is cleared the pass used to drop the player silently. His own receipts still record
     the pgid they were prepared for (`metadata.pgid`), so that is the fallback identity, and it is only taken when
-    no other player already claims the pgid in this save (a genuinely reused pgid stays excluded, and
-    `prepare_pass` keeps refusing it).
+    no other player already claims the pgid in this save AND the save's holder is provably the same person
+    (M-4319 F2b).
+
+    That identity check is the fix for a recycled PresentationId: madden_tune_wndw gives player 1057 Neville
+    Hewitt's state the pgid 2816 that now belongs to Cody Knight, a 22-year-old Draft QB, and "claimed" only
+    counted Mu players, so the recovery adopted the prospect and would have written the veteran's targets onto
+    him. `load_save.same_player_identity` refuses a Draft slot and a different full name; a recovery that cannot
+    prove identity is dropped (player 1628 is linked, so he does not need this path).
     """
+    saved = players_by_pgid(snapshot, positive_only=True, on_ambiguous="skip")
+    saved_pgids = set(saved)
     ids = {pid: pgid for pid, pgid in psave.fetch_pgid_map(cur).items() if pgid in saved_pgids}
     claimed = set(ids.values())
     # A progression-only schema may have no `madden_pgid` column at all (the receipt tables can be applied to a
     # database that only carries `players.id`); the pgid map above is then the caller's own business.
     cur.execute("""SELECT column_name FROM information_schema.columns
                    WHERE table_name = 'players' AND table_schema = current_schema()
-                     AND column_name IN ('id', 'madden_pgid')""")
-    if "madden_pgid" not in {name for (name,) in cur.fetchall()}:
+                     AND column_name IN ('id', 'madden_pgid', 'full_name', 'player_name')""")
+    columns = {name for (name,) in cur.fetchall()}
+    if "madden_pgid" not in columns:
         return ids
-    cur.execute("""SELECT s.player_id, e.metadata->>'pgid'
+    from pipeline.load_save import same_player_identity
+    names = [c for c in ("full_name", "player_name") if c in columns]
+    cur.execute(f"""SELECT s.player_id, e.metadata->>'pgid', p.id{''.join(f', p.{c}' for c in names)}
                    FROM progression_player_state s
                    LEFT JOIN players p ON p.id = s.player_id
                    JOIN LATERAL (SELECT metadata FROM progression_events ev
                                  WHERE ev.player_id = s.player_id ORDER BY ev.created_at DESC LIMIT 1) e ON TRUE
                    WHERE p.id IS NULL OR p.madden_pgid IS NULL""")
-    for pid, pgid in cur.fetchall():
+    for row in cur.fetchall():
+        pid, pgid, has_row = row[0], row[1], row[2] is not None
+        db_info = dict(zip(names, row[3:]))
         try:
             pgid = int(pgid)
         except (TypeError, ValueError):
             continue
-        if pgid in saved_pgids and int(pid) not in ids and pgid not in claimed:
-            ids[int(pid)] = pgid
-            claimed.add(pgid)
+        if pgid not in saved_pgids or int(pid) in ids or pgid in claimed:
+            continue
+        # No Mu row, or no name on it: nothing can prove the save's holder is this player.
+        if not has_row or not any(db_info.get(c) for c in names):
+            continue
+        if not same_player_identity(db_info, saved[pgid]):
+            continue
+        ids[int(pid)] = pgid
+        claimed.add(pgid)
     return ids
 
 
@@ -652,7 +713,7 @@ def stale_alignment_rows(cur, ids, covered, observed_players, season, bases):
             value_observed = observed.get(key)
             target[key] = int(round(value_observed)) if isinstance(value_observed, (int, float)) else value
         rows.append({"player_id": pid, "position": player.get("position") or "",
-                     "target_ratings": target, "target_band": current["band"]})
+                     "target_ratings": target, "target_band": current["band"], "aligned": True})
     return rows
 
 
@@ -661,25 +722,40 @@ def prepare_offseason_pass(cur, snapshot, season, *, source_fingerprint, config=
 
     Selection is anchored on the authoritative state table (every player in this save that has state), so a
     player the roster query cannot develop is aligned rather than dropped (see `reconcile_players` and
-    `stale_alignment_rows`). Returns `aligned` (the pgids reconciled without development) beside the envelope.
+    `stale_alignment_rows`). Only a state at `season - 1` is reconciled: a state 2 or more seasons behind (a
+    Retired player whose last season Mu tracked is older, madden_tune_p6window's Tre Avery at 2026) or somehow
+    ahead is skipped and named, never handed to `prepare_offseason` — one such straggler used to raise for the
+    whole league and refuse the 2028 offseason (M-4319 F2c). Returns `aligned` (the players reconciled without
+    development, each marked `aligned` on its receipt) and `stale_skipped` (the named stragglers) beside the
+    envelope.
     """
     from engines import progression
     from engines import progression_offseason as offseason
-    saved_pgids = {p["pgid"] for p in snapshot.get("players", []) if p.get("pgid", 0) > 0}
-    ids = reconcile_players(cur, saved_pgids)
-    bases, bands = {}, {}
-    for pid in ids:
+
+    observed_players = players_by_pgid(snapshot, on_ambiguous="skip")
+    ids = reconcile_players(cur, snapshot)
+    bases, bands, skipped = {}, {}, []
+    for pid in sorted(ids):
         current = state.load_state(cur, pid)
-        if current is not None:
-            bases[pid] = offseason.annual_start_ratings(cur, pid, season - 1)
-            bands[pid] = current["band"]
+        if current is None:
+            continue
+        applied = int(current["application_season"])
+        if applied != int(season) - 1:
+            player = observed_players.get(ids[pid]) or {}
+            skipped.append({"player_id": pid, "pgid": ids[pid], "name": _name_parts(player) or None,
+                            "status": player.get("status"), "state_season": applied,
+                            "reason": ("state is ahead of the season being reconciled" if applied > int(season) - 1
+                                       else "state is 2 or more seasons behind")})
+            continue
+        bases[pid] = offseason.annual_start_ratings(cur, pid, season - 1)
+        bands[pid] = current["band"]
+    skipped = _name_skipped(cur, skipped)
     if not bases:
         raise state.ProgressionStateError("explicit neutral bootstrap is required before offseason progression")
     result = progression.run_progression(cur.connection, season, commit=False, dry_run=True,
         traits=psave.snapshot_traits(snapshot, ids), baseline_ratings=bases, band_overrides=bands,
         log=lambda message: None)
     rows = [row for row in result["results"] if row["player_id"] in bases]
-    observed_players = players_by_pgid(snapshot, on_ambiguous="skip")
     for row in rows:
         row["actual_dev_before"] = observed_players.get(ids.get(row["player_id"]), {}).get("dev_trait")
         # Preserve lasting physical injury-band changes while keeping the reviewed
@@ -695,6 +771,15 @@ def prepare_offseason_pass(cur, snapshot, season, *, source_fingerprint, config=
             rules_version=RULES_VERSION, pgid_by_player=ids, config=config,
             replace_prepared=replace_prepared)
         document = document_for_events(events, snapshot)
+    aligned_names = {}
+    unnamed = [row["player_id"] for row in aligned
+               if not _name_parts(observed_players.get(ids[row["player_id"]]))]
+    if unnamed:
+        aligned_names = _db_player_names(cur, unnamed)
     return {"document": document, "event_ids": [e["event_id"] for e in events if e["status"] != "APPLIED"],
             "source_fingerprint": source_fingerprint, "edits_hash": fingerprint(document),
-            "aligned": [ids[row["player_id"]] for row in aligned]}
+            "aligned": [{"player_id": row["player_id"], "pgid": ids[row["player_id"]],
+                         "name": _name_parts(observed_players.get(ids[row["player_id"]]))
+                                 or aligned_names.get(row["player_id"])}
+                        for row in aligned],
+            "stale_skipped": skipped}

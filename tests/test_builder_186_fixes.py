@@ -43,7 +43,8 @@ def test_three_season_gate_keeps_its_verdict_when_every_season_is_dropped():
 def test_dropped_season_reports_the_shortfall_only_below_the_floor():
     assert dc._dropped_season({"completed_games": 123}) == "only 123 completed games, needs 256"
     assert dc._dropped_season({"completed_games": 272}) is None
-    assert dc._dropped_season({}) == "only 0 completed games, needs 256"
+    # A season with no games at all was never simulated: it is not "short of games" and needs no 256 (M-4319 LOW-1).
+    assert dc._dropped_season({}) == "not simulated"
     assert dc._dropped_note([]) == ""
     assert dc._dropped_note(["x"]) == "left out of this gate: x"
 
@@ -59,27 +60,56 @@ def _state_with_receipt(cur, player_id=1, pgid=101, season=2026, base=None):
     return base
 
 
+def _save_player(pgid=101, status="PracticeSquad", first="Neville", last="Hewitt"):
+    return {"pgid": pgid, "status": status, "first_name": first, "last_name": last}
+
+
+@pytest.mark.integration
 def test_reconcile_players_finds_a_state_whose_save_link_was_cleared(scratch):
     """load_save clears `players.madden_pgid` when a slot's identity changes and reclaims it later; the player's own
-    receipts still record the pgid, so the reconcile must not drop him (M-4306 F2, player 1628)."""
+    receipts still record the pgid, so the reconcile must not drop him (M-4306 F2, player 1628). The recovery needs
+    the save's holder to be the same person (M-4319 F2b)."""
     conn, cur, _, _ = scratch
     cur.execute("ALTER TABLE players ADD COLUMN madden_pgid INT")
+    cur.execute("ALTER TABLE players ADD COLUMN full_name TEXT")
     _state_with_receipt(cur, player_id=1, pgid=101)
-    cur.execute("UPDATE players SET madden_pgid = NULL WHERE id = 1")
-    assert cp.reconcile_players(cur, {101}) == {1: 101}
+    cur.execute("UPDATE players SET madden_pgid = NULL, full_name = 'Neville Hewitt' WHERE id = 1")
+    snapshot = {"players": [_save_player(status="PracticeSquad")]}
+    assert cp.reconcile_players(cur, snapshot) == {1: 101}
     # a save that no longer carries him is still left alone
-    assert cp.reconcile_players(cur, {999}) == {}
+    assert cp.reconcile_players(cur, {"players": [_save_player(pgid=999)]}) == {}
 
 
+@pytest.mark.integration
+def test_reconcile_players_never_adopts_a_draft_prospect_on_a_recycled_pgid(scratch):
+    """M-4319 F2b: madden_tune_wndw's player 1057 Neville Hewitt had his state at pgid 2816, which the save now
+    gives to Cody Knight, a 22-year-old Draft QB. The recovery adopted him (54 of 55 ratings differ) and the develop
+    path would have written the veteran's targets onto the prospect's save row."""
+    conn, cur, _, _ = scratch
+    cur.execute("ALTER TABLE players ADD COLUMN madden_pgid INT")
+    cur.execute("ALTER TABLE players ADD COLUMN full_name TEXT")
+    _state_with_receipt(cur, player_id=1, pgid=101)
+    cur.execute("UPDATE players SET madden_pgid = NULL, full_name = 'Neville Hewitt' WHERE id = 1")
+    knight = _save_player(pgid=101, status="Draft", first="Cody", last="Knight")
+    assert cp.reconcile_players(cur, {"players": [knight]}) == {}
+    # a non-Draft holder of the same slot is a different person too: the name still has to match
+    vet = _save_player(pgid=101, status="Signed", first="Cody", last="Knight")
+    assert cp.reconcile_players(cur, {"players": [vet]}) == {}
+    # the same man in the same slot is still recoverable
+    assert cp.reconcile_players(cur, {"players": [_save_player(status="Retired")]}) == {1: 101}
+
+
+@pytest.mark.integration
 def test_reconcile_players_never_takes_a_pgid_another_player_claims(scratch):
     """A genuinely reused PresentationId stays excluded: prepare_pass must keep refusing it, never adopt it."""
     conn, cur, _, _ = scratch
     cur.execute("ALTER TABLE players ADD COLUMN madden_pgid INT")
     _state_with_receipt(cur, player_id=1, pgid=101)
     cur.execute("UPDATE players SET madden_pgid = 101 WHERE id = 2")     # a live newcomer now owns the slot
-    assert cp.reconcile_players(cur, {101}) == {2: 101}
+    assert cp.reconcile_players(cur, {"players": [_save_player()]}) == {2: 101}
 
 
+@pytest.mark.integration
 def test_stale_alignment_rows_align_a_behind_player_from_the_save(scratch):
     conn, cur, _, _ = scratch
     cur.execute("ALTER TABLE players ADD COLUMN madden_pgid INT")
@@ -89,6 +119,7 @@ def test_stale_alignment_rows_align_a_behind_player_from_the_save(scratch):
     assert len(rows) == 1 and rows[0]["player_id"] == 1
     assert rows[0]["target_ratings"] == observed["ratings"], "the save is authoritative: no invented development"
     assert rows[0]["target_band"] == {"technical": 85, "mental": 90}
+    assert rows[0]["aligned"] is True, "the receipt is marked as an alignment, not development (M-4319 F2c)"
     # a player the roster query developed, or one already at the season, is never re-aligned
     assert cp.stale_alignment_rows(cur, {1: 101}, {1}, {101: observed}, 2027, {1: base}) == []
     assert cp.stale_alignment_rows(cur, {1: 101}, set(), {101: observed}, 2026, {1: base}) == []

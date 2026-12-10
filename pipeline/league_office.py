@@ -3717,6 +3717,10 @@ def prepare_progression(cur, deps, snapshot, stage, season, week, source_fingerp
                 released_excluded=len(released))
     if prepared.get("aligned"):
         info["aligned"] = len(prepared["aligned"])
+        info["aligned_players"] = [{"player_id": a.get("player_id"), "pgid": a.get("pgid"), "name": a.get("name")}
+                                   for a in prepared["aligned"]]
+    if prepared.get("stale_skipped"):
+        info["stale_skipped"] = prepared["stale_skipped"]
     return prepared, info
 
 

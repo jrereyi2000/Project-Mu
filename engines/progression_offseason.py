@@ -161,6 +161,9 @@ def prepare_offseason(cur, rows, *, earned_season, application_season, source_fi
                         "annual_entitlement": reconciled["annual_entitlement"],
                         "annual_target": target, "decisions": [], "desired_label": desired,
                         "actual_dev_write": None}
+            if row.get("aligned"):
+                # A zero-development alignment: the receipt only moves his authoritative season forward (M-4306 F2).
+                metadata["aligned"] = True
             if effects:
                 metadata[POLICY_SCHEMA] = {"annual_effect_included": effects,
                                            "neutral_annual_target": neutral_target}

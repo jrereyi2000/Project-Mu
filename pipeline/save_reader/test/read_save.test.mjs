@@ -138,7 +138,7 @@ test('career_stats: a player whose CareerStats reference is empty gets career_st
 });
 
 test('coaches: every live Coach record, free agents included, in the reader_version 8 shape', () => {
-  assert.equal(READER_VERSION, 10);
+  assert.equal(READER_VERSION, 11);
   const coaches = readCoaches(syntheticCoaches());
   assert.deepEqual(coaches.map(c => c.row), [0, 1, 2, 3], 'the empty row is skipped');
   assert.deepEqual(coaches.find(c => c.pgid === 86), {
@@ -185,22 +185,26 @@ test('reads a real Madden 27 save without changing it', { skip, timeout: 120_000
   for (const g of s.games) {
     assert.ok(teamIndexes.has(g.home_team_index) && teamIndexes.has(g.away_team_index));
     assert.equal(g.home_quarters.length, 4);
+    // reader_version 11: a game is unique only by (table, row), so every game carries the key load_save uses.
+    assert.match(g.game_key, /^\d+:\d+$/, `game_key on game ${g.game_key}`);
+    assert.equal(g.game_key, `${g.table_id}:${g.row}`);
     if (g.status === 'HomeWon' || g.status === 'AwayWon') {
       const sum = q => q.reduce((a, b) => a + b, 0);
-      assert.equal(sum(g.home_quarters) + g.home_ot, g.home_score, `home quarters add up (game row ${g.row})`);
-      assert.equal(sum(g.away_quarters) + g.away_ot, g.away_score, `away quarters add up (game row ${g.row})`);
+      assert.equal(sum(g.home_quarters) + g.home_ot, g.home_score, `home quarters add up (game ${g.game_key})`);
+      assert.equal(sum(g.away_quarters) + g.away_ot, g.away_score, `away quarters add up (game ${g.game_key})`);
       for (const side of ['home', 'away']) {
         const ts = g[`${side}_team_stats`];
-        assert.ok(ts && Number.isInteger(ts.OFFYARDS), `${side} team box score (game row ${g.row})`);
+        assert.ok(ts && Number.isInteger(ts.OFFYARDS), `${side} team box score (game ${g.game_key})`);
       }
     }
   }
+  assert.equal(new Set(s.games.map(g => g.game_key)).size, s.games.length, 'game_key is unique across tables');
 
   const graded = s.players.filter(p => p.archetype_grades.some(g => g > 0));
   const atMax = graded.filter(p => p.overall === Math.max(...p.archetype_grades));
   assert.ok(atMax.length / graded.length > 0.99, 'OVR is the highest archetype grade');
 
-  const gameRows = new Set(s.games.map(g => g.row));
+  const gameRows = new Set(s.games.map(g => g.game_key));
   const lines = s.players.flatMap(p => p.game_stats);
   if (lines.length > 0) {
     for (const line of lines) assert.ok(gameRows.has(line.game_row), 'every game line points at an exported game');
@@ -225,7 +229,7 @@ test('reads a real Madden 27 save without changing it', { skip, timeout: 120_000
             `most rostered players have career_stats (${rosteredWithCareer}/${rostered.size})`);
 
   // reader_version 9: Madden's draft facts on every player.
-  assert.equal(s.meta.reader_version, 10);
+  assert.equal(s.meta.reader_version, 11);
   for (const p of s.players) {
     assert.ok('draft_round' in p && 'draft_pick' in p && 'draft_team_index' in p, `draft facts on pgid ${p.pgid}`);
     assert.ok(p.draft_round === null || (p.draft_round >= 1 && p.draft_round <= 7), `draft round on pgid ${p.pgid}`);

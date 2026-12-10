@@ -1696,8 +1696,12 @@ def _dropped_season(entry):
 
     A window used to read "1 of 3 seasons" with no reason when a season was dropped for a thin schedule, which
     looks the same as a season that was never played. Every gate that skips a season on `completed_games` says so.
+    A season with no games at all was never simulated (2025, a real-history season with no Mu games), so it says
+    "not simulated" rather than borrowing the thin-schedule wording and its "needs 256" (M-4319 LOW-1).
     """
     games = int((entry or {}).get("completed_games") or 0)
+    if games == 0:
+        return "not simulated"
     if games < MIN_SEASON_GAMES:
         return f"only {games} completed games, needs {MIN_SEASON_GAMES}"
     return None
@@ -2145,11 +2149,15 @@ def compare_decisions(observed, targets):
     tfa_c = targets.get("in_season_signings") or {}
     tfa_rate = tfa_c.get("rate") or {}
     has_pfr_target = bool(tfa_c.get("available") and tfa_rate.get("median") is not None)
-    fa_c_series, fa_c_no_obs = {}, []
+    fa_c_series, fa_c_no_obs, fa_c_dropped = {}, [], []
     for s, entry in sorted(fa_in_by_s.items()):
         dropped = _dropped_season(entry)
-        if dropped or not entry.get("team_games"):
-            fa_c_no_obs.append(f"{s} ({dropped or 'no team_games'})")
+        if dropped:
+            # A thin or unplayed season was never measurable; it is not an observation-tick shortfall (M-4319 LOW-2).
+            fa_c_dropped.append(f"{s} ({dropped})")
+            continue
+        if not entry.get("team_games"):
+            fa_c_no_obs.append(f"{s} (no team_games)")
             continue
         reason = _fa1c_unmeasured_reason(entry)
         if reason:
@@ -2175,6 +2183,8 @@ def compare_decisions(observed, targets):
             fa1c_detail = f"no simulated season with in-season roster observations ({tick_win}); PFR transaction logs not cached"
         if fa1c_note:
             fa1c_detail += "; " + fa1c_note
+        if fa_c_dropped:
+            fa1c_detail += "; " + _dropped_note(fa_c_dropped)
         gates.append(Gate("FA-1c", "In-season signings per team-game (report only)",
                           fa1c_obs, "— (report only; PFR transactions not cached)",
                           REPORT_ONLY, fa1c_detail))
@@ -2193,7 +2203,7 @@ def compare_decisions(observed, targets):
             f"mean within ±{RATE_TOL:.0%} of {fa1c_med:.4f}; each season {fa1c_per_lo:.4f}–{fa1c_per_hi:.4f}",
             fmt=lambda v: f"{v:.4f}",
             missing_detail=fa1c_missing,
-            note=fa1c_note,
+            note=fa1c_note, dropped=fa_c_dropped,
         ))
 
     # A6 draft by round
