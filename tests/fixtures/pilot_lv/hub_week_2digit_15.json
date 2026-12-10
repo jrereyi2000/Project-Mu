@@ -1,0 +1,1155 @@
+{
+ "step": 38,
+ "screen": "HUB_WEEKLY",
+ "png": "hub_week_2digit_15.png",
+ "lines": [
+  "GAMEDAY",
+  "2028: WEEK 16",
+  "VS (6-7-0)",
+  "IS TREMBLE",
+  "WORTH RE-",
+  "SIGNING?",
+  "Meet with Trembl",
+  "begin negotiations on ane",
+  "contract.",
+  "Delegate",
+  "Cole Harrington I GM",
+  "\"We'll pass on a new deal with",
+  "ROSTER",
+  "COACH CENTRAL",
+  "LEAGUE",
+  "OPTIONS",
+  "e",
+  "92",
+  "Cit'/",
+  "NFC EAST",
+  "Phi ph a",
+  "Oatlas",
+  "Wash",
+  "83/85",
+  "LVI- 7 [C] D. CAULES",
+  "IS GIPSON",
+  "RE-SIGNING?",
+  "Meet with Gipson - REDG (70) to",
+  "begin negotiations on a new",
+  "contract.",
+  "PRACTICE",
+  "AVAILABLE",
+  "Training Complete",
+  "VIEW PLAYOFF",
+  "PICTURE",
+  "See who's IN if the season ended",
+  "today",
+  "Tremble.\"",
+  "News Center",
+  "SELECT",
+  "Week 13 NFC Defensive Player of the Week WILL Matt Milano (11 Tackles, O TFL)",
+  "CREATESAVEPOINT UCK",
+  "THURSDAY",
+  "8:15 ET",
+  "PROFILE UNAVAILABLE"
+ ],
+ "words": [
+  {
+   "text": "GAMEDAY",
+   "box": [
+    134,
+    25,
+    76,
+    21
+   ],
+   "line": 0
+  },
+  {
+   "text": "2028:",
+   "box": [
+    229,
+    147,
+    38,
+    16
+   ],
+   "line": 1
+  },
+  {
+   "text": "WEEK",
+   "box": [
+    271,
+    147,
+    36,
+    16
+   ],
+   "line": 1
+  },
+  {
+   "text": "16",
+   "box": [
+    310,
+    147,
+    12,
+    16
+   ],
+   "line": 1
+  },
+  {
+   "text": "VS",
+   "box": [
+    228,
+    168,
+    27,
+    24
+   ],
+   "line": 2
+  },
+  {
+   "text": "(6-7-0)",
+   "box": [
+    358,
+    165,
+    82,
+    30
+   ],
+   "line": 2
+  },
+  {
+   "text": "IS",
+   "box": [
+    114,
+    460,
+    30,
+    41
+   ],
+   "line": 3
+  },
+  {
+   "text": "TREMBLE",
+   "box": [
+    151,
+    461,
+    152,
+    39
+   ],
+   "line": 3
+  },
+  {
+   "text": "WORTH",
+   "box": [
+    112,
+    508,
+    126,
+    41
+   ],
+   "line": 4
+  },
+  {
+   "text": "RE-",
+   "box": [
+    247,
+    509,
+    57,
+    39
+   ],
+   "line": 4
+  },
+  {
+   "text": "SIGNING?",
+   "box": [
+    113,
+    556,
+    157,
+    41
+   ],
+   "line": 5
+  },
+  {
+   "text": "Meet",
+   "box": [
+    113,
+    625,
+    44,
+    15
+   ],
+   "line": 6
+  },
+  {
+   "text": "with",
+   "box": [
+    163,
+    625,
+    38,
+    15
+   ],
+   "line": 6
+  },
+  {
+   "text": "Trembl",
+   "box": [
+    208,
+    625,
+    63,
+    15
+   ],
+   "line": 6
+  },
+  {
+   "text": "begin",
+   "box": [
+    113,
+    646,
+    48,
+    19
+   ],
+   "line": 7
+  },
+  {
+   "text": "negotiations",
+   "box": [
+    168,
+    646,
+    115,
+    19
+   ],
+   "line": 7
+  },
+  {
+   "text": "on",
+   "box": [
+    287,
+    650,
+    21,
+    11
+   ],
+   "line": 7
+  },
+  {
+   "text": "ane",
+   "box": [
+    315,
+    650,
+    37,
+    15
+   ],
+   "line": 7
+  },
+  {
+   "text": "contract.",
+   "box": [
+    113,
+    668,
+    82,
+    14
+   ],
+   "line": 8
+  },
+  {
+   "text": "Delegate",
+   "box": [
+    187,
+    739,
+    85,
+    21
+   ],
+   "line": 9
+  },
+  {
+   "text": "Cole",
+   "box": [
+    186,
+    764,
+    32,
+    12
+   ],
+   "line": 10
+  },
+  {
+   "text": "Harrington",
+   "box": [
+    227,
+    764,
+    78,
+    15
+   ],
+   "line": 10
+  },
+  {
+   "text": "I",
+   "box": [
+    310,
+    763,
+    2,
+    17
+   ],
+   "line": 10
+  },
+  {
+   "text": "GM",
+   "box": [
+    317,
+    764,
+    24,
+    12
+   ],
+   "line": 10
+  },
+  {
+   "text": "\"We'll",
+   "box": [
+    113,
+    802,
+    46,
+    15
+   ],
+   "line": 11
+  },
+  {
+   "text": "pass",
+   "box": [
+    166,
+    806,
+    42,
+    15
+   ],
+   "line": 11
+  },
+  {
+   "text": "on",
+   "box": [
+    214,
+    806,
+    21,
+    11
+   ],
+   "line": 11
+  },
+  {
+   "text": "a",
+   "box": [
+    242,
+    806,
+    9,
+    11
+   ],
+   "line": 11
+  },
+  {
+   "text": "new",
+   "box": [
+    258,
+    806,
+    37,
+    11
+   ],
+   "line": 11
+  },
+  {
+   "text": "deal",
+   "box": [
+    301,
+    802,
+    36,
+    15
+   ],
+   "line": 11
+  },
+  {
+   "text": "with",
+   "box": [
+    343,
+    802,
+    38,
+    15
+   ],
+   "line": 11
+  },
+  {
+   "text": "ROSTER",
+   "box": [
+    454,
+    25,
+    60,
+    21
+   ],
+   "line": 12
+  },
+  {
+   "text": "COACH",
+   "box": [
+    558,
+    25,
+    52,
+    21
+   ],
+   "line": 13
+  },
+  {
+   "text": "CENTRAL",
+   "box": [
+    615,
+    25,
+    70,
+    21
+   ],
+   "line": 13
+  },
+  {
+   "text": "LEAGUE",
+   "box": [
+    725,
+    25,
+    58,
+    21
+   ],
+   "line": 14
+  },
+  {
+   "text": "OPTIONS",
+   "box": [
+    821,
+    25,
+    68,
+    21
+   ],
+   "line": 15
+  },
+  {
+   "text": "e",
+   "box": [
+    825,
+    257,
+    17,
+    17
+   ],
+   "line": 16
+  },
+  {
+   "text": "92",
+   "box": [
+    1341,
+    25,
+    19,
+    21
+   ],
+   "line": 17
+  },
+  {
+   "text": "Cit'/",
+   "box": [
+    1363,
+    295,
+    18,
+    11
+   ],
+   "line": 18
+  },
+  {
+   "text": "NFC",
+   "box": [
+    1301,
+    342,
+    23,
+    10
+   ],
+   "line": 19
+  },
+  {
+   "text": "EAST",
+   "box": [
+    1328,
+    344,
+    28,
+    10
+   ],
+   "line": 19
+  },
+  {
+   "text": "Phi",
+   "box": [
+    1335,
+    382,
+    16,
+    9
+   ],
+   "line": 20
+  },
+  {
+   "text": "ph",
+   "box": [
+    1376,
+    381,
+    12,
+    11
+   ],
+   "line": 20
+  },
+  {
+   "text": "a",
+   "box": [
+    1392,
+    382,
+    5,
+    7
+   ],
+   "line": 20
+  },
+  {
+   "text": "Oatlas",
+   "box": [
+    1338,
+    418,
+    31,
+    9
+   ],
+   "line": 21
+  },
+  {
+   "text": "Wash",
+   "box": [
+    1340,
+    451,
+    30,
+    8
+   ],
+   "line": 22
+  },
+  {
+   "text": "83/85",
+   "box": [
+    1431,
+    24,
+    50,
+    24
+   ],
+   "line": 23
+  },
+  {
+   "text": "LVI-",
+   "box": [
+    1548,
+    28,
+    24,
+    7
+   ],
+   "line": 24
+  },
+  {
+   "text": "7",
+   "box": [
+    1581,
+    28,
+    16,
+    16
+   ],
+   "line": 24
+  },
+  {
+   "text": "[C]",
+   "box": [
+    1615,
+    25,
+    18,
+    20
+   ],
+   "line": 24
+  },
+  {
+   "text": "D.",
+   "box": [
+    1643,
+    28,
+    13,
+    16
+   ],
+   "line": 24
+  },
+  {
+   "text": "CAULES",
+   "box": [
+    1660,
+    28,
+    62,
+    16
+   ],
+   "line": 24
+  },
+  {
+   "text": "IS",
+   "box": [
+    512,
+    702,
+    30,
+    41
+   ],
+   "line": 25
+  },
+  {
+   "text": "GIPSON",
+   "box": [
+    549,
+    702,
+    123,
+    41
+   ],
+   "line": 25
+  },
+  {
+   "text": "RE-SIGNING?",
+   "box": [
+    512,
+    750,
+    218,
+    41
+   ],
+   "line": 26
+  },
+  {
+   "text": "Meet",
+   "box": [
+    511,
+    811,
+    44,
+    15
+   ],
+   "line": 27
+  },
+  {
+   "text": "with",
+   "box": [
+    561,
+    811,
+    38,
+    15
+   ],
+   "line": 27
+  },
+  {
+   "text": "Gipson",
+   "box": [
+    606,
+    811,
+    62,
+    19
+   ],
+   "line": 27
+  },
+  {
+   "text": "-",
+   "box": [
+    675,
+    819,
+    5,
+    3
+   ],
+   "line": 27
+  },
+  {
+   "text": "REDG",
+   "box": [
+    687,
+    811,
+    52,
+    15
+   ],
+   "line": 27
+  },
+  {
+   "text": "(70)",
+   "box": [
+    746,
+    811,
+    36,
+    19
+   ],
+   "line": 27
+  },
+  {
+   "text": "to",
+   "box": [
+    789,
+    812,
+    18,
+    14
+   ],
+   "line": 27
+  },
+  {
+   "text": "begin",
+   "box": [
+    511,
+    832,
+    48,
+    19
+   ],
+   "line": 28
+  },
+  {
+   "text": "negotiations",
+   "box": [
+    566,
+    832,
+    113,
+    19
+   ],
+   "line": 28
+  },
+  {
+   "text": "on",
+   "box": [
+    685,
+    836,
+    21,
+    11
+   ],
+   "line": 28
+  },
+  {
+   "text": "a",
+   "box": [
+    713,
+    836,
+    9,
+    11
+   ],
+   "line": 28
+  },
+  {
+   "text": "new",
+   "box": [
+    729,
+    836,
+    37,
+    11
+   ],
+   "line": 28
+  },
+  {
+   "text": "contract.",
+   "box": [
+    511,
+    854,
+    82,
+    14
+   ],
+   "line": 29
+  },
+  {
+   "text": "PRACTICE",
+   "box": [
+    910,
+    744,
+    160,
+    41
+   ],
+   "line": 30
+  },
+  {
+   "text": "AVAILABLE",
+   "box": [
+    908,
+    793,
+    176,
+    39
+   ],
+   "line": 31
+  },
+  {
+   "text": "Training",
+   "box": [
+    909,
+    853,
+    72,
+    19
+   ],
+   "line": 32
+  },
+  {
+   "text": "Complete",
+   "box": [
+    988,
+    853,
+    88,
+    19
+   ],
+   "line": 32
+  },
+  {
+   "text": "VIEW",
+   "box": [
+    1306,
+    724,
+    92,
+    39
+   ],
+   "line": 33
+  },
+  {
+   "text": "PLAYOFF",
+   "box": [
+    1406,
+    723,
+    142,
+    41
+   ],
+   "line": 33
+  },
+  {
+   "text": "PICTURE",
+   "box": [
+    1308,
+    771,
+    138,
+    41
+   ],
+   "line": 34
+  },
+  {
+   "text": "See",
+   "box": [
+    1307,
+    832,
+    34,
+    15
+   ],
+   "line": 35
+  },
+  {
+   "text": "who's",
+   "box": [
+    1346,
+    832,
+    53,
+    15
+   ],
+   "line": 35
+  },
+  {
+   "text": "IN",
+   "box": [
+    1406,
+    832,
+    16,
+    15
+   ],
+   "line": 35
+  },
+  {
+   "text": "if",
+   "box": [
+    1429,
+    832,
+    11,
+    15
+   ],
+   "line": 35
+  },
+  {
+   "text": "the",
+   "box": [
+    1446,
+    832,
+    29,
+    15
+   ],
+   "line": 35
+  },
+  {
+   "text": "season",
+   "box": [
+    1481,
+    836,
+    63,
+    11
+   ],
+   "line": 35
+  },
+  {
+   "text": "ended",
+   "box": [
+    1551,
+    832,
+    55,
+    15
+   ],
+   "line": 35
+  },
+  {
+   "text": "today",
+   "box": [
+    1307,
+    853,
+    52,
+    19
+   ],
+   "line": 36
+  },
+  {
+   "text": "Tremble.\"",
+   "box": [
+    113,
+    823,
+    85,
+    15
+   ],
+   "line": 37
+  },
+  {
+   "text": "News",
+   "box": [
+    80,
+    967,
+    95,
+    25
+   ],
+   "line": 38
+  },
+  {
+   "text": "Center",
+   "box": [
+    188,
+    967,
+    107,
+    26
+   ],
+   "line": 38
+  },
+  {
+   "text": "SELECT",
+   "box": [
+    95,
+    1043,
+    45,
+    16
+   ],
+   "line": 39
+  },
+  {
+   "text": "Week",
+   "box": [
+    444,
+    975,
+    50,
+    15
+   ],
+   "line": 40
+  },
+  {
+   "text": "13",
+   "box": [
+    499,
+    975,
+    18,
+    15
+   ],
+   "line": 40
+  },
+  {
+   "text": "NFC",
+   "box": [
+    524,
+    975,
+    38,
+    15
+   ],
+   "line": 40
+  },
+  {
+   "text": "Defensive",
+   "box": [
+    568,
+    975,
+    89,
+    15
+   ],
+   "line": 40
+  },
+  {
+   "text": "Player",
+   "box": [
+    663,
+    975,
+    55,
+    19
+   ],
+   "line": 40
+  },
+  {
+   "text": "of",
+   "box": [
+    725,
+    975,
+    19,
+    15
+   ],
+   "line": 40
+  },
+  {
+   "text": "the",
+   "box": [
+    750,
+    975,
+    29,
+    15
+   ],
+   "line": 40
+  },
+  {
+   "text": "Week",
+   "box": [
+    784,
+    975,
+    50,
+    15
+   ],
+   "line": 40
+  },
+  {
+   "text": "WILL",
+   "box": [
+    839,
+    975,
+    45,
+    15
+   ],
+   "line": 40
+  },
+  {
+   "text": "Matt",
+   "box": [
+    890,
+    975,
+    41,
+    15
+   ],
+   "line": 40
+  },
+  {
+   "text": "Milano",
+   "box": [
+    938,
+    975,
+    56,
+    15
+   ],
+   "line": 40
+  },
+  {
+   "text": "(11",
+   "box": [
+    1001,
+    975,
+    18,
+    19
+   ],
+   "line": 40
+  },
+  {
+   "text": "Tackles,",
+   "box": [
+    1027,
+    975,
+    72,
+    19
+   ],
+   "line": 40
+  },
+  {
+   "text": "O",
+   "box": [
+    1106,
+    975,
+    11,
+    15
+   ],
+   "line": 40
+  },
+  {
+   "text": "TFL)",
+   "box": [
+    1124,
+    975,
+    40,
+    19
+   ],
+   "line": 40
+  },
+  {
+   "text": "CREATESAVEPOINT",
+   "box": [
+    387,
+    1043,
+    121,
+    16
+   ],
+   "line": 41
+  },
+  {
+   "text": "UCK",
+   "box": [
+    571,
+    1043,
+    32,
+    16
+   ],
+   "line": 41
+  },
+  {
+   "text": "THURSDAY",
+   "box": [
+    1689,
+    961,
+    53,
+    12
+   ],
+   "line": 42
+  },
+  {
+   "text": "8:15",
+   "box": [
+    1663,
+    978,
+    38,
+    24
+   ],
+   "line": 43
+  },
+  {
+   "text": "ET",
+   "box": [
+    1744,
+    978,
+    22,
+    24
+   ],
+   "line": 43
+  },
+  {
+   "text": "PROFILE",
+   "box": [
+    1544,
+    1044,
+    56,
+    16
+   ],
+   "line": 44
+  },
+  {
+   "text": "UNAVAILABLE",
+   "box": [
+    1604,
+    1044,
+    94,
+    16
+   ],
+   "line": 44
+  }
+ ],
+ "hash": "1800f6f6fc3c9cc0",
+ "loaded_franchise": "TUNE-PROTORUNA",
+ "t": 1796577929.697,
+ "timing_ms": {
+  "capture": 57.4,
+  "ocr": 121.5,
+  "save": 135.6,
+  "classify": 1.5
+ },
+ "transport": "daemon",
+ "note": "M-4316 F2 two-digit week fixture: this frame draws \"2028: WEEK 15\" (checked by eye), not 16 as the old name and note said; OCR reads 16. Cropped to the header band and padded black so the frame stays 1920x1080; source PROTORUNA/week_14/steps/0038_HUB_WEEKLY.json"
+}

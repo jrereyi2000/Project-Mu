@@ -146,17 +146,44 @@ def test_no_catalog_label_stops_matching_itself():
 def test_no_two_recorded_clone_names_fold_to_the_same_tile():
     """R7's second half: a fold that merged two saves would load the wrong franchise.
 
-    The list is every clone name this repo records (docs, tests and the pilot's own fixtures) as
-    of U3; the assertion is the property, so adding a name cannot silently collide.
+    The list is every clone name this repo records (`CAREER-TUNE-*` in docs, tests and tools) as
+    of M-4316's NIT: 161 names, refreshed from the stale U3 list that had no `P6WINDOW`, `WNDW` or
+    `P5LOOP*` names. The assertion is the property, so adding a name cannot silently collide.
     """
     names = sorted({
-        "TUNE-A", "TUNE-AUDITF7", "TUNE-B", "TUNE-BASE26", "TUNE-BOOT26", "TUNE-BOOTA",
-        "TUNE-BUF26", "TUNE-BUF28", "TUNE-BUFFACE", "TUNE-CAPBIG", "TUNE-CHECK", "TUNE-CHK",
-        "TUNE-CHK1", "TUNE-CHKA", "TUNE-CHKB", "TUNE-CHKC", "TUNE-COACH", "TUNE-COPY",
-        "TUNE-CROP", "TUNE-DEMO", "TUNE-FM22", "TUNE-G4", "TUNE-G4SIGN", "TUNE-HALF",
-        "TUNE-MUSE", "TUNE-NEW", "TUNE-NF1", "TUNE-NF2", "TUNE-NFA", "TUNE-NFB", "TUNE-NOPE",
-        "TUNE-OLD", "TUNE-OTHER", "TUNE-P2", "TUNE-P2A", "TUNE-P2B", "TUNE-P2C", "TUNE-P2E",
-        "TUNE-P4A",
+        "TUNE-2026", "TUNE-A", "TUNE-AUDIT10", "TUNE-AUDITF7", "TUNE-B", "TUNE-BASE26",
+        "TUNE-BOOT26", "TUNE-BOOT26-AUTOSAVE", "TUNE-BOOTA", "TUNE-BOOTA-AUTOSAVE",
+        "TUNE-BUF26", "TUNE-BUF26-AUTOSAVE", "TUNE-BUF27", "TUNE-BUF28", "TUNE-BUFFACE",
+        "TUNE-BUFV1", "TUNE-CALIB", "TUNE-CAPBIG", "TUNE-CAPBIG-AUTOSAVE", "TUNE-CAPTINY",
+        "TUNE-CHECK", "TUNE-CHECK-AUTOSAVE", "TUNE-CHK", "TUNE-CHK1", "TUNE-CHKA", "TUNE-CHKB",
+        "TUNE-CHKB-AUTOSAVE", "TUNE-CHKC", "TUNE-CLI-AGAIN", "TUNE-CLI-OUT",
+        "TUNE-COACH-AFTER-HC", "TUNE-COACH-BEFORE", "TUNE-COPY", "TUNE-CROP", "TUNE-DEMO",
+        "TUNE-DSB", "TUNE-DSBT", "TUNE-DSBV", "TUNE-DSBX", "TUNE-DSXA", "TUNE-FC05",
+        "TUNE-FC05-AUTOSAVE", "TUNE-FC06", "TUNE-FM22", "TUNE-FMBL", "TUNE-G4-", "TUNE-G4-FAW1",
+        "TUNE-G4-START", "TUNE-G4-UDFA", "TUNE-G4SIGN-UDFA", "TUNE-H2A", "TUNE-H2B",
+        "TUNE-HALF", "TUNE-HALF-AUTOSAVE", "TUNE-MBAS", "TUNE-MBAS-AUTOSAVE", "TUNE-MUSE",
+        "TUNE-MUSE-B", "TUNE-NEW", "TUNE-NF", "TUNE-NF1", "TUNE-NFA", "TUNE-NFB", "TUNE-NOPE",
+        "TUNE-OLD", "TUNE-OTHER", "TUNE-OTHER-AUTOSAVE", "TUNE-P2-", "TUNE-P2-ACC",
+        "TUNE-P2-ACC-AUTOSAVE", "TUNE-P2-BUF", "TUNE-P2-BUF-AUTOSAVE", "TUNE-P2-BUF2",
+        "TUNE-P2-CAP", "TUNE-P2-FULL", "TUNE-P2-P5", "TUNE-P2-P5SHD", "TUNE-P2-PLAY",
+        "TUNE-P2-SRC", "TUNE-P2A", "TUNE-P2B", "TUNE-P2B-CAPP", "TUNE-P2B-PRUNE",
+        "TUNE-P2B-PRUNE-AUTOSAVE", "TUNE-P2C", "TUNE-P2F", "TUNE-P2G", "TUNE-P2H", "TUNE-P4",
+        "TUNE-P4A", "TUNE-P4A-AUTOSAVE", "TUNE-P4TUNE", "TUNE-P5-02", "TUNE-P502",
+        "TUNE-P5LOOP", "TUNE-P5LOOP3", "TUNE-P5LOOP4", "TUNE-P5LOOPD", "TUNE-P5LOOPD-AUTOSAVE",
+        "TUNE-P5LOOPD-CHAIN", "TUNE-P5LOOPD-COPY", "TUNE-P5LOOPD-LOWEF", "TUNE-P5LOOPD-NITT1",
+        "TUNE-P5LOOPD-RETRY", "TUNE-P5LOOPD-W18", "TUNE-P5SH2", "TUNE-P5SH3",
+        "TUNE-P5SH3-AUTOSAVE", "TUNE-P5SHAD", "TUNE-P5_02", "TUNE-P6WINDOW", "TUNE-PARK",
+        "TUNE-PARK2", "TUNE-PG", "TUNE-PORT1", "TUNE-PRES-R2CL", "TUNE-PRES-R2CL-AUTOSAVE",
+        "TUNE-PRES-R2ID", "TUNE-PRES-R2ID-AUTOSAVE", "TUNE-PRES-R2SN",
+        "TUNE-PRES-R2SN-AUTOSAVE", "TUNE-PRES-R2SN-WEEK8-", "TUNE-PRES-R3CF",
+        "TUNE-PRES-R3CF-AUTOSAVE", "TUNE-PRESENTATI-AUTOSAVE", "TUNE-PRESENTATION-G0",
+        "TUNE-PROTORUNC", "TUNE-PSHD", "TUNE-PTUNE", "TUNE-PTUNE-", "TUNE-PTUNE-FACE-AUTOSAVE",
+        "TUNE-PTUNE-FACES", "TUNE-RBPR", "TUNE-RBPT", "TUNE-RBPT-AUTOSAVE", "TUNE-RETIRE",
+        "TUNE-RETSPIKE", "TUNE-RETSPIKE2", "TUNE-SB22", "TUNE-SB22-C", "TUNE-SB22N",
+        "TUNE-SB22NB", "TUNE-SB22R", "TUNE-SB22R2", "TUNE-SPIKE", "TUNE-SPIKEB", "TUNE-SPIKEB2",
+        "TUNE-SPIKEC", "TUNE-T", "TUNE-TEST", "TUNE-TEST-AUTOSAVE", "TUNE-TFLP", "TUNE-TURN",
+        "TUNE-TURN-AUTOSAVE", "TUNE-UNIT", "TUNE-V043", "TUNE-WEEK1", "TUNE-X",
+        "TUNE-X-AUTOSAVE", "TUNE-X-FACES", "TUNE-Y",
     })
     folded = {}
     for name in names:

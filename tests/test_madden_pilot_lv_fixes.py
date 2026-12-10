@@ -507,11 +507,17 @@ def test_frenzy_modal_multiple_fuzzy_lines_stays_unreadable():
 
 
 def test_live_event_frenzy_empty_pool_classifies_and_excludes_non_frenzy():
-    """M-3724/M-3725: empty-pool Free Agent Frenzy classifies as LIVE_EVENT_FRENZY."""
+    """M-3724/M-3725, M-4316 NIT: empty-pool Free Agent Frenzy classifies as LIVE_EVENT_FRENZY."""
     doc = json.loads((FIXTURES / "pshd_stop01_4_0130_live_event_frenzy_empty.json").read_text())
     png = str(FIXTURES / "pshd_stop01_4_0130_live_event_frenzy_empty.png")
     frame = Frame(png, doc["words"], doc["lines"], doc.get("size") or [1920, 1080])
     assert classify(frame, CAT) == "LIVE_EVENT_FRENZY"
+
+    # bad25a1e's measured variant: the CPU backend splits the panel row into SEASON + RATINGS, and the
+    # page read HUB_WEEKLY for it. It is checked in as words and lines only (classification reads no PNG).
+    wndw = json.loads((FIXTURES / "wndw_stop08_0041_live_event_frenzy_empty.json").read_text())
+    wndw_frame = Frame(None, wndw["words"], wndw["lines"], wndw.get("size") or [1920, 1080])
+    assert classify(wndw_frame, CAT) == "LIVE_EVENT_FRENZY"
 
     # OHRS must not match LIVE_EVENT_FRENZY.
     ended = Frame(None, doc["words"], doc["lines"] + ["OHRS"], doc.get("size") or [1920, 1080])
@@ -601,25 +607,32 @@ def test_preparing_game_with_clean_madden_word_stays_unknown_and_wait_menu_waits
 
 # ---------------------------------------------------------------- M-4299/M-4307 two-digit weeks
 def test_a_two_digit_week_reads_correctly_from_the_header_band():
-    """M-4299/M-4307 (a): the audit's measured two-digit rereads, on tracked fixtures.
+    """M-4299/M-4307 (a), M-4316 F2: the measured two-digit rereads, on tracked fixtures.
 
     The cpu-default run stopped at 2027 WEEK 11 because the band reread returned a confident
     **7** for 11 (the old crop started one pixel past the `WEEK` box and clipped the first digit),
-    and the corpus measured 12 -> None, 13 -> 13, 16 -> 15. Each value now reads itself from the
+    and the corpus measured 12 -> None, 13 -> 13, 15 -> 16. Each value now reads itself from the
     frame's own pixels, or refuses — never a confident wrong digit.
+
+    The 15 fixture is the old `hub_week_2digit_16`: by eye (and by its own pixels) it draws
+    **WEEK 15**, and the hole-count rule turned it into 16 on 28 real frames. The 16 fixture is a
+    real 16 (`PROTORUNA/week_16/0023`), which the plain distance match reads correctly.
     """
-    for value in (11, 12, 13, 16, 18):
+    for value in (11, 12, 13, 15, 16, 18):
         frame = fixture_frame(f"hub_week_2digit_{value}")
         assert header_band.reread_week_digits(frame) == value, value
         assert header_band.reread_year_digits(frame) in (2026, 2027), value
 
 
 def test_the_cpu_backends_truncated_week_token_is_never_a_confident_week():
-    """M-4299/M-4307 (b): the cpu backend draws `2027: WEEK 1]` for `WEEK 11`.
+    """M-4299/M-4307 (b), M-4316 F3: the cpu backend draws `2027: WEEK 1]` for `WEEK 11`.
 
     `_WEEK_RE` alone takes the `1` because the bracket ends the word, which is how the guard
     came to compare a real week 11 against a read week 1. The truncation is now refused as a
     week, and the header band reads the digit cell's own pixels: 11.
+
+    With no PNG there is no band, and the line is still a **WEEK header with no week** — not
+    `None`, which `_verify_loaded` accepted against any save (audit-cp M-4316 F3).
     """
     frame = fixture_frame("hub_week_2digit_11")
     header = next(line for line in frame.lines if line.upper().startswith("2027"))
@@ -627,8 +640,10 @@ def test_the_cpu_backends_truncated_week_token_is_never_a_confident_week():
     assert jobs._WEEK_RE.search(header.upper()).group(2) == "1"      # what the old read took
     assert jobs.read_header(frame) == {"year": 2027, "phase": "WEEK", "week": 11}
 
-    # With no PNG there is no band, so the truncated token must read None, never week 1.
-    assert jobs.read_header(Frame(None, frame.words, frame.lines)) is None
+    # With no PNG there is no band, so the truncated token reads a WEEK header with no week,
+    # never a confident week 1 and never None.
+    assert jobs.read_header(Frame(None, frame.words, frame.lines)) == {
+        "year": 2027, "phase": "WEEK", "week": None}
 
     # A clean two-digit read is still believed exactly as before (no band involved).
     clean = Frame(None, [{"text": "2027:", "box": [225, 140, 44, 29], "line": 0},
@@ -636,6 +651,34 @@ def test_the_cpu_backends_truncated_week_token_is_never_a_confident_week():
                          {"text": "12", "box": [309, 140, 26, 29], "line": 0}],
                   ["2027: WEEK 12"])
     assert jobs.read_header(clean) == {"year": 2027, "phase": "WEEK", "week": 12}
+
+
+@pytest.mark.parametrize("line", ["2027: WEEK 1'", '2027: WEEK 1"', "2027: WEEK 1*",
+                                  "2027: WEEK 1>", "2027: WEEK 1<", "2027: WEEK 1[",
+                                  "2027: WEEK 1 ]", "2027: WEEK 1 |", "2027: WEEK 1)"] )
+def test_every_measured_cut_digit_shape_is_refused_as_a_week(line):
+    """M-4316 NIT: `_WEEK_TRUNCATED` missed `1'` `1"` `1*` `1>` `1[` `1 ]` and `1 |` on real frames.
+
+    A cut digit is any non-alphanumeric mark after the token (with any spacing before it). The
+    line is a WEEK header with no week, so `_verify_loaded` refuses it rather than believing a 1.
+    """
+    words = [{"text": "2027:", "box": [225, 140, 44, 29], "line": 0},
+             {"text": "WEEK", "box": [269, 140, 40, 29], "line": 0}]
+    assert jobs._WEEK_TRUNCATED.search(line.upper()), line
+    assert jobs.read_header(Frame(None, words, [line])) == {
+        "year": 2027, "phase": "WEEK", "week": None}
+
+
+@pytest.mark.parametrize("line", ["2027: WEEK 1", "2027: WEEK 1:", "2027: WEEK 1 PRESEASON",
+                                  "2027: WEEK 1-"])
+def test_a_punctuated_or_labelled_week_still_reads_its_own_digit(line):
+    """The shapes audit-cp verified as clean reads stay clean: punctuation is not a cut glyph."""
+    words = [{"text": "2027:", "box": [225, 140, 44, 29], "line": 0},
+             {"text": "WEEK", "box": [269, 140, 40, 29], "line": 0},
+             {"text": "1", "box": [309, 140, 8, 29], "line": 0}]
+    assert not jobs._WEEK_TRUNCATED.search(line.upper()), line
+    head = jobs.read_header(Frame(None, words, [line]))
+    assert head is not None and head["phase"] == "WEEK"
 
 
 def test_a_two_digit_week_is_never_settled_by_the_pixel_reread():
@@ -659,3 +702,104 @@ def test_a_two_digit_week_is_never_settled_by_the_pixel_reread():
     jobs._verify_loaded(pilot, "CAREER-TUNE-P5SH3", Path("/nonexistent"), disk=disk)
     assert stopped and "refusing to sim the wrong save" in stopped[0][0]
     assert stopped[0][1] is True
+
+
+# ------------------------------------------------- M-4316 F1: the digit box starts inside the glyph
+def test_a_one_digit_week_is_not_read_as_one_when_the_digit_box_starts_inside_it():
+    """M-4316 F1: the P6WINDOW frames whose drawn week is 3 or 9 and whose digit word starts inside it.
+
+    The CPU OCR's digit box begins one pixel inside the first glyph on `week_03/0016` (box starts at
+    x 313, the drawn 3 at 312), so a crop anchored on that box clipped the glyph: every upscale read
+    **1**. The reread must give the true week or None — never 1.
+    """
+    for name, week in (("hub_week_3_p6window_0016", 3), ("hub_week_3_p6window_0017", 3),
+                       ("hub_week_3_p6window_0018", 3), ("hub_week_3_p6window_w2_0027", 3),
+                       ("hub_week_3_p6window_w2_0028", 3), ("hub_week_9_p6window_0016", 9)):
+        frame = fixture_frame(name)
+        assert header_band.reread_week_digits(frame) in (week, None), name
+        assert jobs.read_header(frame) == {"year": 2027, "phase": "WEEK", "week": week}, name
+
+
+def test_a_one_digit_reread_of_one_cannot_make_verify_loaded_accept_another_week():
+    """M-4316 F1's harm: with the save at WEEK 1 the fix trusted a reread of 1 against a hub that
+    draws WEEK 3, so `_verify_loaded` ACCEPTED the wrong save. It must stop."""
+    from types import SimpleNamespace as NS
+
+    frame = fixture_frame("hub_week_3_p6window_0016")
+    head = jobs.read_header(frame)
+    assert head == {"year": 2027, "phase": "WEEK", "week": 3}
+    disk = {"year": 2027, "phase": "WEEK", "week": 1}
+    stopped = []
+    pilot = NS(dry_run=False, frame=frame, tile_verified_this_run="TUNE-P6WINDOW",
+               stop=lambda msg, *a, **kw: stopped.append((msg, kw.get("safety"))))
+    jobs._verify_loaded(pilot, "CAREER-TUNE-P6WINDOW", Path("/nonexistent"), disk=disk)
+    assert stopped and "refusing to sim the wrong save" in stopped[0][0]
+    assert stopped[0][1] is True
+    # The save's own week is accepted, and nothing is invented for the other frames either.
+    ok = []
+    good = NS(dry_run=False, frame=frame, tile_verified_this_run="TUNE-P6WINDOW",
+              stop=lambda msg, *a, **kw: ok.append(msg))
+    jobs._verify_loaded(good, "CAREER-TUNE-P6WINDOW", Path("/nonexistent"),
+                        disk={"year": 2027, "phase": "WEEK", "week": 3})
+    assert ok == []
+
+
+# ------------------------------------- M-4316 F3: a WEEK header with no week proves nothing
+def test_a_week_header_with_no_week_stops_verify_loaded():
+    """M-4316 F3: `head=None` from a refused `1]` was accepted against a save at any week.
+
+    With no band the line is still a WEEK header with no week, and `_verify_loaded` treats that as
+    unproven — named tile or not — so a save at WEEK 5 stops instead of being driven.
+    """
+    from types import SimpleNamespace as NS
+
+    frame = fixture_frame("hub_week_2digit_11")
+    head = jobs.read_header(Frame(None, frame.words, frame.lines))
+    assert head == {"year": 2027, "phase": "WEEK", "week": None}
+    disk = {"year": 2027, "phase": "WEEK", "week": 5}
+    for proved in ("TUNE-P6WINDOW", ""):
+        stopped = []
+        pilot = NS(dry_run=False, frame=Frame(None, frame.words, frame.lines),
+                   tile_verified_this_run=proved,
+                   stop=lambda msg, *a, **kw: stopped.append((msg, kw.get("safety"))))
+        jobs._verify_loaded(pilot, "CAREER-TUNE-P6WINDOW", Path("/nonexistent"), head=head,
+                            disk=disk)
+        assert stopped, proved
+        assert stopped[0][1] is True, proved
+
+
+def test_a_week_token_never_becomes_a_phase_named_weeki():
+    """M-4316 F3: `2027: WEEKI]` gave phase `WEEKI`, which `_headers_agree` compared as a different
+    phase and so accepted against any week. A WEEK* token is the regular-season header, nothing else."""
+    for token in ("2027: WEEKI]", "2027: WEEKl", "2027: WEEK1]", "2027: WEEKI"):
+        words = [{"text": "2027:", "box": [225, 140, 44, 29], "line": 0},
+                 {"text": token.split()[-1], "box": [269, 140, 40, 29], "line": 0}]
+        head = jobs.read_header(Frame(None, words, [token]))
+        assert head is None or head["phase"] == "WEEK", (token, head)
+    # A truncated bracket token has no week to read: the line is a WEEK header with no week.
+    for token in ("2027: WEEKI]", "2027: WEEK1]"):
+        words = [{"text": "2027:", "box": [225, 140, 44, 29], "line": 0},
+                 {"text": token.split()[-1], "box": [269, 140, 40, 29], "line": 0}]
+        assert jobs.read_header(Frame(None, words, [token])) == {
+            "year": 2027, "phase": "WEEK", "week": None}, token
+
+
+# --------------------------------------------- M-4316 F4: a year-only slip at a two-digit week
+def test_a_year_only_slip_at_a_two_digit_week_is_settled_by_the_year_reread():
+    """M-4316 F4: `p5loop3`'s 2021/16 for a save at 2027/16 was accepted on the parent and stopped
+    by the fix. The one-digit restriction is about a *week* disagreement; a year-only slip is
+    settled by the year reread."""
+    from types import SimpleNamespace as NS
+
+    frame = fixture_frame("hub_week_2digit_11")          # pixels: 2027 WEEK 11
+    head = {"year": 2021, "phase": "WEEK", "week": 11}
+    disk = {"year": 2027, "phase": "WEEK", "week": 11}
+    assert jobs._headers_agree(head, disk, tile="TUNE-P6WINDOW", frame=frame) is True
+    stopped = []
+    pilot = NS(dry_run=False, frame=frame, tile_verified_this_run="TUNE-P6WINDOW",
+               stop=lambda msg, *a, **kw: stopped.append((msg, kw.get("safety"))))
+    jobs._verify_loaded(pilot, "CAREER-TUNE-P6WINDOW", Path("/nonexistent"), head=head, disk=disk)
+    assert stopped == []
+    # A two-digit WEEK disagreement still stops even when both rereads agree with each other.
+    assert jobs._headers_agree({"year": 2027, "phase": "WEEK", "week": 12}, disk,
+                               tile="TUNE-P6WINDOW", frame=frame) is False

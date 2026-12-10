@@ -1,0 +1,1114 @@
+{
+ "step": 16,
+ "screen": "HUB_WEEKLY",
+ "png": "hub_week_9_p6window_0016.png",
+ "lines": [
+  "Z",
+  "GAMEDAY",
+  "WEEKLY HUB",
+  "MANAGE ROSTER",
+  "COACH CENTRAL",
+  "LEAGUE",
+  "OPTIONS",
+  "C",
+  "I",
+  "236",
+  "63/65",
+  "_LVL 12 [C] D. CANALES",
+  "2027: WEEK 9",
+  "VS FALCONS (6-1-0)",
+  "IS MCCREARY",
+  "NEXT IN LINE FOR",
+  "AN EXTENSION?",
+  "Meet with McCreary - CB (78) to",
+  "begin negotiations on a new",
+  "contract.",
+  "Delegate",
+  "PRACTICE",
+  "PRACTICE",
+  "Cole Harrington |GM",
+  "AVAILABLE",
+  "AVAILABLE",
+  "\"Ill handle it, but getting a deal",
+  "you're expecting.\"",
+  "done wil likely cost more than",
+  "Training Complete",
+  "Training Complete",
+  "KEB",
+  "R",
+  "News Center",
+  "Week 8 Top Performer: Vikings SS Josh Metellus: 6 Tackles, 0 Deflections, 0 Interceptions",
+  "1:00 PMET",
+  "SUNDAY",
+  "SELECT",
+  "Q",
+  "HOLD TO DELEGATE",
+  "TAB CREATE SAVEPOINT",
+  "BACK",
+  "PROFILE UNAVAILABLE"
+ ],
+ "words": [
+  {
+   "text": "Z",
+   "box": [
+    72,
+    19,
+    32,
+    35
+   ],
+   "line": 0
+  },
+  {
+   "text": "GAMEDAY",
+   "box": [
+    136,
+    19,
+    75,
+    32
+   ],
+   "line": 1
+  },
+  {
+   "text": "WEEKLY",
+   "box": [
+    241,
+    19,
+    69,
+    32
+   ],
+   "line": 2
+  },
+  {
+   "text": "HUB",
+   "box": [
+    311,
+    19,
+    39,
+    32
+   ],
+   "line": 2
+  },
+  {
+   "text": "MANAGE",
+   "box": [
+    385,
+    19,
+    64,
+    32
+   ],
+   "line": 3
+  },
+  {
+   "text": "ROSTER",
+   "box": [
+    455,
+    19,
+    64,
+    32
+   ],
+   "line": 3
+  },
+  {
+   "text": "COACH",
+   "box": [
+    556,
+    19,
+    53,
+    32
+   ],
+   "line": 4
+  },
+  {
+   "text": "CENTRAL",
+   "box": [
+    615,
+    19,
+    75,
+    32
+   ],
+   "line": 4
+  },
+  {
+   "text": "LEAGUE",
+   "box": [
+    724,
+    17,
+    60,
+    33
+   ],
+   "line": 5
+  },
+  {
+   "text": "OPTIONS",
+   "box": [
+    820,
+    19,
+    68,
+    32
+   ],
+   "line": 6
+  },
+  {
+   "text": "C",
+   "box": [
+    921,
+    16,
+    35,
+    37
+   ],
+   "line": 7
+  },
+  {
+   "text": "I",
+   "box": [
+    1235,
+    27,
+    12,
+    15
+   ],
+   "line": 8
+  },
+  {
+   "text": "236",
+   "box": [
+    1316,
+    20,
+    31,
+    31
+   ],
+   "line": 9
+  },
+  {
+   "text": "63/65",
+   "box": [
+    1413,
+    16,
+    61,
+    37
+   ],
+   "line": 10
+  },
+  {
+   "text": "_LVL",
+   "box": [
+    1505,
+    17,
+    52,
+    31
+   ],
+   "line": 11
+  },
+  {
+   "text": "12",
+   "box": [
+    1568,
+    17,
+    25,
+    31
+   ],
+   "line": 11
+  },
+  {
+   "text": "[C]",
+   "box": [
+    1615,
+    17,
+    25,
+    31
+   ],
+   "line": 11
+  },
+  {
+   "text": "D.",
+   "box": [
+    1645,
+    17,
+    16,
+    31
+   ],
+   "line": 11
+  },
+  {
+   "text": "CANALES",
+   "box": [
+    1661,
+    17,
+    61,
+    31
+   ],
+   "line": 11
+  },
+  {
+   "text": "2027:",
+   "box": [
+    229,
+    140,
+    41,
+    28
+   ],
+   "line": 12
+  },
+  {
+   "text": "WEEK",
+   "box": [
+    271,
+    140,
+    37,
+    28
+   ],
+   "line": 12
+  },
+  {
+   "text": "9",
+   "box": [
+    313,
+    140,
+    9,
+    28
+   ],
+   "line": 12
+  },
+  {
+   "text": "VS",
+   "box": [
+    227,
+    159,
+    25,
+    41
+   ],
+   "line": 13
+  },
+  {
+   "text": "FALCONS",
+   "box": [
+    260,
+    159,
+    89,
+    41
+   ],
+   "line": 13
+  },
+  {
+   "text": "(6-1-0)",
+   "box": [
+    357,
+    159,
+    81,
+    41
+   ],
+   "line": 13
+  },
+  {
+   "text": "IS",
+   "box": [
+    111,
+    460,
+    32,
+    55
+   ],
+   "line": 14
+  },
+  {
+   "text": "MCCREARY",
+   "box": [
+    159,
+    460,
+    185,
+    55
+   ],
+   "line": 14
+  },
+  {
+   "text": "NEXT",
+   "box": [
+    111,
+    508,
+    87,
+    57
+   ],
+   "line": 15
+  },
+  {
+   "text": "IN",
+   "box": [
+    205,
+    508,
+    40,
+    57
+   ],
+   "line": 15
+  },
+  {
+   "text": "LINE",
+   "box": [
+    253,
+    508,
+    68,
+    57
+   ],
+   "line": 15
+  },
+  {
+   "text": "FOR",
+   "box": [
+    329,
+    508,
+    69,
+    57
+   ],
+   "line": 15
+  },
+  {
+   "text": "AN",
+   "box": [
+    108,
+    560,
+    53,
+    55
+   ],
+   "line": 16
+  },
+  {
+   "text": "EXTENSION?",
+   "box": [
+    163,
+    560,
+    223,
+    55
+   ],
+   "line": 16
+  },
+  {
+   "text": "Meet",
+   "box": [
+    113,
+    631,
+    47,
+    31
+   ],
+   "line": 17
+  },
+  {
+   "text": "with",
+   "box": [
+    169,
+    631,
+    36,
+    31
+   ],
+   "line": 17
+  },
+  {
+   "text": "McCreary",
+   "box": [
+    211,
+    631,
+    92,
+    31
+   ],
+   "line": 17
+  },
+  {
+   "text": "-",
+   "box": [
+    307,
+    631,
+    12,
+    31
+   ],
+   "line": 17
+  },
+  {
+   "text": "CB",
+   "box": [
+    321,
+    631,
+    23,
+    31
+   ],
+   "line": 17
+  },
+  {
+   "text": "(78)",
+   "box": [
+    349,
+    631,
+    40,
+    31
+   ],
+   "line": 17
+  },
+  {
+   "text": "to",
+   "box": [
+    393,
+    631,
+    23,
+    31
+   ],
+   "line": 17
+  },
+  {
+   "text": "begin",
+   "box": [
+    112,
+    655,
+    51,
+    27
+   ],
+   "line": 18
+  },
+  {
+   "text": "negotiations",
+   "box": [
+    169,
+    655,
+    117,
+    27
+   ],
+   "line": 18
+  },
+  {
+   "text": "on",
+   "box": [
+    295,
+    655,
+    19,
+    27
+   ],
+   "line": 18
+  },
+  {
+   "text": "a",
+   "box": [
+    321,
+    655,
+    9,
+    27
+   ],
+   "line": 18
+  },
+  {
+   "text": "new",
+   "box": [
+    339,
+    655,
+    32,
+    27
+   ],
+   "line": 18
+  },
+  {
+   "text": "contract.",
+   "box": [
+    113,
+    676,
+    87,
+    25
+   ],
+   "line": 19
+  },
+  {
+   "text": "Delegate",
+   "box": [
+    189,
+    745,
+    89,
+    35
+   ],
+   "line": 20
+  },
+  {
+   "text": "PRACTICE",
+   "box": [
+    507,
+    736,
+    171,
+    56
+   ],
+   "line": 21
+  },
+  {
+   "text": "PRACTICE",
+   "box": [
+    905,
+    736,
+    167,
+    55
+   ],
+   "line": 22
+  },
+  {
+   "text": "Cole",
+   "box": [
+    192,
+    771,
+    32,
+    27
+   ],
+   "line": 23
+  },
+  {
+   "text": "Harrington",
+   "box": [
+    232,
+    771,
+    81,
+    27
+   ],
+   "line": 23
+  },
+  {
+   "text": "|GM",
+   "box": [
+    319,
+    771,
+    31,
+    27
+   ],
+   "line": 23
+  },
+  {
+   "text": "AVAILABLE",
+   "box": [
+    508,
+    784,
+    177,
+    56
+   ],
+   "line": 24
+  },
+  {
+   "text": "AVAILABLE",
+   "box": [
+    908,
+    784,
+    177,
+    56
+   ],
+   "line": 25
+  },
+  {
+   "text": "\"Ill",
+   "box": [
+    109,
+    808,
+    37,
+    32
+   ],
+   "line": 26
+  },
+  {
+   "text": "handle",
+   "box": [
+    148,
+    808,
+    59,
+    32
+   ],
+   "line": 26
+  },
+  {
+   "text": "it,",
+   "box": [
+    208,
+    809,
+    20,
+    31
+   ],
+   "line": 26
+  },
+  {
+   "text": "but",
+   "box": [
+    235,
+    809,
+    31,
+    32
+   ],
+   "line": 26
+  },
+  {
+   "text": "getting",
+   "box": [
+    272,
+    809,
+    61,
+    32
+   ],
+   "line": 26
+  },
+  {
+   "text": "a",
+   "box": [
+    345,
+    811,
+    9,
+    31
+   ],
+   "line": 26
+  },
+  {
+   "text": "deal",
+   "box": [
+    361,
+    811,
+    40,
+    31
+   ],
+   "line": 26
+  },
+  {
+   "text": "you're",
+   "box": [
+    112,
+    856,
+    55,
+    31
+   ],
+   "line": 27
+  },
+  {
+   "text": "expecting.\"",
+   "box": [
+    177,
+    856,
+    100,
+    31
+   ],
+   "line": 27
+  },
+  {
+   "text": "done",
+   "box": [
+    116,
+    835,
+    44,
+    25
+   ],
+   "line": 28
+  },
+  {
+   "text": "wil",
+   "box": [
+    167,
+    835,
+    27,
+    25
+   ],
+   "line": 28
+  },
+  {
+   "text": "likely",
+   "box": [
+    196,
+    835,
+    48,
+    25
+   ],
+   "line": 28
+  },
+  {
+   "text": "cost",
+   "box": [
+    251,
+    835,
+    40,
+    27
+   ],
+   "line": 28
+  },
+  {
+   "text": "more",
+   "box": [
+    297,
+    836,
+    48,
+    25
+   ],
+   "line": 28
+  },
+  {
+   "text": "than",
+   "box": [
+    352,
+    836,
+    40,
+    25
+   ],
+   "line": 28
+  },
+  {
+   "text": "Training",
+   "box": [
+    513,
+    845,
+    71,
+    31
+   ],
+   "line": 29
+  },
+  {
+   "text": "Complete",
+   "box": [
+    596,
+    847,
+    81,
+    31
+   ],
+   "line": 29
+  },
+  {
+   "text": "Training",
+   "box": [
+    909,
+    847,
+    73,
+    27
+   ],
+   "line": 30
+  },
+  {
+   "text": "Complete",
+   "box": [
+    991,
+    847,
+    87,
+    28
+   ],
+   "line": 30
+  },
+  {
+   "text": "KEB",
+   "box": [
+    1507,
+    936,
+    93,
+    93
+   ],
+   "line": 31
+  },
+  {
+   "text": "R",
+   "box": [
+    35,
+    961,
+    35,
+    35
+   ],
+   "line": 32
+  },
+  {
+   "text": "News",
+   "box": [
+    81,
+    957,
+    95,
+    40
+   ],
+   "line": 33
+  },
+  {
+   "text": "Center",
+   "box": [
+    188,
+    959,
+    112,
+    41
+   ],
+   "line": 33
+  },
+  {
+   "text": "Week",
+   "box": [
+    449,
+    967,
+    47,
+    31
+   ],
+   "line": 34
+  },
+  {
+   "text": "8",
+   "box": [
+    500,
+    967,
+    11,
+    31
+   ],
+   "line": 34
+  },
+  {
+   "text": "Top",
+   "box": [
+    516,
+    967,
+    36,
+    31
+   ],
+   "line": 34
+  },
+  {
+   "text": "Performer:",
+   "box": [
+    557,
+    967,
+    101,
+    31
+   ],
+   "line": 34
+  },
+  {
+   "text": "Vikings",
+   "box": [
+    664,
+    967,
+    67,
+    31
+   ],
+   "line": 34
+  },
+  {
+   "text": "SS",
+   "box": [
+    736,
+    967,
+    20,
+    31
+   ],
+   "line": 34
+  },
+  {
+   "text": "Josh",
+   "box": [
+    767,
+    967,
+    40,
+    31
+   ],
+   "line": 34
+  },
+  {
+   "text": "Metellus:",
+   "box": [
+    817,
+    967,
+    77,
+    31
+   ],
+   "line": 34
+  },
+  {
+   "text": "6",
+   "box": [
+    900,
+    967,
+    9,
+    31
+   ],
+   "line": 34
+  },
+  {
+   "text": "Tackles,",
+   "box": [
+    915,
+    967,
+    76,
+    31
+   ],
+   "line": 34
+  },
+  {
+   "text": "0",
+   "box": [
+    996,
+    967,
+    11,
+    31
+   ],
+   "line": 34
+  },
+  {
+   "text": "Deflections,",
+   "box": [
+    1012,
+    967,
+    112,
+    31
+   ],
+   "line": 34
+  },
+  {
+   "text": "0",
+   "box": [
+    1124,
+    967,
+    11,
+    31
+   ],
+   "line": 34
+  },
+  {
+   "text": "Interceptions",
+   "box": [
+    1140,
+    967,
+    123,
+    31
+   ],
+   "line": 34
+  },
+  {
+   "text": "1:00",
+   "box": [
+    1659,
+    969,
+    45,
+    37
+   ],
+   "line": 35
+  },
+  {
+   "text": "PMET",
+   "box": [
+    1709,
+    969,
+    63,
+    37
+   ],
+   "line": 35
+  },
+  {
+   "text": "SUNDAY",
+   "box": [
+    1696,
+    956,
+    41,
+    19
+   ],
+   "line": 36
+  },
+  {
+   "text": "SELECT",
+   "box": [
+    91,
+    1032,
+    56,
+    36
+   ],
+   "line": 37
+  },
+  {
+   "text": "Q",
+   "box": [
+    169,
+    1044,
+    16,
+    17
+   ],
+   "line": 38
+  },
+  {
+   "text": "HOLD",
+   "box": [
+    199,
+    1037,
+    36,
+    27
+   ],
+   "line": 39
+  },
+  {
+   "text": "TO",
+   "box": [
+    239,
+    1037,
+    17,
+    27
+   ],
+   "line": 39
+  },
+  {
+   "text": "DELEGATE",
+   "box": [
+    261,
+    1037,
+    67,
+    27
+   ],
+   "line": 39
+  },
+  {
+   "text": "TAB",
+   "box": [
+    349,
+    1039,
+    21,
+    27
+   ],
+   "line": 40
+  },
+  {
+   "text": "CREATE",
+   "box": [
+    385,
+    1039,
+    53,
+    27
+   ],
+   "line": 40
+  },
+  {
+   "text": "SAVEPOINT",
+   "box": [
+    440,
+    1039,
+    71,
+    27
+   ],
+   "line": 40
+  },
+  {
+   "text": "BACK",
+   "box": [
+    567,
+    1037,
+    37,
+    28
+   ],
+   "line": 41
+  },
+  {
+   "text": "PROFILE",
+   "box": [
+    1545,
+    1041,
+    53,
+    23
+   ],
+   "line": 42
+  },
+  {
+   "text": "UNAVAILABLE",
+   "box": [
+    1607,
+    1041,
+    95,
+    23
+   ],
+   "line": 42
+  }
+ ],
+ "hash": "7c40c0f8fc38f8c0",
+ "loaded_franchise": "TUNE-P6WINDOW",
+ "t": 1796845493.074,
+ "timing_ms": {
+  "capture": 90.5,
+  "ocr": 1857.0,
+  "save": 157.4,
+  "classify": 2.0
+ },
+ "transport": "daemon",
+ "ocr_backend": "cpu",
+ "note": "M-4316 F1 one-digit week fixture: draws \"2027: WEEK 9\" and OCR hands back a digit word whose left edge sits inside the glyph, so the old crop read 1. Cropped to the header band and padded black so the frame stays 1920x1080; source P6WINDOW/week_09/steps/0016_HUB_WEEKLY.json"
+}

@@ -436,9 +436,12 @@ STOP_ORDER = tuple(sorted(OFFSEASON_STOPS))
 _WEEK_RE = re.compile(r"\b(20\d\d)\s*[.:,]?\s*WEEK\s*([0-9IL|!O]{1,2})\b")
 # A week token followed by a glyph that is not a digit: the cpu backend's measured "WEEK 1]" for
 # "WEEK 11" (M-4299), where the second digit was drawn as a bracket. The token is a truncated read,
-# not week 1, so the line is left to the header band's own pixels instead of believed. A trailing
-# `.` / `,` is punctuation, not a cut digit, and stays a clean read.
-_WEEK_TRUNCATED = re.compile(r"\b20\d\d\s*[.:,]?\s*WEEK\s*[0-9IL|!O]{1,2}[\]\)\}/\\|!`]+")
+# not week 1, so the line is left to the header band's own pixels instead of believed. The bracket
+# set also carries the shapes audit-cp's corpus sweep found on real frames — `1'`, `1"`, `1*`,
+# `1>`, `1<`, `1[`, `1 |` and `1 ]` (M-4316 NIT: a cut digit is any non-alphanumeric mark after the
+# token, with any spacing before it) — while a trailing `.` / `,` / `:` / `-` is punctuation or a
+# label separator, not a cut digit, and stays a clean read (`WEEK 1:`, `WEEK 1 PRESEASON`).
+_WEEK_TRUNCATED = re.compile(r"\b20\d\d\s*[.:,]?\s*WEEK\s*[0-9IL|!O]{1,2}\s*[\]\)\}/\\|!`'\"*><\[]+")
 # A whole line that is only a week with no year ("WEEK 18", the GAMEDAY tab's own card): enough to
 # know this frame is a regular-season hub, so a bare round word on it is a card, not the header
 # (audit-cp M-3157 R2). Anchored to the whole line on purpose (M-3166 N-1): a news ticker sentence
@@ -542,13 +545,18 @@ def read_header(frame):
         return None
     if header_band.overlay(frame):
         return None               # the sim overlay's sentence is not this hub's header (LV1)
+    truncated_year = None
     for line in frame.lines:
         up = str(line).upper()
         m = _WEEK_RE.search(up)
         if m and _WEEK_TRUNCATED.search(up):
             # "2027: WEEK 1]" is OCR's cut two-digit week (M-4299), never a confident week 1: the
-            # header band reads the digit cell's own pixels below, and a band that cannot read
-            # leaves the week None. The same frame's truncated token cannot also be the answer.
+            # header band reads the digit cell's own pixels below. A band that cannot read leaves
+            # the line a **WEEK header with no digit** (audit-cp M-4316 F3), never None — None is
+            # what `_verify_loaded` accepted against any save. The same frame's truncated token
+            # cannot also be the answer.
+            if truncated_year is None:
+                truncated_year = int(m.group(1))
             continue
         if m:
             digits = m.group(2).translate(str.maketrans({"I": "1", "L": "1", "|": "1", "!": "1", "O": "0"}))
@@ -558,16 +566,24 @@ def read_header(frame):
         m = _PHASE_RE.search(str(line).upper())
         if m:
             phase = norm(m.group(2))
-            if phase.split()[:1] == ["WEEK"]:
+            if phase.startswith("WEEK"):
                 # A regular-season header whose digit OCR mangled into a word or glyph
-                # ("2026: WEEK a", live week 4, M-1790) is not a phase of its own: the band
-                # reads the digit's own cell, and with no cell read the caller's next look or
-                # hand-back applies. Only a real phase word is returned.
+                # ("2026: WEEK a", live week 4, M-1790; "2027: WEEKI]" / "WEEKl", M-4316 F3) is
+                # not a phase of its own. Never hand back a phase named WEEKI: `_headers_agree`
+                # would compare it against a WEEK save as two different phases and accept any
+                # week. The band reads the digit's own cell below; with no cell read the caller
+                # gets a WEEK header with no week (truncated) or the next look/hand-back (a
+                # dropped digit with no truncated token).
                 continue
             return {"year": int(m.group(1)), "phase": phase, "week": None}
     band = header_band.read_band_header(frame)
     if band:
         return band               # the header line's own digit, from the frame's pixels
+    if truncated_year is not None:
+        # The line is a regular-season week header whose digit OCR truncated. Nothing on the frame
+        # proves the week, so say exactly that: a WEEK phase with no week. `_verify_loaded` treats
+        # it as unproven and stops (audit-cp M-4316 F3).
+        return {"year": truncated_year, "phase": "WEEK", "week": None}
     # The postseason/offseason header may carry no year ("WILDCARD WEEK", "STAFF WEEK"). Match
     # whole tokens at the start of a short line, so a "RE-SIGNING?" card is not read as RE-SIGN.
     # A frame that also carries a year-less `WEEK n` line is a regular-season hub, and a bare round
@@ -5771,11 +5787,13 @@ def _reread_header_digits(frame=None, reread_year=None, reread_week=None):
 def _week_reread_trusted(disk):
     """True when a pixel week reread may settle a week disagreement against the save's own week.
 
-    **One-digit weeks only** (M-4299/M-4307). The two-digit reread is the measured error itself —
-    `WEEK 11 -> 7` on `P6WINDOW/week_11/0019`, and `WEEK 16 -> 15` on the 2026/2028 corpus — so a
-    two-digit disagreement is never settled from the band's own pixels: the caller stops and a
-    person looks. A one-digit reread has never been measured wrong (`PSHD 0024` week 9,
-    `P5SH3 0028` week 13's first digit, the week-7/1 pair), and those rescues stay.
+    **One-digit weeks only** (M-4299/M-4307, re-checked by M-4316 F1). The two-digit reread is the
+    measured error itself — `WEEK 11 -> 7` on `P6WINDOW/week_11/0019`, and the corpus's 15 -> 16
+    before the hole-count override was removed — so a two-digit disagreement is never settled from
+    the band's own pixels: the caller stops and a person looks. The one-digit rescues stay
+    (`PSHD 0024` week 9, the week-7/1 pair): on the 3,984-frame header corpus the corrected reread
+    has **no confident-wrong one-digit read**, and the F1 harm (a drawn 3 or 9 read as 1 through a
+    crop that started inside the glyph) is fixed at the crop, not at this rule.
     """
     try:
         week = int(disk.get("week"))
@@ -5785,7 +5803,7 @@ def _week_reread_trusted(disk):
 
 
 def _reread_settles(disk, ry, rw):
-    """True when the 3x pixel rereads prove the frame is the save's own header.
+    """True when the 3x pixel rereads prove the frame is the save's own header on a WEEK disagreement.
 
     Both rereads must equal the save's own year and week, as M-3707/M-3708 measured them, and the
     week must be **one digit** (`_week_reread_trusted`): a two-digit week is the reread's own
@@ -5796,6 +5814,19 @@ def _reread_settles(disk, ry, rw):
         and ry is not None and rw is not None
         and disk.get("year") is not None and disk.get("week") is not None
         and str(ry) == str(disk["year"]) and rw == disk["week"]
+    )
+
+
+def _year_reread_settles(disk, ry, rw):
+    """True when only the **year** disagrees and the pixel year reread proves the save's year.
+
+    The one-digit restriction is about a *week* disagreement (M-4316 F4): a header OCR year slip
+    beside a week that already agrees with the save (`p5loop3` 2021/16 for a save at 2027/16) is
+    settled by the year reread, exactly as the parent did. A week reread that is present and
+    disagrees still refuses — the pixels saw something other than the save's own week."""
+    return bool(
+        ry is not None and disk.get("year") is not None and str(ry) == str(disk["year"])
+        and (rw is None or disk.get("week") is None or rw == disk["week"])
     )
 
 
@@ -5828,6 +5859,11 @@ def _headers_agree(head, disk, tile=None, frame=None, reread_week=None, reread_y
     has_reread = (frame is not None) or (reread_year is not None) or (reread_week is not None)
     if has_reread:
         ry, rw = _reread_header_digits(frame=frame, reread_year=reread_year, reread_week=reread_week)
+        if weeks_match:
+            # Only the year disagrees: the week OCR already agrees with the save, so the year
+            # reread is the second signal (M-4316 F4). The one-digit week restriction below is
+            # about a week disagreement and does not apply here.
+            return _year_reread_settles(disk, ry, rw)
         return _reread_settles(disk, ry, rw)
     year_ok = years_match or (
         head.get("year") is not None and disk.get("year") is not None
@@ -5865,6 +5901,17 @@ def _verify_loaded(pilot, save, folder, head=_UNREAD, disk=_UNREAD, doing="sim")
         years_read = bool(head and disk) and head.get("year") is not None and disk.get("year") is not None
         week_read = (bool(head and disk) and head.get("phase") == disk.get("phase") == "WEEK"
                      and head.get("week") is not None and disk.get("week") is not None)
+        week_unproven = (bool(head and disk) and head.get("phase") == disk.get("phase") == "WEEK"
+                         and (head.get("week") is None or disk.get("week") is None))
+        if week_unproven:
+            # The header IS a regular-season week header but carries no week digit (a truncated
+            # `1]`/`WEEKI]` token whose band read failed, audit-cp M-4316 F3). None used to mean
+            # "no header on screen", which `_verify_loaded` accepted against any save; a WEEK
+            # header with no week proves nothing, so the run stops and a person looks.
+            pilot.stop(f"the hub header is {head.get('year')} WEEK with no readable digit, so it "
+                       f"cannot prove {save} (holds {disk.get('year')} WEEK {disk.get('week')}): "
+                       f"refusing to {doing} a save the header cannot read", Stuck, safety=True)
+            return None
         year_diff = years_read and str(head["year"]) != str(disk["year"])
         week_diff = week_read and head["week"] != disk["week"]
         if year_diff or week_diff:
@@ -5879,6 +5926,16 @@ def _verify_loaded(pilot, save, folder, head=_UNREAD, disk=_UNREAD, doing="sim")
                             f"{head.get('year')} WEEK {head.get('week')} "
                             f"(header_band_3x: year={ry}, week={rw})",
                             flush=True,
+                        )
+                        return None
+                    if year_diff and not week_diff and _year_reread_settles(disk, ry, rw):
+                        # Only the year differs and the pixels prove the save's year: settle on
+                        # the year reread (M-4316 F4). The one-digit restriction is about a week
+                        # disagreement, and the week OCR already agrees with the save here.
+                        print(
+                            f"[pilot] trusting disk {disk['year']} WEEK {disk['week']} for OCR read "
+                            f"{head.get('year')} WEEK {head.get('week')} on the pixel year reread "
+                            f"(header_band_3x: year={ry}, week={rw})", flush=True,
                         )
                         return None
                     if week_diff and not _week_reread_trusted(disk):

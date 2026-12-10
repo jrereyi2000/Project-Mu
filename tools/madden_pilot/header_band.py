@@ -173,75 +173,21 @@ def _runs(mask, min_h, max_w):
 def _match(glyph, found):
     """(digit, ratio) for one ink box, against the templates normalised to the template grid.
 
-    The digit's **hole count** is a second, structural read (M-4299/M-4307). A glyph with one
-    enclosed background region cannot be the `5` a bare distance match picks for it, and that is
-    exactly the measured two-digit failure: on `PROTORUNA/week_14/steps/0038` the header's own
-    `16` came back as `15` because the `6`'s loop scored 40 against the `5` template's 68. The
-    candidate set is therefore every digit whose template has the same number of holes, and only
-    the distance ranking inside that set is used; with no template of that hole count the whole
-    set is kept (a drawn glyph may fill a small loop at this size)."""
+    A **plain distance match**, with no structural override (audit-cp M-4316 F2). A hole-count
+    rule was measured to turn the corpus's 15 into 16 on 28 real frames while its one claimed
+    repair — `PROTORUNA/week_14/0038` — was a frame that draws 15 and that the parent already read
+    correctly; the cited `16 -> 15` failure did not exist. Ranking by distance alone is the
+    behaviour the parent's 3,858 correct reads came from, and the two-upscale agreement in
+    `_week_digits` is the second signal that guards it.
+    """
     import numpy as np
     from PIL import Image
     entries, (height, width) = found
     image = Image.fromarray((glyph * 255).astype(np.uint8)).resize((width, height), Image.BILINEAR)
     sample = np.asarray(image) / 255.0
-    distances = {digit: float(((sample - template) ** 2).sum())
-                 for digit, template in entries.items()}
-    ordered = sorted(distances.items(), key=lambda item: item[1])
-    best_digit, best = ordered[0]
-    runner_up = ordered[1][1] if len(ordered) > 1 else best
-    ratio = best / max(runner_up, 1e-9)
-    mine = _holes(sample > 0.5)
-    same = [(digit, distance) for digit, distance in ordered
-            if _template_holes(entries)[digit] == mine]
-    if same and same[0][1] <= best * 2.0:
-        # A hole-consistent digit within twice the best distance is the read: this is what turns
-        # the measured 16 back into a 6 (the 5 scored 40, the 6 with its loop 68, both < 2x).
-        return same[0][0], ratio
-    return best_digit, ratio
-
-
-_HOLES = {}
-
-
-def _holes(mask):
-    """The number of background regions of a glyph's ink mask that do not touch its border.
-
-    One hole reads `0`/`6`/`9`, two read `8`, none read the rest. A 28x16 mask, so the flood fill
-    is over a few hundred pixels; numpy only, because the pilot's Windows requirements carry no
-    scipy.
-    """
-    import numpy as np
-    ink = np.asarray(mask, dtype=bool)
-    height, width = ink.shape
-    seen = np.zeros_like(ink)
-    inside = 0
-    for y0 in range(height):
-        for x0 in range(width):
-            if ink[y0, x0] or seen[y0, x0]:
-                continue
-            stack = [(y0, x0)]
-            seen[y0, x0] = True
-            touches = False
-            while stack:
-                y, x = stack.pop()
-                if y in (0, height - 1) or x in (0, width - 1):
-                    touches = True
-                for ny, nx in ((y - 1, x), (y + 1, x), (y, x - 1), (y, x + 1)):
-                    if 0 <= ny < height and 0 <= nx < width and not ink[ny, nx] and not seen[ny, nx]:
-                        seen[ny, nx] = True
-                        stack.append((ny, nx))
-            if not touches:
-                inside += 1
-    return inside
-
-
-def _template_holes(entries):
-    """Hole count per template digit, worked out once per template set."""
-    key = id(entries)
-    if key not in _HOLES:
-        _HOLES[key] = {digit: _holes(template > 0.5) for digit, template in entries.items()}
-    return _HOLES[key]
+    distances = sorted((float(((sample - template) ** 2).sum()), digit)
+                       for digit, template in entries.items())
+    return distances[0][1], distances[0][0] / max(distances[1][0], 1e-9)
 
 
 def _ink_row_band(pixels, x0, x1, y0, y1, mid):
@@ -276,11 +222,14 @@ def _ink_row_band(pixels, x0, x1, y0, y1, mid):
 def _crop_and_match(png, week_box, scale=1, digit_box=None):
     """Crop the week's digit cell and match templates; the `WEEK` word's box anchors it.
 
-    `digit_box` is the OCR digit word's own box on the header line when the frame carries one. The
-    crop then starts at that word's left edge, which is the only anchor that cannot clip a first
-    digit — `P6WINDOW/week_11` draws `11` one pixel right of the `WEEK` box, so the old
-    box-plus-gap crop started inside the first `1` and read `7` (M-4299). With no digit word the
-    crop starts just right of `WEEK` and spans about 2.6 digit heights, which holds two digits.
+    The crop starts **just right of the `WEEK` word**, never at the OCR digit word's own left
+    edge (audit-cp M-4316 F1). The CPU OCR's digit box is measured to begin *inside* the first
+    glyph (`P6WINDOW/week_03/0016`: the box starts at x 313 while the drawn 3 starts at 312, and
+    the same on five more P6WINDOW frames), so anchoring on it clipped the glyph and every
+    upscale read `1` — a confident wrong week that `_verify_loaded` then trusted. The digit box
+    is used only to **bound the right edge**: it can widen the cell when OCR's own word is wider
+    than the fixed 2.6-height span, and never move the left edge into the glyph. With no digit
+    word the cell is the same span, which is what holds two digits.
     """
     if not png:
         return None
@@ -297,12 +246,11 @@ def _crop_and_match(png, week_box, scale=1, digit_box=None):
     if height < 8:
         return None
     pixels = np.asarray(image).astype(int)
+    x0 = int(week_box[0] + week_box[2]) + 1
+    x1 = x0 + max(8, round(height * 2.6))
     if digit_box is not None:
-        x0 = max(0, int(digit_box[0]) - 1)
-        x1 = int(digit_box[0] + digit_box[2]) + round(height * 1.1)
-    else:
-        x0 = int(week_box[0] + week_box[2]) + 1
-        x1 = x0 + max(8, round(height * 2.6))
+        right = int(digit_box[0] + digit_box[2]) + max(2, round(height * 0.35))
+        x1 = max(x1, right)
     top = int(week_box[1])
     band = _ink_row_band(pixels, x0, x1, top, int(top + height), int(top + height / 2))
     if band is None:
@@ -345,12 +293,12 @@ def digits_from_band(png, year_box, week_box, digit_box=None):
 def _week_digits(png, week_box, digit_box=None):
     """The week's digits, read at two independent upscales that have to agree, or None.
 
-    A single upscale can be confidently wrong in a way no ratio gate sees (M-4299/M-4307): the
-    corpus's `PROTORUNB/week_09/0022` reads `15` at 3x and `16` at 4x for a header that draws 16.
-    Across all 1,201 saved hub frames with a readable header, 3x and 4x agree on 1,200 and
-    disagree only on that frame, so their agreement is a second, independent reading and a
-    disagreement is no read. One `None` is a refusal too — an upscale that cannot decide is
-    saying the cell is not clear.
+    A single upscale can be confidently wrong in a way no ratio gate sees (M-4299/M-4307: the
+    recheck's own crop read the corpus's drawn 15 as 16 on 28 real frames). Two upscales are
+    therefore two readings, and a disagreement is no read; one `None` is a refusal too — an
+    upscale that cannot decide is saying the cell is not clear. On the 3,984-frame header corpus
+    the two agree on every frame that reads, and this agreement is the second signal that lets the
+    plain distance match stand without a structural override (audit-cp M-4316 F2).
     """
     readings = [_crop_and_match(png, week_box, scale=scale, digit_box=digit_box)
                 for scale in (3, 4)]
@@ -491,7 +439,12 @@ def reread_year_digits(frame):
 
     Used by `_verify_loaded` and `_headers_agree` to verify any year OCR disagreement against the
     frame's own pixels (M-3707/M-3708) when `_header_words` finds a unique header-band
-    `<year> WEEK` pair. Returns int 2000-2099, or None."""
+    `<year> WEEK` pair. Returns int 2000-2099, or None.
+
+    **The year read errs toward a stop** (audit-cp M-4316 L1): on 16 `d48` frames it reads `2025`
+    for a drawn `2026`, which only ever makes `_verify_loaded` refuse a year it cannot prove — a
+    false stop, never a wrong load — and 86 frames that the parent could not read at all now read
+    their own year. It stays as measured rather than being loosened."""
     year_word, _, _ = _header_words(frame)
     if year_word is None:
         return None

@@ -1,0 +1,856 @@
+{
+ "step": 17,
+ "screen": "HUB_WEEKLY",
+ "png": "hub_week_3_p6window_0017.png",
+ "lines": [
+  "z",
+  "GAMEDAY",
+  "WEEKLY HUB",
+  "MANAGE ROSTER",
+  "COACH CENTRAL",
+  "LEAGUE",
+  "OPTIONS",
+  "C",
+  "216",
+  "63/65",
+  "_LVL 11 | [C] D. CANALES",
+  "2027: WEEK 3",
+  "VS SAINTS (0-2-0)",
+  "SCOUTING:",
+  "PRACTICE",
+  "PRACTICE",
+  "REGIONAL FOCUS",
+  "AVAILABLE",
+  "AVAILABLE",
+  "Assign your regional scouts a",
+  "position to focus their evaluation",
+  "Training Complete",
+  "efforts on",
+  "Training Complete",
+  "ny",
+  "R",
+  "News Center",
+  "Bengals DT Kris Jenkins Jr (4 Sacks) named Week 2 AFC Defensive Player of the Week",
+  "1:00 PM ET",
+  "SUNDAY",
+  "SELECT",
+  "TAB CREATE SAVEPOINT",
+  "BACK",
+  "T",
+  "PROFILE UNAVAILABLE"
+ ],
+ "words": [
+  {
+   "text": "z",
+   "box": [
+    72,
+    20,
+    28,
+    32
+   ],
+   "line": 0
+  },
+  {
+   "text": "GAMEDAY",
+   "box": [
+    136,
+    19,
+    75,
+    32
+   ],
+   "line": 1
+  },
+  {
+   "text": "WEEKLY",
+   "box": [
+    241,
+    19,
+    69,
+    32
+   ],
+   "line": 2
+  },
+  {
+   "text": "HUB",
+   "box": [
+    311,
+    19,
+    39,
+    32
+   ],
+   "line": 2
+  },
+  {
+   "text": "MANAGE",
+   "box": [
+    385,
+    19,
+    64,
+    32
+   ],
+   "line": 3
+  },
+  {
+   "text": "ROSTER",
+   "box": [
+    455,
+    19,
+    64,
+    32
+   ],
+   "line": 3
+  },
+  {
+   "text": "COACH",
+   "box": [
+    556,
+    19,
+    53,
+    32
+   ],
+   "line": 4
+  },
+  {
+   "text": "CENTRAL",
+   "box": [
+    615,
+    19,
+    75,
+    32
+   ],
+   "line": 4
+  },
+  {
+   "text": "LEAGUE",
+   "box": [
+    724,
+    17,
+    60,
+    33
+   ],
+   "line": 5
+  },
+  {
+   "text": "OPTIONS",
+   "box": [
+    821,
+    19,
+    68,
+    32
+   ],
+   "line": 6
+  },
+  {
+   "text": "C",
+   "box": [
+    920,
+    17,
+    36,
+    36
+   ],
+   "line": 7
+  },
+  {
+   "text": "216",
+   "box": [
+    1327,
+    20,
+    31,
+    31
+   ],
+   "line": 8
+  },
+  {
+   "text": "63/65",
+   "box": [
+    1420,
+    16,
+    63,
+    37
+   ],
+   "line": 9
+  },
+  {
+   "text": "_LVL",
+   "box": [
+    1516,
+    19,
+    49,
+    31
+   ],
+   "line": 10
+  },
+  {
+   "text": "11",
+   "box": [
+    1577,
+    19,
+    19,
+    31
+   ],
+   "line": 10
+  },
+  {
+   "text": "|",
+   "box": [
+    1603,
+    19,
+    9,
+    31
+   ],
+   "line": 10
+  },
+  {
+   "text": "[C]",
+   "box": [
+    1613,
+    19,
+    24,
+    31
+   ],
+   "line": 10
+  },
+  {
+   "text": "D.",
+   "box": [
+    1644,
+    19,
+    13,
+    31
+   ],
+   "line": 10
+  },
+  {
+   "text": "CANALES",
+   "box": [
+    1664,
+    19,
+    60,
+    31
+   ],
+   "line": 10
+  },
+  {
+   "text": "2027:",
+   "box": [
+    224,
+    139,
+    47,
+    29
+   ],
+   "line": 11
+  },
+  {
+   "text": "WEEK",
+   "box": [
+    271,
+    137,
+    37,
+    29
+   ],
+   "line": 11
+  },
+  {
+   "text": "3",
+   "box": [
+    313,
+    137,
+    8,
+    28
+   ],
+   "line": 11
+  },
+  {
+   "text": "VS",
+   "box": [
+    227,
+    155,
+    27,
+    43
+   ],
+   "line": 12
+  },
+  {
+   "text": "SAINTS",
+   "box": [
+    261,
+    155,
+    72,
+    44
+   ],
+   "line": 12
+  },
+  {
+   "text": "(0-2-0)",
+   "box": [
+    341,
+    157,
+    89,
+    43
+   ],
+   "line": 12
+  },
+  {
+   "text": "SCOUTING:",
+   "box": [
+    912,
+    692,
+    183,
+    56
+   ],
+   "line": 13
+  },
+  {
+   "text": "PRACTICE",
+   "box": [
+    109,
+    752,
+    177,
+    55
+   ],
+   "line": 14
+  },
+  {
+   "text": "PRACTICE",
+   "box": [
+    507,
+    736,
+    171,
+    56
+   ],
+   "line": 15
+  },
+  {
+   "text": "REGIONAL",
+   "box": [
+    913,
+    740,
+    164,
+    57
+   ],
+   "line": 16
+  },
+  {
+   "text": "FOCUS",
+   "box": [
+    1085,
+    740,
+    107,
+    57
+   ],
+   "line": 16
+  },
+  {
+   "text": "AVAILABLE",
+   "box": [
+    509,
+    784,
+    177,
+    56
+   ],
+   "line": 17
+  },
+  {
+   "text": "AVAILABLE",
+   "box": [
+    111,
+    799,
+    191,
+    60
+   ],
+   "line": 18
+  },
+  {
+   "text": "Assign",
+   "box": [
+    909,
+    803,
+    57,
+    32
+   ],
+   "line": 19
+  },
+  {
+   "text": "your",
+   "box": [
+    973,
+    803,
+    41,
+    32
+   ],
+   "line": 19
+  },
+  {
+   "text": "regional",
+   "box": [
+    1021,
+    803,
+    75,
+    32
+   ],
+   "line": 19
+  },
+  {
+   "text": "scouts",
+   "box": [
+    1101,
+    803,
+    59,
+    32
+   ],
+   "line": 19
+  },
+  {
+   "text": "a",
+   "box": [
+    1165,
+    803,
+    11,
+    32
+   ],
+   "line": 19
+  },
+  {
+   "text": "position",
+   "box": [
+    907,
+    827,
+    72,
+    27
+   ],
+   "line": 20
+  },
+  {
+   "text": "to",
+   "box": [
+    988,
+    827,
+    17,
+    27
+   ],
+   "line": 20
+  },
+  {
+   "text": "focus",
+   "box": [
+    1009,
+    827,
+    55,
+    27
+   ],
+   "line": 20
+  },
+  {
+   "text": "their",
+   "box": [
+    1068,
+    827,
+    44,
+    27
+   ],
+   "line": 20
+  },
+  {
+   "text": "evaluation",
+   "box": [
+    1116,
+    827,
+    91,
+    27
+   ],
+   "line": 20
+  },
+  {
+   "text": "Training",
+   "box": [
+    512,
+    847,
+    71,
+    28
+   ],
+   "line": 21
+  },
+  {
+   "text": "Complete",
+   "box": [
+    591,
+    847,
+    85,
+    29
+   ],
+   "line": 21
+  },
+  {
+   "text": "efforts",
+   "box": [
+    907,
+    847,
+    68,
+    28
+   ],
+   "line": 22
+  },
+  {
+   "text": "on",
+   "box": [
+    977,
+    848,
+    24,
+    27
+   ],
+   "line": 22
+  },
+  {
+   "text": "Training",
+   "box": [
+    113,
+    864,
+    76,
+    28
+   ],
+   "line": 23
+  },
+  {
+   "text": "Complete",
+   "box": [
+    199,
+    864,
+    89,
+    29
+   ],
+   "line": 23
+  },
+  {
+   "text": "ny",
+   "box": [
+    1501,
+    936,
+    108,
+    87
+   ],
+   "line": 24
+  },
+  {
+   "text": "R",
+   "box": [
+    35,
+    961,
+    35,
+    35
+   ],
+   "line": 25
+  },
+  {
+   "text": "News",
+   "box": [
+    83,
+    957,
+    95,
+    40
+   ],
+   "line": 26
+  },
+  {
+   "text": "Center",
+   "box": [
+    189,
+    959,
+    108,
+    40
+   ],
+   "line": 26
+  },
+  {
+   "text": "Bengals",
+   "box": [
+    445,
+    971,
+    72,
+    27
+   ],
+   "line": 27
+  },
+  {
+   "text": "DT",
+   "box": [
+    521,
+    971,
+    23,
+    27
+   ],
+   "line": 27
+  },
+  {
+   "text": "Kris",
+   "box": [
+    552,
+    971,
+    37,
+    27
+   ],
+   "line": 27
+  },
+  {
+   "text": "Jenkins",
+   "box": [
+    596,
+    971,
+    64,
+    27
+   ],
+   "line": 27
+  },
+  {
+   "text": "Jr",
+   "box": [
+    667,
+    971,
+    20,
+    27
+   ],
+   "line": 27
+  },
+  {
+   "text": "(4",
+   "box": [
+    689,
+    971,
+    19,
+    27
+   ],
+   "line": 27
+  },
+  {
+   "text": "Sacks)",
+   "box": [
+    716,
+    971,
+    59,
+    27
+   ],
+   "line": 27
+  },
+  {
+   "text": "named",
+   "box": [
+    779,
+    971,
+    63,
+    27
+   ],
+   "line": 27
+  },
+  {
+   "text": "Week",
+   "box": [
+    849,
+    971,
+    45,
+    27
+   ],
+   "line": 27
+  },
+  {
+   "text": "2",
+   "box": [
+    903,
+    971,
+    11,
+    27
+   ],
+   "line": 27
+  },
+  {
+   "text": "AFC",
+   "box": [
+    920,
+    971,
+    37,
+    27
+   ],
+   "line": 27
+  },
+  {
+   "text": "Defensive",
+   "box": [
+    965,
+    971,
+    85,
+    27
+   ],
+   "line": 27
+  },
+  {
+   "text": "Player",
+   "box": [
+    1057,
+    971,
+    55,
+    27
+   ],
+   "line": 27
+  },
+  {
+   "text": "of",
+   "box": [
+    1120,
+    971,
+    19,
+    27
+   ],
+   "line": 27
+  },
+  {
+   "text": "the",
+   "box": [
+    1143,
+    971,
+    28,
+    27
+   ],
+   "line": 27
+  },
+  {
+   "text": "Week",
+   "box": [
+    1183,
+    971,
+    45,
+    27
+   ],
+   "line": 27
+  },
+  {
+   "text": "1:00",
+   "box": [
+    1657,
+    971,
+    44,
+    36
+   ],
+   "line": 28
+  },
+  {
+   "text": "PM",
+   "box": [
+    1705,
+    971,
+    32,
+    36
+   ],
+   "line": 28
+  },
+  {
+   "text": "ET",
+   "box": [
+    1741,
+    971,
+    25,
+    36
+   ],
+   "line": 28
+  },
+  {
+   "text": "SUNDAY",
+   "box": [
+    1696,
+    956,
+    41,
+    19
+   ],
+   "line": 29
+  },
+  {
+   "text": "SELECT",
+   "box": [
+    92,
+    1032,
+    48,
+    36
+   ],
+   "line": 30
+  },
+  {
+   "text": "TAB",
+   "box": [
+    167,
+    1035,
+    23,
+    32
+   ],
+   "line": 31
+  },
+  {
+   "text": "CREATE",
+   "box": [
+    203,
+    1033,
+    44,
+    33
+   ],
+   "line": 31
+  },
+  {
+   "text": "SAVEPOINT",
+   "box": [
+    256,
+    1032,
+    67,
+    33
+   ],
+   "line": 31
+  },
+  {
+   "text": "BACK",
+   "box": [
+    381,
+    1032,
+    39,
+    36
+   ],
+   "line": 32
+  },
+  {
+   "text": "T",
+   "box": [
+    1345,
+    1033,
+    35,
+    37
+   ],
+   "line": 33
+  },
+  {
+   "text": "PROFILE",
+   "box": [
+    1545,
+    1041,
+    53,
+    23
+   ],
+   "line": 34
+  },
+  {
+   "text": "UNAVAILABLE",
+   "box": [
+    1605,
+    1041,
+    95,
+    23
+   ],
+   "line": 34
+  }
+ ],
+ "hash": "7c0808e8f0f8f0c0",
+ "loaded_franchise": "TUNE-P6WINDOW",
+ "t": 1796843310.471,
+ "timing_ms": {
+  "capture": 68.7,
+  "ocr": 738.2,
+  "save": 152.3,
+  "classify": 2.0
+ },
+ "transport": "daemon",
+ "ocr_backend": "cpu",
+ "note": "M-4316 F1 one-digit week fixture: draws \"2027: WEEK 3\", same header geometry as hub_week_3_p6window_0016 (a repeat look of the same hub). Cropped to the header band and padded black so the frame stays 1920x1080; source P6WINDOW/week_03/steps/0017_HUB_WEEKLY.json"
+}
