@@ -128,24 +128,28 @@ def test_a_mangled_week_digit_is_read_from_its_own_cell():
 def test_a_week_phase_with_a_mangled_digit_is_never_a_phase():
     """The old reader returned `{"phase": "WEEK A"}` for those words, which every caller reads as
     a postseason-style phase and stops on. With no pixels to read the cell from (a frame saved
-    without its PNG) the answer is None — the caller's own hand-back — never a phase."""
+    without its PNG) the answer is an **unproven WEEK header** — never a phase named `WEEK A`, and
+    never None, which `_verify_loaded` accepted against any save (audit-c1 M-4342 N2)."""
     words = [{"text": "2026:", "box": [242, 144, 37, 16], "line": 0},
              {"text": "WEEK", "box": [283, 144, 36, 16], "line": 0},
              {"text": "a", "box": [322, 144, 7, 16], "line": 0}]
-    assert jobs.read_header(Frame(None, words, ["2026: WEEK a"])) is None
+    assert jobs.read_header(Frame(None, words, ["2026: WEEK a"])) == {
+        "year": 2026, "phase": "WEEK", "week": None}
 
 
 def test_a_colon_header_with_no_digit_word_still_does_not_anchor():
-    """The preseason guard is unchanged: a colon header whose digit word OCR dropped is left to
-    the phase paths and the caller's save, never read as regular-season week N. Only a glyph in
-    the digit's own cell (M-1790) makes the band read it."""
+    """The preseason guard is unchanged: a colon header whose digit word OCR dropped is never read
+    from the band as regular-season week N, because the preseason hub draws the same header. The
+    header read is still an **unproven WEEK header** (`week: None`) rather than None, so
+    `_verify_loaded` stops on it instead of accepting any save (audit-c1 M-4342 N2). Only a glyph
+    in the digit's own cell (M-1790) makes the band read the week."""
     png = str(FIXTURES / "hub_week4_mangled_0022.png")
     dropped = Frame(png, [{"text": "2026:", "box": [242, 144, 37, 16], "line": 0},
                           {"text": "WEEK", "box": [283, 144, 36, 16], "line": 0}],
                     ["2026: WEEK"])
     assert header_band.anchor(dropped) == (None, None)
     assert header_band.read_band_header(dropped) is None
-    assert jobs.read_header(dropped) is None
+    assert jobs.read_header(dropped) == {"year": 2026, "phase": "WEEK", "week": None}
 
 
 def test_a_word_after_WEEK_is_a_sentence_not_a_digit_cell():
@@ -782,6 +786,48 @@ def test_a_week_token_never_becomes_a_phase_named_weeki():
                  {"text": token.split()[-1], "box": [269, 140, 40, 29], "line": 0}]
         assert jobs.read_header(Frame(None, words, [token])) == {
             "year": 2027, "phase": "WEEK", "week": None}, token
+
+
+# ------------------------------------- M-4342 N2: a drawn WEEK header is never read as None
+@pytest.mark.parametrize("name", ["hub_week_weekless_quit_0001",
+                                  "hub_week_weekless_p5sh3_0042",
+                                  "hub_week_weekless_p6reh_0031",
+                                  "hub_week_weekless_p6reh_0037"])
+def test_a_dropped_or_replaced_week_digit_never_reads_as_no_header(name):
+    """M-4342 N2: the shapes audit-c1 measured on ~274 real frames.
+
+    OCR gave a bare `2026: WEEK` (216), `WEEK/` (26), `WEEK]` (21), `WEEKU` (8) and `WEEKS` (3),
+    the band could not prove a digit, and `read_header` returned None — which `_verify_loaded`
+    treated as "no header" and accepted against a save at any week. The header is unproven, never
+    absent: the read is a WEEK header with `week: None`, and `_verify_loaded` stops on it."""
+    from types import SimpleNamespace as NS
+
+    frame = fixture_frame(name)
+    head = jobs.read_header(frame)
+    assert head is not None, name
+    assert head["phase"] == "WEEK" and head.get("year") == 2026, (name, head)
+    assert head["week"] is None or isinstance(head["week"], int), (name, head)
+    for proved in ("TUNE-X", ""):
+        stopped = []
+        pilot = NS(dry_run=False, frame=frame, tile_verified_this_run=proved,
+                   stop=lambda msg, *a, **kw: stopped.append((msg, kw.get("safety"))))
+        jobs._verify_loaded(pilot, "CAREER-TUNE-X", Path("/nonexistent"),
+                            disk={"year": 2026, "phase": "WEEK", "week": 17})
+        assert stopped, (name, proved)
+        assert stopped[0][1] is True, (name, proved)
+
+
+def test_a_week_like_line_with_no_digit_is_a_week_header_and_a_sentence_is_not():
+    """M-4342 N2's shape rule: `<year> WEEK<S>` as the header line is a WEEK header with no week;
+    a news sentence that merely holds a year and the word WEEK is not the header."""
+    year = {"text": "2026:", "box": [242, 144, 37, 16], "line": 0}
+    week = {"text": "WEEK", "box": [283, 144, 36, 16], "line": 0}
+    assert jobs.read_header(Frame(None, [year, week], ["2026: WEEK"])) == {
+        "year": 2026, "phase": "WEEK", "week": None}
+    sentence = [year, week,
+                {"text": "OF", "box": [322, 144, 20, 16], "line": 0},
+                {"text": "FOOTBALL", "box": [346, 144, 70, 16], "line": 0}]
+    assert jobs.read_header(Frame(None, sentence, ["2026: WEEK OF FOOTBALL"])) is None
 
 
 # --------------------------------------------- M-4316 F4: a year-only slip at a two-digit week

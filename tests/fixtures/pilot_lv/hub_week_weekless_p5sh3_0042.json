@@ -1,0 +1,222 @@
+{
+ "step": 42,
+ "screen": "HUB_WEEKLY",
+ "png": "hub_week_weekless_p5sh3_0042.png",
+ "lines": [
+  "GAMEDAY",
+  "2026: WEEK/",
+  "MANAGE ROSTER",
+  "COACH CENTRAL",
+  "LEAGUE",
+  "OPTIONS",
+  "63/65",
+  "\u2014.=-4 [c] D.cauus",
+  "eun",
+  "VS BUCCANEERS (5-1-0)",
+  "*LECT",
+  "CREAIESN\u00c6POINT"
+ ],
+ "words": [
+  {
+   "text": "GAMEDAY",
+   "box": [
+    91,
+    17,
+    51,
+    14
+   ],
+   "line": 0
+  },
+  {
+   "text": "2026:",
+   "box": [
+    154,
+    98,
+    25,
+    10
+   ],
+   "line": 1
+  },
+  {
+   "text": "WEEK/",
+   "box": [
+    182,
+    98,
+    31,
+    10
+   ],
+   "line": 1
+  },
+  {
+   "text": "MANAGE",
+   "box": [
+    257,
+    17,
+    44,
+    14
+   ],
+   "line": 2
+  },
+  {
+   "text": "ROSTER",
+   "box": [
+    304,
+    17,
+    40,
+    14
+   ],
+   "line": 2
+  },
+  {
+   "text": "COACH",
+   "box": [
+    373,
+    17,
+    34,
+    14
+   ],
+   "line": 3
+  },
+  {
+   "text": "CENTRAL",
+   "box": [
+    411,
+    17,
+    46,
+    14
+   ],
+   "line": 3
+  },
+  {
+   "text": "LEAGUE",
+   "box": [
+    484,
+    17,
+    38,
+    14
+   ],
+   "line": 4
+  },
+  {
+   "text": "OPTIONS",
+   "box": [
+    548,
+    17,
+    45,
+    14
+   ],
+   "line": 5
+  },
+  {
+   "text": "63/65",
+   "box": [
+    951,
+    16,
+    33,
+    16
+   ],
+   "line": 6
+  },
+  {
+   "text": "\u2014.=-4",
+   "box": [
+    1008,
+    19,
+    55,
+    10
+   ],
+   "line": 7
+  },
+  {
+   "text": "[c]",
+   "box": [
+    1075,
+    17,
+    12,
+    13
+   ],
+   "line": 7
+  },
+  {
+   "text": "D.cauus",
+   "box": [
+    1094,
+    19,
+    52,
+    10
+   ],
+   "line": 7
+  },
+  {
+   "text": "eun",
+   "box": [
+    56,
+    98,
+    94,
+    30
+   ],
+   "line": 8
+  },
+  {
+   "text": "VS",
+   "box": [
+    154,
+    112,
+    17,
+    16
+   ],
+   "line": 9
+  },
+  {
+   "text": "BUCCANEERS",
+   "box": [
+    175,
+    112,
+    88,
+    16
+   ],
+   "line": 9
+  },
+  {
+   "text": "(5-1-0)",
+   "box": [
+    267,
+    110,
+    52,
+    20
+   ],
+   "line": 9
+  },
+  {
+   "text": "*LECT",
+   "box": [
+    65,
+    693,
+    30,
+    11
+   ],
+   "line": 10
+  },
+  {
+   "text": "CREAIESN\u00c6POINT",
+   "box": [
+    137,
+    693,
+    80,
+    11
+   ],
+   "line": 11
+  }
+ ],
+ "hash": "fc4000001400f8fc",
+ "loaded_franchise": "TUNE-P5SH3",
+ "t": 1796414974.595,
+ "timing_ms": {
+  "capture": 35.4,
+  "ocr": 55.9,
+  "save": 93.0,
+  "classify": 0.5
+ },
+ "transport": "daemon",
+ "note": "M-4342 N2 fixture: the real frame's header rows (top-left 409x86 of 1279x718) kept at their measured positions and the rest black, so `_header_words` and the band read as they did on the source frame. Source data/tuning/seasons/P5SH3/week_03/steps/0042_HUB_WEEKLY.json"
+}

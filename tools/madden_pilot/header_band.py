@@ -283,10 +283,11 @@ def _crop_and_match(png, week_box, scale=1, digit_box=None):
 def digits_from_band(png, year_box, week_box, digit_box=None):
     """The week's digits from the grayscaled band right of `week_box`, or None.
 
-    The cell is the space the digit occupies on the measured hub header (about 1.5 digit widths
-    after ``WEEK``); it is cropped, thresholded and matched at two upscales that must agree
-    (`_week_digits`). `digit_box` is the OCR digit word's own box where the line carried one, so a
-    clipped first digit is impossible. Returns an int 1-18."""
+    The cell starts just right of the ``WEEK`` word and runs about 2.6 digit heights; it is
+    cropped, thresholded and matched at two upscales that must agree (`_week_digits`). `digit_box`
+    is the OCR digit word's own box where the line carried one; it can only widen the cell's right
+    edge — it never moves the left edge into the first glyph, which the CPU OCR's digit box is
+    measured to straddle (M-4316 F1). Returns an int 1-18."""
     return _week_digits(png, week_box, digit_box=digit_box)
 
 
@@ -425,8 +426,9 @@ def reread_week_digits(frame):
 
     Used by `_verify_loaded` and `_headers_agree` to verify any week OCR disagreement against the
     frame's own pixels (M-3707/M-3708) when `_header_words` finds a unique header-band
-    `<year> WEEK [n]` line. The OCR digit word's own box anchors the crop when there is one, and
-    two upscales have to agree (`_week_digits`). Returns int 1-18, or None."""
+    `<year> WEEK [n]` line. The crop starts just right of the ``WEEK`` word; the OCR digit word's
+    own box, where the line carried one, only bounds the cell's right edge (M-4316 F1). Two
+    upscales have to agree (`_week_digits`). Returns int 1-18, or None."""
     _, week_word, digit_word = _header_words(frame)
     if week_word is None:
         return None
@@ -441,10 +443,11 @@ def reread_year_digits(frame):
     frame's own pixels (M-3707/M-3708) when `_header_words` finds a unique header-band
     `<year> WEEK` pair. Returns int 2000-2099, or None.
 
-    **The year read errs toward a stop** (audit-cp M-4316 L1): on 16 `d48` frames it reads `2025`
-    for a drawn `2026`, which only ever makes `_verify_loaded` refuse a year it cannot prove — a
-    false stop, never a wrong load — and 86 frames that the parent could not read at all now read
-    their own year. It stays as measured rather than being loosened."""
+    **The year read errs toward a stop** (audit-cp M-4316 L1): the parent read 16 `d48` frames as
+    `2025` for a drawn `2026`, which only ever made `_verify_loaded` refuse a year it could not
+    prove — a false stop, never a wrong load. On this reader those same frames read 2026 (audit-c1
+    M-4342 N3: the 2025 reading belonged to the parent, and the earlier "86 frames that now read"
+    figure is not reproduced). It stays as measured rather than being loosened."""
     year_word, _, _ = _header_words(frame)
     if year_word is None:
         return None

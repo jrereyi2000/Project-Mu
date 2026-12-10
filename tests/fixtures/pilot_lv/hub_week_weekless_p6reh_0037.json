@@ -1,0 +1,1290 @@
+{
+ "step": 37,
+ "screen": "HUB_WEEKLY",
+ "png": "hub_week_weekless_p6reh_0037.png",
+ "lines": [
+  "WEEKLY HUB",
+  "2026 WEEKU",
+  "MANAGE ROSTER",
+  "COACH CENTRAL",
+  "LEAGUE",
+  "OPTIONS",
+  "8\".63/85",
+  "5 | [C] D. CANALES",
+  "VS SAINTS (5-7-0)",
+  "SCOTT WORTH",
+  "RE-SIGNING?",
+  "Meet with Scott\u2014SS (75) to begin",
+  "negotiations on a new contract.",
+  "Delegate",
+  "Cole Harrington I GM",
+  "\"We'll pass on a new deal with",
+  "Scott.\"",
+  "WORTH",
+  "RE-SIGNING?",
+  "Meet with Dillon - HB (74) to begin",
+  "negotiations on a new contract.",
+  "FORTNER",
+  "WORTH RE-",
+  "SIGNING?",
+  "Meet with Fortner - C (71) to begin",
+  "negotiations on a new contract.",
+  "INCOOMWORTH",
+  "RE-SIGNING?",
+  "Meet with Incoom - LEDG (66) to",
+  "begin negotiations on a new",
+  "contract.",
+  "PRACTICE",
+  "AVAILABLE",
+  "Training Complete",
+  "THURSDAY",
+  "News Center",
+  "I op Performer: Bengals QB Joe Burrow: 39/49, 3dZ Passing Yards, 3 IDs",
+  "SELECT HOLD TO DELEGATE CREATESAVEPOINT",
+  "8:15 PM ET",
+  "PROFILE UNAVAILABLE"
+ ],
+ "words": [
+  {
+   "text": "WEEKLY",
+   "box": [
+    361,
+    41,
+    103,
+    30
+   ],
+   "line": 0
+  },
+  {
+   "text": "HUB",
+   "box": [
+    470,
+    41,
+    51,
+    30
+   ],
+   "line": 0
+  },
+  {
+   "text": "2026",
+   "box": [
+    344,
+    222,
+    51,
+    24
+   ],
+   "line": 1
+  },
+  {
+   "text": "WEEKU",
+   "box": [
+    407,
+    222,
+    78,
+    24
+   ],
+   "line": 1
+  },
+  {
+   "text": "MANAGE",
+   "box": [
+    575,
+    39,
+    100,
+    32
+   ],
+   "line": 2
+  },
+  {
+   "text": "ROSTER",
+   "box": [
+    681,
+    39,
+    91,
+    32
+   ],
+   "line": 2
+  },
+  {
+   "text": "COACH",
+   "box": [
+    838,
+    39,
+    78,
+    32
+   ],
+   "line": 3
+  },
+  {
+   "text": "CENTRAL",
+   "box": [
+    923,
+    39,
+    105,
+    32
+   ],
+   "line": 3
+  },
+  {
+   "text": "LEAGUE",
+   "box": [
+    1088,
+    39,
+    87,
+    32
+   ],
+   "line": 4
+  },
+  {
+   "text": "OPTIONS",
+   "box": [
+    1232,
+    39,
+    102,
+    32
+   ],
+   "line": 5
+  },
+  {
+   "text": "8\".63/85",
+   "box": [
+    2091,
+    35,
+    131,
+    39
+   ],
+   "line": 6
+  },
+  {
+   "text": "5",
+   "box": [
+    2372,
+    44,
+    25,
+    24
+   ],
+   "line": 7
+  },
+  {
+   "text": "|",
+   "box": [
+    2411,
+    44,
+    3,
+    30
+   ],
+   "line": 7
+  },
+  {
+   "text": "[C]",
+   "box": [
+    2424,
+    39,
+    27,
+    30
+   ],
+   "line": 7
+  },
+  {
+   "text": "D.",
+   "box": [
+    2466,
+    44,
+    20,
+    24
+   ],
+   "line": 7
+  },
+  {
+   "text": "CANALES",
+   "box": [
+    2492,
+    44,
+    93,
+    24
+   ],
+   "line": 7
+  },
+  {
+   "text": "VS",
+   "box": [
+    342,
+    254,
+    41,
+    36
+   ],
+   "line": 8
+  },
+  {
+   "text": "SAINTS",
+   "box": [
+    392,
+    254,
+    112,
+    36
+   ],
+   "line": 8
+  },
+  {
+   "text": "(5-7-0)",
+   "box": [
+    515,
+    249,
+    123,
+    45
+   ],
+   "line": 8
+  },
+  {
+   "text": "SCOTT",
+   "box": [
+    221,
+    794,
+    165,
+    63
+   ],
+   "line": 9
+  },
+  {
+   "text": "WORTH",
+   "box": [
+    397,
+    794,
+    195,
+    63
+   ],
+   "line": 9
+  },
+  {
+   "text": "RE-SIGNING?",
+   "box": [
+    164,
+    868,
+    337,
+    63
+   ],
+   "line": 10
+  },
+  {
+   "text": "Meet",
+   "box": [
+    162,
+    976,
+    68,
+    23
+   ],
+   "line": 11
+  },
+  {
+   "text": "with",
+   "box": [
+    239,
+    976,
+    59,
+    23
+   ],
+   "line": 11
+  },
+  {
+   "text": "Scott\u2014SS",
+   "box": [
+    309,
+    976,
+    144,
+    23
+   ],
+   "line": 11
+  },
+  {
+   "text": "(75)",
+   "box": [
+    464,
+    976,
+    54,
+    29
+   ],
+   "line": 11
+  },
+  {
+   "text": "to",
+   "box": [
+    529,
+    977,
+    27,
+    22
+   ],
+   "line": 11
+  },
+  {
+   "text": "begin",
+   "box": [
+    567,
+    976,
+    74,
+    29
+   ],
+   "line": 11
+  },
+  {
+   "text": "negotiations",
+   "box": [
+    162,
+    1008,
+    175,
+    29
+   ],
+   "line": 12
+  },
+  {
+   "text": "on",
+   "box": [
+    346,
+    1014,
+    33,
+    17
+   ],
+   "line": 12
+  },
+  {
+   "text": "a",
+   "box": [
+    389,
+    1014,
+    15,
+    17
+   ],
+   "line": 12
+  },
+  {
+   "text": "new",
+   "box": [
+    414,
+    1014,
+    58,
+    17
+   ],
+   "line": 12
+  },
+  {
+   "text": "contract.",
+   "box": [
+    481,
+    1010,
+    126,
+    21
+   ],
+   "line": 12
+  },
+  {
+   "text": "Delegate",
+   "box": [
+    276,
+    1118,
+    132,
+    33
+   ],
+   "line": 13
+  },
+  {
+   "text": "Cole",
+   "box": [
+    275,
+    1157,
+    50,
+    19
+   ],
+   "line": 14
+  },
+  {
+   "text": "Harrington",
+   "box": [
+    338,
+    1157,
+    121,
+    23
+   ],
+   "line": 14
+  },
+  {
+   "text": "I",
+   "box": [
+    466,
+    1156,
+    4,
+    26
+   ],
+   "line": 14
+  },
+  {
+   "text": "GM",
+   "box": [
+    478,
+    1157,
+    37,
+    19
+   ],
+   "line": 14
+  },
+  {
+   "text": "\"We'll",
+   "box": [
+    162,
+    1216,
+    71,
+    23
+   ],
+   "line": 15
+  },
+  {
+   "text": "pass",
+   "box": [
+    244,
+    1222,
+    65,
+    23
+   ],
+   "line": 15
+  },
+  {
+   "text": "on",
+   "box": [
+    318,
+    1222,
+    33,
+    17
+   ],
+   "line": 15
+  },
+  {
+   "text": "a",
+   "box": [
+    362,
+    1222,
+    14,
+    17
+   ],
+   "line": 15
+  },
+  {
+   "text": "new",
+   "box": [
+    386,
+    1222,
+    58,
+    17
+   ],
+   "line": 15
+  },
+  {
+   "text": "deal",
+   "box": [
+    453,
+    1216,
+    55,
+    23
+   ],
+   "line": 15
+  },
+  {
+   "text": "with",
+   "box": [
+    518,
+    1216,
+    58,
+    23
+   ],
+   "line": 15
+  },
+  {
+   "text": "Scott.\"",
+   "box": [
+    162,
+    1248,
+    94,
+    23
+   ],
+   "line": 16
+  },
+  {
+   "text": "WORTH",
+   "box": [
+    1009,
+    1087,
+    189,
+    61
+   ],
+   "line": 17
+  },
+  {
+   "text": "RE-SIGNING?",
+   "box": [
+    769,
+    1159,
+    327,
+    61
+   ],
+   "line": 18
+  },
+  {
+   "text": "Meet",
+   "box": [
+    767,
+    1250,
+    66,
+    23
+   ],
+   "line": 19
+  },
+  {
+   "text": "with",
+   "box": [
+    842,
+    1250,
+    57,
+    23
+   ],
+   "line": 19
+  },
+  {
+   "text": "Dillon",
+   "box": [
+    910,
+    1250,
+    70,
+    23
+   ],
+   "line": 19
+  },
+  {
+   "text": "-",
+   "box": [
+    991,
+    1263,
+    7,
+    4
+   ],
+   "line": 19
+  },
+  {
+   "text": "HB",
+   "box": [
+    1009,
+    1250,
+    36,
+    23
+   ],
+   "line": 19
+  },
+  {
+   "text": "(74)",
+   "box": [
+    1055,
+    1250,
+    51,
+    29
+   ],
+   "line": 19
+  },
+  {
+   "text": "to",
+   "box": [
+    1117,
+    1252,
+    27,
+    21
+   ],
+   "line": 19
+  },
+  {
+   "text": "begin",
+   "box": [
+    1154,
+    1250,
+    72,
+    29
+   ],
+   "line": 19
+  },
+  {
+   "text": "negotiations",
+   "box": [
+    767,
+    1282,
+    170,
+    28
+   ],
+   "line": 20
+  },
+  {
+   "text": "on",
+   "box": [
+    946,
+    1288,
+    31,
+    16
+   ],
+   "line": 20
+  },
+  {
+   "text": "a",
+   "box": [
+    988,
+    1288,
+    14,
+    16
+   ],
+   "line": 20
+  },
+  {
+   "text": "new",
+   "box": [
+    1012,
+    1288,
+    56,
+    16
+   ],
+   "line": 20
+  },
+  {
+   "text": "contract.",
+   "box": [
+    1076,
+    1283,
+    123,
+    21
+   ],
+   "line": 20
+  },
+  {
+   "text": "FORTNER",
+   "box": [
+    1423,
+    1015,
+    224,
+    61
+   ],
+   "line": 21
+  },
+  {
+   "text": "WORTH",
+   "box": [
+    1363,
+    1087,
+    189,
+    61
+   ],
+   "line": 22
+  },
+  {
+   "text": "RE-",
+   "box": [
+    1566,
+    1088,
+    85,
+    59
+   ],
+   "line": 22
+  },
+  {
+   "text": "SIGNING?",
+   "box": [
+    1364,
+    1159,
+    236,
+    61
+   ],
+   "line": 23
+  },
+  {
+   "text": "Meet",
+   "box": [
+    1364,
+    1250,
+    66,
+    23
+   ],
+   "line": 24
+  },
+  {
+   "text": "with",
+   "box": [
+    1439,
+    1250,
+    58,
+    23
+   ],
+   "line": 24
+  },
+  {
+   "text": "Fortner",
+   "box": [
+    1507,
+    1250,
+    101,
+    23
+   ],
+   "line": 24
+  },
+  {
+   "text": "-",
+   "box": [
+    1618,
+    1263,
+    8,
+    4
+   ],
+   "line": 24
+  },
+  {
+   "text": "C",
+   "box": [
+    1636,
+    1250,
+    20,
+    23
+   ],
+   "line": 24
+  },
+  {
+   "text": "(71)",
+   "box": [
+    1665,
+    1250,
+    45,
+    29
+   ],
+   "line": 24
+  },
+  {
+   "text": "to",
+   "box": [
+    1720,
+    1252,
+    27,
+    21
+   ],
+   "line": 24
+  },
+  {
+   "text": "begin",
+   "box": [
+    1758,
+    1250,
+    72,
+    29
+   ],
+   "line": 24
+  },
+  {
+   "text": "negotiations",
+   "box": [
+    1364,
+    1282,
+    170,
+    28
+   ],
+   "line": 25
+  },
+  {
+   "text": "on",
+   "box": [
+    1543,
+    1288,
+    32,
+    16
+   ],
+   "line": 25
+  },
+  {
+   "text": "a",
+   "box": [
+    1585,
+    1288,
+    14,
+    16
+   ],
+   "line": 25
+  },
+  {
+   "text": "new",
+   "box": [
+    1609,
+    1288,
+    56,
+    16
+   ],
+   "line": 25
+  },
+  {
+   "text": "contract.",
+   "box": [
+    1674,
+    1283,
+    123,
+    21
+   ],
+   "line": 25
+  },
+  {
+   "text": "INCOOMWORTH",
+   "box": [
+    2020,
+    1055,
+    404,
+    62
+   ],
+   "line": 26
+  },
+  {
+   "text": "RE-SIGNING?",
+   "box": [
+    1963,
+    1127,
+    328,
+    62
+   ],
+   "line": 27
+  },
+  {
+   "text": "Meet",
+   "box": [
+    1962,
+    1219,
+    66,
+    22
+   ],
+   "line": 28
+  },
+  {
+   "text": "with",
+   "box": [
+    2037,
+    1219,
+    57,
+    22
+   ],
+   "line": 28
+  },
+  {
+   "text": "Incoom",
+   "box": [
+    2106,
+    1219,
+    98,
+    22
+   ],
+   "line": 28
+  },
+  {
+   "text": "-",
+   "box": [
+    2214,
+    1231,
+    8,
+    4
+   ],
+   "line": 28
+  },
+  {
+   "text": "LEDG",
+   "box": [
+    2232,
+    1219,
+    75,
+    22
+   ],
+   "line": 28
+  },
+  {
+   "text": "(66)",
+   "box": [
+    2318,
+    1219,
+    54,
+    28
+   ],
+   "line": 28
+  },
+  {
+   "text": "to",
+   "box": [
+    2382,
+    1220,
+    27,
+    21
+   ],
+   "line": 28
+  },
+  {
+   "text": "begin",
+   "box": [
+    1962,
+    1250,
+    72,
+    29
+   ],
+   "line": 29
+  },
+  {
+   "text": "negotiations",
+   "box": [
+    2044,
+    1250,
+    170,
+    29
+   ],
+   "line": 29
+  },
+  {
+   "text": "on",
+   "box": [
+    2223,
+    1256,
+    32,
+    17
+   ],
+   "line": 29
+  },
+  {
+   "text": "a",
+   "box": [
+    2265,
+    1256,
+    14,
+    17
+   ],
+   "line": 29
+  },
+  {
+   "text": "new",
+   "box": [
+    2289,
+    1256,
+    56,
+    17
+   ],
+   "line": 29
+  },
+  {
+   "text": "contract.",
+   "box": [
+    1962,
+    1283,
+    123,
+    21
+   ],
+   "line": 30
+  },
+  {
+   "text": "PRACTICE",
+   "box": [
+    2561,
+    1118,
+    240,
+    62
+   ],
+   "line": 31
+  },
+  {
+   "text": "AVAILABLE",
+   "box": [
+    2558,
+    1192,
+    264,
+    58
+   ],
+   "line": 32
+  },
+  {
+   "text": "Training",
+   "box": [
+    2559,
+    1282,
+    108,
+    28
+   ],
+   "line": 33
+  },
+  {
+   "text": "Complete",
+   "box": [
+    2678,
+    1282,
+    132,
+    28
+   ],
+   "line": 33
+  },
+  {
+   "text": "THURSDAY",
+   "box": [
+    2535,
+    1444,
+    80,
+    18
+   ],
+   "line": 34
+  },
+  {
+   "text": "News",
+   "box": [
+    120,
+    1454,
+    143,
+    38
+   ],
+   "line": 35
+  },
+  {
+   "text": "Center",
+   "box": [
+    282,
+    1454,
+    161,
+    39
+   ],
+   "line": 35
+  },
+  {
+   "text": "I",
+   "box": [
+    675,
+    1441,
+    4,
+    19
+   ],
+   "line": 36
+  },
+  {
+   "text": "op",
+   "box": [
+    687,
+    1444,
+    33,
+    22
+   ],
+   "line": 36
+  },
+  {
+   "text": "Performer:",
+   "box": [
+    731,
+    1441,
+    147,
+    19
+   ],
+   "line": 36
+  },
+  {
+   "text": "Bengals",
+   "box": [
+    889,
+    1441,
+    106,
+    25
+   ],
+   "line": 36
+  },
+  {
+   "text": "QB",
+   "box": [
+    1004,
+    1441,
+    39,
+    21
+   ],
+   "line": 36
+  },
+  {
+   "text": "Joe",
+   "box": [
+    1054,
+    1441,
+    51,
+    19
+   ],
+   "line": 36
+  },
+  {
+   "text": "Burrow:",
+   "box": [
+    1114,
+    1441,
+    105,
+    19
+   ],
+   "line": 36
+  },
+  {
+   "text": "39/49,",
+   "box": [
+    1229,
+    1441,
+    86,
+    25
+   ],
+   "line": 36
+  },
+  {
+   "text": "3dZ",
+   "box": [
+    1325,
+    1441,
+    50,
+    19
+   ],
+   "line": 36
+  },
+  {
+   "text": "Passing",
+   "box": [
+    1385,
+    1441,
+    104,
+    25
+   ],
+   "line": 36
+  },
+  {
+   "text": "Yards,",
+   "box": [
+    1499,
+    1441,
+    83,
+    25
+   ],
+   "line": 36
+  },
+  {
+   "text": "3",
+   "box": [
+    1593,
+    1441,
+    15,
+    19
+   ],
+   "line": 36
+  },
+  {
+   "text": "IDs",
+   "box": [
+    1625,
+    1441,
+    47,
+    19
+   ],
+   "line": 36
+  },
+  {
+   "text": "SELECT",
+   "box": [
+    143,
+    1568,
+    67,
+    24
+   ],
+   "line": 37
+  },
+  {
+   "text": "HOLD",
+   "box": [
+    305,
+    1568,
+    49,
+    24
+   ],
+   "line": 37
+  },
+  {
+   "text": "TO",
+   "box": [
+    362,
+    1568,
+    25,
+    24
+   ],
+   "line": 37
+  },
+  {
+   "text": "DELEGATE",
+   "box": [
+    395,
+    1568,
+    93,
+    24
+   ],
+   "line": 37
+  },
+  {
+   "text": "CREATESAVEPOINT",
+   "box": [
+    581,
+    1568,
+    182,
+    24
+   ],
+   "line": 37
+  },
+  {
+   "text": "8:15",
+   "box": [
+    2496,
+    1469,
+    57,
+    36
+   ],
+   "line": 38
+  },
+  {
+   "text": "PM",
+   "box": [
+    2562,
+    1469,
+    47,
+    36
+   ],
+   "line": 38
+  },
+  {
+   "text": "ET",
+   "box": [
+    2618,
+    1469,
+    33,
+    36
+   ],
+   "line": 38
+  },
+  {
+   "text": "PROFILE",
+   "box": [
+    2318,
+    1570,
+    84,
+    24
+   ],
+   "line": 39
+  },
+  {
+   "text": "UNAVAILABLE",
+   "box": [
+    2408,
+    1570,
+    141,
+    24
+   ],
+   "line": 39
+  }
+ ],
+ "hash": "1800fefffb3fa1c0",
+ "loaded_franchise": "TUNE-P6REH",
+ "t": 1796688926.903,
+ "timing_ms": {
+  "capture": 150.1,
+  "ocr": 216.4,
+  "save": 340.4,
+  "classify": 1.7
+ },
+ "transport": "daemon",
+ "note": "M-4342 N2 fixture: the real frame's header rows (top-left 922x195 of 2882x1623) kept at their measured positions and the rest black, so `_header_words` and the band read as they did on the source frame. Source data/tuning/seasons/P6REH/week_10/steps/0037_HUB_WEEKLY.json"
+}

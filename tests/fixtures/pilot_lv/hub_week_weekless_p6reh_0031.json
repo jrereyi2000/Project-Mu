@@ -1,0 +1,274 @@
+{
+ "step": 31,
+ "screen": "HUB_WEEKLY",
+ "png": "hub_week_weekless_p6reh_0031.png",
+ "lines": [
+  "GAMEDAY",
+  "2026: WEEK]",
+  "MANAGE ROSTER",
+  "COACH CENTRAL",
+  "LEAGUE",
+  "OPTIONS",
+  "0",
+  "38",
+  "8\".63/85",
+  "4 | [C] D. CANALES",
+  "VS BUCCANEERS (4-2-0)",
+  "SELECT",
+  "CREATE SAVEPOINT",
+  "BACK"
+ ],
+ "words": [
+  {
+   "text": "GAMEDAY",
+   "box": [
+    201,
+    39,
+    114,
+    32
+   ],
+   "line": 0
+  },
+  {
+   "text": "2026:",
+   "box": [
+    344,
+    222,
+    57,
+    24
+   ],
+   "line": 1
+  },
+  {
+   "text": "WEEK]",
+   "box": [
+    407,
+    222,
+    69,
+    24
+   ],
+   "line": 1
+  },
+  {
+   "text": "MANAGE",
+   "box": [
+    575,
+    39,
+    100,
+    32
+   ],
+   "line": 2
+  },
+  {
+   "text": "ROSTER",
+   "box": [
+    681,
+    39,
+    91,
+    32
+   ],
+   "line": 2
+  },
+  {
+   "text": "COACH",
+   "box": [
+    838,
+    39,
+    78,
+    32
+   ],
+   "line": 3
+  },
+  {
+   "text": "CENTRAL",
+   "box": [
+    923,
+    39,
+    105,
+    32
+   ],
+   "line": 3
+  },
+  {
+   "text": "LEAGUE",
+   "box": [
+    1088,
+    39,
+    87,
+    32
+   ],
+   "line": 4
+  },
+  {
+   "text": "OPTIONS",
+   "box": [
+    1232,
+    39,
+    102,
+    32
+   ],
+   "line": 5
+  },
+  {
+   "text": "0",
+   "box": [
+    1890,
+    39,
+    13,
+    32
+   ],
+   "line": 6
+  },
+  {
+   "text": "38",
+   "box": [
+    2010,
+    39,
+    28,
+    32
+   ],
+   "line": 7
+  },
+  {
+   "text": "8\".63/85",
+   "box": [
+    2088,
+    35,
+    131,
+    39
+   ],
+   "line": 8
+  },
+  {
+   "text": "4",
+   "box": [
+    2369,
+    44,
+    28,
+    24
+   ],
+   "line": 9
+  },
+  {
+   "text": "|",
+   "box": [
+    2411,
+    44,
+    3,
+    30
+   ],
+   "line": 9
+  },
+  {
+   "text": "[C]",
+   "box": [
+    2424,
+    39,
+    27,
+    30
+   ],
+   "line": 9
+  },
+  {
+   "text": "D.",
+   "box": [
+    2466,
+    44,
+    20,
+    24
+   ],
+   "line": 9
+  },
+  {
+   "text": "CANALES",
+   "box": [
+    2492,
+    44,
+    93,
+    24
+   ],
+   "line": 9
+  },
+  {
+   "text": "VS",
+   "box": [
+    342,
+    254,
+    41,
+    36
+   ],
+   "line": 10
+  },
+  {
+   "text": "BUCCANEERS",
+   "box": [
+    392,
+    254,
+    196,
+    36
+   ],
+   "line": 10
+  },
+  {
+   "text": "(4-2-0)",
+   "box": [
+    599,
+    249,
+    126,
+    45
+   ],
+   "line": 10
+  },
+  {
+   "text": "SELECT",
+   "box": [
+    143,
+    1568,
+    67,
+    24
+   ],
+   "line": 11
+  },
+  {
+   "text": "CREATE",
+   "box": [
+    305,
+    1568,
+    72,
+    24
+   ],
+   "line": 12
+  },
+  {
+   "text": "SAVEPOINT",
+   "box": [
+    383,
+    1568,
+    103,
+    24
+   ],
+   "line": 12
+  },
+  {
+   "text": "BACK",
+   "box": [
+    581,
+    1568,
+    48,
+    24
+   ],
+   "line": 13
+  }
+ ],
+ "hash": "7c0000001400f8fc",
+ "loaded_franchise": "TUNE-P6REH",
+ "t": 1796687577.063,
+ "timing_ms": {
+  "capture": 145.9,
+  "ocr": 143.3,
+  "save": 298.4,
+  "classify": 0.8
+ },
+ "transport": "daemon",
+ "note": "M-4342 N2 fixture: the real frame's header rows (top-left 922x195 of 2882x1623) kept at their measured positions and the rest black, so `_header_words` and the band read as they did on the source frame. Source data/tuning/seasons/P6REH/week_03/steps/0031_HUB_WEEKLY.json"
+}

@@ -817,6 +817,79 @@ def test_sim_stuck_when_week_does_not_advance(tmp_path, notices):
     assert out["status"] == "stopped" and out["kind"] == "Stuck" and "header" in out["reason"]
 
 
+# ------------------------------------- M-4342 N1: a WEEK header with no week is unread, not a crash
+def _weekless_frame():
+    """A hub look OCR read as `2027: WEEK 1]` with no PNG, so the band cannot prove a week.
+
+    This is audit-c1's N1 repro (`repro_weeknone.py`): `2a9f427e` hands back `{WEEK, None}` for
+    it, and the bare `2026: WEEK` N2 shape does not exist on that sha at all."""
+    words = [{"text": "2027:", "box": [225, 140, 44, 29], "line": 0},
+             {"text": "WEEK", "box": [269, 140, 40, 29], "line": 0},
+             {"text": "1]", "box": [309, 140, 26, 29], "line": 0}]
+    return Frame(None, words, ["2027: WEEK 1]"])
+
+
+def _clean_week_frame(week=11):
+    return Frame(None, ["2027:", "WEEK", str(week)], [f"2027: WEEK {week}"])
+
+class _WeekLookPilot:
+    """The two looks `_week_now` needs: a weekless header, then a clean WEEK 11."""
+
+    def __init__(self):
+        self.frames = [_weekless_frame(), _clean_week_frame()]
+        self.screen, self.frame, self.looks, self.stops = "HUB_WEEKLY", None, 0, []
+        self.unknown_limit = 5
+
+    def look(self):
+        self.looks += 1
+        self.frame = self.frames.pop(0) if self.frames else _clean_week_frame()
+        return self.frame, "HUB_WEEKLY"
+
+    def goto(self, target):
+        return self.look()[0]
+
+    def press(self, *a, **k):
+        pass
+
+    def stop(self, msg, *a, **k):
+        self.stops.append(msg)
+        raise RuntimeError("STOP: " + msg)
+
+
+def test_a_week_header_with_no_digit_is_retried_not_believed():
+    """M-4342 N1: `_week_now` retried only `head is None`, so the new `{WEEK, week: None}` read
+    skipped the extra looks and was handed back. It is unread, so the looks still happen."""
+    pilot = _WeekLookPilot()
+    head = jobs._week_now(pilot, allow_unreadable=True)
+    assert head == {"year": 2027, "phase": "WEEK", "week": 11}
+    assert pilot.looks == 2
+
+
+def test_a_weekless_week_header_never_raises_inside_sim_season(tmp_path, notices, monkeypatch):
+    """M-4342 N1: `_done` compared `head["week"] >= n` with None and raised TypeError through
+    `sim_season` (recorded as a crashed job, no stop and no hand-back). A weekless read mid-loop
+    is unread: the run falls back to the save's own week or stops cleanly, never raises."""
+    fake, _ = fake_madden(week=4)
+    p = make_pilot(tmp_path, fake)
+    heads = [{"year": 2027, "phase": "WEEK", "week": 4},
+             jobs.read_header(_weekless_frame()),
+             {"year": 2027, "phase": "WEEK", "week": 6}]
+    monkeypatch.setattr(jobs, "_week_now",
+                        lambda pilot, allow_unreadable=False: heads.pop(0) if heads else None)
+    monkeypatch.setattr(jobs, "_save_header", lambda path: None)
+    out = jobs.sim_season(p, save="CAREER-TUNE-X", to="week 6", watcher=lambda: False,
+                          folder=tmp_path / "none", preflight=False)
+    assert out["status"] == "ok", out
+    assert out["weeks_simmed"] == 2 and out["end_week"] == 6, out
+
+
+def test_done_never_compares_a_week_nobody_read():
+    """M-4342 N1: the TypeError's own line. A WEEK header with no week is not a finished week."""
+    assert jobs._done("week", 6, {"year": 2027, "phase": "WEEK", "week": None}) is False
+    assert jobs._done("week", 6, {"year": 2027, "phase": "WEEK", "week": 7}) is True
+    assert jobs._done("week", 6, None) is False
+
+
 class ByeMadden(ScriptedMadden):
     """A fake whose hub opens on the GAMEDAY tab, and whose week `bye` is a bye week: no
     "2026. WEEK N" header anywhere and BYE WEEK where the matchup line would be (check-d,

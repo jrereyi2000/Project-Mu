@@ -1,0 +1,964 @@
+{
+ "step": 1,
+ "screen": "HUB_WEEKLY",
+ "png": "hub_week_weekless_quit_0001.png",
+ "lines": [
+  "GAMEDAY",
+  "MANAGEROSTER",
+  "COACH CENTRAL",
+  "LEAGUE",
+  "OPTIONS",
+  "2026: WEEK",
+  "VS LIONS (1-2-0)",
+  "NEXT",
+  "IN FOR AN",
+  "EXTENSION?",
+  "Meet with Jackson - CB (80) tcm",
+  "begin negotiations on a new",
+  "contract.",
+  "Delegate",
+  "Cole Harrington I GM",
+  "\"I'll handle it, but getting a deal",
+  "done will likely cost more than",
+  "e",
+  ".4",
+  "you're expecting.\"",
+  "News Center",
+  "SELECT",
+  "PRACTICE",
+  "AVAILABLE",
+  "Training Complete",
+  "Eagles in one sided showcase as S. Barkley rushes for 186 with D. Swift and the Bears' taking the loss",
+  ".....=ya [C] D.CANALES",
+  "SUNDAY",
+  "1:00 PM ET",
+  "CREATESAVEPOINT BACK",
+  "gfu",
+  "ACE OF SPADES",
+  "Motorhead"
+ ],
+ "words": [
+  {
+   "text": "GAMEDAY",
+   "box": [
+    149,
+    89,
+    84,
+    23
+   ],
+   "line": 0
+  },
+  {
+   "text": "MANAGEROSTER",
+   "box": [
+    425,
+    89,
+    146,
+    23
+   ],
+   "line": 1
+  },
+  {
+   "text": "COACH",
+   "box": [
+    620,
+    89,
+    57,
+    23
+   ],
+   "line": 2
+  },
+  {
+   "text": "CENTRAL",
+   "box": [
+    683,
+    89,
+    78,
+    23
+   ],
+   "line": 2
+  },
+  {
+   "text": "LEAGUE",
+   "box": [
+    805,
+    89,
+    64,
+    23
+   ],
+   "line": 3
+  },
+  {
+   "text": "OPTIONS",
+   "box": [
+    912,
+    89,
+    75,
+    23
+   ],
+   "line": 4
+  },
+  {
+   "text": "2026:",
+   "box": [
+    254,
+    224,
+    42,
+    18
+   ],
+   "line": 5
+  },
+  {
+   "text": "WEEK",
+   "box": [
+    301,
+    224,
+    40,
+    18
+   ],
+   "line": 5
+  },
+  {
+   "text": "VS",
+   "box": [
+    253,
+    248,
+    30,
+    26
+   ],
+   "line": 6
+  },
+  {
+   "text": "LIONS",
+   "box": [
+    290,
+    248,
+    65,
+    26
+   ],
+   "line": 6
+  },
+  {
+   "text": "(1-2-0)",
+   "box": [
+    363,
+    244,
+    88,
+    34
+   ],
+   "line": 6
+  },
+  {
+   "text": "NEXT",
+   "box": [
+    344,
+    570,
+    95,
+    44
+   ],
+   "line": 7
+  },
+  {
+   "text": "IN",
+   "box": [
+    121,
+    624,
+    37,
+    45
+   ],
+   "line": 8
+  },
+  {
+   "text": "FOR",
+   "box": [
+    258,
+    624,
+    71,
+    46
+   ],
+   "line": 8
+  },
+  {
+   "text": "AN",
+   "box": [
+    337,
+    624,
+    53,
+    45
+   ],
+   "line": 8
+  },
+  {
+   "text": "EXTENSION?",
+   "box": [
+    121,
+    679,
+    232,
+    46
+   ],
+   "line": 9
+  },
+  {
+   "text": "Meet",
+   "box": [
+    120,
+    757,
+    50,
+    17
+   ],
+   "line": 10
+  },
+  {
+   "text": "with",
+   "box": [
+    177,
+    757,
+    44,
+    17
+   ],
+   "line": 10
+  },
+  {
+   "text": "Jackson",
+   "box": [
+    229,
+    757,
+    85,
+    17
+   ],
+   "line": 10
+  },
+  {
+   "text": "-",
+   "box": [
+    322,
+    766,
+    6,
+    4
+   ],
+   "line": 10
+  },
+  {
+   "text": "CB",
+   "box": [
+    336,
+    757,
+    29,
+    17
+   ],
+   "line": 10
+  },
+  {
+   "text": "(80)",
+   "box": [
+    373,
+    757,
+    42,
+    22
+   ],
+   "line": 10
+  },
+  {
+   "text": "tcm",
+   "box": [
+    423,
+    758,
+    37,
+    21
+   ],
+   "line": 10
+  },
+  {
+   "text": "begin",
+   "box": [
+    120,
+    781,
+    55,
+    22
+   ],
+   "line": 11
+  },
+  {
+   "text": "negotiations",
+   "box": [
+    183,
+    781,
+    129,
+    22
+   ],
+   "line": 11
+  },
+  {
+   "text": "on",
+   "box": [
+    319,
+    786,
+    24,
+    12
+   ],
+   "line": 11
+  },
+  {
+   "text": "a",
+   "box": [
+    351,
+    786,
+    11,
+    12
+   ],
+   "line": 11
+  },
+  {
+   "text": "new",
+   "box": [
+    369,
+    786,
+    43,
+    12
+   ],
+   "line": 11
+  },
+  {
+   "text": "contract.",
+   "box": [
+    120,
+    806,
+    94,
+    16
+   ],
+   "line": 12
+  },
+  {
+   "text": "Delegate",
+   "box": [
+    204,
+    887,
+    98,
+    24
+   ],
+   "line": 13
+  },
+  {
+   "text": "Cole",
+   "box": [
+    204,
+    916,
+    36,
+    14
+   ],
+   "line": 14
+  },
+  {
+   "text": "Harrington",
+   "box": [
+    250,
+    916,
+    90,
+    17
+   ],
+   "line": 14
+  },
+  {
+   "text": "I",
+   "box": [
+    345,
+    915,
+    3,
+    19
+   ],
+   "line": 14
+  },
+  {
+   "text": "GM",
+   "box": [
+    353,
+    916,
+    28,
+    14
+   ],
+   "line": 14
+  },
+  {
+   "text": "\"I'll",
+   "box": [
+    120,
+    959,
+    25,
+    17
+   ],
+   "line": 15
+  },
+  {
+   "text": "handle",
+   "box": [
+    153,
+    959,
+    68,
+    17
+   ],
+   "line": 15
+  },
+  {
+   "text": "it,",
+   "box": [
+    227,
+    959,
+    16,
+    21
+   ],
+   "line": 15
+  },
+  {
+   "text": "but",
+   "box": [
+    251,
+    959,
+    34,
+    17
+   ],
+   "line": 15
+  },
+  {
+   "text": "getting",
+   "box": [
+    293,
+    959,
+    73,
+    22
+   ],
+   "line": 15
+  },
+  {
+   "text": "a",
+   "box": [
+    374,
+    964,
+    10,
+    12
+   ],
+   "line": 15
+  },
+  {
+   "text": "deal",
+   "box": [
+    392,
+    959,
+    41,
+    17
+   ],
+   "line": 15
+  },
+  {
+   "text": "done",
+   "box": [
+    120,
+    983,
+    51,
+    17
+   ],
+   "line": 16
+  },
+  {
+   "text": "will",
+   "box": [
+    177,
+    983,
+    31,
+    17
+   ],
+   "line": 16
+  },
+  {
+   "text": "likely",
+   "box": [
+    216,
+    983,
+    48,
+    22
+   ],
+   "line": 16
+  },
+  {
+   "text": "cost",
+   "box": [
+    271,
+    984,
+    45,
+    16
+   ],
+   "line": 16
+  },
+  {
+   "text": "more",
+   "box": [
+    324,
+    988,
+    53,
+    12
+   ],
+   "line": 16
+  },
+  {
+   "text": "than",
+   "box": [
+    384,
+    983,
+    45,
+    17
+   ],
+   "line": 16
+  },
+  {
+   "text": "e",
+   "box": [
+    480,
+    336,
+    19,
+    20
+   ],
+   "line": 17
+  },
+  {
+   "text": ".4",
+   "box": [
+    879,
+    512,
+    12,
+    16
+   ],
+   "line": 18
+  },
+  {
+   "text": "you're",
+   "box": [
+    119,
+    1007,
+    64,
+    22
+   ],
+   "line": 19
+  },
+  {
+   "text": "expecting.\"",
+   "box": [
+    190,
+    1007,
+    113,
+    22
+   ],
+   "line": 19
+  },
+  {
+   "text": "News",
+   "box": [
+    89,
+    1196,
+    105,
+    28
+   ],
+   "line": 20
+  },
+  {
+   "text": "Center",
+   "box": [
+    209,
+    1196,
+    119,
+    29
+   ],
+   "line": 20
+  },
+  {
+   "text": "SELECT",
+   "box": [
+    105,
+    1280,
+    50,
+    18
+   ],
+   "line": 21
+  },
+  {
+   "text": "PRACTICE",
+   "box": [
+    569,
+    887,
+    177,
+    45
+   ],
+   "line": 22
+  },
+  {
+   "text": "AVAILABLE",
+   "box": [
+    566,
+    942,
+    196,
+    43
+   ],
+   "line": 23
+  },
+  {
+   "text": "Training",
+   "box": [
+    567,
+    1008,
+    80,
+    21
+   ],
+   "line": 24
+  },
+  {
+   "text": "Complete",
+   "box": [
+    655,
+    1008,
+    98,
+    21
+   ],
+   "line": 24
+  },
+  {
+   "text": "Eagles",
+   "box": [
+    494,
+    1205,
+    66,
+    21
+   ],
+   "line": 25
+  },
+  {
+   "text": "in",
+   "box": [
+    566,
+    1205,
+    15,
+    16
+   ],
+   "line": 25
+  },
+  {
+   "text": "one",
+   "box": [
+    589,
+    1209,
+    36,
+    12
+   ],
+   "line": 25
+  },
+  {
+   "text": "sided",
+   "box": [
+    632,
+    1205,
+    52,
+    16
+   ],
+   "line": 25
+  },
+  {
+   "text": "showcase",
+   "box": [
+    692,
+    1205,
+    101,
+    16
+   ],
+   "line": 25
+  },
+  {
+   "text": "as",
+   "box": [
+    799,
+    1209,
+    23,
+    12
+   ],
+   "line": 25
+  },
+  {
+   "text": "S.",
+   "box": [
+    828,
+    1205,
+    17,
+    16
+   ],
+   "line": 25
+  },
+  {
+   "text": "Barkley",
+   "box": [
+    853,
+    1205,
+    73,
+    21
+   ],
+   "line": 25
+  },
+  {
+   "text": "rushes",
+   "box": [
+    933,
+    1205,
+    66,
+    16
+   ],
+   "line": 25
+  },
+  {
+   "text": "for",
+   "box": [
+    1006,
+    1205,
+    29,
+    16
+   ],
+   "line": 25
+  },
+  {
+   "text": "186",
+   "box": [
+    1042,
+    1205,
+    33,
+    16
+   ],
+   "line": 25
+  },
+  {
+   "text": "with",
+   "box": [
+    1082,
+    1205,
+    42,
+    16
+   ],
+   "line": 25
+  },
+  {
+   "text": "D.",
+   "box": [
+    1132,
+    1205,
+    17,
+    16
+   ],
+   "line": 25
+  },
+  {
+   "text": "Swift",
+   "box": [
+    1157,
+    1205,
+    52,
+    16
+   ],
+   "line": 25
+  },
+  {
+   "text": "and",
+   "box": [
+    1217,
+    1205,
+    36,
+    16
+   ],
+   "line": 25
+  },
+  {
+   "text": "the",
+   "box": [
+    1260,
+    1205,
+    33,
+    16
+   ],
+   "line": 25
+  },
+  {
+   "text": "Bears'",
+   "box": [
+    1299,
+    1205,
+    61,
+    16
+   ],
+   "line": 25
+  },
+  {
+   "text": "taking",
+   "box": [
+    1368,
+    1205,
+    60,
+    21
+   ],
+   "line": 25
+  },
+  {
+   "text": "the",
+   "box": [
+    1436,
+    1205,
+    32,
+    16
+   ],
+   "line": 25
+  },
+  {
+   "text": "loss",
+   "box": [
+    1475,
+    1205,
+    38,
+    16
+   ],
+   "line": 25
+  },
+  {
+   "text": ".....=ya",
+   "box": [
+    1680,
+    92,
+    93,
+    18
+   ],
+   "line": 26
+  },
+  {
+   "text": "[C]",
+   "box": [
+    1793,
+    89,
+    20,
+    22
+   ],
+   "line": 26
+  },
+  {
+   "text": "D.CANALES",
+   "box": [
+    1824,
+    92,
+    88,
+    18
+   ],
+   "line": 26
+  },
+  {
+   "text": "SUNDAY",
+   "box": [
+    1882,
+    1188,
+    45,
+    13
+   ],
+   "line": 27
+  },
+  {
+   "text": "1:00",
+   "box": [
+    1844,
+    1207,
+    46,
+    27
+   ],
+   "line": 28
+  },
+  {
+   "text": "PM",
+   "box": [
+    1897,
+    1207,
+    34,
+    27
+   ],
+   "line": 28
+  },
+  {
+   "text": "ET",
+   "box": [
+    1938,
+    1207,
+    24,
+    27
+   ],
+   "line": 28
+  },
+  {
+   "text": "CREATESAVEPOINT",
+   "box": [
+    430,
+    1280,
+    134,
+    18
+   ],
+   "line": 29
+  },
+  {
+   "text": "BACK",
+   "box": [
+    634,
+    1280,
+    36,
+    18
+   ],
+   "line": 29
+  },
+  {
+   "text": "gfu",
+   "box": [
+    1487,
+    1259,
+    115,
+    60
+   ],
+   "line": 30
+  },
+  {
+   "text": "ACE",
+   "box": [
+    1619,
+    1272,
+    47,
+    11
+   ],
+   "line": 31
+  },
+  {
+   "text": "OF",
+   "box": [
+    1670,
+    1272,
+    30,
+    11
+   ],
+   "line": 31
+  },
+  {
+   "text": "SPADES",
+   "box": [
+    1704,
+    1272,
+    92,
+    11
+   ],
+   "line": 31
+  },
+  {
+   "text": "Motorhead",
+   "box": [
+    1620,
+    1287,
+    110,
+    13
+   ],
+   "line": 32
+  }
+ ],
+ "loaded_franchise": "TUNE-P2G",
+ "note": "M-4342 N2 fixture: the real frame's header rows (top-left 682x158 of 2132x1321) kept at their measured positions and the rest black, so `_header_words` and the band read as they did on the source frame. Source data/pilot_runs/2026-11-10_165906_quit/steps/0001_HUB_WEEKLY.json"
+}
