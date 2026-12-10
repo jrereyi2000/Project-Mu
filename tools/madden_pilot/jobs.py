@@ -707,6 +707,13 @@ def read_header(frame):
         return None
     if header_band.overlay(frame):
         return None               # the sim overlay's sentence is not this hub's header (LV1)
+    glued = header_band.read_glued_header(frame)
+    if glued is not None:
+        # The whole header arrived as one word (`2027:WEEK6` for a drawn `2027: WEEK 5`, four looks
+        # on both backends, 2026-12-10). `_WEEK_RE` below matches it and would take OCR's glued
+        # digit, which is the one measured wrong (5 read as 6), so the glued read comes first and
+        # answers from the token's own cells: proved, or an unproven WEEK header. (M-4427)
+        return glued
     truncated_year = None
     for line in frame.lines:
         up = str(line).upper()

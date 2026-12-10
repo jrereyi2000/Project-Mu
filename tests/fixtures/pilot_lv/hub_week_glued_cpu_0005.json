@@ -1,0 +1,660 @@
+{
+ "step": 17,
+ "screen": "HUB_WEEKLY",
+ "png": "hub_week_glued_cpu_0005.png",
+ "lines": [
+  "Z",
+  "GAMEDAY",
+  "WEEKLY HUB",
+  "MANAGE ROSTER",
+  "COACH CENTRAL",
+  "LEAGUE",
+  "OPTIONS",
+  "C",
+  "225",
+  "63/65",
+  "_LVL 11 |[C] D.CANALES",
+  "2027:WEEK6",
+  "VS BEARS (4-0-0)",
+  "PRACTICE",
+  "PRACTICE",
+  "AVAILABLE",
+  "AVAILABLE",
+  "Training Complete",
+  "Training Complete",
+  "R",
+  "News Center",
+  "Week 4 AFC Defensive Player of the Week CB Denzel Ward (3 Tackles, 0 Deflections, 2 Interceptions)",
+  "1:00 PM ET",
+  "SUNDAY",
+  "SELECT",
+  "TAB CREATE SAVEPOINT",
+  "BACK",
+  "T",
+  "PROFILE UNAVAILABLE"
+ ],
+ "words": [
+  {
+   "text": "Z",
+   "box": [
+    69,
+    17,
+    32,
+    36
+   ],
+   "line": 0
+  },
+  {
+   "text": "GAMEDAY",
+   "box": [
+    129,
+    19,
+    84,
+    33
+   ],
+   "line": 1
+  },
+  {
+   "text": "WEEKLY",
+   "box": [
+    241,
+    19,
+    69,
+    32
+   ],
+   "line": 2
+  },
+  {
+   "text": "HUB",
+   "box": [
+    311,
+    19,
+    39,
+    32
+   ],
+   "line": 2
+  },
+  {
+   "text": "MANAGE",
+   "box": [
+    383,
+    17,
+    69,
+    32
+   ],
+   "line": 3
+  },
+  {
+   "text": "ROSTER",
+   "box": [
+    452,
+    17,
+    65,
+    32
+   ],
+   "line": 3
+  },
+  {
+   "text": "COACH",
+   "box": [
+    556,
+    19,
+    53,
+    32
+   ],
+   "line": 4
+  },
+  {
+   "text": "CENTRAL",
+   "box": [
+    615,
+    19,
+    75,
+    32
+   ],
+   "line": 4
+  },
+  {
+   "text": "LEAGUE",
+   "box": [
+    724,
+    17,
+    60,
+    33
+   ],
+   "line": 5
+  },
+  {
+   "text": "OPTIONS",
+   "box": [
+    820,
+    19,
+    68,
+    32
+   ],
+   "line": 6
+  },
+  {
+   "text": "C",
+   "box": [
+    919,
+    15,
+    39,
+    41
+   ],
+   "line": 7
+  },
+  {
+   "text": "225",
+   "box": [
+    1324,
+    19,
+    32,
+    32
+   ],
+   "line": 8
+  },
+  {
+   "text": "63/65",
+   "box": [
+    1420,
+    19,
+    60,
+    32
+   ],
+   "line": 9
+  },
+  {
+   "text": "_LVL",
+   "box": [
+    1516,
+    19,
+    52,
+    31
+   ],
+   "line": 10
+  },
+  {
+   "text": "11",
+   "box": [
+    1572,
+    19,
+    27,
+    31
+   ],
+   "line": 10
+  },
+  {
+   "text": "|[C]",
+   "box": [
+    1603,
+    19,
+    37,
+    31
+   ],
+   "line": 10
+  },
+  {
+   "text": "D.CANALES",
+   "box": [
+    1643,
+    19,
+    84,
+    31
+   ],
+   "line": 10
+  },
+  {
+   "text": "2027:WEEK6",
+   "box": [
+    224,
+    137,
+    93,
+    31
+   ],
+   "line": 11
+  },
+  {
+   "text": "VS",
+   "box": [
+    233,
+    156,
+    17,
+    43
+   ],
+   "line": 12
+  },
+  {
+   "text": "BEARS",
+   "box": [
+    261,
+    156,
+    63,
+    44
+   ],
+   "line": 12
+  },
+  {
+   "text": "(4-0-0)",
+   "box": [
+    333,
+    157,
+    88,
+    43
+   ],
+   "line": 12
+  },
+  {
+   "text": "PRACTICE",
+   "box": [
+    507,
+    736,
+    171,
+    56
+   ],
+   "line": 13
+  },
+  {
+   "text": "PRACTICE",
+   "box": [
+    119,
+    751,
+    167,
+    55
+   ],
+   "line": 14
+  },
+  {
+   "text": "AVAILABLE",
+   "box": [
+    507,
+    784,
+    185,
+    56
+   ],
+   "line": 15
+  },
+  {
+   "text": "AVAILABLE",
+   "box": [
+    120,
+    800,
+    177,
+    56
+   ],
+   "line": 16
+  },
+  {
+   "text": "Training",
+   "box": [
+    512,
+    847,
+    69,
+    28
+   ],
+   "line": 17
+  },
+  {
+   "text": "Complete",
+   "box": [
+    591,
+    847,
+    84,
+    29
+   ],
+   "line": 17
+  },
+  {
+   "text": "Training",
+   "box": [
+    113,
+    864,
+    76,
+    28
+   ],
+   "line": 18
+  },
+  {
+   "text": "Complete",
+   "box": [
+    197,
+    864,
+    85,
+    29
+   ],
+   "line": 18
+  },
+  {
+   "text": "R",
+   "box": [
+    35,
+    961,
+    35,
+    35
+   ],
+   "line": 19
+  },
+  {
+   "text": "News",
+   "box": [
+    83,
+    957,
+    95,
+    40
+   ],
+   "line": 20
+  },
+  {
+   "text": "Center",
+   "box": [
+    189,
+    959,
+    108,
+    40
+   ],
+   "line": 20
+  },
+  {
+   "text": "Week",
+   "box": [
+    449,
+    967,
+    47,
+    31
+   ],
+   "line": 21
+  },
+  {
+   "text": "4",
+   "box": [
+    500,
+    967,
+    11,
+    31
+   ],
+   "line": 21
+  },
+  {
+   "text": "AFC",
+   "box": [
+    516,
+    967,
+    36,
+    31
+   ],
+   "line": 21
+  },
+  {
+   "text": "Defensive",
+   "box": [
+    561,
+    967,
+    88,
+    31
+   ],
+   "line": 21
+  },
+  {
+   "text": "Player",
+   "box": [
+    653,
+    967,
+    57,
+    31
+   ],
+   "line": 21
+  },
+  {
+   "text": "of",
+   "box": [
+    715,
+    967,
+    21,
+    31
+   ],
+   "line": 21
+  },
+  {
+   "text": "the",
+   "box": [
+    740,
+    967,
+    31,
+    31
+   ],
+   "line": 21
+  },
+  {
+   "text": "Week",
+   "box": [
+    776,
+    967,
+    52,
+    31
+   ],
+   "line": 21
+  },
+  {
+   "text": "CB",
+   "box": [
+    832,
+    967,
+    21,
+    31
+   ],
+   "line": 21
+  },
+  {
+   "text": "Denzel",
+   "box": [
+    863,
+    967,
+    61,
+    31
+   ],
+   "line": 21
+  },
+  {
+   "text": "Ward",
+   "box": [
+    929,
+    967,
+    47,
+    31
+   ],
+   "line": 21
+  },
+  {
+   "text": "(3",
+   "box": [
+    980,
+    967,
+    21,
+    31
+   ],
+   "line": 21
+  },
+  {
+   "text": "Tackles,",
+   "box": [
+    1005,
+    967,
+    77,
+    31
+   ],
+   "line": 21
+  },
+  {
+   "text": "0",
+   "box": [
+    1088,
+    967,
+    11,
+    31
+   ],
+   "line": 21
+  },
+  {
+   "text": "Deflections,",
+   "box": [
+    1103,
+    967,
+    112,
+    31
+   ],
+   "line": 21
+  },
+  {
+   "text": "2",
+   "box": [
+    1215,
+    967,
+    11,
+    31
+   ],
+   "line": 21
+  },
+  {
+   "text": "Interceptions)",
+   "box": [
+    1231,
+    967,
+    133,
+    31
+   ],
+   "line": 21
+  },
+  {
+   "text": "1:00",
+   "box": [
+    1657,
+    971,
+    44,
+    36
+   ],
+   "line": 22
+  },
+  {
+   "text": "PM",
+   "box": [
+    1705,
+    971,
+    32,
+    36
+   ],
+   "line": 22
+  },
+  {
+   "text": "ET",
+   "box": [
+    1741,
+    971,
+    25,
+    36
+   ],
+   "line": 22
+  },
+  {
+   "text": "SUNDAY",
+   "box": [
+    1696,
+    956,
+    41,
+    19
+   ],
+   "line": 23
+  },
+  {
+   "text": "SELECT",
+   "box": [
+    92,
+    1032,
+    48,
+    36
+   ],
+   "line": 24
+  },
+  {
+   "text": "TAB",
+   "box": [
+    165,
+    1039,
+    21,
+    27
+   ],
+   "line": 25
+  },
+  {
+   "text": "CREATE",
+   "box": [
+    201,
+    1039,
+    47,
+    27
+   ],
+   "line": 25
+  },
+  {
+   "text": "SAVEPOINT",
+   "box": [
+    255,
+    1039,
+    69,
+    27
+   ],
+   "line": 25
+  },
+  {
+   "text": "BACK",
+   "box": [
+    385,
+    1035,
+    33,
+    32
+   ],
+   "line": 26
+  },
+  {
+   "text": "T",
+   "box": [
+    1345,
+    1033,
+    35,
+    37
+   ],
+   "line": 27
+  },
+  {
+   "text": "PROFILE",
+   "box": [
+    1544,
+    1041,
+    55,
+    23
+   ],
+   "line": 28
+  },
+  {
+   "text": "UNAVAILABLE",
+   "box": [
+    1601,
+    1041,
+    99,
+    23
+   ],
+   "line": 28
+  }
+ ],
+ "hash": "7c0000f0f0f0f8c0",
+ "loaded_franchise": "TUNE-RPLY",
+ "t": 1796934608.101,
+ "timing_ms": {
+  "capture": 57.2,
+  "ocr": 1345.1,
+  "save": 140.8,
+  "classify": 1.6
+ },
+ "transport": "daemon",
+ "ocr_backend": "cpu",
+ "source": "data/tuning/seasons/RPLY/week_01-3/steps/0017_HUB_WEEKLY.png"
+}

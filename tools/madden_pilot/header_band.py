@@ -48,12 +48,19 @@ import re
 AMBIGUOUS = 0.85          # best / second-best template distance above this: not sure, no read
 INK = 150                 # grey level of the header's white numerals on the hub's dark band
 REGULAR_WEEKS = 18        # a regular-season week is 1-18; anything else is not a week
+GLUED_YEAR_SPAN = 2.2     # a glued token's year cell, in token heights (4 numerals + their colon)
+GLUED_WEEK_TRIM = 0.5     # ... and its trailing week digit's left edge, in token heights
 
 _YEAR = re.compile(r"20\d\d[.:,]?")
 _WEEK = re.compile(r"WEEK")
 # A year and the WEEK token OCR glued into one word (`2028:WEEKU`, `2027:WEEK`), a real hub
 # header whose digit cell W1 measures inside the token (M-4373/JR, 2026-12-10).
 _GLUED_YEAR_WEEK = re.compile(r"20\d\d[.:,]?WEEK\S*")
+# ... and the same token that still carries a trailing glyph in its digit cell (`2027:WEEK6`).
+# Only that shape is read from the token's own cells: a glued `2027:WEEK` whose digit OCR dropped
+# is the documented no-read (`_anchor_words`), and the shape `2027:` + `WEEK` as two words is the
+# ordinary band path, never this one.
+_GLUED_WITH_DIGIT = re.compile(r"20\d\d[.:,]?WEEK\S+")
 # The sim overlay's own sentence, never the header (M-1395 LV1).
 OVERLAY_WORDS = ("SIMULATING", "ADVANCING")
 
@@ -287,12 +294,107 @@ def _frame_dimensions(frame):
     return None, None
 
 
+def glued_cells(token):
+    """(year cell, week cell) for a header OCR glued into one `YYYY:WEEK<glyph>` token.
+
+    The token's own box holds both cells the ordinary path anchors separately: the four-digit year
+    starts at its left edge, and the week's digit cell ends at its right edge. Both are measured in
+    token heights: the year span is about 2.2 h (four condensed numerals and their colon), and the
+    week cell is the last single digit, so the week crop starts `GLUED_WEEK_TRIM` h left of the
+    token's right edge. The week word keeps the token's x/y/height so `_crop_and_match`'s "right of
+    the week word" rule still lands on that trailing cell, and carries `glued_from` so the readers
+    that must not treat it as a drawn `WEEK` word can tell it apart."""
+    box = [float(v) for v in token["box"][:4]]
+    x, y, width, height = box
+    year = {"text": str(token.get("text") or ""), "line": token.get("line"),
+            "box": [x, y, max(8.0, height * GLUED_YEAR_SPAN), height]}
+    week = {"text": "WEEK", "line": token.get("line"), "glued_from": list(token["box"]),
+            "box": [x, y, max(8.0, width - max(4.0, height * GLUED_WEEK_TRIM)), height]}
+    return year, week
+
+
+def glued_token(frame):
+    """The frame's header line when OCR glued it into one `YYYY:WEEK<glyph>` token, else None.
+
+    The measured shape (2026-12-10, the RPLY replay's 2027 WEEK 5 loads, four looks on two OCR
+    backends): the whole header `2027: WEEK 5` arrives as ONE word `2027:WEEK6` - glued, and with
+    its digit misread - so `_anchor_words` finds no separate `WEEK` word and every read that needs
+    the digit cell returns nothing. The token is the header only when it is the band's own line:
+    inside the measured band box (the same 0.10-0.23 height, 0.18 width gate as `_header_words`),
+    nothing after it on its line, and no overlay."""
+    if frame is None or overlay(frame):
+        return None
+    width, height = _frame_dimensions(frame)
+    if not width or not height:
+        return None
+    groups = {}
+    for word in getattr(frame, "words", []) or []:
+        if word.get("box"):
+            groups.setdefault(word.get("line"), []).append(word)
+    found = []
+    for line in groups.values():
+        words = sorted(line, key=lambda w: (float(w["box"][0]), float(w["box"][1])))
+        for index, word in enumerate(words):
+            if not _GLUED_WITH_DIGIT.fullmatch(str(word.get("text") or "").strip().upper()):
+                continue
+            if words[index + 1:]:
+                continue              # a sentence after the token is not the header
+            bx, by = float(word["box"][0]), float(word["box"][1])
+            if not (0.10 <= by / height <= 0.23 and bx / width <= 0.18):
+                continue
+            found.append(word)
+    return found[0] if len(found) == 1 else None
+
+
+def read_glued_header(frame):
+    """{"year", "phase": "WEEK", "week"} for a glued `YYYY:WEEK<glyph>` header, or None.
+
+    None means the frame has no glued header token, so every other read path applies. A glued
+    token whose cells do not prove is handed back as an **unproven** WEEK header (`week: None`,
+    the OCR year where it has one), which is what `_verify_loaded` stops on - the same contract as
+    the colon and weekless band reads.
+
+    **One digit or no read.** The week is read from the token's trailing cell at two upscales that
+    must agree, and only a value 1-9 is accepted: a glued two-digit week (`2027:WEEK12`) is the
+    class `_week_digits`' own corpus measured wrong (M-4299: 16 -> 15), and no glued two-digit
+    frame has been measured, so it stays unproven instead of being guessed. The year is the
+    token's left cell, and a year the pixels cannot prove leaves the header unproven too (JR's
+    R1-b ruling: a real frame's year is proved from its own pixels or the read is a stop).
+
+    Measured on the RPLY frames (2027 WEEK 5, 1920x1080): week 5 and year 2027 read at both
+    upscales; the CPU backend's token box on the same screen is 31 px tall and reads neither, so
+    that look stays a stop - the conservative direction."""
+    token = glued_token(frame)
+    if token is None:
+        return None
+    year_cell, week_cell = glued_cells(token)
+    png = getattr(frame, "png", None)
+    week = _glued_week(png, week_cell)
+    drawn = _crop_and_match_year(png, year_cell, scale=3)
+    if week is None or drawn is None:
+        match = re.match(r"(20\d\d)", str(token.get("text") or "").strip())
+        return {"year": drawn if drawn is not None else (int(match.group(1)) if match else None),
+                "phase": "WEEK", "week": None}
+    return {"year": drawn, "phase": "WEEK", "week": week}
+
+
+def _glued_week(png, week_cell):
+    """The glued token's trailing week digit, at two upscales that agree; 1-9 only."""
+    reads = [_crop_and_match(png, week_cell["box"], scale=scale) for scale in (3, 4)]
+    if reads[0] is None or reads[0] != reads[1]:
+        return None
+    return reads[0] if 1 <= reads[0] <= 9 else None
+
+
 def _header_words(frame):
     """(year_word, week_word, digit_word) for the frame's one header-band `<year> WEEK [n]` line.
 
     `digit_word` is the OCR word in the digit cell, or None when OCR dropped the digit. Only the
     header line qualifies: the year word, then `WEEK`, both inside the band's own measured box,
-    with at most one short word after them (M-1395 LV1's overlay is refused by `overlay`)."""
+    with at most one short word after them (M-1395 LV1's overlay is refused by `overlay`).
+    A header OCR glued into one `YYYY:WEEK<glyph>` token qualifies too, and is handed back as its
+    two measured cells (`glued_cells`): the year cell from the token's left edge, the week cell
+    from its right edge (the week word carries `glued_from`, the token's own box)."""
     if frame is None or overlay(frame):
         return None, None, None
     width, height = _frame_dimensions(frame)
@@ -302,6 +404,10 @@ def _header_words(frame):
     for word in getattr(frame, "words", []) or []:
         if word.get("box"):
             groups.setdefault(word.get("line"), []).append(word)
+    glued = glued_token(frame)
+    if glued is not None:
+        year_cell, week_cell = glued_cells(glued)
+        return year_cell, week_cell, None
     qualifying = []
     for line in groups.values():
         words = sorted(line, key=lambda w: (float(w["box"][0]), float(w["box"][1])))
@@ -502,6 +608,11 @@ def drawn_year(frame):
     _, week = _find_header_words(frame)
     if week is None:
         return None
+    if week.get("glued_from"):
+        # A glued token's week cell is a measured slice of the token, not a drawn `WEEK` word, so
+        # its year is the token's own left cell rather than the pixels left of that slice.
+        year, _week = _find_header_words(frame)
+        return _crop_and_match_year(getattr(frame, "png", None), year, scale=3)
     return year_from_band(getattr(frame, "png", None), week["box"])
 
 
@@ -617,10 +728,11 @@ def read_band_header(frame):
     if year is None:
         return None
     if year is week:
-        # A glued `2028:WEEKU` / `2027:WEEK` token: the digit cell is inside the token, so a crop
-        # right of it reads nothing. The caller keeps the header unproven (week None) rather than
-        # taking a glyph of the token for a week.
-        return None
+        # A glued `2028:WEEKU` / `2027:WEEK` / `2027:WEEK6` token: the digit cell is inside the
+        # token, so the crop right of it reads nothing. Measured cells (`glued_cells`) are read
+        # instead — the year at the token's left, the week at its right - and anything unproved
+        # stays no read (2026-12-10, the RPLY replay's WEEK 5 loads).
+        return read_glued_header(frame)
     week_number = digits_from_band(getattr(frame, "png", None), year["box"], week["box"],
                                    digit_box=digit["box"] if digit is not None else None)
     if week_number is None:

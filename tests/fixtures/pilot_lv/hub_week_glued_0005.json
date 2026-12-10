@@ -1,0 +1,522 @@
+{
+ "step": 22,
+ "screen": "HUB_WEEKLY",
+ "png": "hub_week_glued_0005.png",
+ "lines": [
+  "GAMEDAY",
+  "2027:WEEK6",
+  "VS BEARS (4-0-0)",
+  "ROSTER",
+  "COACH CENTRAL",
+  "LEAGUE",
+  "OPTIONS",
+  "226",
+  "PRACTICE",
+  "AVAILABLE",
+  "Training Complete",
+  "News Center",
+  "SELECT CREATESAVEPOINT",
+  "PRACTICE",
+  "AVAILABLE",
+  "Training Complete",
+  "Week 4 AFC Defensive Player of the Week CB Denzel Ward (3 Tackles, O Deflections, 2 Interceptions)",
+  "LVI- [C] D. CAULES",
+  "SUNDAY",
+  "1:00 ET",
+  "BACK"
+ ],
+ "words": [
+  {
+   "text": "GAMEDAY",
+   "box": [
+    134,
+    25,
+    76,
+    21
+   ],
+   "line": 0
+  },
+  {
+   "text": "2027:WEEK6",
+   "box": [
+    229,
+    147,
+    87,
+    16
+   ],
+   "line": 1
+  },
+  {
+   "text": "VS",
+   "box": [
+    228,
+    168,
+    27,
+    24
+   ],
+   "line": 2
+  },
+  {
+   "text": "BEARS",
+   "box": [
+    261,
+    168,
+    64,
+    24
+   ],
+   "line": 2
+  },
+  {
+   "text": "(4-0-0)",
+   "box": [
+    332,
+    165,
+    84,
+    30
+   ],
+   "line": 2
+  },
+  {
+   "text": "ROSTER",
+   "box": [
+    454,
+    25,
+    60,
+    21
+   ],
+   "line": 3
+  },
+  {
+   "text": "COACH",
+   "box": [
+    558,
+    25,
+    52,
+    21
+   ],
+   "line": 4
+  },
+  {
+   "text": "CENTRAL",
+   "box": [
+    615,
+    25,
+    70,
+    21
+   ],
+   "line": 4
+  },
+  {
+   "text": "LEAGUE",
+   "box": [
+    725,
+    25,
+    58,
+    21
+   ],
+   "line": 5
+  },
+  {
+   "text": "OPTIONS",
+   "box": [
+    821,
+    25,
+    68,
+    21
+   ],
+   "line": 6
+  },
+  {
+   "text": "226",
+   "box": [
+    1324,
+    25,
+    30,
+    21
+   ],
+   "line": 7
+  },
+  {
+   "text": "PRACTICE",
+   "box": [
+    115,
+    759,
+    165,
+    42
+   ],
+   "line": 8
+  },
+  {
+   "text": "AVAILABLE",
+   "box": [
+    113,
+    809,
+    181,
+    41
+   ],
+   "line": 9
+  },
+  {
+   "text": "Training",
+   "box": [
+    114,
+    871,
+    74,
+    20
+   ],
+   "line": 10
+  },
+  {
+   "text": "Complete",
+   "box": [
+    195,
+    871,
+    91,
+    20
+   ],
+   "line": 10
+  },
+  {
+   "text": "News",
+   "box": [
+    80,
+    967,
+    95,
+    25
+   ],
+   "line": 11
+  },
+  {
+   "text": "Center",
+   "box": [
+    188,
+    967,
+    107,
+    26
+   ],
+   "line": 11
+  },
+  {
+   "text": "SELECT",
+   "box": [
+    95,
+    1043,
+    45,
+    16
+   ],
+   "line": 12
+  },
+  {
+   "text": "CREATESAVEPOINT",
+   "box": [
+    203,
+    1043,
+    121,
+    16
+   ],
+   "line": 12
+  },
+  {
+   "text": "PRACTICE",
+   "box": [
+    512,
+    744,
+    160,
+    41
+   ],
+   "line": 13
+  },
+  {
+   "text": "AVAILABLE",
+   "box": [
+    510,
+    793,
+    176,
+    39
+   ],
+   "line": 14
+  },
+  {
+   "text": "Training",
+   "box": [
+    511,
+    853,
+    72,
+    19
+   ],
+   "line": 15
+  },
+  {
+   "text": "Complete",
+   "box": [
+    590,
+    853,
+    88,
+    19
+   ],
+   "line": 15
+  },
+  {
+   "text": "Week",
+   "box": [
+    444,
+    976,
+    50,
+    15
+   ],
+   "line": 16
+  },
+  {
+   "text": "4",
+   "box": [
+    499,
+    976,
+    11,
+    15
+   ],
+   "line": 16
+  },
+  {
+   "text": "AFC",
+   "box": [
+    515,
+    976,
+    39,
+    15
+   ],
+   "line": 16
+  },
+  {
+   "text": "Defensive",
+   "box": [
+    560,
+    976,
+    89,
+    15
+   ],
+   "line": 16
+  },
+  {
+   "text": "Player",
+   "box": [
+    655,
+    976,
+    55,
+    19
+   ],
+   "line": 16
+  },
+  {
+   "text": "of",
+   "box": [
+    717,
+    976,
+    19,
+    15
+   ],
+   "line": 16
+  },
+  {
+   "text": "the",
+   "box": [
+    742,
+    976,
+    29,
+    15
+   ],
+   "line": 16
+  },
+  {
+   "text": "Week",
+   "box": [
+    776,
+    976,
+    50,
+    15
+   ],
+   "line": 16
+  },
+  {
+   "text": "CB",
+   "box": [
+    832,
+    976,
+    25,
+    15
+   ],
+   "line": 16
+  },
+  {
+   "text": "Denzel",
+   "box": [
+    864,
+    976,
+    59,
+    15
+   ],
+   "line": 16
+  },
+  {
+   "text": "Ward",
+   "box": [
+    929,
+    976,
+    48,
+    15
+   ],
+   "line": 16
+  },
+  {
+   "text": "(3",
+   "box": [
+    984,
+    976,
+    17,
+    19
+   ],
+   "line": 16
+  },
+  {
+   "text": "Tackles,",
+   "box": [
+    1008,
+    976,
+    72,
+    19
+   ],
+   "line": 16
+  },
+  {
+   "text": "O",
+   "box": [
+    1087,
+    976,
+    11,
+    15
+   ],
+   "line": 16
+  },
+  {
+   "text": "Deflections,",
+   "box": [
+    1105,
+    976,
+    106,
+    19
+   ],
+   "line": 16
+  },
+  {
+   "text": "2",
+   "box": [
+    1218,
+    976,
+    9,
+    15
+   ],
+   "line": 16
+  },
+  {
+   "text": "Interceptions)",
+   "box": [
+    1235,
+    976,
+    126,
+    19
+   ],
+   "line": 16
+  },
+  {
+   "text": "LVI-",
+   "box": [
+    1542,
+    28,
+    24,
+    7
+   ],
+   "line": 17
+  },
+  {
+   "text": "[C]",
+   "box": [
+    1615,
+    25,
+    18,
+    20
+   ],
+   "line": 17
+  },
+  {
+   "text": "D.",
+   "box": [
+    1643,
+    28,
+    13,
+    16
+   ],
+   "line": 17
+  },
+  {
+   "text": "CAULES",
+   "box": [
+    1660,
+    28,
+    62,
+    16
+   ],
+   "line": 17
+  },
+  {
+   "text": "SUNDAY",
+   "box": [
+    1695,
+    960,
+    41,
+    12
+   ],
+   "line": 18
+  },
+  {
+   "text": "1:00",
+   "box": [
+    1661,
+    977,
+    41,
+    24
+   ],
+   "line": 19
+  },
+  {
+   "text": "ET",
+   "box": [
+    1745,
+    977,
+    22,
+    24
+   ],
+   "line": 19
+  },
+  {
+   "text": "BACK",
+   "box": [
+    387,
+    1043,
+    32,
+    16
+   ],
+   "line": 20
+  }
+ ],
+ "hash": "7c0000f0f0f0f8c0",
+ "loaded_franchise": "TUNE-RPLY",
+ "t": 1796934764.15,
+ "timing_ms": {
+  "capture": 67.2,
+  "ocr": 105.8,
+  "save": 147.0,
+  "classify": 0.9
+ },
+ "transport": "daemon",
+ "ocr_backend": "winrt",
+ "source": "data/tuning/seasons/RPLY/week_01-4/steps/0022_HUB_WEEKLY.png"
+}

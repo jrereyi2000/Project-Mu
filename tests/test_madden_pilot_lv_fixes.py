@@ -1038,3 +1038,102 @@ def test_the_ordinary_header_path_reads_its_year_from_the_pixels():
         jobs._verify_loaded(pilot, "CAREER-TUNE-X", Path("/nonexistent"), head=head,
                             disk={"year": 2028, "phase": "WEEK", "week": 1})
         assert stopped and stopped[-1][1] is True, (proved, stopped)
+
+
+# ---------------------------------------------------------------- M-4427 [HIGH, live]
+def test_a_glued_header_is_read_from_the_tokens_own_cells():
+    """M-4427: the header OCR glued into one word must still be proved from its own pixels.
+
+    The P6-04 replay's 2027 WEEK 5 loads (2026-12-10) read the drawn `2027: WEEK 5` as ONE word
+    `2027:WEEK6` on both OCR backends - glued, and with the digit misread 5 -> 6 - so
+    `_anchor_words` found no separate `WEEK` word and `read_header` handed back an unproven WEEK
+    header, which `_verify_loaded` stopped on. The token's own box holds both cells: the year at
+    its left edge and the week digit at its right, read at two upscales that must agree.
+
+    On the parent this test fails twice over: `read_header` returns week None (so the week-5 save
+    is never accepted) and `read_glued_header` does not exist.
+    """
+    frame = fixture_frame("hub_week_glued_0005")
+    assert any(str(w.get("text") or "") == "2027:WEEK6" for w in frame.words)   # the glued slip
+
+    assert jobs.read_header(frame) == {"year": 2027, "phase": "WEEK", "week": 5}
+    # Both signals the guard can use are proved, from the same token's cells.
+    assert header_band.drawn_year(frame) == 2027
+    assert header_band.reread_year_digits(frame) == 2027
+    assert header_band.reread_week_digits(frame) == 5
+    assert header_band.read_band_header(frame) == {"year": 2027, "phase": "WEEK", "week": 5}
+
+    # The save the guard is comparing against holds 2027 WEEK 5: accepted, on both tile states.
+    from types import SimpleNamespace as NS
+
+    for proved in ("TUNE-RPLY", ""):
+        stopped = []
+        pilot = NS(dry_run=False, frame=frame, tile_verified_this_run=proved,
+                   stop=lambda msg, *a, **kw: stopped.append((msg, kw.get("safety"))))
+        jobs._verify_loaded(pilot, "CAREER-TUNE-RPLY", Path("/nonexistent"),
+                            disk={"year": 2027, "phase": "WEEK", "week": 5})
+        assert stopped == [], (proved, stopped)
+
+
+def test_a_glued_header_a_wrong_week_cannot_be_settled_or_simmed():
+    """The glued read can only ever *prove* what is drawn: a disagreement still stops.
+
+    The digit is read from the cell, so a save at another week is not settled by it - the same
+    rule every other band read obeys (`_reread_settles` needs the save's own week).
+    """
+    from types import SimpleNamespace as NS
+
+    frame = fixture_frame("hub_week_glued_0005")
+    stopped = []
+    pilot = NS(dry_run=False, frame=frame, tile_verified_this_run="TUNE-RPLY",
+               stop=lambda msg, *a, **kw: stopped.append((msg, kw.get("safety"))))
+    jobs._verify_loaded(pilot, "CAREER-TUNE-RPLY", Path("/nonexistent"),
+                        disk={"year": 2027, "phase": "WEEK", "week": 6})
+    assert stopped and "refusing to sim the wrong save" in stopped[0][0], stopped
+    assert stopped[0][1] is True
+
+
+def test_a_glued_header_the_pixels_cannot_measure_is_still_a_stop():
+    """The CPU backend's token box for the same screen (31 px tall) measures neither cell, so the
+    look stays an unproven WEEK header - a safety stop, never an accept of OCR's glued digit.
+
+    This is the conservative half of the fix: the new path may only turn a stop into a proved
+    read where the pixels really measure the cells."""
+    from types import SimpleNamespace as NS
+
+    frame = fixture_frame("hub_week_glued_cpu_0005")
+    assert any(str(w.get("text") or "") == "2027:WEEK6" for w in frame.words)
+    assert jobs.read_header(frame) == {"year": 2027, "phase": "WEEK", "week": None}
+    assert header_band.read_glued_header(frame)["week"] is None
+
+    stopped = []
+    pilot = NS(dry_run=False, frame=frame, tile_verified_this_run="TUNE-RPLY",
+               stop=lambda msg, *a, **kw: stopped.append((msg, kw.get("safety"))))
+    jobs._verify_loaded(pilot, "CAREER-TUNE-RPLY", Path("/nonexistent"),
+                        disk={"year": 2027, "phase": "WEEK", "week": 5})
+    assert stopped and "no readable digit" in stopped[0][0], stopped
+    assert stopped[0][1] is True
+
+
+def test_only_a_glued_token_that_still_carries_its_digit_is_read_this_way():
+    """The new shape is narrow: `YYYY:WEEK` with the digit OCR dropped is *not* it.
+
+    A glued token with nothing after `WEEK` stays the documented no-read (its digit cell is inside
+    the word, so the crop right of it sees nothing), and the ordinary two-word header
+    (`2027:` + `WEEK` + a digit word) keeps its own band path. Widening either would be a new
+    accept, and this fix must not add one.
+    """
+    png = str(FIXTURES / "hub_week_glued_0005.png")
+    dropped = Frame(png, [{"text": "2027:WEEK", "box": [229, 147, 60, 16], "line": 0}],
+                    ["2027:WEEK"])
+    assert header_band.glued_token(dropped) is None
+    assert header_band.read_glued_header(dropped) is None
+    assert jobs.read_header(dropped) == {"year": 2027, "phase": "WEEK", "week": None}
+
+    ordinary = Frame(png, [{"text": "2027:", "box": [229, 147, 37, 16], "line": 1},
+                           {"text": "WEEK", "box": [270, 147, 36, 16], "line": 1}],
+                     ["2027: WEEK"])
+    assert header_band.glued_token(ordinary) is None
+    # ... and the ordinary band path still reads the digit right of the `WEEK` word (this frame
+    # draws 5; the crop is the same one that read 4 on the week-4 load of the same screen).
+    assert header_band.read_band_header(ordinary) == {"year": 2027, "phase": "WEEK", "week": 5}
