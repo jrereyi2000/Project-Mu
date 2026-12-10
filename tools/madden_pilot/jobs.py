@@ -544,20 +544,34 @@ def _weekless_header_year(frame):
     if width and height and groups:
         for line in groups.values():
             ordered = sorted(line, key=lambda w: (float(w["box"][0]), float(w["box"][1])))
-            for index, word in enumerate(ordered[:-1]):
-                text = str(word.get("text") or "").strip()
-                if not re.fullmatch(r"20\d\d[.:,]?", text):
-                    continue
+            for index, word in enumerate(ordered):
+                text = str(word.get("text") or "").strip().upper()
                 try:
                     bx, by = float(word["box"][0]), float(word["box"][1])
-                    wy = float(ordered[index + 1]["box"][1])
                 except (KeyError, IndexError, TypeError, ValueError):
                     continue
-                if not (0.10 <= by / height <= 0.23 and bx / width <= 0.18
-                        and 0.10 <= wy / height <= 0.23):
+                if not (0.10 <= by / height <= 0.23 and bx / width <= 0.18):
+                    continue
+                glued = re.fullmatch(r"(20\d\d)[.:,]?WEEK\S*", text)
+                if glued:
+                    # OCR glued the year and the WEEK token into one word (`2028:WEEKU`,
+                    # `2027:WEEK`, both real hub frames): the same unproven header.
+                    tail = ordered[index + 1:]
+                    if len(tail) > 1 or (tail and len(str(tail[0].get("text") or "").strip()) > 2):
+                        continue
+                    return int(glued.group(1))
+                if not re.fullmatch(r"20\d\d[.:,]?", text):
+                    continue
+                if index + 1 >= len(ordered):
                     continue
                 after = str(ordered[index + 1].get("text") or "").strip().upper()
                 if not after.startswith("WEEK"):
+                    continue
+                try:
+                    wy = float(ordered[index + 1]["box"][1])
+                except (KeyError, IndexError, TypeError, ValueError):
+                    continue
+                if not 0.10 <= wy / height <= 0.23:
                     continue
                 tail = ordered[index + 2:]
                 if len(tail) > 1 or (tail and len(str(tail[0].get("text") or "").strip()) > 2):

@@ -1,0 +1,348 @@
+{
+ "step": 31,
+ "screen": "QUIT_CONFIRM",
+ "png": "hub_week_weekless_p6window_0031.png",
+ "lines": [
+  "Z",
+  "GamEday",
+  "Weekly HuB",
+  "MANAGE ROSTER",
+  "COACH CENTRAL LEAGUE OPTIONS",
+  "C",
+  "22663/65",
+  "lvL 12 [C] D.Canales",
+  "2027:WEEK",
+  "FALCONS (4-1-0)",
+  "WARNING",
+  "MAD",
+  "Are you sure you want to quit?",
+  "YES",
+  "A",
+  "NO",
+  "SELECT"
+ ],
+ "words": [
+  {
+   "text": "Z",
+   "box": [
+    77,
+    27,
+    16,
+    19
+   ],
+   "line": 0
+  },
+  {
+   "text": "GamEday",
+   "box": [
+    135,
+    19,
+    75,
+    32
+   ],
+   "line": 1
+  },
+  {
+   "text": "Weekly",
+   "box": [
+    244,
+    16,
+    68,
+    37
+   ],
+   "line": 2
+  },
+  {
+   "text": "HuB",
+   "box": [
+    313,
+    16,
+    36,
+    37
+   ],
+   "line": 2
+  },
+  {
+   "text": "MANAGE",
+   "box": [
+    381,
+    17,
+    69,
+    32
+   ],
+   "line": 3
+  },
+  {
+   "text": "ROSTER",
+   "box": [
+    451,
+    17,
+    65,
+    32
+   ],
+   "line": 3
+  },
+  {
+   "text": "COACH CENTRAL",
+   "box": [
+    553,
+    13,
+    133,
+    39
+   ],
+   "line": 4
+  },
+  {
+   "text": "LEAGUE",
+   "box": [
+    720,
+    15,
+    67,
+    39
+   ],
+   "line": 4
+  },
+  {
+   "text": "OPTIONS",
+   "box": [
+    820,
+    15,
+    69,
+    39
+   ],
+   "line": 4
+  },
+  {
+   "text": "C",
+   "box": [
+    923,
+    24,
+    27,
+    24
+   ],
+   "line": 5
+  },
+  {
+   "text": "22663/65",
+   "box": [
+    1308,
+    12,
+    166,
+    45
+   ],
+   "line": 6
+  },
+  {
+   "text": "lvL",
+   "box": [
+    1533,
+    17,
+    27,
+    32
+   ],
+   "line": 7
+  },
+  {
+   "text": "12",
+   "box": [
+    1565,
+    17,
+    27,
+    33
+   ],
+   "line": 7
+  },
+  {
+   "text": "[C]",
+   "box": [
+    1613,
+    19,
+    27,
+    32
+   ],
+   "line": 7
+  },
+  {
+   "text": "D.Canales",
+   "box": [
+    1640,
+    19,
+    88,
+    35
+   ],
+   "line": 7
+  },
+  {
+   "text": "2027:WEEK",
+   "box": [
+    225,
+    141,
+    80,
+    28
+   ],
+   "line": 8
+  },
+  {
+   "text": "FALCONS",
+   "box": [
+    255,
+    156,
+    88,
+    45
+   ],
+   "line": 9
+  },
+  {
+   "text": "(4-1-0)",
+   "box": [
+    345,
+    156,
+    88,
+    45
+   ],
+   "line": 9
+  },
+  {
+   "text": "WARNING",
+   "box": [
+    885,
+    692,
+    156,
+    57
+   ],
+   "line": 10
+  },
+  {
+   "text": "MAD",
+   "box": [
+    49,
+    723,
+    90,
+    49
+   ],
+   "line": 11
+  },
+  {
+   "text": "Are",
+   "box": [
+    803,
+    765,
+    32,
+    31
+   ],
+   "line": 12
+  },
+  {
+   "text": "you",
+   "box": [
+    844,
+    765,
+    36,
+    31
+   ],
+   "line": 12
+  },
+  {
+   "text": "sure",
+   "box": [
+    889,
+    765,
+    43,
+    31
+   ],
+   "line": 12
+  },
+  {
+   "text": "you",
+   "box": [
+    941,
+    765,
+    36,
+    31
+   ],
+   "line": 12
+  },
+  {
+   "text": "want",
+   "box": [
+    987,
+    765,
+    48,
+    31
+   ],
+   "line": 12
+  },
+  {
+   "text": "to",
+   "box": [
+    1039,
+    765,
+    21,
+    31
+   ],
+   "line": 12
+  },
+  {
+   "text": "quit?",
+   "box": [
+    1075,
+    765,
+    47,
+    31
+   ],
+   "line": 12
+  },
+  {
+   "text": "YES",
+   "box": [
+    944,
+    851,
+    33,
+    33
+   ],
+   "line": 13
+  },
+  {
+   "text": "A",
+   "box": [
+    1707,
+    856,
+    11,
+    13
+   ],
+   "line": 14
+  },
+  {
+   "text": "NO",
+   "box": [
+    949,
+    907,
+    23,
+    35
+   ],
+   "line": 15
+  },
+  {
+   "text": "SELECT",
+   "box": [
+    91,
+    1031,
+    55,
+    36
+   ],
+   "line": 16
+  }
+ ],
+ "hash": "fe58000098183c18",
+ "loaded_franchise": "TUNE-P6WINDOW",
+ "t": 1796844349.261,
+ "timing_ms": {
+  "capture": 61.5,
+  "ocr": 578.8,
+  "save": 161.9,
+  "classify": 0.5
+ },
+ "transport": "daemon",
+ "ocr_backend": "cpu",
+ "note": "M-4342 N2 fixture (glued OCR word): the real frame's header rows (top-left 614x129 of 1920x1080) kept at their measured positions and the rest black. Source data/tuning/seasons/P6WINDOW/week_06/steps/0031_QUIT_CONFIRM.json"
+}

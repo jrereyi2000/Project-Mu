@@ -792,14 +792,17 @@ def test_a_week_token_never_becomes_a_phase_named_weeki():
 @pytest.mark.parametrize("name", ["hub_week_weekless_quit_0001",
                                   "hub_week_weekless_p5sh3_0042",
                                   "hub_week_weekless_p6reh_0031",
-                                  "hub_week_weekless_p6reh_0037"])
+                                  "hub_week_weekless_p6reh_0037",
+                                  "hub_week_weekless_p5loopd_0037",
+                                  "hub_week_weekless_p6window_0031"])
 def test_a_dropped_or_replaced_week_digit_never_reads_as_no_header(name):
     """M-4342 N2: the shapes audit-c1 measured on ~274 real frames.
 
     OCR gave a bare `2026: WEEK` (216), `WEEK/` (26), `WEEK]` (21), `WEEKU` (8) and `WEEKS` (3),
     the band could not prove a digit, and `read_header` returned None — which `_verify_loaded`
     treated as "no header" and accepted against a save at any week. The header is unproven, never
-    absent: the read is a WEEK header with `week: None`, and `_verify_loaded` stops on it."""
+    absent: the read is a WEEK header with `week: None`, and `_verify_loaded` stops on it. Two of
+    the tracked frames glue the year and the token into one OCR word (`2028:WEEKU`, `2027:WEEK`)."""
     from types import SimpleNamespace as NS
 
     frame = fixture_frame(name)
