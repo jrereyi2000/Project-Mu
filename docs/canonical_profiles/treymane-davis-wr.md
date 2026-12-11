@@ -11,9 +11,11 @@ Davis; texture below `INVENTED-DRAFT`).
 
 ## Snapshot
 
-- Born: one year after Franklin, two school classes ahead of Crawford
-  (`FIXED-JR` distribution; exact year `TBD-JR`), Orange County, California
-  (`INVENTED-DRAFT` hometown texture; Rancho Santa Margarita draft)
+- Born: **October 3, 2008** (JR-approved assignment, 2026-12-11) — one
+  year after Franklin, two school classes ahead of Crawford; he turns 18
+  during his senior football season and drafts at 21. Orange County,
+  California (`INVENTED-DRAFT` hometown texture; Rancho Santa Margarita
+  draft)
 - Build, senior season: **6'4″, 210 lb** — essentially his adult frame
   (he ends about 6'4″, 220), a senior who looks like a college junior,
   which is most of the hype in one photograph. Physical arc below.
@@ -24,6 +26,14 @@ Davis; texture below `INVENTED-DRAFT`).
   the Super Bowl MVP running back, now the loudest man on the couch — and
   a mother who teaches elementary school and taught him to draw letters
   before he could spell them.
+- Favorites growing up (`FIXED-JR`, JR 2026-12-11): **Broncos** fan —
+  the household religion of a Denver legend's son. Players: **Lamar
+  Jackson** (the flair/flight idol; a QB on a receiver's list, and the
+  spectacle point is the same), **Ja'Marr Chase** (the alpha-receiver
+  template), **Jaxon Smith-Njigba** (the route technician's receiver —
+  his Film Junkie side has a poster), and **Jeremiah Smith** (his own
+  comp, the generational peer he measured himself against in magazine
+  covers).
 - The build: **all-world** (`FIXED-JR`). Pretty much never not the best
   player on the field at any level he has played: started every game from
   his freshman year, averaged over 100 receiving yards a game every season,
@@ -449,6 +459,10 @@ built around. See `timeline.md`.
   ladies'-man reputation as circumstance, not verdict. The
   one-defined-flaw section is removed as derivative (JR); college
   pressures live in Open threads.
+- 2026-12-11 — **Birthday/favorites locked (JR-assigned, approved in chat):**
+  born **October 3, 2008** (turns 18 during senior season; drafts at 21);
+  Broncos fan, favorite players growing up **Lamar Jackson, Ja'Marr Chase,
+  Jaxon Smith-Njigba, Jeremiah Smith** (Snapshot).
 
 ## JR open questions
 

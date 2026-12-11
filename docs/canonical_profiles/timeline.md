@@ -1,7 +1,8 @@
 # Master timeline — all four lives, one clock
 
-Years before college are **planning assumptions** until JR fixes a birth year
-per man. The *shape* and the *relative distribution* are `FIXED-JR`:
+Birthdays are JR-assigned (2026-12-11): Franklin **Feb 12, 2008**, Davis
+**Oct 3, 2008**, Crawford **Jan 21, 2011** — the *shape* and the *relative
+distribution* are `FIXED-JR`:
 invented origins → high-school senior year → CFB 27 Road to Glory →
 invented early league → Panthers convergence by the 2034 era.
 
@@ -9,12 +10,12 @@ invented early league → Panthers convergence by the 2034 era.
 
 | Man | School classes | College length | NFL draft | Draft expectation |
 |---|---|---|---|---|
-| Ka'Von Franklin (HB) | Oldest of the three players: **drafts at 22, ~1 yr > Davis (~21)** (`FIXED-JR`, JR timeline v0.4) | 4 calendar years, **3 playing seasons**: Tulane Fr (18, All-Conference) → transfer up So (19, elite) → injury into So playoffs → Jr (20) entire season lost to rehab → Sr (21) committee comeback behind the lead back → draft at 22 | Draft **N** (same as Davis) | Sleeper — 6th/7th round: sophomore top-100 tape priced as a committee back with a rebuilt leg (`FIXED-JR`) |
-| Trey'mane Davis (WR) | Middle; two classes ahead of Crawford | 3 years, early declare (`TBD-RTG` mechanics) | Draft **N** (same as Franklin) | **Top-five pick** — generational WR prospect: HS career 378–8,620–115 receiving, started every game from freshman year, Trinity League championship game loss as Jr (Crawford Fr) and win as Sr (Crawford So) vs Mater Dei |
-| George Crawford (QB) | Youngest; HS with Davis as little brother | `TBD-RTG` | Draft **N+2** (two years after Davis/Franklin) | **Top-five pick** — highest-graded HS QB ever going into his senior year |
+| Ka'Von Franklin (HB) — b. **Feb 12, 2008** | Oldest of the three players: **drafts at 22, ~1 yr > Davis (~21)** (`FIXED-JR`, JR timeline v0.4) | 4 calendar years, **3 playing seasons**: Tulane Fr (18, All-Conference) → transfer up So (19, elite) → injury into So playoffs → Jr (20) entire season lost to rehab → Sr (21) committee comeback behind the lead back → draft at 22 | Draft **N** (same as Davis) | Sleeper — 6th/7th round: sophomore top-100 tape priced as a committee back with a rebuilt leg (`FIXED-JR`) |
+| Trey'mane Davis (WR) — b. **Oct 3, 2008** | Middle; two classes ahead of Crawford | 3 years, early declare (`TBD-RTG` mechanics) | Draft **N** (same as Franklin) | **Top-five pick** — generational WR prospect: HS career 378–8,620–115 receiving, started every game from freshman year, Trinity League championship game loss as Jr (Crawford Fr) and win as Sr (Crawford So) vs Mater Dei |
+| George Crawford (QB) — b. **Jan 21, 2011** | Youngest; HS with Davis as little brother | `TBD-RTG` | Draft **N+2** (two years after Davis/Franklin) | **Top-five pick** — highest-graded HS QB ever going into his senior year |
 
-Exact birth years stay `TBD-JR` (lock at RTG create time); the *gaps* above
-are the canon. Whitfield is a generation up: Bears OC 2028–2033 (`CANON-SPEC`),
+The exact birthdays above are the canon (JR-assigned 2026-12-11); the
+*gaps* follow from them. Whitfield is a generation up: Bears OC 2028–2033 (`CANON-SPEC`),
 Carolina HC/GM from 2034.
 
 | Era | George Crawford (QB) | Trey'mane Davis (WR) | Ka'Von Franklin (HB) | Marcus Whitfield (HC/GM) |

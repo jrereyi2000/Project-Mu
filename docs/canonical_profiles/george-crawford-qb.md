@@ -11,9 +11,11 @@ Ted/Denise/Alana/Caleb family and junior-year wound of v0.2 are superseded
 
 ## Snapshot
 
-- Born: two school classes behind Davis, same draft arithmetic as the
-  folder's standing distribution (`FIXED-JR`; exact year `TBD-JR`),
-  Orange County, California (`INVENTED-DRAFT` texture)
+- Born: **January 21, 2011** (JR-approved assignment, 2026-12-11) — two
+  school classes behind Davis, same draft arithmetic as the folder's
+  standing distribution (`FIXED-JR`): freshman starter at 14, senior
+  fall at 17, drafts at 21 two years after Davis. Orange County,
+  California (`INVENTED-DRAFT` texture)
 - Build, senior season: **6'4″, 204 lb** — still gangly, still lanky,
   playing absurdly big. Adult endpoint **6'4″, 232 lb** (`FIXED-JR`).
   Physical arc below.
@@ -29,6 +31,14 @@ Ted/Denise/Alana/Caleb family and junior-year wound of v0.2 are superseded
   college WR turned NFL broadcaster, mother a former college volleyball
   player with a brief Sports Illustrated modeling career — with two
   younger sisters, Piper and June.
+- Favorites growing up (`FIXED-JR`, JR 2026-12-11): **Panthers** fan.
+  Players: **Cam Newton** first (the driveway template — size, running,
+  swagger; the reason a California kid roots for Carolina), **Christian
+  McCaffrey** (the do-everything back of the Panthers years, and a
+  California kid like him), **Brock Purdy** (the drafted-last California
+  QB whose accuracy won anyway — the anti-five-star proof), and **Tom
+  Brady** (the preparation-and-accuracy GOAT every film-rat quarterback
+  grows up studying).
 - The build: **generational** (`FIXED-JR`). A football LeBron: known by
   name since his freshman year, insanely accurate (four interceptions in
   four high-school seasons — see stats), and by his senior fall graded
@@ -351,6 +361,10 @@ destination this folder is built around. See `timeline.md`.
   football because he loved it most. Physical arc scaled to JR's
   endpoint: 6'0″/160 Fr → 6'4″/204 Sr → adult 6'4″/232. No
   one-defined-flaw section (JR ruling, folder-wide).
+- 2026-12-11 — **Birthday/favorites locked (JR-assigned, approved in chat):**
+  born **January 21, 2011** (freshman starter at 14; drafts at 21 in
+  Draft N+2); Panthers fan, favorite players growing up **Cam Newton,
+  Christian McCaffrey, Brock Purdy, Tom Brady** (Snapshot).
 
 ## JR open questions
 

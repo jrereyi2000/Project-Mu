@@ -19,8 +19,9 @@ and sister is **Yasira** (`FIXED-JR`, 2026-12-11).
 
 ## Snapshot
 
-- Born: one year before Davis, two school classes ahead of Crawford
-  (`FIXED-JR` distribution; exact year `TBD-JR` — he drafts at 22), New
+- Born: **February 12, 2008** (JR-approved assignment, 2026-12-11) — one
+  year before Davis at the draft, two school classes ahead of Crawford;
+  he drafts at 22 (birthday falls just before spring draft week). New
   Orleans East (`FIXED-JR` city; neighbourhood `INVENTED-DRAFT`)
 - Build, senior season: **5'9″, ~187 lb** (`FIXED-JR` shape, JR 2026-12-11)
   — the undersized frame behind the 2-star grade. Physical arc:
@@ -36,6 +37,14 @@ and sister is **Yasira** (`FIXED-JR`, 2026-12-11).
   the house's soft landing; Yasira, older sister working nights and doing
   school between; Malik, four years younger, in middle-school pads wearing
   Ka'Von's No. 22; and Mama Rose's Sunday dinners.
+- Favorites growing up (`FIXED-JR`, JR 2026-12-11): **Saints** fan.
+  Players: **Adrian Peterson** (the power-back standard; his brief 2017
+  Saints stint was a childhood event in that house), **Ezekiel Elliott**
+  (the contemporary bell-cow template), **Jahmyr Gibbs** (the
+  pass-catching back — the CMC side of Ka'Von's own game), and **Justin
+  Jefferson** (Louisiana kid, LSU to Minnesota, watched the way other
+  Eastside kids watch weather). The Saints are his team and, in the
+  league, the hometown team he has to hate on Sundays.
 - The wound, plainly: LSU — the school his house has watched every Saturday
   of his life — never offered him at all. An LSU scout watched him rush for
   280 yards and 6 touchdowns as a senior, called Baton Rouge excited for two
@@ -723,6 +732,10 @@ rounds 6–7, same draft as Davis. See `timeline.md`.
   → 185 (Jr kickoff) → ~187 (Sr) → ~205 (Tulane freshman fall). Every
   prior "offer pulled" reference in this file is superseded by this entry;
   timeline/relationships/spec updated to match.
+- 2026-12-11 — **Birthday/favorites locked (JR-assigned, approved in chat):**
+  born **February 12, 2008** (drafts at 22); Saints fan, favorite players
+  growing up **Adrian Peterson, Ezekiel Elliott, Jahmyr Gibbs, Justin
+  Jefferson** (Snapshot).
 
 ## JR open questions
 
