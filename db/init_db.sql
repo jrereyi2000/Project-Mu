@@ -4241,6 +4241,24 @@ CREATE TABLE IF NOT EXISTS tuning_ledger_freezes (
 ALTER TABLE players ADD COLUMN IF NOT EXISTS rookie_season INT;
 
 -- ---------------------------------------------------------------------------
+-- GM weekly run receipt (db/migrations/2027_03_07_gm_week_runs.sql; pipeline/weekly_capture.step_gm, M-4451/M-4479)
+-- ---------------------------------------------------------------------------
+
+-- One row per (season, week) the weekly GM pass ran, written after `step_gm` commits (WRITTEN) or when it raised
+-- (FAILED). A4.in_season reads status = 'WRITTEN' as the week's engine evidence, because the week's fantasy
+-- projections are written before the GM pass and prove nothing about it. (Appended last, as the migration appends
+-- it, so a fresh build matches the migrated databases.)
+CREATE TABLE IF NOT EXISTS gm_week_runs (
+    season     INT NOT NULL,
+    week       INT NOT NULL,
+    proposals  INT NOT NULL DEFAULT 0 CHECK (proposals >= 0),
+    status     TEXT NOT NULL CHECK (status IN ('WRITTEN', 'FAILED', 'SKIPPED')),
+    detail     TEXT,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (season, week)
+);
+
+-- ---------------------------------------------------------------------------
 -- Migration ledger (schema_migrations; db/migrate.py)
 -- ---------------------------------------------------------------------------
 
@@ -4410,5 +4428,6 @@ INSERT INTO schema_migrations (version, filename, checksum, source) VALUES
     ('2027_03_03_relationship_producer_runs_stop', '2027_03_03_relationship_producer_runs_stop.sql', 'ebf7f706c222dc859c166596890e1c73890e935eda1ae5a3c0229ed356d94c8a', 'init_db.sql'),
     ('2027_03_04_relationship_roster_observations_stop', '2027_03_04_relationship_roster_observations_stop.sql', 'ecc21f454c0664b62eb613db909667900a52ba23b061bbd2c29796fefe730657', 'init_db.sql'),
     ('2027_03_05_contract_offer_refusal', '2027_03_05_contract_offer_refusal.sql', '73d2ecd02376f8adb8abcb3c5d0834a085802821e5458edc3728a95c1db83da9', 'init_db.sql'),
-    ('2027_03_06_player_rookie_season', '2027_03_06_player_rookie_season.sql', '06d99c7805e3a034406fec58a1b59b3653a9a334fde0a9dbd35b70e96bf95782', 'init_db.sql')
+    ('2027_03_06_player_rookie_season', '2027_03_06_player_rookie_season.sql', '06d99c7805e3a034406fec58a1b59b3653a9a334fde0a9dbd35b70e96bf95782', 'init_db.sql'),
+    ('2027_03_07_gm_week_runs', '2027_03_07_gm_week_runs.sql', 'fc1991183c8f370802ac0c0c71874a334490a3ead6fc236f0012e105b78523b2', 'init_db.sql')
 ON CONFLICT (version) DO NOTHING;

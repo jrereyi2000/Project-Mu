@@ -2,6 +2,7 @@
 Decision comparison report for a simulated season (docs/CLOSE_OUT_CHECKLIST.md P3-07).
 
   python3 -m engines.tuning.decision_compare --dsn DSN --season 2026 [--targets PATH] [--out-dir DIR]
+      [--acceptance-exceptions PATH]
 
 engines/tuning/compare.py scores a season's *stat* output against the real-NFL stat bands. This module scores
 the *decisions* behind it against data/tuning/decision_targets.json, using the gates in
@@ -36,11 +37,15 @@ Mu-side sources, per gate:
                            0-3, per-season values reported, no per-season fail (JR 2026-12-11, M-4456)
   A4 trades                gm_trade_proposals APPROVED/EXECUTED; the in-season gate also needs the weekly
                            league office to have run (league_office_runs REGULAR_WEEK WRITTEN) and every
-                           in-season trade-window week to carry a proposal or a weekly-engine receipt
-                           (fantasy_projections), else the engine never saw that week and the count is not a
-                           season's worth of decisions (M-4451); A4.offseason is a gate on the 3-season mean
-                           45-84 with each season at least 45, scored only when the five-stage offseason
-                           engine left a receipt (M-4455)
+                           in-season trade-window week to carry a proposal or the weekly GM pass's own receipt
+                           (gm_week_runs WRITTEN; a legacy season with no receipts falls back to
+                           fantasy_projections, which the note then names — M-4451/M-4479), plus week 1 when
+                           that season's week-1 run is WRITTEN, else the engine never saw that week and the
+                           count is not a season's worth of decisions; an accepted exception JR recorded for
+                           one database, window and week set (M-4449) scores the gate as
+                           PASS (accepted exception) with the shortfall still listed; A4.offseason is a gate
+                           on the 3-season mean 45-84 with each season at least 45, scored only when the
+                           five-stage offseason engine left a receipt (M-4455)
   A5 team movement         each player's last in-season week team (`depth_charts` / `player_stats` weeks 1-23,
                            `JR > MU_COACH > player_stats > MADDEN`, falling back to `player_seasons.team_id`
                            only when neither has an in-season entry; JR 2026-12-01, M-3321) across two
@@ -95,6 +100,8 @@ from engines.tuning import decision_targets as D
 
 ROOT = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
 TARGETS_DEFAULT = os.path.join(ROOT, "data", "tuning", "decision_targets.json")
+# JR's recorded gate exceptions (M-4449): read by `compare_decisions`, never inferred from the board.
+EXCEPTIONS_DEFAULT = os.path.join(ROOT, "data", "tuning", "acceptance_exceptions.json")
 SEASONS_DIR = os.path.join(ROOT, "data", "tuning", "seasons")
 
 MIN_COHORT = D.MIN_COHORT                 # a group below this reports nothing rather than a misleading gate
@@ -551,7 +558,8 @@ def weekly_shortfall(entry):
 
 
 def read_trade_window_evidence(cur, seasons):
-    """{season: {"proposal_weeks", "receipt_weeks"}} — the per-week evidence the in-season trade window ran.
+    """{season: {"proposal_weeks", "gm_week_weeks", "gm_week_failed", "gm_week_receipts",
+    "receipt_weeks"}} — the per-week evidence the in-season trade window ran.
 
     A4 counts the trades the weekly GM engine proposed, and the league office's REGULAR_WEEK rows say the
     *office* ran a week, not that the weekly engine pass behind it finished. The RPLY run's 2028 week 6 is the
@@ -561,53 +569,187 @@ def read_trade_window_evidence(cur, seasons):
     week.
 
     `proposal_weeks` is every trade-window week `gm_trade_proposals` has a row for, whatever its status: a week
-    the engine ran and turned down still carries the proposals its search raised. `receipt_weeks` is every
-    trade-window week the weekly engine pass left an artifact for (`fantasy_projections`, roughly 790 rows a
-    week), so a legitimately proposal-free week still counts — 2026's week 2 has projections and no proposal.
-    Only Weeks SEED_WEEK+1..TRADE_DEADLINE_WEEK are read: the seed week is the week the walk cannot plan and
-    the in-season trade window closes at the deadline (`trade_window_shortfall`).
+    the engine ran and turned down still carries the proposals its search raised.
+
+    `gm_week_weeks` is every trade-window week `gm_week_runs` holds a receipt for with status `WRITTEN`
+    (`2027_03_07_gm_week_runs.sql`, written by `pipeline.weekly_capture.step_gm` after its own commit). That
+    receipt is the only artifact that says the GM pass finished: the week's fantasy projections are written
+    *before* it, by `step_engines`. `gm_week_failed` is every week the pass recorded as `FAILED`, so the reason
+    names the week instead of calling it evidence-less. `gm_week_receipts` is True when the season has any
+    receipt row in the window at all: a season with none predates the table (or ran before it was applied) and
+    keeps the legacy `fantasy_projections` fallback below, which the A4 note then names for what it is.
+
+    `receipt_weeks` is that legacy fallback: every trade-window week the weekly engine pass left `fantasy_projections`
+    for (roughly 790 rows a week), so a proposal-free week of an old season still counts — 2026's week 2 has
+    projections and no proposal.
+
+    Only Weeks SEED_WEEK+1..TRADE_DEADLINE_WEEK are read here, plus week 1 when the season's week-1
+    REGULAR_WEEK run is WRITTEN (audit-c1 M-4464 F1b: week 1 trades are counted, so week 1 needs evidence when
+    the walk planned it): the seed week is otherwise the week the walk cannot plan, and the in-season trade
+    window closes at the deadline (`trade_window_shortfall`).
     """
     seasons = sorted(set(seasons))
-    out = {s: {"proposal_weeks": [], "receipt_weeks": []} for s in seasons}
+
+    def blank():
+        return {"proposal_weeks": [], "gm_week_weeks": [], "gm_week_failed": [], "gm_week_receipts": False,
+                "receipt_weeks": []}
+
+    out = {s: blank() for s in seasons}
     if not seasons:
         return out
-    lo, hi = SEED_WEEK + 1, TRADE_DEADLINE_WEEK
+    lo, hi = SEED_WEEK, TRADE_DEADLINE_WEEK
     for s, w in _fetch(cur, "SELECT DISTINCT season, week FROM gm_trade_proposals "
                             "WHERE season = ANY(%s) AND week BETWEEN %s AND %s", (seasons, lo, hi)):
         if w is not None:
-            out.setdefault(int(s), {"proposal_weeks": [], "receipt_weeks": []})["proposal_weeks"].append(int(w))
+            out.setdefault(int(s), blank())["proposal_weeks"].append(int(w))
+    if table_exists(cur, "gm_week_runs"):
+        for s, w, status in _fetch(cur, "SELECT season, week, status FROM gm_week_runs "
+                                         "WHERE season = ANY(%s) AND week BETWEEN %s AND %s",
+                                   (seasons, lo, hi)):
+            if w is None:
+                continue
+            entry = out.setdefault(int(s), blank())
+            entry["gm_week_receipts"] = True
+            if status == "WRITTEN":
+                entry["gm_week_weeks"].append(int(w))
+            elif status == "FAILED":
+                entry["gm_week_failed"].append(int(w))
     if table_exists(cur, "fantasy_projections"):
         for s, w in _fetch(cur, "SELECT DISTINCT season, week FROM fantasy_projections "
                                 "WHERE season = ANY(%s) AND week BETWEEN %s AND %s", (seasons, lo, hi)):
             if w is not None:
-                out.setdefault(int(s), {"proposal_weeks": [], "receipt_weeks": []})["receipt_weeks"].append(int(w))
+                out.setdefault(int(s), blank())["receipt_weeks"].append(int(w))
     for entry in out.values():
-        entry["proposal_weeks"] = sorted(entry["proposal_weeks"])
-        entry["receipt_weeks"] = sorted(entry["receipt_weeks"])
+        for key in ("proposal_weeks", "gm_week_weeks", "gm_week_failed", "receipt_weeks"):
+            entry[key] = sorted(entry[key])
     return out
+
+
+def _trade_window_required(entry):
+    """The trade-window weeks `entry` must have evidence for: 2..deadline, plus week 1 when it was planned.
+
+    Week 1 is required only when that season's week-1 REGULAR_WEEK run is WRITTEN (audit-c1 M-4464 F1b: the
+    week-1 trades are counted, so a planned week 1 needs evidence); the seed week the walk cannot plan is
+    otherwise not required.
+    """
+    required = list(range(SEED_WEEK + 1, TRADE_DEADLINE_WEEK + 1))
+    if 1 in (entry.get("regular_weeks") or []):
+        required = [1] + required
+    return required
+
+
+def trade_window_missing_weeks(entry):
+    """The trade-window weeks `entry` has no evidence for, as a sorted list (`trade_window_shortfall`'s weeks).
+
+    A week is covered by a proposal row (whatever its status), a `gm_week_runs` WRITTEN receipt, or — only in a
+    season with no receipt rows at all, the legacy shape — a `fantasy_projections` receipt.
+    """
+    required = _trade_window_required(entry)
+    covered = {int(w) for w in (entry.get("proposal_weeks") or [])}
+    covered |= {int(w) for w in (entry.get("gm_week_weeks") or [])}
+    if not entry.get("gm_week_receipts"):
+        covered |= {int(w) for w in (entry.get("receipt_weeks") or [])}
+    return [w for w in required if w not in covered]
 
 
 def trade_window_shortfall(entry):
     """None when every in-season trade-window week left engine evidence, else a reason naming the weeks.
 
-    `entry` carries `proposal_weeks` and `receipt_weeks` from `read_trade_window_evidence`. A trade-window week
-    (SEED_WEEK+1..TRADE_DEADLINE_WEEK) with neither a proposal row nor a weekly-engine receipt is a week the
-    weekly engine pass did not finish, so the season's trade count is not a season's worth of decisions and the
-    season cannot be scored by A4 (M-4451): the gate drops it and names the week, exactly as it drops a season
-    whose league office never ran. A synthetic entry with neither field is fail-closed too — an older extract
-    cannot prove the weeks ran.
+    `entry` carries the per-week fields from `read_trade_window_evidence` (`trade_window_missing_weeks` has the
+    coverage rule). A missing week is a week the weekly engine pass did not finish, so the season's trade count
+    is not a season's worth of decisions and the season cannot be scored by A4 (M-4451): the gate drops it and
+    names the week, exactly as it drops a season whose league office never ran. A missing week the GM pass itself
+    recorded as `FAILED` says so, with the receipt's status, rather than "no evidence". A synthetic entry with
+    neither `proposal_weeks` nor `receipt_weeks` is fail-closed too — an older extract cannot prove the weeks ran.
     """
     if "proposal_weeks" not in entry and "receipt_weeks" not in entry:
         return "the extract carries no per-week trade-window evidence"
-    covered = {int(w) for w in (entry.get("proposal_weeks") or [])}
-    covered |= {int(w) for w in (entry.get("receipt_weeks") or [])}
-    missing = [w for w in range(SEED_WEEK + 1, TRADE_DEADLINE_WEEK + 1) if w not in covered]
+    missing = trade_window_missing_weeks(entry)
     if not missing:
         return None
-    if len(missing) == 1:
-        return f"no proposals or weekly-engine receipt for week {missing[0]}"
-    return ("no proposals or weekly-engine receipt for weeks "
-            + ", ".join(str(w) for w in missing))
+    failed = {int(w) for w in (entry.get("gm_week_failed") or [])}
+    failed_named = [w for w in missing if w in failed]
+    uncovered = [w for w in missing if w not in failed]
+    parts = []
+    if failed_named:
+        parts.append("the weekly GM pass failed in week" + ("s " if len(failed_named) > 1 else " ")
+                     + ", ".join(str(w) for w in failed_named)
+                     + " (gm_week_runs status FAILED)")
+    if uncovered:
+        parts.append("no proposals or weekly-engine receipt for week" + ("s " if len(uncovered) > 1 else " ")
+                     + ", ".join(str(w) for w in uncovered))
+    return "; ".join(parts)
+
+
+def trade_window_note(entry):
+    """The A4 note for a scored season whose evidence has a caveat, or "".
+
+    A legacy season (no `gm_week_runs` rows at all) counts on `fantasy_projections`, which are written before the
+    GM pass and so prove only that the engines ran: the weeks that rest on them alone are named, so a reader can
+    tell 2026's week 2 from a week a receipt covers (M-4464 F1).
+    """
+    if entry.get("gm_week_receipts"):
+        return ""
+    proposals = {int(w) for w in (entry.get("proposal_weeks") or [])}
+    failed = {int(w) for w in (entry.get("gm_week_failed") or [])}
+    projections = {int(w) for w in (entry.get("receipt_weeks") or [])}
+    projections_only = [w for w in _trade_window_required(entry)
+                        if w not in proposals and w not in failed and w in projections]
+    if not projections_only:
+        return ""
+    return ("no GM receipt for week" + ("s " if len(projections_only) > 1 else " ")
+            + ", ".join(str(w) for w in projections_only)
+            + " (the season predates gm_week_runs); those weeks count on fantasy projections alone")
+
+
+def read_acceptance_exceptions(path=None):
+    """JR's recorded gate exceptions, from `data/tuning/acceptance_exceptions.json` (M-4449).
+
+    Each entry is a gate exception JR accepted on the record: `gate` (the gate code, e.g. `A4.in_season`),
+    `database` (the tuning database it was accepted on), `seasons` (the exact window), `missing` ({"<season>":
+    [weeks]} the shortfall the acceptance covers), `decision` (the board message that records it), `accepted_by`,
+    `accepted_on` and `note`.
+
+    A missing or malformed file is no exceptions at all: an acceptance that cannot be read never becomes a pass
+    (fail-closed), and an entry is only consulted for its own gate, database and season window
+    (`accepted_exception`).
+    """
+    path = path or EXCEPTIONS_DEFAULT
+    try:
+        with open(path, encoding="utf-8") as fh:
+            data = json.load(fh)
+    except (OSError, ValueError):
+        return []
+    entries = data.get("exceptions") if isinstance(data, dict) else None
+    if not isinstance(entries, list):
+        return []
+    return [e for e in entries if isinstance(e, dict) and e.get("gate") and e.get("seasons")]
+
+
+def accepted_exception(exceptions, gate, database, seasons, missing_by_season):
+    """The recorded entry that accepts exactly this shortfall, or None.
+
+    Exact match only (JR, M-4449): the same gate, the same database (`None` never matches, because a database the
+    report cannot name is not proven to be the one the acceptance was made on), the same season window, and each
+    season's missing weeks equal to the recorded ones — a season the record does not list must have no shortfall,
+    and an extra missing week in a listed season is outside the acceptance. An exception therefore never
+    generalizes to another database, season or week.
+    """
+    if not exceptions or not database:
+        return None
+    want_seasons = sorted(int(s) for s in seasons)
+    want_missing = {int(s): sorted(int(w) for w in weeks) for s, weeks in (missing_by_season or {}).items()}
+    for entry in exceptions:
+        if entry.get("gate") != gate or entry.get("database") != database:
+            continue
+        if sorted(int(s) for s in entry.get("seasons") or []) != want_seasons:
+            continue
+        recorded = {int(s): sorted(int(w) for w in weeks)
+                    for s, weeks in (entry.get("missing") or {}).items()}
+        if recorded != want_missing:
+            continue
+        return entry
+    return None
 
 
 def read_offseason_evidence(cur, seasons):
@@ -1840,7 +1982,8 @@ def _dropped_note(dropped):
 
 
 def _three_season_gate(code, title, series, per_band, mean_band, target, *,
-                       fmt=lambda v: f"{v:g}", missing_detail="", note="", dropped=()):
+                       fmt=lambda v: f"{v:g}", missing_detail="", note="", dropped=(),
+                       observed_suffix=""):
     """A per-season count gate scored on a 3-season mean with each season inside its band (§1, §7.4).
 
     series: {season: value} for the seasons that could be measured, oldest first. Each measured season is
@@ -1851,7 +1994,8 @@ def _three_season_gate(code, title, series, per_band, mean_band, target, *,
     mean band 5–21 although 22 sits inside the per-season band 3–25). PASS only when all WINDOW_SEASONS are
     measured, every one is inside `per_band` and the mean is inside `mean_band`; a measured season outside its
     band is FAIL. A band absent from the targets file scores NOT MEASURED with the reason, never a TypeError
-    (M-4223 LOW-2).
+    (M-4223 LOW-2). `observed_suffix` is appended to the observed reading (A4.in_season says there that a season
+    was scored on a recorded exception, M-4449).
     """
     if not series:
         detail = missing_detail
@@ -1860,6 +2004,8 @@ def _three_season_gate(code, title, series, per_band, mean_band, target, *,
             detail = f"{detail}; {dropped_note}" if detail else dropped_note
         return Gate(code, title, "—", target, NOT_MEASURED, detail)
     observed = _series_observed(series, fmt)
+    if observed_suffix:
+        observed = f"{observed} {observed_suffix}"
     if _band_missing(per_band):
         return Gate(code, title, observed, target, NOT_MEASURED,
                     "the targets file has no per-season band for this check"
@@ -2004,12 +2150,17 @@ def _tier_shape_gate(code, title, shape_pairs, real_top_median, empty_detail, ta
     return Gate(code, title, observed_text, target, REPORT_ONLY, detail)
 
 
-def compare_decisions(observed, targets):
+def compare_decisions(observed, targets, *, acceptance=None, database=None):
     """Score a season's observed decisions against the 2015-2025 targets. Pure.
 
     The per-season count gates read `by_season` / `movement_pairs` from extract(): a season is judged on its
     three consecutive-season mean with each season also inside its band, and a partially measured window is
     INCOMPLETE rather than a pass.
+
+    `acceptance` is JR's recorded gate exceptions (`read_acceptance_exceptions`) and `database` the tuning
+    database the observation came from; together they let an exception JR accepted on the record (M-4449) score
+    the gate it names, with the accepted shortfall still listed. No acceptance, or one that does not match exactly,
+    changes nothing: the gate stays INCOMPLETE/FAIL as its evidence says.
     """
     season = observed["season"]
     gates = []
@@ -2118,6 +2269,8 @@ def compare_decisions(observed, targets):
     ttr = (targets.get("trades") or {}).get("in_season") or {}
     weeks = (observed.get("data") or {}).get("regular_weeks_run", 0)
     trade_series, no_weekly, seed_week, dropped_tr, engine_gaps = {}, [], [], [], []
+    gap_weeks = {}                      # season -> weeks with no trade-window evidence (M-4451/M-4479)
+    trade_notes = []                    # weeks a season counts on projections alone (legacy shape)
     for s, entry in (tr.get("by_season") or {}).items():
         dropped = _dropped_season(entry)
         if dropped:
@@ -2130,10 +2283,30 @@ def compare_decisions(observed, targets):
         gap = trade_window_shortfall(entry)
         if gap:
             engine_gaps.append(f"{s} ({gap})")
+            gap_weeks[int(s)] = trade_window_missing_weeks(entry)
             continue
         if int(entry.get("regular_weeks_run") or 0) < REGULAR_WEEKS:
             seed_week.append(s)                 # weeks 2..18: the seed week is the only one missing
+        note = trade_window_note(entry)
+        if note:
+            trade_notes.append(f"{_series_key(s)}: {note}")
         trade_series[s] = entry.get("in_season", 0)
+    # JR's recorded acceptance of a shortfall (M-4449, option (a) of audit-c1 M-4464): an exception that matches
+    # this gate, this database and this exact season window recovers the seasons it names, and the accepted weeks
+    # stay in the note. Nothing else is touched, so a different database, window or week is unchanged.
+    accepted = None
+    if gap_weeks:
+        accepted = accepted_exception(acceptance or [], "A4.in_season", database,
+                                      sorted((tr.get("by_season") or {}).keys()), gap_weeks)
+        if accepted:
+            for s, entry in sorted((tr.get("by_season") or {}).items()):
+                if int(s) in gap_weeks:
+                    trade_series[s] = entry.get("in_season", 0)
+                    note = trade_window_note(entry)
+                    if note:
+                        trade_notes.append(f"{_series_key(s)}: {note}")
+            engine_gaps = [g for g in engine_gaps
+                           if not any(g.startswith(f"{s} ") for s in gap_weeks)]
     if not trade_series:
         run_note = (f"no season in the window had a regular season the weekly league office ran in full "
                     f"({weeks} of {REGULAR_WEEKS} regular-season weeks in this one), so the trade engine never "
@@ -2158,6 +2331,17 @@ def compare_decisions(observed, targets):
             notes.append("seasons short of a planned regular season: " + ", ".join(no_weekly))
         if engine_gaps:
             notes.append("the weekly engine left no trade-window evidence for " + ", ".join(engine_gaps))
+        if accepted:
+            weeks_note = "; ".join(
+                f"{_series_key(s)} week" + ("s " if len(ws) > 1 else " ") + ", ".join(str(w) for w in ws)
+                for s, ws in sorted(gap_weeks.items()))
+            by = accepted.get("accepted_by") or "JR"
+            on = accepted.get("accepted_on")
+            notes.append(f"accepted exception ({accepted.get('decision') or 'unrecorded'}, "
+                         f"{by}{' ' + on if on else ''}): {weeks_note} — "
+                         f"{accepted.get('note') or 'accepted on record'}")
+        if trade_notes:
+            notes.append("; ".join(trade_notes))
         if seed_week:
             notes.append(f"counted with {REGULAR_WEEKS - 1} of {REGULAR_WEEKS} weeks, week {SEED_WEEK} being the "
                          f"seed week the walk cannot plan: {', '.join(str(s) for s in sorted(seed_week))}")
@@ -2166,7 +2350,9 @@ def compare_decisions(observed, targets):
             (A4_SEASON_LO, A4_SEASON_HI), (ttr.get("lo"), ttr.get("hi")),
             f"{A4_SEASON_LO}–{A4_SEASON_HI} each season; mean {ttr.get('lo')}–{ttr.get('hi')}",
             missing_detail="the weekly league office has not run a full regular season",
-            note="; ".join(notes), dropped=dropped_tr))
+            note="; ".join(notes), dropped=dropped_tr,
+            observed_suffix=(f"(accepted exception, {accepted.get('decision') or 'unrecorded'})"
+                             if accepted else "")))
     # A4.offseason is a gate on the 3-season mean inside the real observed range, each season at or above the
     # real observed minimum (JR, 2026-12-11, relayed by orchestrator-19 M-4455): the mean carries the upper
     # bound, so one season above the real high does not fail an in-range mean. A season is scored only when its
@@ -2739,6 +2925,13 @@ def format_report(report):
         lines += ["", "## Not measured, and why", ""]
         lines += [f"- **{g.code}** {g.title}: {g.detail}" for g in reasons]
 
+    # A gate that scored can still carry a caveat that must stay visible (a week counted on projections alone,
+    # or JR's recorded acceptance of a shortfall, M-4449). Only the gates not already printed above.
+    caveats = [g for g in report.gates if g.verdict == PASS and g.detail]
+    if caveats:
+        lines += ["", "## Caveats on scored gates", ""]
+        lines += [f"- **{g.code}** {g.title}: {g.detail}" for g in caveats]
+
     ref = report.reference
     if ref.get("player_inflow"):
         inf = ref["player_inflow"]
@@ -2826,7 +3019,20 @@ def default_out_dir(dsn):
     return os.path.join(ROOT, "data", "tuning")
 
 
-def run(dsn, season, *, targets_path=None, out_dir=None, connect=None, write=True):
+def _database_name(cur):
+    """The database the connection is open on (`connection.info.dbname`), or None.
+
+    The connection is the authority, never the DSN text (db/migrate.py's rule): a recorded acceptance is matched
+    to the database the read actually came from.
+    """
+    try:
+        return cur.connection.info.dbname
+    except Exception:  # noqa: BLE001 - a fake or exposed cursor has no database name; no exception is applied
+        return None
+
+
+def run(dsn, season, *, targets_path=None, out_dir=None, connect=None, write=True,
+        exceptions_path=None):
     """Extract, score and (by default) write decisions_<season>.md/.json. Returns the written paths and report."""
     targets_path = targets_path or TARGETS_DEFAULT
     if not os.path.exists(targets_path):
@@ -2839,8 +3045,10 @@ def run(dsn, season, *, targets_path=None, out_dir=None, connect=None, write=Tru
         cur = conn.cursor()
         rows = _fetch(cur, "SELECT current_season FROM league_state WHERE id = 1")
         league_season = rows[0][0] if rows else None
+        database = _database_name(cur)
         observed = extract(cur, season, league_season)
-    report = compare_decisions(observed, targets)
+    report = compare_decisions(observed, targets,
+                               acceptance=read_acceptance_exceptions(exceptions_path), database=database)
     out = {"report": report, "observed": observed, "paths": {}}
     if write:
         out_dir = out_dir or default_out_dir(dsn)
@@ -2868,6 +3076,8 @@ def main(argv=None):
                          "password=postgres")
     ap.add_argument("--season", type=int, required=True, help="the season just played (a league year)")
     ap.add_argument("--targets", default=TARGETS_DEFAULT, help="decision targets JSON")
+    ap.add_argument("--acceptance-exceptions", default=EXCEPTIONS_DEFAULT,
+                    help="JR's recorded gate exceptions JSON (default: data/tuning/acceptance_exceptions.json)")
     ap.add_argument("--out-dir", help="default: beside the stat report for a madden_tune_* database")
     ap.add_argument("--json", action="store_true", help="print the JSON report instead of the markdown")
     ap.add_argument("--no-write", action="store_true", help="print only; write no files")
@@ -2877,7 +3087,7 @@ def main(argv=None):
         return 2
     try:
         out = run(args.dsn, args.season, targets_path=args.targets, out_dir=args.out_dir,
-                  write=not args.no_write)
+                  write=not args.no_write, exceptions_path=args.acceptance_exceptions)
     except FileNotFoundError as e:
         print(str(e), file=sys.stderr)
         return 2

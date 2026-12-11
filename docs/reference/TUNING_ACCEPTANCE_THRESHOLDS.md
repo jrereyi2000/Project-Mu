@@ -186,10 +186,23 @@ Derived from `home_coach`/`away_coach` on every regular-season game, so it is ex
 | Trades involving a player, all year | 49–102 | 81 |
 
 - **Gate:** 3-season mean of in-season trades inside **5–21**, and each single season inside **3–25** (JR, 2026-11-10).
-- **In-season completeness (M-4451):** a season counts only when every in-season trade-window week (weeks 2–8,
-  `TRADE_DEADLINE_WEEK`) carries a `gm_trade_proposals` row or a weekly-engine receipt (`fantasy_projections`). A
-  week with neither is named and its season left out as incomplete — a `WRITTEN` `league_office_runs` row is the
-  office's save write, not the weekly engine pass (RPLY 2028 week 6 lost the engines to a killed ingest child).
+- **In-season completeness (M-4451, M-4479 F1):** a season counts only when every in-season trade-window week
+  (weeks 2–8, `TRADE_DEADLINE_WEEK`) carries a `gm_trade_proposals` row or a **weekly GM receipt**
+  (`gm_week_runs`, one row per season and week, written by `weekly_capture.step_gm` *after* its own commit with
+  `status = 'WRITTEN'`; `FAILED` when the pass raised, `SKIPPED` when it declined on purpose). A week with
+  neither is named and its season left out as incomplete — a `WRITTEN` `league_office_runs` row is the office's
+  save write, not the weekly engine pass (RPLY 2028 week 6 lost the engines to a killed ingest child), and
+  `fantasy_projections` are written **before** `step_gm`, so they prove only that the engines ran. A week whose
+  pass recorded `FAILED` is named as failed with the receipt's status.
+- **Week 1 (M-4479 F1b):** `trade_counts` counts week-1 trades and the trade window starts at week 1, so week 1
+  also needs evidence whenever that season's week-1 `REGULAR_WEEK` run is `WRITTEN` (a database seeded at week 1
+  never planned that week and is not required to show it).
+- **Legacy seasons:** a season with no `gm_week_runs` rows at all predates the table, so `fantasy_projections`
+  still count as its week evidence — and the A4 note names the weeks that rest on them alone (2026 week 2's
+  shape), so a projections-only week never looks like a receipt.
+- **Recorded gate exceptions:** an ordinary evidence shortfall fails closed, but JR can accept one on the record
+  (see **A4 accepted exception** below). `data/tuning/acceptance_exceptions.json` is that record; the tool reads
+  it, and an entry applies only to its own gate, database, exact season window and exact missing weeks.
 - **Offseason gate (JR, 2026-12-11, relayed by orchestrator-19 M-4455):** the 3-season mean of the season's
   `OFFSEASON`/`DRAFT_DAY` rows inside the real observed range **45–84**, and **every season at or above the real
   observed minimum 45**; there is no per-season upper bound (the mean carries the high end), and a window under
@@ -202,6 +215,24 @@ Derived from `home_coach`/`away_coach` on every regular-season game, so it is ex
 - **Definition settled (JR, 2026-11-08):** the cutdown week counts as **preseason**, so the gate is the
   Week 1 → season-end window (147 over the window) and cutdown trades sit in the offseason band. Do not use the
   September-1 definition (191).
+
+#### A4 accepted exception — RPLY 2028 week 6 (JR, 2026-12-10, M-4449)
+
+The RPLY 2026–2028 window's in-season count is **19.67** (2026 22, 2027 21, 2028 16). Under the completeness rule
+above, 2028's week 6 leaves the season out (its weekly engines were killed mid-week, audit-c1 M-4446 (b)), so
+the gate reads INCOMPLETE instead of PASS. JR accepted the count with the shortfall on record: a FAIL would need
+2028 at 21 or more, i.e. 5 or more trades in week 6 alone, and the busiest 2028 week had 4.
+
+The acceptance is recorded in **`data/tuning/acceptance_exceptions.json`** (entry `rply-window-2028-week-6`:
+gate `A4.in_season`, database `madden_tune_rply`, seasons 2026–2028, missing `{"2028": [6]}`, decision `M-4449`,
+accepted by JR on 2026-12-10). `decision_compare` reads that file and, on an exact match, scores the gate as
+**PASS (accepted exception, M-4449)** with week 6 still listed in the gate's note — it changes no threshold, no
+other gate and no other season. It is exact by construction: different database, a different season window, an
+extra missing week, or a missing entry leaves the gate INCOMPLETE, and a missing or malformed file accepts
+nothing. Removing the entry (or re-measuring with week 6 intact) restores the plain completeness rule.
+
+What it does **not** do: the window's overall verdict. That stays **FAIL** on A1/A2/A5 (and now A4.offseason),
+as recorded in M-4449 and the P6-04 evidence.
 
 ### A5. Players changing teams (free agency + trades + cuts)
 

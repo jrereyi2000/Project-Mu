@@ -448,6 +448,40 @@ def trade_request_signals(cur, season, week, log=print):
     return signals
 
 
+def record_gm_week_run(season, week, proposals, status, detail=None, log=log):
+    """Write the weekly GM pass's receipt to `gm_week_runs`, in its own transaction after `step_gm` commits.
+
+    The week's fantasy projections are written before the GM pass (`run_weekly_engines`: `step_engines`, then
+    `step_gm`), so projections alone never prove the pass ran; a pass that raised or was killed left them behind
+    (RPLY 2028 week 6, audit-c1 M-4446 (b); M-4451). This row is that proof: `status = 'WRITTEN'` means the pass
+    ran to its commit, `FAILED` that it raised, `SKIPPED` that it declined on purpose. The reader is
+    `engines/tuning/decision_compare.read_trade_window_evidence` (A4.in_season), which accepts WRITTEN only.
+
+    Its own connection and commit, so a later failure of the run cannot take the receipt back and a receipt can
+    be written after a failed pass has rolled its own transaction back. Never raises: a database without the
+    migration (`2027_03_07_gm_week_runs.sql`) or a write error logs a warning and the run goes on.
+    """
+    try:
+        import psycopg
+        from pipeline.load_capture import DSN
+        with psycopg.connect(DSN) as conn:
+            cur = conn.cursor()
+            cur.execute("SELECT to_regclass('gm_week_runs') IS NOT NULL")
+            if not cur.fetchone()[0]:
+                log("  GM week receipt skipped: the gm_week_runs migration isn't applied")
+                return None
+            cur.execute("""INSERT INTO gm_week_runs (season, week, proposals, status, detail, updated_at)
+                           VALUES (%s, %s, %s, %s, %s, now())
+                           ON CONFLICT (season, week) DO UPDATE SET proposals = EXCLUDED.proposals,
+                               status = EXCLUDED.status, detail = EXCLUDED.detail, updated_at = now()""",
+                        (season, week, proposals, status, detail))
+            conn.commit()
+        return True
+    except Exception as e:  # noqa: BLE001 - the receipt is evidence, never a reason to stop the run
+        log(f"  [WARN] GM week receipt skipped: {e!r}")
+        return None
+
+
 def step_gm(season, next_stage=False):
     """GM trade proposals (team management step 3, engines/gm_trade_engine.py) for league_state's week, after the
     engines and before articles. Optional: a failure only logs a warning and the run goes on. Backfills Gemini
@@ -458,6 +492,8 @@ def step_gm(season, next_stage=False):
     (`plan_gm_offseason_stage`). The `next_stage=True` path below is the #debug "Next offseason stage" button's,
     which still works by hand: it runs the stage after the last one that ran, early when the office has not
     reached that stop yet, and the office then skips that stage at its own stop (never a second run)."""
+    week = None                                    # the receipt the failure path writes needs it (M-4479 F1)
+    receipt = False                                # a WRITTEN receipt is never overwritten by a later failure
     try:
         import psycopg
         from pipeline.load_capture import DSN
@@ -488,6 +524,8 @@ def step_gm(season, next_stage=False):
                 done = read_stage(cur, season)
                 if done:
                     log(f"  GM trade proposals: offseason stage {done} already ran; run the next stage from #debug")
+                    record_gm_week_run(season, week, 0, "SKIPPED",
+                                       detail=f"offseason stage {done} already ran")
                     return 0
                 stage = 1                                     # right after the Super Bowl scan: post-Super Bowl
             try:
@@ -513,6 +551,8 @@ def step_gm(season, next_stage=False):
         flush(llm)
         flush(talk_llm)
         n = len(rep["proposals"])
+        record_gm_week_run(season, week, n, "WRITTEN")   # the pass ran to its commit (M-4479 F1)
+        receipt = True
         talks = rep.get("talks") or {}
         log(f"  GM trade proposals: {n} new, {len(rep['expired'])} expired, {len(rep['rechecked'])} no longer legal; "
             f"talks: {len(talks.get('agreed') or ())} agreed, {len(talks.get('stalled') or ())} stalled")
@@ -524,6 +564,8 @@ def step_gm(season, next_stage=False):
     except Exception as e:
         traceback.print_exc()
         log(f"  [WARN] GM trade proposals skipped: {e!r}")
+        if week is not None and not receipt:
+            record_gm_week_run(season, week, 0, "FAILED", detail=repr(e)[:500])
         return 0
 
 

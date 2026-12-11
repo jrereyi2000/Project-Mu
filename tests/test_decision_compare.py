@@ -471,7 +471,9 @@ def test_a_quiet_week_with_a_weekly_engine_receipt_still_counts():
     entry["receipt_weeks"] = [2, 3, 4, 5, 6, 7, 8]
     g = _gate(C.compare_decisions(obs, targets()), "A4.in_season")
     assert g.verdict == C.PASS                          # 13/13/13, all in band
-    assert g.detail == ""                               # complete weeks never read as a shortfall
+    # a legacy season (no gm_week_runs rows) keeps the projections fallback, and the note names the week that
+    # rests on them alone (M-4464 F1) instead of letting it read like a receipt
+    assert "no GM receipt for week 6 (the season predates gm_week_runs)" in g.detail
 
 
 def test_the_rply_2028_shape_flags_week_6_and_leaves_2026_2027_complete():
@@ -497,6 +499,200 @@ def test_an_extract_without_per_week_evidence_cannot_score_the_weeks():
     g = _gate(C.compare_decisions(obs, targets()), "A4.in_season")
     assert g.verdict == C.NOT_MEASURED
     assert "per-week trade-window evidence" in g.detail
+
+
+# --------------------------------------------- the GM receipt, not the projections (M-4479 F1)
+
+def test_a_gm_week_receipt_is_the_evidence_and_projections_never_prove_the_pass_ran():
+    """F1: `fantasy_projections` are written before `step_gm`, so a season with receipts must not fall back to
+    them. A week with projections and no receipt or proposal is named, exactly like a week with nothing."""
+    receipts = {"proposal_weeks": [1], "gm_week_weeks": [2, 3, 4, 5, 7, 8],
+                "gm_week_failed": [], "gm_week_receipts": True,
+                "receipt_weeks": [1, 2, 3, 4, 5, 6, 7, 8]}      # week 6 has projections only
+    assert C.trade_window_shortfall(receipts) == "no proposals or weekly-engine receipt for week 6"
+    assert C.trade_window_missing_weeks(receipts) == [6]
+    # with the receipt row present, the same week is evidence
+    receipts["gm_week_weeks"] = [2, 3, 4, 5, 6, 7, 8]
+    assert C.trade_window_shortfall(receipts) is None
+    assert C.trade_window_note(receipts) == ""
+
+
+def test_a_failed_gm_pass_is_named_as_failed_not_as_missing():
+    entry = {"proposal_weeks": [1, 2, 3, 4, 5, 7, 8], "gm_week_weeks": [1, 2, 3, 4, 5, 7, 8],
+             "gm_week_failed": [6], "gm_week_receipts": True, "receipt_weeks": []}
+    assert C.trade_window_shortfall(entry) == \
+        "the weekly GM pass failed in week 6 (gm_week_runs status FAILED)"
+    entry["gm_week_failed"] = [6, 8]
+    entry["gm_week_weeks"] = [1, 2, 3, 4, 5, 7]
+    entry["proposal_weeks"] = [1, 2, 3, 4, 5, 7]
+    assert C.trade_window_shortfall(entry) == \
+        "the weekly GM pass failed in weeks 6, 8 (gm_week_runs status FAILED)"
+
+
+def test_a_legacy_season_keeps_the_projections_fallback_and_the_note_names_its_weeks():
+    legacy = {"proposal_weeks": [1, 3, 4, 5, 6, 7, 8], "gm_week_weeks": [], "gm_week_failed": [],
+              "gm_week_receipts": False, "receipt_weeks": [1, 2, 3, 4, 5, 6, 7, 8]}
+    assert C.trade_window_shortfall(legacy) is None                  # 2026 week 2: a quiet week, not a hole
+    assert C.trade_window_note(legacy) == \
+        ("no GM receipt for week 2 (the season predates gm_week_runs); those weeks count on fantasy "
+         "projections alone")
+    legacy["receipt_weeks"] = [1, 3, 4, 5, 6, 7, 8]                  # nothing at all for week 2
+    assert C.trade_window_shortfall(legacy) == "no proposals or weekly-engine receipt for week 2"
+
+
+def test_week_one_needs_evidence_when_its_run_is_written():
+    """F1b: `trade_counts` counts week 1 and the trade window is 1-8, so a planned week 1 needs evidence; a
+    season seeded at week 1 (no week-1 REGULAR_WEEK run) still does not require it."""
+    planned = {"proposal_weeks": [2, 3, 4, 5, 6, 7, 8], "gm_week_weeks": [], "gm_week_failed": [],
+               "gm_week_receipts": False, "receipt_weeks": [2, 3, 4, 5, 6, 7, 8],
+               "regular_weeks": list(range(1, 19))}
+    assert C.trade_window_shortfall(planned) == "no proposals or weekly-engine receipt for week 1"
+    planned["regular_weeks"] = list(range(2, 19))                   # the seed week was never planned
+    assert C.trade_window_shortfall(planned) is None
+    planned["proposal_weeks"] = [1] + planned["proposal_weeks"]
+    planned["regular_weeks"] = list(range(1, 19))
+    assert C.trade_window_shortfall(planned) is None
+
+
+# --------------------------------------------- JR's recorded acceptance (M-4449)
+
+def _acceptance(**over):
+    entry = {"gate": "A4.in_season", "database": "madden_tune_rply", "seasons": [2026, 2027, 2028],
+             "missing": {"2028": [6]}, "decision": "M-4449", "accepted_by": "JR",
+             "accepted_on": "2026-12-10", "note": "week 6's weekly engines were killed mid-week (M-4446)"}
+    entry.update(over)
+    return entry
+
+
+def test_the_rply_acceptance_is_exact_never_a_general_exception():
+    """M-4449 option (a): the record applies to its own gate, database, window and weeks only."""
+    acc = [_acceptance()]
+    assert C.accepted_exception(acc, "A4.in_season", "madden_tune_rply", [2026, 2027, 2028], {2028: [6]})
+    assert C.accepted_exception(acc, "A4.in_season", "madden_tune_p6window", [2026, 2027, 2028], {2028: [6]}) is None
+    assert C.accepted_exception(acc, "A4.in_season", None, [2026, 2027, 2028], {2028: [6]}) is None
+    assert C.accepted_exception(acc, "A4.in_season", "madden_tune_rply", [2027, 2028, 2029], {2028: [6]}) is None
+    # an extra missing week inside the accepted season is outside the acceptance
+    assert C.accepted_exception(acc, "A4.in_season", "madden_tune_rply", [2026, 2027, 2028],
+                                {2028: [5, 6]}) is None
+    # a season the record does not list may not carry a shortfall of its own
+    assert C.accepted_exception(acc, "A4.in_season", "madden_tune_rply", [2026, 2027, 2028],
+                                {2027: [4], 2028: [6]}) is None
+    assert C.accepted_exception(acc, "A4.offseason", "madden_tune_rply", [2026, 2027, 2028], {2028: [6]}) is None
+
+
+def test_the_shipped_exception_file_records_jr_m4449_for_rply():
+    """The record the tool reads is the commit: M-4449, A4.in_season, madden_tune_rply, 2028 week 6."""
+    exceptions = C.read_acceptance_exceptions()
+    hit = C.accepted_exception(exceptions, "A4.in_season", "madden_tune_rply", [2026, 2027, 2028],
+                               {2028: [6]})
+    assert hit and hit["decision"] == "M-4449" and hit["accepted_by"] == "JR"
+    assert C.accepted_exception(exceptions, "A4.in_season", "madden_tune_p6window", [2026, 2027, 2028],
+                                {2028: [6]}) is None
+
+
+def test_a_missing_or_malformed_exception_file_accepts_nothing(tmp_path):
+    assert C.read_acceptance_exceptions(str(tmp_path / "missing.json")) == []
+    bad = tmp_path / "bad.json"
+    bad.write_text("{not json", encoding="utf-8")
+    assert C.read_acceptance_exceptions(str(bad)) == []
+    bad.write_text('{"exceptions": "nope"}', encoding="utf-8")
+    assert C.read_acceptance_exceptions(str(bad)) == []
+
+
+def test_the_accepted_exception_scores_the_gate_and_still_lists_the_week():
+    """A4.in_season renders PASS (accepted exception, M-4449) with 2028 week 6 in the note; without the record
+    the same window is INCOMPLETE."""
+    obs = observed()
+    obs["season"] = 2028
+    trades = {2026: trade_entry(in_season=22), 2027: trade_entry(in_season=21),
+              2028: trade_entry(in_season=16, proposal_weeks=[1, 2, 3, 4, 5, 7, 8], receipt_weeks=[])}
+    obs["trades"] = dict(trades[2028], by_season=trades)
+    g = _gate(C.compare_decisions(obs, targets()), "A4.in_season")
+    assert g.verdict == C.INCOMPLETE
+    assert "2028 (no proposals or weekly-engine receipt for week 6)" in g.detail
+
+    g = _gate(C.compare_decisions(obs, targets(), acceptance=[_acceptance()], database="madden_tune_rply"),
+              "A4.in_season")
+    assert g.verdict == C.PASS
+    assert g.observed == "19.6667 (mean of 2026 22, 2027 21, 2028 16) (accepted exception, M-4449)"
+    assert "accepted exception (M-4449, JR 2026-12-10): 2028 week 6" in g.detail
+    assert "week 6's weekly engines were killed mid-week (M-4446)" in g.detail
+
+    # another database gets nothing, even with the same window and week
+    g = _gate(C.compare_decisions(obs, targets(), acceptance=[_acceptance()], database="madden_tune_other"),
+              "A4.in_season")
+    assert g.verdict == C.INCOMPLETE
+
+
+# --------------------------------------------- the same rules on real Postgres (F5)
+
+@pytest.mark.integration
+def test_gm_week_runs_are_the_trade_window_evidence_in_postgres():
+    """M-4479 F1/F5 on real Postgres, rolled back (seasons 1901-1903 are fictional).
+
+    Every season gets 18 REGULAR_WEEK runs and projections for weeks 1-8, and gm_week_runs WRITTEN rows for
+    weeks 1-5 and 7-8. Week 6 has projections and no receipt: A4 leaves the season out and names week 6. Adding
+    the week-6 receipt makes the season scorable again, and a FAILED receipt is named as failed, not missing.
+    """
+    import psycopg
+    dsn = _scratch_dsn()
+    seasons = [1901, 1902, 1903]
+    with psycopg.connect(dsn) as conn:
+        cur = conn.cursor()
+        try:
+            if not cur.execute("SELECT to_regclass('gm_week_runs') IS NOT NULL").fetchone()[0]:
+                pytest.skip("the scratch database has not had 2027_03_07_gm_week_runs applied")
+            for table in ("gm_week_runs", "fantasy_projections", "gm_trade_proposals", "league_office_runs"):
+                cur.execute(f"DELETE FROM {table} WHERE season = ANY(%s)", (seasons,))
+            for s in seasons:
+                for w in range(1, 19):
+                    cur.execute("INSERT INTO league_office_runs (season, week, stage, save_name, status, edits) "
+                                "VALUES (%s, %s, 'REGULAR_WEEK', 'test', 'WRITTEN', '{}'::jsonb)", (s, w))
+                for w in range(1, 9):
+                    cur.execute("INSERT INTO fantasy_projections (season, week, player_name) "
+                                "VALUES (%s, %s, 'Test Player')", (s, w))
+                for w in (1, 2, 3, 4, 5, 7, 8):
+                    cur.execute("INSERT INTO gm_week_runs (season, week, proposals, status) "
+                                "VALUES (%s, %s, 1, 'WRITTEN')", (s, w))
+                if s != 1903:
+                    cur.execute("INSERT INTO gm_week_runs (season, week, proposals, status) "
+                                "VALUES (%s, 6, 0, 'WRITTEN')", (s,))
+
+            evidence = C.read_trade_window_evidence(cur, seasons)
+            assert evidence[1903]["gm_week_receipts"] is True
+            assert evidence[1903]["gm_week_weeks"] == [1, 2, 3, 4, 5, 7, 8]
+            assert C.trade_window_shortfall(evidence[1903]) == \
+                "no proposals or weekly-engine receipt for week 6"
+
+            obs = observed()
+            obs["season"] = 1903
+            trades = {}
+            for s in seasons:
+                entry = trade_entry(in_season=13)
+                entry.update(C.read_trade_window_evidence(cur, [s])[s])
+                trades[s] = entry
+            obs["trades"] = dict(trades[1903], by_season=trades)
+            g = _gate(C.compare_decisions(obs, targets()), "A4.in_season")
+            assert g.verdict == C.INCOMPLETE
+            assert "1903 (no proposals or weekly-engine receipt for week 6)" in g.detail
+
+            # the receipt for week 6: the season is scorable again and its verdict is unchanged
+            cur.execute("INSERT INTO gm_week_runs (season, week, proposals, status) VALUES (1903, 6, 0, 'WRITTEN')")
+            evidence = C.read_trade_window_evidence(cur, [1903])
+            assert C.trade_window_shortfall(evidence[1903]) is None
+            trades[1903].update(evidence[1903])
+            obs["trades"] = dict(trades[1903], by_season=trades)
+            g = _gate(C.compare_decisions(obs, targets()), "A4.in_season")
+            assert g.verdict == C.PASS
+
+            # a failed pass is named as failed
+            cur.execute("UPDATE gm_week_runs SET status = 'FAILED', detail = 'killed' "
+                        "WHERE season = 1903 AND week = 6")
+            evidence = C.read_trade_window_evidence(cur, [1903])
+            assert C.trade_window_shortfall(evidence[1903]) == \
+                "the weekly GM pass failed in week 6 (gm_week_runs status FAILED)"
+        finally:
+            conn.rollback()
 
 
 # ------------------------------------------------------------------ the three-season rule (F1)
@@ -1041,8 +1237,8 @@ def test_extract_reads_every_gate():
     assert obs["fa_resolution"]["acceptance"][2026]["cross_team"] == 1
     assert obs["fa_resolution"]["in_season"][2026]["signings"] == 1
     assert obs["data"]["regular_weeks_run"] == 18
-    assert obs["trades"]["by_season"][2026]["proposal_weeks"] == list(range(2, 9))
-    assert obs["trades"]["by_season"][2026]["receipt_weeks"] == list(range(2, 9))
+    assert obs["trades"]["by_season"][2026]["proposal_weeks"] == list(range(1, 9))
+    assert obs["trades"]["by_season"][2026]["receipt_weeks"] == list(range(1, 9))
 
 
 def test_extract_flags_a_trade_window_week_whose_engine_pass_never_finished():

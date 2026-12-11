@@ -15,11 +15,12 @@ data/*
 !data/history/
 !data/gm_voices_2026.json
 data/history/.cache/
-# The P5 feature-target policy, P6-03 tuning ledger snapshot, and P6-03 receipts/sources are committed (§1.1 data/tuning/); generated targets stay ignored.
+# The P5 feature-target policy, P6-03 tuning ledger snapshot, JR's recorded gate exceptions, and P6-03 receipts/sources are committed (§1.1 data/tuning/); generated targets stay ignored.
 !data/tuning/
 data/tuning/*
 !data/tuning/feature_targets.json
 !data/tuning/frozen.json
+!data/tuning/acceptance_exceptions.json
 !data/tuning/seasons/
 data/tuning/seasons/*
 !data/tuning/seasons/PROTORUNC/

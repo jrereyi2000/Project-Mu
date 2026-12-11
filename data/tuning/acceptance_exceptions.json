@@ -1,0 +1,17 @@
+{
+ "_doc": "JR's recorded gate exceptions (M-4449). Read by engines/tuning/decision_compare.py (read_acceptance_exceptions / accepted_exception) and mirrored in docs/reference/TUNING_ACCEPTANCE_THRESHOLDS.md section A4. An entry is consulted only for its own gate, the database it names, the exact season window and the exact missing weeks; anything else keeps its FAIL/INCOMPLETE. Do not add an entry without JR's decision on the board: the file records decisions, it never makes one.",
+ "version": 1,
+ "exceptions": [
+  {
+   "id": "rply-window-2028-week-6",
+   "gate": "A4.in_season",
+   "database": "madden_tune_rply",
+   "seasons": [2026, 2027, 2028],
+   "missing": {"2028": [6]},
+   "decision": "M-4449",
+   "accepted_by": "JR",
+   "accepted_on": "2026-12-10",
+   "note": "week 6's weekly engines were killed mid-week (audit-c1 M-4446 (b)); a FAIL would need 5 or more trades that week and the busiest 2028 week had 4, so JR accepted the in-season count with the week-6 shortfall on record."
+  }
+ ]
+}
