@@ -12,8 +12,9 @@ Long-horizon progression scoring (LONG_HORIZON_PROGRESSION_FIT_PLAN §2.3–§2.
 MEASUREMENT ONLY. The module recommends nothing and writes no engine constant: it replays the engine over a long
 horizon with retained per-player histories (progression_fit.replay(..., retain_players=True)), scores completed
 careers directly against data/tuning/decision_targets.json, compares the first three replayed seasons with the
-on-disk RPLY pilot, and (unless --no-spike) sizes the exit-fidelity gap through retirement_policy. The search
-driver that uses this score is a later unit; this CLI refuses to run without --measure-only.
+on-disk RPLY pilot, and (unless --no-spike) compares the retirement policy's intents with Madden's own observed
+retirements per season (RPLY features_* §10) and splits the replay's exits into release / hazard / forced. The
+search driver that uses this score is a later unit; this CLI refuses to run without --measure-only.
 
 Why the long horizon: the 5-season shape fit cannot see A1 career length, A2 retirement age, A6 draft-by-round
 survival or A7 rookie usage at all (plan S3/S4). Here they are read from the replay itself:
@@ -24,26 +25,43 @@ survival or A7 rookie usage at all (plan S3/S4). Here they are read from the rep
       censored is printed beside it, with the censored share (plan R4). Snapshot-origin drafted players are
       reported separately as A1.snapshot_origin / A2.snapshot_origin: their entry season is
       first_replay_season - years_pro, so their lengths are TRUNCATED (missed seasons are invisible) and they are
-      report-only, never the primary cohort.
-  A2  retirement age: age at the last recorded season of the same completed cohort, median per group.
+      report-only, never the primary cohort. Every A1 row carries the slots/inflow bound beside it (plan R2,
+      thresholds §0.2: mean career ≈ roster slots / entrants a season) and the per-seed median with its n and
+      status, because a group's A1 status can flip between seeds.
+  A2  retirement age: age at the last recorded season of the same completed cohort, median per group. The replay's
+      ages are integer start-of-season ages; the target is the fractional age at December 31, so the replay can
+      read up to ~0.5 low — the report states the comparison beside the table and does not fudge the numbers.
   A6  draft by round: generated drafted rookies with >=4 seasons of runway, `started seasons` counted by the
       replay proxy, share with 2+ started seasons per round 1–7, plus the non-increasing check. Started proxy
       P1 (JR's Q2 answer, the default): starter at the season top AND >=8 assigned games that season. P2
       (starter alone) is printed beside it as a sensitivity line because the replay has no depth charts: slots
       are coarse (REC lumps WR+TE, FRONT lumps DL+LB), the starter rank is recomputed once a season, and a
-      downgraded starter still counts if games >= 8 (plan S12/R6).
+      downgraded starter still counts if games >= 8 (plan S12/R6). A6 is reported with and without K and P, and
+      the monotonic check runs on the WITHOUT-K/P series (U7 HIGH-3): replacement rookies inherit their source's
+      draft round, and the p5-02 class has one K (R6) and two P (R6, R7), so the R6 cohort is ~20% K/P clones of
+      1–2 source players. Positions are never pooled to grow n.
   A7  rookie usage: generated drafted rookies whose decision group is not OL, first-season assigned games;
-      median, share 8+ and share 12+.
+      median, share 8+ and share 12+. These gates are **NOT COMPARABLE** (U7 HIGH-2): the replay gives every
+      player his role's mean games ±1 less a 1.2% injury rate, so the 8+ share is ~1 minus that rate, the median 9
+      is the backup mean, and the target counts games **with a stat line** (0 for a rookie who never appeared).
+      The values, the true target definition and the reason are printed, and the gates are excluded from
+      long_error with NO penalty. A real games distribution is needed before A7 can be a gate.
+
+Every cohort also carries the distinct **source** players it is built from (`source_id`, the reference player's
+pgid); a cohort drawn from fewer than MIN_SOURCES (5) distinct sources is flagged, because its n overstates the
+effective sample (K/P are 1–2 sources).
 
 Group mapping is decision_compare.mu_group_of on the record's engine_position, so a replay group is the same
 group the real targets use (QB/RB/WR/TE/OL/DL/LB/DB/K/P).
 
 Scoring: per gate error = |observed - target| / tolerance, capped at 5.0 (A1 ±1, ±1.5 for QB/K/P; A2 ±1.5;
 A6 shares ±0.10 with the monotonic check scored as one error unit per ascending adjacent pair; A7 median ±2 and
-shares ±0.10). long_error is the mean of capped gate errors over measured gates. A gate with n < MIN_COHORT
-(decision_targets.MIN_COHORT, 15) is NOT MEASURED and contributes a fixed 2.0 to the mean instead of passing
-silently (plan §2.3, thresholds "no silent pass"); the report names every penalised gate. A horizon that cannot
-measure a required cohort therefore degrades long_error through that penalty and never raises.
+shares ±0.10, but A7 is NOT COMPARABLE and unscored). long_error is the mean of capped gate errors over measured
+gates. A gate with n < MIN_COHORT (decision_targets.MIN_COHORT, 15) is NOT MEASURED and contributes a fixed 2.0 to
+the mean instead of passing silently (plan §2.3, thresholds "no silent pass"); the report names every penalised
+gate. A NOT COMPARABLE gate contributes nothing at all, and the report prints the gates and gate-error units that
+leaves out of the objective so the denominator is visible. A horizon that cannot measure a required cohort
+therefore degrades long_error through the penalty and never raises.
 
 The §2.5 combined score lives here too: score_long(history, targets) -> {long_error, gates, penalised, cohorts}
 and combined_score(history, careers, targets) -> one dict per evaluation with score, shape_error, long_error,
@@ -59,13 +77,19 @@ optional objective; with no scorer it keeps today's behaviour exactly.
 
 Two caveats this module prints wherever A1/A2 are reported:
 - **Who exits is tuned; how many is pinned.** The shared exit step scales every hazard by one factor so the
-  expected exits equal the reference rookie class size each season (plan S8), so career-length LEVEL is largely
-  set by the snapshot's inflow and not by the exit constants; only composition (and the forced retirement ages)
-  can move A1/A2 medians.
-- **The (B) spike only sizes the transfer gap.** The replay's exits are the calibration projection's hazards;
-  live retirements run through retirement_policy with guards the replay lacks (plan S9). The (B) spike builds a
-  RetirementContext per player-season from replay fields only through a stated OVR->employability and
-  games->health mapping, so its numbers measure how far that stand-in gets, not what the policy would do live.
+  expected exits equal the reference rookie class size each season (plan S8), so career-length LEVEL follows the
+  slots/inflow bound (roster slots / entrants a season, plan R2, thresholds §0.2), not the exit constants; only
+  composition (and the forced retirement ages) can move A1/A2 medians. The replay's inflow is lower than RPLY's in
+  absolute terms only because its roster is smaller in proportion — turnover per roster slot matches RPLY
+  (replay ~14–15% vs RPLY 15.8% / 14.1%) — not because careers run long by construction.
+- **The (B) spike compares retirements with retirements.** The replay's exits are the calibration projection's
+  hazards: releases below the cut line, the base age/OVR hazard, and forced age exits. The policy models voluntary
+  retirement only. Compared like for like with Madden's own observed retirements (RPLY features_* §10), the
+  policy's intents are of the same order as the observed level — 0.81–0.82× on the p5-02 spike, not the 0.36× a
+  leaver comparison once suggested — while the replay's TOTAL leaver count is ~3.3× the unique intents because most
+  of its exits are releases/cuts the policy does not model. The replay cannot model voluntary retirement
+  separately, so the (A) hazard's composition is a proxy — projection-only, as Q1 says. The spike's
+  OVR->employability and games->health mappings are stated stand-ins, not live predictions.
 
 Fidelity: the first three replay seasons are compared report-only against the RPLY observables that the replay
 can produce (exits/rookies vs newcomers, roster size, 90+/mean OVR/mean age, share of players with games) and
@@ -106,10 +130,14 @@ COMBINED_WEIGHTS = (0.5, 0.5)              # §2.5 search objective: 0.5 * shape
 MIN_RUNWAY_A1 = 12                         # entry_season <= horizon_last - 11
 MIN_RUNWAY_A6 = 4                          # entry_season <= horizon_last - 3
 STARTED_GAMES = 8                          # the real "started season" bar, reused by proxy P1
+MIN_SOURCES = 5                            # a cohort from fewer distinct source players is flagged (U7 HIGH-3)
 REPLAY_ORIGIN = "snapshot"
 GENERATED = "generated"
 NOT_MEASURED = "NOT MEASURED"
+NOT_COMPARABLE = "NOT COMPARABLE"           # measured but not the target's measure: no penalty (U7 HIGH-2)
 PASS, FAIL = "PASS", "FAIL"
+A7_TRUE_DEFINITION = ("games in the rookie's first season **with a stat line** (0 when he never appeared), "
+                      "per decision_targets.py:1000-1012")
 
 SPIKE_UNIVERSE = "mu:progression-long-replay"
 SPIKE_OVR_LOW, SPIKE_OVR_HIGH = 55.0, 95.0  # ability.employability = clamp((ovr - 55) / 40, 0, 1)
@@ -151,6 +179,7 @@ def _career_records(history):
             "length": last["season"] - entry + 1, "completed": pid in exits, "exit": exits.get(pid),
             "age_last": last["age"], "group": DC.mu_group_of(first.get("engine_position")),
             "draft_round": first.get("draft_round"), "first_games": first["games"],
+            "source_id": first.get("source_id"),
             "started_P1": sum(1 for r in records if r["starter"] and r["games"] >= STARTED_GAMES),
             "started_P2": sum(1 for r in records if r["starter"]),
             "records": records,
@@ -193,6 +222,18 @@ def _mean(values):
     return round(sum(values) / len(values), 2) if values else None
 
 
+def _n_sources(sources):
+    """Distinct source players behind a cohort, or None when the records carry no source_id (a synthetic or
+    old-shape history). A cohort cloned from a few source players has an effective sample far below its n."""
+    return len(sources) if sources else None
+
+
+def _source_flagged(sources):
+    """True when the cohort is built from fewer than MIN_SOURCES distinct source players (U7 HIGH-3). Unknown
+    provenance (no source_id at all) is not flagged: the flag means 'we know, and it is too few'."""
+    return bool(sources) and len(sources) < MIN_SOURCES
+
+
 def cohorts_from_careers(careers, first_season, last_season):
     """The §2.3 cohorts from per-player career records (poolable across seeds: records are a list, never a dict
     keyed by pid, because the replay mints the same pid range for every seed)."""
@@ -212,9 +253,10 @@ def cohorts_from_careers(careers, first_season, last_season):
         return {"horizon": horizon, "population": population,
                 "A1": {"groups": {}, "pooled": {"n_completed": 0, "n_censored": 0, "median": None, "mean": None,
                                                 "km_median": None, "censored_share": None}, "snapshot_origin": {}},
-                "A2": {"groups": {}, "snapshot_origin": {}}, "A6": {"P1": {}, "P2": {}},
+                "A2": {"groups": {}, "snapshot_origin": {}},
+                "A6": {key: {} for key in ("P1", "P2", "P1_no_kp", "P2_no_kp")},
                 "A7": {"n": 0, "median_games": None, "mean_games": None, "share_8plus": None,
-                       "share_12plus": None}}
+                       "share_12plus": None, "n_sources": None, "source_flagged": False}}
 
     a1, a2 = {}, {}
     pooled = {"completed": [], "censored": [], "durations": [], "events": []}
@@ -224,16 +266,23 @@ def cohorts_from_careers(careers, first_season, last_season):
         grp = c["group"]
         if grp is None:
             continue
-        row = a1.setdefault(grp, {"completed": [], "censored": [], "durations": [], "events": []})
+        row = a1.setdefault(grp, {"completed": [], "censored": [], "durations": [], "events": [],
+                                  "sources_completed": set(), "sources_all": set()})
         row["durations"].append(c["length"])
         row["events"].append(c["completed"])
+        if c.get("source_id") is not None:
+            row["sources_all"].add(c["source_id"])
         pooled["durations"].append(c["length"])
         pooled["events"].append(c["completed"])
         if c["completed"]:
             row["completed"].append(c["length"])
             pooled["completed"].append(c["length"])
-            ages = a2.setdefault(grp, [])
-            ages.append(c["age_last"])
+            if c.get("source_id") is not None:
+                row["sources_completed"].add(c["source_id"])
+            a2row = a2.setdefault(grp, {"ages": [], "sources": set()})
+            a2row["ages"].append(c["age_last"])
+            if c.get("source_id") is not None:
+                a2row["sources"].add(c["source_id"])
         else:
             row["censored"].append(c["length"])
             pooled["censored"].append(c["length"])
@@ -247,6 +296,8 @@ def cohorts_from_careers(careers, first_season, last_season):
             "median": _median(row["completed"]), "mean": _mean(row["completed"]),
             "km_median": km_median(row["durations"], row["events"]),
             "censored_share": round(n_x / (n_c + n_x), 4) if (n_c + n_x) else None,
+            "n_sources": _n_sources(row["sources_completed"]),
+            "source_flagged": _source_flagged(row["sources_completed"]),
         }
     a1_pooled = {
         "n_completed": len(pooled["completed"]), "n_censored": len(pooled["censored"]),
@@ -269,30 +320,46 @@ def cohorts_from_careers(careers, first_season, last_season):
     a1_snap = {g: {"n": v["n"], "n_completed": v["n_completed"], "median": _median(v["lengths"]),
                    "mean": _mean(v["lengths"])} for g, v in sorted(snap_a1.items())}
     a2_snap = {g: {"n": len(v), "median": _median(v), "mean": _mean(v)} for g, v in sorted(snap_a2.items())}
-    a2_groups = {g: {"n": len(v), "median": _median(v), "mean": _mean(v)} for g, v in sorted(a2.items())}
+    a2_groups = {g: {"n": len(v["ages"]), "median": _median(v["ages"]), "mean": _mean(v["ages"]),
+                     "n_sources": _n_sources(v["sources"]), "source_flagged": _source_flagged(v["sources"])}
+                 for g, v in sorted(a2.items())}
 
-    # A6: 4+ seasons of runway, started seasons by both proxies
-    a6 = {"P1": {}, "P2": {}}
+    # A6: 4+ seasons of runway, started seasons by both proxies, with and without K/P (U7 HIGH-3). Replacement
+    # rookies inherit their source's draft round, so a K/P source makes clones of 1-2 players look like a round's
+    # population; the monotonic check is scored on the without-K/P series and both are reported.
+    a6 = {key: {} for key in ("P1", "P2", "P1_no_kp", "P2_no_kp")}
     for c in generated:
         if c["entry"] is None or c["last"] is None or c["entry"] > last_season - (MIN_RUNWAY_A6 - 1):
             continue
         rnd = c["draft_round"]
         for proxy, key in (("P1", "started_P1"), ("P2", "started_P2")):
-            row = a6[proxy].setdefault(rnd, {"n": 0, "n_started_2plus": 0})
-            row["n"] += 1
-            row["n_started_2plus"] += c[key] >= 2
+            for series in (proxy, f"{proxy}_no_kp"):
+                if series.endswith("_no_kp") and c["group"] in ("K", "P"):
+                    continue
+                row = a6[series].setdefault(rnd, {"n": 0, "n_started_2plus": 0, "sources": set()})
+                row["n"] += 1
+                row["n_started_2plus"] += c[key] >= 2
+                if c.get("source_id") is not None:
+                    row["sources"].add(c["source_id"])
     for proxy in a6:
         for rnd, row in a6[proxy].items():
             row["share_started_2plus"] = round(row["n_started_2plus"] / row["n"], 4) if row["n"] else None
+            row["n_sources"] = _n_sources(row["sources"])
+            row["source_flagged"] = _source_flagged(row["sources"])
+            del row["sources"]
 
     # A7: rookie usage, drafted skill players (all groups except OL, mirroring decision_targets.py:1000-1005)
-    games = [c["first_games"] for c in generated if c["group"] not in (None, "OL")]
+    a7_players = [c for c in generated if c["group"] not in (None, "OL")]
+    games = [c["first_games"] for c in a7_players]
+    a7_sources = {c["source_id"] for c in a7_players if c.get("source_id") is not None}
     a7 = {
         "n": len(games),
         "median_games": _median(games),
         "mean_games": _mean(games),
         "share_8plus": round(sum(1 for g in games if g >= 8) / len(games), 4) if games else None,
         "share_12plus": round(sum(1 for g in games if g >= 12) / len(games), 4) if games else None,
+        "n_sources": _n_sources(a7_sources),
+        "source_flagged": _source_flagged(a7_sources),
     }
     return {"horizon": horizon, "population": population,
             "A1": {"groups": a1_groups, "pooled": a1_pooled, "snapshot_origin": a1_snap},
@@ -308,9 +375,21 @@ def cohorts(history):
 
 # ---------------------------------------------------------------- gate scoring
 
-def _gate(gate, n, observed, target, tolerance, group=None, round_=None, note=""):
+def _gate(gate, n, observed, target, tolerance, group=None, round_=None, note="", n_sources=None,
+          source_flagged=False, comparable=True):
+    """One gate row. A comparable gate with n < MIN_COHORT or no observed value is NOT MEASURED (never a silent
+    pass, and it is charged the 2.0 penalty by long_error). A NOT COMPARABLE gate (A7) is measured but is not the
+    target's measure: it is printed with its values and true definition, its would-be error is kept in
+    `error_if_scored` for the denominator the report prints, and long_error charges it nothing."""
     row = {"gate": gate, "group": group, "round": round_, "n": n, "observed": observed, "target": target,
-           "tolerance": tolerance, "error": None, "status": NOT_MEASURED, "note": note}
+           "tolerance": tolerance, "error": None, "status": NOT_MEASURED, "note": note,
+           "n_sources": n_sources, "source_flagged": bool(source_flagged), "comparable": bool(comparable)}
+    if not comparable:
+        row["status"] = NOT_COMPARABLE
+        if n >= MIN_COHORT and observed is not None:
+            row["error_if_scored"] = round(min(abs(observed - target) / tolerance, GATE_ERROR_CAP), 4)
+        row["note"] = note or "the replay cannot measure this target's definition"
+        return row
     if n < MIN_COHORT or observed is None:
         row["note"] = note or f"n={n} below MIN_COHORT {MIN_COHORT}: not measured"
         return row
@@ -320,10 +399,26 @@ def _gate(gate, n, observed, target, tolerance, group=None, round_=None, note=""
     return row
 
 
+def _monotonic_chain(rows):
+    """[(round, share)] over rounds with a measured share (n >= MIN_COHORT), ascending rounds. Used for both the
+    scored without-K/P chain and the report-only with-K/P sensitivity chain."""
+    return [(rnd, (rows.get(rnd) or {}).get("share_started_2plus"))
+            for rnd in range(1, 8)
+            if (rows.get(rnd) or {}).get("n", 0) >= MIN_COHORT
+            and (rows.get(rnd) or {}).get("share_started_2plus") is not None]
+
+
+def _chain_text(chain):
+    return " → ".join(f"R{rnd} {value:.0%}" for rnd, value in chain)
+
+
 def gate_detail(cohorts_, targets, proxy="P1"):
     """One entry per gate: {gate, group, round, n, observed, target, tolerance, error, status}. Measured gates
     use the §2.3 tolerances; n < MIN_COHORT is NOT MEASURED (never a silent pass). The A6 monotonic check is
-    scored as one error unit per ascending adjacent pair among measured rounds (0 = non-increasing)."""
+    scored as one error unit per ascending adjacent pair among measured rounds (0 = non-increasing) and runs on
+    the WITHOUT-K/P series (U7 HIGH-3); the with-K/P chain is printed beside it in the report. A7 is NOT
+    COMPARABLE and contributes nothing to long_error (U7 HIGH-2). Every cohort gate carries its distinct
+    source-player count and a flag below MIN_SOURCES."""
     gates = []
     drafted_cl = (targets.get("career_length") or {}).get("drafted") or {}
     for grp in GROUP_ORDER:
@@ -332,59 +427,88 @@ def gate_detail(cohorts_, targets, proxy="P1"):
             continue
         row = cohorts_["A1"]["groups"].get(grp) or {}
         tol = A1_TOL_LONG if grp in LONG_MEDIAN_GROUPS else A1_TOL
-        gates.append(_gate(f"A1.{grp}", row.get("n_completed", 0), row.get("median"), tgt, tol, group=grp))
+        gates.append(_gate(f"A1.{grp}", row.get("n_completed", 0), row.get("median"), tgt, tol, group=grp,
+                           n_sources=row.get("n_sources"), source_flagged=row.get("source_flagged")))
     drafted_ra = (targets.get("retirement_age") or {}).get("drafted") or {}
     for grp in GROUP_ORDER:
         tgt = (drafted_ra.get(grp) or {}).get("median")
         if tgt is None:
             continue
         row = cohorts_["A2"]["groups"].get(grp) or {}
-        gates.append(_gate(f"A2.{grp}", row.get("n", 0), row.get("median"), tgt, A2_TOL, group=grp))
+        gates.append(_gate(f"A2.{grp}", row.get("n", 0), row.get("median"), tgt, A2_TOL, group=grp,
+                           n_sources=row.get("n_sources"), source_flagged=row.get("source_flagged")))
 
     prefix = "A6." if proxy == "P1" else f"A6.{proxy}."
     by_round = (targets.get("draft_by_round") or {})
-    measured = []
     for rnd in range(1, 8):
         tgt = (by_round.get(str(rnd)) or {}).get("share_started_2plus")
         if tgt is None:
             continue
         row = (cohorts_["A6"].get(proxy) or {}).get(rnd) or {}
-        gate = _gate(f"{prefix}round{rnd}", row.get("n", 0), row.get("share_started_2plus"), tgt, SHARE_TOL,
-                     round_=rnd)
-        gates.append(gate)
-        if gate["status"] != NOT_MEASURED:
-            measured.append((rnd, gate["observed"]))
+        gates.append(_gate(f"{prefix}round{rnd}", row.get("n", 0), row.get("share_started_2plus"), tgt, SHARE_TOL,
+                           round_=rnd, n_sources=row.get("n_sources"),
+                           source_flagged=row.get("source_flagged")))
+    no_kp = cohorts_["A6"].get(f"{proxy}_no_kp") or {}
+    with_kp = cohorts_["A6"].get(proxy) or {}
+    measured = _monotonic_chain(no_kp)
     if len(measured) >= 2:
         violations = sum(1 for i in range(len(measured) - 1) if measured[i][1] < measured[i + 1][1] - 1e-9)
+        chain_all = _chain_text(_monotonic_chain(with_kp))
         gates.append({"gate": f"{prefix}monotonic", "group": None, "round": None,
-                      "n": sum(1 for _ in measured), "observed": " → ".join(f"R{r} {v:.0%}" for r, v in measured),
+                      "n": sum(1 for _ in measured), "observed": _chain_text(measured),
                       "target": "non-increasing", "tolerance": 1.0,
                       "error": float(min(violations, GATE_ERROR_CAP)),
                       "status": PASS if violations == 0 else FAIL,
-                      "note": "" if violations == 0 else f"{violations} ascending pair(s)"})
+                      "n_sources": None, "source_flagged": False, "comparable": True,
+                      "note": ("without K/P" + ("" if violations == 0 else f": {violations} ascending pair(s)"))
+                              + f"; with K/P: {chain_all}"})
     else:
         gates.append({"gate": f"{prefix}monotonic", "group": None, "round": None, "n": len(measured),
                       "observed": None, "target": "non-increasing", "tolerance": 1.0, "error": None,
-                      "status": NOT_MEASURED, "note": "fewer than two measured rounds"})
+                      "status": NOT_MEASURED, "n_sources": None, "source_flagged": False, "comparable": True,
+                      "note": "fewer than two measured rounds without K/P"})
 
     tru = targets.get("rookie_usage") or {}
     a7 = cohorts_["A7"] or {}
+    a7_note = (f"NOT COMPARABLE: the replay gives every player his role's mean games ±1 less the injury rate, "
+               f"so this is not the target's measure ({A7_TRUE_DEFINITION}); a real games distribution is needed "
+               "before A7 can be a gate")
     if tru.get("median_games") is not None:
         gates.append(_gate("A7.median_games", a7.get("n", 0), a7.get("median_games"), tru["median_games"],
-                           ROOKIE_MEDIAN_TOL))
+                           ROOKIE_MEDIAN_TOL, note=a7_note, n_sources=a7.get("n_sources"),
+                           source_flagged=a7.get("source_flagged"), comparable=False))
     for key in ("share_8plus", "share_12plus"):
         if tru.get(key) is not None:
-            gates.append(_gate(f"A7.{key}", a7.get("n", 0), a7.get(key), tru[key], SHARE_TOL))
+            gates.append(_gate(f"A7.{key}", a7.get("n", 0), a7.get(key), tru[key], SHARE_TOL, note=a7_note,
+                               n_sources=a7.get("n_sources"), source_flagged=a7.get("source_flagged"),
+                               comparable=False))
     return gates
+
+
+def not_comparable_summary(detail):
+    """The gate-error units A7 leaves out of long_error (U7 HIGH-2): {n, gates, units, scored_units, total_units,
+    share}. `units` is what the NOT COMPARABLE gates would have contributed at the §2.5 error cap; the denominator
+    is the same sum with them included, so a reader sees how much of the objective the search cannot move."""
+    excluded = [g for g in detail if g.get("status") == NOT_COMPARABLE]
+    scored = sum(g["error"] for g in detail if g.get("error") is not None)
+    units = sum(g.get("error_if_scored") or 0.0 for g in excluded)
+    total = scored + units
+    return {"n": len(excluded), "gates": [g["gate"] for g in excluded], "units": round(units, 4),
+            "scored_units": round(scored, 4), "total_units": round(total, 4),
+            "share": round(units / total, 4) if total else None}
 
 
 def long_error(detail):
     """§2.5: (mean of capped gate errors over measured gates with a fixed 2.0 per NOT MEASURED gate,
-    penalised gate names). None when there is no gate at all."""
+    penalised gate names). None when there is no gate at all. A NOT COMPARABLE gate (A7) is excluded entirely, with
+    NO penalty (U7 HIGH-2) — it is measured, just not the target's measure; `not_comparable_summary` reports the
+    units that leaves out of the objective."""
     values, penalised = [], []
     for gate in detail:
         if gate.get("status") == NOT_MEASURED:
             penalised.append(gate["gate"])
+        elif gate.get("status") == NOT_COMPARABLE:
+            continue
         elif gate.get("error") is not None:
             values.append(min(gate["error"], GATE_ERROR_CAP))
     total = values + [NOT_MEASURED_PENALTY] * len(penalised)
@@ -394,13 +518,16 @@ def long_error(detail):
 # ---------------------------------------------------------------- combined score (§2.5)
 
 def score_long(history, targets, proxy="P1"):
-    """The long half of the §2.5 objective for one retained history: {long_error, gates, penalised, cohorts}.
-    Built entirely on U2's cohorts()/gate_detail()/long_error(), so an unmeasurable cohort degrades through the
-    2.0 NOT MEASURED penalty and never raises; `penalised` names the gates that were charged it."""
+    """The long half of the §2.5 objective for one retained history: {long_error, gates, penalised, not_comparable,
+    cohorts}. Built entirely on U2's cohorts()/gate_detail()/long_error(), so an unmeasurable cohort degrades
+    through the 2.0 NOT MEASURED penalty and never raises; `penalised` names the gates that were charged it, and
+    `not_comparable` names the gates (A7) excluded from the objective with no penalty and the units that leaves
+    out."""
     co = cohorts(history)
     gates = gate_detail(co, targets, proxy=proxy)
     value, penalised = long_error(gates)
-    return {"long_error": value, "gates": gates, "penalised": penalised, "cohorts": co}
+    return {"long_error": value, "gates": gates, "penalised": penalised,
+            "not_comparable": not_comparable_summary(gates), "cohorts": co}
 
 
 def _weights(weights):
@@ -465,19 +592,24 @@ def combined_score(history, careers, targets, proxy="P1", weights=COMBINED_WEIGH
         "long_error": long["long_error"],
         "gates": long["gates"],
         "penalised": long["penalised"],
+        "not_comparable": long["not_comparable"],
         "weights": [w_shape, w_long],
         "proxy": proxy,
     }
     return {"score": score, "shape_error": shape_error, "long_error": long["long_error"],
-            "gates": long["gates"], "penalised": long["penalised"], "detail": detail}
+            "gates": long["gates"], "penalised": long["penalised"],
+            "not_comparable": long["not_comparable"], "detail": detail}
 
 
 def objective_rows(combined):
     """The combined evaluation as report-shaped rows: every legacy shape/career row plus one `long.<gate>` row per
-    gate. A NOT MEASURED gate carries the fixed 2.0 the objective charges it, so the rows sum to the objective's
-    own terms instead of hiding a gate the search was penalised for."""
+    SCORED gate. A NOT MEASURED gate carries the fixed 2.0 the objective charges it, so the rows sum to the
+    objective's own terms instead of hiding a gate the search was penalised for; a NOT COMPARABLE gate (A7) is not
+    an objective term and is omitted (its values are printed in the report's own A7 block)."""
     rows = list((combined.get("detail") or {}).get("legacy_rows") or [])
     for gate in combined.get("gates") or []:
+        if gate.get("status") == NOT_COMPARABLE:
+            continue
         rows.append({"key": f"long.{gate['gate']}", "sim": gate.get("observed"), "target": gate.get("target"),
                      "tol": gate.get("tolerance"),
                      "error": gate["error"] if gate.get("error") is not None else NOT_MEASURED_PENALTY,
@@ -496,6 +628,24 @@ def _load_json(path):
 
 
 _PLAYERS_WITH_LINES = re.compile(r"players with lines:\s*([0-9,]+)")
+_OBSERVED_RETIREMENTS = re.compile(r"^\|\s*`observed`[^|]*\|\s*([0-9][0-9,]*)\s*\|")
+
+
+def _observed_retirements(year, rply_dir):
+    """Madden's own retirements for an RPLY season from `features_{year}.md` §10 (the `observed` metric row), or
+    None when the file is absent/unreadable or the row is missing (reported NOT AVAILABLE, never guessed). This is
+    the like-for-like comparison for the retirement policy's intents (U7 HIGH-1): `player_retirements` rows, not
+    the replay's releases/cuts."""
+    path = os.path.join(rply_dir, f"features_{year}.md")
+    try:
+        with open(path) as f:
+            for line in f:
+                m = _OBSERVED_RETIREMENTS.match(line.strip())
+                if m:
+                    return int(m.group(1).replace(",", ""))
+    except OSError:
+        return None
+    return None
 
 
 def _players_with_lines(path):
@@ -565,6 +715,9 @@ def fidelity(history, rply_dir=DEFAULT_RPLY):
             out["roster"][str(year)] = {"rply_roster_slots": rply["roster_slots"],
                                         "ratio": round(history["players"] / rply["roster_slots"], 3)
                                         if history.get("players") else None}
+            if history.get("players") and rply.get("newcomers"):
+                row["replay_turnover"] = round(season["exits"] / history["players"], 4)
+                row["rply_turnover"] = round(rply["newcomers"] / rply["roster_slots"], 4)
         sh = season.get("shape") or {}
         shape_row = {"replay_season": season["season"], "rply_year": year,
                      "replay": {k: sh.get(k) for k in ("count_90_plus", "avg_ovr", "avg_age")}}
@@ -643,9 +796,14 @@ def format_fidelity(fid):
         lines.append(f"| {row['replay_season']} | {row['exits']} | {row['rookies']} | {row['rply_year']} | "
                      f"{row['rply_newcomers']} | {row['rply_drafted']} | {row['rply_undrafted']} | "
                      f"{row['ratio_exits']} | {row['ratio_rookies']} |")
-    lines += ["", "The scale gap is reference-class size vs true inflow: the replay's expected exits are pinned to "
-              "its rookie class each season (S8), so `exits/newcomers` below 1 is the inflow shortfall, not a "
-              "hazard result.", "", "### League shape vs RPLY snapshots", "",
+    lines += ["", "The replay's inflow is lower than RPLY's in absolute terms only because its roster is smaller in "
+              "proportion: turnover per roster slot matches RPLY ("
+              + "; ".join(f"{row['rply_year']}: {row['replay_turnover']:.1%} vs {row['rply_turnover']:.1%}"
+                          for row in fid["inflow"]
+                          if row.get("replay_turnover") is not None and row.get("rply_turnover") is not None)
+              + "). The replay's expected exits are pinned to its rookie class each season (S8), so "
+              "`exits/newcomers` below 1 is a scale difference, not a hazard result and not careers running long "
+              "by construction.", "", "### League shape vs RPLY snapshots", "",
               "| replay season | RPLY year | count 90+ (replay / RPLY) | mean OVR | mean age |", "|---|---|---|---|---|"]
     for row in fid["shape"]:
         if row.get("status") != "OK":
@@ -698,29 +856,50 @@ def _employability(ovr):
     return max(0.0, min(1.0, (float(ovr) - SPIKE_OVR_LOW) / (SPIKE_OVR_HIGH - SPIKE_OVR_LOW)))
 
 
-def _context(record, starter_games):
-    games = max(0, min(int(record["games"]), int(starter_games) or 17))
+def _context(record, expected_games):
+    """A RetirementContext from replay fields only. `expected_games` is the mean games of the player's OWN role
+    (the starter mean for a starter, the backup mean for a backup), so a healthy player of either role has burden 0
+    — comparing a healthy backup with the starter mean charged him ~0.34 for nothing (U7 LOW/MED-6)."""
+    games = max(0, min(int(record["games"]), int(expected_games) or 17))
+    expected = float(expected_games) or 17.0
+    burden = max(0.0, min(1.0, (expected - games) / expected))
     return RP.RetirementContext(
         universe_id=SPIKE_UNIVERSE, person_key=f"replay:{record['pid']}", player_id=record["pid"],
         pgid=record["pid"], earned_season=record["season"], decision_season=record["season"],
         age=record["age"], position=record.get("engine_position") or record.get("position"),
         ability={"coverage": "partial", "employability": _employability(record["ovr"])},
-        health={"coverage": "partial", "burden": round(max(0.0, min(1.0, (starter_games - games) / starter_games)), 3)},
+        health={"coverage": "partial", "burden": round(burden, 3)},
         opportunity={"coverage": "complete", "has_contract": True, "market_open": False, "offer_ids": []},
         career={"verified_seasons": int(record.get("years_pro") or 0)},
         earnings={"secure": None}, goals=(), attachment={}, feature_view=None,
         evidence={"source": "replay", "ovr": record["ovr"], "games": games})
 
 
-def retirement_spike(snapshot, seasons=5, seed=0, cap_s=1800, log=None):
+def _exit_split(exits_detail):
+    """release / hazard / forced counts for one season's exits_detail (U7 HIGH-1). Forced (the age cliff) and
+    release (years_pro >= 1 and OVR below the group's cut line) are the engine's own hazard terms; everything else
+    left by the age/OVR draw is the base hazard."""
+    release = sum(1 for e in exits_detail or [] if e.get("release"))
+    forced = sum(1 for e in exits_detail or [] if e.get("forced"))
+    total = len(exits_detail or [])
+    return {"release": release, "forced": forced, "hazard": total - release - forced, "total": total}
+
+
+def retirement_spike(snapshot, seasons=5, seed=0, cap_s=1800, rply_dir=DEFAULT_RPLY, log=None):
     """§2.4(B): replay `seasons` with retained histories, then run calibrated_active_policy over every
-    player-season through evaluate_active_retirement (features off, native_status Signed). Capped at `cap_s`
-    wall; a capped run reports partial counts and stops rather than pretending to have finished."""
+    player-season through evaluate_active_retirement (features off, native_status Signed). Each season reports its
+    exits split into release / hazard / forced, the policy's intents, and Madden's own observed retirements from
+    RPLY features_{year}.md §10 (NOT AVAILABLE when the file is absent) — retirements against retirements, not
+    retirements against all leavers (U7 HIGH-1). Per-season intent counts are evaluations; `intents_total` is
+    unique players, because a player kept can be evaluated again next season. Capped at `cap_s` wall; a capped run
+    reports partial counts and stops rather than pretending to have finished."""
     log = log or (lambda *_: None)
     t0 = time.time()
     history = PF.replay(snapshot, seasons=seasons, seed=seed, retain_players=True)
     replay_s = time.time() - t0
-    starter_games = float((history.get("role_games") or {}).get("starter") or 16.0)
+    role_games = history.get("role_games") or {}
+    starter_games = float(role_games.get("starter") or 16.0)
+    backup_games = float(role_games.get("backup") or 8.0)
     policy = RP.calibrated_active_policy()
     seasons_out, intents, blocked_position, incomplete = [], {}, 0, False
     build_s = eval_s = 0.0
@@ -734,7 +913,8 @@ def retirement_spike(snapshot, seasons=5, seed=0, cap_s=1800, log=None):
             if record.get("engine_position") not in policy.position_groups:
                 blocked_position += 1
                 continue
-            ctxs.append((record, _context(record, starter_games)))
+            expected = starter_games if record.get("starter") else backup_games
+            ctxs.append((record, _context(record, expected)))
         build_s += time.time() - b0
         e0 = time.time()
         intents_this = []
@@ -746,8 +926,13 @@ def retirement_spike(snapshot, seasons=5, seed=0, cap_s=1800, log=None):
                 intents.setdefault(record["pid"], record)
         eval_s += time.time() - e0
         ages = [r["age"] for r in intents_this]
+        split = _exit_split(season.get("exits_detail"))
+        observed = _observed_retirements(season["season"], rply_dir)
         seasons_out.append({"season": season["season"], "evaluated": len(ctxs), "intents": len(intents_this),
                             "intent_age_median": _median(ages), "replay_exits": season.get("exits"),
+                            "release": split["release"], "hazard": split["hazard"], "forced": split["forced"],
+                            "observed_retirements": observed,
+                            "intents_vs_observed": round(len(intents_this) / observed, 3) if observed else None,
                             "intent_share_of_evaluated": round(len(intents_this) / len(ctxs), 4) if ctxs else None})
     total_s = time.time() - t0
     by_group = defaultdict(list)
@@ -762,6 +947,9 @@ def retirement_spike(snapshot, seasons=5, seed=0, cap_s=1800, log=None):
         grp = DC.mu_group_of(e.get("engine_position"))
         if grp:
             exit_by_group[grp].append(e["age"])
+    split_total = _exit_split(exits)
+    observed_total = sum(s["observed_retirements"] for s in seasons_out if s["observed_retirements"])
+    intents_with_observed = sum(s["intents"] for s in seasons_out if s["observed_retirements"])
     status = "timeout" if incomplete else "ok"
     changed = bool(blocked_position) and not intents
     if changed:
@@ -769,9 +957,10 @@ def retirement_spike(snapshot, seasons=5, seed=0, cap_s=1800, log=None):
     out = {"status": status, "requested_seasons": seasons, "seed": seed, "policy_version": policy.version,
            "mapping": {
                "ability": "ability.employability = clamp((ovr - 55) / 40, 0, 1), coverage partial",
-               "health": f"health.burden = clamp((starter_games - games) / starter_games, 0, 1) with "
-                         f"starter_games={starter_games}, coverage partial (the retained record carries games, "
-                         "not the replay's own missed/IR weeks)",
+               "health": f"health.burden = clamp((expected - games) / expected, 0, 1) with expected = the "
+                         f"starter mean games ({round(starter_games, 2)}) for a starter and the backup mean "
+                         f"({round(backup_games, 2)}) for a backup, coverage partial (the retained record carries "
+                         "games, not the replay's own missed/IR weeks)",
                "opportunity": "coverage complete, has_contract=True, market_open=False, offer_ids=[]",
                "career": "verified_seasons = years_pro; earnings secure=None; goals (); attachment {}; features off",
                "status": "native_status=Signed, checkpoint=OPEN, production=False",
@@ -782,6 +971,14 @@ def retirement_spike(snapshot, seasons=5, seed=0, cap_s=1800, log=None):
            "seasons": seasons_out,
            "exit_age_median": _median(exit_ages), "intent_age_median": _median([r["age"] for r in intents.values()]),
            "intents_total": len(intents), "exits_total": len(exits),
+           "exits_split": split_total,
+           "retirements_only": {
+               "note": "policy intents vs Madden's own observed retirements (RPLY features_* §10); the per-season "
+                       "intent column counts evaluations, the total intents is unique players",
+               "observed_total": observed_total, "intents_in_observed_seasons": intents_with_observed,
+               "ratio": round(intents_with_observed / observed_total, 3) if observed_total else None,
+               "leavers_vs_intents": round(len(exits) / len(intents), 3) if intents else None,
+           },
            "per_group": {grp: {"intent_n": len(by_group.get(grp, [])),
                                "intent_age_median": _median(by_group.get(grp, [])),
                                "exit_n": len(exit_by_group.get(grp, [])),
@@ -797,19 +994,27 @@ def retirement_spike(snapshot, seasons=5, seed=0, cap_s=1800, log=None):
 # ---------------------------------------------------------------- report
 
 def _gate_table(gates):
-    lines = ["| gate | n | observed | target | tol | error | status |", "|---|---|---|---|---|---|---|"]
+    lines = ["| gate | n | observed | target | tol | error | status | sources |",
+             "|---|---|---|---|---|---|---|---|"]
     for g in gates:
         obs = "—" if g.get("observed") is None else g["observed"]
         err = "—" if g.get("error") is None else f"{g['error']:g}"
         tol = "—" if g.get("tolerance") is None else f"{g['tolerance']:g}"
-        lines.append(f"| `{g['gate']}` | {g['n']} | {obs} | {g['target']} | {tol} | {err} | {g['status']} |")
+        sources = g.get("n_sources")
+        src = "—" if sources is None else (f"{sources} ⚠" if g.get("source_flagged") else str(sources))
+        lines.append(f"| `{g['gate']}` | {g['n']} | {obs} | {g['target']} | {tol} | {err} | {g['status']} | {src} |")
     return lines
+
+
+def _fmt_num(value):
+    return "—" if value is None else value
 
 
 def format_report(report):
     """Markdown report. Recommendation-only, no pass/fail verdict anywhere."""
     meta, cost = report["meta"], report["cost"]
     le = report["long_error"]
+    nc = le.get("not_comparable") or {}
     lines = ["# Long-horizon progression measurement (recommendation only)", "",
              f"- Snapshot: `{meta['snapshot']}`",
              f"- Replay: {meta['seasons']} seasons x seeds {meta['seeds']}, retained per-player histories, "
@@ -820,6 +1025,12 @@ def format_report(report):
              f"- **Long error (P1): {le['pooled']}** (per seed: "
              f"{', '.join(f'{s:.3f}' for s in le['by_seed'].values())}); "
              f"penalised NOT MEASURED gates: {', '.join(le['penalised']) or 'none'}"]
+    if nc.get("n"):
+        share = nc.get("share")
+        share_txt = f"{share:.1%}" if share is not None else "0.0%"
+        lines.append(f"- **A7 is NOT COMPARABLE and excluded from long_error with no penalty:** {nc['n']} gate(s) "
+                     f"({', '.join(nc['gates'])}) would have contributed {nc['units']:g} of {nc['total_units']:g} "
+                     f"gate-error units ({share_txt} of the objective's denominator).")
     comb = report.get("combined")
     if comb:
         cp = comb["pooled"]
@@ -831,9 +1042,16 @@ def format_report(report):
               "nothing on their own. The search driver is a later unit.", "",
               "## Caveats carried with every A1/A2 number", "",
              "- **Who exits is tuned; how many is pinned.** The shared exit step scales hazards so expected exits "
-             "equal the reference rookie class size each season (plan S8), so career-length level follows snapshot "
-             "inflow; exit constants redistribute who leaves and move A1/A2 only through composition and the forced "
-             "retirement ages. The inflow ratio is in the fidelity table below.",
+             "equal the reference rookie class size each season (plan S8), so career-length level follows the "
+             "slots/inflow bound (roster slots / entrants a season, plan R2, thresholds §0.2), printed beside the A1 "
+             "table; exit constants redistribute who leaves and move A1/A2 only through composition and the forced "
+             "retirement ages. The replay's inflow is lower than RPLY's in absolute terms only because its roster is "
+             "smaller in proportion — per-slot turnover matches RPLY (see the fidelity table) — not because careers "
+             "run long by construction.",
+             "- **A7 is NOT COMPARABLE.** The replay gives every player his role's mean games ±1 less the injury "
+             "rate, so its 8+ share is ~1 minus that rate whatever the constants are, and the target counts games "
+             "with a stat line (0 for a rookie who never appeared). A7 is printed with its values and excluded from "
+             "long_error with no penalty; a real games distribution is needed before it can be a gate (U7 HIGH-2).",
              "- **Started proxy.** P1 = starter at the season top and games >= 8 (default, JR Q2); P2 = starter "
              "alone, printed as sensitivity. Slots are coarse (REC lumps WR+TE, FRONT lumps DL+LB), recomputed once "
              "a season; the replay has no depth charts (plan S12/R6).",
@@ -841,7 +1059,10 @@ def format_report(report):
              "and is named above; the search cannot profit from an unmeasurable gate.",
              "- **Censoring.** The primary A1 median is completed careers with >=12 seasons of runway; the "
              "Kaplan–Meier median treating horizon-end survivors as censored, and the censored share, are printed "
-             "below (plan R4). Snapshot-origin medians are truncated and report-only.", ""]
+             "below (plan R4). Snapshot-origin medians are truncated and report-only.",
+             "- **Clones (⚠).** A cohort's `sources` column counts distinct source players (the reference rookie's "
+             "pgid). Below 5, the n overstates the effective sample: the p5-02 class has one K and two P, so their "
+             "cohorts are clones of 1–2 players (U7 HIGH-3).", ""]
 
     a1, a2, a6, a7 = report["cohorts"]["A1"], report["cohorts"]["A2"], report["cohorts"]["A6"], report["cohorts"]["A7"]
     pop = report["cohorts"]["population"]
@@ -857,6 +1078,9 @@ def format_report(report):
     p2 = report["gates"].get("A6_P2") or []
     if p2:
         lines += ["### A6 sensitivity: P2 (starter alone)", ""] + _gate_table(p2) + [""]
+    lines += ["`sources` is the cohort's distinct source players; ⚠ marks a cohort from fewer than 5 (clones of "
+              "1–2 snapshot players for K/P). The A6 monotonic check is scored WITHOUT K/P (see the A6 section). "
+              "A7 rows are shown for completeness but are `NOT COMPARABLE` and outside the objective.", ""]
 
     if comb:
         cp = comb["pooled"]
@@ -876,15 +1100,50 @@ def format_report(report):
                   "", f"Career targets from `{comb.get('careers') or 'careers CSV'}`; the pooled shape error is the "
                   "mean of the per-seed shape halves, the pooled long error is scored over the pooled cohorts.", ""]
 
-    lines += ["## A1 censoring and Kaplan–Meier sensitivity", "",
-              "| group | n completed | n censored | completed median | mean | KM median | censored share |",
-              "|---|---|---|---|---|---|---|"]
+    bound = report.get("bound") or {}
+    by_seed = a1.get("by_seed") or {}
+    seed_list = list(meta["seeds"])
+    lines += ["## A1 censoring and Kaplan–Meier sensitivity", ""]
+    if bound.get("mean_career") is not None:
+        turnover = "; ".join(f"{row['rply_year']}: replay {row['replay']:.1%} vs RPLY {row['rply']:.1%}"
+                             for row in bound.get("turnover") or []
+                             if row.get("replay") is not None and row.get("rply") is not None)
+        lines.append(f"- **Slots/inflow bound (plan R2, thresholds §0.2):** {bound['roster_slots']} roster slots / "
+                     f"{bound['inflow']} entrants a season = **{bound['mean_career']} seasons mean career**. "
+                     + (f"Per-slot turnover: {turnover}." if turnover else ""))
+        lines.append("")
+    lines += ["| group | n completed | n censored | per-seed median (n, status) | pooled median | mean | KM median | "
+              "censored share |", "|---|---|---|---|---|---|---|---|"]
+
+    def _seed_cell(grp):
+        bits = []
+        for seed in seed_list:
+            row = (by_seed.get(seed) or by_seed.get(str(seed)) or {}).get(grp)
+            if not row:
+                continue
+            bits.append(f"{_fmt_num(row.get('median'))} ({row.get('n_completed')}, "
+                        f"{(row.get('status') or '—').replace('NOT MEASURED', 'NM')})")
+        return " · ".join(bits) or "—"
+
     for grp, row in [(g, a1["groups"].get(g)) for g in GROUP_ORDER if a1["groups"].get(g)]:
-        lines.append(f"| {grp} | {row['n_completed']} | {row['n_censored']} | {row['median']} | {row['mean']} | "
-                     f"{row['km_median']} | {row['censored_share']} |")
+        lines.append(f"| {grp} | {row['n_completed']} | {row['n_censored']} | {_seed_cell(grp)} | {row['median']} | "
+                     f"{row['mean']} | {row['km_median']} | {row['censored_share']} |")
     p = a1["pooled"]
-    lines.append(f"| **pooled** | {p['n_completed']} | {p['n_censored']} | {p['median']} | {p['mean']} | "
+    lines.append(f"| **pooled** | {p['n_completed']} | {p['n_censored']} | — | {p['median']} | {p['mean']} | "
                  f"{p['km_median']} | {p['censored_share']} |")
+    medians = [row["median"] for row in a1["groups"].values() if row.get("median") is not None]
+    flips = []
+    for grp in GROUP_ORDER:
+        statuses = {((by_seed.get(seed) or by_seed.get(str(seed)) or {}).get(grp) or {}).get("status")
+                    for seed in seed_list}
+        statuses.discard(None)
+        if len(statuses) > 1:
+            flips.append(f"{grp} ({'/'.join(sorted(statuses))})")
+    if medians:
+        lines += ["", f"A1 pooled medians span **{min(medians):g}–{max(medians):g}** across the decision groups; "
+                  f"n_completed and the per-seed median with its status sit beside every pooled median."
+                  + (f" **Status flips between seeds:** {', '.join(flips)} — read the flip, not one seed's verdict."
+                     if flips else " No group's status flips between seeds.")]
     lines += ["", "A1 completed-only median vs KM median is the censoring sensitivity (harness R4): a material gap "
               "means completed-only is biased short for the long-career groups.", ""]
 
@@ -896,18 +1155,58 @@ def format_report(report):
         if row:
             lines.append(f"| {grp} | {row['n']} | {row['median']} | {row['mean']} | "
                          f"{(drafted_ra.get(grp) or {}).get('median', '—')} |")
-    lines += ["", "## A6 started shares by round (P1 and P2)", "",
-              "| round | n | P1 share 2+ | P2 share 2+ | target |", "|---|---|---|---|---|"]
+    lines += ["", "**Age comparison (LOW-7):** the replay's A2 ages are integer start-of-season ages, while the target "
+              "is the player's fractional age at December 31; the replay can therefore read up to ~0.5 years LOW "
+              "(the bias is downward). Read the PASS margins with that direction in mind; the numbers are not "
+              "adjusted.", ""]
+
+    lines += ["## A6 started shares by round (P1 and P2)", "",
+              "| round | n | P1 with K/P | P1 without K/P (n) | P2 with K/P | P2 without K/P (n) | target |",
+              "|---|---|---|---|---|---|---|"]
     drafted_rnd = (report.get("targets") or {}).get("draft_by_round") or {}
     for rnd in range(1, 8):
         r1 = a6["P1"].get(rnd) or {}
+        r1n = a6.get("P1_no_kp", {}).get(rnd) or {}
         r2 = a6["P2"].get(rnd) or {}
+        r2n = a6.get("P2_no_kp", {}).get(rnd) or {}
         lines.append(f"| {rnd} | {r1.get('n', 0)} | {r1.get('share_started_2plus', '—')} | "
-                     f"{r2.get('share_started_2plus', '—')} | "
-                     f"{(drafted_rnd.get(str(rnd)) or {}).get('share_started_2plus', '—')} |")
-    lines += ["", "## A7 rookie usage (generated drafted, all groups except OL)", "",
-              f"- n = {a7['n']}, median games = {a7['median_games']}, mean = {a7['mean_games']}, "
-              f"share 8+ = {a7['share_8plus']}, share 12+ = {a7['share_12plus']}", ""]
+                     f"{r1n.get('share_started_2plus', '—')} ({r1n.get('n', 0)}) | "
+                     f"{r2.get('share_started_2plus', '—')} | {r2n.get('share_started_2plus', '—')} "
+                     f"({r2n.get('n', 0)}) | {(drafted_rnd.get(str(rnd)) or {}).get('share_started_2plus', '—')} |")
+
+    def _mono(rows):
+        chain = _monotonic_chain(rows)
+        if len(chain) < 2:
+            return "not measured"
+        violations = sum(1 for i in range(len(chain) - 1) if chain[i][1] < chain[i + 1][1] - 1e-9)
+        verdict = "PASS" if violations == 0 else f"FAIL ({violations} ascending)"
+        return f"{verdict} — {_chain_text(chain)}"
+
+    lines += ["", f"- **Monotonic, P1 WITHOUT K/P (the scored gate):** {_mono(a6.get('P1_no_kp') or {})}",
+              f"- Monotonic, P1 with K/P (report-only): {_mono(a6.get('P1') or {})}",
+              f"- **Monotonic, P2 WITHOUT K/P (the scored sensitivity gate):** {_mono(a6.get('P2_no_kp') or {})}",
+              f"- Monotonic, P2 with K/P (report-only): {_mono(a6.get('P2') or {})}",
+              "", "Replacement rookies inherit their source player's draft round, and the p5-02 class has one K "
+              "(R6) and two P (R6, R7): the R6 cohort is ~20% K/P clones, which lifts its 2+ started share above "
+              "R5's and fails the monotonic check. The check is therefore scored on the without-K/P series and the "
+              "with-K/P series is shown beside it (U7 HIGH-3). Positions are never pooled to grow n.", ""]
+
+    lines += ["## A7 rookie usage — NOT COMPARABLE (outside the objective)", "",
+              "| metric | replay | target |", "|---|---|---|",
+              f"| n | {a7['n']} | — |",
+              f"| median games | {a7['median_games']} | {((report.get('targets') or {}).get('rookie_usage') or {}).get('median_games', '—')} |",
+              f"| mean games | {a7['mean_games']} | — |",
+              f"| share 8+ | {a7['share_8plus']} | {((report.get('targets') or {}).get('rookie_usage') or {}).get('share_8plus', '—')} |",
+              f"| share 12+ | {a7['share_12plus']} | {((report.get('targets') or {}).get('rookie_usage') or {}).get('share_12plus', '—')} |",
+              "", f"- **True target definition:** {A7_TRUE_DEFINITION}.",
+              "- **Why not comparable:** the replay assigns every player his role's mean games ±1 (backup 9.27, "
+              "starter 14.09) less a 1.2% injury rate, so the 8+ share is ~1 minus that rate whatever the constants "
+              "are, the median 9 is just the backup mean, and a rookie who never appeared still counts games.",
+              "- **Out of the objective:** a NOT COMPARABLE gate is charged no error and no penalty, unlike NOT "
+              "MEASURED (U7 HIGH-2). A real games distribution is needed before A7 can be a gate.",
+              f"- **Units excluded:** {nc.get('n', 0)} gate(s), {nc.get('units', 0):g} of "
+              f"{nc.get('total_units', 0):g} gate-error units ({nc.get('share') or 0:.1%}) are outside the "
+              "denominator long_error averages over.", ""]
 
     sp = report.get("spike") or {}
     lines += ["## (B) retirement-policy spike (§2.4B)", ""]
@@ -923,14 +1222,34 @@ def format_report(report):
                   "player-seasons a season), features off, native_status Signed.",
                   f"- Cost: replay {sp['cost']['replay_s']} s, context build {sp['cost']['context_build_s']} s, "
                   f"evaluate {sp['cost']['evaluate_s']} s ({sp['cost']['us_per_decision']} µs a decision), "
-                  f"total {sp['cost']['total_s']} s of the {sp['cost']['cap_s']} s cap.",
-                  f"- Exit counts: policy intents {sp['intents_total']} vs replay exits {sp['exits_total']} "
-                  f"(median exit age: policy {sp['intent_age_median']} vs replay {sp['exit_age_median']}).", "",
-                  "| season | evaluated | policy intents | replay exits | intent age median |", "|---|---|---|---|---|"]
+                  f"total {sp['cost']['total_s']} s of the {sp['cost']['cap_s']} s cap."]
+        ro = sp.get("retirements_only") or {}
+        split = sp.get("exits_split") or {}
+        if ro:
+            lines.append(f"- **Retirements against retirements:** policy intents {ro.get('intents_in_observed_seasons')} "
+                         f"vs Madden's own observed retirements {ro.get('observed_total')} in the seasons RPLY "
+                         f"measures = **{ro.get('ratio')}×**. The replay's TOTAL leavers are "
+                         f"{sp['exits_total']} ({ro.get('leavers_vs_intents')}× the unique intents) because most of "
+                         f"them are releases ({split.get('release', 0)}), forced age exits ({split.get('forced', 0)}) "
+                         f"and the age/OVR hazard ({split.get('hazard', 0)}) — not retirements.")
+        lines += ["", "| season | evaluated | policy intents | replay exits | release | hazard | forced | observed "
+                      "Madden retirements | intents/observed | intent age median |",
+                  "|---|---|---|---|---|---|---|---|---|---|"]
         lines += [f"| {s['season']} | {s['evaluated']} | {s['intents']} | {s['replay_exits']} | "
+                  f"{s.get('release', '—')} | {s.get('hazard', '—')} | {s.get('forced', '—')} | "
+                  f"{s.get('observed_retirements') if s.get('observed_retirements') is not None else 'NOT AVAILABLE'} "
+                  f"| {s.get('intents_vs_observed') if s.get('intents_vs_observed') is not None else '—'} | "
                   f"{s['intent_age_median']} |" for s in sp["seasons"]]
-        lines += ["", "| group | policy intent n | policy age median | replay exit n | replay exit age median | "
-                      "RPLY 2028 A2 median | (A) long-run A2 median |",
+        lines += ["", "The per-season intent column counts **evaluations** (a player kept can be evaluated again the "
+                  "next season); `intents_total` = "
+                  f"{sp.get('intents_total')} counts **unique players**, which is why the per-season column sums "
+                  "above it. Comparing intents with all leavers is the wrong test: the replay's exits are the "
+                  "calibration projection's hazards (releases below the cut line + the base hazard + forced age "
+                  "exits), while the policy models voluntary retirement only. The replay cannot model voluntary "
+                  "retirement separately, so the (A) hazard's composition is a proxy — **projection-only, as Q1 "
+                  "says** — while the retirements-only ratio above is the honest transfer check.", "",
+                  "| group | policy intent n | policy age median | replay exit n | replay exit age median | "
+                  "RPLY 2028 A2 median | (A) long-run A2 median |",
                   "|---|---|---|---|---|---|---|"]
         ref = sp.get("reference") or {}
         rply_a2 = ref.get("rply_2028_A2") or {}
@@ -993,6 +1312,7 @@ def measure(snapshot, seasons=20, seeds=(0,), targets=None, careers=None, rply_d
     seeds = tuple(seeds) or (0,)
     t_start = time.time()
     careers_pool, per_seed_seconds, per_seed_error, histories = [], [], {}, []
+    per_seed_a1 = {}
     combined_by_seed = {}
     for seed in seeds:
         t0 = time.time()
@@ -1002,8 +1322,13 @@ def measure(snapshot, seasons=20, seeds=(0,), targets=None, careers=None, rply_d
         histories.append(history)
         log(f"seed {seed}: {seasons} seasons in {seconds:.1f} s ({seconds / max(1, seasons):.2f} s/season)")
         careers_pool.extend(_career_records(history))
-        detail = gate_detail(cohorts(history), targets, proxy="P1")
+        co_seed = cohorts(history)
+        detail = gate_detail(co_seed, targets, proxy="P1")
         per_seed_error[seed] = long_error(detail)[0]
+        statuses = {g["gate"]: g["status"] for g in detail}
+        per_seed_a1[seed] = {grp: {"n_completed": row["n_completed"], "median": row["median"],
+                                   "status": statuses.get(f"A1.{grp}")}
+                             for grp, row in co_seed["A1"]["groups"].items()}
         if careers is not None:
             combined = combined_score(history, careers, targets, proxy="P1")
             combined_by_seed[seed] = {"score": combined["score"], "shape_error": combined["shape_error"],
@@ -1011,6 +1336,7 @@ def measure(snapshot, seasons=20, seeds=(0,), targets=None, careers=None, rply_d
                                       "penalised": combined["penalised"]}
     first, last, _ = _horizon(histories[0])
     pooled = cohorts_from_careers(careers_pool, first, last)
+    pooled["A1"]["by_seed"] = per_seed_a1
     gates_p1 = gate_detail(pooled, targets, proxy="P1")
     gates_p2 = gate_detail(pooled, targets, proxy="P2")
     gates_p2 = [g for g in gates_p2 if g["gate"].startswith("A6.")]
@@ -1033,16 +1359,33 @@ def measure(snapshot, seasons=20, seeds=(0,), targets=None, careers=None, rply_d
         }
 
     fid = fidelity(histories[0], rply_dir)
+    league_size = histories[0].get("players")
+    if snapshot.get("_league"):
+        ref_class = len(snapshot.get("rookies") or [])
+    else:
+        ref_class = len(PF.league_from_snapshot(snapshot)["rookies"])
+    ref_class = ref_class or league_size
+    bound = {"roster_slots": league_size, "inflow": ref_class,
+             "mean_career": round(league_size / ref_class, 2) if ref_class and league_size else None,
+             "note": "mean career ≈ roster slots / entrants a season (plan R2, thresholds §0.2)",
+             "turnover": [{"rply_year": row["rply_year"], "replay": row.get("replay_turnover"),
+                           "rply": row.get("rply_turnover")}
+                          for row in fid["inflow"] if row.get("replay_turnover") is not None]}
     spike_out = None
     if spike:
         log(f"(B) retirement-policy spike: {spike_seasons} seasons, cap {spike_cap_s} s")
-        spike_out = retirement_spike(snapshot, seasons=spike_seasons, seed=int(seeds[0]), cap_s=spike_cap_s, log=log)
+        spike_out = retirement_spike(snapshot, seasons=spike_seasons, seed=int(seeds[0]), cap_s=spike_cap_s,
+                                     rply_dir=rply_dir, log=log)
+        ro = spike_out.get("retirements_only") or {}
         log(f"(B) spike {spike_out['status']}: {spike_out['cost']['total_s']} s, "
-            f"{spike_out['intents_total']} intents vs {spike_out['exits_total']} replay exits")
+            f"{spike_out['intents_total']} unique intents vs {spike_out['exits_total']} replay exits; "
+            f"retirements-only ratio {ro.get('ratio')} ({ro.get('intents_in_observed_seasons')} intents vs "
+            f"{ro.get('observed_total')} observed)")
         ref = {g: r["median"] for g, r in pooled["A2"]["groups"].items()}
         rply28 = _rply_year(2028, rply_dir) or {}
         spike_out["reference"] = {"A": ref, "rply_2028_A2": rply28.get("retirement_age") or {}}
 
+    nc = not_comparable_summary(gates_p1)
     wall = time.time() - t_start
     report = {
         "meta": {"built_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
@@ -1054,9 +1397,11 @@ def measure(snapshot, seasons=20, seeds=(0,), targets=None, careers=None, rply_d
                  "mean_replay_s": round(sum(per_seed_seconds) / max(1, len(per_seed_seconds)), 1),
                  "measure_wall_s": round(measure_wall, 1), "wall_s": round(wall, 1)},
         "targets": _target_subset(targets),
+        "bound": bound,
         "cohorts": pooled,
         "gates": {"P1": gates_p1, "A6_P2": gates_p2},
-        "long_error": {"pooled": value, "by_seed": per_seed_error, "penalised": penalised},
+        "long_error": {"pooled": value, "by_seed": per_seed_error, "penalised": penalised,
+                       "not_comparable": nc},
         "combined": combined_block,
         "fidelity": fid,
         "spike": spike_out,
@@ -1115,7 +1460,9 @@ def main(argv=None):
     out, md = write_measure(report, args.out)
     print(f"measured {report['cost']['mean_seconds_per_season']:.2f} s/season "
           f"(wall {report['cost']['wall_s']:.0f} s); long error {report['long_error']['pooled']}; "
-          f"penalised: {', '.join(report['long_error']['penalised']) or 'none'} -> {out}, {md}")
+          f"penalised: {', '.join(report['long_error']['penalised']) or 'none'}; NOT COMPARABLE: "
+          f"{', '.join((report['long_error'].get('not_comparable') or {}).get('gates') or []) or 'none'} "
+          f"-> {out}, {md}")
     comb = report.get("combined")
     if comb:
         cp = comb["pooled"]
