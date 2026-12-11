@@ -2,7 +2,6 @@
 Decision comparison report for a simulated season (docs/CLOSE_OUT_CHECKLIST.md P3-07).
 
   python3 -m engines.tuning.decision_compare --dsn DSN --season 2026 [--targets PATH] [--out-dir DIR]
-      [--acceptance-exceptions PATH]
 
 engines/tuning/compare.py scores a season's *stat* output against the real-NFL stat bands. This module scores
 the *decisions* behind it against data/tuning/decision_targets.json, using the gates in
@@ -91,6 +90,7 @@ import argparse
 import datetime as dt
 import json
 import os
+import re
 import sys
 from dataclasses import dataclass, field
 
@@ -710,6 +710,11 @@ def read_acceptance_exceptions(path=None):
     [weeks]} the shortfall the acceptance covers), `decision` (the board message that records it), `accepted_by`,
     `accepted_on` and `note`.
 
+    The record only ever comes from the tracked file: `run()` reads this path itself, and there is no CLI flag
+    or public parameter that supplies another one (M-4495 N1), because an argument must never be able to assert
+    JR's authority. A record also needs `accepted_by` exactly `JR` and a board decision id (`M-<digits>`); an
+    entry missing either is not an exception at all. `path` is a module-level test seam, not a caller option.
+
     A missing or malformed file is no exceptions at all: an acceptance that cannot be read never becomes a pass
     (fail-closed), and an entry is only consulted for its own gate, database and season window
     (`accepted_exception`).
@@ -723,7 +728,10 @@ def read_acceptance_exceptions(path=None):
     entries = data.get("exceptions") if isinstance(data, dict) else None
     if not isinstance(entries, list):
         return []
-    return [e for e in entries if isinstance(e, dict) and e.get("gate") and e.get("seasons")]
+    return [e for e in entries
+            if isinstance(e, dict) and e.get("gate") and e.get("seasons")
+            and e.get("accepted_by") == "JR"
+            and isinstance(e.get("decision"), str) and re.fullmatch(r"M-\d+", e["decision"])]
 
 
 def accepted_exception(exceptions, gate, database, seasons, missing_by_season):
@@ -2293,7 +2301,9 @@ def compare_decisions(observed, targets, *, acceptance=None, database=None):
         trade_series[s] = entry.get("in_season", 0)
     # JR's recorded acceptance of a shortfall (M-4449, option (a) of audit-c1 M-4464): an exception that matches
     # this gate, this database and this exact season window recovers the seasons it names, and the accepted weeks
-    # stay in the note. Nothing else is touched, so a different database, window or week is unchanged.
+    # stay in the note. The shortfall's own text stays beside it too (M-4495 N2), so the row is a pass with its
+    # caveat on the record, never a silent one. Nothing else is touched, so a different database, window or week
+    # is unchanged.
     accepted = None
     if gap_weeks:
         accepted = accepted_exception(acceptance or [], "A4.in_season", database,
@@ -2305,8 +2315,6 @@ def compare_decisions(observed, targets, *, acceptance=None, database=None):
                     note = trade_window_note(entry)
                     if note:
                         trade_notes.append(f"{_series_key(s)}: {note}")
-            engine_gaps = [g for g in engine_gaps
-                           if not any(g.startswith(f"{s} ") for s in gap_weeks)]
     if not trade_series:
         run_note = (f"no season in the window had a regular season the weekly league office ran in full "
                     f"({weeks} of {REGULAR_WEEKS} regular-season weeks in this one), so the trade engine never "
@@ -2373,11 +2381,16 @@ def compare_decisions(observed, targets, *, acceptance=None, database=None):
     off_notes = []
     if off_gaps:
         off_notes.append("seasons the offseason engine did not run every stage for: " + ", ".join(off_gaps))
+    # A window with no scored season still names why each season dropped and how far its engine got (M-4464
+    # F2): the generic reason alone hides "2026 stopped at stage 3 of 5", which is the one fact a reader needs.
+    off_missing = "no window season had all five offseason stages run"
+    if not off_series and off_notes:
+        off_missing = f"{off_missing}; {off_notes[0]}"
     gates.append(_three_season_gate(
         "A4.offseason", "Offseason trades (the offseason each season follows)", off_series,
         (off_lo, float("inf")), (off_lo, off_hi),
         f"at least {off_lo} each season; mean {off_lo}–{off_hi}",
-        missing_detail="no window season had all five offseason stages run",
+        missing_detail=off_missing,
         note="; ".join(off_notes), dropped=dropped_off))
 
     # A5 players changing teams — three consecutive season pairs, each inside the published band
@@ -3031,8 +3044,7 @@ def _database_name(cur):
         return None
 
 
-def run(dsn, season, *, targets_path=None, out_dir=None, connect=None, write=True,
-        exceptions_path=None):
+def run(dsn, season, *, targets_path=None, out_dir=None, connect=None, write=True):
     """Extract, score and (by default) write decisions_<season>.md/.json. Returns the written paths and report."""
     targets_path = targets_path or TARGETS_DEFAULT
     if not os.path.exists(targets_path):
@@ -3048,7 +3060,7 @@ def run(dsn, season, *, targets_path=None, out_dir=None, connect=None, write=Tru
         database = _database_name(cur)
         observed = extract(cur, season, league_season)
     report = compare_decisions(observed, targets,
-                               acceptance=read_acceptance_exceptions(exceptions_path), database=database)
+                               acceptance=read_acceptance_exceptions(), database=database)
     out = {"report": report, "observed": observed, "paths": {}}
     if write:
         out_dir = out_dir or default_out_dir(dsn)
@@ -3076,8 +3088,6 @@ def main(argv=None):
                          "password=postgres")
     ap.add_argument("--season", type=int, required=True, help="the season just played (a league year)")
     ap.add_argument("--targets", default=TARGETS_DEFAULT, help="decision targets JSON")
-    ap.add_argument("--acceptance-exceptions", default=EXCEPTIONS_DEFAULT,
-                    help="JR's recorded gate exceptions JSON (default: data/tuning/acceptance_exceptions.json)")
     ap.add_argument("--out-dir", help="default: beside the stat report for a madden_tune_* database")
     ap.add_argument("--json", action="store_true", help="print the JSON report instead of the markdown")
     ap.add_argument("--no-write", action="store_true", help="print only; write no files")
@@ -3087,7 +3097,7 @@ def main(argv=None):
         return 2
     try:
         out = run(args.dsn, args.season, targets_path=args.targets, out_dir=args.out_dir,
-                  write=not args.no_write, exceptions_path=args.acceptance_exceptions)
+                  write=not args.no_write)
     except FileNotFoundError as e:
         print(str(e), file=sys.stderr)
         return 2

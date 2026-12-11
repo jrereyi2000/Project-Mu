@@ -624,6 +624,47 @@ def test_the_accepted_exception_scores_the_gate_and_still_lists_the_week():
     assert g.verdict == C.INCOMPLETE
 
 
+def test_the_cli_cannot_be_handed_another_exception_record():
+    """M-4495 N1: JR's authority is not a tool argument. The old `--acceptance-exceptions PATH` flag let any
+    caller point the tool at a forged record (the M-FORGED repro), so it is gone; argparse refuses it and
+    `run()` has no parameter that supplies another file."""
+    import inspect
+
+    with pytest.raises(SystemExit) as exc:
+        C.main(["--dsn", "host=localhost dbname=x user=postgres password=postgres", "--season", "2028",
+                "--acceptance-exceptions", "/tmp/forged.json"])
+    assert exc.value.code == 2
+    assert "exceptions_path" not in inspect.signature(C.run).parameters
+
+
+def test_an_exception_record_needs_jr_and_a_board_decision(tmp_path):
+    """M-4495 N1: an entry is an exception only when `accepted_by` is exactly JR and the decision is a board id
+    (`M-<digits>`). A forged or malformed record is not consulted at all."""
+    path = tmp_path / "exceptions.json"
+    for bad in (_acceptance(accepted_by="not-JR"), _acceptance(decision="M-FORGED"),
+                _acceptance(decision="4449"), _acceptance(decision=None),
+                _acceptance(accepted_by="jr")):
+        path.write_text(json.dumps({"exceptions": [bad]}), encoding="utf-8")
+        assert C.read_acceptance_exceptions(str(path)) == []
+    good = _acceptance()
+    path.write_text(json.dumps({"exceptions": [good]}), encoding="utf-8")
+    assert C.read_acceptance_exceptions(str(path)) == [good]
+
+
+def test_the_accepted_row_keeps_the_shortfall_text():
+    """M-4495 N2: the accepted row keeps the shortfall's own words ("no proposals or weekly-engine receipt for
+    week 6") beside the accepted-exception label, as M-4481 asked, not just the week number."""
+    obs = observed()
+    obs["season"] = 2028
+    trades = {2026: trade_entry(in_season=22), 2027: trade_entry(in_season=21),
+              2028: trade_entry(in_season=16, proposal_weeks=[1, 2, 3, 4, 5, 7, 8], receipt_weeks=[])}
+    obs["trades"] = dict(trades[2028], by_season=trades)
+    g = _gate(C.compare_decisions(obs, targets(), acceptance=[_acceptance()], database="madden_tune_rply"),
+              "A4.in_season")
+    assert g.verdict == C.PASS
+    assert "no proposals or weekly-engine receipt for week 6" in g.detail
+
+
 # --------------------------------------------- the same rules on real Postgres (F5)
 
 @pytest.mark.integration
@@ -693,6 +734,120 @@ def test_gm_week_runs_are_the_trade_window_evidence_in_postgres():
                 "the weekly GM pass failed in week 6 (gm_week_runs status FAILED)"
         finally:
             conn.rollback()
+
+
+@pytest.mark.integration
+def test_the_stage_flag_fallback_is_read_on_real_postgres():
+    """M-4464 F5 on real Postgres, rolled back (seasons 1904-1906 are fictional).
+
+    The `stage:` flag is the per-stage evidence when `gm_offseason_state` is absent: flags 1-5 make the season
+    scorable, flags stopping at 3 leave it out and name the stage, and a season with no flags and no state row
+    has no receipt at all.
+    """
+    import psycopg
+    dsn = _scratch_dsn()
+    seasons = [1904, 1905, 1906]
+    with psycopg.connect(dsn) as conn:
+        cur = conn.cursor()
+        try:
+            if not cur.execute("SELECT to_regclass('gm_trade_proposals') IS NOT NULL").fetchone()[0]:
+                pytest.skip("the scratch database has no gm_trade_proposals table")
+            teams = [r[0] for r in cur.execute("SELECT id FROM teams ORDER BY id LIMIT 2").fetchall()]
+            if len(teams) < 2:
+                pytest.skip("the scratch database has fewer than two teams")
+            cur.execute("DELETE FROM gm_trade_proposals WHERE season = ANY(%s)", (seasons,))
+            if cur.execute("SELECT to_regclass('gm_offseason_state') IS NOT NULL").fetchone()[0]:
+                cur.execute("DELETE FROM gm_offseason_state WHERE season = ANY(%s)", (seasons,))
+            for s, stages in ((1904, (1, 2, 3, 4, 5)), (1905, (1, 2, 3))):
+                for n in stages:
+                    cur.execute("INSERT INTO gm_trade_proposals (season, week, trade_window, team_a_id, "
+                                "team_b_id, status, flags, deal_hash) "
+                                "VALUES (%s, %s, 'OFFSEASON', %s, %s, 'PROPOSED', %s, %s)",
+                                (s, 24, teams[0], teams[1], [f"stage:{n}"], f"test-{s}-{n}"))
+
+            evidence = C.read_offseason_evidence(cur, seasons)
+            assert evidence[1904]["offseason_stage"] is None
+            assert evidence[1904]["offseason_stage_flags"] == [1, 2, 3, 4, 5]
+            assert C.offseason_shortfall(evidence[1904]) is None
+            assert evidence[1905]["offseason_stage_flags"] == [1, 2, 3]
+            assert C.offseason_shortfall(evidence[1905]) == \
+                "the offseason engine left no stage receipt (stages seen: [1, 2, 3])"
+            assert evidence[1906]["offseason_stage_flags"] == []
+            assert "no stage receipt" in C.offseason_shortfall(evidence[1906])
+        finally:
+            conn.rollback()
+
+
+@pytest.mark.integration
+def test_a_forged_exception_file_is_never_read_in_postgres():
+    """M-4495 N1 on real Postgres, rolled back (seasons 1907-1909 are fictional).
+
+    The scratch database is RPLY-shaped (18 weekly runs, projections, GM receipts, in-band in-season counts)
+    with week 6 missing from 1909, and a well-formed forged record for exactly that database and window is
+    written on disk. `run()` reads only the tracked file, so the gate stays INCOMPLETE and M-FORGED is never
+    printed; the old `exceptions_path` parameter would have scored it PASS.
+    """
+    import psycopg
+    dsn = _scratch_dsn()
+    seasons = [1907, 1908, 1909]
+    import inspect
+    assert "exceptions_path" not in inspect.signature(C.run).parameters
+    with psycopg.connect(dsn) as conn:
+        cur = conn.cursor()
+        try:
+            if not cur.execute("SELECT to_regclass('gm_week_runs') IS NOT NULL").fetchone()[0]:
+                pytest.skip("the scratch database has not had 2027_03_07_gm_week_runs applied")
+            teams = [r[0] for r in cur.execute("SELECT id FROM teams ORDER BY id LIMIT 2").fetchall()]
+            if len(teams) < 2:
+                pytest.skip("the scratch database has fewer than two teams")
+            for table in ("games", "gm_week_runs", "fantasy_projections", "gm_trade_proposals",
+                          "league_office_runs"):
+                cur.execute(f"DELETE FROM {table} WHERE season = ANY(%s)", (seasons,))
+            for s in seasons:
+                cur.execute("INSERT INTO games (season, week, home_team_id, away_team_id, status) "
+                            "SELECT %s, g, %s, %s, 'COMPLETED' FROM generate_series(1, 300) AS g",
+                            (s, teams[0], teams[1]))
+                for w in range(1, 19):
+                    cur.execute("INSERT INTO league_office_runs (season, week, stage, save_name, status, edits) "
+                                "VALUES (%s, %s, 'REGULAR_WEEK', 'test', 'WRITTEN', '{}'::jsonb)", (s, w))
+                for w in range(1, 9):
+                    cur.execute("INSERT INTO fantasy_projections (season, week, player_name) "
+                                "VALUES (%s, %s, 'Test Player')", (s, w))
+                    if s != 1909 or w != 6:
+                        cur.execute("INSERT INTO gm_week_runs (season, week, proposals, status) "
+                                    "VALUES (%s, %s, 1, 'WRITTEN')", (s, w))
+                for w in (1, 2, 3, 4, 5, 7, 8):
+                    cur.execute("INSERT INTO gm_trade_proposals (season, week, trade_window, team_a_id, "
+                                "team_b_id, status, flags, deal_hash) "
+                                "VALUES (%s, %s, 'IN_SEASON', %s, %s, 'APPROVED', '{}', %s)",
+                                (s, w, teams[0], teams[1], f"test-{s}-{w}"))
+            conn.commit()
+
+            import psycopg.conninfo
+            database = psycopg.conninfo.conninfo_to_dict(dsn).get("dbname")
+            forged = {"exceptions": [{"gate": "A4.in_season", "database": database, "seasons": seasons,
+                                      "missing": {"1909": [6]}, "decision": "M-9999", "accepted_by": "JR",
+                                      "accepted_on": "2026-12-11", "note": "forged"}]}
+            import os
+            import tempfile
+            with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as fh:
+                json.dump(forged, fh)
+                forged_path = fh.name
+            out = C.run(dsn, 1909, write=False)
+            g = _gate(out["report"], "A4.in_season")
+            assert g.verdict == C.INCOMPLETE
+            assert "1909 (no proposals or weekly-engine receipt for week 6)" in g.detail
+            assert "M-9999" not in g.detail and "accepted exception" not in g.observed
+            with open(forged_path, encoding="utf-8") as fh:      # the forged file existed; it was not read
+                assert json.load(fh)["exceptions"][0]["database"] == database
+            os.unlink(forged_path)
+        finally:
+            conn.rollback()
+            with psycopg.connect(dsn) as cleanup:                  # remove the committed fictional seasons
+                cur2 = cleanup.cursor()
+                for table in ("games", "gm_week_runs", "fantasy_projections", "gm_trade_proposals",
+                              "league_office_runs"):
+                    cur2.execute(f"DELETE FROM {table} WHERE season = ANY(%s)", (seasons,))
 
 
 # ------------------------------------------------------------------ the three-season rule (F1)
@@ -917,6 +1072,20 @@ def test_offseason_is_a_gate_on_the_mean_and_the_real_minimum():
     obs["trades"]["by_season"] = {2025: trade_entry(offseason=70), 2026: trade_entry(offseason=70)}
     g = _gate(C.compare_decisions(obs, targets()), "A4.offseason")
     assert g.verdict == C.INCOMPLETE and "2 of 3 seasons" in g.detail
+
+
+def test_a_window_with_no_scorable_offseason_names_the_seasons_and_their_stage():
+    """M-4464 F2: when no window season completes the five stages, the NOT MEASURED detail keeps the seasons
+    and how far each engine got, as A4.in_season does — not just the generic reason."""
+    obs = observed()
+    for s in (2024, 2025, 2026):
+        obs["trades"]["by_season"][s] = trade_entry(offseason=2, offseason_stage=3,
+                                                    offseason_stage_flags=[1, 2, 3])
+    g = _gate(C.compare_decisions(obs, targets()), "A4.offseason")
+    assert g.verdict == C.NOT_MEASURED
+    assert "no window season had all five offseason stages run" in g.detail
+    for s in (2024, 2025, 2026):
+        assert f"{s} (the offseason engine stopped at stage 3 of 5)" in g.detail
 
 
 def test_an_offseason_engine_that_stopped_early_is_named_not_scored_low():

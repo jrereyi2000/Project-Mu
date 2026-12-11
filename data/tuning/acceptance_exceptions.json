@@ -1,5 +1,5 @@
 {
- "_doc": "JR's recorded gate exceptions (M-4449). Read by engines/tuning/decision_compare.py (read_acceptance_exceptions / accepted_exception) and mirrored in docs/reference/TUNING_ACCEPTANCE_THRESHOLDS.md section A4. An entry is consulted only for its own gate, the database it names, the exact season window and the exact missing weeks; anything else keeps its FAIL/INCOMPLETE. Do not add an entry without JR's decision on the board: the file records decisions, it never makes one.",
+ "_doc": "JR's recorded gate exceptions (M-4449). Read by engines/tuning/decision_compare.py (read_acceptance_exceptions / accepted_exception) and mirrored in docs/reference/TUNING_ACCEPTANCE_THRESHOLDS.md section A4. An entry is consulted only for its own gate, the database it names, the exact season window and the exact missing weeks; anything else keeps its FAIL/INCOMPLETE. Only this tracked file is read: no CLI flag or run() parameter supplies another record, and an entry needs accepted_by exactly JR and a board decision id (M-<digits>) or it is ignored (M-4495 N1). Do not add an entry without JR's decision on the board: the file records decisions, it never makes one.",
  "version": 1,
  "exceptions": [
   {

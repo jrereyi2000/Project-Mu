@@ -202,7 +202,9 @@ Derived from `home_coach`/`away_coach` on every regular-season game, so it is ex
   shape), so a projections-only week never looks like a receipt.
 - **Recorded gate exceptions:** an ordinary evidence shortfall fails closed, but JR can accept one on the record
   (see **A4 accepted exception** below). `data/tuning/acceptance_exceptions.json` is that record; the tool reads
-  it, and an entry applies only to its own gate, database, exact season window and exact missing weeks.
+  it and only it — there is no CLI flag or `run()` parameter that supplies another file (M-4495 N1), an entry is
+  consulted only when `accepted_by` is exactly `JR` and its `decision` is a board id `M-<digits>`, and an entry
+  applies only to its own gate, database, exact season window and exact missing weeks.
 - **Offseason gate (JR, 2026-12-11, relayed by orchestrator-19 M-4455):** the 3-season mean of the season's
   `OFFSEASON`/`DRAFT_DAY` rows inside the real observed range **45–84**, and **every season at or above the real
   observed minimum 45**; there is no per-season upper bound (the mean carries the high end), and a window under
@@ -226,7 +228,8 @@ the gate reads INCOMPLETE instead of PASS. JR accepted the count with the shortf
 The acceptance is recorded in **`data/tuning/acceptance_exceptions.json`** (entry `rply-window-2028-week-6`:
 gate `A4.in_season`, database `madden_tune_rply`, seasons 2026–2028, missing `{"2028": [6]}`, decision `M-4449`,
 accepted by JR on 2026-12-10). `decision_compare` reads that file and, on an exact match, scores the gate as
-**PASS (accepted exception, M-4449)** with week 6 still listed in the gate's note — it changes no threshold, no
+**PASS (accepted exception, M-4449)** with the week-6 shortfall text ("no proposals or weekly-engine receipt for
+week 6") still listed beside it in the gate's note (M-4495 N2) — it changes no threshold, no
 other gate and no other season. It is exact by construction: different database, a different season window, an
 extra missing week, or a missing entry leaves the gate INCOMPLETE, and a missing or malformed file accepts
 nothing. Removing the entry (or re-measuring with week 6 intact) restores the plain completeness rule.
