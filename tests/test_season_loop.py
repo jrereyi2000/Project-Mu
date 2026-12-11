@@ -1980,3 +1980,24 @@ def test_verify_roster_integrity_recycled_pgid_picks_live_row_both_orders():
     for rows in ([signed_felix, retired_phillips], [retired_phillips, signed_felix]):
         snap = {"players": rows, "roster_integrity": {"ok": True, "violations": []}}
         L.verify_roster_integrity(snap, expected_picks=[{"pgid": 2548, "team_index": 5}])
+
+
+def test_the_season_walk_checks_the_save_year_on_every_advance(tmp_path):
+    """audit-c1 M-4446 run-driver MED, from the M-4438 episode: a resumed `--resume 2027 2028`
+    loop walked one week labelled "2027" on a 2028 save because nothing compared the two.
+
+    `walk_season(year=...)` passes the year to every `advance`, and the pilot refuses a save whose
+    own header names another year before it loads or presses anything. Without the year the command
+    is exactly what it was, so every existing driver keeps working.
+    """
+    calls = []
+    L.walk_season("unit", runner=_runner(calls, [_week(2)]), python="py",
+                  work_dir=str(tmp_path / "a"), max_weeks=2, year=2027)
+    advances = [c for c in calls if "advance" in c]
+    assert advances and all("--year" in c for c in advances), advances
+    assert all(c[c.index("--year") + 1] == "2027" for c in advances), advances
+
+    calls = []
+    L.walk_season("unit", runner=_runner(calls, [_week(2)]), python="py",
+                  work_dir=str(tmp_path / "b"), max_weeks=1)
+    assert not any("--year" in c for c in calls if "advance" in c)

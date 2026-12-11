@@ -761,6 +761,16 @@ def read_header(frame):
                     if header_band.reread_week_digits(frame) != week:
                         week = None
                     year = drawn
+                else:
+                    # A drawn year that agrees with OCR does not prove the digit beside it
+                    # (audit-c1 M-4441 F3, the live `2028: WEEK 16` read as WEEK 18): the band
+                    # reread is the second signal on **every** path that returns an OCR week, so
+                    # a band that reads a different week leaves the header unproven and the
+                    # caller stops. A band that reads nothing refuses nothing — it is no read, not
+                    # a disagreement — and a band read never *settles* a two-digit week (M-4299).
+                    reread = header_band.reread_week_digits(frame)
+                    if reread is not None and reread != week:
+                        week = None
                 return {"year": year, "phase": "WEEK", "week": week}
     for line in frame.lines:
         m = _PHASE_RE.search(str(line).upper())
@@ -816,6 +826,7 @@ def read_header(frame):
     # WILDCARD-week hub (audit-cp M-3157 R2). There only `<ROUND> WEEK` — the header line's own
     # shape — names the round; a bare round word is no read at all.
     week_line = any(_WEEK_N_RE.search(norm(line)) for line in frame.lines)
+    ambiguous = len(_phase_label_names(frame)) >= 2
     for word in PHASE_WORDS:
         wanted = word.replace("-", " ").split()
         for line in frame.lines:
@@ -827,8 +838,39 @@ def read_header(frame):
                 if week_line and len(tokens) == len(wanted):
                     continue
                 phase = "STAFF" if word == "STAFF WEEK" else word
+                if ambiguous:
+                    continue      # a stage tile or a card, not the hub's own header
                 return {"year": None, "phase": phase, "week": None}
     return None
+
+
+def _phase_label_names(frame):
+    """The distinct phase words drawn as short lines on the frame, read from its word boxes.
+
+    A postseason/offseason hub draws the season's remaining stages side by side as tiles
+    (`NFCCHAMP | PRO BOWL | SUPERBOWL | STAFF WEEK | RE-SIGN WEEK`) and a news card can carry a
+    round's name in a sentence, so more than one phase word on a frame means none of them can be
+    trusted as the hub's own header. orchestrator-19's M-4450 is exactly that: the RPLY week_13
+    walk logged PRO BOWL → RE-SIGN while the hub was on the Super Bowl week (`SUPERBOWL` OCR'd
+    glued, and the strip's `RE-SIGN WEEK` tile was read as the header), so the walk ended the
+    season one stop early and the offseason loop simmed the Super Bowl. With no single label the
+    phase comes from the save's own stop, never from a tile. Frames without word boxes return an
+    empty set, so the plain line loop keeps working for them."""
+    groups = {}
+    for word in getattr(frame, "words", []) or []:
+        if word.get("box"):
+            groups.setdefault(word.get("line"), []).append(word)
+    names = set()
+    for words in groups.values():
+        tokens = norm(" ".join(str(w.get("text") or "") for w in words)).replace("-", " ").split()
+        if not tokens or len(tokens) > 4:
+            continue
+        for word in PHASE_WORDS:
+            wanted = word.replace("-", " ").split()
+            if tokens[:len(wanted)] == wanted:
+                names.add("STAFF" if word == "STAFF WEEK" else word)
+                break
+    return names
 
 
 def _week_header_unread(head):
@@ -5341,6 +5383,41 @@ PLAYOFF_PHASES = {"wildcardplayoff": "WILDCARD", "divisionalplayoff": "DIVISIONA
                   "superbowl": "SUPER BOWL", "probowl": "PRO BOWL", "preseason": "PRESEASON"}
 
 
+def season_year_mismatch(header, year):
+    """(the header's year, the asked year) when a season walk was handed the wrong season, else None.
+
+    audit-c1's M-4446 run-driver MED, from the M-4438 episode: the RPLY driver was resumed as
+    `--resume 2027 2028`, its year loop walked one week labelled "2027" on a 2028 save, and
+    nothing in the pilot compared the two. A season driver calls this on the save's own header
+    (`_save_header`) before it walks: a header that names a different year is a refusal. A header
+    with no year (an offseason stage the save reader cannot place) is not compared — there is
+    nothing to disagree with."""
+    if not header or year is None:
+        return None
+    found = header.get("year")
+    if found is None:
+        return None
+    try:
+        found, wanted = int(found), int(year)
+    except (TypeError, ValueError):
+        return None
+    return None if found == wanted else (found, wanted)
+
+
+def require_season_year(header, year, save=None):
+    """The season drivers' entry guard: refuse a walk whose save is in another season.
+
+    `header` is the named save's own read (`_save_header`), taken by the driver before its walk.
+    A mismatch raises `SystemExit` the way every driver preflight refusal does, naming both the
+    save's year and the year that was asked for, so a resumed year loop cannot walk the next
+    season under the last one's label (M-4438, M-4446)."""
+    mismatch = season_year_mismatch(header, year)
+    if mismatch is not None:
+        raise SystemExit(f"refused: {save or 'the save'} reads {mismatch[0]}, not the "
+                         f"{mismatch[1]} this season was asked to walk")
+    return header
+
+
 def _save_header(save_path):
     """The save's own week/phase (the fallback when the postseason hub shows no header at all)."""
     from pipeline.load_save import current_week
@@ -5393,6 +5470,29 @@ def _same_year(by, ay, allow_next=False):
     if by is None or ay is None:
         return True
     return ay in (by, by + 1) if allow_next else ay == by
+
+
+def _week_goes_backwards(before, after):
+    """True when two WEEK reads in one season show the advance moving backwards.
+
+    audit-c1 M-4441 F4: `advance` wrote `status: ok` for `from {2028, WEEK, 18}` to
+    `{2028, WEEK, 17}` — same year, one week earlier. One of the two reads is wrong (the live
+    case read a drawn `WEEK 16` as 18 before the advance and then 17), so the walk's own week is
+    untrustworthy and the receipt must not say the stop moved. Two different years are left to
+    `_is_expected_next_stop` (the week-18 → next-season week-1 edge), as is an unchanged read —
+    that is the "left the stop where it was" stop, which fires when the save did not move either
+    and is deliberately followed when the save did (a hub that has not repainted yet)."""
+    if not before or not after:
+        return False
+    if before.get("phase") != "WEEK" or after.get("phase") != "WEEK":
+        return False
+    bw, aw = before.get("week"), after.get("week")
+    if not isinstance(bw, int) or not isinstance(aw, int):
+        return False
+    by, ay = before.get("year"), after.get("year")
+    if by is not None and ay is not None and str(by) != str(ay):
+        return False
+    return aw < bw
 
 
 def _is_expected_next_stop(before, after):
@@ -7307,13 +7407,18 @@ SAVE_SETTLE_POLL = 2.5
 @job("advance")
 def advance(pilot, save=None, franchise=None, quit=True, watcher=None, folder=None, progress=None,
             preflight=True, preflight_state=None, allow_changed_save=False, save_shas=None,
-            park=False):
+            park=False, year=None):
     """Advance a CAREER-TUNE-* franchise exactly ONE stop: a regular-season week, a playoff round or
     one offseason stage (P2-03). It reads the stop before and after, copies Madden's autosave over
     the named save, and quits to the franchise list so the league office can write the file.
 
     One advance is one press of the advance action: the stage loop never sims through the
     offseason (TUNING_LEAGUE.md §6). `franchise` says the TUNE-* franchise is already loaded.
+
+    **`year` is the season the caller means to walk** (audit-c1's M-4446 MED, 2026-12-11): a save
+    whose own header names another year is refused before anything is loaded or pressed, so a
+    season driver can never walk a 2028 save labelled "2027" (the M-4438 resume episode). None
+    means the caller makes no claim and the guard is not applied.
 
     **The preflight** (M-1843, `--no-preflight` to skip) runs before the first press: a running
     `Madden27.exe`, the saves folder holding `--save`, and the loaded-franchise record, with its
@@ -7337,6 +7442,16 @@ def advance(pilot, save=None, franchise=None, quit=True, watcher=None, folder=No
     save_path, auto_path = folder / save, folder / f"{save}-AUTOSAVE"
     if folder.is_dir() and not save_path.is_file() and not getattr(pilot, "dry_run", False):
         return _refuse(f"no save {save} in {folder} (clone-save first)", save=save)
+    if year is not None and not getattr(pilot, "dry_run", False):
+        # The year guard is a read of the named save's own header, before the sha guard, the
+        # preflight or any key (M-4446 run-driver MED).
+        try:
+            mismatch = season_year_mismatch(_save_header(save_path), year)
+        except Exception:                       # noqa: BLE001 - an unreadable save is caught below
+            mismatch = None
+        if mismatch is not None:
+            return _refuse(f"{save} reads {mismatch[0]}, not the {year} this advance was told to "
+                           f"walk: refusing before loading or pressing anything", save=save)
     # The clone's sha guard (JR 2026-11-19, M-2113 decision 7): this job writes the named save
     # (the autosave copy), so a clone another writer changed is refused before the preflight or
     # any key.
@@ -7479,6 +7594,14 @@ def _advance_after_preflight(pilot, *, save, franchise, quit, folder, progress, 
                    f"({(before_save or before).get('stop') or (before_save or before).get('phase')}): "
                    f"{read}", Stuck)
     loaded = pilot.loaded_franchise
+    if _week_goes_backwards(before, after):
+        # M-4441 F4: the advance's two own reads name the same season and a week that did not move
+        # forward, so at least one of them is wrong. The copy above is already made (the save's own
+        # before/after pair is what it followed), and this stop keeps the walk's week from being
+        # written down as if it had advanced.
+        pilot.stop(f"the advance reads {_head_words(before)} -> {_head_words(after)}: a WEEK stop "
+                   f"cannot go backwards in one season, so one of the two reads is wrong — handing "
+                   f"back rather than recording an advance that did not happen", Stuck)
     if quit:
         pilot.goto("FRANCHISE_LIST")
     result = {"status": "ok", "save": save, "franchise": loaded, "from": before,

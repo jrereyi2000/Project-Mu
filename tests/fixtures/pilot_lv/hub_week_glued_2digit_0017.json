@@ -1,0 +1,1061 @@
+{
+ "step": 35,
+ "screen": "HUB_WEEKLY",
+ "png": "hub_week_glued_2digit_0017.png",
+ "lines": [
+  "GAMEDAY",
+  "MANAGE ROSTER",
+  "2027:WEEK17",
+  "@FALCONS (5-10-0)",
+  "HORN N",
+  "FORCES I",
+  "DECISIO",
+  "Jaycee Horn - CB (89) will be",
+  "COACH CENTRAL",
+  "LEAGUE",
+  "OPTIONS",
+  "392",
+  "NFC EAST",
+  "59/65",
+  "18 [C] D. CANALES",
+  "sidelined for at least II weeks with",
+  "a Partial ACL Tear injury.",
+  "Delegate",
+  "Cole Harrington I GM",
+  "\"We'll place Horn on Injured",
+  "Reserve. \"",
+  "IS BROWN Ill",
+  "WORTH RE-",
+  "SIGNING?",
+  "Meet with Brown Ill - DT (74) to",
+  "begin negotiations on a new",
+  "contract.",
+  "BACK",
+  "PRACTICE",
+  "AVAILABLE",
+  "Training Complete",
+  "Philadelphia eagles\u2014",
+  "Oatlas C OWboyS",
+  "Wash",
+  "VIEW PLAYOFF",
+  "PICTURE",
+  "See who's IN if the season ended",
+  "today",
+  "SELECT",
+  "HOLD DELEGATE",
+  "CREATESAVEPOINT"
+ ],
+ "words": [
+  {
+   "text": "GAMEDAY",
+   "box": [
+    134,
+    25,
+    76,
+    21
+   ],
+   "line": 0
+  },
+  {
+   "text": "MANAGE",
+   "box": [
+    383,
+    25,
+    67,
+    21
+   ],
+   "line": 1
+  },
+  {
+   "text": "ROSTER",
+   "box": [
+    454,
+    25,
+    60,
+    21
+   ],
+   "line": 1
+  },
+  {
+   "text": "2027:WEEK17",
+   "box": [
+    229,
+    147,
+    92,
+    16
+   ],
+   "line": 2
+  },
+  {
+   "text": "@FALCONS",
+   "box": [
+    229,
+    168,
+    113,
+    24
+   ],
+   "line": 3
+  },
+  {
+   "text": "(5-10-0)",
+   "box": [
+    349,
+    165,
+    92,
+    30
+   ],
+   "line": 3
+  },
+  {
+   "text": "HORN",
+   "box": [
+    114,
+    460,
+    92,
+    40
+   ],
+   "line": 4
+  },
+  {
+   "text": "N",
+   "box": [
+    227,
+    461,
+    25,
+    39
+   ],
+   "line": 4
+  },
+  {
+   "text": "FORCES",
+   "box": [
+    114,
+    508,
+    124,
+    41
+   ],
+   "line": 5
+  },
+  {
+   "text": "I",
+   "box": [
+    247,
+    509,
+    8,
+    39
+   ],
+   "line": 5
+  },
+  {
+   "text": "DECISIO",
+   "box": [
+    114,
+    556,
+    130,
+    41
+   ],
+   "line": 6
+  },
+  {
+   "text": "Jaycee",
+   "box": [
+    113,
+    625,
+    65,
+    19
+   ],
+   "line": 7
+  },
+  {
+   "text": "Horn",
+   "box": [
+    184,
+    625,
+    42,
+    15
+   ],
+   "line": 7
+  },
+  {
+   "text": "-",
+   "box": [
+    233,
+    634,
+    5,
+    2
+   ],
+   "line": 7
+  },
+  {
+   "text": "CB",
+   "box": [
+    245,
+    625,
+    25,
+    15
+   ],
+   "line": 7
+  },
+  {
+   "text": "(89)",
+   "box": [
+    277,
+    625,
+    36,
+    19
+   ],
+   "line": 7
+  },
+  {
+   "text": "will",
+   "box": [
+    319,
+    625,
+    27,
+    15
+   ],
+   "line": 7
+  },
+  {
+   "text": "be",
+   "box": [
+    353,
+    625,
+    22,
+    16
+   ],
+   "line": 7
+  },
+  {
+   "text": "COACH",
+   "box": [
+    558,
+    25,
+    52,
+    21
+   ],
+   "line": 8
+  },
+  {
+   "text": "CENTRAL",
+   "box": [
+    615,
+    25,
+    70,
+    21
+   ],
+   "line": 8
+  },
+  {
+   "text": "LEAGUE",
+   "box": [
+    725,
+    25,
+    58,
+    21
+   ],
+   "line": 9
+  },
+  {
+   "text": "OPTIONS",
+   "box": [
+    821,
+    25,
+    68,
+    21
+   ],
+   "line": 10
+  },
+  {
+   "text": "392",
+   "box": [
+    1317,
+    25,
+    29,
+    21
+   ],
+   "line": 11
+  },
+  {
+   "text": "NFC",
+   "box": [
+    1301,
+    342,
+    23,
+    10
+   ],
+   "line": 12
+  },
+  {
+   "text": "EAST",
+   "box": [
+    1328,
+    344,
+    28,
+    10
+   ],
+   "line": 12
+  },
+  {
+   "text": "59/65",
+   "box": [
+    1417,
+    24,
+    50,
+    24
+   ],
+   "line": 13
+  },
+  {
+   "text": "18",
+   "box": [
+    1566,
+    28,
+    31,
+    16
+   ],
+   "line": 14
+  },
+  {
+   "text": "[C]",
+   "box": [
+    1615,
+    25,
+    18,
+    20
+   ],
+   "line": 14
+  },
+  {
+   "text": "D.",
+   "box": [
+    1643,
+    28,
+    13,
+    16
+   ],
+   "line": 14
+  },
+  {
+   "text": "CANALES",
+   "box": [
+    1660,
+    28,
+    62,
+    16
+   ],
+   "line": 14
+  },
+  {
+   "text": "sidelined",
+   "box": [
+    113,
+    646,
+    77,
+    15
+   ],
+   "line": 15
+  },
+  {
+   "text": "for",
+   "box": [
+    197,
+    646,
+    26,
+    15
+   ],
+   "line": 15
+  },
+  {
+   "text": "at",
+   "box": [
+    230,
+    647,
+    17,
+    14
+   ],
+   "line": 15
+  },
+  {
+   "text": "least",
+   "box": [
+    254,
+    646,
+    42,
+    15
+   ],
+   "line": 15
+  },
+  {
+   "text": "II",
+   "box": [
+    302,
+    646,
+    12,
+    16
+   ],
+   "line": 15
+  },
+  {
+   "text": "weeks",
+   "box": [
+    321,
+    646,
+    58,
+    15
+   ],
+   "line": 15
+  },
+  {
+   "text": "with",
+   "box": [
+    384,
+    646,
+    38,
+    15
+   ],
+   "line": 15
+  },
+  {
+   "text": "a",
+   "box": [
+    113,
+    671,
+    9,
+    11
+   ],
+   "line": 16
+  },
+  {
+   "text": "Partial",
+   "box": [
+    129,
+    667,
+    57,
+    15
+   ],
+   "line": 16
+  },
+  {
+   "text": "ACL",
+   "box": [
+    192,
+    667,
+    39,
+    15
+   ],
+   "line": 16
+  },
+  {
+   "text": "Tear",
+   "box": [
+    237,
+    667,
+    41,
+    15
+   ],
+   "line": 16
+  },
+  {
+   "text": "injury.",
+   "box": [
+    285,
+    667,
+    55,
+    19
+   ],
+   "line": 16
+  },
+  {
+   "text": "Delegate",
+   "box": [
+    187,
+    739,
+    85,
+    21
+   ],
+   "line": 17
+  },
+  {
+   "text": "Cole",
+   "box": [
+    186,
+    764,
+    32,
+    12
+   ],
+   "line": 18
+  },
+  {
+   "text": "Harrington",
+   "box": [
+    227,
+    764,
+    78,
+    15
+   ],
+   "line": 18
+  },
+  {
+   "text": "I",
+   "box": [
+    310,
+    763,
+    2,
+    17
+   ],
+   "line": 18
+  },
+  {
+   "text": "GM",
+   "box": [
+    317,
+    764,
+    24,
+    12
+   ],
+   "line": 18
+  },
+  {
+   "text": "\"We'll",
+   "box": [
+    113,
+    802,
+    46,
+    15
+   ],
+   "line": 19
+  },
+  {
+   "text": "place",
+   "box": [
+    166,
+    802,
+    48,
+    19
+   ],
+   "line": 19
+  },
+  {
+   "text": "Horn",
+   "box": [
+    220,
+    802,
+    42,
+    15
+   ],
+   "line": 19
+  },
+  {
+   "text": "on",
+   "box": [
+    269,
+    806,
+    21,
+    11
+   ],
+   "line": 19
+  },
+  {
+   "text": "Injured",
+   "box": [
+    298,
+    802,
+    59,
+    19
+   ],
+   "line": 19
+  },
+  {
+   "text": "Reserve.",
+   "box": [
+    113,
+    823,
+    76,
+    15
+   ],
+   "line": 20
+  },
+  {
+   "text": "\"",
+   "box": [
+    191,
+    823,
+    5,
+    5
+   ],
+   "line": 20
+  },
+  {
+   "text": "IS",
+   "box": [
+    512,
+    654,
+    29,
+    40
+   ],
+   "line": 21
+  },
+  {
+   "text": "BROWN",
+   "box": [
+    550,
+    654,
+    126,
+    41
+   ],
+   "line": 21
+  },
+  {
+   "text": "Ill",
+   "box": [
+    686,
+    655,
+    30,
+    39
+   ],
+   "line": 21
+  },
+  {
+   "text": "WORTH",
+   "box": [
+    510,
+    702,
+    125,
+    40
+   ],
+   "line": 22
+  },
+  {
+   "text": "RE-",
+   "box": [
+    645,
+    703,
+    57,
+    39
+   ],
+   "line": 22
+  },
+  {
+   "text": "SIGNING?",
+   "box": [
+    511,
+    750,
+    157,
+    41
+   ],
+   "line": 23
+  },
+  {
+   "text": "Meet",
+   "box": [
+    511,
+    811,
+    44,
+    15
+   ],
+   "line": 24
+  },
+  {
+   "text": "with",
+   "box": [
+    561,
+    811,
+    38,
+    15
+   ],
+   "line": 24
+  },
+  {
+   "text": "Brown",
+   "box": [
+    606,
+    811,
+    58,
+    15
+   ],
+   "line": 24
+  },
+  {
+   "text": "Ill",
+   "box": [
+    672,
+    811,
+    12,
+    15
+   ],
+   "line": 24
+  },
+  {
+   "text": "-",
+   "box": [
+    691,
+    820,
+    5,
+    2
+   ],
+   "line": 24
+  },
+  {
+   "text": "DT",
+   "box": [
+    703,
+    811,
+    25,
+    15
+   ],
+   "line": 24
+  },
+  {
+   "text": "(74)",
+   "box": [
+    735,
+    811,
+    34,
+    19
+   ],
+   "line": 24
+  },
+  {
+   "text": "to",
+   "box": [
+    776,
+    812,
+    18,
+    14
+   ],
+   "line": 24
+  },
+  {
+   "text": "begin",
+   "box": [
+    511,
+    832,
+    48,
+    19
+   ],
+   "line": 25
+  },
+  {
+   "text": "negotiations",
+   "box": [
+    566,
+    832,
+    113,
+    19
+   ],
+   "line": 25
+  },
+  {
+   "text": "on",
+   "box": [
+    685,
+    836,
+    21,
+    11
+   ],
+   "line": 25
+  },
+  {
+   "text": "a",
+   "box": [
+    713,
+    836,
+    9,
+    11
+   ],
+   "line": 25
+  },
+  {
+   "text": "new",
+   "box": [
+    729,
+    836,
+    37,
+    11
+   ],
+   "line": 25
+  },
+  {
+   "text": "contract.",
+   "box": [
+    511,
+    854,
+    82,
+    14
+   ],
+   "line": 26
+  },
+  {
+   "text": "BACK",
+   "box": [
+    571,
+    1043,
+    32,
+    16
+   ],
+   "line": 27
+  },
+  {
+   "text": "PRACTICE",
+   "box": [
+    910,
+    744,
+    160,
+    41
+   ],
+   "line": 28
+  },
+  {
+   "text": "AVAILABLE",
+   "box": [
+    908,
+    793,
+    176,
+    39
+   ],
+   "line": 29
+  },
+  {
+   "text": "Training",
+   "box": [
+    909,
+    853,
+    72,
+    19
+   ],
+   "line": 30
+  },
+  {
+   "text": "Complete",
+   "box": [
+    988,
+    853,
+    88,
+    19
+   ],
+   "line": 30
+  },
+  {
+   "text": "Philadelphia",
+   "box": [
+    1335,
+    381,
+    62,
+    12
+   ],
+   "line": 31
+  },
+  {
+   "text": "eagles\u2014",
+   "box": [
+    1400,
+    374,
+    42,
+    14
+   ],
+   "line": 31
+  },
+  {
+   "text": "Oatlas",
+   "box": [
+    1337,
+    418,
+    32,
+    9
+   ],
+   "line": 32
+  },
+  {
+   "text": "C",
+   "box": [
+    1372,
+    418,
+    8,
+    9
+   ],
+   "line": 32
+  },
+  {
+   "text": "OWboyS",
+   "box": [
+    1381,
+    416,
+    40,
+    10
+   ],
+   "line": 32
+  },
+  {
+   "text": "Wash",
+   "box": [
+    1340,
+    451,
+    30,
+    8
+   ],
+   "line": 33
+  },
+  {
+   "text": "VIEW",
+   "box": [
+    1306,
+    724,
+    92,
+    39
+   ],
+   "line": 34
+  },
+  {
+   "text": "PLAYOFF",
+   "box": [
+    1406,
+    723,
+    142,
+    41
+   ],
+   "line": 34
+  },
+  {
+   "text": "PICTURE",
+   "box": [
+    1308,
+    771,
+    138,
+    41
+   ],
+   "line": 35
+  },
+  {
+   "text": "See",
+   "box": [
+    1307,
+    832,
+    34,
+    15
+   ],
+   "line": 36
+  },
+  {
+   "text": "who's",
+   "box": [
+    1346,
+    832,
+    53,
+    15
+   ],
+   "line": 36
+  },
+  {
+   "text": "IN",
+   "box": [
+    1406,
+    832,
+    16,
+    15
+   ],
+   "line": 36
+  },
+  {
+   "text": "if",
+   "box": [
+    1429,
+    832,
+    11,
+    15
+   ],
+   "line": 36
+  },
+  {
+   "text": "the",
+   "box": [
+    1446,
+    832,
+    29,
+    15
+   ],
+   "line": 36
+  },
+  {
+   "text": "season",
+   "box": [
+    1481,
+    836,
+    63,
+    11
+   ],
+   "line": 36
+  },
+  {
+   "text": "ended",
+   "box": [
+    1551,
+    832,
+    55,
+    15
+   ],
+   "line": 36
+  },
+  {
+   "text": "today",
+   "box": [
+    1307,
+    853,
+    52,
+    19
+   ],
+   "line": 37
+  },
+  {
+   "text": "SELECT",
+   "box": [
+    95,
+    1043,
+    45,
+    16
+   ],
+   "line": 38
+  },
+  {
+   "text": "HOLD",
+   "box": [
+    203,
+    1043,
+    33,
+    16
+   ],
+   "line": 39
+  },
+  {
+   "text": "DELEGATE",
+   "box": [
+    263,
+    1043,
+    62,
+    16
+   ],
+   "line": 39
+  },
+  {
+   "text": "CREATESAVEPOINT",
+   "box": [
+    387,
+    1043,
+    121,
+    16
+   ],
+   "line": 40
+  }
+ ],
+ "hash": "104076d6382efcf8",
+ "loaded_franchise": "TUNE-P5LOOPD",
+ "t": 1796139698.93,
+ "timing_ms": {
+  "capture": 64.8,
+  "ocr": 176.0,
+  "save": 223.2,
+  "classify": 1.3
+ },
+ "transport": "daemon",
+ "source": "/home/jrereyi/Project-Mu/data/tuning/seasons/p5loopd/week_07-3/steps/0035_HUB_WEEKLY.png"
+}

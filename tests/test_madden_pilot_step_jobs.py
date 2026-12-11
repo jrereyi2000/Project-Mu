@@ -245,7 +245,10 @@ class StepCliTests(unittest.TestCase):
         for argv in (["sim-season", "--save", "CAREER-TUNE-X", "--auto", "--resume",
                       str(self.run_dir), "--dry-run"],
                      ["sim-season", "--auto", "--resume", str(self.run_dir), "--dry-run"],
-                     ["advance", "--step", "--auto", "--dry-run"]):
+                     ["advance", "--step", "--auto", "--dry-run"],
+                     # `--year` is the batch advance's season guard (M-4446 run-driver MED): a
+                     # stepped session reads its own stop, so the flag is refused, never ignored.
+                     ["advance", "--save", "CAREER-TUNE-X", "--year", "2027", "--dry-run"]):
             with self.subTest(argv=argv):
                 self.out = io.StringIO()
                 with mock.patch.object(cli, "run_dir_for",

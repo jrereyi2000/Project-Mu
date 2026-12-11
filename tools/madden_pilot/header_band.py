@@ -48,6 +48,13 @@ import re
 AMBIGUOUS = 0.85          # best / second-best template distance above this: not sure, no read
 INK = 150                 # grey level of the header's white numerals on the hub's dark band
 REGULAR_WEEKS = 18        # a regular-season week is 1-18; anything else is not a week
+GLYPH_MIN = 0.6           # a drawn glyph's ink is at least this many band heights tall
+COLON_MAX = 0.8           # a colon/period's ink box is under this many band heights
+CELL_GAP = 1.5            # a week's digit cell begins within this many band heights of the K
+CELL_SLACK = 0.35         # px of slack past the drawn week digits, in band heights
+# The proportional cells are the **no-picture fallback only** (a dry-run fake or an offline replay
+# frame, never a live look): measured off the drawn glyphs is the only live reading (M-4431 F1,
+# M-4436 F1-b).
 GLUED_YEAR_SPAN = 2.2     # a glued token's year cell, in token heights (4 numerals + their colon)
 GLUED_WEEK_TRIM = 0.5     # ... and its trailing week digit's left edge, in token heights
 WEEK_LETTERS_SPAN = 2.3   # a `WEEK<digits>` token's `WEEK` letters, in token heights
@@ -191,7 +198,154 @@ def _ink_row_band(pixels, x0, x1, y0, y1, mid):
     return min(blocks, key=distance)
 
 
-def _crop_and_match(png, week_box, scale=1, digit_box=None):
+def _pixels(png):
+    """The frame's PNG as grayscale int pixels, or None when it is missing or unreadable."""
+    if not png:
+        return None
+    try:
+        import numpy as np
+        from PIL import Image
+        with Image.open(png) as image:
+            return np.asarray(image.convert("L")).astype(int)
+    except Exception:
+        return None
+
+
+def _line_band(pixels, x0, x1, top, height):
+    """(first, last) ink rows of the line the box's own middle row sits in, or None.
+
+    Only the contiguous ink block that holds that row counts, so a box that straddles two lines
+    is refused instead of snapped to the nearest block (M-4436's suffix), and a box taller than
+    the glyphs (the CPU backend's 31 px box around 16 px glyphs, or the 28 px box of F1-b) still
+    finds the one line it holds."""
+    rows = [row for row in range(max(0, int(top)), int(top + height))
+            if (pixels[row, max(0, int(x0)):int(x1)] > INK).any()]
+    if not rows:
+        return None
+    blocks, current = [], [rows[0]]
+    for row in rows[1:]:
+        if row == current[-1] + 1:
+            current.append(row)
+        else:
+            blocks.append(current)
+            current = [row]
+    blocks.append(current)
+    mid = int(top) + height / 2.0
+    hit = [block for block in blocks if block[0] <= mid <= block[-1]]
+    return (hit[0][0], hit[0][-1]) if len(hit) == 1 else None
+
+
+def _column_runs(pixels, x0, x1, band):
+    """[(start, end)] ink-column runs of the header line, left to right."""
+    left = max(0, int(x0))
+    mask = pixels[band[0]:band[-1] + 1, left:int(x1)] > INK
+    if not mask.size:
+        return []
+    cols = mask.any(0)
+    out, start = [], None
+    for index, filled in enumerate(cols):
+        if filled and start is None:
+            start = index
+        elif not filled and start is not None:
+            out.append((left + start, left + index - 1))
+            start = None
+    if start is not None:
+        out.append((left + start, left + len(cols) - 1))
+    return out
+
+
+def _run_height(pixels, run, band):
+    """One run's own ink height inside the band."""
+    sub = pixels[band[0]:band[-1] + 1, max(0, run[0]):run[1] + 1] > INK
+    rows = [row for row in range(sub.shape[0]) if sub[row].any()]
+    return (rows[-1] - rows[0] + 1) if rows else 0
+
+
+def _token_cells(png, box, letters_at_left):
+    """(year runs, WEEK letter runs, week digit runs, band) for a header token, or None.
+
+    Every cell is located from the **drawn glyphs**, never from a fraction of the OCR box:
+
+    * M-4431 F1: the glued week cell was the last 0.5 token heights of the token, so a drawn
+      two-digit week showed only its second digit (`WEEK 17` read 7, `WEEK 14` read 4).
+    * M-4436 F1-b: the carried letters cell was 2.3 × the OCR box height, so a 28 px box around
+      16 px glyphs ran past the drawn `11` onto the line below and read 5.
+
+    The line is the ink block holding the box's own middle row. Its glyph runs are read left to
+    right: the year is the four runs before the drawn `WEEK` letters (a colon run separates them
+    when it is drawn), the letters are `W E E K` (the two E's are one glyph, and both the W and
+    the K are wider), and the week cell starts at the first blank column after the K. Anything
+    that does not parse this way is None, so the caller hands back rather than guesses."""
+    pixels = _pixels(png)
+    if pixels is None:
+        return None
+    try:
+        x, y, width, height = [float(v) for v in box[:4]]
+    except (KeyError, IndexError, TypeError, ValueError):
+        return None
+    if height < 8:
+        return None
+    # A token's OCR box can start inside its first glyph: the W of a carried `WEEK<digits>`
+    # starts up to 4 px left of its box (`2027:` + `WEEK11`, box x 273 on a drawn W at 270), and
+    # the week digits can sit past the box's right edge. The left edge is walked back only
+    # through adjacent ink, so a preceding glyph (the year's colon) is never swallowed.
+    right = x + width + max(12.0, round(height * 1.6))
+    band = _line_band(pixels, x, right, y, height)
+    if band is None:
+        return None
+    band_h = band[-1] - band[0] + 1
+    left = int(x)
+    floor = max(0, int(x - max(6.0, height * 0.6)))
+    while left > floor and (pixels[band[0]:band[-1] + 1, left - 1] > INK).any():
+        left -= 1
+    runs = _column_runs(pixels, left, right, band)
+    if not runs:
+        return None
+    if letters_at_left:
+        year, letters, digits = [], runs[:4], runs[4:]
+    else:
+        colon = None
+        for index, run in enumerate(runs[:7]):
+            narrow = run[1] - run[0] + 1 <= 0.5 * band_h
+            short = _run_height(pixels, run, band) < COLON_MAX * band_h
+            if narrow and short:
+                colon = index
+                break
+        if colon is not None:
+            year, letters, digits = runs[:colon], runs[colon + 1:colon + 5], runs[colon + 5:]
+        else:
+            year, letters, digits = runs[:4], runs[4:8], runs[8:]
+        if len(year) != 4:
+            return None
+    if len(letters) != 4:
+        return None
+    heights = [_run_height(pixels, run, band) for run in letters]
+    widths = [run[1] - run[0] + 1 for run in letters]
+    if any(height < GLYPH_MIN * band_h for height in heights):
+        return None
+    if (abs(widths[1] - widths[2]) > 0.3 * max(widths[1], widths[2])
+            or widths[0] < widths[1] or widths[3] < widths[1]):
+        return None                     # W E E K: the two E's are one glyph; W and K are wider
+    cell = []
+    for run in digits:
+        if not cell:
+            if run[0] - letters[-1][1] > CELL_GAP * band_h:
+                return None             # nothing is drawn in the week's digit cell
+            cell.append(run)
+            continue
+        if run[0] - cell[-1][1] > CELL_GAP * band_h:
+            break                       # the next word is not this week
+        cell.append(run)
+        if len(cell) == 2:
+            break
+    if not cell:
+        return None
+    if any(_run_height(pixels, run, band) < GLYPH_MIN * band_h for run in cell):
+        return None
+    return year, letters, cell, band
+
+
+def _crop_and_match(png, week_box, scale=1, digit_box=None, limit=None):
     """Crop the week's digit cell and match templates; the `WEEK` word's box anchors it.
 
     The crop starts **just right of the `WEEK` word**, never at the OCR digit word's own left
@@ -202,7 +356,10 @@ def _crop_and_match(png, week_box, scale=1, digit_box=None):
     is used only to **bound the right edge**: it can widen the cell when OCR's own word is wider
     than the fixed 2.6-height span, and never move the left edge into the glyph. With no digit
     word the cell is the same span, which is what holds two digits.
-    """
+
+    `limit` is the cell's right edge when the caller measured it from the drawn glyphs (the
+    glued/carried paths, M-4431/M-4436): the cell then ends past the last drawn digit and never
+    runs into the next word on the line. It can only narrow the span, never widen it."""
     if not png:
         return None
     found = templates()
@@ -223,6 +380,8 @@ def _crop_and_match(png, week_box, scale=1, digit_box=None):
     if digit_box is not None:
         right = int(digit_box[0] + digit_box[2]) + max(2, round(height * 0.35))
         x1 = max(x1, right)
+    if limit is not None:
+        x1 = max(x0 + 4, min(x1, int(limit)))
     top = int(week_box[1])
     band = _ink_row_band(pixels, x0, x1, top, int(top + height), int(top + height / 2))
     if band is None:
@@ -252,18 +411,19 @@ def _crop_and_match(png, week_box, scale=1, digit_box=None):
     return int(digits)
 
 
-def digits_from_band(png, year_box, week_box, digit_box=None):
+def digits_from_band(png, year_box, week_box, digit_box=None, limit=None):
     """The week's digits from the grayscaled band right of `week_box`, or None.
 
     The cell starts just right of the ``WEEK`` word and runs about 2.6 digit heights; it is
     cropped, thresholded and matched at two upscales that must agree (`_week_digits`). `digit_box`
     is the OCR digit word's own box where the line carried one; it can only widen the cell's right
     edge — it never moves the left edge into the first glyph, which the CPU OCR's digit box is
-    measured to straddle (M-4316 F1). Returns an int 1-18."""
-    return _week_digits(png, week_box, digit_box=digit_box)
+    measured to straddle (M-4316 F1). `limit` caps the cell's right edge at the drawn glyphs' own
+    end where the caller measured them. Returns an int 1-18."""
+    return _week_digits(png, week_box, digit_box=digit_box, limit=limit)
 
 
-def _week_digits(png, week_box, digit_box=None):
+def _week_digits(png, week_box, digit_box=None, limit=None):
     """The week's digits, read at two independent upscales that have to agree, or None.
 
     A single upscale can be confidently wrong in a way no ratio gate sees (M-4299/M-4307: the
@@ -271,9 +431,8 @@ def _week_digits(png, week_box, digit_box=None):
     therefore two readings, and a disagreement is no read; one `None` is a refusal too — an
     upscale that cannot decide is saying the cell is not clear. On the 3,984-frame header corpus
     the two agree on every frame that reads, and this agreement is the second signal that lets the
-    plain distance match stand without a structural override (audit-cp M-4316 F2).
-    """
-    readings = [_crop_and_match(png, week_box, scale=scale, digit_box=digit_box)
+    plain distance match stand without a structural override (audit-cp M-4316 F2)."""
+    readings = [_crop_and_match(png, week_box, scale=scale, digit_box=digit_box, limit=limit)
                 for scale in (3, 4)]
     if readings[0] is None or readings[0] != readings[1]:
         return None
@@ -298,18 +457,32 @@ def _frame_dimensions(frame):
     return None, None
 
 
-def glued_cells(token):
+def glued_cells(token, png=None):
     """(year cell, week cell) for a header OCR glued into one `YYYY:WEEK<glyph>` token.
 
-    The token's own box holds both cells the ordinary path anchors separately: the four-digit year
-    starts at its left edge, and the week's digit cell ends at its right edge. Both are measured in
-    token heights: the year span is about 2.2 h (four condensed numerals and their colon), and the
-    week cell is the last single digit, so the week crop starts `GLUED_WEEK_TRIM` h left of the
-    token's right edge. The week word keeps the token's x/y/height so `_crop_and_match`'s "right of
-    the week word" rule still lands on that trailing cell, and carries `glued_from` so the readers
-    that must not treat it as a drawn `WEEK` word can tell it apart."""
+    Both cells are **measured from the drawn glyphs** where the frame's picture can be read
+    (M-4431 F1): the year cell ends at the last drawn year digit, and the week cell ends at the
+    drawn `K`, so `_crop_and_match`'s "right of the week word" rule lands on the first digit of
+    the week and not on a fixed trim of the token (`GLUED_WEEK_TRIM` h saw only the second digit of
+    a drawn two-digit week). The week word keeps `glued_from` so the readers that must not treat
+    it as a drawn `WEEK` word can tell it apart.
+
+    The proportional cells are the fallback only for a frame with no readable picture (a dry-run
+    fake or an offline replay), which is never a live look: the year span is about 2.2 h and the
+    trailing week digit starts 0.5 h left of the token's right edge."""
     box = [float(v) for v in token["box"][:4]]
     x, y, width, height = box
+    cells = _token_cells(png, box, letters_at_left=False)
+    if cells is not None:
+        year_runs, letter_runs, digit_runs, band = cells
+        year = {"text": str(token.get("text") or ""), "line": token.get("line"),
+                "box": [year_runs[0][0], band[0],
+                        year_runs[-1][1] - year_runs[0][0] + 1, band[-1] - band[0] + 1]}
+        week = {"text": "WEEK", "line": token.get("line"), "glued_from": list(token["box"]),
+                "box": [letter_runs[0][0], band[0],
+                        letter_runs[-1][1] - letter_runs[0][0] + 1, band[-1] - band[0] + 1],
+                "right": digit_runs[-1][1] + 1 + max(2, round((band[-1] - band[0] + 1) * CELL_SLACK))}
+        return year, week
     year = {"text": str(token.get("text") or ""), "line": token.get("line"),
             "box": [x, y, max(8.0, height * GLUED_YEAR_SPAN), height]}
     week = {"text": "WEEK", "line": token.get("line"), "glued_from": list(token["box"]),
@@ -350,22 +523,37 @@ def glued_token(frame):
     return found[0] if len(found) == 1 else None
 
 
-def carried_week_word(year_word, week_token, qualifies=True):
+def carried_week_word(week_token, qualifies=True, png=None):
     """The `WEEK` letters' own box when the week word carries its digits (`WEEKII`), else None.
 
     The 2027 WEEK 11 load of the RPLY replay (2026-12-10) read `2027:` then `WEEKII`: the year its
     own word, and `WEEK` with `11` drawn **inside** the token as two narrow `I`s. `_WEEK_RE` in
     `read_header` still matches that line and would translate `II` to 11 - OCR's digit, not the
-    drawn one (a drawn 13 reads `WEEKII` too) - so the week has to come from the pixels. The token's
-    own left edge gives the `WEEK` letters (`WEEK_LETTERS_SPAN` heights, measured at 36 px for a
-    16 px header on this screen), and the digit cell is what lies right of that box, which is
-    exactly what the ordinary two-upscale match reads."""
+    drawn one (a drawn 13 reads `WEEKII` too) - so the week has to come from the pixels.
+
+    The box is the **drawn** `WEEK` letters, measured from the frame's picture: it ends at the
+    drawn `K`, so the cell right of it is the whole drawn week (`11`, not the 2.3 × OCR-box-height
+    slice that ran onto the line below and read 5, M-4436 F1-b). A frame with no readable picture
+    (never a live look) keeps the proportional span."""
     if not qualifies:
         return None
     try:
         box = [float(v) for v in week_token["box"][:4]]
     except (KeyError, IndexError, TypeError, ValueError):
         return None
+    cells = _token_cells(png, box, letters_at_left=True)
+    if cells is not None:
+        _year_runs, letter_runs, digit_runs, band = cells
+        return {"text": "WEEK", "line": week_token.get("line"), "carried": True,
+                "box": [letter_runs[0][0], band[0],
+                        letter_runs[-1][1] - letter_runs[0][0] + 1, band[-1] - band[0] + 1],
+                "right": digit_runs[-1][1] + 1
+                + max(2, round((band[-1] - band[0] + 1) * CELL_SLACK))}
+    if _pixels(png) is not None:
+        # A live look whose letters cannot be measured proves nothing: the box sits past every
+        # drawn glyph, so the digit cell is empty and the caller hands back.
+        return {"text": "WEEK", "line": week_token.get("line"), "carried": True,
+                "box": [box[0] + box[2], box[1], 1.0, box[3]]}
     return {"text": "WEEK", "line": week_token.get("line"), "carried": True,
             "box": [box[0], box[1], max(8.0, box[3] * WEEK_LETTERS_SPAN), box[3]]}
 
@@ -374,20 +562,21 @@ def read_carried_header(frame):
     """{"year", "phase": "WEEK", "week"} when the `WEEK` word carries its digits, else None.
 
     None means the frame has no such header, so every other read path applies. Both cells are read
-    from the frame's own pixels at two upscales that must agree - the week right of the `WEEK`
-    letters, the year left of it - and one that cannot be proved is handed back as an unproven
-    WEEK header, which is what `_verify_loaded` stops on.
+    from the frame's own pixels at two upscales that must agree - the week right of the drawn
+    `WEEK` letters, the year left of it - and one that cannot be proved is handed back as an
+    unproven WEEK header, which is what `_verify_loaded` stops on.
 
-    Measured (2027 WEEK 11, `data/tuning/seasons/RPLY/week_07/steps/0022_HUB_WEEKLY.png`): `11` and
-    `2027` read at both upscales with a 2.3 h letters box (2.2-2.4 h all read 11; 2.0-2.1 h and
-    2.5 h read nothing, so a wrong span is a stop, never a wrong week)."""
+    **A year the pixels cannot prove leaves the header unproven** (JR's R1-b ruling, audit-c1
+    M-4436 F2-b): the OCR year word is no stand-in on a real frame whose picture exists, exactly as
+    the ordinary path has it. A frame with no picture (a dry-run fake or an offline replay) keeps
+    the OCR year, the audit's own no-PNG class."""
     year_word, week_word, _ = _header_words(frame)
     if week_word is None or not week_word.get("carried"):
         return None
     png = getattr(frame, "png", None)
-    week = _week_digits(png, week_word["box"])
+    week = _week_digits(png, week_word["box"], limit=week_word.get("right"))
     drawn = _crop_and_match_year(png, year_word, scale=3)
-    if drawn is None and year_word is not None:
+    if drawn is None and year_word is not None and not (png and has_picture(frame)):
         try:
             drawn = int(_YEAR.match(str(year_word.get("text") or "").strip()).group(0).rstrip(".:,"))
         except (AttributeError, ValueError, TypeError):
@@ -405,22 +594,22 @@ def read_glued_header(frame):
     the OCR year where it has one), which is what `_verify_loaded` stops on - the same contract as
     the colon and weekless band reads.
 
-    **One digit or no read.** The week is read from the token's trailing cell at two upscales that
-    must agree, and only a value 1-9 is accepted: a glued two-digit week (`2027:WEEK12`) is the
-    class `_week_digits`' own corpus measured wrong (M-4299: 16 -> 15), and no glued two-digit
-    frame has been measured, so it stays unproven instead of being guessed. The year is the
-    token's left cell, and a year the pixels cannot prove leaves the header unproven too (JR's
-    R1-b ruling: a real frame's year is proved from its own pixels or the read is a stop).
+    **Every cell is measured from the drawn glyphs** (M-4431 F1): the week cell starts at the first
+    blank column after the drawn `K`, so a drawn two-digit week is read whole at two upscales that
+    must agree (a fixed trim of the token read only its second digit: 17 as 7, 14 as 4, and
+    accepted a save at that wrong week). A week the cell cannot prove stays unproven, never a
+    guessed digit, and the year is the drawn year cell - a year the pixels cannot prove leaves the
+    header unproven too (JR's R1-b ruling).
 
-    Measured on the RPLY frames (2027 WEEK 5, 1920x1080): week 5 and year 2027 read at both
-    upscales; the CPU backend's token box on the same screen is 31 px tall and reads neither, so
-    that look stays a stop - the conservative direction."""
+    Measured (1920x1080, both OCR backends): `2027:WEEK17` reads 17 and `2028:WEEKU` reads 14 at
+    both upscales, and the same screen's 16 px header reads 5; the CPU backend's 31 px token box is
+    measured the same way, so its look proves the drawn week rather than stopping on the box."""
     token = glued_token(frame)
     if token is None:
         return None
-    year_cell, week_cell = glued_cells(token)
     png = getattr(frame, "png", None)
-    week = _glued_week(png, week_cell)
+    year_cell, week_cell = glued_cells(token, png)
+    week = _week_digits(png, week_cell["box"], limit=week_cell.get("right"))
     drawn = _crop_and_match_year(png, year_cell, scale=3)
     if week is None or drawn is None:
         match = re.match(r"(20\d\d)", str(token.get("text") or "").strip())
@@ -430,11 +619,9 @@ def read_glued_header(frame):
 
 
 def _glued_week(png, week_cell):
-    """The glued token's trailing week digit, at two upscales that agree; 1-9 only."""
-    reads = [_crop_and_match(png, week_cell["box"], scale=scale) for scale in (3, 4)]
-    if reads[0] is None or reads[0] != reads[1]:
-        return None
-    return reads[0] if 1 <= reads[0] <= 9 else None
+    """The glued token's drawn week, at two upscales that agree; 1-18, else None."""
+    week = _week_digits(png, week_cell["box"], limit=week_cell.get("right"))
+    return week if week is not None and 1 <= week <= REGULAR_WEEKS else None
 
 
 def _header_words(frame):
@@ -457,7 +644,7 @@ def _header_words(frame):
             groups.setdefault(word.get("line"), []).append(word)
     glued = glued_token(frame)
     if glued is not None:
-        year_cell, week_cell = glued_cells(glued)
+        year_cell, week_cell = glued_cells(glued, getattr(frame, "png", None))
         return year_cell, week_cell, None
     qualifying = []
     for line in groups.values():
@@ -466,10 +653,11 @@ def _header_words(frame):
             if not _YEAR.fullmatch(str(word.get("text") or "").strip()):
                 continue
             nxt = str(words[index + 1].get("text") or "").strip()
-            carried = carried_week_word(word, words[index + 1],
+            carried = carried_week_word(words[index + 1],
                                         _WEEK_CARRIED.fullmatch(nxt.upper())
                                         and not nxt.upper().startswith("WEEKLY")
-                                        and nxt == nxt.upper() and not words[index + 2:])
+                                        and nxt == nxt.upper() and not words[index + 2:],
+                                        png=getattr(frame, "png", None))
             bx, by = float(word["box"][0]), float(word["box"][1])
             if not (0.10 <= by / height <= 0.23 and bx / width <= 0.18):
                 continue
@@ -687,7 +875,8 @@ def reread_week_digits(frame):
     if week_word is None:
         return None
     return _week_digits(getattr(frame, "png", None), week_word["box"],
-                        digit_box=digit_word["box"] if digit_word is not None else None)
+                        digit_box=digit_word["box"] if digit_word is not None else None,
+                        limit=week_word.get("right"))
 
 
 def reread_year_digits(frame):

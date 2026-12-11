@@ -6270,3 +6270,95 @@ def test_kickoff_play_call_not_classified_as_receive_and_waits_for_game_kickoff(
     pilot_rx = make_pilot(tmp_path / "rx", fake_rx)
     screen_rx, how_rx = jobs._start_game(pilot_rx)
     assert (screen_rx, how_rx) == ("GAME_PLAY_CALL", "receiving")
+
+
+# ------------------------------------- M-4441 F4: an advance receipt never goes backwards
+def test_a_week_read_that_goes_backwards_is_never_an_ok_advance(tmp_path, notices, monkeypatch):
+    """M-4441 F4 MED: the receipt said `ok` for `from {2028, WEEK, 18}` to `{2028, WEEK, 17}`.
+
+    The live pair is RPLY `week_07-3/0020` (drawn `2028: WEEK 16`, OCR 18) and `0033` (the drawn
+    week 17 after the advance): the save moved 16 → 17, so the save-level checks all passed, while
+    the two **hub** reads the receipt copies went 18 → 17. One of them is wrong, so the walk's own
+    week cannot be trusted; the advance hands back instead of reporting that it moved.
+    """
+    folder = _saves_folder(tmp_path, {"CAREER-TUNE-X": b"w18"})
+    auto = folder / "CAREER-TUNE-X-AUTOSAVE"
+
+    def save_header(path):
+        body = Path(path).read_bytes()
+        return {"year": 2028, "phase": "WEEK", "week": 17 if body == b"w17" else 16}
+
+    def hub_header(frame):
+        moved = auto.is_file() and auto.read_bytes() == b"w17"
+        return {"year": 2028, "phase": "WEEK", "week": 17 if moved else 18}
+
+    monkeypatch.setattr(jobs, "_save_header", save_header)
+    monkeypatch.setattr(jobs, "read_header", hub_header)
+    # The load is this test's given: the frame it must judge is the pair the receipt copies, and
+    # the live load read the save's own week (the misread was on the post-advance read).
+    monkeypatch.setattr(jobs, "_load_franchise", lambda *a, **k: False)
+    fake, _ = fake_madden(start="HUB_WEEKLY", week=16)
+
+    def sim(pilot, timeout=jobs.ADVANCE_STOP_TIMEOUT, fingerprint=None):
+        auto.write_bytes(b"w17")
+        os.utime(auto, (2_000, 2_000))
+        return 1.0
+
+    monkeypatch.setattr(jobs, "_sim_one_week", sim)
+    out = jobs.advance(_save_pilot(tmp_path, fake), save="CAREER-TUNE-X",
+                       watcher=lambda: False, folder=folder, save_shas=tmp_path / "shas.json",
+                       quit=False)
+    assert out["status"] == "stopped", out
+    assert "cannot go backwards" in out["reason"], out
+
+
+def test_the_backwards_week_rule_is_about_one_season_and_one_direction():
+    """The rule itself: backwards in one season is a hand-back; forward, a new season and a read
+    without a week are not this check's business (they are `_is_expected_next_stop`'s)."""
+    week = lambda w, y=2028: {"year": y, "phase": "WEEK", "week": w}
+    assert jobs._week_goes_backwards(week(18), week(17)) is True
+    assert jobs._week_goes_backwards(week(17), week(18)) is False
+    assert jobs._week_goes_backwards(week(18), week(18)) is False
+    assert jobs._week_goes_backwards(week(18, 2028), week(17, 2029)) is False
+    assert jobs._week_goes_backwards({"year": 2028, "phase": "WILD CARD", "week": None},
+                                     week(17)) is False
+    assert jobs._week_goes_backwards(week(None), week(17)) is False
+    assert jobs._week_goes_backwards(None, week(17)) is False
+
+
+# ------------------------- M-4446 run-driver MED: the season walk checks the save's own year
+def test_a_season_driver_refuses_a_save_from_another_year():
+    """The driver guard: a save whose own header names 2028 never walks a 2027 season.
+
+    The M-4438 episode was a resumed `--resume 2027 2028` loop that walked one week labelled
+    "2027" on a 2028 save. `require_season_year` is the pilot-side call every season driver makes
+    on the save's own header before its walk; nothing in the pilot compared the two before.
+    """
+    assert jobs.season_year_mismatch({"year": 2028, "phase": "WEEK", "week": 1}, 2027) == (2028, 2027)
+    assert jobs.season_year_mismatch({"year": 2027, "phase": "WEEK", "week": 1}, 2027) is None
+    assert jobs.season_year_mismatch({"year": None, "phase": "OFFSEASON", "week": None}, 2027) is None
+    assert jobs.require_season_year({"year": 2027}, 2027) == {"year": 2027}
+    with pytest.raises(SystemExit) as raised:
+        jobs.require_season_year({"year": 2028}, 2027, save="CAREER-TUNE-RPLY")
+    assert "2028" in str(raised.value) and "2027" in str(raised.value)
+
+
+def test_an_advance_refuses_a_save_from_another_year_before_pressing_anything(tmp_path, notices,
+                                                                            monkeypatch):
+    """`advance --year 2027` reads the named save's header first: another year is a refusal, and
+    no key is pressed (the fake's log stays empty of presses)."""
+    folder = _saves_folder(tmp_path, {"CAREER-TUNE-X": b"w1"})
+    monkeypatch.setattr(jobs, "_save_header", _file_header)   # w1 -> 2026 WEEK 1
+    fake, log = fake_madden(start="HUB_WEEKLY", week=1)
+    pilot = _save_pilot(tmp_path, fake)
+    presses = len(getattr(fake, "presses", []) or [])
+    out = jobs.advance(pilot, save="CAREER-TUNE-X", franchise="TUNE-X", watcher=lambda: False,
+                       folder=folder, save_shas=tmp_path / "shas.json", quit=False, year=2027)
+    assert out["status"] == "refused", out
+    assert "2026" in out["why"] and "2027" in out["why"], out
+    assert len(getattr(fake, "presses", []) or []) == presses
+
+    # the matching year passes the guard and the advance runs to its own end
+    out = jobs.advance(pilot, save="CAREER-TUNE-X", franchise="TUNE-X", watcher=lambda: False,
+                       folder=folder, save_shas=tmp_path / "shas.json", quit=False, year=2026)
+    assert out["status"] != "refused", out

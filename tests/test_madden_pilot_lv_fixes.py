@@ -36,6 +36,8 @@ The frames the recheck added (audit M-1395, LV1 F1 and LV2 F2), copied the same 
 Both fixtures are the same week-3 save (`CAREER-TUNE-BOOTA`), and the band is pixel-identical in
 the two PNGs: the digit is on screen in both — the L3b look simply lost it in OCR.
 """
+import contextlib
+import io
 import json
 import re
 from pathlib import Path
@@ -738,8 +740,11 @@ def test_a_two_digit_week_is_never_settled_by_the_pixel_reread():
     pilot = NS(dry_run=False, frame=frame, tile_verified_this_run="TUNE-P5SH3",
                stop=lambda msg, *a, **kw: stopped.append((msg, kw.get("safety"))))
     jobs._verify_loaded(pilot, "CAREER-TUNE-P5SH3", Path("/nonexistent"), disk=disk)
-    assert stopped and "refusing to sim the wrong save" in stopped[0][0]
-    assert stopped[0][1] is True
+    assert stopped and stopped[0][1] is True
+    # M-4441 F3 tightened the read before the guard: a band that reads 13 beside OCR's 18 now
+    # leaves the header itself unproven, so the stop is the unproven-week one rather than the
+    # wrong-save one. Either way the save is never accepted on the band's word.
+    assert ("wrong save" in stopped[0][0] or "no readable digit" in stopped[0][0]), stopped
 
 
 # ------------------------------------------------- M-4316 F1: the digit box starts inside the glyph
@@ -1093,25 +1098,27 @@ def test_a_glued_header_a_wrong_week_cannot_be_settled_or_simmed():
     assert stopped[0][1] is True
 
 
-def test_a_glued_header_the_pixels_cannot_measure_is_still_a_stop():
-    """The CPU backend's token box for the same screen (31 px tall) measures neither cell, so the
-    look stays an unproven WEEK header - a safety stop, never an accept of OCR's glued digit.
+def test_a_glued_token_box_bigger_than_its_glyphs_is_measured_as_drawn():
+    """The CPU backend's token box for the same screen is 31 px tall around 16 px glyphs. The old
+    reader measured the cells off that box and proved neither; the cells are measured from the
+    drawn glyphs now, so the look proves the drawn week 5 - the same week as the winrt frame - and
+    never OCR's glued digit 6.
 
-    This is the conservative half of the fix: the new path may only turn a stop into a proved
-    read where the pixels really measure the cells."""
+    This is the conservative half kept: the new path may only turn a stop into a *correct* read,
+    never into OCR's glued digit."""
     from types import SimpleNamespace as NS
 
     frame = fixture_frame("hub_week_glued_cpu_0005")
     assert any(str(w.get("text") or "") == "2027:WEEK6" for w in frame.words)
-    assert jobs.read_header(frame) == {"year": 2027, "phase": "WEEK", "week": None}
-    assert header_band.read_glued_header(frame)["week"] is None
+    assert jobs.read_header(frame) == {"year": 2027, "phase": "WEEK", "week": 5}
+    assert header_band.read_glued_header(frame)["week"] == 5
 
     stopped = []
     pilot = NS(dry_run=False, frame=frame, tile_verified_this_run="TUNE-RPLY",
                stop=lambda msg, *a, **kw: stopped.append((msg, kw.get("safety"))))
     jobs._verify_loaded(pilot, "CAREER-TUNE-RPLY", Path("/nonexistent"),
-                        disk={"year": 2027, "phase": "WEEK", "week": 5})
-    assert stopped and "no readable digit" in stopped[0][0], stopped
+                        disk={"year": 2027, "phase": "WEEK", "week": 6})
+    assert stopped and "refusing to sim the wrong save" in stopped[0][0], stopped
     assert stopped[0][1] is True
 
 
@@ -1186,3 +1193,129 @@ def test_a_carried_digit_cell_that_cannot_be_read_stays_unproven():
                     ["2027: WEEKII"])
     assert header_band.read_carried_header(in_band)["week"] is None
     assert jobs.read_header(in_band) == {"year": 2027, "phase": "WEEK", "week": None}
+
+
+# ------------------- M-4431 F1 / M-4436 F1-b / F2-b: the cells are measured from the drawn glyphs
+def _verify_stops(frame, year, week, tile="TUNE-RPLY"):
+    """The stop reason `_verify_loaded` gives for `save`, or None when it accepts it."""
+    from types import SimpleNamespace as NS
+
+    stopped = []
+    pilot = NS(dry_run=False, frame=frame, tile_verified_this_run=tile,
+               stop=lambda msg, *a, **kw: stopped.append(msg))
+    with contextlib.redirect_stdout(io.StringIO()):
+        jobs._verify_loaded(pilot, "CAREER-TUNE-RPLY", Path("/nonexistent"),
+                            disk={"year": year, "phase": "WEEK", "week": week})
+    return stopped[0] if stopped else None
+
+
+def test_a_glued_two_digit_week_is_read_whole_never_its_second_digit():
+    """M-4431 F1 HIGH: `2027:WEEK17` was read as WEEK 7 — the token's last half only.
+
+    The frame draws `2027: WEEK 17` (p5loopd `week_07-3/0035`); OCR glued the whole header into
+    `2027:WEEK17`. The old week cell was the last 0.5 token heights of the token, so it saw only
+    the trailing 7 and the 1-9 gate passed it: a 2027/W7 save was ACCEPTED on both tile states and
+    the right 2027/W17 save STOPPED. The cell is now located from the drawn glyphs (the first
+    blank column after `K`), so the two-digit week is read whole at two upscales that agree.
+    """
+    frame = fixture_frame("hub_week_glued_2digit_0017")
+    assert any(str(w.get("text") or "") == "2027:WEEK17" for w in frame.words)   # the glued slip
+
+    assert jobs.read_header(frame) == {"year": 2027, "phase": "WEEK", "week": 17}
+    assert header_band.reread_week_digits(frame) == 17
+    assert header_band.reread_year_digits(frame) == 2027
+
+    for proved in ("TUNE-RPLY", ""):
+        assert _verify_stops(frame, 2027, 7, tile=proved) is not None, proved   # wrong week stops
+        assert _verify_stops(frame, 2027, 17, tile=proved) is None, proved      # right week loads
+
+
+def test_a_glued_token_whose_letter_reads_as_U_still_proves_its_drawn_week():
+    """The same class with the week's second digit read as a letter: `2028:WEEKU` draws WEEK 14.
+
+    p5loopd `week_13-3/0037`: the drawn `14` arrives as `WEEKU`, the old trim read its second
+    digit (4) and a 2028/W4 save was accepted on both tile states.
+    """
+    frame = fixture_frame("hub_week_glued_2digit_0014")
+    assert any(str(w.get("text") or "") == "2028:WEEKU" for w in frame.words)
+
+    assert jobs.read_header(frame) == {"year": 2028, "phase": "WEEK", "week": 14}
+    for proved in ("TUNE-RPLY", ""):
+        assert _verify_stops(frame, 2028, 4, tile=proved) is not None, proved
+        assert _verify_stops(frame, 2028, 14, tile=proved) is None, proved
+
+
+def test_a_carried_week_cell_is_measured_from_the_drawn_letters_not_the_ocr_box():
+    """M-4436 F1-b HIGH: the letters cell was 2.3 × the OCR box height and landed a line down.
+
+    The frame draws `2027: WEEK 11` (`P6WINDOW/week_10/0031`); OCR gave `2027:` and `WEEK11` with
+    a 28 px box around ~16 px glyphs, so the 64 px letters cell ran past the drawn `11` onto the
+    `(3-6-0)` below and read a confident 5. A 2027/W5 save was ACCEPTED on both tile states and
+    the right 2027/W11 save STOPPED. The box ends at the drawn `K` now.
+    """
+    frame = fixture_frame("hub_week_carried_f1b_0011")
+    assert any(str(w.get("text") or "") == "WEEK11" for w in frame.words)
+
+    assert jobs.read_header(frame) == {"year": 2027, "phase": "WEEK", "week": 11}
+    assert header_band.reread_week_digits(frame) == 11
+    for proved in ("TUNE-RPLY", ""):
+        assert _verify_stops(frame, 2027, 5, tile=proved) is not None, proved
+        assert _verify_stops(frame, 2027, 11, tile=proved) is None, proved
+
+
+def test_an_unreadable_pixel_year_leaves_the_carried_header_unproven():
+    """M-4436 F2-b MED: the carried path fell back to the OCR year and still returned a proved week.
+
+    JR's R1-b ruling (audit-c1 M-4413 F3) is that a real frame whose year cell cannot be read is
+    unproven — the ordinary path already obeys it. The carried path kept the OCR year and returned
+    the week as proved, so a frame whose year was never measured could still load a save.
+    """
+    frame = fixture_frame("hub_week_carried_f1b_0011")
+    words = [dict(w) for w in frame.words]
+    year = next(w for w in words if str(w.get("text") or "").startswith("2027"))
+    year["box"] = [229, 147, 8, 16]          # only the first year digit is inside the box
+    narrow = Frame(frame.png, words, frame.lines, frame.size)
+
+    assert header_band.read_carried_header(narrow) == {"year": None, "phase": "WEEK",
+                                                       "week": None}
+    assert jobs.read_header(narrow) == {"year": None, "phase": "WEEK", "week": None}
+    # ... and the same frame with its own year box still proves both cells
+    assert jobs.read_header(frame) == {"year": 2027, "phase": "WEEK", "week": 11}
+
+
+# --------------------------------------------- M-4441 F3: a band week that disagrees is no read
+def test_a_band_week_that_disagrees_with_the_ocr_week_leaves_the_header_unproven():
+    """M-4441 F3 HIGH: `2028: WEEK 16` was logged as WEEK 18 and accepted.
+
+    The frame draws `2028: WEEK 16` (RPLY `week_07-3/0020`) and OCR read `2028:` / `WEEK` / `18`;
+    because the drawn year agreed with OCR's, the week was returned **unchecked**, a 2028/18 save
+    was ACCEPTED on both tile states and the right 2028/16 save stopped. On every path that
+    returns an OCR week the band reread is consulted now: a different week means the header is
+    unproven, so both saves stop and a person looks. The band itself reads 16.
+    """
+    frame = fixture_frame("hub_week_band_disagree_0016")
+    assert any(str(line) == "2028: WEEK 18" for line in frame.lines), frame.lines[:6]
+    assert header_band.reread_week_digits(frame) == 16
+
+    head = jobs.read_header(frame)
+    assert head["phase"] == "WEEK" and head["week"] in (None, 16), head
+    for proved in ("TUNE-RPLY", ""):
+        assert _verify_stops(frame, 2028, 18, tile=proved) is not None, proved
+
+
+# ------------------------ M-4450 phase-from-tile: the stage strip never names the season phase
+def test_a_stage_tile_never_names_the_phase():
+    """orchestrator-19 M-4450 NEW MED: the walk logged PRO BOWL → RE-SIGN while the hub was on the
+    Super Bowl week.
+
+    RPLY `week_13/0039` draws the season's remaining stages as a strip
+    (`NFCCHAMP | PRO BOWL | SUPERBOWL | STAFF WEEK | RE-SIGN WEEK`); `SUPERBOWL` OCR'd glued and
+    the strip's `RE-SIGN WEEK` tile was read as the phase, so the season walk ended one stop early
+    and the offseason loop simmed the Super Bowl. More than one phase label on a frame means none
+    of them is the hub's own header, so the read is None and the stop comes from the save.
+    """
+    strip = fixture_frame("hub_stage_strip_0039")
+    assert jobs.read_header(strip) is None
+    # the same walk's Weekly Hub, whose own header IS the Super Bowl, still reads it
+    header = fixture_frame("hub_stage_header_0033")
+    assert jobs.read_header(header) == {"year": None, "phase": "SUPER BOWL", "week": None}

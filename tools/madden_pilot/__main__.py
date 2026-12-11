@@ -573,6 +573,9 @@ def build_parser():
     _step_flags(s)
     s = sub.add_parser("advance", parents=[common], help="advance a CAREER-TUNE-* franchise exactly one stop")
     s.add_argument("--save", help="the CAREER-TUNE-* save (not needed with --resume: it is in the state)")
+    s.add_argument("--year", type=int,
+                   help="the season this advance is walking: a save whose own header names another "
+                        "year is refused before anything is loaded or pressed (M-4446 run-driver MED)")
     s.add_argument("--no-quit", action="store_true", help="stay in the franchise after the advance")
     s.add_argument("--franchise", help="the TUNE-* franchise already loaded: advance it in place")
     s.add_argument("--park-saves", action="store_true",
@@ -815,7 +818,15 @@ def _step_flag_refusal(args):
     (a `--run-dir` that already holds `steps/` or a session is refused exactly as `step-start`
     refuses it). Both are refusals (exit 1) with the reason on stderr, before any run dir is
     made.
-    """
+
+    `--year` is the batch advance's own season guard (audit-c1 M-4446 run-driver MED): a stepped
+    session drives one action at a time and records the stop it reads, so the flag is refused
+    rather than silently ignored there."""
+    if getattr(args, "year", None) is not None and not getattr(args, "auto", False):
+        return (f"{args.job}: --year is the batch advance's season guard (it refuses a save whose "
+                f"own header names another year before any key), so it is refused on a stepped "
+                f"session that records the stop it reads instead: pass --year with --auto or "
+                f"drop it")
     if not getattr(args, "auto", False):
         return None
     if getattr(args, "resume", None):
@@ -881,7 +892,7 @@ def _run(args, run_dir, catalog, fmt, out):
         result = jobs.advance(pilot, save=args.save, watcher=watcher, quit=not args.no_quit,
                               franchise=args.franchise, preflight=not args.no_preflight,
                               allow_changed_save=args.allow_changed_save,
-                              park=args.park_saves)
+                              park=args.park_saves, year=getattr(args, "year", None))
     elif args.job == "watch-game":
         watcher = jobs.watcher_running
         if args.dry_run:

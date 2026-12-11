@@ -1,0 +1,160 @@
+{
+ "step": 33,
+ "screen": "HUB_WEEKLY",
+ "png": "hub_stage_header_0033.png",
+ "lines": [
+  "GAMEDAY",
+  "SELECT",
+  "ROSTER",
+  "COACH CENTRAL",
+  "LEAGUE",
+  "OPTIONS",
+  "s",
+  "[C] P. TAYLOR",
+  "SUPER BOWL"
+ ],
+ "words": [
+  {
+   "text": "GAMEDAY",
+   "box": [
+    134,
+    25,
+    76,
+    21
+   ],
+   "line": 0
+  },
+  {
+   "text": "SELECT",
+   "box": [
+    95,
+    1043,
+    45,
+    16
+   ],
+   "line": 1
+  },
+  {
+   "text": "ROSTER",
+   "box": [
+    454,
+    25,
+    60,
+    21
+   ],
+   "line": 2
+  },
+  {
+   "text": "COACH",
+   "box": [
+    558,
+    25,
+    52,
+    21
+   ],
+   "line": 3
+  },
+  {
+   "text": "CENTRAL",
+   "box": [
+    615,
+    25,
+    70,
+    21
+   ],
+   "line": 3
+  },
+  {
+   "text": "LEAGUE",
+   "box": [
+    725,
+    25,
+    58,
+    21
+   ],
+   "line": 4
+  },
+  {
+   "text": "OPTIONS",
+   "box": [
+    821,
+    25,
+    68,
+    21
+   ],
+   "line": 5
+  },
+  {
+   "text": "s",
+   "box": [
+    1589,
+    28,
+    18,
+    16
+   ],
+   "line": 6
+  },
+  {
+   "text": "[C]",
+   "box": [
+    1626,
+    25,
+    18,
+    20
+   ],
+   "line": 7
+  },
+  {
+   "text": "P.",
+   "box": [
+    1654,
+    28,
+    11,
+    16
+   ],
+   "line": 7
+  },
+  {
+   "text": "TAYLOR",
+   "box": [
+    1669,
+    28,
+    54,
+    16
+   ],
+   "line": 7
+  },
+  {
+   "text": "SUPER",
+   "box": [
+    229,
+    168,
+    65,
+    24
+   ],
+   "line": 8
+  },
+  {
+   "text": "BOWL",
+   "box": [
+    299,
+    168,
+    60,
+    24
+   ],
+   "line": 8
+  }
+ ],
+ "hash": "7c0000001400f8fc",
+ "loaded_franchise": "TUNE-RPLY",
+ "t": 1796960578.377,
+ "timing_ms": {
+  "capture": 66.8,
+  "ocr": 94.0,
+  "save": 162.1,
+  "classify": 0.8
+ },
+ "transport": "daemon",
+ "ocr_backend": "winrt",
+ "source": "/home/jrereyi/Project-Mu/data/tuning/seasons/RPLY/week_13/steps/0033_HUB_WEEKLY.png"
+}

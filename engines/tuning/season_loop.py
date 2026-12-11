@@ -377,7 +377,7 @@ def _last_json_object(text):
     return best[1] if best else None
 
 
-def advance(run, *, runner=None, python=None, run_dir=None, allow_changed_save=False):
+def advance(run, *, runner=None, python=None, run_dir=None, allow_changed_save=False, year=None):
     """Advance exactly one stop and quit to the franchise list; returns the pilot's result dict.
 
     The pilot exits 1 on a stop (an uncatalogued screen) and 2 on an unknown; those still carry
@@ -394,11 +394,17 @@ def advance(run, *, runner=None, python=None, run_dir=None, allow_changed_save=F
     2026-12-01: the free-agency and UDFA live events cannot be cleared by the pilot's route, so
     the autosave was copied over the named save by hand; the pilot then records the sha it sees
     and the next advance is guarded again). It is off by default: a loop that always allowed a
-    foreign write could not tell one from the league office's own."""
+    foreign write could not tell one from the league office's own.
+
+    `year` is the season the walk means to advance (audit-c1 M-4446 run-driver MED): the pilot
+    refuses a save whose own header names another year before it loads or presses anything, so a
+    resumed year loop cannot walk the next season under the last one's label (M-4438)."""
     runner, python = runner or subprocess.run, python or sys.executable
     cmd = [python, "-m", "tools.madden_pilot", "advance", "--save", save_for(run), "--auto"]
     if allow_changed_save:
         cmd.append("--allow-changed-save")
+    if year is not None:
+        cmd += ["--year", str(int(year))]
     if run_dir:
         cmd += ["--run-dir", str(run_dir)]
     proc = runner(cmd, cwd=ROOT, capture_output=True, text=True, env=None)
@@ -579,7 +585,7 @@ def plan_seed_week(run, *, runner=None, python=None, run_dir=None, environ=None,
 
 def walk_season(run, *, runner=None, python=None, max_weeks=MAX_SEASON_STOPS, work_dir=None, environ=None,
                 saves_dir=None, progress=None, allow_changed_save=False, run_status_reader=None,
-                week_status_reader=None):
+                week_status_reader=None, year=None):
     """The week-by-week season (P2-10): one advance and one ingest per stop, regular season AND playoffs.
 
     Each stop is one `tools.madden_pilot advance` (it quits to the franchise list) followed by one ingest of
@@ -599,7 +605,12 @@ def walk_season(run, *, runner=None, python=None, max_weeks=MAX_SEASON_STOPS, wo
     whether the season reached its end — `status` "ok" and a `to` outside the season — or the pilot stopped
     on an uncatalogued screen, whose screenshot is in that stop's run dir. `max_weeks` is a safety cap and a
     deliberate partial run (`--max-weeks 3` for a live proof): it ends the walk like a stop, not an error,
-    and `--resume` carries on from the record."""
+    and `--resume` carries on from the record.
+
+    `year` is the season being walked (audit-c1 M-4446 run-driver MED): every advance is passed
+    `--year`, so the pilot refuses a save whose own header names another year before it loads or
+    presses anything. A resumed year loop therefore cannot walk the next season under the last
+    one's label (M-4438)."""
     runner, python = runner or subprocess.run, python or sys.executable
     stops = []
     for n in range(1, max_weeks + 1):
@@ -608,7 +619,7 @@ def walk_season(run, *, runner=None, python=None, max_weeks=MAX_SEASON_STOPS, wo
                 run_dir=os.path.join(run_dir, "release") if run_dir else None)
         t0 = time.time()
         res = advance(run, runner=runner, python=python, run_dir=run_dir,
-                      allow_changed_save=allow_changed_save)
+                      allow_changed_save=allow_changed_save, year=year)
         res["advance_s"] = round(time.time() - t0, 1)
         stops.append(res)
         if res.get("status") != "ok":
