@@ -12,7 +12,7 @@ mentor / rival / brothers-in-arms / TBD-RTG / TBD-JR` — plain words are fine.
 | Whitfield ↔ Crawford | Head coach/GM ↔ franchise QB (destination) | `TBD-JR` | The axis the whole build hangs on: does the ceiling-obsessed, traits-rich builder *draft* him, *inherit* him, or take him in a trade? Decided when his early-league path is invented. No personal tie invented yet. |
 | Whitfield ↔ Davis | Coach ↔ WR1 (perimeter speed is Whitfield's stated build principle, `CANON-SPEC`) | `TBD-JR` | Same open question as Crawford. |
 | Whitfield ↔ Franklin | Coach ↔ HB | `TBD-JR` | Same. |
-| Crawford ↔ Davis | QB ↔ WR, eventually | `TBD-RTG` | Chemistry is a college/league outcome — college programs are `TBD-RTG`, so whether they ever play together before the league is unwritten. Do not pre-write it. |
+| Crawford ↔ Davis | QB ↔ WR, eventually — **grew up together in California, same HS, big brother / little brother** (`FIXED-JR`) | Bond fixed; pro reunion `TBD-JR` | Davis two classes ahead: mentor on the field (Crawford scout-team reps to senior Davis) and off it. Whether they reunite in the league before Carolina is unwritten — do not pre-write it. College programs remain `TBD-RTG`. |
 | Crawford ↔ Franklin | QB ↔ HB | `TBD-RTG` | Same. |
 | Davis ↔ Franklin | WR ↔ HB | `TBD-RTG` | Same. |
 
@@ -21,9 +21,17 @@ mentor / rival / brothers-in-arms / TBD-RTG / TBD-JR` — plain words are fine.
 - **Crawford:** parents Theodore & Denise Crawford, sister Alana, brother
   Caleb, best friend Deshawn Price, partner Brianna Cole — all
   `INVENTED-DRAFT`, see [george-crawford-qb.md](george-crawford-qb.md).
-- **Davis / Franklin / Whitfield:** casts not yet invented (`TBD-JR`).
+- **Davis:** family cast `TBD-JR`; personality seeds (artist-technician,
+  anti-diva multitudes) drafted in his file.
+- **Franklin:** family cast `TBD-JR`; city/betraying-school and draft-fall
+  cause are JR decisions pending (Atlanta/Georgia vs New Orleans; injury vs
+  no-injury fall).
+- **Whitfield:** cast not yet invented (`TBD-JR`).
 
 ## Evolution log
 
 - 2026-12-11 — Web created. Only fixed point: all four converge on Carolina by
   the 2034 era (`FIXED-JR`). Every personal tie among the four is `TBD`.
+- 2026-12-11 — v0.2: Crawford↔Davis locked as California-HS big/little
+  brothers (`FIXED-JR`). Whitfield's acquisition path for each player (draft /
+  inherit / trade) remains `TBD-JR`.

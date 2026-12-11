@@ -10,9 +10,9 @@
 
 | Person | Role | File | Status |
 |---|---|---|---|
-| George Crawford | QB | [george-crawford-qb.md](george-crawford-qb.md) | **Draft v0.1** — through HS senior year; college TBD in CFB 27 Road to Glory |
-| Trey'mane Davis | WR | [treymane-davis-wr.md](treymane-davis-wr.md) | Stub — build next |
-| Ka'Von Franklin | HB | [kavon-franklin-hb.md](kavon-franklin-hb.md) | Stub — build next |
+| George Crawford | QB | [george-crawford-qb.md](george-crawford-qb.md) | **Draft v0.2** — through HS senior year; college TBD in CFB 27 Road to Glory |
+| Trey'mane Davis | WR | [treymane-davis-wr.md](treymane-davis-wr.md) | **Lore brief v0.1** — JR facts + personality seeds; family/origin next |
+| Ka'Von Franklin | HB | [kavon-franklin-hb.md](kavon-franklin-hb.md) | **Lore brief v0.1** — sleeper arc locked in shape; city + fall cause `TBD-JR` |
 | Marcus Whitfield | Head coach / GM | [marcus-whitfield-hc.md](marcus-whitfield-hc.md) | Stub — spec anchors only; biography TBD |
 
 Plus: [relationships.md](relationships.md) (who means what to whom, updated as
