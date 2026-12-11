@@ -1,6 +1,6 @@
 # Ka'Von Franklin — HB
 
-**Status:** Full origin draft v0.8 · 2026-12-11 · JR-approved expansion (draft shown in chat before commit, per JR)
+**Status:** Full origin draft v0.9 · 2026-12-11 · JR-approved expansion + personality (both drafted in chat before commit, per JR)
 **Endpoint:** high-school senior year and Tulane signing day. From his Tulane
 freshman season onward is `TBD-RTG`, except JR's locked shape: All-Conference
 freshman → transfer up → elite sophomore campaign → catastrophic injury into
@@ -38,6 +38,93 @@ and sister is **Yasira** (`FIXED-JR`, 2026-12-11).
   about almost everything else, much better with kids and old people than
   with reporters, and inclined to go quiet for a day when he's hurt instead
   of saying so.
+
+## Personality (JR-approved 2026-12-11 — mapped to the `personality/` system)
+
+Sliders are `(temperament, sociability, confidence, openness, warmth, drive)`,
+each 0–10 (`newsroom/personas.py:23-35`), validated total 24–36. Traits are
+from `newsroom/config/persona_traits.json` (player-eligible, max two per
+category, conflicts checked). **Engine effects for every trait picked here are
+currently 0.0/empty in the catalogue — this section is character and voice
+material, with no hidden numeric consequences** until a consuming feature is
+ever activated for him.
+
+**Sliders: `[4, 4, 5, 3, 7, 9]` = 32.**
+
+| Slider | Value | Reading |
+|---|---|---|
+| Temperament | 4 | Calm-leaning, but not serene — he goes quiet and tight rather than loud. The boil is slow, which is why the grudge keeps. |
+| Sociability | 4 | Small-circle man: warm and funny inside the fence (family, Dre, locker room), reserved with strangers, reporters, adult authority. Private, not antisocial. |
+| Confidence | 5 | The honest average of a split — an 8 in pads, a 3 advocating for himself with a coach or staff. One slider can't split it; the prose below carries the split. |
+| Openness | 3 | Traditional. Wing-T, reps, stopwatch — trusts what has been done ten thousand times over anything experimental. New schemes are endured before they're believed. |
+| Warmth | 7 | Warm and loyal, plainly. Family-first, rides-for-people. The slider his friends would name first. |
+| Drive | 9 | Obsessive about the work. Drilled since six; levee stairs unasked by senior year. His highest number and the truest. |
+
+**Traits (4, conflicts clear):**
+
+- **WORKOUT_FANATIC** *(work)* — conditioning and the grind above all.
+  Jerome's driveway system, made permanent.
+- **GRUDGE_HOLDER** *(social)* — remembers slights in date order, Tonya's
+  shoebox instinct in his own head. LSU is the folder; small slights file
+  themselves too.
+- **LOYAL** *(social)* — sticks with his people through bad stretches.
+  Tulane believed first; Dre; family; the small school.
+- **OLD_SCHOOL** *(football_mind)* — toughness, the run game, fundamentals,
+  winning at the line of scrimmage. A wing-T product; openness 3 in trait form.
+
+Deliberately not picked (JR overrules freely): `HOMETOWN_GUY` (loves New
+Orleans but leaves it twice — first candidate for a reviewed 5-trait profile),
+`GUARDED` (true with media, but sociability 4 already says it), `FILM_ROOM_RAT` /
+`PERFECTIONIST` (Crawford's territory — Ka'Von's edge is the levee, not the
+notebook), `FAMILY_MAN`/`FOODIE`/`GAMER` (texture in the prose below, too
+light as identity traits).
+
+### What that feels like, day to day
+
+- **Social life:** narrow and deep — maybe a dozen people known since
+  childhood (family, Dre, two or three teammates, church-youth orbit), fully
+  himself inside it: funny, loud at cookouts, first to a fullback's kid in the
+  stands. Outside it he goes quiet in a way adults misread as sullenness. He
+  attends the party, stays an hour past ready to leave, and is home doing
+  stairs he doesn't need by midnight. Not a loner, not a climber — a
+  small-room person, whole-hearted about the room's occupants. With reporters
+  he is "yes sir," three words, gone; five minutes later, genuinely funny with
+  a middle-schooler asking about Malik's number.
+- **Friends:** **Dre Coleman** is load-bearing (Southern, Baton Rouge; group
+  chat since thirteen; rides, kitchen tables, a hundred told-badly LSU jokes).
+  Added in this pass (`INVENTED-DRAFT`, vetoable): **Marcellus "Cell" Turner**,
+  the East New Orleans fullback whose job was hitting people so Ka'Von didn't
+  have to — louder, looser, Tulane preferred-walk-on track; Ka'Von's opposite
+  and first call after bad news. Plus one quieter lineman as driver/calendar
+  person, cousins and play-cousins, Mama Rose's porch. Small partly by
+  temperament, partly by arithmetic — a kid working port weekends doesn't
+  accumulate acquaintances.
+- **Interests:** training as routine and religion, not hobby (levee, track —
+  Tonya's sprint heritage, school relays — stock tank, Jerome's stopwatch when
+  Jerome is there). Then the ordinary Eastside stuff: fishing with Jerome and
+  Malik when the ships allow; dominoes at Mama Rose's, at which he is bad and
+  is told so; music all through the house (Ray's trombone gigs, Malik's trumpet
+  now sharing a life with football, second-line dancing he claims is warm-up);
+  working on Jerome's truck, badly and learning; food — not performance, just
+  a boy raised by a great cook who grades a plate honestly, which Tonya
+  accepts as criticism; video games with Dre and Malik, mediocre and
+  competitive about the mediocrity. School subjects bore him except the ones
+  with numbers attached.
+- **Girlfriend:** yes — **Amaya Reed** (see Origin). Sixteen-to-eighteen
+  normal, distance-zero while Tulane keeps him twenty minutes from home,
+  which makes the transfer-up decision their first real test when RTG gets
+  there. She talks to anybody, including the recruiting writers who terrify
+  him, and finds his three-word press conferences genuinely funny. He doesn't
+  post her or perform the relationship; he called her from the Tulane visit
+  grinning like an idiot, and Tonya clocked it in one evening. She is not a
+  saint-in-waiting for the rehab year — own classes, own meet schedule, own
+  opinions, when RTG reaches both.
+- **Under stress:** pressure narrows him — fewer words, more reps, lists made
+  silently. He advocates badly, trusts paper over people, and will hold a
+  slight in a folder while helping the person who slighted him move furniture.
+  That's the committee senior year in one behaviour: split carries with the
+  man who took his job during rehab, call it fairness, mean it, and resent it —
+  in that order, on the same Tuesday.
 
 ## Origin — birth to high-school senior year
 
@@ -492,6 +579,17 @@ rounds 6–7, same draft as Davis. See `timeline.md`.
   player wearing Ka'Von's No. 22 who idolises him. New "Childhood
   scaffolding, ages 6–18" section lays the domestic detail layer in
   sequence. Yasira/Mama Rose/Uncle Ray/Dre/Amaya unchanged from v0.7.
+- 2026-12-11 — **v0.9: Personality section added (JR-approved in chat).**
+  Sliders `[4,4,5,3,7,9]` = 32 (temperament/sociability/confidence/
+  openness/warmth/drive); traits **WORKOUT_FANATIC, GRUDGE_HOLDER, LOYAL,
+  OLD_SCHOOL** — all player-eligible, category-legal, conflict-free, with
+  catalogue effects currently 0.0/empty (character material only; no hidden
+  mechanics). Social life (small-circle, in-pads confidence vs. self-advocacy
+  split on the confidence slider), friends (Dre load-bearing; Marcellus
+  "Cell" Turner, the fullback, added `INVENTED-DRAFT`), interests (training,
+  track, fishing, dominoes, music, truck work, food, mediocre gaming), and
+  Amaya Reed as girlfriend (distance-zero until the transfer decision) are
+  written out in the Personality section.
 
 ## JR open questions
 

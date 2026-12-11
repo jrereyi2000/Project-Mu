@@ -27,9 +27,10 @@ mentor / rival / brothers-in-arms / TBD-RTG / TBD-JR` — plain words are fine.
   (longshoreman taskmaster, drills from age six), mother **Tonya** (former
   Southern sprinter, salon owner, great cook), sister **Yasira** (nursing/
   CNA nights), brother Malik (14, middle-school football, wears No. 22),
-  Mama Rose, Uncle Ray; best friend Dre
-  Coleman (Southern, Baton Rouge), partner Amaya Reed (UNO-bound, stays
-  home). All `INVENTED-DRAFT` except Tonya/Yasira namings (`FIXED-JR`).
+  Mama Rose, Uncle Ray; best friend Dre Coleman (Southern, Baton Rouge) and
+  fullback Marcellus "Cell" Turner (added v0.9 — see his Personality
+  section), partner Amaya Reed (UNO-bound, stays home). All `INVENTED-DRAFT`
+  except Tonya/Yasira namings (`FIXED-JR`).
   City locked — New Orleans, betrayed by
   LSU (offer pulled last minute), Tulane freshman year (All-Conference),
   then transfer up for the elite sophomore season (destination decided at

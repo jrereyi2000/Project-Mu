@@ -12,7 +12,7 @@
 |---|---|---|---|
 | George Crawford | QB | [george-crawford-qb.md](george-crawford-qb.md) | **Draft v0.2** — through HS senior year; college TBD in CFB 27 Road to Glory |
 | Trey'mane Davis | WR | [treymane-davis-wr.md](treymane-davis-wr.md) | **Lore brief v0.1** — JR facts + personality seeds; family/origin next |
-| Ka'Von Franklin | HB | [kavon-franklin-hb.md](kavon-franklin-hb.md) | **Full origin v0.8** — JR-approved expansion: Jerome taskmaster from age six, Tonya former Southern sprinter/great cook, Malik 4 years younger in No. 22; JR timeline locked, destination at the portal moment (`TBD-RTG`) |
+| Ka'Von Franklin | HB | [kavon-franklin-hb.md](kavon-franklin-hb.md) | **Full origin v0.9** — v0.8 expansion + JR-approved Personality (sliders `[4,4,5,3,7,9]`; traits WORKOUT_FANATIC / GRUDGE_HOLDER / LOYAL / OLD_SCHOOL, effects currently 0.0); JR timeline locked, destination at the portal moment (`TBD-RTG`) |
 | Marcus Whitfield | Head coach / GM | [marcus-whitfield-hc.md](marcus-whitfield-hc.md) | Stub — spec anchors only; biography TBD |
 
 Plus: [relationships.md](relationships.md) (who means what to whom, updated as
