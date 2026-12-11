@@ -12,15 +12,19 @@ mentor / rival / brothers-in-arms / TBD-RTG / TBD-JR` — plain words are fine.
 | Whitfield ↔ Crawford | Head coach/GM ↔ franchise QB (destination) | `TBD-JR` | The axis the whole build hangs on: does the ceiling-obsessed, traits-rich builder *draft* him, *inherit* him, or take him in a trade? Decided when his early-league path is invented. No personal tie invented yet. |
 | Whitfield ↔ Davis | Coach ↔ WR1 (perimeter speed is Whitfield's stated build principle, `CANON-SPEC`) | `TBD-JR` | Same open question as Crawford. |
 | Whitfield ↔ Franklin | Coach ↔ HB | `TBD-JR` | Same. |
-| Crawford ↔ Davis | QB ↔ WR, eventually — **grew up together in California, same HS (Santa Margarita, Trinity League), big brother / little brother** (`FIXED-JR`) | Bond fixed; pro reunion `TBD-JR` | Davis two classes ahead. Founding event defined (JR 2026-12-11): Crawford Fr/Davis Jr — Cinderella run to the Trinity League championship vs Mater Dei, both set league records, lose 42–35 (Davis 12–184–2; Crawford 327 pass/3 TD + 68 rush/1 TD); Davis Sr/Crawford So rematch — win 49–42 for Santa Margarita's first league title (Davis 14–263–4; Crawford 391 pass/5 TD + 57 rush/2 TD). Whether they reunite in the league before Carolina is unwritten. College programs `TBD-RTG`. Crawford's file still says Oceanside — superseded, rewrite pending. |
+| Crawford ↔ Davis | QB ↔ WR, eventually — **grew up together in California, same HS (Santa Margarita, Trinity League), big brother / little brother** (`FIXED-JR`) | Bond fixed; pro reunion `TBD-JR` | Davis two classes ahead. Founding event defined (JR 2026-12-11): Crawford Fr/Davis Jr — Cinderella run to the Trinity League championship vs Mater Dei, both set league records, lose 42–35 (Davis 12–184–2; Crawford 327 pass/3 TD + 68 rush/1 TD); Davis Sr/Crawford So rematch — win 49–42 for Santa Margarita's first league title (Davis 14–263–4; Crawford 391 pass/5 TD + 57 rush/2 TD). Whether they reunite in the league before Carolina is unwritten. College programs `TBD-RTG`. Both files now at Santa Margarita (Crawford v0.3 rewrite landed). |
 | Crawford ↔ Franklin | QB ↔ HB | `TBD-RTG` | Same. |
 | Davis ↔ Franklin | WR ↔ HB | `TBD-RTG` | Same. |
 
 ## Their people (pointers; full casts in each file)
 
-- **Crawford:** parents Theodore & Denise Crawford, sister Alana, brother
-  Caleb, best friend Deshawn Price, partner Brianna Cole — all
-  `INVENTED-DRAFT`, see [george-crawford-qb.md](george-crawford-qb.md).
+- **Crawford:** full origin v0.3 — parents Julian (ex-college WR, now NFL
+  broadcaster) & Sloane (ex-college volleyball, brief SI modeling), who
+  met at TBD (the school Crawford will choose in RTG); younger sisters
+  Piper & June; friends Davis + Terrell Johnson in school, then football
+  teammates (Deshawn Price); senior-year girlfriend Brianna Cole (draft
+  name) who per JR will not make it into college. See
+  [george-crawford-qb.md](george-crawford-qb.md).
 - **Davis:** full origin v0.3 — father **Terrell Davis** (Hall of Fame RB,
   JR choice) & mother Vanessa (elementary teacher), only child; best friend
   Terrell Johnson (Santa Margarita CB); no girlfriend (girls around

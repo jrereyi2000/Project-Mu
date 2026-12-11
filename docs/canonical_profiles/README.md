@@ -10,7 +10,7 @@
 
 | Person | Role | File | Status |
 |---|---|---|---|
-| George Crawford | QB | [george-crawford-qb.md](george-crawford-qb.md) | **Draft v0.2** — through HS senior year; college TBD in CFB 27 Road to Glory |
+| George Crawford | QB | [george-crawford-qb.md](george-crawford-qb.md) | **Full origin v0.3** — Santa Margarita/Trinity League, generational accuracy (4 INTs in 1,514 HS attempts, 0 as Jr/Sr), two title games with Davis, tri-varsity captain (football/basketball/track, D1 offers all three, chose football), both parents ex-college athletes who met at his future school (TBD), Personality `[3,5,7,4,7,8]`; college `TBD-RTG` |
 | Trey'mane Davis | WR | [treymane-davis-wr.md](treymane-davis-wr.md) | **Full origin v0.3** — Santa Margarita/Trinity League, all-world stats (378–8,620–115), two championship games vs Mater Dei with Crawford, father Terrell Davis (HOF RB), most-famous-player-in-America fame framing, no girlfriend, physical arc to 6'4″/220, Personality `[4,7,8,6,4,7]` current five traits (HYPE_MAN/WORKOUT_FANATIC deferred to future cornerstone >5 expansion); college `TBD-RTG` |
 | Ka'Von Franklin | HB | [kavon-franklin-hb.md](kavon-franklin-hb.md) | **Full origin v0.10** — Carver/District 9-4A, 2-star amped stats (6,911 rush/90 TD + 101 rec/1,251/14 CMC hybrid), LSU ghosting (no offer ever; supersedes pulled-offer), physical arc 170→185→187→205, Personality `[4,4,5,3,7,9]`; JR timeline locked, destination at the portal moment (`TBD-RTG`) |
 | Marcus Whitfield | Head coach / GM | [marcus-whitfield-hc.md](marcus-whitfield-hc.md) | Stub — spec anchors only; biography TBD |
