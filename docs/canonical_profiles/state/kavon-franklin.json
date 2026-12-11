@@ -16,7 +16,7 @@
     "homepages": {
       "feed": { "label": "franklin-feed", "spawned": false, "session_id": null },
       "ig_dm": { "label": "franklin-ig-dm", "spawned": false, "session_id": null },
-      "imessage": { "label": "franklin-imessage", "spawned": false, "session_id": null }
+      "imessage": { "label": "franklin-imessage", "spawned": true, "session_id": "ses_mu_1797026551_07822", "route": "deepseek-v4.1-flash (Ember free-capped, M-4587)", "spawn_note": "Spawned at JR direction 2026-12-11 (college startup rule): first task is the family/friends Week 1 text check, packet due to canon-timeline+JR." }
     },
     "persons": []
   },

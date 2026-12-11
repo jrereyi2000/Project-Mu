@@ -86,6 +86,13 @@ canon-timeline session:
    the files to read first (`PROJECT_SPEC.md`, this folder's `README.md`,
    the player's profile, `relationships.md`, `timeline.md`), and the
    rules below. Never a bare prompt (JR, 2026-12-08).
+**iMessage homepage exception (JR, 2026-12-11):** `<player>-imessage`
+spawns **with `<player>-college` at college startup** — its first task is
+the family/friends text check against the current save state — rather
+than waiting for the first facts week or any engagement. Feed and IG
+homepages still spawn lazily at the first facts week; person sessions
+only on JR engagement (below).
+
 3. Hands each session its facts strip as a board `HANDOFF` addressed to
    its label. It never types into another session's window; packets come
    back as board messages the same way.
@@ -440,6 +447,8 @@ canon drifts. State lives in files, in three places:
 - [ ] College session assigns the starting national profile (handle,
       followers/tier, brand-deal status — §National profile bands) and
       includes it in the first packet's canon candidates for JR's approval
+- [ ] `<player>-imessage` spawned at college startup (family/friends
+      thread check) if not already live
 - [ ] Weekly update message to each homepage label; homepage packets
       (incl. routed person-session replies/decisions) collected on the board
 - [ ] Person sessions only on JR engagement: board NOTICE, spawn with the
