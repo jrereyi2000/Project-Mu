@@ -134,7 +134,12 @@ section — the checkpoint in §"Persistence" is what it resumes from.
 - **Cornerstones in the save now:** Trey'mane Davis (`PresentationId`
   780785, WR, OVR 93) and Ka'Von Franklin (897259, HB, OVR 84) are present;
   George Crawford is **not in the save yet** — expected, he is two classes
-  behind (record his pgid when he enters).
+  behind (record his pgid when he enters). The save sits at post-2027
+  Week 1 (JR, 2026-12-11): Franklin is a college freshman at UL Monroe
+  with Week 1 played, while **Davis is still in high school** — his
+  all-zero stat refs and unsigned TeamIndex 255 are that, not a reader
+  gap. The full path + save state are also recorded in this folder's
+  `README.md` (§ Canonical college save).
 - **Tables a facts extractor needs** (all present): `Player` (`FirstName`,
   `LastName`, `PresentationId`, `TeamIndex`, `Position`, `OverallRating`,
   `GameStats[]`, `SeasonStats`), `SeasonGame` ×5 (`SeasonYear`,

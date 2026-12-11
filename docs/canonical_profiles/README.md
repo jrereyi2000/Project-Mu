@@ -64,6 +64,22 @@ draft-only).
    are lived/simmed (a dated "Evolution log" per file, mirrored in
    `timeline.md`). A past entry is corrected only with a note saying why.
 
+## Canonical college save (JR, 2026-12-11)
+
+The college segment's save of record is the CFB 27 Dynasty save:
+
+- **Path:** `C:\Users\jrere\iCloudDrive\DYNASTY-MUNIVERSE-AUTOSAVE`
+  (WSL on PC-1: `/mnt/c/Users/jrere/iCloudDrive/DYNASTY-MUNIVERSE-AUTOSAVE`)
+- **Read it with** `pipeline/save_reader/cfb_save_reader.mjs`
+  (`node pipeline/save_reader/cfb_save_reader.mjs <save> [--out facts.json]`),
+  which opens a temp copy read-only — never open the canonical file
+  directly. See [PHONE_LAYER.md](PHONE_LAYER.md) for the verified details.
+- **State when recorded (2026-12-11):** post-2027 Week 1. Franklin is a
+  college freshman at UL Monroe and has already played Week 1; **Davis
+  is still in high school** (hence no recorded games and no college team
+  yet — his empty stat refs in the reader are correct, not a bug);
+  Crawford is two classes behind Davis and is not in the save yet.
+
 ## Status tags
 
 Every fact in these files carries one of these. When in doubt, the tag wins.
