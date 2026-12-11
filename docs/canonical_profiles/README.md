@@ -70,6 +70,11 @@ The college segment's save of record is the CFB 27 Dynasty save:
 
 - **Path:** `C:\Users\jrere\iCloudDrive\DYNASTY-MUNIVERSE-AUTOSAVE`
   (WSL on PC-1: `/mnt/c/Users/jrere/iCloudDrive/DYNASTY-MUNIVERSE-AUTOSAVE`)
+- **Live phone-layer state** is permanent, not in agent memory:
+  `state/<slug>.json` per player (national profile, homepage/person
+  session index, open threads) plus archived reader snapshots in
+  `state/facts/`. Read those before generating anything phone-related;
+  see [PHONE_LAYER.md](PHONE_LAYER.md) §Persistence.
 - **Read it with** `pipeline/save_reader/cfb_save_reader.mjs`
   (`node pipeline/save_reader/cfb_save_reader.mjs <save> [--out facts.json]`),
   which opens a temp copy read-only — never open the canonical file

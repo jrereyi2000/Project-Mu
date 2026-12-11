@@ -394,8 +394,23 @@ crossings and milestones.
 
 ## Persistence
 
-Two layers, both required:
+Agent memory is **never** a source of truth: sessions die at context
+hand-over (60%) and quota resets, and a fresh session re-deriving
+follower counts, handles, deals or thread rosters from vibes is how the
+canon drifts. State lives in files, in three places:
 
+- **State file (authoritative numbers + index):**
+  `state/<slug>.json` per player (seeded 2026-12-11; national profile
+  explicitly unassigned/`null` until that player's college session
+  spawns and assigns it). Every college/homepage/person session reads
+  its player's state file before generating anything, every week.
+  `null` means "assign through the spawn/weekly process" — never invent
+  a replacement handle, count, deal or session. Only `<player>-college`
+  / canon-timeline write state, after JR approval; homepages and person
+  sessions are read-only against it and return deltas/thread-state notes.
+- **Archived facts strips:** `state/facts/*.json` — `cfb_save_reader`
+  snapshots referenced from each state file's `weekly_facts`. Stats,
+  scores and lines are quoted from the save snapshot, never remembered.
 - **Live:** the spawned session's own conversation holds thread memory
   (last week's DM fan, the feud's score, the group chat's running joke).
 - **Checkpoint:** on JR's approval, the timeline side writes the

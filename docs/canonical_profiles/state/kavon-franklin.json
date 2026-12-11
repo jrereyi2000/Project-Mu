@@ -1,0 +1,47 @@
+{
+  "about": "Authoritative live state for Ka'Von Franklin's phone layer. Read this before generating anything phone-related; only franklin-college / canon-timeline write it, after JR approval. Narrative mirror: the College section of kavon-franklin-hb.md. Protocol: ../PHONE_LAYER.md. Null/unassigned means 'assign through the spawn process' — never invent a replacement.",
+  "player": {
+    "slug": "franklin",
+    "name": "Ka'Von Franklin",
+    "position": "HB",
+    "profile_file": "../kavon-franklin-hb.md",
+    "pgid_in_canonical_save": 897259,
+    "save_team_index": 63,
+    "save_team_display": "UL Monroe",
+    "status_in_save": "college freshman at UL Monroe (Week 1 played at the saved state)"
+  },
+  "canonical_save": "C:\\Users\\jrere\\iCloudDrive\\DYNASTY-MUNIVERSE-AUTOSAVE",
+  "sessions": {
+    "college": { "label": "franklin-college", "spawned": false, "session_id": null },
+    "homepages": {
+      "feed": { "label": "franklin-feed", "spawned": false, "session_id": null },
+      "ig_dm": { "label": "franklin-ig-dm", "spawned": false, "session_id": null },
+      "imessage": { "label": "franklin-imessage", "spawned": false, "session_id": null }
+    },
+    "persons": []
+  },
+  "national_profile": {
+    "assigned": false,
+    "assignment_note": "Assigned by franklin-college at spawn, Tier 0 band (<10k IG) per PHONE_LAYER.md National profile; overlooked 2-star freshman framing. Until assigned, handle/followers/tier are null and IG stranger DMs are gated OFF (empty inbox).",
+    "handle": null,
+    "followers_ig": null,
+    "followers_total": null,
+    "tier": null,
+    "brand_deals": [],
+    "history": []
+  },
+  "homepage_index": {
+    "ig": {},
+    "imessage": {}
+  },
+  "open_threads": [],
+  "weekly_facts": [
+    {
+      "label": "seed snapshot 2026-12-11 (post-2028 Week 1 save state)",
+      "file": "facts/dynasty-snapshot-2026-12-11.json",
+      "note": "Franklin Week 1 at Mississippi State (UL Monroe away, W 20-10): 14 rush att, 82 rush yds, 5 rec, 107 rec yds, 1 rec TD, 39 downs played, game rating 72. Full line in the snapshot file; do not re-derive it from memory."
+    }
+  ],
+  "last_updated": "2026-12-11",
+  "updated_by": "panthers-canon-profiles (seeded before first spawn; not live yet)"
+}

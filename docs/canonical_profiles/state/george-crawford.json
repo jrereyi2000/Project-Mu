@@ -1,0 +1,47 @@
+{
+  "about": "Authoritative live state for George Crawford's phone layer. Read this before generating anything phone-related; only crawford-college / canon-timeline write it, after JR approval. Narrative mirror: the College section of george-crawford-qb.md. Protocol: ../PHONE_LAYER.md. Null/unassigned means 'assign through the spawn process' — never invent a replacement.",
+  "player": {
+    "slug": "crawford",
+    "name": "George Crawford",
+    "position": "QB",
+    "profile_file": "../george-crawford-qb.md",
+    "pgid_in_canonical_save": null,
+    "save_team_index": null,
+    "save_team_display": null,
+    "status_in_save": "not in the canonical save yet (high school, two classes behind Davis; enters around his 2031 college start per timeline.md). Record pgid here when he appears in a snapshot."
+  },
+  "canonical_save": "C:\\Users\\jrere\\iCloudDrive\\DYNASTY-MUNIVERSE-AUTOSAVE",
+  "sessions": {
+    "college": { "label": "crawford-college", "spawned": false, "session_id": null },
+    "homepages": {
+      "feed": { "label": "crawford-feed", "spawned": false, "session_id": null },
+      "ig_dm": { "label": "crawford-ig-dm", "spawned": false, "session_id": null },
+      "imessage": { "label": "crawford-imessage", "spawned": false, "session_id": null }
+    },
+    "persons": []
+  },
+  "national_profile": {
+    "assigned": false,
+    "assignment_note": "Assigned by crawford-college at spawn, inside the Tier 3 band (500k-1.5M IG) per PHONE_LAYER.md National profile; highest-graded HS QB ever framing. Until assigned, handle/followers/tier are null and IG stranger DMs are gated OFF.",
+    "handle": null,
+    "followers_ig": null,
+    "followers_total": null,
+    "tier": null,
+    "brand_deals": [],
+    "history": []
+  },
+  "homepage_index": {
+    "ig": {},
+    "imessage": {}
+  },
+  "open_threads": [],
+  "weekly_facts": [
+    {
+      "label": "seed snapshot 2026-12-11 (post-2028 Week 1 save state)",
+      "file": "facts/dynasty-snapshot-2026-12-11.json",
+      "note": "Crawford: not found in save (found:false) — correct at this save state, not a reader gap."
+    }
+  ],
+  "last_updated": "2026-12-11",
+  "updated_by": "panthers-canon-profiles (seeded before first spawn; not live yet)"
+}

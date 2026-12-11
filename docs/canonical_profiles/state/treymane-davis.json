@@ -1,0 +1,48 @@
+{
+  "about": "Authoritative live state for Trey'mane Davis's phone layer. Read this before generating anything phone-related; only davis-college / canon-timeline write it, after JR approval. Narrative mirror: the College section of treymane-davis-wr.md. Protocol: ../PHONE_LAYER.md. Null/unassigned means 'assign through the spawn process' — never invent a replacement.",
+  "player": {
+    "slug": "davis",
+    "name": "Trey'mane Davis",
+    "position": "WR",
+    "profile_file": "../treymane-davis-wr.md",
+    "pgid_in_canonical_save": 780785,
+    "save_team_index": 255,
+    "save_team_display": null,
+    "save_team_note": "TeamIndex 255 maps to the FCS East placeholder row in the save. Davis is unsigned in the save because he is still in high school at the saved state (post-2028 Week 1) — do not present FCS East as his school.",
+    "status_in_save": "high_school (not yet in college; college arc starts 2029 per timeline.md)"
+  },
+  "canonical_save": "C:\\Users\\jrere\\iCloudDrive\\DYNASTY-MUNIVERSE-AUTOSAVE",
+  "sessions": {
+    "college": { "label": "davis-college", "spawned": false, "session_id": null },
+    "homepages": {
+      "feed": { "label": "davis-feed", "spawned": false, "session_id": null },
+      "ig_dm": { "label": "davis-ig-dm", "spawned": false, "session_id": null },
+      "imessage": { "label": "davis-imessage", "spawned": false, "session_id": null }
+    },
+    "persons": []
+  },
+  "national_profile": {
+    "assigned": false,
+    "assignment_note": "Assigned by davis-college at spawn, inside the Tier 3 band (500k-1.5M IG) per PHONE_LAYER.md National profile; framing: most famous HS player in America. Until assigned, handle/followers/tier are null and IG stranger DMs are gated OFF.",
+    "handle": null,
+    "followers_ig": null,
+    "followers_total": null,
+    "tier": null,
+    "brand_deals": [],
+    "history": []
+  },
+  "homepage_index": {
+    "ig": {},
+    "imessage": {}
+  },
+  "open_threads": [],
+  "weekly_facts": [
+    {
+      "label": "seed snapshot 2026-12-11 (post-2028 Week 1 save state)",
+      "file": "facts/dynasty-snapshot-2026-12-11.json",
+      "note": "Davis: found in save, 0 games, 0 season-stat rows (still in high school)."
+    }
+  ],
+  "last_updated": "2026-12-11",
+  "updated_by": "panthers-canon-profiles (seeded before first spawn; not live yet)"
+}
