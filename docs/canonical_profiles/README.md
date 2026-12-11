@@ -1,0 +1,76 @@
+# Canonical Profiles — the Panthers cornerstones
+
+> Human backstories for the four men Project Mu is built around. The database
+> holds their ratings, stats and contracts; **this folder holds who they are** —
+> where they come from, who raised them, who they love, and what they carry
+> into every season the sim plays. Built interactively with JR (2026-12-11);
+> designed to evolve as their lives evolve.
+
+## The four
+
+| Person | Role | File | Status |
+|---|---|---|---|
+| George Crawford | QB | [george-crawford-qb.md](george-crawford-qb.md) | **Draft v0.1** — through HS senior year; college TBD in CFB 27 Road to Glory |
+| Trey'mane Davis | WR | [treymane-davis-wr.md](treymane-davis-wr.md) | Stub — build next |
+| Ka'Von Franklin | HB | [kavon-franklin-hb.md](kavon-franklin-hb.md) | Stub — build next |
+| Marcus Whitfield | Head coach / GM | [marcus-whitfield-hc.md](marcus-whitfield-hc.md) | Stub — spec anchors only; biography TBD |
+
+Plus: [relationships.md](relationships.md) (who means what to whom, updated as
+lives change), [timeline.md](timeline.md) (one master clock for all four), and
+[TEMPLATE.md](TEMPLATE.md) (the shape every file follows).
+
+## Ground rules (JR, 2026-12-11)
+
+1. **The 2034 franchise is completely overwritten.** The old 2026–2036 timeline
+   in `madden_2036` / the record book is *not* binding on these men. Their
+   eye-popping old numbers (Crawford's 67 TDs, Davis's 2,406 yards) are
+   decoration from a discarded universe, not promises the fresh sim must keep.
+2. **Frozen anchors — only these:**
+   - Marcus Whitfield was the Bears OC (under Ben Johnson) before the canonical
+     league launches, and ends up running Carolina.
+   - Carolina's history stays broadly similar in shape, and all four converge
+     on the Panthers **by the end** — the 2034 takeover era.
+   - Before that convergence, everything is invented: hometowns, families,
+     colleges, draft paths, early teams. Divorced from Carolina; they *arrive*.
+3. **Backstory stops at high-school senior year.** Each player is mapped ad hoc
+   into a College Football 27 Road to Glory save as a college freshman.
+   College — the choice, the roommate, the girlfriend at distance, the depth
+   chart war — is **lived, not pre-written**. These files end where RTG begins,
+   with open threads listed for the game to resolve.
+4. **Invented people are drafted, not canonised.** Family, partners and friends
+   who don't exist in any database are invented whole (names, jobs, histories)
+   so JR can react, rename and veto. Nothing invented is canon until JR says so.
+5. **Grounded realism.** Real jobs, real money, real towns. Faith, mothers,
+   agents, cars and grudges — the texture a beat writer could actually use.
+6. **Profiles evolve; they are not rewritten.** New chapters append as seasons
+   are lived/simmed (a dated "Evolution log" per file, mirrored in
+   `timeline.md`). A past entry is corrected only with a note saying why.
+
+## Status tags
+
+Every fact in these files carries one of these. When in doubt, the tag wins.
+
+| Tag | Meaning |
+|---|---|
+| `FIXED-JR` | JR decided it in chat. Don't change it without asking. |
+| `CANON-SPEC` | In `PROJECT_SPEC.md` / migrations / record book. Binding unless JR overrides (the 2034 overwrite overrides the old stat lines). |
+| `INVENTED-DRAFT` | Drafted in this build for JR to rename/veto. Plausible, never yet approved. |
+| `TBD-RTG` | Intentionally unwritten — will be decided by living it in CFB 27 Road to Glory. |
+| `TBD-JR` | An open question for JR, listed at the end of the person's file. |
+
+## How a file grows
+
+`Origin (birth → HS senior year)` is written once, here. Then, per life stage,
+a new section is appended: **College (CFB 27 RTG)** → **Draft / early league**
+→ **Panthers convergence** → **Each season after**. Each appended section gets
+a dated log entry; `relationships.md` and `timeline.md` are updated in the
+same edit. The `personality/` engine (traits, sliders, relationship events) is
+a separate system — these profiles are its human source material, not a
+replacement for it, and nothing here feeds an engine until JR wires it.
+
+## Source of this build
+
+Interactive session `panthers-canon-profiles` (JR + muse-ember-1.1-free,
+2026-12-11). JR decisions recorded in the conversation: folder location,
+canon stance, invented-people rule, HS-senior-year endpoint, grounded tone,
+Crawford first.
