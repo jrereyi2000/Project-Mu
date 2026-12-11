@@ -201,6 +201,39 @@ def test_qb_slot_minimum():
     assert not ge.check_legality(d, b)["slots"]["ok"]
 
 
+def test_a_pick_only_deal_never_fails_the_qb_k_p_slots_rule():
+    """audit-cp M-4514 F2 MED: a team's existing QB/K/P hole refused every pick-only package.
+
+    The slots rule counted the team's current book for every deal, so a pick-for-pick package was
+    refused over a hole it could not make ("BBB no K; BBB no P") — and on a draft-day snapshot
+    that was every package that passed `accepts`, so the tuning DRAFT_DAY channel stored 0 rows.
+    A deal with no PLAYER asset leaves both books untouched, so it now passes the rule; a deal
+    that moves a player still counts the same hole exactly as before.
+    """
+    b = star_books()
+    for pid in [pid for pid in b["roster"][2] if b["players"][pid]["group"] in ("K", "P")]:
+        b["roster"][2].remove(pid)
+    pick_only = deal([pk(1, 1, 1, 2), pk(2, 2, 2, 1)])
+    chk = ge.check_legality(pick_only, b)
+    assert chk["slots"] == {"ok": True, "detail": "no players move"}
+    assert all(v["ok"] for k, v in chk.items() if k != "shape")      # the in-season shape rule is separate
+    assert not ge.check_legality(deal([pl(STAR, 2, 1), pk(4, 1, 1, 2)]), b)["slots"]["ok"]
+
+
+def test_an_auto_approved_tuning_deal_prints_no_console_steps(capsys):
+    """audit-cp M-4514 F2 NIT: the league office writes a tuning CPU deal in the same ingest, but the
+    print still told JR to switch a team to user control and click Made it in Madden."""
+    b = star_books()
+    d = dict(base_deal(), da=1_000_000, db=1_000_000, legality={})
+    rat = {"headline": "h", "rationale_a": "a", "rationale_b": "b"}
+    ge.print_proposal(b, d, rat, ge.cap_effects(d, b), ["pick:1", "auto_approved"])
+    auto = capsys.readouterr().out
+    assert "auto-approved" in auto and "user control" not in auto and "Made it" not in auto
+    ge.print_proposal(b, d, rat, ge.cap_effects(d, b), ["pick:1"])
+    live = capsys.readouterr().out
+    assert "Options > User Teams" in live and "Click Made it." in live
+
+
 def test_deadline_fails():
     b = star_books(week=ge.TRADE_DEADLINE_WEEK + 1)
     assert not ge.check_legality(base_deal(), b)["deadline"]["ok"]

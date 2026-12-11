@@ -1052,17 +1052,25 @@ def check_legality(deal, b, valuer=None, ignore_booking=()):
     if release and not bad:
         detail += "; " + "; ".join(f"{abbr(b, t)} releases {nm} first (roster at {mx})" for t, nm in release.items())
     res["roster"] = {"ok": not bad, "detail": detail, "release": {abbr(b, t): nm for t, nm in release.items()}}
-    bad = []
-    for t in (deal["a"], deal["b"]):
-        for g, need in MIN_SLOT_GROUPS.items():
-            have = sum(1 for pid in b["roster"].get(t, []) if b["players"][pid]["group"] == g)
-            have += sum(1 for x in deal["assets"] if x["type"] == "PLAYER" and x["to"] == t
-                        and b["players"][x["player_id"]]["group"] == g)
-            have -= sum(1 for x in deal["assets"] if x["type"] == "PLAYER" and x["from"] == t
-                        and b["players"][x["player_id"]]["group"] == g)
-            if have < need:
-                bad.append(f"{abbr(b, t)} no {g}")
-    res["slots"] = {"ok": not bad, "detail": "; ".join(bad) or "ok"}
+    if any(x["type"] == "PLAYER" for x in deal["assets"]):
+        bad = []
+        for t in (deal["a"], deal["b"]):
+            for g, need in MIN_SLOT_GROUPS.items():
+                have = sum(1 for pid in b["roster"].get(t, []) if b["players"][pid]["group"] == g)
+                have += sum(1 for x in deal["assets"] if x["type"] == "PLAYER" and x["to"] == t
+                            and b["players"][x["player_id"]]["group"] == g)
+                have -= sum(1 for x in deal["assets"] if x["type"] == "PLAYER" and x["from"] == t
+                            and b["players"][x["player_id"]]["group"] == g)
+                if have < need:
+                    bad.append(f"{abbr(b, t)} no {g}")
+        res["slots"] = {"ok": not bad, "detail": "; ".join(bad) or "ok"}
+    else:
+        # A deal that moves no players cannot open a hole at QB/K/P: the count is the team's existing
+        # book, unchanged by the deal, and the rule would refuse a pick-only package over a hole it
+        # did not make (audit-cp M-4514 F2: every pick-only draft-day package failed this, so the
+        # tuning DRAFT_DAY channel stored 0 rows). The roster check's own `n < before` guard is the
+        # same principle.
+        res["slots"] = {"ok": True, "detail": "no players move"}
     if window == "IN_SEASON":
         res["depth"] = depth_check(deal, b)
     if window != "DRAFT_DAY":
@@ -2708,6 +2716,12 @@ def print_proposal(b, d, rat, caps, flags, log=print):
         log(f"    flags: {', '.join(flags)}")
     log(f"    A: {rat.get('rationale_a')}")
     log(f"    B: {rat.get('rationale_b')}")
+    if "auto_approved" in (flags or ()):
+        # audit-cp M-4514 F2 NIT: a tuning CPU deal has no JR to press the console steps, and the
+        # league office writes it in the same ingest, so the switch-to-user-control instructions are
+        # wrong for it. The live draft room's PROPOSED proposals keep them.
+        log("    auto-approved for the tuning league: the league office writes it, no console steps.")
+        return
     for i, s in enumerate(steps_text(b, d), 1):
         log(f"    {i}. {s}")
 
