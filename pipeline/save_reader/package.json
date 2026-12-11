@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "read": "node pc_save_reader.mjs",
+    "read-cfb": "node cfb_save_reader.mjs",
     "test": "node --test test/*.test.mjs"
   },
   "dependencies": {

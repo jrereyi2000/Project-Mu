@@ -101,8 +101,8 @@ section — the checkpoint in §"Persistence" is what it resumes from.
    the facts to canon-timeline (or directly to the player session):
    result, his line, and any moment he wants remembered by name ("the
    1-yard TD", a pick he threw, an injury). Screenshots/box scores welcome.
-   Once the thin CFB reader below exists, the strip may instead be
-   extracted from the save with JR's go-ahead for that week.
+   The reader below can instead extract the strip from the canonical
+   save, with JR's go-ahead for that week.
 2. The player session records the **facts strip** — only facts JR supplied
    or the save itself contains (via that reader), never invented ones.
 3. `HANDOFF`s go to the three layer labels; each returns its packet.
@@ -143,12 +143,19 @@ section — the checkpoint in §"Persistence" is what it resumes from.
   `Team` (polls/standings), `Conference`, `Recruit`.
 - **`pc_save_reader.mjs` itself is not reusable** — it assumes 32 NFL
   teams, salary-cap fields and Madden's `PLYR_*` naming. The *library* is
-  reusable; automatic facts strips need a **thin CFB reader** (the
-  `pipeline/cfb_save_reader.js` sketched in `V2_MASTER_PLAN.md` §9) that
-  follows `Player.GameStats → Game*Stats.SeasonGame` for the cornerstone
-  pgids. That reader is a spike at first spawn, not part of this protocol;
-  until it exists, facts strips are JR-supplied (step 1 above). The chats
-  still generate all content — a reader would only ever supply facts.
+  reusable, and the thin CFB reader now exists (built 2026-12-11, the
+  `pipeline/cfb_save_reader.js` sketched in `V2_MASTER_PLAN.md` §9):
+  `pipeline/save_reader/cfb_save_reader.mjs`
+  (`node cfb_save_reader.mjs <DYNASTY-save> [--out facts.json]`,
+  reader_version 1) follows `Player.GameStats → Game*Stats.SeasonGame`
+  for the cornerstone targets and emits a facts JSON (player, school via
+  `TeamIndex`, per-game lines with resolved game/score, season totals,
+  schedule scope). Verified on the canonical save: Davis found with
+  empty game/season lists (all-zero refs — no recorded game yet),
+  Franklin's Week 1 UL Monroe line at Mississippi State resolved in
+  full, Crawford reported absent. Facts strips may be JR-supplied
+  (step 1 above) or extracted with this reader; the chats still
+  generate all content — a reader only ever supplies facts.
 - **Never open the canonical file directly:** copy first, open the copy
   read-only, exactly as the Madden reader does.
 
