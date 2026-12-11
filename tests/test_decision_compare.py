@@ -42,10 +42,13 @@ def cc_entry(between=5, midseason=0, teams=32, vacancies=0, hot_seat_rows=32, hc
     return entry
 
 
-def trade_entry(in_season=13, offseason=70, proposed=84, **facts):
+def trade_entry(in_season=13, offseason=70, proposed=84, proposal_weeks=None, receipt_weeks=None, **facts):
     entry = {"in_season": in_season, "offseason": offseason, "all": in_season + offseason,
              "proposed": proposed, "by_status": {"APPROVED": in_season + offseason}}
     entry.update(season_facts(**facts))
+    # M-4451: every trade-window week (2-8) carries a proposal or a weekly-engine receipt unless a test says not
+    entry["proposal_weeks"] = list(range(2, 9) if proposal_weeks is None else proposal_weeks)
+    entry["receipt_weeks"] = list(range(2, 9) if receipt_weeks is None else receipt_weeks)
     return entry
 
 
@@ -431,6 +434,67 @@ def test_a_season_missing_another_week_does_not_count():
     assert "2026 (17 of 18 REGULAR_WEEK runs)" in g.detail
 
 
+# ------------------------------------------------------------------ A4's per-week engine evidence (M-4451)
+
+def test_trade_window_shortfall_needs_every_week_and_names_the_missing_one():
+    assert C.trade_window_shortfall({"proposal_weeks": range(2, 9)}) is None
+    assert C.trade_window_shortfall({"receipt_weeks": range(2, 9)}) is None
+    assert C.trade_window_shortfall({"proposal_weeks": [2, 3, 4, 5, 7, 8],
+                                     "receipt_weeks": []}) == "no proposals or weekly-engine receipt for week 6"
+    assert C.trade_window_shortfall({"proposal_weeks": [2, 3], "receipt_weeks": [2]}) == \
+        "no proposals or weekly-engine receipt for weeks 4, 5, 6, 7, 8"
+    # an older extract cannot prove the weeks ran, so it is fail-closed, never a silent pass
+    assert "per-week trade-window evidence" in C.trade_window_shortfall({})
+
+
+def test_a_trade_window_week_with_no_engine_evidence_makes_the_season_unmeasurable():
+    """RPLY 2028 week 6 (M-4446 (b), M-4451): the ingest child was killed before `step_gm`, so the week has
+    0 proposals, 0 transactions and 0 projections although its league office row is WRITTEN. A4 must drop the
+    season and name the week, not score a count that never saw it."""
+    obs = observed()
+    entry = obs["trades"]["by_season"][2026]
+    entry["proposal_weeks"] = [2, 3, 4, 5, 7, 8]
+    entry["receipt_weeks"] = [2, 3, 4, 5, 7, 8]        # week 6: the weekly engine pass never finished
+    g = _gate(C.compare_decisions(obs, targets()), "A4.in_season")
+    assert g.verdict == C.INCOMPLETE                    # 2024 and 2025 only
+    assert "2026 (no proposals or weekly-engine receipt for week 6)" in g.detail
+
+
+def test_a_quiet_week_with_a_weekly_engine_receipt_still_counts():
+    obs = observed()
+    entry = obs["trades"]["by_season"][2026]
+    entry["proposal_weeks"] = [2, 3, 4, 5, 7, 8]       # no proposal in week 6, but the pass ran there
+    entry["receipt_weeks"] = [2, 3, 4, 5, 6, 7, 8]
+    g = _gate(C.compare_decisions(obs, targets()), "A4.in_season")
+    assert g.verdict == C.PASS                          # 13/13/13, all in band
+    assert g.detail == ""                               # complete weeks never read as a shortfall
+
+
+def test_the_rply_2028_shape_flags_week_6_and_leaves_2026_2027_complete():
+    """The acceptance's read-only recompute, as a fixture: 2026 and 2027 carry every trade-window week; 2028
+    lost week 6 with the killed ingest child and is the only season A4 leaves out."""
+    obs = observed()
+    obs["season"] = 2028
+    trades = {2026: trade_entry(), 2027: trade_entry(),
+              2028: trade_entry(in_season=16, proposal_weeks=[1, 2, 3, 4, 5, 7, 8], receipt_weeks=[])}
+    obs["trades"] = dict(trades[2028], by_season=trades)
+    g = _gate(C.compare_decisions(obs, targets()), "A4.in_season")
+    assert g.verdict == C.INCOMPLETE
+    assert g.observed == "2026 13, 2027 13 (2 of 3 seasons)"   # 2026 and 2027 only
+    assert "2028 (no proposals or weekly-engine receipt for week 6)" in g.detail
+    assert "2026 (" not in g.detail and "2027 (" not in g.detail
+
+
+def test_an_extract_without_per_week_evidence_cannot_score_the_weeks():
+    obs = observed()
+    for entry in obs["trades"]["by_season"].values():
+        entry.pop("proposal_weeks")
+        entry.pop("receipt_weeks")
+    g = _gate(C.compare_decisions(obs, targets()), "A4.in_season")
+    assert g.verdict == C.NOT_MEASURED
+    assert "per-week trade-window evidence" in g.detail
+
+
 # ------------------------------------------------------------------ the three-season rule (F1)
 
 def test_one_season_is_not_the_gate():
@@ -669,7 +733,8 @@ def test_report_is_json_serializable_and_prints_reasons():
 # ------------------------------------------------------------------ extract over a fake database
 
 TABLES = {"draft_prospects", "player_season_transitions", "draft_picks",
-          "coach_hot_seat", "staff_moves", "contract_offers", "relationship_roster_observations"}
+          "coach_hot_seat", "staff_moves", "contract_offers", "relationship_roster_observations",
+          "fantasy_projections"}
 GAMES = {2023: 285, 2024: 285, 2025: 285, 2026: 285, 2027: 40}
 WEEKS = {2023: 18, 2024: 18, 2025: 18, 2026: 18, 2027: 0}
 LAST_WEEK = {s: 23 for s in GAMES}
@@ -801,6 +866,14 @@ class FakeCursor:
             self._rows = [(season, HC_HIRES[season]) for season in self._seasons(p) if HC_HIRES.get(season)]
         elif "count(*) FROM gm_trade_proposals" in s:
             self._rows = [(sum(1 for r in PROPOSALS if r[0] == p[0]),)]
+        elif "SELECT DISTINCT season, week FROM gm_trade_proposals" in s:
+            lo, hi = p[1], p[2]
+            self._rows = sorted({(r[0], r[1]) for r in PROPOSALS
+                                 if r[0] in self._seasons(p) and lo <= r[1] <= hi})
+        elif "SELECT DISTINCT season, week FROM fantasy_projections" in s:
+            lo, hi = p[1], p[2]
+            self._rows = [(season, week) for season in self._seasons(p) if WEEKS.get(season)
+                          for week in range(1, int(WEEKS[season]) + 1) if lo <= week <= hi]
         elif "FROM gm_trade_proposals" in s:
             self._rows = [r for r in PROPOSALS if r[0] in self._seasons(p)]
         elif "count(DISTINCT week) FROM league_office_runs" in s:
@@ -906,6 +979,25 @@ def test_extract_reads_every_gate():
     assert obs["fa_resolution"]["acceptance"][2026]["cross_team"] == 1
     assert obs["fa_resolution"]["in_season"][2026]["signings"] == 1
     assert obs["data"]["regular_weeks_run"] == 18
+    assert obs["trades"]["by_season"][2026]["proposal_weeks"] == list(range(2, 9))
+    assert obs["trades"]["by_season"][2026]["receipt_weeks"] == list(range(2, 9))
+
+
+def test_extract_flags_a_trade_window_week_whose_engine_pass_never_finished():
+    """M-4451: the per-week evidence comes from the database, so a week with no proposal and no weekly-engine
+    receipt is named by A4 even though the league office's REGULAR_WEEK row says WRITTEN."""
+    class KilledWeek6(FakeCursor):
+        def execute(self, sql, params=None):
+            s = " ".join(sql.split())
+            super().execute(sql, params)
+            if ("SELECT DISTINCT season, week FROM gm_trade_proposals" in s
+                    or "SELECT DISTINCT season, week FROM fantasy_projections" in s):
+                self._rows = [r for r in self._rows if not (r[0] == 2026 and r[1] == 6)]
+
+    obs = C.extract(KilledWeek6(), 2026, league_current_season=2027)
+    g = _gate(C.compare_decisions(obs, targets()), "A4.in_season")
+    assert g.verdict == C.INCOMPLETE
+    assert "2026 (no proposals or weekly-engine receipt for week 6)" in g.detail
 
 
 def test_extract_runs_the_three_season_gate_from_the_real_readers():

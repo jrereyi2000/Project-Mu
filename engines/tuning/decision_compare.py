@@ -34,8 +34,10 @@ Mu-side sources, per gate:
                            between-seasons count is measured only when that season's hiring cycle ran
                            (coach_hot_seat rows exist)
   A4 trades                gm_trade_proposals APPROVED/EXECUTED; the in-season gate also needs the weekly
-                           league office to have run (league_office_runs REGULAR_WEEK WRITTEN), else the engine
-                           never saw weeks 2-18 and the count is not a season's worth of decisions
+                           league office to have run (league_office_runs REGULAR_WEEK WRITTEN) and every
+                           in-season trade-window week to carry a proposal or a weekly-engine receipt
+                           (fantasy_projections), else the engine never saw that week and the count is not a
+                           season's worth of decisions (M-4451)
   A5 team movement         each player's last in-season week team (`depth_charts` / `player_stats` weeks 1-23,
                            `JR > MU_COACH > player_stats > MADDEN`, falling back to `player_seasons.team_id`
                            only when neither has an in-season entry; JR 2026-12-01, M-3321) across two
@@ -84,6 +86,7 @@ import os
 import sys
 from dataclasses import dataclass, field
 
+from engines.gm_direction import TRADE_DEADLINE_WEEK
 from engines.relationship_producers.calendar import LAST_GAME_TICK
 from engines.tuning import decision_targets as D
 
@@ -540,6 +543,66 @@ def weekly_shortfall(entry):
             and sorted(int(w) for w in weeks) == list(range(SEED_WEEK + 1, REGULAR_WEEKS + 1))):
         return None
     return f"{run} of {REGULAR_WEEKS} REGULAR_WEEK runs"
+
+
+def read_trade_window_evidence(cur, seasons):
+    """{season: {"proposal_weeks", "receipt_weeks"}} — the per-week evidence the in-season trade window ran.
+
+    A4 counts the trades the weekly GM engine proposed, and the league office's REGULAR_WEEK rows say the
+    *office* ran a week, not that the weekly engine pass behind it finished. The RPLY run's 2028 week 6 is the
+    case (audit-c1, M-4446 (b); M-4451): the ingest child was killed inside `run_weekly_engines` before
+    `step_gm`, so that week holds no proposals, no transactions and no fantasy projections, yet its league
+    office row is WRITTEN and a season that looked complete on 18 runs scored a trade count that never saw the
+    week.
+
+    `proposal_weeks` is every trade-window week `gm_trade_proposals` has a row for, whatever its status: a week
+    the engine ran and turned down still carries the proposals its search raised. `receipt_weeks` is every
+    trade-window week the weekly engine pass left an artifact for (`fantasy_projections`, roughly 790 rows a
+    week), so a legitimately proposal-free week still counts — 2026's week 2 has projections and no proposal.
+    Only Weeks SEED_WEEK+1..TRADE_DEADLINE_WEEK are read: the seed week is the week the walk cannot plan and
+    the in-season trade window closes at the deadline (`trade_window_shortfall`).
+    """
+    seasons = sorted(set(seasons))
+    out = {s: {"proposal_weeks": [], "receipt_weeks": []} for s in seasons}
+    if not seasons:
+        return out
+    lo, hi = SEED_WEEK + 1, TRADE_DEADLINE_WEEK
+    for s, w in _fetch(cur, "SELECT DISTINCT season, week FROM gm_trade_proposals "
+                            "WHERE season = ANY(%s) AND week BETWEEN %s AND %s", (seasons, lo, hi)):
+        if w is not None:
+            out.setdefault(int(s), {"proposal_weeks": [], "receipt_weeks": []})["proposal_weeks"].append(int(w))
+    if table_exists(cur, "fantasy_projections"):
+        for s, w in _fetch(cur, "SELECT DISTINCT season, week FROM fantasy_projections "
+                                "WHERE season = ANY(%s) AND week BETWEEN %s AND %s", (seasons, lo, hi)):
+            if w is not None:
+                out.setdefault(int(s), {"proposal_weeks": [], "receipt_weeks": []})["receipt_weeks"].append(int(w))
+    for entry in out.values():
+        entry["proposal_weeks"] = sorted(entry["proposal_weeks"])
+        entry["receipt_weeks"] = sorted(entry["receipt_weeks"])
+    return out
+
+
+def trade_window_shortfall(entry):
+    """None when every in-season trade-window week left engine evidence, else a reason naming the weeks.
+
+    `entry` carries `proposal_weeks` and `receipt_weeks` from `read_trade_window_evidence`. A trade-window week
+    (SEED_WEEK+1..TRADE_DEADLINE_WEEK) with neither a proposal row nor a weekly-engine receipt is a week the
+    weekly engine pass did not finish, so the season's trade count is not a season's worth of decisions and the
+    season cannot be scored by A4 (M-4451): the gate drops it and names the week, exactly as it drops a season
+    whose league office never ran. A synthetic entry with neither field is fail-closed too — an older extract
+    cannot prove the weeks ran.
+    """
+    if "proposal_weeks" not in entry and "receipt_weeks" not in entry:
+        return "the extract carries no per-week trade-window evidence"
+    covered = {int(w) for w in (entry.get("proposal_weeks") or [])}
+    covered |= {int(w) for w in (entry.get("receipt_weeks") or [])}
+    missing = [w for w in range(SEED_WEEK + 1, TRADE_DEADLINE_WEEK + 1) if w not in covered]
+    if not missing:
+        return None
+    if len(missing) == 1:
+        return f"no proposals or weekly-engine receipt for week {missing[0]}"
+    return ("no proposals or weekly-engine receipt for weeks "
+            + ", ".join(str(w) for w in missing))
 
 
 def read_hiring_cycle(cur, seasons):
@@ -1496,6 +1559,7 @@ def extract(cur, season, league_current_season=None):
     facts = read_season_facts(cur, movement_seasons)
     hiring = read_hiring_cycle(cur, window)
     proposals = read_trade_rows(cur, window)
+    trade_window = read_trade_window_evidence(cur, window)
     last_weeks = read_last_weeks(cur, window)
     summary = read_season_summary(cur, season)
     draft_rows = read_draft_rows(cur, season)
@@ -1512,6 +1576,7 @@ def extract(cur, season, league_current_season=None):
     for s in window:
         entry = trade_counts(proposals, s, last_week=last_weeks.get(s, REGULAR_WEEKS))
         entry.update(facts.get(s) or {})
+        entry.update(trade_window.get(s) or {})
         trades_by_season[s] = entry
 
     movement_rows = read_games_played(cur, movement_seasons)
@@ -1992,7 +2057,7 @@ def compare_decisions(observed, targets):
     tr = observed["trades"]
     ttr = (targets.get("trades") or {}).get("in_season") or {}
     weeks = (observed.get("data") or {}).get("regular_weeks_run", 0)
-    trade_series, no_weekly, seed_week, dropped_tr = {}, [], [], []
+    trade_series, no_weekly, seed_week, dropped_tr, engine_gaps = {}, [], [], [], []
     for s, entry in (tr.get("by_season") or {}).items():
         dropped = _dropped_season(entry)
         if dropped:
@@ -2002,14 +2067,26 @@ def compare_decisions(observed, targets):
         if short:
             no_weekly.append(f"{s} ({short})")
             continue
+        gap = trade_window_shortfall(entry)
+        if gap:
+            engine_gaps.append(f"{s} ({gap})")
+            continue
         if int(entry.get("regular_weeks_run") or 0) < REGULAR_WEEKS:
             seed_week.append(s)                 # weeks 2..18: the seed week is the only one missing
         trade_series[s] = entry.get("in_season", 0)
     if not trade_series:
-        detail = (f"no season in the window had a regular season the weekly league office ran in full "
-                  f"({weeks} of {REGULAR_WEEKS} regular-season weeks in this one), so the trade engine never "
-                  f"saw the whole season; the gate needs three consecutive seasons of {REGULAR_WEEKS - 1}–"
+        run_note = (f"no season in the window had a regular season the weekly league office ran in full "
+                    f"({weeks} of {REGULAR_WEEKS} regular-season weeks in this one), so the trade engine never "
+                    f"saw the whole season")
+        if engine_gaps and not no_weekly:
+            run_note = (f"no season in the window carried trade-window evidence for every week its weekly "
+                        f"league office ran ({weeks} of {REGULAR_WEEKS} regular-season weeks in this one), so "
+                        f"the trade engine never saw a whole season")
+        detail = (f"{run_note}; the gate needs three consecutive seasons of {REGULAR_WEEKS - 1}–"
                   f"{REGULAR_WEEKS} REGULAR_WEEK runs, week {SEED_WEEK} being the seed week the walk cannot plan")
+        if engine_gaps:
+            detail += ("; the weekly engine left no trade-window evidence for "
+                       + ", ".join(engine_gaps))
         if dropped_tr:
             detail += "; " + _dropped_note(dropped_tr)
         gates.append(Gate("A4.in_season", "In-season trades (Week 1 → season end)", "—",
@@ -2019,6 +2096,8 @@ def compare_decisions(observed, targets):
         notes = []
         if no_weekly:
             notes.append("seasons short of a planned regular season: " + ", ".join(no_weekly))
+        if engine_gaps:
+            notes.append("the weekly engine left no trade-window evidence for " + ", ".join(engine_gaps))
         if seed_week:
             notes.append(f"counted with {REGULAR_WEEKS - 1} of {REGULAR_WEEKS} weeks, week {SEED_WEEK} being the "
                          f"seed week the walk cannot plan: {', '.join(str(s) for s in sorted(seed_week))}")
