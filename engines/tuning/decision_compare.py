@@ -32,12 +32,15 @@ Mu-side sources, per gate:
                            year after it)
   A3 head-coach changes    coach_tenures (head coaches only; coordinator_tenures is a different role); the
                            between-seasons count is measured only when that season's hiring cycle ran
-                           (coach_hot_seat rows exist)
+                           (coach_hot_seat rows exist); A3.midseason is a gate on the 3-season mean inside
+                           0-3, per-season values reported, no per-season fail (JR 2026-12-11, M-4456)
   A4 trades                gm_trade_proposals APPROVED/EXECUTED; the in-season gate also needs the weekly
                            league office to have run (league_office_runs REGULAR_WEEK WRITTEN) and every
                            in-season trade-window week to carry a proposal or a weekly-engine receipt
                            (fantasy_projections), else the engine never saw that week and the count is not a
-                           season's worth of decisions (M-4451)
+                           season's worth of decisions (M-4451); A4.offseason is a gate on the 3-season mean
+                           45-84 with each season at least 45, scored only when the five-stage offseason
+                           engine left a receipt (M-4455)
   A5 team movement         each player's last in-season week team (`depth_charts` / `player_stats` weeks 1-23,
                            `JR > MU_COACH > player_stats > MADDEN`, falling back to `player_seasons.team_id`
                            only when neither has an in-season entry; JR 2026-12-01, M-3321) across two
@@ -98,6 +101,8 @@ MIN_COHORT = D.MIN_COHORT                 # a group below this reports nothing r
 TRADE_STATUSES = ("APPROVED", "EXECUTED")  # a proposal that became a deal
 REGULAR_WEEKS = 18                        # the in-season window is Week 1 - the last game of the season
 SEED_WEEK = 1                             # the week a tuning database is created at; the walk cannot plan it
+OFFSEASON_WEEK = 24                       # the week the GM engine's five offseason stages run (gm_trade_engine)
+OFFSEASON_STAGES = 5                      # `gm_trade_engine.OFFSEASON_STAGES`: post-SB, re-signing, FA, draft, preseason
 WINDOW_SEASONS = 3                        # §1/§7 decision 4: a season's count is judged on a 3-season mean
 MIN_SEASON_GAMES = 256                    # 32 x 17 / 2 = 272 regular games; 256 proves the season was played
 REGULAR_SEASON_GAMES = 272                # 32 x 17 / 2 regular-season games
@@ -603,6 +608,61 @@ def trade_window_shortfall(entry):
         return f"no proposals or weekly-engine receipt for week {missing[0]}"
     return ("no proposals or weekly-engine receipt for weeks "
             + ", ".join(str(w) for w in missing))
+
+
+def read_offseason_evidence(cur, seasons):
+    """{season: {"offseason_stage", "offseason_stage_flags"}} — the evidence the offseason trade engine ran.
+
+    The season walk runs the GM engine's five offseason stages at week 24 (post-Super Bowl, re-signing, free
+    agency, draft, preseason). `gm_offseason_state.stage` is the engine's own receipt for the last stage it
+    ran, and every proposal it raises carries a `stage:<n>` flag, so the stage numbers present in
+    `gm_trade_proposals` are the per-stage evidence when the state table is missing. Both are read because
+    A4.offseason gates a count: a season with no offseason trade could be a quiet engine or an engine that
+    never ran, and only a receipt tells them apart (M-4455).
+    """
+    seasons = sorted(set(seasons))
+    out = {s: {"offseason_stage": None, "offseason_stage_flags": []} for s in seasons}
+    if not seasons:
+        return out
+    if table_exists(cur, "gm_offseason_state"):
+        for s, stage in _fetch(cur, "SELECT season, stage FROM gm_offseason_state WHERE season = ANY(%s)",
+                               (seasons,)):
+            out.setdefault(int(s), {"offseason_stage": None, "offseason_stage_flags": []})["offseason_stage"] = (
+                int(stage) if stage is not None else None)
+    for s, flag in _fetch(cur, "SELECT DISTINCT season, flag FROM gm_trade_proposals, unnest(flags) AS flag "
+                               "WHERE season = ANY(%s) AND week = %s AND flag LIKE 'stage:%%'",
+                          (seasons, OFFSEASON_WEEK)):
+        try:
+            n = int(str(flag).split(":", 1)[1])
+        except (IndexError, ValueError):
+            continue
+        out.setdefault(int(s), {"offseason_stage": None, "offseason_stage_flags": []})[
+            "offseason_stage_flags"].append(n)
+    for entry in out.values():
+        entry["offseason_stage_flags"] = sorted(set(entry["offseason_stage_flags"]))
+    return out
+
+
+def offseason_shortfall(entry):
+    """None when a season's offseason trade engine ran all five stages, else a reason it cannot be scored.
+
+    `entry` carries `offseason_stage` and `offseason_stage_flags` from `read_offseason_evidence`. A stage
+    receipt at or past the last stage proves the ordered stages 1-5 all ran; otherwise the stage flags must
+    cover all five. Without either the season is named and left out of A4.offseason, so a season whose engine
+    stopped early is never scored low as if it had simply made few trades (M-4455). Fail-closed when the
+    extract carries neither field.
+    """
+    if "offseason_stage" not in entry and "offseason_stage_flags" not in entry:
+        return "the extract carries no offseason stage evidence"
+    stage = entry.get("offseason_stage")
+    if stage is not None and int(stage) >= OFFSEASON_STAGES:
+        return None
+    flags = {int(n) for n in (entry.get("offseason_stage_flags") or [])}
+    if flags >= set(range(1, OFFSEASON_STAGES + 1)):
+        return None
+    if stage is not None and int(stage) > 0:
+        return f"the offseason engine stopped at stage {int(stage)} of {OFFSEASON_STAGES}"
+    return f"the offseason engine left no stage receipt (stages seen: {sorted(flags) or 'none'})"
 
 
 def read_hiring_cycle(cur, seasons):
@@ -1560,6 +1620,7 @@ def extract(cur, season, league_current_season=None):
     hiring = read_hiring_cycle(cur, window)
     proposals = read_trade_rows(cur, window)
     trade_window = read_trade_window_evidence(cur, window)
+    offseason = read_offseason_evidence(cur, window)
     last_weeks = read_last_weeks(cur, window)
     summary = read_season_summary(cur, season)
     draft_rows = read_draft_rows(cur, season)
@@ -1577,6 +1638,7 @@ def extract(cur, season, league_current_season=None):
         entry = trade_counts(proposals, s, last_week=last_weeks.get(s, REGULAR_WEEKS))
         entry.update(facts.get(s) or {})
         entry.update(trade_window.get(s) or {})
+        entry.update(offseason.get(s) or {})
         trades_by_season[s] = entry
 
     movement_rows = read_games_played(cur, movement_seasons)
@@ -2040,18 +2102,16 @@ def compare_decisions(observed, targets):
         (b.get("lo"), b.get("hi")), (b.get("lo"), b.get("hi")),
         f"{b.get('lo')}–{b.get('hi')} each season and on the 3-season mean",
         missing_detail=missing_cc, note=vac_note, dropped=dropped_cc))
-    # A3.midseason stays report-only (JR, 2026-11-10) until he rules on the interim head coach and turns the gate
-    # on; the count now measures Mu's MIDSEASON phase (coach_hot_seat.midseason_seat, JR's rule of 2026-11-17).
-    if no_season:
-        gates.append(Gate("A3.midseason", "Teams with a mid-season HC change", "—",
-                          f"{m.get('lo')}–{m.get('hi')} (report only)", REPORT_ONLY,
-                          "no simulated season to measure"))
-    else:
-        gates.append(Gate("A3.midseason", "Teams with a mid-season HC change",
-                          _series_observed(mid_series, lambda v: f"{v:g}"),
-                          f"{m.get('lo')}–{m.get('hi')} (report only)", REPORT_ONLY,
-                          "the coach hot seat's MIDSEASON phase (severe underperformance by a not newly hired "
-                          "coach) plus any second tenure inside the season; report-only until JR turns the gate on"))
+    # A3.midseason is a gate on the 3-season mean inside the 0-3 band (JR, 2026-12-11, relayed by
+    # orchestrator-19 M-4456): per-season values are reported but a single hot season never fails the gate while
+    # the mean holds. The count measures the coach hot seat's MIDSEASON phase (coach_hot_seat.midseason_seat,
+    # JR's rule of 2026-11-17) plus any second tenure inside the season.
+    gates.append(_three_season_gate(
+        "A3.midseason", "Teams with a mid-season HC change",
+        mid_series, (0, float("inf")), (m.get("lo"), m.get("hi")),
+        f"mean {m.get('lo')}–{m.get('hi')}; per-season values reported, no per-season fail",
+        missing_detail=("no simulated season to measure" if no_season else missing_cc),
+        dropped=dropped_cc))
 
     # A4 trades — gated only when the weekly league office actually ran, on three consecutive seasons
     tr = observed["trades"]
@@ -2107,12 +2167,32 @@ def compare_decisions(observed, targets):
             f"{A4_SEASON_LO}–{A4_SEASON_HI} each season; mean {ttr.get('lo')}–{ttr.get('hi')}",
             missing_detail="the weekly league office has not run a full regular season",
             note="; ".join(notes), dropped=dropped_tr))
+    # A4.offseason is a gate on the 3-season mean inside the real observed range, each season at or above the
+    # real observed minimum (JR, 2026-12-11, relayed by orchestrator-19 M-4455): the mean carries the upper
+    # bound, so one season above the real high does not fail an in-range mean. A season is scored only when its
+    # five-stage offseason engine left a receipt, so an engine that stopped early is named, never scored low.
     toff = (targets.get("trades") or {}).get("offseason") or {}
-    gates.append(Gate("A4.offseason", "Offseason trades (reference)", tr["offseason"],
-                      f"{toff.get('lo')}–{toff.get('hi')}", REPORT_ONLY,
-                      f"these are season {season}'s OFFSEASON/DRAFT_DAY rows, the trades made after {season}; "
-                      f"the real band applies to the offseason a season follows, so this row belongs beside "
-                      f"the real offseason before {season + 1}"))
+    off_series, off_gaps, dropped_off = {}, [], []
+    for s, entry in (tr.get("by_season") or {}).items():
+        dropped = _dropped_season(entry)
+        if dropped:
+            dropped_off.append(f"{s} ({dropped})")
+            continue
+        gap = offseason_shortfall(entry)
+        if gap:
+            off_gaps.append(f"{s} ({gap})")
+            continue
+        off_series[s] = entry.get("offseason", 0)
+    off_lo, off_hi = toff.get("lo"), toff.get("hi")
+    off_notes = []
+    if off_gaps:
+        off_notes.append("seasons the offseason engine did not run every stage for: " + ", ".join(off_gaps))
+    gates.append(_three_season_gate(
+        "A4.offseason", "Offseason trades (the offseason each season follows)", off_series,
+        (off_lo, float("inf")), (off_lo, off_hi),
+        f"at least {off_lo} each season; mean {off_lo}–{off_hi}",
+        missing_detail="no window season had all five offseason stages run",
+        note="; ".join(off_notes), dropped=dropped_off))
 
     # A5 players changing teams — three consecutive season pairs, each inside the published band
     tmv = (targets.get("team_movement") or {}).get("rate") or {}

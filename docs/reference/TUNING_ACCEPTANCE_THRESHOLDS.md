@@ -166,13 +166,15 @@ Derived from `home_coach`/`away_coach` on every regular-season game, so it is ex
 - **Mu source:** `coach_tenures` (`start_season`/`end_season`) and `coaching_carousel` firings; the mid-season
   count also reads `coach_hot_seat` (`phase = 'MIDSEASON'`, `fired`).
 - **Primary suspect:** `engines/coach_hot_seat.py` thresholds; `owner_patience` config once shadowing.
-- **Mid-season changes are measured, and the gate stays off for now (JR, 2026-11-10).** Mu fires head coaches
-  mid-season under JR's rule of 2026-11-17 (`midseason_seat`, phase `MIDSEASON`): severe underperformance only
-  (0-8 / 1-7 / 2-6 at the 8-game evidence bar, score at or above the Black Monday line + 0.5), never a coach in his
-  first `MIN_TENURE` seasons, at most 3 a season. The report counts those firings (a mid-season firing closes the
-  tenure at the season and the successor starts the next, so it cannot be seen as a second tenure), so the 0-3 band
-  is now measurable; the verdict stays report-only until JR rules on an interim head coach and turns the gate on.
-  The between-seasons count stays a gate.
+- **Mid-season changes are a gate on the 3-season mean (JR, 2026-12-11, relayed by orchestrator-19 M-4456).**
+  Mu fires head coaches mid-season under JR's rule of 2026-11-17 (`midseason_seat`, phase `MIDSEASON`): severe
+  underperformance only (0-8 / 1-7 / 2-6 at the 8-game evidence bar, score at or above the Black Monday line +
+  0.5), never a coach in his first `MIN_TENURE` seasons, at most 3 a season. The report counts those firings (a
+  mid-season firing closes the tenure at the season and the successor starts the next, so it cannot be seen as a
+  second tenure). **The gate:** the 3-season mean inside **0–3**, per-season values reported but **no per-season
+  fail** — JR's ruling is that turnover above the band in a single season does not fail the gate while the mean
+  holds — and INCOMPLETE under three seasons like A3.between_seasons. It counts into the overall decisions
+  verdict. (This supersedes the 2026-11-10 report-only ruling, decision 8 below.)
 
 ### A4. Trades
 
@@ -184,8 +186,18 @@ Derived from `home_coach`/`away_coach` on every regular-season game, so it is ex
 | Trades involving a player, all year | 49–102 | 81 |
 
 - **Gate:** 3-season mean of in-season trades inside **5–21**, and each single season inside **3–25** (JR, 2026-11-10).
-- **Mu source:** `gm_trade_proposals` with `status = 'APPROVED'` (or `EXECUTED`), filtered to the regular season.
-  Offseason-stage proposals are compared to the offseason band separately.
+- **In-season completeness (M-4451):** a season counts only when every in-season trade-window week (weeks 2–8,
+  `TRADE_DEADLINE_WEEK`) carries a `gm_trade_proposals` row or a weekly-engine receipt (`fantasy_projections`). A
+  week with neither is named and its season left out as incomplete — a `WRITTEN` `league_office_runs` row is the
+  office's save write, not the weekly engine pass (RPLY 2028 week 6 lost the engines to a killed ingest child).
+- **Offseason gate (JR, 2026-12-11, relayed by orchestrator-19 M-4455):** the 3-season mean of the season's
+  `OFFSEASON`/`DRAFT_DAY` rows inside the real observed range **45–84**, and **every season at or above the real
+  observed minimum 45**; there is no per-season upper bound (the mean carries the high end), and a window under
+  three seasons is INCOMPLETE. It counts into the overall verdict. **Completeness:** the season's five-stage
+  offseason engine must have left a receipt (`gm_offseason_state.stage = 5`, or proposal `stage:` flags covering
+  1–5), else the season is named and left out instead of silently scoring low.
+- **Mu source:** `gm_trade_proposals` with `status = 'APPROVED'` (or `EXECUTED`), filtered to the regular season
+  for the in-season gate and to the offseason window for A4.offseason.
 - **Primary suspect:** `gm_trade_engine` weekly volume constants, `MAX_BLOCKBUSTERS`, `--talk-stall`.
 - **Definition settled (JR, 2026-11-08):** the cutdown week counts as **preseason**, so the gate is the
   Week 1 → season-end window (147 over the window) and cutdown trades sit in the offseason band. Do not use the
@@ -447,7 +459,10 @@ median (all players retained as reference); A4's gate is the Week 1 → season-e
 ### Settled by JR, 2026-11-10 (P3-07 audit questions, board M-0299)
 
 8. **Mid-season HC changes are report-only.** Not a gate until Mu can fire a coach mid-season (a follow-up).
+   **Superseded 2026-12-11 (JR, relayed by orchestrator-19 M-4456):** they are now a gate on the 3-season mean
+   inside 0–3, with no per-season fail (see A3 above).
 9. **In-season trades, per season: 3–25.** The 3-season mean still sits in 5–21.
+   **Offseason (2026-12-11, M-4455):** a gate on the mean 45–84, each season at least 45 (see A4 above).
 10. **Drafted cohort: Madden's own draft fields.** `PLYR_DRAFTROUND` (1–7 drafted, 63 undrafted),
     `PLYR_DRAFTPICK`, `PLYR_DRAFTTEAM` on the save's Player records, for veterans and Mu-era rookies alike.
 11. **An unsigned free agent's career ends after two empty seasons;** signing again later reopens it.

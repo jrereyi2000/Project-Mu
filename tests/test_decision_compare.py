@@ -42,13 +42,17 @@ def cc_entry(between=5, midseason=0, teams=32, vacancies=0, hot_seat_rows=32, hc
     return entry
 
 
-def trade_entry(in_season=13, offseason=70, proposed=84, proposal_weeks=None, receipt_weeks=None, **facts):
+def trade_entry(in_season=13, offseason=70, proposed=84, proposal_weeks=None, receipt_weeks=None,
+                offseason_stage=5, offseason_stage_flags=None, **facts):
     entry = {"in_season": in_season, "offseason": offseason, "all": in_season + offseason,
              "proposed": proposed, "by_status": {"APPROVED": in_season + offseason}}
     entry.update(season_facts(**facts))
     # M-4451: every trade-window week (2-8) carries a proposal or a weekly-engine receipt unless a test says not
     entry["proposal_weeks"] = list(range(2, 9) if proposal_weeks is None else proposal_weeks)
     entry["receipt_weeks"] = list(range(2, 9) if receipt_weeks is None else receipt_weeks)
+    # M-4455: the five-stage offseason engine left a receipt unless a test says otherwise
+    entry["offseason_stage"] = offseason_stage
+    entry["offseason_stage_flags"] = list(range(1, 6) if offseason_stage_flags is None else offseason_stage_flags)
     return entry
 
 
@@ -327,8 +331,8 @@ def test_all_pass():
     rep = C.compare_decisions(observed(), targets())
     assert rep.overall == C.PASS
     assert all(g.verdict == C.PASS for g in rep.gates if g.verdict != C.REPORT_ONLY)
-    # inflow, offseason trades, mid-season, A5.shape, FA-1a, FA-1b, FA-1c: report only
-    assert rep.counts()[C.PASS] == len(rep.gates) - 7
+    # inflow, A5.shape, FA-1a, FA-1b, FA-1c: report only (M-4455/M-4456 turned A4.offseason and A3.midseason on)
+    assert rep.counts()[C.PASS] == len(rep.gates) - 5
 
 
 def test_a_failing_gate_fails_the_report():
@@ -364,7 +368,7 @@ def test_in_season_trades_need_the_weekly_engine():
     rep = C.compare_decisions(obs, targets())
     g = _gate(rep, "A4.in_season")
     assert g.verdict == C.NOT_MEASURED and "weekly league office" in g.detail
-    assert _gate(rep, "A4.offseason").verdict == C.REPORT_ONLY
+    assert _gate(rep, "A4.offseason").verdict == C.PASS      # the offseason engine's own receipts are separate
 
 
 # ------------------------------------------------------------------ A4's week guard and the seed week (JR, 2026-12-01)
@@ -649,7 +653,7 @@ def test_a_season_with_no_games_is_not_measured():
     rep = C.compare_decisions(obs, targets())
     for code in ("A3.between_seasons", "A4.in_season", "A5"):
         assert _gate(rep, code).verdict == C.NOT_MEASURED, code
-    assert _gate(rep, "A3.midseason").verdict == C.REPORT_ONLY
+    assert _gate(rep, "A3.midseason").verdict == C.NOT_MEASURED      # gate, but no simulated season to measure
     assert rep.overall == C.INCOMPLETE
 
 
@@ -661,9 +665,25 @@ def test_a_hiring_cycle_that_did_not_run_is_not_measured():
     assert g.verdict == C.NOT_MEASURED and "hiring cycle" in g.detail
 
 
-def test_midseason_is_report_only():
+def test_midseason_is_a_gate_on_the_three_season_mean_only():
+    """JR, 2026-12-11 (relayed by orchestrator-19 M-4456): more turnover is fine, so the gate scores the
+    3-season mean inside 0-3 and a single hot season never fails while the mean holds."""
     g = _gate(C.compare_decisions(observed(), targets()), "A3.midseason")
-    assert g.verdict == C.REPORT_ONLY and "0–3" in g.target
+    assert g.verdict == C.PASS and "0–3" in g.target and "no per-season fail" in g.target
+    obs = observed()
+    cc = obs["coach_changes"]["by_season"]
+    cc[2024], cc[2025], cc[2026] = cc_entry(midseason=1), cc_entry(midseason=5), cc_entry(midseason=0)
+    g = _gate(C.compare_decisions(obs, targets()), "A3.midseason")
+    assert g.verdict == C.PASS                                 # mean 2.0 inside 0-3, 5 never fails on its own
+    assert "2024 1, 2025 5, 2026 0" in g.observed and "mean of" in g.observed
+    cc[2024] = cc_entry(midseason=4)
+    cc[2025] = cc_entry(midseason=4)
+    cc[2026] = cc_entry(midseason=4)
+    g = _gate(C.compare_decisions(obs, targets()), "A3.midseason")
+    assert g.verdict == C.FAIL                                 # mean 4.0 outside 0-3
+    obs["coach_changes"]["by_season"] = {2025: cc_entry(midseason=1), 2026: cc_entry(midseason=1)}
+    g = _gate(C.compare_decisions(obs, targets()), "A3.midseason")
+    assert g.verdict == C.INCOMPLETE and "2 of 3 seasons" in g.detail
 
 
 def test_a5_needs_a_minimum_cohort():
@@ -681,10 +701,45 @@ def test_a5_does_not_claim_the_moved_ledger():
     assert "MOVED" not in g.detail and "player_seasons" in g.detail
 
 
-def test_offseason_reference_says_which_offseason_it_is():
-    """F9: season S's OFFSEASON rows are the trades after S, not the real offseason before S."""
+def test_offseason_is_a_gate_on_the_mean_and_the_real_minimum():
+    """JR, 2026-12-11 (relayed by orchestrator-19 M-4455): PASS = the 3-season mean inside the real observed
+    range 45-84 AND every season at or above the real observed minimum 45; the mean carries the upper bound,
+    so one season above 84 does not fail an in-range mean."""
     g = _gate(C.compare_decisions(observed(), targets()), "A4.offseason")
-    assert g.verdict == C.REPORT_ONLY and "after 2026" in g.detail
+    assert g.verdict == C.PASS and "mean 45–84" in g.target and "reference" not in g.title
+    obs = observed()
+    tr = obs["trades"]["by_season"]
+    tr[2024], tr[2025], tr[2026] = (trade_entry(offseason=50), trade_entry(offseason=60),
+                                    trade_entry(offseason=70))
+    g = _gate(C.compare_decisions(obs, targets()), "A4.offseason")
+    assert g.verdict == C.PASS and "mean of 2024 50" in g.observed
+    tr[2026] = trade_entry(offseason=90)          # above the real high, mean 66.7 still inside 45-84
+    assert _gate(C.compare_decisions(obs, targets()), "A4.offseason").verdict == C.PASS
+    tr[2024] = trade_entry(offseason=40)          # below the real minimum: fails even with a fine mean
+    g = _gate(C.compare_decisions(obs, targets()), "A4.offseason")
+    assert g.verdict == C.FAIL and "2024 40" in g.detail
+    obs["trades"]["by_season"] = {2025: trade_entry(offseason=70), 2026: trade_entry(offseason=70)}
+    g = _gate(C.compare_decisions(obs, targets()), "A4.offseason")
+    assert g.verdict == C.INCOMPLETE and "2 of 3 seasons" in g.detail
+
+
+def test_an_offseason_engine_that_stopped_early_is_named_not_scored_low():
+    """M-4455 completeness: a season whose five-stage offseason engine left no receipt is left out of the gate
+    and named, because a quiet offseason and an engine that never ran look the same in the trade count."""
+    obs = observed()
+    obs["trades"]["by_season"][2026] = trade_entry(offseason=2, offseason_stage=3,
+                                                   offseason_stage_flags=[1, 2, 3])
+    g = _gate(C.compare_decisions(obs, targets()), "A4.offseason")
+    assert g.verdict == C.INCOMPLETE
+    assert "2026 (the offseason engine stopped at stage 3 of 5)" in g.detail
+    entry = obs["trades"]["by_season"][2026]
+    entry.pop("offseason_stage")
+    entry.pop("offseason_stage_flags")
+    g = _gate(C.compare_decisions(obs, targets()), "A4.offseason")
+    assert "no offseason stage evidence" in g.detail
+    assert C.offseason_shortfall({"offseason_stage": 5}) is None
+    assert C.offseason_shortfall({"offseason_stage_flags": [1, 2, 3, 4, 5]}) is None
+    assert "stage 4 of 5" in C.offseason_shortfall({"offseason_stage": 4, "offseason_stage_flags": []})
 
 
 def test_median_tolerance_is_wider_for_qb_k_p():
@@ -734,7 +789,7 @@ def test_report_is_json_serializable_and_prints_reasons():
 
 TABLES = {"draft_prospects", "player_season_transitions", "draft_picks",
           "coach_hot_seat", "staff_moves", "contract_offers", "relationship_roster_observations",
-          "fantasy_projections"}
+          "fantasy_projections", "gm_offseason_state"}
 GAMES = {2023: 285, 2024: 285, 2025: 285, 2026: 285, 2027: 40}
 WEEKS = {2023: 18, 2024: 18, 2025: 18, 2026: 18, 2027: 0}
 LAST_WEEK = {s: 23 for s in GAMES}
@@ -752,6 +807,7 @@ for _season in (2024, 2025, 2026):
     PROPOSALS += [(_season, week, "APPROVED", "IN_SEASON") for week in range(1, 14)]
     PROPOSALS += [(_season, 9, "APPROVED", "OFFSEASON") for _ in range(70)]
 PROPOSALS += [(2026, 9, "EXPIRED", "IN_SEASON")]
+OFFSEASON_STAGE = {2023: 5, 2024: 5, 2025: 5, 2026: 5, 2027: 0}   # the five-stage GM offseason engine
 
 
 def _movement_rows():
@@ -866,6 +922,12 @@ class FakeCursor:
             self._rows = [(season, HC_HIRES[season]) for season in self._seasons(p) if HC_HIRES.get(season)]
         elif "count(*) FROM gm_trade_proposals" in s:
             self._rows = [(sum(1 for r in PROPOSALS if r[0] == p[0]),)]
+        elif "unnest(flags)" in s:
+            self._rows = [(season, f"stage:{n}") for season in self._seasons(p) if OFFSEASON_STAGE.get(season)
+                          for n in range(1, OFFSEASON_STAGE[season] + 1)]
+        elif "FROM gm_offseason_state" in s:
+            self._rows = [(season, OFFSEASON_STAGE[season]) for season in self._seasons(p)
+                          if OFFSEASON_STAGE.get(season)]
         elif "SELECT DISTINCT season, week FROM gm_trade_proposals" in s:
             lo, hi = p[1], p[2]
             self._rows = sorted({(r[0], r[1]) for r in PROPOSALS
