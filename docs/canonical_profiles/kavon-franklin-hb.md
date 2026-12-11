@@ -659,6 +659,129 @@ story and gets written when the college years are lived, not before.
   system of, containing, among other things, one phone-call date written
   on the back of a receipt.
 
+## College (CFB 27 RTG) — UL Monroe, 2028
+
+Lived, not pre-written: the college arc is recorded week by week from the
+canonical dynasty save, with the phone layer (feed / IG DMs / iMessage)
+supplying the texture. `FIXED-JR` endpoint shape: UL Monroe freshman
+All-Conference at 18 → transfer up → elite sophomore → catastrophic injury
+into the sophomore playoffs → junior season lost to rehab → senior committee
+comeback → draft at 22 in the spring-2032 class with Davis.
+
+**Save of record:** `DYNASTY-MUNIVERSE-AUTOSAVE`, read-only through
+`pipeline/save_reader/cfb_save_reader.mjs`. Facts snapshots are archived in
+`state/facts/`; state numbers and the phone index live in
+`state/kavon-franklin.json`. Stats below are quoted from those files, never
+from memory.
+
+### 2028 Week 1 — Mississippi State 20, UL Monroe 10 (at UL Monroe)
+
+- **Quarters:** MSU 3 · 7 · 0 · 10 / ULM 0 · 7 · 3 · 0 — 10–10 through
+  three, State scored all 10 of the fourth. Team 0–1.
+- **Franklin:** started (1 GS); 39 downs played (`DOWNSPLAYED`); 14 carries,
+  82 yards, long 20, four broken tackles, one run of 20+; 5 catches, 107
+  yards, **1 TD**, long 62, 65 yards after the catch; 0 fumbles; game rating
+  72. Season ledger 1 GP / 1 GS.
+- **Derived from the box score:** 189 scrimmage yards on 19 touches (9.9 a
+  touch); ULM's 10 points were his touchdown plus one field goal, and his
+  reception was ULM's only touchdown.
+- **Depth chart:** RB1, opening week — started and was on the field for all
+  39 downs. No backup, third-down back or short-yardage body is named: the
+  running-back room is not in the save strip (`TBD-RTG`), and inventing
+  teammates here would follow him for four years.
+- **Nothing to record, recorded:** no injury, no portal entry, no Coach
+  Trust value exists for this week. The absence is the canon (M-4584 C6), so
+  no later session backfills a scare, a meter or a benching into Week 1.
+- **The read (interpretation, not save data):** the big-front knock that
+  followed him out of high school — the Edna Karr quarterfinal, 83 yards on
+  24 carries — met its first college counter-data point, 82 yards and four
+  broken tackles against an SEC front, in a loss. What is unproven is the
+  fourth quarter: ULM was tied 10–10 and scored nothing in it.
+
+### National profile (assigned at spawn; JR-approved checkpoint 2026-12-11)
+
+```
+handle:            @kavonfranklin22
+followers_ig:      2,100
+followers_total:   null (until a second platform exists)
+tier:              0 — No profile (< 10k)
+brand_deals:       none
+history:           2028 W1 — 2,100, Tier 0 (spawn assignment; no weekly move applied)
+```
+
+- **2,100** is the spawn assignment inside the Tier 0 band: the crowd a
+  2-star with 6,911 high-school yards and one FBS offer carries out of
+  Neville — family, the Eastside, his old program's account, a few LSU
+  hate-follows. Not a claim of national notice.
+- **IG gate: OFF at Tier 0.** Stranger DMs are empty by rule; this week the
+  phone is iMessage only.
+- The proposed Week 1 move (2,100 → 3,500, +1,400, reasons: 189 scrimmage
+  yards / only ULM TD / local-only reach) is **not applied** — `TBD-JR`.
+
+### Phone layer — 2028 Week 1 (JR-approved checkpoint 2026-12-11)
+
+- **iMessage homepage** — nine 1:1 threads, eight active and Uncle Ray
+  dormant this week; Dre's thirteen-year group chat exists unnamed and was
+  deliberately left unwritten: Jerome (levee and "you ate?"), Tonya (the
+  vertical fourth-quarter video, plates and laundry), Malik (the catch, the
+  hoodie), Mama Rose (an unplayed 0:21 voice note), Yasira (worked 7-to-7,
+  then a financial-aid portal ask), Amaya (the quiet-thing read, track at 6,
+  the Gatorade she is owed), Dre (the receiver joke and his own 6 a.m.
+  weights), Cell ("you good?" then coffee for film).
+- **Amaya Reed** — thread opened by JR; person session
+  `franklin-amaya-imessage` spawned (iMessage slot 1 of max 2 for her).
+  Starter, verbatim: *"you're doing the quiet thing. I'm not making it a
+  whole thing"* / *"track at 6 if you want to watch me be mediocre at
+  hurdles. bring the Gatorade you owe me"*. Open loops: the Gatorade
+  debt; the 6 o'clock track session.
+- **IG DMs** — `franklin-ig-dm` not spawned. Tier 0 means an empty inbox;
+  the one known incoming shape is a media access request (a rule for that
+  spawn, not a DM yet).
+- **Feed homepage** — approved Week 1 page is recorded in the
+  "Phone layer — 2028 Week 1 feed" subsection below.
+
+### Phone layer — 2028 Week 1 feed (approved by JR 2026-12-11)
+
+- **Scale:** Tier 0. Eleven accounts, sixteen posts, nothing leaves Monroe,
+  Starkville and the Sun Belt sickos; the week's ceiling is 386 likes.
+- **Account roster:** @ULM_Football (athletics official, 41.6k, results
+  only); Dell Marceaux @dellmarceaux (*The News-Star*, 4.3k, the spine);
+  Kendra Pollard @kendrapollard (*The News-Star* stringer, 890, Sundays);
+  HawkWire @HawkWireULM (fan-media, 6.8k, recurs); The Nest @TheNestULM
+  (student section, 2.4k, home weeks); Trey Boudreaux @treybtw22 (season
+  ticket, Sterlington, 1.1k, the reader proxy); @Neville_FB (his high
+  school, 5.1k, rare alum beats); Boot Film @BootFilm (North Louisiana
+  clips, 1.9k); Belt After Dark @BeltAfterDark (conference culture, 12.4k,
+  only when the week earns it); @MaroonNoise (MSU fan-media, 17.5k) and
+  Clay Runnels @clayrunnels (*Starkville Daily News*, 3.1k) as one-off SEC
+  opponents. Outlets, handles and writers are `INVENTED-DRAFT`; the real
+  mastheads are JR's ruling.
+- **JR's five rulings:** real mastheads (*The News-Star*, *Starkville Daily
+  News*) with invented writers; **no LSU nag** — the ghosting appears
+  nowhere in Week 1; **no feed quotes, ever** — any quote of Franklin comes
+  out of an IG DM exchange JR plays, and the beat's access request sits
+  unanswered; **both** HawkWire and Belt After Dark recur; **no follower
+  counts**, no milestone, verification or tier-crossing post until JR says
+  otherwise.
+- **The page itself:** the approved rev-2 copy is being posted verbatim by
+  `franklin-feed` (the board currently carries only a summary) and will be
+  archived to `state/phone/franklin-feed-2028-w1.md` so a replacement
+  session resumes the same page, not a paraphrase of it.
+- **Open:** the 62-yard catch-and-run is left **unnamed** (`TBD-JR`).
+
+### Open threads at the end of 2028 Week 1
+
+- **RB room** — no names invented; needs a save roster pull or JR's word
+  (`TBD-RTG`).
+- **"The 62-yarder"** — unnamed by default (`TBD-JR`).
+- **Yasira's financial-aid portal ask** — her own life, ongoing.
+- **Sunday at Mama Rose's** — whether he went home is unrecorded (`TBD-JR`).
+- **The Gatorade debt** — Amaya's, live in the thread.
+- **Transfer-up decision** — at freshman season's end (`TBD-RTG`); it is
+  also the first real test of the relationship with Amaya.
+- **No new recurring people** entered in Week 1 beyond the approved feed
+  cast and the existing family/friend list.
+
 ## Future shape (`FIXED-JR` — lived in RTG, not pre-written here)
 
 UL Monroe freshman All-Conference at 18 → transfer up, elite sophomore
@@ -748,6 +871,23 @@ rounds 6–7, same draft as Davis. See `timeline.md`.
   Uncle Ray's band is North Louisiana brass. Amaya Reed moves to
   **UL Monroe-bound** to preserve the distance-zero college start
   (transfer-up decision remains their first distance test).
+- 2026-12-11 — **College (CFB 27 RTG) section opened — 2028 Week 1
+  checkpoint (JR-approved in chat).** First lived college week recorded
+  from the canonical dynasty save (`DYNASTY-MUNIVERSE-AUTOSAVE`, post-2028
+  Week 1, read-only `cfb_save_reader.mjs` v1): Mississippi State 20, UL
+  Monroe 10 at UL Monroe; Franklin started, 39 downs, 14-82-0 rushing,
+  5-107-1 receiving (long 62, 65 YAC, four broken tackles), 189 scrimmage
+  yards, ULM's only touchdown. RB1 opening week, no backup named, and the
+  absences (no injury, no portal, no Coach Trust value) recorded as the
+  canon so no later session backfills them. National profile assigned
+  `@kavonfranklin22`, 2,100 IG followers, Tier 0 (IG gate OFF), no brand
+  deals; the proposed Week 1 move to 3,500 left `TBD-JR`. Phone layer
+  checkpointed: the nine-thread iMessage homepage, Amaya Reed's thread and
+  the `franklin-amaya-imessage` person session, and the approved Tier 0
+  Week 1 feed page (eleven accounts, sixteen posts, five JR rulings; no
+  LSU nag, no feed quotes, no follower counts or milestones).
+  `relationships.md` and `timeline.md` unchanged — partner status and the
+  master clock did not move.
 
 ## JR open questions
 
