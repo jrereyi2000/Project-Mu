@@ -158,7 +158,14 @@ section — the checkpoint in §"Persistence" is what it resumes from.
   people he knows: family group chats, siblings, best friends, roommate,
   partner, position coach. Long arcs live here (Brianna Cole fading out
   for Crawford — `FIXED-JR` she will not make college; Amaya Reed at
-  distance for Franklin; Davis's no-girlfriend revolving door).
+  distance for Franklin; Davis's no-girlfriend revolving door). JR can
+  also reply **inline in this homepage window** to any of that week's
+  messages — the quick one-liner path (step 5): the homepage forwards
+  JR's text verbatim to that person's session (requesting its spawn via
+  canon-timeline if none exists, seeded with starter + the inline
+  exchange) and surfaces the person's reply back in the thread list.
+  Inline replies and the person chat are the same thread, never two
+  parallel ones.
 - **`<player>-<person>-ig` / `-imessage` (person sessions)** — the live
   RP conversation with one person, played by JR opposite the agent.
   Spawned on JR's engagement (above), seeded with the homepage's starter
@@ -196,8 +203,14 @@ Context pack:
 - Thread so far: <checkpoint summary from the homepage index>
 - This week's relevant facts (from the save/facts strip): <only what
   <PERSON> could plausibly know or have seen>
-- Starter message (send this first, verbatim, then wait for JR):
+- Starter message (first message of the thread, verbatim):
   "<STARTER>"
+- Prior homepage exchange (only if JR already replied inline on the
+  homepage before this spawn — verbatim, in order):
+  <JR inline reply / person reply relayed back / JR inline reply ...>
+  Continue THIS thread from the last JR line — do not re-send the
+  starter or restart the conversation. If there is no prior exchange,
+  send the starter, then wait for JR.
 
 Rules:
 1. Text like <PERSON> texts: their voice, history and relationship to
@@ -316,10 +329,20 @@ crossings and milestones.
    week — and returns its message(s) (or its silence) plus a thread-state
    note. Their output surfaces on the homepage (inbox/thread list), so
    JR reads the week's phone in three places, not twelve.
-5. **JR engages where he chooses.** Opening/replying to a message spawns
-   the person session if none exists (starter message verbatim, template
+5. **JR engages where he chooses — two surfaces, one thread.**
+   (a) *Inline (iMessage homepage):* JR replies directly in the homepage
+   window to that week's message — the one-liner path when no full
+   conversation is expected. The homepage forwards JR's text verbatim to
+   that person's session; if none exists it requests the spawn from
+   canon-timeline seeded with starter + the inline exchange so far, and
+   the person's next reply surfaces back in the homepage thread list.
+   (b) *Person chat:* opening the message spawns the person session if
+   none exists (starter + prior inline exchange verbatim, template
    above) or continues the existing one; JR plays <PLAYER> there
-   directly. Unanswered messages simply wait in their thread.
+   directly for a full conversation. Either way every later message
+   routes to that same person session, and the homepage index
+   checkpoints the inline transcript so a later spawn never restarts a
+   thread. Unanswered messages simply wait in their thread.
 6. The player session assembles the weekly packet (facts strip → feed
    homepage → IG homepage incl. routed replies → iMessage homepage incl.
    routed replies → person-thread state notes) ending with **canon
@@ -435,7 +458,9 @@ canon drifts. State lives in files, in three places:
   summary) is checkpointed the same way. It is the lookup that enforces
   max-2-per-person and the resume source for a replacement person
   session; a checkpointed thread with no live session is dormant, not
-  gone.
+  gone. Inline homepage exchanges (JR's one-liners + relayed replies)
+  are stored in the index entry verbatim — they are part of the thread
+  transcript a later person-session spawn must continue from.
 
 ## First trigger (checklist for the spawning session)
 

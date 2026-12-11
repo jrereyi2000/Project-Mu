@@ -16,7 +16,7 @@
     "homepages": {
       "feed": { "label": "franklin-feed", "spawned": true, "session_id": "ses_mu_1797026870_14854", "route": "deepseek-v4.1-flash (Ember free-capped, M-4590)", "spawn_note": "Spawned at JR direction 2026-12-11 (feed spawns at college startup alongside iMessage): first task is the Week 1 Tier 0 feed homepage, packet due to canon-timeline+JR." },
       "ig_dm": { "label": "franklin-ig-dm", "spawned": false, "session_id": null },
-      "imessage": { "label": "franklin-imessage", "spawned": true, "session_id": "ses_mu_1797026551_07822", "route": "deepseek-v4.1-flash (Ember free-capped, M-4587)", "spawn_note": "Spawned at JR direction 2026-12-11 (college startup rule): first task is the family/friends Week 1 text check, packet due to canon-timeline+JR." }
+      "imessage": { "label": "franklin-imessage", "spawned": true, "session_id": "ses_mu_1797026551_07822", "route": "deepseek-v4.1-flash (Ember free-capped, M-4587)", "spawn_note": "Spawned at JR direction 2026-12-11 (college startup rule): first task is the family/friends Week 1 text check, packet due to canon-timeline+JR. JR may also reply inline in this homepage window; replies forward verbatim to the person's session (spawn requested from canon-timeline with starter+inline exchange if none)." }
     },
     "persons": []
   },
