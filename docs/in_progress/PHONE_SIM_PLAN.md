@@ -1,6 +1,8 @@
 # Project Mu: Phone Simulator Plan
 
-**Status:** approved by JR (2026-12-11); building, wave 1 of 3 (orchestrated by phone-sim-plan itself on JR's word, 2026-12-11) — approved as written — §8 recommendations accepted: Q0 build, Q1 local web page, Q2 plain JS on Node 26, Q3 JSONL in git, Q4 agents write all prose, Q5 companion that becomes the record, Q6 import Week 1 transcripts as draft.
+**Status:** approved by JR (2026-12-11); building, wave 1 of 3 done (orchestrated by phone-sim-plan itself on JR's word, 2026-12-11) — approved as written — §8 recommendations accepted: Q0 build, Q1 local web page, Q2 plain JS on Node 26, Q3 JSONL in git, Q4 agents write all prose, Q5 companion that becomes the record, Q6 import Week 1 transcripts as draft.
+- As built (U1): person/message subtypes are `person_kind`/`message_kind` (they clashed with the record `kind`); IG gate reads a new person field `sender_kind`; updates are explicit (`append(rec,{update:true})`/`update(id,patch)`); `addFacts` also skips same-content re-ingests from a later snapshot (Week 2's file repeats Week 1's row); the approve token hash is `config.jr_token_sha256` (null = refuse); `{texture}…{/texture}` is the exemption syntax. Lint over the 16 real Week 1 posts: 0 errors, 3 warnings (R3 met).
+
 **Builds on:** [`docs/canonical_profiles/PHONE_LAYER.md`](../canonical_profiles/PHONE_LAYER.md) (the chat-run phone layer), [`docs/canonical_profiles/README.md`](../canonical_profiles/README.md) (ground rules 4, 6, 7), PROJECT_SPEC Repository Layout lines for `pipeline/save_reader/cfb_save_reader.mjs` and `docs/canonical_profiles/`.
 
 **Goal:** Give the college phone layer a durable home. Today every thread lives inside an agent chat, and when the chat dies the thread dies with it; the only permanent records are a JSON state file, two facts snapshots and one archived feed page. This plan builds a small local Node program, `phone-sim`, that stores every player's phone (iMessage threads, Instagram DMs, the public feed), takes its numbers only from `cfb_save_reader` facts files, marks every line as draft until JR approves it, and shows it all in a phone-shaped page in a browser. Agents still write the words. The program keeps the record, enforces the rules and builds each agent's context, so a fresh session picks up a thread from the record and not from memory.
@@ -387,3 +389,4 @@ No path appears twice. U3's test fixtures (`test/fixtures/demo/`) belong to U3.
 
 | Unit | Wave | Branch | Worktree | Result | Merge |
 |---|---|---|---|---|---|
+| U1 | 1 | worktree-agent-a0f498a6d1f130d3e | .claude/worktrees/agent-a0f498a6d1f130d3e | merged (42/42 tests) | 2b1654bf |
