@@ -12,7 +12,7 @@
 |---|---|---|---|
 | George Crawford | QB | [george-crawford-qb.md](george-crawford-qb.md) | **Draft v0.2** — through HS senior year; college TBD in CFB 27 Road to Glory |
 | Trey'mane Davis | WR | [treymane-davis-wr.md](treymane-davis-wr.md) | **Lore brief v0.1** — JR facts + personality seeds; family/origin next |
-| Ka'Von Franklin | HB | [kavon-franklin-hb.md](kavon-franklin-hb.md) | **Full origin v0.7 (humanized)** — Tonya & Yasira renamed per JR; people-before-plot pass; JR timeline locked, destination at the portal moment (`TBD-RTG`) |
+| Ka'Von Franklin | HB | [kavon-franklin-hb.md](kavon-franklin-hb.md) | **Full origin v0.8** — JR-approved expansion: Jerome taskmaster from age six, Tonya former Southern sprinter/great cook, Malik 4 years younger in No. 22; JR timeline locked, destination at the portal moment (`TBD-RTG`) |
 | Marcus Whitfield | Head coach / GM | [marcus-whitfield-hc.md](marcus-whitfield-hc.md) | Stub — spec anchors only; biography TBD |
 
 Plus: [relationships.md](relationships.md) (who means what to whom, updated as
@@ -48,7 +48,14 @@ lives change), [timeline.md](timeline.md) (one master clock for all four), and
    mirroring: if a detail exists mainly to echo the storyline (a parent's
    injury foreshadowing the son's, the perfect quote at the perfect moment),
    cut it or make it ordinary. Applies folder-wide; Crawford's v0.2 gets the
-   same de-seaming pass when JR revisits it.
+   same de-seaming pass when JR revisits it. **Detail standard for family
+   life** (JR, 2026-12-11, Franklin v0.8): concrete and domestic — specific
+   ages and routines (who drilled him at six, who timed him, who cooked
+   what on which night, who called the stop), sibling age gaps and numbers
+   worn, parents balancing each other (push vs. landing) — lived texture a
+   writer could stage, not themes. **Process:** major backstory expansions
+   are drafted in chat for JR's approval *before* they are written and
+   committed (JR, 2026-12-11).
 7. **Profiles evolve; they are not rewritten.** New chapters append as seasons
    are lived/simmed (a dated "Evolution log" per file, mirrored in
    `timeline.md`). A past entry is corrected only with a note saying why.

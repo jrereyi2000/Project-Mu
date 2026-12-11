@@ -23,9 +23,11 @@ mentor / rival / brothers-in-arms / TBD-RTG / TBD-JR` — plain words are fine.
   `INVENTED-DRAFT`, see [george-crawford-qb.md](george-crawford-qb.md).
 - **Davis:** family cast `TBD-JR`; personality seeds (artist-technician,
   anti-diva multitudes) drafted in his file.
-- **Franklin:** full origin drafted v0.7 (humanized, JR-directed) — parents
-  Jerome (longshoreman) & **Tonya** (salon), sister **Yasira** (nursing/CNA
-  nights), brother Malik (trumpet), Mama Rose, Uncle Ray; best friend Dre
+- **Franklin:** full origin drafted v0.8 (JR-approved) — father Jerome
+  (longshoreman taskmaster, drills from age six), mother **Tonya** (former
+  Southern sprinter, salon owner, great cook), sister **Yasira** (nursing/
+  CNA nights), brother Malik (14, middle-school football, wears No. 22),
+  Mama Rose, Uncle Ray; best friend Dre
   Coleman (Southern, Baton Rouge), partner Amaya Reed (UNO-bound, stays
   home). All `INVENTED-DRAFT` except Tonya/Yasira namings (`FIXED-JR`).
   City locked — New Orleans, betrayed by

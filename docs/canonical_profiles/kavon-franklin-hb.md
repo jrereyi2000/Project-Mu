@@ -1,6 +1,6 @@
 # Ka'Von Franklin — HB
 
-**Status:** Full origin draft v0.7 · 2026-12-11 · humanized pass (JR-directed)
+**Status:** Full origin draft v0.8 · 2026-12-11 · JR-approved expansion (draft shown in chat before commit, per JR)
 **Endpoint:** high-school senior year and Tulane signing day. From his Tulane
 freshman season onward is `TBD-RTG`, except JR's locked shape: All-Conference
 freshman → transfer up → elite sophomore campaign → catastrophic injury into
@@ -26,10 +26,11 @@ and sister is **Yasira** (`FIXED-JR`, 2026-12-11).
   Tulane/RTG sets the real build)
 - School: East New Orleans High School (`INVENTED-DRAFT`; rename freely) — a
   small program in a city full of famous football schools
-- Family in one line: dad on the port, mom in her salon chair, an older
-  sister working night shifts and doing school between, a little brother on
-  trumpet, and a grandmother whose Sunday dinners nobody is allowed to skip
-  even when they want to.
+- Family in one line: Jerome, the port taskmaster who drilled him from age
+  six; Tonya, former college sprinter turned salon owner whose cooking is
+  the house's soft landing; Yasira, older sister working nights and doing
+  school between; Malik, four years younger, in middle-school pads wearing
+  Ka'Von's No. 22; and Mama Rose's Sunday dinners.
 - The wound, plainly: LSU — the school his house has watched every Saturday
   of his life — pulled his offer in signing week. It still makes him angry
   in a way football talk doesn't fix.
@@ -73,10 +74,31 @@ wasn't even the loudest.
   about money in the unglamorous way couples do — a truck repair, a salon
   supply order, whether the yard needs a fence *again* — and make up the
   same way: by whoever gets home first cooking.
-  With Ka'Von he is mostly hands-off about football talk, which surprises
-  people. He'll run levee stairs with his son at 6 a.m. without being
-  asked twice, and then fall asleep in the recliner during the film
-  session that night. Both of those are love. Neither is a speech.
+  With Ka'Von, Jerome was never hands-off — he was a taskmaster from the
+  start. He saw the talent at six, in Pop Warner, and started running his
+  son in the driveway after practice: soda bottles for cones, a rope
+  ladder, ten perfect footwork reps before you come in the house,
+  ball-security drills carrying grocery bags through the kitchen doorway
+  without dropping one — first a family game, then just how things were
+  done. By nine it was levee stairs twice a week; by eleven Jerome had a
+  stopwatch and a rotation (stairs Tuesdays, hill sprints Thursdays,
+  push-ups and sit-ups as the price of complaining). He was not cruel
+  and he was not gentle. He watched his son cry at the top of the levee
+  once, at eight, stood there until the crying stopped, and said: "Again.
+  Slower this time, but again." Ka'Von quit for exactly one day. Jerome
+  let him have the day. Then they ran stairs.
+  What it built was a nervous system: by fourteen Ka'Von had done ten
+  thousand reps where most kids had done a thousand. What it cost is in
+  him too — a boy whose father's love arrived most reliably as work, who
+  trusts effort and paper over voices, and who will spend his career
+  suspicious of any kindness that doesn't ask him to earn it on a Tuesday
+  morning. Jerome eased off as high school took over — the levee became
+  Ka'Von's own habit, which is the point the old man never says out loud
+  — and he still falls asleep in the recliner during film some nights.
+  Both things are love. Neither is a speech. Senior year, on the worst
+  week of Ka'Von's life, the taskmaster had no drill for a phone call:
+  he went quiet, fixed truck brakes that didn't need fixing, and told
+  his son to eat something.
 - **Mother — Tonya Franklin**, 42 (`FIXED-JR` name). Cosmetologist;
   chair in a small suite she rents, book full most weeks, phone full of
   client messages at hours no salon should keep. Tonya is the house's
@@ -92,6 +114,31 @@ wasn't even the loudest.
   also once made him miss curfew enforcement's finest hour by keeping
   him at the salon until 10 because a client's color ran long. She
   apologised with gumbo. He accepted. Both moved on.
+  Before the salon chair there was a track scholarship. Tonya ran the 100
+  and 200m and anchored a relay at Southern University in Baton Rouge —
+  good enough for a full ride and a school-record relay leg, not
+  Olympic-good, and she is precise about that distinction the way
+  athletes always are. The spikes live in a closet box next to the salon
+  supplies. She times her sons' starts in the yard with a stopwatch and
+  the standards of a woman who once lined up against professionals at a
+  regional meet; her PR is a number her children can recite under mild
+  duress. Track explains Ka'Von's first step better than any scouting
+  report, and Tonya knows it, and is far too busy cooking to be
+  insufferable about it.
+  Tonya is a great cook in the serious New Orleans sense — a gumbo with a
+  roux she would defend in court, red beans on Mondays because Monday is
+  when you make them, étouffée when the crawfish are right, fried-chicken
+  Sundays that take four hours to clear. Food is how she loves people,
+  full stop: post-drill plates appear whether Jerome's session went well
+  or badly, ice packs arrive with dinner, and the kitchen is where a
+  hurt kid in this house ends up even if he sat down somewhere else to
+  be angry. That made her the household's balancing instrument. Jerome
+  ran the mornings; Tonya ran the recovery. When a drill session ended
+  in tears, Tonya decided from the kitchen doorway that a nine-year-old
+  was done for the day — and Jerome, who argues with her about
+  everything else at full volume, never once overruled her on that.
+  Ka'Von grew up inside that arrangement the way you grow up inside
+  weather: the push and the landing, both daily, both normal.
 
 ### Grandmother
 
@@ -126,17 +173,25 @@ wasn't even the loudest.
   answers maybe the third time, reads the document he sends a photo of,
   and tells him the truth in one sentence. Not a perfect sentence. A
   tired, specific one.
-- **Brother — Malik Franklin**, 12 (`INVENTED-DRAFT`). Middle-school
-  trumpet, big opinions, little filter. Malik idolises Ka'Von in the
-  pure way only a younger brother can — and is also a normal twelve-
-  year-old who steals his brother's snacks, imitates his walk until
-  chased, gets embarrassed when Ka'Von shows up at his band concert in
-  cleats, and has forgotten more of Ka'Von's games than he has attended
-  when something better was on. Ka'Von sits through trumpet practice on
-  the porch and pretends the squeaky first month never happened. Malik
-  thinks the LSU pull was "the dumbest thing ever" and says so to adults
-  in a way that has made more than one family dinner go quiet. He is
-  not a symbol of lightness. He is a kid.
+- **Brother — Malik Franklin**, 14 (`FIXED-JR`: 3–4 years younger than
+  Ka'Von; details `INVENTED-DRAFT`). Middle-school football player —
+  Pop Warner tailback, now middle-school running back and safety —
+  wearing **No. 22** because Ka'Von wears 22, settled by Malik at about
+  age eight with the finality of scripture. Coaches call him "Little
+  Franklin" before they learn his name. He idolises Ka'Von openly and
+  is also a normal fourteen-year-old: steals his brother's snacks,
+  imitates his walk until chased, gets embarrassed by the shadow when
+  an uncle says so at a cookout, has forgotten more of Ka'Von's games
+  than he's attended when something better was on, and sulks when the
+  campfire consensus is that he's good but not Ka'Von-good. Jerome runs
+  him through the drills too — levee stairs, at a gentler setting; by
+  the second son the old man has learned some things, mostly about his
+  own volume. Malik still plays trumpet in class, because middle school
+  is allowed to contain multitudes, and once wore the 22 jersey to a
+  band concert anyway. On signing week he told a reporter, unprompted,
+  that Baton Rouge was "dumb," and was gently removed from the room by
+  Yasira. He is not a symbol of anything. He is a kid with his brother's
+  whole life as a template and a depth chart of his own to survive.
 
 ### Uncle
 
@@ -164,6 +219,35 @@ No mottoes on the wall. The actual rules, as enforced:
 4. Money conversations happen at the table, out loud, with numbers. The
    kids have always known what things cost. It isn't anxiety. It's just
    how this house has always operated.
+
+### Childhood scaffolding, ages 6–18 (the detail layer JR asked to keep)
+
+- **6–9:** Pop Warner Eastside. Jerome's driveway system begins (cones,
+  ladder, grocery-bag ball security). Tonya times everything and feeds
+  everyone after. Dre Coleman, two doors down, is already the
+  quarterback handing him the ball — a backfield before they were a
+  scouting problem.
+- **10–12:** Middle-school ball plus track — Tonya's genes, Jerome's
+  insistence. Sprint relays give him the top-end speed his later
+  high-4.5s file undersells. Saturday LSU television in the house
+  becomes a curriculum: Jerome's commentary, Tonya's corrections of it.
+- **13–14:** Coach Tut Mitchell gets him at East New Orleans High. The
+  handoff from Jerome's driveway to Tut's wing-T is the smoothest
+  transition of his childhood: both men believe in reps, both keep
+  notebooks, both are unimpressed by talk. Jerome defers to Tut
+  completely in public. Privately, the stopwatch and the levee stay.
+- **15–16:** Varsity starter; the numbers start embarrassing the
+  roundup writers. Tulane offers in writing after a junior-year workout
+  Tonya drives him to herself (Jerome's ship schedule that week says
+  so). LSU offers late, after a spring workout, and the house makes
+  room for a dream rehearsed since he was nine.
+- **17–18:** Senior season (conference records, career rushing record),
+  the verbal, the pull, the quiet week, the Tulane signing table. Dre
+  signs with Southern — Tonya's old school, in Baton Rouge, in LSU's
+  city — which the family finds funnier and better than any revenge
+  speech. Amaya is UNO-bound at distance zero. Malik, fourteen, is in
+  the 22 jersey at the signing, asleep by the time the cake appears,
+  already the next Franklin the Eastside will argue about.
 
 ### Football path to senior year
 
@@ -396,15 +480,27 @@ rounds 6–7, same draft as Davis. See `timeline.md`.
   signing-week sequence, and Ka'Von himself given ordinary faults
   (messy, sulky, bad texter, falls asleep in movies). Locked JR events
   unchanged: LSU pull, Tulane signing, conference records, timeline.
+- 2026-12-11 — **v0.8: approved expansion (JR-directed; draft shown in chat
+  before committing, JR's new standing preference).** Tonya is a former
+  college sprinter (Southern, 100/200m + relay anchor — JR picked sport
+  delegation: "track or volleyball, fits his mom, you pick"), a great cook,
+  and the household's balancing instrument against Jerome. Jerome is now
+  explicitly the hard taskmaster: saw the talent at six, driveway drills
+  from age six, levee stairs from nine, stopwatch rotation from eleven —
+  the work ethic's source, with Tonya calling the stop on tearful days.
+  Malik is now 3–4 years younger (14 as a senior), a middle-school football
+  player wearing Ka'Von's No. 22 who idolises him. New "Childhood
+  scaffolding, ages 6–18" section lays the domestic detail layer in
+  sequence. Yasira/Mama Rose/Uncle Ray/Dre/Amaya unchanged from v0.7.
 
 ## JR open questions
 
 1. **Tonya** / **Yasira** spellings locked in v0.7 — their humanized
    versions (Tonya's shoe-buying arithmetic fights, Yasira's night-shift
    resentment + car trouble) feel right, or dial any of it?
-2. Jerome with *no* football-tragedy backstory (just a backup who says
-   so) — better, or do you want some of the father's own story back in
-   a plainer form?
+2. Jerome as taskmaster-from-age-six (v0.8) — intensity right, or dial
+   the drill regime up/down? Tonya as Southern sprinter + great cook +
+   the one who calls the stop — right balance against him?
 3. Ka'Von's ordinary faults as listed (grades-the-night-before, sulks,
    bad bag, quiet-when-hurt) — enough human texture, or add/remove?
 4. Amaya's "boring in the healthy way" register and Dre's ordinary best-
