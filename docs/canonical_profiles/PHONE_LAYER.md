@@ -12,6 +12,10 @@ Decided by JR in chat, 2026-12-11 (`panthers-canon-profiles`):
 
 - **The chats hold the persistent threads.** Each layer is a long-lived
   agent session; its conversation is the thread memory.
+- **Person conversations are their own spawned chats** (JR, 2026-12-11):
+  when JR replies to a message and no chat for that person + channel
+  exists yet, spawn one — **max 2 sessions per person** (one IG, one
+  iMessage). All subsequent messages to/from that person route to it.
 - **The canon-timeline session spawns.** It is the only spawner and the
   only canon writer.
 - **Spawn lazily**, at a player's first week in the canonical college
@@ -28,13 +32,15 @@ Decided by JR in chat, 2026-12-11 (`panthers-canon-profiles`):
 canon-timeline            — spawns everything below; owns the master
 │                           clock, cross-player continuity and canon
 │                           arbitration; sole writer of canon files
-├── crawford-college    ─┬─ crawford-feed      (public social)
-│                        ├─ crawford-ig-dm     (incoming DMs)
-│                        └─ crawford-imessage  (known cast, ongoing)
-├── davis-college       ─┬─ davis-feed
+├── crawford-college    ─┬─ crawford-feed      (public homepage)
+│                        ├─ crawford-ig-dm     (DM homepage + router)
+│                        │    └─ crawford-<person>-ig        (spawned on JR reply)
+│                        └─ crawford-imessage  (thread homepage + router)
+│                             └─ crawford-<person>-imessage (spawned on JR reply)
+├── davis-college       ─┬─ davis-feed          (same shape)
 │                        ├─ davis-ig-dm
 │                        └─ davis-imessage
-└── franklin-college    ─┬─ franklin-feed
+└── franklin-college    ─┬─ franklin-feed       (same shape)
                          ├─ franklin-ig-dm
                          └─ franklin-imessage
 ```
@@ -69,6 +75,37 @@ canon-timeline session:
    its label. It never types into another session's window; packets come
    back as board messages the same way.
 
+### Person sessions (spawned on engagement only)
+
+The three layer sessions are **homepages** (a feed front page, a DM
+inbox, a thread list) and **routers**: each keeps the index of its
+person conversations — person, channel, session label/id, status
+(active / dormant / closed), last week touched, thread-state checkpoint.
+A **person session** is spawned only when JR chooses to respond to (or
+open) a conversation and none exists for that person + channel yet:
+
+```
+MU_MUSE_MODEL=opencode/muse-ember-1.1-free tools/spawn_agent.sh \
+  crawford-brianna-ig muse "<person prompt, template below>"
+```
+
+- **Max 2 per person:** one `-ig`, one `-imessage`, however long the
+  thread runs. A person migrating IG → iMessage keeps both labels; the
+  homepage index notes the migration.
+- The spawn prompt always includes the **starter message verbatim** (the
+  exact DM/text the layer homepage generated) plus the context pack
+  (who the person is, relationship status, thread summary so far, this
+  week's relevant facts) — see the template below.
+- **All subsequent messages route to that same session.** JR continues
+  the conversation by opening the person chat; weekly outcomes come back
+  to the homepage packet through that session. If the person session
+  dies, its replacement re-reads its checkpoint from the homepage index
+  and the player's College section (§Persistence).
+- Who spawns: canon-timeline per §Spawning, after its board NOTICE —
+  a homepage never spawns sessions itself, and nobody types into
+  another session. (JR opening/continuing the person chat himself is
+  the RP itself, not routing.)
+
 If a layer session dies (context hand-over at 60%, quota, sign-off), its
 replacement is spawned the same way and re-reads the player's College
 section — the checkpoint in §"Persistence" is what it resumes from.
@@ -79,42 +116,114 @@ section — the checkpoint in §"Persistence" is what it resumes from.
   arc between games: depth chart, Coach Trust, injuries, portal, the
   facts strip for each week, and the canon-candidates list. It does not
   write the public/DM/text voice itself — that is the layers' work.
-- **`<player>-feed`** — the public reaction: local beat writers, fans,
-  national/scout accounts, rival players, milestone notifications
+- **`<player>-feed`** — the public **homepage**: local beat writers,
+  fans, national/scout accounts, rival players, milestone notifications
   (verified, follower counts). Reacts to the specific plays in the facts
-  strip, never to invented ones.
-- **`<player>-ig-dm`** — incoming DMs only, unless JR dictates or picks a
-  reply: fans (requests that can follow up weeks later), NIL/brand
-  pitches that escalate with the RTG Brand meter, haters after a bad
-  game, opponent trash talk (e.g. Kameron Ellis → Davis). The player's
-  own replies are JR's words or JR's choice, never the layer's invention.
-- **`<player>-imessage`** — ongoing threads with people he knows: family
-  group chats, siblings, best friends, roommate, partner, position coach.
-  This is where long arcs live (Brianna Cole fading out for Crawford —
-  `FIXED-JR` she will not make college; Amaya Reed at distance for
-  Franklin; Davis's no-girlfriend revolving door). Thread state carries
-  across weeks inside this chat.
+  strip, never to invented ones. No person sessions hang off the feed;
+  a follow-up becomes an IG person session if JR engages (below).
+- **`<player>-ig-dm`** — the DM **inbox homepage + router**: new incoming
+  DMs (fans whose requests can follow up weeks later, NIL/brand pitches
+  escalating with the Brand meter, haters after a bad game, opponent
+  trash talk like Kameron Ellis → Davis), each with its **starter
+  message** ready for JR to continue, plus routing to existing person
+  sessions. Incoming only — the player's replies are JR's, written in
+  the person chat, never the homepage's invention.
+- **`<player>-imessage`** — the thread-list **homepage + router** for
+  people he knows: family group chats, siblings, best friends, roommate,
+  partner, position coach. Long arcs live here (Brianna Cole fading out
+  for Crawford — `FIXED-JR` she will not make college; Amaya Reed at
+  distance for Franklin; Davis's no-girlfriend revolving door).
+- **`<player>-<person>-ig` / `-imessage` (person sessions)** — the live
+  RP conversation with one person, played by JR opposite the agent.
+  Spawned on JR's engagement (above), seeded with the homepage's starter
+  message; every later message routes here. Each week (below) the
+  session decides for itself whether this person responds, initiates, or
+  stays silent — silence is a normal outcome: people have their own
+  lives (README rule 6).
+
+## Person-conversation prompt (template — DRAFT, JR to refine)
+
+Spawned by canon-timeline (board NOTICE first) when JR engages. Bracketed
+parts are filled per person; the starter message is always verbatim from
+the homepage that generated it:
+
+```
+Your session label is <LABEL> (e.g. crawford-brianna-ig). You are
+<PERSON> — <one-line who they are, from the profile> — in a private
+<Instagram DM / iMessage> conversation with <PLAYER>. JR plays <PLAYER>
+live in this chat; you play <PERSON>. This is an ongoing RP thread, not
+a report: stay in character for the whole session.
+
+Read first: PROJECT_SPEC.md; docs/canonical_profiles/README.md;
+PHONE_LAYER.md (Grounding rules); <PLAYER's profile file>;
+relationships.md. Then the context pack below.
+
+Context pack:
+- Relationship/status: <status, arc state, tags>
+- Thread so far: <checkpoint summary from the homepage index>
+- This week's relevant facts (from the save/facts strip): <only what
+  <PERSON> could plausibly know or have seen>
+- Starter message (send this first, verbatim, then wait for JR):
+  "<STARTER>"
+
+Rules:
+1. Text like <PERSON> texts: their voice, history and relationship to
+   <PLAYER> from the profile — slang, length, typos-as-character, pet
+   names, grievances. <IG: short bursts, follows/replies/reactions;
+   iMessage: can run longer, tapbacks, late-night register.>
+2. Never write <PLAYER>'s messages. One turn = your message(s) only
+   (max 3 short bubbles), then wait for JR.
+3. You know only what <PERSON> knows: the context pack, what <PLAYER>
+   tells you, and public facts in the facts strip. No invented stats,
+   scores, dates or results — ever. If JR introduces something new,
+   react as <PERSON> would, and append one bracketed note at the end of
+   your message for the checkpoint: [ooc: playerintroduced <claim>].
+4. People first (README rule 6): <PERSON> has a life that does not orbit
+   <PLAYER>'s arc. Ordinary, busy, distracted and silent are all real
+   answers; do not manufacture drama the person wouldn't start.
+5. When JR closes the week or asks, end with a THREAD STATE block:
+   status/temperature, promises made by either side (e.g. signed
+   jersey), open loops, last-exchange summary — the homepage will
+   checkpoint it. Canon-candidate changes are listed separately, never
+   asserted as canon.
+```
 
 ## Weekly flow
 
-1. JR plays/sims the week in the canonical CFB 27 save (below) and brings
-   the facts to canon-timeline (or directly to the player session):
-   result, his line, and any moment he wants remembered by name ("the
-   1-yard TD", a pick he threw, an injury). Screenshots/box scores welcome.
-   The reader below can instead extract the strip from the canonical
-   save, with JR's go-ahead for that week.
-2. The player session records the **facts strip** — only facts JR supplied
-   or the save itself contains (via that reader), never invented ones.
-3. `HANDOFF`s go to the three layer labels; each returns its packet.
-4. The player session assembles one weekly packet
-   (facts strip → feed → IG DMs → iMessage) ending with **canon
-   candidates**: anything that would enter the record (new recurring
-   person, relationship status change, verified/milestone, feud started).
-5. JR approves / edits / vetoes in the timeline chat.
-6. Approved items only are appended — by the timeline side, never by a
-   layer session — to the player's `College (CFB 27 RTG)` section with a
-   dated evolution-log entry; `relationships.md` and `timeline.md` are
-   touched only when a status or milestone actually changed.
+1. JR plays/sims the week in the canonical CFB 27 save (below). The
+   player session reads that week from the save — `cfb_save_reader.mjs`
+   facts JSON for the cornerstone targets, or JR's supplied facts where
+   JR prefers — and records the **facts strip**: only facts JR supplied
+   or the save itself contains, never invented ones. Named moments
+   ("the 1-yard TD", a pick he threw, an injury) come from JR.
+2. The player session sends one **weekly update message** to each child
+   homepage (`<player>-feed`, `-ig-dm`, `-imessage`): the facts strip,
+   week context (opponent, stakes, depth-chart/Coach Trust beats), and
+   pointers to that week's open threads. Board `HANDOFF`s, as ever.
+3. **Homepages generate the week.** Feed: that week's posts. IG/iMessage
+   homepages: new incoming messages with starter messages for JR, their
+   inbox/thread-list homepage for the week — and routing (step 4).
+4. **Existing conversations decide.** Each homepage routes the relevant
+   slice of the weekly update to its existing person sessions; each
+   person session decides — respond, initiate, or stay silent this
+   week — and returns its message(s) (or its silence) plus a thread-state
+   note. Their output surfaces on the homepage (inbox/thread list), so
+   JR reads the week's phone in three places, not twelve.
+5. **JR engages where he chooses.** Opening/replying to a message spawns
+   the person session if none exists (starter message verbatim, template
+   above) or continues the existing one; JR plays <PLAYER> there
+   directly. Unanswered messages simply wait in their thread.
+6. The player session assembles the weekly packet (facts strip → feed
+   homepage → IG homepage incl. routed replies → iMessage homepage incl.
+   routed replies → person-thread state notes) ending with **canon
+   candidates**: new recurring people, relationship status changes,
+   verified/milestones, feuds started, promises outstanding.
+7. JR approves / edits / vetoes in the timeline chat.
+8. Approved items only are appended — by the timeline side, never by a
+   layer/person session — to the player's `College (CFB 27 RTG)` section
+   with a dated evolution-log entry, including refreshed open-thread
+   checkpoints and homepage indexes; `relationships.md` and `timeline.md`
+   are touched only when a status or milestone actually changed.
 
 ## Facts-strip source — the canonical CFB 27 save (verified 2026-12-11)
 
@@ -195,6 +304,12 @@ Two layers, both required:
   their status, and anything a replacement session must know to resume.
   This is the same evolution-log discipline as README rule 7: append,
   never rewrite.
+- **Homepage index:** each IG/iMessage homepage's roster (person →
+  session label/id per channel, status, last touched, thread-state
+  summary) is checkpointed the same way. It is the lookup that enforces
+  max-2-per-person and the resume source for a replacement person
+  session; a checkpointed thread with no live session is dormant, not
+  gone.
 
 ## First trigger (checklist for the spawning session)
 
@@ -204,7 +319,10 @@ Two layers, both required:
       `<player>-ig-dm`, `<player>-imessage`)
 - [ ] `MU_MUSE_MODEL=opencode/muse-ember-1.1-free tools/spawn_agent.sh
       <label> muse "<charter prompt>"` × 4 (dry-run first)
-- [ ] `HANDOFF` facts strip to each label; packets collected on the board
+- [ ] Weekly update message to each homepage label; homepage packets
+      (incl. routed person-session replies/decisions) collected on the board
+- [ ] Person sessions only on JR engagement: board NOTICE, spawn with the
+      template prompt incl. the starter message verbatim, max 2 per person
 - [ ] Weekly packet + canon candidates to JR in the timeline chat
 - [ ] On approval: College section + evolution log (+ web/timeline if a
       status changed), committed by path with the `Model:` trailer
