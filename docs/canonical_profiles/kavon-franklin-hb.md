@@ -1,6 +1,6 @@
 # Ka'Von Franklin — HB
 
-**Status:** Lore brief v0.4 · 2026-12-11 · JR timeline locked; transfer destination `TBD-JR`
+**Status:** Lore brief v0.5 · 2026-12-11 · JR timeline locked; transfer destination deferred to the RTG portal moment (`TBD-RTG`)
 **Endpoint (when fully built):** high-school senior year → CFB 27 Road to
 Glory. He is the **sleeper route**: no generational grade, no top-five
 destiny — discovered production, repeatedly overlooked, then nearly ended
@@ -38,7 +38,7 @@ before the league ever saw him.
 | Year | Age | What happens |
 |---|---|---|
 | Freshman — Tulane | 18 | **All-Freshman / All-Conference.** The overlooked HS phenom proves it was never about the stage. |
-| Sophomore — transfer up | 19 | **Transfers to a bigger school to silence the small-school doubters** — and repeats the elite campaign at that level. Destination school `TBD-JR` (see below). Doak Walker conversation lives here. |
+| Sophomore — transfer up | 19 | **Transfers to a bigger school to silence the small-school doubters** — and repeats the elite campaign at that level. Destination decided when his freshman season is up, in the RTG save (`TBD-RTG`, JR 2026-12-11). Doak Walker conversation lives here. |
 | Sophomore postseason | 19 | **Horrific injury going into the playoffs** — Tank Dell / Kevin Ware class leg injury; early reporting says he might never walk normally again, much less play. |
 | Junior | 20 | **Misses the entire season recovering.** The lead-back job passes to the man behind him. |
 | Senior | 21 | **Comeback — from behind.** Second in the backfield to the lead back who took the job while he rehabbed (JR: "could be rival in NFL" — identity `TBD-JR`); committee + ramp-up keeps his numbers down. |
@@ -50,21 +50,26 @@ conference, priced for a 21-year-old committee back with a rebuilt leg.
 A traits-buying GM (Whitfield's stated build) is exactly who takes that
 gap in round 6/7 — with an UDFA tail other boards will have chosen instead.
 
-### Open: the transfer-up destination (`TBD-JR`)
+### Transfer-up destination — deferred to the portal moment (`TBD-RTG`)
 
-The destination decides whether the LSU hatred stays clean:
+JR (2026-12-11): "This hasn't been decided yet, we'll fill this in when
+Franklin's freshman season is up." So the destination is a **lived RTG
+decision**, taken at the end of the Tulane freshman season when the portal
+offers exist. The fork that moment will present (kept here as the decision's
+own context, not a ruling):
 
-- **Another SEC/P4 power (file's lean):** he plays LSU every year and can
-  hate them on Saturdays forever, hates the Saints on Sundays in the
-  league, and the transfer itself is the doubter-silencing proof. Drafted
-  candidates for JR to pick/rename: Ole Miss (closest SEC-to-New-Orleans
-  pipeline), Texas A&M, Tennessee.
+- **Another SEC/P4 power:** he plays LSU every year and can hate them on
+  Saturdays forever, hates the Saints on Sundays in the league, and the
+  transfer itself is the doubter-silencing proof. Drafted candidates if
+  JR wants them: Ole Miss (closest SEC-to-New-Orleans pipeline), Texas
+  A&M, Tennessee.
 - **LSU itself (the loop):** Tulane freshman dominance forces LSU to come
   crawling back; he transfers home to the school that pulled his offer and
-  becomes their elite back for a season before the knee/leg goes. Richest
-  irony, but it spends the Saturday hatred — he'd be wearing those colours
-  when the leg breaks, and the Saints would be the only pure hate left.
-- JR rules; neither is written as fact until then.
+  becomes their elite back for a season before the injury. Richest irony,
+  but it spends the Saturday hatred — he'd be wearing those colours when
+  the leg goes, and the Saints would be the only pure hate left.
+- Whichever door the save opens, the elite sophomore campaign and the
+  injury into its playoffs are `FIXED-JR`; only the jersey changes.
 
 ## Personality seeds (`INVENTED-DRAFT` — react, rename, veto)
 
@@ -86,7 +91,8 @@ The destination decides whether the LSU hatred stays clean:
 
 ## To invent with JR (next build)
 
-- Transfer destination (above) and the lead-back rival's identity/landing.
+- Transfer destination: deferred to the portal moment in RTG (above); the
+  lead-back rival's identity follows from it (`TBD-JR` at that point).
 - Family cast in New Orleans (parents, siblings, who worked what, money
   reality), the HS coach who believed, conference-record senior tape.
 - Best-friend bond; romantic thread if any — an 18-month rehab orbit
@@ -108,3 +114,7 @@ The destination decides whether the LSU hatred stays clean:
   entire junior season lost to rehab (20) → committee comeback behind the
   lead back (21) → draft at 22, one year older than Davis. Transfer
   destination + lead-back rival identity are the open `TBD-JR` items.
+- 2026-12-11 — **v0.5:** JR deferred the transfer destination — "we'll fill
+  this in when Franklin's freshman season is up." Destination is now
+  `TBD-RTG`, decided at the live portal moment; the LSU-loop vs clean-hate
+  fork is recorded as that decision's context, not a ruling.

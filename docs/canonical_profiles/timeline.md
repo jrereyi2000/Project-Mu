@@ -21,7 +21,7 @@ Carolina HC/GM from 2034.
 |---|---|---|---|---|
 | Birth–childhood | California (Oceanside draft), two classes behind Davis | California HS with Crawford (`FIXED-JR`); hometown cast `TBD-JR` | Overlooked small-school town; city `TBD-JR` (Atlanta/Georgia vs New Orleans) | Older generation; working years unwritten |
 | High school | Generational senior year: highest-graded HS QB ever | Generational senior year; big brother/mentor to freshman Crawford | Conference-record career nobody recruiting came to see; LSU offer pulled last minute on signing day (`FIXED-JR`) | Already coaching (`CANON-SPEC` anchors only) |
-| College | `TBD-RTG` — CFB 27 | `TBD-RTG`; 3-and-out path draft | `FIXED-JR` shape, lived in RTG: Tulane Fr → transfer up (destination `TBD-JR`) → elite So → horrific injury into So playoffs → Jr lost to rehab → Sr committee comeback | `TBD-JR` biography |
+| College | `TBD-RTG` — CFB 27 | `TBD-RTG`; 3-and-out path draft | `FIXED-JR` shape, lived in RTG: Tulane Fr → transfer up (destination decided at the post-freshman portal moment, `TBD-RTG`) → elite So → horrific injury into So playoffs → Jr lost to rehab → Sr committee comeback | `TBD-JR` biography |
 | Pre-launch league | Early path invented, divorced from Carolina | Same; top-five draft | Same; 6th/7th-round fall caused by the junior-postseason injury (`FIXED-JR` shape) | **Bears OC under Ben Johnson, 2028–2033** (`CANON-SPEC`) |
 | Convergence | Panthers by the 2034 era (`FIXED-JR`) | Same | Same | **Carolina HC + GM from 2034**, full control (`CANON-SPEC`) |
 | 2034 onward | Lived/simmed fresh — old record-book lines are discarded-universe decoration | Fresh | Fresh | Fresh |

@@ -25,8 +25,10 @@ mentor / rival / brothers-in-arms / TBD-RTG / TBD-JR` — plain words are fine.
   anti-diva multitudes) drafted in his file.
 - **Franklin:** family cast `TBD-JR`; city locked — New Orleans, betrayed by
   LSU (offer pulled last minute), Tulane freshman year (All-Conference),
-  then transfer up for the elite sophomore season (destination `TBD-JR`).
-  Hates LSU on Saturdays (unless the destination *is* LSU — JR ruling) and
+  then transfer up for the elite sophomore season (destination decided at
+  the post-freshman portal moment in RTG, `TBD-RTG`).
+  Hates LSU on Saturdays (unless the destination *is* LSU — that fork is
+  the portal decision's own context) and
   the Saints on Sundays. Catastrophic injury into the sophomore playoffs,
   junior season lost to rehab, senior committee comeback behind the lead
   back who took his job — that lead back is his open rival thread (`TBD-JR`).
