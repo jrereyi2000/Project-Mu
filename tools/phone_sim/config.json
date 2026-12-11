@@ -1,0 +1,7 @@
+{
+  "season_year_base": 2026,
+  "port": 17440,
+  "data_root": "docs/canonical_profiles/state/phone",
+  "state_root": "docs/canonical_profiles/state",
+  "jr_token_sha256": null
+}
