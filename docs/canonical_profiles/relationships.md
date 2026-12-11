@@ -52,7 +52,13 @@ mentor / rival / brothers-in-arms / TBD-RTG / TBD-JR` — plain words are fine.
   the Saints on Sundays. Catastrophic injury into the sophomore playoffs,
   junior season lost to rehab, senior committee comeback behind the lead
   back who took his job — that lead back is his open rival thread (`TBD-JR`).
-- **Whitfield:** cast not yet invented (`TBD-JR`).
+- **Whitfield:** full origin v0.2 — parents James (Charlotte banking/
+  logistics) & Ellen (school administrator), sister Claire (Stanford '27);
+  mentor Tavita Pritchard (Stanford QB coach); steady girlfriend **Jenna
+  Calloway** (draft surname — Charlotte sports psychologist, met at Stanford
+  in class). Personality sliders `[4,6,7,6,5,8]`, traits SCHEME_NERD /
+  QB_WHISPERER / PLAYERS_COACH / LEGACY_BUILDER / MEASURED. All
+  `INVENTED-DRAFT` except JR-locked timeline facts.
 
 ## Evolution log
 
