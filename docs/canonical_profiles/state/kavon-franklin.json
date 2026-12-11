@@ -39,7 +39,7 @@
     {
       "label": "seed snapshot 2026-12-11 (post-2028 Week 1 save state)",
       "file": "facts/dynasty-snapshot-2026-12-11.json",
-      "note": "Franklin Week 1 at Mississippi State (UL Monroe away, W 20-10): 14 rush att, 82 rush yds, 5 rec, 107 rec yds, 1 rec TD, 39 downs played, game rating 72. Full line in the snapshot file; do not re-derive it from memory."
+      "note": "Franklin Week 1 vs Mississippi State at UL Monroe (MSU away won 20-10): 14 rush att, 82 rush yds, 5 rec, 107 rec yds, 1 rec TD, 39 downs played, game rating 72. Full line in the snapshot file; do not re-derive it from memory."
     }
   ],
   "last_updated": "2026-12-11",

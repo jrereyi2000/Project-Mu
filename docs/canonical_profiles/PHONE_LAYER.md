@@ -367,7 +367,7 @@ crossings and milestones.
   `TeamIndex`, per-game lines with resolved game/score, season totals,
   schedule scope). Verified on the canonical save: Davis found with
   empty game/season lists (all-zero refs — no recorded game yet),
-  Franklin's Week 1 UL Monroe line at Mississippi State resolved in
+  Franklin's Week 1 UL Monroe line vs Mississippi State (at UL Monroe) resolved in
   full, Crawford reported absent. Facts strips may be JR-supplied
   (step 1 above) or extracted with this reader; the chats still
   generate all content — a reader only ever supplies facts.
