@@ -30,6 +30,7 @@ import argparse
 import json
 import math
 import sys
+from functools import lru_cache
 
 WINDOW_WEIGHTS = (1.0, 0.6, 0.35)       # windows ending S, S-1, S-2
 FIRST_START_SEASON = 2036               # first card from a preseason scan (2035's was end of season)
@@ -48,8 +49,12 @@ OVR_BANDS = (70, 80, 85, 90, 95)      # lower edges: <70, 70-79 (base, no column
 
 
 # ------------------------------------------------------------------ pure ----
+@lru_cache(maxsize=None)
 def dev_rank(dev):
-    """0-3 for a revealed dev, None for 'Hidden' (under 500 snaps) or NULL (never scanned)."""
+    """0-3 for a revealed dev, None for 'Hidden' (under 500 snaps) or NULL (never scanned).
+
+    Memoised: pure over its argument, but it sorts DEV_RANK's keys on every call and the progression engine asks it
+    per player-season on every calibration candidate (LONG_HORIZON_PROGRESSION_FIT_PLAN §2.6 item 2)."""
     d = (dev or "").strip().upper()
     if not d or d == "HIDDEN":
         return None
