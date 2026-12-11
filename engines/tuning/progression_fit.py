@@ -10,7 +10,8 @@ compute_player_delta, upkeep_term, performance_term, simulated_performance, cali
 searches the engine's module-level constants for a better score. It RECOMMENDS constants: it never writes
 engines/progression.py (V2 core U7 owns that file). Patching is in memory, for one replay, and always restored.
 
-replay(snapshot, seasons=5, params=None, seed=0, hold_shape=True, retain_players=False, fast_path=None) -> league history
+replay(snapshot, seasons=5, params=None, seed=0, hold_shape=True, retain_players=False, fast_path=None,
+       recompute_cut_line=False) -> league history
   League: every player on a real team (TeamIndex 0-31; not Draft, FreeAgent or Retired). OVR level only (the ratings
   layer, apply_ratings_progression, isn't replayed: the fit's targets are about OVR and careers).
   Each season, in the engine's own order (progression.run_simulation):
@@ -51,6 +52,11 @@ replay(snapshot, seasons=5, params=None, seed=0, hold_shape=True, retain_players
   last recorded (career length = last - entry + 1). A snapshot-origin player's entry_season is
   first_replay_season - years_pro, an approximation: seasons missed before the snapshot are invisible, so those
   cohorts are flagged and are not the primary career cohort.
+
+  recompute_cut_line=False keeps the snapshot's fixed release cut line (today's behaviour). True (the long search
+  driver's setting) recomputes it inside the patched block from the replay's own starting roster at the patched
+  P.CUT_QUANTILE, so CUT_QUANTILE is a live tunable instead of a no-op (S10, plan §2.7); at the engine's current
+  quantile the recomputed line equals the snapshot's, so current constants replay identically (test: hash equal).
 
 fit(snapshot, budget=200, seed=0, long_scorer=None) -> {params, score_before, score_after, detail, ...}
   A coordinate search over TUNABLES (each constant or tuple element with a step and bounds): try +step then -step,
@@ -161,6 +167,21 @@ TUNABLES = (
     ("MAX_SEASON_CHANGE", 1, 4, 10),
 )
 
+# The long-horizon search's tunables (LONG_HORIZON_PROGRESSION_FIT_PLAN §2.7, U6): today's 22 progression constants
+# plus the 7 exit constants the shared exit step (engines/progression.py shape_exits_and_rookies) reads. The exit
+# entries are recommendations for the calibration projection only: applying one would change how the replay (and the
+# live engine's league-shape projection) draw exits, never a real retirement (plan S9). Same shape as TUNABLES:
+# (name, step, lo, hi), integer constants keep integer values.
+LONG_TUNABLES = TUNABLES + (
+    ("RETIRE_AGE", 1, 35, 40),          # int: the age cliff (RETIRE_AGE_KP for K and P)
+    ("RETIRE_AGE_KP", 1, 38, 45),
+    ("CUT_QUANTILE", 0.02, 0.02, 0.25),  # the release line's quantile (needs recompute_cut_line, S10)
+    ("CUT_HAZARD", 0.1, 0.1, 1.2),       # the extra hazard below the release line
+    ("EXIT_BASE", 0.01, 0.01, 0.12),     # base hazard
+    ("EXIT_PER_YEAR", 0.01, 0.0, 0.15),  # hazard per year past EXIT_AGE
+    ("EXIT_AGE", 1, 26, 33),             # int: the age the per-year hazard starts
+)
+
 # Behaviour-preserving replay micro-optimisation (LONG_HORIZON_PROGRESSION_FIT_PLAN §2.6 item 1): the league-term
 # calibration asks for 169 (dev, star) term pairs per staying player-season and only those two terms vary, so the
 # replay precomputes compute_player_delta's pre-clamp base once at (0, 0) and reproduces each candidate locally.
@@ -236,6 +257,17 @@ def perf_group(position):
 
 def _quantile(values, q):
     return T.percentile(values, q * 100)
+
+
+def _replay_cut_line(players):
+    """The release cut line from a roster's own OVRs, by the shared step's group (P.shape_group on the engine
+    position), at the *patched* P.CUT_QUANTILE — read at call time, never the module import's CUT_QUANTILE, because
+    patched() rewrites the engine constant inside a search. Same rule and helper as league_from_snapshot's line, so
+    with the engine's current quantile it reproduces that line exactly (S10 fix; plan §2.7)."""
+    by_group = defaultdict(list)
+    for p in players:
+        by_group[P.shape_group(p.get("engine_position") or p.get("position"))].append(p["ovr"])
+    return {g: _quantile(v, P.CUT_QUANTILE) for g, v in by_group.items()}
 
 
 def _last_year(snapshot):
@@ -401,16 +433,20 @@ def _performance(roster, league, yr, sim_s, seed):
     return perf
 
 
-def replay(snapshot, seasons=5, params=None, seed=0, hold_shape=True, retain_players=False, fast_path=None):
+def replay(snapshot, seasons=5, params=None, seed=0, hold_shape=True, retain_players=False, fast_path=None,
+           recompute_cut_line=False):
     """Replays engines/progression.py over `seasons` seasons from a snapshot (or a league_from_snapshot result).
     Deterministic for a seed. Returns {"start": shape, "seasons": [per-season shape, exits, retention and games by
     years pro, league terms], ...}. `retain_players=True` adds the per-season "player_seasons" and "exits_detail"
     records the long-horizon cohorts read (see the module docstring); False keeps today's return exactly.
     `fast_path` overrides the module FAST_PATH switch (None reads it): False forces the full engine call, and
-    hold_shape=False always does because no calibration loop runs."""
+    hold_shape=False always does because no calibration loop runs.
+    `recompute_cut_line=True` recomputes the release cut line inside the patched block from the replay's own starting
+    roster at the patched P.CUT_QUANTILE, so a CUT_QUANTILE patch really moves the release line (S10; plan §2.7).
+    False (the default) passes the snapshot's fixed line and is byte-identical to the previous output."""
     league = snapshot if snapshot.get("_league") else league_from_snapshot(snapshot)
     with patched(params):
-        return _replay(league, seasons, seed, hold_shape, retain_players, fast_path)
+        return _replay(league, seasons, seed, hold_shape, retain_players, fast_path, recompute_cut_line)
 
 
 def _forced_exit(player, cut_line):
@@ -448,11 +484,15 @@ def _fast_new_ovr(ovr, age, base_raw, league_adj, star_adj):
     return max(P.OVR_MIN, min(P.OVR_MAX, int(round(ovr + raw))))
 
 
-def _replay(league, seasons, seed, hold_shape, retain_players=False, fast_path=None):
+def _replay(league, seasons, seed, hold_shape, retain_players=False, fast_path=None, recompute_cut_line=False):
     aging = fit_aging([])
     roster = [dict(p) for p in league["players"]]
     base = league["shape"]
     size = len(roster)
+    # S10: the snapshot's cut line is fixed, so a CUT_QUANTILE patch would be a no-op. The opt-in recomputes it once,
+    # inside the patched block, from this replay's starting roster (identical to league["cut_line"] at the engine's
+    # current quantile, so the default constants' replay is unchanged).
+    cut_line = _replay_cut_line(roster) if recompute_cut_line else league["cut_line"]
     next_pid = 10_000_000 + max([p["pid"] for p in roster] + [0])
     # The calibration fast path only has work to do when the calibration loop runs (hold_shape); otherwise the
     # closure makes one full engine call per staying player and the switch changes nothing.
@@ -515,7 +555,7 @@ def _replay(league, seasons, seed, hold_shape, retain_players=False, fast_path=N
                     "age": p["age"], "ovr": p["ovr"], "years_pro": p["years_pro"], "team": p.get("team")}
                    for p in roster]
         staying_compact, leaving_compact, rookie_sources = P.shape_exits_and_rookies(
-            compact, reference_rookies, sim_s, seed=seed, cut_line=league["cut_line"])
+            compact, reference_rookies, sim_s, seed=seed, cut_line=cut_line)
         staying_by_pid = {p["pid"]: p for p in roster}
         staying = [staying_by_pid[p["pid"]] for p in staying_compact]
         leaving = [staying_by_pid[p["pid"]] for p in leaving_compact]
@@ -545,7 +585,7 @@ def _replay(league, seasons, seed, hold_shape, retain_players=False, fast_path=N
                     "pid": p["pid"], "season": sim_s, "age": p["age"], "ovr": p["ovr"],
                     "years_pro": p["years_pro"], "position": p["position"],
                     "engine_position": p.get("engine_position"), "group": p["group"],
-                    "forced": _forced_exit(p, league["cut_line"])})
+                    "forced": _forced_exit(p, cut_line)})
 
         # 4. progression
         prepared = {}

@@ -599,3 +599,197 @@ def test_measure_report_prints_the_combined_score_beside_the_long_error(monkeypa
     assert "## Combined score (§2.5)" in text
     assert "combined = 0.5 × shape_error + 0.5 × long_error" in text
     assert "A1.QB" in text                                       # the penalised gate is named beside it
+
+
+# ==============================================================================================
+# Wave 3 (U6): LONG_TUNABLES, the CUT_QUANTILE cut-line fix (S10), the long search driver and its
+# multi-seed finalist validation. Appended by U6; every test above is unchanged.
+# ==============================================================================================
+from engines.tuning import long_progression_fit as lf
+
+
+def _exit_tunable_fixture():
+    """One group of 21 QBs above the retire age 37's cliff and below it: pid 1 (OVR 70, 3 years pro) sits between
+    the current 0.10 release quantile (70.0) and a raised 0.25 one (80.0); two OVR-65 players are under both lines
+    but have `years_pro` 0, so the release rule never applies to them. At the raised line pid 1 is the only player
+    who gains CUT_HAZARD, so the exit set can only move by including him."""
+    def qb(pid, ovr, years_pro):
+        return _player(pid, 0, "QB", "QB", "QB", 26, ovr, years_pro)
+    players = [qb(1, 70, 3)] + [qb(2, 65, 0), qb(3, 65, 0)] + [qb(pid, 80, 3) for pid in range(4, 22)]
+    rookies = [{"position": "QB", "engine_position": "QB", "group": "QB", "age": 22, "ovr": 70, "dev": "Normal",
+                "draft_round": 1, "draft_pick": 1}]
+    league = _league(players, rookies)
+    league["cut_line"] = {"QB": 70.0}          # exactly what the current 0.10 quantile gives this roster
+    return league
+
+
+def _hash(history):
+    return json.dumps(history, sort_keys=True, default=str)
+
+
+def test_long_tunables_are_the_22_plus_the_7_exit_constants():
+    assert len(pf.TUNABLES) == 22 and len(pf.LONG_TUNABLES) == 29
+    assert tuple(pf.LONG_TUNABLES[:22]) == tuple(pf.TUNABLES)      # today's 22, unchanged
+    exit_spec = {name: (step, lo, hi) for name, step, lo, hi in pf.LONG_TUNABLES[22:]}
+    assert exit_spec == {
+        "RETIRE_AGE": (1, 35, 40), "RETIRE_AGE_KP": (1, 38, 45), "CUT_QUANTILE": (0.02, 0.02, 0.25),
+        "CUT_HAZARD": (0.1, 0.1, 1.2), "EXIT_BASE": (0.01, 0.01, 0.12), "EXIT_PER_YEAR": (0.01, 0.0, 0.15),
+        "EXIT_AGE": (1, 26, 33)}
+    for name in exit_spec:
+        assert pf.get_param(name) is not None                       # a real engines/progression.py constant
+    # integers stay integers (patched()/_clamp() type them from the engine's own value)
+    for name in ("RETIRE_AGE", "RETIRE_AGE_KP", "EXIT_AGE"):
+        assert isinstance(pf.get_param(name), int)
+    for name in ("CUT_QUANTILE", "CUT_HAZARD", "EXIT_BASE", "EXIT_PER_YEAR"):
+        assert isinstance(pf.get_param(name), float)
+
+
+def test_cut_quantile_moves_the_exit_set_only_with_the_recompute_fix():
+    league = _exit_tunable_fixture()
+    hazards = {"CUT_HAZARD": 1.2, "EXIT_BASE": 0.01}                # both inside the LONG_TUNABLES bounds
+
+    # S10 parent-red: with the fix off, patching CUT_QUANTILE is a no-op — the snapshot line is passed unchanged,
+    # so the whole replay is byte-identical to the unpatched one. This is the assertion the old code fails as a
+    # "CUT_QUANTILE changes the exit set" test: on the pre-U6 code the two replays are identical.
+    plain = pf.replay(league, seasons=2, seed=0, hold_shape=False, retain_players=True)
+    patched_off = pf.replay(league, seasons=2, seed=0, hold_shape=False, retain_players=True,
+                            params={"CUT_QUANTILE": 0.25})
+    assert _hash(patched_off) == _hash(plain)
+
+    # At the engine's current quantile the fix reproduces the snapshot's line exactly: still byte-identical.
+    current = pf.replay(league, seasons=2, seed=0, hold_shape=False, retain_players=True,
+                        recompute_cut_line=True)
+    assert _hash(current) == _hash(plain)
+
+    base = pf.replay(league, seasons=2, seed=0, hold_shape=False, retain_players=True, recompute_cut_line=True,
+                     params=hazards)
+    moved = pf.replay(league, seasons=2, seed=0, hold_shape=False, retain_players=True, recompute_cut_line=True,
+                      params={**hazards, "CUT_QUANTILE": 0.25})
+    base_exits = [[r["pid"] for r in season["exits_detail"]] for season in base["seasons"]]
+    moved_exits = [[r["pid"] for r in season["exits_detail"]] for season in moved["seasons"]]
+    assert base_exits == [[21], [3, 14]]                           # the 0.10 line: pid 1 is not released
+    assert moved_exits[0] == [1]                                   # the 0.25 line: pid 1 is released and leaves
+    assert 1 not in base_exits[0] and 1 in moved_exits[0]
+    # the same patched values with the flag off are still the old (no-op) exit set
+    off = pf.replay(league, seasons=2, seed=0, hold_shape=False, retain_players=True, params={**hazards,
+                                                                                             "CUT_QUANTILE": 0.25})
+    assert [[r["pid"] for r in season["exits_detail"]] for season in off["seasons"]] == base_exits
+
+
+def _driver_targets():
+    return _targets()
+
+
+def test_driver_search_never_emits_a_param_outside_long_tunables():
+    league = _retained_league()
+    known = {name for name, *_ in pf.TUNABLES}
+    result = lf.search(league, seasons=2, budget=5, seeds=(0,), workers=1, targets=_targets(),
+                       careers=_careers(), include_exit=False, hold_shape=False)
+    assert result["spec"] == [name for name, *_ in pf.TUNABLES]
+    assert "CUT_QUANTILE" not in result["spec"] and "RETIRE_AGE" not in result["spec"]
+    assert result["evaluations"] <= 5
+    assert all(record["param"] in known for record in result["history"])
+    assert set(result["params"]) <= known
+    assert all(name in known for finalist in result["finalists"] for name in finalist["params"])
+    # the full spec is the 29 LONG_TUNABLES, exit constants included (the driver's default)
+    assert [name for name, *_ in lf.tunable_spec(include_exit=True)] == [name for name, *_ in pf.LONG_TUNABLES]
+
+
+def test_finalist_validation_one_row_per_seed_and_seed_fragile_winner_is_downgraded():
+    def payload(score):
+        return {"score": score, "shape_error": 0.5, "long_error": score, "legacy_score": 9.0, "exits": 100}
+
+    def evaluate_fn(tasks):
+        out = []
+        for params, seed in tasks:
+            if params.get("AGE_BAND_OFFSET[0]"):
+                out.append(payload({0: 0.8, 1: 2.2, 2: 2.4}[seed]))     # wins on the search seed only
+            else:
+                out.append(payload({0: 1.0, 1: 0.5, 2: 0.6}[seed]))
+        return out
+
+    finalists = [{"name": "winner", "params": {"AGE_BAND_OFFSET[0]": 0.2}}, {"name": "incumbent", "params": {}}]
+    rows = lf.validate_finalists(finalists, (0, 1, 2), evaluate_fn)
+    assert [len(row["per_seed"]) for row in rows] == [3, 3]         # one row per seed
+    winner, incumbent = rows
+    assert winner["verdict"] == "single-seed only"
+    assert winner["seeds_improved"] == 1 and winner["seeds"] == 3
+    assert [p["gain"] for p in winner["per_seed"]] == [0.2, -1.7, -1.8]
+    assert winner["mean_long_error"] == round((0.8 + 2.2 + 2.4) / 3, 4)
+    assert winner["max_long_error"] == 2.4
+    assert incumbent["verdict"] == "incumbent (baseline)"
+    assert [p["gain"] for p in incumbent["per_seed"]] == [0.0, 0.0, 0.0]
+
+    def stable(tasks):
+        return [payload(0.8 if params.get("AGE_BAND_OFFSET[0]") else 1.0) for params, _seed in tasks]
+
+    stable_rows = lf.validate_finalists(finalists, (0, 1, 2), stable)
+    assert stable_rows[0]["verdict"] == "survives all seeds" and stable_rows[0]["mean_gain"] == 0.2
+
+
+def _driver_result(fidelity=None):
+    """A minimal report-shaped result (no search): enough for format_report, as the U6 report test needs."""
+    components = {"score": 1.0, "shape_error": 0.6, "long_error": 1.4, "legacy_score": 2.0,
+                  "career_error": 2.6, "penalised": 0, "exits": 400}
+    return {
+        "league": {"players": 2310, "rookies": 339, "calendar_year": 2026, "last_year": 2026},
+        "meta": {"snapshot": "synthetic"}, "seasons": 20, "search_seed": 0, "seeds": [0, 1], "hold_shape": True,
+        "proxy": "P1", "spec": [name for name, *_ in pf.LONG_TUNABLES], "include_exit": True, "budget": 60,
+        "evaluations": 60, "workers": 14, "score_before": 1.1, "score_after": 1.0,
+        "components_before": dict(components, score=1.1), "components_after": components,
+        "params": {"CUT_QUANTILE": 0.12}, "engine_params": {"CUT_QUANTILE": 0.10},
+        "acceptance": [{"pass": 1, "param": "CUT_QUANTILE", "value": 0.12, "score": 1.0, "note": "accepted"}],
+        "passes": [{"pass": 1, "incumbent": 1.1, "accepted": {"param": "CUT_QUANTILE", "value": 0.12},
+                    "candidates": [{"param": "CUT_QUANTILE", "sign": 1, "value": 0.12, "incumbent_value": 0.10,
+                                    "score": 1.0, "shape_error": 0.6, "long_error": 1.4, "exits": 400}]}],
+        "finalist_rows": [{"name": "winner", "params": {"CUT_QUANTILE": 0.12},
+                           "per_seed": [{"seed": 0, "score": 1.0, "long_error": 1.4},
+                                        {"seed": 1, "score": 1.05, "long_error": 1.5}],
+                           "mean_score": 1.025, "mean_long_error": 1.45, "max_long_error": 1.5,
+                           "mean_gain": 0.05, "min_gain": 0.01, "seeds_improved": 2, "seeds": 2,
+                           "verdict": "survives all seeds"}],
+        "gates": [{"gate": "A1.QB", "group": "QB", "round": None, "n": 257, "observed": 7.0, "target": 6.0,
+                   "tolerance": 1.5, "error_before": 0.6667, "error_after": 0.6667,
+                   "status_before": "PASS", "status_after": "PASS"}],
+        "fidelity": fidelity, "applied": False, "warning_s8": lf.S8_WARNING,
+        "cost": {"search_wall_s": 120.0, "validation_wall_s": 40.0, "report_wall_s": 30.0, "wall_s": 190.0,
+                 "search_replays": 60, "finalist_replays": 10, "report_replays": 2, "workers": 14},
+    }
+
+
+def test_report_carries_applied_false_the_s8_warning_and_the_fidelity_summary(tmp_path):
+    text = lf.format_report(_driver_result())
+    assert "`applied: false`" in text
+    assert "## Exit warning" not in text and lf.S8_WARNING in text
+    assert "who exits is tuned, how many is pinned to the reference class" in text
+    assert "Batch scores are therefore not bit-comparable" in text
+    assert "Wave-0 measurement report not found" in text             # no report: the caveat, never invented numbers
+    assert "A1.QB" in text and "single-seed only" in text
+    assert "projection-only" in text
+
+    measure = tmp_path / "progression_long_measure.md"
+    measure.write_text("# measurement\n\n- Snapshot: `p5-02/snapshot.json`\n"
+                       "- Measured cost: **5.80 s/season**\n- **Long error (P1): 1.3299**\n"
+                       "- **`applied: false`** — nothing was written\n\nother prose\n")
+    fid = lf.read_fidelity(str(measure))
+    assert fid["lines"][0] == "- Snapshot: `p5-02/snapshot.json`"
+    assert any("5.80 s/season" in line for line in fid["lines"])
+    assert lf.read_fidelity(str(tmp_path / "missing.md")) is None
+    carried = lf.format_report(_driver_result(fidelity=fid))
+    assert "5.80 s/season" in carried and "Wave-0 measurement report not found" not in carried
+
+
+def test_driver_cli_proof_mode_runs_end_to_end(tmp_path):
+    snapshot = tmp_path / "snapshot.json"
+    snapshot.write_text(json.dumps(_snapshot()))
+    targets = tmp_path / "targets.json"
+    targets.write_text(json.dumps(_driver_targets()))
+    out = tmp_path / "fit.json"
+    assert lf.main([str(snapshot), "--seasons", "1", "--budget", "2", "--seeds", "0", "--workers", "1",
+                    "--targets", str(targets), "--no-exit-tunables", "--out", str(out),
+                    "--fidelity-report", str(tmp_path / "none.md")]) == 0
+    payload = json.loads(out.read_text())
+    assert payload["applied"] is False and payload["meta"]["applied"] is False
+    assert set(payload["params"]) <= {name for name, *_ in pf.TUNABLES}
+    assert payload["include_exit"] is False and payload["cost"]["search_replays"] == payload["evaluations"]
+    assert out.with_suffix(".md").exists()
