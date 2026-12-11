@@ -515,13 +515,15 @@ def format_report(result):
               "Gain = the incumbent's combined score minus the finalist's, per seed. A finalist that is not better "
               "on every seed is **single-seed only** (the P3-02 lesson).", "",
               "| finalist | params | " + " | ".join(f"seed {s} combined" for s in result["seeds"])
-              + " | mean long | max long | mean gain | verdict |",
-              "|---|---|" + "---|" * len(result["seeds"]) + "---|---|---|---|"]
+              + " | mean long | max long | mean gain | seeds improved | verdict |",
+              "|---|---|" + "---|" * len(result["seeds"]) + "---|---|---|---|---|"]
     for row in result["finalist_rows"]:
         per = {p["seed"]: p for p in row["per_seed"]}
         cells = " | ".join(f"{per[s]['score']:.4f}" for s in result["seeds"])
         lines.append(f"| {row['name']} | {_params_text(row['params'])} | {cells} | {row['mean_long_error']:.4f} | "
-                     f"{row['max_long_error']:.4f} | {_fmt(row['mean_gain'])} | {row['verdict']} |")
+                     f"{row['max_long_error']:.4f} | {_fmt(row['mean_gain'])} | "
+                     f"{row.get('seeds_improved', '-')}/{row.get('seeds', len(result['seeds']))} | "
+                     f"{row['verdict']} |")
     lines += ["", "Per-seed long_error:", "",
               "| finalist | " + " | ".join(f"seed {s}" for s in result["seeds"]) + " |",
               "|---|" + "---|" * len(result["seeds"])]
