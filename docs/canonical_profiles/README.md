@@ -12,7 +12,7 @@
 |---|---|---|---|
 | George Crawford | QB | [george-crawford-qb.md](george-crawford-qb.md) | **Draft v0.2** — through HS senior year; college TBD in CFB 27 Road to Glory |
 | Trey'mane Davis | WR | [treymane-davis-wr.md](treymane-davis-wr.md) | **Lore brief v0.1** — JR facts + personality seeds; family/origin next |
-| Ka'Von Franklin | HB | [kavon-franklin-hb.md](kavon-franklin-hb.md) | **Full origin v0.6** — New Orleans East family, overlooked HS, LSU signing-week pull, Tulane signing; JR timeline locked, destination at the portal moment (`TBD-RTG`) |
+| Ka'Von Franklin | HB | [kavon-franklin-hb.md](kavon-franklin-hb.md) | **Full origin v0.7 (humanized)** — Tonya & Yasira renamed per JR; people-before-plot pass; JR timeline locked, destination at the portal moment (`TBD-RTG`) |
 | Marcus Whitfield | Head coach / GM | [marcus-whitfield-hc.md](marcus-whitfield-hc.md) | Stub — spec anchors only; biography TBD |
 
 Plus: [relationships.md](relationships.md) (who means what to whom, updated as
@@ -42,7 +42,14 @@ lives change), [timeline.md](timeline.md) (one master clock for all four), and
    so JR can react, rename and veto. Nothing invented is canon until JR says so.
 5. **Grounded realism.** Real jobs, real money, real towns. Faith, mothers,
    agents, cars and grudges — the texture a beat writer could actually use.
-6. **Profiles evolve; they are not rewritten.** New chapters append as seasons
+6. **People before plot** (JR, 2026-12-11, after Franklin v0.6). Family and
+   friends are people first — flawed, mundane, sometimes absent or unfair,
+   with lives that don't orbit the athlete's arc. No seamless thematic
+   mirroring: if a detail exists mainly to echo the storyline (a parent's
+   injury foreshadowing the son's, the perfect quote at the perfect moment),
+   cut it or make it ordinary. Applies folder-wide; Crawford's v0.2 gets the
+   same de-seaming pass when JR revisits it.
+7. **Profiles evolve; they are not rewritten.** New chapters append as seasons
    are lived/simmed (a dated "Evolution log" per file, mirrored in
    `timeline.md`). A past entry is corrected only with a note saying why.
 

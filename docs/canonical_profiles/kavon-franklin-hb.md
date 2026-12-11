@@ -1,356 +1,411 @@
 # Ka'Von Franklin — HB
 
-**Status:** Full origin draft v0.6 · 2026-12-11 · JR-directed (`panthers-canon-profiles`)
-**Endpoint:** high-school senior year and Tulane signing day. Everything from
-his Tulane freshman season onward is `TBD-RTG` (lived in CFB 27), **except
-the JR-locked shape**: transfer up after an All-Conference freshman year →
-elite sophomore campaign → catastrophic injury into the sophomore playoffs →
-entire junior season lost to rehab → senior committee comeback → drafted at
-22 in rounds 6–7, same draft as Davis. Destination school decided at the
-post-freshman portal moment. Names/jobs below are `INVENTED-DRAFT` (`FIXED-JR`
-facts tagged) — rename and veto freely.
+**Status:** Full origin draft v0.7 · 2026-12-11 · humanized pass (JR-directed)
+**Endpoint:** high-school senior year and Tulane signing day. From his Tulane
+freshman season onward is `TBD-RTG`, except JR's locked shape: All-Conference
+freshman → transfer up → elite sophomore campaign → catastrophic injury into
+the sophomore playoffs → entire junior season lost to rehab → senior
+committee comeback → drafted at 22 in rounds 6–7, same draft as Davis.
+Transfer destination decided at the post-freshman portal moment. Names/jobs
+are `INVENTED-DRAFT` unless tagged `FIXED-JR`; mother is **Tonya Franklin**
+and sister is **Yasira** (`FIXED-JR`, 2026-12-11).
+
+> **Writing rule for this folder (JR, 2026-12-11): people before plot.**
+> Family and friends are people first — busy, flawed, sometimes bored,
+> sometimes unfair, with lives that don't orbit the athlete's arc. If a
+> detail exists mainly to mirror the storyline (the dad's knee echoing the
+> son's leg, the perfect quote at the perfect moment), it gets cut or made
+> mundane. v0.6 was too seamless; v0.7 is the correction.
 
 ## Snapshot
 
 - Born: one year before Davis, two school classes ahead of Crawford
   (`FIXED-JR` distribution; exact year `TBD-JR` — he drafts at 22), New
-  Orleans East, Louisiana (`FIXED-JR` city; neighbourhood `INVENTED-DRAFT`)
-- Build at HS graduation: ~5'10", 195 lb, low center of gravity, 4.5s speed
-  on a good day (`INVENTED-DRAFT` — Tulane/RTG build decides the rest)
-- School: East New Orleans High School (`INVENTED-DRAFT` name; rename freely)
-  — a small, proud, recruiting-invisible program in a city with famous ones
-- Family in one line: a longshoreman father who lost his own shot to a
-  knee at 17, a salon-runner mother who keeps every clipping in a shoebox,
-  a nursing-school big sister holding the family's clipboard, and a baby
-  brother on trumpet who thinks Ka'Von hung the moon.
-- The one-sentence wound: the hometown school he grew up idolising pulled
-  his scholarship days before signing day — and every later slight in his
-  career gets measured against that phone call.
-- The one-sentence gift: given carries, he is unstoppable and unbothered —
-  conference records at a school no recruiter visited, then proof at every
-  level after, each time produced by the opportunity *after* the one that
-  was supposed to be his.
-- The career theme (`FIXED-JR`): excels in every opportunity he is given,
-  and the spotlight still isn't on him. Overlooked by a different mechanism
-  at every level — geography, a pulled offer, small-school doubters,
-  injury, committee role, draft medicals.
+  Orleans East (`FIXED-JR` city; neighbourhood `INVENTED-DRAFT`)
+- Build at HS graduation: ~5'10", 195 lb (`INVENTED-DRAFT` placeholder —
+  Tulane/RTG sets the real build)
+- School: East New Orleans High School (`INVENTED-DRAFT`; rename freely) — a
+  small program in a city full of famous football schools
+- Family in one line: dad on the port, mom in her salon chair, an older
+  sister working night shifts and doing school between, a little brother on
+  trumpet, and a grandmother whose Sunday dinners nobody is allowed to skip
+  even when they want to.
+- The wound, plainly: LSU — the school his house has watched every Saturday
+  of his life — pulled his offer in signing week. It still makes him angry
+  in a way football talk doesn't fix.
+- What he's like, plainly: funny, stubborn, tidy about football and messy
+  about almost everything else, much better with kids and old people than
+  with reporters, and inclined to go quiet for a day when he's hurt instead
+  of saying so.
 
 ## Origin — birth to high-school senior year
 
 ### Where he grew up
 
-New Orleans East: wide streets, big yards, strip malls along Chef Menteur,
-the lake ten minutes north and LSU on every television every Saturday —
-Baton Rouge is an hour upriver, close enough that half the East treats a
-Tiger game like a family reunion with better food. Ka'Von grew up in a
-raised East rancher his grandmother's generation rebuilt after Katrina,
-two blocks from a park where the goalposts were crooked and the games were
-tackle whether the adults said so or not.
+New Orleans East — wide streets, big yards, the lake to the north, Saints
+and LSU on every TV in every house on the block, and high-school football
+on Friday nights treated by adults like weather: something you plan around
+and argue about. The Franklins live in a raised house that-family-money
+built in pieces over twenty years, with a yard that has hosted, at various
+times, a stock tank (ice baths, Jerome's idea), a busted goalpost (Malik's
+idea), and more cookout chairs than the family owns.
 
-Football in that house was never a metaphor. His father played it. LSU was
-the family's religion and its harshest critic in the same breath: Jerome
-has never missed a Saturday broadcast he could help, and has opinions about
-every Tigers running back since the '90s delivered like box scores. Little
-Ka'Von wore an LSU jersey to church, got his tackles graded at the dinner
-table, and announced at nine years old — in a voice his family still quotes
-back at him — that he was going to play in Baton Rouge. The city that would
-pull his offer is the city that raised him. That is the whole file in one
-sentence.
+Ka'Von was the neighbourhood kid every adult timed in the street. He was
+also, by his own family's cheerful testimony, an ordinary annoying kid:
+terrible about putting dishes in the sink, allergic to homework until the
+night before, and capable of sulking for a full Sunday because a dominoes
+game went wrong. Football was the thing he was good at early. It was not
+the only thing happening in the house, and for most of his childhood it
+wasn't even the loudest.
 
 ### Parents
 
 - **Father — Jerome Franklin**, 45 (`INVENTED-DRAFT`). Longshoreman at the
-  Port of New Orleans, container crane work, union wages that are good
-  money on overtime weeks and watched closely on the others. Jerome was a
-  star halfback at his own Eastside high school — until a knee injury as a
-  senior ended the recruiting that was barely starting anyway. No offers,
-  no drama, just a door that closed while he was looking at the floor.
-  He has carried it cleanly for 28 years and says, accurately, that it
-  made him: steady hands, long hours, a son he was determined would get
-  the look he never did. He is Ka'Von's trainer (sledgehammer, levee
-  stairs, ice baths in a stock tank in the yard), his harshest film critic
-  ("show me the cutback you didn't take"), and — this matters — the one
-  person who will say it out loud when the LSU pull happens: *now you know
-  what the business is. Grieve tonight. Work tomorrow.*
-- **Mother — Tanya Franklin**, 42 (`INVENTED-DRAFT`). Cosmetologist who
-  built her clientele chair by chair — house calls, then a rented suite,
-  now a small chair of her own with her name on the door. The family's
-  entrepreneur and its memory: every team photo, every stat line printed
-  off the school site because no newspaper came, every recruiting letter
-  ever received lives in a shoebox on her closet shelf, in date order.
-  The "receipts keeper" instinct in Ka'Von is inherited directly from
-  Tanya's shelf. She runs the house money with a pen and a steno pad, says
-  no to nothing that matters and yes to almost nothing twice, and has
-  never once, in eighteen years of motherhood, missed a kickoff.
+  Port of New Orleans. The work is physical, the hours swing with the
+  ships, and Jerome is home-tired a lot of evenings in a way that has made
+  him, over the years, an expert recliner sleeper through second halves.
+  He played football in high school — backup varsity, mostly special
+  teams, a kid who liked the team bus more than the depth chart — and
+  describes it without romance: "I was on the team. Don't let nobody make
+  it bigger." He is blunt, funny when he's not tired, cheap about gas,
+  generous about food, and convinced every problem in the house can be
+  solved before 7 a.m. with coffee and a list. He and Tonya argue weekly
+  about money in the unglamorous way couples do — a truck repair, a salon
+  supply order, whether the yard needs a fence *again* — and make up the
+  same way: by whoever gets home first cooking.
+  With Ka'Von he is mostly hands-off about football talk, which surprises
+  people. He'll run levee stairs with his son at 6 a.m. without being
+  asked twice, and then fall asleep in the recliner during the film
+  session that night. Both of those are love. Neither is a speech.
+- **Mother — Tonya Franklin**, 42 (`FIXED-JR` name). Cosmetologist;
+  chair in a small suite she rents, book full most weeks, phone full of
+  client messages at hours no salon should keep. Tonya is the house's
+  loudest laugh and its shortest fuse, sometimes within the same hour.
+  She spends too much on shoes, argues with Jerome about it using
+  arithmetic, and wins most of those arguments because her arithmetic is
+  better. She records her kids' games on her phone — vertical, half the
+  field out of frame, narrating — and also keeps, in no system anyone can
+  decode, photos, church programs, report cards, a couple of newspaper
+  clippings, and an heroic quantity of random receipts. It is a mom's
+  pile, not an archive with a thesis. She is proud of Ka'Von in the
+  specific, embarrassing, phone-in-your-face way mothers are, and she
+  also once made him miss curfew enforcement's finest hour by keeping
+  him at the salon until 10 because a client's color ran long. She
+  apologised with gumbo. He accepted. Both moved on.
 
-### Grandmother & the house's centre
+### Grandmother
 
-- **Mama Rose Franklin**, 71 (`INVENTED-DRAFT`). Jerome's mother, the
-  family's anchor tenant in every sense: her house two streets over is
-  where Sunday dinners, Saints games, hair appointments and emergencies
-  all happen. She rode out Katrina with this family and keeps its stories
-  like scripture — who cooked for whom, who came back first, which
-  pictures were saved. Ka'Von eats her red beans on a schedule older than
-  he is and still gets Sunday quality-control questions about his grades
-  from a woman who kept receipts on the entire street. She is also the
-  only person allowed to make him laugh on a bad film night.
+- **Mama Rose Franklin**, 71 (`INVENTED-DRAFT`). Retired school cafeteria
+  worker — she can still tell you what 400 children will and won't eat,
+  which she does regularly and at length. Her house two streets over is
+  Sunday-dinner central: red beans, fried chicken, somebody's cousin
+  nobody can place, a Saints game nobody agrees about, and a weather
+  forecast delivered like scripture. Rose is forgetful about passwords,
+  ruthless about dominoes, partial to Malik in a way she denies unevenly,
+  and entirely capable of liking one grandchild's game more than another's
+  on any given Sunday and saying so. She is not wise in the movie way.
+  She is funny, stubborn, tired sometimes, and the reason the family
+  eats together at all.
 
 ### Siblings
 
-- **Sister — Jasmine Franklin**, 23 (`INVENTED-DRAFT`). Five years older,
-  the family's first college student the hard way: Delgado Community
-  College classes between night shifts as a CNA, now finishing a nursing
-  degree, debt-light and exhausted and immovable. Jasmine is the practical
-  mind — she did FAFSA forms at the kitchen table at 1 a.m., she can read
-  a scholarship letter faster than any coach can write one, and she is the
-  person Ka'Von calls from recruiting visits with a phone under the table.
-  When the LSU call comes, Jasmine is the one who asks the only question
-  that matters — *"is that in writing anywhere?"* (It is not. It never
-  was. The shoebox gets a new, empty folder that night.)
-- **Brother — Malik Franklin**, 12 (`INVENTED-DRAFT`). Baby of the house,
-  middle-school trumpet player in a brass-band tradition his great-uncles
-  would recognise. Malik thinks Ka'Von hung the moon and says so in front
-  of girls, coaches and recruiters with no shame whatsoever. He is the
-  lightness and the audience: driveway games, second-line dancing in the
-  kitchen, a little brother whose trumpet practice Ka'Von has sat through
-  on the porch more times than any film session. Whatever city football
-  takes Ka'Von to, Malik's band concerts are on the calendar in pencil he
-  pretends isn't there.
+- **Sister — Yasira Franklin**, 24 (`FIXED-JR` first name). Five years
+  older, working nights as a CNA and taking nursing classes in the
+  seams of that schedule, which means she is exhausted much of the time
+  and honest about it. Yasira loves her little brother without
+  reservation *and* is sometimes resentful anyway — of the recruiting
+  calls at dinner, of the house revolving around a seventeen-year-old's
+  season, of being the family member who did college the expensive,
+  slow way while everybody assumes Ka'Von's ride is free. She says some
+  of that out loud, at kitchen-table volume, and then helps him fill out
+  forms anyway. She misses games after night shifts because she is
+  asleep, not because of symbolism, and she has a car that eats money
+  (alternator, then tires), a boyfriend situation that changes by the
+  month, and a laugh people in the grocery store turn around for.
+  Ka'Von calls her about money and test dates and girl problems; she
+  answers maybe the third time, reads the document he sends a photo of,
+  and tells him the truth in one sentence. Not a perfect sentence. A
+  tired, specific one.
+- **Brother — Malik Franklin**, 12 (`INVENTED-DRAFT`). Middle-school
+  trumpet, big opinions, little filter. Malik idolises Ka'Von in the
+  pure way only a younger brother can — and is also a normal twelve-
+  year-old who steals his brother's snacks, imitates his walk until
+  chased, gets embarrassed when Ka'Von shows up at his band concert in
+  cleats, and has forgotten more of Ka'Von's games than he has attended
+  when something better was on. Ka'Von sits through trumpet practice on
+  the porch and pretends the squeaky first month never happened. Malik
+  thinks the LSU pull was "the dumbest thing ever" and says so to adults
+  in a way that has made more than one family dinner go quiet. He is
+  not a symbol of lightness. He is a kid.
 
-### Extended family texture
+### Uncle
 
-- **Uncle Raymond "Uncle Ray" Baptiste**, 50 (`INVENTED-DRAFT`). Tanya's
-  brother, trombone player with a Social Aid & Pleasure Club, the man
-  New Orleans calls when a funeral needs to turn into a celebration in
-  the street. Ray taught Ka'Von his footwork — literally, as a kid
-  dancing second lines at family cookouts — and his philosophy in one
-  sentence: *"Joy is how we carry hard things here."* Ray plays Ka'Von's
-  signing day like a small parade and his bad days like nobody died,
-  which, at a Franklin family table, is the same skill.
+- **Uncle Raymond "Ray" Baptiste**, 50 (`INVENTED-DRAFT`). Tonya's brother;
+  trombone on weekends with a Social Aid & Pleasure Club — funerals,
+  second lines, gigs that pay in cash and beer. Ray is late to most
+  things, funny in a dry way, currently arguing with his own truck, and
+  no more profound than anyone else at the table. He taught the boys to
+  dance at cookouts because that's what uncles at cookouts do, and his
+  advice, when he gives any, tends to come while he's fixing something
+  with his hands and sounds like this: "Eat something. Sleep. You'll
+  feel different Tuesday." It happens to be good advice. He'd be annoyed
+  to be quoted as a philosopher.
 
-### The house rules
+### The house, day to day
 
-1. School, then the shoebox. (Grades first; Tanya checks the eligibility
-   list herself every Friday, not the school's word for it.)
-2. Nobody promises you anything in this family — including LSU. (Jerome's
-   rule, written long before it had teeth: a verbal is a hope, get the
-   paper.)
-3. Work shows. (Levee stairs, stock-tank ice baths, summer port-yard
-   loading days with Jerome from age 16 — earned, unpaid, non-negotiable.)
-4. Sunday dinner at Mama Rose's, win or lose, scholarship or no scholarship.
+No mottoes on the wall. The actual rules, as enforced:
+
+1. School eligibility gets checked on Fridays, by Tonya, herself, because
+   she doesn't trust the school's list and says so.
+2. Chores are chores — trash, yard, dishes — and football stars do them
+   too, badly on Tuesdays.
+3. Sunday dinner at Mama Rose's. You're expected. If you have film, you
+   eat first and watch later; her house, her schedule, argue with her.
+4. Money conversations happen at the table, out loud, with numbers. The
+   kids have always known what things cost. It isn't anxiety. It's just
+   how this house has always operated.
 
 ### Football path to senior year
 
-Ka'Von was a Pop Warner legend coaches complained about — a 10-year-old
-running back other Eastside parents came to watch. He stayed that kid.
+Ka'Von was a Pop Warner standout, a high-school starter as a sophomore,
+and by senior year the Eastside's worst-kept secret — to the Eastside.
 
-- **High school (`INVENTED-DRAFT`): East New Orleans High**, a small,
-  proud program in a city stacked with famous football schools
-  (the Karrs and St. Augustines of the world get the *Advocate* embeds;
-  East New Orleans gets a three-paragraph roundup if the printer works).
-  The Wolves run a throwback power offence — wing-T bones, fullback
-  dive, Ka'Von as the feature tailback and occasional wildcat. Nobody in
-  college football runs that offence, and nobody's recruiting database
-  tags a school that does.
-- **Coach Alvin "Coach Tut" Mitchell**, 58 (`INVENTED-DRAFT`). Former
-  Southern University back, Eastside lifer, keeps the season stats in a
-  ruled notebook in the same handwriting he used in 1998. Tut does not
-  do Twitter recruiting threads, does not send hudl-style highlight
-  emails, does not drive his kids to camps two parishes over — partly
-  principle, partly poverty of infrastructure, entirely costly. He
-  believed in Ka'Von completely and told him so with carries: 28 a game
-  as a junior, an offence built so a college scout would have to be
-  blind to miss the numbers if one ever came.
-- **The production (`FIXED-JR` shape; numbers `INVENTED-DRAFT`):** three-
-  year starter, conference records tumbling as a junior and senior —
-  drafted senior line: 2,347 rushing yards and 31 touchdowns, career
-  rushing record passed in the last regular-season game while the local
-  radio crew read his name off a printed sheet Tut's booster had faxed
-  over. He also returned kicks and played enough safety in emergencies
-  that one area scout's whole file reads like a trivia question. Coaches
-  who saw him called him "college back, easy." There just weren't any
-  coaches who saw him.
-- **Why nobody offered (the honest mechanics):** small school, wing-T
-  production discount, 5'10" and 4.5-speed on film that never reached a
-  campus evaluator, junior camp circuit missed because the family budget
-  wasn't paying for showcase weekends in three states, and a head coach
-  whose idea of advocacy was a phone call and a mailed VHS-era résumé.
-  Tulane's staff — recruiting East New Orleans for a decade — saw him at
-  their own satellite workout as a junior, offered early, and meant it
-  in writing. LSU offered late, after a spring workout, and meant it
-  the way verbal offers are meant.
+- **East New Orleans High** (`INVENTED-DRAFT`) runs a power offence from
+  another era: wing-T bones, fullback dive, counters, and a feature
+  tailback who carries it 25–30 times a game. It wins the district.
+  It also means his production lives in an offence no college runs, at a
+  school two parishes of famous programs overshadow without trying —
+  the Karrs and St. Augustines get the recruiting writers; East New
+  Orleans gets a roundup paragraph when the printer works.
+- **Coach Alvin "Coach Tut" Mitchell**, 58 (`INVENTED-DRAFT`). Been at
+  the school since the last century, Southern University man, keeps
+  season stats in a ruled notebook and reads them aloud on Mondays
+  whether the room wants them or not. Tut is stubborn, computer-shy to
+  the point of comedy (his "film sending system" is a booster with a
+  good laptop), forever feuding mildly with the front office about
+  bus money, and entirely sincere about his players. He runs the
+  offence he knows with the staff he has. He believes — correctly, as
+  it turns out — that his tailback is a college player. He has never
+  learned to make the rest of the world's machines believe it for him.
+  Ka'Von runs extra stairs with Tut on mornings when Tut's knee hurts
+  too much to climb them himself, and helps him carry the notebook the
+  way you'd help any older man you respect. Neither of them comments
+  on the symbolism, because there isn't any to them. It's Tuesday.
+- **The numbers (`FIXED-JR` shape — conference records, ridiculous career;
+  figures `INVENTED-DRAFT` placeholders for the RTG build):** three-year
+  starter; drafted senior line 2,347 rushing yards, 31 TDs; school career
+  rushing record in the final regular-season game. He returns kicks,
+  fills in at safety when the roster thins, and is the player opposing
+  bands use as a bathroom break. College men who came to East New Orleans
+  for other reasons left asking about the running back. Almost none came.
 
-### The LSU pull — signing week, senior year (`FIXED-JR` event; texture `INVENTED-DRAFT`)
+### Why the recruiting went the way it went
 
-He verballed to LSU in the summer before his senior season. Baton Rouge
-radio learned his name. Jerome wore the cap to the port. Malik wore the
-jersey to school. The family shoebox got its proudest folder.
+Not a conspiracy — a pile-up of ordinary reasons, which is why it stings
+the way it does:
 
-Then, in the final week before signing day, LSU's numbers came due: a
-five-star back from Texas flipped late, a returning veteran stayed, and
-the staff did the arithmetic out loud to a seventeen-year-old on a phone
-call his mother recorded the date of but — Tanya will tell you forever —
-never the content of in her own memory of it. The offer was "no longer
-available." No meeting. No visit. A voicemail-length explanation about
-roster management, delivered to a kid who had worn that jersey to church.
+- The offence: wing-T production gets discounted by evaluators
+  reflexively, fairly or not.
+- The exposure: no camp circuit beyond one Tulane workout the family
+  drove to themselves; no seven-on-seven showcase season; a head coach
+  whose advocacy predates email.
+- The measurables file: 5'10″, 195, high-4.5s — good, not a burner, and
+  at a small school that reads as "maybe" to a regional scout with
+  forty schools on his board.
+- **Tulane** recruited him the whole way, offered in writing, and held
+  it. **LSU** offered after a spring workout and a junior-season tape
+  a booster mailed. Both things were true at once for months, and the
+  family believed the bigger one because everybody in the East would
+  have.
 
-What the family did next is the Franklin file's defining week: nobody
-screamed at anybody. Jasmine got the Tulane offer letter out of the
-shoebox and confirmed the paper was real. Jerome drove to the levee and
-ran stairs alone, then came home and said house rule 2 out loud so his
-son would hear it from him and not from the walls. Tut called two
-coaches he knew and got two voicemails and one "we'll keep an eye out,"
-and then ran practice like the season still mattered, because it did.
+### Signing week, senior year (`FIXED-JR` event; texture now deliberately ordinary)
 
-He signed with **Tulane** — in New Orleans, twenty minutes from his front
-door — at a folding table in a school gym, with Mama Rose's red beans
-waiting at home and Uncle Ray's trombone in the parking lot playing him
-off like a parade. Jerome's line that night, recorded by every local
-outlet that finally showed up: *"They had their chance to pick him.
-Tulane picked him first. Now everybody gets to watch."*
+He verballed to LSU the summer before his senior season. It was a big
+week in the house. It was also, to hear Tonya tell it now, a week of
+phone calls, a borrowed LSU cap, Malik wearing his jersey to school, and
+Jerome telling the guys at the port with the studied casualness of a man
+who has said the wrong thing before and learned.
+
+Signing week, the call came — not a sit-down, a phone call, during a
+salon day. The five-star from Texas flipped. A veteran stayed. The
+roster math, delivered in a calm adult voice, un-offered him. Tonya
+wrote the date on the back of a receipt. Nobody in the house has a
+better version of the sentence than that, years of retelling included,
+because nobody remembers it perfectly — which is realistic, and which
+Tonya will tell you is the part that still makes her mad: a decision
+that big, and she can't quote it back.
+
+The days after were not a movie. Jerome went quiet at dinner and fixed
+the truck's brakes instead. Yasira, home between a shift and a class,
+read the Tulane offer letter out loud at the table because somebody had
+to say what was still true, and got bored halfway through the fine
+print and became Yasira about it — *"Whatever. Page two matters. Sign
+the page two thing."* Ka'Von missed a workout. Tut ran practice. Dre
+came over and they played video games badly and said almost nothing,
+which is what best friends are for. Mama Rose fed everybody and
+announced, to no one in particular, that LSU's loss-fixing would be
+watched with interest.
+
+He signed with Tulane at a table in the school gym. There were photos.
+Uncle Ray's trombone was, in fact, in the parking lot, because Ray plays
+in the parking lot at half the events in this family's life, and nobody
+thought it was a parade at the time. Jerome said something to the local
+reporter who'd finally come — something short and tired and not very
+quotable — and then helped fold the table.
 
 ### School off the field
 
-Eligible by design and proud of it — Tut checks grades himself, and
-Ka'Von's transcript is a B+/A− grid of a kid who learned early that the
-eligibility list is also a recruiting document. Working-class realism:
-weekend and summer work from 16 — port-yard loading days with Jerome,
-lawn work in the East, a summer at a bakery counter his girlfriend's
-family runs (below) that taught him more about patience than football
-ever did. No car of his own; he gets rides from Dre and Jasmine and
-earns the gas money back in exactly the way a kid from that house would.
+Grades: eligible, checked, unremarkable in the way of a kid working
+enough jobs to know homework is a negotiation. He is not a bad student;
+he is a tired one. He has failed one quiz spectacularly by
+studying the wrong chapter and tells that story on himself more often
+than his ribbing teammates do. Work: summer weekends loading at the port
+with Jerome from 16 (paid, hot, character-building in the unglamorous
+sense that most character is built), lawns in the East for cash, one
+summer at the bakery counter where Amaya's family works — a job he was
+correctly terrible at in week one and merely slow at by August. He has
+no car; he rides with Dre, Yasira when she's awake, and Jerome when the
+ship schedule allows, and pays people back in food with a reliability
+his chore record does not match.
 
 ### Friendships
 
-- **DeAndre "Dre" Coleman**, 18 (`INVENTED-DRAFT`). Next-door neighbour,
-  play-cousin, East New Orleans quarterback who handed Ka'Von the ball
-  300 times and took exactly none of the credit in public. Dre is headed
-  to **Southern University** (HBCU, in Baton Rouge — an hour from LSU,
-  a fact both of them find hilarious and significant) on a football
-  scholarship as a defensive back. Dre is the funniest person in
-  Ka'Von's life and the only one who can make him put the shoebox down.
-  Their senior-year test is already written: Dre signs in Baton Rouge,
-  Ka'Von signs twenty minutes from home, and the kid who got pulled by
-  the LSU machine watches his best friend thrive in the same city on his
-  own terms. Dre will be in the rehab room in his junior year of college
-  whether Ka'Von asks or not. (That year is future lore; the bond that
-  puts him there is built here.)
+- **DeAndre "Dre" Coleman**, 18 (`INVENTED-DRAFT`). Neighbour two doors
+  down, "cousin" by long custom, East New Orleans' quarterback. Dre
+  threw less than any QB in the district and handed off like a metronome;
+  his friendship with Ka'Von is mostly kitchen tables, rides, shared
+  headphones, and a group chat that has run since they were thirteen.
+  Dre is funny, occasionally flakes on plans he made himself, is a much
+  better driver than student, and signed with Southern University in
+  Baton Rouge as a defensive back — a real scholarship, his own path,
+  no one's consolation prize. That it's in LSU's city is a joke the two
+  of them have already told each other a hundred times, badly, every
+  time. Dre is not Ka'Von's rock or his witness. He's his best friend,
+  which on most days is a more ordinary and better thing.
 
 ### Romantic life so far
 
-- **Amaya Reed**, 18 (`INVENTED-DRAFT`). East New Orleans track sprinter
-  and long jumper, church youth group since middle school, together
-  since junior year. Amaya is headed to UNO on an education scholarship
-  — she stays in New Orleans, which is the point and the risk: senior
-  spring, a hometown college choice means Ka'Von starts his career
-  twenty minutes from her front door, not three hours away like every
-  other Franklin story would have had it. They have never had Crawford's
-  "we'll see" conversation because Tulane made it unnecessary — and that
-  is precisely the thread college will test: his transfer-up decision
-  after freshman year (destination `TBD-RTG`) is the first time this
-  relationship has to survive geography, and his lost junior year is the
-  first time it has to survive a rehab room. What Amaya does with both
-  is `TBD-RTG`. At signing day they are simply together, uncomplicated,
-  and entirely unprepared for how complicated a backfield committee in
-  another state can make a kitchen table.
+- **Amaya Reed**, 18 (`INVENTED-DRAFT`). Track sprinter/jumper, UNO-bound
+  on an education scholarship, together since junior year. The
+  relationship is, by senior-spring standards, boring in the healthy
+  way: rides to each other's games, arguments about nothing (a missed
+  text, a movie he fell asleep in, whose mother is more embarrassing at
+  the salon), make-ups over gas-station snacks. She came to the Tulane
+  signing with a Tulane shirt she bought that weekend and got paint on
+  it at work. Tulane keeps him twenty minutes from home, so nobody has
+  had a long-distance conversation yet — which means the first real
+  test of this relationship isn't distance at all. It's his transfer-up
+  decision after freshman year (`TBD-RTG`), and later a junior year
+  spent mostly in rehab rooms (`FIXED-JR` shape). Amaya as drafted is
+  not written as a saint-in-waiting for either. She's a girl with her
+  own classes, her own meet schedule, and opinions about both.
 
-### Money & reality
+### Money, as this house actually experiences it
 
-This is the file where money is not a metaphor. Jerome's union wages are
-good when the ships come; Tanya's chairs are steady; Jasmine's CNA shifts
-pay for her own books; Mama Rose's house is paid off and priceless. The
-family has never missed a mortgage payment and has never had slack.
-A full Tulane scholarship is not a headline to the Franklins — it is a
-household economic event, the first free four years of higher education
-anyone in the home generation has been offered, and the reason the LSU
-pull hurt financially as well as spiritually: the dream school was also
-the expensive one, and the hometown school that believed first was also
-the one that made the arithmetic kind. Ka'Von understands exactly what a
-scholarship is worth because he has watched his sister earn nursing
-credits between night shifts. His freshman-year transfer decision will
-be made by a young man who knows what leaving a free education costs —
-which is not the same as a young man who won't leave.
+Not rich, not broke, not a metaphor. Jerome's overtime swings. Tonya's
+chair is steady and her supply costs aren't. Yasira's tuition and car
+are a standing line item everyone at the table can recite. Mama Rose's
+house being paid off is the family's real inheritance and everyone knows
+it. A full Tulane scholarship lands in this house as a relief *and* a
+loss — LSU was the dream, whatever the arithmetic — and the family does
+not pretend otherwise in either direction. Ka'Von knows what his sister
+pays per credit hour between night shifts; that knowledge is in him
+every time a recruiting decision is made, not as nobility, just as
+math he grew up hearing at the table. Whether he leaves a free ride
+after freshman year for a bigger stage is a decision that exact math
+will be part of — along with being nineteen and ambitious, which is
+also allowed to be a reason.
 
-### Habits & tells
+### Habits & tells (small, observable, un-symbolic)
 
-- Levee stairs at dawn with Jerome since he was 13; stock-tank ice baths
-  in the yard, year-round, no discussion.
-- Keeps no highlight reel of his own — Tanya's shoebox is the archive, and
-  he still won't self-promote on social media. "Tape is tape" (Tut's line,
-  Ka'Von's religion).
-- Calls the stats himself: if the roundup missed his line, he knows the
-  number anyway because Tut reads the notebook aloud on Mondays.
-- Second-line footwork from Uncle Ray's cookouts — the cut at the second
-  level looks like a dance step because, rhythmically, it is one.
-- Pre-game: Mama Rose's voice note (a prayer and a food order, in that
-  order), right cleat first, and Malik's trumpet-warmed-up text: "band
-  is better than your blocking was, don't make me come over there."
-- Hates being called a "sleeper." Corrects it once, politely: *"I was
-  asleep on their desk. I wasn't asleep."*
+- Levee stairs with Jerome some mornings — when both of them are willing;
+  not a sacrament, a habit two men in a house fell into.
+- Ice baths in the stock tank in the yard. Malik uses it as a pool in
+  July and has been told, monthly, that it is not a pool.
+- Sleeps badly the night before games. Texting Dre at 1 a.m. about the
+  opponent's linebackers is his actual pre-game ritual.
+- Northwest of neat: football gear clean, room a disaster, school bag
+  an archaeological site. Tut has given up on the bag.
+- Bad at being interviewed. Says "yes sir" too much, answers the
+  question he wishes they'd asked about twice a week, and is funnier
+  with kids around than with adults and a microphone.
+- Forges nothing, exaggerates stats at cookouts until Tonya corrects the
+  record from the other room. The correction is part of the ritual.
+- When hurt or embarrassed he goes quiet, replies in fewer words for a
+  day or two, and fixes something with his hands — usually the truck,
+  badly. Yasira can read it before Jerome can.
 
-### The flaw he carries into college
+### The flaw he carries into college (unpolished version)
 
-Ka'Von measures belief by actions only — the LSU lesson installed
-permanently. He trusts paper over voices, which is wisdom; and he takes
-longer to trust *people* than anyone in his life can afford, which is
-the bill coming due. At Tulane he must learn to believe a staff that held
-his offer in writing, to lobby for carries without feeling like he's
-begging, and to let Dre and Amaya and Jasmine carry weight he insists on
-carrying alone. The draft-lore version of the same flaw is already
-visible: a young man who will not demand touches in a senior committee
-to prove a point, who will split carries with the lead back who took his
-job while he rehabbed and call it fairness. Patience got him here.
-Patience, priced by NFL draft boards, is also what will drop him to
-round 6 — and what will make him exactly Whitfield's kind of pick.
+Ka'Von is slow to trust voices and fast to trust paper, which at
+Tulane means he'll believe the scholarship letter before he believes
+the depth chart — sometimes correctly. He doesn't lobby. He doesn't
+campaign for carries, doesn't work the staff the way older college
+backs do, and if he thinks a coach has decided about him he tends to
+stop making his case and just wait to be proven right, which is a
+terrible media strategy and a worse locker-room one. He also holds a
+grudge the way the house holds a receipt: filed, dated, produced at
+parties. LSU is that folder. It will fuel him. It will also, on the
+wrong Tuesday of his college career, make him hear a routine coaching
+decision as a betrayal that isn't one. The senior-year committee —
+splitting carries with the back who took his job during rehab — will
+test whether patience is his strength or his hiding place. He probably
+won't know, and neither will we, until RTG writes it.
 
 ### Open threads at signing day (all `TBD-RTG` unless `FIXED-JR`)
 
-- Tulane freshman season: carries, depth chart, All-Conference shape
-  (`FIXED-JR` outcome class; the lived season is RTG's).
-- The transfer-up decision at freshman season's end — destination school
-  decided live in the portal moment (`TBD-RTG`, JR 2026-12-11); LSU-loop
-  vs clean hatred is that decision's fork, recorded in the evolution log.
-- Amaya at UNO; Dre at Southern in Baton Rouge; Malik growing up;
-  Jasmine finishing nursing school debt-free.
-- Whether the shoebox's empty LSU folder ever stops being the first thing
-  he thinks about in a tunnel.
+- Tulane freshman season and depth chart (All-Conference `FIXED-JR` outcome).
+- The transfer-up decision at freshman season's end — destination decided
+  live in the portal moment (`TBD-RTG`); LSU-loop vs clean hatred is that
+  decision's fork, kept in the evolution log, not pre-ruled.
+- Amaya at UNO; Dre at Southern; Yasira's car, classes and boyfriend
+  situation (all continuing ordinary lives, tracked only as they touch
+  the file); Malik growing up.
+- The LSU folder in the shoebox — paper Tonya still can't decode the
+  system of, containing, among other things, one phone-call date written
+  on the back of a receipt.
 
 ## Future shape (`FIXED-JR` — lived in RTG, not pre-written here)
 
-Freshman: Tulane, All-Freshman/All-Conference at 18 → Sophomore (19):
-transfer up, elite campaign (Doak conversation) → catastrophic injury into
-the sophomore playoffs → Junior (20): entire season lost to rehab →
-Senior (21): committee comeback behind the lead back who took the job →
-Draft at 22, rounds 6–7, same draft as Davis. See `timeline.md`.
+Tulane freshman All-Conference at 18 → transfer up, elite sophomore
+campaign at 19 (Doak conversation) → catastrophic injury into the
+sophomore playoffs → junior season (20) lost to rehab → senior (21)
+committee comeback behind the lead back who took the job → draft at 22,
+rounds 6–7, same draft as Davis. See `timeline.md`.
 
 ## Evolution log
 
-- 2026-12-11 — Stub → lore brief v0.1: same-draft timing, overlooked theme,
-  betrayal + Doak shapes, 6/7 fall `TBD-JR`.
-- 2026-12-11 — v0.3: New Orleans/LSU + pulled offer locked; catastrophic
-  injury shape with realism note (small-school Doak back ~3rd–4th round
-  pre-injury today, so 6/7 is the realistic fall).
-- 2026-12-11 — v0.4: JR's timeline (Tulane Fr 18 → transfer-up elite So 19
-  → injury into So playoffs → lost Jr 20 → committee Sr 21 → draft at 22).
+- 2026-12-11 — Stub → lore brief v0.1 (same-draft timing, overlooked theme,
+  betrayal/Doak shapes, 6/7 fall `TBD-JR`).
+- 2026-12-11 — v0.3: New Orleans/LSU + pulled offer; catastrophic injury
+  shape; realism note (small-school Doak back ≈3rd–4th round pre-injury,
+  so 6/7 is a realistic medical fall).
+- 2026-12-11 — v0.4: JR timeline (Tulane Fr 18 → transfer-up elite So 19 →
+  injury into So playoffs → lost Jr 20 → committee Sr 21 → draft at 22).
 - 2026-12-11 — v0.5: transfer destination deferred to the post-freshman
   portal moment (`TBD-RTG`).
-- 2026-12-11 — **v0.6: full origin** (this draft). New Orleans East family
-  cast (Jerome/Tanya/Jasmine/Malik, Mama Rose, Uncle Ray), East New
-  Orleans High + Coach Tut Mitchell wing-T/no-exposure mechanics, the LSU
-  signing-week pull and Tulane gym-table signing, Dre Coleman (Southern,
-  Baton Rouge) and Amaya Reed (UNO, stays home) as the college-test bonds,
-  scholarship-as-economics money reality. All cast `INVENTED-DRAFT`;
-  JR lore facts unchanged.
+- 2026-12-11 — v0.6: full origin draft (New Orleans East cast, Tut Mitchell
+  wing-T no-offers mechanics, LSU signing-week pull, Tulane signing).
+- 2026-12-11 — **v0.7: humanized pass (JR-directed).** Mother renamed
+  **Tonya Franklin**, sister renamed **Yasira** (`FIXED-JR`). Removed the
+  seamless thematic mirroring of v0.6: Jerome's injury-echo backstory cut
+  (he was a backup who didn't get recruited, and says so boringly),
+  Tonya's shoebox demoted from symbol to a mom's pile, Yasira given
+  fatigue/resentment/car trouble instead of the perfect line, Uncle Ray
+  and Mama Rose de-saged, scripted perfect quotes removed from the
+  signing-week sequence, and Ka'Von himself given ordinary faults
+  (messy, sulky, bad texter, falls asleep in movies). Locked JR events
+  unchanged: LSU pull, Tulane signing, conference records, timeline.
 
 ## JR open questions
 
-1. East New Orleans + this family cast (Jerome/Tanya/Jasmine/Malik,
-   Mama Rose, Uncle Ray) — keep, rename, recast?
-2. Father Jerome's own lost knee at 17 as the echo — keep, dial down, cut?
-3. Coach Tut Mitchell + wing-T/no-exposure mechanics as *why* nobody
-   offered — keep?
-4. Amaya Reed staying home (UNO) so the transfer-up decision becomes the
-   distance test — keep for RTG, or rename/recast?
-5. Dre Coleman to Southern in Baton Rouge (the LSU-city irony) — keep?
-6. Numbers (2,347/31 senior year, 5'10" 195, 4.5s) are draft texture for
-   the RTG build to set for real — acceptable placeholder scale?
+1. **Tonya** / **Yasira** spellings locked in v0.7 — their humanized
+   versions (Tonya's shoe-buying arithmetic fights, Yasira's night-shift
+   resentment + car trouble) feel right, or dial any of it?
+2. Jerome with *no* football-tragedy backstory (just a backup who says
+   so) — better, or do you want some of the father's own story back in
+   a plainer form?
+3. Ka'Von's ordinary faults as listed (grades-the-night-before, sulks,
+   bad bag, quiet-when-hurt) — enough human texture, or add/remove?
+4. Amaya's "boring in the healthy way" register and Dre's ordinary best-
+   friend register — keep at this temperature?
