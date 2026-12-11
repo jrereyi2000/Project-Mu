@@ -3,13 +3,14 @@ Offline progression fit (docs/done/MADDEN_PILOT_AND_TUNING_PLAN.md §2.4, S6).
 
   python3 -m engines.tuning.progression_fit <snapshot.json> [--seasons 5] [--budget 200] [--seed 0]
                                             [--out data/tuning/progression_fit.json] [--careers CSV] [--no-hold-shape]
+                                            [--census]
 
 Replays Project Mu's progression engine (engines/progression.py, its pure functions only: seed_player_ceiling,
 compute_player_delta, upkeep_term, performance_term, simulated_performance, calibrate_league_term) over N seasons from a pc_save_reader snapshot league, scores the replayed league, and
 searches the engine's module-level constants for a better score. It RECOMMENDS constants: it never writes
 engines/progression.py (V2 core U7 owns that file). Patching is in memory, for one replay, and always restored.
 
-replay(snapshot, seasons=5, params=None, seed=0) -> league history
+replay(snapshot, seasons=5, params=None, seed=0, hold_shape=True, retain_players=False) -> league history
   League: every player on a real team (TeamIndex 0-31; not Draft, FreeAgent or Retired). OVR level only (the ratings
   layer, apply_ratings_progression, isn't replayed: the fit's targets are about OVR and careers).
   Each season, in the engine's own order (progression.run_simulation):
@@ -39,6 +40,17 @@ replay(snapshot, seasons=5, params=None, seed=0) -> league history
      labels, as run_simulation (the engine has no dev lottery since the receipt-driven progression). Years pro + 1.
   5. Rookies: each leaver is replaced by a rookie of his position group on his team, cloned from the snapshot's own
      rookie class (players with years_pro 0: OVR +-1, position, age, dev), so the league keeps its size and mix.
+
+  retain_players=True additionally keeps, in every replayed season, one "player_seasons" record per player on the
+  roster at that season's top (leavers included: they were assigned games that season) and one "exits_detail" record
+  per leaver (forced=True marks the age cliff, where the engine's exit hazard is None). These are the cohorts the
+  long-horizon fit scores (LONG_HORIZON_PROGRESSION_FIT_PLAN §2.1); the default False returns exactly the previous
+  shape. Games/starters are assigned at the season top, exits are drawn after them, leavers do not progress, and
+  rookies are created at the season's end with years_pro 0, so a generated rookie's entry_season is the first
+  sim_s whose top-of-roster record carries him and an exited player's last season is the sim_s at whose top he was
+  last recorded (career length = last - entry + 1). A snapshot-origin player's entry_season is
+  first_replay_season - years_pro, an approximation: seasons missed before the snapshot are invisible, so those
+  cohorts are flagged and are not the primary career cohort.
 
 fit(snapshot, budget=200, seed=0) -> {params, score_before, score_after, detail, ...}
   A coordinate search over TUNABLES (each constant or tuple element with a step and bounds): try +step then -step,
@@ -236,8 +248,22 @@ def _production(group, rows):
     return P.production(group, line)
 
 
+def _draft_fact(value):
+    """Madden's draft facts as the save reader normalizes them (pipeline/save_reader/pc_save_reader.mjs draftFacts):
+    a round/pick of 0, missing or null is undrafted/unset -> None."""
+    if value is None:
+        return None
+    try:
+        value = int(value)
+    except (TypeError, ValueError):
+        return None
+    return value if value > 0 else None
+
+
 def league_from_snapshot(snapshot):
-    """The replay's starting league from a pc_save_reader snapshot (see the module docstring)."""
+    """The replay's starting league from a pc_save_reader snapshot (see the module docstring). Players and the
+    reference rookie class keep Madden's draft facts (draft_round/draft_pick, None when undrafted), the input the
+    long fit's A6/drafted cohorts need (LONG_HORIZON_PROGRESSION_FIT_PLAN §2.1, S5)."""
     year = _last_year(snapshot)
     players, injured = [], 0
     for p in snapshot.get("players", []):
@@ -253,7 +279,9 @@ def league_from_snapshot(snapshot):
         players.append({"pid": int(p["pgid"]), "team": team, "position": pos, "engine_position": POSITIONS.get(pos, pos),
                         "group": group, "age": int(p.get("age") or 25), "ovr": int(p["overall"]),
                         "dev": DEV_TRAITS.get(p.get("dev_trait") or "Normal", "Normal"),
-                        "years_pro": int(p.get("years_pro") or 0), "last_games": games, "last_prod": prod})
+                        "years_pro": int(p.get("years_pro") or 0), "last_games": games, "last_prod": prod,
+                        "draft_round": _draft_fact(p.get("draft_round")),
+                        "draft_pick": _draft_fact(p.get("draft_pick"))})
     players.sort(key=lambda x: x["pid"])
     starters = _starters(players)
     role = {"starter": [], "backup": []}
@@ -269,7 +297,8 @@ def league_from_snapshot(snapshot):
     by_group = defaultdict(list)
     for p in players:
         by_group[P.shape_group(p["engine_position"])].append(p["ovr"])
-    rookies = [{k: p[k] for k in ("position", "engine_position", "group", "age", "ovr", "dev")}
+    rookies = [{k: p[k] for k in ("position", "engine_position", "group", "age", "ovr", "dev",
+                                  "draft_round", "draft_pick")}
                for p in players if p["years_pro"] == 0]
     s = snapshot.get("season", {})
     return {"_league": True, "players": players, "rookies": rookies,
@@ -314,6 +343,20 @@ def years_band(years_pro):
     return next(label for lo, hi, label in YEARS_BANDS if lo <= (years_pro or 0) <= hi)
 
 
+def snapshot_census(snapshot, path=None):
+    """The snapshot census the long-horizon fit needs before its cohorts mean anything (plan §2.1, R3): total
+    players, the replay's league size, the reference rookie class size, and draft-facts coverage on that class
+    (rounds 1-7, per round, and undrafted/unset). Builds the league and never replays."""
+    league = league_from_snapshot(snapshot)
+    refs = league["rookies"]
+    rounds = Counter(r.get("draft_round") for r in refs if r.get("draft_round") in range(1, 8))
+    drafted = sum(rounds.values())
+    return {"snapshot": path, "players_total": len(snapshot.get("players") or []),
+            "rostered": len(league["players"]), "reference_rookies": len(refs),
+            "draft_facts": {"drafted_1_7": drafted, "per_round": {str(i): rounds.get(i, 0) for i in range(1, 8)},
+                            "undrafted_or_unset": len(refs) - drafted}}
+
+
 # ---------- replay ----------
 
 def _performance(roster, league, yr, sim_s, seed):
@@ -342,21 +385,36 @@ def _performance(roster, league, yr, sim_s, seed):
     return perf
 
 
-def replay(snapshot, seasons=5, params=None, seed=0, hold_shape=True):
+def replay(snapshot, seasons=5, params=None, seed=0, hold_shape=True, retain_players=False):
     """Replays engines/progression.py over `seasons` seasons from a snapshot (or a league_from_snapshot result).
     Deterministic for a seed. Returns {"start": shape, "seasons": [per-season shape, exits, retention and games by
-    years pro, league terms], ...}."""
+    years pro, league terms], ...}. `retain_players=True` adds the per-season "player_seasons" and "exits_detail"
+    records the long-horizon cohorts read (see the module docstring); False keeps today's return exactly."""
     league = snapshot if snapshot.get("_league") else league_from_snapshot(snapshot)
     with patched(params):
-        return _replay(league, seasons, seed, hold_shape)
+        return _replay(league, seasons, seed, hold_shape, retain_players)
 
 
-def _replay(league, seasons, seed, hold_shape):
+def _forced_exit(player, cut_line):
+    """True exactly when the exit hazard is None: the age cliff in engines/progression.py exit_hazard. Detected
+    through the engine's own rule (the same group mapping the shared step uses), never a copy of the age test."""
+    hazard = P.exit_hazard({"age": player["age"], "years_pro": player["years_pro"], "ovr": player["ovr"],
+                            "group": P.shape_group(player.get("engine_position") or player.get("position"))},
+                           {"cut_line": cut_line})
+    return hazard is None
+
+
+def _replay(league, seasons, seed, hold_shape, retain_players=False):
     aging = fit_aging([])
     roster = [dict(p) for p in league["players"]]
     base = league["shape"]
     size = len(roster)
     next_pid = 10_000_000 + max([p["pid"] for p in roster] + [0])
+    # Retained-history bookkeeping: where each pid came from and the first season he is on a roster. Snapshot
+    # players get the approximate entry season (years pro back from the first replay season); a generated rookie's
+    # entry is stamped at his first top-of-roster season (created at a season's end, years_pro 0).
+    origins = {p["pid"]: "snapshot" for p in roster} if retain_players else {}
+    entries = ({p["pid"]: league["calendar_year"] + 1 - p["years_pro"] for p in roster} if retain_players else {})
     history = []
     for yr in range(1, seasons + 1):
         sim_s = league["calendar_year"] + yr
@@ -382,12 +440,30 @@ def _replay(league, seasons, seed, hold_shape):
             inputs[p["pid"]] = {"starter": starter, "games": games, "missed": missed, "ir": missed >= IR_WEEKS,
                                 "games_missed": (SEASON_GAMES - games) if starter else missed}
 
+        # Retained per-player-season record: everyone on the roster at the season top, leavers included (they were
+        # assigned games above). pre-progression OVR/age/years_pro, as the cohort extraction expects.
+        player_seasons = []
+        if retain_players:
+            for p in roster:
+                entry = entries.get(p["pid"])
+                if entry is None:   # a generated rookie's first top-of-roster season
+                    entry = sim_s
+                    entries[p["pid"]] = entry
+                player_seasons.append({
+                    "pid": p["pid"], "season": sim_s, "age": p["age"], "ovr": p["ovr"],
+                    "years_pro": p["years_pro"], "position": p["position"],
+                    "engine_position": p.get("engine_position"), "group": p["group"], "team": p.get("team"),
+                    "starter": bool(starters[p["pid"]]), "games": inputs[p["pid"]]["games"],
+                    "draft_round": p.get("draft_round"), "draft_pick": p.get("draft_pick"),
+                    "origin": origins.get(p["pid"], "snapshot"), "entry_season": entry})
+
         # 3/5. exits and the coming class, shared with the engine so live and fit cannot drift. The draw is keyed on
         # the season being replayed and this replay's seed (the live engine keys its target season with seed 0).
         # The release cut line stays fixed at the snapshot and the snapshot's own rookie class is used; a snapshot
         # with no rookies falls back to a roster-shaped class, as the fit always did.
         reference_rookies = league["rookies"] or [
-            {k: p[k] for k in ("position", "engine_position", "group", "age", "ovr", "dev")} for p in roster]
+            {**{k: p[k] for k in ("position", "engine_position", "group", "age", "ovr", "dev")},
+             "draft_round": p.get("draft_round"), "draft_pick": p.get("draft_pick")} for p in roster]
         compact = [{"pid": p["pid"], "position": p.get("engine_position") or p["position"],
                     "age": p["age"], "ovr": p["ovr"], "years_pro": p["years_pro"], "team": p.get("team")}
                    for p in roster]
@@ -407,8 +483,22 @@ def _replay(league, seasons, seed, hold_shape):
         for r in rookie_sources:
             src = r["source"]
             next_pid += 1
+            if retain_players:
+                origins[next_pid] = "generated"
+            # {**src} carries Madden's draft facts from the reference rookie (draft_round/draft_pick, None when
+            # undrafted), so a generated rookie inherits its source's draft facts.
             rookies.append({**src, "pid": next_pid, "team": r["replaces"]["team"], "years_pro": 0,
                             "ovr": r["ovr"], "last_games": None, "last_prod": None})
+
+        # Retained exit detail: one record per leaver that season; the season top already recorded his games.
+        exits_detail = []
+        if retain_players:
+            for p in leaving:
+                exits_detail.append({
+                    "pid": p["pid"], "season": sim_s, "age": p["age"], "ovr": p["ovr"],
+                    "years_pro": p["years_pro"], "position": p["position"],
+                    "engine_position": p.get("engine_position"), "group": p["group"],
+                    "forced": _forced_exit(p, league["cut_line"])})
 
         # 4. progression
         prepared = {}
@@ -441,10 +531,14 @@ def _replay(league, seasons, seed, hold_shape):
                              "last_games": None, "last_prod": None})
         roster = sorted(advanced + rookies, key=lambda p: p["pid"])
 
-        history.append({"season": sim_s, "shape": league_shape(roster), "exits": len(leaving),
-                        "rookies": len(rookies), "league_term": terms[0], "star_term": terms[1],
-                        "retention": {k: list(v) for k, v in sorted(retention.items())},
-                        "games": {k: list(v) for k, v in sorted(games_by_band.items())}})
+        season = {"season": sim_s, "shape": league_shape(roster), "exits": len(leaving),
+                  "rookies": len(rookies), "league_term": terms[0], "star_term": terms[1],
+                  "retention": {k: list(v) for k, v in sorted(retention.items())},
+                  "games": {k: list(v) for k, v in sorted(games_by_band.items())}}
+        if retain_players:
+            season["player_seasons"] = player_seasons
+            season["exits_detail"] = exits_detail
+        history.append(season)
         assert len(roster) == size
     return {"start": base, "seasons": history, "players": size, "calendar_year": league["calendar_year"],
             "seed": seed, "hold_shape": hold_shape, "role_games": league["games"],
@@ -705,9 +799,20 @@ def main(argv=None):
     ap.add_argument("--out", default=DEFAULT_OUT, help="fit JSON (the markdown report goes next to it)")
     ap.add_argument("--careers", default=CAREERS_CSV, help="career-totals CSV")
     ap.add_argument("--no-hold-shape", action="store_true", help="replay without the engine's league-shape term")
+    ap.add_argument("--census", action="store_true",
+                    help="print the snapshot census (players, reference rookies, draft-facts coverage) and exit")
     args = ap.parse_args(argv)
     with open(args.snapshot) as f:
         snapshot = json.load(f)
+    if args.census:
+        census = snapshot_census(snapshot, os.path.abspath(args.snapshot))
+        d = census["draft_facts"]
+        print(json.dumps(census, indent=1))
+        print(f"census: {census['players_total']} players, {census['rostered']} rostered, "
+              f"{census['reference_rookies']} reference rookies; draft rounds 1-7 on {d['drafted_1_7']} "
+              f"({', '.join(f'R{k}:{v}' for k, v in d['per_round'].items())}), "
+              f"{d['undrafted_or_unset']} undrafted/unset")
+        return 0
     result = fit(snapshot, budget=args.budget, seed=args.seed, seasons=args.seasons,
                  careers=career_targets(args.careers), hold_shape=not args.no_hold_shape,
                  log=lambda m: print(m, file=sys.stderr, flush=True))
