@@ -21,12 +21,14 @@ mentor / rival / brothers-in-arms / TBD-RTG / TBD-JR` — plain words are fine.
 - **Crawford:** parents Theodore & Denise Crawford, sister Alana, brother
   Caleb, best friend Deshawn Price, partner Brianna Cole — all
   `INVENTED-DRAFT`, see [george-crawford-qb.md](george-crawford-qb.md).
-- **Davis:** full origin v0.2 — parents Andre (barbershop, ex-JUCO WR) &
-  Vanessa (elementary teacher), only child; best friend Terrell Johnson
-  (Santa Margarita CB), partner Sanaa Brooks (track/photography); chief
-  rival Kameron Ellis (Mater Dei corner). Personality sliders
-  `[4,6,7,6,5,8]`, traits SPOTLIGHT_SEEKER / FILM_JUNKIE / MENTOR /
-  QUOTABLE. All `INVENTED-DRAFT` except JR-locked football facts.
+- **Davis:** full origin v0.3 — father **Terrell Davis** (Hall of Fame RB,
+  JR choice) & mother Vanessa (elementary teacher), only child; best friend
+  Terrell Johnson (Santa Margarita CB); no girlfriend (girls around
+  constantly; ladies'-man reputation); chief rival Kameron Ellis (Mater Dei
+  corner). Personality sliders `[4,7,8,6,4,7]`, traits SPOTLIGHT_SEEKER /
+  LEGACY_BUILDER / FILM_JUNKIE / MENTOR / QUOTABLE (HYPE_MAN +
+  WORKOUT_FANATIC deferred to future cornerstone >5 expansion). All
+  `INVENTED-DRAFT` except JR-locked football facts.
 - **Franklin:** full origin drafted v0.8 (JR-approved) — father Jerome
   (longshoreman taskmaster, drills from age six), mother **Tonya** (former
   Southern sprinter, salon owner, great cook), sister **Yasira** (nursing/
