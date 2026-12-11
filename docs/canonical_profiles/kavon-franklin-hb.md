@@ -19,7 +19,7 @@ and sister is **Yasira** (`FIXED-JR`, 2026-12-11).
 
 ## Snapshot
 
-- Born: **February 12, 2008** (JR-approved assignment, 2026-12-11) — one
+- Born: **February 12, 2010** (JR-approved assignment, 2026-12-11) — one
   year before Davis at the draft, two school classes ahead of Crawford;
   he drafts at 22 (birthday falls just before spring draft week). New
   Orleans East (`FIXED-JR` city; neighbourhood `INVENTED-DRAFT`)
@@ -733,7 +733,7 @@ rounds 6–7, same draft as Davis. See `timeline.md`.
   prior "offer pulled" reference in this file is superseded by this entry;
   timeline/relationships/spec updated to match.
 - 2026-12-11 — **Birthday/favorites locked (JR-assigned, approved in chat):**
-  born **February 12, 2008** (drafts at 22); Saints fan, favorite players
+  born **February 12, 2010** (drafts at 22); Saints fan, favorite players
   growing up **Adrian Peterson, Ezekiel Elliott, Jahmyr Gibbs, Justin
   Jefferson** (Snapshot).
 

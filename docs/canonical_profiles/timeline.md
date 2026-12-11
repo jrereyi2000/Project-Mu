@@ -1,8 +1,14 @@
 # Master timeline — all four lives, one clock
 
-Birthdays are JR-assigned (2026-12-11): Franklin **Feb 12, 2008**, Davis
-**Oct 3, 2008**, Crawford **Jan 21, 2011** — the *shape* and the *relative
-distribution* are `FIXED-JR`:
+Birthdays are JR-assigned (2026-12-11, years shifted +2 at JR's approval
+2026-12-11 so Crawford drafts in 2034 as Whitfield's first pick):
+Franklin **Feb 12, 2010**, Davis **Oct 3, 2010**, Crawford **Jan 21, 2013**
+— the *shape* and the *relative distribution* are `FIXED-JR`. **Draft N =
+spring 2032** (Franklin at 22 on Feb 12, 2010; Davis at 21 on Oct 3, 2010 —
+Franklin's HS class is one year ahead despite the eight-month birth gap,
+so his four calendar college years (2028–31, one lost to rehab) and
+Davis's three (2029–31) both end in fall 2031); **Draft N+2 = spring 2034**
+(Crawford at 21, Whitfield's first draft pick as Panthers HC):
 invented origins → high-school senior year → CFB 27 Road to Glory →
 invented early league → Panthers convergence by the 2034 era.
 
@@ -10,13 +16,15 @@ invented early league → Panthers convergence by the 2034 era.
 
 | Man | School classes | College length | NFL draft | Draft expectation |
 |---|---|---|---|---|
-| Ka'Von Franklin (HB) — b. **Feb 12, 2008** | Oldest of the three players: **drafts at 22, ~1 yr > Davis (~21)** (`FIXED-JR`, JR timeline v0.4) | 4 calendar years, **3 playing seasons**: Tulane Fr (18, All-Conference) → transfer up So (19, elite) → injury into So playoffs → Jr (20) entire season lost to rehab → Sr (21) committee comeback behind the lead back → draft at 22 | Draft **N** (same as Davis) | Sleeper — 6th/7th round: sophomore top-100 tape priced as a committee back with a rebuilt leg (`FIXED-JR`) |
-| Trey'mane Davis (WR) — b. **Oct 3, 2008** | Middle; two classes ahead of Crawford | 3 years, early declare (`TBD-RTG` mechanics) | Draft **N** (same as Franklin) | **Top-five pick** — generational WR prospect: HS career 378–8,620–115 receiving, started every game from freshman year, Trinity League championship game loss as Jr (Crawford Fr) and win as Sr (Crawford So) vs Mater Dei |
-| George Crawford (QB) — b. **Jan 21, 2011** | Youngest; HS with Davis as little brother | `TBD-RTG` | Draft **N+2** (two years after Davis/Franklin) | **Top-five pick** — highest-graded HS QB ever going into his senior year |
+| Ka'Von Franklin (HB) — b. **Feb 12, 2010** | Oldest of the three players: **drafts at 22, ~1 yr > Davis (~21)** (`FIXED-JR`, JR timeline v0.4) | 4 calendar years, **3 playing seasons**: Tulane Fr (18, All-Conference) → transfer up So (19, elite) → injury into So playoffs → Jr (20) entire season lost to rehab → Sr (21) committee comeback behind the lead back → draft at 22 | Draft **N** (same as Davis) | Sleeper — 6th/7th round: sophomore top-100 tape priced as a committee back with a rebuilt leg (`FIXED-JR`) |
+| Trey'mane Davis (WR) — b. **Oct 3, 2010** | Middle; two classes ahead of Crawford | 3 years, early declare (`TBD-RTG` mechanics) | Draft **N** (same as Franklin) | **Top-five pick** — generational WR prospect: HS career 378–8,620–115 receiving, started every game from freshman year, Trinity League championship game loss as Jr (Crawford Fr) and win as Sr (Crawford So) vs Mater Dei |
+| George Crawford (QB) — b. **Jan 21, 2013** | Youngest; HS with Davis as little brother | `TBD-RTG` | Draft **N+2** (two years after Davis/Franklin) | **Top-five pick** — highest-graded HS QB ever going into his senior year |
 
 The exact birthdays above are the canon (JR-assigned 2026-12-11); the
-*gaps* follow from them. Whitfield is a generation up: Bears OC 2028–2033 (`CANON-SPEC`),
-Carolina HC/GM from 2034.
+*gaps* follow from them. Whitfield (b. Mar 9, 2004) is a generation up:
+NFL QB coach 2030–31, OC on a record-setting offense 2032–33 (team
+`TBD-SIM`), Carolina HC/GM Jan 2034 at 29 — the compressed wonderkind
+timeline supersedes the old Bears-OC-2028–33 anchor.
 
 | Era | George Crawford (QB) | Trey'mane Davis (WR) | Ka'Von Franklin (HB) | Marcus Whitfield (HC/GM) |
 |---|---|---|---|---|
@@ -53,3 +61,15 @@ Carolina HC/GM from 2034.
   (Tulane Fr 18 → transfer-up elite So 19 → injury into So playoffs → Jr 20
   lost to rehab → Sr 21 committee comeback → draft at 22). Age gap back to
   ~1 year over Davis; A/B injury-calendar options retired.
+- 2026-12-11 — **Birthday years shifted +2 for the three players (JR
+  approved):** Franklin Feb 12, **2010**, Davis Oct 3, **2010**, Crawford
+  Jan 21, **2013** (month/days and Whitfield's Mar 9, 2004 unchanged).
+  Mechanism clarified at JR's query: Franklin's HS class is one year
+  ahead of Davis's despite the eight-month birth gap, so Franklin's four
+  calendar college years (2028–31, one lost) and Davis's three (2029–31)
+  both end fall 2031 → **Draft N = spring 2032** (22 and 21);
+  Crawford's three college seasons (2031–33) end fall 2033 → **Draft
+  N+2 = spring 2034 at 21, as Whitfield's first draft pick as Panthers
+  HC** (JR-locked destination, replacing the 2032 draft in earlier
+  drafts of this table). Stale "Bears OC 2028–33" intro anchor corrected
+  to the compressed wonderkind timeline.

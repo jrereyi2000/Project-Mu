@@ -11,7 +11,7 @@ Davis; texture below `INVENTED-DRAFT`).
 
 ## Snapshot
 
-- Born: **October 3, 2008** (JR-approved assignment, 2026-12-11) — one
+- Born: **October 3, 2010** (JR-approved assignment, 2026-12-11) — one
   year after Franklin, two school classes ahead of Crawford; he turns 18
   during his senior football season and drafts at 21. Orange County,
   California (`INVENTED-DRAFT` hometown texture; Rancho Santa Margarita
@@ -460,7 +460,7 @@ built around. See `timeline.md`.
   one-defined-flaw section is removed as derivative (JR); college
   pressures live in Open threads.
 - 2026-12-11 — **Birthday/favorites locked (JR-assigned, approved in chat):**
-  born **October 3, 2008** (turns 18 during senior season; drafts at 21);
+  born **October 3, 2010** (turns 18 during senior season; drafts at 21);
   Broncos fan, favorite players growing up **Lamar Jackson, Ja'Marr Chase,
   Jaxon Smith-Njigba, Jeremiah Smith** (Snapshot).
 
