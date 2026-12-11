@@ -763,10 +763,10 @@ history:           2028 W1 — 2,100, Tier 0 (spawn assignment; no weekly move a
   unanswered; **both** HawkWire and Belt After Dark recur; **no follower
   counts**, no milestone, verification or tier-crossing post until JR says
   otherwise.
-- **The page itself:** the approved rev-2 copy is being posted verbatim by
-  `franklin-feed` (the board currently carries only a summary) and will be
-  archived to `state/phone/franklin-feed-2028-w1.md` so a replacement
-  session resumes the same page, not a paraphrase of it.
+- **The page itself:** the approved rev-2 text is archived verbatim at
+  `state/phone/franklin-feed-2028-w1.md` (the board carries the approvals;
+  that file carries the copy so a replacement session resumes the same
+  page, not a paraphrase of it).
 - **Open:** the 62-yard catch-and-run is left **unnamed** (`TBD-JR`).
 
 ### Open threads at the end of 2028 Week 1

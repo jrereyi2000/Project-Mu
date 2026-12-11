@@ -380,7 +380,10 @@ crossings and milestones.
   with Week 1 played, while **Davis is still in high school** — his
   all-zero stat refs and unsigned TeamIndex 255 are that, not a reader
   gap. The full path + save state are also recorded in this folder's
-  `README.md` (§ Canonical college save).
+  `README.md` (§ Canonical college save). **Placeholder team readings are
+  nothing** (JR, 2026-12-11): a non-rostered player whose TeamIndex maps to
+  a programme like "FCS East" is a game placeholder, not a commitment —
+  record the field, infer nothing from it.
 - **Tables a facts extractor needs** (all present): `Player` (`FirstName`,
   `LastName`, `PresentationId`, `TeamIndex`, `Position`, `OverallRating`,
   `GameStats[]`, `SeasonStats`), `SeasonGame` ×5 (`SeasonYear`,
