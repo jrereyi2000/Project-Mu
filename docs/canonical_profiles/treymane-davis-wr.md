@@ -16,9 +16,10 @@ Davis; texture below `INVENTED-DRAFT`).
   during his senior football season and drafts at 21. Orange County,
   California (`INVENTED-DRAFT` hometown texture; Rancho Santa Margarita
   draft)
-- Build, senior season: **6'4″, 210 lb** — essentially his adult frame
-  (he ends about 6'4″, 220), a senior who looks like a college junior,
-  which is most of the hype in one photograph. Physical arc below.
+- Build, senior season: **6'5″, 215 lb** — essentially his adult frame
+  (**6'5″, 220 lb by his college freshman fall**, JR update 2026-12-11), a
+  senior who looks like a college junior, which is most of the hype in one
+  photograph. Physical arc below.
 - School: **Santa Margarita High School (Eagles)**, in the **Trinity
   League** — the worst program in California's elite league, the school
   where the Cinderella runs happened (`FIXED-JR` premise, JR 2026-12-11)
@@ -187,7 +188,7 @@ from the time he was reaching for the remote.
   career through his son, it is a retired legend whose football life
   ended before his son's began, watching a receiver grow out of a
   running back's genes. Terrell is 5'11″, 220 in his prime; Trey'mane's
-  6'3″ comes from Vanessa's side (her father was 6'4″ and is the family's
+  6'5″ comes from Vanessa's side (her father was 6'5″ and is the family's
   standing explanation), while the balance, the contact finish, and the
   second-level feet are cited at the dinner table, by Terrell, as his
   contribution. He grades his son's games the way a running back watches
@@ -376,11 +377,11 @@ and that is the freshman-year story.
 
 | When | Listing | Note |
 |---|---|---|
-| Freshman | 6'0″, 175 lb | The long kid with the hands; starts every game anyway. |
-| Sophomore | 6'2″, 190 lb | Filling out fast; 1,980 yards. |
-| Junior | 6'3″, 202 lb | The growth spurt lands; shoulders fill; physical comparisons start on sight alone. |
-| Senior | **6'4″, 210 lb** | A senior who looks like a college junior — most of the hype in one photograph. |
-| Adult / college (proj.) | **6'4″, ~220 lb** | `FIXED-JR` endpoint (JR: "ends up about 6'4″, 220 — scale to that"); college-freshman arrival at ~220 is `TBD-RTG` build detail. |
+| Freshman | 6'1″, 180 lb | The long kid with the hands; starts every game anyway. |
+| Sophomore | 6'3″, 195 lb | Filling out fast; 1,980 yards. |
+| Junior | 6'4″, 207 lb | The growth spurt lands; shoulders fill; physical comparisons start on sight alone. |
+| Senior | **6'5″, 215 lb** | A senior who looks like a college junior — most of the hype in one photograph. |
+| College freshman | **6'5″, 220 lb** | `FIXED-JR` listing (JR update 2026-12-11: "updated to a college freshman height of 6'5″ and weight of 220"); adult endpoint beyond college freshman year is `TBD-RTG`. |
 
 The arc is the inverse of Ka'Von's: everyone sees the body first; the
 argument is only ever about the person inside it.
@@ -463,6 +464,10 @@ built around. See `timeline.md`.
   born **October 3, 2010** (turns 18 during senior season; drafts at 21);
   Broncos fan, favorite players growing up **Lamar Jackson, Ja'Marr Chase,
   Jaxon Smith-Njigba, Jeremiah Smith** (Snapshot).
+- 2026-12-11 — **College-freshman listing updated (JR): 6'5″, 220 lb.**
+  Physical arc rescaled accordingly (Fr 6'1″/180 → So 6'3″/195 → Jr
+  6'4″/207 → Sr 6'5″/215 → college Fr 6'5″/220); Vanessa's father,
+  the family's height explanation, is now 6'5″.
 
 ## JR open questions
 

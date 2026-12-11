@@ -39,11 +39,11 @@ mentor / rival / brothers-in-arms / TBD-RTG / TBD-JR` — plain words are fine.
   CNA nights), brother Malik (14, middle-school football, wears No. 22),
   Mama Rose, Uncle Ray; best friend Dre Coleman (Southern, Baton Rouge) and
   fullback Marcellus "Cell" Turner (added v0.9 — see his Personality
-  section), partner Amaya Reed (UNO-bound, stays home). All `INVENTED-DRAFT`
+  section), partner Amaya Reed (UL Monroe-bound, stays close). All `INVENTED-DRAFT`
   except Tonya/Yasira namings (`FIXED-JR`).
-  City locked — New Orleans, betrayed by
+  City locked — Monroe, Louisiana (supersedes New Orleans), betrayed by
   LSU (never offered: camp dismissal at 170 lb as a junior; ghosted after
-  his 280-yard/6-TD senior night drew an excited scout for two days), Tulane
+  his 280-yard/6-TD senior night drew an excited scout for two days), UL Monroe
   freshman year (All-Conference),
   then transfer up for the elite sophomore season (destination decided at
   the post-freshman portal moment in RTG, `TBD-RTG`).

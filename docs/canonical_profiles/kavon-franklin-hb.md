@@ -1,7 +1,7 @@
 # Ka'Von Franklin — HB
 
-**Status:** Full origin draft v0.10 · 2026-12-11 · JR-approved stats/LSU/physical rewrite (drafted in chat before commit, per JR)
-**Endpoint:** high-school senior year and Tulane signing day. From his Tulane
+**Status:** Full origin draft v0.11 · 2026-12-11 · Monroe/UL Monroe geography replacement (JR-directed) over JR-approved stats/LSU/physical rewrite
+**Endpoint:** high-school senior year and UL Monroe signing day. From his UL Monroe
 freshman season onward is `TBD-RTG`, except JR's locked shape: All-Conference
 freshman → transfer up → elite sophomore campaign → catastrophic injury into
 the sophomore playoffs → entire junior season lost to rehab → senior
@@ -21,17 +21,16 @@ and sister is **Yasira** (`FIXED-JR`, 2026-12-11).
 
 - Born: **February 12, 2010** (JR-approved assignment, 2026-12-11) — one
   year before Davis at the draft, two school classes ahead of Crawford;
-  he drafts at 22 (birthday falls just before spring draft week). New
-  Orleans East (`FIXED-JR` city; neighbourhood `INVENTED-DRAFT`)
+  he drafts at 22 (birthday falls just before spring draft week). Monroe,
+  Louisiana (`FIXED-JR` city, JR 2026-12-11 — supersedes New Orleans)
 - Build, senior season: **5'9″, ~187 lb** (`FIXED-JR` shape, JR 2026-12-11)
   — the undersized frame behind the 2-star grade. Physical arc:
   170 lb at the junior-spring LSU camp → 185 by junior-season kickoff →
-  187 senior year → **~205 lb by his Tulane freshman fall** after a summer
+  187 senior year → **~205 lb by his UL Monroe freshman fall** after a summer
   of muscle. See "Physical changes" below.
-- School: **George Washington Carver High School (Rams), New Orleans
-  East** (`FIXED-JR` instruction: use an existing school/league rather than
-  invent one), in **LHSAA District 9-4A** — a small-to-mid program in a city
-  full of famous football schools
+- School: **Neville High School (Tigers), Monroe** (`FIXED-JR` instruction: use an existing school/league rather than
+  invent one), in **LHSAA District 2-5A** — a respected north-Louisiana
+  program in a region of powers (West Monroe, Ruston)
 - Family in one line: Jerome, the port taskmaster who drilled him from age
   six; Tonya, former college sprinter turned salon owner whose cooking is
   the house's soft landing; Yasira, older sister working nights and doing
@@ -86,7 +85,7 @@ ever activated for him.
   shoebox instinct in his own head. LSU is the folder; small slights file
   themselves too.
 - **LOYAL** *(social)* — sticks with his people through bad stretches.
-  Tulane believed first; Dre; family; the small school.
+  UL Monroe believed first; Dre; family; the small school.
 - **OLD_SCHOOL** *(football_mind)* — toughness, the run game, fundamentals,
   winning at the line of scrimmage. A wing-T product; openness 3 in trait form.
 
@@ -111,8 +110,8 @@ light as identity traits).
 - **Friends:** **Dre Coleman** is load-bearing (Southern, Baton Rouge; group
   chat since thirteen; rides, kitchen tables, a hundred told-badly LSU jokes).
   Added in this pass (`INVENTED-DRAFT`, vetoable): **Marcellus "Cell" Turner**,
-  the East New Orleans fullback whose job was hitting people so Ka'Von didn't
-  have to — louder, looser, Tulane preferred-walk-on track; Ka'Von's opposite
+  the Monroe fullback whose job was hitting people so Ka'Von didn't
+  have to — louder, looser, UL Monroe preferred-walk-on track; Ka'Von's opposite
   and first call after bad news. Plus one quieter lineman as driver/calendar
   person, cousins and play-cousins, Mama Rose's porch. Small partly by
   temperament, partly by arithmetic — a kid working port weekends doesn't
@@ -129,11 +128,11 @@ light as identity traits).
   competitive about the mediocrity. School subjects bore him except the ones
   with numbers attached.
 - **Girlfriend:** yes — **Amaya Reed** (see Origin). Sixteen-to-eighteen
-  normal, distance-zero while Tulane keeps him twenty minutes from home,
+  normal, distance-zero while UL Monroe keeps him twenty minutes from home,
   which makes the transfer-up decision their first real test when RTG gets
   there. She talks to anybody, including the recruiting writers who terrify
   him, and finds his three-word press conferences genuinely funny. He doesn't
-  post her or perform the relationship; he called her from the Tulane visit
+  post her or perform the relationship; he called her from the UL Monroe visit
   grinning like an idiot, and Tonya clocked it in one evening. She is not a
   saint-in-waiting for the rehab year — own classes, own meet schedule, own
   opinions, when RTG reaches both.
@@ -148,11 +147,11 @@ light as identity traits).
 
 ### Where he grew up
 
-New Orleans East — wide streets, big yards, the lake to the north, Saints
-and LSU on every TV in every house on the block, and high-school football
-on Friday nights treated by adults like weather: something you plan around
-and argue about. The Franklins live in a raised house that-family-money
-built in pieces over twenty years, with a yard that has hosted, at various
+Monroe — Ouachita River town in northeast Louisiana, Grambling thirty
+minutes west, Saints and LSU on every TV in every house on the block, and
+high-school football on Friday nights treated by adults like weather:
+something you plan around and argue about. The Franklins live in a house
+that-family-money built in pieces over twenty years, with a yard that has hosted, at various
 times, a stock tank (ice baths, Jerome's idea), a busted goalpost (Malik's
 idea), and more cookout chairs than the family owns.
 
@@ -167,7 +166,7 @@ wasn't even the loudest.
 ### Parents
 
 - **Father — Jerome Franklin**, 45 (`INVENTED-DRAFT`). Longshoreman at the
-  Port of New Orleans. The work is physical, the hours swing with the
+  Ouachita River terminal (Port of Monroe–West Monroe). The work is physical, the hours swing with the
   ships, and Jerome is home-tired a lot of evenings in a way that has made
   him, over the years, an expert recliner sleeper through second halves.
   He played football in high school — backup varsity, mostly special
@@ -230,7 +229,7 @@ wasn't even the loudest.
   duress. Track explains Ka'Von's first step better than any scouting
   report, and Tonya knows it, and is far too busy cooking to be
   insufferable about it.
-  Tonya is a great cook in the serious New Orleans sense — a gumbo with a
+  Tonya is a great cook in the serious Louisiana sense — a gumbo with a
   roux she would defend in court, red beans on Mondays because Monday is
   when you make them, étouffée when the crawfish are right, fried-chicken
   Sundays that take four hours to clear. Food is how she loves people,
@@ -301,7 +300,7 @@ wasn't even the loudest.
 ### Uncle
 
 - **Uncle Raymond "Ray" Baptiste**, 50 (`INVENTED-DRAFT`). Tonya's brother;
-  trombone on weekends with a Social Aid & Pleasure Club — funerals,
+  trombone on weekends with a North Louisiana brass band — funerals,
   second lines, gigs that pay in cash and beer. Ray is late to most
   things, funny in a dry way, currently arguing with his own truck, and
   no more profound than anyone else at the table. He taught the boys to
@@ -336,66 +335,67 @@ No mottoes on the wall. The actual rules, as enforced:
   insistence. Sprint relays give him the top-end speed his later
   high-4.5s file undersells. Saturday LSU television in the house
   becomes a curriculum: Jerome's commentary, Tonya's corrections of it.
-- **13–14:** Coach Tut Mitchell gets him at Carver. The
+- **13–14:** Coach Tut Mitchell gets him at Neville. The
   handoff from Jerome's driveway to Tut's wing-T is the smoothest
   transition of his childhood: both men believe in reps, both keep
   notebooks, both are unimpressed by talk. Jerome defers to Tut
   completely in public. Privately, the stopwatch and the levee stay.
 - **15–16:** Varsity starter; the numbers start embarrassing the
-  roundup writers. Tulane offers in writing after a junior-year workout
+  roundup writers. UL Monroe offers in writing after a junior-year workout
   Tonya drives him to herself (Jerome's ship schedule that week says
   so) — the only FBS scholarship he will ever hold out of high school.
   Junior spring, at LSU's camp at 170 lb, he out-drills the nation's top
   backs and gets told to find another sport.
 - **17–18:** Senior season (conference records, career rushing record,
   the 280-yard/6-TD night in front of an LSU scout who had come for
-  somebody else, then two days of excitement and silence), the Tulane
+  somebody else, then two days of excitement and silence), the UL Monroe
   signing table. Dre
   signs with Southern — Tonya's old school, in Baton Rouge, in LSU's
   city — which the family finds funnier and better than any revenge
-  speech. Amaya is UNO-bound at distance zero. Malik, fourteen, is in
+  speech. Amaya is UL Monroe-bound at distance zero. Malik, fourteen, is in
   the 22 jersey at the signing, asleep by the time the cake appears,
   already the next Franklin the Eastside will argue about.
 
-### High-school football — Carver, District 9-4A, stats & rivals
+### High-school football — Neville, District 2-5A, stats & rivals
 
 Ka'Von was a Pop Warner standout, a high-school starter as a sophomore,
-and by senior year the Eastside's worst-kept secret — to the Eastside.
+and by senior year northeast Louisiana's worst-kept secret — to northeast
+Louisiana.
 
-- **George Washington Carver (Rams)** (`FIXED-JR` instruction: an existing
-  school and league rather than an invented one), New Orleans East, plays
-  in **LHSAA District 9-4A** (2026–28 alignment: Abramson, Carver, Douglass,
-  John F. Kennedy, Eleanor McMain, McDonogh #35; districts realign every
-  two years, and this alignment is the in-universe frame for his junior
-  and senior seasons). Carver runs a power offence from another era —
+- **Neville High School (Tigers)** (`FIXED-JR` instruction: an existing
+  school and league rather than an invented one), Monroe, plays
+  in **LHSAA District 2-5A** (a north-Louisiana alignment with Ruston,
+  West Monroe, Ouachita Parish and peers; districts realign every two
+  years, and this alignment is the in-universe frame for his junior
+  and senior seasons). Neville runs a power offence from another era —
   wing-T bones, fullback dive, counters, and a feature tailback who
   carries it 25–35 times a game (Cell Turner, the fullback, is the other
   half of that sentence). It wins its district games. It also means his
-  production lives in an offence no college runs, at a school the famous
-  programs overshadow without trying — Edna Karr and St. Augustine get
-  the recruiting writers; Carver gets a roundup paragraph when the
-  printer works.
-- **Rival teams:** **McDonogh #35 Roneagles** — the district measuring
-  stick and main rival, the game the East argues about all year;
-  **John F. Kennedy Cougars** — newly up-classified into 9-4A, convinced
-  the district is theirs by birthright; **Frederick Douglass Bobcats** —
-  fast, young, always one player away, the trap game; **Eleanor McMain
-  Mustangs** and **Abramson Commodores** round out the district.
-  Non-district measuring sticks: **Chalmette Owls** (across-the-canal
-  Eastside neighbor, the bowl game), **Edna Karr Cougars** (5A Catholic
-  League power — the playoff wall), **Warren Easton Eagles**, **Holy
-  Cross Tigers**.
+  production lives in an offence no college runs, at a proud program
+  overshadowed without trying by the region's powers — West Monroe and
+  Ruston get the recruiting writers; Neville gets a roundup paragraph
+  when the printer works.
+- **Rival teams:** **West Monroe Rebels** — the crosstown power and the
+  district measuring stick, the game Monroe argues about all year;
+  **Ruston Bearcats** — the league's other power, the playoff wall most
+  years; **Ouachita Parish Lions** — the other Monroe school, always
+  one player away from making the crosstown rivalry a crisis;
+  **Bastrop Rams** and **Sterlington Panthers** round out the regional
+  slate. Non-district measuring stick: **McDonogh #35 Roneagles** of New
+  Orleans (the Baton Rouge showcase opponent of the 280-yard night,
+  below), plus the south-Louisiana powers (Edna Karr, Warren Easton)
+  as playoff yardsticks.
 - **Rival players** (`INVENTED-DRAFT`, JR vetoes welcome):
   **Darnell Carter**, McDonogh #35 RB/linebacker, Ka'Von's own class —
-  the district's other bell-cow, the man they trade hundred-yard games
-  against each other with for three years without admitting respect out
-  loud, and the elite linebacker an LSU scout came to watch the night
-  Ka'Von went for 280 and 6 (below); **Jaylen Brooks**, JFK quarterback,
-  one class behind — the skill player the writers *do* cover, half the
-  reason a 2,000-yard Eastside back gets a roundup paragraph; **Marcus
-  "Tre" Bell**, Douglass WR/corner — the fastest kid in the district by
-  the stopwatch consensus and the return-game duel Ka'Von loses quietly
-  every year.
+  the non-district bell-cow they trade hundred-yard games against each
+  other with in the Baton Rouge showcase meetings, without admitting
+  respect out loud, and the elite linebacker an LSU scout came to watch
+  the night Ka'Von went for 280 and 6 (below); **Jaylen Brooks**, Ruston
+  quarterback, one class behind — the skill player the writers *do*
+  cover, half the reason a 2,000-yard Monroe back gets a roundup
+  paragraph; **Marcus "Tre" Bell**, West Monroe WR/corner — the fastest
+  kid in the region by the stopwatch consensus and the return-game duel
+  Ka'Von loses quietly every year.
 - **Coach Alvin "Coach Tut" Mitchell**, 58 (`INVENTED-DRAFT`). Been at
   the school since the last century, Southern University man, keeps
   season stats in a ruled notebook and reads them aloud on Mondays
@@ -440,28 +440,28 @@ and by senior year the Eastside's worst-kept secret — to the Eastside.
   hybrid the number-obsessed file already hinted at, now explicit.
   A 2-star grade sitting next to those totals is the story in one line:
   a measurement error (5'9″, wing-T discount, small-school invisibility)
-  next to a weight listed beside it. College men who came to Carver for
+  next to a weight listed beside it. College men who came to Neville for
   other reasons left asking about the running back. Almost none came.
 
 - **Signature games (the ones Tut's notebook circles):**
-  - **Fr:** mop-up debut vs. Abramson — 9 carries, 71 yards, the varsity
+  - **Fr:** mop-up debut vs. Ouachita Parish — 9 carries, 71 yards, the varsity
     TD with Jerome's stopwatch clicking in the stands. The JV fall is
     where Dre's handoffs and Ka'Von's name actually spread.
-  - **So (breakout):** vs. Eleanor McMain — 214 rushing yards, 3 TDs on a
+  - **So (breakout):** vs. Bastrop — 214 rushing yards, 3 TDs on a
     rainy Thursday the roundup writer almost attended; first 200-yard
     game, first "who is 22?" in somebody else's stands.
   - **Jr (the Carter duel):** vs. McDonogh #35 — Ka'Von 231 yards/2 TD,
-    Darnell Carter 198/3, Carver loses 35–28. The district's best two
+    Darnell Carter 198/3, Neville loses 35–28. The district's best two
     backs trading haymakers; the game that puts both names in coaches'
     mouths.
-  - **Sr (the 280 night):** vs. McDonogh #35, mid-season — an LSU scout
+  - **Sr (the 280 night):** vs. McDonogh #35, mid-season Baton Rouge showcase — an LSU scout
     in the stands for Carter watches Ka'Von rush for **280 yards and 6
-    touchdowns** in a Carver upset. Two days of calls follow (below).
+    touchdowns** in a Neville upset. Two days of calls follow (below).
   - **Sr (the wall):** playoff quarterfinal vs. Edna Karr — held to 83
     yards on 24 carries against the best defense he ever faced, season
     over. His worst big game is the most honest recruiting tape he owns:
     plays small against big fronts, keeps his feet, second level is real.
-    Tulane's staff wrote that sentence first, and in ink.
+    UL Monroe's staff wrote that sentence first, and in ink.
 
 ### Why the recruiting went the way it went (`FIXED-JR` rewrite, 2026-12-11)
 
@@ -474,7 +474,7 @@ seen, then seen once, then filed under his measurements.
   with the booster's laptop doing the work Tut's notebook never could,
   Ka'Von's tape goes to essentially every college program in the country.
   The return is near-total silence: no power-program bites, FCS
-  preferred-walk-on murmur at most. **Tulane is the only FBS scholarship**
+  preferred-walk-on murmur at most. **UL Monroe is the only FBS scholarship**
   — offered in writing after a junior workout Tonya drove him to, held
   without drama the whole way. The size file is why: 5'9″, and wing-T
   production at a small Eastside school gets discounted reflexively,
@@ -492,11 +492,11 @@ seen, then seen once, then filed under his measurements.
   camp and kickoff, Tonya's table and Jerome's levee and his own 5 a.m.
   work. The dismissal becomes literally less true every month and
   changes nothing, which is the part that stays with him.
-- **The 280 night and the ghosting (senior season).** Mid-season against
-  McDonogh #35, an LSU area scout is in the stands for Darnell Carter,
+- **The 280 night and the ghosting (senior season).** Mid-season, at the
+  Baton Rouge showcase game against McDonogh #35, an LSU area scout is in the stands for Darnell Carter,
   the Roneagles' elite linebacker — and watches Ka'Von, a 2-star the
   services have never updated, rush for **280 yards and 6 touchdowns**
-  in a Carver upset. The scout calls Baton Rouge that night. For two
+  in a Neville upset. The scout calls Baton Rouge that night. For two
   days Ka'Von is a *recruit*: transcript requested, visit talk, Tonya
   keeping the phone charged like a heart monitor, Malik wearing the
   jersey to school, Jerome telling the port with the studied casualness
@@ -504,7 +504,7 @@ seen, then seen once, then filed under his measurements.
   top two running backs in the country both commit to LSU inside a
   week. The math closes. The scout stops answering texts. No pull
   call, no explanation, no paper — because there was never an offer on
-  paper to pull. Ghosted by the school upriver that raised him, after
+  paper to pull. Ghosted by the state school that raised him, after
   the best night of his life, in front of the man sent to watch
   somebody else.
 
@@ -512,7 +512,7 @@ seen, then seen once, then filed under his measurements.
 
 The days after the silence were not a movie. Jerome went quiet at
 dinner and fixed the truck's brakes instead. Yasira, home between a
-shift and a class, re-read the Tulane offer letter at the table because
+shift and a class, re-read the UL Monroe offer letter at the table because
 somebody had to say what was still true, got bored halfway through the
 fine print, and became Yasira about it — *"Whatever. Page two matters.
 Sign the page two thing."* Ka'Von missed a workout. Tut ran practice.
@@ -521,9 +521,9 @@ nothing, which is what best friends are for. Mama Rose fed everybody
 and announced, to no one in particular, that Baton Rouge would be
 watched with interest.
 
-He signed with **Tulane** — the only big-stage offer he ever held, from
+He signed with **UL Monroe** — the only big-stage offer he ever held, from
 the school in his own city that had recruited him since he was a junior
-nobody — at a table in the Carver gym. There were photos. Uncle Ray's
+nobody — at a table in the Neville gym. There were photos. Uncle Ray's
 trombone was, in fact, in the parking lot, because Ray plays in the
 parking lot at half the events in this family's life, and nobody
 thought it was a parade at the time. Jerome said something to the local
@@ -549,7 +549,7 @@ his chore record does not match.
 ### Friendships
 
 - **DeAndre "Dre" Coleman**, 18 (`INVENTED-DRAFT`). Neighbour two doors
-  down, "cousin" by long custom, East New Orleans' quarterback. Dre
+  down, "cousin" by long custom, Monroe' quarterback. Dre
   threw less than any QB in the district and handed off like a metronome;
   his friendship with Ka'Von is mostly kitchen tables, rides, shared
   headphones, and a group chat that has run since they were thirteen.
@@ -563,14 +563,14 @@ his chore record does not match.
 
 ### Romantic life so far
 
-- **Amaya Reed**, 18 (`INVENTED-DRAFT`). Track sprinter/jumper, UNO-bound
+- **Amaya Reed**, 18 (`INVENTED-DRAFT`). Track sprinter/jumper, UL Monroe-bound
   on an education scholarship, together since junior year. The
   relationship is, by senior-spring standards, boring in the healthy
   way: rides to each other's games, arguments about nothing (a missed
   text, a movie he fell asleep in, whose mother is more embarrassing at
-  the salon), make-ups over gas-station snacks. She came to the Tulane
-  signing with a Tulane shirt she bought that weekend and got paint on
-  it at work. Tulane keeps him twenty minutes from home, so nobody has
+  the salon), make-ups over gas-station snacks. She came to the UL Monroe
+  signing with a UL Monroe shirt she bought that weekend and got paint on
+  it at work. UL Monroe keeps him twenty minutes from home, so nobody has
   had a long-distance conversation yet — which means the first real
   test of this relationship isn't distance at all. It's his transfer-up
   decision after freshman year (`TBD-RTG`), and later a junior year
@@ -584,7 +584,7 @@ Not rich, not broke, not a metaphor. Jerome's overtime swings. Tonya's
 chair is steady and her supply costs aren't. Yasira's tuition and car
 are a standing line item everyone at the table can recite. Mama Rose's
 house being paid off is the family's real inheritance and everyone knows
-it. A full Tulane scholarship lands in this house as a relief *and* a
+it. A full UL Monroe scholarship lands in this house as a relief *and* a
 loss — LSU was the dream, whatever the arithmetic — and the family does
 not pretend otherwise in either direction. Ka'Von knows what his sister
 pays per credit hour between night shifts; that knowledge is in him
@@ -616,7 +616,7 @@ also allowed to be a reason.
 ### The flaw he carries into college (unpolished version)
 
 Ka'Von is slow to trust voices and fast to trust paper, which at
-Tulane means he'll believe the scholarship letter before he believes
+UL Monroe means he'll believe the scholarship letter before he believes
 the depth chart — sometimes correctly. He doesn't lobby. He doesn't
 campaign for carries, doesn't work the staff the way older college
 backs do, and if he thinks a coach has decided about him he tends to
@@ -637,7 +637,7 @@ won't know, and neither will we, until RTG writes it.
 | Junior spring (LSU camp) | 5'9″, **170 lb** | The dismissal weight. Out-drills the nation's top backs at 170 and is told to find another sport anyway. |
 | Junior-season kickoff | 5'9″, **185 lb** | +15 lb of summer grind (Tonya's table, Jerome's levee, 5 a.m. work). The camp sentence is literally expiring and changes nothing. |
 | Senior season | 5'9″, **~187 lb** | Still "too small" on every card in America, over a 2,817-yard senior rushing line and 44 catches. |
-| Tulane freshman fall | 5'10″, **~205 lb** | The summer between signing and college: a bunch of muscle (early-enrollee strength program + Tonya's cooking at industrial volume). Height barely moves; mass is the transformation. "Too small" downgrades from a dismissal to a knock coaches have to argue with film — at every level, still, by design. |
+| UL Monroe freshman fall | 5'10″, **~205 lb** | The summer between signing and college: a bunch of muscle (early-enrollee strength program + Tonya's cooking at industrial volume). Height barely moves; mass is the transformation. "Too small" downgrades from a dismissal to a knock coaches have to argue with film — at every level, still, by design. |
 
 The through-line: 170 → 185 → 187 → 205 is a kid who keeps becoming
 bigger than his evaluation, one documented jump at a time. Future
@@ -648,11 +648,11 @@ story and gets written when the college years are lived, not before.
 
 ### Open threads at signing day (all `TBD-RTG` unless `FIXED-JR`)
 
-- Tulane freshman season and depth chart (All-Conference `FIXED-JR` outcome).
+- UL Monroe freshman season and depth chart (All-Conference `FIXED-JR` outcome).
 - The transfer-up decision at freshman season's end — destination decided
   live in the portal moment (`TBD-RTG`); LSU-loop vs clean hatred is that
   decision's fork, kept in the evolution log, not pre-ruled.
-- Amaya at UNO; Dre at Southern; Yasira's car, classes and boyfriend
+- Amaya at UL Monroe; Dre at Southern; Yasira's car, classes and boyfriend
   situation (all continuing ordinary lives, tracked only as they touch
   the file); Malik growing up.
 - The LSU folder in the shoebox — paper Tonya still can't decode the
@@ -661,7 +661,7 @@ story and gets written when the college years are lived, not before.
 
 ## Future shape (`FIXED-JR` — lived in RTG, not pre-written here)
 
-Tulane freshman All-Conference at 18 → transfer up, elite sophomore
+UL Monroe freshman All-Conference at 18 → transfer up, elite sophomore
 campaign at 19 (Doak conversation) → catastrophic injury into the
 sophomore playoffs → junior season (20) lost to rehab → senior (21)
 committee comeback behind the lead back who took the job → draft at 22,
@@ -674,12 +674,12 @@ rounds 6–7, same draft as Davis. See `timeline.md`.
 - 2026-12-11 — v0.3: New Orleans/LSU + pulled offer; catastrophic injury
   shape; realism note (small-school Doak back ≈3rd–4th round pre-injury,
   so 6/7 is a realistic medical fall).
-- 2026-12-11 — v0.4: JR timeline (Tulane Fr 18 → transfer-up elite So 19 →
+- 2026-12-11 — v0.4: JR timeline (UL Monroe Fr 18 → transfer-up elite So 19 →
   injury into So playoffs → lost Jr 20 → committee Sr 21 → draft at 22).
 - 2026-12-11 — v0.5: transfer destination deferred to the post-freshman
   portal moment (`TBD-RTG`).
-- 2026-12-11 — v0.6: full origin draft (New Orleans East cast, Tut Mitchell
-  wing-T no-offers mechanics, LSU signing-week pull, Tulane signing).
+- 2026-12-11 — v0.6: full origin draft (Monroe cast, Tut Mitchell
+  wing-T no-offers mechanics, LSU signing-week pull, UL Monroe signing).
 - 2026-12-11 — **v0.7: humanized pass (JR-directed).** Mother renamed
   **Tonya Franklin**, sister renamed **Yasira** (`FIXED-JR`). Removed the
   seamless thematic mirroring of v0.6: Jerome's injury-echo backstory cut
@@ -689,7 +689,7 @@ rounds 6–7, same draft as Davis. See `timeline.md`.
   and Mama Rose de-saged, scripted perfect quotes removed from the
   signing-week sequence, and Ka'Von himself given ordinary faults
   (messy, sulky, bad texter, falls asleep in movies). Locked JR events
-  unchanged: LSU pull, Tulane signing, conference records, timeline.
+  unchanged: LSU pull, UL Monroe signing, conference records, timeline.
 - 2026-12-11 — **v0.8: approved expansion (JR-directed; draft shown in chat
   before committing, JR's new standing preference).** Tonya is a former
   college sprinter (Southern, 100/200m + relay anchor — JR picked sport
@@ -715,7 +715,7 @@ rounds 6–7, same draft as Davis. See `timeline.md`.
   written out in the Personality section.
 - 2026-12-11 — **v0.10: HS stats/league/LSU/physical rewrite (JR-approved
   in chat, numbers adjusted at JR's steer before approval).** School is now
-  the existing **George Washington Carver (Rams)** in LHSAA **District
+  the existing **George Washington Neville (Rams)** in LHSAA **District
   9-4A**, with real rival teams (McDonogh #35, JFK, Douglass, McMain,
   Abramson, Chalmette, Edna Karr, Warren Easton, Holy Cross) and invented
   rival players (Darnell Carter, Jaylen Brooks, Marcus "Tre" Bell). Stats
@@ -727,15 +727,27 @@ rounds 6–7, same draft as Davis. See `timeline.md`.
   ever existed (there is no pull call) — instead the Josh Allen film blast
   to everyone, the junior-spring camp dismissal at 170 lb ("find another
   sport" in substance), the scout's two excited days after the 280 night,
-  then ghosting once the nation's top two backs commit to LSU. Tulane is
+  then ghosting once the nation's top two backs commit to LSU. UL Monroe is
   the only FBS offer. New **Physical changes** arc: 170 (Jr spring camp)
-  → 185 (Jr kickoff) → ~187 (Sr) → ~205 (Tulane freshman fall). Every
+  → 185 (Jr kickoff) → ~187 (Sr) → ~205 (UL Monroe freshman fall). Every
   prior "offer pulled" reference in this file is superseded by this entry;
   timeline/relationships/spec updated to match.
 - 2026-12-11 — **Birthday/favorites locked (JR-assigned, approved in chat):**
   born **February 12, 2010** (drafts at 22); Saints fan, favorite players
   growing up **Adrian Peterson, Ezekiel Elliott, Jahmyr Gibbs, Justin
   Jefferson** (Snapshot).
+- 2026-12-11 — **Monroe/UL Monroe geography replacement (JR-directed).**
+  Hometown is now **Monroe, Louisiana** (supersedes New Orleans — New
+  Orleans was not an option in JR's setup), school is **Neville High
+  School (Tigers)** in LHSAA District 2-5A (West Monroe/Ruston/Ouachita
+  Parish region; McDonogh #35 becomes the non-district Baton Rouge
+  showcase opponent of the 280 night), and college is **UL Monroe**
+  (supersedes Tulane everywhere, incl. the only-FBS-offer signing and
+  the freshman-fall physical listing ~205). Jerome's work moves to the
+  Ouachita River terminal; Tonya's cooking is "serious Louisiana";
+  Uncle Ray's band is North Louisiana brass. Amaya Reed moves to
+  **UL Monroe-bound** to preserve the distance-zero college start
+  (transfer-up decision remains their first distance test).
 
 ## JR open questions
 
