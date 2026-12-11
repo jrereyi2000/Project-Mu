@@ -97,7 +97,7 @@ section — the checkpoint in §"Persistence" is what it resumes from.
 
 ## Weekly flow
 
-1. JR plays/simms the week in the canonical CFB 27 save (below) and brings
+1. JR plays/sims the week in the canonical CFB 27 save (below) and brings
    the facts to canon-timeline (or directly to the player session):
    result, his line, and any moment he wants remembered by name ("the
    1-yard TD", a pick he threw, an injury). Screenshots/box scores welcome.
