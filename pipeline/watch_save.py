@@ -1597,6 +1597,28 @@ def _preseason_engines_needed(dsn, season):
         return True
 
 
+# The stops whose ingest may write the walk's own draft into draft_prospects: DRAFT itself plans the class
+# (no player row yet, so a no-op), and UDFA/CUTDOWN/PRESEASON come after Madden's draft has been recorded.
+DRAFT_ACTUAL_STAGES = ("DRAFT", "UDFA", "CUTDOWN", "PRESEASON")
+
+
+def write_draft_actuals(dsn, log_fn=log):
+    """Write the walked class's draft_prospects actual picks for one ingest (audit-cp M-4538 N2).
+
+    Runs after a WRITTEN league office run at an offseason stop: the DRAFT run's stored `draft_plan` says
+    which prospect each pick was, and the load that preceded the run recorded the drafted rookies'
+    `players.draft_*` facts. `pipeline.draft_results.load_from_draft_plan` joins them. A failure is a
+    `[WARN]` and the ingest continues: a data step never fails an ingest."""
+    try:
+        import psycopg
+        from pipeline import draft_results
+        with psycopg.connect(dsn) as conn, conn.cursor() as cur:
+            return draft_results.load_from_draft_plan(cur, log_fn=log_fn)
+    except Exception as exc:  # noqa: BLE001 - a data step must never fail the ingest
+        log_fn(f"[WARN] draft_prospects actual picks not written: {type(exc).__name__}: {exc}")
+        return None
+
+
 def ingest_snapshot(snapshot_path, save_season, save_week, dry_run=False, no_articles=False, no_engines=False,
                     save_name="", log_fn=log, save_path=None, league_office=False, league_office_dry_run=False,
                     save_sha256=None, stage_only=False):
@@ -1657,6 +1679,7 @@ def ingest_snapshot(snapshot_path, save_season, save_week, dry_run=False, no_art
         return report_league_office(lo_result, save_name, log_fn=log_fn)
 
     preseason_error = None
+    draft_plan = None
 
     def result():
         out = {"status": "success", "dry_run": False, "season": save_season, "week": save_week,
@@ -1664,7 +1687,7 @@ def ingest_snapshot(snapshot_path, save_season, save_week, dry_run=False, no_art
                "coach_promises": coach_promises, "personality_evolution": evolution,
                "focus_refresh": focus_refresh, "trade_requests": trade_requests, "new_players": new_players,
                "personality_identities": personality_identities,
-               "nfl_mirror_week": bool(mirror_on)}
+               "nfl_mirror_week": bool(mirror_on), "draft_plan": draft_plan}
         if preseason_error is not None:
             out["preseason_engines"] = {"status": "failed", "error": preseason_error}
         return out
@@ -1685,6 +1708,17 @@ def ingest_snapshot(snapshot_path, save_season, save_week, dry_run=False, no_art
                     preseason_error = f"{type(exc).__name__}: {exc}"
                     log_fn(f"[WARN] Preseason engines failed on {stage} (continuing to league office): {preseason_error}")
         lo_line = step_league_office()
+        # The walk's own draft becomes the class's actual picks (audit-cp M-4538 N2, JR M-4540): Madden
+        # sims the draft and the next load records every drafted rookie's players.draft_* facts; the
+        # league office's DRAFT plan says which pick each prospect was. Joining them writes
+        # draft_prospects.actual_pick, without which trade_value's pick curve is flat and no draft-day
+        # deal clears `accepts`. It runs only when the league office reports the stage it just wrote —
+        # a no-op before the class's players are loaded (the DRAFT stop) and on a second ingest of the
+        # same stop; never fatal.
+        draft_plan = None
+        if (lo_result and lo_result.get("status") == "written"
+                and lo_result.get("stage") in DRAFT_ACTUAL_STAGES):
+            draft_plan = write_draft_actuals(dsn, log_fn=log_fn)
         rw_notice = retirement_window_notice(lo_result)
         rw_line, rw_priority = rw_notice if rw_notice else ("", "default")
         if rw_line:

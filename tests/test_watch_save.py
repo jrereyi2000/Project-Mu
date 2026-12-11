@@ -2813,3 +2813,47 @@ class StageOnlyOffseasonStartRealDbTest(unittest.TestCase):
                     fp_after,
                 )
                 self.assertEqual(conn.execute("SELECT count(*) FROM draft_picks").fetchone()[0], picks_after)
+
+
+class DraftActualsAfterIngestTest(unittest.TestCase):
+    """audit-cp M-4538 N2: an ingest after the draft writes the walked class's actual picks."""
+
+    def _run(self, league_office_result):
+        run = []
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "save.json")
+            with open(path, "w") as fh:
+                json.dump({"season": {"calendar_year": 2027, "stage": "OffSeason",
+                                      "week_type": "OffSeason", "week_index": 15}}, fh)
+            with mock.patch("pipeline.load_save.load", return_value={}), \
+                 mock.patch("pipeline.watch_save.bootstrap_new_players", return_value={}), \
+                 mock.patch("pipeline.watch_save.bootstrap_new_people", return_value={}), \
+                 mock.patch("pipeline.watch_save.personality_modes", return_value=None), \
+                 mock.patch("pipeline.watch_save.step_relationship_producers", return_value={"status": "off"}), \
+                 mock.patch("pipeline.watch_save.step_coach_promises", return_value={"status": "off"}), \
+                 mock.patch("pipeline.watch_save.step_personality_evolution", return_value={"status": "off"}), \
+                 mock.patch("pipeline.watch_save.step_focus_refresh", return_value={"status": "off"}), \
+                 mock.patch("pipeline.watch_save.step_trade_requests", return_value={"status": "off"}), \
+                 mock.patch("pipeline.watch_save.run_league_office", return_value=league_office_result), \
+                 mock.patch("pipeline.watch_save.report_league_office", return_value=""), \
+                 mock.patch("pipeline.watch_save.write_draft_actuals",
+                            side_effect=lambda dsn, log_fn=None: run.append("draft_actuals") or {"written": 1}) as write, \
+                 mock.patch("pipeline.watch_save.send_notify"):
+                res = ws.ingest_snapshot(path, 2027, None, save_name="CAREER-A", save_path=path,
+                                         league_office=True, stage_only=True, log_fn=lambda m: None)
+        return run, write, res
+
+    def test_a_written_offseason_stop_writes_the_classs_actual_picks(self):
+        for stage in ("DRAFT", "UDFA", "CUTDOWN", "PRESEASON"):
+            run, write, res = self._run({"status": "written", "stage": stage})
+            self.assertEqual(run, ["draft_actuals"], stage)
+            write.assert_called_once()
+            self.assertEqual(res["draft_plan"], {"written": 1})
+
+    def test_no_write_without_a_written_stage_or_at_another_stage(self):
+        for lo in ({"status": "written", "stage": "REGULAR_WEEK"}, {"status": "failed", "stage": "UDFA"},
+                   {"status": "written"}):
+            run, write, res = self._run(lo)
+            self.assertEqual(run, [], lo)
+            write.assert_not_called()
+            self.assertIsNone(res["draft_plan"])

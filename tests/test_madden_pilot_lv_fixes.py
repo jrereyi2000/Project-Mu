@@ -1508,3 +1508,29 @@ def test_a_widened_week_box_cannot_cut_a_one_digit_week_to_another_glyph():
     assert _verify_stops(frame, 2027, 8, tile="TUNE-RPLY") is None
     assert _verify_stops(frame, 2027, 8, tile="") is not None
 
+
+@pytest.mark.parametrize("name", ["hub_week_p6reh_w9_0031", "hub_week_p6reh3_w9_0019"])
+def test_a_week_the_band_cannot_measure_stops_a_wrong_one_digit_save(name):
+    """audit-cp M-4538 N1 HIGH: the settle's ordinary-reread fallback accepted a wrong save.
+
+    P6REH `week_05/0031` and P6REH3 `week_08/0019` draw 2026 WEEK 9. With the OCR WEEK box ×1.2 the
+    header carries no week (OCR's 9 and the band's cell disagree), the ordinary box-anchored reread
+    cuts the drawn 9 to 1, and the read measured from the drawn K cannot be located (None). The
+    settle's `trusted_week = measured if measured is not None else rw` then settled a 2026/W1 save
+    on the proved tile; the unproved tile stopped. Measured None now means **no settle**: the W1
+    save stops on both tiles, and so does the frame's own W9 save (a person looks). The control
+    still settles: `hub_week_one_digit_band_0007`'s measurable cell reads its drawn 7 and loads.
+    """
+    frame = _widened_week_box(name, 1.2)
+    assert jobs.read_header(frame) == {"year": 2026, "phase": "WEEK", "week": None}
+    assert jobs._ocr_week_token(frame) == "9" and jobs._ocr_week_is_one_glyph(frame)
+    assert header_band.reread_week_digits(frame) == 1              # the box-anchored cell's cut
+    assert header_band.reread_week_digits_measured(frame) is None  # nothing measured from a drawn K
+    for tile in ("TUNE-RPLY", ""):
+        assert _verify_stops(frame, 2026, 1, tile=tile) is not None, (name, tile)
+        assert _verify_stops(frame, 2026, 9, tile=tile) is not None, (name, tile)
+    control = fixture_frame("hub_week_one_digit_band_0007")
+    assert header_band.reread_week_digits_measured(control) == 7
+    assert _verify_stops(control, 2026, 7, tile="TUNE-RPLY") is None
+    assert _verify_stops(control, 2026, 7, tile="") is not None
+

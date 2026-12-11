@@ -1,0 +1,947 @@
+{
+ "step": 19,
+ "screen": "HUB_WEEKLY",
+ "png": "/home/jrereyi/Project-Mu/tests/fixtures/pilot_lv/hub_week_p6reh3_w9_0019.png",
+ "lines": [
+  "WEEKLY HUB",
+  "MANAGE ROSTER",
+  "COACH CENTRAL",
+  "LEAGUE",
+  "OPTIONS",
+  "83",
+  "8\".63/85",
+  "2026: WEEK 9",
+  "VSBRONCOS(5-3-O)",
+  "WILL GET",
+  "HIS CONFIDENCE",
+  "BACK THIS WEEK?",
+  "Hubbard - HB (82) Had a",
+  "disappointing performance last",
+  "week.",
+  "Delegate",
+  "Cole Harrington I GM",
+  "\"I'll have the OC handle this one.",
+  "He'll run the training with Chuba.\"",
+  "x",
+  "PRACTICE",
+  "AVAILABLE",
+  "Training Complete",
+  "PRACTICE",
+  "AVAILABLE",
+  "Training Complete",
+  "News Center O",
+  "6 Tackles, O TFL for Week 8 AFC Defensive Player of the Week Akeem Davis-Gaither",
+  "SELECT HOLD TO DELEGATE CREATESAVEPOINT",
+  "[C] D. CANALES",
+  "THURSDAY",
+  "8:15 ET",
+  "PROFILE UNAVAILABLE"
+ ],
+ "words": [
+  {
+   "text": "WEEKLY",
+   "box": [
+    361,
+    41,
+    103,
+    30
+   ],
+   "line": 0
+  },
+  {
+   "text": "HUB",
+   "box": [
+    470,
+    41,
+    51,
+    30
+   ],
+   "line": 0
+  },
+  {
+   "text": "MANAGE",
+   "box": [
+    575,
+    39,
+    100,
+    32
+   ],
+   "line": 1
+  },
+  {
+   "text": "ROSTER",
+   "box": [
+    681,
+    39,
+    91,
+    32
+   ],
+   "line": 1
+  },
+  {
+   "text": "COACH",
+   "box": [
+    838,
+    39,
+    78,
+    32
+   ],
+   "line": 2
+  },
+  {
+   "text": "CENTRAL",
+   "box": [
+    923,
+    39,
+    105,
+    32
+   ],
+   "line": 2
+  },
+  {
+   "text": "LEAGUE",
+   "box": [
+    1088,
+    39,
+    87,
+    32
+   ],
+   "line": 3
+  },
+  {
+   "text": "OPTIONS",
+   "box": [
+    1232,
+    39,
+    102,
+    32
+   ],
+   "line": 4
+  },
+  {
+   "text": "83",
+   "box": [
+    2010,
+    39,
+    28,
+    32
+   ],
+   "line": 5
+  },
+  {
+   "text": "8\".63/85",
+   "box": [
+    2088,
+    35,
+    131,
+    39
+   ],
+   "line": 6
+  },
+  {
+   "text": "2026:",
+   "box": [
+    344,
+    222,
+    57,
+    24
+   ],
+   "line": 7
+  },
+  {
+   "text": "WEEK",
+   "box": [
+    407,
+    222,
+    54,
+    24
+   ],
+   "line": 7
+  },
+  {
+   "text": "9",
+   "box": [
+    467,
+    222,
+    10,
+    24
+   ],
+   "line": 7
+  },
+  {
+   "text": "VSBRONCOS(5-3-O)",
+   "box": [
+    342,
+    249,
+    332,
+    45
+   ],
+   "line": 8
+  },
+  {
+   "text": "WILL",
+   "box": [
+    170,
+    718,
+    119,
+    56
+   ],
+   "line": 9
+  },
+  {
+   "text": "GET",
+   "box": [
+    544,
+    716,
+    88,
+    59
+   ],
+   "line": 9
+  },
+  {
+   "text": "HIS",
+   "box": [
+    173,
+    786,
+    77,
+    59
+   ],
+   "line": 10
+  },
+  {
+   "text": "CONFIDENCE",
+   "box": [
+    261,
+    786,
+    304,
+    59
+   ],
+   "line": 10
+  },
+  {
+   "text": "BACK",
+   "box": [
+    173,
+    855,
+    128,
+    59
+   ],
+   "line": 11
+  },
+  {
+   "text": "THIS",
+   "box": [
+    313,
+    855,
+    109,
+    59
+   ],
+   "line": 11
+  },
+  {
+   "text": "WEEK?",
+   "box": [
+    431,
+    855,
+    169,
+    59
+   ],
+   "line": 11
+  },
+  {
+   "text": "Hubbard",
+   "box": [
+    171,
+    958,
+    119,
+    23
+   ],
+   "line": 12
+  },
+  {
+   "text": "-",
+   "box": [
+    301,
+    970,
+    8,
+    5
+   ],
+   "line": 12
+  },
+  {
+   "text": "HB",
+   "box": [
+    320,
+    958,
+    37,
+    23
+   ],
+   "line": 12
+  },
+  {
+   "text": "(82)",
+   "box": [
+    367,
+    958,
+    55,
+    29
+   ],
+   "line": 12
+  },
+  {
+   "text": "Had",
+   "box": [
+    432,
+    958,
+    53,
+    23
+   ],
+   "line": 12
+  },
+  {
+   "text": "a",
+   "box": [
+    496,
+    964,
+    14,
+    17
+   ],
+   "line": 12
+  },
+  {
+   "text": "disappointing",
+   "box": [
+    171,
+    990,
+    187,
+    29
+   ],
+   "line": 13
+  },
+  {
+   "text": "performance",
+   "box": [
+    369,
+    990,
+    184,
+    29
+   ],
+   "line": 13
+  },
+  {
+   "text": "last",
+   "box": [
+    562,
+    990,
+    48,
+    26
+   ],
+   "line": 13
+  },
+  {
+   "text": "week.",
+   "box": [
+    170,
+    1022,
+    78,
+    24
+   ],
+   "line": 14
+  },
+  {
+   "text": "Delegate",
+   "box": [
+    285,
+    1133,
+    132,
+    33
+   ],
+   "line": 15
+  },
+  {
+   "text": "Cole",
+   "box": [
+    284,
+    1172,
+    50,
+    19
+   ],
+   "line": 16
+  },
+  {
+   "text": "Harrington",
+   "box": [
+    347,
+    1172,
+    121,
+    23
+   ],
+   "line": 16
+  },
+  {
+   "text": "I",
+   "box": [
+    476,
+    1171,
+    3,
+    26
+   ],
+   "line": 16
+  },
+  {
+   "text": "GM",
+   "box": [
+    487,
+    1172,
+    37,
+    19
+   ],
+   "line": 16
+  },
+  {
+   "text": "\"I'll",
+   "box": [
+    171,
+    1231,
+    34,
+    23
+   ],
+   "line": 17
+  },
+  {
+   "text": "have",
+   "box": [
+    216,
+    1231,
+    65,
+    23
+   ],
+   "line": 17
+  },
+  {
+   "text": "the",
+   "box": [
+    290,
+    1231,
+    45,
+    23
+   ],
+   "line": 17
+  },
+  {
+   "text": "OC",
+   "box": [
+    344,
+    1231,
+    44,
+    23
+   ],
+   "line": 17
+  },
+  {
+   "text": "handle",
+   "box": [
+    397,
+    1231,
+    91,
+    23
+   ],
+   "line": 17
+  },
+  {
+   "text": "this",
+   "box": [
+    497,
+    1231,
+    50,
+    23
+   ],
+   "line": 17
+  },
+  {
+   "text": "one.",
+   "box": [
+    556,
+    1237,
+    56,
+    17
+   ],
+   "line": 17
+  },
+  {
+   "text": "He'll",
+   "box": [
+    171,
+    1263,
+    53,
+    23
+   ],
+   "line": 18
+  },
+  {
+   "text": "run",
+   "box": [
+    235,
+    1269,
+    43,
+    17
+   ],
+   "line": 18
+  },
+  {
+   "text": "the",
+   "box": [
+    289,
+    1263,
+    44,
+    23
+   ],
+   "line": 18
+  },
+  {
+   "text": "training",
+   "box": [
+    343,
+    1263,
+    103,
+    30
+   ],
+   "line": 18
+  },
+  {
+   "text": "with",
+   "box": [
+    456,
+    1263,
+    58,
+    23
+   ],
+   "line": 18
+  },
+  {
+   "text": "Chuba.\"",
+   "box": [
+    525,
+    1263,
+    105,
+    23
+   ],
+   "line": 18
+  },
+  {
+   "text": "x",
+   "box": [
+    677,
+    414,
+    13,
+    13
+   ],
+   "line": 19
+  },
+  {
+   "text": "PRACTICE",
+   "box": [
+    769,
+    1118,
+    240,
+    62
+   ],
+   "line": 20
+  },
+  {
+   "text": "AVAILABLE",
+   "box": [
+    766,
+    1192,
+    264,
+    58
+   ],
+   "line": 21
+  },
+  {
+   "text": "Training",
+   "box": [
+    767,
+    1282,
+    108,
+    28
+   ],
+   "line": 22
+  },
+  {
+   "text": "Complete",
+   "box": [
+    886,
+    1282,
+    132,
+    28
+   ],
+   "line": 22
+  },
+  {
+   "text": "PRACTICE",
+   "box": [
+    1366,
+    1118,
+    240,
+    62
+   ],
+   "line": 23
+  },
+  {
+   "text": "AVAILABLE",
+   "box": [
+    1363,
+    1192,
+    264,
+    58
+   ],
+   "line": 24
+  },
+  {
+   "text": "Training",
+   "box": [
+    1364,
+    1282,
+    109,
+    28
+   ],
+   "line": 25
+  },
+  {
+   "text": "Complete",
+   "box": [
+    1483,
+    1282,
+    132,
+    28
+   ],
+   "line": 25
+  },
+  {
+   "text": "News",
+   "box": [
+    120,
+    1454,
+    143,
+    38
+   ],
+   "line": 26
+  },
+  {
+   "text": "Center",
+   "box": [
+    282,
+    1454,
+    161,
+    39
+   ],
+   "line": 26
+  },
+  {
+   "text": "O",
+   "box": [
+    549,
+    1441,
+    75,
+    75
+   ],
+   "line": 26
+  },
+  {
+   "text": "6",
+   "box": [
+    668,
+    1466,
+    15,
+    23
+   ],
+   "line": 27
+  },
+  {
+   "text": "Tackles,",
+   "box": [
+    693,
+    1466,
+    109,
+    28
+   ],
+   "line": 27
+  },
+  {
+   "text": "O",
+   "box": [
+    812,
+    1466,
+    17,
+    23
+   ],
+   "line": 27
+  },
+  {
+   "text": "TFL",
+   "box": [
+    839,
+    1466,
+    51,
+    23
+   ],
+   "line": 27
+  },
+  {
+   "text": "for",
+   "box": [
+    899,
+    1466,
+    39,
+    23
+   ],
+   "line": 27
+  },
+  {
+   "text": "Week",
+   "box": [
+    947,
+    1466,
+    76,
+    23
+   ],
+   "line": 27
+  },
+  {
+   "text": "8",
+   "box": [
+    1031,
+    1466,
+    15,
+    23
+   ],
+   "line": 27
+  },
+  {
+   "text": "AFC",
+   "box": [
+    1055,
+    1466,
+    59,
+    23
+   ],
+   "line": 27
+  },
+  {
+   "text": "Defensive",
+   "box": [
+    1123,
+    1466,
+    133,
+    23
+   ],
+   "line": 27
+  },
+  {
+   "text": "Player",
+   "box": [
+    1265,
+    1466,
+    83,
+    29
+   ],
+   "line": 27
+  },
+  {
+   "text": "of",
+   "box": [
+    1358,
+    1466,
+    29,
+    23
+   ],
+   "line": 27
+  },
+  {
+   "text": "the",
+   "box": [
+    1396,
+    1466,
+    43,
+    23
+   ],
+   "line": 27
+  },
+  {
+   "text": "Week",
+   "box": [
+    1447,
+    1466,
+    75,
+    23
+   ],
+   "line": 27
+  },
+  {
+   "text": "Akeem",
+   "box": [
+    1530,
+    1466,
+    93,
+    23
+   ],
+   "line": 27
+  },
+  {
+   "text": "Davis-Gaither",
+   "box": [
+    1633,
+    1466,
+    183,
+    23
+   ],
+   "line": 27
+  },
+  {
+   "text": "SELECT",
+   "box": [
+    143,
+    1568,
+    67,
+    24
+   ],
+   "line": 28
+  },
+  {
+   "text": "HOLD",
+   "box": [
+    305,
+    1568,
+    49,
+    24
+   ],
+   "line": 28
+  },
+  {
+   "text": "TO",
+   "box": [
+    362,
+    1568,
+    25,
+    24
+   ],
+   "line": 28
+  },
+  {
+   "text": "DELEGATE",
+   "box": [
+    395,
+    1568,
+    93,
+    24
+   ],
+   "line": 28
+  },
+  {
+   "text": "CREATESAVEPOINT",
+   "box": [
+    581,
+    1568,
+    182,
+    24
+   ],
+   "line": 28
+  },
+  {
+   "text": "[C]",
+   "box": [
+    2424,
+    39,
+    27,
+    30
+   ],
+   "line": 29
+  },
+  {
+   "text": "D.",
+   "box": [
+    2466,
+    44,
+    20,
+    24
+   ],
+   "line": 29
+  },
+  {
+   "text": "CANALES",
+   "box": [
+    2492,
+    44,
+    93,
+    24
+   ],
+   "line": 29
+  },
+  {
+   "text": "THURSDAY",
+   "box": [
+    2535,
+    1444,
+    80,
+    18
+   ],
+   "line": 30
+  },
+  {
+   "text": "8:15",
+   "box": [
+    2496,
+    1469,
+    57,
+    36
+   ],
+   "line": 31
+  },
+  {
+   "text": "ET",
+   "box": [
+    2618,
+    1469,
+    33,
+    36
+   ],
+   "line": 31
+  },
+  {
+   "text": "PROFILE",
+   "box": [
+    2318,
+    1570,
+    84,
+    24
+   ],
+   "line": 32
+  },
+  {
+   "text": "UNAVAILABLE",
+   "box": [
+    2408,
+    1570,
+    141,
+    24
+   ],
+   "line": 32
+  }
+ ],
+ "hash": "7cc0c0f8fc38f8c0",
+ "loaded_franchise": "TUNE-P6REH3",
+ "t": 1796717237.996,
+ "timing_ms": {
+  "capture": 148.6,
+  "ocr": 239.9,
+  "save": 417.2,
+  "classify": 1.0
+ },
+ "transport": "daemon",
+ "source": "data/tuning/seasons/P6REH3 week_08/0019_HUB_WEEKLY: the real 2882x1623 frame's top 1100 rows (the header band at its own measured positions; the bottom cut only), png path rewritten",
+ "size": [
+  2882,
+  1100
+ ]
+}

@@ -6352,23 +6352,26 @@ def _verify_loaded(pilot, save, folder, head=_UNREAD, disk=_UNREAD, doing="sim")
                     # cell to read only the trailing digit, and the settle then trusted the band
                     # against a wrong one-digit save. All 44 real settles read a one-glyph token.
                     and _ocr_week_is_one_glyph(frame)):
-                ry, rw = _reread_header_digits(frame=frame)
+                ry = header_band.reread_year_digits(frame)
                 # The band's own cell can start inside the drawn digit when OCR drew the WEEK box
                 # wider than the word (audit-cp M-4514 F1): the ordinary reread then sees only the
                 # trailing digit of a spaced two-digit week (11 -> 1) or a wrong one-digit glyph
-                # (a drawn 8 read 1). The settle trusts the read measured from the drawn K where
-                # that cell can be located (`reread_week_digits_measured`); the ordinary read stays
-                # the fallback when it cannot, so a frame with no measurable glyphs is unchanged.
+                # (a drawn 8 read 1). The settle therefore trusts **only** the read measured from
+                # the drawn K (`reread_week_digits_measured`, audit-cp M-4538 N1): its None means
+                # the cell cannot be located, and the ordinary read must not stand in for it, or
+                # the same in-glyph read settles a wrong save (P6REH week_05/0031 at WEEK ×1.2
+                # draws 2026 W9, its ordinary reread gives 1, and a 2026/W1 save was accepted).
+                # Measured None means no settle: the run stops and a person looks.
                 measured = header_band.reread_week_digits_measured(frame)
-                trusted_week = measured if measured is not None else rw
                 drawn_year = header_band.drawn_year(frame)
-                if (drawn_year is not None and str(drawn_year) == str(disk.get("year"))
-                        and _reread_settles(disk, ry, trusted_week)):
+                if (measured is not None
+                        and drawn_year is not None and str(drawn_year) == str(disk.get("year"))
+                        and _reread_settles(disk, ry, measured)):
                     print(
                         f"[pilot] trusting disk {disk['year']} WEEK {disk['week']} for a header "
                         f"{head.get('year')} WEEK with no OCR digit, on the proved-tile one-digit "
-                        f"band reread (header_band_3x: year={ry}, week={trusted_week}"
-                        f"{', measured from the drawn K' if measured is not None else ''})", flush=True,
+                        f"band reread (header_band_3x: year={ry}, week={measured}"
+                        f", measured from the drawn K)", flush=True,
                     )
                     return None
             pilot.stop(f"the hub header is {head.get('year')} WEEK with no readable digit, so it "

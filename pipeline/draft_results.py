@@ -406,6 +406,136 @@ def resolve_and_load_picks(
             opened_conn.close()
 
 
+# ---------------------------------------------------------------- the walk's own draft
+#: The plan's pick a player already holds, as `(draft_season, actual_pick)` -> the observed row, so a
+#: second ingest of the same class (the UDFA stop, then CUTDOWN/PRESEASON) writes nothing.
+DRAFT_PLAN_PICK_SQL = """
+    SELECT id, full_name, position, player_id, actual_round, actual_round_pick, actual_pick, drafted_team_id
+      FROM draft_prospects WHERE draft_season = %s
+"""
+
+
+def load_from_draft_plan(cur, draft_season: Optional[int] = None, log_fn=None) -> Dict[str, Any]:
+    """Write the walk's own draft into `draft_prospects`' actual-pick columns (audit-cp M-4538 N2).
+
+    The tuning walk drafts inside Madden: the league office plans every pick at its DRAFT stage and
+    stores the plan in `league_office_runs.summary->'draft_plan'` (`step_draft`), Madden sims the
+    draft, and the next ingest's load records each drafted rookie's `players.draft_round` /
+    `draft_pick` / `draft_team_id` from the save (reader v9). Nothing wrote those picks to
+    `draft_prospects`, so `actual_pick` stayed NULL in every tuning database, `trade_value`'s pick
+    curve was flat, and no draft-day deal could clear `accepts` (M-4514 F2's data half).
+
+    This joins the walk's plan to the loaded players: each plan pick's pgid resolves the player
+    row, and the player's name + position group resolves the class's board row (the board scan
+    and `draft_board.link_rookies` use the same match). A pick with no board row is inserted with
+    `projected_pick NULL`, exactly as `load_draft_results_csv` does for an off-board pick. No pick
+    is invented: only a class whose DRAFT run stored a plan is written, and only the plan's own
+    picks.
+
+    `draft_season` defaults to the newest WRITTEN DRAFT run's class (`season + 1`, the league
+    office's own `target_season` in the offseason). Idempotent: a pick already holding the plan's
+    value is left alone, a pick holding a *different* value is reported and not overwritten.
+    Returns {draft_season, planned, written, linked, inserted, unchanged, conflicts, skipped}.
+    """
+    log = log_fn or (lambda _msg: None)
+    run = None
+    if draft_season is None:
+        cur.execute("""SELECT season, summary->'draft_plan'
+                         FROM league_office_runs
+                        WHERE stage = 'DRAFT' AND status = 'WRITTEN' AND summary ? 'draft_plan'
+                        ORDER BY id DESC LIMIT 1""")
+        run = cur.fetchone()
+        if not run or not run[1]:
+            return {"draft_season": None, "planned": 0, "written": 0, "reason": "no stored DRAFT plan"}
+        draft_season = int(run[0]) + 1
+        plan = run[1]
+    else:
+        cur.execute("""SELECT summary->'draft_plan' FROM league_office_runs
+                        WHERE stage = 'DRAFT' AND status = 'WRITTEN' AND season = %s
+                          AND summary ? 'draft_plan' ORDER BY id DESC LIMIT 1""", (draft_season - 1,))
+        row = cur.fetchone()
+        if not row or not row[0]:
+            return {"draft_season": draft_season, "planned": 0, "written": 0, "reason": "no stored DRAFT plan"}
+        plan = row[0]
+
+    report = {"draft_season": draft_season, "planned": len(plan), "written": 0, "linked": 0,
+              "inserted": 0, "unchanged": 0, "conflicts": [], "skipped": []}
+    cur.execute(DRAFT_PLAN_PICK_SQL, (draft_season,))
+    board = cur.fetchall()
+    by_player = {r[3]: r for r in board if r[3] is not None}
+    by_name = {}
+    for r in board:
+        by_name.setdefault((normalize_name(r[1]), normalize_position(r[2])), []).append(r)
+    by_name_only = {}
+    for r in board:
+        by_name_only.setdefault(normalize_name(r[1]), []).append(r)
+    pgids = [int(pk["pgid"]) for pk in plan if pk.get("pgid") is not None]
+    if not pgids:
+        return report
+    cur.execute("""SELECT p.id, p.madden_pgid, COALESCE(p.full_name, p.player_name),
+                          (SELECT ps.position FROM player_seasons ps
+                            WHERE ps.player_id = p.id ORDER BY ps.season DESC LIMIT 1)
+                     FROM players p WHERE p.madden_pgid = ANY(%s)""", (pgids,))
+    loaded = cur.fetchall()
+    people = {pid: (name, pos) for pid, _pgid, name, pos in loaded}
+    pid_by_pgid = {int(pgid): pid for pid, pgid, _name, _pos in loaded}
+
+    for pk in plan:
+        pgid = pk.get("pgid")
+        pick = pk.get("overall_pick")
+        if pgid is None or pick is None:
+            report["skipped"].append({"pgid": pgid, "reason": "the plan names no pgid or pick"})
+            continue
+        pid = pid_by_pgid.get(int(pgid))
+        if pid is None:
+            report["skipped"].append({"pgid": pgid, "pick": pick, "reason": "the player is not loaded"})
+            continue
+        name, pos = people.get(pid, (None, None))
+        row = by_player.get(pid)
+        if row is None:
+            hits = (by_name.get((normalize_name(name), normalize_position(pos)))
+                    or by_name_only.get(normalize_name(name), []))
+            row = hits[0] if len(hits) == 1 else None
+        actual_round = str(pk.get("round") or "")
+        actual_round_pick = pk.get("pick_in_round")
+        team_id = pk.get("team_id")
+        if row is not None:
+            _, _, _, linked_pid, _r_round, _r_round_pick, r_pick, r_team = row
+            if r_pick is not None and int(r_pick) == int(pick):
+                report["unchanged"] += 1
+                continue
+            if r_pick is not None and int(r_pick) != int(pick):
+                report["conflicts"].append({"pick": int(pick), "prospect": row[0], "held": int(r_pick),
+                                            "player_id": pid})
+                continue
+            cur.execute("""UPDATE draft_prospects
+                              SET actual_round = COALESCE(%s, actual_round),
+                                  actual_round_pick = COALESCE(%s, actual_round_pick),
+                                  actual_pick = %s,
+                                  drafted_team_id = COALESCE(%s, drafted_team_id),
+                                  player_id = COALESCE(player_id, %s)
+                            WHERE id = %s""",
+                        (actual_round or None, actual_round_pick, int(pick), team_id, pid, row[0]))
+            row = (row[0], row[1], row[2], linked_pid or pid, actual_round, actual_round_pick, int(pick), team_id)
+            by_player[pid] = row
+            report["linked"] += 1
+        else:
+            cur.execute("""INSERT INTO draft_prospects
+                             (draft_season, projected_pick, actual_round, actual_round_pick, actual_pick,
+                              drafted_team_id, full_name, position, player_id)
+                           VALUES (%s, NULL, %s, %s, %s, %s, %s, %s, %s)""",
+                        (draft_season, actual_round or None, actual_round_pick, int(pick), team_id,
+                         name or f"pick {pick}", pos, pid))
+            by_player[pid] = (None, name, pos, pid, actual_round, actual_round_pick, int(pick), team_id)
+            report["inserted"] += 1
+        report["written"] += 1
+    if report["written"] or report["conflicts"]:
+        log(f"[draft] {draft_season} class: {report['written']} of {report['planned']} plan picks written "
+            f"to draft_prospects ({report['linked']} linked, {report['inserted']} inserted, "
+            f"{report['unchanged']} already held, {len(report['conflicts'])} conflicts)")
+    return report
+
+
 def load_draft_results_csv(
     file_path: Union[str, os.PathLike],
     draft_season: int,

@@ -368,5 +368,77 @@ class TestLiveDatabaseExecution(unittest.TestCase):
             conn.close()
 
 
+class PlanCursor(FakeCursor):
+    """`FakeCursor` whose `fetchone` pops the same queue `fetchall` reads (the plan step reads one row)."""
+
+    def fetchone(self):
+        return self.results.pop(0) if self.results else False
+
+
+class TestLoadFromDraftPlan(unittest.TestCase):
+    """The walk's own DRAFT plan -> draft_prospects.actual_pick (audit-cp M-4538 N2)."""
+
+    def plan(self):
+        return [
+            {"pgid": 11, "team_id": 5, "overall_pick": 1, "round": 1, "pick_in_round": 1},
+            {"pgid": 12, "team_id": 7, "overall_pick": 33, "round": 2, "pick_in_round": 1},
+            {"pgid": 13, "team_id": 8, "overall_pick": 40, "round": 2, "pick_in_round": 8},
+        ]
+
+    def board(self):
+        # (id, full_name, position, player_id, actual_round, actual_round_pick, actual_pick, drafted_team_id)
+        return [(501, "Aaron Voss", "QB", 100, None, None, None, None),
+                (502, "Bo Ngata", "CB", None, None, None, None, None)]
+
+    def loaded(self):
+        # (player id, madden_pgid, name, latest position)
+        return [(100, 11, "Aaron Voss", "QB"), (101, 12, "Bo Ngata", "CB"), (102, 13, "Cee Dee Lamb", "WR")]
+
+    def test_the_plans_own_picks_become_actual_picks_and_an_off_board_pick_is_inserted(self):
+        cur = PlanCursor((self.plan(),), self.board(), self.loaded())
+        report = R.load_from_draft_plan(cur, draft_season=2028)
+        self.assertEqual(report["draft_season"], 2028)
+        self.assertEqual((report["planned"], report["written"], report["linked"], report["inserted"]),
+                         (3, 3, 2, 1))
+        writes = [c for c in cur.calls if "UPDATE draft_prospects" in c[0] or "INSERT INTO draft_prospects" in c[0]]
+        self.assertEqual(len(writes), 3)
+        updates = [c for c in writes if "UPDATE" in c[0]]
+        # pick 1: matched by the board row's own player_id; pick 33: matched by name + position group
+        self.assertIn((("1",), 1), [((c[1][0],), c[1][2]) for c in updates])
+        self.assertEqual([c[1][2] for c in updates], [1, 33])
+        self.assertEqual([c[1][5] for c in updates], [501, 502])          # the board rows it wrote
+        insert = [c for c in writes if "INSERT" in c[0]][0]
+        self.assertEqual(insert[1], (2028, "2", 8, 40, 8, "Cee Dee Lamb", "WR", 102))
+        # never a pick at a save-only class year, and every write names the plan's own overall pick
+        self.assertNotIn("DELETE", " ".join(c[0] for c in cur.calls))
+
+    def test_a_second_ingest_writes_nothing_and_a_held_pick_is_reported_not_overwritten(self):
+        held = [(501, "Aaron Voss", "QB", 100, "1", 1, 1, 5),       # already the plan's pick
+                (502, "Bo Ngata", "CB", 101, "2", 1, 33, 7),        # already the plan's pick
+                (503, "Cee Dee Lamb", "WR", 102, "2", 8, 40, 8)]    # already the plan's pick
+        cur = PlanCursor((self.plan(),), held, self.loaded())
+        report = R.load_from_draft_plan(cur, draft_season=2028)
+        self.assertEqual((report["written"], report["unchanged"], report["conflicts"]), (0, 3, []))
+        self.assertFalse([c for c in cur.calls if "draft_prospects" in c[0] and "SELECT" not in c[0]])
+        conflict = [(501, "Aaron Voss", "QB", 100, "1", 1, 7, 5)] + held[1:]
+        cur = PlanCursor((self.plan(),), conflict, self.loaded())
+        report = R.load_from_draft_plan(cur, draft_season=2028)
+        self.assertEqual(report["conflicts"], [{"pick": 1, "prospect": 501, "held": 7, "player_id": 100}])
+        self.assertEqual((report["written"], report["unchanged"]), (0, 2))
+
+    def test_no_stored_plan_and_an_unloaded_player_write_nothing(self):
+        cur = PlanCursor(None)
+        self.assertEqual(R.load_from_draft_plan(cur, draft_season=2028)["reason"],
+                         "no stored DRAFT plan")
+        cur = PlanCursor((self.plan(),), [], [])
+        report = R.load_from_draft_plan(cur, draft_season=2028)
+        self.assertEqual(report["written"], 0)
+        self.assertEqual(len(report["skipped"]), 3)
+        self.assertTrue(all("not loaded" in s["reason"] for s in report["skipped"]))
+        # the class is the newest DRAFT run's season + 1 when no class is named
+        cur = PlanCursor((2027, self.plan()), self.board(), self.loaded())
+        self.assertEqual(R.load_from_draft_plan(cur)["draft_season"], 2028)
+
+
 if __name__ == "__main__":
     unittest.main()

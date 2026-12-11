@@ -1,0 +1,853 @@
+{
+ "step": 31,
+ "screen": "HUB_WEEKLY",
+ "png": "/home/jrereyi/Project-Mu/tests/fixtures/pilot_lv/hub_week_p6reh_w9_0031.png",
+ "lines": [
+  "WEEKLY HUB",
+  "MANAGE ROSTER",
+  "COACH CENTRAL",
+  "LEAGUE",
+  "OPTIONS",
+  "8\".63/85",
+  "2026: WEEK 9",
+  "VSBRONCOSU-a-O)",
+  "WALKER FUTURE",
+  "HANGS BALANCE",
+  "Work through a new contract wit",
+  "Walker\u2014LT (79).",
+  "Delegate",
+  "Cole Harrington I GM",
+  "\"I'll handle it, but getting a deal",
+  "done will likely cost more than",
+  "PRACTICE",
+  "AVAILABLE",
+  "Training Complete",
+  "you're expecting.\"",
+  "News Center",
+  "SELECT HOLD TO DELEGATE",
+  "Week 8 Top Performer: Broncos REDG Nik Bonitto.",
+  "\u2022 5 Tackles, O TFL, 3 Sacks",
+  "CREATESAVEPOINT BACK",
+  "[C] D. CANALES",
+  "THURSDAY",
+  "8:15 ET",
+  "PROFILE UNAVAILABLE"
+ ],
+ "words": [
+  {
+   "text": "WEEKLY",
+   "box": [
+    361,
+    41,
+    103,
+    30
+   ],
+   "line": 0
+  },
+  {
+   "text": "HUB",
+   "box": [
+    470,
+    41,
+    51,
+    30
+   ],
+   "line": 0
+  },
+  {
+   "text": "MANAGE",
+   "box": [
+    575,
+    39,
+    100,
+    32
+   ],
+   "line": 1
+  },
+  {
+   "text": "ROSTER",
+   "box": [
+    681,
+    39,
+    91,
+    32
+   ],
+   "line": 1
+  },
+  {
+   "text": "COACH",
+   "box": [
+    838,
+    39,
+    78,
+    32
+   ],
+   "line": 2
+  },
+  {
+   "text": "CENTRAL",
+   "box": [
+    923,
+    39,
+    105,
+    32
+   ],
+   "line": 2
+  },
+  {
+   "text": "LEAGUE",
+   "box": [
+    1088,
+    39,
+    87,
+    32
+   ],
+   "line": 3
+  },
+  {
+   "text": "OPTIONS",
+   "box": [
+    1232,
+    39,
+    102,
+    32
+   ],
+   "line": 4
+  },
+  {
+   "text": "8\".63/85",
+   "box": [
+    2091,
+    35,
+    131,
+    39
+   ],
+   "line": 5
+  },
+  {
+   "text": "2026:",
+   "box": [
+    344,
+    222,
+    57,
+    24
+   ],
+   "line": 6
+  },
+  {
+   "text": "WEEK",
+   "box": [
+    407,
+    222,
+    54,
+    24
+   ],
+   "line": 6
+  },
+  {
+   "text": "9",
+   "box": [
+    467,
+    222,
+    10,
+    24
+   ],
+   "line": 6
+  },
+  {
+   "text": "VSBRONCOSU-a-O)",
+   "box": [
+    342,
+    249,
+    332,
+    45
+   ],
+   "line": 7
+  },
+  {
+   "text": "WALKER",
+   "box": [
+    168,
+    797,
+    211,
+    59
+   ],
+   "line": 8
+  },
+  {
+   "text": "FUTURE",
+   "box": [
+    392,
+    797,
+    187,
+    60
+   ],
+   "line": 8
+  },
+  {
+   "text": "HANGS",
+   "box": [
+    171,
+    868,
+    169,
+    61
+   ],
+   "line": 9
+  },
+  {
+   "text": "BALANCE",
+   "box": [
+    416,
+    868,
+    223,
+    61
+   ],
+   "line": 9
+  },
+  {
+   "text": "Work",
+   "box": [
+    168,
+    971,
+    72,
+    23
+   ],
+   "line": 10
+  },
+  {
+   "text": "through",
+   "box": [
+    249,
+    971,
+    107,
+    29
+   ],
+   "line": 10
+  },
+  {
+   "text": "a",
+   "box": [
+    366,
+    977,
+    14,
+    17
+   ],
+   "line": 10
+  },
+  {
+   "text": "new",
+   "box": [
+    390,
+    977,
+    56,
+    17
+   ],
+   "line": 10
+  },
+  {
+   "text": "contract",
+   "box": [
+    455,
+    973,
+    117,
+    24
+   ],
+   "line": 10
+  },
+  {
+   "text": "wit",
+   "box": [
+    581,
+    971,
+    40,
+    23
+   ],
+   "line": 10
+  },
+  {
+   "text": "Walker\u2014LT",
+   "box": [
+    168,
+    1003,
+    153,
+    22
+   ],
+   "line": 11
+  },
+  {
+   "text": "(79).",
+   "box": [
+    332,
+    1003,
+    58,
+    28
+   ],
+   "line": 11
+  },
+  {
+   "text": "Delegate",
+   "box": [
+    281,
+    1111,
+    127,
+    31
+   ],
+   "line": 12
+  },
+  {
+   "text": "Cole",
+   "box": [
+    279,
+    1148,
+    49,
+    18
+   ],
+   "line": 13
+  },
+  {
+   "text": "Harrington",
+   "box": [
+    341,
+    1148,
+    117,
+    23
+   ],
+   "line": 13
+  },
+  {
+   "text": "I",
+   "box": [
+    465,
+    1147,
+    4,
+    25
+   ],
+   "line": 13
+  },
+  {
+   "text": "GM",
+   "box": [
+    476,
+    1148,
+    37,
+    18
+   ],
+   "line": 13
+  },
+  {
+   "text": "\"I'll",
+   "box": [
+    170,
+    1205,
+    33,
+    23
+   ],
+   "line": 14
+  },
+  {
+   "text": "handle",
+   "box": [
+    213,
+    1205,
+    89,
+    23
+   ],
+   "line": 14
+  },
+  {
+   "text": "it,",
+   "box": [
+    311,
+    1205,
+    21,
+    28
+   ],
+   "line": 14
+  },
+  {
+   "text": "but",
+   "box": [
+    342,
+    1205,
+    44,
+    23
+   ],
+   "line": 14
+  },
+  {
+   "text": "getting",
+   "box": [
+    396,
+    1205,
+    96,
+    29
+   ],
+   "line": 14
+  },
+  {
+   "text": "a",
+   "box": [
+    503,
+    1211,
+    14,
+    17
+   ],
+   "line": 14
+  },
+  {
+   "text": "deal",
+   "box": [
+    527,
+    1205,
+    54,
+    23
+   ],
+   "line": 14
+  },
+  {
+   "text": "done",
+   "box": [
+    170,
+    1237,
+    67,
+    22
+   ],
+   "line": 15
+  },
+  {
+   "text": "will",
+   "box": [
+    245,
+    1237,
+    40,
+    22
+   ],
+   "line": 15
+  },
+  {
+   "text": "likely",
+   "box": [
+    296,
+    1237,
+    63,
+    28
+   ],
+   "line": 15
+  },
+  {
+   "text": "cost",
+   "box": [
+    368,
+    1238,
+    58,
+    21
+   ],
+   "line": 15
+  },
+  {
+   "text": "more",
+   "box": [
+    437,
+    1243,
+    70,
+    16
+   ],
+   "line": 15
+  },
+  {
+   "text": "than",
+   "box": [
+    516,
+    1237,
+    59,
+    22
+   ],
+   "line": 15
+  },
+  {
+   "text": "PRACTICE",
+   "box": [
+    769,
+    1118,
+    240,
+    62
+   ],
+   "line": 16
+  },
+  {
+   "text": "AVAILABLE",
+   "box": [
+    766,
+    1192,
+    264,
+    58
+   ],
+   "line": 17
+  },
+  {
+   "text": "Training",
+   "box": [
+    767,
+    1282,
+    108,
+    28
+   ],
+   "line": 18
+  },
+  {
+   "text": "Complete",
+   "box": [
+    886,
+    1282,
+    132,
+    28
+   ],
+   "line": 18
+  },
+  {
+   "text": "you're",
+   "box": [
+    168,
+    1268,
+    84,
+    29
+   ],
+   "line": 19
+  },
+  {
+   "text": "expecting.\"",
+   "box": [
+    261,
+    1268,
+    149,
+    29
+   ],
+   "line": 19
+  },
+  {
+   "text": "News",
+   "box": [
+    120,
+    1454,
+    143,
+    38
+   ],
+   "line": 20
+  },
+  {
+   "text": "Center",
+   "box": [
+    282,
+    1454,
+    161,
+    39
+   ],
+   "line": 20
+  },
+  {
+   "text": "SELECT",
+   "box": [
+    143,
+    1568,
+    67,
+    24
+   ],
+   "line": 21
+  },
+  {
+   "text": "HOLD",
+   "box": [
+    305,
+    1568,
+    49,
+    24
+   ],
+   "line": 21
+  },
+  {
+   "text": "TO",
+   "box": [
+    362,
+    1568,
+    25,
+    24
+   ],
+   "line": 21
+  },
+  {
+   "text": "DELEGATE",
+   "box": [
+    395,
+    1568,
+    93,
+    24
+   ],
+   "line": 21
+  },
+  {
+   "text": "Week",
+   "box": [
+    666,
+    1466,
+    76,
+    23
+   ],
+   "line": 22
+  },
+  {
+   "text": "8",
+   "box": [
+    751,
+    1466,
+    15,
+    23
+   ],
+   "line": 22
+  },
+  {
+   "text": "Top",
+   "box": [
+    776,
+    1466,
+    53,
+    29
+   ],
+   "line": 22
+  },
+  {
+   "text": "Performer:",
+   "box": [
+    839,
+    1466,
+    147,
+    23
+   ],
+   "line": 22
+  },
+  {
+   "text": "Broncos",
+   "box": [
+    997,
+    1466,
+    114,
+    23
+   ],
+   "line": 22
+  },
+  {
+   "text": "REDG",
+   "box": [
+    1120,
+    1466,
+    78,
+    23
+   ],
+   "line": 22
+  },
+  {
+   "text": "Nik",
+   "box": [
+    1208,
+    1466,
+    41,
+    23
+   ],
+   "line": 22
+  },
+  {
+   "text": "Bonitto.",
+   "box": [
+    1258,
+    1466,
+    105,
+    23
+   ],
+   "line": 22
+  },
+  {
+   "text": "\u2022",
+   "box": [
+    1360,
+    1474,
+    3,
+    4
+   ],
+   "line": 23
+  },
+  {
+   "text": "5",
+   "box": [
+    1373,
+    1466,
+    15,
+    23
+   ],
+   "line": 23
+  },
+  {
+   "text": "Tackles,",
+   "box": [
+    1399,
+    1466,
+    108,
+    28
+   ],
+   "line": 23
+  },
+  {
+   "text": "O",
+   "box": [
+    1518,
+    1466,
+    16,
+    23
+   ],
+   "line": 23
+  },
+  {
+   "text": "TFL,",
+   "box": [
+    1545,
+    1466,
+    55,
+    28
+   ],
+   "line": 23
+  },
+  {
+   "text": "3",
+   "box": [
+    1611,
+    1466,
+    15,
+    23
+   ],
+   "line": 23
+  },
+  {
+   "text": "Sacks",
+   "box": [
+    1636,
+    1466,
+    81,
+    23
+   ],
+   "line": 23
+  },
+  {
+   "text": "CREATESAVEPOINT",
+   "box": [
+    581,
+    1568,
+    182,
+    24
+   ],
+   "line": 24
+  },
+  {
+   "text": "BACK",
+   "box": [
+    857,
+    1568,
+    49,
+    24
+   ],
+   "line": 24
+  },
+  {
+   "text": "[C]",
+   "box": [
+    2424,
+    39,
+    27,
+    30
+   ],
+   "line": 25
+  },
+  {
+   "text": "D.",
+   "box": [
+    2466,
+    44,
+    20,
+    24
+   ],
+   "line": 25
+  },
+  {
+   "text": "CANALES",
+   "box": [
+    2492,
+    44,
+    93,
+    24
+   ],
+   "line": 25
+  },
+  {
+   "text": "THURSDAY",
+   "box": [
+    2535,
+    1444,
+    80,
+    18
+   ],
+   "line": 26
+  },
+  {
+   "text": "8:15",
+   "box": [
+    2496,
+    1469,
+    57,
+    36
+   ],
+   "line": 27
+  },
+  {
+   "text": "ET",
+   "box": [
+    2618,
+    1469,
+    33,
+    36
+   ],
+   "line": 27
+  },
+  {
+   "text": "PROFILE",
+   "box": [
+    2318,
+    1570,
+    84,
+    24
+   ],
+   "line": 28
+  },
+  {
+   "text": "UNAVAILABLE",
+   "box": [
+    2408,
+    1570,
+    141,
+    24
+   ],
+   "line": 28
+  }
+ ],
+ "hash": "7cc0c0f0f030f8c0",
+ "loaded_franchise": "TUNE-P6REH",
+ "t": 1796687945.252,
+ "timing_ms": {
+  "capture": 137.2,
+  "ocr": 166.1,
+  "save": 287.3,
+  "classify": 0.9
+ },
+ "transport": "daemon",
+ "source": "data/tuning/seasons/P6REH week_05/0031_HUB_WEEKLY: the real 2882x1623 frame's top 1100 rows (the header band at its own measured positions; the bottom cut only), png path rewritten",
+ "size": [
+  2882,
+  1100
+ ]
+}
