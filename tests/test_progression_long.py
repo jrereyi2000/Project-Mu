@@ -786,6 +786,39 @@ def test_report_carries_applied_false_the_s8_warning_and_the_fidelity_summary(tm
     assert "5.80 s/season" in carried and "Measurement report not found" not in carried
 
 
+def test_single_seed_only_winner_is_not_recommended_and_reformat_says_so(tmp_path, capsys):
+    """M-4560 F1: the multi-seed rule rejects the search-seed winner, so the report and JSON must recommend nothing
+    and list the move only under 'Search-seed winner (not recommended)'. Reformatting a stored report replays
+    nothing and keeps every number."""
+    result = _driver_result()
+    row = result["finalist_rows"][0]
+    row.update({"verdict": "single-seed only", "seeds_improved": 1, "seeds": 2, "mean_gain": -0.0085,
+                "mean_long_error": 1.2682})
+    assert lf.derive_recommended(result) == {}
+    text = lf.format_report(result)
+    assert "No constant recommended" in text
+    assert "single-seed only" in text
+    assert "## Search-seed winner (not recommended)" in text
+    assert "1/2 seeds improved" in text
+    assert "| `CUT_QUANTILE` | 0.1 | 0.12 |" in text
+    assert "## Recommended constants\n\n| constant | engine now | recommended |" not in text
+    assert "at the search seed" in text
+
+    fit = tmp_path / "progression_long_fit.json"
+    fit.write_text(json.dumps(result))
+    assert lf.main(["--reformat", str(fit)]) == 0
+    out = capsys.readouterr().out
+    assert "0 constants recommended" in out
+    payload = json.loads(fit.read_text())
+    assert payload["recommended"] == {}
+    assert payload["params"] == {"CUT_QUANTILE": 0.12} and payload["score_before"] == 1.1
+    assert "No constant recommended" in fit.with_suffix(".md").read_text()
+
+    stable = _driver_result()                       # the same winner surviving all seeds is recommended
+    assert lf.derive_recommended(stable) == {"CUT_QUANTILE": 0.12}
+    assert "| constant | engine now | recommended |" in lf.format_report(stable)
+
+
 def test_driver_cli_proof_mode_runs_end_to_end(tmp_path):
     snapshot = tmp_path / "snapshot.json"
     snapshot.write_text(json.dumps(_snapshot()))

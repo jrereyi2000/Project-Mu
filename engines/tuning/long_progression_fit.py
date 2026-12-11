@@ -6,6 +6,7 @@ Long-horizon progression search (LONG_HORIZON_PROGRESSION_FIT_PLAN §2.5–§2.7
                                                 [--targets PATH] [--careers CSV] [--out PATH]
                                                 [--no-exit-tunables] [--no-hold-shape] [--proxy P1]
                                                 [--fidelity-report PATH]
+  python3 -m engines.tuning.long_progression_fit --reformat data/tuning/progression_long_fit.json
 
 RECOMMENDATION ONLY. The driver replays engines/progression.py over a long horizon, minimises the §2.5 combined
 score (0.5 x shape_error + 0.5 x long_error, progression_long.combined_score) over LONG_TUNABLES — today's 22
@@ -58,6 +59,12 @@ exit constants are enabled (the plan's JR gate, Q1). The default searches all 29
 Finalists (plan §2.7): the search winner, the incumbent (current constants) and up to three runners-up from the
 search history, each validated on every seed in `--seeds`, with mean and max long_error printed. A winner whose
 gain does not survive on every seed is downgraded in the report to "single-seed only" (the P3-02 lesson).
+
+**Only a winner that survives every seed is recommended.** When the multi-seed rule rejects the search-seed winner,
+the report prints "No constant recommended", lists the move in a separate "Search-seed winner (not recommended)"
+table, and writes `recommended: {}` in the JSON; the CLI count and the "Recommended constants" section both derive
+from `recommended`, never from the search result's `params`. `--reformat <fit.json>` rewrites an existing JSON and
+its markdown from the stored results (adding `recommended` to a report written before this rule), replaying nothing.
 
 Imports `progression_fit`, `progression_long`, `progression_parallel` and the standard library: no database, no
 snapshot write, no engine write.
@@ -451,8 +458,10 @@ def run(snapshot, seasons=20, budget=60, seeds=(0,), workers=None, targets=None,
     result["validation_wall_s"] = round(time.perf_counter() - t0, 1)
     result["finalist_rows"] = rows
     result["finalist_replays"] = sum(len(r["per_seed"]) for r in rows)
+    result["recommended"] = derive_recommended(result)
     for row in rows:
-        log(f"{row['name']}: mean long {row['mean_long_error']} / max {row['max_long_error']} — {row['verdict']}")
+        log(f"{row['name']}: mean long_error {row['mean_long_error']} / max {row['max_long_error']} — "
+            f"{row['verdict']}")
 
     winner = result["params"]
     t0 = time.perf_counter()
@@ -503,6 +512,27 @@ def _params_text(params):
                      for k, v in sorted(params.items())) or "(current constants)"
 
 
+def _winner_row(result):
+    """The validated search-seed winner's finalist row, or None when no move was accepted."""
+    return next((row for row in result.get("finalist_rows") or [] if row.get("name") == "winner"), None)
+
+
+def derive_recommended(result):
+    """The constants the report may recommend: the accepted search-seed moves only when the multi-seed rule keeps
+    the winner (it beats the incumbent on every validation seed). Otherwise {} — the search-seed winner is
+    reported, never recommended (M-4560 F1)."""
+    row = _winner_row(result)
+    if row is not None and row.get("verdict") == "survives all seeds":
+        return {name: value for name, value in (result.get("params") or {}).items()}
+    return {}
+
+
+def _recommended(result):
+    """The stored `recommended` when present, else one derived from the finalist rows (an older report's JSON)."""
+    value = result.get("recommended")
+    return value if isinstance(value, dict) else derive_recommended(result)
+
+
 def format_report(result):
     lg = result["league"]
     cost = result["cost"]
@@ -523,7 +553,8 @@ def format_report(result):
         f"- Workers: {result['workers']}; **measured wall {cost['wall_s']:.1f} s** (search "
         f"{cost['search_wall_s']:.1f} s, finalists {cost['validation_wall_s']:.1f} s, report "
         f"{cost['report_wall_s']:.1f} s)",
-        f"- **Combined score: {result['score_before']:.4f} before -> {result['score_after']:.4f} after** "
+        f"- **Combined score at the search seed: {result['score_before']:.4f} before -> "
+        f"{result['score_after']:.4f} after** "
         "(0.5 x shape_error + 0.5 x long_error; lower is better)",
         "- **`applied: false`** — nothing was written to `engines/progression.py`; this report recommends constants "
         "and applies none.", "",
@@ -560,8 +591,23 @@ def format_report(result):
         f"| penalised NOT MEASURED gates | {b['penalised']} | {a['penalised']} |",
         f"| replay exits over the horizon | {b['exits']} | {a['exits']} |", "",
         "## Recommended constants", ""]
-    if result["params"]:
+    recommended = _recommended(result)
+    if recommended:
         lines += ["| constant | engine now | recommended |", "|---|---|---|"]
+        lines += [f"| `{name}` | {result['engine_params'].get(name)} | {value} |"
+                  for name, value in sorted(recommended.items())]
+        exit_moved = sorted(name for name in recommended if name in EXIT_PARAMS)
+        if exit_moved:
+            lines += ["", f"Exit constants moved: {', '.join(exit_moved)} — projection-only, see the S8/S9 notes "
+                          "above."]
+    elif result["params"]:
+        row = _winner_row(result) or {}
+        lines += [f"**No constant recommended** — the search-seed winner is single-seed only "
+                  f"(mean combined gain {_fmt(row.get('mean_gain'))}, "
+                  f"{row.get('seeds_improved', '-')}/{row.get('seeds', len(result['seeds']))} seeds improved; the "
+                  "multi-seed rule, plan §2.7). The incumbent constants stand.", "",
+                  "### Search-seed winner (not recommended)", "",
+                  "| constant | engine now | search-seed value |", "|---|---|---|"]
         lines += [f"| `{name}` | {result['engine_params'].get(name)} | {value} |"
                   for name, value in sorted(result["params"].items())]
         exit_moved = sorted(name for name in result["params"] if name in EXIT_PARAMS)
@@ -590,10 +636,11 @@ def format_report(result):
                          f"{_fmt(cand['shape_error'])} | {_fmt(cand['long_error'])} | {cand['exits']} |")
         lines.append("")
     lines += ["## Finalists: multi-seed validation", "",
-              "Gain = the incumbent's combined score minus the finalist's, per seed. A finalist that is not better "
-              "on every seed is **single-seed only** (the P3-02 lesson).", "",
+              "Gain = the incumbent's combined score minus the finalist's, per seed (a positive gain is better); "
+              "a finalist that is not better on every seed is **single-seed only** (the P3-02 lesson). "
+              "mean long_error is on the long-horizon objective's long half, not a combined-score gain.", "",
               "| finalist | params | " + " | ".join(f"seed {s} combined" for s in result["seeds"])
-              + " | mean long | max long | mean gain | seeds improved | verdict |",
+              + " | mean long_error | max long_error | mean combined gain | seeds improved | verdict |",
               "|---|---|" + "---|" * len(result["seeds"]) + "---|---|---|---|---|"]
     for row in result["finalist_rows"]:
         per = {p["seed"]: p for p in row["per_seed"]}
@@ -676,10 +723,33 @@ def _parse_seeds(text):
     return seeds
 
 
+def reformat(path):
+    """Rewrite a stored fit JSON (and its markdown beside it) from its own results: nothing is replayed. The
+    `recommended` field is derived under the multi-seed rule, so a report written before M-4560 F1 gets the
+    corrected presentation while every stored number stays exactly as it was."""
+    with open(path) as f:
+        result = json.load(f)
+    result["recommended"] = derive_recommended(result)
+    out, md = write_fit(result, path)
+    return result, out, md
+
+
+def _print_summary(result, out, md):
+    cost = result["cost"]
+    print(f"combined {result['score_before']:.4f} -> {result['score_after']:.4f} after {result['evaluations']} "
+          f"evaluations on {cost['workers']} workers ({cost['wall_s']:.0f} s wall); "
+          f"{len(_recommended(result))} constants recommended -> {out}, {md}")
+    for row in result["finalist_rows"]:
+        print(f"  {row['name']}: mean long_error {row['mean_long_error']:.4f}, "
+              f"max {row['max_long_error']:.4f}, mean combined gain {_fmt(row['mean_gain'])} — {row['verdict']}")
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Long-horizon progression search over LONG_TUNABLES, with multi-seed "
                                              "finalist validation. Recommends constants; never edits the engine.")
-    ap.add_argument("snapshot", help="pc_save_reader.mjs output JSON")
+    ap.add_argument("snapshot", nargs="?", help="pc_save_reader.mjs output JSON")
+    ap.add_argument("--reformat", metavar="FIT_JSON",
+                    help="rewrite an existing fit JSON and its markdown from the stored results (no replay)")
     ap.add_argument("--seasons", type=int, default=20)
     ap.add_argument("--budget", type=int, default=60, help="candidate evaluations (one replay at the search seed each)")
     ap.add_argument("--seeds", type=_parse_seeds, default=(0, 1, 2, 3, 4),
@@ -695,6 +765,12 @@ def main(argv=None):
     ap.add_argument("--fidelity-report", default=DEFAULT_FIDELITY,
                     help="Wave-0 measurement markdown carried into the report when present")
     args = ap.parse_args(argv)
+    if args.reformat:
+        result, out, md = reformat(args.reformat)
+        _print_summary(result, out, md)
+        return 0
+    if not args.snapshot:
+        ap.error("snapshot is required unless --reformat is used")
     with open(args.snapshot) as f:
         snapshot = json.load(f)
     targets = pl._load_json(args.targets)
@@ -712,13 +788,7 @@ def main(argv=None):
                           proxy=args.proxy, fidelity_report=args.fidelity_report, out=args.out,
                           snapshot_path=os.path.abspath(args.snapshot),
                           log=lambda m: print(m, file=sys.stderr, flush=True))
-    cost = result["cost"]
-    print(f"combined {result['score_before']:.4f} -> {result['score_after']:.4f} after {result['evaluations']} "
-          f"evaluations on {cost['workers']} workers ({cost['wall_s']:.0f} s wall); "
-          f"{len(result['params'])} constants recommended -> {out}, {md}")
-    for row in result["finalist_rows"]:
-        print(f"  {row['name']}: mean long {row['mean_long_error']:.4f}, max {row['max_long_error']:.4f}, "
-              f"mean gain {_fmt(row['mean_gain'])} — {row['verdict']}")
+    _print_summary(result, out, md)
     return 0
 
 
