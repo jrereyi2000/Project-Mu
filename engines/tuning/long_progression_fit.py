@@ -268,7 +268,8 @@ def _finalists(incumbent, start_params, spec, engine, history):
         if key in seen:
             continue
         seen.add(key)
-        finalists.append({"name": f"runner-up-{len(finalists)}", "params": params})
+        finalists.append({"name": f"runner-up-{sum(1 for f in finalists if f['name'].startswith('runner-up')) + 1}",
+                          "params": params})
         if sum(1 for f in finalists if f["name"].startswith("runner-up")) >= MAX_RUNNERS_UP:
             break
     return finalists
