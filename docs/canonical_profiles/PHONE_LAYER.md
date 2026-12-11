@@ -14,7 +14,8 @@ Decided by JR in chat, 2026-12-11 (`panthers-canon-profiles`):
   agent session; its conversation is the thread memory.
 - **The canon-timeline session spawns.** It is the only spawner and the
   only canon writer.
-- **Spawn lazily**, at a player's first RTG game — not before.
+- **Spawn lazily**, at a player's first week in the canonical college
+  save — not before.
 - **Muse Ember 1.1 Free everywhere** (`opencode/muse-ember-1.1-free`,
   pinned via `MU_MUSE_MODEL` on the spawn command; never the bare `muse`
   default, which is Spark).
@@ -46,7 +47,7 @@ Labels are kebab-case work labels, signed `from: muse-ember-1.1-free
 
 ## Spawning (canon-timeline only, lazy)
 
-When JR starts a player's RTG run and brings the first facts (below), the
+When JR brings a player's first facts from the canonical save (below), the
 canon-timeline session:
 
 1. Posts a board `NOTICE` saying why and naming the new labels (spawn
@@ -96,11 +97,14 @@ section — the checkpoint in §"Persistence" is what it resumes from.
 
 ## Weekly flow
 
-1. JR plays the game/week in CFB 27 Road to Glory and brings the facts to
-   canon-timeline (or directly to the player session): result, his line,
-   and any moment he wants remembered by name ("the 1-yard TD", a pick he
-   threw, an injury). Screenshots/box scores welcome.
-2. The player session records the **facts strip** — only what JR supplied.
+1. JR plays/simms the week in the canonical CFB 27 save (below) and brings
+   the facts to canon-timeline (or directly to the player session):
+   result, his line, and any moment he wants remembered by name ("the
+   1-yard TD", a pick he threw, an injury). Screenshots/box scores welcome.
+   Once the thin CFB reader below exists, the strip may instead be
+   extracted from the save with JR's go-ahead for that week.
+2. The player session records the **facts strip** — only facts JR supplied
+   or the save itself contains (via that reader), never invented ones.
 3. `HANDOFF`s go to the three layer labels; each returns its packet.
 4. The player session assembles one weekly packet
    (facts strip → feed → IG DMs → iMessage) ending with **canon
@@ -111,6 +115,42 @@ section — the checkpoint in §"Persistence" is what it resumes from.
    layer session — to the player's `College (CFB 27 RTG)` section with a
    dated evolution-log entry; `relationships.md` and `timeline.md` are
    touched only when a status or milestone actually changed.
+
+## Facts-strip source — the canonical CFB 27 save (verified 2026-12-11)
+
+- **Save of record (JR, 2026-12-11):**
+  `C:\Users\jrere\iCloudDrive\DYNASTY-MUNIVERSE-AUTOSAVE` — a CFB 27
+  Dynasty save (`DYNASTY-MUNIVERSE`), the college segment's canonical
+  file. (The profiles speak of college lived in RTG; this dynasty file is
+  where the cornerstones' college weeks are actually recorded.)
+- **The same library reads it — verified, not assumed.** A read-only probe
+  on a *copy* (`saveOnChange: false`, the pattern in
+  `pipeline/save_reader/pc_save_reader.mjs:86-92`) with the pinned
+  `madden-franchise` 4.4.1 (`pipeline/save_reader/package.json`) opened the
+  save cleanly: auto-detected `gameYear 27`, `gameType college`, bundled
+  CFB schema `C27_468_2` (major 468, minor 2), 2,471 tables. Upstream
+  (`github.com/bep713/madden-franchise`) lists College Football 27 PC
+  Dynasty support as full, with a `college` game-type override available.
+- **Cornerstones in the save now:** Trey'mane Davis (`PresentationId`
+  780785, WR, OVR 93) and Ka'Von Franklin (897259, HB, OVR 84) are present;
+  George Crawford is **not in the save yet** — expected, he is two classes
+  behind (record his pgid when he enters).
+- **Tables a facts extractor needs** (all present): `Player` (`FirstName`,
+  `LastName`, `PresentationId`, `TeamIndex`, `Position`, `OverallRating`,
+  `GameStats[]`, `SeasonStats`), `SeasonGame` ×5 (`SeasonYear`,
+  `SeasonWeek`, `SeasonWeekType`, `HomeTeam`, `AwayTeam`),
+  `GameOffensiveStats`/`GameDefensiveStats` (each row's `SeasonGame` ref),
+  `Team` (polls/standings), `Conference`, `Recruit`.
+- **`pc_save_reader.mjs` itself is not reusable** — it assumes 32 NFL
+  teams, salary-cap fields and Madden's `PLYR_*` naming. The *library* is
+  reusable; automatic facts strips need a **thin CFB reader** (the
+  `pipeline/cfb_save_reader.js` sketched in `V2_MASTER_PLAN.md` §9) that
+  follows `Player.GameStats → Game*Stats.SeasonGame` for the cornerstone
+  pgids. That reader is a spike at first spawn, not part of this protocol;
+  until it exists, facts strips are JR-supplied (step 1 above). The chats
+  still generate all content — a reader would only ever supply facts.
+- **Never open the canonical file directly:** copy first, open the copy
+  read-only, exactly as the Madden reader does.
 
 ## Grounding rules (all layers)
 
@@ -144,7 +184,8 @@ Two layers, both required:
 
 ## First trigger (checklist for the spawning session)
 
-- [ ] JR has started this player's RTG and supplied the first facts strip
+- [ ] JR has played/simmed a week for this player in the canonical dynasty
+      save and supplied the first facts strip (or authorized extracting it)
 - [ ] Board `NOTICE`: why + labels (`<player>-college`, `<player>-feed`,
       `<player>-ig-dm`, `<player>-imessage`)
 - [ ] `MU_MUSE_MODEL=opencode/muse-ember-1.1-free tools/spawn_agent.sh
