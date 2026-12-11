@@ -12,7 +12,7 @@
 |---|---|---|---|
 | George Crawford | QB | [george-crawford-qb.md](george-crawford-qb.md) | **Draft v0.2** — through HS senior year; college TBD in CFB 27 Road to Glory |
 | Trey'mane Davis | WR | [treymane-davis-wr.md](treymane-davis-wr.md) | **Lore brief v0.1** — JR facts + personality seeds; family/origin next |
-| Ka'Von Franklin | HB | [kavon-franklin-hb.md](kavon-franklin-hb.md) | **Full origin v0.9** — v0.8 expansion + JR-approved Personality (sliders `[4,4,5,3,7,9]`; traits WORKOUT_FANATIC / GRUDGE_HOLDER / LOYAL / OLD_SCHOOL, effects currently 0.0); JR timeline locked, destination at the portal moment (`TBD-RTG`) |
+| Ka'Von Franklin | HB | [kavon-franklin-hb.md](kavon-franklin-hb.md) | **Full origin v0.10** — Carver/District 9-4A, 2-star amped stats (6,911 rush/90 TD + 101 rec/1,251/14 CMC hybrid), LSU ghosting (no offer ever; supersedes pulled-offer), physical arc 170→185→187→205, Personality `[4,4,5,3,7,9]`; JR timeline locked, destination at the portal moment (`TBD-RTG`) |
 | Marcus Whitfield | Head coach / GM | [marcus-whitfield-hc.md](marcus-whitfield-hc.md) | Stub — spec anchors only; biography TBD |
 
 Plus: [relationships.md](relationships.md) (who means what to whom, updated as
@@ -74,7 +74,11 @@ Every fact in these files carries one of these. When in doubt, the tag wins.
 
 ## How a file grows
 
-`Origin (birth → HS senior year)` is written once, here. Then, per life stage,
+`Origin (birth → HS senior year)` is written once, here. Each file also
+carries a **Physical changes** log (JR, 2026-12-11 — storylines include how
+each man physically changes: heights/weights by stage, muscle gains,
+injury effects; e.g. Franklin 170 lb at his junior-spring camp → 185 →
+187 senior year → ~205 by his Tulane freshman fall). Then, per life stage,
 a new section is appended: **College (CFB 27 RTG)** → **Draft / early league**
 → **Panthers convergence** → **Each season after**. Each appended section gets
 a dated log entry; `relationships.md` and `timeline.md` are updated in the

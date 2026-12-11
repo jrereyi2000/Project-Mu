@@ -32,7 +32,9 @@ mentor / rival / brothers-in-arms / TBD-RTG / TBD-JR` — plain words are fine.
   section), partner Amaya Reed (UNO-bound, stays home). All `INVENTED-DRAFT`
   except Tonya/Yasira namings (`FIXED-JR`).
   City locked — New Orleans, betrayed by
-  LSU (offer pulled last minute), Tulane freshman year (All-Conference),
+  LSU (never offered: camp dismissal at 170 lb as a junior; ghosted after
+  his 280-yard/6-TD senior night drew an excited scout for two days), Tulane
+  freshman year (All-Conference),
   then transfer up for the elite sophomore season (destination decided at
   the post-freshman portal moment in RTG, `TBD-RTG`).
   Hates LSU on Saturdays (unless the destination *is* LSU — that fork is

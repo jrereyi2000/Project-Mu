@@ -1,6 +1,6 @@
 # Ka'Von Franklin — HB
 
-**Status:** Full origin draft v0.9 · 2026-12-11 · JR-approved expansion + personality (both drafted in chat before commit, per JR)
+**Status:** Full origin draft v0.10 · 2026-12-11 · JR-approved stats/LSU/physical rewrite (drafted in chat before commit, per JR)
 **Endpoint:** high-school senior year and Tulane signing day. From his Tulane
 freshman season onward is `TBD-RTG`, except JR's locked shape: All-Conference
 freshman → transfer up → elite sophomore campaign → catastrophic injury into
@@ -22,18 +22,27 @@ and sister is **Yasira** (`FIXED-JR`, 2026-12-11).
 - Born: one year before Davis, two school classes ahead of Crawford
   (`FIXED-JR` distribution; exact year `TBD-JR` — he drafts at 22), New
   Orleans East (`FIXED-JR` city; neighbourhood `INVENTED-DRAFT`)
-- Build at HS graduation: ~5'10", 195 lb (`INVENTED-DRAFT` placeholder —
-  Tulane/RTG sets the real build)
-- School: East New Orleans High School (`INVENTED-DRAFT`; rename freely) — a
-  small program in a city full of famous football schools
+- Build, senior season: **5'9″, ~187 lb** (`FIXED-JR` shape, JR 2026-12-11)
+  — the undersized frame behind the 2-star grade. Physical arc:
+  170 lb at the junior-spring LSU camp → 185 by junior-season kickoff →
+  187 senior year → **~205 lb by his Tulane freshman fall** after a summer
+  of muscle. See "Physical changes" below.
+- School: **George Washington Carver High School (Rams), New Orleans
+  East** (`FIXED-JR` instruction: use an existing school/league rather than
+  invent one), in **LHSAA District 9-4A** — a small-to-mid program in a city
+  full of famous football schools
 - Family in one line: Jerome, the port taskmaster who drilled him from age
   six; Tonya, former college sprinter turned salon owner whose cooking is
   the house's soft landing; Yasira, older sister working nights and doing
   school between; Malik, four years younger, in middle-school pads wearing
   Ka'Von's No. 22; and Mama Rose's Sunday dinners.
 - The wound, plainly: LSU — the school his house has watched every Saturday
-  of his life — pulled his offer in signing week. It still makes him angry
-  in a way football talk doesn't fix.
+  of his life — never offered him at all. An LSU scout watched him rush for
+  280 yards and 6 touchdowns as a senior, called Baton Rouge excited for two
+  days, and then went silent when the nation's top two backs committed to
+  LSU. Six months earlier an LSU coach had told the 170-lb kid at camp to
+  find another sport. It still makes him angry in a way football talk
+  doesn't fix.
 - What he's like, plainly: funny, stubborn, tidy about football and messy
   about almost everything else, much better with kids and old people than
   with reporters, and inclined to go quiet for a day when he's hurt instead
@@ -318,7 +327,7 @@ No mottoes on the wall. The actual rules, as enforced:
   insistence. Sprint relays give him the top-end speed his later
   high-4.5s file undersells. Saturday LSU television in the house
   becomes a curriculum: Jerome's commentary, Tonya's corrections of it.
-- **13–14:** Coach Tut Mitchell gets him at East New Orleans High. The
+- **13–14:** Coach Tut Mitchell gets him at Carver. The
   handoff from Jerome's driveway to Tut's wing-T is the smoothest
   transition of his childhood: both men believe in reps, both keep
   notebooks, both are unimpressed by talk. Jerome defers to Tut
@@ -326,34 +335,66 @@ No mottoes on the wall. The actual rules, as enforced:
 - **15–16:** Varsity starter; the numbers start embarrassing the
   roundup writers. Tulane offers in writing after a junior-year workout
   Tonya drives him to herself (Jerome's ship schedule that week says
-  so). LSU offers late, after a spring workout, and the house makes
-  room for a dream rehearsed since he was nine.
-- **17–18:** Senior season (conference records, career rushing record),
-  the verbal, the pull, the quiet week, the Tulane signing table. Dre
+  so) — the only FBS scholarship he will ever hold out of high school.
+  Junior spring, at LSU's camp at 170 lb, he out-drills the nation's top
+  backs and gets told to find another sport.
+- **17–18:** Senior season (conference records, career rushing record,
+  the 280-yard/6-TD night in front of an LSU scout who had come for
+  somebody else, then two days of excitement and silence), the Tulane
+  signing table. Dre
   signs with Southern — Tonya's old school, in Baton Rouge, in LSU's
   city — which the family finds funnier and better than any revenge
   speech. Amaya is UNO-bound at distance zero. Malik, fourteen, is in
   the 22 jersey at the signing, asleep by the time the cake appears,
   already the next Franklin the Eastside will argue about.
 
-### Football path to senior year
+### High-school football — Carver, District 9-4A, stats & rivals
 
 Ka'Von was a Pop Warner standout, a high-school starter as a sophomore,
 and by senior year the Eastside's worst-kept secret — to the Eastside.
 
-- **East New Orleans High** (`INVENTED-DRAFT`) runs a power offence from
-  another era: wing-T bones, fullback dive, counters, and a feature
-  tailback who carries it 25–30 times a game. It wins the district.
-  It also means his production lives in an offence no college runs, at a
-  school two parishes of famous programs overshadow without trying —
-  the Karrs and St. Augustines get the recruiting writers; East New
-  Orleans gets a roundup paragraph when the printer works.
+- **George Washington Carver (Rams)** (`FIXED-JR` instruction: an existing
+  school and league rather than an invented one), New Orleans East, plays
+  in **LHSAA District 9-4A** (2026–28 alignment: Abramson, Carver, Douglass,
+  John F. Kennedy, Eleanor McMain, McDonogh #35; districts realign every
+  two years, and this alignment is the in-universe frame for his junior
+  and senior seasons). Carver runs a power offence from another era —
+  wing-T bones, fullback dive, counters, and a feature tailback who
+  carries it 25–35 times a game (Cell Turner, the fullback, is the other
+  half of that sentence). It wins its district games. It also means his
+  production lives in an offence no college runs, at a school the famous
+  programs overshadow without trying — Edna Karr and St. Augustine get
+  the recruiting writers; Carver gets a roundup paragraph when the
+  printer works.
+- **Rival teams:** **McDonogh #35 Roneagles** — the district measuring
+  stick and main rival, the game the East argues about all year;
+  **John F. Kennedy Cougars** — newly up-classified into 9-4A, convinced
+  the district is theirs by birthright; **Frederick Douglass Bobcats** —
+  fast, young, always one player away, the trap game; **Eleanor McMain
+  Mustangs** and **Abramson Commodores** round out the district.
+  Non-district measuring sticks: **Chalmette Owls** (across-the-canal
+  Eastside neighbor, the bowl game), **Edna Karr Cougars** (5A Catholic
+  League power — the playoff wall), **Warren Easton Eagles**, **Holy
+  Cross Tigers**.
+- **Rival players** (`INVENTED-DRAFT`, JR vetoes welcome):
+  **Darnell Carter**, McDonogh #35 RB/linebacker, Ka'Von's own class —
+  the district's other bell-cow, the man they trade hundred-yard games
+  against each other with for three years without admitting respect out
+  loud, and the elite linebacker an LSU scout came to watch the night
+  Ka'Von went for 280 and 6 (below); **Jaylen Brooks**, JFK quarterback,
+  one class behind — the skill player the writers *do* cover, half the
+  reason a 2,000-yard Eastside back gets a roundup paragraph; **Marcus
+  "Tre" Bell**, Douglass WR/corner — the fastest kid in the district by
+  the stopwatch consensus and the return-game duel Ka'Von loses quietly
+  every year.
 - **Coach Alvin "Coach Tut" Mitchell**, 58 (`INVENTED-DRAFT`). Been at
   the school since the last century, Southern University man, keeps
   season stats in a ruled notebook and reads them aloud on Mondays
   whether the room wants them or not. Tut is stubborn, computer-shy to
   the point of comedy (his "film sending system" is a booster with a
-  good laptop), forever feuding mildly with the front office about
+  good laptop — the machine that eventually mails Ka'Von's tape to
+  essentially every college program in the country, Josh Allen-style,
+  and gets back near-silence), forever feuding mildly with the front office about
   bus money, and entirely sincere about his players. He runs the
   offence he knows with the staff he has. He believes — correctly, as
   it turns out — that his tailback is a college player. He has never
@@ -362,67 +403,124 @@ and by senior year the Eastside's worst-kept secret — to the Eastside.
   too much to climb them himself, and helps him carry the notebook the
   way you'd help any older man you respect. Neither of them comments
   on the symbolism, because there isn't any to them. It's Tuesday.
-- **The numbers (`FIXED-JR` shape — conference records, ridiculous career;
-  figures `INVENTED-DRAFT` placeholders for the RTG build):** three-year
-  starter; drafted senior line 2,347 rushing yards, 31 TDs; school career
-  rushing record in the final regular-season game. He returns kicks,
-  fills in at safety when the roster thins, and is the player opposing
-  bands use as a bathroom break. College men who came to East New Orleans
-  for other reasons left asking about the running back. Almost none came.
+- **The numbers (`FIXED-JR`: 2-star grade, mind-boggling production,
+  undersized at 5'9″ — JR, 2026-12-11; figures `INVENTED-DRAFT` placeholder
+  scale for the RTG build, reshaped per JR's bumps: junior/senior rushing
+  up ~175 yards and +4 TDs each from the prior draft, receiving rebuilt
+  as a Christian McCaffrey-pattern RB/WR hybrid):**
 
-### Why the recruiting went the way it went
+  | Year | G | Att | Rush Yds | Rush TD | Yds/G | Rec | Rec Yds | Rec TD |
+  |---|---|---|---|---|---|---|---|---|
+  | Fr (varsity) | 6 | 31 | 188 | 2 | 31.3 | 3 | 29 | 0 |
+  | So | 11 | 216 | 1,517 | 18 | 137.9 | 18 | 172 | 2 |
+  | Jr | 11 | 328 | 2,389 | 32 | 217.2 | 36 | 438 | 5 |
+  | Sr | 12 | 405 | 2,817 | 38 | 234.8 | 44 | 612 | 7 |
+  | **Career** | **40** | **980** | **6,911** | **90** | **172.8** | **101** | **1,251** | **14** |
 
-Not a conspiracy — a pile-up of ordinary reasons, which is why it stings
-the way it does:
+  Career scrimmage: **8,162 yards, 104 TDs.** Freshman-year footnote: JV
+  primary (8 JV games, 104–801–11) with the varsity cameo above. Three-
+  year varsity starter; school career rushing record falls in the final
+  regular-season game of the senior year. Team arc underneath: So 7–4
+  (first-round loss), Jr 9–2 (district co-champs, second-round loss),
+  Sr 10–2 (district champs, quarterfinal loss to Edna Karr). He returns
+  kicks (Jr 6 for 151 and a TD; Sr 5 for 118) and fills in at safety when
+  the roster thins. The receiving growth is real development, not
+  checkdown filler: by junior year he is a 36-catch back out of the
+  wing-T's h-back/wheel-route spots, by senior year 44 catches at 51
+  receiving yards a game *on top of* 235 rushing — the CMC-pattern
+  hybrid the number-obsessed file already hinted at, now explicit.
+  A 2-star grade sitting next to those totals is the story in one line:
+  a measurement error (5'9″, wing-T discount, small-school invisibility)
+  next to a weight listed beside it. College men who came to Carver for
+  other reasons left asking about the running back. Almost none came.
 
-- The offence: wing-T production gets discounted by evaluators
-  reflexively, fairly or not.
-- The exposure: no camp circuit beyond one Tulane workout the family
-  drove to themselves; no seven-on-seven showcase season; a head coach
-  whose advocacy predates email.
-- The measurables file: 5'10″, 195, high-4.5s — good, not a burner, and
-  at a small school that reads as "maybe" to a regional scout with
-  forty schools on his board.
-- **Tulane** recruited him the whole way, offered in writing, and held
-  it. **LSU** offered after a spring workout and a junior-season tape
-  a booster mailed. Both things were true at once for months, and the
-  family believed the bigger one because everybody in the East would
-  have.
+- **Signature games (the ones Tut's notebook circles):**
+  - **Fr:** mop-up debut vs. Abramson — 9 carries, 71 yards, the varsity
+    TD with Jerome's stopwatch clicking in the stands. The JV fall is
+    where Dre's handoffs and Ka'Von's name actually spread.
+  - **So (breakout):** vs. Eleanor McMain — 214 rushing yards, 3 TDs on a
+    rainy Thursday the roundup writer almost attended; first 200-yard
+    game, first "who is 22?" in somebody else's stands.
+  - **Jr (the Carter duel):** vs. McDonogh #35 — Ka'Von 231 yards/2 TD,
+    Darnell Carter 198/3, Carver loses 35–28. The district's best two
+    backs trading haymakers; the game that puts both names in coaches'
+    mouths.
+  - **Sr (the 280 night):** vs. McDonogh #35, mid-season — an LSU scout
+    in the stands for Carter watches Ka'Von rush for **280 yards and 6
+    touchdowns** in a Carver upset. Two days of calls follow (below).
+  - **Sr (the wall):** playoff quarterfinal vs. Edna Karr — held to 83
+    yards on 24 carries against the best defense he ever faced, season
+    over. His worst big game is the most honest recruiting tape he owns:
+    plays small against big fronts, keeps his feet, second level is real.
+    Tulane's staff wrote that sentence first, and in ink.
 
-### Signing week, senior year (`FIXED-JR` event; texture now deliberately ordinary)
+### Why the recruiting went the way it went (`FIXED-JR` rewrite, 2026-12-11)
 
-He verballed to LSU the summer before his senior season. It was a big
-week in the house. It was also, to hear Tonya tell it now, a week of
-phone calls, a borrowed LSU cap, Malik wearing his jersey to school, and
-Jerome telling the guys at the port with the studied casualness of a man
-who has said the wrong thing before and learned.
+**He gets no big offers at all.** There is never an LSU offer to pull —
+that version of events is superseded (see Evolution log). What actually
+happens is colder and, for a 2-star, more ordinary: he is simply never
+seen, then seen once, then filed under his measurements.
 
-Signing week, the call came — not a sit-down, a phone call, during a
-salon day. The five-star from Texas flipped. A veteran stayed. The
-roster math, delivered in a calm adult voice, un-offered him. Tonya
-wrote the date on the back of a receipt. Nobody in the house has a
-better version of the sentence than that, years of retelling included,
-because nobody remembers it perfectly — which is realistic, and which
-Tonya will tell you is the part that still makes her mad: a decision
-that big, and she can't quote it back.
+- **The film blast (the Josh Allen pattern).** Junior and senior year,
+  with the booster's laptop doing the work Tut's notebook never could,
+  Ka'Von's tape goes to essentially every college program in the country.
+  The return is near-total silence: no power-program bites, FCS
+  preferred-walk-on murmur at most. **Tulane is the only FBS scholarship**
+  — offered in writing after a junior workout Tonya drove him to, held
+  without drama the whole way. The size file is why: 5'9″, and wing-T
+  production at a small Eastside school gets discounted reflexively,
+  fairly or not.
+- **The camp dismissal (junior spring, 170 lb).** At LSU's summer camp
+  the spring of his junior year, Ka'Von — 5'9″, 170 lb that spring —
+  tests and drills with the top backs in the country and out-produces
+  them in the measurable stuff that fits him: shuttle, change of
+  direction, catches out of the backfield. The LSU running backs coach
+  looks at the frame and gives him, in substance, the sentence he will
+  carry for a decade: *find another sport, son — you're too small to
+  play this position.* (Position-switch suggestions followed; none
+  suited him; he filed all of it.) He grinds all summer and is **185 lb
+  by the start of junior football season** — fifteen pounds between
+  camp and kickoff, Tonya's table and Jerome's levee and his own 5 a.m.
+  work. The dismissal becomes literally less true every month and
+  changes nothing, which is the part that stays with him.
+- **The 280 night and the ghosting (senior season).** Mid-season against
+  McDonogh #35, an LSU area scout is in the stands for Darnell Carter,
+  the Roneagles' elite linebacker — and watches Ka'Von, a 2-star the
+  services have never updated, rush for **280 yards and 6 touchdowns**
+  in a Carver upset. The scout calls Baton Rouge that night. For two
+  days Ka'Von is a *recruit*: transcript requested, visit talk, Tonya
+  keeping the phone charged like a heart monitor, Malik wearing the
+  jersey to school, Jerome telling the port with the studied casualness
+  of a man who has said the wrong thing before and learned. Then the
+  top two running backs in the country both commit to LSU inside a
+  week. The math closes. The scout stops answering texts. No pull
+  call, no explanation, no paper — because there was never an offer on
+  paper to pull. Ghosted by the school upriver that raised him, after
+  the best night of his life, in front of the man sent to watch
+  somebody else.
 
-The days after were not a movie. Jerome went quiet at dinner and fixed
-the truck's brakes instead. Yasira, home between a shift and a class,
-read the Tulane offer letter out loud at the table because somebody had
-to say what was still true, and got bored halfway through the fine
-print and became Yasira about it — *"Whatever. Page two matters. Sign
-the page two thing."* Ka'Von missed a workout. Tut ran practice. Dre
-came over and they played video games badly and said almost nothing,
-which is what best friends are for. Mama Rose fed everybody and
-announced, to no one in particular, that LSU's loss-fixing would be
+### Signing day, senior year (rewritten)
+
+The days after the silence were not a movie. Jerome went quiet at
+dinner and fixed the truck's brakes instead. Yasira, home between a
+shift and a class, re-read the Tulane offer letter at the table because
+somebody had to say what was still true, got bored halfway through the
+fine print, and became Yasira about it — *"Whatever. Page two matters.
+Sign the page two thing."* Ka'Von missed a workout. Tut ran practice.
+Dre came over and they played video games badly and said almost
+nothing, which is what best friends are for. Mama Rose fed everybody
+and announced, to no one in particular, that Baton Rouge would be
 watched with interest.
 
-He signed with Tulane at a table in the school gym. There were photos.
-Uncle Ray's trombone was, in fact, in the parking lot, because Ray plays
-in the parking lot at half the events in this family's life, and nobody
+He signed with **Tulane** — the only big-stage offer he ever held, from
+the school in his own city that had recruited him since he was a junior
+nobody — at a table in the Carver gym. There were photos. Uncle Ray's
+trombone was, in fact, in the parking lot, because Ray plays in the
+parking lot at half the events in this family's life, and nobody
 thought it was a parade at the time. Jerome said something to the local
 reporter who'd finally come — something short and tired and not very
-quotable — and then helped fold the table.
+quotable — and then helped fold the table. Malik, fourteen, fell asleep
+in the 22 jersey before the cake appeared.
 
 ### School off the field
 
@@ -523,6 +621,22 @@ splitting carries with the back who took his job during rehab — will
 test whether patience is his strength or his hiding place. He probably
 won't know, and neither will we, until RTG writes it.
 
+### Physical changes (`FIXED-JR` arc; every canonical file now carries one)
+
+| When | Listing | Note |
+|---|---|---|
+| Junior spring (LSU camp) | 5'9″, **170 lb** | The dismissal weight. Out-drills the nation's top backs at 170 and is told to find another sport anyway. |
+| Junior-season kickoff | 5'9″, **185 lb** | +15 lb of summer grind (Tonya's table, Jerome's levee, 5 a.m. work). The camp sentence is literally expiring and changes nothing. |
+| Senior season | 5'9″, **~187 lb** | Still "too small" on every card in America, over a 2,817-yard senior rushing line and 44 catches. |
+| Tulane freshman fall | 5'10″, **~205 lb** | The summer between signing and college: a bunch of muscle (early-enrollee strength program + Tonya's cooking at industrial volume). Height barely moves; mass is the transformation. "Too small" downgrades from a dismissal to a knock coaches have to argue with film — at every level, still, by design. |
+
+The through-line: 170 → 185 → 187 → 205 is a kid who keeps becoming
+bigger than his evaluation, one documented jump at a time. Future
+stages (transfer-up body, sophomore playing weight, post-injury body,
+committee senior, league body) append here as they are lived/`TBD-RTG`;
+the injury's effect on his frame and speed is part of the draft-fall
+story and gets written when the college years are lived, not before.
+
 ### Open threads at signing day (all `TBD-RTG` unless `FIXED-JR`)
 
 - Tulane freshman season and depth chart (All-Conference `FIXED-JR` outcome).
@@ -590,6 +704,25 @@ rounds 6–7, same draft as Davis. See `timeline.md`.
   track, fishing, dominoes, music, truck work, food, mediocre gaming), and
   Amaya Reed as girlfriend (distance-zero until the transfer decision) are
   written out in the Personality section.
+- 2026-12-11 — **v0.10: HS stats/league/LSU/physical rewrite (JR-approved
+  in chat, numbers adjusted at JR's steer before approval).** School is now
+  the existing **George Washington Carver (Rams)** in LHSAA **District
+  9-4A**, with real rival teams (McDonogh #35, JFK, Douglass, McMain,
+  Abramson, Chalmette, Edna Karr, Warren Easton, Holy Cross) and invented
+  rival players (Darnell Carter, Jaylen Brooks, Marcus "Tre" Bell). Stats
+  amped per JR: **2-star retained**, rushing Jr 2,389/32 and Sr 2,817/38
+  (+~175 yards and +4 TDs each from the prior draft), receiving rebuilt as
+  a CMC-pattern hybrid (Jr 36–438–5, Sr 44–612–7; career 101–1,251–14;
+  scrimmage 8,162 yards/104 TDs), with signature games incl. the senior
+  280-yard/6-TD McDonogh night. **LSU storyline superseded:** no LSU offer
+  ever existed (there is no pull call) — instead the Josh Allen film blast
+  to everyone, the junior-spring camp dismissal at 170 lb ("find another
+  sport" in substance), the scout's two excited days after the 280 night,
+  then ghosting once the nation's top two backs commit to LSU. Tulane is
+  the only FBS offer. New **Physical changes** arc: 170 (Jr spring camp)
+  → 185 (Jr kickoff) → ~187 (Sr) → ~205 (Tulane freshman fall). Every
+  prior "offer pulled" reference in this file is superseded by this entry;
+  timeline/relationships/spec updated to match.
 
 ## JR open questions
 

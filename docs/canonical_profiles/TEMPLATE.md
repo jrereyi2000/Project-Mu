@@ -17,6 +17,10 @@ stay as labelled placeholders; sections are never deleted, only appended to.
 - The one-sentence wound: <…>
 - The one-sentence gift: <…>
 
+## Physical changes
+<!-- JR standing element: how he physically changes stage by stage
+     (height/weight, muscle gains, injury effects). One row per stage. -->
+
 ## Origin — birth to high-school senior year
 ### Where he grew up
 ### Parents / guardians (each: name, job, faith/work life, what they taught, current tension)
