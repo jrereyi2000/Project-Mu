@@ -10,7 +10,7 @@ compute_player_delta, upkeep_term, performance_term, simulated_performance, cali
 searches the engine's module-level constants for a better score. It RECOMMENDS constants: it never writes
 engines/progression.py (V2 core U7 owns that file). Patching is in memory, for one replay, and always restored.
 
-replay(snapshot, seasons=5, params=None, seed=0, hold_shape=True, retain_players=False) -> league history
+replay(snapshot, seasons=5, params=None, seed=0, hold_shape=True, retain_players=False, fast_path=None) -> league history
   League: every player on a real team (TeamIndex 0-31; not Draft, FreeAgent or Retired). OVR level only (the ratings
   layer, apply_ratings_progression, isn't replayed: the fit's targets are about OVR and careers).
   Each season, in the engine's own order (progression.run_simulation):
@@ -150,6 +150,12 @@ TUNABLES = (
     ("STAR_MAX_AGE", 1, 28, 35),
     ("MAX_SEASON_CHANGE", 1, 4, 10),
 )
+
+# Behaviour-preserving replay micro-optimisation (LONG_HORIZON_PROGRESSION_FIT_PLAN §2.6 item 1): the league-term
+# calibration asks for 169 (dev, star) term pairs per staying player-season and only those two terms vary, so the
+# replay precomputes compute_player_delta's pre-clamp base once at (0, 0) and reproduces each candidate locally.
+# False — or replay(..., fast_path=False) — forces the plain engine call; hold_shape=False always does.
+FAST_PATH = True
 
 
 # ---------- params: read and patch engines/progression.py constants (in memory only) ----------
@@ -385,14 +391,16 @@ def _performance(roster, league, yr, sim_s, seed):
     return perf
 
 
-def replay(snapshot, seasons=5, params=None, seed=0, hold_shape=True, retain_players=False):
+def replay(snapshot, seasons=5, params=None, seed=0, hold_shape=True, retain_players=False, fast_path=None):
     """Replays engines/progression.py over `seasons` seasons from a snapshot (or a league_from_snapshot result).
     Deterministic for a seed. Returns {"start": shape, "seasons": [per-season shape, exits, retention and games by
     years pro, league terms], ...}. `retain_players=True` adds the per-season "player_seasons" and "exits_detail"
-    records the long-horizon cohorts read (see the module docstring); False keeps today's return exactly."""
+    records the long-horizon cohorts read (see the module docstring); False keeps today's return exactly.
+    `fast_path` overrides the module FAST_PATH switch (None reads it): False forces the full engine call, and
+    hold_shape=False always does because no calibration loop runs."""
     league = snapshot if snapshot.get("_league") else league_from_snapshot(snapshot)
     with patched(params):
-        return _replay(league, seasons, seed, hold_shape, retain_players)
+        return _replay(league, seasons, seed, hold_shape, retain_players, fast_path)
 
 
 def _forced_exit(player, cut_line):
@@ -404,12 +412,41 @@ def _forced_exit(player, cut_line):
     return hazard is None
 
 
-def _replay(league, seasons, seed, hold_shape, retain_players=False):
+def _fast_new_ovr(ovr, age, base_raw, league_adj, star_adj):
+    """compute_player_delta's new OVR for `league_adj`/`star_adj`, given its pre-clamp base at (0, 0).
+
+    Mirrors engines/progression.py's league term and clamp/round block exactly (R8: this replication is pinned to the
+    engine by tests/test_progression_fastpath.py). Every module constant is read at call time, never captured,
+    because patched() rewrites them inside a search. `base_raw` is the full call's `unclamped_delta` at
+    league_adj=0, star_adj=0; at zero terms the breakdown's league term still carries `upkeep`, so the base does."""
+    raw = base_raw + league_adj * P.league_term_weight(age, ovr)
+    if ovr >= P.STAR_OVR and age <= P.STAR_MAX_AGE:
+        raw += star_adj
+    if ovr >= 99:
+        raw = min(0.0, raw)
+    elif ovr >= 95:
+        raw = min(1.0, max(-6.0, raw))
+    elif age >= 32:
+        raw = min(1.0, max(-8.0, raw))
+    elif age >= 29:
+        raw = min(2.0, max(-7.0, raw))
+    elif age <= 24:
+        raw = min(8.0, max(-4.0, raw))
+    else:
+        raw = min(6.0, max(-6.0, raw))
+    raw = min(float(P.MAX_SEASON_CHANGE), max(float(-P.MAX_SEASON_CHANGE), raw))
+    return max(P.OVR_MIN, min(P.OVR_MAX, int(round(ovr + raw))))
+
+
+def _replay(league, seasons, seed, hold_shape, retain_players=False, fast_path=None):
     aging = fit_aging([])
     roster = [dict(p) for p in league["players"]]
     base = league["shape"]
     size = len(roster)
     next_pid = 10_000_000 + max([p["pid"] for p in roster] + [0])
+    # The calibration fast path only has work to do when the calibration loop runs (hold_shape); otherwise the
+    # closure makes one full engine call per staying player and the switch changes nothing.
+    use_fast = hold_shape and (FAST_PATH if fast_path is None else bool(fast_path))
     # Retained-history bookkeeping: where each pid came from and the first season he is on a roster. Snapshot
     # players get the approximate entry season (years pro back from the first replay season); a generated rookie's
     # entry is stamped at his first top-of-roster season (created at a season's end, years_pro 0).
@@ -509,13 +546,26 @@ def _replay(league, seasons, seed, hold_shape, retain_players=False):
             upkeep = P.upkeep_term(p["ovr"], (pf or {}).get("score"), i["games_missed"]) if hold_shape else 0.0
             prepared[p["pid"]] = (ceiling, P.performance_term(pf), upkeep, i)
 
-        def progress(p, dev, star=0.0):
+        def _full_delta(p, dev, star):
             ceiling, perf_t, upkeep, i = prepared[p["pid"]]
             return P.compute_player_delta(
                 player_id=p["pid"], position=p["engine_position"], age=p["age"] + 1, ovr=p["ovr"], dev_trait=p["dev"],
                 ceiling=ceiling, games_played=i["games"], downs_played=None, is_starter=i["starter"],
                 is_ir=i["ir"], injury_weeks=i["missed"], season=sim_s, aging_curves=aging, league_adj=dev,
-                star_adj=star, performance=perf_t, upkeep=upkeep)[1]
+                star_adj=star, performance=perf_t, upkeep=upkeep)
+
+        bases = {}
+        if use_fast:
+            def progress(p, dev, star=0.0):
+                base_raw = bases.get(p["pid"])
+                if base_raw is None:
+                    # Once per staying player-season: the full call at zero terms; only dev/star vary from here.
+                    base_raw = _full_delta(p, 0.0, 0.0)[2]["unclamped_delta"]
+                    bases[p["pid"]] = base_raw
+                return _fast_new_ovr(p["ovr"], p["age"] + 1, base_raw, dev, star)
+        else:
+            def progress(p, dev, star=0.0):
+                return _full_delta(p, dev, star)[1]
 
         terms = (0.0, 0.0)
         if hold_shape and staying:
