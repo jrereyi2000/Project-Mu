@@ -132,7 +132,7 @@ def test_tuning_clock_trades_walks_the_first_round_and_stops_at_the_cap(monkeypa
     monkeypatch.setattr(dr, "draft_day_proposals", lambda cur, season: list(props))
     monkeypatch.setattr(dr, "clock_trades", fake_clock)
     assert dr.tuning_clock_trades(object(), 2037, log=lambda *_: None) == dr.MAX_DRAFT_DAY_PROPOSALS
-    assert [n for n, _ in calls] == [1, 2, 3]
+    assert [n for n, _ in calls] == list(range(1, dr.MAX_DRAFT_DAY_PROPOSALS + 1))
     assert all(flag for _, flag in calls)
 
     # a pick that already carries a proposal is not re-rolled

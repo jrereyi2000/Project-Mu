@@ -49,17 +49,17 @@ def test_pick_seeding_never_overwrites_traded_picks():
 
 def test_offseason_budget_paced():
     target = ge.offseason_target(2036)
-    assert 15 <= target <= 20 and target == ge.offseason_target(2036)
+    assert ge.OFFSEASON_TARGET_LO <= target <= ge.OFFSEASON_TARGET_HI and target == ge.offseason_target(2036)
     stages = range(1, len(ge.OFFSEASON_STAGES) + 1)
     executed, expected = 0.0, []
     for st in stages:                                                    # each stage executes what it expects
         e = ge.offseason_budget(2036, st, executed, 0, 0)["e_w"]
         expected.append(e)
         executed += e
-    assert abs(executed - target) < 0.05
+    assert abs(executed - target) < 0.05                                  # the five stages add up to the target
     assert expected[ge.DRAFT_STAGE - 1] == max(expected)                 # the draft stage weighs 3x
     assert abs(expected[0] - target / 7) < 1e-2
-    assert all(ge.offseason_budget(2036, s, 0, 0, 0)["n"] <= ge.MAX_NEW_PER_WEEK for s in stages)
+    assert all(ge.offseason_budget(2036, s, 0, 0, 0)["n"] <= ge.OFFSEASON_MAX_NEW for s in stages)
     assert ge.offseason_budget(2036, 2, target, target, 0)["e_w"] == 0
 
 
@@ -80,7 +80,8 @@ def test_offseason_and_draft_day_expiry():
 def test_draft_day_probability_is_capped_and_paced():
     p = ge.draft_day_p(2036, 0, 0, 0)
     assert 0 < p <= ge.DRAFT_DAY_MAX_P
-    assert ge.draft_day_p(2036, 20, 20, 0) == 0                          # target met: no more trades
+    t = ge.offseason_target(2036)
+    assert ge.draft_day_p(2036, t, t, 0) == 0                            # target met: no more trades
 
 
 class WindowCursor:

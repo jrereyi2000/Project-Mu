@@ -32,7 +32,8 @@ from engines.draft_order import COMP_SOURCES, has_pick_suffix
 
 ROUND_1 = 32
 LAST_ROUND = 7
-MAX_DRAFT_DAY_PROPOSALS = 3
+MAX_DRAFT_DAY_PROPOSALS = 10     # a draft weekend's trades (the live room proposes at each pick; the tuning walk
+                                 # runs the same channel for picks 1-32 in one ingest, M-4474 item 7)
 FALL_GAP = 3                    # a team moves up when its target goes 3+ picks before its own pick
 DOWN_GAP = 6                    # and moves back when its target lasts 6+ picks past it
 SELLER_WINDOW = 4               # a team moving up calls the owners of the 4 slots just ahead of its target's

@@ -326,6 +326,44 @@ def test_in_season_pacing_constants_scaled_1_5x():
     assert ge.IN_SEASON_MAX_OPEN == 24
 
 
+def test_offseason_pacing_has_its_own_target_caps_and_passes():
+    """M-4574 (JR 2026-12-11): the offseason paces to the real 45-84 band over its own passes and caps, and the
+    in-season week's constants are untouched (M-3766)."""
+    target = ge.offseason_target(2036)
+    assert ge.OFFSEASON_TARGET_LO == 55 and ge.OFFSEASON_TARGET_HI == 70
+    assert ge.OFFSEASON_TARGET_LO <= target <= ge.OFFSEASON_TARGET_HI
+    assert ge.MAX_NEW_PER_WEEK == 6 and ge.MAX_OPEN == 9          # in-season only, unchanged
+    lone = ge.offseason_budget(2036, 1, 0, 0, 0)
+    assert lone["n"] <= ge.OFFSEASON_MAX_NEW
+    assert lone["pass"] == 1 and lone["passes"] == ge.OFFSEASON_PASSES
+    # the stage's expectation is whole; each pass draws its share of it
+    assert abs(lone["e_w"] - target / 7) < 1e-2
+    assert abs(lone["pass_e"] - target / 7 / ge.OFFSEASON_PASSES) < 1e-2
+    # a full open board opens nothing; an executed season opens nothing
+    assert ge.offseason_budget(2036, 1, 0, 0, ge.OFFSEASON_MAX_OPEN)["n"] == 0
+    assert ge.offseason_budget(2036, 2, target, target, 0)["e_w"] == 0
+    # each pass draws its own count from its own seed, so a stage can be explored over passes
+    counts = {ge.offseason_budget(2036, 1, 0, 0, 0, passes=3, pass_no=p)["n"] for p in (1, 2, 3)}
+    assert len(counts) > 1
+
+
+def test_league_office_stage_runs_every_offseason_pass(monkeypatch):
+    """M-4574: a stage the office closes out runs OFFSEASON_PASSES engine passes, in order, once per stage."""
+    calls = []
+
+    def fake_run_week(cur, season, week, **kw):
+        calls.append((kw.get("stage"), kw.get("pass_no")))
+        return {"proposals": [], "expired": [], "talks": {}}
+
+    monkeypatch.setattr(ge, "run_week", fake_run_week)
+    monkeypatch.setattr(ge, "league_window", lambda cur: (2036, ge.OFFSEASON_WEEK, "OFFSEASON"))
+    monkeypatch.setattr(ge, "read_stage", lambda cur, season: 0)
+    out = ge.run_league_office_stage(object(), "PRESEASON", log=lambda *_: None)
+    assert [n for n, _ in out] == [1, 2, 3, 4, 5]
+    assert calls == [(st, p) for st in range(1, len(ge.OFFSEASON_STAGES) + 1)
+                     for p in range(1, ge.OFFSEASON_PASSES + 1)]
+
+
 def test_rerun_same_seed_no_duplicate():
     b = star_books()
     v = ge.Valuer(b, FITS)
