@@ -55,9 +55,10 @@ def test_retained_history_shape_and_records():
         assert len(s["exits_detail"]) == 1
         assert set(s["player_seasons"][0]) == {
             "pid", "season", "age", "ovr", "years_pro", "position", "engine_position", "group", "team",
-            "starter", "games", "draft_round", "draft_pick", "origin", "entry_season"}
+            "starter", "games", "draft_round", "draft_pick", "source_id", "origin", "entry_season"}
         assert set(s["exits_detail"][0]) == {
-            "pid", "season", "age", "ovr", "years_pro", "position", "engine_position", "group", "forced"}
+            "pid", "season", "age", "ovr", "years_pro", "position", "engine_position", "group", "forced",
+            "release"}
         for r in s["player_seasons"]:
             assert r["season"] == s["season"]
             assert isinstance(r["starter"], bool)
@@ -194,10 +195,10 @@ HORIZON_LAST = 2046          # 20 seasons from the synthetic league's 2027
 
 
 def _spec(pid, entry=2027, length=4, group="QB", engine_position="QB", draft_round=1, origin="generated",
-          age0=22, games=10, starter=True, completed=True, ovr=75):
+          age0=22, games=10, starter=True, completed=True, ovr=75, source_id=None):
     return {"pid": pid, "entry": entry, "length": length, "group": group, "engine_position": engine_position,
             "draft_round": draft_round, "origin": origin, "age0": age0, "games": games, "starter": starter,
-            "completed": completed, "ovr": ovr}
+            "completed": completed, "ovr": ovr, "source_id": source_id}
 
 
 def _history(specs, last=HORIZON_LAST):
@@ -216,7 +217,7 @@ def _history(specs, last=HORIZON_LAST):
                 "years_pro": k, "position": s["engine_position"], "engine_position": s["engine_position"],
                 "group": s["group"], "team": 0, "starter": s["starter"], "games": s["games"],
                 "draft_round": s["draft_round"], "draft_pick": None, "origin": s["origin"],
-                "entry_season": s["entry"]})
+                "source_id": s.get("source_id"), "entry_season": s["entry"]})
         if s["completed"] and s["entry"] + s["length"] - 1 in exits:
             y = s["entry"] + s["length"] - 1
             exits[y].append({"pid": s["pid"], "season": y, "age": s["age0"] + s["length"] - 1,
@@ -297,8 +298,11 @@ def test_a7_rookie_games_distribution():
     assert a7["share_8plus"] == 0.7                               # 14 of 20 have 8+
     assert a7["share_12plus"] == 0.3                              # 6 of 20 have 12+
     gates = _by_gate(pl.gate_detail(pl.cohorts(_history(specs)), _targets()))
-    assert gates["A7.median_games"]["status"] == "PASS" and gates["A7.median_games"]["error"] == 0.0
-    assert gates["A7.share_8plus"]["error"] == round(abs(0.7 - 0.558) / 0.10, 4)
+    # U7 HIGH-2: A7 is measured but is not the target's measure, so it is NOT COMPARABLE: the values are kept,
+    # the error is not charged, and the would-be error is kept for the report's denominator.
+    assert gates["A7.median_games"]["status"] == pl.NOT_COMPARABLE and gates["A7.median_games"]["error"] is None
+    assert gates["A7.share_8plus"]["status"] == pl.NOT_COMPARABLE
+    assert gates["A7.share_8plus"]["error_if_scored"] == round(abs(0.7 - 0.558) / 0.10, 4)
 
 
 def test_a7_excludes_ol_and_undrafted():
@@ -307,7 +311,10 @@ def test_a7_excludes_ol_and_undrafted():
     a7 = pl.cohorts(_history(specs))["A7"]
     assert a7["n"] == 0 and a7["median_games"] is None
     gates = _by_gate(pl.gate_detail(pl.cohorts(_history(specs)), _targets()))
-    assert gates["A7.median_games"]["status"] == "NOT MEASURED"
+    # no cohort to measure at all, but the gate's status is NOT COMPARABLE (the measure itself is wrong), not
+    # NOT MEASURED: A7 is never charged the 2.0 penalty (U7 HIGH-2)
+    assert gates["A7.median_games"]["status"] == pl.NOT_COMPARABLE
+    assert gates["A7.median_games"]["error"] is None
 
 
 # ---------- censoring and the runway rule ----------
@@ -334,15 +341,15 @@ def test_not_measured_below_min_cohort_is_penalised():
     gates = _by_gate(pl.gate_detail(pl.cohorts(_history(specs)), _targets(
         draft_by_round={}, rookie_usage={"n": 1024, "median_games": 3.0, "share_8plus": 0.5,
                                         "share_12plus": 0.3})))
-    # n=5 keeps every gate below MIN_COHORT: A1, A2, A7 (three gates) and the monotonic check
+    # n=5 keeps every comparable gate below MIN_COHORT: A1, A2 and the A6 monotonic check (three penalties). A7 is
+    # NOT COMPARABLE and is charged nothing (U7 HIGH-2), so it is not in the penalised set.
     assert gates["A1.QB"]["status"] == "NOT MEASURED"
     assert gates["A2.QB"]["status"] == "NOT MEASURED"
-    assert gates["A7.median_games"]["status"] == "NOT MEASURED"
+    assert gates["A7.median_games"]["status"] == pl.NOT_COMPARABLE
     assert gates["A6.monotonic"]["status"] == "NOT MEASURED"
     value, penalised = pl.long_error(list(gates.values()))
-    assert set(penalised) == {"A1.QB", "A2.QB", "A6.monotonic", "A7.median_games", "A7.share_8plus",
-                              "A7.share_12plus"}
-    assert value == 2.0                                          # only penalties: every gate NOT MEASURED
+    assert set(penalised) == {"A1.QB", "A2.QB", "A6.monotonic"}
+    assert value == 2.0                                          # only penalties: every comparable gate NOT MEASURED
 
 
 # ---------- P1 vs P2 started proxies ----------
@@ -793,3 +800,237 @@ def test_driver_cli_proof_mode_runs_end_to_end(tmp_path):
     assert set(payload["params"]) <= {name for name, *_ in pf.TUNABLES}
     assert payload["include_exit"] is False and payload["cost"]["search_replays"] == payload["evaluations"]
     assert out.with_suffix(".md").exists()
+
+
+# ==============================================================================================
+# U7 (audit fixes): exits split by release/hazard/forced (HIGH-1), A7 NOT COMPARABLE (HIGH-2), A6
+# with/without K/P and source-pool flags (HIGH-3), the health mapping (MED-6), report wording, and the
+# real-snapshot fast-path / K/P census checks (LOW-9). Appended by U7; the assertions updated above are
+# only the ones whose key set or fixed status string legitimately changed with the new fields.
+# ==============================================================================================
+import os
+from collections import Counter
+
+
+def _release_fixture():
+    """Three QBs only: one (pid 1) below the group's release line with years pro, two above it. The reference
+    class is three players, so the exit factor is infinite and all three leave in season 1: one release, two by
+    the base hazard. Deterministic, no reuse randomness."""
+    players = [
+        _player(1, 0, "QB", "QB", "QB", 26, 60, 3, draft_round=6),
+        _player(2, 0, "QB", "QB", "QB", 26, 85, 3, draft_round=1),
+        _player(3, 0, "QB", "QB", "QB", 26, 85, 3, draft_round=1),
+    ]
+    rookies = [{"position": "QB", "engine_position": "QB", "group": "QB", "age": 22, "ovr": 75,
+                "dev": "Normal", "draft_round": 1, "draft_pick": 1, "source_id": 900}] * 3
+    league = _league(players, rookies)
+    league["cut_line"] = {"QB": 70.0}
+    return league
+
+
+def test_exits_detail_release_flag_is_the_engine_cut_hazard():
+    from engines import progression as P
+    history = pf.replay(_release_fixture(), seasons=1, hold_shape=False, retain_players=True)
+    exits = {e["pid"]: e for e in history["seasons"][0]["exits_detail"]}
+    assert set(exits) == {1, 2, 3}
+    assert (exits[1]["release"], exits[1]["forced"]) == (True, False)
+    assert (exits[2]["release"], exits[3]["release"]) == (False, False)
+    # the flag is exactly exit_hazard's CUT_HAZARD term, not a second copy of the rule
+    released = {"age": 26, "years_pro": 3, "ovr": 60, "group": "QB"}
+    clean = {"age": 26, "years_pro": 3, "ovr": 85, "group": "QB"}
+    assert (P.exit_hazard(released, {"cut_line": {"QB": 70.0}})
+            - P.exit_hazard(clean, {"cut_line": {"QB": 70.0}})) == P.CUT_HAZARD
+    # a one-year player below the line is not a release: the rule needs years_pro >= 1
+    assert pf._released({"years_pro": 0, "ovr": 60, "engine_position": "QB"}, {"QB": 70.0}) is False
+
+
+def test_a6_monotonic_is_scored_without_kp_and_reported_both_ways():
+    specs = (
+        [_spec(pid, group="QB", engine_position="QB", draft_round=5, starter=(pid <= 3), source_id=pid)
+         for pid in range(1, 21)]                       # R5: 3 of 20 started 2+ = 0.15
+        + [_spec(pid, group="WR", engine_position="WR", draft_round=6, starter=(pid <= 22), source_id=pid)
+           for pid in range(21, 41)]                    # R6 non-K/P: 2 of 20 = 0.10
+        + [_spec(pid, group="K", engine_position="K", draft_round=6, starter=True, source_id=9001)
+           for pid in range(41, 46)]                    # 5 K clones of one source, all started
+    )
+    co = pl.cohorts(_history(specs))
+    assert (co["A6"]["P1"][6]["n"], co["A6"]["P1"][6]["share_started_2plus"]) == (25, 0.28)
+    assert (co["A6"]["P1_no_kp"][6]["n"], co["A6"]["P1_no_kp"][6]["share_started_2plus"]) == (20, 0.1)
+    gates = _by_gate(pl.gate_detail(co, _targets(draft_by_round={
+        "5": {"share_started_2plus": 0.31}, "6": {"share_started_2plus": 0.151}})))
+    # without K/P the rounds descend (0.15 -> 0.10) and the scored check passes ...
+    assert gates["A6.monotonic"]["status"] == "PASS"
+    assert gates["A6.monotonic"]["error"] == 0.0
+    assert gates["A6.monotonic"]["observed"] == "R5 15% → R6 10%"
+    # ... while the with-K/P chain, printed beside it in the note, is ascending (R5 15% -> R6 28%)
+    assert "with K/P: R5 15% → R6 28%" in gates["A6.monotonic"]["note"]
+    assert co["A6"]["P1"][6]["n_sources"] == 21 and co["A6"]["P1_no_kp"][6]["n_sources"] == 20
+
+
+def test_cohort_source_pool_flags_kp_clones():
+    specs = (
+        [_spec(pid, group="QB", engine_position="QB", draft_round=1, source_id=pid) for pid in range(1, 21)]
+        + [_spec(pid, group="K", engine_position="K", draft_round=6, source_id=9001) for pid in range(21, 41)]
+        + [_spec(pid, group="P", engine_position="P", draft_round=6, source_id=9002 + (pid % 2))
+           for pid in range(41, 61)]
+    )
+    co = pl.cohorts(_history(specs))
+    assert (co["A1"]["groups"]["K"]["n_sources"], co["A1"]["groups"]["K"]["source_flagged"]) == (1, True)
+    assert (co["A1"]["groups"]["P"]["n_sources"], co["A1"]["groups"]["P"]["source_flagged"]) == (2, True)
+    assert (co["A1"]["groups"]["QB"]["n_sources"], co["A1"]["groups"]["QB"]["source_flagged"]) == (20, False)
+    assert co["A2"]["groups"]["K"]["n_sources"] == 1
+    assert (co["A6"]["P1"][6]["n_sources"], co["A6"]["P1"][6]["source_flagged"]) == (3, True)
+    gates = _by_gate(pl.gate_detail(co, _targets(
+        career_length={"drafted": {"QB": {"median": 6.0}, "K": {"median": 6.0}, "P": {"median": 6.0}}},
+        retirement_age={"drafted": {"QB": {"median": 29.12}, "K": {"median": 30.8},
+                                    "P": {"median": 29.67}}},
+        draft_by_round={"1": {"share_started_2plus": 0.85}, "6": {"share_started_2plus": 0.151}})))
+    assert (gates["A1.K"]["n_sources"], gates["A1.K"]["source_flagged"]) == (1, True)
+    assert gates["A1.QB"]["source_flagged"] is False
+    assert co["A7"]["n_sources"] == 23 and co["A7"]["source_flagged"] is False
+
+
+def test_a7_is_excluded_from_long_error_and_from_objective_rows():
+    history = _scored_history([_spec(pid, length=4) for pid in range(1, 21)])
+    long = pl.score_long(history, _targets())
+    nc = long["not_comparable"]
+    assert nc["n"] == 3 and set(nc["gates"]) == {"A7.median_games", "A7.share_8plus", "A7.share_12plus"}
+    excluded = [g for g in long["gates"] if g["status"] == pl.NOT_COMPARABLE]
+    assert nc["units"] == round(sum(g["error_if_scored"] for g in excluded), 4) and nc["units"] > 0
+    scored = [g["error"] for g in long["gates"] if g["error"] is not None]
+    expected = round((sum(scored) + pl.NOT_MEASURED_PENALTY * len(long["penalised"]))
+                     / (len(scored) + len(long["penalised"])), 4)
+    assert long["long_error"] == expected
+    assert not any(g["gate"] in nc["gates"] for g in long["gates"] if g["status"] == pl.NOT_MEASURED)
+    comb = pl.combined_score(history, _careers(), _targets())
+    keys = {r["key"] for r in pl.objective_rows(comb)}
+    assert "long.A1.QB" in keys and not any(k.startswith("long.A7.") for k in keys)
+
+
+def _fake_report_replay(snapshot, seasons=20, seed=0, retain_players=False, **kwargs):
+    short = [_spec(pid, length=length, games=12) for pid, length in enumerate([3, 4, 5, 6, 7] * 4, start=1)]
+    long_ = [_spec(pid, length=length, games=12) for pid, length in enumerate([6, 7, 8, 9, 10] * 4, start=1)]
+    return _history(short if seed == 0 else long_)
+
+
+def test_report_prints_bound_seed_spread_a2_note_a6_dual_series_and_a7(monkeypatch, tmp_path):
+    monkeypatch.setattr(pl.PF, "replay", _fake_report_replay)
+    report = pl.measure({"_league": True, "rookies": [{}] * 100}, seasons=3, seeds=(0, 1), targets=_targets(),
+                        careers=None, spike=False, rply_dir=str(tmp_path))
+    text = pl.format_report(report)
+    assert "Slots/inflow bound" in text and "2000 roster slots / 100 entrants" in text
+    assert "per-seed median (n, status)" in text
+    assert "A1 pooled medians span" in text
+    assert "Status flips between seeds:** QB (FAIL/PASS)" in text
+    assert "integer start-of-season ages" in text and "read up to ~0.5 years LOW" in text
+    assert "P1 WITHOUT K/P (the scored gate)" in text
+    assert "A7 rookie usage — NOT COMPARABLE" in text and "Units excluded" in text
+    assert "NOT COMPARABLE" in text
+
+
+def _spike_history():
+    def rec(pid, season, games, starter):
+        return {"pid": pid, "season": season, "age": 27 if starter else 26, "ovr": 80 if starter else 70,
+                "games": games, "starter": starter, "engine_position": "QB", "position": "QB", "years_pro": 5}
+
+    seasons = []
+    for season, exits in ((2027, ((1, False, True), (2, True, False), (3, False, False))),
+                          (2028, ((4, True, False), (5, False, True)))):
+        seasons.append({
+            "season": season,
+            "player_seasons": [rec(10, season, 13, True), rec(11, season, 5, False)],
+            "exits_detail": [{"pid": pid, "season": season, "age": 27, "ovr": 70, "years_pro": 5,
+                              "engine_position": "QB", "group": "QB", "forced": forced, "release": release}
+                             for pid, release, forced in exits],
+            "exits": len(exits)})
+    return {"players": 2, "seasons": seasons, "role_games": {"starter": 14.09, "backup": 9.27}}
+
+
+def test_spike_compares_retirements_with_retirements_and_splits_exits(monkeypatch, tmp_path):
+    monkeypatch.setattr(pl.PF, "replay", lambda *args, **kwargs: _spike_history())
+
+    class _Decision:
+        def __init__(self, intent):
+            self.intent = intent
+
+    monkeypatch.setattr(pl.RP, "evaluate_active_retirement",
+                        lambda ctx, policy, **kwargs: _Decision(
+                            "RETIRE_INTENT" if ctx.player_id == 10 else "KEEP"))
+    (tmp_path / "features_2027.md").write_text(
+        "| `observed` · player_retirements rows | 117 | — | · REPORT_ONLY | Madden's own |\n")
+    (tmp_path / "features_2028.md").write_text(
+        "| `observed` · player_retirements rows | 133 | — | · REPORT_ONLY | Madden's own |\n")
+    out = pl.retirement_spike({"_league": True}, seasons=2, seed=0, rply_dir=str(tmp_path))
+    first, second = out["seasons"]
+    assert (first["intents"], first["observed_retirements"], first["intents_vs_observed"]) == (
+        1, 117, round(1 / 117, 3))
+    assert (second["intents"], second["observed_retirements"]) == (1, 133)
+    assert (first["release"], first["hazard"], first["forced"]) == (1, 1, 1)
+    assert (second["release"], second["hazard"], second["forced"]) == (1, 0, 1)
+    assert out["exits_split"] == {"release": 2, "hazard": 1, "forced": 2, "total": 5}
+    assert out["intents_total"] == 1                       # pid 10 in both seasons: unique players
+    ro = out["retirements_only"]
+    assert ro["intents_in_observed_seasons"] == 2 and ro["observed_total"] == 250
+    assert ro["ratio"] == round(2 / 250, 3)
+    assert ro["leavers_vs_intents"] == 5.0
+    assert "backup mean" in out["mapping"]["health"]
+    assert pl._observed_retirements(2031, str(tmp_path)) is None      # missing file -> NOT AVAILABLE, never guessed
+    monkeypatch.setattr(pl.PF, "replay", lambda *args, **kwargs: _history(_five_qbs()))
+    report = pl.measure({"_league": True, "rookies": [{}]}, seasons=1, seeds=(0,), targets=_targets(),
+                        careers=None, spike=False, rply_dir=str(tmp_path))
+    report["spike"] = out
+    text = pl.format_report(report)
+    assert "Retirements against retirements" in text and "NOT AVAILABLE" in text
+    assert "counts **evaluations**" in text and "counts **unique players**" in text
+
+
+def test_spike_health_burden_compares_with_the_players_own_role():
+    def rec(games, starter):
+        return {"pid": 1, "season": 2027, "age": 26, "ovr": 75, "games": games, "starter": starter,
+                "engine_position": "QB", "position": "QB", "years_pro": 3}
+
+    # a healthy backup's 9 games against the BACKUP mean is a small burden (0.03), not the ~0.36 a comparison
+    # with the starter mean charged him before U7 MED-6
+    assert pl._context(rec(9, False), 9.27).health["burden"] <= 0.04
+    assert round((14.09 - 9) / 14.09, 3) == 0.361
+    assert pl._context(rec(14, True), 14.0).health["burden"] == 0.0
+    assert pl._context(rec(5, False), 9.27).health["burden"] > 0.3
+
+
+SNAPSHOT = os.environ.get("MU_LONG_SNAPSHOT") or os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+    "data", "tuning", "seasons", "p5-02", "snapshot.json")
+needs_snapshot = pytest.mark.skipif(not os.path.exists(SNAPSHOT),
+                                    reason=f"p5-02 snapshot absent (git-ignored): {SNAPSHOT}")
+
+
+@needs_snapshot
+def test_real_snapshot_fast_and_slow_paths_produce_identical_replays():
+    with open(SNAPSHOT) as f:
+        snapshot = json.load(f)
+    league = pf.league_from_snapshot(snapshot)
+    fast = pf.replay(league, seasons=2, seed=0, hold_shape=True, fast_path=True)
+    slow = pf.replay(league, seasons=2, seed=0, hold_shape=True, fast_path=False)
+    assert json.dumps(fast, sort_keys=True, default=str) == json.dumps(slow, sort_keys=True, default=str)
+
+
+@needs_snapshot
+def test_real_snapshot_kp_source_pool_is_one_k_and_two_p_and_its_cohorts_are_flagged():
+    with open(SNAPSHOT) as f:
+        league = pf.league_from_snapshot(json.load(f))
+    kp = [r for r in league["rookies"] if r["group"] in ("K", "P")]
+    assert Counter(r["group"] for r in kp) == {"K": 1, "P": 2}
+    sources = {g: sorted({r["source_id"] for r in kp if r["group"] == g}) for g in ("K", "P")}
+    assert (len(sources["K"]), len(sources["P"])) == (1, 2)
+    specs = (
+        [_spec(pid, group="K", engine_position="K", draft_round=6, source_id=sources["K"][0])
+         for pid in range(1, 41)]
+        + [_spec(pid, group="P", engine_position="P", draft_round=6 if pid % 2 else 7,
+                 source_id=sources["P"][pid % 2]) for pid in range(41, 81)]
+    )
+    co = pl.cohorts(_history(specs))
+    for grp, sources_expected in (("K", 1), ("P", 2)):
+        assert co["A1"]["groups"][grp]["n_sources"] == sources_expected <= 3
+        assert co["A1"]["groups"][grp]["source_flagged"] is True
+        assert co["A2"]["groups"][grp]["n_sources"] == sources_expected
+        assert co["A2"]["groups"][grp]["source_flagged"] is True

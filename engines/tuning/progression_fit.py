@@ -44,12 +44,15 @@ replay(snapshot, seasons=5, params=None, seed=0, hold_shape=True, retain_players
 
   retain_players=True additionally keeps, in every replayed season, one "player_seasons" record per player on the
   roster at that season's top (leavers included: they were assigned games that season) and one "exits_detail" record
-  per leaver (forced=True marks the age cliff, where the engine's exit hazard is None). These are the cohorts the
-  long-horizon fit scores (LONG_HORIZON_PROGRESSION_FIT_PLAN §2.1); the default False returns exactly the previous
-  shape. Games/starters are assigned at the season top, exits are drawn after them, leavers do not progress, and
-  rookies are created at the season's end with years_pro 0, so a generated rookie's entry_season is the first
-  sim_s whose top-of-roster record carries him and an exited player's last season is the sim_s at whose top he was
-  last recorded (career length = last - entry + 1). A snapshot-origin player's entry_season is
+  per leaver (forced=True marks the age cliff, where the engine's exit hazard is None; release=True marks the
+  released-below-the-cut-line term of the hazard, so the exits split into release / hazard / forced exactly as
+  engines/progression.py exit_hazard composes them). A generated rookie's "source_id" is the reference player's pgid
+  he was cloned from, so a cohort can count its distinct sources (a K/P cohort clones one or two players). These are
+  the cohorts the long-horizon fit scores (LONG_HORIZON_PROGRESSION_FIT_PLAN §2.1); the default False returns
+  exactly the previous shape. Games/starters are assigned at the season top, exits are drawn after them, leavers do
+  not progress, and rookies are created at the season's end with years_pro 0, so a generated rookie's entry_season
+  is the first sim_s whose top-of-roster record carries him and an exited player's last season is the sim_s at
+  whose top he was last recorded (career length = last - entry + 1). A snapshot-origin player's entry_season is
   first_replay_season - years_pro, an approximation: seasons missed before the snapshot are invisible, so those
   cohorts are flagged and are not the primary career cohort.
 
@@ -345,8 +348,11 @@ def league_from_snapshot(snapshot):
     by_group = defaultdict(list)
     for p in players:
         by_group[P.shape_group(p["engine_position"])].append(p["ovr"])
-    rookies = [{k: p[k] for k in ("position", "engine_position", "group", "age", "ovr", "dev",
-                                  "draft_round", "draft_pick")}
+    # source_id is the reference player's own pgid: a stable identity for the class a generated rookie was cloned
+    # from, so a cohort can count its distinct sources (U7 HIGH-3). The p5-02 class has one K and two P sources.
+    rookies = [{"position": p["position"], "engine_position": p["engine_position"], "group": p["group"],
+                "age": p["age"], "ovr": p["ovr"], "dev": p["dev"],
+                "draft_round": p["draft_round"], "draft_pick": p["draft_pick"], "source_id": p["pid"]}
                for p in players if p["years_pro"] == 0]
     s = snapshot.get("season", {})
     return {"_league": True, "players": players, "rookies": rookies,
@@ -458,6 +464,14 @@ def _forced_exit(player, cut_line):
     return hazard is None
 
 
+def _released(player, cut_line):
+    """True exactly when exit_hazard adds CUT_HAZARD: one or more years pro and an OVR below the player's group's
+    release line. Same predicate as engines/progression.py exit_hazard's `released`, so the retained exit split
+    (release / hazard / forced) cannot drift from the engine the replay runs (U7 HIGH-1)."""
+    cut = cut_line.get(P.shape_group(player.get("engine_position") or player.get("position")))
+    return bool(player["years_pro"] >= 1 and cut is not None and player["ovr"] < cut)
+
+
 def _fast_new_ovr(ovr, age, base_raw, league_adj, star_adj):
     """compute_player_delta's new OVR for `league_adj`/`star_adj`, given its pre-clamp base at (0, 0).
 
@@ -542,6 +556,7 @@ def _replay(league, seasons, seed, hold_shape, retain_players=False, fast_path=N
                     "engine_position": p.get("engine_position"), "group": p["group"], "team": p.get("team"),
                     "starter": bool(starters[p["pid"]]), "games": inputs[p["pid"]]["games"],
                     "draft_round": p.get("draft_round"), "draft_pick": p.get("draft_pick"),
+                    "source_id": p.get("source_id"),
                     "origin": origins.get(p["pid"], "snapshot"), "entry_season": entry})
 
         # 3/5. exits and the coming class, shared with the engine so live and fit cannot drift. The draw is keyed on
@@ -550,7 +565,8 @@ def _replay(league, seasons, seed, hold_shape, retain_players=False, fast_path=N
         # with no rookies falls back to a roster-shaped class, as the fit always did.
         reference_rookies = league["rookies"] or [
             {**{k: p[k] for k in ("position", "engine_position", "group", "age", "ovr", "dev")},
-             "draft_round": p.get("draft_round"), "draft_pick": p.get("draft_pick")} for p in roster]
+             "draft_round": p.get("draft_round"), "draft_pick": p.get("draft_pick"), "source_id": p["pid"]}
+            for p in roster]
         compact = [{"pid": p["pid"], "position": p.get("engine_position") or p["position"],
                     "age": p["age"], "ovr": p["ovr"], "years_pro": p["years_pro"], "team": p.get("team")}
                    for p in roster]
@@ -573,11 +589,14 @@ def _replay(league, seasons, seed, hold_shape, retain_players=False, fast_path=N
             if retain_players:
                 origins[next_pid] = "generated"
             # {**src} carries Madden's draft facts from the reference rookie (draft_round/draft_pick, None when
-            # undrafted), so a generated rookie inherits its source's draft facts.
+            # undrafted) and its source_id, so a generated rookie inherits its source's draft facts and identity.
             rookies.append({**src, "pid": next_pid, "team": r["replaces"]["team"], "years_pro": 0,
-                            "ovr": r["ovr"], "last_games": None, "last_prod": None})
+                            "ovr": r["ovr"], "last_games": None, "last_prod": None,
+                            "source_id": src.get("source_id", src.get("pgid"))})
 
-        # Retained exit detail: one record per leaver that season; the season top already recorded his games.
+        # Retained exit detail: one record per leaver that season; the season top already recorded his games. The
+        # split is the engine's own: forced = the age cliff (hazard None), release = years_pro >= 1 and OVR below
+        # his group's cut line (exit_hazard's CUT_HAZARD term), hazard = the age/OVR draw otherwise (U7 HIGH-1).
         exits_detail = []
         if retain_players:
             for p in leaving:
@@ -585,7 +604,7 @@ def _replay(league, seasons, seed, hold_shape, retain_players=False, fast_path=N
                     "pid": p["pid"], "season": sim_s, "age": p["age"], "ovr": p["ovr"],
                     "years_pro": p["years_pro"], "position": p["position"],
                     "engine_position": p.get("engine_position"), "group": p["group"],
-                    "forced": _forced_exit(p, cut_line)})
+                    "forced": _forced_exit(p, cut_line), "release": _released(p, cut_line)})
 
         # 4. progression
         prepared = {}

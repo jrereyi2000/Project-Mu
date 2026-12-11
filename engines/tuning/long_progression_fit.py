@@ -33,11 +33,18 @@ seed; the multi-seed finalist validation and the two report replays are extra an
 
 **Why its own pool.** `progression_parallel.batch_step_candidates` cannot carry the §2.5 objective: its worker
 calls `progression_fit.score` and returns no retained history, and the combined score needs the retained
-per-player records (cohorts A1/A2/A6/A7). The driver therefore builds exactly the same ±step candidate list and
+per-player records (cohorts A1/A2/A6/A7). This is an ownership change recorded by the plan (U7, MED-5):
+`progression_parallel.evaluate_many` stays the legacy-score pool, and the combined-score worker path belongs to
+this driver rather than to U3's file. The driver therefore builds exactly the same ±step candidate list and
 reuses `progression_parallel`'s `normalise_spec`, `tunable_types`, `best_improvement`, `shrink_steps`, fork context,
 worker-count rule and patch-leak guard, but its own worker replays with `retain_players=True` and
 `recompute_cut_line=True` and scores the history inside the worker. Each task returns only a small payload (score,
 the components, the penalised gate names, exit count) — never a retained history.
+
+A7 (rookie usage) is NOT COMPARABLE in the replay: the replay assigns every player his role's mean games ±1, so the
+8+ share is ~1 minus the injury rate whatever the constants are, and the target counts games with a stat line. Those
+gates are excluded from `long_error` with no penalty, so they are outside this search's objective too; the Wave-0
+measurement report prints the units that leaves out.
 
 `--no-exit-tunables` searches the 22 `TUNABLES` only: the proof mode that runs the driver end to end before the 7
 exit constants are enabled (the plan's JR gate, Q1). The default searches all 29 `LONG_TUNABLES`.
@@ -461,8 +468,11 @@ def format_report(result):
         "- **`applied: false`** — nothing was written to `engines/progression.py`; this report recommends constants "
         "and applies none.", "",
         f"> **Exit warning (plan S8):** {S8_WARNING}. The shared exit step rescales every hazard so expected exits "
-        "equal the reference rookie class size each season, so career-length LEVEL follows the snapshot's inflow; "
-        "the exit constants can only move who leaves (composition) and the forced retirement ages.", "",
+        "equal the reference rookie class size each season, so career-length LEVEL follows the slots/inflow bound "
+        "(roster slots / entrants a season, plan R2, thresholds §0.2). The replay's per-slot turnover matches RPLY "
+        "(14.2–15.0% vs 15.8% / 14.1%), so its lower absolute inflow is its smaller roster in proportion, not "
+        "careers running long by construction; the exit constants can only move who leaves (composition) and the "
+        "forced retirement ages.", "",
         "**The 7 exit constants are projection-only** (plan S9, Q1): the replay's exits are the calibration "
         "projection's hazards. Applying one to the live engine would change that projection's pool, never a real "
         "retirement — live retirements run through `retirement_policy` with curves and guards the replay lacks. Any "
@@ -538,14 +548,22 @@ def format_report(result):
         lines.append(f"| `{gate['gate']}` | {gate['n']} | {gate['observed']} | {gate['target']} | "
                      f"{_fmt(gate['tolerance'], 2)} | {_fmt(gate['error_before'])} | {_fmt(gate['error_after'])} | "
                      f"{gate['status_before']} -> {gate['status_after']} |")
+    lines += ["", "The A6 monotonic row is scored on the WITHOUT-K/P series (replacement rookies inherit their "
+                  "source's draft round, so K/P clones of 1–2 players lift round 6), while the A6 round rows are "
+                  "with K/P; the Wave-0 measurement report prints both series side by side. A7 rows are NOT "
+                  "COMPARABLE and outside the objective (U7 HIGH-2/3)."]
     lines += ["", "## Wave-0 fidelity carried forward", ""]
     fid = result.get("fidelity")
     if fid:
         lines += [f"From `{fid['path']}` (Wave-0 measurement, report-only; not re-run here):", ""]
         lines += [f"> {line}" for line in fid["lines"]]
-        lines += ["", "The (B) retirement-policy spike in that report sizes the transfer gap (policy intents vs "
-                       "replay exits) with a stated, unverified OVR->employability mapping: it is not a live "
-                       "prediction."]
+        lines += ["", "The (B) retirement-policy spike in that report is a like-for-like retirements check (policy "
+                       "intents against Madden's own observed retirements per season, RPLY features_* §10), with the "
+                       "replay's exits split into release / hazard / forced. Retirements-only is of the same order "
+                       "as the observed level (0.8× on the p5-02 spike), not a large gap; the replay's total leaver "
+                       "count is larger because most exits are releases/cuts the policy does not model, so the exit "
+                       "hazard's composition is a proxy, projection-only. Its OVR->employability and games->health "
+                       "mappings are stated, unverified stand-ins: not a live prediction."]
     else:
         lines.append("Wave-0 measurement report not found; its fidelity summary (inflow ratio, exit totals) is not "
                      "carried here. The S8 composition/level caveat above still applies.")
@@ -557,6 +575,9 @@ def format_report(result):
               f"- `applied: false` in the JSON meta; no engine file was written.",
               "- A NOT MEASURED gate (n < 15) is charged a fixed 2.0 in long_error and named in the per-gate table; "
               "the search cannot profit from an unmeasurable gate.",
+              "- A NOT COMPARABLE gate (A7 rookie usage) is excluded from long_error with no penalty: the replay "
+              "gives every player his role's mean games, so its 8+ share is ~1 minus the injury rate and is not the "
+              "target's games-with-a-stat-line measure (U7 HIGH-2).",
               ""]
     return "\n".join(lines)
 
