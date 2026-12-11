@@ -24,10 +24,12 @@ mentor / rival / brothers-in-arms / TBD-RTG / TBD-JR` — plain words are fine.
 - **Davis:** family cast `TBD-JR`; personality seeds (artist-technician,
   anti-diva multitudes) drafted in his file.
 - **Franklin:** family cast `TBD-JR`; city locked — New Orleans, betrayed by
-  LSU (offer pulled last minute), small-school landing drafted as Tulane;
-  hates LSU on Saturdays and the Saints on Sundays. Draft fall caused by a
-  catastrophic junior-postseason leg injury; injury calendar
-  (return-on-schedule vs full medical year + comeback) is the open ruling.
+  LSU (offer pulled last minute), Tulane freshman year (All-Conference),
+  then transfer up for the elite sophomore season (destination `TBD-JR`).
+  Hates LSU on Saturdays (unless the destination *is* LSU — JR ruling) and
+  the Saints on Sundays. Catastrophic injury into the sophomore playoffs,
+  junior season lost to rehab, senior committee comeback behind the lead
+  back who took his job — that lead back is his open rival thread (`TBD-JR`).
 - **Whitfield:** cast not yet invented (`TBD-JR`).
 
 ## Evolution log

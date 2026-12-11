@@ -9,7 +9,7 @@ invented early league → Panthers convergence by the 2034 era.
 
 | Man | School classes | College length | NFL draft | Draft expectation |
 |---|---|---|---|---|
-| Ka'Von Franklin (HB) | Oldest of the three players (~1 yr > Davis on 4 calendar years; ~2 yrs if Option B below is ruled) | **4 playing seasons** (`FIXED-JR`); calendar `TBD-JR`: (A) 4 calendar years, or (B) 4 seasons across 5 calendar years with a full medical year after a catastrophic junior-postseason leg injury — file's provisional draft | Draft **N** | Sleeper — 6th/7th round despite Doak-level college résumé; fall cause = the injury (`FIXED-JR` shape), calendar `TBD-JR` |
+| Ka'Von Franklin (HB) | Oldest of the three players: **drafts at 22, ~1 yr > Davis (~21)** (`FIXED-JR`, JR timeline v0.4) | 4 calendar years, **3 playing seasons**: Tulane Fr (18, All-Conference) → transfer up So (19, elite) → injury into So playoffs → Jr (20) entire season lost to rehab → Sr (21) committee comeback behind the lead back → draft at 22 | Draft **N** (same as Davis) | Sleeper — 6th/7th round: sophomore top-100 tape priced as a committee back with a rebuilt leg (`FIXED-JR`) |
 | Trey'mane Davis (WR) | Middle; two classes ahead of Crawford | 3 years, early declare (`INVENTED-DRAFT` mechanics, JR confirms at RTG) | Draft **N** (same as Franklin) | **Top-five pick** — generational WR prospect |
 | George Crawford (QB) | Youngest; HS with Davis as little brother | `TBD-RTG` | Draft **N+2** (two years after Davis/Franklin) | **Top-five pick** — highest-graded HS QB ever going into his senior year |
 
@@ -21,7 +21,7 @@ Carolina HC/GM from 2034.
 |---|---|---|---|---|
 | Birth–childhood | California (Oceanside draft), two classes behind Davis | California HS with Crawford (`FIXED-JR`); hometown cast `TBD-JR` | Overlooked small-school town; city `TBD-JR` (Atlanta/Georgia vs New Orleans) | Older generation; working years unwritten |
 | High school | Generational senior year: highest-graded HS QB ever | Generational senior year; big brother/mentor to freshman Crawford | Conference-record career nobody recruiting came to see; LSU offer pulled last minute on signing day (`FIXED-JR`) | Already coaching (`CANON-SPEC` anchors only) |
-| College | `TBD-RTG` — CFB 27 | `TBD-RTG`; 3-and-out path draft | `TBD-RTG`; 4 playing seasons at small school (Tulane drafted), Doak conversation, then catastrophic junior-postseason leg injury; comeback shape per Option A/B | `TBD-JR` biography |
+| College | `TBD-RTG` — CFB 27 | `TBD-RTG`; 3-and-out path draft | `FIXED-JR` shape, lived in RTG: Tulane Fr → transfer up (destination `TBD-JR`) → elite So → horrific injury into So playoffs → Jr lost to rehab → Sr committee comeback | `TBD-JR` biography |
 | Pre-launch league | Early path invented, divorced from Carolina | Same; top-five draft | Same; 6th/7th-round fall caused by the junior-postseason injury (`FIXED-JR` shape) | **Bears OC under Ben Johnson, 2028–2033** (`CANON-SPEC`) |
 | Convergence | Panthers by the 2034 era (`FIXED-JR`) | Same | Same | **Carolina HC + GM from 2034**, full control (`CANON-SPEC`) |
 | 2034 onward | Lived/simmed fresh — old record-book lines are discarded-universe decoration | Fresh | Fresh | Fresh |
@@ -48,3 +48,7 @@ Carolina HC/GM from 2034.
   **v0.2 same day:** age/draft distribution locked by JR (Franklin older,
   4 years, same draft as Davis; Crawford two drafts later, younger, CA HS
   big/little brother with Davis); Franklin city + fall cause added as `TBD-JR`.
+- 2026-12-11 — **v0.4:** Franklin's calendar replaced by JR's own timeline
+  (Tulane Fr 18 → transfer-up elite So 19 → injury into So playoffs → Jr 20
+  lost to rehab → Sr 21 committee comeback → draft at 22). Age gap back to
+  ~1 year over Davis; A/B injury-calendar options retired.
