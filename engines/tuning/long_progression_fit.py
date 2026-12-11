@@ -43,8 +43,14 @@ the components, the penalised gate names, exit count) — never a retained histo
 
 A7 (rookie usage) is NOT COMPARABLE in the replay: the replay assigns every player his role's mean games ±1, so the
 8+ share is ~1 minus the injury rate whatever the constants are, and the target counts games with a stat line. Those
-gates are excluded from `long_error` with no penalty, so they are outside this search's objective too; the Wave-0
-measurement report prints the units that leaves out.
+gates are excluded from `long_error` with no penalty, so they are outside this search's objective too. A gate whose
+cohort is cloned from fewer than 5 distinct source players (SOURCE POOL TOO SMALL) is excluded the same way, and every
+A6 round gate is scored on the without-K/P series. The measurement report prints the units that leaves out.
+
+**The role-games sample is small and open (MED-2).** The starter/backup games means come from the players with a line
+in the snapshot's last season and feed every season's assigned games; the auditor measured that this moves long_error
+by about 3% and shrinks Run A's seed-0 gain from 0.044 to 0.012 (M-4497). The report prints the sample size beside
+the results. The games model is unchanged.
 
 `--no-exit-tunables` searches the 22 `TUNABLES` only: the proof mode that runs the driver end to end before the 7
 exit constants are enabled (the plan's JR gate, Q1). The default searches all 29 `LONG_TUNABLES`.
@@ -355,9 +361,42 @@ def gate_comparison(league, seasons, seed, incumbent, winner, targets, careers, 
 
 # ---------- Wave-0 fidelity carry-over ----------
 
-def read_fidelity(path):
-    """The headline lines of the Wave-0 measurement report (cost, long error, applied) as a quoted block, or None
-    when the report is absent (the driver then prints the caveat instead of inventing numbers)."""
+def _fidelity_from_json(path, snapshot=None):
+    """The measurement's own JSON (beside the markdown) as the carried headline lines: structured numbers, not a
+    copy of another run's prose. None when it is absent, unreadable or has no meta (the markdown fallback runs)."""
+    json_path = os.path.splitext(path)[0] + ".json"
+    try:
+        with open(json_path) as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return None
+    meta = data.get("meta") or {}
+    cost = data.get("cost") or {}
+    le = data.get("long_error") or {}
+    if not meta or le.get("pooled") is None:
+        return None
+    report_snapshot = meta.get("snapshot")
+    doc = {"path": path, "json": json_path, "report_snapshot": report_snapshot, "lines": []}
+    lines = [f"- Snapshot: `{report_snapshot}`",
+             f"- Measured: {meta.get('built_at')} ({meta.get('seasons')} seasons x seeds {meta.get('seeds')})"]
+    if cost.get("mean_seconds_per_season") is not None:
+        lines.append(f"- Measured cost: **{cost['mean_seconds_per_season']:.2f} s/season**")
+    lines.append(f"- **Long error (P1): {le['pooled']}**")
+    nc = le.get("not_comparable") or {}
+    if nc.get("n"):
+        lines.append(f"- **Excluded from the objective:** {nc['n']} gate(s), {nc.get('units'):g} of "
+                     f"{nc.get('total_units'):g} gate-error units")
+    lines.append("- **`applied: false`** — nothing was written")
+    doc["lines"] = lines
+    if snapshot and report_snapshot and os.path.abspath(snapshot) != os.path.abspath(report_snapshot):
+        doc["stale"] = True
+        doc["lines"] = []
+    return doc
+
+
+def _fidelity_from_md(path, snapshot=None):
+    """The markdown's headline lines (the fallback when the measurement JSON is absent). Kept narrow on purpose:
+    only the lines that describe the measurement itself, never its prose."""
     try:
         with open(path) as f:
             lines = [line.rstrip() for line in f]
@@ -365,8 +404,28 @@ def read_fidelity(path):
         return None
     keep = [line for line in lines
             if line.startswith(("- Snapshot:", "- Measured cost:", "- **Long error", "- **`applied: false`**",
-                                "- Replay:"))]
-    return {"path": path, "lines": keep} if keep else None
+                                "- Replay:", "- **Excluded from"))]
+    raw = next((line for line in lines if line.startswith("- Snapshot:")), "")
+    report_snapshot = raw.split("`")[1] if raw.count("`") >= 2 else None
+    doc = {"path": path, "report_snapshot": report_snapshot, "lines": keep}
+    if snapshot and report_snapshot and os.path.abspath(snapshot) != os.path.abspath(report_snapshot):
+        doc["stale"] = True
+        doc["lines"] = []
+    return doc if keep else None
+
+
+def read_fidelity(path, snapshot=None):
+    """The headline lines of the measurement report (cost, long error, excluded units, applied) as a quoted block,
+    or None when the report is absent (the driver then prints the caveat instead of inventing numbers).
+
+    The measurement JSON beside the markdown is read first, so the numbers are this measurement's structured fields.
+    When `snapshot` is given and the report describes a DIFFERENT snapshot, the document comes back with
+    `stale=True` and no lines: a Run B report can then never print Run A's figures (U8 N3) — it says so and asks for
+    the fresh measurement instead."""
+    doc = _fidelity_from_json(path, snapshot)
+    if doc is None:
+        doc = _fidelity_from_md(path, snapshot)
+    return doc
 
 
 # ---------- run + output ----------
@@ -402,14 +461,15 @@ def run(snapshot, seasons=20, budget=60, seeds=(0,), workers=None, targets=None,
     result["report_wall_s"] = round(time.perf_counter() - t0, 1)
     result["report_replays"] = 2
 
-    result["fidelity"] = read_fidelity(fidelity_report or DEFAULT_FIDELITY)
+    result["fidelity"] = read_fidelity(fidelity_report or DEFAULT_FIDELITY, snapshot=snapshot_path)
     result["applied"] = False
     result["warning_s8"] = S8_WARNING
     result["note"] = ("recommendation only: engines/progression.py is not changed; the exit-constant recommendations "
                       "are projection-only (they would change the live calibration projection, never a real "
                       "retirement, plan S9)")
     result["league"] = {"players": len(league["players"]), "rookies": len(league["rookies"]),
-                        "calendar_year": league["calendar_year"], "last_year": league["last_year"]}
+                        "calendar_year": league["calendar_year"], "last_year": league["last_year"],
+                        "games_sample": league.get("games_sample")}
     result["meta"] = {"built_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
                       "snapshot": snapshot_path or getattr(snapshot, "name", None),
                       "applied": False, "budget_counts": "candidate evaluations = one replay at the search seed",
@@ -469,15 +529,23 @@ def format_report(result):
         "and applies none.", "",
         f"> **Exit warning (plan S8):** {S8_WARNING}. The shared exit step rescales every hazard so expected exits "
         "equal the reference rookie class size each season, so career-length LEVEL follows the slots/inflow bound "
-        "(roster slots / entrants a season, plan R2, thresholds §0.2). The replay's per-slot turnover matches RPLY "
-        "(14.2–15.0% vs 15.8% / 14.1%), so its lower absolute inflow is its smaller roster in proportion, not "
-        "careers running long by construction; the exit constants can only move who leaves (composition) and the "
-        "forced retirement ages.", "",
+        "(roster slots / entrants a season, plan R2, thresholds §0.2). The replay's per-slot turnover beside "
+        "RPLY's is in the carried measurement report's fidelity table: its lower absolute inflow is its smaller "
+        "roster in proportion, not careers running long by construction; the exit constants can only move who "
+        "leaves (composition) and the forced retirement ages.", "",
         "**The 7 exit constants are projection-only** (plan S9, Q1): the replay's exits are the calibration "
         "projection's hazards. Applying one to the live engine would change that projection's pool, never a real "
         "retirement — live retirements run through `retirement_policy` with curves and guards the replay lacks. Any "
-        "application must carry that label.", "",
-        "## Search semantics (plan §2.6, R11)", "",
+        "application must carry that label.", ""]
+    gs = lg.get("games_sample") or {}
+    if gs.get("n"):
+        lines += [f"**Role-games sample (MED-2, open):** the starter/backup games means come from only "
+                  f"**{gs['n']} players** ({gs['starter']['n']} starters, {gs['backup']['n']} backups with a line in "
+                  f"the snapshot's last season, out of {gs['players']} rostered) and they feed **every** season's "
+                  f"assigned games, so A1/A6/A7 and the spike rest on this sample. The auditor measured (M-4497) "
+                  f"that it moves long_error by about 3% and shrinks Run A's seed-0 gain from 0.044 to 0.012. The "
+                  f"games model is unchanged; any gain near that size is not evidence about it.", ""]
+    lines += ["## Search semantics (plan §2.6, R11)", "",
         "Jacobi-style coordinate passes: every ±step candidate of a pass is scored from the same incumbent in one "
         "batch, the single best improving move is applied, steps halve on a pass with no improvement. **Batch "
         "scores are therefore not bit-comparable to the sequential `progression_fit.fit()`** (different acceptance "
@@ -548,24 +616,36 @@ def format_report(result):
         lines.append(f"| `{gate['gate']}` | {gate['n']} | {gate['observed']} | {gate['target']} | "
                      f"{_fmt(gate['tolerance'], 2)} | {_fmt(gate['error_before'])} | {_fmt(gate['error_after'])} | "
                      f"{gate['status_before']} -> {gate['status_after']} |")
-    lines += ["", "The A6 monotonic row is scored on the WITHOUT-K/P series (replacement rookies inherit their "
-                  "source's draft round, so K/P clones of 1–2 players lift round 6), while the A6 round rows are "
-                  "with K/P; the Wave-0 measurement report prints both series side by side. A7 rows are NOT "
-                  "COMPARABLE and outside the objective (U7 HIGH-2/3)."]
-    lines += ["", "## Wave-0 fidelity carried forward", ""]
+    lines += ["", "The A6 round row and the A6 monotonic row are scored on the WITHOUT-K/P series (replacement "
+                  "rookies inherit their source's draft round, so K/P clones of 1–2 players would lift a round's "
+                  "share); the measurement report prints both series side by side. A7 rows are NOT COMPARABLE, and a "
+                  "SOURCE POOL TOO SMALL row (a cohort cloned from under 5 source players) is excluded too — both "
+                  "are outside the objective, with no penalty (U7 HIGH-2/3, U8 N2)."]
+    excluded = [g for g in (result.get("gates") or [])
+                if g.get("status_before") in (pl.NOT_COMPARABLE, pl.SOURCE_POOL_TOO_SMALL)]
+    if excluded:
+        lines += ["", f"**Excluded from the objective with no penalty:** {len(excluded)} gate(s) — "
+                      + ", ".join(f"`{g['gate']}` ({g['status_before']})" for g in excluded) + "."]
+    lines += ["", "## Measurement fidelity carried forward", ""]
     fid = result.get("fidelity")
-    if fid:
-        lines += [f"From `{fid['path']}` (Wave-0 measurement, report-only; not re-run here):", ""]
+    if fid and fid.get("stale"):
+        lines += [f"The measurement report at `{fid['path']}` describes `{fid.get('report_snapshot')}`, not this "
+                  "run's snapshot: its figures are **not carried**, so a new search cannot print an older "
+                  "measurement's numbers. Re-run the measurement for this snapshot and point `--fidelity-report` at "
+                  "it (U8 N3). The S8/S9 caveats above still apply."]
+    elif fid:
+        lines += [f"From `{fid['path']}` (the measurement for this snapshot, report-only; not re-run here):", ""]
         lines += [f"> {line}" for line in fid["lines"]]
         lines += ["", "The (B) retirement-policy spike in that report is a like-for-like retirements check (policy "
                        "intents against Madden's own observed retirements per season, RPLY features_* §10), with the "
-                       "replay's exits split into release / hazard / forced. Retirements-only is of the same order "
-                       "as the observed level (0.8× on the p5-02 spike), not a large gap; the replay's total leaver "
-                       "count is larger because most exits are releases/cuts the policy does not model, so the exit "
-                       "hazard's composition is a proxy, projection-only. Its OVR->employability and games->health "
-                       "mappings are stated, unverified stand-ins: not a live prediction."]
+                       "replay's exits split into release / hazard / forced (the three partition the exits exactly; "
+                       "a forced age exit is never also counted as a release). Retirements-only is of the same order "
+                       "as the observed level, not a large gap; the ratio is in the carried report. The replay's total "
+                       "leaver count is larger because most exits are releases/cuts the policy does not model, so the "
+                       "exit hazard's composition is a proxy, projection-only. Its OVR->employability and "
+                       "games->health mappings are stated, unverified stand-ins: not a live prediction."]
     else:
-        lines.append("Wave-0 measurement report not found; its fidelity summary (inflow ratio, exit totals) is not "
+        lines.append("Measurement report not found; its fidelity summary (inflow ratio, exit totals) is not "
                      "carried here. The S8 composition/level caveat above still applies.")
     lines += ["", "## Cost and honesty", "",
               f"- Measured wall {cost['wall_s']:.1f} s: search {cost['search_wall_s']:.1f} s "
@@ -575,9 +655,11 @@ def format_report(result):
               f"- `applied: false` in the JSON meta; no engine file was written.",
               "- A NOT MEASURED gate (n < 15) is charged a fixed 2.0 in long_error and named in the per-gate table; "
               "the search cannot profit from an unmeasurable gate.",
-              "- A NOT COMPARABLE gate (A7 rookie usage) is excluded from long_error with no penalty: the replay "
-              "gives every player his role's mean games, so its 8+ share is ~1 minus the injury rate and is not the "
-              "target's games-with-a-stat-line measure (U7 HIGH-2).",
+              "- A NOT COMPARABLE gate (A7 rookie usage) and a SOURCE POOL TOO SMALL gate (a cohort cloned from "
+              "fewer than 5 source players) are excluded from long_error with no penalty: the replay gives every "
+              "player his role's mean games, so A7's 8+ share is ~1 minus the injury draw and is not the target's "
+              "games-with-a-stat-line measure (U7 HIGH-2), and a clone cohort's n overstates its effective sample "
+              "(U8 N2).",
               ""]
     return "\n".join(lines)
 
