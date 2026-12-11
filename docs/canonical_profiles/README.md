@@ -16,8 +16,12 @@
 | Marcus Whitfield | Head coach / GM | [marcus-whitfield-hc.md](marcus-whitfield-hc.md) | **Full origin v0.2** — b. Mar 9, 2004, Charlotte/Weddington QB → Stanford QB '22–25 → NFL backup '26–27 → QB coach '30–31 → OC '32–33 (team `TBD-SIM`) → Carolina HC/GM Jan 2034 at 29, youngest ever; favorites Cam/Brady/Luck/LT/Polamalu/Revis/Megatron; girlfriend Jenna Calloway; Personality `[4,6,7,6,5,8]`; **full donor player insertion deferred to pre-canonical start (close-out P7-08)** |
 
 Plus: [relationships.md](relationships.md) (who means what to whom, updated as
-lives change), [timeline.md](timeline.md) (one master clock for all four), and
-[TEMPLATE.md](TEMPLATE.md) (the shape every file follows).
+lives change), [timeline.md](timeline.md) (one master clock for all four),
+[TEMPLATE.md](TEMPLATE.md) (the shape every file follows), and
+[PHONE_LAYER.md](PHONE_LAYER.md) (the college arc's social feed / IG DM /
+iMessage chats: persistent spawned sessions, canon-timeline spawns lazily
+at each player's first RTG game and is the sole canon writer, layers are
+draft-only).
 
 ## Ground rules (JR, 2026-12-11)
 
@@ -82,7 +86,9 @@ injury effects; e.g. Franklin 170 lb at his junior-spring camp → 185 →
 a new section is appended: **College (CFB 27 RTG)** → **Draft / early league**
 → **Panthers convergence** → **Each season after**. Each appended section gets
 a dated log entry; `relationships.md` and `timeline.md` are updated in the
-same edit. The `personality/` engine (traits, sliders, relationship events) is
+same edit. The College sections are populated live — not pre-written —
+through the phone-layer chats in [PHONE_LAYER.md](PHONE_LAYER.md). The
+`personality/` engine (traits, sliders, relationship events) is
 a separate system — these profiles are its human source material, not a
 replacement for it, and nothing here feeds an engine until JR wires it.
 
