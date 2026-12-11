@@ -74,7 +74,9 @@ The college segment's save of record is the CFB 27 Dynasty save:
   (`node pipeline/save_reader/cfb_save_reader.mjs <save> [--out facts.json]`),
   which opens a temp copy read-only — never open the canonical file
   directly. See [PHONE_LAYER.md](PHONE_LAYER.md) for the verified details.
-- **State when recorded (2026-12-11):** post-2027 Week 1. Franklin is a
+- **State when recorded (2026-12-11):** **post-2028 Week 1** (corrected the
+  same day from an earlier post-2027 note — 2028 matches `timeline.md`,
+  where Franklin's UL Monroe freshman season is 2028). Franklin is a
   college freshman at UL Monroe and has already played Week 1; **Davis
   is still in high school** (hence no recorded games and no college team
   yet — his empty stat refs in the reader are correct, not a bug);
