@@ -377,7 +377,7 @@ def _token_cells(png, box, letters_at_left):
     return year, letters, cell, band
 
 
-def _crop_and_match(png, week_box, scale=1, digit_box=None, limit=None):
+def _crop_and_match(png, week_box, scale=1, digit_box=None, limit=None, left=None):
     """Crop the week's digit cell and match templates; the `WEEK` word's box anchors it.
 
     The crop starts **just right of the `WEEK` word**, never at the OCR digit word's own left
@@ -388,6 +388,11 @@ def _crop_and_match(png, week_box, scale=1, digit_box=None, limit=None):
     is used only to **bound the right edge**: it can widen the cell when OCR's own word is wider
     than the fixed 2.6-height span, and never move the left edge into the glyph. With no digit
     word the cell is the same span, which is what holds two digits.
+
+    `left` is a measured cell start from the drawn glyphs (audit-cp M-4514 F1): the first blank
+    column after the drawn `K`. The OCR WEEK box can be drawn wider than the word, and its right
+    edge then starts inside the first digit (a widened box read a drawn 8 as 1 and a spaced
+    `WEEK 11` as 1); the measured start reads the whole week instead. None keeps the box's edge.
 
     `limit` is the cell's right edge when the caller measured it from the drawn glyphs (the
     glued/carried paths, M-4431/M-4436): the cell then ends past the last drawn digit and never
@@ -408,6 +413,8 @@ def _crop_and_match(png, week_box, scale=1, digit_box=None, limit=None):
         return None
     pixels = np.asarray(image).astype(int)
     x0 = int(week_box[0] + week_box[2]) + 1
+    if left is not None:
+        x0 = int(left)
     x1 = x0 + max(8, round(height * 2.6))
     if digit_box is not None:
         right = int(digit_box[0] + digit_box[2]) + max(2, round(height * 0.35))
@@ -455,7 +462,7 @@ def digits_from_band(png, year_box, week_box, digit_box=None, limit=None):
     return _week_digits(png, week_box, digit_box=digit_box, limit=limit)
 
 
-def _week_digits(png, week_box, digit_box=None, limit=None):
+def _week_digits(png, week_box, digit_box=None, limit=None, left=None):
     """The week's digits, read at two independent upscales that have to agree, or None.
 
     A single upscale can be confidently wrong in a way no ratio gate sees (M-4299/M-4307: the
@@ -464,7 +471,7 @@ def _week_digits(png, week_box, digit_box=None, limit=None):
     upscale that cannot decide is saying the cell is not clear. On the 3,984-frame header corpus
     the two agree on every frame that reads, and this agreement is the second signal that lets the
     plain distance match stand without a structural override (audit-cp M-4316 F2)."""
-    readings = [_crop_and_match(png, week_box, scale=scale, digit_box=digit_box, limit=limit)
+    readings = [_crop_and_match(png, week_box, scale=scale, digit_box=digit_box, limit=limit, left=left)
                 for scale in (3, 4)]
     if readings[0] is None or readings[0] != readings[1]:
         return None
@@ -929,6 +936,42 @@ def reread_week_digits(frame):
     return _week_digits(getattr(frame, "png", None), week_word["box"],
                         digit_box=digit_word["box"] if digit_word is not None else None,
                         limit=week_word.get("right"))
+
+
+def _drawn_week_cell_left(png, week_box):
+    """The first pixel column after the drawn `WEEK` word's `K`, or None.
+
+    Located by the same glyph-run parse the glued/carried cells use (`_token_cells`, letters at
+    the left), so the start never depends on how wide OCR drew the WEEK box. None when the frame's
+    PNG cannot be read or the drawn letters do not parse."""
+    cells = _token_cells(png, week_box, letters_at_left=True)
+    if cells is None:
+        return None
+    _year, letters, _digits, _band = cells
+    return letters[-1][1] + 1
+
+
+def reread_week_digits_measured(frame):
+    """The header week re-read with the digit cell starting at the drawn `K`'s blank column.
+
+    audit-cp M-4514 F1: the ordinary cell starts at the OCR WEEK box's right edge, so a WEEK box
+    drawn 1.2-1.4x wide starts the cell inside the first digit — a spaced two-digit week reads
+    only its trailing digit (11->1, 15->5, 18->3) and a drawn one-digit 8 read 1. `read_header`
+    correctly nulls the week when that band disagrees with OCR, but the proved-tile one-digit
+    settle then trusted the band against a wrong save. This is the settle's second signal only
+    (`reread_week_digits` stays the measured corpus read for every other caller): the cell starts
+    at the first blank after the drawn K, as M-4431 does for glued tokens. Returns int 1-18, or
+    None when the drawn glyphs cannot be measured or the two upscales disagree.
+    """
+    _, week_word, digit_word = _header_words(frame)
+    if week_word is None or week_word.get("unproven"):
+        return None
+    png = getattr(frame, "png", None)
+    left = _drawn_week_cell_left(png, week_word["box"])
+    if left is None:
+        return None
+    return _week_digits(png, week_word["box"], digit_box=digit_word["box"] if digit_word is not None else None,
+                        limit=week_word.get("right"), left=left)
 
 
 def reread_year_digits(frame):

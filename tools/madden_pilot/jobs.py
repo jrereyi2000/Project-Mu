@@ -6207,6 +6207,32 @@ def _week_reread_trusted(disk):
     return 1 <= week <= 9
 
 
+def _ocr_week_token(frame):
+    """The week token OCR drew on the header line (`1`, `8`, `11`, `II`, the cut `1]`), or None.
+
+    Mirrors `read_header`'s own line scan (`_WEEK_RE`), so the token is the one that produced the
+    read: the first line on the frame that carries a `<year> … WEEK <digits>` header. The cut
+    `1]` shape is group 2's single digit (`_WEEK_RE`'s class stops at the bracket)."""
+    for line in getattr(frame, "lines", []) or []:
+        m = _WEEK_RE.search(str(line).upper())
+        if m:
+            return m.group(2) or None
+    return None
+
+
+def _ocr_week_is_one_glyph(frame):
+    """True when OCR's own week text is one glyph (`1`, `8`), never a spaced two-digit week.
+
+    audit-cp M-4514 F1: on a spaced header the band's week cell starts at the OCR WEEK box's right
+    edge, so a WEEK box drawn 1.2-1.4x wide starts the cell inside the first digit and the band
+    reads only the trailing one (11 -> 1, 15 -> 5, 18 -> 3/8, 10 -> 1). `_reread_settles` alone
+    then settled a wrong one-digit save on a proved tile for 51 of 12,666 perturbations. The
+    settle is for OCR's dropped or misread **one-digit** token only (all 44 real settles read `1`
+    or `8`), so a two-glyph OCR week never settles; it stops for a person."""
+    token = _ocr_week_token(frame)
+    return bool(token) and len(token) == 1
+
+
 def _reread_settles(disk, ry, rw):
     """True when the 3x pixel rereads prove the frame is the save's own header on a WEEK disagreement.
 
@@ -6320,15 +6346,29 @@ def _verify_loaded(pilot, save, folder, head=_UNREAD, disk=_UNREAD, doing="sim")
             # acceptance. A two-digit week still never settles (M-4299): `_reread_settles` only
             # trusts a save at a one-digit week, and both rereads must equal the save's own.
             frame = getattr(pilot, "frame", None)
-            if frame is not None and head.get("phase") == disk.get("phase") == "WEEK":
+            if (frame is not None and head.get("phase") == disk.get("phase") == "WEEK"
+                    # OCR's own week text must be one glyph (audit-cp M-4514 F1): a spaced
+                    # two-digit week ("WEEK 11", "II", "15", "18", "10") can perturb the band's
+                    # cell to read only the trailing digit, and the settle then trusted the band
+                    # against a wrong one-digit save. All 44 real settles read a one-glyph token.
+                    and _ocr_week_is_one_glyph(frame)):
                 ry, rw = _reread_header_digits(frame=frame)
+                # The band's own cell can start inside the drawn digit when OCR drew the WEEK box
+                # wider than the word (audit-cp M-4514 F1): the ordinary reread then sees only the
+                # trailing digit of a spaced two-digit week (11 -> 1) or a wrong one-digit glyph
+                # (a drawn 8 read 1). The settle trusts the read measured from the drawn K where
+                # that cell can be located (`reread_week_digits_measured`); the ordinary read stays
+                # the fallback when it cannot, so a frame with no measurable glyphs is unchanged.
+                measured = header_band.reread_week_digits_measured(frame)
+                trusted_week = measured if measured is not None else rw
                 drawn_year = header_band.drawn_year(frame)
                 if (drawn_year is not None and str(drawn_year) == str(disk.get("year"))
-                        and _reread_settles(disk, ry, rw)):
+                        and _reread_settles(disk, ry, trusted_week)):
                     print(
                         f"[pilot] trusting disk {disk['year']} WEEK {disk['week']} for a header "
                         f"{head.get('year')} WEEK with no OCR digit, on the proved-tile one-digit "
-                        f"band reread (header_band_3x: year={ry}, week={rw})", flush=True,
+                        f"band reread (header_band_3x: year={ry}, week={trusted_week}"
+                        f"{', measured from the drawn K' if measured is not None else ''})", flush=True,
                     )
                     return None
             pilot.stop(f"the hub header is {head.get('year')} WEEK with no readable digit, so it "

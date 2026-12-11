@@ -1,0 +1,1415 @@
+{
+ "step": 36,
+ "screen": "HUB_WEEKLY",
+ "png": "hub_week_spaced_2digit_0015.png",
+ "lines": [
+  "GAMEDAY",
+  "2026. WEEK 15",
+  "MANAGE ROSTER",
+  "COACHCENTUL",
+  "LEAGUE",
+  "OPTIONS",
+  "81",
+  "63/65",
+  "VS BENGALS (8-5-0)",
+  "•MSA R",
+  "MCMILLAN",
+  "Tetairoa McMillan",
+  "(84) is",
+  "projected to miss at least 23",
+  "weeks with a Fractured Hip injury.",
+  "Delegate",
+  "Cole Harrington I GM",
+  "\"We'll place McMillan on Injured",
+  "Reserve.'",
+  "e",
+  "7 [C] D. CANALES",
+  "LVL",
+  "e",
+  "II WORTH",
+  "RE-SIGNING?",
+  "Meet with Jones II - LEDG (72) to",
+  "begin negotiations on a new",
+  "contract.",
+  "CHERELUS",
+  "WORTH RE-",
+  "SIGNING?",
+  "Meet with Cherelus - SAM (69) to",
+  "begin negotiations on a new",
+  "contract.",
+  "IS MITCHELL",
+  "WORTH RE-",
+  "SIGNING?",
+  "Meet with Mitchell - TE (65) to",
+  "begin negotiations on a new",
+  "contract.",
+  "PRACTICE",
+  "AVAILABLE",
+  "Training Complete",
+  "THURSDAY",
+  "News Center O",
+  "Bengals FS Bryan Cook (O IN T) named Week 14 AFC Defensive Player of the Week",
+  "SELECT HOLD TO DELEGATE CREATESAVEPOINT BACK",
+  "PROFILE UNAVAILABLE"
+ ],
+ "words": [
+  {
+   "text": "GAMEDAY",
+   "box": [
+    134,
+    25,
+    76,
+    21
+   ],
+   "line": 0
+  },
+  {
+   "text": "2026.",
+   "box": [
+    229,
+    147,
+    38,
+    16
+   ],
+   "line": 1
+  },
+  {
+   "text": "WEEK",
+   "box": [
+    271,
+    147,
+    36,
+    16
+   ],
+   "line": 1
+  },
+  {
+   "text": "15",
+   "box": [
+    310,
+    147,
+    12,
+    16
+   ],
+   "line": 1
+  },
+  {
+   "text": "MANAGE",
+   "box": [
+    383,
+    25,
+    67,
+    21
+   ],
+   "line": 2
+  },
+  {
+   "text": "ROSTER",
+   "box": [
+    454,
+    25,
+    60,
+    21
+   ],
+   "line": 2
+  },
+  {
+   "text": "COACHCENTUL",
+   "box": [
+    558,
+    25,
+    127,
+    21
+   ],
+   "line": 3
+  },
+  {
+   "text": "LEAGUE",
+   "box": [
+    725,
+    25,
+    58,
+    21
+   ],
+   "line": 4
+  },
+  {
+   "text": "OPTIONS",
+   "box": [
+    821,
+    25,
+    68,
+    21
+   ],
+   "line": 5
+  },
+  {
+   "text": "81",
+   "box": [
+    1346,
+    25,
+    14,
+    21
+   ],
+   "line": 6
+  },
+  {
+   "text": "63/65",
+   "box": [
+    1431,
+    24,
+    50,
+    24
+   ],
+   "line": 7
+  },
+  {
+   "text": "VS",
+   "box": [
+    228,
+    168,
+    27,
+    24
+   ],
+   "line": 8
+  },
+  {
+   "text": "BENGALS",
+   "box": [
+    261,
+    168,
+    90,
+    24
+   ],
+   "line": 8
+  },
+  {
+   "text": "(8-5-0)",
+   "box": [
+    358,
+    165,
+    83,
+    30
+   ],
+   "line": 8
+  },
+  {
+   "text": "•MSA",
+   "box": [
+    82,
+    506,
+    176,
+    50
+   ],
+   "line": 9
+  },
+  {
+   "text": "R",
+   "box": [
+    319,
+    509,
+    20,
+    39
+   ],
+   "line": 9
+  },
+  {
+   "text": "MCMILLAN",
+   "box": [
+    114,
+    555,
+    176,
+    42
+   ],
+   "line": 10
+  },
+  {
+   "text": "Tetairoa",
+   "box": [
+    113,
+    625,
+    76,
+    15
+   ],
+   "line": 11
+  },
+  {
+   "text": "McMillan",
+   "box": [
+    196,
+    625,
+    75,
+    15
+   ],
+   "line": 11
+  },
+  {
+   "text": "(84)",
+   "box": [
+    326,
+    625,
+    35,
+    19
+   ],
+   "line": 12
+  },
+  {
+   "text": "is",
+   "box": [
+    368,
+    625,
+    13,
+    16
+   ],
+   "line": 12
+  },
+  {
+   "text": "projected",
+   "box": [
+    113,
+    646,
+    87,
+    19
+   ],
+   "line": 13
+  },
+  {
+   "text": "to",
+   "box": [
+    207,
+    647,
+    18,
+    14
+   ],
+   "line": 13
+  },
+  {
+   "text": "miss",
+   "box": [
+    232,
+    646,
+    40,
+    15
+   ],
+   "line": 13
+  },
+  {
+   "text": "at",
+   "box": [
+    278,
+    647,
+    17,
+    14
+   ],
+   "line": 13
+  },
+  {
+   "text": "least",
+   "box": [
+    302,
+    643,
+    42,
+    18
+   ],
+   "line": 13
+  },
+  {
+   "text": "23",
+   "box": [
+    351,
+    646,
+    21,
+    15
+   ],
+   "line": 13
+  },
+  {
+   "text": "weeks",
+   "box": [
+    112,
+    667,
+    58,
+    15
+   ],
+   "line": 14
+  },
+  {
+   "text": "with",
+   "box": [
+    175,
+    667,
+    38,
+    15
+   ],
+   "line": 14
+  },
+  {
+   "text": "a",
+   "box": [
+    220,
+    671,
+    9,
+    11
+   ],
+   "line": 14
+  },
+  {
+   "text": "Fractured",
+   "box": [
+    236,
+    667,
+    89,
+    15
+   ],
+   "line": 14
+  },
+  {
+   "text": "Hip",
+   "box": [
+    332,
+    667,
+    27,
+    19
+   ],
+   "line": 14
+  },
+  {
+   "text": "injury.",
+   "box": [
+    366,
+    667,
+    50,
+    19
+   ],
+   "line": 14
+  },
+  {
+   "text": "Delegate",
+   "box": [
+    187,
+    739,
+    85,
+    21
+   ],
+   "line": 15
+  },
+  {
+   "text": "Cole",
+   "box": [
+    186,
+    764,
+    32,
+    12
+   ],
+   "line": 16
+  },
+  {
+   "text": "Harrington",
+   "box": [
+    227,
+    764,
+    78,
+    15
+   ],
+   "line": 16
+  },
+  {
+   "text": "I",
+   "box": [
+    310,
+    763,
+    2,
+    17
+   ],
+   "line": 16
+  },
+  {
+   "text": "GM",
+   "box": [
+    317,
+    764,
+    24,
+    12
+   ],
+   "line": 16
+  },
+  {
+   "text": "\"We'll",
+   "box": [
+    113,
+    802,
+    46,
+    15
+   ],
+   "line": 17
+  },
+  {
+   "text": "place",
+   "box": [
+    166,
+    802,
+    48,
+    19
+   ],
+   "line": 17
+  },
+  {
+   "text": "McMillan",
+   "box": [
+    220,
+    802,
+    75,
+    15
+   ],
+   "line": 17
+  },
+  {
+   "text": "on",
+   "box": [
+    302,
+    806,
+    21,
+    11
+   ],
+   "line": 17
+  },
+  {
+   "text": "Injured",
+   "box": [
+    331,
+    802,
+    59,
+    19
+   ],
+   "line": 17
+  },
+  {
+   "text": "Reserve.'",
+   "box": [
+    113,
+    823,
+    80,
+    15
+   ],
+   "line": 18
+  },
+  {
+   "text": "e",
+   "box": [
+    1223,
+    257,
+    17,
+    17
+   ],
+   "line": 19
+  },
+  {
+   "text": "7",
+   "box": [
+    1581,
+    28,
+    16,
+    16
+   ],
+   "line": 20
+  },
+  {
+   "text": "[C]",
+   "box": [
+    1615,
+    25,
+    18,
+    20
+   ],
+   "line": 20
+  },
+  {
+   "text": "D.",
+   "box": [
+    1643,
+    28,
+    13,
+    16
+   ],
+   "line": 20
+  },
+  {
+   "text": "CANALES",
+   "box": [
+    1660,
+    28,
+    62,
+    16
+   ],
+   "line": 20
+  },
+  {
+   "text": "LVL",
+   "box": [
+    1548,
+    28,
+    24,
+    7
+   ],
+   "line": 21
+  },
+  {
+   "text": "e",
+   "box": [
+    1621,
+    257,
+    17,
+    17
+   ],
+   "line": 22
+  },
+  {
+   "text": "II",
+   "box": [
+    659,
+    703,
+    19,
+    39
+   ],
+   "line": 23
+  },
+  {
+   "text": "WORTH",
+   "box": [
+    685,
+    702,
+    126,
+    41
+   ],
+   "line": 23
+  },
+  {
+   "text": "RE-SIGNING?",
+   "box": [
+    512,
+    750,
+    218,
+    41
+   ],
+   "line": 24
+  },
+  {
+   "text": "Meet",
+   "box": [
+    511,
+    811,
+    44,
+    15
+   ],
+   "line": 25
+  },
+  {
+   "text": "with",
+   "box": [
+    561,
+    811,
+    38,
+    15
+   ],
+   "line": 25
+  },
+  {
+   "text": "Jones",
+   "box": [
+    606,
+    811,
+    55,
+    15
+   ],
+   "line": 25
+  },
+  {
+   "text": "II",
+   "box": [
+    668,
+    811,
+    7,
+    15
+   ],
+   "line": 25
+  },
+  {
+   "text": "-",
+   "box": [
+    682,
+    820,
+    5,
+    2
+   ],
+   "line": 25
+  },
+  {
+   "text": "LEDG",
+   "box": [
+    694,
+    811,
+    50,
+    15
+   ],
+   "line": 25
+  },
+  {
+   "text": "(72)",
+   "box": [
+    751,
+    811,
+    34,
+    19
+   ],
+   "line": 25
+  },
+  {
+   "text": "to",
+   "box": [
+    792,
+    812,
+    18,
+    14
+   ],
+   "line": 25
+  },
+  {
+   "text": "begin",
+   "box": [
+    511,
+    832,
+    48,
+    19
+   ],
+   "line": 26
+  },
+  {
+   "text": "negotiations",
+   "box": [
+    566,
+    832,
+    113,
+    19
+   ],
+   "line": 26
+  },
+  {
+   "text": "on",
+   "box": [
+    685,
+    836,
+    21,
+    11
+   ],
+   "line": 26
+  },
+  {
+   "text": "a",
+   "box": [
+    713,
+    836,
+    9,
+    11
+   ],
+   "line": 26
+  },
+  {
+   "text": "new",
+   "box": [
+    729,
+    836,
+    37,
+    11
+   ],
+   "line": 26
+  },
+  {
+   "text": "contract.",
+   "box": [
+    511,
+    854,
+    82,
+    14
+   ],
+   "line": 27
+  },
+  {
+   "text": "CHERELUS",
+   "box": [
+    947,
+    654,
+    167,
+    41
+   ],
+   "line": 28
+  },
+  {
+   "text": "WORTH",
+   "box": [
+    909,
+    702,
+    125,
+    41
+   ],
+   "line": 29
+  },
+  {
+   "text": "RE-",
+   "box": [
+    1043,
+    703,
+    57,
+    39
+   ],
+   "line": 29
+  },
+  {
+   "text": "SIGNING?",
+   "box": [
+    909,
+    750,
+    157,
+    41
+   ],
+   "line": 30
+  },
+  {
+   "text": "Meet",
+   "box": [
+    909,
+    811,
+    44,
+    15
+   ],
+   "line": 31
+  },
+  {
+   "text": "with",
+   "box": [
+    959,
+    811,
+    38,
+    15
+   ],
+   "line": 31
+  },
+  {
+   "text": "Cherelus",
+   "box": [
+    1004,
+    811,
+    79,
+    15
+   ],
+   "line": 31
+  },
+  {
+   "text": "-",
+   "box": [
+    1089,
+    820,
+    5,
+    2
+   ],
+   "line": 31
+  },
+  {
+   "text": "SAM",
+   "box": [
+    1101,
+    811,
+    41,
+    15
+   ],
+   "line": 31
+  },
+  {
+   "text": "(69)",
+   "box": [
+    1149,
+    811,
+    36,
+    19
+   ],
+   "line": 31
+  },
+  {
+   "text": "to",
+   "box": [
+    1192,
+    812,
+    18,
+    14
+   ],
+   "line": 31
+  },
+  {
+   "text": "begin",
+   "box": [
+    909,
+    832,
+    48,
+    19
+   ],
+   "line": 32
+  },
+  {
+   "text": "negotiations",
+   "box": [
+    964,
+    832,
+    113,
+    19
+   ],
+   "line": 32
+  },
+  {
+   "text": "on",
+   "box": [
+    1083,
+    836,
+    21,
+    11
+   ],
+   "line": 32
+  },
+  {
+   "text": "a",
+   "box": [
+    1111,
+    836,
+    9,
+    11
+   ],
+   "line": 32
+  },
+  {
+   "text": "new",
+   "box": [
+    1127,
+    836,
+    37,
+    11
+   ],
+   "line": 32
+  },
+  {
+   "text": "contract.",
+   "box": [
+    909,
+    854,
+    82,
+    14
+   ],
+   "line": 33
+  },
+  {
+   "text": "IS",
+   "box": [
+    1308,
+    654,
+    29,
+    41
+   ],
+   "line": 34
+  },
+  {
+   "text": "MITCHELL",
+   "box": [
+    1346,
+    654,
+    161,
+    41
+   ],
+   "line": 34
+  },
+  {
+   "text": "WORTH",
+   "box": [
+    1306,
+    702,
+    126,
+    41
+   ],
+   "line": 35
+  },
+  {
+   "text": "RE-",
+   "box": [
+    1441,
+    703,
+    57,
+    39
+   ],
+   "line": 35
+  },
+  {
+   "text": "SIGNING?",
+   "box": [
+    1307,
+    750,
+    157,
+    41
+   ],
+   "line": 36
+  },
+  {
+   "text": "Meet",
+   "box": [
+    1307,
+    811,
+    44,
+    15
+   ],
+   "line": 37
+  },
+  {
+   "text": "with",
+   "box": [
+    1357,
+    811,
+    38,
+    15
+   ],
+   "line": 37
+  },
+  {
+   "text": "Mitchell",
+   "box": [
+    1402,
+    811,
+    67,
+    15
+   ],
+   "line": 37
+  },
+  {
+   "text": "-",
+   "box": [
+    1476,
+    820,
+    5,
+    2
+   ],
+   "line": 37
+  },
+  {
+   "text": "TE",
+   "box": [
+    1488,
+    811,
+    23,
+    15
+   ],
+   "line": 37
+  },
+  {
+   "text": "(65)",
+   "box": [
+    1518,
+    811,
+    36,
+    19
+   ],
+   "line": 37
+  },
+  {
+   "text": "to",
+   "box": [
+    1561,
+    812,
+    18,
+    14
+   ],
+   "line": 37
+  },
+  {
+   "text": "begin",
+   "box": [
+    1307,
+    832,
+    48,
+    19
+   ],
+   "line": 38
+  },
+  {
+   "text": "negotiations",
+   "box": [
+    1362,
+    832,
+    113,
+    19
+   ],
+   "line": 38
+  },
+  {
+   "text": "on",
+   "box": [
+    1481,
+    836,
+    21,
+    11
+   ],
+   "line": 38
+  },
+  {
+   "text": "a",
+   "box": [
+    1509,
+    836,
+    9,
+    11
+   ],
+   "line": 38
+  },
+  {
+   "text": "new",
+   "box": [
+    1525,
+    836,
+    37,
+    11
+   ],
+   "line": 38
+  },
+  {
+   "text": "contract.",
+   "box": [
+    1307,
+    854,
+    82,
+    14
+   ],
+   "line": 39
+  },
+  {
+   "text": "PRACTICE",
+   "box": [
+    1706,
+    744,
+    160,
+    41
+   ],
+   "line": 40
+  },
+  {
+   "text": "AVAILABLE",
+   "box": [
+    1704,
+    793,
+    176,
+    39
+   ],
+   "line": 41
+  },
+  {
+   "text": "Training",
+   "box": [
+    1705,
+    853,
+    72,
+    19
+   ],
+   "line": 42
+  },
+  {
+   "text": "Complete",
+   "box": [
+    1784,
+    853,
+    88,
+    19
+   ],
+   "line": 42
+  },
+  {
+   "text": "THURSDAY",
+   "box": [
+    1689,
+    960,
+    53,
+    12
+   ],
+   "line": 43
+  },
+  {
+   "text": "News",
+   "box": [
+    80,
+    967,
+    95,
+    25
+   ],
+   "line": 44
+  },
+  {
+   "text": "Center",
+   "box": [
+    188,
+    967,
+    107,
+    26
+   ],
+   "line": 44
+  },
+  {
+   "text": "O",
+   "box": [
+    366,
+    958,
+    50,
+    50
+   ],
+   "line": 44
+  },
+  {
+   "text": "Bengals",
+   "box": [
+    445,
+    976,
+    71,
+    19
+   ],
+   "line": 45
+  },
+  {
+   "text": "FS",
+   "box": [
+    522,
+    976,
+    22,
+    15
+   ],
+   "line": 45
+  },
+  {
+   "text": "Bryan",
+   "box": [
+    551,
+    976,
+    51,
+    19
+   ],
+   "line": 45
+  },
+  {
+   "text": "Cook",
+   "box": [
+    609,
+    976,
+    47,
+    15
+   ],
+   "line": 45
+  },
+  {
+   "text": "(O",
+   "box": [
+    662,
+    976,
+    18,
+    19
+   ],
+   "line": 45
+  },
+  {
+   "text": "IN",
+   "box": [
+    688,
+    976,
+    16,
+    15
+   ],
+   "line": 45
+  },
+  {
+   "text": "T)",
+   "box": [
+    706,
+    976,
+    18,
+    19
+   ],
+   "line": 45
+  },
+  {
+   "text": "named",
+   "box": [
+    731,
+    976,
+    60,
+    15
+   ],
+   "line": 45
+  },
+  {
+   "text": "Week",
+   "box": [
+    797,
+    976,
+    50,
+    15
+   ],
+   "line": 45
+  },
+  {
+   "text": "14",
+   "box": [
+    852,
+    976,
+    18,
+    15
+   ],
+   "line": 45
+  },
+  {
+   "text": "AFC",
+   "box": [
+    875,
+    976,
+    39,
+    15
+   ],
+   "line": 45
+  },
+  {
+   "text": "Defensive",
+   "box": [
+    920,
+    976,
+    89,
+    15
+   ],
+   "line": 45
+  },
+  {
+   "text": "Player",
+   "box": [
+    1015,
+    976,
+    55,
+    19
+   ],
+   "line": 45
+  },
+  {
+   "text": "of",
+   "box": [
+    1077,
+    976,
+    19,
+    15
+   ],
+   "line": 45
+  },
+  {
+   "text": "the",
+   "box": [
+    1102,
+    976,
+    29,
+    15
+   ],
+   "line": 45
+  },
+  {
+   "text": "Week",
+   "box": [
+    1136,
+    976,
+    50,
+    15
+   ],
+   "line": 45
+  },
+  {
+   "text": "SELECT",
+   "box": [
+    95,
+    1043,
+    45,
+    16
+   ],
+   "line": 46
+  },
+  {
+   "text": "HOLD",
+   "box": [
+    203,
+    1043,
+    33,
+    16
+   ],
+   "line": 46
+  },
+  {
+   "text": "TO",
+   "box": [
+    241,
+    1043,
+    17,
+    16
+   ],
+   "line": 46
+  },
+  {
+   "text": "DELEGATE",
+   "box": [
+    263,
+    1043,
+    62,
+    16
+   ],
+   "line": 46
+  },
+  {
+   "text": "CREATESAVEPOINT",
+   "box": [
+    387,
+    1043,
+    121,
+    16
+   ],
+   "line": 46
+  },
+  {
+   "text": "BACK",
+   "box": [
+    571,
+    1043,
+    32,
+    16
+   ],
+   "line": 46
+  },
+  {
+   "text": "PROFILE",
+   "box": [
+    1544,
+    1044,
+    56,
+    16
+   ],
+   "line": 47
+  },
+  {
+   "text": "UNAVAILABLE",
+   "box": [
+    1604,
+    1044,
+    94,
+    16
+   ],
+   "line": 47
+  }
+ ],
+ "size": [
+  1920,
+  1080
+ ],
+ "loaded_franchise": "TUNE-P5LOOP3",
+ "t": 1796086671.526,
+ "source": "data/tuning/seasons/p5loop3/week_14/steps/0036_HUB_WEEKLY",
+ "note": "audit-cp M-4514 F1 fixture: the real frame, cropped to the header band (0,0)-(760,300) and padded black to the frame's own size so the OCR boxes stay in their original coordinates. The test widens the WEEK word's box (x1.2/x1.4) as audit-cp's repro did, which makes the band read only the trailing digit of the drawn two-digit week."
+}

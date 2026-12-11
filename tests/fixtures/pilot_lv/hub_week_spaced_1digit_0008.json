@@ -1,0 +1,938 @@
+{
+ "step": 38,
+ "screen": "HUB_WEEKLY",
+ "png": "hub_week_spaced_1digit_0008.png",
+ "lines": [
+  "GAMEDAY",
+  "MANAGE ROSTER",
+  "COACHCENTUL",
+  "LEAGUE",
+  "OPTIONS",
+  "2027: WEEK 8",
+  "@BUCCANEERS (4-2-0)",
+  "CAROLINA REVIEWING",
+  "•ADE BLOCK AHEAD",
+  "OF DEADLINE",
+  "The trade deadline is next week.",
+  "Delegate",
+  "Cole Harrington I GM",
+  "\"We won't add anyone to the",
+  "trade block.\"",
+  "PRACTICE",
+  "AVAILABLE",
+  "Training Complete",
+  "UPGRADES",
+  "AVAILABLE FOR",
+  "PANTHERS PLAYERS",
+  "View players with upgrades",
+  "available",
+  "SELECT HOLD TO DELEGATE CREATESAVEPOINT BACK",
+  "SCOUTING:",
+  "NATIONAL FOCUS",
+  "Assign your National Scout a position to focus",
+  "their evaluation efforts on (Access all scouting",
+  "in the Roster Management Tab at any time)",
+  "BUSINESS MERGER",
+  "Hit-Boy & The Alchemist"
+ ],
+ "words": [
+  {
+   "text": "GAMEDAY",
+   "box": [
+    134,
+    25,
+    76,
+    21
+   ],
+   "line": 0
+  },
+  {
+   "text": "MANAGE",
+   "box": [
+    383,
+    25,
+    67,
+    21
+   ],
+   "line": 1
+  },
+  {
+   "text": "ROSTER",
+   "box": [
+    454,
+    25,
+    60,
+    21
+   ],
+   "line": 1
+  },
+  {
+   "text": "COACHCENTUL",
+   "box": [
+    558,
+    25,
+    127,
+    21
+   ],
+   "line": 2
+  },
+  {
+   "text": "LEAGUE",
+   "box": [
+    725,
+    25,
+    58,
+    21
+   ],
+   "line": 3
+  },
+  {
+   "text": "OPTIONS",
+   "box": [
+    821,
+    25,
+    68,
+    21
+   ],
+   "line": 4
+  },
+  {
+   "text": "2027:",
+   "box": [
+    229,
+    147,
+    37,
+    16
+   ],
+   "line": 5
+  },
+  {
+   "text": "WEEK",
+   "box": [
+    270,
+    147,
+    36,
+    16
+   ],
+   "line": 5
+  },
+  {
+   "text": "8",
+   "box": [
+    310,
+    147,
+    7,
+    16
+   ],
+   "line": 5
+  },
+  {
+   "text": "@BUCCANEERS",
+   "box": [
+    229,
+    168,
+    155,
+    24
+   ],
+   "line": 6
+  },
+  {
+   "text": "(4-2-0)",
+   "box": [
+    391,
+    165,
+    84,
+    30
+   ],
+   "line": 6
+  },
+  {
+   "text": "CAROLINA",
+   "box": [
+    113,
+    529,
+    134,
+    33
+   ],
+   "line": 7
+  },
+  {
+   "text": "REVIEWING",
+   "box": [
+    254,
+    529,
+    155,
+    33
+   ],
+   "line": 7
+  },
+  {
+   "text": "•ADE",
+   "box": [
+    82,
+    565,
+    119,
+    35
+   ],
+   "line": 8
+  },
+  {
+   "text": "BLOCK",
+   "box": [
+    208,
+    568,
+    87,
+    33
+   ],
+   "line": 8
+  },
+  {
+   "text": "AHEAD",
+   "box": [
+    301,
+    568,
+    92,
+    32
+   ],
+   "line": 8
+  },
+  {
+   "text": "OF",
+   "box": [
+    113,
+    607,
+    34,
+    33
+   ],
+   "line": 9
+  },
+  {
+   "text": "DEADLINE",
+   "box": [
+    154,
+    608,
+    131,
+    31
+   ],
+   "line": 9
+  },
+  {
+   "text": "The",
+   "box": [
+    113,
+    667,
+    34,
+    15
+   ],
+   "line": 10
+  },
+  {
+   "text": "trade",
+   "box": [
+    153,
+    667,
+    49,
+    15
+   ],
+   "line": 10
+  },
+  {
+   "text": "deadline",
+   "box": [
+    208,
+    667,
+    75,
+    15
+   ],
+   "line": 10
+  },
+  {
+   "text": "is",
+   "box": [
+    289,
+    667,
+    13,
+    15
+   ],
+   "line": 10
+  },
+  {
+   "text": "next",
+   "box": [
+    308,
+    668,
+    38,
+    14
+   ],
+   "line": 10
+  },
+  {
+   "text": "week.",
+   "box": [
+    352,
+    667,
+    51,
+    15
+   ],
+   "line": 10
+  },
+  {
+   "text": "Delegate",
+   "box": [
+    187,
+    739,
+    85,
+    21
+   ],
+   "line": 11
+  },
+  {
+   "text": "Cole",
+   "box": [
+    186,
+    764,
+    32,
+    12
+   ],
+   "line": 12
+  },
+  {
+   "text": "Harrington",
+   "box": [
+    227,
+    764,
+    78,
+    15
+   ],
+   "line": 12
+  },
+  {
+   "text": "I",
+   "box": [
+    310,
+    763,
+    2,
+    17
+   ],
+   "line": 12
+  },
+  {
+   "text": "GM",
+   "box": [
+    317,
+    764,
+    24,
+    12
+   ],
+   "line": 12
+  },
+  {
+   "text": "\"We",
+   "box": [
+    113,
+    802,
+    35,
+    15
+   ],
+   "line": 13
+  },
+  {
+   "text": "won't",
+   "box": [
+    153,
+    802,
+    50,
+    15
+   ],
+   "line": 13
+  },
+  {
+   "text": "add",
+   "box": [
+    210,
+    802,
+    33,
+    15
+   ],
+   "line": 13
+  },
+  {
+   "text": "anyone",
+   "box": [
+    250,
+    806,
+    65,
+    15
+   ],
+   "line": 13
+  },
+  {
+   "text": "to",
+   "box": [
+    321,
+    803,
+    18,
+    14
+   ],
+   "line": 13
+  },
+  {
+   "text": "the",
+   "box": [
+    346,
+    802,
+    29,
+    15
+   ],
+   "line": 13
+  },
+  {
+   "text": "trade",
+   "box": [
+    113,
+    823,
+    49,
+    15
+   ],
+   "line": 14
+  },
+  {
+   "text": "block.\"",
+   "box": [
+    168,
+    823,
+    58,
+    15
+   ],
+   "line": 14
+  },
+  {
+   "text": "PRACTICE",
+   "box": [
+    512,
+    744,
+    160,
+    41
+   ],
+   "line": 15
+  },
+  {
+   "text": "AVAILABLE",
+   "box": [
+    510,
+    793,
+    176,
+    39
+   ],
+   "line": 16
+  },
+  {
+   "text": "Training",
+   "box": [
+    511,
+    853,
+    72,
+    19
+   ],
+   "line": 17
+  },
+  {
+   "text": "Complete",
+   "box": [
+    590,
+    853,
+    88,
+    19
+   ],
+   "line": 17
+  },
+  {
+   "text": "UPGRADES",
+   "box": [
+    909,
+    681,
+    169,
+    39
+   ],
+   "line": 18
+  },
+  {
+   "text": "AVAILABLE",
+   "box": [
+    908,
+    728,
+    168,
+    37
+   ],
+   "line": 19
+  },
+  {
+   "text": "FOR",
+   "box": [
+    1084,
+    727,
+    60,
+    39
+   ],
+   "line": 19
+  },
+  {
+   "text": "PANTHERS",
+   "box": [
+    910,
+    773,
+    163,
+    39
+   ],
+   "line": 20
+  },
+  {
+   "text": "PLAYERS",
+   "box": [
+    1081,
+    773,
+    138,
+    39
+   ],
+   "line": 20
+  },
+  {
+   "text": "View",
+   "box": [
+    908,
+    832,
+    45,
+    15
+   ],
+   "line": 21
+  },
+  {
+   "text": "players",
+   "box": [
+    959,
+    832,
+    65,
+    19
+   ],
+   "line": 21
+  },
+  {
+   "text": "with",
+   "box": [
+    1029,
+    832,
+    38,
+    15
+   ],
+   "line": 21
+  },
+  {
+   "text": "upgrades",
+   "box": [
+    1074,
+    832,
+    86,
+    19
+   ],
+   "line": 21
+  },
+  {
+   "text": "available",
+   "box": [
+    909,
+    853,
+    77,
+    15
+   ],
+   "line": 22
+  },
+  {
+   "text": "SELECT",
+   "box": [
+    95,
+    1043,
+    45,
+    16
+   ],
+   "line": 23
+  },
+  {
+   "text": "HOLD",
+   "box": [
+    203,
+    1043,
+    33,
+    16
+   ],
+   "line": 23
+  },
+  {
+   "text": "TO",
+   "box": [
+    241,
+    1043,
+    17,
+    16
+   ],
+   "line": 23
+  },
+  {
+   "text": "DELEGATE",
+   "box": [
+    263,
+    1043,
+    62,
+    16
+   ],
+   "line": 23
+  },
+  {
+   "text": "CREATESAVEPOINT",
+   "box": [
+    387,
+    1043,
+    121,
+    16
+   ],
+   "line": 23
+  },
+  {
+   "text": "BACK",
+   "box": [
+    571,
+    1043,
+    32,
+    16
+   ],
+   "line": 23
+  },
+  {
+   "text": "SCOUTING:",
+   "box": [
+    1307,
+    702,
+    180,
+    41
+   ],
+   "line": 24
+  },
+  {
+   "text": "NATIONAL",
+   "box": [
+    1308,
+    750,
+    165,
+    41
+   ],
+   "line": 25
+  },
+  {
+   "text": "FOCUS",
+   "box": [
+    1481,
+    750,
+    107,
+    41
+   ],
+   "line": 25
+  },
+  {
+   "text": "Assign",
+   "box": [
+    1306,
+    811,
+    43,
+    19
+   ],
+   "line": 26
+  },
+  {
+   "text": "your",
+   "box": [
+    1353,
+    815,
+    29,
+    15
+   ],
+   "line": 26
+  },
+  {
+   "text": "National",
+   "box": [
+    1387,
+    811,
+    53,
+    15
+   ],
+   "line": 26
+  },
+  {
+   "text": "Scout",
+   "box": [
+    1445,
+    811,
+    38,
+    15
+   ],
+   "line": 26
+  },
+  {
+   "text": "a",
+   "box": [
+    1488,
+    815,
+    6,
+    11
+   ],
+   "line": 26
+  },
+  {
+   "text": "position",
+   "box": [
+    1499,
+    811,
+    51,
+    19
+   ],
+   "line": 26
+  },
+  {
+   "text": "to",
+   "box": [
+    1555,
+    812,
+    13,
+    14
+   ],
+   "line": 26
+  },
+  {
+   "text": "focus",
+   "box": [
+    1573,
+    811,
+    37,
+    15
+   ],
+   "line": 26
+  },
+  {
+   "text": "their",
+   "box": [
+    1307,
+    832,
+    28,
+    15
+   ],
+   "line": 27
+  },
+  {
+   "text": "evaluation",
+   "box": [
+    1340,
+    832,
+    66,
+    15
+   ],
+   "line": 27
+  },
+  {
+   "text": "efforts",
+   "box": [
+    1411,
+    832,
+    46,
+    15
+   ],
+   "line": 27
+  },
+  {
+   "text": "on",
+   "box": [
+    1461,
+    836,
+    15,
+    11
+   ],
+   "line": 27
+  },
+  {
+   "text": "(Access",
+   "box": [
+    1485,
+    832,
+    52,
+    19
+   ],
+   "line": 27
+  },
+  {
+   "text": "all",
+   "box": [
+    1541,
+    832,
+    13,
+    15
+   ],
+   "line": 27
+  },
+  {
+   "text": "scouting",
+   "box": [
+    1559,
+    832,
+    55,
+    19
+   ],
+   "line": 27
+  },
+  {
+   "text": "in",
+   "box": [
+    1307,
+    853,
+    9,
+    15
+   ],
+   "line": 28
+  },
+  {
+   "text": "the",
+   "box": [
+    1321,
+    853,
+    21,
+    15
+   ],
+   "line": 28
+  },
+  {
+   "text": "Roster",
+   "box": [
+    1346,
+    853,
+    43,
+    15
+   ],
+   "line": 28
+  },
+  {
+   "text": "Management",
+   "box": [
+    1394,
+    853,
+    84,
+    19
+   ],
+   "line": 28
+  },
+  {
+   "text": "Tab",
+   "box": [
+    1483,
+    853,
+    25,
+    15
+   ],
+   "line": 28
+  },
+  {
+   "text": "at",
+   "box": [
+    1513,
+    854,
+    12,
+    14
+   ],
+   "line": 28
+  },
+  {
+   "text": "any",
+   "box": [
+    1530,
+    857,
+    22,
+    15
+   ],
+   "line": 28
+  },
+  {
+   "text": "time)",
+   "box": [
+    1557,
+    853,
+    32,
+    19
+   ],
+   "line": 28
+  },
+  {
+   "text": "BUSINESS",
+   "box": [
+    1459,
+    1035,
+    102,
+    11
+   ],
+   "line": 29
+  },
+  {
+   "text": "MERGER",
+   "box": [
+    1566,
+    1035,
+    85,
+    11
+   ],
+   "line": 29
+  },
+  {
+   "text": "Hit-Boy",
+   "box": [
+    1459,
+    1049,
+    66,
+    15
+   ],
+   "line": 30
+  },
+  {
+   "text": "&",
+   "box": [
+    1529,
+    1049,
+    13,
+    12
+   ],
+   "line": 30
+  },
+  {
+   "text": "The",
+   "box": [
+    1546,
+    1049,
+    34,
+    12
+   ],
+   "line": 30
+  },
+  {
+   "text": "Alchemist",
+   "box": [
+    1583,
+    1049,
+    89,
+    12
+   ],
+   "line": 30
+  }
+ ],
+ "size": [
+  1920,
+  1080
+ ],
+ "loaded_franchise": "TUNE-P5SH2",
+ "t": 1796321257.356,
+ "source": "data/tuning/seasons/p5sh2/week_07-2/steps/0038_HUB_WEEKLY",
+ "note": "audit-cp M-4514 F1 fixture, the one-glyph half: the frame draws `2027: WEEK 8` and OCR reads 8, but a WEEK box widened x1.2 makes the OCR-box-anchored band cell read 1, and the proved-tile settle then accepted a 2027/W1 save. Cropped to the header band and padded black so the OCR boxes keep their original coordinates."
+}

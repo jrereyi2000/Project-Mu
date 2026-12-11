@@ -1435,3 +1435,76 @@ def test_a_one_digit_band_week_settles_a_proved_tile_and_a_two_digit_never_does(
     for proved in ("TUNE-RPLY", ""):
         assert _verify_stops(two, 2026, 15, tile=proved) is not None, proved
         assert _verify_stops(two, 2026, 16, tile=proved) is not None, proved
+
+
+def _widened_week_box(name, factor):
+    """`fixture_frame(name)` with the header `WEEK` word's box widened by `factor`, audit-cp's method.
+
+    audit-cp's F1 repro (M-4514) widened the OCR WEEK box on the real frame — the same perturbation
+    class as N1/N2 — because Windows OCR's box for this word runs 24-44 px wide on the corpus. The
+    fixture keeps the real frame's words and boxes; only the test's own copy is widened."""
+    doc = json.loads((FIXTURES / f"{name}.json").read_text())
+    words = [dict(w) for w in doc["words"]]
+    size = doc.get("size") or [1920, 1080]
+    index = next(i for i, w in enumerate(words)
+                 if str(w.get("text") or "").strip() == "WEEK" and w.get("box")
+                 and w["box"][1] < 0.3 * size[1] and w["box"][0] < 700)
+    x, y, w, h = words[index]["box"][:4]
+    words[index]["box"] = [x, y, w * factor, h]
+    return Frame(str(FIXTURES / doc["png"]), words, doc["lines"], size)
+
+
+@pytest.mark.parametrize("name,factor,year,token,band,trailing", [
+    ("hub_week_spaced_2digit_0011", 1.2, 2026, "II", 11, 1),     # p4tune 0110, drawn WEEK 11
+    ("hub_week_spaced_2digit_0015", 1.2, 2026, "15", 15, 5),     # p5loop3 week_14/0036, drawn 15
+    ("hub_week_spaced_2digit_0018", 1.2, 2026, "18", 18, 3),     # 2026-12-04_152748_quit/0002, drawn 18
+    ("hub_week_spaced_2digit_0010", 1.4, 2027, "10", 10, 1),     # P6WINDOW week_10/0021, drawn 10
+])
+def test_a_spaced_two_digit_weeks_band_read_never_settles_a_wrong_one_digit_save(
+        name, factor, year, token, band, trailing):
+    """audit-cp M-4514 F1 HIGH: the one-digit settle trusted a spaced two-digit week's trailing digit.
+
+    On a spaced header the band's week cell starts at the OCR WEEK box's right edge, so a box drawn
+    1.2-1.4x wide starts the cell inside the first digit and the band reads only the second
+    (drawn 11 -> 1, 15 -> 5, 18 -> 3/8, 10 -> 1). F3 correctly nulls the week (OCR and band
+    disagree), and the proved-tile one-digit settle then trusted the band: 51 wrong accepts over
+    12,666 perturbations on 47 real frames, all on the proved tile (the parent stopped every one).
+    All 44 legitimate settles carry a one-glyph OCR token (`1` or `8`), so the settle now requires
+    OCR's own week text to be one glyph; a two-glyph token stops for a person on both tiles.
+    """
+    frame = _widened_week_box(name, factor)
+    assert jobs.read_header(frame) == {"year": year, "phase": "WEEK", "week": None}
+    assert jobs._ocr_week_token(frame) == token
+    assert not jobs._ocr_week_is_one_glyph(frame)
+    assert header_band.reread_week_digits(frame) == trailing      # the cell cuts to the last digit
+    assert header_band.reread_week_digits(frame) != band
+    for tile in ("TUNE-RPLY", ""):
+        # the wrong one-digit save the settle used to accept, and the drawn week's own save
+        assert _verify_stops(frame, year, trailing, tile=tile) is not None, (name, tile, trailing)
+        assert _verify_stops(frame, year, band, tile=tile) is not None, (name, tile, band)
+    # the legitimately settled shape still carries one glyph and still loads its own week
+    control = fixture_frame("hub_week_one_digit_band_0007")
+    assert jobs._ocr_week_is_one_glyph(control)
+    assert _verify_stops(control, 2026, 7, tile="TUNE-RPLY") is None
+
+
+def test_a_widened_week_box_cannot_cut_a_one_digit_week_to_another_glyph():
+    """audit-cp M-4514 F1, the one-glyph half: a drawn `2027: WEEK 8`, OCR `8`, band read `1`.
+
+    The one-glyph gate alone does not cover this shape: OCR's token is a legitimate `8`, so the
+    settle is allowed, and the OCR-box-anchored band cell starts inside the glyph and reads 1
+    (the same widened box that cut a spaced two-digit week to its trailing digit). The settle now
+    trusts the cell measured from the drawn K, so the 8 save still loads on a proved tile and a
+    W1 save stops on both tiles. Three real p5sh2 frames (`week_07-2/0038-0040`) draw this shape.
+    """
+    frame = _widened_week_box("hub_week_spaced_1digit_0008", 1.2)
+    assert jobs.read_header(frame) == {"year": 2027, "phase": "WEEK", "week": None}
+    assert jobs._ocr_week_token(frame) == "8" and jobs._ocr_week_is_one_glyph(frame)
+    assert header_band.reread_week_digits(frame) == 1               # the box-anchored cell's cut
+    assert header_band.reread_week_digits_measured(frame) == 8      # measured from the drawn K
+    assert _verify_stops(frame, 2027, 1, tile="TUNE-RPLY") is not None
+    assert _verify_stops(frame, 2027, 1, tile="") is not None
+    # the frame IS the 8 header, so the measured cell settles its own save on the proved tile only
+    assert _verify_stops(frame, 2027, 8, tile="TUNE-RPLY") is None
+    assert _verify_stops(frame, 2027, 8, tile="") is not None
+

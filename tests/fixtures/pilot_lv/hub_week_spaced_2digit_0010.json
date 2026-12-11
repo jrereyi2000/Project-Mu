@@ -1,0 +1,1110 @@
+{
+ "step": 21,
+ "screen": "HUB_WEEKLY",
+ "png": "hub_week_spaced_2digit_0010.png",
+ "lines": [
+  "Z",
+  "GAMEDAY",
+  "WEEKLY HUB",
+  "MANAGE ROSTER",
+  "COACH CENTRAL",
+  "LEAGUE",
+  "OPTIONS",
+  "C",
+  "271",
+  "63/65",
+  "_LVL 12 [C] D.CANALES",
+  "EN",
+  "VS TITANS (4-4-0)",
+  "2027: WEEK 10",
+  "IS VALENTINE",
+  "ABOUT TO GET",
+  "PAID?",
+  "Sit down with Valentine - CB (77)",
+  "and work out a deal.",
+  "Delegate",
+  "PRACTICE",
+  "PRACTICE",
+  "Cole Harrington | GM",
+  "AVAILABLE",
+  "AVAILABLE",
+  "\"Ill handle it, but getting a deal",
+  "you're expecting.\"",
+  "done wil likely cost more than",
+  "Training Complete",
+  "Training Complete",
+  "W",
+  "R",
+  "News Center",
+  "Week 9 Top Performer: Seahawks DT Byron Murphy II: 7 Tackles, 2 TFL, 0 Sacks",
+  "1:00 PM ET",
+  "SUNDAY",
+  "SELECT",
+  "Q",
+  "HOLD TO DELEGATE",
+  "TAB CREATE SAVEPOINT",
+  "BACK",
+  "T",
+  "PROFILE UNAVAILABLE"
+ ],
+ "words": [
+  {
+   "text": "Z",
+   "box": [
+    72,
+    19,
+    32,
+    35
+   ],
+   "line": 0
+  },
+  {
+   "text": "GAMEDAY",
+   "box": [
+    136,
+    19,
+    75,
+    32
+   ],
+   "line": 1
+  },
+  {
+   "text": "WEEKLY",
+   "box": [
+    241,
+    19,
+    69,
+    32
+   ],
+   "line": 2
+  },
+  {
+   "text": "HUB",
+   "box": [
+    311,
+    19,
+    39,
+    32
+   ],
+   "line": 2
+  },
+  {
+   "text": "MANAGE",
+   "box": [
+    383,
+    17,
+    69,
+    32
+   ],
+   "line": 3
+  },
+  {
+   "text": "ROSTER",
+   "box": [
+    452,
+    17,
+    65,
+    32
+   ],
+   "line": 3
+  },
+  {
+   "text": "COACH",
+   "box": [
+    556,
+    19,
+    53,
+    32
+   ],
+   "line": 4
+  },
+  {
+   "text": "CENTRAL",
+   "box": [
+    615,
+    19,
+    75,
+    32
+   ],
+   "line": 4
+  },
+  {
+   "text": "LEAGUE",
+   "box": [
+    724,
+    17,
+    60,
+    33
+   ],
+   "line": 5
+  },
+  {
+   "text": "OPTIONS",
+   "box": [
+    821,
+    19,
+    68,
+    32
+   ],
+   "line": 6
+  },
+  {
+   "text": "C",
+   "box": [
+    921,
+    16,
+    35,
+    37
+   ],
+   "line": 7
+  },
+  {
+   "text": "271",
+   "box": [
+    1321,
+    19,
+    32,
+    32
+   ],
+   "line": 8
+  },
+  {
+   "text": "63/65",
+   "box": [
+    1413,
+    16,
+    60,
+    37
+   ],
+   "line": 9
+  },
+  {
+   "text": "_LVL",
+   "box": [
+    1512,
+    19,
+    47,
+    31
+   ],
+   "line": 10
+  },
+  {
+   "text": "12",
+   "box": [
+    1568,
+    19,
+    27,
+    31
+   ],
+   "line": 10
+  },
+  {
+   "text": "[C]",
+   "box": [
+    1609,
+    19,
+    25,
+    31
+   ],
+   "line": 10
+  },
+  {
+   "text": "D.CANALES",
+   "box": [
+    1640,
+    19,
+    87,
+    31
+   ],
+   "line": 10
+  },
+  {
+   "text": "EN",
+   "box": [
+    100,
+    152,
+    96,
+    39
+   ],
+   "line": 11
+  },
+  {
+   "text": "VS",
+   "box": [
+    227,
+    159,
+    25,
+    41
+   ],
+   "line": 12
+  },
+  {
+   "text": "TITANS",
+   "box": [
+    260,
+    159,
+    75,
+    41
+   ],
+   "line": 12
+  },
+  {
+   "text": "(4-4-0)",
+   "box": [
+    343,
+    159,
+    81,
+    41
+   ],
+   "line": 12
+  },
+  {
+   "text": "2027:",
+   "box": [
+    227,
+    140,
+    40,
+    28
+   ],
+   "line": 13
+  },
+  {
+   "text": "WEEK",
+   "box": [
+    273,
+    140,
+    31,
+    28
+   ],
+   "line": 13
+  },
+  {
+   "text": "10",
+   "box": [
+    311,
+    140,
+    12,
+    28
+   ],
+   "line": 13
+  },
+  {
+   "text": "IS",
+   "box": [
+    112,
+    479,
+    25,
+    60
+   ],
+   "line": 14
+  },
+  {
+   "text": "VALENTINE",
+   "box": [
+    163,
+    476,
+    175,
+    63
+   ],
+   "line": 14
+  },
+  {
+   "text": "ABOUT",
+   "box": [
+    112,
+    531,
+    121,
+    55
+   ],
+   "line": 15
+  },
+  {
+   "text": "TO",
+   "box": [
+    240,
+    531,
+    39,
+    55
+   ],
+   "line": 15
+  },
+  {
+   "text": "GET",
+   "box": [
+    295,
+    531,
+    56,
+    55
+   ],
+   "line": 15
+  },
+  {
+   "text": "PAID?",
+   "box": [
+    120,
+    577,
+    92,
+    57
+   ],
+   "line": 16
+  },
+  {
+   "text": "Sit",
+   "box": [
+    112,
+    651,
+    27,
+    31
+   ],
+   "line": 17
+  },
+  {
+   "text": "down",
+   "box": [
+    148,
+    651,
+    47,
+    31
+   ],
+   "line": 17
+  },
+  {
+   "text": "with",
+   "box": [
+    204,
+    651,
+    36,
+    31
+   ],
+   "line": 17
+  },
+  {
+   "text": "Valentine",
+   "box": [
+    251,
+    651,
+    81,
+    31
+   ],
+   "line": 17
+  },
+  {
+   "text": "-",
+   "box": [
+    337,
+    651,
+    11,
+    31
+   ],
+   "line": 17
+  },
+  {
+   "text": "CB",
+   "box": [
+    352,
+    651,
+    27,
+    31
+   ],
+   "line": 17
+  },
+  {
+   "text": "(77)",
+   "box": [
+    383,
+    651,
+    41,
+    31
+   ],
+   "line": 17
+  },
+  {
+   "text": "and",
+   "box": [
+    113,
+    675,
+    33,
+    27
+   ],
+   "line": 18
+  },
+  {
+   "text": "work",
+   "box": [
+    153,
+    675,
+    47,
+    27
+   ],
+   "line": 18
+  },
+  {
+   "text": "out",
+   "box": [
+    207,
+    675,
+    33,
+    27
+   ],
+   "line": 18
+  },
+  {
+   "text": "a",
+   "box": [
+    243,
+    675,
+    12,
+    27
+   ],
+   "line": 18
+  },
+  {
+   "text": "deal.",
+   "box": [
+    261,
+    675,
+    44,
+    27
+   ],
+   "line": 18
+  },
+  {
+   "text": "Delegate",
+   "box": [
+    188,
+    745,
+    89,
+    37
+   ],
+   "line": 19
+  },
+  {
+   "text": "PRACTICE",
+   "box": [
+    507,
+    736,
+    171,
+    56
+   ],
+   "line": 20
+  },
+  {
+   "text": "PRACTICE",
+   "box": [
+    905,
+    736,
+    171,
+    56
+   ],
+   "line": 21
+  },
+  {
+   "text": "Cole",
+   "box": [
+    193,
+    775,
+    29,
+    23
+   ],
+   "line": 22
+  },
+  {
+   "text": "Harrington",
+   "box": [
+    231,
+    775,
+    79,
+    23
+   ],
+   "line": 22
+  },
+  {
+   "text": "|",
+   "box": [
+    313,
+    775,
+    8,
+    23
+   ],
+   "line": 22
+  },
+  {
+   "text": "GM",
+   "box": [
+    329,
+    775,
+    15,
+    23
+   ],
+   "line": 22
+  },
+  {
+   "text": "AVAILABLE",
+   "box": [
+    517,
+    783,
+    176,
+    56
+   ],
+   "line": 23
+  },
+  {
+   "text": "AVAILABLE",
+   "box": [
+    908,
+    784,
+    177,
+    56
+   ],
+   "line": 24
+  },
+  {
+   "text": "\"Ill",
+   "box": [
+    109,
+    808,
+    37,
+    32
+   ],
+   "line": 25
+  },
+  {
+   "text": "handle",
+   "box": [
+    148,
+    808,
+    59,
+    32
+   ],
+   "line": 25
+  },
+  {
+   "text": "it,",
+   "box": [
+    208,
+    809,
+    20,
+    31
+   ],
+   "line": 25
+  },
+  {
+   "text": "but",
+   "box": [
+    235,
+    809,
+    31,
+    32
+   ],
+   "line": 25
+  },
+  {
+   "text": "getting",
+   "box": [
+    272,
+    809,
+    61,
+    32
+   ],
+   "line": 25
+  },
+  {
+   "text": "a",
+   "box": [
+    345,
+    811,
+    9,
+    31
+   ],
+   "line": 25
+  },
+  {
+   "text": "deal",
+   "box": [
+    361,
+    811,
+    40,
+    31
+   ],
+   "line": 25
+  },
+  {
+   "text": "you're",
+   "box": [
+    112,
+    856,
+    55,
+    31
+   ],
+   "line": 26
+  },
+  {
+   "text": "expecting.\"",
+   "box": [
+    177,
+    856,
+    100,
+    31
+   ],
+   "line": 26
+  },
+  {
+   "text": "done",
+   "box": [
+    116,
+    835,
+    44,
+    25
+   ],
+   "line": 27
+  },
+  {
+   "text": "wil",
+   "box": [
+    167,
+    835,
+    27,
+    25
+   ],
+   "line": 27
+  },
+  {
+   "text": "likely",
+   "box": [
+    196,
+    835,
+    48,
+    25
+   ],
+   "line": 27
+  },
+  {
+   "text": "cost",
+   "box": [
+    251,
+    835,
+    40,
+    27
+   ],
+   "line": 27
+  },
+  {
+   "text": "more",
+   "box": [
+    297,
+    836,
+    48,
+    25
+   ],
+   "line": 27
+  },
+  {
+   "text": "than",
+   "box": [
+    352,
+    836,
+    40,
+    25
+   ],
+   "line": 27
+  },
+  {
+   "text": "Training",
+   "box": [
+    513,
+    845,
+    71,
+    31
+   ],
+   "line": 28
+  },
+  {
+   "text": "Complete",
+   "box": [
+    595,
+    847,
+    83,
+    31
+   ],
+   "line": 28
+  },
+  {
+   "text": "Training",
+   "box": [
+    909,
+    847,
+    73,
+    27
+   ],
+   "line": 29
+  },
+  {
+   "text": "Complete",
+   "box": [
+    991,
+    847,
+    85,
+    28
+   ],
+   "line": 29
+  },
+  {
+   "text": "W",
+   "box": [
+    1812,
+    937,
+    92,
+    95
+   ],
+   "line": 30
+  },
+  {
+   "text": "R",
+   "box": [
+    35,
+    961,
+    35,
+    35
+   ],
+   "line": 31
+  },
+  {
+   "text": "News",
+   "box": [
+    83,
+    957,
+    96,
+    40
+   ],
+   "line": 32
+  },
+  {
+   "text": "Center",
+   "box": [
+    191,
+    959,
+    108,
+    40
+   ],
+   "line": 32
+  },
+  {
+   "text": "Week",
+   "box": [
+    449,
+    967,
+    41,
+    31
+   ],
+   "line": 33
+  },
+  {
+   "text": "9",
+   "box": [
+    500,
+    967,
+    11,
+    31
+   ],
+   "line": 33
+  },
+  {
+   "text": "Top",
+   "box": [
+    516,
+    967,
+    36,
+    31
+   ],
+   "line": 33
+  },
+  {
+   "text": "Performer:",
+   "box": [
+    556,
+    967,
+    104,
+    31
+   ],
+   "line": 33
+  },
+  {
+   "text": "Seahawks",
+   "box": [
+    664,
+    967,
+    92,
+    31
+   ],
+   "line": 33
+  },
+  {
+   "text": "DT",
+   "box": [
+    761,
+    967,
+    25,
+    31
+   ],
+   "line": 33
+  },
+  {
+   "text": "Byron",
+   "box": [
+    792,
+    967,
+    52,
+    31
+   ],
+   "line": 33
+  },
+  {
+   "text": "Murphy",
+   "box": [
+    853,
+    967,
+    67,
+    31
+   ],
+   "line": 33
+  },
+  {
+   "text": "II:",
+   "box": [
+    920,
+    967,
+    25,
+    31
+   ],
+   "line": 33
+  },
+  {
+   "text": "7",
+   "box": [
+    945,
+    967,
+    11,
+    31
+   ],
+   "line": 33
+  },
+  {
+   "text": "Tackles,",
+   "box": [
+    960,
+    967,
+    77,
+    31
+   ],
+   "line": 33
+  },
+  {
+   "text": "2",
+   "box": [
+    1037,
+    967,
+    11,
+    31
+   ],
+   "line": 33
+  },
+  {
+   "text": "TFL,",
+   "box": [
+    1057,
+    967,
+    41,
+    31
+   ],
+   "line": 33
+  },
+  {
+   "text": "0",
+   "box": [
+    1099,
+    967,
+    11,
+    31
+   ],
+   "line": 33
+  },
+  {
+   "text": "Sacks",
+   "box": [
+    1119,
+    967,
+    52,
+    31
+   ],
+   "line": 33
+  },
+  {
+   "text": "1:00",
+   "box": [
+    1657,
+    971,
+    44,
+    36
+   ],
+   "line": 34
+  },
+  {
+   "text": "PM",
+   "box": [
+    1705,
+    971,
+    32,
+    36
+   ],
+   "line": 34
+  },
+  {
+   "text": "ET",
+   "box": [
+    1741,
+    971,
+    25,
+    36
+   ],
+   "line": 34
+  },
+  {
+   "text": "SUNDAY",
+   "box": [
+    1696,
+    956,
+    41,
+    19
+   ],
+   "line": 35
+  },
+  {
+   "text": "SELECT",
+   "box": [
+    91,
+    1032,
+    56,
+    36
+   ],
+   "line": 36
+  },
+  {
+   "text": "Q",
+   "box": [
+    169,
+    1044,
+    16,
+    17
+   ],
+   "line": 37
+  },
+  {
+   "text": "HOLD",
+   "box": [
+    199,
+    1035,
+    33,
+    32
+   ],
+   "line": 38
+  },
+  {
+   "text": "TO",
+   "box": [
+    241,
+    1033,
+    11,
+    33
+   ],
+   "line": 38
+  },
+  {
+   "text": "DELEGATE",
+   "box": [
+    261,
+    1032,
+    67,
+    35
+   ],
+   "line": 38
+  },
+  {
+   "text": "TAB",
+   "box": [
+    349,
+    1039,
+    21,
+    27
+   ],
+   "line": 39
+  },
+  {
+   "text": "CREATE",
+   "box": [
+    385,
+    1039,
+    52,
+    27
+   ],
+   "line": 39
+  },
+  {
+   "text": "SAVEPOINT",
+   "box": [
+    439,
+    1039,
+    71,
+    27
+   ],
+   "line": 39
+  },
+  {
+   "text": "BACK",
+   "box": [
+    567,
+    1037,
+    37,
+    28
+   ],
+   "line": 40
+  },
+  {
+   "text": "T",
+   "box": [
+    1345,
+    1033,
+    35,
+    37
+   ],
+   "line": 41
+  },
+  {
+   "text": "PROFILE",
+   "box": [
+    1544,
+    1039,
+    57,
+    27
+   ],
+   "line": 42
+  },
+  {
+   "text": "UNAVAILABLE",
+   "box": [
+    1601,
+    1039,
+    99,
+    27
+   ],
+   "line": 42
+  }
+ ],
+ "size": [
+  1920,
+  1080
+ ],
+ "loaded_franchise": "TUNE-P6WINDOW",
+ "t": 1796845870.152,
+ "source": "data/tuning/seasons/P6WINDOW/week_10/steps/0021_HUB_WEEKLY",
+ "note": "audit-cp M-4514 F1 fixture: the real frame, cropped to the header band (0,0)-(760,300) and padded black to the frame's own size so the OCR boxes stay in their original coordinates. The test widens the WEEK word's box (x1.2/x1.4) as audit-cp's repro did, which makes the band read only the trailing digit of the drawn two-digit week."
+}

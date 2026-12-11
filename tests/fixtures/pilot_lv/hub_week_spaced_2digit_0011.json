@@ -1,0 +1,571 @@
+{
+ "step": 110,
+ "screen": "HUB_WEEKLY",
+ "png": "hub_week_spaced_2digit_0011.png",
+ "lines": [
+  "GAMEDAY",
+  "MANAGE ROSTER",
+  "2026. WEEK II",
+  "VS RAVENS (6-4-0)",
+  "COACHCENTRAL",
+  "LEAGUE",
+  "OPTIONS",
+  "63/65",
+  "PRACTICE",
+  "AVAILABLE",
+  "Training Complete",
+  "a Vikings",
+  "exans (from Cle",
+  "Philadeløhia (from New Orlean",
+  "(trom Phila",
+  "MOCK DRAFT 2",
+  "See where picks would land if the",
+  "draft took place this week",
+  "SELECT",
+  "CREATESAVEPOINT",
+  "BACK",
+  "5 [C] D. CANALES",
+  "LVL",
+  "PROFILE UNAVAILABLE"
+ ],
+ "words": [
+  {
+   "text": "GAMEDAY",
+   "box": [
+    134,
+    25,
+    76,
+    21
+   ],
+   "line": 0
+  },
+  {
+   "text": "MANAGE",
+   "box": [
+    383,
+    25,
+    67,
+    21
+   ],
+   "line": 1
+  },
+  {
+   "text": "ROSTER",
+   "box": [
+    454,
+    25,
+    60,
+    21
+   ],
+   "line": 1
+  },
+  {
+   "text": "2026.",
+   "box": [
+    229,
+    147,
+    38,
+    16
+   ],
+   "line": 2
+  },
+  {
+   "text": "WEEK",
+   "box": [
+    271,
+    147,
+    36,
+    16
+   ],
+   "line": 2
+  },
+  {
+   "text": "II",
+   "box": [
+    310,
+    147,
+    9,
+    16
+   ],
+   "line": 2
+  },
+  {
+   "text": "VS",
+   "box": [
+    228,
+    168,
+    27,
+    24
+   ],
+   "line": 3
+  },
+  {
+   "text": "RAVENS",
+   "box": [
+    261,
+    168,
+    79,
+    24
+   ],
+   "line": 3
+  },
+  {
+   "text": "(6-4-0)",
+   "box": [
+    347,
+    165,
+    83,
+    30
+   ],
+   "line": 3
+  },
+  {
+   "text": "COACHCENTRAL",
+   "box": [
+    558,
+    25,
+    127,
+    21
+   ],
+   "line": 4
+  },
+  {
+   "text": "LEAGUE",
+   "box": [
+    725,
+    25,
+    58,
+    21
+   ],
+   "line": 5
+  },
+  {
+   "text": "OPTIONS",
+   "box": [
+    821,
+    25,
+    68,
+    21
+   ],
+   "line": 6
+  },
+  {
+   "text": "63/65",
+   "box": [
+    1430,
+    24,
+    50,
+    24
+   ],
+   "line": 7
+  },
+  {
+   "text": "PRACTICE",
+   "box": [
+    114,
+    744,
+    160,
+    41
+   ],
+   "line": 8
+  },
+  {
+   "text": "AVAILABLE",
+   "box": [
+    112,
+    793,
+    176,
+    39
+   ],
+   "line": 9
+  },
+  {
+   "text": "Training",
+   "box": [
+    113,
+    853,
+    72,
+    19
+   ],
+   "line": 10
+  },
+  {
+   "text": "Complete",
+   "box": [
+    192,
+    853,
+    88,
+    19
+   ],
+   "line": 10
+  },
+  {
+   "text": "a",
+   "box": [
+    766,
+    415,
+    7,
+    6
+   ],
+   "line": 11
+  },
+  {
+   "text": "Vikings",
+   "box": [
+    777,
+    415,
+    41,
+    15
+   ],
+   "line": 11
+  },
+  {
+   "text": "exans",
+   "box": [
+    762,
+    446,
+    35,
+    13
+   ],
+   "line": 12
+  },
+  {
+   "text": "(from",
+   "box": [
+    800,
+    450,
+    32,
+    16
+   ],
+   "line": 12
+  },
+  {
+   "text": "Cle",
+   "box": [
+    836,
+    457,
+    17,
+    11
+   ],
+   "line": 12
+  },
+  {
+   "text": "Philadeløhia",
+   "box": [
+    648,
+    561,
+    80,
+    13
+   ],
+   "line": 13
+  },
+  {
+   "text": "(from",
+   "box": [
+    732,
+    563,
+    36,
+    14
+   ],
+   "line": 13
+  },
+  {
+   "text": "New",
+   "box": [
+    773,
+    566,
+    32,
+    14
+   ],
+   "line": 13
+  },
+  {
+   "text": "Orlean",
+   "box": [
+    809,
+    568,
+    44,
+    14
+   ],
+   "line": 13
+  },
+  {
+   "text": "(trom",
+   "box": [
+    774,
+    607,
+    38,
+    17
+   ],
+   "line": 14
+  },
+  {
+   "text": "Phila",
+   "box": [
+    817,
+    612,
+    35,
+    16
+   ],
+   "line": 14
+  },
+  {
+   "text": "MOCK",
+   "box": [
+    512,
+    771,
+    100,
+    41
+   ],
+   "line": 15
+  },
+  {
+   "text": "DRAFT",
+   "box": [
+    621,
+    772,
+    107,
+    39
+   ],
+   "line": 15
+  },
+  {
+   "text": "2",
+   "box": [
+    736,
+    771,
+    19,
+    40
+   ],
+   "line": 15
+  },
+  {
+   "text": "See",
+   "box": [
+    511,
+    832,
+    34,
+    15
+   ],
+   "line": 16
+  },
+  {
+   "text": "where",
+   "box": [
+    550,
+    832,
+    57,
+    15
+   ],
+   "line": 16
+  },
+  {
+   "text": "picks",
+   "box": [
+    613,
+    832,
+    46,
+    19
+   ],
+   "line": 16
+  },
+  {
+   "text": "would",
+   "box": [
+    664,
+    832,
+    54,
+    15
+   ],
+   "line": 16
+  },
+  {
+   "text": "land",
+   "box": [
+    725,
+    832,
+    36,
+    15
+   ],
+   "line": 16
+  },
+  {
+   "text": "if",
+   "box": [
+    768,
+    832,
+    11,
+    15
+   ],
+   "line": 16
+  },
+  {
+   "text": "the",
+   "box": [
+    785,
+    832,
+    29,
+    15
+   ],
+   "line": 16
+  },
+  {
+   "text": "draft",
+   "box": [
+    511,
+    853,
+    45,
+    15
+   ],
+   "line": 17
+  },
+  {
+   "text": "took",
+   "box": [
+    563,
+    853,
+    41,
+    15
+   ],
+   "line": 17
+  },
+  {
+   "text": "place",
+   "box": [
+    610,
+    853,
+    48,
+    19
+   ],
+   "line": 17
+  },
+  {
+   "text": "this",
+   "box": [
+    664,
+    853,
+    32,
+    15
+   ],
+   "line": 17
+  },
+  {
+   "text": "week",
+   "box": [
+    701,
+    853,
+    48,
+    15
+   ],
+   "line": 17
+  },
+  {
+   "text": "SELECT",
+   "box": [
+    95,
+    1043,
+    45,
+    16
+   ],
+   "line": 18
+  },
+  {
+   "text": "CREATESAVEPOINT",
+   "box": [
+    203,
+    1043,
+    121,
+    16
+   ],
+   "line": 19
+  },
+  {
+   "text": "BACK",
+   "box": [
+    387,
+    1043,
+    32,
+    16
+   ],
+   "line": 20
+  },
+  {
+   "text": "5",
+   "box": [
+    1580,
+    28,
+    17,
+    16
+   ],
+   "line": 21
+  },
+  {
+   "text": "[C]",
+   "box": [
+    1615,
+    25,
+    18,
+    20
+   ],
+   "line": 21
+  },
+  {
+   "text": "D.",
+   "box": [
+    1643,
+    28,
+    13,
+    16
+   ],
+   "line": 21
+  },
+  {
+   "text": "CANALES",
+   "box": [
+    1660,
+    28,
+    62,
+    16
+   ],
+   "line": 21
+  },
+  {
+   "text": "LVL",
+   "box": [
+    1547,
+    28,
+    24,
+    7
+   ],
+   "line": 22
+  },
+  {
+   "text": "PROFILE",
+   "box": [
+    1544,
+    1044,
+    56,
+    16
+   ],
+   "line": 23
+  },
+  {
+   "text": "UNAVAILABLE",
+   "box": [
+    1604,
+    1044,
+    94,
+    16
+   ],
+   "line": 23
+  }
+ ],
+ "size": [
+  1920,
+  1080
+ ],
+ "loaded_franchise": "TUNE-PTUNE",
+ "t": null,
+ "source": "data/tuning/runs/p4tune/iter_001/pilot_0/steps/0110_HUB_WEEKLY",
+ "note": "audit-cp M-4514 F1 fixture: the real frame, cropped to the header band (0,0)-(760,300) and padded black to the frame's own size so the OCR boxes stay in their original coordinates. The test widens the WEEK word's box (x1.2/x1.4) as audit-cp's repro did, which makes the band read only the trailing digit of the drawn two-digit week."
+}

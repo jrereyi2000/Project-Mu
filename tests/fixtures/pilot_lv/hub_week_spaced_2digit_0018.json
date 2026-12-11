@@ -1,0 +1,727 @@
+{
+ "step": 2,
+ "screen": "HUB_WEEKLY",
+ "png": "hub_week_spaced_2digit_0018.png",
+ "lines": [
+  "GAMEDAY",
+  "MANAGE ROSTER",
+  "2026: WEEK 18",
+  "@VIKINGS (3-8-0)",
+  "COACH",
+  "LEAGUE",
+  "OPTIONS",
+  "PRACTICE",
+  "AVAILABLE",
+  "Training Complete",
+  "SCOUTING: FOCUS",
+  "PLAYER",
+  "Select Prospects for additional",
+  "game film review by your scouts",
+  "63/65",
+  "VIEW PLAYOFF",
+  "PICTURE",
+  "See who's IN if the season ended",
+  "today",
+  "PRACTICE",
+  "AVAILABLE",
+  "Training Complete",
+  "News Center",
+  "*LECT",
+  "CREAIESNÆPOINT",
+  "[c] D.cauus",
+  "sown",
+  "The Patriots climb the AFC standings with a 16 - 14 win against the Chargers",
+  "ucK",
+  "PROFILEUUVAILABIE"
+ ],
+ "words": [
+  {
+   "text": "GAMEDAY",
+   "box": [
+    91,
+    17,
+    51,
+    14
+   ],
+   "line": 0
+  },
+  {
+   "text": "MANAGE",
+   "box": [
+    257,
+    17,
+    44,
+    14
+   ],
+   "line": 1
+  },
+  {
+   "text": "ROSTER",
+   "box": [
+    304,
+    17,
+    40,
+    14
+   ],
+   "line": 1
+  },
+  {
+   "text": "2026:",
+   "box": [
+    154,
+    98,
+    25,
+    10
+   ],
+   "line": 2
+  },
+  {
+   "text": "WEEK",
+   "box": [
+    182,
+    98,
+    24,
+    10
+   ],
+   "line": 2
+  },
+  {
+   "text": "18",
+   "box": [
+    208,
+    98,
+    8,
+    10
+   ],
+   "line": 2
+  },
+  {
+   "text": "@VIKINGS",
+   "box": [
+    154,
+    112,
+    71,
+    16
+   ],
+   "line": 3
+  },
+  {
+   "text": "(3-8-0)",
+   "box": [
+    230,
+    110,
+    55,
+    20
+   ],
+   "line": 3
+  },
+  {
+   "text": "COACH",
+   "box": [
+    373,
+    17,
+    34,
+    14
+   ],
+   "line": 4
+  },
+  {
+   "text": "LEAGUE",
+   "box": [
+    484,
+    17,
+    38,
+    14
+   ],
+   "line": 5
+  },
+  {
+   "text": "OPTIONS",
+   "box": [
+    548,
+    17,
+    45,
+    14
+   ],
+   "line": 6
+  },
+  {
+   "text": "PRACTICE",
+   "box": [
+    342,
+    495,
+    107,
+    27
+   ],
+   "line": 7
+  },
+  {
+   "text": "AVAILABLE",
+   "box": [
+    341,
+    527,
+    117,
+    26
+   ],
+   "line": 8
+  },
+  {
+   "text": "Training",
+   "box": [
+    342,
+    567,
+    47,
+    13
+   ],
+   "line": 9
+  },
+  {
+   "text": "Complete",
+   "box": [
+    394,
+    567,
+    59,
+    13
+   ],
+   "line": 9
+  },
+  {
+   "text": "SCOUTING:",
+   "box": [
+    606,
+    481,
+    119,
+    27
+   ],
+   "line": 10
+  },
+  {
+   "text": "FOCUS",
+   "box": [
+    732,
+    481,
+    71,
+    27
+   ],
+   "line": 10
+  },
+  {
+   "text": "PLAYER",
+   "box": [
+    607,
+    513,
+    82,
+    26
+   ],
+   "line": 11
+  },
+  {
+   "text": "Select",
+   "box": [
+    606,
+    553,
+    37,
+    10
+   ],
+   "line": 12
+  },
+  {
+   "text": "Prospects",
+   "box": [
+    648,
+    553,
+    62,
+    13
+   ],
+   "line": 12
+  },
+  {
+   "text": "for",
+   "box": [
+    714,
+    553,
+    18,
+    10
+   ],
+   "line": 12
+  },
+  {
+   "text": "additional",
+   "box": [
+    736,
+    553,
+    58,
+    10
+   ],
+   "line": 12
+  },
+  {
+   "text": "game",
+   "box": [
+    606,
+    570,
+    33,
+    10
+   ],
+   "line": 13
+  },
+  {
+   "text": "film",
+   "box": [
+    643,
+    567,
+    21,
+    10
+   ],
+   "line": 13
+  },
+  {
+   "text": "review",
+   "box": [
+    669,
+    567,
+    39,
+    10
+   ],
+   "line": 13
+  },
+  {
+   "text": "by",
+   "box": [
+    712,
+    567,
+    14,
+    13
+   ],
+   "line": 13
+  },
+  {
+   "text": "your",
+   "box": [
+    729,
+    570,
+    27,
+    10
+   ],
+   "line": 13
+  },
+  {
+   "text": "scouts",
+   "box": [
+    760,
+    568,
+    41,
+    9
+   ],
+   "line": 13
+  },
+  {
+   "text": "63/65",
+   "box": [
+    951,
+    16,
+    33,
+    16
+   ],
+   "line": 14
+  },
+  {
+   "text": "VIEW",
+   "box": [
+    870,
+    481,
+    61,
+    26
+   ],
+   "line": 15
+  },
+  {
+   "text": "PLAYOFF",
+   "box": [
+    936,
+    481,
+    95,
+    27
+   ],
+   "line": 15
+  },
+  {
+   "text": "PICTURE",
+   "box": [
+    871,
+    513,
+    92,
+    27
+   ],
+   "line": 16
+  },
+  {
+   "text": "See",
+   "box": [
+    871,
+    553,
+    22,
+    10
+   ],
+   "line": 17
+  },
+  {
+   "text": "who's",
+   "box": [
+    897,
+    553,
+    35,
+    10
+   ],
+   "line": 17
+  },
+  {
+   "text": "IN",
+   "box": [
+    936,
+    553,
+    11,
+    10
+   ],
+   "line": 17
+  },
+  {
+   "text": "if",
+   "box": [
+    952,
+    553,
+    7,
+    10
+   ],
+   "line": 17
+  },
+  {
+   "text": "the",
+   "box": [
+    963,
+    553,
+    19,
+    10
+   ],
+   "line": 17
+  },
+  {
+   "text": "season",
+   "box": [
+    986,
+    556,
+    42,
+    7
+   ],
+   "line": 17
+  },
+  {
+   "text": "ended",
+   "box": [
+    1033,
+    553,
+    36,
+    10
+   ],
+   "line": 17
+  },
+  {
+   "text": "today",
+   "box": [
+    871,
+    567,
+    34,
+    13
+   ],
+   "line": 18
+  },
+  {
+   "text": "PRACTICE",
+   "box": [
+    78,
+    505,
+    110,
+    27
+   ],
+   "line": 19
+  },
+  {
+   "text": "AVAILABLE",
+   "box": [
+    77,
+    538,
+    121,
+    27
+   ],
+   "line": 20
+  },
+  {
+   "text": "Training",
+   "box": [
+    78,
+    579,
+    49,
+    13
+   ],
+   "line": 21
+  },
+  {
+   "text": "Complete",
+   "box": [
+    132,
+    579,
+    60,
+    13
+   ],
+   "line": 21
+  },
+  {
+   "text": "News",
+   "box": [
+    55,
+    643,
+    63,
+    16
+   ],
+   "line": 22
+  },
+  {
+   "text": "Center",
+   "box": [
+    127,
+    643,
+    71,
+    17
+   ],
+   "line": 22
+  },
+  {
+   "text": "*LECT",
+   "box": [
+    65,
+    693,
+    30,
+    11
+   ],
+   "line": 23
+  },
+  {
+   "text": "CREAIESNÆPOINT",
+   "box": [
+    137,
+    693,
+    80,
+    11
+   ],
+   "line": 24
+  },
+  {
+   "text": "[c]",
+   "box": [
+    1075,
+    17,
+    12,
+    13
+   ],
+   "line": 25
+  },
+  {
+   "text": "D.cauus",
+   "box": [
+    1094,
+    19,
+    52,
+    10
+   ],
+   "line": 25
+  },
+  {
+   "text": "sown",
+   "box": [
+    1129,
+    638,
+    26,
+    8
+   ],
+   "line": 26
+  },
+  {
+   "text": "The",
+   "box": [
+    298,
+    649,
+    22,
+    10
+   ],
+   "line": 27
+  },
+  {
+   "text": "Patriots",
+   "box": [
+    324,
+    649,
+    49,
+    10
+   ],
+   "line": 27
+  },
+  {
+   "text": "climb",
+   "box": [
+    377,
+    649,
+    30,
+    10
+   ],
+   "line": 27
+  },
+  {
+   "text": "the",
+   "box": [
+    412,
+    649,
+    19,
+    10
+   ],
+   "line": 27
+  },
+  {
+   "text": "AFC",
+   "box": [
+    435,
+    649,
+    26,
+    10
+   ],
+   "line": 27
+  },
+  {
+   "text": "standings",
+   "box": [
+    465,
+    649,
+    58,
+    12
+   ],
+   "line": 27
+  },
+  {
+   "text": "with",
+   "box": [
+    526,
+    649,
+    26,
+    10
+   ],
+   "line": 27
+  },
+  {
+   "text": "a",
+   "box": [
+    556,
+    652,
+    6,
+    7
+   ],
+   "line": 27
+  },
+  {
+   "text": "16",
+   "box": [
+    566,
+    649,
+    12,
+    10
+   ],
+   "line": 27
+  },
+  {
+   "text": "-",
+   "box": [
+    583,
+    655,
+    3,
+    1
+   ],
+   "line": 27
+  },
+  {
+   "text": "14",
+   "box": [
+    590,
+    649,
+    12,
+    10
+   ],
+   "line": 27
+  },
+  {
+   "text": "win",
+   "box": [
+    605,
+    649,
+    20,
+    10
+   ],
+   "line": 27
+  },
+  {
+   "text": "against",
+   "box": [
+    630,
+    649,
+    43,
+    12
+   ],
+   "line": 27
+  },
+  {
+   "text": "the",
+   "box": [
+    678,
+    649,
+    19,
+    10
+   ],
+   "line": 27
+  },
+  {
+   "text": "Chargers",
+   "box": [
+    701,
+    649,
+    56,
+    12
+   ],
+   "line": 27
+  },
+  {
+   "text": "ucK",
+   "box": [
+    259,
+    693,
+    22,
+    11
+   ],
+   "line": 28
+  },
+  {
+   "text": "PROFILEUUVAILABIE",
+   "box": [
+    1028,
+    694,
+    102,
+    11
+   ],
+   "line": 29
+  }
+ ],
+ "size": [
+  1279,
+  718
+ ],
+ "loaded_franchise": "TUNE-P5SH3",
+ "t": 1796416069.256,
+ "source": "data/pilot_runs/2026-12-04_152748_quit/steps/0002_HUB_WEEKLY",
+ "note": "audit-cp M-4514 F1 fixture: the real frame, cropped to the header band (0,0)-(760,300) and padded black to the frame's own size so the OCR boxes stay in their original coordinates. The test widens the WEEK word's box (x1.2/x1.4) as audit-cp's repro did, which makes the band read only the trailing digit of the drawn two-digit week."
+}
