@@ -2284,7 +2284,13 @@ def lock_tuning_draft_order(dsn, db, log_fn=log):
     Only a `madden_tune_*` destination is locked automatically, so the live franchise keeps its
     manual step. "Already locked" counts standard picks only (`standard_picks_locked`): the comp picks are
     inserted numbered before the draft, and a class of them must never pass for a locked order. It skips only
-    when every standard row of the class is numbered, so a partially numbered class is still locked. Returns the
+    when every standard row of the class is numbered, so a partially numbered class is still locked.
+
+    The tuning draft-day pass runs from here too (`draft_room.tuning_clock_trades`, M-4474 item 7, JR
+    2026-12-11): the live room proposes a DRAFT_DAY trade at each pick as JR records it, and a tuning
+    league has no JR, so the whole Round 1's channel runs once at the draft stop, capped the same way,
+    and a CPU-to-CPU deal is auto-approved and written by the same ingest. It is idempotent, so a
+    retried DRAFT ingest proposes the same picks again. Returns the
     number of picks ordered (0 when it was already locked or this is not a tuning database) and never
     raises: a failure is a warning on the ingest.
     """
@@ -2299,8 +2305,15 @@ def lock_tuning_draft_order(dsn, db, log_fn=log):
             locked, expected = standard_picks_locked(cur, draft_season)
             if expected and locked == expected:
                 log_fn(f"Draft order for {draft_season} is already locked ({locked} picks).")
+                # A retried DRAFT ingest still runs the round's draft-day pass: it is idempotent and a
+                # DRAFT_DAY row lost to a failed write is proposed again here (M-4474 item 7).
+                draft_room.tuning_clock_trades(cur, draft_season, log=log_fn)
+                conn.commit()
                 return 0
-            draft_room.lock_order(cur, draft_season, log=log_fn)
+            draft_room.lock_order(cur, draft_season, log=log_fn, draft_day=False)
+            # The tuning walk runs the whole Round 1's DRAFT_DAY channel here: the live room's
+            # per-pick check needs JR, and a tuning league has none (M-4474 item 7).
+            draft_room.tuning_clock_trades(cur, draft_season, log=log_fn)
             n = cur.execute(
                 "SELECT count(*) FROM draft_picks WHERE draft_season = %s AND overall_pick IS NOT NULL",
                 (draft_season,)).fetchone()[0]

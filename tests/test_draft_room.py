@@ -110,3 +110,46 @@ def test_validate_rows():
 def test_control_steps_name_the_player():
     lines = dr.control_steps("Carolina Panthers", {"full_name": "X Y", "position": "QB", "college": "UCLA"}, True)
     assert "X Y (QB, UCLA)" in lines[0] and "advice only" in lines[1]
+
+
+# ------------------- M-4474 item 7: the tuning walk's whole-round DRAFT_DAY pass
+def test_tuning_clock_trades_walks_the_first_round_and_stops_at_the_cap(monkeypatch):
+    """A tuning league has no JR working the room, so the DRAFT_DAY channel runs for picks 1-32 at
+    the draft stop, capped at MAX_DRAFT_DAY_PROPOSALS exactly as the live room is, and each call is
+    the auto-approving one (`auto_approve_cpu=True`). An existing pick's proposal is skipped, so a
+    retried DRAFT ingest is idempotent."""
+    props = []
+    calls = []
+
+    def fake_clock(cur, draft_season, n, room=None, log=print, auto_approve_cpu=False):
+        calls.append((n, auto_approve_cpu))
+        props.append({"pick": n})
+        return {"proposals": [{"id": n}]}
+
+    monkeypatch.setattr(dr, "installed", lambda cur: True)
+    monkeypatch.setattr(dr, "_season", lambda cur: 2036)
+    monkeypatch.setattr(dr, "load_room", lambda cur, ds: {"locked": True})
+    monkeypatch.setattr(dr, "draft_day_proposals", lambda cur, season: list(props))
+    monkeypatch.setattr(dr, "clock_trades", fake_clock)
+    assert dr.tuning_clock_trades(object(), 2037, log=lambda *_: None) == dr.MAX_DRAFT_DAY_PROPOSALS
+    assert [n for n, _ in calls] == [1, 2, 3]
+    assert all(flag for _, flag in calls)
+
+    # a pick that already carries a proposal is not re-rolled
+    props[:] = [{"pick": 1}]
+    calls.clear()
+    monkeypatch.setattr(dr, "MAX_DRAFT_DAY_PROPOSALS", 2)
+    assert dr.tuning_clock_trades(object(), 2037, log=lambda *_: None) == 1   # the cap counts the one on file
+    assert [n for n, _ in calls] == [2]
+
+
+def test_a_tuning_draft_day_proposal_is_counted_in_a4_offseason():
+    """The acceptance for M-4474 item 7: a DRAFT_DAY row the tuning walk stored APPROVED is what
+    `decision_compare.trade_counts` counts as an offseason trade, so A4.offseason measures the
+    draft-window trades the real 45-84 band counts."""
+    from engines.tuning import decision_compare as dc
+
+    rows = [(2037, 24, "APPROVED", "DRAFT_DAY"), (2037, 24, "APPROVED", "OFFSEASON"),
+            (2037, 3, "APPROVED", "IN_SEASON")]
+    counts = dc.trade_counts(rows, 2037)
+    assert counts["offseason"] == 2 and counts["in_season"] == 1

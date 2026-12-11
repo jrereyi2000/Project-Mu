@@ -466,9 +466,10 @@ def start_round(cur, draft_season, n, llm=None, log=print):
     return state(cur, draft_season)
 
 
-def clock_trades(cur, draft_season, n, room=None, log=print):
+def clock_trades(cur, draft_season, n, room=None, log=print, auto_approve_cpu=False):
     """run_draft_day for pick n, once (skipped when a proposal for the pick exists or the draft's cap is reached),
-    with the buyers' premiums from their boards."""
+    with the buyers' premiums from their boards. `auto_approve_cpu` is the tuning walk's switch (M-4474 item 7):
+    a CPU-to-CPU deal is stored APPROVED there, because a tuning league has no JR to confirm it."""
     from engines import gm_trade_engine as ge
     season = _season(cur)
     props = draft_day_proposals(cur, season)
@@ -481,16 +482,56 @@ def clock_trades(cur, draft_season, n, room=None, log=print):
     prem = premiums(room["boards"], room["cons"], room["available"], slot["owner_team_id"])
     return ge.run_draft_day(cur, season, {"draft_season": draft_season, "round": 1,
                                           "original_team_id": slot["original_team_id"], "overall_pick": n},
-                            log=log, premiums=prem)
+                            log=log, premiums=prem, auto_approve_cpu=auto_approve_cpu)
 
 
-def lock_order(cur, draft_season=None, fixes=None, log=print):
+def tuning_clock_trades(cur, draft_season=None, log=print):
+    """Run the DRAFT_DAY channel for the tuning walk's whole Round 1 (M-4474 item 7, JR 2026-12-11).
+
+    The live room proposes at each pick as JR records it (`clock_trades`, at most
+    MAX_DRAFT_DAY_PROPOSALS a draft). A tuning walk reaches DRAFT in one ingest and Madden then sims the
+    class, so the same generation runs here for picks 1-32, capped the same way. A CPU-to-CPU deal is
+    stored APPROVED with `auto_approved` (`run_draft_day(auto_approve_cpu=True)`), because a tuning
+    league has no JR to confirm it; the league office's `step_engine_trades` writes it in the same
+    ingest and `decision_compare.trade_counts` counts it in A4.offseason, which is what the real
+    45-84 band measures. Idempotent: a pick that already has a proposal is skipped and the per-pick
+    draw is seeded, so a retried DRAFT ingest proposes the same picks. Returns the number stored.
+    """
+    draft_season = draft_season or _season(cur) + 1
+    if not installed(cur):
+        return 0
+    try:
+        room = load_room(cur, draft_season)
+    except DraftRoomError as exc:
+        log(f"Draft-day trades skipped: {exc.message}")
+        return 0
+    if not room["locked"]:
+        return 0
+    stored = 0
+    try:
+        for n in range(1, ROUND_1 + 1):
+            props = draft_day_proposals(cur, _season(cur))
+            if len(props) >= MAX_DRAFT_DAY_PROPOSALS:
+                break
+            if any(p["pick"] == n for p in props):
+                continue
+            rep = clock_trades(cur, draft_season, n, room=room, log=log, auto_approve_cpu=True)
+            stored += sum(1 for p in (rep or {}).get("proposals") or [] if p.get("id") is not None)
+    except Exception as exc:      # noqa: BLE001 - the draft-day channel is optional, like the GM stage
+        log(f"[WARN] draft-day trade pass stopped: {type(exc).__name__}: {exc}")
+    if stored:
+        log(f"Draft-day trades: {stored} CPU-to-CPU proposal(s) approved for the {draft_season} draft")
+    return stored
+
+
+def lock_order(cur, draft_season=None, fixes=None, log=print, draft_day=True):
     """Fill draft_picks.overall_pick for every round of the class (compute_draft_order through the owners), including
     the class's comp rows, which get the shifted numbering after their round's 32 standard picks. Each row is keyed
     by (round, original_team_id, pick_suffix), so a comp row is never renumbered into its team's standard slot and
     no owner is clobbered. fixes: {pick: team abbreviation} corrections of Round 1 owners JR made against Madden's
     order screen (K3); they're written to draft_picks with source JR. Runs the draft-day board (step 27) if it
-    isn't stored."""
+    isn't stored, and pick 1's draft-day check unless `draft_day` is off (the tuning walk runs its own whole-round
+    pass, `tuning_clock_trades`, so it does not want the live room's single-pick check first)."""
     from engines.draft_order import draft_order_with_owners
     draft_season = draft_season or _season(cur) + 1
     if not installed(cur):
@@ -528,7 +569,8 @@ def lock_order(cur, draft_season=None, fixes=None, log=print):
     if se.STEP_DRAFT not in se.stored_steps(cur, draft_season):
         se.catch_up(cur, draft_season, se.STEP_DRAFT, log=log, extras=se.default_extras,
                     personality=se.reviewed_scout_context(cur, log=log))
-    clock_trades(cur, draft_season, 1, log=log)
+    if draft_day:
+        clock_trades(cur, draft_season, 1, log=log)
     return state(cur, draft_season)
 
 

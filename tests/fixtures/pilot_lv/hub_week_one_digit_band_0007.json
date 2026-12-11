@@ -1,0 +1,249 @@
+{
+ "step": 23,
+ "screen": "HUB_WEEKLY",
+ "png": "hub_week_one_digit_band_0007.png",
+ "lines": [
+  "GAMEDAY",
+  "2026 WEEK 1",
+  "MANAGEROSTER",
+  "COACH CENTRAL",
+  "LEAGUE",
+  "OPTIONS",
+  "8\".85/65",
+  "VS BUCCANEERS (3-3-0)",
+  "SELECT",
+  "CREATE SAVEPOINT",
+  "BACK",
+  "4 [C] D.CANALES",
+  "LVL",
+  "PROFILEUNAVAILABLE"
+ ],
+ "words": [
+  {
+   "text": "GAMEDAY",
+   "box": [
+    141,
+    119,
+    80,
+    22
+   ],
+   "line": 0
+  },
+  {
+   "text": "2026",
+   "box": [
+    241,
+    248,
+    36,
+    17
+   ],
+   "line": 1
+  },
+  {
+   "text": "WEEK",
+   "box": [
+    286,
+    248,
+    38,
+    17
+   ],
+   "line": 1
+  },
+  {
+   "text": "1",
+   "box": [
+    328,
+    248,
+    6,
+    17
+   ],
+   "line": 1
+  },
+  {
+   "text": "MANAGEROSTER",
+   "box": [
+    404,
+    119,
+    138,
+    22
+   ],
+   "line": 2
+  },
+  {
+   "text": "COACH",
+   "box": [
+    588,
+    119,
+    55,
+    22
+   ],
+   "line": 3
+  },
+  {
+   "text": "CENTRAL",
+   "box": [
+    648,
+    119,
+    74,
+    22
+   ],
+   "line": 3
+  },
+  {
+   "text": "LEAGUE",
+   "box": [
+    764,
+    119,
+    61,
+    22
+   ],
+   "line": 4
+  },
+  {
+   "text": "OPTIONS",
+   "box": [
+    865,
+    119,
+    72,
+    22
+   ],
+   "line": 5
+  },
+  {
+   "text": "8\".85/65",
+   "box": [
+    1466,
+    117,
+    91,
+    26
+   ],
+   "line": 6
+  },
+  {
+   "text": "VS",
+   "box": [
+    240,
+    270,
+    29,
+    25
+   ],
+   "line": 7
+  },
+  {
+   "text": "BUCCANEERS",
+   "box": [
+    275,
+    270,
+    138,
+    25
+   ],
+   "line": 7
+  },
+  {
+   "text": "(3-3-0)",
+   "box": [
+    420,
+    267,
+    88,
+    31
+   ],
+   "line": 7
+  },
+  {
+   "text": "SELECT",
+   "box": [
+    100,
+    1283,
+    48,
+    16
+   ],
+   "line": 8
+  },
+  {
+   "text": "CREATE",
+   "box": [
+    214,
+    1283,
+    50,
+    16
+   ],
+   "line": 9
+  },
+  {
+   "text": "SAVEPOINT",
+   "box": [
+    269,
+    1283,
+    72,
+    16
+   ],
+   "line": 9
+  },
+  {
+   "text": "BACK",
+   "box": [
+    408,
+    1283,
+    34,
+    16
+   ],
+   "line": 10
+  },
+  {
+   "text": "4",
+   "box": [
+    1663,
+    122,
+    20,
+    17
+   ],
+   "line": 11
+  },
+  {
+   "text": "[C]",
+   "box": [
+    1702,
+    119,
+    19,
+    21
+   ],
+   "line": 11
+  },
+  {
+   "text": "D.CANALES",
+   "box": [
+    1731,
+    122,
+    83,
+    17
+   ],
+   "line": 11
+  },
+  {
+   "text": "LVL",
+   "box": [
+    1628,
+    122,
+    25,
+    8
+   ],
+   "line": 12
+  },
+  {
+   "text": "PROFILEUNAVAILABLE",
+   "box": [
+    1627,
+    1284,
+    162,
+    16
+   ],
+   "line": 13
+  }
+ ],
+ "loaded_franchise": "TUNE-P2A",
+ "size": [
+  2023,
+  1321
+ ],
+ "source": "data/pilot_runs/2026-11-10_024158_sim-season/steps/0023_HUB_WEEKLY"
+}

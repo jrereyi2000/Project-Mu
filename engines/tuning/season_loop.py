@@ -1384,10 +1384,23 @@ def _run_body(name, *, base_save, resume, offseason, max_stops, max_weeks, fast_
         progress.add("playoffs")
         season_ok = True
     else:
+        # The walk names the save's own season year, so every advance refuses a save whose header
+        # names another year before it loads or presses anything (M-4446 run-driver MED, M-4438).
+        # The save keeps the season's year through STAFF, so this never refuses the season's own
+        # stops; a driver that names a specific year (the season replays) passes it explicitly.
+        save_path = os.path.join(saves_dir or SAVES_DIR, save_for(name))
+        season_year = None
+        if os.path.isfile(save_path):
+            try:
+                from tools.madden_pilot import jobs as pilot_jobs
+                season_year = (pilot_jobs._save_header(save_path) or {}).get("year")
+            except Exception as exc:        # noqa: BLE001 - a year hint, never a reason to stop the walk
+                report_fn(f"[WARN] could not read {save_for(name)}'s year for the walk guard: {exc}")
         weeks = walk_season(name, runner=runner, python=python, max_weeks=max_weeks, work_dir=run_dir,
                             environ=environ, saves_dir=saves_dir, progress=progress,
                             allow_changed_save=allow_changed_save,
-                            week_status_reader=week_status_reader)
+                            week_status_reader=week_status_reader,
+                            **({"year": int(season_year)} if season_year is not None else {}))
         progress.add("season")
         season_ok = season_finished(weeks)
         if not season_ok:

@@ -2001,3 +2001,27 @@ def test_the_season_walk_checks_the_save_year_on_every_advance(tmp_path):
     L.walk_season("unit", runner=_runner(calls, [_week(2)]), python="py",
                   work_dir=str(tmp_path / "b"), max_weeks=1)
     assert not any("--year" in c for c in calls if "advance" in c)
+
+
+def test_the_season_loop_walk_names_the_saves_own_year(tmp_path, monkeypatch):
+    """audit-c1 M-4446 run-driver MED, second half: the guard existed but no caller passed a year.
+
+    `season_loop._run_body` now reads the clone's own header and every advance carries `--year`, so
+    the M-4438 shape — a year loop walking the next season under the last one's label — is refused
+    by the pilot before it loads or presses anything (`jobs.require_season_year`'s own refusal is
+    pinned in `tests/test_madden_pilot_jobs.py`). The save keeps the season's year through STAFF,
+    so the season's own stops are never refused.
+    """
+    from tools.madden_pilot import jobs as pilot_jobs
+
+    saves = tmp_path / "saves"
+    saves.mkdir()
+    (saves / "CAREER-TUNE-UNIT").write_bytes(b"save")
+    monkeypatch.setattr(pilot_jobs, "_save_header",
+                        lambda path: {"year": 2027, "phase": "WEEK", "week": 1})
+    calls = []
+    L.run("unit", runner=_runner(calls, season_stops()), python="py",
+          seasons_dir=str(tmp_path / "s"), saves_dir=str(saves), do_report=False, offseason=False)
+    advances = [c for c in calls if "advance" in c]
+    assert advances and all("--year" in c for c in advances), advances
+    assert all(c[c.index("--year") + 1] == "2027" for c in advances), advances

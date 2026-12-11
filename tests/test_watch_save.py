@@ -1485,33 +1485,41 @@ class LockTuningDraftOrderWiringTest(unittest.TestCase):
         import unittest.mock as m
         connect = m.patch("psycopg.connect").start()
         lock = m.patch("engines.draft_room.lock_order").start()
+        draft_day = m.patch("engines.draft_room.tuning_clock_trades").start()
         self.addCleanup(m.patch.stopall)
         cur = m.MagicMock()
         cur.execute.return_value = cur
         cur.fetchone.side_effect = list(fetchone_rows)
         connect.return_value.__enter__.return_value.cursor.return_value.__enter__.return_value = cur
-        return connect, lock
+        return connect, lock, draft_day
 
     def test_it_locks_the_coming_draft_in_a_tuning_database(self):
-        _, lock = self._connect((2026,), (0, 224), (672,))
+        _, lock, draft_day = self._connect((2026,), (0, 224), (672,))
         n = ws.lock_tuning_draft_order("dbname=madden_tune_a", "madden_tune_a", log_fn=self.log.append)
         self.assertEqual(n, 672)
         lock.assert_called_once()
         self.assertEqual(lock.call_args[0][1], 2027)          # the season after league_state's
+        self.assertIs(lock.call_args.kwargs.get("draft_day"), False)   # the round's pass runs below instead
+        draft_day.assert_called_once()
+        self.assertEqual(draft_day.call_args[0][1], 2027)
         self.assertTrue(any("Locked the 2027 draft order" in ln for ln in self.log))
 
     def test_it_does_nothing_outside_a_tuning_database(self):
-        connect, lock = self._connect()
+        connect, lock, draft_day = self._connect()
         self.assertEqual(ws.lock_tuning_draft_order("dbname=madden_mu2026", "madden_mu2026",
                                                     log_fn=self.log.append), 0)
         connect.assert_not_called()
         lock.assert_not_called()
+        draft_day.assert_not_called()
 
-    def test_an_already_locked_order_is_left_alone(self):
-        _, lock = self._connect((2026,), (224, 224))
+    def test_an_already_locked_order_is_left_alone_but_its_draft_day_pass_still_runs(self):
+        """M-4474 item 7: a retried DRAFT ingest proposes the round's draft-day deals again; the pass is
+        idempotent, so an already locked class is not relocked but is not left without its channel either."""
+        _, lock, draft_day = self._connect((2026,), (224, 224))
         self.assertEqual(ws.lock_tuning_draft_order("dbname=madden_tune_a", "madden_tune_a",
                                                     log_fn=self.log.append), 0)
         lock.assert_not_called()
+        draft_day.assert_called_once()
 
     def test_a_failure_is_a_warning_not_an_error(self):
         import unittest.mock as m
@@ -1712,6 +1720,7 @@ class LockTuningDraftOrderTest(unittest.TestCase):
         cur.execute.return_value = cur
         cur.fetchone.side_effect = [(season,), (numbered, total), (total if after is None else after,)]
         connect = mock.patch("psycopg.connect").start()
+        mock.patch("engines.draft_room.tuning_clock_trades").start()   # the DRAFT_DAY pass is its own wiring test
         connect.return_value.__enter__.return_value.cursor.return_value.__enter__.return_value = cur
         self.addCleanup(mock.patch.stopall)
         return cur

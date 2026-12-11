@@ -444,6 +444,17 @@ numbered, all 224 standard picks were NULL, `lock_tuning_draft_order` returned e
 DRAFT stage signed only those 10. `standard_picks_locked` (numbered rows with an empty `pick_suffix`) is the
 guard now.
 
+**The tuning walk runs the draft-day trade channel** (M-4474 item 7, JR 2026-12-11). The live Draft Room
+proposes a DRAFT_DAY trade as JR reaches each Round 1 pick (`engines.draft_room.clock_trades`), and a tuning
+league has no JR, so `lock_tuning_draft_order` also calls `draft_room.tuning_clock_trades` after locking the
+class (and on an already-locked retry). It runs the same per-pick generation for picks 1–32, capped at
+`MAX_DRAFT_DAY_PROPOSALS` as the room is, and a deal with no user-controlled team on either side is stored
+APPROVED with `auto_approved` (`run_draft_day(auto_approve_cpu=True)`): the league office's `step_engine_trades`
+writes it in the same ingest and `decision_compare.trade_counts` counts it in A4.offseason, which is where the
+real 45–84 band's draft-window trades come from. A user-controlled side stays PROPOSED, and the live Draft
+Room's default (`auto_approve_cpu=False`) is unchanged. The pass is idempotent, so a retried DRAFT ingest
+proposes the same picks.
+
 The whole season is one command (`engines/tuning/season_loop.py`, P2-05): clone, the **week-by-week season** below,
 the stage loop above one stop at a time through the eight offseason stops **and the preseason weeks and
 cut day**, then a season report scored against the real-NFL targets. The offseason loop ends when an advance

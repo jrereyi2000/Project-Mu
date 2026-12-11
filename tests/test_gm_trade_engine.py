@@ -1133,3 +1133,69 @@ def test_cap_mind_persona_target_weight_passes_accrued_for_ls():
     w_base = ge.target_weight(ls, 2036)
     assert w_cap == pytest.approx(w_base * 1.15)
 
+
+
+# ------------------- M-4474 item 7: the tuning walk's DRAFT_DAY channel (JR 2026-12-11)
+def draft_day_books(user_controlled=False):
+    return {"season": 2036, "week": 24, "window": "DRAFT_DAY",
+            "teams": {1: {"abbr": "AAA"}, 2: {"abbr": "BBB"}},
+            "gm": {1: {"user_controlled": user_controlled}, 2: {"user_controlled": False}},
+            "players": {}, "picks": {(2037, 1, 1): 1}, "slots": {}, "on_clock": None, "open": [],
+            "executed": set(), "decided": set()}
+
+
+def run_one_draft_day(monkeypatch, books, auto_approve_cpu):
+    """run_draft_day with every DB reader and the valuation search stubbed: returns what store got."""
+    stored = {}
+    monkeypatch.setattr(ge, "read_proposals", lambda cur, season, statuses=None, ids=None: [])
+    monkeypatch.setattr(ge, "expire_stale", lambda *a, **k: [])
+    monkeypatch.setattr(ge, "read_books", lambda cur, season, week, window="IN_SEASON", stage=None: books)
+    monkeypatch.setattr(ge, "finish_books", lambda b: b)
+    monkeypatch.setattr(ge, "eligible_team", lambda b, tid: True)
+    monkeypatch.setattr(ge, "draft_day_p", lambda *a, **k: 1.0)
+    monkeypatch.setattr(ge.tv, "fits_from_db", lambda cur, season: None)
+    monkeypatch.setattr(ge, "Valuer", lambda b, fits: type("V", (), {"value": lambda self, x, t: 2.0 if t == 2 else 1.0})())
+    deal = {"a": 1, "b": 2, "assets": [{"type": "PICK", "pick": (2037, 1, 2), "from": 2, "to": 1}]}
+    monkeypatch.setattr(ge, "packages", lambda *a, **k: [deal])
+    monkeypatch.setattr(ge, "evaluate", lambda deals, b, v: list(deals))
+    monkeypatch.setattr(ge, "choose", lambda cands, rng: cands[0])
+    monkeypatch.setattr(ge, "rationale_for", lambda b, d, llm: {})
+    monkeypatch.setattr(ge, "llm_flags", lambda rat: [])
+    monkeypatch.setattr(ge, "steps_text", lambda b, d: "")
+    monkeypatch.setattr(ge, "cap_effects", lambda d, b: {})
+    monkeypatch.setattr(ge, "print_proposal", lambda *a, **k: None)
+    monkeypatch.setattr(ge, "abbr", lambda b, tid: b["teams"][tid]["abbr"])
+
+    def fake_store(cur, b, d, valuer, rat, flags=(), origin="ENGINE", status="PROPOSED", trigger=None,
+                   executed_as=None):
+        stored.update(status=status, flags=list(flags), trigger=trigger)
+        return 7
+    monkeypatch.setattr(ge, "store", fake_store)
+    rep = ge.run_draft_day(object(), 2036, {"draft_season": 2037, "round": 1, "original_team_id": 1,
+                                            "overall_pick": 5},
+                           log=lambda *a, **k: None, auto_approve_cpu=auto_approve_cpu)
+    return stored, rep
+
+
+def test_a_tuning_draft_day_cpu_deal_is_approved_and_a_live_one_stays_proposed(monkeypatch):
+    """The live draft room's advisory PROPOSED proposal is unchanged; the tuning walk's automatic
+    mode stores a CPU-to-CPU deal APPROVED with `auto_approved`, the flag the league office writes
+    and decision_compare counts in A4.offseason."""
+    stored, rep = run_one_draft_day(monkeypatch, draft_day_books(), auto_approve_cpu=True)
+    assert stored["status"] == "APPROVED" and "auto_approved" in stored["flags"]
+    assert stored["trigger"] == "DRAFT" and rep["proposals"][0]["id"] == 7
+
+    stored, _ = run_one_draft_day(monkeypatch, draft_day_books(), auto_approve_cpu=False)
+    assert stored["status"] == "PROPOSED" and "auto_approved" not in stored["flags"]
+
+    # a user-controlled team on either side stays advisory even in the tuning walk
+    stored, _ = run_one_draft_day(monkeypatch, draft_day_books(user_controlled=True), auto_approve_cpu=True)
+    assert stored["status"] == "PROPOSED"
+
+
+def test_draft_day_status_never_auto_approves_a_user_deal():
+    assert ge.draft_day_status(draft_day_books(), {"a": 1, "b": 2}, True) == (
+        "APPROVED", ["auto_approved", "tuning:draft-day"])
+    assert ge.draft_day_status(draft_day_books(), {"a": 1, "b": 2}, False) == ("PROPOSED", [])
+    assert ge.draft_day_status(draft_day_books(user_controlled=True), {"a": 1, "b": 2}, True) == (
+        "PROPOSED", [])

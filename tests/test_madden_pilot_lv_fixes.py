@@ -1319,3 +1319,119 @@ def test_a_stage_tile_never_names_the_phase():
     # the same walk's Weekly Hub, whose own header IS the Super Bowl, still reads it
     header = fixture_frame("hub_stage_header_0033")
     assert jobs.read_header(header) == {"year": None, "phase": "SUPER BOWL", "week": None}
+
+
+# ------------- M-4474 N1/N2: a box narrower than the drawn token never reads a cut week
+def _with_box(name, text, width, height):
+    """The fixture's frame with one OCR word's box resized at its top-left corner."""
+    doc = json.loads((FIXTURES / f"{name}.json").read_text())
+    words = [dict(w) for w in doc["words"]]
+    target = next(w for w in words if str(w.get("text") or "") == text)
+    x, y, w, h = target["box"][:4]
+    target["box"] = [x, y, w * width, h * height]
+    png = str(FIXTURES / doc["png"]) if doc.get("png") else None
+    return Frame(png, words, doc["lines"], doc.get("size") or [1920, 1080])
+
+
+def test_a_carried_box_narrower_than_its_digits_never_reads_the_trailing_one():
+    """M-4474 N1 HIGH: the carried-path fallback read the last digit of a two-digit week.
+
+    P6WINDOW `week_10/0031` draws `2027: WEEK 11` and OCR read `2027:` + `WEEK11`; when that
+    token's box is narrower than the drawn text (39.2 x 16.8 on the audit's repro), the letters
+    cell could not be measured and the old fallback placed the week at the box's right edge —
+    inside the `11` — so the cell read the trailing `1` at both upscales and a **2027/W1 save was
+    accepted on both tile states**. A real frame whose letters cannot be measured now proves no
+    week: the header is unproven and the run stops.
+    """
+    narrow = _with_box("hub_week_carried_f1b_0011", "WEEK11", 39.2 / 49.0, 16.8 / 28.0)
+    assert jobs.read_header(narrow) == {"year": 2027, "phase": "WEEK", "week": None}
+    assert header_band.reread_week_digits(narrow) is None
+    for proved in ("TUNE-RPLY", ""):
+        assert _verify_stops(narrow, 2027, 1, tile=proved) is not None, proved
+
+
+def test_a_glued_box_that_ends_inside_the_week_reads_the_whole_week_or_nothing():
+    """M-4474 N2 MED: a glued token whose OCR box ends inside the week read a truncated digit.
+
+    `2027: WEEK 17` (p5loopd `week_07-3/0035`) arrives as one word `2027:WEEK17`; at ×0.6 width
+    the box ends inside the `17` and the old fixed right edge cut the run after its first digit,
+    so the cell read **11**. The token's right edge is now the first blank run one glyph high, so
+    the drawn 17 is read whole; a box so short it cannot reach the digits proves nothing rather
+    than a cut week. Either way an 11 save never loads.
+    """
+    cut = _with_box("hub_week_glued_2digit_0017", "2027:WEEK17", 0.6, 1.2)
+    assert jobs.read_header(cut)["week"] in (None, 17)
+    for proved in ("TUNE-RPLY", ""):
+        assert _verify_stops(cut, 2027, 11, tile=proved) is not None, proved
+
+    short = _with_box("hub_week_glued_2digit_0017", "2027:WEEK17", 0.9, 0.6)
+    assert jobs.read_header(short) == {"year": 2027, "phase": "WEEK", "week": None}
+    for proved in ("TUNE-RPLY", ""):
+        assert _verify_stops(short, 2027, 11, tile=proved) is not None, proved
+
+
+# ------------------- M-4474 N3: a phase comes only from the hub header's own position
+def _measured_frame(lines, size=(1920, 1080)):
+    """A frame from measured OCR lines: each line is its own list of (text, box) pairs."""
+    words = [{"text": t, "box": list(b), "line": i}
+             for i, line in enumerate(lines) for t, b in line]
+    return Frame(None, words, [" ".join(t for t, _ in line) for line in lines], size)
+
+
+def test_a_stage_strip_on_the_gameday_and_advance_screens_never_names_the_phase():
+    """M-4474 N3 MED: 90 HUB_GAMEDAY and 133 ADVANCE_MENU frames read PRO BOWL from the stage strip.
+
+    Both screens draw the postseason strip (`NFCCHAMP | PRO BOWL | SUPERBOWL`, at y≈0.19-0.21 and
+    x/W 0.29 and further right) while the hub header — when there is one — is drawn at the top
+    left (x/W ≤ 0.18). `PROTORUNC/week_15/0023` (HUB_GAMEDAY) and `p5sh2/week_18/0030`
+    (ADVANCE_MENU) each read PRO BOWL at the boxed positions below; the phase is now taken only
+    from the header's own position, so both give None and the stop comes from the save.
+    """
+    gameday = _measured_frame([[("NFCCHAMP", [917, 213, 92, 19])],
+                               [("PRO", [1095, 208, 31, 18]), ("BOWL", [1131, 208, 47, 18])],
+                               [("SUPERBOWL", [1245, 208, 103, 18])]])
+    assert jobs.read_header(gameday) is None
+    advance = _measured_frame([[("NFCCHAMP", [912, 231, 100, 20])],
+                               [("PRO", [1105, 225, 34, 20]), ("BOWL", [1144, 225, 51, 20])],
+                               [("SUPERBOWL", [1268, 225, 111, 20])]])
+    assert jobs.read_header(advance) is None
+
+
+def test_the_hub_header_position_still_names_the_phase_beside_a_strip():
+    """P6REH `week_20/0032`'s STAFF header (x/W 0.179, y/H 0.235) still reads beside the strip.
+
+    The header is the left-most line; a strip or news label further across the page is not a
+    competing label on that header, so it is not what makes a frame ambiguous (M-4474 N3).
+    """
+    staff = _measured_frame([[("STAFF", [344, 254, 90, 36]), ("WEEK", [441, 254, 89, 36])],
+                             [("SUPERBOWL", [1245, 208, 103, 18])]])
+    assert jobs.read_header(staff) == {"year": None, "phase": "STAFF", "week": None}
+    super_bowl = _measured_frame([[("SUPER", [229, 168, 65, 24]), ("BOWL", [299, 168, 60, 24])],
+                                  [("NFCCHAMP", [917, 213, 92, 19])]])
+    assert jobs.read_header(super_bowl) == {"year": None, "phase": "SUPER BOWL", "week": None}
+
+
+# ------------------- M-4474 item 5 / JR 2026-12-11: the one-digit band settle
+def test_a_one_digit_band_week_settles_a_proved_tile_and_a_two_digit_never_does():
+    """JR's 2026-12-11 ruling (audit-c1 M-4474 item 5, M-4477): a one-digit band read stays a
+    candidate for the proved-tile one-digit settle; a two-digit disagreement always stops.
+
+    F3's null leaves 23 corpus frames where OCR read 1 for a drawn 7 and the band read 7 right;
+    the parent settled them on the proved tile's one-digit reread and refusing them cost 23 right
+    saves. `hub_week_one_digit_band_0007` is that shape (OCR WEEK 1, band 7, drawn 2026): its 7
+    save now loads on a proved tile and still stops unproved, while 1 stops both ways. The drawn
+    15 / OCR 16 frame is the two-digit shape and never settles (M-4299).
+    """
+    one = fixture_frame("hub_week_one_digit_band_0007")
+    assert jobs.read_header(one) == {"year": 2026, "phase": "WEEK", "week": None}
+    assert header_band.reread_week_digits(one) == 7
+    assert _verify_stops(one, 2026, 7, tile="TUNE-RPLY") is None
+    assert _verify_stops(one, 2026, 7, tile="") is not None
+    for proved in ("TUNE-RPLY", ""):
+        assert _verify_stops(one, 2026, 1, tile=proved) is not None, proved
+
+    two = fixture_frame("hub_week_2digit_15")
+    assert jobs.read_header(two)["week"] is None and header_band.reread_week_digits(two) == 15
+    for proved in ("TUNE-RPLY", ""):
+        assert _verify_stops(two, 2026, 15, tile=proved) is not None, proved
+        assert _verify_stops(two, 2026, 16, tile=proved) is not None, proved

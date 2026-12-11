@@ -2355,15 +2355,41 @@ def draft_day_p(season, executed, decided, open_count):
     return min(DRAFT_DAY_MAX_P, DRAFT_DAY_SHARE * bud["e_w"] / (pe * DRAFT_DAY_PICKS))
 
 
-def run_draft_day(cur, season, pick, dry_run=False, llm=None, log=print, premiums=None):
+def draft_day_status(b, deal, auto_approve_cpu=False):
+    """`(status, flags)` a draft-day proposal is stored with (M-4474 item 7, JR 2026-12-11).
+
+    The live draft room is JR's: a deal with a user-controlled team on either side, or every deal when
+    the tuning switch is off, is stored PROPOSED for him to confirm. A tuning league has no JR, and
+    the engine's own rule for a deal with no user-controlled team on either side is that it is a
+    CPU-to-CPU agreement — `cpu_deal` — so the tuning walk stores it APPROVED with `auto_approved`
+    (the flag the league office's `step_engine_trades` writes and `decision_compare.trade_counts`
+    counts in A4.offseason)."""
+    if auto_approve_cpu and cpu_deal(b, deal):
+        return "APPROVED", ["auto_approved", "tuning:draft-day"]
+    return "PROPOSED", []
+
+
+def run_draft_day(cur, season, pick, dry_run=False, llm=None, log=print, premiums=None,
+                  auto_approve_cpu=False):
     """Draft-day trades (step 4 calls this for each of the first 32 picks, live): the pick on the clock may draw
     one pick-for-pick trade-up proposal from a team that values it more than its owner does. pick: {draft_season,
     round, original_team_id, overall_pick}. Earlier picks' open draft-day proposals expire. premiums: {buyer team_id:
     multiplier} from step 4's team boards (the buyer's grade for the best player left vs the slot); a team missing
-    from it, or premiums=None, uses the flat DRAFT_DAY_PREMIUM. Returns a report."""
+    from it, or premiums=None, uses the flat DRAFT_DAY_PREMIUM. Returns a report.
+
+    `auto_approve_cpu` is the tuning walk's switch (M-4474 item 7, JR 2026-12-11): a tuning league has no JR to
+    confirm a proposal in the draft room, so a deal with **no user-controlled team on either side** follows the
+    engine's own CPU rule (`cpu_deal`) and is stored APPROVED with `auto_approved`, exactly as an offseason
+    CPU-to-CPU talk is. It is off by default, so the live draft room's advisory PROPOSED proposals are unchanged.
+    """
     overall = pick["overall_pick"]
     rep = {"season": season, "pick": overall, "expired": [], "proposals": [], "p": None}
     open_props = read_proposals(cur, season, ("PROPOSED", "APPROVED"))
+    if auto_approve_cpu:
+        # A tuning walk runs the whole Round 1 at one stop: its own auto-approved proposals are this
+        # write's deals (the league office executes them in the same ingest), so a later pick must not
+        # expire them the way a later pick retires a proposal JR never answered.
+        open_props = [p for p in open_props if "auto_approved" not in (p.get("flags") or [])]
     for pid, why in expire_stale(open_props, OFFSEASON_WEEK, "DRAFT_DAY", pick=overall):
         rep["expired"].append((pid, why))
         if not dry_run:
@@ -2404,9 +2430,11 @@ def run_draft_day(cur, season, pick, dry_run=False, llm=None, log=print, premium
         return rep
     flags = [f"pick:{overall}"] + [f"advisory:{abbr(b, t)}" for t in (best["a"], best["b"])
                                    if b["gm"].get(t, {}).get("user_controlled")]
+    status, extra = draft_day_status(b, best, auto_approve_cpu)
+    flags += extra
     rat = rationale_for(b, best, llm)
     flags += llm_flags(rat)
-    pid = None if dry_run else store(cur, b, best, valuer, rat, flags, trigger="DRAFT")
+    pid = None if dry_run else store(cur, b, best, valuer, rat, flags, trigger="DRAFT", status=status)
     rep["proposals"].append({"id": pid, "deal": best, "rationale": rat, "flags": flags, "steps": steps_text(b, best)})
     print_proposal(b, best, rat, cap_effects(best, b), flags, log)
     return rep

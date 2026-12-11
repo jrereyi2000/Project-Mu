@@ -827,6 +827,9 @@ def read_header(frame):
     # shape — names the round; a bare round word is no read at all.
     week_line = any(_WEEK_N_RE.search(norm(line)) for line in frame.lines)
     ambiguous = len(_phase_label_names(frame)) >= 2
+    positioned = _header_position_line(frame)
+    width, height = header_band._frame_dimensions(frame)
+    gated = bool(width and height and positioned)
     for word in PHASE_WORDS:
         wanted = word.replace("-", " ").split()
         for line in frame.lines:
@@ -840,6 +843,8 @@ def read_header(frame):
                 phase = "STAFF" if word == "STAFF WEEK" else word
                 if ambiguous:
                     continue      # a stage tile or a card, not the hub's own header
+                if gated and not _in_header_position(frame, positioned.get(u)):
+                    continue      # a strip across the page, not the hub's header (M-4474 N3)
                 return {"year": None, "phase": phase, "week": None}
     return None
 
@@ -862,15 +867,58 @@ def _phase_label_names(frame):
             groups.setdefault(word.get("line"), []).append(word)
     names = set()
     for words in groups.values():
-        tokens = norm(" ".join(str(w.get("text") or "") for w in words)).replace("-", " ").split()
+        ordered = sorted(words, key=lambda w: (float(w["box"][0]), float(w["box"][1])))
+        if _in_header_position(frame, ordered):
+            continue        # the hub's own header line is not a competing label (M-4474 N3)
+        tokens = norm(" ".join(str(w.get("text") or "") for w in ordered)).replace("-", " ").split()
         if not tokens or len(tokens) > 4:
             continue
         for word in PHASE_WORDS:
             wanted = word.replace("-", " ").split()
-            if tokens[:len(wanted)] == wanted:
+            if tokens[:len(wanted)] == wanted or (
+                    len(tokens) <= len(wanted) and "".join(tokens) == "".join(wanted)):
                 names.add("STAFF" if word == "STAFF WEEK" else word)
                 break
     return names
+
+
+def _header_position_line(frame):
+    """A map from each OCR line's normalised text to its words, sorted left to right.
+
+    Built from the frame's own word boxes so a phase read can be checked against the hub header's
+    measured position. Empty for a frame without boxes (a synthetic no-PNG frame), where the plain
+    line loop keeps working as before."""
+    groups = {}
+    for word in getattr(frame, "words", []) or []:
+        if word.get("box"):
+            groups.setdefault(word.get("line"), []).append(word)
+    out = {}
+    for words in groups.values():
+        ordered = sorted(words, key=lambda w: (float(w["box"][0]), float(w["box"][1])))
+        out.setdefault(norm(" ".join(str(w.get("text") or "") for w in ordered)), ordered)
+    return out
+
+
+def _in_header_position(frame, words):
+    """True when a line's first word sits in the hub header's own measured box (M-4474 N3).
+
+    The header is drawn at the top left — `0.10 <= y/H <= 0.26` and `x/W <= 0.18`, the measured
+    header row of the corpus's two capture layouts (the 1080 px look puts it at 0.156, the taller
+    one at 0.235) and the same left gate `header_band._header_words` uses — while a
+    postseason/offseason hub draws the season's remaining stages as a strip across the page
+    (`NFCCHAMP | PRO BOWL | SUPERBOWL | STAFF WEEK | RE-SIGN WEEK`), measured at x/W 0.29 and
+    further right. A phase word anywhere else is a tile or a card, never the hub's own header, so
+    it must not name the season's phase (the RPLY walk logged PRO BOWL → RE-SIGN on the Super Bowl
+    week and ended the season one stop early). A frame whose geometry is unknown (no picture and
+    no size) is not gated, so the offline line-only fixtures keep their read."""
+    width, height = header_band._frame_dimensions(frame)
+    if not width or not height or not words:
+        return False
+    try:
+        bx, by = float(words[0]["box"][0]), float(words[0]["box"][1])
+    except (KeyError, IndexError, TypeError, ValueError):
+        return False
+    return 0.10 <= by / height <= 0.26 and bx / width <= 0.18
 
 
 def _week_header_unread(head):
@@ -6265,6 +6313,24 @@ def _verify_loaded(pilot, save, folder, head=_UNREAD, disk=_UNREAD, doing="sim")
             # `1]`/`WEEKI]` token whose band read failed, audit-cp M-4316 F3). None used to mean
             # "no header on screen", which `_verify_loaded` accepted against any save; a WEEK
             # header with no week proves nothing, so the run stops and a person looks.
+            # JR's 2026-12-11 ruling (audit-c1 M-4474 item 5, M-4477): a **one-digit** band read
+            # stays a candidate for the proved-tile one-digit settle. F3's null leaves 23 frames
+            # where OCR read 1 for a drawn 7 and the band read 7 correctly; the parent settled
+            # them on the same one-digit reread, and refusing them was 23 proved stops over the
+            # acceptance. A two-digit week still never settles (M-4299): `_reread_settles` only
+            # trusts a save at a one-digit week, and both rereads must equal the save's own.
+            frame = getattr(pilot, "frame", None)
+            if frame is not None and head.get("phase") == disk.get("phase") == "WEEK":
+                ry, rw = _reread_header_digits(frame=frame)
+                drawn_year = header_band.drawn_year(frame)
+                if (drawn_year is not None and str(drawn_year) == str(disk.get("year"))
+                        and _reread_settles(disk, ry, rw)):
+                    print(
+                        f"[pilot] trusting disk {disk['year']} WEEK {disk['week']} for a header "
+                        f"{head.get('year')} WEEK with no OCR digit, on the proved-tile one-digit "
+                        f"band reread (header_band_3x: year={ry}, week={rw})", flush=True,
+                    )
+                    return None
             pilot.stop(f"the hub header is {head.get('year')} WEEK with no readable digit, so it "
                        f"cannot prove {save} (holds {disk.get('year')} WEEK {disk.get('week')}): "
                        f"refusing to {doing} a save the header cannot read", Stuck, safety=True)
