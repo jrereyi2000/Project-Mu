@@ -376,7 +376,7 @@ class PlanCursor(FakeCursor):
 
 
 class TestLoadFromDraftPlan(unittest.TestCase):
-    """The walk's own DRAFT plan -> draft_prospects.actual_pick (audit-cp M-4538 N2)."""
+    """The drafted class's DRAFT plan -> draft_prospects.actual_pick (audit-cp M-4538 N2)."""
 
     def plan(self):
         return [
@@ -423,7 +423,9 @@ class TestLoadFromDraftPlan(unittest.TestCase):
         conflict = [(501, "Aaron Voss", "QB", 100, "1", 1, 7, 5)] + held[1:]
         cur = PlanCursor((self.plan(),), conflict, self.loaded())
         report = R.load_from_draft_plan(cur, draft_season=2028)
-        self.assertEqual(report["conflicts"], [{"pick": 1, "prospect": 501, "held": 7, "player_id": 100}])
+        self.assertEqual(report["conflicts"],
+                         [{"pick": 1, "prospect": 501, "held": 7, "player_id": 100,
+                           "reason": "row already holds a different pick"}])
         self.assertEqual((report["written"], report["unchanged"]), (0, 2))
 
     def test_an_ambiguous_name_match_is_a_conflict_not_a_duplicate_insert(self):
@@ -460,6 +462,33 @@ class TestLoadFromDraftPlan(unittest.TestCase):
         self.assertEqual(report["conflicts"][0]["reason"],
                          "row already took an earlier pick in this run")
         self.assertFalse([c for c in cur.calls if "INSERT INTO draft_prospects" in c[0]])
+
+    def test_a_name_match_on_a_row_linked_to_another_player_is_a_conflict_not_an_update(self):
+        # L1 case C (audit-cp M-4557): the board row belongs to another player (999); the COALESCE update
+        # used to keep his id and hand him this pick with no conflict reported.
+        board = [(501, "Aaron Voss", "QB", 999, None, None, None, None)]
+        cur = PlanCursor((self.plan()[:1],), board, self.loaded())
+        report = R.load_from_draft_plan(cur, draft_season=2028)
+        self.assertEqual((report["written"], report["linked"], report["inserted"]), (0, 0, 0))
+        self.assertEqual(report["conflicts"],
+                         [{"pick": 1, "prospect": 501, "player_id": 100, "name": "Aaron Voss",
+                           "linked_player_id": 999,
+                           "reason": "name matches a row linked to another player"}])
+        self.assertFalse([c for c in cur.calls
+                          if "UPDATE draft_prospects" in c[0] or "INSERT INTO draft_prospects" in c[0]])
+
+    def test_two_off_board_rookies_of_the_same_name_each_get_their_own_row(self):
+        # N1 (audit-cp M-4557): a row inserted in this run was added to the name index, so the second
+        # off-board rookie of the same name matched it and his pick was lost as a conflict (c5b3a858).
+        plan = [{"pgid": 11, "team_id": 5, "overall_pick": 1, "round": 1, "pick_in_round": 1},
+                {"pgid": 12, "team_id": 7, "overall_pick": 33, "round": 2, "pick_in_round": 1}]
+        loaded = [(100, 11, "Zed Q", "WR"), (101, 12, "Zed Q", "WR")]
+        cur = PlanCursor((plan,), [], loaded, (9001,), (9002,))   # the two INSERTs' new ids
+        report = R.load_from_draft_plan(cur, draft_season=2028)
+        inserts = [c for c in cur.calls if "INSERT INTO draft_prospects" in c[0]]
+        self.assertEqual(len(inserts), 2)
+        self.assertEqual([c[1][7] for c in inserts], [100, 101])
+        self.assertEqual((report["inserted"], report["written"], report["conflicts"]), (2, 2, []))
 
     def test_a_pick_another_row_holds_is_one_conflict_and_the_rest_commits(self):
         # The unique index on (draft_season, actual_pick) used to raise and roll back the whole class

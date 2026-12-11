@@ -406,7 +406,7 @@ def resolve_and_load_picks(
             opened_conn.close()
 
 
-# ---------------------------------------------------------------- the walk's own draft
+# ---------------------------------------------------------------- the class's own draft
 #: The plan's pick a player already holds, as `(draft_season, actual_pick)` -> the observed row, so a
 #: second ingest of the same class (the UDFA stop, then CUTDOWN/PRESEASON) writes nothing.
 DRAFT_PLAN_PICK_SQL = """
@@ -436,9 +436,11 @@ def load_from_draft_plan(cur, draft_season: Optional[int] = None, log_fn=None) -
     identify the player, but they are not the values written. A pick with no board row is
     inserted with `projected_pick NULL`, exactly as `load_draft_results_csv` does for an
     off-board pick. A name that matches more than one board row is a reported conflict, never a
-    duplicate insert, and two plan picks can never be written to the same row. No pick is
-    invented: only a class whose DRAFT run stored a plan is written, and only the plan's own
-    picks.
+    duplicate insert; a name whose only match is a row linked to a different player is a conflict
+    too, never an overwrite that keeps their id (M-4557 L1 case C), and two plan picks can never be
+    written to the same row. An off-board player always gets his own row, so two rookies of the same
+    name and position each get one (M-4557 N1). No pick is invented: only a class whose DRAFT run
+    stored a plan is written, and only the plan's own picks.
 
     `draft_season` defaults to the newest WRITTEN DRAFT run's class (`season + 1`, the league
     office's own `target_season` in the offseason). Idempotent: a pick already holding the plan's
@@ -514,8 +516,22 @@ def load_from_draft_plan(cur, draft_season: Optional[int] = None, log_fn=None) -
         if row is not None:
             row = rows_by_id.get(row[0], row)
         if row is None:
-            hits = (by_name.get((normalize_name(name), normalize_position(pos)))
-                    or by_name_only.get(normalize_name(name), []))
+            hits = list(by_name.get((normalize_name(name), normalize_position(pos)))
+                        or by_name_only.get(normalize_name(name), []))
+            # A hit already linked to a different player is not this pick's row (M-4557 L1 case C/N1). A
+            # board row that belongs to another player is a reported conflict, never a COALESCE update that
+            # keeps their id and hands them this pick; a row an earlier pick in this run took is left to the
+            # claimed_by_row check below so it reports its own conflict.
+            linked_elsewhere = [h for h in hits
+                                if rows_by_id[h][3] not in (None, pid) and claimed_by_row.get(h) is None]
+            if linked_elsewhere:
+                hits = [h for h in hits if h not in linked_elsewhere]
+                if not hits:
+                    report["conflicts"].append({"pick": pick, "prospect": linked_elsewhere[0],
+                                                "player_id": pid, "name": name,
+                                                "linked_player_id": rows_by_id[linked_elsewhere[0]][3],
+                                                "reason": "name matches a row linked to another player"})
+                    continue
             if len(hits) > 1:
                 # Two board rows carry this name (or this name + group): the class cannot say which is
                 # the drafted player, and inserting would create a third, duplicate prospect.
@@ -540,7 +556,7 @@ def load_from_draft_plan(cur, draft_season: Optional[int] = None, log_fn=None) -
                 continue
             if r_pick is not None and int(r_pick) != pick:
                 report["conflicts"].append({"pick": pick, "prospect": row[0], "held": int(r_pick),
-                                            "player_id": pid})
+                                            "player_id": pid, "reason": "row already holds a different pick"})
                 continue
         holder = holder_by_pick.get(pick)
         if holder is not None and holder != row_id:
@@ -576,8 +592,9 @@ def load_from_draft_plan(cur, draft_season: Optional[int] = None, log_fn=None) -
                 new_row = (new_id, name, pos, pid, actual_round, actual_round_pick, pick, team_id)
                 rows_by_id[new_id] = new_row
                 by_player[pid] = new_row
-                by_name.setdefault((normalize_name(name), normalize_position(pos)), []).append(new_id)
-                by_name_only.setdefault(normalize_name(name), []).append(new_id)
+                # Not added to by_name/by_name_only: the row belongs to this pid, and a second off-board
+                # rookie with the same name and position must get his own INSERT, not a name match on this
+                # row (M-4557 N1, the c5b3a858 regression that lost the second pick).
                 claimed_by_row[new_id] = pick
                 holder_by_pick[pick] = new_id
             else:

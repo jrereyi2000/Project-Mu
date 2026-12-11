@@ -1597,8 +1597,9 @@ def _preseason_engines_needed(dsn, season):
         return True
 
 
-# The stops whose ingest may write the walk's own draft into draft_prospects: DRAFT itself plans the class
-# (no player row yet, so a no-op), and UDFA/CUTDOWN/PRESEASON come after Madden's draft has been recorded.
+# The stops whose ingest may write the drafted class's actual picks into draft_prospects: DRAFT itself
+# plans the class (no player row yet, so a no-op), and UDFA/CUTDOWN/PRESEASON come after Madden's draft
+# has been recorded.
 DRAFT_ACTUAL_STAGES = ("DRAFT", "UDFA", "CUTDOWN", "PRESEASON")
 
 
@@ -1710,7 +1711,7 @@ def ingest_snapshot(snapshot_path, save_season, save_week, dry_run=False, no_art
                     preseason_error = f"{type(exc).__name__}: {exc}"
                     log_fn(f"[WARN] Preseason engines failed on {stage} (continuing to league office): {preseason_error}")
         lo_line = step_league_office()
-        # The walk's own draft becomes the class's actual picks (audit-cp M-4538 N2, JR M-4540; live as well
+        # The drafted class's actual picks (audit-cp M-4538 N2, JR M-4540; live as well
         # as tuning since JR's 2026-12-11 allow-live ruling, M-4548): Madden sims the draft and the next
         # load records every drafted rookie as a players row; the league office's DRAFT plan says which
         # pick each prospect was. Joining them writes draft_prospects.actual_pick, without which
