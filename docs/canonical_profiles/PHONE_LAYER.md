@@ -16,6 +16,21 @@ Decided by JR in chat, 2026-12-11 (`panthers-canon-profiles`):
   when JR replies to a message and no chat for that person + channel
   exists yet, spawn one — **max 2 sessions per person** (one IG, one
   iMessage). All subsequent messages to/from that person route to it.
+- **IG DMs are a dating/brand growth simulator** (JR, 2026-12-11): who
+  can DM the player scales with his **national profile** — no profile,
+  empty DMs; then local-school women, local-city women, IG models, and
+  celebrities at the very top; brands scale the same way. JR chooses
+  whom to engage.
+- **National profile is tracked weekly by `<player>-college`** (JR):
+  handle, follower counts (normalized to current top CFB players),
+  tier, and brand-deal/NIL status, updated every week against the
+  canonical timeline. **Assigned at spawn**: when a college session is
+  spawned it assigns that player's starting handle, follower count and
+  brand-deal status (from the profile's fame framing), for checkpointing
+  on JR's approval.
+- **Family/friends get their full profile in the prompt** (JR): person
+  sessions for written-cast people carry that person's full profile
+  section verbatim, not a one-line summary.
 - **The canon-timeline session spawns.** It is the only spawner and the
   only canon writer.
 - **Spawn lazily**, at a player's first week in the canonical college
@@ -121,13 +136,16 @@ section — the checkpoint in §"Persistence" is what it resumes from.
   (verified, follower counts). Reacts to the specific plays in the facts
   strip, never to invented ones. No person sessions hang off the feed;
   a follow-up becomes an IG person session if JR engages (below).
-- **`<player>-ig-dm`** — the DM **inbox homepage + router**: new incoming
-  DMs (fans whose requests can follow up weeks later, NIL/brand pitches
-  escalating with the Brand meter, haters after a bad game, opponent
-  trash talk like Kameron Ellis → Davis), each with its **starter
-  message** ready for JR to continue, plus routing to existing person
-  sessions. Incoming only — the player's replies are JR's, written in
-  the person chat, never the homepage's invention.
+- **`<player>-ig-dm`** — the DM **inbox homepage + router**, and the
+  dating/brand growth simulator: what arrives is gated by the player's
+  national-profile tier (see §National profile) — empty at no profile,
+  then women (and brands) escalating local-school → local-city → IG
+  models → celebrities, each DM presented with its **starter message**
+  for JR to engage or ignore. Fans and trash talk (Kameron Ellis →
+  Davis) ride along at the tiers where they belong. Existing person
+  sessions route through it as before. Incoming only — the player's
+  replies are JR's, written in the person chat, never the homepage's
+  invention.
 - **`<player>-imessage`** — the thread-list **homepage + router** for
   people he knows: family group chats, siblings, best friends, roommate,
   partner, position coach. Long arcs live here (Brianna Cole fading out
@@ -149,7 +167,7 @@ the homepage that generated it:
 
 ```
 Your session label is <LABEL> (e.g. crawford-brianna-ig). You are
-<PERSON> — <one-line who they are, from the profile> — in a private
+<PERSON> (full profile in the context pack below) in a private
 <Instagram DM / iMessage> conversation with <PLAYER>. JR plays <PLAYER>
 live in this chat; you play <PERSON>. This is an ongoing RP thread, not
 a report: stay in character for the whole session.
@@ -159,6 +177,13 @@ PHONE_LAYER.md (Grounding rules); <PLAYER's profile file>;
 relationships.md. Then the context pack below.
 
 Context pack:
+- Full profile of <PERSON> (verbatim — do not summarize away):
+  <for written cast (family/friends/partner/coach/rival): their full
+  section from <PLAYER>'s profile file + their relationships.md entry.
+  For homepage-generated people (dating candidates, brand reps, fans):
+  the full generated profile — name, age (adults only), school/city,
+  handle + follower count, who they are, why they are messaging, vibe.
+  Generated people stay INVENTED-DRAFT until checkpointed.>
 - Relationship/status: <status, arc state, tags>
 - Thread so far: <checkpoint summary from the homepage index>
 - This week's relevant facts (from the save/facts strip): <only what
@@ -188,6 +213,76 @@ Rules:
    asserted as canon.
 ```
 
+## National profile (owned by `<player>-college`, updated weekly)
+
+One profile per player, owned and updated weekly by the player session
+and checkpointed in his College section (current block + dated history).
+It is the gate for the IG dating/brand simulator and the scoreboard the
+feed reacts to.
+
+```
+national_profile:
+  handle: "@<assigned at spawn>"          # IG primary; X follows
+  followers_ig: <int>                     # the gating number
+  followers_total: <int>                  # optional, all platforms
+  tier: 0..4                              # derived from followers_ig
+  history: [{week, followers_ig, tier, reasons[]}]   # every week
+  brand_deals: [{brand, status: offered|active|ended, since_week, notes}]
+```
+
+**Normalization (JR):** follower counts are anchored to *current* top
+CFB players, not inflated future numbers. Real-world anchors (2025):
+Arch Manning ~0.5M IG, Jeremiah Smith ~0.7–1.0M, Ryan Williams ~1.3M,
+Travis Hunter ~1.6M, Shedeur Sanders ~2.7M (the era's ceiling, partly a
+celebrity-family effect). Tiers:
+
+| Tier | IG followers | Who can DM him (dating/brand gate) |
+| --- | --- | --- |
+| 0 — No profile | < 10k | **IG DMs empty** (no strangers; family/friends live on iMessage) |
+| 1 — Local | 10k–100k | Women at his school; local fans; small local businesses |
+| 2 — City/regional | 100k–500k | Women in his college city/region, local influencers; regional brands, school collective |
+| 3 — National star | 500k–1.5M | IG models and national influencers; national brands/NIL campaigns |
+| 4 — Superstar | > 1.5M | **Celebrities** (music/film/big-sport names at his level), biggest brands/agents |
+
+Volume scales with tier too (a dormant profile gets nothing; a
+superstar's inbox is a problem to manage). Women escalate in fame and
+attractiveness across tiers — homepage-generated, full-profiled,
+`INVENTED-DRAFT` until checkpointed, adults only — and JR engages whom
+he chooses; ignoring a DM costs nothing and is the usual case.
+
+**Assignment at spawn.** When `<player>-college` spawns, it assigns the
+starting profile (handle, follower count, tier, initial brand-deal
+status) from the profile's fame framing and timeline stage, and puts it
+to JR as a canon candidate in the first packet:
+
+- **Franklin** — overlooked 2-star, UL Monroe freshman: Tier 0
+  (hundreds–few thousand followers, mostly Monroe/Homer ties). The
+  simulator starts empty and he has to earn every rung.
+- **Davis** — framed from HS as the most famous player in America,
+  generational WR, Hall-of-Fame father: starts national (Tier 3 band,
+  ~0.5–1.5M) at college entry, celebrity-adjacent by his draft year if
+  he plays to the framing.
+- **Crawford** — highest-graded HS QB ever coming out: starts national
+  (Tier 3 band) at college entry, with Tier 4 in reach on a Heisman-tier
+  arc. Counts are assigned inside the band at spawn, not fixed here.
+
+(These bands follow each profile's written framing in §The four /
+`timeline.md`; the exact starting numbers are the spawn assignment.)
+
+**Weekly update.** Each week, from that week's facts only (games played
+and role, performance vs his baseline, named moments, team success/
+rankings, injuries, portal/school-market change, signing/award beats JR
+supplies), the college session moves the count with saturating growth
+(big jumps when small or after signature moments, diminishing returns
+at the top), records the reason tags, and checks tier crossings. Brand
+status moves only on real events in-thread: an *offered* brand DM JR
+engages (brand-rep person session), a deal JR accepts in that chat, or
+an expiry JR rules. Dollar figures in offers are draft texture until a
+deal is checkpointed. The updated profile snapshot rides along in every
+weekly update message to the homepages (step 2 below) — the IG homepage
+gates that week's generation on it, and the feed reacts to tier
+crossings and milestones.
+
 ## Weekly flow
 
 1. JR plays/sims the week in the canonical CFB 27 save (below). The
@@ -196,13 +291,17 @@ Rules:
    JR prefers — and records the **facts strip**: only facts JR supplied
    or the save itself contains, never invented ones. Named moments
    ("the 1-yard TD", a pick he threw, an injury) come from JR.
-2. The player session sends one **weekly update message** to each child
-   homepage (`<player>-feed`, `-ig-dm`, `-imessage`): the facts strip,
-   week context (opponent, stakes, depth-chart/Coach Trust beats), and
-   pointers to that week's open threads. Board `HANDOFF`s, as ever.
-3. **Homepages generate the week.** Feed: that week's posts. IG/iMessage
-   homepages: new incoming messages with starter messages for JR, their
-   inbox/thread-list homepage for the week — and routing (step 4).
+2. The player session updates the national profile for the week
+   (§National profile) and sends one **weekly update message** to each
+   child homepage (`<player>-feed`, `-ig-dm`, `-imessage`): the facts
+   strip, the profile snapshot, week context (opponent, stakes,
+   depth-chart/Coach Trust beats), and pointers to that week's open
+   threads. Board `HANDOFF`s, as ever.
+3. **Homepages generate the week.** Feed: that week's posts. IG homepage:
+   new incoming messages **gated by the profile tier** (empty at Tier 0;
+   women/brands escalating by tier), each with a starter message for JR;
+   iMessage homepage: new texts from the known cast. Both are the week's
+   inbox/thread-list front page — and routing (step 4).
 4. **Existing conversations decide.** Each homepage routes the relevant
    slice of the weekly update to its existing person sessions; each
    person session decides — respond, initiate, or stay silent this
@@ -304,6 +403,10 @@ Two layers, both required:
   their status, and anything a replacement session must know to resume.
   This is the same evolution-log discipline as README rule 7: append,
   never rewrite.
+- **National profile:** current handle/followers/tier/brand-deals block
+  plus the weekly history (week, count, tier, reason tags) — checkpointed
+  by `<player>-college` every approved week, including across sessions:
+  a replacement college session resumes the count, never restarts it.
 - **Homepage index:** each IG/iMessage homepage's roster (person →
   session label/id per channel, status, last touched, thread-state
   summary) is checkpointed the same way. It is the lookup that enforces
@@ -319,6 +422,9 @@ Two layers, both required:
       `<player>-ig-dm`, `<player>-imessage`)
 - [ ] `MU_MUSE_MODEL=opencode/muse-ember-1.1-free tools/spawn_agent.sh
       <label> muse "<charter prompt>"` × 4 (dry-run first)
+- [ ] College session assigns the starting national profile (handle,
+      followers/tier, brand-deal status — §National profile bands) and
+      includes it in the first packet's canon candidates for JR's approval
 - [ ] Weekly update message to each homepage label; homepage packets
       (incl. routed person-session replies/decisions) collected on the board
 - [ ] Person sessions only on JR engagement: board NOTICE, spawn with the
