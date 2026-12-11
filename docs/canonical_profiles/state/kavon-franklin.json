@@ -20,9 +20,26 @@
       "spawn_note": "Live on the DeepSeek fallback (M-4583). Its OpenCode session id was not recorded at spawn; it reads this file and the board, so the id is not needed to resume work."
     },
     "homepages": {
-      "feed": { "label": "franklin-feed", "spawned": true, "session_id": "ses_mu_1797026870_14854", "route": "deepseek-v4.1-flash (Ember free-capped, M-4590)", "spawn_note": "Spawned at JR direction 2026-12-11 (feed spawns at college startup alongside iMessage): first task is the Week 1 Tier 0 feed homepage, packet due to canon-timeline+JR." },
-      "ig_dm": { "label": "franklin-ig-dm", "spawned": false, "session_id": null, "note": "Tier 0 = empty inbox by rule. Spawn lazily at the first facts week JR wants an IG surface for; it needs an explicit 'media request' category so a News-Star access ask can arrive at Tier 0 without opening the dating gate (M-4597)." },
-      "imessage": { "label": "franklin-imessage", "spawned": true, "session_id": "ses_mu_1797026551_07822", "route": "deepseek-v4.1-flash (Ember free-capped, M-4587)", "spawn_note": "Spawned at JR direction 2026-12-11 (college startup rule): first task is the family/friends Week 1 text check, packet due to canon-timeline+JR. JR may also reply inline in this homepage window; replies forward verbatim to the person's session (spawn requested from canon-timeline with starter+inline exchange if none)." }
+      "feed": {
+        "label": "franklin-feed",
+        "spawned": true,
+        "session_id": "ses_mu_1797026870_14854",
+        "route": "deepseek-v4.1-flash (Ember free-capped, M-4590)",
+        "spawn_note": "Spawned at JR direction 2026-12-11 (feed spawns at college startup alongside iMessage): first task is the Week 1 Tier 0 feed homepage, packet due to canon-timeline+JR."
+      },
+      "ig_dm": {
+        "label": "franklin-ig-dm",
+        "spawned": false,
+        "session_id": null,
+        "note": "Tier 0 = empty inbox by rule. Spawn lazily at the first facts week JR wants an IG surface for; it needs an explicit 'media request' category so a News-Star access ask can arrive at Tier 0 without opening the dating gate (M-4597)."
+      },
+      "imessage": {
+        "label": "franklin-imessage",
+        "spawned": true,
+        "session_id": "ses_mu_1797026551_07822",
+        "route": "deepseek-v4.1-flash (Ember free-capped, M-4587)",
+        "spawn_note": "Spawned at JR direction 2026-12-11 (college startup rule): first task is the family/friends Week 1 text check, packet due to canon-timeline+JR. JR may also reply inline in this homepage window; replies forward verbatim to the person's session (spawn requested from canon-timeline with starter+inline exchange if none)."
+      }
     },
     "persons": [
       {
@@ -36,6 +53,30 @@
         "spawned": "2026-12-11",
         "last_touched": "2028 Week 1",
         "thread_state": "Opened by JR on the iMessage homepage (M-4595). Starter = her two Sunday bubbles: 'you're doing the quiet thing. I'm not making it a whole thing' / 'track at 6 if you want to watch me be mediocre at hurdles. bring the Gatorade you owe me'. No promises yet; open loops: the Gatorade debt, the 6 o'clock track session."
+      },
+      {
+        "person": "yasira",
+        "name": "Yasira Franklin",
+        "channel": "imessage",
+        "label": "franklin-yasira-imessage",
+        "session_id": "ses_mu_1797028363_24628",
+        "status": "active",
+        "slots": "1 of max 2 (iMessage); no IG thread exists",
+        "spawned": "2026-12-11",
+        "last_touched": "2028 Week 1",
+        "thread_state": "Opened by JR. Starter = her three Sunday texts: 'didn't watch, worked 7 to 7' / 'heard you had the only touchdown tho. ok ok' / 'also can you look at this financial aid portal thing when you get a minute, I can't get past the login'. Open loop: the financial-aid portal ask."
+      },
+      {
+        "person": "malik",
+        "name": "Malik Franklin",
+        "channel": "imessage",
+        "label": "franklin-malik-imessage",
+        "session_id": "ses_mu_1797028365_14852",
+        "status": "active",
+        "slots": "1 of max 2 (iMessage); no IG thread exists",
+        "spawned": "2026-12-11",
+        "last_touched": "2028 Week 1",
+        "thread_state": "Opened by JR. Starter = his three texts: 'bro that catch 😭😭' / 'did coach say anything about you' / 'you coming home? I need your grey hoodie'. Open loop: the grey hoodie; his question about what the coach said."
       }
     ]
   },
@@ -52,7 +93,9 @@
         "week": "2028 W1",
         "followers_ig": 2100,
         "tier": 0,
-        "reasons": ["spawn assignment inside the Tier 0 band; no weekly move applied"],
+        "reasons": [
+          "spawn assignment inside the Tier 0 band; no weekly move applied"
+        ],
         "pending": "Proposed Week 1 move 2,100 -> 3,500 (+1,400; 189 scrimmage yds, only ULM TD, local-only reach) was proposed separately (M-4586) and is TBD-JR."
       }
     ]
@@ -60,25 +103,99 @@
   "homepage_index": {
     "ig": {},
     "imessage": {
-      "jerome": { "label": "franklin-jerome-imessage", "session_id": null, "status": "thread only (homepage)", "last_touched": "2028 Week 1" },
-      "tonya": { "label": "franklin-tonya-imessage", "session_id": null, "status": "thread only (homepage)", "last_touched": "2028 Week 1" },
-      "malik": { "label": "franklin-malik-imessage", "session_id": null, "status": "thread only (homepage)", "last_touched": "2028 Week 1" },
-      "mama-rose": { "label": "franklin-mama-rose-imessage", "session_id": null, "status": "thread only (homepage); unplayed voice note", "last_touched": "2028 Week 1" },
-      "yasira": { "label": "franklin-yasira-imessage", "session_id": null, "status": "thread only (homepage); one open ask", "last_touched": "2028 Week 1" },
-      "amaya": { "label": "franklin-amaya-imessage", "session_id": "ses_mu_1797027711_18881", "status": "active person session", "last_touched": "2028 Week 1" },
-      "dre": { "label": "franklin-dre-imessage", "session_id": null, "status": "thread only (homepage)", "last_touched": "2028 Week 1" },
-      "cell": { "label": "franklin-cell-imessage", "session_id": null, "status": "thread only (homepage)", "last_touched": "2028 Week 1" },
-      "uncle-ray": { "label": "franklin-uncle-ray-imessage", "session_id": null, "status": "dormant; no message this week", "last_touched": null },
-      "dre-group-chat": { "label": null, "session_id": null, "status": "exists unnamed in the profile; deliberately unwritten", "last_touched": null }
+      "jerome": {
+        "label": "franklin-jerome-imessage",
+        "session_id": null,
+        "status": "thread only (homepage)",
+        "last_touched": "2028 Week 1"
+      },
+      "tonya": {
+        "label": "franklin-tonya-imessage",
+        "session_id": null,
+        "status": "thread only (homepage)",
+        "last_touched": "2028 Week 1"
+      },
+      "malik": {
+        "label": "franklin-malik-imessage",
+        "session_id": "ses_mu_1797028365_14852",
+        "status": "active person session",
+        "last_touched": "2028 Week 1"
+      },
+      "mama-rose": {
+        "label": "franklin-mama-rose-imessage",
+        "session_id": null,
+        "status": "thread only (homepage); unplayed voice note",
+        "last_touched": "2028 Week 1"
+      },
+      "yasira": {
+        "label": "franklin-yasira-imessage",
+        "session_id": "ses_mu_1797028363_24628",
+        "status": "active person session",
+        "last_touched": "2028 Week 1"
+      },
+      "amaya": {
+        "label": "franklin-amaya-imessage",
+        "session_id": "ses_mu_1797027711_18881",
+        "status": "active person session",
+        "last_touched": "2028 Week 1"
+      },
+      "dre": {
+        "label": "franklin-dre-imessage",
+        "session_id": null,
+        "status": "thread only (homepage)",
+        "last_touched": "2028 Week 1"
+      },
+      "cell": {
+        "label": "franklin-cell-imessage",
+        "session_id": null,
+        "status": "thread only (homepage)",
+        "last_touched": "2028 Week 1"
+      },
+      "uncle-ray": {
+        "label": "franklin-uncle-ray-imessage",
+        "session_id": null,
+        "status": "dormant; no message this week",
+        "last_touched": null
+      },
+      "dre-group-chat": {
+        "label": null,
+        "session_id": null,
+        "status": "exists unnamed in the profile; deliberately unwritten",
+        "last_touched": null
+      }
     }
   },
   "open_threads": [
-    { "id": "rb-room", "text": "Running-back room behind him: no names invented; needs a save roster pull or JR's word.", "status": "TBD-RTG" },
-    { "id": "62-yarder", "text": "The 62-yard catch-and-run is left unnamed.", "status": "TBD-JR" },
-    { "id": "yasira-aid", "text": "Yasira's financial-aid portal ask.", "status": "open" },
-    { "id": "sunday-at-mama-roses", "text": "Whether he went home Sunday is unrecorded.", "status": "TBD-JR" },
-    { "id": "gatorade-debt", "text": "The Gatorade Amaya says he owes her.", "status": "open" },
-    { "id": "transfer-up", "text": "Transfer-up decision at freshman season's end; also the first real test of the relationship.", "status": "TBD-RTG" }
+    {
+      "id": "rb-room",
+      "text": "Running-back room behind him: no names invented; needs a save roster pull or JR's word.",
+      "status": "TBD-RTG"
+    },
+    {
+      "id": "62-yarder",
+      "text": "The 62-yard catch-and-run is left unnamed.",
+      "status": "TBD-JR"
+    },
+    {
+      "id": "yasira-aid",
+      "text": "Yasira's financial-aid portal ask.",
+      "status": "open"
+    },
+    {
+      "id": "sunday-at-mama-roses",
+      "text": "Whether he went home Sunday is unrecorded.",
+      "status": "TBD-JR"
+    },
+    {
+      "id": "gatorade-debt",
+      "text": "The Gatorade Amaya says he owes her.",
+      "status": "open"
+    },
+    {
+      "id": "transfer-up",
+      "text": "Transfer-up decision at freshman season's end; also the first real test of the relationship.",
+      "status": "TBD-RTG"
+    }
   ],
   "weekly_facts": [
     {
@@ -88,5 +205,5 @@
     }
   ],
   "last_updated": "2026-12-11",
-  "updated_by": "canon-timeline (Week 1 checkpoint, JR-approved in chat)"
+  "updated_by": "canon-timeline (Yasira + Malik person sessions spawned at JR's word)"
 }
