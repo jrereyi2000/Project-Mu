@@ -416,26 +416,36 @@ DRAFT_PLAN_PICK_SQL = """
 
 
 def load_from_draft_plan(cur, draft_season: Optional[int] = None, log_fn=None) -> Dict[str, Any]:
-    """Write the walk's own draft into `draft_prospects`' actual-pick columns (audit-cp M-4538 N2).
+    """Write a drafted class into `draft_prospects`' actual-pick columns (audit-cp M-4538 N2).
 
-    The tuning walk drafts inside Madden: the league office plans every pick at its DRAFT stage and
-    stores the plan in `league_office_runs.summary->'draft_plan'` (`step_draft`), Madden sims the
-    draft, and the next ingest's load records each drafted rookie's `players.draft_round` /
-    `draft_pick` / `draft_team_id` from the save (reader v9). Nothing wrote those picks to
-    `draft_prospects`, so `actual_pick` stayed NULL in every tuning database, `trade_value`'s pick
-    curve was flat, and no draft-day deal could clear `accepts` (M-4514 F2's data half).
+    The league office plans every pick at its DRAFT stage and stores the plan in
+    `league_office_runs.summary->'draft_plan'` (`step_draft`); Madden then sims the draft, and the
+    next ingest's load records each drafted rookie as a `players` row (reader v9). Nothing wrote
+    those picks to `draft_prospects`, so `actual_pick` stayed NULL, `trade_value`'s pick curve was
+    flat, and no draft-day deal could clear `accepts` (M-4514 F2's data half).
 
-    This joins the walk's plan to the loaded players: each plan pick's pgid resolves the player
+    The ingest calls it after a WRITTEN league office run at DRAFT/UDFA/CUTDOWN/PRESEASON on **any**
+    database, live as well as tuning: JR allowed the hook live on 2026-12-11 because the data is
+    truthful and feeds the live pick curve, `fo_quality` and the season ledger, so it is not gated
+    on `is_tuning_db`.
+
+    This joins the stored plan to the loaded players: each plan pick's pgid resolves the player
     row, and the player's name + position group resolves the class's board row (the board scan
-    and `draft_board.link_rookies` use the same match). A pick with no board row is inserted with
-    `projected_pick NULL`, exactly as `load_draft_results_csv` does for an off-board pick. No pick
-    is invented: only a class whose DRAFT run stored a plan is written, and only the plan's own
+    and `draft_board.link_rookies` use the same match). The values written are the plan's own
+    `round`, `pick_in_round`, `overall_pick` and `team_id`; the rookies' `players.draft_*` facts
+    identify the player, but they are not the values written. A pick with no board row is
+    inserted with `projected_pick NULL`, exactly as `load_draft_results_csv` does for an
+    off-board pick. A name that matches more than one board row is a reported conflict, never a
+    duplicate insert, and two plan picks can never be written to the same row. No pick is
+    invented: only a class whose DRAFT run stored a plan is written, and only the plan's own
     picks.
 
     `draft_season` defaults to the newest WRITTEN DRAFT run's class (`season + 1`, the league
     office's own `target_season` in the offseason). Idempotent: a pick already holding the plan's
-    value is left alone, a pick holding a *different* value is reported and not overwritten.
-    Returns {draft_season, planned, written, linked, inserted, unchanged, conflicts, skipped}.
+    value is left alone, a row holding a *different* value is reported and not overwritten, and a
+    pick another row already holds is a per-pick conflict (the rest of the class still commits,
+    never a whole-class rollback). Returns {draft_season, planned, written, linked, inserted,
+    unchanged, conflicts, skipped}.
     """
     log = log_fn or (lambda _msg: None)
     run = None
@@ -462,13 +472,21 @@ def load_from_draft_plan(cur, draft_season: Optional[int] = None, log_fn=None) -
               "inserted": 0, "unchanged": 0, "conflicts": [], "skipped": []}
     cur.execute(DRAFT_PLAN_PICK_SQL, (draft_season,))
     board = cur.fetchall()
+    # Stable row identity, read live through rows_by_id: the board tuples are a snapshot, and a pick
+    # written earlier in this run must be visible to every later pick (L1/L2, M-4549).
+    rows_by_id = {r[0]: r for r in board}
     by_player = {r[3]: r for r in board if r[3] is not None}
     by_name = {}
     for r in board:
-        by_name.setdefault((normalize_name(r[1]), normalize_position(r[2])), []).append(r)
+        by_name.setdefault((normalize_name(r[1]), normalize_position(r[2])), []).append(r[0])
     by_name_only = {}
     for r in board:
-        by_name_only.setdefault(normalize_name(r[1]), []).append(r)
+        by_name_only.setdefault(normalize_name(r[1]), []).append(r[0])
+    # Which row already holds each pick, seeded from the class and updated as picks are written, so a
+    # pick held by a different row becomes one reported conflict instead of a UniqueViolation that rolls
+    # back the whole class on every later ingest.
+    holder_by_pick = {int(r[6]): r[0] for r in board if r[6] is not None}
+    claimed_by_row = {}
     pgids = [int(pk["pgid"]) for pk in plan if pk.get("pgid") is not None]
     if not pgids:
         return report
@@ -486,28 +504,50 @@ def load_from_draft_plan(cur, draft_season: Optional[int] = None, log_fn=None) -
         if pgid is None or pick is None:
             report["skipped"].append({"pgid": pgid, "reason": "the plan names no pgid or pick"})
             continue
+        pick = int(pick)
         pid = pid_by_pgid.get(int(pgid))
         if pid is None:
             report["skipped"].append({"pgid": pgid, "pick": pick, "reason": "the player is not loaded"})
             continue
         name, pos = people.get(pid, (None, None))
         row = by_player.get(pid)
+        if row is not None:
+            row = rows_by_id.get(row[0], row)
         if row is None:
             hits = (by_name.get((normalize_name(name), normalize_position(pos)))
                     or by_name_only.get(normalize_name(name), []))
-            row = hits[0] if len(hits) == 1 else None
+            if len(hits) > 1:
+                # Two board rows carry this name (or this name + group): the class cannot say which is
+                # the drafted player, and inserting would create a third, duplicate prospect.
+                report["conflicts"].append({"pick": pick, "prospect": None, "player_id": pid, "name": name,
+                                            "reason": "ambiguous name match"})
+                continue
+            if hits:
+                row = rows_by_id[hits[0]]
         actual_round = str(pk.get("round") or "")
         actual_round_pick = pk.get("pick_in_round")
         team_id = pk.get("team_id")
+        row_id = row[0] if row is not None else None
+        if row_id is not None and claimed_by_row.get(row_id, pick) != pick:
+            report["conflicts"].append({"pick": pick, "prospect": row_id, "held": claimed_by_row[row_id],
+                                        "player_id": pid,
+                                        "reason": "row already took an earlier pick in this run"})
+            continue
         if row is not None:
             _, _, _, linked_pid, _r_round, _r_round_pick, r_pick, r_team = row
-            if r_pick is not None and int(r_pick) == int(pick):
+            if r_pick is not None and int(r_pick) == pick:
                 report["unchanged"] += 1
                 continue
-            if r_pick is not None and int(r_pick) != int(pick):
-                report["conflicts"].append({"pick": int(pick), "prospect": row[0], "held": int(r_pick),
+            if r_pick is not None and int(r_pick) != pick:
+                report["conflicts"].append({"pick": pick, "prospect": row[0], "held": int(r_pick),
                                             "player_id": pid})
                 continue
+        holder = holder_by_pick.get(pick)
+        if holder is not None and holder != row_id:
+            report["conflicts"].append({"pick": pick, "prospect": row_id, "held": pick, "player_id": pid,
+                                        "holder": holder, "reason": "another row holds this pick"})
+            continue
+        if row is not None:
             cur.execute("""UPDATE draft_prospects
                               SET actual_round = COALESCE(%s, actual_round),
                                   actual_round_pick = COALESCE(%s, actual_round_pick),
@@ -515,18 +555,35 @@ def load_from_draft_plan(cur, draft_season: Optional[int] = None, log_fn=None) -
                                   drafted_team_id = COALESCE(%s, drafted_team_id),
                                   player_id = COALESCE(player_id, %s)
                             WHERE id = %s""",
-                        (actual_round or None, actual_round_pick, int(pick), team_id, pid, row[0]))
-            row = (row[0], row[1], row[2], linked_pid or pid, actual_round, actual_round_pick, int(pick), team_id)
+                        (actual_round or None, actual_round_pick, pick, team_id, pid, row[0]))
+            row = (row[0], row[1], row[2], linked_pid or pid, actual_round, actual_round_pick, pick, team_id)
+            rows_by_id[row[0]] = row
             by_player[pid] = row
+            claimed_by_row[row[0]] = pick
+            holder_by_pick[pick] = row[0]
             report["linked"] += 1
         else:
             cur.execute("""INSERT INTO draft_prospects
                              (draft_season, projected_pick, actual_round, actual_round_pick, actual_pick,
                               drafted_team_id, full_name, position, player_id)
-                           VALUES (%s, NULL, %s, %s, %s, %s, %s, %s, %s)""",
-                        (draft_season, actual_round or None, actual_round_pick, int(pick), team_id,
+                           VALUES (%s, NULL, %s, %s, %s, %s, %s, %s, %s)
+                           RETURNING id""",
+                        (draft_season, actual_round or None, actual_round_pick, pick, team_id,
                          name or f"pick {pick}", pos, pid))
-            by_player[pid] = (None, name, pos, pid, actual_round, actual_round_pick, int(pick), team_id)
+            inserted = cur.fetchone()
+            new_id = inserted[0] if inserted and inserted[0] not in (False, None) else None
+            if new_id is not None:
+                new_row = (new_id, name, pos, pid, actual_round, actual_round_pick, pick, team_id)
+                rows_by_id[new_id] = new_row
+                by_player[pid] = new_row
+                by_name.setdefault((normalize_name(name), normalize_position(pos)), []).append(new_id)
+                by_name_only.setdefault(normalize_name(name), []).append(new_id)
+                claimed_by_row[new_id] = pick
+                holder_by_pick[pick] = new_id
+            else:
+                # `new_id` is unknown only on a cursor stub; the sentinel still blocks a collision.
+                by_player[pid] = (None, name, pos, pid, actual_round, actual_round_pick, pick, team_id)
+                holder_by_pick[pick] = ("inserted", pick)
             report["inserted"] += 1
         report["written"] += 1
     if report["written"] or report["conflicts"]:

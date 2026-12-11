@@ -1603,12 +1603,14 @@ DRAFT_ACTUAL_STAGES = ("DRAFT", "UDFA", "CUTDOWN", "PRESEASON")
 
 
 def write_draft_actuals(dsn, log_fn=log):
-    """Write the walked class's draft_prospects actual picks for one ingest (audit-cp M-4538 N2).
+    """Write a drafted class's draft_prospects actual picks for one ingest (audit-cp M-4538 N2).
 
-    Runs after a WRITTEN league office run at an offseason stop: the DRAFT run's stored `draft_plan` says
-    which prospect each pick was, and the load that preceded the run recorded the drafted rookies'
-    `players.draft_*` facts. `pipeline.draft_results.load_from_draft_plan` joins them. A failure is a
-    `[WARN]` and the ingest continues: a data step never fails an ingest."""
+    Runs after a WRITTEN league office run at DRAFT/UDFA/CUTDOWN/PRESEASON, on a live franchise as
+    well as a tuning database (JR, 2026-12-11: the hook is not tuning-gated; the data is truthful and
+    feeds the live pick curve, `fo_quality` and the season ledger). The DRAFT run's stored
+    `draft_plan` says which prospect each pick was, and the load that preceded the run recorded the
+    drafted rookies as `players` rows. `pipeline.draft_results.load_from_draft_plan` joins them. A
+    failure is a `[WARN]` and the ingest continues: a data step never fails an ingest."""
     try:
         import psycopg
         from pipeline import draft_results
@@ -1708,13 +1710,14 @@ def ingest_snapshot(snapshot_path, save_season, save_week, dry_run=False, no_art
                     preseason_error = f"{type(exc).__name__}: {exc}"
                     log_fn(f"[WARN] Preseason engines failed on {stage} (continuing to league office): {preseason_error}")
         lo_line = step_league_office()
-        # The walk's own draft becomes the class's actual picks (audit-cp M-4538 N2, JR M-4540): Madden
-        # sims the draft and the next load records every drafted rookie's players.draft_* facts; the
-        # league office's DRAFT plan says which pick each prospect was. Joining them writes
-        # draft_prospects.actual_pick, without which trade_value's pick curve is flat and no draft-day
-        # deal clears `accepts`. It runs only when the league office reports the stage it just wrote —
-        # a no-op before the class's players are loaded (the DRAFT stop) and on a second ingest of the
-        # same stop; never fatal.
+        # The walk's own draft becomes the class's actual picks (audit-cp M-4538 N2, JR M-4540; live as well
+        # as tuning since JR's 2026-12-11 allow-live ruling, M-4548): Madden sims the draft and the next
+        # load records every drafted rookie as a players row; the league office's DRAFT plan says which
+        # pick each prospect was. Joining them writes draft_prospects.actual_pick, without which
+        # trade_value's pick curve is flat and no draft-day deal clears `accepts`; on a live franchise it
+        # feeds the pick curve, fo_quality and the season ledger. It runs only when the league office
+        # reports the stage it just wrote — a no-op before the class's players are loaded (the DRAFT stop)
+        # and on a second ingest of the same stop; never fatal.
         draft_plan = None
         if (lo_result and lo_result.get("status") == "written"
                 and lo_result.get("stage") in DRAFT_ACTUAL_STAGES):

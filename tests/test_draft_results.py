@@ -426,6 +426,67 @@ class TestLoadFromDraftPlan(unittest.TestCase):
         self.assertEqual(report["conflicts"], [{"pick": 1, "prospect": 501, "held": 7, "player_id": 100}])
         self.assertEqual((report["written"], report["unchanged"]), (0, 2))
 
+    def test_an_ambiguous_name_match_is_a_conflict_not_a_duplicate_insert(self):
+        # 16 of 52 classes carry duplicate names; a name-only match with two hits used to insert a
+        # third, duplicate prospect (M-4546 L1).
+        board = [(501, "Aaron Voss", "QB", 100, None, None, None, None),
+                 (502, "Bo Ngata", "CB", None, None, None, None, None),
+                 (503, "Bo Ngata", "CB", None, None, None, None, None)]
+        cur = PlanCursor((self.plan(),), board, self.loaded())
+        report = R.load_from_draft_plan(cur, draft_season=2028)
+        self.assertEqual(report["written"], 2)          # pick 1 linked, pick 40 inserted
+        self.assertEqual(report["conflicts"],
+                         [{"pick": 33, "prospect": None, "player_id": 101, "name": "Bo Ngata",
+                           "reason": "ambiguous name match"}])
+        inserts = [c for c in cur.calls if "INSERT INTO draft_prospects" in c[0]]
+        self.assertEqual(len(inserts), 1)
+        self.assertNotIn("Bo Ngata", inserts[0][1])     # only the unambiguous off-board pick
+
+    def test_two_picks_cannot_be_written_to_the_same_row(self):
+        # Both plan picks resolve to the one board row with their shared name; the stale snapshot used
+        # to let the second write overwrite the first with no conflict (M-4546 L1).
+        plan = [{"pgid": 12, "team_id": 7, "overall_pick": 33, "round": 2, "pick_in_round": 1},
+                {"pgid": 13, "team_id": 8, "overall_pick": 40, "round": 2, "pick_in_round": 8}]
+        board = [(503, "Bo Ngata", "CB", None, None, None, None, None)]
+        loaded = [(101, 12, "Bo Ngata", "CB"), (102, 13, "Bo Ngata", "CB")]
+        cur = PlanCursor((plan,), board, loaded)
+        report = R.load_from_draft_plan(cur, draft_season=2028)
+        updates = [c for c in cur.calls if "UPDATE draft_prospects" in c[0]]
+        self.assertEqual(len(updates), 1)
+        self.assertEqual(updates[0][1][2], 33)          # the first pick keeps the row
+        self.assertEqual(updates[0][1][5], 503)
+        self.assertEqual(report["written"], 1)
+        self.assertEqual(len(report["conflicts"]), 1)
+        self.assertEqual(report["conflicts"][0]["reason"],
+                         "row already took an earlier pick in this run")
+        self.assertFalse([c for c in cur.calls if "INSERT INTO draft_prospects" in c[0]])
+
+    def test_a_pick_another_row_holds_is_one_conflict_and_the_rest_commits(self):
+        # The unique index on (draft_season, actual_pick) used to raise and roll back the whole class
+        # on every later ingest; it is now a per-pick conflict (M-4546 L2).
+        board = [(501, "Aaron Voss", "QB", 100, None, None, None, None),
+                 (502, "Bo Ngata", "CB", None, None, None, None, None),
+                 (503, "Wrong Holder", "WR", None, "2", 8, 40, 8)]
+        cur = PlanCursor((self.plan(),), board, self.loaded())
+        report = R.load_from_draft_plan(cur, draft_season=2028)
+        self.assertEqual((report["written"], report["linked"], report["inserted"]), (2, 2, 0))
+        self.assertEqual(len(report["conflicts"]), 1)
+        conflict = report["conflicts"][0]
+        self.assertEqual((conflict["pick"], conflict["prospect"], conflict["holder"], conflict["reason"]),
+                         (40, None, 503, "another row holds this pick"))
+        self.assertFalse([c for c in cur.calls if "INSERT INTO draft_prospects" in c[0]])
+        # A second ingest writes nothing more: the two written picks are unchanged, the held pick is
+        # reported again rather than raising.
+        board2 = [(501, "Aaron Voss", "QB", 100, "1", 1, 1, 5),
+                  (502, "Bo Ngata", "CB", 101, "2", 1, 33, 7),
+                  (503, "Wrong Holder", "WR", None, "2", 8, 40, 8)]
+        cur = PlanCursor((self.plan(),), board2, self.loaded())
+        report = R.load_from_draft_plan(cur, draft_season=2028)
+        self.assertEqual((report["written"], report["unchanged"]), (0, 2))
+        self.assertEqual(len(report["conflicts"]), 1)
+        self.assertFalse([c for c in cur.calls
+                          if "INSERT INTO draft_prospects" in c[0] or "UPDATE draft_prospects" in c[0]])
+
     def test_no_stored_plan_and_an_unloaded_player_write_nothing(self):
         cur = PlanCursor(None)
         self.assertEqual(R.load_from_draft_plan(cur, draft_season=2028)["reason"],
