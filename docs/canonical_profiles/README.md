@@ -11,7 +11,7 @@
 | Person | Role | File | Status |
 |---|---|---|---|
 | George Crawford | QB | [george-crawford-qb.md](george-crawford-qb.md) | **Draft v0.2** — through HS senior year; college TBD in CFB 27 Road to Glory |
-| Trey'mane Davis | WR | [treymane-davis-wr.md](treymane-davis-wr.md) | **Lore brief v0.1** — JR facts + personality seeds; family/origin next |
+| Trey'mane Davis | WR | [treymane-davis-wr.md](treymane-davis-wr.md) | **Full origin v0.2** — Santa Margarita/Trinity League, all-world stats (378–8,620–115), two defined championship games vs Mater Dei with Crawford (loss as Jr/Fr, win as Sr/So), Personality `[4,6,7,6,5,8]`; college `TBD-RTG` |
 | Ka'Von Franklin | HB | [kavon-franklin-hb.md](kavon-franklin-hb.md) | **Full origin v0.10** — Carver/District 9-4A, 2-star amped stats (6,911 rush/90 TD + 101 rec/1,251/14 CMC hybrid), LSU ghosting (no offer ever; supersedes pulled-offer), physical arc 170→185→187→205, Personality `[4,4,5,3,7,9]`; JR timeline locked, destination at the portal moment (`TBD-RTG`) |
 | Marcus Whitfield | Head coach / GM | [marcus-whitfield-hc.md](marcus-whitfield-hc.md) | Stub — spec anchors only; biography TBD |
 

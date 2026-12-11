@@ -12,7 +12,7 @@ mentor / rival / brothers-in-arms / TBD-RTG / TBD-JR` — plain words are fine.
 | Whitfield ↔ Crawford | Head coach/GM ↔ franchise QB (destination) | `TBD-JR` | The axis the whole build hangs on: does the ceiling-obsessed, traits-rich builder *draft* him, *inherit* him, or take him in a trade? Decided when his early-league path is invented. No personal tie invented yet. |
 | Whitfield ↔ Davis | Coach ↔ WR1 (perimeter speed is Whitfield's stated build principle, `CANON-SPEC`) | `TBD-JR` | Same open question as Crawford. |
 | Whitfield ↔ Franklin | Coach ↔ HB | `TBD-JR` | Same. |
-| Crawford ↔ Davis | QB ↔ WR, eventually — **grew up together in California, same HS, big brother / little brother** (`FIXED-JR`) | Bond fixed; pro reunion `TBD-JR` | Davis two classes ahead: mentor on the field (Crawford scout-team reps to senior Davis) and off it. Whether they reunite in the league before Carolina is unwritten — do not pre-write it. College programs remain `TBD-RTG`. |
+| Crawford ↔ Davis | QB ↔ WR, eventually — **grew up together in California, same HS (Santa Margarita, Trinity League), big brother / little brother** (`FIXED-JR`) | Bond fixed; pro reunion `TBD-JR` | Davis two classes ahead. Founding event defined (JR 2026-12-11): Crawford Fr/Davis Jr — Cinderella run to the Trinity League championship vs Mater Dei, both set league records, lose 42–35 (Davis 12–184–2; Crawford 327 pass/3 TD + 68 rush/1 TD); Davis Sr/Crawford So rematch — win 49–42 for Santa Margarita's first league title (Davis 14–263–4; Crawford 391 pass/5 TD + 57 rush/2 TD). Whether they reunite in the league before Carolina is unwritten. College programs `TBD-RTG`. Crawford's file still says Oceanside — superseded, rewrite pending. |
 | Crawford ↔ Franklin | QB ↔ HB | `TBD-RTG` | Same. |
 | Davis ↔ Franklin | WR ↔ HB | `TBD-RTG` | Same. |
 
@@ -21,8 +21,12 @@ mentor / rival / brothers-in-arms / TBD-RTG / TBD-JR` — plain words are fine.
 - **Crawford:** parents Theodore & Denise Crawford, sister Alana, brother
   Caleb, best friend Deshawn Price, partner Brianna Cole — all
   `INVENTED-DRAFT`, see [george-crawford-qb.md](george-crawford-qb.md).
-- **Davis:** family cast `TBD-JR`; personality seeds (artist-technician,
-  anti-diva multitudes) drafted in his file.
+- **Davis:** full origin v0.2 — parents Andre (barbershop, ex-JUCO WR) &
+  Vanessa (elementary teacher), only child; best friend Terrell Johnson
+  (Santa Margarita CB), partner Sanaa Brooks (track/photography); chief
+  rival Kameron Ellis (Mater Dei corner). Personality sliders
+  `[4,6,7,6,5,8]`, traits SPOTLIGHT_SEEKER / FILM_JUNKIE / MENTOR /
+  QUOTABLE. All `INVENTED-DRAFT` except JR-locked football facts.
 - **Franklin:** full origin drafted v0.8 (JR-approved) — father Jerome
   (longshoreman taskmaster, drills from age six), mother **Tonya** (former
   Southern sprinter, salon owner, great cook), sister **Yasira** (nursing/

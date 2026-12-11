@@ -10,7 +10,7 @@ invented early league → Panthers convergence by the 2034 era.
 | Man | School classes | College length | NFL draft | Draft expectation |
 |---|---|---|---|---|
 | Ka'Von Franklin (HB) | Oldest of the three players: **drafts at 22, ~1 yr > Davis (~21)** (`FIXED-JR`, JR timeline v0.4) | 4 calendar years, **3 playing seasons**: Tulane Fr (18, All-Conference) → transfer up So (19, elite) → injury into So playoffs → Jr (20) entire season lost to rehab → Sr (21) committee comeback behind the lead back → draft at 22 | Draft **N** (same as Davis) | Sleeper — 6th/7th round: sophomore top-100 tape priced as a committee back with a rebuilt leg (`FIXED-JR`) |
-| Trey'mane Davis (WR) | Middle; two classes ahead of Crawford | 3 years, early declare (`INVENTED-DRAFT` mechanics, JR confirms at RTG) | Draft **N** (same as Franklin) | **Top-five pick** — generational WR prospect |
+| Trey'mane Davis (WR) | Middle; two classes ahead of Crawford | 3 years, early declare (`TBD-RTG` mechanics) | Draft **N** (same as Franklin) | **Top-five pick** — generational WR prospect: HS career 378–8,620–115 receiving, started every game from freshman year, Trinity League championship game loss as Jr (Crawford Fr) and win as Sr (Crawford So) vs Mater Dei |
 | George Crawford (QB) | Youngest; HS with Davis as little brother | `TBD-RTG` | Draft **N+2** (two years after Davis/Franklin) | **Top-five pick** — highest-graded HS QB ever going into his senior year |
 
 Exact birth years stay `TBD-JR` (lock at RTG create time); the *gaps* above
@@ -19,7 +19,7 @@ Carolina HC/GM from 2034.
 
 | Era | George Crawford (QB) | Trey'mane Davis (WR) | Ka'Von Franklin (HB) | Marcus Whitfield (HC/GM) |
 |---|---|---|---|---|
-| Birth–childhood | California (Oceanside draft), two classes behind Davis | California HS with Crawford (`FIXED-JR`); hometown cast `TBD-JR` | Overlooked small-school town; city `TBD-JR` (Atlanta/Georgia vs New Orleans) | Older generation; working years unwritten |
+| Birth–childhood | California (Santa Margarita — Crawford file rewrite pending; Oceanside superseded), two classes behind Davis | Santa Margarita HS with Crawford (`FIXED-JR`); Rancho Santa Margarita family cast drafted v0.2 | Overlooked small-school town; city `TBD-JR` (Atlanta/Georgia vs New Orleans) | Older generation; working years unwritten |
 | High school | Generational senior year: highest-graded HS QB ever | Generational senior year; big brother/mentor to freshman Crawford | 2-star at Carver (District 9-4A) with a mind-boggling career (6,911 rush yds/90 TD, 101 rec/1,251/14 — CMC hybrid); no big offers (Tulane only FBS) — LSU camp dismissal at 170 lb as a junior, then ghosted after his 280-yard/6-TD senior night in front of an LSU scout (`FIXED-JR` v0.10, supersedes the pulled-offer version); physical arc 170→185→187 senior year | Already coaching (`CANON-SPEC` anchors only) |
 | College | `TBD-RTG` — CFB 27 | `TBD-RTG`; 3-and-out path draft | `FIXED-JR` shape, lived in RTG: Tulane Fr → transfer up (destination decided at the post-freshman portal moment, `TBD-RTG`) → elite So → horrific injury into So playoffs → Jr lost to rehab → Sr committee comeback | `TBD-JR` biography |
 | Pre-launch league | Early path invented, divorced from Carolina | Same; top-five draft | Same; 6th/7th-round fall caused by the junior-postseason injury (`FIXED-JR` shape) | **Bears OC under Ben Johnson, 2028–2033** (`CANON-SPEC`) |
