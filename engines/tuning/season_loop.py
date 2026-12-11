@@ -619,7 +619,8 @@ def walk_season(run, *, runner=None, python=None, max_weeks=MAX_SEASON_STOPS, wo
                 run_dir=os.path.join(run_dir, "release") if run_dir else None)
         t0 = time.time()
         res = advance(run, runner=runner, python=python, run_dir=run_dir,
-                      allow_changed_save=allow_changed_save, year=year)
+                      allow_changed_save=allow_changed_save,
+                      **({"year": year} if year is not None else {}))
         res["advance_s"] = round(time.time() - t0, 1)
         stops.append(res)
         if res.get("status") != "ok":

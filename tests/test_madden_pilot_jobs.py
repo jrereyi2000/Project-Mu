@@ -504,21 +504,25 @@ def test_general_pixel_reread_accepts_any_ocr_slip_when_both_digits_match(tmp_pa
                                {"year": 2026, "phase": "WEEK", "week": 13},
                                tile="TUNE-PSHD", reread_year=2026, reread_week=13) is False
 
-    # Real P5SH3 fixture: 0028_HUB_WEEKLY.png (hub 2026/13, OCR read 2026/18) STOPS now — the
-    # pixels do draw 13, and that is exactly the two-digit read the hand-off forbids trusting.
+    # Real P5SH3 fixture: 0028_HUB_WEEKLY.png (hub 2026/13, OCR read 2026/18) STOPS — the pixels
+    # do draw 13, and that is exactly the two-digit read the hand-off forbids trusting. Since
+    # M-4441 F3 the stop happens one layer earlier: the band disagrees with OCR's 18, so
+    # `read_header` leaves the header unproven and `_verify_loaded` refuses the unproven week
+    # instead of settling it on the reread (the two-digit rule above still holds on its own).
     fixture = Path("data/tuning/seasons/P5SH3/week_10/steps/0028_HUB_WEEKLY.json")
     if fixture.is_file():
         data = _json.loads(fixture.read_text())
         real_frame = Frame(fixture.with_suffix(".png"), lines=data["lines"], words=data["words"])
         assert header_band.reread_week_digits(real_frame) == 13
+        assert jobs.read_header(real_frame) == {"year": 2026, "phase": "WEEK", "week": None}
         stopped_13 = []
         pilot = _NS(dry_run=False, frame=real_frame, tile_verified_this_run="TUNE-P5SH3",
                     stop=lambda msg, *a, **kw: stopped_13.append((msg, kw.get("safety"))))
         jobs._verify_loaded(pilot, "CAREER-TUNE-P5SH3", tmp_path, disk=disk_13)
         out = capsys.readouterr().out
-        assert "refusing the two-digit week 13 on a pixel reread" in out
-        assert stopped_13 and "refusing to sim the wrong save" in stopped_13[0][0]
-        assert stopped_13[0][1] is True
+        assert stopped_13 and stopped_13[0][1] is True
+        assert ("refusing the two-digit week 13 on a pixel reread" in out
+                or "no readable digit" in stopped_13[0][0])
 
     # Real PSHD week_09 0024 fixture (tracked): pixels draw 2026/9, OCR read 2028/8. The year is
     # proved from the pixels and **differs from the OCR year**, so the week digit from the same
