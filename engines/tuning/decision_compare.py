@@ -702,6 +702,16 @@ def trade_window_note(entry):
             + " (the season predates gm_week_runs); those weeks count on fantasy projections alone")
 
 
+def _signed_by_jr(entry):
+    """True when `entry` is a record JR signed: `accepted_by` exactly `JR` and an `M-<digits>` board decision.
+
+    The same test guards both the file reader and the scorer (M-4495 N1, M-4528 N4): a record that cannot prove
+    JR's authority is not an exception, however it reached the list.
+    """
+    return (isinstance(entry, dict) and entry.get("accepted_by") == "JR"
+            and isinstance(entry.get("decision"), str) and re.fullmatch(r"M-\d+", entry["decision"]))
+
+
 def read_acceptance_exceptions(path=None):
     """JR's recorded gate exceptions, from `data/tuning/acceptance_exceptions.json` (M-4449).
 
@@ -730,8 +740,7 @@ def read_acceptance_exceptions(path=None):
         return []
     return [e for e in entries
             if isinstance(e, dict) and e.get("gate") and e.get("seasons")
-            and e.get("accepted_by") == "JR"
-            and isinstance(e.get("decision"), str) and re.fullmatch(r"M-\d+", e["decision"])]
+            and _signed_by_jr(e)]
 
 
 def accepted_exception(exceptions, gate, database, seasons, missing_by_season):
@@ -741,13 +750,17 @@ def accepted_exception(exceptions, gate, database, seasons, missing_by_season):
     report cannot name is not proven to be the one the acceptance was made on), the same season window, and each
     season's missing weeks equal to the recorded ones — a season the record does not list must have no shortfall,
     and an extra missing week in a listed season is outside the acceptance. An exception therefore never
-    generalizes to another database, season or week.
+    generalizes to another database, season or week. A record also has to prove JR's authority (`accepted_by`
+    exactly `JR`, an `M-<digits>` decision) here as well as in the reader, so a caller that builds the list
+    itself (`compare_decisions(acceptance=)`) cannot score a forged one (M-4528 N4).
     """
     if not exceptions or not database:
         return None
     want_seasons = sorted(int(s) for s in seasons)
     want_missing = {int(s): sorted(int(w) for w in weeks) for s, weeks in (missing_by_season or {}).items()}
     for entry in exceptions:
+        if not _signed_by_jr(entry):
+            continue
         if entry.get("gate") != gate or entry.get("database") != database:
             continue
         if sorted(int(s) for s in entry.get("seasons") or []) != want_seasons:

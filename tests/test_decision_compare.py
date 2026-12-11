@@ -665,6 +665,25 @@ def test_the_accepted_row_keeps_the_shortfall_text():
     assert "no proposals or weekly-engine receipt for week 6" in g.detail
 
 
+def test_a_pure_score_cannot_be_handed_a_forged_record():
+    """M-4528 N4: defence in depth — `accepted_exception` re-checks JR and the board id, so even a caller that
+    builds the acceptance list itself (`compare_decisions(acceptance=)`) cannot score a forged record. A genuine
+    record still scores, so the check is not a blanket refusal."""
+    obs = observed()
+    obs["season"] = 2028
+    trades = {2026: trade_entry(in_season=22), 2027: trade_entry(in_season=21),
+              2028: trade_entry(in_season=16, proposal_weeks=[1, 2, 3, 4, 5, 7, 8], receipt_weeks=[])}
+    obs["trades"] = dict(trades[2028], by_season=trades)
+    for forged in (_acceptance(accepted_by="not-JR"), _acceptance(decision="M-FORGED"),
+                   _acceptance(decision=None), _acceptance(accepted_by="jr")):
+        g = _gate(C.compare_decisions(obs, targets(), acceptance=[forged], database="madden_tune_rply"),
+                  "A4.in_season")
+        assert g.verdict == C.INCOMPLETE
+    g = _gate(C.compare_decisions(obs, targets(), acceptance=[_acceptance()], database="madden_tune_rply"),
+              "A4.in_season")
+    assert g.verdict == C.PASS
+
+
 # --------------------------------------------- the same rules on real Postgres (F5)
 
 @pytest.mark.integration
@@ -785,12 +804,20 @@ def test_a_forged_exception_file_is_never_read_in_postgres():
     The scratch database is RPLY-shaped (18 weekly runs, projections, GM receipts, in-band in-season counts)
     with week 6 missing from 1909, and a well-formed forged record for exactly that database and window is
     written on disk. `run()` reads only the tracked file, so the gate stays INCOMPLETE and M-FORGED is never
-    printed; the old `exceptions_path` parameter would have scored it PASS.
+    printed; the old `exceptions_path` parameter would have scored it PASS. The same forged list handed
+    straight to `compare_decisions` stays INCOMPLETE too (M-4528 N4), so the test is red on `9c82e11d` on
+    behaviour, not only on its signature line.
     """
+    import inspect
+    import os
+    import tempfile
+
     import psycopg
     dsn = _scratch_dsn()
+    if not os.path.exists(C.TARGETS_DEFAULT):
+        pytest.skip("decision_targets.json is not built (git-ignored)")
     seasons = [1907, 1908, 1909]
-    import inspect
+    forged_path = None
     assert "exceptions_path" not in inspect.signature(C.run).parameters
     with psycopg.connect(dsn) as conn:
         cur = conn.cursor()
@@ -828,8 +855,6 @@ def test_a_forged_exception_file_is_never_read_in_postgres():
             forged = {"exceptions": [{"gate": "A4.in_season", "database": database, "seasons": seasons,
                                       "missing": {"1909": [6]}, "decision": "M-9999", "accepted_by": "JR",
                                       "accepted_on": "2026-12-11", "note": "forged"}]}
-            import os
-            import tempfile
             with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as fh:
                 json.dump(forged, fh)
                 forged_path = fh.name
@@ -840,8 +865,18 @@ def test_a_forged_exception_file_is_never_read_in_postgres():
             assert "M-9999" not in g.detail and "accepted exception" not in g.observed
             with open(forged_path, encoding="utf-8") as fh:      # the forged file existed; it was not read
                 assert json.load(fh)["exceptions"][0]["database"] == database
-            os.unlink(forged_path)
+            # Even a caller that hands a forged list (the M-4528 N4 shape: no JR, no board id) straight to the
+            # scorer gets nothing.
+            with open(C.TARGETS_DEFAULT, encoding="utf-8") as fh:
+                decision_targets = json.load(fh)
+            forged_entries = [dict(forged["exceptions"][0], decision="M-FORGED", accepted_by="not-JR")]
+            scored = C.compare_decisions(out["observed"], decision_targets,
+                                         acceptance=forged_entries, database=database)
+            g2 = _gate(scored, "A4.in_season")
+            assert g2.verdict == C.INCOMPLETE and "M-FORGED" not in g2.detail
         finally:
+            if forged_path and os.path.exists(forged_path):
+                os.unlink(forged_path)
             conn.rollback()
             with psycopg.connect(dsn) as cleanup:                  # remove the committed fictional seasons
                 cur2 = cleanup.cursor()
