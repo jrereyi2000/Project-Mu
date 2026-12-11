@@ -77,6 +77,42 @@
         "spawned": "2026-12-11",
         "last_touched": "2028 Week 1",
         "thread_state": "Opened by JR. Starter = his three texts: 'bro that catch 😭😭' / 'did coach say anything about you' / 'you coming home? I need your grey hoodie'. Open loop: the grey hoodie; his question about what the coach said."
+      },
+      {
+        "person": "mama-rose",
+        "name": "Mama Rose Franklin",
+        "channel": "imessage",
+        "label": "franklin-mama-rose-imessage",
+        "session_id": "ses_mu_1797028835_22381",
+        "status": "active",
+        "slots": "1 of max 2 (iMessage); no IG thread exists",
+        "spawned": "2026-12-11",
+        "last_touched": "2028 Week 1",
+        "thread_state": "Opened by JR. Her 0:21 voice note (phone locked out again; come eat Sunday; don't let Jerome run him up the levee before church) was answered by JR: 'ofc mama ill be there'. Seeded to continue from that line. Open loops: the Sunday visit, her phone lockout."
+      },
+      {
+        "person": "tonya",
+        "name": "Tonya Franklin",
+        "channel": "imessage",
+        "label": "franklin-tonya-imessage",
+        "session_id": "ses_mu_1797028837_24145",
+        "status": "active",
+        "slots": "1 of max 2 (iMessage); no IG thread exists",
+        "spawned": "2026-12-11",
+        "last_touched": "2028 Week 1",
+        "thread_state": "Opened by JR. Her two texts (the vertical fourth-quarter video she has not sent; plates in the fridge and bring the laundry) were answered by JR: 'im here it's in the car'. Seeded to continue from that line. Open loops: the promised video, the laundry. Cross-thread: he also told Mama Rose he'll be there Sunday and Dre the ribbing line."
+      },
+      {
+        "person": "dre",
+        "name": "DeAndre 'Dre' Coleman",
+        "channel": "imessage",
+        "label": "franklin-dre-imessage",
+        "session_id": "ses_mu_1797028837_08196",
+        "status": "active",
+        "slots": "1 of max 2 (iMessage); no IG thread exists",
+        "spawned": "2026-12-11",
+        "last_touched": "2028 Week 1",
+        "thread_state": "Opened by JR. His three texts (receiver joke; 'damn near 200 yards'; weights at 6) were answered by JR: 'you know im like that'. Seeded to continue from that line. No promises. The 13-year group chat stays unnamed and unwritten."
       }
     ]
   },
@@ -111,8 +147,8 @@
       },
       "tonya": {
         "label": "franklin-tonya-imessage",
-        "session_id": null,
-        "status": "thread only (homepage)",
+        "session_id": "ses_mu_1797028837_24145",
+        "status": "active person session",
         "last_touched": "2028 Week 1"
       },
       "malik": {
@@ -123,8 +159,8 @@
       },
       "mama-rose": {
         "label": "franklin-mama-rose-imessage",
-        "session_id": null,
-        "status": "thread only (homepage); unplayed voice note",
+        "session_id": "ses_mu_1797028835_22381",
+        "status": "active person session",
         "last_touched": "2028 Week 1"
       },
       "yasira": {
@@ -141,8 +177,8 @@
       },
       "dre": {
         "label": "franklin-dre-imessage",
-        "session_id": null,
-        "status": "thread only (homepage)",
+        "session_id": "ses_mu_1797028837_08196",
+        "status": "active person session",
         "last_touched": "2028 Week 1"
       },
       "cell": {
@@ -205,5 +241,5 @@
     }
   ],
   "last_updated": "2026-12-11",
-  "updated_by": "canon-timeline (Yasira + Malik person sessions spawned at JR's word)"
+  "updated_by": "canon-timeline (person sessions opened from JR's inline replies: Mama Rose, Tonya, Dre)"
 }
