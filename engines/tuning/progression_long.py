@@ -3,6 +3,8 @@ Long-horizon progression scoring (LONG_HORIZON_PROGRESSION_FIT_PLAN §2.3–§2.
 
   python3 -m engines.tuning.progression_long <snapshot.json> --seasons 20 --seeds 0,1,2 --measure-only
                                           [--targets data/tuning/decision_targets.json]
+                                          [--careers data/history/nfl_careers_through_2025.csv]
+                                          [--no-combined]
                                           [--rply-dir data/tuning/seasons/RPLY]
                                           [--out data/tuning/progression_long_measure.json]
                                           [--no-spike] [--spike-seasons 5] [--spike-cap-s 1800]
@@ -40,8 +42,20 @@ Scoring: per gate error = |observed - target| / tolerance, capped at 5.0 (A1 ±1
 A6 shares ±0.10 with the monotonic check scored as one error unit per ascending adjacent pair; A7 median ±2 and
 shares ±0.10). long_error is the mean of capped gate errors over measured gates. A gate with n < MIN_COHORT
 (decision_targets.MIN_COHORT, 15) is NOT MEASURED and contributes a fixed 2.0 to the mean instead of passing
-silently (plan §2.3, thresholds "no silent pass"); the report names every penalised gate. The §2.5 combined
-search score (0.5 * shape + 0.5 * long) belongs to the search driver, not here.
+silently (plan §2.3, thresholds "no silent pass"); the report names every penalised gate. A horizon that cannot
+measure a required cohort therefore degrades long_error through that penalty and never raises.
+
+The §2.5 combined score lives here too: score_long(history, targets) -> {long_error, gates, penalised, cohorts}
+and combined_score(history, careers, targets) -> one dict per evaluation with score, shape_error, long_error,
+gates, penalised and detail. Weights default to (0.5, 0.5) = 0.5 * shape_error + 0.5 * long_error and are refused
+unless they sum to 1.0 (never silently normalised). shape_error is the existing progression_fit.score() shape half
+only (the mean of its `shape.*` entries); the survivor-biased cross-section career half (`career.*`, today's score)
+is still computed and reported in detail but EXCLUDED from the objective — JR's Q4 answer: the career component is
+a complement in reporting and is replaced in the objective, because A1/A2 now measure careers directly. The search
+driver that minimises this objective is a later unit (plan §2.7, U6); its fork/batch search evaluates candidates
+in parallel from one incumbent, so its acceptance order differs from the sequential progression_fit.fit() and its
+results are not bit-comparable to it (plan R11). progression_fit.fit(long_scorer=...) takes this score as an
+optional objective; with no scorer it keeps today's behaviour exactly.
 
 Two caveats this module prints wherever A1/A2 are reported:
 - **Who exits is tuned; how many is pinned.** The shared exit step scales every hazard by one factor so the
@@ -88,6 +102,7 @@ SHARE_TOL = 0.10
 ROOKIE_MEDIAN_TOL = 2.0
 GATE_ERROR_CAP = 5.0
 NOT_MEASURED_PENALTY = 2.0
+COMBINED_WEIGHTS = (0.5, 0.5)              # §2.5 search objective: 0.5 * shape_error + 0.5 * long_error (JR Q4)
 MIN_RUNWAY_A1 = 12                         # entry_season <= horizon_last - 11
 MIN_RUNWAY_A6 = 4                          # entry_season <= horizon_last - 3
 STARTED_GAMES = 8                          # the real "started season" bar, reused by proxy P1
@@ -374,6 +389,100 @@ def long_error(detail):
             values.append(min(gate["error"], GATE_ERROR_CAP))
     total = values + [NOT_MEASURED_PENALTY] * len(penalised)
     return (round(sum(total) / len(total), 4) if total else None), penalised
+
+
+# ---------------------------------------------------------------- combined score (§2.5)
+
+def score_long(history, targets, proxy="P1"):
+    """The long half of the §2.5 objective for one retained history: {long_error, gates, penalised, cohorts}.
+    Built entirely on U2's cohorts()/gate_detail()/long_error(), so an unmeasurable cohort degrades through the
+    2.0 NOT MEASURED penalty and never raises; `penalised` names the gates that were charged it."""
+    co = cohorts(history)
+    gates = gate_detail(co, targets, proxy=proxy)
+    value, penalised = long_error(gates)
+    return {"long_error": value, "gates": gates, "penalised": penalised, "cohorts": co}
+
+
+def _weights(weights):
+    """Validate the §2.5 weight pair: two non-negative numbers that sum to 1.0. A pair that does not is refused,
+    never silently normalised."""
+    try:
+        w_shape, w_long = (float(w) for w in weights)
+    except (TypeError, ValueError):
+        raise ValueError(f"combined weights must be a pair of numbers, got {weights!r}")
+    if w_shape < 0 or w_long < 0:
+        raise ValueError(f"combined weights must be non-negative, got {weights!r}")
+    if abs((w_shape + w_long) - 1.0) > 1e-9:
+        raise ValueError(f"combined weights must sum to 1.0, got {w_shape + w_long:g}")
+    return w_shape, w_long
+
+
+def combine(shape_error, long_error, weights=COMBINED_WEIGHTS):
+    """0.5 * shape_error + 0.5 * long_error (or the given weights). A component with nothing to measure on its own
+    degrades to the other one rather than raising; only two empty halves give None."""
+    w_shape, w_long = _weights(weights)
+    if shape_error is None and long_error is None:
+        return None
+    if long_error is None:
+        return round(shape_error, 4)
+    if shape_error is None:
+        return round(long_error, 4)
+    return round(w_shape * shape_error + w_long * long_error, 4)
+
+
+def _mean_prefix(rows, prefix):
+    values = [r["error"] for r in rows if str(r.get("key", "")).startswith(prefix)]
+    return round(sum(values) / len(values), 4) if values else None
+
+
+def combined_score(history, careers, targets, proxy="P1", weights=COMBINED_WEIGHTS):
+    """§2.5: one dict per evaluation: {score, shape_error, long_error, gates, penalised, detail}.
+
+    score = weights[0] * shape_error + weights[1] * long_error (default 0.5/0.5; a pair that does not sum to 1.0
+    is refused). shape_error is progression_fit.score()'s SHAPE half only — the mean of its `shape.*` errors —
+    because that is the part of the 5-season score the long horizon does not already measure. The survivor-biased
+    cross-section career half (`career.*`) is still computed and reported in `detail` (it is today's score,
+    `detail["legacy_score"]`) but is excluded from the combined objective: JR's Q4 answer, complement in
+    reporting and replace in the objective, because A1/A2 now measure careers directly.
+
+    `detail` is a plain dict: the shape and career rows, the legacy rows and score, the weights, the proxy and the
+    per-gate detail. The short row list a report prints is `objective_rows()`, the legacy rows plus one `long.<gate>`
+    row per gate whose error is the one the objective charges (2.0 for a NOT MEASURED gate).
+    """
+    w_shape, w_long = _weights(weights)
+    legacy_score, rows = PF.score(history, careers)
+    shape_error = _mean_prefix(rows, "shape.")
+    career_error = _mean_prefix(rows, "career.")
+    long = score_long(history, targets, proxy=proxy)
+    score = combine(shape_error, long["long_error"], (w_shape, w_long))
+    detail = {
+        "shape_error": shape_error,
+        "career_error": career_error,
+        "shape_rows": [r for r in rows if str(r.get("key", "")).startswith("shape.")],
+        "career_rows": [r for r in rows if str(r.get("key", "")).startswith("career.")],
+        "legacy_rows": rows,
+        "legacy_score": legacy_score,
+        "long_error": long["long_error"],
+        "gates": long["gates"],
+        "penalised": long["penalised"],
+        "weights": [w_shape, w_long],
+        "proxy": proxy,
+    }
+    return {"score": score, "shape_error": shape_error, "long_error": long["long_error"],
+            "gates": long["gates"], "penalised": long["penalised"], "detail": detail}
+
+
+def objective_rows(combined):
+    """The combined evaluation as report-shaped rows: every legacy shape/career row plus one `long.<gate>` row per
+    gate. A NOT MEASURED gate carries the fixed 2.0 the objective charges it, so the rows sum to the objective's
+    own terms instead of hiding a gate the search was penalised for."""
+    rows = list((combined.get("detail") or {}).get("legacy_rows") or [])
+    for gate in combined.get("gates") or []:
+        rows.append({"key": f"long.{gate['gate']}", "sim": gate.get("observed"), "target": gate.get("target"),
+                     "tol": gate.get("tolerance"),
+                     "error": gate["error"] if gate.get("error") is not None else NOT_MEASURED_PENALTY,
+                     "n": gate.get("n"), "status": gate.get("status")})
+    return rows
 
 
 # ---------------------------------------------------------------- RPLY fidelity
@@ -710,10 +819,17 @@ def format_report(report):
              f"{cost['wall_s']:.0f} s wall for the measurement replays",
              f"- **Long error (P1): {le['pooled']}** (per seed: "
              f"{', '.join(f'{s:.3f}' for s in le['by_seed'].values())}); "
-             f"penalised NOT MEASURED gates: {', '.join(le['penalised']) or 'none'}",
-             "- **`applied: false`** — nothing was written to `engines/progression.py`; these numbers recommend "
-             "nothing on their own. The search driver is a later unit.", "",
-             "## Caveats carried with every A1/A2 number", "",
+             f"penalised NOT MEASURED gates: {', '.join(le['penalised']) or 'none'}"]
+    comb = report.get("combined")
+    if comb:
+        cp = comb["pooled"]
+        w0, w1 = comb["weights"]
+        lines.append(f"- **Combined score (P1): {cp['score']}** = {w0:g} × shape error {cp['shape_error']} + "
+                     f"{w1:g} × long error {cp['long_error']}; the career.* cross-section half of today's score is "
+                     f"reported below and excluded from the objective (JR Q4)")
+    lines += ["- **`applied: false`** — nothing was written to `engines/progression.py`; these numbers recommend "
+              "nothing on their own. The search driver is a later unit.", "",
+              "## Caveats carried with every A1/A2 number", "",
              "- **Who exits is tuned; how many is pinned.** The shared exit step scales hazards so expected exits "
              "equal the reference rookie class size each season (plan S8), so career-length level follows snapshot "
              "inflow; exit constants redistribute who leaves and move A1/A2 only through composition and the forced "
@@ -741,6 +857,24 @@ def format_report(report):
     p2 = report["gates"].get("A6_P2") or []
     if p2:
         lines += ["### A6 sensitivity: P2 (starter alone)", ""] + _gate_table(p2) + [""]
+
+    if comb:
+        cp = comb["pooled"]
+        w0, w1 = comb["weights"]
+        lines += ["## Combined score (§2.5)", "",
+                  f"**combined = {w0:g} × shape_error + {w1:g} × long_error.** The career half of today's "
+                  "cross-section score (survivor-biased: 1,713 of 1,886 careers still going) is reported beside it "
+                  "and excluded from the objective, because A1/A2 now measure careers directly (JR Q4: complement "
+                  "in reporting, replace in objective). The search driver that minimises this is a later unit; its "
+                  "batch acceptance order differs from the sequential fit (plan R11).",
+                  "", "| seed | shape error | long error | combined | penalised gates |", "|---|---|---|---|---|"]
+        for seed, row in comb["by_seed"].items():
+            lines.append(f"| {seed} | {row['shape_error']} | {row['long_error']} | {row['score']} | "
+                         f"{', '.join(row['penalised']) or 'none'} |")
+        lines += [f"| **pooled** | {cp['shape_error']} | {cp['long_error']} | **{cp['score']}** | "
+                  f"{', '.join(cp['penalised']) or 'none'} |",
+                  "", f"Career targets from `{comb.get('careers') or 'careers CSV'}`; the pooled shape error is the "
+                  "mean of the per-seed shape halves, the pooled long error is scored over the pooled cohorts.", ""]
 
     lines += ["## A1 censoring and Kaplan–Meier sensitivity", "",
               "| group | n completed | n censored | completed median | mean | KM median | censored share |",
@@ -846,14 +980,20 @@ def _target_subset(targets):
     }
 
 
-def measure(snapshot, seasons=20, seeds=(0,), targets=None, rply_dir=DEFAULT_RPLY, spike=True,
+def measure(snapshot, seasons=20, seeds=(0,), targets=None, careers=None, rply_dir=DEFAULT_RPLY, spike=True,
             spike_seasons=5, spike_cap_s=1800, snapshot_path=None, log=None):
-    """Run the retained replay per seed, pool the careers, score, and build the report payload. No search."""
+    """Run the retained replay per seed, pool the careers, score, and build the report payload. No search.
+
+    `careers` (progression_fit.career_targets()) is optional: when supplied, every seed's replay is also scored
+    through combined_score() and the report prints the §2.5 combined score beside the long error (shape half from
+    the same replay, career half reported in detail and excluded from the objective). The existing report keys
+    (gates, long_error, cohorts, fidelity, ...) are unchanged when it is None, so the Wave-0 report shape holds."""
     log = log or (lambda *_: None)
     targets = targets or _load_json(DEFAULT_TARGETS) or {}
     seeds = tuple(seeds) or (0,)
     t_start = time.time()
-    careers, per_seed_seconds, per_seed_error, histories = [], [], {}, []
+    careers_pool, per_seed_seconds, per_seed_error, histories = [], [], {}, []
+    combined_by_seed = {}
     for seed in seeds:
         t0 = time.time()
         history = PF.replay(snapshot, seasons=seasons, seed=seed, retain_players=True)
@@ -861,16 +1001,36 @@ def measure(snapshot, seasons=20, seeds=(0,), targets=None, rply_dir=DEFAULT_RPL
         per_seed_seconds.append(seconds)
         histories.append(history)
         log(f"seed {seed}: {seasons} seasons in {seconds:.1f} s ({seconds / max(1, seasons):.2f} s/season)")
-        careers.extend(_career_records(history))
+        careers_pool.extend(_career_records(history))
         detail = gate_detail(cohorts(history), targets, proxy="P1")
         per_seed_error[seed] = long_error(detail)[0]
+        if careers is not None:
+            combined = combined_score(history, careers, targets, proxy="P1")
+            combined_by_seed[seed] = {"score": combined["score"], "shape_error": combined["shape_error"],
+                                      "long_error": combined["long_error"],
+                                      "penalised": combined["penalised"]}
     first, last, _ = _horizon(histories[0])
-    pooled = cohorts_from_careers(careers, first, last)
+    pooled = cohorts_from_careers(careers_pool, first, last)
     gates_p1 = gate_detail(pooled, targets, proxy="P1")
     gates_p2 = gate_detail(pooled, targets, proxy="P2")
     gates_p2 = [g for g in gates_p2 if g["gate"].startswith("A6.")]
     value, penalised = long_error(gates_p1)
     measure_wall = time.time() - t_start
+
+    combined_block = None
+    if careers is not None:
+        shape_values = [c["shape_error"] for c in combined_by_seed.values() if c["shape_error"] is not None]
+        shape_pooled = round(statistics.mean(shape_values), 4) if shape_values else None
+        combined_block = {
+            "weights": list(COMBINED_WEIGHTS),
+            "proxy": "P1",
+            "note": "0.5 * shape_error + 0.5 * long_error (plan §2.5); the career.* cross-section half of today's "
+                    "score is reported in detail and excluded from this objective (JR Q4)",
+            "careers": ((careers.get("meta") or {}).get("source")),
+            "pooled": {"score": combine(shape_pooled, value), "shape_error": shape_pooled, "long_error": value,
+                       "gates": gates_p1, "penalised": penalised, "seeds": len(seeds)},
+            "by_seed": combined_by_seed,
+        }
 
     fid = fidelity(histories[0], rply_dir)
     spike_out = None
@@ -897,6 +1057,7 @@ def measure(snapshot, seasons=20, seeds=(0,), targets=None, rply_dir=DEFAULT_RPL
         "cohorts": pooled,
         "gates": {"P1": gates_p1, "A6_P2": gates_p2},
         "long_error": {"pooled": value, "by_seed": per_seed_error, "penalised": penalised},
+        "combined": combined_block,
         "fidelity": fid,
         "spike": spike_out,
         "applied": False,
@@ -914,6 +1075,10 @@ def main(argv=None):
     ap.add_argument("--measure-only", action="store_true",
                     help="required: this unit measures; the search driver is a later unit")
     ap.add_argument("--targets", default=DEFAULT_TARGETS, help="decision_targets.json")
+    ap.add_argument("--careers", default=PF.CAREERS_CSV,
+                    help="career-totals CSV for the combined score (default: the fit's own careers CSV)")
+    ap.add_argument("--no-combined", action="store_true",
+                    help="report the long error only (no §2.5 combined score, no careers CSV read)")
     ap.add_argument("--rply-dir", default=DEFAULT_RPLY, help="RPLY season reports directory")
     ap.add_argument("--out", default=DEFAULT_OUT, help="measurement JSON (the markdown report goes next to it)")
     ap.add_argument("--no-spike", action="store_true", help="skip the (B) retirement-policy spike")
@@ -935,7 +1100,15 @@ def main(argv=None):
     if targets is None:
         print(f"targets file missing or unreadable: {args.targets}", file=sys.stderr)
         return 2
-    report = measure(snapshot, seasons=args.seasons, seeds=seeds, targets=targets, rply_dir=args.rply_dir,
+    careers = None
+    if not args.no_combined:
+        try:
+            careers = PF.career_targets(args.careers)
+        except OSError as exc:
+            print(f"careers file unreadable ({exc}); reporting the long error without a combined score",
+                  file=sys.stderr)
+    report = measure(snapshot, seasons=args.seasons, seeds=seeds, targets=targets, careers=careers,
+                     rply_dir=args.rply_dir,
                      spike=not args.no_spike, spike_seasons=args.spike_seasons, spike_cap_s=args.spike_cap_s,
                      snapshot_path=os.path.abspath(args.snapshot),
                      log=lambda m: print(m, file=sys.stderr, flush=True))
@@ -943,6 +1116,11 @@ def main(argv=None):
     print(f"measured {report['cost']['mean_seconds_per_season']:.2f} s/season "
           f"(wall {report['cost']['wall_s']:.0f} s); long error {report['long_error']['pooled']}; "
           f"penalised: {', '.join(report['long_error']['penalised']) or 'none'} -> {out}, {md}")
+    comb = report.get("combined")
+    if comb:
+        cp = comb["pooled"]
+        print(f"combined score {cp['score']} (shape {cp['shape_error']}, long {cp['long_error']}; "
+              f"weights {comb['weights'][0]:g}/{comb['weights'][1]:g})")
     for g in report["gates"]["P1"]:
         if g["gate"].startswith(("A1.", "A2.")) or g["gate"] in ("A7.median_games", "A6.monotonic"):
             print(f"  {g['gate']}: n={g['n']} observed={g['observed']} target={g['target']} "

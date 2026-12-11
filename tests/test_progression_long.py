@@ -436,3 +436,166 @@ def test_cli_refuses_without_measure_only(tmp_path, monkeypatch):
 
     monkeypatch.setattr(pf, "replay", _bomb)
     assert pl.main([str(path)]) == 2
+
+
+# ==============================================================================================
+# §2.5 combined score + long-scoring integration in progression_fit.fit (U5). Appended by U5; every
+# test above is unchanged.
+# ==============================================================================================
+import pytest
+
+
+def _careers():
+    """A synthetic career-target block in progression_fit.career_targets() shape (no CSV read)."""
+    return {"years_share": {"0": 0.20, "1-2": 0.30, "3-5": 0.30, "6+": 0.20},
+            "games_rel": {"0": 1.0, "1-2": 0.85, "3-5": 0.55, "6+": 0.25},
+            "retention_biased": {},
+            "meta": {"source": "synthetic", "careers": 4, "active": 4, "last_season": 2026}}
+
+
+def _scored_history(specs, avg_age=27.0):
+    """A retained history that progression_fit.score() can also score: a start shape, a per-season shape with a
+    years-pro breakdown and an empty games block, so the shape.* and career.* rows are hand-computable. With
+    avg_age == 27.0 (the start) the shape error is 0.0; with 28.0 the age row alone is |28-27|/0.5 = 2.0."""
+    h = _history(specs)
+    h["start"] = {"count_90_plus": 40, "avg_ovr": 72.0, "avg_age": 27.0, "groups": {}}
+    for s in h["seasons"]:
+        s["shape"] = {"count_90_plus": 40, "avg_ovr": 72.0, "avg_age": avg_age,
+                      "years_share": {"0": 0.10, "1-2": 0.30, "3-5": 0.40, "6+": 0.20}, "groups": {}}
+        s["games"] = {}
+        s["retention"] = {}
+    return h
+
+
+def _five_qbs():
+    # five completed careers of 3..7 seasons: every gate's cohort is below MIN_COHORT 15
+    return [_spec(pid, length=length) for pid, length in enumerate([3, 4, 5, 6, 7], start=1)]
+
+
+def test_score_long_is_the_penalty_path_end_to_end():
+    history = _scored_history(_five_qbs())
+    long = pl.score_long(history, _targets())
+    # n=5 for A1/A2/A6/A7 and no measured A6 round: every gate is NOT MEASURED and contributes exactly 2.0
+    assert long["long_error"] == 2.0
+    assert {"A1.QB", "A2.QB"} <= set(long["penalised"])
+    assert long["cohorts"]["A1"]["groups"]["QB"]["n_completed"] == 5
+    for gate in long["gates"]:
+        assert {"gate", "n", "observed", "target", "tolerance", "error", "status"} <= set(gate)
+        if gate["status"] == "NOT MEASURED":
+            assert gate["error"] is None and gate["gate"] in long["penalised"]
+        else:
+            assert gate["gate"] not in long["penalised"]
+
+    comb = pl.combined_score(history, _careers(), _targets())
+    assert comb["shape_error"] == 0.0                          # every season matches the start shape
+    assert comb["long_error"] == 2.0
+    assert comb["score"] == 1.0                                # 0.5 * 0 + 0.5 * 2.0
+    assert comb["score"] == round(0.5 * comb["shape_error"] + 0.5 * comb["long_error"], 4)
+    assert comb["penalised"] == long["penalised"]
+    # the survivor-biased career half is still computed and reported, just excluded from the objective
+    assert comb["detail"]["career_error"] > 0
+    assert pf.score(history, _careers())[0] == comb["detail"]["legacy_score"]
+    assert comb["detail"]["career_rows"]
+    assert all(r["key"].startswith("career.") for r in comb["detail"]["career_rows"])
+    rows = pl.objective_rows(comb)
+    assert {r["key"] for r in rows} >= {"shape.count_90_plus", "shape.avg_age", "long.A1.QB"}
+    assert next(r for r in rows if r["key"] == "long.A1.QB")["error"] == 2.0   # the penalty, visible
+
+
+def test_shape_error_is_the_shape_half_only():
+    history = _scored_history([_spec(pid, length=4) for pid in range(1, 21)], avg_age=28.0)
+    comb = pl.combined_score(history, _careers(), _targets())
+    # count_90_plus matches the start (0.0); mean age is 1.0 above it at AGE_TOL 0.5 -> 2.0; mean of the two rows
+    assert comb["shape_error"] == 1.0
+    assert {r["key"] for r in comb["detail"]["shape_rows"]} == {"shape.count_90_plus", "shape.avg_age"}
+    assert all(r["key"].startswith("shape.") for r in comb["detail"]["shape_rows"])
+    assert not any(r["key"].startswith("career.") for r in comb["detail"]["shape_rows"])
+    legacy, rows = pf.score(history, _careers())
+    assert comb["shape_error"] != legacy                          # legacy mixes the career half in
+    assert comb["detail"]["career_error"] == round(
+        sum(r["error"] for r in rows if r["key"].startswith("career."))
+        / len([r for r in rows if r["key"].startswith("career.")]), 4)
+
+
+def test_combined_weights_are_arguments_and_a_non_summing_pair_is_refused():
+    history = _scored_history([_spec(pid, length=4) for pid in range(1, 21)])
+    base = pl.combined_score(history, _careers(), _targets())
+    tweaked = pl.combined_score(history, _careers(), _targets(), weights=(0.25, 0.75))
+    assert tweaked["score"] == round(0.25 * base["shape_error"] + 0.75 * base["long_error"], 4)
+    assert tweaked["detail"]["weights"] == [0.25, 0.75]
+    for bad in ((0.6, 0.6), (0.5,), (0.5, 0.4), (1.2, -0.2), ("a", "b")):
+        with pytest.raises(ValueError):
+            pl.combined_score(history, _careers(), _targets(), weights=bad)
+    with pytest.raises(ValueError):
+        pl.combine(0.5, 0.5, weights=(0.7, 0.4))
+
+
+# ---------- fit(): default off is today's behaviour exactly ----------
+
+def test_fit_without_long_scorer_is_unchanged():
+    league = _retained_league()
+    careers = _careers()
+    result = pf.fit(league, budget=4, seed=0, seasons=2, careers=careers, hold_shape=False)
+    # Parent-red: with any stray long-scorer handling these fail — the key set gains the combined keys, the
+    # evaluations retain player records, and the history entries grow the gate fields.
+    assert set(result) == {
+        "params", "engine_params", "start_params", "score_before", "score_after", "detail_before", "detail_after",
+        "recommended", "evaluations", "budget", "seasons", "seed", "hold_shape", "history", "careers", "league",
+        "replay_after"}
+    history = pf.replay(league, seasons=2, seed=0, hold_shape=False)
+    expected, expected_detail = pf.score(history, careers)
+    assert result["score_before"] == expected
+    assert result["detail_before"] == expected_detail
+    assert result["history"] and all(set(e) == {"eval", "param", "value", "score", "accepted"}
+                                     for e in result["history"])
+    assert all("player_seasons" not in s and "exits_detail" not in s for s in result["replay_after"])
+
+
+def test_fit_with_a_long_scorer_searches_the_combined_objective():
+    league = _retained_league()
+    careers = _careers()
+    targets = _targets()
+    result = pf.fit(league, budget=4, seed=0, seasons=2, careers=careers, hold_shape=False,
+                    long_scorer=lambda h: pl.combined_score(h, careers, targets))
+    assert result["combined"] is True
+    for key in ("score_before_shape", "score_before_long", "score_before_legacy",
+                "score_after_shape", "score_after_long", "score_after_legacy",
+                "detail_before_long", "detail_after_long", "detail_before_legacy", "detail_after_legacy",
+                "penalised_before", "penalised_after"):
+        assert key in result
+    assert result["score_before"] == round(0.5 * result["score_before_shape"]
+                                          + 0.5 * result["score_before_long"], 4)
+    assert result["detail_before_long"] and all(
+        {"gate", "n", "observed", "target", "tolerance", "error", "status"} <= set(g)
+        for g in result["detail_before_long"])
+    assert all("player_seasons" in s for s in result["replay_after"])        # evaluate() retains
+    assert result["history"] and all({"gates", "long_error", "shape_error", "penalised"} <= set(e)
+                                     for e in result["history"])
+    history = pf.replay(league, seasons=2, seed=0, hold_shape=False, retain_players=True)
+    assert result["score_before"] == pl.combined_score(history, careers, targets)["score"]
+
+    # The long half really is the objective: with weights (0, 1) every candidate ties at the constant 2.0
+    # penalty, so no move is accepted and the score never leaves the long error.
+    long_only = pf.fit(league, budget=4, seed=0, seasons=2, careers=careers, hold_shape=False,
+                       long_scorer=lambda h: pl.combined_score(h, careers, targets, weights=(0.0, 1.0)))
+    assert long_only["score_before"] == long_only["score_after"] == 2.0
+    assert long_only["recommended"] == [] and long_only["params"] == {}
+
+
+def test_measure_report_prints_the_combined_score_beside_the_long_error(monkeypatch, tmp_path):
+    history = _scored_history(_five_qbs())
+    monkeypatch.setattr(pl.PF, "replay", lambda *args, **kwargs: history)
+    report = pl.measure({"_league": True}, seasons=3, seeds=(0, 1), targets=_targets(), careers=_careers(),
+                        spike=False, rply_dir=str(tmp_path))
+    assert report["long_error"]["pooled"] == 2.0
+    comb = report["combined"]
+    assert comb["weights"] == [0.5, 0.5]
+    assert comb["pooled"] == {"score": 1.0, "shape_error": 0.0, "long_error": 2.0,
+                              "gates": comb["pooled"]["gates"], "penalised": report["long_error"]["penalised"],
+                              "seeds": 2}
+    assert set(comb["by_seed"]) == {0, 1}
+    text = pl.format_report(report)
+    assert "Combined score (P1): 1.0" in text
+    assert "## Combined score (§2.5)" in text
+    assert "combined = 0.5 × shape_error + 0.5 × long_error" in text
+    assert "A1.QB" in text                                       # the penalised gate is named beside it

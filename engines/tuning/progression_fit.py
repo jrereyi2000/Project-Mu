@@ -52,7 +52,7 @@ replay(snapshot, seasons=5, params=None, seed=0, hold_shape=True, retain_players
   first_replay_season - years_pro, an approximation: seasons missed before the snapshot are invisible, so those
   cohorts are flagged and are not the primary career cohort.
 
-fit(snapshot, budget=200, seed=0) -> {params, score_before, score_after, detail, ...}
+fit(snapshot, budget=200, seed=0, long_scorer=None) -> {params, score_before, score_after, detail, ...}
   A coordinate search over TUNABLES (each constant or tuple element with a step and bounds): try +step then -step,
   keep a change only when the score drops; after a pass with no gain every step halves (integer steps stay >= 1);
   stops when the budget (replays) is spent or no step is left. Score (lower is better, 0 = on every target), the
@@ -73,6 +73,16 @@ fit(snapshot, budget=200, seed=0) -> {params, score_before, score_after, detail,
 Writes data/tuning/progression_fit.json (params, score before and after, per-target detail, the search history) and
 data/tuning/progression_fit.md (the report). Cost: one replay is about 8 s a season on a full league with the
 full-roster league term on (3,236 players, p2g), so --budget 200 --seasons 5 runs about two hours.
+
+long_scorer (LONG_HORIZON_PROGRESSION_FIT_PLAN §2.5/§2.7, Wave 2): an optional callable that takes the retained
+replay history and returns the combined evaluation dict (progression_long.combined_score does: score, shape_error,
+long_error, gates, penalised, detail). Supplied, the search minimises that combined score instead of the two-half
+score above, every evaluation replays with retain_players=True, and the result keeps both halves (score_*_shape,
+score_*_long, detail_*_long) beside the objective's own score_before/score_after. It is injectable so this module
+never imports progression_long at import time (no circular import) and a search driver or a test can pass its own.
+None (the default) is exactly today's behaviour: same score, same detail, same history entries, same return keys.
+The long-horizon search driver evaluates candidates as a parallel batch from one incumbent, so its acceptance
+order differs from this sequential greedy path and its scores are not bit-comparable (plan R11).
 """
 import argparse
 import contextlib
@@ -706,13 +716,21 @@ def _clamp(value, lo, hi, integer):
     return int(round(value)) if integer else round(value, 4)
 
 
-def fit(snapshot, budget=200, seed=0, seasons=5, careers=None, tunables=None, start=None, hold_shape=True, log=None):
+def fit(snapshot, budget=200, seed=0, seasons=5, careers=None, tunables=None, start=None, hold_shape=True,
+        long_scorer=None, log=None):
     """Coordinate search over `tunables` (default TUNABLES) from `start` (default: the engine's current constants).
     `budget` counts replays. Returns {params (recommended values that differ from the engine's), score_before,
-    score_after, detail_before, detail_after, recommended, history, ...}."""
+    score_after, detail_before, detail_after, recommended, history, ...}.
+
+    `long_scorer` is an optional callable `history -> combined evaluation` (progression_long.combined_score, or a
+    test's own). None keeps today's behaviour exactly. Supplied, the search objective is the combined score,
+    evaluations replay with retain_players=True, and score_before/score_after and detail_before/detail_after
+    describe that objective while the old shape/career halves are kept in score_*_shape, score_*_long,
+    detail_*_long and detail_*_legacy."""
     log = log or (lambda *_: None)
     league = snapshot if snapshot.get("_league") else league_from_snapshot(snapshot)
     careers = careers if careers is not None else career_targets()
+    retain = long_scorer is not None
     if tunables is None:
         spec = list(TUNABLES)
     else:   # names from TUNABLES, or (name, step, lo, hi) tuples
@@ -726,14 +744,23 @@ def fit(snapshot, budget=200, seed=0, seasons=5, careers=None, tunables=None, st
     evals = 0
     history = []
 
+    def _objective(h):
+        """(objective score, report-shaped detail rows, combined evaluation or None)."""
+        if long_scorer is None:
+            s, d = score(h, careers)
+            return s, d, None
+        combined = long_scorer(h)
+        return combined["score"], _combined_rows(combined), combined
+
     def evaluate(params):
         nonlocal evals
         evals += 1
-        h = replay(league, seasons, params, seed, hold_shape)
-        return score(h, careers) + (h,)
+        h = replay(league, seasons, params, seed, hold_shape, retain_players=retain)
+        s, d, extra = _objective(h)
+        return s, d, h, extra
 
     t0 = time.time()
-    best, detail_before, h_before = evaluate(current)
+    best, detail_before, h_before, extra_before = evaluate(current)
     start_score = best
     log(f"start score {best:.4f} ({time.time() - t0:.1f}s a replay)")
     gains = defaultdict(float)
@@ -746,8 +773,12 @@ def fit(snapshot, budget=200, seed=0, seasons=5, careers=None, tunables=None, st
                 cand = _clamp(current[name] + sign * steps[name], *bounds[name], integer[name])
                 if cand == current[name]:
                     continue
-                s, _, _ = evaluate({**current, name: cand})
-                history.append({"eval": evals, "param": name, "value": cand, "score": s, "accepted": s < best - 1e-9})
+                s, _, _, cand_extra = evaluate({**current, name: cand})
+                entry = {"eval": evals, "param": name, "value": cand, "score": s, "accepted": s < best - 1e-9}
+                if retain:
+                    entry.update({"shape_error": cand_extra["shape_error"], "long_error": cand_extra["long_error"],
+                                  "penalised": list(cand_extra["penalised"]), "gates": cand_extra["gates"]})
+                history.append(entry)
                 if s < best - 1e-9:
                     log(f"[{evals}/{budget}] {name} {current[name]} -> {cand}: {best:.4f} -> {s:.4f}")
                     gains[name] += best - s
@@ -761,23 +792,55 @@ def fit(snapshot, budget=200, seed=0, seasons=5, careers=None, tunables=None, st
                     steps[name], shrunk = new, True
             if not shrunk:
                 break
-    h_after = replay(league, seasons, current, seed, hold_shape)
-    final_score, detail_after = score(h_after, careers)
+    h_after = replay(league, seasons, current, seed, hold_shape, retain_players=retain)
+    final_score, detail_after, extra_after = _objective(h_after)
     recommended = [{"param": name, "current": engine[name], "recommended": current[name],
                     "delta": round(current[name] - engine[name], 4), "gain": round(gains[name], 4)}
                    for name, *_ in spec if current[name] != engine[name]]
     recommended.sort(key=lambda r: (-r["gain"], r["param"]))
-    return {"params": {r["param"]: r["recommended"] for r in recommended},
-            "engine_params": engine, "start_params": dict(start or {}),
-            "score_before": start_score, "score_after": final_score,
-            "detail_before": detail_before, "detail_after": detail_after,
-            "recommended": recommended, "evaluations": evals, "budget": budget, "seasons": seasons, "seed": seed,
-            "hold_shape": hold_shape, "history": history, "careers": careers,
-            "league": {"players": len(league["players"]), "rookies": len(league["rookies"]),
-                       "calendar_year": league["calendar_year"], "last_year": league["last_year"],
-                       "role_games": league["games"], "injury_share": round(league["injury_share"], 4),
-                       "start_shape": league["shape"]},
-            "replay_after": h_after["seasons"]}
+    result = {"params": {r["param"]: r["recommended"] for r in recommended},
+              "engine_params": engine, "start_params": dict(start or {}),
+              "score_before": start_score, "score_after": final_score,
+              "detail_before": detail_before, "detail_after": detail_after,
+              "recommended": recommended, "evaluations": evals, "budget": budget, "seasons": seasons, "seed": seed,
+              "hold_shape": hold_shape, "history": history, "careers": careers,
+              "league": {"players": len(league["players"]), "rookies": len(league["rookies"]),
+                         "calendar_year": league["calendar_year"], "last_year": league["last_year"],
+                         "role_games": league["games"], "injury_share": round(league["injury_share"], 4),
+                         "start_shape": league["shape"]},
+              "replay_after": h_after["seasons"]}
+    if retain:
+        # The combined objective is score_before/score_after above; the old halves and the raw gate detail stay
+        # beside it so nothing from today's score is lost (and a report can print both).
+        result.update({
+            "combined": True,
+            "score_before_shape": extra_before["shape_error"],
+            "score_before_long": extra_before["long_error"],
+            "score_before_legacy": extra_before["detail"].get("legacy_score"),
+            "score_after_shape": extra_after["shape_error"],
+            "score_after_long": extra_after["long_error"],
+            "score_after_legacy": extra_after["detail"].get("legacy_score"),
+            "detail_before_long": extra_before["gates"],
+            "detail_after_long": extra_after["gates"],
+            "detail_before_legacy": extra_before["detail"].get("legacy_rows") or [],
+            "detail_after_legacy": extra_after["detail"].get("legacy_rows") or [],
+            "penalised_before": list(extra_before["penalised"]),
+            "penalised_after": list(extra_after["penalised"]),
+        })
+    return result
+
+
+def _combined_rows(combined):
+    """A combined evaluation as report-shaped rows: every legacy shape/career row plus one `long.<gate>` row per
+    gate. A NOT MEASURED gate (no error) carries the fixed 2.0 the objective charges it, so the rows expose the
+    terms the search actually minimised. The full gate records stay in the result's detail_*_long."""
+    rows = list((combined.get("detail") or {}).get("legacy_rows") or [])
+    for gate in combined.get("gates") or []:
+        rows.append({"key": f"long.{gate['gate']}", "sim": gate.get("observed"), "target": gate.get("target"),
+                     "tol": gate.get("tolerance"),
+                     "error": gate["error"] if gate.get("error") is not None else 2.0,
+                     "n": gate.get("n"), "status": gate.get("status")})
+    return rows
 
 
 # ---------- output ----------
