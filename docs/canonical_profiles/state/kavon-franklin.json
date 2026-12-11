@@ -238,8 +238,13 @@
       "label": "seed snapshot 2026-12-11 (post-2028 Week 1 save state)",
       "file": "facts/dynasty-snapshot-2026-12-11.json",
       "note": "Franklin Week 1 vs Mississippi State at UL Monroe (MSU away won 20-10): 14 rush att, 82 rush yds, 5 rec, 107 rec yds, 1 rec TD, 39 downs played, game rating 72. Full line in the snapshot file; do not re-derive it from memory."
+    },
+    {
+      "label": "week 2 snapshot 2026-12-11 (post-2028 Week 2 save state)",
+      "file": "facts/dynasty-snapshot-2026-12-11-week2.json",
+      "note": "Franklin Week 2 at Tulane (UL Monroe won 41-27): 20 rush att, 156 rush yds, 1 rush TD, 7 broken tackles, long 25; 6 rec, 162 rec yds, 2 rec TD, long 75, 169 yards after catch; 60 downs, game rating 100. Season to date 2 GP/2 GS: 34-238 rush, 11-269 receiving, 4 total TD. Full line in the snapshot; Davis has no recorded game and shows team 'FCS East'."
     }
   ],
   "last_updated": "2026-12-11",
-  "updated_by": "canon-timeline (person sessions opened from JR's inline replies: Mama Rose, Tonya, Dre)"
+  "updated_by": "canon-timeline (Week 2 facts snapshot archived; no narrative canon written yet)"
 }

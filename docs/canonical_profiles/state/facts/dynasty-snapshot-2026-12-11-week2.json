@@ -1,0 +1,266 @@
+{
+  "reader": "cfb_save_reader",
+  "reader_version": 1,
+  "source_file": "DYNASTY-MUNIVERSE-AUTOSAVE",
+  "game_year": 27,
+  "game_type": "college",
+  "schema": {
+    "major": 468,
+    "minor": 2,
+    "gameYear": 27
+  },
+  "schedule": {
+    "season_game_tables": 5,
+    "season_games": 909,
+    "played_games": 255,
+    "latest_played": {
+      "season_year": 2,
+      "season_week_type": "NationalChampionship",
+      "season_week": 20,
+      "season_game_num": 0
+    }
+  },
+  "players": [
+    {
+      "key": "davis",
+      "found": true,
+      "pgid": 780785,
+      "row": 4831,
+      "first_name": "Trey'mane",
+      "last_name": "Davis",
+      "position": "WR",
+      "overall": 93,
+      "team_index": 255,
+      "team": {
+        "team_index": 255,
+        "display_name": "FCS East",
+        "long_name": "FCS East",
+        "nickname": "Sentinels",
+        "presentation_id": 1500
+      },
+      "jersey_num": 6,
+      "age": 18,
+      "games": [],
+      "season_stats": []
+    },
+    {
+      "key": "franklin",
+      "found": true,
+      "pgid": 897259,
+      "row": 5332,
+      "first_name": "Ka'Von",
+      "last_name": "Franklin",
+      "position": "HB",
+      "overall": 84,
+      "team_index": 63,
+      "team": {
+        "team_index": 63,
+        "display_name": "UL Monroe",
+        "long_name": "UL Monroe",
+        "nickname": "Warhawks",
+        "presentation_id": 1213
+      },
+      "jersey_num": 22,
+      "age": 18,
+      "games": [
+        {
+          "kind": "offense",
+          "table": "GameOffensiveStats",
+          "stats": {
+            "GAMESSTARTED": 1,
+            "RUSHLONGEST": 20,
+            "RUSHYARDSAFTER1STHIT": 20,
+            "PASSYARDS": 0,
+            "RECEIVELONGEST": 62,
+            "RECEIVEYARDSAFTER": 65,
+            "RUSHYARDS": 82,
+            "RUSHTDS": 0,
+            "PASSATTEMPTS": 0,
+            "PASSLONGEST": 0,
+            "RECEIVEYARDS": 107,
+            "PASSCOMPLETED": 0,
+            "RUSHATTEMPTS": 14,
+            "RUSHBROKENTACKLES": 4,
+            "DOWNSPLAYED": 39,
+            "RECEIVETDS": 1,
+            "RUSHFUMBLES": 0,
+            "RECEIVECATCHES": 5,
+            "RUSH20YARDRUNS": 1,
+            "GAMERATING": 72,
+            "PASSINTS": 0,
+            "PASSSACKED": 0,
+            "PASSTDS": 0,
+            "RECEIVEDROPS": 0
+          },
+          "game": {
+            "season_year": 2,
+            "season_week_type": "RegularSeason",
+            "season_week": 1,
+            "season_game_num": 11,
+            "home_team": {
+              "team_index": 63,
+              "display_name": "UL Monroe",
+              "long_name": "UL Monroe",
+              "nickname": "Warhawks",
+              "presentation_id": 1213
+            },
+            "away_team": {
+              "team_index": 53,
+              "display_name": "Mississippi St",
+              "long_name": "Mississippi State",
+              "nickname": "Bulldogs",
+              "presentation_id": 1164
+            },
+            "home_score": 10,
+            "away_score": 20,
+            "home_score_ot": 0,
+            "away_score_ot": 0,
+            "home_quarters": [
+              0,
+              7,
+              3,
+              0
+            ],
+            "away_quarters": [
+              3,
+              7,
+              0,
+              10
+            ],
+            "game_status": "AwayWon",
+            "is_simmed": false
+          },
+          "opponent": {
+            "team_index": 53,
+            "display_name": "Mississippi St",
+            "long_name": "Mississippi State",
+            "nickname": "Bulldogs",
+            "presentation_id": 1164
+          }
+        },
+        {
+          "kind": "offense",
+          "table": "GameOffensiveStats",
+          "stats": {
+            "GAMESSTARTED": 1,
+            "RUSHLONGEST": 25,
+            "RUSHYARDSAFTER1STHIT": 30,
+            "PASSYARDS": 0,
+            "RECEIVELONGEST": 75,
+            "RECEIVEYARDSAFTER": 169,
+            "RUSHYARDS": 156,
+            "RUSHTDS": 1,
+            "PASSATTEMPTS": 0,
+            "PASSLONGEST": 0,
+            "RECEIVEYARDS": 162,
+            "PASSCOMPLETED": 0,
+            "RUSHATTEMPTS": 20,
+            "RUSHBROKENTACKLES": 7,
+            "DOWNSPLAYED": 60,
+            "RECEIVETDS": 2,
+            "RUSHFUMBLES": 0,
+            "RECEIVECATCHES": 6,
+            "RUSH20YARDRUNS": 1,
+            "GAMERATING": 100,
+            "PASSINTS": 0,
+            "PASSSACKED": 0,
+            "PASSTDS": 0,
+            "RECEIVEDROPS": 0
+          },
+          "game": {
+            "season_year": 2,
+            "season_week_type": "RegularSeason",
+            "season_week": 2,
+            "season_game_num": 31,
+            "home_team": {
+              "team_index": 94,
+              "display_name": "Tulane",
+              "long_name": "Tulane",
+              "nickname": "Green Wave",
+              "presentation_id": 1208
+            },
+            "away_team": {
+              "team_index": 63,
+              "display_name": "UL Monroe",
+              "long_name": "UL Monroe",
+              "nickname": "Warhawks",
+              "presentation_id": 1213
+            },
+            "home_score": 27,
+            "away_score": 41,
+            "home_score_ot": 0,
+            "away_score_ot": 0,
+            "home_quarters": [
+              14,
+              10,
+              3,
+              0
+            ],
+            "away_quarters": [
+              0,
+              14,
+              14,
+              13
+            ],
+            "game_status": "AwayWon",
+            "is_simmed": false
+          },
+          "opponent": {
+            "team_index": 94,
+            "display_name": "Tulane",
+            "long_name": "Tulane",
+            "nickname": "Green Wave",
+            "presentation_id": 1208
+          }
+        }
+      ],
+      "season_stats": [
+        {
+          "kind": "offense",
+          "table": "SeasonOffensiveStats",
+          "stats": {
+            "TeamPrefixName": "ULM",
+            "RUSHYARDS": 238,
+            "PASSYARDS": 0,
+            "RECEIVEDROPS": 0,
+            "RUSHYARDSAFTER1STHIT": 50,
+            "RECEIVEYARDS": 269,
+            "RECEIVELONGEST": 75,
+            "DOWNSPLAYED": 99,
+            "RECEIVEYARDSAFTER": 234,
+            "STAT_KEEP": true,
+            "PASSCOMPLETED": 0,
+            "RUSHATTEMPTS": 34,
+            "PASSATTEMPTS": 0,
+            "PASSINTS": 0,
+            "RECEIVECATCHES": 11,
+            "FIRSTDOWNS": 0,
+            "RUSH20YARDRUNS": 2,
+            "RUSHLONGEST": 25,
+            "YEARBYYEARTEAMINDEX": 63,
+            "PASSLONGEST": 0,
+            "RUSHBROKENTACKLES": 11,
+            "PASSSACKED": 0,
+            "PASSTDS": 0,
+            "RECEIVETDS": 3,
+            "SEAS_YEAR": 2,
+            "GAMESPLAYED": 2,
+            "GAMESSTARTED": 2,
+            "RUSHFUMBLES": 0,
+            "RUSHTDS": 1,
+            "GAMERATING": 0,
+            "4QCOMEBACKS": 0
+          }
+        }
+      ]
+    },
+    {
+      "key": "crawford",
+      "found": false,
+      "pgid": null,
+      "name": "George Crawford",
+      "games": [],
+      "season_stats": []
+    }
+  ]
+}
