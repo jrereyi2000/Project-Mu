@@ -770,7 +770,7 @@ def test_report_carries_applied_false_the_s8_warning_and_the_fidelity_summary(tm
     assert "## Exit warning" not in text and lf.S8_WARNING in text
     assert "who exits is tuned, how many is pinned to the reference class" in text
     assert "Batch scores are therefore not bit-comparable" in text
-    assert "Wave-0 measurement report not found" in text             # no report: the caveat, never invented numbers
+    assert "Measurement report not found" in text                     # no report: the caveat, never invented numbers
     assert "A1.QB" in text and "single-seed only" in text
     assert "projection-only" in text
 
@@ -783,7 +783,7 @@ def test_report_carries_applied_false_the_s8_warning_and_the_fidelity_summary(tm
     assert any("5.80 s/season" in line for line in fid["lines"])
     assert lf.read_fidelity(str(tmp_path / "missing.md")) is None
     carried = lf.format_report(_driver_result(fidelity=fid))
-    assert "5.80 s/season" in carried and "Wave-0 measurement report not found" not in carried
+    assert "5.80 s/season" in carried and "Measurement report not found" not in carried
 
 
 def test_driver_cli_proof_mode_runs_end_to_end(tmp_path):
@@ -924,6 +924,11 @@ def test_report_prints_bound_seed_spread_a2_note_a6_dual_series_and_a7(monkeypat
     assert "Status flips between seeds:** QB (FAIL/PASS)" in text
     assert "integer start-of-season ages" in text and "read up to ~0.5 years LOW" in text
     assert "P1 WITHOUT K/P (the scored gate)" in text
+    assert "SCORED" in text                                       # the A6 table marks the scored series (U8 N2b)
+    assert "Role-games sample — the open MED-2 caveat" in text
+    # a report loaded back from JSON has string round keys: the A6 table must still print its rows (U8)
+    round_tripped = pl.format_report(json.loads(json.dumps(report, default=str)))
+    assert "| 1 | 40 |" in round_tripped
     assert "A7 rookie usage — NOT COMPARABLE" in text and "Units excluded" in text
     assert "NOT COMPARABLE" in text
 
@@ -985,8 +990,8 @@ def test_spike_compares_retirements_with_retirements_and_splits_exits(monkeypatc
 
 
 def test_spike_health_burden_compares_with_the_players_own_role():
-    def rec(games, starter):
-        return {"pid": 1, "season": 2027, "age": 26, "ovr": 75, "games": games, "starter": starter,
+    def rec(games, starter, pid=1):
+        return {"pid": pid, "season": 2027, "age": 26, "ovr": 75, "games": games, "starter": starter,
                 "engine_position": "QB", "position": "QB", "years_pro": 3}
 
     # a healthy backup's 9 games against the BACKUP mean is a small burden (0.03), not the ~0.36 a comparison
@@ -995,6 +1000,34 @@ def test_spike_health_burden_compares_with_the_players_own_role():
     assert round((14.09 - 9) / 14.09, 3) == 0.361
     assert pl._context(rec(14, True), 14.0).health["burden"] == 0.0
     assert pl._context(rec(5, False), 9.27).health["burden"] > 0.3
+
+
+def test_spike_health_burden_reaches_the_policy_as_each_players_own_role(monkeypatch):
+    """Strengthened for U8 N4: the old test called `_context` directly, so it would pass even if the spike itself
+    passed the wrong mean to the policy. This captures the context the policy actually receives. It is parent-red
+    against the pre-U7 commit (where every context used the starter mean, so a 5-game backup read 0.645); cb7e9507
+    already carries the MED-6 fix, so here it is the regression guard that the spike's own wiring keeps it."""
+    seen = {}
+
+    class _Decision:
+        def __init__(self, intent):
+            self.intent = intent
+
+    def fake(ctx, policy, **kwargs):
+        seen[ctx.player_id] = ctx.health["burden"]
+        return _Decision("KEEP")
+
+    monkeypatch.setattr(pl.RP, "evaluate_active_retirement", fake)
+    monkeypatch.setattr(pl.PF, "replay", lambda *args, **kwargs: _spike_history())
+    pl.retirement_spike({"_league": True}, seasons=1, seed=0, rply_dir="/nonexistent-rply")
+    # pid 10 is the starter with 13 games against 14.09; pid 11 the backup with 5 against 9.27
+    assert seen[10] == round((14.09 - 13) / 14.09, 3) == 0.077
+    assert seen[11] == round((9.27 - 5) / 9.27, 3) == 0.461
+    assert seen[11] != round((14.09 - 5) / 14.09, 3)         # the old starter-mean arithmetic, 0.645
+    # and the healthy-backup case the audit measured: 9 games against the backup mean is ~0.03, not 0.36
+    assert pl._context({"pid": 12, "season": 2027, "age": 26, "ovr": 75, "games": 9, "starter": False,
+                        "engine_position": "QB", "position": "QB", "years_pro": 3},
+                       9.27).health["burden"] <= 0.04
 
 
 SNAPSHOT = os.environ.get("MU_LONG_SNAPSHOT") or os.path.join(
@@ -1009,9 +1042,16 @@ def test_real_snapshot_fast_and_slow_paths_produce_identical_replays():
     with open(SNAPSHOT) as f:
         snapshot = json.load(f)
     league = pf.league_from_snapshot(snapshot)
-    fast = pf.replay(league, seasons=2, seed=0, hold_shape=True, fast_path=True)
-    slow = pf.replay(league, seasons=2, seed=0, hold_shape=True, fast_path=False)
+    # retain_players=True (U8 N4): the retained per-player-season and exit records are compared too, not just the
+    # per-season aggregates, so a fast path that diverged only in the records a cohort reads cannot pass.
+    fast = pf.replay(league, seasons=2, seed=0, hold_shape=True, fast_path=True, retain_players=True)
+    slow = pf.replay(league, seasons=2, seed=0, hold_shape=True, fast_path=False, retain_players=True)
     assert json.dumps(fast, sort_keys=True, default=str) == json.dumps(slow, sort_keys=True, default=str)
+    assert all(s["player_seasons"] and "exits_detail" in s for s in fast["seasons"])
+    assert [r for s in fast["seasons"] for r in s["player_seasons"]] == \
+           [r for s in slow["seasons"] for r in s["player_seasons"]]
+    assert [e for s in fast["seasons"] for e in s["exits_detail"]] == \
+           [e for s in slow["seasons"] for e in s["exits_detail"]]
 
 
 @needs_snapshot
@@ -1034,3 +1074,173 @@ def test_real_snapshot_kp_source_pool_is_one_k_and_two_p_and_its_cohorts_are_fla
         assert co["A1"]["groups"][grp]["source_flagged"] is True
         assert co["A2"]["groups"][grp]["n_sources"] == sources_expected
         assert co["A2"]["groups"][grp]["source_flagged"] is True
+
+
+# ==============================================================================================
+# U8 (Run B preconditions, auditor M-4497): the K/P source-pool gates leave the objective (N2), the A6
+# round gates score the without-K/P series (N2b), a forced exit is never also a release (N1), the
+# role-games sample is exposed (MED-2) and no figure in the driver's report is hard-coded (N3).
+# Appended by U8; the assertions updated above are the two whose wording the mandated changes touch
+# (the driver's "measurement report not found" caveat and the fidelity carry-over), and the health /
+# fast-vs-slow tests N4 asks to strengthen.
+# ==============================================================================================
+
+
+def test_a_forced_exit_is_never_also_a_release():
+    # pid 1 is past RETIRE_AGE (37) AND below the QB cut line: the engine's hazard is None (forced), so the exit
+    # must not also be counted as a release. Parent-red: on cb7e9507 _released returns True here and the exit
+    # appears in both buckets (the audit's 3 of 6,733).
+    player = {"age": 40, "years_pro": 15, "ovr": 40, "engine_position": "QB", "position": "QB"}
+    assert pf._forced_exit(player, {"QB": 50.0}) is True
+    assert pf._released(player, {"QB": 50.0}) is False
+    assert pf._released({**player, "age": 30}, {"QB": 50.0}) is True     # not forced: a real release, unchanged
+
+    league = _retained_league()
+    league["players"] = [dict(p) for p in league["players"]]
+    league["players"][0]["ovr"] = 40                                    # above the age cliff and below the line
+    league["shape"] = pf.league_shape(league["players"])
+    history = pf.replay(league, seasons=2, hold_shape=False, retain_players=True)
+    first = history["seasons"][0]["exits_detail"]
+    assert len(first) == 1
+    assert (first[0]["release"], first[0]["forced"]) == (False, True)
+    # release / hazard / forced partition the exits exactly: the counts add up to the total with no double count
+    split = pl._exit_split(first)
+    assert split == {"release": 0, "hazard": 0, "forced": 1, "total": 1}
+
+
+def test_games_sample_exposes_the_role_means_sample():
+    # three rostered players with a last-season line; each is his team/group's only player, so all are starters
+    snap = {"season": {"calendar_year": 2026, "franchise_year": 2026, "week_type": "OffSeason"}, "players": [
+        _snap_player(1, 1, "QB", 26, 4, 80, draft_round=1, draft_pick=1),
+        _snap_player(2, 2, "WR", 24, 2, 75),
+        _snap_player(3, 3, "HB", 23, 1, 72),
+    ]}
+    for p, games in zip(snap["players"], (14, 8, 12)):
+        p["season_stats"] = [{"kind": "offense", "stats": {"SEAS_YEAR": 2026, "GAMESPLAYED": games}}]
+    league = pf.league_from_snapshot(snap)
+    gs = league["games_sample"]
+    assert gs["players"] == 3 and gs["n"] == 3
+    assert (gs["starter"]["n"], gs["backup"]["n"]) == (3, 0)
+    assert gs["starter"]["sample_mean"] == round((14 + 8 + 12) / 3, 2)
+    # under ROLE_MIN_SAMPLE the replay uses the fallback, and the sample reports both
+    assert gs["starter"]["mean"] == pf.STARTER_GAMES and gs["starter"]["measured"] is False
+    assert gs["backup"]["mean"] == pf.BACKUP_GAMES and gs["backup"]["sample_mean"] is None
+    assert league["games"] == {"starter": pf.STARTER_GAMES, "backup": pf.BACKUP_GAMES}
+
+
+def test_source_pool_flagged_gates_leave_the_objective_with_no_penalty():
+    specs = (
+        [_spec(pid, group="K", engine_position="K", draft_round=6, length=6, source_id=9001)
+         for pid in range(1, 21)]                                     # 20 K clones of one source player
+        + [_spec(pid, group="QB", engine_position="QB", draft_round=1, length=6, source_id=pid)
+           for pid in range(21, 41)]                                  # 20 QBs from 20 sources
+    )
+    co = pl.cohorts(_history(specs))
+    assert (co["A1"]["groups"]["K"]["n_sources"], co["A1"]["groups"]["K"]["source_flagged"]) == (1, True)
+    targets = _targets(career_length={"drafted": {"QB": {"median": 6.0}, "K": {"median": 6.0}}},
+                       retirement_age={"drafted": {"QB": {"median": 29.12}, "K": {"median": 30.8}}},
+                       draft_by_round={})
+    gates = _by_gate(pl.gate_detail(co, targets))
+    assert gates["A1.K"]["status"] == pl.SOURCE_POOL_TOO_SMALL
+    assert gates["A1.K"]["error"] is None and gates["A1.K"]["n_sources"] == 1
+    assert "1 distinct source player" in gates["A1.K"]["note"]
+    assert gates["A2.K"]["status"] == pl.SOURCE_POOL_TOO_SMALL
+    assert gates["A1.QB"]["status"] in (pl.PASS, pl.FAIL) and gates["A1.QB"]["error"] is not None
+
+    # the objective is the mean over the scored gates only: the K clone gates are neither charged nor penalised.
+    # The A6 monotonic row is NOT MEASURED here (no round target), so it is the only penalty.
+    value, penalised = pl.long_error(list(gates.values()))
+    assert penalised == ["A6.monotonic"]
+    scored = [g["error"] for g in gates.values()
+              if g["status"] not in (pl.NOT_MEASURED, pl.NOT_COMPARABLE, pl.SOURCE_POOL_TOO_SMALL)]
+    assert value == round((sum(scored) + pl.NOT_MEASURED_PENALTY) / (len(scored) + 1), 4)
+
+    nc = pl.not_comparable_summary(list(gates.values()))
+    assert {"A1.K", "A2.K"} <= set(nc["gates"])
+    assert nc["source_pool"]["n"] == 2 and {"A1.K", "A2.K"} == set(nc["source_pool"]["gates"])
+    assert nc["not_comparable"]["n"] == 3                       # A7's three gates, unchanged
+    assert nc["units"] == round(sum(g.get("error_if_scored") or 0.0 for g in gates.values()
+                                    if g["status"] in (pl.NOT_COMPARABLE, pl.SOURCE_POOL_TOO_SMALL)), 4)
+
+    comb = pl.combined_score(_scored_history(specs), _careers(), targets)
+    keys = {r["key"] for r in pl.objective_rows(comb)}
+    assert "long.A1.K" not in keys and "long.A2.K" not in keys and "long.A1.QB" in keys
+
+
+def test_a6_round_gates_are_scored_on_the_without_kp_series():
+    specs = (
+        [_spec(pid, group="QB", engine_position="QB", draft_round=5, starter=False, source_id=pid)
+         for pid in range(1, 21)]                                     # R5 non-K/P: 0 of 20 started
+        + [_spec(pid, group="K", engine_position="K", draft_round=5, starter=True, source_id=9001)
+           for pid in range(21, 26)]                                  # 5 K clones: all started
+    )
+    co = pl.cohorts(_history(specs))
+    assert (co["A6"]["P1"][5]["n"], co["A6"]["P1"][5]["share_started_2plus"]) == (25, 0.2)
+    assert (co["A6"]["P1_no_kp"][5]["n"], co["A6"]["P1_no_kp"][5]["share_started_2plus"]) == (20, 0.0)
+    gates = _by_gate(pl.gate_detail(co, _targets(draft_by_round={"5": {"share_started_2plus": 0.85}})))
+    # parent-red: on cb7e9507 the round gate reads the with-K/P cohort (n=25, observed 0.2)
+    assert gates["A6.round5"]["n"] == 20
+    assert gates["A6.round5"]["observed"] == 0.0
+    assert gates["A6.round5"]["error"] == 5.0                   # |0 - 0.85| / 0.10, capped
+    assert "without K/P" in gates["A6.round5"]["note"]
+
+
+def test_a_source_flagged_a6_round_leaves_the_objective_and_is_skipped_by_the_chain():
+    specs = (
+        [_spec(pid, group="QB", engine_position="QB", draft_round=4, starter=True, source_id=pid)
+         for pid in range(1, 21)]                                     # R4: 20 of 20 start, 20 sources
+        + [_spec(pid, group="TE", engine_position="TE", draft_round=5, starter=True, source_id=pid)
+           for pid in range(21, 41)]                                  # R5: 20 of 20, 20 sources
+        + [_spec(pid, group="WR", engine_position="WR", draft_round=6, starter=True, source_id=1001 + (pid % 2))
+           for pid in range(41, 61)]                                  # R6: 20 clones of 2 sources
+    )
+    co = pl.cohorts(_history(specs))
+    assert (co["A6"]["P1_no_kp"][6]["n_sources"], co["A6"]["P1_no_kp"][6]["source_flagged"]) == (2, True)
+    gates = _by_gate(pl.gate_detail(co, _targets(draft_by_round={
+        "4": {"share_started_2plus": 0.34}, "5": {"share_started_2plus": 0.31},
+        "6": {"share_started_2plus": 0.151}})))
+    assert gates["A6.round6"]["status"] == pl.SOURCE_POOL_TOO_SMALL
+    assert gates["A6.round6"]["error"] is None and gates["A6.round6"]["n_sources"] == 2
+    # the scored chain keeps the two clean rounds and drops the flagged one
+    assert gates["A6.monotonic"]["observed"] == "R4 100% → R5 100%"
+    assert gates["A6.monotonic"]["status"] == pl.PASS
+
+
+def test_driver_report_refuses_a_measurement_from_a_different_snapshot(tmp_path):
+    measure = tmp_path / "progression_long_measure.md"
+    measure.write_text("# measurement\n\n- Snapshot: `/a/p5-02/snapshot.json`\n"
+                       "- Measured cost: **5.80 s/season**\n- **Long error (P1): 1.3299**\n"
+                       "- **`applied: false`** — nothing was written\n")
+    # parent-red: read_fidelity has no snapshot guard on cb7e9507 (it would carry Run A's numbers verbatim)
+    stale = lf.read_fidelity(str(measure), snapshot="/b/p5-02/snapshot.json")
+    assert stale["stale"] is True and stale["lines"] == []
+    assert stale["report_snapshot"] == "/a/p5-02/snapshot.json"
+    text = lf.format_report(_driver_result(fidelity=stale))
+    assert "not this run's snapshot" in text and "5.80 s/season" not in text and "1.3299" not in text
+    same = lf.read_fidelity(str(measure), snapshot="/a/p5-02/snapshot.json")
+    assert not same.get("stale") and same["lines"]
+
+
+def test_driver_report_reads_the_measurement_json_when_it_is_present(tmp_path):
+    out = tmp_path / "progression_long_measure.json"
+    out.write_text(json.dumps({
+        "meta": {"snapshot": "/abs/p5-02/snapshot.json", "built_at": "2026-12-11T20:00:00+00:00",
+                 "seasons": 20, "seeds": [0, 1, 2], "applied": False},
+        "cost": {"mean_seconds_per_season": 0.31},
+        "long_error": {"pooled": 1.19, "not_comparable": {"n": 7, "units": 2.9, "total_units": 30.0}},
+    }))
+    (tmp_path / "progression_long_measure.md").write_text("# stale prose that must not be quoted: 999\n")
+    fid = lf.read_fidelity(str(out), snapshot="/abs/p5-02/snapshot.json")
+    joined = "\n".join(fid["lines"])
+    assert "1.19" in joined and "0.31 s/season" in joined and "2.9 of 30" in joined
+    assert "999" not in joined
+
+
+def test_the_driver_report_carries_no_fixed_run_figures():
+    # N3: every figure a report prints must come from the result it describes (or the measurement JSON). These
+    # literals are the ones the audit named; the report prose no longer states any of them.
+    import inspect
+    source = inspect.getsource(lf)
+    for literal in ("0.9861", "0.9466", "237 s", "5.80", "6.201", "40.227", "2,310", "14.2–15.0", "15.8% / 14.1%",
+                    "0.8× on the p5-02"):
+        assert literal not in source, literal

@@ -36,20 +36,24 @@ survival or A7 rookie usage at all (plan S3/S4). Here they are read from the rep
       P1 (JR's Q2 answer, the default): starter at the season top AND >=8 assigned games that season. P2
       (starter alone) is printed beside it as a sensitivity line because the replay has no depth charts: slots
       are coarse (REC lumps WR+TE, FRONT lumps DL+LB), the starter rank is recomputed once a season, and a
-      downgraded starter still counts if games >= 8 (plan S12/R6). A6 is reported with and without K and P, and
-      the monotonic check runs on the WITHOUT-K/P series (U7 HIGH-3): replacement rookies inherit their source's
-      draft round, and the p5-02 class has one K (R6) and two P (R6, R7), so the R6 cohort is ~20% K/P clones of
-      1–2 source players. Positions are never pooled to grow n.
+      downgraded starter still counts if games >= 8 (plan S12/R6). Every A6 round gate AND the monotonic check
+      are scored on the WITHOUT-K/P series (U7 HIGH-3, U8 N2b): replacement rookies inherit their source's draft
+      round, and the tuning snapshot's K/P sources are clones of 1–2 players, so the with-K/P shares carry clone
+      noise. Both series are printed with the scored one marked, and positions are never pooled to grow n. A round
+      whose cohort is itself source-pool flagged leaves the objective like any other flagged gate (below).
   A7  rookie usage: generated drafted rookies whose decision group is not OL, first-season assigned games;
       median, share 8+ and share 12+. These gates are **NOT COMPARABLE** (U7 HIGH-2): the replay gives every
-      player his role's mean games ±1 less a 1.2% injury rate, so the 8+ share is ~1 minus that rate, the median 9
-      is the backup mean, and the target counts games **with a stat line** (0 for a rookie who never appeared).
-      The values, the true target definition and the reason are printed, and the gates are excluded from
-      long_error with NO penalty. A real games distribution is needed before A7 can be a gate.
+      player his role's mean games ±1 less the snapshot's per-player-season injury draw, so the 8+ share is ~1 minus
+      that draw, the median is the backup mean, and the target counts games **with a stat line** (0 for a rookie who
+      never appeared). The values, the true target definition and the reason are printed, and the gates are excluded
+      from long_error with NO penalty. A real games distribution is needed before A7 can be a gate.
 
 Every cohort also carries the distinct **source** players it is built from (`source_id`, the reference player's
 pgid); a cohort drawn from fewer than MIN_SOURCES (5) distinct sources is flagged, because its n overstates the
-effective sample (K/P are 1–2 sources).
+effective sample (K/P are 1–2 sources). A flagged gate is **SOURCE POOL TOO SMALL**: it is printed with its values
+and its n_sources and excluded from long_error with NO penalty, exactly like A7 (U8 N2), so a cohort cloned from one
+or two players cannot move the search. That is a separate rule from MIN_COHORT: a gate with n < 15 is still NOT
+MEASURED and keeps its fixed 2.0 penalty, because it cannot be measured at all.
 
 Group mapping is decision_compare.mu_group_of on the record's engine_position, so a replay group is the same
 group the real targets use (QB/RB/WR/TE/OL/DL/LB/DB/K/P).
@@ -59,9 +63,10 @@ A6 shares ±0.10 with the monotonic check scored as one error unit per ascending
 shares ±0.10, but A7 is NOT COMPARABLE and unscored). long_error is the mean of capped gate errors over measured
 gates. A gate with n < MIN_COHORT (decision_targets.MIN_COHORT, 15) is NOT MEASURED and contributes a fixed 2.0 to
 the mean instead of passing silently (plan §2.3, thresholds "no silent pass"); the report names every penalised
-gate. A NOT COMPARABLE gate contributes nothing at all, and the report prints the gates and gate-error units that
-leaves out of the objective so the denominator is visible. A horizon that cannot measure a required cohort
-therefore degrades long_error through the penalty and never raises.
+gate. A NOT COMPARABLE gate (A7) or a SOURCE POOL TOO SMALL gate (a clone cohort) contributes nothing at all, and
+the report prints every gate and the gate-error units those two statuses leave out of the objective, so the
+denominator is visible. A horizon that cannot measure a required cohort therefore degrades long_error through the
+penalty and never raises.
 
 The §2.5 combined score lives here too: score_long(history, targets) -> {long_error, gates, penalised, cohorts}
 and combined_score(history, careers, targets) -> one dict per evaluation with score, shape_error, long_error,
@@ -79,17 +84,23 @@ Two caveats this module prints wherever A1/A2 are reported:
 - **Who exits is tuned; how many is pinned.** The shared exit step scales every hazard by one factor so the
   expected exits equal the reference rookie class size each season (plan S8), so career-length LEVEL follows the
   slots/inflow bound (roster slots / entrants a season, plan R2, thresholds §0.2), not the exit constants; only
-  composition (and the forced retirement ages) can move A1/A2 medians. The replay's inflow is lower than RPLY's in
-  absolute terms only because its roster is smaller in proportion — turnover per roster slot matches RPLY
-  (replay ~14–15% vs RPLY 15.8% / 14.1%) — not because careers run long by construction.
+  composition (and the forced retirement ages) can move A1/A2 medians. The fidelity table prints the replay's
+  per-slot turnover beside RPLY's, so the reader can see that its lower absolute inflow is its smaller roster in
+  proportion, not careers running long by construction.
 - **The (B) spike compares retirements with retirements.** The replay's exits are the calibration projection's
-  hazards: releases below the cut line, the base age/OVR hazard, and forced age exits. The policy models voluntary
-  retirement only. Compared like for like with Madden's own observed retirements (RPLY features_* §10), the
-  policy's intents are of the same order as the observed level — 0.81–0.82× on the p5-02 spike, not the 0.36× a
-  leaver comparison once suggested — while the replay's TOTAL leaver count is ~3.3× the unique intents because most
-  of its exits are releases/cuts the policy does not model. The replay cannot model voluntary retirement
-  separately, so the (A) hazard's composition is a proxy — projection-only, as Q1 says. The spike's
+  hazards: releases below the cut line, the base age/OVR hazard, and forced age exits. Release, hazard and forced
+  partition the exits exactly (a forced age exit is never also counted as a release, U8 N1). The policy models
+  voluntary retirement only. Compared like for like with Madden's own observed retirements (RPLY features_* §10),
+  the policy's intents are of the same order as the observed level — about 0.8× on the p5-02 spike, not the 0.36×
+  a leaver comparison once suggested — while the replay's TOTAL leaver count is several times the unique intents
+  because most of its exits are releases/cuts the policy does not model. The replay cannot model voluntary
+  retirement separately, so the (A) hazard's composition is a proxy — projection-only, as Q1 says. The spike's
   OVR->employability and games->health mappings are stated stand-ins, not live predictions.
+- **The role-games sample is small (MED-2, open).** The starter/backup games means come from the players who had a
+  line in the snapshot's last season (225 of the p5-02 snapshot's players) and they feed **every** season's
+  assigned games. The auditor measured that this sample moves long_error by about 3% and shrinks Run A's seed-0
+  gain from 0.044 to 0.012 (M-4497), so any gain smaller than that is not evidence about the games model. The
+  games model is unchanged; the sample size is printed beside the results.
 
 Fidelity: the first three replay seasons are compared report-only against the RPLY observables that the replay
 can produce (exits/rookies vs newcomers, roster size, 90+/mean OVR/mean age, share of players with games) and
@@ -135,6 +146,8 @@ REPLAY_ORIGIN = "snapshot"
 GENERATED = "generated"
 NOT_MEASURED = "NOT MEASURED"
 NOT_COMPARABLE = "NOT COMPARABLE"           # measured but not the target's measure: no penalty (U7 HIGH-2)
+SOURCE_POOL_TOO_SMALL = "SOURCE POOL TOO SMALL"   # a cohort cloned from < MIN_SOURCES players: no penalty (U8 N2)
+EXCLUDED_STATUSES = (NOT_COMPARABLE, SOURCE_POOL_TOO_SMALL)   # outside long_error, no penalty, no denominator
 PASS, FAIL = "PASS", "FAIL"
 A7_TRUE_DEFINITION = ("games in the rookie's first season **with a stat line** (0 when he never appeared), "
                       "per decision_targets.py:1000-1012")
@@ -380,7 +393,11 @@ def _gate(gate, n, observed, target, tolerance, group=None, round_=None, note=""
     """One gate row. A comparable gate with n < MIN_COHORT or no observed value is NOT MEASURED (never a silent
     pass, and it is charged the 2.0 penalty by long_error). A NOT COMPARABLE gate (A7) is measured but is not the
     target's measure: it is printed with its values and true definition, its would-be error is kept in
-    `error_if_scored` for the denominator the report prints, and long_error charges it nothing."""
+    `error_if_scored` for the denominator the report prints, and long_error charges it nothing. A SOURCE POOL TOO
+    SMALL gate (a cohort flagged below MIN_SOURCES distinct source players, U8 N2) is treated the same way: printed
+    with its values and n_sources, error_if_scored kept for the excluded-units summary, and no penalty — a clone
+    cohort cannot move the search. MIN_COHORT is a different rule: below 15 the gate is NOT MEASURED and keeps its
+    penalty even when the cohort is also source-pool flagged, because it cannot be measured at all."""
     row = {"gate": gate, "group": group, "round": round_, "n": n, "observed": observed, "target": target,
            "tolerance": tolerance, "error": None, "status": NOT_MEASURED, "note": note,
            "n_sources": n_sources, "source_flagged": bool(source_flagged), "comparable": bool(comparable)}
@@ -391,7 +408,15 @@ def _gate(gate, n, observed, target, tolerance, group=None, round_=None, note=""
         row["note"] = note or "the replay cannot measure this target's definition"
         return row
     if n < MIN_COHORT or observed is None:
-        row["note"] = note or f"n={n} below MIN_COHORT {MIN_COHORT}: not measured"
+        why = f"n={n} below MIN_COHORT {MIN_COHORT}: not measured"
+        row["note"] = f"{note}; {why}" if note else why
+        return row
+    if source_flagged:
+        row["status"] = SOURCE_POOL_TOO_SMALL
+        row["error_if_scored"] = round(min(abs(observed - target) / tolerance, GATE_ERROR_CAP), 4)
+        row["note"] = (note + "; " if note else "") + (
+            f"cohort cloned from {n_sources} distinct source player(s) (< MIN_SOURCES {MIN_SOURCES}): outside the "
+            "objective with no penalty (U8 N2)")
         return row
     raw = abs(observed - target) / tolerance
     row["error"] = round(min(raw, GATE_ERROR_CAP), 4)
@@ -399,13 +424,21 @@ def _gate(gate, n, observed, target, tolerance, group=None, round_=None, note=""
     return row
 
 
-def _monotonic_chain(rows):
-    """[(round, share)] over rounds with a measured share (n >= MIN_COHORT), ascending rounds. Used for both the
-    scored without-K/P chain and the report-only with-K/P sensitivity chain."""
-    return [(rnd, (rows.get(rnd) or {}).get("share_started_2plus"))
+def _round_row(rows, rnd):
+    """One A6 round row by int key, tolerating a JSON round-trip that turned the keys into strings."""
+    rows = rows or {}
+    return rows.get(rnd) or rows.get(str(rnd)) or {}
+
+
+def _monotonic_chain(rows, skip_flagged=True):
+    """[(round, share)] over rounds with a measured share (n >= MIN_COHORT), ascending rounds. A source-pool
+    flagged round is skipped by default, so the scored chain uses exactly the rounds its round gates score (U8 N2);
+    the report-only with-K/P chain passes skip_flagged=False to show the raw series."""
+    return [(rnd, _round_row(rows, rnd).get("share_started_2plus"))
             for rnd in range(1, 8)
-            if (rows.get(rnd) or {}).get("n", 0) >= MIN_COHORT
-            and (rows.get(rnd) or {}).get("share_started_2plus") is not None]
+            if _round_row(rows, rnd).get("n", 0) >= MIN_COHORT
+            and _round_row(rows, rnd).get("share_started_2plus") is not None
+            and not (skip_flagged and _round_row(rows, rnd).get("source_flagged"))]
 
 
 def _chain_text(chain):
@@ -414,11 +447,13 @@ def _chain_text(chain):
 
 def gate_detail(cohorts_, targets, proxy="P1"):
     """One entry per gate: {gate, group, round, n, observed, target, tolerance, error, status}. Measured gates
-    use the §2.3 tolerances; n < MIN_COHORT is NOT MEASURED (never a silent pass). The A6 monotonic check is
-    scored as one error unit per ascending adjacent pair among measured rounds (0 = non-increasing) and runs on
-    the WITHOUT-K/P series (U7 HIGH-3); the with-K/P chain is printed beside it in the report. A7 is NOT
-    COMPARABLE and contributes nothing to long_error (U7 HIGH-2). Every cohort gate carries its distinct
-    source-player count and a flag below MIN_SOURCES."""
+    use the §2.3 tolerances; n < MIN_COHORT is NOT MEASURED (never a silent pass). Every A6 round gate is scored on
+    the WITHOUT-K/P series (U8 N2b) — the same series the monotonic check uses — and the monotonic check is scored as
+    one error unit per ascending adjacent pair among measured, non-source-flagged rounds (0 = non-increasing); the
+    with-K/P chain is printed beside it in the report, report-only. A7 is NOT COMPARABLE and contributes nothing to
+    long_error (U7 HIGH-2). A gate whose cohort is source-pool flagged is SOURCE POOL TOO SMALL and also contributes
+    nothing, with no penalty (U8 N2). Every cohort gate carries its distinct source-player count and a flag below
+    MIN_SOURCES."""
     gates = []
     drafted_cl = (targets.get("career_length") or {}).get("drafted") or {}
     for grp in GROUP_ORDER:
@@ -440,20 +475,20 @@ def gate_detail(cohorts_, targets, proxy="P1"):
 
     prefix = "A6." if proxy == "P1" else f"A6.{proxy}."
     by_round = (targets.get("draft_by_round") or {})
+    scored_series = cohorts_["A6"].get(f"{proxy}_no_kp") or {}    # U8 N2b: the round gates are scored without K/P
     for rnd in range(1, 8):
         tgt = (by_round.get(str(rnd)) or {}).get("share_started_2plus")
         if tgt is None:
             continue
-        row = (cohorts_["A6"].get(proxy) or {}).get(rnd) or {}
+        row = scored_series.get(rnd) or {}
         gates.append(_gate(f"{prefix}round{rnd}", row.get("n", 0), row.get("share_started_2plus"), tgt, SHARE_TOL,
-                           round_=rnd, n_sources=row.get("n_sources"),
+                           round_=rnd, note="without K/P", n_sources=row.get("n_sources"),
                            source_flagged=row.get("source_flagged")))
-    no_kp = cohorts_["A6"].get(f"{proxy}_no_kp") or {}
     with_kp = cohorts_["A6"].get(proxy) or {}
-    measured = _monotonic_chain(no_kp)
+    measured = _monotonic_chain(scored_series)
     if len(measured) >= 2:
         violations = sum(1 for i in range(len(measured) - 1) if measured[i][1] < measured[i + 1][1] - 1e-9)
-        chain_all = _chain_text(_monotonic_chain(with_kp))
+        chain_all = _chain_text(_monotonic_chain(with_kp, skip_flagged=False))
         gates.append({"gate": f"{prefix}monotonic", "group": None, "round": None,
                       "n": sum(1 for _ in measured), "observed": _chain_text(measured),
                       "target": "non-increasing", "tolerance": 1.0,
@@ -486,28 +521,37 @@ def gate_detail(cohorts_, targets, proxy="P1"):
 
 
 def not_comparable_summary(detail):
-    """The gate-error units A7 leaves out of long_error (U7 HIGH-2): {n, gates, units, scored_units, total_units,
-    share}. `units` is what the NOT COMPARABLE gates would have contributed at the §2.5 error cap; the denominator
-    is the same sum with them included, so a reader sees how much of the objective the search cannot move."""
-    excluded = [g for g in detail if g.get("status") == NOT_COMPARABLE]
+    """The gate-error units the excluded gates leave out of long_error, per reason: {n, gates, units, scored_units,
+    total_units, share, not_comparable: {n, gates, units}, source_pool: {n, gates, units}}. A NOT COMPARABLE gate
+    (A7, U7 HIGH-2) and a SOURCE POOL TOO SMALL gate (a clone cohort, U8 N2) are measured but are not in the
+    objective; `units` is what they would have contributed at the §2.5 error cap, and the denominator is the same
+    sum with them included, so a reader sees how much of the objective the search cannot move."""
+    excluded = [g for g in detail if g.get("status") in EXCLUDED_STATUSES]
+
+    def _block(status):
+        rows = [g for g in excluded if g.get("status") == status]
+        return {"n": len(rows), "gates": [g["gate"] for g in rows],
+                "units": round(sum(g.get("error_if_scored") or 0.0 for g in rows), 4)}
+
     scored = sum(g["error"] for g in detail if g.get("error") is not None)
     units = sum(g.get("error_if_scored") or 0.0 for g in excluded)
     total = scored + units
     return {"n": len(excluded), "gates": [g["gate"] for g in excluded], "units": round(units, 4),
             "scored_units": round(scored, 4), "total_units": round(total, 4),
-            "share": round(units / total, 4) if total else None}
+            "share": round(units / total, 4) if total else None,
+            "not_comparable": _block(NOT_COMPARABLE), "source_pool": _block(SOURCE_POOL_TOO_SMALL)}
 
 
 def long_error(detail):
     """§2.5: (mean of capped gate errors over measured gates with a fixed 2.0 per NOT MEASURED gate,
-    penalised gate names). None when there is no gate at all. A NOT COMPARABLE gate (A7) is excluded entirely, with
-    NO penalty (U7 HIGH-2) — it is measured, just not the target's measure; `not_comparable_summary` reports the
-    units that leaves out of the objective."""
+    penalised gate names). None when there is no gate at all. An excluded gate — NOT COMPARABLE (A7, not the
+    target's measure) or SOURCE POOL TOO SMALL (a clone cohort) — is left out entirely, with NO penalty (U7 HIGH-2,
+    U8 N2); `not_comparable_summary` reports the units that leaves out of the objective."""
     values, penalised = [], []
     for gate in detail:
         if gate.get("status") == NOT_MEASURED:
             penalised.append(gate["gate"])
-        elif gate.get("status") == NOT_COMPARABLE:
+        elif gate.get("status") in EXCLUDED_STATUSES:
             continue
         elif gate.get("error") is not None:
             values.append(min(gate["error"], GATE_ERROR_CAP))
@@ -521,8 +565,8 @@ def score_long(history, targets, proxy="P1"):
     """The long half of the §2.5 objective for one retained history: {long_error, gates, penalised, not_comparable,
     cohorts}. Built entirely on U2's cohorts()/gate_detail()/long_error(), so an unmeasurable cohort degrades
     through the 2.0 NOT MEASURED penalty and never raises; `penalised` names the gates that were charged it, and
-    `not_comparable` names the gates (A7) excluded from the objective with no penalty and the units that leaves
-    out."""
+    `not_comparable` names every excluded gate (A7 NOT COMPARABLE, and any SOURCE POOL TOO SMALL clone cohort)
+    with the units that leaves out."""
     co = cohorts(history)
     gates = gate_detail(co, targets, proxy=proxy)
     value, penalised = long_error(gates)
@@ -604,11 +648,12 @@ def combined_score(history, careers, targets, proxy="P1", weights=COMBINED_WEIGH
 def objective_rows(combined):
     """The combined evaluation as report-shaped rows: every legacy shape/career row plus one `long.<gate>` row per
     SCORED gate. A NOT MEASURED gate carries the fixed 2.0 the objective charges it, so the rows sum to the
-    objective's own terms instead of hiding a gate the search was penalised for; a NOT COMPARABLE gate (A7) is not
-    an objective term and is omitted (its values are printed in the report's own A7 block)."""
+    objective's own terms instead of hiding a gate the search was penalised for; an excluded gate (NOT COMPARABLE
+    or SOURCE POOL TOO SMALL) is not an objective term and is omitted (its values are printed in the report's own
+    A7 and source-pool blocks)."""
     rows = list((combined.get("detail") or {}).get("legacy_rows") or [])
     for gate in combined.get("gates") or []:
-        if gate.get("status") == NOT_COMPARABLE:
+        if gate.get("status") in EXCLUDED_STATUSES:
             continue
         rows.append({"key": f"long.{gate['gate']}", "sim": gate.get("observed"), "target": gate.get("target"),
                      "tol": gate.get("tolerance"),
@@ -1028,9 +1073,17 @@ def format_report(report):
     if nc.get("n"):
         share = nc.get("share")
         share_txt = f"{share:.1%}" if share is not None else "0.0%"
-        lines.append(f"- **A7 is NOT COMPARABLE and excluded from long_error with no penalty:** {nc['n']} gate(s) "
-                     f"({', '.join(nc['gates'])}) would have contributed {nc['units']:g} of {nc['total_units']:g} "
-                     f"gate-error units ({share_txt} of the objective's denominator).")
+        reasons = []
+        for key, label in (("not_comparable", "NOT COMPARABLE"),
+                           ("source_pool", "SOURCE POOL TOO SMALL (fewer than "
+                                           f"{MIN_SOURCES} distinct source players)")):
+            block = nc.get(key) or {}
+            if block.get("n"):
+                reasons.append(f"{label}: {block['n']} gate(s) ({', '.join(block['gates'])}), "
+                               f"{block['units']:g} units")
+        lines.append(f"- **Excluded from long_error with no penalty:** {nc['n']} gate(s) would have contributed "
+                     f"{nc['units']:g} of {nc['total_units']:g} gate-error units ({share_txt} of the objective's "
+                     f"denominator) — " + "; ".join(reasons) + ".")
     comb = report.get("combined")
     if comb:
         cp = comb["pooled"]
@@ -1057,12 +1110,15 @@ def format_report(report):
              "a season; the replay has no depth charts (plan S12/R6).",
              "- **NOT MEASURED is a penalty, not a pass.** A gate with n < 15 contributes a fixed 2.0 to long_error "
              "and is named above; the search cannot profit from an unmeasurable gate.",
+             "- **SOURCE POOL TOO SMALL is outside the objective, with no penalty.** A gate whose cohort is cloned "
+             f"from fewer than {MIN_SOURCES} distinct source players is printed with its values and n_sources and "
+             "excluded from long_error, so a clone cohort cannot move the search (U8 N2). n < 15 stays NOT MEASURED.",
              "- **Censoring.** The primary A1 median is completed careers with >=12 seasons of runway; the "
              "Kaplan–Meier median treating horizon-end survivors as censored, and the censored share, are printed "
              "below (plan R4). Snapshot-origin medians are truncated and report-only.",
              "- **Clones (⚠).** A cohort's `sources` column counts distinct source players (the reference rookie's "
              "pgid). Below 5, the n overstates the effective sample: the p5-02 class has one K and two P, so their "
-             "cohorts are clones of 1–2 players (U7 HIGH-3).", ""]
+             "cohorts are clones of 1–2 players (U7 HIGH-3) and now leave the objective (U8 N2).", ""]
 
     a1, a2, a6, a7 = report["cohorts"]["A1"], report["cohorts"]["A2"], report["cohorts"]["A6"], report["cohorts"]["A7"]
     pop = report["cohorts"]["population"]
@@ -1078,17 +1134,27 @@ def format_report(report):
     p2 = report["gates"].get("A6_P2") or []
     if p2:
         lines += ["### A6 sensitivity: P2 (starter alone)", ""] + _gate_table(p2) + [""]
+    pool = (nc.get("source_pool") or {})
+    if pool.get("n"):
+        detail_by_gate = {g["gate"]: g for g in report["gates"]["P1"]}
+        shown = ", ".join(f"`{name}` (observed {detail_by_gate[name]['observed']}, n_sources "
+                          f"{detail_by_gate[name].get('n_sources')})" for name in pool["gates"] if name in detail_by_gate)
+        lines += [f"**SOURCE POOL TOO SMALL, outside the objective with no penalty:** {shown}. A cohort cloned from "
+                  f"fewer than {MIN_SOURCES} distinct source players cannot move the search (U8 N2).", ""]
     lines += ["`sources` is the cohort's distinct source players; ⚠ marks a cohort from fewer than 5 (clones of "
-              "1–2 snapshot players for K/P). The A6 monotonic check is scored WITHOUT K/P (see the A6 section). "
-              "A7 rows are shown for completeness but are `NOT COMPARABLE` and outside the objective.", ""]
+              "1–2 snapshot players for K/P). Every A6 round gate and the monotonic check are scored WITHOUT K/P "
+              "(see the A6 section). A7 rows are shown for completeness but are `NOT COMPARABLE` and outside the "
+              "objective.", ""]
 
     if comb:
         cp = comb["pooled"]
         w0, w1 = comb["weights"]
         lines += ["## Combined score (§2.5)", "",
                   f"**combined = {w0:g} × shape_error + {w1:g} × long_error.** The career half of today's "
-                  "cross-section score (survivor-biased: 1,713 of 1,886 careers still going) is reported beside it "
-                  "and excluded from the objective, because A1/A2 now measure careers directly (JR Q4: complement "
+                  "cross-section score (survivor-biased: "
+                  f"{(comb.get('careers_meta') or {}).get('active', '—')} of "
+                  f"{(comb.get('careers_meta') or {}).get('careers', '—')} careers still going) is reported beside "
+                  "it and excluded from the objective, because A1/A2 now measure careers directly (JR Q4: complement "
                   "in reporting, replace in objective). The search driver that minimises this is a later unit; its "
                   "batch acceptance order differs from the sequential fit (plan R11).",
                   "", "| seed | shape error | long error | combined | penalised gates |", "|---|---|---|---|---|"]
@@ -1161,36 +1227,54 @@ def format_report(report):
               "adjusted.", ""]
 
     lines += ["## A6 started shares by round (P1 and P2)", "",
-              "| round | n | P1 with K/P | P1 without K/P (n) | P2 with K/P | P2 without K/P (n) | target |",
+              "| round | n | P1 with K/P (report-only) | P1 without K/P — SCORED (n) | P2 with K/P | "
+              "P2 without K/P — SCORED (n) | target |",
               "|---|---|---|---|---|---|---|"]
     drafted_rnd = (report.get("targets") or {}).get("draft_by_round") or {}
     for rnd in range(1, 8):
-        r1 = a6["P1"].get(rnd) or {}
-        r1n = a6.get("P1_no_kp", {}).get(rnd) or {}
-        r2 = a6["P2"].get(rnd) or {}
-        r2n = a6.get("P2_no_kp", {}).get(rnd) or {}
+        r1 = _round_row(a6["P1"], rnd)
+        r1n = _round_row(a6.get("P1_no_kp"), rnd)
+        r2 = _round_row(a6["P2"], rnd)
+        r2n = _round_row(a6.get("P2_no_kp"), rnd)
         lines.append(f"| {rnd} | {r1.get('n', 0)} | {r1.get('share_started_2plus', '—')} | "
-                     f"{r1n.get('share_started_2plus', '—')} ({r1n.get('n', 0)}) | "
-                     f"{r2.get('share_started_2plus', '—')} | {r2n.get('share_started_2plus', '—')} "
+                     f"**{r1n.get('share_started_2plus', '—')}** ({r1n.get('n', 0)}) | "
+                     f"{r2.get('share_started_2plus', '—')} | **{r2n.get('share_started_2plus', '—')}** "
                      f"({r2n.get('n', 0)}) | {(drafted_rnd.get(str(rnd)) or {}).get('share_started_2plus', '—')} |")
 
-    def _mono(rows):
-        chain = _monotonic_chain(rows)
+    def _mono(rows, skip_flagged=True):
+        chain = _monotonic_chain(rows, skip_flagged=skip_flagged)
         if len(chain) < 2:
             return "not measured"
         violations = sum(1 for i in range(len(chain) - 1) if chain[i][1] < chain[i + 1][1] - 1e-9)
         verdict = "PASS" if violations == 0 else f"FAIL ({violations} ascending)"
         return f"{verdict} — {_chain_text(chain)}"
 
+    kp_mix = []
+    for rnd in range(1, 8):
+        with_n = _round_row(a6["P1"], rnd).get("n", 0)
+        no_n = _round_row(a6.get("P1_no_kp"), rnd).get("n", 0)
+        if with_n > no_n:
+            kp_mix.append(f"R{rnd} {with_n - no_n} of {with_n} ({(with_n - no_n) / with_n:.0%})")
+    mix_txt = ("K/P clones in the P1 round cohorts: " + ", ".join(kp_mix) + ".") if kp_mix else \
+        "No K/P clones in the P1 round cohorts at this horizon."
     lines += ["", f"- **Monotonic, P1 WITHOUT K/P (the scored gate):** {_mono(a6.get('P1_no_kp') or {})}",
-              f"- Monotonic, P1 with K/P (report-only): {_mono(a6.get('P1') or {})}",
+              f"- Monotonic, P1 with K/P (report-only): {_mono(a6.get('P1') or {}, skip_flagged=False)}",
               f"- **Monotonic, P2 WITHOUT K/P (the scored sensitivity gate):** {_mono(a6.get('P2_no_kp') or {})}",
-              f"- Monotonic, P2 with K/P (report-only): {_mono(a6.get('P2') or {})}",
-              "", "Replacement rookies inherit their source player's draft round, and the p5-02 class has one K "
-              "(R6) and two P (R6, R7): the R6 cohort is ~20% K/P clones, which lifts its 2+ started share above "
-              "R5's and fails the monotonic check. The check is therefore scored on the without-K/P series and the "
-              "with-K/P series is shown beside it (U7 HIGH-3). Positions are never pooled to grow n.", ""]
+              f"- Monotonic, P2 with K/P (report-only): {_mono(a6.get('P2') or {}, skip_flagged=False)}",
+              "", "Replacement rookies inherit their source player's draft round, so K/P clones of 1–2 players "
+              "would lift their round's 2+ started share and fail the monotonic check. " + mix_txt +
+              " Every round gate and the check are therefore scored on the without-K/P series, with the with-K/P "
+              "series shown beside it (U7 HIGH-3, U8 N2b). A source-pool flagged round is skipped by both the gate "
+              "and the scored chain. Positions are never pooled to grow n.", ""]
 
+    rg = report.get("role_games") or {}
+    gs = rg.get("games_sample") or {}
+    role_txt = ""
+    if rg.get("starter") is not None and rg.get("backup") is not None:
+        role_txt = f" (backup {rg['backup']}, starter {rg['starter']}"
+        if rg.get("injury_share") is not None:
+            role_txt += f"; injury draw {rg['injury_share']:.1%} a player-season"
+        role_txt += ")"
     lines += ["## A7 rookie usage — NOT COMPARABLE (outside the objective)", "",
               "| metric | replay | target |", "|---|---|---|",
               f"| n | {a7['n']} | — |",
@@ -1199,14 +1283,34 @@ def format_report(report):
               f"| share 8+ | {a7['share_8plus']} | {((report.get('targets') or {}).get('rookie_usage') or {}).get('share_8plus', '—')} |",
               f"| share 12+ | {a7['share_12plus']} | {((report.get('targets') or {}).get('rookie_usage') or {}).get('share_12plus', '—')} |",
               "", f"- **True target definition:** {A7_TRUE_DEFINITION}.",
-              "- **Why not comparable:** the replay assigns every player his role's mean games ±1 (backup 9.27, "
-              "starter 14.09) less a 1.2% injury rate, so the 8+ share is ~1 minus that rate whatever the constants "
-              "are, the median 9 is just the backup mean, and a rookie who never appeared still counts games.",
+              "- **Why not comparable:** the replay assigns every player his role's mean games ±1" + role_txt +
+              ", so the 8+ share is ~1 minus the injury draw whatever the constants are, the median is just the "
+              "backup mean, and a rookie who never appeared still counts games.",
               "- **Out of the objective:** a NOT COMPARABLE gate is charged no error and no penalty, unlike NOT "
               "MEASURED (U7 HIGH-2). A real games distribution is needed before A7 can be a gate.",
               f"- **Units excluded:** {nc.get('n', 0)} gate(s), {nc.get('units', 0):g} of "
               f"{nc.get('total_units', 0):g} gate-error units ({nc.get('share') or 0:.1%}) are outside the "
-              "denominator long_error averages over.", ""]
+              "denominator long_error averages over — A7 plus every SOURCE POOL TOO SMALL gate.", ""]
+
+    lines += ["## Role-games sample — the open MED-2 caveat", ""]
+    if gs.get("n"):
+        lines += [f"The starter/backup games means the replay assigns every season come from **{gs['n']} players** "
+                  f"({gs['starter']['n']} starters, {gs['backup']['n']} backups) — the players with a line in the "
+                  f"snapshot's last season, out of {gs['players']} rostered — not from a per-season games "
+                  f"distribution. Sample means: starter {gs['starter'].get('sample_mean')}, backup "
+                  f"{gs['backup'].get('sample_mean')}; the replay uses starter {gs['starter']['mean']} / backup "
+                  f"{gs['backup']['mean']} (starter "
+                  f"{'sample' if gs['starter']['measured'] else 'fallback'}, backup "
+                  f"{'sample' if gs['backup']['measured'] else 'fallback'}; ROLE_MIN_SAMPLE "
+                  f"{PF.ROLE_MIN_SAMPLE}). These means "
+                  "feed **every** season's assigned games, so A1/A6/A7 and the spike all rest on this sample. The "
+                  "auditor measured (M-4497) that it moves long_error by about 3% and shrinks Run A's seed-0 gain "
+                  "from 0.044 to 0.012. The games model is unchanged; the sample is a caveat, not a defect being "
+                  "fixed here.", ""]
+    else:
+        lines += ["The role-games sample is not reported for this (synthetic or old-shape) league; the MED-2 caveat "
+                  "still applies to any replay built from a snapshot: the role means come from the players with a "
+                  "last-season line and feed every season.", ""]
 
     sp = report.get("spike") or {}
     lines += ["## (B) retirement-policy spike (§2.4B)", ""]
@@ -1353,6 +1457,7 @@ def measure(snapshot, seasons=20, seeds=(0,), targets=None, careers=None, rply_d
             "note": "0.5 * shape_error + 0.5 * long_error (plan §2.5); the career.* cross-section half of today's "
                     "score is reported in detail and excluded from this objective (JR Q4)",
             "careers": ((careers.get("meta") or {}).get("source")),
+            "careers_meta": {k: (careers.get("meta") or {}).get(k) for k in ("careers", "active", "last_season")},
             "pooled": {"score": combine(shape_pooled, value), "shape_error": shape_pooled, "long_error": value,
                        "gates": gates_p1, "penalised": penalised, "seeds": len(seeds)},
             "by_seed": combined_by_seed,
@@ -1362,8 +1467,11 @@ def measure(snapshot, seasons=20, seeds=(0,), targets=None, careers=None, rply_d
     league_size = histories[0].get("players")
     if snapshot.get("_league"):
         ref_class = len(snapshot.get("rookies") or [])
+        games_sample = snapshot.get("games_sample")
     else:
-        ref_class = len(PF.league_from_snapshot(snapshot)["rookies"])
+        built = PF.league_from_snapshot(snapshot)
+        ref_class = len(built["rookies"])
+        games_sample = built.get("games_sample")
     ref_class = ref_class or league_size
     bound = {"roster_slots": league_size, "inflow": ref_class,
              "mean_career": round(league_size / ref_class, 2) if ref_class and league_size else None,
@@ -1398,6 +1506,9 @@ def measure(snapshot, seasons=20, seeds=(0,), targets=None, careers=None, rply_d
                  "measure_wall_s": round(measure_wall, 1), "wall_s": round(wall, 1)},
         "targets": _target_subset(targets),
         "bound": bound,
+        "role_games": {"starter": (histories[0].get("role_games") or {}).get("starter"),
+                       "backup": (histories[0].get("role_games") or {}).get("backup"),
+                       "injury_share": histories[0].get("injury_share"), "games_sample": games_sample},
         "cohorts": pooled,
         "gates": {"P1": gates_p1, "A6_P2": gates_p2},
         "long_error": {"pooled": value, "by_seed": per_seed_error, "penalised": penalised,
@@ -1460,7 +1571,7 @@ def main(argv=None):
     out, md = write_measure(report, args.out)
     print(f"measured {report['cost']['mean_seconds_per_season']:.2f} s/season "
           f"(wall {report['cost']['wall_s']:.0f} s); long error {report['long_error']['pooled']}; "
-          f"penalised: {', '.join(report['long_error']['penalised']) or 'none'}; NOT COMPARABLE: "
+          f"penalised: {', '.join(report['long_error']['penalised']) or 'none'}; excluded: "
           f"{', '.join((report['long_error'].get('not_comparable') or {}).get('gates') or []) or 'none'} "
           f"-> {out}, {md}")
     comb = report.get("combined")

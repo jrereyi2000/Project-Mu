@@ -311,10 +311,20 @@ def _draft_fact(value):
     return value if value > 0 else None
 
 
+def _sample_mean(values):
+    return round(sum(values) / len(values), 2) if values else None
+
+
 def league_from_snapshot(snapshot):
     """The replay's starting league from a pc_save_reader snapshot (see the module docstring). Players and the
     reference rookie class keep Madden's draft facts (draft_round/draft_pick, None when undrafted), the input the
-    long fit's A6/drafted cohorts need (LONG_HORIZON_PROGRESSION_FIT_PLAN §2.1, S5)."""
+    long fit's A6/drafted cohorts need (LONG_HORIZON_PROGRESSION_FIT_PLAN §2.1, S5).
+
+    `games_sample` exposes the role-games sample the replay's assigned games come from (U8 MED-2): `n` players
+    with a last-season line, split starter/backup, each with its own count, the sample's own mean and the mean the
+    replay actually uses (the sample mean, or STARTER_GAMES/BACKUP_GAMES below ROLE_MIN_SAMPLE). Those means feed
+    **every** season's assigned games, not only season 1, so the sample size is a caveat on every cohort that
+    reads games (A1/A6/A7 and the spike). The games model itself is unchanged."""
     year = _last_year(snapshot)
     players, injured = [], 0
     for p in snapshot.get("players", []):
@@ -343,6 +353,18 @@ def league_from_snapshot(snapshot):
              else STARTER_GAMES,
              "backup": sum(role["backup"]) / len(role["backup"]) if len(role["backup"]) >= ROLE_MIN_SAMPLE
              else BACKUP_GAMES}
+    # The sample behind those means (U8 MED-2): how many players actually had a line in the snapshot's last season,
+    # per role, and the mean each role would get from the sample alone. The replay uses `games` every season, so a
+    # reader can see that a cohort's games rest on this sample rather than a per-season distribution.
+    games_sample = {
+        "n": len(role["starter"]) + len(role["backup"]), "players": len(players),
+        "starter": {"n": len(role["starter"]), "sample_mean": _sample_mean(role["starter"]),
+                    "mean": round(games["starter"], 2),
+                    "measured": len(role["starter"]) >= ROLE_MIN_SAMPLE},
+        "backup": {"n": len(role["backup"]), "sample_mean": _sample_mean(role["backup"]),
+                   "mean": round(games["backup"], 2),
+                   "measured": len(role["backup"]) >= ROLE_MIN_SAMPLE},
+    }
     # The release cut line's keys are the shared step's groups (shape_group on the engine position; None for
     # positions outside PERF_GROUPS), so the fit and the live engine read the same line.
     by_group = defaultdict(list)
@@ -359,6 +381,7 @@ def league_from_snapshot(snapshot):
             "calendar_year": s.get("calendar_year") or 0, "last_year": year,
             "injury_share": injured / len(players) if injured and players else INJURY_SHARE,
             "games": {k: round(v, 2) for k, v in games.items()},
+            "games_sample": games_sample,
             "cut_line": {g: _quantile(v, CUT_QUANTILE) for g, v in by_group.items()},
             "shape": league_shape(players)}
 
@@ -464,11 +487,22 @@ def _forced_exit(player, cut_line):
     return hazard is None
 
 
-def _released(player, cut_line):
+def _released(player, cut_line, forced=None):
     """True exactly when exit_hazard adds CUT_HAZARD: one or more years pro and an OVR below the player's group's
     release line. Same predicate as engines/progression.py exit_hazard's `released`, so the retained exit split
-    (release / hazard / forced) cannot drift from the engine the replay runs (U7 HIGH-1)."""
-    cut = cut_line.get(P.shape_group(player.get("engine_position") or player.get("position")))
+    (release / hazard / forced) cannot drift from the engine the replay runs (U7 HIGH-1).
+
+    A FORCED exit (the age cliff, where the engine's hazard is None) is never also a release (U8 N1): the engine
+    short-circuits on the age test before it reads the cut line, so counting such a player as a release put 3 of
+    6,733 exits in two buckets. With this check release, hazard and forced partition the exits exactly."""
+    group = P.shape_group(player.get("engine_position") or player.get("position"))
+    age = player.get("age")
+    if forced is None and age is not None:
+        forced = P.exit_hazard({"age": age, "years_pro": player["years_pro"], "ovr": player["ovr"],
+                                "group": group}, {"cut_line": cut_line}) is None
+    if forced:
+        return False
+    cut = cut_line.get(group)
     return bool(player["years_pro"] >= 1 and cut is not None and player["ovr"] < cut)
 
 
