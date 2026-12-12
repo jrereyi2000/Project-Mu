@@ -1827,3 +1827,66 @@ def test_the_cli_offseason_stage_path_runs_the_whole_pass_budget(monkeypatch):
     calls.clear()
     ge.main(["--season", "2036", "--next-stage", "--dry-run", "--no-llm"])
     assert calls == [3]                                    # next after the recorded stage 2
+
+
+# ------------- M-4705 F2: the slack edges, either side, the tuning gate and the expiry text (ART-0011) ----
+class _Cur2:
+    def execute(self, q, a=None):
+        return self
+
+
+def _recheck(monkeypatch, da, db, tuning, window="OFFSEASON"):
+    b = books(direction_a="REBUILD", direction_b="CONTEND")
+    b["window"], b["tuning"] = window, tuning
+    b["picks"][(2037, 1, 1)] = 1
+    b["open"] = [{"id": 1, "status": "APPROVED", "origin": "ENGINE", "team_a_id": 1, "team_b_id": 2,
+                  "trade_window": window, "assets": [pk(1, 1, 1, 2), pk(1, 2, 2, 1)]}]
+    monkeypatch.setattr(ge, "check_legality", lambda *a, **k: {"cap": {"ok": True, "detail": "fits"}})
+    monkeypatch.setattr(ge, "deltas", lambda d, v: (da, db, 0, 0))
+    return ge.recheck_open(_Cur2(), b, valuer=ge.Valuer(b, FITS))
+
+
+@pytest.mark.parametrize("side", [0, 1])
+def test_the_recheck_slack_is_exactly_the_talks_slack_on_either_side(monkeypatch, side):
+    """M-4705 F2 (ART-0011): the $2.5M slack is the same on either side, exactly the talks' slack at its edge and
+    gone one dollar past it, and only on a tuning offseason. The old W7 test expired in season on "shape" and never
+    tried a deal over $2.5M down, so a slack applied in season, doubled or given to one side survived."""
+    import engines.gm_talks as gt
+    s = gt.CPU_FLOOR_SLACK
+    at = (lambda x: (x, 9_000_000)) if side == 0 else (lambda x: (9_000_000, x))
+    assert _recheck(monkeypatch, *at(-s), True) == []                                     # theta is 0 at scale 0
+    assert _recheck(monkeypatch, *at(-s - 1), True)[0][1].startswith("no longer accepted")
+    assert _recheck(monkeypatch, *at(-1), False)[0][1].startswith("no longer accepted")   # live has no slack
+    assert _recheck(monkeypatch, *at(-1), True, "IN_SEASON")[0][1].startswith("no longer accepted")
+
+
+def test_the_expiry_text_names_only_the_side_under_the_bar(monkeypatch):
+    """M-4705 F2 (ART-0011): an expiry names the side whose surplus is under the bar, not both."""
+    out = _recheck(monkeypatch, -9_000_000, 100_000, True)
+    assert "AAA surplus" in out[0][1] and "BBB" not in out[0][1]
+
+
+def test_the_finders_decline_label_reads_the_tuning_flag(monkeypatch):
+    """M-4705 F2: `find_packages` labels a refused package "buyer declines" or "seller declines" by comparing each
+    side's surplus with that side's own threshold, tuning flag included. Dropping `b.get("tuning")` from that call
+    left the label lying on every tuning database and no test failed."""
+    b = star_books(direction_a="REBUILD", direction_b="CONTEND")
+    b["window"] = "OFFSEASON"
+    b = ge.finish_books(b)
+    seen = []
+
+    def thr(ctx, urgent=False, window="IN_SEASON", tuning=False):
+        seen.append((window, tuning))
+        return 0.0 if tuning else -2.0                       # the buyer's -1.0 clears 0.0, misses -2.0
+    monkeypatch.setattr(ge, "threshold", thr)
+    monkeypatch.setattr(ge, "accepts", lambda d, v, bb: (False, -1.0, 2.0))
+    monkeypatch.setattr(ge, "check_legality", lambda *a, **k: {})
+    monkeypatch.setattr(ge, "packages", lambda *a, **k: [{"assets": [pl(900, 2, 1)], "shape": None}])
+
+    b["tuning"] = True
+    buyer = ge.find_packages(b, ge.Valuer(b, FITS), 900)["teams"][0]
+    assert buyer["best_miss"]["failed"] == ["buyer declines"]
+    b["tuning"] = False
+    seller = ge.find_packages(b, ge.Valuer(b, FITS), 900)["teams"][0]
+    assert seller["best_miss"]["failed"] == ["seller declines"]
+    assert (("OFFSEASON", True) in seen and ("OFFSEASON", False) in seen), "the tuning flag reaches threshold"

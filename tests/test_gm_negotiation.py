@@ -761,3 +761,24 @@ def test_an_accepted_deal_queues_exactly_one_trade_move(live_pg, monkeypatch):
     status, flags, team_a, team_b = cur.fetchone()
     assert status == "APPROVED" and f"negotiated:{res['id']}" in flags
     assert {team_a, team_b} == {user, gm}
+
+
+# ------------------------------------------------- M-4705 F2: counters and the fairness band ----
+def test_a_counter_need_not_pass_the_fairness_band():
+    """JR, 2026-12-12 (M-4692 ruling 3): the counter paths leave the fairness band out on purpose, so a counter
+    that sits outside it is still a legitimate offer. `counter_options` runs `check_legality` with no valuer, so
+    fairness is never one of its gates — the fixture's best counters are $4.3M outside the $4.0M band and are
+    still offered, and none carries a fairness verdict."""
+    big = make_player(950, 1, "WR", 95, age=26, hit=20_000_000, end=2038)
+    other = make_player(951, 2, "WR", 88, age=27, hit=14_000_000, end=2038)
+    b = star_books(extra=[big, other])
+    b["window"] = "OFFSEASON"
+    b = ge.finish_books(b)
+    v = ge.Valuer(b, FITS)
+    offer = [pl(950, JR, GM), pl(951, GM, JR)]                 # JR sends the better player for the lesser one
+    assert not ge.check_legality(deal(offer, JR, GM), b, v)["fairness"]["ok"]
+    opts = gn.counter_options(b, v, deal(offer, JR, GM), JR, GM, 0, 0)
+    assert opts
+    assert any(not ge.check_legality(o["deal"], b, v)["fairness"]["ok"] for o in opts)
+    for o in opts:
+        assert "fairness" not in o["checks"] and ge.legal(o["checks"])
