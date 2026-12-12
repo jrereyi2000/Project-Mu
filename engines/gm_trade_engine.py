@@ -41,21 +41,31 @@ TALK_STALL = 0.60                        # share of CPU-to-CPU talks that break 
                                          # --no-llm; JR set the constant from that share. The pre-fix layout read
                                          # 64.0% (16 of 25) and P1-25's post-build replay 65.4%. The old 0.25
                                          # under-predicted breakdowns and over-predicted executions.
-OFFSEASON_TARGET_LO = 55                 # per offseason (executed): the real observed 45-84, median 74
-OFFSEASON_TARGET_HI = 70                 # (docs/reference/TUNING_ACCEPTANCE_THRESHOLDS.md §0.1, A4.offseason)
-OFFSEASON_RANGE = (OFFSEASON_TARGET_LO, OFFSEASON_TARGET_HI)   # random.Random(f"offseason:{season}")
-OFFSEASON_PASSES = 1                     # engine runs per offseason stage. Measured 2026-12-11 (M-4574): a Madden
-                                         # stop stands for months of the real offseason, but extra passes with new
-                                         # seeds added proposals and NO trades (3 passes: 52 proposals, 8 agreed,
-                                         # the same 8 as one pass), because the marginal deals stall; the lever is
-                                         # the deal generator, not the invocation count
-                                         # (docs/reference/A4_OFFSEASON_GENERATION.md)
-OFFSEASON_MAX_NEW = 12                   # new proposals a pass may open (the search's own yield is ~5)
-OFFSEASON_MAX_OPEN = 24                  # concurrent open offseason proposals
+MAX_NEW_PER_WEEK = 6                     # IN-SEASON ONLY (M-3766; the offseason's own caps are below)
+MAX_OPEN = 9                             # IN-SEASON ONLY (a week's engine; the offseason's own cap is below)
+# Offseason pacing is TUNING-ONLY (JR, 2026-12-11, M-4632 F1). M-4574 aimed the offseason at the real 45-84
+# band (median 74, docs/reference/TUNING_ACCEPTANCE_THRESHOLDS.md §0.1, A4.offseason), but the same engine runs on
+# the live franchise (`pipeline/league_office.py` runs the stage on every write, `madden_mu2026` included), so a
+# tuning database (`madden_tune_*`, `is_tuning_cur`) gets the tuned values and the live league keeps the parent's
+# exactly: target 15-20, 6 new / 9 open a stage, one pass, and a same-stage rerun makes no new deals.
+OFFSEASON_LIVE_RANGE = (15, 20)          # the live franchise's target (the parent's OFFSEASON_RANGE)
+OFFSEASON_TUNE_RANGE = (55, 70)          # a tuning database's target: the real observed 45-84, median 74
+OFFSEASON_RANGE = OFFSEASON_TUNE_RANGE   # what a tuning database draws (offseason_target(tuning=True))
+OFFSEASON_LIVE_MAX_NEW = MAX_NEW_PER_WEEK
+OFFSEASON_LIVE_MAX_OPEN = MAX_OPEN
+OFFSEASON_TUNE_MAX_NEW = 12              # new proposals a tuning pass may open (the search's own yield is ~5)
+OFFSEASON_TUNE_MAX_OPEN = 24             # concurrent open offseason proposals, tuning databases only
+OFFSEASON_PASSES = 6                     # TUNING ONLY: engine runs per offseason stage. One Madden stop stands for
+                                         # months of the real offseason and one search run explores only one seeded
+                                         # order, so extra passes find different legal deals. Measured 2026-12-11
+                                         # (M-4632 F4) on fresh 2029 clones with the 1/passes split working: one
+                                         # pass 25 proposals / 9 executed, six passes 104 / 18 (the 86 extra are
+                                         # stalls) - so 6 is the measured-best tuning count. The live path always
+                                         # runs one pass (`offseason_passes(False)`), whatever this says
+                                         # (docs/reference/A4_OFFSEASON_GENERATION.md §5.4).
 DEADLINE_WEIGHT = 3                      # the last two weeks before the deadline weigh 3x
 PRIOR_EXEC = (3, 2)                      # Beta(3, 2): p_exec starts at 0.6
-MAX_NEW_PER_WEEK = 6                     # IN-SEASON ONLY (M-3766; the offseason has its own caps above)
-MAX_OPEN = 9                             # IN-SEASON ONLY (a week's engine; offseason caps above)
+TUNE_DB_PREFIX = "madden_tune_"          # the same prefix pipeline.watch_save.is_tuning_db uses
 # Legality (sub-plan §1.1). The game's own active-roster limit is 65 (transactions_engine.ROSTER_LIMIT, the number
 # the roster API reports and signings use; JR 2026-11-13, P8-16 F2), not the old 53: a franchise carrying 65 active
 # players made every net-incoming trade illegal ('roster: X 66 > 53').
@@ -222,11 +232,13 @@ def run_league_office_stage(cur, league_stage, llm=None, talk_llm=None, log=prin
         log(f"  GM offseason stage skipped: the league isn't in the offseason ({league_stage})")
         return []
     done = read_stage(cur, season) or 0
+    tuning = is_tuning_cur(cur)
+    passes = offseason_passes(tuning)
     out = []
     while done < stage_due:
         n = done + 1
         reps = []
-        for pass_no in range(1, OFFSEASON_PASSES + 1):
+        for pass_no in range(1, passes + 1):
             rep = run_week(cur, season, OFFSEASON_WEEK, llm=llm, log=log, stage=n, talk_llm=talk_llm,
                            pass_no=pass_no)
             reps.append(rep)
@@ -235,7 +247,7 @@ def run_league_office_stage(cur, league_stage, llm=None, talk_llm=None, log=prin
         stalled = sum(len((r.get("talks") or {}).get("stalled") or ()) for r in reps)
         expired = sum(len(r["expired"]) for r in reps)
         log(f"  GM offseason stage {n} ({OFFSEASON_STAGES[n - 1]}): {proposals} new proposals, "
-            f"{agreed} talks agreed, {stalled} stalled, {expired} expired over {OFFSEASON_PASSES} passes")
+            f"{agreed} talks agreed, {stalled} stalled, {expired} expired over {passes} passes")
         out.append((n, {"proposals": [p for r in reps for p in r["proposals"]], "passes": reps}))
         done = n
     return out
@@ -355,6 +367,29 @@ def poisson(rng, lam):
         k += 1
 
 
+def run_budget(cur, season, week, window, stage, executed, decided, open_count, first_week=1, pass_no=1,
+               tuning=None):
+    """This run's budget and its open cap, read from the database's own gate (M-4632 F1/F4).
+
+    In season: `weekly_budget` and `MAX_OPEN`, unchanged. In the offseason: `offseason_budget` with the passes and
+    caps the connection is entitled to — one pass, 6 new and 9 open live (the parent), `OFFSEASON_PASSES` and the
+    tuned caps on a tuning database. `passes` is read here, at call time, from the constant the caller actually
+    runs at (F4: binding it at import meant `run_week` never exercised the 1/passes split)."""
+    if window == "IN_SEASON":
+        return weekly_budget(season, week, executed, decided, open_count, first_week), MAX_OPEN
+    tuning = is_tuning_cur(cur) if tuning is None else tuning
+    bud = offseason_budget(season, stage, executed, decided, open_count, pass_no=pass_no,
+                           passes=offseason_passes(tuning), tuning=tuning)
+    return bud, offseason_caps(tuning)[1]
+
+
+def new_proposals(budget_n, made_this_week, window, tuning=False):
+    """How many new proposals this run may open. In season, and on the live offseason (the parent's rule), what
+    this week/stage already made is subtracted, so a rerun adds nothing; a tuning database paces per pass instead
+    (`offseason_budget` divides the stage's expectation), and its repeated deals are filtered by deal_hash."""
+    return max(0, budget_n - (made_this_week if window == "IN_SEASON" or not tuning else 0))
+
+
 def weekly_budget(season, week, executed, decided, open_count, first_week=1, target=IN_SEASON_TARGET):
     """{n, e_w, p_exec, target}: this week's new proposals. e_w = (target - executed) x shape_w / remaining shape;
     n ~ Poisson(e_w / p_exec), seeded random.Random(f"{season}:{week}"), capped at max_new(week) (6; 12 and 21 in
@@ -369,8 +404,30 @@ def weekly_budget(season, week, executed, decided, open_count, first_week=1, tar
     return {"n": n, "e_w": round(e_w, 3), "p_exec": round(pe, 3), "target": round(tgt, 2), "executed": executed}
 
 
-def offseason_target(season):
-    return random.Random(f"offseason:{season}").randint(*OFFSEASON_RANGE)
+def is_tuning_cur(cur):
+    """True when the connection is open on a tuning database (`madden_tune_*`), the only place the offseason
+    tuning constants apply (JR, 2026-12-11, M-4632 F1). Fails closed: an unreadable name is the live path."""
+    try:
+        name = cur.connection.info.dbname
+    except Exception:          # noqa: BLE001 - a test double or a closing connection is the live path
+        return False
+    return str(name or "").lower().startswith(TUNE_DB_PREFIX)
+
+
+def offseason_caps(tuning=False):
+    """(new a pass, concurrent open) for the offseason: the tuned caps on a tuning database, the parent's live."""
+    return (OFFSEASON_TUNE_MAX_NEW, OFFSEASON_TUNE_MAX_OPEN) if tuning else (OFFSEASON_LIVE_MAX_NEW,
+                                                                           OFFSEASON_LIVE_MAX_OPEN)
+
+
+def offseason_passes(tuning=False):
+    """Engine runs a stage makes: the tuned count on a tuning database, one (the parent) live."""
+    return OFFSEASON_PASSES if tuning else 1
+
+
+def offseason_target(season, tuning=False):
+    lo, hi = OFFSEASON_TUNE_RANGE if tuning else OFFSEASON_LIVE_RANGE
+    return random.Random(f"offseason:{season}").randint(lo, hi)
 
 
 def offseason_shape(stage):
@@ -378,15 +435,20 @@ def offseason_shape(stage):
 
 
 def offseason_budget(season, stage, executed, decided, open_count, target=None, stages=len(OFFSEASON_STAGES),
-                     passes=OFFSEASON_PASSES, pass_no=1):
+                     passes=None, pass_no=1, tuning=False):
     """The offseason uses the same pacing over its own stages (1..5, the draft stage weighted 3x); its target is
-    drawn from `OFFSEASON_RANGE` per offseason and draft-day trades count toward it.
+    drawn from `OFFSEASON_RANGE` per offseason on a tuning database (`OFFSEASON_LIVE_RANGE` live, the parent's 15-20)
+    and draft-day trades count toward it.
 
     `passes` runs the engine opens per stage (one Madden stop stands for months of the real offseason, and one
     search run yields only a handful of proposals), so each pass expects its 1/`passes` share of the stage's
-    expectation. The caps are the offseason's own (`OFFSEASON_MAX_NEW` / `OFFSEASON_MAX_OPEN`), never the in-season
-    week's: `MAX_NEW_PER_WEEK`/`MAX_OPEN` keep pacing weeks 1-8 of a season exactly as M-3766 set them."""
-    target = target if target is not None else offseason_target(season)
+    expectation; `None` reads `offseason_passes(tuning)`, so the caller must pass the value it actually runs at
+    call time (M-4632 F4: binding `OFFSEASON_PASSES` at import meant the 1/passes split was never exercised). The
+    caps are the offseason's own (`offseason_caps`), never the in-season week's: `MAX_NEW_PER_WEEK`/`MAX_OPEN`
+    keep pacing weeks 1-8 of a season exactly as M-3766 set them."""
+    passes = offseason_passes(tuning) if passes is None else passes
+    max_new, max_open = offseason_caps(tuning)
+    target = target if target is not None else offseason_target(season, tuning=tuning)
     shape = offseason_shape
     remaining = sum(shape(s) for s in range(stage, stages + 1))
     e = max(0.0, target - executed) * shape(stage) / remaining if remaining else 0.0
@@ -394,8 +456,7 @@ def offseason_budget(season, stage, executed, decided, open_count, target=None, 
     rng = random.Random(f"{season}:offseason:{stage}" + ("" if pass_no == 1 else f":{pass_no}"))
     # `e_w` stays the stage's own expectation (what the stage is worth over all its passes); the pass draws its
     # 1/passes share of it
-    n = max(0, min(poisson(rng, e / (pe * max(1, passes)) if pe else 0), OFFSEASON_MAX_NEW,
-                   OFFSEASON_MAX_OPEN - open_count))
+    n = max(0, min(poisson(rng, e / (pe * max(1, passes)) if pe else 0), max_new, max_open - open_count))
     return {"n": n, "e_w": round(e, 3), "pass_e": round(e / max(1, passes), 3), "p_exec": round(pe, 3),
             "target": target, "executed": executed, "pass": pass_no, "passes": passes}
 
@@ -2291,27 +2352,24 @@ def run_week(cur, season, week, dry_run=False, replace=False, llm=None, log=prin
                         (json.dumps(u) if u else None, tid, season))
     # 4. budget
     open_count = len(b["open"]) - len(rep["rechecked"])
-    if window == "IN_SEASON":
-        bud = weekly_budget(season, week, b["executed"], b["decided"], open_count, b["first_week"])
-        open_cap = MAX_OPEN
-    else:
-        bud = offseason_budget(season, stage, b["executed"], b["decided"], open_count, pass_no=pass_no)
+    tuning = is_tuning_cur(cur)
+    bud, open_cap = run_budget(cur, season, week, window, stage, b["executed"], b["decided"], open_count,
+                               first_week=b["first_week"], pass_no=pass_no, tuning=tuning)
+    if window != "IN_SEASON":
         bud["stage"] = f"{stage} {OFFSEASON_STAGES[stage - 1]}"
-        open_cap = OFFSEASON_MAX_OPEN
-    # In season a retried run must not double-propose the week's deals, so what this week already made is
-    # subtracted. The offseason paces per pass instead (`offseason_budget` divides the stage's expectation by
-    # `OFFSEASON_PASSES` and reads what has executed), and a retried pass re-proposes the same seeded deals, which
-    # `b["hashes"]` (deal_hash is unique) already filters — so it is not subtracted there.
-    n = max(0, bud["n"] - (b["made_this_week"] if window == "IN_SEASON" else 0))
+    # The live path (in season, and the parent's offseason) subtracts what this week/stage already made, so a
+    # rerun adds nothing; a tuning database paces per pass instead and filters repeats by deal_hash (F1/F4).
+    n = new_proposals(bud["n"], b["made_this_week"], window, tuning)
     seed_salt = "" if window == "IN_SEASON" or pass_no == 1 else f":pass{pass_no}"
     rng = random.Random(f"{season}:{week}:{window}:search{seed_salt}")
     order, urgent_first = initiator_order(b, rng)
     if n == 0 and urgent_first and rng.random() < INJURY_EXTRA_P and open_count < open_cap:
         n, bud["injury_extra"] = 1, True
-    rep["budget"] = dict(bud, new=n, made_before=b["made_this_week"])
+    caps = {"new": max_new(week) if window == "IN_SEASON" else offseason_caps(tuning)[0],
+            "open": IN_SEASON_MAX_OPEN if window == "IN_SEASON" else open_cap}
+    rep["budget"] = dict(bud, new=n, made_before=b["made_this_week"], tuning=tuning, caps=caps)
     log(f"budget: target {bud['target']} executed {bud['executed']} e_w {bud['e_w']} p_exec {bud['p_exec']} "
-        f"-> {n} new (open {open_count}, cap {max_new(week) if window == 'IN_SEASON' else OFFSEASON_MAX_NEW}/pass, "
-        f"{IN_SEASON_MAX_OPEN if window == 'IN_SEASON' else OFFSEASON_MAX_OPEN} open)")
+        f"-> {n} new (open {open_count}, cap {caps['new']}/pass, {caps['open']} open, tuning {tuning})")
     # 5-8. search, legality, acceptance, choice
     from engines import gm_talks
     # 9a. resume the carried CPU talks first (P1-17): their teams are already negotiating, so they cannot open a
@@ -2390,10 +2448,11 @@ def run_week(cur, season, week, dry_run=False, replace=False, llm=None, log=prin
     return rep
 
 
-def draft_day_p(season, executed, decided, open_count):
+def draft_day_p(season, executed, decided, open_count, tuning=False):
     """Chance that a Round 1 pick on the clock draws a trade-up proposal: DRAFT_DAY_SHARE of the draft stage's
-    expected trades over the 32 picks, divided by the approval rate, capped at 0.5."""
-    bud = offseason_budget(season, DRAFT_STAGE, executed, decided, open_count)
+    expected trades over the 32 picks, divided by the approval rate, capped at 0.5. `tuning` picks the target it
+    paces against (the tuned band on a tuning database, the live 15-20 otherwise)."""
+    bud = offseason_budget(season, DRAFT_STAGE, executed, decided, open_count, tuning=tuning)
     pe = bud["p_exec"] or 1
     return min(DRAFT_DAY_MAX_P, DRAFT_DAY_SHARE * bud["e_w"] / (pe * DRAFT_DAY_PICKS))
 
@@ -2451,10 +2510,11 @@ def run_draft_day(cur, season, pick, dry_run=False, llm=None, log=print, premium
     b["on_clock"] = (key, owner)
     if premiums:
         b["draft_premiums"] = premiums
-    p = draft_day_p(season, b["executed"], b["decided"], len(b["open"]))
+    tuning = is_tuning_cur(cur)
+    p = draft_day_p(season, b["executed"], b["decided"], len(b["open"]), tuning=tuning)
     rep["p"] = round(p, 3)
     rng = random.Random(f"{season}:draft:{overall}")
-    if rng.random() >= p or len(b["open"]) >= OFFSEASON_MAX_OPEN:
+    if rng.random() >= p or len(b["open"]) >= offseason_caps(tuning)[1]:
         return rep
     valuer = Valuer(b, tv.fits_from_db(cur, season))
     core = {"type": "PICK", "pick": key, "from": owner}

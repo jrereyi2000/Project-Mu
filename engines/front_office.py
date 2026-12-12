@@ -837,10 +837,11 @@ def front_office_state(cur, season=None):
                    FROM gm_trade_proposals WHERE season = %s""", (season,))
     ex, dec, open_n, first, ex_off = cur.fetchone()
     first = min(first or week, week) if window == "IN_SEASON" else (first or 1)
+    tuning = ge.is_tuning_cur(cur)                 # the offseason target is tuned on a tuning DB only (M-4632 F1)
     budget = {"executed": ex or 0, "decided": dec or 0, "open": open_n or 0, "deadline_week": ge.TRADE_DEADLINE_WEEK,
               "target": round(ge.scaled_target(ge.IN_SEASON_TARGET, first), 1), "season_target": ge.IN_SEASON_TARGET,
               "p_exec": round(ge.p_exec(ex or 0, dec or 0), 3), "max_open": ge.IN_SEASON_MAX_OPEN,
-              "max_new_per_week": ge.max_new(week), "offseason_target": ge.offseason_target(season),
+              "max_new_per_week": ge.max_new(week), "offseason_target": ge.offseason_target(season, tuning=tuning),
               "offseason_executed": ex_off or 0}
     stage = ge.read_stage(cur, season)
     nxt = ge.next_stage(stage)

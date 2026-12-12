@@ -115,9 +115,9 @@ def test_control_steps_name_the_player():
 # ------------------- M-4474 item 7: the tuning walk's whole-round DRAFT_DAY pass
 def test_tuning_clock_trades_walks_the_first_round_and_stops_at_the_cap(monkeypatch):
     """A tuning league has no JR working the room, so the DRAFT_DAY channel runs for picks 1-32 at
-    the draft stop, capped at MAX_DRAFT_DAY_PROPOSALS exactly as the live room is, and each call is
-    the auto-approving one (`auto_approve_cpu=True`). An existing pick's proposal is skipped, so a
-    retried DRAFT ingest is idempotent."""
+    the draft stop, capped at the database's cap (10 on a tuning DB, 3 live - JR, 2026-12-11, M-4632 F1),
+    and each call is the auto-approving one (`auto_approve_cpu=True`). An existing pick's proposal is
+    skipped, so a retried DRAFT ingest is idempotent."""
     props = []
     calls = []
 
@@ -131,16 +131,40 @@ def test_tuning_clock_trades_walks_the_first_round_and_stops_at_the_cap(monkeypa
     monkeypatch.setattr(dr, "load_room", lambda cur, ds: {"locked": True})
     monkeypatch.setattr(dr, "draft_day_proposals", lambda cur, season: list(props))
     monkeypatch.setattr(dr, "clock_trades", fake_clock)
-    assert dr.tuning_clock_trades(object(), 2037, log=lambda *_: None) == dr.MAX_DRAFT_DAY_PROPOSALS
-    assert [n for n, _ in calls] == list(range(1, dr.MAX_DRAFT_DAY_PROPOSALS + 1))
+    monkeypatch.setattr(dr, "draft_day_cap", lambda cur: dr.TUNE_MAX_DRAFT_DAY_PROPOSALS)
+    assert dr.tuning_clock_trades(object(), 2037, log=lambda *_: None) == dr.TUNE_MAX_DRAFT_DAY_PROPOSALS
+    assert [n for n, _ in calls] == list(range(1, dr.TUNE_MAX_DRAFT_DAY_PROPOSALS + 1))
     assert all(flag for _, flag in calls)
 
     # a pick that already carries a proposal is not re-rolled
     props[:] = [{"pick": 1}]
     calls.clear()
-    monkeypatch.setattr(dr, "MAX_DRAFT_DAY_PROPOSALS", 2)
+    monkeypatch.setattr(dr, "draft_day_cap", lambda cur: 2)
     assert dr.tuning_clock_trades(object(), 2037, log=lambda *_: None) == 1   # the cap counts the one on file
     assert [n for n, _ in calls] == [2]
+
+
+def test_draft_day_cap_is_tuning_gated(monkeypatch):
+    """JR, 2026-12-11 (M-4632 F1): the live Draft Room keeps 3 draft-day proposals a draft; only a tuning database
+    (madden_tune_*) gets the walk's 10."""
+    from engines import gm_trade_engine as ge
+
+    class _Info:
+        def __init__(self, name):
+            self.dbname = name
+
+    class _Conn:
+        def __init__(self, name):
+            self.info = _Info(name)
+
+    class _Cur:
+        def __init__(self, name):
+            self.connection = _Conn(name)
+
+    assert dr.MAX_DRAFT_DAY_PROPOSALS == 3 and dr.TUNE_MAX_DRAFT_DAY_PROPOSALS == 10
+    assert dr.draft_day_cap(_Cur("madden_mu2026")) == 3
+    assert dr.draft_day_cap(_Cur("madden_tune_rply")) == 10
+    assert dr.draft_day_cap(object()) == 3                                 # fail closed: the live cap
 
 
 def test_a_tuning_draft_day_proposal_is_counted_in_a4_offseason():

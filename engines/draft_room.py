@@ -17,7 +17,8 @@ docs/done/team_management/04_SCOUTING_AND_DRAFT_PLAN.md §2.8; PROJECT_SPEC §2.
 Each pick is decided only when it's on the clock, from the pool still available, so an off-script pick changes every
 later recommendation by construction. Recommendations are deterministic (stored boards), so a reload shows the same
 player. Draft-day trades: gm_trade_engine.run_draft_day once per pick with board-based premiums, at most
-MAX_DRAFT_DAY_PROPOSALS a draft (Q8); JR approves and confirms them through the Front Office.
+MAX_DRAFT_DAY_PROPOSALS a draft live, TUNE_MAX_DRAFT_DAY_PROPOSALS on a tuning database (`draft_day_cap`, Q8);
+JR approves and confirms them through the Front Office.
   start_round   Rounds 2-7 (docs/done/team_management/06_DRAFT_ROUND_TRADES_PLAN.md): before JR sims round n, the round's
                 draft-day trades (gm_trade_engine.run_draft_round): teams moving up for a player Mu doesn't expect
                 to last to their pick, and teams moving back when theirs will. Who's gone is estimated, never
@@ -32,8 +33,10 @@ from engines.draft_order import COMP_SOURCES, has_pick_suffix
 
 ROUND_1 = 32
 LAST_ROUND = 7
-MAX_DRAFT_DAY_PROPOSALS = 10     # a draft weekend's trades (the live room proposes at each pick; the tuning walk
-                                 # runs the same channel for picks 1-32 in one ingest, M-4474 item 7)
+MAX_DRAFT_DAY_PROPOSALS = 3      # LIVE: at most 3 a draft, the parent's cap (Q8; JR, 2026-12-11, M-4632 F1)
+TUNE_MAX_DRAFT_DAY_PROPOSALS = 10  # TUNING ONLY: a tuning walk reaches DRAFT in one ingest and runs the same
+                                 # channel for picks 1-32, so the cap is the lever there (M-4474 item 7);
+                                 # `draft_day_cap` reads the database (madden_tune_*, gm_trade_engine.is_tuning_cur)
 FALL_GAP = 3                    # a team moves up when its target goes 3+ picks before its own pick
 DOWN_GAP = 6                    # and moves back when its target lasts 6+ picks past it
 SELLER_WINDOW = 4               # a team moving up calls the owners of the 4 slots just ahead of its target's
@@ -366,6 +369,14 @@ def state(cur, draft_season=None, team_view=None):
     return out
 
 
+def draft_day_cap(cur):
+    """The draft-day proposal cap for this database: the tuning walk's 10 on a tuning database
+    (`madden_tune_*`), the live room's 3 otherwise (JR, 2026-12-11, M-4632 F1). The gate lives in
+    `gm_trade_engine.is_tuning_cur`; a test double fails closed to the live cap."""
+    from engines import gm_trade_engine as ge
+    return TUNE_MAX_DRAFT_DAY_PROPOSALS if ge.is_tuning_cur(cur) else MAX_DRAFT_DAY_PROPOSALS
+
+
 def draft_day_proposals(cur, season):
     cur.execute("""SELECT id, status, headline, flags FROM gm_trade_proposals
                    WHERE season = %s AND trade_window = 'DRAFT_DAY' ORDER BY id""", (season,))
@@ -474,7 +485,7 @@ def clock_trades(cur, draft_season, n, room=None, log=print, auto_approve_cpu=Fa
     from engines import gm_trade_engine as ge
     season = _season(cur)
     props = draft_day_proposals(cur, season)
-    if any(p["pick"] == n for p in props) or len(props) >= MAX_DRAFT_DAY_PROPOSALS:
+    if any(p["pick"] == n for p in props) or len(props) >= draft_day_cap(cur):
         return None
     room = room or load_room(cur, draft_season)
     slot = next((s for s in room["slots"] if s["pick"] == n), None)
@@ -489,8 +500,8 @@ def clock_trades(cur, draft_season, n, room=None, log=print, auto_approve_cpu=Fa
 def tuning_clock_trades(cur, draft_season=None, log=print):
     """Run the DRAFT_DAY channel for the tuning walk's whole Round 1 (M-4474 item 7, JR 2026-12-11).
 
-    The live room proposes at each pick as JR records it (`clock_trades`, at most
-    MAX_DRAFT_DAY_PROPOSALS a draft). A tuning walk reaches DRAFT in one ingest and Madden then sims the
+    The live room proposes at each pick as JR records it (`clock_trades`, at most 3 a draft live,
+    10 on a tuning database — `draft_day_cap`). A tuning walk reaches DRAFT in one ingest and Madden then sims the
     class, so the same generation runs here for picks 1-32, capped the same way. A CPU-to-CPU deal is
     stored APPROVED with `auto_approved` (`run_draft_day(auto_approve_cpu=True)`), because a tuning
     league has no JR to confirm it; the league office's `step_engine_trades` writes it in the same
@@ -512,7 +523,7 @@ def tuning_clock_trades(cur, draft_season=None, log=print):
     try:
         for n in range(1, ROUND_1 + 1):
             props = draft_day_proposals(cur, _season(cur))
-            if len(props) >= MAX_DRAFT_DAY_PROPOSALS:
+            if len(props) >= draft_day_cap(cur):
                 break
             if any(p["pick"] == n for p in props):
                 continue

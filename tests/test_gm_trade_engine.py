@@ -326,29 +326,72 @@ def test_in_season_pacing_constants_scaled_1_5x():
     assert ge.IN_SEASON_MAX_OPEN == 24
 
 
-def test_offseason_pacing_has_its_own_target_caps_and_passes():
-    """M-4574 (JR 2026-12-11): the offseason paces to the real 45-84 band over its own passes and caps, and the
-    in-season week's constants are untouched (M-3766)."""
-    target = ge.offseason_target(2036)
-    assert ge.OFFSEASON_TARGET_LO == 55 and ge.OFFSEASON_TARGET_HI == 70
-    assert ge.OFFSEASON_TARGET_LO <= target <= ge.OFFSEASON_TARGET_HI
-    assert ge.MAX_NEW_PER_WEEK == 6 and ge.MAX_OPEN == 9          # in-season only, unchanged
-    lone = ge.offseason_budget(2036, 1, 0, 0, 0)
-    assert lone["n"] <= ge.OFFSEASON_MAX_NEW
-    assert lone["pass"] == 1 and lone["passes"] == ge.OFFSEASON_PASSES
+class _Info:
+    def __init__(self, dbname):
+        self.dbname = dbname
+
+
+class _Conn:
+    def __init__(self, dbname):
+        self.info = _Info(dbname)
+
+
+class TuningCursor:
+    """A connection stand-in whose database name is what `is_tuning_cur` reads (no queries are made)."""
+    def __init__(self, dbname="madden_tune_builder_209"):
+        self.connection = _Conn(dbname)
+
+
+def test_offseason_constants_are_tuning_gated():
+    """JR, 2026-12-11 (M-4632 F1): the tuned offseason pacing applies on a tuning database only; the live franchise
+    keeps the parent's target, caps and one pass."""
+    assert ge.OFFSEASON_LIVE_RANGE == (15, 20) and ge.OFFSEASON_TUNE_RANGE == (55, 70)
+    assert ge.OFFSEASON_LIVE_MAX_NEW == 6 == ge.MAX_NEW_PER_WEEK
+    assert ge.OFFSEASON_LIVE_MAX_OPEN == 9 == ge.MAX_OPEN
+    assert ge.OFFSEASON_TUNE_MAX_NEW == 12 and ge.OFFSEASON_TUNE_MAX_OPEN == 24
+    assert ge.is_tuning_cur(TuningCursor()) and not ge.is_tuning_cur(TuningCursor("madden_mu2026"))
+    assert not ge.is_tuning_cur(object())                                  # a test double is the live path
+    # the live target and caps are the parent's, whatever the tuned constants say
+    live = ge.offseason_budget(2036, 1, 0, 0, 0)
+    tuned = ge.offseason_budget(2036, 1, 0, 0, 0, tuning=True)
+    assert 15 <= live["target"] <= 20 and live["passes"] == 1
+    assert 55 <= tuned["target"] <= 70 and tuned["passes"] == ge.OFFSEASON_PASSES
+    assert ge.offseason_budget(2036, 1, 0, 0, ge.OFFSEASON_LIVE_MAX_OPEN)["n"] == 0
+    assert ge.offseason_budget(2036, 1, 0, 0, ge.OFFSEASON_LIVE_MAX_OPEN, passes=1, tuning=True)["n"] > 0
     # the stage's expectation is whole; each pass draws its share of it
-    assert abs(lone["e_w"] - target / 7) < 1e-2
-    assert abs(lone["pass_e"] - target / 7 / ge.OFFSEASON_PASSES) < 1e-2
-    # a full open board opens nothing; an executed season opens nothing
-    assert ge.offseason_budget(2036, 1, 0, 0, ge.OFFSEASON_MAX_OPEN)["n"] == 0
-    assert ge.offseason_budget(2036, 2, target, target, 0)["e_w"] == 0
+    assert abs(tuned["e_w"] - tuned["target"] / 7) < 1e-2
+    assert abs(tuned["pass_e"] - tuned["target"] / 7 / ge.OFFSEASON_PASSES) < 1e-2
     # each pass draws its own count from its own seed, so a stage can be explored over passes
     counts = {ge.offseason_budget(2036, 1, 0, 0, 0, passes=3, pass_no=p)["n"] for p in (1, 2, 3)}
     assert len(counts) > 1
 
 
-def test_league_office_stage_runs_every_offseason_pass(monkeypatch):
-    """M-4574: a stage the office closes out runs OFFSEASON_PASSES engine passes, in order, once per stage."""
+def test_live_offseason_rerun_adds_nothing_but_a_tuning_pass_paces_per_pass():
+    """M-4632 F1: the live path keeps the parent's `made_this_week` subtraction on a same-stage rerun; a tuning
+    database runs one search a pass, so nothing is subtracted (deal_hash filters a repeated deal)."""
+    assert ge.new_proposals(12, 4, "OFFSEASON", tuning=False) == 8
+    assert ge.new_proposals(12, 4, "OFFSEASON", tuning=True) == 12
+    assert ge.new_proposals(12, 4, "IN_SEASON", tuning=True) == 8
+    assert ge.new_proposals(3, 4, "IN_SEASON", tuning=False) == 0
+
+
+def test_budget_passes_are_read_at_call_time(monkeypatch):
+    """M-4632 F4: `run_budget` must hand `offseason_budget` the pass count the run really makes. The old default
+    bound `OFFSEASON_PASSES` at import, so a six-pass run each ran the whole stage budget and the 1/passes split was
+    never exercised; changing the constant now changes the split, at the call site, without a reload."""
+    live_cur, tune_cur = TuningCursor("madden_mu2026"), TuningCursor()
+    monkeypatch.setattr(ge, "OFFSEASON_PASSES", 6)
+    bud, cap = ge.run_budget(tune_cur, 2029, ge.OFFSEASON_WEEK, "OFFSEASON", 1, 0, 0, 0, pass_no=2)
+    assert bud["passes"] == 6 and bud["pass"] == 2 and cap == ge.OFFSEASON_TUNE_MAX_OPEN
+    assert abs(bud["pass_e"] - bud["e_w"] / 6) < 1e-2                    # the split is actually exercised
+    live_bud, live_cap = ge.run_budget(live_cur, 2029, ge.OFFSEASON_WEEK, "OFFSEASON", 1, 0, 0, 0)
+    assert live_bud["passes"] == 1 and live_cap == ge.MAX_OPEN          # the live path never multiplies passes
+    assert ge.run_budget(live_cur, 2028, 7, "IN_SEASON", None, 0, 0, 0)[0]["n"] == \
+        ge.weekly_budget(2028, 7, 0, 0, 0)["n"]                          # in season is unchanged
+
+
+def test_league_office_stage_runs_one_pass_live_and_the_tuned_count_on_a_tuning_db(monkeypatch):
+    """M-4574/M-4632: a stage runs one engine pass live (the parent) and OFFSEASON_PASSES on a tuning database."""
     calls = []
 
     def fake_run_week(cur, season, week, **kw):
@@ -358,7 +401,11 @@ def test_league_office_stage_runs_every_offseason_pass(monkeypatch):
     monkeypatch.setattr(ge, "run_week", fake_run_week)
     monkeypatch.setattr(ge, "league_window", lambda cur: (2036, ge.OFFSEASON_WEEK, "OFFSEASON"))
     monkeypatch.setattr(ge, "read_stage", lambda cur, season: 0)
-    out = ge.run_league_office_stage(object(), "PRESEASON", log=lambda *_: None)
+    out = ge.run_league_office_stage(TuningCursor("madden_mu2026"), "PRESEASON", log=lambda *_: None)
+    assert [n for n, _ in out] == [1, 2, 3, 4, 5]
+    assert calls == [(st, 1) for st in range(1, len(ge.OFFSEASON_STAGES) + 1)]
+    calls.clear()
+    out = ge.run_league_office_stage(TuningCursor(), "PRESEASON", log=lambda *_: None)
     assert [n for n, _ in out] == [1, 2, 3, 4, 5]
     assert calls == [(st, p) for st in range(1, len(ge.OFFSEASON_STAGES) + 1)
                      for p in range(1, ge.OFFSEASON_PASSES + 1)]
