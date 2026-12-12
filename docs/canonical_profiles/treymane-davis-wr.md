@@ -1,8 +1,7 @@
 # Trey'mane Davis — WR
 
-**Status:** Full origin draft v0.3 · 2026-12-11 · JR-approved revisions (father, traits, physical, fame rewrite) committed as a working draft; origin remains open to further flesh-out at JR's direction
-**Endpoint:** high-school senior year complete; college choice and career are
-`TBD-RTG` (CFB 27). JR-locked shape: generational WR prospect, top-five draft
+**Status:** Full origin draft v0.4 · 2026-12-12 · recruiting ledger added and the Ohio State commitment locked (JR-approved in chat) over v0.3's JR-approved revisions (father, traits, physical, fame rewrite)
+**Endpoint:** high-school senior year complete and the recruitment closed — **Ohio State** (`FIXED-JR`, JR 2026-12-12); the college experience itself and the career are `TBD-RTG` (CFB 27). JR-locked shape: generational WR prospect, top-five draft
 destiny, same draft as Franklin (one year younger, three college seasons),
 Crawford two drafts later. Names/jobs/stats below are `INVENTED-DRAFT` unless
 tagged `FIXED-JR` — rename and veto freely. Father is **Terrell Davis**
@@ -368,10 +367,120 @@ Terrell Davis's son, and every visit doubled as a media event. He shut
 recruitment down early his senior fall and took official
 visits like a professional evaluating workplaces — sketchbook in his
 bag, garment-district questions for host staff, host recruits teased
-about their playlists. The college he picks is `TBD-RTG` (standing shape
-for all three players); whichever program's quarterback room he walks
-into, the veteran receivers there will not care about his star rating,
-and that is the freshman-year story.
+about their playlists. **He commits to Ohio State on 21 September 2028**
+(`FIXED-JR`, JR 2026-12-12); the counts, the five officials and the
+December that tested it are in the ledger below. The college experience
+itself — roommate, depth chart, the veteran room that will not care
+about his star rating — stays `TBD-RTG`, lived in CFB 27.
+
+### Recruiting ledger — offer list, visits, timeline (`INVENTED-DRAFT` cast; JR-approved 2026-12-12)
+
+The inverse of Franklin's ledger. Ka'Von's market was a scarcity of
+demand; Trey'mane's is a scarcity of **reasons to say no**, because
+almost every one of his offers is live. The decision is subtraction, and
+the numbers have to show that instead of flattening it.
+
+**Three levers.**
+
+1. **Reported is inflated.** His public page lists **46**. Two were never
+   offers: a camp invitation a regional writer filed as one, and a school
+   that "offered" through a 7-on-7 coach with no authority to. The real
+   number is **44**.
+2. **Two are quietly withdrawn** in his junior spring and senior fall —
+   one after a staff change, one when a receiver room filled. Nothing is
+   announced; the page just stops updating. He notices, because he
+   notices everything.
+3. **Fit, not flattery, is the filter.** SPOTLIGHT_SEEKER wants the
+   biggest games; FILM_JUNKIE wants a receivers coach who teaches
+   releases; LEGACY_BUILDER wants a name that is his own rather than "the
+   OC kid"; openness 6 is bored by the conventional answer and likes new
+   cities; and the sketchbook makes him ask host staff about garment
+   districts, which almost no other recruit ever asks.
+
+| Stage | Window | New | Total | Notes |
+|---|---|---|---|---|
+| Before a varsity snap | spring–summer 2025 | 3 | **3** | San Diego State, Fresno State, Arizona — the legacy name and a 6'1″ freshman get the local Group of Five schools first |
+| Freshman season | fall 2025 (1,450–18) | 4 | **7** | UCLA, Washington, Arizona State, Nebraska |
+| Sophomore | 2026–27 (1,980–27) | 9 | **16** | USC, Oregon, Utah, BYU, Texas A&M, Tennessee, Michigan State, Louisville, Kansas State |
+| **Sophomore spring 2027** | the circus opens | 12 | **28** | Alabama, Georgia, Ohio State, Michigan, Penn State, Texas, Oklahoma, LSU, Clemson, Florida State, Miami, Notre Dame — national coverage starts here and never stops |
+| Junior | 2027–28 (2,510–33, league records) | 11 | **39** | Auburn, Florida, Ole Miss, South Carolina, Wisconsin, Iowa, Baylor, TCU, Colorado, Kentucky, Arkansas |
+| Junior spring 2028 | officials begin | 5 | **44** | Missouri, Virginia Tech, UCF, Houston, West Virginia |
+| Senior fall | 2028 (2,680–37) | 0 | **44** | Two withdrawn; the public page still says 46 |
+
+**The curve, for whatever engine ever reads this:** offers 3 → 7 → 16 →
+28 → 39 → 44; live offers 22 → 8 → 5 officials → 1. Real recruiting
+decays. The game's never does.
+
+**The top eight, cut in July 2028** (`INVENTED-DRAFT` reasoning):
+
+| School | Why it survived | Why it died |
+|---|---|---|
+| **Ohio State** | The room that will not defer to him; a pro passing game; a receivers coach whose drill tape he has watched since he was fifteen; the NFL pedigree he grew up measuring himself against | Nothing — the only cost is everything comfortable: no design city, no family in the stands, a Columbus winter |
+| **USC** | Los Angeles — garment district, media capital, fifty minutes from the house, the loudest stage in the sport's loudest city | A rebuild, and the conventional answer for an LA five-star: the thing he says openly bores him |
+| **Oregon** | Nike, design, an offence built to feature him, a program that made being a national brand normal | A small town for a kid who wants new cities; the fashion link almost too on-the-nose |
+| **Texas** | SEC money and spotlight; a passing game that would feed him 110 catches | NIL-first pitch; he is allergic to being a billboard |
+| **Georgia** | Development, championships, the biggest games every week | A run-first identity and a room of first-rounders ahead of him |
+| **Michigan** | Academics, size, a quarterback he respects | Muddled passing-game pitch; never got a visit |
+| **Notre Dame** | The academic and character pitch | He was not looking for a character pitch; no visit |
+| **Alabama** | Blue blood, receiver pedigree | The staff that offered him was gone; cut last, and it stung |
+
+**The five official visits** (April–September 2028):
+
+| When | School | What it actually was |
+|---|---|---|
+| Apr 2028 | **Ohio State** | Spring game; forty minutes in a receiver meeting arguing about releases; asked the receivers coach for the drill sheet and got it; mocked a host recruit's playlist without mercy |
+| Apr 2028 | **USC** | Walked the garment district with his uncle's 35mm, met a design-program director, ate dinner at home after. Vanessa's favourite weekend of the process |
+| May 2028 | **Oregon** | Nike campus, a pair made in front of him, a film session that nearly sold him. Terrell came; they argued about the running game the whole flight home |
+| Jun 2028 | **Texas** | The biggest production of the five and the least football. Left with a number in his head and a bad taste |
+| Sep 2028 | **Georgia** | The talent, the standard, and a candid talk about how many balls he would actually get as a freshman |
+
+Sidebar, because it is ordinary and funny: Terrell Johnson's Mountain
+West official falls in the same month, and the two of them spend a group
+call comparing host gifts.
+
+**The commitment (Thursday, 21 September 2028).** No hat ceremony, no
+live show: a forty-second video he designed himself — one sketch of the
+graphic, one line of copy, no music. The internet spends three days
+arguing about whether it is about money, which is the exact thing he
+wanted to avoid and cannot.
+
+**Why Ohio State** (`FIXED-JR`, JR 2026-12-12). It is the change of
+pace — away from Orange County, away from the house whose calendar his
+mother runs, away from being the most famous person in every room he
+walks into, into a receivers room where he is the fourth-most-famous
+name on day one. It is also the pedigree his own favourites already
+point at: **two of the four players he grew up studying — Jaxon
+Smith-Njigba and Jeremiah Smith — are Buckeyes**, which the family
+notices before any analyst does. And it is the ambition, stated plainly
+at the kitchen table and then in the video: **he intends to be the
+greatest Ohio State receiver of all time.** Not the best in his class.
+Not the best in the country. Ohio State's, which is a longer and harder
+list, and the only one he considers worth arguing about.
+
+**December 2028, the only real pressure.** The head coach who recruited
+him is fired in the first week of December. Every other finalist's staff
+calls inside forty-eight hours; one collective's number is genuinely
+absurd. **He holds** (`FIXED-JR`). The receivers coach and the offensive
+coordinator he committed to are retained, and he gives the shortest
+quotable sentence of his life: *"I committed to coaches, not a
+building."* He also telephones the one head coach who was honest with him
+the whole way — two minutes, no notes — and that coach tells people
+afterward it was the classiest not-decommitment he has ever taken.
+
+**Early enrollee.** He graduates early and is on campus in **January
+2029** for spring ball (`INVENTED-DRAFT`, JR vetoable) — a five-star
+privilege he uses, which is also why his last high-school semester is
+nothing but training, a design elective, and his mother's calendar.
+
+**The reporting and money layer.** Invented national analyst **Dane
+Ferris** drives the offer-count discourse; west-coast writer **Marisol
+Vega** covers him as a person and gets the only good quotes; the Orange
+County beat covers his season and treats the recruitment as weather. He
+cannot monetise anything in California until he turns 18 on 3 October
+2028, so his first real deals land the same week as his senior title run,
+and the commitment video is the first thing in his life he has fully
+controlled. The diva machine never quite lands, and the people who would
+know say so on the record: he is kinder to host recruits than to hosts.
 
 ### Physical changes (`FIXED-JR` arc shape; every canonical file carries one)
 
@@ -388,8 +497,8 @@ argument is only ever about the person inside it.
 
 ### Open threads at signing day (all `TBD-RTG` unless `FIXED-JR`)
 
-- College choice and scheme fit; the first depth chart where he is not
-  WR1 on day one.
+- Scheme fit and the first depth chart where he is not WR1 on day one
+  (the choice itself is now locked: Ohio State).
 - No steady girlfriend at signing; the revolving situation and the
   ladies'-man reputation travel with him (college handling is `TBD-RTG`);
   Terrell Johnson at his Mountain West program; Crawford becoming the
@@ -399,7 +508,8 @@ argument is only ever about the person inside it.
 
 ## Future shape (`FIXED-JR` — lived in RTG, not pre-written here)
 
-Three college seasons (`TBD-RTG`), declare after his junior year, draft
+Three college seasons at **Ohio State**, 2029–31 (`FIXED-JR` school, JR
+2026-12-12; the seasons are lived), declare after his junior year, draft
 at ~21 in the same class as Franklin, top-five trajectory. Crawford
 arrives two drafts later, at the Panthers destination this folder is
 built around. See `timeline.md`.
@@ -468,6 +578,26 @@ built around. See `timeline.md`.
   Physical arc rescaled accordingly (Fr 6'1″/180 → So 6'3″/195 → Jr
   6'4″/207 → Sr 6'5″/215 → college Fr 6'5″/220); Vanessa's father,
   the family's height explanation, is now 6'5″.
+- 2026-12-12 — **v0.4: recruiting ledger added and Ohio State locked
+  (JR-approved in chat, drafted in the offline workshop
+  `college-recruiting-2`).** New "Recruiting ledger" subsection: **46
+  reported offers, two phantom → 44 real**, ramping 3 → 7 → 16 → 28 → 39
+  → 44 with live offers decaying 22 → 8 → 5 officials → 1; the top eight
+  cut in July 2028 (Ohio State, USC, Oregon, Texas, Georgia, Michigan,
+  Notre Dame, Alabama) with the reason each one died; five officials
+  April–September 2028 (Ohio State, USC, Oregon, Texas, Georgia); the
+  self-designed 21 September 2028 commitment video; and the December 2028
+  head-coach firing, which he weathers by holding — *"I committed to
+  coaches, not a building"* (`FIXED-JR`: holds, because the receivers
+  coach and OC are retained). **Destination `FIXED-JR` (JR
+  2026-12-12): Ohio State** — the change of pace away from home and
+  comfort, the Buckeye receiver pedigree his own favourites (Smith-Njigba,
+  Jeremiah Smith) already point at, and his stated ambition to be **the
+  greatest Ohio State receiver of all time**. Early enrollee January 2029
+  (`INVENTED-DRAFT`). Invented cast: national analyst **Dane Ferris**,
+  west-coast writer **Marisol Vega**. Only the school is locked; the
+  college experience (roommate, depth chart, the veteran room) stays
+  `TBD-RTG`.
 
 ## JR open questions
 

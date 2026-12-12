@@ -9,30 +9,34 @@ mentor / rival / brothers-in-arms / TBD-RTG / TBD-JR` — plain words are fine.
 
 | Pair | Bond | Status | Notes |
 |---|---|---|---|
-| Whitfield ↔ Crawford | Head coach/GM ↔ franchise QB (destination) | `TBD-JR` | The axis the whole build hangs on: does the ceiling-obsessed, traits-rich builder *draft* him, *inherit* him, or take him in a trade? Decided when his early-league path is invented. No personal tie invented yet. |
+| Whitfield ↔ Crawford | Head coach/GM ↔ franchise QB (destination) | `TBD-JR` | The axis the whole build hangs on: does the ceiling-obsessed, traits-rich builder *draft* him, *inherit* him, or take him in a trade? Decided when his early-league path is invented. No personal tie invented yet. They also share **USC** as an alma mater (Whitfield QB 2022–25 and GA 2028–29; Crawford enrols January 2031) — **they never overlap on campus**, and neither man treats it as a connection. |
 | Whitfield ↔ Davis | Coach ↔ WR1 (perimeter speed is Whitfield's stated build principle, `CANON-SPEC`) | `TBD-JR` | Same open question as Crawford. |
 | Whitfield ↔ Franklin | Coach ↔ HB | `TBD-JR` | Same. |
-| Crawford ↔ Davis | QB ↔ WR, eventually — **grew up together in California, same HS (Santa Margarita, Trinity League), big brother / little brother** (`FIXED-JR`) | Bond fixed; pro reunion `TBD-JR` | Davis two classes ahead. Founding event defined (JR 2026-12-11): Crawford Fr/Davis Jr — Cinderella run to the Trinity League championship vs Mater Dei, both set league records, lose 42–35 (Davis 12–184–2; Crawford 327 pass/3 TD + 68 rush/1 TD); Davis Sr/Crawford So rematch — win 49–42 for Santa Margarita's first league title (Davis 14–263–4; Crawford 391 pass/5 TD + 57 rush/2 TD). Whether they reunite in the league before Carolina is unwritten. College programs `TBD-RTG`. Both files now at Santa Margarita (Crawford v0.3 rewrite landed). |
+| Crawford ↔ Davis | QB ↔ WR, eventually — **grew up together in California, same HS (Santa Margarita, Trinity League), big brother / little brother** (`FIXED-JR`) | Bond fixed; pro reunion `TBD-JR` | Davis two classes ahead. Founding event defined (JR 2026-12-11): Crawford Fr/Davis Jr — Cinderella run to the Trinity League championship vs Mater Dei, both set league records, lose 42–35 (Davis 12–184–2; Crawford 327 pass/3 TD + 68 rush/1 TD); Davis Sr/Crawford So rematch — win 49–42 for Santa Margarita's first league title (Davis 14–263–4; Crawford 391 pass/5 TD + 57 rush/2 TD). Whether they reunite in the league before Carolina is unwritten. **Davis commits to Ohio State 21 Sep 2028** (`FIXED-JR`, JR 2026-12-12); Crawford to **USC** 26 Jul 2030 (same date ruling) — different conferences, so no college meeting is on the calendar. Both files now at Santa Margarita. |
 | Crawford ↔ Franklin | QB ↔ HB | `TBD-RTG` | Same. |
 | Davis ↔ Franklin | WR ↔ HB | `TBD-RTG` | Same. |
 
 ## Their people (pointers; full casts in each file)
 
-- **Crawford:** full origin v0.3 — parents Julian (ex-college WR, now NFL
+- **Crawford:** full origin v0.4 — parents Julian (ex-college WR, now NFL
   broadcaster) & Sloane (ex-college volleyball, brief SI modeling), who
-  met at TBD (the school Crawford will choose in RTG); younger sisters
-  Piper & June; friends Davis + Terrell Johnson in school, then football
-  teammates (Deshawn Price); senior-year girlfriend Brianna Cole (draft
-  name) who per JR will not make it into college. See
+  met at **USC** (`FIXED-JR` 2026-12-12); younger sisters Piper & June;
+  friends Davis + Terrell Johnson in school, then football teammates
+  (Deshawn Price); senior-year girlfriend Brianna Cole (draft name) who
+  per JR will not make it into college. Personality carries the
+  leading-man layer (decides out loud, "we're good", never wrong about
+  football and regularly wrong about people), sliders `[3,5,8,4,7,8]`.
+  College **USC** (`FIXED-JR`, JR 2026-12-12; enrollee January 2031). See
   [george-crawford-qb.md](george-crawford-qb.md).
-- **Davis:** full origin v0.3 — father **Terrell Davis** (Hall of Fame RB,
+- **Davis:** full origin v0.4 — father **Terrell Davis** (Hall of Fame RB,
   JR choice) & mother Vanessa (elementary teacher), only child; best friend
   Terrell Johnson (Santa Margarita CB); no girlfriend (girls around
   constantly; ladies'-man reputation); chief rival Kameron Ellis (Mater Dei
   corner). Personality sliders `[4,7,8,6,4,7]`, traits SPOTLIGHT_SEEKER /
   LEGACY_BUILDER / FILM_JUNKIE / MENTOR / QUOTABLE (HYPE_MAN +
-  WORKOUT_FANATIC deferred to future cornerstone >5 expansion). All
-  `INVENTED-DRAFT` except JR-locked football facts.
+  WORKOUT_FANATIC deferred to future cornerstone >5 expansion). College
+  **Ohio State** (`FIXED-JR`, JR 2026-12-12; early enrollee Jan 2029).
+  All `INVENTED-DRAFT` except JR-locked football facts.
 - **Franklin:** full origin drafted v0.8 (JR-approved) — father Jerome
   (longshoreman taskmaster, drills from age six), mother **Tonya** (former
   Southern sprinter, salon owner, great cook), sister **Yasira** (nursing/
@@ -67,3 +71,14 @@ mentor / rival / brothers-in-arms / TBD-RTG / TBD-JR` — plain words are fine.
 - 2026-12-11 — v0.2: Crawford↔Davis locked as California-HS big/little
   brothers (`FIXED-JR`). Whitfield's acquisition path for each player (draft /
   inherit / trade) remains `TBD-JR`.
+- 2026-12-12 — Davis↔Ohio State: the Crawford↔Davis row and the Davis
+  bullet record his 21 Sep 2028 commitment (`FIXED-JR`, recruiting ledger
+  v0.4). The pair's pro reunion stays `TBD-JR`; they overlap for one
+  college season only if Crawford were also a Buckeye, which he is not
+  (`TBD-RTG`).
+- 2026-12-12 — Crawford↔USC: the Crawford bullet, the Whitfield↔Crawford
+  row and the Crawford↔Davis row record his 26 Jul 2030 commitment
+  (`FIXED-JR`). The **USC alma mater is shared with Whitfield but never
+  overlaps** (Whitfield QB 2022–25, GA 2028–29; Crawford enrols January
+  2031) and is not treated by either man as a connection. With Davis at
+  Ohio State, no college meeting is scheduled.

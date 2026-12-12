@@ -1,8 +1,7 @@
 # George Crawford — QB
 
-**Status:** Full origin draft v0.3 · 2026-12-11 · JR-approved in chat before commit (incl. tri-sport addition)
-**Endpoint:** high-school senior year complete; college choice and career are
-`TBD-RTG` (CFB 27). JR-locked shape: generational QB, highest-graded
+**Status:** Full origin draft v0.4 · 2026-12-12 · recruiting ledger added, USC locked, leading-man personality revision (JR-approved in chat) over v0.3's Santa Margarita rewrite
+**Endpoint:** high-school senior year complete and the recruitment closed — **USC** (`FIXED-JR`, JR 2026-12-12); the college experience and the career are `TBD-RTG` (CFB 27). JR-locked shape: generational QB, highest-graded
 high-school QB ever going into his senior year, top-five draft destiny two
 years after Davis/Franklin. Names/jobs/stats below are `INVENTED-DRAFT`
 unless tagged `FIXED-JR` — rename and veto freely. The Oceanside origin,
@@ -26,11 +25,11 @@ Ted/Denise/Alana/Caleb family and junior-year wound of v0.2 are superseded
   teams as a junior and a senior, with Division I offers in all three
   sports. He chose football because he loved it the most (`FIXED-JR`,
   JR 2026-12-11 — folded in at approval).
-- Family in one line: son of two college athletes who met at the school
-  he will himself choose (unnamed `TBD` until RTG) — father a former
-  college WR turned NFL broadcaster, mother a former college volleyball
-  player with a brief Sports Illustrated modeling career — with two
-  younger sisters, Piper and June.
+- Family in one line: son of two college athletes who met at **USC** — the
+  school he will himself choose (`FIXED-JR`, JR 2026-12-12) — father a
+  former college WR turned NFL broadcaster, mother a former college
+  volleyball player with a brief Sports Illustrated modeling career — with
+  two younger sisters, Piper and June.
 - Favorites growing up (`FIXED-JR`, JR 2026-12-11): **Panthers** fan.
   Players: **Cam Newton** first (the driveway template — size, running,
   swagger; the reason a California kid roots for Carolina), **Christian
@@ -59,13 +58,14 @@ each 0–10, validated total 24–36. Traits from
 conflicts checked). Catalogue effects for the traits picked here are
 0.0/empty — character material only, no hidden mechanics.
 
-**Sliders: `[3, 5, 7, 4, 7, 8]` = 34.**
+**Sliders: `[3, 5, 8, 4, 7, 8]` = 35.** (Confidence 7 → 8 at JR's
+2026-12-12 revision; see "The ease" below.)
 
 | Slider | Value | Reading |
 |---|---|---|
 | Temperament | 3 | Calm and even-keeled, on the flat end: the Hurts/SGA press-conference register. Slow to boil, slower to show it. |
 | Sociability | 5 | Friendly and widely liked, not an extrovert — Davis works every room; Crawford is content in the room he already has. The attention comes to him anyway, including from people with no football interest (the looks help). |
-| Confidence | 7 | Sure of himself without brashness: says little in public, means all of it. |
+| Confidence | 8 | Certain, and relaxed about being certain. He does not argue a point so much as announce an outcome, and the room stopped checking him somewhere around his junior year. |
 | Openness | 4 | Traditional by training: pro-style systems, proven methods, film over novelty. |
 | Warmth | 7 | Warm and loyal: the Captain America register — inclusive, credit-giving, trusted by rooms he has never had to win twice. |
 | Drive | 8 | Obsessive about preparation: charted reps, coded his own tracking tools (see Interests), first in the building in three sports. |
@@ -111,6 +111,35 @@ cornerstone trait-cap expansion beyond five is built) and
   arriving early, grades in the newspaper honor roll. Girls notice;
   he notices being noticed and files it under weather. It has never
   read, to anyone who knows him, as vanity.
+- **The ease** (`FIXED-JR` layer, JR 2026-12-12 — the leading-man
+  register, kept because "earnest and correct" alone is a very good
+  employee and a slightly boring teenager). He is every bit as certain as
+  the podium voice suggests and much less worried. **He decides out loud
+  instead of asking** — *I'm going to State* — cheerfully, finally, as
+  though the conversation were a formality, because to him it is. The
+  default answer to any problem is **"we're good,"** said before anyone
+  has checked anything; then it is good, which is the part people find
+  maddening. Adults read it as arrogance until they watch him work, then
+  as luck until they see the film, then they stop reading it at all and
+  hand him the ball. The confidence is **specific rather than general**:
+  he has never once asked Delgado whether he was ready — he asks what the
+  safety is going to do. First in the building, last to mention it; the
+  performance of effortlessness is a choice. Suave in the ordinary
+  teenage way — best-dressed person in the athletic department, a car
+  bought with camp money he does not bring up, a handshake that makes
+  boosters feel promoted. Cheeky with adults: he teases coaches, tells
+  reporters the truth in a tone that sounds like a joke, and they print
+  it without ever knowing which it was. Teammates call him "Cap" as a
+  joke for about six weeks and then never ironically again.
+- **What the ease costs, and who it costs.** Nobody checks him any more,
+  except Sloane, who checks everything and is ignored on the small things
+  — *"You're not lucky. You're prepared, and you're insufferable about
+  it."* He is regularly wrong about people's feelings while being exactly
+  right about coverages; the misses are human, not strategic. **June,
+  eleven, is the one person on earth unimpressed** — she beats him at
+  video games and tells him his outfit is bad, and he takes both as data.
+  Julian, a man paid to talk for a living, gets one-upped at his own
+  dinner table by a kid who says four words and gets the laugh.
 - **Interests:** a big tech and gaming nerd, seriously — builds his own
   PCs, codes (a personal stats/playbook app his QB room genuinely uses;
   robotics club in the AP years), games competitively with Davis,
@@ -130,7 +159,10 @@ cornerstone trait-cap expansion beyond five is built) and
   thread is written for him; the relationship ends at the transition,
   amicably, the way his previous ones ended.
 - **In a new room:** flatter, not louder — pressure produces the
-  podium voice. College circumstances (no distilled flaw, JR ruling):
+  podium voice. The leading-man layer does not vanish either; it goes
+  quiet and faintly amused, which is either the most reassuring thing in
+  the room or the most irritating, depending on who is watching. College
+  circumstances (no distilled flaw, JR ruling):
   a veteran QB room that does not care about his grade, a playbook he
   did not write, and the first coaching staffs who are unimpressed by
   accuracy alone. Those live in Open threads, not in a thesis.
@@ -150,9 +182,11 @@ three, the one the house's standards were prototyped on.
 ### Parents
 
 - **Father — Julian Crawford** (`INVENTED-DRAFT` name; identity `FIXED-JR`
-  shape, JR 2026-12-11). College wide receiver at **TBD** (the school
-  George will himself choose in RTG; unnamed until then by design).
-  After playing, broadcasting — now an NFL broadcaster: poised on
+  shape, JR 2026-12-11). College wide receiver at **USC** (`FIXED-JR`,
+  JR 2026-12-12) — a reserve on the Carroll-era teams, which means he has
+  a national-championship ring in a drawer he has never once mentioned on
+  air and no stories to go with it, because he did not play in those
+  games. After playing, broadcasting — now an NFL broadcaster: poised on
   camera, handsome in the way the profession hires for, and the genetic
   explanation, never stated aloud in interviews, for his son's podium
   calm. Julian grades quarterback play the way a receivers coach does —
@@ -161,8 +195,9 @@ three, the one the house's standards were prototyped on.
   than his broadcast persona, useless in the kitchen, and the parent
   George calls from recruiting visits with the phone face-down.
 - **Mother — Sloane Crawford** (`INVENTED-DRAFT` name; shape `FIXED-JR`).
-  College volleyball player at the same TBD school, where she met
-  Julian; a brief Sports Illustrated modeling career in her early
+  College volleyball player at **USC**, where she met Julian in the
+  athletic department's study hall (`FIXED-JR`, JR 2026-12-12); a brief
+  Sports Illustrated modeling career in her early
   twenties, retired to raise the children. The house's organizational
   centre — schedules, grades, guest lists, all immaculately kept — and
   the source of the looks every stranger comments on. Sloane runs the
@@ -252,8 +287,9 @@ mostly because the resentment budget went to June's video-game appeals.
   production to Davis; the junior year answers with 5,110 yards, 63
   TDs, **no interceptions**, a repeat conference championship — and the
   senior year improves on all of it, again with **no interceptions**,
-  before he declares. League records fall yearly; the accuracy, not
-  the yardage, is what every evaluation leads with.
+  before he declares. League records fall yearly and **every California
+  passing record falls with them** (`FIXED-JR`, JR 2026-12-12); the
+  accuracy, not the yardage, is what every evaluation leads with.
 - **The two championship games (`FIXED-JR` definitions, JR-approved
   2026-12-11; voiced in full in Davis's file):** Trinity League
   championship vs. Mater Dei, both years.
@@ -272,15 +308,21 @@ mostly because the resentment budget went to June's video-game appeals.
   - Jr/Sr titles: Santa Margarita **repeats** as league champion in
     Crawford's junior year (the Davis-is-gone answer) and again as a
     senior — a three-peat built by a freshman-sophomore-junior-senior
-    quarterback arc (`INVENTED-DRAFT` team detail, JR steer on the
-    repeat; score lines for those two finals to be pinned if JR wants).
+    quarterback arc. **Both seasons are undefeated** (`FIXED-JR`, JR
+    2026-12-12): he does not lose a game as an upperclassman, and the two
+    losses of his high-school career both fall in his freshman season —
+    the Bosco afternoon and the Mater Dei final. By his senior year he
+    holds **every California passing record** that can be held, not just
+    the league's (`FIXED-JR`, JR 2026-12-12). Score lines for the Jr/Sr
+    finals to be pinned if JR wants.
 - **Rival quarterbacks** (`INVENTED-DRAFT`, JR vetoes welcome): Mater
   Dei's senior QB in the Fr title game (draft placeholder: **Mason
   Hale**, 26-of-34, 354, 4 TDs in Game 1 — the established god Crawford
-  has to outplay under-recruited and under-sized); Bosco's dual-threat
-  junior (**Andre Lewis** placeholder) for the Jr-season signature
-  loss — 29-of-47, 312, 2 TDs, **3 INTs**, Crawford's worst game, the
-  one tape Delgado makes him watch without the notebook open.
+  has to outplay under-recruited and under-sized); Bosco's senior
+  dual-threat (**Andre Lewis** placeholder) for the **freshman-year
+  loss** — 29-of-47, 312 yards, 2 TDs, **2 INTs**, Crawford's worst game,
+  the one tape Delgado makes him watch without the notebook open, and the
+  reason the zero-interception run exists at all.
 
 ### Recruiting shape
 
@@ -291,9 +333,130 @@ then past them. Football, basketball and track staffs all recruit him
 in parallel; he handles the three-way courtship with the family's
 table-and-numbers method, ends it the same way (football, because he
 loves it most), and processes the QB recruitment in public and on
-paper. The college he chooses is `TBD-RTG` — with the loaded detail
-that **TBD is also where his parents met and played**, which will sit
-in the room, unspoken by everyone except Sloane, for the whole process.
+paper. **He commits to USC on 26 July 2030** (`FIXED-JR`, JR
+2026-12-12) — the school his parents met at, which sat in the room
+unspoken by everyone except Sloane for the whole process. The counts,
+the three closing markets, the officials and the November that tested it
+are in the ledger below.
+
+### Recruiting ledger — offer list, visits, timeline (`INVENTED-DRAFT` cast; JR-approved 2026-12-12)
+
+The only one of the three where football is the **third** decision he
+makes, and the only one where the number that matters is not how many
+offers he has but **how few slots are still open** when he is ready.
+
+**Three levers.**
+
+1. **The quarterback market closes early and it is one-per-class.**
+   By March 2030 most programs that would have offered him already have
+   a 2031 quarterback committed — including **two blue bloods who wanted
+   him and could not take him**, one of which committed its 2031 QB in
+   February and then kept sending him texts it shouldn't have. His offer
+   count is shaped by other people's commitments.
+2. **The tail is marketing, not demand.** Of the 51 real offers, about a
+   dozen are Group of Five and rebuilding programs that offer a No. 1
+   overall because being on his list is worth more than signing him.
+   Three more are phantoms — two camp invitations filed as offers, one
+   7-on-7 coach speaking for a school that never offered.
+3. **The hype is the weather.** By his junior winter the argument on
+   television is not whether he is the best high-school quarterback but
+   whether he could declare this year and go first overall.
+
+| Stage | Window | New | Total | What drove it |
+|---|---|---|---|---|
+| Freshman | fall 2027 (3,050–34–3, age 14) | 2 | **2** | San José State, Nevada — Davis's underclassman quarterback |
+| Sophomore spring | 2028 | 3 | **5** | Arizona, Boise State, UCLA |
+| Sophomore fall | 2028 (title win, 391–5) | 6 | **11** | USC, Oregon, Stanford, Cal, Washington, Arizona State — and every offer carries the asterisk |
+| **Sophomore winter – spring 2029** | **the stall** | **0** | **11** | Five months frozen. The line is *"let's see him without the No. 1 receiver."* Davis enrols at Ohio State in January and the doubt gets louder, not quieter |
+| **Junior fall** | 2029 (5,110–63–**0**, undefeated, repeat title, state records) | **18** | **29** | Michigan, Penn State, Notre Dame, Texas, Oklahoma, Tennessee, Florida State, Miami, Georgia, Alabama, Ohio State, LSU, Clemson, Auburn, Florida, Texas A&M, Wisconsin, Nebraska |
+| Junior winter | Dec 2029 – Feb 2030 | 12 | **41** | Kentucky, Arkansas, Ole Miss, South Carolina, Iowa, Baylor, Utah, BYU, Kansas State, TCU, Louisville, Virginia Tech |
+| Junior spring | Mar – Jun 2030 | 10 | **51** | Missouri, Mississippi State, Maryland, Illinois, Indiana, Purdue, Minnesota, West Virginia, UCF, Houston |
+| Summer 2030 | to the commitment | 3 | **54** | The last three, one of them a G5 program offering publicly because the list is the point |
+
+**Reported 54, real 51.** Live offers peak at **26**, cut to eight in
+June 2030, five officials, one signature. The stall costs him eleven
+offers and five months and is entirely in his head: he never mentions it
+publicly, and he keeps the dates in a notebook, like his mother keeps
+report cards.
+
+**Top eight, cut June 2030** (`INVENTED-DRAFT` reasoning):
+
+| School | Why it survived | Why it died |
+|---|---|---|
+| **USC** | The whole family in the building; quarterback history; the media capital and the design world in the same city; the school his parents met at; the one place where the veteran room and the noise are both the hardest test available | The home answer, and staying inside the bubble is a smaller story than leaving it — which is the argument he rejects |
+| **Michigan** | Pro-style, pro quarterback history, engineering, the coldest and most traditional version of the job | Brady's school, which hands him a comparison he did not ask for, and the school his parents met at was still on the board |
+| **Penn State** | Big Ten, volleyball history (Sloane's, not his), a cathedral | Thin quarterback pedigree, and the pitch was all atmosphere |
+| **Texas** | SEC, warm, the biggest stage and the biggest number | The obvious destination for any No. 1 quarterback, and the legacy angle would have been written within a week |
+| **Georgia** | Championships, the standard, real development | Their 2031 QB committed in April and the room became a queue |
+| **Oregon** | The offence built to feature him | A system he would be a component in |
+| **Oklahoma** | Quarterback pedigree, hard league | No hook, no history, a ceiling that moves |
+| **Alabama** | Blue blood | The staff that offered him was gone |
+
+**Five officials, all before the commitment:**
+
+| When | School | What it actually was |
+|---|---|---|
+| Apr 2030 | **Georgia** | The standard, up close, and a candid talk about queues |
+| May 2030 | **Michigan** | Charted the spring game himself in a notebook, asked the OC why a certain protection walked into a sack, got an honest answer |
+| May 2030 | **Penn State** | The White Out film, the volleyball history, the coldest 48 hours of his life |
+| Jun 2030 | **Texas** | The biggest number and the loudest weekend; came home and said nothing for a day |
+| Jun 2030 | **USC** | A normal Tuesday. Sat in on a lecture, threw in an empty stadium until it got dark, ate dinner at home, and told nobody it was the visit he kept thinking about |
+
+**The other two markets, closing in order.**
+
+- **Track, closed spring 2030.** Six offers, all partials (25–50%) from
+  sprint programs, plus two walk-on invitations from the true sprint
+  factories — 10.6/21.8 is very good and not national-elite, which is
+  exactly why the offers are partial. One sprint school's coach is more
+  honest with him than any football coach ever is: *"You're a football
+  player who runs fast. I'd love to have you. I'm not going to pretend
+  otherwise."*
+- **Basketball, closed July 2030.** Nine offers — three high-major
+  (recruited as a prospect, not a courtesy), six mid-major. One Power
+  Four program offers the only thing nobody else can: **football and
+  basketball both**, with the athletic director personally guaranteeing
+  the double. It is the only pitch that could have beaten football. It
+  doesn't, because that July the numbers are on the table and he says
+  the sentence his mother has said since he was twelve: *the scholarship
+  is the degree.*
+
+**The commitment (Friday, 26 July 2030).** Three conversations over five
+weeks, one spreadsheet with eleven columns (Sloane's), a column headed
+*who coaches the quarterback* (Julian's), and a column headed *distance
+to a robotics lab* (June's, uninvited). He commits to USC and says why
+plainly: not because his parents met there, but because it is where he
+would go if they hadn't. Sloane says the sentimental thing exactly once,
+at that table, and never again — *"You know that's where we met."*
+It is a fact, not a request, which is why it works on him.
+
+**The domino.** Three other blue-chip offensive players commit to USC
+inside ten days. That is the power he actually has, and it is why a
+kitchen-table announcement with no television makes more noise than a
+hat ceremony would have.
+
+**November 2030 — the test.** A blue blood's 2031 quarterback decommits
+three weeks before signing; the slot opens; their staff comes after him
+with a number and a promise of the job. He listens once, says no in the
+second conversation, and tells Delgado afterward it was the easiest no of
+the year. A reporter also finds out that both his parents went to USC and
+writes **"legacy commitment"**, which makes him genuinely angry for a
+week, because it makes the hardest decision of his life sound like an
+accident of his parents' twenties. **He signs in December 2030 and
+enrols in January 2031.**
+
+**Brianna.** She ends it before he leaves, cleanly, as JR ruled — and she
+says the ordinary true thing rather than the noble one: *"Don't make this
+about me. I'm not moving to Los Angeles and I'm not asking you to stay."*
+He is unbothered in a way that reads as cold and isn't; he is simply
+already certain, and eleven months of evidence say his certainty has been
+right about everything except people.
+
+**The reporting layer.** Delgado, the Santa Margarita OC/QB coach, is the
+only adult who tells him the truth about the stall. Invented national QB
+analyst **Reese Kaminski** drives the "system quarterback" discourse and
+later writes the mea culpa; the Orange County beat covers the three-peat
+and treats the recruitment as a family story, which is the framing he
+hates least.
 
 ### Physical changes (`FIXED-JR` arc; every canonical file carries one)
 
@@ -308,9 +471,9 @@ in the room, unspoken by everyone except Sloane, for the whole process.
 
 ### Open threads at signing day (all `TBD-RTG` unless `FIXED-JR`)
 
-- College choice — football staff, scheme, and the unnamed TBD factor
-  (his parents' school) in the room; basketball/track programs formally
-  stood down.
+- Football staff, scheme and the first depth chart where he is not the
+  answer on day one (the choice itself is locked: USC). Basketball and
+  track programs stood down in June and July 2030.
 - Brianna (senior-year girlfriend, draft name) — per JR, not making it
   into college; the ending is clean and pre-agreed in shape.
 - Davis and Johnson graduated and gone; Crawford's Santa Margarita
@@ -319,9 +482,10 @@ in the room, unspoken by everyone except Sloane, for the whole process.
 
 ## Future shape (`FIXED-JR` — lived in RTG, not pre-written here)
 
-College (`TBD-RTG`, school TBD by definition), then a top-five draft
-destiny two years after Davis and Franklin, arriving at the Panthers
-destination this folder is built around. See `timeline.md`.
+College: **USC**, 2031–33 (`FIXED-JR` school, JR 2026-12-12; enrollee
+January 2031; the seasons are lived), then a top-five draft destiny two
+years after Davis and Franklin, arriving at the Panthers destination this
+folder is built around. See `timeline.md`.
 
 ## Evolution log
 
@@ -365,6 +529,40 @@ destination this folder is built around. See `timeline.md`.
   born **January 21, 2013** (freshman starter at 14; drafts at 21 in
   Draft N+2); Panthers fan, favorite players growing up **Cam Newton,
   Christian McCaffrey, Brock Purdy, Tom Brady** (Snapshot).
+- 2026-12-12 — **v0.4: personality revision, recruiting ledger and USC
+  locked (JR-approved in chat, drafted in the offline workshop
+  `college-recruiting-2`).** (a) **Leading-man layer added**
+  (`FIXED-JR`): the Captain-America ethics stay and the certainty turns
+  up — he decides out loud instead of asking, the default answer is
+  "we're good" before anything is checked, the ease is manufactured by
+  private work, the confidence is specific (he asks what the safety will
+  do, never whether he is ready), and he is regularly wrong about
+  people's feelings while exactly right about coverages. Confidence
+  slider 7 → 8, sliders now `[3,5,8,4,7,8]` = 35; traits unchanged
+  (PRANKSTER is the closest catalogue match and joins GAMER +
+  WORKOUT_FANATIC in the >5-trait queue; DIVA and COASTING rejected).
+  (b) **Recruiting ledger added**: 54 reported offers / 51 real, ramping
+  2→5→11 (five-month **stall** while he is "Davis's underclassman
+  quarterback", through Davis's January-2029 early enrolment) →29→41→51→54,
+  live offers peaking at 26; top eight cut June 2030; five officials
+  (Georgia, Michigan, Penn State, Texas, USC) April–June 2030; the
+  closed one-QB-per-class market as the shaping constraint; the
+  basketball (9 offers, one both-sports pitch) and track (6 partials)
+  markets closing in June and July 2030; commitment **26 July 2030**;
+  the November 2030 flip attempt declined; signed December 2030, enrolled
+  January 2031. (c) **USC `FIXED-JR`** (JR 2026-12-12) — the school his
+  parents met at: Julian a reserve receiver on the Carroll-era teams with
+  a ring in a drawer and no stories to go with it, Sloane a volleyball
+  player who met him in the athletic department's study hall. The
+  Whitfield question is gone: they never overlap at USC (Whitfield QB
+  2022–25, GA 2028–29; Crawford enrols January 2031). (d) **Bosco
+  three-interception game moved to freshman year and cut to two picks**
+  (`FIXED-JR`), preserving the four-interception career headline; the
+  two losses of his career now both sit in the freshman season.
+  (e) **Undefeated as a junior and senior and every California passing
+  record** recorded as `FIXED-JR`. Invented cast: national QB analyst
+  **Reese Kaminski**; Delgado (already referenced) promoted to the named
+  Santa Margarita OC/QB coach.
 
 ## JR open questions
 
