@@ -89,9 +89,27 @@ read back as a weekly issue; MuPhone is playback.
 
 1. **Save sync.** The week is played in CFB 27 on PC2; the dynasty save
    is synced back and read read-only (`cfb_save_reader.mjs`).
-2. **Facts.** The snapshot is ingested as `facts_week` records
-   (`phone_sim facts add`). Facts are canon automatically — the save is
-   the record of what happened — and never need approval.
+2. **Facts.** Two kinds are captured for the week, and both are
+   **current-state-only in the save** — neither survives a season
+   rollover, so a week not captured is a week lost:
+   - **The player snapshot** (the existing `cfb_save_reader` strip) is
+     ingested as `facts_week` records (`phone_sim facts add`). Facts are
+     canon automatically — the save is the record of what happened — and
+     never need approval.
+   - **The week's box score** — every game: both teams, score, quarters,
+     and every player's stat row (passing, rushing, receiving, defense,
+     kicking, line, returns) plus derived team totals — and **the depth
+     chart** (six-deep at every position, per team), archived under
+     `state/facts/weeks/<season>/W<nn>/` (`box.json`, `depth.json`,
+     `meta.json` with the save hash and reader version).
+   A `facts_week` record references both files (path + sha256) and carries
+   the player's own slice: his depth-chart rank and room, and his game's
+   id. The packet renders the full box score and the relevant depth charts
+   from the archive; the store never duplicates them.
+   **Retention rule:** if the week's box score or depth chart is missing,
+   the checkpoint fails and says so. The 2028 regular season cannot be
+   reconstructed (its per-game rows were purged at rollover); from 2029
+   on, capture weekly or lose it.
 3. **Week brief (optional).** JR may leave one line of direction for the
    week (a `directive` record). With no brief the run is autonomous.
 4. **Simulate.** One run per player-week (`run_id`) writes the whole week:
@@ -100,9 +118,12 @@ read back as a weekly issue; MuPhone is playback.
    national-profile move, and any new-person candidates. Every draft is
    linted against the week's facts and rulings before it is shown.
 5. **Digest.** The checkpoint artifact is
-   `state/phone/<player>/weeks/<week>/packet.md`: per thread — who moved,
-   the mood, the full text; then the feed page, the profile delta, the
-   loops opened and closed, and the candidates. This is what JR reads.
+   `state/phone/<player>/weeks/<week>/packet.md`: the **box score** (both
+   teams, full stat rows and team totals), the **depth chart** (his room
+   and rank, the opponent's key rooms, and any movement), the **college
+   storylines**, per thread — who moved, the mood, the full text — then
+   the feed page, the profile delta, the loops opened and closed, and the
+   candidates. This is what JR reads.
 6. **Review.** JR approves the week as one batch, or vetoes / re-runs a
    single thread with a note. **Silence is not approval.** Explicit
    per-week approval is the current mode; auto-approve with a veto window

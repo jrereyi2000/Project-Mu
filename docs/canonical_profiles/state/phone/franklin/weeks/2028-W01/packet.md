@@ -38,6 +38,25 @@ the loss directly, because they all know how he gets.
 - **Absences (recorded as values):** no injury, no portal entry, no Coach
   Trust value. Nothing to backfill later.
 
+## Box score
+
+**Not recoverable for this week, and the packet says so.** The save's
+per-game rows for the 2028 regular season were purged at the season
+rollover; the current preseason-2029 save retains only the 2028
+postseason and the 2029 schedule. What survives for W1 2028 is the team
+score and quarters plus Franklin's archived line (above). From 2029 on,
+every packet carries the **entire box score** — both teams, every player's
+stat row, and derived team totals — captured weekly from the save and
+archived under `state/facts/weeks/<season>/W<nn>/box.json`.
+
+## Depth chart
+
+**Not retained for 2028 either** (the save keeps only the current chart).
+The depth-chart read for this week is therefore the narrative one: RB1,
+opening week, 39 downs, no backup named. From 2029 on the packet carries
+the six-deep chart at every position for his team and the opponent, so the
+timeline can see the room rather than infer it.
+
 ## College storylines
 
 - **Depth chart:** RB1, opening week. He was on the field for 39 downs and

@@ -441,3 +441,49 @@ after). This section amends, and where it conflicts supersedes, §2/§5/§8.
 (`server.mjs`, no UI) + `simulate`/`packet`/`approve`; then the U4
 migration, which must not change the 2028 canon, `state/*.json`,
 `state/facts/*` or any profile `.md`.
+
+### 10a. Amendment (2026-12-12) — box score and depth chart are week facts
+
+JR direction: the packet carries the **entire box score** of the week, not
+just the player's line, and the timeline must be **aware of the depth
+chart**. Verified against the save (read-only probes, 2026-12-12):
+
+- **Box score is readable for the current season.** Per-player game rows
+  live in `GameOffensiveStats`, `GameDefensiveStats`, `GameKickingStats`,
+  `GameOLineStats`, `GameOffensiveKPReturnStats` and
+  `GameDefensiveKPReturnStats`; `Player.GameStats` references them and each
+  row resolves its `SeasonGame` (both teams, score, quarters). A team's
+  players can be selected by `Player.TeamIndex`, so one week's box score
+  costs a scan of the two rosters per game.
+- **Depth chart is fully readable.** `Team.DepthChart` → a `DepthChart`
+  row → one field per position (`QB`, `HB`, `PWHB`, `3DRB`, `WR`, `SLWR`,
+  `TE`, …) → a `Player[]` holder with `Player0…Player5`, i.e. the full
+  six-deep order. Each slot resolves to a Player (name, position, OVR,
+  class, pgid). Oregon's HB room reads Franklin 94, Arrington 82, Lee 78,
+  James 73; ULM's reads Gafney 85, Williams 85, Lewis 85, Kavanagh 76.
+- **Neither is retained across a season rollover.** In the preseason-2029
+  save, the 2028 regular season's per-game rows are gone; only 48
+  postseason `SeasonGame` rows and the 2029 schedule remain, and the depth
+  chart is current-state only. So the 2028 serial cannot carry full box
+  scores (it keeps the archived line and team score, marked as such);
+  from 2029 on, every week must be captured and archived.
+
+**Reader v3 scope (adds to `cfb_save_reader.mjs`):**
+
+- `--week <seasonYear> <week>` → `state/facts/weeks/<season>/W<nn>/box.json`
+  (all games that week: game id, teams, score, quarters, per-player rows by
+  category, derived team totals) and `schedule.json`.
+- `--depth` → `depth.json` (every team's six-deep chart; players by
+  pgid/name/pos/OVR/class) and the player's own slice.
+- `meta.json`: save sha256, reader version, read_at, season/week, counts.
+  Idempotent by hash. A missing box/depth for a played week is an error in
+  the weekly checkpoint, not a silent skip.
+
+**Store changes (`tools/phone_sim`):**
+
+- `facts_week` gains `box_score: {file, sha256, game_id, team_totals}` and
+  `depth_chart: {file, sha256, team, position, rank, room: [{pgid, name,
+  pos, ovr, class}]}`. The week files are shared across players; the store
+  holds references, never copies.
+- The context pack and packet render the box score and the relevant depth
+  charts; the lint may use box-score names/numbers as the grounding set.
