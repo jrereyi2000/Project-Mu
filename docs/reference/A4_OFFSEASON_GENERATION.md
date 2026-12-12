@@ -285,10 +285,10 @@ movement is applied between passes offline, so this is generation volume - an up
    Measured identity of the untouched paths on the same template: in-season 2028 week 7 gives budget n 12 /
    e_w 7.333 / p_exec 0.407, 6 proposals (2 APPROVED, 4 STALLED) and the same row digest `fb7d65bbe39c8897` on the
    widened tree and on `b32c4a0e`; the 2030 DRAFT_DAY class after `lock_order` gives 10 APPROVED and the same row
-   digest `f0344828b5f6aa7d` on both (this report's digest formula, which hashes every stored row with its assets). The live gate itself (a non-`madden_tune_*` clone) was not re-run this batch — the
-   Docker engine went down twice under the clone load — but the gate passes `books["tuning"]`, which is `False` on a
-   live database, and the unit tests pin the parent bar there; builder-212's live-clone match on the construction is
-   unchanged (M-4675).
+   digest `f0344828b5f6aa7d` on both (this report's digest formula, which hashes every stored row with its assets). The live
+   path (a non-`madden_tune_*` clone, filled 2029, stages 1–5, one pass) is the parent exactly: 24 talks, 11
+   executed, 21 stored rows and digest `828180ee934f8e7c` on the widened tree — the same digest audit-cp measured
+   for `b32c4a0e` (ART-0005) — because the gate passes `books["tuning"]`, which is `False` on a live database.
 
 ## 6. Free agency and the "other" churn (A5's side of the handoff)
 
