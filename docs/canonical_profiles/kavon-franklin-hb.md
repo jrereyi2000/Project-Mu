@@ -857,12 +857,13 @@ ShortRouteRunning 83, Carrying 86.
   behind Cameron Bates (Dia Bell 3rd) — a freshman at UL Monroe finishing
   runner-up in the Heisman vote in the save's own ordering. YearlyAwardCount
   on his card reads 10.
-- **Discrepancy flagged, not overwritten:** the lore physical arc says
-  ~205 lb by his UL Monroe freshman fall; the save's Weight field reads
-  raw 27 (187 decoded at the verified +160 offset, cf. Davis 55→215). The
-  save listing is recorded here as fact-of-save; whether the lore arc or
-  the save roster weight governs going forward is `TBD-JR` — the training
-  gain narrative and the roster number currently disagree by ~18 lb.
+- **Weight ruling (`FIXED-JR`, 2026-12-12): 205 governs.** The lore
+  physical arc (~205 lb by his UL Monroe freshman fall) is correct; the
+  DYNASTY-TEMP save listing reads raw 27 (187 decoded at the verified
+  +160 offset, cf. Davis 55→215) because the in-game roster weight lags
+  the training-gain narrative. JR is fixing the weight to 205 in-game;
+  a re-read after that fix should decode raw 45. Until then the 187
+  above is recorded as a stale save listing, not canon.
 
 ### National profile (assigned at spawn; JR-approved checkpoint 2026-12-11)
 
@@ -1084,9 +1085,9 @@ rounds 6–7, same draft as Davis. See `timeline.md`.
   **#2 Heisman** (behind Cameron Bates). Reader v2 adds card fields
   (OVR 88, College_Elite, TWO_STAR, YearlyAwardCount 10), games_totals,
   matched awards, rankings, team_schedule with bowl resolution, and
-  SeasonInfo context. **Discrepancy flagged `TBD-JR`:** save Weight raw
-  27 decodes to 187 lb vs lore ~205 — recorded in the season subsection,
-  neither side overwritten.
+  SeasonInfo context. **Weight discrepancy resolved same day (`FIXED-JR`):
+  205 governs, JR fixing the in-game roster weight; the DYNASTY-TEMP
+  listing (raw 27 → 187) is a stale save value.**
 
 ## JR open questions
 
