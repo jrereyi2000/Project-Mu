@@ -69,7 +69,7 @@
     }
   ],
   "last_updated": "2026-12-12",
-  "updated_by": "canon-timeline (offline workshop college-recruiting-2), JR-approved | canon-timeline 2026-12-12: sessions marked deprecated, MuPhone implementation recorded",
+  "updated_by": "canon-timeline (offline workshop college-recruiting-2), JR-approved | canon-timeline 2026-12-12: sessions marked deprecated, MuPhone implementation recorded | canon-timeline 2026-12-12: simulated weekly checkpoint v3 recorded",
   "nil": {
     "season": "2029 (freshman)",
     "status": "FIXED-JR (JR 2026-12-12)",
@@ -112,5 +112,22 @@
       "one unpaid camp date at Terrell's Orange County foundation, added by Trey'mane himself"
     ],
     "agent": "a Los Angeles entertainment agent (INVENTED-DRAFT), out-matched only by Vanessa's calendar"
+  },
+  "simulation": {
+    "mode": "simulated",
+    "since": "2026-12-12",
+    "jr_plays": false,
+    "player_writes_lines": true,
+    "player_voice_card": "Expressive, quotable, says things in repeatable form; works every room and remembers names; publicly warm, privately reserved; talks routes and leverage like a technician; answers the press in finished sentences.",
+    "voice_notes": "Fast replier with his inner circle, slower with strangers; never a diva in text; design and sneaker talk is where he relaxes.",
+    "no_commitments": "Simulated player lines may never promise, accept a deal, declare a relationship milestone, choose a school or apologise for something canon does not have; those become candidates for JR.",
+    "caps": {
+      "messages_per_thread_per_week": 6,
+      "hot_threads_per_week": 2
+    },
+    "approval": "explicit_per_week",
+    "silence_is_approval": false,
+    "bootstrap": "preseason-2029 catch-up issue pending JR approval",
+    "runs": []
   }
 }

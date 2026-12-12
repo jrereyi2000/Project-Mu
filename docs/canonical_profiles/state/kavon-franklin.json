@@ -335,5 +335,22 @@
     }
   ],
   "last_updated": "2026-12-12",
-  "updated_by": "canon-timeline (offline workshop college-recruiting-2), JR-approved | canon-timeline 2026-12-12: sessions marked deprecated, MuPhone implementation recorded"
+  "updated_by": "canon-timeline (offline workshop college-recruiting-2), JR-approved | canon-timeline 2026-12-12: sessions marked deprecated, MuPhone implementation recorded | canon-timeline 2026-12-12: simulated weekly checkpoint v3 recorded",
+  "simulation": {
+    "mode": "simulated",
+    "since": "2026-12-12",
+    "jr_plays": false,
+    "player_writes_lines": true,
+    "player_voice_card": "Terse; 'yes sir' with adults and reporters; goes quiet and fixes something with his hands when hurt or embarrassed; funnier with kids than with anyone else; texts Dre and Yasira about money, test dates, and girl problems; corrects his own stats at cookouts until Tonya does it for him.",
+    "voice_notes": "Slowest replier in every thread; family first, strangers rarely; never performs the relationship with Amaya.",
+    "no_commitments": "Simulated player lines may never promise, accept a deal, declare a relationship milestone, choose a school or apologise for something canon does not have; those become candidates for JR.",
+    "caps": {
+      "messages_per_thread_per_week": 6,
+      "hot_threads_per_week": 2
+    },
+    "approval": "explicit_per_week",
+    "silence_is_approval": false,
+    "bootstrap": "preseason-2029 catch-up issue pending JR approval",
+    "runs": []
+  }
 }

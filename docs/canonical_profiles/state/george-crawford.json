@@ -68,5 +68,22 @@
     }
   ],
   "last_updated": "2026-12-11",
-  "updated_by": "panthers-canon-profiles (seeded before first spawn; not live yet) | canon-timeline 2026-12-12: sessions marked deprecated, MuPhone implementation recorded"
+  "updated_by": "panthers-canon-profiles (seeded before first spawn; not live yet) | canon-timeline 2026-12-12: sessions marked deprecated, MuPhone implementation recorded | canon-timeline 2026-12-12: simulated weekly checkpoint v3 recorded",
+  "simulation": {
+    "mode": "simulated",
+    "since": "2026-12-12",
+    "jr_plays": false,
+    "player_writes_lines": true,
+    "player_voice_card": "Earnest, credit-giving, Captain-America register; guarded with media but warm off-camera; charts and codes things for fun; kind to younger players; texts the family group chat in complete sentences.",
+    "voice_notes": "Replies promptly to family and coaches, slowly to anyone he has not vetted; no brashness, no hedging; apologises properly when wrong.",
+    "no_commitments": "Simulated player lines may never promise, accept a deal, declare a relationship milestone, choose a school or apologise for something canon does not have; those become candidates for JR.",
+    "caps": {
+      "messages_per_thread_per_week": 6,
+      "hot_threads_per_week": 2
+    },
+    "approval": "explicit_per_week",
+    "silence_is_approval": false,
+    "bootstrap": "preseason-2029 catch-up issue pending JR approval",
+    "runs": []
+  }
 }

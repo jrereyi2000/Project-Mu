@@ -79,6 +79,78 @@ protocol** they were built under: they record how the layer was run from
 messages and old checkpoints. Where they conflict with this section, this
 section wins.
 
+## Weekly checkpoint v3 (2026-12-12) — the simulated week
+
+JR is the **showrunner**, not a participant (JR, 2026-12-12): every
+conversation is simulated, including the player's own lines. The phone is
+read back as a weekly issue; MuPhone is playback.
+
+### Flow
+
+1. **Save sync.** The week is played in CFB 27 on PC2; the dynasty save
+   is synced back and read read-only (`cfb_save_reader.mjs`).
+2. **Facts.** The snapshot is ingested as `facts_week` records
+   (`phone_sim facts add`). Facts are canon automatically — the save is
+   the record of what happened — and never need approval.
+3. **Week brief (optional).** JR may leave one line of direction for the
+   week (a `directive` record). With no brief the run is autonomous.
+4. **Simulate.** One run per player-week (`run_id`) writes the whole week:
+   per thread a state of play (who initiates, mood, which open loop
+   moves), then the messages for **both sides**, the public feed page, the
+   national-profile move, and any new-person candidates. Every draft is
+   linted against the week's facts and rulings before it is shown.
+5. **Digest.** The checkpoint artifact is
+   `state/phone/<player>/weeks/<week>/packet.md`: per thread — who moved,
+   the mood, the full text; then the feed page, the profile delta, the
+   loops opened and closed, and the candidates. This is what JR reads.
+6. **Review.** JR approves the week as one batch, or vetoes / re-runs a
+   single thread with a note. **Silence is not approval.** Explicit
+   per-week approval is the current mode; auto-approve with a veto window
+   may replace it later, when the voices are trusted (JR decides).
+7. **Canonize.** One approval record promotes the run's drafts to canon;
+   the College section and evolution log get the week's entry; the state
+   file's profile and open threads are updated; MuPhone playback includes
+   the week.
+8. **Rollback.** A vetoed or abandoned run is re-run under a new run id.
+   Canon corrections use `supersedes`; nothing is deleted.
+
+### Simulation rules (binding on every run)
+
+- **The player's voice.** Each player has a voice card drawn from his
+  profile's tells — Franklin: terse, "yes sir", dries up when hurt,
+  funnier with kids than reporters; Davis: expressive, quotable, works
+  every room; Crawford: earnest, credit-giving, guarded with media. The
+  player is the **slowest replier** in every thread.
+- **No commitments.** A simulated player line may never promise, accept a
+  deal, declare a relationship milestone, choose a school, or apologise
+  for something canon does not have. Those become **candidates** for JR;
+  they are never asserted as messages.
+- **Facts first.** No invented numbers, scores, dates or results; the lint
+  is mandatory (`NUMBER_UNGROUNDED`, `SUSPECT_FIELD`, the ruling lints).
+- **People first.** Silence is the default. A thread carries at most six
+  messages in a week and at most two threads may be "hot" in the same
+  week; every other person is living their own life.
+- **In-world time.** A message that references the game sits after it on
+  the in-world clock.
+- **Continuity ledger.** Every open loop is carried into the digest
+  explicitly (opened / moved / closed / dormant). Nothing is silently
+  dropped between weeks.
+- **One canonical run per week.** Only one run per player-week can be
+  approved; a re-run supersedes it.
+
+### MuPhone modes
+
+- **Playback (default):** canonical weeks only, read-only.
+- **Studio (JR only):** the current week's drafts, shown dashed.
+- The week selector is the checkpoint boundary.
+
+### Bootstrap
+
+The phone's canonical state ends at 2028 Week 2 while the save is at
+preseason 2029. **One catch-up issue** closes the gap — the transfer, the
+move to Oregon, Amaya at distance, the family's reaction, the profile jump
+to 410k — approved once, then weekly from 2029 Week 1.
+
 ## The tree
 
 > **Deprecated (2026-12-12):** the session tree below is historical. The
@@ -291,12 +363,13 @@ Rules:
    asserted as canon.
 ```
 
-## National profile (owned by `<player>-college`, updated weekly)
+## National profile (owned by the weekly run, updated weekly)
 
-One profile per player, owned and updated weekly by the player session
-and checkpointed in his College section (current block + dated history).
-It is the gate for the IG dating/brand simulator and the scoreboard the
-feed reacts to.
+One profile per player, owned and updated by the weekly simulation run and
+checkpointed in his College section (current block + dated history). It is
+the gate for the IG dating/brand simulator and the scoreboard the feed
+reacts to. (The `spawn` wording below is historical; assignment now happens
+in the player's first run.)
 
 ```
 national_profile:
@@ -363,13 +436,10 @@ crossings and milestones.
 
 ## Weekly flow
 
-> **Current (2026-12-12):** the flow is unchanged in intent, but the
-> media are different — the week's facts are ingested as `facts_week`
-> records, drafts are written into the store (by JR in MuPhone, or by an
-> optional drafting session through `phone_sim draft add`), and the
-> weekly packet is assembled from the store (`packet`) instead of from
-> session replies. Where this section says HANDOFF or session, read
-> "a store write plus, if a session is used, a board pointer".
+> **Superseded (2026-12-12) by §Weekly checkpoint v3 above.** This
+> session-to-session flow is historical. In the current model the whole
+> week — both sides of every thread — is simulated in one run, the digest
+> is the checkpoint, and JR approves as showrunner.
 
 1. JR plays/sims the week in the canonical CFB 27 save (below). The
    player session reads that week from the save — `cfb_save_reader.mjs`
