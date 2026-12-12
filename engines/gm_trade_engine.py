@@ -47,10 +47,10 @@ MAX_OPEN = 9                             # IN-SEASON ONLY (a week's engine; the 
 # band (median 74, docs/reference/TUNING_ACCEPTANCE_THRESHOLDS.md §0.1, A4.offseason), but the same engine runs on
 # the live franchise (`pipeline/league_office.py` runs the stage on every write, `madden_mu2026` included), so a
 # tuning database (`madden_tune_*`, `is_tuning_cur`) gets the tuned values and the live league keeps the parent's
-# exactly: target 15-20, 6 new / 9 open a stage, one pass, and a same-stage rerun makes no new deals.
-OFFSEASON_LIVE_RANGE = (15, 20)          # the live franchise's target (the parent's OFFSEASON_RANGE)
+# exactly: target 15-20, 6 new / 9 open a stage, one pass, and a same-stage rerun opens no more than the stage
+# budget leaves (n - made_this_week, the parent's subtraction).
+OFFSEASON_LIVE_RANGE = (15, 20)          # the live franchise's target (the parent's 15-20)
 OFFSEASON_TUNE_RANGE = (55, 70)          # a tuning database's target: the real observed 45-84, median 74
-OFFSEASON_RANGE = OFFSEASON_TUNE_RANGE   # what a tuning database draws (offseason_target(tuning=True))
 OFFSEASON_LIVE_MAX_NEW = MAX_NEW_PER_WEEK
 OFFSEASON_LIVE_MAX_OPEN = MAX_OPEN
 OFFSEASON_TUNE_MAX_NEW = 12              # new proposals a tuning pass may open (the search's own yield is ~5)
@@ -406,8 +406,9 @@ def run_budget(cur, season, week, window, stage, executed, decided, open_count, 
 
 def new_proposals(budget_n, made_this_week, window, tuning=False):
     """How many new proposals this run may open. In season, and on the live offseason (the parent's rule), what
-    this week/stage already made is subtracted, so a rerun adds nothing; a tuning database paces per pass instead
-    (`offseason_budget` divides the stage's expectation), and its repeated deals are filtered by deal_hash."""
+    this week/stage already made is subtracted, so a same-stage rerun opens only the budget's remainder (never a
+    second full stage); a tuning database paces per pass instead (`offseason_budget` divides the stage's
+    expectation), and its repeated deals are filtered by deal_hash."""
     return max(0, budget_n - (made_this_week if window == "IN_SEASON" or not tuning else 0))
 
 
@@ -458,7 +459,7 @@ def offseason_shape(stage):
 def offseason_budget(season, stage, executed, decided, open_count, target=None, stages=len(OFFSEASON_STAGES),
                      passes=None, pass_no=1, tuning=False):
     """The offseason uses the same pacing over its own stages (1..5, the draft stage weighted 3x); its target is
-    drawn from `OFFSEASON_RANGE` per offseason on a tuning database (`OFFSEASON_LIVE_RANGE` live, the parent's 15-20)
+    drawn from `OFFSEASON_TUNE_RANGE` per offseason on a tuning database (`OFFSEASON_LIVE_RANGE` live, the parent's 15-20)
     and draft-day trades count toward it.
 
     `passes` runs the engine opens per stage (one Madden stop stands for months of the real offseason, and one
@@ -697,7 +698,8 @@ def read_books(cur, season, week, window="IN_SEASON", stage=None):
     """Everything the engine needs, read-only."""
     from engines.gm_direction import read_injuries
     b = {"season": season, "week": week, "window": window, "stage": stage,
-         "value_season": value_season(season, window)}
+         "value_season": value_season(season, window),
+         "tuning": is_tuning_cur(cur)}       # the construction dispatch's gate (M-4666 Q1); fails closed live
     # Identity order, not value order, is the contract: the search walks these dicts in insertion order
     # (`initiator_order`, the `for buyer in b["teams"]` loops, and the proj_wins sort that breaks ties by input
     # order), so the dealer a given seed picks must not depend on where the heap happens to keep a row. Ordering by
@@ -1969,7 +1971,9 @@ def buy_deals(b, valuer, buyer, groups=None, trigger="NEED"):
                 targets.append((gain * persona_target_weight(b, buyer, p, season, "BUY"), x))
         targets.sort(key=lambda t: -t[0])
         for _, target in targets[:TOP_TARGETS]:
-            if b.get("window") == "OFFSEASON":       # legality-aware construction (A4 §5, M-4658)
+            # Legality-aware construction (A4 §5, M-4658), at JR's conservative scope (M-4666 Q1): a tuning
+            # database only. A live franchise (or a database whose name can't be read) keeps `packages()` exactly.
+            if b.get("window") == "OFFSEASON" and b.get("tuning"):
                 deals += constructed_packages(b, valuer, buyer, target["from"], [target], trigger)
             else:
                 deals += packages(b, valuer, buyer, target["from"], [target], trigger)
@@ -2001,8 +2005,12 @@ def sell_deals(b, valuer, seller):
                 scored.append((gain * weight, buyer, x))
     scored.sort(key=lambda s: -s[0])
     for _, buyer, x in scored[:TOP_TARGETS]:
-        if b.get("window") == "OFFSEASON":           # legality-aware construction (A4 §5, M-4658)
-            built = constructed_packages(b, valuer, seller, buyer, [x], "SELL")
+        # Legality-aware construction (A4 §5, M-4658), tuning-gated like the buy path (M-4666 Q1). The buyer is
+        # the payer: construct from his side, ranking his assets by the seller's valuation, then relabel a/b so
+        # the returned package records the seller as the initiator (audit-cp M-4664 F1: the old call made the
+        # seller pay his own return package and the buyer nothing).
+        if b.get("window") == "OFFSEASON" and b.get("tuning"):
+            built = constructed_packages(b, valuer, buyer, seller, [x], "SELL", rank_tid=seller)
         else:
             built = packages(b, valuer, buyer, seller, [x], "SELL", initiator=seller)
         for d in built:
@@ -2154,7 +2162,7 @@ def _construction_best_asset(valuer, assets, target):
     return best
 
 
-def constructed_packages(b, valuer, initiator, counterpart, core, trigger):
+def constructed_packages(b, valuer, initiator, counterpart, core, trigger, rank_tid=None):
     """Packages for one (initiator, counterpart, core) triple that already fit the gates (A4 §5).
 
     Offseason only. The same unilateral contract as `packages`: the initiator's return assets come from the same
@@ -2163,9 +2171,14 @@ def constructed_packages(b, valuer, initiator, counterpart, core, trigger):
     asset) that best closes the value gap is added, and only packages whose post-deal cap both sides, fairness
     band, roster/slot counts and own-pick depth already hold are kept — the best PER_CORE_KEEP by fairness gap.
     Downstream is untouched: `evaluate_initiator` (θ_T and the full `check_legality` again), `choose_opening` and
-    `gm_talks` still decide, so talks still counter, stall and expire."""
+    `gm_talks` still decide, so talks still counter, stall and expire.
+
+    `initiator` is the payer. A sale constructs from the buyer's side (`sell_deals` passes the buyer) and relabels
+    a/b afterwards, so the return package really comes from the team receiving the veteran (M-4664 F1); `rank_tid`,
+    when given, ranks those return players by that team's valuation (the seller's, as `packages` does), while the
+    default keeps neutral league value for a buy."""
     core_keys = {asset_key(x) for x in core}
-    ret_pool = package_assets(b, initiator)              # the initiator sends these
+    ret_pool = package_assets(b, initiator)              # the initiator (payer) sends these
     for x in ret_pool:
         x["to"] = counterpart
     ex_pool = [dict(x, to=initiator) for x in package_assets(b, counterpart)
@@ -2175,9 +2188,10 @@ def constructed_packages(b, valuer, initiator, counterpart, core, trigger):
         return []
     players = [x for x in ret_pool if x["type"] == "PLAYER"]
     picks = [x for x in ret_pool if x["type"] == "PICK"]
+    rank = (lambda x: valuer.value(x, rank_tid)) if rank_tid is not None else valuer.league
     by_salary = sorted(players, key=lambda x: -(_construction_hit(b, x) - _construction_dead(b, x)))[
         :CONSTRUCT_SALARY_POOL]
-    by_value = sorted(players, key=lambda x: -valuer.league(x))[:CONSTRUCT_VALUE_POOL]
+    by_value = sorted(players, key=lambda x: -rank(x))[:CONSTRUCT_VALUE_POOL]
     pool, seen = [], set()
     for x in by_salary + by_value:
         k = asset_key(x)
@@ -2546,12 +2560,14 @@ def run_week(cur, season, week, dry_run=False, replace=False, llm=None, log=prin
     # 4. budget
     open_count = len(b["open"]) - len(rep["rechecked"])
     tuning = is_tuning_cur(cur)
+    b["tuning"] = tuning          # the construction's dispatch gate, read at call time (M-4666 Q1)
     bud, open_cap = run_budget(cur, season, week, window, stage, b["executed"], b["decided"], open_count,
                                first_week=b["first_week"], pass_no=pass_no, tuning=tuning)
     if window != "IN_SEASON":
         bud["stage"] = f"{stage} {OFFSEASON_STAGES[stage - 1]}"
     # The live path (in season, and the parent's offseason) subtracts what this week/stage already made, so a
-    # rerun adds nothing; a tuning database paces per pass instead and filters repeats by deal_hash (F1/F4).
+    # rerun opens only the remainder; a tuning database paces per pass instead and filters repeats by deal_hash
+    # (F1/F4).
     n = new_proposals(bud["n"], b["made_this_week"], window, tuning)
     seed_salt = "" if window == "IN_SEASON" or pass_no == 1 else f":pass{pass_no}"
     rng = random.Random(f"{season}:{week}:{window}:search{seed_salt}")

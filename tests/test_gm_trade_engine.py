@@ -1327,6 +1327,7 @@ def offseason_books(**kw):
     b = books(extra=[star] + kw.pop("extra", []), **kw)
     b["window"], b["week"], b["stage"] = "OFFSEASON", ge.OFFSEASON_WEEK, 1
     b["value_season"] = SEASON + 1
+    b["tuning"] = True                      # the construction dispatches on a tuning database (M-4666 Q1)
     return ge.finish_books(b)
 
 
@@ -1371,6 +1372,37 @@ def test_offseason_construction_is_small_and_fully_legal_against_the_lottery():
     assert all(ge.legal(ge.check_legality(d, off, v_off)) for d in built)
     legal_share = sum(1 for d in lottery if ge.legal(ge.check_legality(d, in_b, v_in))) / len(lottery)
     assert legal_share < 0.05
+
+
+def test_an_offseason_sale_makes_the_buyer_pay():
+    """M-4664 F1: every offseason SELL package carries an asset from the buyer (`d["b"]`). The old call built the
+    return from the seller's side, so the seller added his own players and pick to the veteran he was sending and
+    the buyer paid nothing. The seller still initiates the deal (`d["a"]`)."""
+    b = offseason_books()
+    v = ge.Valuer(b, FITS)
+    deals = ge.sell_deals(b, v, 2)
+    assert deals
+    for d in deals:
+        assert (d["a"], d["b"]) == (2, 1)                      # the seller initiated the sale
+        assert any(x["from"] == d["b"] for x in d["assets"]), d["assets"]
+        assert ge.legal(ge.check_legality(d, b, v))
+
+
+def test_the_offseason_construction_is_tuning_gated():
+    """M-4666 Q1 (conservative default): the construction dispatches on a tuning database only; a live database's
+    offseason keeps the parent's exhaustive `packages()` search, as the spec says."""
+    tuned = offseason_books()
+    v_tuned = ge.Valuer(tuned, FITS)
+    live = offseason_books()
+    live["tuning"] = False
+    v_live = ge.Valuer(live, FITS)
+    built, searched = ge.buy_deals(tuned, v_tuned, 1), ge.buy_deals(live, v_live, 1)
+    assert built and len(built) <= ge.PER_CORE_KEEP * ge.TOP_TARGETS
+    assert len(searched) > 1_000                         # the parent enumerator, unchanged live
+    tuned_sell, live_sell = ge.sell_deals(tuned, v_tuned, 2), ge.sell_deals(live, v_live, 2)
+    assert tuned_sell and len(live_sell) > 1_000
+    assert all(any(x["from"] == d["b"] for x in d["assets"]) for d in tuned_sell)
+    assert all(any(x["from"] == d["b"] for x in d["assets"]) for d in live_sell)   # the parent already did
 
 
 def test_the_in_season_search_is_the_parents_lottery_digest_unchanged():
@@ -1455,6 +1487,10 @@ def test_the_offseason_run_constructs_its_packages_and_still_stalls(monkeypatch)
     assert any(entry[0] == "built" for entry in calls) and talked and talked[0]   # construction fed the talk layer
     assert rep["talks"]["stalled"] == [9] and rep["talks"]["agreed"] == []
     assert not [1 for entry in calls if entry[0] == "store"]       # a stalled talk stores nothing
+    # M-4666 Q1: a live-named connection keeps the parent's enumerator, so the construction never runs there
+    calls.clear()
+    ge.run_week(Cur("madden_mu2026"), SEASON, ge.OFFSEASON_WEEK, stage=1, log=lambda m: None)
+    assert not [1 for entry in calls if entry[0] == "built"]
 
 
 def test_run_stage_passes_reads_the_cursor(monkeypatch):
@@ -1523,3 +1559,52 @@ def test_the_manual_next_stage_button_runs_the_whole_pass_budget(monkeypatch):
     db["name"] = "madden_mu2026"                      # the live franchise keeps the parent's one pass
     wc.step_gm(2036, next_stage=True)
     assert runs == [(3, 1)]
+
+
+def test_the_cli_offseason_stage_path_runs_the_whole_pass_budget(monkeypatch):
+    """M-4666 N2: the CLI's `--stage`/`--next-stage` path runs a stage's whole pass budget through
+    `run_stage_passes` (the M-4656 N-1 fix), so a tuning stage gets every pass and a live one still gets one.
+    Previously the CLI path was untested, and an offseason `--stage` ran the pass loop for every stage."""
+    calls = []
+
+    class Cur:
+        rowcount = 0
+
+        def execute(self, *a, **k):
+            pass
+
+        def fetchone(self):
+            return (1,)
+
+        def fetchall(self):
+            return []
+
+    class Conn:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def cursor(self):
+            return Cur()
+
+        def commit(self):
+            pass
+
+        def rollback(self):
+            pass
+
+    monkeypatch.setattr("psycopg.connect", lambda *a, **k: Conn())
+    monkeypatch.setattr("engines.gm_llm.make_llm", lambda *a, **k: None)
+    monkeypatch.setattr("engines.gm_llm.flush", lambda *a, **k: None)
+    monkeypatch.setattr(ge, "league_window", lambda cur: (2036, ge.OFFSEASON_WEEK, "OFFSEASON"))
+    monkeypatch.setattr(ge, "read_stage", lambda cur, season: 2)
+    monkeypatch.setattr(ge, "run_stage_passes",
+                        lambda cur, season, stage, **kw: calls.append(stage)
+                        or [{"proposals": [], "expired": [], "rechecked": [], "talks": {}}])
+    ge.main(["--season", "2036", "--week", str(ge.OFFSEASON_WEEK), "--stage", "4", "--dry-run", "--no-llm"])
+    assert calls == [4]                                    # an explicit stage runs the whole-pass loop once
+    calls.clear()
+    ge.main(["--season", "2036", "--next-stage", "--dry-run", "--no-llm"])
+    assert calls == [3]                                    # next after the recorded stage 2
