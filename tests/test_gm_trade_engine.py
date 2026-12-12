@@ -2,6 +2,8 @@
 import math
 from decimal import Decimal
 
+import pytest
+
 from engines import gm_trade_engine as ge
 from engines import trade_value as tv
 from engines.gm_direction import SLOTS
@@ -1386,6 +1388,41 @@ def test_an_offseason_sale_makes_the_buyer_pay():
         assert (d["a"], d["b"]) == (2, 1)                      # the seller initiated the sale
         assert any(x["from"] == d["b"] for x in d["assets"]), d["assets"]
         assert ge.legal(ge.check_legality(d, b, v))
+
+
+def _low_value_books(ovr, age, hit, end):
+    b = books(extra=[make_player(STAR, 2, "WR", ovr, age=age, hit=hit, end=end)])
+    b["window"], b["week"], b["stage"] = "OFFSEASON", ge.OFFSEASON_WEEK, 1
+    b["value_season"], b["tuning"] = SEASON + 1, True
+    return ge.finish_books(b)
+
+
+@pytest.mark.parametrize("side", ["BUY", "SELL"])
+@pytest.mark.parametrize("star", [(79, 32, 5_000_000, 2039), (76, 30, 5_000_000, 2038), (86, 33, 9_000_000, 2039)])
+def test_every_constructed_package_sends_something_each_way(side, star):
+    """M-4675 F1-R1: `constructed_packages` starts at n = 0, so an empty return was a candidate and the $4M
+    fairness floor passed it in `_construction_gap` and `check_legality` — one executed on a real clone (proposal
+    240, a player for nothing). A package whose payer sends nothing is dropped before the PER_CORE_KEEP cut, so
+    the core keeps its four slots."""
+    b = _low_value_books(*star)
+    v = ge.Valuer(b, FITS)
+    core = {"type": "PLAYER", "player_id": STAR, "from": 2, "to": 1}
+    built = ge.constructed_packages(b, v, 1, 2, [core], side, rank_tid=2 if side == "SELL" else None)
+    deals = ge.buy_deals(b, v, 1) if side == "BUY" else ge.sell_deals(b, v, 2)
+    assert len(built) == ge.PER_CORE_KEEP           # dropped before the keep-4 cut, so a slot isn't lost
+    for d in built + deals:
+        assert {x["from"] for x in d["assets"]} == {1, 2}, d["assets"]
+
+
+def test_a_pick_only_payment_still_survives_the_two_sided_guard():
+    """M-4675 acceptance 2: the guard must not start the loop at n = 1 and lose a valid pick-only payment. This
+    veteran's best payment is one pick from team 1 with no return player."""
+    b = _low_value_books(78, 28, 5_000_000, 2037)
+    v = ge.Valuer(b, FITS)
+    core = {"type": "PLAYER", "player_id": STAR, "from": 2, "to": 1}
+    built = ge.constructed_packages(b, v, 1, 2, [core], "NEED")
+    assert any(len(d["assets"]) == 2 and any(x["type"] == "PICK" and x["from"] == 1 for x in d["assets"])
+               for d in built), built
 
 
 def test_the_offseason_construction_is_tuning_gated():

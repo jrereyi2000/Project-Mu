@@ -2209,6 +2209,8 @@ def constructed_packages(b, valuer, initiator, counterpart, core, trigger, rank_
                 variants.append([min(picks, key=lambda x: abs(gap_to_core - valuer.league(x)))])
             for pk in variants:
                 sentv = sent + pk
+                if not sentv:
+                    continue          # the payer must send something: one-sided is not a trade (M-4675 F1-R1)
                 gap = core_value - sum(valuer.league(x) for x in sentv)
                 cand_extras = [()]
                 if ex_pool and len(sentv) + len(core) < MAX_ASSETS and gap < 0:
