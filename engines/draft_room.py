@@ -34,9 +34,10 @@ from engines.draft_order import COMP_SOURCES, has_pick_suffix
 ROUND_1 = 32
 LAST_ROUND = 7
 MAX_DRAFT_DAY_PROPOSALS = 3      # LIVE: at most 3 a draft, the parent's cap (Q8; JR, 2026-12-11, M-4632 F1)
-TUNE_MAX_DRAFT_DAY_PROPOSALS = 10  # TUNING ONLY: a tuning walk reaches DRAFT in one ingest and runs the same
+TUNE_MAX_DRAFT_DAY_PROPOSALS = 16  # TUNING ONLY: a tuning walk reaches DRAFT in one ingest and runs the same
                                  # channel for picks 1-32, so the cap is the lever there (M-4474 item 7);
-                                 # `draft_day_cap` reads the database (madden_tune_*, gm_trade_engine.is_tuning_cur)
+                                 # `draft_day_cap` reads the database (madden_tune_*, gm_trade_engine.is_tuning_cur).
+                                 # 16 measured +2 a season over 10 in the walk's real order (A4 §5.8; was 10)
 FALL_GAP = 3                    # a team moves up when its target goes 3+ picks before its own pick
 DOWN_GAP = 6                    # and moves back when its target lasts 6+ picks past it
 SELLER_WINDOW = 4               # a team moving up calls the owners of the 4 slots just ahead of its target's

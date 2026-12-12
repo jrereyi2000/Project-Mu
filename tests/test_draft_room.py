@@ -161,9 +161,9 @@ def test_draft_day_cap_is_tuning_gated(monkeypatch):
         def __init__(self, name):
             self.connection = _Conn(name)
 
-    assert dr.MAX_DRAFT_DAY_PROPOSALS == 3 and dr.TUNE_MAX_DRAFT_DAY_PROPOSALS == 10
+    assert dr.MAX_DRAFT_DAY_PROPOSALS == 3 and dr.TUNE_MAX_DRAFT_DAY_PROPOSALS == 16
     assert dr.draft_day_cap(_Cur("madden_mu2026")) == 3
-    assert dr.draft_day_cap(_Cur("madden_tune_rply")) == 10
+    assert dr.draft_day_cap(_Cur("madden_tune_rply")) == 16
     assert dr.draft_day_cap(object()) == 3                                 # fail closed: the live cap
 
 

@@ -72,11 +72,11 @@ run and records `budget["tuning"]` and `budget["caps"]`.
 
 | constant | live (parent) | tuning | why |
 |---|---|---|---|
-| `OFFSEASON_LIVE_RANGE` / `OFFSEASON_TUNE_RANGE` | 15 / 20 | 55 / 70 | the real band 45–84, median 74; the pacing should aim at the band |
+| `OFFSEASON_LIVE_RANGE` / `OFFSEASON_TUNE_RANGE` | 15 / 20 | **95 / 110** (§5.8; was 55/70) | an internal PACING target, not the observable: 55/70 landed the walk at 37–48 because the talk layer stalls about half its talks and a team opens at most one deal a stage |
 | `OFFSEASON_LIVE_MAX_NEW` / `OFFSEASON_TUNE_MAX_NEW` | 6 | 12 a pass | the in-season 6 also capped the offseason at 30 proposals a season |
 | `OFFSEASON_LIVE_MAX_OPEN` / `OFFSEASON_TUNE_MAX_OPEN` | 9 | 24 | same; `MAX_NEW_PER_WEEK`/`MAX_OPEN` stay in-season only (M-3766, test-pinned) |
 | `OFFSEASON_PASSES` (`offseason_passes`) | always 1 | **6** (§5.5) | engine runs a stage; the live driver never multiplies passes |
-| `draft_room.MAX_DRAFT_DAY_PROPOSALS` / `TUNE_MAX_DRAFT_DAY_PROPOSALS` | 3 | 10 | the cap is the draft-day lever (§5.4) |
+| `draft_room.MAX_DRAFT_DAY_PROPOSALS` / `TUNE_MAX_DRAFT_DAY_PROPOSALS` | 3 | **16** (§5.8; was 10) | the cap is the draft-day lever (§5.4); 16 measured +2 a season in the walk's order |
 | `made_this_week` subtraction (`new_proposals`) | kept | dropped | live: a same-stage rerun opens only the budget's remainder (n − made_this_week, the parent's `:2305`); tuning paces per pass and `deal_hash` filters repeats |
 | draft-day trade-up chance (`draft_day_p`) | below the 0.5 cap | reaches `DRAFT_DAY_MAX_P` 0.5 | it follows the gated target |
 
@@ -315,6 +315,41 @@ movement is applied between passes offline, so this is generation volume - an up
    (W6: `threshold` gets `b["tuning"]`). JR's third ruling (a counter-executed deal outside the fairness band is
    legitimate) is pinned by `test_a_counter_executed_deal_need_not_pass_the_fairness_band`: the re-check never
    tests fairness (it passes no valuer to `check_legality`), and only the search gate does.
+
+8. **Trade volume (JR ruling 1, 2026-12-12, M-4692; builder-214, M-4695).** JR: *more trade volume, do not tolerate
+   low seasons; the A4.offseason gate stands at each season ≥ 45, tune generation/pacing to reach it.* Measured on
+   fresh filled 2029 clones in the **walk's own order** (`season.py`: DRAFT_DAY between stages 3 and 4, approved
+   deals written at each stop, no LLM), nine seeds on one league per config (the shipped seed plus salts a–h):
+
+   | config | totals (nine seeds) | mean | ≥45 | min–max |
+   |---|---|---:|---:|---|
+   | shipped + W1/W7 (passes 6, target 55–70, dd cap 10) | 48 39 47 40 47 44 42 52 53 | **45.8** | **5/9** | 39–53 |
+   | `OFFSEASON_PASSES` 10 (three seeds) | 49 42 49 | 46.7 | 2/3 | 42–49 |
+   | tuned caps 16/32 (three seeds) | 48 39 44 | 43.7 | 1/3 | 39–48 |
+   | DRAFT_DAY cap 16 only (three seeds) | 50 41 47 | 46.0 | 1/3 | 41–50 |
+   | target 80–95 + dd cap 16 (three seeds) | 50 44 57 | 50.3 | 2/3 | 44–57 |
+   | **target 95–110 + dd cap 16 (chosen, nine seeds)** | **54 52 53 49 48 52 56 49 62** | **52.8** | **9/9** | **48–62** |
+
+   The chosen set is the **smallest** that reaches the band on every seed: the pacing target and the draft-day cap.
+   The per-season stage totals are 40–55 plus 5–9 draft-day; budget 216–259 proposals, 144–177 talks, 40–55 agreed
+   and **90–124 stalled talks** every seed, so the ceiling is not a search limit and talks still break down (agreed
+   share 25–31%, no config executed nearly every talk); one-sided packages stay 0.
+
+   **What did not work, and why.** `OFFSEASON_PASSES` beyond 6 only re-splits the stage's own expectation
+   (`n ~ Poisson(e/(p_exec × passes))` per pass), so ten passes moved the budget 160 → 213 and agreed 40 → 40; the
+   tuned caps never bind because the budget (≤ 32 a stage) is already at the **team-availability ceiling**: a team
+   opens at most one deal a stage (an APPROVED deal stays in `b["open"]` until the stop writes it, and the books
+   are only re-read after a write), so 5 stages × 32 teams bounds the stage proposals and the executed count tops
+   out near 55–62. The widened bar already removed the acceptance limit, so the remaining constraint is the
+   **talk layer's walk-aways**: about two thirds of talks agree nothing. The raised target compensates for that
+   internal loss, not the observable — the gate still reads the executed count, and the target is a pacing
+   control that never appears in the gate. The draft-day cap adds 2–4 because the round-1 channel can propose more
+   than ten trade-ups; 16 is still below the 32 picks. All changes sit behind `is_tuning_cur`: live keeps target
+   15–20, caps 6/9, one pass and a 3-proposal draft-day cap, and the live/in-season digests are unchanged (§5.7).
+
+   With 9 of 9 seasons at 45+ in-sample, the gate's three-in-a-row requirement is met on this league. The next
+   constraint to revisit is the one-deal-per-team-per-stage rule (it needs books re-read after each write, which is
+   a walk change, not a tuning constant) if the band needs headroom above the current 48–62.
 
 ## 6. Free agency and the "other" churn (A5's side of the handoff)
 

@@ -465,7 +465,7 @@ def test_a_negative_widening_scale_cannot_open_the_bar(monkeypatch):
 def test_offseason_constants_are_tuning_gated():
     """JR, 2026-12-11 (M-4632 F1): the tuned offseason pacing applies on a tuning database only; the live franchise
     keeps the parent's target, caps and one pass."""
-    assert ge.OFFSEASON_LIVE_RANGE == (15, 20) and ge.OFFSEASON_TUNE_RANGE == (55, 70)
+    assert ge.OFFSEASON_LIVE_RANGE == (15, 20) and ge.OFFSEASON_TUNE_RANGE == (95, 110)
     assert ge.OFFSEASON_LIVE_MAX_NEW == 6 == ge.MAX_NEW_PER_WEEK
     assert ge.OFFSEASON_LIVE_MAX_OPEN == 9 == ge.MAX_OPEN
     assert ge.OFFSEASON_TUNE_MAX_NEW == 12 and ge.OFFSEASON_TUNE_MAX_OPEN == 24
@@ -475,7 +475,7 @@ def test_offseason_constants_are_tuning_gated():
     live = ge.offseason_budget(2036, 1, 0, 0, 0)
     tuned = ge.offseason_budget(2036, 1, 0, 0, 0, tuning=True)
     assert 15 <= live["target"] <= 20 and live["passes"] == 1
-    assert 55 <= tuned["target"] <= 70 and tuned["passes"] == ge.OFFSEASON_PASSES
+    assert 95 <= tuned["target"] <= 110 and tuned["passes"] == ge.OFFSEASON_PASSES
     assert ge.offseason_budget(2036, 1, 0, 0, ge.OFFSEASON_LIVE_MAX_OPEN)["n"] == 0
     assert ge.offseason_budget(2036, 1, 0, 0, ge.OFFSEASON_LIVE_MAX_OPEN, passes=1, tuning=True)["n"] > 0
     # the stage's expectation is whole; each pass draws its share of it

@@ -50,7 +50,12 @@ MAX_OPEN = 9                             # IN-SEASON ONLY (a week's engine; the 
 # exactly: target 15-20, 6 new / 9 open a stage, one pass, and a same-stage rerun opens no more than the stage
 # budget leaves (n - made_this_week, the parent's subtraction).
 OFFSEASON_LIVE_RANGE = (15, 20)          # the live franchise's target (the parent's 15-20)
-OFFSEASON_TUNE_RANGE = (55, 70)          # a tuning database's target: the real observed 45-84, median 74
+OFFSEASON_TUNE_RANGE = (95, 110)         # a tuning database's PACING target, not the observable. The real
+                                         # offseasons run 45-84 (median 74, decision_targets.json), but the engine's
+                                         # talk layer stalls about half its talks and a team opens at most one deal a
+                                         # stage, so an internal target of 95-110 lands the walk in 48-62 executed
+                                         # (A4 §5.8; builder-214, 2026-12-12, M-4695). Was 55-70, which measured
+                                         # 37.4-48.
 OFFSEASON_LIVE_MAX_NEW = MAX_NEW_PER_WEEK
 OFFSEASON_LIVE_MAX_OPEN = MAX_OPEN
 OFFSEASON_TUNE_MAX_NEW = 12              # new proposals a tuning pass may open (the search's own yield is ~5)
