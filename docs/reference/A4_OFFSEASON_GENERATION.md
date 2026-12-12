@@ -118,15 +118,52 @@ movement is applied between passes offline, so this is generation volume - an up
 
 ## 5. What the target still needs (structural, not constants)
 
-1. **A deal generator that builds inside the gates.** 98% of the search's packages are refused by `cap`,
-   `fairness` or `pick_depth`, and of the ~6 initiators a run finds a legal package for, only ~2 clear the
-   responder. Generating deals that fit the cap and the fairness band by construction (salary-matched one-for-ones,
-   picks on the ladder) and scoring both sides before the talk is what raises volume; pacing and extra passes are
-   spent.
+1. **A deal generator that builds inside the gates — implemented 2026-12-11 (builder-211, M-4658).**
+   `engines/gm_trade_engine.py` now has `constructed_packages(b, valuer, initiator, counterpart, core, trigger)`
+   and `buy_deals`/`sell_deals` call it **only when the window is OFFSEASON**; the in-season and DRAFT_DAY paths
+   still enumerate with `packages()` (digest test: `d87312a48489d4b7` buy / `6adde9b2422567d3` sell, identical on
+   `4a4698f6` and on this change). It uses the same `package_assets` pools and unilateral contract: the initiator's
+   return players ranked by his outgoing salary (`CONSTRUCT_SALARY_POOL` 10) and neutral league value
+   (`CONSTRUCT_VALUE_POOL` 6), at most `CONSTRUCT_COMBOS` 3 players, the single own pick (or one counterpart asset)
+   that best closes the league-value gap, kept only when the post-deal cap both sides (the `check_legality`
+   margins), the fairness band (`FAIRNESS_SHARE` 0.25 / `FAIRNESS_FLOOR` $4M), the roster ceiling/floor with the
+   one-over-release clause, the `MIN_SLOT_GROUPS` QB/K/P minimums and the own-pick depth (`MAX_PICKS_OUT` 2 a
+   draft, `MAX_PICKS_OUT_SEASON` 4, strong-contender exemption) already hold — the best `PER_CORE_KEEP` 4 by
+   fairness gap. Downstream is untouched: `evaluate_initiator` (θ_T and the full `check_legality` again),
+   `choose_opening`, `gm_talks` counters, stalls and expiries. None of the four scalars is declared in
+   `engines/tuning/tuning_ledger.py`'s `DECLARED` (checked 2026-12-11), so no frozen version and no ledger row moved.
+
+   **Measured on fresh filled 2029 clones of `madden_tune_rply`** (builder-211's funnel, 2026-12-12: `--fill` 718
+   `actual_pick`, then `run_week` per stage the way the tuning walk runs it, its own auto-approved CPU deals counted
+   as executed after each pass, no roster movement between passes — generation volume, the same protocol as §4):
+
+   | configuration | packages | legality checks | legal | legal % | initiators w/ a package | talks | agreed | executed | search time |
+   |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+   | lottery, 1 pass a stage | 3,286,976 | 1,671,058 | 39,651 | **2.37%** | 30/149 | 31 | 13 | **13** | 3 m 39 s |
+   | **construction, 1 pass** | **567** | **249** | **249** | **100%** | 35/134 | 36 | 12 | **12** | **5.1 s** |
+   | construction, 3 passes | 1,261 | 615 | 615 | 100% | 85/328 | 88 | 24 | **24** | — |
+   | construction, 6 passes | 2,169 | 971 | 971 | 100% | 118/518 | 136 | 25 | **25** | — |
+   | lottery, 6 passes a stage | 12,827,744 | 6,181,287 | 90,828 | 1.47% | 121/617 | 137 | 25 | **25** | — |
+
+   Failure reasons on the lottery are the ones §2 named (1 pass: cap 1,553,048; fairness 908,136; pick_depth
+   236,775; division 26,876); the construction fails none by design (the full `check_legality` re-runs downstream
+   and refuses nothing).
+
+   **Read honestly.** The generator works: 2.4% → 100% legal, the search cost falls **43×** (3 m 39 s → 5.1 s a
+   season at one pass), every initiator with any legal package finds it (35/134 vs 30/149) and stalls still occur
+   (93 stalled against 25 agreed at six passes), so the "everything executes" defect does not occur. But **executed
+   does not rise at the shipped pacing**: 13 → 12 at one pass and 25 → 25 at six. The ≥30 bar in the handoff came
+   from the prototype's pass curve 12/21/31, measured at `244fe369` where `offseason_budget`'s `passes` default was
+   bound at import as `OFFSEASON_PASSES` **1** — so each of the prototype's six "runs" received a whole stage's
+   budget. Under `4a4698f6`'s corrected 1/passes split the curve is **12 / 24 / 25** (1 / 3 / 6 passes), and the
+   volume lever is the talk layer's ~18% agreement rate and the pacing caps, not the generator. `OFFSEASON_PASSES`
+   therefore stays at **6** (measured best at 25; 3 gives 24 for half the search, 1 gives 12); reaching 45–84
+   needs a later decision on the pacing/acceptance layer, not more passes.
 2. **The `acquired` no-flip rule and cap/roster headroom** bound a season's trades: each executed deal takes 2–4
-   players out of the pool and room from both teams. Six passes a stage reach 18 executed (§5.5) while the search
-   still refuses 98% of packages, so the 45–84 band needs the generator, not more pacing. (Rosters average 68.8
-   against the 80-player offseason limit, so headroom is not the FA constraint either — §6.)
+   players out of the pool and room from both teams. Six passes a stage reach 25 executed with the construction
+   (§5.1) while the talk layer stalls most of what it is offered, so the 45–84 band is a pacing/acceptance
+   question now. (Rosters average 68.8 against the 80-player offseason limit, so headroom is not the FA constraint
+   either — §6.)
 3. **Rounds 2–7 (`run_draft_round`, `ROUND_TRADE_TARGET` 5 a round)** run only when JR presses Start Round in the
    Draft Room; the tuning walk never calls `start_round`, so ~30 a draft of pick trades is structurally absent.
 4. **The DRAFT_DAY channel is no longer data-blocked — the cap is its lever** (measured 2026-12-11, builder-209).
@@ -144,22 +181,27 @@ movement is applied between passes offline, so this is generation volume - an up
    the pacing changes add (§4), and the live Draft Room still offers JR at most 3. Without the `actual_pick` fill
    the channel contributes nothing, whatever the cap.
 
-5. **Passes: six a stage on the tuning gate, one live** (measured 2026-12-11, M-4632 F4). The 1/passes split is
-   now exercised (`run_budget` passes the real count; before the fix `offseason_budget` bound `OFFSEASON_PASSES` at
-   import and a six-pass run each ran the whole stage budget). On fresh 2029 clones of the same template:
+5. **Passes: six a stage on the tuning gate, one live** (measured 2026-12-11, M-4632 F4; re-measured with the
+   construction, M-4658). The 1/passes split is exercised (`run_budget` passes the real count; before the fix
+   `offseason_budget` bound `OFFSEASON_PASSES` at import and a six-pass run each ran the whole stage budget). On
+   fresh filled 2029 clones of the same template, with the construction (§5.1):
 
-   | run | proposals | accepted | executed | digest |
-   |---|---:|---:|---:|---|
-   | 1 pass a stage | 25 | 9 | 9 | `3fddd55b6f7c53df` |
-   | 6 passes a stage | 104 | 18 | 18 | `21ecbd73a4f1d47e` |
+   | passes a stage | talks | agreed | executed | legality |
+   |---:|---:|---:|---:|---|
+   | 1 | 36 | 12 | 12 | 100% |
+   | 3 | 88 | 24 | 24 | 100% |
+   | 6 | 136 | 25 | 25 | 100% |
 
-   Each extra pass explores a different seeded order and finds different legal, accepted deals; the marginal
-   proposals mostly stall (86 of 104), but executed **doubles, 9 -> 18**, which is the largest constant-driven move
-   toward the 45-84 band measured so far. `OFFSEASON_PASSES` therefore ships at **6 on the tuning gate only**;
-   the live path always runs one pass, and the cost is six searches a stage for a tuning run.
+   Each pass explores a different seeded order, and with the split the stage's expectation is shared: the marginal
+   passes mostly stall (93 stalled of 136 talks at six), and six against three buys **one** trade for twice the
+   search. The older curve (9 → 18 without the construction, 25 proposals → 104 with it) is the same shape; the
+   prototype's 12/21/31 in builder-210's design was measured before F4's split and is not the shipping behaviour.
+   `OFFSEASON_PASSES` stays **6 on the tuning gate only** — measured best, and now ~5 s a pass instead of ~44 s —
+   with the live path always one pass.
 
-6. **Cost.** A run is one full search (~55 s here, ~635k packages); a tuning stage runs `OFFSEASON_PASSES` (6) of
-   them, the live stage always one.
+6. **Cost.** A lottery run is one full search (~44 s and ~3.3M packages a stage at one pass); the construction
+   builds 567 packages and runs in **5 s a season** at one pass, so a six-pass tuning stage costs ~1 s a pass and
+   the search is no longer the cost. The live stage always one pass.
 
 ## 6. Free agency and the "other" churn (A5's side of the handoff)
 
@@ -208,7 +250,8 @@ channel accepted 162 (2026: 152, 2027: 149).
 ## 7. Ledger
 
 None of the constants changed here is declared in `engines/tuning/tuning_ledger.py` or
-`data/tuning/frozen.json` (`OFFSEASON_RANGE`, the offseason caps, `OFFSEASON_PASSES` and
-`MAX_DRAFT_DAY_PROPOSALS` are not in `DECLARED`), so no frozen version was edited and no new ledger row was
-required. They are candidates for the P6-03/P6-05 batch: the values above, the receipt path of this report, and
-`builder-208` as the recorder.
+`data/tuning/frozen.json` (`OFFSEASON_RANGE`, the offseason caps, `OFFSEASON_PASSES`,
+`MAX_DRAFT_DAY_PROPOSALS` and the construction's `CONSTRUCT_SALARY_POOL` 10, `CONSTRUCT_VALUE_POOL` 6,
+`CONSTRUCT_COMBOS` 3, `PER_CORE_KEEP` 4 are not in `DECLARED`, checked 2026-12-11), so no frozen version was
+edited and no new ledger row was required. They are candidates for the P6-03/P6-05 batch: the values above, the
+receipt path of this report, and `builder-208`/`builder-209`/`builder-211` as the recorders.

@@ -116,6 +116,16 @@ TOP_CANDIDATES = 8
 TOP_TARGETS = 6
 TRADE_NEED_MIN_WEIGHT = 0.5              # K and P needs are left to the CPU's signings
 BUYER_FACTOR = {"CONTEND": 1.5, "RETOOL": 1.0, "REBUILD": 0.6}
+# Legality-aware construction (JR, 2026-12-11, M-4657; docs/reference/A4_OFFSEASON_GENERATION.md §5). In the
+# offseason the search builds each package inside the gates instead of enumerating every combination and refusing
+# ~98% of them (93% of the lottery's refusals were the buyer's cap): the return package is salary- and value-matched
+# to the target, and only packages whose post-deal cap both sides, fairness band, roster/slot counts and own-pick
+# depth already hold are kept. These are generator internals, not tuning constants: none is declared in
+# engines/tuning/tuning_ledger.py's DECLARED (checked 2026-12-11).
+CONSTRUCT_SALARY_POOL = 10               # return players kept by outgoing salary (cap_hit - dead money)
+CONSTRUCT_VALUE_POOL = 6                 # return players kept by league value, deduped with the salary pool
+CONSTRUCT_COMBOS = 3                     # players enumerated in the return package (MAX_ASSETS - the core)
+PER_CORE_KEEP = 4                        # constructed packages kept per (initiator, counterpart, core)
 SELL_AGE = 28
 # In-season trade shapes (JR, 2026-10-20, from Spotrac's 2025 in-season trades: 22, ~18 of them one player for
 # one or two Day-3 picks; player-for-player rare and like-for-like; two deadline-day blockbusters for elite
@@ -213,6 +223,23 @@ LEAGUE_STAGE_GM_STAGE = {"OFFSEASON_START": 1, "RESIGN": 2, "FREE_AGENCY": 3, "C
                          "DRAFT": 4, "UDFA": 4, "CUTDOWN": 5, "PRESEASON": 5}
 
 
+def run_stage_passes(cur, season, stage, llm=None, talk_llm=None, log=print, dry_run=False, replace=False,
+                     request_signals=None):
+    """One offseason stage's engine passes, one report each.
+
+    A tuning database runs `OFFSEASON_PASSES` searches a stage — each pass takes a different seeded order and finds
+    different legal, accepted deals — and the live franchise always runs one, the parent's behaviour (M-4632
+    F1/F4). The league office's stage loop was the only caller that honoured this, so the manual next-stage paths
+    (the #debug button's `pipeline.weekly_capture.step_gm(next_stage=True)` and the CLI's `--next-stage`) gave a
+    tuning stage one of its six passes and then marked the stage done (audit-cp M-4656 N-1); they call this too.
+    `replace` clears this stage's open proposals on pass 1 only, never between passes; a stored pass's proposals
+    are in `b["hashes"]` next pass, so a repeated deal is never offered twice."""
+    passes = offseason_passes(is_tuning_cur(cur))
+    return [run_week(cur, season, OFFSEASON_WEEK, dry_run=dry_run, replace=replace and pass_no == 1, llm=llm,
+                     log=log, stage=stage, request_signals=request_signals, talk_llm=talk_llm, pass_no=pass_no)
+            for pass_no in range(1, passes + 1)]
+
+
 def run_league_office_stage(cur, league_stage, llm=None, talk_llm=None, log=print):
     """Run the offseason stage the league office's `league_stage` closes out; returns [(stage, report)] (empty
     when the stage has none, the league isn't in the offseason, or that stage already ran).
@@ -232,22 +259,16 @@ def run_league_office_stage(cur, league_stage, llm=None, talk_llm=None, log=prin
         log(f"  GM offseason stage skipped: the league isn't in the offseason ({league_stage})")
         return []
     done = read_stage(cur, season) or 0
-    tuning = is_tuning_cur(cur)
-    passes = offseason_passes(tuning)
     out = []
     while done < stage_due:
         n = done + 1
-        reps = []
-        for pass_no in range(1, passes + 1):
-            rep = run_week(cur, season, OFFSEASON_WEEK, llm=llm, log=log, stage=n, talk_llm=talk_llm,
-                           pass_no=pass_no)
-            reps.append(rep)
+        reps = run_stage_passes(cur, season, n, llm=llm, talk_llm=talk_llm, log=log)
         proposals = sum(len(r["proposals"]) for r in reps)
         agreed = sum(len((r.get("talks") or {}).get("agreed") or ()) for r in reps)
         stalled = sum(len((r.get("talks") or {}).get("stalled") or ()) for r in reps)
         expired = sum(len(r["expired"]) for r in reps)
         log(f"  GM offseason stage {n} ({OFFSEASON_STAGES[n - 1]}): {proposals} new proposals, "
-            f"{agreed} talks agreed, {stalled} stalled, {expired} expired over {passes} passes")
+            f"{agreed} talks agreed, {stalled} stalled, {expired} expired over {len(reps)} passes")
         out.append((n, {"proposals": [p for r in reps for p in r["proposals"]], "passes": reps}))
         done = n
     return out
@@ -1948,7 +1969,10 @@ def buy_deals(b, valuer, buyer, groups=None, trigger="NEED"):
                 targets.append((gain * persona_target_weight(b, buyer, p, season, "BUY"), x))
         targets.sort(key=lambda t: -t[0])
         for _, target in targets[:TOP_TARGETS]:
-            deals += packages(b, valuer, buyer, target["from"], [target], trigger)
+            if b.get("window") == "OFFSEASON":       # legality-aware construction (A4 §5, M-4658)
+                deals += constructed_packages(b, valuer, buyer, target["from"], [target], trigger)
+            else:
+                deals += packages(b, valuer, buyer, target["from"], [target], trigger)
     return deals
 
 
@@ -1977,7 +2001,11 @@ def sell_deals(b, valuer, seller):
                 scored.append((gain * weight, buyer, x))
     scored.sort(key=lambda s: -s[0])
     for _, buyer, x in scored[:TOP_TARGETS]:
-        for d in packages(b, valuer, buyer, seller, [x], "SELL", initiator=seller):
+        if b.get("window") == "OFFSEASON":           # legality-aware construction (A4 §5, M-4658)
+            built = constructed_packages(b, valuer, seller, buyer, [x], "SELL")
+        else:
+            built = packages(b, valuer, buyer, seller, [x], "SELL", initiator=seller)
+        for d in built:
             d["a"], d["b"] = seller, buyer             # the seller initiated
             deals.append(d)
     return deals
@@ -2021,6 +2049,171 @@ def packages(b, valuer, buyer, seller, core, trigger, extras=True, initiator=Non
                     deals.append({"a": buyer, "b": seller, "assets": list(core) + list(e) + list(g),
                                   "trigger": trigger})
     return deals
+
+
+# ------------------------------------------- offseason construction (A4 §5) ----
+def _construction_hit(b, x):
+    """A player asset's cap hit this season (0 for a pick), the same number `cap_effects` uses."""
+    if x["type"] != "PLAYER":
+        return 0
+    return cap_hit_now(b["players"][x["player_id"]], b["value_season"])
+
+
+def _construction_dead(b, x):
+    if x["type"] != "PLAYER":
+        return 0
+    return dead_money(b["players"][x["player_id"]])
+
+
+def _construction_margin(cap):
+    return CAP_MARGIN_DERIVED if (cap or {}).get("derived") else CAP_MARGIN
+
+
+def _construction_slots_ok(b, tid, sent, received):
+    """check_legality's MIN_SLOT_GROUPS rule (QB/K/P), counted before the deal."""
+    for g, need in MIN_SLOT_GROUPS.items():
+        have = sum(1 for pid in b["roster"].get(tid, []) if b["players"][pid]["group"] == g)
+        have += sum(1 for x in received if x["type"] == "PLAYER" and b["players"][x["player_id"]]["group"] == g)
+        have -= sum(1 for x in sent if x["type"] == "PLAYER" and b["players"][x["player_id"]]["group"] == g)
+        if have < need:
+            return False
+    return True
+
+
+def _construction_pick_depth_ok(b, tid, sent):
+    """check_legality's own-pick depth rules (MAX_PICKS_OUT a draft, MAX_PICKS_OUT_SEASON a season, strong
+    contenders exempt) on the assets this team sends."""
+    own = [tuple(x["pick"]) for x in sent if x["type"] == "PICK" and x["pick"][2] == tid]
+    if not own or strong_contender(b, tid):
+        return True
+    for draft in {k[0] for k in own}:
+        gone = own_picks_gone(b, tid, draft, exclude=set(own)) | {k for k in own if k[0] == draft}
+        if len(gone) > MAX_PICKS_OUT:
+            return False
+    season_out = (b.get("picks_sent", {}).get(tid, set()) | set(own)
+                  | {k for k in b["booked_picks"] if k[2] == tid and b["picks"].get(k) == tid})
+    return len(season_out) <= MAX_PICKS_OUT_SEASON
+
+
+def _construction_gap(b, valuer, initiator, counterpart, core, ret, extras):
+    """The package's fairness gap in league-value dollars when it already fits every gate, else None.
+
+    Direction-agnostic: it reads the assets' own from/to, so the same guard serves a buyer (the core is coming to
+    him) and a seller (the core is leaving him). Each test is the one `check_legality` runs, with its own margins:
+    post-deal cap room both sides, the fairness band, the roster ceiling/floor with the one-over-release clause,
+    the QB/K/P slot minimums and the own-pick depth. It uses league values and the public cap only."""
+    assets = list(core) + list(ret) + list(extras)
+    rec_i = [x for x in assets if x["to"] == initiator]
+    sent_i = [x for x in assets if x["from"] == initiator]
+    rec_c = [x for x in assets if x["to"] == counterpart]
+    sent_c = [x for x in assets if x["from"] == counterpart]
+    cap_i, cap_c = b["cap"].get(initiator) or {}, b["cap"].get(counterpart) or {}
+    if cap_i.get("cap_space") is None or cap_c.get("cap_space") is None:
+        return None
+    after_i = cap_i["cap_space"] - sum(_construction_hit(b, x) for x in rec_i) \
+        + sum(_construction_hit(b, x) for x in sent_i) - sum(_construction_dead(b, x) for x in sent_i)
+    after_c = cap_c["cap_space"] - sum(_construction_hit(b, x) for x in rec_c) \
+        + sum(_construction_hit(b, x) for x in sent_c) - sum(_construction_dead(b, x) for x in sent_c)
+    if after_i < _construction_margin(cap_i) and after_i < cap_i["cap_space"]:
+        return None
+    if after_c < _construction_margin(cap_c) and after_c < cap_c["cap_space"]:
+        return None
+    la = sum(valuer.league(x) for x in rec_i)
+    lb = sum(valuer.league(x) for x in rec_c)
+    gap = abs(la - lb)
+    if gap > max(FAIRNESS_SHARE * max(abs(la), abs(lb)), FAIRNESS_FLOOR):
+        return None
+    ir = b.get("ir") or set()
+    n_i = sum(1 for x in rec_i if x["type"] == "PLAYER" and x["player_id"] not in ir) \
+        - sum(1 for x in sent_i if x["type"] == "PLAYER" and x["player_id"] not in ir)
+    before_i, before_c = roster_count(b, initiator), roster_count(b, counterpart)
+    mx = roster_max(b["window"], b.get("stage"))
+    for before, n in ((before_i, n_i), (before_c, -n_i)):
+        after = before + n
+        if after > mx and after > before and not (after == before + 1 and before <= mx):
+            return None                    # over the ceiling; the one-over case releases a depth player first
+        if after < ROSTER_MIN and after < before:
+            return None
+    if any(x["type"] == "PLAYER" for x in assets) and (
+            not _construction_slots_ok(b, initiator, sent_i, rec_i)
+            or not _construction_slots_ok(b, counterpart, sent_c, rec_c)):
+        return None
+    if not _construction_pick_depth_ok(b, initiator, sent_i) \
+            or not _construction_pick_depth_ok(b, counterpart, sent_c):
+        return None
+    return gap
+
+
+def _construction_best_asset(valuer, assets, target):
+    """The asset whose league value is closest to `target` (None when there is none)."""
+    best, best_d = None, None
+    for x in assets:
+        d = abs(target - valuer.league(x))
+        if best_d is None or d < best_d:
+            best, best_d = x, d
+    return best
+
+
+def constructed_packages(b, valuer, initiator, counterpart, core, trigger):
+    """Packages for one (initiator, counterpart, core) triple that already fit the gates (A4 §5).
+
+    Offseason only. The same unilateral contract as `packages`: the initiator's return assets come from the same
+    `package_assets` pools, ranked by his own outgoing salary and neutral league value, never by the other GM's
+    private valuation. At most CONSTRUCT_COMBOS players are enumerated, the single own pick (or one counterpart
+    asset) that best closes the value gap is added, and only packages whose post-deal cap both sides, fairness
+    band, roster/slot counts and own-pick depth already hold are kept — the best PER_CORE_KEEP by fairness gap.
+    Downstream is untouched: `evaluate_initiator` (θ_T and the full `check_legality` again), `choose_opening` and
+    `gm_talks` still decide, so talks still counter, stall and expire."""
+    core_keys = {asset_key(x) for x in core}
+    ret_pool = package_assets(b, initiator)              # the initiator sends these
+    for x in ret_pool:
+        x["to"] = counterpart
+    ex_pool = [dict(x, to=initiator) for x in package_assets(b, counterpart)
+               if asset_key(x) not in core_keys]
+    room = MAX_ASSETS - len(core)
+    if room <= 0:
+        return []
+    players = [x for x in ret_pool if x["type"] == "PLAYER"]
+    picks = [x for x in ret_pool if x["type"] == "PICK"]
+    by_salary = sorted(players, key=lambda x: -(_construction_hit(b, x) - _construction_dead(b, x)))[
+        :CONSTRUCT_SALARY_POOL]
+    by_value = sorted(players, key=lambda x: -valuer.league(x))[:CONSTRUCT_VALUE_POOL]
+    pool, seen = [], set()
+    for x in by_salary + by_value:
+        k = asset_key(x)
+        if k not in seen:
+            seen.add(k)
+            pool.append(x)
+    core_value = sum(valuer.league(x) for x in core)
+    found, keys = [], set()
+    for n in range(0, min(CONSTRUCT_COMBOS, room) + 1):
+        for combo in itertools.combinations(pool, n):
+            sent = list(combo)
+            gap_to_core = core_value - sum(valuer.league(x) for x in sent)
+            variants = [[]]
+            if len(sent) + len(core) < MAX_ASSETS and picks and gap_to_core > 0:
+                variants.append([min(picks, key=lambda x: abs(gap_to_core - valuer.league(x)))])
+            for pk in variants:
+                sentv = sent + pk
+                gap = core_value - sum(valuer.league(x) for x in sentv)
+                cand_extras = [()]
+                if ex_pool and len(sentv) + len(core) < MAX_ASSETS and gap < 0:
+                    best = _construction_best_asset(valuer, ex_pool, -gap)
+                    if best is not None and abs(gap + valuer.league(best)) < abs(gap):
+                        cand_extras.append((best,))
+                for ex in cand_extras:
+                    g = _construction_gap(b, valuer, initiator, counterpart, core, sentv, ex)
+                    if g is None:
+                        continue
+                    key = tuple(sorted((asset_key(x), x["from"], x["to"])
+                                       for x in list(core) + sentv + list(ex)))
+                    if key in keys:
+                        continue
+                    keys.add(key)
+                    found.append((g, sentv + list(ex)))
+    found.sort(key=lambda t: t[0])
+    return [{"a": initiator, "b": counterpart, "assets": list(core) + retv, "trigger": trigger}
+            for _, retv in found[:PER_CORE_KEEP]]
 
 
 def rejected_players(deal, b):
@@ -2911,10 +3104,20 @@ def main(argv=None):
         else:
             if not a.dry_run and not a.no_llm:
                 talk_llm = make_llm("gm_talks")
-            rep = run_week(cur, season, week, dry_run=a.dry_run, replace=a.replace, llm=llm, stage=stage,
-                           talk_llm=talk_llm)
-            print(f"\nweek {week}: {len(rep['proposals'])} proposals, {len(rep['expired'])} expired, "
-                  f"{len(rep['rechecked'])} no longer legal")
+            run_window = window_for(week) if a.week else win
+            if run_window == "OFFSEASON" and stage is not None:
+                # The manual path runs a stage's whole pass budget, as the league office's loop does (M-4656 N-1).
+                reps = run_stage_passes(cur, season, stage, dry_run=a.dry_run, replace=a.replace, llm=llm,
+                                        talk_llm=talk_llm)
+                new = sum(len(r["proposals"]) for r in reps)
+                expired = sum(len(r["expired"]) for r in reps)
+                print(f"\noffseason stage {stage} ({OFFSEASON_STAGES[stage - 1]}): {new} proposals, {expired} expired "
+                      f"over {len(reps)} pass{'es' if len(reps) != 1 else ''}")
+            else:
+                rep = run_week(cur, season, week, dry_run=a.dry_run, replace=a.replace, llm=llm, stage=stage,
+                               talk_llm=talk_llm)
+                print(f"\nweek {week}: {len(rep['proposals'])} proposals, {len(rep['expired'])} expired, "
+                      f"{len(rep['rechecked'])} no longer legal")
         if a.dry_run:
             conn.rollback()
             print("dry run: nothing written")

@@ -1317,3 +1317,209 @@ def test_draft_day_status_never_auto_approves_a_user_deal():
     assert ge.draft_day_status(draft_day_books(), {"a": 1, "b": 2}, False) == ("PROPOSED", [])
     assert ge.draft_day_status(draft_day_books(user_controlled=True), {"a": 1, "b": 2}, True) == (
         "PROPOSED", [])
+
+
+# ------------------------------------ offseason construction (A4 §5, M-4658) ----
+def offseason_books(**kw):
+    """The synthetic two-team books at an offseason stop: week 24, stage 1, value season 2037, and a veteran WR on
+    team 2 whose contract runs into the value season (an expiring deal has no 2037 cap hit)."""
+    star = make_player(STAR, 2, "WR", 82, age=30, hit=5_000_000, end=2038)
+    b = books(extra=[star] + kw.pop("extra", []), **kw)
+    b["window"], b["week"], b["stage"] = "OFFSEASON", ge.OFFSEASON_WEEK, 1
+    b["value_season"] = SEASON + 1
+    return ge.finish_books(b)
+
+
+def _buy_core():
+    return [{"type": "PLAYER", "player_id": STAR, "from": 2, "to": 1}]
+
+
+def _deal_digest(deals):
+    """A stable digest of a deal list (teams + each asset's kind/id/pick, order-free inside a package)."""
+    import hashlib
+    import json
+    rows = sorted(json.dumps([d["a"], d["b"], sorted(
+        (x["type"], str(x.get("player_id", "")), str(x.get("pick", ""))) for x in d["assets"])]) for d in deals)
+    return hashlib.sha256("\n".join(rows).encode()).hexdigest()[:16]
+
+
+def test_offseason_construction_emits_only_legal_packages_and_is_deterministic():
+    """A4 §5.4: the construction emits only packages whose post-deal cap both sides, fairness band, roster/slot
+    counts and own-pick depth already hold, and the same books build the same packages."""
+    b = offseason_books()
+    v = ge.Valuer(b, FITS)
+    built = ge.constructed_packages(b, v, 1, 2, _buy_core(), "NEED")
+    assert built and len(built) <= ge.PER_CORE_KEEP
+    for d in built:
+        assert (d["a"], d["b"]) == (1, 2) and len(d["assets"]) <= ge.MAX_ASSETS
+        checks = ge.check_legality(d, b, v)
+        assert ge.legal(checks), checks
+    assert ge.constructed_packages(b, v, 1, 2, _buy_core(), "NEED") == built          # deterministic
+    assert ge.CONSTRUCT_COMBOS == 3 and ge.PER_CORE_KEEP == 4                          # JR 2026-12-11, M-4657
+
+
+def test_offseason_construction_is_small_and_fully_legal_against_the_lottery():
+    """The parent's enumerator on the same walk emits thousands of packages and ~0.5% are legal; the construction
+    emits a handful and every one is legal (A4 §5.4: 2.4% -> 100%)."""
+    off = offseason_books()
+    v_off = ge.Valuer(off, FITS)
+    built = ge.buy_deals(off, v_off, 1)                        # dispatches to the construction
+    in_b = books(extra=[make_player(STAR, 2, "WR", 82, age=30, hit=5_000_000, end=2036)])
+    v_in = ge.Valuer(in_b, FITS)
+    lottery = ge.buy_deals(in_b, v_in, 1)                      # the parent's enumerator
+    assert built and len(built) * 100 < len(lottery)
+    assert all(ge.legal(ge.check_legality(d, off, v_off)) for d in built)
+    legal_share = sum(1 for d in lottery if ge.legal(ge.check_legality(d, in_b, v_in))) / len(lottery)
+    assert legal_share < 0.05
+
+
+def test_the_in_season_search_is_the_parents_lottery_digest_unchanged():
+    """The in-season and DRAFT_DAY paths are byte-identical to 4a4698f6: the same enumeration, the same digest
+    (measured on both trees). This is the guardrail, not the new behaviour — it is green on the parent too."""
+    b = books(extra=[make_player(STAR, 2, "WR", 82, age=30, hit=5_000_000, end=2036)])
+    v = ge.Valuer(b, FITS)
+    buy, sell = ge.buy_deals(b, v, 1), ge.sell_deals(b, v, 2)
+    assert len(buy) == len(sell) == 2668
+    assert _deal_digest(buy) == "d87312a48489d4b7" and _deal_digest(sell) == "6adde9b2422567d3"
+
+
+def test_constructed_packages_still_meet_the_initiator_bar_and_the_talk_layer(monkeypatch):
+    """The construction never executes anything: every package it builds is handed to `evaluate_initiator`, whose
+    θ_T bar and full `check_legality` and then `gm_talks` still decide (A4 §5: the acceptance layer is preserved)."""
+    b = offseason_books()
+    v = ge.Valuer(b, FITS)
+    built = ge.constructed_packages(b, v, 1, 2, _buy_core(), "NEED")
+    assert built
+    searched = ge.buy_deals(b, v, 1)                     # the offseason search dispatches to the construction
+    assert {ge.deal_hash(d["a"], d["b"], d["assets"]) for d in built} <= \
+        {ge.deal_hash(d["a"], d["b"], d["assets"]) for d in searched}
+    seen = []
+
+    def refuse(d, valuer, books):
+        seen.append(d)
+        return False, 0, 0, 0, 0
+
+    monkeypatch.setattr(ge, "initiator_accepts", refuse)
+    assert ge.evaluate_initiator(built, b, v) == []
+    assert len(seen) == len(built)                  # the bar saw every constructed package; none bypassed it
+    assert ge.TALK_STALL == 0.60                    # the measured stall share is untouched
+
+
+def test_the_offseason_run_constructs_its_packages_and_still_stalls(monkeypatch):
+    """run_week on an offseason stop searches with the construction, hands the pick to gm_talks, and a stall is
+    reported as a stall with no store and no execution (the defect 'everything executes' must not occur)."""
+    import engines.gm_direction as gd
+    import engines.gm_talks as gt
+    b = offseason_books()
+    calls = []
+
+    class Cur(TuningCursor):
+        rowcount = 0
+
+        def __init__(self, dbname="madden_tune_b211"):
+            super().__init__(dbname)
+
+        def execute(self, *a, **k):
+            pass
+
+        def fetchone(self):
+            return (0,)
+
+        def fetchall(self):
+            return []
+
+    monkeypatch.setattr(ge, "read_proposals", lambda *a, **k: [])
+    monkeypatch.setattr(ge, "expire_stale", lambda *a, **k: [])
+    monkeypatch.setattr(ge, "read_books", lambda *a, **k: b)
+    monkeypatch.setattr(ge, "recheck_open", lambda *a, **k: [])
+    monkeypatch.setattr(ge, "injury_triggers", lambda books: {})
+    monkeypatch.setattr(ge, "initiator_order", lambda books, rng: ([1], []))
+    monkeypatch.setattr(ge, "store", lambda *a, **k: calls.append(("store", a)) or 1)
+    monkeypatch.setattr(ge, "run_budget", lambda *a, **k: ({"n": 1, "target": 60, "executed": 0, "e_w": 8.6,
+                                                           "p_exec": 0.6}, 24))
+    monkeypatch.setattr(ge.tv, "fits_from_db", lambda cur, season: FITS)
+    monkeypatch.setattr(gd, "read_league", lambda *a, **k: {})
+    monkeypatch.setattr(gd, "compute", lambda rows, week: {})
+    monkeypatch.setattr(gd, "write", lambda *a, **k: None)
+    monkeypatch.setattr(gt, "resume_talks", lambda *a, **k: {"talks": [], "agreed": [], "stalled": [], "teams": set()})
+
+    def stall(cur, books, valuer, deals, rng, llm, log=None):
+        calls.append(("talk", list(deals)))
+        return {"talks": [{"id": 9, "status": "STALLED"}], "agreed": [], "stalled": [9], "teams": {1, 2}}
+
+    monkeypatch.setattr(gt, "run_talks", stall)
+    real = ge.constructed_packages
+    monkeypatch.setattr(ge, "constructed_packages", lambda *a, **k: calls.append(("built",)) or real(*a, **k))
+    rep = ge.run_week(Cur(), SEASON, ge.OFFSEASON_WEEK, stage=1, log=lambda m: None)
+    talked = [entry[1] for entry in calls if entry[0] == "talk"]
+    assert any(entry[0] == "built" for entry in calls) and talked and talked[0]   # construction fed the talk layer
+    assert rep["talks"]["stalled"] == [9] and rep["talks"]["agreed"] == []
+    assert not [1 for entry in calls if entry[0] == "store"]       # a stalled talk stores nothing
+
+
+def test_run_stage_passes_reads_the_cursor(monkeypatch):
+    """M-4656 N-1: one pass live, OFFSEASON_PASSES on a tuning database, and `replace` only on pass 1."""
+    calls = []
+
+    def fake(cur, season, week, **kw):
+        calls.append((kw.get("stage"), kw.get("pass_no"), kw.get("replace")))
+        return {"proposals": [], "expired": [], "rechecked": [], "talks": {}}
+
+    monkeypatch.setattr(ge, "run_week", fake)
+    live = ge.run_stage_passes(TuningCursor("madden_mu2026"), 2029, 3, replace=True, log=lambda *a: None)
+    assert len(live) == 1 and calls == [(3, 1, True)]
+    calls.clear()
+    tuned = ge.run_stage_passes(TuningCursor(), 2029, 3, replace=True, log=lambda *a: None)
+    assert len(tuned) == ge.OFFSEASON_PASSES
+    assert calls == [(3, p, p == 1) for p in range(1, ge.OFFSEASON_PASSES + 1)]
+
+
+def test_the_manual_next_stage_button_runs_the_whole_pass_budget(monkeypatch):
+    """M-4656 N-1: the #debug #Next offseason stage# button (weekly_capture.step_gm(next_stage=True)) runs a
+    tuning stage's passes 1..6 instead of one, and the live league still runs one."""
+    import pipeline.weekly_capture as wc
+    runs = []
+
+    class Cur(TuningCursor):
+        rowcount = 0
+
+        def __init__(self, dbname):
+            super().__init__(dbname)
+
+        def execute(self, q, a=None):
+            pass
+
+        def fetchone(self):
+            return (True,)
+
+    class Conn:
+        def __init__(self, dbname):
+            self.dbname = dbname
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def cursor(self):
+            return Cur(self.dbname)
+
+        def commit(self):
+            pass
+
+    db = {"name": "madden_tune_b211"}
+    monkeypatch.setattr("psycopg.connect", lambda *a, **k: Conn(db["name"]))
+    monkeypatch.setattr("engines.gm_llm.make_llm", lambda *a, **k: None)
+    monkeypatch.setattr(wc, "log", lambda m: None)
+    monkeypatch.setattr(wc, "notify", lambda *a, **k: None)
+    monkeypatch.setattr(ge, "run_week", lambda cur, season, week, **kw: runs.append((kw["stage"], kw["pass_no"]))
+                        or {"proposals": [], "expired": [], "rechecked": []})
+    monkeypatch.setattr(ge, "league_window", lambda cur: (2036, ge.OFFSEASON_WEEK, "OFFSEASON"))
+    monkeypatch.setattr(ge, "read_stage", lambda cur, season: 2)
+    wc.step_gm(2036, next_stage=True)
+    assert runs == [(3, p) for p in range(1, ge.OFFSEASON_PASSES + 1)]
+    runs.clear()
+    db["name"] = "madden_mu2026"                      # the live franchise keeps the parent's one pass
+    wc.step_gm(2036, next_stage=True)
+    assert runs == [(3, 1)]

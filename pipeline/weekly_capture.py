@@ -499,7 +499,7 @@ def step_gm(season, next_stage=False):
         from pipeline.load_capture import DSN
         from engines.gm_llm import flush, make_llm
         from engines.gm_personas import backfill_bios
-        from engines.gm_trade_engine import run_week
+        from engines.gm_trade_engine import run_stage_passes, run_week
         llm = make_llm("gm_rationale")
         talk_llm = make_llm("gm_talks")                # the CPU-to-CPU talks' words (None: templates)
         with psycopg.connect(DSN) as conn:
@@ -545,8 +545,19 @@ def step_gm(season, next_stage=False):
                 if n:
                     log(f"  GM bios: {n} written by Gemini")
                 flush(bio_llm)
-            rep = run_week(cur, season, week, llm=llm, log=log, stage=stage, request_signals=signals,
-                           talk_llm=talk_llm)
+            if stage is not None:
+                # The manual next-stage paths run the stage's whole pass budget, exactly as the league office's own
+                # stage loop does (audit-cp M-4656 N-1): one pass live, `OFFSEASON_PASSES` on a tuning database.
+                reps = run_stage_passes(cur, season, stage, llm=llm, log=log, request_signals=signals,
+                                        talk_llm=talk_llm)
+                rep = {"proposals": [p for r in reps for p in r["proposals"]],
+                       "expired": [e for r in reps for e in r["expired"]],
+                       "rechecked": [e for r in reps for e in r["rechecked"]],
+                       "talks": {"agreed": [a for r in reps for a in (r.get("talks") or {}).get("agreed") or ()],
+                                 "stalled": [s for r in reps for s in (r.get("talks") or {}).get("stalled") or ()]}}
+            else:
+                rep = run_week(cur, season, week, llm=llm, log=log, stage=stage, request_signals=signals,
+                               talk_llm=talk_llm)
             conn.commit()
         flush(llm)
         flush(talk_llm)
