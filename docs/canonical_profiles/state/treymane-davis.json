@@ -12,7 +12,16 @@
     "status_in_save": "freshman at Ohio State (enrolled January 2029; in-save WR, OVR 93, age 18, No. 8; best-rated receiver on the roster ahead of two returning 91s)"
   },
   "canonical_save": "C:\\Users\\jrere\\iCloudDrive\\DYNASTY-MUNIVERSE-AUTOSAVE",
+  "implementation": {
+    "since": "2026-12-12",
+    "phone": "MuPhone - standalone iPhone 18 simulator (MuPhone/ git submodule, github.com/jrereyi2000/iPhoneSim), run on PC2 beside CFB 27",
+    "record": "phone_sim store - append-only JSONL under state/phone/<player>/, served on 127.0.0.1:17440 by tools/phone_sim/server.mjs and read/written by MuPhone",
+    "play": "The canonical timeline is played in CFB 27 on PC2; the dynasty save is synced back to PC1 and read read-only with pipeline/save_reader/cfb_save_reader.mjs."
+  },
   "sessions": {
+    "deprecated": true,
+    "since": "2026-12-12",
+    "note": "Per-session scaffolding is retired (JR, 2026-12-12): threads live in MuPhone and the phone_sim store, not in agent sessions. Labels, session ids and thread states below are the historical record only - do not resume them as thread memory. An optional drafting session may still be spawned, but it writes drafts into the store, and its death loses nothing.",
     "college": {
       "label": "davis-college",
       "spawned": false,
@@ -60,7 +69,7 @@
     }
   ],
   "last_updated": "2026-12-12",
-  "updated_by": "canon-timeline (offline workshop college-recruiting-2), JR-approved",
+  "updated_by": "canon-timeline (offline workshop college-recruiting-2), JR-approved | canon-timeline 2026-12-12: sessions marked deprecated, MuPhone implementation recorded",
   "nil": {
     "season": "2029 (freshman)",
     "status": "FIXED-JR (JR 2026-12-12)",

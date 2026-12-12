@@ -11,12 +11,37 @@
     "status_in_save": "not in the canonical save yet (high school, two classes behind Davis; enters around his 2031 college start per timeline.md). Record pgid here when he appears in a snapshot."
   },
   "canonical_save": "C:\\Users\\jrere\\iCloudDrive\\DYNASTY-MUNIVERSE-AUTOSAVE",
+  "implementation": {
+    "since": "2026-12-12",
+    "phone": "MuPhone - standalone iPhone 18 simulator (MuPhone/ git submodule, github.com/jrereyi2000/iPhoneSim), run on PC2 beside CFB 27",
+    "record": "phone_sim store - append-only JSONL under state/phone/<player>/, served on 127.0.0.1:17440 by tools/phone_sim/server.mjs and read/written by MuPhone",
+    "play": "The canonical timeline is played in CFB 27 on PC2; the dynasty save is synced back to PC1 and read read-only with pipeline/save_reader/cfb_save_reader.mjs."
+  },
   "sessions": {
-    "college": { "label": "crawford-college", "spawned": false, "session_id": null },
+    "deprecated": true,
+    "since": "2026-12-12",
+    "note": "Per-session scaffolding is retired (JR, 2026-12-12): threads live in MuPhone and the phone_sim store, not in agent sessions. Labels, session ids and thread states below are the historical record only - do not resume them as thread memory. An optional drafting session may still be spawned, but it writes drafts into the store, and its death loses nothing.",
+    "college": {
+      "label": "crawford-college",
+      "spawned": false,
+      "session_id": null
+    },
     "homepages": {
-      "feed": { "label": "crawford-feed", "spawned": false, "session_id": null },
-      "ig_dm": { "label": "crawford-ig-dm", "spawned": false, "session_id": null },
-      "imessage": { "label": "crawford-imessage", "spawned": false, "session_id": null }
+      "feed": {
+        "label": "crawford-feed",
+        "spawned": false,
+        "session_id": null
+      },
+      "ig_dm": {
+        "label": "crawford-ig-dm",
+        "spawned": false,
+        "session_id": null
+      },
+      "imessage": {
+        "label": "crawford-imessage",
+        "spawned": false,
+        "session_id": null
+      }
     },
     "persons": []
   },
@@ -43,5 +68,5 @@
     }
   ],
   "last_updated": "2026-12-11",
-  "updated_by": "panthers-canon-profiles (seeded before first spawn; not live yet)"
+  "updated_by": "panthers-canon-profiles (seeded before first spawn; not live yet) | canon-timeline 2026-12-12: sessions marked deprecated, MuPhone implementation recorded"
 }

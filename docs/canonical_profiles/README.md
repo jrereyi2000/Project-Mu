@@ -18,10 +18,11 @@
 Plus: [relationships.md](relationships.md) (who means what to whom, updated as
 lives change), [timeline.md](timeline.md) (one master clock for all four),
 [TEMPLATE.md](TEMPLATE.md) (the shape every file follows), and
-[PHONE_LAYER.md](PHONE_LAYER.md) (the college arc's social feed / IG DM /
-iMessage chats: persistent spawned sessions, canon-timeline spawns lazily
-at each player's first RTG game and is the sole canon writer, layers are
-draft-only).
+[PHONE_LAYER.md](PHONE_LAYER.md) (the college arc's phone:
+**MuPhone**, the standalone iPhone 18 simulator, played on PC2 beside
+CFB 27 and backed by the `tools/phone_sim` store — the session-based
+layer of 2026-12-11 is deprecated, see the file's §Current
+implementation).
 
 ## Ground rules (JR, 2026-12-11)
 
@@ -71,10 +72,11 @@ The college segment's save of record is the CFB 27 Dynasty save:
 - **Path:** `C:\Users\jrere\iCloudDrive\DYNASTY-MUNIVERSE-AUTOSAVE`
   (WSL on PC-1: `/mnt/c/Users/jrere/iCloudDrive/DYNASTY-MUNIVERSE-AUTOSAVE`)
 - **Live phone-layer state** is permanent, not in agent memory:
-  `state/<slug>.json` per player (national profile, homepage/person
-  session index, open threads) plus archived reader snapshots in
-  `state/facts/`. Read those before generating anything phone-related;
-  see [PHONE_LAYER.md](PHONE_LAYER.md) §Persistence.
+  `state/<slug>.json` per player (national profile, thread index, open
+  threads), the phone-sim store under `state/phone/<player>/`, and
+  archived reader snapshots in `state/facts/`. Read those before
+  generating anything phone-related; see
+  [PHONE_LAYER.md](PHONE_LAYER.md) §Persistence.
 - **Read it with** `pipeline/save_reader/cfb_save_reader.mjs`
   (`node pipeline/save_reader/cfb_save_reader.mjs <save> [--out facts.json]`),
   which opens a temp copy read-only — never open the canonical file
@@ -127,7 +129,8 @@ a new section is appended: **College (CFB 27 RTG)** → **Draft / early league**
 → **Panthers convergence** → **Each season after**. Each appended section gets
 a dated log entry; `relationships.md` and `timeline.md` are updated in the
 same edit. The College sections are populated live — not pre-written —
-through the phone-layer chats in [PHONE_LAYER.md](PHONE_LAYER.md). The
+through the phone layer in [PHONE_LAYER.md](PHONE_LAYER.md) (MuPhone +
+the phone-sim store; the earlier chat sessions are deprecated). The
 `personality/` engine (traits, sliders, relationship events) is
 a separate system — these profiles are its human source material, not a
 replacement for it, and nothing here feeds an engine until JR wires it.

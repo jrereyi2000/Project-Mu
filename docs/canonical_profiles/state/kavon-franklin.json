@@ -20,7 +20,16 @@
     }
   },
   "canonical_save": "C:\\Users\\jrere\\iCloudDrive\\DYNASTY-MUNIVERSE-AUTOSAVE",
+  "implementation": {
+    "since": "2026-12-12",
+    "phone": "MuPhone - standalone iPhone 18 simulator (MuPhone/ git submodule, github.com/jrereyi2000/iPhoneSim), run on PC2 beside CFB 27",
+    "record": "phone_sim store - append-only JSONL under state/phone/<player>/, served on 127.0.0.1:17440 by tools/phone_sim/server.mjs and read/written by MuPhone",
+    "play": "The canonical timeline is played in CFB 27 on PC2; the dynasty save is synced back to PC1 and read read-only with pipeline/save_reader/cfb_save_reader.mjs."
+  },
   "sessions": {
+    "deprecated": true,
+    "since": "2026-12-12",
+    "note": "Per-session scaffolding is retired (JR, 2026-12-12): threads live in MuPhone and the phone_sim store, not in agent sessions. Labels, session ids and thread states below are the historical record only - do not resume them as thread memory. An optional drafting session may still be spawned, but it writes drafts into the store, and its death loses nothing.",
     "college": {
       "label": "franklin-college",
       "spawned": true,
@@ -304,8 +313,8 @@
     },
     {
       "id": "oregon-move-in-game",
-      "text": "Apply the transfer in-game: the save is past the transfer window and still has him at team 255.",
-      "status": "TBD-JR"
+      "text": "RESOLVED - the transfer is applied in the canonical save: Franklin reads team 72 / Oregon, SchoolYear Sophomore, OVR 89 (read 2026-12-12). The earlier note that the save still had him at team 255 is superseded.",
+      "status": "resolved"
     }
   ],
   "weekly_facts": [
@@ -326,5 +335,5 @@
     }
   ],
   "last_updated": "2026-12-12",
-  "updated_by": "canon-timeline (offline workshop college-recruiting-2), JR-approved"
+  "updated_by": "canon-timeline (offline workshop college-recruiting-2), JR-approved | canon-timeline 2026-12-12: sessions marked deprecated, MuPhone implementation recorded"
 }

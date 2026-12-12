@@ -12,6 +12,8 @@ Decided by JR in chat, 2026-12-11 (`panthers-canon-profiles`):
 
 - **The chats hold the persistent threads.** Each layer is a long-lived
   agent session; its conversation is the thread memory.
+  **Superseded 2026-12-12:** the phone-sim store holds the threads and
+  MuPhone is the surface — see §Current implementation below.
 - **Person conversations are their own spawned chats** (JR, 2026-12-11):
   when JR replies to a message and no chat for that person + channel
   exists yet, spawn one — **max 2 sessions per person** (one IG, one
@@ -32,7 +34,9 @@ Decided by JR in chat, 2026-12-11 (`panthers-canon-profiles`):
   sessions for written-cast people carry that person's full profile
   section verbatim, not a one-line summary.
 - **The canon-timeline session spawns.** It is the only spawner and the
-  only canon writer.
+  only canon writer. **Superseded 2026-12-12:** spawning is optional
+  drafting help; canon is written by JR through the store's approval
+  gate (see §Current implementation).
 - **Spawn lazily**, at a player's first week in the canonical college
   save — not before.
 - **Muse Ember 1.1 Free everywhere** (`opencode/muse-ember-1.1-free`,
@@ -41,7 +45,45 @@ Decided by JR in chat, 2026-12-11 (`panthers-canon-profiles`):
 - Approved output is recorded **per player**, in that player's
   `College (CFB 27 RTG)` section (README rule 7).
 
+## Current implementation (2026-12-12) — MuPhone, not sessions
+
+The session layer below is **deprecated**. JR's direction of 2026-12-12:
+
+- **The canonical timeline is played on CFB 27 on PC2.** The dynasty save
+  is synced back to PC1 and read with `cfb_save_reader.mjs`; the save is
+  the record of what happened on the field.
+- **The phone is MuPhone**, the standalone iPhone 18 simulator
+  (`MuPhone/`, git submodule → `github.com/jrereyi2000/iPhoneSim`), run on
+  PC2 beside the game. It is the surface the phone is played in:
+  Messages, Instagram, X, the public feed, and the plugin App Store.
+- **The record is the phone-sim store**, `tools/phone_sim` (JSONL under
+  `docs/canonical_profiles/state/phone/<player>/`): one record per
+  message, post, thread and person, append-only, `draft` → `canon` only
+  through JR's approval. MuPhone reads and writes it through the loopback
+  server (`tools/phone_sim/server.mjs`, `127.0.0.1:17440` — the URL
+  MuPhone's client already expects; see `PHONE_SIM_PLAN.md`).
+- **Sessions are no longer thread memory.** A conversation survives a
+  dead session because it is not held in a session: it is in the store.
+  Spawning a per-player or per-person session is now optional and
+  temporary — a way to draft prose, not a home for canon.
+
+What survives unchanged: the grounding rules (below), the national-profile
+tiers and gate, the max-two-threads-per-person rule (structural in the
+store's thread ids), the approval flow (only JR makes canon), and the
+read-only canonical save.
+
+The sections that follow (§The tree through §Person-conversation prompt,
+and the session half of §Persistence) are kept as the **historical
+protocol** they were built under: they record how the layer was run from
+2026-12-11 until this change and remain valid for reading old board
+messages and old checkpoints. Where they conflict with this section, this
+section wins.
+
 ## The tree
+
+> **Deprecated (2026-12-12):** the session tree below is historical. The
+> current implementation is MuPhone + the phone-sim store, above.
+
 
 ```
 canon-timeline            — spawns everything below; owns the master
@@ -67,6 +109,9 @@ Labels are kebab-case work labels, signed `from: muse-ember-1.1-free
 (<label>)` on the board like any session.
 
 ## Spawning (canon-timeline only, lazy)
+
+> **Deprecated (2026-12-12):** spawning sessions is now optional drafting
+> help, not the layer. MuPhone + the phone-sim store is the record.
 
 When JR brings a player's first facts from the canonical save (below), the
 canon-timeline session:
@@ -99,6 +144,9 @@ only on JR engagement (below).
    back as board messages the same way.
 
 ### Person sessions (spawned on engagement only)
+
+> **Deprecated (2026-12-12):** threads live in MuPhone and the store; a
+> person session is an optional drafting voice, never the thread's home.
 
 The three layer sessions are **homepages** (a feed front page, a DM
 inbox, a thread list) and **routers**: each keeps the index of its
@@ -134,6 +182,11 @@ replacement is spawned the same way and re-reads the player's College
 section — the checkpoint in §"Persistence" is what it resumes from.
 
 ## Charters
+
+> **Deprecated (2026-12-12) as session charters.** The data the charters
+> describe (threads, roster, profile, open loops) now lives in the store
+> and is edited in MuPhone; the voice rules below still describe the
+> layer's writing discipline.
 
 - **`<player>-college` (player timeline)** — owns that player's college
   arc between games: depth chart, Coach Trust, injuries, portal, the
@@ -175,6 +228,10 @@ section — the checkpoint in §"Persistence" is what it resumes from.
   lives (README rule 6).
 
 ## Person-conversation prompt (template — DRAFT, JR to refine)
+
+> **Deprecated (2026-12-12):** kept for historical reference and as the
+> voice brief an optional drafting session may be given. The conversation
+> itself is MuPhone + the store.
 
 Spawned by canon-timeline (board NOTICE first) when JR engages. Bracketed
 parts are filled per person; the starter message is always verbatim from
@@ -306,6 +363,14 @@ crossings and milestones.
 
 ## Weekly flow
 
+> **Current (2026-12-12):** the flow is unchanged in intent, but the
+> media are different — the week's facts are ingested as `facts_week`
+> records, drafts are written into the store (by JR in MuPhone, or by an
+> optional drafting session through `phone_sim draft add`), and the
+> weekly packet is assembled from the store (`packet`) instead of from
+> session replies. Where this section says HANDOFF or session, read
+> "a store write plus, if a session is used, a board pointer".
+
 1. JR plays/sims the week in the canonical CFB 27 save (below). The
    player session reads that week from the save — `cfb_save_reader.mjs`
    facts JSON for the cornerstone targets, or JR's supplied facts where
@@ -428,44 +493,53 @@ crossings and milestones.
 
 ## Persistence
 
+> **Current (2026-12-12):** the record is the phone-sim store
+> (`state/phone/<player>/*.jsonl`, via `tools/phone_sim`) and the state
+> file below. MuPhone reads and writes the store; a thread outlives any
+> session. The bullets that mention sessions are the historical protocol.
+
 Agent memory is **never** a source of truth: sessions die at context
 hand-over (60%) and quota resets, and a fresh session re-deriving
 follower counts, handles, deals or thread rosters from vibes is how the
-canon drifts. State lives in files, in three places:
+canon drifts. State lives in files:
 
+- **Phone-sim store (current thread record):**
+  `state/phone/<player>/` — append-only JSONL for people, threads,
+  messages, feed posts, facts weeks, candidates, approvals and profile
+  moves, written through `tools/phone_sim` and read by MuPhone. Canon
+  records are never edited; a correction is a new record carrying
+  `supersedes`, the same append-only discipline as README rule 7.
 - **State file (authoritative numbers + index):**
   `state/<slug>.json` per player (seeded 2026-12-11; national profile
-  explicitly unassigned/`null` until that player's college session
-  spawns and assigns it). Every college/homepage/person session reads
-  its player's state file before generating anything, every week.
-  `null` means "assign through the spawn/weekly process" — never invent
-  a replacement handle, count, deal or session. Only `<player>-college`
-  / canon-timeline write state, after JR approval; homepages and person
-  sessions are read-only against it and return deltas/thread-state notes.
+  explicitly unassigned/`null` until assigned). `null` means "assign
+  through the protocol" — never invent a replacement handle, count or
+  deal. Only the college session / canon-timeline write state, after JR
+  approval.
 - **Archived facts strips:** `state/facts/*.json` — `cfb_save_reader`
   snapshots referenced from each state file's `weekly_facts`. Stats,
-  scores and lines are quoted from the save snapshot, never remembered.
-- **Live:** the spawned session's own conversation holds thread memory
-  (last week's DM fan, the feud's score, the group chat's running joke).
+  scores and lines are quoted from the save snapshot, never remembered,
+  and ingested into the store as `facts_week` records.
+- **Live:** ~~the spawned session's own conversation holds thread
+  memory~~ — **deprecated 2026-12-12**; the store holds the transcript.
 - **Checkpoint:** on JR's approval, the timeline side writes the
   open-thread state into the player's College section — active threads,
-  their status, and anything a replacement session must know to resume.
+  their status, and anything a replacement reader needs to resume.
   This is the same evolution-log discipline as README rule 7: append,
   never rewrite.
 - **National profile:** current handle/followers/tier/brand-deals block
   plus the weekly history (week, count, tier, reason tags) — checkpointed
-  by `<player>-college` every approved week, including across sessions:
-  a replacement college session resumes the count, never restarts it.
+  every approved week: a later reader resumes the count, never restarts it.
 - **Homepage index:** each IG/iMessage homepage's roster (person →
-  session label/id per channel, status, last touched, thread-state
-  summary) is checkpointed the same way. It is the lookup that enforces
-  max-2-per-person and the resume source for a replacement person
-  session; a checkpointed thread with no live session is dormant, not
-  gone. Inline homepage exchanges (JR's one-liners + relayed replies)
-  are stored in the index entry verbatim — they are part of the thread
-  transcript a later person-session spawn must continue from.
+  channel, status, last touched, thread-state summary) is checkpointed
+  the same way. In the store it is derived from the thread and person
+  records rather than hand-kept; the state file's index remains the
+  human-readable mirror.
 
 ## First trigger (checklist for the spawning session)
+
+> **Deprecated (2026-12-12):** this checklist is historical. The current
+> trigger is: the save is synced with the player's first played week, a
+> `facts_week` is ingested, and the player's phone appears in MuPhone.
 
 - [ ] JR has played/simmed a week for this player in the canonical dynasty
       save and supplied the first facts strip (or authorized extracting it)
