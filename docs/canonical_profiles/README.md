@@ -78,7 +78,13 @@ The college segment's save of record is the CFB 27 Dynasty save:
 - **Read it with** `pipeline/save_reader/cfb_save_reader.mjs`
   (`node pipeline/save_reader/cfb_save_reader.mjs <save> [--out facts.json]`),
   which opens a temp copy read-only — never open the canonical file
-  directly. See [PHONE_LAYER.md](PHONE_LAYER.md) for the verified details.
+  directly. Reader **v2** (2026-12-12) adds per-player card fields (all
+  `*Rating` fields, Height inches, Weight decoded +160, dev trait, star
+  rating), `games_totals` sums, matched `awards` (annual/all-America/
+  weekly PlayerAward rows), `rankings` placements (incl. Heisman), a named
+  `team_schedule` with record and bowls, and a Franchise `context`
+  (season/week/stage). See [PHONE_LAYER.md](PHONE_LAYER.md) for the
+  verified details.
 - **State when recorded (2026-12-11):** **post-2028 Week 1** (corrected the
   same day from an earlier post-2027 note — 2028 matches `timeline.md`,
   where Franklin's UL Monroe freshman season is 2028). Franklin is a
@@ -86,6 +92,13 @@ The college segment's save of record is the CFB 27 Dynasty save:
   is still in high school** (hence no recorded games and no college team
   yet — his empty stat refs in the reader are correct, not a bug);
   Crawford is two classes behind Davis and is not in the save yet.
+  **Update (2026-12-12):** the advanced copy `DYNASTY-TEMP`
+  (`C:\Users\jrere\iCloudDrive\DYNASTY-TEMP`, WSL
+  `/mnt/c/Users/jrere/iCloudDrive/DYNASTY-TEMP`) reads at the **end of the
+  2028 season** (SeasonInfo 2028, Week 17 BowlSeason; league schedule
+  906/909 played through the National Championship) — Franklin's complete
+  freshman season is recorded in his College section from that read;
+  Davis still has no games in-save and Crawford is still absent.
 
 ## Status tags
 

@@ -1,6 +1,6 @@
 # Ka'Von Franklin — HB
 
-**Status:** Full origin draft v0.12 · 2026-12-12 · recruiting ledger added (JR-approved in chat) over v0.11 Monroe/UL Monroe geography replacement over JR-approved stats/LSU/physical rewrite
+**Status:** Full origin draft v0.13 · 2026-12-12 · 2028 season complete recorded from DYNASTY-TEMP via cfb_save_reader v2 (JR-directed read) over v0.12 recruiting ledger
 **Endpoint:** high-school senior year and UL Monroe signing day. From his UL Monroe
 freshman season onward is `TBD-RTG`, except JR's locked shape: All-Conference
 freshman → transfer up → elite sophomore campaign → catastrophic injury into
@@ -805,6 +805,65 @@ from memory.
   broken tackles against an SEC front, in a loss. What is unproven is the
   fourth quarter: ULM was tied 10–10 and scored nothing in it.
 
+### 2028 season complete — DYNASTY-TEMP (reader v2, JR-directed read)
+
+The same dynasty save advanced to the end of the season
+(`DYNASTY-TEMP`, read read-only via `cfb_save_reader` **v2** — card fields,
+awards/rankings, team schedule and bowl resolution added 2026-12-12).
+SeasonInfo: CurrentSeasonYear 2028, CurrentYear 2, Week 17 BowlSeason;
+league schedule scope: 906 of 909 games played, latest played the
+National Championship. UL Monroe finished **10–4** (10–3 regular season,
+480 points for, 278 against) and lost the **Myrtle Beach Bowl 19–7 to
+Charlotte**.
+
+**Franklin's season (14 GP / 14 GS, all numbers save-verified; per-game sums
+agree with the SeasonStats row exactly):** 254 carries for **2,254 yards
+and 24 TDs** (long 75, 27 runs of 20+, 100 broken tackles, 704 yards after
+first contact, 1 fumble lost... recorded as RUSHFUMBLES 1); 93 catches for
+**1,492 yards and 16 TDs** (long 81, 1,296 after the catch, 1 drop);
+782 downs played. **3,746 scrimmage yards, 40 total TDs.** Card at season
+end: OVR 88, SchoolYear Freshman, TraitDevelopment `College_Elite`,
+ProspectStarRating `TWO_STAR`, YearlyAwardCount 10, Height 69in,
+Weight raw 27 (187 decoded — see discrepancy note below). Headline ratings:
+Speed 97, Acceleration 98, Agility 98, ChangeOfDirection 98, BreakTackle
+96, BCVision 94, Confidence 98, Stamina 96, Toughness 99; Catching 72,
+ShortRouteRunning 83, Carrying 86.
+
+| Week | Opponent | Result | Rush Att-Yds-TD | Rec Yds-TD (catches) | Downs |
+|---|---|---|---|---|---|
+| Wk 1 | Mississippi St | L 10-20 | 14-82-0 | 5-107-1 | 39 |
+| Wk 2 | Tulane | W 41-27 | 20-156-1 | 6-162-2 | 60 |
+| Wk 3 | Sam Houston | L 28-31 | 23-174-1 | 10-108-2 | 61 |
+| Wk 4 | FCS East | W 38-10 | 14-127-2 | 4-88-0 | 51 |
+| Wk 5 | C. Carolina | W 45-16 | 19-260-5 | 7-68-0 | 58 |
+| Wk 6 | Southern Miss | W 27-10 | 23-171-1 | 3-28-0 | 56 |
+| Wk 7 | Ga Southern | W 58-7 | 17-253-2 | 4-41-1 | 49 |
+| Wk 8 | Louisiana Tech | W 48-28 | 14-204-3 | 5-143-2 | 47 |
+| Wk 10 | Arkansas State | L 31-36 | 19-137-1 | 8-98-1 | 60 |
+| Wk 11 | Louisiana | W 38-17 | 24-182-3 | 12-148-1 | 67 |
+| Wk 12 | South Alabama | W 24-20 | 15-44-1 | 6-75-1 | 53 |
+| Wk 13 | Troy | W 47-7 | 20-157-2 | 10-243-3 | 63 |
+| Wk 15 | App St. | W 38-30 | 22-233-2 | 4-119-1 | 61 |
+| Bowl Wk 17 | Charlotte (Myrtle Beach Bowl) | L 7-19 | 10-74-0 | 9-64-1 | 57 |
+
+- **End-of-season awards (save-verified, PeriodIndex 2 = 2028):** Annual —
+  **BEST_FRESHMAN_POTY, BEST_PLAYER, BEST_RB, MOST_VERSATILE**;
+  All-America/Conference — **ALL_AM_1ST, ALL_AM_1ST_CONF (Sun Belt),
+  ALL_AM_FR, ALL_AM_FR_CONF**; Weekly — Offensive Player of the Week
+  (conference) in **9** weeks and national Offensive Player of the Week in
+  **6** weeks (PeriodIndex 2, 5, 8, 11, 13, 15).
+- **Rankings:** #1 Best Freshman PO TY, #1 Best Player, #1 Best RB,
+  #1 Most Versatile, #2 Best PO TY, and **#2 in the Heisman rankings**
+  behind Cameron Bates (Dia Bell 3rd) — a freshman at UL Monroe finishing
+  runner-up in the Heisman vote in the save's own ordering. YearlyAwardCount
+  on his card reads 10.
+- **Discrepancy flagged, not overwritten:** the lore physical arc says
+  ~205 lb by his UL Monroe freshman fall; the save's Weight field reads
+  raw 27 (187 decoded at the verified +160 offset, cf. Davis 55→215). The
+  save listing is recorded here as fact-of-save; whether the lore arc or
+  the save roster weight governs going forward is `TBD-JR` — the training
+  gain narrative and the roster number currently disagree by ~18 lb.
+
 ### National profile (assigned at spawn; JR-approved checkpoint 2026-12-11)
 
 ```
@@ -1012,6 +1071,22 @@ rounds 6–7, same draft as Davis. See `timeline.md`.
   187 → 205 arc holds; the earlier "junior-spring camp" wording refers to
   that camp. No lock changed: endpoint, UL Monroe signing, LSU ghosting
   and the no-big-offers rule all stand.
+- 2026-12-12 — **v0.13: 2028 season complete recorded from DYNASTY-TEMP
+  (JR-directed read; `cfb_save_reader` v2 built for it).** Save advanced
+  to end of the 2028 season (SeasonInfo 2028/Wk17 BowlSeason, league
+  906/909 played through the National Championship). Franklin's freshman
+  season in full: 14 GP/GS, 254–2,254–24 rushing, 93–1,492–16 receiving,
+  782 downs (per-game sums == SeasonStats row); UL Monroe 10–4, Myrtle
+  Beach Bowl loss 19–7 to Charlotte. Awards save-verified: BEST_FRESHMAN_POTY,
+  BEST_PLAYER, BEST_RB, MOST_VERSATILE; ALL_AM_1ST + ALL_AM_1ST_CONF +
+  ALL_AM_FR + ALL_AM_FR_CONF; 9 conference + 6 national weekly POTW;
+  rankings #1 Best Player/RB/Freshman/Most Versatile, #2 Best PO TY and
+  **#2 Heisman** (behind Cameron Bates). Reader v2 adds card fields
+  (OVR 88, College_Elite, TWO_STAR, YearlyAwardCount 10), games_totals,
+  matched awards, rankings, team_schedule with bowl resolution, and
+  SeasonInfo context. **Discrepancy flagged `TBD-JR`:** save Weight raw
+  27 decodes to 187 lb vs lore ~205 — recorded in the season subsection,
+  neither side overwritten.
 
 ## JR open questions
 
