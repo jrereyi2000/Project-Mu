@@ -350,7 +350,16 @@
     },
     "approval": "explicit_per_week",
     "silence_is_approval": false,
-    "bootstrap": "preseason-2029 catch-up issue pending JR approval",
-    "runs": []
+    "bootstrap": "draft ready: state/phone/franklin/weeks/2029-preseason/packet.md (run manual-bootstrap-1) - awaiting JR approval",
+    "runs": [
+      {
+        "run_id": "manual-bootstrap-1",
+        "week": "2029-preseason",
+        "status": "draft",
+        "packet": "state/phone/franklin/weeks/2029-preseason/packet.md",
+        "created": "2026-12-12",
+        "note": "Hand-written bootstrap under v3 (tooling not built yet); treated exactly like a simulated run for approval purposes."
+      }
+    ]
   }
 }
