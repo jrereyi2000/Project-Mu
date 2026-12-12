@@ -8,7 +8,7 @@
     "pgid_in_canonical_save": 897259,
     "save_team_index": 72,
     "save_team_display": "Oregon",
-    "status_in_save": "sophomore at Oregon (transfer applied in-game; OVR 89, age 19); freshman season at UL Monroe complete (14 GP / 14 GS; 3,746 scrimmage yards, 40 TD; ULM 10–4, lost the Myrtle Beach Bowl 19-7 to Charlotte)",
+    "status_in_save": "sophomore at Oregon (transfer applied in-game; OVR 94, age 19); freshman season at UL Monroe complete (14 GP / 14 GS; 3,746 scrimmage yards, 40 TD; ULM 10–4, lost the Myrtle Beach Bowl 19-7 to Charlotte)",
     "transfer": {
       "school": "Oregon",
       "decided": "2029-01-09",
@@ -16,7 +16,7 @@
       "status": "FIXED-JR (JR 2026-12-12)",
       "terms": "$1.60M base year one; scrimmage-yard ladder incremental 1,200=$100k, 1,400=$200k, 1,600=$150k, 1,800=$200k, 2,000=$250k (ladder total $900k); awards first-team All-Big Ten $50k, first-team All-America $100k, Heisman top three $100k, Heisman win $250k (awards total $500k); every trigger draws from one pool capped at $1.0M aggregate, so the raw $1.4M of triggers cannot all be paid and the absolute ceiling is $2.6M all-in; lowest guaranteed money of the four finalists",
       "runner_up": "LSU ($1.70M guaranteed, food exclusivity waived) — refused; Miami ($2.00M flat) — refused; Texas ($1.45M) — refused",
-      "save_state": "APPLIED — Franklin reads team 72 / Oregon, SchoolYear Sophomore, OVR 89 in the canonical save (read 2026-12-12)"
+      "save_state": "APPLIED — Franklin reads team 72 / Oregon, SchoolYear Sophomore, OVR 94 in the canonical save (read 2026-12-12; later read shows OVR 94 after JR set 93 and the game progressed him)"
     }
   },
   "canonical_save": "C:\\Users\\jrere\\iCloudDrive\\DYNASTY-MUNIVERSE-AUTOSAVE",
@@ -308,12 +308,12 @@
     },
     {
       "id": "oregon-room",
-      "text": "Oregon's backfield as the save has it: Myles Arrington (81), Kaleb Lee (75), Wyatt Hull (72) — all underclassmen, Arrington led with 57 carries. Competition for touches is TBD-RTG.",
+      "text": "Oregon's backfield as the save has it (depth-chart read 2026-12-12): Myles Arrington (82, So), Kaleb Lee (78, Jr), Julius James (73, Fr) behind Franklin (94). The earlier 81/75/72 listing with Wyatt Hull was the transfer-window read and is superseded. Competition for touches is TBD-RTG.",
       "status": "TBD-RTG"
     },
     {
       "id": "oregon-move-in-game",
-      "text": "RESOLVED - the transfer is applied in the canonical save: Franklin reads team 72 / Oregon, SchoolYear Sophomore, OVR 89 (read 2026-12-12). The earlier note that the save still had him at team 255 is superseded.",
+      "text": "RESOLVED - the transfer is applied in the canonical save: Franklin reads team 72 / Oregon, SchoolYear Sophomore, OVR 94 (read 2026-12-12). The earlier note that the save still had him at team 255 is superseded.",
       "status": "resolved"
     }
   ],
@@ -335,7 +335,7 @@
     }
   ],
   "last_updated": "2026-12-12",
-  "updated_by": "canon-timeline (offline workshop college-recruiting-2), JR-approved | canon-timeline 2026-12-12: sessions marked deprecated, MuPhone implementation recorded | canon-timeline 2026-12-12: simulated weekly checkpoint v3 recorded",
+  "updated_by": "canon-timeline (offline workshop college-recruiting-2), JR-approved | canon-timeline 2026-12-12: sessions marked deprecated, MuPhone implementation recorded | canon-timeline 2026-12-12: simulated weekly checkpoint v3 recorded | canon-timeline 2026-12-12: OVR 94 and depth-chart Oregon room recorded",
   "simulation": {
     "mode": "simulated",
     "since": "2026-12-12",

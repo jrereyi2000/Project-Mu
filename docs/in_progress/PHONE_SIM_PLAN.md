@@ -461,12 +461,13 @@ chart**. Verified against the save (read-only probes, 2026-12-12):
   six-deep order. Each slot resolves to a Player (name, position, OVR,
   class, pgid). Oregon's HB room reads Franklin 94, Arrington 82, Lee 78,
   James 73; ULM's reads Gafney 85, Williams 85, Lewis 85, Kavanagh 76.
-- **Neither is retained across a season rollover.** In the preseason-2029
-  save, the 2028 regular season's per-game rows are gone; only 48
-  postseason `SeasonGame` rows and the 2029 schedule remain, and the depth
-  chart is current-state only. So the 2028 serial cannot carry full box
-  scores (it keeps the archived line and team score, marked as such);
-  from 2029 on, every week must be captured and archived.
+- **The live save keeps only the current season; checkpoints keep the
+  rest.** In the preseason-2029 save, the 2028 regular season's per-game
+  rows are gone (only 48 postseason `SeasonGame` rows remain), and the
+  depth chart is current-state only. **But `DYNASTY-TEMP` is an
+  end-of-2028-season checkpoint** (JR, 2026-12-12) in the canonical save
+  folder, so the 2028 season can be backfilled from it, and the live save
+  supplies 2029 week by week. The prototype must verify both.
 
 **Reader v3 scope (adds to `cfb_save_reader.mjs`):**
 

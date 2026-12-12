@@ -1030,7 +1030,7 @@ signs, against the exact injury that ends his sophomore season — and
 nobody in the room reads it as anything but standard, which is what makes
 it land later.
 
-**Applied in-game (2026-12-12).** The canonical save now reads Franklin at **team 72 / Oregon, SchoolYear Sophomore, OVR 89, age 19** — the transfer is done in the game, not just on paper. The earlier note that the save sat past the transfer window with him at team 255 is superseded.
+**Applied in-game (2026-12-12).** The canonical save then read Franklin at **team 72 / Oregon, SchoolYear Sophomore, OVR 89, age 19** — the transfer is done in the game, not just on paper. The earlier note that the save sat past the transfer window with him at team 255 is superseded. **Update (2026-12-12, later read):** JR set him to **93** in-game and the game's own progression moved him to **94** — the save now reads 94 (see the OVR progression section below).
 
 ### Open threads — end of 2028 and the portal
 
@@ -1040,10 +1040,12 @@ it land later.
 - **Amaya at distance — open now.** She stays at UL Monroe on her education
   scholarship with her own meets and her own professors. 2,300 miles. This
   is the first real test and nobody in the file gets to be a saint about it.
-- **Oregon's room is no longer invented.** The save gives three freshmen —
-  Myles Arrington (81), Kaleb Lee (75), Wyatt Hull (72) — and Arrington led
-  the room with 57 carries. Names are save facts, not draft names; the
-  competition for touches inside that room is `TBD-RTG`.
+- **Oregon's room is no longer invented.** The save gives **Myles
+  Arrington (82, So)**, **Kaleb Lee (78, Jr)** and **Julius James (73,
+  Fr)** behind Franklin (94); the earlier 81/75/72 listing with "Wyatt
+  Hull" was the transfer-window read and is superseded by the 2026-12-12
+  depth-chart read. Names are save facts, not draft names; the competition
+  for touches inside that room is `TBD-RTG`.
 - **The in-game move is unapplied.** The save is past the transfer window
   and still has him at team 255. Applying Oregon is JR's job.
 - **What a Heisman-runner-up freshman does to a market.** His national
@@ -1160,11 +1162,13 @@ later, biweekly, from lived production.
   loss) → 88 (Wk 12–17). One point per checkpoint, earned by the game
   lines in the season-complete section above.
 - **Preseason 2029 (save-verified current state):** Oregon, Sophomore,
-  OVR **89** in-save — manual team assignment meant no offseason
-  progression ran, so 89 understates the returning Best Player/Best RB/
-  All-American who finished #2 in the Heisman rankings. **Approved target:
-  93** entering the sophomore season (top-three HB in America in-save:
-  Henderson Sr 95, Jean-Baptiste So 93) — JR applies the bump in-game.
+  **OVR 94**. JR set him to 93 in-game (the approved bump from the
+  post-transfer 89, which was itself a manual-assignment artefact — no
+  offseason progression ran) and the game's own progression moved him to
+  94; the save reads 94, which is the current canonical value. The 93
+  target is therefore met and superseded by the save. Top of the
+  in-save HB market (Henderson Sr 95, Jean-Baptiste So 93 remain the
+  comparison points).
 - **Sophomore peak:** biweekly +1s to **95 by the playoffs** (top-five
   player in the country), then the injury.
 - **Injury (`FIXED-JR` timing, game TBD by JR in-sim):** catastrophic
@@ -1391,6 +1395,13 @@ call — and for the first time in his life the choice is his.
   dislocation (multi-ligament class); exact game decided by JR in-sim.
   Realism assessed in the OVR subsection: Dec 2029 → lost 2030 → senior
   fall 2031 committee comeback (~20 months) is the realistic window.
+- 2026-12-12 — **OVR 94 and the Oregon room corrected from the save.**
+  JR set Franklin to 93 in-game and the game's own progression moved him
+  to **94**; the save is the current canonical value and the 93 target is
+  met/superseded. The depth-chart read also supersedes the
+  transfer-window Oregon listing: **Arrington 82 (So), Lee 78 (Jr),
+  James 73 (Fr)** behind Franklin, not 81/75/72 with "Wyatt Hull". Both
+  recorded in the 2029 OVR subsection and the state file.
 
 ## JR open questions
 

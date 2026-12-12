@@ -40,22 +40,22 @@ the loss directly, because they all know how he gets.
 
 ## Box score
 
-**Not recoverable for this week, and the packet says so.** The save's
-per-game rows for the 2028 regular season were purged at the season
-rollover; the current preseason-2029 save retains only the 2028
-postseason and the 2029 schedule. What survives for W1 2028 is the team
-score and quarters plus Franklin's archived line (above). From 2029 on,
-every packet carries the **entire box score** — both teams, every player's
-stat row, and derived team totals — captured weekly from the save and
-archived under `state/facts/weeks/<season>/W<nn>/box.json`.
+**To be filled from `DYNASTY-TEMP`.** The live save has rolled over and
+keeps only the 2028 postseason, but **`DYNASTY-TEMP` is an end-of-2028
+season checkpoint** (JR, 2026-12-12), so this week's full box score is
+recoverable from it. The extraction is being built as `cfb-facts-v3`
+(reader `--week 2028 1` -> `state/facts/weeks/2028/W01/box.json`); this
+section gets the both-team, every-player box and the derived team totals
+once that lands and verifies against Franklin's archived line above. Until
+then the partial record is the team score and quarters plus his line.
 
 ## Depth chart
 
-**Not retained for 2028 either** (the save keeps only the current chart).
-The depth-chart read for this week is therefore the narrative one: RB1,
-opening week, 39 downs, no backup named. From 2029 on the packet carries
-the six-deep chart at every position for his team and the opponent, so the
-timeline can see the room rather than infer it.
+**To be filled from `DYNASTY-TEMP`.** The live save keeps only the current
+chart, but the end-of-2028 checkpoint carries the 2028 six-deep chart, so
+this week's ULM room (and the opponent's) is recoverable too. Until the
+extraction lands, the depth-chart read is the narrative one: RB1, opening
+week, 39 downs, no backup named.
 
 ## College storylines
 

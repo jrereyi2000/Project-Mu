@@ -107,9 +107,12 @@ read back as a weekly issue; MuPhone is playback.
    id. The packet renders the full box score and the relevant depth charts
    from the archive; the store never duplicates them.
    **Retention rule:** if the week's box score or depth chart is missing,
-   the checkpoint fails and says so. The 2028 regular season cannot be
-   reconstructed (its per-game rows were purged at rollover); from 2029
-   on, capture weekly or lose it.
+   the checkpoint fails and says so. A played week lives in the season's
+   save: the **live save** carries the current season, and each completed
+   season is recoverable from its **end-of-season checkpoint** — for 2028,
+   `DYNASTY-TEMP` in the canonical save folder (JR, 2026-12-12). Extracting
+   from a checkpoint is a one-off backfill, not a substitute for the
+   weekly capture: a completed season with no checkpoint is a season lost.
 3. **Week brief (optional).** JR may leave one line of direction for the
    week (a `directive` record). With no brief the run is autonomous.
 4. **Simulate.** One run per player-week (`run_id`) writes the whole week:
