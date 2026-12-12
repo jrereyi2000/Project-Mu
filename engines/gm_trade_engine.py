@@ -107,6 +107,10 @@ INTERCONF_CONTEND_TAX = 0.05             # different conference, both CONTEND (0
 THETA = 1_500_000                        # theta_T = $1.5M x (1 - aggressiveness) (offseason, draft day)
 THETA_SHAPED = 300_000                   # in season, where the price ladder sets the price
 URGENT_OVERPAY = 2_000_000               # a CONTEND team with an urgent need accepts down to -$2M x risk
+# Offseason acceptance widening (JR, 2026-12-12, M-4679; tuning databases only, OFFSEASON window only). θ_T is both
+# the initiator's bar and the base of the receiver's floor, so this one scale widens both. 1.0 is the parent bar;
+# the live league and the in-season and DRAFT_DAY windows always read 1.0 (the gate fails closed).
+OFFSEASON_TUNE_THETA_SCALE = 0.0
 SOFTMAX_TEMP = 1_000_000
 OPTION_K = 3                             # opening options the unilateral search leaves for gm_talks (FIRM + anchors)
 ANCHOR_ASSET_PENALTY = 250_000           # an anchor package's extra asset costs this much in the chooser's ranking
@@ -1753,11 +1757,19 @@ def legal(checks):
 
 
 # -------------------------------------------------------------- acceptance ----
-def threshold(ctx, urgent=False, window="IN_SEASON"):
-    """theta_T. In season the ladder sets the price, so the bar is THETA_SHAPED (picks are small money)."""
+def threshold(ctx, urgent=False, window="IN_SEASON", tuning=False):
+    """theta_T. In season the ladder sets the price, so the bar is THETA_SHAPED (picks are small money).
+
+    On a tuning database the OFFSEASON bar is scaled by `OFFSEASON_TUNE_THETA_SCALE` (JR's acceptance lever,
+    2026-12-12, M-4679): the same θ_T is both the initiator's bar in `evaluate_initiator` and the base of the
+    receiving GM's floor in `gm_negotiation.gm_floor`. The live league and the in-season and DRAFT_DAY windows
+    are unchanged — the caller passes `tuning` only from books it read with `is_tuning_cur`."""
     if urgent and ctx["direction"] == "CONTEND":
         return -URGENT_OVERPAY * ctx["risk_appetite"]
-    return (THETA_SHAPED if window == "IN_SEASON" else THETA) * (1 - ctx["aggressiveness"])
+    base = THETA_SHAPED if window == "IN_SEASON" else THETA
+    if tuning and window == "OFFSEASON":
+        base *= OFFSEASON_TUNE_THETA_SCALE
+    return base * (1 - ctx["aggressiveness"])
 
 
 def accepts(deal, valuer, b):
@@ -1771,7 +1783,7 @@ def accepts(deal, valuer, b):
             x["type"] == "PLAYER" and x["to"] == t and b["players"][x["player_id"]]["group"] == ctx["urgent_need"].get("group")
             for x in deal["assets"])
         theta = (b["theta_round"] * (1 - ctx["aggressiveness"]) if b.get("theta_round") is not None
-                 else threshold(ctx, bool(urgent), b.get("window", "IN_SEASON")))
+                 else threshold(ctx, bool(urgent), b.get("window", "IN_SEASON"), b.get("tuning")))
         res.append(d >= theta)
     return all(res), da, db
 
@@ -1787,7 +1799,7 @@ def initiator_accepts(deal, valuer, b):
         x["type"] == "PLAYER" and x["to"] == a and b["players"][x["player_id"]]["group"] == ctx["urgent_need"].get("group")
         for x in deal["assets"])
     theta = (b["theta_round"] * (1 - ctx["aggressiveness"]) if b.get("theta_round") is not None
-             else threshold(ctx, bool(urgent), b.get("window", "IN_SEASON")))
+             else threshold(ctx, bool(urgent), b.get("window", "IN_SEASON"), b.get("tuning")))
     return da >= theta, da, db, la, lb
 
 

@@ -53,7 +53,7 @@ def gm_floor(b, deal, gm, reserve):
     urgent = ctx.get("urgent_need") and any(
         x["type"] == "PLAYER" and x["to"] == gm and b["players"][x["player_id"]]["group"] == ctx["urgent_need"].get("group")
         for x in deal["assets"])
-    return ge.threshold(ctx, bool(urgent), b.get("window", "IN_SEASON")) + reserve
+    return ge.threshold(ctx, bool(urgent), b.get("window", "IN_SEASON"), b.get("tuning")) + reserve
 
 
 def gm_sends(deal, valuer, gm):

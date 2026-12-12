@@ -1425,6 +1425,36 @@ def test_a_pick_only_payment_still_survives_the_two_sided_guard():
                for d in built), built
 
 
+def test_the_acceptance_bar_is_widened_only_on_a_tuning_offseason():
+    """M-4680 item 3: the offseason acceptance bar is θ_T x OFFSEASON_TUNE_THETA_SCALE on a tuning database. The
+    live league and the in-season and DRAFT_DAY windows keep the parent bar exactly (the gate fails closed)."""
+    ctx = {"direction": "RETOOL", "aggressiveness": 0.6, "risk_appetite": 0.5}
+    parent = ge.THETA * 0.4
+    assert ge.OFFSEASON_TUNE_THETA_SCALE < 1.0
+    assert ge.threshold(ctx, False, "OFFSEASON", True) == ge.THETA * ge.OFFSEASON_TUNE_THETA_SCALE * 0.4
+    assert ge.threshold(ctx, False, "OFFSEASON", False) == parent
+    assert ge.threshold(ctx, False, "OFFSEASON") == parent                   # the default is the live bar
+    assert ge.threshold(ctx, False, "IN_SEASON", True) == ge.THETA_SHAPED * 0.4
+    assert ge.threshold(ctx, False, "DRAFT_DAY", True) == parent
+    contend = {"direction": "CONTEND", "aggressiveness": 0.6, "risk_appetite": 0.5}
+    assert ge.threshold(contend, True, "OFFSEASON", True) == -ge.URGENT_OVERPAY * 0.5   # the urgent rule is untouched
+
+
+def test_the_widened_offseason_bar_admits_a_marginal_opening_only_on_a_tuning_database(monkeypatch):
+    """The same deal — a small positive initiator surplus below the parent's θ_T — passes `evaluate_initiator`'s
+    initiator bar on a tuning offseason and is refused on a live one; the bar is the same θ_T the receiver's floor
+    uses (gm_negotiation.gm_floor below)."""
+    from engines import gm_negotiation as gn
+    tuned, live = offseason_books(), offseason_books()
+    live["tuning"] = False
+    d = deal([pl(STAR, 2, 1), pk(4, 1, 1, 2)], a=1, b=2)
+    monkeypatch.setattr(ge, "deltas", lambda deal, v: (300_000, 300_000, 1, 1))
+    assert ge.initiator_accepts(d, None, tuned)[0] is True          # $0.3M clears the widened bar
+    assert ge.initiator_accepts(d, None, live)[0] is False          # $0.3M is below the parent's $0.6M
+    assert gn.gm_floor(tuned, d, 2, 0) == ge.threshold(tuned["ctx"][2], False, "OFFSEASON", True)
+    assert gn.gm_floor(tuned, d, 2, 0) < gn.gm_floor(live, d, 2, 0)
+
+
 def test_the_offseason_construction_is_tuning_gated():
     """M-4666 Q1 (conservative default): the construction dispatches on a tuning database only; a live database's
     offseason keeps the parent's exhaustive `packages()` search, as the spec says."""
