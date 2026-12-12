@@ -359,6 +359,14 @@
         "packet": "state/phone/franklin/weeks/2029-preseason/packet.md",
         "created": "2026-12-12",
         "note": "Hand-written bootstrap under v3 (tooling not built yet); treated exactly like a simulated run for approval purposes."
+      },
+      {
+        "run_id": "2028-W01-r1",
+        "week": "2028-W01",
+        "status": "draft",
+        "packet": "state/phone/franklin/weeks/2028-W01/packet.md",
+        "created": "2026-12-12",
+        "note": "First serial week under v3: the nine canon starters kept verbatim, player replies simulated, IG/brand gate recorded, feed unchanged, profile 2,100 -> 2,400 proposed."
       }
     ]
   }
