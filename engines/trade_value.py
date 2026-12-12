@@ -69,6 +69,21 @@ STARTER_LINE, STARTER_SPREAD = 74.0, 4.0                # P(start) = Phi((ovr - 
 ROOKIE_COST_WEIGHT = 0.25
 PICK_DIRECTION = {"REBUILD": 1.2, "CONTEND": 0.8}
 SMOOTH_WINDOW = 4
+# The stored prior draft class behind the pick curve fallback (M-4705 F1; audit brief ART-0009). It is the 2029
+# class of the tuning base `madden_tune_audit_dd7a11a_base` (232 picks with `actual_pick`) run through
+# fit_pick_curve, so it is the same shape the product fits when a real class exists. OVR is each rookie's season
+# OVR (piecewise segments: overall pick, OVR) and the hit is his year-1 cap hit as a SHARE of that season's cap
+# (anchors: overall pick, cap share), so the curve scales to any league's cap — the 2026 cap is about 0.85 of
+# 2029's. Only a tuning database with no class carrying actual picks uses it, so a live league keeps today's zero
+# curve and a league with actual picks keeps exactly the curve it fitted before.
+PRIOR_PICK_OVR = ((1, 75.09), (8, 74.54), (26, 73.81), (29, 73.56), (32, 72.96), (37, 72.78), (58, 72.22),
+                  (59, 71.78), (60, 71.67), (61, 70.56), (62, 69.79), (75, 69.53), (104, 68.81), (124, 68.67),
+                  (125, 67.56), (126, 67.11), (127, 67.08), (147, 67.0), (148, 66.78), (149, 66.61), (196, 66.33),
+                  (197, 65.61), (199, 65.22), (200, 64.8), (224, 64.56), (227, 63.67), (228, 63.24), (230, 62.71),
+                  (231, 62.0), (232, 61.78), (235, 61.0))
+PRIOR_PICK_HIT_SHARE = ((1, 0.036751), (8, 0.030928), (16, 0.023579), (24, 0.018220), (32, 0.012996),
+                        (48, 0.009389), (64, 0.006336), (80, 0.005214), (96, 0.004551), (112, 0.004192),
+                        (128, 0.003911), (160, 0.003683), (192, 0.003628), (224, 0.003604), (256, 0.003581))
 
 
 # -------------------------------------------------------------------- fits ----
@@ -218,6 +233,45 @@ def fit_pick_curve(draft_rows, market, picks=DRAFT_PICKS):
     curve = {"ovr": ovr_s, "hit": hit_s}
     raw = [neutral_pick_value(i + 1, curve, market) for i in range(picks)]
     curve["value"] = _smooth_monotone(raw)
+    return curve
+
+
+def _piecewise(anchors, picks=DRAFT_PICKS):
+    """Linear interpolation of [(overall_pick, value)] across picks 1..picks, flat before the first and after the
+    last anchor."""
+    out = []
+    for x in range(1, picks + 1):
+        lo = anchors[0]
+        for a in anchors:
+            if a[0] <= x:
+                lo = a
+            else:
+                break
+        hi = next((a for a in anchors if a[0] >= x), anchors[-1])
+        t = 0.0 if hi[0] == lo[0] else (x - lo[0]) / (hi[0] - lo[0])
+        out.append(lo[1] + (hi[1] - lo[1]) * t)
+    return out
+
+
+def _steps(anchors, picks=DRAFT_PICKS):
+    """Step function of [(from_overall_pick, value)]: the value holds until the next segment starts."""
+    out, v, i = [], anchors[0][1], 0
+    for x in range(1, picks + 1):
+        while i + 1 < len(anchors) and anchors[i + 1][0] <= x:
+            i += 1
+            v = anchors[i][1]
+        out.append(v)
+    return out
+
+
+def prior_pick_curve(market, cap):
+    """The stored prior pick curve (PRIOR_PICK_OVR / PRIOR_PICK_HIT_SHARE): what a pick of each overall slot is
+    worth when the database has no draft class with actual picks, so the fit cannot learn one (M-4705 F1). `cap` is
+    this season's league cap, which turns the stored hit share into dollars; `market` prices the pick as usual. The
+    anchors are already non-increasing (they are the fitted 2029 curve), so the value is the only term that needs
+    the fit's smoothing."""
+    curve = {"ovr": _steps(PRIOR_PICK_OVR), "hit": [s * cap for s in _piecewise(PRIOR_PICK_HIT_SHARE)]}
+    curve["value"] = _smooth_monotone([neutral_pick_value(i + 1, curve, market) for i in range(DRAFT_PICKS)])
     return curve
 
 
@@ -422,17 +476,40 @@ def read_fit_rows(cur, season, caps=None):
     return market, aging, draft
 
 
-def build_fits(market_rows, aging_pairs, draft_rows):
+def build_fits(market_rows, aging_pairs, draft_rows, prior=False, cap=None):
+    """`prior=True` (only when `draft_rows` is empty) fits the stored prior pick curve instead of the all-zero one
+    a new league's first offseason would get (M-4705 F1); `cap` is this season's league cap."""
     market = fit_market(market_rows)
-    return {"market": market, "aging": fit_aging(aging_pairs), "pick": fit_pick_curve(draft_rows, market)}
+    pick = fit_pick_curve(draft_rows, market)
+    if prior and not draft_rows:
+        pick = prior_pick_curve(market, cap_in(0, {}) if cap is None else cap)
+    return {"market": market, "aging": fit_aging(aging_pairs), "pick": pick}
 
 
-def fits_from_db(cur, season):
+def _prior_curve_wanted(cur, draft_rows):
+    """The prior pick curve is for a tuning database only, and only when no class in the database has actual picks
+    (M-4705 F1; audit Q2 is still open for JR, so live stays byte-identical). The gate is gm_trade_engine's own
+    `is_tuning_cur`, the same check every tuned constant reads, imported here to keep trade_value below it."""
+    if draft_rows:
+        return False
+    try:
+        from engines.gm_trade_engine import is_tuning_cur
+        return is_tuning_cur(cur)
+    except Exception:                     # noqa: BLE001 - an unreadable gate is the live path
+        return False
+
+
+def fits_from_db(cur, season, prior=None):
     """The three fits from the DB. fits["market"] also carries "cap" (this season's league cap) and "basis"
-    ("apy_cap_share"); hand-built markets have neither and nothing requires them."""
+    ("apy_cap_share"); hand-built markets have neither and nothing requires them. `prior=None` decides the pick
+    curve fallback from the database itself (`_prior_curve_wanted`); True/False forces it (tests)."""
     caps = league_caps(cur)
-    fits = build_fits(*read_fit_rows(cur, season, caps))
-    fits["market"]["cap"] = cap_in(season, caps)
+    rows = read_fit_rows(cur, season, caps)
+    cap = cap_in(season, caps)
+    if prior is None:
+        prior = _prior_curve_wanted(cur, rows[2])
+    fits = build_fits(*rows, prior=prior, cap=cap)
+    fits["market"]["cap"] = cap
     fits["market"]["basis"] = "apy_cap_share"
     return fits
 

@@ -298,3 +298,63 @@ def test_ls_excluded_from_fit_market_and_priced_at_minimum():
     val2 = player_value(ls_p2, ctx("RETOOL", lines={"LS": 70}), {"market": dict(m_with_ls, cap=cap), "aging": FITS["aging"]}, 2036)
     assert val2["years"][0][1] == minimum_salary(9, cap)
 
+
+
+# ------------------------------------------------------- prior pick curve (M-4705 F1) ----
+class _Info:
+    def __init__(self, dbname):
+        self.dbname = dbname
+
+
+class _Cur:
+    """A connection stand-in whose database name is what `is_tuning_cur` reads (no queries are made)."""
+    def __init__(self, dbname):
+        self.connection = type("C", (), {"info": _Info(dbname)})()
+
+
+def test_no_draft_class_gives_the_stored_prior_curve_not_zeros():
+    """A league's first offseason has no class with actual picks, so the fit learned nothing and every pick was
+    worth about $6k (M-4705 F1). The fallback is the stored prior class: a real, non-increasing curve."""
+    zero = build_fits(market_rows(), aging_pairs(), [])
+    assert len(set(round(v, 6) for v in zero["pick"]["value"])) == 1       # every pick the same, all but nothing
+    assert zero["pick"]["value"][0] < 10_000
+
+    cap = 401_400_000
+    prior = build_fits(market_rows(), aging_pairs(), [], prior=True, cap=cap)["pick"]
+    assert prior["value"][0] > 1_000_000                                   # a first pick is worth real money
+    assert prior["value"][0] > prior["value"][-1] * 5                      # and later picks much less
+    assert all(prior["value"][i] >= prior["value"][i + 1] for i in range(len(prior["value"]) - 1))
+    assert all(prior["ovr"][i] >= prior["ovr"][i + 1] for i in range(len(prior["ovr"]) - 1))
+    assert all(prior["hit"][i] >= prior["hit"][i + 1] for i in range(len(prior["hit"]) - 1))
+    assert prior["ovr"][0] > 60 and prior["hit"][0] > 1_000_000
+
+    # the stored hits are a share of the cap, so a smaller-cap league scales them down: cheaper rookie deals are
+    # worth more surplus, so the pick's value moves with the cap rather than staying at 2029 dollars
+    small = build_fits(market_rows(), aging_pairs(), [], prior=True, cap=cap // 2)["pick"]
+    assert abs(small["hit"][0] - prior["hit"][0] / 2) < 1_000
+    assert small["value"][0] > prior["value"][0]
+
+
+def test_a_class_with_actual_picks_keeps_exactly_the_curve_it_had():
+    """The fallback is only for a database with no class at all: a full class and a partial one must both fit
+    exactly as before (M-4705 F1 acceptance 1)."""
+    for rows in (draft_rows(), draft_rows()[:20]):
+        plain = build_fits(market_rows(), aging_pairs(), rows)["pick"]
+        gated = build_fits(market_rows(), aging_pairs(), rows, prior=True, cap=401_400_000)["pick"]
+        assert gated == plain
+
+
+def test_fits_from_db_falls_back_only_on_a_tuning_database(monkeypatch):
+    """The prior curve is tuning-only (M-4705 F1; JR's Q2 is still open), so a live league with no actual picks keeps
+    today's curve byte for byte."""
+    monkeypatch.setattr(tv, "league_caps", lambda cur: {2026: 255_400_000})
+    monkeypatch.setattr(tv, "read_fit_rows", lambda cur, season, caps=None: (market_rows(), aging_pairs(), []))
+    live = tv.fits_from_db(_Cur("madden_mu2026"), 2026)
+    tuned = tv.fits_from_db(_Cur("madden_tune_builder_215"), 2026)
+    assert live["pick"]["value"][0] < 10_000 and len(set(round(v, 6) for v in live["pick"]["value"])) == 1
+    assert tuned["pick"]["value"][0] > 1_000_000
+    assert tuned["pick"]["value"] == tv.prior_pick_curve(tuned["market"], 255_400_000)["value"]
+
+    monkeypatch.setattr(tv, "read_fit_rows", lambda cur, season, caps=None: (market_rows(), aging_pairs(), draft_rows()))
+    assert tv.fits_from_db(_Cur("madden_tune_builder_215"), 2026)["pick"] == \
+        build_fits(market_rows(), aging_pairs(), draft_rows())["pick"]
