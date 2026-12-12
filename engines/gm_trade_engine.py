@@ -2980,7 +2980,17 @@ def recheck_open(cur, b, dry_run=False, log=None, valuer=None):
     is EXPIRED with the failed checks as its status_reason; with a valuer, an ENGINE proposal no longer accepted is
     EXPIRED. A PROPOSED engine offer is the initiator's unilateral opening offer, so only the initiating GM (team a)
     must still stand behind it (UNILATERAL_TRADE_ENGINE_PLAN §2.4/D4); an APPROVED engine deal still needs both
-    sides. Returns [(proposal_id, reason)]."""
+    sides. Returns [(proposal_id, reason)].
+
+    A DRAFT_DAY deal is not re-priced. It was accepted with the pick on the clock (`Valuer.value` multiplies it by
+    the buyer's on-the-clock premium, which only `run_draft_day` sets), and the stage books that re-check it carry no
+    clock, so re-pricing expired every approved draft-day deal before the league office could write it (M-4690 W1,
+    HIGH). Legality and the rejected-player check still apply, and `stale_reason` still retires the deal once its
+    pick is gone. The rule is not tuning-gated: the live draft room's proposals get the same protection.
+
+    On a tuning offseason the receiver's bar carries the $2.5M slack a CPU GM may agree inside
+    (`gm_talks.CPU_FLOOR_SLACK`, JR 2026-12-12, M-4692 ruling 2 / W7); a deal fallen more than $2.5M below the
+    full bar still expires. Live and in-season re-check the full bar exactly, so their digests are unchanged."""
     out = []
     for p in list(b["open"]):
         deal = {"a": p["team_a_id"], "b": p["team_b_id"], "assets": p["assets"]}
@@ -2992,7 +3002,8 @@ def recheck_open(cur, b, dry_run=False, log=None, valuer=None):
             why = "no longer legal: " + "; ".join(f"{k} {v['detail']}" for k, v in checks.items() if not v["ok"])
         elif rejected:
             why = f"rejected this week: {', '.join(rejected)} was in a proposal JR rejected"
-        elif valuer is not None and p.get("origin", "ENGINE") == "ENGINE":
+        elif (valuer is not None and p.get("origin", "ENGINE") == "ENGINE"
+              and p.get("trade_window", "IN_SEASON") != "DRAFT_DAY"):
             if p.get("status", "PROPOSED") == "PROPOSED":
                 ok, da, db, _, _ = initiator_accepts(deal, valuer, b)
                 if not ok:

@@ -564,6 +564,40 @@ def test_recheck_expires_a_deal_a_gm_no_longer_accepts():
     assert ge.recheck_open(Cur(), b2, valuer=ge.Valuer(b2, FITS)) == []   # JR's own trades aren't second-guessed
 
 
+def test_a_draft_day_deal_is_not_re_priced_by_the_stage_recheck():
+    """M-4690 W1 (HIGH): the pick on the clock is worth the buyer's premium only in `run_draft_day`'s books
+    (`on_clock` / `draft_premiums`); the stage-4 books that re-check it have no clock, so re-pricing expired all ten
+    approved draft-day deals before the league office wrote them. DRAFT_DAY is kept now, OFFSEASON is still
+    re-priced, and a pick that is no longer there still fails legality."""
+    b = books(direction_a="REBUILD", direction_b="CONTEND")
+    b["window"], b["stage"] = "OFFSEASON", ge.DRAFT_STAGE
+    b["picks"][(2037, 1, 1)] = 1
+    assets = [pk(1, 1, 1, 2), pk(1, 2, 2, 1)]                   # the on-clock R1 for BBB's R1
+    draft = dict(b, window="DRAFT_DAY", on_clock=((2037, 1, 1), 1), draft_premiums={2: ge.DRAFT_DAY_PREMIUM})
+    assert ge.accepts(deal(assets), ge.Valuer(draft, FITS), draft)[0]        # clears only with the premium
+    assert not ge.accepts(deal(assets), ge.Valuer(b, FITS), b)[0]
+
+    class Cur:
+        def __init__(self):
+            self.sql = []
+
+        def execute(self, q, a=None):
+            self.sql.append((q, a))
+    prop = {"id": 11, "status": "APPROVED", "origin": "ENGINE", "team_a_id": 1, "team_b_id": 2,
+            "trade_window": "DRAFT_DAY", "assets": assets}
+    b["open"] = [dict(prop)]
+    cur = Cur()
+    assert ge.recheck_open(cur, b, valuer=ge.Valuer(b, FITS)) == []          # kept: legality and rejected only
+    assert cur.sql == []                                                    # and nothing written
+    b["open"] = [dict(prop, trade_window="OFFSEASON")]                     # the same deal as a stage deal
+    out = ge.recheck_open(Cur(), b, valuer=ge.Valuer(b, FITS))
+    assert out and out[0][0] == 11 and out[0][1].startswith("no longer accepted: BBB surplus")
+    b["open"] = [dict(prop)]
+    b["picks"][(2037, 1, 1)] = 2                                            # the pick has moved on
+    out = ge.recheck_open(Cur(), b, valuer=ge.Valuer(b, FITS))
+    assert out and out[0][0] == 11 and out[0][1].startswith("no longer legal: picks")
+
+
 # ------------------------------------------------------- team control (D8, §2.10) ----
 def test_team_control_comes_from_the_registry_when_it_has_an_entry(monkeypatch):
     b = books()
