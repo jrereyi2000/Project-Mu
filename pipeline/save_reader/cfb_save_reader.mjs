@@ -2,6 +2,8 @@
 // Reads a College Football 27 PC Dynasty save into a small JSON facts file for Project Mu.
 //
 //   node cfb_save_reader.mjs <DYNASTY-save> [--out facts.json] [--pgid N ...] [--name "First Last" ...]
+//   node cfb_save_reader.mjs <DYNASTY-save> --week <calendarYear> <week> [--team N] [--out-dir DIR]
+//   node cfb_save_reader.mjs <DYNASTY-save> --depth [--week <calendarYear> <week>] [--team N] [--out-dir DIR]
 //
 // The save is copied to a temp file and only the copy is opened read-only (`saveOnChange: false`), so
 // the canonical file is never touched — the same pattern as pc_save_reader.mjs's openCopy. The library
@@ -53,8 +55,9 @@
 // the holder (table `GameStats[]`) has GameStats0..GameStatsN slots, each a reference to one row; a
 // row's SeasonGame resolves to the game and its OpposingTeam names the opponent. A team's players are
 // selected by Player.TeamIndex (an OpposingTeam fallback covers a player whose current team differs
-// from the one he played for). The save records no team-level time of possession, sacks or turnover
-// totals — the box derives what the player rows support and says which fields are absent in meta.
+// from the one he played for). The save records no team-level time of possession, turnover total or
+// fumbles-lost, so the box derives what the player rows support (sacks = DLINESACKS + ½·DLINEHALFSACK)
+// and names the absent fields in meta.
 //
 // v2 (2026-12-12, DYNASTY-TEMP end-of-season): each target player also carries
 // `card` (scalar roster-card fields + every *Rating + true PT_* traits, with
