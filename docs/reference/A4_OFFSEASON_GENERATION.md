@@ -130,7 +130,9 @@ movement is applied between passes offline, so this is generation volume - an up
    `d87312a48489d4b7` buy / `6adde9b2422567d3` sell, identical on `4a4698f6`, on `93fa0fd2` and on this change).
    It uses the same `package_assets` pools and unilateral contract: the payer's return players ranked by outgoing
    salary (`CONSTRUCT_SALARY_POOL` 10) and league value (`CONSTRUCT_VALUE_POOL` 6; a sale ranks them by the
-   seller's valuation via `rank_tid`), at most `CONSTRUCT_COMBOS` 3 players, the single own pick (or one
+   seller's valuation via `rank_tid` on that six-slot value pool only: the ten-slot salary pool stays salary-ordered,
+   the pick by league-value gap and the final keep-4 by league-value gap — M-4675 R3), at most `CONSTRUCT_COMBOS` 3
+   players, the single own pick (or one
    counterpart asset) that best closes the league-value gap, kept only when the post-deal cap both sides (the
    `check_legality` margins), the fairness band (`FAIRNESS_SHARE` 0.25 / `FAIRNESS_FLOOR` $4M), the roster
    ceiling/floor with the one-over-release clause, the `MIN_SLOT_GROUPS` QB/K/P minimums and the own-pick depth
