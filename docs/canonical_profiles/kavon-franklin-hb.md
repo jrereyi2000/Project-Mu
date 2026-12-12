@@ -949,13 +949,69 @@ history:           2028 W1 — 2,100, Tier 0 (spawn assignment; no weekly move a
 - **No new recurring people** entered in Week 1 beyond the approved feed
   cast and the existing family/friend list.
 
-## Future shape (`FIXED-JR` — lived in RTG, not pre-written here)
+### OVR progression (JR-approved arc, 2026-12-12)
 
-UL Monroe freshman All-Conference at 18 → transfer up, elite sophomore
-campaign at 19 (Doak conversation) → catastrophic injury into the
-sophomore playoffs → junior season (20) lost to rehab → senior (21)
-committee comeback behind the lead back who took the job → draft at 22,
-rounds 6–7, same draft as Davis. See `timeline.md`.
+Canonical-player overalls are narrative instruments, not game defaults:
+they are set from production and adjusted roughly every two weeks in the
+canonical save, and are never docked for being user-controlled. Franklin's
+arc is fixed through the rehab junior year; senior-year numbers are set
+later, biweekly, from lived production.
+
+- **Freshman 2028, retroactive biweekly checkpoints** (anchored to the
+  archived snapshots: 84 after Weeks 1–2, 88 postseason): 83 preseason →
+  84 (Wk 1–2) → 85 (Wk 4) → 86 (Wk 6) → 87 (Wk 8, held through the Wk 10
+  loss) → 88 (Wk 12–17). One point per checkpoint, earned by the game
+  lines in the season-complete section above.
+- **Preseason 2029 (save-verified current state):** Oregon, Sophomore,
+  OVR **89** in-save — manual team assignment meant no offseason
+  progression ran, so 89 understates the returning Best Player/Best RB/
+  All-American who finished #2 in the Heisman rankings. **Approved target:
+  93** entering the sophomore season (top-three HB in America in-save:
+  Henderson Sr 95, Jean-Baptiste So 93) — JR applies the bump in-game.
+- **Sophomore peak:** biweekly +1s to **95 by the playoffs** (top-five
+  player in the country), then the injury.
+- **Injury (`FIXED-JR` timing, game TBD by JR in-sim):** catastrophic
+  **true knee dislocation** (multi-ligament class, ala Tyreek Hill's 2025
+  injury rather than Tank Dell's fibula break) **in the sophomore
+  playoffs** — exact game decided by JR when the sim gets there. Realism
+  window (assessed 2026-12-12): return-to-play for this injury class runs
+  ~12–18 months even for elite athletes, with full former speed rarely
+  guaranteed; a Dec 2029 injury → entire 2030 lost to rehab → senior fall
+  2031 committee comeback (~20 months out) is the realistic shape, and
+  the rounds-6–7 draft fall is carried by medical + age 22 + tread +
+  diminished senior film, not by the pre-injury tape.
+- **Preseason 2031 (junior year lost): 90.** No progression to lose; the
+  number simply stops where rehab left it. Senior-year OVRs beyond this
+  point are not pinned — production-based, biweekly, later.
+
+## Future shape (`FIXED-JR` shape v2, JR 2026-12-12 — lived in RTG, not pre-written here)
+
+**UL Monroe freshman at 18 — the save put him far past the sketch.** JR's
+original line was "All-Conference"; what actually happened was first-team
+All-America, Best Player, Heisman runner-up, 3,746 scrimmage yards and 40
+touchdowns on a 10–4 team — and then no team at all when the portal opened.
+All-Conference turned out to be the floor.
+
+From there: **transfer up at 19 to Oregon, into a room where nothing is
+handed to him — not the job, not a dollar of it** — a staff that never
+recruited him out of high school, an entirely underclassman backfield, and
+a contract that pays him for production instead of promising him touches → **a sophomore
+Doak campaign he is defending rather than entering** (he is not introduced
+to the national conversation; he is the conversation) → **catastrophic
+injury at that campaign's peak**, into the sophomore playoffs → junior
+season (20) lost entirely to rehab → senior (21) committee comeback behind
+the lead back who took the job → **drafted at 22 in rounds 6–7 in Davis's
+class, the fall carried by 22 months without a snap, not by the tape.**
+See `timeline.md`.
+
+**What the season did to the person** (the part the numbers don't carry):
+the quietness didn't change; the room around it did. The phone became a
+thing other people manage. Yasira's tuition stopped being a standing line
+item at the table, which nobody in the family said out loud for two months.
+Jerome's coworkers at the terminal started knowing who his son was, which
+Jerome handled by being busy. And the LSU folder stayed exactly where it
+was, because a school that never offered him now has every reason to
+call — and for the first time in his life the choice is his.
 
 ## Evolution log
 
@@ -1088,6 +1144,56 @@ rounds 6–7, same draft as Davis. See `timeline.md`.
   SeasonInfo context. **Weight discrepancy resolved same day (`FIXED-JR`):
   205 governs, JR fixing the in-game roster weight; the DYNASTY-TEMP
   listing (raw 27 → 187) is a stale save value.**
+- 2026-12-12 — **v0.14: shape v2 + season-complete state reconciled
+  (JR-approved in chat, offline workshop `college-recruiting-2`).** The
+  locked shape was written before the season ran, so four small edits:
+  (1) "All-Conference freshman" becomes the floor it turned out to be —
+  first-team All-America, Best Player, Heisman runner-up; (2) "elite
+  sophomore (Doak conversation)" becomes a **Doak campaign he is
+  defending rather than entering**; (3) the transfer lands him in a room
+  where he is **not handed the job** (staff that never recruited him, a
+  veteran in front, a man who does not campaign for carries); (4) the
+  draft fall is stated as medical — **22 months without a snap, not the
+  tape** — which is what makes rounds 6–7 credible for the best freshman
+  season in the country. Added a four-line "what the season did to the
+  person" paragraph (phone, Yasira's tuition, Jerome's terminal, the LSU
+  folder now being *his* choice). AUTOSAVE re-read archived at
+  `state/facts/dynasty-snapshot-2026-12-12-postseason.json`; the live
+  phone state (`state/kavon-franklin.json`) revised in the same pass —
+  national profile 2,100/Tier 0 → **410,000/Tier 2**, two small brand
+  deals, the transfer-up thread marked live with the LSU fork preserved,
+  and a shared note on the Week 1 micro-threads.
+- 2026-12-12 — **v0.15: transfer portal negotiated and decided —
+  Oregon (`FIXED-JR`, JR 2026-12-12; four roleplay negotiations run in
+  the offline workshop `college-recruiting-2`).** New "Transfer portal"
+  section: entry 27 Dec 2028, **77 contacts / 27 committable offers / 8
+  real / 3 visits**; the eight schools with the rooms as the save actually
+  has them (LSU's Henderson 87 JR with 681 yards; Texas's Simon 88 JR with
+  4 starts; Ohio State the only true 1,213-yard incumbent; Oregon an
+  all-underclassman room); visits LSU 5 Jan, Texas 6 Jan, Oregon 8 Jan;
+  **LSU offered the most guaranteed money ($1.70M) plus a food-exclusivity
+  concession and was refused for his own reason**, at a real cost of ~$75k
+  net a year; **Miami went to $2.00M flat and lost**; **Texas came up $50k
+  and stopped**. Oregon won on **$1.60M base + a trigger pool capped at
+  $1.0M aggregate** (yard ladder 1,200/1,400/1,600/1,800/2,000 plus
+  All-Big Ten / All-America / Heisman top-three / Heisman-win bonuses),
+  **$2.6M all-in ceiling** — the only sheet priced at numbers he already
+  hit, against the lowest guaranteed money of the four. Decision moved to
+  **9 Jan 2029** by Oregon's registrar deadline; enrols 13 Jan. Shape v2
+  wording amended in the same pass: "nothing is handed to him — not the
+  job, not a dollar of it." **Practical:** the save is at OffSeason stage
+  7/9 with the transfer sign period closed and Franklin still at team 255,
+  so the move must be applied in-game by JR.
+
+- 2026-12-12 — **OVR arc + injury timing recorded (JR-approved):**
+  freshman biweekly checkpoints 83→84→85→86→87→88 (snapshot-anchored),
+  preseason-2029 target **93** (save shows 89 — manual assignment, no
+  offseason progression ran), sophomore peak 95, preseason-2031 (lost
+  junior year) **90**; senior-year numbers unpinned, production-based
+  biweekly. Injury locked to the **sophomore playoffs** as a true knee
+  dislocation (multi-ligament class); exact game decided by JR in-sim.
+  Realism assessed in the OVR subsection: Dec 2029 → lost 2030 → senior
+  fall 2031 committee comeback (~20 months) is the realistic window.
 
 ## JR open questions
 
