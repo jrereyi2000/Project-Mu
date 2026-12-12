@@ -6,9 +6,18 @@
     "position": "HB",
     "profile_file": "../kavon-franklin-hb.md",
     "pgid_in_canonical_save": 897259,
-    "save_team_index": 63,
-    "save_team_display": "UL Monroe",
-    "status_in_save": "college freshman at UL Monroe (Week 1 played at the saved state)"
+    "save_team_index": 72,
+    "save_team_display": "Oregon",
+    "status_in_save": "sophomore at Oregon (transfer applied in-game; OVR 89, age 19); freshman season at UL Monroe complete (14 GP / 14 GS; 3,746 scrimmage yards, 40 TD; ULM 10–4, lost the Myrtle Beach Bowl 19-7 to Charlotte)",
+    "transfer": {
+      "school": "Oregon",
+      "decided": "2029-01-09",
+      "enrolled": "2029-01-13",
+      "status": "FIXED-JR (JR 2026-12-12)",
+      "terms": "$1.60M base year one; scrimmage-yard ladder incremental 1,200=$100k, 1,400=$200k, 1,600=$150k, 1,800=$200k, 2,000=$250k (ladder total $900k); awards first-team All-Big Ten $50k, first-team All-America $100k, Heisman top three $100k, Heisman win $250k (awards total $500k); every trigger draws from one pool capped at $1.0M aggregate, so the raw $1.4M of triggers cannot all be paid and the absolute ceiling is $2.6M all-in; lowest guaranteed money of the four finalists",
+      "runner_up": "LSU ($1.70M guaranteed, food exclusivity waived) — refused; Miami ($2.00M flat) — refused; Texas ($1.45M) — refused",
+      "save_state": "APPLIED — Franklin reads team 72 / Oregon, SchoolYear Sophomore, OVR 89 in the canonical save (read 2026-12-12)"
+    }
   },
   "canonical_save": "C:\\Users\\jrere\\iCloudDrive\\DYNASTY-MUNIVERSE-AUTOSAVE",
   "sessions": {
@@ -118,12 +127,23 @@
   },
   "national_profile": {
     "assigned": true,
-    "assignment_note": "Assigned at spawn by franklin-college (M-4586) and checkpointed by canon-timeline 2026-12-11 after JR's approval. Tier 0 band (<10k IG) per PHONE_LAYER.md National profile: overlooked 2-star freshman framing. IG gate stays OFF.",
+    "assignment_note": "Assigned at spawn by franklin-college (M-4586) and checkpointed by canon-timeline 2026-12-11 after JR's approval. Tier 0 band (<10k IG) per PHONE_LAYER.md National profile: overlooked 2-star freshman framing. IG gate stays OFF. Superseded at the 2028 season end by the revision note below.",
     "handle": "kavonfranklin22",
-    "followers_ig": 2100,
+    "followers_ig": 410000,
     "followers_total": null,
-    "tier": 0,
-    "brand_deals": [],
+    "tier": 2,
+    "brand_deals": [
+      {
+        "brand": "a north-Louisiana dealership group",
+        "status": "INVENTED-DRAFT",
+        "note": "regional, small: two commercials a year, no logo on the truck"
+      },
+      {
+        "brand": "a Louisiana food brand",
+        "status": "INVENTED-DRAFT",
+        "note": "one campaign a season"
+      }
+    ],
     "history": [
       {
         "week": "2028 W1",
@@ -132,9 +152,41 @@
         "reasons": [
           "spawn assignment inside the Tier 0 band; no weekly move applied"
         ],
-        "pending": "Proposed Week 1 move 2,100 -> 3,500 (+1,400; 189 scrimmage yds, only ULM TD, local-only reach) was proposed separately (M-4586) and is TBD-JR."
+        "pending": "Proposed Week 1 move 2,100 -> 3,500 (+1,400; 189 scrimmage yds, only ULM TD, local-only reach) was proposed separately (M-4586) and is superseded by the season-end revision."
+      },
+      {
+        "week": "2028 W5",
+        "followers_ig": 46000,
+        "tier": 1,
+        "reasons": [
+          "260 rushing yards and 5 TDs against Coastal Carolina, national Offensive Player of the Week"
+        ],
+        "pending": "tier crossing recorded at the season-end revision, not as a weekly checkpoint"
+      },
+      {
+        "week": "2028 W12",
+        "followers_ig": 190000,
+        "tier": 2,
+        "reasons": [
+          "the Heisman conversation; 10-243-3 receiving against Troy in W13 and 12-148-1 against Louisiana in W11"
+        ],
+        "pending": "tier crossing recorded at the season-end revision"
+      },
+      {
+        "week": "2028 season end",
+        "followers_ig": 410000,
+        "tier": 2,
+        "reasons": [
+          "Heisman runner-up",
+          "first-team All-America",
+          "Best Player",
+          "3,746 scrimmage yards and 40 TDs"
+        ],
+        "pending": null
       }
-    ]
+    ],
+    "revision_note": "Season-end revision by canon-timeline 2026-12-12 on JR's direction. 410k is deliberately below his fame: he posts almost nothing, answers in three words, and the account is run like a kid's, not a brand's — the number lags the notice. IG gate opens at Tier 2 by rule; the DM simulator is the phone layer's call, not this file's.",
+    "brand_deals_note": "The offers arriving are far bigger than the two he signed and he keeps turning them down; recorded so no later session upgrades him into a portfolio because the follower count says Tier 2."
   },
   "homepage_index": {
     "ig": {},
@@ -210,7 +262,8 @@
     {
       "id": "62-yarder",
       "text": "The 62-yard catch-and-run is left unnamed.",
-      "status": "TBD-JR"
+      "status": "TBD-JR",
+      "note": "2028 Week 1 micro-thread, last touched W1 — carry or close at the next phone checkpoint, do not silently drop."
     },
     {
       "id": "yasira-aid",
@@ -220,17 +273,39 @@
     {
       "id": "sunday-at-mama-roses",
       "text": "Whether he went home Sunday is unrecorded.",
-      "status": "TBD-JR"
+      "status": "TBD-JR",
+      "note": "2028 Week 1 micro-thread, last touched W1 — carry or close at the next phone checkpoint, do not silently drop."
     },
     {
       "id": "gatorade-debt",
       "text": "The Gatorade Amaya says he owes her.",
-      "status": "open"
+      "status": "open",
+      "note": "2028 Week 1 micro-thread, last touched W1 — carry or close at the next phone checkpoint, do not silently drop."
     },
     {
       "id": "transfer-up",
-      "text": "Transfer-up decision at freshman season's end; also the first real test of the relationship.",
+      "text": "RESOLVED — Oregon, decided 9 Jan 2029, enrolled 13 Jan (FIXED-JR). Portal recruitment recorded in the profile's 'Transfer portal' section. The Amaya distance thread and the Oregon room are now the live ones.",
+      "status": "resolved"
+    },
+    {
+      "id": "heisman-freshman",
+      "text": "A first-team All-American, Best Player and Heisman runner-up as a true freshman at UL Monroe. Phone-layer scale, media access requests and the money conversation all move from this; nothing here resolves it.",
       "status": "TBD-RTG"
+    },
+    {
+      "id": "amaya-distance",
+      "text": "Amaya stays at UL Monroe on her education scholarship; 2,300 miles to Eugene. The first real test of the relationship, and nobody in the file gets to be a saint about it.",
+      "status": "TBD-RTG"
+    },
+    {
+      "id": "oregon-room",
+      "text": "Oregon's backfield as the save has it: Myles Arrington (81), Kaleb Lee (75), Wyatt Hull (72) — all underclassmen, Arrington led with 57 carries. Competition for touches is TBD-RTG.",
+      "status": "TBD-RTG"
+    },
+    {
+      "id": "oregon-move-in-game",
+      "text": "Apply the transfer in-game: the save is past the transfer window and still has him at team 255.",
+      "status": "TBD-JR"
     }
   ],
   "weekly_facts": [
@@ -243,8 +318,13 @@
       "label": "week 2 snapshot 2026-12-11 (post-2028 Week 2 save state)",
       "file": "facts/dynasty-snapshot-2026-12-11-week2.json",
       "note": "Franklin Week 2 at Tulane (UL Monroe won 41-27): 20 rush att, 156 rush yds, 1 rush TD, 7 broken tackles, long 25; 6 rec, 162 rec yds, 2 rec TD, long 75, 169 yards after catch; 60 downs, game rating 100. Season to date 2 GP/2 GS: 34-238 rush, 11-269 receiving, 4 total TD. Full line in the snapshot; Davis has no recorded game and shows team 'FCS East'."
+    },
+    {
+      "label": "season-complete snapshot 2026-12-12 (Week 17 BowlSeason; canonical AUTOSAVE re-read after the weight fix)",
+      "file": "facts/dynasty-snapshot-2026-12-12-postseason.json",
+      "note": "14 GP/14 GS: 254-2,254-24 rushing (long 75, 27 runs of 20+, 100 broken tackles, 704 yards after first contact, 1 fumble); 93-1,492-16 receiving (long 81, 1,296 after catch, 1 drop); 782 downs; 3,746 scrimmage yards, 40 TD. Awards: BEST_RB, BEST_FRESHMAN_POTY, MOST_VERSATILE, BEST_PLAYER; ALL_AM_1ST, ALL_AM_FR, ALL_AM_1ST_CONF (Sun Belt), ALL_AM_FR_CONF; conference OPOW in 9 weeks, national OPOW in 6. Rankings: #1 Best Player / Best Freshman / Best RB / Most Versatile; #2 Heisman behind Cameron Bates (save-generated). Card OVR 88, College_Elite, weight 205 (raw 45). ProspectStarRating reads FIVE_STAR on this read and TWO_STAR on the earlier one — not canon either way; the high-school grade is two stars, FIXED-JR. Per-game rows are not in this strip: do not re-derive the weekly table there; use the two archived weekly snapshots plus this one."
     }
   ],
-  "last_updated": "2026-12-11",
-  "updated_by": "canon-timeline (Week 2 facts snapshot archived; no narrative canon written yet)"
+  "last_updated": "2026-12-12",
+  "updated_by": "canon-timeline (offline workshop college-recruiting-2), JR-approved"
 }

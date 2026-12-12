@@ -1,11 +1,15 @@
 # Ka'Von Franklin — HB
 
-**Status:** Full origin draft v0.13 · 2026-12-12 · 2028 season complete recorded from DYNASTY-TEMP via cfb_save_reader v2 (JR-directed read) over v0.12 recruiting ledger
+**Status:** Full origin draft v0.15 · 2026-12-12 · transfer portal negotiated and decided — Oregon (JR-approved) over v0.14's shape v2
 **Endpoint:** high-school senior year and UL Monroe signing day. From his UL Monroe
-freshman season onward is `TBD-RTG`, except JR's locked shape: All-Conference
-freshman → transfer up → elite sophomore campaign → catastrophic injury into
-the sophomore playoffs → entire junior season lost to rehab → senior
-committee comeback → drafted at 22 in rounds 6–7, same draft as Davis.
+freshman season onward is `TBD-RTG`, except JR's locked shape v2: **UL Monroe
+freshman at 18 — save-verified first-team All-America, Best Player and
+Heisman runner-up** → transfer up at 19 into a room where nothing is
+handed to him — not the job, not a dollar of it → a sophomore Doak campaign he is **defending rather than entering**
+→ catastrophic injury at that campaign's peak, into the sophomore playoffs →
+entire junior season lost to rehab → senior committee comeback → drafted at
+22 in rounds 6–7, the fall carried by 22 months without a snap rather than
+by the tape, same draft as Davis.
 Transfer destination decided at the post-freshman portal moment. Names/jobs
 are `INVENTED-DRAFT` unless tagged `FIXED-JR`; mother is **Tonya Franklin**
 and sister is **Yasira** (`FIXED-JR`, 2026-12-11).
@@ -766,14 +770,17 @@ story and gets written when the college years are lived, not before.
   system of, containing, among other things, one phone-call date written
   on the back of a receipt.
 
-## College (CFB 27 RTG) — UL Monroe, 2028
+## College (CFB 27 RTG) — UL Monroe 2028 → Oregon 2029
 
 Lived, not pre-written: the college arc is recorded week by week from the
 canonical dynasty save, with the phone layer (feed / IG DMs / iMessage)
-supplying the texture. `FIXED-JR` endpoint shape: UL Monroe freshman
-All-Conference at 18 → transfer up → elite sophomore → catastrophic injury
+supplying the texture. `FIXED-JR` shape v2 (JR 2026-12-12): UL Monroe
+freshman at 18 — **save-verified first-team All-America, Best Player and
+Heisman runner-up** — → **transfer up to Oregon at 19**, a room where
+nothing is handed to him → a sophomore Doak campaign he is **defending** →
+catastrophic injury
 into the sophomore playoffs → junior season lost to rehab → senior committee
-comeback → draft at 22 in the spring-2032 class with Davis.
+comeback → drafted at 22 in the spring-2032 class with Davis.
 
 **Save of record:** `DYNASTY-MUNIVERSE-AUTOSAVE`, read-only through
 `pipeline/save_reader/cfb_save_reader.mjs`. Facts snapshots are archived in
@@ -805,7 +812,7 @@ from memory.
   broken tackles against an SEC front, in a loss. What is unproven is the
   fourth quarter: ULM was tied 10–10 and scored nothing in it.
 
-### 2028 season complete — DYNASTY-TEMP (reader v2, JR-directed read)
+### 2028 season complete — Week 17 BowlSeason (reader v2, save-verified)
 
 The same dynasty save advanced to the end of the season
 (`DYNASTY-TEMP`, read read-only via `cfb_save_reader` **v2** — card fields,
@@ -864,6 +871,196 @@ ShortRouteRunning 83, Carrying 86.
   the training-gain narrative. JR is fixing the weight to 205 in-game;
   a re-read after that fix should decode raw 45. Until then the 187
   above is recorded as a stale save listing, not canon.
+
+**Re-read 2026-12-12 — the same season, from the canonical
+`DYNASTY-MUNIVERSE-AUTOSAVE` (03:37, after JR's in-game weight fix).**
+Snapshot archived at
+`state/facts/dynasty-snapshot-2026-12-12-postseason.json`. Every season
+total is identical to the read above — 254-2,254-24 rushing,
+93-1,492-16 receiving, 782 downs, 14 GP/14 GS, 3,746 scrimmage yards and
+40 TDs — so the numbers stand. Two card fields moved and one is missing:
+
+- **Weight now decodes 205 lb (raw 45)**, confirming the ruling that 205
+  governs and that the 187 listing was stale in-game data.
+- **`ProspectStarRating` now decodes `FIVE_STAR`**, where the earlier read
+  decoded `TWO_STAR`. The field is not stable across reads and is **not
+  canon either way**: his high-school grade is two stars (`FIXED-JR`), and
+  a college save does not retroactively rate a recruitment. Recorded here
+  so no later session "corrects" the 2-star to five because a card field
+  said so.
+- **The per-game rows are absent from this re-read's strip** (season
+  totals only). The weekly table above is the recorded read and should not
+  be re-derived, narrowed or "fixed" against a strip that no longer
+  carries it.
+
+### Transfer portal — December 2028 to January 2029 (`FIXED-JR` outcome: Oregon; JR-approved 2026-12-12)
+
+The inverse of his high-school recruitment, and the point of it: **six
+offers in four years, then 77 contacts in four days.** The constraint
+stops being demand and becomes roster arithmetic, distance, an academic
+calendar, and the fact that he has never had to choose anything for
+himself.
+
+**What the portal actually was.** Entry **Thursday 27 December 2028**, the
+week after the Myrtle Beach Bowl, inside the December window. Every portal
+offer is committable by definition, so the filter is elsewhere: 85-man
+rosters, an open depth chart, and whether a school can admit a January
+enrollee at all — three of the biggest names fell out on that alone.
+
+| Stage | Window | Contacts | Committable offers | Note |
+|---|---|---|---|---|
+| Hours 0–72 | 27–30 Dec | 58 | 11 | His phone died twice; Tonya started a spreadsheet before he was off the bus |
+| Week 1 | 31 Dec – 3 Jan | +19 = 77 | 27 | Nine over $500k, four over $1M |
+| Serious | 4–5 Jan | — | 8 | Head-coach calls, all inside 36 hours |
+| Visits | 5–8 Jan | — | 3 | LSU, Texas, Oregon |
+| Decision | **9 Jan** | — | 1 | Oregon's registrar deadline, the morning after Eugene |
+
+**The eight, with the rooms as the save actually has them** (2028
+production, read 2026-12-12):
+
+| School | The room | The job | The offer | Verdict |
+|---|---|---|---|---|
+| **LSU** | Alvin Henderson, JR, 87 — 7 starts, 119-681-6, 25 rec-256; two SO at 77 | Compete, win it | **$1.70M** guaranteed, 2-yr with a yr-2 collective option | Refused |
+| **Oregon** | Three freshmen; Myles Arrington (81) led the room with 57 carries | **The feature back, and no veteran to take it from** | **$1.60M base + up to $1.0M in triggers, capped** | **Chosen** |
+| **Miami** | Amari Thomas SO 84, Rashad Lucas FR 83, both already paid | Start | **$2.00M flat** | Refused — biggest money, no insurance, a back-loaded year two |
+| **Texas** | James Simon, JR, 88 — 4 starts, 111-636-6 | Compete | **$1.45M** (came up $50k and stopped) | Refused — the honest one |
+| **Ohio State** | Anthony Rogers, JR, 86 — **13 starts, 232-1,213-8** | Compete with a real incumbent | ~$1.25M | Cut — the only true "not handed the job," and it is also where Davis plays |
+| **Notre Dame** | Javian Osborne, SO, 91 | RB2 | ~$1.10M | Cut |
+| **Penn State** / **Georgia** / **Tennessee** / **USC** | young or thin rooms | Open | $1.00M–$1.30M | Cut by phone; Georgia wanted an answer in 24 hours |
+
+**The three visits.** LSU on 5 January: shown the depth chart and the
+number, polite for two hours, quiet in the car, and the offer letter
+spells his name **"Kavon"** with no apostrophe — he notices inside four
+seconds and says nothing. Texas on the 6th: the staff shows him his own
+four bounce-outs from 2028 and tells him 17 carries, 60 targets, and the
+job is not promised. Oregon on the 8th, in the rain: the staff shows him
+the **misses** first, and the last thing he asks is whether the running
+backs coach will still be there in 2030.
+
+**The LSU fork, closed.** They offered the most guaranteed money, and
+when he pushed they held the number and waived the food exclusivity
+instead. He said no. Not on roster math — Henderson is beatable. Because
+going home to Baton Rouge would make the rest of his life a reply to
+them, and he will not let them be the reason for anything he does. The
+cost is real: **about $75k a year in net money and a starting job he would
+have won**, and his mother argued the other side of it for exactly one
+evening before she wrote down what a three-man committee does to a
+running back's draft stock. The five words to the head coach are *"I
+appreciate it. I'm good."* Then he sits in the truck for ten minutes
+before he starts it, and nobody sees it but the driveway.
+
+**The negotiation.** Four final sheets, and the sizes are not the story:
+
+- **LSU** — $1.70M guaranteed, unchanged from the first call, two years,
+  year two at the collective's option. Waived food exclusivity.
+- **Oregon** — **$1.60M base**, plus a trigger pool **capped at $1.0M in
+  aggregate**, **$2.6M all-in ceiling**:
+
+  | Trigger | Amount |
+  |---|---|
+  | 1,200 scrimmage yards | $100k |
+  | 1,400 scrimmage yards | $200k |
+  | 1,600 scrimmage yards | $150k |
+  | 1,800 scrimmage yards | $200k |
+  | 2,000 scrimmage yards | $250k |
+  | *Ladder total* | *$900k* |
+  | First-team All-Big Ten | $50k |
+  | First-team All-America | $100k |
+  | Heisman top three | $100k |
+  | Heisman win | $250k |
+  | *Awards total* | *$500k* |
+  | **Raw total if every trigger hits** | **$1.4M** |
+  | **Aggregate cap** | **$1.0M** |
+
+  The cap is the trick: the ladder and the awards draw from **one $1.0M
+  pool**, so a 2,000-yard season ($900k of it) leaves $100k of award money,
+  while a Heisman win on a 1,400-yard season ($200k + $500k = $700k) stays
+  comfortably under. Whitcomb's own framing, said out loud in the room:
+  *"Contingent money is the cheapest money I have, and every rung you clear
+  is a rung my football team cleared. I can walk into a donor dinner and
+  justify every dollar of it — which is exactly why I can say yes to this
+  and my counterpart in Baton Rouge probably can't."* Read plainly, Oregon
+  was not being generous; it was being **smart**, and generous-looking.
+  Franklin signs it anyway, because the structure asks him to do the only
+  thing he has ever trusted — the work.
+- **Miami** — $2.00M flat, and the flat number is the tell: it is not a
+  negotiation, it is a headline.
+- **Texas** — $1.45M, up fifty thousand and stopped.
+
+**Why the ladder won.** The bottom rung is 1,200 scrimmage yards; he had
+**3,746** as a freshman. Oregon did not promise him the job and then pay
+him for existing — they set the money at numbers he has already hit, with
+every rung tied to something he does anyway. It is the only sheet on the
+table that describes his game instead of flattering it, and the pitch that
+closes it — *"you win the Heisman in this offence and I'll personally hand
+you the check and put your name on the wall"* — treats his ambition as a
+plan. The trade is blunt: **the lowest guaranteed money of the four**, and
+2,300 miles, and 9.9% state income tax. He takes the earned dollar over
+the promised one.
+
+**The decision (9 January 2029, 6:40 a.m.).** Oregon's registrar deadline
+is the 9th, so the deadline makes the decision instead of a spreadsheet:
+a text message to the head coach before anyone else in the house is awake,
+because he does not want a conversation about it. He enrols on the 13th,
+misses the first week of classes, and is in the weight room before his
+student ID works. The public line, when somebody finally gets him: *"They
+told me what they wanted me to do. I liked that."* Five seconds. It runs
+for a week.
+
+**The people.** **Wes Denoux** drives to the house the week after the bowl
+and does not try to keep him; he tells him what he's worth, tells him the
+Sun Belt will always be there, and asks him not to pick a place because
+it's angry at somebody — then eats, because Tonya fed him. **ULM's
+retention offer** is $350k, a third of their football revenue-share pool,
+and Denoux tells him to his face that taking it would be stupid and then
+asks him to think about it for a week anyway. **Amaya** is angry for six
+days, practical on the seventh, and says the ordinary unfair-then-kind
+thing: *"You were going to be gone either way. Just don't do the part
+where you ask me to move."* **Tonya** runs the offers like a business,
+with a column headed *does the coach know what he is*, and notices that
+Oregon's staff quoted his broken-tackle numbers back to him while LSU's
+quoted the ring count. **Jerome** says almost nothing for two weeks, fixes
+the truck, and asks one question at dinner: *"Which one of them is going
+to be there when it's hard?"* The **lawyer** is a real-estate attorney
+from Monroe who charges by the hour, not a percentage, because Tonya does
+not sign anything that takes a cut of her son; two collectives find this
+baffling, and one withdraws a clause rather than explain it. **Loss-of-value
+insurance** is in three packages as a sweetener — including the one he
+signs, against the exact injury that ends his sophomore season — and
+nobody in the room reads it as anything but standard, which is what makes
+it land later.
+
+**Applied in-game (2026-12-12).** The canonical save now reads Franklin at **team 72 / Oregon, SchoolYear Sophomore, OVR 89, age 19** — the transfer is done in the game, not just on paper. The earlier note that the save sat past the transfer window with him at team 255 is superseded.
+
+### Open threads — end of 2028 and the portal
+
+- **Transfer decided: Oregon, 9 January 2029.** The portal section above
+  records the eight schools, the four final sheets and the refusal at LSU.
+  Destination locked (`FIXED-JR`); what happens there is `TBD-RTG`.
+- **Amaya at distance — open now.** She stays at UL Monroe on her education
+  scholarship with her own meets and her own professors. 2,300 miles. This
+  is the first real test and nobody in the file gets to be a saint about it.
+- **Oregon's room is no longer invented.** The save gives three freshmen —
+  Myles Arrington (81), Kaleb Lee (75), Wyatt Hull (72) — and Arrington led
+  the room with 57 carries. Names are save facts, not draft names; the
+  competition for touches inside that room is `TBD-RTG`.
+- **The in-game move is unapplied.** The save is past the transfer window
+  and still has him at team 255. Applying Oregon is JR's job.
+- **What a Heisman-runner-up freshman does to a market.** His national
+  profile, follower tier, brand deals and therefore the phone layer's
+  scale were all set on the Week 1 assumption of a Tier 0 nobody. That
+  revision is the college/phone session's to propose and JR's to rule;
+  nothing here moves it, and no follower number is invented in a profile
+  file.
+- **Two awards, kept distinct.** The save gives him **Best Player**
+  (its own top individual award) and places him **#2 in the Heisman
+  ranking** behind Cameron Bates. The prose may call these whatever JR
+  rules; they are not the same trophy.
+- **RB room** — still no names invented.
+- **Nothing invented this season, recorded as such:** no injury, no
+  benching, no coach and no teammate entered the file from the 2028
+  season. The save says what it says; the room around him stays
+  `TBD-RTG`.
 
 ### National profile (assigned at spawn; JR-approved checkpoint 2026-12-11)
 

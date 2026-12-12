@@ -1,0 +1,843 @@
+{
+  "reader": "cfb_save_reader",
+  "reader_version": 2,
+  "source_file": "DYNASTY-MUNIVERSE-AUTOSAVE",
+  "game_year": 27,
+  "game_type": "college",
+  "schema": {
+    "major": 468,
+    "minor": 2,
+    "gameYear": 27
+  },
+  "context": {
+    "season_info": {
+      "CurrentSeasonYear": 2028,
+      "CurrentYear": 2,
+      "CurrentWeek": 6,
+      "CurrentWeekType": "OffSeason",
+      "CurrentStage": "OffSeason",
+      "CurrentOffseasonStage": 7,
+      "RegularSeasonLastWeekScheduled": 14,
+      "RegularSeasonWeekConferenceChampionship": 15,
+      "BaseCalendarYear": 2026
+    }
+  },
+  "schedule": {
+    "season_game_tables": 5,
+    "season_games": 909,
+    "played_games": 906,
+    "latest_played": {
+      "season_year": 2,
+      "season_week_type": "NationalChampionship",
+      "season_week": 20,
+      "season_game_num": 0
+    }
+  },
+  "players": [
+    {
+      "key": "davis",
+      "found": true,
+      "pgid": 780785,
+      "row": 4831,
+      "first_name": "Trey'mane",
+      "last_name": "Davis",
+      "position": "WR",
+      "overall": 93,
+      "team_index": 255,
+      "team": {
+        "team_index": 255,
+        "display_name": "FCS East",
+        "long_name": "FCS East",
+        "nickname": "Sentinels",
+        "presentation_id": 1500
+      },
+      "jersey_num": 6,
+      "age": 18,
+      "card": {
+        "hometown": "Rancho Santa Margarita",
+        "home_state": "California",
+        "birthdate_raw": 45600,
+        "height_raw": 77,
+        "height_inches": 77,
+        "weight_raw": 55,
+        "weight_lbs": 215,
+        "school_year": "Freshman",
+        "trait_development": "College_Elite",
+        "prospect_stars": "FIVE_STAR",
+        "experience_points": 0,
+        "legacy_score": 0,
+        "base_nil_value": 0,
+        "skill_points": 0,
+        "recruiting_dealbreaker": "ProPotential",
+        "ideal_recruiting_pitch": "ItsGameTime",
+        "yearly_award_count": 0,
+        "consecutive_years_with_team": 0,
+        "home_pipeline": "SouthernCalifornia",
+        "running_style": "Default",
+        "starting_hot_cold": "Neutral",
+        "ratings": {
+          "DeepRouteRunningRating": 90,
+          "AgilityRating": 96,
+          "PlayActionRating": 32,
+          "AccelerationRating": 98,
+          "PassBlockPowerRating": 38,
+          "ConfidenceRating": 49,
+          "AwarenessRating": 82,
+          "PassBlockRating": 36,
+          "OverallRating": 93,
+          "PassBlockFinesseRating": 34,
+          "BCVisionRating": 81,
+          "BreakTackleRating": 94,
+          "FinesseMovesRating": 30,
+          "BreakSackRating": 37,
+          "BlockSheddingRating": 46,
+          "ManCoverageRating": 77,
+          "MediumRouteRunningRating": 88,
+          "ChangeOfDirectionRating": 95,
+          "CatchingRating": 97,
+          "LongSnapRating": 82,
+          "CatchInTrafficRating": 98,
+          "KickReturnRating": 86,
+          "HitPowerRating": 59,
+          "CarryingRating": 83,
+          "LeadBlockRating": 25,
+          "JukeMoveRating": 95,
+          "JumpingRating": 96,
+          "KickAccuracyRating": 24,
+          "KickPowerRating": 38,
+          "InjuryRating": 98,
+          "ImpactBlockingRating": 44,
+          "ThrowAccuracyDeepRating": 20,
+          "ThrowAccuracyMidRating": 31,
+          "ThrowAccuracyRating": 16,
+          "ThrowAccuracyShortRating": 15,
+          "ThrowOnTheRunRating": 17,
+          "StiffArmRating": 83,
+          "StrengthRating": 85,
+          "TackleRating": 56,
+          "SpectacularCatchRating": 99,
+          "SpeedRating": 97,
+          "SpinMoveRating": 94,
+          "StaminaRating": 99,
+          "ToughnessRating": 94,
+          "ThrowUnderPressureRating": 46,
+          "ThrowPowerRating": 21,
+          "ShortRouteRunningRating": 87,
+          "RunBlockFinesseRating": 48,
+          "RunBlockPowerRating": 28,
+          "RunBlockRating": 38,
+          "TruckingRating": 76,
+          "PowerMovesRating": 47,
+          "PressRating": 73,
+          "PursuitRating": 87,
+          "ReleaseRating": 93,
+          "PlayRecognitionRating": 69,
+          "ZoneCoverageRating": 62
+        },
+        "traits_true": []
+      },
+      "games": [],
+      "games_totals": {},
+      "season_stats": [],
+      "awards": {
+        "annual": [],
+        "all_america": [],
+        "weekly": [],
+        "last_season_weekly": []
+      },
+      "rankings": [],
+      "team_schedule": {
+        "season_year": null,
+        "record": {
+          "games": 0,
+          "wins": 0,
+          "losses": 0,
+          "ties": 0,
+          "points_for": 0,
+          "points_against": 0
+        },
+        "games": []
+      }
+    },
+    {
+      "key": "franklin",
+      "found": true,
+      "pgid": 897259,
+      "row": 5332,
+      "first_name": "Ka'Von",
+      "last_name": "Franklin",
+      "position": "HB",
+      "overall": 88,
+      "team_index": 255,
+      "team": {
+        "team_index": 255,
+        "display_name": "FCS East",
+        "long_name": "FCS East",
+        "nickname": "Sentinels",
+        "presentation_id": 1500
+      },
+      "jersey_num": 22,
+      "age": 19,
+      "card": {
+        "hometown": "Monroe",
+        "home_state": "Louisiana",
+        "birthdate_raw": 19816,
+        "height_raw": 69,
+        "height_inches": 69,
+        "weight_raw": 45,
+        "weight_lbs": 205,
+        "school_year": "Freshman",
+        "trait_development": "College_Elite",
+        "prospect_stars": "FIVE_STAR",
+        "experience_points": 72,
+        "legacy_score": 80,
+        "base_nil_value": 0,
+        "skill_points": 4,
+        "recruiting_dealbreaker": "PlayingTime",
+        "ideal_recruiting_pitch": "FootballInfluencer",
+        "yearly_award_count": 10,
+        "consecutive_years_with_team": 0,
+        "home_pipeline": "Louisiana",
+        "running_style": "Default",
+        "starting_hot_cold": "Neutral",
+        "ratings": {
+          "DeepRouteRunningRating": 45,
+          "AgilityRating": 96,
+          "PlayActionRating": 46,
+          "AccelerationRating": 98,
+          "PassBlockPowerRating": 54,
+          "ConfidenceRating": 98,
+          "AwarenessRating": 80,
+          "PassBlockRating": 48,
+          "OverallRating": 88,
+          "PassBlockFinesseRating": 58,
+          "BCVisionRating": 94,
+          "BreakTackleRating": 96,
+          "FinesseMovesRating": 39,
+          "BreakSackRating": 45,
+          "BlockSheddingRating": 44,
+          "ManCoverageRating": 36,
+          "MediumRouteRunningRating": 62,
+          "ChangeOfDirectionRating": 98,
+          "CatchingRating": 72,
+          "LongSnapRating": 83,
+          "CatchInTrafficRating": 60,
+          "KickReturnRating": 47,
+          "HitPowerRating": 32,
+          "CarryingRating": 86,
+          "LeadBlockRating": 31,
+          "JukeMoveRating": 98,
+          "JumpingRating": 79,
+          "KickAccuracyRating": 44,
+          "KickPowerRating": 32,
+          "InjuryRating": 82,
+          "ImpactBlockingRating": 37,
+          "ThrowAccuracyDeepRating": 22,
+          "ThrowAccuracyMidRating": 20,
+          "ThrowAccuracyRating": 25,
+          "ThrowAccuracyShortRating": 13,
+          "ThrowOnTheRunRating": 11,
+          "StiffArmRating": 68,
+          "StrengthRating": 64,
+          "TackleRating": 32,
+          "SpectacularCatchRating": 53,
+          "SpeedRating": 97,
+          "SpinMoveRating": 73,
+          "StaminaRating": 96,
+          "ToughnessRating": 99,
+          "ThrowUnderPressureRating": 25,
+          "ThrowPowerRating": 18,
+          "ShortRouteRunningRating": 83,
+          "RunBlockFinesseRating": 39,
+          "RunBlockPowerRating": 44,
+          "RunBlockRating": 42,
+          "TruckingRating": 78,
+          "PowerMovesRating": 28,
+          "PressRating": 42,
+          "PursuitRating": 35,
+          "ReleaseRating": 53,
+          "PlayRecognitionRating": 32,
+          "ZoneCoverageRating": 28
+        },
+        "traits_true": []
+      },
+      "games": [],
+      "games_totals": {},
+      "season_stats": [
+        {
+          "kind": "offense",
+          "table": "SeasonOffensiveStats",
+          "stats": {
+            "TeamPrefixName": "ULM",
+            "RUSHYARDS": 2254,
+            "PASSYARDS": 0,
+            "RECEIVEDROPS": 1,
+            "RUSHYARDSAFTER1STHIT": 704,
+            "RECEIVEYARDS": 1492,
+            "RECEIVELONGEST": 81,
+            "DOWNSPLAYED": 782,
+            "RECEIVEYARDSAFTER": 1296,
+            "STAT_KEEP": true,
+            "PASSCOMPLETED": 0,
+            "RUSHATTEMPTS": 254,
+            "PASSATTEMPTS": 0,
+            "PASSINTS": 0,
+            "RECEIVECATCHES": 93,
+            "FIRSTDOWNS": 0,
+            "RUSH20YARDRUNS": 27,
+            "RUSHLONGEST": 75,
+            "YEARBYYEARTEAMINDEX": 63,
+            "PASSLONGEST": 0,
+            "RUSHBROKENTACKLES": 100,
+            "PASSSACKED": 0,
+            "PASSTDS": 0,
+            "RECEIVETDS": 16,
+            "SEAS_YEAR": 2,
+            "GAMESPLAYED": 14,
+            "GAMESSTARTED": 14,
+            "RUSHFUMBLES": 1,
+            "RUSHTDS": 24,
+            "GAMERATING": 0,
+            "4QCOMEBACKS": 0
+          }
+        }
+      ],
+      "awards": {
+        "annual": [
+          {
+            "table": "PlayerAward",
+            "award": {
+              "Period": "Season",
+              "PeriodIndex": 2,
+              "AwardScore": 522,
+              "Position": "HB",
+              "AwardType": "BEST_RB"
+            },
+            "team": {
+              "name": "UL Monroe",
+              "team_index": 63
+            },
+            "conference": null
+          },
+          {
+            "table": "PlayerAward",
+            "award": {
+              "Period": "Season",
+              "PeriodIndex": 2,
+              "AwardScore": 529,
+              "Position": "HB",
+              "AwardType": "BEST_FRESHMAN_POTY"
+            },
+            "team": {
+              "name": "UL Monroe",
+              "team_index": 63
+            },
+            "conference": null
+          },
+          {
+            "table": "PlayerAward",
+            "award": {
+              "Period": "Season",
+              "PeriodIndex": 2,
+              "AwardScore": 463,
+              "Position": "HB",
+              "AwardType": "MOST_VERSATILE"
+            },
+            "team": {
+              "name": "UL Monroe",
+              "team_index": 63
+            },
+            "conference": null
+          },
+          {
+            "table": "PlayerAward",
+            "award": {
+              "Period": "Season",
+              "PeriodIndex": 2,
+              "AwardScore": 522,
+              "Position": "HB",
+              "AwardType": "BEST_PLAYER"
+            },
+            "team": {
+              "name": "UL Monroe",
+              "team_index": 63
+            },
+            "conference": null
+          }
+        ],
+        "all_america": [
+          {
+            "table": "PlayerAward",
+            "award": {
+              "Period": "Season",
+              "PeriodIndex": 2,
+              "AwardScore": 522,
+              "Position": "HB",
+              "AwardType": "ALL_AM_FR"
+            },
+            "team": {
+              "name": "UL Monroe",
+              "team_index": 63
+            },
+            "conference": null
+          },
+          {
+            "table": "PlayerAward",
+            "award": {
+              "Period": "Season",
+              "PeriodIndex": 2,
+              "AwardScore": 522,
+              "Position": "HB",
+              "AwardType": "ALL_AM_1ST_CONF"
+            },
+            "team": {
+              "name": "UL Monroe",
+              "team_index": 63
+            },
+            "conference": {
+              "name": "Sun Belt",
+              "team_index": null
+            }
+          },
+          {
+            "table": "PlayerAward",
+            "award": {
+              "Period": "Season",
+              "PeriodIndex": 2,
+              "AwardScore": 522,
+              "Position": "HB",
+              "AwardType": "ALL_AM_FR_CONF"
+            },
+            "team": {
+              "name": "UL Monroe",
+              "team_index": 63
+            },
+            "conference": {
+              "name": "Sun Belt",
+              "team_index": null
+            }
+          },
+          {
+            "table": "PlayerAward",
+            "award": {
+              "Period": "Season",
+              "PeriodIndex": 2,
+              "AwardScore": 522,
+              "Position": "HB",
+              "AwardType": "ALL_AM_1ST"
+            },
+            "team": {
+              "name": "UL Monroe",
+              "team_index": 63
+            },
+            "conference": null
+          }
+        ],
+        "weekly": [
+          {
+            "table": "PlayerAward",
+            "award": {
+              "Period": "Game",
+              "PeriodIndex": 1,
+              "AwardScore": 0,
+              "Position": "Invalid_",
+              "AwardType": "Offensive_Player_of_Week_Conf"
+            },
+            "team": {
+              "name": "UL Monroe",
+              "team_index": 63
+            },
+            "conference": {
+              "name": "Sun Belt",
+              "team_index": null
+            }
+          },
+          {
+            "table": "PlayerAward",
+            "award": {
+              "Period": "Game",
+              "PeriodIndex": 2,
+              "AwardScore": 0,
+              "Position": "Invalid_",
+              "AwardType": "Offensive_Player_of_Week_Conf"
+            },
+            "team": {
+              "name": "UL Monroe",
+              "team_index": 63
+            },
+            "conference": {
+              "name": "Sun Belt",
+              "team_index": null
+            }
+          },
+          {
+            "table": "PlayerAward",
+            "award": {
+              "Period": "Game",
+              "PeriodIndex": 2,
+              "AwardScore": 0,
+              "Position": "Invalid_",
+              "AwardType": "Offensive_Player_of_Week"
+            },
+            "team": {
+              "name": "UL Monroe",
+              "team_index": 63
+            },
+            "conference": null
+          },
+          {
+            "table": "PlayerAward",
+            "award": {
+              "Period": "Game",
+              "PeriodIndex": 3,
+              "AwardScore": 0,
+              "Position": "Invalid_",
+              "AwardType": "Offensive_Player_of_Week_Conf"
+            },
+            "team": {
+              "name": "UL Monroe",
+              "team_index": 63
+            },
+            "conference": {
+              "name": "Sun Belt",
+              "team_index": null
+            }
+          },
+          {
+            "table": "PlayerAward",
+            "award": {
+              "Period": "Game",
+              "PeriodIndex": 5,
+              "AwardScore": 0,
+              "Position": "Invalid_",
+              "AwardType": "Offensive_Player_of_Week_Conf"
+            },
+            "team": {
+              "name": "UL Monroe",
+              "team_index": 63
+            },
+            "conference": {
+              "name": "Sun Belt",
+              "team_index": null
+            }
+          },
+          {
+            "table": "PlayerAward",
+            "award": {
+              "Period": "Game",
+              "PeriodIndex": 5,
+              "AwardScore": 0,
+              "Position": "Invalid_",
+              "AwardType": "Offensive_Player_of_Week"
+            },
+            "team": {
+              "name": "UL Monroe",
+              "team_index": 63
+            },
+            "conference": null
+          },
+          {
+            "table": "PlayerAward",
+            "award": {
+              "Period": "Game",
+              "PeriodIndex": 7,
+              "AwardScore": 0,
+              "Position": "Invalid_",
+              "AwardType": "Offensive_Player_of_Week_Conf"
+            },
+            "team": {
+              "name": "UL Monroe",
+              "team_index": 63
+            },
+            "conference": {
+              "name": "Sun Belt",
+              "team_index": null
+            }
+          },
+          {
+            "table": "PlayerAward",
+            "award": {
+              "Period": "Game",
+              "PeriodIndex": 8,
+              "AwardScore": 0,
+              "Position": "Invalid_",
+              "AwardType": "Offensive_Player_of_Week_Conf"
+            },
+            "team": {
+              "name": "UL Monroe",
+              "team_index": 63
+            },
+            "conference": {
+              "name": "Sun Belt",
+              "team_index": null
+            }
+          },
+          {
+            "table": "PlayerAward",
+            "award": {
+              "Period": "Game",
+              "PeriodIndex": 8,
+              "AwardScore": 0,
+              "Position": "Invalid_",
+              "AwardType": "Offensive_Player_of_Week"
+            },
+            "team": {
+              "name": "UL Monroe",
+              "team_index": 63
+            },
+            "conference": null
+          },
+          {
+            "table": "PlayerAward",
+            "award": {
+              "Period": "Game",
+              "PeriodIndex": 11,
+              "AwardScore": 0,
+              "Position": "Invalid_",
+              "AwardType": "Offensive_Player_of_Week_Conf"
+            },
+            "team": {
+              "name": "UL Monroe",
+              "team_index": 63
+            },
+            "conference": {
+              "name": "Sun Belt",
+              "team_index": null
+            }
+          },
+          {
+            "table": "PlayerAward",
+            "award": {
+              "Period": "Game",
+              "PeriodIndex": 11,
+              "AwardScore": 0,
+              "Position": "Invalid_",
+              "AwardType": "Offensive_Player_of_Week"
+            },
+            "team": {
+              "name": "UL Monroe",
+              "team_index": 63
+            },
+            "conference": null
+          },
+          {
+            "table": "PlayerAward",
+            "award": {
+              "Period": "Game",
+              "PeriodIndex": 13,
+              "AwardScore": 0,
+              "Position": "Invalid_",
+              "AwardType": "Offensive_Player_of_Week_Conf"
+            },
+            "team": {
+              "name": "UL Monroe",
+              "team_index": 63
+            },
+            "conference": {
+              "name": "Sun Belt",
+              "team_index": null
+            }
+          },
+          {
+            "table": "PlayerAward",
+            "award": {
+              "Period": "Game",
+              "PeriodIndex": 13,
+              "AwardScore": 0,
+              "Position": "Invalid_",
+              "AwardType": "Offensive_Player_of_Week"
+            },
+            "team": {
+              "name": "UL Monroe",
+              "team_index": 63
+            },
+            "conference": null
+          },
+          {
+            "table": "PlayerAward",
+            "award": {
+              "Period": "Game",
+              "PeriodIndex": 15,
+              "AwardScore": 0,
+              "Position": "Invalid_",
+              "AwardType": "Offensive_Player_of_Week_Conf"
+            },
+            "team": {
+              "name": "UL Monroe",
+              "team_index": 63
+            },
+            "conference": {
+              "name": "Sun Belt",
+              "team_index": null
+            }
+          },
+          {
+            "table": "PlayerAward",
+            "award": {
+              "Period": "Game",
+              "PeriodIndex": 15,
+              "AwardScore": 0,
+              "Position": "Invalid_",
+              "AwardType": "Offensive_Player_of_Week"
+            },
+            "team": {
+              "name": "UL Monroe",
+              "team_index": 63
+            },
+            "conference": null
+          }
+        ],
+        "last_season_weekly": []
+      },
+      "rankings": [
+        {
+          "category": "BestFreshmanPOTYRankingArray",
+          "rank": 1,
+          "top": [
+            {
+              "pgid": 897259,
+              "name": "Ka'Von Franklin"
+            },
+            {
+              "pgid": 429,
+              "name": "John Gastineau"
+            },
+            {
+              "pgid": 964,
+              "name": "Kendarius Robinson"
+            }
+          ]
+        },
+        {
+          "category": "BestPlayerRankingArray",
+          "rank": 1,
+          "top": [
+            {
+              "pgid": 897259,
+              "name": "Ka'Von Franklin"
+            },
+            {
+              "pgid": 201502,
+              "name": "Dia Bell"
+            },
+            {
+              "pgid": 27528,
+              "name": "Lloyd Jones III"
+            }
+          ]
+        },
+        {
+          "category": "BestPOTYRankingArray",
+          "rank": 1,
+          "top": [
+            {
+              "pgid": 897259,
+              "name": "Ka'Von Franklin"
+            },
+            {
+              "pgid": 201502,
+              "name": "Dia Bell"
+            },
+            {
+              "pgid": 27528,
+              "name": "Lloyd Jones III"
+            }
+          ]
+        },
+        {
+          "category": "BestRBRankingArray",
+          "rank": 1,
+          "top": [
+            {
+              "pgid": 897259,
+              "name": "Ka'Von Franklin"
+            },
+            {
+              "pgid": 25364,
+              "name": "Dramekco Green"
+            },
+            {
+              "pgid": 23940,
+              "name": "AK Dear"
+            }
+          ]
+        },
+        {
+          "category": "HeismanRanking",
+          "rank": 2,
+          "current_rank": 1,
+          "last_week_rank": 1,
+          "top": [
+            {
+              "pgid": 201502,
+              "name": "Dia Bell"
+            },
+            {
+              "pgid": 897259,
+              "name": "Ka'Von Franklin"
+            }
+          ]
+        },
+        {
+          "category": "MostVersatileRankingArray",
+          "rank": 1,
+          "top": [
+            {
+              "pgid": 897259,
+              "name": "Ka'Von Franklin"
+            },
+            {
+              "pgid": 201502,
+              "name": "Dia Bell"
+            },
+            {
+              "pgid": 27528,
+              "name": "Lloyd Jones III"
+            }
+          ]
+        }
+      ],
+      "team_schedule": {
+        "season_year": null,
+        "record": {
+          "games": 0,
+          "wins": 0,
+          "losses": 0,
+          "ties": 0,
+          "points_for": 0,
+          "points_against": 0
+        },
+        "games": []
+      }
+    },
+    {
+      "key": "crawford",
+      "found": false,
+      "pgid": null,
+      "name": "George Crawford",
+      "card": null,
+      "games": [],
+      "games_totals": {},
+      "season_stats": [],
+      "awards": {
+        "annual": [],
+        "all_america": [],
+        "weekly": [],
+        "last_season_weekly": []
+      },
+      "rankings": [],
+      "team_schedule": {
+        "season_year": null,
+        "record": {
+          "games": 0,
+          "wins": 0,
+          "losses": 0,
+          "ties": 0,
+          "points_for": 0,
+          "points_against": 0
+        },
+        "games": []
+      }
+    }
+  ]
+}

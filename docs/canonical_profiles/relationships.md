@@ -13,8 +13,8 @@ mentor / rival / brothers-in-arms / TBD-RTG / TBD-JR` — plain words are fine.
 | Whitfield ↔ Davis | Coach ↔ WR1 (perimeter speed is Whitfield's stated build principle, `CANON-SPEC`) | `TBD-JR` | Same open question as Crawford. |
 | Whitfield ↔ Franklin | Coach ↔ HB | `TBD-JR` | Same. |
 | Crawford ↔ Davis | QB ↔ WR, eventually — **grew up together in California, same HS (Santa Margarita, Trinity League), big brother / little brother** (`FIXED-JR`) | Bond fixed; pro reunion `TBD-JR` | Davis two classes ahead. Founding event defined (JR 2026-12-11): Crawford Fr/Davis Jr — Cinderella run to the Trinity League championship vs Mater Dei, both set league records, lose 42–35 (Davis 12–184–2; Crawford 327 pass/3 TD + 68 rush/1 TD); Davis Sr/Crawford So rematch — win 49–42 for Santa Margarita's first league title (Davis 14–263–4; Crawford 391 pass/5 TD + 57 rush/2 TD). Whether they reunite in the league before Carolina is unwritten. **Davis commits to Ohio State 21 Sep 2028** (`FIXED-JR`, JR 2026-12-12); Crawford to **USC** 26 Jul 2030 (same date ruling) — different conferences, so no college meeting is on the calendar. Both files now at Santa Margarita. |
-| Crawford ↔ Franklin | QB ↔ HB | `TBD-RTG` | Same. |
-| Davis ↔ Franklin | WR ↔ HB | `TBD-RTG` | Same. |
+| Crawford ↔ Franklin | QB ↔ HB | `TBD-RTG` | Same. **They can meet in college:** Franklin is a senior at Oregon in 2031, the year Crawford enrols at USC — both Big Ten. One season of overlap on a shared schedule, unwritten. |
+| Davis ↔ Franklin | WR ↔ HB | `TBD-RTG` | Same. Note the geography: **Davis at Ohio State and Franklin at Oregon from 2029** are both Big Ten, so the conference can put them on the same field before the league does — unwritten, but available. |
 
 ## Their people (pointers; full casts in each file)
 
@@ -48,11 +48,15 @@ mentor / rival / brothers-in-arms / TBD-RTG / TBD-JR` — plain words are fine.
   City locked — Monroe, Louisiana (supersedes New Orleans), betrayed by
   LSU (never offered: camp dismissal at 170 lb as a junior; ghosted after
   his 280-yard/6-TD senior night drew an excited scout for two days), UL Monroe
-  freshman year (All-Conference),
-  then transfer up for the elite sophomore season (destination decided at
-  the post-freshman portal moment in RTG, `TBD-RTG`).
-  Hates LSU on Saturdays (unless the destination *is* LSU — that fork is
-  the portal decision's own context) and
+  freshman year (save-verified: 3,746 scrimmage yards, 40 TD, first-team
+  All-America, Heisman runner-up),
+  then **transfer to Oregon** for the sophomore season (`FIXED-JR`, JR
+  2026-12-12; decided 9 Jan 2029, enrolled 13 Jan; LSU's $1.70M and
+  Miami's $2.00M both refused for Oregon's $1.60M base plus a
+  $1.0M-capped trigger pool). Amaya Reed stays at UL Monroe — 2,300 miles,
+  the first real test.
+  Hates LSU on Saturdays (the portal refusal closed that fork toward clean
+  hatred: he will not let them be the reason for anything) and
   the Saints on Sundays. Catastrophic injury into the sophomore playoffs,
   junior season lost to rehab, senior committee comeback behind the lead
   back who took his job — that lead back is his open rival thread (`TBD-JR`).
@@ -82,3 +86,8 @@ mentor / rival / brothers-in-arms / TBD-RTG / TBD-JR` — plain words are fine.
   overlaps** (Whitfield QB 2022–25, GA 2028–29; Crawford enrols January
   2031) and is not treated by either man as a connection. With Davis at
   Ohio State, no college meeting is scheduled.
+- 2026-12-12 — Franklin↔Oregon: his bullet records the transfer
+  (`FIXED-JR`, 9 Jan 2029) and the LSU fork closing toward clean hatred.
+  The **Davis↔Franklin** and **Crawford↔Franklin** rows gain a shared-league
+  note: Ohio State and Oregon (2029–31), Oregon and USC (2031) are all Big
+  Ten, so college meetings are possible and unwritten.

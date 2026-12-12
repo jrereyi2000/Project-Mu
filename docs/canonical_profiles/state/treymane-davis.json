@@ -6,18 +6,34 @@
     "position": "WR",
     "profile_file": "../treymane-davis-wr.md",
     "pgid_in_canonical_save": 780785,
-    "save_team_index": 255,
-    "save_team_display": null,
-    "save_team_note": "TeamIndex 255 maps to the FCS East placeholder row in the save. Davis is unsigned in the save because he is still in high school at the saved state (post-2028 Week 1) — do not present FCS East as his school.",
-    "status_in_save": "high_school (not yet in college; college arc starts 2029 per timeline.md)"
+    "save_team_index": 68,
+    "save_team_display": "Ohio State",
+    "save_team_note": "TeamIndex 68 is Ohio State. Davis enrolled January 2029 and is on the roster in the canonical save.",
+    "status_in_save": "freshman at Ohio State (enrolled January 2029; in-save WR, OVR 93, age 18, No. 8; best-rated receiver on the roster ahead of two returning 91s)"
   },
   "canonical_save": "C:\\Users\\jrere\\iCloudDrive\\DYNASTY-MUNIVERSE-AUTOSAVE",
   "sessions": {
-    "college": { "label": "davis-college", "spawned": false, "session_id": null },
+    "college": {
+      "label": "davis-college",
+      "spawned": false,
+      "session_id": null
+    },
     "homepages": {
-      "feed": { "label": "davis-feed", "spawned": false, "session_id": null },
-      "ig_dm": { "label": "davis-ig-dm", "spawned": false, "session_id": null },
-      "imessage": { "label": "davis-imessage", "spawned": false, "session_id": null }
+      "feed": {
+        "label": "davis-feed",
+        "spawned": false,
+        "session_id": null
+      },
+      "ig_dm": {
+        "label": "davis-ig-dm",
+        "spawned": false,
+        "session_id": null
+      },
+      "imessage": {
+        "label": "davis-imessage",
+        "spawned": false,
+        "session_id": null
+      }
     },
     "persons": []
   },
@@ -43,6 +59,49 @@
       "note": "Davis: found in save, 0 games, 0 season-stat rows (still in high school)."
     }
   ],
-  "last_updated": "2026-12-11",
-  "updated_by": "panthers-canon-profiles (seeded before first spawn; not live yet)"
+  "last_updated": "2026-12-12",
+  "updated_by": "canon-timeline (offline workshop college-recruiting-2), JR-approved",
+  "nil": {
+    "season": "2029 (freshman)",
+    "status": "FIXED-JR (JR 2026-12-12)",
+    "total_year_one_usd": 2420000,
+    "components": [
+      {
+        "source": "Ohio State revenue share",
+        "usd": 450000,
+        "terms": "monthly, no deliverables, from the school's capped pool"
+      },
+      {
+        "source": "The Foundation (OSU collective)",
+        "usd": 900000,
+        "terms": "quarterly; 6 appearances, 2 youth camps, no post obligation"
+      },
+      {
+        "source": "Nike athlete agreement",
+        "usd": 650000,
+        "terms": "two shoot days a quarter; apparel/footwear exclusivity with a personal-customization carve-out; design-contributor credit on one colorway; product included"
+      },
+      {
+        "source": "national energy brand",
+        "usd": 300000,
+        "terms": "4 posts a quarter, one shoot day"
+      },
+      {
+        "source": "Columbus retailer (regional)",
+        "usd": 120000,
+        "terms": "one appearance a quarter"
+      }
+    ],
+    "insurance": "loss-of-value policy paid by the collective",
+    "refused": "a competitor apparel brand at $1.15M with full exclusivity and eight posts a month — no design credit, too many shoot days",
+    "clauses": [
+      "personal, non-commercial sneaker customization is carved out of apparel exclusivity",
+      "Vanessa's calendar cap: two shoot days a month, no Sundays, nothing during camp or the playoff run",
+      "no football content posted, ever (no highlights, no practice clips)",
+      "announced the Tuesday after Week 1, not before enrolment",
+      "renewal tied to production (600 receiving yards or freshman All-Big Ten), not followers",
+      "one unpaid camp date at Terrell's Orange County foundation, added by Trey'mane himself"
+    ],
+    "agent": "a Los Angeles entertainment agent (INVENTED-DRAFT), out-matched only by Vanessa's calendar"
+  }
 }

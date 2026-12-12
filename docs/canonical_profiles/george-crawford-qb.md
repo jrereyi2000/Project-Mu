@@ -386,7 +386,7 @@ report cards.
 | **USC** | The whole family in the building; quarterback history; the media capital and the design world in the same city; the school his parents met at; the one place where the veteran room and the noise are both the hardest test available | The home answer, and staying inside the bubble is a smaller story than leaving it — which is the argument he rejects |
 | **Michigan** | Pro-style, pro quarterback history, engineering, the coldest and most traditional version of the job | Brady's school, which hands him a comparison he did not ask for, and the school his parents met at was still on the board |
 | **Penn State** | Big Ten, volleyball history (Sloane's, not his), a cathedral | Thin quarterback pedigree, and the pitch was all atmosphere |
-| **Texas** | SEC, warm, the biggest stage and the biggest number | The obvious destination for any No. 1 quarterback, and the legacy angle would have been written within a week |
+| **Texas** | SEC, warm, the biggest stage and the biggest number | The obvious destination for any No. 1 quarterback, and he would have spent four years being told it was the obvious answer — though they are still the program that comes back for him in November |
 | **Georgia** | Championships, the standard, real development | Their 2031 QB committed in April and the room became a queue |
 | **Oregon** | The offence built to feature him | A system he would be a component in |
 | **Oklahoma** | Quarterback pedigree, hard league | No hook, no history, a ceiling that moves |
@@ -434,15 +434,20 @@ inside ten days. That is the power he actually has, and it is why a
 kitchen-table announcement with no television makes more noise than a
 hat ceremony would have.
 
-**November 2030 — the test.** A blue blood's 2031 quarterback decommits
-three weeks before signing; the slot opens; their staff comes after him
-with a number and a promise of the job. He listens once, says no in the
-second conversation, and tells Delgado afterward it was the easiest no of
-the year. A reporter also finds out that both his parents went to USC and
-writes **"legacy commitment"**, which makes him genuinely angry for a
-week, because it makes the hardest decision of his life sound like an
-accident of his parents' twenties. **He signs in December 2030 and
-enrols in January 2031.**
+**November 2030 — the test, and it is Texas.** Their 2031 quarterback
+decommits three weeks before signing, the slot opens, and the one staff
+that already had his June official comes back with the biggest number
+anybody offered him and a promise of the job from day one. The head coach
+calls personally, twice. It is the only pressure in the whole process
+that has a real relationship behind it, which is why it is the only one
+that makes him think for an evening rather than a minute: he liked them.
+He says no in the second conversation — *"Y'all were great. I'm going to
+USC."* — and tells Delgado afterward it was the easiest no of the year,
+which is not quite true and both of them know it. A reporter also finds
+out that both his parents went to USC and writes **"legacy commitment"**,
+which makes him genuinely angry for a week, because it makes the hardest
+decision of his life sound like an accident of his parents' twenties.
+**He signs in December 2030 and enrols in January 2031.**
 
 **Brianna.** She ends it before he leaves, cleanly, as JR ruled — and she
 says the ordinary true thing rather than the noble one: *"Don't make this
@@ -549,7 +554,8 @@ folder is built around. See `timeline.md`.
   closed one-QB-per-class market as the shaping constraint; the
   basketball (9 offers, one both-sports pitch) and track (6 partials)
   markets closing in June and July 2030; commitment **26 July 2030**;
-  the November 2030 flip attempt declined; signed December 2030, enrolled
+  the November 2030 flip attempt — **Texas**, after their 2031 QB
+  decommits — heard out once and declined; signed December 2030, enrolled
   January 2031. (c) **USC `FIXED-JR`** (JR 2026-12-12) — the school his
   parents met at: Julian a reserve receiver on the Carroll-era teams with
   a ring in a drawer and no stories to go with it, Sloane a volleyball

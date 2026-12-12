@@ -1,6 +1,6 @@
 # Trey'mane Davis — WR
 
-**Status:** Full origin draft v0.4 · 2026-12-12 · recruiting ledger added and the Ohio State commitment locked (JR-approved in chat) over v0.3's JR-approved revisions (father, traits, physical, fame rewrite)
+**Status:** Full origin draft v0.5 · 2026-12-12 · freshman NIL deal added (JR-approved in chat) over v0.4's recruiting ledger and Ohio State commitment
 **Endpoint:** high-school senior year complete and the recruitment closed — **Ohio State** (`FIXED-JR`, JR 2026-12-12); the college experience itself and the career are `TBD-RTG` (CFB 27). JR-locked shape: generational WR prospect, top-five draft
 destiny, same draft as Franklin (one year younger, three college seasons),
 Crawford two drafts later. Names/jobs/stats below are `INVENTED-DRAFT` unless
@@ -524,6 +524,75 @@ shape for the No. 1 player in his high-school class entering college).
 Everything after that is earned game by game in the sim and recorded
 here as it happens; no sophomore/junior targets are pre-written.
 
+### Freshman year — the NIL deal (JR-approved 2026-12-12)
+
+**The room he walked into (`save`, read 2026-12-12):** Ohio State receivers —
+**Scott Crupper (SO, 91)**, **William Wilcox (SO, 91)**, Angel Easterling
+(SO, 85), Ashton Charlton (SO, 84), TE Zane Dotson (SO, 83). Davis is
+**93, No. 8**, the best-rated receiver on the roster. The profile promised
+"the first depth chart where he is not WR1 on day one"; the save answers it
+sideways — **the sheet says WR1 and the room says he has not caught a Big
+Ten pass.** Both are true, and RTG gets to decide which one the locker room
+believes.
+
+**The market he was priced in.** Freshmen are paid on **audience, not
+production**, and his audience was the largest in college football before he
+played a snap: roughly 1.4M followers at enrolment (`INVENTED-DRAFT` working
+number — the phone layer assigns the exact count at spawn), a Hall of Fame
+surname, the No. 1 overall ranking, and Ohio State's Nike partnership as a
+built-in category. It is the exact inverse of Franklin's market: nobody was
+paying Davis for what he had proven, they were paying for what he is.
+
+| Component | Year one | Terms |
+|---|---|---|
+| Ohio State revenue share | **$450k** | monthly, no deliverables, out of the school's capped pool |
+| The Foundation (OSU collective) | **$900k** | quarterly; 6 appearances, 2 youth camps, **no post obligation** |
+| **Nike athlete agreement** | **$650k + product** | two shoot days a quarter; apparel/footwear exclusivity **with a personal-customization carve-out**; **design-contributor credit on one colorway** |
+| National energy brand | **$300k** | 4 posts a quarter, one shoot day |
+| Columbus retailer (regional) | **$120k** | one appearance a quarter |
+| **Total, year one** | **≈$2.42M** | plus a loss-of-value policy paid by the collective |
+
+**What he turned down.** A competitor apparel brand offered **$1.15M** —
+five hundred thousand more than Nike — for full apparel exclusivity and
+eight posts a month. He passed. Not out of loyalty: the deal carried no
+design credit, and eight shoot days a month would have put a freshman who
+needed to be in the film room in a van. The money he gave up is the
+clearest sentence about who he is in a business document.
+
+**The fine print that matters.**
+
+- **The customization carve-out** is the only clause he personally cared
+  about: heat-gunning other brands' sneakers for fun is technically a breach
+  of apparel exclusivity, so the deal says "personal, non-commercial
+  customization" in writing. Vanessa got it into the first draft. The Nike
+  lawyer thought it was a joke.
+- **Vanessa's calendar cap:** two shoot days a month maximum, no Sundays
+  (family day), nothing during camp or the playoff run. She runs it like a
+  class schedule, because that is what she does for a living.
+- **Announcement timing:** the collective wanted a December splash before he
+  enrolled. He refused to be announced before he had played a game.
+  Compromise: announced the Tuesday after Week 1.
+- **No football content** — he will not post highlights or practice clips.
+  It protects the room, and it is the clause that keeps the two 91s from
+  having an opinion about his phone.
+- **Renewal tied to production, not followers:** 600 receiving yards or
+  freshman All-Big Ten, or the collective can re-open the number. His agent
+  fought it and lost, because he told her to lose.
+- **One unpaid deliverable he added himself:** a camp date at his father's
+  foundation in Orange County. He wrote it in.
+
+**The people around the money.** His **agent** is a real one — a Los Angeles
+entertainment agent in her forties who reps two NFL receivers and a pop star
+— and she is very good, and she is out-matched on exactly one thing:
+Vanessa's calendar. **Terrell** signs nothing and says one thing — *the only
+number that matters is targets* — then, at the table, the harder sentence,
+because he is a Hall of Famer who has watched money arrive before
+production: *"You get paid like a starter before you've started, everybody
+in that room knows it, and they're not wrong to mind."* **The room is the
+price of the deal:** two sophomores at 91 who have caught passes in the Big
+Ten, and a freshman with a national campaign and a $2.42M number before his
+first snap.
+
 ## Future shape (`FIXED-JR` — lived in RTG, not pre-written here)
 
 Three college seasons at **Ohio State**, 2029–31 (`FIXED-JR` school, JR
@@ -531,6 +600,23 @@ Three college seasons at **Ohio State**, 2029–31 (`FIXED-JR` school, JR
 at ~21 in the same class as Franklin, top-five trajectory. Crawford
 arrives two drafts later, at the Panthers destination this folder is
 built around. See `timeline.md`.
+
+- 2026-12-12 — **v0.5: freshman NIL deal (`FIXED-JR`, JR-approved in
+  chat; drafted in the offline workshop `college-recruiting-2`).** Ohio
+  State pays a freshman on **audience, not production**: $450k revenue
+  share + $900k from The Foundation + **Nike $650k with a
+  design-contributor credit on one colorway** + a $300k national energy
+  brand + a $120k Columbus regional = **≈$2.42M year one**, plus a
+  loss-of-value policy. He **turned down $1.15M** from a competitor
+  apparel brand — $500k more — because it carried no design credit and
+  eight shoot days a month. Fine print: the **personal-customization
+  carve-out** (the only clause he cared about), Vanessa's two-shoot-days-a
+  month calendar cap with no Sundays and no playoff work, no football
+  content ever, **renewal tied to production (600 yards or freshman
+  All-Big Ten), not followers**, and one unpaid camp date at his father's
+  foundation that he added himself. The room is the price: two returning
+  91s who have caught Big Ten passes, and a freshman with a national
+  campaign before his first snap.
 
 ## Evolution log
 
