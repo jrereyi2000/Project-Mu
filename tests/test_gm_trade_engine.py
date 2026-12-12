@@ -344,6 +344,124 @@ class TuningCursor:
         self.connection = _Conn(dbname)
 
 
+def test_accepts_and_the_initiator_pass_the_tuning_flag(monkeypatch):
+    """M-4690 W4: `accepts` / `initiator_accepts` must hand `threshold` the books' tuning flag; nothing failed if
+    they silently dropped it, so the tuned bar was never actually exercised through the acceptance paths."""
+    seen = []
+    orig = ge.threshold
+
+    def spy(ctx, urgent=False, window="IN_SEASON", tuning=False):
+        seen.append(tuning)
+        return orig(ctx, urgent, window, tuning)
+    monkeypatch.setattr(ge, "threshold", spy)
+    b = star_books()
+    b["window"], b["tuning"] = "OFFSEASON", True
+    ge.accepts(base_deal(), ge.Valuer(b, FITS), b)
+    ge.initiator_accepts(base_deal(), ge.Valuer(b, FITS), b)
+    assert seen == [True, True, True]                                       # both sides, then the initiator
+    b["tuning"] = False
+    ge.accepts(base_deal(), ge.Valuer(b, FITS), b)
+    assert seen[-2:] == [False, False]
+
+
+def test_read_books_sets_the_tuning_flag(monkeypatch):
+    """M-4690 W4: the construction dispatch and the acceptance bar read `b["tuning"]`; dropping it in `read_books`
+    left them on the default with nothing red."""
+    class Cur:
+        def execute(self, q, a=None):
+            return self
+
+        def fetchall(self):
+            return []
+
+        def fetchone(self):
+            return (0, 0, None)
+    monkeypatch.setattr(ge, "load_season_stats", lambda cur, season: {})
+    monkeypatch.setattr(ge, "load_team_form", lambda cur, season, week: {})
+    monkeypatch.setattr(ge, "read_cap", lambda *a, **k: {})
+    monkeypatch.setattr(tv, "read_players", lambda *a, **k: {})
+    monkeypatch.setattr(ge, "is_tuning_cur", lambda cur: True)
+    b = ge.read_books(Cur(), 2036, ge.OFFSEASON_WEEK, "OFFSEASON", 1)
+    assert b["tuning"] is True
+
+
+def test_a_tuning_offseason_recheck_honours_the_floor_slack():
+    """JR, 2026-12-12 (M-4692 ruling 2 / M-4690 W7): a CPU GM may agree up to $2.5M below its floor through
+    `gm_talks.CPU_FLOOR_SLACK`, so a tuning offseason re-check must not expire that deal. Live and in-season keep
+    the full bar, and a deal more than the slack below still expires."""
+    b = books(direction_a="REBUILD", direction_b="CONTEND")
+    b["window"] = "OFFSEASON"
+    b["picks"][(2037, 1, 1)] = 1
+    assets = [pk(1, 1, 1, 2), pk(1, 2, 2, 1)]
+    d = deal(assets)
+    da, db, _, _ = ge.deltas(d, ge.Valuer(b, FITS))
+    gap = ge.threshold(b["ctx"][2], False, "OFFSEASON") - db
+    assert 0 < gap <= 2_500_000, (da, db, gap)          # BBB is inside the slack, below the full bar
+
+    class Cur:
+        def execute(self, q, a=None):
+            pass
+    prop = {"id": 12, "status": "APPROVED", "origin": "ENGINE", "team_a_id": 1, "team_b_id": 2,
+            "trade_window": "OFFSEASON", "assets": assets}
+    b["open"] = [dict(prop)]
+    out = ge.recheck_open(Cur(), b, valuer=ge.Valuer(b, FITS))              # live: the full bar expires it
+    assert out and out[0][0] == 12 and out[0][1].startswith("no longer accepted: BBB surplus")
+    b["open"] = [dict(prop)]
+    b["tuning"] = True
+    assert ge.recheck_open(Cur(), b, valuer=ge.Valuer(b, FITS)) == []       # tuning offseason: inside the slack
+    b["open"] = [dict(prop)]
+    b["window"] = "IN_SEASON"                                              # in season keeps the full bar
+    assert ge.recheck_open(Cur(), b, valuer=ge.Valuer(b, FITS))[0][0] == 12
+    b["window"] = "OFFSEASON"
+    import engines.gm_talks as gt
+    orig = gt.CPU_FLOOR_SLACK
+    try:
+        gt.CPU_FLOOR_SLACK = 0
+        b["open"] = [dict(prop)]
+        assert ge.recheck_open(Cur(), b, valuer=ge.Valuer(b, FITS))[0][0] == 12   # beyond the slack: expires
+    finally:
+        gt.CPU_FLOOR_SLACK = orig
+
+
+def test_a_counter_executed_deal_need_not_pass_the_fairness_band():
+    """JR, 2026-12-12 (M-4692 ruling 3): the counter paths leave the fairness band out on purpose, so a negotiated
+    deal that sits outside it is legitimate and the re-check must not retire it. An engine search deal still
+    expires on fairness, and the talks flag exempts fairness only, not the rest of legality."""
+    star = make_player(STAR, 2, "WR", 88, age=27, hit=8_000_000, end=2039)
+    b = books(direction_a="CONTEND", direction_b="REBUILD", extra=[star])
+    b["window"], b["stage"], b["tuning"] = "OFFSEASON", ge.DRAFT_STAGE, True
+    b["picks"][(2037, 1, 1)] = 1
+    assets = [pl(STAR, 2, 1), pk(1, 1, 1, 2)]              # both sides gain, league value lopsided
+    v = ge.Valuer(b, FITS)
+    da, db, _, _ = ge.deltas(deal(assets), v)
+    assert da >= 0 and db >= 0 and not ge.check_legality(deal(assets), b, v)["fairness"]["ok"]
+
+    class Cur:
+        def execute(self, q, a=None):
+            pass
+    base = {"id": 13, "status": "APPROVED", "origin": "ENGINE", "team_a_id": 1, "team_b_id": 2,
+            "trade_window": "OFFSEASON", "assets": assets}
+    b["open"] = [dict(base, flags=["talks:77", "auto_approved"])]
+    assert ge.recheck_open(Cur(), b, valuer=v) == []                        # negotiated: kept
+    b["open"] = [dict(base, flags=["auto_approved"])]                      # fairness is a search gate, not a
+    assert ge.recheck_open(Cur(), b, valuer=v) == []                        # re-check gate (no valuer to it)
+    b["open"] = [dict(base, flags=["talks:77"])]
+    b["picks"].pop((2037, 1, 1))                                           # the other checks still apply
+    out = ge.recheck_open(Cur(), b, valuer=v)
+    assert out and out[0][0] == 13 and out[0][1].startswith("no longer legal: picks")
+
+
+def test_a_negative_widening_scale_cannot_open_the_bar(monkeypatch):
+    """M-4690 W4: a negative `OFFSEASON_TUNE_THETA_SCALE` would make θ_T negative, so every deal would clear it.
+    The scale is clamped at 0."""
+    monkeypatch.setattr(ge, "OFFSEASON_TUNE_THETA_SCALE", -0.5)
+    b = star_books()
+    b["window"], b["tuning"] = "OFFSEASON", True
+    for t in (1, 2):
+        assert ge.threshold(b["ctx"][t], False, "OFFSEASON", True) >= 0
+        assert ge.threshold(b["ctx"][t], False, "IN_SEASON", True) > 0     # in season is never scaled
+
+
 def test_offseason_constants_are_tuning_gated():
     """JR, 2026-12-11 (M-4632 F1): the tuned offseason pacing applies on a tuning database only; the live franchise
     keeps the parent's target, caps and one pass."""

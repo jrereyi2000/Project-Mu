@@ -1768,7 +1768,7 @@ def threshold(ctx, urgent=False, window="IN_SEASON", tuning=False):
         return -URGENT_OVERPAY * ctx["risk_appetite"]
     base = THETA_SHAPED if window == "IN_SEASON" else THETA
     if tuning and window == "OFFSEASON":
-        base *= OFFSEASON_TUNE_THETA_SCALE
+        base *= max(0.0, float(OFFSEASON_TUNE_THETA_SCALE))
     return base * (1 - ctx["aggressiveness"])
 
 
@@ -2953,7 +2953,7 @@ def find_packages(b, valuer, player_id, buyers=None, per_team=3):
             checks = check_legality(d, b, valuer)
             failed = [k for k, c in checks.items() if not c["ok"]]
             if not acc:
-                failed.append(f"{'buyer' if da < threshold(b['ctx'][buyer], False, b['window']) else 'seller'} "
+                failed.append(f"{'buyer' if da < threshold(b['ctx'][buyer], False, b['window'], b.get('tuning')) else 'seller'} "
                               "declines")
             item = dict(d, da=da, db=db, joint=min(da, db), legality=checks, failed=failed,
                         shape=d.get("shape") or (classify_shape(d, b)[0] if in_season else None))
@@ -2990,8 +2990,18 @@ def recheck_open(cur, b, dry_run=False, log=None, valuer=None):
 
     On a tuning offseason the receiver's bar carries the $2.5M slack a CPU GM may agree inside
     (`gm_talks.CPU_FLOOR_SLACK`, JR 2026-12-12, M-4692 ruling 2 / W7); a deal fallen more than $2.5M below the
-    full bar still expires. Live and in-season re-check the full bar exactly, so their digests are unchanged."""
+    full bar still expires. Live and in-season re-check the full bar exactly, so their digests are unchanged.
+
+    A negotiated deal (flag `talks:<id>`) is never retired on fairness: the counter paths leave the fairness band
+    out on purpose and JR ruled that a counter-executed deal outside the band is legitimate (M-4692 ruling 3).
+    The re-check passes no valuer to `check_legality`, so the band is simply not one of its gates; every other
+    legality check still applies."""
     out = []
+    window = b.get("window", "IN_SEASON")
+    slack = 0
+    if b.get("tuning") and window == "OFFSEASON":
+        from engines import gm_talks
+        slack = gm_talks.CPU_FLOOR_SLACK
     for p in list(b["open"]):
         deal = {"a": p["team_a_id"], "b": p["team_b_id"], "assets": p["assets"]}
         checks = check_legality(deal, b, None, ignore_booking={asset_key(x) for x in p["assets"]})
@@ -3013,8 +3023,9 @@ def recheck_open(cur, b, dry_run=False, log=None, valuer=None):
                 ok, da, db = accepts(deal, valuer, b)
                 if not ok:
                     who = [f"{abbr(b, t)} surplus ${d / 1e6:+.2f}M" for t, d in ((deal["a"], da), (deal["b"], db))
-                           if d < threshold(b["ctx"][t], False, b.get("window", "IN_SEASON"))]
-                    why = "no longer accepted: " + ", ".join(who) + " (below the GM's threshold)"
+                           if d < threshold(b["ctx"][t], False, window, b.get("tuning")) - slack]
+                    if who:         # a deal inside the tuning-offseason slack is kept (W7)
+                        why = "no longer accepted: " + ", ".join(who) + " (below the GM's threshold)"
         if why:
             out.append((p["id"], why))
             if log:

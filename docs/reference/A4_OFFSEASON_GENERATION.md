@@ -266,9 +266,11 @@ movement is applied between passes offline, so this is generation volume - an up
    by `OFFSEASON_TUNE_THETA_SCALE` (shipped **0.0**); a live database and the in-season and DRAFT_DAY windows read
    1.0, so they are byte-identical. The scale leaves the urgent-need overpay rule (`−$2M × risk_appetite`) alone.
 
-   Grid on fresh filled 2029 clones, stages 1–5, six passes a stage (a deterministic rerun, same digest):
+   Grid on fresh filled 2029 clones, stages 1–5, six passes a stage (a deterministic rerun, same digest). The last
+   column is the funnel protocol's own sum, which counts approved deals as executed after every pass; it is **not**
+   the walk's season total (see the next paragraph).
 
-   | θ scale | talks | agreed | executed (stages) | stalled talks | STALLED rows | + DRAFT_DAY 10 = season total |
+   | θ scale | talks | agreed | executed (stages) | stalled talks | STALLED rows | funnel sum + DRAFT_DAY 10 |
    |---:|---:|---:|---:|---:|---:|---:|
    | 1.0 (parent bar) | 131 | 27 | 27 | 92 | 69 | 37 |
    | 0.75 | 131 | 28 | 28 | 90 | 63 | 38 |
@@ -276,21 +278,43 @@ movement is applied between passes offline, so this is generation volume - an up
    | 0.25 | 133 | 31 | 31 | 87 | 64 | 41 |
    | **0.0 (shipped)** | **140** | **36** | **36** | **80** | **64** | **46** |
 
-   At the shipped setting the season total is **46** — inside 45–84, at its floor — against 37 at the parent bar.
-   This is not rubber-stamping: the bar still refuses a negative initiator surplus, both sides' surpluses stay
-   positive on every executed deal (mean **$3.52M / $2.60M** at 0.0 against $4.65M / $3.97M at 1.0), mean league
-   value received is **$6.88M / $8.48M** against $5.47M / $8.17M, and talks still break down — 37 AGREED, 19 STALLED,
-   **65 WALKED_AWAY** at six passes, and 64 stored STALLED rows. One pass is slightly *lower* at the widened bar
-   (18 against the guard's 21, four of those being the one-sided deals it removed), so the gain is a six-pass
-   effect, not a uniform loosening.
+   **That 46 was never the season total (M-4690 W1, HIGH; measured again by builder-214, M-4695).** The 46 added a
+   DRAFT_DAY count measured on a separate clone to a stage count measured on another. In the tuning walk both live
+   on one database and in one order (`watch_save.lock_tuning_draft_order` stores the draft-day deals APPROVED, then
+   the same DRAFT ingest runs stage 4, whose `recheck_open` re-priced them without the on-the-clock premium), so all
+   ten expired and the walk read **34** (0 draft-day; 8 as no longer accepted, 2 on pick depth). Measured on fresh
+   clones of `madden_tune_audit_dd7a11a_base` through `realpipe.py`, scale 0.0: parent (`1453a2a6`) **34 executed**
+   (41 proposals expired); with W1 alone **41 stage + 8 draft-day = 49** (2 draft-day still fail pick depth); with
+   the W7 slack re-check **40 + 8 = 48**. Nine seeds in the same real order (`season.py`, mark=stop) average **37.4
+   shipped** (0 of 9 at 45+) and **45.6 with W1** (4 of 9 at 45+); the DRAFT_DAY-only digest is unchanged
+   (`03259d9892a819c3`). The A4.offseason gate needs **three seasons each ≥ 45** (mean 45–84), so a 4-of-9 season
+   rate does not clear it; the volume measurement and its binding constraint are in §5.8.
+
+   This is not rubber-stamping: the bar still refuses a negative initiator surplus, talks still break down — 37
+   AGREED, 19 STALLED, **65 WALKED_AWAY** at six passes, and 64 stored STALLED rows — and the surpluses are reported
+   **signed**, as they should be: mean **$3.52M / $2.51M** at 0.0 against $4.65M / $3.97M at 1.0. One executed deal
+   (proposal 300) has the receiver at **−$1.63M** (its floor was +$0.47M): the receiver took it through
+   `gm_talks.CPU_FLOOR_SLACK` after finding no counter above its floor, 7 of 344 executed deals at 0.0 against 1 of
+   265 at 1.0. JR ruled that legitimate (2026-12-12, M-4692 ruling 2), so "both sides' surpluses stay positive"
+   is withdrawn; the funnel's earlier $2.60M averaged absolute values and hid the loss. On numbers, the one-pass
+   drop from 21 to 18 is **noise, not the guard**: none of the 21 was one-sided, and over nine seeds one pass
+   averages **15.7 at 1.0 and 18.6 at 0.0**, because the lower bar lets different packages through and the seeded
+   chooser opens different talks. The six-pass grid above is still a real move.
 
    Measured identity of the untouched paths on the same template: in-season 2028 week 7 gives budget n 12 /
-   e_w 7.333 / p_exec 0.407, 6 proposals (2 APPROVED, 4 STALLED) and the same row digest `fb7d65bbe39c8897` on the
-   widened tree and on `b32c4a0e`; the 2030 DRAFT_DAY class after `lock_order` gives 10 APPROVED and the same row
-   digest `f0344828b5f6aa7d` on both (this report's digest formula, which hashes every stored row with its assets). The live
-   path (a non-`madden_tune_*` clone, filled 2029, stages 1–5, one pass) is the parent exactly: 24 talks, 11
-   executed, 21 stored rows and digest `828180ee934f8e7c` on the widened tree — the same digest audit-cp measured
-   for `b32c4a0e` (ART-0005) — because the gate passes `books["tuning"]`, which is `False` on a live database.
+   e_w 7.333 / p_exec 0.407, the same proposals and the same row digest on the fixed and parent trees
+   (`27f813559580a87b`, builder-214); the 2030 DRAFT_DAY class after `lock_order` gives 10 APPROVED and the same row
+   digest on both (`03259d9892a819c3`, builder-214); the live path (a non-`madden_tune_*` clone, filled 2029, stages
+   1–5, one pass) is the parent exactly: 24 talks, 11 executed, 21 stored rows, digest `29b03a1ef22c946e`, builder
+   formula `828180ee934f8e7c` on the fixed tree — the same digest audit-cp measured for `b32c4a0e` (ART-0005) —
+   because the gate passes `books["tuning"]`, which is `False` on a live database.
+
+   Two corrections in the same fix (builder-214, M-4695): `recheck_open` now honours the $2.5M slack on a tuning
+   offseason (W7: a receiver that agreed inside the slack is not expired by the next pass; a deal fallen more than
+   $2.5M below still expires, and live/in-season keep the full bar), and the two expiry texts name the right side
+   (W6: `threshold` gets `b["tuning"]`). JR's third ruling (a counter-executed deal outside the fairness band is
+   legitimate) is pinned by `test_a_counter_executed_deal_need_not_pass_the_fairness_band`: the re-check never
+   tests fairness (it passes no valuer to `check_legality`), and only the search gate does.
 
 ## 6. Free agency and the "other" churn (A5's side of the handoff)
 
