@@ -506,6 +506,24 @@ argument is only ever about the person inside it.
 - The diva summary machine meeting a college locker room that didn't
   read it.
 
+## College (CFB 27 RTG) — Ohio State, 2029
+
+Lived, not pre-written: the college arc is recorded from the canonical
+dynasty save (`DYNASTY-MUNIVERSE-AUTOSAVE`, preseason 2029 read
+2026-12-12: Ohio State, Freshman, OVR 93, FIVE_STAR, 6'5″, Weight raw
+55 → 215 decoded — the save's freshman listing runs ~5 lb under the
+lore 220, which governs).
+
+**OVR progression (JR-directed, 2026-12-12): production-based, no preset
+curve.** Canonical overalls are comparison instruments and are never
+docked for being user-controlled; JR adjusts roughly every two weeks
+from lived production. The only pinned number is the start: **93** as a
+true freshman (save-verified; tied ~16th nationally in-save, top-six
+among WRs, behind upperclassmen Mills/Wingo at 95/94 — the correct
+shape for the No. 1 player in his high-school class entering college).
+Everything after that is earned game by game in the sim and recorded
+here as it happens; no sophomore/junior targets are pre-written.
+
 ## Future shape (`FIXED-JR` — lived in RTG, not pre-written here)
 
 Three college seasons at **Ohio State**, 2029–31 (`FIXED-JR` school, JR
@@ -598,6 +616,13 @@ built around. See `timeline.md`.
   west-coast writer **Marisol Vega**. Only the school is locked; the
   college experience (roommate, depth chart, the veteran room) stays
   `TBD-RTG`.
+
+- 2026-12-12 — **College section opened; OVR rule recorded (JR-directed).**
+  Canonical save preseason 2029 read: Ohio State, Freshman, OVR 93,
+  FIVE_STAR, 6'5″/215 decoded. JR ruling: Davis's OVR arc is
+  **production-based with no preset curve** (biweekly adjustments from
+  lived games; canonical players are never docked for being
+  user-controlled) — only the 93 start is pinned.
 
 ## JR open questions
 
