@@ -52,10 +52,12 @@ MAX_OPEN = 9                             # IN-SEASON ONLY (a week's engine; the 
 OFFSEASON_LIVE_RANGE = (15, 20)          # the live franchise's target (the parent's 15-20)
 OFFSEASON_TUNE_RANGE = (95, 110)         # a tuning database's PACING target, not the observable. The real
                                          # offseasons run 45-84 (median 74, decision_targets.json), but the engine's
-                                         # talk layer stalls about half its talks and a team opens at most one deal a
-                                         # stage, so an internal target of 95-110 lands the walk in 48-62 executed
-                                         # (A4 §5.8; builder-214, 2026-12-12, M-4695). Was 55-70, which measured
-                                         # 37.4-48.
+                                         # talk layer stalls about two thirds of its talks, an APPROVED deal stays in
+                                         # `b["open"]` until its stop writes it (the books are re-read only after a
+                                         # write), and a team therefore opens 17-25 team-stages a season (at most 5 a
+                                         # stage), so an internal target of 95-110 lands the walk at 55-67 executed
+                                         # by the moved method (A4 §5.8; builder-214, 2026-12-12, M-4695). Was
+                                         # 55-70, which measured 39-53 (mean 45.8, 5 of 9 seeds at 45+).
 OFFSEASON_LIVE_MAX_NEW = MAX_NEW_PER_WEEK
 OFFSEASON_LIVE_MAX_OPEN = MAX_OPEN
 OFFSEASON_TUNE_MAX_NEW = 12              # new proposals a tuning pass may open (the search's own yield is ~5)
@@ -2993,7 +2995,7 @@ def recheck_open(cur, b, dry_run=False, log=None, valuer=None):
     HIGH). Legality and the rejected-player check still apply, and `stale_reason` still retires the deal once its
     pick is gone. The rule is not tuning-gated: the live draft room's proposals get the same protection.
 
-    On a tuning offseason the receiver's bar carries the $2.5M slack a CPU GM may agree inside
+    On a tuning offseason either party's bar carries the $2.5M slack a CPU GM may agree inside
     (`gm_talks.CPU_FLOOR_SLACK`, JR 2026-12-12, M-4692 ruling 2 / W7); a deal fallen more than $2.5M below the
     full bar still expires. Live and in-season re-check the full bar exactly, so their digests are unchanged.
 

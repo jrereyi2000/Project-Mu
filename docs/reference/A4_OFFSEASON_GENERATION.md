@@ -72,7 +72,7 @@ run and records `budget["tuning"]` and `budget["caps"]`.
 
 | constant | live (parent) | tuning | why |
 |---|---|---|---|
-| `OFFSEASON_LIVE_RANGE` / `OFFSEASON_TUNE_RANGE` | 15 / 20 | **95 / 110** (§5.8; was 55/70) | an internal PACING target, not the observable: 55/70 landed the walk at 37–48 because the talk layer stalls about half its talks and a team opens at most one deal a stage |
+| `OFFSEASON_LIVE_RANGE` / `OFFSEASON_TUNE_RANGE` | 15 / 20 | **95 / 110** (§5.8; was 55/70) | an internal PACING target, not the observable: 55/70 landed the walk at 39–53 (mean 45.8, 5 of 9 seeds at 45+) because the talk layer stalls about two thirds of its talks and an APPROVED deal stays in `b["open"]` until its stop writes it, so a team opens 17–25 team-stages a season (at most 5 a stage) |
 | `OFFSEASON_LIVE_MAX_NEW` / `OFFSEASON_TUNE_MAX_NEW` | 6 | 12 a pass | the in-season 6 also capped the offseason at 30 proposals a season |
 | `OFFSEASON_LIVE_MAX_OPEN` / `OFFSEASON_TUNE_MAX_OPEN` | 9 | 24 | same; `MAX_NEW_PER_WEEK`/`MAX_OPEN` stay in-season only (M-3766, test-pinned) |
 | `OFFSEASON_PASSES` (`offseason_passes`) | always 1 | **6** (§5.5) | engine runs a stage; the live driver never multiplies passes |
@@ -169,8 +169,8 @@ movement is applied between passes offline, so this is generation volume - an up
    pass curve 12/21/31, measured at `244fe369` where `offseason_budget`'s `passes` default was bound at import as
    `OFFSEASON_PASSES` **1** — so each of the prototype's six "runs" received a whole stage's budget. Under
    `4a4698f6`'s corrected 1/passes split the curve was **12 / 24 / 25** (1 / 3 / 6 passes) before the sale fix and
-   the guard; **every figure in this paragraph and in the table above is pre-guard and superseded** by §5.1a/§5.1b
-   and §5.7. `OFFSEASON_PASSES` stays at **6**; the volume lever proved to be the acceptance layer (§5.7), not more
+   the guard; **every figure in this paragraph and in the table above is pre-guard and superseded** by §5.7
+   and §5.8. `OFFSEASON_PASSES` stays at **6**; the volume lever proved to be the acceptance layer (§5.7), not more
    passes.
 
    **After the sale fix (builder-212, M-4666 F1, 2026-12-12).** The same funnel on fresh filled 2029 clones of the
@@ -213,8 +213,10 @@ movement is applied between passes offline, so this is generation volume - an up
 
 2. **The `acquired` no-flip rule and cap/roster headroom** bound a season's trades: each executed deal takes 2–4
    players out of the pool and room from both teams. Six passes a stage reach 36 executed with the construction and
-   the widened bar (§5.7) while the talk layer still walks away from 65 of 140 talks, so the 45–84 band is met at its
-   floor (36 + 10 draft-day = 46) and the rest is a talk-layer/patience question. (Rosters average 68.8 against the
+   the widened bar (§5.7) while the talk layer still walks away from 65 of 140 talks. The 45–84 band is **not** met
+   by 36 + a separate clone's 10 draft-day = 46: in the walk's real order that sum was never the season total
+   (§5.7, M-4690 W1) and the 46 figure is withdrawn. The gate's floor is reached only by the §5.8 volume set (nine
+   seeds at 45+), and the residual is a talk-layer/patience question. (Rosters average 68.8 against the
    80-player offseason limit, so headroom is not the FA constraint either — §6.)
 3. **Rounds 2–7 (`run_draft_round`, `ROUND_TRADE_TARGET` 5 a round)** run only when JR presses Start Round in the
    Draft Room; the tuning walk never calls `start_round`, so ~30 a draft of pick trades is structurally absent.
@@ -229,9 +231,10 @@ movement is applied between passes offline, so this is generation volume - an up
    | tuning clone (gate ON) | 10 | 10 APPROVED | 10 |
    | tuning clone, no fill (control) | 10 | 0 | 0 |
 
-   So on the tuning walk the draft-day cap is worth about **+7 offseason trades a season** (3 → 10), far more than
-   the pacing changes add (§4), and the live Draft Room still offers JR at most 3. Without the `actual_pick` fill
-   the channel contributes nothing, whatever the cap.
+   So on the tuning walk the draft-day cap is worth about **+7 offseason trades a season** at the then-shipped
+   cap of 10 (3 → 10; the shipped tuning cap is now 16, M-4695, which adds 2 more in the walk's order), and the live
+   Draft Room still offers JR at most 3. Without the `actual_pick` fill the channel contributes nothing, whatever
+   the cap.
 
 5. **Passes: six a stage on the tuning gate, one live** (measured 2026-12-11, M-4632 F4; re-measured with the
    construction, M-4658, and once more with the empty-return guard and the widened bar, M-4680). The 1/passes split
@@ -284,11 +287,13 @@ movement is applied between passes offline, so this is generation volume - an up
    the same DRAFT ingest runs stage 4, whose `recheck_open` re-priced them without the on-the-clock premium), so all
    ten expired and the walk read **34** (0 draft-day; 8 as no longer accepted, 2 on pick depth). Measured on fresh
    clones of `madden_tune_audit_dd7a11a_base` through `realpipe.py`, scale 0.0: parent (`1453a2a6`) **34 executed**
-   (41 proposals expired); with W1 alone **41 stage + 8 draft-day = 49** (2 draft-day still fail pick depth); with
-   the W7 slack re-check **40 + 8 = 48**. Nine seeds in the same real order (`season.py`, mark=stop) average **37.4
-   shipped** (0 of 9 at 45+) and **45.6 with W1** (4 of 9 at 45+); the DRAFT_DAY-only digest is unchanged
-   (`03259d9892a819c3`). The A4.offseason gate needs **three seasons each ≥ 45** (mean 45–84), so a 4-of-9 season
-   rate does not clear it; the volume measurement and its binding constraint are in §5.8.
+   (its run ended with 10 EXPIRED rows); with W1 alone **41 stage + 8 draft-day = 49** (2 draft-day still fail pick
+   depth); with the W7 slack re-check **40 + 8 = 48**. With the shipped constants (target 95–110, dd cap 16,
+   builder-215) the same realpipe run gives **45 stage + 9 draft-day = 54**, the 4 expiries all draft-day pick
+   depth. Nine seeds in the same real order (`season.py`) land at 39–53 by the
+   mark stand-in and 45–55 by the moved method with W1/W7 (§5.8); the DRAFT_DAY-only digest is unchanged
+   (`03259d9892a819c3`). The A4.offseason gate needs **three seasons each ≥ 45** (mean 45–84); the moved method
+   clears it on this league, and the chosen volume set widens the margin (§5.8).
 
    This is not rubber-stamping: the bar still refuses a negative initiator surplus, talks still break down — 37
    AGREED, 19 STALLED, **65 WALKED_AWAY** at six passes, and 64 stored STALLED rows — and the surpluses are reported
@@ -316,40 +321,90 @@ movement is applied between passes offline, so this is generation volume - an up
    legitimate) is pinned by `test_a_counter_executed_deal_need_not_pass_the_fairness_band`: the re-check never
    tests fairness (it passes no valuer to `check_legality`), and only the search gate does.
 
-8. **Trade volume (JR ruling 1, 2026-12-12, M-4692; builder-214, M-4695).** JR: *more trade volume, do not tolerate
-   low seasons; the A4.offseason gate stands at each season ≥ 45, tune generation/pacing to reach it.* Measured on
-   fresh filled 2029 clones in the **walk's own order** (`season.py`: DRAFT_DAY between stages 3 and 4, approved
-   deals written at each stop, no LLM), nine seeds on one league per config (the shipped seed plus salts a–h):
+8. **Trade volume (JR ruling 1, 2026-12-12, M-4692; builder-214, M-4695; moved method M-4705 F5).** JR: *more
+   trade volume, do not tolerate low seasons; the A4.offseason gate stands at each season ≥ 45, tune
+   generation/pacing to reach it.* Measured on fresh filled 2029 clones in the **walk's own order** (`season.py`:
+   DRAFT_DAY between stages 3 and 4, approved deals written at each stop, no LLM), nine seeds on one league per
+   config (the shipped seed plus salts a–h). **The published figures are the moved method** (`mark=stop, exec=1`:
+   each approved deal runs `front_office._execute`, so players, picks and cap move). The earlier grid marked deals
+   EXECUTED without moving them, and that stand-in lets one owner sell the same pick twice — 91 resold picks over
+   these nine seeds (80 on the baseline), so the mark totals stay here only as the historical record they are:
 
-   | config | totals (nine seeds) | mean | ≥45 | min–max |
-   |---|---|---:|---:|---|
-   | shipped + W1/W7 (passes 6, target 55–70, dd cap 10) | 48 39 47 40 47 44 42 52 53 | **45.8** | **5/9** | 39–53 |
-   | `OFFSEASON_PASSES` 10 (three seeds) | 49 42 49 | 46.7 | 2/3 | 42–49 |
-   | tuned caps 16/32 (three seeds) | 48 39 44 | 43.7 | 1/3 | 39–48 |
-   | DRAFT_DAY cap 16 only (three seeds) | 50 41 47 | 46.0 | 1/3 | 41–50 |
-   | target 80–95 + dd cap 16 (three seeds) | 50 44 57 | 50.3 | 2/3 | 44–57 |
-   | **target 95–110 + dd cap 16 (chosen, nine seeds)** | **54 52 53 49 48 52 56 49 62** | **52.8** | **9/9** | **48–62** |
+   | config | method | totals (nine seeds) | mean | ≥45 | min–max |
+   |---|---|---|---:|---:|---|
+   | shipped + W1/W7 (passes 6, target 55–70, dd cap 10) | mark | 48 39 47 40 47 44 42 52 53 | 45.8 | 5/9 | 39–53 |
+   | **shipped + W1/W7 (passes 6, target 55–70, dd cap 10)** | **moved** | **51 46 46 45 52 55 54 49 55** | **50.3** | **9/9** | **45–55** |
+   | `OFFSEASON_PASSES` 10 (three seeds) | mark | 49 42 49 | 46.7 | 2/3 | 42–49 |
+   | tuned caps 16/32 (three seeds) | mark | 48 39 44 | 43.7 | 1/3 | 39–48 |
+   | DRAFT_DAY cap 16 only (three seeds) | mark | 50 41 47 | 46.0 | 1/3 | 41–50 |
+   | target 80–95 + dd cap 16 (three seeds) | mark | 50 44 57 | 50.3 | 2/3 | 44–57 |
+   | target 95–110 + dd cap 16 (chosen, nine seeds) | mark | 54 52 53 49 48 52 56 49 62 | 52.8 | 9/9 | 48–62 |
+   | **target 95–110 + dd cap 16 (chosen, nine seeds)** | **moved** | **66 67 61 57 58 57 55 55 59** | **59.4** | **9/9** | **55–67** |
 
    The chosen set is the **smallest** that reaches the band on every seed: the pacing target and the draft-day cap.
-   The per-season stage totals are 40–55 plus 5–9 draft-day; budget 216–259 proposals, 144–177 talks, 40–55 agreed
-   and **90–124 stalled talks** every seed, so the ceiling is not a search limit and talks still break down (agreed
-   share 25–31%, no config executed nearly every talk); one-sided packages stay 0.
+   Under the moved method the baseline already clears the 45 floor on 9 of 9 (45–55, mean 50.3), and the chosen set
+   lands 55–67 (mean 59.4); one-sided packages stay 0 and no player is traded twice. A real walk adds save-write
+   refusals the stand-ins do not model (an estimate of about 10 of 19 stage-5 deals lost in earlier walks), which is
+   why the target sits well above 45 rather than at it.
 
    **What did not work, and why.** `OFFSEASON_PASSES` beyond 6 only re-splits the stage's own expectation
-   (`n ~ Poisson(e/(p_exec × passes))` per pass), so ten passes moved the budget 160 → 213 and agreed 40 → 40; the
-   tuned caps never bind because the budget (≤ 32 a stage) is already at the **team-availability ceiling**: a team
-   opens at most one deal a stage (an APPROVED deal stays in `b["open"]` until the stop writes it, and the books
-   are only re-read after a write), so 5 stages × 32 teams bounds the stage proposals and the executed count tops
-   out near 55–62. The widened bar already removed the acceptance limit, so the remaining constraint is the
-   **talk layer's walk-aways**: about two thirds of talks agree nothing. The raised target compensates for that
-   internal loss, not the observable — the gate still reads the executed count, and the target is a pacing
-   control that never appears in the gate. The draft-day cap adds 2–4 because the round-1 channel can propose more
-   than ten trade-ups; 16 is still below the 32 picks. All changes sit behind `is_tuning_cur`: live keeps target
-   15–20, caps 6/9, one pass and a 3-proposal draft-day cap, and the live/in-season digests are unchanged (§5.7).
+   (`n ~ Poisson(e/(p_exec × passes))` per pass), so ten passes moved the budget 160 → 213 and agreed 40 → 40. The
+   tuned caps **do** bind: 119 of 270 passes hit them (96 on the new cap, 23 on the open cap). What bounds the
+   observable is the **team-availability ceiling**: an APPROVED deal stays in `b["open"]` until its stop writes it
+   and the books are re-read only after a write, so a team opens a deal at most once per pass — 17–25 team-stages a
+   season, at most 5 a stage (`used` resets every pass) — and 5 stages × 32 teams keeps the executed count near
+   55–62. (The earlier "budget ≤ 32 a stage" was wrong: a season's budget is 216–259 proposals.) The widened bar
+   already removed the acceptance limit, so the remaining constraint is the **talk layer's walk-aways**: about two
+   thirds of talks agree nothing. The raised target compensates for that internal loss, not the observable — the
+   gate still reads the executed count, and the target is a pacing control that never appears in the gate. The
+   draft-day cap adds 2–4 because the round-1 channel can propose more than sixteen trade-ups; 16 is still below the
+   32 picks. All changes sit behind `is_tuning_cur`: live keeps target 15–20, caps 6/9, one pass and a 3-proposal
+   draft-day cap, and the live/in-season digests are unchanged (§5.7).
 
-   With 9 of 9 seasons at 45+ in-sample, the gate's three-in-a-row requirement is met on this league. The next
-   constraint to revisit is the one-deal-per-team-per-stage rule (it needs books re-read after each write, which is
-   a walk change, not a tuning constant) if the band needs headroom above the current 48–62.
+   With 9 of 9 seasons at 45+ in-sample (55–67 by the moved method), the gate's three-in-a-row requirement is met
+   on this league. The next constraint to revisit is the one-deal-per-team-per-stage rule (it needs books re-read
+   after each write, which is a walk change, not a tuning constant) if the band needs headroom above the current
+   55–67.
+
+9. **A league's first offseason: the stored prior pick curve (M-4705 F1, HIGH; builder-215, 2026-12-12).** A league's
+   first offseason has no draft class with `actual_pick` yet, and `read_fit_rows` takes only classes that have one,
+   so `fit_pick_curve` learned nothing: on a fresh p5loop 2026 clone (cap $341.2M) every pick was valued at
+   **$0.0M**, stage packages therefore undervalued picks, `tuning_clock_trades` stored **0** DRAFT_DAY rows, and the
+   moved-method first offseason read **44 42 40 42** (0 of 4 seeds at 45+).
+
+   Fix: `trade_value.prior_pick_curve(market, cap)` — the **stored prior class**, with no database access — is the
+   2029 class of `madden_tune_audit_dd7a11a_base` (232 picks with `actual_pick`) run through the product's own
+   `fit_pick_curve`: `PRIOR_PICK_OVR` holds its OVR as segments by overall pick and `PRIOR_PICK_HIT_SHARE` its
+   year-1 rookie hits as a **share of that season's cap**, so a smaller-cap league scales them (2026's cap is
+   ≈0.85× 2029's). `fits_from_db(cur, season, prior=None)` uses it only when **no class in the database has actual
+   picks** and only on a **tuning database** (`is_tuning_cur`, the same gate every tuned constant reads): a live
+   league keeps today's curve byte for byte (audit Q2 is still open for JR), and a full or a partial class fits
+   exactly as before. `build_fits(..., prior=..., cap=...)` exposes the same switch to tests.
+
+   | fresh p5loop 2026 clone, no actual picks | pick 1 | 32 | 64 | 128 | 256 |
+   |---|---:|---:|---:|---:|---:|
+   | before (parent, live and tuning alike) | $0.00M | $0.00M | $0.00M | $0.00M | $0.00M |
+   | **tuning clone, after** | **$13.10M** | **$12.28M** | **$7.03M** | **$3.85M** | **$0.80M** |
+   | live-named clone, after (the gate holds) | $0.00M | $0.00M | $0.00M | $0.00M | $0.00M |
+
+   (OVR after: 75.1 / 73.0 / 69.8 / 67.1 / 61.0 at those slots.) Moved-method season totals on one clone, the walk's
+   own order, four seeds (shipped/a/b/c):
+
+   | league, season | before | after | ≥45 | DRAFT_DAY stored (executed) |
+   |---|---|---|---:|---|
+   | p5loop 2026 (first offseason) | 44 42 40 42 | **77 75 80 77** (mean 77.3) | **4/4** | 10 / 11 / 6 / 10 (1 / 9 / 3 / 4) |
+   | protorunc 2027 (has actual picks) | 88 87 85 83 | 88 87 85 83 (unchanged, as designed) | 4/4 | as before |
+   | wndw 2028 (has actual picks) | 71 78 66 67 | 71 78 66 67 (unchanged, as designed) | 4/4 | as before |
+
+   The audit's borrowed-curve prototype lifted the same p5loop seeds to 75/74/77/76; the stored prior curve
+   reproduces it (the values above are within a few per cent pick by pick). One-sided deals stay 0 in every seed. The
+   walk's real order on the filled base (`realpipe.py`, shipped constants) gives **45 stage + 9 draft-day = 54**, the
+   four expiries all draft-day pick depth, and decision_compare's own reading on the clone counts 54 for 2029. Live
+   and in-season are untouched: live offseason digest `29b03a1ef22c946e` / builder formula `828180ee934f8e7c` (21
+   rows, 24 talks, 11 executed), live draft-day cap 3, and 2028 week 7 `27f813559580a87b` with 0 constructed-package
+   calls. Tests (`tests/test_trade_value.py`): no class gives a non-zero, non-increasing curve; a full class and a
+   partial one keep exactly their curve; `fits_from_db` falls back only on a tuning database, and a live-named
+   database with no actual picks keeps the zero curve.
 
 ## 6. Free agency and the "other" churn (A5's side of the handoff)
 
@@ -399,8 +454,10 @@ channel accepted 162 (2026: 152, 2027: 149).
 
 None of the constants changed here is declared in `engines/tuning/tuning_ledger.py` or
 `data/tuning/frozen.json` (`OFFSEASON_TUNE_RANGE`, the offseason caps, `OFFSEASON_PASSES`,
-`MAX_DRAFT_DAY_PROPOSALS` and the construction's `CONSTRUCT_SALARY_POOL` 10, `CONSTRUCT_VALUE_POOL` 6,
-`CONSTRUCT_COMBOS` 3, `PER_CORE_KEEP` 4 and the acceptance widening's `OFFSEASON_TUNE_THETA_SCALE` 0.0 are
-not in `DECLARED`, checked 2026-12-12), so no frozen version was edited and no new ledger row was required. They
-are candidates for the P6-03/P6-05 batch: the values above, the receipt path of this report, and
-`builder-208`/`builder-209`/`builder-211`/`builder-212`/`builder-213` as the recorders.
+`MAX_DRAFT_DAY_PROPOSALS` / `TUNE_MAX_DRAFT_DAY_PROPOSALS` 16, the pick curve's prior class
+(`trade_value.PRIOR_PICK_OVR`, `PRIOR_PICK_HIT_SHARE`, M-4705 F1) and the construction's `CONSTRUCT_SALARY_POOL`
+10, `CONSTRUCT_VALUE_POOL` 6, `CONSTRUCT_COMBOS` 3, `PER_CORE_KEEP` 4 and the acceptance widening's
+`OFFSEASON_TUNE_THETA_SCALE` 0.0 are not in `DECLARED`, checked 2026-12-12), so no frozen version was edited and
+no new ledger row was required. They are candidates for the P6-03/P6-05 batch: the values above, the receipt path
+of this report, and `builder-208`/`builder-209`/`builder-211`/`builder-212`/`builder-213`/`builder-215` as the
+recorders.

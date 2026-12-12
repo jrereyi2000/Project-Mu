@@ -371,7 +371,7 @@ def state(cur, draft_season=None, team_view=None):
 
 
 def draft_day_cap(cur):
-    """The draft-day proposal cap for this database: the tuning walk's 10 on a tuning database
+    """The draft-day proposal cap for this database: the tuning walk's 16 on a tuning database
     (`madden_tune_*`), the live room's 3 otherwise (JR, 2026-12-11, M-4632 F1). The gate lives in
     `gm_trade_engine.is_tuning_cur`; a test double fails closed to the live cap."""
     from engines import gm_trade_engine as ge
@@ -502,7 +502,7 @@ def tuning_clock_trades(cur, draft_season=None, log=print):
     """Run the DRAFT_DAY channel for the tuning walk's whole Round 1 (M-4474 item 7, JR 2026-12-11).
 
     The live room proposes at each pick as JR records it (`clock_trades`, at most 3 a draft live,
-    10 on a tuning database — `draft_day_cap`). A tuning walk reaches DRAFT in one ingest and Madden then sims the
+    16 on a tuning database — `draft_day_cap`). A tuning walk reaches DRAFT in one ingest and Madden then sims the
     class, so the same generation runs here for picks 1-32, capped the same way. A CPU-to-CPU deal is
     stored APPROVED with `auto_approved` (`run_draft_day(auto_approve_cpu=True)`), because a tuning
     league has no JR to confirm it; the league office's `step_engine_trades` writes it in the same
