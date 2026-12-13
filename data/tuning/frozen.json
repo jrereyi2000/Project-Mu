@@ -32947,6 +32947,13 @@
   ],
   "freezes": [
     {
+      "version": "genscale-1",
+      "frozen_by": "JR",
+      "report_path": "docs/reference/P6_05_FREEZE_DECLARATION.md",
+      "run_label": "P6-05",
+      "note": "genscale-1 follow-up freeze 2026-12-13 (JR ruling): offseason generation constants as recorded by builder-221, values unchanged"
+    },
+    {
       "version": "m-3766",
       "frozen_by": "JR",
       "report_path": "data/tuning/seasons/RPLY/decisions_2028.md",

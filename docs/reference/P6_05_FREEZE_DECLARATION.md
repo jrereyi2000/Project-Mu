@@ -10,7 +10,7 @@ The machinery, the tables and the commands are in [`TUNING_LEDGER.md`](TUNING_LE
 
 **Declared by JR on 2026-12-13** (recorded by `orchestrator-19`, first committed in `cbe55573`; the tooling
 defects audit-cp found in it — M-4772 F1/F2 — are fixed in the builder-221 batch, see *How the declaration is
-kept* below). **13 versions are frozen**, all with `frozen_by: JR`, `run_label: P6-05`, and
+kept* below). **13 versions are frozen**, plus `genscale-1` by follow-up declaration on 2026-12-13 (below), all with `frozen_by: JR`, `run_label: P6-05`, and
 `report_path: data/tuning/seasons/RPLY/decisions_2028.md`:
 
 `protorunc-1`, `p4-final`, `p5-12`, `p3-04a`, `m-3766`, `m-4718`, `p4-05`, `p7-01`, `signed_ovr_75`, `v3`,
@@ -18,8 +18,9 @@ kept* below). **13 versions are frozen**, all with `frozen_by: JR`, `run_label: 
 
 The declaration **changes no constant**: `frozen.json` holds 2,528 constants — the 2,520 P6-03/P6-03-extension
 rows plus the 8 `genscale-1` offseason-generation rows recorded on 2026-12-13 — and every one of them is
-byte-identical to the pre-freeze value. `genscale-1` is deliberately **not frozen**: JR has not declared it, and a
-builder never freezes a version itself.
+byte-identical to the pre-freeze value. `genscale-1` was **frozen by JR follow-up declaration on 2026-12-13**
+(report_path: this document, run_label `P6-05`, values unchanged) — a builder never freezes a version itself, so it
+was recorded unfrozen on 2026-12-13 morning and declared by JR later the same day.
 
 ## What the declaration rests on
 
@@ -50,7 +51,7 @@ tunables searched. **No finalist beats the incumbent on every seed**: the search
 the incumbent constants.** That is the reason the freeze changes nothing: the only fits available on this data
 are seed-fragile, and a frozen constant is worth more than a searched one that does not survive revalidation.
 
-## The `genscale-1` version (recorded, not frozen)
+## The `genscale-1` version (recorded and frozen 2026-12-13)
 
 Audit-cp's M-4772 F3 found the offseason generation constants outside the ledger, so the P6-05 freeze did not
 protect the values the A4.offseason tuning actually ships. Recorded 2026-12-13 (`builder-221`, receipt
