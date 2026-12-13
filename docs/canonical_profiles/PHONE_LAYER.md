@@ -66,6 +66,11 @@ The session layer below is **deprecated**. JR's direction of 2026-12-12:
   dead session because it is not held in a session: it is in the store.
   Spawning a per-player or per-person session is now optional and
   temporary — a way to draft prose, not a home for canon.
+- **The chapter is the primary weekly artifact.** The series model
+  (`SERIES.md`) makes each week a ~3,000-word chapter; the phone issue is
+  the companion view derived from the same beat sheet, not the lead
+  output. The phone still holds the canonical texts/DMs/feed, and its
+  facts still come from the save.
 
 What survives unchanged: the grounding rules (below), the national-profile
 tiers and gate, the max-two-threads-per-person rule (structural in the
