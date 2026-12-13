@@ -488,3 +488,9 @@ chart**. Verified against the save (read-only probes, 2026-12-12):
   holds references, never copies.
 - The context pack and packet render the box score and the relevant depth
   charts; the lint may use box-score names/numbers as the grounding set.
+
+**Caveat on `--depth --week` (canon-timeline, 2026-12-12):** the flag
+writes the save's **current** chart beside the week's box, so a backfill
+from an end-of-season checkpoint labels the end-of-season chart with that
+week's id. It is not a historical chart. Only a live week's capture is
+truly that week's chart; backfilled depth is context, not week fact.
