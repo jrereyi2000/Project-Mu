@@ -247,8 +247,12 @@ Band **17.9%–26.5%** of players with ≥8 games in both seasons, median **24.9
   an in-season entry; JR 2026-12-01, M-3321) for players with ≥8 games in both seasons (what
   `decision_compare` reads; offseason loads overwrite `player_seasons.team_id` with post-FA teams or NULL,
   and the `player_season_transitions` MOVED ledger is not used).
-- **Primary suspect:** `free_agency_engine` acceptance bar and counter steps; `contracts_engine` market values;
-  cap growth.
+- **Primary suspect:** measured 2026-12-13 (M-4753, A4_OFFSEASON_GENERATION §6a): **not** the
+  `free_agency_engine` acceptance bar (94–96% of decided offers accept and the FA-to-new-team count is flat across
+  the 2026 and 2027 offseasons) and **not** a constant in offer generation (4× offers, a relaxed depth rule and no
+  cap buffer add ≤5 net-new movers). The drop is the CUTDOWN practice-squad promotion-to-playing rate (57 → 10
+  movers) and the offseason trade volume (37 → 26 mover legs, pre-fix; the current trade tuning projects 17.3% on
+  the pair); total churn, not free agency alone.
 - **Note:** total churn, not free agency alone; break down by `transactions.type` if the total is right but the split is not.
 
 #### A5 by quality tier (report only, JR 2026-12-01)
@@ -458,7 +462,7 @@ A failed gate is a **bug report against a specific engine**, not a mandate to nu
 | Too few 90+ players over 5 seasons | progression `league_term` and `upkeep`, not retirement |
 | Coaches never fired / fired constantly | `coach_hot_seat` thresholds, `owner_patience` config |
 | In-season trades far from 5–21 | `gm_trade_engine` volume and `--talk-stall`; check talks open at all |
-| Team movement too low | `free_agency_engine` acceptance bar; cap growth |
+| Team movement too low | measured 2026-12-13 (A4_OFFSEASON_GENERATION §6a): **not** the FA acceptance bar (94–96% accept; the FA channel is flat pair to pair) — it is the CUTDOWN practice-squad promotion-to-playing rate and the offseason trade volume |
 | Round 1 and round 7 look the same | `scouting_value` / rookie OVR distribution — fix before AI tuning |
 | Rookies never play | `depth_chart_engine` `close_score_window`; `development_opportunity` |
 

@@ -427,6 +427,10 @@ M-3307), not 65. Re-diagnosed on `madden_tune_rply` (read-only) with that limit.
 | COUNTERED rows | 2 | 1 | 2 |
 | accepted AAV / mean years | $11.1M / 3.2 | $10.8M / 3.1 | $10.5M / 3.5 |
 
+**§6a (2026-12-13, builder-219, M-4753) corrects the causation read.** The counts above are right; the 95 → 64 fall
+belongs to the 2028 run's own offseason (the 2028 → 2029 pair), not the 2027 → 2028 A5 drop, which is flat on FA
+and falls on the CUTDOWN practice-squad channel and the offseason trade volume.
+
 - **Headroom at 80 is not the constraint.** Roster counts at the FA stop (`player_seasons`, team rows): mean
   60.5 / 71.3 / 68.8, max 68 / 82 / 74. In 2028 no team is above 74, so every team has at least 6 spots while
   `plan_offers` offers at most `OFFERS_PER_WAVE` 4 a wave — spots bind nothing in 2028. (2027 is the only season
@@ -435,22 +439,66 @@ M-3307), not 65. Re-diagnosed on `madden_tune_rply` (read-only) with that limit.
   of cases; accepted offers average utility 0.816 / 0.838 / 0.825 against a bar of 0.68 at 75 OVR
   (`accept_bar` = 0.68 + 0.005(ovr − 75), clamped 0.55–0.80). Counters are negligible (2 / 1 / 2 rows a season), so
   the counter ladder is not where volume goes.
-- **Corrected cause: fewer qualifying free agents, and one offer a group to the best of them.** `plan_offers` gives
-  a team one offer per need group, to the single best free agent who would start or hold a role (`depth ≤ 2` in a
-  need group, else `≤ 1`) at a cap hit that fits its room. The accepted count is therefore the number of
-  (team, group) pairs that found such a player, not the acceptance rate: 206 offers were aimed at 68 distinct
-  players in 2028 against 257 at 100 in 2027 (3.0 offers a player against 2.6), and the collapse is broad — IOL
-  offers 27 → 29 but accepted 15 → 6, S 29 → 19 / 13 → 7, CB 24 → 13 / 11 → 2, while QB (23 → 26, 1 accepted) and
-  WR offers fell (44 → 24).
-- **What is not measured here:** the free-agent pool is not archived per stage, so "the class itself is thinner"
-  (Mu signs ~95 players a season to 3+ year deals) and "the role/price filter refuses more of it" cannot be
-  separated from stored data. A pool census at the FREE_AGENCY stop is the structural follow-up, and it is where
-  the FA constants would be tuned. **No FA constant was retuned in this batch.**
+- **The seasons in the table are the RUN season, not the pair.** An offseason run fixes its offers' `season` to
+  the league state's own season (`store_offers` gets `plan.season`): the offers that move a player from his 2027
+  team to his 2028 team are the **2027** rows, written by the 2027 offseason (the `stop_02`–`stop_04` series in
+  `data/tuning/seasons/RPLY/`). The 2028 column is the *next* offseason (2028 → 2029), so the fall 95 → 64 is not
+  the 2027 → 2028 A5 drop; it belongs to a pair the window cannot score yet.
+- **Corrected cause at the offer layer: one offer a group to the best of them, and the class is picked over before
+  Mu bids.** `plan_offers` gives a team one offer per need group to the single best free agent who would start or
+  hold a role (`depth ≤ 2` in a need group, else `≤ 1`) at a cap hit that fits its room. The accepted count is the
+  number of (team, group) pairs that found such a player, not the acceptance rate: 206 offers were aimed at 68
+  distinct players in the 2028 offseason against 257 at 100 in 2027. The offer volume is also saturated well
+  below its nominal cap: on the FA-stop shapes, raising `OFFERS_PER_WAVE` from 4 to 16, relaxing the depth rule
+  from 2/1 to 4/3 and dropping the 2% cap buffer moves a wave's offers 58 → 123 but its accepted cross-team
+  established signings only 7 → 12, because the marginal players were going to move anyway (see §6a).
+- **What is not measured here:** which of Madden's own CPU signings Mu could pre-empt by bidding earlier in the
+  offseason. The pool is not archived per stage, and the save's CPU fills rosters between Mu's stages; a pool
+  census at every stop is the structural follow-up. **No FA constant was retuned in this batch.**
 
-The rest of the section stands: only **12 established players a season** reach a new team through free agency (the
-A5-relevant channel) and the bulk of "other" movement is the **CUTDOWN** stop — its 2028 write made **219
-releases** in one ingest (`transactions_engine.cutdown`, confirmed); PRESEASON made 1, waivers 0. 2028's UDFA
-channel accepted 162 (2026: 152, 2027: 149).
+The rest of the section stands: the bulk of "other" movement is roster churn, and the **CUTDOWN** stop's own
+practice-squad pass moves the most players of any Mu stage (§6a); 2028's write made **219 releases** in one
+ingest (`transactions_engine.cutdown`, confirmed). 2028's UDFA channel accepted 162 (2026: 152, 2027: 149).
+
+### 6a. The 2027 → 2028 A5 pair decomposed (2026-12-13, builder-219, M-4753)
+
+A5 counts a player once per pair when he has a team and ≥ 8 games in both seasons (M-3321's last in-season team).
+Decomposing each pair's movers by the Mu record that explains the move (`madden_tune_rply`, read-only), a Mu
+signing being an ACCEPTED `FREE_AGENT`/`UDFA` offer **or** a `sign` edit in `league_office_runs` for that pair's
+offseason (offers of the pair's run season plus its in-season weeks), a Mu trade a `TRADED` contract, and the rest
+Madden's own CPU movement:
+
+| pair | eligible | movers | rate | Mu signing → new team | Mu trade | Madden / no record |
+|---|---:|---:|---:|---:|---:|---:|
+| 2026 → 2027 | 1,172 | 255 | 21.8% | 163 | 37 | 55 |
+| 2027 → 2028 | 1,232 | 174 | 14.1% | 109 | 26 | 39 |
+
+- **Free agency is flat across the two pairs** (163 → 109 movers, of which the FA waves themselves are 76 → 74;
+  the rest are in-season signings and resign-stage/drift signs). The 47-mover gap to the 17.9% floor is therefore
+  **not** an FA acceptance or generation failure.
+- **The largest single item is the CUTDOWN practice-squad channel.** At the 2026 cutdown Mu signed 149 players to
+  practice squads (130 were on that team next season and **57 played 8+ games**); at the 2027 cutdown it signed
+  112 (83 on that team, **10 played 8+**). The signings themselves barely changed; the promotion-to-playing-time
+  did, and only a promoted player with 8+ games counts as a mover. This is the structural remainder: PS promotion
+  priority against street signings (in-season street signings rose 24 → 42 over the same pair), a walk-level
+  change, not a constant.
+- **The second item is the trade channel, and it is already fixed on main.** The 2027 offseason stored 9 executed
+  offseason deals (moving 25 A5 legs); the 2026 offseason 8 (37 legs). Replaying the 2027 offseason in the walk's
+  own function order on a scratch clone at its STAFF snapshot (`madden_tune_builder_219_trade`, current main)
+  executes **48 deals / 104 player legs**, 43 of them established in both seasons and **39 not already movers**:
+  the pair projects 174 + 39 = **213 / 1,232 = 17.3%**. The same replay on the 2026 offseason shape
+  (`madden_tune_builder_219_trade06`) gives 17 deals / 28 legs / 13 new movers → **268 / 1,172 = 22.9%**. That is
+  the already-landed A4.offseason tuning (`OFFSEASON_TUNE_RANGE` 95–110, M-4695/M-4705), measured on this pair
+  rather than assumed; the third pair (2028 → 2029) cannot be scored until 2029's games are played, and the
+  3-season mean needs it.
+- **What a constant cannot do.** The FA generation A/B on the same FA-stop shapes (offers/wave 4 → 16, depth 2/1
+  → 4/3 or 3/2, cap buffer 2% → 0) moves 185 offers to 291 and 68 accepted to 79, but the **net-new A5 movers
+  only 4 → 5** — nearly every extra signing is a player who moves anyway (Madden would sign him elsewhere), so
+  the pair rate stays 14.4–14.5% before the trade channel. A FA constant would be a number moving without the
+  save moving, which the A5 gate would read as noise.
+- **Ledger:** none of `OFFERS_PER_WAVE`, the depth cap, `CAP_BUFFER_SHARE`, `BASE_BAR` or `OFFER_NEED_PREMIUM` is
+  in `tuning_ledger.DECLARED` or `data/tuning/frozen.json` (checked 2026-12-13), and **none was changed**; no
+  frozen version was edited and no new row was required.
 
 ## 7. Ledger
 
