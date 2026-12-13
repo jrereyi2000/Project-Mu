@@ -59,6 +59,22 @@
 // fumbles-lost, so the box derives what the player rows support (sacks = DLINESACKS + ½·DLINEHALFSACK)
 // and names the absent fields in meta.
 //
+// v4 (2026-12-13, audit-h M-4748 / 9f31ccba): the six HIGH/MED defects of the v1-v3 audit are fixed.
+// A return row is a player's ONLY row (a kick/punt returner gets GameOffensiveKPReturnStats or
+// GameDefensiveKPReturnStats *instead of* GameOffensiveStats/GameDefensiveStats, 0 overlap across all
+// three real saves), and it carries his full offense/defense fields, so team totals sum offense across
+// {offense, off_return} and defense across {defense, def_return}, de-duplicated by pgid in case a save
+// ever holds both rows (return rows stay first-class, never dropped). `played` is gated on
+// GameStatus (HomeWon/AwayWon/Tied): CFB reuses bowl/playoff SeasonGame rows for future weeks and
+// leaves the previous season's scores on them, so a non-zero score alone is not a played game. The
+// Player read now requests the schema's PT_* trait fields alongside *Rating, so card.traits_true is
+// populated. GAME_FIELDS carries HomeTeam/AwayTeam, so team_schedule works without another target's
+// GameStats forcing a full read. Weight decodes the schema's full 0..255 range (160..415 lb). Player
+// rows are resolved through a deterministic, refusing lookup (a rostered row beats the TeamIndex 255
+// unsigned/FCS sentinel; two rostered rows or two sentinel rows are an error, never arbitrary).
+// TeamIndex 255 is the shared FCS/unsigned sentinel: such a player has team null and no team_schedule,
+// and in the box an OpposingTeam reference decides his side before TeamIndex is consulted.
+//
 // v2 (2026-12-12, DYNASTY-TEMP end-of-season): each target player also carries
 // `card` (scalar roster-card fields + every *Rating + true PT_* traits, with
 // Height read as inches and Weight decoded raw+160 — verified on Franklin
@@ -71,7 +87,7 @@
 // `team_schedule` (the player's team results for its latest played season,
 // with bowl names resolved through SeasonGame.BowlGame). Top-level `context`
 // carries the Franchise SeasonInfo subset. v1 fields are unchanged.
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'fs';
 import { createHash } from 'crypto';
 import { tmpdir } from 'os';
 import { basename, dirname, join } from 'path';
@@ -79,7 +95,11 @@ import { fileURLToPath, pathToFileURL } from 'url';
 import Franchise from 'madden-franchise';
 import { arrayRefs, arraySlots, decodeRef, plainFields, STAT_KINDS } from './lib.mjs';
 
-export const CFB_READER_VERSION = 3;
+export const CFB_READER_VERSION = 4;
+
+// CFB assigns TeamIndex 255 to all five FCS teams and to every unsigned/unrostered player, so it names
+// no school: it is the shared sentinel, not a team.
+export const UNASSIGNED_TEAM_INDEX = 255;
 
 export const CORNERSTONE_TARGETS = [
   { key: 'davis', pgid: 780785, name: "Trey'mane Davis" },
@@ -113,12 +133,36 @@ export function ratingFieldNames(attrNames) {
   ];
 }
 
-// CFB Player.Weight is stored offset by 160 lb (verified on DYNASTY-TEMP:
-// Franklin raw 27 -> 187, Davis raw 55 -> 215). Outside 0..90 the value is
-// not a weight in this encoding and decodes to null rather than a guess.
-export function decodeWeightLbs(raw) {
-  return Number.isInteger(raw) && raw >= 0 && raw <= 90 ? raw + 160 : null;
+// The Player schema's PT_* behaviour flags (94 of them in C27_468_2). A record only holds the fields
+// readRecords was asked for, so these must be requested or card.traits_true is always empty.
+export function traitFieldNames(attrNames) {
+  return (attrNames ?? []).filter(n => typeof n === 'string' && n.startsWith('PT_'));
 }
+
+// CFB Player.Weight is stored offset by 160 lb in the schema's 0..255 range
+// (verified on DYNASTY-TEMP: Franklin raw 27 -> 187, Davis raw 55 -> 215,
+// Pape Abdoulaye Sy raw 162 -> 322). Anything outside the byte range is not a
+// weight in this encoding and decodes to null rather than a guess.
+export function decodeWeightLbs(raw) {
+  return Number.isInteger(raw) && raw >= 0 && raw <= 255 ? raw + 160 : null;
+}
+
+// Whether a SeasonGame row is a completed game. GameStatus owns this: CFB reuses bowl/playoff rows
+// for future weeks and leaves the PREVIOUS season's scores on Unplayed/Unscheduled/HomeScheduled
+// rows (audit-h M-4748 HIGH-2), so a non-zero score is only a fallback for a row with no status at all
+// (old fixtures). Tied counts: it is a completed game with equal scores.
+const PLAYED_GAME_STATUSES = new Set(['HomeWon', 'AwayWon', 'Tied']);
+export function isPlayedGame(gameStatus, homeScore, awayScore) {
+  if (typeof gameStatus === 'string' && gameStatus.length) return PLAYED_GAME_STATUSES.has(gameStatus);
+  return Boolean((homeScore ?? 0) || (awayScore ?? 0));
+}
+
+// Scrimmage/placeholder SeasonGame rows that are not real games: the `Invalid_` status and the
+// `Practice` placeholder team (audit-h M-4748 LOW-3).
+export function isPlaceholderGameStatus(gameStatus) {
+  return gameStatus === 'Invalid_';
+}
+
 
 // Numeric sums over a player's game rows (GAMERATING is a per-game average,
 // not additive, so it is excluded; every other numeric stat field sums).
@@ -140,7 +184,7 @@ export function summarizeTeamSchedule(games, teamIndex) {
   const mine = (games ?? []).filter(g => {
     const hi = g?.home_team?.team_index;
     const ai = g?.away_team?.team_index;
-    return (hi === teamIndex || ai === teamIndex) && ((g.home_score ?? 0) || (g.away_score ?? 0));
+    return (hi === teamIndex || ai === teamIndex) && isPlayedGame(g?.game_status, g?.home_score, g?.away_score);
   });
   if (!mine.length) return { season_year: null, record: { games: 0, wins: 0, losses: 0, ties: 0, points_for: 0, points_against: 0 }, games: [] };
   const seasonYear = Math.max(...mine.map(g => g.season_year ?? -1));
@@ -173,6 +217,9 @@ export function summarizeTeamSchedule(games, teamIndex) {
 }
 const GAME_FIELDS = [
   'SeasonYear', 'SeasonWeek', 'SeasonWeekType', 'SeasonGameNum',
+  // HomeTeam/AwayTeam are Team references: without them readTeamGames can only match a team when
+  // another target's GameStats happened to force a full table read first (audit-h M-4748 HIGH-4).
+  'HomeTeam', 'AwayTeam',
   'HomeScore', 'AwayScore', 'HomeScoreOT', 'AwayScoreOT', 'GameStatus', 'IsSimmed',
   'HomeScoreQuarter1', 'HomeScoreQuarter2', 'HomeScoreQuarter3', 'HomeScoreQuarter4',
   'AwayScoreQuarter1', 'AwayScoreQuarter2', 'AwayScoreQuarter3', 'AwayScoreQuarter4',
@@ -277,38 +324,73 @@ const statNumber = (row, field) => {
 // Derived team totals from one side's player rows — only sums the stat tables actually carry. The
 // save records no team time of possession, no team turnover total and no fumbles-lost, so none is
 // invented here; sacks are DLINESACKS + ½·DLINEHALFSACK (the load_save convention), rounded to a
-// tenth because a half sack is a real value. Returns are summed from both return tables' KRET*/PRET*
-// fields only — GameOffensiveKPReturnStats repeats a player's offense fields, which are already
-// counted from the offense table.
+// tenth because a half sack is a real value.
+//
+// A return row is first class: a kick/punt returner gets ONLY a GameOffensiveKPReturnStats or
+// GameDefensiveKPReturnStats row (0 overlap with the offense/defense tables across all three real
+// saves), and that row carries his full offense/defense fields as well as KRET*/PRET* (audit-h M-4748
+// HIGH-1). So offense sums across {offense, off_return} and defense across {defense, def_return}. If a
+// save ever holds both rows for one player in one game (a synthetic caller, or a future game build),
+// the rows are de-duplicated by pgid so the player is counted once, not dropped.
+// A row's owner: the Player table row when the reader supplies it (unique per player record, so two
+// different players who happen to share a PresentationId are never merged), else the pgid.
+const rowIdentityKey = row => {
+  if (row?.player_row != null) return `row:${row.player_row}`;
+  if (row?.pgid != null) return `pgid:${row.pgid}`;
+  return null;
+};
+
+export function dedupeStatRows(rows) {
+  const seen = new Set();
+  const out = [];
+  for (const row of rows ?? []) {
+    const key = rowIdentityKey(row);
+    if (key != null) {
+      if (seen.has(key)) continue;
+      seen.add(key);
+    }
+    out.push(row);
+  }
+  return out;
+}
+
 export function deriveTeamTotals(categories) {
   const rows = kind => categories?.[kind] ?? [];
   const sum = (kind, field) => rows(kind).reduce((acc, row) => acc + statNumber(row, field), 0);
+  const sumRows = (list, field) => (list ?? []).reduce((acc, row) => acc + statNumber(row, field), 0);
+  // Offense: the offense table plus every return row that is not already in it (dedupe keeps the
+  // offense row first when a player somehow has both).
+  const offenseRows = dedupeStatRows([...rows('offense'), ...rows('off_return')]);
+  const defenseRows = dedupeStatRows([...rows('defense'), ...rows('def_return')]);
+  // Returns: KRET*/PRET* live only in the two return tables and are never duplicated into the
+  // offense/defense rows, so they are counted from the return tables alone.
+  const returnRows = dedupeStatRows([...rows('off_return'), ...rows('def_return')]);
   const off = {
-    rush_yds: sum('offense', 'RUSHYARDS'),
-    rush_att: sum('offense', 'RUSHATTEMPTS'),
-    rush_td: sum('offense', 'RUSHTDS'),
-    fumbles: sum('offense', 'RUSHFUMBLES'),
-    pass_yds: sum('offense', 'PASSYARDS'),
-    pass_comp: sum('offense', 'PASSCOMPLETED'),
-    pass_att: sum('offense', 'PASSATTEMPTS'),
-    pass_td: sum('offense', 'PASSTDS'),
-    pass_int: sum('offense', 'PASSINTS'),
-    rec: sum('offense', 'RECEIVECATCHES'),
-    rec_yds: sum('offense', 'RECEIVEYARDS'),
-    rec_td: sum('offense', 'RECEIVETDS'),
+    rush_yds: sumRows(offenseRows, 'RUSHYARDS'),
+    rush_att: sumRows(offenseRows, 'RUSHATTEMPTS'),
+    rush_td: sumRows(offenseRows, 'RUSHTDS'),
+    fumbles: sumRows(offenseRows, 'RUSHFUMBLES'),
+    pass_yds: sumRows(offenseRows, 'PASSYARDS'),
+    pass_comp: sumRows(offenseRows, 'PASSCOMPLETED'),
+    pass_att: sumRows(offenseRows, 'PASSATTEMPTS'),
+    pass_td: sumRows(offenseRows, 'PASSTDS'),
+    pass_int: sumRows(offenseRows, 'PASSINTS'),
+    rec: sumRows(offenseRows, 'RECEIVECATCHES'),
+    rec_yds: sumRows(offenseRows, 'RECEIVEYARDS'),
+    rec_td: sumRows(offenseRows, 'RECEIVETDS'),
   };
   off.total_yds = off.rush_yds + off.pass_yds;
   const def = {
-    tackles: sum('defense', 'DEFTACKLES'),
-    assists: sum('defense', 'ASSDEFTACKLES'),
-    tfl: sum('defense', 'DEFTACKLESFORLOSS'),
-    sacks: Math.round((sum('defense', 'DLINESACKS') + 0.5 * sum('defense', 'DLINEHALFSACK')) * 10) / 10,
-    ints: sum('defense', 'DSECINTS'),
-    int_return_yds: sum('defense', 'DSECINTRETURNYARDS'),
-    forced_fumbles: sum('defense', 'DLINEFORCEDFUMBLES'),
-    fumble_recoveries: sum('defense', 'DLINEFUMBLERECOVERIES'),
-    pass_deflections: sum('defense', 'DEFPASSDEFLECTIONS'),
-    safeties: sum('defense', 'DLINESAFETIES'),
+    tackles: sumRows(defenseRows, 'DEFTACKLES'),
+    assists: sumRows(defenseRows, 'ASSDEFTACKLES'),
+    tfl: sumRows(defenseRows, 'DEFTACKLESFORLOSS'),
+    sacks: Math.round((sumRows(defenseRows, 'DLINESACKS') + 0.5 * sumRows(defenseRows, 'DLINEHALFSACK')) * 10) / 10,
+    ints: sumRows(defenseRows, 'DSECINTS'),
+    int_return_yds: sumRows(defenseRows, 'DSECINTRETURNYARDS'),
+    forced_fumbles: sumRows(defenseRows, 'DLINEFORCEDFUMBLES'),
+    fumble_recoveries: sumRows(defenseRows, 'DLINEFUMBLERECOVERIES'),
+    pass_deflections: sumRows(defenseRows, 'DEFPASSDEFLECTIONS'),
+    safeties: sumRows(defenseRows, 'DLINESAFETIES'),
   };
   const kick = {
     fg_made: sum('kicking', 'KICKFGMADE'),
@@ -326,12 +408,12 @@ export function deriveTeamTotals(categories) {
     sacks_allowed: sum('oline', 'OLINESACKSALLOWED'),
   };
   const returns = {
-    kick_returns: sum('off_return', 'KRETATTEMPTS') + sum('def_return', 'KRETATTEMPTS'),
-    kick_return_yds: sum('off_return', 'KRETYARDS') + sum('def_return', 'KRETYARDS'),
-    kick_return_td: sum('off_return', 'KRETTDS') + sum('def_return', 'KRETTDS'),
-    punt_returns: sum('off_return', 'PRETATTEMPTS') + sum('def_return', 'PRETATTEMPTS'),
-    punt_return_yds: sum('off_return', 'PRETYARDS') + sum('def_return', 'PRETYARDS'),
-    punt_return_td: sum('off_return', 'PRETTDS') + sum('def_return', 'PRETTDS'),
+    kick_returns: sumRows(returnRows, 'KRETATTEMPTS'),
+    kick_return_yds: sumRows(returnRows, 'KRETYARDS'),
+    kick_return_td: sumRows(returnRows, 'KRETTDS'),
+    punt_returns: sumRows(returnRows, 'PRETATTEMPTS'),
+    punt_return_yds: sumRows(returnRows, 'PRETYARDS'),
+    punt_return_td: sumRows(returnRows, 'PRETTDS'),
   };
   return { offense: off, defense: def, kicking: kick, oline, returns };
 }
@@ -345,7 +427,9 @@ const byNameThenId = (a, b) => String(a.name ?? '').localeCompare(String(b.name 
 // Every player's game-stat rows, keyed "<tableId>:<row>" -> the Player table row that holds them.
 // Built from the Player.GameStats holders, which is where the save keeps the per-row attribution.
 async function buildStatIndex(franchise) {
-  const playerTable = franchise.getAllTablesByName('Player').sort((a, b) => b.records.length - a.records.length)[0];
+  // `records` is empty until readRecords runs, so sorting by records.length here was a no-op;
+  // a CFB save has one Player table (audit-h M-4748 NIT-1).
+  const playerTable = franchise.getAllTablesByName('Player')[0];
   if (!playerTable) throw new Error('save has no Player table');
   await playerTable.readRecords(BOX_PLAYER_FIELDS);
   const playerTableId = playerTable.header?.tableId ?? playerTable.tableId ?? null;
@@ -370,6 +454,12 @@ async function buildStatIndex(franchise) {
   return { playerTable, playerTableId, refs, holders };
 }
 
+// A `Practice` team row is a scrimmage placeholder, not a school (audit-h M-4748 LOW-3).
+function isPracticeTeam(team) {
+  return [team?.display_name, team?.long_name, team?.nickname]
+    .some(v => normalizeName(v) === 'practice');
+}
+
 async function readGamesForWeek(franchise, tables, seasonYear, week, teamIndex) {
   const games = [];
   for (const t of franchise.getAllTablesByName('SeasonGame')) {
@@ -378,14 +468,22 @@ async function readGamesForWeek(franchise, tables, seasonYear, week, teamIndex) 
     for (const [row, rec] of t.records.entries()) {
       if (!rec || rec.isEmpty) continue;
       if (get(rec, 'SeasonYear') !== seasonYear || get(rec, 'SeasonWeek') !== week) continue;
+      // Scrimmage junk: the `Invalid_` status and the `Practice` placeholder team are not games.
+      if (isPlaceholderGameStatus(get(rec, 'GameStatus'))) continue;
       const game = await resolveGameRecord(tables, rec);
       if (!game) continue;
+      if (isPracticeTeam(game.home_team) || isPracticeTeam(game.away_team)) continue;
       if (teamIndex != null && game.home_team?.team_index !== teamIndex && game.away_team?.team_index !== teamIndex) continue;
       games.push({
         key: `${tableId}:${row}`,
         table_id: tableId,
         row,
         game,
+        // The encoded Team references, so a stat row's OpposingTeam can be matched exactly before
+        // Player.TeamIndex is consulted (TeamIndex 255 is shared by every FCS team and unsigned
+        // player; audit-h M-4748 MED-3).
+        home_ref: get(rec, 'HomeTeam') ?? null,
+        away_ref: get(rec, 'AwayTeam') ?? null,
         meta: {
           date: {
             month: get(rec, 'GameDateMonth') ?? null,
@@ -401,10 +499,14 @@ async function readGamesForWeek(franchise, tables, seasonYear, week, teamIndex) 
   return games.sort((a, b) => (a.game.season_game_num ?? 0) - (b.game.season_game_num ?? 0) || a.key.localeCompare(b.key));
 }
 
+const sameRef = (a, b) => Boolean(a && b && a.table === b.table && a.row === b.row);
+
 // Buckets the stat rows whose SeasonGame is one of `weekGames` by game and side, resolving the player
-// through the stat index. A player's current TeamIndex names his side; when it matches neither team
-// (a player who moved after the game), the row's OpposingTeam decides. Rows whose owner or side
-// cannot be resolved are counted and skipped, never fatal.
+// through the stat index. A row's OpposingTeam reference decides the side first: it is exact, where
+// Player.TeamIndex is not (255 is the shared FCS/unsigned sentinel, so an FCS-vs-FBS game or a player
+// who left the team could misattribute; audit-h M-4748 MED-3). TeamIndex is the fallback for a row
+// whose OpposingTeam is missing or was cleared. Rows whose owner or side cannot be resolved are
+// counted and skipped, never fatal.
 async function collectWeekRows(franchise, tables, statIndex, weekGames) {
   const statTables = new Map();
   for (const [name] of GAME_STAT_TABLES) {
@@ -434,9 +536,21 @@ async function collectWeekRows(franchise, tables, statIndex, weekGames) {
     const game = gameByKey.get(key);
     const homeIndex = game.game.home_team?.team_index ?? null;
     const awayIndex = game.game.away_team?.team_index ?? null;
-    const playerTeam = get(player, 'TeamIndex') ?? null;
-    let side = playerTeam != null && playerTeam === homeIndex ? 'home'
-      : playerTeam != null && playerTeam === awayIndex ? 'away' : null;
+    const homeRef = decodeRef(game.home_ref);
+    const awayRef = decodeRef(game.away_ref);
+    const opponentRef = decodeRef(get(rec, 'OpposingTeam'));
+    let side = null;
+    // The row's OpposingTeam is the other school: an away-team opponent means this row is the home
+    // team's player, and vice versa. Only consulted when both game refs resolved.
+    if (opponentRef && homeRef && awayRef) {
+      if (sameRef(opponentRef, awayRef)) side = 'home';
+      else if (sameRef(opponentRef, homeRef)) side = 'away';
+    }
+    if (!side) {
+      const playerTeam = get(player, 'TeamIndex') ?? null;
+      side = playerTeam != null && playerTeam === homeIndex ? 'home'
+        : playerTeam != null && playerTeam === awayIndex ? 'away' : null;
+    }
     if (!side) {
       const opponent = await resolveTeamRef(tables, get(rec, 'OpposingTeam'));
       const opponentIndex = opponent?.team_index ?? null;
@@ -476,7 +590,7 @@ function buildWeekGameEntry(weekGame, rows, calendarYear) {
     row: weekGame.row,
     ...gameHeader(g, calendarYear),
     is_overtime: weekGame.meta?.is_overtime ?? null,
-    played: Boolean((g.home_score ?? 0) || (g.away_score ?? 0)),
+    played: isPlayedGame(g.game_status, g.home_score, g.away_score),
     date: weekGame.meta?.date ?? { month: null, day: null, day_of_week: null },
     attendance: weekGame.meta?.attendance ?? null,
     home: teamScoreSide(g.home_team, g.home_score, g.home_quarters, g.home_score_ot),
@@ -498,7 +612,7 @@ function scheduleEntry(weekGame, calendarYear) {
     season_game_num: g.season_game_num,
     game_status: g.game_status,
     bowl_name: g.bowl_name,
-    played: Boolean((g.home_score ?? 0) || (g.away_score ?? 0)),
+    played: isPlayedGame(g.game_status, g.home_score, g.away_score),
     home: { team_index: g.home_team?.team_index ?? null, display_name: g.home_team?.display_name ?? null, score: g.home_score ?? null },
     away: { team_index: g.away_team?.team_index ?? null, display_name: g.away_team?.display_name ?? null, score: g.away_score ?? null },
   };
@@ -508,7 +622,9 @@ function scheduleEntry(weekGame, calendarYear) {
 // the schema's (3DRB, C, CB, ...); LockedEntries is not a position. A slot past six is ignored and an
 // empty or foreign slot stays null, so holes keep their depth (Player0 is always the starter).
 async function readDepthData(franchise, tables, teamIndexFilter) {
-  const playerTable = franchise.getAllTablesByName('Player').sort((a, b) => b.records.length - a.records.length)[0];
+  // `records` is empty until readRecords runs, so sorting by records.length here was a no-op;
+  // a CFB save has one Player table (audit-h M-4748 NIT-1).
+  const playerTable = franchise.getAllTablesByName('Player')[0];
   if (!playerTable) throw new Error('save has no Player table');
   await playerTable.readRecords(DEPTH_PLAYER_FIELDS);
   const playerTableId = playerTable.header?.tableId ?? playerTable.tableId ?? null;
@@ -577,9 +693,8 @@ function readJsonIfExists(path) {
   try { return JSON.parse(readFileSync(path, 'utf8')); } catch { return null; }
 }
 
-function writeJsonIfChanged(path, value, previous) {
+function writeJsonIfChanged(path, value) {
   const text = `${JSON.stringify(value, null, 2)}\n`;
-  if (previous != null && JSON.stringify(previous) === JSON.stringify(value)) return false;
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, text);
   return true;
@@ -593,12 +708,36 @@ export function normalizeName(name) {
   return String(name ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
 }
 
+// A pgid or a name can name more than one Player row: CFB reuses PresentationIds (pgid 3472 is Trey
+// Kingston, TeamIndex 1, and Aaron Brisker, TeamIndex 255, on all three real saves) and many names
+// repeat (149 normalized duplicates on DYNASTY-TEMP, 96 with two rostered rows). Resolution is
+// deterministic and refuses to guess, unlike the old first/last-row behaviour (audit-h M-4748 MED-4):
+// a rostered row (TeamIndex other than the 255 sentinel) beats sentinel rows; two rostered rows, or
+// two or more sentinel rows with no rostered row, are an error.
+export function resolvePlayerCandidate(candidates, label) {
+  const list = (candidates ?? []).filter(Boolean);
+  if (!list.length) return null;
+  const rostered = list.filter(c => (c.teamIndex ?? c.record?.TeamIndex) !== UNASSIGNED_TEAM_INDEX);
+  const pool = rostered.length ? rostered : list;
+  if (pool.length === 1) return pool[0];
+  const rows = pool.map(c => c.row).join(', ');
+  const kind = rostered.length ? 'rostered' : 'unrostered';
+  throw new Error(`${label}: ${pool.length} ${kind} players share it (rows ${rows}); refusing to pick one — target the one you mean with --pgid`);
+}
+
 export function parseArgs(argv) {
   const args = { save: null, out: null, targets: [], week: null, depth: false, teamIndex: null, outDir: null };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (a === '--out') args.out = argv[++i] ?? null;
-    else if (a === '--out-dir') args.outDir = argv[++i] ?? null;
+    // A flag whose value is missing is a usage error, not a silent null (audit-h M-4748 NIT-2).
+    const takeValue = flag => {
+      const v = argv[i + 1];
+      if (v === undefined) throw new Error(`${flag} needs a value`);
+      i += 1;
+      return v;
+    };
+    if (a === '--out') args.out = takeValue('--out');
+    else if (a === '--out-dir') args.outDir = takeValue('--out-dir');
     else if (a === '--week') {
       const year = Number(argv[++i]);
       const week = Number(argv[++i]);
@@ -613,7 +752,7 @@ export function parseArgs(argv) {
       const pgid = Number(argv[++i]);
       if (!Number.isInteger(pgid)) throw new Error('--pgid needs an integer PresentationId');
       args.targets.push({ key: null, pgid, name: null });
-    } else if (a === '--name') args.targets.push({ key: null, pgid: null, name: argv[++i] ?? '' });
+    } else if (a === '--name') args.targets.push({ key: null, pgid: null, name: takeValue('--name') });
     else if (a.startsWith('--')) throw new Error(`unknown flag ${a}`);
     else if (!args.save) args.save = a;
     else throw new Error(`unexpected argument ${a}`);
@@ -635,12 +774,18 @@ export function compareGameEntries(a, b) {
 
 async function openCopy(savePath) {
   const dir = mkdtempSync(join(tmpdir(), 'mu-cfb-save-'));
-  const copy = join(dir, basename(savePath));
-  copyFileSync(savePath, copy);
-  const sha256 = sha256File(copy);
-  const sizeBytes = statSync(copy).size;
-  const franchise = await Franchise.create(copy, { autoParse: true, saveOnChange: false });
-  return { franchise, sha256, sizeBytes, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
+  try {
+    const copy = join(dir, basename(savePath));
+    copyFileSync(savePath, copy);
+    const sha256 = sha256File(copy);
+    const sizeBytes = statSync(copy).size;
+    const franchise = await Franchise.create(copy, { autoParse: true, saveOnChange: false });
+    return { franchise, sha256, sizeBytes, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
+  } catch (err) {
+    // Do not leak the temp directory when the copy or the open throws (audit-h M-4748 NIT-3).
+    rmSync(dir, { recursive: true, force: true });
+    throw err;
+  }
 }
 
 // Lazily-read tables cached by id, mirroring pc_save_reader.mjs's tableReader.
@@ -803,6 +948,10 @@ function playerCard(record) {
 
 async function readPlayer(tables, teamsByIndex, record, row, target) {
   const teamIndex = get(record, 'TeamIndex') ?? null;
+  // 255 is the shared FCS/unsigned sentinel, not a school: an unsigned player (or one of the five FCS
+  // teams) gets no team and no team schedule rather than the five FCS teams' games pooled together
+  // (audit-h M-4748 MED-3). The raw team_index is kept so the sentinel is visible.
+  const rosterTeamIndex = teamIndex === UNASSIGNED_TEAM_INDEX ? null : teamIndex;
   const games = await readStatRows(tables, get(record, 'GameStats'));
   const seasonStats = await readStatRows(tables, get(record, 'SeasonStats'));
   seasonStats.sort((a, b) => (a.stats?.SEAS_YEAR ?? Infinity) - (b.stats?.SEAS_YEAR ?? Infinity));
@@ -816,7 +965,7 @@ async function readPlayer(tables, teamsByIndex, record, row, target) {
     position: get(record, 'Position') ?? null,
     overall: get(record, 'OverallRating') ?? null,
     team_index: teamIndex,
-    team: teamsByIndex.get(teamIndex) ?? null,
+    team: rosterTeamIndex == null ? null : teamsByIndex.get(rosterTeamIndex) ?? null,
     jersey_num: get(record, 'JerseyNum') ?? null,
     age: get(record, 'Age') ?? null,
     card: playerCard(record),
@@ -825,7 +974,7 @@ async function readPlayer(tables, teamsByIndex, record, row, target) {
     season_stats: seasonStats,
     awards: { annual: [], all_america: [], weekly: [], last_season_weekly: [] },
     rankings: [],
-    team_schedule: summarizeTeamSchedule([], teamIndex),
+    team_schedule: summarizeTeamSchedule([], rosterTeamIndex),
   };
 }
 
@@ -855,7 +1004,8 @@ async function readSeasonInfo(franchise, tables) {
 }
 
 // Every played SeasonGame involving any of `teamIndexes`, resolved once.
-// Used per target player for team_schedule (latest season via summarize).
+// Used per target player for team_schedule (latest season via summarize). A game counts as played only
+// when GameStatus says so — reused bowl rows keep last season's scores (audit-h M-4748 HIGH-2).
 async function readTeamGames(franchise, tables, teamIndexes) {
   if (!teamIndexes.size) return [];
   const games = [];
@@ -863,19 +1013,24 @@ async function readTeamGames(franchise, tables, teamIndexes) {
     await t.readRecords(GAME_FIELDS);
     for (const rec of t.records) {
       if (!rec || rec.isEmpty) continue;
-      const hi = get(rec, 'HomeTeam');
-      const ai = get(rec, 'AwayTeam');
-      const homeRef = decodeRef(hi);
-      const awayRef = decodeRef(ai);
-      // Cheap pre-filter on team row identity is not available here; resolve
-      // only games whose scores were played, then filter by team_index.
-      if (!((get(rec, 'HomeScore') ?? 0) || (get(rec, 'AwayScore') ?? 0))) continue;
+      if (isPlaceholderGameStatus(get(rec, 'GameStatus'))) continue;
+      if (!isPlayedGame(get(rec, 'GameStatus'), get(rec, 'HomeScore'), get(rec, 'AwayScore'))) continue;
+      // A cheap pre-filter on the decoded team references keeps resolveGameRecord off most rows.
       const g = await resolveGameRecord(tables, rec);
       if (!g) continue;
+      if (isPracticeTeam(g.home_team) || isPracticeTeam(g.away_team)) continue;
       if (teamIndexes.has(g.home_team?.team_index) || teamIndexes.has(g.away_team?.team_index)) games.push(g);
     }
   }
   return games;
+}
+
+// The index of the ranking entry that ranks a player: an entry whose record is a Player (or a Heisman
+// ranking row, which carries its own Player reference). A Coach entry is never a match even when its
+// PresentationId equals a player's.
+export function rankingEntryIndexFor(entries, pgid) {
+  if (pgid == null) return -1;
+  return (entries ?? []).findIndex(e => e && e.pgid != null && e.pgid === pgid && e.player_ref !== false);
 }
 
 // Awards + rankings for the target players, from the Awards holder record.
@@ -955,11 +1110,14 @@ async function readAwards(franchise, tables, playerTableId, playersByRow, rowIde
         }
         entries.push({ position: i + 1, pgid, name, ...extra });
       } else {
-        entries.push({ position: i + 1, pgid, name });
+        // An entry that is not a Player row (a Coach in BestACRankingArray/BestHCRankingArray) has a
+        // PresentationId of its own that can collide with a Player's, so it never matches a player
+        // (audit-h M-4748 LOW-2). It stays in `top` for context.
+        entries.push({ position: i + 1, pgid, name, player_ref: t.name === 'Player' });
       }
     }
     for (const player of playersByRow.values()) {
-      const idx = entries.findIndex(e => e && e.pgid != null && e.pgid === player.pgid);
+      const idx = rankingEntryIndexFor(entries, player.pgid);
       if (idx < 0) continue;
       player.rankings.push({
         category: field,
@@ -972,7 +1130,8 @@ async function readAwards(franchise, tables, playerTableId, playersByRow, rowIde
 }
 
 // Schedule scope line: every SeasonGame table, how many games exist, and the latest played week
-// (played = either score non-zero; scheduled future games carry 0-0).
+// (played = a completed GameStatus; a future week's reused row keeps the previous season's score and
+// is not played — audit-h M-4748 HIGH-2).
 async function readSchedule(franchise) {
   const tables = franchise.getAllTablesByName('SeasonGame');
   let total = 0;
@@ -983,7 +1142,7 @@ async function readSchedule(franchise) {
     for (const g of t.records) {
       if (g.isEmpty) continue;
       total++;
-      if ((get(g, 'HomeScore') ?? 0) || (get(g, 'AwayScore') ?? 0)) {
+      if (isPlayedGame(get(g, 'GameStatus'), get(g, 'HomeScore'), get(g, 'AwayScore'))) {
         played++;
         const candidate = {
           season_year: get(g, 'SeasonYear') ?? null,
@@ -1014,31 +1173,49 @@ export async function readCfbSave(savePath, targets = CORNERSTONE_TARGETS) {
     const tables = makeTables(franchise);
     const teamsByIndex = await buildTeamMap(franchise);
     const playerTables = franchise.getAllTablesByName('Player');
-    const playerTable = playerTables.sort((a, b) => b.records.length - a.records.length)[0];
+    // `records` is empty until readRecords runs, so sorting by records.length here was a no-op;
+    // a CFB save has one Player table (audit-h M-4748 NIT-1).
+    const playerTable = playerTables[0];
     if (!playerTable) throw new Error('save has no Player table');
     let ratingFields = ratingFieldNames(null);
+    let traitFields = [];
     try {
       const attrs = franchise.schemaList?.getSchema?.('Player')?.attributes?.map(a => a.name);
       ratingFields = ratingFieldNames(attrs);
+      traitFields = traitFieldNames(attrs);
     } catch { /* fall back to the static subset above */ }
-    await playerTable.readRecords([...PLAYER_FIELDS, ...ratingFields]);
+    // Request the PT_* trait attributes too: unrequested fields read as null, so card.traits_true was
+    // always [] before v4 (audit-h M-4748 HIGH-3). When the schema list is unreachable, a full read is
+    // the safe fallback (readCfbSave reads the Player table once).
+    if (traitFields.length) await playerTable.readRecords([...PLAYER_FIELDS, ...ratingFields, ...traitFields]);
+    else await playerTable.readRecords();
     const playerTableId = playerTable.header?.tableId ?? playerTable.tableId ?? null;
 
     const byPgid = new Map();
     const byName = new Map();
     const rowIdentity = new Map();
+    const addCandidate = (map, key, candidate) => {
+      const list = map.get(key);
+      if (list) list.push(candidate); else map.set(key, [candidate]);
+    };
     for (const [row, r] of playerTable.records.entries()) {
       if (r.isEmpty) continue;
       const pgid = get(r, 'PresentationId');
-      if (pgid != null && !byPgid.has(pgid)) byPgid.set(pgid, [r, row]);
+      const rowTeamIndex = get(r, 'TeamIndex') ?? null;
+      const candidate = { record: r, row, teamIndex: rowTeamIndex };
+      if (pgid != null) addCandidate(byPgid, pgid, candidate);
       const fullName = `${get(r, 'FirstName') ?? ''} ${get(r, 'LastName') ?? ''}`.trim();
-      byName.set(normalizeName(fullName), [r, row]);
+      const normalized = normalizeName(fullName);
+      if (normalized) addCandidate(byName, normalized, candidate);
       rowIdentity.set(row, { pgid: pgid ?? null, name: fullName || null });
     }
 
     const players = [];
     for (const target of targets) {
-      const hit = target.pgid != null ? byPgid.get(target.pgid) : byName.get(normalizeName(target.name));
+      const label = target.pgid != null ? `pgid ${target.pgid}` : `name ${JSON.stringify(target.name ?? '')}`;
+      const hit = target.pgid != null
+        ? resolvePlayerCandidate(byPgid.get(target.pgid), label)
+        : resolvePlayerCandidate(byName.get(normalizeName(target.name)), label);
       if (!hit) {
         players.push({
           key: target.key ?? null, found: false, pgid: target.pgid ?? null, name: target.name ?? null,
@@ -1047,17 +1224,21 @@ export async function readCfbSave(savePath, targets = CORNERSTONE_TARGETS) {
           rankings: [], team_schedule: summarizeTeamSchedule([], null),
         });
       } else {
-        players.push(await readPlayer(tables, teamsByIndex, hit[0], hit[1], target));
+        players.push(await readPlayer(tables, teamsByIndex, hit.record, hit.row, target));
       }
     }
 
     const playersByRow = new Map();
     for (const p of players) if (p.found && p.row != null) playersByRow.set(p.row, p);
     await readAwards(franchise, tables, playerTableId, playersByRow, rowIdentity);
-    const teamIndexes = new Set(players.filter(p => p.found && p.team_index != null).map(p => p.team_index));
+    const teamIndexes = new Set(players
+      .filter(p => p.found && p.team_index != null && p.team_index !== UNASSIGNED_TEAM_INDEX)
+      .map(p => p.team_index));
     const teamGames = await readTeamGames(franchise, tables, teamIndexes);
     for (const p of players) {
-      if (p.found) p.team_schedule = summarizeTeamSchedule(teamGames, p.team_index);
+      if (!p.found) continue;
+      const rosterTeamIndex = p.team_index === UNASSIGNED_TEAM_INDEX ? null : p.team_index;
+      p.team_schedule = summarizeTeamSchedule(teamGames, rosterTeamIndex);
     }
 
     return {
@@ -1116,11 +1297,15 @@ export async function readCfbFacts(savePath, options = {}) {
       const dir = weekDir(outRoot, target.calendar_year, options.week.week);
       const metaPath = join(dir, 'meta.json');
       const previous = readJsonIfExists(metaPath);
+      // Same bytes and version is not enough: an output file deleted from disk must be rewritten
+      // (audit-h M-4748 LOW-1).
       const same = previous && previous.reader_version === CFB_READER_VERSION
         && previous.source?.sha256 === sha256
         && previous.season?.season_year === target.season_year
         && previous.week?.week === options.week.week
-        && (previous.team_filter ?? null) === teamIndex;
+        && (previous.team_filter ?? null) === teamIndex
+        && existsSync(join(dir, 'box.json'))
+        && existsSync(join(dir, 'schedule.json'));
       if (same) {
         written.skipped.push(metaPath);
         written.week = previous;
@@ -1201,17 +1386,23 @@ export async function readCfbFacts(savePath, options = {}) {
       } else if (currentCalendarYear != null) {
         dir = depthDir(outRoot, currentCalendarYear);
       } else {
-        throw new Error('cannot place the depth chart: the save has no SeasonInfo.BaseCalendarYear; pass --week <calendarYear> <week>');
+        const missing = [
+          saveState.current_calendar_year == null ? 'SeasonInfo.CurrentSeasonYear' : null,
+          saveState.base_calendar_year == null ? 'SeasonInfo.BaseCalendarYear' : null,
+        ].filter(Boolean);
+        throw new Error(`cannot place the depth chart: the save has no ${missing.join(' or ')}; pass --week <calendarYear> <week>`);
       }
       const metaPath = join(dir, 'depth.meta.json');
       const previous = readJsonIfExists(metaPath);
       const same = previous && previous.reader_version === CFB_READER_VERSION
         && previous.source?.sha256 === sha256
         && (previous.season?.calendar_year ?? null) === currentCalendarYear
-        && (previous.team_filter ?? null) === teamIndex;
+        && (previous.team_filter ?? null) === teamIndex
+        && existsSync(join(dir, 'depth.json'));
       if (same) {
         written.skipped.push(metaPath);
         written.depth = previous;
+        written.files.push(join(dir, 'depth.json'), metaPath);
       } else {
         const teams = await readDepthData(franchise, tables, teamIndex);
         const filledSlots = teams.reduce((acc, t) => acc + t.summary.filled_slots, 0);
