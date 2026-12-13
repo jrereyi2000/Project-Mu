@@ -2016,3 +2016,136 @@ def test_the_construction_prefilter_sees_the_reservation():
     assert ge._construction_gap(*args) is not None
     b = _pending(b, deal([pl(902, 2, 1), pk(4, 1, 1, 2)]), 7009)        # reserves $6M of the $9M
     assert ge._construction_gap(*args) is None
+
+
+# ---------------- M-4735 T1/T2: ART-0015's missing tests and the re-check expiry release ----------------
+class RCur:
+    """INSERT ... RETURNING id gives 8001, 8002...; every other statement is accepted (ART-0015)."""
+    def __init__(self):
+        self.n = 8000
+        self.rowcount = 1
+
+    def execute(self, q, a=None):
+        self.q = q
+        return self
+
+    def fetchone(self):
+        self.n += 1
+        return (self.n,)
+
+    def fetchall(self):
+        return []
+
+
+def two(cap_a):
+    """Two $6M buys for team 1 (ART-0015): `one` reserves on approval, `two_` is the deal that must not also fit."""
+    b = offseason_books(extra=_two_receivers(), cap_a=cap_a)
+    b["open"] = []
+    return (ge.finish_books(b), deal([pl(901, 2, 1), pk(4, 1, 1, 2)]),
+            deal([pl(902, 2, 1), pk(5, 1, 1, 2)]))
+
+
+def test_recheck_expires_only_as_many_deals_as_the_cap_needs():
+    """M-4735 T2 (ART-0015): $10M of room and two approved $6M deals. Each alone excludes only its own reservation,
+    so both look illegal; the first expiry must release its reservation before the second is tested, leaving one
+    kept. On c7f89d5e both expire."""
+    b, one, two_ = two(10_000_000)
+    b = _pending(_pending(b, one, 1), two_, 2)
+    assert [i for i, _ in ge.recheck_open(RCur(), b)] == [1]
+
+
+def test_a_dry_run_recheck_expires_only_as_many_deals_as_the_cap_needs():
+    """M-4735 T2: a dry run releases the expired deal's reservation in memory too, so it reports the same expiry
+    list as a write (and leaves the kept deal's own reservation in the ledger)."""
+    b, one, two_ = two(10_000_000)
+    b = _pending(_pending(b, one, 1), two_, 2)
+    assert [i for i, _ in ge.recheck_open(RCur(), b, dry_run=True)] == [1]
+    assert b["reserved_cap"] == {1: 6_000_000}                      # the kept deal still reserves its own $6M
+
+
+def test_recheck_open_keeps_a_deal_only_its_own_reservation_would_fail():
+    """M-4725 case 3 (ART-0015): a deal that fits once its own reservation is excluded must not expire. Counting
+    the deal's own reservation against it expires a valid deal (the surviving mutant)."""
+    b, one, _ = two(7_500_000)                                      # $6M leaves $1.5M, above the $1M margin
+    assert ge.recheck_open(RCur(), _pending(b, one, 1)) == []
+
+
+def test_store_approved_reserves_at_once():
+    """M-4705 F4 (ART-0015): an APPROVED store appends the deal to `b["open"]` and refreshes the ledger inside the
+    same call, so the next deal in the stage is priced against it (the `store` mutations 3 and 4)."""
+    b, one, two_ = two(10_000_000)
+    one = dict(one, da=0, db=0, la=0, lb=0, trigger="NEED", legality=ge.check_legality(one, b))
+    assert ge.store(RCur(), b, one, ge.Valuer(b, FITS), {}, status="APPROVED")
+    assert b["reserved_cap"] == {1: 6_000_000}
+    assert not ge.check_legality(two_, b)["cap"]["ok"]
+
+
+def test_proposed_deals_do_not_reserve():
+    """M-4705 F4 (ART-0015): only an APPROVED deal reserves; a PROPOSED offer is not a commitment."""
+    b, one, _ = two(10_000_000)
+    assert _pending(b, one, 1, status="PROPOSED")["reserved_cap"] == {}
+
+
+def test_a_cap_saving_deal_is_still_legal_over_a_spent_reservation():
+    """M-4705 F4 (ART-0015): the reservation gate keeps the deal's own delta in it, so a salary dump that improves
+    the cap is legal even when the team has already reserved more room than it has (the dump-exception mutant)."""
+    b, one, _ = two(10_000_000)
+    b = _pending(b, one, 1)
+    b["reserved_cap"] = {2: 999_000_000}                            # team 2 sheds $6M in `two_`
+    assert ge.check_legality(deal([pl(902, 2, 1)]), dict(b, reserved_cap={2: 999_000_000}))["cap"]["ok"]
+
+
+def test_the_construction_prefilter_sees_the_counterparts_reservation():
+    """M-4735 T1 (ART-0015): the tuning construction prices both sides; a package whose counterpart takes on salary
+    must not be built once that team's pending approvals have consumed its room. Only the counterpart's half is
+    reserved here, so ignoring exactly that reservation (the surviving prefilter mutant) builds it."""
+    extra = [make_player(901, 2, "WR", 80, hit=6_000_000, end=2038),
+             make_player(903, 1, "WR", 87, hit=12_000_000, end=2038),   # high salary, league value near 901's
+             make_player(904, 1, "WR", 75, hit=6_000_000, end=2038)]
+    b = offseason_books(extra=extra, cap_a=50_000_000, cap_b=10_000_000)
+    core, ret = [pl(901, 2, 1)], [pl(903, 1, 2)]                    # initiator 1; counterpart 2 takes $6M net
+    args = (b, ge.Valuer(b, FITS), 1, 2, core, ret, [])
+    assert ge._construction_gap(*args) is not None                  # fits the written books
+    b = _pending(b, deal([pl(904, 1, 2), pk(4, 1, 1, 2)]), 7010)    # reserves $6M of team 2's $10M
+    assert b["reserved_cap"] == {2: 6_000_000}
+    assert ge._construction_gap(*args) is None                      # the counterpart's half no longer fits
+
+
+def _run_week_real_recheck(monkeypatch, b):
+    """run_week with its database boundaries and search replaced but its own re-check and release block real."""
+    import engines.gm_direction as gd
+    import engines.gm_talks as gt
+    monkeypatch.setattr(ge, "read_proposals", lambda *a, **k: [])
+    monkeypatch.setattr(ge, "expire_stale", lambda *a, **k: [])
+    monkeypatch.setattr(ge, "read_books", lambda *a, **k: b)
+    monkeypatch.setattr(ge, "injury_triggers", lambda books: {})
+    monkeypatch.setattr(ge, "initiator_order", lambda books, rng: ([], []))
+    monkeypatch.setattr(ge, "is_tuning_cur", lambda cur: True)
+    monkeypatch.setattr(ge, "run_budget", lambda *a, **k: (
+        {"target": 0, "executed": 0, "e_w": 0.0, "p_exec": 0.0, "n": 0}, 9))
+    monkeypatch.setattr(ge.tv, "fits_from_db", lambda cur, season: FITS)
+    monkeypatch.setattr(gd, "read_league", lambda *a, **k: {})
+    monkeypatch.setattr(gd, "compute", lambda rows, week: {})
+    monkeypatch.setattr(gd, "write", lambda *a, **k: None)
+    empty = {"talks": [], "agreed": [], "stalled": [], "teams": set()}
+    monkeypatch.setattr(gt, "resume_talks", lambda *a, **k: empty)
+    monkeypatch.setattr(gt, "run_talks", lambda *a, **k: dict(empty))
+    return ge.run_week(object(), SEASON, ge.OFFSEASON_WEEK, dry_run=True, log=lambda m: None)
+
+
+def test_run_week_drops_an_expired_deal_before_the_search_and_releases_its_reservation(monkeypatch):
+    """M-4735 T1 (ART-0015 items 6 and 7), driven through `run_week` itself: the re-check expires a deal whose own
+    cap row has shrunk, and the run must drop it from `b["open"]`, clear its booking AND refresh the ledger before
+    the search. Removing the drop block leaves the deal booked and reserved; removing the refresh alone leaves the
+    stale reservation (both mutants survive otherwise)."""
+    b = offseason_books(extra=_two_receivers(), cap_a=10_000_000)
+    first = deal([pl(901, 2, 1), pk(4, 1, 1, 2)])
+    b = _pending(b, first, 7101)
+    b["cap"][1]["cap_space"] = 2_000_000                            # the deal no longer fits the written books
+    b = ge.finish_books(b)
+    assert b["reserved_cap"] == {1: 6_000_000}
+    rep = _run_week_real_recheck(monkeypatch, b)
+    assert [pid for pid, _ in rep["rechecked"]] == [7101]
+    assert all(p["id"] != 7101 for p in b["open"])                  # dropped before the search
+    assert 901 not in b["booked_players"] and (2037, 4, 1) not in b["booked_picks"]
+    assert b["reserved_cap"] == {} and b["_reserved_by_pid"] == {}  # the ledger is refreshed

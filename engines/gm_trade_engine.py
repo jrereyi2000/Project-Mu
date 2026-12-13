@@ -1179,6 +1179,22 @@ def reserved_for(b, tid, ignore=()):
     return r
 
 
+def release_reservation(b, pid):
+    """Give one expired deal's reservation back at once (M-4735 T2). `recheck_open` tests the open deals in turn,
+    so a deal that expires earlier in the same pass must stop counting against the next one: with $10M of room
+    and two approved $6M deals, each alone excludes only its own reservation and both look illegal, when dropping
+    one is enough. Same gate as `refresh_reservations` (tuning, offseason/draft day); a live or in-season re-check
+    keeps the parent's bookkeeping exactly. A dry run releases in memory too, so its report matches a write."""
+    if not b.get("tuning") or b.get("window") not in ("OFFSEASON", "DRAFT_DAY"):
+        return
+    per = b.setdefault("_reserved_by_pid", {}).pop(pid, None) or {}
+    cap = b.setdefault("reserved_cap", {})
+    for t, amt in per.items():
+        cap[t] = cap.get(t, 0) - amt
+        if cap[t] <= 0:
+            cap.pop(t, None)
+
+
 def roster_count(b, tid):
     """Players counting toward the roster limit: the team's players not on injured reserve (NFL rule; practice-squad
     players aren't in the books)."""
@@ -3116,6 +3132,10 @@ def recheck_open(cur, b, dry_run=False, log=None, valuer=None):
                 log(f"  #{p['id']} {why}")
             if not dry_run:
                 set_status(cur, p["id"], "EXPIRED", why)
+            # release this deal's reservation before the next one is tested (M-4735 T2): two approved deals that
+            # no longer fit together must expire one, not both. Tuning only, and on a dry run too, so the report
+            # matches a write.
+            release_reservation(b, p["id"])
     return out
 
 
