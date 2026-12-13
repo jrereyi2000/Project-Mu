@@ -9,6 +9,7 @@ The contract the tests pin: one row per (constant, version), a value validated a
 report path and run label accepted explicitly, a frozen version immutable, and `diff` reporting what a freeze
 declaration will cite.
 """
+import copy
 import hashlib
 import json
 import os
@@ -431,9 +432,8 @@ def test_frozen_json_snapshot_is_valid_and_canonical():
     frozen_path = os.path.join(ROOT, "data", "tuning", "frozen.json")
     payload = json.loads(open(frozen_path, encoding="utf-8").read())
     assert payload["schema"] == "mu-tuning-ledger-v1"
-    assert payload["freezes"] == []
     constants = payload["constants"]
-    assert payload["constant_count"] == len(constants) == 2520
+    assert payload["constant_count"] == len(constants) == 2528
     seen = set()
     for row in constants:
         name = row["constant_name"]
@@ -453,6 +453,24 @@ def test_frozen_json_snapshot_is_valid_and_canonical():
     assert by_name["retirement.active_guards.signed_ovr_min"]["value"] == "75"
     assert by_name["free_agency.facility_refusal_band"]["value"] == "F"
     assert by_name["transactions.roster_limit"]["value"] == "65"
+    # P6-05 (M-4771, M-4772 F1): the declaration is committed with the constants and is what a rebuild restores.
+    frozen = payload["freezes"]
+    assert len(frozen) == 13
+    assert {row["version"] for row in frozen} == {
+        "protorunc-1", "p4-final", "p5-12", "p3-04a", "m-3766", "m-4718", "p4-05", "p7-01", "signed_ovr_75",
+        "v3", "v1", "p8-10", "p1-10",
+    }
+    for row in frozen:
+        assert row["frozen_by"] == "JR"
+        assert row["run_label"] == "P6-05"
+        assert row["report_path"] == "data/tuning/seasons/RPLY/decisions_2028.md"
+        assert row["note"]
+    # M-4772 F3: the offseason generation constants are declared, and their version is deliberately NOT frozen.
+    for name in ("OFFSEASON_TUNE_RANGE[0]", "OFFSEASON_TUNE_RANGE[1]", "OFFSEASON_TUNE_MAX_NEW",
+                 "OFFSEASON_TUNE_MAX_OPEN", "OFFSEASON_PASSES", "OFFSEASON_TUNE_THETA_SCALE",
+                 "draft_room.MAX_DRAFT_DAY_PROPOSALS", "draft_room.TUNE_MAX_DRAFT_DAY_PROPOSALS"):
+        assert by_name[name]["version"] == "genscale-1", name
+    assert "genscale-1" not in {row["version"] for row in frozen}
 
 
 def test_clearance_entries_verifies_report_sha256_and_flattens(tmp_path):
@@ -501,13 +519,58 @@ def test_cli_populate_and_export_roundtrip_from_frozen_json(monkeypatch, capsys,
     cli, connect, cur = _cli(monkeypatch)
     frozen_path = os.path.join(ROOT, "data", "tuning", "frozen.json")
     assert cli.main(["populate", "--from-json", frozen_path, "--dsn", "x"], connect=connect) == 0
-    assert "populated 2520 constant rows" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "populated 2528 constant rows" in out
+    assert "restored 13 freeze declarations" in out
 
     out_json = tmp_path / "exported.json"
     assert cli.main(["export", "--dsn", "x", "--out", str(out_json)], connect=connect) == 0
-    assert "exported 2520 constants" in capsys.readouterr().out
+    assert "exported 2528 constants" in capsys.readouterr().out
     assert json.loads(out_json.read_text(encoding="utf-8")) == json.loads(open(frozen_path, encoding="utf-8").read())
-    assert len(led.show(cur)) == 2520
+    assert len(led.show(cur)) == 2528
+    assert {row["version"] for row in led.list_freezes(cur)} == {
+        row["version"] for row in json.loads(open(frozen_path, encoding="utf-8").read())["freezes"]
+    }
+
+
+def test_populate_restores_the_freeze_and_refuses_to_change_it(monkeypatch, capsys):
+    """M-4772 F1/F2: after `populate` a frozen version is immutable, and its legacy constant cannot be replaced."""
+    cli, connect, cur = _cli(monkeypatch)
+    frozen_path = os.path.join(ROOT, "data", "tuning", "frozen.json")
+    assert cli.main(["populate", "--from-json", frozen_path, "--dsn", "x"], connect=connect) == 0
+    capsys.readouterr()
+    assert led.is_frozen(cur, "v3") and led.is_frozen(cur, "p4-final")
+    assert cli.main(["add", "--constant", "TALK_STALL", "--value", "0.5", "--version", "v3", "--replace",
+                     "--dsn", "x"], connect=connect) == 1
+    assert "v3 is frozen" in capsys.readouterr().err
+    assert led.show(cur, constant="TALK_STALL", version="v3")[0]["value"] == "0.6"
+
+
+def test_populate_restates_a_frozen_version_only_when_it_is_identical(monkeypatch, capsys, tmp_path):
+    """A rebuild may re-state a frozen version, never edit it: a changed value under a frozen version is refused."""
+    cli, connect, cur = _cli(monkeypatch)
+    frozen_path = os.path.join(ROOT, "data", "tuning", "frozen.json")
+    payload = json.loads(open(frozen_path, encoding="utf-8").read())
+    assert cli.main(["populate", "--from-json", frozen_path, "--dsn", "x"], connect=connect) == 0
+    capsys.readouterr()
+
+    # Identical snapshot: a rebuild with --replace re-states the frozen rows and the declaration.
+    assert cli.main(["populate", "--from-json", frozen_path, "--dsn", "x", "--replace"], connect=connect) == 0
+    out = capsys.readouterr().out
+    assert "populated 2528 constant rows" in out and "restored 13 freeze declarations" in out
+    assert len(led.list_freezes(cur)) == 13
+
+    # A snapshot that would change a frozen constant is refused, and the stored row keeps its value.
+    tampered = copy.deepcopy(payload)
+    for row in tampered["constants"]:
+        if row["constant_name"] == "TALK_STALL":
+            row["value"] = "0.5"
+    tampered_path = tmp_path / "frozen_tampered.json"
+    tampered_path.write_text(json.dumps(tampered), encoding="utf-8")
+    assert cli.main(["populate", "--from-json", str(tampered_path), "--dsn", "x", "--replace"],
+                    connect=connect) == 1
+    assert "v3 is frozen" in capsys.readouterr().err
+    assert led.show(cur, constant="TALK_STALL", version="v3")[0]["value"] == "0.6"
 
 
 def test_cli_populate_refuses_non_scratch_database(monkeypatch, capsys):
@@ -533,7 +596,7 @@ def test_cli_populate_refuses_non_scratch_database(monkeypatch, capsys):
 
 def test_frozen_json_matches_live_code_constants():
     import dataclasses
-    from engines import free_agency_engine, gm_trade_engine, progression, retirement_policy, transactions_engine
+    from engines import draft_room, free_agency_engine, gm_trade_engine, progression, retirement_policy, transactions_engine
     from engines.gm_direction import SLOTS as gm_direction_slots
     from engines.inbox import voice as inbox_voice
     from engines.tuning import supersim_loop
@@ -554,6 +617,14 @@ def test_frozen_json_matches_live_code_constants():
         "MAX_OPEN": gm_trade_engine.MAX_OPEN,
         "IN_SEASON_MAX_OPEN": gm_trade_engine.IN_SEASON_MAX_OPEN,
         "MAX_BLOCKBUSTERS": gm_trade_engine.MAX_BLOCKBUSTERS,
+        "OFFSEASON_TUNE_RANGE[0]": gm_trade_engine.OFFSEASON_TUNE_RANGE[0],
+        "OFFSEASON_TUNE_RANGE[1]": gm_trade_engine.OFFSEASON_TUNE_RANGE[1],
+        "OFFSEASON_TUNE_MAX_NEW": gm_trade_engine.OFFSEASON_TUNE_MAX_NEW,
+        "OFFSEASON_TUNE_MAX_OPEN": gm_trade_engine.OFFSEASON_TUNE_MAX_OPEN,
+        "OFFSEASON_PASSES": gm_trade_engine.OFFSEASON_PASSES,
+        "OFFSEASON_TUNE_THETA_SCALE": gm_trade_engine.OFFSEASON_TUNE_THETA_SCALE,
+        "draft_room.MAX_DRAFT_DAY_PROPOSALS": draft_room.MAX_DRAFT_DAY_PROPOSALS,
+        "draft_room.TUNE_MAX_DRAFT_DAY_PROPOSALS": draft_room.TUNE_MAX_DRAFT_DAY_PROPOSALS,
         "supersim_loop.NOISE_FLOOR": supersim_loop.NOISE_FLOOR,
         "supersim_loop.GAIN": supersim_loop.GAIN,
         "retirement.policy_version": retirement_policy.CALIBRATED_POLICY_VERSION,
@@ -794,12 +865,22 @@ def test_pg_populate_and_export_roundtrip_byte_identical_to_frozen_json(monkeypa
         conn.execute(open(MIGRATION).read())
 
     assert cli.main(["populate", "--from-json", frozen_path, "--dsn", PG_DSN], connect=None) == 0
-    assert "populated 2520 constant rows" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "populated 2528 constant rows" in out
+    assert "restored 13 freeze declarations" in out
     assert cli.main(["export", "--dsn", PG_DSN, "--out", str(out_json)], connect=None) == 0
-    assert "exported 2520 constants" in capsys.readouterr().out
+    assert "exported 2528 constants" in capsys.readouterr().out
     assert out_json.read_bytes() == open(frozen_path, "rb").read()
 
+    # M-4772 F2: the restored declaration is enforced — a frozen version refuses a replace right after populate.
+    assert cli.main(["add", "--constant", "TALK_STALL", "--value", "0.5", "--version", "v3", "--replace",
+                     "--dsn", PG_DSN], connect=None) == 1
+    assert "v3 is frozen" in capsys.readouterr().err
+    assert cli.main(["show", "--constant", "TALK_STALL", "--dsn", PG_DSN, "--json"], connect=None) == 0
+    assert json.loads(capsys.readouterr().out)[0]["value"] == "0.6"
+
     with psycopg.connect(PG_DSN, autocommit=True) as conn:
+        assert conn.execute("SELECT count(*) FROM tuning_ledger_freezes").fetchone()[0] == 13
         conn.execute("DROP TABLE IF EXISTS tuning_ledger_freezes, tuning_ledger")
 
 
@@ -828,7 +909,9 @@ def test_cli_export_canonical_is_byte_identical_to_frozen_json(monkeypatch, caps
     frozen_path = os.path.join(ROOT, "data", "tuning", "frozen.json")
     out_json = tmp_path / "canonical.json"
     assert cli.main(["export", "--canonical", "--out", str(out_json)], connect=connect) == 0
-    assert "exported 2520 constants" in capsys.readouterr().out
+    assert "exported 2528 constants" in capsys.readouterr().out
+    # M-4772 F1: the committed P6-05 declaration travels with an offline export, not only with a DB export.
+    assert len(json.loads(out_json.read_text(encoding="utf-8"))["freezes"]) == 13
     assert out_json.read_bytes() == open(frozen_path, "rb").read()
 
 
@@ -940,7 +1023,7 @@ def test_import_does_not_read_recipe_json_and_declared_matches_recipe(tmp_path):
         "    return orig(self, *a, **kw)\n"
         "pathlib.Path.read_text = guarded\n"
         "from engines.tuning import tuning_ledger as led\n"
-        "assert len(led.DECLARED) == 2520, len(led.DECLARED)\n"
+        "assert len(led.DECLARED) == 2528, len(led.DECLARED)\n"
     )
     res = subprocess.run([sys.executable, "-c", probe], cwd=ROOT, capture_output=True, text=True, check=False)
     assert res.returncode == 0, res.stderr
@@ -981,15 +1064,21 @@ def test_new2_db_export_refuses_tampered_p4_rows_and_default_populate_flags(monk
     assert cli0.main(["populate", "--from-json", frozen_path, "--recipe", valid_recipe, "--dsn", "x"], connect=connect0) == 2
     assert "--canonical or --from-clearances" in capsys.readouterr().err
 
-    # (a) populate --canonical, then `add` a tampered p4-final value --replace, then export --dsn -> exit 2
-    cli1, connect1, _cur1 = _cli(monkeypatch)
+    # (a) populate --canonical (which now restores the P6-05 freeze), tamper a p4-final row with raw SQL — the
+    # ledger's own `add --replace` refuses the frozen version — then export --dsn -> exit 2
+    cli1, connect1, cur1 = _cli(monkeypatch)
     assert cli1.main(["populate", "--canonical", "--dsn", "x"], connect=connect1) == 0
+    capsys.readouterr()
     assert cli1.main(
         ["add", "--constant", "supersim_pass_play.short_pass_yardage", "--value", "9.5",
          "--version", "p4-final", "--replace", "--dsn", "x"],
         connect=connect1,
-    ) == 0
-    capsys.readouterr()
+    ) == 1
+    assert "p4-final is frozen" in capsys.readouterr().err
+    cur1.execute(
+        "UPDATE tuning_ledger SET value = %s WHERE constant_name = %s AND version = %s",
+        ("9.5", "supersim_pass_play.short_pass_yardage", "p4-final"),
+    )
     out_a = tmp_path / "tampered_add.json"
     assert cli1.main(["export", "--dsn", "x", "--out", str(out_a)], connect=connect1) == 2
     err_a = capsys.readouterr().err
@@ -1033,14 +1122,20 @@ def test_pg_new2_db_export_refuses_add_and_from_json_tamper_and_default_flags(mo
         assert cli.main(["populate", "--no-recipe-check", "--recipe", str(missing), "--dsn", PG_DSN], connect=None) == 2
         assert "--canonical or --from-clearances" in capsys.readouterr().err
 
-        # (a) populate --canonical, add tampered short_pass_yardage=9.5 --replace, export --dsn -> exit 2
+        # (a) populate --canonical (restoring the freeze), tamper a p4-final row with raw SQL, export --dsn -> exit 2
         assert cli.main(["populate", "--canonical", "--dsn", PG_DSN], connect=None) == 0
+        capsys.readouterr()
         assert cli.main(
             ["add", "--constant", "supersim_pass_play.short_pass_yardage", "--value", "9.5",
              "--version", "p4-final", "--replace", "--dsn", PG_DSN],
             connect=None,
-        ) == 0
-        capsys.readouterr()
+        ) == 1
+        assert "p4-final is frozen" in capsys.readouterr().err
+        with psycopg.connect(PG_DSN, autocommit=True) as conn:
+            conn.execute(
+                "UPDATE tuning_ledger SET value = '9.5' WHERE constant_name = %s AND version = %s",
+                ("supersim_pass_play.short_pass_yardage", "p4-final"),
+            )
         out_a = tmp_path / "pg_tampered_add.json"
         assert cli.main(["export", "--dsn", PG_DSN, "--out", str(out_a)], connect=None) == 2
         assert "supersim_pass_play.short_pass_yardage=9.5 != recipe 4.5" in capsys.readouterr().err

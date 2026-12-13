@@ -4,17 +4,17 @@ The frozen constants, their values, versions and the receipt that justifies each
 Nothing in here is retuned mid-run: a change after 2026 week 1 needs a version bump, a reason and a note that the
 live run's history breaks (CLOSE_OUT_CHECKLIST §0).
 
-**Populated for P6-03 (2026-12-07 `builder-155`, hardened & expanded 2026-12-08 `builder-158` / `builder-162`; trade-pacing tuning target added 2026-12-12 `builder-216`, M-4718):** **2,520** declared constants across **13** versions exported in
+**Populated for P6-03 (2026-12-07 `builder-155`, hardened & expanded 2026-12-08 `builder-158` / `builder-162`; trade-pacing tuning target added 2026-12-12 `builder-216`, M-4718; offseason generation constants added 2026-12-13 `builder-221`, M-4773/M-4772 F3):** **2,528** declared constants across **14** versions exported in
 [`data/tuning/frozen.json`](../../data/tuning/frozen.json) (`schema: mu-tuning-ledger-v1`) from the **PROTORUNC**
 clearances, **P4-06/P4-07** (`Mu_MuSupersimP4Final.fbmod`, all 2,184 `ebx-set` recipe constants), **P3-02/P3-04a** progression `AGE_BAND_OFFSET`, **P3-08/M-3766** trade pacing, **RETIRE_ACTIVE_PLAN** (including `signed_max_age`),
-**P5-12** free-agency facility sensitivities (including `VET_AGE`, `EGO_ROOM_WORST`), **P7-01** roster limits, and **P1-09/P1-10/P8-10** budgets.
-**P6-05 was declared 2026-12-13** (see the declaration subsection below): all 13 versions are frozen by JR, constants unchanged.
+**P5-12** free-agency facility sensitivities (including `VET_AGE`, `EGO_ROOM_WORST`), **P7-01** roster limits, **P1-09/P1-10/P8-10** budgets, and the **`genscale-1`** offseason generation constants (`A4_OFFSEASON_GENERATION.md`).
+**P6-05 was declared 2026-12-13** (see the declaration subsection below): 13 versions are frozen by JR, constants unchanged; `genscale-1` is recorded but **not frozen**.
 
 ## The ledger's machinery (`db/migrations/2027_03_01_tuning_ledger.sql`)
 
-`data/tuning/frozen.json` (and this document) are the **authoritative committed record** of the 2,520 P6-03 constants
+`data/tuning/frozen.json` (and this document) are the **authoritative committed record** of the 2,528 constants
 and their committed receipts (`data/tuning/seasons/PROTORUNC/clearances/*.json`, `features_2026.md`, `decisions_2026.md`,
-`season_2026.md`, and `data/mod_builds/mu_supersim_p4_final/recipe.json`). The relational tables `tuning_ledger` and
+`season_2026.md`, `docs/reference/A4_OFFSEASON_GENERATION.md`, and `data/mod_builds/mu_supersim_p4_final/recipe.json`). The relational tables `tuning_ledger` and
 `tuning_ledger_freezes` (`db/migrations/2027_03_01_tuning_ledger.sql`, mirrored in `db/init_db.sql`) are scratch-only
 on writes by design (`madden_mu2026` and `madden_test` do not carry them); they are populated in `mu_scratch_*`
 databases to validate types, run `show`/`diff` comparisons, and verify deterministic round-trip export.
@@ -58,11 +58,16 @@ python3 -m tools.tuning_ledger freeze --version V [--report PATH] [--run LABEL] 
 - `add` validates the value against the declaration, refuses a duplicate pair without `--replace`, and prints the
   row and its receipt.
 - `populate` records a full batch (by default from `data/tuning/frozen.json`, or built from `--from-clearances`) into
-  a `mu_scratch_*` database, validating every constant against `DECLARED`.
+  a `mu_scratch_*` database, validating every constant against `DECLARED`, and **then re-instates the snapshot's
+  freeze declarations** (`restore_freezes`, `frozen_by` included), so a rebuild keeps P6-05 instead of dropping it:
+  `populate` → `export` is byte-identical to the committed file (M-4772 F1/F2). A snapshot may only **re-state** a
+  frozen version — its constants must already be stored at the same value — so a rebuild can never edit one, and
+  `add --replace` on a frozen version is refused immediately after `populate`.
 - `export` dumps `tuning_ledger` + `tuning_ledger_freezes` from `--dsn`, or builds `mu-tuning-ledger-v1` offline
   with `--canonical` / `--from-clearances` (failing closed unless `features_2026.md` SHA-256, all 20 clearance config
   SHA-256s/counts, and `mu_supersim_p4_final/recipe.json` verify; pass `--recipe PATH` or `--no-recipe-check` to override
-  the recipe check, recorded in `sources.p4_supersim.recipe_verified`).
+  the recipe check, recorded in `sources.p4_supersim.recipe_verified`). The offline build carries the **committed**
+  freeze declarations from `data/tuning/frozen.json`, because the declaration is part of the committed record.
 - `show` prints the latest row per constant (default), one constant's latest, or every row of one version.
 - `diff` prints what changed, was added or was removed between two versions — the table P6-05's freeze declaration
   cites.
@@ -84,6 +89,8 @@ python3 -m tools.tuning_ledger freeze --version V [--report PATH] [--run LABEL] 
 4. At P6-05, freezing is **per version**: freeze every active version in `data/tuning/frozen.json` (13 versions:
    `protorunc-1`, `p4-final`, `p5-12`, `p3-04a`, `m-3766`, `m-4718`, `p4-05`, `p7-01`, `signed_ovr_75`, `v3`, `v1`, `p8-10`, `p1-10`) via
    `freeze --version <V>` and cite `diff <previous> <V>` (or the `frozen.json` release snapshot) in the declaration.
+   A rebuild restores those declarations by itself (`populate`), so the manual `freeze` calls are only needed for a
+   version JR declares after this record was written.
 
 ### P6-05 freeze declaration (2026-12-13)
 
@@ -96,12 +103,15 @@ a change to any of them now needs a new version with its own receipt (S16). Reco
 freeze notes: A5 is **FAILED_SHORT** (accepted by JR, M-4764 — 2027→2028 pair 14.1% on an
 expiring-cohort shrink; revisit only if a longer window sustains the mean below ~19.9%), and
 A4.in_season is **PASS (accepted exception, M-4449)** with the 2028 week-6 shortfall still listed.
-The scratch ledger used for the declaration (`mu_scratch_p605_freeze`) is reproducible from this
-file via `populate` + the 13 `freeze` calls.
+**The reasoning, the gate table and the long-fit figures are in
+[`P6_05_FREEZE_DECLARATION.md`](P6_05_FREEZE_DECLARATION.md)**, because the reports it cites are git-ignored.
+The scratch ledger used for the declaration (`mu_scratch_p605_freeze`) is reproducible from this file via
+`populate` alone: since `builder-221` (M-4773) `populate` restores the 13 declarations itself, and
+`populate` → `export` is byte-identical to `frozen.json`.
 
 ---
 
-## Summary of frozen domains (P6-03, 2,520 constants)
+## Summary of the recorded domains (2,528 constants)
 
 | Domain / Scope | Version | Count | Report / Receipt | Run Label |
 |---|---|---:|---|---|
@@ -118,6 +128,7 @@ file via `populate` + the 13 `freeze` calls.
 | Free agency facility sensitivities (`P5-12`, including `VET_AGE`, `EGO_ROOM_WORST`) | `p5-12` | 8 | `docs/CLOSE_OUT_CHECKLIST.md` (`53a627d2`) | `M-3902` |
 | Active & offseason roster limits (`P7-01`) | `p7-01` | 2 | `docs/CLOSE_OUT_CHECKLIST.md` | `CAREER-MUBASE` |
 | Operational budgets (`INBOX_LLM_BUDGET_S`, `BASE_PATIENCE`) | `p8-10`, `p1-10` | 2 | `P8_PAGE_CHECKS_2026-11-12.md`, `P1_LATENCY_AND_INBOX_GATE.md` | `p8-09-presser`, `p1-10` |
+| Offseason generation, tuning databases only (`OFFSEASON_TUNE_RANGE[0..1]`, `_MAX_NEW`, `_MAX_OPEN`, `OFFSEASON_PASSES`, `_THETA_SCALE`, `draft_room.{MAX,TUNE_MAX}_DRAFT_DAY_PROPOSALS`) — **recorded, NOT frozen** | `genscale-1` | 8 | `docs/reference/A4_OFFSEASON_GENERATION.md` (§3/§5/§7) | `M-4773` |
 
 **Progression (`engines/progression.py`, P3-02 / P3-04a):** `AGE_BAND_OFFSET[0..5]` (`-0.86, -0.76, -0.65, -0.28, -0.19, -0.19`) from the 2035→2036 Madden backtest is recorded under `p3-04a` (`PROGRESSION_FIT_2026-11-12.md` §9: no cross-seed constant recommendation survived across seeds 0–2, so baseline holds).
 
@@ -261,6 +272,31 @@ Receipts: `data/tuning/seasons/PROTORUNC/clearances/retirement.json` (`protorunc
 | `transactions.offseason_roster_limit` | `int` · players | `80` | `p7-01` | `docs/CLOSE_OUT_CHECKLIST.md` (`CAREER-MUBASE`) |
 | `inbox.INBOX_LLM_BUDGET_S` | `float` · seconds | `10` | `p8-10` | `docs/reference/P8_PAGE_CHECKS_2026-11-12.md` (`dc961851`) |
 | `press.BASE_PATIENCE` | `int` · questions | `14` | `p1-10` | `docs/reference/P1_LATENCY_AND_INBOX_GATE.md` (`p1-10`) |
+
+---
+
+## Offseason generation (`genscale-1`, tuning databases only; recorded 2026-12-13, M-4773/M-4772 F3)
+
+The constants behind the A4.offseason tuning. Every one is read behind `gm_trade_engine.is_tuning_cur` (or
+`draft_room.draft_day_cap`), so a live database keeps the parent's behaviour — the live counterparts are named in
+each note. Recorded at the values main ships; the receipt is
+[`A4_OFFSEASON_GENERATION.md`](A4_OFFSEASON_GENERATION.md) §3/§5/§7. **`genscale-1` is not frozen** (JR has not
+declared it).
+
+| Constant | Type / Unit | Value | Engine |
+|---|---|---:|---|
+| `OFFSEASON_TUNE_RANGE[0]` | `int` · trades | `95` | `engines/gm_trade_engine.py` (`OFFSEASON_TUNE_RANGE`, §5.8) |
+| `OFFSEASON_TUNE_RANGE[1]` | `int` · trades | `110` | the same target's upper bound |
+| `OFFSEASON_TUNE_MAX_NEW` | `int` · proposals | `12` | new proposals a tuning pass (live: the in-season 6) |
+| `OFFSEASON_TUNE_MAX_OPEN` | `int` · proposals | `24` | concurrent open offseason proposals (live: 9) |
+| `OFFSEASON_PASSES` | `int` · passes | `6` | engine runs a stage on a tuning database (live: 1) |
+| `OFFSEASON_TUNE_THETA_SCALE` | `float` · scale | `0.0` | acceptance-widening scale; `0.0` is the parent bar (§5.7) |
+| `draft_room.MAX_DRAFT_DAY_PROPOSALS` | `int` · proposals | `3` | live draft-day proposals a draft (Q8) |
+| `draft_room.TUNE_MAX_DRAFT_DAY_PROPOSALS` | `int` · proposals | `16` | tuning draft-day proposals a draft (§5.8; was 10) |
+
+Not declared here and unchanged: `trade_value.PRIOR_PICK_OVR` / `PRIOR_PICK_HIT_SHARE` and the construction pool
+constants (`CONSTRUCT_SALARY_POOL` 10, `CONSTRUCT_VALUE_POOL` 6, `CONSTRUCT_COMBOS` 3, `PER_CORE_KEEP` 4) — the
+report's §7 lists them as candidates for their own batch, not as part of this record.
 
 ---
 

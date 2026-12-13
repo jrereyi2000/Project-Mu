@@ -78,7 +78,7 @@
       "run_label": "2035-2036-backtest"
     }
   },
-  "constant_count": 2520,
+  "constant_count": 2528,
   "constants": [
     {
       "constant_name": "coach_loop.enabled",
@@ -716,6 +716,110 @@
       "run_label": "CAREER-TUNE-PROTORUNC",
       "set_by": "builder-162",
       "note": "clearance media_voters.json; source_db=madden_tune_protorunc; league=1287775425; report_sha256=7e79cbb404fe55443e5f37564c699563c3216fdb21384ff4a7c6f65f94065183; config_sha256=26b3426b2593763c96d0890b4a77a0bbf66d13fc512b0c6b138a23c290f30a2a"
+    },
+    {
+      "constant_name": "OFFSEASON_PASSES",
+      "value": "6",
+      "value_type": "int",
+      "unit": "passes",
+      "version": "genscale-1",
+      "season": 2026,
+      "scope": "offseason_generation",
+      "report_path": "docs/reference/A4_OFFSEASON_GENERATION.md",
+      "run_label": "M-4773",
+      "set_by": "builder-221",
+      "note": "engine runs an offseason stage on a tuning database (\u00a75.5, M-4632 F4; live always 1); shipped value on main 2026-12-13; tuning gate OFFSEASON_LIVE_* / madden_tune_* only, live keeps the parent"
+    },
+    {
+      "constant_name": "OFFSEASON_TUNE_MAX_NEW",
+      "value": "12",
+      "value_type": "int",
+      "unit": "proposals",
+      "version": "genscale-1",
+      "season": 2026,
+      "scope": "offseason_generation",
+      "report_path": "docs/reference/A4_OFFSEASON_GENERATION.md",
+      "run_label": "M-4773",
+      "set_by": "builder-221",
+      "note": "new offseason proposals a tuning pass (\u00a73, M-4632; live keeps the in-season 6); shipped value on main 2026-12-13; tuning gate OFFSEASON_LIVE_* / madden_tune_* only, live keeps the parent"
+    },
+    {
+      "constant_name": "OFFSEASON_TUNE_MAX_OPEN",
+      "value": "24",
+      "value_type": "int",
+      "unit": "proposals",
+      "version": "genscale-1",
+      "season": 2026,
+      "scope": "offseason_generation",
+      "report_path": "docs/reference/A4_OFFSEASON_GENERATION.md",
+      "run_label": "M-4773",
+      "set_by": "builder-221",
+      "note": "concurrent open offseason proposals on a tuning database (\u00a73; live keeps 9); shipped value on main 2026-12-13; tuning gate OFFSEASON_LIVE_* / madden_tune_* only, live keeps the parent"
+    },
+    {
+      "constant_name": "OFFSEASON_TUNE_RANGE[0]",
+      "value": "95",
+      "value_type": "int",
+      "unit": "trades",
+      "version": "genscale-1",
+      "season": 2026,
+      "scope": "offseason_generation",
+      "report_path": "docs/reference/A4_OFFSEASON_GENERATION.md",
+      "run_label": "M-4773",
+      "set_by": "builder-221",
+      "note": "tuning offseason pacing target 95-110 (\u00a75.8, M-4695/M-4705); shipped value on main 2026-12-13; tuning gate OFFSEASON_LIVE_* / madden_tune_* only, live keeps the parent"
+    },
+    {
+      "constant_name": "OFFSEASON_TUNE_RANGE[1]",
+      "value": "110",
+      "value_type": "int",
+      "unit": "trades",
+      "version": "genscale-1",
+      "season": 2026,
+      "scope": "offseason_generation",
+      "report_path": "docs/reference/A4_OFFSEASON_GENERATION.md",
+      "run_label": "M-4773",
+      "set_by": "builder-221",
+      "note": "tuning offseason pacing target 95-110 (\u00a75.8, M-4695/M-4705); shipped value on main 2026-12-13; tuning gate OFFSEASON_LIVE_* / madden_tune_* only, live keeps the parent"
+    },
+    {
+      "constant_name": "OFFSEASON_TUNE_THETA_SCALE",
+      "value": "0",
+      "value_type": "float",
+      "unit": "scale",
+      "version": "genscale-1",
+      "season": 2026,
+      "scope": "offseason_generation",
+      "report_path": "docs/reference/A4_OFFSEASON_GENERATION.md",
+      "run_label": "M-4773",
+      "set_by": "builder-221",
+      "note": "acceptance-widening scale on the tuning offseason bar, shipped 0.0 = parent bar (\u00a75.7, M-4679); shipped value on main 2026-12-13; tuning gate OFFSEASON_LIVE_* / madden_tune_* only, live keeps the parent"
+    },
+    {
+      "constant_name": "draft_room.MAX_DRAFT_DAY_PROPOSALS",
+      "value": "3",
+      "value_type": "int",
+      "unit": "proposals",
+      "version": "genscale-1",
+      "season": 2026,
+      "scope": "offseason_generation",
+      "report_path": "docs/reference/A4_OFFSEASON_GENERATION.md",
+      "run_label": "M-4773",
+      "set_by": "builder-221",
+      "note": "live draft-day trade proposals a draft, the parent's cap (Q8); shipped value on main 2026-12-13; tuning gate OFFSEASON_LIVE_* / madden_tune_* only, live keeps the parent"
+    },
+    {
+      "constant_name": "draft_room.TUNE_MAX_DRAFT_DAY_PROPOSALS",
+      "value": "16",
+      "value_type": "int",
+      "unit": "proposals",
+      "version": "genscale-1",
+      "season": 2026,
+      "scope": "offseason_generation",
+      "report_path": "docs/reference/A4_OFFSEASON_GENERATION.md",
+      "run_label": "M-4773",
+      "set_by": "builder-221",
+      "note": "draft-day proposals a draft on a tuning database (\u00a75.8; 16 measured +2 a season over 10); shipped value on main 2026-12-13; tuning gate OFFSEASON_LIVE_* / madden_tune_* only, live keeps the parent"
     },
     {
       "constant_name": "owner_hiring.enabled",

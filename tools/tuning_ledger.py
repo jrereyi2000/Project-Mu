@@ -12,7 +12,10 @@
 
 `show` prints the latest row per constant (the newest `set_at`), or one constant's, or one version's. `diff`
 prints what changed between two versions — the table a freeze declaration cites. `freeze` marks a version as the
-frozen one; a frozen version's rows are immutable, so a change after P6-05 needs a new version.
+frozen one; a frozen version's rows are immutable, so a change after P6-05 needs a new version. `populate`
+restores the whole snapshot: its constants and, after them, the freeze declarations it carries, so a rebuild of
+`data/tuning/frozen.json` keeps the P6-05 freeze and `populate` then `export` is byte-identical to it; an offline
+`export` carries the committed declarations too.
 
 Writes go to a `mu_scratch_*` database only, the rule the tuning tools share, and every write prints the target
 it wrote to. Reads are allowed anywhere. The store and its varchar/type rules live in
@@ -154,6 +157,30 @@ def _freeze(args, conn):
     return 0
 
 
+def _committed_freezes(path=None):
+    """The freeze declarations the committed snapshot carries (`data/tuning/frozen.json` by default). The
+    declaration is part of the committed record, so an export built offline carries it too."""
+    json_path = path or os.path.join(str(led._REPO_ROOT), "data", "tuning", "frozen.json")
+    try:
+        with open(json_path, encoding="utf-8") as fh:
+            payload = json.load(fh)
+    except OSError as err:
+        raise led.LedgerError(f"cannot read {json_path}: {err}") from err
+    freezes = payload.get("freezes") or []
+    if not isinstance(freezes, list):
+        raise led.LedgerError(f"{json_path}: expected a 'freezes' list")
+    return freezes
+
+
+def _snapshot_json_path(args):
+    """The snapshot JSON a populate reads: `--from-json`, else the committed default. None for a canonical build."""
+    if args.from_json is not None:
+        return args.from_json
+    if args.canonical or args.from_clearances is not None:
+        return None
+    return os.path.join(str(led._REPO_ROOT), "data", "tuning", "frozen.json")
+
+
 def _load_entries_for_populate(args):
     if args.from_json is not None and (args.from_clearances is not None or args.canonical):
         raise led.LedgerError("--from-json cannot be combined with --canonical or --from-clearances")
@@ -173,7 +200,7 @@ def _load_entries_for_populate(args):
             "--recipe and --no-recipe-check are only meaningful with --canonical or --from-clearances "
             "(the default --from-json path loads a pre-built snapshot JSON)"
         )
-    json_path = args.from_json or os.path.join(str(led._REPO_ROOT), "data", "tuning", "frozen.json")
+    json_path = _snapshot_json_path(args)
     try:
         with open(json_path, encoding="utf-8") as fh:
             payload = json.load(fh)
@@ -195,13 +222,24 @@ def _load_entries_for_populate(args):
     return entries
 
 
+def _load_snapshot_for_populate(args):
+    """(constants, freezes) for populate. A snapshot file carries its own declarations; a canonical build carries
+    the committed ones, because the freeze is part of the committed record and a rebuild must not lose it."""
+    entries = _load_entries_for_populate(args)
+    json_path = _snapshot_json_path(args)
+    freezes = _committed_freezes(json_path) if json_path is not None else _committed_freezes()
+    return entries, freezes
+
+
 def _populate(args, conn):
     cur = conn.cursor()
     _write_target(conn, args.dsn)
-    entries = _load_entries_for_populate(args)
-    rows = led.populate_entries(cur, entries, set_by=args.set_by, replace=args.replace)
+    entries, freezes = _load_snapshot_for_populate(args)
+    rows = led.populate_entries(cur, entries, set_by=args.set_by, replace=args.replace, freezes=freezes)
     conn.commit()
     print(f"populated {len(rows)} constant rows")
+    if freezes:
+        print(f"restored {len(freezes)} freeze declarations")
     return 0
 
 
@@ -230,6 +268,7 @@ def _export(args, conn):
             entry["set_by"] = entry.get("set_by") or actor_value
         snapshot = led.export_snapshot(
             entries=entries,
+            freezes=_committed_freezes(),
             recipe_verified=recipe_info["recipe_verified"],
             recipe_path=recipe_info["recipe_path"],
             recipe_sha256=recipe_info["recipe_sha256"],

@@ -6,7 +6,9 @@ psycopg cursor on a NON-autocommit connection. Nothing here connects, commits, s
 
 The contract is **one row per (constant, version)**. Re-recording a pair is refused unless the caller asks to
 replace it, and a version that has been frozen can never be replaced: P6-05's rule is "no constant changes without
-a versioned, documented migration", so a correction goes to a new version.
+a versioned, documented migration", so a correction goes to a new version. `populate` restores a whole snapshot —
+the constants and, after them, the snapshot's own freeze declarations (`restore_freezes`) — so a rebuild from
+`data/tuning/frozen.json` keeps the P6-05 freeze instead of dropping it on the next `export`.
 
 A constant has to be **declared** before it can be recorded. `DECLARED` names each one with its type (int, float,
 bool or enum, the four types P6-03's run needs) and, for an enum, the allowed members; the value is validated and
@@ -23,6 +25,7 @@ else `MU_SET_BY`, else `MU_AGENT_MODEL`, and there is no literal 'JR' fallback (
   show(cur, *, constant=None, version=None) -> [row]      latest row per constant by default
   diff(cur, version_a, version_b) -> [{constant_name, status, before, after}]
   freeze(cur, version, *, set_by=None, report_path=None, run_label=None, note=None, replace=False) -> row
+  restore_freezes(cur, freezes, *, replace=False) -> [row]  re-instate snapshot declarations verbatim
   frozen(cur, version) -> row | None, is_frozen(cur, version) -> bool
   installed(cur) -> bool, declaration(name) -> Declaration, canonical_value(name, value) -> str, actor(name=None)
 
@@ -385,6 +388,15 @@ def _register_defaults():
         ("MAX_OPEN", "int", "talks", (), "max concurrent open CPU trade talks (engines/gm_trade_engine.py)"),
         ("IN_SEASON_MAX_OPEN", "int", "talks", (), "max concurrent in-season open trade talks (engines/gm_trade_engine.py)"),
         ("MAX_BLOCKBUSTERS", "int", "trades", (), "max in-season blockbuster trades per season (engines/gm_trade_engine.py)"),
+        # Offseason generation, tuning databases only (A4_OFFSEASON_GENERATION.md §3/§7; JR 2026-12-11 M-4632 F1)
+        ("OFFSEASON_TUNE_RANGE[0]", "int", "trades", (), "lower bound of the tuning offseason pacing target (engines/gm_trade_engine.py, madden_tune_* only)"),
+        ("OFFSEASON_TUNE_RANGE[1]", "int", "trades", (), "upper bound of the tuning offseason pacing target (engines/gm_trade_engine.py, madden_tune_* only)"),
+        ("OFFSEASON_TUNE_MAX_NEW", "int", "proposals", (), "new offseason proposals a tuning pass may open (engines/gm_trade_engine.py, madden_tune_* only)"),
+        ("OFFSEASON_TUNE_MAX_OPEN", "int", "proposals", (), "concurrent open offseason proposals on a tuning database (engines/gm_trade_engine.py)"),
+        ("OFFSEASON_PASSES", "int", "passes", (), "engine runs an offseason stage makes on a tuning database (engines/gm_trade_engine.py)"),
+        ("OFFSEASON_TUNE_THETA_SCALE", "float", "scale", (), "acceptance-widening scale on the tuning offseason bar (engines/gm_trade_engine.py, shipped 0.0 = parent bar)"),
+        ("draft_room.MAX_DRAFT_DAY_PROPOSALS", "int", "proposals", (), "live draft-day trade proposals a draft (engines/draft_room.py)"),
+        ("draft_room.TUNE_MAX_DRAFT_DAY_PROPOSALS", "int", "proposals", (), "draft-day trade proposals a draft on a tuning database (engines/draft_room.py)"),
         # P4 Supersim (P4_06_SUPERSIM_TUNE.md §10 / Mu_MuSupersimP4Final.fbmod + P4-05 noise gate)
         ("supersim_pass_play.throwto_weight_playbook_odds", "int", "weight", (), "playbook weight in supersim pass target choice"),
         ("supersim_pass_play.throwto_weight_matchup_odds", "int", "weight", (), "matchup weight in supersim pass target choice"),
@@ -737,6 +749,49 @@ def freeze(cur, version, *, set_by=None, report_path=None, run_label=None, note=
                     VALUES (%s, %s, %s, %s, %s)""",
                 (version, set_by, report_path, run_label, note))
     return frozen(cur, version)
+
+
+def restore_freezes(cur, freezes, *, replace=False):
+    """Re-instate the freeze declarations a snapshot carries, verbatim: the version, who declared it and the
+    receipt it cites. P6-05's declaration lives in `data/tuning/frozen.json` as well as in the scratch table, so a
+    rebuild from that file has to put the declaration back — without it (`export`) silently drops the freeze.
+
+    This is a restore, not a declaration: `frozen_by` is the snapshot's own (never the caller's actor), and a
+    version with no rows is refused. An identical declaration is left alone; a different one needs `replace`."""
+    _require(cur)
+    out = []
+    for snapshot_row in freezes or ():
+        version = _version(snapshot_row["version"])
+        frozen_by = _text(snapshot_row.get("frozen_by"), "frozen_by", required=True)
+        report_path = _text(snapshot_row.get("report_path"), "report_path")
+        run_label = _text(snapshot_row.get("run_label"), "run_label")
+        note = _text(snapshot_row.get("note"), "note")
+        cur.execute(f"SELECT count(*) FROM {TABLE} WHERE version = %s", (version,))
+        row = cur.fetchone()
+        count = row[0] if not isinstance(row, dict) else next(iter(row.values()))
+        if not count:
+            raise MissingVersion(f"no row of the tuning ledger carries version {version}: nothing to freeze")
+        existing = frozen(cur, version)
+        if existing is not None:
+            same = (existing["frozen_by"], existing["report_path"], existing["run_label"], existing["note"]) == (
+                frozen_by, report_path, run_label, note)
+            if same:
+                out.append(existing)
+                continue
+            if not replace:
+                raise FrozenVersion(
+                    f"{version} is already frozen by {existing['frozen_by']} with a different declaration; "
+                    f"pass replace to re-state the snapshot's")
+            cur.execute(f"""UPDATE {FREEZES}
+                               SET frozen_by = %s, frozen_at = now(), report_path = %s, run_label = %s, note = %s
+                             WHERE version = %s""",
+                        (frozen_by, report_path, run_label, note, version))
+        else:
+            cur.execute(f"""INSERT INTO {FREEZES} (version, frozen_by, report_path, run_label, note)
+                            VALUES (%s, %s, %s, %s, %s)""",
+                        (version, frozen_by, report_path, run_label, note))
+        out.append(frozen(cur, version))
+    return out
 
 
 # ----------------------------------------------------------------------------------------------- reading ---
@@ -1092,6 +1147,44 @@ def canonical_entries(clearances_dir=None, *, recipe_path=None, verify_recipe=Tr
                     report_path="docs/reference/P4_06_SUPERSIM_TUNE.md", run_label="p4-06-tune",
                     note="relative supersim acceptance threshold max(0.02*best, 0.03)"),
     ]
+    # Offseason generation, tuning databases only (A4_OFFSEASON_GENERATION.md §3/§7; recorded 2026-12-13
+    # builder-221 under M-4773/M-4772 F3 at the values main ships, so P6-05's freeze covers them)
+    from engines import draft_room
+    gene_note = "shipped value on main 2026-12-13; tuning gate OFFSEASON_LIVE_* / madden_tune_* only, live keeps the parent"
+    entries.extend([
+        _make_entry("OFFSEASON_TUNE_RANGE[0]", gm_trade_engine.OFFSEASON_TUNE_RANGE[0], "genscale-1", season=2026,
+                    scope="offseason_generation", report_path="docs/reference/A4_OFFSEASON_GENERATION.md",
+                    run_label="M-4773", set_by="builder-221",
+                    note=f"tuning offseason pacing target 95-110 (§5.8, M-4695/M-4705); {gene_note}"),
+        _make_entry("OFFSEASON_TUNE_RANGE[1]", gm_trade_engine.OFFSEASON_TUNE_RANGE[1], "genscale-1", season=2026,
+                    scope="offseason_generation", report_path="docs/reference/A4_OFFSEASON_GENERATION.md",
+                    run_label="M-4773", set_by="builder-221",
+                    note=f"tuning offseason pacing target 95-110 (§5.8, M-4695/M-4705); {gene_note}"),
+        _make_entry("OFFSEASON_TUNE_MAX_NEW", gm_trade_engine.OFFSEASON_TUNE_MAX_NEW, "genscale-1", season=2026,
+                    scope="offseason_generation", report_path="docs/reference/A4_OFFSEASON_GENERATION.md",
+                    run_label="M-4773", set_by="builder-221",
+                    note=f"new offseason proposals a tuning pass (§3, M-4632; live keeps the in-season 6); {gene_note}"),
+        _make_entry("OFFSEASON_TUNE_MAX_OPEN", gm_trade_engine.OFFSEASON_TUNE_MAX_OPEN, "genscale-1", season=2026,
+                    scope="offseason_generation", report_path="docs/reference/A4_OFFSEASON_GENERATION.md",
+                    run_label="M-4773", set_by="builder-221",
+                    note=f"concurrent open offseason proposals on a tuning database (§3; live keeps 9); {gene_note}"),
+        _make_entry("OFFSEASON_PASSES", gm_trade_engine.OFFSEASON_PASSES, "genscale-1", season=2026,
+                    scope="offseason_generation", report_path="docs/reference/A4_OFFSEASON_GENERATION.md",
+                    run_label="M-4773", set_by="builder-221",
+                    note=f"engine runs an offseason stage on a tuning database (§5.5, M-4632 F4; live always 1); {gene_note}"),
+        _make_entry("OFFSEASON_TUNE_THETA_SCALE", gm_trade_engine.OFFSEASON_TUNE_THETA_SCALE, "genscale-1", season=2026,
+                    scope="offseason_generation", report_path="docs/reference/A4_OFFSEASON_GENERATION.md",
+                    run_label="M-4773", set_by="builder-221",
+                    note=f"acceptance-widening scale on the tuning offseason bar, shipped 0.0 = parent bar (§5.7, M-4679); {gene_note}"),
+        _make_entry("draft_room.MAX_DRAFT_DAY_PROPOSALS", draft_room.MAX_DRAFT_DAY_PROPOSALS, "genscale-1", season=2026,
+                    scope="offseason_generation", report_path="docs/reference/A4_OFFSEASON_GENERATION.md",
+                    run_label="M-4773", set_by="builder-221",
+                    note=f"live draft-day trade proposals a draft, the parent's cap (Q8); {gene_note}"),
+        _make_entry("draft_room.TUNE_MAX_DRAFT_DAY_PROPOSALS", draft_room.TUNE_MAX_DRAFT_DAY_PROPOSALS, "genscale-1",
+                    season=2026, scope="offseason_generation",
+                    report_path="docs/reference/A4_OFFSEASON_GENERATION.md", run_label="M-4773", set_by="builder-221",
+                    note=f"draft-day proposals a draft on a tuning database (§5.8; 16 measured +2 a season over 10); {gene_note}"),
+    ])
     # P4-06 / P4-07 supersim constants (12 primary + 2,172 Sabos base_op constants in recipe.json)
     recipe_suffix = "" if verify_recipe else "; recipe_verified=false"
     for name, _val, note in _P4_SUPERSIM_CONSTANTS:
@@ -1195,16 +1288,46 @@ def canonical_entries(clearances_dir=None, *, recipe_path=None, verify_recipe=Tr
     return entries
 
 
-def populate_entries(cur, entries, *, set_by=None, replace=False):
-    """Record a list of ledger entries (each carrying its own version and receipt). Returns stored rows."""
+def _restate_frozen(cur, entry, version):
+    """Re-state one row of an ALREADY frozen version from a snapshot: the stored row must already say the same.
+    A snapshot may rebuild a frozen version, never edit one (P6-05's change-control rule)."""
+    name = entry["constant_name"]
+    existing = _fetch(cur, name, version)
+    if existing is None:
+        raise FrozenVersion(
+            f"{version} is frozen: the snapshot adds {name} under it, which a frozen version refuses; "
+            f"record a new version")
+    decl = declaration(name)
+    canonical = canonical_value(name, entry["value"])
+    unit = _text(entry.get("unit"), "unit") or decl.unit
+    if (existing["value"], existing["value_type"], existing["unit"]) != (canonical, decl.value_type, unit):
+        raise FrozenVersion(
+            f"{version} is frozen: the snapshot would change {name} from {existing['value']} "
+            f"({existing['value_type']}) to {canonical} ({decl.value_type}); a change after the freeze needs a "
+            f"new version")
+    return existing
+
+
+def populate_entries(cur, entries, *, set_by=None, replace=False, freezes=None):
+    """Record a list of ledger entries (each carrying its own version and receipt) and, given `freezes`, re-instate
+    the snapshot's freeze declarations after the constants are written (a declaration needs rows to declare).
+
+    A frozen version is immutable here too: its constants are only re-stated from the snapshot when the stored row
+    already says the same, and the declaration is restored verbatim — `frozen_by` included — so
+    `populate` → `export` reproduces `data/tuning/frozen.json` byte for byte. Returns the stored rows."""
     actor_value = actor(set_by)
+    frozen_now = {row["version"] for row in list_freezes(cur)}
     out = []
     for entry in entries:
+        version = _version(entry["version"])
+        if version in frozen_now:
+            out.append(_restate_frozen(cur, entry, version))
+            continue
         out.append(record(
             cur,
             entry["constant_name"],
             entry["value"],
-            entry["version"],
+            version,
             unit=entry.get("unit"),
             season=entry.get("season"),
             scope=entry.get("scope"),
@@ -1214,6 +1337,8 @@ def populate_entries(cur, entries, *, set_by=None, replace=False):
             set_by=entry.get("set_by") or actor_value,
             replace=replace,
         ))
+    if freezes:
+        restore_freezes(cur, freezes, replace=True)
     return out
 
 
