@@ -33,7 +33,16 @@ from engines.gm_direction import (SLOTS, TRADE_DEADLINE_WEEK, TRADE_POS_WEIGHT, 
 from engines.transactions_engine import OFFSEASON_ROSTER_LIMIT, ROSTER_LIMIT
 
 # Budget (JR, 2026-10-20)
-IN_SEASON_TARGET = 30                    # JR, 2026-12-05 (was 20, 1.5x M-3766), with the 2025 trade shapes below
+IN_SEASON_TARGET = 30                    # the LIVE in-season target: JR, 2026-12-05 (was 20, 1.5x M-3766), with the
+                                         # 2025 trade shapes below. A tuning database draws IN_SEASON_TUNE_TARGET
+                                         # instead, selected by `is_tuning_cur` in `in_season_target` (JR,
+                                         # 2026-12-12, M-4718 N1: 30 overshot A4.in_season's 3-25 gate once picks
+                                         # had value, ART-0012).
+IN_SEASON_TUNE_TARGET = 20               # TUNING ONLY (JR, 2026-12-12, M-4718 N1). The A4.in_season gate allows
+                                         # 3-25 executed a season and a three-season mean of 5-21. Once 3a6f68d0
+                                         # gave picks value, a first season at target 30 executed 26-33 on four
+                                         # seeds; 20 keeps every measured seed inside 3-25 (max 23) with the mean
+                                         # under 21 (ART-0012). The live franchise keeps IN_SEASON_TARGET 30.
 TALK_STALL = 0.60                        # share of CPU-to-CPU talks that break down. Measured, not assumed:
                                          # P3-08's re-run of the 2036 weeks 4-8 replay (2026-11-12, deterministic
                                          # once the books and rosters load in identity order, a9ba5a1e/d6ce55fd)
@@ -408,7 +417,9 @@ def run_budget(cur, season, week, window, stage, executed, decided, open_count, 
     tuned caps on a tuning database. `passes` is read here, at call time, from the constant the caller actually
     runs at (F4: binding it at import meant `run_week` never exercised the 1/passes split)."""
     if window == "IN_SEASON":
-        return weekly_budget(season, week, executed, decided, open_count, first_week), MAX_OPEN
+        tuning = is_tuning_cur(cur) if tuning is None else tuning
+        return weekly_budget(season, week, executed, decided, open_count, first_week,
+                             target=in_season_target(tuning)), MAX_OPEN
     tuning = is_tuning_cur(cur) if tuning is None else tuning
     bud = offseason_budget(season, stage, executed, decided, open_count, pass_no=pass_no,
                            passes=offseason_passes(tuning), tuning=tuning)
@@ -423,11 +434,13 @@ def new_proposals(budget_n, made_this_week, window, tuning=False):
     return max(0, budget_n - (made_this_week if window == "IN_SEASON" or not tuning else 0))
 
 
-def weekly_budget(season, week, executed, decided, open_count, first_week=1, target=IN_SEASON_TARGET):
+def weekly_budget(season, week, executed, decided, open_count, first_week=1, target=None):
     """{n, e_w, p_exec, target}: this week's new proposals. e_w = (target - executed) x shape_w / remaining shape;
     n ~ Poisson(e_w / p_exec), seeded random.Random(f"{season}:{week}"), capped at max_new(week) (6; 12 and 21 in
-    the two deadline weeks) and by IN_SEASON_MAX_OPEN open proposals."""
-    tgt = scaled_target(target, first_week)
+    the two deadline weeks) and by IN_SEASON_MAX_OPEN open proposals. `target` is resolved at call time (the live
+    IN_SEASON_TARGET unless the caller passes the tuning value `in_season_target` returned), so a constant change
+    is never bound at import."""
+    tgt = scaled_target(IN_SEASON_TARGET if target is None else target, first_week)
     remaining = sum(week_shape(w) for w in range(week, TRADE_DEADLINE_WEEK + 1))
     e_w = max(0.0, tgt - executed) * week_shape(week) / remaining if remaining else 0.0
     pe = p_exec(executed, decided)
@@ -445,6 +458,12 @@ def is_tuning_cur(cur):
     except Exception:          # noqa: BLE001 - a test double or a closing connection is the live path
         return False
     return str(name or "").lower().startswith(TUNE_DB_PREFIX)
+
+
+def in_season_target(tuning=False):
+    """The in-season trade target for this connection: the tuned value on a tuning database, JR's live 30
+    otherwise (M-4718 N1). The same `is_tuning_cur` gate every tuned constant reads."""
+    return IN_SEASON_TUNE_TARGET if tuning else IN_SEASON_TARGET
 
 
 def offseason_caps(tuning=False):
@@ -494,7 +513,8 @@ def offseason_budget(season, stage, executed, decided, open_count, target=None, 
             "target": target, "executed": executed, "pass": pass_no, "passes": passes}
 
 
-def simulate_season(approval=0.6, seasons=2000, first_week=1, seed=0, detail=False, talk_stall=TALK_STALL):
+def simulate_season(approval=0.6, seasons=2000, first_week=1, seed=0, detail=False, talk_stall=TALK_STALL,
+                    target=None):
     """Replay the in-season budget in the all-CPU era: every proposal is a CPU-to-CPU talk, which stalls with
     probability `talk_stall` (decided but not executed) and otherwise agrees and is executed with no step from JR
     (§2.6). A stall counts as decided, so the pacing raises the proposal count and the season total stays near the
@@ -510,7 +530,7 @@ def simulate_season(approval=0.6, seasons=2000, first_week=1, seed=0, detail=Fal
     for s in range(seasons):
         executed = decided = blockbusters = 0
         for w in range(first_week, TRADE_DEADLINE_WEEK + 1):
-            n = weekly_budget(10_000 + s, w, executed, decided, 0, first_week)["n"]
+            n = weekly_budget(10_000 + s, w, executed, decided, 0, first_week, target=target)["n"]
             for _ in range(n):
                 decided += 1
                 shapes = [k for k in SHAPE_MIX if k != "BLOCKBUSTER" or
@@ -3097,10 +3117,13 @@ def main(argv=None):
     ap.add_argument("--approval", type=float, default=0.6, help="kept for old callers; no CPU deal needs it")
     ap.add_argument("--seasons", type=int, default=2000)
     ap.add_argument("--first-week", type=int, default=1)
+    ap.add_argument("--target", type=int, default=None,
+                    help="in-season season target for --simulate-season (default: the live IN_SEASON_TARGET)")
     a = ap.parse_args(argv)
     if a.simulate_season:
-        r = simulate_season(a.approval, a.seasons, a.first_week, detail=True, talk_stall=a.talk_stall)
-        print(f"in-season target {IN_SEASON_TARGET} (scaled {scaled_target(IN_SEASON_TARGET, a.first_week):.1f} from "
+        tgt = in_season_target(False) if a.target is None else a.target
+        r = simulate_season(a.approval, a.seasons, a.first_week, detail=True, talk_stall=a.talk_stall, target=tgt)
+        print(f"in-season target {tgt} (scaled {scaled_target(tgt, a.first_week):.1f} from "
               f"week {a.first_week}), talk stall {a.talk_stall:.2f}: mean executed {r['mean']:.2f} over "
               f"{a.seasons} seasons")
         print("  by week:  " + "  ".join(f"W{w} {v:.2f}" for w, v in r["by_week"].items()))

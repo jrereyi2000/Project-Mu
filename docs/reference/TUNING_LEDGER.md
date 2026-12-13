@@ -4,7 +4,7 @@ The frozen constants, their values, versions and the receipt that justifies each
 Nothing in here is retuned mid-run: a change after 2026 week 1 needs a version bump, a reason and a note that the
 live run's history breaks (CLOSE_OUT_CHECKLIST §0).
 
-**Populated for P6-03 (2026-12-07 `builder-155`, hardened & expanded 2026-12-08 `builder-158` / `builder-162`):** **2,519** declared constants across **12** versions exported in
+**Populated for P6-03 (2026-12-07 `builder-155`, hardened & expanded 2026-12-08 `builder-158` / `builder-162`; trade-pacing tuning target added 2026-12-12 `builder-216`, M-4718):** **2,520** declared constants across **13** versions exported in
 [`data/tuning/frozen.json`](../../data/tuning/frozen.json) (`schema: mu-tuning-ledger-v1`) from the **PROTORUNC**
 clearances, **P4-06/P4-07** (`Mu_MuSupersimP4Final.fbmod`, all 2,184 `ebx-set` recipe constants), **P3-02/P3-04a** progression `AGE_BAND_OFFSET`, **P3-08/M-3766** trade pacing, **RETIRE_ACTIVE_PLAN** (including `signed_max_age`),
 **P5-12** free-agency facility sensitivities (including `VET_AGE`, `EGO_ROOM_WORST`), **P7-01** roster limits, and **P1-09/P1-10/P8-10** budgets.
@@ -81,8 +81,8 @@ python3 -m tools.tuning_ledger freeze --version V [--report PATH] [--run LABEL] 
 2. Record it under the version the run produced, with the report and run label that justify it:
    `add --constant NAME --value ... --version <V> --report <path> --run <label>`.
 3. Re-export `data/tuning/frozen.json` and add its human-readable entry to this document.
-4. At P6-05, freezing is **per version**: freeze every active version in `data/tuning/frozen.json` (12 versions:
-   `protorunc-1`, `p4-final`, `p5-12`, `p3-04a`, `m-3766`, `p4-05`, `p7-01`, `signed_ovr_75`, `v3`, `v1`, `p8-10`, `p1-10`) via
+4. At P6-05, freezing is **per version**: freeze every active version in `data/tuning/frozen.json` (13 versions:
+   `protorunc-1`, `p4-final`, `p5-12`, `p3-04a`, `m-3766`, `m-4718`, `p4-05`, `p7-01`, `signed_ovr_75`, `v3`, `v1`, `p8-10`, `p1-10`) via
    `freeze --version <V>` and cite `diff <previous> <V>` (or the `frozen.json` release snapshot) in the declaration.
 
 ---
@@ -93,6 +93,7 @@ python3 -m tools.tuning_ledger freeze --version V [--report PATH] [--run LABEL] 
 |---|---|---:|---|---|
 | Trade flow (`TALK_STALL`) | `v3` | 1 | `docs/reference/TUNING_LEDGER.md` | `p3-08-remeasure` |
 | Trade pacing (`IN_SEASON_TARGET`, `MAX_NEW_PER_WEEK`, `MAX_OPEN`, `IN_SEASON_MAX_OPEN`) | `m-3766` | 4 | `data/tuning/seasons/PROTORUNC/decisions_2026.md` | `CAREER-TUNE-PROTORUNC` |
+| Trade pacing (`IN_SEASON_TUNE_TARGET`, tuning databases only) | `m-4718` | 1 | `docs/reference/A4_OFFSEASON_GENERATION.md` / ART-0012 | `builder-216` |
 | Trade pacing (`MAX_BLOCKBUSTERS`) | `v1` | 1 | `docs/reference/TUNING_LEDGER.md` | `2026-10-20-spotrac` |
 | Supersim (`Mu_MuSupersimP4Final.fbmod`, 12 primary + 2,172 Sabos `base_ops` in `recipe.json`) | `p4-final` | 2,184 | `docs/reference/P4_06_SUPERSIM_TUNE.md` (§10) & `recipe.json` | `mu-base-verify` |
 | Supersim loop (`NOISE_FLOOR`, `GAIN`) | `p4-05` | 2 | `docs/reference/P4_05_NOISE_FLOOR.md` / `P4_06_SUPERSIM_TUNE.md` | `p4-05-noise-floor-2` / `p4-06-tune` |
@@ -256,7 +257,8 @@ Receipts: `data/tuning/seasons/PROTORUNC/clearances/retirement.json` (`protorunc
 | `TALK_STALL` | v1 | 0.25 | 2026-10-20 | assumed ("share of CPU-to-CPU talks that break down", an estimate) | superseded |
 | `TALK_STALL` | v2 | 0.64 | 2026-11-12 | P3-08 replay, 2036 weeks 4–8 on one physical layout of a fresh clone of `madden_2036` | superseded; its receipt did not reproduce (M-0962) |
 | **`TALK_STALL`** | **v3** | **0.6** | **2026-11-13** | the re-measured replay below (15 STALLED of 25 talks), row-order independent | **current** (JR's call, 2026-11-13) |
-| `IN_SEASON_TARGET` | `m-3766` | 30 | 2026-12-05 | JR M-3766 (1.5× 20 → 30, `fce58549`); PROTORUNC `A4.in_season = 16` (5–21 band) | **current** |
+| `IN_SEASON_TARGET` | `m-3766` | 30 | 2026-12-05 | JR M-3766 (1.5× 20 → 30, `fce58549`); PROTORUNC `A4.in_season = 16` (5–21 band); **live value** | **current** |
+| `IN_SEASON_TUNE_TARGET` | `m-4718` | 20 | 2026-12-12 | JR M-4718 N1 ruling (M-4720), tuning databases (`madden_tune_*`) only; ART-0012: 16 seeds max 23, `A4.in_season` 3–25 / mean ≤ 21 | **current** |
 | `MAX_NEW_PER_WEEK` | `m-3766` | 6 | 2026-12-05 | JR M-3766 (4 → 6, `fce58549`) | **current** |
 | `MAX_OPEN` | `m-3766` | 9 | 2026-12-05 | JR M-3766 (6 → 9, `fce58549`) | **current** |
 | `IN_SEASON_MAX_OPEN` | `m-3766` | 24 | 2026-12-05 | JR M-3766 (16 → 24, `fce58549`) | **current** |

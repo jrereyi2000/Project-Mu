@@ -78,7 +78,7 @@
       "run_label": "2035-2036-backtest"
     }
   },
-  "constant_count": 2519,
+  "constant_count": 2520,
   "constants": [
     {
       "constant_name": "coach_loop.enabled",
@@ -32696,6 +32696,19 @@
       "run_label": "CAREER-TUNE-PROTORUNC",
       "set_by": "builder-162",
       "note": "JR 2026-12-05 M-3766 (1.5x 20->30, fce58549); PROTORUNC A4=16 in 5-21 band"
+    },
+    {
+      "constant_name": "IN_SEASON_TUNE_TARGET",
+      "value": "20",
+      "value_type": "int",
+      "unit": "trades",
+      "version": "m-4718",
+      "season": 2026,
+      "scope": "trade_pacing",
+      "report_path": "docs/reference/A4_OFFSEASON_GENERATION.md",
+      "run_label": "builder-216",
+      "set_by": "builder-216",
+      "note": "JR 2026-12-12 M-4718 N1: tuning databases only, live keeps 30; ART-0012 16 seeds max 23 (gate 3-25, mean <=21)"
     },
     {
       "constant_name": "MAX_BLOCKBUSTERS",

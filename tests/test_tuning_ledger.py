@@ -433,7 +433,7 @@ def test_frozen_json_snapshot_is_valid_and_canonical():
     assert payload["schema"] == "mu-tuning-ledger-v1"
     assert payload["freezes"] == []
     constants = payload["constants"]
-    assert payload["constant_count"] == len(constants) == 2519
+    assert payload["constant_count"] == len(constants) == 2520
     seen = set()
     for row in constants:
         name = row["constant_name"]
@@ -501,13 +501,13 @@ def test_cli_populate_and_export_roundtrip_from_frozen_json(monkeypatch, capsys,
     cli, connect, cur = _cli(monkeypatch)
     frozen_path = os.path.join(ROOT, "data", "tuning", "frozen.json")
     assert cli.main(["populate", "--from-json", frozen_path, "--dsn", "x"], connect=connect) == 0
-    assert "populated 2519 constant rows" in capsys.readouterr().out
+    assert "populated 2520 constant rows" in capsys.readouterr().out
 
     out_json = tmp_path / "exported.json"
     assert cli.main(["export", "--dsn", "x", "--out", str(out_json)], connect=connect) == 0
-    assert "exported 2519 constants" in capsys.readouterr().out
+    assert "exported 2520 constants" in capsys.readouterr().out
     assert json.loads(out_json.read_text(encoding="utf-8")) == json.loads(open(frozen_path, encoding="utf-8").read())
-    assert len(led.show(cur)) == 2519
+    assert len(led.show(cur)) == 2520
 
 
 def test_cli_populate_refuses_non_scratch_database(monkeypatch, capsys):
@@ -549,6 +549,7 @@ def test_frozen_json_matches_live_code_constants():
     live_map = {
         "TALK_STALL": gm_trade_engine.TALK_STALL,
         "IN_SEASON_TARGET": gm_trade_engine.IN_SEASON_TARGET,
+        "IN_SEASON_TUNE_TARGET": gm_trade_engine.IN_SEASON_TUNE_TARGET,
         "MAX_NEW_PER_WEEK": gm_trade_engine.MAX_NEW_PER_WEEK,
         "MAX_OPEN": gm_trade_engine.MAX_OPEN,
         "IN_SEASON_MAX_OPEN": gm_trade_engine.IN_SEASON_MAX_OPEN,
@@ -793,9 +794,9 @@ def test_pg_populate_and_export_roundtrip_byte_identical_to_frozen_json(monkeypa
         conn.execute(open(MIGRATION).read())
 
     assert cli.main(["populate", "--from-json", frozen_path, "--dsn", PG_DSN], connect=None) == 0
-    assert "populated 2519 constant rows" in capsys.readouterr().out
+    assert "populated 2520 constant rows" in capsys.readouterr().out
     assert cli.main(["export", "--dsn", PG_DSN, "--out", str(out_json)], connect=None) == 0
-    assert "exported 2519 constants" in capsys.readouterr().out
+    assert "exported 2520 constants" in capsys.readouterr().out
     assert out_json.read_bytes() == open(frozen_path, "rb").read()
 
     with psycopg.connect(PG_DSN, autocommit=True) as conn:
@@ -827,7 +828,7 @@ def test_cli_export_canonical_is_byte_identical_to_frozen_json(monkeypatch, caps
     frozen_path = os.path.join(ROOT, "data", "tuning", "frozen.json")
     out_json = tmp_path / "canonical.json"
     assert cli.main(["export", "--canonical", "--out", str(out_json)], connect=connect) == 0
-    assert "exported 2519 constants" in capsys.readouterr().out
+    assert "exported 2520 constants" in capsys.readouterr().out
     assert out_json.read_bytes() == open(frozen_path, "rb").read()
 
 
@@ -939,7 +940,7 @@ def test_import_does_not_read_recipe_json_and_declared_matches_recipe(tmp_path):
         "    return orig(self, *a, **kw)\n"
         "pathlib.Path.read_text = guarded\n"
         "from engines.tuning import tuning_ledger as led\n"
-        "assert len(led.DECLARED) == 2519, len(led.DECLARED)\n"
+        "assert len(led.DECLARED) == 2520, len(led.DECLARED)\n"
     )
     res = subprocess.run([sys.executable, "-c", probe], cwd=ROOT, capture_output=True, text=True, check=False)
     assert res.returncode == 0, res.stderr

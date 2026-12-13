@@ -352,8 +352,10 @@ movement is applied between passes offline, so this is generation volume - an up
    tuned caps **do** bind: 119 of 270 passes hit them (96 on the new cap, 23 on the open cap). What bounds the
    observable is the **team-availability ceiling**: an APPROVED deal stays in `b["open"]` until its stop writes it
    and the books are re-read only after a write, so a team opens a deal at most once per pass — 17–25 team-stages a
-   season, at most 5 a stage (`used` resets every pass) — and 5 stages × 32 teams keeps the executed count near
-   55–62. (The earlier "budget ≤ 32 a stage" was wrong: a season's budget is 216–259 proposals.) The widened bar
+   season, at most 5 a stage (`used` resets every pass) — and 5 stages × 32 teams sets the scale of it: the nine-seed
+   tuning baseline measures **55–67** by the moved method (mean 59.4, the table above), and the first-offseason and
+   later-season walks measure **66–88** (§5.9). (The earlier "budget ≤ 32 a stage" was wrong: a season's budget is
+   216–259 proposals.) The widened bar
    already removed the acceptance limit, so the remaining constraint is the **talk layer's walk-aways**: about two
    thirds of talks agree nothing. The raised target compensates for that internal loss, not the observable — the
    gate still reads the executed count, and the target is a pacing control that never appears in the gate. The

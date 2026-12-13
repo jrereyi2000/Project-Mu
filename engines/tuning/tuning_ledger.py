@@ -379,7 +379,8 @@ def _register_defaults():
     specs = [
         # Trade flow (P3-08 + M-3766)
         ("TALK_STALL", "float", "share", (), "share of CPU-to-CPU trade talks that break down (engines/gm_trade_engine.py, planner only)"),
-        ("IN_SEASON_TARGET", "int", "trades", (), "in-season CPU trade target (engines/gm_trade_engine.py, M-3766)"),
+        ("IN_SEASON_TARGET", "int", "trades", (), "in-season CPU trade target (engines/gm_trade_engine.py, live; M-3766)"),
+        ("IN_SEASON_TUNE_TARGET", "int", "trades", (), "in-season CPU trade target on tuning databases only (engines/gm_trade_engine.py, M-4718)"),
         ("MAX_NEW_PER_WEEK", "int", "talks", (), "max new CPU trade talks opened in a normal week (engines/gm_trade_engine.py)"),
         ("MAX_OPEN", "int", "talks", (), "max concurrent open CPU trade talks (engines/gm_trade_engine.py)"),
         ("IN_SEASON_MAX_OPEN", "int", "talks", (), "max concurrent in-season open trade talks (engines/gm_trade_engine.py)"),
@@ -1022,7 +1023,8 @@ def _verify_p4_recipe(recipe_path, *, verify_recipe=True, expected_sha256=_P4_RE
     }
 
 
-def _make_entry(name, raw_val, version, *, season=2026, scope=None, report_path=None, run_label=None, note=None):
+def _make_entry(name, raw_val, version, *, season=2026, scope=None, report_path=None, run_label=None, note=None,
+                set_by=None):
     decl = declaration(name)
     return {
         "constant_name": name,
@@ -1034,6 +1036,7 @@ def _make_entry(name, raw_val, version, *, season=2026, scope=None, report_path=
         "scope": scope,
         "report_path": report_path,
         "run_label": run_label,
+        "set_by": set_by,
         "note": note,
     }
 
@@ -1065,6 +1068,10 @@ def canonical_entries(clearances_dir=None, *, recipe_path=None, verify_recipe=Tr
         _make_entry("IN_SEASON_TARGET", gm_trade_engine.IN_SEASON_TARGET, "m-3766", season=2026, scope="trade_pacing",
                     report_path="data/tuning/seasons/PROTORUNC/decisions_2026.md", run_label="CAREER-TUNE-PROTORUNC",
                     note="JR 2026-12-05 M-3766 (1.5x 20->30, fce58549); PROTORUNC A4=16 in 5-21 band"),
+        _make_entry("IN_SEASON_TUNE_TARGET", gm_trade_engine.IN_SEASON_TUNE_TARGET, "m-4718", season=2026,
+                    scope="trade_pacing", report_path="docs/reference/A4_OFFSEASON_GENERATION.md", run_label="builder-216",
+                    set_by="builder-216",
+                    note="JR 2026-12-12 M-4718 N1: tuning databases only, live keeps 30; ART-0012 16 seeds max 23 (gate 3-25, mean <=21)"),
         _make_entry("MAX_NEW_PER_WEEK", gm_trade_engine.MAX_NEW_PER_WEEK, "m-3766", season=2026, scope="trade_pacing",
                     report_path="data/tuning/seasons/PROTORUNC/decisions_2026.md", run_label="CAREER-TUNE-PROTORUNC",
                     note="JR 2026-12-05 M-3766 (4->6, fce58549)"),

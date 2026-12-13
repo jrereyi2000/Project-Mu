@@ -328,6 +328,30 @@ def test_in_season_pacing_constants_scaled_1_5x():
     assert ge.IN_SEASON_MAX_OPEN == 24
 
 
+def test_in_season_target_is_tuned_only_on_a_tuning_database():
+    """M-4718 N1: the tuned in-season target applies on a tuning database only; the live franchise keeps JR's
+    M-3766 30 byte for byte, and the tuned value stays inside the A4.in_season gate (3-25)."""
+    from engines.tuning import decision_compare as dc
+    assert ge.IN_SEASON_TARGET == 30
+    assert dc.A4_SEASON_LO <= ge.IN_SEASON_TUNE_TARGET <= dc.A4_SEASON_HI
+    assert ge.in_season_target() == 30 and ge.in_season_target(False) == 30
+    assert ge.in_season_target(True) == ge.IN_SEASON_TUNE_TARGET
+
+
+def test_run_budget_hands_the_tuned_in_season_target_to_weekly_budget():
+    """`weekly_budget`'s target is resolved at call time, never bound at import: a tuning connection draws the
+    tuned 20, a live connection 30, and `run_budget` passes it explicitly (ART-0012's suggested fix)."""
+    tune_cur, live_cur = TuningCursor(), TuningCursor("madden_mu2026")
+    assert ge.run_budget(tune_cur, 2028, 7, "IN_SEASON", None, 0, 0, 0)[0] == \
+        ge.weekly_budget(2028, 7, 0, 0, 0, target=ge.IN_SEASON_TUNE_TARGET)
+    assert ge.run_budget(live_cur, 2028, 7, "IN_SEASON", None, 0, 0, 0)[0] == \
+        ge.weekly_budget(2028, 7, 0, 0, 0, target=ge.IN_SEASON_TARGET)
+    # same seed and state: the tuning target's advertised target is never above the live one
+    assert all(ge.weekly_budget(2028, w, 0, 0, 0, target=ge.IN_SEASON_TUNE_TARGET)["target"] <=
+               ge.weekly_budget(2028, w, 0, 0, 0, target=ge.IN_SEASON_TARGET)["target"]
+               for w in range(1, ge.TRADE_DEADLINE_WEEK + 1))
+
+
 class _Info:
     def __init__(self, dbname):
         self.dbname = dbname
