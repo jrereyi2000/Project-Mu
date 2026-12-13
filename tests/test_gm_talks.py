@@ -1023,3 +1023,26 @@ def test_resume_talks_stalls_if_side_became_user_controlled(monkeypatch):
     assert rep_cpu["stalled"] == []
     assert stalled_cpu == []
     assert advanced_cpu == [77]
+
+
+def test_an_accept_is_dropped_when_the_stage_has_reserved_the_cap(monkeypatch):
+    """M-4705 F4: a talk that would accept a package must not accept it once other approvals in the same stage have
+    reserved the room (the stage's deals are unwritten, so the books alone still fit). The response keeps the talk
+    alive with a REJECT when no counter exists; on a live database the same package is still accepted."""
+    b, v = setup()
+    offer = [pl(STAR, 2, 1), pk(4, 1, 1, 2)]
+    hit = ge.cap_hit_now(b["players"][STAR], b["value_season"])
+    b["window"], b["tuning"] = "OFFSEASON", True
+    b["cap"][1] = {"cap_space": hit + 1_500_000, "derived": False}     # the offer alone leaves $1.5M, above the $1M margin
+    b = ge.finish_books(b)
+    assert ge.check_legality(deal(offer), b)["cap"]["ok"]
+    b["open"].append({"id": 4242, "status": "APPROVED", "trade_window": "OFFSEASON", "team_a_id": 1,
+                      "team_b_id": 2, "assets": [pl(900, 2, 1)]})      # a pending approval reserves $5M
+    b = ge.finish_books(b)
+    assert not ge.check_legality(deal(offer), b)["cap"]["ok"]
+    monkeypatch.setattr(gt, "_options_for_response",
+                        lambda *a, **k: [gt.Option("ACCEPT", "ACCEPT", "MEET", list(offer), 0, 0)])
+    assert [o.action for o in gt.options_for(b, v, TALK, 2, offer)] == ["REJECT"]
+    b["tuning"] = False
+    b = ge.finish_books(b)
+    assert [o.action for o in gt.options_for(b, v, TALK, 2, offer)] == ["ACCEPT"]

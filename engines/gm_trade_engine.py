@@ -898,6 +898,7 @@ def finish_books(b):
     ranks = sorted(b["teams"], key=lambda t: (b.get("ts", {}).get(t, {}).get("proj_wins") or 8.5))
     b["slots"] = {t: i + 1 for i, t in enumerate(ranks)}
     b["ctx"] = {t: team_ctx(b, t) for t in b["teams"]}
+    refresh_reservations(b)
     return b
 
 
@@ -1140,6 +1141,44 @@ def cap_effects(deal, b):
     return out
 
 
+def refresh_reservations(b):
+    """Stage-scoped cap reservation (M-4705 F4): the net cap room every APPROVED-but-unwritten deal of the stage
+    has already committed, per team. A deal approved earlier in the same stage fits on paper against the written
+    books, but the books are not re-read until the stop writes the batch, so without this map four stage-1 deals
+    each fit while together they take IND from $38.5M to -$39.8M (base 2029, seed g). Only a decrease reserves;
+    room a pending deal would free is NOT spendable before the write (it can still expire), audit-cp M-4725.
+    Tuning databases only — the same `is_tuning_cur` gate the pacing and construction use — and only in the
+    offseason and draft-day windows, so the live path, the in-season digests and every parent run are unchanged.
+    Recomputed by `finish_books` and after any approval or expiry, so it resets naturally at the next stage when
+    the books are re-read from the written cap rows."""
+    b["_reserved_by_pid"] = {}
+    b["reserved_cap"] = {}
+    if not b.get("tuning") or b.get("window") not in ("OFFSEASON", "DRAFT_DAY"):
+        return b["reserved_cap"]
+    tot = {}
+    for p in b.get("open") or ():
+        if p.get("status") != "APPROVED":
+            continue
+        ce = cap_effects({"a": p["team_a_id"], "b": p["team_b_id"], "assets": p["assets"]}, b)
+        per = {}
+        for t, e in ce.items():
+            if e["before"] is not None and e["after"] is not None and e["after"] < e["before"]:
+                per[t] = e["before"] - e["after"]
+                tot[t] = tot.get(t, 0) + per[t]
+        b["_reserved_by_pid"][p["id"]] = per
+    b["reserved_cap"] = tot
+    return tot
+
+
+def reserved_for(b, tid, ignore=()):
+    """The cap room this team has already committed to other approved, unwritten deals: `ignore` names the
+    proposal being re-checked, whose own reservation must not count against it (audit-cp M-4725 case 3)."""
+    r = (b.get("reserved_cap") or {}).get(tid, 0)
+    for pid in ignore:
+        r -= ((b.get("_reserved_by_pid") or {}).get(pid) or {}).get(tid, 0)
+    return r
+
+
 def roster_count(b, tid):
     """Players counting toward the roster limit: the team's players not on injured reserve (NFL rule; practice-squad
     players aren't in the books)."""
@@ -1159,9 +1198,10 @@ def roster_after(deal, b):
     return out
 
 
-def check_legality(deal, b, valuer=None, ignore_booking=()):
+def check_legality(deal, b, valuer=None, ignore_booking=(), ignore_proposals=()):
     """{check: {ok, detail}} for cap, ntc, roster, slots, deadline, picks, booking, tradeable and fairness (fairness
-    only with a valuer). ignore_booking: asset keys booked by this very proposal (a re-check)."""
+    only with a valuer). ignore_booking: asset keys booked by this very proposal (a re-check). ignore_proposals:
+    proposals whose own cap reservation must not count against this deal (a re-check of an approved deal)."""
     season, window = b["season"], b["window"]
     res = {}
     caps = cap_effects(deal, b)
@@ -1170,8 +1210,10 @@ def check_legality(deal, b, valuer=None, ignore_booking=()):
         margin = CAP_MARGIN_DERIVED if c["derived"] else CAP_MARGIN
         if c["after"] is None:
             bad.append(f"{abbr(b, t)}: no cap row")
-        elif c["after"] < margin and c["after"] < (c["before"] or 0):
-            bad.append(f"{abbr(b, t)}: ${c['after'] / 1e6:.2f}M after (margin ${margin / 1e6:.0f}M)")
+        else:
+            avail = c["after"] - reserved_for(b, t, ignore_proposals)
+            if avail < margin and c["after"] < (c["before"] or 0):
+                bad.append(f"{abbr(b, t)}: ${avail / 1e6:.2f}M after (margin ${margin / 1e6:.0f}M)")
     res["cap"] = {"ok": not bad, "detail": "; ".join(bad) or "fits"}
     ntc = [b["players"][x["player_id"]]["name"] for x in deal["assets"] if x["type"] == "PLAYER"
            and (b["players"][x["player_id"]].get("contract") or {}).get("no_trade_clause")]
@@ -2157,13 +2199,15 @@ def _construction_gap(b, valuer, initiator, counterpart, core, ret, extras):
     cap_i, cap_c = b["cap"].get(initiator) or {}, b["cap"].get(counterpart) or {}
     if cap_i.get("cap_space") is None or cap_c.get("cap_space") is None:
         return None
-    after_i = cap_i["cap_space"] - sum(_construction_hit(b, x) for x in rec_i) \
+    own_i = cap_i["cap_space"] - sum(_construction_hit(b, x) for x in rec_i) \
         + sum(_construction_hit(b, x) for x in sent_i) - sum(_construction_dead(b, x) for x in sent_i)
-    after_c = cap_c["cap_space"] - sum(_construction_hit(b, x) for x in rec_c) \
+    own_c = cap_c["cap_space"] - sum(_construction_hit(b, x) for x in rec_c) \
         + sum(_construction_hit(b, x) for x in sent_c) - sum(_construction_dead(b, x) for x in sent_c)
-    if after_i < _construction_margin(cap_i) and after_i < cap_i["cap_space"]:
+    after_i = own_i - reserved_for(b, initiator)
+    after_c = own_c - reserved_for(b, counterpart)
+    if after_i < _construction_margin(cap_i) and own_i < cap_i["cap_space"]:
         return None
-    if after_c < _construction_margin(cap_c) and after_c < cap_c["cap_space"]:
+    if after_c < _construction_margin(cap_c) and own_c < cap_c["cap_space"]:
         return None
     la = sum(valuer.league(x) for x in rec_i)
     lb = sum(valuer.league(x) for x in rec_c)
@@ -2480,6 +2524,10 @@ def store(cur, b, deal, valuer, rationale, flags=(), origin="ENGINE", status="PR
                      cap_hit_now(p, b["value_season"]) if p else None,
                      valuer.value(x, x["from"]) if valuer else None, valuer.value(x, x["to"]) if valuer else None,
                      valuer.league(x) if valuer else None))
+    if status == "APPROVED":          # a pending approval reserves cap for the rest of the stage (M-4705 F4)
+        b.setdefault("open", []).append(dict(id=pid, status=status, trade_window=window, team_a_id=a,
+                                             team_b_id=bt, assets=list(deal["assets"])))
+        refresh_reservations(b)
     return pid
 
 
@@ -2589,6 +2637,14 @@ def run_week(cur, season, week, dry_run=False, replace=False, llm=None, log=prin
     valuer = Valuer(b, fits)
     # re-check what's still open
     rep["rechecked"] = recheck_open(cur, b, dry_run, valuer=valuer)
+    if b.get("tuning"):
+        # a re-check-expired deal gives its bookings and its cap reservation back before the search (M-4705 F4,
+        # audit-cp M-4725 case 2); the live path keeps the parent's bookkeeping exactly (the digests pin it)
+        gone = {pid for pid, _ in rep["rechecked"]}
+        b["open"] = [p for p in b["open"] if p["id"] not in gone]
+        b["booked_players"] = {a["player_id"] for p in b["open"] for a in p["assets"] if a["type"] == "PLAYER"}
+        b["booked_picks"] = {tuple(a["pick"]) for p in b["open"] for a in p["assets"] if a["type"] == "PICK"}
+        refresh_reservations(b)
     # 3. injury triggers
     trig = injury_triggers(b)
     rep["triggers"] = trig
@@ -2599,7 +2655,7 @@ def run_week(cur, season, week, dry_run=False, replace=False, llm=None, log=prin
             cur.execute("UPDATE gm_team_seasons SET urgent_need = %s WHERE team_id = %s AND season = %s",
                         (json.dumps(u) if u else None, tid, season))
     # 4. budget
-    open_count = len(b["open"]) - len(rep["rechecked"])
+    open_count = len(b["open"]) - (0 if b.get("tuning") else len(rep["rechecked"]))
     tuning = is_tuning_cur(cur)
     b["tuning"] = tuning          # the construction's dispatch gate, read at call time (M-4666 Q1)
     bud, open_cap = run_budget(cur, season, week, window, stage, b["executed"], b["decided"], open_count,
@@ -3031,7 +3087,8 @@ def recheck_open(cur, b, dry_run=False, log=None, valuer=None):
         slack = gm_talks.CPU_FLOOR_SLACK
     for p in list(b["open"]):
         deal = {"a": p["team_a_id"], "b": p["team_b_id"], "assets": p["assets"]}
-        checks = check_legality(deal, b, None, ignore_booking={asset_key(x) for x in p["assets"]})
+        checks = check_legality(deal, b, None, ignore_booking={asset_key(x) for x in p["assets"]},
+                                ignore_proposals={p["id"]})
         checks.pop("deadline", None)
         why = None
         rejected = rejected_players(deal, b) if p.get("origin", "ENGINE") == "ENGINE" else []

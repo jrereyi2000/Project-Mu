@@ -1914,3 +1914,105 @@ def test_the_finders_decline_label_reads_the_tuning_flag(monkeypatch):
     seller = ge.find_packages(b, ge.Valuer(b, FITS), 900)["teams"][0]
     assert seller["best_miss"]["failed"] == ["seller declines"]
     assert (("OFFSEASON", True) in seen and ("OFFSEASON", False) in seen), "the tuning flag reaches threshold"
+
+
+# ------------------------------------------------ stage cap reservation (M-4705 F4) ----
+def _pending(b, deal, pid, status="APPROVED", window="OFFSEASON"):
+    """An approved-but-unwritten proposal in the books, as read_books would load it from the store."""
+    b["open"].append({"id": pid, "status": status, "trade_window": window, "team_a_id": deal["a"],
+                      "team_b_id": deal["b"], "assets": list(deal["assets"])})
+    return ge.finish_books(b)
+
+
+def _two_receivers():
+    """Two $6M veterans on team 2, each a legal one-for-a-4th buy for team 1."""
+    return [make_player(901, 2, "WR", 80, hit=6_000_000, end=2038),
+            make_player(902, 2, "CB", 79, hit=6_000_000, end=2038)]
+
+
+def test_a_pending_approval_reserves_cap_against_the_next_deal_in_the_stage():
+    """M-4705 F4 (ART-0009): two deals that each fit against the written books alone must not both be approved in
+    one stage. Team 1 has $10M and a $3M margin, so a $6M deal leaves $4M and fits; a second $6M deal alone also
+    leaves $4M, but together they leave -$2M. The first is approved and unwritten, the second must fail `cap`.
+    On the parent (no reservation) the second passes: red for the right reason."""
+    b = offseason_books(extra=_two_receivers(), cap_a=10_000_000)
+    first = deal([pl(901, 2, 1), pk(4, 1, 1, 2)])
+    second = deal([pl(902, 2, 1), pk(5, 1, 1, 2)])
+    assert ge.check_legality(first, b)["cap"]["ok"]
+    assert ge.check_legality(second, b)["cap"]["ok"]                    # each fits the books alone
+    b = _pending(b, first, 7001)
+    chk = ge.check_legality(second, b)["cap"]
+    assert not chk["ok"], "the second $6M deal spent cap the first one already reserved"
+    assert "AAA" in chk["detail"] and "after" in chk["detail"]
+
+
+def test_an_expired_reservation_is_released_to_a_later_deal():
+    """M-4725 case 2: when the re-check expires the approved deal its reservation goes back before the search."""
+    b = offseason_books(extra=_two_receivers(), cap_a=10_000_000)
+    first = deal([pl(901, 2, 1), pk(4, 1, 1, 2)])
+    second = deal([pl(902, 2, 1), pk(5, 1, 1, 2)])
+    b = _pending(b, first, 7002)
+    assert not ge.check_legality(second, b)["cap"]["ok"]
+    b["open"] = [p for p in b["open"] if p["id"] != 7002]               # recheck_open expired it
+    b = ge.finish_books(b)
+    assert ge.check_legality(second, b)["cap"]["ok"]
+
+
+def test_a_recheck_excludes_the_deals_own_reservation():
+    """M-4725 case 3: re-testing an approved deal must not count its own reservation, or a valid deal expires."""
+    b = offseason_books(extra=_two_receivers(), cap_a=7_500_000)
+    first = deal([pl(901, 2, 1), pk(4, 1, 1, 2)])                       # $6M: leaves $1.5M, fits
+    b = _pending(b, first, 7003)
+    small = deal([pl(902, 2, 1), pk(5, 1, 1, 2)])
+    b["players"][902]["contract"]["years"] = {y: (1_000_000, False) for y in range(SEASON, 2039)}
+    assert not ge.check_legality(small, b)["cap"]["ok"]                 # $7.5M - $6M - $1M < $1M margin
+    assert ge.check_legality(small, b, ignore_proposals={7003})["cap"]["ok"]
+
+
+def test_the_reservation_reserves_each_teams_net_decrease_only():
+    """M-4725 case 4: both teams' net cap changes are reserved; the side that frees room is not credited, so pending
+    room is not spendable before the write."""
+    b = offseason_books(extra=_two_receivers(), cap_a=60_000_000, cap_b=60_000_000)
+    b = ge.finish_books(b)
+    assert b["reserved_cap"] == {}
+    b = _pending(b, deal([pl(901, 2, 1), pk(4, 1, 1, 2)]), 7004)
+    assert b["reserved_cap"][1] == 6_000_000                            # team 1 takes the $6M hit
+    assert 2 not in b["reserved_cap"]                                   # team 2's freed room is not a credit
+
+
+def test_reservations_are_off_live_and_off_in_season():
+    """The gate is `is_tuning_cur` and the offseason/draft-day windows: a live database and an in-season batch keep
+    the parent's arithmetic exactly (the live and in-season digests are pinned)."""
+    deal_ = deal([pl(901, 2, 1), pk(4, 1, 1, 2)])
+    tuned = offseason_books(extra=_two_receivers(), cap_a=10_000_000)
+    tuned = _pending(tuned, deal_, 7005)
+    assert tuned["reserved_cap"] == {1: 6_000_000}
+    live = _pending(offseason_books(extra=_two_receivers(), cap_a=10_000_000), deal_, 7006)
+    live["tuning"] = False
+    live = ge.finish_books(live)
+    assert live["reserved_cap"] == {} and live["_reserved_by_pid"] == {}
+    in_season = _pending(offseason_books(extra=_two_receivers(), cap_a=10_000_000), deal_, 7007)
+    in_season["window"] = "IN_SEASON"
+    in_season = ge.finish_books(in_season)
+    assert in_season["reserved_cap"] == {}
+
+
+def test_a_draft_day_approval_reserves_against_the_stage_four_office():
+    """M-4725 case 1: the walk approves DRAFT_DAY deals before the stage-4 office proposes; they are still unwritten,
+    so stage 4 must see them in the ledger."""
+    b = offseason_books(extra=_two_receivers(), cap_a=10_000_000)
+    dd = deal([pl(901, 2, 1), pk(4, 1, 1, 2)])
+    b = _pending(b, dd, 7008, window="DRAFT_DAY")                       # b["window"] stays OFFSEASON: stage 4
+    assert b["reserved_cap"] == {1: 6_000_000}
+    assert not ge.check_legality(deal([pl(902, 2, 1), pk(5, 1, 1, 2)]), b)["cap"]["ok"]
+
+
+def test_the_construction_prefilter_sees_the_reservation():
+    """The tuning construction prices cap in `_construction_gap`; a package that fits the written books must not be
+    built once the stage's pending approvals have consumed the room."""
+    b = offseason_books(extra=_two_receivers(), cap_a=9_000_000)
+    core = [pl(901, 2, 1)]
+    args = (b, ge.Valuer(b, FITS), 1, 2, core, [], [])
+    assert ge._construction_gap(*args) is not None
+    b = _pending(b, deal([pl(902, 2, 1), pk(4, 1, 1, 2)]), 7009)        # reserves $6M of the $9M
+    assert ge._construction_gap(*args) is None

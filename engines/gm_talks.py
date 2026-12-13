@@ -245,10 +245,21 @@ def _options_for_response(b, valuer, talk, actor, offer):
 
 def options_for(b, valuer, talk, actor, offer):
     """Every legal move `actor` may make this turn (pure). `offer` is the package on the table (engine assets);
-    pass `talk["opening"] = True` for the initiating GM's first turn."""
+    pass `talk["opening"] = True` for the initiating GM's first turn. On a tuning database the answer is also
+    filtered by the stage's cap reservation (M-4705 F4): a package another pending approval has already spent the
+    room for is not acceptable, so the response drops ACCEPT and the talk can still counter or reject. Nothing is
+    written here and the live path is untouched (the ledger is empty there)."""
     if talk.get("opening") and actor == _initiator(talk):
         return _options_for_opening(b, valuer, talk, actor, offer)
-    return _options_for_response(b, valuer, talk, actor, offer)
+    opts = _options_for_response(b, valuer, talk, actor, offer)
+    if b.get("tuning") and offer and any(o.action == "ACCEPT" for o in opts):
+        deal = {"a": _initiator(talk), "b": talk["gm_team_id"], "assets": list(offer)}
+        if not _ge().check_legality(deal, b)["cap"]["ok"]:
+            kept = [o for o in opts if o.action != "ACCEPT"]
+            if not any(o.action in ("COUNTER", "REJECT", "WALK_AWAY") for o in kept):
+                kept.append(Option("REJECT", "REJECT", None, None, None, None))
+            return kept
+    return opts
 
 
 # --------------------------------------------------------------- policy ----
