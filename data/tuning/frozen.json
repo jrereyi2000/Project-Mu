@@ -32841,5 +32841,97 @@
       "note": "clearance trade_requests.json; source_db=madden_tune_protorunc; league=1287775425; report_sha256=7e79cbb404fe55443e5f37564c699563c3216fdb21384ff4a7c6f65f94065183; config_sha256=784c14406229a156b86420e4562ce9b52a1d78f868fa7173291cb64ce5ba9c37"
     }
   ],
-  "freezes": []
+  "freezes": [
+    {
+      "version": "m-3766",
+      "frozen_by": "JR",
+      "report_path": "data/tuning/seasons/RPLY/decisions_2028.md",
+      "run_label": "P6-05",
+      "note": "P6-05 freeze declaration 2026-12-13: incumbent constants kept unchanged (long-fit Run B verdict, JR ruling); A5 recorded FAILED_SHORT accepted exception M-4449/M-4764; A4.in_season PASS accepted exception with week-6 shortfall listed"
+    },
+    {
+      "version": "m-4718",
+      "frozen_by": "JR",
+      "report_path": "data/tuning/seasons/RPLY/decisions_2028.md",
+      "run_label": "P6-05",
+      "note": "P6-05 freeze declaration 2026-12-13: incumbent constants kept unchanged (long-fit Run B verdict, JR ruling); A5 recorded FAILED_SHORT accepted exception M-4449/M-4764; A4.in_season PASS accepted exception with week-6 shortfall listed"
+    },
+    {
+      "version": "p1-10",
+      "frozen_by": "JR",
+      "report_path": "data/tuning/seasons/RPLY/decisions_2028.md",
+      "run_label": "P6-05",
+      "note": "P6-05 freeze declaration 2026-12-13: incumbent constants kept unchanged (long-fit Run B verdict, JR ruling); A5 recorded FAILED_SHORT accepted exception M-4449/M-4764; A4.in_season PASS accepted exception with week-6 shortfall listed"
+    },
+    {
+      "version": "p3-04a",
+      "frozen_by": "JR",
+      "report_path": "data/tuning/seasons/RPLY/decisions_2028.md",
+      "run_label": "P6-05",
+      "note": "P6-05 freeze declaration 2026-12-13: incumbent constants kept unchanged (long-fit Run B verdict, JR ruling); A5 recorded FAILED_SHORT accepted exception M-4449/M-4764; A4.in_season PASS accepted exception with week-6 shortfall listed"
+    },
+    {
+      "version": "p4-05",
+      "frozen_by": "JR",
+      "report_path": "data/tuning/seasons/RPLY/decisions_2028.md",
+      "run_label": "P6-05",
+      "note": "P6-05 freeze declaration 2026-12-13: incumbent constants kept unchanged (long-fit Run B verdict, JR ruling); A5 recorded FAILED_SHORT accepted exception M-4449/M-4764; A4.in_season PASS accepted exception with week-6 shortfall listed"
+    },
+    {
+      "version": "p4-final",
+      "frozen_by": "JR",
+      "report_path": "data/tuning/seasons/RPLY/decisions_2028.md",
+      "run_label": "P6-05",
+      "note": "P6-05 freeze declaration 2026-12-13: incumbent constants kept unchanged (long-fit Run B verdict, JR ruling); A5 recorded FAILED_SHORT accepted exception M-4449/M-4764; A4.in_season PASS accepted exception with week-6 shortfall listed"
+    },
+    {
+      "version": "p5-12",
+      "frozen_by": "JR",
+      "report_path": "data/tuning/seasons/RPLY/decisions_2028.md",
+      "run_label": "P6-05",
+      "note": "P6-05 freeze declaration 2026-12-13: incumbent constants kept unchanged (long-fit Run B verdict, JR ruling); A5 recorded FAILED_SHORT accepted exception M-4449/M-4764; A4.in_season PASS accepted exception with week-6 shortfall listed"
+    },
+    {
+      "version": "p7-01",
+      "frozen_by": "JR",
+      "report_path": "data/tuning/seasons/RPLY/decisions_2028.md",
+      "run_label": "P6-05",
+      "note": "P6-05 freeze declaration 2026-12-13: incumbent constants kept unchanged (long-fit Run B verdict, JR ruling); A5 recorded FAILED_SHORT accepted exception M-4449/M-4764; A4.in_season PASS accepted exception with week-6 shortfall listed"
+    },
+    {
+      "version": "p8-10",
+      "frozen_by": "JR",
+      "report_path": "data/tuning/seasons/RPLY/decisions_2028.md",
+      "run_label": "P6-05",
+      "note": "P6-05 freeze declaration 2026-12-13: incumbent constants kept unchanged (long-fit Run B verdict, JR ruling); A5 recorded FAILED_SHORT accepted exception M-4449/M-4764; A4.in_season PASS accepted exception with week-6 shortfall listed"
+    },
+    {
+      "version": "protorunc-1",
+      "frozen_by": "JR",
+      "report_path": "data/tuning/seasons/RPLY/decisions_2028.md",
+      "run_label": "P6-05",
+      "note": "P6-05 freeze declaration 2026-12-13: incumbent constants kept unchanged (long-fit Run B verdict, JR ruling); A5 recorded FAILED_SHORT accepted exception M-4449/M-4764; A4.in_season PASS accepted exception with week-6 shortfall listed"
+    },
+    {
+      "version": "signed_ovr_75",
+      "frozen_by": "JR",
+      "report_path": "data/tuning/seasons/RPLY/decisions_2028.md",
+      "run_label": "P6-05",
+      "note": "P6-05 freeze declaration 2026-12-13: incumbent constants kept unchanged (long-fit Run B verdict, JR ruling); A5 recorded FAILED_SHORT accepted exception M-4449/M-4764; A4.in_season PASS accepted exception with week-6 shortfall listed"
+    },
+    {
+      "version": "v1",
+      "frozen_by": "JR",
+      "report_path": "data/tuning/seasons/RPLY/decisions_2028.md",
+      "run_label": "P6-05",
+      "note": "P6-05 freeze declaration 2026-12-13: incumbent constants kept unchanged (long-fit Run B verdict, JR ruling); A5 recorded FAILED_SHORT accepted exception M-4449/M-4764; A4.in_season PASS accepted exception with week-6 shortfall listed"
+    },
+    {
+      "version": "v3",
+      "frozen_by": "JR",
+      "report_path": "data/tuning/seasons/RPLY/decisions_2028.md",
+      "run_label": "P6-05",
+      "note": "P6-05 freeze declaration 2026-12-13: incumbent constants kept unchanged (long-fit Run B verdict, JR ruling); A5 recorded FAILED_SHORT accepted exception M-4449/M-4764; A4.in_season PASS accepted exception with week-6 shortfall listed"
+    }
+  ]
 }

@@ -8,11 +8,11 @@ live run's history breaks (CLOSE_OUT_CHECKLIST §0).
 [`data/tuning/frozen.json`](../../data/tuning/frozen.json) (`schema: mu-tuning-ledger-v1`) from the **PROTORUNC**
 clearances, **P4-06/P4-07** (`Mu_MuSupersimP4Final.fbmod`, all 2,184 `ebx-set` recipe constants), **P3-02/P3-04a** progression `AGE_BAND_OFFSET`, **P3-08/M-3766** trade pacing, **RETIRE_ACTIVE_PLAN** (including `signed_max_age`),
 **P5-12** free-agency facility sensitivities (including `VET_AGE`, `EGO_ROOM_WORST`), **P7-01** roster limits, and **P1-09/P1-10/P8-10** budgets.
-`freezes` stays empty until **P6-05** (after the **P6-04** active dress rehearsal).
+**P6-05 was declared 2026-12-13** (see the declaration subsection below): all 13 versions are frozen by JR, constants unchanged.
 
 ## The ledger's machinery (`db/migrations/2027_03_01_tuning_ledger.sql`)
 
-`data/tuning/frozen.json` (and this document) are the **authoritative committed record** of the 2,519 P6-03 constants
+`data/tuning/frozen.json` (and this document) are the **authoritative committed record** of the 2,520 P6-03 constants
 and their committed receipts (`data/tuning/seasons/PROTORUNC/clearances/*.json`, `features_2026.md`, `decisions_2026.md`,
 `season_2026.md`, and `data/mod_builds/mu_supersim_p4_final/recipe.json`). The relational tables `tuning_ledger` and
 `tuning_ledger_freezes` (`db/migrations/2027_03_01_tuning_ledger.sql`, mirrored in `db/init_db.sql`) are scratch-only
@@ -85,9 +85,23 @@ python3 -m tools.tuning_ledger freeze --version V [--report PATH] [--run LABEL] 
    `protorunc-1`, `p4-final`, `p5-12`, `p3-04a`, `m-3766`, `m-4718`, `p4-05`, `p7-01`, `signed_ovr_75`, `v3`, `v1`, `p8-10`, `p1-10`) via
    `freeze --version <V>` and cite `diff <previous> <V>` (or the `frozen.json` release snapshot) in the declaration.
 
+### P6-05 freeze declaration (2026-12-13)
+
+Declared by JR on 2026-12-13 after the P6-04 RPLY dress-rehearsal window (2026–2028;
+`data/tuning/seasons/RPLY/decisions_2028.md` is the cited report) and the long-horizon fit
+(`LONG_HORIZON_PROGRESSION_FIT_PLAN`, Run B verdict: **keep incumbent constants** — no constant
+changed; the exported `frozen.json` constants are byte-identical to the pre-freeze record, only
+`freezes` is populated). All 13 versions above are frozen (`frozen_by: JR`, run label `P6-05`);
+a change to any of them now needs a new version with its own receipt (S16). Recorded exceptions in the
+freeze notes: A5 is **FAILED_SHORT** (accepted by JR, M-4764 — 2027→2028 pair 14.1% on an
+expiring-cohort shrink; revisit only if a longer window sustains the mean below ~19.9%), and
+A4.in_season is **PASS (accepted exception, M-4449)** with the 2028 week-6 shortfall still listed.
+The scratch ledger used for the declaration (`mu_scratch_p605_freeze`) is reproducible from this
+file via `populate` + the 13 `freeze` calls.
+
 ---
 
-## Summary of frozen domains (P6-03, 2,519 constants)
+## Summary of frozen domains (P6-03, 2,520 constants)
 
 | Domain / Scope | Version | Count | Report / Receipt | Run Label |
 |---|---|---:|---|---|
