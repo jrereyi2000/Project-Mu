@@ -1,6 +1,7 @@
 # Cast roster — who needs a bible, and when
 
-**Status:** draft for JR's approval · 2026-12-12 (Book One corrected to 2028–29)
+**Status:** P0 cast bibles drafted 2026-12-12 (appearance pending JR's
+base images) · Book One corrected to 2028–29 · for JR's approval
 **Rule:** every recurring character gets a `cast/<slug>.md` bible from
 `TEMPLATE.md`, including the likeness block. The four principals keep
 their profile files as the origin source; their cast bible adds the
@@ -45,7 +46,7 @@ needed in Book One; **P2** = later books / phone-only voices.
 | P0 | `vanessa` | Vanessa Davis | mother, teacher | profile §Parents | fame logistics, the sketchbooks |
 | P0 | `terrell-johnson` | Terrell "T" Johnson | best friend, CB | profile §Friends | the forty-yard argument; Mountain West |
 | P0 | `kameron-ellis` | Kameron Ellis | Mater Dei CB, rival | profile | the title-game measuring stick |
-| P0 | `delgado` | Coach Delgado | Santa Margarita HC | Crawford profile | coaches both Davis and Crawford |
+| P0 | `delgado` | Coach Delgado | Santa Margarita OC/QB coach | Crawford profile | coaches both Davis and Crawford |
 | P1 | `nana-ruth` | Ruth Davis | grandmother | profile §Extended | Sunday dinners, the cousins |
 | P1 | `ohio-state-room` | Crupper / Wilcox / Easterling / Charlton / Dotson | receivers | save (profile) | appears January 2029, the last chapter(s) |
 | P1 | `ohio-state-staff` | OSU HC / WR coach | staff | save | January 2029 |
@@ -58,8 +59,8 @@ needed in Book One; **P2** = later books / phone-only voices.
 |---|---|---|---|---|---|
 | P0 | `julian` | Julian Crawford | father, NFL broadcaster | profile §Parents | grades QBs at the table |
 | P0 | `sloane` | Sloane Crawford | mother | profile §Parents | schedules, standards, USC |
-| P0 | `piper` | Piper Crawford | sister, 15 | profile §Sisters | dry, unvarnished |
-| P0 | `june` | June Crawford | sister, 11 | profile §Sisters | tech, video games |
+| P0 | `piper` | Piper Crawford | sister, 13 | profile §Sisters | dry, unvarnished |
+| P0 | `june` | June Crawford | sister, 9 | profile §Sisters | tech, video games |
 | P0 | `deshawn` | Deshawn Price | teammate | profile | the circle after Davis leaves |
 | P1 | `santa-margarita-team` | the room | world | profile | the Cinderella title run |
 | P2 | `brianna` | Brianna Cole | senior-year girlfriend | profile | Book Three (2030–31); `FIXED-JR` she does not make college |

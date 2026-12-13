@@ -102,8 +102,8 @@ off the field; no flash. Everything face-level is JR's to define.
 |---|---|---|---|---|
 | Julian Crawford | father | to grade the quarterback honestly | the table is also a film session | close |
 | Sloane Crawford | mother | the degree first, the person first | the schedule | close |
-| Piper Crawford | sister, 17 | to be taken seriously, not managed | his fame | close |
-| June Crawford | sister, 13 | to be his equal at the things he is bad at | none that lasts | close |
+| Piper Crawford | sister, 13 | to be taken seriously, not managed | his fame | close |
+| June Crawford | sister, 9 | to be his equal at the things he is bad at | none that lasts | close |
 | Trey'mane Davis | big brother | to be seen by him | Davis leaves | brothers |
 | Deshawn Price | teammate | to be a real part of it | the depth chart | close |
 | Coach Delgado | coach | to win and to protect him | the next level | mentor |

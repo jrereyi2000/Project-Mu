@@ -27,7 +27,7 @@ one-year adjustment or was never fixed. Save-sourced people carry their
 - [ ] **Tonya Franklin** — mother, cosmetologist, ~43.
 - [ ] **Jerome Franklin** — father, longshoreman, ~46.
 - [ ] **Mama Rose Franklin** — grandmother, ~72.
-- [ ] **Malik Franklin** — brother, 15, middle-school football, No. 22.
+- [ ] **Malik Franklin** — brother, 15, freshman football at Neville, No. 22.
 - [ ] **Yasira Franklin** — sister, CNA/nursing student, ~25.
 - [ ] **DeAndre "Dre" Coleman** — best friend, Southern DB, 19.
 - [ ] **Marcellus "Cell" Turner** — fullback, UL Monroe, ~19.
@@ -43,13 +43,13 @@ one-year adjustment or was never fixed. Save-sourced people carry their
 
 - [ ] **Julian Crawford** — father, NFL broadcaster, age TBD (~48).
 - [ ] **Sloane Crawford** — mother, former volleyball player with a brief SI modeling career, age TBD (~46).
-- [ ] **Piper Crawford** — sister, ~17.
-- [ ] **June Crawford** — sister, ~13.
+- [ ] **Piper Crawford** — sister, 13 (eighth grade).
+- [ ] **June Crawford** — sister, 9 (fourth grade).
 - [ ] **Deshawn Price** — Santa Margarita teammate, ~16.
 
 ### Shared / school
 
-- [ ] **Coach Delgado** — Santa Margarita head coach (coaches Davis and Crawford), age TBD.
+- [ ] **Coach Delgado** — Santa Margarita offensive coordinator / quarterbacks coach (coaches Davis and Crawford), age TBD.
 
 ---
 
