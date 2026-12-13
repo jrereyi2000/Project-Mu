@@ -102,7 +102,10 @@ changed; the exported `frozen.json` constants are byte-identical to the pre-free
 a change to any of them now needs a new version with its own receipt (S16). Recorded exceptions in the
 freeze notes: A5 is **FAILED_SHORT** (accepted by JR, M-4764 — 2027→2028 pair 14.1% on an
 expiring-cohort shrink; revisit only if a longer window sustains the mean below ~19.9%), and
-A4.in_season is **PASS (accepted exception, M-4449)** with the 2028 week-6 shortfall still listed.
+A4.in_season is **PASS (accepted exception, M-4449)** with the 2028 week-6 shortfall still listed; the
+A4.offseason reference row (12 executed against 45–84, measured on the old engine) is an **accepted exception,
+not a pass** — JR accepted scratch replay evidence instead of a new walk (M-4752), and the constants behind the
+replay are recorded under `genscale-1`.
 **The reasoning, the gate table and the long-fit figures are in
 [`P6_05_FREEZE_DECLARATION.md`](P6_05_FREEZE_DECLARATION.md)**, because the reports it cites are git-ignored.
 The scratch ledger used for the declaration (`mu_scratch_p605_freeze`) is reproducible from this file via

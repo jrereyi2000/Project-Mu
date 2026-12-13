@@ -573,6 +573,34 @@ def test_populate_restates_a_frozen_version_only_when_it_is_identical(monkeypatc
     assert led.show(cur, constant="TALK_STALL", version="v3")[0]["value"] == "0.6"
 
 
+def test_populate_twice_refuses_the_duplicate_and_changes_nothing(monkeypatch, capsys):
+    """A second populate without --replace refuses on the first row that already exists; the ledger is unchanged."""
+    cli, connect, cur = _cli(monkeypatch)
+    frozen_path = os.path.join(ROOT, "data", "tuning", "frozen.json")
+    assert cli.main(["populate", "--from-json", frozen_path, "--dsn", "x"], connect=connect) == 0
+    capsys.readouterr()
+    before = {(row["constant_name"], row["version"]): row["value"] for row in led.show(cur)}
+    assert cli.main(["populate", "--from-json", frozen_path, "--dsn", "x"], connect=connect) == 1
+    err = capsys.readouterr().err
+    assert "is already recorded" in err and "pass --replace" in err
+    after = {(row["constant_name"], row["version"]): row["value"] for row in led.show(cur)}
+    assert after == before and len(led.list_freezes(cur)) == 13
+
+
+def test_populate_refuses_a_freeze_for_a_version_with_no_rows(monkeypatch, capsys, tmp_path):
+    """A snapshot declaring a freeze for a version it carries no constants for is refused, never half-restored."""
+    cli, connect, _cur = _cli(monkeypatch)
+    frozen_path = os.path.join(ROOT, "data", "tuning", "frozen.json")
+    payload = json.loads(open(frozen_path, encoding="utf-8").read())
+    payload["freezes"].append({"version": "ghost-1", "frozen_by": "JR",
+                               "report_path": "docs/reference/P6_05_FREEZE_DECLARATION.md",
+                               "run_label": "P6-05", "note": "no rows behind it"})
+    ghost = tmp_path / "frozen_ghost.json"
+    ghost.write_text(json.dumps(payload), encoding="utf-8")
+    assert cli.main(["populate", "--from-json", str(ghost), "--dsn", "x"], connect=connect) == 1
+    assert "no row of the tuning ledger carries version ghost-1" in capsys.readouterr().err
+
+
 def test_cli_populate_refuses_non_scratch_database(monkeypatch, capsys):
     cli, connect, _cur = _cli(monkeypatch, name="madden_mu2026")
     frozen_path = os.path.join(ROOT, "data", "tuning", "frozen.json")
@@ -881,6 +909,35 @@ def test_pg_populate_and_export_roundtrip_byte_identical_to_frozen_json(monkeypa
 
     with psycopg.connect(PG_DSN, autocommit=True) as conn:
         assert conn.execute("SELECT count(*) FROM tuning_ledger_freezes").fetchone()[0] == 13
+        conn.execute("DROP TABLE IF EXISTS tuning_ledger_freezes, tuning_ledger")
+
+
+@needs_pg
+def test_pg_a_snapshot_freezing_a_version_with_no_rows_leaves_no_half_written_ledger(monkeypatch, capsys, tmp_path):
+    """A failed populate rolls back whole (the CLI commits only on success), so a bad declaration writes nothing."""
+    import psycopg
+    from tools import tuning_ledger as cli
+
+    monkeypatch.setenv("MU_SET_BY", "builder-221")
+    frozen_path = os.path.join(ROOT, "data", "tuning", "frozen.json")
+    payload = json.loads(open(frozen_path, encoding="utf-8").read())
+    payload["freezes"].append({"version": "ghost-1", "frozen_by": "JR",
+                               "report_path": "docs/reference/P6_05_FREEZE_DECLARATION.md",
+                               "run_label": "P6-05", "note": "no rows behind it"})
+    ghost = tmp_path / "pg_frozen_ghost.json"
+    ghost.write_text(json.dumps(payload), encoding="utf-8")
+
+    with psycopg.connect(PG_DSN, autocommit=True) as conn:
+        name = conn.execute("SELECT current_database()").fetchone()[0]
+        assert name.startswith("mu_scratch_")
+        conn.execute("DROP TABLE IF EXISTS tuning_ledger_freezes, tuning_ledger")
+        conn.execute(open(MIGRATION).read())
+
+    assert cli.main(["populate", "--from-json", str(ghost), "--dsn", PG_DSN], connect=None) == 1
+    assert "no row of the tuning ledger carries version ghost-1" in capsys.readouterr().err
+    with psycopg.connect(PG_DSN, autocommit=True) as conn:
+        assert conn.execute("SELECT count(*) FROM tuning_ledger").fetchone()[0] == 0
+        assert conn.execute("SELECT count(*) FROM tuning_ledger_freezes").fetchone()[0] == 0
         conn.execute("DROP TABLE IF EXISTS tuning_ledger_freezes, tuning_ledger")
 
 

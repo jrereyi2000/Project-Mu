@@ -34,7 +34,7 @@ short.
 |---|---|---|---|
 | A3.between_seasons | 6 (2026 6, 2027 7, 2028 5) | PASS | — |
 | A4.in_season | 19.67 mean (22 / 21 / 16) | **PASS (accepted exception, M-4449)** | 2028 week 6's weekly engines were killed mid-week, so the completeness rule reads INCOMPLETE; JR accepted the count with the shortfall on record — a FAIL would need 5+ trades in week 6 alone and the busiest 2028 week had 4. The exception is exact (`data/tuning/acceptance_exceptions.json`, entry `rply-window-2028-week-6`); it changes no threshold and no other gate. |
-| A4.offseason | 12 executed | REPORT ONLY (reference band 45–84) | The 12 is the *old* engine's output. The A4.offseason tuning landed afterwards (`OFFSEASON_TUNE_RANGE` 95–110, M-4695/M-4705; `OFFSEASON_PASSES` 6, `TUNE_MAX_DRAFT_DAY_PROPOSALS` 16) and measured **55–67 executed** by the moved method on fresh 2029 clones behind the `madden_tune_*` gate. Those constants are now declared under `genscale-1` (below), not silently left unprotected. |
+| A4.offseason | 12 executed | REPORT ONLY (reference band 45–84) | **Accepted exception, not a pass.** The 12 is the *old* engine's output; JR accepted scratch replay evidence instead of a new dress-rehearsal walk before the freeze (M-4752). The A4.offseason tuning landed afterwards (`OFFSEASON_TUNE_RANGE` 95–110, M-4695/M-4705; `OFFSEASON_PASSES` 6, `TUNE_MAX_DRAFT_DAY_PROPOSALS` 16) and measured **55–67 executed** by the moved method on fresh 2029 clones behind the `madden_tune_*` gate. Those constants are now declared under `genscale-1` (below) rather than left unprotected, and the gate itself stays a reference row — no threshold moved. |
 | A5 | 2026→2027 21.8%, 2027→2028 14.1% | **FAILED_SHORT, accepted at freeze (M-4764)** | The first pair is in band; the second is not. Cause measured 2026-12-13 (M-4761, `A4_OFFSEASON_GENERATION.md` §6a): the **expiring-contract cohort** falls 619 → 338 and its movers 225 → 137 while the signed group moves 30 → 37 — that is the whole −81 net drop, and the rate inside each group barely moved (expiring 95.3% → 93.8%, signed 3.2% → 3.4%). The CUTDOWN practice-squad promotion collapse is a consequence of full rosters (49 → 6 movers). Current-main replay projects the pair at 17.3–18.4%. **Revisit only if a longer window sustains the 3-season mean below ~19.9%**; the first lever then is the RE-SIGN extension bar, measured on scratch offseasons — not a constant moved blind. |
 | A1 / A2 | career length and retirement age: 7 fails (A1.QB/WR/DL/LB/DB, A2.QB) | FAIL | The long-horizon fit below is the standing answer to these, and it recommends no change. |
 
@@ -71,6 +71,12 @@ Still outside the ledger and named as candidates, not changed and not declared h
 / `PRIOR_PICK_HIT_SHARE` and the construction pool constants (`CONSTRUCT_SALARY_POOL` 10, `CONSTRUCT_VALUE_POOL`
 6, `CONSTRUCT_COMBOS` 3, `PER_CORE_KEEP` 4) — `A4_OFFSEASON_GENERATION.md` §7. They need their own record and,
 if JR freezes them, their own declaration.
+
+The **live** counterparts are separate constants and are not part of `genscale-1`: `OFFSEASON_LIVE_RANGE` (15, 20),
+`OFFSEASON_LIVE_MAX_NEW` (= `MAX_NEW_PER_WEEK` 6) and `OFFSEASON_LIVE_MAX_OPEN` (= `MAX_OPEN` 9), read for every
+database that is not `madden_tune_*`. The 6 and the 9 are already frozen under `m-3766`; the live 15–20 target
+is the parent's behaviour and is not recorded. `draft_room.MAX_DRAFT_DAY_PROPOSALS` (3) is recorded too, so both
+sides of the draft-day gate are in the ledger.
 
 ## How the declaration is kept
 
