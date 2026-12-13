@@ -1,7 +1,8 @@
 # Cast roster — who needs a bible, and when
 
-**Status:** P0 cast bibles drafted 2026-12-12 (appearance pending JR's
-base images) · Book One corrected to 2028–29 · for JR's approval
+**Status:** P0 cast bibles drafted 2026-12-12 and P1 drafted 2026-12-13
+(appearance pending JR's base images) · Book One corrected to 2028–29 ·
+for JR's approval
 **Rule:** every recurring character gets a `cast/<slug>.md` bible from
 `TEMPLATE.md`, including the likeness block. The four principals keep
 their profile files as the origin source; their cast bible adds the
