@@ -40,31 +40,151 @@ the loss directly, because they all know how he gets.
 
 ## Box score
 
-**To be filled from `DYNASTY-TEMP`.** The live save has rolled over and
-keeps only the 2028 postseason, but **`DYNASTY-TEMP` is an end-of-2028
-season checkpoint** (JR, 2026-12-12), so this week's full box score is
-recoverable from it. The extraction is being built as `cfb-facts-v3`
-(reader `--week 2028 1` -> `state/facts/weeks/2028/W01/box.json`); this
-section gets the both-team, every-player box and the derived team totals
-once that lands and verifies against Franklin's archived line above. Until
-then the partial record is the team score and quarters plus his line.
+Read from `DYNASTY-TEMP` (the end-of-2028 checkpoint) by `cfb_save_reader`
+v3 (`--week 2028 1 --team 63`), save sha256 `bdb0d8f0…f3e6`, read
+2026-12-12. This is the whole UL Monroe–Mississippi State box: both teams,
+every player who recorded a stat, and derived team totals.
+
+**Mississippi St 20, UL Monroe 10** — at UL Monroe. Quarters: Mississippi St 3 · 7 · 0 · 10 / UL Monroe 0 · 7 · 3 · 0. Attendance 19,332. Status: AwayWon.
+
+| Team total | Rush | Pass | Rec | Total yds | Tackles | Sacks | INT | FG | Punts |
+|---|---|---|---|---|---|---|---|---|---|
+| UL Monroe | 19-92-0 | 12/21, 196, 1 TD, 1 INT | 11-183-1 | 288 | 29+16 | 0 | 0 | 1/2 | 3-118 |
+| Mississippi St | 27-187-1 | 12/18, 123, 1 TD, 0 INT | 9-98-0 | 310 | 22+25 | 2 | 1 | 2/2 | 3-127 |
+
+### Passing
+| Team | Player | Pos | C/ATT | Yds | TD | INT | Long | Sacks |
+|---|---|---|---|---|---|---|---|---|
+| Mississippi St | Jeremy Hecklinski | QB | 12/18 | 123 | 1 | 0 | 26 | 0 |
+| UL Monroe | Jaxon Smolik | QB | 12/21 | 196 | 1 | 1 | 62 | 2 |
+
+### Rushing
+| Team | Player | Pos | Att | Yds | TD | Long | Broken | Fum |
+|---|---|---|---|---|---|---|---|---|
+| Mississippi St | Jeremy Hecklinski | QB | 11 | 114 | 1 | 59 | 6 | 0 |
+| UL Monroe | Jaxon Smolik | QB | 5 | 10 | 0 | 18 | 0 | 0 |
+| UL Monroe | Ka'Von Franklin | HB | 14 | 82 | 0 | 20 | 4 | 0 |
+| Mississippi St | J.J. Hill | HB | 14 | 73 | 0 | 31 | 4 | 0 |
+| Mississippi St | Anthony Triplett | HB | 2 | 0 | 0 | 0 | 0 | 0 |
+
+### Receiving
+| Team | Player | Pos | Rec | Yds | TD | Long | YAC | Drops |
+|---|---|---|---|---|---|---|---|---|
+| UL Monroe | Ka'Von Franklin | HB | 5 | 107 | 1 | 62 | 65 | 0 |
+| Mississippi St | J.J. Hill | HB | 3 | 17 | 0 | 11 | 11 | 0 |
+| UL Monroe | Cade Callahan | TE | 2 | 44 | 0 | 25 | 3 | 0 |
+| Mississippi St | Alijah Brandy | WR | 4 | 44 | 0 | 16 | 12 | 0 |
+| UL Monroe | Gabriel Valentine | WR | 2 | 27 | 0 | 20 | 10 | 0 |
+| Mississippi St | Junior Henderson | WR | 1 | 26 | 0 | 26 | 3 | 1 |
+| Mississippi St | Jhamir Daniels | WR | 1 | 11 | 0 | 11 | 2 | 0 |
+| UL Monroe | Gavin Howard | WR | 1 | 6 | 0 | 6 | 2 | 0 |
+| UL Monroe | Jeremiah Cagnolatti | FB | 1 | -1 | 0 | 0 | 0 | 0 |
+
+### Defense
+| Team | Player | Pos | Tkl | Ast | TFL | Sacks | INT | PD | FF |
+|---|---|---|---|---|---|---|---|---|---|
+| UL Monroe | Alonzo Jackson Jr. | LOLB | 5 | 1 | 1 | 0 | 0 | 0 | 0 |
+| Mississippi St | Nick Taylor | CB | 5 | 4 | 2 | 0 | 0 | 1 | 0 |
+| UL Monroe | Joey VanWetzinga | DT | 3 | 1 | 2 | 0 | 0 | 0 | 0 |
+| UL Monroe | Logan Bartley | SS | 3 | 2 | 0 | 0 | 0 | 0 | 0 |
+| UL Monroe | Taijh Overton | SS | 3 | 1 | 1 | 0 | 0 | 1 | 0 |
+| Mississippi St | Oden Hall | SS | 3 | 1 | 0 | 0 | 0 | 0 | 0 |
+| UL Monroe | Alijah Wayne | DT | 2 | 0 | 1 | 0 | 0 | 0 | 0 |
+| UL Monroe | Bradley Shaw | MLB | 2 | 2 | 2 | 0 | 0 | 0 | 0 |
+| UL Monroe | Brody Barnhardt | FS | 2 | 3 | 0 | 0 | 0 | 1 | 0 |
+| UL Monroe | Jaden Allen | CB | 2 | 1 | 0 | 0 | 0 | 1 | 0 |
+| UL Monroe | Myles Brown | ROLB | 2 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Mississippi St | Derrick Lewis | MLB | 2 | 2 | 0 | 0 | 0 | 0 | 0 |
+| Mississippi St | Marquis Williams | CB | 2 | 1 | 0 | 0 | 0 | 1 | 0 |
+| Mississippi St | Raphael Wallace | SS | 2 | 2 | 0 | 0 | 0 | 0 | 0 |
+| Mississippi St | Sekou Smith Jr. | FS | 2 | 1 | 0 | 0 | 0 | 0 | 0 |
+| Mississippi St | Tyshun Willis | ROLB | 2 | 0 | 1 | 1 | 0 | 0 | 0 |
+| UL Monroe | Chris Payne | FS | 1 | 1 | 0 | 0 | 0 | 0 | 0 |
+| UL Monroe | Jaylon Edmond | CB | 1 | 1 | 0 | 0 | 0 | 1 | 0 |
+| UL Monroe | Jordan Pride | CB | 1 | 1 | 0 | 0 | 0 | 0 | 0 |
+| UL Monroe | Noah O'Malley | MLB | 1 | 1 | 0 | 0 | 0 | 0 | 0 |
+| UL Monroe | Rickey Banks | MLB | 1 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Mississippi St | AJ Rice | MLB | 1 | 4 | 0 | 0 | 0 | 0 | 0 |
+| Mississippi St | Anthony Priehs | FS | 1 | 1 | 0 | 0 | 0 | 0 | 0 |
+| Mississippi St | Kaylib Singleton | CB | 1 | 1 | 1 | 0 | 1 | 0 | 0 |
+| Mississippi St | Todd Maurer | RE | 1 | 0 | 0 | 0 | 0 | 0 | 0 |
+| UL Monroe | Zyan Tremont | DT | 0 | 1 | 0 | 0 | 0 | 0 | 0 |
+| Mississippi St | Davon Young | DT | 0 | 3 | 1 | 0 | 0 | 0 | 0 |
+| Mississippi St | Micah Nickerson | LOLB | 0 | 3 | 1 | 0 | 0 | 0 | 0 |
+| Mississippi St | Robert Hedgecock | CB | 0 | 1 | 0 | 0 | 0 | 0 | 0 |
+| Mississippi St | Taylor Hayes | DT | 0 | 1 | 0 | 0 | 0 | 1 | 0 |
+
+### Kicking
+| Team | Player | Pos | FG | Long | XP | Punts | Punt yds |
+|---|---|---|---|---|---|---|---|
+| Mississippi St | Oisin Flynn | K | 2/2 | 43 | 2/2 | 0 | 0 |
+| UL Monroe | Ivan Burciaga | K | 1/2 | 44 | 1/1 | 0 | 0 |
+| UL Monroe | Wyatt Drag | P | 0/0 | 0 | 0/0 | 3 | 118 |
+| Mississippi St | Carsen Trent | P | 0/0 | 0 | 0/0 | 3 | 127 |
+
+### O-line
+| Team | Player | Pos | Pancakes | Sacks allowed | Downs |
+|---|---|---|---|---|---|
+| UL Monroe | John Bragg | RT | 0 | 1 | 43 |
+| UL Monroe | Julio Madero IV | RG | 3 | 1 | 43 |
+| UL Monroe | Kai Holec | RT | 0 | 0 | 43 |
+| UL Monroe | Kenny Fenton | LG | 0 | 0 | 2 |
+| UL Monroe | Maddox Domingue | C | 0 | 0 | 41 |
+| UL Monroe | Marcus Edwards | RT | 0 | 0 | 9 |
+| UL Monroe | Noah Mercer | LG | 1 | 0 | 43 |
+| UL Monroe | Sergio Sheard | RT | 0 | 0 | 2 |
+| Mississippi St | Donovan Scott | LG | 0 | 0 | 18 |
+| Mississippi St | Ja'Elyne Matthews | LT | 0 | 0 | 49 |
+| Mississippi St | Jorge Lanier Jr | C | 0 | 0 | 6 |
+| Mississippi St | Keiland Franks | LT | 0 | 0 | 6 |
+| Mississippi St | Leon Noil Jr. | RG | 0 | 0 | 46 |
+| Mississippi St | LJ Prudhomme | RG | 0 | 0 | 32 |
+| Mississippi St | Mario Nash | C | 0 | 0 | 46 |
+| Mississippi St | Timothy Massey | LT | 0 | 0 | 49 |
+| Mississippi St | TJ Lockhart | LG | 0 | 0 | 3 |
+| Mississippi St | Tyrae Johnson | LG | 0 | 0 | 2 |
+
+### Returns
+| Team | Player | Pos | KR | KR yds | KR long | PR | PR yds |
+|---|---|---|---|---|---|---|---|
+| Mississippi St | Zion Ragins | WR | 0 | 0 | 0 | 2 | 6 |
+| UL Monroe | Damarion Joe | WR | 1 | 23 | 23 | 0 | 0 |
+| UL Monroe | Orlando Kavanagh | HB | 2 | 32 | 19 | 3 | 24 |
+
+**Absent from the schema:** team time of possession; team turnover totals;
+fumbles lost (only per-player fumbles are recorded, not lost). Sacks are
+derived as `DLINESACKS + ½·DLINEHALFSACK`.
 
 ## Depth chart
 
-**To be filled from `DYNASTY-TEMP`.** The live save keeps only the current
-chart, but the end-of-2028 checkpoint carries the 2028 six-deep chart, so
-this week's ULM room (and the opponent's) is recoverable too. Until the
-extraction lands, the depth-chart read is the narrative one: RB1, opening
-week, 39 downs, no backup named.
+The checkpoint keeps only its **current** chart, so this is the room as the
+2028 season ended — not the Week 1 chart. It is context, not a W1 fact.
+
+| Team | HB1 | HB2 | HB3 | HB4 |
+|---|---|---|---|---|
+| Mississippi St | J.J. Hill (81, Sophomore) | Anthony Triplett (72, Sophomore) | Reiley Clegg (67, Freshman) | Hudson Edwards (66, Freshman) |
+| UL Monroe | Ka'Von Franklin (88, Freshman) | J.R. Westbrook (74, Sophomore) | Orlando Kavanagh (68, Freshman) | Ethan Hatcher (62, Freshman) |
+
+**Absent:** a true per-week chart for 2028 (the save does not retain one).
+From 2029 on the chart is captured in the live week.
 
 ## College storylines
 
 - **Depth chart:** RB1, opening week. He was on the field for 39 downs and
-  touched the ball 19 times in his first college game. No backup,
-  third-down back or short-yardage body is named — the room behind him is
-  not in the save (`TBD-RTG`).
-- **Team:** 0–1, and the shape of the loss is the story — tied 10–10
-  entering the fourth, outscored 10–0 in it. The only touchdown was his.
+  touched the ball 19 times in his first college game. The room behind him,
+  from the end-of-season chart: **J.R. Westbrook (74, So), Orlando
+  Kavanagh (68, Fr), Ethan Hatcher (62, Fr)** — Kavanagh also returned
+  kicks and punts in this game (2 KR, 32 yds; 3 PR, 24 yds).
+- **Team:** 0–1. The box says the loss was a quarterback: **Jeremy
+  Hecklinski ran 11 times for 114 yards and a touchdown (long 59, six
+  broken tackles)** and threw for 123 and another. ULM tied it 10–10
+  entering the fourth and was outscored 10–0 in it. The only ULM
+  touchdown was Franklin's.
+- **The offense around him:** QB **Jaxon Smolik** 12-of-21 for 196, one
+  touchdown, one interception, sacked twice; Franklin caught 5 for 107 of
+  those 196. ULM's 92 rushing yards were Franklin's 82 plus Smolik's 10.
+  That is the whole offense in one line, and it is why the fourth quarter
+  was the question.
 - **Staff read (interpretation):** a staff that leaves a freshman in for
   39 downs and feeds him 19 touches in game one has already decided he is
   the offense. What is unproven is the fourth quarter: in a tie game, the
@@ -76,8 +196,9 @@ week, 39 downs, no backup named.
   nobody in the athletics building treats him like a freshman except the
   depth chart. He eats at the training table, goes to class, and is back
   in the film room at night because that is where he is comfortable.
-- **Open questions:** the quarterback (not in the strip; not
-  characterised), the RB room, and whether "the 62-yarder" gets a name.
+- **Open questions:** how the staff changes the plan with a lead, whether
+  the room behind him stays behind him, and whether "the 62-yarder" gets a
+  name.
 
 ---
 

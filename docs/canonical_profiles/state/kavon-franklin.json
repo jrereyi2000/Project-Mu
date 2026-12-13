@@ -265,8 +265,8 @@
   "open_threads": [
     {
       "id": "rb-room",
-      "text": "Running-back room behind him: no names invented; needs a save roster pull or JR's word.",
-      "status": "TBD-RTG"
+      "text": "UL Monroe's HB room is now save-known. End-of-2028 chart: Franklin 88 (Fr), J.R. Westbrook 74 (So), Orlando Kavanagh 68 (Fr), Ethan Hatcher 62 (Fr). The 2029 ULM room (current save): Gafney 85 (So), Williams 85 (Sr), Lewis 85 (Jr), Kavanagh 76 (So). The Oregon competition behind Franklin (94): Arrington 82 (So), Lee 78 (Jr), James 73 (Fr).",
+      "status": "facts known; competition TBD-RTG"
     },
     {
       "id": "62-yarder",
@@ -366,7 +366,14 @@
         "status": "draft",
         "packet": "state/phone/franklin/weeks/2028-W01/packet.md",
         "created": "2026-12-12",
-        "note": "First serial week under v3: the nine canon starters kept verbatim, player replies simulated, IG/brand gate recorded, feed unchanged, profile 2,100 -> 2,400 proposed."
+        "note": "First serial week under v3: the nine canon starters kept verbatim, player replies simulated, IG/brand gate recorded, feed unchanged, profile 2,100 -> 2,400 proposed.",
+        "facts": {
+          "box": "facts/weeks/2028/W01/box.json",
+          "depth": "facts/weeks/2028/W01/depth.json",
+          "meta": "facts/weeks/2028/W01/meta.json",
+          "source": "DYNASTY-TEMP (end-of-2028 checkpoint)",
+          "note": "Full ULM-MSU box (94 player rows) and the two HB rooms. Depth is the end-of-2028 chart, not W1."
+        }
       }
     ]
   }

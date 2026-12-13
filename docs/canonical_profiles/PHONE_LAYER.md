@@ -106,6 +106,10 @@ read back as a weekly issue; MuPhone is playback.
    the player's own slice: his depth-chart rank and room, and his game's
    id. The packet renders the full box score and the relevant depth charts
    from the archive; the store never duplicates them.
+   **What is committed:** the player's game box and his team's + the
+   opponent's depth charts (the compact slice, a few hundred KB). A
+   league-wide extract of all games/teams is regenerable from the season
+   save and is not versioned.
    **Retention rule:** if the week's box score or depth chart is missing,
    the checkpoint fails and says so. A played week lives in the season's
    save: the **live save** carries the current season, and each completed
