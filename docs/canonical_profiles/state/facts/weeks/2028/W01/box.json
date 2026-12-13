@@ -1,15 +1,15 @@
 {
   "reader": "cfb_save_reader",
-  "reader_version": 3,
+  "reader_version": 4,
   "kind": "week_box",
   "source": {
     "file": "DYNASTY-TEMP",
     "sha256": "bdb0d8f04a0349ded2e896067f677813fb6ad0245d4c0c119630b8dffaadf3e6",
     "size_bytes": 9646981,
     "reader": "cfb_save_reader",
-    "reader_version": 3
+    "reader_version": 4
   },
-  "read_at": "2026-12-13T00:31:18.777Z",
+  "read_at": "2026-12-13T08:49:13.401Z",
   "season": {
     "season_year": 2,
     "calendar_year": 2028,
@@ -3333,8 +3333,8 @@
       "team_totals": {
         "home": {
           "offense": {
-            "rush_yds": 92,
-            "rush_att": 19,
+            "rush_yds": 89,
+            "rush_att": 20,
             "rush_td": 0,
             "fumbles": 0,
             "pass_yds": 196,
@@ -3342,10 +3342,10 @@
             "pass_att": 21,
             "pass_td": 1,
             "pass_int": 1,
-            "rec": 11,
-            "rec_yds": 183,
+            "rec": 12,
+            "rec_yds": 196,
             "rec_td": 1,
-            "total_yds": 288
+            "total_yds": 285
           },
           "defense": {
             "tackles": 29,
@@ -3394,9 +3394,9 @@
             "pass_att": 18,
             "pass_td": 1,
             "pass_int": 0,
-            "rec": 9,
-            "rec_yds": 98,
-            "rec_td": 0,
+            "rec": 12,
+            "rec_yds": 123,
+            "rec_td": 1,
             "total_yds": 310
           },
           "defense": {

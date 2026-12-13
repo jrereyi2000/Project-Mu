@@ -41,16 +41,18 @@ the loss directly, because they all know how he gets.
 ## Box score
 
 Read from `DYNASTY-TEMP` (the end-of-2028 checkpoint) by `cfb_save_reader`
-v3 (`--week 2028 1 --team 63`), save sha256 `bdb0d8f0…f3e6`, read
-2026-12-12. This is the whole UL Monroe–Mississippi State box: both teams,
-every player who recorded a stat, and derived team totals.
+v4 (`--week 2028 1 --team 63`), save sha256 `bdb0d8f0…f3e6`, read
+2026-12-13. This is the whole UL Monroe–Mississippi State box: both teams,
+every player who recorded a stat, and derived team totals. v4 makes
+returners first-class: Damarion Joe and Zion Ragins now appear with their
+full lines, and the team totals include them.
 
 **Mississippi St 20, UL Monroe 10** — at UL Monroe. Quarters: Mississippi St 3 · 7 · 0 · 10 / UL Monroe 0 · 7 · 3 · 0. Attendance 19,332. Status: AwayWon.
 
-| Team total | Rush | Pass | Rec | Total yds | Tackles | Sacks | INT | FG | Punts |
-|---|---|---|---|---|---|---|---|---|---|
-| UL Monroe | 19-92-0 | 12/21, 196, 1 TD, 1 INT | 11-183-1 | 288 | 29+16 | 0 | 0 | 1/2 | 3-118 |
-| Mississippi St | 27-187-1 | 12/18, 123, 1 TD, 0 INT | 9-98-0 | 310 | 22+25 | 2 | 1 | 2/2 | 3-127 |
+| Team total | Rush | Pass | Rec | Total yds | Tackles | Sacks | INT | FG | Punts | Returns |
+|---|---|---|---|---|---|---|---|---|---|---|
+| UL Monroe | 20-89-0 | 12/21, 196, 1 TD, 1 INT | 12-196-1 | 285 | 29+16 | 0 | 0 | 1/2 | 3-118 | 3-55 / 3-24 |
+| Mississippi St | 27-187-1 | 12/18, 123, 1 TD, 0 INT | 12-123-1 | 310 | 22+25 | 2 | 1 | 2/2 | 3-127 | 0-0 / 2-6 |
 
 ### Passing
 | Team | Player | Pos | C/ATT | Yds | TD | INT | Long | Sacks |
@@ -65,6 +67,7 @@ every player who recorded a stat, and derived team totals.
 | UL Monroe | Jaxon Smolik | QB | 5 | 10 | 0 | 18 | 0 | 0 |
 | UL Monroe | Ka'Von Franklin | HB | 14 | 82 | 0 | 20 | 4 | 0 |
 | Mississippi St | J.J. Hill | HB | 14 | 73 | 0 | 31 | 4 | 0 |
+| UL Monroe | Damarion Joe | WR | 1 | -3 | 0 | 0 | 0 | 0 |
 | Mississippi St | Anthony Triplett | HB | 2 | 0 | 0 | 0 | 0 | 0 |
 
 ### Receiving
@@ -74,6 +77,8 @@ every player who recorded a stat, and derived team totals.
 | Mississippi St | J.J. Hill | HB | 3 | 17 | 0 | 11 | 11 | 0 |
 | UL Monroe | Cade Callahan | TE | 2 | 44 | 0 | 25 | 3 | 0 |
 | Mississippi St | Alijah Brandy | WR | 4 | 44 | 0 | 16 | 12 | 0 |
+| UL Monroe | Damarion Joe | WR | 1 | 13 | 0 | 13 | 4 | 0 |
+| Mississippi St | Zion Ragins | WR | 3 | 25 | 1 | 11 | 3 | 0 |
 | UL Monroe | Gabriel Valentine | WR | 2 | 27 | 0 | 20 | 10 | 0 |
 | Mississippi St | Junior Henderson | WR | 1 | 26 | 0 | 26 | 3 | 1 |
 | Mississippi St | Jhamir Daniels | WR | 1 | 11 | 0 | 11 | 2 | 0 |
@@ -145,11 +150,11 @@ every player who recorded a stat, and derived team totals.
 | Mississippi St | Tyrae Johnson | LG | 0 | 0 | 2 |
 
 ### Returns
-| Team | Player | Pos | KR | KR yds | KR long | PR | PR yds |
-|---|---|---|---|---|---|---|---|
-| Mississippi St | Zion Ragins | WR | 0 | 0 | 0 | 2 | 6 |
-| UL Monroe | Damarion Joe | WR | 1 | 23 | 23 | 0 | 0 |
-| UL Monroe | Orlando Kavanagh | HB | 2 | 32 | 19 | 3 | 24 |
+| Team | Player | Pos | KR | KR yds | KR long | PR | PR yds | PR long |
+|---|---|---|---|---|---|---|---|---|
+| UL Monroe | Orlando Kavanagh | HB | 2 | 32 | 19 | 3 | 24 | 11 |
+| UL Monroe | Damarion Joe | WR | 1 | 23 | 23 | 0 | 0 | 0 |
+| Mississippi St | Zion Ragins | WR | 0 | 0 | 0 | 2 | 6 | 5 |
 
 **Absent from the schema:** team time of possession; team turnover totals;
 fumbles lost (only per-player fumbles are recorded, not lost). Sacks are
@@ -182,7 +187,7 @@ From 2029 on the chart is captured in the live week.
   touchdown was Franklin's.
 - **The offense around him:** QB **Jaxon Smolik** 12-of-21 for 196, one
   touchdown, one interception, sacked twice; Franklin caught 5 for 107 of
-  those 196. ULM's 92 rushing yards were Franklin's 82 plus Smolik's 10.
+  those 196. ULM's 89 rushing yards were Franklin's 82, Smolik's 10, and Damarion Joe's minus-3 on one carry.
   That is the whole offense in one line, and it is why the fourth quarter
   was the question.
 - **Staff read (interpretation):** a staff that leaves a freshman in for

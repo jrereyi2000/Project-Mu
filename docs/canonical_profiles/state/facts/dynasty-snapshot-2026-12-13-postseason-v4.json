@@ -1,0 +1,2159 @@
+{
+  "reader": "cfb_save_reader",
+  "reader_version": 4,
+  "source_file": "DYNASTY-TEMP",
+  "game_year": 27,
+  "game_type": "college",
+  "schema": {
+    "major": 468,
+    "minor": 2,
+    "gameYear": 27
+  },
+  "context": {
+    "season_info": {
+      "CurrentSeasonYear": 2028,
+      "CurrentYear": 2,
+      "CurrentWeek": 17,
+      "CurrentWeekType": "BowlSeason1",
+      "CurrentStage": "NFLSeason",
+      "CurrentOffseasonStage": 9,
+      "RegularSeasonLastWeekScheduled": 14,
+      "RegularSeasonWeekConferenceChampionship": 15,
+      "BaseCalendarYear": 2026
+    }
+  },
+  "schedule": {
+    "season_game_tables": 5,
+    "season_games": 909,
+    "played_games": 890,
+    "latest_played": {
+      "season_year": 2,
+      "season_week_type": "BowlSeason1",
+      "season_week": 17,
+      "season_game_num": 27
+    }
+  },
+  "players": [
+    {
+      "key": "davis",
+      "found": true,
+      "pgid": 780785,
+      "row": 4831,
+      "first_name": "Trey'mane",
+      "last_name": "Davis",
+      "position": "WR",
+      "overall": 93,
+      "team_index": 255,
+      "team": null,
+      "jersey_num": 6,
+      "age": 18,
+      "card": {
+        "hometown": "Rancho Santa Margarita",
+        "home_state": "California",
+        "birthdate_raw": 45600,
+        "height_raw": 77,
+        "height_inches": 77,
+        "weight_raw": 55,
+        "weight_lbs": 215,
+        "school_year": "Freshman",
+        "trait_development": "College_Elite",
+        "prospect_stars": "FIVE_STAR",
+        "experience_points": 0,
+        "legacy_score": 0,
+        "base_nil_value": 130,
+        "skill_points": 0,
+        "recruiting_dealbreaker": "ProPotential",
+        "ideal_recruiting_pitch": "ItsGameTime",
+        "yearly_award_count": 0,
+        "consecutive_years_with_team": 0,
+        "home_pipeline": "SouthernCalifornia",
+        "running_style": "Default",
+        "starting_hot_cold": "Neutral",
+        "ratings": {
+          "DeepRouteRunningRating": 90,
+          "AgilityRating": 96,
+          "PlayActionRating": 32,
+          "AccelerationRating": 98,
+          "PassBlockPowerRating": 38,
+          "ConfidenceRating": 49,
+          "AwarenessRating": 82,
+          "PassBlockRating": 36,
+          "OverallRating": 93,
+          "PassBlockFinesseRating": 34,
+          "BCVisionRating": 81,
+          "BreakTackleRating": 94,
+          "FinesseMovesRating": 30,
+          "BreakSackRating": 37,
+          "BlockSheddingRating": 46,
+          "ManCoverageRating": 77,
+          "MediumRouteRunningRating": 88,
+          "ChangeOfDirectionRating": 95,
+          "CatchingRating": 97,
+          "LongSnapRating": 82,
+          "CatchInTrafficRating": 98,
+          "KickReturnRating": 86,
+          "HitPowerRating": 59,
+          "CarryingRating": 83,
+          "LeadBlockRating": 25,
+          "JukeMoveRating": 95,
+          "JumpingRating": 96,
+          "KickAccuracyRating": 24,
+          "KickPowerRating": 38,
+          "InjuryRating": 98,
+          "ImpactBlockingRating": 44,
+          "ThrowAccuracyDeepRating": 20,
+          "ThrowAccuracyMidRating": 31,
+          "ThrowAccuracyRating": 16,
+          "ThrowAccuracyShortRating": 15,
+          "ThrowOnTheRunRating": 17,
+          "StiffArmRating": 83,
+          "StrengthRating": 85,
+          "TackleRating": 56,
+          "SpectacularCatchRating": 99,
+          "SpeedRating": 97,
+          "SpinMoveRating": 94,
+          "StaminaRating": 99,
+          "ToughnessRating": 94,
+          "ThrowUnderPressureRating": 46,
+          "ThrowPowerRating": 21,
+          "ShortRouteRunningRating": 87,
+          "RunBlockFinesseRating": 48,
+          "RunBlockPowerRating": 28,
+          "RunBlockRating": 38,
+          "TruckingRating": 76,
+          "PowerMovesRating": 47,
+          "PressRating": 73,
+          "PursuitRating": 87,
+          "ReleaseRating": 93,
+          "PlayRecognitionRating": 69,
+          "ZoneCoverageRating": 62
+        },
+        "traits_true": [
+          "PT_UNDISCIPLINED"
+        ]
+      },
+      "games": [],
+      "games_totals": {},
+      "season_stats": [],
+      "awards": {
+        "annual": [],
+        "all_america": [],
+        "weekly": [],
+        "last_season_weekly": []
+      },
+      "rankings": [],
+      "team_schedule": {
+        "season_year": null,
+        "record": {
+          "games": 0,
+          "wins": 0,
+          "losses": 0,
+          "ties": 0,
+          "points_for": 0,
+          "points_against": 0
+        },
+        "games": []
+      }
+    },
+    {
+      "key": "franklin",
+      "found": true,
+      "pgid": 897259,
+      "row": 5332,
+      "first_name": "Ka'Von",
+      "last_name": "Franklin",
+      "position": "HB",
+      "overall": 88,
+      "team_index": 63,
+      "team": {
+        "team_index": 63,
+        "display_name": "UL Monroe",
+        "long_name": "UL Monroe",
+        "nickname": "Warhawks",
+        "presentation_id": 1213
+      },
+      "jersey_num": 22,
+      "age": 19,
+      "card": {
+        "hometown": "Monroe",
+        "home_state": "Louisiana",
+        "birthdate_raw": 19816,
+        "height_raw": 69,
+        "height_inches": 69,
+        "weight_raw": 27,
+        "weight_lbs": 187,
+        "school_year": "Freshman",
+        "trait_development": "College_Elite",
+        "prospect_stars": "TWO_STAR",
+        "experience_points": 72,
+        "legacy_score": 80,
+        "base_nil_value": 10,
+        "skill_points": 4,
+        "recruiting_dealbreaker": "PlayingTime",
+        "ideal_recruiting_pitch": "CampusPersonality",
+        "yearly_award_count": 10,
+        "consecutive_years_with_team": 0,
+        "home_pipeline": "Louisiana",
+        "running_style": "Default",
+        "starting_hot_cold": "Neutral",
+        "ratings": {
+          "DeepRouteRunningRating": 45,
+          "AgilityRating": 96,
+          "PlayActionRating": 46,
+          "AccelerationRating": 98,
+          "PassBlockPowerRating": 54,
+          "ConfidenceRating": 98,
+          "AwarenessRating": 80,
+          "PassBlockRating": 48,
+          "OverallRating": 88,
+          "PassBlockFinesseRating": 58,
+          "BCVisionRating": 94,
+          "BreakTackleRating": 96,
+          "FinesseMovesRating": 39,
+          "BreakSackRating": 45,
+          "BlockSheddingRating": 44,
+          "ManCoverageRating": 36,
+          "MediumRouteRunningRating": 62,
+          "ChangeOfDirectionRating": 98,
+          "CatchingRating": 72,
+          "LongSnapRating": 83,
+          "CatchInTrafficRating": 60,
+          "KickReturnRating": 47,
+          "HitPowerRating": 32,
+          "CarryingRating": 86,
+          "LeadBlockRating": 31,
+          "JukeMoveRating": 98,
+          "JumpingRating": 79,
+          "KickAccuracyRating": 44,
+          "KickPowerRating": 32,
+          "InjuryRating": 82,
+          "ImpactBlockingRating": 37,
+          "ThrowAccuracyDeepRating": 22,
+          "ThrowAccuracyMidRating": 20,
+          "ThrowAccuracyRating": 25,
+          "ThrowAccuracyShortRating": 13,
+          "ThrowOnTheRunRating": 11,
+          "StiffArmRating": 68,
+          "StrengthRating": 64,
+          "TackleRating": 32,
+          "SpectacularCatchRating": 53,
+          "SpeedRating": 97,
+          "SpinMoveRating": 73,
+          "StaminaRating": 96,
+          "ToughnessRating": 99,
+          "ThrowUnderPressureRating": 25,
+          "ThrowPowerRating": 18,
+          "ShortRouteRunningRating": 83,
+          "RunBlockFinesseRating": 39,
+          "RunBlockPowerRating": 44,
+          "RunBlockRating": 42,
+          "TruckingRating": 78,
+          "PowerMovesRating": 28,
+          "PressRating": 42,
+          "PursuitRating": 35,
+          "ReleaseRating": 53,
+          "PlayRecognitionRating": 32,
+          "ZoneCoverageRating": 28
+        },
+        "traits_true": [
+          "PT_HBPOWERRECEIVING"
+        ]
+      },
+      "games": [
+        {
+          "kind": "offense",
+          "table": "GameOffensiveStats",
+          "stats": {
+            "GAMESSTARTED": 1,
+            "RUSHLONGEST": 20,
+            "RUSHYARDSAFTER1STHIT": 20,
+            "PASSYARDS": 0,
+            "RECEIVELONGEST": 62,
+            "RECEIVEYARDSAFTER": 65,
+            "RUSHYARDS": 82,
+            "RUSHTDS": 0,
+            "PASSATTEMPTS": 0,
+            "PASSLONGEST": 0,
+            "RECEIVEYARDS": 107,
+            "PASSCOMPLETED": 0,
+            "RUSHATTEMPTS": 14,
+            "RUSHBROKENTACKLES": 4,
+            "DOWNSPLAYED": 39,
+            "RECEIVETDS": 1,
+            "RUSHFUMBLES": 0,
+            "RECEIVECATCHES": 5,
+            "RUSH20YARDRUNS": 1,
+            "GAMERATING": 72,
+            "PASSINTS": 0,
+            "PASSSACKED": 0,
+            "PASSTDS": 0,
+            "RECEIVEDROPS": 0
+          },
+          "game": {
+            "season_year": 2,
+            "season_week_type": "RegularSeason",
+            "season_week": 1,
+            "season_game_num": 11,
+            "home_team": {
+              "team_index": 63,
+              "display_name": "UL Monroe",
+              "long_name": "UL Monroe",
+              "nickname": "Warhawks",
+              "presentation_id": 1213
+            },
+            "away_team": {
+              "team_index": 53,
+              "display_name": "Mississippi St",
+              "long_name": "Mississippi State",
+              "nickname": "Bulldogs",
+              "presentation_id": 1164
+            },
+            "home_score": 10,
+            "away_score": 20,
+            "home_score_ot": 0,
+            "away_score_ot": 0,
+            "bowl_name": null,
+            "home_quarters": [
+              0,
+              7,
+              3,
+              0
+            ],
+            "away_quarters": [
+              3,
+              7,
+              0,
+              10
+            ],
+            "game_status": "AwayWon",
+            "is_simmed": false
+          },
+          "opponent": {
+            "team_index": 53,
+            "display_name": "Mississippi St",
+            "long_name": "Mississippi State",
+            "nickname": "Bulldogs",
+            "presentation_id": 1164
+          }
+        },
+        {
+          "kind": "offense",
+          "table": "GameOffensiveStats",
+          "stats": {
+            "GAMESSTARTED": 1,
+            "RUSHLONGEST": 25,
+            "RUSHYARDSAFTER1STHIT": 30,
+            "PASSYARDS": 0,
+            "RECEIVELONGEST": 75,
+            "RECEIVEYARDSAFTER": 169,
+            "RUSHYARDS": 156,
+            "RUSHTDS": 1,
+            "PASSATTEMPTS": 0,
+            "PASSLONGEST": 0,
+            "RECEIVEYARDS": 162,
+            "PASSCOMPLETED": 0,
+            "RUSHATTEMPTS": 20,
+            "RUSHBROKENTACKLES": 7,
+            "DOWNSPLAYED": 60,
+            "RECEIVETDS": 2,
+            "RUSHFUMBLES": 0,
+            "RECEIVECATCHES": 6,
+            "RUSH20YARDRUNS": 1,
+            "GAMERATING": 100,
+            "PASSINTS": 0,
+            "PASSSACKED": 0,
+            "PASSTDS": 0,
+            "RECEIVEDROPS": 0
+          },
+          "game": {
+            "season_year": 2,
+            "season_week_type": "RegularSeason",
+            "season_week": 2,
+            "season_game_num": 31,
+            "home_team": {
+              "team_index": 94,
+              "display_name": "Tulane",
+              "long_name": "Tulane",
+              "nickname": "Green Wave",
+              "presentation_id": 1208
+            },
+            "away_team": {
+              "team_index": 63,
+              "display_name": "UL Monroe",
+              "long_name": "UL Monroe",
+              "nickname": "Warhawks",
+              "presentation_id": 1213
+            },
+            "home_score": 27,
+            "away_score": 41,
+            "home_score_ot": 0,
+            "away_score_ot": 0,
+            "bowl_name": null,
+            "home_quarters": [
+              14,
+              10,
+              3,
+              0
+            ],
+            "away_quarters": [
+              0,
+              14,
+              14,
+              13
+            ],
+            "game_status": "AwayWon",
+            "is_simmed": false
+          },
+          "opponent": {
+            "team_index": 94,
+            "display_name": "Tulane",
+            "long_name": "Tulane",
+            "nickname": "Green Wave",
+            "presentation_id": 1208
+          }
+        },
+        {
+          "kind": "offense",
+          "table": "GameOffensiveStats",
+          "stats": {
+            "GAMESSTARTED": 1,
+            "RUSHLONGEST": 25,
+            "RUSHYARDSAFTER1STHIT": 42,
+            "PASSYARDS": 0,
+            "RECEIVELONGEST": 30,
+            "RECEIVEYARDSAFTER": 92,
+            "RUSHYARDS": 174,
+            "RUSHTDS": 1,
+            "PASSATTEMPTS": 0,
+            "PASSLONGEST": 0,
+            "RECEIVEYARDS": 108,
+            "PASSCOMPLETED": 0,
+            "RUSHATTEMPTS": 23,
+            "RUSHBROKENTACKLES": 9,
+            "DOWNSPLAYED": 61,
+            "RECEIVETDS": 2,
+            "RUSHFUMBLES": 1,
+            "RECEIVECATCHES": 10,
+            "RUSH20YARDRUNS": 3,
+            "GAMERATING": 100,
+            "PASSINTS": 0,
+            "PASSSACKED": 0,
+            "PASSTDS": 0,
+            "RECEIVEDROPS": 0
+          },
+          "game": {
+            "season_year": 2,
+            "season_week_type": "RegularSeason",
+            "season_week": 3,
+            "season_game_num": 47,
+            "home_team": {
+              "team_index": 132,
+              "display_name": "Sam Houston",
+              "long_name": "Sam Houston",
+              "nickname": "Bearkats",
+              "presentation_id": 1190
+            },
+            "away_team": {
+              "team_index": 63,
+              "display_name": "UL Monroe",
+              "long_name": "UL Monroe",
+              "nickname": "Warhawks",
+              "presentation_id": 1213
+            },
+            "home_score": 31,
+            "away_score": 28,
+            "home_score_ot": 0,
+            "away_score_ot": 0,
+            "bowl_name": null,
+            "home_quarters": [
+              10,
+              14,
+              0,
+              7
+            ],
+            "away_quarters": [
+              0,
+              3,
+              10,
+              15
+            ],
+            "game_status": "HomeWon",
+            "is_simmed": false
+          },
+          "opponent": {
+            "team_index": 132,
+            "display_name": "Sam Houston",
+            "long_name": "Sam Houston",
+            "nickname": "Bearkats",
+            "presentation_id": 1190
+          }
+        },
+        {
+          "kind": "offense",
+          "table": "GameOffensiveStats",
+          "stats": {
+            "GAMESSTARTED": 1,
+            "RUSHLONGEST": 33,
+            "RUSHYARDSAFTER1STHIT": 51,
+            "PASSYARDS": 0,
+            "RECEIVELONGEST": 46,
+            "RECEIVEYARDSAFTER": 82,
+            "RUSHYARDS": 127,
+            "RUSHTDS": 2,
+            "PASSATTEMPTS": 0,
+            "PASSLONGEST": 0,
+            "RECEIVEYARDS": 88,
+            "PASSCOMPLETED": 0,
+            "RUSHATTEMPTS": 14,
+            "RUSHBROKENTACKLES": 4,
+            "DOWNSPLAYED": 51,
+            "RECEIVETDS": 0,
+            "RUSHFUMBLES": 0,
+            "RECEIVECATCHES": 4,
+            "RUSH20YARDRUNS": 1,
+            "GAMERATING": 94,
+            "PASSINTS": 0,
+            "PASSSACKED": 0,
+            "PASSTDS": 0,
+            "RECEIVEDROPS": 0
+          },
+          "game": {
+            "season_year": 2,
+            "season_week_type": "RegularSeason",
+            "season_week": 4,
+            "season_game_num": 14,
+            "home_team": {
+              "team_index": 63,
+              "display_name": "UL Monroe",
+              "long_name": "UL Monroe",
+              "nickname": "Warhawks",
+              "presentation_id": 1213
+            },
+            "away_team": {
+              "team_index": 255,
+              "display_name": "FCS East",
+              "long_name": "FCS East",
+              "nickname": "Sentinels",
+              "presentation_id": 1500
+            },
+            "home_score": 38,
+            "away_score": 10,
+            "home_score_ot": 0,
+            "away_score_ot": 0,
+            "bowl_name": null,
+            "home_quarters": [
+              14,
+              7,
+              7,
+              10
+            ],
+            "away_quarters": [
+              0,
+              3,
+              0,
+              7
+            ],
+            "game_status": "HomeWon",
+            "is_simmed": false
+          },
+          "opponent": {
+            "team_index": 255,
+            "display_name": "FCS East",
+            "long_name": "FCS East",
+            "nickname": "Sentinels",
+            "presentation_id": 1500
+          }
+        },
+        {
+          "kind": "offense",
+          "table": "GameOffensiveStats",
+          "stats": {
+            "GAMESSTARTED": 1,
+            "RUSHLONGEST": 67,
+            "RUSHYARDSAFTER1STHIT": 59,
+            "PASSYARDS": 0,
+            "RECEIVELONGEST": 29,
+            "RECEIVEYARDSAFTER": 61,
+            "RUSHYARDS": 260,
+            "RUSHTDS": 5,
+            "PASSATTEMPTS": 0,
+            "PASSLONGEST": 0,
+            "RECEIVEYARDS": 68,
+            "PASSCOMPLETED": 0,
+            "RUSHATTEMPTS": 19,
+            "RUSHBROKENTACKLES": 7,
+            "DOWNSPLAYED": 58,
+            "RECEIVETDS": 0,
+            "RUSHFUMBLES": 0,
+            "RECEIVECATCHES": 7,
+            "RUSH20YARDRUNS": 4,
+            "GAMERATING": 100,
+            "PASSINTS": 0,
+            "PASSSACKED": 0,
+            "PASSTDS": 0,
+            "RECEIVEDROPS": 0
+          },
+          "game": {
+            "season_year": 2,
+            "season_week_type": "RegularSeason",
+            "season_week": 5,
+            "season_game_num": 4,
+            "home_team": {
+              "team_index": 127,
+              "display_name": "C. Carolina",
+              "long_name": "Coastal Carolina",
+              "nickname": "Chanticleers",
+              "presentation_id": 1122
+            },
+            "away_team": {
+              "team_index": 63,
+              "display_name": "UL Monroe",
+              "long_name": "UL Monroe",
+              "nickname": "Warhawks",
+              "presentation_id": 1213
+            },
+            "home_score": 16,
+            "away_score": 45,
+            "home_score_ot": 0,
+            "away_score_ot": 0,
+            "bowl_name": null,
+            "home_quarters": [
+              0,
+              6,
+              3,
+              7
+            ],
+            "away_quarters": [
+              10,
+              14,
+              7,
+              14
+            ],
+            "game_status": "AwayWon",
+            "is_simmed": false
+          },
+          "opponent": {
+            "team_index": 127,
+            "display_name": "C. Carolina",
+            "long_name": "Coastal Carolina",
+            "nickname": "Chanticleers",
+            "presentation_id": 1122
+          }
+        },
+        {
+          "kind": "offense",
+          "table": "GameOffensiveStats",
+          "stats": {
+            "GAMESSTARTED": 1,
+            "RUSHLONGEST": 40,
+            "RUSHYARDSAFTER1STHIT": 70,
+            "PASSYARDS": 0,
+            "RECEIVELONGEST": 15,
+            "RECEIVEYARDSAFTER": 12,
+            "RUSHYARDS": 171,
+            "RUSHTDS": 1,
+            "PASSATTEMPTS": 0,
+            "PASSLONGEST": 0,
+            "RECEIVEYARDS": 28,
+            "PASSCOMPLETED": 0,
+            "RUSHATTEMPTS": 23,
+            "RUSHBROKENTACKLES": 7,
+            "DOWNSPLAYED": 56,
+            "RECEIVETDS": 0,
+            "RUSHFUMBLES": 0,
+            "RECEIVECATCHES": 3,
+            "RUSH20YARDRUNS": 2,
+            "GAMERATING": 100,
+            "PASSINTS": 0,
+            "PASSSACKED": 0,
+            "PASSTDS": 0,
+            "RECEIVEDROPS": 0
+          },
+          "game": {
+            "season_year": 2,
+            "season_week_type": "RegularSeason",
+            "season_week": 6,
+            "season_game_num": 5,
+            "home_team": {
+              "team_index": 63,
+              "display_name": "UL Monroe",
+              "long_name": "UL Monroe",
+              "nickname": "Warhawks",
+              "presentation_id": 1213
+            },
+            "away_team": {
+              "team_index": 83,
+              "display_name": "Southern Miss",
+              "long_name": "Southern Mississippi",
+              "nickname": "Golden Eagles",
+              "presentation_id": 1196
+            },
+            "home_score": 27,
+            "away_score": 10,
+            "home_score_ot": 0,
+            "away_score_ot": 0,
+            "bowl_name": null,
+            "home_quarters": [
+              14,
+              10,
+              0,
+              3
+            ],
+            "away_quarters": [
+              0,
+              7,
+              3,
+              0
+            ],
+            "game_status": "HomeWon",
+            "is_simmed": false
+          },
+          "opponent": {
+            "team_index": 83,
+            "display_name": "Southern Miss",
+            "long_name": "Southern Mississippi",
+            "nickname": "Golden Eagles",
+            "presentation_id": 1196
+          }
+        },
+        {
+          "kind": "offense",
+          "table": "GameOffensiveStats",
+          "stats": {
+            "GAMESSTARTED": 1,
+            "RUSHLONGEST": 75,
+            "RUSHYARDSAFTER1STHIT": 156,
+            "PASSYARDS": 0,
+            "RECEIVELONGEST": 19,
+            "RECEIVEYARDSAFTER": 51,
+            "RUSHYARDS": 253,
+            "RUSHTDS": 2,
+            "PASSATTEMPTS": 0,
+            "PASSLONGEST": 0,
+            "RECEIVEYARDS": 41,
+            "PASSCOMPLETED": 0,
+            "RUSHATTEMPTS": 17,
+            "RUSHBROKENTACKLES": 10,
+            "DOWNSPLAYED": 49,
+            "RECEIVETDS": 1,
+            "RUSHFUMBLES": 0,
+            "RECEIVECATCHES": 4,
+            "RUSH20YARDRUNS": 2,
+            "GAMERATING": 100,
+            "PASSINTS": 0,
+            "PASSSACKED": 0,
+            "PASSTDS": 0,
+            "RECEIVEDROPS": 0
+          },
+          "game": {
+            "season_year": 2,
+            "season_week_type": "RegularSeason",
+            "season_week": 7,
+            "season_game_num": 44,
+            "home_team": {
+              "team_index": 63,
+              "display_name": "UL Monroe",
+              "long_name": "UL Monroe",
+              "nickname": "Warhawks",
+              "presentation_id": 1213
+            },
+            "away_team": {
+              "team_index": 128,
+              "display_name": "Ga Southern",
+              "long_name": "Georgia Southern",
+              "nickname": "Eagles",
+              "presentation_id": 1135
+            },
+            "home_score": 58,
+            "away_score": 7,
+            "home_score_ot": 0,
+            "away_score_ot": 0,
+            "bowl_name": null,
+            "home_quarters": [
+              10,
+              17,
+              28,
+              3
+            ],
+            "away_quarters": [
+              0,
+              0,
+              7,
+              0
+            ],
+            "game_status": "HomeWon",
+            "is_simmed": false
+          },
+          "opponent": {
+            "team_index": 128,
+            "display_name": "Ga Southern",
+            "long_name": "Georgia Southern",
+            "nickname": "Eagles",
+            "presentation_id": 1135
+          }
+        },
+        {
+          "kind": "offense",
+          "table": "GameOffensiveStats",
+          "stats": {
+            "GAMESSTARTED": 1,
+            "RUSHLONGEST": 71,
+            "RUSHYARDSAFTER1STHIT": 69,
+            "PASSYARDS": 0,
+            "RECEIVELONGEST": 53,
+            "RECEIVEYARDSAFTER": 98,
+            "RUSHYARDS": 204,
+            "RUSHTDS": 3,
+            "PASSATTEMPTS": 0,
+            "PASSLONGEST": 0,
+            "RECEIVEYARDS": 143,
+            "PASSCOMPLETED": 0,
+            "RUSHATTEMPTS": 14,
+            "RUSHBROKENTACKLES": 7,
+            "DOWNSPLAYED": 47,
+            "RECEIVETDS": 2,
+            "RUSHFUMBLES": 0,
+            "RECEIVECATCHES": 5,
+            "RUSH20YARDRUNS": 2,
+            "GAMERATING": 100,
+            "PASSINTS": 0,
+            "PASSSACKED": 0,
+            "PASSTDS": 0,
+            "RECEIVEDROPS": 0
+          },
+          "game": {
+            "season_year": 2,
+            "season_week_type": "RegularSeason",
+            "season_week": 8,
+            "season_game_num": 5,
+            "home_team": {
+              "team_index": 63,
+              "display_name": "UL Monroe",
+              "long_name": "UL Monroe",
+              "nickname": "Warhawks",
+              "presentation_id": 1213
+            },
+            "away_team": {
+              "team_index": 41,
+              "display_name": "Louisiana Tech",
+              "long_name": "Louisiana Tech",
+              "nickname": "Bulldogs",
+              "presentation_id": 1152
+            },
+            "home_score": 48,
+            "away_score": 28,
+            "home_score_ot": 0,
+            "away_score_ot": 0,
+            "bowl_name": null,
+            "home_quarters": [
+              14,
+              10,
+              11,
+              13
+            ],
+            "away_quarters": [
+              7,
+              7,
+              0,
+              14
+            ],
+            "game_status": "HomeWon",
+            "is_simmed": false
+          },
+          "opponent": {
+            "team_index": 41,
+            "display_name": "Louisiana Tech",
+            "long_name": "Louisiana Tech",
+            "nickname": "Bulldogs",
+            "presentation_id": 1152
+          }
+        },
+        {
+          "kind": "offense",
+          "table": "GameOffensiveStats",
+          "stats": {
+            "GAMESSTARTED": 1,
+            "RUSHLONGEST": 55,
+            "RUSHYARDSAFTER1STHIT": 30,
+            "PASSYARDS": 0,
+            "RECEIVELONGEST": 21,
+            "RECEIVEYARDSAFTER": 97,
+            "RUSHYARDS": 137,
+            "RUSHTDS": 1,
+            "PASSATTEMPTS": 0,
+            "PASSLONGEST": 0,
+            "RECEIVEYARDS": 98,
+            "PASSCOMPLETED": 0,
+            "RUSHATTEMPTS": 19,
+            "RUSHBROKENTACKLES": 6,
+            "DOWNSPLAYED": 60,
+            "RECEIVETDS": 1,
+            "RUSHFUMBLES": 0,
+            "RECEIVECATCHES": 8,
+            "RUSH20YARDRUNS": 1,
+            "GAMERATING": 100,
+            "PASSINTS": 0,
+            "PASSSACKED": 0,
+            "PASSTDS": 0,
+            "RECEIVEDROPS": 1
+          },
+          "game": {
+            "season_year": 2,
+            "season_week_type": "RegularSeason",
+            "season_week": 10,
+            "season_game_num": 59,
+            "home_team": {
+              "team_index": 6,
+              "display_name": "Arkansas State",
+              "long_name": "Arkansas State",
+              "nickname": "Red Wolves",
+              "presentation_id": 1107
+            },
+            "away_team": {
+              "team_index": 63,
+              "display_name": "UL Monroe",
+              "long_name": "UL Monroe",
+              "nickname": "Warhawks",
+              "presentation_id": 1213
+            },
+            "home_score": 36,
+            "away_score": 31,
+            "home_score_ot": 0,
+            "away_score_ot": 0,
+            "bowl_name": null,
+            "home_quarters": [
+              0,
+              10,
+              7,
+              19
+            ],
+            "away_quarters": [
+              0,
+              21,
+              7,
+              3
+            ],
+            "game_status": "HomeWon",
+            "is_simmed": false
+          },
+          "opponent": {
+            "team_index": 6,
+            "display_name": "Arkansas State",
+            "long_name": "Arkansas State",
+            "nickname": "Red Wolves",
+            "presentation_id": 1107
+          }
+        },
+        {
+          "kind": "offense",
+          "table": "GameOffensiveStats",
+          "stats": {
+            "GAMESSTARTED": 1,
+            "RUSHLONGEST": 57,
+            "RUSHYARDSAFTER1STHIT": 38,
+            "PASSYARDS": 0,
+            "RECEIVELONGEST": 34,
+            "RECEIVEYARDSAFTER": 127,
+            "RUSHYARDS": 182,
+            "RUSHTDS": 3,
+            "PASSATTEMPTS": 0,
+            "PASSLONGEST": 0,
+            "RECEIVEYARDS": 148,
+            "PASSCOMPLETED": 0,
+            "RUSHATTEMPTS": 24,
+            "RUSHBROKENTACKLES": 16,
+            "DOWNSPLAYED": 67,
+            "RECEIVETDS": 1,
+            "RUSHFUMBLES": 0,
+            "RECEIVECATCHES": 12,
+            "RUSH20YARDRUNS": 3,
+            "GAMERATING": 100,
+            "PASSINTS": 0,
+            "PASSSACKED": 0,
+            "PASSTDS": 0,
+            "RECEIVEDROPS": 0
+          },
+          "game": {
+            "season_year": 2,
+            "season_week_type": "RegularSeason",
+            "season_week": 11,
+            "season_game_num": 63,
+            "home_team": {
+              "team_index": 63,
+              "display_name": "UL Monroe",
+              "long_name": "UL Monroe",
+              "nickname": "Warhawks",
+              "presentation_id": 1213
+            },
+            "away_team": {
+              "team_index": 84,
+              "display_name": "Louisiana",
+              "long_name": "Louisiana",
+              "nickname": "Ragin' Cajuns",
+              "presentation_id": 1151
+            },
+            "home_score": 38,
+            "away_score": 17,
+            "home_score_ot": 0,
+            "away_score_ot": 0,
+            "bowl_name": null,
+            "home_quarters": [
+              7,
+              14,
+              7,
+              10
+            ],
+            "away_quarters": [
+              0,
+              14,
+              0,
+              3
+            ],
+            "game_status": "HomeWon",
+            "is_simmed": false
+          },
+          "opponent": {
+            "team_index": 84,
+            "display_name": "Louisiana",
+            "long_name": "Louisiana",
+            "nickname": "Ragin' Cajuns",
+            "presentation_id": 1151
+          }
+        },
+        {
+          "kind": "offense",
+          "table": "GameOffensiveStats",
+          "stats": {
+            "GAMESSTARTED": 1,
+            "RUSHLONGEST": 7,
+            "RUSHYARDSAFTER1STHIT": 21,
+            "PASSYARDS": 0,
+            "RECEIVELONGEST": 33,
+            "RECEIVEYARDSAFTER": 79,
+            "RUSHYARDS": 44,
+            "RUSHTDS": 1,
+            "PASSATTEMPTS": 0,
+            "PASSLONGEST": 0,
+            "RECEIVEYARDS": 75,
+            "PASSCOMPLETED": 0,
+            "RUSHATTEMPTS": 15,
+            "RUSHBROKENTACKLES": 3,
+            "DOWNSPLAYED": 53,
+            "RECEIVETDS": 1,
+            "RUSHFUMBLES": 0,
+            "RECEIVECATCHES": 6,
+            "RUSH20YARDRUNS": 0,
+            "GAMERATING": 64,
+            "PASSINTS": 0,
+            "PASSSACKED": 0,
+            "PASSTDS": 0,
+            "RECEIVEDROPS": 0
+          },
+          "game": {
+            "season_year": 2,
+            "season_week_type": "RegularSeason",
+            "season_week": 12,
+            "season_game_num": 35,
+            "home_team": {
+              "team_index": 120,
+              "display_name": "South Alabama",
+              "long_name": "South Alabama",
+              "nickname": "Jaguars",
+              "presentation_id": 1194
+            },
+            "away_team": {
+              "team_index": 63,
+              "display_name": "UL Monroe",
+              "long_name": "UL Monroe",
+              "nickname": "Warhawks",
+              "presentation_id": 1213
+            },
+            "home_score": 20,
+            "away_score": 24,
+            "home_score_ot": 0,
+            "away_score_ot": 0,
+            "bowl_name": null,
+            "home_quarters": [
+              7,
+              0,
+              6,
+              7
+            ],
+            "away_quarters": [
+              7,
+              3,
+              0,
+              14
+            ],
+            "game_status": "AwayWon",
+            "is_simmed": false
+          },
+          "opponent": {
+            "team_index": 120,
+            "display_name": "South Alabama",
+            "long_name": "South Alabama",
+            "nickname": "Jaguars",
+            "presentation_id": 1194
+          }
+        },
+        {
+          "kind": "offense",
+          "table": "GameOffensiveStats",
+          "stats": {
+            "GAMESSTARTED": 1,
+            "RUSHLONGEST": 46,
+            "RUSHYARDSAFTER1STHIT": 61,
+            "PASSYARDS": 0,
+            "RECEIVELONGEST": 80,
+            "RECEIVEYARDSAFTER": 191,
+            "RUSHYARDS": 157,
+            "RUSHTDS": 2,
+            "PASSATTEMPTS": 0,
+            "PASSLONGEST": 0,
+            "RECEIVEYARDS": 243,
+            "PASSCOMPLETED": 0,
+            "RUSHATTEMPTS": 20,
+            "RUSHBROKENTACKLES": 9,
+            "DOWNSPLAYED": 63,
+            "RECEIVETDS": 3,
+            "RUSHFUMBLES": 0,
+            "RECEIVECATCHES": 10,
+            "RUSH20YARDRUNS": 3,
+            "GAMERATING": 100,
+            "PASSINTS": 0,
+            "PASSSACKED": 0,
+            "PASSTDS": 0,
+            "RECEIVEDROPS": 0
+          },
+          "game": {
+            "season_year": 2,
+            "season_week_type": "RegularSeason",
+            "season_week": 13,
+            "season_game_num": 44,
+            "home_team": {
+              "team_index": 122,
+              "display_name": "Troy",
+              "long_name": "Troy",
+              "nickname": "Trojans",
+              "presentation_id": 1207
+            },
+            "away_team": {
+              "team_index": 63,
+              "display_name": "UL Monroe",
+              "long_name": "UL Monroe",
+              "nickname": "Warhawks",
+              "presentation_id": 1213
+            },
+            "home_score": 7,
+            "away_score": 47,
+            "home_score_ot": 0,
+            "away_score_ot": 0,
+            "bowl_name": null,
+            "home_quarters": [
+              0,
+              7,
+              0,
+              0
+            ],
+            "away_quarters": [
+              7,
+              20,
+              7,
+              13
+            ],
+            "game_status": "AwayWon",
+            "is_simmed": false
+          },
+          "opponent": {
+            "team_index": 122,
+            "display_name": "Troy",
+            "long_name": "Troy",
+            "nickname": "Trojans",
+            "presentation_id": 1207
+          }
+        },
+        {
+          "kind": "offense",
+          "table": "GameOffensiveStats",
+          "stats": {
+            "GAMESSTARTED": 1,
+            "RUSHLONGEST": 35,
+            "RUSHYARDSAFTER1STHIT": 42,
+            "PASSYARDS": 0,
+            "RECEIVELONGEST": 81,
+            "RECEIVEYARDSAFTER": 109,
+            "RUSHYARDS": 233,
+            "RUSHTDS": 2,
+            "PASSATTEMPTS": 0,
+            "PASSLONGEST": 0,
+            "RECEIVEYARDS": 119,
+            "PASSCOMPLETED": 0,
+            "RUSHATTEMPTS": 22,
+            "RUSHBROKENTACKLES": 10,
+            "DOWNSPLAYED": 61,
+            "RECEIVETDS": 1,
+            "RUSHFUMBLES": 0,
+            "RECEIVECATCHES": 4,
+            "RUSH20YARDRUNS": 3,
+            "GAMERATING": 100,
+            "PASSINTS": 0,
+            "PASSSACKED": 0,
+            "PASSTDS": 0,
+            "RECEIVEDROPS": 0
+          },
+          "game": {
+            "season_year": 2,
+            "season_week_type": "RegularSeason",
+            "season_week": 15,
+            "season_game_num": 6,
+            "home_team": {
+              "team_index": 63,
+              "display_name": "UL Monroe",
+              "long_name": "UL Monroe",
+              "nickname": "Warhawks",
+              "presentation_id": 1213
+            },
+            "away_team": {
+              "team_index": 125,
+              "display_name": "App St.",
+              "long_name": "Appalachian State",
+              "nickname": "Mountaineers",
+              "presentation_id": 1103
+            },
+            "home_score": 38,
+            "away_score": 30,
+            "home_score_ot": 0,
+            "away_score_ot": 0,
+            "bowl_name": null,
+            "home_quarters": [
+              3,
+              21,
+              7,
+              7
+            ],
+            "away_quarters": [
+              7,
+              10,
+              3,
+              10
+            ],
+            "game_status": "HomeWon",
+            "is_simmed": false
+          },
+          "opponent": {
+            "team_index": 125,
+            "display_name": "App St.",
+            "long_name": "Appalachian State",
+            "nickname": "Mountaineers",
+            "presentation_id": 1103
+          }
+        },
+        {
+          "kind": "offense",
+          "table": "GameOffensiveStats",
+          "stats": {
+            "GAMESSTARTED": 1,
+            "RUSHLONGEST": 24,
+            "RUSHYARDSAFTER1STHIT": 15,
+            "PASSYARDS": 0,
+            "RECEIVELONGEST": 18,
+            "RECEIVEYARDSAFTER": 63,
+            "RUSHYARDS": 74,
+            "RUSHTDS": 0,
+            "PASSATTEMPTS": 0,
+            "PASSLONGEST": 0,
+            "RECEIVEYARDS": 64,
+            "PASSCOMPLETED": 0,
+            "RUSHATTEMPTS": 10,
+            "RUSHBROKENTACKLES": 1,
+            "DOWNSPLAYED": 57,
+            "RECEIVETDS": 1,
+            "RUSHFUMBLES": 0,
+            "RECEIVECATCHES": 9,
+            "RUSH20YARDRUNS": 1,
+            "GAMERATING": 67,
+            "PASSINTS": 0,
+            "PASSSACKED": 0,
+            "PASSTDS": 0,
+            "RECEIVEDROPS": 0
+          },
+          "game": {
+            "season_year": 2,
+            "season_week_type": "BowlSeason1",
+            "season_week": 17,
+            "season_game_num": 23,
+            "home_team": {
+              "team_index": 126,
+              "display_name": "Charlotte",
+              "long_name": "Charlotte",
+              "nickname": "49ers",
+              "presentation_id": 1119
+            },
+            "away_team": {
+              "team_index": 63,
+              "display_name": "UL Monroe",
+              "long_name": "UL Monroe",
+              "nickname": "Warhawks",
+              "presentation_id": 1213
+            },
+            "home_score": 19,
+            "away_score": 7,
+            "home_score_ot": 0,
+            "away_score_ot": 0,
+            "bowl_name": "Myrtle Beach Bowl",
+            "home_quarters": [
+              3,
+              3,
+              3,
+              10
+            ],
+            "away_quarters": [
+              0,
+              7,
+              0,
+              0
+            ],
+            "game_status": "HomeWon",
+            "is_simmed": false
+          },
+          "opponent": {
+            "team_index": 126,
+            "display_name": "Charlotte",
+            "long_name": "Charlotte",
+            "nickname": "49ers",
+            "presentation_id": 1119
+          }
+        }
+      ],
+      "games_totals": {
+        "GAMESSTARTED": 14,
+        "RUSHLONGEST": 580,
+        "RUSHYARDSAFTER1STHIT": 704,
+        "PASSYARDS": 0,
+        "RECEIVELONGEST": 596,
+        "RECEIVEYARDSAFTER": 1296,
+        "RUSHYARDS": 2254,
+        "RUSHTDS": 24,
+        "PASSATTEMPTS": 0,
+        "PASSLONGEST": 0,
+        "RECEIVEYARDS": 1492,
+        "PASSCOMPLETED": 0,
+        "RUSHATTEMPTS": 254,
+        "RUSHBROKENTACKLES": 100,
+        "DOWNSPLAYED": 782,
+        "RECEIVETDS": 16,
+        "RUSHFUMBLES": 1,
+        "RECEIVECATCHES": 93,
+        "RUSH20YARDRUNS": 27,
+        "PASSINTS": 0,
+        "PASSSACKED": 0,
+        "PASSTDS": 0,
+        "RECEIVEDROPS": 1
+      },
+      "season_stats": [
+        {
+          "kind": "offense",
+          "table": "SeasonOffensiveStats",
+          "stats": {
+            "TeamPrefixName": "ULM",
+            "RUSHYARDS": 2254,
+            "PASSYARDS": 0,
+            "RECEIVEDROPS": 1,
+            "RUSHYARDSAFTER1STHIT": 704,
+            "RECEIVEYARDS": 1492,
+            "RECEIVELONGEST": 81,
+            "DOWNSPLAYED": 782,
+            "RECEIVEYARDSAFTER": 1296,
+            "STAT_KEEP": true,
+            "PASSCOMPLETED": 0,
+            "RUSHATTEMPTS": 254,
+            "PASSATTEMPTS": 0,
+            "PASSINTS": 0,
+            "RECEIVECATCHES": 93,
+            "FIRSTDOWNS": 0,
+            "RUSH20YARDRUNS": 27,
+            "RUSHLONGEST": 75,
+            "YEARBYYEARTEAMINDEX": 63,
+            "PASSLONGEST": 0,
+            "RUSHBROKENTACKLES": 100,
+            "PASSSACKED": 0,
+            "PASSTDS": 0,
+            "RECEIVETDS": 16,
+            "SEAS_YEAR": 2,
+            "GAMESPLAYED": 14,
+            "GAMESSTARTED": 14,
+            "RUSHFUMBLES": 1,
+            "RUSHTDS": 24,
+            "GAMERATING": 0,
+            "4QCOMEBACKS": 0
+          }
+        }
+      ],
+      "awards": {
+        "annual": [
+          {
+            "table": "PlayerAward",
+            "award": {
+              "Period": "Season",
+              "PeriodIndex": 2,
+              "AwardScore": 529,
+              "Position": "HB",
+              "AwardType": "BEST_FRESHMAN_POTY"
+            },
+            "team": {
+              "name": "UL Monroe",
+              "team_index": 63
+            },
+            "conference": null
+          },
+          {
+            "table": "PlayerAward",
+            "award": {
+              "Period": "Season",
+              "PeriodIndex": 2,
+              "AwardScore": 463,
+              "Position": "HB",
+              "AwardType": "MOST_VERSATILE"
+            },
+            "team": {
+              "name": "UL Monroe",
+              "team_index": 63
+            },
+            "conference": null
+          },
+          {
+            "table": "PlayerAward",
+            "award": {
+              "Period": "Season",
+              "PeriodIndex": 2,
+              "AwardScore": 522,
+              "Position": "HB",
+              "AwardType": "BEST_PLAYER"
+            },
+            "team": {
+              "name": "UL Monroe",
+              "team_index": 63
+            },
+            "conference": null
+          },
+          {
+            "table": "PlayerAward",
+            "award": {
+              "Period": "Season",
+              "PeriodIndex": 2,
+              "AwardScore": 522,
+              "Position": "HB",
+              "AwardType": "BEST_RB"
+            },
+            "team": {
+              "name": "UL Monroe",
+              "team_index": 63
+            },
+            "conference": null
+          }
+        ],
+        "all_america": [
+          {
+            "table": "PlayerAward",
+            "award": {
+              "Period": "Season",
+              "PeriodIndex": 2,
+              "AwardScore": 522,
+              "Position": "HB",
+              "AwardType": "ALL_AM_1ST_CONF"
+            },
+            "team": {
+              "name": "UL Monroe",
+              "team_index": 63
+            },
+            "conference": {
+              "name": "Sun Belt",
+              "team_index": null
+            }
+          },
+          {
+            "table": "PlayerAward",
+            "award": {
+              "Period": "Season",
+              "PeriodIndex": 2,
+              "AwardScore": 522,
+              "Position": "HB",
+              "AwardType": "ALL_AM_1ST"
+            },
+            "team": {
+              "name": "UL Monroe",
+              "team_index": 63
+            },
+            "conference": null
+          },
+          {
+            "table": "PlayerAward",
+            "award": {
+              "Period": "Season",
+              "PeriodIndex": 2,
+              "AwardScore": 522,
+              "Position": "HB",
+              "AwardType": "ALL_AM_FR_CONF"
+            },
+            "team": {
+              "name": "UL Monroe",
+              "team_index": 63
+            },
+            "conference": {
+              "name": "Sun Belt",
+              "team_index": null
+            }
+          },
+          {
+            "table": "PlayerAward",
+            "award": {
+              "Period": "Season",
+              "PeriodIndex": 2,
+              "AwardScore": 522,
+              "Position": "HB",
+              "AwardType": "ALL_AM_FR"
+            },
+            "team": {
+              "name": "UL Monroe",
+              "team_index": 63
+            },
+            "conference": null
+          }
+        ],
+        "weekly": [
+          {
+            "table": "PlayerAward",
+            "award": {
+              "Period": "Game",
+              "PeriodIndex": 1,
+              "AwardScore": 0,
+              "Position": "Invalid_",
+              "AwardType": "Offensive_Player_of_Week_Conf"
+            },
+            "team": {
+              "name": "UL Monroe",
+              "team_index": 63
+            },
+            "conference": {
+              "name": "Sun Belt",
+              "team_index": null
+            }
+          },
+          {
+            "table": "PlayerAward",
+            "award": {
+              "Period": "Game",
+              "PeriodIndex": 2,
+              "AwardScore": 0,
+              "Position": "Invalid_",
+              "AwardType": "Offensive_Player_of_Week_Conf"
+            },
+            "team": {
+              "name": "UL Monroe",
+              "team_index": 63
+            },
+            "conference": {
+              "name": "Sun Belt",
+              "team_index": null
+            }
+          },
+          {
+            "table": "PlayerAward",
+            "award": {
+              "Period": "Game",
+              "PeriodIndex": 2,
+              "AwardScore": 0,
+              "Position": "Invalid_",
+              "AwardType": "Offensive_Player_of_Week"
+            },
+            "team": {
+              "name": "UL Monroe",
+              "team_index": 63
+            },
+            "conference": null
+          },
+          {
+            "table": "PlayerAward",
+            "award": {
+              "Period": "Game",
+              "PeriodIndex": 3,
+              "AwardScore": 0,
+              "Position": "Invalid_",
+              "AwardType": "Offensive_Player_of_Week_Conf"
+            },
+            "team": {
+              "name": "UL Monroe",
+              "team_index": 63
+            },
+            "conference": {
+              "name": "Sun Belt",
+              "team_index": null
+            }
+          },
+          {
+            "table": "PlayerAward",
+            "award": {
+              "Period": "Game",
+              "PeriodIndex": 5,
+              "AwardScore": 0,
+              "Position": "Invalid_",
+              "AwardType": "Offensive_Player_of_Week_Conf"
+            },
+            "team": {
+              "name": "UL Monroe",
+              "team_index": 63
+            },
+            "conference": {
+              "name": "Sun Belt",
+              "team_index": null
+            }
+          },
+          {
+            "table": "PlayerAward",
+            "award": {
+              "Period": "Game",
+              "PeriodIndex": 5,
+              "AwardScore": 0,
+              "Position": "Invalid_",
+              "AwardType": "Offensive_Player_of_Week"
+            },
+            "team": {
+              "name": "UL Monroe",
+              "team_index": 63
+            },
+            "conference": null
+          },
+          {
+            "table": "PlayerAward",
+            "award": {
+              "Period": "Game",
+              "PeriodIndex": 7,
+              "AwardScore": 0,
+              "Position": "Invalid_",
+              "AwardType": "Offensive_Player_of_Week_Conf"
+            },
+            "team": {
+              "name": "UL Monroe",
+              "team_index": 63
+            },
+            "conference": {
+              "name": "Sun Belt",
+              "team_index": null
+            }
+          },
+          {
+            "table": "PlayerAward",
+            "award": {
+              "Period": "Game",
+              "PeriodIndex": 8,
+              "AwardScore": 0,
+              "Position": "Invalid_",
+              "AwardType": "Offensive_Player_of_Week_Conf"
+            },
+            "team": {
+              "name": "UL Monroe",
+              "team_index": 63
+            },
+            "conference": {
+              "name": "Sun Belt",
+              "team_index": null
+            }
+          },
+          {
+            "table": "PlayerAward",
+            "award": {
+              "Period": "Game",
+              "PeriodIndex": 8,
+              "AwardScore": 0,
+              "Position": "Invalid_",
+              "AwardType": "Offensive_Player_of_Week"
+            },
+            "team": {
+              "name": "UL Monroe",
+              "team_index": 63
+            },
+            "conference": null
+          },
+          {
+            "table": "PlayerAward",
+            "award": {
+              "Period": "Game",
+              "PeriodIndex": 11,
+              "AwardScore": 0,
+              "Position": "Invalid_",
+              "AwardType": "Offensive_Player_of_Week_Conf"
+            },
+            "team": {
+              "name": "UL Monroe",
+              "team_index": 63
+            },
+            "conference": {
+              "name": "Sun Belt",
+              "team_index": null
+            }
+          },
+          {
+            "table": "PlayerAward",
+            "award": {
+              "Period": "Game",
+              "PeriodIndex": 11,
+              "AwardScore": 0,
+              "Position": "Invalid_",
+              "AwardType": "Offensive_Player_of_Week"
+            },
+            "team": {
+              "name": "UL Monroe",
+              "team_index": 63
+            },
+            "conference": null
+          },
+          {
+            "table": "PlayerAward",
+            "award": {
+              "Period": "Game",
+              "PeriodIndex": 13,
+              "AwardScore": 0,
+              "Position": "Invalid_",
+              "AwardType": "Offensive_Player_of_Week_Conf"
+            },
+            "team": {
+              "name": "UL Monroe",
+              "team_index": 63
+            },
+            "conference": {
+              "name": "Sun Belt",
+              "team_index": null
+            }
+          },
+          {
+            "table": "PlayerAward",
+            "award": {
+              "Period": "Game",
+              "PeriodIndex": 13,
+              "AwardScore": 0,
+              "Position": "Invalid_",
+              "AwardType": "Offensive_Player_of_Week"
+            },
+            "team": {
+              "name": "UL Monroe",
+              "team_index": 63
+            },
+            "conference": null
+          },
+          {
+            "table": "PlayerAward",
+            "award": {
+              "Period": "Game",
+              "PeriodIndex": 15,
+              "AwardScore": 0,
+              "Position": "Invalid_",
+              "AwardType": "Offensive_Player_of_Week_Conf"
+            },
+            "team": {
+              "name": "UL Monroe",
+              "team_index": 63
+            },
+            "conference": {
+              "name": "Sun Belt",
+              "team_index": null
+            }
+          },
+          {
+            "table": "PlayerAward",
+            "award": {
+              "Period": "Game",
+              "PeriodIndex": 15,
+              "AwardScore": 0,
+              "Position": "Invalid_",
+              "AwardType": "Offensive_Player_of_Week"
+            },
+            "team": {
+              "name": "UL Monroe",
+              "team_index": 63
+            },
+            "conference": null
+          }
+        ],
+        "last_season_weekly": []
+      },
+      "rankings": [
+        {
+          "category": "BestFreshmanPOTYRankingArray",
+          "rank": 1,
+          "top": [
+            {
+              "pgid": 897259,
+              "name": "Ka'Von Franklin"
+            },
+            {
+              "pgid": 429,
+              "name": "John Gastineau"
+            },
+            {
+              "pgid": 964,
+              "name": "Kendarius Robinson"
+            }
+          ]
+        },
+        {
+          "category": "BestPlayerRankingArray",
+          "rank": 1,
+          "top": [
+            {
+              "pgid": 897259,
+              "name": "Ka'Von Franklin"
+            },
+            {
+              "pgid": 22166,
+              "name": "Cameron Bates"
+            },
+            {
+              "pgid": 201502,
+              "name": "Dia Bell"
+            }
+          ]
+        },
+        {
+          "category": "BestPOTYRankingArray",
+          "rank": 2,
+          "top": [
+            {
+              "pgid": 22166,
+              "name": "Cameron Bates"
+            },
+            {
+              "pgid": 897259,
+              "name": "Ka'Von Franklin"
+            },
+            {
+              "pgid": 201502,
+              "name": "Dia Bell"
+            }
+          ]
+        },
+        {
+          "category": "BestRBRankingArray",
+          "rank": 1,
+          "top": [
+            {
+              "pgid": 897259,
+              "name": "Ka'Von Franklin"
+            },
+            {
+              "pgid": 201699,
+              "name": "EJ Crowell"
+            },
+            {
+              "pgid": 201698,
+              "name": "Savion Hiter"
+            }
+          ]
+        },
+        {
+          "category": "HeismanRanking",
+          "rank": 2,
+          "current_rank": 1,
+          "last_week_rank": 1,
+          "top": [
+            {
+              "pgid": 22166,
+              "name": "Cameron Bates"
+            },
+            {
+              "pgid": 897259,
+              "name": "Ka'Von Franklin"
+            },
+            {
+              "pgid": 201502,
+              "name": "Dia Bell"
+            }
+          ]
+        },
+        {
+          "category": "MostVersatileRankingArray",
+          "rank": 1,
+          "top": [
+            {
+              "pgid": 897259,
+              "name": "Ka'Von Franklin"
+            },
+            {
+              "pgid": 22166,
+              "name": "Cameron Bates"
+            },
+            {
+              "pgid": 201502,
+              "name": "Dia Bell"
+            }
+          ]
+        }
+      ],
+      "team_schedule": {
+        "season_year": 2,
+        "record": {
+          "games": 14,
+          "wins": 10,
+          "losses": 4,
+          "ties": 0,
+          "points_for": 480,
+          "points_against": 278
+        },
+        "games": [
+          {
+            "season_week_type": "RegularSeason",
+            "season_week": 1,
+            "bowl_name": null,
+            "opponent": {
+              "team_index": 53,
+              "display_name": "Mississippi St",
+              "long_name": "Mississippi State",
+              "nickname": "Bulldogs",
+              "presentation_id": 1164
+            },
+            "home": true,
+            "team_score": 10,
+            "opponent_score": 20,
+            "result": "L"
+          },
+          {
+            "season_week_type": "RegularSeason",
+            "season_week": 2,
+            "bowl_name": null,
+            "opponent": {
+              "team_index": 94,
+              "display_name": "Tulane",
+              "long_name": "Tulane",
+              "nickname": "Green Wave",
+              "presentation_id": 1208
+            },
+            "home": false,
+            "team_score": 41,
+            "opponent_score": 27,
+            "result": "W"
+          },
+          {
+            "season_week_type": "RegularSeason",
+            "season_week": 3,
+            "bowl_name": null,
+            "opponent": {
+              "team_index": 132,
+              "display_name": "Sam Houston",
+              "long_name": "Sam Houston",
+              "nickname": "Bearkats",
+              "presentation_id": 1190
+            },
+            "home": false,
+            "team_score": 28,
+            "opponent_score": 31,
+            "result": "L"
+          },
+          {
+            "season_week_type": "RegularSeason",
+            "season_week": 4,
+            "bowl_name": null,
+            "opponent": {
+              "team_index": 255,
+              "display_name": "FCS East",
+              "long_name": "FCS East",
+              "nickname": "Sentinels",
+              "presentation_id": 1500
+            },
+            "home": true,
+            "team_score": 38,
+            "opponent_score": 10,
+            "result": "W"
+          },
+          {
+            "season_week_type": "RegularSeason",
+            "season_week": 5,
+            "bowl_name": null,
+            "opponent": {
+              "team_index": 127,
+              "display_name": "C. Carolina",
+              "long_name": "Coastal Carolina",
+              "nickname": "Chanticleers",
+              "presentation_id": 1122
+            },
+            "home": false,
+            "team_score": 45,
+            "opponent_score": 16,
+            "result": "W"
+          },
+          {
+            "season_week_type": "RegularSeason",
+            "season_week": 6,
+            "bowl_name": null,
+            "opponent": {
+              "team_index": 83,
+              "display_name": "Southern Miss",
+              "long_name": "Southern Mississippi",
+              "nickname": "Golden Eagles",
+              "presentation_id": 1196
+            },
+            "home": true,
+            "team_score": 27,
+            "opponent_score": 10,
+            "result": "W"
+          },
+          {
+            "season_week_type": "RegularSeason",
+            "season_week": 7,
+            "bowl_name": null,
+            "opponent": {
+              "team_index": 128,
+              "display_name": "Ga Southern",
+              "long_name": "Georgia Southern",
+              "nickname": "Eagles",
+              "presentation_id": 1135
+            },
+            "home": true,
+            "team_score": 58,
+            "opponent_score": 7,
+            "result": "W"
+          },
+          {
+            "season_week_type": "RegularSeason",
+            "season_week": 8,
+            "bowl_name": null,
+            "opponent": {
+              "team_index": 41,
+              "display_name": "Louisiana Tech",
+              "long_name": "Louisiana Tech",
+              "nickname": "Bulldogs",
+              "presentation_id": 1152
+            },
+            "home": true,
+            "team_score": 48,
+            "opponent_score": 28,
+            "result": "W"
+          },
+          {
+            "season_week_type": "RegularSeason",
+            "season_week": 10,
+            "bowl_name": null,
+            "opponent": {
+              "team_index": 6,
+              "display_name": "Arkansas State",
+              "long_name": "Arkansas State",
+              "nickname": "Red Wolves",
+              "presentation_id": 1107
+            },
+            "home": false,
+            "team_score": 31,
+            "opponent_score": 36,
+            "result": "L"
+          },
+          {
+            "season_week_type": "RegularSeason",
+            "season_week": 11,
+            "bowl_name": null,
+            "opponent": {
+              "team_index": 84,
+              "display_name": "Louisiana",
+              "long_name": "Louisiana",
+              "nickname": "Ragin' Cajuns",
+              "presentation_id": 1151
+            },
+            "home": true,
+            "team_score": 38,
+            "opponent_score": 17,
+            "result": "W"
+          },
+          {
+            "season_week_type": "RegularSeason",
+            "season_week": 12,
+            "bowl_name": null,
+            "opponent": {
+              "team_index": 120,
+              "display_name": "South Alabama",
+              "long_name": "South Alabama",
+              "nickname": "Jaguars",
+              "presentation_id": 1194
+            },
+            "home": false,
+            "team_score": 24,
+            "opponent_score": 20,
+            "result": "W"
+          },
+          {
+            "season_week_type": "RegularSeason",
+            "season_week": 13,
+            "bowl_name": null,
+            "opponent": {
+              "team_index": 122,
+              "display_name": "Troy",
+              "long_name": "Troy",
+              "nickname": "Trojans",
+              "presentation_id": 1207
+            },
+            "home": false,
+            "team_score": 47,
+            "opponent_score": 7,
+            "result": "W"
+          },
+          {
+            "season_week_type": "RegularSeason",
+            "season_week": 15,
+            "bowl_name": null,
+            "opponent": {
+              "team_index": 125,
+              "display_name": "App St.",
+              "long_name": "Appalachian State",
+              "nickname": "Mountaineers",
+              "presentation_id": 1103
+            },
+            "home": true,
+            "team_score": 38,
+            "opponent_score": 30,
+            "result": "W"
+          },
+          {
+            "season_week_type": "BowlSeason1",
+            "season_week": 17,
+            "bowl_name": "Myrtle Beach Bowl",
+            "opponent": {
+              "team_index": 126,
+              "display_name": "Charlotte",
+              "long_name": "Charlotte",
+              "nickname": "49ers",
+              "presentation_id": 1119
+            },
+            "home": false,
+            "team_score": 7,
+            "opponent_score": 19,
+            "result": "L"
+          }
+        ]
+      }
+    },
+    {
+      "key": "crawford",
+      "found": false,
+      "pgid": null,
+      "name": "George Crawford",
+      "card": null,
+      "games": [],
+      "games_totals": {},
+      "season_stats": [],
+      "awards": {
+        "annual": [],
+        "all_america": [],
+        "weekly": [],
+        "last_season_weekly": []
+      },
+      "rankings": [],
+      "team_schedule": {
+        "season_year": null,
+        "record": {
+          "games": 0,
+          "wins": 0,
+          "losses": 0,
+          "ties": 0,
+          "points_for": 0,
+          "points_against": 0
+        },
+        "games": []
+      }
+    }
+  ]
+}

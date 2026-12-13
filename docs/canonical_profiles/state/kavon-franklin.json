@@ -332,10 +332,15 @@
       "label": "season-complete snapshot 2026-12-12 (Week 17 BowlSeason; canonical AUTOSAVE re-read after the weight fix)",
       "file": "facts/dynasty-snapshot-2026-12-12-postseason.json",
       "note": "14 GP/14 GS: 254-2,254-24 rushing (long 75, 27 runs of 20+, 100 broken tackles, 704 yards after first contact, 1 fumble); 93-1,492-16 receiving (long 81, 1,296 after catch, 1 drop); 782 downs; 3,746 scrimmage yards, 40 TD. Awards: BEST_RB, BEST_FRESHMAN_POTY, MOST_VERSATILE, BEST_PLAYER; ALL_AM_1ST, ALL_AM_FR, ALL_AM_1ST_CONF (Sun Belt), ALL_AM_FR_CONF; conference OPOW in 9 weeks, national OPOW in 6. Rankings: #1 Best Player / Best Freshman / Best RB / Most Versatile; #2 Heisman behind Cameron Bates (save-generated). Card OVR 88, College_Elite, weight 205 (raw 45). ProspectStarRating reads FIVE_STAR on this read and TWO_STAR on the earlier one — not canon either way; the high-school grade is two stars, FIXED-JR. Per-game rows are not in this strip: do not re-derive the weekly table there; use the two archived weekly snapshots plus this one."
+    },
+    {
+      "label": "season-complete v4 re-read 2026-12-13 (DYNASTY-TEMP, end-of-2028 checkpoint)",
+      "file": "facts/dynasty-snapshot-2026-12-13-postseason-v4.json",
+      "note": "Reader v4 on the end-of-2028 checkpoint: Franklin 14 GP/14 GS, 254-2,254-24 rushing, 93-1,492-16 receiving, 3,746 scrimmage yards, 40 TD; all 14 per-game rows present now; card trait PT_HBPOWERRECEIVING. Davis 0 games (high school) with PT_UNDISCIPLINED. This supersedes the earlier v2 season strip's missing per-game rows and its stale schedule.latest_played (now correctly 2028 W17 BowlSeason1)."
     }
   ],
   "last_updated": "2026-12-12",
-  "updated_by": "canon-timeline (offline workshop college-recruiting-2), JR-approved | canon-timeline 2026-12-12: sessions marked deprecated, MuPhone implementation recorded | canon-timeline 2026-12-12: simulated weekly checkpoint v3 recorded | canon-timeline 2026-12-12: OVR 94 and depth-chart Oregon room recorded",
+  "updated_by": "canon-timeline (offline workshop college-recruiting-2), JR-approved | canon-timeline 2026-12-12: sessions marked deprecated, MuPhone implementation recorded | canon-timeline 2026-12-12: simulated weekly checkpoint v3 recorded | canon-timeline 2026-12-12: OVR 94 and depth-chart Oregon room recorded | canon-timeline 2026-12-13: reader v4 W01 + season snapshot refreshed",
   "simulation": {
     "mode": "simulated",
     "since": "2026-12-12",
