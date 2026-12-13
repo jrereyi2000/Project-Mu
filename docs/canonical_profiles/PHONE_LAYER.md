@@ -70,7 +70,9 @@ The session layer below is **deprecated**. JR's direction of 2026-12-12:
   (`SERIES.md`) makes each week a ~3,000-word chapter; the phone issue is
   the companion view derived from the same beat sheet, not the lead
   output. The phone still holds the canonical texts/DMs/feed, and its
-  facts still come from the save.
+  facts still come from the save. **Book One starts at 2028 Week 1**
+  (Monday 28 August 2028); its phone weeks come from the `DYNASTY-TEMP`
+  end-of-2028 checkpoint, not the live save.
 
 What survives unchanged: the grounding rules (below), the national-profile
 tiers and gate, the max-two-threads-per-person rule (structural in the

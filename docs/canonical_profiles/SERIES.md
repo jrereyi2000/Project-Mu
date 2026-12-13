@@ -24,35 +24,39 @@ second window.
    they must agree with the chapter and can seed it (a number exchanged, a
    DM arriving).
 
-## Book One — the 2029–30 year
+## Book One — the 2028–29 year
 
-The save is at preseason 2029. Book One follows it.
+The series starts at **Franklin's first college game week**: Monday
+**28 August 2028**. The ULM–Mississippi State game is Saturday
+**2 September 2028** (save-verified). Everything before that — the
+childhoods, the two Trinity League title games, the recruitments — is
+backstory already written in the profiles.
 
-| Strand | Character | 2029–30 | Age | The distance |
+| Strand | Character | 2028–29 | Age | The distance |
 |---|---|---|---|---|
-| A | **Ka'Von Franklin** | Oregon sophomore; the Heisman follow-up; the injury in the sophomore playoffs (Dec 2029) | 19 | **The tested** — the year the body pays for the rise |
-| B | **Trey'mane Davis** | Ohio State freshman; the room, the NIL, the fame arriving at full weight | 18 | **The paid** — the year the machine meets the man |
-| C | **George Crawford** | Santa Margarita **high-school junior**; the recruitment starting, the Davis shadow | 16 | **The recruited** — the year before the circus is his |
+| A | **Ka'Von Franklin** | ULM freshman: 14 games, 3,746 scrimmage yards, 40 TDs, first-team All-America, Heisman runner-up; the Myrtle Beach Bowl loss; the portal in December | 18 | **the tested** |
+| B | **Trey'mane Davis** | Santa Margarita senior: the Trinity League title with Crawford; commits to Ohio State on 21 September 2028; early enrollee in January | 17→18 | **the chosen** |
+| C | **George Crawford** | Santa Margarita sophomore: the title with Davis; the heir; the first recruiting circus | 15→16 | **the next** |
 
-**Crawford is not a college freshman in 2029.** He commits to USC on
-26 July 2030 and enrols January 2031; the only year all three are in
-college is 2031–32 (Franklin's senior comeback, Davis's draft year,
-Crawford's freshman year). That convergence year is a later book, earned
-by the first two.
+Book One is the last year the three are in the same "before": Davis and
+Crawford are teammates; Franklin is already gone to college. The book ends
+in January 2029 — Franklin's portal decision (Oregon, 9 January), Davis
+enrolled at Ohio State, Crawford inheriting the school.
 
 **Introductions.** All three appear in Chapter 1, weighted: Franklin opens
-(the return, the new room), Davis second (the arrival, the circus),
-Crawford third (the letter, the shadow, the ordinary Tuesday). Each strand
-takes one to three scenes a chapter; they braid when the characters
-actually touch (Davis–Crawford calls and visits; Franklin–Davis through the
-draft class and the awards circuit; Crawford's recruitment touching the
-schools the other two play).
+on the Monday of his first game week, Davis second on the Santa Margarita
+practice field, Crawford third beside him. The first Friday is the HS
+opener (1 September); the first Saturday is Franklin's college debut
+(2 September). Each strand takes one to three scenes a chapter and they
+braid when the characters actually touch — Davis and Crawford every day,
+Franklin through calls and the group chat, all three through the season's
+calendar.
 
-**The book's spine.** Franklin's Oregon season builds to the knee in the
-playoffs; Davis's freshman year is the education of a famous man; Crawford's
-junior year is the last ordinary year of his life. The book ends in
-January 2030 with three different silences: a rehab room, a freshman
-season over, a recruitment heating up.
+**Not in sync with the live franchise.** The 2028 season comes from
+`DYNASTY-TEMP` (the end-of-2028 checkpoint) and the archived snapshots;
+later books come from the later checkpoints. The series is written at its
+own pace and catches up to the sim as it can. Book Two is 2029–30;
+the all-three-in-college year is 2031–32 and is a later book.
 
 **Title:** TBD.
 
