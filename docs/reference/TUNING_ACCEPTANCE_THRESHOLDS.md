@@ -247,13 +247,20 @@ Band **17.9%–26.5%** of players with ≥8 games in both seasons, median **24.9
   an in-season entry; JR 2026-12-01, M-3321) for players with ≥8 games in both seasons (what
   `decision_compare` reads; offseason loads overwrite `player_seasons.team_id` with post-FA teams or NULL,
   and the `player_season_transitions` MOVED ledger is not used).
-- **Primary suspect:** measured 2026-12-13 (M-4753, A4_OFFSEASON_GENERATION §6a): **not** the
-  `free_agency_engine` acceptance bar (94–96% of decided offers accept and the FA-to-new-team count is flat across
-  the 2026 and 2027 offseasons) and **not** a constant in offer generation (4× offers, a relaxed depth rule and no
-  cap buffer add ≤5 net-new movers). The drop is the CUTDOWN practice-squad promotion-to-playing rate (57 → 10
-  movers) and the offseason trade volume (37 → 26 mover legs, pre-fix; the current trade tuning projects 17.3% on
-  the pair); total churn, not free agency alone.
-- **Note:** total churn, not free agency alone; break down by `transactions.type` if the total is right but the split is not.
+- **Primary suspect:** the size of the **expiring-contract cohort**, not a move rate (measured 2026-12-13,
+  M-4761, A4_OFFSEASON_GENERATION §6a). Splitting eligible players by contract status at the RE-SIGN stop, the
+  established expiring group falls 619 → 338 and its movers 225 → 137 while the signed group moves 30 → 37: that
+  is the whole −81 net drop, and the rate inside each group barely changed (expiring 95.3% → 93.8%, signed 3.2% →
+  3.4%). The 2028 offseason starts with 369 established expiring players, close to 338, so the first pair looks
+  like the outlier (inference from the starting save's contracts, not measured). It is **not** the
+  `free_agency_engine` acceptance bar (94–96% of decided offers accept; only the **FA waves** are flat, 76 → 74,
+  while all Mu signings fell 163 → 109) and **not** a constant in offer generation (4× offers, a relaxed depth rule
+  and no cap buffer add ≤5 net-new movers). The CUTDOWN practice-squad promotion-to-playing collapse is a
+  **consequence of full rosters** — mean active roster at PRESEASON_3 61.7 → 64.9, Week-1 promotions 58 → 1 — and
+  its movers are **49 → 6**, not 57 → 10 (those are the players who played 8+ games). The remainder is the
+  offseason trade channel (37 → 26 mover legs, pre-fix; the current trade tuning projects the pair at an
+  upper-side 17.3%). Total churn, not free agency alone.
+- **Note:** total churn, not free agency alone; break down by `transactions.type` if the total is right but the split is not. The mover table above prints from `python3 tests/a5_mover_table.py --db madden_tune_rply` (M-4761 F4).
 
 #### A5 by quality tier (report only, JR 2026-12-01)
 
@@ -462,7 +469,7 @@ A failed gate is a **bug report against a specific engine**, not a mandate to nu
 | Too few 90+ players over 5 seasons | progression `league_term` and `upkeep`, not retirement |
 | Coaches never fired / fired constantly | `coach_hot_seat` thresholds, `owner_patience` config |
 | In-season trades far from 5–21 | `gm_trade_engine` volume and `--talk-stall`; check talks open at all |
-| Team movement too low | measured 2026-12-13 (A4_OFFSEASON_GENERATION §6a): **not** the FA acceptance bar (94–96% accept; the FA channel is flat pair to pair) — it is the CUTDOWN practice-squad promotion-to-playing rate and the offseason trade volume |
+| Team movement too low | measured 2026-12-13 (M-4761, A4_OFFSEASON_GENERATION §6a): the **expiring-contract cohort** (established expiring 619 → 338, movers 225 → 137) and the offseason trade volume — not the FA acceptance bar (94–96% accept; only the FA waves are flat) and not a constant in offer generation; the CUTDOWN practice-squad promotion collapse (movers 49 → 6) is a consequence of full rosters |
 | Round 1 and round 7 look the same | `scouting_value` / rookie OVR distribution — fix before AI tuning |
 | Rookies never play | `depth_chart_engine` `close_score_window`; `development_opportunity` |
 

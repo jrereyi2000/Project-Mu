@@ -2,7 +2,8 @@
 
 *(2026-12-11, builder-208, M-4574; tuning-gated and re-measured by builder-209, M-4632, same day; audited
 PARTIAL by audit-cp M-4664 and completed by builder-212, M-4666; empty-return guard and the acceptance widening by
-builder-213, M-4680, 2026-12-12.)*
+builder-213, M-4680, 2026-12-12; §6a's causation and figures corrected by `builder-220`, M-4761/M-4765,
+2026-12-13.)*
 
 **Question (HANDOFF M-4574).** A4.offseason counts the trades Mu makes in the offseason (every approved
 `gm_trade_proposals` row that is not an in-season week). The real NFL makes **45–84 a season, median 74**
@@ -427,9 +428,12 @@ M-3307), not 65. Re-diagnosed on `madden_tune_rply` (read-only) with that limit.
 | COUNTERED rows | 2 | 1 | 2 |
 | accepted AAV / mean years | $11.1M / 3.2 | $10.8M / 3.1 | $10.5M / 3.5 |
 
-**§6a (2026-12-13, builder-219, M-4753) corrects the causation read.** The counts above are right; the 95 → 64 fall
-belongs to the 2028 run's own offseason (the 2028 → 2029 pair), not the 2027 → 2028 A5 drop, which is flat on FA
-and falls on the CUTDOWN practice-squad channel and the offseason trade volume.
+**§6a (2026-12-13, builder-219, M-4753; causation corrected the same day by `builder-220`, M-4761/M-4765) says
+where the A5 drop is and is not.** The counts above are right; the 95 → 64 fall belongs to the 2028 run's own
+offseason (the 2028 → 2029 pair), not the 2027 → 2028 A5 drop. The **FA waves are flat** (76 → 74 movers); what
+fell is the size of the established players' expiring-contract cohort, and the move rate *inside* each
+contract-status group barely changed (§6a). The CUTDOWN practice-squad channel fell as a consequence of full
+rosters, not as the cause.
 
 - **Headroom at 80 is not the constraint.** Roster counts at the FA stop (`player_seasons`, team rows): mean
   60.5 / 71.3 / 68.8, max 68 / 82 / 74. In 2028 no team is above 74, so every team has at least 6 spots while
@@ -457,40 +461,64 @@ and falls on the CUTDOWN practice-squad channel and the offseason trade volume.
   census at every stop is the structural follow-up. **No FA constant was retuned in this batch.**
 
 The rest of the section stands: the bulk of "other" movement is roster churn, and the **CUTDOWN** stop's own
-practice-squad pass moves the most players of any Mu stage (§6a); 2028's write made **219 releases** in one
-ingest (`transactions_engine.cutdown`, confirmed). 2028's UDFA channel accepted 162 (2026: 152, 2027: 149).
+practice-squad pass is Mu's largest signing channel; its promotion-to-playing-time is what fell with the roster
+squeeze named in §6a (a consequence, not the cause); 2028's write made **219 releases** in one ingest
+(`transactions_engine.cutdown`, confirmed). 2028's UDFA channel accepted 162 (2026: 152, 2027: 149).
 
-### 6a. The 2027 → 2028 A5 pair decomposed (2026-12-13, builder-219, M-4753)
+### 6a. The 2027 → 2028 A5 pair decomposed (2026-12-13, builder-219, M-4753; causation and figures corrected from audit-cp's recount, M-4761/M-4765)
 
 A5 counts a player once per pair when he has a team and ≥ 8 games in both seasons (M-3321's last in-season team).
 Decomposing each pair's movers by the Mu record that explains the move (`madden_tune_rply`, read-only), a Mu
-signing being an ACCEPTED `FREE_AGENT`/`UDFA` offer **or** a `sign` edit in `league_office_runs` for that pair's
-offseason (offers of the pair's run season plus its in-season weeks), a Mu trade a `TRADED` contract, and the rest
-Madden's own CPU movement:
+signing being a `sign` edit in `league_office_runs` that puts the player on his new team (written in the pair's
+run season or earlier), a Mu trade being a `TRADED` transaction inside the pair's two league years, among movers
+not signed to their new team, and the rest Madden's own CPU movement. The query is committed and prints this table
+(the F4 fix): `python3 tests/a5_mover_table.py --db madden_tune_rply`.
 
 | pair | eligible | movers | rate | Mu signing → new team | Mu trade | Madden / no record |
 |---|---:|---:|---:|---:|---:|---:|
 | 2026 → 2027 | 1,172 | 255 | 21.8% | 163 | 37 | 55 |
 | 2027 → 2028 | 1,232 | 174 | 14.1% | 109 | 26 | 39 |
 
-- **Free agency is flat across the two pairs** (163 → 109 movers, of which the FA waves themselves are 76 → 74;
-  the rest are in-season signings and resign-stage/drift signs). The 47-mover gap to the 17.9% floor is therefore
-  **not** an FA acceptance or generation failure.
-- **The largest single item is the CUTDOWN practice-squad channel.** At the 2026 cutdown Mu signed 149 players to
-  practice squads (130 were on that team next season and **57 played 8+ games**); at the 2027 cutdown it signed
-  112 (83 on that team, **10 played 8+**). The signings themselves barely changed; the promotion-to-playing-time
-  did, and only a promoted player with 8+ games counts as a mover. This is the structural remainder: PS promotion
-  priority against street signings (in-season street signings rose 24 → 42 over the same pair), a walk-level
-  change, not a constant.
-- **The second item is the trade channel, and it is already fixed on main.** The 2027 offseason stored 9 executed
-  offseason deals (moving 25 A5 legs); the 2026 offseason 8 (37 legs). Replaying the 2027 offseason in the walk's
-  own function order on a scratch clone at its STAFF snapshot (`madden_tune_builder_219_trade`, current main)
-  executes **48 deals / 104 player legs**, 43 of them established in both seasons and **39 not already movers**:
-  the pair projects 174 + 39 = **213 / 1,232 = 17.3%**. The same replay on the 2026 offseason shape
-  (`madden_tune_builder_219_trade06`) gives 17 deals / 28 legs / 13 new movers → **268 / 1,172 = 22.9%**. That is
-  the already-landed A4.offseason tuning (`OFFSEASON_TUNE_RANGE` 95–110, M-4695/M-4705), measured on this pair
-  rather than assumed; the third pair (2028 → 2029) cannot be scored until 2029's games are played, and the
-  3-season mean needs it.
+- **The cause is the size of the expiring-contract cohort, not a move rate** (M-4761 F1, measured 2026-12-13 by
+  audit-cp at the RE-SIGN stop). Splitting the eligible players by contract status when the RE-SIGN stage begins:
+
+  | | 2026 → 2027 | 2027 → 2028 |
+  |---|---:|---:|
+  | established players still expiring | 619 | 338 |
+  | movers who were expiring, of eligible | 225 of 236 | 137 of 146 |
+  | movers who were signed, of eligible | 30 of 936 | 37 of 1,086 |
+
+  The expiring group loses 88 movers (225 → 137) and the signed group gains 7 (30 → 37), which is the whole
+  −81 net drop: the move rate inside each group barely changed (expiring 95.3% → 93.8%, signed 3.2% → 3.4%).
+  The 2028 offseason starts with 369 established expiring players, close to the 338 of 2027, so the first pair
+  (619) looks like the outlier; that this comes from the starting save's contracts is an **inference, not
+  measured**. Splitting by contract status is the explanation to carry, not a PS-promotion change (JR, M-4764:
+  no standalone PS-promotion change on this diagnosis).
+- **Only the FA waves are flat; all Mu signings are not** (M-4761 F2). The FA waves moved 76 → 74 players, so
+  the 94 → 95 → 64 accepted-offer history is not the cause of this pair. But the all-Mu-signings row in the
+  table above is 163 → 109 — a fall of 54, most of the net −81 — and must not be called "flat". The remaining
+  −27 is the smaller trade channel (37 → 26) and Madden's own CPU movement (55 → 39).
+- **CUTDOWN practice-squad promotion is a consequence of full rosters, not the largest cause** (M-4761 F1/F3).
+  At the 2026 cutdown Mu signed 149 players to practice squads (130 stayed on that team; **57 played 8+ games**,
+  of whom **49 were movers**); at the 2027 cutdown it signed 112 (83 stayed; **10 played 8+**, of whom **6 were
+  movers**). The 57 → 10 and 49 → 6 pairs are the 8+-games count and the mover count — the mover figure is
+  **49 → 6**, and it is not "57 → 10 movers". Promotions to playing time collapsed because there was no room:
+  mean active roster at PRESEASON_3 was 61.7 in 2027 and 64.9 in 2028, and Week-1 promotions were **58 and 1**.
+  PS promotion priority is therefore a consequence to watch, not the lever to pull first.
+- **The trade channel is real and already fixed on main, and both projections are upper-side** (M-4761 F5). The
+  table's trade column counts a `TRADED` transaction in either league year of the pair, offseason and in-season,
+  so it is wider than the offseason deals alone: the 2027 offseason stored 9 executed offseason deals (moving 25
+  A5 legs), the 2026 offseason 8 (37 legs). Replaying
+  the 2027 offseason in the walk's own function order on a scratch clone at its STAFF snapshot
+  (`madden_tune_builder_219_trade`, current main) executes **48 deals / 104 player legs**, 43 of them established
+  in both seasons and **39 not already movers**: the pair projects 174 + 39 = **213 / 1,232 = 17.3%**. That figure
+  adds traded players and removes nobody, so it is an upper-side number (audit-cp's per-stage reload gives 17.4 /
+  17.4 / 18.4%). The same replay on the 2026 offseason shape (`madden_tune_builder_219_trade06`) gives 17 deals /
+  28 legs / 13 new movers → **268 / 1,172 = 22.9%** on the frozen-roster replay; with per-stage rosters it is
+  **24.7–24.9%**, also upper-side. Both bases are stated so neither number is read as a measurement of the real
+  walk. This is the already-landed A4.offseason tuning (`OFFSEASON_TUNE_RANGE` 95–110, M-4695/M-4705), measured
+  on this pair rather than assumed; the third pair (2028 → 2029) cannot be scored until 2029's games are played,
+  and the 3-season mean needs it.
 - **What a constant cannot do.** The FA generation A/B on the same FA-stop shapes (offers/wave 4 → 16, depth 2/1
   → 4/3 or 3/2, cap buffer 2% → 0) moves 185 offers to 291 and 68 accepted to 79, but the **net-new A5 movers
   only 4 → 5** — nearly every extra signing is a player who moves anyway (Madden would sign him elsewhere), so
@@ -499,6 +527,10 @@ Madden's own CPU movement:
 - **Ledger:** none of `OFFERS_PER_WAVE`, the depth cap, `CAP_BUFFER_SHARE`, `BASE_BAR` or `OFFER_NEED_PREMIUM` is
   in `tuning_ledger.DECLARED` or `data/tuning/frozen.json` (checked 2026-12-13), and **none was changed**; no
   frozen version was edited and no new row was required.
+- **Reproduction.** The mover table above is `tests/a5_mover_table.py` (committed, F4). Builder-219's other evidence
+  scripts — the FA-generation A/B and the trade replay — are in `data/audit_reports/churn-diagnosis/b219/` with a
+  README (git-ignored, M-4758); they need a scratch clone of `madden_tune_rply`, while `a5_mover_table.py` reads
+  the evidence database directly.
 
 ## 7. Ledger
 
