@@ -27,6 +27,16 @@ Metric (per team-season, regular season):
   WR1        context row, share of the team's WR receiving yards.
   Team-seasons need >= MIN_RUSH RB rush attempts to count (all sim and real team-seasons clear it).
 
+Line completeness (audit-cp 6e665cbc F2). The save's game lines are NOT complete. For every
+team-game the script compares the stored line carries (all positions) with the team box score
+(`team_stats.rushing_attempts`) and reports the gap; and it restores a player whose surviving
+`season_stats` carries exceed ALL the game-line carries stored for him in that season (a wiped
+line: a retiree after a reload, or an un-ingested chunk of the season). The restore is keyed on
+season+player, never on the season row's `team_id` (which a re-ingest rewrites to the player's
+latest team), and is attributed to the only team the player has lines for in that season, else to
+his most recent team when he has no lines at all. Carries that cannot be pinned to a player are
+reported, not invented. `sim` is the raw measurement; `sim_restored` is the corrected one.
+
 Percentiles use linear interpolation (the numpy default, as `engines.tuning.targets.percentile`).
 """
 import argparse
@@ -43,6 +53,49 @@ MIN_RUSH = 100
 
 REAL_RB = {"RB", "FB", "HB"}
 SIM_RB = {"HB", "FB"}
+
+_INT = lambda value: int(value or 0)   # psql -tA prints NULL as an empty field
+
+
+def _seasons_sql():
+    return ", ".join(str(s) for s in SIM_SEASONS)
+
+
+# team box-score carries per team-game (Madden's `rushing_attempts`: what the team actually ran)
+SIM_BOX_SQL = """
+SELECT g.season, t.abbreviation, g.id, ts.rushing_attempts
+  FROM games g
+  JOIN team_stats ts ON ts.game_id = g.id
+  JOIN teams t ON t.name = ts.team_name
+ WHERE g.game_type = 'REGULAR_SEASON' AND g.season IN ({seasons})
+"""
+
+# stored line carries per team-game, all positions
+SIM_GAME_LINES_SQL = """
+SELECT g.season, t.abbreviation, g.id, sum(ps.rush_attempts)
+  FROM player_stats ps
+  JOIN games g ON g.id = ps.game_id
+  JOIN teams t ON t.id = ps.team_id
+ WHERE g.game_type = 'REGULAR_SEASON' AND g.season IN ({seasons})
+ GROUP BY 1, 2, 3
+"""
+
+# the surviving season rows (the only place a wiped player's carries remain) and every stored line
+SIM_SEASON_ROW_SQL = """
+SELECT s.season, s.player_id, t.abbreviation, s.rush_attempts, s.player_name, s.position
+  FROM season_stats s
+  LEFT JOIN teams t ON t.id = s.team_id
+ WHERE s.season IN ({seasons}) AND s.position IN ('HB', 'FB')
+"""
+
+SIM_PLAYER_LINES_SQL = """
+SELECT g.season, ps.player_id, t.abbreviation, sum(ps.rush_attempts)
+  FROM player_stats ps
+  JOIN games g ON g.id = ps.game_id
+  JOIN teams t ON t.id = ps.team_id
+ WHERE g.game_type = 'REGULAR_SEASON' AND g.season IN ({seasons})
+ GROUP BY 1, 2, 3
+"""
 
 SIM_SQL = """
 WITH lines AS (
@@ -69,9 +122,8 @@ SELECT l.season, t.abbreviation, l.player_id, l.player_name, l.position, l.ra, l
 """
 
 
-def _query_sim(db, container="madden-db"):
-    """Rows of the sim game-line query, read-only, through psycopg or the dockerised psql."""
-    sql = SIM_SQL.format(seasons=", ".join(str(s) for s in SIM_SEASONS))
+def _query(db, sql, types, container="madden-db"):
+    """Rows of a read-only sim query, through psycopg when present, else the dockerised psql."""
     try:
         import psycopg  # type: ignore
     except ModuleNotFoundError:
@@ -94,10 +146,14 @@ def _query_sim(db, container="madden-db"):
         if not line.strip():
             continue
         parts = line.split("|")
-        rows.append((int(parts[0]), parts[1], int(parts[2]), parts[3], parts[4],
-                     int(parts[5] or 0), int(parts[6] or 0), int(parts[7] or 0),
-                     int(parts[8] or 0), int(parts[9] or 0)))
+        rows.append(tuple(caster(part) for caster, part in zip(types, parts)))
     return rows
+
+
+def _query_sim(db, container="madden-db"):
+    """Rows of the sim game-line query, read-only."""
+    sql = SIM_SQL.format(seasons=", ".join(str(s) for s in SIM_SEASONS))
+    return _query(db, sql, (_INT, str, _INT, str, str, _INT, _INT, _INT, _INT, _INT), container)
 
 
 def percentile(values, q):
@@ -182,7 +238,8 @@ def team_season_shares(season, team, rows, rb_positions, has_downs):
     return out
 
 
-def sim_team_seasons(db):
+def sim_rows(db):
+    """The sim team-season rows and the per-player line rows they were built from."""
     raw = _query_sim(db)
     grouped = {}
     for season, team, player_id, name, position, ra, rec, recy, dp, games in raw:
@@ -194,7 +251,130 @@ def sim_team_seasons(db):
         share = team_season_shares(season, team, players, SIM_RB, has_downs=True)
         if share:
             rows.append(share)
-    return rows
+    return rows, grouped
+
+
+def sim_team_seasons(db):
+    return sim_rows(db)[0]
+
+
+def line_restore(db, grouped):
+    """Compare the stored game lines with the box score, and restore carries the lines provably lost.
+
+    Returns ({team-season: {...correction}}, summary). A player-season is "provably lost" when his
+    surviving `season_stats` carries exceed ALL the game-line carries stored for him that season; the
+    difference is attributed to the only team he has lines for that season, or to his season row's team
+    when he has no lines at all (a retiree whose lines a reload wiped). Anything else is reported as
+    unattributed and left alone.
+    """
+    seasons = _seasons_sql()
+    box = {(s, team, gid): ra or 0
+           for s, team, gid, ra in _query(db, SIM_BOX_SQL.format(seasons=seasons), (_INT, str, _INT, _INT))}
+    game_lines = {(s, team, gid): ra or 0
+                  for s, team, gid, ra in _query(db, SIM_GAME_LINES_SQL.format(seasons=seasons),
+                                                 (_INT, str, _INT, _INT))}
+    season_rows = _query(db, SIM_SEASON_ROW_SQL.format(seasons=seasons), (_INT, _INT, str, _INT, str, str))
+    lines_by_team, player_total = {}, {}
+    for s, pid, team, ra in _query(db, SIM_PLAYER_LINES_SQL.format(seasons=seasons), (_INT, _INT, str, _INT)):
+        lines_by_team.setdefault((s, pid), {})[team] = ra or 0
+        player_total[(s, pid)] = player_total.get((s, pid), 0) + (ra or 0)
+
+    fills, unattributed = {}, []
+    for s, pid, team, ra, name, pos in season_rows:
+        missing = (ra or 0) - player_total.get((s, pid), 0)
+        if missing <= 0:
+            continue
+        observed = lines_by_team.get((s, pid), {})
+        if observed:
+            target = next(iter(observed)) if len(observed) == 1 else (team if team in observed else None)
+            if target is None:
+                unattributed.append({"season": s, "player": pid, "name": name, "carries": missing,
+                                     "reason": "lines on several teams"})
+                continue
+        else:
+            target = team
+        if not target:
+            unattributed.append({"season": s, "player": pid, "name": name, "carries": missing,
+                                 "reason": "no team"})
+            continue
+        fills.setdefault((s, target), []).append({"player": pid, "name": name, "position": pos,
+                                                  "carries": missing})
+
+    correction = {}
+    incomplete = []
+    for key, players in grouped.items():
+        season, team = key
+        box_total = sum(ra for (s, t, _), ra in box.items() if (s, t) == key)
+        line_total = sum(ra for (s, t, _), ra in game_lines.items() if (s, t) == key)
+        restored = fills.get(key, [])
+        restored_carries = sum(f["carries"] for f in restored)
+        correction[key] = {
+            "box_ra": box_total,
+            "line_ra": line_total,
+            "gap": box_total - line_total,
+            "restored": restored,
+            "restored_carries": restored_carries,
+            "unattributed_carries": max(0, (box_total - line_total) - restored_carries),
+            "games": len({gid for (s, t, gid) in box if (s, t) == key}),
+        }
+        if box_total != line_total:
+            incomplete.append({"season": season, "team": team,
+                               "box_ra": box_total, "line_ra": line_total, "gap": box_total - line_total,
+                               "restored_carries": restored_carries,
+                               "unattributed_carries": correction[key]["unattributed_carries"]})
+    by_season = {}
+    for season in SIM_SEASONS:
+        games = {k: v for k, v in box.items() if k[0] == season}
+        lines = sum(game_lines.get(k, 0) for k in games)
+        by_season[str(season)] = {
+            "team_games": len(games),
+            "box_carries": sum(games.values()),
+            "line_carries": lines,
+            "gap": sum(games.values()) - lines,
+            "team_games_with_a_gap": sum(1 for k, v in games.items() if v != game_lines.get(k, 0)),
+            "team_games_with_no_line": sum(1 for k, v in games.items() if v > 0 and not game_lines.get(k, 0)),
+        }
+    summary = {
+        "by_season": by_season,
+        "players_restored": sum(len(f) for f in fills.values()),
+        "carries_restored": sum(f["carries"] for fl in fills.values() for f in fl),
+        "team_seasons_restored": len(fills),
+        "unattributed": unattributed,
+        "unattributed_carries": sum(u["carries"] for u in unattributed),
+        "incomplete_team_seasons": incomplete,
+    }
+    return correction, summary
+
+
+def restored_shares(share, grouped_rows, correction):
+    """The team-season's rush shares after restoring the provably missing lines."""
+    rb = [dict(p) for p in group_rows(grouped_rows)]
+    by_id = {p["player"]: p for p in rb}
+    for f in correction.get((share["season"], share["team"]), {}).get("restored", []):
+        if f["player"] in by_id:
+            by_id[f["player"]]["ra"] += f["carries"]
+        else:
+            by_id[f["player"]] = {"player": f["player"], "name": f["name"], "position": f["position"],
+                                  "ra": f["carries"], "rec": 0, "recy": 0, "dp": 0, "games": 0}
+    rb_total = sum(p["ra"] for p in by_id.values())
+    srt = sorted(by_id.values(), key=lambda p: p["ra"], reverse=True)
+    if not rb_total:
+        return {}
+    return {
+        "rb1_name": srt[0]["name"],
+        "rb1_rushes": srt[0]["ra"],
+        "rb_rushes": rb_total,
+        "rb1_rush_share": srt[0]["ra"] / rb_total,
+        "rb2_rush_share": (srt[1]["ra"] if len(srt) > 1 else 0) / rb_total,
+        "top2_rush_share": (srt[0]["ra"] + (srt[1]["ra"] if len(srt) > 1 else 0)) / rb_total,
+        "n_rb_used": sum(1 for p in by_id.values() if p["ra"] > 0),
+        "n_rb_50plus": sum(1 for p in by_id.values() if p["ra"] >= 50),
+    }
+
+
+def group_rows(players):
+    mode = _mode_position(players)
+    return [p for p in players if mode.get(p["player"]) in SIM_RB]
 
 
 def real_team_seasons():
@@ -230,13 +410,29 @@ KEYS = ("rb1_rush_share", "rb2_rush_share", "top2_rush_share",
 SIM_ONLY = ("rb1_downs_share", "top2_downs_share")
 
 
-def summarize(real, sim):
+def summarize(real, sim, restored=None, completeness=None):
     out = {"real": {}, "sim": {}}
     for key in KEYS:
         out["real"][key] = distribution([r[key] for r in real])
         out["sim"][key] = distribution([r[key] for r in sim])
     for key in SIM_ONLY:
         out["sim"][key] = distribution([r.get(key) for r in sim])
+    if restored is not None:
+        out["sim_restored"] = {
+            key: distribution([r.get(key) for r in restored])
+            for key in ("rb1_rush_share", "rb2_rush_share", "top2_rush_share")
+        }
+        out["sim_restored"]["share_top2_ge_95pct"] = round(
+            sum(1 for r in restored if r["top2_rush_share"] >= 0.95) / len(restored), 4) if restored else None
+        out["sim_restored"]["share_rb1_ge_80pct"] = round(
+            sum(1 for r in restored if r["rb1_rush_share"] >= 0.80) / len(restored), 4) if restored else None
+        out["sim_restored"]["share_only_one_50plus"] = round(
+            sum(1 for r in restored if r["n_rb_50plus"] <= 1) / len(restored), 4) if restored else None
+        out["sim_restored"]["share_three_50plus"] = round(
+            sum(1 for r in restored if r["n_rb_50plus"] >= 3) / len(restored), 4) if restored else None
+        out["sim_restored"]["n_rb_used"] = distribution([r.get("n_rb_used") for r in restored]) if restored else None
+    if completeness is not None:
+        out["completeness"] = completeness
     out["real"]["by_season"] = {
         str(s): {k: distribution([r[k] for r in real if r["season"] == s]) for k in KEYS}
         for s in sorted({r["season"] for r in real})
@@ -274,6 +470,17 @@ def summarize(real, sim):
                            "rb1_rush_share", "top2_rush_share", "rb1_rec_share")}
         for r in sorted(sim, key=lambda r: r["rb1_rush_share"], reverse=True)[:10]
     ]
+    if restored is not None:
+        out["sim_restored"]["highest_rb1"] = [
+            {k: r[k] for k in ("season", "team", "rb1_name", "rb1_rushes", "rb_rushes",
+                               "rb1_rush_share", "top2_rush_share")}
+            for r in sorted(restored, key=lambda r: r["rb1_rush_share"], reverse=True)[:10]
+        ]
+        out["sim_restored"]["worst_rb1"] = [
+            {k: r[k] for k in ("season", "team", "rb1_name", "rb1_rushes", "rb_rushes",
+                               "rb1_rush_share", "top2_rush_share")}
+            for r in sorted(restored, key=lambda r: r["rb1_rush_share"])[:10]
+        ]
     return out
 
 
@@ -304,6 +511,21 @@ def markdown(summary):
         s_iqr = f"{fmt(s['p25'])} – {fmt(s['p75'])}" if s else "—"
         lines.append(f"| {label} | {r['n'] if r else 0} | {r_med} | {r_iqr} | "
                      f"{s['n'] if s else 0} | {s_med} | {s_iqr} |")
+    comp = summary.get("completeness")
+    if comp and comp.get("by_season"):
+        lines += ["", "Line completeness (box-score carries vs stored line carries):", "",
+                  "| season | team-games | box carries | line carries | gap | team-games with a gap | with no line |",
+                  "|---|---|---|---|---|---|---|"]
+        for season, c in comp["by_season"].items():
+            lines.append(f"| {season} | {c['team_games']} | {c['box_carries']} | {c['line_carries']} | "
+                         f"{c['gap']} | {c['team_games_with_a_gap']} | {c['team_games_with_no_line']} |")
+        restored = summary.get("sim_restored")
+        if restored:
+            lines += ["", f"Restored: {comp['players_restored']} player-seasons, {comp['carries_restored']} carries, "
+                          f"{comp['unattributed_carries']} carries unattributable. "
+                          f"RB1 rush share, restored: {fmt(restored['rb1_rush_share']['median'])} "
+                          f"(IQR {fmt(restored['rb1_rush_share']['p25'])} – {fmt(restored['rb1_rush_share']['p75'])}); "
+                          f"top-2 {fmt(restored['top2_rush_share']['median'])}."]
     return "\n".join(lines)
 
 
@@ -313,16 +535,30 @@ def main(argv=None):
     ap.add_argument("--container", default="madden-db", help="docker container holding that database")
     ap.add_argument("--json", help="write the full measurement as JSON here")
     ap.add_argument("--md", help="write the Markdown summary tables here")
+    ap.add_argument("--no-restore", action="store_true",
+                    help="skip the completeness pass and the provable-line restore (raw measurement only)")
     args = ap.parse_args(argv)
 
     real = real_team_seasons()
-    sim = sim_team_seasons(args.db)
-    summary = summarize(real, sim)
+    sim, grouped = sim_rows(args.db)
+    restored, completeness = [], None
+    if not args.no_restore:
+        correction, completeness = line_restore(args.db, grouped)
+        for r in sim:
+            fixed = restored_shares(r, grouped[(r["season"], r["team"])], correction)
+            r.update({f"box_ra": correction[(r["season"], r["team"])]["box_ra"],
+                      f"line_ra": correction[(r["season"], r["team"])]["line_ra"],
+                      f"line_gap": correction[(r["season"], r["team"])]["gap"],
+                      f"restored_carries": correction[(r["season"], r["team"])]["restored_carries"],
+                      f"unattributed_carries": correction[(r["season"], r["team"])]["unattributed_carries"]})
+            if fixed:
+                restored.append(dict(r, **fixed))
+    summary = summarize(real, sim, restored or None, completeness)
 
     print(json.dumps(summary, indent=2))
     if args.json:
         with open(args.json, "w") as f:
-            json.dump({"summary": summary, "real": real, "sim": sim}, f, indent=2)
+            json.dump({"summary": summary, "real": real, "sim": sim, "sim_restored": restored}, f, indent=2)
     if args.md:
         with open(args.md, "w") as f:
             f.write(markdown(summary) + "\n")

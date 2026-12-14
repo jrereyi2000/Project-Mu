@@ -1,10 +1,17 @@
 # RB rotation measure — sim vs real, 2015–2025
 
 **Measurement only.** Measured 2026-12-14 by `builder-224` (`deepseek-v4.1-flash`) under board HANDOFF
-`M-4809`. It changes no constant, no mod, no recipe and no engine, and `data/tuning/frozen.json` is untouched:
-the P6-05 freeze stands. The numbers come from the shipped simulation's own save records and from the
-nflverse files `engines/tuning/targets.py` already uses; both are read-only. Reproduce with
-`python3 -m tools.rotation_measure` (below).
+`M-4809`; corrected the same day by `builder-225` (`deepseek-v4.1-flash`) for `audit-cp`'s PARTIAL
+(`M-4815`, restated in `M-4816`). No constant, no mod, no recipe, no engine and no test is changed, and
+`data/tuning/frozen.json` is byte-identical: the P6-05 freeze stands. The numbers come from the shipped
+simulation's own save records and from the nflverse files `engines/tuning/targets.py` already uses; both
+are read-only. Reproduce with `python3 -m tools.rotation_measure` (below).
+
+**What the audit fix changed in this revision.** `F1` is a loader bug, fixed in `pipeline/load_save.py`
+(§6.1); it does not change this measurement's database. `F2` corrects the completeness claim and every
+figure the wiped lines touched — the game lines are **not** complete, §1.1, and the corrected headline is
+**69.3%** (§3.1). `F3` rewrites the verdict: RB1's workload is normal, the gap is RB2/RB3+ and the team
+total, §4. `F4` adds the roster-depth finding, §3.2. `F5` lists the **worst** team-seasons, §3.4.
 
 **Question.** Does the current sim produce running-back rooms (a split backfield) or one-back leagues,
 compared with the real NFL? No Mu gate measured within-team snap or carry share before this: the supersim's
@@ -18,30 +25,65 @@ The window is the dress rehearsal P6-05 rests on: 2026, 2027 and 2028, save `CAR
 (`docs/reference/P6_05_FREEZE_DECLARATION.md` §"P6-04 — the RPLY dress-rehearsal window"). Its seasons were
 walked on the **shipped `Mu Base` pack** (`applied_verified: true`, M-4425/M-4426), which has carried
 `Mu_MuSupersimP4Final.fbmod` — the final p4-final supersim candidate — as its last enabled mod since
-2026-11-30 (`docs/reference/P4_06_SUPERSIM_TUNE.md` §10). 2026 came into `madden_tune_rply` from the
-`CAREER-TUNE-P6REH3` template chain, also walked on `Mu Base`. So all three measured seasons are the current
-shipped sim, not an older pack.
+2026-11-30 (`docs/reference/P4_06_SUPERSIM_TUNE.md` §10). 2026 came
+into `madden_tune_rply` from the `CAREER-TUNE-P6REH3` template chain, also walked on `Mu Base`. So all three
+measured seasons are the current shipped sim, not an older pack.
 
 Each season has the full **272 regular-season games** in the database (`games`, `game_type =
-'REGULAR_SEASON'`), and the game lines cover every one of them.
+'REGULAR_SEASON'`), and every one of them has at least some player lines. **The lines are not complete**,
+which this revision corrects: for every team-game the script compares the stored line carries (all
+positions) with the team box score (`team_stats.rushing_attempts`).
+
+| season | team-games | box-score carries | stored line carries | missing | team-games with a gap | team-games with no line at all |
+|---|---|---|---|---|---|---|
+| 2026 | 544 | 13,385 | 13,297 | **88** | 25 | 0 |
+| 2027 | 544 | 13,675 | 13,193 | **482** | 51 | 7 |
+| 2028 | 544 | 13,451 | 13,113 | **338** | 51 | 0 |
+
+Two causes, both outside this measurement and neither repaired in the RPLY database:
+
+1. **The loader wipe (`F1`, `audit-cp`).** `pipeline/load_save.py:1106-1107` deleted every player's lines for a
+   game the save had lines for, then re-inserted only `LOADED_STATUSES` players, so a reload of an
+   already-loaded season erased every retired player's lines. `madden_tune_rply` holds the result: Derrick
+   Henry's 2028 CHI line (224 carries, still in `season_stats`) has no game lines at all, and 51 of the 53
+   players who retired in 2026–2028 and have season stats have none that season. **The fix lands in
+   `pipeline/load_save.py` so no future load loses them; it cannot restore rows the RPLY database already
+   lost.** That needs a re-ingest from the save, which was not done here (the audit named it explicitly:
+   "state plainly that the RPLY DB's wiped lines cannot be restored by the F1 fix (re-ingest from save
+   would be needed; do not do it)"). `madden_mu2026` and `madden_2036` have no such rows today; they would
+   have lost lines after their first loaded offseason.
+2. **An un-ingested chunk of 2027.** Seven team-games have no lines at all for one side — CIN week 1, GB
+   week 2, LV week 3, PIT week 4, KC week 5, IND week 7, CLE week 8 — and D. Henry's 2027 BAL weeks 1–8
+   (114 carries by his surviving season line) are missing although he did not retire until 2028. Their
+   cause is **not traced** (§6.3); they are carried as explicit caveats, not silently dropped.
+
+**Restoring what is provable.** Because the season row survives a wiped game line, a player-season whose
+`season_stats` carries exceed *all* the game-line carries stored for him that season lost carries. The
+script attributes that difference to the only team he has lines for that season, or to his season row's
+team when he has no lines at all (a retiree), and never trusts the season row's `team_id` for a player who
+does have lines (a re-ingest rewrites it to his latest team). That restores **43 player-seasons and 785
+carries**; 24 carries stay unattributable (season rows with no team) and 4 team-seasons keep a residual
+gap (§6.3). Only carries are restored: receptions and downs played are not, so the reception and
+downs-share rows stay as measured.
 
 **Why the game lines, not `season_stats`/`season_stat_general`.** The season tables cannot attribute a
-team-season. `pipeline/load_save.py:1217-1223` upserts a season row with `team_id` taken from the player's
-*current* team in the save being ingested, so a past season's row is rewritten with whatever team the player
-was on at the latest weekly re-ingest; and the module docstring (`pipeline/load_save.py:24`) states that a
-player traded mid-season is summed across teams into one row. Worked example from this database, 2026:
-`season_stats` puts 607 RB carries on HOU and 31 on MIN, while the save's own game lines put HOU at 287 and
-MIN at 329 — 257 of those HOU "carries" are Zach Charbonnet's, whose 2026 line is SEA. Therefore the sim side
-is built from `player_stats` game lines (the team on each game line is the team that played that game) joined
-to `games`, filtered to `REGULAR_SEASON`, plus `game_stat_general.downs_played` for the descriptive downs
-column. Both are `SELECT`-only; no scratch database is created.
+team-season. `pipeline/load_save.py:1230-1236` upserts a season row with `team_id` taken from the player's
+*current* team in the save being ingested, so a past season's row is rewritten with whatever team the
+player was on at the latest weekly re-ingest; and the module docstring (`pipeline/load_save.py:24`) states
+that a player traded mid-season is summed across teams into one row. Worked example from this database,
+2026: `season_stats` puts 607 RB carries on HOU and 31 on MIN, while the save's own game lines put HOU at
+287 and MIN at 329 — 257 of those HOU "carries" are Zach Charbonnet's, whose 2026 line is SEA. Therefore
+the sim side is built from `player_stats` game lines (the team on each game line is the team that played
+that game) joined to `games`, filtered to `REGULAR_SEASON`, plus `game_stat_general.downs_played` for the
+descriptive downs column. The season table is used only for the restore above, keyed on player+season.
+All queries are `SELECT`-only; no scratch database is created.
 
 ### 1.2 Real side — nflverse, the same release `targets.py` uses
 
 `data/history/.cache/nflverse_stats_player_reg_<season>.csv` for 2015–2025 (11 seasons × 32 teams = 352
-team-seasons), regular season, one row per player-season with `recent_team`, `position`, `carries`,
-`receptions` and `receiving_yards`. These are the files `engines/tuning/targets.py` reads through
-`engines.history_backfill.sources._get`; nothing was downloaded.
+team-seasons), regular season, one row per player-season with `recent_team`, `position`, `games`,
+`carries`, `receptions` and `receiving_yards`. These are the files `engines/tuning/targets.py` reads
+through `engines.history_backfill.sources._get`; nothing was downloaded.
 
 ## 2. Metric
 
@@ -52,8 +94,9 @@ Per team-season, regular season:
 - **RB1 / RB2** — the group's top two by the metric. **Share** is of the team's RB-group total: rush attempts,
   receptions, and (sim only) downs played.
 - **WR1** — context row: share of the team's WR receiving yards.
-- A team-season counts when the RB group has at least 100 rush attempts. Every sim team-season (238–415) and
-  every real team-season clears it.
+- A team-season counts when the RB group has at least 100 rush attempts. Every sim team-season clears it:
+  measured team RB carries run **114–415** (not 238–415, the range the first revision printed), and
+  **173–415** after the provable restore.
 
 Percentiles are linear-interpolated (numpy's default, the same helper as
 `engines.tuning.targets.percentile`). `n` is team-seasons, not players.
@@ -61,6 +104,8 @@ Percentiles are linear-interpolated (numpy's default, the same helper as
 ## 3. Results
 
 ### 3.1 Real vs sim, all team-seasons
+
+As measured off the stored lines (the table `python3 -m tools.rotation_measure --md` writes):
 
 | metric | real n | real median | real IQR (p25–p75) | sim n | sim median | sim IQR (p25–p75) |
 |---|---|---|---|---|---|---|
@@ -71,27 +116,43 @@ Percentiles are linear-interpolated (numpy's default, the same helper as
 | RB2 share of team RB receptions | 352 | 26.3% | 20.4% – 32.8% | 96 | 25.6% | 17.9% – 31.1% |
 | top-2 share of team RB receptions | 352 | 82.2% | 74.0% – 91.2% | 96 | 92.7% | 85.2% – 98.1% |
 | WR1 share of team WR receiving yards | 352 | 40.2% | 34.4% – 46.2% | 96 | 41.1% | 37.8% – 44.1% |
-| RB1 share of team RB downs played | — | — | — | 96 | 53.6% | 47.3% – 63.5% |
-| top-2 share of team RB downs played | — | — | — | 96 | 83.2% | 76.0% – 94.1% |
+| RB1 share of team RB downs played (sim only) | — | — | — | 96 | 53.6% | 47.3% – 63.5% |
+| top-2 share of team RB downs played (sim only) | — | — | — | 96 | 83.2% | 76.0% – 94.1% |
 
 Real full range: RB1 rush share 22.9% – 90.0%; top-2 rush share 45.5% – 100%. Sim full range: RB1 rush share
 31.4% – 100%; top-2 rush share 57.1% – 100%.
+
+**Corrected accounting.** The three team-seasons the audit showed are wrong, corrected from their surviving
+season lines and box scores:
+
+| team-season | measured | corrected |
+|---|---|---|
+| 2028 CHI | K. Monangai 64 of 114 (56.1%) | **D. Henry 224 of 338 (66.3%)** — Henry's 224 carries are in `season_stats`, his game lines were wiped |
+| 2026 HOU | D. Montgomery 270 of 287 (94.1%) | **270 of 351 (76.9%)** — J. Jordan's 64 carries have no lines |
+| 2027 BAL | D. Henry 149 of 225 (66.2%) | **263 of 339 (77.6%)** — Henry's 114 missing weeks 1–8 carries |
+
+With those three corrected the RB1 rush-share median is **69.3%** (IQR 60.7% – 76.7%) and top-2 **94.9%**
+(IQR 88.2% – 99.1%) — `audit-cp`'s figure, reproduced. With **every** provable wipe restored (43
+player-seasons, 785 carries, above) the RB1 median is **68.9%** (IQR 59.3% – 76.2%), top-2 **93.5%**, RB2
+23.9% — the exhaustive variant. The two differ only in scope (three demonstrated rows against every
+provable wipe) and both show the same thing: **the headline barely moves, 69.1% → 69.3% / 68.9%**, and no
+conclusion below depends on which is used. The script emits `sim_restored` for the exhaustive variant.
 
 **The sim's RB1 share sits above every real season's median.** Real season medians run 52.6% (2021) to 61.8%
 (2019); the sim's three seasons read 69.4% / 69.4% / 67.3% (2026 / 2027 / 2028), so the sim's *lowest* season
 median is 5.5 points above the real *highest*. RB1 reception share shows the same direction (67.4% vs 54.2%).
 
-**The concentration is at the top of the room, not in RB2.** RB2's rush share is effectively identical
-(24.4% sim vs 25.9% real), so the sim is not giving the ball to one back and nobody else: it is running a
-**two-back ceiling**. Real teams give roughly 13% of RB carries to their third and later backs; the sim gives
-about 5%.
+**The concentration is a top-two ceiling, not an extraordinary RB1.** RB2's rush share is effectively
+identical (24.4% sim vs 25.9% real), and RB1's absolute workload is normal (§4): the sim's RB1 takes a
+larger *share* because the third back gets almost nothing, not because the first back carries an unusual
+load. Real teams give roughly 13% of RB carries to their third and later backs; the sim gives about 5%.
 
-| team-seasons where… | real | sim |
-|---|---|---|
-| RB1 carried ≥ 80% of RB attempts | 6.3% | 14.6% |
-| the top two carried ≥ 95% of RB attempts | 16.8% | **49.0%** |
-| only one RB had 50+ carries | 11.1% | **21.9%** |
-| three or more RBs had 50+ carries | 29.0% | **11.5%** |
+| team-seasons where… | real | sim (measured) | sim (restored) |
+|---|---|---|---|
+| RB1 carried ≥ 80% of RB attempts | 6.3% | 14.6% | 12.5% |
+| the top two carried ≥ 95% of RB attempts | 16.8% | **49.0%** | **43.8%** |
+| only one RB had 50+ carries | 11.1% | **21.9%** | 19.8% |
+| three or more RBs had 50+ carries | 29.0% | **11.5%** | 11.5% |
 
 ### 3.2 Rotation depth (who is used at all)
 
@@ -99,12 +160,23 @@ about 5%.
 |---|---|---|---|---|
 | RB rush attempts (team total) | 360.0 | 331–392 | 310.5 | 289–339 |
 | RBs on the roster in the group | 5 | 4–6 | 4 | 3–4 |
-| RBs with at least one carry | 5 | 4–5 | 3 | 3–4 |
+| RBs with at least one carry | 5 | 4–5 | 3 (4 restored) | 3–4 |
 | RBs with 50+ carries | 2 | 2–3 | 2 | 2–2 |
 | RBs with at least one reception | 4 | 4–5 | 3 | 3–4 |
 
-The sim fields fewer backs and uses fewer of them. It also rushes less overall (median 310.5 team RB attempts
-against 360.0), so the shares above are shares of a smaller pie; the within-team split is the comparable part.
+The sim fields fewer backs and uses fewer of them. It also rushes less overall (median 310.5 team RB
+attempts against 360.0; 318.5 restored), so the shares above are shares of a smaller pie; the within-team
+split is the comparable part.
+
+**Roster depth does not explain the gap (`F4`).** `audit-cp` measured HBs per team on Madden's HB chart
+(weeks 1–18) at **3.69 → 3.38 → 2.87** across 2026–2028, with one-HB team-weeks at 1 / 68 / 106. The three
+one-back team-seasons (ATL 2027, DET 2027, TB 2028) each had a **one-back room**, not a rotation: exactly
+one HB on the roster with carries, at 100% of the team's RB carries. But depth is not the mechanism of the
+overall gap — `audit-cp`'s point, recorded here: teams with 4+ HBs still give the top two **94.0%**
+(n = 25), and in this database every one of the 96 sim team-seasons lists six HBs on Madden's HB chart, so
+the two-back ceiling is not a shortage of bodies. `tools.rotation_measure` does not reproduce the 3.69 /
+3.38 / 2.87 figures from its own sources (its RB-group mean, from the game lines, runs 4.06 / 3.53 / 3.34),
+so those three numbers are the auditor's measurement, quoted as such.
 
 ### 3.3 Per season
 
@@ -115,6 +187,9 @@ Sim (32 team-seasons each):
 | 2026 | 32 | 69.4% | 93.9% | 63.8% | 53.1% |
 | 2027 | 32 | 69.4% | 94.5% | 64.2% | 50.8% |
 | 2028 | 32 | 67.3% | 96.9% | 68.9% | 57.7% |
+
+The season medians are unchanged by the restore (69.4% / 69.4% / 67.3%); the restore moves individual
+team-seasons, not the season's middle.
 
 Real (32 team-seasons each):
 
@@ -132,40 +207,68 @@ Real (32 team-seasons each):
 | 2024 | 32 | 61.2% | 89.3% | 58.5% |
 | 2025 | 32 | 60.6% | 87.9% | 56.8% |
 
-### 3.4 The lowest-rotation sim team-seasons
+### 3.4 The most concentrated sim team-seasons (the worst)
 
-The ten sim team-seasons closest to a real split, i.e. the ones that make the sim look best:
+`M-4809` asked for the worst: the ten sim team-seasons where the ball went most to one back
+(`highest_rb1` / `sim_restored.highest_rb1` in the script's JSON).
 
-| season | team | RB1 | RB1 rushes | team RB rushes | RB1 rush share | top-2 rush share | RB1 rec share |
-|---|---|---|---|---|---|---|---|
-| 2026 | JAX | N. Harris | 98 | 312 | 31.4% | 57.1% | 31.6% |
-| 2028 | PIT | R. Dowdle | 156 | 354 | 44.1% | 78.8% | 54.0% |
-| 2027 | LAR | B. Corum | 142 | 318 | 44.7% | 88.4% | 51.4% |
-| 2028 | LAR | K. Williams | 150 | 324 | 46.3% | 79.0% | 31.5% |
-| 2026 | MIN | A. Jones Sr | 154 | 329 | 46.8% | 90.0% | 58.8% |
-| 2026 | BAL | D. Henry | 163 | 326 | 50.0% | 91.4% | 53.1% |
-| 2027 | GB | J. Jacobs | 150 | 300 | 50.0% | 100.0% | 63.9% |
-| 2027 | NYG | C. Skattebo | 210 | 415 | 50.6% | 79.0% | 45.8% |
-| 2026 | TB | B. Irving | 164 | 324 | 50.6% | 75.9% | 47.5% |
-| 2026 | NO | T. Etienne Jr | 148 | 291 | 50.9% | 76.3% | 50.0% |
+| season | team | RB1 | RB1 rushes | team RB rushes | RB1 rush share | top-2 rush share |
+|---|---|---|---|---|---|---|
+| 2027 | ATL | B. Robinson | 249 | 249 | 100.0% | 100.0% |
+| 2027 | DET | J. Gibbs | 230 | 230 | 100.0% | 100.0% |
+| 2028 | TB | B. Irving | 237 | 237 | 100.0% | 100.0% |
+| 2027 | CIN | T. Brooks | 255 | 257 | 99.2% | 100.0% |
+| 2028 | AZ | J. Love | 263 | 275 | 95.6% | 98.5% |
+| 2028 | MIA | D. Achane | 245 | 260 | 94.2% | 100.0% |
+| 2026 | HOU | D. Montgomery | 270 | 287 | 94.1% | 99.7% |
+| 2028 | CLE | D. Sampson | 215 | 245 | 87.8% | 100.0% |
+| 2026 | NYJ | B. Hall | 255 | 300 | 85.0% | 97.7% |
+| 2026 | CLE | Q. Judkins | 239 | 294 | 81.3% | 96.9% |
 
-At the other end three sim team-seasons carried the ball with **one** back at all (ATL 2027, DET 2027, TB
-2028; 100% RB1 share), and 2026 HOU gave D. Montgomery 270 of 287 RB carries (94.1%).
+The other end — the ten team-seasons closest to a real split, which make the sim look best
+(`worst_rb1`, where RB1's share is lowest) — is secondary:
+
+| season | team | RB1 | RB1 rushes | team RB rushes | RB1 rush share | top-2 rush share |
+|---|---|---|---|---|---|---|
+| 2026 | JAX | N. Harris | 98 | 312 | 31.4% | 57.1% |
+| 2028 | PIT | R. Dowdle | 156 | 354 | 44.1% | 78.8% |
+| 2027 | LAR | B. Corum | 142 | 318 | 44.7% | 88.4% |
+| 2028 | LAR | K. Williams | 150 | 324 | 46.3% | 79.0% |
+| 2026 | MIN | A. Jones Sr | 154 | 329 | 46.8% | 90.0% |
+| 2026 | BAL | D. Henry | 163 | 326 | 50.0% | 91.4% |
+| 2027 | GB | J. Jacobs | 150 | 300 | 50.0% | 100.0% |
+| 2027 | NYG | C. Skattebo | 210 | 415 | 50.6% | 79.0% |
+| 2026 | TB | B. Irving | 164 | 324 | 50.6% | 75.9% |
+| 2026 | NO | T. Etienne Jr | 148 | 291 | 50.9% | 76.3% |
 
 ## 4. Verdict
 
-**The sim produces RB rooms, but a two-back room with a heavier bell cow — not the real NFL's three-deep
-rotation, and not a one-back league.** On the headline number the sim's RB1 takes 69.1% of team RB rush
-attempts (IQR 60.1–76.7%) against 57.5% real (IQR 48.5–68.2%), and the sim's second back takes the same share
-as a real second back (24.4% vs 25.9%). The difference is the third back: the sim's top two absorb 94.9% of
-RB carries (49.0% of team-seasons at 95% or more) where real roommates absorb 86.6% (16.8% at 95% or more),
-and the sim uses 3 backs a season to the real NFL's 5. Reception share tells the same story (RB1 67.4% vs
-54.2%; top two 92.7% vs 82.2%). The wide-receiver control is normal (WR1 41.1% vs 40.2%), so the concentration
-is specific to the running-back room, not a general play-distribution artifact.
+**The sim does not overwork its RB1; it under-feeds RB2 and RB3+.** RB1's own workload is normal: a median
+of **214.5 carries** (215.5 restored) against **208** real, and **13.9–14.0 carries a game** against 14.0
+(the sim's RB1 plays all 16 games against a real median of 15, so the per-game rate is the comparable part).
+What is missing is everything below him and the pie itself, per team-season:
 
-The descriptive downs column adds a useful shape: the sim's RB1 is on the field for **53.6%** of the team's RB
-downs but takes **69.1%** of RB carries, so he is not simply playing every snap — the snap split is closer to
-real than the carry split, and the load is concentrated on the carries he does get.
+| median per team-season | real | sim (measured) | sim (restored) |
+|---|---|---|---|
+| RB1 carries | 208 | 214.5 | 215.5 |
+| RB2 carries | 93 | **78** | 78 |
+| RB3+ carries | 49 | **14.5** | **21** |
+| team RB carries | 360 | **310.5** | **318.5** |
+| QB carries (mean) | 61.8 | **77.7** | 77.7 |
+| WR carries (mean) | 12.4 | **15.9 / 26.5 / 28.6** (2026/27/28) | — |
+
+So the missing ~50 RB carries a team-season are nearly all RB2/RB3+, and part of them went to quarterbacks
+and receivers, who run more than real ones (and the WR figure grows every season of the window). The shape
+is a **two-back ceiling**: the top two absorb 94.9% of RB carries (43.8% after the restore) against 86.6%
+real, 49.0% of team-seasons (43.8% restored) sit at 95% or more against 16.8%, and the sim uses 3 backs a
+season (4 restored) to the real NFL's 5. Reception share tells the same story (RB1 67.4% vs 54.2%; top two
+92.7% vs 82.2%). The wide-receiver control is normal (WR1 receiving-yards share 41.1% vs 40.2%), so the
+concentration is specific to the running-back room, not a general play-distribution artifact.
+
+The descriptive downs column adds a useful shape: the sim's RB1 is on the field for **53.6%** of the team's
+RB downs but takes **69.1%** of RB carries (53.6% and 69.3% corrected), so he is not simply playing every
+snap — the snap split is closer to real than the carry split, and the load is concentrated on the carries he
+does get.
 
 This is a measurement, not an acceptance gate: no threshold exists for it in
 `docs/reference/TUNING_ACCEPTANCE_THRESHOLDS.md`, and none was added.
@@ -182,38 +285,66 @@ natural candidates:
 
 Both are in `engines/tuning/tuning_ledger.py`'s `_P4_RECIPE_DECLARED` `supersim_fatigue` non-primary list
 (nine fields of that 13-field asset are declared but were left out of `data/p4/space.json`), and the running
-values are the Sabos read in `data/p4/read22/sb22_supersim_read.json`. **Neither was probed here.** The
-direction of the threshold is not established — whether 0.5 substitutes earlier or later than 0.6 is a
-hypothesis until a probe measures it — so a probe should move each field both ways, one field at a time, and
-re-score with this script plus `engines.tuning.compare`. Post-freeze that requires a new ledger version and
-JR's declaration first, exactly as M-4809 says.
+values are the Sabos read in `data/p4/read22/sb22_supersim_read.json`. **Neither was probed here.**
+
+**What a probe must target (`F3`).** Not RB1's share on its own. Because RB1's workload is already normal,
+any change that only takes carries off RB1 pushes a normal back below real. The targets are **RB2 carries
+(78 vs 93), RB3+ carries (14.5 vs 49; 21 restored) and team RB carries (310.5 vs 360; 318.5 restored)**,
+with RB1's 214.5 and 14 carries a game held as an invariant, and the QB/WR increase watched as the leak the
+extra carries are going to. The direction of the threshold is not established — whether 0.5 substitutes
+earlier or later than 0.6 is a hypothesis until a probe measures it — so a probe should move each field both
+ways, one field at a time, and re-score with `tools.rotation_measure` (its restored distributions and the
+RB2/RB3+/team-total medians above) plus `engines.tuning.compare`. It should also check the roster side: a
+three-back rotation needs a third back on the roster, and the depth falls to 2.87 HBs a team by 2028 (§3.2).
+Post-freeze a probe requires a new ledger version and JR's declaration first, exactly as `M-4809` says.
 
 ## 6. Limits
 
 - **Season aggregates, not within-game rotation.** The metric is a full-season share; a back who is spelled for
   a quarter looks the same as one who is spelled for a half. It cannot distinguish a 60/40 committee from an
   injury-driven split.
-- **Sim side is the save's game lines.** They are complete for all 272 regular-season games in each season, but
-  they are Madden's own line records: a player with no recorded line in a game is invisible there, exactly as
-  he is to `compare.py`.
+- **The sim side is the save's stored game lines, and they are incomplete** (§1.1): 88 / 482 / 338 carries
+  missing in 2026 / 2027 / 2028, of which the provable 785 are restored here. A player with no recorded line
+  in a game is invisible to the raw measurement, exactly as he is to `compare.py`. The restored figures are a
+  lower bound on what the save played: 24 carries have no team to attribute, and four team-seasons keep a
+  residual gap.
 - **Real side is nflverse's season aggregate.** A player traded mid-season carries his whole season to
   `recent_team`, so the real shares are attributed slightly more coarsely than the sim's per-game lines. This
   affects a handful of team-seasons a year and spreads both ways.
 - **Three sim seasons (96 team-seasons)** against 11 real ones (352). The sim result is stable across its three
   seasons (67.3–69.4%), but it is one franchise's history, not a league-wide sample.
-- **The sim rushes less** (310.5 team RB attempts median vs 360.0), so shares are within a smaller pie. The
-  within-team split is comparable; the absolute carry counts are not.
+- **The sim rushes less** (310.5 team RB attempts median vs 360.0; 318.5 restored), so shares are within a
+  smaller pie. The within-team split is comparable; the absolute carry counts are not.
 - **Position is the player's most-played position for the team-season**, so a mid-season position switch is
   folded into whichever side he played most.
+- **Untraced and carried openly (`M-4815`):** the seven 2027 team-games with no lines for one side (CIN W1, GB
+  W2, LV W3, PIT W4, KC W5, IND W7, CLE W8) and D. Henry's 2027 BAL weeks 1–8; the 24 unattributable restored
+  carries; the four team-seasons with a residual gap after the restore (2027 BAL 64, 2027 IND 45, 2027 NYJ
+  65, 2028 JAX 22); and receptions/downs, which the restore does not cover. None of these is silently dropped.
+
+### 6.1 The loader fix that belongs to this finding
+
+`audit-cp` found the wipe while auditing this measurement. `pipeline/load_save.py` now deletes, for a game the
+save has lines for, only the rows of the players the save still lists as live (`LOADED_STATUSES`) plus
+name-only legacy rows (`player_id IS NULL`, which must go so the insert cannot collide on
+`(game_id, player_name, position, team_id)`); a retired or purged player's stored lines are left in place. A
+real-Postgres test (`tests/test_load_save.py::LoadTinySnapshotTest::
+test_reload_after_a_retirement_keeps_the_retirees_game_lines`) loads a season, retires a player with game
+lines, reloads, and proves the retiree's lines survive while a live player's corrected line is replaced; it
+fails on `6e665cbc` and passes with the fix. The RPLY database's already-lost rows are **not** repaired (see
+§1.1).
 
 ## 7. Reproduce
 
 ```
-python3 -m tools.rotation_measure [--db madden_tune_rply] [--json PATH] [--md PATH]
+python3 -m tools.rotation_measure [--db madden_tune_rply] [--json PATH] [--md PATH] [--no-restore]
 ```
 
 Reads `data/history/.cache/nflverse_stats_player_reg_<season>.csv` (2015–2025) and issues read-only
 `SELECT`s against `madden_tune_rply` (through `psycopg` when present, else `docker exec madden-db psql`).
-Prints the JSON summary; `--md` writes the section 3.1 table; `--json` writes the summary plus every
-team-season row. The report's other tables are the same summary's `by_season`, depth keys, and
-`worst_rb1` list.
+Prints the JSON summary; `--md` writes the §3.1 table and the line-completeness table; `--json` writes the
+summary plus every team-season row. `summary.completeness` carries the box-vs-line gaps by season, every
+incomplete team-season and the unattributed carries; `summary.sim_restored` carries the corrected
+distributions and the worst/most-concentrated lists of §3.4. `--no-restore` skips the completeness pass and
+prints only the raw measurement. The 69.3% three-row figure is arithmetic on the three corrected rows in
+§3.1 (not a script output); the script's exhaustive restore prints 68.9%.

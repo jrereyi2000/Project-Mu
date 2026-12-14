@@ -20,7 +20,10 @@ Writes, for that season:
                              completed games; completions from the player lines once Madden links them (a save
                              without a box score falls back to line totals)
   player_stats, game_stat_*  per-game lines: a game the save has lines for has its stored lines replaced
-                             (Madden purges old weeks, so a game with no lines in this save keeps what it has)
+                             for the players it still lists as live, while a retired (or purged) player's
+                             stored lines are kept — a reload of an already-loaded season must not erase
+                             them (Madden purges old weeks, so a game with no lines in this save keeps what
+                             it has; audit-cp 6e665cbc F1)
   season_stats, season_stat_* season totals (a player traded mid-season is summed across teams)
   player_career_counters     reader_version >= 10: Madden's career stat totals at each weekly load, keyed by the
                              last played week the row's delta covers (stage PRESEASON/OFFSEASON/PROBOWL for loads
@@ -1102,9 +1105,22 @@ def load_game_lines(cur, snapshot, games, players, report):
             lines.setdefault((g[0], who[0]), []).append(r)
             meta[(g[0], who[0])] = (who, g)
     game_ids = sorted({gid for gid, _ in lines})
-    if game_ids:      # the save is authoritative for a game it has lines for
+    # The save is authoritative for the game lines of the players it still lists as live. A player who has
+    # retired (or been purged) keeps the lines already stored: only LOADED_STATUSES players are re-inserted
+    # here, so deleting a whole game's rows on a reload of a season that is already loaded erased every
+    # retiree's game line (audit-cp 6e665cbc F1: 51 of 53 retirees with season stats lost all of theirs).
+    live_ids = sorted({who[0] for p in snapshot["players"]
+                       if p.get("status") in LOADED_STATUSES
+                       and (who := players.get(p["pgid"])) is not None})
+    if game_ids:
         for table in [v[0] for v in GROUPS.values()] + ["game_stat_general"]:
-            cur.execute(f"DELETE FROM {table} WHERE game_id = ANY(%s)", (game_ids,))
+            if live_ids:
+                # name-only legacy rows (player_id NULL) carry no identity to keep, and must go so the insert
+                # below cannot collide with them on (game_id, player_name, position, team_id)
+                cur.execute(f"DELETE FROM {table} WHERE game_id = ANY(%s) "
+                            f"AND (player_id IS NULL OR player_id = ANY(%s))", (game_ids, live_ids))
+            else:
+                cur.execute(f"DELETE FROM {table} WHERE game_id = ANY(%s)", (game_ids,))
     n = 0
     for key, rows in lines.items():
         (pid, season_team, pos, name), g = meta[key]

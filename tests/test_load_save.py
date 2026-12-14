@@ -819,6 +819,36 @@ class LoadTinySnapshotTest(unittest.TestCase):
                                   "WHERE g.season = %s", TEST_SEASON), (2,))
         self.assertEqual(self.one("SELECT count(*) FROM games WHERE season = %s", TEST_SEASON), (2,))
 
+    def test_reload_after_a_retirement_keeps_the_retirees_game_lines(self):
+        """audit-cp 6e665cbc F1: reloading a loaded season must not erase a retired player's game lines.
+
+        Only LOADED_STATUSES players are re-inserted, so the game-wide delete used to wipe every line a retiree
+        had while a live player's line in the same game was being replaced (51 of 53 retirees in
+        `madden_tune_rply` lost theirs)."""
+        snap = tiny_snapshot()
+        ls.load_snapshot(self.cur, snap, season=TEST_SEASON)
+        gid = self.one("SELECT id FROM games WHERE season = %s AND week = 1", TEST_SEASON)[0]
+        catcher = self.one("SELECT id FROM players WHERE madden_pgid = 900002")[0]
+        self.assertEqual(self.one("SELECT returns, yards FROM game_stat_kickreturn "
+                                  "WHERE game_id = %s AND player_id = %s", gid, catcher), (2, 41))
+
+        # The returner retires; the passer stays live and his line is corrected in the same snapshot.
+        reloaded = tiny_snapshot()
+        reloaded["players"][1]["status"] = "Retired"
+        reloaded["players"][0]["game_stats"][0]["stats"].update(PASSCOMPLETED=30, PASSYARDS=300)
+        r = ls.load_snapshot(self.cur, reloaded, season=TEST_SEASON)
+        self.assertEqual(r["retirements"], 1)
+
+        # His stored kick-return and receiving lines survive the reload ...
+        self.assertEqual(self.one("SELECT returns, yards FROM game_stat_kickreturn "
+                                  "WHERE game_id = %s AND player_id = %s", gid, catcher), (2, 41))
+        self.assertEqual(self.one("SELECT receptions, rec_yards FROM player_stats "
+                                  "WHERE game_id = %s AND player_id = %s", gid, catcher), (6, 90))
+        # ... and the live passer's line was replaced, not duplicated.
+        passer = self.one("SELECT id FROM players WHERE madden_pgid = 900001")[0]
+        self.assertEqual(self.one("SELECT count(*), max(completions), max(pass_yards) FROM player_stats "
+                                  "WHERE game_id = %s AND player_id = %s", gid, passer), (1, 30, 300))
+
     def attribute_rows(self, pgid):
         self.cur.execute("SELECT a.season, a.capture_folder, a.flags, a.ratings FROM player_attributes a "
                          "JOIN players p ON p.id = a.player_id WHERE p.madden_pgid = %s ORDER BY a.id", (pgid,))
