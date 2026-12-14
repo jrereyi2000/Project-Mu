@@ -25,6 +25,8 @@ Usage:
     python3 -m tools.likeness prompt --slug crawford --persona man --age 27 \
         --ref "mother=photo.png" --ref-labels "image 1 is the subject's mother"
     python3 -m tools.likeness draft --slug tonya --age 43 --variants 3
+    python3 -m tools.likeness dist --n 400 --persona woman --age 30
+    python3 -m tools.likeness prompt --slug crawford --weights my-tables.json
     python3 -m tools.likeness check --file block.md
 
 Determinism: seeded on the slug, one stream per axis, so ``--hair-version 2``
@@ -39,9 +41,12 @@ import json
 import random
 import re
 import sys
+from collections import Counter
+from pathlib import Path
 from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 
 from headshots import style
+from headshots.likeness_hair import BALD_STYLES, styles_for
 
 # ---------------------------------------------------------------------------
 # Tables. Weighted estimates: tune to taste, they are the drawing, not a rule.
@@ -61,81 +66,6 @@ TEXTURE_W = [
     [8, 12, 25, 55],    # medium-deep brown
     [3, 5, 12, 80],     # deep brown
 ]
-
-HAIR_STYLES: Dict[str, Dict[str, List[str]]] = {
-    "straight": {
-        "man": [
-            "a buzz cut", "closely cropped hair", "a short crew cut",
-            "a military high-and-tight", "an ivy league cut",
-            "a short side part", "a short textured crop",
-            "short slicked-back hair", "medium-length swept-back hair",
-            "an undercut with a longer top swept to the side", "a flat top",
-            "messy short hair with a forward fringe", "short spiky hair",
-            "a shaved bald head",
-        ],
-        "woman": [
-            "ear-length hair tucked behind the ears",
-            "shoulder-length straight hair worn loose",
-            "shoulder-length hair pulled into a low bun", "a blunt chin-length bob",
-            "a long centre-parted style", "a sleek low ponytail",
-            "a high ponytail", "a French braid over one shoulder",
-            "long hair in a loose braid", "a short pixie cut",
-            "a chin-length bob with side-swept bangs",
-            "hair pulled back into a low twist",
-            "a middle part with face-framing layers",
-        ],
-    },
-    "wavy": {
-        "man": [
-            "short wavy hair", "tapered sides with a wavy top",
-            "a low fade with a wavy top", "a short wavy side part",
-            "medium-length wavy hair swept back", "messy medium-length waves",
-            "slicked-back waves", "wavy hair pushed off the forehead",
-            "shoulder-length wavy hair", "a buzz cut", "a shaved bald head",
-        ],
-        "woman": [
-            "short wavy hair tucked behind the ears",
-            "a shoulder-length wavy bob", "loose beachy waves worn long",
-            "wavy hair in a low ponytail", "wavy hair in a messy bun",
-            "a deep side part with soft waves",
-            "long waves with a few face-framing strands",
-            "shoulder-length waves pulled back with a clip",
-        ],
-    },
-    "curly": {
-        "man": [
-            "short tight curls", "a low fade with defined curls on top",
-            "a curly undercut", "a medium-length curly top with faded sides",
-            "a curly mop", "loose curls swept back", "a short curly crop",
-            "a buzz cut", "a clean-shaved bald head",
-        ],
-        "woman": [
-            "short curls worn loose", "a shoulder-length curly bob",
-            "a curly high ponytail", "curls defined and worn long", "a curly puff",
-            "curls piled into a loose updo",
-            "a curly undercut with a longer top",
-            "ringlets framing the face",
-        ],
-    },
-    "coily": {
-        "man": [
-            "a low fade with short curls", "a short natural afro",
-            "a high-top fade", "a tapered afro", "low-cut waves", "short twists",
-            "faded sides with a twisted top", "short locs", "locs pulled back",
-            "freeform locs", "cornrows", "a buzz cut", "a clean-shaved bald head",
-        ],
-        "woman": [
-            "a short natural afro", "a medium afro", "a tapered afro", "cornrows",
-            "box braids to the shoulder", "long box braids",
-            "shoulder-length locs", "locs pulled back into a bun", "a high puff",
-            "twists worn long", "a twist-out", "finger waves",
-            "a low bun of braids",
-        ],
-    },
-}
-
-BALD_STYLES = {"a buzz cut", "a shaved bald head", "a clean-shaved bald head",
-               "closely cropped hair"}
 
 HAIR_COLORS = ["black", "dark brown", "medium brown", "light brown",
                "dirty blond", "blond", "auburn"]
@@ -252,7 +182,7 @@ ATTR_ANCHORS = {
 }
 
 SYMMETRY = ("noticeably asymmetric face", "mildly asymmetric, natural face",
-            "very symmetrical face")
+            "very symmetrical face", "near-perfect facial symmetry")
 
 PRONOUNS = {"man": ("He", "his"), "woman": ("She", "her")}
 
@@ -267,6 +197,21 @@ NEGATIVE_TEE_EXTRA = "; no jersey, no uniform, no shoulder pads"
 PIN_KEYS = {
     "tone", "hair", "facial", "build", "face_shape", "jaw", "nose", "mouth",
     "brows", "eye_shape", "eye_color", "cheekbones", "skin", "mark", "age_cue",
+}
+
+#: Tables `--weights` may override: name -> the module attribute holding its pairs.
+WEIGHT_TABLES = {
+    "undertone": "UNDERTONES",
+    "face_shape": "FACE_SHAPES",
+    "jaw": "JAW",
+    "nose": "NOSE",
+    "mouth": "MOUTH",
+    "brows": "BROWS",
+    "eye_shape": "EYE_SHAPES",
+    "cheekbones": "CHEEKBONES",
+    "skin": "SKIN",
+    "marks": "MARKS",
+    "facial": "FACIAL_MAN",
 }
 
 
@@ -314,6 +259,68 @@ def build_from_measurements(height_in: int, weight_lb: float) -> str:
     return "heavy"
 
 
+def _weights_for(spec, values: Sequence[str]) -> List[float]:
+    """A parallel weight list from ``[w, w, ...]`` or ``{"value": w, ...}``."""
+    if isinstance(spec, dict):
+        weights = [float(spec.get(value, 0)) for value in values]
+    else:
+        weights = [float(w) for w in spec]
+    if len(weights) != len(values):
+        raise ValueError(f"expected {len(values)} weights, got {len(weights)}")
+    if sum(weights) <= 0:
+        raise ValueError("weights must sum to more than zero")
+    return weights
+
+
+def _pairs_from(spec, current: Sequence[Tuple[str, int]]) -> List[Tuple[str, int]]:
+    """Reorder/weight a ``(value, weight)`` table, keeping the existing order."""
+    known = [value for value, _ in current]
+    if isinstance(spec, dict):
+        pairs = [(value, spec[value]) for value in known if value in spec]
+        pairs += [(value, weight) for value, weight in spec.items()
+                  if value not in known]
+        pairs = [(value, float(weight)) for value, weight in pairs
+                 if float(weight) > 0]
+    else:
+        pairs = [(str(value), 1) for value in spec]
+    if not pairs:
+        raise ValueError("an override must keep at least one entry")
+    return pairs
+
+
+def apply_weights(path) -> List[str]:
+    """Override table weights for this run from a JSON file.
+
+    Accepted keys: ``tone`` and ``eye_color`` (five and seven weights, or a
+    ``{value: weight}`` map), ``build`` (``{name: weight}``), and any name in
+    ``WEIGHT_TABLES``. A list means uniform weight. Values are never removed
+    from a table; a weight of zero drops that value for this run only.
+    """
+    data = json.loads(Path(path).read_text())
+    changed: List[str] = []
+    for name, spec in data.items():
+        if name == "tone":
+            TONE_W[:] = _weights_for(spec, TONES)
+        elif name == "eye_color":
+            row = _weights_for(spec, EYE_COLORS)
+            for index in range(len(EYE_COLOR_W)):
+                EYE_COLOR_W[index] = list(row)
+        elif name == "build":
+            if not isinstance(spec, dict):
+                raise ValueError("build override must be {name: weight}")
+            for key, weight in spec.items():
+                if key not in BUILDS:
+                    raise ValueError(f"unknown build {key!r}")
+                BUILDS[key] = (BUILDS[key][0], float(weight))
+        elif name in WEIGHT_TABLES:
+            attribute = WEIGHT_TABLES[name]
+            globals()[attribute] = _pairs_from(spec, globals()[attribute])
+        else:
+            raise ValueError(f"unknown table {name!r}")
+        changed.append(name)
+    return changed
+
+
 # ---------------------------------------------------------------------------
 # The draw
 # ---------------------------------------------------------------------------
@@ -352,7 +359,7 @@ def draw(
     # --- hair -------------------------------------------------------------
     hair_rng = make_rng(slug, "hair", hair_version)
     texture = hair_rng.choices(HAIR_TEXTURES, weights=TEXTURE_W[ti])[0]
-    hair = hair_rng.choice(HAIR_STYLES[texture][persona])
+    hair = hair_rng.choice(styles_for(texture, persona, age))
     colour = hair_rng.choices(HAIR_COLORS, weights=COLOR_W[ti])[0]
     if hair_rng.random() < DYE_CHANCE[persona]:
         colour = hair_rng.choice(
@@ -470,6 +477,22 @@ def _hair_age(rng: random.Random, persona: str, age: int, hair: str) -> str:
         if recede_roll < min(0.55, chance):
             out += ", a slightly receding hairline" if age < 45 else ", a receding hairline"
     return out
+
+
+def dist(n: int = 400, persona: str = "man", age: int = 30,
+         seed: str = "sample") -> Dict[str, Counter]:
+    """Sample ``n`` people and count what came out -- the draw's own audit."""
+    counts: Dict[str, Counter] = {
+        "tone": Counter(), "texture": Counter(), "hair": Counter(),
+        "facial": Counter(), "build": Counter(), "eye_color": Counter(),
+        "face_shape": Counter(), "mark": Counter(),
+    }
+    for index in range(n):
+        meta = draw(f"{seed}-{index}", persona=persona, age=age)
+        for field in counts:
+            counts[field][meta[field] if field != "mark" else (
+                "yes" if meta["mark"] else "no")] += 1
+    return counts
 
 
 def anchors(meta: Mapping[str, object]) -> List[str]:
@@ -604,6 +627,8 @@ def _pairs(values: Sequence[str]) -> Dict[str, str]:
 
 
 def _draw_args(args) -> dict:
+    if getattr(args, "weights", None):
+        apply_weights(args.weights)
     height_in = parse_height(args.height) if args.height else None
     meta = draw(
         args.slug,
@@ -643,6 +668,8 @@ def _add_common(parser: argparse.ArgumentParser) -> None:
                         choices=sorted(style.GARMENTS))
     parser.add_argument("--role", default="person",
                         help="what the subject is, e.g. 'person', 'reporter'")
+    parser.add_argument("--weights", metavar="FILE.json",
+                        help="override table weights for this run")
     parser.add_argument("--json", action="store_true")
 
 
@@ -684,6 +711,27 @@ def cmd_prompt(args) -> int:
     return 0
 
 
+def cmd_dist(args) -> int:
+    if args.weights:
+        apply_weights(args.weights)
+    counts = dist(args.n, persona=args.persona, age=args.age, seed=args.seed)
+    if args.json:
+        print(json.dumps({field: dict(counter)
+                          for field, counter in counts.items()}, indent=2))
+        return 0
+    total = args.n
+    print(f"--- {total} draws · {args.persona} · age {args.age} ---")
+    for field in ("tone", "texture", "facial", "build", "eye_color",
+                  "face_shape", "mark"):
+        print(f"{field}:")
+        for value, count in counts[field].most_common():
+            print(f"  {value:<26}{count:>5}  ({100 * count / total:4.1f}%)")
+    print(f"hair looks: {len(counts['hair'])} distinct of {total}")
+    for value, count in counts["hair"].most_common(8):
+        print(f"  {value:<52}{count:>5}")
+    return 0
+
+
 def cmd_check(args) -> int:
     text = sys.stdin.read() if args.file == "-" else open(
         args.file, encoding="utf-8").read()
@@ -713,6 +761,15 @@ def main(argv=None) -> int:
     check_cmd = sub.add_parser("check", help="validate a likeness block")
     check_cmd.add_argument("--file", required=True, help="path, or - for stdin")
     check_cmd.set_defaults(func=cmd_check)
+
+    dist_cmd = sub.add_parser("dist", help="sample N draws and print the spread")
+    dist_cmd.add_argument("--n", type=int, default=400)
+    dist_cmd.add_argument("--persona", default="man", choices=["man", "woman"])
+    dist_cmd.add_argument("--age", type=int, default=30)
+    dist_cmd.add_argument("--seed", default="sample")
+    dist_cmd.add_argument("--weights", metavar="FILE.json")
+    dist_cmd.add_argument("--json", action="store_true")
+    dist_cmd.set_defaults(func=cmd_dist)
 
     args = parser.parse_args(argv)
     return args.func(args)

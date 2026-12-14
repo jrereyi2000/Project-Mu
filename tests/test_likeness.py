@@ -1,10 +1,12 @@
 """Tests for the likeness compiler (tools/likeness.py) and the fixed style."""
 
 from __future__ import annotations
+import json
 
 import pytest
 
 from headshots import style
+from headshots import likeness_hair
 from tools import likeness
 
 
@@ -198,3 +200,61 @@ def test_check_reports_the_real_problems():
     assert "Negative list" in problems
     assert "orientation/aspect" in problems
     assert "fixed framing block" in problems
+
+
+# ---------------------------------------------------------------------------
+# hair tables and distributions
+# ---------------------------------------------------------------------------
+
+def test_hair_styles_respect_age_gates():
+    for age in (8, 10, 12, 16):
+        styles = {
+            likeness.draw(f"kid-{age}-{index}", persona="woman", age=age)["hair"]
+            .split(" (")[0]
+            for index in range(80)
+        }
+        for style in styles:
+            gate = likeness_hair.HAIR_AGE_GATE.get(style)
+            if gate:
+                assert gate[0] <= age <= gate[1], (age, style, gate)
+
+
+def test_hair_tables_are_broad_enough_to_avoid_clones():
+    styles = {likeness.draw(f"spread-{index}", persona="woman", age=30)["hair"]
+              for index in range(200)}
+    assert len(styles) > 40
+
+
+def test_dist_counts_every_draw():
+    counts = likeness.dist(30, persona="woman", age=30)
+    assert sum(counts["tone"].values()) == 30
+    assert sum(counts["hair"].values()) == 30
+    assert sum(counts["mark"].values()) == 30
+
+
+def test_weights_file_can_force_one_build(tmp_path, monkeypatch):
+    monkeypatch.setattr(likeness, "BUILDS", dict(likeness.BUILDS))
+    spec = {name: (100 if name == "soft" else 0) for name in likeness.BUILDS}
+    path = tmp_path / "weights.json"
+    path.write_text(json.dumps({"build": spec}))
+    likeness.apply_weights(path)
+    meta = likeness.draw("forced", persona="woman", age=40)
+    assert meta["build_key"] == "soft"
+
+
+def test_weights_file_can_flatten_a_table(tmp_path, monkeypatch):
+    monkeypatch.setattr(likeness, "JAW", list(likeness.JAW))
+    path = tmp_path / "weights.json"
+    path.write_text(json.dumps({"jaw": {"a wide jaw": 1}}))
+    likeness.apply_weights(path)
+    assert [value for value, _ in likeness.JAW] == ["a wide jaw"]
+
+
+def test_weights_file_refuses_a_bad_table_or_length(tmp_path):
+    path = tmp_path / "weights.json"
+    path.write_text(json.dumps({"hat": ["fedora"]}))
+    with pytest.raises(ValueError):
+        likeness.apply_weights(path)
+    path.write_text(json.dumps({"tone": [1, 2, 3]}))
+    with pytest.raises(ValueError):
+        likeness.apply_weights(path)
