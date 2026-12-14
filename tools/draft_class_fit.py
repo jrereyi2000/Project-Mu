@@ -102,6 +102,9 @@ def _num(value, digits=1):
     if value is None:
         return "-"
     if isinstance(value, float):
+        # A share reads at three decimals, an OVR at one: 0.1 vs 0.1 hides a real 2-point gap.
+        if digits == 1 and abs(value) < 1:
+            digits = 3
         return f"{value:.{digits}f}"
     return str(value)
 
@@ -161,7 +164,12 @@ def report(rows, sections, draft_season=None, source=None):
         lines.append(f"  {dev_unknown} rows carry no dev trait (unlinked or Hidden): counted unknown, not Normal")
     lines += [""] + _band_table(sections["level"])
     lines += [""] + _entry_table("Position shape (mean OVR by group)",
-                                 ("group", "actual", "expected"), sections["position"]["entries"])
+                                 ("group", "actual", "expected", "tolerance"), sections["position"]["entries"])
+    comp = sections["composition"]
+    lines += [""] + _entry_table("Composition (share of the class by group, vs Madden's generated class)",
+                                 ("group", "actual", "expected"), comp["entries"], width=12, digits=3)
+    if comp.get("class_size"):
+        lines.append(f"  class size {comp['class_size']}")
     lines += [""] + _entry_table("Dev shares",
                                  ("trait", "actual", "expected"), sections["dev"]["entries"], width=12,
                                  digits=3)

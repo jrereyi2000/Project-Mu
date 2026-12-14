@@ -14,8 +14,13 @@ from engines import draft_class_shape as shape
 from engines.trade_value import PRIOR_PICK_OVR
 from tools import draft_class_fit as fit
 
-WEIGHTS = {"slots": {"WR": ["WR_DeepThreat"]},
-           "archetypes": {"WR_DeepThreat": {"intercept": 0.0, "terms": {"Speed": [1.0, 0.0]}, "skills": ["Speed"]}}}
+# One archetype per position group, all `Speed`-on-the-same-scale, so every fixture row is checkable whatever
+# group the composition fixture gives it.
+WEIGHTS = {"slots": {g: [f"{g}_Any"] for g in ("QB", "RB", "WR", "TE", "OT", "IOL", "EDGE", "DT", "LB", "CB",
+                                               "S", "K", "P", "LS")},
+           "archetypes": {f"{g}_Any": {"intercept": 0.0, "terms": {"Speed": [1.0, 0.0]}, "skills": ["Speed"]}
+                          for g in ("QB", "RB", "WR", "TE", "OT", "IOL", "EDGE", "DT", "LB", "CB", "S", "K", "P",
+                                    "LS")}}
 DRAFT_SEASON = 2030
 
 
@@ -43,8 +48,38 @@ def dev_for(n, index):
     return "Normal"
 
 
+def groups_for(n):
+    """`n` position groups in `EXPECTED_COMPOSITION`'s proportions (largest remainder), so a fixture class is
+    composition-correct by construction."""
+    raw = [(g, shape.EXPECTED_COMPOSITION[g] * n) for g in sorted(shape.EXPECTED_COMPOSITION)]
+    counts = {g: int(v) for g, v in raw}
+    left = n - sum(counts.values())
+    for g, _ in sorted(raw, key=lambda kv: -(kv[1] - int(kv[1])))[:left]:
+        counts[g] += 1
+    # Round-robin, not blocks: a group's rows then spread over every pick band, so a group mean is not skewed by
+    # the band it happened to land in.
+    out = []
+    while any(counts.values()):
+        for g in sorted(counts):
+            if counts[g]:
+                out.append(g)
+                counts[g] -= 1
+    return out
+
+
+def mid(group):
+    """A height and a weight inside the group's own band, so the physicals gate is satisfied by construction."""
+    h = shape.HEIGHT_BANDS.get(group)
+    w = shape.WEIGHT_BANDS.get(group)
+    return (round(sum(h) / 2) if h else 73), (round(sum(w) / 2) if w else 195)
+
+
 def on_curve_rows():
-    """A class whose bands sit exactly on EXPECTED: mean at the expected level, sd at the expected sd."""
+    """A class whose bands sit exactly on EXPECTED: mean at the expected level, sd at the expected sd.
+
+    Every row is a receiver on purpose: the position gate then compares a group against its own exact mean, and
+    the composition gate is exercised by its own fixtures (`composition_rows`), which re-label positions.
+    """
     rows = []
     for label, lo, hi in shape.BANDS:
         n = (hi - lo + 1) if lo is not None else 40
@@ -57,6 +92,26 @@ def on_curve_rows():
             rows.append({"name": f"Prospect {letters}", "position": "WR", "pick": pick, "ovr": ovr,
                          "dev_trait": dev_for(296, i), "height": 73, "weight": 195, "age": 22,
                          "ratings": {"Speed": round(ovr)}})
+    return rows
+
+
+SIX = ("level", "spread", "position", "dev", "physicals", "self_consistency")
+
+
+def composition_rows():
+    """`on_curve_rows` re-labelled into `EXPECTED_COMPOSITION`, with heights and weights inside each group's band.
+
+    Composition is measured over positions only, so the OVRs stay the class curve's own.
+    """
+    rows = on_curve_rows()
+    cycle = groups_for(len(rows))
+    # Deal the group cycle over the rows sorted by OVR: each group's rows are then spread across the whole quality
+    # range, so every group mean lands on the class level and the position gate is not exercised by the dealing.
+    order = sorted(range(len(rows)), key=lambda i: -rows[i]["ovr"])
+    for rank, i in enumerate(order):
+        group = cycle[rank]
+        rows[i]["position"] = group
+        rows[i]["height"], rows[i]["weight"] = mid(group)
     return rows
 
 
@@ -85,12 +140,14 @@ def test_expected_level_is_derived_from_the_prior_pick_curve():
                                                                 - shape.UNDRAFTED_GAP)
 
 
-def test_a_class_on_the_curve_passes_all_six():
+def test_a_class_on_the_curve_passes_the_six_shape_gates():
     sections = shape.compare(on_curve_rows(), weights=WEIGHTS)
     assert set(sections) == set(shape.SECTION_NAMES)
-    for name in shape.SECTION_NAMES:
+    for name in SIX:
         assert sections[name]["pass"], (name, [e for e in sections[name]["entries"] if not e["pass"]])
-    assert shape.verdict(sections)
+    # The fixture is a one-position class, so composition is reported and fails on purpose.
+    assert sections["composition"]["class_size"] == len(on_curve_rows())
+    assert not shape.verdict(sections)
 
 
 def test_a_class_six_points_high_fails_the_level_gate_and_keeps_the_spread():
@@ -224,7 +281,7 @@ def test_cli_rows_and_database_fixture_report_the_same_sections(tmp_path, capsys
     from_db = json.loads(capsys.readouterr().out)
 
     assert from_rows["sections"] == from_db["sections"]
-    assert from_rows["verdict"] == from_db["verdict"] is True
+    assert from_rows["verdict"] == from_db["verdict"] is False      # one-position fixture: composition fails
     assert from_rows["row_count"] == from_db["row_count"] == len(rows)
 
 
@@ -232,7 +289,7 @@ def test_cli_json_shape(tmp_path, capsys):
     path = write_rows_json(tmp_path, on_curve_rows())
     assert fit.main(["--rows", str(path), "--json"], weights=WEIGHTS) == 0
     doc = json.loads(capsys.readouterr().out)
-    assert doc["verdict"] is True
+    assert doc["verdict"] is False      # one-position fixture: composition fails by construction
     assert set(doc["sections"]) == set(shape.SECTION_NAMES)
     assert set(doc["verdicts"]) == set(shape.SECTION_NAMES)
     assert doc["expected"]["level"] == shape.EXPECTED["level"]
@@ -244,7 +301,9 @@ def test_cli_prints_the_tables_and_one_verdict_line_per_gate(tmp_path, capsys):
     assert fit.main(["--rows", str(path)], weights=WEIGHTS) == 0
     out = capsys.readouterr().out
     assert f"{len(on_curve_rows())} rows" in out
-    assert "VERDICT PASS" in out
+    # The fixture is one position, so composition fails and the class verdict is FAIL by construction; every gate
+    # still prints a line.
+    assert "VERDICT FAIL" in out
     for name in shape.SECTION_NAMES:
         assert f"GATE {name}" in out
 
@@ -254,3 +313,48 @@ def test_cli_help_needs_no_database(capsys):
         fit.main(["--help"])
     assert exc.value.code == 0
     assert "--draft-season" in capsys.readouterr().out
+
+
+# -------------------------------------------------------------- composition ----
+def test_composition_is_a_gate_with_the_expected_shares():
+    assert "composition" in shape.SECTION_NAMES
+    rows = composition_rows()
+    sections = shape.compare(rows, weights=WEIGHTS)
+    comp = sections["composition"]
+    assert comp["class_size"] == len(rows)
+    assert comp["pass"], [e for e in comp["entries"] if not e["pass"]]
+    assert {e["gate"] for e in comp["entries"]} == set(shape.EXPECTED_COMPOSITION)
+
+
+def test_a_class_with_too_many_cornerbacks_fails_composition():
+    rows = on_curve_rows()
+    # Re-label 40 receivers as corners, keeping the class size.
+    moved = 0
+    for row in rows:
+        if moved == 40:
+            break
+        if row["position"] == "WR":
+            row["position"], row["height"], row["weight"] = "CB", *mid("CB")
+            row["ratings"] = {}
+            moved += 1
+    sections = shape.compare(rows, weights=WEIGHTS)
+    comp = sections["composition"]
+    entry = next(e for e in comp["entries"] if e["gate"] == "CB")
+    assert not entry["pass"]
+    assert entry["actual"] > entry["expected"]
+    assert not comp["pass"]
+
+
+def test_a_named_group_with_no_rows_fails_and_an_unnamed_group_never_does():
+    rows = [r for r in on_curve_rows() if r["position"] != "LS"]
+    sections = shape.compare(rows, weights=WEIGHTS)
+    comp = sections["composition"]
+    missing = next(e for e in comp["entries"] if e["gate"] == "LS")
+    assert missing["n"] == 0 and missing["actual"] == 0 and not missing["pass"]
+
+    for row in rows:
+        row["position"] = "UNICORN"          # a group the table does not name
+    comp = shape.compare(rows, weights=WEIGHTS)["composition"]
+    unicorn = next(e for e in comp["entries"] if e["gate"] == "UNICORN")
+    assert unicorn["pass"] and unicorn["expected"] is None
+    assert unicorn.get("note") == "no expected share"
