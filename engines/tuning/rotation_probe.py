@@ -13,10 +13,14 @@ baseline's own per-repeat spread instead (§2.6).
 The loop hook (`supersim_loop --rotation`, §2.5) calls `ingest_and_measure` after each repeat's completeness check
 and score:
 
-  1. `python3 -m pipeline.watch_save <saves>/<clone> --once --dsn madden_tune_<run>_r<k> --auto-init --no-engines
-     --no-articles --no-league-office --no-freeze` loads the save into a scratch database. `--no-engines` is
-     deliberate: only the loader's rows (games, `player_stats`, `team_stats`, `depth_charts`) are needed, and no
-     league-office write touches the clone.
+  1. `python3 -m pipeline.watch_save <saves>/<clone> --once --dsn "<connection string>" --auto-init --reseed
+     --confirm-reseed <db> --no-engines --no-articles --no-league-office --no-freeze` loads the save into a scratch
+     database. `--dsn` is a full connection string built from the scratch name (`DEFAULT_DSN`, as `season_loop.dsn_for`
+     does — a bare name is a malformed DSN and every repeat failed after its season was simmed, M-4854 F1). `--reseed`
+     drops the database first, because the name carries no attempt number and a re-run would otherwise be a
+     `same_week` no-op that exits 0 (F2); the load must then report `Execution completed: success` or it is a
+     `StepFailed`. `--no-engines` is deliberate: only the loader's rows (games, `player_stats`, `team_stats`,
+     `depth_charts`) are needed, and no league-office write touches the clone.
   2. `measure(dsn)` reads that database **read-only** through `tools.rotation_measure`, re-imported here as `rm`, and
      returns one dict:
 
@@ -24,8 +28,9 @@ and score:
        carries        {"real_sim": {...}, "restored": {...}} — distributions of `rb1_rushes`, `rb2_rushes`,
                       `rb3_rushes` (= team − RB1 − RB2, floored at 0) and `rb_rushes` over the team-seasons
        chart_depth    `hb_per_team_week_mean`/`hb_per_team_week_median`, `one_hb_team_weeks` (summed over seasons,
-                      the merged `rm.chart_depth` shape), `n_rb_group` distribution from the lines, and the raw
-                      per-season detail under `by_season`
+                      the merged `rm.chart_depth` shape, read over the chart weeks the database holds — a season-end
+                      save's week 19 is labelled and read, and no team-weeks reports None, never 0), `n_rb_group`
+                      distribution from the lines, and the raw per-season detail under `by_season`
        shares         {"real_sim": {...}, "restored": {...}}: RB1/RB2/top-2 rush and reception share, RB1 downs
                       share and the WR1 receiving-yards share (the control) — restored carries only the rush shares
        leak           mean QB carries and mean WR carries per team-season (RB_ROTATION_MEASURE.md §4: the carries
@@ -62,6 +67,7 @@ import subprocess
 import sys
 import time
 
+from engines.tuning.season_loop import DEFAULT_DSN
 from engines.tuning.supersim_loop import NOISE_FLOOR, ROOT, SAVES_DIR, StepFailed, read_log as _loop_log
 from tools import rotation_measure as rm
 
@@ -69,6 +75,11 @@ from tools import rotation_measure as rm
 # live or franchise database. `measure` is read-only and accepts any DSN; the ingest — which creates and seeds a
 # database — refuses anything else.
 TUNE_DB_PREFIX = "madden_tune_"
+
+# The depth-chart weeks the loaded save actually holds (M-4854 F4): a season-end save stores one chart at week 19,
+# which `rm.CHART_WEEKS`' regular-season 1-18 never reads. The probe reads the weeks present; the shared tool keeps
+# its own 1-18 default so the published figures do not move.
+CHART_WEEK_SQL = "SELECT DISTINCT week FROM depth_charts WHERE source = 'MADDEN' ORDER BY week"
 
 # The gate (§2.4; TUNING_ACCEPTANCE_THRESHOLDS.md:412, the D48 bar at P4_06_SUPERSIM_TUNE.md:161-174). Both are
 # read inclusively: a mean of exactly 0.210 passes A, a stat of exactly 2.00 band widths passes B.
@@ -106,15 +117,35 @@ def _require_tune_db(db):
     return name
 
 
-def ingest_command(save, db, *, saves_dir=None, python=None):
+def ingest_command(save, db, *, saves_dir=None, python=None, dsn=None):
     """The loader command for one repeat's save, in the plan's argument order (none of its flags may be dropped).
+
+    `--dsn` is a **connection string**, built from the scratch database's name exactly as the season loop's
+    `dsn_for` does: `watch_save` hands it to `psycopg.connect`, which reads a bare name as a malformed string and
+    fails after the season has already been simmed (audit-cp M-4854 F1). `db` stays the bare name for the scratch
+    rule, `measure` and the block.
+
+    `--reseed --confirm-reseed <db>` drops the database before every load: the name carries no attempt number, so a
+    re-run point would otherwise be a `same_week` no-op that exits 0 and leaves the previous attempt's rows to be
+    measured as the new point (M-4854 F2). `drop_db` is `IF EXISTS`, so a first run is fine.
 
     `--no-engines` is what keeps the probe read-only in spirit: only the loader's rows are needed, and no engines,
     articles or league office run against the clone."""
     saves_dir = saves_dir or SAVES_DIR
     return [python or sys.executable, "-m", "pipeline.watch_save", os.path.join(saves_dir, save),
-            "--once", "--dsn", db, "--auto-init", "--no-engines", "--no-articles",
-            "--no-league-office", "--no-freeze"]
+            "--once", "--dsn", dsn or DEFAULT_DSN.format(db=db), "--auto-init",
+            "--reseed", "--confirm-reseed", db,
+            "--no-engines", "--no-articles", "--no-league-office", "--no-freeze"]
+
+
+def _loader_status(output):
+    """The last `Execution completed: <status>` the loader printed, or None."""
+    found = None
+    for line in (output or "").splitlines():
+        marker = "Execution completed:"
+        if marker in line:
+            found = line.split(marker, 1)[1].strip() or None
+    return found
 
 
 def ingest_and_measure(save, db, *, saves_dir=None, runner=None, python=None, container="madden-db"):
@@ -122,7 +153,12 @@ def ingest_and_measure(save, db, *, saves_dir=None, runner=None, python=None, co
 
     Fails closed like every other gate in the loop: a failed ingest or measure raises `StepFailed`, which the loop
     turns into an iteration that appends no scored entry. `runner` replaces `subprocess.run` in tests, and `python`
-    the interpreter the loader runs under."""
+    the interpreter the loader runs under.
+
+    **Exit 0 is not a load** (audit-cp M-4854 F2): `watch_save --once` exits 0 for `same_week`, `no_op` and a
+    skipped run too, so the loader has to report `Execution completed: success` or the measurement would read the
+    previous attempt's rows and attach them to the new score. Together with `--reseed`, a repeat can no longer
+    silently reuse the old database."""
     db = _require_tune_db(db)
     runner = runner or subprocess.run
     cmd = ingest_command(save, db, saves_dir=saves_dir, python=python)
@@ -131,9 +167,14 @@ def ingest_and_measure(save, db, *, saves_dir=None, runner=None, python=None, co
     except Exception as exc:                    # noqa: BLE001 - any ingest failure is a StepFailed, never a crash
         raise StepFailed(f"rotation ingest failed for {save}: {exc}") from exc
     code = getattr(proc, "returncode", 0)
+    output = (getattr(proc, "stdout", "") or "") + (getattr(proc, "stderr", "") or "")
+    tail = output[-1500:]
     if code != 0:
-        tail = ((getattr(proc, "stdout", "") or "") + (getattr(proc, "stderr", "") or ""))[-1500:]
         raise StepFailed(f"rotation ingest failed (exit {code}): {' '.join(map(str, cmd))}\n{tail}")
+    status = _loader_status(output)
+    if status != "success":
+        raise StepFailed(f"rotation ingest loaded nothing into {db}: the loader reported {status or 'no status'}, "
+                         f"not success (a no-op would measure the previous attempt's rows)\n{tail}")
     try:
         return measure(db, container=container)
     except StepFailed:
@@ -177,6 +218,12 @@ def _dist(rows, key):
     return rm.distribution([r.get(key) for r in rows])
 
 
+def _chart_weeks(dsn):
+    """The weeks the loaded save's Madden depth chart holds, or () when it holds none."""
+    return tuple(sorted({int(week) for (week,) in rm._query(dsn, CHART_WEEK_SQL, (rm._INT,))
+                         if week is not None}))
+
+
 def _mean(values):
     values = [v for v in values if v is not None]
     return round(sum(values) / len(values), 4) if values else None
@@ -193,7 +240,8 @@ def measure(dsn, *, container="madden-db"):
         if not sim:
             raise ValueError(f"no team-seasons in {dsn}: the ingest loaded nothing to measure")
         correction, completeness = rm.line_restore(dsn, grouped)
-        depth = rm.chart_depth(dsn)
+        chart_weeks = _chart_weeks(dsn) or rm.CHART_WEEKS
+        depth = rm.chart_depth(dsn, weeks=chart_weeks)
     restored = []
     for row in sim:
         fixed = rm.restored_shares(row, grouped[(row["season"], row["team"])], correction)
@@ -201,12 +249,18 @@ def measure(dsn, *, container="madden-db"):
             restored.append(dict(row, **fixed))
 
     seasons = sorted({r["season"] for r in sim})
+    team_weeks = sum(depth[s]["team_weeks"] for s in depth)
     chart = {
         "hb_per_team_week_mean": _mean([depth[s]["hb_per_team_week_mean"] for s in depth]),
         "hb_per_team_week_median": rm.percentile([depth[s]["hb_per_team_week_median"] for s in depth
                                                   if depth[s]["hb_per_team_week_median"] is not None], 0.5),
-        "one_hb_team_weeks": sum(depth[s]["one_hb_team_weeks"] for s in depth),
-        "zero_hb_team_weeks": sum(depth[s]["zero_hb_team_weeks"] for s in depth),
+        # No team-weeks is **nothing measured**, never zero one-back rooms (M-4854 F4): a week-19 chart read over
+        # weeks 1-18 used to report 0 here and read as "no one-back rooms".
+        "one_hb_team_weeks": sum(depth[s]["one_hb_team_weeks"] for s in depth) if team_weeks else None,
+        "zero_hb_team_weeks": sum(depth[s]["zero_hb_team_weeks"] for s in depth) if team_weeks else None,
+        "team_weeks": team_weeks,
+        "chart_weeks": list(chart_weeks),
+        "season_end_chart": bool(chart_weeks and min(chart_weeks) >= 19),
         "n_rb_group": _dist(sim, "n_rb_group"),
         "by_season": depth,
     }
@@ -422,15 +476,20 @@ def decision(point, baseline):
         return (value - base) > band
 
     moved_metrics = [key for key in METRICS if moved(key)]
-    rb2_up, rb3_up, total_moved = rose("rb2_rushes"), rose("rb3_rushes"), moved("rb_rushes")
-    if not ((rb2_up or rb3_up) and total_moved):
+    rb2_up, rb3_up, total_up = rose("rb2_rushes"), rose("rb3_rushes"), rose("rb_rushes")
+    if not ((rb2_up or rb3_up) and total_up):
+        # The team total must **rise** (plan §2.6 rule 3, "moved in the real direction"): an absolute
+        # difference accepted a point whose total fell, because a redistribution into RB2/RB3+ that
+        # takes carries off the team is not a rotation gain (audit-cp M-4854 F3).
         fail("3", "guard 3 (RB2 or RB3+ carries and the team RB total must each rise beyond P0's spread)")
     if not rb1_guard(p_med.get("rb1_rushes")):
         fail("4", "guard 4 (RB1's median carries must stay 190–230)")
     if moved("wr1_rec_yards_share"):
         fail("5", "guard 5 (the WR1 receiving-yards share moved: the control)")
 
-    redistribution_only = bool((rb2_up or rb3_up) and not total_moved)
+    # `redistribution_only` is only the **flat** case: RB2/RB3+ rose while the team total did not move. A total
+    # that fell is a failed guard 3 without the label (M-4854 F3).
+    redistribution_only = bool((rb2_up or rb3_up) and not moved("rb_rushes"))
     worth = not failed
     if worth:
         verdict = "worth considering"

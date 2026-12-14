@@ -19,6 +19,7 @@ import pytest
 from tools import rotation_measure as rm
 
 SEASONS = ", ".join(str(s) for s in rm.SIM_SEASONS)
+WEEKS = ", ".join(str(w) for w in rm.CHART_WEEKS)
 BOX_SQL = rm.SIM_BOX_SQL.format(seasons=SEASONS)
 GAME_LINES_SQL = rm.SIM_GAME_LINES_SQL.format(seasons=SEASONS)
 SEASON_ROWS_SQL = rm.SIM_SEASON_ROW_SQL.format(seasons=SEASONS)
@@ -121,7 +122,7 @@ def test_chart_depth_counts_only_actual_running_backs(monkeypatch):
     def query(db, sql, types, container="madden-db"):
         if sql == rm.SIM_CHART_POSITIONS_SQL.format(seasons=SEASONS):
             return [(1, 2028, "HB"), (2, 2028, "HB"), (3, 2028, "WR"), (4, 2028, "HB")]
-        if sql == rm.SIM_CHART_SQL.format(seasons=SEASONS):
+        if sql == rm.SIM_CHART_SQL.format(seasons=SEASONS, weeks=WEEKS):
             return [(2028, "CIN", 1, 1), (2028, "CIN", 1, 2), (2028, "CIN", 1, 3),
                     (2028, "CIN", 1, 4), (2028, "CIN", 2, 1), (2028, "CIN", 2, 3)]
         raise AssertionError(f"unexpected SQL: {sql[:60]}")
@@ -152,7 +153,7 @@ def test_chart_depth_reads_madden_chart_only(monkeypatch):
     def query(db, sql, types, container="madden-db"):
         if sql == rm.SIM_CHART_POSITIONS_SQL.format(seasons=SEASONS):
             return positions
-        if sql == rm.SIM_CHART_SQL.format(seasons=SEASONS):
+        if sql == rm.SIM_CHART_SQL.format(seasons=SEASONS, weeks=WEEKS):
             rows = list(madden)
             if "source = 'MADDEN'" not in sql:
                 rows += mu_coach
