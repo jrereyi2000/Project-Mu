@@ -152,6 +152,7 @@ def test_prompt_carries_the_fixed_style_and_the_tee():
     assert "seamless pure white" in text
     assert "no logos" in text.lower()
     assert "landscape" not in text.lower()
+    assert text.rstrip().endswith("Make it look as realistic as possible.")
 
 
 def test_prompt_has_no_wardrobe_or_props():

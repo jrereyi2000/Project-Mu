@@ -91,6 +91,9 @@ EXCLUSIONS = (
     "illustration or 3D render."
 )
 
+#: The last line of every prompt, on purpose: the models answer it.
+REALISM = "Make it look as realistic as possible."
+
 #: A neck crop shows no garment at all, so it says so rather than describing one.
 NECK_EXCLUSIONS = (
     "No clothing, collar, shoulders, chest or arms appear in the image."
@@ -210,6 +213,7 @@ def build_prompt(
         parts.append("Reference images: " + " ".join(references))
     if survive:
         parts.append("Must survive every generation: " + "; ".join(survive) + ".")
+    parts.append(REALISM)
     return "\n\n".join(parts)
 
 
