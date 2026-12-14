@@ -590,6 +590,39 @@ def _weights_for(spec, values: Sequence[str]) -> List[float]:
     return weights
 
 
+def race_pool(race: str) -> List[Tuple[str, float]]:
+    """``"black-american|white-american:2"`` -> one race per draw, by weight.
+
+    A pipe means "pick one of these for this person"; a comma means "blend
+    these" (a mixed-race person). The two separators do not mix in one flag.
+    """
+    spec = str(race).strip().lower()
+    if "," in spec:
+        raise ValueError(
+            "use | for a pool of races (one per draw) or , for a blend -- "
+            f"not both: {race!r}")
+    parts: List[Tuple[str, float]] = []
+    for chunk in spec.split("|"):
+        chunk = chunk.strip()
+        if not chunk:
+            continue
+        key, _, weight = chunk.partition(":")
+        key = key.strip()
+        try:
+            part_weight = float(weight) if weight else 1.0
+        except ValueError as exc:
+            raise ValueError(f"bad race weight in {chunk!r}") from exc
+        if part_weight <= 0:
+            raise ValueError(f"race weight must be positive, got {chunk!r}")
+        if key not in RACE_TONES:
+            raise ValueError(
+                f"unknown race {key!r}; use one of {sorted(RACE_TONES)}")
+        parts.append((key, part_weight))
+    if not parts:
+        raise ValueError("race must name at least one key")
+    return parts
+
+
 def race_parts(race: str) -> List[Tuple[str, float]]:
     """``"black-american:3,white-american:1"`` -> [("black-american", 3.0), ...].
 
@@ -848,7 +881,14 @@ def draw(
         raise ValueError(f"unknown persona {persona!r}; use man or woman")
     pins = {str(k).strip(): str(v).strip() for k, v in (pins or {}).items()}
     pins = {PIN_ALIASES.get(key, key): value for key, value in pins.items()}
-    race_key = str(race).strip().lower() if race else None
+    race_spec = str(race).strip().lower() if race else None
+    race_key = race_spec
+    if race_spec and "|" in race_spec:
+        options = race_pool(race_spec)
+        race_key = make_rng(
+            slug, "race", field_versions.get("race", version)).choices(
+                [key for key, _ in options],
+                weights=[weight for _, weight in options])[0]
     unknown = sorted(set(pins) - PIN_KEYS)
     if unknown:
         raise ValueError(
@@ -1287,9 +1327,9 @@ FIELD_GROUPS = {
     "face": FACE_FIELDS,
     "eyes": ("eye_shape", "eye_color"),
     "hair": HAIR_FIELDS,
-    "all": ("tone", "body", "facial") + HAIR_FIELDS + FACE_FIELDS,
+    "all": ("tone", "race", "body", "facial") + HAIR_FIELDS + FACE_FIELDS,
 }
-SINGLE_FIELDS = ("tone", "hair", "body", "facial") + HAIR_FIELDS + FACE_FIELDS
+SINGLE_FIELDS = ("tone", "race", "hair", "body", "facial") + HAIR_FIELDS + FACE_FIELDS
 
 
 def _expand_fields(entry: str, flag: str) -> tuple:
@@ -1432,11 +1472,14 @@ def cmd_prompt(args) -> int:
         else:
             meta = _draw_once(args, f"{args.slug}#{index}", versions)
             note = "new person"
+        text = _prompt_text(args, meta, references)
+        if total == 1 and not varied:
+            chunks.append(text + "\n")
+            continue
         header = f"===== {args.slug} · {index}/{total} · {note}"
         if pinned:
             header += f" · {pinned}"
-        chunks.append(header + " =====\n" + _prompt_text(args, meta, references)
-                      + "\n\n")
+        chunks.append(header + " =====\n" + text + "\n\n")
     _emit("".join(chunks), args.out)
     return 0
 
@@ -1498,10 +1541,13 @@ def _add_common(parser: argparse.ArgumentParser) -> None:
                              "carry is accepted as written")
     parser.add_argument("--weights", metavar="FILE.json",
                         help="override table weights for this run")
-    parser.add_argument("--race", help="skin-tone and hair-texture mix to sample "
-                                       "from: " + ", ".join(sorted(RACE_TONES))
-                                       + "; a comma list blends them, optionally "
-                                         "weighted (black-american:3,white-american:1)")
+    parser.add_argument("--race", help="race mix to sample from: "
+                                       + ", ".join(sorted(RACE_TONES))
+                                       + ". A comma list blends them into one "
+                                         "person (mixed-race: "
+                                         "black-american:3,white-american:1); a "
+                                         "pipe pool picks one per draw "
+                                         "(black-american|white-american:2)")
     parser.add_argument("--no-race-in-prompt", dest="race_in_prompt",
                         action="store_false", default=True,
                         help="leave the race out of the prompt text (it is "

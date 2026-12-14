@@ -918,3 +918,52 @@ def test_only_works_with_a_batch(tmp_path):
     text = out.read_text()
     assert "almond-shaped" not in text
     assert text.count("hooded") + text.count("deep-set") >= 4
+
+
+# ---------------------------------------------------------------------------
+# a pool of races
+# ---------------------------------------------------------------------------
+
+def test_a_pipe_race_pool_picks_one_race_per_draw():
+    seen = {likeness.draw(f"rp-{i}", persona="woman", age=30,
+                          race="black-american|white-american")["race"]
+            for i in range(40)}
+    assert seen <= {"black-american", "white-american"}
+    assert len(seen) == 2
+
+
+def test_the_pool_carries_the_picked_race_into_the_prompt():
+    text = likeness.prompt(likeness.draw("rp", persona="woman", age=30,
+                                         race="black-american|white-american"))
+    assert "Black American woman" in text or "white American woman" in text
+
+
+def test_a_race_pool_can_be_weighted():
+    counts = {"black-american": 0, "white-american": 0}
+    for i in range(100):
+        meta = likeness.draw(f"rw-{i}", persona="woman", age=30,
+                             race="black-american|white-american:9")
+        counts[meta["race"]] += 1
+    assert counts["white-american"] > 70
+
+
+def test_a_blend_and_a_pool_do_not_mix():
+    with pytest.raises(ValueError):
+        likeness.draw("rp", race="black-american,white-american|east-asian")
+
+
+def test_race_can_be_rerolled_in_a_pool():
+    seen = {likeness.draw("rr", persona="woman", age=30,
+                          race="black-american|white-american",
+                          field_versions={"race": v})["race"]
+            for v in range(1, 8)}
+    assert len(seen) == 2
+
+
+def test_only_still_works_with_a_race():
+    """--only on tone narrows the race's own mix rather than replacing it."""
+    tones = {likeness.draw(f"ot-{i}", persona="woman", age=30,
+                           race="black-american",
+                           pools={"tone": ["deep brown"]})["tone"]
+             for i in range(20)}
+    assert tones == {"deep brown"}
