@@ -22,6 +22,7 @@ projected slot move with them, and the class's position composition lands where 
 - D5 **Every class** runs the tryouts, not only a class whose composition is out of tolerance — the projection is about the player, and the composition gate is how it is checked.
 - D6 **The tryout reaches the draft coverage** as a combine note; the event row is already readable by the writers.
 - D7 **A scan that overwrites the position is corrected only when the event exists and disagrees**, never for a player Mu did not move.
+- As built (U2): the combine **step** is 24 (`scouting_engine.step_for(week=27, stage=1)` — the engine's combine phase, not the league-state week 27); the event also moves `draft_prospects.ovr` and `scout_prospects.true_value`/`value_inputs`, because the board re-rank reads them; a tryout is distinguished from the engine's own COMBINE events by `from_position`/`to_position` in the payload.
 - D8 **The save edit is accepted**: JR has made position/archetype changes to players before and Madden takes them (2026-12-14), so R1/R2/R6 are answered without a spike. The first `apply` on a clone still reads both fields back as a test.
 
 ---
@@ -209,3 +210,4 @@ Shared files (orchestrator only): `PROJECT_SPEC.md`, this plan, `CLAUDE.md`.
 | Unit | Wave | Branch | Worktree | Result | Merge |
 |---|---|---|---|---|---|
 | U1 | 1 | u1-tryout-rule | /home/jrereyi/mu-worktrees/u1-tryout-rule | merged | 9889b092 |
+| U2 | 2 | u2-tryout-events | /home/jrereyi/mu-worktrees/u2-tryout-events | merged | db55f282 |
