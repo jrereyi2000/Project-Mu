@@ -90,13 +90,14 @@ checks facts and phone consistency, produces ~3,000 words)
 JR review → canon
 ```
 
-Artifacts:
+Artifacts (Book One is `series/2028/`; the example below shows the
+shape for a later year):
 
 ```
-docs/canonical_profiles/series/2029/
-  book.md                     # the book's shape and chapter list
-  beats/W01.md                # the chapter's beat sheet
-  scenes/W01/01-<slug>.md     # scene cards + drafts
+docs/canonical_profiles/series/2028/
+  book.md                     # Book One's shape, parts and 19 chapters
+  beats/W01.md                # the chapter's beat sheet + scene cards
+  scenes/W01/01-<slug>.md     # scene cards + drafts (when split)
   chapters/W01.md             # the assembled chapter
 ```
 
