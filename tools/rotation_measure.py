@@ -27,15 +27,19 @@ Metric (per team-season, regular season):
   WR1        context row, share of the team's WR receiving yards.
   Team-seasons need >= MIN_RUSH RB rush attempts to count (all sim and real team-seasons clear it).
 
-Line completeness (audit-cp 6e665cbc F2). The save's game lines are NOT complete. For every
-team-game the script compares the stored line carries (all positions) with the team box score
-(`team_stats.rushing_attempts`) and reports the gap; and it restores a player whose surviving
-`season_stats` carries exceed ALL the game-line carries stored for him in that season (a wiped
-line: a retiree after a reload, or an un-ingested chunk of the season). The restore is keyed on
-season+player, never on the season row's `team_id` (which a re-ingest rewrites to the player's
+Line completeness (audit-cp 6e665cbc F2, capped per M-4823). The save's game lines are NOT
+complete. For every team-game the script compares the stored line carries (all positions) with the
+team box score (`team_stats.rushing_attempts`) and reports the gap; and it restores a player whose
+surviving `season_stats` carries exceed ALL the game-line carries stored for him in that season (a
+wiped line: a retiree after a reload, or an un-ingested chunk of the season). The restore is keyed
+on season+player, never on the season row's `team_id` (which a re-ingest rewrites to the player's
 latest team), and is attributed to the only team the player has lines for in that season, else to
-his most recent team when he has no lines at all. Carries that cannot be pinned to a player are
-reported, not invented. `sim` is the raw measurement; `sim_restored` is the corrected one.
+his season row's team when he has no lines at all. **A team-season's restored carries are capped at
+that team-season's box-score gap** (`_allocate_fills`): the box score is what the team actually
+ran, so more restorations than it is missing are a misattribution, not evidence. A lineless
+player's carries go to his season-row team only if that team is still short, and are allocated
+after every player the lines actually place on the team; whatever does not fit is reported as
+unattributed, never invented. `sim` is the raw measurement; `sim_restored` is the corrected one.
 
 Percentiles use linear interpolation (the numpy default, as `engines.tuning.targets.percentile`).
 """
@@ -95,6 +99,17 @@ SELECT g.season, ps.player_id, t.abbreviation, sum(ps.rush_attempts)
   JOIN teams t ON t.id = ps.team_id
  WHERE g.game_type = 'REGULAR_SEASON' AND g.season IN ({seasons})
  GROUP BY 1, 2, 3
+"""
+
+SIM_CHART_POSITIONS_SQL = """
+SELECT DISTINCT player_id, season, position FROM player_seasons WHERE season IN ({seasons})
+"""
+
+SIM_CHART_SQL = """
+SELECT d.season, t.abbreviation, d.week, d.player_id
+  FROM depth_charts d
+  JOIN teams t ON t.id = d.team_id
+ WHERE d.position_slot = 'HB' AND d.week BETWEEN 1 AND 18 AND d.season IN ({seasons})
 """
 
 SIM_SQL = """
@@ -258,13 +273,38 @@ def sim_team_seasons(db):
     return sim_rows(db)[0]
 
 
+def _allocate_fills(players, gap):
+    """Keep at most `gap` restored carries for one team-season; return (kept, excess).
+
+    A box-score gap is the most a team-season's lines can be missing, so restoring more than the gap
+    is a misattribution: a player with no lines at all is credited by guesswork, and the gap is the
+    only budget that guesswork may spend. Players the stored lines actually place on this team are
+    allocated first (`basis` "lines"), then the largest restorations, then player id — deterministic,
+    independent of query order. A kept entry may be partial: the gap is a hard budget, and the
+    remainder is returned in `excess` (reported as unattributed).
+    """
+    kept, excess, budget = [], [], max(0, gap)
+    for f in sorted(players, key=lambda f: (0 if f.get("basis") == "lines" else 1,
+                                           -f["carries"], f["player"] or 0)):
+        take = min(f["carries"], budget)
+        if take:
+            kept.append(dict(f, carries=take))
+            budget -= take
+        if take < f["carries"]:
+            excess.append({"player": f["player"], "name": f["name"], "position": f["position"],
+                           "carries": f["carries"] - take,
+                           "reason": "beyond the team-season's box-score gap"})
+    return kept, excess
+
+
 def line_restore(db, grouped):
     """Compare the stored game lines with the box score, and restore carries the lines provably lost.
 
     Returns ({team-season: {...correction}}, summary). A player-season is "provably lost" when his
     surviving `season_stats` carries exceed ALL the game-line carries stored for him that season; the
     difference is attributed to the only team he has lines for that season, or to his season row's team
-    when he has no lines at all (a retiree whose lines a reload wiped). Anything else is reported as
+    when he has no lines at all (a retiree whose lines a reload wiped). Each team-season's restored
+    total is then capped at its box-score gap (`_allocate_fills`); the excess is reported as
     unattributed and left alone.
     """
     seasons = _seasons_sql()
@@ -285,6 +325,7 @@ def line_restore(db, grouped):
         if missing <= 0:
             continue
         observed = lines_by_team.get((s, pid), {})
+        basis = "lines"
         if observed:
             target = next(iter(observed)) if len(observed) == 1 else (team if team in observed else None)
             if target is None:
@@ -293,12 +334,13 @@ def line_restore(db, grouped):
                 continue
         else:
             target = team
+            basis = "season-row team"
         if not target:
             unattributed.append({"season": s, "player": pid, "name": name, "carries": missing,
                                  "reason": "no team"})
             continue
         fills.setdefault((s, target), []).append({"player": pid, "name": name, "position": pos,
-                                                  "carries": missing})
+                                                 "carries": missing, "basis": basis})
 
     correction = {}
     incomplete = []
@@ -306,20 +348,25 @@ def line_restore(db, grouped):
         season, team = key
         box_total = sum(ra for (s, t, _), ra in box.items() if (s, t) == key)
         line_total = sum(ra for (s, t, _), ra in game_lines.items() if (s, t) == key)
-        restored = fills.get(key, [])
+        gap = box_total - line_total
+        restored, excess = _allocate_fills(fills.get(key, []), gap)
+        for e in excess:
+            unattributed.append(dict(e, season=season, team=team))
         restored_carries = sum(f["carries"] for f in restored)
+        if restored_carries > max(0, gap):   # the cap is the invariant the report rests on
+            raise AssertionError(f"restored {restored_carries} carries on a team-season with gap {gap}")
         correction[key] = {
             "box_ra": box_total,
             "line_ra": line_total,
-            "gap": box_total - line_total,
+            "gap": gap,
             "restored": restored,
             "restored_carries": restored_carries,
-            "unattributed_carries": max(0, (box_total - line_total) - restored_carries),
+            "unattributed_carries": max(0, gap) - restored_carries,
             "games": len({gid for (s, t, gid) in box if (s, t) == key}),
         }
         if box_total != line_total:
             incomplete.append({"season": season, "team": team,
-                               "box_ra": box_total, "line_ra": line_total, "gap": box_total - line_total,
+                               "box_ra": box_total, "line_ra": line_total, "gap": gap,
                                "restored_carries": restored_carries,
                                "unattributed_carries": correction[key]["unattributed_carries"]})
     by_season = {}
@@ -334,16 +381,58 @@ def line_restore(db, grouped):
             "team_games_with_a_gap": sum(1 for k, v in games.items() if v != game_lines.get(k, 0)),
             "team_games_with_no_line": sum(1 for k, v in games.items() if v > 0 and not game_lines.get(k, 0)),
         }
+    restorable = sum(f["carries"] for fl in fills.values() for f in fl)
+    restored_total = sum(c["restored_carries"] for c in correction.values())
     summary = {
         "by_season": by_season,
-        "players_restored": sum(len(f) for f in fills.values()),
-        "carries_restored": sum(f["carries"] for fl in fills.values() for f in fl),
-        "team_seasons_restored": len(fills),
+        "players_restored": sum(len(c["restored"]) for c in correction.values()),
+        "carries_restored": restored_total,
+        "team_seasons_restored": sum(1 for c in correction.values() if c["restored"]),
+        "carries_restorable": restorable,
+        "carries_capped_off": restorable - restored_total,
         "unattributed": unattributed,
         "unattributed_carries": sum(u["carries"] for u in unattributed),
         "incomplete_team_seasons": incomplete,
     }
     return correction, summary
+
+
+def chart_depth(db):
+    """Madden's own HB chart: who it lists at HB, and how many of them are actually running backs.
+
+    A chart lists six players a team-week at `position_slot = 'HB'`, but the slots are padded with
+    receivers, so the six is not six running backs (audit-cp M-4823 F4). Each listed player is
+    classified by his season position in `player_seasons`; distinct players per team-week, weeks 1-18.
+    """
+    seasons = _seasons_sql()
+    position = {(pid, s): pos for pid, s, pos in
+                _query(db, SIM_CHART_POSITIONS_SQL.format(seasons=seasons), (_INT, _INT, str))}
+    per_week = {}
+    for season, team, week, pid in _query(db, SIM_CHART_SQL.format(seasons=seasons),
+                                          (_INT, str, _INT, _INT)):
+        per_week.setdefault((season, team, week), set()).add(pid)
+    out = {}
+    for season in SIM_SEASONS:
+        week_pids = [pids for (s, _team, _week), pids in per_week.items() if s == season]
+        counts = [sum(1 for pid in pids if position.get((pid, season)) == "HB") for pids in week_pids]
+        entries = [pid for pids in week_pids for pid in pids]
+        by_team = {}
+        for (s, team, _week), pids in per_week.items():
+            if s == season:
+                by_team.setdefault(team, set()).update(
+                    pid for pid in pids if position.get((pid, season)) == "HB")
+        out[str(season)] = {
+            "team_weeks": len(week_pids),
+            "chart_entries": len(entries),
+            "chart_entries_not_hb": sum(1 for pid in entries if position.get((pid, season)) != "HB"),
+            "hb_per_team_week_mean": round(sum(counts) / len(counts), 2) if counts else None,
+            "hb_per_team_week_median": percentile(counts, 0.5) if counts else None,
+            "one_hb_team_weeks": sum(1 for c in counts if c == 1),
+            "zero_hb_team_weeks": sum(1 for c in counts if c == 0),
+            "hb_per_team_season_mean": (round(sum(len(v) for v in by_team.values()) / len(by_team), 2)
+                                        if by_team else None),
+        }
+    return out
 
 
 def restored_shares(share, grouped_rows, correction):
@@ -526,6 +615,17 @@ def markdown(summary):
                           f"RB1 rush share, restored: {fmt(restored['rb1_rush_share']['median'])} "
                           f"(IQR {fmt(restored['rb1_rush_share']['p25'])} – {fmt(restored['rb1_rush_share']['p75'])}); "
                           f"top-2 {fmt(restored['top2_rush_share']['median'])}."]
+    depth = summary.get("depth")
+    if depth:
+        lines += ["", "HB-chart depth (Madden's `position_slot = 'HB'`, weeks 1–18, distinct players whose "
+                      "season position is HB):", "",
+                  "| season | team-weeks | HBs a team-week (mean) | median | one-HB team-weeks | "
+                  "chart entries that are not HBs |",
+                  "|---|---|---|---|---|---|"]
+        for season, c in depth.items():
+            lines.append(f"| {season} | {c['team_weeks']} | {c['hb_per_team_week_mean']} | "
+                         f"{c['hb_per_team_week_median']} | {c['one_hb_team_weeks']} | "
+                         f"{c['chart_entries_not_hb']} of {c['chart_entries']} |")
     return "\n".join(lines)
 
 
@@ -554,6 +654,7 @@ def main(argv=None):
             if fixed:
                 restored.append(dict(r, **fixed))
     summary = summarize(real, sim, restored or None, completeness)
+    summary["depth"] = chart_depth(args.db)
 
     print(json.dumps(summary, indent=2))
     if args.json:
