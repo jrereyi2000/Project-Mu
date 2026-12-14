@@ -1,0 +1,1 @@
+Using the two images as exact references, replace the head of the body of the first image with the de-aged head of the second image, then de-age the body to match, decrease muscle size and definition to make subject look lankier

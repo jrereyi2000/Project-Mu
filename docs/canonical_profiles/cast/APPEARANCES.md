@@ -7,6 +7,8 @@ becomes canon on your approval, and drives the headshot/avatar generation.
 Principals' profile files already hold their backstory; this list is only
 about who needs a look.
 
+Character sheets and manifests live in [`appearances/`](../appearances/README.md); each principal's manifest is linked below.
+
 Ages are for Book One (2028–29); `~` means the profile's age needs a
 one-year adjustment or was never fixed. Save-sourced people carry their
 2028 class/OVR where known.
@@ -17,9 +19,9 @@ one-year adjustment or was never fixed. Save-sourced people carry their
 
 ### Principals
 
-- [ ] **Ka'Von Franklin** — HB, UL Monroe freshman, 18. Save: 5'10", ~205, OVR 88 at season end.
-- [ ] **Trey'mane Davis** — WR, Santa Margarita senior, 17 (18 on 3 Oct 2028). 6'5", 215.
-- [ ] **George Crawford** — QB, Santa Margarita sophomore, 15 (16 on 21 Jan 2029). 6'4", ~204 by senior year; sophomore listing TBD.
+- [ ] **Ka'Von Franklin** — HB, UL Monroe freshman, 18. Save: 5'10", ~205, OVR 88 at season end. Sheet: [`manifest`](../appearances/characters/franklin/manifest.json).
+- [ ] **Trey'mane Davis** — WR, Santa Margarita senior, 17 (18 on 3 Oct 2028). 6'5", 215. Sheet: [`manifest`](../appearances/characters/davis/manifest.json).
+- [ ] **George Crawford** — QB, Santa Margarita sophomore, 15 (16 on 21 Jan 2029). 6'4", ~204 by senior year; sophomore listing TBD. Sheet: [`manifest`](../appearances/characters/crawford/manifest.json).
 
 ### Franklin's people
 

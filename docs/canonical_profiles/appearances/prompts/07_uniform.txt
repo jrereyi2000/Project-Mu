@@ -1,0 +1,1 @@
+Using the second image as a uniform reference, swap the full uniform onto the first image, preserving all facial and body features. Don't change anything about the face or physique of the first image, simply swap the uniform onto the image, don't copy over any accessories.

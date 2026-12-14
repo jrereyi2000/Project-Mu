@@ -1,0 +1,1 @@
+Using all but the first image as clothing references, swap the clothing onto the first image, preserving all facial and body features. Don't change anything about the face or physique of the first image, simply swap the clothes onto the image. For each image, only swap in the clothing dictated by the mapping below

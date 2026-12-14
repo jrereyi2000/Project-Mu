@@ -1,0 +1,1 @@
+Using this image as the exact reference, de-age the person's face to look around {TARGET_AGE} years old. Very slightly soften faint lines around the mouth and eyes, remove facial hair, while strictly preserving their exact facial identity

@@ -10,6 +10,10 @@ __pycache__/
 venv/
 
 # Large local data (videos, frames, headshot batch files) — see PROJECT_SPEC.md §1.1
+# Character-sheet masters, inputs and triage inbox stay local — see docs/canonical_profiles/appearances/README.md
+docs/canonical_profiles/appearances/characters/*/inputs/
+docs/canonical_profiles/appearances/characters/*/sheet/
+docs/canonical_profiles/appearances/_inbox/
 data/*
 !data/scouting/
 !data/history/
