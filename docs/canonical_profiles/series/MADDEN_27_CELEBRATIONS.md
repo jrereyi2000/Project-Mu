@@ -116,8 +116,8 @@ player-specific signatures cannot be assigned through the save (or by the
 field); the signature system is asset/code side. The story-side
 celebrations remain, and the game will show a generic celebration. The
 closest generics — **2 Fly** (two fingers), **Point At Fans** (Six),
-**Swing For The Fences** (the archer) — are optional cosmetic edits, not
-signatures.
+**Swing For The Fences** (the archer) — are recorded for reference only;
+**no generic assignment is written to any save** (JR, 2026-12-13).
 
 ## Sources
 
