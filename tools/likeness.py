@@ -30,6 +30,7 @@ Usage:
     python3 -m tools.likeness dist --n 400 --persona woman --age 30
     python3 -m tools.likeness draft --slug tonya --reroll jaw=2       # one feature
     python3 -m tools.likeness draft --slug tonya --reroll hair=2      # hair only
+    python3 -m tools.likeness draft --slug tonya --reroll hair,face=2 --keep eyes
     python3 -m tools.likeness draft --slug tonya --reroll all=2       # a new person
     python3 -m tools.likeness suggest --field jaw --race east-asian
     python3 -m tools.likeness prompt --slug crawford --weights my-tables.json
@@ -753,10 +754,10 @@ def draw(
 
     # --- facial hair ------------------------------------------------------
     if persona == "man" and age >= 18:
-        facial = make_rng(slug, "facial", version).choices(
+        facial = make_rng(slug, "facial", field_versions.get("facial", version)).choices(
             *_weighted(FACIAL_MAN))[0]
     elif persona == "man" and age >= 15:
-        facial = make_rng(slug, "facial", version).choices(
+        facial = make_rng(slug, "facial", field_versions.get("facial", version)).choices(
             *_weighted([("clean-shaven", 70), ("light stubble", 30)]))[0]
     else:
         facial = "clean-shaven"
@@ -1044,31 +1045,51 @@ def _pairs(values: Sequence[str]) -> Dict[str, str]:
     return out
 
 
-def _field_versions(values: Sequence[str]) -> tuple:
-    """``--reroll jaw=2 --reroll hair=3`` -> ({field: 2, hair: 3}, slug salt)."""
+#: Names that stand for a set of features in --reroll / --keep.
+FIELD_GROUPS = {
+    "face": FACE_FIELDS,
+    "eyes": ("eye_shape", "eye_color"),
+    "all": ("tone", "hair", "body", "facial") + FACE_FIELDS,
+}
+SINGLE_FIELDS = ("tone", "hair", "body", "facial") + FACE_FIELDS
+
+
+def _expand_fields(entry: str, flag: str) -> tuple:
+    """``"hair,face"`` -> ("hair", *FACE_FIELDS); an unknown name exits."""
+    names: list = []
+    for raw in str(entry).split(","):
+        name = raw.strip().lower().replace("-", "_")
+        if not name:
+            continue
+        if name in FIELD_GROUPS:
+            names.extend(FIELD_GROUPS[name])
+        elif name in SINGLE_FIELDS:
+            names.append(name)
+        else:
+            raise SystemExit(f"{flag} {name}: try all, face, eyes, hair, tone, "
+                             "body, or one feature: " + ", ".join(SINGLE_FIELDS))
+    if not names:
+        raise SystemExit(f"{flag}: no field named")
+    return tuple(names)
+
+
+def _field_versions(values: Sequence[str], keep: Sequence[str] = ()) -> Dict[str, int]:
+    """``--reroll hair,face=2 --keep eyes`` -> {hair: 2, jaw: 2, …, eyes: 1}."""
     versions: Dict[str, int] = {}
-    salt = ""
     for value in values or ():
         if "=" not in value:
             raise SystemExit(f"--reroll expects field=N, got {value!r}")
-        field, _, number = value.partition("=")
-        field = field.strip().lower().replace("-", "_")
+        entry, _, number = value.partition("=")
         try:
             version = int(number)
         except ValueError:
-            raise SystemExit(f"--reroll {field}: {number!r} is not an integer")
-        if field == "all":
-            salt = f"#{version}"
-        elif field == "face":
-            for name in FACE_FIELDS:
-                versions[name] = version
-        elif field in FACE_FIELDS or field in ("hair", "tone", "body"):
-            versions[field] = version
-        else:
-            raise SystemExit(
-                f"--reroll {field}: try all, face, hair, tone, body or one of "
-                + ", ".join(FACE_FIELDS))
-    return versions, salt
+            raise SystemExit(f"--reroll {entry}: {number!r} is not an integer")
+        for name in _expand_fields(entry, "--reroll"):
+            versions[name] = version
+    for entry in keep or ():
+        for name in _expand_fields(entry, "--keep"):
+            versions[name] = 1
+    return versions
 
 
 def _draw_args(args) -> dict:
@@ -1077,10 +1098,11 @@ def _draw_args(args) -> dict:
     pins = _pairs(args.pin)
     if getattr(args, "attr", None) is not None:
         pins["attractiveness"] = str(args.attr)
-    field_versions, salt = _field_versions(getattr(args, "reroll", []))
+    field_versions = _field_versions(getattr(args, "reroll", []),
+                                     getattr(args, "keep", []))
     height_in = parse_height(args.height) if args.height else None
     meta = draw(
-        f"{args.slug}{salt}",
+        args.slug,
         persona=args.persona,
         age=args.age,
         height_in=height_in,
@@ -1119,11 +1141,16 @@ def _add_common(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--face-version", type=int, default=1)
     parser.add_argument("--body-version", type=int, default=1)
     parser.add_argument("--reroll", action="append", default=[],
-                        metavar="FIELD=N",
-                        help="re-roll one axis and leave the rest: hair, tone, "
-                             "body, face, all, or a single feature such as "
-                             "jaw, nose, mouth, brows, eye_shape, eye_color, "
-                             "cheekbones, skin, mark, attractiveness")
+                        metavar="FIELD[,FIELD]=N",
+                        help="re-roll the named features and leave the rest: "
+                             "hair, tone, body, facial, face, eyes, all, or a "
+                             "single feature such as jaw, nose, mouth, brows, "
+                             "eye_shape, eye_color, cheekbones, skin, mark, "
+                             "attractiveness; repeatable and comma-separated")
+    parser.add_argument("--keep", action="append", default=[],
+                        metavar="FIELD[,FIELD]",
+                        help="hold features at their first draw while --reroll "
+                             "moves the rest (eyes, face, hair, …)")
     parser.add_argument("--garment", default=style.DEFAULT_GARMENT,
                         choices=sorted(style.GARMENTS))
     parser.add_argument("--role", default=None,

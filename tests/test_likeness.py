@@ -461,15 +461,15 @@ def test_rerolling_the_nose_moves_nothing_else():
     assert nose["jaw"] == base["jaw"]
 
 
-def test_reroll_all_salts_the_whole_seed():
-    versions, salt = likeness._field_versions(["all=2"])
-    assert versions == {} and salt == "#2"
+def test_reroll_all_moves_every_stream():
+    versions = likeness._field_versions(["all=2"])
+    assert set(versions) == set(likeness.FIELD_GROUPS["all"])
+    assert set(versions.values()) == {2}
 
 
 def test_reroll_face_moves_every_face_feature():
-    versions, salt = likeness._field_versions(["face=2"])
+    versions = likeness._field_versions(["face=2"])
     assert set(versions) == set(likeness.FACE_FIELDS)
-    assert salt == ""
 
 
 def test_reroll_refuses_an_unknown_field():
@@ -554,3 +554,46 @@ def test_suggest_build_is_per_frame():
     women = dict(likeness.suggest("build", persona="woman"))
     men = dict(likeness.suggest("build", persona="man"))
     assert women["soft"] > men["soft"]
+
+
+# ---------------------------------------------------------------------------
+# several features at once
+# ---------------------------------------------------------------------------
+
+def test_reroll_takes_several_flags_and_comma_lists():
+    assert likeness._field_versions(["hair=2", "jaw=3"]) == {"hair": 2, "jaw": 3}
+    both = likeness._field_versions(["hair,face=2"])
+    assert both["hair"] == 2
+    assert set(likeness.FACE_FIELDS) <= set(both)
+
+
+def test_keep_eyes_holds_them_while_the_face_moves():
+    versions = likeness._field_versions(["hair,face=2"], ["eyes"])
+    assert versions["hair"] == 2
+    assert versions["eye_shape"] == 1 and versions["eye_color"] == 1
+    assert versions["jaw"] == 2
+
+
+def test_keep_is_applied_after_reroll_whatever_the_order():
+    versions = likeness._field_versions(["face=3"], ["eyes"])
+    assert versions["jaw"] == 3
+    assert versions["eye_shape"] == 1
+
+
+def test_reroll_hair_and_face_with_eyes_kept_end_to_end():
+    base = likeness.draw("keep", persona="woman", age=30)
+    moved = likeness.draw(
+        "keep", persona="woman", age=30,
+        field_versions=likeness._field_versions(["hair,face=2"], ["eyes"]))
+    assert (moved["eye_shape"], moved["eye_color"]) == (
+        base["eye_shape"], base["eye_color"])
+    assert moved["hair"] != base["hair"]
+    assert moved["tone"] == base["tone"]
+    assert any(moved[field] != base[field]
+               for field in ("jaw", "nose", "mouth", "brows", "face_shape",
+                             "cheekbones"))
+
+
+def test_keep_refuses_an_unknown_name():
+    with pytest.raises(SystemExit):
+        likeness._field_versions([], ["eyebrows"])
