@@ -54,8 +54,9 @@ part of any scope today.
 Rules:
 
 - **Principal age flow:** `base_label` is normally `20s`. Younger labels use
-  DE-AGE FACE, older labels AGE FACE. Physique runs for `20s` and `30s` from
-  their own base; `full_body_10s` comes from DE-AGE BODY, not PHYSIQUE.
+  DE-AGE FACE, older labels AGE FACE. Physique runs for `20s` only;
+  `full_body_10s` comes from DE-AGE BODY. There is no 30s full body, so uniforms
+  exist only for the labels that have one (`10s` and `20s`).
 - **Side flow:** PHYSIQUE runs for every label directly from that label's base.
 - **Uniforms:** one output per team × venue × label. A team slot exists when the
   age entry names `college_team` or `nfl_team`. All three principals converge on

@@ -68,14 +68,16 @@ def test_principal_jobs(tmp_path, monkeypatch):
     jobs = cs.jobs_for(manifest_for(character))
     ids = {job["id"] for job in jobs}
 
-    assert len(jobs) == 18
+    assert len(jobs) == 15
     assert "tester/base_20s" in ids
     assert "tester/base_10s" in ids
     assert "tester/base_30s" in ids
     assert "tester/full_body_10s" in ids
+    assert "tester/full_body_30s" not in ids
     assert "tester/nfl_portrait_30s" in ids
     assert "tester/college_portrait_20s" in ids
     assert "tester/ulm_home_uniform_base_10s" in ids
+    assert not any("uniform_base_30s" in job["id"] for job in jobs)
 
     uniforms = [job for job in jobs if job["id"].endswith("uniform_base_20s")]
     assert len(uniforms) == 4  # oregon + panthers, home and away

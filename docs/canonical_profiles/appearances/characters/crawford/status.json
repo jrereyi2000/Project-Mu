@@ -12,84 +12,6 @@
     "run": "wave-1",
     "recorded_at": "2026-12-14T01:28:44+00:00"
   },
-  "usc_home_uniform_base_10s": {
-    "stage": "07_uniform.txt",
-    "output": "docs/canonical_profiles/appearances/characters/crawford/sheet/crawford_USC_Home_uniform_base_10s.png",
-    "output_sha256": "b3b398d0f07e6a4fcf064349a163e3d98ee4cb019f1eb3591125280db1fb9da0",
-    "inputs": {
-      "docs/canonical_profiles/appearances/characters/crawford/sheet/crawford_full_body_10s.png": "deea8e9ecbcc0ead1371c72370da6f86e857b02e69ec3a8439728072148d8fa0",
-      "docs/canonical_profiles/appearances/references/teams/usc/home.jpeg": "f8ee4f1e78bb8794f0ea0e797a504cdcdf5fb378c3e2e1a9c304ce50ffb00e6b"
-    },
-    "prompt_sha256": "9bb42892c753b3a162337e747e153f2eecb753ebdcd3e8e3d6d29fd07e283b03",
-    "model": "nano-banana-3",
-    "run": "wave-1",
-    "recorded_at": "2026-12-14T01:28:44+00:00"
-  },
-  "usc_away_uniform_base_20s": {
-    "stage": "07_uniform.txt",
-    "output": "docs/canonical_profiles/appearances/characters/crawford/sheet/crawford_USC_Away_uniform_base_20s.png",
-    "output_sha256": "f947801b0c112677541cb2f5bd746bdc2c6da2ade402470584b91853596dee57",
-    "inputs": {
-      "docs/canonical_profiles/appearances/characters/crawford/sheet/crawford_full_body_20s.png": "46547e32e35a9af59848c590c5497eedbb49f8393a85fb95a2cd686d48088544",
-      "docs/canonical_profiles/appearances/references/teams/usc/away.webp": "c8caef9ce328257a23d79a89ef4a87ee3251a6ac69d5976f6b063261fdd29518"
-    },
-    "prompt_sha256": "9bb42892c753b3a162337e747e153f2eecb753ebdcd3e8e3d6d29fd07e283b03",
-    "model": "nano-banana-3",
-    "run": "wave-1",
-    "recorded_at": "2026-12-14T01:28:45+00:00"
-  },
-  "panthers_home_uniform_base_20s": {
-    "stage": "07_uniform.txt",
-    "output": "docs/canonical_profiles/appearances/characters/crawford/sheet/crawford_Panthers_Home_uniform_base_20s.png",
-    "output_sha256": "fbdfdefd589a88675ccb6485de82f3bbbbcca6770b41c17ab0f65414890e4018",
-    "inputs": {
-      "docs/canonical_profiles/appearances/characters/crawford/sheet/crawford_full_body_20s.png": "46547e32e35a9af59848c590c5497eedbb49f8393a85fb95a2cd686d48088544",
-      "docs/canonical_profiles/appearances/references/teams/panthers/home.webp": "597460d17cc0e166bfd28dbdef4051d42a52094c58dfd8102be485d4745c79ce"
-    },
-    "prompt_sha256": "9bb42892c753b3a162337e747e153f2eecb753ebdcd3e8e3d6d29fd07e283b03",
-    "model": "nano-banana-3",
-    "run": "wave-1",
-    "recorded_at": "2026-12-14T01:28:45+00:00"
-  },
-  "panthers_away_uniform_base_20s": {
-    "stage": "07_uniform.txt",
-    "output": "docs/canonical_profiles/appearances/characters/crawford/sheet/crawford_Panthers_Away_uniform_base_20s.png",
-    "output_sha256": "ad8ad2b847df2035d568f1aa93df500c0d3777810628f79ebb56d1c4e45c3755",
-    "inputs": {
-      "docs/canonical_profiles/appearances/characters/crawford/sheet/crawford_full_body_20s.png": "46547e32e35a9af59848c590c5497eedbb49f8393a85fb95a2cd686d48088544",
-      "docs/canonical_profiles/appearances/references/teams/panthers/away.webp": "ba8351863de762b80f4813dddd5f4c7bf364bdcde058439c27e8ea46d57b8598"
-    },
-    "prompt_sha256": "9bb42892c753b3a162337e747e153f2eecb753ebdcd3e8e3d6d29fd07e283b03",
-    "model": "nano-banana-3",
-    "run": "wave-1",
-    "recorded_at": "2026-12-14T01:28:45+00:00"
-  },
-  "usc_home_uniform_base_20s": {
-    "stage": "07_uniform.txt",
-    "output": "docs/canonical_profiles/appearances/characters/crawford/sheet/crawford_USC_Home_uniform_base_20s.png",
-    "output_sha256": "b2f9e2a3cba6ce5870c3a39e17f7f1e5c03357a8847a2b36d6cc9df399da6e8c",
-    "inputs": {
-      "docs/canonical_profiles/appearances/characters/crawford/sheet/crawford_full_body_20s.png": "46547e32e35a9af59848c590c5497eedbb49f8393a85fb95a2cd686d48088544",
-      "docs/canonical_profiles/appearances/references/teams/usc/home.jpeg": "f8ee4f1e78bb8794f0ea0e797a504cdcdf5fb378c3e2e1a9c304ce50ffb00e6b"
-    },
-    "prompt_sha256": "9bb42892c753b3a162337e747e153f2eecb753ebdcd3e8e3d6d29fd07e283b03",
-    "model": "nano-banana-3",
-    "run": "wave-1",
-    "recorded_at": "2026-12-14T01:28:44+00:00"
-  },
-  "usc_away_uniform_base_10s": {
-    "stage": "07_uniform.txt",
-    "output": "docs/canonical_profiles/appearances/characters/crawford/sheet/crawford_USC_Away_uniform_base_10s.png",
-    "output_sha256": "f0c7c61ecc3716c3df2da1e54d8b167a639a55c35d937de57eab3bedb6ec6262",
-    "inputs": {
-      "docs/canonical_profiles/appearances/characters/crawford/sheet/crawford_full_body_10s.png": "deea8e9ecbcc0ead1371c72370da6f86e857b02e69ec3a8439728072148d8fa0",
-      "docs/canonical_profiles/appearances/references/teams/usc/away.webp": "c8caef9ce328257a23d79a89ef4a87ee3251a6ac69d5976f6b063261fdd29518"
-    },
-    "prompt_sha256": "9bb42892c753b3a162337e747e153f2eecb753ebdcd3e8e3d6d29fd07e283b03",
-    "model": "nano-banana-3",
-    "run": "wave-1",
-    "recorded_at": "2026-12-14T01:28:44+00:00"
-  },
   "base_20s": {
     "stage": "01_base.txt",
     "output": "docs/canonical_profiles/appearances/characters/crawford/sheet/crawford_base_20s.png",
@@ -162,43 +84,5 @@
     "model": "nano-banana-3",
     "run": "wave-1",
     "recorded_at": "2026-12-14T01:28:44+00:00"
-  },
-  "nfl_portrait_20s": {
-    "stage": "06_nfl_portrait.txt",
-    "output": "docs/canonical_profiles/appearances/characters/crawford/sheet/crawford_nfl_portrait_20s.png",
-    "output_sha256": "ef285009771071a6e8b03f46f2a38f052e49add745c9349b2b61a7ca1e97d7a4",
-    "inputs": {
-      "docs/canonical_profiles/appearances/characters/crawford/sheet/crawford_base_20s.png": "106a426d3315bae011273beb4a63931e19c13c59fc8b3d45f1af6284b752fcd4",
-      "docs/canonical_profiles/appearances/references/teams/panthers/jersey.jpg": "964beacf928326e5ee7020c79e526d208998cbb3b53404b186cac0ba8c725d7f"
-    },
-    "prompt_sha256": "96d5584815ee322f7619155ef9fea8ef0b039ae8fbacadff6a12dbaaa7709ce4",
-    "model": "nano-banana-3",
-    "run": "wave-1",
-    "recorded_at": "2026-12-14T01:28:44+00:00"
-  },
-  "nfl_portrait_30s": {
-    "stage": "06_nfl_portrait.txt",
-    "output": "docs/canonical_profiles/appearances/characters/crawford/sheet/crawford_nfl_portrait_30s.png",
-    "output_sha256": "d851406b79b54b3b847f0913eb0ac5020b82d413fb60bb71069109a98076e291",
-    "inputs": {
-      "docs/canonical_profiles/appearances/characters/crawford/sheet/crawford_base_30s.png": "52cf1a05ed91d0a9707d4451773afa6ecdeda3a5cef81c58fee537d40ab3322d",
-      "docs/canonical_profiles/appearances/references/teams/panthers/jersey.jpg": "964beacf928326e5ee7020c79e526d208998cbb3b53404b186cac0ba8c725d7f"
-    },
-    "prompt_sha256": "96d5584815ee322f7619155ef9fea8ef0b039ae8fbacadff6a12dbaaa7709ce4",
-    "model": "nano-banana-3",
-    "run": "wave-1",
-    "recorded_at": "2026-12-14T01:28:45+00:00"
-  },
-  "panthers_home_uniform_base_30s": {
-    "stage": "07_uniform.txt",
-    "output": "docs/canonical_profiles/appearances/characters/crawford/sheet/crawford_Panthers_Home_uniform_base_30s.png",
-    "output_sha256": "caf999f901cc79003949b73cadadba7de783a70c3edf06938fbd94380c31ac22",
-    "inputs": {
-      "docs/canonical_profiles/appearances/references/teams/panthers/home.webp": "597460d17cc0e166bfd28dbdef4051d42a52094c58dfd8102be485d4745c79ce"
-    },
-    "prompt_sha256": "53a2bc001d845b891e6c67d84210054e620c2efb41484169c75b94406da12021",
-    "model": "nano-banana-3",
-    "run": "agy-batch",
-    "recorded_at": "2026-12-14T02:11:19+00:00"
   }
 }

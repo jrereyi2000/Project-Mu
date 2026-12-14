@@ -150,9 +150,10 @@ def jobs_for(manifest: dict) -> list[dict]:
             folder / "sheet" / f"{slug}_full_body_{label}.png",
         )
 
-    if scope == "principal" and {"20s", "30s"} <= labels:
+    body_labels: set[str] = set()
+    if scope == "principal" and "20s" in labels:
         physique("20s")
-        physique("30s")
+        body_labels = {"20s"}
         if "10s" in labels:
             add(
                 "full_body_10s",
@@ -163,9 +164,11 @@ def jobs_for(manifest: dict) -> list[dict]:
                 ],
                 folder / "sheet" / f"{slug}_full_body_10s.png",
             )
+            body_labels.add("10s")
     else:
         for label in by_label:
             physique(label)
+            body_labels.add(label)
 
     if scope != "principal":
         return jobs
@@ -193,6 +196,8 @@ def jobs_for(manifest: dict) -> list[dict]:
                 folder / "sheet" / f"{slug}_college_portrait_{label}.png",
                 mapping=f"Image 2 -> the {team} college uniform.",
             )
+        if label not in body_labels:
+            continue
         teams = []
         if age.get("college_team"):
             teams.append(age["college_team"])
