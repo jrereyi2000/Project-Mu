@@ -1,9 +1,10 @@
 # Project Mu: Draft Class Import and Photo-First Portraits Plan
 
-**Status:** approved by JR (2026-12-14); building, wave 1 of 3 done.
+**Status:** approved by JR (2026-12-14); 7 of 8 units on main, **U2 blocked on JR's screen spike** (the wave-2 unit that needs the draft-class menu and file list catalogued on the PC).
 **As built:**
 - U6: `passes` is a list of dicts (`{kind, years?, route, sha256}`), so the manifest example above changed; a re-run replaces it and restarts from `normalized.png` rather than double-aging. The swap needs `team` and `team_colors` together, which the batch runner fills from the player's team at generation time (a draftee has none until he is drafted); with no team the swap is the plain white tee.
 - U7: the sheet embeds 640 px JPEGs rather than full PNGs, and the verdict is a CLI (`review mark`) rather than a button, so the sheet stays a static file.
+- U8: portrait-ID allocation is opt-in (`--range LO-HI`). There is no proved free player range, so without a range an approved portrait without an ID is reported `needs_id` and nothing is written; the coach block 5324–5484 is always refused. Telling U8 which range is free is Q3's decision.
 - U4: the ESPN team list must be `?limit=2000` (763 schools); `?limit=400` truncates it and drops 15 of 78 sampled FBS schools. `--dry-run` is offline by design, so ambiguity is only named on a real run. `iter_class` returns manifest dicts sorted by key; an archived photo is never downgraded by a later miss.
 - U1: the save reader's `draft_class` entries carry no names (`{pgid, draft_position, initial_draft_rank, true_overall_ranking, visible}`), so `verify` resolves each row's name through the snapshot's `players` by pgid. `stage` also removes any other stale `DRAFTCLASS.*` in the saves folder after the atomic replace, which is what keeps the import list at one entry. An explicit `src` needs no manifest; the season's own class does.
 - U3: band levels interpolate `PRIOR_PICK_OVR` onto each band's picks (74.8/74.0/72.2/69.0/65.0, undrafted 1.0 lower) rather than stepping it; the spread gate is one class-level check; a blank or Hidden dev trait counts as unknown, never as Normal; the CLI exits 0 on a FAIL verdict, because the gate is a signal for JR, not a blocker.
@@ -355,3 +356,4 @@ Shared files (orchestrator only, never owned by a unit): `PROJECT_SPEC.md`, this
 | U4 | 2 | u4-portrait-store | /home/jrereyi/mu-worktrees/u4-portrait-store | merged | 70c9f62b |
 | U7 | 3 | u7-review-sheet | /home/jrereyi/mu-worktrees/u7-review-sheet | merged | 4620df16 |
 | U6 | 3 | u6-portrait-passes | /home/jrereyi/mu-worktrees/u6-portrait-passes | merged | 7aa41885 |
+| U8 | 3 | u8-portrait-install | /home/jrereyi/mu-worktrees/u8-portrait-install | merged | 77fbf468 |
