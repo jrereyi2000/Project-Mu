@@ -858,3 +858,63 @@ def test_draft_can_write_to_a_file(tmp_path):
                   "--out", str(out))
     assert result.returncode == 0, result.stderr
     assert "## Appearance" in out.read_text()
+
+
+# ---------------------------------------------------------------------------
+# --only: a subset as the whole pool
+# ---------------------------------------------------------------------------
+
+def test_only_restricts_the_draw_to_the_subset():
+    seen = set()
+    for index in range(40):
+        meta = likeness.draw(f"p-{index}", persona="woman", age=30,
+                             pools={"eye_shape": ["hooded", "deep-set"]})
+        seen.add(meta["eye_shape"])
+    assert seen <= {"hooded", "deep-set"}
+    assert len(seen) == 2
+
+
+def test_only_takes_a_value_the_table_does_not_carry():
+    meta = likeness.draw("p", persona="woman", age=30,
+                         pools={"jaw": ["a narrow, angular jaw"]})
+    assert meta["jaw"] == "a narrow, angular jaw"
+
+
+def test_only_covers_hair_style_and_colour():
+    for index in range(10):
+        meta = likeness.draw(f"p-{index}", persona="woman", age=30, pools={
+            "hair_color": ["copper red"],
+            "hair_style": ["a high puff", "a buzz cut"],
+        })
+        assert meta["hair_color"] == "copper red"
+        assert meta["hair_style"] in ("a high puff", "a buzz cut")
+
+
+def test_only_narrows_a_weighted_table_to_its_own_weights():
+    tones = {likeness.draw(f"t-{i}", persona="man", age=30,
+                           pools={"tone": ["light", "deep brown"]})["tone"]
+             for i in range(60)}
+    assert tones <= {"light", "deep brown"}
+
+
+def test_only_refuses_an_unknown_field():
+    with pytest.raises(ValueError):
+        likeness.draw("p", pools={"moustache": ["handlebar"]})
+
+
+def test_pools_are_parsed_from_the_cli_form():
+    assert likeness._pools(["eye_shape=hooded|deep-set"]) == {
+        "eye_shape": ["hooded", "deep-set"]}
+    assert likeness._pools(["jaw=a soft, rounded jawline|a wide jaw"]) == {
+        "jaw": ["a soft, rounded jawline", "a wide jaw"]}
+
+
+def test_only_works_with_a_batch(tmp_path):
+    out = tmp_path / "b.txt"
+    result = _run("prompt", "--slug", "p", "--persona", "woman", "--age", "30",
+                  "--only", "eye_shape=hooded|deep-set", "--variants", "4",
+                  "--out", str(out))
+    assert result.returncode == 0, result.stderr
+    text = out.read_text()
+    assert "almond-shaped" not in text
+    assert text.count("hooded") + text.count("deep-set") >= 4

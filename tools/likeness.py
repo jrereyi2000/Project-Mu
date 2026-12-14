@@ -458,6 +458,13 @@ PIN_KEYS = {
 FACE_FIELDS = ("face_shape", "jaw", "nose", "mouth", "brows", "eye_shape",
                "eye_color", "cheekbones", "skin", "mark", "attractiveness")
 
+#: Features `--only` may restrict to a subset of values.
+POOL_FIELDS = {
+    "tone", "undertone", "texture", "hair_length", "hair_style", "hair_color",
+    "facial", "build", "face_shape", "jaw", "nose", "mouth", "brows",
+    "eye_shape", "eye_color", "cheekbones", "skin", "mark",
+}
+
 #: Pin aliases, so `--pin attr=8` and `--pin attractiveness=8` are the same key.
 PIN_ALIASES = {
     "attr": "attractiveness",
@@ -830,6 +837,7 @@ def draw(
     race: Optional[str] = None,
     field_versions: Optional[Mapping[str, int]] = None,
     body_fat: Optional[float] = None,
+    pools: Optional[Mapping[str, Sequence[str]]] = None,
 ) -> dict:
     """Sample one person. Pins win over draws; each axis has its own stream."""
     field_versions = {str(k).strip().lower(): int(v)
@@ -845,16 +853,38 @@ def draw(
     if unknown:
         raise ValueError(
             f"unknown pin(s) {', '.join(unknown)}; use one of {sorted(PIN_KEYS)}")
+    pools = {str(k).strip().lower(): [str(v).strip() for v in vals if str(v).strip()]
+             for k, vals in (pools or {}).items()}
+    unknown = sorted(set(pools) - POOL_FIELDS)
+    if unknown:
+        raise ValueError(
+            f"unknown --only field(s) {', '.join(unknown)}; use one of "
+            f"{sorted(POOL_FIELDS)}")
+
+    def pick(field: str, rng, values, weights):
+        """Draw from the whole table, or from the subset --only named."""
+        pool = pools.get(field)
+        if not pool:
+            return rng.choices(values, weights=weights)[0]
+        kept = [(v, w) for v, w in zip(values, weights) if v in pool]
+        if kept:
+            return rng.choices([v for v, _ in kept],
+                               weights=[w for _, w in kept])[0]
+        return rng.choice(pool)  # a value the table does not carry
 
     # --- tone -------------------------------------------------------------
     tone_rng = make_rng(slug, "tone", field_versions.get("tone", version))
     weights = race_weights(race_key) if race_key else TONE_W
-    ti = tone_rng.choices(range(5), weights=weights)[0]
+    tone_pool = [TONES.index(value) for value in pools.get("tone", []) if value in TONES]
+    if tone_pool:
+        ti = tone_rng.choices(tone_pool, weights=[weights[i] for i in tone_pool])[0]
+    else:
+        ti = tone_rng.choices(range(5), weights=weights)[0]
     tone = TONES[ti]
     if "tone" in pins:
         tone = pins["tone"]
         ti = TONES.index(tone) if tone in TONES else ti
-    undertone = tone_rng.choices(*_weighted(UNDERTONES))[0]
+    undertone = pick("undertone", tone_rng, *_weighted(UNDERTONES))
 
     # --- hair: texture, length, style and colour are four choices ---------
     def hair_rng_for(field: str) -> random.Random:
@@ -862,21 +892,30 @@ def draw(
                         field_versions.get(field, hair_version))
 
     texture_weights = race_textures(race_key) if race_key else TEXTURE_W[ti]
-    texture = pins.get("texture") or hair_rng_for("texture").choices(
-        HAIR_TEXTURES, weights=texture_weights)[0]
+    texture = pins.get("texture") or pick(
+        "texture", hair_rng_for("texture"), HAIR_TEXTURES, texture_weights)
 
-    hair_length = pins.get("hair_length") or hair_rng_for("hair_length").choices(
-        *_weighted(list(HAIR_LENGTH_W.get(persona, HAIR_LENGTH_W["man"]).items())))[0]
+    length_pairs = list(HAIR_LENGTH_W.get(persona, HAIR_LENGTH_W["man"]).items())
+    hair_length = pins.get("hair_length") or pick(
+        "hair_length", hair_rng_for("hair_length"),
+        [value for value, _ in length_pairs], [weight for _, weight in length_pairs])
 
     style_rng = hair_rng_for("hair_style")
     allowed = styles_for(texture, persona, age)
     same_length = [style for style in allowed if style_length(style) == hair_length]
-    hair = pins.get("hair_style") or style_rng.choice(same_length or allowed)
+    if "hair_style" in pins:
+        hair = pins["hair_style"]
+    elif pools.get("hair_style"):
+        kept = [style for style in (same_length or allowed)
+                if style in pools["hair_style"]]
+        hair = style_rng.choice(kept or list(pools["hair_style"]))
+    else:
+        hair = style_rng.choice(same_length or allowed)
     hair_length = style_length(hair)
 
     colour_rng = hair_rng_for("hair_color")
     colour_weights = race_colors(race_key) if race_key else COLOR_W[ti]
-    colour = colour_rng.choices(HAIR_COLORS, weights=colour_weights)[0]
+    colour = pick("hair_color", colour_rng, HAIR_COLORS, colour_weights)
     dye_chance = DYE_CHANCE[persona]
     dye_palette = DYE_COLORS_DEEP if ti >= 3 else DYE_COLORS_LIGHT
     if race_key:
@@ -894,11 +933,15 @@ def draw(
 
     # --- facial hair ------------------------------------------------------
     if persona == "man" and age >= 18:
-        facial = make_rng(slug, "facial", field_versions.get("facial", version)).choices(
-            *_weighted(FACIAL_MAN))[0]
+        facial_values = [value for value, _ in FACIAL_MAN]
+        facial_weights = [weight for _, weight in FACIAL_MAN]
+        facial = pick("facial", make_rng(
+            slug, "facial", field_versions.get("facial", version)),
+            facial_values, facial_weights)
     elif persona == "man" and age >= 15:
-        facial = make_rng(slug, "facial", field_versions.get("facial", version)).choices(
-            *_weighted([("clean-shaven", 70), ("light stubble", 30)]))[0]
+        facial = pick("facial", make_rng(
+            slug, "facial", field_versions.get("facial", version)),
+            ["clean-shaven", "light stubble"], [70, 30])
     else:
         facial = "clean-shaven"
     if "facial" in pins:
@@ -922,8 +965,10 @@ def draw(
     elif body_fat is not None:
         build_key = build_from_body_fat(body_fat, persona)
     else:
-        build_key = body_rng.choices(*_weighted(
-            list(BUILD_WEIGHTS.get(persona, BUILD_WEIGHTS["man"]).items())))[0]
+        build_pairs = list(BUILD_WEIGHTS.get(persona, BUILD_WEIGHTS["man"]).items())
+        build_key = pick("build", body_rng,
+                         [key for key, _ in build_pairs],
+                         [weight for _, weight in build_pairs])
         body_fat = body_fat_for_build(build_key, persona)
     body_fat = round(float(body_fat), 1)
     bf_band = body_fat_band(body_fat, persona)
@@ -936,27 +981,39 @@ def draw(
     shape_values = [value for value, _ in FACE_SHAPES]
     shape_weights = [weight * FACE_SHAPE_BY_BF.get(value, (1,) * 8)[bf_band]
                      for value, weight in FACE_SHAPES]
-    face_shape = face_rng_for("face_shape").choices(
-        shape_values, weights=shape_weights)[0]
-    jaw = face_rng_for("jaw").choices(*_weighted(JAW))[0]
-    nose = face_rng_for("nose").choices(
-        *(race_field(race_key, NOSE, RACE_NOSES)
-          if race_key else _weighted(NOSE)))[0]
-    mouth = face_rng_for("mouth").choices(
-        *(race_field(race_key, MOUTH, RACE_MOUTH)
-          if race_key else _weighted(MOUTH)))[0]
-    brows = face_rng_for("brows").choices(*_weighted(BROWS))[0]
-    eye_shape = face_rng_for("eye_shape").choices(
-        *(race_field(race_key, EYE_SHAPES, RACE_EYES)
-          if race_key else _weighted(EYE_SHAPES)))[0]
-    eye_colour = face_rng_for("eye_color").choices(
-        EYE_COLORS, weights=EYE_COLOR_W[ti])[0]
+    face_shape = pick("face_shape", face_rng_for("face_shape"),
+                      shape_values, shape_weights)
+    jaw_values, jaw_weights = _weighted(JAW)
+    jaw = pick("jaw", face_rng_for("jaw"), jaw_values, jaw_weights)
+    nose_values, nose_weights = (race_field(race_key, NOSE, RACE_NOSES)
+                                 if race_key else _weighted(NOSE))
+    nose = pick("nose", face_rng_for("nose"), nose_values, nose_weights)
+    mouth_values, mouth_weights = (race_field(race_key, MOUTH, RACE_MOUTH)
+                                   if race_key else _weighted(MOUTH))
+    mouth = pick("mouth", face_rng_for("mouth"), mouth_values, mouth_weights)
+    brow_values, brow_weights = _weighted(BROWS)
+    brows = pick("brows", face_rng_for("brows"), brow_values, brow_weights)
+    eye_values, eye_weights = (race_field(race_key, EYE_SHAPES, RACE_EYES)
+                               if race_key else _weighted(EYE_SHAPES))
+    eye_shape = pick("eye_shape", face_rng_for("eye_shape"),
+                     eye_values, eye_weights)
+    eye_colour = pick("eye_color", face_rng_for("eye_color"),
+                      EYE_COLORS, EYE_COLOR_W[ti])
     # Cheek and jaw fullness is body composition, not a coin flip.
-    cheekbones = pins.get("cheekbones") or CHEEK_BANDS[bf_band]
-    skin = face_rng_for("skin").choices(*_weighted(SKIN))[0]
+    if "cheekbones" in pins:
+        cheekbones = pins["cheekbones"]
+    elif pools.get("cheekbones"):
+        cheekbones = face_rng_for("cheekbones").choice(pools["cheekbones"])
+    else:
+        cheekbones = CHEEK_BANDS[bf_band]
+    skin_values, skin_weights = _weighted(SKIN)
+    skin = pick("skin", face_rng_for("skin"), skin_values, skin_weights)
     mark_rng = face_rng_for("mark")
-    mark = (mark_rng.choices(*_weighted(MARKS))[0]
-            if mark_rng.random() < MARK_CHANCE else None)
+    if pools.get("mark"):
+        mark = mark_rng.choice(pools["mark"]) or None
+    else:
+        mark = (mark_rng.choices(*_weighted(MARKS))[0]
+                if mark_rng.random() < MARK_CHANCE else None)
     score = max(1.0, min(10.0,
                          face_rng_for("attractiveness").gauss(ATTR_MEAN, ATTR_SD)))
 
@@ -1293,6 +1350,7 @@ def _draw_once(args, slug: str, field_versions: dict) -> dict:
         race=getattr(args, "race", None),
         field_versions=field_versions,
         body_fat=getattr(args, "body_fat", None),
+        pools=_pools(getattr(args, "only", [])),
     )
     if args.height:
         meta["height"] = args.height
@@ -1302,6 +1360,20 @@ def _draw_once(args, slug: str, field_versions: dict) -> dict:
         meta["weight"] = weight_from_body_fat(
             parse_height(args.height), meta["body_fat"], args.persona)
     return meta
+
+
+def _pools(values: Sequence[str]) -> Dict[str, List[str]]:
+    """``--only eye_shape=hooded|deep-set`` -> {"eye_shape": ["hooded", "deep-set"]}."""
+    out: Dict[str, List[str]] = {}
+    for value in values or ():
+        if "=" not in value:
+            raise SystemExit(f"--only expects field=V1|V2, got {value!r}")
+        field, _, raw = value.partition("=")
+        items = [item.strip() for item in raw.split("|") if item.strip()]
+        if not items:
+            raise SystemExit(f"--only {field}: no values given")
+        out.setdefault(field.strip().lower().replace("-", "_"), []).extend(items)
+    return out
 
 
 def _base_versions(args) -> dict:
@@ -1418,6 +1490,12 @@ def _add_common(parser: argparse.ArgumentParser) -> None:
                         help="body-fat percentage, the fitness axis: drives the "
                              "build, the face shape and cheek fullness (with a "
                              "height it also sets the weight)")
+    parser.add_argument("--only", action="append", default=[],
+                        metavar="FIELD=V1|V2",
+                        help="restrict a feature to a subset of values for this "
+                             "run, e.g. --only eye_shape=hooded|deep-set; repeat "
+                             "for more fields, and a value the table does not "
+                             "carry is accepted as written")
     parser.add_argument("--weights", metavar="FILE.json",
                         help="override table weights for this run")
     parser.add_argument("--race", help="skin-tone and hair-texture mix to sample "
