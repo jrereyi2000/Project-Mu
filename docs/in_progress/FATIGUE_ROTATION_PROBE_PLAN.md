@@ -1,6 +1,6 @@
 # Project Mu: Supersim Fatigue Rotation Probe Plan
 
-**Status:** **approved by JR 2026-12-14** (all four §8 recommendations accepted; see the approval note under §8); **building under `/execute-plan` (`execute-fatigue-probe`), wave 1 of 4 done** — U1 + U2 merged; U3 next. The PC waves (U4, then U5, and U6 only on a second acceptance) wait on JR's go-ahead and his PC.
+**Status:** **approved by JR 2026-12-14** (all four §8 recommendations accepted; see the approval note under §8); **built through U3 under `/execute-plan` (`execute-fatigue-probe`), waves 1–2 of 4 done** — U1, U2 and U3 merged; **U4 (the PC probe) not started: it waits on JR's go-ahead and his PC** (PC brief posted). The PC waves (U4, then U5, and U6 only on a second acceptance) wait on JR's go-ahead and his PC.
 **Builds on:** [`RB_ROTATION_MEASURE.md`](../reference/RB_ROTATION_MEASURE.md) §4–§5 (the gap and the named lever),
 [`P4_06_SUPERSIM_TUNE.md`](../reference/P4_06_SUPERSIM_TUNE.md) §3 and §8 (the loop method, the three repeats, the
 probe precedent), [`P6_05_FREEZE_DECLARATION.md`](../reference/P6_05_FREEZE_DECLARATION.md) (the freeze),
@@ -426,7 +426,7 @@ only; the session stops before U4 and posts a PC brief instead. `data/tuning/fro
 |---|---|---|---|---|---|
 | U1 carry columns in `tools/rotation_measure.py` | 1 | `exec-fatigue-u1` | `.claude/worktrees/fatigue-u1` | merged | `ce7bc126` |
 | U2 the probe-space generator `tools/rotation_space.py` | 1 | `exec-fatigue-u2` | `.claude/worktrees/fatigue-u2` | merged | `3b6815fa` |
-| U3 measure/gate/report + the `--rotation` loop hook | 2 | | | | |
+| U3 measure/gate/report + the `--rotation` loop hook | 2 | `exec-fatigue-u3` | `.claude/worktrees/fatigue-u3` | merged | `841152c8` |
 | U4 the PC probe run | 3 | — | — | not started: waits on JR's PC (PC brief posted) | — |
 | U5 the committed report | 4 | — | — | not started: needs U4's data | — |
 | U6 (conditional) version, mod, verification | after acceptance | — | — | not started: needs U5 and JR's acceptance | — |
@@ -444,3 +444,21 @@ only; the session stops before U4 and posts a PC brief instead. `data/tuning/fro
   and refuses a value outside its §2.1 range. **The §3 spike passed on `main`:** `--check` prints `13 ops, 0 overlap,
   matches mu_supersim_p4_final` (11 base + 2 fields), and `supersim_loop --run fatigue-dry --space … --dry-run` wrote and
   validated a 13-op recipe (`base_ops: 11, tuned_ops: 2`), so R6 (the whole-asset rewrite) is answered with no PC.
+
+**As built (wave 2).**
+
+- **U3** (`6bace93d`): `engines/tuning/rotation_probe.py` — `ingest_and_measure` (the loader command exactly as §2.4
+  writes it, through the loop's runner; a failed ingest or read is `StepFailed`, and a database not named
+  `madden_tune_*` is refused), `measure` (read-only through `tools/rotation_measure`'s own helpers: carry splits,
+  HB depth, shares with the WR1 control, the QB/WR leak, and the restored gap, which is **0** on a fresh save or an
+  ingest problem otherwise), `gate` (A ≤ 0.210, B no stat beyond 2.0 widths, C report-only at the loop's 0.03
+  `NOISE_FLOOR`), `rb1_guard` (190–230) and `decision` (§2.6 unchanged, every failed guard named). **audit-cp's M-4847
+  suggestion is built as a label:** a point whose RB2/RB3+ carries rose while the team RB total stayed flat is marked
+  `redistribution_only: true` and counted separately; the approved rule itself is untouched.
+- **The loop hook** is one opt-in flag: `supersim_loop --rotation` appends `"rotation": [<r0>, <r1>, <r2>]` to the
+  scored entry and writes `iter_<N>/rotation_<k>.json` beside each snapshot; off, the command, the log and every file
+  are byte-identical to before (the new tests pin both halves).
+- **Verified on `main`:** `tests/test_rotation_probe.py` + `tests/test_tuning_loop.py` 130 passed (172 with the U1/U2
+  files), the §3 spike's `supersim_loop --dry-run` still writes and validates a 13-op recipe, and
+  `rotation_probe report --runs /tmp/nonexistent-run` exits 2 with a message. No live database, no season, no PC;
+  `data/tuning/frozen.json` is byte-untouched (sha unchanged since 2026-12-13).
