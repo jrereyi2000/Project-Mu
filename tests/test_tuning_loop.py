@@ -1786,3 +1786,99 @@ def test_a_retried_iteration_takes_its_own_attempt_dir(tmp_path):
     assert first.exists()                             # the failed attempt's evidence is kept
     log = S.read_log(out["run_dir"])
     assert len(log) == 1 and log[0]["iter"] == 0 and log[0]["change"] is None
+
+
+# ---------- supersim_loop: the --rotation hook (FATIGUE_ROTATION_PROBE_PLAN §2.5) ----------
+
+def _ingests(calls):
+    return [c for c in calls if c[1:3] == ["-m", "pipeline.watch_save"]]
+
+
+def test_a_run_without_rotation_runs_no_ingest_and_adds_no_log_key(tmp_path, monkeypatch):
+    """Off by default: no loader command, no rotation file and no new `log.jsonl` key — today's run."""
+    from engines.tuning import rotation_probe as RP
+    monkeypatch.setattr(RP, "measure", lambda *a, **k: pytest.fail("measure must not run without --rotation"))
+    calls = []
+    out, _ = _route_run(tmp_path, _fake_runner(calls, str(tmp_path / "ModData"), str(tmp_path / "builds")))
+
+    assert _ingests(calls) == []
+    entry, = S.read_log(out["run_dir"])
+    assert "rotation" not in entry
+    assert not (Path(out["run_dir"]) / "iter_000" / "rotation_0.json").exists()
+
+
+def test_rotation_on_ingests_and_measures_every_repeat_in_order(tmp_path, monkeypatch):
+    """On: each repeat loads its save into `madden_tune_<run>_r<k>` after it scores, then measures it."""
+    from engines.tuning import rotation_probe as RP
+    measured = []
+
+    def measure(dsn, **kw):
+        measured.append(dsn)
+        return {"db": dsn, "carries": {}, "shares": {}, "n_team_seasons": 32}
+
+    monkeypatch.setattr(RP, "measure", measure)
+    calls = []
+    out, _ = _route_run(tmp_path, _fake_runner(calls, str(tmp_path / "ModData"), str(tmp_path / "builds")),
+                        repeats=3, rotation=True)
+
+    ingests = _ingests(calls)
+    assert len(ingests) == 3
+    nodes = [i for i, c in enumerate(calls) if c[0] == "node"]
+    ingest_at = [i for i, c in enumerate(calls) if c[1:3] == ["-m", "pipeline.watch_save"]]
+    assert len(nodes) == 3 and all(node < ingest for node, ingest in zip(nodes, ingest_at))
+    assert [c[c.index("--dsn") + 1] for c in ingests] == ["madden_tune_unit_r0", "madden_tune_unit_r1",
+                                                          "madden_tune_unit_r2"]
+    assert [c[3] for c in ingests] == ["/saves/CAREER-TUNE-unit"] * 3
+    for cmd in ingests:                                # the plan's argument order, --no-engines included
+        assert cmd[4:7] == ["--once", "--dsn", cmd[6]]
+        assert cmd[7:] == ["--auto-init", "--no-engines", "--no-articles", "--no-league-office", "--no-freeze"]
+    assert measured == ["madden_tune_unit_r0", "madden_tune_unit_r1", "madden_tune_unit_r2"]
+
+    entry, = S.read_log(out["run_dir"])
+    assert [b["db"] for b in entry["rotation"]] == measured
+    assert len(entry["rotation"]) == 3
+    it_dir = Path(out["run_dir"]) / "iter_000"
+    for k in range(3):
+        assert json.loads((it_dir / f"rotation_{k}.json").read_text())["db"] == measured[k]
+
+
+def test_a_failing_rotation_ingest_appends_no_scored_entry(tmp_path, monkeypatch):
+    """Fail closed (§2.5): a failed ingest is a StepFailed and the iteration scores nothing."""
+    from engines.tuning import rotation_probe as RP
+    monkeypatch.setattr(RP, "measure", lambda *a, **k: pytest.fail("measure must not run on a failed ingest"))
+    targets = {"meta": {"seasons": [2015, 2025]},
+               "stats": {"league.points_per_team_game": {"mean": 22.0, "lo": 21.0, "hi": 23.0, "n": 11}}}
+    tpath = tmp_path / "targets.json"
+    tpath.write_text(json.dumps(targets))
+    builds, moddata = str(tmp_path / "builds"), str(tmp_path / "ModData")
+    receipt = receipt_runner([], moddata, builds)
+
+    def runner(cmd, **kw):
+        if cmd[1:3] == ["-m", "pipeline.watch_save"]:
+            return types.SimpleNamespace(returncode=5, stdout="", stderr="the loader refused the save")
+        return receipt(cmd, **kw)
+
+    with pytest.raises(S.StepFailed, match="rotation ingest"):
+        S.run("unit", FIELDS, max_iters=1, check_ebx=lambda: True, runner=runner, targets_path=str(tpath),
+              runs_dir=str(tmp_path / "runs"), builds_root=builds, saves_dir="/saves", moddata=moddata,
+              python="py", report=lambda line: None, close_madden=lambda: None, rotation=True)
+
+    assert S.read_log(str(tmp_path / "runs" / "unit")) == []
+    assert not (tmp_path / "runs" / "unit" / "iter_000" / "rotation_0.json").exists()
+
+
+def test_the_cli_passes_rotation_through_to_the_loop(tmp_path, monkeypatch):
+    space = tmp_path / "space.json"
+    space.write_text(json.dumps({"fields": FIELDS, "base_ops": []}))
+    got = {}
+
+    def fake_run(name, fields, **kw):
+        got.update(name=name, **kw)
+        return {"run_dir": str(tmp_path / "runs" / name), "iterations": [], "state": {"best": None}}
+
+    monkeypatch.setattr(S, "run", fake_run)
+    assert S.main(["--run", "unit", "--space", str(space), "--rotation"]) == 0
+    assert got["rotation"] is True
+    got.clear()
+    assert S.main(["--run", "unit", "--space", str(space)]) == 0     # off by default
+    assert got["rotation"] is False
