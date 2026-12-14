@@ -450,6 +450,10 @@ _WEEK_TRUNCATED = re.compile(r"\b20\d\d\s*[.:,]?\s*WEEK\s*[0-9IL|!O]{1,2}\s*[\]\
 # that merely mentions "Week 18 Top Performer" is not a week line, and the real WILDCARD-week hub
 # carries exactly that ticker beside its "WILDCARD" header.
 _WEEK_N_RE = re.compile(r"^\s*WEEK\s*[0-9IL|!O]{1,2}\s*$")
+# OCR's measured three-letter form of the drawn `WEEK` (the second E lost): the 2026-12-14 fatigue
+# frame `0190_HUB_WEEKLY` reads `2026: WEK 12` for a drawn `2026: WEEK 12`. Only the header line's
+# own word right after the year counts (M-4878); the week still comes from the drawn pixels.
+_WEEK_SHORT = re.compile(r"WEK")
 _PHASE_RE = re.compile(r"\b(20\d\d)\s*[.:,]\s*([A-Z][A-Z &\-]{2,30})")
 # A year and a WEEK-like token as the line's own last token, or with one short token in the digit
 # cell after it: the header shape whose week digit OCR dropped or replaced (audit-c1 M-4342 N2).
@@ -567,7 +571,7 @@ def _weekless_header_year(frame):
                 if index + 1 >= len(ordered):
                     continue
                 after = str(ordered[index + 1].get("text") or "").strip().upper()
-                if not after.startswith("WEEK"):
+                if not (after.startswith("WEEK") or _WEEK_SHORT.fullmatch(after)):
                     continue
                 try:
                     wy = float(ordered[index + 1]["box"][1])
@@ -772,17 +776,22 @@ def read_header(frame):
                     if reread is not None and reread != week:
                         week = None
                 return {"year": year, "phase": "WEEK", "week": week}
+    positioned = _header_position_line(frame)
     for line in frame.lines:
         m = _PHASE_RE.search(str(line).upper())
         if m:
             phase = norm(m.group(2))
-            if phase.startswith("WEEK"):
+            if phase.startswith("WEEK") or (
+                    _WEEK_SHORT.fullmatch(phase)
+                    and _short_week_header_position(frame, positioned.get(norm(line)))):
                 # A regular-season header whose digit OCR mangled into a word or glyph
                 # ("2026: WEEK a", live week 4, M-1790; "2027: WEEKI]" / "WEEKl", M-4316 F3) is
                 # not a phase of its own. Never hand back a phase named WEEKI: `_headers_agree`
                 # would compare it against a WEEK save as two different phases and accept any
                 # week. The band reads the digit's own cell below; with no cell read the line is
                 # a WEEK header with no week rather than no header at all (M-4342 N2).
+                # OCR's three-letter `WEK` is the same week word only in the hub header's own
+                # measured band (M-4878); anywhere else it stays the parent's own phase read.
                 continue
             return {"year": int(m.group(1)), "phase": phase, "week": None}
     band = header_band.read_band_header(frame)
@@ -827,7 +836,6 @@ def read_header(frame):
     # shape — names the round; a bare round word is no read at all.
     week_line = any(_WEEK_N_RE.search(norm(line)) for line in frame.lines)
     ambiguous = len(_phase_label_names(frame)) >= 2
-    positioned = _header_position_line(frame)
     width, height = header_band._frame_dimensions(frame)
     gated = bool(width and height and positioned)
     for word in PHASE_WORDS:
@@ -919,6 +927,24 @@ def _in_header_position(frame, words):
     except (KeyError, IndexError, TypeError, ValueError):
         return False
     return 0.10 <= by / height <= 0.26 and bx / width <= 0.18
+
+
+def _short_week_header_position(frame, words):
+    """True when a `WEK` line's year word sits in the header band's own measured box (M-4878).
+
+    The three-letter `WEK` is the hub's own week word only where the band's readers look for it
+    (`header_band._anchor_words` / `_header_words`: `0.10 <= y/H <= 0.23`, `x/W <= 0.18`). The
+    stricter band gate is on purpose here: a `WEK` the band refuses must keep the caller's own
+    phase read, never fall through to "no header" (which `_verify_loaded` accepts against any
+    save). A frame with no geometry keeps the parent's read."""
+    width, height = header_band._frame_dimensions(frame)
+    if not width or not height or not words:
+        return False
+    try:
+        bx, by = float(words[0]["box"][0]), float(words[0]["box"][1])
+    except (KeyError, IndexError, TypeError, ValueError):
+        return False
+    return 0.10 <= by / height <= 0.23 and bx / width <= 0.18
 
 
 def _week_header_unread(head):

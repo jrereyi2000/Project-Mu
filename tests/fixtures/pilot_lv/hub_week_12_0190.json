@@ -1,0 +1,1178 @@
+{
+ "step": 190,
+ "screen": "HUB_WEEKLY",
+ "png": "hub_week_12_0190.png",
+ "lines": [
+  "z",
+  "GAMEDAY",
+  "WEEKLY HUB",
+  "MANAGE ROSTER",
+  "COACH CENTRAL",
+  "LEAGUE",
+  "OPTIONS",
+  "C",
+  "F",
+  "0",
+  "Q",
+  "106",
+  "63/65",
+  "LVL 7 [C] D. CANALES",
+  "2026: WEK 12",
+  "@ BUCCANEERS (4-6-0)",
+  "IS JANSEN",
+  "PUSHING FOR A",
+  "LONG-TERM DEAL?",
+  "Engage in negotiations with",
+  "Jansen - LS (77).",
+  "UPGRADES",
+  "AVAILABLE FOR",
+  "Delegate",
+  "Cole Harrington| GM",
+  "e",
+  "PRACTICE",
+  "PANTHERS PLAYERS",
+  "\"Ill handle it, but getting a deal",
+  "AVAILABLE",
+  "done wil likely cost more than",
+  "View players with upgrades",
+  "you're expecting.\"",
+  "Training Complete",
+  "available",
+  "U",
+  "R",
+  "News Center",
+  "Week 10 NFC Defensive Player of the Week MIKE Mack Wilson Sr (11 Tackles, 0 TFL)",
+  "8:15 PM CT",
+  "THURSDAY",
+  "SELECT",
+  "HOLD TO DELEGATE",
+  "!TAB CREATE SAVEPOINT",
+  "BACK",
+  "T",
+  "PROFILE UNAVAILABLE"
+ ],
+ "words": [
+  {
+   "text": "z",
+   "box": [
+    72,
+    20,
+    27,
+    31
+   ],
+   "line": 0
+  },
+  {
+   "text": "GAMEDAY",
+   "box": [
+    136,
+    19,
+    75,
+    32
+   ],
+   "line": 1
+  },
+  {
+   "text": "WEEKLY",
+   "box": [
+    241,
+    19,
+    69,
+    32
+   ],
+   "line": 2
+  },
+  {
+   "text": "HUB",
+   "box": [
+    311,
+    19,
+    39,
+    32
+   ],
+   "line": 2
+  },
+  {
+   "text": "MANAGE",
+   "box": [
+    385,
+    19,
+    64,
+    32
+   ],
+   "line": 3
+  },
+  {
+   "text": "ROSTER",
+   "box": [
+    455,
+    19,
+    64,
+    32
+   ],
+   "line": 3
+  },
+  {
+   "text": "COACH",
+   "box": [
+    556,
+    19,
+    53,
+    32
+   ],
+   "line": 4
+  },
+  {
+   "text": "CENTRAL",
+   "box": [
+    615,
+    19,
+    75,
+    32
+   ],
+   "line": 4
+  },
+  {
+   "text": "LEAGUE",
+   "box": [
+    721,
+    17,
+    67,
+    33
+   ],
+   "line": 5
+  },
+  {
+   "text": "OPTIONS",
+   "box": [
+    817,
+    19,
+    75,
+    32
+   ],
+   "line": 6
+  },
+  {
+   "text": "C",
+   "box": [
+    920,
+    17,
+    36,
+    36
+   ],
+   "line": 7
+  },
+  {
+   "text": "F",
+   "box": [
+    1224,
+    25,
+    20,
+    17
+   ],
+   "line": 8
+  },
+  {
+   "text": "0",
+   "box": [
+    1253,
+    24,
+    13,
+    21
+   ],
+   "line": 9
+  },
+  {
+   "text": "Q",
+   "box": [
+    1299,
+    21,
+    32,
+    28
+   ],
+   "line": 10
+  },
+  {
+   "text": "106",
+   "box": [
+    1332,
+    20,
+    31,
+    31
+   ],
+   "line": 11
+  },
+  {
+   "text": "63/65",
+   "box": [
+    1428,
+    16,
+    55,
+    37
+   ],
+   "line": 12
+  },
+  {
+   "text": "LVL",
+   "box": [
+    1545,
+    17,
+    29,
+    32
+   ],
+   "line": 13
+  },
+  {
+   "text": "7",
+   "box": [
+    1587,
+    17,
+    9,
+    33
+   ],
+   "line": 13
+  },
+  {
+   "text": "[C]",
+   "box": [
+    1612,
+    17,
+    25,
+    33
+   ],
+   "line": 13
+  },
+  {
+   "text": "D.",
+   "box": [
+    1639,
+    19,
+    20,
+    33
+   ],
+   "line": 13
+  },
+  {
+   "text": "CANALES",
+   "box": [
+    1660,
+    19,
+    64,
+    35
+   ],
+   "line": 13
+  },
+  {
+   "text": "2026:",
+   "box": [
+    225,
+    141,
+    43,
+    28
+   ],
+   "line": 14
+  },
+  {
+   "text": "WEK",
+   "box": [
+    272,
+    141,
+    33,
+    28
+   ],
+   "line": 14
+  },
+  {
+   "text": "12",
+   "box": [
+    309,
+    141,
+    17,
+    28
+   ],
+   "line": 14
+  },
+  {
+   "text": "@",
+   "box": [
+    231,
+    163,
+    13,
+    36
+   ],
+   "line": 15
+  },
+  {
+   "text": "BUCCANEERS",
+   "box": [
+    248,
+    163,
+    132,
+    36
+   ],
+   "line": 15
+  },
+  {
+   "text": "(4-6-0)",
+   "box": [
+    385,
+    163,
+    91,
+    36
+   ],
+   "line": 15
+  },
+  {
+   "text": "IS",
+   "box": [
+    108,
+    471,
+    40,
+    57
+   ],
+   "line": 16
+  },
+  {
+   "text": "JANSEN",
+   "box": [
+    147,
+    471,
+    125,
+    59
+   ],
+   "line": 16
+  },
+  {
+   "text": "PUSHING",
+   "box": [
+    116,
+    523,
+    147,
+    53
+   ],
+   "line": 17
+  },
+  {
+   "text": "FOR",
+   "box": [
+    265,
+    523,
+    68,
+    53
+   ],
+   "line": 17
+  },
+  {
+   "text": "A",
+   "box": [
+    337,
+    523,
+    23,
+    53
+   ],
+   "line": 17
+  },
+  {
+   "text": "LONG-TERM",
+   "box": [
+    109,
+    571,
+    204,
+    55
+   ],
+   "line": 18
+  },
+  {
+   "text": "DEAL?",
+   "box": [
+    328,
+    571,
+    101,
+    55
+   ],
+   "line": 18
+  },
+  {
+   "text": "Engage",
+   "box": [
+    113,
+    641,
+    65,
+    27
+   ],
+   "line": 19
+  },
+  {
+   "text": "in",
+   "box": [
+    184,
+    641,
+    13,
+    27
+   ],
+   "line": 19
+  },
+  {
+   "text": "negotiations",
+   "box": [
+    207,
+    641,
+    111,
+    27
+   ],
+   "line": 19
+  },
+  {
+   "text": "with",
+   "box": [
+    325,
+    641,
+    36,
+    27
+   ],
+   "line": 19
+  },
+  {
+   "text": "Jansen",
+   "box": [
+    117,
+    661,
+    57,
+    27
+   ],
+   "line": 20
+  },
+  {
+   "text": "-",
+   "box": [
+    184,
+    661,
+    9,
+    27
+   ],
+   "line": 20
+  },
+  {
+   "text": "LS",
+   "box": [
+    197,
+    661,
+    17,
+    27
+   ],
+   "line": 20
+  },
+  {
+   "text": "(77).",
+   "box": [
+    224,
+    661,
+    41,
+    27
+   ],
+   "line": 20
+  },
+  {
+   "text": "UPGRADES",
+   "box": [
+    904,
+    675,
+    179,
+    52
+   ],
+   "line": 21
+  },
+  {
+   "text": "AVAILABLE",
+   "box": [
+    905,
+    719,
+    173,
+    52
+   ],
+   "line": 22
+  },
+  {
+   "text": "FOR",
+   "box": [
+    1083,
+    720,
+    63,
+    51
+   ],
+   "line": 22
+  },
+  {
+   "text": "Delegate",
+   "box": [
+    185,
+    733,
+    85,
+    29
+   ],
+   "line": 23
+  },
+  {
+   "text": "Cole",
+   "box": [
+    187,
+    759,
+    32,
+    23
+   ],
+   "line": 24
+  },
+  {
+   "text": "Harrington|",
+   "box": [
+    228,
+    759,
+    89,
+    23
+   ],
+   "line": 24
+  },
+  {
+   "text": "GM",
+   "box": [
+    320,
+    759,
+    20,
+    23
+   ],
+   "line": 24
+  },
+  {
+   "text": "e",
+   "box": [
+    408,
+    748,
+    11,
+    11
+   ],
+   "line": 25
+  },
+  {
+   "text": "PRACTICE",
+   "box": [
+    516,
+    737,
+    156,
+    55
+   ],
+   "line": 26
+  },
+  {
+   "text": "PANTHERS",
+   "box": [
+    912,
+    764,
+    156,
+    53
+   ],
+   "line": 27
+  },
+  {
+   "text": "PLAYERS",
+   "box": [
+    1084,
+    765,
+    132,
+    53
+   ],
+   "line": 27
+  },
+  {
+   "text": "\"Ill",
+   "box": [
+    108,
+    792,
+    37,
+    33
+   ],
+   "line": 28
+  },
+  {
+   "text": "handle",
+   "box": [
+    148,
+    792,
+    53,
+    33
+   ],
+   "line": 28
+  },
+  {
+   "text": "it,",
+   "box": [
+    208,
+    792,
+    21,
+    33
+   ],
+   "line": 28
+  },
+  {
+   "text": "but",
+   "box": [
+    231,
+    792,
+    32,
+    35
+   ],
+   "line": 28
+  },
+  {
+   "text": "getting",
+   "box": [
+    269,
+    793,
+    60,
+    33
+   ],
+   "line": 28
+  },
+  {
+   "text": "a",
+   "box": [
+    336,
+    793,
+    9,
+    33
+   ],
+   "line": 28
+  },
+  {
+   "text": "deal",
+   "box": [
+    353,
+    793,
+    40,
+    35
+   ],
+   "line": 28
+  },
+  {
+   "text": "AVAILABLE",
+   "box": [
+    508,
+    787,
+    183,
+    52
+   ],
+   "line": 29
+  },
+  {
+   "text": "done",
+   "box": [
+    112,
+    819,
+    45,
+    27
+   ],
+   "line": 30
+  },
+  {
+   "text": "wil",
+   "box": [
+    165,
+    819,
+    24,
+    27
+   ],
+   "line": 30
+  },
+  {
+   "text": "likely",
+   "box": [
+    192,
+    819,
+    45,
+    27
+   ],
+   "line": 30
+  },
+  {
+   "text": "cost",
+   "box": [
+    245,
+    819,
+    41,
+    27
+   ],
+   "line": 30
+  },
+  {
+   "text": "more",
+   "box": [
+    291,
+    819,
+    45,
+    27
+   ],
+   "line": 30
+  },
+  {
+   "text": "than",
+   "box": [
+    344,
+    819,
+    41,
+    27
+   ],
+   "line": 30
+  },
+  {
+   "text": "View",
+   "box": [
+    909,
+    825,
+    37,
+    28
+   ],
+   "line": 31
+  },
+  {
+   "text": "players",
+   "box": [
+    960,
+    825,
+    61,
+    28
+   ],
+   "line": 31
+  },
+  {
+   "text": "with",
+   "box": [
+    1031,
+    825,
+    32,
+    28
+   ],
+   "line": 31
+  },
+  {
+   "text": "upgrades",
+   "box": [
+    1073,
+    825,
+    88,
+    28
+   ],
+   "line": 31
+  },
+  {
+   "text": "you're",
+   "box": [
+    112,
+    839,
+    55,
+    31
+   ],
+   "line": 32
+  },
+  {
+   "text": "expecting.\"",
+   "box": [
+    173,
+    839,
+    101,
+    31
+   ],
+   "line": 32
+  },
+  {
+   "text": "Training",
+   "box": [
+    511,
+    847,
+    71,
+    28
+   ],
+   "line": 33
+  },
+  {
+   "text": "Complete",
+   "box": [
+    591,
+    847,
+    88,
+    29
+   ],
+   "line": 33
+  },
+  {
+   "text": "available",
+   "box": [
+    908,
+    851,
+    77,
+    23
+   ],
+   "line": 34
+  },
+  {
+   "text": "U",
+   "box": [
+    1503,
+    939,
+    91,
+    91
+   ],
+   "line": 35
+  },
+  {
+   "text": "R",
+   "box": [
+    35,
+    961,
+    35,
+    35
+   ],
+   "line": 36
+  },
+  {
+   "text": "News",
+   "box": [
+    83,
+    959,
+    96,
+    37
+   ],
+   "line": 37
+  },
+  {
+   "text": "Center",
+   "box": [
+    188,
+    960,
+    108,
+    37
+   ],
+   "line": 37
+  },
+  {
+   "text": "Week",
+   "box": [
+    448,
+    969,
+    47,
+    27
+   ],
+   "line": 38
+  },
+  {
+   "text": "10",
+   "box": [
+    497,
+    969,
+    19,
+    27
+   ],
+   "line": 38
+  },
+  {
+   "text": "NFC",
+   "box": [
+    524,
+    969,
+    37,
+    27
+   ],
+   "line": 38
+  },
+  {
+   "text": "Defensive",
+   "box": [
+    569,
+    969,
+    89,
+    27
+   ],
+   "line": 38
+  },
+  {
+   "text": "Player",
+   "box": [
+    663,
+    969,
+    59,
+    27
+   ],
+   "line": 38
+  },
+  {
+   "text": "of",
+   "box": [
+    724,
+    969,
+    20,
+    27
+   ],
+   "line": 38
+  },
+  {
+   "text": "the",
+   "box": [
+    751,
+    969,
+    28,
+    27
+   ],
+   "line": 38
+  },
+  {
+   "text": "Week",
+   "box": [
+    787,
+    969,
+    45,
+    27
+   ],
+   "line": 38
+  },
+  {
+   "text": "MIKE",
+   "box": [
+    840,
+    969,
+    41,
+    27
+   ],
+   "line": 38
+  },
+  {
+   "text": "Mack",
+   "box": [
+    893,
+    969,
+    47,
+    27
+   ],
+   "line": 38
+  },
+  {
+   "text": "Wilson",
+   "box": [
+    947,
+    969,
+    55,
+    27
+   ],
+   "line": 38
+  },
+  {
+   "text": "Sr",
+   "box": [
+    1009,
+    969,
+    19,
+    27
+   ],
+   "line": 38
+  },
+  {
+   "text": "(11",
+   "box": [
+    1032,
+    969,
+    23,
+    27
+   ],
+   "line": 38
+  },
+  {
+   "text": "Tackles,",
+   "box": [
+    1063,
+    969,
+    73,
+    27
+   ],
+   "line": 38
+  },
+  {
+   "text": "0",
+   "box": [
+    1139,
+    969,
+    11,
+    27
+   ],
+   "line": 38
+  },
+  {
+   "text": "TFL)",
+   "box": [
+    1156,
+    969,
+    44,
+    28
+   ],
+   "line": 38
+  },
+  {
+   "text": "8:15",
+   "box": [
+    1659,
+    971,
+    41,
+    36
+   ],
+   "line": 39
+  },
+  {
+   "text": "PM",
+   "box": [
+    1707,
+    971,
+    24,
+    36
+   ],
+   "line": 39
+  },
+  {
+   "text": "CT",
+   "box": [
+    1743,
+    971,
+    24,
+    36
+   ],
+   "line": 39
+  },
+  {
+   "text": "THURSDAY",
+   "box": [
+    1689,
+    956,
+    53,
+    19
+   ],
+   "line": 40
+  },
+  {
+   "text": "SELECT",
+   "box": [
+    92,
+    1032,
+    48,
+    36
+   ],
+   "line": 41
+  },
+  {
+   "text": "HOLD",
+   "box": [
+    203,
+    1039,
+    35,
+    27
+   ],
+   "line": 42
+  },
+  {
+   "text": "TO",
+   "box": [
+    243,
+    1039,
+    12,
+    27
+   ],
+   "line": 42
+  },
+  {
+   "text": "DELEGATE",
+   "box": [
+    260,
+    1039,
+    65,
+    27
+   ],
+   "line": 42
+  },
+  {
+   "text": "!TAB",
+   "box": [
+    347,
+    1039,
+    24,
+    27
+   ],
+   "line": 43
+  },
+  {
+   "text": "CREATE",
+   "box": [
+    387,
+    1039,
+    47,
+    27
+   ],
+   "line": 43
+  },
+  {
+   "text": "SAVEPOINT",
+   "box": [
+    439,
+    1039,
+    69,
+    27
+   ],
+   "line": 43
+  },
+  {
+   "text": "BACK",
+   "box": [
+    571,
+    1033,
+    36,
+    32
+   ],
+   "line": 44
+  },
+  {
+   "text": "T",
+   "box": [
+    1345,
+    1033,
+    35,
+    37
+   ],
+   "line": 45
+  },
+  {
+   "text": "PROFILE",
+   "box": [
+    1545,
+    1041,
+    52,
+    23
+   ],
+   "line": 46
+  },
+  {
+   "text": "UNAVAILABLE",
+   "box": [
+    1601,
+    1041,
+    93,
+    23
+   ],
+   "line": 46
+  }
+ ],
+ "hash": "7c48c8e0f038f8c0",
+ "loaded_franchise": "TUNE-FATBASE",
+ "t": 1797246156.248,
+ "timing_ms": {
+  "capture": 85.8,
+  "ocr": 1592.2,
+  "save": 170.9,
+  "classify": 2.2
+ },
+ "transport": "daemon",
+ "ocr_backend": "cpu",
+ "note": "M-4878 fatigue-probe week-12 frame: data/tuning/runs/fatigue-base/iter_000/pilot_0/steps/0190_HUB_WEEKLY.* (drawn 2026: WEEK 12; OCR read 2026: WEK 12)."
+}
