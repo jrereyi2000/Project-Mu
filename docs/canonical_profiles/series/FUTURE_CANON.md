@@ -1,6 +1,10 @@
 # Future canon — events the timeline is heading toward
 
 **Status:** living register · 2026-12-13
+**How the season becomes a book:** the live capture and the retrospective
+season summary are in [`SEASON_WORKFLOW.md`](SEASON_WORKFLOW.md); this
+register is reconciled at the season summary.
+
 **Why:** JR wants the future touch points written down as canon events, so
 the weekly timeline can steer toward them without inventing them late.
 This is not a chapter outline; it is the register of events that will
