@@ -22,12 +22,11 @@ that the room eventually empties and the standard has to become his own.
   call him it** — the Magic Johnson rule. Origin: he boxed before football
   and it was his first love; at USC a teammate catches him shadowboxing
   and says "Apollo Creed over here." The room shortens it to Apollo
-  whenever he does it. A couple of weeks later a teammate points out that
-  Apollo is also the god of archery — hyper-accurate — and the room
-  assumes that is where it came from. The joke becomes the story. A sports
-  writer picks it up (possibly misreading it as the archer) and the public
-  believes it; teammates are the ones who later tell the real Apollo Creed
-  origin. No family correction.
+  whenever he does it. A sports writer hears the room calling him Apollo,
+  assumes it is the god of archery — hyper-accurate — and writes how
+  fitting it is. The public believes it; the room knows the boxing origin
+  and lets it ride. Teammates later tell the real Apollo Creed story. No
+  family correction.
 - **Family / friends:** family calls him **George**; friends and teammates
   call him **G**, later Cap. No family nickname.
 - **Fan secondary:** **"King George"** — level 2, fans and merch only.

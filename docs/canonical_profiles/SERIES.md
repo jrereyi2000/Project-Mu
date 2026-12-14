@@ -152,6 +152,9 @@ The phone issue for the same week is generated from the same beat sheet
 (`state/phone/<player>/weeks/<week>/packet.md`), not from the chapter
 prose, so the two cannot drift.
 
+**Future canon events** (the gates the timeline is heading toward — the
+knee, the 8→6 switch, Apollo at USC, King George, the draft and the
+convergence) are registered in [`series/FUTURE_CANON.md`](series/FUTURE_CANON.md).
 **Nickname usage** (levels, audiences, the Apollo correction lore) is
 in [`series/NICKNAME_USAGE.md`](series/NICKNAME_USAGE.md). **Signature celebrations** are recorded in
 [`series/CELEBRATIONS.md`](series/CELEBRATIONS.md): each main's move should

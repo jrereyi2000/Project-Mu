@@ -24,7 +24,7 @@ the ledger.
 
 | Name | Character | Level | Mode | Who uses it | First use | Notes |
 |---|---|---|---|---|---|---|
-| **Apollo** | Crawford | **5 (public, eventual)** | conversational | media, fans, teammates — **not friends or family** | USC (2031), a locker-room joke after he shadowboxes; a sports writer amplifies it | The public name; the Magic Johnson rule. The archery angle is a room misread; the real origin is boxing and Apollo Creed. |
+| **Apollo** | Crawford | **5 (public, eventual)** | conversational | media, fans, teammates — **not friends or family** | USC (2031), a locker-room joke after he shadowboxes; a sports writer amplifies it | The public name; the Magic Johnson rule. The archery angle is the sports writer's assumption; the real origin is boxing and Apollo Creed. |
 | **G** | Crawford | **2** | private / friends | Deshawn, teammates | always | Friends and the locker room; family says George. |
 | **King George** | Crawford | **2** | fan / merch | fans and merch only | NFL | George does not acknowledge it until he wins MVP and the Super Bowl in the same season; the crown is reserved for that night. |
 | **GC10** | Crawford | **2** | merch / scoreboard | broadcast lower-thirds, merch | college/NFL | Initials + number; not spoken much. |
@@ -47,12 +47,13 @@ the ledger.
    answers it. In conversation he is Ka'Von or KF2.
 3. **The Apollo correction is lore, not a retcon.** The name starts at
    USC as a locker-room joke ("Apollo Creed over here," after he
-   shadowboxes). A teammate later points out Apollo is the god of archery,
-   and the room assumes that is the origin; a sports writer picks it up
-   and the public believes it. **Teammates** are the ones who later tell
-   the real story — Apollo Creed, the boxer — on a podcast or in an
-   interview. Crawford never corrects it himself; he lets the assumption
-   stand. No family member is needed for the correction.
+   shadowboxes). A sports writer hears the room calling him Apollo,
+   assumes the god of archery, and writes how fitting it is; the public
+   believes it. **Teammates** are the ones who later tell the real story —
+   Apollo Creed, the boxer — on a podcast or in an interview. Crawford
+   never corrects it himself; he lets the assumption stand. No family
+   member is needed for the correction, and no teammate has to point the
+   archery angle out.
 4. **Level 5 is public only (the Magic Johnson rule).** Friends and
    family do **not** adopt the public name: his family calls him George,
    and friends and teammates call him G. A stranger who calls him George
