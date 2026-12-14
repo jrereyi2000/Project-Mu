@@ -1,6 +1,6 @@
 # Project Mu: Supersim Fatigue Rotation Probe Plan
 
-**Status:** **approved by JR 2026-12-14** (all four §8 recommendations accepted; see the approval note under §8). Nothing built yet — the waves run on JR's go-ahead.
+**Status:** **approved by JR 2026-12-14** (all four §8 recommendations accepted; see the approval note under §8); **building under `/execute-plan` (`execute-fatigue-probe`), wave 1 of 4** — U1 + U2 in parallel, then U3. The PC waves (U4, then U5, and U6 only on a second acceptance) wait on JR's go-ahead and his PC.
 **Builds on:** [`RB_ROTATION_MEASURE.md`](../reference/RB_ROTATION_MEASURE.md) §4–§5 (the gap and the named lever),
 [`P4_06_SUPERSIM_TUNE.md`](../reference/P4_06_SUPERSIM_TUNE.md) §3 and §8 (the loop method, the three repeats, the
 probe precedent), [`P6_05_FREEZE_DECLARATION.md`](../reference/P6_05_FREEZE_DECLARATION.md) (the freeze),
@@ -416,3 +416,17 @@ Q4: the five core points first (≈2 h of PC time), the extensions only if a tar
 
 Approval is not a build order: the four waves wait on JR's go-ahead, the PC waves ask him before every block,
 and nothing here changes a constant until a value is accepted and declared.
+
+## 9. Build log
+
+`execute-fatigue-probe` (deepseek-v4.1-flash), `/execute-plan` under HANDOFF M-4848. Scope: waves 1–2 (U1, U2, U3)
+only; the session stops before U4 and posts a PC brief instead. `data/tuning/frozen.json` is untouched by U1–U3.
+
+| Unit | Wave | Branch | Worktree | Result | Merge |
+|---|---|---|---|---|---|
+| U1 carry columns in `tools/rotation_measure.py` | 1 | | | | |
+| U2 the probe-space generator `tools/rotation_space.py` | 1 | | | | |
+| U3 measure/gate/report + the `--rotation` loop hook | 2 | | | | |
+| U4 the PC probe run | 3 | — | — | not started: waits on JR's PC (PC brief posted) | — |
+| U5 the committed report | 4 | — | — | not started: needs U4's data | — |
+| U6 (conditional) version, mod, verification | after acceptance | — | — | not started: needs U5 and JR's acceptance | — |
