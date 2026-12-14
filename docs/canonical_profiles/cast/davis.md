@@ -25,6 +25,18 @@ anyone.
 - **Canon tags:** football facts and Terrell-as-father `FIXED-JR`; texture
   below `INVENTED-DRAFT`
 
+## Names
+
+- **Full name / goes by:** Trey'mane Davis / Trey'mane; "Trey" only to his
+  mother and Terrell Johnson
+- **Short forms:** "T" (team), "Trey" (inner circle)
+- **Locker-room / friends' name:** T
+- **Media / public nickname:** **"Trey Day"** — a high-school highlight
+  account coins it before Book One; a play on his name and game day. It is
+  the name that is his, not his father's.
+- **Names he hates:** "TD Jr.", "Terrell's son", "the next TD."
+- **Status:** proposed (JR to approve)
+
 ## Appearance
 
 **Pending JR's base image.** Known without inventing: 6'5", 215 lb as a
@@ -125,6 +137,11 @@ customised himself, no logos he is not paid for. Everything face-level
   city where nobody knows his coffee order.
 - **Open loops for Book Two:** the Ohio State room; the NIL deliverables;
   the first college season; Crawford's senior year from a distance.
+
+## Continuity log
+
+- No chapters approved yet. Facts established in a chapter are appended
+  here and in `series/2028/canon/CH<nn>.md` after JR's approval.
 
 ## Canon sources
 

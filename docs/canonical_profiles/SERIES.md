@@ -124,8 +124,16 @@ facts + continuity notes)
 continuity editor (merges, writes transitions, fixes voice and continuity,
 checks facts and phone consistency, produces ~3,000 words)
    ↓
-JR review → canon
+chapter canon delta (canon/CH<nn>.md: every new fact, who knows it)
+   ↓
+JR review → canon (chapter + delta); ledger and bibles updated
 ```
+
+The continuity system is specified in [`series/CANON.md`](series/CANON.md):
+the bibles hold current state, the chapter delta records what a chapter
+established, and `series/<year>/canon/LEDGER.md` is the index. A chapter
+cannot contradict an active fact; a retcon is a new entry with `supersedes`
+and JR's approval. The phone layer reads the same delta for its artifacts.
 
 Artifacts (Book One is `series/2028/`; the example below shows the
 shape for a later year):
@@ -136,6 +144,8 @@ docs/canonical_profiles/series/2028/
   beats/W01.md                # the chapter's beat sheet + scene cards
   scenes/W01/01-<slug>.md     # scene cards + drafts (when split)
   chapters/W01.md             # the assembled chapter
+  canon/CH01.md               # what the chapter established
+  canon/LEDGER.md             # the book's continuity index
 ```
 
 The phone issue for the same week is generated from the same beat sheet

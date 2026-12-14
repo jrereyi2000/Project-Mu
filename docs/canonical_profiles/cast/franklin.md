@@ -24,6 +24,18 @@ faster than he can read it.
 - **Canon tags:** football facts and family namings `FIXED-JR`; texture
   below `INVENTED-DRAFT`
 
+## Names
+
+- **Full name / goes by:** Ka'Von Franklin / Ka'Von, "22"
+- **Short forms:** "K-Von" (teammates, Monroe), "Von" (Amaya, Dre)
+- **Locker-room / friends' name:** K-Von
+- **Media / public nickname:** **"Levee"** — a Monroe beat writer calls him
+  "the Levee kid" after the Coastal Carolina game (2028 W5); it shortens to
+  "Levee" in Book Two. Origin: the levee stairs, the climb, the place he
+  came from.
+- **Names he hates:** "2-star" as a taunt; being called the next anybody.
+- **Status:** proposed (JR to approve)
+
 ## Appearance (the likeness block)
 
 - **Height / weight / build:** 5'10", ~205 lb at the freshman fall. Compact
@@ -158,6 +170,11 @@ faster than he can read it.
   Monroe.
 - **Open loops for Book Two:** Amaya at distance; the Oregon room; the
   money; the knee that has not happened yet.
+
+## Continuity log
+
+- No chapters approved yet. Facts established in a chapter are appended
+  here and in `series/2028/canon/CH<nn>.md` after JR's approval.
 
 ## Canon sources
 

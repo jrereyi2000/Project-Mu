@@ -26,6 +26,15 @@ phone both obey.
 - **Role in the story:**
 - **Canon tags:** <FIXED-JR / INVENTED-DRAFT / TBD-RTG>
 
+## Names
+
+- **Full name / goes by:**
+- **Short forms (who uses them):**
+- **Locker-room / friends' name:**
+- **Media / public nickname:** (origin and first use — never announced, always coined on the page)
+- **Names they hate:**
+- **Status:** proposed / FIXED-JR
+
 ## Appearance (the likeness block)
 
 - **Height / weight / build:**
@@ -89,6 +98,14 @@ phone both obey.
 
 - Profile sections, board messages, save reads, JR rulings that bind this
   character. Quote the source, not the memory.
+
+## Continuity log
+
+Append-only. Every new or changed fact this character acquires in a
+chapter, dated and pointing at `series/<year>/canon/CH<nn>.md`. The body
+above is the current state; this log is how it got there.
+
+- <date> — <chapter> — <fact> — <status>
 
 ## Open questions for JR
 

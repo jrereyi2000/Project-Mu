@@ -24,6 +24,18 @@ that the room eventually empties and the standard has to become his own.
 - **Canon tags:** family and school `FIXED-JR`; texture below
   `INVENTED-DRAFT`
 
+## Names
+
+- **Full name / goes by:** George Crawford / George, "G" to Deshawn
+- **Short forms:** "G" (Deshawn, teammates); "Cap" (teammates, later)
+- **Locker-room / friends' name:** G, later Cap
+- **Media / public nickname:** **"The Standard"** — his mother's phrase
+  becomes a broadcaster's label in his college years; in Book One he is
+  only George.
+- **Names he hates:** "the next [QB]"; "highest-graded ever" before he has
+  earned it.
+- **Status:** proposed (JR to approve)
+
 ## Appearance
 
 **Pending JR's base image.** Known without inventing: 6'2", 178 lb as a
@@ -123,6 +135,11 @@ off the field; no flash. Everything face-level is JR's to define.
 - **Open loops for Book Two:** the senior-year girlfriend (Brianna) coming;
   the recruitment becoming a business; the state championship chase; the
   first time a defense makes him look ordinary.
+
+## Continuity log
+
+- No chapters approved yet. Facts established in a chapter are appended
+  here and in `series/2028/canon/CH<nn>.md` after JR's approval.
 
 ## Canon sources
 
