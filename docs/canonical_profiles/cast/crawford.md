@@ -15,32 +15,21 @@ that the room eventually empties and the standard has to become his own.
 ## Identity
 
 - **Full name / goes by:** George Crawford / George, "G" to Deshawn
-- **Born / age:** 21 January 2013 · 15 in Book One, 16 in January
-- **Hometown:** Rancho Santa Margarita, California
-- **School / team:** Santa Margarita Catholic High School, Eagles, Trinity
-  League · quarterback; also basketball and track
-- **Role:** the sophomore starter; Davis's little brother; the heir; the
-  highest-graded quarterback prospect of his class in waiting
-- **Canon tags:** family and school `FIXED-JR`; texture below
-  `INVENTED-DRAFT`
-
-## Names
-
-- **Full name / goes by:** George Crawford / George, "G" to Deshawn
 - **Short forms:** "G" (Deshawn, teammates); "Cap" (teammates, later)
 - **Locker-room / friends' name:** G, later Cap
-- **Media / fan options (proposed, JR to choose):**
-  - **"Mainframe"** (short "Frame") — a teammate after a two-minute drive:
-    "He's in the mainframe, man." The room laughs; the clip travels. Fits
-    the tech/processing side, and the celebration is a typing motion.
-  - **"Ten"** — if he wears 10 in college; fans shorten the jersey.
-  - **"Code"** — a coach or teammate: "He's got the code." Short, tech,
-    printable.
-  - **"The Professor"** — a color commentator; film and academics. Classic
-    and broadcast-friendly.
-- **Number nickname:** "Ten" (if 10).
-- **Numbers:** **10** (proposed; college and pro).
-- **Status:** proposed (JR to choose)
+- **Primary nickname:** **"Apollo"** — a childhood name, before football.
+  Origin: Julian showed him *Rocky*; he shadowboxed and called himself
+  Apollo Creed; Sloane shortened it to Apollo; the family still uses it.
+  The archery/accuracy connection is a coincidence the media discovers
+  later; he never corrects it.
+- **Fan secondary:** **"King George"** — fans and merch. George does not
+  acknowledge it until he wins **MVP and the Super Bowl in the same
+  season**; the crown celebration is reserved for that night.
+- **Jersey shorthand:** **GC10** — initials + number; not a nickname, the
+  merch/scoreboard form (the CMC/JD5 pattern).
+- **Numbers:** **10** (college and pro).
+- **Status:** Apollo primary and King George secondary proposed; GC10
+  confirmed as the shorthand
 
 ## Appearance
 

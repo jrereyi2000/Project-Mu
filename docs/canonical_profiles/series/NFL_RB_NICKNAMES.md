@@ -83,16 +83,17 @@ owns rather than a taunt.
 
 | Option | Type | Origin | Fit |
 |---|---|---|---|
-| **"Deuce"** | number; fan | No. 22 in college, No. 2 in the pros; the two-star story underneath | Simple, printable, no explanation; the number change earns it |
-| **"The Hammer"** | media | A teammate or strength coach: "He's the hammer, not the nail." | Active force, not an object he is hit against; fits the broken tackles |
-| **"The Mule"** | teammate/family; fan | Jerome and the levee: "He'll carry it thirty times and ask for the stairs." | Work, stubbornness, the port and the levee; a work animal said with respect |
-| **"The Truck"** | fan | He runs through people; Jerome's truck he fixes badly | A vehicle/force, the Bus genre; simple |
-| **"The Fire Hydrant"** | fan alternate | 5'10", 205, low and immovable; the Refrigerator genre | Funny, memorable, body-based; a fan name, not a media one |
-| **"Bowling Ball"** | fan alternate | Compact power; low center of gravity | The body is the weapon; risks comedy |
+| **"Deuce"** | number; fan | No. 22 in college, No. 2 in the pros; the two-star story underneath | Simple, printable; the number change earns it |
+| **"KF2"** | initials + number; media/merch | The CJ2K pattern: initials plus the pro number | The jersey and the lower-third; no explanation |
 
-**Recommendation:** **"Deuce"** as the fan primary (the number change to 2
-makes it inevitable), **"The Hammer"** as the media name, **"The Mule"**
-as the teammate/family alternate. Drop "Anvil" and "Dozer."
+The force/place options below were considered and retired: The Hammer
+(active force), The Mule (levee/work), The Truck (Jerome's truck), The
+Fire Hydrant (compact fan name). None survived JR's two-name rule.
+
+**Decision (JR, 2026-12-13):** Franklin gets **two names only — "Deuce"
+and "KF2" — and normally goes by Ka'Von**, like most current backs. The
+physical names (The Hammer, The Mule, The Truck, The Fire Hydrant) were
+considered and retired; there is no third media invention.
 
 **Celebrations:** Deuce — two fingers, quick. Hammer — one fist strikes
 the open palm. Mule — a shoulder shrug and a pat on the chest (the load).

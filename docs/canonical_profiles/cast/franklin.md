@@ -15,34 +15,19 @@ faster than he can read it.
 
 ## Identity
 
-- **Full name / goes by:** Ka'Von Franklin / Ka'Von, "22"
-- **Born / age:** 12 February 2010 · 18 in Book One
-- **Hometown:** Monroe, Louisiana (Ouachita River; Neville High, District
-  2-5A)
-- **School / team:** University of Louisiana at Monroe, Warhawks, No. 22
-- **Role:** freshman running back; the offense; the family's proof
-- **Canon tags:** football facts and family namings `FIXED-JR`; texture
-  below `INVENTED-DRAFT`
-
-## Names
-
-- **Full name / goes by:** Ka'Von Franklin / Ka'Von, "22"
+- **Full name / goes by:** Ka'Von Franklin / Ka'Von, normally; "22" in
+  college.
 - **Short forms:** "K-Von" (teammates, Monroe), "Von" (Amaya, Dre)
 - **Locker-room / friends' name:** K-Von
-- **Fan primary (proposed):** **"Deuce"** — No. 22 in college, No. 2 in
-  the pros; the two-star grade is the origin he owns rather than a taunt.
-  Simple, printable, and earned by the number change.
-- **Media name (proposed):** **"The Hammer"** — a teammate or strength
-  coach: "He's the hammer, not the nail." The broken tackles and the
-  power; an active force, not an object he is hit against.
-- **Alternates (proposed):** **"The Mule"** (Jerome and the levee: he
-  carries it thirty times and asks for the stairs), **"The Truck"** (a
-  force; Jerome's truck he fixes badly), **"The Fire Hydrant"** (a fan
-  name: 5'10", 205, low and immovable).
-- **Number nickname:** Deuce (college 22, pro 2).
+- **The two NFL names (JR's direction):**
+  - **"Deuce"** — number; No. 22 in college, No. 2 in the pros; the
+    two-star grade is the origin he owns. Fan-first.
+  - **"KF2"** — initials + pro number; the CJ2K pattern; media and merch.
+- He normally goes by **Ka'Von**. The two names are for the crowd and the
+  jersey, not for him; no third media invention.
 - **Numbers:** college **22**; **pro 2 (planned; supersedes the earlier
   26)**.
-- **Status:** proposed (JR to choose; Anvil and Dozer retired)
+- **Status:** approved direction (two names only)
 
 ## Appearance (the likeness block)
 

@@ -81,9 +81,9 @@ nickname. There is no "hates" list.
 
 | Character | Primary media/fan | Secondaries | Number | Locker room | Origin |
 |---|---|---|---|---|---|
-| **Franklin** | **"Deuce"** | "The Hammer" (media), "The Mule"/"The Truck"/"The Fire Hydrant" (alternates) | "Deuce" (22/2) | K-Von | The number: 22 in college, 2 in the pros, with the two-star grade as the origin he owns. A teammate gives "The Hammer" for the broken tackles; "The Mule" is the levee/work name. |
+| **Franklin** | **"Deuce"** | **"KF2"** only | Deuce / KF2 (22/2) | K-Von | The number: 22 in college, 2 in the pros, with the two-star grade as the origin he owns; KF2 is initials + pro number (the CJ2K pattern). He normally goes by Ka'Von; no third name. |
 | **Davis** | **"Six"** (planned) | none yet; "Trey" and "T" carry him | "Six" from 2030 | T | He wears 8 as a freshman (2029), switches to **6** as a sophomore (2030), and after a scoring run a fan account posts "every time he touches it, it's six." Gated on the performance, not the number alone. |
-| **Crawford** | **"King George"** | "GC10" (confirmed), "The Marksman" (media), "The Franchise"/"The General" (alternates) | GC10 (10) | G, later Cap | A fan banner or fan account after a title run: the heir becomes the king. A color commentator gives "The Marksman" for the accuracy; "GC10" is initials + jersey. Gated on a championship or Heisman. |
+| **Crawford** | **"Apollo"** | **"King George"** (fan; unacknowledged until MVP + Super Bowl in one season) | GC10 (shorthand) | G, later Cap | A childhood name from *Rocky*: he called himself Apollo Creed, his mother shortened it, and the family still uses it. Apollo is the god of archery, so the accuracy fit is a coincidence the media discovers; George never corrects it. |
 | **Whitfield** | — | — | — | Whit | No nickname; the coach goes by Coach or Whit. |
 
 Marked **proposed** until JR approves; Davis's "Six" is a planned gate, not

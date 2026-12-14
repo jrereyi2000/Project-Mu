@@ -66,14 +66,13 @@ typing/temple celebration:
 
 | Option | Type | Origin | Fit |
 |---|---|---|---|
-| **"Mainframe"** (short: "Frame") | teammate-born; fan | A teammate after a two-minute drive: "He's in the mainframe, man." The room laughs; the clip travels. | Tech/processing; the celebration is a typing motion; not a media label |
-| **"Ten"** | number; fan | If he wears 10 in college; fans shorten the jersey. | Simple, jersey-native (the JD5/K1 pattern) |
-| **"Code"** | teammate/fan | A coach or teammate: "He's got the code." | Tech, short, printable; less specific than Mainframe |
-| **"The Professor"** | media | A color commentator; film/academics. | Classic, broadcast-friendly; a little generic |
+| **"Apollo"** | primary; childhood | Julian showed him *Rocky*; he called himself Apollo Creed; Sloane shortened it; the family still uses it. | Not a media invention; it predates football. Apollo is the god of archery, so the accuracy fit is a coincidence the media discovers — George never corrects it. |
+| **"King George"** | fan secondary | Fans and merch; George does not acknowledge it until he wins MVP and the Super Bowl in the same season. | The crown waits for that night; the name is earned, not announced. |
+| **"GC10"** | jersey shorthand | Initials + number; the CMC/JD5 pattern. | Merch/scoreboard, not a nickname. |
 
-**Recommendation:** "Mainframe" as the primary (teammate-born, gated on a
-clutch run), "Ten" as the number secondary, "Code" as the fan alternate.
-The name waits for the performance; it is not announced in Book One.
+**Recommendation:** Apollo as the primary, King George as the fan
+secondary (unacknowledged until the MVP + Super Bowl season), GC10 as the
+jersey shorthand. The old tech names are gone.
 
 ### Franklin
 

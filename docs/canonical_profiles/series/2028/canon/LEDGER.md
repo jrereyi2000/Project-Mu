@@ -23,9 +23,9 @@ is separate.
 
 | Character | Primary media/fan | Secondaries | Number | Locker room | Origin | Status |
 |---|---|---|---|---|---|---|
-| Franklin | Deuce | The Hammer, The Mule, The Truck, The Fire Hydrant | Deuce (22/2) | K-Von | No. 22/2; two-star origin; teammate gives The Hammer; levee gives The Mule | proposed |
+| Franklin | Deuce | KF2 | Deuce / KF2 (22/2) | K-Von | No. 22/2; two-star origin; CJ2K initials pattern; goes by Ka'Von | approved direction |
 | Davis | Six | — | Six (2030) | T | 8→6 sophomore 2030; gated on a scoring run | planned |
-| Crawford | King George | GC10, The Marksman, The Franchise/General | GC10 (10) | G, later Cap | fan banner after a title run; color commentator for accuracy; jersey | proposed |
+| Crawford | Apollo | King George (fan; unacknowledged until MVP + Super Bowl) | GC10 (shorthand) | G, later Cap | childhood Rocky/Apollo Creed, shortened by his mother; archery/accuracy is a coincidence | proposed |
 | Whitfield | — | — | — | Whit | no nickname; coach | — |
 
 ## Retcons
