@@ -142,8 +142,9 @@ python3 -m tools.appearance_viewer
 python3 -m http.server 8000 --directory docs/canonical_profiles/appearances/_viewer
 ```
 
-`_viewer/` is git-ignored: 512px thumbnails grouped by character, with each card
-linking to the full PNG through a symlink. Delete the folder when done.
+`_viewer/` is git-ignored: an index page plus one full-image carousel per
+character (arrows or ←/→, counter, filmstrip), with 512px thumbnails and the
+masters hardlinked in. Delete the folder when done.
 
 ## Runner
 
