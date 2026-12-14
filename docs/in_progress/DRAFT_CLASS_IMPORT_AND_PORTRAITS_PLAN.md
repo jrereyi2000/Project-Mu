@@ -56,6 +56,7 @@
 - A pilot job that selects the staged class through Madden's own import, at Week 1, before the season's board is read.
 - Post-import read-back against the source manifest, in place of a screen-only proof.
 - A measured "expected rookie class shape" and a gate that reports how an imported class differs from it.
+- The offline class reader (`tools/draft_class_read.py`): the file format is understood enough to prove it is readable (`docs/reference/DRAFT_CLASS_FILE_FORMAT.md`), but decoding the rating order and the core fields is its own unit, added after this plan's waves. Until then, the shape gate is measured after an import.
 - Portraits: a real player uses his own college photo and is never given an invented face; only CFB's fictional recruits and players with no obtainable photo get a generated one. Source resolution, normalisation, aging by class delta, review sheet, install as DDS with portrait-ID allocation.
 - `BrowserBackend` so the free route is a backend choice, not a second pipeline.
 
@@ -98,8 +99,13 @@ A `README.md` in the folder states the naming rule and that a changed tuning mea
 
 Two catalogued screens and one job.
 
-- `DRAFT_CLASS_MENU` — the league-menu screen that offers the class source (default/auto, download, import/custom). `any` words include `DRAFT CLASS`; the option list is read for a custom/import entry.
-- `DRAFT_CLASS_FILES` — the file list. Staging leaves exactly one class file to choose (`CAREERDRAFT-DRAFTCLASS`), so the step asserts exactly one entry and selects it; anything else in the list came from outside this run, and the step stops rather than guessing which one is the season's.
+Read from `load_draft.mov` (JR's recording, 2026-12-14; full route and every label in `docs/reference/DRAFT_CLASS_IMPORT_FLOW.md`):
+
+- **Entry.** The Week-1 `HUB_WEEKLY` row's first card is `WHICH ROOKIES WILL WE SEE IN APRIL'S DRAFT?`, with a `Delegate` (`Hold Q`) button and an **X** action chip. **X** opens the class screen. The card exists only before the season's class is settled; after an import it is gone.
+- `DRAFT_CLASS_MENU` — tab chip `DRAFT CLASS`; three rows with the first highlighted: `KEEP AUTO GENERATED ROOKIES`, `SELECT FROM THE DOWNLOAD CENTER`, `IMPORT LOCAL FILE`; a description pane on the right; `A` SELECT, `B` BACK. The step presses down twice and `A` on `IMPORT LOCAL FILE`.
+- `DRAFT_CLASS_FILES` — table with headers `FILE NAME | DATE | TYPE`, one row per class file (`CFB2027 | 12/11/2026 | Draft Class`), `X` LOAD FILE, `Y` DELETE FILE, `B` BACK. An empty list shows `NO FILES` and the step stops. **The displayed name drops the `CAREERDRAFT-` prefix**, so the staged fixed name shows as `DRAFTCLASS` and no year is on screen. Staging leaves one class file, so the table holds one row; a second row came from outside this run and the step stops rather than guessing.
+- **Progress.** A black screen with a bottom banner `DRAFT CLASS IMPORT`, a bar, a percentage and `Importing N players. Please wait…`. There is **no overwrite confirmation** — LOAD FILE goes straight to the banner.
+- **After.** The game returns to the draft board (`FAV | RANK | +/- | NAME | POS | AGE | PROJ | TALENT | SCOUTED % | ARCHETYPE | AWR | CAR`), and the hub's draft card is gone.
 
 `select_draft_class(pilot, season, dry_run=False) -> dict`:
 
@@ -134,6 +140,8 @@ Read-back is the snapshot route, not screen OCR (S12): after the import, force a
 CLI `python3 -m tools.draft_class_fit --draft-season 2030 [--json] [--db DSN]` reads the class read-only from `draft_prospects` (pick, position, OVR, height, weight, age), `players` (dev trait) and `scout_prospect_ratings` (ratings), prints the band table, the position table, the dev shares and one verdict per gate. It writes nothing.
 
 The gate reports; it does not correct. A failing gate is JR's signal to re-tune the external writer, not a reason for Project Mu to move ratings (D8).
+
+**Measured before an import (`docs/reference/DRAFT_CLASS_FILE_FORMAT.md`).** The class file is itself readable: `FBCHUNKS` + per-prospect records, 450 prospects, each with a JSON appearance blob, plain-string first/last name and hometown, and a ~61-byte value block that looks like a rating array. What is not yet established is the order of that block and where position, college, height, weight, age and dev trait sit. A small `tools/draft_class_read.py` that decodes a record into the same row dict `compare()` takes would let the gate run on a class the day it is generated, with no save and no PC; it is a follow-up unit, not part of this plan's waves.
 
 ### 2.6 Portrait sources
 
