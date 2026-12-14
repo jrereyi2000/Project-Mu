@@ -56,6 +56,14 @@ Tier key: **3 Full** · **2 Recurring** · **1 Bit** · **0 Extra** ·
 | `franklin-classmate` | Deja Fontenot | 0 | A | Ch. 1 (planned) | — | seed |
 | `davis-classmate` | Owen Park | 0 | B | Ch. 1 (planned) | — | seed |
 
+## Planned — later books
+
+| Slug | Name | Tier | Strand | First seen | Status |
+|---|---|---|---|---|---|
+| `sadie-quinn` | Sadie Quinn | 2 | A | 2032 (Carolina) | planned; Panthers beat reporter, Franklin's endgame |
+| `nia-voss` | Nia Voss | 2 | B | ~2038 | planned; the one-name creator, Davis's endgame |
+| `crawford-endgame` | (unrevealed) | 2 | C | 2031–32 (USC) | **MASKED**; look designed, identity TBD-JR |
+
 ## Departed
 
 | Slug | Name | Tier at exit | Exit | Note |

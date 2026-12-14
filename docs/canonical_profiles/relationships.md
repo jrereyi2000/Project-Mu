@@ -16,6 +16,14 @@ mentor / rival / brothers-in-arms / TBD-RTG / TBD-JR` — plain words are fine.
 | Crawford ↔ Franklin | QB ↔ HB | `TBD-RTG` | Same. **They can meet in college:** Franklin is a senior at Oregon in 2031, the year Crawford enrols at USC — both Big Ten. One season of overlap on a shared schedule, unwritten. |
 | Davis ↔ Franklin | WR ↔ HB | `TBD-RTG` | Same. Note the geography: **Davis at Ohio State and Franklin at Oregon from 2029** are both Big Ten, so the conference can put them on the same field before the league does — unwritten, but available. |
 
+## Romance endgames (planned)
+
+| Pair | Bond | Status | Notes |
+|---|---|---|---|
+| Franklin ↔ **Sadie Quinn** | quarterback ↔ Panthers beat reporter | PLANNED | Introduced 2032 when Franklin and Davis are drafted by Carolina; enemies → begrudging friends → the slow burn; she recuses from the beat; eventual wife. Exact year TBD. See [cast/sadie-quinn.md](cast/sadie-quinn.md) and [series/ROMANCE_ARCS.md](series/ROMANCE_ARCS.md). |
+| Davis ↔ **Nia Voss** | the playboy ↔ the one-name creator | PLANNED | They meet at ~28 (2038); she is unimpressed; he quits the womanizing; the power couple. See [cast/nia-voss.md](cast/nia-voss.md). |
+| Crawford ↔ **(unrevealed)** | the freshman-year mystery | MASKED | She is introduced among the girls of Crawford's USC freshman year (2031–32); multiple girlfriends, on/off, none marked; JR picks at the reveal. The look is designed in [cast/crawford-endgame.md](cast/crawford-endgame.md). |
+
 ## Their people (pointers; full casts in each file)
 
 - **Crawford:** full origin v0.4 — parents Julian (ex-college WR, now NFL
@@ -55,6 +63,8 @@ mentor / rival / brothers-in-arms / TBD-RTG / TBD-JR` — plain words are fine.
   Miami's $2.00M both refused for Oregon's $1.60M base plus a
   $1.0M-capped trigger pool). Amaya Reed stays at UL Monroe — 2,300 miles,
   the first real test.
+  **Amaya ends it at the transfer (January 2029)** — the distance, not a
+  fight; his endgame is Sadie from 2032 (see above).
   Hates LSU on Saturdays (the portal refusal closed that fork toward clean
   hatred: he will not let them be the reason for anything) and
   the Saints on Sundays. Catastrophic injury into the sophomore playoffs,
@@ -69,6 +79,13 @@ mentor / rival / brothers-in-arms / TBD-RTG / TBD-JR` — plain words are fine.
   `INVENTED-DRAFT` except JR-locked timeline facts.
 
 ## Evolution log
+
+- 2026-12-14 — Romance endgames added (JR): Franklin ↔ Sadie Quinn (2032,
+  Carolina beat reporter, slow burn), Davis ↔ Nia Voss (~2038, the
+  one-name creator), Crawford ↔ masked (introduced in the 2031–32 USC
+  freshman year; identity unrevealed). Franklin and Crawford are flipped
+  from the old design: Franklin is never single for long, Crawford's early
+  relationships do not stick.
 
 - 2026-12-11 — Web created. Only fixed point: all four converge on Carolina by
   the 2034 era (`FIXED-JR`). Every personal tie among the four is `TBD`.
