@@ -26,6 +26,10 @@ Metric (per team-season, regular season):
              real: nflverse RB/FB/HB).
   RB1/RB2    the group's top two by the metric. Shares are of the team's RB group total:
              rush attempts, receptions, and (sim only) downs played.
+  Carries    every team-season row also carries the absolute split behind the shares:
+             `rb1_rushes`, `rb2_rushes` (0 when the room has one back), `rb3_rushes`
+             (= `rb_rushes` - RB1 - RB2, floored at 0) and `rb_rushes`. The probe targets
+             RB2 and RB3+ carries and the team total, not RB1's share (RB_ROTATION_MEASURE §5).
   WR1        context row, share of the team's WR receiving yards.
   Team-seasons need >= MIN_RUSH RB rush attempts to count (all sim and real team-seasons clear it).
 
@@ -211,6 +215,17 @@ def _mode_position(rows):
     return {p: max(c.items(), key=lambda kv: kv[1])[0] for p, c in counts.items()}
 
 
+def carry_split(rb_total, carries_sorted):
+    """(RB1, RB2, RB3+) carries from the room's carries, largest first.
+
+    `rb2` is 0 when the room has one back. `rb3+` is the rest of the team's RB carries and is
+    never negative: a team-season whose lines are all it has reads 0, not a negative remainder.
+    """
+    rb1 = carries_sorted[0] if carries_sorted else 0
+    rb2 = carries_sorted[1] if len(carries_sorted) > 1 else 0
+    return rb1, rb2, max(0, rb_total - rb1 - rb2)
+
+
 def team_season_shares(season, team, rows, rb_positions, has_downs):
     """One team-season -> shares, or None when the RB group has fewer than MIN_RUSH attempts."""
     mode = _mode_position(rows)
@@ -222,6 +237,7 @@ def team_season_shares(season, team, rows, rb_positions, has_downs):
         return None
     ra_sorted = sorted(rb, key=lambda r: r["ra"], reverse=True)
     rec_sorted = sorted(rb, key=lambda r: r["rec"], reverse=True)
+    rb1_rushes, rb2_rushes, rb3_rushes = carry_split(ra, [r["ra"] for r in ra_sorted])
     top = lambda rs, k: rs[k] if len(rs) > k else None
     out = {
         "season": season,
@@ -233,11 +249,13 @@ def team_season_shares(season, team, rows, rb_positions, has_downs):
         "n_rb_50plus": sum(1 for r in rb if r["ra"] >= 50),
         "n_rb_rec_used": sum(1 for r in rb if r["rec"] > 0),
         "rb1_name": ra_sorted[0]["name"],
-        "rb1_rushes": ra_sorted[0]["ra"],
+        "rb1_rushes": rb1_rushes,
+        "rb2_rushes": rb2_rushes,
+        "rb3_rushes": rb3_rushes,
         "rb1_rec_name": rec_sorted[0]["name"] if rec_sorted else None,
         "rb1_rush_share": ra_sorted[0]["ra"] / ra,
-        "rb2_rush_share": (top(ra_sorted, 1) or {"ra": 0})["ra"] / ra,
-        "top2_rush_share": (ra_sorted[0]["ra"] + (top(ra_sorted, 1) or {"ra": 0})["ra"]) / ra,
+        "rb2_rush_share": rb2_rushes / ra,
+        "top2_rush_share": (ra_sorted[0]["ra"] + rb2_rushes) / ra,
         "rb1_rec_share": (rec_sorted[0]["rec"] / rec) if rec else None,
         "rb2_rec_share": ((top(rec_sorted, 1) or {"rec": 0})["rec"] / rec) if rec else None,
         "top2_rec_share": ((rec_sorted[0]["rec"] + (top(rec_sorted, 1) or {"rec": 0})["rec"]) / rec)
@@ -457,13 +475,16 @@ def restored_shares(share, grouped_rows, correction):
     srt = sorted(by_id.values(), key=lambda p: p["ra"], reverse=True)
     if not rb_total:
         return {}
+    rb1_rushes, rb2_rushes, rb3_rushes = carry_split(rb_total, [p["ra"] for p in srt])
     return {
         "rb1_name": srt[0]["name"],
-        "rb1_rushes": srt[0]["ra"],
+        "rb1_rushes": rb1_rushes,
+        "rb2_rushes": rb2_rushes,
+        "rb3_rushes": rb3_rushes,
         "rb_rushes": rb_total,
         "rb1_rush_share": srt[0]["ra"] / rb_total,
-        "rb2_rush_share": (srt[1]["ra"] if len(srt) > 1 else 0) / rb_total,
-        "top2_rush_share": (srt[0]["ra"] + (srt[1]["ra"] if len(srt) > 1 else 0)) / rb_total,
+        "rb2_rush_share": rb2_rushes / rb_total,
+        "top2_rush_share": (srt[0]["ra"] + rb2_rushes) / rb_total,
         "n_rb_used": sum(1 for p in by_id.values() if p["ra"] > 0),
         "n_rb_50plus": sum(1 for p in by_id.values() if p["ra"] >= 50),
     }
@@ -505,6 +526,7 @@ def real_team_seasons():
 KEYS = ("rb1_rush_share", "rb2_rush_share", "top2_rush_share",
         "rb1_rec_share", "rb2_rec_share", "top2_rec_share", "wr1_rec_yards_share")
 SIM_ONLY = ("rb1_downs_share", "top2_downs_share")
+CARRY_KEYS = ("rb1_rushes", "rb2_rushes", "rb3_rushes", "rb_rushes")   # the probe's targets
 
 
 def summarize(real, sim, restored=None, completeness=None):
@@ -528,6 +550,8 @@ def summarize(real, sim, restored=None, completeness=None):
         out["sim_restored"]["share_three_50plus"] = round(
             sum(1 for r in restored if r["n_rb_50plus"] >= 3) / len(restored), 4) if restored else None
         out["sim_restored"]["n_rb_used"] = distribution([r.get("n_rb_used") for r in restored]) if restored else None
+        for key in CARRY_KEYS:
+            out["sim_restored"][key] = distribution([r.get(key) for r in restored]) if restored else None
     if completeness is not None:
         out["completeness"] = completeness
     out["real"]["by_season"] = {
@@ -550,7 +574,7 @@ def summarize(real, sim, restored=None, completeness=None):
         sum(1 for r in real if r["top2_rush_share"] >= 0.95) / len(real), 4)
     out["sim"]["share_top2_ge_95pct"] = round(
         sum(1 for r in sim if r["top2_rush_share"] >= 0.95) / len(sim), 4)
-    for key in ("n_rb_group", "n_rb_used", "n_rb_50plus", "n_rb_rec_used", "rb_rushes"):
+    for key in ("n_rb_group", "n_rb_used", "n_rb_50plus", "n_rb_rec_used") + CARRY_KEYS:
         out["real"][key] = distribution([r[key] for r in real])
         out["sim"][key] = distribution([r[key] for r in sim])
     out["real"]["share_only_one_50plus"] = round(
@@ -558,24 +582,24 @@ def summarize(real, sim, restored=None, completeness=None):
     out["sim"]["share_only_one_50plus"] = round(
         sum(1 for r in sim if r["n_rb_50plus"] <= 1) / len(sim), 4)
     out["sim"]["worst_rb1"] = [
-        {k: r[k] for k in ("season", "team", "rb1_name", "rb1_rushes", "rb_rushes",
-                           "rb1_rush_share", "top2_rush_share", "rb1_rec_share")}
+        {k: r[k] for k in ("season", "team", "rb1_name", "rb1_rushes", "rb2_rushes", "rb3_rushes",
+                           "rb_rushes", "rb1_rush_share", "top2_rush_share", "rb1_rec_share")}
         for r in sorted(sim, key=lambda r: r["rb1_rush_share"])[:10]
     ]
     out["sim"]["highest_rb1"] = [
-        {k: r[k] for k in ("season", "team", "rb1_name", "rb1_rushes", "rb_rushes",
-                           "rb1_rush_share", "top2_rush_share", "rb1_rec_share")}
+        {k: r[k] for k in ("season", "team", "rb1_name", "rb1_rushes", "rb2_rushes", "rb3_rushes",
+                           "rb_rushes", "rb1_rush_share", "top2_rush_share", "rb1_rec_share")}
         for r in sorted(sim, key=lambda r: r["rb1_rush_share"], reverse=True)[:10]
     ]
     if restored is not None:
         out["sim_restored"]["highest_rb1"] = [
-            {k: r[k] for k in ("season", "team", "rb1_name", "rb1_rushes", "rb_rushes",
-                               "rb1_rush_share", "top2_rush_share")}
+            {k: r[k] for k in ("season", "team", "rb1_name", "rb1_rushes", "rb2_rushes", "rb3_rushes",
+                               "rb_rushes", "rb1_rush_share", "top2_rush_share")}
             for r in sorted(restored, key=lambda r: r["rb1_rush_share"], reverse=True)[:10]
         ]
         out["sim_restored"]["worst_rb1"] = [
-            {k: r[k] for k in ("season", "team", "rb1_name", "rb1_rushes", "rb_rushes",
-                               "rb1_rush_share", "top2_rush_share")}
+            {k: r[k] for k in ("season", "team", "rb1_name", "rb1_rushes", "rb2_rushes", "rb3_rushes",
+                               "rb_rushes", "rb1_rush_share", "top2_rush_share")}
             for r in sorted(restored, key=lambda r: r["rb1_rush_share"])[:10]
         ]
     return out
@@ -606,6 +630,19 @@ def markdown(summary):
         r_iqr = f"{fmt(r['p25'])} – {fmt(r['p75'])}" if r else "—"
         s_med = fmt(s["median"]) if s else "—"
         s_iqr = f"{fmt(s['p25'])} – {fmt(s['p75'])}" if s else "—"
+        lines.append(f"| {label} | {r['n'] if r else 0} | {r_med} | {r_iqr} | "
+                     f"{s['n'] if s else 0} | {s_med} | {s_iqr} |")
+    lines += ["", "| carries per team-season | real n | real median | real IQR | sim n | sim median | sim IQR |",
+              "|---|---|---|---|---|---|---|"]
+    carries = {"rb1_rushes": "RB1 carries", "rb2_rushes": "RB2 carries",
+               "rb3_rushes": "RB3+ carries", "rb_rushes": "team RB carries"}
+    for key, label in carries.items():
+        r = summary["real"].get(key)
+        s = summary["sim"].get(key)
+        r_med = f"{r['median']:.1f}" if r else "—"
+        r_iqr = f"{r['p25']:.1f} – {r['p75']:.1f}" if r else "—"
+        s_med = f"{s['median']:.1f}" if s else "—"
+        s_iqr = f"{s['p25']:.1f} – {s['p75']:.1f}" if s else "—"
         lines.append(f"| {label} | {r['n'] if r else 0} | {r_med} | {r_iqr} | "
                      f"{s['n'] if s else 0} | {s_med} | {s_iqr} |")
     comp = summary.get("completeness")
