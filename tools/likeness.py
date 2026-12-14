@@ -31,6 +31,7 @@ Usage:
     python3 -m tools.likeness dist --n 400 --persona woman --age 30
     python3 -m tools.likeness draft --slug tonya --reroll jaw=2       # one feature
     python3 -m tools.likeness draft --slug tonya --reroll hair=2      # hair only
+    python3 -m tools.likeness draft --slug tonya --pin hair_length=long --pin hair_color=auburn
     python3 -m tools.likeness draft --slug tonya --reroll hair,face=2 --keep eyes
     python3 -m tools.likeness draft --slug tonya --reroll all=2       # a new person
     python3 -m tools.likeness suggest --field jaw --race east-asian
@@ -122,6 +123,40 @@ TEXTURE_W = [
     [8, 12, 25, 55],    # medium-deep brown
     [3, 5, 12, 80],     # deep brown
 ]
+
+#: Hair is four independent choices: texture, length, style and colour. Length
+#: sorts the style table so it can be pinned or re-rolled on its own.
+HAIR_LENGTHS = ("shaved", "cropped", "short", "medium", "long")
+HAIR_LENGTH_W: Dict[str, Dict[str, int]] = {
+    "man": {"shaved": 4, "cropped": 34, "short": 42, "medium": 14, "long": 6},
+    "woman": {"shaved": 1, "cropped": 5, "short": 24, "medium": 30, "long": 40},
+}
+
+#: First matching hint wins, so the longer/more specific names come before the
+#: generic ones. A style name is a hint, not a rule: `--pin hair_style` wins.
+HAIR_LENGTH_HINTS = (
+    ("bald", "shaved"),
+    ("buzz", "cropped"), ("crew cut", "cropped"), ("cropped", "cropped"),
+    ("high-and-tight", "cropped"), ("fade", "cropped"),
+    ("flat top", "cropped"), ("spiky", "cropped"),
+    ("pixie", "short"), ("ear-length", "short"), ("cornrows", "short"),
+    ("shoulder", "long"), ("long", "long"), ("wraps", "long"),
+    ("updo", "long"), ("bun", "long"), ("ponytail", "long"), ("braid", "long"),
+    ("half-up", "medium"), ("chin-length", "medium"), ("bob", "medium"),
+    ("lob", "medium"), ("medium", "medium"), ("twist", "medium"),
+    ("locs", "medium"), ("afro", "medium"), ("puff", "medium"),
+    ("finger waves", "medium"), ("silk press", "long"),
+)
+
+
+def style_length(style: str) -> str:
+    """Which length bucket a style name belongs to (heuristic, pins win)."""
+    text = str(style).lower()
+    for hint, length in HAIR_LENGTH_HINTS:
+        if hint in text:
+            return length
+    return "short"
+
 
 HAIR_COLORS = ["black", "dark brown", "medium brown", "light brown",
                "dirty blond", "blond", "auburn"]
@@ -413,8 +448,9 @@ NEGATIVE_TEE_EXTRA = "; no jersey, no uniform, no shoulder pads"
 
 #: Fields a caller may pin; everything else is drawn.
 PIN_KEYS = {
-    "tone", "hair", "facial", "build", "face_shape", "jaw", "nose", "mouth",
-    "brows", "eye_shape", "eye_color", "cheekbones", "skin", "mark", "age_cue",
+    "tone", "hair", "texture", "hair_length", "hair_style", "hair_color",
+    "facial", "build", "face_shape", "jaw", "nose", "mouth", "brows",
+    "eye_shape", "eye_color", "cheekbones", "skin", "mark", "age_cue",
     "attractiveness", "body_fat",
 }
 
@@ -746,6 +782,15 @@ def suggest(field: str, race: Optional[str] = None, persona: str = "woman",
             weights = [sum(row[i] for row in COLOR_W) / len(COLOR_W)
                        for i in range(len(HAIR_COLORS))]
         return list(zip(HAIR_COLORS, [float(w) for w in weights]))
+    if name == "hair_length":
+        return list(HAIR_LENGTH_W.get(persona, HAIR_LENGTH_W["man"]).items())
+    if name in ("hair_style", "style"):
+        styles: List[str] = []
+        for texture in HAIR_TEXTURES:
+            for style in styles_for(texture, persona, age):
+                if style not in styles:
+                    styles.append(style)
+        return [(style, 1.0) for style in styles]
     if name == "hair":
         styles: List[str] = []
         for texture in HAIR_TEXTURES:
@@ -811,22 +856,38 @@ def draw(
         ti = TONES.index(tone) if tone in TONES else ti
     undertone = tone_rng.choices(*_weighted(UNDERTONES))[0]
 
-    # --- hair -------------------------------------------------------------
-    hair_rng = make_rng(slug, "hair", field_versions.get("hair", hair_version))
+    # --- hair: texture, length, style and colour are four choices ---------
+    def hair_rng_for(field: str) -> random.Random:
+        return make_rng(slug, f"hair:{field}",
+                        field_versions.get(field, hair_version))
+
     texture_weights = race_textures(race_key) if race_key else TEXTURE_W[ti]
-    texture = hair_rng.choices(HAIR_TEXTURES, weights=texture_weights)[0]
-    hair = hair_rng.choice(styles_for(texture, persona, age))
+    texture = pins.get("texture") or hair_rng_for("texture").choices(
+        HAIR_TEXTURES, weights=texture_weights)[0]
+
+    hair_length = pins.get("hair_length") or hair_rng_for("hair_length").choices(
+        *_weighted(list(HAIR_LENGTH_W.get(persona, HAIR_LENGTH_W["man"]).items())))[0]
+
+    style_rng = hair_rng_for("hair_style")
+    allowed = styles_for(texture, persona, age)
+    same_length = [style for style in allowed if style_length(style) == hair_length]
+    hair = pins.get("hair_style") or style_rng.choice(same_length or allowed)
+    hair_length = style_length(hair)
+
+    colour_rng = hair_rng_for("hair_color")
     colour_weights = race_colors(race_key) if race_key else COLOR_W[ti]
-    colour = hair_rng.choices(HAIR_COLORS, weights=colour_weights)[0]
+    colour = colour_rng.choices(HAIR_COLORS, weights=colour_weights)[0]
     dye_chance = DYE_CHANCE[persona]
     dye_palette = DYE_COLORS_DEEP if ti >= 3 else DYE_COLORS_LIGHT
     if race_key:
         race_chance, race_palette = RACE_DYE[main_race(race_key)]
         dye_chance = race_chance if persona == "woman" else race_chance * 0.3
         dye_palette = race_palette
-    if hair_rng.random() < dye_chance:
-        colour = hair_rng.choice(dye_palette)
-    styling = _hair_age(hair_rng, persona, age, hair)
+    if colour_rng.random() < dye_chance:
+        colour = colour_rng.choice(dye_palette)
+    colour = pins.get("hair_color", colour)
+
+    styling = _hair_age(colour_rng, persona, age, hair)
     hair_text = f"{hair} ({colour} hair){styling}"
     if "hair" in pins:
         hair_text = pins["hair"]
@@ -925,6 +986,8 @@ def draw(
         "tone": tone,
         "undertone": undertone,
         "hair": hair_text,
+        "hair_style": hair,
+        "hair_length": hair_length,
         "hair_color": colour,
         "texture": texture,
         "facial": facial,
@@ -1145,13 +1208,16 @@ def _pairs(values: Sequence[str]) -> Dict[str, str]:
     return out
 
 
+HAIR_FIELDS = ("texture", "hair_length", "hair_style", "hair_color")
+
 #: Names that stand for a set of features in --reroll / --keep.
 FIELD_GROUPS = {
     "face": FACE_FIELDS,
     "eyes": ("eye_shape", "eye_color"),
-    "all": ("tone", "hair", "body", "facial") + FACE_FIELDS,
+    "hair": HAIR_FIELDS,
+    "all": ("tone", "body", "facial") + HAIR_FIELDS + FACE_FIELDS,
 }
-SINGLE_FIELDS = ("tone", "hair", "body", "facial") + FACE_FIELDS
+SINGLE_FIELDS = ("tone", "hair", "body", "facial") + HAIR_FIELDS + FACE_FIELDS
 
 
 def _expand_fields(entry: str, flag: str) -> tuple:
@@ -1234,9 +1300,11 @@ def _add_common(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--weight", type=float, help="pounds")
     parser.add_argument("--pin", action="append", default=[],
                         metavar="KEY=VALUE",
-                        help="tone, hair, facial, build, face_shape, jaw, nose, "
-                             "mouth, brows, eye_shape, eye_color, cheekbones, "
-                             "skin, mark, age_cue, attractiveness")
+                        help="tone, hair (whole phrase), texture, hair_length, "
+                             "hair_style, hair_color, facial, build, face_shape, "
+                             "jaw, nose, mouth, brows, eye_shape, eye_color, "
+                             "cheekbones, skin, mark, age_cue, attractiveness, "
+                             "body_fat")
     parser.add_argument("--attr", metavar="1-10|plain|average|notable|model",
                         help="pin the attractiveness score (same as "
                              "--pin attractiveness=...)")

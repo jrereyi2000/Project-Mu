@@ -560,15 +560,17 @@ def test_suggest_build_is_per_frame():
 # ---------------------------------------------------------------------------
 
 def test_reroll_takes_several_flags_and_comma_lists():
-    assert likeness._field_versions(["hair=2", "jaw=3"]) == {"hair": 2, "jaw": 3}
+    merged = likeness._field_versions(["hair=2", "jaw=3"])
+    assert merged["jaw"] == 3
+    assert all(merged[name] == 2 for name in likeness.HAIR_FIELDS)
     both = likeness._field_versions(["hair,face=2"])
-    assert both["hair"] == 2
+    assert all(both[name] == 2 for name in likeness.HAIR_FIELDS)
     assert set(likeness.FACE_FIELDS) <= set(both)
 
 
 def test_keep_eyes_holds_them_while_the_face_moves():
     versions = likeness._field_versions(["hair,face=2"], ["eyes"])
-    assert versions["hair"] == 2
+    assert versions["hair_style"] == 2
     assert versions["eye_shape"] == 1 and versions["eye_color"] == 1
     assert versions["jaw"] == 2
 
@@ -647,3 +649,64 @@ def test_very_thin_ends_at_ten_percent_for_a_woman():
                          body_fat=9)["build_key"] == "very-thin"
     assert likeness.draw("v", persona="woman", age=30,
                          body_fat=14)["build_key"] == "slim"
+
+
+# ---------------------------------------------------------------------------
+# hair as four choices
+# ---------------------------------------------------------------------------
+
+def test_style_length_classifier():
+    assert likeness.style_length("a buzz cut") == "cropped"
+    assert likeness.style_length("long box braids") == "long"
+    assert likeness.style_length("a blunt chin-length bob") == "medium"
+    assert likeness.style_length("a high ponytail") == "long"
+    assert likeness.style_length("a short curly crop") == "short"
+
+
+def test_hair_length_pin_filters_the_style():
+    for index in range(25):
+        meta = likeness.draw(f"len-{index}", persona="woman", age=30,
+                             pins={"hair_length": "long"})
+        assert meta["hair_length"] == "long"
+
+
+def test_hair_colour_pin_is_free_text():
+    meta = likeness.draw("c", persona="woman", age=30,
+                         pins={"hair_color": "platinum blond"})
+    assert "(platinum blond hair)" in meta["hair"]
+
+
+def test_hair_style_pin_is_used_verbatim_and_sets_the_length():
+    meta = likeness.draw("s", persona="woman", age=30,
+                         pins={"hair_style": "a slicked-back pixie"})
+    assert meta["hair_style"] == "a slicked-back pixie"
+    assert meta["hair_length"] == "short"
+
+
+def test_rerolling_the_colour_leaves_style_and_length():
+    base = likeness.draw("h", persona="woman", age=30)
+    for version in range(2, 6):
+        other = likeness.draw("h", persona="woman", age=30,
+                              field_versions={"hair_color": version})
+        assert other["hair_style"] == base["hair_style"]
+        assert other["hair_length"] == base["hair_length"]
+        assert other["texture"] == base["texture"]
+        if other["hair_color"] != base["hair_color"]:
+            return
+    raise AssertionError("colour never moved")
+
+
+def test_rerolling_the_style_leaves_the_colour():
+    base = likeness.draw("h", persona="woman", age=30)
+    for version in range(2, 8):
+        other = likeness.draw("h", persona="woman", age=30,
+                              field_versions={"hair_style": version})
+        assert other["hair_color"] == base["hair_color"]
+        if other["hair_style"] != base["hair_style"]:
+            return
+    raise AssertionError("style never moved")
+
+
+def test_hair_fields_reroll_as_a_group():
+    versions = likeness._field_versions(["hair=2"])
+    assert set(versions) == set(likeness.HAIR_FIELDS)
