@@ -29,11 +29,16 @@ faster than he can read it.
 - **Full name / goes by:** Ka'Von Franklin / Ka'Von, "22"
 - **Short forms:** "K-Von" (teammates, Monroe), "Von" (Amaya, Dre)
 - **Locker-room / friends' name:** K-Von
-- **Media / public nickname:** **"Levee"** — a Monroe beat writer calls him
-  "the Levee kid" after the Coastal Carolina game (2028 W5); it shortens to
-  "Levee" in Book Two. Origin: the levee stairs, the climb, the place he
-  came from.
-- **Names he hates:** "2-star" as a taunt; being called the next anybody.
+- **Media / fan primary:** **"Anvil"** — proposed. Origin: a Sun Belt beat
+  writer after the Tulane game: "You don't tackle Franklin, you chip him.
+  He's an anvil." It fits the compact power and the broken-tackle numbers;
+  ULM fans adopt it during the 2028 season.
+- **Media / fan secondaries:** **"Deuce"** (No. 22; fans, after a two-TD
+  game), **"Two-Star"** (opposing fans early, reclaimed by ULM fans; fades
+  as he becomes a national name).
+- **Alternate:** **"Dozer"** (a fan account; runs through people, low and
+  steady).
+- **Number nickname:** "Deuce" / "Twenty-Two" (secondary).
 - **Status:** proposed (JR to approve)
 
 ## Appearance (the likeness block)

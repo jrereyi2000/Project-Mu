@@ -29,12 +29,17 @@ that the room eventually empties and the standard has to become his own.
 - **Full name / goes by:** George Crawford / George, "G" to Deshawn
 - **Short forms:** "G" (Deshawn, teammates); "Cap" (teammates, later)
 - **Locker-room / friends' name:** G, later Cap
-- **Media / public nickname:** **"The Standard"** — his mother's phrase
-  becomes a broadcaster's label in his college years; in Book One he is
-  only George.
-- **Names he hates:** "the next [QB]"; "highest-graded ever" before he has
-  earned it.
-- **Status:** proposed (JR to approve)
+- **Media / fan options (proposed, JR to choose):**
+  - **"Blueprint"** — a scouting analyst on TV: "He's not the next anybody;
+    he's the blueprint." Broadcast-friendly; the highest-graded label made
+    into a name.
+  - **"Mainframe"** — a teammate in the QB room jokes about how he
+    processes; fans pick it up. Fits the tech/gaming side.
+  - **"Textbook"** — a color commentator after a 25-for-28 game; fan
+    adoption.
+- **Number nickname:** **"Ten"** — proposed, if he wears 10 in college;
+  fans shorten the jersey. Gated on college.
+- **Status:** proposed (JR to choose)
 
 ## Appearance
 

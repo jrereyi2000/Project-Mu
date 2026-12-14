@@ -152,6 +152,11 @@ The phone issue for the same week is generated from the same beat sheet
 (`state/phone/<player>/weeks/<week>/packet.md`), not from the chapter
 prose, so the two cannot drift.
 
+**Signature celebrations** are recorded in
+[`series/CELEBRATIONS.md`](series/CELEBRATIONS.md): each main's move should
+correlate with the nickname, and the story-side choice comes before any
+save implementation (which is unverified).
+
 ## Character truth
 
 - **Principals** (Franklin, Davis, Crawford, Whitfield): a full bible,

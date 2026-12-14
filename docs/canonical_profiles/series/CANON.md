@@ -75,18 +75,20 @@ Rules for a delta:
 ## The nicknames (proposal for JR)
 
 Names are `nickname` entries in the ledger and a **Names** section in each
-principal's bible. They are proposed now, and each has an in-world origin
-so it can be coined on the page rather than announced.
+principal's bible. Fan names are plural: each player has a **primary** and
+**secondaries**, plus a separate locker-room name and, for some, a number
+nickname. There is no "hates" list.
 
-| Character | Media / fans | Locker room / friends | Hates | Origin and first use |
-|---|---|---|---|---|
-| **Franklin** | **"Levee"** | "K-Von" (teammates), "Von" (Amaya, Dre) | "2-star" as a taunt; being called the next anybody | A Monroe beat writer calls him "the Levee kid" after the Coastal Carolina game (2028 W5); "Levee" shortens in Book Two |
-| **Davis** | **"Trey Day"** | "Trey" (Vanessa, Terrell Johnson), "T" (team) | "TD Jr.", "Terrell's son", "the next TD" | A high-school highlight account coins it before Book One; it is the name that is his, not his father's |
-| **Crawford** | **"The Standard"** | "Cap" (teammates, later), "G" (Deshawn) | "the next [QB]", "highest-graded ever" before he has earned it | His mother's phrase becomes a broadcaster's label in his college years; in Book One he is only George |
-| **Whitfield** | "Boy Wonder" (later) | "Whit" (players, staff) | "wonderboy" as a dismissal | Coined when he is the youngest coordinator in the league; he answers to "Whit" |
+| Character | Primary media/fan | Secondaries | Number | Locker room | Origin |
+|---|---|---|---|---|---|
+| **Franklin** | **"Anvil"** | "Deuce", "Two-Star", "Dozer" (alternate) | "Deuce" / "Twenty-Two" | K-Von | A Sun Belt beat writer after the Tulane game: "You don't tackle Franklin, you chip him. He's an anvil." Fans adopt it in 2028; "Deuce" comes from No. 22; "Two-Star" is the early taunt he reclaims. |
+| **Davis** | **"Six"** (planned) | none yet; "Trey" and "T" carry him | "Six" from 2030 | T | He wears 8 as a freshman (2029), switches to **6** as a sophomore (2030), and after a scoring run a fan account posts "every time he touches it, it's six." Gated on the performance, not the number alone. |
+| **Crawford** | **"Blueprint"** / **"Mainframe"** / **"Textbook"** (JR to choose) | the unchosen two | "Ten" (if he wears 10 in college) | G, later Cap | A scouting analyst: "He's not the next anybody; he's the blueprint." A QB-room joke gives "Mainframe"; a color commentator gives "Textbook"; "Ten" is the jersey. |
+| **Whitfield** | — | — | — | Whit | No nickname; the coach goes by Coach or Whit. |
 
-Marked **proposed** until JR approves; once approved they are `FIXED-JR`
-in the bibles and the ledger.
+Marked **proposed** until JR approves; Davis's "Six" is a planned gate, not
+a current name. Once approved they are `FIXED-JR` in the bibles and the
+ledger.
 
 ## Examples of the kinds of facts this catches
 
@@ -99,5 +101,5 @@ in the bibles and the ledger.
   chapters can use it without re-explaining.
 - **A promise:** Tonya makes Franklin promise to call after every game →
   `promise`; a later chapter can break it and the ledger knows.
-- **A nickname:** a broadcaster coins "Levee" → `nickname`; the next
+- **A nickname:** a beat writer coins "Anvil" → `nickname`; the next
   chapter can use it without inventing a second origin.

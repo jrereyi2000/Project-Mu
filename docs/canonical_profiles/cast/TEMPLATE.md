@@ -31,9 +31,10 @@ phone both obey.
 - **Full name / goes by:**
 - **Short forms (who uses them):**
 - **Locker-room / friends' name:**
-- **Media / public nickname:** (origin and first use — never announced, always coined on the page)
-- **Names they hate:**
-- **Status:** proposed / FIXED-JR
+- **Media / fan primary:** (origin and first use — never announced, always coined on the page)
+- **Media / fan secondaries:**
+- **Number nickname:** (if any)
+- **Status:** proposed / planned / FIXED-JR
 
 ## Appearance (the likeness block)
 

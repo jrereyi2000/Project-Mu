@@ -18,15 +18,15 @@ The bibles hold current state; this holds history.
 
 ## Nicknames (proposed, not yet canon)
 
-| Character | Name | Used by | Origin | First heard | Status |
-|---|---|---|---|---|---|
-| Franklin | Levee | media/fans | Monroe beat writer after Coastal Carolina (W5) | Ch. TBD | proposed |
-| Franklin | K-Von / Von | teammates / Amaya, Dre | short form of Ka'Von | now | proposed |
-| Davis | Trey Day | media/fans | HS highlight account before Book One | Ch. TBD | proposed |
-| Davis | Trey / T | inner circle / team | short forms | now | proposed |
-| Crawford | The Standard | media | his mother's phrase, later a broadcaster label | later books | proposed |
-| Crawford | Cap / G | teammates / Deshawn | captain, short form | later | proposed |
-| Whitfield | Whit / Boy Wonder | staff / media | coach short form; youngest coordinator label | later books | proposed |
+Fan names are plural: primary, secondaries, number. The locker-room name
+is separate.
+
+| Character | Primary media/fan | Secondaries | Number | Locker room | Origin | Status |
+|---|---|---|---|---|---|---|
+| Franklin | Anvil | Deuce, Two-Star, Dozer | Deuce / Twenty-Two | K-Von | beat writer after Tulane; No. 22; early taunt | proposed |
+| Davis | Six | — | Six (2030) | T | 8→6 sophomore 2030; gated on a scoring run | planned |
+| Crawford | Blueprint / Mainframe / Textbook | the unchosen two | Ten (college) | G, later Cap | scouting analyst; QB-room joke; color commentator; jersey | proposed |
+| Whitfield | — | — | — | Whit | no nickname; coach | — |
 
 ## Retcons
 
