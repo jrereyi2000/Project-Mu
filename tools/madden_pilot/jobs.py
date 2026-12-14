@@ -2270,7 +2270,7 @@ def wait_known(pilot, screens, timeout, poll=2.0, what=None):
             _idle(pilot, poll)
 
 
-def wait_menu(pilot, timeout, poll=2.0, stall=LOAD_STALL):
+def wait_menu(pilot, timeout, poll=2.0, stall=LOAD_STALL, cold_start=False):
     """Look until a menu is up, pressing through the catalogued boot on the way.
 
     A cold boot is not a passive wait: the MMC ACCOUNT ERROR, the EA/MADDEN splash and the
@@ -2321,6 +2321,22 @@ def wait_menu(pilot, timeout, poll=2.0, stall=LOAD_STALL):
                 elif stalled_since is not None and now - stalled_since >= stall:
                     _load_stall_stop(pilot, now - stalled_since, sample)
             if screen in BOOT_SCREENS:
+                # A cold boot this job started itself has no franchise loaded, so a logo-only
+                # boot frame that shows none of the screen's `confirm_needs` words is still the
+                # boot: one bounded blind Space gets it moving. MEASURED 2026-12-14 (fatigue
+                # probe block 1): after the 2026-12-08 update the splash draws the MADDEN 27 logo
+                # with no PRESS ANY BUTTON / FROSTBITE / ELECTRONIC ARTS line, classifies
+                # TITLE_SCREEN on the MADDEN word, and `confirm_on` refused it forever, so the
+                # cold boot stalled. The guard it protects (a saved frame from a loaded franchise
+                # that only looks like the title, audit-11 LV2 F1) still applies whenever the
+                # game was already running: `cold_start` is passed only by a launch that started
+                # the process itself.
+                needs = pilot.spec(screen).get("confirm_needs") or []
+                if cold_start and needs and not any(frame.has(w) for w in needs) \
+                        and blind < BOOT_BLIND_PRESSES:
+                    pilot.press("select", _confirm=True, wait=2.0)
+                    blind += 1
+                    continue
                 pilot.confirm_on(screen, "PRESS ANY BUTTON", wait=2.0)
                 was_music = False
                 continue
@@ -5263,7 +5279,8 @@ def _start_madden(pilot, pack, run, madden_running, manager_running, timeout, pr
     # Both halves are already on the live receipt; this keeps the local name truthful for a caller
     # that reads `progress` after the wait.
     progress.update(splash=splash.receipt)
-    _, screen = wait_menu(pilot, max(1.0, deadline - pilot.clock()), stall=load_stall)
+    _, screen = wait_menu(pilot, max(1.0, deadline - pilot.clock()), stall=load_stall,
+                          cold_start=not running)
     return screen, argv, None
 
 

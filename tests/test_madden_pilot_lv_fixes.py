@@ -645,6 +645,54 @@ def test_preparing_game_with_clean_madden_word_stays_unknown_and_wait_menu_waits
                for entry in fake.key_log), fake.key_log
 
 
+def test_a_logo_only_cold_boot_gets_one_bounded_blind_space(tmp_path):
+    """MEASURED 2026-12-14 (fatigue probe block 1): after the 2026-12-08 update the boot splash draws
+    the MADDEN 27 logo with no PRESS ANY BUTTON / FROSTBITE / ELECTRONIC ARTS line. It classifies
+    TITLE_SCREEN on the MADDEN word and `confirm_on` refused it forever, so a launch this job started
+    itself stalled on the splash.
+
+    `wait_menu(cold_start=True)` — passed only by a launch that started the process itself — allows
+    one bounded blind Space there. Without it (a game that was already running, where a saved frame
+    from a loaded franchise can look like the title, audit-11 LV2 F1) the refusal stands.
+    """
+    logo_lines = ["EA", "SPORTS", "MADDEN", "27", "VRAM"]
+    logo = Frame(None, [{"text": w, "box": [100, 40 * i, 120, 30], "line": i}
+                        for i, w in enumerate(logo_lines)], logo_lines, [1920, 1080])
+    assert classify(logo, CAT) == "TITLE_SCREEN"
+    title_spec = (CAT.get("screens") or CAT)["TITLE_SCREEN"]
+    assert not any(logo.has(w) for w in title_spec["confirm_needs"])
+
+    class LogoMadden(ScriptedMadden):
+        def __init__(self):
+            super().__init__(CAT, start="TITLE_SCREEN", tiles=("TUNE-X",), out=lambda s: None)
+            self._logo = 1
+
+        def call(self, cmd):
+            if cmd[0] == "look" and self._logo > 0:
+                self._logo -= 1
+                self.looks += 1
+                return {"ok": True, "png": None, "words": logo.words,
+                        "lines": logo.lines, "size": [1920, 1080]}
+            return super().call(cmd)
+
+    fake = LogoMadden()
+    t = [0.0]
+    pilot = Pilot(CAT, tmp_path / "run", driver=fake,
+                  sleep=lambda s: t.__setitem__(0, t[0] + s), clock=lambda: t[0])
+    _, screen = jobs.wait_menu(pilot, timeout=30.0, poll=1.0, stall=0, cold_start=True)
+    assert screen in jobs.MENU_SCREENS
+    assert [e["name"] for e in fake.key_log].count("space") == 1, fake.key_log
+
+    # The same frame on a game that was already running: no key, the refusal stands.
+    fake2 = LogoMadden()
+    t2 = [0.0]
+    pilot2 = Pilot(CAT, tmp_path / "run2", driver=fake2,
+                   sleep=lambda s: t2.__setitem__(0, t2[0] + s), clock=lambda: t2[0])
+    with pytest.raises(jobs.PilotStop):
+        jobs.wait_menu(pilot2, timeout=30.0, poll=1.0, stall=0)
+    assert not [e for e in fake2.key_log if e["name"] == "space"], fake2.key_log
+
+
 # ---------------------------------------------------------------- M-4299/M-4307 two-digit weeks
 def test_a_two_digit_week_reads_correctly_from_the_header_band():
     """M-4299/M-4307 (a), M-4316 F2: the measured two-digit rereads, on tracked fixtures.

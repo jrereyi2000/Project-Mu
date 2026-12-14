@@ -3013,7 +3013,7 @@ def test_launch_gives_the_window_and_menu_waits_one_budget(tmp_path, notices, mo
         seen.append(("window", timeout))
         p.sleep(timeout)                       # the window wait spends the whole budget
 
-    def wait_menu(p, timeout, poll=2.0, stall=None):
+    def wait_menu(p, timeout, poll=2.0, stall=None, **kw):
         seen.append(("menu", timeout))
         return None, "MAIN_MENU"
 
