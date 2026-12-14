@@ -91,9 +91,10 @@ flagged below.)*
   multiple girlfriends and at least one on/off relationship; the reader
   should be able to keep score wrong.
 - **Tropes:** forced proximity (dorms, a group project, the study hall);
-  friends to lovers; mutual pining; she is unimpressed by Apollo; the
-  half-puzzle. Enemies-to-friends-to-lovers can play with the one who
-  starts as a rival in a class or for a slot on a project.
+  the **misread spark** — instant connection and attraction, both of them
+  taking it for dislike; friends to lovers through the enemies stage;
+  mutual pining; the half-puzzle. The enemies are not enemies: they are
+  two people who liked each other on sight and got the read wrong.
 - **The crowd:** [`COLLEGE_CASTS.md`](COLLEGE_CASTS.md).
 
 ## Trope assignment
@@ -105,10 +106,10 @@ make each one distinct.
 | | Franklin ↔ Camila | Davis ↔ Simone | Crawford ↔ wife |
 |---|---|---|---|
 | **Spine** | **Friends to lovers** — professional friction → real friendship → the thing neither names | **Enemies to lovers** — the playboy and the baddie, each sure the other is a bad idea | **Enemies → begrudging friends → best friends → inseparable** (the favorite) |
-| **Who falls** | **She falls first, he falls harder** | **He falls first, she falls harder** (the melt) | **Mutual, slow, obvious to everyone but them** |
-| **Signature** | The yin-yang — extroverted girlfriend, introverted boyfriend; the beat | The chase and the melt; the backlash | The half-puzzle; the college crowd |
+| **Who falls** | **She falls first, he falls harder** | **He falls first, she falls harder** (the melt) | **Instant on both sides, slow to be named** — the spark is there from the first scene; they call it dislike |
+| **Signature** | The yin-yang — extroverted girlfriend, introverted boyfriend; the beat | The chase and the melt; the backlash | The half-puzzle; the **misread spark** (instant connection taken for enemies); the college crowd |
 | **Shared** | Slow burn · mutual pining · forced proximity | Slow burn · mutual pining · forced proximity | Slow burn · mutual pining · forced proximity |
-| **Not theirs** | Enemies to lovers; the half-puzzle; baddie → lover girl | Friends to lovers; the half-puzzle; yin-yang | Enemies to lovers (the friendship bridge replaces it); she fell first / he fell harder |
+| **Not theirs** | Enemies to lovers; the half-puzzle; baddie → lover girl | Friends to lovers; the half-puzzle; yin-yang | Straight enemies-to-lovers (the friendship bridge replaces it); the she-fell-first variant |
 
 ### Franklin ↔ Camila — the warm slow burn
 
@@ -133,12 +134,17 @@ obsession.
 ### Crawford ↔ wife — the half-puzzle
 
 The spine is the favorite: **enemies → begrudging friends → best friends →
-inseparable**. She is unimpressed by Apollo; he is used to being liked; the
-friction becomes respect, the respect becomes friendship, the friendship
-becomes the thing neither names. **The half-puzzle is theirs**: they always
-know what the other is thinking, and everyone sees it before they do.
-Forced proximity is college itself — the dorm, the classes, the group
-project. The slow burn runs for years; the reveal is JR's.
+inseparable**. But the enemies are a misread: **the spark is instant** —
+love-at-first-sight, instant connection, attraction neither of them wants
+to name — and both take it for dislike. Each starts from a poor
+assumption: she thinks he is the polished golden boy who has never had to
+be looked at honestly; he thinks she has already decided who he is. The
+friction is real, but it is chemistry wearing the wrong coat. The respect
+comes first, then the friendship, then the thing neither names.
+**The half-puzzle is theirs**: they always know what the other is
+thinking, and everyone sees it before they do. Forced proximity is college
+itself — the dorm, the classes, the group project. The slow burn runs for
+years; the reveal is JR's.
 
 ### The full list
 
@@ -150,6 +156,8 @@ project. The slow burn runs for years; the reveal is JR's.
 - **Enemies → begrudging friends → best friends → inseparable** (the
   favorite).
 - The half-puzzle: they always know what the other is thinking.
+- **The misread spark:** instant connection or love at first sight, taken
+  for dislike by both people.
 - Forced proximity: college group projects, dorms, the facility, the beat,
   the road trip.
 - The spines are guides, not checklists: a scene can borrow a trope, but
