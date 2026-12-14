@@ -13,6 +13,14 @@ becoming a national story, a high-school senior being paid for what he
 might become, and a sophomore inheriting the thing the other two are
 leaving behind.
 
+## Main cast
+
+The mains are **Franklin, Davis and Crawford**; **Whitfield** joins when
+his path crosses theirs (he is a Stanford GA in 2028–29 and stays
+off-page). The chapters revolve around them and their worlds, not only
+football. Every chapter carries at least one scene or thread that is not
+football — school, family, money, love, friendship, faith, city.
+
 ## Parts
 
 | Part | Chapters | The movement |
@@ -56,6 +64,41 @@ leaving behind.
 - **Chapter 13:** Thanksgiving; the three strands in three kitchens.
 - **Chapters 18–19:** the departures — Franklin leaves Monroe, Davis leaves
   California, Crawford stays.
+
+## The worlds, not just the games
+
+- **Franklin (ULM / Monroe):** a first-year course load and a lecture hall
+  where nobody knows him; the scholarship and the family arithmetic; Amaya's
+  own track season; the team room (Smolik, Westbrook, Kavanagh); the town,
+  the levee, Mama Rose's table; the phone.
+- **Davis (Santa Margarita / home):** senior-year classes and the yearbook
+  room; the foundation and Terrell's Sundays; the recruiting business; the
+  no-girlfriend rule under real attention; the sketchbook and the sneaker
+  bench; the family's fame logistics.
+- **Crawford (Santa Margarita / home):** sophomore classes and the robotics
+  club; the parents' table and the standard; the friend outside football;
+  the ordinary school day; the title run; the first letters that make the
+  recruitment real.
+
+## New faces and exits
+
+The book introduces people who matter and lets others go. Seeds are Tier 0
+in `cast/REGISTRY.md`; a seed is promoted only if a scene needs more of it.
+
+- **Part I seeds:** Miles Okafor (Crawford's physics/robotics classmate),
+  Deja Fontenot (Franklin's first lecture), Owen Park (Davis's yearbook
+  photographer). One scene each, no promotion yet.
+- **Part II:** a ULM staff member who believes in Franklin before the
+  country does; a Monroe reporter; a Santa Margarita teacher who has known
+  Davis since he was small.
+- **Part III:** the Heisman-circuit media figure; a ULM teammate who is
+  not a star; Crawford's first real recruiter.
+- **Part IV:** the Oregon staff (the portal chapter); the Ohio State room
+  (already a group bible); a Columbus person who does not care who he was.
+- **Exits:** Smolik graduates; Terrell Johnson and Kameron Ellis leave for
+  college; the ULM circle recedes after the transfer; Davis's high-school
+  circle recedes after January. Who stays in touch is a story choice, not
+  an obligation.
 
 ## Fixed facts (save/profile)
 

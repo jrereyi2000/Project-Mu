@@ -24,6 +24,43 @@ second window.
    they must agree with the chapter and can seed it (a number exchanged, a
    DM arriving).
 
+## Main cast and the character economy (JR, 2026-12-13)
+
+**The mains are four:** Franklin, Davis, Crawford, and Whitfield when his
+path crosses theirs (in 2028–29 he is a Stanford GA and stays off-page).
+The chapters revolve around them and **their worlds**, not only football:
+family, school, money, love, friendship, faith, city. Every chapter should
+carry at least one scene or thread that is not football.
+
+**The world is bigger than the cast list.** Each week and each book may
+introduce characters who matter, and let others fall away — high-school
+friends after graduation, teammates after a transfer, a girl who does not
+make it to college. Nobody is kept in the story because they were once in
+a scene. A character exits on the page or by absence, and the registry
+records it.
+
+**Promotion system.** Side characters start rough and grow with use:
+
+| Tier | File | What it holds | Appearance |
+|---|---|---|---|
+| **0 — Extra** | `cast/extras/<slug>.md` | one line: name, role, one visual note | a look note only |
+| **1 — Bit** | `cast/extras/<slug>.md` | 3–5 lines: voice, want, relationship | a look note, optional |
+| **2 — Recurring** | `cast/<slug>.md` | 300–600 words, template-lite | full likeness block |
+| **3 — Full** | `cast/<slug>.md` | 800–1,500 words, full template | full likeness + avatar |
+| **Departed** | `cast/departed/<slug>.md` | the card as it stood, an exit note | kept |
+
+**Promotion triggers:** named and speaking in two scenes → Bit; central to
+a main's arc or appearing in three chapters → Recurring; JR asks, or the
+character becomes a series regular → Full. A character with no appearance
+for a whole book becomes **Departed** (a return is a new entry). Promotions
+happen between scenes or chapters, never by silently inflating a card
+mid-scene: if a scene needs more of a Tier 0 character than the card holds,
+the writer stops and requests the promotion.
+
+**The registry** (`cast/REGISTRY.md`) is the live list: every character,
+tier, first and last appearance, status, and the promotion/exit note. It
+is the source of truth for who exists in the story at any point.
+
 ## Book One — the 2028–29 year
 
 The series starts at **Franklin's first college game week**: Monday
