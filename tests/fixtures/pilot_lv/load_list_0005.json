@@ -1,0 +1,273 @@
+{
+ "step": 5,
+ "screen": "FRANCHISE_LIST",
+ "png": "load_list_0005.png",
+ "lines": [
+  "CURRENT FRANCHISES",
+  "TUNE-FATBASE",
+  "TUNE-FATBASE-AUTOSAVE",
+  "TUNE-RPLY",
+  "TUNE-RPLY-A",
+  "12/14/2026 | 7:10:25 AM",
+  "12/14/2026 | 6:02:32 AM",
+  "12/10/2026 111:57:36 PM",
+  "12/10/2026|",
+  "CREATE NEW LEAGUE",
+  "O LEAGUES",
+  "BACK"
+ ],
+ "words": [
+  {
+   "text": "CURRENT",
+   "box": [
+    73,
+    35,
+    119,
+    47
+   ],
+   "line": 0
+  },
+  {
+   "text": "FRANCHISES",
+   "box": [
+    199,
+    35,
+    156,
+    47
+   ],
+   "line": 0
+  },
+  {
+   "text": "TUNE-FATBASE",
+   "box": [
+    253,
+    661,
+    137,
+    36
+   ],
+   "line": 1
+  },
+  {
+   "text": "TUNE-FATBASE-AUTOSAVE",
+   "box": [
+    709,
+    663,
+    237,
+    35
+   ],
+   "line": 2
+  },
+  {
+   "text": "TUNE-RPLY",
+   "box": [
+    1284,
+    661,
+    104,
+    37
+   ],
+   "line": 3
+  },
+  {
+   "text": "TUNE-RPLY-A",
+   "box": [
+    1739,
+    660,
+    120,
+    41
+   ],
+   "line": 4
+  },
+  {
+   "text": "12/14/2026",
+   "box": [
+    208,
+    695,
+    116,
+    43
+   ],
+   "line": 5
+  },
+  {
+   "text": "|",
+   "box": [
+    327,
+    696,
+    12,
+    41
+   ],
+   "line": 5
+  },
+  {
+   "text": "7:10:25",
+   "box": [
+    341,
+    696,
+    59,
+    41
+   ],
+   "line": 5
+  },
+  {
+   "text": "AM",
+   "box": [
+    403,
+    697,
+    24,
+    40
+   ],
+   "line": 5
+  },
+  {
+   "text": "12/14/2026",
+   "box": [
+    711,
+    697,
+    112,
+    37
+   ],
+   "line": 6
+  },
+  {
+   "text": "|",
+   "box": [
+    831,
+    697,
+    11,
+    37
+   ],
+   "line": 6
+  },
+  {
+   "text": "6:02:32",
+   "box": [
+    843,
+    697,
+    67,
+    37
+   ],
+   "line": 6
+  },
+  {
+   "text": "AM",
+   "box": [
+    917,
+    697,
+    24,
+    37
+   ],
+   "line": 6
+  },
+  {
+   "text": "12/10/2026",
+   "box": [
+    1220,
+    696,
+    108,
+    41
+   ],
+   "line": 7
+  },
+  {
+   "text": "111:57:36",
+   "box": [
+    1331,
+    696,
+    88,
+    41
+   ],
+   "line": 7
+  },
+  {
+   "text": "PM",
+   "box": [
+    1421,
+    696,
+    25,
+    41
+   ],
+   "line": 7
+  },
+  {
+   "text": "12/10/2026|",
+   "box": [
+    1724,
+    697,
+    125,
+    39
+   ],
+   "line": 8
+  },
+  {
+   "text": "CREATE",
+   "box": [
+    277,
+    908,
+    33,
+    24
+   ],
+   "line": 9
+  },
+  {
+   "text": "NEW",
+   "box": [
+    317,
+    908,
+    19,
+    24
+   ],
+   "line": 9
+  },
+  {
+   "text": "LEAGUE",
+   "box": [
+    341,
+    908,
+    39,
+    24
+   ],
+   "line": 9
+  },
+  {
+   "text": "O",
+   "box": [
+    812,
+    908,
+    7,
+    24
+   ],
+   "line": 10
+  },
+  {
+   "text": "LEAGUES",
+   "box": [
+    820,
+    908,
+    47,
+    24
+   ],
+   "line": 10
+  },
+  {
+   "text": "BACK",
+   "box": [
+    91,
+    1032,
+    40,
+    37
+   ],
+   "line": 11
+  }
+ ],
+ "hash": "f855140013dffdfc",
+ "loaded_franchise": null,
+ "t": 1797250422.86,
+ "timing_ms": {
+  "capture": 132.7,
+  "ocr": 1569.5,
+  "save": 701.3,
+  "classify": 0.5
+ },
+ "transport": "daemon",
+ "ocr_backend": "cpu",
+ "note": "the CURRENT FRANCHISES list the load started from: tiles TUNE-FATBASE, TUNE-FATBASE-AUTOSAVE, TUNE-RPLY, TUNE-RPLY-A, border on TUNE-FATBASE (M-4891)."
+}

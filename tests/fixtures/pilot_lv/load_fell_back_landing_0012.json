@@ -1,0 +1,456 @@
+{
+ "step": 12,
+ "screen": "FRANCHISE_LANDING",
+ "png": "load_fell_back_landing_0012.png",
+ "lines": [
+  "SPORTS",
+  "LEVEL",
+  "Max. Level Reached",
+  "IEN",
+  "TEAM PASS",
+  "LAST PLAYED",
+  "AUTHENTIC",
+  "PERSONA ENGINE",
+  "ONLINE LEAGUES",
+  "FRANCHISE",
+  "PANTHERS (5-5)",
+  "WEEK 12 VS @ BUCCANEERS",
+  "Dave Canales",
+  "CAREER-TUNE-FATBASE-AUTOSAVE",
+  "NFL",
+  "CONTINUE",
+  "CREATE/LOAD",
+  "SEARCH",
+  "SELECT",
+  "E",
+  "HELP",
+  "LSHIFT",
+  "SIGN IN TO EA",
+  "EXIT",
+  "PROFILE UNAVAILABLE"
+ ],
+ "words": [
+  {
+   "text": "SPORTS",
+   "box": [
+    56,
+    49,
+    28,
+    15
+   ],
+   "line": 0
+  },
+  {
+   "text": "LEVEL",
+   "box": [
+    165,
+    39,
+    49,
+    29
+   ],
+   "line": 1
+  },
+  {
+   "text": "Max.",
+   "box": [
+    320,
+    132,
+    37,
+    33
+   ],
+   "line": 2
+  },
+  {
+   "text": "Level",
+   "box": [
+    364,
+    132,
+    49,
+    33
+   ],
+   "line": 2
+  },
+  {
+   "text": "Reached",
+   "box": [
+    413,
+    132,
+    83,
+    33
+   ],
+   "line": 2
+  },
+  {
+   "text": "IEN",
+   "box": [
+    59,
+    163,
+    20,
+    37
+   ],
+   "line": 3
+  },
+  {
+   "text": "TEAM",
+   "box": [
+    188,
+    179,
+    48,
+    27
+   ],
+   "line": 4
+  },
+  {
+   "text": "PASS",
+   "box": [
+    245,
+    179,
+    52,
+    27
+   ],
+   "line": 4
+  },
+  {
+   "text": "LAST",
+   "box": [
+    153,
+    437,
+    32,
+    28
+   ],
+   "line": 5
+  },
+  {
+   "text": "PLAYED",
+   "box": [
+    191,
+    437,
+    55,
+    28
+   ],
+   "line": 5
+  },
+  {
+   "text": "AUTHENTIC",
+   "box": [
+    268,
+    437,
+    76,
+    27
+   ],
+   "line": 6
+  },
+  {
+   "text": "PERSONA",
+   "box": [
+    380,
+    440,
+    56,
+    23
+   ],
+   "line": 7
+  },
+  {
+   "text": "ENGINE",
+   "box": [
+    440,
+    440,
+    45,
+    23
+   ],
+   "line": 7
+  },
+  {
+   "text": "ONLINE",
+   "box": [
+    521,
+    440,
+    44,
+    23
+   ],
+   "line": 8
+  },
+  {
+   "text": "LEAGUES",
+   "box": [
+    565,
+    440,
+    57,
+    23
+   ],
+   "line": 8
+  },
+  {
+   "text": "FRANCHISE",
+   "box": [
+    137,
+    485,
+    619,
+    76
+   ],
+   "line": 9
+  },
+  {
+   "text": "PANTHERS",
+   "box": [
+    227,
+    569,
+    85,
+    36
+   ],
+   "line": 10
+  },
+  {
+   "text": "(5-5)",
+   "box": [
+    325,
+    569,
+    41,
+    33
+   ],
+   "line": 10
+  },
+  {
+   "text": "WEEK",
+   "box": [
+    400,
+    571,
+    40,
+    32
+   ],
+   "line": 11
+  },
+  {
+   "text": "12",
+   "box": [
+    448,
+    571,
+    13,
+    32
+   ],
+   "line": 11
+  },
+  {
+   "text": "VS",
+   "box": [
+    469,
+    571,
+    13,
+    32
+   ],
+   "line": 11
+  },
+  {
+   "text": "@",
+   "box": [
+    496,
+    571,
+    8,
+    32
+   ],
+   "line": 11
+  },
+  {
+   "text": "BUCCANEERS",
+   "box": [
+    512,
+    571,
+    104,
+    32
+   ],
+   "line": 11
+  },
+  {
+   "text": "Dave",
+   "box": [
+    229,
+    605,
+    36,
+    19
+   ],
+   "line": 12
+  },
+  {
+   "text": "Canales",
+   "box": [
+    273,
+    605,
+    55,
+    19
+   ],
+   "line": 12
+  },
+  {
+   "text": "CAREER-TUNE-FATBASE-AUTOSAVE",
+   "box": [
+    397,
+    604,
+    277,
+    21
+   ],
+   "line": 13
+  },
+  {
+   "text": "NFL",
+   "box": [
+    683,
+    712,
+    216,
+    143
+   ],
+   "line": 14
+  },
+  {
+   "text": "CONTINUE",
+   "box": [
+    173,
+    860,
+    103,
+    36
+   ],
+   "line": 15
+  },
+  {
+   "text": "CREATE/LOAD",
+   "box": [
+    603,
+    849,
+    124,
+    32
+   ],
+   "line": 16
+  },
+  {
+   "text": "SEARCH",
+   "box": [
+    1037,
+    845,
+    67,
+    39
+   ],
+   "line": 17
+  },
+  {
+   "text": "SELECT",
+   "box": [
+    92,
+    1032,
+    48,
+    36
+   ],
+   "line": 18
+  },
+  {
+   "text": "E",
+   "box": [
+    168,
+    1040,
+    21,
+    25
+   ],
+   "line": 19
+  },
+  {
+   "text": "HELP",
+   "box": [
+    199,
+    1039,
+    33,
+    25
+   ],
+   "line": 20
+  },
+  {
+   "text": "LSHIFT",
+   "box": [
+    256,
+    1041,
+    29,
+    21
+   ],
+   "line": 21
+  },
+  {
+   "text": "SIGN",
+   "box": [
+    296,
+    1039,
+    24,
+    27
+   ],
+   "line": 22
+  },
+  {
+   "text": "IN",
+   "box": [
+    327,
+    1039,
+    12,
+    27
+   ],
+   "line": 22
+  },
+  {
+   "text": "TO",
+   "box": [
+    345,
+    1039,
+    15,
+    27
+   ],
+   "line": 22
+  },
+  {
+   "text": "EA",
+   "box": [
+    367,
+    1039,
+    16,
+    27
+   ],
+   "line": 22
+  },
+  {
+   "text": "EXIT",
+   "box": [
+    440,
+    1037,
+    31,
+    28
+   ],
+   "line": 23
+  },
+  {
+   "text": "PROFILE",
+   "box": [
+    1543,
+    1041,
+    57,
+    23
+   ],
+   "line": 24
+  },
+  {
+   "text": "UNAVAILABLE",
+   "box": [
+    1603,
+    1041,
+    95,
+    23
+   ],
+   "line": 24
+  }
+ ],
+ "hash": "7c3c1800001cfcf0",
+ "loaded_franchise": null,
+ "t": 1797250440.574,
+ "timing_ms": {
+  "capture": 55.7,
+  "ocr": 690.4,
+  "save": 144.6,
+  "classify": 1.5
+ },
+ "transport": "daemon",
+ "ocr_backend": "cpu",
+ "note": "the FRANCHISE_LANDING the tile's Space fell back to instead of starting a load: CONTINUE on CAREER-TUNE-FATBASE-AUTOSAVE, WEEK12 vs @BUCCANEERS (M-4891)."
+}

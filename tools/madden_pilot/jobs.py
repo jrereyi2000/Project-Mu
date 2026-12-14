@@ -7082,6 +7082,42 @@ def _sole_tile_load(pilot, tile, folder):
     return on_target()
 
 
+# What a confirmed tile's Space leaves on screen when the load really started (M-4891).
+LOAD_START_SCREENS = ("PROGRESSION_WARNING", "FRANCHISE_PATCHING_SUCCESS", *HUBS)
+
+
+def _await_load_start(pilot, tile, timeout=60, poll=1.0):
+    """The frame right after the tile's Space, and the load's own proof that it started (M-4891).
+
+    A confirmed tile draws PROGRESSION_WARNING, FRANCHISE_PATCHING_SUCCESS or a hub, through loading
+    UNKNOWN frames. `FRANCHISE_LANDING` is the opposite evidence: a load never falls back to the page
+    it was started from, and one Back there opens EXIT MADDEN? (measured 2026-12-14: the tile's
+    Space returned `load_fell_back_landing_0012`, one look later `load_exit_madden_0013`). One
+    `FRANCHISE_LIST` look is tolerated as a lagging capture; a second is the same answer.
+
+    The menu screens come back as they are, never pressed on and never waited out: the caller stops
+    naming what it saw instead of the old 60 s wait, and there is no automatic retry (audit-cp
+    M-4892 — the source of the 2026-12-14 key that moved those screens is not known yet). The keys
+    the run sent are in `keys.jsonl` (`Pilot._log_key`), so a key at that moment that is not in it
+    came from outside the pilot.
+    """
+    end = pilot.clock() + timeout
+    lists = 0
+    with patience(pilot, timeout + 10 * poll, poll), _recovering(pilot):
+        while True:
+            frame, screen = pilot.look()
+            if screen in LOAD_START_SCREENS or screen == "FRANCHISE_LANDING":
+                return frame, screen
+            if screen == "FRANCHISE_LIST":
+                lists += 1
+                if lists >= 2:
+                    return frame, screen
+            if pilot.clock() >= end:
+                pilot.stop(f"waited {timeout}s for the {tile} tile's load to start, still on "
+                           f"{screen}", Stuck)
+            _idle(pilot, poll)
+
+
 def _load_franchise(pilot, tile, save=None, folder=None, solo=False):
     """Load `tile` and return whether the one-tile read (`_sole_tile_load`) found it.
 
@@ -7117,7 +7153,17 @@ def _load_franchise(pilot, tile, save=None, folder=None, solo=False):
     # previous run's, and `_verify_loaded` trusts this one as the identity (2026-12-01).
     pilot.tile_verified_this_run = norm(tile)
     # the dialog may take a moment; CURRENT FRANCHISES stays behind it and behind the loading frames
-    _, screen = wait_known(pilot, ["PROGRESSION_WARNING", "FRANCHISE_PATCHING_SUCCESS", *HUBS], 60)
+    _, screen = _await_load_start(pilot, tile)
+    if screen in ("FRANCHISE_LANDING", "FRANCHISE_LIST"):
+        # M-4891 / audit-cp M-4892: a load never lands back on the page it was started from, so the
+        # tile's Space did not start one. Stop with that reason at once — the old 60 s wait drifted
+        # onto EXIT MADDEN? — and press nothing: one Back on FRANCHISE_LANDING opens EXIT MADDEN?.
+        sent = len(getattr(pilot, "key_log", ()) or ())
+        pilot.stop(f"the {tile} tile's Space did not start a load: {screen} is back on screen right "
+                   f"after the confirm (a load never returns there, and one Back on FRANCHISE_LANDING "
+                   f"opens EXIT MADDEN?). Nothing more is pressed: the {sent} key(s) this pilot sent "
+                   f"are in keys.jsonl and in the step log, so a key there that is not listed came "
+                   f"from outside the pilot", Stuck)
     if screen == "PROGRESSION_WARNING":
         pilot.highlight("PROCEED WITHOUT PROGRESSION")
         pilot.confirm_on("PROGRESSION_WARNING", "PROCEED WITHOUT PROGRESSION")
