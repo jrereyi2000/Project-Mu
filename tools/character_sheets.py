@@ -284,6 +284,13 @@ def sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def display_path(path: str) -> str:
+    try:
+        return str(Path(path).resolve().relative_to(ROOT))
+    except ValueError:
+        return str(path)
+
+
 def cmd_record(args) -> int:
     manifest = manifests(args.character)[0]
     matches = [j for j in jobs_for(manifest) if j["id"] == f"{args.character}/{args.job}"]
@@ -297,9 +304,9 @@ def cmd_record(args) -> int:
     status = json.loads(status_path.read_text()) if status_path.exists() else {}
     status[args.job] = {
         "stage": job["stage"],
-        "output": job["output"],
+        "output": display_path(job["output"]),
         "output_sha256": sha256(output),
-        "inputs": {p: sha256(Path(p)) for p in job["inputs"] if Path(p).exists()},
+        "inputs": {display_path(p): sha256(Path(p)) for p in job["inputs"] if Path(p).exists()},
         "prompt_sha256": hashlib.sha256(job["prompt"].encode()).hexdigest(),
         "model": args.model,
         "run": args.run,
