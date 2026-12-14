@@ -26,6 +26,7 @@ Usage:
         --ref "mother=photo.png" --ref-labels "image 1 is the subject's mother"
     python3 -m tools.likeness draft --slug tonya --age 43 --variants 3
     python3 -m tools.likeness draft --slug tonya --age 43 --attr 8 --race black-american
+    python3 -m tools.likeness draft --slug june --age 9 --race black-american,white-american
     python3 -m tools.likeness dist --n 400 --persona woman --age 30
     python3 -m tools.likeness prompt --slug crawford --weights my-tables.json
     python3 -m tools.likeness check --file block.md
@@ -61,9 +62,9 @@ TONE_W = [40, 12, 20, 16, 12]
 #: Race is a social category, not a phenotype: every row overlaps every other
 #: on purpose. It sets the *distribution* a person is drawn from and nothing
 #: else -- face structure stays on the general tables, and the value is pinned
-#: per character, never inferred from a name. A comma list blends rows evenly
-#: (`--race black-american,white-american`), which is how mixed-race characters
-#: and family resemblance are handled.
+#: per character, never inferred from a name. A comma list blends rows, evenly
+#: by default or by weight (`black-american:3,white-american:1`), which is how
+#: mixed-race characters and family resemblance are handled.
 RACE_TONES = {
     "black-american": [3, 3, 9, 40, 45],
     "white-american": [55, 15, 18, 9, 3],
@@ -74,6 +75,22 @@ RACE_TONES = {
     "pacific-islander": [10, 18, 32, 25, 15],
     "native-american": [20, 15, 30, 22, 13],
     "middle-eastern": [18, 25, 30, 18, 9],
+}
+
+#: Race -> hair-texture mix (straight, wavy, curly, coily). Tone alone cannot
+#: carry texture: a mixed-race draw needs coily hair at a light tone and
+#: straight hair at a deep one, so texture is blended from the same race mix
+#: rather than read off the tone bracket whenever --race is given.
+RACE_TEXTURES = {
+    "black-american": [6, 8, 22, 64],
+    "white-american": [58, 30, 10, 2],
+    "latino": [26, 24, 26, 24],
+    "east-asian": [82, 12, 4, 2],
+    "south-asian": [45, 30, 18, 7],
+    "southeast-asian": [60, 25, 12, 3],
+    "pacific-islander": [30, 30, 25, 15],
+    "native-american": [45, 25, 18, 12],
+    "middle-eastern": [30, 25, 22, 23],
 }
 
 RACE_LABELS = {
@@ -317,25 +334,57 @@ def _weights_for(spec, values: Sequence[str]) -> List[float]:
     return weights
 
 
-def race_weights(race: str) -> List[float]:
-    """Tone weights for a race key, or the even blend of a comma list."""
-    keys = [part.strip().lower() for part in str(race).split(",") if part.strip()]
-    if not keys:
+def race_parts(race: str) -> List[Tuple[str, float]]:
+    """``"black-american:3,white-american:1"`` -> [("black-american", 3.0), ...].
+
+    A bare comma list is an even blend (every part weight 1).
+    """
+    parts: List[Tuple[str, float]] = []
+    for chunk in str(race).split(","):
+        chunk = chunk.strip().lower()
+        if not chunk:
+            continue
+        key, _, weight = chunk.partition(":")
+        key = key.strip()
+        try:
+            part_weight = float(weight) if weight else 1.0
+        except ValueError as exc:
+            raise ValueError(f"bad race weight in {chunk!r}") from exc
+        if part_weight <= 0:
+            raise ValueError(f"race weight must be positive, got {chunk!r}")
+        if key not in RACE_TONES:
+            raise ValueError(
+                f"unknown race {key!r}; use one of {sorted(RACE_TONES)}")
+        parts.append((key, part_weight))
+    if not parts:
         raise ValueError("race must name at least one key")
-    unknown = [key for key in keys if key not in RACE_TONES]
-    if unknown:
-        raise ValueError(
-            f"unknown race {unknown[0]!r}; use one of {sorted(RACE_TONES)}")
-    return [sum(RACE_TONES[key][index] for key in keys) / len(keys)
-            for index in range(len(TONES))]
+    return parts
+
+
+def _blend(parts: Sequence[Tuple[str, float]],
+           table: Mapping[str, Sequence[float]]) -> List[float]:
+    total = sum(weight for _, weight in parts)
+    width = len(table[parts[0][0]])
+    return [sum(table[key][index] * weight for key, weight in parts) / total
+            for index in range(width)]
+
+
+def race_weights(race: str) -> List[float]:
+    """Skin-tone weights for a race key or a weighted blend of several."""
+    return _blend(race_parts(race), RACE_TONES)
+
+
+def race_textures(race: str) -> List[float]:
+    """Hair-texture weights, blended the same way as the tone mix."""
+    return _blend(race_parts(race), RACE_TEXTURES)
 
 
 def race_label(race: Optional[str]) -> str:
     """``"black-american,white-american"`` -> ``"Black American and white American"``."""
     if not race:
         return ""
-    keys = [part.strip().lower() for part in str(race).split(",") if part.strip()]
-    names = [RACE_LABELS.get(key, key.replace("-", " ")) for key in keys]
+    names = [RACE_LABELS.get(key, key.replace("-", " "))
+             for key, _ in race_parts(race)]
     if len(names) == 1:
         return names[0]
     return ", ".join(names[:-1]) + " and " + names[-1]
@@ -451,7 +500,8 @@ def draw(
 
     # --- hair -------------------------------------------------------------
     hair_rng = make_rng(slug, "hair", hair_version)
-    texture = hair_rng.choices(HAIR_TEXTURES, weights=TEXTURE_W[ti])[0]
+    texture_weights = race_textures(race_key) if race_key else TEXTURE_W[ti]
+    texture = hair_rng.choices(HAIR_TEXTURES, weights=texture_weights)[0]
     hair = hair_rng.choice(styles_for(texture, persona, age))
     colour = hair_rng.choices(HAIR_COLORS, weights=COLOR_W[ti])[0]
     if hair_rng.random() < DYE_CHANCE[persona]:
@@ -788,9 +838,10 @@ def _add_common(parser: argparse.ArgumentParser) -> None:
                              "persona, 'man' or 'woman')")
     parser.add_argument("--weights", metavar="FILE.json",
                         help="override table weights for this run")
-    parser.add_argument("--race", help="skin-tone mix to sample from: "
-                                       + ", ".join(sorted(RACE_TONES))
-                                       + "; a comma list blends them")
+    parser.add_argument("--race", help="skin-tone and hair-texture mix to sample "
+                                       "from: " + ", ".join(sorted(RACE_TONES))
+                                       + "; a comma list blends them, optionally "
+                                         "weighted (black-american:3,white-american:1)")
     parser.add_argument("--race-in-prompt", action="store_true",
                         help="name the race in the prompt text (off by default)")
     parser.add_argument("--json", action="store_true")

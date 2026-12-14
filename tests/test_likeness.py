@@ -350,3 +350,51 @@ def test_race_is_recorded_but_not_forced_into_the_prompt():
 def test_no_race_block_line_when_race_is_not_set():
     meta = likeness.draw("tonya", persona="woman", age=43)
     assert "**Race:**" not in likeness.block(meta, likeness.prompt(meta))
+
+
+# ---------------------------------------------------------------------------
+# mixed people
+# ---------------------------------------------------------------------------
+
+def test_weighted_blend_pulls_toward_the_heavier_parent():
+    even = likeness.race_weights("black-american,white-american")
+    weighted = likeness.race_weights("black-american:3,white-american:1")
+    black = likeness.race_weights("black-american")
+    deep = 3  # index of "medium-deep brown"
+    assert black[deep] > weighted[deep] > even[deep]
+
+
+def test_texture_follows_the_race_mix_not_the_tone():
+    """A mixed draw mixes straight and coily: tone alone cannot produce that."""
+    textures = [
+        likeness.draw(f"mix-{i}", persona="woman", age=30,
+                      race="black-american,white-american")["texture"]
+        for i in range(200)
+    ]
+    share = {name: textures.count(name) / len(textures)
+             for name in likeness.HAIR_TEXTURES}
+    assert 0.15 < share["straight"] < 0.55
+    assert 0.15 < share["coily"] < 0.55
+
+
+def test_a_single_race_texture_stays_skewed():
+    coily = sum(
+        1 for i in range(120)
+        if likeness.draw(f"b-{i}", persona="woman", age=30,
+                         race="black-american")["texture"] == "coily")
+    straight = sum(
+        1 for i in range(120)
+        if likeness.draw(f"e-{i}", persona="woman", age=30,
+                         race="east-asian")["texture"] == "straight")
+    assert coily >= 60
+    assert straight >= 90
+
+
+def test_race_weight_must_be_positive():
+    with pytest.raises(ValueError):
+        likeness.race_weights("black-american:0")
+
+
+def test_race_label_reads_a_weighted_blend():
+    assert likeness.race_label("black-american:3,white-american:1") == (
+        "Black American and white American")
