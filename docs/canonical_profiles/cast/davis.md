@@ -1,6 +1,6 @@
 # Trey'mane Davis — WR, Santa Margarita (Strand B)
 
-**Status:** series bible draft v0.1 · 2026-12-12 · **likeness pending JR's base image**
+**Status:** series bible draft v0.1 · 2026-12-12 · likeness defined by JR's base-20s image (2026-12-14)
 **Strand:** B · **Recurring:** principal
 **Origin source:** [`../treymane-davis-wr.md`](../treymane-davis-wr.md) v0.5 — this bible adds the
 series-grade fields and never overrides the profile's facts.
@@ -45,13 +45,19 @@ anyone.
 
 ## Appearance
 
-**Pending JR's base image.** Known without inventing: 6'5", 215 lb as a
-senior — a senior who looks like a college junior; the height is from
-Vanessa's side (her father was 6'5"); Terrell is 5'11" and built low. The
-profile's physical arc: Fr 6'1"/180 → So 6'3"/195 → Jr 6'4"/207 → Sr
-6'5"/215 → college Fr 6'5"/220. Dress: design-conscious, sneakers he
-customised himself, no logos he is not paid for. Everything face-level
-(from the base image) is JR's to define.
+**Defined by JR's base image, 2026-12-14.** Base 20s preview:
+[`appearances/characters/davis/previews/davis_base_20s.webp`](../appearances/characters/davis/previews/davis_base_20s.webp)
+(the full-resolution master `sheet/davis_base_20s.png` is local and
+git-ignored).
+
+- **Known physical facts:** 6'5", 215 lb as a senior; 220 as a college
+  freshman. The arc: Fr 6'1"/180 → So 6'3"/195 → Jr 6'4"/207 → Sr
+  6'5"/215 → college Fr 6'5"/220.
+- **Dress:** design-conscious, sneakers he customised himself, no logos he
+  is not paid for.
+- **No invented face-level detail.** Everything face-level is JR's image.
+- **Approved reference image:** `previews/davis_base_20s.webp` · **Avatar
+  status:** none
 
 ## Voice
 

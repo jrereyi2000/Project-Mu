@@ -29,19 +29,19 @@ happen, with their status and the source that binds them.
 | 26 Jul 2030 | Crawford commits to USC | Crawford | FIXED-JR | profile; date locked |
 | 2031 | Franklin's senior comeback at Oregon (committee back) | Franklin | FIXED-JR | profile |
 | 2031 | Crawford enrols at USC; at USC a teammate coins "**Apollo**" after he shadowboxes; a sports writer assumes the archer and makes it public; Crawford adopts the **Archer** celebration and answers "happy coincidence" | Crawford | PLANNED | JR 2026-12-13; the USC teammate is left to the weekly timeline |
-| 2031–32 | **Crawford's USC freshman year: the eventual wife is introduced among the year's girls** — multiple girlfriends, on/off relationships, none marked; the look is designed, the identity masked | Crawford | PLANNED (identity TBD-JR) | JR 2026-12-14; see cast/crawford-endgame.md |
+| 2031–32 | **Crawford's USC freshman year: the eventual wife is introduced among four named girls** — Maya Ellison, Noor Haddad, Elena Ruiz, Priya Shah; multiple girlfriends, on/off relationships, none marked; JR's face reveal attaches her image to one name | Crawford | PLANNED (identity TBD-JR) | JR 2026-12-14; see cast/crawford-slate.md |
 | Spring 2032 | **Draft N: Franklin (6th/7th) and Davis (top five) — both to the Carolina Panthers** | Franklin, Davis | FIXED-JR | JR 2026-12-14; supersedes "divorced from Carolina" for these two |
-| 2032 | **Sadie Quinn introduced** as a Panthers beat reporter for The Fieldhouse (invented outlet), covering Franklin's and Davis's arrival | Sadie, Franklin, Davis | PLANNED | JR 2026-12-14; see cast/sadie-quinn.md |
+| 2032 | **Camila Pruitt** — the newsroom's own Panthers beat reporter (`@CamilaPruitt`) — covers Franklin's and Davis's arrival | Camila, Franklin, Davis | PLANNED | JR 2026-12-14; see cast/camila-pruitt.md |
 | 2032 | Franklin's pro number **2**; "**Deuce**" and "**KF2**" enter use | Franklin | PLANNED | JR 2026-12-13; Deuce is a crowd chant, KF2 media/merch |
 | 2032 | Davis's pro number **6**; "**Six**" is widely used | Davis | PLANNED | nickname usage |
-| 2032–34 | The Franklin/Sadie slow burn: friction → begrudging friends → the thing neither names; she recuses from the beat and moves to a national role | Franklin, Sadie | PLANNED | ROMANCE_ARCS |
-| ~2034/35 | Franklin and Sadie together; eventual wife | Franklin, Sadie | PLANNED | ROMANCE_ARCS; exact year TBD |
+| 2032–34 | The Franklin/Camila slow burn: friction → begrudging friends → the thing neither names; she recuses from the beat and moves to a national role | Franklin, Camila | PLANNED | ROMANCE_ARCS |
+| ~2034/35 | Franklin and Camila together; eventual wife | Franklin, Camila | PLANNED | ROMANCE_ARCS; exact year TBD |
 | 2033–34 | Crawford's USC career; early declare | Crawford | FIXED-JR shape | profile |
 | Jan 2034 | Whitfield hired as Panthers HC/GM at 29 | Whitfield | FIXED-JR | profile |
 | Spring 2034 | **Draft N+2: Crawford top five, to Carolina; Whitfield's first pick** | Crawford, Whitfield | FIXED-JR | profile/timeline; Carolina destination JR 2026-12-14 |
 | 2034+ | The four converge on Carolina — Franklin/Davis arrive 2032, Crawford 2034, Whitfield 2034 | all four | FIXED-JR | README ground rules; JR 2026-12-14 |
-| ~2038 | **Davis (28) meets Nia Voss**, a one-name global creator; he quits the womanizing; the power couple forms | Davis, Nia | PLANNED | JR 2026-12-14; see cast/nia-voss.md |
-| Later | Franklin marries Sadie; Davis marries Nia; Crawford marries the 2031 reveal | all | PLANNED | ROMANCE_ARCS; exact years TBD |
+| ~2038 | **Davis (28) meets Simone Brooks**, an Oscar-winning actor at the top of her field; he quits the womanizing; the power couple forms | Davis, Simone | PLANNED | JR 2026-12-14; see cast/simone-brooks.md |
+| Later | Franklin marries Camila; Davis marries Simone; Crawford marries one of the 2031 four | all | PLANNED | ROMANCE_ARCS; exact years TBD |
 | Later NFL | "**King George**" is a fan secondary; George ignores it until he wins **MVP and the Super Bowl in the same season**, then does the crown | Crawford | PLANNED | JR 2026-12-13; the season is TBD |
 | Later | Apollo becomes synonymous in public; family says George, friends say G; teammates tell the boxing origin | Crawford | PLANNED | nickname usage |
 | Later | The stadium "**Deeeeuuuuce**" chant follows Franklin from team to team | Franklin | PLANNED | JR 2026-12-13; start point TBD (ULM or NFL) |
@@ -66,6 +66,6 @@ happen, with their status and the source that binds them.
 - Whether the Deuce chant starts at ULM (No. 22) or waits for the NFL (No. 2).
 - When the teammates tell the real Apollo/boxing story (college or NFL).
 - Whether the USC teammate who coins Apollo is a named character or a one-off.
-- Sadie: independent beat reporter (as designed) or Panthers team staff?
-- Nia: actress/beauty mogul (as designed), or a different kind of creator?
-- The exact years: Franklin/Sadie together (2034 or 2035?), Davis/Nia marriage, Crawford's reveal.
+- Camila: keep the database persona as-is (name, handle, bio), or adjust her history and age?
+- Simone: the name is a working proposal; film-first, stage-first, or both?
+- The exact years: Franklin/Camila together (2034 or 2035?), Davis/Simone marriage, Crawford's reveal.

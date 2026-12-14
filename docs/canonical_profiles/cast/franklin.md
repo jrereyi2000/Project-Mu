@@ -1,6 +1,6 @@
 # Ka'Von Franklin — HB, UL Monroe (Strand A)
 
-**Status:** series bible draft v0.1 · 2026-12-12 · appearance `INVENTED-DRAFT`
+**Status:** series bible draft v0.1 · 2026-12-12 · appearance defined by JR's base-20s image (2026-12-14)
 **Strand:** A · **Recurring:** principal
 **Origin source:** [`../kavon-franklin-hb.md`](../kavon-franklin-hb.md) v0.15 — this bible adds the
 series-grade fields (voice, engine, arc, likeness) and never overrides the
@@ -34,48 +34,24 @@ faster than he can read it.
 
 ## Appearance (the likeness block)
 
-- **Height / weight / build:** 5'10", ~205 lb at the freshman fall. Compact
-  and thick: low center of gravity, heavy thighs, broad shoulders for the
-  height, forearms that look like they belong to a bigger man. Not a
-  bodybuilder; a back who was built by stairs and a stopwatch.
-- **Face:** broad and full-cheeked, round jaw, a wide flat nose, full lips;
-  the resting face is still and a little guarded, the smile sudden and
-  whole. Heavy-lidded dark brown eyes that give away less than he thinks.
-- **Skin tone:** deep brown, warm undertone; a tan line at the neck from
-  practice sleeves.
-- **Hair:** short tight coils, faded at the sides, a clean line; he cuts it
-  every two weeks and does not experiment. A thin scar through the left
-  eyebrow, from a levee fall at nine (Jerome says he was running; Ka'Von
-  says he was not).
-- **Eyes:** dark brown, wide-set, slow blink; he looks at people's mouths
-  when they talk, which reads as shyness and is actually concentration.
-- **Distinguishing features:** the eyebrow scar; a small gold stud in the
-  left ear that he forgets he is wearing; a chipped lower tooth from a
-  helmet hit in high school that he will not fix until the season ends.
-- **Wardrobe palette:** grey hoodie (the one Malik steals), ULM-issued
-  gear, clean white or black sneakers, a Saints cap he wears only at home,
-  one good button-down for signing days and funerals. No jewelry beyond
-  the stud; no logos he is not paid for.
-- **Posture and movement:** still. He stands with his hands in his pockets
-  or behind his back, weight on one leg; walks with a slight forward lean,
-  like he is already going somewhere. Sits with his elbows on his knees.
-  When he is hurt or embarrassed he finds something to fix with his hands.
-- **Age variants:** Book One 18, 205; Book Two 19, 210; the injury year
-  leaner in the face; senior year 21, ~215.
-- **Visual anchors (must survive every generation):** short faded coils
-  and clean hairline; broad flat nose; full cheeks; heavy-lidded eyes;
-  eyebrow scar (left); thick neck and forearms; still, hands-in-pockets
-  posture; the grey hoodie or ULM gear.
-- **Generation prompt:** "18-year-old Black American college running back,
-  5'10", 205 lb, compact powerful build, deep brown skin, short faded
-  coils with a clean hairline, broad flat nose, full cheeks, heavy-lidded
-  dark brown eyes, thin scar through the left eyebrow, small gold stud in
-  the left ear, calm guarded expression, natural light, photograph,
-  shallow depth of field."
-- **Negative list:** no tattoos on the face or neck; no diamond chains; no
-  designer logos; no smile with teeth unless the scene calls for it; no
-  six-pack-ab physique; no height above 5'11"; no light eyes.
-- **Approved reference image:** none yet · **Avatar status:** none
+**Defined by JR's base image, 2026-12-14.** Base 20s preview:
+[`appearances/characters/franklin/previews/franklin_base_20s.webp`](../appearances/characters/franklin/previews/franklin_base_20s.webp)
+(the full-resolution master `sheet/franklin_base_20s.png` is local and
+git-ignored). The 10s/20s/30s variants, the full body, the college and NFL
+portraits and the uniform bases live in the same folder.
+
+- **Known physical facts:** 5'10", ~205 lb at the freshman fall; compact
+  and thick — low center of gravity, heavy thighs, broad shoulders for the
+  height. Not a bodybuilder; built by stairs and a stopwatch.
+- **Age variants on the sheet:** 18 (Book One), 22 (base 20s, Oregon and
+  Panthers), 30 (NFL); the 10s sheet is the de-aged Book One face.
+- **Wardrobe:** grey hoodie (the one Malik steals), ULM-issued gear, clean
+  white or black sneakers, a Saints cap he wears only at home, one good
+  button-down for signing days and funerals.
+- **No invented face-level detail.** Face, hair, skin and distinguishing
+  features are whatever JR's image shows; do not add them here.
+- **Approved reference image:** `previews/franklin_base_20s.webp` ·
+  **Avatar status:** none
 
 ## Voice
 

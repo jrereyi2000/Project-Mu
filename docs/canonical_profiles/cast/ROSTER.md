@@ -1,8 +1,9 @@
 # Cast roster — who needs a bible, and when
 
 **Status:** P0 cast bibles drafted 2026-12-12 and P1 drafted 2026-12-13
-(appearance pending JR's base images) · Book One corrected to 2028–29 ·
-for JR's approval
+(principal appearances defined from JR's base-20s images; side-cast and new
+characters' appearances pending JR's images) · Book One corrected to
+2028–29 · for JR's approval
 **Rule:** every recurring character gets a `cast/<slug>.md` bible from
 `TEMPLATE.md`, including the likeness block. The four principals keep
 their profile files as the origin source; their cast bible adds the
@@ -38,7 +39,7 @@ needed in Book One; **P2** = later books / phone-only voices.
 | P1 | `kavanagh` | Orlando Kavanagh | ULM HB/returner | save | freshman returner |
 | P2 | `hatcher` | Ethan Hatcher | ULM HB | save | depth |
 | P2 | `uncle-ray` | Raymond Baptiste | uncle | profile §Uncle | the trombone in the parking lot |
-| P2 | `sadie-quinn` | Sadie Quinn | Panthers beat reporter, Franklin's endgame | JR 2026-12-14 | first appears 2032; the slow burn; exact timing TBD |
+| P2 | `camila-pruitt` | Camila Pruitt | Panthers beat reporter, Franklin's endgame | JR 2026-12-14 | the database persona (`@CamilaPruitt`); first appears 2032; the slow burn |
 
 ## Strand B — Davis (Santa Margarita / Ohio State, 2028–29)
 
@@ -54,7 +55,7 @@ needed in Book One; **P2** = later books / phone-only voices.
 | P1 | `ohio-state-staff` | OSU HC / WR coach | staff | save | January 2029 |
 | P2 | `nike-collective` | Nike / The Foundation / energy brand | business | profile §NIL | the freshman-year money, Book Two |
 | P2 | `diva-machine` | the media chorus | world | phone layer | phone voices, not novel characters |
-| P2 | `nia-voss` | Nia Voss | one-name creator, Davis's endgame | JR 2026-12-14 | ~2038; the power couple |
+| P2 | `simone-brooks` | Simone Brooks | Oscar-winning actor, Davis's endgame | JR 2026-12-14 | ~2038; the power couple |
 
 ## Strand C — Crawford (Santa Margarita, 2028–29)
 
@@ -68,7 +69,7 @@ needed in Book One; **P2** = later books / phone-only voices.
 | P1 | `santa-margarita-team` | the room | world | profile | the Cinderella title run |
 | P2 | `brianna` | Brianna Cole | senior-year girlfriend | profile | Book Three (2030–31); `FIXED-JR` she does not make college |
 | P2 | `usc-staff` | USC staff | later | — | Book Four (2031–32) |
-| P2 | `crawford-endgame` | (unrevealed) | Crawford's eventual wife | JR 2026-12-14 | introduced 2031–32; identity unrevealed; look in `crawford-endgame.md` |
+| P2 | `crawford-slate` | Maya Ellison / Noor Haddad / Elena Ruiz / Priya Shah | Crawford's eventual wife is one of them | JR 2026-12-14 | introduced 2031–32; no designation; see `crawford-slate.md` |
 
 ## Shared / world
 

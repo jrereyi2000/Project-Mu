@@ -1,6 +1,6 @@
 # George Crawford — QB, Santa Margarita (Strand C)
 
-**Status:** series bible draft v0.1 · 2026-12-12 · **likeness pending JR's base image**
+**Status:** series bible draft v0.1 · 2026-12-12 · likeness defined by JR's base-20s image (2026-12-14)
 **Strand:** C · **Recurring:** principal
 **Origin source:** [`../george-crawford-qb.md`](../george-crawford-qb.md) v0.4 — this bible adds the
 series-grade fields and never overrides the profile's facts.
@@ -39,13 +39,17 @@ that the room eventually empties and the standard has to become his own.
 
 ## Appearance
 
-**Pending JR's base image.** Known without inventing: 6'2", 178 lb as a
-sophomore (the profile's arc: Fr 6'0"/160 → So 6'2"/178 → Jr 6'3"/192 →
-Sr 6'4"/204 → adult 6'4"/232). Both parents' looks are in him — a
-broadcaster father and a mother with a brief modeling career — and the
-profile's register is "very attractive, and used to attention from people
-who have never heard of a blitz." Dress: clean, understated, school colors
-off the field; no flash. Everything face-level is JR's to define.
+**Defined by JR's base image, 2026-12-14.** Base 20s preview:
+[`appearances/characters/crawford/previews/crawford_base_20s.webp`](../appearances/characters/crawford/previews/crawford_base_20s.webp)
+(the full-resolution master `sheet/crawford_base_20s.png` is local and
+git-ignored).
+
+- **Known physical facts:** 6'2", 178 lb as a sophomore (Fr 6'0"/160 →
+  So 6'2"/178 → Jr 6'3"/192 → Sr 6'4"/204 → adult 6'4"/232).
+- **Dress:** clean, understated, school colors off the field; no flash.
+- **No invented face-level detail.** Everything face-level is JR's image.
+- **Approved reference image:** `previews/crawford_base_20s.webp` ·
+  **Avatar status:** none
 
 ## Voice
 

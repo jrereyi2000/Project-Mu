@@ -20,9 +20,9 @@ mentor / rival / brothers-in-arms / TBD-RTG / TBD-JR` — plain words are fine.
 
 | Pair | Bond | Status | Notes |
 |---|---|---|---|
-| Franklin ↔ **Sadie Quinn** | quarterback ↔ Panthers beat reporter | PLANNED | Introduced 2032 when Franklin and Davis are drafted by Carolina; enemies → begrudging friends → the slow burn; she recuses from the beat; eventual wife. Exact year TBD. See [cast/sadie-quinn.md](cast/sadie-quinn.md) and [series/ROMANCE_ARCS.md](series/ROMANCE_ARCS.md). |
-| Davis ↔ **Nia Voss** | the playboy ↔ the one-name creator | PLANNED | They meet at ~28 (2038); she is unimpressed; he quits the womanizing; the power couple. See [cast/nia-voss.md](cast/nia-voss.md). |
-| Crawford ↔ **(unrevealed)** | the freshman-year mystery | MASKED | She is introduced among the girls of Crawford's USC freshman year (2031–32); multiple girlfriends, on/off, none marked; JR picks at the reveal. The look is designed in [cast/crawford-endgame.md](cast/crawford-endgame.md). |
+| Franklin ↔ **Camila Pruitt** | quarterback ↔ Panthers beat reporter | PLANNED | The newsroom's own Panthers beat reporter (`@CamilaPruitt`), introduced 2032 when Franklin and Davis are drafted by Carolina; enemies → begrudging friends → the slow burn; she recuses from the beat; eventual wife. Exact year TBD. See [cast/camila-pruitt.md](cast/camila-pruitt.md) and [series/ROMANCE_ARCS.md](series/ROMANCE_ARCS.md). |
+| Davis ↔ **Simone Brooks** | the playboy ↔ the Oscar-winning actor | PLANNED | They meet at ~28 (2038); she is unimpressed; he quits the womanizing; the power couple. See [cast/simone-brooks.md](cast/simone-brooks.md). |
+| Crawford ↔ **one of four** | the freshman-year slate | NAMED, UNDECIDED | Maya Ellison, Noor Haddad, Elena Ruiz, Priya Shah are introduced across Crawford's USC freshman year (2031–32); multiple girlfriends, on/off, none marked; the reveal attaches JR's image to one name. See [cast/crawford-slate.md](cast/crawford-slate.md). |
 
 ## Their people (pointers; full casts in each file)
 
@@ -64,7 +64,7 @@ mentor / rival / brothers-in-arms / TBD-RTG / TBD-JR` — plain words are fine.
   $1.0M-capped trigger pool). Amaya Reed stays at UL Monroe — 2,300 miles,
   the first real test.
   **Amaya ends it at the transfer (January 2029)** — the distance, not a
-  fight; his endgame is Sadie from 2032 (see above).
+  fight; his endgame is Camila from 2032 (see above).
   Hates LSU on Saturdays (the portal refusal closed that fork toward clean
   hatred: he will not let them be the reason for anything) and
   the Saints on Sundays. Catastrophic injury into the sophomore playoffs,
@@ -80,12 +80,13 @@ mentor / rival / brothers-in-arms / TBD-RTG / TBD-JR` — plain words are fine.
 
 ## Evolution log
 
-- 2026-12-14 — Romance endgames added (JR): Franklin ↔ Sadie Quinn (2032,
-  Carolina beat reporter, slow burn), Davis ↔ Nia Voss (~2038, the
-  one-name creator), Crawford ↔ masked (introduced in the 2031–32 USC
-  freshman year; identity unrevealed). Franklin and Crawford are flipped
-  from the old design: Franklin is never single for long, Crawford's early
-  relationships do not stick.
+- 2026-12-14 — Romance endgames added (JR): Franklin ↔ Camila Pruitt (2032,
+  the newsroom's own Panthers beat reporter, slow burn), Davis ↔ Simone
+  Brooks (~2038, the Oscar-winning actor), Crawford ↔ one of four named
+  girls introduced in the 2031–32 USC freshman year (identity undecided).
+  Franklin and Crawford are flipped from the old design: Franklin is never
+  single for long, Crawford's early relationships do not stick. Appearances
+  are JR's; none are invented here.
 
 - 2026-12-11 — Web created. Only fixed point: all four converge on Carolina by
   the 2034 era (`FIXED-JR`). Every personal tie among the four is `TBD`.
