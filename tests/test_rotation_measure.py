@@ -9,6 +9,10 @@ carries can never exceed its box-score gap**. Before the cap `line_restore` cred
 lines at all to his season row's team without checking that team's box, so a team missing nothing
 still gained carries (`max(0, ...)` hid the excess). The zero-gap test below fails on that code:
 the lineless 36 carries land on a team whose box and lines are both 25.
+
+The `N1` tests (`M-4829`) pin the other audit point: the HB-chart depth is **Madden's chart only**
+(`depth_charts.source = 'MADDEN'`), never the merged MU_COACH chart; `test_chart_depth_reads_madden_
+chart_only` fails on the pre-N1 SQL, which had no source filter.
 """
 import pytest
 
@@ -131,3 +135,37 @@ def test_chart_depth_counts_only_actual_running_backs(monkeypatch):
     assert depth["hb_per_team_week_mean"] == 2.0
     assert depth["one_hb_team_weeks"] == 1
     assert depth["hb_per_team_season_mean"] == 3.0
+
+
+def test_chart_depth_reads_madden_chart_only(monkeypatch):
+    """Mu's own chart (`MU_COACH`) is not the save's chart and must not be counted.
+
+    `depth_charts` holds both sources for the same team-week (audit-cp M-4829 N1). The fake stands
+    in for it: it only withholds the MU_COACH rows when the script's SQL actually constrains the
+    source. On the pre-N1 SQL (no `source` filter) the MU_COACH row comes back and the team-week
+    reads three HBs instead of two, so this test fails there.
+    """
+    madden = [(2028, "CIN", 1, 1), (2028, "CIN", 1, 2), (2028, "CIN", 1, 3)]
+    mu_coach = [(2028, "CIN", 1, 5)]
+    positions = [(1, 2028, "HB"), (2, 2028, "HB"), (3, 2028, "WR"), (5, 2028, "HB")]
+
+    def query(db, sql, types, container="madden-db"):
+        if sql == rm.SIM_CHART_POSITIONS_SQL.format(seasons=SEASONS):
+            return positions
+        if sql == rm.SIM_CHART_SQL.format(seasons=SEASONS):
+            rows = list(madden)
+            if "source = 'MADDEN'" not in sql:
+                rows += mu_coach
+            return rows
+        raise AssertionError(f"unexpected SQL: {sql[:60]}")
+    monkeypatch.setattr(rm, "_query", query)
+
+    depth = rm.chart_depth("fake")["2028"]
+
+    assert depth["team_weeks"] == 1
+    assert depth["chart_entries"] == 3                                  # the MU_COACH row is not an entry
+    assert depth["chart_entries_not_hb"] == 1
+    assert depth["hb_per_team_week_mean"] == 2.0                        # not 3
+    assert depth["one_hb_team_weeks"] == 0
+    assert depth["hb_per_team_season_mean"] == 2.0
+

@@ -13,6 +13,8 @@ Sources, exactly as stated in the report:
         with the player's team at the latest re-ingest, and the module docstring
         (`pipeline/load_save.py:24`) says a traded player's line is summed across teams, so the
         season table cannot attribute a team-season. `downs_played` comes from `game_stat_general`.
+        The HB-chart depth reads `depth_charts` at `source = 'MADDEN'` only; Mu's own chart
+        (`source = 'MU_COACH'`) is not the save's chart and is excluded (`audit-cp` M-4829 N1).
         Both are read-only SELECTs; no scratch database is created.
   Real  The same nflverse release `engines/tuning/targets.py` uses, from its on-disk cache:
         data/history/.cache/nflverse_stats_player_reg_<season>.csv (2015-2025), regular season,
@@ -110,6 +112,7 @@ SELECT d.season, t.abbreviation, d.week, d.player_id
   FROM depth_charts d
   JOIN teams t ON t.id = d.team_id
  WHERE d.position_slot = 'HB' AND d.week BETWEEN 1 AND 18 AND d.season IN ({seasons})
+   AND d.source = 'MADDEN'
 """
 
 SIM_SQL = """
@@ -403,6 +406,11 @@ def chart_depth(db):
     A chart lists six players a team-week at `position_slot = 'HB'`, but the slots are padded with
     receivers, so the six is not six running backs (audit-cp M-4823 F4). Each listed player is
     classified by his season position in `player_seasons`; distinct players per team-week, weeks 1-18.
+
+    Only Madden's own chart is read (`depth_charts.source = 'MADDEN'`). `depth_charts` also holds
+    Project Mu's own chart (`source = 'MU_COACH'`), which is not the save's chart and would inflate
+    every count when merged (audit-cp M-4829 N1: 3.76 / 3.45 / 2.95 merged against 3.69 / 3.38 /
+    2.87 for Madden alone).
     """
     seasons = _seasons_sql()
     position = {(pid, s): pos for pid, s, pos in

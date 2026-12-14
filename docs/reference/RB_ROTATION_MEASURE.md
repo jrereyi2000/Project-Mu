@@ -2,11 +2,13 @@
 
 **Measurement only.** Measured 2026-12-14 by `builder-224` (`deepseek-v4.1-flash`) under board HANDOFF
 `M-4809`; corrected the same day by `builder-225` (`deepseek-v4.1-flash`) for `audit-cp`'s PARTIAL
-(`M-4815`, restated in `M-4816`), and again by `builder-226` (`deepseek-v4.1-flash`) for the remaining
-F2 cap, F4 and §4 findings (`M-4823`, `M-4825`). No constant, no mod, no recipe, no engine and no test is
-changed, and `data/tuning/frozen.json` is byte-identical: the P6-05 freeze stands. The numbers come from
-the shipped simulation's own save records and from the nflverse files `engines/tuning/targets.py` already
-uses; both are read-only. Reproduce with `python3 -m tools.rotation_measure` (below).
+(`M-4815`, restated in `M-4816`), again by `builder-226` (`deepseek-v4.1-flash`) for the remaining
+F2 cap, F4 and §4 findings (`M-4823`, `M-4825`), and again by `builder-227` (`deepseek-v4.1-flash`) for
+`N1` (`M-4829`: the §3.2 chart depth now reads Madden's chart alone). No constant, no mod, no recipe, no
+engine and no test is changed, and `data/tuning/frozen.json` is byte-identical: the P6-05 freeze stands.
+The numbers come from the shipped simulation's own save records and from the nflverse files
+`engines/tuning/targets.py` already uses; both are read-only. Reproduce with
+`python3 -m tools.rotation_measure` (below).
 
 **What the audit fixes changed in this revision.** `F1` is a loader bug, fixed in `pipeline/load_save.py`
 (§6.1); it does not change this measurement's database. `F2` corrects the completeness claim and every
@@ -15,7 +17,8 @@ figure the wiped lines touched — the game lines are **not** complete, §1.1, a
 total, §4. `F4` adds the roster-depth finding, §3.2. `F5` lists the **worst** team-seasons, §3.4.
 **This revision** caps each team-season's restored carries at its box-score gap (§1.1), which moves the
 exhaustive restored variant to **69.1%** (top-2 94.4%), and replaces §3.2's "six HBs on the chart" claim
-with the chart's actual HB counts.
+with the chart's actual HB counts. The `N1` fix (`M-4829`, `builder-227`) then narrows that depth table
+to Madden's own chart alone, which reproduces `audit-cp`'s 3.69 / 3.38 / 2.87.
 
 **Question.** Does the current sim produce running-back rooms (a split backfield) or one-back leagues,
 compared with the real NFL? No Mu gate measured within-team snap or carry share before this: the supersim's
@@ -183,23 +186,25 @@ split is the comparable part.
 **Roster depth does not explain the gap (`F4`).** `audit-cp` measured the HBs actually on Madden's HB
 chart (weeks 1–18) at **3.69 → 3.38 → 2.87** a team-week across 2026–2028, with one-HB team-weeks at
 1 / 68 / 106. The chart normally lists six players a team-week at the HB slot, not six running backs:
-the slots are padded with receivers. This script measures that itself (`summary.depth`, and the `--md`
-block):
+the slots are padded with receivers. The script measures that itself (`summary.depth`, and the `--md`
+block) and, since the `N1` fix (`M-4829`), reproduces `audit-cp`'s figures exactly:
 
 | season | HBs a team-week (mean) | median | one-HB team-weeks | chart entries that are not HBs |
 |---|---|---|---|---|
-| 2026 | 3.76 | 4 | 0 | 1,373 of 3,538 (39%) |
-| 2027 | 3.45 | 3 | 68 | 1,548 of 3,538 (44%) |
-| 2028 | 2.95 | 3 | 103 | 1,832 of 3,532 (52%) |
+| 2026 | 3.69 | 4 | 1 | 1,121 of 3,244 (35%) |
+| 2027 | 3.38 | 3 | 68 | 1,395 of 3,343 (42%) |
+| 2028 | 2.87 | 3 | 106 | 1,679 of 3,332 (50%) |
 
 (`position_slot = 'HB'`, distinct players, weeks 1–18, each player classified by his season position in
-`player_seasons`; `audit-cp`'s 3.69 / 3.38 / 2.87 and 1 / 68 / 106 are the same chart and differ only in
-how a handful of entries are treated, so both are quoted.) The three one-back team-seasons (ATL 2027, DET
-2027, TB 2028) each had a **one-back room**, not a rotation: exactly one HB on the roster with carries, at
-100% of the team's RB carries. But depth is not the mechanism of the overall gap — `audit-cp`'s point,
-recorded here: teams with 4+ HBs still give the top two **94.0%** (n = 25), so the two-back ceiling is not
-a shortage of bodies. The 3.69 / 3.38 / 2.87 figures and the 4+ HB bucket are `audit-cp`'s measurement,
-quoted as such; the script's own RB-group mean from the game lines runs 4.06 / 3.53 / 3.34.
+`player_seasons`, and **Madden's own chart only**: `depth_charts.source = 'MADDEN'`. Before the `N1` fix
+the query had no source filter and merged in Project Mu's own chart (`source = 'MU_COACH'`), which is not
+the save's chart; that is a different chart source, not the same chart counted two ways, and it inflated
+the table to 3.76 / 3.45 / 2.95 with 0 / 68 / 103 one-HB team-weeks, `audit-cp` `M-4829` N1.) The three
+one-back team-seasons (ATL 2027, DET 2027, TB 2028) each had a **one-back room**, not a rotation: exactly
+one HB on the roster with carries, at 100% of the team's RB carries. But depth is not the mechanism of the
+overall gap — `audit-cp`'s point, recorded here: teams with 4+ HBs still give the top two **94.0%**
+(n = 25), so the two-back ceiling is not a shortage of bodies. That 4+ HB bucket is `audit-cp`'s
+measurement, quoted as such; the script's own RB-group mean from the game lines runs 4.06 / 3.53 / 3.34.
 
 ### 3.3 Per season
 
@@ -320,7 +325,7 @@ extra carries are going to. The direction of the threshold is not established �
 earlier or later than 0.6 is a hypothesis until a probe measures it — so a probe should move each field both
 ways, one field at a time, and re-score with `tools.rotation_measure` (its restored distributions and the
 RB2/RB3+/team-total medians above) plus `engines.tuning.compare`. It should also check the roster side: a
-three-back rotation needs a third back on the roster, and the chart's actual HB count falls to 2.95 a
+three-back rotation needs a third back on the roster, and the chart's actual HB count falls to 2.87 a
 team-week by 2028 (§3.2). Post-freeze a probe requires a new ledger version and JR's declaration first,
 exactly as `M-4809` says.
 
