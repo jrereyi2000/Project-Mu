@@ -87,9 +87,11 @@ stage belongs; the weekly `step_gm` never sees an offseason run. Optional: a fai
      FREE_AGENCY (waves 1-2), COMBINE (wave 3)  cpu_offers for the wave, free_agency_engine.run_wave,
          signings_from_decisions (offers' statuses updated after the write).
      COMBINE  after the stage's own work, step_combine_tryouts plans and records the coming class's combine position
-         tryouts (POSITION_TRYOUTS_PLAN §2.4-§2.5, D4): scouting_tryouts.plan + record(apply=True), logging one line
-         per tryout or "no combine tryouts"; a class whose tryout events already exist is skipped (idempotent); a dry
-         run prints the plan and writes nothing.
+         tryouts (POSITION_TRYOUTS_PLAN §2.4-§2.5, D4): scouting_tryouts.plan + record(apply=True), and merges each
+         moved prospect's Position and PlayerType (pipeline.save_tryouts.edits_for) into this write's players edits,
+         logging one line per tryout or "no combine tryouts"; a class whose tryout events already exist is skipped
+         (idempotent); a dry run prints the plan and writes nothing; a refused tryout edit (illegal archetype) is
+         reported in the summary and logged, never written.
      PRO_DAY  only the every-stage items.
      DRAFT  every pick from the owner's team board (scout_team_boards, newest step), JR's own picks from the war room
          (scout_draft_picks JR_TEAM), else Madden's board order; each drafted prospect signed with
@@ -2966,10 +2968,14 @@ def step_staff(plan, cur, snapshot):
 
 def step_combine_tryouts(plan, cur, dry_run=False):
     """Combine position tryouts (POSITION_TRYOUTS_PLAN §2.4-§2.5; PROJECT_SPEC §3.3g, §2.21a): after the COMBINE
-    stage's own work, plan the coming class's tryouts and record them (the COMBINE scout_events rows, the
-    draft_prospects position/OVR move and the board re-rank). Idempotent: a class whose tryout events already exist is
-    skipped; a class with no candidates logs \"no combine tryouts\" and writes nothing; a dry run prints the plan and
-    writes nothing."""
+    stage's own work, plan the coming class's tryouts, merge each moved prospect's Position and PlayerType
+    (pipeline.save_tryouts.edits_for, keyed by pgid) into the stage's single save_writer document, and record them
+    (the COMBINE scout_events rows, the draft_prospects position/OVR move and the board re-rank). Idempotent: a class
+    whose tryout events already exist is skipped and adds no edits; a class with no candidates logs \"no combine
+    tryouts\" and writes nothing; a dry run prints the plan and writes nothing. A tryout edit edits_for refuses
+    (illegal archetype, no ratings) is reported in the summary and logged, never written; a field already planned for
+    the same player with a different value raises CompositionError (Plan.set_fields' guard)."""
+    from pipeline import save_tryouts
     from pipeline import scouting_tryouts
     draft_season = plan.season + 1
     existing, _used = scouting_tryouts._existing_combine_events(cur, draft_season)
@@ -2992,10 +2998,45 @@ def step_combine_tryouts(plan, cur, dry_run=False):
         plan.db["combine_tryouts"] = {"draft_season": draft_season, "candidates": len(candidates), "written": 0,
                                       "dry_run": True}
         return plan.db["combine_tryouts"]
+    # The save edit values come from the same helper the CLI's `apply --save` uses; refused moves are reported only.
+    tryout_edits = save_tryouts.edits_for(candidates, rows=result.get("rows"), log_fn=log.warning)
+    refused = list(tryout_edits.refused)
+    names = {}
+    for candidate in candidates:
+        if isinstance(candidate, dict) and candidate.get("pgid") is not None:
+            names[str(candidate.get("pgid"))] = candidate.get("name")
+    save_edits = 0
+    setter = getattr(plan, "set_fields", None)
+    for pgid, fields in save_tryouts.writable_edits(tryout_edits):
+        if callable(setter):
+            tag = f"combine_tryout:{pgid}"
+            if not setter(pgid, fields, tag=tag):
+                results = getattr(plan, "results", None) or {}
+                reason = (results.get(tag) or (False, "not applied"))[1]
+                entry = {"pgid": pgid, "name": names.get(str(pgid)), "to_position": fields.get("Position"),
+                         "archetype": fields.get("PlayerType"), "reason": reason}
+                refused.append(entry)
+                log.warning("tryout save edit refused: %s: %s", names.get(str(pgid)) or pgid, reason)
+                continue
+        else:
+            # Minimal plan stand-ins (tests, scratch callers): the same writers-edit shape and disagreement guard
+            edits = getattr(plan, "edits", None)
+            if edits is None:
+                edits = {}
+                plan.edits = edits
+            entry = edits.get(pgid) or {"set": {}, "contract": None}
+            for k, v in fields.items():
+                if k in entry["set"] and entry["set"][k] != v:
+                    raise CompositionError(
+                        f"pgid {pgid} {k}: planned {entry['set'][k]!r} and {v!r} in the same write")
+            entry["set"].update(fields)
+            edits[pgid] = entry
+        save_edits += 1
     rep = scouting_tryouts.record(cur, draft_season, result["step"], candidates, apply=True, log=log.info)
     plan.db["combine_tryouts"] = {"draft_season": draft_season, "candidates": len(candidates),
                                   "written": rep.get("written", 0), "moved": rep.get("moved", 0),
-                                  "step": result.get("step")}
+                                  "step": result.get("step"), "save_edits": save_edits,
+                                  "refused": refused}
     return plan.db["combine_tryouts"]
 
 

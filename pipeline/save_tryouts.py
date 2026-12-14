@@ -186,6 +186,19 @@ def edits_for(moves, *, weights=None, rows=None, refused=None, log_fn=None):
     return edits
 
 
+def writable_edits(edits):
+    """Yield (pgid, fields) for every writable player edit in an ``edits_for`` result, without exposing the
+    EditList internals: each item is the writer's ``{"pgid", "set"}`` shape, with a copy of its fields. Moves that
+    ``edits_for`` refused are not yielded (they stay in ``edits.refused``)."""
+    for edit in edits or ():
+        if not isinstance(edit, dict) or edit.get("pgid") is None:
+            continue
+        fields = edit.get("set")
+        if not isinstance(fields, dict) or not fields:
+            continue
+        yield edit["pgid"], dict(fields)
+
+
 def _default_writer(save_path, edits_doc, out_path):
     """Write the edits document through save_writer.mjs with a list argv (no shell)."""
     with tempfile.TemporaryDirectory(prefix="mu-tryouts-") as tmp:

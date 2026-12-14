@@ -343,15 +343,18 @@ def test_tool_help_exits_zero_without_a_database(capsys):
 
 # -------------------------------------------------------------- combine stage ---
 def test_combine_stage_calls_the_tryout_step_once(monkeypatch):
+    fake_weights(monkeypatch)
     snap = tlo.snapshot("OffSeason", "OffSeason", 5, 4)
     deps = tlo.FakeDeps(snap)
     plan_calls, record_calls = [], []
-    candidate = {"name": "Corner A", "prospect_key": "k-a", "pgid": 9000, "from_position": "CB",
+    candidate = {"name": "Corner A", "prospect_key": "k-a", "pgid": 1, "from_position": "CB",
                  "to_position": "FS", "ovr_before": 54, "ovr_after": 78, "reason": "speed"}
+    rows = [{"pgid": 1, "prospect_key": "k-a", "name": "Corner A", "position": "CB",
+             "ratings": {"Speed": 84, "ManCoverage": 76, "ZoneCoverage": 78, "Tackle": 70}}]
 
     def fake_plan(cur, draft_season):
         plan_calls.append(draft_season)
-        return {"step": STEP, "rows": [], "candidates": [candidate], "before": {}, "after": {}}
+        return {"step": STEP, "rows": rows, "candidates": [candidate], "before": {}, "after": {}}
 
     def fake_record(cur, draft_season, step, candidates, *, apply=False, log=print):
         record_calls.append((draft_season, step, list(candidates), apply))
@@ -366,7 +369,10 @@ def test_combine_stage_calls_the_tryout_step_once(monkeypatch):
     assert record_calls == [(tlo.SEASON + 1, STEP, [candidate], True)]
     assert p["errors"] == []
     assert p["summary"]["combine_tryouts"] == {
-        "draft_season": tlo.SEASON + 1, "candidates": 1, "written": 1, "moved": 1, "step": STEP}
+        "draft_season": tlo.SEASON + 1, "candidates": 1, "written": 1, "moved": 1, "step": STEP,
+        "save_edits": 1, "refused": []}
+    assert {e["pgid"]: e["set"] for e in p["edits"]["players"]} == {
+        1: {"Position": "FS", "PlayerType": "FS_Any"}}
 
 
 def test_other_stages_do_not_run_the_tryout_step(monkeypatch):
@@ -402,6 +408,7 @@ def test_combine_stage_dry_run_forwards_dry_run_and_direct_step_writes_nothing(m
     rep = real_step(plan, cur, dry_run=True)
     assert rep["candidates"] == 3 and rep["written"] == 0 and rep["dry_run"] is True
     assert sts.snapshot(conn) == before and sts.events(cur) == []
+    assert getattr(plan, "edits", {}) == {}
 
 
 def test_real_combine_step_records_tryouts_and_is_idempotent(monkeypatch, caplog):
@@ -411,11 +418,18 @@ def test_real_combine_step_records_tryouts_and_is_idempotent(monkeypatch, caplog
     plan = SimpleNamespace(season=DRAFT_SEASON - 1, db={})
     with caplog.at_level("INFO", logger="league_office"):
         rep = lo.step_combine_tryouts(plan, cur)
-    assert rep == {"draft_season": DRAFT_SEASON, "candidates": 3, "written": 3, "moved": 3, "step": STEP}
+    assert rep == {"draft_season": DRAFT_SEASON, "candidates": 3, "written": 3, "moved": 3, "step": STEP,
+                   "save_edits": 3, "refused": []}
     assert plan.db["combine_tryouts"] == rep
     assert len(sts.events(cur)) == 3
     tryout_lines = [r for r in caplog.records if r.getMessage().startswith("combine tryout:")]
     assert len(tryout_lines) == 3
+    # the stage's own writers edit carries Position and PlayerType for every moved prospect, keyed by pgid
+    assert plan.edits == {
+        9000: {"set": {"Position": "FS", "PlayerType": "FS_Any"}, "contract": None},
+        9007: {"set": {"Position": "SS", "PlayerType": "SS_Any"}, "contract": None},
+        9008: {"set": {"Position": "SS", "PlayerType": "SS_Any"}, "contract": None},
+    }
 
     after = sts.snapshot(conn)
     calls = []
@@ -429,6 +443,7 @@ def test_real_combine_step_records_tryouts_and_is_idempotent(monkeypatch, caplog
     assert calls == [] and sts.snapshot(conn) == after
     assert any("already" in r.getMessage() for r in caplog.records)
     assert before != after
+    assert getattr(plan2, "edits", {}) == {}
 
 
 def test_combine_step_with_no_candidates_logs_and_writes_nothing(monkeypatch, caplog):
@@ -447,6 +462,7 @@ def test_combine_step_with_no_candidates_logs_and_writes_nothing(monkeypatch, ca
     assert rep == {"draft_season": DRAFT_SEASON, "candidates": 0, "written": 0}
     assert calls == [] and sts.snapshot(conn) == before and sts.events(cur) == []
     assert any("no combine tryouts" in r.getMessage() for r in caplog.records)
+    assert getattr(plan, "edits", {}) == {}
 
 
 def test_combine_step_skips_a_class_with_existing_events_through_plan_stage(monkeypatch):
@@ -476,3 +492,103 @@ def test_combine_step_skips_a_class_with_existing_events_through_plan_stage(monk
     assert p["summary"]["combine_tryouts"] == {
         "draft_season": tlo.SEASON + 1, "candidates": 0, "written": 0, "skipped_existing": True}
     assert p["errors"] == []
+
+
+def test_writable_edits_yields_only_written_edits_without_refused():
+    edits = save_tryouts.edits_for(
+        [{"pgid": 1, "name": "OK", "to_position": "SS", "player_type": "SS_Any", "ratings": {"Tackle": 80}},
+         {"pgid": 2, "name": "Bad", "to_position": "SS", "player_type": "FS_Any", "ratings": {"Tackle": 80}}],
+        weights=WEIGHTS, log_fn=lambda *_: None)
+    assert len(edits.refused) == 1
+    assert list(save_tryouts.writable_edits(edits)) == [(1, {"Position": "SS", "PlayerType": "SS_Any"})]
+
+
+def test_combine_stage_writer_document_carries_position_and_playertype_for_every_moved_prospect(monkeypatch):
+    fake_weights(monkeypatch)
+    conn, cur = sts.make_db()
+    class_plan = st.plan(cur, DRAFT_SEASON, weights=WEIGHTS)
+    moved = class_plan["candidates"]
+    players = [tlo.player(c["pgid"], 32, status="Draft", pos="CB", age=22, years_pro=0,
+                          first="Corner", last=c["name"].split()[-1]) for c in moved]
+    snap = tlo.snapshot("OffSeason", "OffSeason", 5, 4, players=players)
+    deps = tlo.FakeDeps(snap)
+    monkeypatch.setattr(st, "plan", lambda cur, draft_season: class_plan)
+    monkeypatch.setattr(st, "record", lambda cur, draft_season, step, candidates, *, apply=False, log=print:
+                        {"written": len(candidates), "skipped_existing": 0, "moved": len(candidates), "step": step})
+    p = lo.plan_stage(tlo.FakeCursor(), snap, "COMBINE", "seed", deps=deps, wave=3,
+                      state=copy.deepcopy(tlo.STATE), source_fingerprint=tlo.FP)
+    assert p["errors"] == []
+    by_pgid = {e["pgid"]: e["set"] for e in p["edits"]["players"]}
+    assert set(by_pgid) == {9000, 9007, 9008}
+    assert by_pgid[9000] == {"Position": "FS", "PlayerType": "FS_Any"}
+    assert by_pgid[9007] == {"Position": "SS", "PlayerType": "SS_Any"}
+    assert by_pgid[9008] == {"Position": "SS", "PlayerType": "SS_Any"}
+    assert p["summary"]["combine_tryouts"]["save_edits"] == 3
+    assert p["summary"]["combine_tryouts"]["refused"] == []
+
+
+def test_combine_step_with_existing_events_adds_no_edits(monkeypatch):
+    conn, cur = sts.make_db()
+    p = st.plan(cur, DRAFT_SEASON, weights=WEIGHTS)
+    st.record(cur, DRAFT_SEASON, p["step"], p["candidates"], apply=True, log=lambda *a: None)
+    conn.commit()
+    before = sts.snapshot(conn)
+    existing = {1: {"set": {"SpeedRating": 88}, "contract": None}}
+    plan = SimpleNamespace(season=DRAFT_SEASON - 1, db={}, edits=copy.deepcopy(existing))
+    monkeypatch.setattr(st, "plan", lambda *a, **k: pytest.fail("plan must not run when events exist"))
+    monkeypatch.setattr(st, "record", lambda *a, **k: pytest.fail("record must not run when events exist"))
+    rep = lo.step_combine_tryouts(plan, cur)
+    assert rep == {"draft_season": DRAFT_SEASON, "candidates": 0, "written": 0, "skipped_existing": True}
+    assert plan.edits == existing
+    assert sts.snapshot(conn) == before
+
+
+def test_combine_step_reports_a_refused_archetype_and_adds_no_edit(monkeypatch, caplog):
+    fake_weights(monkeypatch)
+    conn, cur = sts.make_db()
+    class_plan = st.plan(cur, DRAFT_SEASON, weights=WEIGHTS)
+    candidate = dict(class_plan["candidates"][0], player_type="SS_Any")   # Corner A moves to FS: SS_Any is illegal
+    assert candidate["to_position"] == "FS"
+    monkeypatch.setattr(st, "plan", lambda cur, draft_season, **kwargs: {
+        "step": STEP, "rows": class_plan["rows"], "candidates": [candidate], "before": {}, "after": {}})
+    plan = SimpleNamespace(season=DRAFT_SEASON - 1, db={})
+    with caplog.at_level("WARNING", logger="league_office"):
+        rep = lo.step_combine_tryouts(plan, cur)
+    assert rep["written"] == 1 and rep["moved"] == 1
+    assert rep["save_edits"] == 0
+    assert len(rep["refused"]) == 1
+    assert rep["refused"][0]["pgid"] == 9000 and rep["refused"][0]["archetype"] == "SS_Any"
+    assert "not a legal slot for FS" in rep["refused"][0]["reason"]
+    assert getattr(plan, "edits", {}) == {}
+    assert any("tryout save edit refused" in r.getMessage() for r in caplog.records)
+    assert len(sts.events(cur)) == 1
+
+
+def test_combine_step_refuses_a_disagreement_with_an_existing_edit_on_a_real_plan(monkeypatch):
+    fake_weights(monkeypatch)
+    conn, cur = sts.make_db()
+    class_plan = st.plan(cur, DRAFT_SEASON, weights=WEIGHTS)
+    snap = tlo.snapshot("OffSeason", "OffSeason", 5, 4,
+                        players=[tlo.player(9000, 32, status="Draft", pos="CB", age=22, years_pro=0)])
+    real_plan = lo.Plan(snap, lo.COMBINE, DRAFT_SEASON - 1, 5, 3, "seed", {0: tlo.CHI, 1: tlo.AZ},
+                        {tlo.pid(9000): 9000}, copy.deepcopy(tlo.STATE))
+    real_plan.set_fields(9000, {"Position": "SS"})
+    monkeypatch.setattr(st, "plan", lambda cur, draft_season, **kwargs: class_plan)
+    monkeypatch.setattr(st, "record", lambda *a, **k: pytest.fail("record must not run on a composition error"))
+    with pytest.raises(lo.CompositionError, match="pgid 9000 Position: planned 'SS' and 'FS'"):
+        lo.step_combine_tryouts(real_plan, cur)
+    assert real_plan.edits[9000]["set"] == {"Position": "SS"}
+    assert sts.events(cur) == []
+
+
+def test_combine_step_refuses_a_disagreement_with_an_existing_edit_on_a_plan_stand_in(monkeypatch):
+    fake_weights(monkeypatch)
+    conn, cur = sts.make_db()
+    class_plan = st.plan(cur, DRAFT_SEASON, weights=WEIGHTS)
+    monkeypatch.setattr(st, "plan", lambda cur, draft_season, **kwargs: class_plan)
+    plan = SimpleNamespace(season=DRAFT_SEASON - 1, db={},
+                           edits={9000: {"set": {"PlayerType": "CB_Any"}, "contract": None}})
+    with pytest.raises(lo.CompositionError, match="pgid 9000 PlayerType"):
+        lo.step_combine_tryouts(plan, cur)
+    assert plan.edits[9000]["set"] == {"PlayerType": "CB_Any"}
+    assert sts.events(cur) == []
