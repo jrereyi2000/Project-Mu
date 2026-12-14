@@ -258,3 +258,47 @@ def test_weights_file_refuses_a_bad_table_or_length(tmp_path):
     path.write_text(json.dumps({"tone": [1, 2, 3]}))
     with pytest.raises(ValueError):
         likeness.apply_weights(path)
+
+
+# ---------------------------------------------------------------------------
+# attractiveness
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("value,band", [("4", "plain"), ("6.5", "average"),
+                                        ("8", "notable"), ("10", "model"),
+                                        ("model", "model"), ("plain", "plain")])
+def test_attractiveness_can_be_pinned(value, band):
+    meta = likeness.draw("pinned", persona="woman", age=27,
+                         pins={"attractiveness": value})
+    assert meta["attr_band"] == band
+    assert meta["attr_anchor"] == likeness.ATTR_ANCHORS["woman"][
+        likeness.ATTR_BANDS.index(band)]
+
+
+def test_attractiveness_pin_accepts_the_attr_alias():
+    meta = likeness.draw("pinned", persona="man", age=30, pins={"attr": "8"})
+    assert meta["attr_score"] == 8.0
+    assert meta["attr_band"] == "notable"
+
+
+def test_attractiveness_pin_refuses_a_bad_value():
+    with pytest.raises(ValueError):
+        likeness.draw("pinned", pins={"attractiveness": "gorgeous"})
+
+
+def test_block_records_the_attractiveness_score():
+    meta = likeness.draw("tonya", persona="woman", age=43, pins={"attr": "8"})
+    rendered = likeness.block(meta, likeness.prompt(meta))
+    assert "- **Attractiveness:** 8.0 / 10 (notable)" in rendered
+
+
+def test_weights_can_move_the_attractiveness_distribution(tmp_path, monkeypatch):
+    monkeypatch.setattr(likeness, "ATTR_MEAN", likelihood := likeness.ATTR_MEAN)
+    monkeypatch.setattr(likeness, "ATTR_SD", likeness.ATTR_SD)
+    path = tmp_path / "weights.json"
+    path.write_text(json.dumps({"attractiveness": {"mean": 9.0, "sd": 0.5}}))
+    likeness.apply_weights(path)
+    assert likelihood == 5.5
+    bands = [likeness.draw(f"beauty-{i}", persona="woman", age=27)["attr_band"]
+             for i in range(40)]
+    assert bands.count("notable") + bands.count("model") >= 30

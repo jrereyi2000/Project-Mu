@@ -25,6 +25,7 @@ Usage:
     python3 -m tools.likeness prompt --slug crawford --persona man --age 27 \
         --ref "mother=photo.png" --ref-labels "image 1 is the subject's mother"
     python3 -m tools.likeness draft --slug tonya --age 43 --variants 3
+    python3 -m tools.likeness draft --slug tonya --age 43 --attr 8
     python3 -m tools.likeness dist --n 400 --persona woman --age 30
     python3 -m tools.likeness prompt --slug crawford --weights my-tables.json
     python3 -m tools.likeness check --file block.md
@@ -197,7 +198,19 @@ NEGATIVE_TEE_EXTRA = "; no jersey, no uniform, no shoulder pads"
 PIN_KEYS = {
     "tone", "hair", "facial", "build", "face_shape", "jaw", "nose", "mouth",
     "brows", "eye_shape", "eye_color", "cheekbones", "skin", "mark", "age_cue",
+    "attractiveness",
 }
+
+#: Pin aliases, so `--pin attr=8` and `--pin attractiveness=8` are the same key.
+PIN_ALIASES = {
+    "attr": "attractiveness",
+    "score": "attractiveness",
+    "attr_score": "attractiveness",
+}
+
+#: Words accepted as a score: the four bands, at a representative point in each.
+ATTR_WORDS = {"plain": 3.5, "average": 6.0, "notable": 8.0, "model": 9.6}
+ATTR_BANDS = ("plain", "average", "notable", "model")
 
 #: Tables `--weights` may override: name -> the module attribute holding its pairs.
 WEIGHT_TABLES = {
@@ -272,6 +285,19 @@ def _weights_for(spec, values: Sequence[str]) -> List[float]:
     return weights
 
 
+def _score_value(value) -> float:
+    """A pin of ``8``, ``8.5`` or a band word (``plain``…``model``)."""
+    text = str(value).strip().lower()
+    if text in ATTR_WORDS:
+        return ATTR_WORDS[text]
+    try:
+        return float(text)
+    except ValueError as exc:
+        raise ValueError(
+            f"attractiveness must be 1-10 or one of {sorted(ATTR_WORDS)}, "
+            f"got {value!r}") from exc
+
+
 def _pairs_from(spec, current: Sequence[Tuple[str, int]]) -> List[Tuple[str, int]]:
     """Reorder/weight a ``(value, weight)`` table, keeping the existing order."""
     known = [value for value, _ in current]
@@ -298,8 +324,15 @@ def apply_weights(path) -> List[str]:
     """
     data = json.loads(Path(path).read_text())
     changed: List[str] = []
+    global ATTR_MEAN, ATTR_SD
     for name, spec in data.items():
-        if name == "tone":
+        if name == "attractiveness":
+            if isinstance(spec, dict):
+                ATTR_MEAN = float(spec.get("mean", ATTR_MEAN))
+                ATTR_SD = float(spec.get("sd", ATTR_SD))
+            else:
+                ATTR_MEAN = float(spec)
+        elif name == "tone":
             TONE_W[:] = _weights_for(spec, TONES)
         elif name == "eye_color":
             row = _weights_for(spec, EYE_COLORS)
@@ -342,6 +375,7 @@ def draw(
     if persona not in PRONOUNS:
         raise ValueError(f"unknown persona {persona!r}; use man or woman")
     pins = {str(k).strip(): str(v).strip() for k, v in (pins or {}).items()}
+    pins = {PIN_ALIASES.get(key, key): value for key, value in pins.items()}
     unknown = sorted(set(pins) - PIN_KEYS)
     if unknown:
         raise ValueError(
@@ -406,6 +440,8 @@ def draw(
     skin = pins.get("skin", skin)
     if "mark" in pins:
         mark = pins["mark"] or None
+    if "attractiveness" in pins:
+        score = max(1.0, min(10.0, _score_value(pins["attractiveness"])))
 
     # --- build ------------------------------------------------------------
     body_rng = make_rng(slug, "body", body_version)
@@ -418,7 +454,7 @@ def draw(
             [(k, v[1]) for k, v in BUILDS.items()]))[0]
 
     pronoun, possessive = PRONOUNS[persona]
-    band = 0 if score < 4.5 else 1 if score < 7 else 2 if score < 10 else 3
+    band = 0 if score < 4.5 else 1 if score < 7 else 2 if score < 9.5 else 3
     meta = {
         "slug": slug,
         "persona": persona,
@@ -444,6 +480,7 @@ def draw(
         "build": BUILDS.get(build_key, BUILDS["athletic"])[0],
         "build_key": build_key,
         "attr_score": round(score, 1),
+        "attr_band": ATTR_BANDS[band],
         "attr_anchor": ATTR_ANCHORS[persona][band],
         "symmetry": SYMMETRY[band],
     }
@@ -485,13 +522,18 @@ def dist(n: int = 400, persona: str = "man", age: int = 30,
     counts: Dict[str, Counter] = {
         "tone": Counter(), "texture": Counter(), "hair": Counter(),
         "facial": Counter(), "build": Counter(), "eye_color": Counter(),
-        "face_shape": Counter(), "mark": Counter(),
+        "face_shape": Counter(), "mark": Counter(), "attractiveness": Counter(),
     }
     for index in range(n):
         meta = draw(f"{seed}-{index}", persona=persona, age=age)
         for field in counts:
-            counts[field][meta[field] if field != "mark" else (
-                "yes" if meta["mark"] else "no")] += 1
+            if field == "mark":
+                value = "yes" if meta["mark"] else "no"
+            elif field == "attractiveness":
+                value = meta["attr_band"]
+            else:
+                value = meta[field]
+            counts[field][value] += 1
     return counts
 
 
@@ -572,6 +614,7 @@ def block(meta: Mapping[str, object], text: str,
         f"- **Hair:** {meta['hair']}",
         f"- **Eyes:** {meta['eye_shape']} {meta['eye_color']} eyes",
         f"- **Distinguishing features:** {meta['mark'] or 'none drawn'}",
+        f"- **Attractiveness:** {meta['attr_score']} / 10 ({meta['attr_band']})",
         f"- **Visual anchors:** {'; '.join(meta['anchors'])}",
         f"- **Generation prompt:** \"{' '.join(text.split())}\"",
         f"- **Negative list:** {negative(garment)}",
@@ -629,6 +672,9 @@ def _pairs(values: Sequence[str]) -> Dict[str, str]:
 def _draw_args(args) -> dict:
     if getattr(args, "weights", None):
         apply_weights(args.weights)
+    pins = _pairs(args.pin)
+    if getattr(args, "attr", None) is not None:
+        pins["attractiveness"] = str(args.attr)
     height_in = parse_height(args.height) if args.height else None
     meta = draw(
         args.slug,
@@ -636,7 +682,7 @@ def _draw_args(args) -> dict:
         age=args.age,
         height_in=height_in,
         weight_lb=args.weight,
-        pins=_pairs(args.pin),
+        pins=pins,
         version=args.version,
         hair_version=args.hair_version,
         face_version=args.face_version,
@@ -659,7 +705,10 @@ def _add_common(parser: argparse.ArgumentParser) -> None:
                         metavar="KEY=VALUE",
                         help="tone, hair, facial, build, face_shape, jaw, nose, "
                              "mouth, brows, eye_shape, eye_color, cheekbones, "
-                             "skin, mark, age_cue")
+                             "skin, mark, age_cue, attractiveness")
+    parser.add_argument("--attr", metavar="1-10|plain|average|notable|model",
+                        help="pin the attractiveness score (same as "
+                             "--pin attractiveness=...)")
     parser.add_argument("--version", type=int, default=1)
     parser.add_argument("--hair-version", type=int, default=1)
     parser.add_argument("--face-version", type=int, default=1)
@@ -722,7 +771,7 @@ def cmd_dist(args) -> int:
     total = args.n
     print(f"--- {total} draws · {args.persona} · age {args.age} ---")
     for field in ("tone", "texture", "facial", "build", "eye_color",
-                  "face_shape", "mark"):
+                  "face_shape", "mark", "attractiveness"):
         print(f"{field}:")
         for value, count in counts[field].most_common():
             print(f"  {value:<26}{count:>5}  ({100 * count / total:4.1f}%)")
