@@ -904,9 +904,11 @@ def test_only_refuses_an_unknown_field():
 
 def test_pools_are_parsed_from_the_cli_form():
     assert likeness._pools(["eye_shape=hooded|deep-set"]) == {
-        "eye_shape": ["hooded", "deep-set"]}
+        "eye_shape": [("hooded", None), ("deep-set", None)]}
     assert likeness._pools(["jaw=a soft, rounded jawline|a wide jaw"]) == {
-        "jaw": ["a soft, rounded jawline", "a wide jaw"]}
+        "jaw": [("a soft, rounded jawline", None), ("a wide jaw", None)]}
+    assert likeness._pools(["eye_shape=hooded:3|deep-set"]) == {
+        "eye_shape": [("hooded", 3.0), ("deep-set", None)]}
 
 
 def test_only_works_with_a_batch(tmp_path):
@@ -947,9 +949,11 @@ def test_a_race_pool_can_be_weighted():
     assert counts["white-american"] > 70
 
 
-def test_a_blend_and_a_pool_do_not_mix():
-    with pytest.raises(ValueError):
-        likeness.draw("rp", race="black-american,white-american|east-asian")
+def test_a_pool_entry_can_be_a_blend():
+    seen = {likeness.draw(f"rb-{i}", persona="woman", age=30,
+                          race="black-american,white-american|east-asian")["race"]
+            for i in range(40)}
+    assert seen == {"black-american,white-american", "east-asian"}
 
 
 def test_race_can_be_rerolled_in_a_pool():
@@ -967,3 +971,53 @@ def test_only_still_works_with_a_race():
                            pools={"tone": ["deep brown"]})["tone"]
              for i in range(20)}
     assert tones == {"deep brown"}
+
+
+def test_a_blended_entry_carries_its_label_into_the_prompt():
+    for index in range(20):
+        meta = likeness.draw(f"rb-{index}", persona="woman", age=30,
+                             race="black-american,white-american|east-asian")
+        if meta["race"] == "black-american,white-american":
+            assert "Black American and white American" in likeness.prompt(meta)
+            return
+    raise AssertionError("blend never drawn")
+
+
+def test_pool_entries_can_be_weighted_with_at():
+    counts = {"black-american": 0, "east-asian": 0}
+    for index in range(120):
+        meta = likeness.draw(f"rw-{index}", persona="woman", age=30,
+                             race="black-american@3|east-asian")
+        counts[meta["race"]] += 1
+    assert counts["black-american"] > counts["east-asian"] * 1.5
+
+
+def test_only_takes_weights_for_any_field():
+    counts = {"hooded": 0, "deep-set": 0}
+    for index in range(200):
+        meta = likeness.draw(f"ow-{index}", persona="woman", age=30,
+                             pools={"eye_shape": [("hooded", 3.0),
+                                                  ("deep-set", 1.0)]})
+        counts[meta["eye_shape"]] += 1
+    assert counts["hooded"] > counts["deep-set"] * 2
+
+
+def test_only_weights_work_on_hair_style_and_build_too():
+    styles = {}
+    for index in range(60):
+        meta = likeness.draw(f"ow-{index}", persona="woman", age=30, pools={
+            "hair_style": [("a high puff", 4.0), ("a buzz cut", 1.0)]})
+        styles[meta["hair_style"]] = styles.get(meta["hair_style"], 0) + 1
+    assert styles.get("a high puff", 0) > styles.get("a buzz cut", 0)
+
+
+def test_a_pool_without_weights_keeps_the_table_weights():
+    """No :N means the table's own weights are used, not uniform."""
+    counts = {}
+    for index in range(120):
+        meta = likeness.draw(f"tw-{index}", persona="man", age=30,
+                             pools={"jaw": ["an ordinary jawline",
+                                            "a strong, squared jawline"]})
+        counts[meta["jaw"]] = counts.get(meta["jaw"], 0) + 1
+    # table weights are 34 vs 26
+    assert counts["an ordinary jawline"] > counts["a strong, squared jawline"]

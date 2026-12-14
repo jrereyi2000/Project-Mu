@@ -591,33 +591,36 @@ def _weights_for(spec, values: Sequence[str]) -> List[float]:
 
 
 def race_pool(race: str) -> List[Tuple[str, float]]:
-    """``"black-american|white-american:2"`` -> one race per draw, by weight.
+    """``"black-american|white-american:2|black-american,white-american@3"``.
 
-    A pipe means "pick one of these for this person"; a comma means "blend
-    these" (a mixed-race person). The two separators do not mix in one flag.
+    A pipe chooses one entry per draw; an entry is a race key or a comma blend
+    (a mixed-race person). Weight an entry with ``:N`` when it is a single key
+    or with ``@N`` for any entry -- ``@`` is the unambiguous form for a blend.
     """
     spec = str(race).strip().lower()
-    if "," in spec:
-        raise ValueError(
-            "use | for a pool of races (one per draw) or , for a blend -- "
-            f"not both: {race!r}")
     parts: List[Tuple[str, float]] = []
     for chunk in spec.split("|"):
         chunk = chunk.strip()
         if not chunk:
             continue
-        key, _, weight = chunk.partition(":")
-        key = key.strip()
-        try:
-            part_weight = float(weight) if weight else 1.0
-        except ValueError as exc:
-            raise ValueError(f"bad race weight in {chunk!r}") from exc
-        if part_weight <= 0:
-            raise ValueError(f"race weight must be positive, got {chunk!r}")
-        if key not in RACE_TONES:
-            raise ValueError(
-                f"unknown race {key!r}; use one of {sorted(RACE_TONES)}")
-        parts.append((key, part_weight))
+        weight = 1.0
+        if "@" in chunk:
+            chunk, _, raw = chunk.rpartition("@")
+            chunk = chunk.strip()
+        elif "," not in chunk and ":" in chunk:
+            chunk, _, raw = chunk.partition(":")
+            chunk = chunk.strip()
+        else:
+            raw = ""
+        if raw:
+            try:
+                weight = float(raw)
+            except ValueError as exc:
+                raise ValueError(f"bad race weight in {chunk!r}") from exc
+            if weight <= 0:
+                raise ValueError(f"race weight must be positive, got {chunk!r}")
+        race_parts(chunk)  # validates the key(s) and any per-key weights
+        parts.append((chunk, weight))
     if not parts:
         raise ValueError("race must name at least one key")
     return parts
@@ -893,31 +896,58 @@ def draw(
     if unknown:
         raise ValueError(
             f"unknown pin(s) {', '.join(unknown)}; use one of {sorted(PIN_KEYS)}")
-    pools = {str(k).strip().lower(): [str(v).strip() for v in vals if str(v).strip()]
-             for k, vals in (pools or {}).items()}
+    normalised: Dict[str, List[Tuple[str, Optional[float]]]] = {}
+    for key, vals in (pools or {}).items():
+        items: List[Tuple[str, Optional[float]]] = []
+        for entry in vals:
+            if isinstance(entry, (tuple, list)):
+                text = str(entry[0]).strip()
+                weight = None if len(entry) < 2 or entry[1] is None else float(entry[1])
+            else:
+                text, weight = str(entry).strip(), None
+            if text:
+                items.append((text, weight))
+        normalised[str(key).strip().lower()] = items
+    pools = normalised
     unknown = sorted(set(pools) - POOL_FIELDS)
     if unknown:
         raise ValueError(
             f"unknown --only field(s) {', '.join(unknown)}; use one of "
             f"{sorted(POOL_FIELDS)}")
 
+    def _pool_weights(field: str, pool):
+        """Explicit `:N` weights if any entry has one, else None."""
+        if any(weight is not None for _, weight in pool):
+            return [weight if weight is not None else 1.0 for _, weight in pool]
+        return None
+
     def pick(field: str, rng, values, weights):
         """Draw from the whole table, or from the subset --only named."""
         pool = pools.get(field)
         if not pool:
             return rng.choices(values, weights=weights)[0]
-        kept = [(v, w) for v, w in zip(values, weights) if v in pool]
+        explicit = _pool_weights(field, pool)
+        if explicit is not None:
+            return rng.choices([v for v, _ in pool], weights=explicit)[0]
+        table = dict(zip(values, weights))
+        kept = [(v, table[v]) for v, _ in pool if v in table]
         if kept:
             return rng.choices([v for v, _ in kept],
                                weights=[w for _, w in kept])[0]
-        return rng.choice(pool)  # a value the table does not carry
+        return rng.choice([v for v, _ in pool])  # a value the table does not carry
 
     # --- tone -------------------------------------------------------------
     tone_rng = make_rng(slug, "tone", field_versions.get("tone", version))
     weights = race_weights(race_key) if race_key else TONE_W
-    tone_pool = [TONES.index(value) for value in pools.get("tone", []) if value in TONES]
+    tone_pool = [(TONES.index(value), weight)
+                 for value, weight in pools.get("tone", []) if value in TONES]
     if tone_pool:
-        ti = tone_rng.choices(tone_pool, weights=[weights[i] for i in tone_pool])[0]
+        explicit = any(weight is not None for _, weight in tone_pool)
+        tone_weights = [
+            (weight if weight is not None else 1.0) if explicit else weights[index]
+            for index, weight in tone_pool]
+        ti = tone_rng.choices([index for index, _ in tone_pool],
+                              weights=tone_weights)[0]
     else:
         ti = tone_rng.choices(range(5), weights=weights)[0]
     tone = TONES[ti]
@@ -946,9 +976,16 @@ def draw(
     if "hair_style" in pins:
         hair = pins["hair_style"]
     elif pools.get("hair_style"):
-        kept = [style for style in (same_length or allowed)
-                if style in pools["hair_style"]]
-        hair = style_rng.choice(kept or list(pools["hair_style"]))
+        pool = pools["hair_style"]
+        names = {value for value, _ in pool}
+        kept = [style for style in (same_length or allowed) if style in names]
+        choices = [(style, None) for style in kept] or pool
+        explicit = _pool_weights("hair_style", choices)
+        if explicit is not None:
+            hair = style_rng.choices([s for s, _ in choices],
+                                     weights=explicit)[0]
+        else:
+            hair = style_rng.choice([s for s, _ in choices])
     else:
         hair = style_rng.choice(same_length or allowed)
     hair_length = style_length(hair)
@@ -1043,14 +1080,25 @@ def draw(
     if "cheekbones" in pins:
         cheekbones = pins["cheekbones"]
     elif pools.get("cheekbones"):
-        cheekbones = face_rng_for("cheekbones").choice(pools["cheekbones"])
+        pool = pools["cheekbones"]
+        explicit = _pool_weights("cheekbones", pool)
+        if explicit is not None:
+            cheekbones = face_rng_for("cheekbones").choices(
+                [v for v, _ in pool], weights=explicit)[0]
+        else:
+            cheekbones = face_rng_for("cheekbones").choice([v for v, _ in pool])
     else:
         cheekbones = CHEEK_BANDS[bf_band]
     skin_values, skin_weights = _weighted(SKIN)
     skin = pick("skin", face_rng_for("skin"), skin_values, skin_weights)
     mark_rng = face_rng_for("mark")
     if pools.get("mark"):
-        mark = mark_rng.choice(pools["mark"]) or None
+        pool = pools["mark"]
+        explicit = _pool_weights("mark", pool)
+        if explicit is not None:
+            mark = mark_rng.choices([v for v, _ in pool], weights=explicit)[0] or None
+        else:
+            mark = mark_rng.choice([v for v, _ in pool]) or None
     else:
         mark = (mark_rng.choices(*_weighted(MARKS))[0]
                 if mark_rng.random() < MARK_CHANCE else None)
@@ -1402,14 +1450,28 @@ def _draw_once(args, slug: str, field_versions: dict) -> dict:
     return meta
 
 
-def _pools(values: Sequence[str]) -> Dict[str, List[str]]:
-    """``--only eye_shape=hooded|deep-set`` -> {"eye_shape": ["hooded", "deep-set"]}."""
-    out: Dict[str, List[str]] = {}
+def _pools(values: Sequence[str]) -> Dict[str, List[Tuple[str, Optional[float]]]]:
+    """``--only eye_shape=hooded:3|deep-set`` -> {"eye_shape": [("hooded", 3.0), ("deep-set", None)]}."""
+    out: Dict[str, List[Tuple[str, Optional[float]]]] = {}
     for value in values or ():
         if "=" not in value:
             raise SystemExit(f"--only expects field=V1|V2, got {value!r}")
         field, _, raw = value.partition("=")
-        items = [item.strip() for item in raw.split("|") if item.strip()]
+        items: List[Tuple[str, Optional[float]]] = []
+        for chunk in raw.split("|"):
+            chunk = chunk.strip()
+            if not chunk:
+                continue
+            text, weight = chunk, None
+            if ":" in chunk:
+                head, _, tail = chunk.rpartition(":")
+                try:
+                    weight = float(tail)
+                except ValueError:
+                    weight = None
+                else:
+                    text = head.strip()
+            items.append((text, weight))
         if not items:
             raise SystemExit(f"--only {field}: no values given")
         out.setdefault(field.strip().lower().replace("-", "_"), []).extend(items)
@@ -1536,8 +1598,9 @@ def _add_common(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--only", action="append", default=[],
                         metavar="FIELD=V1|V2",
                         help="restrict a feature to a subset of values for this "
-                             "run, e.g. --only eye_shape=hooded|deep-set; repeat "
-                             "for more fields, and a value the table does not "
+                             "run, e.g. --only eye_shape=hooded|deep-set; weight "
+                             "an option with :N (--only eye_shape=hooded:3|deep-set); "
+                             "repeat for more fields; a value the table does not "
                              "carry is accepted as written")
     parser.add_argument("--weights", metavar="FILE.json",
                         help="override table weights for this run")
