@@ -16,7 +16,8 @@ The manifest holds `draft_season`, `file`, `sha256`, `bytes`, `writer`, `writer_
   PC-2 syncs in, so that is the name used here; `cfb_<season>.<ext>` is accepted if a writer emits it.
 - **The staged name is fixed and carries no season: `CAREERDRAFT-DRAFTCLASS`.** The game lists a class by its
   filename, and a year in that filename is the one thing a screen reader can misread and silently import the wrong
-  class (JR, 2026-12-14). The season is known from the pipeline, so the list holds exactly one entry to pick. A class
+  class (JR, 2026-12-14), and the game does not require the year in the name (JR, 2026-12-14), so the fixed name is
+  final. The season is known from the pipeline, so the list holds exactly one entry to pick. A class
   file already in the saves folder that a run did not write — PC-2's own synced seasons, say — is **never deleted**;
   staging names it on stderr so an extra entry in the list is visible.
 - **Where the classes come from.** PC-2 writes the CFB dynasty saves into `Madden NFL 27/PC2 Saves/`; the class files
