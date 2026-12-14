@@ -11,6 +11,7 @@ from headshots.local.adapter import (
     unpatch_headshot_generator,
 )
 from headshots.local.backends import (
+    BrowserBackend,
     ComfyUIBackend,
     DiffusersBackend,
     HeadshotBackend,
@@ -26,6 +27,7 @@ __all__ = [
     "MockBackend",
     "DiffusersBackend",
     "ComfyUIBackend",
+    "BrowserBackend",
     "get_backend",
     "register_backend",
     "is_local_headshots_enabled",
