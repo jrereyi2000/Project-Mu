@@ -83,12 +83,12 @@ sides of the draft-day gate are in the ledger.
 
 ## The post-freeze version `fatrot-1` (recorded and frozen 2026-12-14)
 
-JR accepted the supersim fatigue axis **P7** (HBSubstitutionFatigueThreshold `0.4`, MultiplierRb `2.3`) on
-2026-12-14 (M-4911, recorded by `orchestrator-19` from JR's chat word; receipt
+JR's acceptance of the supersim fatigue axis **P7** (HBSubstitutionFatigueThreshold `0.4`, MultiplierRb `2.3`) is
+recorded in M-4911 on 2026-12-14 (`orchestrator-19`, from JR's chat word; receipt
 [`FATIGUE_ROTATION_PROBE.md`](FATIGUE_ROTATION_PROBE.md)) after the six-point rotation probe (3 repeats/point,
-P4-06 loop, 32 team-seasons/point). The probe's own report records both JR's acceptance and the reporter's strict
-guard-3 verdict on P7 (`redistribution_only`, from the 5.0-carry team-total spread; the report names the mismatch
-with M-4911's summary). This is a new post-freeze version, not an edit: `p4-final` and the 14 P6-05 versions stay
+P4-06 loop, 32 team-seasons/point). The probe's own report records the reporter's strict guard-3 verdict on P7
+(`redistribution_only`, from the 5.0-carry team-total spread; the report names the mismatch with M-4911's summary).
+**`audit-cp` M-4913 asked JR to reconfirm P7 knowing it fails guard 3; that reconfirmation is OPEN (M-4919).** This is a new post-freeze version, not an edit: `p4-final` and the 14 P6-05 versions stay
 byte-identical (`data/tuning/frozen.json` sha256
 `a08fda1a0b6d485d81a04c4989e1c41ad1cec4b715bdfdbb48dce30a91ccecf0`, 2,530 constants, 15 declarations).
 

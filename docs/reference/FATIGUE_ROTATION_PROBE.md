@@ -2,8 +2,9 @@
 
 **The committed receipt for ledger version `fatrot-1`** (M-4911/M-4912, `FATIGUE_ROTATION_PROBE_PLAN` U4–U6,
 2026-12-14, `builder-231` / `deepseek-v4.1-flash`). It records the six-point supersim fatigue probe, the
-decision-rule verdict the probe's own reporter gives, **JR's acceptance of P7** (HBSubstitutionFatigueThreshold
-`0.4`, MultiplierRb `2.3`, M-4911, in chat 2026-12-14, recorded by `orchestrator-19`), and the 13-op overlay
+decision-rule verdict the probe's own reporter gives, **JR's recorded acceptance of P7** (HBSubstitutionFatigueThreshold
+`0.4`, MultiplierRb `2.3`, M-4911, in chat 2026-12-14, recorded by `orchestrator-19`; reconfirmation knowing guard
+3 failed is OPEN per audit-cp M-4913/M-4919), and the 13-op overlay
 `Mu_FatigueRotation1.fbmod` installed into `Mu Tune`.
 
 The machine-readable report is `data/tuning/runs/fatigue-base/rotation_report.json` (with `.md` beside it),
@@ -118,9 +119,12 @@ total each to rise beyond that spread. Its verdicts on the six points:
 team carries all beyond the baseline spread". The report's own numbers do not support that reading: RB2 +14.5 is
 inside the 19.0 spread and the team total +5.0 equals the 5.0 spread. This report records the reporter's actual
 verdict (P7 failed guard 3 under the strict `>` rule and carries the `redistribution_only` label) and flags the
-mismatch for `audit-cp`/JR rather than repeating the summary. **JR's acceptance of P7 stands as a recorded
-decision** (M-4911, 2026-12-14): it is a judgement on the measured rotation, not an automated pass of guard 3.
-P4 has the better score (0.1640 vs 0.1880) but leaves RB1 heavy at 225.5 (vs real 208) with weaker rotation
+mismatch for `audit-cp`/JR rather than repeating the summary. **JR's acceptance of P7 is recorded in M-4911
+(2026-12-14)**, relayed with a summary that said P7 met every clause. `audit-cp` asked JR to reconfirm P7 knowing
+it fails guard 3 (M-4913); that reconfirmation is **OPEN** (M-4919) — this report records the values written under
+M-4911, not a finding that JR knew of the guard-3 failure. If JR declines, the rollback section applies; if JR
+confirms knowing guard 3 failed, add that confirmation here and to `P6_05_FREEZE_DECLARATION.md`. P4 has the
+better score (0.1640 vs 0.1880) but leaves RB1 heavy at 225.5 (vs real 208) with weaker rotation
 (RB2 87.5, RB3+ 20.0, team 337.5); P7 is the best rotation of the six (RB1 204 at real, RB2 96 at real, RB3+
 31.0 doubled, team 335.5) with the WR1 control flat and score within noise of P0.
 
