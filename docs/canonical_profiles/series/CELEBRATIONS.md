@@ -64,10 +64,10 @@ asset-swap experiment, no promise of a signature in the save. The full
 game list is in [`MADDEN_27_CELEBRATIONS.md`](MADDEN_27_CELEBRATIONS.md)
 for reference only.
 
-If we ever want a generic celebration assigned, the closest are **2 Fly**
-for Franklin's two fingers, **Point At Fans** for Six (the default
-fallback), and **Swing For The Fences** for the archer — but that is a
-cosmetic save edit, not a signature, and it is optional.
+**No generic assignment either (JR, 2026-12-13).** Every player stays on
+the default; the celebrations are story-only. The closest generics (2 Fly,
+Point At Fans, Swing For The Fences) are recorded here for reference but
+are not written to any save.
 
 ## Open questions for JR
 
@@ -76,5 +76,4 @@ cosmetic save edit, not a signature, and it is optional.
   the Apollo article, then the Archer; number 10. The USC teammate who
   coins Apollo is left to the weekly timeline.
 - Whether Davis's dice-roll alternate or the six-finger tap is the one.
-- Optional only: assign a closest generic celebration (2 Fly, Point At
-  Fans, Swing For The Fences) or leave every player on the default.
+- None. The celebrations are story-only; no save assignment.
