@@ -88,7 +88,7 @@ recorded in M-4911 on 2026-12-14 (`orchestrator-19`, from JR's chat word; receip
 [`FATIGUE_ROTATION_PROBE.md`](FATIGUE_ROTATION_PROBE.md)) after the six-point rotation probe (3 repeats/point,
 P4-06 loop, 32 team-seasons/point). The probe's own report records the reporter's strict guard-3 verdict on P7
 (`redistribution_only`, from the 5.0-carry team-total spread; the report names the mismatch with M-4911's summary).
-**`audit-cp` M-4913 asked JR to reconfirm P7 knowing it fails guard 3; that reconfirmation is OPEN (M-4919).** This is a new post-freeze version, not an edit: `p4-final` and the 14 P6-05 versions stay
+**JR reconfirmed P7 on 2026-12-14 knowing guard 3 failed on a +5.0 against 5.0 tie and RB2 inside the spread** (M-4913/M-4919 resolved 2026-12-14); the acceptance is JR's judgement on the measured rotation. This is a new post-freeze version, not an edit: `p4-final` and the 14 P6-05 versions stay
 byte-identical (`data/tuning/frozen.json` sha256
 `a08fda1a0b6d485d81a04c4989e1c41ad1cec4b715bdfdbb48dce30a91ccecf0`, 2,530 constants, 15 declarations).
 
