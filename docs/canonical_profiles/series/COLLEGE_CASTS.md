@@ -11,6 +11,10 @@ characters.
 
 - Every name here is **Tier 0**: a name, a place, one line. No bible, no
   backstory, no appearance until the character is actually used.
+- **The pilot is `series/2028/ulm-cast.md`** — the 2028 ULM freshman-year
+  census (67 save-roster players plus the dorm, classes and orbit). If it
+  works, this schema is copied to Oregon and Ohio State 2029 and scaled
+  up for USC 2031.
 - **Promotion is earned by use.** A seed who recurs in the weekly outlines
   moves to Tier 1, then Tier 2, and only then gets a bible
   (`cast/TEMPLATE.md`) and a likeness request.

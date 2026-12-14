@@ -97,6 +97,10 @@ turn, target length, facts used, phone artifacts, world beat and
 continuity notes. It is written from the facts and the bibles; the phone
 issue derives from it; the chapter prose waits for the season.
 
+**One week at a time.** The weekly outline is approved by JR before the
+next week is written. The 2028 catch-up runs W1 → approval → W2 →
+approval, not a batch; the same cadence applies to future seasons.
+
 ## The season summary (the shape)
 
 `series/<year>/season-summary.md`:
