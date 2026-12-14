@@ -1,6 +1,10 @@
 # Project Mu: Draft Class Import and Photo-First Portraits Plan
 
-**Status:** approved by JR (2026-12-14); building, wave 1 of 3.
+**Status:** approved by JR (2026-12-14); building, wave 1 of 3 done.
+**As built:**
+- U1: the save reader's `draft_class` entries carry no names (`{pgid, draft_position, initial_draft_rank, true_overall_ranking, visible}`), so `verify` resolves each row's name through the snapshot's `players` by pgid. `stage` also removes any other stale `DRAFTCLASS.*` in the saves folder after the atomic replace, which is what keeps the import list at one entry. An explicit `src` needs no manifest; the season's own class does.
+- U3: band levels interpolate `PRIOR_PICK_OVR` onto each band's picks (74.8/74.0/72.2/69.0/65.0, undrafted 1.0 lower) rather than stepping it; the spread gate is one class-level check; a blank or Hidden dev trait counts as unknown, never as Normal; the CLI exits 0 on a FAIL verdict, because the gate is a signal for JR, not a blocker.
+- U5: output detection tracks each image file's `(mtime_ns, size)` signature, so a command that overwrites the same filename is still seen; `profile` and the reference path reach the command as `MU_BROWSER_PROFILE` / `MU_BROWSER_REF_PATH` rather than invented flags; `BrowserBackend` is also exported from `headshots/local/__init__.py` (orchestrator fix `aa55b294`).
 **Builds on:** PROJECT_SPEC §2.20, §3.3c, [`V2_MASTER_PLAN.md`](V2_MASTER_PLAN.md) §9 (draft class injection) and §10 (portraits), [`PORTRAIT_AGING_EXPLORATION.md`](../reference/PORTRAIT_AGING_EXPLORATION.md), [`HEADSHOT_PIPELINE.md`](../done/HEADSHOT_PIPELINE.md).
 
 **Goal:** The Madden draft class becomes CFB 27's class, every year, without Project Mu inventing a player or a rating. The class file is staged and imported through Madden's own import at Week 1; a measurement says whether its shape fits Project Mu. Portraits become photo-first: a real college player keeps his own face, a fictional CFB recruit gets a generated one, and the plate/donor machinery that exists to dress a generated torso retires.
@@ -342,3 +346,6 @@ Shared files (orchestrator only, never owned by a unit): `PROJECT_SPEC.md`, this
 
 | Unit | Wave | Branch | Worktree | Result | Merge |
 |---|---|---|---|---|---|
+| U1 | 1 | u1-draft-class-store | /home/jrereyi/mu-worktrees/u1-draft-class-store | merged | ea37d688 |
+| U3 | 1 | u3-class-shape | /home/jrereyi/mu-worktrees/u3-class-shape | merged | 5f757211 |
+| U5 | 1 | u5-browser-backend | /home/jrereyi/mu-worktrees/u5-browser-backend | merged | e0052cda |
