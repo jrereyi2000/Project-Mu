@@ -710,3 +710,33 @@ def test_rerolling_the_style_leaves_the_colour():
 def test_hair_fields_reroll_as_a_group():
     versions = likeness._field_versions(["hair=2"])
     assert set(versions) == set(likeness.HAIR_FIELDS)
+
+
+# ---------------------------------------------------------------------------
+# garment and backdrop
+# ---------------------------------------------------------------------------
+
+def test_the_backdrop_can_be_swapped():
+    for key, needle in (("white", "pure white (#FFFFFF)"),
+                        ("grey", "medium grey (#B4B4B4)"),
+                        ("transparent", "fully transparent (alpha channel)")):
+        text = style.build_prompt("A person.", garment="tee", background=key)
+        assert needle in text
+
+
+def test_an_unknown_backdrop_is_refused():
+    with pytest.raises(ValueError):
+        style.build_prompt("A person.", background="beige")
+
+
+def test_a_mid_toned_tee_exists_for_white_on_white_tools():
+    assert "heather-grey crew-neck t-shirt" in style.garment_text("tee-grey")
+    meta = likeness.draw("g", persona="woman", age=30)
+    text = likeness.prompt(meta, garment="tee-grey", background="grey")
+    assert "heather-grey crew-neck" in text
+    assert "medium grey (#B4B4B4)" in text
+
+
+def test_the_default_backdrop_is_unchanged():
+    meta = likeness.draw("g", persona="woman", age=30)
+    assert "pure white (#FFFFFF) studio backdrop" in likeness.prompt(meta)

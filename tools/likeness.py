@@ -1111,7 +1111,8 @@ def subject(meta: Mapping[str, object], role: Optional[str] = None,
 def prompt(meta: Mapping[str, object], garment: str = style.DEFAULT_GARMENT,
            role: Optional[str] = None, slots: Optional[Mapping[str, str]] = None,
            reference_labels: Sequence[str] = (),
-           race_in_prompt: bool = True) -> str:
+           race_in_prompt: bool = True,
+           background: str = style.DEFAULT_BACKGROUND) -> str:
     """The paste-ready prompt: subject + the fixed style."""
     return style.build_prompt(
         subject(meta, role=role, race_in_prompt=race_in_prompt),
@@ -1119,6 +1120,7 @@ def prompt(meta: Mapping[str, object], garment: str = style.DEFAULT_GARMENT,
         slots=slots,
         references=tuple(reference_labels),
         survive=tuple(meta["anchors"]) if reference_labels else (),
+        background=background,
     )
 
 
@@ -1324,7 +1326,12 @@ def _add_common(parser: argparse.ArgumentParser) -> None:
                         help="hold features at their first draw while --reroll "
                              "moves the rest (eyes, face, hair, …)")
     parser.add_argument("--garment", default=style.DEFAULT_GARMENT,
-                        choices=sorted(style.GARMENTS))
+                        choices=sorted(style.GARMENTS),
+                        help="tee (white), tee-grey (mid-tone, keeps an edge "
+                             "against white or alpha) or jersey")
+    parser.add_argument("--background", default=style.DEFAULT_BACKGROUND,
+                        choices=sorted(style.BACKGROUNDS),
+                        help="backdrop: white (default), grey, or transparent")
     parser.add_argument("--role", default=None,
                         help="what the subject is, e.g. 'reporter' (default: the "
                              "persona, 'man' or 'woman')")
@@ -1356,11 +1363,13 @@ def cmd_draft(args) -> int:
     references = _reference_labels(args.ref)
     text = prompt(meta, garment=args.garment, role=args.role,
                   reference_labels=references,
-                  race_in_prompt=args.race_in_prompt)
+                  race_in_prompt=args.race_in_prompt,
+                  background=args.background)
     if args.json:
         print(json.dumps({"meta": meta, "prompt": text}, indent=2))
         return 0
-    print(block(meta, text, garment=args.garment, references=references))
+    print(block(meta, text, garment=args.garment, references=references,
+                settings={"background": args.background}))
     return 0
 
 
@@ -1377,12 +1386,14 @@ def cmd_prompt(args) -> int:
             print(f"--- variant {index} ---")
             print(prompt(variant, garment=args.garment, role=args.role,
                          reference_labels=references,
-                         race_in_prompt=args.race_in_prompt))
+                         race_in_prompt=args.race_in_prompt,
+                         background=args.background))
             print()
         return 0
     print(prompt(meta, garment=args.garment, role=args.role,
                  reference_labels=references,
-                 race_in_prompt=args.race_in_prompt))
+                 race_in_prompt=args.race_in_prompt,
+                 background=args.background))
     return 0
 
 
