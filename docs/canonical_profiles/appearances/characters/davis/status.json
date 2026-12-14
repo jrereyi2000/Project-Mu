@@ -100,19 +100,6 @@
     "run": "wave-1",
     "recorded_at": "2026-12-14T01:28:45+00:00"
   },
-  "full_body_30s": {
-    "stage": "04_physique.txt",
-    "output": "docs/canonical_profiles/appearances/characters/davis/sheet/davis_full_body_30s.png",
-    "output_sha256": "cae620586014ad46f360b558d8f12b8a9ccc5d52adcd1878276b2de2509bcc8a",
-    "inputs": {
-      "docs/canonical_profiles/appearances/characters/davis/sheet/davis_base_30s.png": "c3d4e86934c12f0b08665ae0592746d082f74e4c38d05e100de8e53a5fc3efb6",
-      "docs/canonical_profiles/appearances/characters/davis/inputs/body_ref.jpg": "c781618535619129ec957b4d0abb796ce77810ce3a1efe542f9d465ebb47a6e6"
-    },
-    "prompt_sha256": "30a97e2752ca557cc437f8a4c807ba396b00195c6636f52c1e01531db7738eee",
-    "model": "nano-banana-3",
-    "run": "wave-1",
-    "recorded_at": "2026-12-14T01:28:45+00:00"
-  },
   "osu_home_uniform_base_20s": {
     "stage": "07_uniform.txt",
     "output": "docs/canonical_profiles/appearances/characters/davis/sheet/davis_OSU_Home_uniform_base_20s.png",
@@ -177,32 +164,6 @@
     "model": "nano-banana-3",
     "run": "wave-1",
     "recorded_at": "2026-12-14T01:28:45+00:00"
-  },
-  "panthers_home_uniform_base_30s": {
-    "stage": "07_uniform.txt",
-    "output": "docs/canonical_profiles/appearances/characters/davis/sheet/davis_Panthers_Home_uniform_base_30s.png",
-    "output_sha256": "f2123e2ee005ebce3bf47ff72c779bbeb772e146b3782ecfee7c07441645b0f5",
-    "inputs": {
-      "docs/canonical_profiles/appearances/characters/davis/sheet/davis_full_body_30s.png": "cae620586014ad46f360b558d8f12b8a9ccc5d52adcd1878276b2de2509bcc8a",
-      "docs/canonical_profiles/appearances/references/teams/panthers/home.webp": "597460d17cc0e166bfd28dbdef4051d42a52094c58dfd8102be485d4745c79ce"
-    },
-    "prompt_sha256": "9bb42892c753b3a162337e747e153f2eecb753ebdcd3e8e3d6d29fd07e283b03",
-    "model": "nano-banana-3",
-    "run": "wave-1",
-    "recorded_at": "2026-12-14T01:28:46+00:00"
-  },
-  "panthers_away_uniform_base_30s": {
-    "stage": "07_uniform.txt",
-    "output": "docs/canonical_profiles/appearances/characters/davis/sheet/davis_Panthers_Away_uniform_base_30s.png",
-    "output_sha256": "363ebebb83eb106f1a4f1d1134ff7510e4448ca82d098d506a27da78ee3e6d05",
-    "inputs": {
-      "docs/canonical_profiles/appearances/characters/davis/sheet/davis_full_body_30s.png": "cae620586014ad46f360b558d8f12b8a9ccc5d52adcd1878276b2de2509bcc8a",
-      "docs/canonical_profiles/appearances/references/teams/panthers/away.webp": "ba8351863de762b80f4813dddd5f4c7bf364bdcde058439c27e8ea46d57b8598"
-    },
-    "prompt_sha256": "9bb42892c753b3a162337e747e153f2eecb753ebdcd3e8e3d6d29fd07e283b03",
-    "model": "nano-banana-3",
-    "run": "wave-1",
-    "recorded_at": "2026-12-14T01:28:46+00:00"
   },
   "osu_home_uniform_base_10s": {
     "stage": "07_uniform.txt",

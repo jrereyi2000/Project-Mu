@@ -88,19 +88,6 @@
     "run": "wave-1",
     "recorded_at": "2026-12-14T01:28:46+00:00"
   },
-  "full_body_30s": {
-    "stage": "04_physique.txt",
-    "output": "docs/canonical_profiles/appearances/characters/franklin/sheet/franklin_full_body_30s.png",
-    "output_sha256": "cd648f18644736d007129e893f0ebd73e99489ed50b500d63e36f13ada20509a",
-    "inputs": {
-      "docs/canonical_profiles/appearances/characters/franklin/sheet/franklin_base_30s.png": "cb35ab5c5d517e6dd2ec35fafead2fbe636e3886f58d8d652073513a9eefc643",
-      "docs/canonical_profiles/appearances/characters/franklin/inputs/body_ref.jpeg": "553c82362dc7fae5a81731ba02394e10e085752230a450bd578447bfddc17c30"
-    },
-    "prompt_sha256": "30a97e2752ca557cc437f8a4c807ba396b00195c6636f52c1e01531db7738eee",
-    "model": "nano-banana-3",
-    "run": "wave-1",
-    "recorded_at": "2026-12-14T01:28:46+00:00"
-  },
   "panthers_home_uniform_base_20s": {
     "stage": "07_uniform.txt",
     "output": "docs/canonical_profiles/appearances/characters/franklin/sheet/franklin_Panthers_Home_uniform_base_20s.png",
@@ -160,32 +147,6 @@
     "inputs": {
       "docs/canonical_profiles/appearances/characters/franklin/sheet/franklin_full_body_20s.png": "0449368f65a34a67b6f50796654b95db29c11652c8e9079d235c4b8738c38a64",
       "docs/canonical_profiles/appearances/references/teams/oregon/away.webp": "d86b0e2add0b043c5c4a63803c7bafa36369339df286b2fa63cc91f284d879a7"
-    },
-    "prompt_sha256": "9bb42892c753b3a162337e747e153f2eecb753ebdcd3e8e3d6d29fd07e283b03",
-    "model": "nano-banana-3",
-    "run": "wave-1",
-    "recorded_at": "2026-12-14T01:28:46+00:00"
-  },
-  "panthers_home_uniform_base_30s": {
-    "stage": "07_uniform.txt",
-    "output": "docs/canonical_profiles/appearances/characters/franklin/sheet/franklin_Panthers_Home_uniform_base_30s.png",
-    "output_sha256": "f2156854aa541ac4cd49e48f21366d3356b6f15e6f5caf6a76753e536648c98e",
-    "inputs": {
-      "docs/canonical_profiles/appearances/characters/franklin/sheet/franklin_full_body_30s.png": "cd648f18644736d007129e893f0ebd73e99489ed50b500d63e36f13ada20509a",
-      "docs/canonical_profiles/appearances/references/teams/panthers/home.webp": "597460d17cc0e166bfd28dbdef4051d42a52094c58dfd8102be485d4745c79ce"
-    },
-    "prompt_sha256": "9bb42892c753b3a162337e747e153f2eecb753ebdcd3e8e3d6d29fd07e283b03",
-    "model": "nano-banana-3",
-    "run": "wave-1",
-    "recorded_at": "2026-12-14T01:28:46+00:00"
-  },
-  "panthers_away_uniform_base_30s": {
-    "stage": "07_uniform.txt",
-    "output": "docs/canonical_profiles/appearances/characters/franklin/sheet/franklin_Panthers_Away_uniform_base_30s.png",
-    "output_sha256": "e1e736d2a63a858dbf55b47ee34ff25d3dc1079cf055f21251676d80f47840a3",
-    "inputs": {
-      "docs/canonical_profiles/appearances/characters/franklin/sheet/franklin_full_body_30s.png": "cd648f18644736d007129e893f0ebd73e99489ed50b500d63e36f13ada20509a",
-      "docs/canonical_profiles/appearances/references/teams/panthers/away.webp": "ba8351863de762b80f4813dddd5f4c7bf364bdcde058439c27e8ea46d57b8598"
     },
     "prompt_sha256": "9bb42892c753b3a162337e747e153f2eecb753ebdcd3e8e3d6d29fd07e283b03",
     "model": "nano-banana-3",

@@ -64,32 +64,6 @@
     "run": "wave-1",
     "recorded_at": "2026-12-14T01:28:45+00:00"
   },
-  "panthers_home_uniform_base_30s": {
-    "stage": "07_uniform.txt",
-    "output": "docs/canonical_profiles/appearances/characters/crawford/sheet/crawford_Panthers_Home_uniform_base_30s.png",
-    "output_sha256": "50e48ff9bd912b285c0b933d2939210ddf6c7de7c0c7313934030efc49af7b21",
-    "inputs": {
-      "docs/canonical_profiles/appearances/characters/crawford/sheet/crawford_full_body_30s.png": "69c2a8c131c8ce2bf10f4f9a5866107b776e5a8259a3303077b08c2700460332",
-      "docs/canonical_profiles/appearances/references/teams/panthers/home.webp": "597460d17cc0e166bfd28dbdef4051d42a52094c58dfd8102be485d4745c79ce"
-    },
-    "prompt_sha256": "9bb42892c753b3a162337e747e153f2eecb753ebdcd3e8e3d6d29fd07e283b03",
-    "model": "nano-banana-3",
-    "run": "wave-1",
-    "recorded_at": "2026-12-14T01:28:45+00:00"
-  },
-  "panthers_away_uniform_base_30s": {
-    "stage": "07_uniform.txt",
-    "output": "docs/canonical_profiles/appearances/characters/crawford/sheet/crawford_Panthers_Away_uniform_base_30s.png",
-    "output_sha256": "5081b10dfbe652c0dcb466872b39b13af99b89e5980ae70091163e7e1fbfa0b5",
-    "inputs": {
-      "docs/canonical_profiles/appearances/characters/crawford/sheet/crawford_full_body_30s.png": "69c2a8c131c8ce2bf10f4f9a5866107b776e5a8259a3303077b08c2700460332",
-      "docs/canonical_profiles/appearances/references/teams/panthers/away.webp": "ba8351863de762b80f4813dddd5f4c7bf364bdcde058439c27e8ea46d57b8598"
-    },
-    "prompt_sha256": "9bb42892c753b3a162337e747e153f2eecb753ebdcd3e8e3d6d29fd07e283b03",
-    "model": "nano-banana-3",
-    "run": "wave-1",
-    "recorded_at": "2026-12-14T01:28:45+00:00"
-  },
   "usc_home_uniform_base_20s": {
     "stage": "07_uniform.txt",
     "output": "docs/canonical_profiles/appearances/characters/crawford/sheet/crawford_USC_Home_uniform_base_20s.png",
@@ -156,19 +130,6 @@
     "output_sha256": "46547e32e35a9af59848c590c5497eedbb49f8393a85fb95a2cd686d48088544",
     "inputs": {
       "docs/canonical_profiles/appearances/characters/crawford/sheet/crawford_base_20s.png": "106a426d3315bae011273beb4a63931e19c13c59fc8b3d45f1af6284b752fcd4",
-      "docs/canonical_profiles/appearances/characters/crawford/inputs/body_ref.png": "dc8a14cf1a26f14e101746f6e26b581133622f2e5d5a69fce78574466ab3f71f"
-    },
-    "prompt_sha256": "30a97e2752ca557cc437f8a4c807ba396b00195c6636f52c1e01531db7738eee",
-    "model": "nano-banana-3",
-    "run": "wave-1",
-    "recorded_at": "2026-12-14T01:28:44+00:00"
-  },
-  "full_body_30s": {
-    "stage": "04_physique.txt",
-    "output": "docs/canonical_profiles/appearances/characters/crawford/sheet/crawford_full_body_30s.png",
-    "output_sha256": "69c2a8c131c8ce2bf10f4f9a5866107b776e5a8259a3303077b08c2700460332",
-    "inputs": {
-      "docs/canonical_profiles/appearances/characters/crawford/sheet/crawford_base_30s.png": "52cf1a05ed91d0a9707d4451773afa6ecdeda3a5cef81c58fee537d40ab3322d",
       "docs/canonical_profiles/appearances/characters/crawford/inputs/body_ref.png": "dc8a14cf1a26f14e101746f6e26b581133622f2e5d5a69fce78574466ab3f71f"
     },
     "prompt_sha256": "30a97e2752ca557cc437f8a4c807ba396b00195c6636f52c1e01531db7738eee",

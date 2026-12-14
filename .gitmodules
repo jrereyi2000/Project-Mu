@@ -1,0 +1,3 @@
+[submodule "MuPhone"]
+	path = MuPhone
+	url = https://github.com/jrereyi2000/iPhoneSim.git
