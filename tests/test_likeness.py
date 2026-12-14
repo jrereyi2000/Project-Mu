@@ -144,7 +144,8 @@ def test_anchors_are_five_to_eight_and_have_no_clothing():
 
 
 def test_prompt_carries_the_fixed_style_and_the_tee():
-    text = likeness.prompt(likeness.draw("tonya", persona="woman", age=43))
+    text = likeness.prompt(likeness.draw("tonya", persona="woman", age=43),
+                           framing="headshot")
     assert "plain white crew-neck t-shirt" in text
     assert "head-and-shoulders crop" in text
     assert "85mm lens at f/5.6" in text
@@ -732,7 +733,8 @@ def test_an_unknown_backdrop_is_refused():
 def test_a_mid_toned_tee_exists_for_white_on_white_tools():
     assert "heather-grey crew-neck t-shirt" in style.garment_text("tee-grey")
     meta = likeness.draw("g", persona="woman", age=30)
-    text = likeness.prompt(meta, garment="tee-grey", background="grey")
+    text = likeness.prompt(meta, garment="tee-grey", background="grey",
+                           framing="headshot")
     assert "heather-grey crew-neck" in text
     assert "medium grey (#B4B4B4)" in text
 
@@ -798,3 +800,44 @@ def test_the_figure_sentence_reads_per_frame():
 def test_an_unknown_framing_is_refused():
     with pytest.raises(ValueError):
         style.build_prompt("A person.", framing="waist-up")
+
+
+# ---------------------------------------------------------------------------
+# the neck crop
+# ---------------------------------------------------------------------------
+
+def test_a_woman_defaults_to_the_neck_crop_with_no_garment():
+    text = likeness.prompt(likeness.draw("w", persona="woman", age=31))
+    assert "head-and-neck crop" in text
+    assert "t-shirt" not in text
+    assert "No clothing, collar, shoulders, chest or arms" in text
+    assert "figure is" not in text
+
+
+def test_a_man_still_defaults_to_the_headshot():
+    text = likeness.prompt(likeness.draw("m", persona="man", age=31))
+    assert "head-and-shoulders crop" in text
+    assert "crew-neck t-shirt" in text
+
+
+def test_the_neck_crop_can_be_asked_for_on_anyone():
+    text = likeness.prompt(likeness.draw("m", persona="man", age=31),
+                           framing="neck")
+    assert "head-and-neck crop" in text
+    assert "t-shirt" not in text
+
+
+def test_the_block_records_the_default_framing(tmp_path):
+    """Block settings carry the framing the persona chose, not a blank."""
+    import subprocess, sys
+    out = subprocess.run(
+        [sys.executable, "-m", "tools.likeness", "draft", "--slug", "w",
+         "--persona", "woman", "--age", "31"],
+        capture_output=True, text=True, cwd=".")
+    assert "framing=neck" in out.stdout
+
+
+def test_a_neck_crop_block_passes_check():
+    meta = likeness.draw("w", persona="woman", age=31)
+    rendered = likeness.block(meta, likeness.prompt(meta))
+    assert likeness.check(rendered) == []

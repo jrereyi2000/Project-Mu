@@ -39,6 +39,13 @@ FRAMINGS: dict[str, str] = {
         "filling about 55-60% of the frame height, centered, with a small amount "
         "of headroom."
     ),
+    # Head and neck only: no shoulders, no torso, so no garment is rendered and
+    # nothing below the jaw can be read wrong or need a plate to cover it.
+    "neck": (
+        "Framing: head-and-neck crop cut off cleanly at the base of the neck, "
+        "with the head filling about 70-75% of the frame height, centered, and a "
+        "small amount of headroom. No shoulders, no chest, no arms are in frame."
+    ),
     "three-quarter": (
         "Framing: three-quarter-length crop from the head to just below the hips, "
         "the figure filling about 80% of the frame height, centered, standing "
@@ -98,6 +105,11 @@ EXCLUSIONS = (
     "Do not include any text, watermark, caption, name overlay, extra logos, "
     "scenery, or hands. It must look like a real photograph, not an "
     "illustration or 3D render."
+)
+
+#: A neck crop shows no garment at all, so it says so rather than describing one.
+NECK_EXCLUSIONS = (
+    "No clothing, collar, shoulders, chest or arms appear in the image."
 )
 
 #: Added for the wider crops: clothed, upright, catalogue framing.
@@ -210,15 +222,20 @@ def build_prompt(
     if frame not in FRAMINGS:
         raise ValueError(f"unknown framing {framing!r}; use one of "
                          f"{sorted(FRAMINGS)}")
-    garment_paragraph = garment_text(garment, slots)
-    if frame != "headshot":
+    garment_paragraph = "" if frame == "neck" else garment_text(garment, slots)
+    if frame not in ("headshot", "neck"):
         lower = LOWER_GARMENTS.get(str(garment).lower())
         if lower:
             garment_paragraph += (" The subject also wears " + lower + ".")
-    parts = [subject, garment_paragraph, FRAMINGS[frame], BACKGROUNDS[key],
-             LIGHTING, PHOTOGRAPHIC, EXCLUSIONS]
-    if frame != "headshot":
+    parts = [subject]
+    if garment_paragraph:
+        parts.append(garment_paragraph)
+    parts += [FRAMINGS[frame], BACKGROUNDS[key], LIGHTING, PHOTOGRAPHIC,
+              EXCLUSIONS]
+    if frame not in ("headshot", "neck"):
         parts.append(POSE_EXCLUSIONS)
+    if frame == "neck":
+        parts.append(NECK_EXCLUSIONS)
     if references:
         parts.append("Reference images: " + " ".join(references))
     if survive:

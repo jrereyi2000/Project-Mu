@@ -460,6 +460,15 @@ def waist_for_band(bf_band: int) -> str:
     return WAIST_BANDS[min(len(WAIST_BANDS) - 1, bf_band // 2)]
 
 
+#: A woman's default is the neck crop: it renders no garment, so nothing below
+#: the jaw has to be described, hidden or moderated. One line to change.
+DEFAULT_FRAMING_BY_PERSONA = {"woman": "neck", "man": style.DEFAULT_FRAMING}
+
+
+def default_framing(persona: str) -> str:
+    return DEFAULT_FRAMING_BY_PERSONA.get(persona, style.DEFAULT_FRAMING)
+
+
 def figure_phrase(meta: Mapping[str, object]) -> str:
     """The body sentence for a three-quarter or full-body prompt."""
     persona = meta.get("persona", "man")
@@ -1205,7 +1214,7 @@ def subject(meta: Mapping[str, object], role: Optional[str] = None,
     who = f"a fictional {noun}"
     if race_in_prompt and meta.get("race"):
         who = f"a fictional {race_label(meta['race'])} {noun}"
-    wide = str(framing).strip().lower() != "headshot"
+    wide = str(framing).strip().lower() in ("three-quarter", "full-body")
     body = (" " + figure_phrase(meta)) if wide else ""
     noun = "portrait" if wide else "headshot"
     return (
@@ -1221,8 +1230,9 @@ def prompt(meta: Mapping[str, object], garment: str = style.DEFAULT_GARMENT,
            reference_labels: Sequence[str] = (),
            race_in_prompt: bool = True,
            background: str = style.DEFAULT_BACKGROUND,
-           framing: str = style.DEFAULT_FRAMING) -> str:
+           framing: Optional[str] = None) -> str:
     """The paste-ready prompt: subject + the fixed style."""
+    framing = framing or default_framing(str(meta.get("persona", "man")))
     return style.build_prompt(
         subject(meta, role=role, race_in_prompt=race_in_prompt,
                 framing=framing),
@@ -1301,7 +1311,9 @@ def check(text: str) -> List[str]:
         for banned in ("landscape", "portrait orientation", "4:3", "3:4"):
             if banned in body.lower():
                 problems.append(f"prompt carries an orientation/aspect word: {banned}")
-        if "head-and-shoulders crop" not in body:
+        if not any(frame in body for frame in
+                   ("head-and-shoulders crop", "head-and-neck crop",
+                    "three-quarter-length crop", "full-length crop")):
             problems.append("prompt is missing the fixed framing block")
     negatives = re.search(r"\*\*Negative list:\*\*(.*)", text)
     if negatives and "logo" not in negatives.group(1).lower():
@@ -1445,7 +1457,7 @@ def _add_common(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--background", default=style.DEFAULT_BACKGROUND,
                         choices=sorted(style.BACKGROUNDS),
                         help="backdrop: white (default), grey, or transparent")
-    parser.add_argument("--framing", default=style.DEFAULT_FRAMING,
+    parser.add_argument("--framing", default=None,
                         choices=sorted(style.FRAMINGS),
                         help="how much of the person is in frame; the figure "
                              "sentence is only spoken for three-quarter and "
@@ -1488,7 +1500,8 @@ def cmd_draft(args) -> int:
         return 0
     print(block(meta, text, garment=args.garment, references=references,
                 settings={"background": args.background,
-                          "framing": args.framing}))
+                          "framing": args.framing
+                          or default_framing(args.persona)}))
     return 0
 
 
