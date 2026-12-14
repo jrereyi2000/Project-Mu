@@ -130,6 +130,7 @@ every pending prompt, its image order and its save-as name. The human uploads
 the images in order, pastes the prompt, runs once, renames the download to
 `save_as`, drops it in `_drops/`, then runs `ingest`, which verifies the PNG,
 moves it to the canonical path, records provenance and refreshes the preview.
+A job whose inputs have not been generated yet is skipped until they exist.
 `packets/` and `_drops/` are git-ignored.
 
 ## Runner

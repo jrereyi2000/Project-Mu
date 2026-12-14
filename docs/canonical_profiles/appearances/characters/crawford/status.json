@@ -162,5 +162,31 @@
     "model": "nano-banana-3",
     "run": "agy2",
     "recorded_at": "2026-12-14T02:35:25+00:00"
+  },
+  "nfl_portrait_20s": {
+    "stage": "06_nfl_portrait.txt",
+    "output": "docs/canonical_profiles/appearances/characters/crawford/sheet/crawford_nfl_portrait_20s.png",
+    "output_sha256": "8c02ef6c43e630c8e7ca224e280d69408c9c1bb14bcb5f269f8aac0ab16af673",
+    "inputs": {
+      "docs/canonical_profiles/appearances/characters/crawford/sheet/crawford_base_20s.png": "106a426d3315bae011273beb4a63931e19c13c59fc8b3d45f1af6284b752fcd4",
+      "docs/canonical_profiles/appearances/references/teams/panthers/jersey.jpg": "964beacf928326e5ee7020c79e526d208998cbb3b53404b186cac0ba8c725d7f"
+    },
+    "prompt_sha256": "dd5da0308151d5a9f5d774754d738226ebfdbbbe9d99e5b2f9c15925aa21da13",
+    "model": "nano-banana-3",
+    "run": "web",
+    "recorded_at": "2026-12-14T04:50:06+00:00"
+  },
+  "nfl_portrait_30s": {
+    "stage": "06_nfl_portrait.txt",
+    "output": "docs/canonical_profiles/appearances/characters/crawford/sheet/crawford_nfl_portrait_30s.png",
+    "output_sha256": "852a6bd9508fabf409d8a2d9d77343db89801f3bd312cbf49e432ab766a898a8",
+    "inputs": {
+      "docs/canonical_profiles/appearances/characters/crawford/sheet/crawford_base_30s.png": "52cf1a05ed91d0a9707d4451773afa6ecdeda3a5cef81c58fee537d40ab3322d",
+      "docs/canonical_profiles/appearances/references/teams/panthers/jersey.jpg": "964beacf928326e5ee7020c79e526d208998cbb3b53404b186cac0ba8c725d7f"
+    },
+    "prompt_sha256": "dd5da0308151d5a9f5d774754d738226ebfdbbbe9d99e5b2f9c15925aa21da13",
+    "model": "nano-banana-3",
+    "run": "web",
+    "recorded_at": "2026-12-14T04:50:08+00:00"
   }
 }

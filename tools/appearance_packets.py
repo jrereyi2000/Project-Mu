@@ -52,6 +52,10 @@ def build(character: str | None = None) -> int:
     rows = []
     sheet = []
     for job in pending(character):
+        missing = [p for p in job["inputs"] if not Path(p).exists()]
+        if missing:
+            print(f"skip    {job['id']} (missing {Path(missing[0]).name})")
+            continue
         slug, name = job["id"].split("/", 1)
         folder = PACKETS / job["id"].replace("/", "__")
         folder.mkdir(parents=True, exist_ok=True)
