@@ -1,7 +1,7 @@
 # Project Mu: Combine Position Tryouts (CB → S) Plan
 
-**Status:** approved by JR (2026-12-14); U1, U2 and U3 merged to main, **one integration gap open** — the save `Position`/`PlayerType` edit is applied by `tools.position_tryouts apply --save`, not inside the league office's COMBINE stage write (recorded as an As-built bullet; a follow-up unit owns wiring it).
-**Builds on:** PROJECT_SPEC §3.3c (the draft class), §3.3g (scouting engine), §2.6/§2.7 of `DRAFT_CLASS_IMPORT_AND_PORTRAITS_PLAN.md`, `docs/reference/DRAFT_CLASS_2027_FIT.md` (the measurement that found this).
+**Status:** built and on main (2026-12-14); all four units merged, including U4 which folds the tryout save edit into the COMBINE stage write.
+**Builds on:** PROJECT_SPEC §3.3c (the draft class), §3.3g (scouting engine), [`DRAFT_CLASS_IMPORT_AND_PORTRAITS_PLAN.md`](../done/DRAFT_CLASS_IMPORT_AND_PORTRAITS_PLAN.md) §2.6/§2.7, [`DRAFT_CLASS_2027_FIT.md`](../reference/DRAFT_CLASS_2027_FIT.md) (the measurement that found this).
 
 **Goal:** The imported draft class is a college-position class. In a real draft a slice of its corners are safeties in the
 NFL, and nothing in Madden or Project Mu has ever modelled that. At the combine, the league asks those players to try
@@ -22,7 +22,7 @@ projected slot move with them, and the class's position composition lands where 
 - D5 **Every class** runs the tryouts, not only a class whose composition is out of tolerance — the projection is about the player, and the composition gate is how it is checked.
 - D6 **The tryout reaches the draft coverage** as a combine note; the event row is already readable by the writers.
 - D7 **A scan that overwrites the position is corrected only when the event exists and disagrees**, never for a player Mu did not move.
-- As built (U3): `league_office.step_combine_tryouts` records the events and moves the board, but it does **not** write `Position`/`PlayerType` to the save — `pipeline/save_tryouts.py` does that when the tool's `apply --save` is run. Until that edit is folded into the league office's single writer document, the combine stage leaves the DB position and the save position disagreeing, so the tryout is half-applied. This is the one open item on the plan.
+- As built (U3 + U4): `league_office.step_combine_tryouts` records the events and moves the board **and** merges each moved prospect's `Position`/`PlayerType` into the stage's single writer document via `Plan.set_fields` (values from `save_tryouts.edits_for`/`writable_edits`), so the tryout is written in the COMBINE stage's one write. A refused archetype is logged and listed in `summary.combine_tryouts.refused`; a field already planned with a different value raises `CompositionError`. The `save_tryouts.apply`/`read_back` path remains for the manual tool (`tools.position_tryouts apply --save`).
 - As built (U2): the combine **step** is 24 (`scouting_engine.step_for(week=27, stage=1)` — the engine's combine phase, not the league-state week 27); the event also moves `draft_prospects.ovr` and `scout_prospects.true_value`/`value_inputs`, because the board re-rank reads them; a tryout is distinguished from the engine's own COMBINE events by `from_position`/`to_position` in the payload.
 - D8 **The save edit is accepted**: JR has made position/archetype changes to players before and Madden takes them (2026-12-14), so R1/R2/R6 are answered without a spike. The first `apply` on a clone still reads both fields back as a test.
 
@@ -213,3 +213,4 @@ Shared files (orchestrator only): `PROJECT_SPEC.md`, this plan, `CLAUDE.md`.
 | U1 | 1 | u1-tryout-rule | /home/jrereyi/mu-worktrees/u1-tryout-rule | merged | 9889b092 |
 | U2 | 2 | u2-tryout-events | /home/jrereyi/mu-worktrees/u2-tryout-events | merged | db55f282 |
 | U3 | 3 | u3-tryout-save | /home/jrereyi/mu-worktrees/u3-tryout-save | merged | d0dd1a31 |
+| U4 | 4 | u4-tryout-save-in-stage | /home/jrereyi/mu-worktrees/u4-tryout-save-in-stage | merged | fdbdace5 |
