@@ -25,7 +25,7 @@ Usage:
     python3 -m tools.likeness prompt --slug crawford --persona man --age 27 \
         --ref "mother=photo.png" --ref-labels "image 1 is the subject's mother"
     python3 -m tools.likeness draft --slug tonya --age 43 --variants 3
-    python3 -m tools.likeness draft --slug tonya --age 43 --attr 8
+    python3 -m tools.likeness draft --slug tonya --age 43 --attr 8 --race black-american
     python3 -m tools.likeness dist --n 400 --persona woman --age 30
     python3 -m tools.likeness prompt --slug crawford --weights my-tables.json
     python3 -m tools.likeness check --file block.md
@@ -55,6 +55,38 @@ from headshots.likeness_hair import BALD_STYLES, styles_for
 
 TONES = ["light", "light-olive", "medium tan", "medium-deep brown", "deep brown"]
 TONE_W = [40, 12, 20, 16, 12]
+
+#: Race -> the skin-tone mix to sample from, in TONES order.
+#:
+#: Race is a social category, not a phenotype: every row overlaps every other
+#: on purpose. It sets the *distribution* a person is drawn from and nothing
+#: else -- face structure stays on the general tables, and the value is pinned
+#: per character, never inferred from a name. A comma list blends rows evenly
+#: (`--race black-american,white-american`), which is how mixed-race characters
+#: and family resemblance are handled.
+RACE_TONES = {
+    "black-american": [3, 3, 9, 40, 45],
+    "white-american": [55, 15, 18, 9, 3],
+    "latino": [20, 12, 30, 25, 13],
+    "east-asian": [35, 25, 30, 8, 2],
+    "south-asian": [15, 20, 35, 22, 8],
+    "southeast-asian": [18, 22, 35, 18, 7],
+    "pacific-islander": [10, 18, 32, 25, 15],
+    "native-american": [20, 15, 30, 22, 13],
+    "middle-eastern": [18, 25, 30, 18, 9],
+}
+
+RACE_LABELS = {
+    "black-american": "Black American",
+    "white-american": "white American",
+    "latino": "Latino",
+    "east-asian": "East Asian",
+    "south-asian": "South Asian",
+    "southeast-asian": "Southeast Asian",
+    "pacific-islander": "Pacific Islander",
+    "native-american": "Native American",
+    "middle-eastern": "Middle Eastern",
+}
 
 UNDERTONES = [("warm", 34), ("neutral", 26), ("cool", 20), ("golden", 12),
               ("olive", 8)]
@@ -285,6 +317,30 @@ def _weights_for(spec, values: Sequence[str]) -> List[float]:
     return weights
 
 
+def race_weights(race: str) -> List[float]:
+    """Tone weights for a race key, or the even blend of a comma list."""
+    keys = [part.strip().lower() for part in str(race).split(",") if part.strip()]
+    if not keys:
+        raise ValueError("race must name at least one key")
+    unknown = [key for key in keys if key not in RACE_TONES]
+    if unknown:
+        raise ValueError(
+            f"unknown race {unknown[0]!r}; use one of {sorted(RACE_TONES)}")
+    return [sum(RACE_TONES[key][index] for key in keys) / len(keys)
+            for index in range(len(TONES))]
+
+
+def race_label(race: Optional[str]) -> str:
+    """``"black-american,white-american"`` -> ``"Black American and white American"``."""
+    if not race:
+        return ""
+    keys = [part.strip().lower() for part in str(race).split(",") if part.strip()]
+    names = [RACE_LABELS.get(key, key.replace("-", " ")) for key in keys]
+    if len(names) == 1:
+        return names[0]
+    return ", ".join(names[:-1]) + " and " + names[-1]
+
+
 def _score_value(value) -> float:
     """A pin of ``8``, ``8.5`` or a band word (``plain``…``model``)."""
     text = str(value).strip().lower()
@@ -369,6 +425,7 @@ def draw(
     hair_version: int = 1,
     face_version: int = 1,
     body_version: int = 1,
+    race: Optional[str] = None,
 ) -> dict:
     """Sample one person. Pins win over draws; each axis has its own stream."""
     persona = str(persona).strip().lower()
@@ -376,6 +433,7 @@ def draw(
         raise ValueError(f"unknown persona {persona!r}; use man or woman")
     pins = {str(k).strip(): str(v).strip() for k, v in (pins or {}).items()}
     pins = {PIN_ALIASES.get(key, key): value for key, value in pins.items()}
+    race_key = str(race).strip().lower() if race else None
     unknown = sorted(set(pins) - PIN_KEYS)
     if unknown:
         raise ValueError(
@@ -383,7 +441,8 @@ def draw(
 
     # --- tone -------------------------------------------------------------
     tone_rng = make_rng(slug, "tone", version)
-    ti = tone_rng.choices(range(5), weights=TONE_W)[0]
+    weights = race_weights(race_key) if race_key else TONE_W
+    ti = tone_rng.choices(range(5), weights=weights)[0]
     tone = TONES[ti]
     if "tone" in pins:
         tone = pins["tone"]
@@ -458,6 +517,7 @@ def draw(
     meta = {
         "slug": slug,
         "persona": persona,
+        "race": race_key,
         "age": int(age),
         "age_cue": pins.get("age_cue", age_cue(int(age))),
         "pronoun": pronoun,
@@ -517,7 +577,7 @@ def _hair_age(rng: random.Random, persona: str, age: int, hair: str) -> str:
 
 
 def dist(n: int = 400, persona: str = "man", age: int = 30,
-         seed: str = "sample") -> Dict[str, Counter]:
+         seed: str = "sample", race: Optional[str] = None) -> Dict[str, Counter]:
     """Sample ``n`` people and count what came out -- the draw's own audit."""
     counts: Dict[str, Counter] = {
         "tone": Counter(), "texture": Counter(), "hair": Counter(),
@@ -525,7 +585,7 @@ def dist(n: int = 400, persona: str = "man", age: int = 30,
         "face_shape": Counter(), "mark": Counter(), "attractiveness": Counter(),
     }
     for index in range(n):
-        meta = draw(f"{seed}-{index}", persona=persona, age=age)
+        meta = draw(f"{seed}-{index}", persona=persona, age=age, race=race)
         for field in counts:
             if field == "mark":
                 value = "yes" if meta["mark"] else "no"
@@ -557,7 +617,8 @@ def anchors(meta: Mapping[str, object]) -> List[str]:
 # Rendering
 # ---------------------------------------------------------------------------
 
-def subject(meta: Mapping[str, object], role: str = "person") -> str:
+def subject(meta: Mapping[str, object], role: Optional[str] = None,
+            race_in_prompt: bool = False) -> str:
     """The one variable paragraph of the prompt."""
     face = "; ".join([str(meta["attr_anchor"]), str(meta["symmetry"])]) + (
         ", " + ", ".join([str(meta["jaw"]), str(meta["nose"]), str(meta["mouth"]),
@@ -567,20 +628,25 @@ def subject(meta: Mapping[str, object], role: str = "person") -> str:
     facial = ""
     if meta["facial"] != "clean-shaven":
         facial = f", and {meta['facial']}"
+    noun = str(role or meta["persona"]).strip()
+    who = f"a fictional {noun}"
+    if race_in_prompt and meta.get("race"):
+        who = f"a fictional {race_label(meta['race'])} {noun}"
     return (
-        f"Create a photorealistic professional media-day headshot of a fictional "
-        f"{role}. The subject is {face}. {meta['pronoun']} is {meta['age_cue']}, "
+        f"Create a photorealistic professional media-day headshot of {who}. "
+        f"The subject is {face}. {meta['pronoun']} is {meta['age_cue']}, "
         f"with {meta['tone']} skin and a {meta['undertone']} undertone, "
         f"{meta['hair']}{facial}. Build: {meta['build']}."
     )
 
 
 def prompt(meta: Mapping[str, object], garment: str = style.DEFAULT_GARMENT,
-           role: str = "person", slots: Optional[Mapping[str, str]] = None,
-           reference_labels: Sequence[str] = ()) -> str:
+           role: Optional[str] = None, slots: Optional[Mapping[str, str]] = None,
+           reference_labels: Sequence[str] = (),
+           race_in_prompt: bool = False) -> str:
     """The paste-ready prompt: subject + the fixed style."""
     return style.build_prompt(
-        subject(meta, role=role),
+        subject(meta, role=role, race_in_prompt=race_in_prompt),
         garment=garment,
         slots=slots,
         references=tuple(reference_labels),
@@ -608,6 +674,7 @@ def block(meta: Mapping[str, object], text: str,
         "## Appearance (proposed — JR may override)",
         "",
         f"- **Height / weight / build:** {measurements}{meta['build']}",
+        *([f"- **Race:** {race_label(meta['race'])}"] if meta.get("race") else []),
         f"- **Face:** {face}",
         f"- **Skin tone / complexion:** {meta['tone']} skin, {meta['undertone']} "
         f"undertone, {meta['skin']}",
@@ -687,6 +754,7 @@ def _draw_args(args) -> dict:
         hair_version=args.hair_version,
         face_version=args.face_version,
         body_version=args.body_version,
+        race=getattr(args, "race", None),
     )
     if args.height:
         meta["height"] = args.height
@@ -715,10 +783,16 @@ def _add_common(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--body-version", type=int, default=1)
     parser.add_argument("--garment", default=style.DEFAULT_GARMENT,
                         choices=sorted(style.GARMENTS))
-    parser.add_argument("--role", default="person",
-                        help="what the subject is, e.g. 'person', 'reporter'")
+    parser.add_argument("--role", default=None,
+                        help="what the subject is, e.g. 'reporter' (default: the "
+                             "persona, 'man' or 'woman')")
     parser.add_argument("--weights", metavar="FILE.json",
                         help="override table weights for this run")
+    parser.add_argument("--race", help="skin-tone mix to sample from: "
+                                       + ", ".join(sorted(RACE_TONES))
+                                       + "; a comma list blends them")
+    parser.add_argument("--race-in-prompt", action="store_true",
+                        help="name the race in the prompt text (off by default)")
     parser.add_argument("--json", action="store_true")
 
 
@@ -732,7 +806,8 @@ def cmd_draft(args) -> int:
     meta = _draw_args(args)
     references = _reference_labels(args.ref)
     text = prompt(meta, garment=args.garment, role=args.role,
-                  reference_labels=references)
+                  reference_labels=references,
+                  race_in_prompt=args.race_in_prompt)
     if args.json:
         print(json.dumps({"meta": meta, "prompt": text}, indent=2))
         return 0
@@ -752,18 +827,21 @@ def cmd_prompt(args) -> int:
                 body_version=args.body_version)
             print(f"--- variant {index} ---")
             print(prompt(variant, garment=args.garment, role=args.role,
-                         reference_labels=references))
+                         reference_labels=references,
+                         race_in_prompt=args.race_in_prompt))
             print()
         return 0
     print(prompt(meta, garment=args.garment, role=args.role,
-                 reference_labels=references))
+                 reference_labels=references,
+                 race_in_prompt=args.race_in_prompt))
     return 0
 
 
 def cmd_dist(args) -> int:
     if args.weights:
         apply_weights(args.weights)
-    counts = dist(args.n, persona=args.persona, age=args.age, seed=args.seed)
+    counts = dist(args.n, persona=args.persona, age=args.age, seed=args.seed,
+                  race=args.race)
     if args.json:
         print(json.dumps({field: dict(counter)
                           for field, counter in counts.items()}, indent=2))
@@ -816,6 +894,7 @@ def main(argv=None) -> int:
     dist_cmd.add_argument("--persona", default="man", choices=["man", "woman"])
     dist_cmd.add_argument("--age", type=int, default=30)
     dist_cmd.add_argument("--seed", default="sample")
+    dist_cmd.add_argument("--race", help="skin-tone mix to sample from")
     dist_cmd.add_argument("--weights", metavar="FILE.json")
     dist_cmd.add_argument("--json", action="store_true")
     dist_cmd.set_defaults(func=cmd_dist)

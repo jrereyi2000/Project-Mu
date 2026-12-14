@@ -302,3 +302,51 @@ def test_weights_can_move_the_attractiveness_distribution(tmp_path, monkeypatch)
     bands = [likeness.draw(f"beauty-{i}", persona="woman", age=27)["attr_band"]
              for i in range(40)]
     assert bands.count("notable") + bands.count("model") >= 30
+
+
+# ---------------------------------------------------------------------------
+# race
+# ---------------------------------------------------------------------------
+
+def test_race_blends_a_comma_list():
+    single = likeness.race_weights("black-american")
+    half = likeness.race_weights("white-american")
+    blend = likeness.race_weights("black-american,white-american")
+    assert [round(a + b, 6) for a, b in zip(single, half)] == [
+        round(2 * value, 6) for value in blend]
+
+
+def test_unknown_race_is_refused():
+    with pytest.raises(ValueError):
+        likeness.draw("x", race="martian")
+
+
+def test_race_moves_the_tone_distribution():
+    tones = [likeness.draw(f"race-{i}", persona="man", age=30,
+                           race="black-american")["tone"]
+             for i in range(200)]
+    deeper = sum(1 for tone in tones if tone in ("medium-deep brown", "deep brown"))
+    assert deeper >= 120
+
+
+def test_race_does_not_touch_face_structure():
+    """Race is a sampling mix for skin and hair, never a facial-shape modifier."""
+    a = likeness.draw("same", persona="man", age=30, race="east-asian")
+    b = likeness.draw("same", persona="man", age=30, race="black-american")
+    for field in ("face_shape", "jaw", "nose", "mouth", "brows", "eye_shape",
+                  "cheekbones", "attr_score", "build"):
+        assert a[field] == b[field]
+
+
+def test_race_is_recorded_but_not_forced_into_the_prompt():
+    meta = likeness.draw("tonya", persona="woman", age=43, race="black-american")
+    plain = likeness.prompt(meta)
+    named = likeness.prompt(meta, race_in_prompt=True)
+    assert "Black American" not in plain
+    assert "fictional Black American woman" in named
+    assert "- **Race:** Black American" in likeness.block(meta, plain)
+
+
+def test_no_race_block_line_when_race_is_not_set():
+    meta = likeness.draw("tonya", persona="woman", age=43)
+    assert "**Race:**" not in likeness.block(meta, likeness.prompt(meta))
