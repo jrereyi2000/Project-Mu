@@ -81,9 +81,9 @@ nickname. There is no "hates" list.
 
 | Character | Primary media/fan | Secondaries | Number | Locker room | Origin |
 |---|---|---|---|---|---|
-| **Franklin** | **"Anvil"** | "Deuce", "Two-Star", "Dozer" (alternate) | "Deuce" / "Twenty-Two" | K-Von | A Sun Belt beat writer after the Tulane game: "You don't tackle Franklin, you chip him. He's an anvil." Fans adopt it in 2028; "Deuce" comes from No. 22; "Two-Star" is the early taunt he reclaims. |
+| **Franklin** | **"Anvil"** | "Deuce", "Dozer" (alternate) | "Deuce" (college 22, pro 2) | K-Von | A Sun Belt beat writer after the Tulane game: "You don't tackle Franklin, you chip him. He's an anvil." Fans adopt it in 2028; "Deuce" comes from No. 22 in college and No. 2 in the pros, with the two-star grade as the origin he owns. |
 | **Davis** | **"Six"** (planned) | none yet; "Trey" and "T" carry him | "Six" from 2030 | T | He wears 8 as a freshman (2029), switches to **6** as a sophomore (2030), and after a scoring run a fan account posts "every time he touches it, it's six." Gated on the performance, not the number alone. |
-| **Crawford** | **"Blueprint"** / **"Mainframe"** / **"Textbook"** (JR to choose) | the unchosen two | "Ten" (if he wears 10 in college) | G, later Cap | A scouting analyst: "He's not the next anybody; he's the blueprint." A QB-room joke gives "Mainframe"; a color commentator gives "Textbook"; "Ten" is the jersey. |
+| **Crawford** | **"Mainframe"** / **"Ten"** / **"Code"** / **"The Professor"** (JR to choose) | the unchosen three | "Ten" (if 10) | G, later Cap | A teammate after a two-minute drive: "He's in the mainframe, man." A coach gives "Code"; a commentator gives "The Professor"; "Ten" is the jersey. |
 | **Whitfield** | — | — | — | Whit | No nickname; the coach goes by Coach or Whit. |
 
 Marked **proposed** until JR approves; Davis's "Six" is a planned gate, not

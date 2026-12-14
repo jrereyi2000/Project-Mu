@@ -30,15 +30,16 @@ that the room eventually empties and the standard has to become his own.
 - **Short forms:** "G" (Deshawn, teammates); "Cap" (teammates, later)
 - **Locker-room / friends' name:** G, later Cap
 - **Media / fan options (proposed, JR to choose):**
-  - **"Blueprint"** — a scouting analyst on TV: "He's not the next anybody;
-    he's the blueprint." Broadcast-friendly; the highest-graded label made
-    into a name.
-  - **"Mainframe"** — a teammate in the QB room jokes about how he
-    processes; fans pick it up. Fits the tech/gaming side.
-  - **"Textbook"** — a color commentator after a 25-for-28 game; fan
-    adoption.
-- **Number nickname:** **"Ten"** — proposed, if he wears 10 in college;
-  fans shorten the jersey. Gated on college.
+  - **"Mainframe"** (short "Frame") — a teammate after a two-minute drive:
+    "He's in the mainframe, man." The room laughs; the clip travels. Fits
+    the tech/processing side, and the celebration is a typing motion.
+  - **"Ten"** — if he wears 10 in college; fans shorten the jersey.
+  - **"Code"** — a coach or teammate: "He's got the code." Short, tech,
+    printable.
+  - **"The Professor"** — a color commentator; film and academics. Classic
+    and broadcast-friendly.
+- **Number nickname:** "Ten" (if 10).
+- **Numbers:** **10** (proposed; college and pro).
 - **Status:** proposed (JR to choose)
 
 ## Appearance

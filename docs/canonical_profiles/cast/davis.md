@@ -39,6 +39,7 @@ anyone.
 - **Media / fan secondaries:** none yet — "Trey" and "T" carry him until
   the gate.
 - **Number nickname:** "Six" (from 2030, if the run happens).
+- **Numbers:** college **8** (2029 freshman), **6** (2030 sophomore); pro 6 (likely).
 - **Status:** planned (JR-approved direction)
 
 ## Appearance

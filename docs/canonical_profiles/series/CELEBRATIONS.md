@@ -16,9 +16,9 @@ verified.
 
 | Player | Nickname | Celebration | Trigger | Status |
 |---|---|---|---|---|
-| **Franklin** | Anvil | A two-beat hammer: right fist strikes the open left palm once, then a single nod. Quiet, heavy, repeatable. | after a touchdown | proposed |
+| **Franklin** | Anvil (primary), Deuce (number secondary) | A two-beat hammer: right fist strikes the open left palm once, then a single nod. Deuce variant: two fingers, quick. | after a touchdown | proposed |
 | **Davis** | Six | Holds up six fingers (three and three) and taps his chest once. Alternate: mimes rolling dice and flashes six. | after a touchdown, from 2030 | planned (gated with the nickname) |
-| **Crawford** | Blueprint / Mainframe | A quick typing motion at chest height with both hands, then a calm point at the sideline. Alternate: two taps to the temple — the processor. | after a touchdown | proposed |
+| **Crawford** | Mainframe (option) | A quick typing motion at chest height with both hands, then a calm point at the sideline. Alternate: two taps to the temple — the processor. | after a touchdown | proposed |
 
 ## Notes
 

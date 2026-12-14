@@ -23,9 +23,9 @@ is separate.
 
 | Character | Primary media/fan | Secondaries | Number | Locker room | Origin | Status |
 |---|---|---|---|---|---|---|
-| Franklin | Anvil | Deuce, Two-Star, Dozer | Deuce / Twenty-Two | K-Von | beat writer after Tulane; No. 22; early taunt | proposed |
+| Franklin | Anvil | Deuce, Dozer | Deuce (22/2) | K-Von | beat writer after Tulane; No. 22/2; two-star origin | proposed |
 | Davis | Six | — | Six (2030) | T | 8→6 sophomore 2030; gated on a scoring run | planned |
-| Crawford | Blueprint / Mainframe / Textbook | the unchosen two | Ten (college) | G, later Cap | scouting analyst; QB-room joke; color commentator; jersey | proposed |
+| Crawford | Mainframe / Ten / Code / Professor | the unchosen three | Ten (college) | G, later Cap | teammate after a two-minute drive; jersey; coach; commentator | proposed |
 | Whitfield | — | — | — | Whit | no nickname; coach | — |
 
 ## Retcons

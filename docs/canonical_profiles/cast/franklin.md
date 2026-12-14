@@ -33,12 +33,14 @@ faster than he can read it.
   writer after the Tulane game: "You don't tackle Franklin, you chip him.
   He's an anvil." It fits the compact power and the broken-tackle numbers;
   ULM fans adopt it during the 2028 season.
-- **Media / fan secondaries:** **"Deuce"** (No. 22; fans, after a two-TD
-  game), **"Two-Star"** (opposing fans early, reclaimed by ULM fans; fades
-  as he becomes a national name).
+- **Media / fan secondary:** **"Deuce"** — proposed. No. 22 in college and
+  No. 2 in the pros; the two-star grade becomes the number he owns rather
+  than a taunt. Fans after a two-TD game.
 - **Alternate:** **"Dozer"** (a fan account; runs through people, low and
   steady).
-- **Number nickname:** "Deuce" / "Twenty-Two" (secondary).
+- **Number nickname:** "Deuce" (college 22, pro 2).
+- **Numbers:** college **22**; **pro 2 (planned; supersedes the earlier
+  26)**.
 - **Status:** proposed (JR to approve)
 
 ## Appearance (the likeness block)
