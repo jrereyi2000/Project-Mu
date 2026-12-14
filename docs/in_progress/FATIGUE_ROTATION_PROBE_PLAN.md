@@ -1,6 +1,6 @@
 # Project Mu: Supersim Fatigue Rotation Probe Plan
 
-**Status:** **approved by JR 2026-12-14** (all four §8 recommendations accepted; see the approval note under §8); **building under `/execute-plan` (`execute-fatigue-probe`), wave 1 of 4** — U1 + U2 in parallel, then U3. The PC waves (U4, then U5, and U6 only on a second acceptance) wait on JR's go-ahead and his PC.
+**Status:** **approved by JR 2026-12-14** (all four §8 recommendations accepted; see the approval note under §8); **building under `/execute-plan` (`execute-fatigue-probe`), wave 1 of 4 done** — U1 + U2 merged; U3 next. The PC waves (U4, then U5, and U6 only on a second acceptance) wait on JR's go-ahead and his PC.
 **Builds on:** [`RB_ROTATION_MEASURE.md`](../reference/RB_ROTATION_MEASURE.md) §4–§5 (the gap and the named lever),
 [`P4_06_SUPERSIM_TUNE.md`](../reference/P4_06_SUPERSIM_TUNE.md) §3 and §8 (the loop method, the three repeats, the
 probe precedent), [`P6_05_FREEZE_DECLARATION.md`](../reference/P6_05_FREEZE_DECLARATION.md) (the freeze),
@@ -424,9 +424,23 @@ only; the session stops before U4 and posts a PC brief instead. `data/tuning/fro
 
 | Unit | Wave | Branch | Worktree | Result | Merge |
 |---|---|---|---|---|---|
-| U1 carry columns in `tools/rotation_measure.py` | 1 | | | | |
-| U2 the probe-space generator `tools/rotation_space.py` | 1 | | | | |
+| U1 carry columns in `tools/rotation_measure.py` | 1 | `exec-fatigue-u1` | `.claude/worktrees/fatigue-u1` | merged | `ce7bc126` |
+| U2 the probe-space generator `tools/rotation_space.py` | 1 | `exec-fatigue-u2` | `.claude/worktrees/fatigue-u2` | merged | `3b6815fa` |
 | U3 measure/gate/report + the `--rotation` loop hook | 2 | | | | |
 | U4 the PC probe run | 3 | — | — | not started: waits on JR's PC (PC brief posted) | — |
 | U5 the committed report | 4 | — | — | not started: needs U4's data | — |
 | U6 (conditional) version, mod, verification | after acceptance | — | — | not started: needs U5 and JR's acceptance | — |
+
+**As built (wave 1).**
+
+- **U1** (`c3c1e952`): one shared helper `carry_split(rb_total, carries_sorted)` feeds both `team_season_shares` and
+  `restored_shares`, so `rb3+` is always `total − RB1 − RB2` floored at 0 and the two cannot drift; `rb2_rush_share`/
+  `top2_rush_share` now divide those same counts (values unchanged). `CARRY_KEYS` distributes all four under
+  `summary.real`, `summary.sim` and `summary.sim_restored` (U3's interface), plus a real-vs-sim carries table in the
+  markdown. Live read-only check on `madden_tune_rply` on `main`: real 208 / 93 / 49 / 360 carries, sim 214.5 / 78 /
+  14.5 / 310.5, restored **RB3+ 16.5, team 318.5**, RB1 69.1% and top-2 94.4% restored — the plan's figures, unchanged.
+- **U2** (`9ebfff2c`): CLI semantics fixed as "the lever(s) named are the searched `fields`, an unnamed lever rides as a
+  base op at its incumbent" (no flags = both searched), every shape 13 ops. `--check` proves all three shapes, not two,
+  and refuses a value outside its §2.1 range. **The §3 spike passed on `main`:** `--check` prints `13 ops, 0 overlap,
+  matches mu_supersim_p4_final` (11 base + 2 fields), and `supersim_loop --run fatigue-dry --space … --dry-run` wrote and
+  validated a 13-op recipe (`base_ops: 11, tuned_ops: 2`), so R6 (the whole-asset rewrite) is answered with no PC.
