@@ -329,22 +329,22 @@ def test_race_moves_the_tone_distribution():
     assert deeper >= 120
 
 
-def test_race_does_not_touch_face_structure():
-    """Race is a sampling mix for skin and hair, never a facial-shape modifier."""
+def test_race_leaves_the_skull_and_build_alone():
+    """Race leans the eye/nose/mouth ranges; it never reshapes the skull."""
     a = likeness.draw("same", persona="man", age=30, race="east-asian")
     b = likeness.draw("same", persona="man", age=30, race="black-american")
-    for field in ("face_shape", "jaw", "nose", "mouth", "brows", "eye_shape",
-                  "cheekbones", "attr_score", "build"):
+    for field in ("face_shape", "jaw", "brows", "cheekbones", "attr_score",
+                  "build"):
         assert a[field] == b[field]
 
 
-def test_race_is_recorded_but_not_forced_into_the_prompt():
+def test_race_is_named_in_the_prompt_by_default():
     meta = likeness.draw("tonya", persona="woman", age=43, race="black-american")
-    plain = likeness.prompt(meta)
-    named = likeness.prompt(meta, race_in_prompt=True)
-    assert "Black American" not in plain
-    assert "fictional Black American woman" in named
-    assert "- **Race:** Black American" in likeness.block(meta, plain)
+    assert "a fictional Black American woman" in likeness.prompt(meta)
+    assert "a fictional Black American woman" in likeness.prompt(
+        meta, race_in_prompt=True)
+    assert "a fictional woman" in likeness.prompt(meta, race_in_prompt=False)
+    assert "- **Race:** Black American" in likeness.block(meta, likeness.prompt(meta))
 
 
 def test_no_race_block_line_when_race_is_not_set():
@@ -398,3 +398,40 @@ def test_race_weight_must_be_positive():
 def test_race_label_reads_a_weighted_blend():
     assert likeness.race_label("black-american:3,white-american:1") == (
         "Black American and white American")
+
+
+# ---------------------------------------------------------------------------
+# race-specific features
+# ---------------------------------------------------------------------------
+
+def test_east_asian_draws_monolids_and_no_blond():
+    eyes, colours = [], []
+    for index in range(300):
+        meta = likeness.draw(f"ea-{index}", persona="woman", age=30,
+                             race="east-asian")
+        eyes.append(meta["eye_shape"])
+        colours.append(meta["hair_color"])
+    folded = sum(1 for eye in eyes if "monolid" in eye)
+    assert folded >= 60
+    assert "blond" not in colours and "dirty blond" not in colours
+
+
+def test_the_face_is_named_so_a_tone_alone_is_never_the_only_signal():
+    meta = likeness.draw("ea", persona="woman", age=30, race="east-asian")
+    assert "fictional East Asian woman" in likeness.prompt(meta)
+
+
+def test_east_asian_lips_are_not_drawn_full():
+    mouths = [likeness.draw(f"lips-{i}", persona="woman", age=30,
+                            race="east-asian")["mouth"] for i in range(200)]
+    assert mouths.count("full lips") <= 20
+
+
+def test_race_ranges_still_overlap():
+    """No race is a lookup: light tones, deep tones and varied eyes all appear."""
+    tones = {likeness.draw(f"ov-{i}", persona="man", age=30,
+                           race="east-asian")["tone"] for i in range(300)}
+    assert len(tones) >= 4
+    eyes = {likeness.draw(f"o2-{i}", persona="man", age=30,
+                          race="east-asian")["eye_shape"] for i in range(300)}
+    assert len(eyes) >= 4

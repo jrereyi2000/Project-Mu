@@ -131,6 +131,35 @@ DYE_CHANCE = {"man": 0.03, "woman": 0.10}
 DYE_COLORS_LIGHT = ["bleached blond", "platinum blond", "copper red"]
 DYE_COLORS_DEEP = ["honey-brown highlights", "a copper tint"]
 
+#: Race -> natural hair colour (HAIR_COLORS order). Blond is not a natural
+#: colour outside the European rows, and a light tone must not imply it.
+RACE_COLORS = {
+    "black-american": [62, 30, 6, 1, 0, 0, 1],
+    "white-american": [6, 26, 28, 14, 14, 9, 3],
+    "latino": [34, 40, 18, 4, 1, 0, 3],
+    "east-asian": [58, 36, 5, 1, 0, 0, 0],
+    "south-asian": [60, 33, 5, 1, 0, 0, 1],
+    "southeast-asian": [58, 36, 5, 1, 0, 0, 0],
+    "pacific-islander": [50, 36, 10, 2, 1, 0, 1],
+    "native-american": [44, 40, 13, 2, 0, 0, 1],
+    "middle-eastern": [42, 40, 13, 3, 1, 0, 2],
+}
+
+#: Race -> (chance a woman dyes, palette). Platinum bleach is a European look;
+#: elsewhere a treatment is more likely to be a warm tone or highlights.
+RACE_DYE = {
+    "black-american": (0.08, ["honey-brown highlights", "a copper tint"]),
+    "white-american": (0.12, ["bleached blond", "platinum blond", "auburn",
+                               "copper red"]),
+    "latino": (0.10, ["honey-brown highlights", "auburn", "caramel highlights"]),
+    "east-asian": (0.04, ["auburn", "caramel highlights"]),
+    "south-asian": (0.05, ["auburn", "a copper tint"]),
+    "southeast-asian": (0.05, ["auburn", "caramel highlights"]),
+    "pacific-islander": (0.08, ["honey-brown highlights", "auburn"]),
+    "native-american": (0.07, ["auburn", "honey-brown highlights"]),
+    "middle-eastern": (0.08, ["auburn", "honey-brown highlights"]),
+}
+
 FACIAL_MAN = [("clean-shaven", 45), ("light stubble", 20),
               ("a short trimmed beard", 25), ("a full beard", 10)]
 # Women get no facial-hair draw at all; the field stays "clean-shaven".
@@ -156,6 +185,68 @@ BROWS = [("straight brows", 22), ("arched brows", 18), ("thick brows", 16),
 EYE_SHAPES = [("almond-shaped", 26), ("round", 16), ("hooded", 14),
               ("deep-set", 14), ("wide-set", 14), ("close-set", 8),
               ("upturned", 8)]
+
+#: Race -> sparse overrides for the eye, nose and mouth tables. Values listed
+#: here add to the general set (so a deep-set eye is still possible on an East
+#: Asian face); every row leans toward what renders correctly without making
+#: everyone of that race identical. A blend averages the rows.
+RACE_EYES = {
+    "east-asian": {"monolid": 34, "hooded monolid": 20, "almond-shaped": 20,
+                   "slight epicanthic fold": 12, "round": 6, "deep-set": 4,
+                   "upturned": 4},
+    "southeast-asian": {"almond-shaped": 26, "monolid": 16, "round": 16,
+                        "hooded": 16, "wide-set": 14, "deep-set": 12},
+    "south-asian": {"almond-shaped": 30, "deep-set": 20, "round": 14,
+                    "hooded": 14, "wide-set": 12, "upturned": 10},
+    "black-american": {"almond-shaped": 26, "round": 18, "hooded": 18,
+                       "deep-set": 16, "wide-set": 14, "close-set": 4,
+                       "upturned": 4},
+    "latino": {"almond-shaped": 26, "round": 18, "hooded": 14, "deep-set": 14,
+               "wide-set": 14, "upturned": 8, "close-set": 6},
+    "pacific-islander": {"almond-shaped": 26, "round": 18, "hooded": 16,
+                         "deep-set": 14, "wide-set": 14, "close-set": 6,
+                         "upturned": 6},
+    "native-american": {"almond-shaped": 28, "deep-set": 18, "round": 16,
+                        "hooded": 14, "wide-set": 14, "close-set": 6,
+                        "upturned": 4},
+    "middle-eastern": {"almond-shaped": 26, "deep-set": 20, "round": 18,
+                       "hooded": 14, "wide-set": 12, "upturned": 6,
+                       "close-set": 4},
+}
+
+RACE_NOSES = {
+    "east-asian": {"a straight nose with a rounded tip": 26,
+                   "a low nasal bridge": 24, "a slightly broad nose": 18,
+                   "a straight nose": 18, "a narrow nose": 8,
+                   "a prominent nose": 6},
+    "southeast-asian": {"a slightly broad nose with a rounded tip": 28,
+                        "a straight nose": 22, "a low nasal bridge": 18,
+                        "a slightly broad nose": 18, "a prominent nose": 8,
+                        "a narrow nose": 6},
+    "south-asian": {"a straight nose": 30, "a slightly broad nose": 22,
+                    "a prominent nose": 20, "a narrow nose": 14,
+                    "a slightly crooked nose": 8, "an upturned nose": 6},
+    "black-american": {"a slightly broad nose": 28, "a broad nose": 22,
+                       "a straight nose": 20, "a prominent nose": 16,
+                       "a narrow nose": 8, "an upturned nose": 6},
+    "middle-eastern": {"a straight nose": 28, "a prominent nose": 24,
+                       "a slightly broad nose": 18, "a narrow nose": 14,
+                       "a slightly crooked nose": 10, "an upturned nose": 6},
+}
+
+#: Race -> mouth/lip lean. A broad "full lips" phrase makes the model emphasise
+#: the lips, which reads wrong on a face that should have medium lips.
+RACE_MOUTH = {
+    "east-asian": {"an even, medium mouth": 44, "a small mouth": 24,
+                   "thin lips": 20, "a wide mouth": 8, "full lips": 4},
+    "southeast-asian": {"an even, medium mouth": 40, "a wide mouth": 16,
+                        "full lips": 16, "a small mouth": 18, "thin lips": 10},
+    "south-asian": {"an even, medium mouth": 36, "full lips": 28,
+                    "a wide mouth": 16, "a small mouth": 12, "thin lips": 8},
+    "black-american": {"full lips": 34, "an even, medium mouth": 30,
+                       "a wide mouth": 18, "a small mouth": 10,
+                       "thin lips": 8},
+}
 
 # Eye colour by tone bracket (same order as TONES), brown dominating deeper tones.
 EYE_COLOR_W = [
@@ -379,6 +470,40 @@ def race_textures(race: str) -> List[float]:
     return _blend(race_parts(race), RACE_TEXTURES)
 
 
+def race_colors(race: str) -> List[float]:
+    """Natural hair-colour weights (HAIR_COLORS order)."""
+    return _blend(race_parts(race), RACE_COLORS)
+
+
+def main_race(race: str) -> str:
+    """The heaviest part of a race spec -- used for single-choice settings."""
+    return max(race_parts(race), key=lambda part: part[1])[0]
+
+
+def race_field(race: str, general: Sequence[Tuple[str, int]],
+               overrides: Mapping[str, Mapping[str, float]],
+               ) -> Tuple[List[str], List[float]]:
+    """Blend per-race sparse overrides with a general ``(value, weight)`` table."""
+    parts = race_parts(race)
+    values = [value for value, _ in general]
+    for key, _ in parts:
+        for value in overrides.get(key, {}):
+            if value not in values:
+                values.append(value)
+    general_map = dict(general)
+    weights: List[float] = []
+    for value in values:
+        weight = 0.0
+        for key, part_weight in parts:
+            table = overrides.get(key)
+            if table is None:
+                weight += part_weight * general_map.get(value, 0)
+            else:
+                weight += part_weight * table.get(value, general_map.get(value, 0))
+        weights.append(weight)
+    return values, weights
+
+
 def race_label(race: Optional[str]) -> str:
     """``"black-american,white-american"`` -> ``"Black American and white American"``."""
     if not race:
@@ -503,10 +628,16 @@ def draw(
     texture_weights = race_textures(race_key) if race_key else TEXTURE_W[ti]
     texture = hair_rng.choices(HAIR_TEXTURES, weights=texture_weights)[0]
     hair = hair_rng.choice(styles_for(texture, persona, age))
-    colour = hair_rng.choices(HAIR_COLORS, weights=COLOR_W[ti])[0]
-    if hair_rng.random() < DYE_CHANCE[persona]:
-        colour = hair_rng.choice(
-            DYE_COLORS_DEEP if ti >= 3 else DYE_COLORS_LIGHT)
+    colour_weights = race_colors(race_key) if race_key else COLOR_W[ti]
+    colour = hair_rng.choices(HAIR_COLORS, weights=colour_weights)[0]
+    dye_chance = DYE_CHANCE[persona]
+    dye_palette = DYE_COLORS_DEEP if ti >= 3 else DYE_COLORS_LIGHT
+    if race_key:
+        race_chance, race_palette = RACE_DYE[main_race(race_key)]
+        dye_chance = race_chance if persona == "woman" else race_chance * 0.3
+        dye_palette = race_palette
+    if hair_rng.random() < dye_chance:
+        colour = hair_rng.choice(dye_palette)
     styling = _hair_age(hair_rng, persona, age, hair)
     hair_text = f"{hair} ({colour} hair){styling}"
     if "hair" in pins:
@@ -528,10 +659,13 @@ def draw(
     face_rng = make_rng(slug, "face", face_version)
     face_shape = face_rng.choices(*_weighted(FACE_SHAPES))[0]
     jaw = face_rng.choices(*_weighted(JAW))[0]
-    nose = face_rng.choices(*_weighted(NOSE))[0]
-    mouth = face_rng.choices(*_weighted(MOUTH))[0]
+    nose = face_rng.choices(*(race_field(race_key, NOSE, RACE_NOSES)
+                              if race_key else _weighted(NOSE)))[0]
+    mouth = face_rng.choices(*(race_field(race_key, MOUTH, RACE_MOUTH)
+                               if race_key else _weighted(MOUTH)))[0]
     brows = face_rng.choices(*_weighted(BROWS))[0]
-    eye_shape = face_rng.choices(*_weighted(EYE_SHAPES))[0]
+    eye_shape = face_rng.choices(*(race_field(race_key, EYE_SHAPES, RACE_EYES)
+                                   if race_key else _weighted(EYE_SHAPES)))[0]
     eye_colour = face_rng.choices(EYE_COLORS, weights=EYE_COLOR_W[ti])[0]
     cheekbones = face_rng.choices(*_weighted(CHEEKBONES))[0]
     skin = face_rng.choices(*_weighted(SKIN))[0]
@@ -575,6 +709,7 @@ def draw(
         "tone": tone,
         "undertone": undertone,
         "hair": hair_text,
+        "hair_color": colour,
         "texture": texture,
         "facial": facial,
         "face_shape": face_shape,
@@ -632,6 +767,7 @@ def dist(n: int = 400, persona: str = "man", age: int = 30,
     counts: Dict[str, Counter] = {
         "tone": Counter(), "texture": Counter(), "hair": Counter(),
         "facial": Counter(), "build": Counter(), "eye_color": Counter(),
+        "hair_color": Counter(),
         "face_shape": Counter(), "mark": Counter(), "attractiveness": Counter(),
     }
     for index in range(n):
@@ -668,7 +804,7 @@ def anchors(meta: Mapping[str, object]) -> List[str]:
 # ---------------------------------------------------------------------------
 
 def subject(meta: Mapping[str, object], role: Optional[str] = None,
-            race_in_prompt: bool = False) -> str:
+            race_in_prompt: bool = True) -> str:
     """The one variable paragraph of the prompt."""
     face = "; ".join([str(meta["attr_anchor"]), str(meta["symmetry"])]) + (
         ", " + ", ".join([str(meta["jaw"]), str(meta["nose"]), str(meta["mouth"]),
@@ -693,7 +829,7 @@ def subject(meta: Mapping[str, object], role: Optional[str] = None,
 def prompt(meta: Mapping[str, object], garment: str = style.DEFAULT_GARMENT,
            role: Optional[str] = None, slots: Optional[Mapping[str, str]] = None,
            reference_labels: Sequence[str] = (),
-           race_in_prompt: bool = False) -> str:
+           race_in_prompt: bool = True) -> str:
     """The paste-ready prompt: subject + the fixed style."""
     return style.build_prompt(
         subject(meta, role=role, race_in_prompt=race_in_prompt),
@@ -842,8 +978,10 @@ def _add_common(parser: argparse.ArgumentParser) -> None:
                                        "from: " + ", ".join(sorted(RACE_TONES))
                                        + "; a comma list blends them, optionally "
                                          "weighted (black-american:3,white-american:1)")
-    parser.add_argument("--race-in-prompt", action="store_true",
-                        help="name the race in the prompt text (off by default)")
+    parser.add_argument("--no-race-in-prompt", dest="race_in_prompt",
+                        action="store_false", default=True,
+                        help="leave the race out of the prompt text (it is "
+                             "named by default: tone alone does not render a face)")
     parser.add_argument("--json", action="store_true")
 
 
@@ -899,8 +1037,8 @@ def cmd_dist(args) -> int:
         return 0
     total = args.n
     print(f"--- {total} draws · {args.persona} · age {args.age} ---")
-    for field in ("tone", "texture", "facial", "build", "eye_color",
-                  "face_shape", "mark", "attractiveness"):
+    for field in ("tone", "texture", "hair_color", "facial", "build",
+                  "eye_color", "face_shape", "mark", "attractiveness"):
         print(f"{field}:")
         for value, count in counts[field].most_common():
             print(f"  {value:<26}{count:>5}  ({100 * count / total:4.1f}%)")
