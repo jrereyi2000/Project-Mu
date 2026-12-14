@@ -31,10 +31,9 @@ EXPRESSION = (
     "squared with a very slight turn."
 )
 
-#: How much of the person is in frame. The lighting, lens, backdrop and finish
-#: are shared; only the crop, the pose and the lower garment change. There is
-#: deliberately no full-body crop: a full body is built in the character-profile
-#: pipeline (headshots/*/appearances 04_physique), not by the headshot generator.
+#: How much of the person is in frame: a head with shoulders, or a head and neck
+#: with no garment at all. A body -- three-quarter or full -- belongs to the
+#: character-profile pipeline (appearances/prompts/04_physique.txt), not here.
 FRAMINGS: dict[str, str] = {
     "headshot": (
         "Framing: head-and-shoulders crop cut off just below the collar, head "
@@ -48,22 +47,11 @@ FRAMINGS: dict[str, str] = {
         "with the head filling about 70-75% of the frame height, centered, and a "
         "small amount of headroom. No shoulders, no chest, no arms are in frame."
     ),
-    "three-quarter": (
-        "Framing: three-quarter-length crop from the head to just below the hips, "
-        "the figure filling about 80% of the frame height, centered, standing "
-        "straight and facing the camera with the arms relaxed at the sides."
-    ),
 }
 FRAMING = FRAMINGS["headshot"]
 DEFAULT_FRAMING = "headshot"
 
-#: The lower half, added for anything wider than a headshot so nobody turns up
-#: in a t-shirt and nothing else.
-LOWER_GARMENTS: dict[str, str] = {
-    "tee": ("plain dark grey trousers and plain white low-top sneakers"),
-    "tee-grey": ("plain dark grey trousers and plain white low-top sneakers"),
-    "jersey": ("plain navy trousers and plain white low-top sneakers"),
-}
+
 
 #: The backdrop, kept apart from the crop so it can be swapped. A white shirt on
 #: a white (or transparent) field has no silhouette for a cut-out to follow, so
@@ -108,13 +96,6 @@ NECK_EXCLUSIONS = (
     "No clothing, collar, shoulders, chest or arms appear in the image."
 )
 
-#: Added for the wider crops: clothed, upright, catalogue framing.
-POSE_EXCLUSIONS = (
-    "Both people and clothing stay fully and modestly dressed: no nudity, no "
-    "underwear, no swimwear, no tight or sheer clothing, no suggestive posing. "
-    "A neutral, straight-on body shot in the style of a casting or agency "
-    "photograph."
-)
 
 # ---------------------------------------------------------------------------
 # Garments -- the one thing that changes between callers
@@ -218,18 +199,11 @@ def build_prompt(
     if frame not in FRAMINGS:
         raise ValueError(f"unknown framing {framing!r}; use one of "
                          f"{sorted(FRAMINGS)}")
-    garment_paragraph = "" if frame == "neck" else garment_text(garment, slots)
-    if frame not in ("headshot", "neck"):
-        lower = LOWER_GARMENTS.get(str(garment).lower())
-        if lower:
-            garment_paragraph += (" The subject also wears " + lower + ".")
     parts = [subject]
-    if garment_paragraph:
-        parts.append(garment_paragraph)
+    if frame != "neck":
+        parts.append(garment_text(garment, slots))
     parts += [FRAMINGS[frame], BACKGROUNDS[key], LIGHTING, PHOTOGRAPHIC,
               EXCLUSIONS]
-    if frame not in ("headshot", "neck"):
-        parts.append(POSE_EXCLUSIONS)
     if frame == "neck":
         parts.append(NECK_EXCLUSIONS)
     if references:

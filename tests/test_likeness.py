@@ -745,73 +745,20 @@ def test_the_default_backdrop_is_unchanged():
 
 
 # ---------------------------------------------------------------------------
-# figure and framing
+# framing
 # ---------------------------------------------------------------------------
 
-def test_the_figure_is_recorded_even_for_a_headshot():
-    text = likeness.block(likeness.draw("f", persona="woman", age=31),
-                          "prompt")
-    assert "- **Figure:**" in text
-
-
-def test_the_figure_is_spoken_only_in_a_wide_crop():
+def test_the_figure_is_gone():
     meta = likeness.draw("f", persona="woman", age=31)
-    head = likeness.prompt(meta, framing="headshot")
-    body = likeness.prompt(meta, framing="three-quarter")
-    assert "figure is" not in head
-    assert "figure is" in body
-    assert "media-day headshot" in head
-    assert "media-day portrait" in body
+    assert "figure_shape" not in meta
+    assert "figure" not in likeness.block(meta, likeness.prompt(meta)).lower()
 
-
-def test_a_wide_crop_clothes_the_lower_half():
-    body = likeness.prompt(likeness.draw("f", persona="woman", age=31),
-                           framing="three-quarter")
-    assert "plain dark grey trousers" in body
-    assert "no nudity" in body
-    assert "three-quarter-length crop" in body
-
-
-def test_the_silhouette_and_the_hips_agree():
-    shapes = []
-    for index in range(60):
-        meta = likeness.draw(f"p-{index}", persona="woman", age=31,
-                             pins={"figure_shape": "a pear-shaped figure"})
-        shapes.append(meta["hips"])
-    assert shapes.count("wide hips") >= 35
-
-
-def test_figure_fields_can_be_pinned():
-    meta = likeness.draw("f", persona="woman", age=31,
-                         pins={"bust": "a full bust", "hips": "wide hips",
-                               "figure_shape": "an hourglass figure"})
-    assert meta["bust"] == "a full bust"
-    assert meta["hips"] == "wide hips"
-    assert "an hourglass figure" in meta["figure_shape"]
-
-
-def test_the_figure_sentence_reads_per_frame():
-    woman = likeness.draw("f", persona="woman", age=31)
-    man = likeness.draw("f", persona="man", age=31)
-    assert likeness.figure_phrase(woman).startswith("Her figure is")
-    assert likeness.figure_phrase(man).startswith("His frame is")
-
-
-def test_an_unknown_framing_is_refused():
-    with pytest.raises(ValueError):
-        style.build_prompt("A person.", framing="waist-up")
-
-
-# ---------------------------------------------------------------------------
-# the neck crop
-# ---------------------------------------------------------------------------
 
 def test_a_woman_defaults_to_the_neck_crop_with_no_garment():
     text = likeness.prompt(likeness.draw("w", persona="woman", age=31))
     assert "head-and-neck crop" in text
     assert "t-shirt" not in text
     assert "No clothing, collar, shoulders, chest or arms" in text
-    assert "figure is" not in text
 
 
 def test_a_man_still_defaults_to_the_headshot():
@@ -827,8 +774,7 @@ def test_the_neck_crop_can_be_asked_for_on_anyone():
     assert "t-shirt" not in text
 
 
-def test_the_block_records_the_default_framing(tmp_path):
-    """Block settings carry the framing the persona chose, not a blank."""
+def test_the_block_records_the_default_framing():
     import subprocess, sys
     out = subprocess.run(
         [sys.executable, "-m", "tools.likeness", "draft", "--slug", "w",
@@ -841,3 +787,8 @@ def test_a_neck_crop_block_passes_check():
     meta = likeness.draw("w", persona="woman", age=31)
     rendered = likeness.block(meta, likeness.prompt(meta))
     assert likeness.check(rendered) == []
+
+
+def test_an_unknown_framing_is_refused():
+    with pytest.raises(ValueError):
+        style.build_prompt("A person.", framing="waist-up")
