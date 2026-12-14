@@ -528,25 +528,24 @@ def test_a_womans_build_is_not_described_with_a_man_s_neck():
 # BMI is not one scale
 # ---------------------------------------------------------------------------
 
-def test_the_same_height_and_weight_reads_differently_by_frame():
-    man = likeness.draw("b", persona="man", age=30, height_in=66, weight_lb=165)
-    woman = likeness.draw("b", persona="woman", age=30, height_in=66,
-                          weight_lb=165)
-    assert man["build_key"] == "athletic"
-    assert woman["build_key"] == "stocky"
+def test_the_same_body_fat_reads_differently_by_frame():
+    man = likeness.draw("b", persona="man", age=30, body_fat=30)
+    woman = likeness.draw("b", persona="woman", age=30, body_fat=30)
+    assert man["build_key"] == "soft"
+    assert woman["build_key"] == "average"
 
 
-def test_bmi_bands_are_ordered_and_lower_for_a_woman():
-    man, woman = likeness.BUILD_BMI["man"], likeness.BUILD_BMI["woman"]
+def test_body_fat_bands_are_ordered_and_higher_for_a_woman():
+    man, woman = likeness.BODY_FAT_BANDS["man"], likeness.BODY_FAT_BANDS["woman"]
     assert list(man) == sorted(man) and list(woman) == sorted(woman)
-    assert all(w < m for w, m in zip(woman, man))
+    assert all(w > m for w, m in zip(woman, man))
 
 
 def test_women_are_drawn_softer_than_men():
     def soft_share(persona):
         keys = [likeness.draw(f"{persona}-{i}", persona=persona, age=30)["build_key"]
                 for i in range(200)]
-        return sum(1 for key in keys if key in ("soft", "slim", "lean")) / len(keys)
+        return sum(1 for key in keys if key in ("soft", "heavy", "obese")) / len(keys)
     assert soft_share("woman") > soft_share("man")
 
 
@@ -597,3 +596,45 @@ def test_reroll_hair_and_face_with_eyes_kept_end_to_end():
 def test_keep_refuses_an_unknown_name():
     with pytest.raises(SystemExit):
         likeness._field_versions([], ["eyebrows"])
+
+
+# ---------------------------------------------------------------------------
+# body composition drives the face
+# ---------------------------------------------------------------------------
+
+def test_body_fat_drives_the_build():
+    thin = likeness.draw("b", persona="man", age=30, body_fat=5)
+    huge = likeness.draw("b", persona="man", age=30, body_fat=45)
+    assert thin["build_key"] == "very-thin"
+    assert huge["build_key"] == "obese"
+
+
+def test_body_fat_changes_the_cheek_and_jaw_phrase():
+    thin = likeness.draw("b", persona="woman", age=30, body_fat=18)
+    heavy = likeness.draw("b", persona="woman", age=30, body_fat=45)
+    assert thin["cheekbones"] != heavy["cheekbones"]
+    assert "hollow" in thin["cheekbones"] or "prominent" in thin["cheekbones"]
+    assert "full" in heavy["cheekbones"]
+
+
+def test_body_fat_leans_the_face_shape():
+    def round_share(body_fat):
+        shapes = [likeness.draw(f"r-{body_fat}-{i}", persona="man", age=30,
+                                body_fat=body_fat)["face_shape"]
+                  for i in range(200)]
+        return sum(1 for shape in shapes if shape in ("round", "square")) / 200
+    assert round_share(45) > round_share(8) + 0.2
+
+
+def test_body_fat_is_recorded_in_the_block():
+    meta = likeness.draw("b", persona="man", age=30, body_fat=24)
+    assert "- **Body fat:** ~24% (chooses a build)" not in likeness.block(
+        meta, likeness.prompt(meta))
+    assert "- **Body fat:** ~24%" in likeness.block(meta, likeness.prompt(meta))
+
+
+def test_measurements_give_a_body_fat():
+    meta = likeness.draw("b", persona="man", age=30, height_in=70,
+                         weight_lb=190)
+    assert 20 <= meta["body_fat"] <= 27
+    assert meta["build_key"] == "average"

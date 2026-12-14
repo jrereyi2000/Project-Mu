@@ -26,6 +26,7 @@ Usage:
         --ref "mother=photo.png" --ref-labels "image 1 is the subject's mother"
     python3 -m tools.likeness draft --slug tonya --age 43 --variants 3
     python3 -m tools.likeness draft --slug tonya --age 43 --attr 8 --race black-american
+    python3 -m tools.likeness draft --slug x --persona woman --age 31 --body-fat 34 --height "5'6"
     python3 -m tools.likeness draft --slug june --age 9 --race black-american,white-american
     python3 -m tools.likeness dist --n 400 --persona woman --age 30
     python3 -m tools.likeness draft --slug tonya --reroll jaw=2       # one feature
@@ -280,37 +281,85 @@ MARKS = [("a beauty mark beside the mouth", 12),
 MARK_CHANCE = 0.22
 
 BUILDS: Dict[str, str] = {
+    "very-thin": "very thin build, narrow shoulders, a gaunt face",
     "slim": "slim build, narrow shoulders, a lean neck",
     "lean": "lean build, slim neck, narrow shoulders, a defined jaw",
-    "athletic": "athletic build, moderately broad shoulders, a trained physique",
-    "compact": "compact, solid build, short-necked and sturdy",
-    "stocky": "stocky build, thick through the chest, a strong neck",
-    "soft": "soft, rounded build, a fuller face",
+    "athletic": "athletic build, broad shoulders, a fit frame",
+    "average": "average build, ordinary shoulders",
+    "stocky": "stocky build, broad and thick through the torso",
+    "soft": "soft build, a fuller waist and face",
+    "heavy": "heavy build, a large frame, a full round face",
+    "obese": "obese build, a very large frame, a full face with a soft jaw",
     "muscular": "muscular build, thick neck, very broad shoulders",
-    "heavy": "heavy build, a thick neck, a full round face",
     "long-limbed": "tall, long-limbed build, sloping shoulders",
-}
-
-#: How often each build is drawn when no measurements are given.
-BUILD_WEIGHTS: Dict[str, Dict[str, int]] = {
-    "man": {"slim": 12, "lean": 14, "athletic": 20, "compact": 12, "stocky": 10,
-            "soft": 10, "muscular": 10, "heavy": 6, "long-limbed": 6},
-    "woman": {"slim": 18, "lean": 20, "athletic": 16, "compact": 10, "stocky": 8,
-              "soft": 16, "muscular": 4, "heavy": 5, "long-limbed": 3},
 }
 
 #: The same keys read differently on a woman's frame; a 5'7" draw should not
 #: come back with "a thick neck and very broad shoulders".
 BUILD_PHRASES_WOMAN = {
+    "very-thin": "very thin build, narrow shoulders, fine-boned",
     "slim": "slim build, narrow shoulders, fine-boned",
     "lean": "lean build, long limbs, narrow shoulders",
-    "athletic": "athletic build, toned shoulders, a runner's frame",
-    "compact": "compact, solid build, sturdy",
-    "stocky": "stocky build, thick through the torso",
-    "soft": "soft, rounded build, a full face",
+    "athletic": "athletic build, toned shoulders, a fit frame",
+    "average": "average build, ordinary shoulders",
+    "stocky": "stocky build, broad through the torso",
+    "soft": "soft build, a fuller waist and face",
+    "heavy": "heavy build, a large frame, a full face",
+    "obese": "obese build, a very large frame, a full face with a soft jaw",
     "muscular": "muscular build, strong shoulders, a trained frame",
-    "heavy": "full build, a broad torso, a round face",
     "long-limbed": "tall, long-limbed build, sloping shoulders",
+}
+
+#: How often each build is drawn when nothing else is given. "average" is the
+#: mode on purpose: this draws people, not a roster.
+BUILD_WEIGHTS: Dict[str, Dict[str, int]] = {
+    "man": {"very-thin": 5, "slim": 12, "lean": 12, "athletic": 12,
+            "average": 24, "stocky": 10, "soft": 10, "heavy": 8, "obese": 4,
+            "muscular": 3, "long-limbed": 3},
+    "woman": {"very-thin": 6, "slim": 15, "lean": 12, "athletic": 9,
+              "average": 24, "stocky": 9, "soft": 12, "heavy": 8, "obese": 4,
+              "muscular": 1, "long-limbed": 3},
+}
+
+#: Body fat is the fitness axis. Below each edge is the bucket, and the bucket
+#: names a build in BUILD_ORDER. Women carry more essential fat, so every edge
+#: sits higher.
+BODY_FAT_BANDS: Dict[str, Tuple[float, ...]] = {
+    "man": (6.0, 10.0, 14.0, 19.0, 25.0, 31.0, 38.0),
+    "woman": (17.0, 21.0, 25.0, 30.0, 36.0, 42.0, 49.0),
+}
+BUILD_ORDER = ("very-thin", "slim", "lean", "athletic", "average", "soft",
+               "heavy", "obese")
+
+#: Body fat drawn directly when --body-fat is not given (percent).
+BODY_FAT_MEAN = {"man": 20.0, "woman": 31.0}
+BODY_FAT_SD = {"man": 6.0, "woman": 7.0}
+
+#: Lean mass index: LBM(kg) ~ k x height(m)^2, used to turn body fat into a weight.
+LEAN_MASS_INDEX = {"man": 21.5, "woman": 19.0}
+
+#: Cheek, jaw and lower-face fullness, one phrase per body-fat band.
+CHEEK_BANDS = (
+    "hollow cheeks and a sharply defined jawline",
+    "prominent cheekbones and a defined jaw",
+    "cheekbones that read clearly",
+    "a jawline that reads clearly",
+    "softened cheeks and a softer jaw",
+    "full cheeks and a soft jawline",
+    "a full face with heavy cheeks",
+    "a very full face with rounded cheeks",
+)
+
+#: Face-shape multipliers per body-fat band (thin -> obese), FACE_SHAPES order.
+FACE_SHAPE_BY_BF = {
+    "oval": (1.1, 1.1, 1.1, 1.0, 1.0, 0.9, 0.8, 0.7),
+    "round": (0.6, 0.7, 0.8, 1.0, 1.2, 1.5, 1.8, 2.2),
+    "square": (0.9, 0.9, 1.0, 1.0, 1.1, 1.2, 1.2, 1.1),
+    "heart-shaped": (1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.9, 0.8),
+    "diamond": (1.3, 1.2, 1.1, 1.0, 0.9, 0.7, 0.5, 0.4),
+    "rectangular": (1.1, 1.1, 1.1, 1.0, 1.0, 1.0, 0.9, 0.8),
+    "long": (1.2, 1.2, 1.1, 1.0, 0.9, 0.7, 0.5, 0.4),
+    "oblong": (1.2, 1.1, 1.0, 1.0, 0.9, 0.8, 0.7, 0.6),
 }
 
 # ---------------------------------------------------------------------------
@@ -365,7 +414,7 @@ NEGATIVE_TEE_EXTRA = "; no jersey, no uniform, no shoulder pads"
 PIN_KEYS = {
     "tone", "hair", "facial", "build", "face_shape", "jaw", "nose", "mouth",
     "brows", "eye_shape", "eye_color", "cheekbones", "skin", "mark", "age_cue",
-    "attractiveness",
+    "attractiveness", "body_fat",
 }
 
 #: Every feature that draws from its own stream, so it can be re-rolled alone.
@@ -438,23 +487,50 @@ def _weighted(pairs: Sequence[Tuple[str, int]]) -> Tuple[List[str], List[int]]:
     return [p[0] for p in pairs], [p[1] for p in pairs]
 
 
-#: BMI band edges (slim, lean, athletic, stocky, soft above the last). A woman
-#: reads fuller than a man at the same BMI, so her edges sit lower.
-BUILD_BMI: Dict[str, Tuple[float, ...]] = {
-    "man": (21.0, 24.0, 27.5, 30.5, 34.0),
-    "woman": (19.5, 22.0, 24.5, 27.5, 31.0),
-}
-_BUILD_ORDER = ("slim", "lean", "athletic", "stocky", "soft")
+def body_fat_band(body_fat: float, persona: str = "man") -> int:
+    """Bucket a body-fat percentage (0 thin ... 7 obese) for a frame."""
+    for index, edge in enumerate(BODY_FAT_BANDS.get(persona, BODY_FAT_BANDS["man"])):
+        if body_fat < edge:
+            return index
+    return len(BODY_FAT_BANDS.get(persona, BODY_FAT_BANDS["man"]))
+
+
+def build_from_body_fat(body_fat: float, persona: str = "man") -> str:
+    """The build bucket a body fat lands in."""
+    return BUILD_ORDER[body_fat_band(body_fat, persona)]
+
+
+def body_fat_for_build(build_key: str, persona: str = "man") -> float:
+    """A representative body fat for a build, so the face can follow it."""
+    bands = BODY_FAT_BANDS.get(persona, BODY_FAT_BANDS["man"])
+    if build_key in BUILD_ORDER:
+        index = BUILD_ORDER.index(build_key)
+        low = 3.0 if index == 0 else bands[index - 1]
+        high = bands[index] if index < len(bands) else bands[-1] + 8
+        return round((low + high) / 2, 1)
+    return BODY_FAT_MEAN.get(persona, 20.0)
+
+
+def body_fat_from_measurements(height_in: int, weight_lb: float, age: int,
+                               persona: str = "man") -> float:
+    """Deurenberg: BF% = 1.20*BMI + 0.23*age - 10.8*male - 5.4."""
+    bmi = 703 * weight_lb / (height_in ** 2)
+    male = 1.0 if persona == "man" else 0.0
+    return max(3.0, round(1.20 * bmi + 0.23 * int(age) - 10.8 * male - 5.4, 1))
+
+
+def weight_from_body_fat(height_in: int, body_fat: float,
+                         persona: str = "man") -> float:
+    """Pounds implied by a body fat at a height (lean mass index)."""
+    lean_kg = LEAN_MASS_INDEX.get(persona, 21.5) * (height_in * 0.0254) ** 2
+    return round(lean_kg / (1 - body_fat / 100) * 2.20462, 1)
 
 
 def build_from_measurements(height_in: int, weight_lb: float,
-                            persona: str = "man") -> str:
-    """A rough default when the profile fixes a height and weight."""
-    bmi = 703 * weight_lb / (height_in ** 2)
-    for key, edge in zip(_BUILD_ORDER, BUILD_BMI.get(persona, BUILD_BMI["man"])):
-        if bmi < edge:
-            return key
-    return "heavy"
+                            persona: str = "man", age: int = 30) -> str:
+    """Back-compat: measurements -> body fat -> build."""
+    return build_from_body_fat(
+        body_fat_from_measurements(height_in, weight_lb, age, persona), persona)
 
 
 def _weights_for(spec, values: Sequence[str]) -> List[float]:
@@ -707,10 +783,12 @@ def draw(
     body_version: int = 1,
     race: Optional[str] = None,
     field_versions: Optional[Mapping[str, int]] = None,
+    body_fat: Optional[float] = None,
 ) -> dict:
     """Sample one person. Pins win over draws; each axis has its own stream."""
     field_versions = {str(k).strip().lower(): int(v)
                       for k, v in (field_versions or {}).items()}
+    body_fat_given = body_fat
     persona = str(persona).strip().lower()
     if persona not in PRONOUNS:
         raise ValueError(f"unknown persona {persona!r}; use man or woman")
@@ -764,12 +842,40 @@ def draw(
     if "facial" in pins:
         facial = pins["facial"]
 
+    # --- body composition -------------------------------------------------
+    body_rng = make_rng(slug, "body", field_versions.get("body", body_version))
+    if "body_fat" in pins:
+        body_fat = float(pins["body_fat"])
+    elif body_fat_given is not None:
+        body_fat = float(body_fat_given)
+    elif height_in and weight_lb:
+        body_fat = body_fat_from_measurements(height_in, weight_lb, age, persona)
+    else:
+        body_fat = None
+
+    if "build" in pins:
+        build_key = pins["build"]
+        if body_fat is None:
+            body_fat = body_fat_for_build(build_key, persona)
+    elif body_fat is not None:
+        build_key = build_from_body_fat(body_fat, persona)
+    else:
+        build_key = body_rng.choices(*_weighted(
+            list(BUILD_WEIGHTS.get(persona, BUILD_WEIGHTS["man"]).items())))[0]
+        body_fat = body_fat_for_build(build_key, persona)
+    body_fat = round(float(body_fat), 1)
+    bf_band = body_fat_band(body_fat, persona)
+
     # --- face -------------------------------------------------------------
     # One stream per feature, so re-rolling the jaw cannot move the nose.
     def face_rng_for(field: str) -> random.Random:
         return make_rng(slug, f"face:{field}", field_versions.get(field, face_version))
 
-    face_shape = face_rng_for("face_shape").choices(*_weighted(FACE_SHAPES))[0]
+    shape_values = [value for value, _ in FACE_SHAPES]
+    shape_weights = [weight * FACE_SHAPE_BY_BF.get(value, (1,) * 8)[bf_band]
+                     for value, weight in FACE_SHAPES]
+    face_shape = face_rng_for("face_shape").choices(
+        shape_values, weights=shape_weights)[0]
     jaw = face_rng_for("jaw").choices(*_weighted(JAW))[0]
     nose = face_rng_for("nose").choices(
         *(race_field(race_key, NOSE, RACE_NOSES)
@@ -783,7 +889,8 @@ def draw(
           if race_key else _weighted(EYE_SHAPES)))[0]
     eye_colour = face_rng_for("eye_color").choices(
         EYE_COLORS, weights=EYE_COLOR_W[ti])[0]
-    cheekbones = face_rng_for("cheekbones").choices(*_weighted(CHEEKBONES))[0]
+    # Cheek and jaw fullness is body composition, not a coin flip.
+    cheekbones = pins.get("cheekbones") or CHEEK_BANDS[bf_band]
     skin = face_rng_for("skin").choices(*_weighted(SKIN))[0]
     mark_rng = face_rng_for("mark")
     mark = (mark_rng.choices(*_weighted(MARKS))[0]
@@ -798,22 +905,11 @@ def draw(
     brows = pins.get("brows", brows)
     eye_shape = pins.get("eye_shape", eye_shape)
     eye_colour = pins.get("eye_color", eye_colour)
-    cheekbones = pins.get("cheekbones", cheekbones)
     skin = pins.get("skin", skin)
     if "mark" in pins:
         mark = pins["mark"] or None
     if "attractiveness" in pins:
         score = max(1.0, min(10.0, _score_value(pins["attractiveness"])))
-
-    # --- build ------------------------------------------------------------
-    body_rng = make_rng(slug, "body", field_versions.get("body", body_version))
-    if "build" in pins:
-        build_key = pins["build"]
-    elif height_in and weight_lb:
-        build_key = build_from_measurements(height_in, weight_lb, persona)
-    else:
-        build_key = body_rng.choices(*_weighted(
-            list(BUILD_WEIGHTS.get(persona, BUILD_WEIGHTS["man"]).items())))[0]
 
     pronoun, possessive = PRONOUNS[persona]
     band = 0 if score < 4.5 else 1 if score < 7 else 2 if score < 9.5 else 3
@@ -844,6 +940,8 @@ def draw(
         "build": (BUILD_PHRASES_WOMAN if persona == "woman" else {}).get(
             build_key, BUILDS.get(build_key, BUILDS["athletic"])),
         "build_key": build_key,
+        "body_fat": body_fat,
+        "body_fat_band": bf_band,
         "attr_score": round(score, 1),
         "attr_band": ATTR_BANDS[band],
         "attr_anchor": ATTR_ANCHORS[persona][band],
@@ -983,6 +1081,7 @@ def block(meta: Mapping[str, object], text: str,
         "## Appearance (proposed — JR may override)",
         "",
         f"- **Height / weight / build:** {measurements}{meta['build']}",
+        f"- **Body fat:** ~{meta['body_fat']:g}% ({meta['build_key']})",
         *([f"- **Race:** {race_label(meta['race'])}"] if meta.get("race") else []),
         f"- **Face:** {face}",
         f"- **Skin tone / complexion:** {meta['tone']} skin, {meta['undertone']} "
@@ -1114,11 +1213,15 @@ def _draw_args(args) -> dict:
         body_version=args.body_version,
         race=getattr(args, "race", None),
         field_versions=field_versions,
+        body_fat=getattr(args, "body_fat", None),
     )
     if args.height:
         meta["height"] = args.height
     if args.weight:
         meta["weight"] = args.weight
+    elif args.height and meta.get("body_fat"):
+        meta["weight"] = weight_from_body_fat(
+            parse_height(args.height), meta["body_fat"], args.persona)
     return meta
 
 
@@ -1156,6 +1259,10 @@ def _add_common(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--role", default=None,
                         help="what the subject is, e.g. 'reporter' (default: the "
                              "persona, 'man' or 'woman')")
+    parser.add_argument("--body-fat", type=float, metavar="PCT",
+                        help="body-fat percentage, the fitness axis: drives the "
+                             "build, the face shape and cheek fullness (with a "
+                             "height it also sets the weight)")
     parser.add_argument("--weights", metavar="FILE.json",
                         help="override table weights for this run")
     parser.add_argument("--race", help="skin-tone and hair-texture mix to sample "
