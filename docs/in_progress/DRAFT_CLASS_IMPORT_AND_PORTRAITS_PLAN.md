@@ -2,6 +2,7 @@
 
 **Status:** approved by JR (2026-12-14); building, wave 1 of 3 done.
 **As built:**
+- U4: the ESPN team list must be `?limit=2000` (763 schools); `?limit=400` truncates it and drops 15 of 78 sampled FBS schools. `--dry-run` is offline by design, so ambiguity is only named on a real run. `iter_class` returns manifest dicts sorted by key; an archived photo is never downgraded by a later miss.
 - U1: the save reader's `draft_class` entries carry no names (`{pgid, draft_position, initial_draft_rank, true_overall_ranking, visible}`), so `verify` resolves each row's name through the snapshot's `players` by pgid. `stage` also removes any other stale `DRAFTCLASS.*` in the saves folder after the atomic replace, which is what keeps the import list at one entry. An explicit `src` needs no manifest; the season's own class does.
 - U3: band levels interpolate `PRIOR_PICK_OVR` onto each band's picks (74.8/74.0/72.2/69.0/65.0, undrafted 1.0 lower) rather than stepping it; the spread gate is one class-level check; a blank or Hidden dev trait counts as unknown, never as Normal; the CLI exits 0 on a FAIL verdict, because the gate is a signal for JR, not a blocker.
 - U5: output detection tracks each image file's `(mtime_ns, size)` signature, so a command that overwrites the same filename is still seen; `profile` and the reference path reach the command as `MU_BROWSER_PROFILE` / `MU_BROWSER_REF_PATH` rather than invented flags; `BrowserBackend` is also exported from `headshots/local/__init__.py` (orchestrator fix `aa55b294`).
@@ -349,3 +350,4 @@ Shared files (orchestrator only, never owned by a unit): `PROJECT_SPEC.md`, this
 | U1 | 1 | u1-draft-class-store | /home/jrereyi/mu-worktrees/u1-draft-class-store | merged | ea37d688 |
 | U3 | 1 | u3-class-shape | /home/jrereyi/mu-worktrees/u3-class-shape | merged | 5f757211 |
 | U5 | 1 | u5-browser-backend | /home/jrereyi/mu-worktrees/u5-browser-backend | merged | e0052cda |
+| U4 | 2 | u4-portrait-store | /home/jrereyi/mu-worktrees/u4-portrait-store | merged | 70c9f62b |
