@@ -116,7 +116,7 @@ The job is standalone, not folded into `advance`. JR or the orchestrator runs it
 
 The import must land before the season's board is read, or the board holds Madden's generated class and `engines/scouting_engine.relink` withdraws the whole thing. So the rule is: **import → in-game save → snapshot → `load_save` → scouting**, and never the prospects read first.
 
-Read-back is the snapshot route, not screen OCR (S12): after the import, force a savepoint, then `python3 -m tools.draft_class_store verify --season N --snapshot <snap>` compares the save's `draft_class` to the manifest. A mismatch stops the season run before scouting.
+Read-back is the snapshot route, not screen OCR (S12): after the import, force a savepoint, then `python3 -m tools.draft_class_store verify --season N --snapshot <snap>` compares the save's `draft_class` to the manifest. The three committed manifests carry `"prospects": null` because their counts are not known before an import, and `verify` refuses a manifest with neither a count nor names rather than passing silently; the first real import's `actual_count` is the count to record, after which `verify` runs normally. A mismatch stops the season run before scouting.
 
 ### 2.5 The shape gate
 
