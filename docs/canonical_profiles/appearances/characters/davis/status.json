@@ -14,14 +14,14 @@
   "base_10s": {
     "stage": "02_deage_face.txt",
     "output": "docs/canonical_profiles/appearances/characters/davis/sheet/davis_base_10s.png",
-    "output_sha256": "951cff6f0035f2fa6288ca03493beebbe02f1ef265705331ef4713873f109934",
+    "output_sha256": "8a4d920552087c3480e8abebd99fc9f6d88524e7472134cb57595cfd7e6e0c2e",
     "inputs": {
       "docs/canonical_profiles/appearances/characters/davis/sheet/davis_base_20s.png": "cde76ce4b0fc6c21cac6a0bd9f8f54805a3b1100e74338f07995bdf4bfbc2407"
     },
     "prompt_sha256": "f0fc14e33d4563ecb6738321c73b710f40128715867aaee750a39d3f7e0d151a",
     "model": "nano-banana-3",
-    "run": "wave-1",
-    "recorded_at": "2026-12-14T01:28:45+00:00"
+    "run": "user-ai-studio",
+    "recorded_at": "2026-12-14T05:34:48+00:00"
   },
   "base_30s": {
     "stage": "03_age_face.txt",
@@ -54,19 +54,6 @@
     "output_sha256": "2b016d4617e1775d01c46906d2d5342a9b31fd0cc495874774828ef0529e2382",
     "inputs": {
       "docs/canonical_profiles/appearances/characters/davis/sheet/davis_base_20s.png": "cde76ce4b0fc6c21cac6a0bd9f8f54805a3b1100e74338f07995bdf4bfbc2407",
-      "docs/canonical_profiles/appearances/references/teams/osu/college.png": "3a8087d15c05e519a509210543b742a8642a223c276f6a7019056437cd2dc40c"
-    },
-    "prompt_sha256": "79abc3b4347c4065e6dd6777fbbac845107c443babc2f1bec256d3c70d5ad4b0",
-    "model": "nano-banana-3",
-    "run": "wave-1",
-    "recorded_at": "2026-12-14T01:28:45+00:00"
-  },
-  "college_portrait_10s": {
-    "stage": "08_college_portrait.txt",
-    "output": "docs/canonical_profiles/appearances/characters/davis/sheet/davis_college_portrait_10s.png",
-    "output_sha256": "a51f8dc047c909f334d448b6cd292f9ef72acc50924e4f5a1fefd4a4ddab4b52",
-    "inputs": {
-      "docs/canonical_profiles/appearances/characters/davis/sheet/davis_base_10s.png": "951cff6f0035f2fa6288ca03493beebbe02f1ef265705331ef4713873f109934",
       "docs/canonical_profiles/appearances/references/teams/osu/college.png": "3a8087d15c05e519a509210543b742a8642a223c276f6a7019056437cd2dc40c"
     },
     "prompt_sha256": "79abc3b4347c4065e6dd6777fbbac845107c443babc2f1bec256d3c70d5ad4b0",
@@ -151,5 +138,57 @@
     "model": "nano-banana-3",
     "run": "web",
     "recorded_at": "2026-12-14T04:50:17+00:00"
+  },
+  "full_body_10s": {
+    "stage": "05_deage_body.txt",
+    "output": "docs/canonical_profiles/appearances/characters/davis/sheet/davis_full_body_10s.png",
+    "output_sha256": "1eb9a582588d52f821bcbc25842c16c6eb91ea5f83dd612ab9c556a99e46fb7e",
+    "inputs": {
+      "docs/canonical_profiles/appearances/characters/davis/sheet/davis_full_body_20s.png": "528eb58f4a3d9da5f52df64d07ae21cb7936261bf4c206a3d6b9a5f4901d5e73",
+      "docs/canonical_profiles/appearances/characters/davis/sheet/davis_base_10s.png": "8a4d920552087c3480e8abebd99fc9f6d88524e7472134cb57595cfd7e6e0c2e"
+    },
+    "prompt_sha256": "f89013cf02770d4084841a0a13ff45c654c594232cc80e9109cbd18ff8acc1d1",
+    "model": "nano-banana-3",
+    "run": "agy",
+    "recorded_at": "2026-12-14T05:42:46+00:00"
+  },
+  "college_portrait_10s": {
+    "stage": "08_college_portrait.txt",
+    "output": "docs/canonical_profiles/appearances/characters/davis/sheet/davis_college_portrait_10s.png",
+    "output_sha256": "b2e51ce5aa16cf56a3e982fc97b9bb8d592fdb654dfeb5ad72f51b74699f6a11",
+    "inputs": {
+      "docs/canonical_profiles/appearances/characters/davis/sheet/davis_base_10s.png": "8a4d920552087c3480e8abebd99fc9f6d88524e7472134cb57595cfd7e6e0c2e",
+      "docs/canonical_profiles/appearances/references/teams/osu/college.png": "3a8087d15c05e519a509210543b742a8642a223c276f6a7019056437cd2dc40c"
+    },
+    "prompt_sha256": "79abc3b4347c4065e6dd6777fbbac845107c443babc2f1bec256d3c70d5ad4b0",
+    "model": "nano-banana-3",
+    "run": "agy",
+    "recorded_at": "2026-12-14T05:42:49+00:00"
+  },
+  "osu_home_uniform_base_10s": {
+    "stage": "07_uniform.txt",
+    "output": "docs/canonical_profiles/appearances/characters/davis/sheet/davis_OSU_Home_uniform_base_10s.png",
+    "output_sha256": "500e2140f3bec76b0d921b9a9c6d87363c9de15b182161a80eb374208825f152",
+    "inputs": {
+      "docs/canonical_profiles/appearances/characters/davis/sheet/davis_full_body_10s.png": "1eb9a582588d52f821bcbc25842c16c6eb91ea5f83dd612ab9c556a99e46fb7e",
+      "docs/canonical_profiles/appearances/references/teams/osu/home.jpeg": "af62a0ddb9d6cc8c6feb45f9718056bb1ab88343269d9d49ca7e01cc242fc6bf"
+    },
+    "prompt_sha256": "c555283df330f8251c0b43cfec6e0013fca80486defb8fdf7272bcd75ab9811b",
+    "model": "nano-banana-3",
+    "run": "agy",
+    "recorded_at": "2026-12-14T05:42:52+00:00"
+  },
+  "osu_away_uniform_base_10s": {
+    "stage": "07_uniform.txt",
+    "output": "docs/canonical_profiles/appearances/characters/davis/sheet/davis_OSU_Away_uniform_base_10s.png",
+    "output_sha256": "a25e269f6bb52d0e5febb12f0339b130a2ac2b37527ff6e6deb9e25ab7d59dbd",
+    "inputs": {
+      "docs/canonical_profiles/appearances/characters/davis/sheet/davis_full_body_10s.png": "1eb9a582588d52f821bcbc25842c16c6eb91ea5f83dd612ab9c556a99e46fb7e",
+      "docs/canonical_profiles/appearances/references/teams/osu/away.jpeg": "4e8cea56b68eddbe0b9f44d7564500873d36b491ec69b17d1a94d71b193bc6cf"
+    },
+    "prompt_sha256": "c555283df330f8251c0b43cfec6e0013fca80486defb8fdf7272bcd75ab9811b",
+    "model": "nano-banana-3",
+    "run": "agy",
+    "recorded_at": "2026-12-14T05:42:53+00:00"
   }
 }

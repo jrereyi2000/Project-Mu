@@ -15,14 +15,14 @@
   "base_10s": {
     "stage": "02_deage_face.txt",
     "output": "docs/canonical_profiles/appearances/characters/franklin/sheet/franklin_base_10s.png",
-    "output_sha256": "4d4e30a776d13ccd95b7c0f5b00628c748086e1f38e8048de93ebc714e8d1939",
+    "output_sha256": "cf0875063112f86afb84dd4ef0697eddcdbce6056fc059ccba750e8a7474628c",
     "inputs": {
       "docs/canonical_profiles/appearances/characters/franklin/sheet/franklin_base_20s.png": "a92e2a9091f58783b5572a1123d329e20e60fdf12fa310ab25abe31e10556883"
     },
     "prompt_sha256": "f0fc14e33d4563ecb6738321c73b710f40128715867aaee750a39d3f7e0d151a",
     "model": "nano-banana-3",
-    "run": "wave-1",
-    "recorded_at": "2026-12-14T01:28:46+00:00"
+    "run": "user-ai-studio",
+    "recorded_at": "2026-12-14T05:34:48+00:00"
   },
   "base_30s": {
     "stage": "03_age_face.txt",
@@ -48,45 +48,6 @@
     "model": "nano-banana-3",
     "run": "wave-1",
     "recorded_at": "2026-12-14T01:28:46+00:00"
-  },
-  "college_portrait_10s": {
-    "stage": "08_college_portrait.txt",
-    "output": "docs/canonical_profiles/appearances/characters/franklin/sheet/franklin_college_portrait_10s.png",
-    "output_sha256": "4f9303f38213f4dee5523e2a0e7cf9a61f1941c7161ed9fcb86a738ca6a8a30b",
-    "inputs": {
-      "docs/canonical_profiles/appearances/characters/franklin/sheet/franklin_base_10s.png": "4d4e30a776d13ccd95b7c0f5b00628c748086e1f38e8048de93ebc714e8d1939",
-      "docs/canonical_profiles/appearances/references/teams/ulm/college.png": "60f5ce21208767129eb233eb3b00f3479cebcf37c5e42fb94f1e5e3fbf0ec0bb"
-    },
-    "prompt_sha256": "cfccadea67f069c9a5a8063f4cefa58f996898e3d2677d04ca2202a79f0ecdf1",
-    "model": "nano-banana-3",
-    "run": "wave-1",
-    "recorded_at": "2026-12-14T01:28:46+00:00"
-  },
-  "full_body_10s": {
-    "stage": "05_deage_body.txt",
-    "output": "docs/canonical_profiles/appearances/characters/franklin/sheet/franklin_full_body_10s.png",
-    "output_sha256": "b1d6ca3b10eb4b140e7f44ecb9a3421c910ad4695d5772ce6ebc123cfe397afa",
-    "inputs": {
-      "docs/canonical_profiles/appearances/characters/franklin/sheet/franklin_full_body_20s.png": "0449368f65a34a67b6f50796654b95db29c11652c8e9079d235c4b8738c38a64",
-      "docs/canonical_profiles/appearances/characters/franklin/sheet/franklin_base_10s.png": "4d4e30a776d13ccd95b7c0f5b00628c748086e1f38e8048de93ebc714e8d1939"
-    },
-    "prompt_sha256": "f89013cf02770d4084841a0a13ff45c654c594232cc80e9109cbd18ff8acc1d1",
-    "model": "nano-banana-3",
-    "run": "wave-1",
-    "recorded_at": "2026-12-14T01:28:46+00:00"
-  },
-  "ulm_home_uniform_base_10s": {
-    "stage": "07_uniform.txt",
-    "output": "docs/canonical_profiles/appearances/characters/franklin/sheet/franklin_ULM_Home_uniform_base_10s.png",
-    "output_sha256": "ca45e68b461bef9de84e29a425d68ae2af216b46016fc0fe545220cb8a057e9f",
-    "inputs": {
-      "docs/canonical_profiles/appearances/characters/franklin/sheet/franklin_full_body_10s.png": "b1d6ca3b10eb4b140e7f44ecb9a3421c910ad4695d5772ce6ebc123cfe397afa",
-      "docs/canonical_profiles/appearances/references/teams/ulm/home.png": "596330aed37837eb32e7808d23fb556219dc22002b04b8fe0ce860e9b84a761a"
-    },
-    "prompt_sha256": "e2b0eda2c95120c82b73599505ba72cb8c3d38612f5a4385cf68ea44fb8f528f",
-    "model": "nano-banana-3",
-    "run": "agy-test",
-    "recorded_at": "2026-12-14T02:11:19+00:00"
   },
   "base_20s": {
     "stage": "01_base.txt",
@@ -152,19 +113,6 @@
     "run": "web",
     "recorded_at": "2026-12-14T04:50:24+00:00"
   },
-  "ulm_away_uniform_base_10s": {
-    "stage": "07_uniform.txt",
-    "output": "docs/canonical_profiles/appearances/characters/franklin/sheet/franklin_ULM_Away_uniform_base_10s.png",
-    "output_sha256": "593e61926abbd65390d4dfb2115debfad5710a2d2124d4bf1b5b30789fa3df02",
-    "inputs": {
-      "docs/canonical_profiles/appearances/characters/franklin/sheet/franklin_full_body_10s.png": "b1d6ca3b10eb4b140e7f44ecb9a3421c910ad4695d5772ce6ebc123cfe397afa",
-      "docs/canonical_profiles/appearances/references/teams/ulm/away.webp": "e9106003215cd86868115c708cf2f62bfd6ba5fbfc9ea898eda335204697f0d8"
-    },
-    "prompt_sha256": "e2b0eda2c95120c82b73599505ba72cb8c3d38612f5a4385cf68ea44fb8f528f",
-    "model": "nano-banana-3",
-    "run": "web",
-    "recorded_at": "2026-12-14T04:50:26+00:00"
-  },
   "nfl_portrait_20s": {
     "stage": "06_nfl_portrait.txt",
     "output": "docs/canonical_profiles/appearances/characters/franklin/sheet/franklin_nfl_portrait_20s.png",
@@ -190,5 +138,57 @@
     "model": "nano-banana-3",
     "run": "web",
     "recorded_at": "2026-12-14T04:50:29+00:00"
+  },
+  "full_body_10s": {
+    "stage": "05_deage_body.txt",
+    "output": "docs/canonical_profiles/appearances/characters/franklin/sheet/franklin_full_body_10s.png",
+    "output_sha256": "82b58a2fbd0806a85d77cee744b1bbc5536e901d80e03037f3d7934d9a3d31b2",
+    "inputs": {
+      "docs/canonical_profiles/appearances/characters/franklin/sheet/franklin_full_body_20s.png": "0449368f65a34a67b6f50796654b95db29c11652c8e9079d235c4b8738c38a64",
+      "docs/canonical_profiles/appearances/characters/franklin/sheet/franklin_base_10s.png": "cf0875063112f86afb84dd4ef0697eddcdbce6056fc059ccba750e8a7474628c"
+    },
+    "prompt_sha256": "f89013cf02770d4084841a0a13ff45c654c594232cc80e9109cbd18ff8acc1d1",
+    "model": "nano-banana-3",
+    "run": "agy",
+    "recorded_at": "2026-12-14T05:42:47+00:00"
+  },
+  "college_portrait_10s": {
+    "stage": "08_college_portrait.txt",
+    "output": "docs/canonical_profiles/appearances/characters/franklin/sheet/franklin_college_portrait_10s.png",
+    "output_sha256": "02771bec34caa9a88c5c7915c1e3035e4712e07c7d541d5e8d8cdcdf88f9d8da",
+    "inputs": {
+      "docs/canonical_profiles/appearances/characters/franklin/sheet/franklin_base_10s.png": "cf0875063112f86afb84dd4ef0697eddcdbce6056fc059ccba750e8a7474628c",
+      "docs/canonical_profiles/appearances/references/teams/ulm/college.png": "60f5ce21208767129eb233eb3b00f3479cebcf37c5e42fb94f1e5e3fbf0ec0bb"
+    },
+    "prompt_sha256": "cfccadea67f069c9a5a8063f4cefa58f996898e3d2677d04ca2202a79f0ecdf1",
+    "model": "nano-banana-3",
+    "run": "agy",
+    "recorded_at": "2026-12-14T05:42:50+00:00"
+  },
+  "ulm_home_uniform_base_10s": {
+    "stage": "07_uniform.txt",
+    "output": "docs/canonical_profiles/appearances/characters/franklin/sheet/franklin_ULM_Home_uniform_base_10s.png",
+    "output_sha256": "d8c9d102654549d1994ae98a7046b901ce69c886be4ba8d612635b72865a26f0",
+    "inputs": {
+      "docs/canonical_profiles/appearances/characters/franklin/sheet/franklin_full_body_10s.png": "82b58a2fbd0806a85d77cee744b1bbc5536e901d80e03037f3d7934d9a3d31b2",
+      "docs/canonical_profiles/appearances/references/teams/ulm/home.png": "596330aed37837eb32e7808d23fb556219dc22002b04b8fe0ce860e9b84a761a"
+    },
+    "prompt_sha256": "e2b0eda2c95120c82b73599505ba72cb8c3d38612f5a4385cf68ea44fb8f528f",
+    "model": "nano-banana-3",
+    "run": "agy",
+    "recorded_at": "2026-12-14T05:42:55+00:00"
+  },
+  "ulm_away_uniform_base_10s": {
+    "stage": "07_uniform.txt",
+    "output": "docs/canonical_profiles/appearances/characters/franklin/sheet/franklin_ULM_Away_uniform_base_10s.png",
+    "output_sha256": "7363d63c0728a78123bd5921b7ae4d2bf02f0f74e4d8b80776deea273235dc56",
+    "inputs": {
+      "docs/canonical_profiles/appearances/characters/franklin/sheet/franklin_full_body_10s.png": "82b58a2fbd0806a85d77cee744b1bbc5536e901d80e03037f3d7934d9a3d31b2",
+      "docs/canonical_profiles/appearances/references/teams/ulm/away.webp": "e9106003215cd86868115c708cf2f62bfd6ba5fbfc9ea898eda335204697f0d8"
+    },
+    "prompt_sha256": "e2b0eda2c95120c82b73599505ba72cb8c3d38612f5a4385cf68ea44fb8f528f",
+    "model": "nano-banana-3",
+    "run": "agy",
+    "recorded_at": "2026-12-14T05:42:56+00:00"
   }
 }
