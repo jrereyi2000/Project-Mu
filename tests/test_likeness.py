@@ -485,3 +485,38 @@ def test_suggest_shows_the_race_lean():
     eyes = dict(likeness.suggest("eye_shape", race="east-asian"))
     assert eyes.get("monolid", 0) > 0
     assert eyes.get("hooded monolid", 0) > 0
+
+
+# ---------------------------------------------------------------------------
+# height and build
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("raw,inches", [
+    ("6'1", 73), ('6\'1"', 73), ("6-1", 73), ("6 1", 73), ("73", 73),
+    ("73in", 73), ("188cm", 74), ("6'11\"", 83), ("5'10", 70),
+])
+def test_height_forms(raw, inches):
+    assert likeness.parse_height(raw) == inches
+
+
+def test_height_alone_is_recorded_and_leaves_the_build_drawn():
+    meta = likeness.draw("h", persona="woman", age=24)
+    meta["height"] = "5'7"
+    assert "- **Height / weight / build:** 5'7 ·" in likeness.block(
+        meta, likeness.prompt(meta))
+
+
+def test_height_and_weight_choose_the_build():
+    light = likeness.draw("h", persona="woman", age=24, height_in=67,
+                          weight_lb=125)
+    heavy = likeness.draw("h", persona="man", age=24, height_in=77,
+                          weight_lb=320)
+    assert light["build_key"] in ("slim", "lean")
+    assert heavy["build_key"] == "heavy"
+
+
+def test_a_womans_build_is_not_described_with_a_man_s_neck():
+    for index in range(40):
+        meta = likeness.draw(f"w-{index}", persona="woman", age=30)
+        assert "thick neck" not in meta["build"]
+        assert "very broad shoulders" not in meta["build"]

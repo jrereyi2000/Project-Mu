@@ -290,6 +290,20 @@ BUILDS: Dict[str, Tuple[str, int]] = {
     "long-limbed": ("tall, long-limbed build, sloping shoulders", 6),
 }
 
+#: The same keys read differently on a woman's frame; a 5'7" draw should not
+#: come back with "a thick neck and very broad shoulders".
+BUILD_PHRASES_WOMAN = {
+    "slim": "slim build, narrow shoulders, fine-boned",
+    "lean": "lean build, long limbs, narrow shoulders",
+    "athletic": "athletic build, toned shoulders, a runner's frame",
+    "compact": "compact, solid build, sturdy",
+    "stocky": "stocky build, thick through the torso",
+    "soft": "soft, rounded build, a full face",
+    "muscular": "muscular build, strong shoulders, a trained frame",
+    "heavy": "full build, a broad torso, a round face",
+    "long-limbed": "tall, long-limbed build, sloping shoulders",
+}
+
 # ---------------------------------------------------------------------------
 # Age, attractiveness
 # ---------------------------------------------------------------------------
@@ -387,10 +401,21 @@ def make_rng(slug: str, stream: str, version: int = 1) -> random.Random:
 
 
 def parse_height(value) -> int:
-    """``6'2``, ``6-2``, ``6 2`` or total inches (74)."""
-    text = str(value).strip()
-    match = re.match(r"(\d+)\D+(\d+)", text)
-    return int(match[1]) * 12 + int(match[2]) if match else int(text)
+    """Feet-and-inches or total inches/cm.
+
+    Accepts ``6'1``, ``6'1"``, ``6-1``, ``6 1``, ``6ft1``, ``73``, ``73in`` and
+    ``188cm``. Quote the argument in a shell: ``--height "6'1"``.
+    """
+    text = str(value).strip().lower().replace("\u2019", "'").replace('"', "")
+    text = text.replace("feet", "'").replace("foot", "'").replace("ft", "'")
+    if text.endswith("cm"):
+        return int(round(float(text[:-2].strip()) / 2.54))
+    if text.endswith("in"):
+        return int(round(float(text[:-2].strip())))
+    match = re.match(r"(\d+)\s*'\s*(\d+)", text) or re.match(r"(\d+)[\s-]+(\d+)", text)
+    if match:
+        return int(match[1]) * 12 + int(match[2])
+    return int(float(text))
 
 
 def age_cue(age: int) -> str:
@@ -803,7 +828,8 @@ def draw(
         "cheekbones": cheekbones,
         "skin": skin,
         "mark": mark,
-        "build": BUILDS.get(build_key, BUILDS["athletic"])[0],
+        "build": (BUILD_PHRASES_WOMAN if persona == "woman" else {}).get(
+            build_key, BUILDS.get(build_key, BUILDS["athletic"])[0]),
         "build_key": build_key,
         "attr_score": round(score, 1),
         "attr_band": ATTR_BANDS[band],
@@ -933,9 +959,12 @@ def block(meta: Mapping[str, object], text: str,
     """A likeness block in the shape of docs/canonical_profiles/cast/TEMPLATE.md."""
     face = ", ".join([str(meta["face_shape"]) + " face", str(meta["jaw"]),
                       str(meta["nose"]), str(meta["mouth"]), str(meta["brows"])])
-    measurements = ""
-    if meta.get("height") and meta.get("weight"):
-        measurements = f"{meta['height']}, {meta['weight']} lb · "
+    measured = []
+    if meta.get("height"):
+        measured.append(str(meta["height"]))
+    if meta.get("weight"):
+        measured.append(f"{meta['weight']:g} lb")
+    measurements = ", ".join(measured) + " · " if measured else ""
     refs = ", ".join(references) if references else "none"
     return "\n".join([
         "## Appearance (proposed — JR may override)",
