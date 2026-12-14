@@ -497,7 +497,8 @@ not signed to their new team, and the rest Madden's own CPU movement. The query 
 - **Only the FA waves are flat; all Mu signings are not** (M-4761 F2). The FA waves moved 76 → 74 players, so
   the 94 → 95 → 64 accepted-offer history is not the cause of this pair. But the all-Mu-signings row in the
   table above is 163 → 109 — a fall of 54, most of the net −81 — and must not be called "flat". The remaining
-  −27 is the smaller trade channel (37 → 26) and Madden's own CPU movement (55 → 39).
+  −27 is the smaller trade channel (37 → 26, **mostly in-season** — in-season trade movers 25 → 15, offseason
+  11 → 10, M-4769) and Madden's own CPU movement (55 → 39).
 - **CUTDOWN practice-squad promotion is a consequence of full rosters, not the largest cause** (M-4761 F1/F3).
   At the 2026 cutdown Mu signed 149 players to practice squads (130 stayed on that team; **57 played 8+ games**,
   of whom **49 were movers**); at the 2027 cutdown it signed 112 (83 stayed; **10 played 8+**, of whom **6 were
@@ -507,8 +508,8 @@ not signed to their new team, and the rest Madden's own CPU movement. The query 
   PS promotion priority is therefore a consequence to watch, not the lever to pull first.
 - **The trade channel is real and already fixed on main, and both projections are upper-side** (M-4761 F5). The
   table's trade column counts a `TRADED` transaction in either league year of the pair, offseason and in-season,
-  so it is wider than the offseason deals alone: the 2027 offseason stored 9 executed offseason deals (moving 25
-  A5 legs), the 2026 offseason 8 (37 legs). Replaying
+  so it is wider than the offseason deals alone: the 2027 offseason stored 9 executed offseason deals (17 player
+  legs in the database), the 2026 offseason 8 (18 player legs). Replaying
   the 2027 offseason in the walk's own function order on a scratch clone at its STAFF snapshot
   (`madden_tune_builder_219_trade`, current main) executes **48 deals / 104 player legs**, 43 of them established
   in both seasons and **39 not already movers**: the pair projects 174 + 39 = **213 / 1,232 = 17.3%**. That figure
