@@ -28,10 +28,11 @@ attaches to is the answer. There is no separate "future wife" file — she
 is a character like any other until then.
 
 The romance spine is **enemies → begrudging friends → best friends →
-inseparable**, with the half-puzzle; the trope assignment is in
-[`ROMANCE_ARCS.md`](ROMANCE_ARCS.md). The enemies are a misread: the spark
-is instant and both take it for dislike. It is a guide for the weekly
-outlines, not a label on any name.
+inseparable**, with the half-puzzle and an **instant spark both of them
+misread as enemies**. The poor assumptions each makes are written in the
+scene, never pre-set here, so the reveal stays a reveal. The trope
+assignment is in [`ROMANCE_ARCS.md`](ROMANCE_ARCS.md); it is a guide for
+the weekly outlines, not a label on any name.
 
 ## Oregon — Franklin (2029–31)
 
