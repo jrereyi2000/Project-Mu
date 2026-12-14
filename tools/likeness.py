@@ -323,10 +323,11 @@ BUILD_WEIGHTS: Dict[str, Dict[str, int]] = {
 
 #: Body fat is the fitness axis. Below each edge is the bucket, and the bucket
 #: names a build in BUILD_ORDER. Women carry more essential fat, so every edge
-#: sits higher.
+#: sits higher -- except very-thin, which ends at 10% for a woman against 6%
+#: for a man: 17% is a lean woman, not a very thin one.
 BODY_FAT_BANDS: Dict[str, Tuple[float, ...]] = {
     "man": (6.0, 10.0, 14.0, 19.0, 25.0, 31.0, 38.0),
-    "woman": (17.0, 21.0, 25.0, 30.0, 36.0, 42.0, 49.0),
+    "woman": (10.0, 16.0, 21.0, 26.0, 32.0, 39.0, 46.0),
 }
 BUILD_ORDER = ("very-thin", "slim", "lean", "athletic", "average", "soft",
                "heavy", "obese")

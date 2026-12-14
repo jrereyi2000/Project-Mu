@@ -513,7 +513,7 @@ def test_height_and_weight_choose_the_build():
                           weight_lb=125)
     heavy = likeness.draw("h", persona="man", age=24, height_in=77,
                           weight_lb=320)
-    assert light["build_key"] in ("slim", "lean")
+    assert light["build_key"] in ("slim", "lean", "athletic")
     assert heavy["build_key"] == "heavy"
 
 
@@ -610,7 +610,7 @@ def test_body_fat_drives_the_build():
 
 
 def test_body_fat_changes_the_cheek_and_jaw_phrase():
-    thin = likeness.draw("b", persona="woman", age=30, body_fat=18)
+    thin = likeness.draw("b", persona="woman", age=30, body_fat=12)
     heavy = likeness.draw("b", persona="woman", age=30, body_fat=45)
     assert thin["cheekbones"] != heavy["cheekbones"]
     assert "hollow" in thin["cheekbones"] or "prominent" in thin["cheekbones"]
@@ -638,3 +638,12 @@ def test_measurements_give_a_body_fat():
                          weight_lb=190)
     assert 20 <= meta["body_fat"] <= 27
     assert meta["build_key"] == "average"
+
+
+def test_very_thin_ends_at_ten_percent_for_a_woman():
+    assert likeness.body_fat_band(9.9, "woman") == 0
+    assert likeness.body_fat_band(10.0, "woman") == 1
+    assert likeness.draw("v", persona="woman", age=30,
+                         body_fat=9)["build_key"] == "very-thin"
+    assert likeness.draw("v", persona="woman", age=30,
+                         body_fat=14)["build_key"] == "slim"
