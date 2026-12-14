@@ -120,11 +120,11 @@ ledger to absorb surprises. It is possible, but it is more work, more
 repair, and it gives up the retrospective's control. Not recommended until
 the retrospective model is proven.
 
-## Open decisions for JR
+## Decisions (JR, 2026-12-13)
 
-- Does the phone run live during future seasons, or retrospectively with
-  the book?
-- Does the book lag a full season, or do we write it in blocks (e.g., the
-  first six weeks) once those weeks are played?
-- For 2028, do we backfill all weekly summaries before the season summary,
-  or start the season summary from the weeks we have and fill in as we go?
+1. **The phone runs live** during future seasons; the companion is current
+   with the sim.
+2. **The book lags a full season.** A season's book is written after that
+   season is complete, from its season summary.
+3. **Backfill all 2028 weekly summaries first**, then the 2028 season
+   summary, then Book One.

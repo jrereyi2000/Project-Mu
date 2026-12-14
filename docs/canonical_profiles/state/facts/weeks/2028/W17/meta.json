@@ -1,0 +1,67 @@
+{
+  "kind": "week_box",
+  "reader": "cfb_save_reader",
+  "reader_version": 4,
+  "source": {
+    "file": "DYNASTY-TEMP",
+    "sha256": "bdb0d8f04a0349ded2e896067f677813fb6ad0245d4c0c119630b8dffaadf3e6",
+    "size_bytes": 9646981,
+    "reader": "cfb_save_reader",
+    "reader_version": 4
+  },
+  "read_at": "2026-12-14T04:33:15.925Z",
+  "season": {
+    "season_year": 2,
+    "calendar_year": 2028,
+    "base_calendar_year": 2026
+  },
+  "week": {
+    "week": 17,
+    "week_types": [
+      "BowlSeason1"
+    ],
+    "games": 1,
+    "played_games": 1
+  },
+  "team_filter": 63,
+  "counts": {
+    "games": 1,
+    "played_games": 1,
+    "player_rows": 90,
+    "player_rows_by_category": {
+      "home": {
+        "offense": 11,
+        "defense": 22,
+        "kicking": 2,
+        "oline": 9,
+        "off_return": 1,
+        "def_return": 0
+      },
+      "away": {
+        "offense": 12,
+        "defense": 22,
+        "kicking": 2,
+        "oline": 8,
+        "off_return": 1,
+        "def_return": 0
+      }
+    },
+    "unattributed_stat_rows": 0
+  },
+  "save_state": {
+    "base_calendar_year": 2026,
+    "current_calendar_year": 2028,
+    "current_week": 17,
+    "current_week_type": "BowlSeason1",
+    "current_stage": "NFLSeason"
+  },
+  "absent_team_fields": [
+    "time_of_possession (no team-level clock field in the save)",
+    "turnovers_total (only player-level interceptions and fumble recoveries; fumbles lost are not stored)",
+    "team sacks_total (derived from the defensive rows: DLINESACKS + half of DLINEHALFSACK)"
+  ],
+  "files": {
+    "box": "box.json",
+    "schedule": "schedule.json"
+  }
+}
