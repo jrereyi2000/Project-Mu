@@ -169,3 +169,84 @@ def test_chart_depth_reads_madden_chart_only(monkeypatch):
     assert depth["one_hb_team_weeks"] == 0
     assert depth["hb_per_team_season_mean"] == 2.0
 
+
+def room(carries):
+    """Line dicts for one team-season's room, in the given order (unsorted on purpose)."""
+    return [{"player": 100 + i, "name": f"RB{i + 1}", "position": "HB", "ra": ra,
+             "rec": 0, "recy": 0, "dp": 0, "games": 1} for i, ra in enumerate(carries)]
+
+
+def test_carry_columns_are_the_sorted_carries_and_never_negative():
+    """`rb2_rushes`/`rb3_rushes` come from the sorted carries; rb3+ = total - RB1 - RB2."""
+    share = rm.team_season_shares(2028, "CIN", room([5, 120, 25, 60]), rm.SIM_RB, has_downs=True)
+
+    assert share["rb_rushes"] == 210
+    assert (share["rb1_rushes"], share["rb2_rushes"], share["rb3_rushes"]) == (120, 60, 30)
+    assert share["rb3_rushes"] == share["rb_rushes"] - share["rb1_rushes"] - share["rb2_rushes"]
+    assert share["rb3_rushes"] >= 0
+    assert share["rb2_rush_share"] == 60 / 210
+    assert share["top2_rush_share"] == (120 + 60) / 210
+
+
+def test_the_third_column_is_floored_at_zero():
+    """A remainder that would be negative (a mis-keyed room) reads 0, never a negative carry count."""
+    assert rm.carry_split(10, [8, 5]) == (8, 5, 0)
+    assert rm.carry_split(40, []) == (0, 0, 40)
+
+
+def test_a_two_back_room_has_no_third_back():
+    share = rm.team_season_shares(2028, "CIN", room([150, 40]), rm.SIM_RB, has_downs=True)
+
+    assert share["rb2_rushes"] == 40
+    assert share["rb3_rushes"] == 0
+
+
+def test_a_three_back_room_reports_the_third_backs_carries():
+    share = rm.team_season_shares(2028, "CIN", room([150, 40, 17]), rm.SIM_RB, has_downs=True)
+
+    assert (share["rb1_rushes"], share["rb2_rushes"], share["rb3_rushes"]) == (150, 40, 17)
+
+
+def test_restored_shares_carries_the_carry_columns_and_adds_the_restored_carries():
+    """The restored variant splits the restored room the same way (`rb3+` is still a remainder)."""
+    rows = room([150, 40, 10])                                          # a 200-carry room
+    share = rm.team_season_shares(2028, "CIN", rows, rm.SIM_RB, has_downs=False)
+    correction = {(2028, "CIN"): {"restored": [
+        {"player": 100, "name": "RB1", "position": "HB", "carries": 20},
+        {"player": 999, "name": "Bench", "position": "HB", "carries": 5},
+    ]}}
+
+    fixed = rm.restored_shares(share, rows, correction)
+
+    assert fixed["rb_rushes"] == 225                                    # 200 + 20 + 5
+    assert (fixed["rb1_rushes"], fixed["rb2_rushes"], fixed["rb3_rushes"]) == (170, 40, 15)
+    assert fixed["rb3_rushes"] == fixed["rb_rushes"] - fixed["rb1_rushes"] - fixed["rb2_rushes"]
+    assert fixed["rb2_rush_share"] == 40 / 225
+
+
+def test_summary_and_markdown_report_the_carry_columns():
+    """`summarize` carries the four distributions for real and sim; the markdown has the table."""
+    real = [rm.team_season_shares(2015 + i, "CIN", room([200, 90, 50]), rm.REAL_RB, has_downs=False)
+            for i in range(3)]
+    sim = [rm.team_season_shares(2026 + i, "CIN", room([215, 78, 15]), rm.SIM_RB, has_downs=True)
+           for i in range(3)]
+    restored = [dict(r, **rm.restored_shares(r, room([215, 78, 15]), {})) for r in sim]
+
+    summary = rm.summarize(real, sim, restored)
+
+    for block in ("real", "sim", "sim_restored"):
+        for key in rm.CARRY_KEYS:
+            assert summary[block][key]["n"] == 3, (block, key)
+    assert summary["real"]["rb_rushes"]["median"] == 340                # 200 + 90 + 50
+    assert summary["sim"]["rb2_rushes"]["median"] == 78
+    assert summary["sim"]["rb3_rushes"]["median"] == 15
+    assert summary["sim_restored"]["rb3_rushes"]["median"] == 15
+    # the per-row reads carry the split too
+    assert {"rb2_rushes", "rb3_rushes"} <= set(summary["sim"]["worst_rb1"][0])
+    assert {"rb2_rushes", "rb3_rushes"} <= set(summary["sim_restored"]["highest_rb1"][0])
+
+    md = rm.markdown(summary)
+    for label in ("RB1 carries", "RB2 carries", "RB3+ carries", "team RB carries"):
+        assert f"| {label} |" in md
+    assert "carries per team-season" in md
+
