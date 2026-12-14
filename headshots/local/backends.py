@@ -6,6 +6,8 @@ Supports:
   CUDA (RTX 5070 Ti 16GB), MPS, and CPU support, VRAM offload, ControlNet pose/depth
   conditioning, and IP-Adapter face-ID consistency.
 - ComfyUIBackend: Client for local ComfyUI instance (http://localhost:8188) via API prompt workflow.
+- BrowserBackend: Drives an external browser automation command that writes the
+  image itself, the free route of the portrait plan (DRAFT_CLASS_IMPORT_AND_PORTRAITS §2.7).
 """
 
 from __future__ import annotations
@@ -16,7 +18,11 @@ import io
 import json
 import logging
 import os
+from pathlib import Path
 import random
+import shlex
+import subprocess
+import tempfile
 import time
 from typing import Any, Dict, Optional, Tuple, Type, Union
 import uuid
@@ -772,11 +778,231 @@ class ComfyUIBackend(HeadshotBackend):
             ) from e
 
 
+class BrowserBackend(HeadshotBackend):
+    """Backend that drives an external browser automation command.
+
+    The free route of DRAFT_CLASS_IMPORT_AND_PORTRAITS §2.7: the prompt is
+    handed to a configured command that drives a browser (or any script) which
+    writes the image itself into ``out_dir``; the newest new image file is then
+    returned. This class owns no model, no GPU use and no network client — it
+    only runs the command and collects its output.
+
+    Args:
+        config: Backend configuration, merged over the per-call config:
+            - ``command`` (required): the command to run. A string is split with
+              ``shlex.split``; a list is used as is. Always run with
+              ``shell=False``, never through a shell.
+            - ``out_dir`` (required): directory the command writes its image
+              into. Created if missing.
+            - ``timeout``: seconds allowed for the command and its output file
+              together (default 180).
+            - ``prompt_flag``: flag placed immediately before the prompt on the
+              command line (default ``--prompt``); falsy passes the prompt as a
+              bare argument.
+            - ``ref_path``: file the reference image bytes are written to. When
+              unset, a temporary file is used and removed afterwards. The path
+              is exported to the command as ``MU_BROWSER_REF_PATH``.
+            - ``profile``: browser profile name, exported to the command as
+              ``MU_BROWSER_PROFILE``.
+            - ``poll``: seconds between output-file checks (default 0.5).
+
+    ``seed`` is accepted and ignored on purpose (§2.7, D6): the browser route
+    has no seed control, and portraits are judged on the review sheet, not by
+    repeating a run. ``size`` is informational only; the command chooses its own
+    resolution.
+    """
+
+    # Suffixes accepted as an image the command produced.
+    IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".webp")
+
+    PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
+
+    def __init__(self, config: Optional[Dict[str, Any]] = None):
+        super().__init__(config)
+        self.timeout = float(self.config.get("timeout", 180))
+        self.poll_interval = float(self.config.get("poll", 0.5))
+
+    @staticmethod
+    def _split_command(command: Union[str, list, tuple]) -> list:
+        """Turn a string command into argv with shlex, and pass a list through."""
+        if isinstance(command, (list, tuple)):
+            return [str(part) for part in command]
+        return shlex.split(str(command))
+
+    def _snapshot_images(self, out_dir: Path) -> Dict[Path, Tuple[int, int]]:
+        """Map each image file in ``out_dir`` to its (mtime_ns, size).
+
+        The signature, not just the path, is tracked so a command that always
+        writes the same filename is still seen to have produced a new image.
+        """
+        files: Dict[Path, Tuple[int, int]] = {}
+        for path in out_dir.iterdir():
+            try:
+                if path.is_file() and path.suffix.lower() in self.IMAGE_SUFFIXES:
+                    stat = path.stat()
+                    files[path] = (stat.st_mtime_ns, stat.st_size)
+            except OSError:
+                continue
+        return files
+
+    def _write_ref_image(
+        self, ref_image: bytes, ref_path: Optional[str]
+    ) -> Tuple[Path, Optional[Path]]:
+        """Write reference bytes to ``ref_path`` (or a temp file).
+
+        Returns the path written and the temp file to clean up, if one was used.
+        """
+        if ref_path:
+            path = Path(ref_path)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(ref_image)
+            return path, None
+
+        fd, tmp_name = tempfile.mkstemp(prefix="mu_browser_ref_", suffix=".png")
+        os.close(fd)
+        path = Path(tmp_name)
+        path.write_bytes(ref_image)
+        return path, path
+
+    def generate(
+        self,
+        prompt: str,
+        ref_image: Optional[bytes] = None,
+        seed: Optional[int] = None,
+        size: int = 1024,
+        config: Optional[Dict[str, Any]] = None,
+    ) -> bytes:
+        """Run the configured command and return the image it wrote.
+
+        The prompt is appended to the command as an argument after
+        ``prompt_flag``; the reference image, when given, is written to disk
+        because the command cannot receive bytes. Seed is accepted and ignored,
+        size is informational (see the class docstring).
+
+        Args:
+            prompt: Text description passed to the external command.
+            ref_image: Optional reference image bytes, written to ``ref_path``.
+            seed: Accepted and ignored (§2.7, D6).
+            size: Informational only; the command picks the resolution.
+            config: Per-call configuration overrides.
+
+        Returns:
+            bytes: The image file the command produced.
+
+        Raises:
+            ValueError: If ``command`` or ``out_dir`` is missing.
+            RuntimeError: If the command fails, times out, or writes no new image.
+        """
+        merged_config = {**self.config, **(config or {})}
+
+        command = merged_config.get("command")
+        if not command:
+            raise ValueError("BrowserBackend requires a 'command' config entry.")
+        out_dir_value = merged_config.get("out_dir")
+        if not out_dir_value:
+            raise ValueError("BrowserBackend requires an 'out_dir' config entry.")
+
+        out_dir = Path(out_dir_value)
+        out_dir.mkdir(parents=True, exist_ok=True)
+
+        timeout_s = float(merged_config.get("timeout", self.timeout))
+        poll_s = float(merged_config.get("poll", self.poll_interval))
+        prompt_flag = merged_config.get("prompt_flag", "--prompt")
+
+        argv = self._split_command(command)
+        if prompt_flag:
+            argv = [*argv, str(prompt_flag), prompt]
+        else:
+            # A falsy prompt_flag passes the prompt as a bare argument.
+            argv = [*argv, prompt]
+
+        env = os.environ.copy()
+        profile = merged_config.get("profile")
+        if profile:
+            env["MU_BROWSER_PROFILE"] = str(profile)
+
+        temp_ref: Optional[Path] = None
+        if ref_image:
+            ref_path, temp_ref = self._write_ref_image(
+                ref_image, merged_config.get("ref_path")
+            )
+            env["MU_BROWSER_REF_PATH"] = str(ref_path)
+
+        try:
+            before = self._snapshot_images(out_dir)
+            deadline = time.monotonic() + timeout_s
+
+            try:
+                completed = subprocess.run(
+                    argv,
+                    shell=False,
+                    capture_output=True,
+                    text=True,
+                    timeout=max(0.0, deadline - time.monotonic()),
+                    env=env,
+                    check=False,
+                )
+            except subprocess.TimeoutExpired as e:
+                raise RuntimeError(
+                    f"BrowserBackend command {argv!r} timed out after {timeout_s:g}s."
+                ) from e
+            except OSError as e:
+                raise RuntimeError(
+                    f"BrowserBackend could not run command {argv!r}: {e}"
+                ) from e
+
+            if completed.returncode != 0:
+                stderr_lines = (completed.stderr or "").strip().splitlines()
+                tail = " | ".join(stderr_lines[-5:]) or "(no stderr)"
+                raise RuntimeError(
+                    f"BrowserBackend command {argv!r} exited with status "
+                    f"{completed.returncode}: {tail}"
+                )
+
+            new_file: Optional[Path] = None
+            while True:
+                candidates = [
+                    path
+                    for path, signature in self._snapshot_images(out_dir).items()
+                    if signature[1] > 0 and before.get(path) != signature
+                ]
+                if candidates:
+                    new_file = max(
+                        candidates, key=lambda p: (p.stat().st_mtime_ns, p.name)
+                    )
+                    break
+                if time.monotonic() >= deadline:
+                    break
+                time.sleep(poll_s)
+
+            if new_file is None:
+                raise RuntimeError(
+                    f"BrowserBackend command {argv!r} wrote no new image to "
+                    f"{out_dir} within {timeout_s:g}s."
+                )
+
+            data = new_file.read_bytes()
+            if not data.startswith(self.PNG_MAGIC):
+                logger.warning(
+                    "BrowserBackend output %s is not PNG; returning it as-is.", new_file
+                )
+            else:
+                logger.info("BrowserBackend produced %s (%d bytes).", new_file, len(data))
+            return data
+        finally:
+            if temp_ref is not None:
+                try:
+                    temp_ref.unlink()
+                except OSError:
+                    pass
+
+
 # Backend Registry
 _BACKEND_REGISTRY: Dict[str, Type[HeadshotBackend]] = {
     "mock": MockBackend,
     "diffusers": DiffusersBackend,
     "comfyui": ComfyUIBackend,
+    "browser": BrowserBackend,
 }
 
 
