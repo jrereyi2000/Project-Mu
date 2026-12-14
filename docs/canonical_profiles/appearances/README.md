@@ -110,6 +110,24 @@ output). `status` shows the table. `verify` checks files and transparency.
 provenance entry after a run. The tool is read-only over the tree except for
 `record`.
 
+## Web / AI Studio packets
+
+When the agy quota is unavailable, the same jobs can be run by hand in AI Studio
+(includes the ordered input images, which the consumer Gemini app handles less
+reliably for two-image edits):
+
+```
+python3 -m tools.appearance_packets build --zip   # per-job folders + index.csv + per-character zips
+python3 -m tools.appearance_packets status        # pending jobs
+python3 -m tools.appearance_packets ingest        # take downloads from _drops/
+```
+
+Each packet folder holds `01_…`, `02_…` in order, `prompt.txt`, `save_as.txt`
+and `packet.md`. The human uploads the images in order, pastes the prompt, runs
+once, renames the download to `save_as`, drops it in `_drops/`, then runs
+`ingest`, which verifies the PNG, moves it to the canonical path, records
+provenance and refreshes the preview. `packets/` and `_drops/` are git-ignored.
+
 ## Runner
 
 Each image is one offline Antigravity session (Nano Banana 3 sub-agent): exact
