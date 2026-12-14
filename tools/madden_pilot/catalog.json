@@ -674,6 +674,152 @@
       "todo": false,
       "exits": {}
     },
+    "DRAFT_CLASS_PROGRESS": {
+      "note": "MEASURED 2026-12-14 from JR's `load_draft.mov` (docs/reference/DRAFT_CLASS_IMPORT_FLOW.md, step 4): the black screen LOAD FILE opens straight onto — there is no overwrite confirmation. A bottom banner reads `DRAFT CLASS IMPORT`, a progress bar runs over a percentage that overwrites the frame (`26%` was captured), `Importing 450 players. Please wait…` sits above it, and `CANCEL` (circle) is the only hint at bottom-left. Nothing is pressed here: the game opens the draft board itself when the import finishes, so the job waits for a different screen. Listed BEFORE DRAFT_CLASS_MENU because the banner carries the words DRAFT CLASS, which the menu's own `all` would otherwise claim; the percentage redrawing the frame is why the words are the anchor and no `line_is` is used.",
+      "all": [
+        "DRAFT CLASS IMPORT"
+      ],
+      "any": [
+        "IMPORTING",
+        "PLEASE WAIT",
+        "PLAYERS"
+      ],
+      "none": [
+        "FILE NAME",
+        "KEEP AUTO GENERATED ROOKIES",
+        "TOP 10 PROSPECTS"
+      ],
+      "options": [],
+      "confirm_ok": []
+    },
+    "DRAFT_CLASS_FILES": {
+      "note": "MEASURED 2026-12-14 from `load_draft.mov` (DRAFT_CLASS_IMPORT_FLOW.md step 3): the class file table, tab chip still reading `DRAFT CLASS`. Columns are `FILE NAME | DATE | TYPE`; the recorded row read `CFB2027 | 12/11/2026 | Draft Class`. The displayed name drops the `CAREERDRAFT-` prefix, so the staged fixed name `CAREERDRAFT-DRAFTCLASS` shows as `DRAFTCLASS` and no year is on screen (JR's D9/D10). Footer: `X` LOAD FILE, `Y` DELETE FILE, `B` BACK — the pilot's Space is `X` on the selected row. The table IS the import step (there is no separate load menu). `confirm_ok` names only the one row this route stages, so an empty table (`NO FILES`), a second row from outside the run, or any other file name is a stop and never a guess; DELETE FILE is `Y` and is deliberately not a confirmable label. Listed after the progress banner (which carries DRAFT CLASS) and before the menu, whose `all` the row's own `Draft Class` TYPE cell would otherwise satisfy.",
+      "all": [
+        "FILE NAME",
+        "TYPE"
+      ],
+      "any": [
+        "LOAD FILE",
+        "NO FILES",
+        "DRAFTCLASS"
+      ],
+      "none": [
+        "IMPORT LOCAL FILE",
+        "DRAFT CLASS IMPORT"
+      ],
+      "options": [
+        "DRAFTCLASS"
+      ],
+      "default": "DRAFTCLASS",
+      "nav": "vertical",
+      "highlight": "border",
+      "confirm_ok": [
+        "DRAFTCLASS"
+      ],
+      "exits": {
+        "DRAFT_CLASS_PROGRESS": [
+          [
+            "confirm",
+            "DRAFTCLASS"
+          ]
+        ]
+      }
+    },
+    "DRAFT_CLASS_MENU": {
+      "note": "MEASURED 2026-12-14 from `load_draft.mov` (DRAFT_CLASS_IMPORT_FLOW.md step 2): the tab chip reads `DRAFT CLASS` and three rows sit under it with the first highlighted — `KEEP AUTO GENERATED ROOKIES`, `SELECT FROM THE DOWNLOAD CENTER`, `IMPORT LOCAL FILE` — with a description pane on the right (`A` SELECT, `B` BACK, plus DOWNLOAD/INSPECT hints). The measured route is two Downs (they clamp on the last row) then Space on `IMPORT LOCAL FILE`. Space may be confirmed on that one label only: `KEEP AUTO GENERATED ROOKIES` is not forbidden, but it is the do-nothing row and is never confirmed, and confirm_on's border read must also show it selected before any Space. Listed after DRAFT_CLASS_FILES (and its `any` gate names the three rows): the tab chip's DRAFT CLASS also stands on the file-list frame, which the file list must claim first, so ordering — not a `none` word — keeps the two apart.",
+      "all": [
+        "DRAFT CLASS"
+      ],
+      "any": [
+        "KEEP AUTO GENERATED ROOKIES",
+        "SELECT FROM THE DOWNLOAD CENTER",
+        "IMPORT LOCAL FILE"
+      ],
+      "none": [
+        "DRAFT CLASS IMPORT"
+      ],
+      "options": [
+        "KEEP AUTO GENERATED ROOKIES",
+        "SELECT FROM THE DOWNLOAD CENTER",
+        "IMPORT LOCAL FILE"
+      ],
+      "default": "KEEP AUTO GENERATED ROOKIES",
+      "nav": "vertical",
+      "highlight": "border",
+      "confirm_ok": [
+        "IMPORT LOCAL FILE"
+      ],
+      "exits": {
+        "DRAFT_CLASS_FILES": [
+          [
+            "highlight",
+            "IMPORT LOCAL FILE"
+          ],
+          [
+            "confirm",
+            "IMPORT LOCAL FILE"
+          ]
+        ]
+      }
+    },
+    "DRAFT_BOARD": {
+      "note": "MEASURED 2026-12-14 from `load_draft.mov` (DRAFT_CLASS_IMPORT_FLOW.md step 5): the draft board the game opens by itself when the import finishes — the run does not navigate here. Table header `FAV | RANK | +/- | NAME | POS | AGE | PROJ | TALENT | SCOUTED % | ARCHETYPE | AWR | CAR`, with the selected prospect's card (`JEREMIAH SMITH`, `WR`, `223 LBS`, `6'3\"`, `OHIO STATE`) and the imported class listed unscouted (`0%`). A first-time franchise draws a tutorial callout over it at t≈15 s: `Reveal Through Scouting / Information like a player's Archetype and talent range will be revealed once the player has a high enough scouted %.` — Space dismisses it (JR, 2026-12-14), so that reading is an `also` for a frame whose table header the callout covers. Space is never pressed on the board itself (`confirm_ok` empty); the route's key here is Back to the scouting board. Not the draft-week DRAFT_HUB, which is the tab row plus START THE NFL DRAFT.",
+      "all": [
+        "FAV",
+        "ARCHETYPE"
+      ],
+      "any": [],
+      "none": [
+        "TOP 10 PROSPECTS",
+        "HIRE SCOUTS",
+        "START THE NFL DRAFT",
+        "DRAFT CLASS IMPORT"
+      ],
+      "also": [
+        {
+          "all": [
+            "REVEAL THROUGH SCOUTING"
+          ],
+          "any": []
+        }
+      ],
+      "options": [],
+      "confirm_ok": [],
+      "exits": {
+        "SCOUTING_BOARD": [
+          [
+            "back",
+            1
+          ]
+        ]
+      }
+    },
+    "SCOUTING_BOARD": {
+      "note": "MEASURED 2026-12-14 from `load_draft.mov` (DRAFT_CLASS_IMPORT_FLOW.md step 6): the first Back from the draft board lands here, not on the hub — `TOP 10 PROSPECTS` cards with portraits and the team-needs rail (`HIRE SCOUTS → REGIONAL SCOUTING → NATIONAL SCOUTING → SUPER-FOCUS SCOUTING → PRIVATE WORKOUTS`). It is catalogued so the route can prove each hop instead of repeating Back: the second Back is spent only after this screen reads. Space is never pressed here (`confirm_ok` empty); the one key is Back to HUB_WEEKLY. A Back on the hub opens the quit dialog, which is why the job never sends one from there.",
+      "all": [
+        "TOP 10 PROSPECTS"
+      ],
+      "any": [
+        "HIRE SCOUTS",
+        "REGIONAL SCOUTING",
+        "NATIONAL SCOUTING",
+        "PRIVATE WORKOUTS"
+      ],
+      "none": [
+        "FAV",
+        "ARCHETYPE"
+      ],
+      "options": [],
+      "confirm_ok": [],
+      "exits": {
+        "HUB_WEEKLY": [
+          [
+            "back",
+            1
+          ]
+        ]
+      }
+    },
     "SAVEPOINT_DIALOG": {
       "note": "Seen 2026-11-10 (P2-02): Tab (Create Savepoint) opens a SAVE AS list \u2014 FILE NAME / DATE / TYPE, 'NEW...' selected at the top and the saves newest first below (matching the folder's mtime order). Select a TUNE-* name to overwrite it, or NEW... to type a new one (the name entry dialog is not catalogued yet). Space saves, Backspace backs out.",
       "all": [
