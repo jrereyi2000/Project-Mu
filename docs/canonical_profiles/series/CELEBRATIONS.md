@@ -46,38 +46,35 @@ verified.
 
 ## Can it be done in the game? (review, 2026-12-13)
 
-**The field exists.** Both saves store a per-player **`PLYR_CELEBRATION`**
-integer on the `Player` record: Madden 27 (`CAREER-MU2026`, 3,325 players,
-0–100 distinct values) and CFB 27 (`DYNASTY-TEMP`; Franklin reads 65). It
-is editable with our save tooling. The schema does not expose the enum, so
-the value-to-animation mapping is empirical.
+**The field exists, but it is not the signature slot.** Both Madden 27 and
+CFB 27 carry a per-player **`PLYR_CELEBRATION`** integer (Madden
+`CAREER-MU2026` 0–100 distinct values; CFB `DYNASTY-TEMP`, Franklin 65),
+and our save tooling can edit it. But the field is a **generic celebration
+ID**: the known signature values are shared by many players (83 by 94
+players, 87 by 111, 85 by 185), and the signature animation is a
+player-specific asset read by the game's `SignatureCelebrationController`.
+Editing the field changes a player's generic celebration; it does not give
+a custom player Caleb Williams' Iceman.
 
-**Madden 27 has two layers.** Standard celebrations (Upstream, Classic
-Spike, Griddy, Point At Fans, 2 Fly, On The Clock, Free Throw, etc.) and
-**player-specific signature celebrations** triggered with RS Up — Caleb
-Williams' "Iceman" (value 83 in the save), Shedeur Sanders' watch (97),
-Lamar Jackson (87), Aaron Rodgers (85). The field is the assignment.
+**The public list is in
+[`MADDEN_27_CELEBRATIONS.md`](MADDEN_27_CELEBRATIONS.md)**: 47 standard
+celebrations and 18 player-specific signatures (Caleb's Iceman, Shedeur's
+watch, Lamar's dance, Mahomes' jump/wipe/flex, CeeDee's Peek-A-Boo,
+Jameis's Eat a W, Saquon's and Kelce's running celebrations, Rodgers's
+four, and the rest).
 
 **Our moves are not in the standard list.**
-- **Franklin, two fingers (Deuce):** no confirmed two-finger celebration;
-  "2 Fly" is the closest candidate and needs a test.
+- **Franklin, two fingers (Deuce):** "2 Fly" is the closest generic.
 - **Davis, six fingers or dice (Six):** no six-finger or dice animation;
-  the closest is "Point At Fans" or "2 Fly."
+  "Point At Fans" is the generic fallback.
 - **Crawford, the Archer:** no archery animation; "Swing For The Fences"
-  (a swing) or "Free Throw" are the nearest, and neither is a bow.
+  is the nearest, and it is a swing, not a bow.
 
-**What this means.** The exact moves are story-side today. The save can
-assign an existing celebration; it cannot create a new animation. We can
-either choose the closest animation per player or leave the field alone
-and let the game use its default. **Rookies** are not blocked by the field
-(it exists for every player), but whether the signature prompt appears for
-a custom player is a game rule, not a save rule.
-
-**Test plan (needs the PC/Madden, one scratch save):** clone a
-`CAREER-TUNE-*` save, set a generic player's `PLYR_CELEBRATION` to 83
-(Iceman) and to a candidate (2 Fly / Swing For The Fences), load, score,
-press RS Up, and record what plays. Repeat once in a CFB 27 scratch save
-for Franklin. Until that test, do not promise an encoded move.
+**What this means.** The exact moves are story-side. A custom signature is
+not available through the save field, so the in-game celebration will be a
+generic one unless the game itself gives the player a signature. A scratch
+save test can still confirm what `PLYR_CELEBRATION` changes (pick a value,
+score, press RS Up); it will not create the Iceman for a custom player.
 
 ## Open questions for JR
 
@@ -86,5 +83,7 @@ for Franklin. Until that test, do not promise an encoded move.
   the Apollo article, then the Archer; number 10. The USC teammate who
   coins Apollo is left to the weekly timeline.
 - Whether Davis's dice-roll alternate or the six-finger tap is the one.
-- Who runs the `PLYR_CELEBRATION` test on a scratch Madden/CFB save, and
-  which closest animations we accept if the exact moves do not exist.
+- Which closest generic celebrations we accept for Franklin (2 Fly),
+  Davis (Point At Fans) and Crawford (Swing For The Fences), if any.
+- Whether a scratch-save test of `PLYR_CELEBRATION` is still worth running
+  to see the generic behavior, knowing it cannot assign a signature.
