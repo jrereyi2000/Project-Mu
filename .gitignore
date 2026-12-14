@@ -16,6 +16,7 @@ docs/canonical_profiles/appearances/characters/*/sheet/
 docs/canonical_profiles/appearances/_inbox/
 docs/canonical_profiles/appearances/packets/
 docs/canonical_profiles/appearances/_drops/
+docs/canonical_profiles/appearances/_viewer/
 data/*
 !data/scouting/
 !data/history/

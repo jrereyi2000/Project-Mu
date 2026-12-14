@@ -133,6 +133,18 @@ moves it to the canonical path, records provenance and refreshes the preview.
 A job whose inputs have not been generated yet is skipped until they exist.
 `packets/` and `_drops/` are git-ignored.
 
+## Viewer
+
+A throwaway local gallery of everything generated so far:
+
+```
+python3 -m tools.appearance_viewer
+python3 -m http.server 8000 --directory docs/canonical_profiles/appearances/_viewer
+```
+
+`_viewer/` is git-ignored: 512px thumbnails grouped by character, with each card
+linking to the full PNG through a symlink. Delete the folder when done.
+
 ## Runner
 
 Each image is one offline Antigravity session (Nano Banana 3 sub-agent): exact
