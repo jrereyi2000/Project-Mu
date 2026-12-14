@@ -113,7 +113,7 @@ Read from `load_draft.mov` (JR's recording, 2026-12-14; full route and every lab
 2. From the Week-1 hub, press the draft-class card's action (**controller X; the pilot's Space**) to open `DRAFT_CLASS_MENU`, move down twice and select `IMPORT LOCAL FILE`.
 3. On `DRAFT_CLASS_FILES`, assert the table holds exactly one row (an empty table reads `NO FILES`); press **X** (pilot Space) on it.
 4. Wait through the `DRAFT CLASS IMPORT … Importing N players` banner. There is no overwrite confirmation.
-5. **The game opens the draft board itself.** A first-time franchise may draw a tutorial callout over it; dismiss it, then **Back** to the scouting board and **Back** again to the hub, verifying each hop by its screen rather than repeating Back — Back on the hub opens the quit dialog.
+5. **The game opens the draft board itself.** A first-time franchise may draw a tutorial callout over it; **Space** dismisses it (JR, 2026-12-14), then **Back** to the scouting board and **Back** again to the hub, verifying each hop by its screen rather than repeating Back — Back on the hub opens the quit dialog.
 6. Return `{season, staged, entries, selected, players: N, imported_at}`.
 
 Registered as `JOBS["draft-class"]` and `python3 -m tools.madden_pilot draft-class --season N [--dry-run]`. `--dry-run` stages nothing, presses nothing and prints the route it would take.
