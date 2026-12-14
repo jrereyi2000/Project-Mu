@@ -22,6 +22,7 @@ projected slot move with them, and the class's position composition lands where 
 - D5 **Every class** runs the tryouts, not only a class whose composition is out of tolerance — the projection is about the player, and the composition gate is how it is checked.
 - D6 **The tryout reaches the draft coverage** as a combine note; the event row is already readable by the writers.
 - D7 **A scan that overwrites the position is corrected only when the event exists and disagrees**, never for a player Mu did not move.
+- D8 **The save edit is accepted**: JR has made position/archetype changes to players before and Madden takes them (2026-12-14), so R1/R2/R6 are answered without a spike. The first `apply` on a clone still reads both fields back as a test.
 
 ---
 
@@ -119,16 +120,16 @@ the stored events back. `--dry-run` never writes.
 
 | # | Risk or unknown | How we find out | If it goes wrong |
 |---|---|---|---|
-| R1 | Madden may reject a mid-offseason `Position` edit for a Draft-status player. | `apply` on a `CAREER-TUNE-*` clone, then a load and a scan. | The move is dropped for that class and the plan says so; the composition stays as imported. |
-| R2 | `PlayerType` must be a legal archetype for the new position, or the game misreads the player. | The read-back checks `PlayerType` against `ovr_weights.slots["SS"]`/`["FS"]`. | Refuse the write for that player and report it. |
+| R1 | ~~Madden may reject a mid-offseason `Position` edit for a Draft-status player.~~ **Answered (JR, 2026-12-14): accepted — he has made edits like this before.** | The first `apply` on a clone reads both fields back. | The move is dropped for that class and the plan says so; the composition stays as imported. |
+| R2 | `PlayerType` must be a legal archetype for the new position, or the game misreads the player. **Confirmed as the rule to enforce (JR's prior edits carried it).** | The read-back checks `PlayerType` against `ovr_weights.slots["SS"]`/`["FS"]`. | Refuse the write for that player and report it. |
 | R3 | The thresholds are fitted on one class. | `plan` prints the thresholds and the distribution they came from; the 2028 and 2029 classes are run as a check. | Thresholds become a stored constant JR tunes, like the shape gate's. |
 | R4 | 13 moves at −1 OVR each shift the class level by ~0.03, so the level gate is untouched — but a bad rule could move a top player. | The `ovr_cap_pct` floor and a per-class cap on moves (`MAX_MOVES`, default 20). | The cap stops a runaway rule. |
 | R5 | The board re-rank could disagree with the captured `projected_pick`. | `plan` prints both orders for the moved players. | Mu's board order wins (it already does for scouting), and the difference is reported. |
-| R6 | A later Madden board scan could overwrite the new position with the old one. | Check the scan after `apply` on a clone. | The event's position is re-applied on the next load, or the move is made permanent at DRAFT. |
+| R6 | A later Madden board scan could overwrite the new position with the old one. **Answered (JR, 2026-12-14): edits persist.** | The first live scan after `apply` is read back. | The event's position is re-applied on the next load, or the move is made permanent at DRAFT. |
 
-**Spike first:** apply one tryout to a `CAREER-TUNE-*` clone (R1/R2/R6), load it, scan the board, and confirm the
-position, the archetype and the board order all read back. Nobody builds until that is answered — it is the one
-question that decides whether this subsystem writes to the save at all.
+**Spike: answered** (JR, 2026-12-14) — he has made position/archetype edits to players before and Madden accepts them, so
+R1/R2/R6 are not gated on a separate run. The first `apply` on a `CAREER-TUNE-*` clone still reads `Position` and
+`PlayerType` back through `pc_save_reader` as an ordinary test, and the first live board scan is read once.
 
 ## 4. Tests (synthetic, no live DB)
 
