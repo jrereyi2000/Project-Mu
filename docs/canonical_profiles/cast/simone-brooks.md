@@ -14,8 +14,8 @@ a man until she falls for one. The name is JR's; everything else below is
 ## One line
 
 The biggest actress in the world — a self-made baddie who says she does
-not need a man, until she falls for one and melts into the biggest lover
-girl alive.
+not need a man, until she falls for one and melts, quietly and
+completely, into the biggest lover girl alive.
 
 ## Identity
 
@@ -88,11 +88,23 @@ supply hers. Do not write face-level description.
   man" without the man-hating. She likes men; she just has never needed
   one. She keeps her options, keeps her schedule, keeps her heart behind
   the work.
-- **The melt:** when she falls for Trey, the exterior cracks. The baddie
-  becomes the biggest lover girl alive — soft, obsessed, affectionate,
-  all-in. She wants him in the room, on the trip, in the story. She posts
-  him. She says "my man" and means it. The world watches the ice queen
-  melt and cannot get enough of it.
+- **Why she stays away at first:** his reputation is a red flag, and the
+  scrutiny is a second one. She has watched famous men use famous women
+  as a rebrand; she will not be a chapter in his. She keeps her distance
+  until he proves — privately, over time — that he is not the persona.
+- **The melt:** it is not a performance. She does not turn into a
+  different woman in public, does not post him every day, does not gush
+  in interviews. The shift is quieter and more noticeable for it: she
+  makes room in her schedule, she shows up, she looks at him like the
+  room is empty, she says less about him than anyone expects. The people
+  close to her see it first; the public sees enough to speculate.
+- **The backlash:** the shift costs them. Her fandom does not want her
+  with a playboy; his reputation makes him the villain of the story; his
+  own fans resent the woman who "changed" him. Trey takes the worst of it
+  — the cheating jokes, the "another one" posts, the think pieces — and
+  the noise gets into the relationship. They fight about what to say,
+  what to post, whether to be seen. The melt is quiet; the backlash is
+  loud.
 - **How she flirts:** direct, teasing, a hand on the arm, a plan she has
   already made. She does not wait to be asked; she asks.
 - **How she dates:** fast to want, slow to trust. She tests whether you
@@ -181,20 +193,22 @@ supply hers. Do not write face-level description.
   attaching, "I don't need a man." The world knows the image; almost
   nobody knows the woman.
 - **~2038 (Davis at 28):** they meet at a charity event or a premiere
-  after-party; she is unimpressed by the playboy; he is intimidated and
+  after-party; she is unimpressed by the playboy, and the certainty of
+  backlash is a second reason to keep her distance; he is intimidated and
   then persistent; she makes him wait.
-- **2038–39:** he quits the womanizing for real; the courtship is private
-  and then very public; she melts; the lover girl emerges; the power
-  couple forms.
+- **2038–39:** he quits the womanizing for real; the courtship is private;
+  she melts quietly; the public notices anyway; the backlash lands and
+  Trey takes the worst of it; the noise tests the relationship; they
+  weather it; the power couple forms.
 - **Later:** marriage (TBD); the work continues; she does not become a
   WAG — she becomes the biggest lover girl with a career.
 
 ## Phone persona
 
 Verified, extremely online: the work, the glam, the causes, the fandom;
-after Trey, him. Brand deals and campaigns are part of the public life;
-she is a celebrity, not an influencer. DMs managed, the ones she answers
-are hers.
+after Trey, him — rarely, on her terms. She never becomes a couple
+account. Brand deals and campaigns are part of the public life; she is a
+celebrity, not an influencer. DMs managed, the ones she answers are hers.
 
 ## Continuity notes
 
@@ -202,7 +216,10 @@ are hers.
   brand. Brand deals, covers and a fandom are canon; "content creator" is
   not.
 - The baddie exterior is real, not a pose; the melt is real, not a
-  weakness. Write the contrast.
+  weakness. Write the contrast: the melt is quiet, the backlash is loud.
+- The backlash is a canon pressure on the relationship, not a one-week
+  tabloid beat; it is part of why she stays away and part of what they
+  have to survive.
 - **No appearance invention.** Her likeness enters the bible only when JR
   supplies the image.
 
@@ -212,6 +229,6 @@ are hers.
   the Oscar at 24).
 - Film-first, stage-first, or both; the exact awards shape.
 - The meeting: charity event, premiere, or something else.
-- How loud the melt is in public — does she post him immediately, or does
-  the world find out slowly?
+- How the backlash plays: which fandom is louder, what the tabloids
+  fixate on, whether it follows them into 2039.
 - How long the courtship runs, and when the marriage happens.

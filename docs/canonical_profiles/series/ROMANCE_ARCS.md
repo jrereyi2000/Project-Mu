@@ -13,7 +13,7 @@ of the three is the same story.
 | Player | College | NFL | Endgame |
 |---|---|---|---|
 | **Franklin** | Amaya Reed through UL Monroe; she ends it at the Oregon transfer (Jan 2029). At Oregon he dates around and almost always has a girlfriend — serial relationships, not a playboy. | Continues; the status makes it easy. | **Camila Pruitt**, the newsroom's own Panthers beat reporter (`@CamilaPruitt`) — warm, Southern, extroverted, the yin to his quiet — introduced in **2032** when Franklin and Davis are drafted by Carolina; a slow burn of a couple of seasons; eventual wife. Exact timing unknown. |
-| **Davis** | Serial dater and promiscuous, as his fame and personality allow; college girls, then IG models, then celebrities. | The NFL's most infamous playboy; the gauntlet continues. | At **~28 (2038)** he meets **Simone Brooks**, an Oscar-winning actor at the top of her field — the baddie who melts into the biggest lover girl alive; he quits the womanizing; they become a power couple. |
+| **Davis** | Serial dater and promiscuous, as his fame and personality allow; college girls, then IG models, then celebrities. | The NFL's most infamous playboy; the gauntlet continues. | At **~28 (2038)** he meets **Simone Brooks**, an Oscar-winning actor at the top of her field — the baddie who melts, quietly; he quits the womanizing; the backlash is loud; they become a power couple. |
 | **Crawford** | **Freshman year at USC (2031–32): the eventual wife is introduced somewhere in the college crowd** — many named people, multiple girlfriends, on/off relationships, none of them obviously the one. | His early relationships do not last either. | The eventual wife is **already named and on the page**, one of the women in the USC seed roster in [`COLLEGE_CASTS.md`](COLLEGE_CASTS.md); JR picks at the reveal, which is the act of attaching her face (his image) to the name. |
 
 **The flip (JR, 2026-12-14):** the old design had Franklin the serial
@@ -64,12 +64,16 @@ flagged below.)*
   stage-trained, prestige-first, arguably the biggest actress in the
   world, online and everywhere but not an influencer. She is the baddie
   girl boss: independent, "I don't need a man," not a man-hater. She is
-  not impressed by the playboy. He pursues; she tests; he quits the
-  womanizing for real; she melts — the exterior cracks, and the biggest
-  lover girl alive comes out. The world watches the ice queen go soft.
-- **Tropes:** baddie → lover girl; she is unimpressed first
+  not impressed by the playboy, and the certainty of backlash is a second
+  reason to keep her distance. He pursues; she tests; he quits the
+  womanizing for real; she melts — quietly, not as a performance. The
+  public notices anyway, and the backlash lands: her fandom hates the
+  playboy, his fans resent the woman who "changed" him, and Trey takes the
+  worst of it. The noise gets into the relationship; they fight about it
+  and weather it.
+- **Tropes:** baddie → lover girl (quietly); she is unimpressed first
   (enemies-to-lovers energy), he pursues, she makes him wait; he changes
-  for real; she falls harder and louder; the power couple forms on her
+  for real; she falls harder in private; the power couple forms on her
   terms.
 
 ## Crawford — the college crowd
