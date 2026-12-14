@@ -346,10 +346,12 @@ def test_a_class_with_too_many_cornerbacks_fails_composition():
 
 
 def test_a_named_group_with_no_rows_fails_and_an_unnamed_group_never_does():
-    rows = [r for r in on_curve_rows() if r["position"] != "LS"]
+    # WR is a big share, so a class with none of them is a real composition failure (LS's 0.4% share is smaller
+    # than the tolerance and could not fail this way).
+    rows = [r for r in composition_rows() if r["position"] != "WR"]
     sections = shape.compare(rows, weights=WEIGHTS)
     comp = sections["composition"]
-    missing = next(e for e in comp["entries"] if e["gate"] == "LS")
+    missing = next(e for e in comp["entries"] if e["gate"] == "WR")
     assert missing["n"] == 0 and missing["actual"] == 0 and not missing["pass"]
 
     for row in rows:

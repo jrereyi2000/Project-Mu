@@ -153,14 +153,15 @@ EXPECTED = {
     "weight": dict(WEIGHT_BANDS),
 }
 
-# Expected composition (§2.5): each position group's share of a class, from **Madden's own generated draft
-# class** (CAREER-TUNE-FATBASE-AUTOSAVE, 389 prospects, read 2026-12-14) — the engine's own idea of a rookie
-# class, not a round number. `COMPOSITION_TOLERANCE` is an absolute share (2 percentage points). Both are
-# judgement calls JR tunes; a group the table does not name is reported and never fails.
+# Expected composition (§2.5): each position group's share of a draft class, from **real NFL drafts** —
+# `data/history/.cache/nflverse_draft_picks.csv`, seasons 2015–2026, shares averaged per class (mean 256.5 picks a
+# class), Madden positions mapped onto the project's groups. Madden's own generated class was tried first and is a
+# worse reference: it averages 2.1 share points from reality against this class's 1.8 (measured 2026-12-14), and it
+# carries 3.1% long snappers against a real 0.4%. `COMPOSITION_TOLERANCE` is an absolute share. Both are judgement
+# calls JR tunes; a group the table does not name is reported and never fails.
 EXPECTED_COMPOSITION = {
-    "LB": 0.118, "IOL": 0.108, "WR": 0.108, "RB": 0.105, "OT": 0.098, "EDGE": 0.093,
-    "CB": 0.077, "S": 0.077, "TE": 0.057, "QB": 0.054, "DT": 0.046, "LS": 0.031,
-    "P": 0.015, "K": 0.013,
+    "WR": 0.128, "IOL": 0.117, "LB": 0.115, "S": 0.109, "DT": 0.097, "CB": 0.094, "RB": 0.084,
+    "EDGE": 0.081, "TE": 0.059, "OT": 0.054, "QB": 0.045, "P": 0.008, "K": 0.008, "LS": 0.004,
 }
 COMPOSITION_TOLERANCE = 0.02
 

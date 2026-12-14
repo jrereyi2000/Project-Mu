@@ -166,7 +166,7 @@ def report(rows, sections, draft_season=None, source=None):
     lines += [""] + _entry_table("Position shape (mean OVR by group)",
                                  ("group", "actual", "expected", "tolerance"), sections["position"]["entries"])
     comp = sections["composition"]
-    lines += [""] + _entry_table("Composition (share of the class by group, vs Madden's generated class)",
+    lines += [""] + _entry_table("Composition (share of the class by group, vs real NFL drafts 2015-2026)",
                                  ("group", "actual", "expected"), comp["entries"], width=12, digits=3)
     if comp.get("class_size"):
         lines.append(f"  class size {comp['class_size']}")
