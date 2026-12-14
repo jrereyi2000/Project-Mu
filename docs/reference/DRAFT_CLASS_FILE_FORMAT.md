@@ -26,12 +26,44 @@ order is not established. Everything under "measured" was checked against the by
   `JEREMIAH SMITH / WR / 223 LBS / 6'3" / OHIO STATE`, `AGE 21`, projected `TOP 5`, and the other nine
   names in the Top 10 with their positions, colleges and projections.
 
-## Open
+## The rating block, solved (2026-12-14)
+
+With the 2027 class imported once (`CAREER-DEC14-05h45m11a-AUTOSAVE`), the file and the save are a Rosetta
+stone: each record's **first-name string is the anchor**, and the 55 ratings start at **anchor + 86**, in this
+fixed order (61 bytes; offsets 26, 39 and 57–60 hold non-rating fields):
+
+| off | rating | off | rating | off | rating |
+|---|---|---|---|---|---|
+| 0 | Acceleration | 19 | KickReturn | 38 | RunBlock |
+| 1 | Agility | 20 | LeadBlock | 40 | SpectacularCatch |
+| 2 | Awareness | 21 | *(not a rating)* | 41 | Speed |
+| 3 | BCVision | 22 | ManCoverage | 42 | SpinMove |
+| 4 | BlockShedding | 23 | PassBlockFinesse | 43 | Stamina |
+| 5 | BreakSack | 24 | PassBlockPower | 44 | StiffArm |
+| 6 | BreakTackle | 25 | PassBlock | 45 | Strength |
+| 7 | Carrying | 26 | *(not a rating)* | 46 | Tackle |
+| 8 | Catching | 27 | PlayAction | 47 | ThrowAccuracyDeep |
+| 9 | CatchInTraffic | 28 | PlayRecognition | 48 | ThrowAccuracyMid |
+| 10 | ChangeOfDirection | 29 | PowerMoves | 49 | ThrowAccuracy |
+| 11 | FinesseMoves | 30 | Press | 50 | ThrowAccuracyShort |
+| 12 | HitPower | 31 | Pursuit | 51 | ThrowOnTheRun |
+| 13 | ImpactBlocking | 32 | Release | 52 | ThrowPower |
+| 14 | Injury | 33 | DeepRouteRunning | 53 | ThrowUnderPressure |
+| 15 | JukeMove | 34 | MediumRouteRunning | 54 | Toughness |
+| 16 | Jumping | 35 | ShortRouteRunning | 55 | Trucking |
+| 17 | KickAccuracy | 36 | RunBlockFinesse | 56 | ZoneCoverage |
+| 18 | KickPower | 37 | RunBlockPower | 57–60 | *(not ratings)* |
+
+Validated across all 450 prospects: **99.8% of the 24,750 fields are byte-identical** to the save's ratings.
+Record order is the board order (the first record is board rank 1). `LongSnap` is not in the block (offset 21 is
+0% match and is a different field), so a reader takes it as 0, which is right for every position but long snapper.
+
+## Still open
 
 | # | Question | Why it matters |
 |---|---|---|
-| Q1 | Which of the ~61 bytes is which rating, and in what order? | `draft_class_shape.compare` needs a `ratings` dict per row for `ovr_weights.predict_ovr`; without the order there is no self-consistency gate and no level gate by position. |
-| Q2 | Where are position, college, height, weight, age and dev trait stored? | The board shows them, so they are in the record; the fit report needs them as columns. |
+| Q1 | ~~Which of the ~61 bytes is which rating?~~ **Solved** — see the table above. | — |
+| Q2 | Where are position, college, height, weight, age and dev trait stored? | The board shows them, so they are in the record; the fit report needs them as columns. Not in the 61-byte block and not within 200 bytes of the name, so a reader still has to find them. |
 | Q3 | Is the block a *CFB* rating scale or already Madden's? | Decides whether a translation is applied at all, and whether "too good/too bad" is a mapping question or a level question. |
 | Q4 | Does the file carry an OVR, or only ratings? | `PRIOR_PICK_OVR` is an OVR curve; ratings reproduce an OVR through `ovr_weights`, so either works, but the check differs. |
 
