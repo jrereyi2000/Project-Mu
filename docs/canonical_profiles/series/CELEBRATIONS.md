@@ -44,37 +44,30 @@ verified.
   arrive. Until verified, the celebrations live in the story, not the
   save.
 
-## Can it be done in the game? (review, 2026-12-13)
+## Can it be done in the game? — CLOSED (infeasible)
 
-**The field exists, but it is not the signature slot.** Both Madden 27 and
-CFB 27 carry a per-player **`PLYR_CELEBRATION`** integer (Madden
-`CAREER-MU2026` 0–100 distinct values; CFB `DYNASTY-TEMP`, Franklin 65),
-and our save tooling can edit it. But the field is a **generic celebration
-ID**: the known signature values are shared by many players (83 by 94
-players, 87 by 111, 85 by 185), and the signature animation is a
-player-specific asset read by the game's `SignatureCelebrationController`.
-Editing the field changes a player's generic celebration; it does not give
-a custom player Caleb Williams' Iceman.
+**Decision (JR, 2026-12-13): custom player-specific signatures cannot be
+assigned this way. The path is closed.**
 
-**The public list is in
-[`MADDEN_27_CELEBRATIONS.md`](MADDEN_27_CELEBRATIONS.md)**: 47 standard
-celebrations and 18 player-specific signatures (Caleb's Iceman, Shedeur's
-watch, Lamar's dance, Mahomes' jump/wipe/flex, CeeDee's Peek-A-Boo,
-Jameis's Eat a W, Saquon's and Kelce's running celebrations, Rodgers's
-four, and the rest).
+The evidence: `PLYR_CELEBRATION` is the only celebration field in the
+save schema, and it is a **generic** celebration ID shared across dozens
+of players (83 by 94 players, 87 by 111, 85 by 185). There is no
+`SignatureCelebration` or `CelebrationId` field on the Player record and no
+celebration table in the save; the signature system is player-asset/code
+side. A save edit can change a player's generic celebration, not give a
+custom player Caleb Williams' Iceman.
 
-**Our moves are not in the standard list.**
-- **Franklin, two fingers (Deuce):** "2 Fly" is the closest generic.
-- **Davis, six fingers or dice (Six):** no six-finger or dice animation;
-  "Point At Fans" is the generic fallback.
-- **Crawford, the Archer:** no archery animation; "Swing For The Fences"
-  is the nearest, and it is a swing, not a bow.
+**What this means for the series:** the celebrations stay **story-side**.
+They are described in the chapters and the phone; the game shows a generic
+celebration (or the default) and that is accepted. No encoding project, no
+asset-swap experiment, no promise of a signature in the save. The full
+game list is in [`MADDEN_27_CELEBRATIONS.md`](MADDEN_27_CELEBRATIONS.md)
+for reference only.
 
-**What this means.** The exact moves are story-side. A custom signature is
-not available through the save field, so the in-game celebration will be a
-generic one unless the game itself gives the player a signature. A scratch
-save test can still confirm what `PLYR_CELEBRATION` changes (pick a value,
-score, press RS Up); it will not create the Iceman for a custom player.
+If we ever want a generic celebration assigned, the closest are **2 Fly**
+for Franklin's two fingers, **Point At Fans** for Six (the default
+fallback), and **Swing For The Fences** for the archer — but that is a
+cosmetic save edit, not a signature, and it is optional.
 
 ## Open questions for JR
 
@@ -83,7 +76,5 @@ score, press RS Up); it will not create the Iceman for a custom player.
   the Apollo article, then the Archer; number 10. The USC teammate who
   coins Apollo is left to the weekly timeline.
 - Whether Davis's dice-roll alternate or the six-finger tap is the one.
-- Which closest generic celebrations we accept for Franklin (2 Fly),
-  Davis (Point At Fans) and Crawford (Swing For The Fences), if any.
-- Whether a scratch-save test of `PLYR_CELEBRATION` is still worth running
-  to see the generic behavior, knowing it cannot assign a signature.
+- Optional only: assign a closest generic celebration (2 Fly, Point At
+  Fans, Swing For The Fences) or leave every player on the default.

@@ -111,12 +111,13 @@ signature values are shared by many players — 83 by 94 players, 87 by 111,
 custom player. Editing the field can change a player's **generic**
 celebration; it will not give a custom player Caleb's Iceman.
 
-**Consequence for our characters:** their exact moves (two fingers, six
-fingers, the archer) are not in the game, and a custom signature is not
-available through the save field. The closest generic celebrations are
-**2 Fly** for two fingers, **Point At Fans** for Six, and **Swing For The
-Fences** for the archer, if we want to assign anything at all. A test on a
-scratch save can confirm what the field actually changes.
+**Decision (JR, 2026-12-13): closed as infeasible.** Custom
+player-specific signatures cannot be assigned through the save (or by the
+field); the signature system is asset/code side. The story-side
+celebrations remain, and the game will show a generic celebration. The
+closest generics — **2 Fly** (two fingers), **Point At Fans** (Six),
+**Swing For The Fences** (the archer) — are optional cosmetic edits, not
+signatures.
 
 ## Sources
 
