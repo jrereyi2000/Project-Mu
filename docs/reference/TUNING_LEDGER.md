@@ -8,7 +8,7 @@ live run's history breaks (CLOSE_OUT_CHECKLIST §0).
 [`data/tuning/frozen.json`](../../data/tuning/frozen.json) (`schema: mu-tuning-ledger-v1`) from the **PROTORUNC**
 clearances, **P4-06/P4-07** (`Mu_MuSupersimP4Final.fbmod`, all 2,184 `ebx-set` recipe constants), **P3-02/P3-04a** progression `AGE_BAND_OFFSET`, **P3-08/M-3766** trade pacing, **RETIRE_ACTIVE_PLAN** (including `signed_max_age`),
 **P5-12** free-agency facility sensitivities (including `VET_AGE`, `EGO_ROOM_WORST`), **P7-01** roster limits, **P1-09/P1-10/P8-10** budgets, and the **`genscale-1`** offseason generation constants (`A4_OFFSEASON_GENERATION.md`).
-**P6-05 was declared 2026-12-13** (see the declaration subsection below): 13 versions are frozen by JR, constants unchanged; `genscale-1` was frozen by JR follow-up declaration the same day.
+**P6-05 was declared 2026-12-13** (see the declaration subsection below): all **14** versions are frozen by JR with no constant changed — the 13 P6-05 declarations, plus `genscale-1` by JR follow-up declaration the same day.
 
 ## The ledger's machinery (`db/migrations/2027_03_01_tuning_ledger.sql`)
 
@@ -98,7 +98,7 @@ Declared by JR on 2026-12-13 after the P6-04 RPLY dress-rehearsal window (2026�
 `data/tuning/seasons/RPLY/decisions_2028.md` is the cited report) and the long-horizon fit
 (`LONG_HORIZON_PROGRESSION_FIT_PLAN`, Run B verdict: **keep incumbent constants** — no constant
 changed; the exported `frozen.json` constants are byte-identical to the pre-freeze record, only
-`freezes` is populated). All 13 versions above plus `genscale-1` (frozen by JR follow-up declaration 2026-12-13, same run label, report_path `docs/reference/P6_05_FREEZE_DECLARATION.md`) are frozen (`frozen_by: JR`, run label `P6-05`);
+`freezes` is populated). All 13 versions above plus `genscale-1` (frozen by JR follow-up declaration 2026-12-13, same run label, report_path `docs/reference/P6_05_FREEZE_DECLARATION.md`) are frozen (`frozen_by: JR`, run label `P6-05`), 14 declarations in all;
 a change to any of them now needs a new version with its own receipt (S16). Recorded exceptions in the
 freeze notes: A5 is **FAILED_SHORT** (accepted by JR, M-4764 — 2027→2028 pair 14.1% on an
 expiring-cohort shrink; revisit only if a longer window sustains the mean below ~19.9%), and
@@ -109,7 +109,7 @@ replay are recorded under `genscale-1`.
 **The reasoning, the gate table and the long-fit figures are in
 [`P6_05_FREEZE_DECLARATION.md`](P6_05_FREEZE_DECLARATION.md)**, because the reports it cites are git-ignored.
 The scratch ledger used for the declaration (`mu_scratch_p605_freeze`) is reproducible from this file via
-`populate` alone: since `builder-221` (M-4773) `populate` restores the 13 declarations itself, and
+`populate` alone: since `builder-221` (M-4773) `populate` restores the 14 declarations itself, and
 `populate` → `export` is byte-identical to `frozen.json`.
 
 ---
@@ -131,7 +131,7 @@ The scratch ledger used for the declaration (`mu_scratch_p605_freeze`) is reprod
 | Free agency facility sensitivities (`P5-12`, including `VET_AGE`, `EGO_ROOM_WORST`) | `p5-12` | 8 | `docs/CLOSE_OUT_CHECKLIST.md` (`53a627d2`) | `M-3902` |
 | Active & offseason roster limits (`P7-01`) | `p7-01` | 2 | `docs/CLOSE_OUT_CHECKLIST.md` | `CAREER-MUBASE` |
 | Operational budgets (`INBOX_LLM_BUDGET_S`, `BASE_PATIENCE`) | `p8-10`, `p1-10` | 2 | `P8_PAGE_CHECKS_2026-11-12.md`, `P1_LATENCY_AND_INBOX_GATE.md` | `p8-09-presser`, `p1-10` |
-| Offseason generation, tuning databases only (`OFFSEASON_TUNE_RANGE[0..1]`, `_MAX_NEW`, `_MAX_OPEN`, `OFFSEASON_PASSES`, `_THETA_SCALE`, `draft_room.{MAX,TUNE_MAX}_DRAFT_DAY_PROPOSALS`) — **recorded, NOT frozen** | `genscale-1` | 8 | `docs/reference/A4_OFFSEASON_GENERATION.md` (§3/§5/§7) | `M-4773` |
+| Offseason generation, tuning databases only (`OFFSEASON_TUNE_RANGE[0..1]`, `_MAX_NEW`, `_MAX_OPEN`, `OFFSEASON_PASSES`, `_THETA_SCALE`, `draft_room.{MAX,TUNE_MAX}_DRAFT_DAY_PROPOSALS`) — **frozen by JR follow-up declaration 2026-12-13** | `genscale-1` | 8 | `docs/reference/A4_OFFSEASON_GENERATION.md` (§3/§5/§7) | `M-4773` |
 
 **Progression (`engines/progression.py`, P3-02 / P3-04a):** `AGE_BAND_OFFSET[0..5]` (`-0.86, -0.76, -0.65, -0.28, -0.19, -0.19`) from the 2035→2036 Madden backtest is recorded under `p3-04a` (`PROGRESSION_FIT_2026-11-12.md` §9: no cross-seed constant recommendation survived across seeds 0–2, so baseline holds).
 

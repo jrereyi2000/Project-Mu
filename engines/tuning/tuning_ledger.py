@@ -780,8 +780,8 @@ def restore_freezes(cur, freezes, *, replace=False):
                 continue
             if not replace:
                 raise FrozenVersion(
-                    f"{version} is already frozen by {existing['frozen_by']} with a different declaration; "
-                    f"pass replace to re-state the snapshot's")
+                    f"{version} is already frozen by {existing['frozen_by']}; the snapshot declares a different "
+                    f"declaration ({frozen_by}): a rebuild does not re-declare a freeze (use `freeze --replace`)")
             cur.execute(f"""UPDATE {FREEZES}
                                SET frozen_by = %s, frozen_at = now(), report_path = %s, run_label = %s, note = %s
                              WHERE version = %s""",
@@ -1314,7 +1314,10 @@ def populate_entries(cur, entries, *, set_by=None, replace=False, freezes=None):
 
     A frozen version is immutable here too: its constants are only re-stated from the snapshot when the stored row
     already says the same, and the declaration is restored verbatim — `frozen_by` included — so
-    `populate` → `export` reproduces `data/tuning/frozen.json` byte for byte. Returns the stored rows."""
+    `populate` → `export` reproduces `data/tuning/frozen.json` byte for byte. A declaration that differs from the
+    stored one is refused even under `replace`: `populate` is a rebuild, not a place to re-declare a freeze (that
+    is `freeze --replace`, an explicit act), so a snapshot cannot silently rewrite who froze a version
+    (M-4787 F2). Returns the stored rows."""
     actor_value = actor(set_by)
     frozen_now = {row["version"] for row in list_freezes(cur)}
     out = []
@@ -1338,7 +1341,7 @@ def populate_entries(cur, entries, *, set_by=None, replace=False, freezes=None):
             replace=replace,
         ))
     if freezes:
-        restore_freezes(cur, freezes, replace=True)
+        restore_freezes(cur, freezes, replace=False)
     return out
 
 

@@ -90,6 +90,9 @@ sides of the draft-day gate are in the ledger.
   restores the declaration.
 - **A change after the freeze needs a new version** with its own receipt (`add --constant … --version <new>
   --report <path> --run <label>`), a `diff <previous> <new>` in this document or `TUNING_LEDGER.md`, and JR's
-  word. Nothing in the 13 frozen versions is ever edited in place.
+  word. Nothing in the 14 frozen versions is ever edited in place.
 - **The scratch ledger is reproducible** from the committed file: `populate` alone (no manual `freeze` calls
-  anymore) on a `mu_scratch_*` database reproduces the 13 declarations, and `export --dsn` returns this file.
+  anymore) on a `mu_scratch_*` database reproduces the 14 declarations, and `export --dsn` returns this file.
+- **A rebuild is not a freeze** (M-4787 F2): `populate` refuses a snapshot whose declarations name a different
+  declarer (with or without `--replace`), so it cannot rewrite who froze a version; only `freeze --replace` is an
+  explicit re-declaration.

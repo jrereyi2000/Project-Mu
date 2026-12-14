@@ -15,7 +15,8 @@ prints what changed between two versions — the table a freeze declaration cite
 frozen one; a frozen version's rows are immutable, so a change after P6-05 needs a new version. `populate`
 restores the whole snapshot: its constants and, after them, the freeze declarations it carries, so a rebuild of
 `data/tuning/frozen.json` keeps the P6-05 freeze and `populate` then `export` is byte-identical to it; an offline
-`export` carries the committed declarations too.
+`export` carries the committed declarations too. `populate` is a rebuild, not a freeze: a snapshot whose
+declaration names a different declarer is refused (M-4787 F2), and only `freeze --replace` re-declares a version.
 
 Writes go to a `mu_scratch_*` database only, the rule the tuning tools share, and every write prints the target
 it wrote to. Reads are allowed anywhere. The store and its varchar/type rules live in
