@@ -29,19 +29,20 @@ faster than he can read it.
 - **Full name / goes by:** Ka'Von Franklin / Ka'Von, "22"
 - **Short forms:** "K-Von" (teammates, Monroe), "Von" (Amaya, Dre)
 - **Locker-room / friends' name:** K-Von
-- **Media / fan primary:** **"Anvil"** — proposed. Origin: a Sun Belt beat
-  writer after the Tulane game: "You don't tackle Franklin, you chip him.
-  He's an anvil." It fits the compact power and the broken-tackle numbers;
-  ULM fans adopt it during the 2028 season.
-- **Media / fan secondary:** **"Deuce"** — proposed. No. 22 in college and
-  No. 2 in the pros; the two-star grade becomes the number he owns rather
-  than a taunt. Fans after a two-TD game.
-- **Alternate:** **"Dozer"** (a fan account; runs through people, low and
-  steady).
-- **Number nickname:** "Deuce" (college 22, pro 2).
+- **Fan primary (proposed):** **"Deuce"** — No. 22 in college, No. 2 in
+  the pros; the two-star grade is the origin he owns rather than a taunt.
+  Simple, printable, and earned by the number change.
+- **Media name (proposed):** **"The Hammer"** — a teammate or strength
+  coach: "He's the hammer, not the nail." The broken tackles and the
+  power; an active force, not an object he is hit against.
+- **Alternates (proposed):** **"The Mule"** (Jerome and the levee: he
+  carries it thirty times and asks for the stairs), **"The Truck"** (a
+  force; Jerome's truck he fixes badly), **"The Fire Hydrant"** (a fan
+  name: 5'10", 205, low and immovable).
+- **Number nickname:** Deuce (college 22, pro 2).
 - **Numbers:** college **22**; **pro 2 (planned; supersedes the earlier
   26)**.
-- **Status:** proposed (JR to approve)
+- **Status:** proposed (JR to choose; Anvil and Dozer retired)
 
 ## Appearance (the likeness block)
 

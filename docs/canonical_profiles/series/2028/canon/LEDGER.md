@@ -23,9 +23,9 @@ is separate.
 
 | Character | Primary media/fan | Secondaries | Number | Locker room | Origin | Status |
 |---|---|---|---|---|---|---|
-| Franklin | Anvil | Deuce, Dozer | Deuce (22/2) | K-Von | beat writer after Tulane; No. 22/2; two-star origin | proposed |
+| Franklin | Deuce | The Hammer, The Mule, The Truck, The Fire Hydrant | Deuce (22/2) | K-Von | No. 22/2; two-star origin; teammate gives The Hammer; levee gives The Mule | proposed |
 | Davis | Six | — | Six (2030) | T | 8→6 sophomore 2030; gated on a scoring run | planned |
-| Crawford | Mainframe / Ten / Code / Professor | the unchosen three | Ten (college) | G, later Cap | teammate after a two-minute drive; jersey; coach; commentator | proposed |
+| Crawford | King George | GC10, The Marksman, The Franchise/General | GC10 (10) | G, later Cap | fan banner after a title run; color commentator for accuracy; jersey | proposed |
 | Whitfield | — | — | — | Whit | no nickname; coach | — |
 
 ## Retcons

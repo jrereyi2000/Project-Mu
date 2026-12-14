@@ -81,9 +81,9 @@ nickname. There is no "hates" list.
 
 | Character | Primary media/fan | Secondaries | Number | Locker room | Origin |
 |---|---|---|---|---|---|
-| **Franklin** | **"Anvil"** | "Deuce", "Dozer" (alternate) | "Deuce" (college 22, pro 2) | K-Von | A Sun Belt beat writer after the Tulane game: "You don't tackle Franklin, you chip him. He's an anvil." Fans adopt it in 2028; "Deuce" comes from No. 22 in college and No. 2 in the pros, with the two-star grade as the origin he owns. |
+| **Franklin** | **"Deuce"** | "The Hammer" (media), "The Mule"/"The Truck"/"The Fire Hydrant" (alternates) | "Deuce" (22/2) | K-Von | The number: 22 in college, 2 in the pros, with the two-star grade as the origin he owns. A teammate gives "The Hammer" for the broken tackles; "The Mule" is the levee/work name. |
 | **Davis** | **"Six"** (planned) | none yet; "Trey" and "T" carry him | "Six" from 2030 | T | He wears 8 as a freshman (2029), switches to **6** as a sophomore (2030), and after a scoring run a fan account posts "every time he touches it, it's six." Gated on the performance, not the number alone. |
-| **Crawford** | **"Mainframe"** / **"Ten"** / **"Code"** / **"The Professor"** (JR to choose) | the unchosen three | "Ten" (if 10) | G, later Cap | A teammate after a two-minute drive: "He's in the mainframe, man." A coach gives "Code"; a commentator gives "The Professor"; "Ten" is the jersey. |
+| **Crawford** | **"King George"** | "GC10" (confirmed), "The Marksman" (media), "The Franchise"/"The General" (alternates) | GC10 (10) | G, later Cap | A fan banner or fan account after a title run: the heir becomes the king. A color commentator gives "The Marksman" for the accuracy; "GC10" is initials + jersey. Gated on a championship or Heisman. |
 | **Whitfield** | — | — | — | Whit | No nickname; the coach goes by Coach or Whit. |
 
 Marked **proposed** until JR approves; Davis's "Six" is a planned gate, not
@@ -101,5 +101,5 @@ ledger.
   chapters can use it without re-explaining.
 - **A promise:** Tonya makes Franklin promise to call after every game →
   `promise`; a later chapter can break it and the ledger knows.
-- **A nickname:** a beat writer coins "Anvil" → `nickname`; the next
+- **A nickname:** a beat writer coins "Deuce" → `nickname`; the next
   chapter can use it without inventing a second origin.
