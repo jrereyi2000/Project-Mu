@@ -1,6 +1,7 @@
 # Book One — 2028–29
 
 **Status:** outline draft · 2026-12-13 · for JR's approval
+**Season record:** [`season-summary.md`](season-summary.md) · **Weekly capture:** [`weeks/`](weeks/)
 **Start:** Monday 28 August 2028 · **End:** mid-January 2029
 **Shape:** 19 chapters, ~3,000 words each · third person limited, one POV
 per scene · three strands (Franklin / Davis / Crawford) braided by the

@@ -105,8 +105,9 @@ season we can write **now**, retrospectively:
 
 1. Backfill the 2028 weekly summaries from `DYNASTY-TEMP` (box scores per
    week; the depth chart is the checkpoint's current chart, not a weekly
-   one — note the caveat).
-2. Write the 2028 season summary.
+   one — note the caveat). **Done: `series/2028/weeks/`.**
+2. Write the 2028 season summary. **Drafted:
+   [`2028/season-summary.md`](2028/season-summary.md).**
 3. Write Book One from it.
 
 The 2029 season and later follow the two-track model: capture live, write
