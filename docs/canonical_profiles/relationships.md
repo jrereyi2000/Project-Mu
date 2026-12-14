@@ -20,8 +20,8 @@ mentor / rival / brothers-in-arms / TBD-RTG / TBD-JR` — plain words are fine.
 
 | Pair | Bond | Status | Notes |
 |---|---|---|---|
-| Franklin ↔ **Camila Pruitt** | quarterback ↔ Panthers beat reporter | PLANNED | The newsroom's own Panthers beat reporter (`@CamilaPruitt`), introduced 2032 when Franklin and Davis are drafted by Carolina; enemies → begrudging friends → the slow burn; she recuses from the beat; eventual wife. Exact year TBD. See [cast/camila-pruitt.md](cast/camila-pruitt.md) and [series/ROMANCE_ARCS.md](series/ROMANCE_ARCS.md). |
-| Davis ↔ **Simone Brooks** | the playboy ↔ the Oscar-winning actor | PLANNED | They meet at ~28 (2038); she is unimpressed; he quits the womanizing; the power couple. See [cast/simone-brooks.md](cast/simone-brooks.md). |
+| Franklin ↔ **Camila Pruitt** | quarterback ↔ Panthers beat reporter | PLANNED | The newsroom's own Panthers beat reporter (`@CamilaPruitt`), introduced 2032 when Franklin and Davis are drafted by Carolina; warm, Southern, extroverted — the yin to his quiet; friction → begrudging friends → the slow burn; she recuses from the beat; eventual wife. Exact year TBD. See [cast/camila-pruitt.md](cast/camila-pruitt.md) and [series/ROMANCE_ARCS.md](series/ROMANCE_ARCS.md). |
+| Davis ↔ **Simone Brooks** | the playboy ↔ the Oscar-winning actor | PLANNED | They meet at ~28 (2038); she is the baddie who says she does not need a man, unimpressed by the playboy; he quits the womanizing; she melts into the biggest lover girl alive; the power couple. See [cast/simone-brooks.md](cast/simone-brooks.md). |
 | Crawford ↔ **one of the crowd** | the college-era named women | NAMED, UNDECIDED | The eventual wife is one of the named women introduced across Crawford's USC years (2031–34); multiple girlfriends, on/off, none marked; the reveal attaches JR's image to one name. See [series/COLLEGE_CASTS.md](series/COLLEGE_CASTS.md). |
 
 ## Their people (pointers; full casts in each file)

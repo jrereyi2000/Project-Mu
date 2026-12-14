@@ -1,26 +1,26 @@
 # Simone Brooks — Oscar-winning actor (Davis's long-term love)
 
-**Status:** series bible v0.2 · 2026-12-14 · **name confirmed by JR**
-(2026-12-14) · full history, personality and relationship profile drafted ·
-**appearance not invented** (JR designs every face and will supply the
-image) · planned first appearance ~2038
+**Status:** series bible v0.3 · 2026-12-14 · **name confirmed by JR** ·
+personality reworked to JR's direction (the baddie girl boss who melts
+into a lover girl) · **appearance not invented** (JR designs every face
+and will supply the image) · planned first appearance ~2038
 **Strand:** B (Davis) · **Recurring:** planned series regular
 **Origin source:** JR's romance direction (2026-12-14): the top of her
 field, a modern Meryl Streep/Beyoncé tier — an artist first, not an
-influencer; Grammy- or Oscar-winning. Written here as an Oscar-winning
-actor. The name is JR's; everything else below is `INVENTED-DRAFT` until
-JR approves.
+influencer; Grammy- or Oscar-winning; a baddie girl boss who does not need
+a man until she falls for one. The name is JR's; everything else below is
+`INVENTED-DRAFT` until JR approves.
 
 ## One line
 
-The best actor of her generation — an Oscar winner with a stage-trained
-discipline and a public that thinks it knows her — who has never needed a
-man's spotlight and does not intend to start.
+The biggest actress in the world — a self-made baddie who says she does
+not need a man, until she falls for one and melts into the biggest lover
+girl alive.
 
 ## Identity
 
-- **Full name / goes by:** Simone Brooks / Simone (no mononym, no brand
-  name; the work is the name)
+- **Full name / goes by:** Simone Brooks / Simone (no mononym, no beauty
+  brand; the work is the name)
 - **Born / age:** June 2, 2011, Los Angeles · 27 in 2038
 - **Hometown / current city:** Los Angeles (Leimert Park) / New York and
   Los Angeles
@@ -34,6 +34,11 @@ man's spotlight and does not intend to start.
   for Best Actress at 24** (2035); second nomination at 26 (2037); a small
   production company, **Harbor Line**, co-founded with two Juilliard
   friends; selective, prestige-first, no franchise slumming.
+- **Public life:** arguably the biggest actress in the world by 2038 —
+  magazine covers, a fashion-house ambassadorship, a jewelry and fragrance
+  contract, 120M+ followers, a fandom with a name. She is **online and
+  everywhere**, but she is not an influencer; the brand deals follow the
+  work, not the other way around.
 - **Role:** the global artist Davis meets at 28; the woman who ends the
   playboy era and becomes the power couple.
 - **Canon tags:** the name is JR's; everything else is `INVENTED-DRAFT`.
@@ -45,38 +50,54 @@ supply hers. Do not write face-level description.
 
 ## Personality
 
-- **Core:** disciplined, private, dry, observant. She is the most prepared
-  person in the room and the least interested in proving it.
-- **Temperament:** low and deliberate. She does not perform charm for
-  strangers; she watches, decides, and then gives you the real thing or
-  nothing.
-- **Habits and tells:** runs lines in the mirror before a scene; reads
-  plays on planes; keeps a leather notebook of roles she wants and roles
-  she refused; old films on Sundays; long dinners with the same four
-  friends; a garden she tends herself.
-- **What she likes:** craft, rehearsal, a director who says the true
-  thing, a person who is excellent at something she is not, being left
-  alone in a good way.
-- **What she hates:** fakery, being photographed without warning, being
-  asked about a man in an interview, influencers, the word "content," a
-  room that laughs before the joke lands.
-- **Flaw:** she trusts the work more than people and mistakes control for
-  safety. The discipline that made her great also keeps her alone.
+- **Core:** bold, glamorous, direct, funny, commanding. She walks into a
+  room and the room adjusts. She is a girl's girl and a loyal friend, and
+  she does not suffer fools.
+- **Temperament:** high-wattage, quick, warm to her circle and cool to
+  anyone who tries to manage her. She laughs loud and decides fast.
+- **The baddie:** self-made, self-possessed, "I'm good" as a love
+  language. She built the career, the company, the image; she does not
+  need a man, and she says so — not because she hates men, but because she
+  has never needed one to be whole.
+- **The creative:** she is an artist first. She reads plays, trains,
+  produces, chooses directors over paychecks, and treats the work as the
+  point. The fame is the weather around the work, not the work.
+- **Online:** she is extremely online — posts, stories, premieres, brand
+  campaigns, a fandom that tracks her outfits. She is a celebrity, not an
+  influencer; the difference is that the work comes first and the posts
+  serve it.
+- **What she likes:** craft, a director who says the true thing, a room
+  that dresses up, her mother's Sunday calls, her brother's laugh, a man
+  who is excellent at something she is not, being taken care of by someone
+  she trusts.
+- **What she hates:** fakery, being managed, being asked about a man in an
+  interview, being photographed without warning, the word "content," a
+  partner who is impressed by her fame.
+- **Flaw:** she equates needing someone with weakness. The armor that made
+  her independent also keeps her alone, and when it cracks she
+  overcorrects — all the love she withheld from everyone pours into one
+  person at once.
 - **Blind spot:** she believes she can decide when to be loved, and she is
   regularly wrong about how much she has already let someone in.
-- **Humor:** dry, quick, self-aware; she makes fun of the industry and the
-  people who think her career is an accident.
-- **Under pressure:** goes still and precise; the worse it is, the quieter
-  she gets. She will finish the scene, then leave the room.
+- **Under pressure:** goes still and precise in public; in private, with
+  the people she trusts, she talks.
 
 ## In a relationship
 
-- **How she flirts:** undivided attention, a dry observation, a question
-  nobody else asked. She does not flirt in public; she flirts by making
-  you feel like the only person in the room.
-- **How she dates:** slowly and privately. She needs to respect the
-  person before she wants them; she will not be a headline; she tests
-  whether you are impressed by her fame and loses interest if you are.
+- **Pre-Trey:** independent, dating but not attaching, "I don't need a
+  man" without the man-hating. She likes men; she just has never needed
+  one. She keeps her options, keeps her schedule, keeps her heart behind
+  the work.
+- **The melt:** when she falls for Trey, the exterior cracks. The baddie
+  becomes the biggest lover girl alive — soft, obsessed, affectionate,
+  all-in. She wants him in the room, on the trip, in the story. She posts
+  him. She says "my man" and means it. The world watches the ice queen
+  melt and cannot get enough of it.
+- **How she flirts:** direct, teasing, a hand on the arm, a plan she has
+  already made. She does not wait to be asked; she asks.
+- **How she dates:** fast to want, slow to trust. She tests whether you
+  are impressed by the fame and loses interest if you are. She needs a
+  person with his own life, his own excellence, his own people.
 - **Trust:** earned by consistency and discretion, kept by honesty.
   Broken by a leak, a performance, or a person who loves the idea of her.
 - **Conflict:** she names the pattern, precisely, once. If it repeats, she
@@ -84,47 +105,45 @@ supply hers. Do not write face-level description.
   back with a plan or she does not come back.
 - **Apology:** she says it plainly, names what she did, and does not
   explain it away. She expects the same. Grand gestures do not count.
-- **Affection:** time, attention, a hand at the small of the back, a
-  whole evening with no phone, remembering the thing you said in
-  September. She shows love by choosing you over the work, visibly.
-- **What she needs:** a person with his own life and his own excellence;
-  consistency; someone who is not impressed; someone who can sit in
-  silence without filling it.
-- **Jealousy:** rare, but territorial. She will not share a private life
-  with the public, and she will not be someone's accessory.
-- **Pacing:** slower than Davis. She makes him wait; the waiting is the
-  point. The power couple forms on her terms, after he has changed for
-  real.
-- **With Davis specifically:** she sees the performance before she sees
-  the man; he is used to being liked and she is not impressed. He pursues;
-  she tests; he quits the womanizing; she lets him in. She is the first
-  person who makes him want to be known rather than watched.
+- **Affection:** time, touch, plans, posts, a full table, a trip booked
+  before he can say yes. She loves out loud and wants the world to know.
+- **What she needs:** a person who is not impressed, who has his own life,
+  who can take care of her without taking her over, and who lets her take
+  care of him.
+- **Jealousy:** rare but territorial. She will not be someone's secret,
+  and she will not share.
+- **Pacing:** fast once she decides; the waiting is before, not after.
+- **With Trey specifically:** she sees the performance before she sees the
+  man; he is used to being liked and she is not impressed. He pursues; she
+  tests; he quits the womanizing; she melts. She is the first person who
+  makes him want to be known rather than watched, and he is the first
+  person who makes her want to be taken care of rather than in charge.
 
 ## Voice
 
-- **Register and rhythm:** low, unhurried; she speaks in finished
-  sentences and lets the silence do the work. She is funnier in private
-  than the public knows.
-- **Vocabulary and tics:** "That's a business question." "Who told you
-  that?" "I don't do press for free." She calls the work "the work," never
-  "content."
+- **Register and rhythm:** bold, quick, funny; a public voice that is
+  warm and sharp, and a private voice that gets softer and slower when she
+  is in love.
+- **Vocabulary and tics:** "I'm good." "Watch me." "Babe." "My man." "Who
+  told you that?" She calls the work "the work," never "content."
 - **What she never says:** "I'm just an actress"; "whatever you want"; a
   quote she has not decided to give.
-- **What she does with silence:** uses it; the pause is the answer.
-- **How she texts:** short, dry, no emoji; voice notes when she is
-  working; leaves people on read when the work is done.
-- **How she posts:** rarely; a project, a cause, a curtain call; no
-  relationship content until she decides; DMs managed, the ones she
-  answers are hers.
+- **What she does with silence:** in public, uses it; in private, fills it
+  with him.
+- **How she texts:** fast, warm, voice notes, emoji with her circle;
+  short with strangers; she double-texts the people she loves.
+- **How she posts:** a lot — the work, the glam, the causes, the fandom;
+  after Trey, him. She is online by nature; the posts are part of the job
+  and part of the joy.
 
 ## Engine
 
-- **Want:** to build a body of work that outlasts her — the roles, the
-  company, the parts nobody else would greenlight.
-- **Need:** to be loved as a person, not a name on a poster; to be off the
-  clock with one person.
-- **Fear:** being someone's accessory; the day the world decides she is
-  "the wife of" instead of the actor.
+- **Want:** to be the biggest and the best — the roles, the company, the
+  career that outlasts the fandom.
+- **Need:** to be loved as a person, not a name on a poster; to be taken
+  care of without losing herself.
+- **Fear:** being someone's accessory; being left; the day the room goes
+  quiet and she is alone in it.
 - **The lie she believes:** "I don't need anyone; I have the work."
 - **What would break her:** a public failure of the work, or a person who
   loves the fame and not her.
@@ -132,14 +151,15 @@ supply hers. Do not write face-level description.
 ## Life
 
 - **Routines and tells:** up early, training and voice work; reads plays
-  on planes; a closed circle of childhood friends; her mother's Sunday
-  calls; the garden; the same four restaurants.
+  on planes; a closed circle of childhood friends and Juilliard people;
+  her mother's Sunday calls; the gym; the garden; the same four
+  restaurants; a glam team she treats like family.
 - **Money:** her own, several times over; she has been the breadwinner
   since she was nineteen and does not apologize for it. She supports her
   mother's theater program quietly and refuses to let it be a story.
 - **Faith / family / loyalty:** her mother and grandmother; her father,
-  from a distance; her brother Eli, whom she protects; the Juilliard
-  friends who knew her before the awards; the causes she funds quietly.
+  from a distance; her brother Eli, whom she protects; the friends who
+  knew her before the awards; the causes she funds quietly.
 - **Knowledge limits:** she does not know Davis before 2038; she knows the
   headlines, not the man; she does not know she is lonely until she is.
 - **Secrets:** the exhaustion behind the discipline; the fact that she has
@@ -149,7 +169,7 @@ supply hers. Do not write face-level description.
 
 | Person | Bond | Their want in it | Friction | Status |
 |---|---|---|---|---|
-| Trey'mane Davis | the man who pursues her | to be seen as a person | his reputation; her work | planned |
+| Trey'mane Davis | the man who makes her melt | to be seen as a person | his reputation; her armor | planned |
 | Alicia Brooks | mother | for her to be happy | the work; the distance | planned |
 | Damon Brooks | father | to be let in | the divorce; the years | planned |
 | Eli Brooks | younger brother | a normal sister | the spotlight | planned |
@@ -157,25 +177,32 @@ supply hers. Do not write face-level description.
 
 ## Arc — planned
 
+- **Pre-2038:** the baddie era. Independent, successful, dating but not
+  attaching, "I don't need a man." The world knows the image; almost
+  nobody knows the woman.
 - **~2038 (Davis at 28):** they meet at a charity event or a premiere
   after-party; she is unimpressed by the playboy; he is intimidated and
   then persistent; she makes him wait.
 - **2038–39:** he quits the womanizing for real; the courtship is private
-  and slow; the world watches; the power couple forms.
-- **Later:** marriage (TBD); the work continues; she does not become a WAG.
+  and then very public; she melts; the lover girl emerges; the power
+  couple forms.
+- **Later:** marriage (TBD); the work continues; she does not become a
+  WAG — she becomes the biggest lover girl with a career.
 
 ## Phone persona
 
-A verified actor account — a project, a cause, a curtain call; no
-relationship content until she decides; DMs managed, the ones she answers
+Verified, extremely online: the work, the glam, the causes, the fandom;
+after Trey, him. Brand deals and campaigns are part of the public life;
+she is a celebrity, not an influencer. DMs managed, the ones she answers
 are hers.
 
 ## Continuity notes
 
-- She is a **global artist**, not an influencer or a beauty brand; do not
-  write follower counts, brand deals or "content" as her world.
-- The public knows the awards and the privacy; the private self is the
-  book's material.
+- She is a **global celebrity and artist**, not an influencer or a beauty
+  brand. Brand deals, covers and a fandom are canon; "content creator" is
+  not.
+- The baddie exterior is real, not a pose; the melt is real, not a
+  weakness. Write the contrast.
 - **No appearance invention.** Her likeness enters the bible only when JR
   supplies the image.
 
@@ -185,4 +212,6 @@ are hers.
   the Oscar at 24).
 - Film-first, stage-first, or both; the exact awards shape.
 - The meeting: charity event, premiere, or something else.
+- How loud the melt is in public — does she post him immediately, or does
+  the world find out slowly?
 - How long the courtship runs, and when the marriage happens.
