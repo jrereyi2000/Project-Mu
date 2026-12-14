@@ -3,14 +3,29 @@
 One class file per draft season, committed here with its manifest:
 
 ```
-cfb_2030.<ext>          # the class the external writer emits; any extension it produces
-cfb_2030.manifest.json  # draft_season, file, sha256, bytes, writer, writer_version, tuning_version,
-                        # prospects (count, and optionally the prospect names), created_at
+CAREERDRAFT-CFB2030            # the game's own name: no extension, CAREERDRAFT- prefix
+CAREERDRAFT-CFB2030.manifest.json
+cfb_2030.<ext>                 # the short form, if a writer prefers it (either stem is recognised)
+cfb_2030.manifest.json
 ```
 
-- **The stem is fixed: `cfb_<season>`.** The season is the draft year the class is for (the league season + 1 at the
-  time it is imported). The extension is whatever the writer emits; the store reads it, so nothing here depends on
-  the format (`docs/in_progress/DRAFT_CLASS_IMPORT_AND_PORTRAITS_PLAN.md` D1).
+The manifest holds `draft_season`, `file`, `sha256`, `bytes`, `writer`, `writer_version`, `tuning_version`,
+`prospects` (count, and optionally the prospect names), `created_at`.
+
+- **Two stems are recognised, and the game's wins.** `CAREERDRAFT-CFB<season>` is what Madden itself lists and what
+  PC-2 syncs in, so that is the name used here; `cfb_<season>.<ext>` is accepted if a writer emits it. Staging copies
+  the file **under its own name** — the game lists a class by its filename, so it is never renamed — and removes any
+  other staged file for the same season, so one season never sits in the list twice.
+- **Where the classes come from.** PC-2 writes the CFB dynasty saves into `Madden NFL 27/PC2 Saves/`; the class files
+  produced from them land in `Madden NFL 27/saves/` as `CAREERDRAFT-CFB<season>`. `python3 -m tools.draft_class_store
+  stage --season N` copies the committed one into that folder (or wherever `--saves` points).
+- **A class re-emitted with a new tuning** keeps its name and overwrites; the manifest's `sha256` is checked.
+- **`prospects` may be unknown at first.** `CAREERDRAFT-CFB2027/28/29` were taken before any import, so their
+  manifests carry `"prospects": null`; `verify` refuses a count-less, name-less manifest rather than passing silently.
+  Fill the count from the first import's snapshot (`actual_count`) and re-run `verify`.
+- **The season is the draft year the class is for** (the league season + 1 at the time it is imported), and it is
+  the only part of the name the store interprets. The extension, when there is one, is whatever the writer emits; the
+  store reads the file, so nothing here depends on the format (`docs/in_progress/DRAFT_CLASS_IMPORT_AND_PORTRAITS_PLAN.md` D1).
 - **Exactly one class file per season.** `python3 -m tools.draft_class_store stage --season N` refuses a season with
   no class file *or* with two: an ambiguous season is never guessed, so replace a class rather than adding a second.
 - **`sha256` must match the file.** Staging refuses a class whose manifest is missing or whose `sha256` is not the
