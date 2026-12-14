@@ -62,9 +62,11 @@ Rules:
   age entry names `college_team` or `nfl_team`. All three principals converge on
   the Panthers, so their 20s/30s NFL uniforms are Panthers.
 - **Prompts are verbatim.** `{TARGET_AGE}` and `{NUMBER}` are the only
-  placeholders; the runner substitutes the label's age and the jersey number for
-  the team being worn. For CLOTHING SWAP the runner appends the image→clothing
-  mapping line.
+  placeholders; the runner substitutes the label's age. `{NUMBER}` is used by
+  the uniform prompt only. The NFL portrait prompt is deliberately number-free:
+  the crop does not show the jersey number, and asking for one makes the model
+  warp the framing to fit it (and stamp numbers onto the shoulder patches).
+  For CLOTHING SWAP the runner appends the image→clothing mapping line.
 - **Age FACE keeps its bracketed marker list** exactly as written.
 
 ## Naming

@@ -162,18 +162,5 @@
     "model": "nano-banana-3",
     "run": "agy2",
     "recorded_at": "2026-12-14T02:35:25+00:00"
-  },
-  "nfl_portrait_30s": {
-    "stage": "06_nfl_portrait.txt",
-    "output": "docs/canonical_profiles/appearances/characters/crawford/sheet/crawford_nfl_portrait_30s.png",
-    "output_sha256": "c6a7ea116374a590d7f5aab97932c0aa9f514feab5fb1209942e26fca00353d6",
-    "inputs": {
-      "docs/canonical_profiles/appearances/characters/crawford/sheet/crawford_base_30s.png": "52cf1a05ed91d0a9707d4451773afa6ecdeda3a5cef81c58fee537d40ab3322d",
-      "docs/canonical_profiles/appearances/references/teams/panthers/jersey.jpg": "964beacf928326e5ee7020c79e526d208998cbb3b53404b186cac0ba8c725d7f"
-    },
-    "prompt_sha256": "2d83b456ab94d5e35aceb8be6800a48ec1b7ba8582e65094d80a78c6d279504b",
-    "model": "nano-banana-3",
-    "run": "agy2",
-    "recorded_at": "2026-12-14T02:35:25+00:00"
   }
 }

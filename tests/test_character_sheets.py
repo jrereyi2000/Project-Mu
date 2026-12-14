@@ -22,10 +22,12 @@ def build_tree(tmp_path):
     prompts = app / "prompts"
     prompts.mkdir(parents=True)
     for name in PROMPTS:
-        if name in ("06_nfl_portrait.txt", "07_uniform.txt"):
+        if name == "07_uniform.txt":
             text = "The jersey number is {NUMBER}."
-        else:
+        elif name in ("02_deage_face.txt", "03_age_face.txt"):
             text = "target {TARGET_AGE}"
+        else:
+            text = "plain prompt"
         (prompts / name).write_text(text + "\n")
     for team in ("ulm", "oregon", "osu", "usc", "panthers"):
         folder = app / "references" / "teams" / team
@@ -86,7 +88,7 @@ def test_principal_jobs(tmp_path, monkeypatch):
     assert "The jersey number is 22." in next(
         job for job in jobs if job["id"] == "tester/ulm_home_uniform_base_10s"
     )["prompt"]
-    assert "The jersey number is 26." in next(
+    assert "jersey number" not in next(
         job for job in jobs if job["id"] == "tester/nfl_portrait_20s"
     )["prompt"]
     assert "18" in next(

@@ -182,7 +182,6 @@ def jobs_for(manifest: dict) -> list[dict]:
                 "06_nfl_portrait.txt",
                 [folder / "sheet" / f"{slug}_base_{label}.png", jersey],
                 folder / "sheet" / f"{slug}_nfl_portrait_{label}.png",
-                number=age.get("nfl_number"),
             )
         if age.get("college_team"):
             team = age["college_team"]
