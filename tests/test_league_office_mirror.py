@@ -1177,11 +1177,14 @@ def _team_code(codes, index):
 
 
 def _pick(snap, status, preferred):
+    # The save's live contract talks (open_negotiation) block a trade/release/retire (M-4932), so this list/trade
+    # mechanics test picks a player without one.
     players = {p["pgid"]: p for p in snap["players"]}
     p = players.get(preferred)
-    if p and p["status"] == status and p["team_index"] < 32:
+    if p and p["status"] == status and p["team_index"] < 32 and not p.get("open_negotiation"):
         return p
-    return next(x for x in snap["players"] if x["status"] == status and x["team_index"] < 32)
+    return next(x for x in snap["players"] if x["status"] == status and x["team_index"] < 32
+                and not x.get("open_negotiation"))
 
 
 def _run_mirror_list_week(snap, player, wanted, to_index, trade, leg=None, label="u18"):
