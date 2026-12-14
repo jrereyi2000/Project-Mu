@@ -15,6 +15,12 @@ CHI 35".
 An entry may also carry `also`, a list of other measured OCR readings of the same screen; a
 reading supplies only `all`/`any`, and the entry's own `none`/`line_is` stay enforced.
 
+A floating window can cut the main menu's mode rail off at its own edge, leaving FRANCHISE as
+`FRA`; a reading may then list that label under `clipped`, and `clipped_words` counts the token as
+that word only while it is at least three letters, inside the label's first word and no other rail
+label begins with it, with the rail itself on the frame. Nothing else in the frame's text is
+folded, so the rest of the rail's evidence reads exactly as before.
+
 `catalog["unknowns"]` is the other side of classification: frames that are recognised but are
 deliberately not screens (a load, the sim overlay, another window, a blank capture).
 `classify` still answers UNKNOWN for them and `unknown_signature` names them, so a stop says what
@@ -70,6 +76,20 @@ OCR_WORD_ALIASES = {
 # turn it into a `MAIN_MENU` screen whose exit is `confirm FRANCHISE` — a key press on a panel the
 # catalog says is not the Franchise page. Plan section 3 R7: the alias is dropped rather than
 # forced, and tests/test_madden_pilot_catalog_coverage.py proves the frame's class is unchanged.
+
+# The main menu's mode rail, spelled as the catalog's own screens spell it (MAIN_MENU's FRANCHISE /
+# AUTHENTIC / PERSONA ENGINE / ONLINE LEAGUES, MAIN_MENU_RAIL's ULTIMATE TEAM / TEAM BUILDING /
+# LIVE EVENTS / ONLINE PLAY). A window floating over the frame cuts the rail's words off at its own
+# edge: on the 2026-12-14 fatigue frame (`data/pilot_runs/rail-miss-0007/pilot_2/steps/0007`) the
+# Norton CyberCapture window's left edge sat at x=312 of 1920, so FRANCHISE read `FRA` and AUTHENTIC
+# `AUTHE`, and the pixels behind the window still show the window, not the rail — unlike the hub
+# week's drawn digit (header_band.py) no picture read can recover these words (M-4900). The token is
+# the only evidence left, and `clipped_words` reads it as its label only while no other rail label
+# begins with it.
+RAIL_LABELS = ("AUTHENTIC", "FRANCHISE", "PERSONA ENGINE", "ONLINE LEAGUES", "ULTIMATE TEAM",
+               "TEAM BUILDING", "LIVE EVENTS", "ONLINE PLAY")
+RAIL_PREFIX_MIN = 3   # `FR` and `AU` (the same frame one look earlier) are no evidence of a label
+RAIL_MIN_LABELS = 2   # the rail itself must be on the frame: one fragment could be any short word
 
 
 # The glyph pairs Windows OCR confuses in the tile names Madden writes (TUNE-NF1 -> TUNE-NFI,
@@ -311,19 +331,61 @@ def _required(frame, phrase):
     return any(fnmatch.fnmatchcase(text, pat) for text in texts if text)
 
 
-def _reading(frame, spec):
-    """One `all`/`any` requirement set: every `all` word and at least one `any` word, if any."""
-    if not all(_required(frame, w) for w in spec.get("all", [])):
+def clipped_words(frame, labels=RAIL_LABELS, minimum=RAIL_PREFIX_MIN, min_labels=RAIL_MIN_LABELS):
+    """{label: token} for each rail label whose own OCR word a floating window cut short.
+
+    A token is a clipped reading of `label` only when all of these hold: it is one whole OCR word of
+    letters, at least `minimum` long, strictly inside the label's **first word** (a token that is
+    that whole word — `TEAM` beside the `TEAM PASS` strip — is not a cut word, it is another word
+    that happens to begin the label), a case-blind prefix of it, and a prefix of **no other**
+    label's first word in `labels` — `ONLINE` opens both ONLINE LEAGUES and ONLINE PLAY, so it is
+    never read as either. A label whose whole word is on the frame is not returned (that frame does
+    not need the reading), and the rail must be on the frame at all: fewer than `min_labels` rail
+    labels, whole or clipped, is no read, because one short fragment could be any word.
+
+    The result is evidence, never a decision: a screen that accepts one names the label in a
+    reading's `clipped` list, and `matches` then counts that token as that one word, with the
+    screen's own `none` and `line_is` still enforced. The frame's text is never rewritten — a fold
+    would make `FRA` FRANCHISE everywhere, which is the R7 defect the aliases above refuse — and
+    nothing here can authorise a key.
+    """
+    texts = [norm(w.get("text")) for w in frame.words if w.get("text")]
+    if not texts:
+        texts = [norm(line) for line in frame.lines]
+    tokens = {t for t in texts if t.isalpha() and len(t) >= minimum}
+    whole = {label for label in labels if frame.has(label)}
+    out = {}
+    for token in sorted(tokens):
+        starts = [label for label in labels
+                  if label.split()[0].startswith(token) and label.split()[0] != token]
+        if len(starts) != 1 or starts[0] in whole:
+            continue
+        out.setdefault(starts[0], token)
+    if len(whole) + len(out) < min_labels:
+        return {}
+    return out
+
+
+def _reading(frame, spec, clipped=None):
+    """One `all`/`any` requirement set: every `all` word and at least one `any` word, if any.
+
+    `clipped` maps a label this reading lists under `clipped` to the token OCR read for it
+    (`clipped_words`), so a rail word an overlay cut short still satisfies its own word and no
+    other.
+    """
+    clipped = clipped or {}
+    if not all(_required(frame, w) or w in clipped for w in spec.get("all", [])):
         return False
     anys = spec.get("any", [])
-    return not anys or any(_required(frame, w) for w in anys)
+    return not anys or any(_required(frame, w) or w in clipped for w in anys)
 
 
 def matches(frame, spec):
     """The screen's `none` and `line_is` hold, and its primary or any `also` reading holds.
 
     An `also` entry is another measured OCR reading of the same screen (TITLE_SCREEN's
-    `SPORTS / PRESS ANY BUTTON` frames, 2026-11-17). It carries only `all`/`any`: the screen's
+    `SPORTS / PRESS ANY BUTTON` frames, 2026-11-17). It carries only `all`/`any`, plus the optional
+    `clipped` list of rail labels whose cut-short word it accepts (`clipped_words`); the screen's
     own exclusions and whole-line rules are enforced for every reading, so a reading can only
     widen what the screen looks like, never what it is.
     """
@@ -331,7 +393,16 @@ def matches(frame, spec):
         return False
     if not all(frame.line_is(w) for w in spec.get("line_is", [])):
         return False
-    return any(_reading(frame, reading) for reading in [spec, *(spec.get("also") or [])])
+    reads = None
+    for reading in [spec, *(spec.get("also") or [])]:
+        clipped = {}
+        wanted = reading.get("clipped") or ()
+        if wanted:
+            reads = clipped_words(frame) if reads is None else reads
+            clipped = {w: reads[w] for w in wanted if w in reads}
+        if _reading(frame, reading, clipped):
+            return True
+    return False
 
 
 def classify(frame, catalog):
@@ -362,7 +433,9 @@ def nearest_screens(frame, catalog, top=3):
     and a screen with no requirements scores 0. `matched` and `missing` are the catalog words
     behind the score: the `all` words that were found, plus the one `any` word that was found;
     `missing` names every `all` word that was not, plus the `any` words when none was. Ties keep
-    catalog order. `top=None` returns every screen.
+    catalog order. `top=None` returns every screen. It does not read a clipped rail word
+    (`clipped_words`): that is evidence only a screen reading listed under `clipped` may use, and a
+    ranking must never be mistaken for one.
     """
     ranked = []
     for name, spec in catalog["screens"].items():
