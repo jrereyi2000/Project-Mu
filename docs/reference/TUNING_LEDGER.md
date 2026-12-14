@@ -4,17 +4,17 @@ The frozen constants, their values, versions and the receipt that justifies each
 Nothing in here is retuned mid-run: a change after 2026 week 1 needs a version bump, a reason and a note that the
 live run's history breaks (CLOSE_OUT_CHECKLIST §0).
 
-**Populated for P6-03 (2026-12-07 `builder-155`, hardened & expanded 2026-12-08 `builder-158` / `builder-162`; trade-pacing tuning target added 2026-12-12 `builder-216`, M-4718; offseason generation constants added 2026-12-13 `builder-221`, M-4773/M-4772 F3):** **2,528** declared constants across **14** versions exported in
+**Populated for P6-03 (2026-12-07 `builder-155`, hardened & expanded 2026-12-08 `builder-158` / `builder-162`; trade-pacing tuning target added 2026-12-12 `builder-216`, M-4718; offseason generation constants added 2026-12-13 `builder-221`, M-4773/M-4772 F3; post-freeze fatigue rotation `fatrot-1` added 2026-12-14 `builder-231`, M-4911/M-4912):** **2,530** declared constants across **15** versions exported in
 [`data/tuning/frozen.json`](../../data/tuning/frozen.json) (`schema: mu-tuning-ledger-v1`) from the **PROTORUNC**
 clearances, **P4-06/P4-07** (`Mu_MuSupersimP4Final.fbmod`, all 2,184 `ebx-set` recipe constants), **P3-02/P3-04a** progression `AGE_BAND_OFFSET`, **P3-08/M-3766** trade pacing, **RETIRE_ACTIVE_PLAN** (including `signed_max_age`),
-**P5-12** free-agency facility sensitivities (including `VET_AGE`, `EGO_ROOM_WORST`), **P7-01** roster limits, **P1-09/P1-10/P8-10** budgets, and the **`genscale-1`** offseason generation constants (`A4_OFFSEASON_GENERATION.md`).
-**P6-05 was declared 2026-12-13** (see the declaration subsection below): all **14** versions are frozen by JR with no constant changed — the 13 P6-05 declarations, plus `genscale-1` by JR follow-up declaration the same day.
+**P5-12** free-agency facility sensitivities (including `VET_AGE`, `EGO_ROOM_WORST`), **P7-01** roster limits, **P1-09/P1-10/P8-10** budgets, the **`genscale-1`** offseason generation constants (`A4_OFFSEASON_GENERATION.md`), and the **`fatrot-1`** supersim fatigue rotation pair (`HBSubstitutionFatigueThreshold` 0.4, `MultiplierRb` 2.3; `FATIGUE_ROTATION_PROBE.md`).
+**P6-05 was declared 2026-12-13** (see the declaration subsection below): the **14** P6-05 versions are frozen by JR with no constant changed — the 13 P6-05 declarations, plus `genscale-1` by JR follow-up declaration the same day — and **`fatrot-1` was frozen by JR on 2026-12-14** (M-4911), a new post-freeze version adding the two accepted P7 rows (15 declarations in all; `p4-final` and the 14 P6-05 versions untouched).
 
 ## The ledger's machinery (`db/migrations/2027_03_01_tuning_ledger.sql`)
 
-`data/tuning/frozen.json` (and this document) are the **authoritative committed record** of the 2,528 constants
+`data/tuning/frozen.json` (and this document) are the **authoritative committed record** of the 2,530 constants
 and their committed receipts (`data/tuning/seasons/PROTORUNC/clearances/*.json`, `features_2026.md`, `decisions_2026.md`,
-`season_2026.md`, `docs/reference/A4_OFFSEASON_GENERATION.md`, and `data/mod_builds/mu_supersim_p4_final/recipe.json`). The relational tables `tuning_ledger` and
+`season_2026.md`, `docs/reference/A4_OFFSEASON_GENERATION.md`, `docs/reference/FATIGUE_ROTATION_PROBE.md`, and `data/mod_builds/mu_supersim_p4_final/recipe.json`). The relational tables `tuning_ledger` and
 `tuning_ledger_freezes` (`db/migrations/2027_03_01_tuning_ledger.sql`, mirrored in `db/init_db.sql`) are scratch-only
 on writes by design (`madden_mu2026` and `madden_test` do not carry them); they are populated in `mu_scratch_*`
 databases to validate types, run `show`/`diff` comparisons, and verify deterministic round-trip export.
@@ -86,11 +86,12 @@ python3 -m tools.tuning_ledger freeze --version V [--report PATH] [--run LABEL] 
 2. Record it under the version the run produced, with the report and run label that justify it:
    `add --constant NAME --value ... --version <V> --report <path> --run <label>`.
 3. Re-export `data/tuning/frozen.json` and add its human-readable entry to this document.
-4. At P6-05, freezing is **per version**: freeze every active version in `data/tuning/frozen.json` (14 versions:
-   `protorunc-1`, `p4-final`, `p5-12`, `p3-04a`, `m-3766`, `m-4718`, `p4-05`, `p7-01`, `signed_ovr_75`, `v3`, `v1`, `p8-10`, `p1-10`, `genscale-1`) via
-   `freeze --version <V>` and cite `diff <previous> <V>` (or the `frozen.json` release snapshot) in the declaration.
-   A rebuild restores those declarations by itself (`populate`), so the manual `freeze` calls are only needed for a
-   version JR declares after this record was written.
+4. At P6-05, freezing is **per version**: freeze every active version in `data/tuning/frozen.json` (14 P6-05
+   versions: `protorunc-1`, `p4-final`, `p5-12`, `p3-04a`, `m-3766`, `m-4718`, `p4-05`, `p7-01`, `signed_ovr_75`, `v3`, `v1`, `p8-10`, `p1-10`, `genscale-1`; a post-freeze version such as `fatrot-1` is recorded and frozen the
+   same way by JR) via `freeze --version <V>` and cite `diff <previous> <V>` (or the `frozen.json` release snapshot)
+   in the declaration. A rebuild restores those declarations by itself (`populate`), so the manual `freeze` calls are
+   only needed for a version JR declares after this record was written; remember to add its rows to
+   `canonical_entries` so offline `export --canonical` stays byte-identical.
 
 ### P6-05 freeze declaration (2026-12-13)
 
@@ -109,12 +110,32 @@ replay are recorded under `genscale-1`.
 **The reasoning, the gate table and the long-fit figures are in
 [`P6_05_FREEZE_DECLARATION.md`](P6_05_FREEZE_DECLARATION.md)**, because the reports it cites are git-ignored.
 The scratch ledger used for the declaration (`mu_scratch_p605_freeze`) is reproducible from this file via
-`populate` alone: since `builder-221` (M-4773) `populate` restores the 14 declarations itself, and
-`populate` → `export` is byte-identical to `frozen.json`.
+`populate` alone: since `builder-221` (M-4773) `populate` restores the 14 declarations itself, and — since the
+2026-12-14 `fatrot-1` update — 15 declarations (including `fatrot-1`), with `populate` → `export` byte-identical
+to the 2,530-constant `frozen.json`.
+
+### Post-freeze version `fatrot-1` (2026-12-14, M-4911/M-4912)
+
+JR accepted P7 of the supersim fatigue rotation probe on 2026-12-14 (M-4911): `HBSubstitutionFatigueThreshold` 0.4
+and `MultiplierRb` 2.3. Recorded by `builder-231` in `mu_scratch_fatrot231` (migrated, populated from the
+2,528/14 snapshot, two `add`s, `freeze --set-by JR`, `export`, scratch DB dropped), frozen by JR with receipt
+[`FATIGUE_ROTATION_PROBE.md`](FATIGUE_ROTATION_PROBE.md), run label `fatigue-rotation-1`. `p4-final` and the 14
+P6-05 versions are byte-identical; the snapshot is now **2,530 constants across 15 versions** with **15
+declarations**.
+
+| Constant | `p4-final` | `fatrot-1` | Type / unit / scope / season | Report | Run label |
+|---|---:|---:|---|---|---|
+| `supersim_fatigue.HBSubstitutionFatigueThreshold` | 0.5 | **0.4** | `float` / null / `supersim` / 2026 | `docs/reference/FATIGUE_ROTATION_PROBE.md` | `fatigue-rotation-1` |
+| `supersim_fatigue.MultiplierRb` | 2.1 | **2.3** | `float` / null / `supersim` / 2026 | `docs/reference/FATIGUE_ROTATION_PROBE.md` | `fatigue-rotation-1` |
+
+`diff p4-final fatrot-1` shows these two rows as `changed` (and the other 2,182 `p4-final` rows as `removed`
+because `fatrot-1` is a two-row overlay version). `canonical_entries` carries the two rows so offline
+`export --canonical` still equals the committed file. The accepted values ship as the 13-op overlay
+`Mu_FatigueRotation1.fbmod` in `Mu Tune`; `Mu Base` is JR's own step after a short A4/A7 window.
 
 ---
 
-## Summary of the recorded domains (2,528 constants)
+## Summary of the recorded domains (2,530 constants)
 
 | Domain / Scope | Version | Count | Report / Receipt | Run Label |
 |---|---|---:|---|---|
@@ -132,6 +153,7 @@ The scratch ledger used for the declaration (`mu_scratch_p605_freeze`) is reprod
 | Active & offseason roster limits (`P7-01`) | `p7-01` | 2 | `docs/CLOSE_OUT_CHECKLIST.md` | `CAREER-MUBASE` |
 | Operational budgets (`INBOX_LLM_BUDGET_S`, `BASE_PATIENCE`) | `p8-10`, `p1-10` | 2 | `P8_PAGE_CHECKS_2026-11-12.md`, `P1_LATENCY_AND_INBOX_GATE.md` | `p8-09-presser`, `p1-10` |
 | Offseason generation, tuning databases only (`OFFSEASON_TUNE_RANGE[0..1]`, `_MAX_NEW`, `_MAX_OPEN`, `OFFSEASON_PASSES`, `_THETA_SCALE`, `draft_room.{MAX,TUNE_MAX}_DRAFT_DAY_PROPOSALS`) — **frozen by JR follow-up declaration 2026-12-13** | `genscale-1` | 8 | `docs/reference/A4_OFFSEASON_GENERATION.md` (§3/§5/§7) | `M-4773` |
+| Supersim fatigue rotation (`Mu_FatigueRotation1.fbmod`: `HBSubstitutionFatigueThreshold` 0.4, `MultiplierRb` 2.3) — **post-freeze, frozen by JR 2026-12-14 (M-4911)** | `fatrot-1` | 2 | `docs/reference/FATIGUE_ROTATION_PROBE.md` | `fatigue-rotation-1` |
 
 **Progression (`engines/progression.py`, P3-02 / P3-04a):** `AGE_BAND_OFFSET[0..5]` (`-0.86, -0.76, -0.65, -0.28, -0.19, -0.19`) from the 2035→2036 Madden backtest is recorded under `p3-04a` (`PROGRESSION_FIT_2026-11-12.md` §9: no cross-seed constant recommendation survived across seeds 0–2, so baseline holds).
 

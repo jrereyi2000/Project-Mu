@@ -433,7 +433,7 @@ def test_frozen_json_snapshot_is_valid_and_canonical():
     payload = json.loads(open(frozen_path, encoding="utf-8").read())
     assert payload["schema"] == "mu-tuning-ledger-v1"
     constants = payload["constants"]
-    assert payload["constant_count"] == len(constants) == 2528
+    assert payload["constant_count"] == len(constants) == 2530
     seen = set()
     for row in constants:
         name = row["constant_name"]
@@ -454,21 +454,37 @@ def test_frozen_json_snapshot_is_valid_and_canonical():
     assert by_name["free_agency.facility_refusal_band"]["value"] == "F"
     assert by_name["transactions.roster_limit"]["value"] == "65"
     # P6-05 (M-4771, M-4772 F1): the declaration is committed with the constants and is what a rebuild restores.
-    # M-4787 F1: JR's 2026-12-13 follow-up froze genscale-1 too (M-4786), so the snapshot carries 14 declarations.
+    # M-4787 F1: JR's 2026-12-13 follow-up froze genscale-1 too (M-4786), so the snapshot carried 14 declarations.
+    # M-4911/M-4912 (2026-12-14): the post-freeze version fatrot-1 adds 2 constants (the accepted P7 fatigue
+    # fields), for 2,530 constants and 15 declarations.
     frozen = payload["freezes"]
-    assert len(frozen) == 14
+    assert len(frozen) == 15
     assert {row["version"] for row in frozen} == {
         "protorunc-1", "p4-final", "p5-12", "p3-04a", "m-3766", "m-4718", "p4-05", "p7-01", "signed_ovr_75",
-        "v3", "v1", "p8-10", "p1-10", "genscale-1",
+        "v3", "v1", "p8-10", "p1-10", "genscale-1", "fatrot-1",
     }
     for row in frozen:
         assert row["frozen_by"] == "JR"
-        assert row["run_label"] == "P6-05"
-        # genscale-1's declaration cites the follow-up declaration document; the 13 P6-05 declarations cite Run B.
-        expected_report = ("docs/reference/P6_05_FREEZE_DECLARATION.md" if row["version"] == "genscale-1"
-                           else "data/tuning/seasons/RPLY/decisions_2028.md")
-        assert row["report_path"] == expected_report
+        if row["version"] == "fatrot-1":
+            assert row["run_label"] == "fatigue-rotation-1"
+            assert row["report_path"] == "docs/reference/FATIGUE_ROTATION_PROBE.md"
+        else:
+            assert row["run_label"] == "P6-05"
+            # genscale-1's declaration cites the follow-up declaration document; the 13 P6-05 declarations cite Run B.
+            expected_report = ("docs/reference/P6_05_FREEZE_DECLARATION.md" if row["version"] == "genscale-1"
+                               else "data/tuning/seasons/RPLY/decisions_2028.md")
+            assert row["report_path"] == expected_report
         assert row["note"]
+    # M-4911: JR accepted P7 (HBSubstitutionFatigueThreshold 0.4, MultiplierRb 2.3) for fatrot-1.
+    fatrot = {r["constant_name"]: r for r in constants if r["version"] == "fatrot-1"}
+    assert set(fatrot) == {"supersim_fatigue.HBSubstitutionFatigueThreshold", "supersim_fatigue.MultiplierRb"}
+    assert fatrot["supersim_fatigue.HBSubstitutionFatigueThreshold"]["value"] == "0.4"
+    assert fatrot["supersim_fatigue.MultiplierRb"]["value"] == "2.3"
+    for row in fatrot.values():
+        assert row["unit"] is None and row["scope"] == "supersim" and row["season"] == 2026
+        assert row["report_path"] == "docs/reference/FATIGUE_ROTATION_PROBE.md"
+        assert row["run_label"] == "fatigue-rotation-1"
+        assert "M-4911" in row["note"]
     # M-4772 F3: the offseason generation constants are declared under genscale-1, and M-4786 froze that version.
     for name in ("OFFSEASON_TUNE_RANGE[0]", "OFFSEASON_TUNE_RANGE[1]", "OFFSEASON_TUNE_MAX_NEW",
                  "OFFSEASON_TUNE_MAX_OPEN", "OFFSEASON_PASSES", "OFFSEASON_TUNE_THETA_SCALE",
@@ -524,17 +540,76 @@ def test_cli_populate_and_export_roundtrip_from_frozen_json(monkeypatch, capsys,
     frozen_path = os.path.join(ROOT, "data", "tuning", "frozen.json")
     assert cli.main(["populate", "--from-json", frozen_path, "--dsn", "x"], connect=connect) == 0
     out = capsys.readouterr().out
-    assert "populated 2528 constant rows" in out
-    assert "restored 14 freeze declarations" in out
+    assert "populated 2530 constant rows" in out
+    assert "restored 15 freeze declarations" in out
 
     out_json = tmp_path / "exported.json"
     assert cli.main(["export", "--dsn", "x", "--out", str(out_json)], connect=connect) == 0
-    assert "exported 2528 constants" in capsys.readouterr().out
+    assert "exported 2530 constants" in capsys.readouterr().out
     assert json.loads(out_json.read_text(encoding="utf-8")) == json.loads(open(frozen_path, encoding="utf-8").read())
-    assert len(led.show(cur)) == 2528
+    assert len(led.show(cur)) == 2528 and len(led.all_rows(cur)) == 2530
     assert {row["version"] for row in led.list_freezes(cur)} == {
         row["version"] for row in json.loads(open(frozen_path, encoding="utf-8").read())["freezes"]
     }
+
+
+def test_fatrot_1_round_trips_through_add_freeze_and_export(monkeypatch, capsys, tmp_path):
+    """M-4911/M-4912 (FATIGUE_ROTATION_PROBE_PLAN U6): fatrot-1 is a post-freeze version beside the frozen 14.
+
+    Rebuild the pre-fatrot-1 ledger from the committed snapshot (2,528 constants, 14 declarations), record the
+    two accepted fatigue rows with their report path and run label, freeze the version by JR, and export: the
+    rebuilt file equals the committed `frozen.json` (2,530 constants, 15 declarations) byte for byte."""
+    cli, connect, cur = _cli(monkeypatch)
+    frozen_path = os.path.join(ROOT, "data", "tuning", "frozen.json")
+    committed = json.loads(open(frozen_path, encoding="utf-8").read())
+    fatrot_rows = [r for r in committed["constants"] if r["version"] == "fatrot-1"]
+    fatrot_freeze = next(f for f in committed["freezes"] if f["version"] == "fatrot-1")
+    assert len(fatrot_rows) == 2 and fatrot_freeze["frozen_by"] == "JR"
+
+    prior = copy.deepcopy(committed)
+    prior["constants"] = [r for r in prior["constants"] if r["version"] != "fatrot-1"]
+    prior["freezes"] = [f for f in prior["freezes"] if f["version"] != "fatrot-1"]
+    prior["constant_count"] = len(prior["constants"])
+    prior_path = tmp_path / "frozen_before_fatrot_1.json"
+    prior_path.write_text(json.dumps(prior), encoding="utf-8")
+    assert prior["constant_count"] == 2528 and len(prior["freezes"]) == 14
+
+    assert cli.main(["populate", "--from-json", str(prior_path), "--dsn", "x"], connect=connect) == 0
+    out = capsys.readouterr().out
+    assert "populated 2528 constant rows" in out
+    assert "restored 14 freeze declarations" in out
+
+    for row in fatrot_rows:
+        assert cli.main([
+            "add", "--constant", row["constant_name"], "--value", row["value"], "--version", "fatrot-1",
+            "--season", str(row["season"]), "--scope", row["scope"], "--report", row["report_path"],
+            "--run", row["run_label"], "--note", row["note"], "--set-by", row["set_by"], "--dsn", "x",
+        ], connect=connect) == 0
+        capsys.readouterr()
+    assert cli.main([
+        "freeze", "--version", "fatrot-1", "--report", fatrot_freeze["report_path"],
+        "--run", fatrot_freeze["run_label"], "--note", fatrot_freeze["note"],
+        "--set-by", fatrot_freeze["frozen_by"], "--dsn", "x",
+    ], connect=connect) == 0
+    capsys.readouterr()
+
+    # The frozen version is immutable the moment it is declared.
+    assert cli.main(["add", "--constant", "supersim_fatigue.MultiplierRb", "--value", "2.1", "--version",
+                     "fatrot-1", "--replace", "--dsn", "x"], connect=connect) == 1
+    assert "fatrot-1 is frozen" in capsys.readouterr().err
+
+    out_json = tmp_path / "frozen_fatrot_1.json"
+    assert cli.main(["export", "--dsn", "x", "--out", str(out_json)], connect=connect) == 0
+    assert "exported 2530 constants" in capsys.readouterr().out
+    assert json.loads(out_json.read_text(encoding="utf-8")) == committed
+    assert out_json.read_bytes() == open(frozen_path, "rb").read()
+    assert len(led.show(cur)) == 2528 and len(led.all_rows(cur)) == 2530
+    fatrot_out = {r["constant_name"]: r for r in json.loads(out_json.read_text())["constants"]
+                  if r["version"] == "fatrot-1"}
+    assert fatrot_out["supersim_fatigue.HBSubstitutionFatigueThreshold"]["value"] == "0.4"
+    assert fatrot_out["supersim_fatigue.MultiplierRb"]["value"] == "2.3"
+    assert fatrot_out["supersim_fatigue.MultiplierRb"]["report_path"] == "docs/reference/FATIGUE_ROTATION_PROBE.md"
+    assert len(led.list_freezes(cur)) == 15
 
 
 def test_populate_restores_the_freeze_and_refuses_to_change_it(monkeypatch, capsys):
@@ -561,8 +636,8 @@ def test_populate_restates_a_frozen_version_only_when_it_is_identical(monkeypatc
     # Identical snapshot: a rebuild with --replace re-states the frozen rows and the declaration.
     assert cli.main(["populate", "--from-json", frozen_path, "--dsn", "x", "--replace"], connect=connect) == 0
     out = capsys.readouterr().out
-    assert "populated 2528 constant rows" in out and "restored 14 freeze declarations" in out
-    assert len(led.list_freezes(cur)) == 14
+    assert "populated 2530 constant rows" in out and "restored 15 freeze declarations" in out
+    assert len(led.list_freezes(cur)) == 15
 
     # A snapshot that would change a frozen constant is refused, and the stored row keeps its value.
     tampered = copy.deepcopy(payload)
@@ -587,9 +662,9 @@ def test_populate_twice_refuses_the_duplicate_and_changes_nothing(monkeypatch, c
     before = {(row["constant_name"], row["version"]): row["value"] for row in led.show(cur)}
     # Every version is frozen now, so nothing is a new row: the rebuild re-states the identical ledger.
     assert cli.main(["populate", "--from-json", frozen_path, "--dsn", "x"], connect=connect) == 0
-    assert "populated 2528 constant rows" in capsys.readouterr().out
+    assert "populated 2530 constant rows" in capsys.readouterr().out
     after = {(row["constant_name"], row["version"]): row["value"] for row in led.show(cur)}
-    assert after == before and len(led.list_freezes(cur)) == 14
+    assert after == before and len(led.list_freezes(cur)) == 15
 
     # The refusal is still enforced where it can be reached: a version the snapshot leaves unfrozen, on a fresh
     # ledger (a populate never un-freezes what is already declared).
@@ -600,13 +675,13 @@ def test_populate_twice_refuses_the_duplicate_and_changes_nothing(monkeypatch, c
     unfrozen.write_text(json.dumps(payload), encoding="utf-8")
     assert cli.main(["populate", "--from-json", str(unfrozen), "--dsn", "x"], connect=connect) == 0
     capsys.readouterr()
-    assert not led.is_frozen(cur, "genscale-1") and len(led.list_freezes(cur)) == 13
+    assert not led.is_frozen(cur, "genscale-1") and len(led.list_freezes(cur)) == 14
     before = {(row["constant_name"], row["version"]): row["value"] for row in led.show(cur)}
     assert cli.main(["populate", "--from-json", str(unfrozen), "--dsn", "x"], connect=connect) == 1
     err = capsys.readouterr().err
     assert "is already recorded" in err and "pass --replace" in err
     assert {(row["constant_name"], row["version"]): row["value"] for row in led.show(cur)} == before
-    assert len(led.list_freezes(cur)) == 13
+    assert len(led.list_freezes(cur)) == 14
 
 
 def test_populate_refuses_to_rewrite_a_freeze_declaration(monkeypatch, capsys, tmp_path):
@@ -627,7 +702,7 @@ def test_populate_refuses_to_rewrite_a_freeze_declaration(monkeypatch, capsys, t
         err = capsys.readouterr().err
         assert "already frozen by JR" in err and "freeze --replace" in err
         assert {row["frozen_by"] for row in led.list_freezes(cur)} == {"JR"}
-        assert len(led.list_freezes(cur)) == 14
+        assert len(led.list_freezes(cur)) == 15
 
 
 def test_populate_refuses_a_freeze_for_a_version_with_no_rows(monkeypatch, capsys, tmp_path):
@@ -937,10 +1012,10 @@ def test_pg_populate_and_export_roundtrip_byte_identical_to_frozen_json(monkeypa
 
     assert cli.main(["populate", "--from-json", frozen_path, "--dsn", PG_DSN], connect=None) == 0
     out = capsys.readouterr().out
-    assert "populated 2528 constant rows" in out
-    assert "restored 14 freeze declarations" in out
+    assert "populated 2530 constant rows" in out
+    assert "restored 15 freeze declarations" in out
     assert cli.main(["export", "--dsn", PG_DSN, "--out", str(out_json)], connect=None) == 0
-    assert "exported 2528 constants" in capsys.readouterr().out
+    assert "exported 2530 constants" in capsys.readouterr().out
     assert out_json.read_bytes() == open(frozen_path, "rb").read()
 
     # M-4772 F2: the restored declaration is enforced — a frozen version refuses a replace right after populate.
@@ -951,7 +1026,7 @@ def test_pg_populate_and_export_roundtrip_byte_identical_to_frozen_json(monkeypa
     assert json.loads(capsys.readouterr().out)[0]["value"] == "0.6"
 
     with psycopg.connect(PG_DSN, autocommit=True) as conn:
-        assert conn.execute("SELECT count(*) FROM tuning_ledger_freezes").fetchone()[0] == 14
+        assert conn.execute("SELECT count(*) FROM tuning_ledger_freezes").fetchone()[0] == 15
         conn.execute("DROP TABLE IF EXISTS tuning_ledger_freezes, tuning_ledger")
 
 
@@ -1009,9 +1084,9 @@ def test_cli_export_canonical_is_byte_identical_to_frozen_json(monkeypatch, caps
     frozen_path = os.path.join(ROOT, "data", "tuning", "frozen.json")
     out_json = tmp_path / "canonical.json"
     assert cli.main(["export", "--canonical", "--out", str(out_json)], connect=connect) == 0
-    assert "exported 2528 constants" in capsys.readouterr().out
+    assert "exported 2530 constants" in capsys.readouterr().out
     # M-4772 F1: the committed P6-05 declaration travels with an offline export, not only with a DB export.
-    assert len(json.loads(out_json.read_text(encoding="utf-8"))["freezes"]) == 14
+    assert len(json.loads(out_json.read_text(encoding="utf-8"))["freezes"]) == 15
     assert out_json.read_bytes() == open(frozen_path, "rb").read()
 
 

@@ -16,11 +16,13 @@ kept* below). **13 versions are frozen**, plus `genscale-1` by follow-up declara
 `protorunc-1`, `p4-final`, `p5-12`, `p3-04a`, `m-3766`, `m-4718`, `p4-05`, `p7-01`, `signed_ovr_75`, `v3`,
 `v1`, `p8-10`, `p1-10`
 
-The declaration **changes no constant**: `frozen.json` holds 2,528 constants — the 2,520 P6-03/P6-03-extension
-rows plus the 8 `genscale-1` offseason-generation rows recorded on 2026-12-13 — and every one of them is
-byte-identical to the pre-freeze value. `genscale-1` was **frozen by JR follow-up declaration on 2026-12-13**
-(report_path: this document, run_label `P6-05`, values unchanged) — a builder never freezes a version itself, so it
-was recorded unfrozen on 2026-12-13 morning and declared by JR later the same day.
+The declaration **changes no constant**: `frozen.json` held 2,528 constants at P6-05 — the 2,520
+P6-03/P6-03-extension rows plus the 8 `genscale-1` offseason-generation rows recorded on 2026-12-13 — and every
+one of them is byte-identical to the pre-freeze value. `genscale-1` was **frozen by JR follow-up declaration on
+2026-12-13** (report_path: this document, run_label `P6-05`, values unchanged) — a builder never freezes a version
+itself, so it was recorded unfrozen on 2026-12-13 morning and declared by JR later the same day.
+**Post-freeze version `fatrot-1` (2026-12-14, M-4911) adds two constants** (below), so the committed snapshot now
+holds **2,530 constants across 15 versions** and **15 declarations**; the 14 P6-05 versions are untouched.
 
 ## What the declaration rests on
 
@@ -79,6 +81,36 @@ database that is not `madden_tune_*`. The 6 and the 9 are already frozen under `
 is the parent's behaviour and is not recorded. `draft_room.MAX_DRAFT_DAY_PROPOSALS` (3) is recorded too, so both
 sides of the draft-day gate are in the ledger.
 
+## The post-freeze version `fatrot-1` (recorded and frozen 2026-12-14)
+
+JR accepted the supersim fatigue axis **P7** (HBSubstitutionFatigueThreshold `0.4`, MultiplierRb `2.3`) on
+2026-12-14 (M-4911, recorded by `orchestrator-19` from JR's chat word; receipt
+[`FATIGUE_ROTATION_PROBE.md`](FATIGUE_ROTATION_PROBE.md)) after the six-point rotation probe (3 repeats/point,
+P4-06 loop, 32 team-seasons/point). The probe's own report records both JR's acceptance and the reporter's strict
+guard-3 verdict on P7 (`redistribution_only`, from the 5.0-carry team-total spread; the report names the mismatch
+with M-4911's summary). This is a new post-freeze version, not an edit: `p4-final` and the 14 P6-05 versions stay
+byte-identical (`data/tuning/frozen.json` sha256
+`a08fda1a0b6d485d81a04c4989e1c41ad1cec4b715bdfdbb48dce30a91ccecf0`, 2,530 constants, 15 declarations).
+
+**`diff p4-final fatrot-1` — the two changed rows:**
+
+| Constant | `p4-final` | `fatrot-1` | Unit / scope / season | Report | Run label | Set by |
+|---|---:|---:|---|---|---|---|
+| `supersim_fatigue.HBSubstitutionFatigueThreshold` | 0.5 | **0.4** | null / `supersim` / 2026 | `docs/reference/FATIGUE_ROTATION_PROBE.md` | `fatigue-rotation-1` | `builder-231` |
+| `supersim_fatigue.MultiplierRb` | 2.1 | **2.3** | null / `supersim` / 2026 | `docs/reference/FATIGUE_ROTATION_PROBE.md` | `fatigue-rotation-1` | `builder-231` |
+
+The two versions share only these two constant names: `tools.tuning_ledger diff p4-final fatrot-1` reports those
+two as `changed` and the other 2,182 `p4-final` rows as `removed`, because `fatrot-1` is a two-row overlay
+version (the same shape as `p4-05` or `m-3766`). The `fatrot-1` freeze is `frozen_by: JR`, report
+`docs/reference/FATIGUE_ROTATION_PROBE.md`, run label `fatigue-rotation-1`, note citing M-4911.
+
+The accepted values ship as the 13-op overlay **`Mu_FatigueRotation1.fbmod`** (the 11 other Sabos fatigue diffs
+carried as base ops plus the two accepted fields; fbmod sha256
+`3dd1ac75107151d95cfad54b6c9500c262a4414cd2d910b5a9c005f5b7386aeb`, built and project-read-back 13/13), installed
+into **`Mu Tune`** and verified there; `Mu Base` was not touched (JR's own step after a short A4/A7 window). The
+ledger scratch database (`mu_scratch_fatrot231`) was dropped after export. Rollback: declare `fatrot-2` with the
+incumbent 0.5/2.1 values and untick the overlay, per the report's rollback section.
+
 ## How the declaration is kept
 
 - **`populate` restores the declarations.** A rebuild from `data/tuning/frozen.json` writes the constants and
@@ -90,9 +122,10 @@ sides of the draft-day gate are in the ledger.
   restores the declaration.
 - **A change after the freeze needs a new version** with its own receipt (`add --constant … --version <new>
   --report <path> --run <label>`), a `diff <previous> <new>` in this document or `TUNING_LEDGER.md`, and JR's
-  word. Nothing in the 14 frozen versions is ever edited in place.
+  word. Nothing in the 14 P6-05 versions or `fatrot-1` is ever edited in place.
 - **The scratch ledger is reproducible** from the committed file: `populate` alone (no manual `freeze` calls
-  anymore) on a `mu_scratch_*` database reproduces the 14 declarations, and `export --dsn` returns this file.
+  anymore) on a `mu_scratch_*` database reproduces the 15 declarations (including `fatrot-1`), and `export --dsn`
+  returns this file.
 - **A rebuild is not a freeze** (M-4787 F2): `populate` refuses a snapshot whose declarations name a different
   declarer (with or without `--replace`), so it cannot rewrite who froze a version; only `freeze --replace` is an
   explicit re-declaration.
