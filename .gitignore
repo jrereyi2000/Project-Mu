@@ -41,6 +41,10 @@ data/mod_builds/*
 !data/mod_builds/mu_supersim_p4_final/
 data/mod_builds/mu_supersim_p4_final/*
 !data/mod_builds/mu_supersim_p4_final/recipe.json
+# The draft class files are committed, one per draft season, with their manifests (§2.1); staging copies them to the saves folder.
+!data/draft/
+data/draft/*
+!data/draft/classes/
 
 # Database dumps
 db/backups/
