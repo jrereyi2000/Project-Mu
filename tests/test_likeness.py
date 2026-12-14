@@ -1023,3 +1023,28 @@ def test_a_pool_without_weights_keeps_the_table_weights():
         counts[meta["jaw"]] = counts.get(meta["jaw"], 0) + 1
     # table weights are 34 vs 26
     assert counts["an ordinary jawline"] > counts["a strong, squared jawline"]
+
+
+# ---------------------------------------------------------------------------
+# per-persona backdrop defaults
+# ---------------------------------------------------------------------------
+
+def test_backdrop_defaults_by_persona():
+    woman = likeness.prompt(likeness.draw("b", persona="woman", age=30))
+    man = likeness.prompt(likeness.draw("b", persona="man", age=30))
+    assert "fully transparent (alpha channel)" in woman
+    assert "medium grey (#B4B4B4) studio backdrop" in man
+
+
+def test_an_explicit_backdrop_still_wins():
+    for persona in ("man", "woman"):
+        meta = likeness.draw("b", persona=persona, age=30)
+        assert "pure white (#FFFFFF)" in likeness.prompt(meta, background="white")
+        assert "medium grey (#B4B4B4)" in likeness.prompt(meta, background="grey")
+
+
+def test_the_block_records_the_persona_backdrop():
+    for persona, expected in (("woman", "background=transparent"),
+                              ("man", "background=grey")):
+        out = _run("draft", "--slug", "b", "--persona", persona, "--age", "30")
+        assert expected in out.stdout

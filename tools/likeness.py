@@ -1239,6 +1239,15 @@ def default_framing(persona: str) -> str:
     return DEFAULT_FRAMING_BY_PERSONA.get(persona, style.DEFAULT_FRAMING)
 
 
+#: A man's headshot renders the white tee, which needs a grey field to keep an
+#: edge; a woman's neck crop has no garment and goes straight to alpha.
+DEFAULT_BACKGROUND_BY_PERSONA = {"woman": "transparent", "man": "grey"}
+
+
+def default_background(persona: str) -> str:
+    return DEFAULT_BACKGROUND_BY_PERSONA.get(persona, style.DEFAULT_BACKGROUND)
+
+
 def subject(meta: Mapping[str, object], role: Optional[str] = None,
             race_in_prompt: bool = True) -> str:
     """The one variable paragraph of the prompt."""
@@ -1266,10 +1275,12 @@ def prompt(meta: Mapping[str, object], garment: str = style.DEFAULT_GARMENT,
            role: Optional[str] = None, slots: Optional[Mapping[str, str]] = None,
            reference_labels: Sequence[str] = (),
            race_in_prompt: bool = True,
-           background: str = style.DEFAULT_BACKGROUND,
+           background: Optional[str] = None,
            framing: Optional[str] = None) -> str:
     """The paste-ready prompt: subject + the fixed style."""
-    framing = framing or default_framing(str(meta.get("persona", "man")))
+    persona = str(meta.get("persona", "man"))
+    framing = framing or default_framing(persona)
+    background = background or default_background(persona)
     return style.build_prompt(
         subject(meta, role=role, race_in_prompt=race_in_prompt),
         garment=garment,
@@ -1581,9 +1592,10 @@ def _add_common(parser: argparse.ArgumentParser) -> None:
                         choices=sorted(style.GARMENTS),
                         help="tee (white), tee-grey (mid-tone, keeps an edge "
                              "against white or alpha) or jersey")
-    parser.add_argument("--background", default=style.DEFAULT_BACKGROUND,
+    parser.add_argument("--background", default=None,
                         choices=sorted(style.BACKGROUNDS),
-                        help="backdrop: transparent (default), white, or grey")
+                        help="backdrop: transparent for a woman (default), "
+                             "grey for a man (default), or white")
     parser.add_argument("--framing", default=None,
                         choices=sorted(style.FRAMINGS),
                         help="how much of the person is in frame: a head with "
@@ -1635,7 +1647,8 @@ def cmd_draft(args) -> int:
         print(json.dumps({"meta": meta, "prompt": text}, indent=2))
         return 0
     rendered = block(meta, text, garment=args.garment, references=references,
-                     settings={"background": args.background,
+                     settings={"background": args.background
+                               or default_background(args.persona),
                                "framing": args.framing
                                or default_framing(args.persona)})
     if args.out and args.out != "-":
