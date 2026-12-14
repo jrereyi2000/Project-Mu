@@ -233,7 +233,9 @@ def test_dist_counts_every_draw():
 
 
 def test_weights_file_can_force_one_build(tmp_path, monkeypatch):
-    monkeypatch.setattr(likeness, "BUILDS", dict(likeness.BUILDS))
+    monkeypatch.setattr(likeness, "BUILD_WEIGHTS",
+                        {frame: dict(row)
+                         for frame, row in likeness.BUILD_WEIGHTS.items()})
     spec = {name: (100 if name == "soft" else 0) for name in likeness.BUILDS}
     path = tmp_path / "weights.json"
     path.write_text(json.dumps({"build": spec}))
@@ -520,3 +522,35 @@ def test_a_womans_build_is_not_described_with_a_man_s_neck():
         meta = likeness.draw(f"w-{index}", persona="woman", age=30)
         assert "thick neck" not in meta["build"]
         assert "very broad shoulders" not in meta["build"]
+
+
+# ---------------------------------------------------------------------------
+# BMI is not one scale
+# ---------------------------------------------------------------------------
+
+def test_the_same_height_and_weight_reads_differently_by_frame():
+    man = likeness.draw("b", persona="man", age=30, height_in=66, weight_lb=165)
+    woman = likeness.draw("b", persona="woman", age=30, height_in=66,
+                          weight_lb=165)
+    assert man["build_key"] == "athletic"
+    assert woman["build_key"] == "stocky"
+
+
+def test_bmi_bands_are_ordered_and_lower_for_a_woman():
+    man, woman = likeness.BUILD_BMI["man"], likeness.BUILD_BMI["woman"]
+    assert list(man) == sorted(man) and list(woman) == sorted(woman)
+    assert all(w < m for w, m in zip(woman, man))
+
+
+def test_women_are_drawn_softer_than_men():
+    def soft_share(persona):
+        keys = [likeness.draw(f"{persona}-{i}", persona=persona, age=30)["build_key"]
+                for i in range(200)]
+        return sum(1 for key in keys if key in ("soft", "slim", "lean")) / len(keys)
+    assert soft_share("woman") > soft_share("man")
+
+
+def test_suggest_build_is_per_frame():
+    women = dict(likeness.suggest("build", persona="woman"))
+    men = dict(likeness.suggest("build", persona="man"))
+    assert women["soft"] > men["soft"]

@@ -278,16 +278,24 @@ MARKS = [("a beauty mark beside the mouth", 12),
          ("a birthmark on the jaw", 6)]
 MARK_CHANCE = 0.22
 
-BUILDS: Dict[str, Tuple[str, int]] = {
-    "slim": ("slim build, narrow shoulders, a lean neck", 12),
-    "lean": ("lean build, slim neck, narrow shoulders, a defined jaw", 14),
-    "athletic": ("athletic build, moderately broad shoulders, a trained physique", 20),
-    "compact": ("compact, solid build, short-necked and sturdy", 12),
-    "stocky": ("stocky build, thick through the chest, a strong neck", 10),
-    "soft": ("soft, rounded build, a fuller face", 10),
-    "muscular": ("muscular build, thick neck, very broad shoulders", 10),
-    "heavy": ("heavy build, a thick neck, a full round face", 6),
-    "long-limbed": ("tall, long-limbed build, sloping shoulders", 6),
+BUILDS: Dict[str, str] = {
+    "slim": "slim build, narrow shoulders, a lean neck",
+    "lean": "lean build, slim neck, narrow shoulders, a defined jaw",
+    "athletic": "athletic build, moderately broad shoulders, a trained physique",
+    "compact": "compact, solid build, short-necked and sturdy",
+    "stocky": "stocky build, thick through the chest, a strong neck",
+    "soft": "soft, rounded build, a fuller face",
+    "muscular": "muscular build, thick neck, very broad shoulders",
+    "heavy": "heavy build, a thick neck, a full round face",
+    "long-limbed": "tall, long-limbed build, sloping shoulders",
+}
+
+#: How often each build is drawn when no measurements are given.
+BUILD_WEIGHTS: Dict[str, Dict[str, int]] = {
+    "man": {"slim": 12, "lean": 14, "athletic": 20, "compact": 12, "stocky": 10,
+            "soft": 10, "muscular": 10, "heavy": 6, "long-limbed": 6},
+    "woman": {"slim": 18, "lean": 20, "athletic": 16, "compact": 10, "stocky": 8,
+              "soft": 16, "muscular": 4, "heavy": 5, "long-limbed": 3},
 }
 
 #: The same keys read differently on a woman's frame; a 5'7" draw should not
@@ -429,19 +437,22 @@ def _weighted(pairs: Sequence[Tuple[str, int]]) -> Tuple[List[str], List[int]]:
     return [p[0] for p in pairs], [p[1] for p in pairs]
 
 
-def build_from_measurements(height_in: int, weight_lb: float) -> str:
+#: BMI band edges (slim, lean, athletic, stocky, soft above the last). A woman
+#: reads fuller than a man at the same BMI, so her edges sit lower.
+BUILD_BMI: Dict[str, Tuple[float, ...]] = {
+    "man": (21.0, 24.0, 27.5, 30.5, 34.0),
+    "woman": (19.5, 22.0, 24.5, 27.5, 31.0),
+}
+_BUILD_ORDER = ("slim", "lean", "athletic", "stocky", "soft")
+
+
+def build_from_measurements(height_in: int, weight_lb: float,
+                            persona: str = "man") -> str:
     """A rough default when the profile fixes a height and weight."""
     bmi = 703 * weight_lb / (height_in ** 2)
-    if bmi < 21:
-        return "slim"
-    if bmi < 24:
-        return "lean"
-    if bmi < 27.5:
-        return "athletic"
-    if bmi < 30.5:
-        return "stocky"
-    if bmi < 34:
-        return "soft"
+    for key, edge in zip(_BUILD_ORDER, BUILD_BMI.get(persona, BUILD_BMI["man"])):
+        if bmi < edge:
+            return key
     return "heavy"
 
 
@@ -607,7 +618,8 @@ def apply_weights(path) -> List[str]:
             for key, weight in spec.items():
                 if key not in BUILDS:
                     raise ValueError(f"unknown build {key!r}")
-                BUILDS[key] = (BUILDS[key][0], float(weight))
+                for frame in BUILD_WEIGHTS.values():
+                    frame[key] = float(weight)
         elif name in WEIGHT_TABLES:
             attribute = WEIGHT_TABLES[name]
             globals()[attribute] = _pairs_from(spec, globals()[attribute])
@@ -662,7 +674,7 @@ def suggest(field: str, race: Optional[str] = None, persona: str = "woman",
             styles.extend(styles_for(texture, persona, age))
         return [(style, 1.0) for style in styles]
     if name == "build":
-        return [(key, float(weight)) for key, (_, weight) in BUILDS.items()]
+        return list(BUILD_WEIGHTS.get(persona, BUILD_WEIGHTS["man"]).items())
     if name == "eye_color":
         weights = [sum(row[i] for row in EYE_COLOR_W) / len(EYE_COLOR_W)
                    for i in range(len(EYE_COLORS))]
@@ -797,10 +809,10 @@ def draw(
     if "build" in pins:
         build_key = pins["build"]
     elif height_in and weight_lb:
-        build_key = build_from_measurements(height_in, weight_lb)
+        build_key = build_from_measurements(height_in, weight_lb, persona)
     else:
         build_key = body_rng.choices(*_weighted(
-            [(k, v[1]) for k, v in BUILDS.items()]))[0]
+            list(BUILD_WEIGHTS.get(persona, BUILD_WEIGHTS["man"]).items())))[0]
 
     pronoun, possessive = PRONOUNS[persona]
     band = 0 if score < 4.5 else 1 if score < 7 else 2 if score < 9.5 else 3
@@ -829,7 +841,7 @@ def draw(
         "skin": skin,
         "mark": mark,
         "build": (BUILD_PHRASES_WOMAN if persona == "woman" else {}).get(
-            build_key, BUILDS.get(build_key, BUILDS["athletic"])[0]),
+            build_key, BUILDS.get(build_key, BUILDS["athletic"])),
         "build_key": build_key,
         "attr_score": round(score, 1),
         "attr_band": ATTR_BANDS[band],
