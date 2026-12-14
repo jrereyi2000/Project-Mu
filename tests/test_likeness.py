@@ -435,3 +435,53 @@ def test_race_ranges_still_overlap():
     eyes = {likeness.draw(f"o2-{i}", persona="man", age=30,
                           race="east-asian")["eye_shape"] for i in range(300)}
     assert len(eyes) >= 4
+
+
+# ---------------------------------------------------------------------------
+# re-rolling one feature
+# ---------------------------------------------------------------------------
+
+def test_rerolling_the_jaw_moves_nothing_else():
+    base = likeness.draw("same", persona="woman", age=30, race="east-asian")
+    jaw = likeness.draw("same", persona="woman", age=30, race="east-asian",
+                        field_versions={"jaw": 2})
+    assert jaw["jaw"] != base["jaw"]
+    for field in ("face_shape", "nose", "mouth", "brows", "eye_shape",
+                  "eye_color", "cheekbones", "skin", "tone", "hair", "build"):
+        assert jaw[field] == base[field]
+
+
+def test_rerolling_the_nose_moves_nothing_else():
+    base = likeness.draw("same", persona="woman", age=30)
+    nose = likeness.draw("same", persona="woman", age=30,
+                         field_versions={"nose": 3})
+    assert nose["nose"] != base["nose"]
+    assert nose["jaw"] == base["jaw"]
+
+
+def test_reroll_all_salts_the_whole_seed():
+    versions, salt = likeness._field_versions(["all=2"])
+    assert versions == {} and salt == "#2"
+
+
+def test_reroll_face_moves_every_face_feature():
+    versions, salt = likeness._field_versions(["face=2"])
+    assert set(versions) == set(likeness.FACE_FIELDS)
+    assert salt == ""
+
+
+def test_reroll_refuses_an_unknown_field():
+    with pytest.raises(SystemExit):
+        likeness._field_versions(["ear_shape=2"])
+
+
+def test_suggest_lists_a_field():
+    jaws = dict(likeness.suggest("jaw"))
+    assert "a strong, squared jawline" in jaws
+    assert sum(jaws.values()) > 0
+
+
+def test_suggest_shows_the_race_lean():
+    eyes = dict(likeness.suggest("eye_shape", race="east-asian"))
+    assert eyes.get("monolid", 0) > 0
+    assert eyes.get("hooded monolid", 0) > 0
