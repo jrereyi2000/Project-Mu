@@ -31,11 +31,12 @@ anyone.
   mother and Terrell Johnson
 - **Short forms:** "T" (team), "Trey" (inner circle)
 - **Locker-room / friends' name:** T
-- **Media / fan primary:** **"Six"** — planned, not yet in use. Origin: he
-  wears 8 as a freshman (2029); he switches to **6** for his sophomore
-  season (2030), and after a scoring run a fan account posts "every time he
-  touches it, it's six." The nickname is gated on the performance, not the
-  number alone; first use TBD (sophomore or junior year).
+- **Media / fan primary:** **"Six"** — level 4, widely used but not
+  synonymous. Planned, not yet in use. Origin: he wears 8 as a freshman
+  (2029); he switches to **6** for his sophomore season (2030), and after
+  a scoring run a fan account posts "every time he touches it, it's six."
+  The nickname is gated on the performance, not the number alone; first
+  use TBD (sophomore or junior year). Family still calls him Trey/T.
 - **Media / fan secondaries:** none yet — "Trey" and "T" carry him until
   the gate.
 - **Number nickname:** "Six" (from 2030, if the run happens).

@@ -17,16 +17,20 @@ that the room eventually empties and the standard has to become his own.
 - **Full name / goes by:** George Crawford / George, "G" to Deshawn
 - **Short forms:** "G" (Deshawn, teammates); "Cap" (teammates, later)
 - **Locker-room / friends' name:** G, later Cap
-- **Primary nickname:** **"Apollo"** — a childhood name, before football.
-  Origin: Julian showed him *Rocky*; he shadowboxed and called himself
-  Apollo Creed; Sloane shortened it to Apollo; the family still uses it.
-  The archery/accuracy connection is a coincidence the media discovers
-  later; he never corrects it.
-- **Fan secondary:** **"King George"** — fans and merch. George does not
-  acknowledge it until he wins **MVP and the Super Bowl in the same
-  season**; the crown celebration is reserved for that night.
-- **Jersey shorthand:** **GC10** — initials + number; not a nickname, the
-  merch/scoreboard form (the CMC/JD5 pattern).
+- **Primary nickname:** **"Apollo"** — level 5, eventually synonymous
+  (the Magic Johnson level; people think it is his name). Origin: Julian
+  showed him *Rocky*; he shadowboxed and called himself Apollo Creed;
+  Sloane shortened it to Apollo; the family still uses it. The
+  archery/accuracy connection is a coincidence the media discovers later.
+  He never corrects it himself, but the correction becomes lore: Deshawn
+  says it first on a podcast ("It's Apollo Creed, not the god"), and
+  Sloane confirms it to a reporter at a game, dryly. Sloane and Davis keep
+  "George" in private — the tell of who is inside.
+- **Fan secondary:** **"King George"** — level 2, fans and merch only.
+  George does not acknowledge it until he wins **MVP and the Super Bowl
+  in the same season**; the crown celebration is reserved for that night.
+- **Jersey shorthand:** **"GC10"** — level 2, initials + number; not a
+  nickname, the merch/scoreboard form (the CMC/JD5 pattern).
 - **Numbers:** **10** (college and pro).
 - **Status:** Apollo primary and King George secondary proposed; GC10
   confirmed as the shorthand

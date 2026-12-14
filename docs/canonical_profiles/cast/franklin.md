@@ -20,9 +20,12 @@ faster than he can read it.
 - **Short forms:** "K-Von" (teammates, Monroe), "Von" (Amaya, Dre)
 - **Locker-room / friends' name:** K-Von
 - **The two NFL names (JR's direction):**
-  - **"Deuce"** — number; No. 22 in college, No. 2 in the pros; the
-    two-star grade is the origin he owns. Fan-first.
-  - **"KF2"** — initials + pro number; the CJ2K pattern; media and merch.
+  - **"Deuce"** — level 2, a **crowd chant**, not a conversational name.
+    No. 22 in college, No. 2 in the pros; the whole stadium stretches it
+    on a big play (the Deuce McBride at MSG model), and the two-finger
+    move is the prompt. The two-star grade is the origin underneath.
+  - **"KF2"** — level 3, media and merch; initials + pro number (the
+    CJ2K pattern). The broadcast/lower-third name.
 - He normally goes by **Ka'Von**. The two names are for the crowd and the
   jersey, not for him; no third media invention.
 - **Numbers:** college **22**; **pro 2 (planned; supersedes the earlier

@@ -22,9 +22,10 @@ verified.
 
 ## Notes
 
-- **Franklin's** is the least showy: two fingers is the simplest version
-  and fits "Deuce"; the hammer is the physical alternate, and the Mule
-  shrug is the workhorse version.
+- **Franklin's** is the least showy and the most collective: two fingers
+  is the prompt for the stadium's long "Deeeeuuuuce" — the Deuce McBride
+  at MSG model — so the move belongs to the crowd as much as to him. It
+  is not a conversational name and has no alternate move.
 - **Davis's** is the most theatrical because he is: six fingers is simple
   enough for a crowd to copy, and the dice-roll alternate fits the gamer
   in him. It waits until the number change and the scoring run that earn

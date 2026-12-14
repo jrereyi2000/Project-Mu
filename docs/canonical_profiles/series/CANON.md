@@ -81,14 +81,16 @@ nickname. There is no "hates" list.
 
 | Character | Primary media/fan | Secondaries | Number | Locker room | Origin |
 |---|---|---|---|---|---|
-| **Franklin** | **"Deuce"** | **"KF2"** only | Deuce / KF2 (22/2) | K-Von | The number: 22 in college, 2 in the pros, with the two-star grade as the origin he owns; KF2 is initials + pro number (the CJ2K pattern). He normally goes by Ka'Von; no third name. |
-| **Davis** | **"Six"** (planned) | none yet; "Trey" and "T" carry him | "Six" from 2030 | T | He wears 8 as a freshman (2029), switches to **6** as a sophomore (2030), and after a scoring run a fan account posts "every time he touches it, it's six." Gated on the performance, not the number alone. |
-| **Crawford** | **"Apollo"** | **"King George"** (fan; unacknowledged until MVP + Super Bowl in one season) | GC10 (shorthand) | G, later Cap | A childhood name from *Rocky*: he called himself Apollo Creed, his mother shortened it, and the family still uses it. Apollo is the god of archery, so the accuracy fit is a coincidence the media discovers; George never corrects it. |
+| **Franklin** | **"Deuce"** (level 2 — crowd chant) | **"KF2"** (level 3 — media/merch) | Deuce / KF2 (22/2) | K-Von | The number: 22 in college, 2 in the pros, with the two-star grade as the origin he owns; KF2 is initials + pro number (the CJ2K pattern). He normally goes by Ka'Von; no third name. |
+| **Davis** | **"Six"** (level 4 — widely used) | none yet; "Trey" and "T" carry him | "Six" from 2030 | T | He wears 8 as a freshman (2029), switches to **6** as a sophomore (2030), and after a scoring run a fan account posts "every time he touches it, it's six." Gated on the performance, not the number alone. |
+| **Crawford** | **"Apollo"** (level 5 eventually) | **"King George"** (level 2 — fan; unacknowledged until MVP + Super Bowl in one season) | GC10 (level 2 — shorthand) | G, later Cap | A childhood name from *Rocky*: he called himself Apollo Creed, his mother shortened it, and the family still uses it. Apollo is the god of archery, so the accuracy fit is a coincidence the media discovers; George never corrects it. |
 | **Whitfield** | — | — | — | Whit | No nickname; the coach goes by Coach or Whit. |
 
 Marked **proposed** until JR approves; Davis's "Six" is a planned gate, not
 a current name. Once approved they are `FIXED-JR` in the bibles and the
-ledger.
+ledger. **How often each name is used** — and the Apollo correction lore —
+is specified in [`NICKNAME_USAGE.md`](NICKNAME_USAGE.md); the prose must
+match the level, not use every name everywhere.
 
 ## Examples of the kinds of facts this catches
 

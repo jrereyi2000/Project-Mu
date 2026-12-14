@@ -23,9 +23,9 @@ is separate.
 
 | Character | Primary media/fan | Secondaries | Number | Locker room | Origin | Status |
 |---|---|---|---|---|---|---|
-| Franklin | Deuce | KF2 | Deuce / KF2 (22/2) | K-Von | No. 22/2; two-star origin; CJ2K initials pattern; goes by Ka'Von | approved direction |
-| Davis | Six | — | Six (2030) | T | 8→6 sophomore 2030; gated on a scoring run | planned |
-| Crawford | Apollo | King George (fan; unacknowledged until MVP + Super Bowl) | GC10 (shorthand) | G, later Cap | childhood Rocky/Apollo Creed, shortened by his mother; archery/accuracy is a coincidence | proposed |
+| Franklin | Deuce (2 — chant) | KF2 (3 — media/merch) | Deuce / KF2 (22/2) | K-Von | No. 22/2; two-star origin; CJ2K initials pattern; goes by Ka'Von | approved direction |
+| Davis | Six (4 — widely used) | — | Six (2030) | T | 8→6 sophomore 2030; gated on a scoring run | planned |
+| Crawford | Apollo (5 eventually) | King George (2 — fan; unacknowledged until MVP + Super Bowl); GC10 (2 — shorthand) | GC10 (10) | G, later Cap | childhood Rocky/Apollo Creed, shortened by his mother; archery/accuracy is a coincidence | proposed |
 | Whitfield | — | — | — | Whit | no nickname; coach | — |
 
 ## Retcons
