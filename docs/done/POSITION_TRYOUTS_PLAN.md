@@ -1,6 +1,6 @@
 # Project Mu: Combine Position Tryouts (CB → S) Plan
 
-**Status:** built and on main (2026-12-14); all four units merged, including U4 which folds the tryout save edit into the COMBINE stage write.
+**Status:** built and on main (2026-12-14); all four units merged, including U4 which folds the tryout save edit into the COMBINE stage write. **The live first run rides on the next season or tuning run (JR, 2026-12-14)** — no standalone run is made for it.
 **Builds on:** PROJECT_SPEC §3.3c (the draft class), §3.3g (scouting engine), [`DRAFT_CLASS_IMPORT_AND_PORTRAITS_PLAN.md`](../done/DRAFT_CLASS_IMPORT_AND_PORTRAITS_PLAN.md) §2.6/§2.7, [`DRAFT_CLASS_2027_FIT.md`](../reference/DRAFT_CLASS_2027_FIT.md) (the measurement that found this).
 
 **Goal:** The imported draft class is a college-position class. In a real draft a slice of its corners are safeties in the
