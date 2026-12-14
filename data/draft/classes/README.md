@@ -13,9 +13,12 @@ The manifest holds `draft_season`, `file`, `sha256`, `bytes`, `writer`, `writer_
 `prospects` (count, and optionally the prospect names), `created_at`.
 
 - **Two stems are recognised, and the game's wins.** `CAREERDRAFT-CFB<season>` is what Madden itself lists and what
-  PC-2 syncs in, so that is the name used here; `cfb_<season>.<ext>` is accepted if a writer emits it. Staging copies
-  the file **under its own name** — the game lists a class by its filename, so it is never renamed — and removes any
-  other staged file for the same season, so one season never sits in the list twice.
+  PC-2 syncs in, so that is the name used here; `cfb_<season>.<ext>` is accepted if a writer emits it.
+- **The staged name is fixed and carries no season: `CAREERDRAFT-DRAFTCLASS`.** The game lists a class by its
+  filename, and a year in that filename is the one thing a screen reader can misread and silently import the wrong
+  class (JR, 2026-12-14). The season is known from the pipeline, so the list holds exactly one entry to pick. A class
+  file already in the saves folder that a run did not write — PC-2's own synced seasons, say — is **never deleted**;
+  staging names it on stderr so an extra entry in the list is visible.
 - **Where the classes come from.** PC-2 writes the CFB dynasty saves into `Madden NFL 27/PC2 Saves/`; the class files
   produced from them land in `Madden NFL 27/saves/` as `CAREERDRAFT-CFB<season>`. `python3 -m tools.draft_class_store
   stage --season N` copies the committed one into that folder (or wherever `--saves` points).

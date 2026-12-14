@@ -126,10 +126,10 @@ def test_source_path_refuses_a_manifest_hash_mismatch(class_dir):
     assert "disagree" in message
 
 
-# --- stage: atomic, fixed name, one entry -------------------------------------------------------
+# --- stage: the fixed name, atomic, never a deletion of someone else's class ---------------------
 
 
-def test_stage_copies_under_the_sources_name_and_returns_the_plan(class_dir, tmp_path):
+def test_stage_copies_to_the_fixed_name_and_returns_the_plan(class_dir, tmp_path):
     path, _ = write_class(class_dir, 2030, payload=b"staged class")
     saves = tmp_path / "saves"
     saves.mkdir()
@@ -138,16 +138,17 @@ def test_stage_copies_under_the_sources_name_and_returns_the_plan(class_dir, tmp
 
     assert set(result) == {"source", "target", "sha256", "bytes", "dry_run"}
     assert result["source"] == str(path)
-    assert result["target"] == str(saves / "cfb_2030.fbmod")
+    assert result["target"] == str(saves / store.STAGED_NAME)
+    assert store.STAGED_NAME == "CAREERDRAFT-DRAFTCLASS"
     assert result["sha256"] == hashlib.sha256(b"staged class").hexdigest()
     assert result["bytes"] == len(b"staged class")
     assert result["dry_run"] is False
-    assert (saves / "cfb_2030.fbmod").read_bytes() == b"staged class"
-    assert list(saves.glob(".cfb_2030*")) == []
+    assert (saves / store.STAGED_NAME).read_bytes() == b"staged class"
+    assert list(saves.glob(f".{store.STAGED_NAME}*")) == []
 
 
-def test_stage_keeps_the_games_own_name_and_no_extension(class_dir, tmp_path):
-    """The real PC-2 files are `CAREERDRAFT-CFB<season>` with no extension, and the game lists a class by its name."""
+def test_stage_reads_the_games_own_extensionless_class(class_dir, tmp_path):
+    """The real PC-2 files are `CAREERDRAFT-CFB<season>` with no extension; the staged name is separate."""
     path, manifest = write_class(class_dir, 2030, payload=b"game class", name="CAREERDRAFT-CFB2030")
     assert manifest.name == "CAREERDRAFT-CFB2030.manifest.json"
     saves = tmp_path / "saves"
@@ -155,36 +156,36 @@ def test_stage_keeps_the_games_own_name_and_no_extension(class_dir, tmp_path):
     result = store.stage(2030, saves)
 
     assert result["source"] == str(path)
-    assert result["target"] == str(saves / "CAREERDRAFT-CFB2030")
-    assert (saves / "CAREERDRAFT-CFB2030").read_bytes() == b"game class"
+    assert result["target"] == str(saves / store.STAGED_NAME)
+    assert (saves / store.STAGED_NAME).read_bytes() == b"game class"
 
 
-def test_stage_overwrites_and_leaves_exactly_one_class(class_dir, tmp_path):
-    write_class(class_dir, 2030, payload=b"first class")
-    saves = tmp_path / "saves"
-    saves.mkdir()
-    store.stage(2030, saves)
-
-    # The tuning changed: the writer emitted a new class with a different extension.
-    (class_dir / "cfb_2030.fbmod").unlink()
-    write_class(class_dir, 2030, payload=b"second class", ext="zip")
-    result = store.stage(2030, saves)
-
-    assert result["target"].endswith("cfb_2030.zip")
-    assert sorted(p.name for p in saves.iterdir()) == ["cfb_2030.zip"]
-    assert (saves / "cfb_2030.zip").read_bytes() == b"second class"
-
-
-def test_stage_leaves_another_seasons_class_alone(class_dir, tmp_path):
+def test_stage_of_another_season_overwrites_the_one_entry(class_dir, tmp_path):
     write_class(class_dir, 2030, payload=b"2030 class")
     write_class(class_dir, 2031, payload=b"2031 class")
     saves = tmp_path / "saves"
     store.stage(2030, saves)
-    store.stage(2031, saves)
 
-    store.stage(2030, saves, dry_run=True)
+    result = store.stage(2031, saves)
 
-    assert sorted(p.name for p in saves.iterdir()) == ["cfb_2030.fbmod", "cfb_2031.fbmod"]
+    assert result["target"] == str(saves / store.STAGED_NAME)
+    assert [p.name for p in saves.iterdir()] == [store.STAGED_NAME]
+    assert (saves / store.STAGED_NAME).read_bytes() == b"2031 class"
+
+
+def test_stage_reports_other_class_files_and_deletes_none(class_dir, tmp_path, capsys):
+    write_class(class_dir, 2030, payload=b"2030 class")
+    saves = tmp_path / "saves"
+    saves.mkdir()
+    theirs = saves / "CAREERDRAFT-CFB2027"
+    theirs.write_bytes(b"JR's own file from the sync")
+
+    store.stage(2030, saves)
+
+    assert theirs.is_file() and theirs.read_bytes() == b"JR's own file from the sync"
+    assert (saves / store.STAGED_NAME).is_file()
+    err = capsys.readouterr().err
+    assert "CAREERDRAFT-CFB2027" in err and "will also be listed" in err
 
 
 def test_stage_creates_a_missing_saves_folder(class_dir, tmp_path):
@@ -193,14 +194,14 @@ def test_stage_creates_a_missing_saves_folder(class_dir, tmp_path):
 
     store.stage(2030, saves)
 
-    assert (saves / "cfb_2030.fbmod").is_file()
+    assert (saves / store.STAGED_NAME).is_file()
 
 
 def test_stage_copies_through_a_tmp_file_and_cleans_it_up(class_dir, tmp_path, monkeypatch):
     write_class(class_dir, 2030)
     saves = tmp_path / "saves"
     saves.mkdir()
-    (saves / "cfb_2030.fbmod").write_bytes(b"the previous class")
+    (saves / store.STAGED_NAME).write_bytes(b"the previous class")
     seen = {}
 
     def failing_replace(src, dst):
@@ -213,11 +214,11 @@ def test_stage_copies_through_a_tmp_file_and_cleans_it_up(class_dir, tmp_path, m
     with pytest.raises(OSError):
         store.stage(2030, saves)
 
-    assert seen["tmp"] == saves / ".cfb_2030.fbmod.tmp"
+    assert seen["tmp"] == saves / f".{store.STAGED_NAME}.tmp"
     assert seen["tmp_bytes"] == b"CFB class bytes"
     # The old class is untouched and no temporary file is left behind.
-    assert (saves / "cfb_2030.fbmod").read_bytes() == b"the previous class"
-    assert list(saves.glob(".cfb_2030*")) == []
+    assert (saves / store.STAGED_NAME).read_bytes() == b"the previous class"
+    assert list(saves.glob(f".{store.STAGED_NAME}*")) == []
 
 
 def test_stage_dry_run_writes_nothing(class_dir, tmp_path):
@@ -228,13 +229,13 @@ def test_stage_dry_run_writes_nothing(class_dir, tmp_path):
 
     assert result["dry_run"] is True
     assert result["source"] == str(path)
-    assert result["target"] == str(saves / "cfb_2030.fbmod")
+    assert result["target"] == str(saves / store.STAGED_NAME)
     assert result["sha256"] == hashlib.sha256(b"CFB class bytes").hexdigest()
     assert not saves.exists()
     assert list(tmp_path.iterdir()) == [class_dir]
 
 
-def test_stage_src_override_keeps_the_sources_name(class_dir, tmp_path):
+def test_stage_src_override(class_dir, tmp_path):
     write_class(class_dir, 2030)
     other = tmp_path / "drop" / "handmade.bin"
     other.parent.mkdir()
@@ -243,8 +244,9 @@ def test_stage_src_override_keeps_the_sources_name(class_dir, tmp_path):
 
     result = store.stage(2030, saves, src=other)
 
-    assert result["target"] == str(saves / "handmade.bin")
-    assert (saves / "handmade.bin").read_bytes() == b"handmade"
+    assert result["source"] == str(other)
+    assert result["target"] == str(saves / store.STAGED_NAME)
+    assert (saves / store.STAGED_NAME).read_bytes() == b"handmade"
 
 
 # --- the staged name must stay outside the save watcher's pattern --------------------------------
@@ -415,7 +417,7 @@ def test_cli_stage_dry_run_prints_the_plan_and_writes_nothing(class_dir, tmp_pat
 
     assert result.returncode == 0, result.stderr
     assert f"source: {path}" in result.stdout
-    assert f"target: {saves / 'cfb_2030.fbmod'}" in result.stdout
+    assert f"target: {saves / store.STAGED_NAME}" in result.stdout
     assert f"sha256: {hashlib.sha256(b'CFB class bytes').hexdigest()}" in result.stdout
     assert not saves.exists()
 

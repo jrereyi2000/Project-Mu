@@ -9,10 +9,12 @@ own files carry a `CAREERDRAFT-` prefix and no extension while a writer may pref
     <either>.manifest.json                          # draft_season, file, sha256, bytes, writer, ...
 
 `source_path(season)` resolves the one file and refuses zero or two candidates (ambiguous is never guessed). `stage`
-copies it into the saves folder **under its own filename** (the game lists a class by that name, so it is never
-renamed) through `<name>.tmp` and `os.replace`, so the game never sees a half-written class. The staged name is
-asserted outside `pipeline/watch_save.py`'s `CAREER-*` watch pattern, or the save watcher would snapshot a class as a
-save (`assert_unwatched`); `CAREERDRAFT-CFB<season>` does not match that pattern.
+copies it into the saves folder as `CAREERDRAFT-DRAFTCLASS` — a fixed name with no season in it, so the game's list
+holds exactly one entry and no year is there for a screen reader to misread (JR, 2026-12-14) — through `<name>.tmp`
+and `os.replace`, so the game never sees a half-written class. A class file already in the folder that this run did
+not write is left alone and reported. The staged name is asserted outside `pipeline/watch_save.py`'s `CAREER-*` watch
+pattern, or the save watcher would snapshot a class as a save (`assert_unwatched`); `CAREERDRAFT-DRAFTCLASS` does not
+match that pattern.
 
 `verify(season, snapshot)` is the read-back after the import and an in-game save: it compares the snapshot's
 `draft_class` (DraftPlayer rows whose Player is a Draft prospect — names come from the snapshot's `players` by pgid)
@@ -32,6 +34,7 @@ import fnmatch
 import hashlib
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -41,6 +44,10 @@ MANIFEST_SUFFIX = ".manifest.json"
 # The stems a season's class file may carry: the game's own (CAREERDRAFT-CFB<season>, as PC-2 syncs them) and a short
 # form a writer may prefer. Either may carry an extension; the game's own files carry none.
 CLASS_STEMS = ("CAREERDRAFT-CFB{season}", "cfb_{season}")
+# The staged name is fixed and carries no season: the game lists a class by its filename, and a year in that filename
+# is the one thing a screen reader can misread and silently import the wrong class (JR, 2026-12-14). The season is
+# known from the pipeline, never read off the screen.
+STAGED_NAME = "CAREERDRAFT-DRAFTCLASS"
 # pipeline.watch_save.find_save_files' default pattern: anything matching it is snapshotted as a save.
 WATCH_PATTERN = "CAREER-*"
 ENV_CLASS_DIR = "MU_DRAFT_CLASS_DIR"
@@ -134,6 +141,21 @@ def _candidates(season):
     return _candidates_in(class_dir(), season)
 
 
+def _class_files_in(directory):
+    """Every class file in a folder, whatever its season: either stem plus the fixed staged name."""
+    directory = Path(directory)
+    if not directory.is_dir():
+        return []
+    found = []
+    for path in directory.iterdir():
+        name = path.name
+        if not path.is_file() or name.endswith(MANIFEST_SUFFIX):
+            continue
+        if name == STAGED_NAME or re.match(r"^(?:CAREERDRAFT-CFB|cfb_)\d+(?:\.|$)", name):
+            found.append(path)
+    return sorted(found)
+
+
 def source_path(season):
     """The season's one class file, as a Path. Zero or more than one candidate is refused, never guessed, and a
     manifest whose sha256 does not match its file is refused too."""
@@ -185,12 +207,14 @@ def _copy_hashing(source, target):
 
 
 def stage(season, saves_dir, src=None, dry_run=False, name=None):
-    """Copy the season's class into the saves folder under its own filename, atomically.
+    """Copy the season's class into the saves folder under the fixed staged name, atomically.
 
-    The game lists a class by its filename (`CAREERDRAFT-CFB<season>`), so the copy keeps the source's name unless
-    `name` overrides it; one file per season is the invariant `source_path` enforces, and a later season's class sits
-    beside it. The copy goes to `<saves_dir>/.<name>.tmp` and is `os.replace`d into place, so the game never sees a
-    partial class. Returns `{source, target, sha256, bytes, dry_run}`; with dry_run nothing is copied or written.
+    The copy is written under the fixed `STAGED_NAME` (`CAREERDRAFT-DRAFTCLASS`), never the season's own filename: the
+    game lists a class by its filename, so a fixed name gives the list exactly one entry and leaves no year for a
+    screen reader to misread. A class file already in the folder that this run did not write is left alone and
+    reported on stderr, so the list's other entries are always visible. The copy goes to `<saves_dir>/.<name>.tmp`
+    and is `os.replace`d into place, so the game never sees a partial class. Returns
+    `{source, target, sha256, bytes, dry_run}`; with dry_run nothing is copied or written.
 
     `src` overrides the season's class file (its manifest, when present, is checked the same way). `name` overrides
     the staged filename and should only be used when the game is known to accept another one.
@@ -207,7 +231,7 @@ def stage(season, saves_dir, src=None, dry_run=False, name=None):
         source = source_path(season)
 
     saves = Path(saves_dir).expanduser()
-    target = saves / (name or source.name)
+    target = saves / (name or STAGED_NAME)
     assert_unwatched(target.name)
 
     result = {
@@ -229,15 +253,13 @@ def stage(season, saves_dir, src=None, dry_run=False, name=None):
         if tmp.exists():
             tmp.unlink()
 
-    # One staged file per season: a class re-emitted under a different name or extension must not leave the old one
-    # in the game's list beside it. Only this season's own stems are touched; other seasons are never removed.
-    stale = [p for p in _candidates_in(saves, season) if p != target]
-    for path in stale:
-        path.unlink()
-    if stale:
+    # Never delete a class file this run did not write (JR's synced seasons live here too). Say what else the list
+    # will show, so an unexpected entry is visible rather than silent.
+    others = [p.name for p in _class_files_in(saves) if p != target]
+    if others:
         print(
-            f"draft_class_store: removed {len(stale)} stale staged file(s) for season {season}: "
-            + ", ".join(p.name for p in stale),
+            f"draft_class_store: {len(others)} other class file(s) are in {saves} and will also be listed: "
+            + ", ".join(sorted(others)),
             file=sys.stderr,
         )
     return result
@@ -369,7 +391,7 @@ def main(argv=None):
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
-    stage_parser = sub.add_parser("stage", help="copy the season's class to <saves>/DRAFTCLASS.<ext>")
+    stage_parser = sub.add_parser("stage", help=f"copy the season's class to <saves>/{STAGED_NAME}")
     stage_parser.add_argument("--season", type=int, required=True, help="draft season (the class year)")
     stage_parser.add_argument(
         "--saves",

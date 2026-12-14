@@ -4,7 +4,7 @@
 **As built:**
 - U6: `passes` is a list of dicts (`{kind, years?, route, sha256}`), so the manifest example above changed; a re-run replaces it and restarts from `normalized.png` rather than double-aging. The swap needs `team` and `team_colors` together, which the batch runner fills from the player's team at generation time (a draftee has none until he is drafted); with no team the swap is the plain white tee.
 - U7: the sheet embeds 640 px JPEGs rather than full PNGs, and the verdict is a CLI (`review mark`) rather than a button, so the sheet stays a static file.
-- Naming: the real class files are `CAREERDRAFT-CFB<season>` with no extension, so staging preserves the filename and the import list holds one entry per season rather than a single fixed name. U2 selects the season's own entry.
+- Naming: the committed class files keep the game's own `CAREERDRAFT-CFB<season>` name (no extension), while staging writes the fixed `CAREERDRAFT-DRAFTCLASS`; a year is never in the staged name, so the list holds exactly one entry and U2 has no year to read (D9).
 - U8: portrait-ID allocation is opt-in (`--range LO-HI`). There is no proved free player range, so without a range an approved portrait without an ID is reported `needs_id` and nothing is written; the coach block 5324–5484 is always refused. Telling U8 which range is free is Q3's decision.
 - U4: the ESPN team list must be `?limit=2000` (763 schools); `?limit=400` truncates it and drops 15 of 78 sampled FBS schools. `--dry-run` is offline by design, so ambiguity is only named on a real run. `iter_class` returns manifest dicts sorted by key; an archived photo is never downgraded by a later miss.
 - U1: the save reader's `draft_class` entries carry no names (`{pgid, draft_position, initial_draft_rank, true_overall_ranking, visible}`), so `verify` resolves each row's name through the snapshot's `players` by pgid. `stage` also removes any other stale `DRAFTCLASS.*` in the saves folder after the atomic replace, which is what keeps the import list at one entry. An explicit `src` needs no manifest; the season's own class does.
@@ -22,7 +22,7 @@
 - `headshots/portraits/` — `store`, `normalize`, `passes`, `review`, `install`.
 - `headshots/local/backends.py::BrowserBackend`, registered as `"browser"`.
 
-**JR's answers (2026-12-14):** D1 the class-file writer stays external (the MyDynasty Tool); Project Mu owns staging, the import and the gate, not the file format. D2 Madden accepts an import at any point; Week 1 of the regular season is the home. D3 importing the same class replaces, so re-import is safe. D4 no invented players: Madden's class is overwritten with CFB's, so donor ratings and donor slots retire. D5 aging for young adults works on the current models — the 2026 aging experiment's verdict is stale and is not a constraint. D6 seeds and retries are not requirements; the acceptance bar is a realistic face and JR's review, so the human eye is the retry policy. D7 free capacity is preferred over spend; a browser-driven generator is an acceptable route. D8 the class translation is tuned in the external writer, by JR, against the shape this plan measures.
+**JR's answers (2026-12-14):** D1 the class-file writer stays external (the MyDynasty Tool); Project Mu owns staging, the import and the gate, not the file format. D2 Madden accepts an import at any point; Week 1 of the regular season is the home. D3 importing the same class replaces, so re-import is safe. D4 no invented players: Madden's class is overwritten with CFB's, so donor ratings and donor slots retire. D5 aging for young adults works on the current models — the 2026 aging experiment's verdict is stale and is not a constraint. D6 seeds and retries are not requirements; the acceptance bar is a realistic face and JR's review, so the human eye is the retry policy. D7 free capacity is preferred over spend; a browser-driven generator is an acceptable route. D8 the class translation is tuned in the external writer, by JR, against the shape this plan measures. D9 the staged class name is fixed and carries no season (`CAREERDRAFT-DRAFTCLASS`): a year in the filename is the one thing a screen reader can misread and import the wrong class.
 
 ---
 
@@ -89,7 +89,7 @@ A `README.md` in the folder states the naming rule and that a changed tuning mea
 `tools/draft_class_store.py`:
 
 - `source_path(season) -> Path` — `cfb_<season>.<ext>`; raises `SystemExit` when the season has zero or more than one candidate (ambiguous is refused, never guessed).
-- `stage(season, saves_dir, src=None, dry_run=False, name=None) -> dict` — copies the source to `<saves_dir>/<source name>` (the game lists a class by its filename, so it is never renamed) through `<saves_dir>/.<name>.tmp` then `os.replace`, and removes any other staged file for that season. Returns `{source, target, sha256, bytes, dry_run}`.
+- `stage(season, saves_dir, src=None, dry_run=False, name=None) -> dict` — copies the source to `<saves_dir>/CAREERDRAFT-DRAFTCLASS` (`STAGED_NAME`: fixed, no season, so the list holds one entry and a screen reader has no year to misread, D9) through `<saves_dir>/.CAREERDRAFT-DRAFTCLASS.tmp` then `os.replace`. Returns `{source, target, sha256, bytes, dry_run}`. A class file already in the folder that this run did not write (PC-2's synced seasons, say) is named on stderr and **never deleted**.
 - `assert_unwatched(name)` — raises when the staged name matches `CAREER-*` (S11).
 - `verify(season, snapshot) -> dict` — compares `snapshot["draft_class"]` (name, count) against the manifest; returns `{ok, expected_count, actual_count, missing_names, extra_names}`. Names compare case- and punctuation-insensitively through `pipeline.load_save.normalize_player_name`.
 - CLI: `python3 -m tools.draft_class_store stage --season 2030 [--saves DIR] [--src PATH] [--dry-run]`, `... verify --season 2030 --snapshot SNAP.json`.
@@ -99,7 +99,7 @@ A `README.md` in the folder states the naming rule and that a changed tuning mea
 Two catalogued screens and one job.
 
 - `DRAFT_CLASS_MENU` — the league-menu screen that offers the class source (default/auto, download, import/custom). `any` words include `DRAFT CLASS`; the option list is read for a custom/import entry.
-- `DRAFT_CLASS_FILES` — the file list. It holds one entry per committed season (`CAREERDRAFT-CFB2027`, `2028`, `2029`, …), so the step selects the season's own filename and asserts exactly one match; a missing match or a second match stops the step rather than guessing.
+- `DRAFT_CLASS_FILES` — the file list. Staging leaves exactly one class file to choose (`CAREERDRAFT-DRAFTCLASS`), so the step asserts exactly one entry and selects it; anything else in the list came from outside this run, and the step stops rather than guessing which one is the season's.
 
 `select_draft_class(pilot, season, dry_run=False) -> dict`:
 
