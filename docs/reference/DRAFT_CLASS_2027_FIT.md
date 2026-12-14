@@ -73,6 +73,34 @@ Dev traits, the same comparison:
 12.0%. **The CFB class is stingier with dev traits than Madden's own class**, and the gate's target is stingier
 still. The gate passes; the direction of the difference is worth JR's eye, because `dev_trait` multiplies growth.
 
+### What Mu's progression does with them (the target that matters)
+
+Madden's class answers "is the file normal", not "is it right for Mu". Mu's terms are
+`ΔOVR = age(group, age) + dev(dev, age) + pull(ceiling) + play + injury + noise + league + …`
+(`engines/progression.py:9`): the **aging curve is per position group** (K, P and LS are their own groups,
+`gm_direction.position_group`), but the **dev bonus is position-blind** (`DEV_BONUS` Star +1, Superstar +2, up to
+age 26, `trade_value.py:49`). So the question is whether a 70-OVR specialist grows.
+
+Projected on the engine's own priors (`GENERIC_AGING` 1.5 / 0.5 / −0.3 …, plus the dev bonus), the class's eleven
+specialists — ages 22–25 — reach:
+
+| player | pos | age | OVR | dev | projection to 26 |
+|---|---|---|---|---|---|
+| Lucas Carneiro | K | 23 | 71 | Impact | 71.0 → 73.5 |
+| Tate Sandell | K | 23 | 72 | Impact | 72.0 → 74.5 |
+| John Love | K | 23 | 72 | Normal | 72.0 → 74.5 |
+| Evan Crenshaw | P | 22 | 73 | Normal | 73.0 → 77.0 |
+| Bryce McFerson | P | 23 | 65 | Normal | 65.0 → 67.5 |
+| … | | | | | |
+
+So they gain **2–6 points, then the aging curve takes over**. Mu's model already behaves the way a flat-career
+specialist should, which is the same reason Madden can afford to hand them a high start: neither engine moves them
+much. A 70-OVR rookie kicker is therefore fine for Mu too — but for Mu's reason, not because Madden does it.
+
+What would break this is a change that makes the dev bonus bite harder (a Superstar kicker would gain +2 a year) or
+an aging curve that comes back positive for K/P from the league's own fit. Both are measurable in a sim; neither is a
+class defect.
+
 ## The classes repeat
 
 The same reader on `CAREERDRAFT-CFB2028` and `CAREERDRAFT-CFB2029` (450 prospects each, identical layout):
