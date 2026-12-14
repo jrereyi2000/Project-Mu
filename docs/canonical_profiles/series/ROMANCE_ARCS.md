@@ -1,12 +1,12 @@
 # Romance arcs — the three players and their people
 
 **Status:** draft for JR's approval · 2026-12-14
-**Why:** JR's future-canon direction for the romantic arcs, the two
+**Why:** JR's future-canon direction for the romantic arcs, the
 long-term love interests, and the tropes that should guide them.
-**Read this correctly:** George's freshman-year slate is **Crawford's**
-(USC, 2031). The Panthers beat reporter is **Franklin's** (introduced
-2032 when he and Davis are both drafted by Carolina). Davis's is Simone.
-None of the three is the same story.
+**Read this correctly:** George's college crowd is **Crawford's** (USC,
+2031–34). The Panthers beat reporter is **Franklin's** (introduced 2032
+when he and Davis are both drafted by Carolina). Davis's is Simone. None
+of the three is the same story.
 
 ## The three arcs at a glance
 
@@ -14,7 +14,7 @@ None of the three is the same story.
 |---|---|---|---|
 | **Franklin** | Amaya Reed through UL Monroe; she ends it at the Oregon transfer (Jan 2029). At Oregon he dates around and almost always has a girlfriend — serial relationships, not a playboy. | Continues; the status makes it easy. | **Camila Pruitt**, the newsroom's own Panthers beat reporter (`@CamilaPruitt`), introduced in **2032** when Franklin and Davis are drafted by Carolina; a slow burn of a couple of seasons; eventual wife. Exact timing unknown. |
 | **Davis** | Serial dater and promiscuous, as his fame and personality allow; college girls, then IG models, then celebrities. | The NFL's most infamous playboy; the gauntlet continues. | At **~28 (2038)** he meets **Simone Brooks**, an Oscar-winning actor at the top of her field; he quits the womanizing; they become a power couple. |
-| **Crawford** | **Freshman year at USC (2031–32): the eventual wife is introduced among four named girls** — multiple girlfriends, on/off relationships, none of them obviously the one. | His early relationships do not last either. | The eventual wife is **already named and on the page**, one of the four in [`crawford-slate.md`](../cast/crawford-slate.md); JR picks at the reveal, which is the act of attaching her face (his image) to the name. |
+| **Crawford** | **Freshman year at USC (2031–32): the eventual wife is introduced somewhere in the college crowd** — many named people, multiple girlfriends, on/off relationships, none of them obviously the one. | His early relationships do not last either. | The eventual wife is **already named and on the page**, one of the women in the USC seed roster in [`COLLEGE_CASTS.md`](COLLEGE_CASTS.md); JR picks at the reveal, which is the act of attaching her face (his image) to the name. |
 
 **The flip (JR, 2026-12-14):** the old design had Franklin the serial
 monogamist and Crawford the dater; JR flips them. What the books show:
@@ -68,24 +68,25 @@ flagged below.)*
   "she fell first but he fell harder" can play here: she sees him before he
   sees himself, and he falls harder once he does.
 
-## Crawford — the freshman-year slate
+## Crawford — the college crowd
 
-- **2031–32, USC:** the eventual wife is introduced during his freshman
-  year, **named from the start**. The slate is four: **Maya Ellison**
-  (film studies), **Noor Haddad** (pre-med), **Elena Ruiz** (women's
-  soccer), **Priya Shah** (engineering). One of them is the wife; none is
-  marked.
+- **2031–34, USC:** the eventual wife is introduced somewhere in his
+  freshman year, **named from the start like any other character**. There
+  is no slate and no "future wife" file: the college world is a crowd
+  (dorm floor, classes, the team, the orbit), and she is one of the women
+  in it.
 - **The reveal:** JR decides when the story gets there, and the reveal is
   the act of attaching her face — his image — to one of the names. Until
   then every name stays viable.
-- **Writing rule:** each girl recurs and has her own life; Crawford has
-  multiple girlfriends and at least one on/off relationship among them;
-  the reader should be able to keep score wrong.
+- **Writing rule:** introduce a lot of people, give each one a name and a
+  life, and let the weekly outlines decide who recurs. Crawford has
+  multiple girlfriends and at least one on/off relationship; the reader
+  should be able to keep score wrong.
 - **Tropes:** forced proximity (dorms, a group project, the study hall);
   friends to lovers; mutual pining; she is unimpressed by Apollo; the
   half-puzzle. Enemies-to-friends-to-lovers can play with the one who
   starts as a rival in a class or for a slot on a project.
-- **The slate:** [`../cast/crawford-slate.md`](../cast/crawford-slate.md).
+- **The crowd:** [`COLLEGE_CASTS.md`](COLLEGE_CASTS.md).
 
 ## Tropes (guidelines, not a checklist)
 
@@ -108,8 +109,8 @@ flagged below.)*
   long-term love; the database's Panthers beat reporter.
 - [`../cast/simone-brooks.md`](../cast/simone-brooks.md) — Davis's
   long-term love; the Oscar-winning actor.
-- [`../cast/crawford-slate.md`](../cast/crawford-slate.md) — Crawford's
-  eventual wife, one of four named girls; no designation yet.
+- [`COLLEGE_CASTS.md`](COLLEGE_CASTS.md) — the named crowd around all
+  three in college; Crawford's eventual wife is one of them, undesignated.
 
 ## Open questions for JR
 

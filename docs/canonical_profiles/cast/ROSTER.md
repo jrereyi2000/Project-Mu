@@ -69,7 +69,6 @@ needed in Book One; **P2** = later books / phone-only voices.
 | P1 | `santa-margarita-team` | the room | world | profile | the Cinderella title run |
 | P2 | `brianna` | Brianna Cole | senior-year girlfriend | profile | Book Three (2030–31); `FIXED-JR` she does not make college |
 | P2 | `usc-staff` | USC staff | later | — | Book Four (2031–32) |
-| P2 | `crawford-slate` | Maya Ellison / Noor Haddad / Elena Ruiz / Priya Shah | Crawford's eventual wife is one of them | JR 2026-12-14 | introduced 2031–32; no designation; see `crawford-slate.md` |
 
 ## Shared / world
 
@@ -78,6 +77,7 @@ needed in Book One; **P2** = later books / phone-only voices.
 | P1 | `cameron-bates` | Cameron Bates | Heisman rival, save-generated | #1 ahead of Franklin in 2028; needs a voice if he recurs |
 | P2 | `media-voices` | Dell Marceaux, Kendra Pollard, HawkWire, Trey Boudreaux, The Nest, Belt After Dark | phone-layer press/fans | cards, not full bibles; phone-only unless one crosses into the book |
 | P2 | `draft-class` | 2032 peers | world | later books |
+| P2 | `college-casts` | the named crowd (Oregon / Ohio State / USC) | world | `series/COLLEGE_CASTS.md` | dorm, class, team and orbit seeds; no bibles until used; the eventual wife is one of the USC women |
 
 ## Order of work
 

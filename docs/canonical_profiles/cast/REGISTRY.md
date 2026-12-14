@@ -55,6 +55,9 @@ Tier key: **3 Full** · **2 Recurring** · **1 Bit** · **0 Extra** ·
 | `crawford-classmate` | Miles Okafor | 0 | C | Ch. 1 (planned) | — | seed |
 | `franklin-classmate` | Deja Fontenot | 0 | A | Ch. 1 (planned) | — | seed |
 | `davis-classmate` | Owen Park | 0 | B | Ch. 1 (planned) | — | seed |
+| `college-casts` | the named crowd (Oregon / Ohio State / USC) | 0 (group) | A/B/C | 2029 / 2031 | — | seeds; no bibles until used; `series/COLLEGE_CASTS.md` |
+
+*The college seed roster lives in [`../series/COLLEGE_CASTS.md`](../series/COLLEGE_CASTS.md). Individual names enter this registry only when a weekly outline promotes them.*
 
 ## Planned — later books
 
@@ -62,7 +65,6 @@ Tier key: **3 Full** · **2 Recurring** · **1 Bit** · **0 Extra** ·
 |---|---|---|---|---|---|
 | `camila-pruitt` | Camila Pruitt | 2 | A | 2032 (Carolina) | planned; the database's Panthers beat reporter, Franklin's endgame |
 | `simone-brooks` | Simone Brooks | 2 | B | ~2038 | planned; the Oscar-winning actor, Davis's endgame |
-| `crawford-slate` | Maya Ellison / Noor Haddad / Elena Ruiz / Priya Shah | 2 (group) | C | 2031–32 (USC) | named slate; the eventual wife is one of them; identity TBD-JR |
 
 ## Departed
 
