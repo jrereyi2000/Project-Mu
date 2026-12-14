@@ -5,33 +5,43 @@
 season, or week by week from the weekly summaries?
 
 **Answer: the book is written after the season, from a season summary
-built on the weekly summaries.** The weekly summary is capture, not a
-chapter. The phone can run live as the companion; the book lags the sim.
+built on the weekly outlines.** The weekly outline is the chapter plan;
+the weekly capture summary is the facts record. The phone can run live as
+the companion; the book lags the sim.
+
+**Correction (2026-12-13):** the 2028 season summary was drafted before
+the weekly outlines; it is provisional. The order is: facts capture
+(done) → weekly outlines W1–W17 → season summary → book. The weekly
+outline comes first; the summary is the synthesis at the end.
 
 ## The two tracks
 
 **1. Live track (during the season).** The sim plays a week; we capture:
 
 - the facts: result, box score, depth chart, injuries/absences, awards;
-- the **weekly summary** (`series/<year>/weeks/W<nn>.md`): a short record
-  of what happened and what it changed in the story (threads, new people,
-  open loops);
+- the **weekly capture summary** (`series/<year>/weeks/W<nn>.md`): a short
+  record of what happened and what it changed in the story (threads, new
+  people, open loops);
+- the **weekly outline** (`series/<year>/beats/W<nn>.md`): the chapter
+  beat sheet and scene cards, written from the facts — the plan for that
+  week's chapter;
 - optionally, the **phone issue** for that week (`state/phone/...`), as the
   live companion.
 
-No chapter prose is written here. This track exists to capture the season
-before the save rolls over and to keep the phone alive if JR wants it.
+The weekly outline is not the chapter prose. It plans the scenes, the
+POV, the turn and the phone artifacts; the prose waits for the season.
 
 **2. Retrospective track (after the season).**
 
 - **Season summary** (`series/<year>/season-summary.md`): the whole year in
   one document — record, standings, awards, stats, depth chart, injuries,
   portal/draft, the three strands' actual arcs, the new canon events, and
-  the reconciliation of the future-canon register.
+  the reconciliation of the future-canon register. It synthesizes the
+  weekly outlines; it does not replace them.
 - JR approves the season summary.
-- **Book outline and beat sheets** are written from it, with the whole
-  season known; then the chapters (scene cards → scene drafts → continuity
-  editor).
+- **The book** is written from the season summary and the weekly outlines,
+  with the whole season known; then the chapters (scene drafts →
+  continuity editor).
 - The book can lag the live sim by a season. That is fine — the series
   catches up when it can.
 
@@ -64,7 +74,7 @@ before the save rolls over and to keep the phone alive if JR wants it.
   changed, what is new, what is carried forward. A planned event is not
   canon until it happens on the page or JR forces it.
 
-## The weekly summary (the capture artifact)
+## The weekly capture summary (the facts record)
 
 `series/<year>/weeks/W<nn>.md` — short, not prose:
 
@@ -78,6 +88,14 @@ before the save rolls over and to keep the phone alive if JR wants it.
 - Story: what changed this week (threads, new people, open loops)
 - Phone: <link to the week's issue, if generated>
 ```
+
+## The weekly outline (the chapter plan)
+
+`series/<year>/beats/W<nn>.md` — the beat sheet and scene cards in the
+shape of `series/2028/beats/W01.md`: POV, setting, cast, goal, conflict,
+turn, target length, facts used, phone artifacts, world beat and
+continuity notes. It is written from the facts and the bibles; the phone
+issue derives from it; the chapter prose waits for the season.
 
 ## The season summary (the shape)
 
@@ -103,12 +121,14 @@ Only after approval does the book outline get written.
 The 2028 season is already complete in `DYNASTY-TEMP`, so it is the one
 season we can write **now**, retrospectively:
 
-1. Backfill the 2028 weekly summaries from `DYNASTY-TEMP` (box scores per
-   week; the depth chart is the checkpoint's current chart, not a weekly
-   one — note the caveat). **Done: `series/2028/weeks/`.**
-2. Write the 2028 season summary. **Drafted:
-   [`2028/season-summary.md`](2028/season-summary.md).**
-3. Write Book One from it.
+1. Backfill the 2028 weekly **capture summaries** from `DYNASTY-TEMP` (box
+   scores per week; the depth chart is the checkpoint's current chart, not
+   a weekly one — note the caveat). **Done: `series/2028/weeks/`.**
+2. Write the 2028 **weekly outlines** W1–W17. **W1 exists
+   (`series/2028/beats/W01.md`); W2 is next.**
+3. Write the 2028 season summary **after** the outlines; the current draft
+   is provisional ([`2028/season-summary.md`](2028/season-summary.md)).
+4. Write Book One from the season summary and the outlines.
 
 The 2029 season and later follow the two-track model: capture live, write
 the book after the season.

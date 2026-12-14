@@ -1,6 +1,6 @@
 # 2028 — season summary (Book One)
 
-**Status:** draft for JR's approval · 2026-12-13
+**Status:** PROVISIONAL · 2026-12-13 · written before the weekly outlines; to be reconciled after W1–W17 outlines. Not the driver.
 **Basis:** the fourteen weekly summaries (`series/2028/weeks/`), the
 `DYNASTY-TEMP` box scores, the 2028 season snapshot, and the profiles.
 **Tags:** `save` = the sim; `FIXED-JR` = locked story; `INVENTED-DRAFT` =
