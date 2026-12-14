@@ -86,5 +86,31 @@
     "model": "nano-banana-3",
     "run": "wave-1",
     "recorded_at": "2026-12-14T01:28:45+00:00"
+  },
+  "osu_home_uniform_base_10s": {
+    "stage": "07_uniform.txt",
+    "output": "docs/canonical_profiles/appearances/characters/davis/sheet/davis_OSU_Home_uniform_base_10s.png",
+    "output_sha256": "3bb8cb5c0a43a8930f9736125c6005816d82393c01320c5b7008740da2ec104d",
+    "inputs": {
+      "docs/canonical_profiles/appearances/characters/davis/sheet/davis_full_body_10s.png": "fc81404a49f637955e6a4ae6a86540bfc6dc91c57c92ef16e212231f09d667d1",
+      "docs/canonical_profiles/appearances/references/teams/osu/home.jpeg": "af62a0ddb9d6cc8c6feb45f9718056bb1ab88343269d9d49ca7e01cc242fc6bf"
+    },
+    "prompt_sha256": "c555283df330f8251c0b43cfec6e0013fca80486defb8fdf7272bcd75ab9811b",
+    "model": "nano-banana-3",
+    "run": "agy2",
+    "recorded_at": "2026-12-14T02:35:25+00:00"
+  },
+  "osu_away_uniform_base_10s": {
+    "stage": "07_uniform.txt",
+    "output": "docs/canonical_profiles/appearances/characters/davis/sheet/davis_OSU_Away_uniform_base_10s.png",
+    "output_sha256": "4a506511b3ec7889bba862c30662ec4f86b0e958bd3219b9601a4d78c1c2e952",
+    "inputs": {
+      "docs/canonical_profiles/appearances/characters/davis/sheet/davis_full_body_10s.png": "fc81404a49f637955e6a4ae6a86540bfc6dc91c57c92ef16e212231f09d667d1",
+      "docs/canonical_profiles/appearances/references/teams/osu/away.jpeg": "4e8cea56b68eddbe0b9f44d7564500873d36b491ec69b17d1a94d71b193bc6cf"
+    },
+    "prompt_sha256": "c555283df330f8251c0b43cfec6e0013fca80486defb8fdf7272bcd75ab9811b",
+    "model": "nano-banana-3",
+    "run": "agy2",
+    "recorded_at": "2026-12-14T02:37:39+00:00"
   }
 }

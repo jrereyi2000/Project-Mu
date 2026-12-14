@@ -95,8 +95,8 @@ Team tokens follow the reference folder: `panthers`, `ulm`, `oregon`, `osu`,
   "ages": [
     {"label": "10s", "age": 18, "college_team": "ULM", "college_number": "22"},
     {"label": "20s", "age": 22, "college_team": "Oregon", "college_number": "22",
-     "nfl_team": "Panthers", "nfl_number": "26"},
-    {"label": "30s", "age": 30, "nfl_team": "Panthers", "nfl_number": "26"}
+     "nfl_team": "Panthers", "nfl_number": "2"},
+    {"label": "30s", "age": 30, "nfl_team": "Panthers", "nfl_number": "2"}
   ]
 }
 ```
