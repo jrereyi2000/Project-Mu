@@ -96,7 +96,51 @@ flagged below.)*
   starts as a rival in a class or for a slot on a project.
 - **The crowd:** [`COLLEGE_CASTS.md`](COLLEGE_CASTS.md).
 
-## Tropes (guidelines, not a checklist)
+## Trope assignment
+
+Each romance gets a different spine. **Slow burn, mutual pining and forced
+proximity** are the shared weather; the spine and the signature are what
+make each one distinct.
+
+| | Franklin ↔ Camila | Davis ↔ Simone | Crawford ↔ wife |
+|---|---|---|---|
+| **Spine** | **Friends to lovers** — professional friction → real friendship → the thing neither names | **Enemies to lovers** — the playboy and the baddie, each sure the other is a bad idea | **Enemies → begrudging friends → best friends → inseparable** (the favorite) |
+| **Who falls** | **She falls first, he falls harder** | **He falls first, she falls harder** (the melt) | **Mutual, slow, obvious to everyone but them** |
+| **Signature** | The yin-yang — extroverted girlfriend, introverted boyfriend; the beat | The chase and the melt; the backlash | The half-puzzle; the college crowd |
+| **Shared** | Slow burn · mutual pining · forced proximity | Slow burn · mutual pining · forced proximity | Slow burn · mutual pining · forced proximity |
+| **Not theirs** | Enemies to lovers; the half-puzzle; baddie → lover girl | Friends to lovers; the half-puzzle; yin-yang | Enemies to lovers (the friendship bridge replaces it); she fell first / he fell harder |
+
+### Franklin ↔ Camila — the warm slow burn
+
+The spine is **friends to lovers**: professional friction on the beat, then
+a real friendship built on the road trips and the press room, then the
+thing neither names. **She falls first** — she is the one who asks, who
+notices, who makes room; **he falls harder** once he lets himself. The
+yin-yang is the engine: she draws him out, he grounds her. Forced proximity
+is the beat itself. The half-puzzle is not theirs: they have to say things
+out loud, and that is the work.
+
+### Davis ↔ Simone — the spark and the melt
+
+The spine is **enemies to lovers**: the playboy and the baddie, each
+certain the other is a bad idea. **He falls first** — he pursues, he is
+used to being wanted, and she is not impressed; **she falls harder** — the
+melt. The chase is the engine: she makes him wait, he has to prove it, the
+backlash tests it. Forced proximity is the celebrity circuit and the story
+they cannot escape. No friendship bridge; they go from friction to
+obsession.
+
+### Crawford ↔ wife — the half-puzzle
+
+The spine is the favorite: **enemies → begrudging friends → best friends →
+inseparable**. She is unimpressed by Apollo; he is used to being liked; the
+friction becomes respect, the respect becomes friendship, the friendship
+becomes the thing neither names. **The half-puzzle is theirs**: they always
+know what the other is thinking, and everyone sees it before they do.
+Forced proximity is college itself — the dorm, the classes, the group
+project. The slow burn runs for years; the reveal is JR's.
+
+### The full list
 
 - Slow burn.
 - Mutual pining — obvious to everyone but them.
@@ -108,8 +152,8 @@ flagged below.)*
 - The half-puzzle: they always know what the other is thinking.
 - Forced proximity: college group projects, dorms, the facility, the beat,
   the road trip.
-- Not every arc uses every trope; the tropes guide the generation, they do
-  not constrain it.
+- The spines are guides, not checklists: a scene can borrow a trope, but
+  the arc is built on its own spine.
 
 ## New characters designed now
 
@@ -122,13 +166,12 @@ flagged below.)*
 
 ## Open questions for JR
 
-- Confirm the assignment: the Panthers beat reporter is Franklin's (as
-  read), and Crawford's is the USC freshman-year slate.
+- Confirm the trope assignment above, and whether any trope should move.
 - "The flip": is the intended contrast Franklin = always has a girlfriend
   vs Crawford = brief/on-again-off-again, or a stricter swap?
 - Camila: how much of the Savannah accent should be on the page, and when
   it thickens?
-- Simone: film-first, stage-first, or both; how loud the public melt is.
+- Simone: film-first, stage-first, or both.
 - The exact years: Franklin/Camila together (2034 or 2035?), Davis/Simone
   marriage, Crawford's reveal.
 - Whether Amaya returns later, or Franklin's endgame stays Camila.

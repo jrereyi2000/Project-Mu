@@ -84,6 +84,8 @@ supply hers. Do not write face-level description.
 
 ## In a relationship
 
+- **Trope spine:** enemies to lovers; he falls first, she falls harder; the
+  chase and the melt; the backlash.
 - **Pre-Trey:** independent, dating but not attaching, "I don't need a
   man" without the man-hating. She likes men; she just has never needed
   one. She keeps her options, keeps her schedule, keeps her heart behind

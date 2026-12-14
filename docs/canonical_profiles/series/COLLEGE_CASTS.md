@@ -27,6 +27,11 @@ later). Nothing marks her. The reveal is JR sending her image; the name it
 attaches to is the answer. There is no separate "future wife" file — she
 is a character like any other until then.
 
+The romance spine is **enemies → begrudging friends → best friends →
+inseparable**, with the half-puzzle; the trope assignment is in
+[`ROMANCE_ARCS.md`](ROMANCE_ARCS.md). It is a guide for the weekly
+outlines, not a label on any name.
+
 ## Oregon — Franklin (2029–31)
 
 The running-back room is save-canon: **Arrington** (82), **Lee** (78),

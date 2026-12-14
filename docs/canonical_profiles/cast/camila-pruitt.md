@@ -75,6 +75,8 @@ habit only once JR's image is in hand.
 
 ## In a relationship
 
+- **Trope spine:** friends to lovers; she falls first, he falls harder; the
+  yin-yang; the beat as forced proximity.
 - **The yin-yang:** she is the extrovert who adopts the introvert. Ka'Von
   is quiet, guarded, low-volume; she is warm, quick, everywhere. She draws
   him out; he grounds her. She talks; he listens. She asks; he answers
