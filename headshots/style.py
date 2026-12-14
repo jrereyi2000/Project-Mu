@@ -70,7 +70,7 @@ BACKGROUNDS: dict[str, str] = {
         "floor, or cast shadow behind the subject."
     ),
 }
-DEFAULT_BACKGROUND = "white"
+DEFAULT_BACKGROUND = "transparent"
 
 LIGHTING = (
     "Lighting: soft two-light studio setup with a large softbox key light from "

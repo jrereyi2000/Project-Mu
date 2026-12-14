@@ -145,7 +145,7 @@ def test_anchors_are_five_to_eight_and_have_no_clothing():
 
 def test_prompt_carries_the_fixed_style_and_the_tee():
     text = likeness.prompt(likeness.draw("tonya", persona="woman", age=43),
-                           framing="headshot")
+                           framing="headshot", background="white")
     assert "plain white crew-neck t-shirt" in text
     assert "head-and-shoulders crop" in text
     assert "85mm lens at f/5.6" in text
@@ -739,9 +739,11 @@ def test_a_mid_toned_tee_exists_for_white_on_white_tools():
     assert "medium grey (#B4B4B4)" in text
 
 
-def test_the_default_backdrop_is_unchanged():
+def test_the_default_backdrop_is_transparent():
     meta = likeness.draw("g", persona="woman", age=30)
-    assert "pure white (#FFFFFF) studio backdrop" in likeness.prompt(meta)
+    text = likeness.prompt(meta)
+    assert "fully transparent (alpha channel)" in text
+    assert "pure white (#FFFFFF) studio backdrop" not in text
 
 
 # ---------------------------------------------------------------------------

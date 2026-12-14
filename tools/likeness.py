@@ -1583,7 +1583,7 @@ def _add_common(parser: argparse.ArgumentParser) -> None:
                              "against white or alpha) or jersey")
     parser.add_argument("--background", default=style.DEFAULT_BACKGROUND,
                         choices=sorted(style.BACKGROUNDS),
-                        help="backdrop: white (default), grey, or transparent")
+                        help="backdrop: transparent (default), white, or grey")
     parser.add_argument("--framing", default=None,
                         choices=sorted(style.FRAMINGS),
                         help="how much of the person is in frame: a head with "
