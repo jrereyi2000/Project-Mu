@@ -60,6 +60,10 @@ REAL_CACHE = os.path.join(os.path.dirname(__file__), "..", "data", "history", ".
 REAL_SEASONS = range(2015, 2026)
 SIM_SEASONS = (2026, 2027, 2028)
 MIN_RUSH = 100
+# The weeks a regular-season save's depth chart covers. `chart_depth` reads these by default so the
+# published 3.69 / 3.38 / 2.87 (weeks 1-18) do not move; the rotation probe passes the weeks its
+# database actually holds, because a season-end save stores one chart at week 19 (M-4854 F4).
+CHART_WEEKS = tuple(range(1, 19))
 
 REAL_RB = {"RB", "FB", "HB"}
 SIM_RB = {"HB", "FB"}
@@ -115,7 +119,7 @@ SIM_CHART_SQL = """
 SELECT d.season, t.abbreviation, d.week, d.player_id
   FROM depth_charts d
   JOIN teams t ON t.id = d.team_id
- WHERE d.position_slot = 'HB' AND d.week BETWEEN 1 AND 18 AND d.season IN ({seasons})
+ WHERE d.position_slot = 'HB' AND d.week IN ({weeks}) AND d.season IN ({seasons})
    AND d.source = 'MADDEN'
 """
 
@@ -418,23 +422,28 @@ def line_restore(db, grouped):
     return correction, summary
 
 
-def chart_depth(db):
+def chart_depth(db, weeks=CHART_WEEKS):
     """Madden's own HB chart: who it lists at HB, and how many of them are actually running backs.
 
     A chart lists six players a team-week at `position_slot = 'HB'`, but the slots are padded with
     receivers, so the six is not six running backs (audit-cp M-4823 F4). Each listed player is
-    classified by his season position in `player_seasons`; distinct players per team-week, weeks 1-18.
+    classified by his season position in `player_seasons`; distinct players per team-week.
 
     Only Madden's own chart is read (`depth_charts.source = 'MADDEN'`). `depth_charts` also holds
     Project Mu's own chart (`source = 'MU_COACH'`), which is not the save's chart and would inflate
     every count when merged (audit-cp M-4829 N1: 3.76 / 3.45 / 2.95 merged against 3.69 / 3.38 /
     2.87 for Madden alone).
-    """
+
+    `weeks` is the chart range read: the regular season's 1-18 by default (unchanged, so the
+    published figures stay), and the rotation probe passes the weeks its database actually holds —
+    a season-end save stores a single chart at week 19, which the default range never sees
+    (audit-cp M-4854 F4)."""
     seasons = _seasons_sql()
+    week_list = ", ".join(str(int(w)) for w in weeks)
     position = {(pid, s): pos for pid, s, pos in
                 _query(db, SIM_CHART_POSITIONS_SQL.format(seasons=seasons), (_INT, _INT, str))}
     per_week = {}
-    for season, team, week, pid in _query(db, SIM_CHART_SQL.format(seasons=seasons),
+    for season, team, week, pid in _query(db, SIM_CHART_SQL.format(seasons=seasons, weeks=week_list),
                                           (_INT, str, _INT, _INT)):
         per_week.setdefault((season, team, week), set()).add(pid)
     out = {}

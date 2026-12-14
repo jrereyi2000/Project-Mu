@@ -1,0 +1,349 @@
+{
+ "step": 7,
+ "screen": "FRANCHISE_LANDING",
+ "png": "load_landing_0007.png",
+ "lines": [
+  "SPORTS",
+  "LEVEL",
+  "Max. Level Reached",
+  "TEAM PASS",
+  "LAST PLAYED",
+  "AUTHENTIC",
+  "PERSONA ENGINE",
+  "ONLINE LEAGUES",
+  "FRANCHISE",
+  "PANTHERS (5-5)",
+  "WEEK 12 VS @ BUCCANEERS",
+  "Dave Canales",
+  "CAREER-TUNE-FATBASE-AUTOSAVE",
+  "NFL",
+  "CONTINUE",
+  "CREATE/LOAD",
+  "SEARCH",
+  "PROFILE UNAVAILABLE"
+ ],
+ "words": [
+  {
+   "text": "SPORTS",
+   "box": [
+    56,
+    49,
+    28,
+    15
+   ],
+   "line": 0
+  },
+  {
+   "text": "LEVEL",
+   "box": [
+    165,
+    39,
+    49,
+    29
+   ],
+   "line": 1
+  },
+  {
+   "text": "Max.",
+   "box": [
+    320,
+    132,
+    37,
+    33
+   ],
+   "line": 2
+  },
+  {
+   "text": "Level",
+   "box": [
+    364,
+    132,
+    49,
+    33
+   ],
+   "line": 2
+  },
+  {
+   "text": "Reached",
+   "box": [
+    413,
+    132,
+    83,
+    33
+   ],
+   "line": 2
+  },
+  {
+   "text": "TEAM",
+   "box": [
+    188,
+    179,
+    48,
+    27
+   ],
+   "line": 3
+  },
+  {
+   "text": "PASS",
+   "box": [
+    245,
+    179,
+    52,
+    27
+   ],
+   "line": 3
+  },
+  {
+   "text": "LAST",
+   "box": [
+    153,
+    437,
+    32,
+    28
+   ],
+   "line": 4
+  },
+  {
+   "text": "PLAYED",
+   "box": [
+    191,
+    437,
+    55,
+    28
+   ],
+   "line": 4
+  },
+  {
+   "text": "AUTHENTIC",
+   "box": [
+    268,
+    437,
+    76,
+    27
+   ],
+   "line": 5
+  },
+  {
+   "text": "PERSONA",
+   "box": [
+    380,
+    440,
+    56,
+    23
+   ],
+   "line": 6
+  },
+  {
+   "text": "ENGINE",
+   "box": [
+    440,
+    440,
+    45,
+    23
+   ],
+   "line": 6
+  },
+  {
+   "text": "ONLINE",
+   "box": [
+    521,
+    437,
+    43,
+    27
+   ],
+   "line": 7
+  },
+  {
+   "text": "LEAGUES",
+   "box": [
+    571,
+    437,
+    52,
+    27
+   ],
+   "line": 7
+  },
+  {
+   "text": "FRANCHISE",
+   "box": [
+    137,
+    485,
+    619,
+    76
+   ],
+   "line": 8
+  },
+  {
+   "text": "PANTHERS",
+   "box": [
+    227,
+    569,
+    85,
+    36
+   ],
+   "line": 9
+  },
+  {
+   "text": "(5-5)",
+   "box": [
+    325,
+    569,
+    41,
+    33
+   ],
+   "line": 9
+  },
+  {
+   "text": "WEEK",
+   "box": [
+    399,
+    571,
+    40,
+    32
+   ],
+   "line": 10
+  },
+  {
+   "text": "12",
+   "box": [
+    447,
+    571,
+    13,
+    32
+   ],
+   "line": 10
+  },
+  {
+   "text": "VS",
+   "box": [
+    468,
+    571,
+    13,
+    32
+   ],
+   "line": 10
+  },
+  {
+   "text": "@",
+   "box": [
+    495,
+    571,
+    8,
+    32
+   ],
+   "line": 10
+  },
+  {
+   "text": "BUCCANEERS",
+   "box": [
+    511,
+    571,
+    104,
+    32
+   ],
+   "line": 10
+  },
+  {
+   "text": "Dave",
+   "box": [
+    229,
+    605,
+    36,
+    19
+   ],
+   "line": 11
+  },
+  {
+   "text": "Canales",
+   "box": [
+    273,
+    605,
+    55,
+    19
+   ],
+   "line": 11
+  },
+  {
+   "text": "CAREER-TUNE-FATBASE-AUTOSAVE",
+   "box": [
+    397,
+    604,
+    277,
+    21
+   ],
+   "line": 12
+  },
+  {
+   "text": "NFL",
+   "box": [
+    683,
+    712,
+    216,
+    143
+   ],
+   "line": 13
+  },
+  {
+   "text": "CONTINUE",
+   "box": [
+    173,
+    860,
+    103,
+    36
+   ],
+   "line": 14
+  },
+  {
+   "text": "CREATE/LOAD",
+   "box": [
+    603,
+    849,
+    124,
+    32
+   ],
+   "line": 15
+  },
+  {
+   "text": "SEARCH",
+   "box": [
+    1037,
+    845,
+    67,
+    39
+   ],
+   "line": 16
+  },
+  {
+   "text": "PROFILE",
+   "box": [
+    1543,
+    1041,
+    57,
+    23
+   ],
+   "line": 17
+  },
+  {
+   "text": "UNAVAILABLE",
+   "box": [
+    1603,
+    1041,
+    96,
+    23
+   ],
+   "line": 17
+  }
+ ],
+ "hash": "7c3c1800005cfcf0",
+ "loaded_franchise": null,
+ "t": 1797250427.393,
+ "timing_ms": {
+  "capture": 104.4,
+  "ocr": 1158.7,
+  "save": 325.7,
+  "classify": 1.5
+ },
+ "transport": "daemon",
+ "ocr_backend": "cpu",
+ "note": "the FRANCHISE_LANDING the pointless list->landing round trip reached; its footer reads EXIT, so one Back here is EXIT MADDEN (M-4891)."
+}

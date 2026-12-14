@@ -31,12 +31,46 @@ EXPRESSION = (
     "squared with a very slight turn."
 )
 
-FRAMING = (
-    "Framing: head-and-shoulders crop cut off just below the collar, head filling "
-    "about 55-60% of the frame height, centered, with a small amount of headroom. "
-    "The background is a perfectly seamless pure white (#FFFFFF) studio backdrop "
-    "with no gradient, vignette, floor, or wall visible."
-)
+#: How much of the person is in frame: a head with shoulders, or a head and neck
+#: with no garment at all. A body -- three-quarter or full -- belongs to the
+#: character-profile pipeline (appearances/prompts/04_physique.txt), not here.
+FRAMINGS: dict[str, str] = {
+    "headshot": (
+        "Framing: head-and-shoulders crop cut off just below the collar, head "
+        "filling about 55-60% of the frame height, centered, with a small amount "
+        "of headroom."
+    ),
+    # Head and neck only: no shoulders, no torso, so no garment is rendered and
+    # nothing below the jaw can be read wrong or need a plate to cover it.
+    "neck": (
+        "Framing: head-and-neck crop cut off cleanly at the base of the neck, "
+        "with the head filling about 70-75% of the frame height, centered, and a "
+        "small amount of headroom. No shoulders, no chest, no arms are in frame."
+    ),
+}
+FRAMING = FRAMINGS["headshot"]
+DEFAULT_FRAMING = "headshot"
+
+
+
+#: The backdrop, kept apart from the crop so it can be swapped. A white shirt on
+#: a white (or transparent) field has no silhouette for a cut-out to follow, so
+#: the garment and the backdrop have to be chosen together.
+BACKGROUNDS: dict[str, str] = {
+    "white": (
+        "The background is a perfectly seamless pure white (#FFFFFF) studio "
+        "backdrop with no gradient, vignette, floor, or wall visible."
+    ),
+    "grey": (
+        "The background is a flat, seamless medium grey (#B4B4B4) studio backdrop "
+        "with no gradient, vignette, floor, or wall visible."
+    ),
+    "transparent": (
+        "The background is fully transparent (alpha channel), with no backdrop, "
+        "floor, or cast shadow behind the subject."
+    ),
+}
+DEFAULT_BACKGROUND = "white"
 
 LIGHTING = (
     "Lighting: soft two-light studio setup with a large softbox key light from "
@@ -53,9 +87,15 @@ PHOTOGRAPHIC = (
 
 EXCLUSIONS = (
     "Do not include any text, watermark, caption, name overlay, extra logos, "
-    "scenery, hands, or full body. It must look like a real photograph, not an "
+    "scenery, or hands. It must look like a real photograph, not an "
     "illustration or 3D render."
 )
+
+#: A neck crop shows no garment at all, so it says so rather than describing one.
+NECK_EXCLUSIONS = (
+    "No clothing, collar, shoulders, chest or arms appear in the image."
+)
+
 
 # ---------------------------------------------------------------------------
 # Garments -- the one thing that changes between callers
@@ -76,6 +116,14 @@ GARMENTS: dict[str, str] = {
         "collar, natural cotton texture and a few soft fabric folds. No logos, "
         "graphics, numbers, lettering, helmet, hat, chains, jewelry, or other "
         "accessories."
+    ),
+    # A mid-toned tee keeps an edge against white and against alpha, for a tool
+    # that will not render a white garment on a transparent field.
+    "tee-grey": (
+        "The subject wears a plain heather-grey crew-neck t-shirt with a simple "
+        "ribbed collar, natural cotton texture and a few soft fabric folds. No "
+        "logos, graphics, numbers, lettering, helmet, hat, chains, jewelry, or "
+        "other accessories."
     ),
 }
 
@@ -129,6 +177,8 @@ def build_prompt(
     slots: Mapping[str, str] | None = None,
     references: Sequence[str] = (),
     survive: Sequence[str] = (),
+    background: str = DEFAULT_BACKGROUND,
+    framing: str = DEFAULT_FRAMING,
 ) -> str:
     """Glue a rendered subject onto the fixed style.
 
@@ -141,8 +191,21 @@ def build_prompt(
     if not subject:
         raise ValueError("subject must not be empty")
 
-    parts = [subject, garment_text(garment, slots), FRAMING, LIGHTING,
-             PHOTOGRAPHIC, EXCLUSIONS]
+    key = str(background or DEFAULT_BACKGROUND).strip().lower()
+    if key not in BACKGROUNDS:
+        raise ValueError(f"unknown background {background!r}; use one of "
+                         f"{sorted(BACKGROUNDS)}")
+    frame = str(framing or DEFAULT_FRAMING).strip().lower()
+    if frame not in FRAMINGS:
+        raise ValueError(f"unknown framing {framing!r}; use one of "
+                         f"{sorted(FRAMINGS)}")
+    parts = [subject]
+    if frame != "neck":
+        parts.append(garment_text(garment, slots))
+    parts += [FRAMINGS[frame], BACKGROUNDS[key], LIGHTING, PHOTOGRAPHIC,
+              EXCLUSIONS]
+    if frame == "neck":
+        parts.append(NECK_EXCLUSIONS)
     if references:
         parts.append("Reference images: " + " ".join(references))
     if survive:

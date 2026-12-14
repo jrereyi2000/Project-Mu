@@ -12,7 +12,11 @@ capture, no extra driver command:
 * **The anchor is the frame's own OCR words, and the line has to BE the header.** The band is
   read only when one OCR line is exactly a year word (``2026`` / ``2026.`` / ``2026:``)
   immediately followed by a bare ``WEEK`` word and nothing after it, or the whole header glued
-  into one word (``2028:WEEKU`` / ``2027:WEEK``), which is exactly the failed look. The colon
+  into one word (``2028:WEEKU`` / ``2027:WEEK``), which is exactly the failed look. A three-letter
+  ``WEK`` — the drawn four letters with the second ``E`` lost — counts as the ``WEEK`` word only
+  on the header line's own measured band, and its week cell is measured from the drawn glyphs
+  because OCR's ``WEK`` box ends inside the drawn ``K`` (the 2026-12-14 fatigue frame, M-4878).
+  The colon
   form anchors too since JR's 2026-12-10 decision (M-4373); a glued token has its digit cell
   inside the word, so it anchors the header but yields no read. The digits are then the glyphs
   immediately right of the ``WEEK`` word — the cell measured at x 308-322, y 147-163 of the
@@ -61,6 +65,11 @@ WEEK_LETTERS_SPAN = 2.3   # a `WEEK<digits>` token's `WEEK` letters, in token he
 
 _YEAR = re.compile(r"20\d\d[.:,]?")
 _WEEK = re.compile(r"WEEK")
+# OCR's measured three-letter form of the drawn `WEEK`: the second E is lost and the word reads
+# `WEK` (the 2026-12-14 fatigue frame `0190_HUB_WEEKLY`, a drawn `2026: WEEK 12`). Only the word
+# right after the year on the header's own line is accepted as this, and the week still comes
+# from the drawn glyphs, so it cannot widen what counts as the week (M-4878).
+_WEEK_SHORT = re.compile(r"WEK")
 # A year and the WEEK token OCR glued into one word (`2028:WEEKU`, `2027:WEEK`), a real hub
 # header whose digit cell W1 measures inside the token (M-4373/JR, 2026-12-10).
 _GLUED_YEAR_WEEK = re.compile(r"20\d\d[.:,]?WEEK\S*")
@@ -723,14 +732,19 @@ def _header_words(frame):
             if carried is not None:
                 qualifying.append((word, carried, None))
                 continue
-            if not _WEEK.fullmatch(nxt.upper()):
+            if not (_WEEK.fullmatch(nxt.upper()) or _WEEK_SHORT.fullmatch(nxt.upper())):
                 continue
             rest = words[index + 2:]
             if len(rest) > 1:
                 continue
             if len(rest) == 1 and len(str(rest[0].get("text") or "").strip()) > 2:
                 continue
-            qualifying.append((word, words[index + 1], rest[0] if rest else None))
+            week_word = words[index + 1]
+            if _WEEK_SHORT.fullmatch(nxt.upper()):
+                # The drawn letters are 4 runs even when OCR reads `WEK`; the cell is measured from
+                # them by `reread_week_digits` (M-4878).
+                week_word = {**week_word, "short": True}
+            qualifying.append((word, week_word, rest[0] if rest else None))
     if len(qualifying) != 1:
         return None, None, None
     return qualifying[0]
@@ -836,7 +850,16 @@ def year_from_band(png, week_box, scale=3):
     if x1 - x0 < height * 2:
         return None
     top = int(week_box[1])
-    band = _ink_row_band(pixels, x0, x1, top, int(top + height), int(top + height / 2))
+    # The line is found over the `WEEK` word's own columns. The year crop's 4.4-height span can
+    # reach a decoration left of the year (the hub's vertical stroke at x≈199) that bridges the
+    # header line and the line below, and the merged band then reads the year digits together with
+    # the next line's glyphs (the 2026-12-14 fatigue frame `0019_HUB_WEEKLY_DRAFT_CARD`, a drawn
+    # `2026: WEEK 1` whose year read failed, M-4878). The `WEEK` word is on the header line by
+    # definition, so its own columns give that line's ink rows.
+    band = _ink_row_band(pixels, int(week_box[0]), int(week_box[0] + week_box[2]),
+                         top, int(top + height), int(top + height / 2))
+    if band is None:
+        band = _ink_row_band(pixels, x0, x1, top, int(top + height), int(top + height / 2))
     if band is None:
         return None
     try:
@@ -933,6 +956,19 @@ def reread_week_digits(frame):
     _, week_word, digit_word = _header_words(frame)
     if week_word is None or week_word.get("unproven"):
         return None
+    if week_word.get("short"):
+        # `WEK`: the OCR box ends inside the drawn K, so the cell is measured from the drawn
+        # letters (M-4878) — the same cell `read_band_header` reads.
+        png = getattr(frame, "png", None)
+        cells = _token_cells(png, week_word["box"], letters_at_left=True)
+        if cells is None:
+            return None
+        _year_runs, letters, digit_runs, band = cells
+        left = letters[-1][1] + 1
+        limit = digit_runs[-1][1] + 1 + max(2, round((band[-1] - band[0] + 1) * CELL_SLACK))
+        return _week_digits(png, week_word["box"],
+                            digit_box=digit_word["box"] if digit_word is not None else None,
+                            limit=limit, left=left)
     return _week_digits(getattr(frame, "png", None), week_word["box"],
                         digit_box=digit_word["box"] if digit_word is not None else None,
                         limit=week_word.get("right"))
@@ -1020,14 +1056,29 @@ def _anchor_words(frame):
                 continue
             if index + 1 >= len(words):
                 continue                      # a year with nothing after it is not the header
-            if not _WEEK.fullmatch(str(words[index + 1].get("text") or "").strip().upper()):
-                continue                      # ... the word right after it has to be WEEK
+            nxt = str(words[index + 1].get("text") or "").strip().upper()
+            if not (_WEEK.fullmatch(nxt) or _WEEK_SHORT.fullmatch(nxt)):
+                continue                      # ... the word right after it has to be WEEK (or WEK)
             rest = words[index + 2:]
             if not rest:
                 return word, words[index + 1], None   # the digit was dropped: the band's own job
             mangled = str(rest[0].get("text") or "").strip()
             if len(rest) != 1:
                 continue                  # a sentence after WEEK, or OCR did read the digit
+            if _WEEK_SHORT.fullmatch(nxt):
+                # OCR's three-letter `WEK` box ends inside the drawn K, so the ordinary cell would
+                # start on the K's last column (M-4878). The digits are still handed on as the
+                # cell's bound, but `read_band_header` reads them from the drawn glyphs, never from
+                # the OCR token. Only the header band's own line counts: a `WEK` in a card or a
+                # ticker is not the hub header.
+                width, height = _frame_dimensions(frame)
+                try:
+                    bx, by = float(word["box"][0]), float(word["box"][1])
+                except (KeyError, IndexError, TypeError, ValueError):
+                    continue
+                if not (width and height and 0.10 <= by / height <= 0.23 and bx / width <= 0.18):
+                    continue
+                return word, {**words[index + 1], "short": True}, rest[0]
             if len(mangled) == 1 and not mangled.isdigit():
                 return word, words[index + 1], rest[0]   # one mangled glyph (M-1790)
             if (len(mangled) == 2 and not any(ch.isalnum() for ch in mangled[1:])
@@ -1076,8 +1127,25 @@ def read_band_header(frame):
         # instead — the year at the token's left, the week at its right - and anything unproved
         # stays no read (2026-12-10, the RPLY replay's WEEK 5 loads).
         return read_glued_header(frame)
-    week_number = digits_from_band(getattr(frame, "png", None), year["box"], week["box"],
-                                   digit_box=digit["box"] if digit is not None else None)
+    week_number = None
+    png = getattr(frame, "png", None)
+    if week.get("short"):
+        # OCR read the drawn `WEEK` as `WEK` (the second E lost) and its box ends inside the drawn
+        # K, on the header line: the ordinary cell would start on the K's last column and see a
+        # third glyph run (M-4878). The drawn letters give the cell instead — the first blank
+        # column after the K, ending past the drawn digits — exactly as the glued/carried cells
+        # do, so a drawn `12` reads 12 and never a cut digit.
+        cells = _token_cells(png, week["box"], letters_at_left=True)
+        if cells is not None:
+            _year_runs, letters, digit_runs, band = cells
+            left = letters[-1][1] + 1
+            limit = digit_runs[-1][1] + 1 + max(2, round((band[-1] - band[0] + 1) * CELL_SLACK))
+            week_number = _week_digits(png, week["box"],
+                                       digit_box=digit["box"] if digit is not None else None,
+                                       limit=limit, left=left)
+    else:
+        week_number = digits_from_band(png, year["box"], week["box"],
+                                       digit_box=digit["box"] if digit is not None else None)
     if week_number is None:
         return None
     drawn = _crop_and_match_year(getattr(frame, "png", None), year, scale=3)

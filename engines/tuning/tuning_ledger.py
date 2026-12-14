@@ -1199,6 +1199,21 @@ def canonical_entries(clearances_dir=None, *, recipe_path=None, verify_recipe=Tr
             name, recipe_values[name], "p4-final", season=2026, scope="supersim",
             report_path="docs/reference/P4_06_SUPERSIM_TUNE.md", run_label="mu-base-verify",
             note=f"Sabos Franchise Mod / Mu_MuSupersimP4Final.fbmod base_op{recipe_suffix}"))
+    # P7 / fatrot-1 supersim fatigue rotation overlay (M-4911/M-4912, FATIGUE_ROTATION_PROBE_PLAN U6):
+    # the two values JR accepted on 2026-12-14 for Mu_FatigueRotation1.fbmod, recorded beside the unedited
+    # p4-final rows (a new post-freeze version, 2,530 constants across 15 versions).
+    entries.extend([
+        _make_entry("supersim_fatigue.HBSubstitutionFatigueThreshold", 0.4, "fatrot-1", season=2026,
+                    scope="supersim", report_path="docs/reference/FATIGUE_ROTATION_PROBE.md",
+                    run_label="fatigue-rotation-1", set_by="builder-231",
+                    note="P7 (fatigue-comb) accepted by JR 2026-12-14 (M-4911): HBSubstitutionFatigueThreshold 0.4 "
+                         "with MultiplierRb 2.3; 13-op overlay Mu_FatigueRotation1.fbmod"),
+        _make_entry("supersim_fatigue.MultiplierRb", 2.3, "fatrot-1", season=2026,
+                    scope="supersim", report_path="docs/reference/FATIGUE_ROTATION_PROBE.md",
+                    run_label="fatigue-rotation-1", set_by="builder-231",
+                    note="P7 (fatigue-comb) accepted by JR 2026-12-14 (M-4911): MultiplierRb 2.3 with "
+                         "HBSubstitutionFatigueThreshold 0.4; 13-op overlay Mu_FatigueRotation1.fbmod"),
+    ])
 
     # P3-02 / P3-04a progression calibration (engines/progression.py AGE_BAND_OFFSET)
     for idx, band in enumerate(_PROGRESSION_BANDS):
@@ -1283,8 +1298,12 @@ def canonical_entries(clearances_dir=None, *, recipe_path=None, verify_recipe=Tr
                     scope="press", report_path="docs/reference/P1_LATENCY_AND_INBOX_GATE.md", run_label="p1-10",
                     note="corpus re-check over 175 transcripts (mean 11.95 questions/presser)"),
     ])
-    if len(entries) != len(DECLARED):
-        raise LedgerError(f"canonical_entries count {len(entries)} != DECLARED {len(DECLARED)}")
+    names = {entry["constant_name"] for entry in entries}
+    if names != set(DECLARED):
+        missing = sorted(set(DECLARED) - names)[:5]
+        extra = sorted(names - set(DECLARED))[:5]
+        raise LedgerError(f"canonical_entries constants {len(names)} != DECLARED {len(DECLARED)} "
+                          f"(missing {missing}, extra {extra})")
     return entries
 
 

@@ -542,6 +542,9 @@ def receipt_runner(calls, moddata, builds_root, *, run="unit", version=None, ent
         if cmd[0] == "node":
             with open(cmd[cmd.index("--out") + 1], "w") as f:
                 json.dump(snapshot if snapshot is not None else _sim_snapshot(), f)
+        if cmd[1:3] == ["-m", "pipeline.watch_save"]:
+            # The rotation probe only accepts a load that says so (audit-cp M-4854 F2).
+            return types.SimpleNamespace(returncode=0, stdout="Execution completed: success\n", stderr="")
         return types.SimpleNamespace(returncode=0, stdout="ok", stderr="")
     return runner
 
@@ -1826,12 +1829,13 @@ def test_rotation_on_ingests_and_measures_every_repeat_in_order(tmp_path, monkey
     nodes = [i for i, c in enumerate(calls) if c[0] == "node"]
     ingest_at = [i for i, c in enumerate(calls) if c[1:3] == ["-m", "pipeline.watch_save"]]
     assert len(nodes) == 3 and all(node < ingest for node, ingest in zip(nodes, ingest_at))
-    assert [c[c.index("--dsn") + 1] for c in ingests] == ["madden_tune_unit_r0", "madden_tune_unit_r1",
-                                                          "madden_tune_unit_r2"]
+    assert [c[c.index("--dsn") + 1] for c in ingests] == [
+        f"host=localhost dbname=madden_tune_unit_r{k} user=postgres password=postgres" for k in range(3)]
     assert [c[3] for c in ingests] == ["/saves/CAREER-TUNE-unit"] * 3
-    for cmd in ingests:                                # the plan's argument order, --no-engines included
+    for k, cmd in enumerate(ingests):                  # the plan's argument order, --no-engines included
         assert cmd[4:7] == ["--once", "--dsn", cmd[6]]
-        assert cmd[7:] == ["--auto-init", "--no-engines", "--no-articles", "--no-league-office", "--no-freeze"]
+        assert cmd[7:] == ["--auto-init", "--reseed", "--confirm-reseed", f"madden_tune_unit_r{k}",
+                           "--no-engines", "--no-articles", "--no-league-office", "--no-freeze"]
     assert measured == ["madden_tune_unit_r0", "madden_tune_unit_r1", "madden_tune_unit_r2"]
 
     entry, = S.read_log(out["run_dir"])

@@ -7,7 +7,11 @@ the real thing:
 - `test_mmc_harness_compiles_to_a_scratch_output` runs `bash tools/mmc_harness/build.sh` with
   `MU_MMC_HARNESS_OUT` at `tmp_path`, so the installed
   `C:\\Madden27Modding\\MuHarness\\MmcHarness.exe` is never written (M-2153 M2). It skips
-  **loudly** only where `wslpath`, `csc.exe` or the editor DLLs really are absent.
+  **loudly** only where `wslpath`, `csc.exe` or the editor DLLs really are absent — and while
+  `Madden27.exe` is running, or when the Windows process list cannot be read: the compiled exe
+  opens its own console, and on 2026-12-14 that console sat over a live Madden and took the middle
+  of the main menu's mode rail out of a pilot frame (audit-cp M-4901, `rail_clip_0007`). The guard
+  is re-checked just before every launch, not only in the cached fixture reason.
 - `test_build_sh_fails_on_a_compile_error` proves a compile failure is a failure: it compiles
   a deliberately broken copy (the CS0136 shadowing shape) and requires a nonzero exit.
 - `test_real_harness_refuses_unlisted_paths_and_honours_the_allow_list` exercises D35's
@@ -60,6 +64,51 @@ WRAPPER = "UI/Screen/InGame/ScoreHud/ScoreHudWrapper"
 AFC_HUD = "mu/presentation/cbs/ScoreHud_MH_CBS"
 
 _REAL_BUILD_REASON = None
+GAME_PROCESS = "Madden27.exe"
+TASKLIST_FALLBACK = Path("/mnt/c/Windows/System32/tasklist.exe")
+
+
+def _madden_running() -> bool | None:
+    """True while `Madden27.exe` runs on the Windows box, False when it is not, None when unreadable.
+
+    The compiled harness exe opens a console of its own. On a PC where Madden is up that window can
+    sit over the game and take pixels out of a pilot frame: the 2026-12-14 fatigue run's `0007`
+    (`data/pilot_runs/rail-miss-0007`) read `AUTHE` / `FRA` for the mode rail and handed back,
+    because a `mu-harness-b83-…\\MmcHarness.exe` console covered the menu (audit-cp M-4901). One
+    read-only `tasklist` call; a box that cannot read the process list is None, never a guess.
+    """
+    tasklist = shutil.which("tasklist.exe") or (
+        str(TASKLIST_FALLBACK) if TASKLIST_FALLBACK.is_file() else None)
+    if not tasklist:
+        return None
+    try:
+        out = subprocess.run([tasklist, "/FI", f"IMAGENAME eq {GAME_PROCESS}", "/FO", "CSV", "/NH"],
+                             capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if out.returncode != 0:
+        return None
+    return any(line.split(",", 1)[0].strip().strip('"').casefold() == GAME_PROCESS.casefold()
+               for line in (out.stdout or "").splitlines())
+
+
+def _game_running_skip_reason() -> str | None:
+    """A loud skip reason while Madden is running, else None; re-checked before every exe launch.
+
+    A reason is cached for the process, but a Madden that starts mid-suite would otherwise still be
+    driven: the run helper calls this again just before each launch (audit-cp M-4901 item 1).
+    """
+    running = _madden_running()
+    if running is None:
+        return ("H1/H3 real-harness evidence SKIPPED: the Windows process list could not be read, so "
+                "nothing here can prove Madden27.exe is closed — and the compiled harness exe opens "
+                "a console window that can cover a running game (audit-cp M-4901)")
+    if running:
+        return ("H1/H3 real-harness evidence SKIPPED: Madden27.exe is running — the compiled harness "
+                "exe opens a console window that can cover the game, and the pilot then reads "
+                "`AUTHE`/`FRA` for the mode rail and hands back (audit-cp M-4901). Close Madden, or "
+                "run the unit suite with the game closed")
+    return None
 
 
 def _windows_path(path: Path) -> str:
@@ -114,6 +163,10 @@ def _real_build_skip_reason() -> str | None:
             f"{editor_dir} (set MU_MMC_EDITOR_DIR)"
         )
         return _REAL_BUILD_REASON
+    reason = _game_running_skip_reason()
+    if reason:
+        _REAL_BUILD_REASON = reason
+        return reason
     return None
 
 
@@ -156,6 +209,94 @@ def real_harness_exe() -> Path:
         yield exe
     finally:
         shutil.rmtree(out_dir, ignore_errors=True)
+
+
+# ------------------------------------------- the game must be closed (audit-cp M-4901)
+
+class _Proc:
+    def __init__(self, stdout="", returncode=0):
+        self.stdout, self.stderr, self.returncode = stdout, "", returncode
+
+
+def _module():
+    return sys.modules[__name__]
+
+
+@pytest.fixture
+def fresh_build_reason(monkeypatch):
+    """`_REAL_BUILD_REASON` is a module-level cache; each test here starts from an empty one."""
+    monkeypatch.setattr(_module(), "_REAL_BUILD_REASON", None)
+
+
+def test_a_running_madden_skips_the_real_build_before_anything_is_compiled(
+    monkeypatch, fresh_build_reason
+):
+    """M-4901 item 2: with Madden reported running, no compile and no exe launch happens.
+
+    The reason is the fixture's first read, so `real_harness_exe` skips loudly before `build.sh`
+    runs — and a suite that keeps running while the game is up cannot put a console over it."""
+    monkeypatch.setattr(_module(), "_madden_running", lambda: True)
+    calls = []
+    real_run = subprocess.run
+
+    def spy(*args, **kwargs):
+        calls.append([str(part) for part in (args[0] if args else [])])
+        return real_run(*args, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", spy)
+    reason = _real_build_skip_reason()
+    assert reason and "Madden27.exe is running" in reason
+    assert "M-4901" in reason
+    assert not any("build.sh" in " ".join(call) for call in calls), calls
+
+
+def test_the_launch_guard_is_re_checked_not_just_the_cached_reason(monkeypatch):
+    """The cached build reason cannot cover a Madden that starts mid-suite: the helper that runs
+    the compiled exe asks again, and answers a skip while the game is up."""
+    monkeypatch.setattr(_module(), "_madden_running", lambda: True)
+    reason = _game_running_skip_reason()
+    assert reason and "Madden27.exe is running" in reason
+    with pytest.raises(pytest.skip.Exception):
+        _loud_skip(reason)
+
+
+def test_with_no_madden_running_nothing_changes(monkeypatch):
+    """M-4901 item 2's second half: the guard is silent when the game is not up."""
+    monkeypatch.setattr(_module(), "_madden_running", lambda: False)
+    assert _game_running_skip_reason() is None
+
+
+def test_an_unreadable_process_list_fails_safe(monkeypatch):
+    """A box that cannot read the process list proves nothing, so it skips as loudly as a running
+    game rather than compiling and launching blind."""
+    monkeypatch.setattr(_module(), "_madden_running", lambda: None)
+    reason = _game_running_skip_reason()
+    assert reason and "could not be read" in reason and "M-4901" in reason
+
+
+@pytest.mark.parametrize("stdout,expected", [
+    ('"Madden27.exe","1234","Console","1","1,024 K"\r\n', True),
+    ('"tasklist.exe","1","Console","1","1 K"\r\n', False),
+    ("INFO: No tasks are running which match the specified criteria.\r\n", False),
+])
+def test_the_tasklist_read_names_the_game_by_its_exe(monkeypatch, stdout, expected):
+    """The read is one `tasklist /FI` CSV line, matched on the image name alone."""
+    monkeypatch.setattr(shutil, "which", lambda name: "tasklist.exe" if name == "tasklist.exe" else None)
+    seen = {}
+
+    def fake_run(argv, **kwargs):
+        seen["argv"] = argv
+        return _Proc(stdout)
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    assert _madden_running() is expected
+    assert GAME_PROCESS in " ".join(seen["argv"])
+
+
+def test_an_unreadable_tasklist_is_none_not_a_guess(monkeypatch):
+    monkeypatch.setattr(shutil, "which", lambda name: "tasklist.exe" if name == "tasklist.exe" else None)
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: _Proc("", returncode=1))
+    assert _madden_running() is None
 
 
 # ------------------------------------------------------------------ real C# build (H1, H3, M2)
@@ -207,6 +348,11 @@ def test_real_harness_refuses_unlisted_paths_and_honours_the_allow_list(
     allow.write_text(f"# D35\n{listed}\n", encoding="utf-8")
 
     def run(*argv: str) -> dict:
+        # Re-checked here, not only in the cached fixture reason: Madden can start mid-suite, and a
+        # launch with the game up puts this console over it (audit-cp M-4901).
+        reason = _game_running_skip_reason()
+        if reason:
+            _loud_skip(reason)
         proc = subprocess.run(
             [str(real_harness_exe), *argv], capture_output=True, text=True, timeout=120
         )

@@ -1,6 +1,6 @@
 # Project Mu: Supersim Fatigue Rotation Probe Plan
 
-**Status:** **approved by JR 2026-12-14** (all four §8 recommendations accepted; see the approval note under §8); **built through U3 under `/execute-plan` (`execute-fatigue-probe`), waves 1–2 of 4 done** — U1, U2 and U3 merged; **U4 (the PC probe) not started: it waits on JR's go-ahead and his PC** (PC brief posted). The PC waves (U4, then U5, and U6 only on a second acceptance) wait on JR's go-ahead and his PC.
+**Status:** **done 2026-12-14** — approved by JR 2026-12-14 (all four §8 recommendations accepted; see the approval note under §8). U1–U3 built under `/execute-plan` (`execute-fatigue-probe`); U4 ran the six-point PC probe (P0–P4 + P7, three repeats each); JR accepted P7 (`HBSubstitutionFatigueThreshold` 0.4, `MultiplierRb` 2.3) for ledger version `fatrot-1` on 2026-12-14 (M-4911, recorded by `orchestrator-19`); U5 committed `docs/reference/FATIGUE_ROTATION_PROBE.md`; U6 recorded and froze `fatrot-1` by JR (2,528 → 2,530 constants, 14 → 15 freezes), built `Mu_FatigueRotation1.fbmod` (13 ops) and installed/verified it in `Mu Tune` only. `Mu Base` is JR's own step after a short A4/A7 window.
 **Builds on:** [`RB_ROTATION_MEASURE.md`](../reference/RB_ROTATION_MEASURE.md) §4–§5 (the gap and the named lever),
 [`P4_06_SUPERSIM_TUNE.md`](../reference/P4_06_SUPERSIM_TUNE.md) §3 and §8 (the loop method, the three repeats, the
 probe precedent), [`P6_05_FREEZE_DECLARATION.md`](../reference/P6_05_FREEZE_DECLARATION.md) (the freeze),
@@ -427,9 +427,9 @@ only; the session stops before U4 and posts a PC brief instead. `data/tuning/fro
 | U1 carry columns in `tools/rotation_measure.py` | 1 | `exec-fatigue-u1` | `.claude/worktrees/fatigue-u1` | merged | `ce7bc126` |
 | U2 the probe-space generator `tools/rotation_space.py` | 1 | `exec-fatigue-u2` | `.claude/worktrees/fatigue-u2` | merged | `3b6815fa` |
 | U3 measure/gate/report + the `--rotation` loop hook | 2 | `exec-fatigue-u3` | `.claude/worktrees/fatigue-u3` | merged | `841152c8` |
-| U4 the PC probe run | 3 | — | — | not started: waits on JR's PC (PC brief posted) | — |
-| U5 the committed report | 4 | — | — | not started: needs U4's data | — |
-| U6 (conditional) version, mod, verification | after acceptance | — | — | not started: needs U5 and JR's acceptance | — |
+| U4 the PC probe run | 3 | — | — | complete 2026-12-14 (`orchestrator-19`): six points P0–P4 + P7, 3 repeats each under `--rotation`; runs in `data/tuning/runs/fatigue-*` (git-ignored); JR accepted P7 (M-4911) | `858f403b` (U5/U6 receipt) |
+| U5 the committed report | 4 | — | — | complete 2026-12-14 (`builder-231`, M-4912): `docs/reference/FATIGUE_ROTATION_PROBE.md` from `engines.tuning.rotation_probe report`; reporter verdict recorded faithfully (P7 strict guard 3 fail / `redistribution_only`) alongside JR's acceptance; `RB_ROTATION_MEASURE.md` §5 pointer | `858f403b` |
+| U6 (conditional) version, mod, verification | after acceptance | — | — | complete 2026-12-14 (`builder-231`, M-4912): `fatrot-1` rows + JR freeze citing M-4911, `data/tuning/frozen.json` 2,530 constants / 15 freezes, other 14 versions identical; `Mu_FatigueRotation1.fbmod` 13 ops built, check OK, project read-back 13/13, installed in `Mu Tune` only | `858f403b` |
 
 **As built (wave 1).**
 
@@ -462,3 +462,34 @@ only; the session stops before U4 and posts a PC brief instead. `data/tuning/fro
   files), the §3 spike's `supersim_loop --dry-run` still writes and validates a 13-op recipe, and
   `rotation_probe report --runs /tmp/nonexistent-run` exits 2 with a message. No live database, no season, no PC;
   `data/tuning/frozen.json` is byte-untouched (sha unchanged since 2026-12-13).
+
+**Outcome (U4–U6, 2026-12-14).**
+
+- **U4 (PC probe, `orchestrator-19`):** six points, three repeats each, all gates A/B passing: P0 0.5/2.1 score
+  **0.1853** (RB1 234.0 / RB2 81.5 / RB3+ 15.5 / team 330.5), P1 0.4/2.1 **0.1817** (216.0 / 94.5 / 27.5 / 329.0),
+  P2 0.6/2.1 **0.1730** (241.5 / 71.0 / 13.5 / 333.0), P3 0.5/1.9 **0.1753** (240.5 / 75.5 / 13.5 / 333.5),
+  P4 0.5/2.3 **0.1640** (225.5 / 87.5 / 20.0 / 337.5), P7 0.4/2.3 **0.1880** (204.0 / 96.0 / 31.0 / 335.5);
+  real 208 / 93 / 49 / 360. WR1 control 42.2% → 42.9% (inside P0's 1.05-point spread); restored gap 0. JR
+  accepted P7 on 2026-12-14 (M-4911).
+- **U5 (`builder-231`, `858f403b`):** `engines.tuning.rotation_probe report` wrote
+  `data/tuning/runs/fatigue-base/rotation_report.json/.md`; `docs/reference/FATIGUE_ROTATION_PROBE.md` carries the
+  goal, method, six-point table, gate result per point, shares/control/leak, baseline spread, limits, provenance,
+  rollback and the mod/ledger record. **The reporter's strict verdict is recorded faithfully:** P7 passes gates
+  A/B/C, the RB1 guard (204 in 190–230) and the WR1 control, but fails guard 3 under the strict `>` rule (team RB
+  total +5.0 equals P0's 5.0 spread; RB2 +14.5 inside the 19.0 spread; RB3+ +15.5 beyond 5.5) and is labelled
+  `redistribution_only`; the mismatch with M-4911's summary ("meets every clause") is stated on the record for
+  `audit-cp`/JR. P4 has the better score (0.1640) but leaves RB1 heavier (225.5) with weaker rotation.
+- **U6 (`builder-231`, `858f403b`):** scratch `mu_scratch_fatrot231` migrated, populated (2,528 / 14), two `add`s
+  (`supersim_fatigue.HBSubstitutionFatigueThreshold` 0.4, `supersim_fatigue.MultiplierRb` 2.3; unit null, scope
+  `supersim`, season 2026, report `docs/reference/FATIGUE_ROTATION_PROBE.md`, run `fatigue-rotation-1`),
+  `freeze --set-by JR` citing M-4911, `export` to `data/tuning/frozen.json` (**2,530 constants, 15 freezes**,
+  sha256 `a08fda1a0b6d485d81a04c4989e1c41ad1cec4b715bdfdbb48dce30a91ccecf0`; other 14 versions/declarations
+  identical), scratch DB dropped. `canonical_entries` carries the two rows so offline `export --canonical` stays
+  byte-identical; `tests/test_tuning_ledger.py` green offline (51 passed, 6 skipped) and on a real `mu_scratch_*`
+  database (57 passed). `data/mod_builds/fatigue_rotation_1/` built `Mu_FatigueRotation1.fbmod` (13 ops; 1,006
+  bytes; sha256 `3dd1ac75107151d95cfad54b6c9500c262a4414cd2d910b5a9c005f5b7386aeb`; `check.json` OK, 6 resources =
+  1 ebx payload + 5 embedded; `MmcHarness ebx-dump --project` read-back 13/13) and installed it into `Mu Tune`
+  only (19 of 70 mods on, this one last; config backup
+  `manager_config.backup-20261214-153653-before-mu-tune.json`); `Mu Base` untouched, no Madden launch, EA
+  untouched. On `Mu Tune` the applied-pack 13/13 read-back (P4-04 method) and the A4/A7 window are still JR's
+  next step before `Mu Base`.

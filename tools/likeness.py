@@ -26,10 +26,13 @@ Usage:
         --ref "mother=photo.png" --ref-labels "image 1 is the subject's mother"
     python3 -m tools.likeness draft --slug tonya --age 43 --variants 3
     python3 -m tools.likeness draft --slug tonya --age 43 --attr 8 --race black-american
+    python3 -m tools.likeness draft --slug x --persona woman --age 31 --body-fat 34 --height "5'6"
     python3 -m tools.likeness draft --slug june --age 9 --race black-american,white-american
     python3 -m tools.likeness dist --n 400 --persona woman --age 30
     python3 -m tools.likeness draft --slug tonya --reroll jaw=2       # one feature
     python3 -m tools.likeness draft --slug tonya --reroll hair=2      # hair only
+    python3 -m tools.likeness draft --slug tonya --pin hair_length=long --pin hair_color=auburn
+    python3 -m tools.likeness draft --slug tonya --reroll hair,face=2 --keep eyes
     python3 -m tools.likeness draft --slug tonya --reroll all=2       # a new person
     python3 -m tools.likeness suggest --field jaw --race east-asian
     python3 -m tools.likeness prompt --slug crawford --weights my-tables.json
@@ -120,6 +123,40 @@ TEXTURE_W = [
     [8, 12, 25, 55],    # medium-deep brown
     [3, 5, 12, 80],     # deep brown
 ]
+
+#: Hair is four independent choices: texture, length, style and colour. Length
+#: sorts the style table so it can be pinned or re-rolled on its own.
+HAIR_LENGTHS = ("shaved", "cropped", "short", "medium", "long")
+HAIR_LENGTH_W: Dict[str, Dict[str, int]] = {
+    "man": {"shaved": 4, "cropped": 34, "short": 42, "medium": 14, "long": 6},
+    "woman": {"shaved": 1, "cropped": 5, "short": 24, "medium": 30, "long": 40},
+}
+
+#: First matching hint wins, so the longer/more specific names come before the
+#: generic ones. A style name is a hint, not a rule: `--pin hair_style` wins.
+HAIR_LENGTH_HINTS = (
+    ("bald", "shaved"),
+    ("buzz", "cropped"), ("crew cut", "cropped"), ("cropped", "cropped"),
+    ("high-and-tight", "cropped"), ("fade", "cropped"),
+    ("flat top", "cropped"), ("spiky", "cropped"),
+    ("pixie", "short"), ("ear-length", "short"), ("cornrows", "short"),
+    ("shoulder", "long"), ("long", "long"), ("wraps", "long"),
+    ("updo", "long"), ("bun", "long"), ("ponytail", "long"), ("braid", "long"),
+    ("half-up", "medium"), ("chin-length", "medium"), ("bob", "medium"),
+    ("lob", "medium"), ("medium", "medium"), ("twist", "medium"),
+    ("locs", "medium"), ("afro", "medium"), ("puff", "medium"),
+    ("finger waves", "medium"), ("silk press", "long"),
+)
+
+
+def style_length(style: str) -> str:
+    """Which length bucket a style name belongs to (heuristic, pins win)."""
+    text = str(style).lower()
+    for hint, length in HAIR_LENGTH_HINTS:
+        if hint in text:
+            return length
+    return "short"
+
 
 HAIR_COLORS = ["black", "dark brown", "medium brown", "light brown",
                "dirty blond", "blond", "auburn"]
@@ -279,37 +316,86 @@ MARKS = [("a beauty mark beside the mouth", 12),
 MARK_CHANCE = 0.22
 
 BUILDS: Dict[str, str] = {
+    "very-thin": "very thin build, narrow shoulders, a gaunt face",
     "slim": "slim build, narrow shoulders, a lean neck",
     "lean": "lean build, slim neck, narrow shoulders, a defined jaw",
-    "athletic": "athletic build, moderately broad shoulders, a trained physique",
-    "compact": "compact, solid build, short-necked and sturdy",
-    "stocky": "stocky build, thick through the chest, a strong neck",
-    "soft": "soft, rounded build, a fuller face",
+    "athletic": "athletic build, broad shoulders, a fit frame",
+    "average": "average build, ordinary shoulders",
+    "stocky": "stocky build, broad and thick through the torso",
+    "soft": "soft build, a fuller waist and face",
+    "heavy": "heavy build, a large frame, a full round face",
+    "obese": "obese build, a very large frame, a full face with a soft jaw",
     "muscular": "muscular build, thick neck, very broad shoulders",
-    "heavy": "heavy build, a thick neck, a full round face",
     "long-limbed": "tall, long-limbed build, sloping shoulders",
-}
-
-#: How often each build is drawn when no measurements are given.
-BUILD_WEIGHTS: Dict[str, Dict[str, int]] = {
-    "man": {"slim": 12, "lean": 14, "athletic": 20, "compact": 12, "stocky": 10,
-            "soft": 10, "muscular": 10, "heavy": 6, "long-limbed": 6},
-    "woman": {"slim": 18, "lean": 20, "athletic": 16, "compact": 10, "stocky": 8,
-              "soft": 16, "muscular": 4, "heavy": 5, "long-limbed": 3},
 }
 
 #: The same keys read differently on a woman's frame; a 5'7" draw should not
 #: come back with "a thick neck and very broad shoulders".
 BUILD_PHRASES_WOMAN = {
+    "very-thin": "very thin build, narrow shoulders, fine-boned",
     "slim": "slim build, narrow shoulders, fine-boned",
     "lean": "lean build, long limbs, narrow shoulders",
-    "athletic": "athletic build, toned shoulders, a runner's frame",
-    "compact": "compact, solid build, sturdy",
-    "stocky": "stocky build, thick through the torso",
-    "soft": "soft, rounded build, a full face",
+    "athletic": "athletic build, toned shoulders, a fit frame",
+    "average": "average build, ordinary shoulders",
+    "stocky": "stocky build, broad through the torso",
+    "soft": "soft build, a fuller waist and face",
+    "heavy": "heavy build, a large frame, a full face",
+    "obese": "obese build, a very large frame, a full face with a soft jaw",
     "muscular": "muscular build, strong shoulders, a trained frame",
-    "heavy": "full build, a broad torso, a round face",
     "long-limbed": "tall, long-limbed build, sloping shoulders",
+}
+
+#: How often each build is drawn when nothing else is given. "average" is the
+#: mode on purpose: this draws people, not a roster.
+BUILD_WEIGHTS: Dict[str, Dict[str, int]] = {
+    "man": {"very-thin": 5, "slim": 12, "lean": 12, "athletic": 12,
+            "average": 24, "stocky": 10, "soft": 10, "heavy": 8, "obese": 4,
+            "muscular": 3, "long-limbed": 3},
+    "woman": {"very-thin": 6, "slim": 15, "lean": 12, "athletic": 9,
+              "average": 24, "stocky": 9, "soft": 12, "heavy": 8, "obese": 4,
+              "muscular": 1, "long-limbed": 3},
+}
+
+#: Body fat is the fitness axis. Below each edge is the bucket, and the bucket
+#: names a build in BUILD_ORDER. Women carry more essential fat, so every edge
+#: sits higher -- except very-thin, which ends at 10% for a woman against 6%
+#: for a man: 17% is a lean woman, not a very thin one.
+BODY_FAT_BANDS: Dict[str, Tuple[float, ...]] = {
+    "man": (6.0, 10.0, 14.0, 19.0, 25.0, 31.0, 38.0),
+    "woman": (10.0, 16.0, 21.0, 26.0, 32.0, 39.0, 46.0),
+}
+BUILD_ORDER = ("very-thin", "slim", "lean", "athletic", "average", "soft",
+               "heavy", "obese")
+
+#: Body fat drawn directly when --body-fat is not given (percent).
+BODY_FAT_MEAN = {"man": 20.0, "woman": 31.0}
+BODY_FAT_SD = {"man": 6.0, "woman": 7.0}
+
+#: Lean mass index: LBM(kg) ~ k x height(m)^2, used to turn body fat into a weight.
+LEAN_MASS_INDEX = {"man": 21.5, "woman": 19.0}
+
+#: Cheek, jaw and lower-face fullness, one phrase per body-fat band.
+CHEEK_BANDS = (
+    "hollow cheeks and a sharply defined jawline",
+    "prominent cheekbones and a defined jaw",
+    "cheekbones that read clearly",
+    "a jawline that reads clearly",
+    "softened cheeks and a softer jaw",
+    "full cheeks and a soft jawline",
+    "a full face with heavy cheeks",
+    "a very full face with rounded cheeks",
+)
+
+#: Face-shape multipliers per body-fat band (thin -> obese), FACE_SHAPES order.
+FACE_SHAPE_BY_BF = {
+    "oval": (1.1, 1.1, 1.1, 1.0, 1.0, 0.9, 0.8, 0.7),
+    "round": (0.6, 0.7, 0.8, 1.0, 1.2, 1.5, 1.8, 2.2),
+    "square": (0.9, 0.9, 1.0, 1.0, 1.1, 1.2, 1.2, 1.1),
+    "heart-shaped": (1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.9, 0.8),
+    "diamond": (1.3, 1.2, 1.1, 1.0, 0.9, 0.7, 0.5, 0.4),
+    "rectangular": (1.1, 1.1, 1.1, 1.0, 1.0, 1.0, 0.9, 0.8),
+    "long": (1.2, 1.2, 1.1, 1.0, 0.9, 0.7, 0.5, 0.4),
+    "oblong": (1.2, 1.1, 1.0, 1.0, 0.9, 0.8, 0.7, 0.6),
 }
 
 # ---------------------------------------------------------------------------
@@ -362,14 +448,22 @@ NEGATIVE_TEE_EXTRA = "; no jersey, no uniform, no shoulder pads"
 
 #: Fields a caller may pin; everything else is drawn.
 PIN_KEYS = {
-    "tone", "hair", "facial", "build", "face_shape", "jaw", "nose", "mouth",
-    "brows", "eye_shape", "eye_color", "cheekbones", "skin", "mark", "age_cue",
-    "attractiveness",
+    "tone", "hair", "texture", "hair_length", "hair_style", "hair_color",
+    "facial", "build", "face_shape", "jaw", "nose", "mouth", "brows",
+    "eye_shape", "eye_color", "cheekbones", "skin", "mark", "age_cue",
+    "attractiveness", "body_fat",
 }
 
 #: Every feature that draws from its own stream, so it can be re-rolled alone.
 FACE_FIELDS = ("face_shape", "jaw", "nose", "mouth", "brows", "eye_shape",
                "eye_color", "cheekbones", "skin", "mark", "attractiveness")
+
+#: Features `--only` may restrict to a subset of values.
+POOL_FIELDS = {
+    "tone", "undertone", "texture", "hair_length", "hair_style", "hair_color",
+    "facial", "build", "face_shape", "jaw", "nose", "mouth", "brows",
+    "eye_shape", "eye_color", "cheekbones", "skin", "mark",
+}
 
 #: Pin aliases, so `--pin attr=8` and `--pin attractiveness=8` are the same key.
 PIN_ALIASES = {
@@ -437,23 +531,50 @@ def _weighted(pairs: Sequence[Tuple[str, int]]) -> Tuple[List[str], List[int]]:
     return [p[0] for p in pairs], [p[1] for p in pairs]
 
 
-#: BMI band edges (slim, lean, athletic, stocky, soft above the last). A woman
-#: reads fuller than a man at the same BMI, so her edges sit lower.
-BUILD_BMI: Dict[str, Tuple[float, ...]] = {
-    "man": (21.0, 24.0, 27.5, 30.5, 34.0),
-    "woman": (19.5, 22.0, 24.5, 27.5, 31.0),
-}
-_BUILD_ORDER = ("slim", "lean", "athletic", "stocky", "soft")
+def body_fat_band(body_fat: float, persona: str = "man") -> int:
+    """Bucket a body-fat percentage (0 thin ... 7 obese) for a frame."""
+    for index, edge in enumerate(BODY_FAT_BANDS.get(persona, BODY_FAT_BANDS["man"])):
+        if body_fat < edge:
+            return index
+    return len(BODY_FAT_BANDS.get(persona, BODY_FAT_BANDS["man"]))
+
+
+def build_from_body_fat(body_fat: float, persona: str = "man") -> str:
+    """The build bucket a body fat lands in."""
+    return BUILD_ORDER[body_fat_band(body_fat, persona)]
+
+
+def body_fat_for_build(build_key: str, persona: str = "man") -> float:
+    """A representative body fat for a build, so the face can follow it."""
+    bands = BODY_FAT_BANDS.get(persona, BODY_FAT_BANDS["man"])
+    if build_key in BUILD_ORDER:
+        index = BUILD_ORDER.index(build_key)
+        low = 3.0 if index == 0 else bands[index - 1]
+        high = bands[index] if index < len(bands) else bands[-1] + 8
+        return round((low + high) / 2, 1)
+    return BODY_FAT_MEAN.get(persona, 20.0)
+
+
+def body_fat_from_measurements(height_in: int, weight_lb: float, age: int,
+                               persona: str = "man") -> float:
+    """Deurenberg: BF% = 1.20*BMI + 0.23*age - 10.8*male - 5.4."""
+    bmi = 703 * weight_lb / (height_in ** 2)
+    male = 1.0 if persona == "man" else 0.0
+    return max(3.0, round(1.20 * bmi + 0.23 * int(age) - 10.8 * male - 5.4, 1))
+
+
+def weight_from_body_fat(height_in: int, body_fat: float,
+                         persona: str = "man") -> float:
+    """Pounds implied by a body fat at a height (lean mass index)."""
+    lean_kg = LEAN_MASS_INDEX.get(persona, 21.5) * (height_in * 0.0254) ** 2
+    return round(lean_kg / (1 - body_fat / 100) * 2.20462, 1)
 
 
 def build_from_measurements(height_in: int, weight_lb: float,
-                            persona: str = "man") -> str:
-    """A rough default when the profile fixes a height and weight."""
-    bmi = 703 * weight_lb / (height_in ** 2)
-    for key, edge in zip(_BUILD_ORDER, BUILD_BMI.get(persona, BUILD_BMI["man"])):
-        if bmi < edge:
-            return key
-    return "heavy"
+                            persona: str = "man", age: int = 30) -> str:
+    """Back-compat: measurements -> body fat -> build."""
+    return build_from_body_fat(
+        body_fat_from_measurements(height_in, weight_lb, age, persona), persona)
 
 
 def _weights_for(spec, values: Sequence[str]) -> List[float]:
@@ -668,6 +789,15 @@ def suggest(field: str, race: Optional[str] = None, persona: str = "woman",
             weights = [sum(row[i] for row in COLOR_W) / len(COLOR_W)
                        for i in range(len(HAIR_COLORS))]
         return list(zip(HAIR_COLORS, [float(w) for w in weights]))
+    if name == "hair_length":
+        return list(HAIR_LENGTH_W.get(persona, HAIR_LENGTH_W["man"]).items())
+    if name in ("hair_style", "style"):
+        styles: List[str] = []
+        for texture in HAIR_TEXTURES:
+            for style in styles_for(texture, persona, age):
+                if style not in styles:
+                    styles.append(style)
+        return [(style, 1.0) for style in styles]
     if name == "hair":
         styles: List[str] = []
         for texture in HAIR_TEXTURES:
@@ -706,10 +836,13 @@ def draw(
     body_version: int = 1,
     race: Optional[str] = None,
     field_versions: Optional[Mapping[str, int]] = None,
+    body_fat: Optional[float] = None,
+    pools: Optional[Mapping[str, Sequence[str]]] = None,
 ) -> dict:
     """Sample one person. Pins win over draws; each axis has its own stream."""
     field_versions = {str(k).strip().lower(): int(v)
                       for k, v in (field_versions or {}).items()}
+    body_fat_given = body_fat
     persona = str(persona).strip().lower()
     if persona not in PRONOUNS:
         raise ValueError(f"unknown persona {persona!r}; use man or woman")
@@ -720,73 +853,167 @@ def draw(
     if unknown:
         raise ValueError(
             f"unknown pin(s) {', '.join(unknown)}; use one of {sorted(PIN_KEYS)}")
+    pools = {str(k).strip().lower(): [str(v).strip() for v in vals if str(v).strip()]
+             for k, vals in (pools or {}).items()}
+    unknown = sorted(set(pools) - POOL_FIELDS)
+    if unknown:
+        raise ValueError(
+            f"unknown --only field(s) {', '.join(unknown)}; use one of "
+            f"{sorted(POOL_FIELDS)}")
+
+    def pick(field: str, rng, values, weights):
+        """Draw from the whole table, or from the subset --only named."""
+        pool = pools.get(field)
+        if not pool:
+            return rng.choices(values, weights=weights)[0]
+        kept = [(v, w) for v, w in zip(values, weights) if v in pool]
+        if kept:
+            return rng.choices([v for v, _ in kept],
+                               weights=[w for _, w in kept])[0]
+        return rng.choice(pool)  # a value the table does not carry
 
     # --- tone -------------------------------------------------------------
     tone_rng = make_rng(slug, "tone", field_versions.get("tone", version))
     weights = race_weights(race_key) if race_key else TONE_W
-    ti = tone_rng.choices(range(5), weights=weights)[0]
+    tone_pool = [TONES.index(value) for value in pools.get("tone", []) if value in TONES]
+    if tone_pool:
+        ti = tone_rng.choices(tone_pool, weights=[weights[i] for i in tone_pool])[0]
+    else:
+        ti = tone_rng.choices(range(5), weights=weights)[0]
     tone = TONES[ti]
     if "tone" in pins:
         tone = pins["tone"]
         ti = TONES.index(tone) if tone in TONES else ti
-    undertone = tone_rng.choices(*_weighted(UNDERTONES))[0]
+    undertone = pick("undertone", tone_rng, *_weighted(UNDERTONES))
 
-    # --- hair -------------------------------------------------------------
-    hair_rng = make_rng(slug, "hair", field_versions.get("hair", hair_version))
+    # --- hair: texture, length, style and colour are four choices ---------
+    def hair_rng_for(field: str) -> random.Random:
+        return make_rng(slug, f"hair:{field}",
+                        field_versions.get(field, hair_version))
+
     texture_weights = race_textures(race_key) if race_key else TEXTURE_W[ti]
-    texture = hair_rng.choices(HAIR_TEXTURES, weights=texture_weights)[0]
-    hair = hair_rng.choice(styles_for(texture, persona, age))
+    texture = pins.get("texture") or pick(
+        "texture", hair_rng_for("texture"), HAIR_TEXTURES, texture_weights)
+
+    length_pairs = list(HAIR_LENGTH_W.get(persona, HAIR_LENGTH_W["man"]).items())
+    hair_length = pins.get("hair_length") or pick(
+        "hair_length", hair_rng_for("hair_length"),
+        [value for value, _ in length_pairs], [weight for _, weight in length_pairs])
+
+    style_rng = hair_rng_for("hair_style")
+    allowed = styles_for(texture, persona, age)
+    same_length = [style for style in allowed if style_length(style) == hair_length]
+    if "hair_style" in pins:
+        hair = pins["hair_style"]
+    elif pools.get("hair_style"):
+        kept = [style for style in (same_length or allowed)
+                if style in pools["hair_style"]]
+        hair = style_rng.choice(kept or list(pools["hair_style"]))
+    else:
+        hair = style_rng.choice(same_length or allowed)
+    hair_length = style_length(hair)
+
+    colour_rng = hair_rng_for("hair_color")
     colour_weights = race_colors(race_key) if race_key else COLOR_W[ti]
-    colour = hair_rng.choices(HAIR_COLORS, weights=colour_weights)[0]
+    colour = pick("hair_color", colour_rng, HAIR_COLORS, colour_weights)
     dye_chance = DYE_CHANCE[persona]
     dye_palette = DYE_COLORS_DEEP if ti >= 3 else DYE_COLORS_LIGHT
     if race_key:
         race_chance, race_palette = RACE_DYE[main_race(race_key)]
         dye_chance = race_chance if persona == "woman" else race_chance * 0.3
         dye_palette = race_palette
-    if hair_rng.random() < dye_chance:
-        colour = hair_rng.choice(dye_palette)
-    styling = _hair_age(hair_rng, persona, age, hair)
+    if colour_rng.random() < dye_chance:
+        colour = colour_rng.choice(dye_palette)
+    colour = pins.get("hair_color", colour)
+
+    styling = _hair_age(colour_rng, persona, age, hair)
     hair_text = f"{hair} ({colour} hair){styling}"
     if "hair" in pins:
         hair_text = pins["hair"]
 
     # --- facial hair ------------------------------------------------------
     if persona == "man" and age >= 18:
-        facial = make_rng(slug, "facial", version).choices(
-            *_weighted(FACIAL_MAN))[0]
+        facial_values = [value for value, _ in FACIAL_MAN]
+        facial_weights = [weight for _, weight in FACIAL_MAN]
+        facial = pick("facial", make_rng(
+            slug, "facial", field_versions.get("facial", version)),
+            facial_values, facial_weights)
     elif persona == "man" and age >= 15:
-        facial = make_rng(slug, "facial", version).choices(
-            *_weighted([("clean-shaven", 70), ("light stubble", 30)]))[0]
+        facial = pick("facial", make_rng(
+            slug, "facial", field_versions.get("facial", version)),
+            ["clean-shaven", "light stubble"], [70, 30])
     else:
         facial = "clean-shaven"
     if "facial" in pins:
         facial = pins["facial"]
+
+    # --- body composition -------------------------------------------------
+    body_rng = make_rng(slug, "body", field_versions.get("body", body_version))
+    if "body_fat" in pins:
+        body_fat = float(pins["body_fat"])
+    elif body_fat_given is not None:
+        body_fat = float(body_fat_given)
+    elif height_in and weight_lb:
+        body_fat = body_fat_from_measurements(height_in, weight_lb, age, persona)
+    else:
+        body_fat = None
+
+    if "build" in pins:
+        build_key = pins["build"]
+        if body_fat is None:
+            body_fat = body_fat_for_build(build_key, persona)
+    elif body_fat is not None:
+        build_key = build_from_body_fat(body_fat, persona)
+    else:
+        build_pairs = list(BUILD_WEIGHTS.get(persona, BUILD_WEIGHTS["man"]).items())
+        build_key = pick("build", body_rng,
+                         [key for key, _ in build_pairs],
+                         [weight for _, weight in build_pairs])
+        body_fat = body_fat_for_build(build_key, persona)
+    body_fat = round(float(body_fat), 1)
+    bf_band = body_fat_band(body_fat, persona)
 
     # --- face -------------------------------------------------------------
     # One stream per feature, so re-rolling the jaw cannot move the nose.
     def face_rng_for(field: str) -> random.Random:
         return make_rng(slug, f"face:{field}", field_versions.get(field, face_version))
 
-    face_shape = face_rng_for("face_shape").choices(*_weighted(FACE_SHAPES))[0]
-    jaw = face_rng_for("jaw").choices(*_weighted(JAW))[0]
-    nose = face_rng_for("nose").choices(
-        *(race_field(race_key, NOSE, RACE_NOSES)
-          if race_key else _weighted(NOSE)))[0]
-    mouth = face_rng_for("mouth").choices(
-        *(race_field(race_key, MOUTH, RACE_MOUTH)
-          if race_key else _weighted(MOUTH)))[0]
-    brows = face_rng_for("brows").choices(*_weighted(BROWS))[0]
-    eye_shape = face_rng_for("eye_shape").choices(
-        *(race_field(race_key, EYE_SHAPES, RACE_EYES)
-          if race_key else _weighted(EYE_SHAPES)))[0]
-    eye_colour = face_rng_for("eye_color").choices(
-        EYE_COLORS, weights=EYE_COLOR_W[ti])[0]
-    cheekbones = face_rng_for("cheekbones").choices(*_weighted(CHEEKBONES))[0]
-    skin = face_rng_for("skin").choices(*_weighted(SKIN))[0]
+    shape_values = [value for value, _ in FACE_SHAPES]
+    shape_weights = [weight * FACE_SHAPE_BY_BF.get(value, (1,) * 8)[bf_band]
+                     for value, weight in FACE_SHAPES]
+    face_shape = pick("face_shape", face_rng_for("face_shape"),
+                      shape_values, shape_weights)
+    jaw_values, jaw_weights = _weighted(JAW)
+    jaw = pick("jaw", face_rng_for("jaw"), jaw_values, jaw_weights)
+    nose_values, nose_weights = (race_field(race_key, NOSE, RACE_NOSES)
+                                 if race_key else _weighted(NOSE))
+    nose = pick("nose", face_rng_for("nose"), nose_values, nose_weights)
+    mouth_values, mouth_weights = (race_field(race_key, MOUTH, RACE_MOUTH)
+                                   if race_key else _weighted(MOUTH))
+    mouth = pick("mouth", face_rng_for("mouth"), mouth_values, mouth_weights)
+    brow_values, brow_weights = _weighted(BROWS)
+    brows = pick("brows", face_rng_for("brows"), brow_values, brow_weights)
+    eye_values, eye_weights = (race_field(race_key, EYE_SHAPES, RACE_EYES)
+                               if race_key else _weighted(EYE_SHAPES))
+    eye_shape = pick("eye_shape", face_rng_for("eye_shape"),
+                     eye_values, eye_weights)
+    eye_colour = pick("eye_color", face_rng_for("eye_color"),
+                      EYE_COLORS, EYE_COLOR_W[ti])
+    # Cheek and jaw fullness is body composition, not a coin flip.
+    if "cheekbones" in pins:
+        cheekbones = pins["cheekbones"]
+    elif pools.get("cheekbones"):
+        cheekbones = face_rng_for("cheekbones").choice(pools["cheekbones"])
+    else:
+        cheekbones = CHEEK_BANDS[bf_band]
+    skin_values, skin_weights = _weighted(SKIN)
+    skin = pick("skin", face_rng_for("skin"), skin_values, skin_weights)
     mark_rng = face_rng_for("mark")
-    mark = (mark_rng.choices(*_weighted(MARKS))[0]
-            if mark_rng.random() < MARK_CHANCE else None)
+    if pools.get("mark"):
+        mark = mark_rng.choice(pools["mark"]) or None
+    else:
+        mark = (mark_rng.choices(*_weighted(MARKS))[0]
+                if mark_rng.random() < MARK_CHANCE else None)
     score = max(1.0, min(10.0,
                          face_rng_for("attractiveness").gauss(ATTR_MEAN, ATTR_SD)))
 
@@ -797,22 +1024,11 @@ def draw(
     brows = pins.get("brows", brows)
     eye_shape = pins.get("eye_shape", eye_shape)
     eye_colour = pins.get("eye_color", eye_colour)
-    cheekbones = pins.get("cheekbones", cheekbones)
     skin = pins.get("skin", skin)
     if "mark" in pins:
         mark = pins["mark"] or None
     if "attractiveness" in pins:
         score = max(1.0, min(10.0, _score_value(pins["attractiveness"])))
-
-    # --- build ------------------------------------------------------------
-    body_rng = make_rng(slug, "body", field_versions.get("body", body_version))
-    if "build" in pins:
-        build_key = pins["build"]
-    elif height_in and weight_lb:
-        build_key = build_from_measurements(height_in, weight_lb, persona)
-    else:
-        build_key = body_rng.choices(*_weighted(
-            list(BUILD_WEIGHTS.get(persona, BUILD_WEIGHTS["man"]).items())))[0]
 
     pronoun, possessive = PRONOUNS[persona]
     band = 0 if score < 4.5 else 1 if score < 7 else 2 if score < 9.5 else 3
@@ -827,6 +1043,8 @@ def draw(
         "tone": tone,
         "undertone": undertone,
         "hair": hair_text,
+        "hair_style": hair,
+        "hair_length": hair_length,
         "hair_color": colour,
         "texture": texture,
         "facial": facial,
@@ -843,6 +1061,8 @@ def draw(
         "build": (BUILD_PHRASES_WOMAN if persona == "woman" else {}).get(
             build_key, BUILDS.get(build_key, BUILDS["athletic"])),
         "build_key": build_key,
+        "body_fat": body_fat,
+        "body_fat_band": bf_band,
         "attr_score": round(score, 1),
         "attr_band": ATTR_BANDS[band],
         "attr_anchor": ATTR_ANCHORS[persona][band],
@@ -922,6 +1142,15 @@ def anchors(meta: Mapping[str, object]) -> List[str]:
 # Rendering
 # ---------------------------------------------------------------------------
 
+#: A woman's default is the neck crop: it renders no garment, so nothing below
+#: the jaw has to be described, hidden or moderated. One line to change.
+DEFAULT_FRAMING_BY_PERSONA = {"woman": "neck", "man": style.DEFAULT_FRAMING}
+
+
+def default_framing(persona: str) -> str:
+    return DEFAULT_FRAMING_BY_PERSONA.get(persona, style.DEFAULT_FRAMING)
+
+
 def subject(meta: Mapping[str, object], role: Optional[str] = None,
             race_in_prompt: bool = True) -> str:
     """The one variable paragraph of the prompt."""
@@ -948,14 +1177,19 @@ def subject(meta: Mapping[str, object], role: Optional[str] = None,
 def prompt(meta: Mapping[str, object], garment: str = style.DEFAULT_GARMENT,
            role: Optional[str] = None, slots: Optional[Mapping[str, str]] = None,
            reference_labels: Sequence[str] = (),
-           race_in_prompt: bool = True) -> str:
+           race_in_prompt: bool = True,
+           background: str = style.DEFAULT_BACKGROUND,
+           framing: Optional[str] = None) -> str:
     """The paste-ready prompt: subject + the fixed style."""
+    framing = framing or default_framing(str(meta.get("persona", "man")))
     return style.build_prompt(
         subject(meta, role=role, race_in_prompt=race_in_prompt),
         garment=garment,
         slots=slots,
         references=tuple(reference_labels),
         survive=tuple(meta["anchors"]) if reference_labels else (),
+        background=background,
+        framing=framing,
     )
 
 
@@ -982,6 +1216,7 @@ def block(meta: Mapping[str, object], text: str,
         "## Appearance (proposed — JR may override)",
         "",
         f"- **Height / weight / build:** {measurements}{meta['build']}",
+        f"- **Body fat:** ~{meta['body_fat']:g}% ({meta['build_key']})",
         *([f"- **Race:** {race_label(meta['race'])}"] if meta.get("race") else []),
         f"- **Face:** {face}",
         f"- **Skin tone / complexion:** {meta['tone']} skin, {meta['undertone']} "
@@ -1022,7 +1257,8 @@ def check(text: str) -> List[str]:
         for banned in ("landscape", "portrait orientation", "4:3", "3:4"):
             if banned in body.lower():
                 problems.append(f"prompt carries an orientation/aspect word: {banned}")
-        if "head-and-shoulders crop" not in body:
+        if not any(frame in body for frame in
+                   ("head-and-shoulders crop", "head-and-neck crop")):
             problems.append("prompt is missing the fixed framing block")
     negatives = re.search(r"\*\*Negative list:\*\*(.*)", text)
     if negatives and "logo" not in negatives.group(1).lower():
@@ -1044,43 +1280,64 @@ def _pairs(values: Sequence[str]) -> Dict[str, str]:
     return out
 
 
-def _field_versions(values: Sequence[str]) -> tuple:
-    """``--reroll jaw=2 --reroll hair=3`` -> ({field: 2, hair: 3}, slug salt)."""
+HAIR_FIELDS = ("texture", "hair_length", "hair_style", "hair_color")
+
+#: Names that stand for a set of features in --reroll / --keep.
+FIELD_GROUPS = {
+    "face": FACE_FIELDS,
+    "eyes": ("eye_shape", "eye_color"),
+    "hair": HAIR_FIELDS,
+    "all": ("tone", "body", "facial") + HAIR_FIELDS + FACE_FIELDS,
+}
+SINGLE_FIELDS = ("tone", "hair", "body", "facial") + HAIR_FIELDS + FACE_FIELDS
+
+
+def _expand_fields(entry: str, flag: str) -> tuple:
+    """``"hair,face"`` -> ("hair", *FACE_FIELDS); an unknown name exits."""
+    names: list = []
+    for raw in str(entry).split(","):
+        name = raw.strip().lower().replace("-", "_")
+        if not name:
+            continue
+        if name in FIELD_GROUPS:
+            names.extend(FIELD_GROUPS[name])
+        elif name in SINGLE_FIELDS:
+            names.append(name)
+        else:
+            raise SystemExit(f"{flag} {name}: try all, face, eyes, hair, tone, "
+                             "body, or one feature: " + ", ".join(SINGLE_FIELDS))
+    if not names:
+        raise SystemExit(f"{flag}: no field named")
+    return tuple(names)
+
+
+def _field_versions(values: Sequence[str], keep: Sequence[str] = ()) -> Dict[str, int]:
+    """``--reroll hair,face=2 --keep eyes`` -> {hair: 2, jaw: 2, …, eyes: 1}."""
     versions: Dict[str, int] = {}
-    salt = ""
     for value in values or ():
         if "=" not in value:
             raise SystemExit(f"--reroll expects field=N, got {value!r}")
-        field, _, number = value.partition("=")
-        field = field.strip().lower().replace("-", "_")
+        entry, _, number = value.partition("=")
         try:
             version = int(number)
         except ValueError:
-            raise SystemExit(f"--reroll {field}: {number!r} is not an integer")
-        if field == "all":
-            salt = f"#{version}"
-        elif field == "face":
-            for name in FACE_FIELDS:
-                versions[name] = version
-        elif field in FACE_FIELDS or field in ("hair", "tone", "body"):
-            versions[field] = version
-        else:
-            raise SystemExit(
-                f"--reroll {field}: try all, face, hair, tone, body or one of "
-                + ", ".join(FACE_FIELDS))
-    return versions, salt
+            raise SystemExit(f"--reroll {entry}: {number!r} is not an integer")
+        for name in _expand_fields(entry, "--reroll"):
+            versions[name] = version
+    for entry in keep or ():
+        for name in _expand_fields(entry, "--keep"):
+            versions[name] = 1
+    return versions
 
 
-def _draw_args(args) -> dict:
-    if getattr(args, "weights", None):
-        apply_weights(args.weights)
+def _draw_once(args, slug: str, field_versions: dict) -> dict:
+    """One draw from the same flags, with a chosen slug and stream versions."""
     pins = _pairs(args.pin)
     if getattr(args, "attr", None) is not None:
         pins["attractiveness"] = str(args.attr)
-    field_versions, salt = _field_versions(getattr(args, "reroll", []))
     height_in = parse_height(args.height) if args.height else None
     meta = draw(
-        f"{args.slug}{salt}",
+        slug,
         persona=args.persona,
         age=args.age,
         height_in=height_in,
@@ -1092,12 +1349,96 @@ def _draw_args(args) -> dict:
         body_version=args.body_version,
         race=getattr(args, "race", None),
         field_versions=field_versions,
+        body_fat=getattr(args, "body_fat", None),
+        pools=_pools(getattr(args, "only", [])),
     )
     if args.height:
         meta["height"] = args.height
     if args.weight:
         meta["weight"] = args.weight
+    elif args.height and meta.get("body_fat"):
+        meta["weight"] = weight_from_body_fat(
+            parse_height(args.height), meta["body_fat"], args.persona)
     return meta
+
+
+def _pools(values: Sequence[str]) -> Dict[str, List[str]]:
+    """``--only eye_shape=hooded|deep-set`` -> {"eye_shape": ["hooded", "deep-set"]}."""
+    out: Dict[str, List[str]] = {}
+    for value in values or ():
+        if "=" not in value:
+            raise SystemExit(f"--only expects field=V1|V2, got {value!r}")
+        field, _, raw = value.partition("=")
+        items = [item.strip() for item in raw.split("|") if item.strip()]
+        if not items:
+            raise SystemExit(f"--only {field}: no values given")
+        out.setdefault(field.strip().lower().replace("-", "_"), []).extend(items)
+    return out
+
+
+def _base_versions(args) -> dict:
+    return _field_versions(getattr(args, "reroll", []),
+                           getattr(args, "keep", []))
+
+
+def _draw_args(args) -> dict:
+    if getattr(args, "weights", None):
+        apply_weights(args.weights)
+    return _draw_once(args, args.slug, _base_versions(args))
+
+
+def _pin_summary(args) -> str:
+    pairs = [f"{key}={value}" for key, value in _pairs(args.pin).items()]
+    if getattr(args, "attr", None) is not None:
+        pairs.append(f"attractiveness={args.attr}")
+    return " · ".join(pairs)
+
+
+def _prompt_text(args, meta, references) -> str:
+    return prompt(meta, garment=args.garment, role=args.role,
+                  reference_labels=references,
+                  race_in_prompt=args.race_in_prompt,
+                  background=args.background, framing=args.framing)
+
+
+def _emit(text: str, out: Optional[str]) -> None:
+    if out and out != "-":
+        Path(out).write_text(text, encoding="utf-8")
+        print(f"wrote {text.count('=====') // 2} prompt(s) to {out}",
+              file=sys.stderr)
+    else:
+        print(text, end="")
+
+
+def cmd_prompt(args) -> int:
+    """One prompt, or a batch sampled over the features left unpinned."""
+    if getattr(args, "weights", None):
+        apply_weights(args.weights)
+    versions = _base_versions(args)
+    varied = _expand_fields(",".join(args.vary), "--vary") if args.vary else ()
+    references = _reference_labels(args.ref)
+    pinned = _pin_summary(args)
+    total = max(1, args.variants)
+
+    chunks: List[str] = []
+    for index in range(1, total + 1):
+        if varied:
+            meta = _draw_once(
+                args, args.slug, {**versions, **{name: index for name in varied}})
+            note = "vary " + ",".join(varied)
+        elif index == 1:
+            meta = _draw_once(args, args.slug, versions)
+            note = "base"
+        else:
+            meta = _draw_once(args, f"{args.slug}#{index}", versions)
+            note = "new person"
+        header = f"===== {args.slug} · {index}/{total} · {note}"
+        if pinned:
+            header += f" · {pinned}"
+        chunks.append(header + " =====\n" + _prompt_text(args, meta, references)
+                      + "\n\n")
+    _emit("".join(chunks), args.out)
+    return 0
 
 
 def _add_common(parser: argparse.ArgumentParser) -> None:
@@ -1108,9 +1449,11 @@ def _add_common(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--weight", type=float, help="pounds")
     parser.add_argument("--pin", action="append", default=[],
                         metavar="KEY=VALUE",
-                        help="tone, hair, facial, build, face_shape, jaw, nose, "
-                             "mouth, brows, eye_shape, eye_color, cheekbones, "
-                             "skin, mark, age_cue, attractiveness")
+                        help="tone, hair (whole phrase), texture, hair_length, "
+                             "hair_style, hair_color, facial, build, face_shape, "
+                             "jaw, nose, mouth, brows, eye_shape, eye_color, "
+                             "cheekbones, skin, mark, age_cue, attractiveness, "
+                             "body_fat")
     parser.add_argument("--attr", metavar="1-10|plain|average|notable|model",
                         help="pin the attractiveness score (same as "
                              "--pin attractiveness=...)")
@@ -1119,16 +1462,40 @@ def _add_common(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--face-version", type=int, default=1)
     parser.add_argument("--body-version", type=int, default=1)
     parser.add_argument("--reroll", action="append", default=[],
-                        metavar="FIELD=N",
-                        help="re-roll one axis and leave the rest: hair, tone, "
-                             "body, face, all, or a single feature such as "
-                             "jaw, nose, mouth, brows, eye_shape, eye_color, "
-                             "cheekbones, skin, mark, attractiveness")
+                        metavar="FIELD[,FIELD]=N",
+                        help="re-roll the named features and leave the rest: "
+                             "hair, tone, body, facial, face, eyes, all, or a "
+                             "single feature such as jaw, nose, mouth, brows, "
+                             "eye_shape, eye_color, cheekbones, skin, mark, "
+                             "attractiveness; repeatable and comma-separated")
+    parser.add_argument("--keep", action="append", default=[],
+                        metavar="FIELD[,FIELD]",
+                        help="hold features at their first draw while --reroll "
+                             "moves the rest (eyes, face, hair, …)")
     parser.add_argument("--garment", default=style.DEFAULT_GARMENT,
-                        choices=sorted(style.GARMENTS))
+                        choices=sorted(style.GARMENTS),
+                        help="tee (white), tee-grey (mid-tone, keeps an edge "
+                             "against white or alpha) or jersey")
+    parser.add_argument("--background", default=style.DEFAULT_BACKGROUND,
+                        choices=sorted(style.BACKGROUNDS),
+                        help="backdrop: white (default), grey, or transparent")
+    parser.add_argument("--framing", default=None,
+                        choices=sorted(style.FRAMINGS),
+                        help="how much of the person is in frame: a head with "
+                             "shoulders, or a head and neck with no garment")
     parser.add_argument("--role", default=None,
                         help="what the subject is, e.g. 'reporter' (default: the "
                              "persona, 'man' or 'woman')")
+    parser.add_argument("--body-fat", type=float, metavar="PCT",
+                        help="body-fat percentage, the fitness axis: drives the "
+                             "build, the face shape and cheek fullness (with a "
+                             "height it also sets the weight)")
+    parser.add_argument("--only", action="append", default=[],
+                        metavar="FIELD=V1|V2",
+                        help="restrict a feature to a subset of values for this "
+                             "run, e.g. --only eye_shape=hooded|deep-set; repeat "
+                             "for more fields, and a value the table does not "
+                             "carry is accepted as written")
     parser.add_argument("--weights", metavar="FILE.json",
                         help="override table weights for this run")
     parser.add_argument("--race", help="skin-tone and hair-texture mix to sample "
@@ -1153,33 +1520,20 @@ def cmd_draft(args) -> int:
     references = _reference_labels(args.ref)
     text = prompt(meta, garment=args.garment, role=args.role,
                   reference_labels=references,
-                  race_in_prompt=args.race_in_prompt)
+                  race_in_prompt=args.race_in_prompt,
+                  background=args.background, framing=args.framing)
     if args.json:
         print(json.dumps({"meta": meta, "prompt": text}, indent=2))
         return 0
-    print(block(meta, text, garment=args.garment, references=references))
-    return 0
-
-
-def cmd_prompt(args) -> int:
-    meta = _draw_args(args)
-    references = _reference_labels(args.ref)
-    if args.variants > 1:
-        for index in range(1, args.variants + 1):
-            variant = dict(meta) if index == 1 else draw(
-                f"{args.slug}#{index}", persona=args.persona, age=args.age,
-                pins=_pairs(args.pin), version=args.version,
-                hair_version=args.hair_version, face_version=args.face_version,
-                body_version=args.body_version)
-            print(f"--- variant {index} ---")
-            print(prompt(variant, garment=args.garment, role=args.role,
-                         reference_labels=references,
-                         race_in_prompt=args.race_in_prompt))
-            print()
-        return 0
-    print(prompt(meta, garment=args.garment, role=args.role,
-                 reference_labels=references,
-                 race_in_prompt=args.race_in_prompt))
+    rendered = block(meta, text, garment=args.garment, references=references,
+                     settings={"background": args.background,
+                               "framing": args.framing
+                               or default_framing(args.persona)})
+    if args.out and args.out != "-":
+        Path(args.out).write_text(rendered + "\n", encoding="utf-8")
+        print(f"wrote block to {args.out}", file=sys.stderr)
+    else:
+        print(rendered)
     return 0
 
 
@@ -1241,12 +1595,22 @@ def main(argv=None) -> int:
     draft = sub.add_parser("draft", help="likeness block + prompt")
     _add_common(draft)
     draft.add_argument("--ref", action="append", default=[], metavar="LABEL=PATH")
+    draft.add_argument("--out", metavar="FILE",
+                       help="write the block to FILE ('-' for stdout)")
     draft.set_defaults(func=cmd_draft)
 
     prompt_cmd = sub.add_parser("prompt", help="the prompt alone")
     _add_common(prompt_cmd)
     prompt_cmd.add_argument("--ref", action="append", default=[], metavar="LABEL=PATH")
-    prompt_cmd.add_argument("--variants", type=int, default=1)
+    prompt_cmd.add_argument("--variants", type=int, default=1,
+                            help="how many prompts to emit")
+    prompt_cmd.add_argument("--vary", action="append", default=[],
+                            metavar="FIELD[,FIELD]",
+                            help="sample only these features across the "
+                                 "variants and hold the rest (pins still hold); "
+                                 "without it every variant is a new person")
+    prompt_cmd.add_argument("--out", metavar="FILE",
+                            help="write the prompts to FILE ('-' for stdout)")
     prompt_cmd.set_defaults(func=cmd_prompt)
 
     check_cmd = sub.add_parser("check", help="validate a likeness block")

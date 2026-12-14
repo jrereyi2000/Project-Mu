@@ -303,7 +303,14 @@ and the load is concentrated on the carries he does get.
 This is a measurement, not an acceptance gate: no threshold exists for it in
 `docs/reference/TUNING_ACCEPTANCE_THRESHOLDS.md`, and none was added.
 
-## 5. The lever to probe next (not probed)
+## 5. The lever probed next
+
+**Probed 2026-12-14 — see [`FATIGUE_ROTATION_PROBE.md`](FATIGUE_ROTATION_PROBE.md).** The two fields named here
+were measured in the six-point supersim fatigue rotation probe (3 repeats/point, the P4-06 loop, 32 team-seasons
+per repeat): JR accepted P7 (`HBSubstitutionFatigueThreshold` 0.4, `MultiplierRb` 2.3) as ledger version
+`fatrot-1`, shipped as the 13-op overlay `Mu_FatigueRotation1.fbmod` in `Mu Tune`; the report carries the
+six-point table, the reporter's decision-rule verdict (including P7's strict guard-3 failure / `redistribution_only`
+label), limits and rollback. The original measurement below is unchanged and is kept as the baseline.
 
 `supersim_fatigue` is the only asset family that governs in-sim substitution, and two of its fields are the
 natural candidates:
@@ -315,7 +322,8 @@ natural candidates:
 
 Both are in `engines/tuning/tuning_ledger.py`'s `_P4_RECIPE_DECLARED` `supersim_fatigue` non-primary list
 (nine fields of that 13-field asset are declared but were left out of `data/p4/space.json`), and the running
-values are the Sabos read in `data/p4/read22/sb22_supersim_read.json`. **Neither was probed here.**
+values are the Sabos read in `data/p4/read22/sb22_supersim_read.json`. **Neither was probed in this measurement;
+both were probed in `FATIGUE_ROTATION_PROBE.md` (2026-12-14).**
 
 **What a probe must target (`F3`).** Not RB1's share on its own. Because RB1's workload is already normal,
 any change that only takes carries off RB1 pushes a normal back below real. The targets are **RB2 carries

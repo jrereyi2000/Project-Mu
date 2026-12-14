@@ -1,0 +1,449 @@
+{
+ "step": 13,
+ "screen": "EXIT_MADDEN",
+ "png": "load_exit_madden_0013.png",
+ "lines": [
+  "LEVEL",
+  "Max. Level Reached",
+  "TEAM PASS",
+  "Last played",
+  "authentic",
+  "persona engine",
+  "online leagues",
+  "FRANCHISE",
+  "panthers (5-5)",
+  "WEEK12 VS @ BuCCaNEERS",
+  "Dave Canales",
+  "CAREER-TUNE-FATBASE-AUTOSAVE",
+  "EXIT MADDEN?",
+  "Are you sure you want to exit Madden?",
+  "YES - EXIT TO DESKTOP",
+  "A",
+  "NO",
+  "SELECT"
+ ],
+ "words": [
+  {
+   "text": "LEVEL",
+   "box": [
+    165,
+    39,
+    49,
+    29
+   ],
+   "line": 0
+  },
+  {
+   "text": "Max.",
+   "box": [
+    319,
+    133,
+    43,
+    32
+   ],
+   "line": 1
+  },
+  {
+   "text": "Level",
+   "box": [
+    367,
+    133,
+    48,
+    32
+   ],
+   "line": 1
+  },
+  {
+   "text": "Reached",
+   "box": [
+    415,
+    133,
+    80,
+    32
+   ],
+   "line": 1
+  },
+  {
+   "text": "TEAM",
+   "box": [
+    187,
+    175,
+    51,
+    31
+   ],
+   "line": 2
+  },
+  {
+   "text": "PASS",
+   "box": [
+    244,
+    173,
+    53,
+    31
+   ],
+   "line": 2
+  },
+  {
+   "text": "Last",
+   "box": [
+    151,
+    437,
+    37,
+    28
+   ],
+   "line": 3
+  },
+  {
+   "text": "played",
+   "box": [
+    192,
+    437,
+    52,
+    28
+   ],
+   "line": 3
+  },
+  {
+   "text": "authentic",
+   "box": [
+    268,
+    437,
+    76,
+    27
+   ],
+   "line": 4
+  },
+  {
+   "text": "persona",
+   "box": [
+    380,
+    440,
+    56,
+    23
+   ],
+   "line": 5
+  },
+  {
+   "text": "engine",
+   "box": [
+    440,
+    440,
+    45,
+    23
+   ],
+   "line": 5
+  },
+  {
+   "text": "online",
+   "box": [
+    521,
+    437,
+    43,
+    27
+   ],
+   "line": 6
+  },
+  {
+   "text": "leagues",
+   "box": [
+    571,
+    437,
+    52,
+    27
+   ],
+   "line": 6
+  },
+  {
+   "text": "FRANCHISE",
+   "box": [
+    139,
+    484,
+    626,
+    77
+   ],
+   "line": 7
+  },
+  {
+   "text": "panthers",
+   "box": [
+    227,
+    569,
+    89,
+    35
+   ],
+   "line": 8
+  },
+  {
+   "text": "(5-5)",
+   "box": [
+    323,
+    569,
+    41,
+    33
+   ],
+   "line": 8
+  },
+  {
+   "text": "WEEK12",
+   "box": [
+    399,
+    571,
+    63,
+    32
+   ],
+   "line": 9
+  },
+  {
+   "text": "VS",
+   "box": [
+    468,
+    571,
+    15,
+    32
+   ],
+   "line": 9
+  },
+  {
+   "text": "@",
+   "box": [
+    495,
+    571,
+    9,
+    32
+   ],
+   "line": 9
+  },
+  {
+   "text": "BuCCaNEERS",
+   "box": [
+    511,
+    571,
+    111,
+    32
+   ],
+   "line": 9
+  },
+  {
+   "text": "Dave",
+   "box": [
+    229,
+    604,
+    36,
+    23
+   ],
+   "line": 10
+  },
+  {
+   "text": "Canales",
+   "box": [
+    272,
+    604,
+    57,
+    23
+   ],
+   "line": 10
+  },
+  {
+   "text": "CAREER-TUNE-FATBASE-AUTOSAVE",
+   "box": [
+    396,
+    603,
+    283,
+    23
+   ],
+   "line": 11
+  },
+  {
+   "text": "EXIT",
+   "box": [
+    836,
+    693,
+    76,
+    55
+   ],
+   "line": 12
+  },
+  {
+   "text": "MADDEN?",
+   "box": [
+    917,
+    693,
+    168,
+    55
+   ],
+   "line": 12
+  },
+  {
+   "text": "Are",
+   "box": [
+    756,
+    764,
+    37,
+    31
+   ],
+   "line": 13
+  },
+  {
+   "text": "you",
+   "box": [
+    796,
+    764,
+    39,
+    31
+   ],
+   "line": 13
+  },
+  {
+   "text": "sure",
+   "box": [
+    843,
+    764,
+    43,
+    31
+   ],
+   "line": 13
+  },
+  {
+   "text": "you",
+   "box": [
+    893,
+    764,
+    39,
+    31
+   ],
+   "line": 13
+  },
+  {
+   "text": "want",
+   "box": [
+    940,
+    764,
+    53,
+    31
+   ],
+   "line": 13
+  },
+  {
+   "text": "to",
+   "box": [
+    996,
+    764,
+    23,
+    31
+   ],
+   "line": 13
+  },
+  {
+   "text": "exit",
+   "box": [
+    1021,
+    764,
+    43,
+    31
+   ],
+   "line": 13
+  },
+  {
+   "text": "Madden?",
+   "box": [
+    1068,
+    764,
+    99,
+    31
+   ],
+   "line": 13
+  },
+  {
+   "text": "YES",
+   "box": [
+    871,
+    852,
+    25,
+    32
+   ],
+   "line": 14
+  },
+  {
+   "text": "-",
+   "box": [
+    903,
+    852,
+    9,
+    32
+   ],
+   "line": 14
+  },
+  {
+   "text": "EXIT",
+   "box": [
+    913,
+    852,
+    36,
+    32
+   ],
+   "line": 14
+  },
+  {
+   "text": "TO",
+   "box": [
+    957,
+    852,
+    13,
+    32
+   ],
+   "line": 14
+  },
+  {
+   "text": "DESKTOP",
+   "box": [
+    979,
+    852,
+    72,
+    32
+   ],
+   "line": 14
+  },
+  {
+   "text": "A",
+   "box": [
+    1707,
+    855,
+    12,
+    15
+   ],
+   "line": 15
+  },
+  {
+   "text": "NO",
+   "box": [
+    944,
+    908,
+    31,
+    31
+   ],
+   "line": 16
+  },
+  {
+   "text": "SELECT",
+   "box": [
+    89,
+    1032,
+    53,
+    35
+   ],
+   "line": 17
+  }
+ ],
+ "hash": "bc3c18f0f8183c18",
+ "loaded_franchise": null,
+ "t": 1797250441.573,
+ "timing_ms": {
+  "capture": 68.6,
+  "ocr": 786.2,
+  "save": 142.2,
+  "classify": 0.5
+ },
+ "transport": "daemon",
+ "ocr_backend": "cpu",
+ "note": "EXIT MADDEN? opened over the landing one look later; the pilot pressed nothing (M-4891)."
+}

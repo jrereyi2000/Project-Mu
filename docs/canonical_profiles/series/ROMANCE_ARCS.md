@@ -5,7 +5,7 @@
 long-term love interests, and the tropes that should guide them.
 **Read this correctly:** George's college crowd is **Crawford's** (USC,
 2031–34). The Panthers beat reporter is **Franklin's** (introduced 2032
-when he and Davis are both drafted by Carolina). Davis's is Simone. None
+when he and Davis are both drafted by Carolina). Davis's is Mariah. None
 of the three is the same story.
 
 ## The three arcs at a glance
@@ -13,7 +13,7 @@ of the three is the same story.
 | Player | College | NFL | Endgame |
 |---|---|---|---|
 | **Franklin** | Amaya Reed through UL Monroe; she ends it at the Oregon transfer (Jan 2029). At Oregon he dates around and almost always has a girlfriend — serial relationships, not a playboy. | Continues; the status makes it easy. | **Camila Pruitt**, the newsroom's own Panthers beat reporter (`@CamilaPruitt`) — warm, Southern, extroverted, the yin to his quiet — introduced in **2032** when Franklin and Davis are drafted by Carolina; a slow burn of a couple of seasons; eventual wife. Exact timing unknown. |
-| **Davis** | Serial dater and promiscuous, as his fame and personality allow; college girls, then IG models, then celebrities. | The NFL's most infamous playboy; the gauntlet continues. | At **~28 (2038)** he meets **Simone Brooks**, an Oscar-winning actor at the top of her field — the baddie who melts, quietly; he quits the womanizing; the backlash is loud; they become a power couple. |
+| **Davis** | Serial dater and promiscuous, as his fame and personality allow; college girls, then IG models, then celebrities. | The NFL's most infamous playboy; the gauntlet continues. | At **~28 (2038)** he meets **Mariah Brooks**, an Oscar-winning actor at the top of her field — the baddie who melts, quietly; he quits the womanizing; the backlash is loud; they become a power couple. |
 | **Crawford** | **Freshman year at USC (2031–32): the eventual wife is introduced somewhere in the college crowd** — many named people, multiple girlfriends, on/off relationships, none of them obviously the one. | His early relationships do not last either. | The eventual wife is **already named and on the page**, one of the women in the USC seed roster in [`COLLEGE_CASTS.md`](COLLEGE_CASTS.md); JR picks at the reveal, which is the act of attaching her face (his image) to the name. |
 
 **The flip (JR, 2026-12-14):** the old design had Franklin the serial
@@ -53,14 +53,14 @@ flagged below.)*
 - **"Similar to Crawford" (JR):** the exact moment they get together is
   unknown; do not lock it before the reveal.
 
-## Davis — the playboy and Simone
+## Davis — the playboy and Mariah
 
 - **College (2029–31):** the most famous player in America; the
   revolving-door situation from the profile becomes a real dating life;
   the reputation travels with him.
 - **NFL (2032 onward):** the playboy era; college girls → IG models →
   celebrities; the tabloids, the brand, the locker room's jokes.
-- **~2038, at 28:** he meets **Simone Brooks**, an Oscar-winning actor —
+- **~2038, at 28:** he meets **Mariah Brooks**, an Oscar-winning actor —
   stage-trained, prestige-first, arguably the biggest actress in the
   world, online and everywhere but not an influencer. She is the baddie
   girl boss: independent, "I don't need a man," not a man-hater. She is
@@ -106,7 +106,7 @@ Each romance gets a different spine. **Slow burn, mutual pining and forced
 proximity** are the shared weather; the spine and the signature are what
 make each one distinct.
 
-| | Franklin ↔ Camila | Davis ↔ Simone | Crawford ↔ wife |
+| | Franklin ↔ Camila | Davis ↔ Mariah | Crawford ↔ wife |
 |---|---|---|---|
 | **Spine** | **Friends to lovers** — professional friction → real friendship → the thing neither names | **Enemies to lovers** — the playboy and the baddie, each sure the other is a bad idea | **Enemies → begrudging friends → best friends → inseparable** (the favorite) |
 | **Who falls** | **She falls first, he falls harder** | **He falls first, she falls harder** (the melt) | **Instant connection, mutual, slow to admit — obvious to everyone but them** |
@@ -124,7 +124,7 @@ yin-yang is the engine: she draws him out, he grounds her. Forced proximity
 is the beat itself. The half-puzzle is not theirs: they have to say things
 out loud, and that is the work.
 
-### Davis ↔ Simone — the spark and the melt
+### Davis ↔ Mariah — the spark and the melt
 
 The spine is **enemies to lovers**: the playboy and the baddie, each
 certain the other is a bad idea. **He falls first** — he pursues, he is
@@ -172,7 +172,7 @@ reveal stays a reveal — and so no single name is telegraphed.*
 
 - [`../cast/camila-pruitt.md`](../cast/camila-pruitt.md) — Franklin's
   long-term love; the database's Panthers beat reporter.
-- [`../cast/simone-brooks.md`](../cast/simone-brooks.md) — Davis's
+- [`../cast/mariah-brooks.md`](../cast/mariah-brooks.md) — Davis's
   long-term love; the Oscar-winning actor.
 - [`COLLEGE_CASTS.md`](COLLEGE_CASTS.md) — the named crowd around all
   three in college; Crawford's eventual wife is one of them, undesignated.
@@ -184,7 +184,7 @@ reveal stays a reveal — and so no single name is telegraphed.*
   vs Crawford = brief/on-again-off-again, or a stricter swap?
 - Camila: how much of the Savannah accent should be on the page, and when
   it thickens?
-- Simone: film-first, stage-first, or both.
-- The exact years: Franklin/Camila together (2034 or 2035?), Davis/Simone
+- Mariah: film-first, stage-first, or both.
+- The exact years: Franklin/Camila together (2034 or 2035?), Davis/Mariah
   marriage, Crawford's reveal.
 - Whether Amaya returns later, or Franklin's endgame stays Camila.

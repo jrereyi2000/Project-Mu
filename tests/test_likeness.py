@@ -144,7 +144,8 @@ def test_anchors_are_five_to_eight_and_have_no_clothing():
 
 
 def test_prompt_carries_the_fixed_style_and_the_tee():
-    text = likeness.prompt(likeness.draw("tonya", persona="woman", age=43))
+    text = likeness.prompt(likeness.draw("tonya", persona="woman", age=43),
+                           framing="headshot")
     assert "plain white crew-neck t-shirt" in text
     assert "head-and-shoulders crop" in text
     assert "85mm lens at f/5.6" in text
@@ -461,15 +462,15 @@ def test_rerolling_the_nose_moves_nothing_else():
     assert nose["jaw"] == base["jaw"]
 
 
-def test_reroll_all_salts_the_whole_seed():
-    versions, salt = likeness._field_versions(["all=2"])
-    assert versions == {} and salt == "#2"
+def test_reroll_all_moves_every_stream():
+    versions = likeness._field_versions(["all=2"])
+    assert set(versions) == set(likeness.FIELD_GROUPS["all"])
+    assert set(versions.values()) == {2}
 
 
 def test_reroll_face_moves_every_face_feature():
-    versions, salt = likeness._field_versions(["face=2"])
+    versions = likeness._field_versions(["face=2"])
     assert set(versions) == set(likeness.FACE_FIELDS)
-    assert salt == ""
 
 
 def test_reroll_refuses_an_unknown_field():
@@ -513,7 +514,7 @@ def test_height_and_weight_choose_the_build():
                           weight_lb=125)
     heavy = likeness.draw("h", persona="man", age=24, height_in=77,
                           weight_lb=320)
-    assert light["build_key"] in ("slim", "lean")
+    assert light["build_key"] in ("slim", "lean", "athletic")
     assert heavy["build_key"] == "heavy"
 
 
@@ -528,25 +529,24 @@ def test_a_womans_build_is_not_described_with_a_man_s_neck():
 # BMI is not one scale
 # ---------------------------------------------------------------------------
 
-def test_the_same_height_and_weight_reads_differently_by_frame():
-    man = likeness.draw("b", persona="man", age=30, height_in=66, weight_lb=165)
-    woman = likeness.draw("b", persona="woman", age=30, height_in=66,
-                          weight_lb=165)
-    assert man["build_key"] == "athletic"
-    assert woman["build_key"] == "stocky"
+def test_the_same_body_fat_reads_differently_by_frame():
+    man = likeness.draw("b", persona="man", age=30, body_fat=30)
+    woman = likeness.draw("b", persona="woman", age=30, body_fat=30)
+    assert man["build_key"] == "soft"
+    assert woman["build_key"] == "average"
 
 
-def test_bmi_bands_are_ordered_and_lower_for_a_woman():
-    man, woman = likeness.BUILD_BMI["man"], likeness.BUILD_BMI["woman"]
+def test_body_fat_bands_are_ordered_and_higher_for_a_woman():
+    man, woman = likeness.BODY_FAT_BANDS["man"], likeness.BODY_FAT_BANDS["woman"]
     assert list(man) == sorted(man) and list(woman) == sorted(woman)
-    assert all(w < m for w, m in zip(woman, man))
+    assert all(w > m for w, m in zip(woman, man))
 
 
 def test_women_are_drawn_softer_than_men():
     def soft_share(persona):
         keys = [likeness.draw(f"{persona}-{i}", persona=persona, age=30)["build_key"]
                 for i in range(200)]
-        return sum(1 for key in keys if key in ("soft", "slim", "lean")) / len(keys)
+        return sum(1 for key in keys if key in ("soft", "heavy", "obese")) / len(keys)
     assert soft_share("woman") > soft_share("man")
 
 
@@ -554,3 +554,367 @@ def test_suggest_build_is_per_frame():
     women = dict(likeness.suggest("build", persona="woman"))
     men = dict(likeness.suggest("build", persona="man"))
     assert women["soft"] > men["soft"]
+
+
+# ---------------------------------------------------------------------------
+# several features at once
+# ---------------------------------------------------------------------------
+
+def test_reroll_takes_several_flags_and_comma_lists():
+    merged = likeness._field_versions(["hair=2", "jaw=3"])
+    assert merged["jaw"] == 3
+    assert all(merged[name] == 2 for name in likeness.HAIR_FIELDS)
+    both = likeness._field_versions(["hair,face=2"])
+    assert all(both[name] == 2 for name in likeness.HAIR_FIELDS)
+    assert set(likeness.FACE_FIELDS) <= set(both)
+
+
+def test_keep_eyes_holds_them_while_the_face_moves():
+    versions = likeness._field_versions(["hair,face=2"], ["eyes"])
+    assert versions["hair_style"] == 2
+    assert versions["eye_shape"] == 1 and versions["eye_color"] == 1
+    assert versions["jaw"] == 2
+
+
+def test_keep_is_applied_after_reroll_whatever_the_order():
+    versions = likeness._field_versions(["face=3"], ["eyes"])
+    assert versions["jaw"] == 3
+    assert versions["eye_shape"] == 1
+
+
+def test_reroll_hair_and_face_with_eyes_kept_end_to_end():
+    base = likeness.draw("keep", persona="woman", age=30)
+    moved = likeness.draw(
+        "keep", persona="woman", age=30,
+        field_versions=likeness._field_versions(["hair,face=2"], ["eyes"]))
+    assert (moved["eye_shape"], moved["eye_color"]) == (
+        base["eye_shape"], base["eye_color"])
+    assert moved["hair"] != base["hair"]
+    assert moved["tone"] == base["tone"]
+    assert any(moved[field] != base[field]
+               for field in ("jaw", "nose", "mouth", "brows", "face_shape",
+                             "cheekbones"))
+
+
+def test_keep_refuses_an_unknown_name():
+    with pytest.raises(SystemExit):
+        likeness._field_versions([], ["eyebrows"])
+
+
+# ---------------------------------------------------------------------------
+# body composition drives the face
+# ---------------------------------------------------------------------------
+
+def test_body_fat_drives_the_build():
+    thin = likeness.draw("b", persona="man", age=30, body_fat=5)
+    huge = likeness.draw("b", persona="man", age=30, body_fat=45)
+    assert thin["build_key"] == "very-thin"
+    assert huge["build_key"] == "obese"
+
+
+def test_body_fat_changes_the_cheek_and_jaw_phrase():
+    thin = likeness.draw("b", persona="woman", age=30, body_fat=12)
+    heavy = likeness.draw("b", persona="woman", age=30, body_fat=45)
+    assert thin["cheekbones"] != heavy["cheekbones"]
+    assert "hollow" in thin["cheekbones"] or "prominent" in thin["cheekbones"]
+    assert "full" in heavy["cheekbones"]
+
+
+def test_body_fat_leans_the_face_shape():
+    def round_share(body_fat):
+        shapes = [likeness.draw(f"r-{body_fat}-{i}", persona="man", age=30,
+                                body_fat=body_fat)["face_shape"]
+                  for i in range(200)]
+        return sum(1 for shape in shapes if shape in ("round", "square")) / 200
+    assert round_share(45) > round_share(8) + 0.2
+
+
+def test_body_fat_is_recorded_in_the_block():
+    meta = likeness.draw("b", persona="man", age=30, body_fat=24)
+    assert "- **Body fat:** ~24% (chooses a build)" not in likeness.block(
+        meta, likeness.prompt(meta))
+    assert "- **Body fat:** ~24%" in likeness.block(meta, likeness.prompt(meta))
+
+
+def test_measurements_give_a_body_fat():
+    meta = likeness.draw("b", persona="man", age=30, height_in=70,
+                         weight_lb=190)
+    assert 20 <= meta["body_fat"] <= 27
+    assert meta["build_key"] == "average"
+
+
+def test_very_thin_ends_at_ten_percent_for_a_woman():
+    assert likeness.body_fat_band(9.9, "woman") == 0
+    assert likeness.body_fat_band(10.0, "woman") == 1
+    assert likeness.draw("v", persona="woman", age=30,
+                         body_fat=9)["build_key"] == "very-thin"
+    assert likeness.draw("v", persona="woman", age=30,
+                         body_fat=14)["build_key"] == "slim"
+
+
+# ---------------------------------------------------------------------------
+# hair as four choices
+# ---------------------------------------------------------------------------
+
+def test_style_length_classifier():
+    assert likeness.style_length("a buzz cut") == "cropped"
+    assert likeness.style_length("long box braids") == "long"
+    assert likeness.style_length("a blunt chin-length bob") == "medium"
+    assert likeness.style_length("a high ponytail") == "long"
+    assert likeness.style_length("a short curly crop") == "short"
+
+
+def test_hair_length_pin_filters_the_style():
+    for index in range(25):
+        meta = likeness.draw(f"len-{index}", persona="woman", age=30,
+                             pins={"hair_length": "long"})
+        assert meta["hair_length"] == "long"
+
+
+def test_hair_colour_pin_is_free_text():
+    meta = likeness.draw("c", persona="woman", age=30,
+                         pins={"hair_color": "platinum blond"})
+    assert "(platinum blond hair)" in meta["hair"]
+
+
+def test_hair_style_pin_is_used_verbatim_and_sets_the_length():
+    meta = likeness.draw("s", persona="woman", age=30,
+                         pins={"hair_style": "a slicked-back pixie"})
+    assert meta["hair_style"] == "a slicked-back pixie"
+    assert meta["hair_length"] == "short"
+
+
+def test_rerolling_the_colour_leaves_style_and_length():
+    base = likeness.draw("h", persona="woman", age=30)
+    for version in range(2, 6):
+        other = likeness.draw("h", persona="woman", age=30,
+                              field_versions={"hair_color": version})
+        assert other["hair_style"] == base["hair_style"]
+        assert other["hair_length"] == base["hair_length"]
+        assert other["texture"] == base["texture"]
+        if other["hair_color"] != base["hair_color"]:
+            return
+    raise AssertionError("colour never moved")
+
+
+def test_rerolling_the_style_leaves_the_colour():
+    base = likeness.draw("h", persona="woman", age=30)
+    for version in range(2, 8):
+        other = likeness.draw("h", persona="woman", age=30,
+                              field_versions={"hair_style": version})
+        assert other["hair_color"] == base["hair_color"]
+        if other["hair_style"] != base["hair_style"]:
+            return
+    raise AssertionError("style never moved")
+
+
+def test_hair_fields_reroll_as_a_group():
+    versions = likeness._field_versions(["hair=2"])
+    assert set(versions) == set(likeness.HAIR_FIELDS)
+
+
+# ---------------------------------------------------------------------------
+# garment and backdrop
+# ---------------------------------------------------------------------------
+
+def test_the_backdrop_can_be_swapped():
+    for key, needle in (("white", "pure white (#FFFFFF)"),
+                        ("grey", "medium grey (#B4B4B4)"),
+                        ("transparent", "fully transparent (alpha channel)")):
+        text = style.build_prompt("A person.", garment="tee", background=key)
+        assert needle in text
+
+
+def test_an_unknown_backdrop_is_refused():
+    with pytest.raises(ValueError):
+        style.build_prompt("A person.", background="beige")
+
+
+def test_a_mid_toned_tee_exists_for_white_on_white_tools():
+    assert "heather-grey crew-neck t-shirt" in style.garment_text("tee-grey")
+    meta = likeness.draw("g", persona="woman", age=30)
+    text = likeness.prompt(meta, garment="tee-grey", background="grey",
+                           framing="headshot")
+    assert "heather-grey crew-neck" in text
+    assert "medium grey (#B4B4B4)" in text
+
+
+def test_the_default_backdrop_is_unchanged():
+    meta = likeness.draw("g", persona="woman", age=30)
+    assert "pure white (#FFFFFF) studio backdrop" in likeness.prompt(meta)
+
+
+# ---------------------------------------------------------------------------
+# framing
+# ---------------------------------------------------------------------------
+
+def test_the_figure_is_gone():
+    meta = likeness.draw("f", persona="woman", age=31)
+    assert "figure_shape" not in meta
+    assert "figure" not in likeness.block(meta, likeness.prompt(meta)).lower()
+
+
+def test_a_woman_defaults_to_the_neck_crop_with_no_garment():
+    text = likeness.prompt(likeness.draw("w", persona="woman", age=31))
+    assert "head-and-neck crop" in text
+    assert "t-shirt" not in text
+    assert "No clothing, collar, shoulders, chest or arms" in text
+
+
+def test_a_man_still_defaults_to_the_headshot():
+    text = likeness.prompt(likeness.draw("m", persona="man", age=31))
+    assert "head-and-shoulders crop" in text
+    assert "crew-neck t-shirt" in text
+
+
+def test_the_neck_crop_can_be_asked_for_on_anyone():
+    text = likeness.prompt(likeness.draw("m", persona="man", age=31),
+                           framing="neck")
+    assert "head-and-neck crop" in text
+    assert "t-shirt" not in text
+
+
+def test_the_block_records_the_default_framing():
+    import subprocess, sys
+    out = subprocess.run(
+        [sys.executable, "-m", "tools.likeness", "draft", "--slug", "w",
+         "--persona", "woman", "--age", "31"],
+        capture_output=True, text=True, cwd=".")
+    assert "framing=neck" in out.stdout
+
+
+def test_a_neck_crop_block_passes_check():
+    meta = likeness.draw("w", persona="woman", age=31)
+    rendered = likeness.block(meta, likeness.prompt(meta))
+    assert likeness.check(rendered) == []
+
+
+def test_an_unknown_framing_is_refused():
+    with pytest.raises(ValueError):
+        style.build_prompt("A person.", framing="waist-up")
+
+
+# ---------------------------------------------------------------------------
+# batching over a subset
+# ---------------------------------------------------------------------------
+
+def _run(*args):
+    import subprocess, sys
+    return subprocess.run([sys.executable, "-m", "tools.likeness", *args],
+                          capture_output=True, text=True, cwd=".")
+
+
+def test_vary_samples_only_the_named_features(tmp_path):
+    out = tmp_path / "batch.txt"
+    result = _run("prompt", "--slug", "v", "--persona", "woman", "--age", "30",
+                  "--race", "black-american", "--pin", "build=average",
+                  "--variants", "4", "--vary", "hair_style", "--out", str(out))
+    assert result.returncode == 0, result.stderr
+    text = out.read_text()
+    blocks = ["===== " + chunk for chunk in text.split("===== ")[1:]]
+    assert len(blocks) == 4
+    # the face and the pinned build hold; only the hair style may move
+    bodies = [block.split("\n", 1)[1] for block in blocks]
+    faces = {body.split(" She is ")[0] for body in bodies}
+    builds = {body.split("Build: ")[1].split(".")[0] for body in bodies}
+    hairs = {body.split("undertone, ")[1].split(". Build:")[0] for body in bodies}
+    assert len(faces) == 1
+    assert builds == {"average build, ordinary shoulders"}
+    assert len(hairs) >= 2
+
+
+def test_the_batch_honours_race_on_every_variant(tmp_path):
+    out = tmp_path / "batch.txt"
+    _run("prompt", "--slug", "v", "--persona", "woman", "--age", "30",
+         "--race", "black-american", "--variants", "3", "--vary", "jaw",
+         "--out", str(out))
+    text = out.read_text()
+    assert text.count("Black American woman") == 3
+
+
+def test_a_batch_without_vary_is_a_new_person_each_time(tmp_path):
+    out = tmp_path / "batch.txt"
+    _run("prompt", "--slug", "v", "--persona", "man", "--age", "30",
+         "--variants", "3", "--out", str(out))
+    blocks = ["===== " + chunk for chunk in out.read_text().split("===== ")[1:]]
+    faces = {block.split("\n", 1)[1].split(" He is ")[0] for block in blocks}
+    assert len(faces) == 3
+    assert "new person" in out.read_text()
+
+
+def test_the_header_names_the_vary_list_and_the_pins(tmp_path):
+    out = tmp_path / "batch.txt"
+    _run("prompt", "--slug", "v", "--persona", "woman", "--age", "30",
+         "--pin", "tone=deep brown", "--variants", "2", "--vary", "hair",
+         "--out", str(out))
+    header = out.read_text().splitlines()[0]
+    assert "1/2" in header and "vary " in header
+    assert "tone=deep brown" in header
+
+
+def test_draft_can_write_to_a_file(tmp_path):
+    out = tmp_path / "block.md"
+    result = _run("draft", "--slug", "v", "--persona", "woman", "--age", "30",
+                  "--out", str(out))
+    assert result.returncode == 0, result.stderr
+    assert "## Appearance" in out.read_text()
+
+
+# ---------------------------------------------------------------------------
+# --only: a subset as the whole pool
+# ---------------------------------------------------------------------------
+
+def test_only_restricts_the_draw_to_the_subset():
+    seen = set()
+    for index in range(40):
+        meta = likeness.draw(f"p-{index}", persona="woman", age=30,
+                             pools={"eye_shape": ["hooded", "deep-set"]})
+        seen.add(meta["eye_shape"])
+    assert seen <= {"hooded", "deep-set"}
+    assert len(seen) == 2
+
+
+def test_only_takes_a_value_the_table_does_not_carry():
+    meta = likeness.draw("p", persona="woman", age=30,
+                         pools={"jaw": ["a narrow, angular jaw"]})
+    assert meta["jaw"] == "a narrow, angular jaw"
+
+
+def test_only_covers_hair_style_and_colour():
+    for index in range(10):
+        meta = likeness.draw(f"p-{index}", persona="woman", age=30, pools={
+            "hair_color": ["copper red"],
+            "hair_style": ["a high puff", "a buzz cut"],
+        })
+        assert meta["hair_color"] == "copper red"
+        assert meta["hair_style"] in ("a high puff", "a buzz cut")
+
+
+def test_only_narrows_a_weighted_table_to_its_own_weights():
+    tones = {likeness.draw(f"t-{i}", persona="man", age=30,
+                           pools={"tone": ["light", "deep brown"]})["tone"]
+             for i in range(60)}
+    assert tones <= {"light", "deep brown"}
+
+
+def test_only_refuses_an_unknown_field():
+    with pytest.raises(ValueError):
+        likeness.draw("p", pools={"moustache": ["handlebar"]})
+
+
+def test_pools_are_parsed_from_the_cli_form():
+    assert likeness._pools(["eye_shape=hooded|deep-set"]) == {
+        "eye_shape": ["hooded", "deep-set"]}
+    assert likeness._pools(["jaw=a soft, rounded jawline|a wide jaw"]) == {
+        "jaw": ["a soft, rounded jawline", "a wide jaw"]}
+
+
+def test_only_works_with_a_batch(tmp_path):
+    out = tmp_path / "b.txt"
+    result = _run("prompt", "--slug", "p", "--persona", "woman", "--age", "30",
+                  "--only", "eye_shape=hooded|deep-set", "--variants", "4",
+                  "--out", str(out))
+    assert result.returncode == 0, result.stderr
+    text = out.read_text()
+    assert "almond-shaped" not in text
+    assert text.count("hooded") + text.count("deep-set") >= 4

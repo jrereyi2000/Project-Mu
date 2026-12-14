@@ -1,0 +1,248 @@
+{
+ "step": 7,
+ "screen": "UNKNOWN",
+ "png": "rail_clip_0007.png",
+ "lines": [
+  "LEVEL",
+  "1",
+  "Max. Level Reached",
+  "T",
+  "TEAM PASS",
+  "Norton CyberCapture",
+  "C:AUsers\\jrereVAppData\\Local\\Temp\\mu-hamess-b83-fa0llyn6\\MmcHarmess.exe",
+  "LAST PLAYED",
+  "AUTHE",
+  "FRA",
+  "CONTINUE",
+  "CREATE/LOAD",
+  "SEARCH",
+  "PROFILE UNAVAILABLE"
+ ],
+ "words": [
+  {
+   "text": "LEVEL",
+   "box": [
+    160,
+    37,
+    57,
+    31
+   ],
+   "line": 0
+  },
+  {
+   "text": "1",
+   "box": [
+    184,
+    79,
+    12,
+    16
+   ],
+   "line": 1
+  },
+  {
+   "text": "Max.",
+   "box": [
+    319,
+    132,
+    44,
+    33
+   ],
+   "line": 2
+  },
+  {
+   "text": "Level",
+   "box": [
+    363,
+    132,
+    49,
+    33
+   ],
+   "line": 2
+  },
+  {
+   "text": "Reached",
+   "box": [
+    419,
+    132,
+    77,
+    33
+   ],
+   "line": 2
+  },
+  {
+   "text": "T",
+   "box": [
+    148,
+    177,
+    27,
+    29
+   ],
+   "line": 3
+  },
+  {
+   "text": "TEAM",
+   "box": [
+    188,
+    175,
+    51,
+    32
+   ],
+   "line": 4
+  },
+  {
+   "text": "PASS",
+   "box": [
+    247,
+    175,
+    56,
+    32
+   ],
+   "line": 4
+  },
+  {
+   "text": "Norton",
+   "box": [
+    319,
+    256,
+    36,
+    23
+   ],
+   "line": 5
+  },
+  {
+   "text": "CyberCapture",
+   "box": [
+    364,
+    257,
+    79,
+    24
+   ],
+   "line": 5
+  },
+  {
+   "text": "C:AUsers\\jrereVAppData\\Local\\Temp\\mu-hamess-b83-fa0llyn6\\MmcHarmess.exe",
+   "box": [
+    343,
+    284,
+    417,
+    23
+   ],
+   "line": 6
+  },
+  {
+   "text": "LAST",
+   "box": [
+    152,
+    435,
+    36,
+    32
+   ],
+   "line": 7
+  },
+  {
+   "text": "PLAYED",
+   "box": [
+    195,
+    435,
+    52,
+    32
+   ],
+   "line": 7
+  },
+  {
+   "text": "AUTHE",
+   "box": [
+    267,
+    436,
+    49,
+    29
+   ],
+   "line": 8
+  },
+  {
+   "text": "FRA",
+   "box": [
+    135,
+    477,
+    188,
+    87
+   ],
+   "line": 9
+  },
+  {
+   "text": "CONTINUE",
+   "box": [
+    167,
+    856,
+    113,
+    43
+   ],
+   "line": 10
+  },
+  {
+   "text": "CREATE/LOAD",
+   "box": [
+    603,
+    847,
+    124,
+    37
+   ],
+   "line": 11
+  },
+  {
+   "text": "SEARCH",
+   "box": [
+    1037,
+    848,
+    69,
+    35
+   ],
+   "line": 12
+  },
+  {
+   "text": "PROFILE",
+   "box": [
+    1545,
+    1039,
+    52,
+    27
+   ],
+   "line": 13
+  },
+  {
+   "text": "UNAVAILABLE",
+   "box": [
+    1603,
+    1039,
+    97,
+    27
+   ],
+   "line": 13
+  }
+ ],
+ "hash": "bcb800800084fcfe",
+ "loaded_franchise": null,
+ "t": 1797254363.837,
+ "timing_ms": {
+  "capture": 143.7,
+  "ocr": 824.1,
+  "save": 123.0,
+  "classify": 1.5
+ },
+ "transport": "daemon",
+ "ocr_backend": "cpu",
+ "keys": [
+  {
+   "at": 1797254363.237,
+   "since": 181417.6,
+   "step": 6,
+   "screen": "EXIT_MADDEN",
+   "key": "space",
+   "hold": 0.08,
+   "times": 1,
+   "confirm": true
+  }
+ ],
+ "source": "data/pilot_runs/rail-miss-0007/pilot_2/steps/0007_UNKNOWN.{json,png}",
+ "note": "M-4900: the main menu after EXIT MADDEN?'s NO was taken (Space). The mode rail's AUTHENTIC and FRANCHISE are cut off by the floating Norton CyberCapture window's own left edge (x=312 of 1920), so OCR read `AUTHE` and `FRA`; the drawn Franchise cards CONTINUE / CREATE / LOAD / SEARCH are all readable."
+}

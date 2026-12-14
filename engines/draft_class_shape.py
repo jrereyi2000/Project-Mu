@@ -104,7 +104,10 @@ WEIGHT_BANDS = {
 # Gate tolerances.
 LEVEL_TOLERANCE = 1.5           # OVR: a band's mean inside this of the prior's expectation
 SPREAD_TOLERANCE = 1.0          # OVR: the class's own sd against the expected sd
-POSITION_TOLERANCE = 2.0        # OVR: a group's mean against the class level x its scale
+POSITION_TOLERANCE = 2.0        # OVR: a group's mean against the class level x its scale (the floor)
+POSITION_Z = 2.0                # and the tolerance widens to this many standard errors for a small group, or a
+                                # 4-row group fails on sampling noise alone (measured 2026-12-14: a fixture K group
+                                # at 71.5 against a 66.9 level, n=4)
 DEV_TOLERANCE = {"Normal": 0.05, "Star": 0.04, "Superstar": 0.02, "X-Factor": 0.01}
 PHYSICAL_MIN_SHARE = 0.75       # share of a group inside its height / weight band
 SELF_CONSISTENCY_TOLERANCE = 1  # OVR between ovr_weights.predict_ovr and the stored OVR
@@ -150,7 +153,19 @@ EXPECTED = {
     "weight": dict(WEIGHT_BANDS),
 }
 
-SECTION_NAMES = ("level", "spread", "position", "dev", "physicals", "self_consistency")
+# Expected composition (§2.5): each position group's share of a draft class, from **real NFL drafts** —
+# `data/history/.cache/nflverse_draft_picks.csv`, seasons 2015–2026, shares averaged per class (mean 256.5 picks a
+# class), Madden positions mapped onto the project's groups. Madden's own generated class was tried first and is a
+# worse reference: it averages 2.1 share points from reality against this class's 1.8 (measured 2026-12-14), and it
+# carries 3.1% long snappers against a real 0.4%. `COMPOSITION_TOLERANCE` is an absolute share. Both are judgement
+# calls JR tunes; a group the table does not name is reported and never fails.
+EXPECTED_COMPOSITION = {
+    "WR": 0.128, "IOL": 0.117, "LB": 0.115, "S": 0.109, "DT": 0.097, "CB": 0.094, "RB": 0.084,
+    "EDGE": 0.081, "TE": 0.059, "OT": 0.054, "QB": 0.045, "P": 0.008, "K": 0.008, "LS": 0.004,
+}
+COMPOSITION_TOLERANCE = 0.02
+
+SECTION_NAMES = ("level", "spread", "position", "composition", "dev", "physicals", "self_consistency")
 
 
 # --------------------------------------------------------------------- rows ----
@@ -300,19 +315,52 @@ def position_gate(records):
         if r["ovr"] is None:
             continue
         by_group.setdefault(r["group"], []).append(r["ovr"])
+    class_sd = pstdev([r["ovr"] for r in records if r["ovr"] is not None]) if len(records) > 1 else None
     entries = []
     for group in sorted(by_group):
         vals = by_group[group]
         scale = POSITION_SCALE.get(group, 1.0)
         exp = None if mu is None else mu * scale
         actual = mean(vals)
+        # A small group is judged against its own sampling error, never a fixed ±2: with n=4 and a class sd of 5
+        # the standard error alone is 2.5, so a fixed tolerance fails a healthy class at random.
+        tolerance = POSITION_TOLERANCE
+        if class_sd and len(vals):
+            tolerance = max(POSITION_TOLERANCE, POSITION_Z * class_sd / (len(vals) ** 0.5))
         if len(vals) < MIN_GROUP_ROWS:
-            entries.append(_entry(group, len(vals), actual, exp, POSITION_TOLERANCE, True, scale=scale,
+            entries.append(_entry(group, len(vals), actual, exp, tolerance, True, scale=scale,
                                   skipped=True, reason=f"fewer than {MIN_GROUP_ROWS} rows"))
             continue
-        passed = exp is None or abs(actual - exp) <= POSITION_TOLERANCE
-        entries.append(_entry(group, len(vals), actual, exp, POSITION_TOLERANCE, passed, scale=scale))
-    return _section(entries, class_level=mu)
+        passed = exp is None or abs(actual - exp) <= tolerance
+        entries.append(_entry(group, len(vals), actual, exp, tolerance, passed, scale=scale))
+    return _section(entries, class_level=mu, class_sd=class_sd)
+
+
+def composition_gate(records):
+    """Each position group's share of the class against `EXPECTED_COMPOSITION` (§2.5).
+
+    Composition is what accumulates: a class can be level-correct and still shift the league's positional mix
+    year after year, which the progression engine's league-shape term answers by damping everyone. A group the
+    table does not name is reported (`expected` empty) and never fails; a named group with no rows fails.
+    """
+    groups = [r["group"] for r in records if r.get("group")]
+    n = len(groups)
+    if not n:
+        return _section([_entry("class size", 0, None, None, None, True)], skipped=True, reason="no rows")
+    counts = {}
+    for group in groups:
+        counts[group] = counts.get(group, 0) + 1
+    entries = []
+    for group in sorted(set(EXPECTED_COMPOSITION) | set(counts)):
+        count = counts.get(group, 0)
+        share = count / n
+        expected = EXPECTED_COMPOSITION.get(group)
+        if expected is None:
+            entries.append(_entry(group, count, share, None, None, True, note="no expected share"))
+            continue
+        passed = abs(share - expected) <= COMPOSITION_TOLERANCE
+        entries.append(_entry(group, count, share, expected, COMPOSITION_TOLERANCE, passed))
+    return _section(entries, class_size=n)
 
 
 def dev_gate(records):
@@ -414,6 +462,7 @@ def compare(rows, weights=None):
         "level": level_gate(records),
         "spread": spread_gate(records),
         "position": position_gate(records),
+        "composition": composition_gate(records),
         "dev": dev_gate(records),
         "physicals": physicals_gate(records),
         "self_consistency": self_consistency_gate(records, weights),

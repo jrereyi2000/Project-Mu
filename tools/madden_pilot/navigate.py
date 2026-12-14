@@ -682,6 +682,13 @@ class Pilot:
         # per `step-do` call (audit-cp F1 on `d051c438`).
         self._back_cleared = bool(initial_back_cleared)
         self._back_cleared_on = initial_back_cleared_on
+        # Every key this pilot sent, with its wall-clock time (`M-4891`, audit-cp M-4892): the
+        # 2026-12-14 load bounced to FRANCHISE_LANDING and then to EXIT MADDEN? with no key the
+        # pilot had pressed, and a run's steps held no record to tell a pilot key from a stray one.
+        # Each entry also rides on the next step JSON (`_write_step`), and every key is appended to
+        # `run_dir/keys.jsonl` as it is sent, so the last press before a stop is never lost.
+        self.key_log = []
+        self._keys_written = 0
         # JR 2026-11-30: every Back spent on a screen that would not clear, for the receipt, and the
         # screens already recovered from, so one screen never takes two (M-3112 F3). The stepped
         # engine hydrates both from `step_state.json` because it builds a fresh Pilot per call (F8).
@@ -998,6 +1005,12 @@ class Pilot:
         ocr_backend = getattr(frame, "ocr_backend", None)
         if ocr_backend:
             doc["ocr_backend"] = ocr_backend
+        keys = self.key_log[self._keys_written:]
+        if keys:
+            # The keys sent since the previous look, with their times (M-4891): a step right after
+            # a tile's Space names that Space, so a press the pilot did not send can be ruled out.
+            doc["keys"] = keys
+        self._keys_written = len(self.key_log)
         (steps / f"{self.step:04d}_{screen}.json").write_text(json.dumps(doc, indent=1))
 
     # ------------------------------------------------------- unknown screens (plan §2.5)
@@ -1235,6 +1248,29 @@ class Pilot:
             return GAME_HOLD_S
         return TAP_HOLD_S
 
+    def _log_key(self, name, hold, times, confirm, out):
+        """Record one key the pilot actually sent (`M-4891`, audit-cp M-4892).
+
+        `at` is wall-clock unix seconds and `since` the pilot clock, so a key can be lined up with
+        the frame times in the step log; `screen` and `step` name where it went, `times` how many
+        presses the driver was asked for, `confirm` a Space/dismiss pressed through `_confirm`, and
+        `window_retries` a driver-level re-send. A key at the same moment that is NOT in here was
+        not sent by this pilot. A log write never ends a run.
+        """
+        entry = {"at": round(time.time(), 3), "since": round(self.clock(), 1),
+                 "step": self.step, "screen": self.screen, "key": name,
+                 "hold": round(float(hold), 3), "times": int(times)}
+        if confirm:
+            entry["confirm"] = True
+        if isinstance(out, dict) and out.get("window_retries"):
+            entry["window_retries"] = out["window_retries"]
+        self.key_log.append(entry)
+        try:
+            with (self.run_dir / "keys.jsonl").open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps(entry) + "\n")
+        except OSError:
+            pass
+
     def press(self, key, hold=None, wait=0.6, times=1, _confirm=False):
         """Press a logical or raw key. Refuses Space outside confirm_on and the current
         screen's forbidden_keys (a Forbidden stop).
@@ -1270,6 +1306,7 @@ class Pilot:
             self._back_cleared = True
             self._back_cleared_on = self.screen
         out = self._call(cmd)
+        self._log_key(name, hold, times, _confirm, out)
         if out.get("window_retries"):
             # A cursor press that was retried did land on a re-created window: this pilot's idea of
             # the screen and of the highlight are both stale, so re-read before the next action.

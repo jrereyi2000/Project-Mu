@@ -48,8 +48,9 @@ CHART = [(2026, "CIN", 1, 101), (2026, "CIN", 1, 102), (2026, "CIN", 1, 301), (2
 
 
 def fake_query(*, lines=LINES, box=BOX, game_lines=GAME_LINES, season_rows=SEASON_ROWS,
-               player_lines=PLAYER_LINES, positions=POSITIONS, chart=CHART):
+               player_lines=PLAYER_LINES, positions=POSITIONS, chart=CHART, chart_weeks=(1, 2)):
     """`rm._query` stand-in: one result set per SQL statement (the tests/test_rotation_measure.py pattern)."""
+    weeks = ", ".join(str(int(w)) for w in (chart_weeks or rm.CHART_WEEKS))
     table = {
         rm.SIM_SQL.format(seasons=SEASONS): lines,
         rm.SIM_BOX_SQL.format(seasons=SEASONS): box,
@@ -57,7 +58,8 @@ def fake_query(*, lines=LINES, box=BOX, game_lines=GAME_LINES, season_rows=SEASO
         rm.SIM_SEASON_ROW_SQL.format(seasons=SEASONS): season_rows,
         rm.SIM_PLAYER_LINES_SQL.format(seasons=SEASONS): player_lines,
         rm.SIM_CHART_POSITIONS_SQL.format(seasons=SEASONS): positions,
-        rm.SIM_CHART_SQL.format(seasons=SEASONS): chart,
+        rm.SIM_CHART_SQL.format(seasons=SEASONS, weeks=weeks): chart,
+        RP.CHART_WEEK_SQL: [(w,) for w in chart_weeks],
     }
 
     def query(db, sql, types, container="madden-db"):
@@ -91,6 +93,9 @@ def test_measure_returns_the_rotation_block(monkeypatch):
     depth = block["chart_depth"]
     assert depth["hb_per_team_week_mean"] == 1.5            # weeks 1 and 2: two HBs, then one
     assert depth["one_hb_team_weeks"] == 1
+    assert depth["team_weeks"] == 2
+    assert depth["chart_weeks"] == [1, 2]
+    assert depth["season_end_chart"] is False
     assert depth["n_rb_group"]["median"] == 3               # the lines hold three backs
 
     shares = block["shares"]["real_sim"]
@@ -125,12 +130,47 @@ def test_measure_refuses_a_database_with_no_team_season(monkeypatch):
         RP.measure("madden_tune_empty")
 
 
+def test_measure_reads_a_season_end_chart_at_its_own_week(monkeypatch):
+    """A week-19 chart (the save a repeat ends on) is read and labelled, not silently skipped (M-4854 F4)."""
+    chart = [(2026, "CIN", 19, 101), (2026, "CIN", 19, 102), (2026, "CIN", 19, 301)]
+    monkeypatch.setattr(rm, "_query", fake_query(chart=chart, chart_weeks=(19,)))
+
+    depth = RP.measure("madden_tune_fake")["chart_depth"]
+
+    assert depth["team_weeks"] == 1
+    assert depth["hb_per_team_week_mean"] == 2              # two HBs listed, the WR slot not counted
+    assert depth["one_hb_team_weeks"] == 0
+    assert depth["chart_weeks"] == [19]
+    assert depth["season_end_chart"] is True
+
+
+def test_measure_reports_no_team_weeks_as_none_not_zero(monkeypatch):
+    """No chart at all is nothing measured: `None`, never a 0 that reads as "no one-back rooms"."""
+    monkeypatch.setattr(rm, "_query", fake_query(chart=[], chart_weeks=()))
+
+    depth = RP.measure("madden_tune_fake")["chart_depth"]
+
+    assert depth["team_weeks"] == 0
+    assert depth["hb_per_team_week_mean"] is None
+    assert depth["one_hb_team_weeks"] is None
+    assert depth["zero_hb_team_weeks"] is None
+    assert depth["season_end_chart"] is False
+
+
 # ---------- ingest ----------
 
 def test_ingest_command_is_the_plans_argument_order():
-    assert RP.ingest_command("CAREER-TUNE-x", "madden_tune_x_r0", saves_dir="/saves", python="py") == [
-        "py", "-m", "pipeline.watch_save", "/saves/CAREER-TUNE-x", "--once", "--dsn", "madden_tune_x_r0",
-        "--auto-init", "--no-engines", "--no-articles", "--no-league-office", "--no-freeze"]
+    """The loader gets a real connection string, the reseed pair, and the plan's own flags (M-4854 F1/F2)."""
+    cmd = RP.ingest_command("CAREER-TUNE-x", "madden_tune_x_r0", saves_dir="/saves", python="py")
+    assert cmd == [
+        "py", "-m", "pipeline.watch_save", "/saves/CAREER-TUNE-x", "--once", "--dsn",
+        "host=localhost dbname=madden_tune_x_r0 user=postgres password=postgres", "--auto-init",
+        "--reseed", "--confirm-reseed", "madden_tune_x_r0",
+        "--no-engines", "--no-articles", "--no-league-office", "--no-freeze"]
+    conninfo = pytest.importorskip("psycopg.conninfo")
+    info = conninfo.conninfo_to_dict(cmd[cmd.index("--dsn") + 1])
+    assert info["dbname"] == "madden_tune_x_r0"             # a bare name is a malformed DSN (F1's real failure)
+    assert cmd[cmd.index("--confirm-reseed") + 1] == "madden_tune_x_r0"
 
 
 def test_ingest_and_measure_refuses_a_database_that_is_not_a_scratch(monkeypatch):
@@ -146,7 +186,7 @@ def test_ingest_and_measure_runs_the_loader_then_measures(monkeypatch):
     def runner(cmd, **kw):
         calls.append((list(cmd), kw))
         from types import SimpleNamespace
-        return SimpleNamespace(returncode=0, stdout="ok", stderr="")
+        return SimpleNamespace(returncode=0, stdout="Execution completed: success\n", stderr="")
 
     monkeypatch.setattr(RP, "measure", lambda dsn, **kw: {"db": dsn, "carries": {}})
 
@@ -157,9 +197,24 @@ def test_ingest_and_measure_runs_the_loader_then_measures(monkeypatch):
     (cmd, kw), = calls
     assert cmd[0] == "py" and cmd[1:3] == ["-m", "pipeline.watch_save"]
     assert cmd[3] == "/saves/CAREER-TUNE-x"
-    assert cmd[4:8] == ["--once", "--dsn", "madden_tune_x_r1", "--auto-init"]
+    assert cmd[4:8] == ["--once", "--dsn",
+                        "host=localhost dbname=madden_tune_x_r1 user=postgres password=postgres", "--auto-init"]
+    assert cmd[8:11] == ["--reseed", "--confirm-reseed", "madden_tune_x_r1"]
     assert "--no-engines" in cmd and "--no-freeze" in cmd
     assert kw.get("cwd") == RP.ROOT
+
+
+def test_a_loader_no_op_is_a_step_failed_not_a_measurement(monkeypatch):
+    """Exit 0 with `same_week` would measure the previous attempt's rows as the new point (M-4854 F2)."""
+    from types import SimpleNamespace
+    monkeypatch.setattr(RP, "measure", lambda *a, **k: pytest.fail("measure must not run on a no-op"))
+    with pytest.raises(RP.StepFailed, match="reported same_week"):
+        RP.ingest_and_measure("CAREER-TUNE-x", "madden_tune_x_r0", saves_dir="/saves",
+                              runner=lambda cmd, **kw: SimpleNamespace(
+                                  returncode=0, stdout="Execution completed: same_week\n", stderr=""))
+    with pytest.raises(RP.StepFailed, match="no status"):
+        RP.ingest_and_measure("CAREER-TUNE-x", "madden_tune_x_r0", saves_dir="/saves",
+                              runner=lambda cmd, **kw: SimpleNamespace(returncode=0, stdout="ok", stderr=""))
 
 
 def test_a_failing_ingest_is_a_step_failed(monkeypatch):
@@ -276,6 +331,24 @@ def test_decision_flags_a_flat_total_gain_as_redistribution_only():
     assert d["worth_considering"] is False
     assert "3" in d["failed_guards"]
     assert "RB2 or RB3+" not in d["failed_guards"]          # the plan's guard ids stay machine-readable
+
+
+def test_decision_refuses_a_point_whose_team_total_falls():
+    """Guard 3 needs the team total to **rise**: a redistribution that takes carries off the team fails it.
+
+    RB2 rose (78 -> 90) and the total fell (310 -> 290), which the absolute `moved` check accepted (M-4854 F3).
+    It is not `redistribution_only` either: that label is the **flat** case."""
+    baseline = _point("P0", score=0.20)
+    point = _point("takes-off-the-team", rb1=(193, 195, 197), rb2=(88, 90, 92), rb3=(13, 14, 15),
+                   total=(288, 290, 292), score=0.205)
+
+    d = RP.decision(point, baseline)
+
+    assert d["failed_guards"] == ["3"]
+    assert d["worth_considering"] is False
+    assert d["redistribution_only"] is False
+    assert d["verdict"] == "moved, not worth considering"
+    assert "rise" in d["failed"][0]
 
 
 def test_decision_requires_a_move_beyond_the_baselines_own_spread():

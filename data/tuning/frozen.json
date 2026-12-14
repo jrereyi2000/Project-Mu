@@ -78,7 +78,7 @@
       "run_label": "2035-2036-backtest"
     }
   },
-  "constant_count": 2528,
+  "constant_count": 2530,
   "constants": [
     {
       "constant_name": "coach_loop.enabled",
@@ -9429,6 +9429,19 @@
     },
     {
       "constant_name": "supersim_fatigue.HBSubstitutionFatigueThreshold",
+      "value": "0.4",
+      "value_type": "float",
+      "unit": null,
+      "version": "fatrot-1",
+      "season": 2026,
+      "scope": "supersim",
+      "report_path": "docs/reference/FATIGUE_ROTATION_PROBE.md",
+      "run_label": "fatigue-rotation-1",
+      "set_by": "builder-231",
+      "note": "P7 (fatigue-comb) accepted by JR 2026-12-14 (M-4911): HBSubstitutionFatigueThreshold 0.4 with MultiplierRb 2.3; 13-op overlay Mu_FatigueRotation1.fbmod"
+    },
+    {
+      "constant_name": "supersim_fatigue.HBSubstitutionFatigueThreshold",
       "value": "0.5",
       "value_type": "float",
       "unit": null,
@@ -9478,6 +9491,19 @@
       "run_label": "mu-base-verify",
       "set_by": "builder-162",
       "note": "Sabos Franchise Mod / Mu_MuSupersimP4Final.fbmod base_op"
+    },
+    {
+      "constant_name": "supersim_fatigue.MultiplierRb",
+      "value": "2.3",
+      "value_type": "float",
+      "unit": null,
+      "version": "fatrot-1",
+      "season": 2026,
+      "scope": "supersim",
+      "report_path": "docs/reference/FATIGUE_ROTATION_PROBE.md",
+      "run_label": "fatigue-rotation-1",
+      "set_by": "builder-231",
+      "note": "P7 (fatigue-comb) accepted by JR 2026-12-14 (M-4911): MultiplierRb 2.3 with HBSubstitutionFatigueThreshold 0.4; 13-op overlay Mu_FatigueRotation1.fbmod"
     },
     {
       "constant_name": "supersim_fatigue.MultiplierRb",
@@ -32946,6 +32972,13 @@
     }
   ],
   "freezes": [
+    {
+      "version": "fatrot-1",
+      "frozen_by": "JR",
+      "report_path": "docs/reference/FATIGUE_ROTATION_PROBE.md",
+      "run_label": "fatigue-rotation-1",
+      "note": "JR accepted P7 (HBSubstitutionFatigueThreshold 0.4, MultiplierRb 2.3) for fatrot-1 on 2026-12-14 (M-4911); post-freeze version recorded 2026-12-14, receipt docs/reference/FATIGUE_ROTATION_PROBE.md"
+    },
     {
       "version": "genscale-1",
       "frozen_by": "JR",
