@@ -23,7 +23,7 @@
 // new team's Team row under record_edits.mjs's reference rule (a Team table, a real row, the field already pointing
 // into that table). The pick must belong to the old team and not have been used (SelectedPlayer empty).
 // Left to Madden (PC checks): cap totals, trade history and news.
-import { NO_REF, decodeRef, encodeRef, packedRefs } from './lib.mjs';
+import { activeNegotiations, NO_REF, decodeRef, encodeRef, packedRefs } from './lib.mjs';
 import { referenceError } from './record_edits.mjs';
 import { TEAM_LISTS } from './release.mjs';
 import {
@@ -84,6 +84,17 @@ export async function planTrade(franchise, items = [], { contractTaken = new Set
   const tableMap = new Map([[teamTable.header.tableId, teamTable]]);
   const seenPgid = new Set();
   const seenPick = new Set();
+  // A live contract negotiation stays on the old team after a trade and Madden finishes it on the week advance,
+  // setting Player.TeamIndex back to the old team while the Roster lists stay moved (M-4932). Refuse the move.
+  const negotiationTable = await tables.byName('PersonaNegotiation');
+  const openTalks = new Map();
+  for (const n of activeNegotiations(negotiationTable, PID)) {
+    if (!openTalks.has(n.playerRow)) openTalks.set(n.playerRow, n);
+  }
+  const talkTeamOf = n => {
+    if (!n || n.interestedTeam?.table !== teamTable.header.tableId) return null;
+    return teamTable.records[n.interestedTeam.row]?.ShortName ?? null;
+  };
 
   for (const [n, item] of items.entries()) {
     const where = `trade ${n}`;
@@ -115,6 +126,12 @@ export async function planTrade(franchise, items = [], { contractTaken = new Set
       const fromKey = TRADABLE[p.ContractStatus];
       if (!fromKey || p.TeamIndex !== from.TeamIndex) {
         errors.push(`${w}: ${p.ContractStatus} on team ${p.TeamIndex}, not on ${from.ShortName}'s roster or practice squad`);
+        continue;
+      }
+      if (openTalks.has(row)) {
+        const talk = openTalks.get(row);
+        const team = talkTeamOf(talk);
+        errors.push(`${w}: ${p.FirstName} ${p.LastName} has an open contract negotiation${team ? ` with ${team}` : ''}; refusing to trade him`);
         continue;
       }
       const change = listChange.get(pgid);

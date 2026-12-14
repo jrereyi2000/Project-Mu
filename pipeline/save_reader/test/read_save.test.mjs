@@ -138,7 +138,7 @@ test('career_stats: a player whose CareerStats reference is empty gets career_st
 });
 
 test('coaches: every live Coach record, free agents included, in the reader_version 8 shape', () => {
-  assert.equal(READER_VERSION, 11);
+  assert.equal(READER_VERSION, 12);
   const coaches = readCoaches(syntheticCoaches());
   assert.deepEqual(coaches.map(c => c.row), [0, 1, 2, 3], 'the empty row is skipped');
   assert.deepEqual(coaches.find(c => c.pgid === 86), {
@@ -228,9 +228,10 @@ test('reads a real Madden 27 save without changing it', { skip, timeout: 120_000
   assert.ok(rosteredWithCareer / rostered.size > 0.8,
             `most rostered players have career_stats (${rosteredWithCareer}/${rostered.size})`);
 
-  // reader_version 9: Madden's draft facts on every player.
-  assert.equal(s.meta.reader_version, 11);
+  // reader_version 9: Madden's draft facts on every player; reader_version 12: open_negotiation on every player.
+  assert.equal(s.meta.reader_version, 12);
   for (const p of s.players) {
+    assert.ok('open_negotiation' in p, `open_negotiation on pgid ${p.pgid}`);
     assert.ok('draft_round' in p && 'draft_pick' in p && 'draft_team_index' in p, `draft facts on pgid ${p.pgid}`);
     assert.ok(p.draft_round === null || (p.draft_round >= 1 && p.draft_round <= 7), `draft round on pgid ${p.pgid}`);
     assert.ok(p.draft_pick === null || (p.draft_pick >= 1 && p.draft_pick <= 256), `draft pick on pgid ${p.pgid}`);

@@ -25,7 +25,7 @@
 // stays in its table unreferenced (no dead money is charged), cap totals (TEAM_SALARY, SalCapCapRoom, ...) are not
 // recomputed, and a depth-chart position can end up short or empty until the depth chart is reordered. History,
 // stats, awards, draft picks and Pro Bowl rosters keep their references, as they do for real free agents.
-import { arraySlots, decodeRef, NO_REF, packedRefs, packRefs, playerRowsByPgid, withoutRefs } from './lib.mjs';
+import { activeNegotiations, arraySlots, decodeRef, NO_REF, packedRefs, packRefs, playerRowsByPgid, withoutRefs } from './lib.mjs';
 
 export const FREE_AGENT_TEAM = 32;
 export const TEAM_LISTS = [
@@ -116,6 +116,10 @@ export async function planRelease(franchise, pgids, { exclude = new Set() } = {}
   // Deleted rows and superseded Retired rows (when a live row shares the pgid) are excluded by playerRowsByPgid;
   // a pgid with two live rows is still refused below.
   const rowsByPgid = playerRowsByPgid(playerTable);
+  // A live contract negotiation stays on the old team after the release too; Madden could finish the talk on the
+  // advance and put the player back on that team without a Roster entry (same leftover as the trade, M-4932).
+  const openTalkRows = new Set(activeNegotiations(await tables.byName('PersonaNegotiation'),
+    playerTable.header.tableId).map(n => n.playerRow));
   const { lists, locked } = await playerLists(tables, teams);
   const freeAgents = await readArray(tables, league?.records[0]?.FreeAgents, 'League.FreeAgents');
   if (!freeAgents) errors.push('no League.FreeAgents list');
@@ -137,6 +141,10 @@ export async function planRelease(franchise, pgids, { exclude = new Set() } = {}
     const home = lists.find(l => l.label === `${team.ShortName} ${listKey}`);
     const hits = home ? packedRefs(home.before).refs.filter(r => r.table === playerTable.header.tableId && r.row === row) : [];
     if (hits.length !== 1) { errors.push(`pgid ${pgid}: in ${team.ShortName} ${listKey} ${hits.length} times`); continue; }
+    if (openTalkRows.has(row)) {
+      errors.push(`pgid ${pgid}: ${p.FirstName} ${p.LastName} has an open contract negotiation; refusing to release him`);
+      continue;
+    }
     if (decodeRef(team.FranchiseTaggedPlayer)?.row === row) { errors.push(`pgid ${pgid}: franchise-tagged by ${team.ShortName}`); continue; }
     if (locked.some(l => l.player?.row === row)) { errors.push(`pgid ${pgid}: locked in a depth chart`); continue; }
     let nextYear = false;

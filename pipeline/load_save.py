@@ -134,6 +134,8 @@ FINISHED = ("HomeWon", "AwayWon", "Tied", "Tie", "LastComplete_")
 # U1's READER_VERSION: the first reader that puts `career_stats` on every player. Older snapshots write no
 # player_career_counters rows (the career totals were never captured).
 CAREER_COUNTERS_READER_VERSION = 10
+# reader_version 12 is the first reader that puts `open_negotiation` on every player (M-4932).
+PLAYER_NEGOTIATIONS_READER_VERSION = 12
 
 
 def position(madden_pos):
@@ -751,6 +753,40 @@ def load_players(cur, snapshot, season, teams, report):
     report["pgids_cleared_unrematched_ids"] = unrematched_pids
     report["rookie_season_stamped"] = stamped
     return ids
+
+
+def load_player_negotiations(cur, snapshot, season, teams, players, report):
+    """Store each player's live Madden contract negotiation (PersonaNegotiation Status Active) into
+    player_negotiations for the GM trade engine (reader_version 12; M-4932). The season's rows are replaced on
+    every load; a snapshot below reader_version 12 or a database without the migration reports a skip and writes
+    nothing, so an older snapshot still loads."""
+    if snapshot.get("meta", {}).get("reader_version", 0) < PLAYER_NEGOTIATIONS_READER_VERSION:
+        report["player_negotiations"] = f"reader_version < {PLAYER_NEGOTIATIONS_READER_VERSION}"
+        return 0
+    cur.execute("SELECT to_regclass('player_negotiations') IS NOT NULL")
+    if not cur.fetchone()[0]:
+        report["player_negotiations"] = "table missing"
+        return 0
+    cur.execute("DELETE FROM player_negotiations WHERE season = %s", (season,))
+    n = 0
+    for p in snapshot.get("players") or []:
+        talk = p.get("open_negotiation")
+        who = players.get(p.get("pgid"))
+        if not talk or who is None:
+            continue
+        team_index = talk.get("team_index")
+        team_id = teams.get(team_index) if isinstance(team_index, int) else None
+        cur.execute(
+            "INSERT INTO player_negotiations (player_id, season, team_id, team_index, status, negotiation_type) "
+            "VALUES (%s, %s, %s, %s, %s, %s) "
+            "ON CONFLICT (player_id, season) DO UPDATE SET team_id = EXCLUDED.team_id, "
+            "team_index = EXCLUDED.team_index, status = EXCLUDED.status, "
+            "negotiation_type = EXCLUDED.negotiation_type, observed_at = now()",
+            (who[0], season, team_id, team_index, talk.get("status") or "Active", talk.get("type")),
+        )
+        n += 1
+    report["player_negotiations"] = n
+    return n
 
 
 def load_player_draft_facts(cur, snapshot, teams, report):
@@ -1832,6 +1868,7 @@ def load_snapshot(cur, snapshot, season=None, capture_id=None, capture_folder=No
     report["coach_link"] = link_staff(cur, snapshot, season)
     load_retirements(cur, snapshot, season, teams, report, capture_id)
     load_player_draft_facts(cur, snapshot, teams, report)
+    load_player_negotiations(cur, snapshot, season, teams, players, report)
     load_player_attributes(cur, snapshot, season, players, report, capture_folder=capture_folder)
     games = load_games(cur, snapshot, season, teams, report)
     load_game_lines(cur, snapshot, games, players, report)
@@ -1863,7 +1900,7 @@ REPORT_COUNTS = ("players", "players_created", "players_drafted", "players_undra
                  "player_attributes_in_season_changes", "games", "games_completed", "game_line_rows", "team_stat_rows",
                  "season_line_rows", "contracts", "injuries", "games_with_scoring_plays", "depth_charts",
                  "depth_chart_rows", "team_ratings", "draft_prospects", "team_caps", "prospect_ratings",
-                 "career_counter_rows")
+                 "career_counter_rows", "player_negotiations")
 
 
 def capture_row(cur, path, season, week):

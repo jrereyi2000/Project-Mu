@@ -63,7 +63,7 @@ import { fileURLToPath } from 'url';
 import Franchise from 'madden-franchise';
 import { checkRosterIntegrity } from './roster_integrity.mjs';
 import {
-  arrayRefs, arraySlots, calendarYear, capRoomUnits, decodeRef, depthSlotPgids, flagValue, isExportableGame, LEAGUE_SETTING_FALLBACK_INDEX,
+  activeNegotiations, arrayRefs, arraySlots, calendarYear, capRoomUnits, decodeRef, depthSlotPgids, flagValue, isExportableGame, LEAGUE_SETTING_FALLBACK_INDEX,
   numberedFields, orderSliderRefs, pickRatings, plainFields, playerTraits, refFromValue, salaryCapUnits, schemaFieldName, STAT_KINDS,
   weightLbs,
 } from './lib.mjs';
@@ -75,7 +75,13 @@ import {
 // the P6REH3 lineage). Each game now carries `table_id` and `game_key` ("<tableId>:<row>") because `row` is only
 // unique inside its own table; pipeline/load_save.py keys its games dict and each line's `game_row` on that value.
 // A game seen twice is exported once (natural key: season, week type, week, teams).
-export const READER_VERSION = 11;
+//
+// reader_version 12 adds, per player, `open_negotiation`: the live Madden contract talk (PersonaNegotiation with
+// Status Active whose Subject is the player) as {table_id, row, status, type, team_index} — `team_index` is the
+// InterestedTeam's Team.TeamIndex — or null. A trade must never move a player with an open talk: Madden finishes the
+// talk on the week advance and sets Player.TeamIndex back to the old team while the Roster lists stay moved
+// (FATWINDOW week-2 block, M-4932). The reader still reports the row; load_save stores it in player_negotiations.
+export const READER_VERSION = 12;
 
 // Real teams are TeamIndex 0..31 (32 = free agents; the Team table has a few more rows).
 const REAL_TEAMS = 32;
@@ -716,6 +722,21 @@ export async function readSave(savePath) {
     const games = await readGames(tables, gameTables, teamTable.header.tableId, teamIndexByRow, season.base_calendar_year);
     const players = await readPlayers(tables, playerTable, new Set(gameTables.map(t => t.header.tableId)),
                                       teamTable.header.tableId, teamIndexByRow);
+    // reader_version 12: each player's live PersonaNegotiation (open contract talk), resolved to the TeamIndex.
+    const negotiationTable = await tables.byName('PersonaNegotiation');
+    const negotiationByRow = new Map();
+    for (const n of activeNegotiations(negotiationTable, playerTable.header.tableId)) {
+      if (negotiationByRow.has(n.playerRow)) continue;
+      const teamRow = n.interestedTeam?.table === teamTable.header.tableId ? n.interestedTeam.row : null;
+      negotiationByRow.set(n.playerRow, {
+        table_id: negotiationTable.header.tableId,
+        row: n.row,
+        status: n.status,
+        type: n.type,
+        team_index: teamRow == null ? null : teamIndexByRow.get(teamRow) ?? null,
+      });
+    }
+    for (const p of players) p.open_negotiation = negotiationByRow.get(p.row) ?? null;
     const pgidByRow = new Map(players.map(p => [p.row, p.pgid]));
     // reader_version 7: attach each real team's roster and practice squad to its teams[] entry, and export the league
     // free-agent list at the top level.

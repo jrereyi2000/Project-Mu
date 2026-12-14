@@ -403,3 +403,25 @@ export function flagValue(value) {
   if (value === 0) return false;
   return null;
 }
+
+// Live Madden contract negotiations (PersonaNegotiation rows with Status Active) as [{row, playerRow,
+// interestedTeam, status, type}]. `interestedTeam` is the decoded {table, row} reference for the Team table (the
+// caller maps the row to a TeamIndex). Subject must point into the Player table. Shared by the reader snapshot,
+// roster_integrity and the save-writer move guards so all four read the same rows the same way (M-4932).
+export function activeNegotiations(negotiationTable, playerTableId) {
+  const out = [];
+  if (!negotiationTable || !Array.isArray(negotiationTable.records)) return out;
+  negotiationTable.records.forEach((r, row) => {
+    if (!r || r.isEmpty || r.Status !== 'Active') return;
+    const subject = decodeRef(r.Subject);
+    if (!subject || subject.table !== playerTableId) return;
+    out.push({
+      row,
+      playerRow: subject.row,
+      interestedTeam: decodeRef(r.InterestedTeam),
+      status: r.Status,
+      type: r.Type ?? null,
+    });
+  });
+  return out;
+}

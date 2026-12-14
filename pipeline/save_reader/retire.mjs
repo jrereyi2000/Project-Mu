@@ -10,7 +10,7 @@
 //   * Removes from League.FreeAgents if present (free agents and practice-squad players are listed there).
 //   * Sets ContractStatus = "Retired", TeamIndex = 32, Contract = NO_REF, PLYR_ISCAPTAIN = false,
 //     IsInjuredReserve = false, TradeStatus = "None", WeeksWithTeam = 0.
-import { decodeRef, NO_REF, packedRefs } from './lib.mjs';
+import { activeNegotiations, decodeRef, NO_REF, packedRefs } from './lib.mjs';
 import { FREE_AGENT_TEAM } from './release.mjs';
 import {
   ACTIVE_ROSTER_CEILING, applyCounts, countDelta, countErrors, fieldErrors, fieldMismatches,
@@ -55,6 +55,9 @@ export async function planRetire(
   const tables = moveTables(franchise);
   const ctx = await leagueContext(tables);
   const { playerTable, teamTable, teams, PID } = ctx;
+  // A live contract negotiation left on the old team could be finished by Madden on the advance (M-4932).
+  const openTalkRows = new Set(activeNegotiations(await tables.byName('PersonaNegotiation'), PID)
+    .map(n => n.playerRow));
   const league = await tables.byName('League');
   const freeAgents = await readList(tables, league?.records[0]?.FreeAgents, 'League.FreeAgents');
   if (!freeAgents) errors.push('no League.FreeAgents list');
@@ -87,6 +90,10 @@ export async function planRetire(
     const { row, record: p } = hit;
     const status = p.ContractStatus;
     if (status === 'Retired') { errors.push(`pgid ${pgid}: already Retired`); continue; }
+    if (openTalkRows.has(row)) {
+      errors.push(`pgid ${pgid}: ${p.FirstName} ${p.LastName} has an open contract negotiation; refusing to retire him`);
+      continue;
+    }
     if (status === 'Draft') { errors.push(`pgid ${pgid}: Draft prospect cannot retire`); continue; }
     if (!RETIREABLE.has(status)) { errors.push(`pgid ${pgid}: ContractStatus ${status} cannot retire`); continue; }
 

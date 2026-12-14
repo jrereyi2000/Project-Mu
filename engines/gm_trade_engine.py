@@ -725,6 +725,20 @@ def recent_form(cur, player_ids, season, week):
     return out
 
 
+def read_open_negotiations(cur, season):
+    """{player_id: {team_index, team}} for the live Madden contract negotiations this season (the
+    player_negotiations rows pipeline/load_save.py writes from the reader's `open_negotiation`, M-4932). A
+    database without the migration has none: the engine simply sees no flagged players."""
+    cur.execute("SELECT to_regclass('player_negotiations') IS NOT NULL")
+    row = cur.fetchone()
+    if not row or not row[0]:
+        return {}
+    cur.execute("""SELECT pn.player_id, pn.team_index, t.abbreviation
+                   FROM player_negotiations pn LEFT JOIN teams t ON t.id = pn.team_id
+                   WHERE pn.season = %s""", (season,))
+    return {r[0]: {"team_index": r[1], "team": r[2]} for r in cur.fetchall()}
+
+
 def read_books(cur, season, week, window="IN_SEASON", stage=None):
     """Everything the engine needs, read-only."""
     from engines.gm_direction import read_injuries
@@ -791,6 +805,9 @@ def read_books(cur, season, week, window="IN_SEASON", stage=None):
     b["cap"] = read_cap(cur, season, b["value_season"])
     # practice-squad players can't be traded and don't count toward the 53 (NFL rule): they stay out of the books
     b["players"] = {pid: p for pid, p in tv.read_players(cur, season).items() if not p.get("practice_squad")}
+    for pid, talk in read_open_negotiations(cur, season).items():
+        if pid in b["players"]:
+            b["players"][pid]["open_negotiation"] = talk
     cur.execute("SELECT player_id, role FROM player_seasons WHERE season = %s AND released_week IS NULL", (season,))
     for pid, role in cur.fetchall():
         p = b["players"].get(pid)

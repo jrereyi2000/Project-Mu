@@ -305,6 +305,10 @@ def tradeable(p, injured=(), acquired=(), season=None, rookie_year=False):
     (years_of_experience 0; JR, 2026-10-20: teams essentially never trade a player in his rookie year)."""
     if not p.get("group"):
         return False, "no position group"
+    if p.get("open_negotiation"):
+        # A live Madden contract negotiation on another team (or any open talk left by a trade): Madden finishes it
+        # on the advance and reverts Player.TeamIndex (M-4932). Not offered, accepted, or planned in a trade.
+        return False, "open contract negotiation"
     c = p.get("contract")
     if not c:
         return False, "no active contract"

@@ -4259,6 +4259,27 @@ CREATE TABLE IF NOT EXISTS gm_week_runs (
 );
 
 -- ---------------------------------------------------------------------------
+-- Player open contract negotiations (db/migrations/2027_03_08_player_negotiations.sql; pipeline/load_save.py, M-4932)
+-- ---------------------------------------------------------------------------
+
+-- Live Madden contract negotiations per player (PersonaNegotiation rows with Status Active), written from the save
+-- reader's `open_negotiation` (reader_version 12). The GM trade engine and the save writer refuse to move a player
+-- with an open talk: Madden finishes it on the week advance and sets Player.TeamIndex back to the old team while
+-- the Roster lists stay moved. (Appended last, as the migration appends it, so a fresh build matches the migrated
+-- databases.)
+CREATE TABLE IF NOT EXISTS player_negotiations (
+    player_id INT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    season INT NOT NULL,
+    team_id INT REFERENCES teams(id) ON DELETE SET NULL,
+    team_index INT,
+    status VARCHAR(16) NOT NULL DEFAULT 'Active',
+    negotiation_type VARCHAR(48),
+    observed_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (player_id, season)
+);
+CREATE INDEX IF NOT EXISTS player_negotiations_season ON player_negotiations (season);
+
+-- ---------------------------------------------------------------------------
 -- Migration ledger (schema_migrations; db/migrate.py)
 -- ---------------------------------------------------------------------------
 
@@ -4429,5 +4450,6 @@ INSERT INTO schema_migrations (version, filename, checksum, source) VALUES
     ('2027_03_04_relationship_roster_observations_stop', '2027_03_04_relationship_roster_observations_stop.sql', 'ecc21f454c0664b62eb613db909667900a52ba23b061bbd2c29796fefe730657', 'init_db.sql'),
     ('2027_03_05_contract_offer_refusal', '2027_03_05_contract_offer_refusal.sql', '73d2ecd02376f8adb8abcb3c5d0834a085802821e5458edc3728a95c1db83da9', 'init_db.sql'),
     ('2027_03_06_player_rookie_season', '2027_03_06_player_rookie_season.sql', '06d99c7805e3a034406fec58a1b59b3653a9a334fde0a9dbd35b70e96bf95782', 'init_db.sql'),
-    ('2027_03_07_gm_week_runs', '2027_03_07_gm_week_runs.sql', 'fc1991183c8f370802ac0c0c71874a334490a3ead6fc236f0012e105b78523b2', 'init_db.sql')
+    ('2027_03_07_gm_week_runs', '2027_03_07_gm_week_runs.sql', 'fc1991183c8f370802ac0c0c71874a334490a3ead6fc236f0012e105b78523b2', 'init_db.sql'),
+    ('2027_03_08_player_negotiations', '2027_03_08_player_negotiations.sql', '58294a4bba1ab0221b4079adb0b2d0027ec126764b5f30c272dc36bc5a10c381', 'init_db.sql')
 ON CONFLICT (version) DO NOTHING;

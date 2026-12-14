@@ -582,6 +582,13 @@ class Plan:
             for g in (t.get("locked_pgids") or ())
             if g is not None
         }
+        # Live Madden contract negotiations (reader_version 12): Madden finishes the open talk on the week advance
+        # and sets Player.TeamIndex back to the old team while the Roster lists stay moved (M-4932). A player with
+        # one is not traded, released or retired by this plan.
+        self.negotiation_by_pgid = {
+            g: p.get("open_negotiation") for g, p in self.players.items() if p.get("open_negotiation")
+        }
+        self.negotiating_pgids = set(self.negotiation_by_pgid)
         self.edits = {}            # pgid -> {"set": {field: value}, "contract": block or None}
         self.release, self.trades, self.signs, self.retires = [], [], [], []
         self.list_changes = []     # same-team Roster/PracticeSquad changes (audit-5 U18 R3)
@@ -772,12 +779,24 @@ class Plan:
     def roster_status(self, pgid):
         return self.view.get(pgid, (None, None))
 
+    def negotiation_reason(self, pgid):
+        """Why a player in a live Madden contract negotiation cannot move, or None."""
+        talk = self.negotiation_by_pgid.get(pgid)
+        if not talk:
+            return None
+        team = talk.get("team_index")
+        where = f" with team {team}" if team is not None else ""
+        return f"{self.name(pgid)} has an open contract negotiation{where}"
+
     # -- moves
     def release_player(self, pgid, priority, reason, tag=None, expect_team=None):
         if pgid in self.mismatched_pgids:
             return self.note(tag, False, f"pgid {pgid} snapshot identity disagrees with DB player")
         if pgid not in self.players:
             return self.note(tag, False, f"pgid {pgid} not in the save")
+        why = self.negotiation_reason(pgid)
+        if why:
+            return self.note(tag, False, why)
         if pgid in self.claimed and self.claimed[pgid][0] == "release":
             # Only the same owner may treat its own earlier release as done; another owner's release must not
             # validate this move (audit-4 U6 F2).
@@ -812,6 +831,9 @@ class Plan:
             return self.note(tag, False, f"pgid {pgid} snapshot identity disagrees with DB player")
         if pgid not in self.players:
             return self.note(tag, False, f"pgid {pgid} not in the save")
+        why = self.negotiation_reason(pgid)
+        if why:
+            return self.note(tag, False, why)
         status, team = self.roster_status(pgid)
         if status not in ("Signed", "PracticeSquad", "FreeAgent", "Expiring"):
             return self.note(tag, False, f"{self.name(pgid)} is {status}, cannot retire")
@@ -941,6 +963,9 @@ class Plan:
             return self.note(tag, False, f"pgid {pgid} snapshot identity disagrees with DB player")
         if pgid not in self.players:
             return self.note(tag, False, f"pgid {pgid} not in the save")
+        why = self.negotiation_reason(pgid)
+        if why:
+            return self.note(tag, False, why)
         status, team = self.roster_status(pgid)
         if status not in ("Signed", "PracticeSquad") or team is None or team >= FREE_AGENT_TEAM:
             return self.note(tag, False, f"{self.name(pgid)} is {status}, not on a roster")
@@ -2284,6 +2309,7 @@ def step_legality(plan, limit, protect=frozenset()):
         for g in active:
             p = plan.players[g]
             if (g in starters or g in protect or g in plan.claimed or g in plan.edits
+                    or g in plan.negotiating_pgids
                     or (p.get("injury") or {}).get("status") not in HEALTHY):
                 continue
             room, _, _ = release_cap(snapshot_block(p.get("contract")))

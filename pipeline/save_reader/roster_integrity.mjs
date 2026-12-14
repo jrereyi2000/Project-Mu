@@ -7,7 +7,11 @@
 // I3: Every Signed player with TeamIndex < 32 is on his own team's Roster.
 // I4: ActiveRosterSize equals the Roster list length minus IR players on Roster.
 // I5: A player with Draft status is on no team's list.
-import { arraySlots, decodeRef, deletedRecord, packedRefs } from './lib.mjs';
+// I6: A live PersonaNegotiation (Status Active) whose Subject is a rostered player (Signed/PracticeSquad/Expiring)
+//     names that player's own team as InterestedTeam. Madden finishes an open talk on the week advance and sets
+//     Player.TeamIndex back to the negotiating team while the Roster lists stay put; a stale talk on another team
+//     is exactly that latent failure (FATWINDOW week-2 block, M-4932).
+import { activeNegotiations, arraySlots, decodeRef, deletedRecord, packedRefs } from './lib.mjs';
 import { moveTables, readList } from './sign.mjs';
 
 export async function checkRosterIntegrity(franchise) {
@@ -34,7 +38,7 @@ export async function checkRosterIntegrity(franchise) {
   });
 
   const violations = [];
-  const counts = { I1: 0, I2: 0, I3: 0, I4: 0, I5: 0 };
+  const counts = { I1: 0, I2: 0, I3: 0, I4: 0, I5: 0, I6: 0 };
   const add = (rule, info) => {
     counts[rule] += 1;
     violations.push({ rule, ...info });
@@ -136,6 +140,30 @@ export async function checkRosterIntegrity(franchise) {
           pgid: p.PresentationId,
           team_index: p.TeamIndex,
           message: `I3: Signed pgid ${p.PresentationId} has TeamIndex=${p.TeamIndex} but is not on that team's Roster`,
+        });
+      }
+    }
+  }
+
+  const negotiations = activeNegotiations(await tables.byName('PersonaNegotiation'), pidTableId);
+  if (negotiations.length) {
+    const teamIndexByRow = new Map();
+    teamTable.records.forEach((t, row) => { if (!t.isEmpty) teamIndexByRow.set(row, t.TeamIndex); });
+    for (const n of negotiations) {
+      const p = playerByRow.get(n.playerRow);
+      if (!p) continue;
+      if (!['Signed', 'PracticeSquad', 'Expiring'].includes(p.ContractStatus)) continue;
+      if (!(p.TeamIndex >= 0 && p.TeamIndex < 32)) continue;
+      const teamRow = n.interestedTeam?.table === teamTable.header.tableId ? n.interestedTeam.row : null;
+      const talkTeam = teamRow == null ? null : teamIndexByRow.get(teamRow) ?? null;
+      if (talkTeam !== p.TeamIndex) {
+        add('I6', {
+          key: `I6:${p.PresentationId}:${talkTeam}:${n.row}`,
+          pgid: p.PresentationId,
+          team_index: talkTeam,
+          player_team_index: p.TeamIndex,
+          negotiation_row: n.row,
+          message: `I6: pgid ${p.PresentationId} has an open contract negotiation on team ${talkTeam} but is on team ${p.TeamIndex}`,
         });
       }
     }
