@@ -69,7 +69,10 @@ def build() -> int:
             thumb = preview_for(out)
             shutil.copy2(thumb, VIEW / "thumbs" / slug / thumb.name)
             link = VIEW / "full" / slug / out.name
-            os.symlink(os.path.relpath(out, link.parent), link)
+            try:
+                os.link(out, link)  # hardlink: a real file, no duplicated bytes
+            except OSError:
+                shutil.copy2(out, link)
             cards.append((rank(name), out.name))
         cards.sort()
         sections.append((manifest["display_name"], slug, cards))
