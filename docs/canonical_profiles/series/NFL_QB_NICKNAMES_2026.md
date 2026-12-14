@@ -66,7 +66,7 @@ typing/temple celebration:
 
 | Option | Type | Origin | Fit |
 |---|---|---|---|
-| **"Apollo"** | primary; childhood | Julian showed him *Rocky*; he called himself Apollo Creed; Sloane shortened it; the family still uses it. | Not a media invention; it predates football. Apollo is the god of archery, so the accuracy fit is a coincidence the media discovers — George never corrects it. |
+| **"Apollo"** | primary; USC locker room | He boxed before football; a teammate catches him shadowboxing: "Apollo Creed over here." The room shortens it; a teammate points out Apollo is the god of archery, and the room assumes that is the origin. A sports writer makes it public. | The room knows the boxing origin; the public believes the archer. Family says George; friends say G. |
 | **"King George"** | fan secondary | Fans and merch; George does not acknowledge it until he wins MVP and the Super Bowl in the same season. | The crown waits for that night; the name is earned, not announced. |
 | **"GC10"** | jersey shorthand | Initials + number; the CMC/JD5 pattern. | Merch/scoreboard, not a nickname. |
 

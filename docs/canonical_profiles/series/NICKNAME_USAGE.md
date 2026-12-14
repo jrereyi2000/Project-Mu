@@ -24,7 +24,8 @@ the ledger.
 
 | Name | Character | Level | Mode | Who uses it | First use | Notes |
 |---|---|---|---|---|---|---|
-| **Apollo** | Crawford | **5 (eventual)** | conversational | media, fans, teammates, most family and friends | childhood (family); public in college/NFL | The public name; George becomes the legal/formal name. Sloane and Davis keep "George" in private — the tell of who is inside. |
+| **Apollo** | Crawford | **5 (public, eventual)** | conversational | media, fans, teammates — **not friends or family** | USC (2031), a locker-room joke after he shadowboxes; a sports writer amplifies it | The public name; the Magic Johnson rule. The archery angle is a room misread; the real origin is boxing and Apollo Creed. |
+| **G** | Crawford | **2** | private / friends | Deshawn, teammates | always | Friends and the locker room; family says George. |
 | **King George** | Crawford | **2** | fan / merch | fans and merch only | NFL | George does not acknowledge it until he wins MVP and the Super Bowl in the same season; the crown is reserved for that night. |
 | **GC10** | Crawford | **2** | merch / scoreboard | broadcast lower-thirds, merch | college/NFL | Initials + number; not spoken much. |
 | **Six** | Davis | **4** | conversational / media | fans, media, teammates | 2030, after the 8→6 scoring run | Widely used but not synonymous; family still calls him Trey/T. |
@@ -44,16 +45,18 @@ the ledger.
 2. **The Deuce chant is not a name.** It is what a stadium does on a big
    play — the long "Deeeeuuuuce" — and the two-finger move invites or
    answers it. In conversation he is Ka'Von or KF2.
-3. **The Apollo correction is lore, not a retcon.** The world assumes the
-   archer. At some point someone in his personal life corrects a reporter:
-   **Deshawn** says it first on a podcast ("It's Apollo Creed, not the
-   god"), and **Sloane** confirms it to a reporter at a game, dryly ("I
-   shortened it. He was a boxer that week."). Crawford never corrects it
-   himself; he lets the assumption stand. The correction becomes part of
-   the legend.
-4. **Friends and family at level 5.** Most of them adopt Apollo in public;
-   **Sloane and Davis keep George in private**, which is how the reader
-   knows who is inside. A stranger calling him George is a stranger.
+3. **The Apollo correction is lore, not a retcon.** The name starts at
+   USC as a locker-room joke ("Apollo Creed over here," after he
+   shadowboxes). A teammate later points out Apollo is the god of archery,
+   and the room assumes that is the origin; a sports writer picks it up
+   and the public believes it. **Teammates** are the ones who later tell
+   the real story — Apollo Creed, the boxer — on a podcast or in an
+   interview. Crawford never corrects it himself; he lets the assumption
+   stand. No family member is needed for the correction.
+4. **Level 5 is public only (the Magic Johnson rule).** Friends and
+   family do **not** adopt the public name: his family calls him George,
+   and friends and teammates call him G. A stranger who calls him George
+   is reading a bio; a person who calls him G is inside.
 5. **Level changes are story beats.** Apollo 1→5 over childhood, school,
    college and the NFL; Six 0→4 after the 2030 run; Deuce 0→2 when the
    chant starts. Record the shift in the chapter delta.
@@ -71,8 +74,10 @@ beat writer.
 
 ## Open questions for JR
 
-- Does the Apollo correction happen in college (a podcast, a parent at a
-  game) or in the NFL (a bigger stage)?
-- Does Sloane call him George in public when she is serious, or only in
-  private?
+- Who is the USC teammate who coins Apollo? A named Tier 0/bit character,
+  or a one-off?
+- Does the teammate tell the real Apollo Creed story in college or in the
+  NFL?
+- Did the sports writer misread the name, or was he told the archery angle
+  by a teammate who was joking?
 - Does the Deuce chant start at ULM (No. 22) or wait for the NFL (No. 2)?

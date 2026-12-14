@@ -17,23 +17,26 @@ that the room eventually empties and the standard has to become his own.
 - **Full name / goes by:** George Crawford / George, "G" to Deshawn
 - **Short forms:** "G" (Deshawn, teammates); "Cap" (teammates, later)
 - **Locker-room / friends' name:** G, later Cap
-- **Primary nickname:** **"Apollo"** — level 5, eventually synonymous
-  (the Magic Johnson level; people think it is his name). Origin: Julian
-  showed him *Rocky*; he shadowboxed and called himself Apollo Creed;
-  Sloane shortened it to Apollo; the family still uses it. The
-  archery/accuracy connection is a coincidence the media discovers later.
-  He never corrects it himself, but the correction becomes lore: Deshawn
-  says it first on a podcast ("It's Apollo Creed, not the god"), and
-  Sloane confirms it to a reporter at a game, dryly. Sloane and Davis keep
-  "George" in private — the tell of who is inside.
+- **Public nickname:** **"Apollo"** — level 5 in public, eventually
+  synonymous (people think it is his name). **Friends and family do not
+  call him it** — the Magic Johnson rule. Origin: he boxed before football
+  and it was his first love; at USC a teammate catches him shadowboxing
+  and says "Apollo Creed over here." The room shortens it to Apollo
+  whenever he does it. A couple of weeks later a teammate points out that
+  Apollo is also the god of archery — hyper-accurate — and the room
+  assumes that is where it came from. The joke becomes the story. A sports
+  writer picks it up (possibly misreading it as the archer) and the public
+  believes it; teammates are the ones who later tell the real Apollo Creed
+  origin. No family correction.
+- **Family / friends:** family calls him **George**; friends and teammates
+  call him **G**, later Cap. No family nickname.
 - **Fan secondary:** **"King George"** — level 2, fans and merch only.
   George does not acknowledge it until he wins **MVP and the Super Bowl
   in the same season**; the crown celebration is reserved for that night.
 - **Jersey shorthand:** **"GC10"** — level 2, initials + number; not a
   nickname, the merch/scoreboard form (the CMC/JD5 pattern).
 - **Numbers:** **10** (college and pro).
-- **Status:** Apollo primary and King George secondary proposed; GC10
-  confirmed as the shorthand
+- **Status:** Apollo proposed; GC10 confirmed as the shorthand
 
 ## Appearance
 
@@ -87,6 +90,9 @@ off the field; no flash. Everything face-level is JR's to define.
 
 ## Life
 
+- **Boxing (FIXED-JR, JR 2026-12-13):** he boxed before football and it
+  was his first love; he still shadowboxes in the facility, which is how
+  the USC room found the Apollo joke. The habit is older than the name.
 - **Routines and tells:** film before school; 4.0 coursework charted the way
   other kids chart games; three sports on one calendar; robotics club in the
   seams; builds and codes his own tools; video games with June (and loses,
