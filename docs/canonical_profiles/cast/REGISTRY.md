@@ -8,7 +8,8 @@ rules are in `../SERIES.md` §Main cast and the character economy.
 only. JR defines every face from his base images.
 
 Tier key: **3 Full** · **2 Recurring** · **1 Bit** · **0 Extra** ·
-**Departed**.
+**-1 Ephemeral** (logged in [`../series/NAME_INDEX.md`](../series/NAME_INDEX.md);
+not listed here) · **Departed**.
 
 ## Main cast
 

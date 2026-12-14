@@ -21,6 +21,10 @@ characters.
 - **Names are placeholders.** JR can change any of them; a name that has
   not been on the page costs nothing to replace.
 - **Appearances are JR's.** Nothing here describes a face.
+- **Tier -1 is allowed.** A stranger invented for one scene — a friend of
+  a friend, someone at a party — is not a census row. Log the full name in
+  [`NAME_INDEX.md`](NAME_INDEX.md), one line of context, and promote it to
+  Tier 0 only if it recurs. One or two per scene.
 - The roster is a floor, not a ceiling: add people whenever a week needs
   them (a lab partner, a professor, a neighbor, a teammate's girlfriend).
 

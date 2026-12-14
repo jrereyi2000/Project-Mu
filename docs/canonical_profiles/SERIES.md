@@ -43,16 +43,19 @@ records it.
 
 | Tier | File | What it holds | Appearance |
 |---|---|---|---|
+| **-1 — Ephemeral** | none; logged in `series/NAME_INDEX.md` | a name invented for one scene; no backstory, no card | none |
 | **0 — Extra** | `cast/extras/<slug>.md` | one line: name, role, one visual note | a look note only |
 | **1 — Bit** | `cast/extras/<slug>.md` | 3–5 lines: voice, want, relationship | a look note, optional |
 | **2 — Recurring** | `cast/<slug>.md` | 300–600 words, template-lite | full likeness block |
 | **3 — Full** | `cast/<slug>.md` | 800–1,500 words, full template | full likeness + avatar |
 | **Departed** | `cast/departed/<slug>.md` | the card as it stood, an exit note | kept |
 
-**Promotion triggers:** named and speaking in two scenes → Bit; central to
-a main's arc or appearing in three chapters → Recurring; JR asks, or the
-character becomes a series regular → Full. A character with no appearance
-for a whole book becomes **Departed** (a return is a new entry). Promotions
+**Promotion triggers:** a Tier -1 used a second time becomes **Tier 0**
+first (a census row and one sentence); named and speaking in two scenes →
+Bit; central to a main's arc or appearing in three chapters → Recurring;
+JR asks, or the character becomes a series regular → Full. A character
+with no appearance for a whole book becomes **Departed** (a return is a
+new entry). Promotions
 happen between scenes or chapters, never by silently inflating a card
 mid-scene: if a scene needs more of a Tier 0 character than the card holds,
 the writer stops and requests the promotion.

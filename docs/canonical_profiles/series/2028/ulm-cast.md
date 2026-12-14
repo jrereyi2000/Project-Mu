@@ -48,6 +48,10 @@ background, not promises. The census can grow; the chapter cannot.
 - **Names are placeholders** until they appear; a name not yet on the page
   is free to change.
 - **The team bucket is save data.** Do not invent a player the save names.
+- **Tier -1 is allowed.** A stranger invented for one scene — a friend of
+  a friend, someone at a party — is not a census row. Log the full name in
+  [`../NAME_INDEX.md`](../NAME_INDEX.md), one line of context, and promote
+  it to Tier 0 only if it recurs. One or two per scene.
 - The census is a lookup table: the weekly outline queries it; nobody
   reads all of it every week.
 
