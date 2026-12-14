@@ -4,6 +4,7 @@ Supersim tuning loop (docs/done/MADDEN_PILOT_AND_TUNING_PLAN.md §2.4, R4, R6).
   python3 -m engines.tuning.supersim_loop --run <name> --space <space.json> [--max-iters 20] [--from CAREER-MU2026]
                                           [--to regular-season-end] [--repeats 1] [--targets PATH]
                                           [--direct-exe PATH] [--launch-task NAME | --no-launch-task] [--dry-run]
+                                          [--rotation]
 
 Tunes Madden's own supersim data (ebx under football/attribsys/data/supersim_*, S5) with tuning mods: one asset field
 at a time, each iteration a mod, a simulated season on a fresh clone of the baseline save, and a score against the
@@ -939,7 +940,7 @@ def _close_madden(*, running=None, close=None, force=None, sleep=None, clock=Non
 
 def iteration(run_dir, change, *, fields=None, base_ops=None, targets=None, runner=None, base_save=BASE_SAVE,
               to=DEFAULT_TO, repeats=1, python=None, builds_root=None, saves_dir=None, close_madden=None,
-              save=None, direct_exe=None, moddata=None, launch_task=None):
+              save=None, direct_exe=None, moddata=None, launch_task=None, rotation=False):
     """Runs one iteration (change None = the baseline) and appends it to <run_dir>/log.jsonl. Returns the entry.
 
     `direct_exe` is the pilot's opt-in direct launch route (D41): given, the `launch` step carries `--direct-exe PATH`;
@@ -966,7 +967,13 @@ def iteration(run_dir, change, *, fields=None, base_ops=None, targets=None, runn
     Repeats are pinned to the first repeat's process (JR's 2026-11-29 ruling): on the `mmc` route every
     repeat `>= 1` must report `already_running: true` and, whenever both receipts carry a readable
     `process`, the same PID/start time as repeat 0. A repeat that started a new game is a
-    mid-iteration crash/relaunch and is void, not a second sample."""
+    mid-iteration crash/relaunch and is void, not a second sample.
+
+    `rotation` is the probe's opt-in hook (FATIGUE_ROTATION_PROBE_PLAN §2.5, off by default). With it on, each
+    repeat's save is loaded into its own `madden_tune_<run>_r<k>` scratch database and measured
+    (`rotation_probe.ingest_and_measure`), the block is written beside the snapshot as `rotation_<k>.json`, and the
+    scored entry carries `"rotation": [<r0>, <r1>, ...]`. A failed ingest or measure is a `StepFailed` that appends
+    no scored entry: fail closed, so a resumed run re-runs the point rather than guessing."""
 
     runner = runner or subprocess.run
     python = python or sys.executable
@@ -1004,6 +1011,7 @@ def iteration(run_dir, change, *, fields=None, base_ops=None, targets=None, runn
     # asks for the same pack the tree already holds, and the gate checks that tree's own stamp either way.
     fresh = None if direct_exe else clear_applied_tree(PACK, moddata=moddata)
     scores, worst, applied = [], [], []
+    rotations = []
     route = "direct-exe" if direct_exe else "mmc"
     task = resolve_launch_task(launch_task, route=route)
     receipt = None
@@ -1113,6 +1121,22 @@ def iteration(run_dir, change, *, fields=None, base_ops=None, targets=None, runn
         if report.score is None:
             raise StepFailed(f"no scored stats in {snap} (no games simmed?)")
         scores.append(report.score)
+        if rotation:
+            # The rotation half (FATIGUE_ROTATION_PROBE_PLAN §2.5): this repeat's save into its own scratch
+            # database, then the measurement, written beside the snapshot. The database name is the tuning tools'
+            # shared scratch rule and is refused if it is not one. A failed ingest or measure raises StepFailed
+            # before anything is appended, so the iteration scores nothing and a resumed run re-runs the point.
+            from engines.tuning import rotation_probe        # lazy: only --rotation needs it
+            db = rotation_probe.TUNE_DB_PREFIX + run.replace("-", "_") + "_r" + str(r)
+            if not db.startswith(rotation_probe.TUNE_DB_PREFIX):
+                raise StepFailed(f"refusing the rotation database {db!r}: it must be a "
+                                 f"{rotation_probe.TUNE_DB_PREFIX}* scratch database (the tuning tools' shared "
+                                 f"rule), not a live or franchise database")
+            block = rotation_probe.ingest_and_measure(save, db, saves_dir=saves_dir, runner=runner,
+                                                      python=python)
+            rotations.append(block)
+            with open(os.path.join(it_dir, f"rotation_{r}.json"), "w") as fh:
+                json.dump(block, fh, indent=1)
         worst = [{"key": s.key, "sim": s.sim, "lo": s.lo, "hi": s.hi, "score": s.score} for s in report.worst(5)]
     score = round(sum(scores) / len(scores), 4)
     best = st["best"]
@@ -1136,6 +1160,10 @@ def iteration(run_dir, change, *, fields=None, base_ops=None, targets=None, runn
     if task:
         # JR's ruling 1 (M-3052/M-3055): the entry says the launch ran under the elevated task.
         entry["launch_task"] = task
+    if rotation:
+        # The probe's three rotation blocks (FATIGUE_ROTATION_PROBE_PLAN §2.5). The key exists only with --rotation,
+        # so a run without the flag is byte-identical to the loop's old log.
+        entry["rotation"] = rotations
     if direct_exe:
         entry["direct_exe"] = str(direct_exe)
     _append(run_dir, entry)
@@ -1173,13 +1201,15 @@ def _default_targets():
 
 def run(name, fields, *, base_ops=None, max_iters=20, base_save=BASE_SAVE, to=DEFAULT_TO, repeats=1,
         targets_path=None, runner=None, check_ebx=None, report=print, runs_dir=None, save=None,
-        direct_exe=None, launch_task=None, **kw):
+        direct_exe=None, launch_task=None, rotation=False, **kw):
     """Checks ebx, then runs the baseline and iterations until the stop rule, max_iters, or a STOP file.
 
     `direct_exe` (D41) is passed to every iteration's `launch` step; `None` launches the way the loop always has.
     `launch_task` is the `MU_LAUNCH_TASK` route (JR 2026-11-29, M-3052/M-3055): `None` resolves the
     default (the elevated task on a non-PC-2 box, nothing under pytest), a name is exported to every
-    launch, and `""` turns it off; `config.json` records what resolved."""
+    launch, and `""` turns it off; `config.json` records what resolved.
+    `rotation` is the probe's opt-in hook (FATIGUE_ROTATION_PROBE_PLAN §2.5), passed to every iteration; it is a
+    per-invocation flag and is deliberately not written to `config.json`, so a resumed run says it again."""
 
     if not NAME_RE.match(name or ""):
         raise Refused(f"bad run name {name!r} (letters, digits, - and _)")
@@ -1211,7 +1241,7 @@ def run(name, fields, *, base_ops=None, max_iters=20, base_save=BASE_SAVE, to=DE
             break
         entry = iteration(run_dir, change, fields=fields, base_ops=base_ops, targets=targets, runner=runner,
                           base_save=base_save, to=to, repeats=repeats, save=save, direct_exe=direct_exe,
-                          launch_task=launch_task, **kw)
+                          launch_task=launch_task, rotation=rotation, **kw)
         done.append(entry)
         report(format_entry(entry))
     return {"run_dir": run_dir, "iterations": done, "state": search_state(read_log(run_dir), fields)}
@@ -1284,6 +1314,11 @@ def main(argv=None):
                            "the elevated task, exactly as the loop did before JR's 2026-11-29 ruling")
     ap.add_argument("--dry-run", action="store_true",
                     help="write the next iteration's recipe (fixed base_ops + tuned fields) and print what it holds")
+    ap.add_argument("--rotation", action="store_true",
+                    help="also measure each repeat's RB rotation: load its save into madden_tune_<run>_r<k> and "
+                         "record the block beside the snapshot (FATIGUE_ROTATION_PROBE_PLAN §2.5). Off by default, "
+                         "and per invocation only — it is not written to config.json, so a resumed run does not "
+                         "guess it and must pass --rotation again")
     args = ap.parse_args(argv)
     space = _load_json(args.space, {})
     fields = space.get("fields", [])
@@ -1301,7 +1336,7 @@ def main(argv=None):
     try:
         out = run(args.run, fields, base_ops=base_ops, max_iters=args.max_iters, base_save=args.base_save,
                   to=args.to, repeats=args.repeats, targets_path=args.targets, save=args.save,
-                  direct_exe=args.direct_exe,
+                  direct_exe=args.direct_exe, rotation=args.rotation,
                   launch_task="" if args.no_launch_task else args.launch_task)
     except (Refused, StepFailed) as e:
         print(f"refused: {e}" if isinstance(e, Refused) else f"stopped: {e}", file=sys.stderr)
