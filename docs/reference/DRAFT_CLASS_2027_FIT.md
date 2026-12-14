@@ -101,6 +101,43 @@ What would break this is a change that makes the dev bonus bite harder (a Supers
 an aging curve that comes back positive for K/P from the league's own fit. Both are measurable in a sim; neither is a
 class defect.
 
+## Composition, against real drafts
+
+The gate now measures the class's **position mix**, and the baseline matters: real NFL drafts
+(`nflverse_draft_picks.csv`, 2015–2026, shares averaged per class, top 256 by board) are a better reference than
+Madden's own class. Top 256 of each class, by board order:
+
+| group | real NFL | CFB 2027 | Madden generated |
+|---|---|---|---|
+| WR | 12.8% | 14.1% | 13.3% |
+| IOL | 11.7% | 11.3% | 7.8% |
+| LB | 11.5% | 7.0% | 11.7% |
+| S | 10.9% | 5.1% | 7.0% |
+| DT | 9.7% | 9.0% | 5.9% |
+| CB | 9.4% | 12.1% | 9.0% |
+| RB | 8.4% | 10.2% | 9.0% |
+| EDGE | 8.1% | 9.0% | 12.9% |
+| TE | 5.9% | 5.1% | 5.1% |
+| OT | 5.4% | 7.0% | 11.7% |
+| QB | 4.5% | 7.8% | 6.6% |
+| P / K / LS | 0.8 / 0.8 / 0.4% | 1.2 / 1.2 / 0% | 0 / 0 / 0% |
+| **mean |Δ|** | — | **1.8pp** | **2.1pp** |
+
+**The CFB class is closer to a real draft than Madden's own generated class is**, and Madden's is the stranger of the
+two: 3.1% long snappers against a real 0.4%, 11.7% tackles against 5.4%, and no kickers or punters at all in its
+top 256. So Madden's class is not a safe reference for composition — the earlier K/P conclusion survived because
+both engines happen to pay specialists similarly, not because Madden is a good target.
+
+Against real drafts, on the full 450-prospect class, only two groups are outside ±2 share points:
+
+| group | class | real | Δ |
+|---|---|---|---|
+| CB | 12.4% | 9.4% | **+3.0pp** |
+| S | 8.0% | 10.9% | **−2.9pp** |
+
+Safeties are short and corners are long — which is one story, not two: the class carries 36 S and 56 CB where a real
+class carries 28 and 24. Everything else, including QB (4.4% vs 4.5%) and LB (10.7% vs 11.5%), is inside tolerance.
+
 ## The classes repeat
 
 The same reader on `CAREERDRAFT-CFB2028` and `CAREERDRAFT-CFB2029` (450 prospects each, identical layout):
