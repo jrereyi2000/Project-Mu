@@ -399,6 +399,13 @@ ROUTES = {
     "quit": "hub > Backspace > QUIT_CONFIRM (YES, TUNE-* or --allow-quit only) > FRANCHISE_LIST",
     "set-setting": "walk {path} by OCR labels on catalogued screens > Right until the row reads {value} > back",
     "verify-mods": "run checks/{check}.py",
+    "draft-class": "the loaded franchise's HUB_WEEKLY (Week 1, only when its row still carries the draft-class "
+                   "card) > Space on the card (its body line is the read that proves the card is focused) > "
+                   "DRAFT_CLASS_MENU (Down x2, Space on IMPORT LOCAL FILE) > DRAFT_CLASS_FILES (exactly one row "
+                   "reading DRAFTCLASS, Space; NO FILES or a second row is a stop) > DRAFT_CLASS_PROGRESS "
+                   "(Importing N players, no key) > DRAFT_BOARD (the game opens it; Space only if the "
+                   "Reveal Through Scouting callout reads) > Backspace > SCOUTING_BOARD > Backspace > "
+                   "HUB_WEEKLY (the card is gone)",
     "clone-save": "copy {src} to {dst} in MADDEN_SAVES_DIR",
     "watch-game": "FRANCHISE_LIST > highlight {tile} > Space > PROGRESSION_WARNING (Proceed) > hub > GAMEDAY > "
                   "highlight PLAY SEASON GAME > Space (this job's policy; the catalog still allows ADVANCE WEEK "
@@ -658,6 +665,13 @@ def build_parser():
                 "The job walks the game that is already running; launch that pack first.")
     s = sub.add_parser("verify-mods", parents=[common], help="run a check from checks/")
     s.add_argument("--check", required=True)
+    s = sub.add_parser("draft-class", parents=[common],
+                       help="import the staged draft class through Madden's own Week-1 import")
+    s.add_argument("--season", type=int, required=True,
+                   help="the draft season whose class is staged (data/draft/classes, e.g. 2029)")
+    s.add_argument("--saves", help="Madden's saves folder (default: MADDEN_SAVES_DIR, else the standard "
+                                   "Documents/Madden NFL 27/saves); the staged class is copied there as "
+                                   "CAREERDRAFT-DRAFTCLASS")
     s = sub.add_parser("quit", parents=[common], help="quit the loaded franchise to the franchise list")
     s.add_argument("--franchise", help="the loaded franchise, e.g. TUNE-SPIKE (the hub doesn't show it)")
     s.add_argument("--allow-quit", action="store_true", help="quit a non-TUNE franchise (ask JR first)")
@@ -943,6 +957,9 @@ def _run(args, run_dir, catalog, fmt, out):
         result = jobs.set_setting(pilot, path=args.path, value=args.value)
     elif args.job == "verify-mods":
         result = jobs.verify_mods(pilot, check=args.check)
+    elif args.job == "draft-class":
+        result = jobs.select_draft_class(pilot, season=args.season, save_dir=args.saves,
+                                         dry_run=args.dry_run)
     else:
         result = jobs.quit_franchise(pilot, franchise=args.franchise, allow_quit=args.allow_quit)
     out(json.dumps(result, indent=1, default=str))
@@ -950,9 +967,14 @@ def _run(args, run_dir, catalog, fmt, out):
 
 
 def _exit_code(result):
-    """The CLI's one exit-code rule (plan D4=A): 0 done/ok/pass, 2 hand-back/unknown, 1 refused/stopped."""
+    """The CLI's one exit-code rule (plan D4=A): 0 done/ok/pass, 2 hand-back/unknown, 1 refused/stopped.
+
+    `already_imported` is the draft-class job's third clean ending — the Week-1 hub no longer
+    carries the card, so the season's class is settled and there was nothing to do — and it exits
+    0 for the same reason `ok` does: a season driver may run the job every week."""
     status = (result or {}).get("status")
-    return 0 if status in ("ok", "pass", "done") else 2 if status in ("unknown", "handback") else 1
+    return 0 if status in ("ok", "pass", "done", "already_imported") \
+        else 2 if status in ("unknown", "handback") else 1
 
 
 def _step_dry(catalog, args, out, state=None, screen=None):

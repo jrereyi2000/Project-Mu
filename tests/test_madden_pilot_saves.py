@@ -678,7 +678,7 @@ def test_restore_saves_is_a_registered_job():
     assert jobs.JOBS["restore-saves"] is jobs.restore_saves_job
     assert set(jobs.JOBS) == {"launch", "clone-save", "sim-season", "advance", "watch-game",
                               "boot-game", "restore-saves", "catch-up", "set-setting", "verify-mods",
-                              "quit"}
+                              "quit", "draft-class"}
 
 
 # ------------------------------------------- F6: the hand-back carries the park's outcome

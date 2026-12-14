@@ -18,6 +18,7 @@ result dict. `status` is one of:
     catch_up(pilot, save="CAREER-<name>", to_week=None, dsn=None)
     set_setting(pilot, path="A>B>C", value="V")
     verify_mods(pilot, check="first_down_line")
+    select_draft_class(pilot, season=2030, save_dir=None)
     quit_franchise(pilot, allow_quit=False)
 
 Safety (plan D1, S7, section 2.5): saves are only cloned to, and only simmed as, CAREER-TUNE-*;
@@ -90,6 +91,7 @@ from tools.madden_pilot.navigate import (
 )
 from tools.madden_pilot.screens import UNKNOWN, extract_clock, label_match, norm, unknown_signature
 from tools.madden_pilot import header_band, sim, win
+from tools import draft_class_store
 
 DEFAULT_SAVES_DIR = "/mnt/c/Users/jrere/Documents/Madden NFL 27/saves/"
 TUNE_SAVE_PREFIX = "CAREER-TUNE-"
@@ -9916,7 +9918,197 @@ def quit_franchise(pilot, franchise=None, allow_quit=False, progress=None):
     return {"status": "ok", **_quit_now(pilot, franchise=franchise, allow_quit=allow_quit)}
 
 
+# ------------------------------------------------------------------------ draft class
+# The measured route (docs/reference/DRAFT_CLASS_IMPORT_FLOW.md, read off JR's `load_draft.mov`,
+# 2026-12-14): the Week-1 hub's draft-class card > DRAFT_CLASS_MENU > DRAFT_CLASS_FILES >
+# DRAFT_CLASS_PROGRESS > the draft board the game opens itself > the scouting board > the hub.
+# Every key it needs is Space or Back (the pilot's `select`/`back`); the footer's A/B/X are
+# controller glyphs, not keys.
+DRAFT_CLASS_ROUTE = ("HUB_WEEKLY", "DRAFT_CLASS_MENU", "DRAFT_CLASS_FILES", "DRAFT_CLASS_PROGRESS",
+                     "DRAFT_BOARD", "SCOUTING_BOARD", "HUB_WEEKLY")
+# The gate card's own body line. It is drawn only on the focused card, and it read whole where the
+# headline did not (`ICHR OKIES / ILL WE SEE IN`, 2026-11-10), so it is the read that both proves
+# the gate is unresolved and proves the draft-class card is the one a Space will act on.
+DRAFT_CLASS_CARD_BODY = "CHOOSE THE TYPE OF DRAFT CLASS"
+DRAFT_CLASS_CARD_HEADLINE = "APRIL S DRAFT"
+DRAFT_CLASS_MENU_ROW = "IMPORT LOCAL FILE"
+# What the file list shows for `CAREERDRAFT-DRAFTCLASS`: the list drops the CAREERDRAFT- prefix,
+# so no year is ever on screen (JR's D9/D10).
+DRAFT_CLASS_STAGED_ROW = "DRAFTCLASS"
+# The first-time franchise's tutorial callout, which Space dismisses (JR, 2026-12-14).
+DRAFT_CLASS_TUTORIAL = ("REVEAL THROUGH SCOUTING", "HIGH ENOUGH SCOUTED")
+DRAFT_CLASS_SCREEN_TIMEOUT = 45          # a menu/list/board after one Space or Back
+DRAFT_CLASS_IMPORT_TIMEOUT = 900         # the import banner itself (450 players in the recording)
+DRAFT_CLASS_ROW_DATE = re.compile(r"\b\d{1,2}/\d{1,2}/\d{4}\b")
+
+
+def _draft_class_card(pilot):
+    """Whether the Week-1 draft-class card is on the hub frame the pilot is standing on.
+
+    `HUB_WEEKLY_DRAFT_CARD` is the catalog's own name for the hub with that card selected. On the
+    plain hub the read is the card's body line (and, when OCR read it whole, the headline): the
+    body is drawn only on the focused card, so it is also the proof that Space will act on this
+    card rather than on `BEARS WEEK` beside it.
+    """
+    if pilot.screen == "HUB_WEEKLY_DRAFT_CARD":
+        return True
+    frame = pilot.frame
+    return bool(frame is not None and (frame.has(DRAFT_CLASS_CARD_BODY)
+                                       or frame.has(DRAFT_CLASS_CARD_HEADLINE)))
+
+
+def _class_file_rows(frame):
+    """The file table's rows, one per DATE cell (M/D/YYYY), as their OCR lines.
+
+    A row is read by its date because every row carries one and no header does, whether Windows
+    OCR keeps the columns apart or joins a row into one line. A table whose dates do not read at
+    all gives no rows, which the job treats as unreadable rather than as `NO FILES`.
+    """
+    return [line for line in (frame.lines if frame is not None else [])
+            if DRAFT_CLASS_ROW_DATE.search(line)]
+
+
+def _importing_players(frame):
+    """The banner's `Importing N players` count, or None when the frame did not read it."""
+    if frame is None:
+        return None
+    found = re.search(r"IMPORTING\s+(\d+)\s+PLAYERS?", frame.text.upper())
+    return int(found.group(1)) if found else None
+
+
+@job("draft-class")
+def select_draft_class(pilot, season, save_dir=None, dry_run=False, stage_fn=None, progress=None):
+    """Stage the season's class and import it through Madden's own Week-1 import (plan U2).
+
+    The route is the one measured from `load_draft.mov` and catalogued in
+    `docs/reference/DRAFT_CLASS_IMPORT_FLOW.md`; every safety rule below is a read the recording
+    made possible:
+
+    * the class is staged first (`draft_class_store.stage`, the fixed `CAREERDRAFT-DRAFTCLASS`),
+      because the game reads the saves folder when the list opens;
+    * the hub's draft-class card is acted on only after its own body line reads, and the card's
+      absence is reported as `already_imported` with no key pressed — after an import the card is
+      gone from the Week-1 row;
+    * on the menu two Downs go to `IMPORT LOCAL FILE` and Space is confirmed there only (the
+      border read must show it selected too); `KEEP AUTO GENERATED ROOKIES` is never confirmed;
+    * on the file list the job requires exactly one row that reads `DRAFTCLASS`; `NO FILES`, two
+      rows, or another file name stop the run with nothing pressed, because the pilot never
+      guesses which class to import;
+    * nothing is pressed through the import banner — the game opens the draft board itself;
+    * the tutorial callout is dismissed with Space only when its own words read, then Back is spent
+      once to the scouting board and once more to the hub, each landing checked by its screen. A
+      Back on the hub opens the quit dialog, so no Back is ever sent from there.
+
+    `--dry-run` (or `dry_run=True`) stages nothing, presses nothing and returns the route it would
+    take. `stage_fn` is the test seam for `draft_class_store.stage`.
+    """
+    season = int(season)
+    saves = save_dir or os.environ.get(draft_class_store.ENV_SAVES_DIR) or DEFAULT_SAVES_DIR
+    stage_fn = stage_fn or draft_class_store.stage
+    try:
+        staged = stage_fn(season, saves, dry_run=dry_run)
+    except SystemExit as exc:
+        return _refuse(str(exc), season=season)
+    if progress is not None:
+        progress.update(staged=staged)
+    if dry_run:
+        print(f"[dry-run] draft-class: would stage {staged['source']} as {staged['target']} "
+              f"({staged['bytes']} bytes), press no key, and walk "
+              + " > ".join(DRAFT_CLASS_ROUTE), flush=True)
+        return {"status": "ok", "season": season, "staged": staged, "entries": None,
+                "selected": None, "players": None, "route": list(DRAFT_CLASS_ROUTE),
+                "dry_run": True}
+
+    frame, screen = pilot.look()
+    if screen not in HUBS:
+        pilot.stop(f"draft-class runs from a loaded franchise's hub, and the frame reads {screen}: "
+                   f"load the franchise (and its Week-1 hub) and run it again", Stuck)
+    if screen not in ("HUB_WEEKLY", "HUB_WEEKLY_DRAFT_CARD"):
+        pilot.goto("HUB_WEEKLY")
+        frame, screen = pilot.look()
+    route = [pilot.screen]
+    if not _draft_class_card(pilot):
+        return {"status": "already_imported", "season": season, "staged": staged, "route": route,
+                "why": (f"the {pilot.screen} row carries no draft-class card: the season's class is "
+                        f"already settled, so nothing was imported and no key was pressed (the "
+                        f"staged copy is left in the saves folder for the next attempt)")}
+
+    # The card's measured action is controller X, the pilot's Space. HUB_WEEKLY forbids Space
+    # (its other cards open their own screens), so this one press is made directly and only after
+    # the card's own body line proved the draft-class card is the focused one — the same bounded
+    # direct press `wait_menu` makes on a boot frame that has no labelled button.
+    pilot.press("select", _confirm=True, wait=1.0)
+    frame, screen = pilot.wait_for("DRAFT_CLASS_MENU", timeout=DRAFT_CLASS_SCREEN_TIMEOUT)
+    route.append(screen)
+    for _ in range(2):                  # the measured route: two Downs, which clamp on the last row
+        pilot.press("down")
+        frame, screen = pilot.look()
+        if screen != "DRAFT_CLASS_MENU":
+            pilot.stop(f"a Down on DRAFT_CLASS_MENU left it for {screen}: the menu moved under "
+                       f"the walk, so IMPORT LOCAL FILE is not confirmed", Stuck)
+    pilot.confirm_on("DRAFT_CLASS_MENU", DRAFT_CLASS_MENU_ROW)
+
+    frame, screen = pilot.wait_for("DRAFT_CLASS_FILES", timeout=DRAFT_CLASS_SCREEN_TIMEOUT)
+    route.append(screen)
+    if frame.has("NO FILES"):
+        pilot.stop(f"the draft-class file list reads NO FILES: {staged['target']} was staged, but "
+                   f"Madden lists no class file, so nothing was imported and no key was pressed "
+                   f"(check the saves folder the game reads)", Stuck)
+    rows = _class_file_rows(frame)
+    if len(rows) != 1:
+        read = " / ".join(line for line in frame.lines if line)[:400]
+        pilot.stop(f"the draft-class file list holds {len(rows)} file row(s), not the one staging "
+                   f"leaves: {read!r}. Another class file is in the saves folder, and the pilot "
+                   f"never guesses which one to import, so no key was pressed", Stuck)
+    if not frame.has(DRAFT_CLASS_STAGED_ROW):
+        read = " / ".join(line for line in frame.lines if line)[:400]
+        pilot.stop(f"the draft-class file list's one row does not read {DRAFT_CLASS_STAGED_ROW} "
+                   f"({read!r}): the staged name is CAREERDRAFT-DRAFTCLASS and another name is "
+                   f"not confirmed", Stuck)
+    entries = len(rows)
+    pilot.confirm_on("DRAFT_CLASS_FILES", DRAFT_CLASS_STAGED_ROW)
+
+    # The import banner draws itself and reports a percentage that overwrites the frame; the game
+    # opens the draft board when it finishes. Nothing is pressed here (there is no overwrite
+    # confirmation in the measured flow), and the board may arrive without the banner being
+    # caught on a look.
+    frame, screen = pilot.wait_for(("DRAFT_CLASS_PROGRESS", "DRAFT_BOARD"),
+                                   timeout=DRAFT_CLASS_SCREEN_TIMEOUT)
+    players = None
+    if screen == "DRAFT_CLASS_PROGRESS":
+        route.append(screen)
+        players = _importing_players(frame)
+        frame, screen = pilot.wait_for("DRAFT_BOARD", timeout=DRAFT_CLASS_IMPORT_TIMEOUT)
+    route.append(screen)
+
+    if any(frame.has(word) for word in DRAFT_CLASS_TUTORIAL):
+        # A first-time franchise draws `Reveal Through Scouting` over the board; Space dismisses it
+        # (JR, 2026-12-14). It is dismissed only when its own words read, and the board must still
+        # be there afterwards.
+        pilot.dismiss("DRAFT_BOARD")
+        frame, screen = pilot.look()
+        if screen != "DRAFT_BOARD":
+            pilot.stop(f"dismissing the draft board's tutorial callout left {screen}, not the "
+                       f"board: handing back rather than pressing on", Stuck)
+    if pilot.screen != "DRAFT_BOARD":
+        pilot.stop(f"the import ended on {pilot.screen}, not the draft board the game opens "
+                   f"itself: no Back is spent from an unread screen", Stuck)
+
+    # Back to the scouting board, then Back to the hub — each hop checked by its own screen, so a
+    # Back is never repeated blind and never sent from the hub (Back there opens the quit dialog).
+    pilot.press("back")
+    frame, screen = pilot.wait_for("SCOUTING_BOARD", timeout=DRAFT_CLASS_SCREEN_TIMEOUT)
+    route.append(screen)
+    pilot.press("back")
+    frame, screen = pilot.wait_for("HUB_WEEKLY", timeout=DRAFT_CLASS_SCREEN_TIMEOUT)
+    route.append(screen)
+    return {"status": "ok", "season": season, "staged": staged, "entries": entries,
+            "selected": DRAFT_CLASS_STAGED_ROW, "players": players, "route": route,
+            "card_after": _draft_class_card(pilot)}
+
+
 JOBS = {"launch": launch, "clone-save": clone_save, "sim-season": sim_season, "advance": advance,
         "watch-game": watch_game, "boot-game": boot_game, "restore-saves": restore_saves_job,
         "catch-up": catch_up, "set-setting": set_setting,
-        "verify-mods": verify_mods, "quit": quit_franchise}
+        "verify-mods": verify_mods, "quit": quit_franchise,
+        "draft-class": select_draft_class}
