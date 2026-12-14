@@ -470,7 +470,7 @@ def default_framing(persona: str) -> str:
 
 
 def figure_phrase(meta: Mapping[str, object]) -> str:
-    """The body sentence for a three-quarter or full-body prompt."""
+    """The body sentence for a three-quarter prompt."""
     persona = meta.get("persona", "man")
     bust = meta.get("bust") if persona == "woman" else meta.get("chest")
     owner = "Her" if persona == "woman" else "His"
@@ -1214,7 +1214,7 @@ def subject(meta: Mapping[str, object], role: Optional[str] = None,
     who = f"a fictional {noun}"
     if race_in_prompt and meta.get("race"):
         who = f"a fictional {race_label(meta['race'])} {noun}"
-    wide = str(framing).strip().lower() in ("three-quarter", "full-body")
+    wide = str(framing).strip().lower() == "three-quarter"
     body = (" " + figure_phrase(meta)) if wide else ""
     noun = "portrait" if wide else "headshot"
     return (
@@ -1460,8 +1460,8 @@ def _add_common(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--framing", default=None,
                         choices=sorted(style.FRAMINGS),
                         help="how much of the person is in frame; the figure "
-                             "sentence is only spoken for three-quarter and "
-                             "full-body")
+                             "sentence is only spoken for a three-quarter crop "
+                             "(a full body belongs to the character profile)")
     parser.add_argument("--role", default=None,
                         help="what the subject is, e.g. 'reporter' (default: the "
                              "persona, 'man' or 'woman')")

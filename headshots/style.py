@@ -32,7 +32,9 @@ EXPRESSION = (
 )
 
 #: How much of the person is in frame. The lighting, lens, backdrop and finish
-#: are shared; only the crop, the pose and the lower garment change.
+#: are shared; only the crop, the pose and the lower garment change. There is
+#: deliberately no full-body crop: a full body is built in the character-profile
+#: pipeline (headshots/*/appearances 04_physique), not by the headshot generator.
 FRAMINGS: dict[str, str] = {
     "headshot": (
         "Framing: head-and-shoulders crop cut off just below the collar, head "
@@ -50,12 +52,6 @@ FRAMINGS: dict[str, str] = {
         "Framing: three-quarter-length crop from the head to just below the hips, "
         "the figure filling about 80% of the frame height, centered, standing "
         "straight and facing the camera with the arms relaxed at the sides."
-    ),
-    "full-body": (
-        "Framing: full-length crop from head to feet, the whole figure inside the "
-        "frame with a little space above the head and below the shoes, centered, "
-        "standing straight and facing the camera with the arms relaxed at the "
-        "sides, feet together and weight even."
     ),
 }
 FRAMING = FRAMINGS["headshot"]

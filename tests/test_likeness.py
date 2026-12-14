@@ -757,7 +757,7 @@ def test_the_figure_is_recorded_even_for_a_headshot():
 def test_the_figure_is_spoken_only_in_a_wide_crop():
     meta = likeness.draw("f", persona="woman", age=31)
     head = likeness.prompt(meta, framing="headshot")
-    body = likeness.prompt(meta, framing="full-body")
+    body = likeness.prompt(meta, framing="three-quarter")
     assert "figure is" not in head
     assert "figure is" in body
     assert "media-day headshot" in head
@@ -766,10 +766,10 @@ def test_the_figure_is_spoken_only_in_a_wide_crop():
 
 def test_a_wide_crop_clothes_the_lower_half():
     body = likeness.prompt(likeness.draw("f", persona="woman", age=31),
-                           framing="full-body")
+                           framing="three-quarter")
     assert "plain dark grey trousers" in body
     assert "no nudity" in body
-    assert "full-length crop" in body
+    assert "three-quarter-length crop" in body
 
 
 def test_the_silhouette_and_the_hips_agree():
