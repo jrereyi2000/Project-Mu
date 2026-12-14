@@ -55,7 +55,7 @@ needed in Book One; **P2** = later books / phone-only voices.
 | P1 | `ohio-state-staff` | OSU HC / WR coach | staff | save | January 2029 |
 | P2 | `nike-collective` | Nike / The Foundation / energy brand | business | profile §NIL | the freshman-year money, Book Two |
 | P2 | `diva-machine` | the media chorus | world | phone layer | phone voices, not novel characters |
-| P2 | `simone-brooks` | Simone Brooks | Oscar-winning actor, Davis's endgame | JR 2026-12-14 | the baddie who melts into a lover girl; ~2038; the power couple |
+| P2 | `mariah-brooks` | Mariah Brooks | Oscar-winning actor, Davis's endgame | JR 2026-12-14 | the baddie who melts into a lover girl; ~2038; the power couple |
 
 ## Strand C — Crawford (Santa Margarita, 2028–29)
 

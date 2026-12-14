@@ -65,7 +65,7 @@ not listed here) · **Departed**.
 | Slug | Name | Tier | Strand | First seen | Status |
 |---|---|---|---|---|---|
 | `camila-pruitt` | Camila Pruitt | 2 | A | 2032 (Carolina) | planned; the database's Panthers beat reporter, Franklin's endgame |
-| `simone-brooks` | Simone Brooks | 2 | B | ~2038 | planned; the Oscar-winning actor, Davis's endgame |
+| `mariah-brooks` | Mariah Brooks | 2 | B | ~2038 | planned; the Oscar-winning actor, Davis's endgame |
 
 ## Departed
 

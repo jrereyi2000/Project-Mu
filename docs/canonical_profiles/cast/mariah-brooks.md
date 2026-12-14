@@ -1,6 +1,6 @@
-# Simone Brooks — Oscar-winning actor (Davis's long-term love)
+# Mariah Brooks — Oscar-winning actor (Davis's long-term love)
 
-**Status:** series bible v0.3 · 2026-12-14 · **name confirmed by JR** ·
+**Status:** series bible v0.4 · 2026-12-14 · **name changed to Mariah by JR** ·
 personality reworked to JR's direction (the baddie girl boss who melts
 into a lover girl) · **appearance not invented** (JR designs every face
 and will supply the image) · planned first appearance ~2038
@@ -19,7 +19,7 @@ completely, into the biggest lover girl alive.
 
 ## Identity
 
-- **Full name / goes by:** Simone Brooks / Simone (no mononym, no beauty
+- **Full name / goes by:** Mariah Brooks / Mariah (no mononym, no beauty
   brand; the work is the name)
 - **Born / age:** June 2, 2011, Los Angeles · 27 in 2038
 - **Hometown / current city:** Los Angeles (Leimert Park) / New York and
