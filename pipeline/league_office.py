@@ -86,6 +86,10 @@ stage belongs; the weekly `step_gm` never sees an offseason run. Optional: a fai
          is left to Madden's FA prep).
      FREE_AGENCY (waves 1-2), COMBINE (wave 3)  cpu_offers for the wave, free_agency_engine.run_wave,
          signings_from_decisions (offers' statuses updated after the write).
+     COMBINE  after the stage's own work, step_combine_tryouts plans and records the coming class's combine position
+         tryouts (POSITION_TRYOUTS_PLAN §2.4-§2.5, D4): scouting_tryouts.plan + record(apply=True), logging one line
+         per tryout or "no combine tryouts"; a class whose tryout events already exist is skipped (idempotent); a dry
+         run prints the plan and writes nothing.
      PRO_DAY  only the every-stage items.
      DRAFT  every pick from the owner's team board (scout_team_boards, newest step), JR's own picks from the war room
          (scout_draft_picks JR_TEAM), else Madden's board order; each drafted prospect signed with
@@ -2960,6 +2964,41 @@ def step_staff(plan, cur, snapshot):
         plan.warn(f"staff portrait skipped {skip['person']}: {skip['reason']}")
 
 
+def step_combine_tryouts(plan, cur, dry_run=False):
+    """Combine position tryouts (POSITION_TRYOUTS_PLAN §2.4-§2.5; PROJECT_SPEC §3.3g, §2.21a): after the COMBINE
+    stage's own work, plan the coming class's tryouts and record them (the COMBINE scout_events rows, the
+    draft_prospects position/OVR move and the board re-rank). Idempotent: a class whose tryout events already exist is
+    skipped; a class with no candidates logs \"no combine tryouts\" and writes nothing; a dry run prints the plan and
+    writes nothing."""
+    from pipeline import scouting_tryouts
+    draft_season = plan.season + 1
+    existing, _used = scouting_tryouts._existing_combine_events(cur, draft_season)
+    if existing:
+        log.info("combine tryouts: class %s already has %d tryout event(s); skipped", draft_season, len(existing))
+        plan.db["combine_tryouts"] = {"draft_season": draft_season, "candidates": 0, "written": 0,
+                                      "skipped_existing": True}
+        return plan.db["combine_tryouts"]
+    result = scouting_tryouts.plan(cur, draft_season)
+    candidates = list(result.get("candidates") or ())
+    if not candidates:
+        log.info("combine tryouts: no combine tryouts for class %s", draft_season)
+        plan.db["combine_tryouts"] = {"draft_season": draft_season, "candidates": 0, "written": 0}
+        return plan.db["combine_tryouts"]
+    if dry_run:
+        for candidate in candidates:
+            log.info("combine tryout plan: %s %s -> %s (OVR %s -> %s)",
+                     candidate.get("name") or candidate.get("prospect_key"), candidate.get("from_position"),
+                     candidate.get("to_position"), candidate.get("ovr_before"), candidate.get("ovr_after"))
+        plan.db["combine_tryouts"] = {"draft_season": draft_season, "candidates": len(candidates), "written": 0,
+                                      "dry_run": True}
+        return plan.db["combine_tryouts"]
+    rep = scouting_tryouts.record(cur, draft_season, result["step"], candidates, apply=True, log=log.info)
+    plan.db["combine_tryouts"] = {"draft_season": draft_season, "candidates": len(candidates),
+                                  "written": rep.get("written", 0), "moved": rep.get("moved", 0),
+                                  "step": result.get("step")}
+    return plan.db["combine_tryouts"]
+
+
 def step_draft(plan, slots, boards, jr, seed, comp_schedule=None):
     """Plan every pick from the team boards (JR's from the war room) without writing signings at DRAFT (M-3557).
     Madden sims the draft at DRAFT -> UDFA, and `step_redraft` at UDFA overrides Madden's picks with
@@ -3810,7 +3849,7 @@ def compose(edits, progression_doc, released=(), moved=None, mismatched=(), expe
 
 
 # ------------------------------------------------------------- plan_stage ----
-def plan_stage(cur, snapshot, stage, seed, deps=None, wave=None, state=None, source_fingerprint=None):
+def plan_stage(cur, snapshot, stage, seed, deps=None, wave=None, state=None, source_fingerprint=None, dry_run=False):
     """Plans one stage: {"stage", "wave", "season", "week", "edits" (the ONE combined save_writer document),
     "edits_hash" (its canonical hash), "league_edits" (the league office's own part), "prepared" (the progression
     envelope, unchanged, or None), "progression" (what it was asked), "summary", "drift", "deferred", "warnings",
@@ -3973,6 +4012,10 @@ def plan_stage(cur, snapshot, stage, seed, deps=None, wave=None, state=None, sou
         plan.step("cut-down", step_cutdown, plan, deps, cur, seed)
         plan.step("practice squad", step_practice_squad, plan, deps, cur, seed,
                   phases=("PS_PROMOTE", "RELEASE", "SIGN"))
+    # Combine position tryouts: once per class at the COMBINE stop, after the stage's own work (D4, POSITION_TRYOUTS_PLAN
+    # §2.4-§2.5). Idempotent through the class's own COMBINE tryout events; a dry run prints the plan and writes nothing.
+    if stage == COMBINE:
+        plan.step("combine tryouts", step_combine_tryouts, plan, cur, dry_run)
     # The coaching staff write: the first offseason stop and every later one while the save still differs
     # (COACH_SAVE_WRITES_PLAN §2.6; plan_staff_edits returns an empty list once the save matches Mu).
     if stage in STAFF_STAGES or (mirror is not None and mirror.staff_changed and stage == REGULAR_WEEK):
@@ -4047,6 +4090,8 @@ def plan_stage(cur, snapshot, stage, seed, deps=None, wave=None, state=None, sou
     if plan.db.get("draft_plan") is not None:
         summary["draft_plan"] = plan.db["draft_plan"]
         summary["draft_class_pgids"] = plan.db.get("draft_class_pgids") or []
+    if plan.db.get("combine_tryouts") is not None:
+        summary["combine_tryouts"] = plan.db["combine_tryouts"]
     return {"stage": stage, "wave": plan.wave, "season": season, "week": week, "calendar_year": calendar,
             "seed": seed, "edits": edits, "edits_hash": canonical_hash(edits), "league_edits": league_edits,
             "prepared": prepared, "progression": prog_info, "summary": summary, "drift": drift,
@@ -5000,7 +5045,8 @@ def run(cur, snapshot, save_path, stage="auto", dry_run=False, confirm_franchise
     gm_stages = plan_gm_offseason_stage(cur, stage, dry_run)   # a dry run plans too; its rows roll back below
     retrying_offseason_start = _offseason_start_needs_retry(cur, meta["season"], stage)
     try:
-        plan = plan_stage(cur, snapshot, stage, seed, deps=deps, wave=wave, state=state, source_fingerprint=input_sha)
+        plan = plan_stage(cur, snapshot, stage, seed, deps=deps, wave=wave, state=state, source_fingerprint=input_sha,
+                          dry_run=dry_run)
     except Exception as e:
         conn.rollback()                          # nothing prepared survives
         if run_id is not None:
