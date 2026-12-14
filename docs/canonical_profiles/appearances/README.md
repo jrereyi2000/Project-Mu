@@ -123,10 +123,12 @@ python3 -m tools.appearance_packets ingest        # take downloads from _drops/
 ```
 
 Each packet folder holds `01_…`, `02_…` in order, `prompt.txt`, `save_as.txt`
-and `packet.md`. The human uploads the images in order, pastes the prompt, runs
-once, renames the download to `save_as`, drops it in `_drops/`, then runs
-`ingest`, which verifies the PNG, moves it to the canonical path, records
-provenance and refreshes the preview. `packets/` and `_drops/` are git-ignored.
+and `packet.md`. `build` also writes `packets/prompts.md`, a single file with
+every pending prompt, its image order and its save-as name. The human uploads
+the images in order, pastes the prompt, runs once, renames the download to
+`save_as`, drops it in `_drops/`, then runs `ingest`, which verifies the PNG,
+moves it to the canonical path, records provenance and refreshes the preview.
+`packets/` and `_drops/` are git-ignored.
 
 ## Runner
 

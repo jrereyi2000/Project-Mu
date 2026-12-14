@@ -50,6 +50,7 @@ def build(character: str | None = None) -> int:
     PACKETS.mkdir(parents=True, exist_ok=True)
     DROPS.mkdir(parents=True, exist_ok=True)
     rows = []
+    sheet = []
     for job in pending(character):
         slug, name = job["id"].split("/", 1)
         folder = PACKETS / job["id"].replace("/", "__")
@@ -95,13 +96,57 @@ def build(character: str | None = None) -> int:
                 "output": output_rel,
             }
         )
+        sheet.append(
+            {
+                "job": job["id"],
+                "folder": folder.name,
+                "images": images,
+                "save_as": save_as,
+                "output": output_rel,
+                "prompt": job["prompt"],
+            }
+        )
         print(f"packet  {folder}")
     with (PACKETS / "index.csv").open("w", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=list(rows[0].keys()) if rows else
                                 ["job", "character", "job_name", "images", "save_as", "output"])
         writer.writeheader()
         writer.writerows(rows)
+    write_prompt_sheet(sheet)
     return len(rows)
+
+
+def write_prompt_sheet(sheet: list[dict]) -> None:
+    """One copy-paste file with every prompt and its save-as name."""
+    lines = [
+        f"# Appearance prompts ({len(sheet)} pending)",
+        "",
+        "For each job: upload the images in the order listed, paste the prompt,",
+        "run once, save the result under the save-as name, drop it in",
+        "`docs/canonical_profiles/appearances/_drops/` and run",
+        "`python3 -m tools.appearance_packets ingest`.",
+        "",
+        "---",
+        "",
+    ]
+    for item in sheet:
+        lines += [
+            f"## {item['job']}",
+            f"Packet: `{item['folder']}/`  ·  Save as: `{item['save_as']}`",
+            "",
+            "Images, in this order:",
+        ]
+        lines += [f"{i}. `{name}`" for i, name in enumerate(item["images"], 1)]
+        lines += [
+            "",
+            "```",
+            item["prompt"],
+            "```",
+            "",
+            "---",
+            "",
+        ]
+    (PACKETS / "prompts.md").write_text("\n".join(lines))
 
 
 def make_zips() -> None:
