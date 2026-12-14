@@ -53,9 +53,10 @@ Two causes, both outside this measurement and neither repaired in the RPLY datab
    would be needed; do not do it)"). `madden_mu2026` and `madden_2036` have no such rows today; they would
    have lost lines after their first loaded offseason.
 2. **An un-ingested chunk of 2027.** Seven team-games have no lines at all for one side — CIN week 1, GB
-   week 2, LV week 3, PIT week 4, KC week 5, IND week 7, CLE week 8 — and D. Henry's 2027 BAL weeks 1–8
-   (114 carries by his surviving season line) are missing although he did not retire until 2028. Their
-   cause is **not traced** (§6.3); they are carried as explicit caveats, not silently dropped.
+   week 2, LV week 3, PIT week 4, KC week 5, IND week 7, CLE week 8, 169 carries between them — and
+   D. Henry's 2027 BAL weeks 1–8 (114 carries by his surviving season line) are missing although he did not
+   retire until 2028. So the 2027 gap is **not** all wiped retiree lines (`audit-cp` M-4819). Their cause is
+   **not traced** (§6); they are carried as explicit caveats, not silently dropped.
 
 **Restoring what is provable.** Because the season row survives a wiped game line, a player-season whose
 `season_stats` carries exceed *all* the game-line carries stored for him that season lost carries. The
@@ -63,7 +64,7 @@ script attributes that difference to the only team he has lines for that season,
 team when he has no lines at all (a retiree), and never trusts the season row's `team_id` for a player who
 does have lines (a re-ingest rewrites it to his latest team). That restores **43 player-seasons and 785
 carries**; 24 carries stay unattributable (season rows with no team) and 4 team-seasons keep a residual
-gap (§6.3). Only carries are restored: receptions and downs played are not, so the reception and
+gap (§6). Only carries are restored: receptions and downs played are not, so the reception and
 downs-share rows stay as measured.
 
 **Why the game lines, not `season_stats`/`season_stat_general`.** The season tables cannot attribute a
