@@ -207,3 +207,4 @@ Shared files (orchestrator only): `PROJECT_SPEC.md`, this plan, `CLAUDE.md`.
 
 | Unit | Wave | Branch | Worktree | Result | Merge |
 |---|---|---|---|---|---|
+| U1 | 1 | u1-tryout-rule | /home/jrereyi/mu-worktrees/u1-tryout-rule | merged | 9889b092 |
