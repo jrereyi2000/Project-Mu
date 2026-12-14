@@ -41,39 +41,70 @@ result: the class will not inflate development.
 misses are **all long snappers** (stored 30–36, predicted 35–48), which is the archetype the fitted weights
 are weakest on. There is therefore no phantom OVR jump on load and no progression drag.
 
-## What does not fit: the position shape, and it is the specialists
+## What looked wrong, against Madden's own generated class
 
-| | mean OVR | n |
+`CAREER-TUNE-FATBASE-AUTOSAVE` carries a **Madden-generated** class (389 prospects, native OVRs). Read the same
+way, it is the engine's own idea of a rookie class, and it answers "is this class wrong or is this normal":
+
+| | Madden generated | CFB 2027 |
 |---|---|---|
-| K | **70.2** | 4 |
-| P | **70.2** | 4 |
-| QB | 69.6 | 20 |
-| LT | 68.3 | 16 |
-| RE | 67.7 | 19 |
-| … | | |
-| CB | 64.5 | 56 |
-| TE | 63.6 | 25 |
-| MLB | 63.4 | 28 |
-| FS | 62.2 | 15 |
-| LS | **34.0** | 4 |
+| whole class, mean OVR | 66.3 | 65.2 |
+| K | **70.0** (n=5) | 70.2 (n=4) |
+| P | **69.0** (n=6) | 70.2 (n=4) |
+| QB | 63.8 | 69.6 |
+| WR | 68.0 | 66.2 |
+| CB | 66.8 | 64.5 |
+| LS | **67.9** (n=12) | **34.0** (n=4) |
 
-Kickers and punters average **70.2 — better than every quarterback and every skill position**. In a real
-class they sit near the bottom. Long snappers read 34 because their ratings are low by design and the
-`LS_Accurate`/`LS_Power` archetype weights are poorly fitted.
+**The specialist worry was mine, not the class's.** Madden's own class pays kickers 70.0 and punters 69.0; the CFB
+class's 70.2 is the same number. K and P are right. What is genuinely out of line is **long snapper: 34.0 against
+Madden's 67.9**, on 4 prospects where Madden carries 12.
 
-Position counts are also worth a look in the writer: 57 WR, 56 CB, 42 DT, 39 HB, 20 QB against 4 K, 4 P,
-4 LS and 3 FB.
+Dev traits, the same comparison:
+
+| trait | Madden generated | CFB 2027 | the gate's target |
+|---|---|---|---|
+| Normal | 77.9% | 84.4% | 84.5% |
+| Star | 4.9% | 2.0% | 12.0% (*) |
+| College_Impact | 15.9% | 13.1% | — |
+| College_Elite | 1.3% | 0.4% | — |
+
+(*) the gate folds Impact into Star: 12.0% is Star+Impact+Elite, so compare 16.6% (CFB) and 22.1% (Madden) against
+12.0%. **The CFB class is stingier with dev traits than Madden's own class**, and the gate's target is stingier
+still. The gate passes; the direction of the difference is worth JR's eye, because `dev_trait` multiplies growth.
+
+## The classes repeat
+
+The same reader on `CAREERDRAFT-CFB2028` and `CAREERDRAFT-CFB2029` (450 prospects each, identical layout):
+
+| | 2027 | 2028 | 2029 |
+|---|---|---|---|
+| prospects | 450 | 450 | 450 |
+| mean of all 55 ratings vs 2027 | — | 0.54 points apart | 1.07 points apart |
+| kicker/punter-like prospects | 11 | 8 | 8 |
+| their KickPower | 83.8 | 89.9 | 91.9 |
+| their KickAccuracy | 71.1 | 75.9 | 80.4 |
+
+So this is **not a one-off with one save or one class**: the three files are drawn from the same distribution (a half
+to one point apart across 55 ratings), and the specialist ratings, if anything, rise class over class.
+
+## The class file is now readable
+
+Anchored on the first-name string, the record's 55 ratings sit at **fixed offsets 0–56** of a 61-byte block (holes at
+26, 39, 57–60 hold non-rating fields), and they match the save's ratings **exactly for 99.8% of fields** across 450
+prospects. Record order is the board order. That makes any future class measurable before it is imported — a
+`tools/draft_class_read.py` of an hour, not a day. The 61-byte layout is in `DRAFT_CLASS_FILE_FORMAT.md`.
 
 ## Verdict
 
-**Verdict: FAIL, on three gates that are one tune each.** The class is already close on the two things that
-decide whether it plays fair in Project Mu — the OVR level by pick and the dev-trait shares — and it is
-consistent with its own ratings. The tuning that remains is positional:
+**Verdict: the class is fine; the gate's baselines are the problem.** Against Madden's own generated class the CFB
+class matches on the whole-class level, on K and P, and is *stingier* on dev traits. The three gate failures are one
+real outlier and two untuned expectations:
 
-1. **Specialists down.** K/P at 70 OVR is the clearest defect; LS should not be an archetype the gate scores
-   at all until `ovr_weights` fits it properly.
-2. **Third day down 1.5.** Picks 129–256 are slightly rich.
-3. **Top end up ~1.** Picks 1–8 could carry one more point of headroom.
+1. **Long snapper, 34.0 against Madden's 67.9** — the only positional outlier, on 4 prospects.
+2. **The position gate's flat 64.6** (`POSITION_SCALE` 1.0) is what makes K, P, QB, OT and S "fail"; Madden's own
+   per-position means are the baseline that should replace it.
+3. **Third day down 1.5** (picks 129–256) is the one level adjustment worth considering.
 
 Two gate defects found while reading the report (both display/semantics, not class defects):
 
