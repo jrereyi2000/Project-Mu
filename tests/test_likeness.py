@@ -1,0 +1,200 @@
+"""Tests for the likeness compiler (tools/likeness.py) and the fixed style."""
+
+from __future__ import annotations
+
+import pytest
+
+from headshots import style
+from tools import likeness
+
+
+# ---------------------------------------------------------------------------
+# style
+# ---------------------------------------------------------------------------
+
+def test_style_has_no_orientation_or_aspect_words():
+    text = style.build_prompt("A person.", garment="tee")
+    for banned in ("landscape", "portrait orientation", "4:3", "3:4", "aspect"):
+        assert banned not in text.lower()
+
+
+def test_style_is_identical_between_the_two_garments():
+    tee = style.build_prompt("A person.", garment="tee")
+    jersey = style.build_prompt("A person.", garment="jersey",
+                                slots={"TEAM": "Panthers", "PRIMARY": "Blue",
+                                       "PRIMARY_HEX": "#0085CA",
+                                       "SECONDARY": "Black",
+                                       "SECONDARY_HEX": "#101820"})
+    tail_tee = tee.split("\n\n")[2:]
+    tail_jersey = jersey.split("\n\n")[2:]
+    assert tail_tee == tail_jersey
+
+
+def test_tee_garment_is_a_plain_white_crew_neck():
+    text = style.build_prompt("A person.", garment="tee")
+    assert "plain white crew-neck t-shirt" in text
+    assert "jersey" not in text
+
+
+def test_jersey_garment_still_needs_its_slots():
+    with pytest.raises(ValueError):
+        style.garment_text("jersey")
+
+
+def test_unknown_garment_is_refused():
+    with pytest.raises(ValueError):
+        style.garment_text("cardigan")
+
+
+def test_settings_line_records_call_settings():
+    line = style.settings_line()
+    for field in ("model=", "quality=max", "size=auto", "complexity=high"):
+        assert field in line
+
+
+# ---------------------------------------------------------------------------
+# draw
+# ---------------------------------------------------------------------------
+
+def test_same_slug_same_person():
+    first = likeness.draw("crawford", persona="man", age=27)
+    second = likeness.draw("crawford", persona="man", age=27)
+    assert first == second
+
+
+def test_different_slugs_are_different_people():
+    a = likeness.draw("crawford", persona="man", age=27)
+    b = likeness.draw("franklin", persona="man", age=27)
+    assert likeness.subject(a) != likeness.subject(b)
+
+
+def test_hair_version_moves_hair_only():
+    one = likeness.draw("tonya", persona="woman", age=43)
+    two = likeness.draw("tonya", persona="woman", age=43, hair_version=2)
+    assert one["hair"] != two["hair"]
+    for field in ("tone", "undertone", "jaw", "nose", "eye_color", "build"):
+        assert one[field] == two[field]
+
+
+def test_pins_win_over_the_draw():
+    meta = likeness.draw("tonya", persona="woman", age=43,
+                         pins={"tone": "deep brown", "build": "soft",
+                               "eye_color": "brown"})
+    assert meta["tone"] == "deep brown"
+    assert meta["build_key"] == "soft"
+    assert meta["eye_color"] == "brown"
+
+
+def test_unknown_pin_is_refused():
+    with pytest.raises(ValueError):
+        likeness.draw("x", pins={"hat": "fedora"})
+
+
+def test_woman_has_no_facial_hair_and_she_pronouns():
+    meta = likeness.draw("tonya", persona="woman", age=43)
+    assert meta["facial"] == "clean-shaven"
+    text = likeness.prompt(meta)
+    assert "She is" in text
+    assert "beard" not in text
+    assert "stubble" not in text
+
+
+def test_man_draws_facial_hair_within_the_table():
+    values = {likeness.draw(f"man-{i}", persona="man", age=30)["facial"]
+              for i in range(40)}
+    assert values <= {p for p, _ in likeness.FACIAL_MAN}
+
+
+def test_children_and_young_teens_have_no_beard():
+    for age in (8, 12, 14):
+        for index in range(6):
+            meta = likeness.draw(f"kid-{age}-{index}", persona="man", age=age)
+            assert meta["facial"] == "clean-shaven"
+    for index in range(12):
+        meta = likeness.draw(f"teen-{index}", persona="man", age=16)
+        assert meta["facial"] in ("clean-shaven", "light stubble")
+
+
+@pytest.mark.parametrize("age", [8, 15, 24, 43, 56, 72])
+def test_every_age_band_produces_a_cue(age):
+    meta = likeness.draw(f"age-{age}", persona="woman", age=age)
+    assert meta["age_cue"]
+    assert meta["age_cue"] != likeness.AGE_BANDS[-1][1] or age >= 70
+
+
+def test_measurements_pick_the_build():
+    meta = likeness.draw("lineman", persona="man", age=26, height_in=77,
+                         weight_lb=320)
+    assert meta["build_key"] == "heavy"
+
+
+# ---------------------------------------------------------------------------
+# anchors, block, prompt
+# ---------------------------------------------------------------------------
+
+def test_anchors_are_five_to_eight_and_have_no_clothing():
+    for index in range(20):
+        meta = likeness.draw(f"anchors-{index}", persona="woman", age=30)
+        assert 5 <= len(meta["anchors"]) <= 8
+        joined = " ".join(meta["anchors"]).lower()
+        for prop in ("ring", "lanyard", "shirt", "blazer", "sneaker", "watch"):
+            assert prop not in joined
+
+
+def test_prompt_carries_the_fixed_style_and_the_tee():
+    text = likeness.prompt(likeness.draw("tonya", persona="woman", age=43))
+    assert "plain white crew-neck t-shirt" in text
+    assert "head-and-shoulders crop" in text
+    assert "85mm lens at f/5.6" in text
+    assert "seamless pure white" in text
+    assert "no logos" in text.lower()
+    assert "landscape" not in text.lower()
+
+
+def test_prompt_has_no_wardrobe_or_props():
+    text = likeness.prompt(likeness.draw("sadie", persona="woman", age=24))
+    for prop in ("lanyard", "signet", "notebook", "blazer", "sneaker", "heels"):
+        assert prop not in text.lower()
+
+
+def test_reference_images_are_labelled_and_pin_the_anchors():
+    meta = likeness.draw("child", persona="man", age=9)
+    text = likeness.prompt(
+        meta, reference_labels=["image 1 is the subject's mother",
+                                "image 2 is the subject's father"])
+    assert "image 1 is the subject's mother" in text
+    assert "Must survive every generation" in text
+    assert meta["anchors"][0] in text
+
+
+def test_block_has_the_template_fields():
+    meta = likeness.draw("tonya", persona="woman", age=43)
+    text = likeness.prompt(meta)
+    rendered = likeness.block(meta, text)
+    for field in ("Height / weight / build", "Face", "Skin tone / complexion",
+                  "Hair", "Eyes", "Distinguishing features", "Visual anchors",
+                  "Generation prompt", "Negative list", "References", "Settings",
+                  "Approved reference image"):
+        assert f"**{field}:**" in rendered
+    # Wardrobe and posture are story material, not headshot material.
+    assert "Wardrobe" not in rendered
+    assert "Posture" not in rendered
+
+
+def test_block_for_a_generated_person_passes_check():
+    meta = likeness.draw("tonya", persona="woman", age=43)
+    rendered = likeness.block(meta, likeness.prompt(meta))
+    assert likeness.check(rendered) == []
+
+
+def test_check_reports_the_real_problems():
+    block = "\n".join([
+        "## Appearance",
+        "- **Visual anchors:** one; two",
+        "- **Generation prompt:** \"landscape orientation, 4:3, a face\"",
+    ])
+    problems = " ".join(likeness.check(block))
+    assert "visual anchors: 2" in problems
+    assert "Negative list" in problems
+    assert "orientation/aspect" in problems
+    assert "fixed framing block" in problems

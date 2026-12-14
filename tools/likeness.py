@@ -1,0 +1,722 @@
+"""Likeness compiler -- draw a person, print a paste-ready headshot prompt.
+
+The player headshot generator (``headshots/headshot_appearance_generator.py``)
+answers "what does this player look like?" from weighted tables, seeded on the
+name so the same player is always the same person. This is the same idea for
+anyone who is not a player: a character, a parent, a partner, a side character
+whose face nobody has described yet.
+
+It draws only what a head-and-shoulders studio photograph can show -- skin,
+hair, face, eyes, build, age -- and prints:
+
+* a **likeness block** in the shape of ``docs/canonical_profiles/cast/TEMPLATE.md``
+  (visual fields, anchors, generation prompt, negative list, references,
+  settings), and
+* the **prompt** itself, built on the fixed style in ``headshots/style.py``,
+  so the picture is framed, lit and cropped exactly like a player headshot and
+  differs only by the garment.
+
+Wardrobe, props and accessories are deliberately **not** drawn and never enter
+the prompt: a studio headshot is a face, and a block that carries a lanyard and
+a signet ring will fight its own negative list.
+
+Usage:
+    python3 -m tools.likeness draft --slug sadie --persona woman --age 24
+    python3 -m tools.likeness prompt --slug crawford --persona man --age 27 \
+        --ref "mother=photo.png" --ref-labels "image 1 is the subject's mother"
+    python3 -m tools.likeness draft --slug tonya --age 43 --variants 3
+    python3 -m tools.likeness check --file block.md
+
+Determinism: seeded on the slug, one stream per axis, so ``--hair-version 2``
+re-rolls the hair and nothing else, exactly like the player generator.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import random
+import re
+import sys
+from typing import Dict, List, Mapping, Optional, Sequence, Tuple
+
+from headshots import style
+
+# ---------------------------------------------------------------------------
+# Tables. Weighted estimates: tune to taste, they are the drawing, not a rule.
+# ---------------------------------------------------------------------------
+
+TONES = ["light", "light-olive", "medium tan", "medium-deep brown", "deep brown"]
+TONE_W = [40, 12, 20, 16, 12]
+
+UNDERTONES = [("warm", 34), ("neutral", 26), ("cool", 20), ("golden", 12),
+              ("olive", 8)]
+
+HAIR_TEXTURES = ["straight", "wavy", "curly", "coily"]
+TEXTURE_W = [
+    [55, 30, 13, 2],    # light
+    [45, 30, 22, 3],    # light-olive
+    [30, 25, 30, 15],   # medium tan
+    [8, 12, 25, 55],    # medium-deep brown
+    [3, 5, 12, 80],     # deep brown
+]
+
+HAIR_STYLES: Dict[str, Dict[str, List[str]]] = {
+    "straight": {
+        "man": [
+            "a buzz cut", "closely cropped hair", "a short crew cut",
+            "a military high-and-tight", "an ivy league cut",
+            "a short side part", "a short textured crop",
+            "short slicked-back hair", "medium-length swept-back hair",
+            "an undercut with a longer top swept to the side", "a flat top",
+            "messy short hair with a forward fringe", "short spiky hair",
+            "a shaved bald head",
+        ],
+        "woman": [
+            "ear-length hair tucked behind the ears",
+            "shoulder-length straight hair worn loose",
+            "shoulder-length hair pulled into a low bun", "a blunt chin-length bob",
+            "a long centre-parted style", "a sleek low ponytail",
+            "a high ponytail", "a French braid over one shoulder",
+            "long hair in a loose braid", "a short pixie cut",
+            "a chin-length bob with side-swept bangs",
+            "hair pulled back into a low twist",
+            "a middle part with face-framing layers",
+        ],
+    },
+    "wavy": {
+        "man": [
+            "short wavy hair", "tapered sides with a wavy top",
+            "a low fade with a wavy top", "a short wavy side part",
+            "medium-length wavy hair swept back", "messy medium-length waves",
+            "slicked-back waves", "wavy hair pushed off the forehead",
+            "shoulder-length wavy hair", "a buzz cut", "a shaved bald head",
+        ],
+        "woman": [
+            "short wavy hair tucked behind the ears",
+            "a shoulder-length wavy bob", "loose beachy waves worn long",
+            "wavy hair in a low ponytail", "wavy hair in a messy bun",
+            "a deep side part with soft waves",
+            "long waves with a few face-framing strands",
+            "shoulder-length waves pulled back with a clip",
+        ],
+    },
+    "curly": {
+        "man": [
+            "short tight curls", "a low fade with defined curls on top",
+            "a curly undercut", "a medium-length curly top with faded sides",
+            "a curly mop", "loose curls swept back", "a short curly crop",
+            "a buzz cut", "a clean-shaved bald head",
+        ],
+        "woman": [
+            "short curls worn loose", "a shoulder-length curly bob",
+            "a curly high ponytail", "curls defined and worn long", "a curly puff",
+            "curls piled into a loose updo",
+            "a curly undercut with a longer top",
+            "ringlets framing the face",
+        ],
+    },
+    "coily": {
+        "man": [
+            "a low fade with short curls", "a short natural afro",
+            "a high-top fade", "a tapered afro", "low-cut waves", "short twists",
+            "faded sides with a twisted top", "short locs", "locs pulled back",
+            "freeform locs", "cornrows", "a buzz cut", "a clean-shaved bald head",
+        ],
+        "woman": [
+            "a short natural afro", "a medium afro", "a tapered afro", "cornrows",
+            "box braids to the shoulder", "long box braids",
+            "shoulder-length locs", "locs pulled back into a bun", "a high puff",
+            "twists worn long", "a twist-out", "finger waves",
+            "a low bun of braids",
+        ],
+    },
+}
+
+BALD_STYLES = {"a buzz cut", "a shaved bald head", "a clean-shaved bald head",
+               "closely cropped hair"}
+
+HAIR_COLORS = ["black", "dark brown", "medium brown", "light brown",
+               "dirty blond", "blond", "auburn"]
+COLOR_W = [
+    [6, 28, 28, 12, 13, 8, 5],     # light
+    [20, 40, 25, 8, 4, 1, 2],      # light-olive
+    [40, 40, 15, 3, 1, 0, 1],      # medium tan
+    [75, 22, 3, 0, 0, 0, 0],       # medium-deep brown
+    [92, 8, 0, 0, 0, 0, 0],        # deep brown
+]
+
+DYE_CHANCE = {"man": 0.03, "woman": 0.10}
+DYE_COLORS_LIGHT = ["bleached blond", "platinum blond", "copper red"]
+DYE_COLORS_DEEP = ["honey-brown highlights", "a copper tint"]
+
+FACIAL_MAN = [("clean-shaven", 45), ("light stubble", 20),
+              ("a short trimmed beard", 25), ("a full beard", 10)]
+# Women get no facial-hair draw at all; the field stays "clean-shaven".
+
+FACE_SHAPES = [("oval", 18), ("round", 14), ("square", 12), ("heart-shaped", 12),
+               ("diamond", 8), ("rectangular", 16), ("long", 10), ("oblong", 10)]
+
+JAW = [("a soft, rounded jawline", 18), ("an ordinary jawline", 34),
+       ("a strong, squared jawline", 26), ("a tapered jawline", 12),
+       ("a wide jaw", 10)]
+
+NOSE = [("a straight nose", 30), ("a slightly broad nose", 18),
+        ("a narrow nose", 14), ("a slightly crooked nose", 12),
+        ("an upturned nose", 10), ("a prominent nose", 16)]
+
+MOUTH = [("a wide mouth", 20), ("a small mouth", 14), ("full lips", 22),
+         ("thin lips", 14), ("an even, medium mouth", 30)]
+
+BROWS = [("straight brows", 22), ("arched brows", 18), ("thick brows", 16),
+         ("sparse brows", 10), ("sharply angled brows", 14),
+         ("heavy brows", 10), ("light brows", 10)]
+
+EYE_SHAPES = [("almond-shaped", 26), ("round", 16), ("hooded", 14),
+              ("deep-set", 14), ("wide-set", 14), ("close-set", 8),
+              ("upturned", 8)]
+
+# Eye colour by tone bracket (same order as TONES), brown dominating deeper tones.
+EYE_COLOR_W = [
+    [10, 20, 16, 18, 24, 8, 4],     # light
+    [12, 26, 16, 16, 20, 6, 4],     # light-olive
+    [22, 34, 14, 8, 14, 4, 4],      # medium tan
+    [42, 44, 8, 3, 1, 0, 2],        # medium-deep brown
+    [56, 40, 4, 0, 0, 0, 0],        # deep brown
+]
+EYE_COLORS = ["brown", "dark brown", "hazel", "green", "blue", "grey", "amber"]
+
+CHEEKBONES = [("high cheekbones", 24), ("flat cheekbones", 18),
+              ("prominent cheekbones", 22), ("soft cheeks", 20),
+              ("sculpted cheekbones", 16)]
+
+SKIN = [("clear, even skin", 14), ("normal skin with minor imperfections", 40),
+        ("faint blemishes", 20), ("freckles", 12),
+        ("slightly uneven tone", 14)]
+
+MARKS = [("a beauty mark beside the mouth", 12),
+         ("a small scar on the chin", 8),
+         ("a dimple in one cheek", 10),
+         ("a slightly broken, once-set nose", 6),
+         ("freckles across the nose and cheekbones", 18),
+         ("a birthmark on the jaw", 6)]
+MARK_CHANCE = 0.22
+
+BUILDS: Dict[str, Tuple[str, int]] = {
+    "slim": ("slim build, narrow shoulders, a lean neck", 12),
+    "lean": ("lean build, slim neck, narrow shoulders, a defined jaw", 14),
+    "athletic": ("athletic build, moderately broad shoulders, a trained physique", 20),
+    "compact": ("compact, solid build, short-necked and sturdy", 12),
+    "stocky": ("stocky build, thick through the chest, a strong neck", 10),
+    "soft": ("soft, rounded build, a fuller face", 10),
+    "muscular": ("muscular build, thick neck, very broad shoulders", 10),
+    "heavy": ("heavy build, a thick neck, a full round face", 6),
+    "long-limbed": ("tall, long-limbed build, sloping shoulders", 6),
+}
+
+# ---------------------------------------------------------------------------
+# Age, attractiveness
+# ---------------------------------------------------------------------------
+
+# (highest age the band covers, cue) -- each cue reads after "He/She is ...".
+AGE_BANDS: List[Tuple[int, str]] = [
+    (12, "school-age, a child's soft, round face"),
+    (15, "early teens, a soft, unformed face"),
+    (19, "late teens"),
+    (22, "a young face, early 20s"),
+    (26, "mid-20s"),
+    (30, "late 20s, a settled adult face"),
+    (34, "early 30s, faint fine lines around the eyes"),
+    (39, "mid-30s, visible smile lines"),
+    (44, "early 40s, defined lines around the eyes and mouth"),
+    (49, "mid-40s, a few greys at the temples"),
+    (54, "early 50s, deeper lines, greying hair"),
+    (59, "mid-50s, pronounced lines, salt-and-pepper hair"),
+    (64, "late 50s to early 60s, mostly grey hair"),
+    (69, "late 60s, white or grey hair, a weathered mature face"),
+    (200, "in their seventies, white hair, deep lines and thin skin"),
+]
+
+ATTR_MEAN, ATTR_SD = 5.5, 1.7
+
+ATTR_ANCHORS = {
+    "man": ("an ordinary, plain-looking man, not model-like",
+            "an average-looking man, approachable, not model-like",
+            "a notably handsome man",
+            "an unbelievably model-like handsome man"),
+    "woman": ("an ordinary, plain-looking woman, not model-like",
+              "an average-looking woman, approachable, not model-like",
+              "a notably beautiful woman",
+              "an unbelievably model-like beautiful woman"),
+}
+
+SYMMETRY = ("noticeably asymmetric face", "mildly asymmetric, natural face",
+            "very symmetrical face")
+
+PRONOUNS = {"man": ("He", "his"), "woman": ("She", "her")}
+
+NEGATIVE = (
+    "no logos or team marks; no visible brand names; no jewelry; no hats or "
+    "helmets; no sunglasses; no text or watermark; no full body or hands; no "
+    "stylised outfit; no plastic or airbrushed skin; no caricature or cartoon"
+)
+NEGATIVE_TEE_EXTRA = "; no jersey, no uniform, no shoulder pads"
+
+#: Fields a caller may pin; everything else is drawn.
+PIN_KEYS = {
+    "tone", "hair", "facial", "build", "face_shape", "jaw", "nose", "mouth",
+    "brows", "eye_shape", "eye_color", "cheekbones", "skin", "mark", "age_cue",
+}
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+def make_rng(slug: str, stream: str, version: int = 1) -> random.Random:
+    """Deterministic RNG per axis, so re-rolling one never moves the others."""
+    key = f"{slug}|{stream}|{version}"
+    return random.Random(int(hashlib.sha256(key.encode()).hexdigest(), 16))
+
+
+def parse_height(value) -> int:
+    """``6'2``, ``6-2``, ``6 2`` or total inches (74)."""
+    text = str(value).strip()
+    match = re.match(r"(\d+)\D+(\d+)", text)
+    return int(match[1]) * 12 + int(match[2]) if match else int(text)
+
+
+def age_cue(age: int) -> str:
+    for ceiling, cue in AGE_BANDS:
+        if age <= ceiling:
+            return cue
+    return AGE_BANDS[-1][1]
+
+
+def _weighted(pairs: Sequence[Tuple[str, int]]) -> Tuple[List[str], List[int]]:
+    return [p[0] for p in pairs], [p[1] for p in pairs]
+
+
+def build_from_measurements(height_in: int, weight_lb: float) -> str:
+    """A rough default when the profile fixes a height and weight."""
+    bmi = 703 * weight_lb / (height_in ** 2)
+    if bmi < 21:
+        return "slim"
+    if bmi < 24:
+        return "lean"
+    if bmi < 27.5:
+        return "athletic"
+    if bmi < 30.5:
+        return "stocky"
+    if bmi < 34:
+        return "soft"
+    return "heavy"
+
+
+# ---------------------------------------------------------------------------
+# The draw
+# ---------------------------------------------------------------------------
+
+def draw(
+    slug: str,
+    persona: str = "man",
+    age: int = 30,
+    height_in: Optional[int] = None,
+    weight_lb: Optional[float] = None,
+    pins: Optional[Mapping[str, str]] = None,
+    version: int = 1,
+    hair_version: int = 1,
+    face_version: int = 1,
+    body_version: int = 1,
+) -> dict:
+    """Sample one person. Pins win over draws; each axis has its own stream."""
+    persona = str(persona).strip().lower()
+    if persona not in PRONOUNS:
+        raise ValueError(f"unknown persona {persona!r}; use man or woman")
+    pins = {str(k).strip(): str(v).strip() for k, v in (pins or {}).items()}
+    unknown = sorted(set(pins) - PIN_KEYS)
+    if unknown:
+        raise ValueError(
+            f"unknown pin(s) {', '.join(unknown)}; use one of {sorted(PIN_KEYS)}")
+
+    # --- tone -------------------------------------------------------------
+    tone_rng = make_rng(slug, "tone", version)
+    ti = tone_rng.choices(range(5), weights=TONE_W)[0]
+    tone = TONES[ti]
+    if "tone" in pins:
+        tone = pins["tone"]
+        ti = TONES.index(tone) if tone in TONES else ti
+    undertone = tone_rng.choices(*_weighted(UNDERTONES))[0]
+
+    # --- hair -------------------------------------------------------------
+    hair_rng = make_rng(slug, "hair", hair_version)
+    texture = hair_rng.choices(HAIR_TEXTURES, weights=TEXTURE_W[ti])[0]
+    hair = hair_rng.choice(HAIR_STYLES[texture][persona])
+    colour = hair_rng.choices(HAIR_COLORS, weights=COLOR_W[ti])[0]
+    if hair_rng.random() < DYE_CHANCE[persona]:
+        colour = hair_rng.choice(
+            DYE_COLORS_DEEP if ti >= 3 else DYE_COLORS_LIGHT)
+    styling = _hair_age(hair_rng, persona, age, hair)
+    hair_text = f"{hair} ({colour} hair){styling}"
+    if "hair" in pins:
+        hair_text = pins["hair"]
+
+    # --- facial hair ------------------------------------------------------
+    if persona == "man" and age >= 18:
+        facial = make_rng(slug, "facial", version).choices(
+            *_weighted(FACIAL_MAN))[0]
+    elif persona == "man" and age >= 15:
+        facial = make_rng(slug, "facial", version).choices(
+            *_weighted([("clean-shaven", 70), ("light stubble", 30)]))[0]
+    else:
+        facial = "clean-shaven"
+    if "facial" in pins:
+        facial = pins["facial"]
+
+    # --- face -------------------------------------------------------------
+    face_rng = make_rng(slug, "face", face_version)
+    face_shape = face_rng.choices(*_weighted(FACE_SHAPES))[0]
+    jaw = face_rng.choices(*_weighted(JAW))[0]
+    nose = face_rng.choices(*_weighted(NOSE))[0]
+    mouth = face_rng.choices(*_weighted(MOUTH))[0]
+    brows = face_rng.choices(*_weighted(BROWS))[0]
+    eye_shape = face_rng.choices(*_weighted(EYE_SHAPES))[0]
+    eye_colour = face_rng.choices(EYE_COLORS, weights=EYE_COLOR_W[ti])[0]
+    cheekbones = face_rng.choices(*_weighted(CHEEKBONES))[0]
+    skin = face_rng.choices(*_weighted(SKIN))[0]
+    mark = face_rng.choices(*_weighted(MARKS))[0] if face_rng.random() < MARK_CHANCE else None
+    score = max(1.0, min(10.0, face_rng.gauss(ATTR_MEAN, ATTR_SD)))
+
+    face_shape = pins.get("face_shape", face_shape)
+    jaw = pins.get("jaw", jaw)
+    nose = pins.get("nose", nose)
+    mouth = pins.get("mouth", mouth)
+    brows = pins.get("brows", brows)
+    eye_shape = pins.get("eye_shape", eye_shape)
+    eye_colour = pins.get("eye_color", eye_colour)
+    cheekbones = pins.get("cheekbones", cheekbones)
+    skin = pins.get("skin", skin)
+    if "mark" in pins:
+        mark = pins["mark"] or None
+
+    # --- build ------------------------------------------------------------
+    body_rng = make_rng(slug, "body", body_version)
+    if "build" in pins:
+        build_key = pins["build"]
+    elif height_in and weight_lb:
+        build_key = build_from_measurements(height_in, weight_lb)
+    else:
+        build_key = body_rng.choices(*_weighted(
+            [(k, v[1]) for k, v in BUILDS.items()]))[0]
+
+    pronoun, possessive = PRONOUNS[persona]
+    band = 0 if score < 4.5 else 1 if score < 7 else 2 if score < 10 else 3
+    meta = {
+        "slug": slug,
+        "persona": persona,
+        "age": int(age),
+        "age_cue": pins.get("age_cue", age_cue(int(age))),
+        "pronoun": pronoun,
+        "possessive": possessive,
+        "tone": tone,
+        "undertone": undertone,
+        "hair": hair_text,
+        "texture": texture,
+        "facial": facial,
+        "face_shape": face_shape,
+        "jaw": jaw,
+        "nose": nose,
+        "mouth": mouth,
+        "brows": brows,
+        "eye_shape": eye_shape,
+        "eye_color": eye_colour,
+        "cheekbones": cheekbones,
+        "skin": skin,
+        "mark": mark,
+        "build": BUILDS.get(build_key, BUILDS["athletic"])[0],
+        "build_key": build_key,
+        "attr_score": round(score, 1),
+        "attr_anchor": ATTR_ANCHORS[persona][band],
+        "symmetry": SYMMETRY[band],
+    }
+    meta["anchors"] = anchors(meta)
+    return meta
+
+
+def _hair_age(rng: random.Random, persona: str, age: int, hair: str) -> str:
+    """Greying and hairline, appended to the hair phrase. Never for a bald head."""
+    out = ""
+    if hair in BALD_STYLES:
+        return out
+
+    grey_roll = rng.random()
+    if age >= 60 and grey_roll < 0.90:
+        out += ", mostly grey"
+    elif age >= 50 and grey_roll < 0.60:
+        out += ", salt-and-pepper grey"
+    elif age >= 42 and grey_roll < 0.30:
+        out += ", a few grey hairs at the temples"
+
+    if persona == "man":
+        recede_roll = rng.random()
+        chance = 0.0
+        if age >= 55:
+            chance = 0.55
+        elif age >= 45:
+            chance = 0.30
+        elif age >= 27:
+            chance = 0.04 * (age - 26)
+        if recede_roll < min(0.55, chance):
+            out += ", a slightly receding hairline" if age < 45 else ", a receding hairline"
+    return out
+
+
+def anchors(meta: Mapping[str, object]) -> List[str]:
+    """The features a headshot has to keep. Facial only -- no props, no clothes."""
+    out: List[str] = []
+    if meta.get("mark"):
+        out.append(str(meta["mark"]))
+    out.append(str(meta["hair"]))
+    out.append(f"{meta['eye_shape']} {meta['eye_color']} eyes")
+    out.append(str(meta["jaw"]))
+    out.append(str(meta["nose"]))
+    out.append(str(meta["cheekbones"]))
+    if meta.get("skin") in ("freckles", "slightly uneven tone"):
+        out.append(str(meta["skin"]))
+    out.append(f"{meta['face_shape']} face")
+    return out[:8]
+
+
+# ---------------------------------------------------------------------------
+# Rendering
+# ---------------------------------------------------------------------------
+
+def subject(meta: Mapping[str, object], role: str = "person") -> str:
+    """The one variable paragraph of the prompt."""
+    face = "; ".join([str(meta["attr_anchor"]), str(meta["symmetry"])]) + (
+        ", " + ", ".join([str(meta["jaw"]), str(meta["nose"]), str(meta["mouth"]),
+                          str(meta["brows"]),
+                          f"{meta['eye_shape']} {meta['eye_color']} eyes",
+                          str(meta["cheekbones"])]))
+    facial = ""
+    if meta["facial"] != "clean-shaven":
+        facial = f", and {meta['facial']}"
+    return (
+        f"Create a photorealistic professional media-day headshot of a fictional "
+        f"{role}. The subject is {face}. {meta['pronoun']} is {meta['age_cue']}, "
+        f"with {meta['tone']} skin and a {meta['undertone']} undertone, "
+        f"{meta['hair']}{facial}. Build: {meta['build']}."
+    )
+
+
+def prompt(meta: Mapping[str, object], garment: str = style.DEFAULT_GARMENT,
+           role: str = "person", slots: Optional[Mapping[str, str]] = None,
+           reference_labels: Sequence[str] = ()) -> str:
+    """The paste-ready prompt: subject + the fixed style."""
+    return style.build_prompt(
+        subject(meta, role=role),
+        garment=garment,
+        slots=slots,
+        references=tuple(reference_labels),
+        survive=tuple(meta["anchors"]) if reference_labels else (),
+    )
+
+
+def negative(garment: str = style.DEFAULT_GARMENT) -> str:
+    extra = NEGATIVE_TEE_EXTRA if str(garment).lower() == "tee" else ""
+    return NEGATIVE + extra
+
+
+def block(meta: Mapping[str, object], text: str,
+          garment: str = style.DEFAULT_GARMENT,
+          references: Sequence[str] = (),
+          settings: Optional[Mapping[str, str]] = None) -> str:
+    """A likeness block in the shape of docs/canonical_profiles/cast/TEMPLATE.md."""
+    face = ", ".join([str(meta["face_shape"]) + " face", str(meta["jaw"]),
+                      str(meta["nose"]), str(meta["mouth"]), str(meta["brows"])])
+    measurements = ""
+    if meta.get("height") and meta.get("weight"):
+        measurements = f"{meta['height']}, {meta['weight']} lb · "
+    refs = ", ".join(references) if references else "none"
+    return "\n".join([
+        "## Appearance (proposed — JR may override)",
+        "",
+        f"- **Height / weight / build:** {measurements}{meta['build']}",
+        f"- **Face:** {face}",
+        f"- **Skin tone / complexion:** {meta['tone']} skin, {meta['undertone']} "
+        f"undertone, {meta['skin']}",
+        f"- **Hair:** {meta['hair']}",
+        f"- **Eyes:** {meta['eye_shape']} {meta['eye_color']} eyes",
+        f"- **Distinguishing features:** {meta['mark'] or 'none drawn'}",
+        f"- **Visual anchors:** {'; '.join(meta['anchors'])}",
+        f"- **Generation prompt:** \"{' '.join(text.split())}\"",
+        f"- **Negative list:** {negative(garment)}",
+        f"- **References:** {refs}",
+        f"- **Settings:** {style.settings_line(settings)}",
+        "- **Approved reference image:** none yet",
+    ])
+
+
+# ---------------------------------------------------------------------------
+# check
+# ---------------------------------------------------------------------------
+
+def check(text: str) -> List[str]:
+    """Problems in a hand-written or generated likeness block."""
+    problems: List[str] = []
+    anchors_field = re.search(r"\*\*Visual anchors:\*\*(.*)", text)
+    if not anchors_field:
+        problems.append("missing **Visual anchors:**")
+    else:
+        items = [a.strip() for a in anchors_field.group(1).split(";") if a.strip()]
+        if not 5 <= len(items) <= 8:
+            problems.append(f"visual anchors: {len(items)} (need 5-8)")
+    for field in ("Generation prompt", "Negative list", "Approved reference image"):
+        if f"**{field}:**" not in text:
+            problems.append(f"missing **{field}:**")
+    prompt_field = re.search(r"\*\*Generation prompt:\*\*(.*)", text)
+    if prompt_field:
+        body = prompt_field.group(1)
+        for banned in ("landscape", "portrait orientation", "4:3", "3:4"):
+            if banned in body.lower():
+                problems.append(f"prompt carries an orientation/aspect word: {banned}")
+        if "head-and-shoulders crop" not in body:
+            problems.append("prompt is missing the fixed framing block")
+    negatives = re.search(r"\*\*Negative list:\*\*(.*)", text)
+    if negatives and "logo" not in negatives.group(1).lower():
+        problems.append("negative list does not exclude logos")
+    return problems
+
+
+# ---------------------------------------------------------------------------
+# CLI
+# ---------------------------------------------------------------------------
+
+def _pairs(values: Sequence[str]) -> Dict[str, str]:
+    out: Dict[str, str] = {}
+    for value in values or ():
+        if "=" not in value:
+            raise SystemExit(f"expected key=value, got {value!r}")
+        key, _, val = value.partition("=")
+        out[key.strip()] = val.strip()
+    return out
+
+
+def _draw_args(args) -> dict:
+    height_in = parse_height(args.height) if args.height else None
+    meta = draw(
+        args.slug,
+        persona=args.persona,
+        age=args.age,
+        height_in=height_in,
+        weight_lb=args.weight,
+        pins=_pairs(args.pin),
+        version=args.version,
+        hair_version=args.hair_version,
+        face_version=args.face_version,
+        body_version=args.body_version,
+    )
+    if args.height:
+        meta["height"] = args.height
+    if args.weight:
+        meta["weight"] = args.weight
+    return meta
+
+
+def _add_common(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--slug", required=True, help="stable id, seeds the draw")
+    parser.add_argument("--persona", default="man", choices=["man", "woman"])
+    parser.add_argument("--age", type=int, default=30)
+    parser.add_argument("--height", help="6'1 or 73")
+    parser.add_argument("--weight", type=float, help="pounds")
+    parser.add_argument("--pin", action="append", default=[],
+                        metavar="KEY=VALUE",
+                        help="tone, hair, facial, build, face_shape, jaw, nose, "
+                             "mouth, brows, eye_shape, eye_color, cheekbones, "
+                             "skin, mark, age_cue")
+    parser.add_argument("--version", type=int, default=1)
+    parser.add_argument("--hair-version", type=int, default=1)
+    parser.add_argument("--face-version", type=int, default=1)
+    parser.add_argument("--body-version", type=int, default=1)
+    parser.add_argument("--garment", default=style.DEFAULT_GARMENT,
+                        choices=sorted(style.GARMENTS))
+    parser.add_argument("--role", default="person",
+                        help="what the subject is, e.g. 'person', 'reporter'")
+    parser.add_argument("--json", action="store_true")
+
+
+def _reference_labels(values: Sequence[str]) -> List[str]:
+    """``--ref "the subject's mother=photo.png"`` -> 'image 1 is the subject's mother'."""
+    labels = list(_pairs(values))
+    return [f"image {index} is {label}" for index, label in enumerate(labels, 1)]
+
+
+def cmd_draft(args) -> int:
+    meta = _draw_args(args)
+    references = _reference_labels(args.ref)
+    text = prompt(meta, garment=args.garment, role=args.role,
+                  reference_labels=references)
+    if args.json:
+        print(json.dumps({"meta": meta, "prompt": text}, indent=2))
+        return 0
+    print(block(meta, text, garment=args.garment, references=references))
+    return 0
+
+
+def cmd_prompt(args) -> int:
+    meta = _draw_args(args)
+    references = _reference_labels(args.ref)
+    if args.variants > 1:
+        for index in range(1, args.variants + 1):
+            variant = dict(meta) if index == 1 else draw(
+                f"{args.slug}#{index}", persona=args.persona, age=args.age,
+                pins=_pairs(args.pin), version=args.version,
+                hair_version=args.hair_version, face_version=args.face_version,
+                body_version=args.body_version)
+            print(f"--- variant {index} ---")
+            print(prompt(variant, garment=args.garment, role=args.role,
+                         reference_labels=references))
+            print()
+        return 0
+    print(prompt(meta, garment=args.garment, role=args.role,
+                 reference_labels=references))
+    return 0
+
+
+def cmd_check(args) -> int:
+    text = sys.stdin.read() if args.file == "-" else open(
+        args.file, encoding="utf-8").read()
+    problems = check(text)
+    for problem in problems:
+        print(f"problem  {problem}")
+    print(f"{len(problems)} problem(s)")
+    return 1 if problems else 0
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    draft = sub.add_parser("draft", help="likeness block + prompt")
+    _add_common(draft)
+    draft.add_argument("--ref", action="append", default=[], metavar="LABEL=PATH")
+    draft.set_defaults(func=cmd_draft)
+
+    prompt_cmd = sub.add_parser("prompt", help="the prompt alone")
+    _add_common(prompt_cmd)
+    prompt_cmd.add_argument("--ref", action="append", default=[], metavar="LABEL=PATH")
+    prompt_cmd.add_argument("--variants", type=int, default=1)
+    prompt_cmd.set_defaults(func=cmd_prompt)
+
+    check_cmd = sub.add_parser("check", help="validate a likeness block")
+    check_cmd.add_argument("--file", required=True, help="path, or - for stdin")
+    check_cmd.set_defaults(func=cmd_check)
+
+    args = parser.parse_args(argv)
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
