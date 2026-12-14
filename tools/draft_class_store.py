@@ -1,0 +1,390 @@
+"""tools/draft_class_store.py: the committed draft class files and atomic staging into Madden's saves folder
+(docs/in_progress/DRAFT_CLASS_IMPORT_AND_PORTRAITS_PLAN.md §2.1, §2.2).
+
+Each draft season has exactly one class file in `data/draft/classes/`, named for its season:
+
+    data/draft/classes/cfb_2030.<ext>          # any extension the writer emits
+    data/draft/classes/cfb_2030.manifest.json  # draft_season, file, sha256, bytes, writer, ...
+
+`source_path(season)` resolves the one file and refuses zero or two candidates (ambiguous is never guessed). `stage`
+copies it to `<saves_dir>/DRAFTCLASS.<ext>` through `<saves_dir>/.DRAFTCLASS.<ext>.tmp` and `os.replace`s that into
+place, so the game never sees a half-written class, and it removes any other stale `DRAFTCLASS.*` file so the import's
+file list holds exactly one entry. The staged name is fixed and asserted outside `pipeline/watch_save.py`'s `CAREER-*`
+watch pattern, or the save watcher would snapshot a class as a save (`assert_unwatched`).
+
+`verify(season, snapshot)` is the read-back after the import and an in-game save: it compares the snapshot's
+`draft_class` (DraftPlayer rows whose Player is a Draft prospect — names come from the snapshot's `players` by pgid)
+against the manifest, through `pipeline.load_save.normalize_player_name`, and reports missing, extra and count
+mismatches.
+
+    python3 -m tools.draft_class_store stage --season 2030 [--saves DIR] [--src PATH] [--dry-run]
+    python3 -m tools.draft_class_store verify --season 2030 --snapshot SNAP.json
+
+`--dry-run` copies nothing and writes nothing. `--help` exits 0 without reading a database.
+
+Env: MU_DRAFT_CLASS_DIR (the class folder; default `<repo>/data/draft/classes`), MADDEN_SAVES_DIR (the default for
+`stage --saves`).
+"""
+import argparse
+import fnmatch
+import hashlib
+import json
+import os
+import sys
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+CLASS_SUBDIR = Path("data") / "draft" / "classes"
+MANIFEST_SUFFIX = ".manifest.json"
+STAGED_STEM = "DRAFTCLASS"
+# pipeline.watch_save.find_save_files' default pattern: anything matching it is snapshotted as a save.
+WATCH_PATTERN = "CAREER-*"
+ENV_CLASS_DIR = "MU_DRAFT_CLASS_DIR"
+ENV_SAVES_DIR = "MADDEN_SAVES_DIR"
+CHUNK = 1 << 20
+
+
+def class_dir():
+    """The folder holding the committed class files: MU_DRAFT_CLASS_DIR, else <repo>/data/draft/classes."""
+    override = os.environ.get(ENV_CLASS_DIR)
+    if override:
+        return Path(override).expanduser()
+    return REPO_ROOT / CLASS_SUBDIR
+
+
+def manifest_path(season):
+    """The manifest that belongs to a season's class file."""
+    return class_dir() / f"cfb_{int(season)}{MANIFEST_SUFFIX}"
+
+
+def _sha256(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(CHUNK), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _manifest_beside(path):
+    """The sibling manifest of a class file (`cfb_2030.fbmod` -> `cfb_2030.manifest.json`)."""
+    name = path.name
+    stem = name.split(".", 1)[0] if "." in name else name
+    return path.with_name(stem + MANIFEST_SUFFIX)
+
+
+def _load_manifest_file(path):
+    try:
+        with open(path, encoding="utf-8") as fh:
+            manifest = json.load(fh)
+    except (OSError, ValueError) as exc:
+        raise SystemExit(f"draft_class_store: cannot read manifest {path}: {exc}")
+    if not isinstance(manifest, dict):
+        raise SystemExit(f"draft_class_store: manifest {path} is not a JSON object")
+    return manifest
+
+
+def _validate_class(path, manifest, season=None):
+    """Refuse a class whose manifest has no sha256, or whose sha256 is not the file's."""
+    label = f"the {season} class" if season is not None else "the class"
+    want = str(manifest.get("sha256") or "").strip().lower()
+    if not want:
+        raise SystemExit(f"draft_class_store: {_manifest_beside(path)} has no sha256; refusing {path}")
+    got = _sha256(path)
+    if want != got:
+        raise SystemExit(
+            f"draft_class_store: {path.name} sha256 is {got}, but its manifest says {want}: "
+            f"the class file and its manifest disagree, so {label} is refused"
+        )
+    declared = manifest.get("file")
+    if declared and Path(str(declared)).name != path.name:
+        print(
+            f"draft_class_store: warning: {_manifest_beside(path).name} names file {declared!r}, "
+            f"but the class file is {path.name}",
+            file=sys.stderr,
+        )
+    return manifest
+
+
+def _candidates(season):
+    directory = class_dir()
+    if not directory.is_dir():
+        return []
+    manifest_name = f"cfb_{season}{MANIFEST_SUFFIX}"
+    return sorted(
+        p for p in directory.glob(f"cfb_{season}.*") if p.is_file() and p.name != manifest_name
+    )
+
+
+def source_path(season):
+    """The season's one class file, as a Path. Zero or more than one candidate is refused, never guessed, and a
+    manifest whose sha256 does not match its file is refused too."""
+    season = int(season)
+    directory = class_dir()
+    candidates = _candidates(season)
+    if not candidates:
+        raise SystemExit(
+            f"draft_class_store: no class file for season {season} in {directory} "
+            f"(expected exactly one cfb_{season}.<ext>)"
+        )
+    if len(candidates) > 1:
+        names = ", ".join(p.name for p in candidates)
+        raise SystemExit(
+            f"draft_class_store: {len(candidates)} class files for season {season} in {directory} "
+            f"({names}): exactly one is allowed, and an ambiguous season is never guessed"
+        )
+    path = candidates[0]
+    manifest_file = directory / f"cfb_{season}{MANIFEST_SUFFIX}"
+    if not manifest_file.is_file():
+        raise SystemExit(
+            f"draft_class_store: {path.name} has no manifest {manifest_file.name}; "
+            f"the writer must emit sha256 and bytes beside the class, so the class is refused"
+        )
+    _validate_class(path, _load_manifest_file(manifest_file), season)
+    return path
+
+
+def assert_unwatched(name):
+    """Refuse a staged name that pipeline/watch_save.py's default `CAREER-*` pattern would snapshot as a save."""
+    leaf = Path(str(name)).name
+    if fnmatch.fnmatch(leaf, WATCH_PATTERN):
+        raise SystemExit(
+            f"draft_class_store: refusing {leaf!r}: it matches pipeline/watch_save.py's {WATCH_PATTERN} pattern, "
+            f"so the save watcher would snapshot the staged class as a save"
+        )
+
+
+def _copy_hashing(source, target):
+    """Copy source to target, returning (sha256 of the bytes written, byte count)."""
+    digest = hashlib.sha256()
+    size = 0
+    with open(source, "rb") as src, open(target, "wb") as dst:
+        for chunk in iter(lambda: src.read(CHUNK), b""):
+            digest.update(chunk)
+            dst.write(chunk)
+            size += len(chunk)
+    return digest.hexdigest(), size
+
+
+def stage(season, saves_dir, src=None, dry_run=False):
+    """Copy the season's class to `<saves_dir>/DRAFTCLASS.<ext>` atomically and return what landed.
+
+    The copy goes to `<saves_dir>/.DRAFTCLASS.<ext>.tmp` and is `os.replace`d onto the fixed target name, so it
+    overwrites any earlier class and the game never sees a partial one; any other stale `DRAFTCLASS.*` file is
+    removed, so the import's file list holds exactly one entry. Returns
+    `{source, target, sha256, bytes, dry_run}`. With dry_run nothing is copied or written.
+
+    `src` overrides the season's class file (its manifest, when present, is checked the same way).
+    """
+    season = int(season)
+    if src:
+        source = Path(src).expanduser()
+        if not source.is_file():
+            raise SystemExit(f"draft_class_store: no class file at {source}")
+        manifest_file = _manifest_beside(source)
+        if manifest_file.is_file():
+            _validate_class(source, _load_manifest_file(manifest_file), season)
+    else:
+        source = source_path(season)
+
+    saves = Path(saves_dir).expanduser()
+    ext = source.suffix
+    target = saves / f"{STAGED_STEM}{ext}"
+    assert_unwatched(target.name)
+
+    result = {
+        "source": str(source),
+        "target": str(target),
+        "sha256": _sha256(source),
+        "bytes": source.stat().st_size,
+        "dry_run": bool(dry_run),
+    }
+    if dry_run:
+        return result
+
+    saves.mkdir(parents=True, exist_ok=True)
+    tmp = saves / f".{STAGED_STEM}{ext}.tmp"
+    try:
+        result["sha256"], result["bytes"] = _copy_hashing(source, tmp)
+        os.replace(tmp, target)
+    finally:
+        if tmp.exists():
+            tmp.unlink()
+
+    stale = [p for p in sorted(saves.glob(f"{STAGED_STEM}.*")) if p.is_file() and p != target]
+    for path in stale:
+        path.unlink()
+    if stale:
+        print(
+            f"draft_class_store: removed {len(stale)} stale staged class file(s): "
+            + ", ".join(p.name for p in stale),
+            file=sys.stderr,
+        )
+    return result
+
+
+def _manifest_names(manifest):
+    """The expected prospect names the manifest carries, if it carries any.
+
+    `prospects` is a count in the plan's manifest, but a writer that knows the rows may store the list instead (a
+    list of 'First Last' strings, or of dicts with first_name/last_name, full_name or name). `names` is accepted as
+    the explicit form. A count-only manifest has no names, and verify then checks the count alone.
+    """
+    items = manifest.get("names")
+    if not isinstance(items, list):
+        items = manifest.get("prospects")
+    if not isinstance(items, list):
+        return []
+    names = []
+    for item in items:
+        if isinstance(item, str):
+            full = item.strip()
+        elif isinstance(item, dict):
+            first = str(item.get("first_name") or "").strip()
+            last = str(item.get("last_name") or "").strip()
+            full = f"{first} {last}".strip() if (first or last) else str(
+                item.get("full_name") or item.get("name") or ""
+            ).strip()
+        else:
+            full = str(item or "").strip()
+        if full:
+            names.append(full)
+    return names
+
+
+def _manifest_count(manifest, expected_names):
+    """The manifest's prospect count: `prospects` as an int, else `prospect_count`, else the known names' length."""
+    for key in ("prospects", "prospect_count"):
+        value = manifest.get(key)
+        if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+            return value
+    return len(expected_names) if expected_names else None
+
+
+def _snapshot_names(snapshot):
+    """The names of the class in a save-reader snapshot, in the snapshot's `draft_class` order.
+
+    `draft_class` entries are DraftPlayer rows ({pgid, draft_position, initial_draft_rank, true_overall_ranking,
+    visible}); the name lives on the Draft-status player that pgid points at in `players`. A hand-made snapshot that
+    carries names on the entry itself is read directly.
+    """
+    players = {}
+    for player in snapshot.get("players") or []:
+        pgid = player.get("pgid")
+        if pgid is not None:
+            players[str(pgid)] = player
+    names = []
+    for entry in snapshot.get("draft_class") or []:
+        first = str(entry.get("first_name") or "").strip()
+        last = str(entry.get("last_name") or "").strip()
+        if not (first or last) and entry.get("pgid") is not None:
+            player = players.get(str(entry["pgid"])) or {}
+            first = str(player.get("first_name") or "").strip()
+            last = str(player.get("last_name") or "").strip()
+        if first or last:
+            full = f"{first} {last}".strip()
+        else:
+            full = str(entry.get("full_name") or entry.get("name") or "").strip()
+        names.append(full)
+    return names
+
+
+def verify(season, snapshot):
+    """Compare a snapshot's `draft_class` with the season's manifest through normalize_player_name.
+
+    Returns `{ok, expected_count, actual_count, missing_names, extra_names}`. A name in the manifest and not in the
+    save is missing; a name in the save and not in the manifest is extra; the counts are the manifest's `prospects`
+    and the snapshot's `draft_class` length. Names compare case- and punctuation-insensitively and without suffixes
+    (Jr/Sr/II-V) through `pipeline.load_save.normalize_player_name`.
+    """
+    season = int(season)
+    if isinstance(snapshot, (str, os.PathLike)):
+        path = Path(snapshot).expanduser()
+        try:
+            with open(path, encoding="utf-8") as fh:
+                snapshot = json.load(fh)
+        except (OSError, ValueError) as exc:
+            raise SystemExit(f"draft_class_store: cannot read snapshot {path}: {exc}")
+    if not isinstance(snapshot, dict):
+        raise SystemExit("draft_class_store: verify needs a snapshot dict or a snapshot JSON file")
+
+    source = source_path(season)
+    manifest = _load_manifest_file(_manifest_beside(source))
+    expected_names = _manifest_names(manifest)
+    expected_count = _manifest_count(manifest, expected_names)
+    if expected_count is None:
+        raise SystemExit(
+            f"draft_class_store: the manifest for {season} has no prospects count and no names, "
+            f"so the imported class cannot be verified against it"
+        )
+
+    actual_names = _snapshot_names(snapshot)
+    from pipeline.load_save import normalize_player_name
+
+    missing, extra = [], []
+    if expected_names:
+        # A count-only manifest has no names to compare, so verify checks the count alone.
+        expected = {}
+        for name in expected_names:
+            expected.setdefault(normalize_player_name(name), name)
+        actual = {}
+        for name in actual_names:
+            actual.setdefault(normalize_player_name(name), name)
+        missing = sorted(expected[key] for key in expected.keys() - actual.keys())
+        extra = sorted(actual[key] for key in actual.keys() - expected.keys())
+    return {
+        "ok": expected_count == len(actual_names) and not missing and not extra,
+        "expected_count": expected_count,
+        "actual_count": len(actual_names),
+        "missing_names": missing,
+        "extra_names": extra,
+    }
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(
+        prog="python3 -m tools.draft_class_store",
+        description="The committed draft class files: atomic staging into Madden's saves folder and read-back "
+        "verification against the class manifest (DRAFT_CLASS_IMPORT_AND_PORTRAITS_PLAN §2.1, §2.2).",
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    stage_parser = sub.add_parser("stage", help="copy the season's class to <saves>/DRAFTCLASS.<ext>")
+    stage_parser.add_argument("--season", type=int, required=True, help="draft season (the class year)")
+    stage_parser.add_argument(
+        "--saves",
+        default=None,
+        help="Madden's saves folder (default: MADDEN_SAVES_DIR, else the current directory)",
+    )
+    stage_parser.add_argument("--src", default=None, help="an explicit class file instead of the season's")
+    stage_parser.add_argument("--dry-run", action="store_true", help="print the plan and copy nothing")
+
+    verify_parser = sub.add_parser("verify", help="compare a snapshot's draft_class with the season's manifest")
+    verify_parser.add_argument("--season", type=int, required=True, help="draft season (the class year)")
+    verify_parser.add_argument("--snapshot", required=True, help="the save-reader snapshot JSON to compare")
+
+    args = parser.parse_args(argv)
+
+    if args.command == "stage":
+        saves_dir = args.saves or os.environ.get(ENV_SAVES_DIR) or "."
+        result = stage(args.season, saves_dir, src=args.src, dry_run=args.dry_run)
+        for key in ("source", "target", "sha256", "bytes"):
+            print(f"{key}: {result[key]}")
+        if result["dry_run"]:
+            print("dry_run: true (nothing copied)")
+        return 0
+
+    result = verify(args.season, args.snapshot)
+    print(json.dumps(result, indent=2, sort_keys=True))
+    if result["ok"]:
+        print(f"verify: OK, {result['actual_count']} prospects match the {args.season} class")
+        return 0
+    print(
+        f"verify: FAILED, expected {result['expected_count']} got {result['actual_count']}; "
+        f"{len(result['missing_names'])} missing, {len(result['extra_names'])} extra",
+        file=sys.stderr,
+    )
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
