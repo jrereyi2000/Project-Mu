@@ -188,5 +188,17 @@
     "model": "nano-banana-3",
     "run": "wave-1",
     "recorded_at": "2026-12-14T01:28:45+00:00"
+  },
+  "panthers_home_uniform_base_30s": {
+    "stage": "07_uniform.txt",
+    "output": "docs/canonical_profiles/appearances/characters/crawford/sheet/crawford_Panthers_Home_uniform_base_30s.png",
+    "output_sha256": "caf999f901cc79003949b73cadadba7de783a70c3edf06938fbd94380c31ac22",
+    "inputs": {
+      "docs/canonical_profiles/appearances/references/teams/panthers/home.webp": "597460d17cc0e166bfd28dbdef4051d42a52094c58dfd8102be485d4745c79ce"
+    },
+    "prompt_sha256": "53a2bc001d845b891e6c67d84210054e620c2efb41484169c75b94406da12021",
+    "model": "nano-banana-3",
+    "run": "agy-batch",
+    "recorded_at": "2026-12-14T02:11:19+00:00"
   }
 }

@@ -169,15 +169,15 @@
   "ulm_home_uniform_base_10s": {
     "stage": "07_uniform.txt",
     "output": "docs/canonical_profiles/appearances/characters/franklin/sheet/franklin_ULM_Home_uniform_base_10s.png",
-    "output_sha256": "820f70478df417103bf3520e211396f746646d4ec4574e92867d80d250c11a3e",
+    "output_sha256": "ca45e68b461bef9de84e29a425d68ae2af216b46016fc0fe545220cb8a057e9f",
     "inputs": {
       "docs/canonical_profiles/appearances/characters/franklin/sheet/franklin_full_body_10s.png": "b1d6ca3b10eb4b140e7f44ecb9a3421c910ad4695d5772ce6ebc123cfe397afa",
       "docs/canonical_profiles/appearances/references/teams/ulm/home.png": "596330aed37837eb32e7808d23fb556219dc22002b04b8fe0ce860e9b84a761a"
     },
-    "prompt_sha256": "9bb42892c753b3a162337e747e153f2eecb753ebdcd3e8e3d6d29fd07e283b03",
+    "prompt_sha256": "e2b0eda2c95120c82b73599505ba72cb8c3d38612f5a4385cf68ea44fb8f528f",
     "model": "nano-banana-3",
-    "run": "wave-1",
-    "recorded_at": "2026-12-14T01:28:46+00:00"
+    "run": "agy-test",
+    "recorded_at": "2026-12-14T02:11:19+00:00"
   },
   "base_20s": {
     "stage": "01_base.txt",

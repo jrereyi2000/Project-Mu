@@ -60,9 +60,10 @@ Rules:
 - **Uniforms:** one output per team × venue × label. A team slot exists when the
   age entry names `college_team` or `nfl_team`. All three principals converge on
   the Panthers, so their 20s/30s NFL uniforms are Panthers.
-- **Prompts are verbatim.** `{TARGET_AGE}` is the only placeholder; the runner
-  substitutes the label's age. For CLOTHING SWAP the runner appends the
-  image→clothing mapping line.
+- **Prompts are verbatim.** `{TARGET_AGE}` and `{NUMBER}` are the only
+  placeholders; the runner substitutes the label's age and the jersey number for
+  the team being worn. For CLOTHING SWAP the runner appends the image→clothing
+  mapping line.
 - **Age FACE keeps its bracketed marker list** exactly as written.
 
 ## Naming
@@ -91,9 +92,10 @@ Team tokens follow the reference folder: `panthers`, `ulm`, `oregon`, `osu`,
   "base_label": "20s",
   "jersey": "../../references/teams/panthers/jersey.jpg",
   "ages": [
-    {"label": "10s", "age": 18, "college_team": "ULM"},
-    {"label": "20s", "age": 22, "college_team": "Oregon", "nfl_team": "Panthers"},
-    {"label": "30s", "age": 30, "nfl_team": "Panthers"}
+    {"label": "10s", "age": 18, "college_team": "ULM", "college_number": "22"},
+    {"label": "20s", "age": 22, "college_team": "Oregon", "college_number": "22",
+     "nfl_team": "Panthers", "nfl_number": "26"},
+    {"label": "30s", "age": 30, "nfl_team": "Panthers", "nfl_number": "26"}
   ]
 }
 ```

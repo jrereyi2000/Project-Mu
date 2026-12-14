@@ -22,7 +22,11 @@ def build_tree(tmp_path):
     prompts = app / "prompts"
     prompts.mkdir(parents=True)
     for name in PROMPTS:
-        (prompts / name).write_text("target {TARGET_AGE}\n")
+        if name in ("06_nfl_portrait.txt", "07_uniform.txt"):
+            text = "The jersey number is {NUMBER}."
+        else:
+            text = "target {TARGET_AGE}"
+        (prompts / name).write_text(text + "\n")
     for team in ("ulm", "oregon", "osu", "usc", "panthers"):
         folder = app / "references" / "teams" / team
         folder.mkdir(parents=True)
@@ -46,10 +50,10 @@ def manifest_for(character, scope="principal"):
         "base_label": "20s",
         "jersey": "../../references/teams/panthers/jersey.jpg",
         "ages": [
-            {"label": "10s", "age": 18, "college_team": "ULM"},
+            {"label": "10s", "age": 18, "college_team": "ULM", "college_number": "22"},
             {"label": "20s", "age": 22, "college_team": "Oregon",
-             "nfl_team": "Panthers"},
-            {"label": "30s", "age": 30, "nfl_team": "Panthers"},
+             "college_number": "22", "nfl_team": "Panthers", "nfl_number": "26"},
+            {"label": "30s", "age": 30, "nfl_team": "Panthers", "nfl_number": "26"},
         ],
         "_dir": character,
     }
@@ -77,6 +81,12 @@ def test_principal_jobs(tmp_path, monkeypatch):
     assert len(uniforms) == 4  # oregon + panthers, home and away
     college = next(job for job in jobs if job["id"] == "tester/college_portrait_10s")
     assert college["prompt"].endswith("Image 2 -> the ULM college uniform.")
+    assert "The jersey number is 22." in next(
+        job for job in jobs if job["id"] == "tester/ulm_home_uniform_base_10s"
+    )["prompt"]
+    assert "The jersey number is 26." in next(
+        job for job in jobs if job["id"] == "tester/nfl_portrait_20s"
+    )["prompt"]
     assert "18" in next(
         job for job in jobs if job["id"] == "tester/base_10s"
     )["prompt"]

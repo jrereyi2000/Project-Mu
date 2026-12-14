@@ -8,8 +8,9 @@
   "base_label": "20s",
   "jersey": "../../references/teams/panthers/jersey.jpg",
   "ages": [
-    {"label": "10s", "age": 18, "college_team": "USC"},
-    {"label": "20s", "age": 22, "college_team": "USC", "nfl_team": "Panthers"},
-    {"label": "30s", "age": 30, "nfl_team": "Panthers"}
+    {"label": "10s", "age": 18, "college_team": "USC", "college_number": "10"},
+    {"label": "20s", "age": 22, "college_team": "USC", "college_number": "10",
+     "nfl_team": "Panthers", "nfl_number": "10"},
+    {"label": "30s", "age": 30, "nfl_team": "Panthers", "nfl_number": "10"}
   ]
 }

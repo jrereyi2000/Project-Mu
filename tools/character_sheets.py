@@ -82,10 +82,15 @@ def resolve_ref(team: str, kind: str) -> Path:
     return folder / f"{kind}.<missing>"
 
 
-def render_prompt(stage: str, target_age: int | None = None, mapping: str | None = None) -> str:
+def render_prompt(stage: str, target_age: int | None = None,
+                  mapping: str | None = None, number: str | None = None) -> str:
     text = (PROMPTS / stage).read_text().strip()
     if target_age is not None:
         text = text.replace("{TARGET_AGE}", str(target_age))
+    if number is not None:
+        text = text.replace("{NUMBER}", str(number))
+    if "{NUMBER}" in text:
+        raise ValueError(f"{stage}: no jersey number provided")
     if mapping:
         text = text + "\n\n" + mapping
     return text
@@ -101,13 +106,14 @@ def jobs_for(manifest: dict) -> list[dict]:
     base_output = folder / "sheet" / f"{slug}_base_{base_label}.png"
     jobs: list[dict] = []
 
-    def add(job_id, stage, inputs, output, target_age=None, mapping=None):
+    def add(job_id, stage, inputs, output, target_age=None, mapping=None,
+            number=None):
         jobs.append(
             {
                 "id": f"{slug}/{job_id}",
                 "stage": stage,
                 "prompt_file": f"prompts/{stage}",
-                "prompt": render_prompt(stage, target_age, mapping),
+                "prompt": render_prompt(stage, target_age, mapping, number),
                 "inputs": [str(p) for p in inputs],
                 "output": str(output),
             }
@@ -173,6 +179,7 @@ def jobs_for(manifest: dict) -> list[dict]:
                 "06_nfl_portrait.txt",
                 [folder / "sheet" / f"{slug}_base_{label}.png", jersey],
                 folder / "sheet" / f"{slug}_nfl_portrait_{label}.png",
+                number=age.get("nfl_number"),
             )
         if age.get("college_team"):
             team = age["college_team"]
@@ -192,6 +199,7 @@ def jobs_for(manifest: dict) -> list[dict]:
         if age.get("nfl_team"):
             teams.append(age["nfl_team"])
         for team in teams:
+            kind = "college" if team == age.get("college_team") else "nfl"
             for venue in ("home", "away"):
                 add(
                     f"{team_folder(team)}_{venue}_uniform_base_{label}",
@@ -203,6 +211,7 @@ def jobs_for(manifest: dict) -> list[dict]:
                     folder
                     / "sheet"
                     / f"{slug}_{team}_{venue.capitalize()}_uniform_base_{label}.png",
+                    number=age.get(f"{kind}_number"),
                 )
     return jobs
 
