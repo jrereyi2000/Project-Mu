@@ -31,10 +31,36 @@ EXPRESSION = (
     "squared with a very slight turn."
 )
 
-FRAMING = (
-    "Framing: head-and-shoulders crop cut off just below the collar, head filling "
-    "about 55-60% of the frame height, centered, with a small amount of headroom."
-)
+#: How much of the person is in frame. The lighting, lens, backdrop and finish
+#: are shared; only the crop, the pose and the lower garment change.
+FRAMINGS: dict[str, str] = {
+    "headshot": (
+        "Framing: head-and-shoulders crop cut off just below the collar, head "
+        "filling about 55-60% of the frame height, centered, with a small amount "
+        "of headroom."
+    ),
+    "three-quarter": (
+        "Framing: three-quarter-length crop from the head to just below the hips, "
+        "the figure filling about 80% of the frame height, centered, standing "
+        "straight and facing the camera with the arms relaxed at the sides."
+    ),
+    "full-body": (
+        "Framing: full-length crop from head to feet, the whole figure inside the "
+        "frame with a little space above the head and below the shoes, centered, "
+        "standing straight and facing the camera with the arms relaxed at the "
+        "sides, feet together and weight even."
+    ),
+}
+FRAMING = FRAMINGS["headshot"]
+DEFAULT_FRAMING = "headshot"
+
+#: The lower half, added for anything wider than a headshot so nobody turns up
+#: in a t-shirt and nothing else.
+LOWER_GARMENTS: dict[str, str] = {
+    "tee": ("plain dark grey trousers and plain white low-top sneakers"),
+    "tee-grey": ("plain dark grey trousers and plain white low-top sneakers"),
+    "jersey": ("plain navy trousers and plain white low-top sneakers"),
+}
 
 #: The backdrop, kept apart from the crop so it can be swapped. A white shirt on
 #: a white (or transparent) field has no silhouette for a cut-out to follow, so
@@ -70,8 +96,16 @@ PHOTOGRAPHIC = (
 
 EXCLUSIONS = (
     "Do not include any text, watermark, caption, name overlay, extra logos, "
-    "scenery, hands, or full body. It must look like a real photograph, not an "
+    "scenery, or hands. It must look like a real photograph, not an "
     "illustration or 3D render."
+)
+
+#: Added for the wider crops: clothed, upright, catalogue framing.
+POSE_EXCLUSIONS = (
+    "Both people and clothing stay fully and modestly dressed: no nudity, no "
+    "underwear, no swimwear, no tight or sheer clothing, no suggestive posing. "
+    "A neutral, straight-on body shot in the style of a casting or agency "
+    "photograph."
 )
 
 # ---------------------------------------------------------------------------
@@ -155,6 +189,7 @@ def build_prompt(
     references: Sequence[str] = (),
     survive: Sequence[str] = (),
     background: str = DEFAULT_BACKGROUND,
+    framing: str = DEFAULT_FRAMING,
 ) -> str:
     """Glue a rendered subject onto the fixed style.
 
@@ -171,8 +206,19 @@ def build_prompt(
     if key not in BACKGROUNDS:
         raise ValueError(f"unknown background {background!r}; use one of "
                          f"{sorted(BACKGROUNDS)}")
-    parts = [subject, garment_text(garment, slots), FRAMING, BACKGROUNDS[key],
+    frame = str(framing or DEFAULT_FRAMING).strip().lower()
+    if frame not in FRAMINGS:
+        raise ValueError(f"unknown framing {framing!r}; use one of "
+                         f"{sorted(FRAMINGS)}")
+    garment_paragraph = garment_text(garment, slots)
+    if frame != "headshot":
+        lower = LOWER_GARMENTS.get(str(garment).lower())
+        if lower:
+            garment_paragraph += (" The subject also wears " + lower + ".")
+    parts = [subject, garment_paragraph, FRAMINGS[frame], BACKGROUNDS[key],
              LIGHTING, PHOTOGRAPHIC, EXCLUSIONS]
+    if frame != "headshot":
+        parts.append(POSE_EXCLUSIONS)
     if references:
         parts.append("Reference images: " + " ".join(references))
     if survive:

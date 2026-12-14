@@ -398,6 +398,78 @@ FACE_SHAPE_BY_BF = {
     "oblong": (1.2, 1.1, 1.0, 1.0, 0.9, 0.8, 0.7, 0.6),
 }
 
+#: Figure, recorded for every person and spoken only in a wider crop. Terms are
+#: the ordinary clothing/casting vocabulary -- silhouette, bust, waist, hips --
+#: because that is what a body shot needs described and what a model renders
+#: without turning the prompt suggestive.
+FIGURE_SHAPES: Dict[str, Dict[str, int]] = {
+    "woman": {"an hourglass figure": 24, "a pear-shaped figure": 22,
+              "a rectangle figure": 28, "an apple-shaped figure": 14,
+              "an inverted-triangle figure": 12},
+    "man": {"a V-taper frame": 30, "a rectangle frame": 36,
+            "an oval frame": 20, "a triangle frame": 14},
+}
+
+#: Silhouette weights lean with body fat, as the face does.
+FIGURE_SHAPE_BY_BF = {
+    "an hourglass figure": (1.3, 1.3, 1.1, 0.9, 0.7, 0.5, 0.3, 0.2),
+    "a pear-shaped figure": (0.8, 0.9, 1.0, 1.1, 1.1, 1.0, 0.9, 0.7),
+    "a rectangle figure": (1.2, 1.1, 1.0, 1.0, 1.0, 1.0, 0.9, 0.8),
+    "an apple-shaped figure": (0.3, 0.4, 0.6, 0.9, 1.3, 1.6, 1.8, 1.8),
+    "an inverted-triangle figure": (1.0, 1.0, 1.0, 1.0, 1.0, 0.9, 0.8, 0.7),
+    "a V-taper frame": (1.2, 1.2, 1.2, 1.0, 0.8, 0.6, 0.4, 0.3),
+    "a rectangle frame": (1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.9),
+    "an oval frame": (0.3, 0.4, 0.6, 0.9, 1.3, 1.6, 1.9, 2.0),
+    "a triangle frame": (0.5, 0.6, 0.7, 0.9, 1.1, 1.3, 1.5, 1.6),
+}
+
+BUST: Dict[str, int] = {"a small bust": 22, "a moderate bust": 48,
+                        "a full bust": 25, "a very full bust": 5}
+CHEST: Dict[str, int] = {"a flat chest": 10, "a moderate chest": 55,
+                         "a broad chest": 30, "a muscular chest": 5}
+#: Hips have to agree with the silhouette it just named.
+HIPS_BY_SHAPE: Dict[str, Dict[str, int]] = {
+    "an hourglass figure": {"narrow hips": 10, "average hips": 35,
+                            "wide hips": 55},
+    "a pear-shaped figure": {"narrow hips": 5, "average hips": 20,
+                             "wide hips": 75},
+    "a rectangle figure": {"narrow hips": 30, "average hips": 60,
+                           "wide hips": 10},
+    "an apple-shaped figure": {"narrow hips": 10, "average hips": 55,
+                               "wide hips": 35},
+    "an inverted-triangle figure": {"narrow hips": 70, "average hips": 25,
+                                    "wide hips": 5},
+    "a V-taper frame": {"narrow hips": 70, "average hips": 25, "wide hips": 5},
+    "a rectangle frame": {"narrow hips": 25, "average hips": 60,
+                          "wide hips": 15},
+    "an oval frame": {"narrow hips": 10, "average hips": 50, "wide hips": 40},
+    "a triangle frame": {"narrow hips": 10, "average hips": 30, "wide hips": 60},
+}
+
+HIPS: Dict[str, Dict[str, int]] = {
+    "woman": {"narrow hips": 25, "average hips": 45, "wide hips": 30},
+    "man": {"narrow hips": 32, "average hips": 54, "wide hips": 14},
+}
+
+#: Waist follows body fat, so the figure cannot contradict the build.
+WAIST_BANDS = ("a narrow waist", "a defined waist", "an average waist",
+               "a full waist")
+
+
+def waist_for_band(bf_band: int) -> str:
+    return WAIST_BANDS[min(len(WAIST_BANDS) - 1, bf_band // 2)]
+
+
+def figure_phrase(meta: Mapping[str, object]) -> str:
+    """The body sentence for a three-quarter or full-body prompt."""
+    persona = meta.get("persona", "man")
+    bust = meta.get("bust") if persona == "woman" else meta.get("chest")
+    owner = "Her" if persona == "woman" else "His"
+    noun = "figure is" if persona == "woman" else "frame is"
+    return (f"{owner} {noun} {meta['figure_shape']}: {bust}, "
+            f"{meta['waist']} and {meta['hips']}.")
+
+
 # ---------------------------------------------------------------------------
 # Age, attractiveness
 # ---------------------------------------------------------------------------
@@ -451,7 +523,8 @@ PIN_KEYS = {
     "tone", "hair", "texture", "hair_length", "hair_style", "hair_color",
     "facial", "build", "face_shape", "jaw", "nose", "mouth", "brows",
     "eye_shape", "eye_color", "cheekbones", "skin", "mark", "age_cue",
-    "attractiveness", "body_fat",
+    "attractiveness", "body_fat", "figure_shape", "bust", "chest",
+    "waist", "hips",
 }
 
 #: Every feature that draws from its own stream, so it can be re-rolled alone.
@@ -973,6 +1046,33 @@ def draw(
     if "attractiveness" in pins:
         score = max(1.0, min(10.0, _score_value(pins["attractiveness"])))
 
+    # --- figure ------------------------------------------------------------
+    figure_rng = make_rng(slug, "figure:shape",
+                          field_versions.get("figure_shape", body_version))
+    shape_values = list(FIGURE_SHAPES[persona])
+    shape_weights = [FIGURE_SHAPES[persona][value]
+                     * FIGURE_SHAPE_BY_BF.get(value, (1,) * 8)[bf_band]
+                     for value in shape_values]
+    figure_shape = pins.get("figure_shape") or figure_rng.choices(
+        shape_values, weights=shape_weights)[0]
+
+    if persona == "woman":
+        bust = pins.get("bust") or make_rng(
+            slug, "figure:bust", field_versions.get("bust", body_version)
+        ).choices(*_weighted(list(BUST.items())))[0]
+        chest = None
+    else:
+        chest = pins.get("chest") or make_rng(
+            slug, "figure:chest", field_versions.get("chest", body_version)
+        ).choices(*_weighted(list(CHEST.items())))[0]
+        bust = None
+
+    waist = pins.get("waist") or waist_for_band(bf_band)
+    hips_table = HIPS_BY_SHAPE.get(figure_shape, HIPS[persona])
+    hips = pins.get("hips") or make_rng(
+        slug, "figure:hips", field_versions.get("hips", body_version)
+    ).choices(*_weighted(list(hips_table.items())))[0]
+
     pronoun, possessive = PRONOUNS[persona]
     band = 0 if score < 4.5 else 1 if score < 7 else 2 if score < 9.5 else 3
     meta = {
@@ -1006,6 +1106,11 @@ def draw(
         "build_key": build_key,
         "body_fat": body_fat,
         "body_fat_band": bf_band,
+        "figure_shape": figure_shape,
+        "bust": bust,
+        "chest": chest,
+        "waist": waist,
+        "hips": hips,
         "attr_score": round(score, 1),
         "attr_band": ATTR_BANDS[band],
         "attr_anchor": ATTR_ANCHORS[persona][band],
@@ -1086,7 +1191,7 @@ def anchors(meta: Mapping[str, object]) -> List[str]:
 # ---------------------------------------------------------------------------
 
 def subject(meta: Mapping[str, object], role: Optional[str] = None,
-            race_in_prompt: bool = True) -> str:
+            race_in_prompt: bool = True, framing: str = "headshot") -> str:
     """The one variable paragraph of the prompt."""
     face = "; ".join([str(meta["attr_anchor"]), str(meta["symmetry"])]) + (
         ", " + ", ".join([str(meta["jaw"]), str(meta["nose"]), str(meta["mouth"]),
@@ -1100,11 +1205,14 @@ def subject(meta: Mapping[str, object], role: Optional[str] = None,
     who = f"a fictional {noun}"
     if race_in_prompt and meta.get("race"):
         who = f"a fictional {race_label(meta['race'])} {noun}"
+    wide = str(framing).strip().lower() != "headshot"
+    body = (" " + figure_phrase(meta)) if wide else ""
+    noun = "portrait" if wide else "headshot"
     return (
-        f"Create a photorealistic professional media-day headshot of {who}. "
+        f"Create a photorealistic professional media-day {noun} of {who}. "
         f"The subject is {face}. {meta['pronoun']} is {meta['age_cue']}, "
         f"with {meta['tone']} skin and a {meta['undertone']} undertone, "
-        f"{meta['hair']}{facial}. Build: {meta['build']}."
+        f"{meta['hair']}{facial}. Build: {meta['build']}.{body}"
     )
 
 
@@ -1112,15 +1220,18 @@ def prompt(meta: Mapping[str, object], garment: str = style.DEFAULT_GARMENT,
            role: Optional[str] = None, slots: Optional[Mapping[str, str]] = None,
            reference_labels: Sequence[str] = (),
            race_in_prompt: bool = True,
-           background: str = style.DEFAULT_BACKGROUND) -> str:
+           background: str = style.DEFAULT_BACKGROUND,
+           framing: str = style.DEFAULT_FRAMING) -> str:
     """The paste-ready prompt: subject + the fixed style."""
     return style.build_prompt(
-        subject(meta, role=role, race_in_prompt=race_in_prompt),
+        subject(meta, role=role, race_in_prompt=race_in_prompt,
+                framing=framing),
         garment=garment,
         slots=slots,
         references=tuple(reference_labels),
         survive=tuple(meta["anchors"]) if reference_labels else (),
         background=background,
+        framing=framing,
     )
 
 
@@ -1148,6 +1259,8 @@ def block(meta: Mapping[str, object], text: str,
         "",
         f"- **Height / weight / build:** {measurements}{meta['build']}",
         f"- **Body fat:** ~{meta['body_fat']:g}% ({meta['build_key']})",
+        f"- **Figure:** {meta['figure_shape']}: "
+        f"{meta['bust'] or meta['chest']}, {meta['waist']} and {meta['hips']}",
         *([f"- **Race:** {race_label(meta['race'])}"] if meta.get("race") else []),
         f"- **Face:** {face}",
         f"- **Skin tone / complexion:** {meta['tone']} skin, {meta['undertone']} "
@@ -1332,6 +1445,11 @@ def _add_common(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--background", default=style.DEFAULT_BACKGROUND,
                         choices=sorted(style.BACKGROUNDS),
                         help="backdrop: white (default), grey, or transparent")
+    parser.add_argument("--framing", default=style.DEFAULT_FRAMING,
+                        choices=sorted(style.FRAMINGS),
+                        help="how much of the person is in frame; the figure "
+                             "sentence is only spoken for three-quarter and "
+                             "full-body")
     parser.add_argument("--role", default=None,
                         help="what the subject is, e.g. 'reporter' (default: the "
                              "persona, 'man' or 'woman')")
@@ -1364,12 +1482,13 @@ def cmd_draft(args) -> int:
     text = prompt(meta, garment=args.garment, role=args.role,
                   reference_labels=references,
                   race_in_prompt=args.race_in_prompt,
-                  background=args.background)
+                  background=args.background, framing=args.framing)
     if args.json:
         print(json.dumps({"meta": meta, "prompt": text}, indent=2))
         return 0
     print(block(meta, text, garment=args.garment, references=references,
-                settings={"background": args.background}))
+                settings={"background": args.background,
+                          "framing": args.framing}))
     return 0
 
 
@@ -1387,13 +1506,13 @@ def cmd_prompt(args) -> int:
             print(prompt(variant, garment=args.garment, role=args.role,
                          reference_labels=references,
                          race_in_prompt=args.race_in_prompt,
-                         background=args.background))
+                         background=args.background, framing=args.framing))
             print()
         return 0
     print(prompt(meta, garment=args.garment, role=args.role,
                  reference_labels=references,
                  race_in_prompt=args.race_in_prompt,
-                 background=args.background))
+                 background=args.background, framing=args.framing))
     return 0
 
 
