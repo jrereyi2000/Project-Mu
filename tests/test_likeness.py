@@ -792,3 +792,69 @@ def test_a_neck_crop_block_passes_check():
 def test_an_unknown_framing_is_refused():
     with pytest.raises(ValueError):
         style.build_prompt("A person.", framing="waist-up")
+
+
+# ---------------------------------------------------------------------------
+# batching over a subset
+# ---------------------------------------------------------------------------
+
+def _run(*args):
+    import subprocess, sys
+    return subprocess.run([sys.executable, "-m", "tools.likeness", *args],
+                          capture_output=True, text=True, cwd=".")
+
+
+def test_vary_samples_only_the_named_features(tmp_path):
+    out = tmp_path / "batch.txt"
+    result = _run("prompt", "--slug", "v", "--persona", "woman", "--age", "30",
+                  "--race", "black-american", "--pin", "build=average",
+                  "--variants", "4", "--vary", "hair_style", "--out", str(out))
+    assert result.returncode == 0, result.stderr
+    text = out.read_text()
+    blocks = ["===== " + chunk for chunk in text.split("===== ")[1:]]
+    assert len(blocks) == 4
+    # the face and the pinned build hold; only the hair style may move
+    bodies = [block.split("\n", 1)[1] for block in blocks]
+    faces = {body.split(" She is ")[0] for body in bodies}
+    builds = {body.split("Build: ")[1].split(".")[0] for body in bodies}
+    hairs = {body.split("undertone, ")[1].split(". Build:")[0] for body in bodies}
+    assert len(faces) == 1
+    assert builds == {"average build, ordinary shoulders"}
+    assert len(hairs) >= 2
+
+
+def test_the_batch_honours_race_on_every_variant(tmp_path):
+    out = tmp_path / "batch.txt"
+    _run("prompt", "--slug", "v", "--persona", "woman", "--age", "30",
+         "--race", "black-american", "--variants", "3", "--vary", "jaw",
+         "--out", str(out))
+    text = out.read_text()
+    assert text.count("Black American woman") == 3
+
+
+def test_a_batch_without_vary_is_a_new_person_each_time(tmp_path):
+    out = tmp_path / "batch.txt"
+    _run("prompt", "--slug", "v", "--persona", "man", "--age", "30",
+         "--variants", "3", "--out", str(out))
+    blocks = ["===== " + chunk for chunk in out.read_text().split("===== ")[1:]]
+    faces = {block.split("\n", 1)[1].split(" He is ")[0] for block in blocks}
+    assert len(faces) == 3
+    assert "new person" in out.read_text()
+
+
+def test_the_header_names_the_vary_list_and_the_pins(tmp_path):
+    out = tmp_path / "batch.txt"
+    _run("prompt", "--slug", "v", "--persona", "woman", "--age", "30",
+         "--pin", "tone=deep brown", "--variants", "2", "--vary", "hair",
+         "--out", str(out))
+    header = out.read_text().splitlines()[0]
+    assert "1/2" in header and "vary " in header
+    assert "tone=deep brown" in header
+
+
+def test_draft_can_write_to_a_file(tmp_path):
+    out = tmp_path / "block.md"
+    result = _run("draft", "--slug", "v", "--persona", "woman", "--age", "30",
+                  "--out", str(out))
+    assert result.returncode == 0, result.stderr
+    assert "## Appearance" in out.read_text()

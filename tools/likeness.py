@@ -1273,17 +1273,14 @@ def _field_versions(values: Sequence[str], keep: Sequence[str] = ()) -> Dict[str
     return versions
 
 
-def _draw_args(args) -> dict:
-    if getattr(args, "weights", None):
-        apply_weights(args.weights)
+def _draw_once(args, slug: str, field_versions: dict) -> dict:
+    """One draw from the same flags, with a chosen slug and stream versions."""
     pins = _pairs(args.pin)
     if getattr(args, "attr", None) is not None:
         pins["attractiveness"] = str(args.attr)
-    field_versions = _field_versions(getattr(args, "reroll", []),
-                                     getattr(args, "keep", []))
     height_in = parse_height(args.height) if args.height else None
     meta = draw(
-        args.slug,
+        slug,
         persona=args.persona,
         age=args.age,
         height_in=height_in,
@@ -1305,6 +1302,71 @@ def _draw_args(args) -> dict:
         meta["weight"] = weight_from_body_fat(
             parse_height(args.height), meta["body_fat"], args.persona)
     return meta
+
+
+def _base_versions(args) -> dict:
+    return _field_versions(getattr(args, "reroll", []),
+                           getattr(args, "keep", []))
+
+
+def _draw_args(args) -> dict:
+    if getattr(args, "weights", None):
+        apply_weights(args.weights)
+    return _draw_once(args, args.slug, _base_versions(args))
+
+
+def _pin_summary(args) -> str:
+    pairs = [f"{key}={value}" for key, value in _pairs(args.pin).items()]
+    if getattr(args, "attr", None) is not None:
+        pairs.append(f"attractiveness={args.attr}")
+    return " · ".join(pairs)
+
+
+def _prompt_text(args, meta, references) -> str:
+    return prompt(meta, garment=args.garment, role=args.role,
+                  reference_labels=references,
+                  race_in_prompt=args.race_in_prompt,
+                  background=args.background, framing=args.framing)
+
+
+def _emit(text: str, out: Optional[str]) -> None:
+    if out and out != "-":
+        Path(out).write_text(text, encoding="utf-8")
+        print(f"wrote {text.count('=====') // 2} prompt(s) to {out}",
+              file=sys.stderr)
+    else:
+        print(text, end="")
+
+
+def cmd_prompt(args) -> int:
+    """One prompt, or a batch sampled over the features left unpinned."""
+    if getattr(args, "weights", None):
+        apply_weights(args.weights)
+    versions = _base_versions(args)
+    varied = _expand_fields(",".join(args.vary), "--vary") if args.vary else ()
+    references = _reference_labels(args.ref)
+    pinned = _pin_summary(args)
+    total = max(1, args.variants)
+
+    chunks: List[str] = []
+    for index in range(1, total + 1):
+        if varied:
+            meta = _draw_once(
+                args, args.slug, {**versions, **{name: index for name in varied}})
+            note = "vary " + ",".join(varied)
+        elif index == 1:
+            meta = _draw_once(args, args.slug, versions)
+            note = "base"
+        else:
+            meta = _draw_once(args, f"{args.slug}#{index}", versions)
+            note = "new person"
+        header = f"===== {args.slug} · {index}/{total} · {note}"
+        if pinned:
+            header += f" · {pinned}"
+        chunks.append(header + " =====\n" + _prompt_text(args, meta, references)
+                      + "\n\n")
+    _emit("".join(chunks), args.out)
+    return 0
 
 
 def _add_common(parser: argparse.ArgumentParser) -> None:
@@ -1385,34 +1447,15 @@ def cmd_draft(args) -> int:
     if args.json:
         print(json.dumps({"meta": meta, "prompt": text}, indent=2))
         return 0
-    print(block(meta, text, garment=args.garment, references=references,
-                settings={"background": args.background,
-                          "framing": args.framing
-                          or default_framing(args.persona)}))
-    return 0
-
-
-def cmd_prompt(args) -> int:
-    meta = _draw_args(args)
-    references = _reference_labels(args.ref)
-    if args.variants > 1:
-        for index in range(1, args.variants + 1):
-            variant = dict(meta) if index == 1 else draw(
-                f"{args.slug}#{index}", persona=args.persona, age=args.age,
-                pins=_pairs(args.pin), version=args.version,
-                hair_version=args.hair_version, face_version=args.face_version,
-                body_version=args.body_version)
-            print(f"--- variant {index} ---")
-            print(prompt(variant, garment=args.garment, role=args.role,
-                         reference_labels=references,
-                         race_in_prompt=args.race_in_prompt,
-                         background=args.background, framing=args.framing))
-            print()
-        return 0
-    print(prompt(meta, garment=args.garment, role=args.role,
-                 reference_labels=references,
-                 race_in_prompt=args.race_in_prompt,
-                 background=args.background, framing=args.framing))
+    rendered = block(meta, text, garment=args.garment, references=references,
+                     settings={"background": args.background,
+                               "framing": args.framing
+                               or default_framing(args.persona)})
+    if args.out and args.out != "-":
+        Path(args.out).write_text(rendered + "\n", encoding="utf-8")
+        print(f"wrote block to {args.out}", file=sys.stderr)
+    else:
+        print(rendered)
     return 0
 
 
@@ -1474,12 +1517,22 @@ def main(argv=None) -> int:
     draft = sub.add_parser("draft", help="likeness block + prompt")
     _add_common(draft)
     draft.add_argument("--ref", action="append", default=[], metavar="LABEL=PATH")
+    draft.add_argument("--out", metavar="FILE",
+                       help="write the block to FILE ('-' for stdout)")
     draft.set_defaults(func=cmd_draft)
 
     prompt_cmd = sub.add_parser("prompt", help="the prompt alone")
     _add_common(prompt_cmd)
     prompt_cmd.add_argument("--ref", action="append", default=[], metavar="LABEL=PATH")
-    prompt_cmd.add_argument("--variants", type=int, default=1)
+    prompt_cmd.add_argument("--variants", type=int, default=1,
+                            help="how many prompts to emit")
+    prompt_cmd.add_argument("--vary", action="append", default=[],
+                            metavar="FIELD[,FIELD]",
+                            help="sample only these features across the "
+                                 "variants and hold the rest (pins still hold); "
+                                 "without it every variant is a new person")
+    prompt_cmd.add_argument("--out", metavar="FILE",
+                            help="write the prompts to FILE ('-' for stdout)")
     prompt_cmd.set_defaults(func=cmd_prompt)
 
     check_cmd = sub.add_parser("check", help="validate a likeness block")
