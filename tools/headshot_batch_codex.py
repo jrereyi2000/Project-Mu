@@ -6,16 +6,19 @@ ignore the repo and call its built-in imagegen tool once with the prompt
 verbatim. The agent model runs at `--effort low` (reasoning effort does not
 choose the image model; it just launches the imagegen call). When the session
 finishes the newest PNG in ``~/.codex/generated_images/<thread_id>/`` is copied
-to the output folder and recorded in ``manifest.json``.
+to the output folder as ``<prefix>_NN.png`` (prefix = `--name-prefix`, else the
+prompt header's slug) and recorded in ``manifest_<prefix>.json``. The prompt is
+saved as ``prompts/<prefix>_NN.txt`` so several rounds can share one folder.
 
-Usage:
+Usage (a second round into the same folder as the first):
     python3 tools/headshot_batch_codex.py \
-        --profiles college_women_profiles.json \
+        --profiles college_women_profiles_2.json \
         --out data/headshots/college_women \
-        --batch 5 --pause 60
+        --name-prefix baddie2 --batch 10 --pause 0
 
 Resume-safe: existing destination PNGs are skipped. `--only 1,4,9` runs just
-those indexes.
+those indexes. Jobs run on a flat worker pool of `--batch` at a time (a slow
+retrying job does not hold a whole wave).
 """
 from __future__ import annotations
 
@@ -112,9 +115,10 @@ def newest_png(folder: Path, since: float) -> Path | None:
 
 def run_job(job: dict, args, out_dir: Path) -> dict:
     index = job["index"]
-    name = f"{job['slug']}_{index:02d}.png"
+    prefix = getattr(args, "name_prefix", None) or job["slug"]
+    name = f"{prefix}_{index:02d}.png"
     dest = out_dir / name
-    prompt_file = out_dir / "prompts" / f"{index:02d}.txt"
+    prompt_file = out_dir / "prompts" / f"{prefix}_{index:02d}.txt"
     prompt_file.parent.mkdir(parents=True, exist_ok=True)
     prompt_file.write_text(job["prompt"] + "\n", encoding="utf-8")
 
@@ -221,8 +225,15 @@ def main(argv=None) -> int:
     ap.add_argument("--model", default="gpt-6.2-sol")
     ap.add_argument("--effort", default="low",
                     help="reasoning effort of the launcher model (low / medium / high / xhigh / max)")
-    ap.add_argument("--batch", type=int, default=5, help="jobs in flight per wave")
-    ap.add_argument("--pause", type=float, default=60.0, help="seconds between waves")
+    ap.add_argument("--batch", type=int, default=10, help="jobs in flight at once")
+    ap.add_argument("--pause", type=float, default=0.0,
+                    help="seconds between job starts (default 0: no cooldown)")
+    ap.add_argument("--name-prefix", default="",
+                    help="filename prefix for PNGs/prompts in --out (default: the "
+                         "prompt header's slug); use a new prefix when a second "
+                         "round shares the folder")
+    ap.add_argument("--manifest", default="",
+                    help="manifest filename inside --out (default manifest_<prefix>.json)")
     ap.add_argument("--timeout", type=int, default=900, help="per-job timeout in seconds")
     ap.add_argument("--retries", type=int, default=2,
                     help="fresh-session attempts per job when a run fails or is blocked")
@@ -241,8 +252,12 @@ def main(argv=None) -> int:
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "prompts").mkdir(exist_ok=True)
-    manifest_path = out_dir / "manifest.json"
+    prefix0 = args.name_prefix or jobs[0]["slug"]
+    manifest_path = out_dir / (args.manifest or f"manifest_{prefix0}.json")
     manifest = load_manifest(manifest_path)
+    if args.name_prefix:
+        for job in jobs:
+            job["slug"] = args.name_prefix
 
     pending = []
     for job in jobs:
@@ -265,34 +280,37 @@ def main(argv=None) -> int:
             print(f"  would run {job['index']:02d}: {job['header']}")
         return 0
 
-    for wave_start in range(0, len(pending), max(1, args.batch)):
-        wave = pending[wave_start:wave_start + max(1, args.batch)]
-        print(f"--- wave {wave_start // max(1, args.batch) + 1}: "
-              f"{[j['index'] for j in wave]}", flush=True)
-        with concurrent.futures.ThreadPoolExecutor(max_workers=len(wave)) as pool:
-            futures = {pool.submit(run_job, job, args, out_dir): job for job in wave}
-            for fut in concurrent.futures.as_completed(futures):
-                job = futures[fut]
-                try:
-                    rec = fut.result()
-                    attempt = 1
-                    while rec.get("status") == "failed" and attempt <= args.retries:
-                        attempt += 1
-                        print(f"  retry {rec.get('index'):02d} "
-                              f"({attempt - 1}/{args.retries}): {rec.get('error', '')[:80]}",
-                              flush=True)
-                        rec = run_job(job, args, out_dir)
-                        rec["attempts"] = attempt
-                except Exception as exc:  # noqa: BLE001
-                    rec = {"index": job["index"], "status": "failed", "error": str(exc)}
-                manifest.setdefault("jobs", {})[str(job["index"])] = rec
-                save_manifest(manifest_path, manifest)
-                print(f"  {rec.get('index'):02d} {rec.get('status')} "
-                      f"{rec.get('duration_s', '')}s {rec.get('error', '')}".rstrip(),
-                      flush=True)
-        if wave_start + max(1, args.batch) < len(pending) and args.pause > 0:
-            print(f"  pause {args.pause:g}s", flush=True)
-            time.sleep(args.pause)
+    def one(job: dict) -> dict:
+        rec = run_job(job, args, out_dir)
+        attempt = 1
+        while rec.get("status") == "failed" and attempt <= args.retries:
+            attempt += 1
+            print(f"  retry {rec.get('index'):02d} "
+                  f"({attempt - 1}/{args.retries}): {rec.get('error', '')[:80]}",
+                  flush=True)
+            rec = run_job(job, args, out_dir)
+            rec["attempts"] = attempt
+        rec["index"] = job["index"]
+        return rec
+
+    print(f"--- {len(pending)} pending, {max(1, args.batch)} in flight", flush=True)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, args.batch)) as pool:
+        futures = {}
+        for job in pending:
+            if args.pause > 0 and futures:
+                time.sleep(args.pause)
+            futures[pool.submit(one, job)] = job
+        for fut in concurrent.futures.as_completed(futures):
+            job = futures[fut]
+            try:
+                rec = fut.result()
+            except Exception as exc:  # noqa: BLE001
+                rec = {"index": job["index"], "status": "failed", "error": str(exc)}
+            manifest.setdefault("jobs", {})[str(job["index"])] = rec
+            save_manifest(manifest_path, manifest)
+            print(f"  {rec.get('index'):02d} {rec.get('status')} "
+                  f"{rec.get('duration_s', '')}s {rec.get('error', '')}".rstrip(),
+                  flush=True)
     return 0
 
 

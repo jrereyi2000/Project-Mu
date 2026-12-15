@@ -155,6 +155,7 @@ HTML = r"""<!doctype html>
 
 <script>
 let S = { buckets: [], items: [], counts: {} };
+let stateSig = '';
 let filter = "";           // "" = unsorted, "all" = everything, else bucket name
 let current = null;        // item object in the lightbox
 let list = [];             // filtered items currently shown
@@ -178,6 +179,7 @@ function imgUrl(item) {
 }
 async function refresh(keepKey) {
   S = await api('/api/state');
+  stateSig = JSON.stringify(S);
   renderTabs();
   renderGrid();
   if (current) {
@@ -280,6 +282,7 @@ async function moveTo(bucket) {
     lastMove = { name: current.name, from: current.bucket, to: bucket };
     toast('Moved ' + current.name + ' → ' + (bucket || 'unsorted'));
     S = await api('/api/state');
+    stateSig = JSON.stringify(S);
     renderTabs(); renderGrid();
     const listNow = currentList();
     const movedIdx = listNow.findIndex(i => i.key === newKey);
@@ -336,6 +339,30 @@ document.addEventListener('keydown', (ev) => {
   }
 });
 refresh();
+// Poll for new images landing in the folder while viewing; re-render only on
+// an actual change, and never disturb an open lightbox unless its image left.
+let pollBusy = false;
+async function poll() {
+  if (document.hidden || pollBusy) return;
+  pollBusy = true;
+  try {
+    const s = await api('/api/state');
+    const sig = JSON.stringify(s);
+    if (sig !== stateSig) {
+      const grew = s.items.length > S.items.length;
+      S = s; stateSig = sig;
+      renderTabs(); renderGrid();
+      if (current) {
+        const still = S.items.find(i => i.key === current.key);
+        if (still) { current = still; }
+        else { closeLB(); }
+      }
+      if (grew) toast('New images loaded');
+    }
+  } catch (e) { /* ignore transient errors */ }
+  finally { pollBusy = false; }
+}
+setInterval(poll, 2500);
 </script>
 </body>
 </html>
@@ -381,15 +408,19 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == "/prompt":
             q = parse_qs(u.query)
             name = (q.get("name") or [""])[0]
-            m = re.search(r"_(\d+)\.png$", name)
-            if not m:
+            if not name.endswith(".png") or "/" in name or "\\" in name:
                 self.send_json(404, {"error": "no prompt"})
                 return
-            pf = self.base_dir / "prompts" / f"{int(m.group(1)):02d}.txt"
-            if not pf.is_file():
-                self.send_json(404, {"error": "no prompt"})
-                return
-            self.send(200, pf.read_bytes(), "text/plain; charset=utf-8")
+            stem = name[:-4]
+            candidates = [self.base_dir / "prompts" / f"{stem}.txt"]
+            m = re.search(r"_(\d+)$", stem)
+            if m:
+                candidates.append(self.base_dir / "prompts" / f"{int(m.group(1)):02d}.txt")
+            for pf in candidates:
+                if pf.is_file():
+                    self.send(200, pf.read_bytes(), "text/plain; charset=utf-8")
+                    return
+            self.send_json(404, {"error": "no prompt"})
             return
         self.send_json(404, {"error": "not found"})
 
