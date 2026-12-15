@@ -1284,7 +1284,7 @@ def subject(meta: Mapping[str, object], role: Optional[str] = None,
         f"Create a photorealistic professional media-day headshot of {who}. "
         f"The subject is {face}. {meta['pronoun']} is {meta['age_cue']}, "
         f"with {meta['tone']} skin and a {meta['undertone']} undertone, "
-        f"{skin}{mark}, {meta['hair']}{facial}. Build: {meta['build']}."
+        f"{skin}{mark}{meta['hair']}{facial}. Build: {meta['build']}."
     )
 
 
