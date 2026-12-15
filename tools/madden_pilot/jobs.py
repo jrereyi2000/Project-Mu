@@ -416,6 +416,11 @@ LEAVE_TIMEOUT = 60                        # seconds for QUIT GAME to land on its
 # How many more hub frames the week check reads before it hands back (P8-12 LV1): Windows OCR
 # drops the lone week digit on most looks, and each tab step is another look at the same header.
 WEEK_LOOKS = 6
+# A hub caught mid fade-in after a load (FATWINDOW6 2028 WEEK 16, header max grey 123 < INK 150)
+# is UNSETTLED: re-look, bounded, pressing no key, until the frame brightens or the bound runs out
+# (M-5014 / audit-c1 M-5018). A bright unreadable header still refuses immediately (R1-b).
+HUB_SETTLE_LOOKS = 4              # bounded re-looks for a dim/unsettled hub header
+HUB_SETTLE_POLL = 0.75            # seconds between looks, through _idle (pilot.sleep/idle)
 # Labels that reject, back out of or destroy something: watch-game never confirms one, whatever
 # a quit-game dialog turns out to look like (JR, 2026-11-12).
 CANCEL_WORDS = ("CANCEL", "NO", "BACK", "DELETE", "TRADE")
@@ -6419,9 +6424,16 @@ def _verify_loaded(pilot, save, folder, head=_UNREAD, disk=_UNREAD, doing="sim")
                         f", measured from the drawn K)", flush=True,
                     )
                     return None
+            dim_note = ""
+            ink = header_band.header_ink(getattr(pilot, "frame", None))
+            if ink is not None and ink < header_band.INK:
+                looks = getattr(pilot, "hub_settle_looks", 1)
+                dim_note = (f"; the header stayed dim (max grey {ink} < {header_band.INK}) over "
+                            f"{looks} looks: the hub never finished fading in")
             pilot.stop(f"the hub header is {head.get('year')} WEEK with no readable digit, so it "
-                       f"cannot prove {save} (holds {disk.get('year')} WEEK {disk.get('week')}): "
-                       f"refusing to {doing} a save the header cannot read", Stuck, safety=True)
+                       f"cannot prove {save} (holds {disk.get('year')} WEEK {disk.get('week')})"
+                       f"{dim_note}: refusing to {doing} a save the header cannot read",
+                       Stuck, safety=True)
             return None
         year_diff = years_read and str(head["year"]) != str(disk["year"])
         week_diff = week_read and head["week"] != disk["week"]
@@ -7120,6 +7132,41 @@ def _await_load_start(pilot, tile, timeout=60, poll=1.0):
             _idle(pilot, poll)
 
 
+def _settle_hub_look(pilot, looks=HUB_SETTLE_LOOKS, poll=HUB_SETTLE_POLL):
+    """Re-look a hub header caught mid fade-in (dim) a bounded number of times, pressing no key.
+
+    While the header is unproven (`_week_header_unread`) **and** the frame's header line is dim
+    (`header_band.header_dim`), wait `poll` and look again, up to `looks` re-looks. Stop re-looking
+    as soon as the header is proved, the frame is bright but unreadable (R1-b refusal unchanged),
+    the look leaves `HUBS`, or the bound runs out. Returns the last frame; records the total looks
+    on `pilot.hub_settle_looks` so `_verify_loaded`'s unproven stop can say the hub never settled."""
+    relooks = 0
+    while looks > relooks:
+        frame = getattr(pilot, "frame", None)
+        head = read_header(frame)
+        if not _week_header_unread(head) or not header_band.header_dim(frame):
+            break
+        _idle(pilot, poll)
+        looked = pilot.look()
+        if isinstance(looked, (tuple, list)) and looked:
+            frame, screen = looked[0], (looked[1] if len(looked) > 1 else None)
+        else:
+            frame, screen = looked, getattr(pilot, "screen", None)
+        if frame is not None:
+            try:
+                pilot.frame = frame
+            except Exception:  # noqa: BLE001 - a stand-in pilot may not allow assignment
+                pass
+        relooks += 1
+        if screen is not None and screen not in HUBS:
+            break
+    try:
+        pilot.hub_settle_looks = relooks + 1
+    except Exception:  # noqa: BLE001 - a stand-in pilot may be frozen
+        pass
+    return getattr(pilot, "frame", None)
+
+
 def _load_franchise(pilot, tile, save=None, folder=None, solo=False):
     """Load `tile` and return whether the one-tile read (`_sole_tile_load`) found it.
 
@@ -7179,6 +7226,7 @@ def _load_franchise(pilot, tile, save=None, folder=None, solo=False):
         pilot.dismiss()
         wait_known(pilot, list(HUBS), LOAD_TIMEOUT)
     if save:
+        _settle_hub_look(pilot)
         _verify_loaded(pilot, save, folder or saves_dir())
     return solo_used
 
@@ -7712,6 +7760,11 @@ def _advance_after_preflight(pilot, *, save, franchise, quit, folder, progress, 
     # The before-state is the save the game itself will load, i.e. the named one: `_latest_save`
     # prefers an autosave that runs *ahead* of it, and a stage read from that one made a real
     # advance look like "left the stop where it was" (M-3276 MED-3, p5loopd's PRESEASON_2 case).
+    _settle_hub_look(pilot)
+    frame = getattr(pilot, "frame", frame)
+    settled_screen = getattr(pilot, "screen", None)
+    if settled_screen:
+        screen0 = settled_screen
     before_save = _save_header(save_path)
     hub_head = read_header(frame)
     # in the offseason the hub usually carries no phase word and its cards say things like "STAFF

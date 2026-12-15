@@ -1,0 +1,1360 @@
+{
+ "step": 31,
+ "screen": "HUB_WEEKLY",
+ "png": "hub_settled_2028_week_16_0031.png",
+ "lines": [
+  "z",
+  "GAMEDAY",
+  "WEEKLY HUB",
+  "MANAGE ROSTER",
+  "COACH CENTRAL",
+  "LEAGUE",
+  "OPTIONS",
+  "C",
+  "F",
+  "0",
+  "622",
+  "63/65",
+  "LVL 39 [C] J.MCDANIELS",
+  "2028: WEEK 16",
+  "@ SEAHAWKS (10-4-0)",
+  "sas City Chiefs",
+  "NFC EAST",
+  "Philadelphia Eagles\"",
+  "Dallas Cowboys",
+  "SHOULD BURBANK",
+  "New York Giants",
+  "GET MORE",
+  "PLAYING TIME?",
+  "Burbank - LG (68) believes he is",
+  "ready for more playing time and",
+  "wants a larger role moving forward.",
+  "VIEW PLAYOFF",
+  "Delegate",
+  "Cole Harrington | GM",
+  "e",
+  "PRACTICE",
+  "PICTURE",
+  "\"Ill talk to Burbank and handle his",
+  "AVAILABLE",
+  "concerns about playing time.\"",
+  "See who's IN if the season ended",
+  "Training Complete",
+  "today",
+  "W",
+  "R",
+  "News Center",
+  "Texans QB C.J. Stroud (452 Pass Yards) named Week 14 AFC Offensive Player of the Week",
+  "1:00 PM ET",
+  "SUNDAY",
+  "SELECT",
+  "HOLD TO DELEGATE",
+  "!TAB CREATE SAVEPOINT",
+  "BACK",
+  "T",
+  "PROFILE UNAVAILABLE"
+ ],
+ "words": [
+  {
+   "text": "z",
+   "box": [
+    72,
+    20,
+    28,
+    32
+   ],
+   "line": 0
+  },
+  {
+   "text": "GAMEDAY",
+   "box": [
+    136,
+    19,
+    75,
+    32
+   ],
+   "line": 1
+  },
+  {
+   "text": "WEEKLY",
+   "box": [
+    241,
+    19,
+    69,
+    32
+   ],
+   "line": 2
+  },
+  {
+   "text": "HUB",
+   "box": [
+    311,
+    19,
+    39,
+    32
+   ],
+   "line": 2
+  },
+  {
+   "text": "MANAGE",
+   "box": [
+    385,
+    19,
+    64,
+    32
+   ],
+   "line": 3
+  },
+  {
+   "text": "ROSTER",
+   "box": [
+    455,
+    19,
+    64,
+    32
+   ],
+   "line": 3
+  },
+  {
+   "text": "COACH",
+   "box": [
+    556,
+    19,
+    53,
+    32
+   ],
+   "line": 4
+  },
+  {
+   "text": "CENTRAL",
+   "box": [
+    615,
+    19,
+    75,
+    32
+   ],
+   "line": 4
+  },
+  {
+   "text": "LEAGUE",
+   "box": [
+    720,
+    17,
+    67,
+    33
+   ],
+   "line": 5
+  },
+  {
+   "text": "OPTIONS",
+   "box": [
+    821,
+    19,
+    68,
+    32
+   ],
+   "line": 6
+  },
+  {
+   "text": "C",
+   "box": [
+    921,
+    16,
+    35,
+    37
+   ],
+   "line": 7
+  },
+  {
+   "text": "F",
+   "box": [
+    1181,
+    25,
+    21,
+    17
+   ],
+   "line": 8
+  },
+  {
+   "text": "0",
+   "box": [
+    1207,
+    24,
+    17,
+    20
+   ],
+   "line": 9
+  },
+  {
+   "text": "622",
+   "box": [
+    1287,
+    19,
+    41,
+    33
+   ],
+   "line": 10
+  },
+  {
+   "text": "63/65",
+   "box": [
+    1389,
+    15,
+    57,
+    41
+   ],
+   "line": 11
+  },
+  {
+   "text": "LVL",
+   "box": [
+    1505,
+    19,
+    29,
+    28
+   ],
+   "line": 12
+  },
+  {
+   "text": "39",
+   "box": [
+    1547,
+    19,
+    29,
+    29
+   ],
+   "line": 12
+  },
+  {
+   "text": "[C]",
+   "box": [
+    1597,
+    20,
+    25,
+    28
+   ],
+   "line": 12
+  },
+  {
+   "text": "J.MCDANIELS",
+   "box": [
+    1625,
+    20,
+    99,
+    31
+   ],
+   "line": 12
+  },
+  {
+   "text": "2028:",
+   "box": [
+    224,
+    141,
+    43,
+    28
+   ],
+   "line": 13
+  },
+  {
+   "text": "WEEK",
+   "box": [
+    271,
+    141,
+    37,
+    28
+   ],
+   "line": 13
+  },
+  {
+   "text": "16",
+   "box": [
+    308,
+    141,
+    19,
+    28
+   ],
+   "line": 13
+  },
+  {
+   "text": "@",
+   "box": [
+    232,
+    163,
+    13,
+    36
+   ],
+   "line": 14
+  },
+  {
+   "text": "SEAHAWKS",
+   "box": [
+    249,
+    163,
+    115,
+    36
+   ],
+   "line": 14
+  },
+  {
+   "text": "(10-4-0)",
+   "box": [
+    368,
+    163,
+    104,
+    36
+   ],
+   "line": 14
+  },
+  {
+   "text": "sas",
+   "box": [
+    943,
+    284,
+    21,
+    23
+   ],
+   "line": 15
+  },
+  {
+   "text": "City",
+   "box": [
+    961,
+    288,
+    25,
+    23
+   ],
+   "line": 15
+  },
+  {
+   "text": "Chiefs",
+   "box": [
+    987,
+    293,
+    33,
+    25
+   ],
+   "line": 15
+  },
+  {
+   "text": "NFC",
+   "box": [
+    901,
+    332,
+    27,
+    27
+   ],
+   "line": 16
+  },
+  {
+   "text": "EAST",
+   "box": [
+    925,
+    335,
+    35,
+    27
+   ],
+   "line": 16
+  },
+  {
+   "text": "Philadelphia",
+   "box": [
+    935,
+    372,
+    64,
+    25
+   ],
+   "line": 17
+  },
+  {
+   "text": "Eagles\"",
+   "box": [
+    1001,
+    371,
+    37,
+    25
+   ],
+   "line": 17
+  },
+  {
+   "text": "Dallas",
+   "box": [
+    940,
+    412,
+    32,
+    19
+   ],
+   "line": 18
+  },
+  {
+   "text": "Cowboys",
+   "box": [
+    975,
+    412,
+    49,
+    19
+   ],
+   "line": 18
+  },
+  {
+   "text": "SHOULD",
+   "box": [
+    117,
+    451,
+    123,
+    56
+   ],
+   "line": 19
+  },
+  {
+   "text": "BURBANK",
+   "box": [
+    256,
+    451,
+    151,
+    57
+   ],
+   "line": 19
+  },
+  {
+   "text": "New",
+   "box": [
+    945,
+    471,
+    21,
+    19
+   ],
+   "line": 20
+  },
+  {
+   "text": "York",
+   "box": [
+    973,
+    469,
+    23,
+    19
+   ],
+   "line": 20
+  },
+  {
+   "text": "Giants",
+   "box": [
+    1000,
+    467,
+    36,
+    19
+   ],
+   "line": 20
+  },
+  {
+   "text": "GET",
+   "box": [
+    107,
+    501,
+    71,
+    55
+   ],
+   "line": 21
+  },
+  {
+   "text": "MORE",
+   "box": [
+    180,
+    501,
+    107,
+    55
+   ],
+   "line": 21
+  },
+  {
+   "text": "PLAYING",
+   "box": [
+    108,
+    549,
+    148,
+    55
+   ],
+   "line": 22
+  },
+  {
+   "text": "TIME?",
+   "box": [
+    263,
+    549,
+    103,
+    55
+   ],
+   "line": 22
+  },
+  {
+   "text": "Burbank",
+   "box": [
+    112,
+    620,
+    72,
+    27
+   ],
+   "line": 23
+  },
+  {
+   "text": "-",
+   "box": [
+    188,
+    620,
+    11,
+    27
+   ],
+   "line": 23
+  },
+  {
+   "text": "LG",
+   "box": [
+    201,
+    620,
+    24,
+    27
+   ],
+   "line": 23
+  },
+  {
+   "text": "(68)",
+   "box": [
+    233,
+    620,
+    36,
+    27
+   ],
+   "line": 23
+  },
+  {
+   "text": "believes",
+   "box": [
+    273,
+    620,
+    72,
+    27
+   ],
+   "line": 23
+  },
+  {
+   "text": "he",
+   "box": [
+    349,
+    620,
+    23,
+    27
+   ],
+   "line": 23
+  },
+  {
+   "text": "is",
+   "box": [
+    376,
+    620,
+    15,
+    27
+   ],
+   "line": 23
+  },
+  {
+   "text": "ready",
+   "box": [
+    111,
+    641,
+    51,
+    27
+   ],
+   "line": 24
+  },
+  {
+   "text": "for",
+   "box": [
+    169,
+    641,
+    23,
+    27
+   ],
+   "line": 24
+  },
+  {
+   "text": "more",
+   "box": [
+    200,
+    641,
+    45,
+    27
+   ],
+   "line": 24
+  },
+  {
+   "text": "playing",
+   "box": [
+    249,
+    641,
+    64,
+    27
+   ],
+   "line": 24
+  },
+  {
+   "text": "time",
+   "box": [
+    316,
+    641,
+    41,
+    27
+   ],
+   "line": 24
+  },
+  {
+   "text": "and",
+   "box": [
+    361,
+    641,
+    32,
+    27
+   ],
+   "line": 24
+  },
+  {
+   "text": "wants",
+   "box": [
+    116,
+    660,
+    51,
+    31
+   ],
+   "line": 25
+  },
+  {
+   "text": "a",
+   "box": [
+    173,
+    660,
+    9,
+    31
+   ],
+   "line": 25
+  },
+  {
+   "text": "larger",
+   "box": [
+    183,
+    660,
+    56,
+    31
+   ],
+   "line": 25
+  },
+  {
+   "text": "role",
+   "box": [
+    245,
+    659,
+    35,
+    32
+   ],
+   "line": 25
+  },
+  {
+   "text": "moving",
+   "box": [
+    285,
+    659,
+    61,
+    31
+   ],
+   "line": 25
+  },
+  {
+   "text": "forward.",
+   "box": [
+    352,
+    659,
+    79,
+    31
+   ],
+   "line": 25
+  },
+  {
+   "text": "VIEW",
+   "box": [
+    913,
+    717,
+    72,
+    53
+   ],
+   "line": 26
+  },
+  {
+   "text": "PLAYOFF",
+   "box": [
+    1011,
+    717,
+    144,
+    53
+   ],
+   "line": 26
+  },
+  {
+   "text": "Delegate",
+   "box": [
+    187,
+    735,
+    85,
+    28
+   ],
+   "line": 27
+  },
+  {
+   "text": "Cole",
+   "box": [
+    187,
+    759,
+    32,
+    23
+   ],
+   "line": 28
+  },
+  {
+   "text": "Harrington",
+   "box": [
+    229,
+    759,
+    76,
+    23
+   ],
+   "line": 28
+  },
+  {
+   "text": "|",
+   "box": [
+    308,
+    759,
+    9,
+    23
+   ],
+   "line": 28
+  },
+  {
+   "text": "GM",
+   "box": [
+    320,
+    759,
+    20,
+    23
+   ],
+   "line": 28
+  },
+  {
+   "text": "e",
+   "box": [
+    408,
+    747,
+    12,
+    12
+   ],
+   "line": 29
+  },
+  {
+   "text": "PRACTICE",
+   "box": [
+    516,
+    737,
+    156,
+    55
+   ],
+   "line": 30
+  },
+  {
+   "text": "PICTURE",
+   "box": [
+    912,
+    761,
+    136,
+    60
+   ],
+   "line": 31
+  },
+  {
+   "text": "\"Ill",
+   "box": [
+    109,
+    796,
+    33,
+    28
+   ],
+   "line": 32
+  },
+  {
+   "text": "talk",
+   "box": [
+    143,
+    796,
+    32,
+    28
+   ],
+   "line": 32
+  },
+  {
+   "text": "to",
+   "box": [
+    180,
+    796,
+    19,
+    28
+   ],
+   "line": 32
+  },
+  {
+   "text": "Burbank",
+   "box": [
+    203,
+    796,
+    75,
+    28
+   ],
+   "line": 32
+  },
+  {
+   "text": "and",
+   "box": [
+    287,
+    796,
+    33,
+    28
+   ],
+   "line": 32
+  },
+  {
+   "text": "handle",
+   "box": [
+    324,
+    796,
+    61,
+    28
+   ],
+   "line": 32
+  },
+  {
+   "text": "his",
+   "box": [
+    391,
+    796,
+    23,
+    28
+   ],
+   "line": 32
+  },
+  {
+   "text": "AVAILABLE",
+   "box": [
+    508,
+    784,
+    177,
+    56
+   ],
+   "line": 33
+  },
+  {
+   "text": "concerns",
+   "box": [
+    111,
+    817,
+    83,
+    32
+   ],
+   "line": 34
+  },
+  {
+   "text": "about",
+   "box": [
+    199,
+    816,
+    59,
+    33
+   ],
+   "line": 34
+  },
+  {
+   "text": "playing",
+   "box": [
+    263,
+    815,
+    60,
+    33
+   ],
+   "line": 34
+  },
+  {
+   "text": "time.\"",
+   "box": [
+    329,
+    815,
+    53,
+    33
+   ],
+   "line": 34
+  },
+  {
+   "text": "See",
+   "box": [
+    908,
+    825,
+    32,
+    27
+   ],
+   "line": 35
+  },
+  {
+   "text": "who's",
+   "box": [
+    948,
+    825,
+    49,
+    27
+   ],
+   "line": 35
+  },
+  {
+   "text": "IN",
+   "box": [
+    1007,
+    825,
+    17,
+    27
+   ],
+   "line": 35
+  },
+  {
+   "text": "if",
+   "box": [
+    1028,
+    825,
+    15,
+    27
+   ],
+   "line": 35
+  },
+  {
+   "text": "the",
+   "box": [
+    1047,
+    825,
+    27,
+    27
+   ],
+   "line": 35
+  },
+  {
+   "text": "season",
+   "box": [
+    1081,
+    825,
+    64,
+    27
+   ],
+   "line": 35
+  },
+  {
+   "text": "ended",
+   "box": [
+    1153,
+    825,
+    53,
+    27
+   ],
+   "line": 35
+  },
+  {
+   "text": "Training",
+   "box": [
+    511,
+    847,
+    71,
+    28
+   ],
+   "line": 36
+  },
+  {
+   "text": "Complete",
+   "box": [
+    591,
+    847,
+    88,
+    29
+   ],
+   "line": 36
+  },
+  {
+   "text": "today",
+   "box": [
+    907,
+    844,
+    57,
+    33
+   ],
+   "line": 37
+  },
+  {
+   "text": "W",
+   "box": [
+    1812,
+    939,
+    92,
+    93
+   ],
+   "line": 38
+  },
+  {
+   "text": "R",
+   "box": [
+    35,
+    961,
+    35,
+    35
+   ],
+   "line": 39
+  },
+  {
+   "text": "News",
+   "box": [
+    83,
+    957,
+    93,
+    40
+   ],
+   "line": 40
+  },
+  {
+   "text": "Center",
+   "box": [
+    189,
+    959,
+    107,
+    40
+   ],
+   "line": 40
+  },
+  {
+   "text": "Texans",
+   "box": [
+    444,
+    971,
+    68,
+    27
+   ],
+   "line": 41
+  },
+  {
+   "text": "QB",
+   "box": [
+    519,
+    971,
+    20,
+    27
+   ],
+   "line": 41
+  },
+  {
+   "text": "C.J.",
+   "box": [
+    551,
+    971,
+    32,
+    27
+   ],
+   "line": 41
+  },
+  {
+   "text": "Stroud",
+   "box": [
+    591,
+    971,
+    59,
+    27
+   ],
+   "line": 41
+  },
+  {
+   "text": "(452",
+   "box": [
+    652,
+    971,
+    43,
+    27
+   ],
+   "line": 41
+  },
+  {
+   "text": "Pass",
+   "box": [
+    701,
+    971,
+    47,
+    27
+   ],
+   "line": 41
+  },
+  {
+   "text": "Yards)",
+   "box": [
+    751,
+    971,
+    59,
+    27
+   ],
+   "line": 41
+  },
+  {
+   "text": "named",
+   "box": [
+    817,
+    971,
+    59,
+    27
+   ],
+   "line": 41
+  },
+  {
+   "text": "Week",
+   "box": [
+    884,
+    971,
+    51,
+    27
+   ],
+   "line": 41
+  },
+  {
+   "text": "14",
+   "box": [
+    937,
+    971,
+    19,
+    27
+   ],
+   "line": 41
+  },
+  {
+   "text": "AFC",
+   "box": [
+    964,
+    971,
+    32,
+    27
+   ],
+   "line": 41
+  },
+  {
+   "text": "Offensive",
+   "box": [
+    1008,
+    971,
+    83,
+    27
+   ],
+   "line": 41
+  },
+  {
+   "text": "Player",
+   "box": [
+    1097,
+    971,
+    60,
+    27
+   ],
+   "line": 41
+  },
+  {
+   "text": "of",
+   "box": [
+    1160,
+    971,
+    19,
+    27
+   ],
+   "line": 41
+  },
+  {
+   "text": "the",
+   "box": [
+    1183,
+    971,
+    32,
+    27
+   ],
+   "line": 41
+  },
+  {
+   "text": "Week",
+   "box": [
+    1223,
+    971,
+    45,
+    27
+   ],
+   "line": 41
+  },
+  {
+   "text": "1:00",
+   "box": [
+    1657,
+    971,
+    44,
+    36
+   ],
+   "line": 42
+  },
+  {
+   "text": "PM",
+   "box": [
+    1705,
+    971,
+    32,
+    36
+   ],
+   "line": 42
+  },
+  {
+   "text": "ET",
+   "box": [
+    1741,
+    971,
+    25,
+    36
+   ],
+   "line": 42
+  },
+  {
+   "text": "SUNDAY",
+   "box": [
+    1696,
+    956,
+    41,
+    19
+   ],
+   "line": 43
+  },
+  {
+   "text": "SELECT",
+   "box": [
+    91,
+    1032,
+    55,
+    36
+   ],
+   "line": 44
+  },
+  {
+   "text": "HOLD",
+   "box": [
+    199,
+    1039,
+    36,
+    27
+   ],
+   "line": 45
+  },
+  {
+   "text": "TO",
+   "box": [
+    239,
+    1039,
+    17,
+    27
+   ],
+   "line": 45
+  },
+  {
+   "text": "DELEGATE",
+   "box": [
+    261,
+    1039,
+    67,
+    27
+   ],
+   "line": 45
+  },
+  {
+   "text": "!TAB",
+   "box": [
+    347,
+    1039,
+    24,
+    27
+   ],
+   "line": 46
+  },
+  {
+   "text": "CREATE",
+   "box": [
+    387,
+    1039,
+    47,
+    27
+   ],
+   "line": 46
+  },
+  {
+   "text": "SAVEPOINT",
+   "box": [
+    439,
+    1039,
+    69,
+    27
+   ],
+   "line": 46
+  },
+  {
+   "text": "BACK",
+   "box": [
+    567,
+    1037,
+    37,
+    28
+   ],
+   "line": 47
+  },
+  {
+   "text": "T",
+   "box": [
+    1345,
+    1033,
+    35,
+    37
+   ],
+   "line": 48
+  },
+  {
+   "text": "PROFILE",
+   "box": [
+    1545,
+    1041,
+    52,
+    23
+   ],
+   "line": 49
+  },
+  {
+   "text": "UNAVAILABLE",
+   "box": [
+    1601,
+    1041,
+    93,
+    23
+   ],
+   "line": 49
+  }
+ ],
+ "hash": "5848dcdcf838f8c0",
+ "loaded_franchise": "TUNE-FATWINDC",
+ "t": 1797362087.651,
+ "timing_ms": {
+  "capture": 53.5,
+  "ocr": 1106.6,
+  "save": 142.3,
+  "classify": 2.6
+ },
+ "transport": "daemon",
+ "ocr_backend": "cpu"
+}

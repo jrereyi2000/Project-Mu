@@ -987,6 +987,57 @@ def has_picture(frame):
         return False
 
 
+def header_ink(frame):
+    r"""The brightest gray (0-255) inside the OCR boxes of the hub header line, or None.
+
+    The header line is the one OCR line carrying a ``20\d\d`` year token and ``WEEK`` (case
+    insensitive). Its words' boxes form one union rectangle; the max grayscale pixel in that
+    rectangle is the line's ink. A dim mid-transition hub fade (FATWINDOW6 2028 WEEK 16, max
+    grey 123) is below `INK` 150 while a settled hub header is 255; a fixed header cell cannot
+    be used because `HUB_GAMEDAY` draws its header elsewhere.
+
+    None when there is no such line, or no PNG / unreadable picture (a dry-run fake or replay
+    with no picture has no ink to judge). Pure, reads only the frame's PNG."""
+    png = getattr(frame, "png", None)
+    if not png:
+        return None
+    groups = {}
+    for word in getattr(frame, "words", []) or []:
+        if word.get("box"):
+            groups.setdefault(word.get("line"), []).append(word)
+    line_words = None
+    for words in groups.values():
+        ordered = sorted(words, key=lambda w: float(w["box"][0]))
+        text = " ".join(str(w.get("text") or "") for w in ordered).upper()
+        if re.search(r"20\d\d", text) and "WEEK" in text:
+            line_words = ordered
+            break
+    if not line_words:
+        return None
+    pixels = _pixels(png)
+    if pixels is None or not getattr(pixels, "size", 0):
+        return None
+    try:
+        x0 = int(min(float(w["box"][0]) for w in line_words))
+        y0 = int(min(float(w["box"][1]) for w in line_words))
+        x1 = int(max(float(w["box"][0]) + float(w["box"][2]) for w in line_words))
+        y1 = int(max(float(w["box"][1]) + float(w["box"][3]) for w in line_words))
+    except (KeyError, IndexError, TypeError, ValueError):
+        return None
+    height, width = pixels.shape[:2]
+    x0, x1 = max(0, x0), min(width, x1)
+    y0, y1 = max(0, y0), min(height, y1)
+    if x1 <= x0 or y1 <= y0:
+        return None
+    return int(pixels[y0:y1, x0:x1].max())
+
+
+def header_dim(frame):
+    """True when the header line is dim: its ink exists and is below `INK` (`header_ink`)."""
+    ink = header_ink(frame)
+    return ink is not None and ink < INK
+
+
 def drawn_year(frame):
     """The hub header's 4-digit year read from the pixels **of its own line**, or None.
 
