@@ -595,8 +595,9 @@ def race_pool(race: str) -> List[Tuple[str, float]]:
     """``"black-american|white-american:2|black-american,white-american@3"``.
 
     A pipe chooses one entry per draw; an entry is a race key or a comma blend
-    (a mixed-race person). Weight an entry with ``:N`` when it is a single key
-    or with ``@N`` for any entry -- ``@`` is the unambiguous form for a blend.
+    (a mixed-race person). Weight an entry with ``:N``; for a blend, a trailing
+    ``:N`` after the last key weights the whole blend when no per-key weights
+    are given (``black-american,white-american:15``), and ``@N`` always does.
     """
     spec = str(race).strip().lower()
     parts: List[Tuple[str, float]] = []
@@ -608,9 +609,16 @@ def race_pool(race: str) -> List[Tuple[str, float]]:
         if "@" in chunk:
             chunk, _, raw = chunk.rpartition("@")
             chunk = chunk.strip()
-        elif "," not in chunk and ":" in chunk:
-            chunk, _, raw = chunk.partition(":")
-            chunk = chunk.strip()
+        elif ":" in chunk:
+            head, _, tail = chunk.rpartition(":")
+            if "," not in chunk:
+                chunk, raw = head.strip(), tail
+            elif chunk.count(":") == 1:
+                # a blend with no per-key weights: `black-american,white-american:15`
+                # weights the whole blend 15 in the pool, not the last key
+                chunk, raw = head.strip(), tail
+            else:
+                raw = ""
         else:
             raw = ""
         if raw:
@@ -932,10 +940,13 @@ def draw(
             return rng.choices([v for v, _ in pool], weights=explicit)[0]
         table = dict(zip(values, weights))
         kept = [(v, table[v]) for v, _ in pool if v in table]
-        if kept:
-            return rng.choices([v for v, _ in kept],
-                               weights=[w for _, w in kept])[0]
-        return rng.choice([v for v, _ in pool])  # a value the table does not carry
+        missing = [v for v, _ in pool if v not in table]
+        if missing:
+            # a value the table does not carry competes at the subset's mean weight
+            default = (sum(w for _, w in kept) / len(kept)) if kept else 1.0
+            kept = kept + [(v, default) for v in missing]
+        return rng.choices([v for v, _ in kept],
+                           weights=[w for _, w in kept])[0]
 
     # --- tone -------------------------------------------------------------
     tone_rng = make_rng(slug, "tone", field_versions.get("tone", version))
@@ -1001,7 +1012,10 @@ def draw(
         dye_chance = race_chance if persona == "woman" else race_chance * 0.3
         dye_palette = race_palette
     if colour_rng.random() < dye_chance:
-        colour = colour_rng.choice(dye_palette)
+        dyed = colour_rng.choice(dye_palette)
+        pool = pools.get("hair_color")
+        if not pool or any(dyed == v for v, _ in pool):
+            colour = dyed
     colour = pins.get("hair_color", colour)
 
     styling = _hair_age(colour_rng, persona, age, hair)
@@ -1260,6 +1274,8 @@ def subject(meta: Mapping[str, object], role: Optional[str] = None,
     facial = ""
     if meta["facial"] != "clean-shaven":
         facial = f", and {meta['facial']}"
+    skin = f"{meta['skin']}, " if meta.get("skin") else ""
+    mark = f"{meta['mark']}, " if meta.get("mark") else ""
     noun = str(role or meta["persona"]).strip()
     who = f"a fictional {noun}"
     if race_in_prompt and meta.get("race"):
@@ -1268,7 +1284,7 @@ def subject(meta: Mapping[str, object], role: Optional[str] = None,
         f"Create a photorealistic professional media-day headshot of {who}. "
         f"The subject is {face}. {meta['pronoun']} is {meta['age_cue']}, "
         f"with {meta['tone']} skin and a {meta['undertone']} undertone, "
-        f"{meta['hair']}{facial}. Build: {meta['build']}."
+        f"{skin}{mark}, {meta['hair']}{facial}. Build: {meta['build']}."
     )
 
 

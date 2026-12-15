@@ -1110,3 +1110,40 @@ def test_the_pools_command_lists_them():
     out = _run("pools", "--field", "hair_style")
     assert out.returncode == 0
     assert "@bobs" in out.stdout and "a blunt chin-length bob" in out.stdout
+
+
+# ---------------------------------------------------------------------------
+# audit fixes
+# ---------------------------------------------------------------------------
+
+def test_a_trailing_colon_weight_on_a_blend_weights_the_whole_blend():
+    assert likeness.race_pool("black-american,white-american:15") == [
+        ("black-american,white-american", 15.0)]
+    # per-key weights inside a blend still mean what they meant
+    assert likeness.race_pool("black-american:3,white-american:1") == [
+        ("black-american:3,white-american:1", 1.0)]
+
+
+def test_an_unknown_value_in_a_mixed_subset_still_draws():
+    seen = set()
+    for index in range(60):
+        seen.add(likeness.draw(f"bp-{index}", persona="woman", age=20,
+                               pools={"nose": ["a straight nose",
+                                               "a button nose"]})["nose"])
+    assert seen == {"a straight nose", "a button nose"}
+
+
+def test_the_prompt_now_speaks_skin_texture_and_marks():
+    meta = likeness.draw("m", persona="woman", age=20,
+                         pins={"skin": "clear, even skin",
+                               "mark": "freckles"})
+    text = likeness.prompt(meta)
+    assert "clear, even skin" in text
+    assert "freckles" in text
+
+
+def test_a_restricted_hair_colour_pool_is_not_overridden_by_dye():
+    for index in range(30):
+        meta = likeness.draw(f"hc-{index}", persona="woman", age=20,
+                             pools={"hair_color": ["black"]})
+        assert meta["hair_color"] == "black"
