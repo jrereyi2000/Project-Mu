@@ -3159,3 +3159,26 @@ def test_retiree_pid_draft_fallback_requires_matching_team_or_narrow_gap():
     p_case8 = lo.Plan(snap, lo.OFFSEASON_START, SEASON, 24, None, "seed",
                       {0: CHI, 1: AZ}, {}, db_identities={10: cand(AZ, 2020), 11: cand(None, 1995)})
     assert p_case8.retiree_pid(ret) is None
+
+
+def test_active_roster_count_counts_expiring_and_excludes_ir():
+    """audit-c1 F1 (M-5028): active_roster_count counts what save_writer counts — Signed and Expiring on the team,
+    minus IR — and planned moves move it; rosters() stays Signed-only."""
+    snap = snapshot("OffSeason", "OffSeason", 1, 1, players=[
+        player(1, 0, pos="QB", ovr=85),
+        player(2, 0, status="Expiring", contract_=contract()),
+        player(3, 0, injury={"status": "Injured", "type": "KneeACLSprain", "min_weeks": 2, "max_weeks": 2,
+                             "injured_reserve": True}),
+        player(4, 32, status="FreeAgent", ovr=78),
+        player(10, 1, pos="WR")])
+    pl = lo.Plan(snap, lo.RESIGN, SEASON, 25, None, "s", {0: CHI, 1: AZ},
+                 {pid(g): g for g in (1, 2, 3, 4, 10)})
+    assert pl.active_roster_count(0) == 2                  # Signed 1 + Expiring 2; IR 3 excluded
+    assert len(pl.rosters().get(0, [])) == 2               # rosters() misses Expiring
+    assert 2 not in pl.rosters().get(0, [])
+    pl.trade_player(1, 1, lo.PRIORITY_STAGE, "test trade")
+    assert pl.active_roster_count(0) == 1 and pl.active_roster_count(1) == 2
+    assert pl.sign_player(4, 0, "Roster", contract(), lo.PRIORITY_STAGE, "test sign")
+    assert pl.active_roster_count(0) == 2
+    pl.set_fields(2, {"IsInjuredReserve": True})
+    assert pl.active_roster_count(0) == 1

@@ -1103,6 +1103,14 @@ class Plan:
         """Current Roster count (Signed players including IR) for `team_index` after planned moves."""
         return len(self.rosters().get(team_index, []))
 
+    def active_roster_count(self, team_index):
+        """What the save writer counts as ActiveRosterSize for `team_index` after planned moves: every player on the
+        team's Roster list — Signed and Expiring (an expiring deal stays on the Roster until free agency) — minus IR.
+        `rosters()` stays Signed-only: step_legality, practice squad and cutdown use it to choose cuts, and Expiring
+        players must not become cut candidates."""
+        return sum(1 for g, (st, t) in self.view.items()
+                   if t == team_index and st in ("Signed", "Expiring") and not self.on_ir(g))
+
     # -- the document
     def finalize(self):
         """(edits document, summary). Resolves the queued signings against the free contract rows."""
@@ -1969,6 +1977,34 @@ def step_engine_trades(plan, proposals):
                 bad = f"{plan.name(g)} is not on {a.get('from')} any more"     # step_pending_trade checks this too
                 break
             targets[g] = to_index
+        # audit-c1 F1 (M-5028): in the offseason no step absorbs an overflowing trade (step_legality only runs in
+        # season), and save_writer refuses the whole document. Count the roster the way the writer does (Signed +
+        # Expiring minus IR) and refuse the whole deal when a receiving team would pass te.roster_limit(stage).
+        # Deals are judged in id order, cumulatively: plan.view already carries earlier deals' moves, and a refused
+        # deal plans nothing. A team already over the limit may still take a deal that keeps it level or lowers it.
+        if bad is None and plan.stage not in IN_SEASON:
+            limit = te.roster_limit(plan.stage)
+            delta = {}
+            for a in legs:
+                g = plan.pgid(a.get("player_id"))
+                if g is None or plan.on_ir(g):
+                    continue
+                fr, to = plan.team_index.get(a.get("from")), plan.team_index.get(a.get("to"))
+                if fr is not None:
+                    delta[fr] = delta.get(fr, 0) - 1
+                if to is not None:
+                    delta[to] = delta.get(to, 0) + 1
+            short = {t.get("team_index"): t.get("short_name")
+                     for t in ((getattr(plan, "snapshot", None) or {}).get("teams") or [])}
+            over = []
+            for ti, d in sorted(delta.items()):
+                if d <= 0:
+                    continue
+                after = plan.active_roster_count(ti) + d
+                if after > limit:
+                    over.append(f"{short.get(ti) or ti} {after} > {limit}")
+            if over:
+                bad = "roster limit: " + "; ".join(over)
         if bad is None:
             for g, to_index in targets.items():
                 if not plan.trade_player(g, to_index, PRIORITY_ENGINE_TRADE, f"trade #{pid}", tag=tag,

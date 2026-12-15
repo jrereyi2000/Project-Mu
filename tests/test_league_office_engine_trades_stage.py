@@ -113,3 +113,152 @@ def test_in_season_expiry_with_expires_week_is_unchanged():
          "flags": ["auto_approved"], "assets": [], "refusals": 0}
     records, _ = run_step("REGULAR_WEEK", [p], week=6)
     assert records[0]["reason"] == "expired after week 5"
+
+
+# ------------------------------------------------------------ F1 (M-5028): offseason roster limit ----
+TEAM_IDS = {0: 100, 1: 101}
+
+
+class RosterPlan:
+    """A fake Plan with just what step_engine_trades reads: the roster view the writer counts, trade_player that
+    updates it, and the snapshot team names."""
+
+    def __init__(self, stage, view, ir=None, week=None, team_ids=None):
+        self.stage = stage
+        self.week = week if week is not None else lo.STAGE_WEEKS[stage]
+        self.db = {"engine_trades": []}
+        self.view = dict(view)
+        self.ir = dict(ir or {})
+        self.team_index = {tid: ti for ti, tid in (team_ids or TEAM_IDS).items()}
+        self.snapshot = {"teams": [{"team_index": 0, "short_name": "T1"},
+                                   {"team_index": 1, "short_name": "T2"}]}
+        self.players = {g: {"first_name": "P", "last_name": str(g)} for g in view}
+        self.claimed, self.results, self.trade_calls = {}, {}, []
+
+    def pgid(self, player_id):
+        return player_id
+
+    def team_abbr(self, ti):
+        return self.snapshot["teams"][ti]["short_name"]
+
+    def roster_status(self, g):
+        return self.view.get(g, (None, None))
+
+    def on_ir(self, g):
+        return bool(self.ir.get(g))
+
+    def active_roster_count(self, ti):
+        return sum(1 for g, (st, t) in self.view.items()
+                   if t == ti and st in ("Signed", "Expiring") and not self.on_ir(g))
+
+    def trade_player(self, g, to_index, priority, reason, tag=None, db_executed=False):
+        if g in self.claimed:
+            return False
+        self.claimed[g] = ("trade", to_index, priority)
+        st, _ = self.view[g]
+        self.view[g] = (st, to_index)
+        self.trade_calls.append((g, to_index))
+        return True
+
+    def name(self, g):
+        return f"P{g}"
+
+    def note(self, tag, ok, reason=""):
+        if tag is not None:
+            self.results[tag] = (ok, reason)
+        return ok
+
+
+def do_plan(plan, proposals):
+    for p in proposals:
+        for a in p.get("assets") or []:
+            if a.get("type") != "PLAYER" or a["player_id"] in plan.view:
+                continue
+            fr = plan.team_index[a["from"]]
+            plan.view[a["player_id"]] = ("Signed", fr)
+            plan.players[a["player_id"]] = {"first_name": "P", "last_name": str(a["player_id"])}
+    lo.step_engine_trades(plan, proposals)
+    return [(t["id"], plan.results.get(("trade", t["id"]))) for t in plan.db["engine_trades"]]
+
+
+def trade_deal(pid_, legs, stage=2):
+    """legs: [(player_id, from_team_index, to_team_index)]."""
+    return {"id": pid_, "trade_window": "OFFSEASON", "status": "APPROVED", "season": 2026,
+            "week": ge.OFFSEASON_WEEK, "expires_week": ge.OFFSEASON_WEEK,
+            "flags": ["auto_approved", f"stage:{stage}"], "refusals": 0,
+            "assets": [{"type": "PLAYER", "player_id": g, "from": TEAM_IDS[fr], "to": TEAM_IDS[to]}
+                       for g, fr, to in legs]}
+
+
+def roster_at(team, n_signed, n_expiring):
+    view, nxt = {}, 1
+    for _ in range(n_signed):
+        view[nxt] = ("Signed", team)
+        nxt += 1
+    for _ in range(n_expiring):
+        view[nxt] = ("Expiring", team)
+        nxt += 1
+    return view, nxt
+
+
+def test_offseason_engine_trades_count_expiring_cumulatively_in_id_order():
+    """F1 (M-5028): T1 at 78 (73 Signed + 5 Expiring) takes +2 (to 80), then +1 is refused whole, a net-0 deal is
+    written, and an IR player incoming does not count. On main deal B is written."""
+    view, nxt = roster_at(0, 73, 5)
+    for _ in range(10):
+        view[nxt] = ("Signed", 1)
+        nxt += 1
+    deals = [
+        trade_deal(1, [(500, 1, 0), (501, 1, 0)]),
+        trade_deal(2, [(502, 1, 0)]),
+        trade_deal(3, [(503, 1, 0), (1, 0, 1)]),
+        trade_deal(4, [(504, 1, 0)]),
+    ]
+    plan = RosterPlan("RESIGN", view, ir={504: True})
+    results = do_plan(plan, deals)
+    by_id = dict(results)
+    assert by_id[1][0] is True
+    assert by_id[2][0] is False and "T1 81 > 80" in by_id[2][1]
+    assert by_id[3][0] is True
+    assert by_id[4][0] is True
+    assert plan.active_roster_count(0) == 80
+    assert (502, 0) not in plan.trade_calls                    # the refused deal planned no leg
+    assert (504, 0) in plan.trade_calls
+
+
+def test_offseason_refused_deal_plans_nothing_of_a_multi_leg_deal():
+    view, nxt = roster_at(0, 74, 5)                            # 79 active
+    view[nxt] = ("Signed", 1)
+    plan = RosterPlan("RESIGN", view)
+    results = do_plan(plan, [trade_deal(9, [(600, 1, 0), (601, 1, 0)])])
+    assert results == [(9, (False, "roster limit: T1 81 > 80"))]
+    assert plan.trade_calls == []
+    assert plan.active_roster_count(0) == 79
+
+
+def test_offseason_team_already_over_limit_may_take_a_deal_that_lowers_it():
+    """The writer refuses only a rise above the ceiling (finalArs > wasArs && finalArs > ceiling)."""
+    view, nxt = roster_at(0, 76, 5)                            # 81 active
+    view[nxt] = ("Signed", 1)
+    plan = RosterPlan("RESIGN", view)
+    results = do_plan(plan, [trade_deal(10, [(1, 0, 1)])])
+    assert results == [(10, (True, "trade #10"))]
+    assert plan.active_roster_count(0) == 80
+    # and a +1 to a team already over is refused
+    plan2 = RosterPlan("RESIGN", dict(view))
+    results2 = do_plan(plan2, [trade_deal(11, [(700, 1, 0)])])
+    assert results2 == [(11, (False, "roster limit: T1 82 > 80"))]
+
+
+def test_in_season_engine_trades_are_not_refused_here():
+    """In season step_legality trims to MAX_ACTIVE after the trades, so this check is offseason-only."""
+    view, nxt = roster_at(0, 73, 5)
+    view[nxt] = ("Signed", 1)
+    plan = RosterPlan("REGULAR_WEEK", view, week=5)
+    p = {"id": 12, "trade_window": "IN_SEASON", "status": "APPROVED", "week": 5, "flags": ["auto_approved"],
+         "refusals": 0,
+         "assets": [{"type": "PLAYER", "player_id": 800 + i, "from": TEAM_IDS[1], "to": TEAM_IDS[0]}
+                    for i in range(3)]}
+    results = do_plan(plan, [p])
+    assert results == [(12, (True, "trade #12"))]
+    assert plan.active_roster_count(0) == 81
