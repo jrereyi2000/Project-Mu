@@ -21,7 +21,7 @@ mentor / rival / brothers-in-arms / TBD-RTG / TBD-JR` — plain words are fine.
 | Pair | Bond | Status | Notes |
 |---|---|---|---|
 | Franklin ↔ **Camila Pruitt** | quarterback ↔ Panthers beat reporter | PLANNED | The newsroom's own Panthers beat reporter (`@CamilaPruitt`), introduced 2032 when Franklin and Davis are drafted by Carolina; warm, Southern, extroverted — the yin to his quiet; friction → begrudging friends → the slow burn; she recuses from the beat; eventual wife. Exact year TBD. See [cast/camila-pruitt.md](cast/camila-pruitt.md) and [series/ROMANCE_ARCS.md](series/ROMANCE_ARCS.md). |
-| Davis ↔ **Mariah Brooks** | the playboy ↔ the Oscar-winning actor | PLANNED | They meet at ~28 (2038); she is the baddie who says she does not need a man, unimpressed by the playboy and wary of the backlash; he quits the womanizing; she melts quietly; the backlash is loud and Trey takes the worst of it; the power couple. See [cast/mariah-brooks.md](cast/mariah-brooks.md). |
+| Davis ↔ **Mariah Laurent** | the playboy ↔ the Oscar-winning actor | PLANNED | They meet at ~28 (2038); she is the baddie who says she does not need a man, unimpressed by the playboy and wary of the backlash; he quits the womanizing; she melts quietly; the backlash is loud and Trey takes the worst of it; the power couple. See [cast/mariah-laurent.md](cast/mariah-laurent.md). |
 | Crawford ↔ **one of the crowd** | the college-era named women | NAMED, UNDECIDED | The eventual wife is one of the named women introduced across Crawford's USC years (2031–34); multiple girlfriends, on/off, none marked; the reveal attaches JR's image to one name. See [series/COLLEGE_CASTS.md](series/COLLEGE_CASTS.md). |
 
 ## Their people (pointers; full casts in each file)
@@ -82,11 +82,13 @@ mentor / rival / brothers-in-arms / TBD-RTG / TBD-JR` — plain words are fine.
 
 - 2026-12-14 — Romance endgames added (JR): Franklin ↔ Camila Pruitt (2032,
   the newsroom's own Panthers beat reporter, slow burn), Davis ↔ Mariah
-  Brooks (~2038, the Oscar-winning actor), Crawford ↔ one of four named
-  girls introduced in the 2031–32 USC freshman year (identity undecided).
+  Laurent (~2038, the Oscar-winning actor), Crawford ↔ one of the college
+  crowd introduced in the 2031–34 USC years (identity undecided).
   Franklin and Crawford are flipped from the old design: Franklin is never
   single for long, Crawford's early relationships do not stick. Appearances
   are JR's; none are invented here.
+- 2026-12-15 — Davis's endgame is Mariah Laurent (surname chosen by JR;
+  first name changed from Simone on 2026-12-14).
 
 - 2026-12-11 — Web created. Only fixed point: all four converge on Carolina by
   the 2034 era (`FIXED-JR`). Every personal tie among the four is `TBD`.

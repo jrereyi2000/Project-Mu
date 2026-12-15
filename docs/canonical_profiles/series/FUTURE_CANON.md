@@ -40,7 +40,7 @@ happen, with their status and the source that binds them.
 | Jan 2034 | Whitfield hired as Panthers HC/GM at 29 | Whitfield | FIXED-JR | profile |
 | Spring 2034 | **Draft N+2: Crawford top five, to Carolina; Whitfield's first pick** | Crawford, Whitfield | FIXED-JR | profile/timeline; Carolina destination JR 2026-12-14 |
 | 2034+ | The four converge on Carolina — Franklin/Davis arrive 2032, Crawford 2034, Whitfield 2034 | all four | FIXED-JR | README ground rules; JR 2026-12-14 |
-| ~2038 | **Davis (28) meets Mariah Brooks**, an Oscar-winning actor at the top of her field; he quits the womanizing; the power couple forms | Davis, Mariah | PLANNED | JR 2026-12-14; see cast/mariah-brooks.md |
+| ~2038 | **Davis (28) meets Mariah Laurent**, an Oscar-winning actor at the top of her field; he quits the womanizing; the power couple forms | Davis, Mariah | PLANNED | JR 2026-12-14; see cast/mariah-laurent.md |
 | 2038–39 | **The Mariah/Trey backlash**: her fandom and his resent the pairing; Trey takes the worst of the playboy jokes; the noise tests the relationship | Davis, Mariah | PLANNED | JR 2026-12-14; ROMANCE_ARCS |
 | Later | Franklin marries Camila; Davis marries Mariah; Crawford marries one of the college crowd | all | PLANNED | ROMANCE_ARCS; exact years TBD |
 | Later NFL | "**King George**" is a fan secondary; George ignores it until he wins **MVP and the Super Bowl in the same season**, then does the crown | Crawford | PLANNED | JR 2026-12-13; the season is TBD |

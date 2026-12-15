@@ -1,6 +1,6 @@
-# Mariah Brooks — Oscar-winning actor (Davis's long-term love)
+# Mariah Laurent — Oscar-winning actor (Davis's long-term love)
 
-**Status:** series bible v0.4 · 2026-12-14 · **name changed to Mariah by JR** ·
+**Status:** series bible v0.5 · 2026-12-15 · **name changed to Mariah Laurent by JR** ·
 personality reworked to JR's direction (the baddie girl boss who melts
 into a lover girl) · **appearance not invented** (JR designs every face
 and will supply the image) · planned first appearance ~2038
@@ -19,14 +19,14 @@ completely, into the biggest lover girl alive.
 
 ## Identity
 
-- **Full name / goes by:** Mariah Brooks / Mariah (no mononym, no beauty
+- **Full name / goes by:** Mariah Laurent / Mariah (no mononym, no beauty
   brand; the work is the name)
 - **Born / age:** June 2, 2011, Los Angeles · 27 in 2038
 - **Hometown / current city:** Los Angeles (Leimert Park) / New York and
   Los Angeles
-- **Family:** mother **Alicia Brooks**, a theater teacher at a public arts
-  high school; father **Damon Brooks**, a studio bassist; younger brother
-  **Eli Brooks**, 23 in 2038, a sound engineer. Her parents divorced when
+- **Family:** mother **Alicia Laurent**, a theater teacher at a public arts
+  high school; father **Damon Laurent**, a studio bassist; younger brother
+  **Eli Laurent**, 23 in 2038, a sound engineer. Her parents divorced when
   she was nine; both stayed in her life, separately and stubbornly.
 - **Education:** Los Angeles County High School for the Arts; Juilliard
   Drama, graduated 2033.
@@ -184,9 +184,9 @@ supply hers. Do not write face-level description.
 | Person | Bond | Their want in it | Friction | Status |
 |---|---|---|---|---|
 | Trey'mane Davis | the man who makes her melt | to be seen as a person | his reputation; her armor | planned |
-| Alicia Brooks | mother | for her to be happy | the work; the distance | planned |
-| Damon Brooks | father | to be let in | the divorce; the years | planned |
-| Eli Brooks | younger brother | a normal sister | the spotlight | planned |
+| Alicia Laurent | mother | for her to be happy | the work; the distance | planned |
+| Damon Laurent | father | to be let in | the divorce; the years | planned |
+| Eli Laurent | younger brother | a normal sister | the spotlight | planned |
 | Harbor Line | business | the work | control | planned |
 
 ## Arc — planned

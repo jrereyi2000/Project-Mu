@@ -13,7 +13,7 @@ of the three is the same story.
 | Player | College | NFL | Endgame |
 |---|---|---|---|
 | **Franklin** | Amaya Reed through UL Monroe; she ends it at the Oregon transfer (Jan 2029). At Oregon he dates around and almost always has a girlfriend — serial relationships, not a playboy. | Continues; the status makes it easy. | **Camila Pruitt**, the newsroom's own Panthers beat reporter (`@CamilaPruitt`) — warm, Southern, extroverted, the yin to his quiet — introduced in **2032** when Franklin and Davis are drafted by Carolina; a slow burn of a couple of seasons; eventual wife. Exact timing unknown. |
-| **Davis** | Serial dater and promiscuous, as his fame and personality allow; college girls, then IG models, then celebrities. | The NFL's most infamous playboy; the gauntlet continues. | At **~28 (2038)** he meets **Mariah Brooks**, an Oscar-winning actor at the top of her field — the baddie who melts, quietly; he quits the womanizing; the backlash is loud; they become a power couple. |
+| **Davis** | Serial dater and promiscuous, as his fame and personality allow; college girls, then IG models, then celebrities. | The NFL's most infamous playboy; the gauntlet continues. | At **~28 (2038)** he meets **Mariah Laurent**, an Oscar-winning actor at the top of her field — the baddie who melts, quietly; he quits the womanizing; the backlash is loud; they become a power couple. |
 | **Crawford** | **Freshman year at USC (2031–32): the eventual wife is introduced somewhere in the college crowd** — many named people, multiple girlfriends, on/off relationships, none of them obviously the one. | His early relationships do not last either. | The eventual wife is **already named and on the page**, one of the women in the USC seed roster in [`COLLEGE_CASTS.md`](COLLEGE_CASTS.md); JR picks at the reveal, which is the act of attaching her face (his image) to the name. |
 
 **The flip (JR, 2026-12-14):** the old design had Franklin the serial
@@ -60,7 +60,7 @@ flagged below.)*
   the reputation travels with him.
 - **NFL (2032 onward):** the playboy era; college girls → IG models →
   celebrities; the tabloids, the brand, the locker room's jokes.
-- **~2038, at 28:** he meets **Mariah Brooks**, an Oscar-winning actor —
+- **~2038, at 28:** he meets **Mariah Laurent**, an Oscar-winning actor —
   stage-trained, prestige-first, arguably the biggest actress in the
   world, online and everywhere but not an influencer. She is the baddie
   girl boss: independent, "I don't need a man," not a man-hater. She is
@@ -172,7 +172,7 @@ reveal stays a reveal — and so no single name is telegraphed.*
 
 - [`../cast/camila-pruitt.md`](../cast/camila-pruitt.md) — Franklin's
   long-term love; the database's Panthers beat reporter.
-- [`../cast/mariah-brooks.md`](../cast/mariah-brooks.md) — Davis's
+- [`../cast/mariah-laurent.md`](../cast/mariah-laurent.md) — Davis's
   long-term love; the Oscar-winning actor.
 - [`COLLEGE_CASTS.md`](COLLEGE_CASTS.md) — the named crowd around all
   three in college; Crawford's eventual wife is one of them, undesignated.
