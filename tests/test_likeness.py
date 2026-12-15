@@ -325,6 +325,18 @@ def test_unknown_race_is_refused():
         likeness.draw("x", race="martian")
 
 
+def test_asian_american_is_a_label_only_twin_of_east_asian():
+    """The Asian American key keeps the same phenotype tables as East Asian so
+    a batch can test whether the prompt label alone changes the rendering."""
+    meta = likeness.draw("aa", persona="woman", age=30, race="asian-american")
+    assert "a fictional Asian American woman" in likeness.prompt(meta)
+    assert likeness.race_weights("asian-american") == likeness.race_weights("east-asian")
+    assert likeness.race_textures("asian-american") == likeness.race_textures("east-asian")
+    assert likeness.race_colors("asian-american") == likeness.race_colors("east-asian")
+    assert likeness.race_label("white-american,asian-american") == (
+        "white American and Asian American")
+
+
 def test_race_moves_the_tone_distribution():
     tones = [likeness.draw(f"race-{i}", persona="man", age=30,
                            race="black-american")["tone"]
