@@ -140,23 +140,35 @@ within-race merges carry a little across-round confound.
 
 ## Race tally and the plan to derive race weights
 
-Counts across the 150 generated prompts (rounds 1+2+3, round 3 included from
-its prompt file; round 3 images generated with 25/25/25/25 flat weights):
+Counts across the 250 generated prompts (rounds 1-4; round 4 completed
+100/100 on 2026-12-15 after two resume passes: 30 jobs blocked by the Codex
+usage limit at 12:0x were re-run at 13:32, and the three moderation-blocked
+prompts (41, 63, 72) succeeded on fresh-seed retries). Round 3 used
+25/25/25/25 flat weights; round 4 used the flat 9-singles-plus-mixed pool
+below.
 
-| race / blend | r1 | r2 | r3 | total |
-|---|---:|---:|---:|---:|
-| black-american | 16 | 16 | 10 | 42 |
-| white-american | 18 | 12 | 12 | 42 |
-| east-asian | 11 | 5 | 12 | 28 |
-| black-american + white-american | 0 | 9 | 7 | 16 |
-| white-american + east-asian | 0 | 6 | 7 | 13 |
-| black-american + east-asian | 0 | 2 | 2 | 4 |
-| middle-eastern | 2 | 0 | 0 | 2 |
-| south-asian | 2 | 0 | 0 | 2 |
-| latino | 1 | 0 | 0 | 1 |
-| southeast-asian | 0 | 0 | 0 | 0 |
-| pacific-islander | 0 | 0 | 0 | 0 |
-| native-american | 0 | 0 | 0 | 0 |
+| race / blend | r1 | r2 | r3 | r4 | total |
+|---|---:|---:|---:|---:|---:|
+| black-american | 16 | 16 | 10 | 7 | 49 |
+| white-american | 18 | 12 | 12 | 9 | 51 |
+| east-asian | 11 | 5 | 12 | 13 | 41 |
+| south-asian | 2 | 0 | 0 | 15 | 17 |
+| middle-eastern | 2 | 0 | 0 | 12 | 14 |
+| pacific-islander | 0 | 0 | 0 | 11 | 11 |
+| native-american | 0 | 0 | 0 | 11 | 11 |
+| southeast-asian | 0 | 0 | 0 | 8 | 8 |
+| latino | 1 | 0 | 0 | 6 | 7 |
+| any mixed (all pairings) | 0 | 17 | 16 | 8 | 41 |
+| - black + white | 0 | 9 | 7 | 0 | 16 |
+| - white + east-asian | 0 | 6 | 7 | 0 | 13 |
+| - black + east-asian | 0 | 2 | 2 | 2 | 6 |
+| - other pairings | 0 | 0 | 0 | 6 | 6 |
+
+Round 4's race output landed on target (9 singles x 10% + mixed 10% across 36
+pairings): 92 singles + 8 mixed drawn. The large three have 41-51 samples each;
+the lagging six (south-asian 17, middle-eastern 14, pacific-islander 11,
+native-american 11, southeast-asian 8, latino 7) still need the next
+targeted 50-batches to reach ~25 each.
 
 Plan:
 
@@ -195,6 +207,7 @@ Plan:
    ```
 
    The run lands in the same shared folder/picker (`baddie4_01..100.png`).
+   **Done 2026-12-15: 100/100 generated, all RGBA.**
 3. **Keep going in 50-batches targeted at the lowest-count categories** (the
    new races: latino, south-asian, southeast-asian, pacific-islander,
    native-american, middle-eastern) until each reaches ~25. Then derive race
