@@ -1,0 +1,618 @@
+{
+  "step": 14,
+  "screen": "HUB_WEEKLY",
+  "png": "week_4_header.png",
+  "lines": [
+    "z",
+    "GAMEDAY",
+    "WEEKLY HUB",
+    "MANAGE ROSTER",
+    "COACH CENTRAL",
+    "LEAGUE",
+    "OPTIONS",
+    "C",
+    "29",
+    "63/65",
+    "_LVL5 [C D.CANALES",
+    "2026: WEEK 4",
+    "VS LIONS (2-1-0)",
+    "PRACTICE",
+    "PRACTICE",
+    "AVAILABLE",
+    "AVAILABLE",
+    "Training Complete",
+    "Training Complete",
+    "R",
+    "News Center",
+    "Titans DT Solomon Thomas (2 Sacks) named Week 3 AFC Defensive Player of the Week",
+    "8:15 PM ET",
+    "THURSDAY",
+    "SELECT",
+    "TAB CREATE SAVEPOINT",
+    "BACK"
+  ],
+  "words": [
+    {
+      "text": "z",
+      "box": [
+        72,
+        20,
+        28,
+        32
+      ],
+      "line": 0
+    },
+    {
+      "text": "GAMEDAY",
+      "box": [
+        136,
+        19,
+        75,
+        32
+      ],
+      "line": 1
+    },
+    {
+      "text": "WEEKLY",
+      "box": [
+        240,
+        16,
+        72,
+        36
+      ],
+      "line": 2
+    },
+    {
+      "text": "HUB",
+      "box": [
+        312,
+        16,
+        36,
+        36
+      ],
+      "line": 2
+    },
+    {
+      "text": "MANAGE",
+      "box": [
+        383,
+        17,
+        69,
+        32
+      ],
+      "line": 3
+    },
+    {
+      "text": "ROSTER",
+      "box": [
+        452,
+        17,
+        65,
+        32
+      ],
+      "line": 3
+    },
+    {
+      "text": "COACH",
+      "box": [
+        556,
+        19,
+        53,
+        32
+      ],
+      "line": 4
+    },
+    {
+      "text": "CENTRAL",
+      "box": [
+        615,
+        19,
+        75,
+        32
+      ],
+      "line": 4
+    },
+    {
+      "text": "LEAGUE",
+      "box": [
+        724,
+        17,
+        60,
+        33
+      ],
+      "line": 5
+    },
+    {
+      "text": "OPTIONS",
+      "box": [
+        820,
+        19,
+        68,
+        32
+      ],
+      "line": 6
+    },
+    {
+      "text": "C",
+      "box": [
+        920,
+        17,
+        36,
+        36
+      ],
+      "line": 7
+    },
+    {
+      "text": "29",
+      "box": [
+        1339,
+        17,
+        23,
+        35
+      ],
+      "line": 8
+    },
+    {
+      "text": "63/65",
+      "box": [
+        1431,
+        16,
+        55,
+        37
+      ],
+      "line": 9
+    },
+    {
+      "text": "_LVL5",
+      "box": [
+        1537,
+        16,
+        53,
+        35
+      ],
+      "line": 10
+    },
+    {
+      "text": "[C",
+      "box": [
+        1608,
+        17,
+        23,
+        35
+      ],
+      "line": 10
+    },
+    {
+      "text": "D.CANALES",
+      "box": [
+        1641,
+        17,
+        84,
+        37
+      ],
+      "line": 10
+    },
+    {
+      "text": "2026:",
+      "box": [
+        229,
+        140,
+        41,
+        28
+      ],
+      "line": 11
+    },
+    {
+      "text": "WEEK",
+      "box": [
+        271,
+        140,
+        37,
+        28
+      ],
+      "line": 11
+    },
+    {
+      "text": "4",
+      "box": [
+        313,
+        140,
+        8,
+        28
+      ],
+      "line": 11
+    },
+    {
+      "text": "VS",
+      "box": [
+        232,
+        159,
+        27,
+        43
+      ],
+      "line": 12
+    },
+    {
+      "text": "LIONS",
+      "box": [
+        260,
+        159,
+        63,
+        43
+      ],
+      "line": 12
+    },
+    {
+      "text": "(2-1-0)",
+      "box": [
+        332,
+        159,
+        76,
+        43
+      ],
+      "line": 12
+    },
+    {
+      "text": "PRACTICE",
+      "box": [
+        112,
+        740,
+        167,
+        55
+      ],
+      "line": 13
+    },
+    {
+      "text": "PRACTICE",
+      "box": [
+        507,
+        736,
+        171,
+        56
+      ],
+      "line": 14
+    },
+    {
+      "text": "AVAILABLE",
+      "box": [
+        99,
+        785,
+        197,
+        64
+      ],
+      "line": 15
+    },
+    {
+      "text": "AVAILABLE",
+      "box": [
+        508,
+        784,
+        177,
+        56
+      ],
+      "line": 16
+    },
+    {
+      "text": "Training",
+      "box": [
+        109,
+        856,
+        72,
+        31
+      ],
+      "line": 17
+    },
+    {
+      "text": "Complete",
+      "box": [
+        192,
+        856,
+        85,
+        31
+      ],
+      "line": 17
+    },
+    {
+      "text": "Training",
+      "box": [
+        512,
+        845,
+        72,
+        31
+      ],
+      "line": 18
+    },
+    {
+      "text": "Complete",
+      "box": [
+        589,
+        845,
+        87,
+        32
+      ],
+      "line": 18
+    },
+    {
+      "text": "R",
+      "box": [
+        35,
+        961,
+        35,
+        35
+      ],
+      "line": 19
+    },
+    {
+      "text": "News",
+      "box": [
+        84,
+        960,
+        95,
+        40
+      ],
+      "line": 20
+    },
+    {
+      "text": "Center",
+      "box": [
+        191,
+        960,
+        108,
+        40
+      ],
+      "line": 20
+    },
+    {
+      "text": "Titans",
+      "box": [
+        443,
+        968,
+        57,
+        31
+      ],
+      "line": 21
+    },
+    {
+      "text": "DT",
+      "box": [
+        504,
+        968,
+        27,
+        31
+      ],
+      "line": 21
+    },
+    {
+      "text": "Solomon",
+      "box": [
+        540,
+        968,
+        77,
+        31
+      ],
+      "line": 21
+    },
+    {
+      "text": "Thomas",
+      "box": [
+        627,
+        968,
+        72,
+        31
+      ],
+      "line": 21
+    },
+    {
+      "text": "(2",
+      "box": [
+        704,
+        968,
+        15,
+        31
+      ],
+      "line": 21
+    },
+    {
+      "text": "Sacks)",
+      "box": [
+        729,
+        968,
+        61,
+        31
+      ],
+      "line": 21
+    },
+    {
+      "text": "named",
+      "box": [
+        791,
+        968,
+        61,
+        31
+      ],
+      "line": 21
+    },
+    {
+      "text": "Week",
+      "box": [
+        861,
+        968,
+        47,
+        31
+      ],
+      "line": 21
+    },
+    {
+      "text": "3",
+      "box": [
+        917,
+        968,
+        11,
+        31
+      ],
+      "line": 21
+    },
+    {
+      "text": "AFC",
+      "box": [
+        933,
+        968,
+        36,
+        31
+      ],
+      "line": 21
+    },
+    {
+      "text": "Defensive",
+      "box": [
+        973,
+        968,
+        93,
+        31
+      ],
+      "line": 21
+    },
+    {
+      "text": "Player",
+      "box": [
+        1071,
+        968,
+        57,
+        31
+      ],
+      "line": 21
+    },
+    {
+      "text": "of",
+      "box": [
+        1132,
+        968,
+        21,
+        31
+      ],
+      "line": 21
+    },
+    {
+      "text": "the",
+      "box": [
+        1157,
+        968,
+        27,
+        31
+      ],
+      "line": 21
+    },
+    {
+      "text": "Week",
+      "box": [
+        1193,
+        968,
+        47,
+        31
+      ],
+      "line": 21
+    },
+    {
+      "text": "8:15",
+      "box": [
+        1660,
+        971,
+        41,
+        36
+      ],
+      "line": 22
+    },
+    {
+      "text": "PM",
+      "box": [
+        1708,
+        971,
+        24,
+        36
+      ],
+      "line": 22
+    },
+    {
+      "text": "ET",
+      "box": [
+        1744,
+        971,
+        24,
+        36
+      ],
+      "line": 22
+    },
+    {
+      "text": "THURSDAY",
+      "box": [
+        1687,
+        956,
+        57,
+        19
+      ],
+      "line": 23
+    },
+    {
+      "text": "SELECT",
+      "box": [
+        92,
+        1032,
+        48,
+        36
+      ],
+      "line": 24
+    },
+    {
+      "text": "TAB",
+      "box": [
+        164,
+        1035,
+        25,
+        32
+      ],
+      "line": 25
+    },
+    {
+      "text": "CREATE",
+      "box": [
+        200,
+        1033,
+        52,
+        33
+      ],
+      "line": 25
+    },
+    {
+      "text": "SAVEPOINT",
+      "box": [
+        253,
+        1032,
+        75,
+        33
+      ],
+      "line": 25
+    },
+    {
+      "text": "BACK",
+      "box": [
+        381,
+        1032,
+        39,
+        36
+      ],
+      "line": 26
+    }
+  ],
+  "hash": "7c0000e0f0f0f8c3",
+  "loaded_franchise": "TUNE-FATWINDB",
+  "t": 1797288203.27,
+  "timing_ms": {
+    "capture": 44.8,
+    "ocr": 1072.3,
+    "save": 148.7,
+    "classify": 1.7
+  },
+  "transport": "daemon",
+  "ocr_backend": "cpu",
+  "note": "M-4948 FATWINDOW2 week-04 hub header frame: data/tuning/seasons/FATWINDOW2/week_04/steps/0014_HUB_WEEKLY.{json,png} (drawn 2026: WEEK 4; the year crop reached the bright left header graphic making 6 runs)."
+}

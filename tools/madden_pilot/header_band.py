@@ -846,9 +846,6 @@ def year_from_band(png, week_box, scale=3):
         return None
     pixels = np.asarray(image).astype(int)
     x1 = int(week_box[0]) - max(1, round(height * 0.12))
-    x0 = max(0, x1 - round(height * 4.4))
-    if x1 - x0 < height * 2:
-        return None
     top = int(week_box[1])
     # The line is found over the `WEEK` word's own columns. The year crop's 4.4-height span can
     # reach a decoration left of the year (the hub's vertical stroke at x≈199) that bridges the
@@ -858,9 +855,12 @@ def year_from_band(png, week_box, scale=3):
     # definition, so its own columns give that line's ink rows.
     band = _ink_row_band(pixels, int(week_box[0]), int(week_box[0] + week_box[2]),
                          top, int(top + height), int(top + height / 2))
+    x0 = max(0, x1 - round(height * 4.4))
     if band is None:
         band = _ink_row_band(pixels, x0, x1, top, int(top + height), int(top + height / 2))
     if band is None:
+        return None
+    if x1 - x0 < height * 2:
         return None
     try:
         crop = image.crop((x0, band[0], x1, band[-1] + 1))
@@ -876,11 +876,15 @@ def year_from_band(png, week_box, scale=3):
     if not runs:
         return None
     # The year cell is the contiguous run of glyphs next to `WEEK`; anything further left is the
-    # card/tab label, separated by a wider gap than the digits' own.
+    # card/tab label, separated by a wider gap than the digits' own. A gap **at least** the
+    # threshold separates too: on the 2026-12-14 FATWINDOW2 Week 4 frame (M-4948) the CPU backend's
+    # 28 px OCR box round a 16 px glyph gave a 10 px threshold, and the bright left header graphic
+    # at x145..218 ends exactly 10 px before the first drawn year digit at x229. The strict `>`
+    # merged it into the year cell (6 runs, no read); the equality case is that separator.
     gap = max(2, round(height * 0.35)) * scale
     cell = [runs[-1]]
     for offset, glyph in reversed(runs[:-1]):
-        if cell[0][0] - (offset + glyph.shape[1]) > gap:
+        if cell[0][0] - (offset + glyph.shape[1]) >= gap:
             break
         cell.insert(0, (offset, glyph))
     if len(cell) == 5:
