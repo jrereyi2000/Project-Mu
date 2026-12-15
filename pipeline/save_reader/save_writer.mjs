@@ -375,9 +375,16 @@ export async function writeSave(inputPath, edits, outPath, { overwriteOut = fals
     }
     const activeRosterMax = Number.isFinite(edits.activeRosterMax) ? edits.activeRosterMax : ACTIVE_ROSTER_CEILING;
     const hasRedraft = Boolean(edits.redraft && ((edits.redraft.reassign?.length) || (edits.redraft.sign?.length) || (edits.redraft.release?.length)));
-    const redraft = hasRedraft ? await planRedraft(franchise, edits.redraft, { activeRosterMax }) : null;
+    const redraft = hasRedraft ? await planRedraft(franchise, edits.redraft, { activeRosterMax, skipCountCheck: true }) : null;
     const redraftAppliedEarly = Boolean(redraft && !redraft.errors.length);
-    if (redraftAppliedEarly) applyRedraft(redraft.plan);
+    if (redraftAppliedEarly) applyRedraft(redraft.plan, { skipCountCheck: true });
+    const redraftFailedRelease = new Set();
+    if (redraft && !redraftAppliedEarly) {
+      for (const raw of edits.redraft?.release ?? []) {
+        const pgid = typeof raw === 'object' ? raw?.pgid : raw;
+        if (pgid != null) redraftFailedRelease.add(pgid);
+      }
+    }
     const skipStatusFor = redraftAppliedEarly ? new Set(redraft.plan.moves.map(m => m.pgid)) : null;
     const { targets, errors } = planEdits(players, edits, { skipStatusFor });
     if (redraft) errors.push(...redraft.errors);
@@ -416,7 +423,7 @@ export async function writeSave(inputPath, edits, outPath, { overwriteOut = fals
     if (releasedEarly) applyRelease(release.plan);
     const sign = edits.sign?.length ? await planSign(franchise, edits.sign, {
       freedContracts: [...(release?.plan.releases ?? []), ...(retire?.plan.retires ?? [])].map(r => r.contract).filter(Boolean),
-      activeRosterMax, skipCountCheck: true }) : null;
+      activeRosterMax, skipCountCheck: true, failedRedraftRelease: redraftFailedRelease }) : null;
     errors.push(...(sign?.errors ?? []));
     if (sign) errors.push(...avoidSwitchDealReuse(sign, release, switchPgids));
     // A trade that also promotes a practice-squad player takes a new contract from the same pool a signing uses, and

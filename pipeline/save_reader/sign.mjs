@@ -344,7 +344,8 @@ export function allocateContract(slots, block) {
 
 // Plans the signings without changing anything: { plan, errors }. `freedContracts`: PlayerContract references a
 // release in the same write leaves unreferenced (release plan's releases[].contract), usable as free rows.
-export async function planSign(franchise, items = [], { freedContracts = [], activeRosterMax = ACTIVE_ROSTER_CEILING, skipCountCheck = false } = {}) {
+export async function planSign(franchise, items = [], { freedContracts = [], activeRosterMax = ACTIVE_ROSTER_CEILING, skipCountCheck = false,
+  failedRedraftRelease = new Set() } = {}) {
   const errors = [];
   const tables = moveTables(franchise);
   const ctx = await leagueContext(tables);
@@ -391,6 +392,9 @@ export async function planSign(franchise, items = [], { freedContracts = [], act
       continue;
     }
     if (p.ContractStatus !== 'FreeAgent' && p.ContractStatus !== 'Draft') {
+      // A refused draft overwrite never applied its release, so this signing cannot succeed. The redraft error already
+      // names the real cause; omit the misleading follow-on refusal (audit-c1 F2, M-5000).
+      if (failedRedraftRelease.has(pgid)) continue;
       errors.push(`${where}: ${p.ContractStatus} on team ${p.TeamIndex}, not a free agent or draft prospect`);
       continue;
     }

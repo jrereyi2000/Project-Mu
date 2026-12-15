@@ -799,6 +799,75 @@ def test_udfa_signs_undrafted_rookies():
     assert p["edits"]["sign"][0]["pgid"] == 30 and p["edits"]["sign"][0]["contract"]["Length"] == 3
 
 
+def _post_draft_plan(pgids, values, *, starter_ids=(), redrafted=(), ir=(), negotiating=(), db_subset=None,
+                     short="CHI"):
+    """A real Plan at UDFA whose snapshot team roster is the post-redraft state, with a fake DB league for the trim."""
+    players = []
+    for g in pgids:
+        p = player(g, 0)
+        if g in ir:
+            p["injury"]["injured_reserve"] = True
+        if g in negotiating:
+            p["open_negotiation"] = {"team_index": 0, "status": "Active"}
+        players.append(p)
+    snap = snapshot("OffSeason", "OffSeason", 15, 10, players=players, year=SEASON)
+    snap["teams"] = [{"team_index": 0, "short_name": short, "roster": list(pgids)}]
+    p = lo.Plan(snap, "UDFA", SEASON, 30, None, "seed", {0: CHI}, {pid(g): g for g in pgids})
+    p.redraft = {"reassign": [{"pgid": g} for g in redrafted], "sign": [], "release": []}
+    db_ids = list(pgids) if db_subset is None else list(db_subset)
+    roster = [{"id": pid(g), "status": "ROSTER", "team_id": CHI, "group": "WR", "ovr": 60, "age": 25,
+               "yoe": 2, "accrued": 2, "contract": contract(), "contract_start": SEASON, "value": values.get(g, 0)}
+              for g in db_ids]
+    return p, roster, set(starter_ids)
+
+
+def _patch_trim_league(monkeypatch, roster, starter_ids):
+    monkeypatch.setattr(lo.te, "fetch_league", lambda cur, season, target: {"fits": {}, "target": SEASON + 1})
+    monkeypatch.setattr(lo.te, "rosters", lambda league: {CHI: {"roster": roster, "ps": []}})
+    monkeypatch.setattr(lo.te, "contexts", lambda league, ros=None: {CHI: {"starter_ids": {pid(g) for g in starter_ids}}})
+    monkeypatch.setattr(lo.te, "field_value", lambda p, ctx, fits: p["value"])
+
+
+def test_post_draft_trim_uses_snapshot_counts_and_never_cuts_a_redrafted_pgid(monkeypatch):
+    """M-4999 F1: 82 active after the draft overwrite (snapshot numbers, not the DB's shorter roster) -> cut 2
+    veterans; never a just-redrafted pgid, protected starter, IR player or open-negotiation player."""
+    # 83 on the snapshot Roster: 82 active + 1 IR. Only a subset is in the DB league (the new rookies are not).
+    pgids = list(range(1, 84))
+    p, roster, starters = _post_draft_plan(
+        pgids, {5: 1, 6: 2, 7: 100, 8: 4, 9: 10, 10: 20},
+        starter_ids={5}, redrafted={6}, ir={83}, negotiating={8}, db_subset=range(5, 11))
+    _patch_trim_league(monkeypatch, roster, starters)
+    trims = lo.step_post_draft_trim(p, None)
+    assert [t["pgid"] for t in trims] == [9, 10]
+    assert p.release == [9, 10]
+    assert p.counts["post_draft_release"] == 2
+    assert {5, 6, 8, 83}.isdisjoint(p.release)
+
+
+def test_post_draft_trim_leaves_a_team_at_80_alone_including_ir(monkeypatch):
+    # 80 active + 2 IR: no trim, and an exactly-80 roster stays untouched.
+    pgids = list(range(1, 83))
+    p, roster, starters = _post_draft_plan(pgids, {}, ir={81, 82})
+    _patch_trim_league(monkeypatch, roster, starters)
+    assert lo.step_post_draft_trim(p, None) == []
+    assert p.release == []
+
+    pgids = list(range(1, 81))
+    p, roster, starters = _post_draft_plan(pgids, {})
+    _patch_trim_league(monkeypatch, roster, starters)
+    assert lo.step_post_draft_trim(p, None) == []
+    assert p.release == []
+
+
+def test_post_draft_trim_names_the_team_when_no_legal_trim_exists(monkeypatch):
+    pgids = list(range(1, 82))                      # 81 active, all protected or negotiating -> none legal
+    p, roster, starters = _post_draft_plan(pgids, {}, starter_ids=set(pgids[:-1]), negotiating={pgids[-1]},
+                                            short="CHI")
+    _patch_trim_league(monkeypatch, roster, starters)
+    with pytest.raises(ValueError, match=r"post-draft roster limit: CHI has 81 active, could trim only 0 of 1"):
+        lo.step_post_draft_trim(p, None)
+
+
 def test_cutdown_releases_and_practice_squad():
     snap = snapshot("PreSeason", "PreSeason", 3, year=SEASON + 1)
     deps = FakeDeps(snap)

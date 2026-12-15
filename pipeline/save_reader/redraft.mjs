@@ -283,7 +283,11 @@ export async function planRedraft(franchise, spec = {}, { contractTaken = new Se
   }
 
   errors.push(...ops.compute().errors.map(e => `redraft: ${e}`));
-  if (!skipCountCheck) errors.push(...countErrors(teamEdits, undefined, { activeRosterMax }).map(e => `redraft: ${e}`));
+  // The draft overwrite can temporarily push a team over `activeRosterMax` until a release in the same document trims
+  // it back; save_writer's final-state ActiveRosterSize check is the authority for that count. The other count fields
+  // (SalCapRosterSize, SalCapNextYearRosterSize) are still checked per block (audit-c1 F1, M-5000).
+  const counted = countErrors(teamEdits, undefined, { activeRosterMax }).map(e => `redraft: ${e}`);
+  errors.push(...(skipCountCheck ? counted.filter(e => !e.includes(' ActiveRosterSize: ')) : counted));
   const contractRecords = contracts ? contracts.records : null;
   return {
     plan: {

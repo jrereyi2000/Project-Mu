@@ -3285,6 +3285,69 @@ def step_redraft(plan, cur):
     return plan.redraft
 
 
+def step_post_draft_trim(plan, cur):
+    """Trim active rosters back to the stage limit after the draft overwrite (audit-c1 F1, M-4999/M-5000).
+
+    `step_redraft` can leave a team over the offseason 80 limit when Mu's traded-for picks exceed the picks Madden
+    simulated (MIA 77 - 7 + 12 = 82 in 2027). Counts come from the save snapshot as `step_redraft` leaves it (the DB
+    roster does not hold the newly assigned rookies yet); the DB players rank the cuts exactly like `plan_cutdown`
+    (starters and each team's best active K/P/LS protected, then lowest on-field value and highest cut savings).
+    Never cuts a just-redrafted pgid (`redraft.reassign/sign`), leaves IR players out of the active count, skips
+    open-negotiation players, and raises a planning error naming the team when no legal trim reaches the limit."""
+    limit = te.roster_limit(plan.stage)
+    teams = {t.get("team_index"): t for t in (plan.snapshot.get("teams") or [])
+             if t.get("team_index") is not None and t["team_index"] < FREE_AGENT_TEAM}
+    active_by_team = {}
+    for ti, t in teams.items():
+        roster = t.get("roster") if isinstance(t.get("roster"), list) else []
+        active_by_team[ti] = [g for g in roster
+                              if plan.roster_status(g) == ("Signed", ti) and not plan.on_ir(g)]
+    over = {ti: len(gs) - limit for ti, gs in active_by_team.items() if len(gs) > limit}
+    if not over:
+        return []
+    redrafted = {e["pgid"] for e in ((plan.redraft or {}).get("reassign") or []) + ((plan.redraft or {}).get("sign") or [])}
+    league = te.fetch_league(cur, plan.season, plan.target)
+    ros = te.rosters(league)
+    ctxs = te.contexts(league, ros)
+    fits, T = league["fits"], league["target"]
+    idx_to_tid = {v: k for k, v in plan.team_index.items()}
+    trims = []
+    for ti, excess in sorted(over.items()):
+        tid = idx_to_tid.get(ti)
+        roster = (ros.get(tid) or {}).get("roster") or []
+        ctx = ctxs.get(tid) or {}
+        keep = te.protected_ids(roster, ctx, False) if ctx else set()
+        active = set(active_by_team[ti])
+        ranked = []
+        for p in roster:
+            g = plan.pgid(p["id"])
+            if (g is None or g not in active or g in redrafted or g in keep or p["id"] in keep
+                    or plan.on_ir(g) or plan.negotiation_reason(g)):
+                continue
+            y = te.contract_year(p, T)
+            sav = ce.cut_savings(p["contract"], y) if y is not None else 0
+            ranked.append((te.field_value(p, ctx, fits), -sav, p["id"], p, g))
+        ranked.sort(key=lambda r: r[:3])
+        cut = 0
+        for val, neg_sav, pid, p, g in ranked:
+            if cut >= excess:
+                break
+            ok = plan.release_player(g, PRIORITY_STAGE, "post-draft roster limit",
+                                     tag=("move", "post_draft_trim", pid))
+            if not ok:
+                continue
+            cut += 1
+            trims.append({"team_index": ti, "pgid": g, "player_id": pid,
+                          "value": round(val, 3), "cut_savings": -neg_sav, "name": plan.name(g)})
+        if cut < excess:
+            short = (teams.get(ti) or {}).get("short_name") or str(ti)
+            raise ValueError(f"post-draft roster limit: {short} has {len(active_by_team[ti])} active, "
+                             f"could trim only {cut} of {excess} needed to reach {limit}")
+        plan.counts["post_draft_release"] += cut
+    plan.db["post_draft_trim"] = trims
+    return trims
+
+
 def plan_gm_offseason_stage(cur, league_stage, dry_run=False):
     """Run the GM agents' offseason trade stage this league-office stage closes out (M-3299); [] when none.
 
@@ -4133,6 +4196,7 @@ def plan_stage(cur, snapshot, stage, seed, deps=None, wave=None, state=None, sou
         plan.step("draft", _draft)
     elif stage == UDFA:
         plan.step("redraft", step_redraft, plan, cur)
+        plan.step("post-draft roster limit", step_post_draft_trim, plan, cur)
         plan.step("undrafted free agents", step_udfa, plan, deps, cur, seed)
     elif stage == PRESEASON:
         plan.step("preseason roster limit", step_cutdown, plan, deps, cur, seed, limit=te.OFFSEASON_ROSTER_LIMIT)
@@ -4221,6 +4285,8 @@ def plan_stage(cur, snapshot, stage, seed, deps=None, wave=None, state=None, sou
         summary["draft_class_pgids"] = plan.db.get("draft_class_pgids") or []
     if plan.db.get("combine_tryouts") is not None:
         summary["combine_tryouts"] = plan.db["combine_tryouts"]
+    if plan.db.get("post_draft_trim") is not None:
+        summary["post_draft_trim"] = plan.db["post_draft_trim"]
     return {"stage": stage, "wave": plan.wave, "season": season, "week": week, "calendar_year": calendar,
             "seed": seed, "edits": edits, "edits_hash": canonical_hash(edits), "league_edits": league_edits,
             "prepared": prepared, "progression": prog_info, "summary": summary, "drift": drift,
