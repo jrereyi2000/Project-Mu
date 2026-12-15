@@ -1,0 +1,75 @@
+{
+  "_doc": "Named value pools for --only FIELD=@NAME (tools/likeness.py). Each entry is a value the draw can produce; a pool may list a value as [\"value\", weight] to weight it inside the pool. MU_LIKENESS_POOLS overrides this file.",
+  "hair_style": {
+    "braids": [
+      "box braids to the shoulder",
+      "long box braids",
+      "knotless braids",
+      "cornrows",
+      "cornrows into a high ponytail",
+      "flat twists into a bun"
+    ],
+    "locs": [
+      "shoulder-length locs",
+      "locs pulled back into a bun",
+      "short locs",
+      "locs pulled back",
+      "freeform locs",
+      "starter locs"
+    ],
+    "natural": [
+      "a short natural afro",
+      "a medium afro",
+      "a tapered afro",
+      "a high puff",
+      "a curly puff",
+      "a TWA",
+      "a twist-out",
+      "a bantu knot-out"
+    ],
+    "bobs": [
+      "a blunt chin-length bob",
+      "a sleek bob with a middle part",
+      "a shoulder-length wavy bob",
+      "a curly bob with bangs",
+      "a shoulder-length curly bob",
+      "a short bob with a lace front",
+      "a chin-length bob with side-swept bangs",
+      "a wavy lob",
+      "a curly lob"
+    ],
+    "ponytails": [
+      "a sleek low ponytail",
+      "a high ponytail",
+      "a wavy high ponytail",
+      "a curly high ponytail",
+      "a wavy ponytail with a scarf"
+    ],
+    "updos": [
+      "a claw-clip updo",
+      "a curly bun with a middle part",
+      "curls piled into a loose updo",
+      "a braided updo",
+      "a half-up half-down style",
+      "hair pulled back into a low twist"
+    ],
+    "men-short": [
+      "a buzz cut",
+      "closely cropped hair",
+      "a short crew cut",
+      "a short side part",
+      "a short textured crop",
+      "a short wavy side part",
+      "messy short hair with a forward fringe"
+    ],
+    "men-fades": [
+      "a low fade",
+      "a taper fade",
+      "a textured taper fade",
+      "a curly high-top fade",
+      "a low fade with short curls",
+      "a low fade with defined curls on top",
+      "a skin fade with a sponge-twist top"
+    ]
+  }
+}

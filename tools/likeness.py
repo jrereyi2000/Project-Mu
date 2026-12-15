@@ -47,6 +47,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import random
 import re
 import sys
@@ -1461,13 +1462,37 @@ def _draw_once(args, slug: str, field_versions: dict) -> dict:
     return meta
 
 
+def load_pools() -> Dict[str, Dict[str, List]]:
+    """Named value pools from ``headshots/likeness_pools.json`` (or $MU_LIKENESS_POOLS)."""
+    path = Path(os.environ.get("MU_LIKENESS_POOLS") or
+                Path(__file__).resolve().parent.parent / "headshots" /
+                "likeness_pools.json")
+    if not path.exists():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        raise SystemExit(f"cannot read the pools file {path}: {error}")
+    return {str(field).strip().lower().replace("-", "_"):
+            {str(name): list(entries) for name, entries in groups.items()
+             if not str(name).startswith("_")}
+            for field, groups in data.items()
+            if isinstance(groups, dict)}
+
+
 def _pools(values: Sequence[str]) -> Dict[str, List[Tuple[str, Optional[float]]]]:
-    """``--only eye_shape=hooded:3|deep-set`` -> {"eye_shape": [("hooded", 3.0), ("deep-set", None)]}."""
+    """``--only eye_shape=hooded:3|deep-set`` -> {"eye_shape": [("hooded", 3.0), ("deep-set", None)]}.
+
+    A value starting with ``@`` is a pool name from the pools file
+    (``--only hair_style=@braids:2`` weights every entry in that pool).
+    """
     out: Dict[str, List[Tuple[str, Optional[float]]]] = {}
+    defined = load_pools()
     for value in values or ():
         if "=" not in value:
             raise SystemExit(f"--only expects field=V1|V2, got {value!r}")
         field, _, raw = value.partition("=")
+        key = field.strip().lower().replace("-", "_")
         items: List[Tuple[str, Optional[float]]] = []
         for chunk in raw.split("|"):
             chunk = chunk.strip()
@@ -1482,10 +1507,29 @@ def _pools(values: Sequence[str]) -> Dict[str, List[Tuple[str, Optional[float]]]
                     weight = None
                 else:
                     text = head.strip()
+            if text.startswith("@"):
+                name = text[1:].strip()
+                pool = defined.get(key, {}).get(name)
+                if pool is None:
+                    names = sorted(defined.get(key, {}))
+                    raise SystemExit(
+                        f"--only {key}: no pool named {name!r}"
+                        + (f"; defined: {', '.join(names)}" if names
+                           else "; the pools file defines none for this field"))
+                for entry in pool:
+                    if isinstance(entry, (list, tuple)):
+                        text_value = str(entry[0])
+                        text_weight = (float(entry[1]) * weight
+                                       if len(entry) > 1 and entry[1] is not None
+                                       else weight)
+                    else:
+                        text_value, text_weight = str(entry), weight
+                    items.append((text_value.strip(), text_weight))
+                continue
             items.append((text, weight))
         if not items:
             raise SystemExit(f"--only {field}: no values given")
-        out.setdefault(field.strip().lower().replace("-", "_"), []).extend(items)
+        out.setdefault(key, []).extend(items)
     return out
 
 
@@ -1659,6 +1703,30 @@ def cmd_draft(args) -> int:
     return 0
 
 
+def cmd_pools(args) -> int:
+    pools = load_pools()
+    if args.field:
+        key = args.field.strip().lower().replace("-", "_")
+        pools = {key: pools.get(key, {})}
+    if args.json:
+        print(json.dumps(pools, indent=2))
+        return 0
+    found = 0
+    for field, names in pools.items():
+        if not names:
+            continue
+        print(f"{field}:")
+        for name, entries in names.items():
+            found += 1
+            print(f"  @{name} ({len(entries)})")
+            for entry in entries:
+                label = entry if isinstance(entry, str) else " × ".join(map(str, entry))
+                print(f"    {label}")
+    if not found:
+        print("no pools defined")
+    return 0
+
+
 def cmd_suggest(args) -> int:
     try:
         rows = suggest(args.field, race=args.race, persona=args.persona,
@@ -1738,6 +1806,11 @@ def main(argv=None) -> int:
     check_cmd = sub.add_parser("check", help="validate a likeness block")
     check_cmd.add_argument("--file", required=True, help="path, or - for stdin")
     check_cmd.set_defaults(func=cmd_check)
+
+    pools_cmd = sub.add_parser("pools", help="named value pools for --only")
+    pools_cmd.add_argument("--field", help="only this field's pools")
+    pools_cmd.add_argument("--json", action="store_true")
+    pools_cmd.set_defaults(func=cmd_pools)
 
     suggest_cmd = sub.add_parser("suggest", help="the values a field can take")
     suggest_cmd.add_argument("--field", required=True)

@@ -1049,3 +1049,64 @@ def test_the_block_records_the_persona_backdrop():
                               ("man", "background=grey")):
         out = _run("draft", "--slug", "b", "--persona", persona, "--age", "30")
         assert expected in out.stdout
+
+
+# ---------------------------------------------------------------------------
+# named pools for hair styles
+# ---------------------------------------------------------------------------
+
+def test_the_pools_file_defines_hair_style_pools():
+    pools = likeness.load_pools()
+    assert "hair_style" in pools
+    assert {"braids", "locs", "natural", "bobs", "ponytails", "updos",
+            "men-short", "men-fades"} <= set(pools["hair_style"])
+
+
+def test_every_pool_entry_is_a_real_hair_style():
+    from headshots import likeness_hair as hair
+    every = {style for per in hair.HAIR_STYLES.values()
+             for styles in per.values() for style in styles}
+    for name, entries in likeness.load_pools()["hair_style"].items():
+        for entry in entries:
+            value = entry if isinstance(entry, str) else entry[0]
+            assert value in every, (name, value)
+
+
+def test_only_expands_a_pool_reference():
+    items = likeness._pools(["hair_style=@bobs"])
+    values = [value for value, _ in items["hair_style"]]
+    assert "a blunt chin-length bob" in values
+    assert len(values) == len(likeness.load_pools()["hair_style"]["bobs"])
+
+
+def test_a_pool_reference_can_be_weighted_and_merged():
+    assert likeness._pools(["hair_style=@bobs:2"])["hair_style"][0][1] == 2.0
+    merged = likeness._pools(["hair_style=@bobs|@locs"])
+    assert len(merged["hair_style"]) == (
+        len(likeness.load_pools()["hair_style"]["bobs"])
+        + len(likeness.load_pools()["hair_style"]["locs"]))
+
+
+def test_an_unknown_pool_is_refused():
+    with pytest.raises(SystemExit):
+        likeness._pools(["hair_style=@curls"])
+    with pytest.raises(SystemExit):
+        likeness._pools(["jaw=@bobs"])
+
+
+def test_only_a_pool_batches_within_the_pool(tmp_path):
+    out = tmp_path / "b.txt"
+    result = _run("prompt", "--slug", "p", "--persona", "woman", "--age", "30",
+                  "--only", "hair_style=@bobs", "--variants", "5",
+                  "--out", str(out))
+    assert result.returncode == 0, result.stderr
+    text = out.read_text()
+    allowed = likeness.load_pools()["hair_style"]["bobs"]
+    for block in text.split("===== ")[1:]:
+        assert any(style in block for style in allowed)
+
+
+def test_the_pools_command_lists_them():
+    out = _run("pools", "--field", "hair_style")
+    assert out.returncode == 0
+    assert "@bobs" in out.stdout and "a blunt chin-length bob" in out.stdout
