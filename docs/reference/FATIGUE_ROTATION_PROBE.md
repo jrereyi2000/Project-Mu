@@ -222,6 +222,36 @@ post-freeze section with the two-row diff.
 - **Mod build folder** (git-ignored): `data/mod_builds/fatigue_rotation_1/` (`recipe.json`, `build.log`,
   `check.json`, `project_readback.json`, `.fbproject`, `.fbmod`, `work/`).
 
+## A4/A7 acceptance window (2026–2028) — does not pass (2026-12-15)
+
+The plan's Q2 acceptance step: with `Mu_FatigueRotation1.fbmod` (`fatrot-1`) active in the **Mu Tune** pack (19
+mods, `Mu_MuSupersimP4Final` beside it), walked the 2026–2028 seasons on the fresh clone `CAREER-TUNE-FATWINDC` /
+scratch database `madden_tune_fatwindc` and re-read A4 (trades) and A7 (rookie usage) with
+`engines.tuning.decision_compare`. Evidence reports: `data/tuning/seasons/FATWINDOW/` … `FATWINDOW7/` (git-ignored).
+
+| gate | band | measured | verdict |
+|---|---|---|---|
+| A4.in_season | 3–25 each; mean 5–21 | 2026 **16**, 2027 **20**, 2028 **19** — mean **18.33** | **PASS** |
+| A4.offseason | ≥45 each; mean 45–84 | 2026 **43** (63 stalled, 4 expired); 2027 **81** (5-stage receipt); 2028 unmeasured | **FAIL** — 2026 under the per-season floor |
+| A7, 2027 class (n=200) | median 9±2; 8+ 56%±10; 12+ 36%±10 | median **13** ✗; 8+ **63.5%** ✓; 12+ **55.0%** ✗ | **FAIL** |
+| A7, 2028 class (n=190) | same | median **11** ✓; 8+ **57.9%** ✓; 12+ **48.9%** ✗ | **FAIL** |
+| A7, pooled 2027+2028 (n=390) | same | median **13** ✗; 8+ **60.8%** ✓; 12+ **52.1%** ✗ | **FAIL** |
+
+**Window verdict: does not pass** (A4.in_season PASS; A4.offseason FAIL on 2026's 43; A7 FAIL on median and 12+).
+
+**JR's decision (2026-12-15):** the window is recorded as does-not-pass; `fatrot-1` stays frozen and
+`Mu_FatigueRotation1.fbmod` stays in **Mu Tune only** — it is **not promoted to Mu Base**, pending a no-overlay
+control or engine fixes for the A7 usage and A4.offseason readings. The failures are not attributed to the
+overlay: A7's is rookies playing more year-1 games than real (depth-chart / usage), and 43 against 45 is two
+trades in one season; no no-overlay control run has been made. The 2028 offseason stopped at RESIGN
+(`SEA` roster 75 → 83 > 80, save-writer refusal; evidence
+`data/tuning/seasons/FATWINDOW7/evidence/defect_2028_resign.json`), so the 2028 offseason is unmeasured and the
+3-season A4.offseason mean not reached. Engine/pilot defects met and fixed while walking the window: open-negotiation
+trade revert (`384e0f73`), COMBINE tryouts (`d253a5f9`, `bfedcb25`), active-negotiation type filter (`976fc511`),
+draft-class dev trait (`3940c67f`), week-band and header-read fixes (`44654d8b`, `b957ebbb`, `81a6eda5`,
+`bb90bd0c`), UDFA/redraft roster trim (`fe02e9d3`), cold-boot splash (`7d944c77`) and covered-rail refusal
+(`c5323a9c`).
+
 ## Rollback
 
 1. Declare ledger version **`fatrot-2`** recording the incumbent values (`supersim_fatigue.HBSubstitutionFatigueThreshold`
