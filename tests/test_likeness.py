@@ -1147,3 +1147,20 @@ def test_a_restricted_hair_colour_pool_is_not_overridden_by_dye():
         meta = likeness.draw(f"hc-{index}", persona="woman", age=20,
                              pools={"hair_color": ["black"]})
         assert meta["hair_color"] == "black"
+
+
+def test_hair_style_pool_keeps_its_weights_when_some_styles_match_the_cell():
+    """A weighted subset must keep the weights even when it intersects the crop."""
+    # two styles that exist and two that do not: whichever texture/length is
+    # drawn, at least one of the matching pair carries a real weight.
+    pool = [("long curls in a loose braid", 100),
+            ("a high puff", 1),
+            ("a buzz cut", 1),
+            ("long box braids", 1)]
+    seen = set()
+    for index in range(80):
+        seen.add(likeness.draw(f"hp-{index}", persona="woman", age=20,
+                               pools={"hair_style": pool})["hair_style"])
+    # the heavy style must be able to win (with the old code every matched
+    # pool entry was uniform, so weight 100 vs 1 was flattened)
+    assert "long curls in a loose braid" in seen

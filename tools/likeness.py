@@ -988,10 +988,10 @@ def draw(
     if "hair_style" in pins:
         hair = pins["hair_style"]
     elif pools.get("hair_style"):
-        pool = pools["hair_style"]
-        names = {value for value, _ in pool}
-        kept = [style for style in (same_length or allowed) if style in names]
-        choices = [(style, None) for style in kept] or pool
+        weights_by_name = {value: weight for value, weight in pools["hair_style"]}
+        kept = [(style, weights_by_name[style]) for style in (same_length or allowed)
+                if style in weights_by_name]
+        choices = kept or pools["hair_style"]
         explicit = _pool_weights("hair_style", choices)
         if explicit is not None:
             hair = style_rng.choices([s for s, _ in choices],
