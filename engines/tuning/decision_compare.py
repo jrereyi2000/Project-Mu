@@ -60,6 +60,11 @@ Mu-side sources, per gate:
                            that week at which the slot has a player, JR > MU_COACH > MADDEN within it;
                            (Y-1, 24-30) before (Y, 31-32) before week 1; §7 decision 12), not a week in any slot
   A7 rookie usage          first-season games of drafted skill players, excluding linemen (no stat line)
+  A7 companion (M-5047)    REPORT ONLY, Mu-side reference only: games with >= 10 downs, games started, mean
+                           downs/game, and the share of 12+ game rookies with < 100 season downs, on the same
+                           cohort from season_stat_general and game_stat_general; the cached nflverse history
+                           has no snap counts or games started, so there is no real baseline, no target band
+                           and no verdict, and no A7 or overall verdict changes
   A1.inflow (P3-06a)      report only: players entering the league in the season, split drafted/undrafted
                            (Madden's draft round; else the class's pick count when the class had at least
                            that many rookies, because then every bound pick must have entered; else the
@@ -122,6 +127,8 @@ AGE_TOL = 1.5                             # A2: median +/-1.5 years
 SHARE_TOL = 0.10                          # shares +/-10 points
 RATE_TOL = 0.20                           # rates +/-20% relative
 ROOKIE_MEDIAN_TOL = 2.0                   # A7: median games +/-2
+ROOKIE_MEANINGFUL_DOWNS = 10              # A7 companion: a game is meaningful with >= 10 downs
+ROOKIE_LOW_DOWNS_CUTOFF = 100             # A7 companion: a 12+ game rookie under 100 season downs
 LONG_MEDIAN_GROUPS = ("QB", "K", "P")
 STARTED_SEASON_WEEKS = 8                  # §7 decision 12: a started season is 8+ games started at his position
 STARTED_SOURCES = ("JR", "MU_COACH", "MADDEN")   # per slot JR > MU_COACH > MADDEN; MADDEN is the fallback
@@ -391,6 +398,115 @@ def rookie_usage(rows):
         return {"n": 0}
     return {"n": len(games), "median_games": D.band(games).get("median"),
             "share_8plus": D.share_at_least(games, 8), "share_12plus": D.share_at_least(games, 12)}
+
+
+def rookie_usage_companion(rows, snap_rows=None):
+    """Mu-side companion to A7 (M-5047, REPORT ONLY): meaningful games, starts and downs per game.
+
+    Uses the same cohort as `rookie_usage` (drafted skill players, linemen excluded). `snap_rows` maps
+    (player_id, draft_season) to {"downs", "games_started", "meaningful_games", "pg_games"} from
+    `read_rookie_snap_rows`; missing entries read as zero. This is reference only because the cached
+    nflverse history has no per-rookie snap counts or games started, so there is no real baseline and no
+    target band; nothing here is scored. Shares divide by the whole cohort (zero-game rookies included),
+    mean downs per game by the rookies with at least one game.
+    """
+    snap_rows = snap_rows or {}
+    cohort = []
+    for pid, draft_season, _round, position, games in rows:
+        grp = mu_group_of(position)
+        if grp is None or grp == "OL":
+            continue
+        info = snap_rows.get((pid, draft_season)) or {}
+        games = games or 0
+        downs = info.get("downs")
+        starts = info.get("games_started")
+        meaningful = info.get("meaningful_games")
+        cohort.append({
+            "games": games,
+            "downs": 0 if downs is None else downs,
+            "games_started": 0 if starts is None else starts,
+            "meaningful_games": 0 if meaningful is None else meaningful,
+            "pg_games": info.get("pg_games"),
+        })
+    if not cohort:
+        return {}
+    n = len(cohort)
+    played = [c for c in cohort if c["games"] > 0]
+    meaningful = [c["meaningful_games"] for c in cohort]
+    starts = [c["games_started"] for c in cohort]
+    downs_per_game = [c["downs"] / c["games"] for c in played]
+    twelve = [c for c in cohort if c["games"] >= 12]
+    low_twelve = [c for c in twelve if c["downs"] < ROOKIE_LOW_DOWNS_CUTOFF]
+    no_pg = sum(1 for c in cohort if c["games"] > 0 and c["pg_games"] == 0)
+    return {
+        "n": n,
+        "games_threshold": ROOKIE_MEANINGFUL_DOWNS,
+        "low_downs_cutoff": ROOKIE_LOW_DOWNS_CUTOFF,
+        "n_with_games": len(played),
+        "n_with_games_without_per_game": no_pg,
+        "meaningful_games_mean": round(sum(meaningful) / n, 2),
+        "n_meaningful_8plus": sum(1 for v in meaningful if v >= 8),
+        "n_meaningful_12plus": sum(1 for v in meaningful if v >= 12),
+        "share_meaningful_8plus": D.share_at_least(meaningful, 8),
+        "share_meaningful_12plus": D.share_at_least(meaningful, 12),
+        "mean_downs_per_game": (round(sum(downs_per_game) / len(downs_per_game), 2)
+                                if downs_per_game else None),
+        "mean_games_started": round(sum(starts) / n, 2),
+        "n_started": sum(1 for v in starts if v > 0),
+        "n_started_8plus": sum(1 for v in starts if v >= 8),
+        "share_started": D.share_at_least(starts, 1),
+        "share_started_8plus": D.share_at_least(starts, 8),
+        "games_12plus_n": len(twelve),
+        "games_12plus_under_100_downs_n": len(low_twelve),
+        "share_12plus_under_100_downs": (len(low_twelve) / len(twelve) if twelve else None),
+    }
+
+
+def read_rookie_snap_rows(cur, rows):
+    """Per-rookie season downs, games started and >=10-down game counts for A7's companion.
+
+    Downs and games started come from `season_stat_general`, falling back to the per-game table when the
+    season row is missing; meaningful games count completed regular-season `game_stat_general` rows with
+    `downs_played >= ROOKIE_MEANINGFUL_DOWNS`. Returns None when the database has no `game_stat_general`
+    table (older tuning copies), so the companion rows are omitted rather than faked.
+    """
+    keys = sorted({(r[0], r[1]) for r in rows if r[0] is not None and r[1] is not None})
+    if not table_exists(cur, "game_stat_general"):
+        return None
+    if not keys:
+        return {}
+    pids = sorted({pid for pid, _season in keys})
+    seasons = sorted({season for _pid, season in keys})
+    found = {}
+    for (pid, season, downs, starts, pg_downs, pg_starts, meaningful, pg_games) in _fetch(cur, """
+        SELECT dp.player_id, dp.draft_season, g.downs_played, g.games_started,
+               pg.downs, pg.starts, pg.meaningful_games, pg.pg_games
+          FROM draft_prospects dp
+          LEFT JOIN season_stat_general g
+                 ON g.player_id = dp.player_id AND g.season = dp.draft_season
+          LEFT JOIN (
+              SELECT gsg.player_id, gm.season,
+                     sum(COALESCE(gsg.downs_played, 0)) AS downs,
+                     count(*) FILTER (WHERE COALESCE(gsg.games_started, 0) > 0) AS starts,
+                     count(*) FILTER (WHERE COALESCE(gsg.downs_played, 0) >= %s) AS meaningful_games,
+                     count(*) AS pg_games
+                FROM game_stat_general gsg
+                JOIN games gm ON gm.id = gsg.game_id
+               WHERE gm.status = 'COMPLETED' AND gm.game_type = 'REGULAR_SEASON'
+                 AND gm.season = ANY(%s)
+               GROUP BY 1, 2
+          ) pg ON pg.player_id = dp.player_id AND pg.season = dp.draft_season
+         WHERE dp.player_id = ANY(%s) AND dp.draft_season = ANY(%s)""",
+                        (ROOKIE_MEANINGFUL_DOWNS, seasons, pids, seasons)):
+        if (pid, season) not in keys:
+            continue
+        found[(pid, season)] = {
+            "downs": downs if downs is not None else (pg_downs or 0),
+            "games_started": starts if starts is not None else (pg_starts or 0),
+            "meaningful_games": meaningful or 0,
+            "pg_games": pg_games or 0,
+        }
+    return found
 
 
 def player_inflow(rows, slots=None, classes=None, picks=None, linked=None):
@@ -1788,6 +1904,10 @@ def extract(cur, season, league_current_season=None):
     summary = read_season_summary(cur, season)
     draft_rows = read_draft_rows(cur, season)
     started = read_started_seasons(cur, season) if draft_rows else {}
+    rookie_rows = [r for r in draft_rows if r[1] <= season]
+    snap_rows = read_rookie_snap_rows(cur, rookie_rows) if rookie_rows else None
+    rookie_companion = (rookie_usage_companion(rookie_rows, snap_rows)
+                        if snap_rows is not None else {})
 
     cc_by_season = {}
     for s in window:
@@ -1857,7 +1977,8 @@ def extract(cur, season, league_current_season=None):
             "in_season": fa_in_season,
         },
         "draft_by_round": draft_outcomes(draft_rows, started, season),
-        "rookie_usage": rookie_usage([r for r in draft_rows if r[1] <= season]),
+        "rookie_usage": rookie_usage(rookie_rows),
+        "rookie_usage_companion": rookie_companion,
         "player_inflow": read_player_inflow(cur, [season]),
         "data": summary,
     }
@@ -2629,6 +2750,55 @@ def compare_decisions(observed, targets, *, acceptance=None, database=None):
         gates.append(_share_gate("A7.share_12plus", "Rookies with 12+ games", ru["share_12plus"],
                                  tru.get("share_12plus"), f"n={ru['n']}"))
 
+    # A7 companion (M-5047): meaningful usage on the same cohort. REPORT ONLY, reference only — the cached
+    # nflverse history carries no per-rookie snap counts or games started, so there is no real baseline,
+    # no target band and no verdict, and these rows never change an A7 verdict or the overall verdict.
+    ru_comp = observed.get("rookie_usage_companion") or {}
+    if ru_comp.get("n"):
+        n_comp = ru_comp["n"]
+        threshold = ru_comp.get("games_threshold", ROOKIE_MEANINGFUL_DOWNS)
+        no_real = "— (Mu-side reference only; no real baseline)"
+        gates.append(Gate(
+            "A7.meaningful_games",
+            f"Rookie games with {threshold}+ downs (report only)",
+            f"8+ {ru_comp['share_meaningful_8plus']:.1%} · 12+ "
+            f"{ru_comp['share_meaningful_12plus']:.1%} · mean {ru_comp['meaningful_games_mean']:.2f} "
+            f"(n={n_comp})",
+            no_real, REPORT_ONLY,
+            f"completed regular-season games with downs_played >= {threshold}; threshold sits above the "
+            "deep/token range and below the diagnosis' backup-band median 15.6 downs/game "
+            f"({ru_comp['n_meaningful_8plus']}/{n_comp} with 8+, "
+            f"{ru_comp['n_meaningful_12plus']}/{n_comp} with 12+; per-game table missing for "
+            f"{ru_comp.get('n_with_games_without_per_game', 0)} rookies with games)"))
+        gates.append(Gate(
+            "A7.games_started", "Rookie games started (report only)",
+            f"mean {ru_comp['mean_games_started']:.2f} · started {ru_comp['share_started']:.1%} · 8+ starts "
+            f"{ru_comp['share_started_8plus']:.1%} (n={n_comp})",
+            no_real, REPORT_ONLY,
+            f"season_stat_general.games_started (Madden GAMESSTARTED), mean over all {n_comp} rookies "
+            f"including zero-game; {ru_comp['n_started']}/{n_comp} started at least once, "
+            f"{ru_comp['n_started_8plus']}/{n_comp} started 8+"))
+        mean_dpg = ru_comp.get("mean_downs_per_game")
+        gates.append(Gate(
+            "A7.mean_downs_per_game", "Rookie mean downs per game (report only)",
+            (f"{mean_dpg:.2f} (n={ru_comp.get('n_with_games', 0)} with games)"
+             if mean_dpg is not None else "— (no rookie played a game)"),
+            no_real, REPORT_ONLY,
+            "mean of season_stat_general.downs_played / games_played over the "
+            f"{ru_comp.get('n_with_games', 0)} rookies with at least one game; zero-game rookies excluded"))
+        low_n = ru_comp.get("games_12plus_under_100_downs_n", 0)
+        g12_n = ru_comp.get("games_12plus_n", 0)
+        low_share = ru_comp.get("share_12plus_under_100_downs")
+        gates.append(Gate(
+            "A7.share_12plus_under_100_downs",
+            "Rookies with 12+ games and <100 season downs (report only)",
+            (f"{low_share:.1%} ({low_n}/{g12_n})" if low_share is not None
+             else "— (no rookie played 12+ games)"),
+            no_real, REPORT_ONLY,
+            "share of A7's 12+ game rookies with regular-season downs_played below "
+            f"{ru_comp.get('low_downs_cutoff', ROOKIE_LOW_DOWNS_CUTOFF)} "
+            "(season_stat_general.downs_played); some per-game rows are missing for short-appearance rookies"))
+
     verdicts = {g.verdict for g in gates}
     if FAIL in verdicts:
         overall = FAIL
@@ -2648,6 +2818,7 @@ def compare_decisions(observed, targets, *, acceptance=None, database=None):
         "proposals": tr.get("proposed"),
         "proposals_by_status": tr.get("by_status") or {},
         "player_inflow": inf,
+        "rookie_usage_companion": ru_comp,
         "movement_tiers": {
             "pairs": shape_pairs,
             "rule": {key: ttiers.get(key) for key in
@@ -2714,6 +2885,25 @@ def format_report(report):
               "| gate | observed | real target | verdict |", "|---|---|---|---|"]
     for g in report.gates:
         lines.append(f"| {g.code} · {g.title} | {g.observed} | {g.target} | {_mark(g.verdict)} {g.verdict} |")
+
+    ru_comp = report.reference.get("rookie_usage_companion") or {}
+    if ru_comp.get("n"):
+        threshold = ru_comp.get("games_threshold", ROOKIE_MEANINGFUL_DOWNS)
+        lines += ["", "## A7 companion: meaningful usage (report only, Mu-side)", "",
+                  "The A7 gate above stays on `games_played` (any appearance). These rows read the same cohort "
+                  "from `game_stat_general` and `season_stat_general`; they are **reference only**. The cached "
+                  "nflverse history has no per-rookie snap counts or games started, so there is no real "
+                  "baseline, no target band and no verdict, and nothing here can change A7 or the overall "
+                  "verdict.", "",
+                  f"- **Meaningful game:** a completed regular-season game with `downs_played >= {threshold}`. "
+                  f"The diagnosis' deep band averaged 5.1 downs/game and its backup band 15.6, so {threshold} "
+                  "sits above token/special-teams appearances and below the backup band.",
+                  f"- **Cohort:** the A7 cohort (n={ru_comp['n']}); shares divide by the whole cohort "
+                  f"(zero-game rookies included), mean downs per game divides by the "
+                  f"{ru_comp.get('n_with_games', 0)} rookies with at least one game.",
+                  f"- **Caveat:** {ru_comp.get('n_with_games_without_per_game', 0)} rookies with games have no "
+                  "regular-season per-game `game_stat_general` row (short appearances), so they count as zero "
+                  "meaningful games; games started is Madden's `games_started`, not chart starter-weeks."]
 
     mt = report.reference.get("movement_tiers") or {}
     if mt.get("pairs"):

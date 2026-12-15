@@ -292,6 +292,60 @@ two directions:
    - only after that, consider depth-chart charting/usage changes (e.g. intentional sitting of deep
      bodies), keeping `staff_depth_chart`'s merit order for starters.
 
+## 6. Companion metric in `decision_compare` (M-5047, REPORT ONLY)
+
+Added 2026-12-15 by `builder-240` (`deepseek-v4.1-flash`) as a **REPORT ONLY / Mu-side reference-only**
+companion to A7. No gate, threshold, engine, tuning constant or `frozen.json` change; A7's existing
+`median_games`, `share_8plus` and `share_12plus` rows and verdicts are byte-identical and the overall
+verdict is unchanged. `frozen.json` sha256 remains `a08fda1a…`.
+
+**Real baseline check: none exists in the cached history.** `data/history/.cache` (the CSVs
+`decision_targets.py` uses) carries season box stats in `nflverse_stats_player_reg_*.csv` (`games` and
+stat columns, no snaps or games started), weekly roster snapshots in `nflverse_roster_*.csv` (roster
+status/week, no snaps or starts), and `nflverse_draft_picks.csv` (a career `seasons_started` count, not
+per-rookie-season starts or snap counts). There are no snap-count files in `data/history/`. So the
+companion is Mu-side only: **no target band and no verdict**, never scored as PASS/FAIL.
+
+**Definition (`engines/tuning/decision_compare.py`).** Same cohort as A7 (linked actual picks, rounds
+1–7, drafted skill positions, linemen excluded), read read-only from `season_stat_general` and per-game
+`game_stat_general` joined to completed `REGULAR_SEASON` games:
+
+- `A7.meaningful_games`: a meaningful game is one with `downs_played >= 10`. The threshold is set from
+  this data: per-game downs have p25 = 6 and median = 18 across the cohort's games, the diagnosis' deep
+  band averages 5.1 downs/game and its backup band 15.6, so 10 sits above token/special-teams
+  appearances and below the backup band. Reports 8+ and 12+ shares (divide by the whole cohort) and the
+  mean number of meaningful games (zero-game rookies count as 0). This is the row that separates a
+  5-down special-teams appearance from a real game: the same cohort that scores 60.8% at 8+ games and
+  52.1% at 12+ by `games_played` has 40.5% at 8+ meaningful games and 34.6% at 12+.
+- `A7.games_started`: `season_stat_general.games_started` (Madden's `GAMESSTARTED`), mean over the whole
+  cohort including zero-game rookies, plus share with at least one start and share with 8+ starts.
+- `A7.mean_downs_per_game`: mean of `season_stat_general.downs_played / games_played` over rookies with
+  at least one game (zero-game rookies excluded).
+- `A7.share_12plus_under_100_downs`: share of A7's 12+ game rookies whose regular-season
+  `season_stat_general.downs_played` is under 100.
+
+**Reproduced read-only on `madden_tune_fatwindc`** (decision_compare's own `extract` + `compare_decisions`
+for report seasons 2027 and 2028; 2028's A7 cohort pools 2027–2028 because `read_draft_rows` reads every
+draft class `<= season`):
+
+| report season (cohort) | n | meaningful 8+ | meaningful 12+ | mean meaningful games | games started mean | started ≥1 | 8+ starts | mean downs/game | 12+ games, <100 downs | per-game rows missing |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 2027 (2027 class) | 200 | 42.5% (85) | 36.5% (73) | 6.81 | 1.52 | 23.0% (46) | 7.0% (14) | 18.22 (n=183) | 17.3% (19/110) | 14 |
+| 2028 (pooled 2027–2028) | 390 | 40.5% (158) | 34.6% (135) | 6.51 | 1.62 | 21.3% (83) | 8.7% (34) | 18.26 (n=348) | 16.3% (33/203) | 41 |
+
+The standalone 2028 class (n=190) reads 38.4% (73) at 8+ meaningful games, 32.6% (62) at 12+, mean 6.18
+meaningful games, mean 1.73 games started (37 started ≥1, 20 started 8+), mean 18.31 downs/game, and
+15.1% (14/93) of 12+ game rookies under 100 downs; 27 of its rookies with games have no per-game row.
+A7's own rows are unchanged (`2027`: median 13, 8+ 63.5%, 12+ 55.0%; `2027–2028 pooled`: median 13,
+8+ 60.8%, 12+ 52.1%), and the overall verdict stays FAIL on the same gates. Per-game rows are missing
+for short-appearance rookies (14 in 2027, 41 pooled), so those read as zero meaningful games; games
+started uses Madden's season `games_started`, not chart starter-weeks.
+
+**Tests:** `tests/test_decision_compare.py` adds three tests pinning the companion metrics on a synthetic
+cohort, the REPORT ONLY rows on a synthetic DB, and that existing gates/verdicts stay byte-identical;
+the full file is 96 passed, 30 skipped.
+
 **Provenance:** builder-239 (`deepseek-v4.1-flash`), 2026-12-15; read-only queries on
 `madden_tune_fatwindc`; script `tools/rookie_usage_diagnosis.py`; `frozen.json` untouched
-(`a08fda1a…`); no PC, Madden, MMC or EA; no tuning/engine change.
+(`a08fda1a…`); no PC, Madden, MMC or EA; no tuning/engine change. §6 companion added by builder-240
+(`deepseek-v4.1-flash`), M-5047, same DB read-only, `frozen.json` untouched (`a08fda1a…`).

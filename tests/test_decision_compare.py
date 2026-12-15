@@ -4003,3 +4003,115 @@ def test_fa1c_counts_within_tick_waiver_claims_and_excludes_trades_in_postgres()
             assert C.read_fa_last_game_weeks(cur, [2048]) == {2048: 19}
         finally:
             conn.rollback()
+
+
+# ------------------------------------------------------------------ A7 meaningful-usage companion (M-5047)
+
+def test_rookie_usage_companion_metrics():
+    """The companion reads the A7 cohort only (linemen/unknown excluded) and computes the Mu-side metrics."""
+    rows = [
+        (1, 2026, "1", "WR", 16), (2, 2026, "1", "QB", 14), (3, 2026, "2", "CB", 17),
+        (4, 2026, "3", "HB", 8), (5, 2026, "4", "TE", 17), (6, 2026, "5", "DT", 0),
+        (7, 2026, "1", "OL", 17), (8, 2026, "2", "LS", 5),       # excluded from the A7 cohort
+    ]
+    snaps = {
+        (1, 2026): {"downs": 200, "games_started": 1, "meaningful_games": 12, "pg_games": 16},
+        (2, 2026): {"downs": 80, "games_started": 0, "meaningful_games": 10, "pg_games": 14},
+        (3, 2026): {"downs": 40, "games_started": 0, "meaningful_games": 3, "pg_games": 17},
+        (4, 2026): {"downs": 120, "games_started": 0, "meaningful_games": 8, "pg_games": 8},
+        (5, 2026): {"downs": 600, "games_started": 16, "meaningful_games": 15, "pg_games": 17},
+        (6, 2026): {"downs": 0, "games_started": 0, "meaningful_games": 0, "pg_games": 0},
+        (7, 2026): {"downs": 700, "games_started": 17, "meaningful_games": 17, "pg_games": 17},
+    }
+    out = C.rookie_usage_companion(rows, snaps)
+    assert out["n"] == 6 and out["n_with_games"] == 5
+    assert out["games_threshold"] == 10 and out["low_downs_cutoff"] == 100
+    assert out["meaningful_games_mean"] == 8.0
+    assert out["share_meaningful_8plus"] == pytest.approx(4 / 6, abs=1e-3)
+    assert out["share_meaningful_12plus"] == pytest.approx(2 / 6, abs=1e-3)
+    assert out["mean_downs_per_game"] == pytest.approx(14.17, abs=0.01)
+    assert out["mean_games_started"] == pytest.approx(17 / 6, abs=0.01)
+    assert out["share_started"] == pytest.approx(2 / 6, abs=1e-3)
+    assert out["share_started_8plus"] == pytest.approx(1 / 6, abs=1e-3)
+    assert out["games_12plus_n"] == 4 and out["games_12plus_under_100_downs_n"] == 2
+    assert out["share_12plus_under_100_downs"] == pytest.approx(2 / 4, abs=1e-3)
+
+
+def test_a7_companion_rows_are_report_only_and_leave_verdicts_untouched():
+    """Companion rows are REPORT ONLY, carry no real target band, and leave every existing gate byte-identical."""
+    base_obs = observed()
+    base = C.compare_decisions(base_obs, targets())
+    comp = C.rookie_usage_companion(
+        [(1, 2026, "1", "WR", 16), (2, 2026, "1", "QB", 14), (3, 2026, "2", "CB", 17),
+         (4, 2026, "3", "HB", 8), (5, 2026, "4", "TE", 17), (6, 2026, "5", "DT", 0)],
+        {(1, 2026): {"downs": 200, "games_started": 1, "meaningful_games": 12, "pg_games": 16},
+         (2, 2026): {"downs": 80, "games_started": 0, "meaningful_games": 10, "pg_games": 14},
+         (3, 2026): {"downs": 40, "games_started": 0, "meaningful_games": 3, "pg_games": 17},
+         (4, 2026): {"downs": 120, "games_started": 0, "meaningful_games": 8, "pg_games": 8},
+         (5, 2026): {"downs": 600, "games_started": 16, "meaningful_games": 15, "pg_games": 17},
+         (6, 2026): {"downs": 0, "games_started": 0, "meaningful_games": 0, "pg_games": 0}})
+    obs = observed(rookie_usage_companion=comp)
+    rep = C.compare_decisions(obs, targets())
+    assert rep.overall == base.overall == C.PASS
+    assert [g.as_dict() for g in rep.gates[:len(base.gates)]] == [g.as_dict() for g in base.gates]
+    companion = rep.gates[len(base.gates):]
+    assert [g.code for g in companion] == [
+        "A7.meaningful_games", "A7.games_started", "A7.mean_downs_per_game",
+        "A7.share_12plus_under_100_downs"]
+    for g in companion:
+        assert g.verdict == C.REPORT_ONLY
+        assert "reference only" in g.target and "real baseline" in g.target
+        assert "±" not in g.target
+    assert rep.counts()[C.PASS] == base.counts()[C.PASS]
+    by_code = {g.code: g for g in companion}
+    assert by_code["A7.meaningful_games"].observed == "8+ 66.7% · 12+ 33.3% · mean 8.00 (n=6)"
+    assert by_code["A7.games_started"].observed == "mean 2.83 · started 33.3% · 8+ starts 16.7% (n=6)"
+    assert by_code["A7.mean_downs_per_game"].observed == "14.17 (n=5 with games)"
+    assert by_code["A7.share_12plus_under_100_downs"].observed == "50.0% (2/4)"
+    text = C.format_report(rep)
+    assert "A7 companion: meaningful usage (report only, Mu-side)" in text
+    assert "A7.meaningful_games" in text and "reference only" in text
+
+
+def test_extract_reads_rookie_companion_from_game_stat_general():
+    """The synthetic DB carries game_stat_general per-game downs and season_stat_general downs/starts."""
+    class CompanionCursor(FakeCursor):
+        def __init__(self):
+            super().__init__()
+            self.companion_params = None
+
+        def execute(self, sql, params=None):
+            s = " ".join(sql.split())
+            if "to_regclass" in s and params and params[0] == "game_stat_general":
+                self._rows = [(True,)]
+                return
+            if "FROM game_stat_general gsg" in s and "meaningful_games" in s:
+                self.companion_params = params
+                self._rows = [
+                    # player 10 (2025 WR): season row present
+                    (10, 2025, 500, 15, 500, 15, 14, 15),
+                    # player 11 (2026 QB): season row missing -> falls back to per-game sums
+                    (11, 2026, None, None, 900, 17, 17, 17),
+                ]
+                return
+            super().execute(sql, params)
+
+    cur = CompanionCursor()
+    obs = C.extract(cur, 2026, league_current_season=2027)
+    comp = obs["rookie_usage_companion"]
+    assert comp["n"] == 2 and comp["n_with_games"] == 2
+    assert comp["share_meaningful_12plus"] == 1.0
+    assert comp["mean_downs_per_game"] == pytest.approx(43.14, abs=0.01)
+    assert comp["mean_games_started"] == 16.0
+    assert comp["games_12plus_n"] == 2 and comp["games_12plus_under_100_downs_n"] == 0
+    assert cur.companion_params[0] == C.ROOKIE_MEANINGFUL_DOWNS
+    # The older-copy path: FakeCursor has no game_stat_general table -> companion omitted, A7 unchanged.
+    assert C.extract(FakeCursor(), 2026, league_current_season=2027)["rookie_usage_companion"] == {}
+    # Verdicts are untouched by the companion on the synthetic extracted report too.
+    rep = C.compare_decisions(obs, targets())
+    without = dict(obs)
+    without.pop("rookie_usage_companion")
+    base = C.compare_decisions(without, targets())
+    assert rep.overall == base.overall
+    assert [g.as_dict() for g in rep.gates[:len(base.gates)]] == [g.as_dict() for g in base.gates]
+    assert all(g.verdict == C.REPORT_ONLY for g in rep.gates[len(base.gates):])
