@@ -460,3 +460,33 @@ face-identity cosine between original and edit was median 0.922 (mean 0.906,
 min 0.785, max 0.964), so the face was preserved across the batch. JR sorts
 the re-haired versions into buckets like a normal round; compare old bucket
 vs new bucket to measure the hairstyle contribution.
+
+
+### Re-hair results (JR sorted all 91)
+
+- 52/91 landed in exactly the same bucket; 11 moved up and 28 moved down.
+- Mean score 1.41 -> 1.33 (delta -0.08). Old `smoove` (n=37) averaged 2.00
+  and the re-hairs averaged 1.41, with 28 of the 37 landing in `mids`; old
+  `mids` (n=54) went 1.00 -> 1.28, with 7 moving up (1 wife, 1 very tuff,
+  3 tuff, 2 smoove). Old smooves that improved: 2 -> very tuff, 2 -> tuff;
+  5 stayed smoove.
+- Biggest up moves: `a deep side part with soft waves -> a wavy ponytail with
+  a scarf` (mids -> wife), `a medium afro -> box braids to the shoulder` and
+  `a wavy ponytail with a scarf -> shoulder-length waves pulled back with a
+  clip` (mids/smoove -> very tuff), `a wavy lob -> a wavy shoulder-length cut
+  with layers` (smoove -> very tuff). Down moves cluster in old smooves
+  changed to bobs/braids/updos.
+- Conclusion (JR): the face dominates; changing only the hairstyle did not
+  change his opinion on nearly any image, so we will not repeat the re-hair
+  experiment.
+
+## Round 5 (started 2026-12-15 17:55) — asian-american / wasian / latino catch-up
+
+130 prompts, slug `baddie5`, `college_women_profiles_5.json`, output prefix
+`baddie5` in the shared folder. Race pool: `asian-american:50 |
+white-american,east-asian:37 | latino:43` (drawn 48 Asian American, 34
+wasian, 48 Latino -> totals 48 / 47 / 55 vs black-american 49). All feature
+weights frozen from rounds 2-4, `--pin skin="clear, even skin"`, `--pin
+mark=freckles across the nose and cheekbones`, `--attr 10`; hair_style pool
+is every woman style across the four textures except the three zeroed styles
+(`a short pixie cut`, `a tousled pixie`, `a sleek bob with a middle part`).
