@@ -401,3 +401,62 @@ Plan (historical, for reference):
 4. Use the derived race weights (proportional to the per-race score or top-two
    share) in the next generation round; keep feature weights frozen across
    races so the race comparison stays a stimulus comparison.
+
+
+## Hairstyle audit, zero list, and black-hair pool expansion (2026-12-15)
+
+**Zero list decision (JR):** of the 12 bottom-rated styles proposed as
+provisional zeroes, keep only the pixie/bob entries for now: `a short pixie
+cut`, `a tousled pixie`, `a sleek bob with a middle part`. The other nine
+stay in the pool (no hair weights are being tuned; these three will be left
+out of future `--only hair_style` pools).
+
+**Black hairstyle audit.** Of the 250 prompts, 71 had Black heritage (49
+black-american + 22 black mixed). Textures (from the style name): coily 27,
+curly 23, wavy 12, straight 9. That is a consequence of the rounds 2-4 global
+`--only texture=curly:30|wavy:22|coily:24|straight:24` pool overriding the
+race table (`RACE_TEXTURES["black-american"]` is 64% coily), so braids and
+twist-outs (previously only in the coily woman list) could appear on only
+about a third of Black prompts. The coily woman list had 24 styles, of which
+braids/twists/locs/afros were 16; several long braid styles were never drawn
+at all (`box braids to the shoulder`, `a low bun of braids`, `a braided updo`
+0 uses each; `knotless braids`, `shoulder-length locs`, `a silk press` 1
+each). Black-american-only category means (tiny n, directional): braids 2.80
+(n5), twists/knots 1.33 (n3), locs 3.00 (n4), afro/puff 3.00 (n7), other
+styles 3.40 (n30). No change was made to texture weights or braid weights.
+
+**Pool expansion (no tuning, just more names):**
+- `coily` woman list: 24 -> 46 styles, adding braids (`jumbo box braids`,
+  `waist-length box braids`, `knotless braids into a bun`, `tribal braids`,
+  `stitch braids`, `lemonade braids`, `goddess braids`, `fulani braids`),
+  twists (`two-strand twists`, `passion twists`, `chunky twists`, `twists
+  pulled back into a low bun`, `a defined twist-out`, `a twist-out with a
+  middle part`, `a twist-out puff`, `a twist-out updo`, `flat twists into a
+  high ponytail`) and locs (`short locs`, `freeform locs`, `starter locs`,
+  `locs pulled back`, `locs into a high bun`). The four locs styles that
+  were previously in the shared pool but only in the men's list are now
+  drawable for women too.
+- `curly` woman list: 18 -> 39 styles, adding a shared subset of braids,
+  twists and twist-outs so curly-textured Black faces can wear them too.
+- `headshots/likeness_pools.json`: `braids` 6 -> 14 entries, a new `twists`
+  pool (12 entries), `locs` 6 -> 7 entries. A test now requires every entry
+  in the braids/twists/locs/natural pools to exist in a woman's coily or
+  curly list.
+
+## Re-hair experiment (round 5a)
+
+`tools/headshot_rehair_codex.py` edited 91 candidate `smoove`/`mids`
+headshots (black-american 21, white-american 28, east-asian 27, mixed 12,
+latino 3) — all subjects except those whose race is in the dropped set
+(south-asian, middle-eastern, southeast-asian, pacific-islander,
+native-american; mixed pairings containing any of those were also skipped).
+Each source PNG was attached to `codex exec -i` and the built-in image_gen
+tool changed only the hairstyle to a new style drawn uniformly from the same
+texture's woman list, excluding the original style and the provisional 12
+dislikes. Outputs are `rehair_<original-stem>.png` in the shared folder, with
+`prompts/rehair_<stem>.txt` recording source, old style and new style, and
+`manifest_rehair.json` recording status. 91/91 succeeded, all RGBA; ArcFace
+face-identity cosine between original and edit was median 0.922 (mean 0.906,
+min 0.785, max 0.964), so the face was preserved across the batch. JR sorts
+the re-haired versions into buckets like a normal round; compare old bucket
+vs new bucket to measure the hairstyle contribution.

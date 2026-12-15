@@ -1070,7 +1070,7 @@ def test_the_block_records_the_persona_backdrop():
 def test_the_pools_file_defines_hair_style_pools():
     pools = likeness.load_pools()
     assert "hair_style" in pools
-    assert {"braids", "locs", "natural", "bobs", "ponytails", "updos",
+    assert {"braids", "twists", "locs", "natural", "bobs", "ponytails", "updos",
             "men-short", "men-fades"} <= set(pools["hair_style"])
 
 
@@ -1082,6 +1082,19 @@ def test_every_pool_entry_is_a_real_hair_style():
         for entry in entries:
             value = entry if isinstance(entry, str) else entry[0]
             assert value in every, (name, value)
+
+
+def test_braids_twists_locs_and_natural_pools_are_drawable_for_women():
+    """Every braid/twist/loc/natural pool entry must be in a woman's coily or
+    curly style list, not just the men's lists."""
+    from headshots import likeness_hair as hair
+    women = {style for texture in ("coily", "curly")
+             for style in hair.HAIR_STYLES[texture]["woman"]}
+    pools = likeness.load_pools()["hair_style"]
+    for pool in ("braids", "twists", "locs", "natural"):
+        for entry in pools[pool]:
+            value = entry if isinstance(entry, str) else entry[0]
+            assert value in women, (pool, value)
 
 
 def test_only_expands_a_pool_reference():
