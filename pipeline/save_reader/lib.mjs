@@ -404,15 +404,17 @@ export function flagValue(value) {
   return null;
 }
 
-// Live Madden contract negotiations (PersonaNegotiation rows with Status Active) as [{row, playerRow,
-// interestedTeam, status, type}]. `interestedTeam` is the decoded {table, row} reference for the Team table (the
-// caller maps the row to a TeamIndex). Subject must point into the Player table. Shared by the reader snapshot,
-// roster_integrity and the save-writer move guards so all four read the same rows the same way (M-4932).
+// Live Madden contract negotiations (PersonaNegotiation rows with Type MindsetConversation and Status Active) as
+// [{row, playerRow, interestedTeam, status, type}]. `interestedTeam` is the decoded {table, row} reference for the
+// Team table (the caller maps the row to a TeamIndex). Subject must point into the Player table. Shared by the
+// reader snapshot, roster_integrity and the save-writer move guards so all four read the same rows the same way
+// (M-4932). FreeAgentFrenzy rows stay Active on free agents with bidding teams, and a signing must not be refused
+// for one (M-4949 F1), so only MindsetConversation talks count as an open negotiation.
 export function activeNegotiations(negotiationTable, playerTableId) {
   const out = [];
   if (!negotiationTable || !Array.isArray(negotiationTable.records)) return out;
   negotiationTable.records.forEach((r, row) => {
-    if (!r || r.isEmpty || r.Status !== 'Active') return;
+    if (!r || r.isEmpty || r.Status !== 'Active' || r.Type !== 'MindsetConversation') return;
     const subject = decodeRef(r.Subject);
     if (!subject || subject.table !== playerTableId) return;
     out.push({

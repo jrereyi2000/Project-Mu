@@ -7,8 +7,9 @@
 // I3: Every Signed player with TeamIndex < 32 is on his own team's Roster.
 // I4: ActiveRosterSize equals the Roster list length minus IR players on Roster.
 // I5: A player with Draft status is on no team's list.
-// I6: A live PersonaNegotiation (Status Active) whose Subject is a rostered player (Signed/PracticeSquad/Expiring)
-//     names that player's own team as InterestedTeam. Madden finishes an open talk on the week advance and sets
+// I6: A live PersonaNegotiation (Type MindsetConversation, Status Active) whose Subject is a rostered player
+//     (Signed/PracticeSquad/Expiring) names that player's own team as InterestedTeam (M-4949 F1: FreeAgentFrenzy
+//     talks stay Active on free agents and are not contract negotiations). Madden finishes an open talk on the week advance and sets
 //     Player.TeamIndex back to the negotiating team while the Roster lists stay put; a stale talk on another team
 //     is exactly that latent failure (FATWINDOW week-2 block, M-4932).
 import { activeNegotiations, arraySlots, decodeRef, deletedRecord, packedRefs } from './lib.mjs';

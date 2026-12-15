@@ -199,13 +199,16 @@ def test_load_save_stores_and_engine_reads_open_negotiations(scratch_pg):
         negotiation_type VARCHAR(48),
         observed_at TIMESTAMPTZ NOT NULL DEFAULT now(),
         PRIMARY KEY (player_id, season))""")
-    cur.execute("INSERT INTO players VALUES (1, 'Turner'), (2, 'Mitchell')")
+    cur.execute("INSERT INTO players VALUES (1, 'Turner'), (2, 'Mitchell'), (3, 'Frenzy')")
     cur.execute("INSERT INTO teams VALUES (10, 'CIN')")
     snap = {"meta": {"reader_version": 12}, "players": [
         {"pgid": 23031, "open_negotiation": {"team_index": 1, "status": "Active", "type": "MindsetConversation"}},
-        {"pgid": 14649, "open_negotiation": None}]}
-    players = {23031: (1, 10, "CB", "Turner"), 14649: (2, 17, "WR", "Mitchell")}
+        {"pgid": 14649, "open_negotiation": None},
+        {"pgid": 13200, "open_negotiation": {"team_index": 7, "status": "Active", "type": "FreeAgentFrenzy"}}]}
+    players = {23031: (1, 10, "CB", "Turner"), 14649: (2, 17, "WR", "Mitchell"),
+               13200: (3, 32, "WR", "Frenzy")}
     report = {}
+    # M-4949 F1: a FreeAgentFrenzy talk is not a contract negotiation and is not stored.
     assert ls.load_player_negotiations(cur, snap, 2026, {1: 10}, players, report) == 1
     assert ge.read_open_negotiations(cur, 2026) == {1: {"team_index": 1, "team": "CIN"}}
     # reader_version < 12 leaves the table alone

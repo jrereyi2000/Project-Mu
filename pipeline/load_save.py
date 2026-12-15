@@ -756,10 +756,10 @@ def load_players(cur, snapshot, season, teams, report):
 
 
 def load_player_negotiations(cur, snapshot, season, teams, players, report):
-    """Store each player's live Madden contract negotiation (PersonaNegotiation Status Active) into
-    player_negotiations for the GM trade engine (reader_version 12; M-4932). The season's rows are replaced on
-    every load; a snapshot below reader_version 12 or a database without the migration reports a skip and writes
-    nothing, so an older snapshot still loads."""
+    """Store each player's live Madden contract negotiation (PersonaNegotiation Type MindsetConversation,
+    Status Active; FreeAgentFrenzy rows are ignored, M-4949 F1) into player_negotiations for the GM trade engine
+    (reader_version 12; M-4932). The season's rows are replaced on every load; a snapshot below reader_version 12
+    or a database without the migration reports a skip and writes nothing, so an older snapshot still loads."""
     if snapshot.get("meta", {}).get("reader_version", 0) < PLAYER_NEGOTIATIONS_READER_VERSION:
         report["player_negotiations"] = f"reader_version < {PLAYER_NEGOTIATIONS_READER_VERSION}"
         return 0
@@ -772,7 +772,7 @@ def load_player_negotiations(cur, snapshot, season, teams, players, report):
     for p in snapshot.get("players") or []:
         talk = p.get("open_negotiation")
         who = players.get(p.get("pgid"))
-        if not talk or who is None:
+        if not talk or who is None or talk.get("type") != "MindsetConversation":
             continue
         team_index = talk.get("team_index")
         team_id = teams.get(team_index) if isinstance(team_index, int) else None

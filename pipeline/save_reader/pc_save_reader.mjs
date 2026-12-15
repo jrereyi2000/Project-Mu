@@ -77,7 +77,7 @@ import {
 // A game seen twice is exported once (natural key: season, week type, week, teams).
 //
 // reader_version 12 adds, per player, `open_negotiation`: the live Madden contract talk (PersonaNegotiation with
-// Status Active whose Subject is the player) as {table_id, row, status, type, team_index} — `team_index` is the
+// Type MindsetConversation and Status Active whose Subject is the player) as {table_id, row, status, type, team_index} — `team_index` is the
 // InterestedTeam's Team.TeamIndex — or null. A trade must never move a player with an open talk: Madden finishes the
 // talk on the week advance and sets Player.TeamIndex back to the old team while the Roster lists stay moved
 // (FATWINDOW week-2 block, M-4932). The reader still reports the row; load_save stores it in player_negotiations.
