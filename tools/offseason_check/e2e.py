@@ -499,7 +499,8 @@ class E2E:
             fields = edit.get("set") or {}
             if "Position" in fields and "PlayerType" in fields:
                 edits_by_pgid[edit.get("pgid")] = fields
-        snap_players = {p.get("pgid"): p for p in (snap or {}).get("players") or []}
+        from pipeline.snapshot_players import players_by_pgid
+        snap_players = players_by_pgid(snap or {}, on_ambiguous="skip")
         problems = []
         written = ct.get("written")
         save_edits = ct.get("save_edits")
