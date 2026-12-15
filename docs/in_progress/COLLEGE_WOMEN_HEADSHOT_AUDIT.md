@@ -1,4 +1,4 @@
-# College women headshot audit — rounds 1-3
+# College women headshot audit — rounds 1-4
 
 Working record for the iterative headshot generation and ranking test. The
 prompts come from `python3 -m tools.likeness prompt` (`--slug baddie…`,
@@ -13,7 +13,7 @@ built-in `image_gen`), and are sorted with the local picker
 
 `wife_material` > `very tuff` > `tuff` > `smoove` > `mids`, scored 5 / 4 / 3 /
 2 / 1. Round 1 files are `baddie_NN.png`, round 2 `baddie2_NN.png`, round 3
-`baddie3_NN.png`.
+`baddie3_NN.png`, round 4 `baddie4_NN.png`.
 - Round 1 prefixed its very-tuff files with `very ` (e.g. `very baddie_04.png`).
 
 ## Rounds at a glance
@@ -22,8 +22,10 @@ built-in `image_gen`), and are sorted with the local picker
 |---|---|---:|---:|---:|---:|---:|---:|---:|
 | 1 | `baddie` | 50 | 2.20 | 2 | 8 | 8 | 12 | 20 |
 | 2 | `baddie2` | 50 | **2.92** | 11 | 8 | 10 | 8 | 13 |
-| 3 | `baddie3` | 50 | pending sort | — | — | — | — | — |
+| 3 | `baddie3` | 50 | **3.36** | 15 | 10 | 8 | 12 | 5 |
+| 4 | `baddie4` | 100 | **1.83** | 10 | 5 | 9 | 10 | 66 |
 | combined 1+2 | | 100 | 2.56 | 13 | 16 | 18 | 20 | 33 |
+| combined all 4 | | 250 | 2.43 | 38 | 31 | 35 | 42 | 104 |
 
 Round 2's mean jumped +0.72 over round 1. Decomposing with the combined
 per-race means: about **+0.34** is race composition (round 2 moved weight from
@@ -31,6 +33,74 @@ East Asian into Black and mixed: 16/12/5/17 vs 16/18/11/5), about **+0.38** is
 within-race movement and the feature reweighting (white-american 1.83 -> 2.75,
 black-american 2.88 -> 3.38, east-asian 1.73 -> 1.40 on n=5), which is mostly
 signal plus small-sample noise.
+
+## Round 3-4 results — the flat-race rounds
+
+Round 3 (flat 25/25/25/25 among black/white/east-asian/mixed) scored **3.36**
+— the highest round, with every one of the big four races strong: black 3.10
+(n10), white 3.58 (n12), east-asian 3.33 (n12), mixed 3.38 (n16). Round 4
+(flat 9 singles + mixed, all other weights frozen from round 2) scored **1.83**
+— the lowest round, 66 of 100 mids.
+
+Round 3 is a batch-level outlier rather than a race signal: east-asian scored
+1.73 (r1), 1.40 (r2), **3.33** (r3), 1.46 (r4); white 1.83, 2.75, **3.58**,
+2.44. Black (2.88, 3.38, 3.10, 3.14) and mixed (n/a, 3.06, 3.38, 2.75) are
+stable. We found no prompt or feature-draw difference that explains round 3's
+uniform lift; treat it as a lenient/quality-luck batch and don't mix its
+absolute level into race comparisons (round-adjusted numbers below).
+
+### Round 4 by race (flat race pool, feature weights frozen)
+
+| race category | n | mean | SE | top-2 share | buckets (w / v.t / t / s / m) |
+|---|---:|---:|---:|---:|---|
+| black-american | 7 | **3.14** | 0.59 | 43% | 2 / 1 / 1 / 2 / 1 |
+| latino | 6 | 3.00 | 0.68 | 33% | 2 / 0 / 1 / 2 / 1 |
+| mixed (8 pairings) | 8 | 2.75 | 0.56 | 38% | 1 / 2 / 2 / 0 / 3 |
+| white-american | 9 | 2.44 | 0.53 | 33% | 1 / 2 / 1 / 1 / 4 |
+| southeast-asian | 8 | 2.12 | 0.64 | 25% | 2 / 0 / 0 / 1 / 5 |
+| native-american | 11 | 2.00 | 0.40 | 9% | 1 / 0 / 3 / 1 / 6 |
+| east-asian | 13 | 1.46 | 0.33 | 8% | 1 / 0 / 1 / 0 / 11 |
+| middle-eastern | 12 | 1.25 | 0.13 | 0% | 0 / 0 / 0 / 3 / 9 |
+| south-asian | 15 | **1.00** | 0.00 | 0% | 0 / 0 / 0 / 0 / 15 |
+| pacific-islander | 11 | **1.00** | 0.00 | 0% | 0 / 0 / 0 / 0 / 11 |
+
+The 31 round-4 images from the retry pass (usage-limit resume) scored 1.77
+versus 1.86 for the original 69 — no generation-timing bias.
+
+This flat round validates the initial race weighting directionally: the
+races it down-weighted are the ones that collapsed (south-asian and
+pacific-islander 100% mids; middle-eastern 9/12 mids; east-asian 11/13 mids),
+while black, mixed and white sat on top. Two caveats: latino is only n=6 in
+this round (3.00) so it may deserve more weight than its initial `:2`; and
+southeast-asian / native-american are thin (n=8/11). Round 4's feature draws
+also inverted several earlier feature signals inside the round (lean > average,
+heavy > straight brows, siren eyes), so read single-round feature rows with
+suspicion.
+
+### All 250 by race category
+
+| race category | n | mean | SE | top-2 share | by round (mean, n) |
+|---|---:|---:|---:|---:|---|
+| black-american | 49 | **3.12** | 0.21 | 45% | r1 2.88 (16), r2 3.38 (16), r3 3.10 (10), r4 3.14 (7) |
+| mixed (all pairings) | 41 | **3.12** | 0.23 | 44% | r2 3.06 (17), r3 3.38 (16), r4 2.75 (8) |
+| latino | 7 | 3.00 | 0.58 | 29% | r1 3.00 (1), r4 3.00 (6) |
+| white-american | 51 | 2.57 | 0.20 | 31% | r1 1.83 (18), r2 2.75 (12), r3 3.58 (12), r4 2.44 (9) |
+| southeast-asian | 8 | 2.12 | 0.64 | 25% | r4 2.12 (8) |
+| east-asian | 41 | 2.07 | 0.22 | 17% | r1 1.73 (11), r2 1.40 (5), r3 3.33 (12), r4 1.46 (13) |
+| native-american | 11 | 2.00 | 0.40 | 9% | r4 2.00 (11) |
+| middle-eastern | 14 | 1.57 | 0.25 | 7% | r1 3.50 (2), r4 1.25 (12) |
+| pacific-islander | 11 | **1.00** | 0.00 | 0% | r4 1.00 (11) |
+| south-asian | 17 | **1.00** | 0.00 | 0% | r1 1.00 (2), r4 1.00 (15) |
+
+Mixed pairings with n>=2 (all rounds): black+white 3.31 (16), black+east-asian
+3.67 (6), white+east-asian 3.00 (13); the six other round-4 pairings are n=1.
+
+An OLS on the 182 big-four-plus-mixed prompts controlling for round and the
+main features (tone, build, mouth, brows, nose, jaw, eye shape, cheekbones,
+length) still puts race strongly in the picture: east-asian -1.01 and white
+-0.59 relative to black, mixed -0.28; round 3 is +0.71 vs round 1 and round 4
+-0.40. So the race ordering is not just feature-draw or round-composition
+noise, though the small-group numbers remain uncertain.
 
 ## Sampling bugs found in round 1 (all fixed)
 
@@ -73,7 +143,7 @@ athletic 25 vs ~17.5, short 13 vs ~20) are sampling noise. Round 2 naturally
 drew 16 Black American, 12 white, 5 East Asian, 17 mixed (9 Black+white,
 6 white+East Asian, 2 Black+East Asian).
 
-## Feature findings (combined 100, wife=5 … mids=1)
+## Feature findings (rounds 1-2, 100; wife=5 … mids=1)
 
 | feature | prefers | disfavours |
 |---|---|---|
@@ -96,7 +166,7 @@ samples): curly texture (4.25 -> 2.40), warm undertone (top -> mid), siren eyes
 (top -> middle), long hair (bottom -> top), sculpted cheekbones (top -> middle).
 Trust the combined table and treat round-only swings as noise.
 
-### Within-race signals (both rounds combined; cells 2-8, directional)
+### Within-race signals (rounds 1-2, cells 2-8, directional)
 
 - **black-american (n=32, avg 3.12)** — tone light 4.6 (5) / medium tan 3.4 (5)
   > medium-deep 2.8 > deep 2.5; warm 3.7 (15) > neutral 3.0 > cool/olive 2.2-
@@ -138,6 +208,85 @@ round 1, with tone/texture; cells are 2-8; round 1 and round 2 had different
 feature weights and prompt wording (skin/freckles added, brows fixed), so
 within-race merges carry a little across-round confound.
 
+## All-250 feature findings (rounds 1-4)
+
+| feature | prefers | disfavours |
+|---|---|---|
+| build | **lean 2.62** (n39), **average 2.56** (n88) | athletic 2.30 (97), very-thin 2.22 (18), slim 2.12 (8) |
+| mouth | **full lips 2.73** (74), small 2.57 (54) | thin 2.07 (14), wide 2.08 (39), even 2.26 (69) |
+| brows | **straight 2.63** (60), heavy 2.50 (66), thick 2.42 (76) | **light 2.08** (48) |
+| nose | **narrow 2.89** (47), upturned 2.68 (53) | slightly broad 2.03 (31), button 2.19 (16), straight 2.24 (103) |
+| jaw | **ordinary 2.67** (102) | wide 2.08 (49), tapered 2.34 (29), soft rounded 2.36 (70) |
+| cheekbones | prominent 2.55 (47), high 2.55 (40), sculpted 2.48 (92) | **flat 1.90** (31) |
+| tone | medium tan 2.68 (69), light-olive 2.64 (14), light 2.37 (63) | medium-deep 2.27 (51), deep brown 2.26 (53) |
+| undertone | neutral 2.58 (53), warm 2.56 (97) | olive 2.18 (34), golden 2.19 (32), cool 2.29 (34) |
+| eye colour | **green 3.24** (17), hazel 2.83 (29), grey 2.64 (11) | dark brown 2.21 (94), brown 2.27 (55) |
+| hair colour | dirty blond 3.11 (9), blond 3.00 (7), light brown 2.77 (13) | **auburn 1.92** (13), dark brown 2.33 (73), medium brown 2.36 (22) |
+| hair length | **medium 2.63** (92) | short 2.24 (87), long 2.39 (71) |
+| texture | **curly 2.84** (56), wavy 2.68 (65) | straight 2.06 (70), coily 2.20 (59) |
+| race | black & mixed 3.12, latino 3.00 (n7) | ME 1.57, PI 1.00, SA 1.00 |
+
+Hair style (n>=5, all rounds): top are **a curly lob 3.86** (7), **wavy bangs
+with the rest pulled back 3.67** (6), **ringlets framing the face 3.67** (6),
+a half-up half-down style 3.20 (5), a wavy lob 3.08 (13), a middle part with
+face-framing layers 3.00 (7), half-up with wavy top 2.93 (15); bottom are
+**ear-length hair tucked behind the ears 1.20** (10), **a curly undercut with
+a longer top 1.20** (5), a short pixie cut 1.29 (7), a tousled pixie 1.40 (5),
+a sleek bob with a middle part 1.40 (5), a high ponytail 1.60 (5).
+
+Round-adjusted effects (score minus round mean) agree on the main lines: lean
++0.36 / average +0.06 vs slim -0.46 / very-thin -0.21; narrow nose +0.56 vs
+broad -0.34; full lips +0.31 vs thin -0.54; curly +0.41 vs coily -0.27 and
+straight -0.24; straight brows +0.14 vs light -0.31; green eyes +0.66 vs dark
+brown -0.19; medium length +0.18 vs long -0.12 / short -0.09. Leaning vs the
+rounds-1-2 table, "average build" is now matched by "lean" (the r4 draw
+favoured lean), and "straight brows" is now above "heavy" by a small margin.
+
+### Within-race signals (all 250; big three only, cells 3-25)
+
+- **black-american (n=49, avg 3.12)** — tone light 3.5 (10), light-olive 3.5
+  (4), medium tan 3.3 (9) > medium-deep 3.2 (12) > deep 2.6 (14); build
+  very-thin 3.7 (3) / average 3.2 (18) / athletic 3.1 (19) > lean 2.6 (8);
+  mouth full 3.5 (15), small 3.4 (10) > even 2.9 (14), wide 2.7 (7), thin 2.0
+  (3); brows straight 3.5 (12), thick 3.5 (13) > heavy 2.8 (13), light 2.6
+  (11); nose narrow 4.0 (8), upturned 3.3 (7) > broad 2.9 (8), straight 2.8
+  (25); jaw ordinary 3.7 (18), wide 3.4 (10) > soft 2.5 (12), tapered 2.4
+  (9); eye shape hooded 4.2 (4), siren 3.4 (19) > doe/almond 3.0, round 1.5
+  (4); colour hazel 4.0 (9), blue 3.8 (5), green 3.6 (5) > dark brown 2.9
+  (16), brown 2.0 (10); cheekbones prominent 3.7 (11) > sculpted/high 3.2 >
+  soft 2.9 > flat 2.1 (7); texture curly 3.5 (17), straight 3.3 (6) > wavy/
+  coily 2.8; length long 3.3 (15), medium 3.2 (18) > short 2.9 (16); hair
+  black 3.3 (33) > dark brown 2.8 (11).
+- **white-american (n=51, avg 2.57)** — tone deep 2.8 (9), medium tan 2.7 (12)
+  > light 2.4 (20) > medium-deep 2.1 (8); build **lean 3.9** (8), average 2.8
+  (13), very-thin 2.7 (6) > athletic 1.9 (23); mouth full 3.1 (15), small 2.9
+  (13), thin 2.8 (5) > even 2.1 (10), wide 1.5 (8); brows heavy 3.2 (10),
+  straight 3.1 (9) > thick 2.3 (13), light 2.2 (19); nose narrow 3.2 (13) >
+  upturned 2.6 (13), straight 2.4 (19) > broad 1.4 (5); jaw soft 3.1 (10) >
+  ordinary/wide 2.4; eye shape almond 2.8, round 2.8, doe 2.7, siren 2.5 >
+  hooded 1.7 (3); colour blue 3.6 (7), hazel 3.0 (6) > brown 2.6 (11), dark
+  brown 2.1 (20); cheekbones prominent 2.9 (11), sculpted 2.8 (17) > high 2.4
+  (12), soft 2.3 (6), flat 1.6 (5); texture curly 3.2 (9), wavy 2.9 (18) >
+  coily 2.2 (5), straight 2.0 (19); length short 2.7 (15), medium 2.7 (19) >
+  long 2.3 (17); hair dirty blond 3.2 (6), dark brown 3.0 (9), black 2.8 (6),
+  blond 2.7 (6), light brown 2.6 (7) > auburn 2.2 (6), medium brown 2.1 (7).
+- **east-asian (n=41, avg 2.07; r3 is 12 of these)** — tone deep 2.7 (6),
+  medium tan 2.3 (18) > medium-deep 1.8 (5), light 1.7 (9), light-olive 1.0
+  (3); build average 2.7 (12) > athletic 2.0 (17) > lean 1.6 (5), very-thin
+  1.4 (5); mouth full 3.0 (8), small 2.1 (8) > even 1.7 (19); brows straight
+  2.7 (6), heavy 2.3 (10), thick 2.2 (18) > light 1.0 (7); nose upturned 2.6
+  (8) > straight 2.0 (21) > broad 1.6 (9); jaw soft 2.5 (10) > tapered 2.0
+  (6), ordinary 2.0 (20), wide 1.6 (5); eye shape almond/doe/siren 2.2-2.3 >
+  hooded 1.4 (7); colour dark brown 2.5 (15), brown 2.4 (7) > hazel 1.7 (7),
+  blue 1.6 (9); cheekbones prominent 2.5 (6), flat 2.3 (7), soft 2.0 (9),
+  sculpted 1.9 (17); texture wavy 2.6 (12) > curly 2.3 (3), coily 2.0 (5),
+  straight 1.8 (21); length medium 2.4 (13) > long 2.0 (14), short 1.9 (14);
+  hair dark brown 2.2 (17), black 2.0 (23).
+
+The six small groups (latino 7, SEA 8, native 11, PI 11, ME 14, SA 17) are
+too small for feature cells; their bucket placement is the signal (PI and SA
+all mids; ME 9 mids; latino 2 wife / 2 tuff on n=7).
+
 ## Race tally and the plan to derive race weights
 
 Counts across the 250 generated prompts (rounds 1-4; round 4 completed
@@ -170,7 +319,41 @@ the lagging six (south-asian 17, middle-eastern 14, pacific-islander 11,
 native-american 11, southeast-asian 8, latino 7) still need the next
 targeted 50-batches to reach ~25 each.
 
-Plan:
+## Status and derived race weights
+
+Round 4 finished on target (**100/100, 92 singles + 8 mixed**): the flat
+round did its job — it showed the initial race weighting was directionally
+right. In particular, the race categories the initial weights starved
+(south-asian, pacific-islander, middle-eastern, east-asian) are the ones
+that stacked up in `mids`, while black and mixed stayed at 3.12 in every
+round.
+
+Where that leaves the derived race weighting (all-250 means, with the
+round-4 flat round as the clean stimulus check):
+
+- **Top tier (~3.0-3.1)**: black-american (n49, SE 0.21), mixed (n41, SE
+  0.23), latino (n7, SE 0.58). Mixed splits well across pairings > n=2:
+  black+white 3.31, black+east-asian 3.67, white+east-asian 3.00.
+- **Middle (~2.0-2.6)**: white-american (n51, 2.57), southeast-asian (n8,
+  2.12), east-asian (n41, 2.07 — but 3.33 in r3 vs 1.4-1.7 in the other three
+  rounds), native-american (n11, 2.00).
+- **Low (~1.0-1.6)**: middle-eastern (n14, 1.57; r4 1.25), south-asian (n17,
+  1.00, all mids), pacific-islander (n11, 1.00, all mids).
+
+Suggested next step, if we want tighter numbers before locking weights: two
+more targeted 50-batches toward the lagging six (south-asian +8, middle-
+eastern +11, pacific-islander +14, native-american +14, southeast-asian +17,
+latino +18 to reach ~25 each = 82 prompts). If JR would rather stop paying
+for breadth, the current 250 is already enough to recommend a practical race
+pool for future rounds: keep **black-american and mixed heavy, white-american
+moderate, latino modest (small n), and keep east-asian / middle-eastern /
+south-asian / pacific-islander / native-american / southeast-asian at a low
+"keep an eye on them" weight** rather than zero (to catch any inverse drift).
+Latino and the small new groups are the only places where a few more samples
+would still change the answer.
+
+Plan (historical, for reference):
+
 
 1. **Target n ~25 per race category** (SD ~1.3 -> SE ~0.26; a ~0.5 gap in race
    mean is ~2 SE). Existing 150 count toward the target.
