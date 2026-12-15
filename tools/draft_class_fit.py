@@ -8,8 +8,8 @@ line per gate from engines/draft_class_shape.compare. It writes nothing: the gat
   python3 -m tools.draft_class_fit --rows class.json [--json]        # offline, no database
 
 The class comes from the database: `draft_prospects` (pick, position, OVR, height, weight, age),
-`players` (dev trait, through `draft_prospects.player_id`) and `scout_prospect_ratings` (the hidden ratings,
-matched by `prospect_key` or by pgid). `--rows` reads the same row dicts from a JSON list instead, which is
+`player_seasons` (the dev trait, joined on `season = draft_season`, never a later year; M-4951 F1) and
+`scout_prospect_ratings` (the hidden ratings, matched by `prospect_key` or by pgid). `--rows` reads the same row dicts from a JSON list instead, which is
 how a class is checked without a database; `--help` and `--rows` need neither a database nor a network.
 """
 import argparse
@@ -55,8 +55,10 @@ def read_rows(conn, draft_season):
     ph = _placeholder(conn)
     cur = conn.cursor() if hasattr(conn, "cursor") else conn
     cur.execute(f"""SELECT d.id, d.full_name, d.position, d.projected_pick, d.ovr, d.height_in, d.weight,
-                           d.age, p.dev_trait, p.madden_pgid
-                    FROM draft_prospects d LEFT JOIN players p ON p.id = d.player_id
+                           d.age, ps.dev_trait, p.madden_pgid
+                    FROM draft_prospects d
+                    LEFT JOIN players p ON p.id = d.player_id
+                    LEFT JOIN player_seasons ps ON ps.player_id = d.player_id AND ps.season = d.draft_season
                     WHERE d.draft_season = {ph}
                     ORDER BY d.id""", (draft_season,))
     prospects = cur.fetchall()

@@ -239,20 +239,24 @@ def write_rows_json(tmp_path, rows):
 
 def sqlite_class(tmp_path, rows, season=DRAFT_SEASON):
     """The same class in a sqlite fixture with the real tables and column names: draft_prospects (pick, position,
-    OVR, height, weight, age), players (dev trait) and scout_prospect_ratings (ratings)."""
+    OVR, height, weight, age), players, player_seasons (dev trait, joined on season = draft_season) and
+    scout_prospect_ratings (ratings)."""
     from engines.scouting_value import prospect_key
     path = tmp_path / "class.db"
     conn = sqlite3.connect(path)
     conn.executescript("""
-        CREATE TABLE players (id INTEGER PRIMARY KEY, dev_trait TEXT, madden_pgid INTEGER);
+        CREATE TABLE players (id INTEGER PRIMARY KEY, madden_pgid INTEGER);
+        CREATE TABLE player_seasons (id INTEGER PRIMARY KEY, player_id INT, season INT, dev_trait TEXT,
+                                     UNIQUE (player_id, season));
         CREATE TABLE draft_prospects (id INTEGER PRIMARY KEY, draft_season INT, projected_pick INT,
                                       full_name TEXT, position TEXT, ovr REAL, height_in INT, weight INT,
                                       age INT, player_id INT);
         CREATE TABLE scout_prospect_ratings (draft_season INT, prospect_key TEXT, pgid INTEGER, ratings TEXT);
     """)
     for i, r in enumerate(rows):
-        conn.execute("INSERT INTO players (id, dev_trait, madden_pgid) VALUES (?, ?, ?)",
-                     (i + 1, r["dev_trait"], 9000 + i))
+        conn.execute("INSERT INTO players (id, madden_pgid) VALUES (?, ?)", (i + 1, 9000 + i))
+        conn.execute("INSERT INTO player_seasons (player_id, season, dev_trait) VALUES (?, ?, ?)",
+                     (i + 1, season, r["dev_trait"]))
         conn.execute("INSERT INTO draft_prospects (id, draft_season, projected_pick, full_name, position, ovr, "
                      "height_in, weight, age, player_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                      (i + 1, season, r["pick"], r["name"], r["position"], r["ovr"], r["height"], r["weight"],
