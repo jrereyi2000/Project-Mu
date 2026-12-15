@@ -1,10 +1,11 @@
-"""Combine position tryouts (docs/in_progress/POSITION_TRYOUTS_PLAN.md §2.1; PROJECT_SPEC §3.3c).
+"""Combine position tryouts (docs/done/POSITION_TRYOUTS_PLAN.md §2.1; PROJECT_SPEC §3.3c).
 
 Pure and offline: the rule that finds corners whose measurable profile belongs at safety. A corner is a candidate
-when he is outside the class's own corner profile on speed or weight (below the 10th percentile speed, or at/above
-the 60th percentile weight) AND his OVR is below the class's 75th percentile at corner AND his zone coverage is not
-materially worse than his man coverage (`zone >= man - 2`). Thresholds are always read from the rows passed in,
-never hardcoded, and `thresholds()` returns the values and the counts they came from.
+when he is outside the class's own corner profile on speed or weight (at or below the 10th percentile speed, or
+at/above the 60th percentile weight; `<=` matches the plan's 13 candidates on the real 2027 class, F7) AND his OVR
+is below the class's 75th percentile at corner AND both coverage ratings are present and his zone coverage is not
+materially worse than his man coverage (`zone >= man - 2`, F14). Thresholds are always read from the rows passed
+in, never hardcoded, and `thresholds()` returns the values and the counts they came from.
 
 `rows` are the same dicts `engines.draft_class_shape.compare` takes:
 
@@ -121,8 +122,8 @@ def thresholds(rows, position="CB"):
     return _thresholds(rows, position)
 
 
-def _slot_grade(weights, position, ratings):
-    """`predict_ovr` at a single slot, or None when the weights have no usable slot there."""
+def _slot_prediction(weights, position, ratings):
+    """(grade, archetype) from `predict_ovr` at a single slot, or None when the weights have no usable slot there."""
     slots = (weights or {}).get("slots") or {}
     if position not in slots:
         return None
@@ -131,10 +132,15 @@ def _slot_grade(weights, position, ratings):
         return None
     from engines.ovr_weights import predict_ovr
     try:
-        grade, _archetype = predict_ovr(weights, position, ratings or {})
+        return predict_ovr(weights, position, ratings or {})
     except (KeyError, ValueError):
         return None
-    return grade
+
+
+def _slot_grade(weights, position, ratings):
+    """`predict_ovr`'s grade at a single slot, or None when the weights have no usable slot there."""
+    got = _slot_prediction(weights, position, ratings)
+    return got[0] if got is not None else None
 
 
 def grade_at(weights, position, ratings):
@@ -148,15 +154,16 @@ def grade_at(weights, position, ratings):
 
 
 def _safety_destination(weights, ratings):
-    """(slot, grade) for the better of SS and FS; (None, None) when neither can be graded. Ties keep SS."""
-    best_slot, best_grade = None, None
+    """(slot, grade, archetype) for the better of SS and FS; (None, None, None) when neither can be graded. Ties keep SS."""
+    best_slot, best_grade, best_arch = None, None, None
     for slot in SAFETY_SLOTS:
-        grade = _slot_grade(weights, slot, ratings)
-        if grade is None:
+        got = _slot_prediction(weights, slot, ratings)
+        if got is None:
             continue
+        grade, arch = got
         if best_grade is None or grade > best_grade:
-            best_slot, best_grade = slot, grade
-    return best_slot, best_grade
+            best_slot, best_grade, best_arch = slot, grade, arch
+    return best_slot, best_grade, best_arch
 
 
 def _derive_prospect_key(row, position):
@@ -213,7 +220,7 @@ def candidates(rows, weights, family="cb_s", thresholds=None, max_moves=MAX_MOVE
         ovr = _num(row.get("ovr"))
         if speed is None or weight is None or ovr is None:
             continue
-        slow = speed < speed_floor
+        slow = speed <= speed_floor
         heavy = weight >= weight_floor
         if not (slow or heavy):
             continue
@@ -221,21 +228,22 @@ def candidates(rows, weights, family="cb_s", thresholds=None, max_moves=MAX_MOVE
             continue
         zone = _num(ratings.get("ZoneCoverage"))
         man = _num(ratings.get("ManCoverage"))
-        zone = 0.0 if zone is None else zone
-        man = 0.0 if man is None else man
+        if zone is None or man is None:            # both coverage ratings are required (F14)
+            continue
         if zone < man - ZONE_MAN_SLACK:
             continue
         if to_position == "S":
-            dest, after = _safety_destination(weights, ratings)
+            dest, after, arch = _safety_destination(weights, ratings)
         else:
-            dest, after = to_position, _slot_grade(weights, to_position, ratings)
+            got = _slot_prediction(weights, to_position, ratings)
+            dest, after, arch = (to_position, got[0], got[1]) if got is not None else (None, None, None)
         if dest is None or after is None:
             continue
 
         parts = []
         score = 0.0
         if slow:
-            parts.append(f"speed {_fmt(speed)} below {_fmt(speed_floor)} floor")
+            parts.append(f"speed {_fmt(speed)} at or below {_fmt(speed_floor)} floor")
             score += (speed_floor - speed) / (speed_sd if speed_sd > 0 else 1.0)
         if heavy:
             parts.append(f"weight {_fmt(weight)} at/above {_fmt(weight_floor)} floor")
@@ -247,6 +255,7 @@ def candidates(rows, weights, family="cb_s", thresholds=None, max_moves=MAX_MOVE
             "pgid": _pgid(row),
             "from_position": from_position,
             "to_position": dest,
+            "player_type": arch,
             "ovr_before": ovr,
             "ovr_after": after,
             "reason": "; ".join(parts),

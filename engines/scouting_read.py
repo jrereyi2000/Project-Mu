@@ -134,9 +134,18 @@ def risers_fallers(cur, season, week=None, limit=10, within=150):
     rows = [_row(r) for r in cur.fetchall()]
     up = sorted((r for r in rows if r["delta_rank"] > 0), key=lambda r: (-r["delta_rank"], r["rank"]))[:limit]
     down = sorted((r for r in rows if r["delta_rank"] < 0), key=lambda r: (r["delta_rank"], r["rank"]))[:limit]
-    evs = events_for(cur, draft_season, [r["prospect_key"] for r in up + down], step=step)
+    keys = [r["prospect_key"] for r in up + down]
+    evs = events_for(cur, draft_season, keys, step=step)
+    # F10: a combine tryout event sits on step 24 and its grade fall shows in the next step's consensus; carry
+    # the prior step's tryout events as a cause of this step's movers (the tryout event keeps its public from/to).
+    tryouts = events_for(cur, draft_season, keys, step=step - 1) if step and step > 1 else {}
     for r in up + down:
-        r["events"] = [e for e in evs.get(r["prospect_key"], []) if e["kind"] != "VISIT"]
+        key = r["prospect_key"]
+        prior = [e for e in tryouts.get(key, [])
+                 if e["kind"] == "COMBINE" and ("from_position" in (e.get("payload") or {})
+                                                or "to_position" in (e.get("payload") or {}))]
+        current = [e for e in evs.get(key, []) if e["kind"] != "VISIT"]
+        r["events"] = prior + current
     meta = next(s for s in _steps(cur, draft_season) if s[0] == step)
     return {"draft_season": draft_season, "step": step, "week": meta[2], "stage": meta[3], "risers": up,
             "fallers": down}

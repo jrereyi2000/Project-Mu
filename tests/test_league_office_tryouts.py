@@ -255,7 +255,8 @@ def test_tool_apply_dry_run_writes_nothing(tmp_path, capsys):
     before = sts.snapshot(conn)
     save = tmp_path / "CAREER-TEST"
     save.write_bytes(b"ORIGINAL SAVE")
-    rc = tool.main(["apply", "--draft-season", str(DRAFT_SEASON), "--dry-run", "--save", str(save)],
+    rc = tool.main(["apply", "--draft-season", str(DRAFT_SEASON), "--db", "scratch", "--dry-run",
+                    "--save", str(save)],
                    connect=lambda dsn: conn, weights=WEIGHTS,
                    writer=lambda *a: pytest.fail("writer called on dry run"),
                    reader=lambda *a: pytest.fail("reader called on dry run"))
@@ -270,7 +271,7 @@ def test_tool_apply_dry_run_writes_nothing(tmp_path, capsys):
 def test_tool_apply_dry_run_json_marks_dry_run(capsys):
     conn, cur = sts.make_db()
     before = sts.snapshot(conn)
-    rc = tool.main(["apply", "--draft-season", str(DRAFT_SEASON), "--dry-run", "--json"],
+    rc = tool.main(["apply", "--draft-season", str(DRAFT_SEASON), "--db", "scratch", "--dry-run", "--json"],
                    connect=lambda dsn: conn, weights=WEIGHTS)
     assert rc == 0
     got = json.loads(capsys.readouterr().out)
@@ -280,7 +281,7 @@ def test_tool_apply_dry_run_json_marks_dry_run(capsys):
 
 def test_tool_apply_records_events_and_report_reads_them_back(tmp_path, capsys):
     conn, cur = sts.make_db()
-    rc = tool.main(["apply", "--draft-season", str(DRAFT_SEASON)],
+    rc = tool.main(["apply", "--draft-season", str(DRAFT_SEASON), "--db", "scratch", "--db-only"],
                    connect=lambda dsn: conn, weights=WEIGHTS)
     assert rc == 0
     assert len(sts.events(cur)) == 3
@@ -297,7 +298,8 @@ def test_tool_apply_records_events_and_report_reads_them_back(tmp_path, capsys):
 
     # a second apply writes nothing (the class's tryout events are the guard)
     before = sts.snapshot(conn)
-    rc = tool.main(["apply", "--draft-season", str(DRAFT_SEASON)], connect=lambda dsn: conn, weights=WEIGHTS)
+    rc = tool.main(["apply", "--draft-season", str(DRAFT_SEASON), "--db", "scratch", "--db-only"],
+                   connect=lambda dsn: conn, weights=WEIGHTS)
     assert rc == 0
     assert sts.snapshot(conn) == before
 
@@ -324,7 +326,8 @@ def test_tool_apply_with_save_injects_writer_and_reader(tmp_path, capsys):
         assert path == str(out)
         return fake_snapshot_from_edits(docs[-1])
 
-    rc = tool.main(["apply", "--draft-season", str(DRAFT_SEASON), "--save", str(save), "--out", str(out), "--json"],
+    rc = tool.main(["apply", "--draft-season", str(DRAFT_SEASON), "--db", "scratch", "--save", str(save),
+                    "--out", str(out), "--json"],
                    connect=lambda dsn: conn, weights=WEIGHTS, writer=writer, reader=reader)
     assert rc == 0
     got = json.loads(capsys.readouterr().out)
@@ -356,7 +359,7 @@ def test_combine_stage_calls_the_tryout_step_once(monkeypatch):
         plan_calls.append(draft_season)
         return {"step": STEP, "rows": rows, "candidates": [candidate], "before": {}, "after": {}}
 
-    def fake_record(cur, draft_season, step, candidates, *, apply=False, log=print):
+    def fake_record(cur, draft_season, step, candidates, *, apply=False, log=print, player_types=None):
         record_calls.append((draft_season, step, list(candidates), apply))
         log("combine tryout: Corner A CB -> FS (OVR 54 -> 78, team 20)")
         return {"written": 1, "skipped_existing": 0, "moved": 1, "step": step}
@@ -473,12 +476,16 @@ def test_combine_step_skips_a_class_with_existing_events_through_plan_stage(monk
 
         def execute(self, sql, args=None):
             super().execute(sql, args)
-            self._scout = "FROM scout_events" in " ".join(sql.split())
+            self._scout = " ".join(sql.split())
 
         def fetchall(self):
-            if self._scout:
-                self._scout = False
-                return [("k-a", STEP, 0, json.dumps({"from_position": "CB", "to_position": "FS"}))]
+            sql = self._scout
+            self._scout = ""
+            if "SELECT prospect_key, step, seq, team_id, payload, headline, blurb, impact" in sql:
+                return [("k-a", STEP, 0, None, json.dumps({"from_position": "CB", "to_position": "FS"}),
+                         "headline", "blurb", None)]
+            if "SELECT prospect_key, payload FROM scout_events" in sql:
+                return [("k-a", json.dumps({"from_position": "CB", "to_position": "FS"}))]
             return []
 
     snap = tlo.snapshot("OffSeason", "OffSeason", 5, 4)
@@ -489,8 +496,9 @@ def test_combine_step_skips_a_class_with_existing_events_through_plan_stage(monk
     p = lo.plan_stage(ExistingCursor(), snap, "COMBINE", "seed", deps=deps, wave=3,
                       state=copy.deepcopy(tlo.STATE), source_fingerprint=tlo.FP)
     assert calls == []
-    assert p["summary"]["combine_tryouts"] == {
-        "draft_season": tlo.SEASON + 1, "candidates": 0, "written": 0, "skipped_existing": True}
+    summary = p["summary"]["combine_tryouts"]
+    assert summary["draft_season"] == tlo.SEASON + 1 and summary["written"] == 0
+    assert summary["skipped_existing"] is True
     assert p["errors"] == []
 
 
@@ -513,7 +521,8 @@ def test_combine_stage_writer_document_carries_position_and_playertype_for_every
     snap = tlo.snapshot("OffSeason", "OffSeason", 5, 4, players=players)
     deps = tlo.FakeDeps(snap)
     monkeypatch.setattr(st, "plan", lambda cur, draft_season: class_plan)
-    monkeypatch.setattr(st, "record", lambda cur, draft_season, step, candidates, *, apply=False, log=print:
+    monkeypatch.setattr(st, "record", lambda cur, draft_season, step, candidates, *, apply=False, log=print,
+                        player_types=None:
                         {"written": len(candidates), "skipped_existing": 0, "moved": len(candidates), "step": step})
     p = lo.plan_stage(tlo.FakeCursor(), snap, "COMBINE", "seed", deps=deps, wave=3,
                       state=copy.deepcopy(tlo.STATE), source_fingerprint=tlo.FP)
@@ -528,6 +537,7 @@ def test_combine_stage_writer_document_carries_position_and_playertype_for_every
 
 
 def test_combine_step_with_existing_events_adds_no_edits(monkeypatch):
+    fake_weights(monkeypatch)
     conn, cur = sts.make_db()
     p = st.plan(cur, DRAFT_SEASON, weights=WEIGHTS)
     st.record(cur, DRAFT_SEASON, p["step"], p["candidates"], apply=True, log=lambda *a: None)
@@ -538,7 +548,9 @@ def test_combine_step_with_existing_events_adds_no_edits(monkeypatch):
     monkeypatch.setattr(st, "plan", lambda *a, **k: pytest.fail("plan must not run when events exist"))
     monkeypatch.setattr(st, "record", lambda *a, **k: pytest.fail("record must not run when events exist"))
     rep = lo.step_combine_tryouts(plan, cur)
-    assert rep == {"draft_season": DRAFT_SEASON, "candidates": 0, "written": 0, "skipped_existing": True}
+    assert rep["draft_season"] == DRAFT_SEASON and rep["candidates"] == 3 and rep["written"] == 0
+    assert rep["step"] == STEP and rep["save_edits"] == 0 and rep["refused"] == []
+    assert rep["skipped_existing"] is True
     assert plan.edits == existing
     assert sts.snapshot(conn) == before
 
@@ -554,14 +566,15 @@ def test_combine_step_reports_a_refused_archetype_and_adds_no_edit(monkeypatch, 
     plan = SimpleNamespace(season=DRAFT_SEASON - 1, db={})
     with caplog.at_level("WARNING", logger="league_office"):
         rep = lo.step_combine_tryouts(plan, cur)
-    assert rep["written"] == 1 and rep["moved"] == 1
+    # F4: a refused move must not change the board either (no event, no board move, no save edit)
+    assert rep["written"] == 0 and rep["moved"] == 0
     assert rep["save_edits"] == 0
     assert len(rep["refused"]) == 1
     assert rep["refused"][0]["pgid"] == 9000 and rep["refused"][0]["archetype"] == "SS_Any"
     assert "not a legal slot for FS" in rep["refused"][0]["reason"]
     assert getattr(plan, "edits", {}) == {}
     assert any("tryout save edit refused" in r.getMessage() for r in caplog.records)
-    assert len(sts.events(cur)) == 1
+    assert len(sts.events(cur)) == 0
 
 
 def test_combine_step_refuses_a_disagreement_with_an_existing_edit_on_a_real_plan(monkeypatch):
@@ -592,3 +605,62 @@ def test_combine_step_refuses_a_disagreement_with_an_existing_edit_on_a_plan_sta
         lo.step_combine_tryouts(plan, cur)
     assert plan.edits[9000]["set"] == {"PlayerType": "CB_Any"}
     assert sts.events(cur) == []
+
+
+# ----------------------------------------------------------------- CLI safety (F15/F16/F18) ---
+def test_cli_apply_requires_explicit_db_and_save_or_db_only():
+    with pytest.raises(SystemExit):
+        tool.main(["apply", "--draft-season", str(DRAFT_SEASON)])
+    with pytest.raises(SystemExit):
+        tool.main(["apply", "--draft-season", str(DRAFT_SEASON), "--db", "scratch"])
+    with pytest.raises(SystemExit):
+        tool.main(["apply", "--draft-season", str(DRAFT_SEASON), "--db", "scratch", "--save", "x", "--db-only"])
+
+
+def test_cli_apply_readback_failure_rolls_back_events_and_exits_1(tmp_path, capsys):
+    conn, cur = sts.make_db()
+    before = sts.snapshot(conn)
+    save = tmp_path / "CAREER-TEST"
+    save.write_bytes(b"ORIGINAL SAVE")
+    out = tmp_path / "CAREER-TEST-OUT"
+
+    def writer(save_path, edits_doc, out_path):
+        with open(out_path, "wb") as fh:
+            fh.write(b"WRITTEN COPY")
+
+    def reader(path):
+        return {"players": []}                 # read-back mismatch: verified False
+
+    rc = tool.main(["apply", "--draft-season", str(DRAFT_SEASON), "--db", "scratch", "--save", str(save),
+                    "--out", str(out)],
+                   connect=lambda dsn: conn, weights=WEIGHTS, writer=writer, reader=reader)
+    assert rc == 1
+    assert sts.events(cur) == []
+    assert sts.snapshot(conn) == before
+
+
+def test_cli_dry_run_shows_a_refused_move_without_writing(monkeypatch, capsys):
+    conn, cur = sts.make_db()
+    before = sts.snapshot(conn)
+    class_plan = st.plan(cur, DRAFT_SEASON, weights=WEIGHTS)
+    bad = dict(class_plan["candidates"][0], player_type="SS_Any")     # Corner A moves to FS: illegal archetype
+    assert bad["to_position"] == "FS"
+    monkeypatch.setattr(st, "plan", lambda cur, draft_season, **kw: {
+        "step": STEP, "rows": class_plan["rows"], "candidates": [bad], "before": {}, "after": {}})
+    rc = tool.main(["apply", "--draft-season", str(DRAFT_SEASON), "--db", "scratch", "--dry-run", "--json"],
+                   connect=lambda dsn: conn, weights=WEIGHTS)
+    assert rc == 0
+    got = json.loads(capsys.readouterr().out)
+    assert got["dry_run"] is True and got["save_edits"] == 0
+    assert len(got["refused"]) == 1 and got["refused"][0]["pgid"] == 9000
+    assert sts.snapshot(conn) == before and sts.events(cur) == []
+
+
+def test_f17_verify_read_back_checks_position_and_playertype():
+    snap = {"players": [{"pgid": 1, "position": "CB", "archetype": "CB_Zone"},
+                        {"pgid": 2, "position": "SS", "archetype": "S_Zone"}]}
+    bad = lo.verify_read_back({"players": [{"pgid": 1, "set": {"Position": "SS", "PlayerType": "S_Zone"}}]}, snap)
+    assert any("Position: wrote SS, read CB" in b for b in bad)
+    assert any("PlayerType: wrote S_Zone, read CB_Zone" in b for b in bad)
+    assert lo.verify_read_back({"players": [{"pgid": 2, "set": {"Position": "SS", "PlayerType": "S_Zone"}}]},
+                               snap) == []

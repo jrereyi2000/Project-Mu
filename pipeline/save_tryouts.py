@@ -1,4 +1,4 @@
-"""Combine position tryouts: the save edit (docs/in_progress/POSITION_TRYOUTS_PLAN.md §2.4; PROJECT_SPEC §3.3g).
+"""Combine position tryouts: the save edit (docs/done/POSITION_TRYOUTS_PLAN.md §2.4; PROJECT_SPEC §3.3g).
 
 Builds the save_writer `players` edits for the moved prospects from ``scouting_tryouts.plan``'s candidates: one edit
 per player, keyed by pgid, setting both `Position` (the move's `to_position`, through

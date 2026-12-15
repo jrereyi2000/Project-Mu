@@ -2992,45 +2992,25 @@ def step_staff(plan, cur, snapshot):
         plan.warn(f"staff portrait skipped {skip['person']}: {skip['reason']}")
 
 
-def step_combine_tryouts(plan, cur, dry_run=False):
-    """Combine position tryouts (POSITION_TRYOUTS_PLAN §2.4-§2.5; PROJECT_SPEC §3.3g, §2.21a): after the COMBINE
-    stage's own work, plan the coming class's tryouts, merge each moved prospect's Position and PlayerType
-    (pipeline.save_tryouts.edits_for, keyed by pgid) into the stage's single save_writer document, and record them
-    (the COMBINE scout_events rows, the draft_prospects position/OVR move and the board re-rank). Idempotent: a class
-    whose tryout events already exist is skipped and adds no edits; a class with no candidates logs \"no combine
-    tryouts\" and writes nothing; a dry run prints the plan and writes nothing. A tryout edit edits_for refuses
-    (illegal archetype, no ratings) is reported in the summary and logged, never written; a field already planned for
-    the same player with a different value raises CompositionError (Plan.set_fields' guard)."""
+def _tryout_edit_needed(snapshot, pgid, fields):
+    """True when the save snapshot's player differs on Position or PlayerType from the tryout edit (F4/F6)."""
+    players = (snapshot or {}).get("players") or []
+    player = next((p for p in players if p.get("pgid") == pgid), None)
+    if player is None:
+        return True
+    if "Position" in fields and player.get("position") != fields["Position"]:
+        return True
+    if "PlayerType" in fields and player.get("archetype") != fields["PlayerType"]:
+        return True
+    return False
+
+
+def _merge_tryout_edits(plan, tryout_edits, names, refused):
+    """Merge the writable tryout edits into this write's players edits via Plan.set_fields (or the stand-in
+    `plan.edits` for minimal callers). Returns (accepted_pgids, player_types, save_edits); a refused merge is
+    appended to `refused` and its prospect is NOT accepted (F4: a refused move must not change the board)."""
     from pipeline import save_tryouts
-    from pipeline import scouting_tryouts
-    draft_season = plan.season + 1
-    existing, _used = scouting_tryouts._existing_combine_events(cur, draft_season)
-    if existing:
-        log.info("combine tryouts: class %s already has %d tryout event(s); skipped", draft_season, len(existing))
-        plan.db["combine_tryouts"] = {"draft_season": draft_season, "candidates": 0, "written": 0,
-                                      "skipped_existing": True}
-        return plan.db["combine_tryouts"]
-    result = scouting_tryouts.plan(cur, draft_season)
-    candidates = list(result.get("candidates") or ())
-    if not candidates:
-        log.info("combine tryouts: no combine tryouts for class %s", draft_season)
-        plan.db["combine_tryouts"] = {"draft_season": draft_season, "candidates": 0, "written": 0}
-        return plan.db["combine_tryouts"]
-    if dry_run:
-        for candidate in candidates:
-            log.info("combine tryout plan: %s %s -> %s (OVR %s -> %s)",
-                     candidate.get("name") or candidate.get("prospect_key"), candidate.get("from_position"),
-                     candidate.get("to_position"), candidate.get("ovr_before"), candidate.get("ovr_after"))
-        plan.db["combine_tryouts"] = {"draft_season": draft_season, "candidates": len(candidates), "written": 0,
-                                      "dry_run": True}
-        return plan.db["combine_tryouts"]
-    # The save edit values come from the same helper the CLI's `apply --save` uses; refused moves are reported only.
-    tryout_edits = save_tryouts.edits_for(candidates, rows=result.get("rows"), log_fn=log.warning)
-    refused = list(tryout_edits.refused)
-    names = {}
-    for candidate in candidates:
-        if isinstance(candidate, dict) and candidate.get("pgid") is not None:
-            names[str(candidate.get("pgid"))] = candidate.get("name")
+    accepted_pgids, player_types = [], {}
     save_edits = 0
     setter = getattr(plan, "set_fields", None)
     for pgid, fields in save_tryouts.writable_edits(tryout_edits):
@@ -3039,9 +3019,8 @@ def step_combine_tryouts(plan, cur, dry_run=False):
             if not setter(pgid, fields, tag=tag):
                 results = getattr(plan, "results", None) or {}
                 reason = (results.get(tag) or (False, "not applied"))[1]
-                entry = {"pgid": pgid, "name": names.get(str(pgid)), "to_position": fields.get("Position"),
-                         "archetype": fields.get("PlayerType"), "reason": reason}
-                refused.append(entry)
+                refused.append({"pgid": pgid, "name": names.get(str(pgid)), "to_position": fields.get("Position"),
+                                "archetype": fields.get("PlayerType"), "reason": reason})
                 log.warning("tryout save edit refused: %s: %s", names.get(str(pgid)) or pgid, reason)
                 continue
         else:
@@ -3057,14 +3036,97 @@ def step_combine_tryouts(plan, cur, dry_run=False):
                         f"pgid {pgid} {k}: planned {entry['set'][k]!r} and {v!r} in the same write")
             entry["set"].update(fields)
             edits[pgid] = entry
+        accepted_pgids.append(pgid)
+        player_types[str(pgid)] = fields.get("PlayerType")
         save_edits += 1
-    rep = scouting_tryouts.record(cur, draft_season, result["step"], candidates, apply=True, log=log.info)
+    return accepted_pgids, player_types, save_edits
+
+
+def step_combine_tryouts(plan, cur, dry_run=False):
+    """Combine position tryouts (POSITION_TRYOUTS_PLAN §2.4-§2.5; PROJECT_SPEC §3.3g, §2.21a): after the COMBINE
+    stage's own work, plan the coming class's tryouts, merge each moved prospect's Position and PlayerType
+    (pipeline.save_tryouts.edits_for, keyed by pgid) into the stage's single save_writer document, and record them
+    (the COMBINE scout_events rows, the draft_prospects position/OVR move and the board re-rank). The save edits are
+    built before anything is recorded: only a move whose edit is accepted is written to the board, so a refused
+    move changes neither the DB nor the save (F4). Idempotent: when the class's tryout events already exist, every
+    stored tryout is compared with the save snapshot and its Position/PlayerType edit is carried when they differ
+    (a retry after a refused write, F4; a reverted save, D7/F6), and a reverted board is re-applied from the stored
+    events; a save that already matches adds no edits and no second event. A class with no candidates logs
+    \"no combine tryouts\" and writes nothing; a dry run prints the plan and writes nothing. A field already
+    planned for the same player with a different value raises CompositionError (Plan.set_fields' guard)."""
+    from pipeline import save_tryouts
+    from pipeline import scouting_tryouts
+    draft_season = plan.season + 1
+    if not scouting_tryouts.tables_installed(cur):
+        log.warning("combine tryouts skipped: the scouting migration isn't applied")
+        plan.db["combine_tryouts"] = {"draft_season": draft_season, "candidates": 0, "written": 0,
+                                      "skipped": "scouting migration absent"}
+        return plan.db["combine_tryouts"]
+    stored = scouting_tryouts.stored_tryouts(cur, draft_season)
+    if stored:
+        rows = scouting_tryouts._read_rows(cur, draft_season)
+        moves = scouting_tryouts.moves_from_stored(cur, draft_season, stored, rows)
+        reapplied = scouting_tryouts.reapply_stored(cur, draft_season, rows, moves, log=log.info)
+        tryout_edits = save_tryouts.edits_for(moves, rows=rows, log_fn=log.warning)
+        refused = list(tryout_edits.refused)
+        names = {str(m.get("pgid")): m.get("name") for m in moves if m.get("pgid") is not None}
+        snapshot = getattr(plan, "snapshot", None)
+        if snapshot is not None:
+            todo = [e for e in tryout_edits if _tryout_edit_needed(snapshot, e["pgid"], e.get("set") or {})]
+        else:
+            todo = []                      # a minimal stand-in plan has no snapshot: no save edits to compare
+        _accepted, _types, save_edits = _merge_tryout_edits(plan, todo, names, refused)
+        step = stored[0].get("step") or scouting_tryouts.combine_step(draft_season)
+        summary = {"draft_season": draft_season, "candidates": len(moves), "written": 0, "moved": 0, "step": step,
+                   "save_edits": save_edits, "refused": refused, "skipped_existing": True}
+        if reapplied:
+            summary["reapplied"] = reapplied
+        plan.db["combine_tryouts"] = summary
+        log.info("combine tryouts: class %s already has %d tryout event(s); re-applied %d board move(s), "
+                 "%d save edit(s)", draft_season, len(stored), reapplied, save_edits)
+        return summary
+    result = scouting_tryouts.plan(cur, draft_season)
+    candidates = list(result.get("candidates") or ())
+    if not candidates:
+        log.info("combine tryouts: no combine tryouts for class %s", draft_season)
+        plan.db["combine_tryouts"] = {"draft_season": draft_season, "candidates": 0, "written": 0}
+        return plan.db["combine_tryouts"]
+    if dry_run:
+        for candidate in candidates:
+            log.info("combine tryout plan: %s %s -> %s (OVR %s -> %s)",
+                     candidate.get("name") or candidate.get("prospect_key"), candidate.get("from_position"),
+                     candidate.get("to_position"), candidate.get("ovr_before"), candidate.get("ovr_after"))
+        plan.db["combine_tryouts"] = {"draft_season": draft_season, "candidates": len(candidates), "written": 0,
+                                      "dry_run": True}
+        return plan.db["combine_tryouts"]
+    # The save edit values come from the same helper the CLI's `apply --save` uses. Build them first: refused
+    # moves are reported only and must not change the board either (F4).
+    tryout_edits = save_tryouts.edits_for(candidates, rows=result.get("rows"), log_fn=log.warning)
+    refused = list(tryout_edits.refused)
+    names, by_pgid = {}, {}
+    for candidate in candidates:
+        if isinstance(candidate, dict) and candidate.get("pgid") is not None:
+            pgid = candidate.get("pgid")
+            if isinstance(pgid, str) and pgid.isdigit():
+                pgid = int(pgid)
+            names[str(pgid)] = candidate.get("name")
+            by_pgid.setdefault(pgid, candidate)
+    accepted_pgids, player_types, save_edits = _merge_tryout_edits(plan, tryout_edits, names, refused)
+    accepted = set(accepted_pgids)
+    writable_candidates = [c for c in candidates
+                           if isinstance(c, dict) and c.get("pgid") is not None
+                           and (int(c["pgid"]) if isinstance(c.get("pgid"), str) and c["pgid"].isdigit()
+                                else c.get("pgid")) in accepted]
+    if writable_candidates:
+        rep = scouting_tryouts.record(cur, draft_season, result["step"], writable_candidates, apply=True,
+                                      log=log.info, player_types=player_types)
+    else:
+        rep = {"written": 0, "skipped_existing": 0, "moved": 0, "step": result["step"]}
     plan.db["combine_tryouts"] = {"draft_season": draft_season, "candidates": len(candidates),
                                   "written": rep.get("written", 0), "moved": rep.get("moved", 0),
                                   "step": result.get("step"), "save_edits": save_edits,
                                   "refused": refused}
     return plan.db["combine_tryouts"]
-
 
 def step_draft(plan, slots, boards, jr, seed, comp_schedule=None):
     """Plan every pick from the team boards (JR's from the war room) without writing signings at DRAFT (M-3557).
@@ -4216,6 +4278,7 @@ def verify_read_back(edits, snapshot):
     checked = {"IsInjuredReserve": ("injury", "injured_reserve"), "MinInjuryDuration": ("injury", "min_weeks"),
                "MaxInjuryDuration": ("injury", "max_weeks"), "ConfidenceRating": (None, "confidence"),
                "ContractStatus": (None, "status"), "TeamIndex": (None, "team_index"),
+               "Position": (None, "position"), "PlayerType": (None, "archetype"),
                "PLYR_CAPSALARY": (None, "cap_salary")}
     for e in edits.get("players") or []:
         p = players.get(e["pgid"])

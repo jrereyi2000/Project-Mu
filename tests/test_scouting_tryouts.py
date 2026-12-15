@@ -45,11 +45,11 @@ SAFETIES = [(f"Safety {chr(65 + i)}", 88, 204, 60) for i in range(6)]
 EXPECTED_NAMES = ["Corner A", "Corner H", "Corner I"]
 
 SCHEMA = """
-CREATE TABLE players (id INTEGER PRIMARY KEY, player_name TEXT, dev_trait TEXT, madden_pgid INTEGER);
+CREATE TABLE players (id INTEGER PRIMARY KEY, player_name TEXT, madden_pgid INTEGER);
 CREATE TABLE teams (id INTEGER PRIMARY KEY, abbreviation TEXT, name TEXT);
 CREATE TABLE draft_prospects (
     id INTEGER PRIMARY KEY, draft_season INT, projected_pick INT, full_name TEXT, position TEXT,
-    college TEXT, height_in INT, weight INT, age INT, ovr REAL, player_id INT
+    college TEXT, height_in INT, weight INT, age INT, ovr REAL, player_id INT, archetype TEXT
 );
 CREATE TABLE scout_runs (
     draft_season INT, step INT, season INT, week INT, stage INT, params TEXT, n_events INT,
@@ -106,8 +106,8 @@ def make_db(with_needs=True, with_scout_runs=True, rows=None):
     rows = class_rows() if rows is None else rows
     true_values = {}
     for i, (name, position, pick, weight, age, ovr, ratings, pgid) in enumerate(rows, start=1):
-        conn.execute("INSERT INTO players (id, player_name, dev_trait, madden_pgid) VALUES (?, ?, ?, ?)",
-                     (i, name, "Normal", pgid))
+        conn.execute("INSERT INTO players (id, player_name, madden_pgid) VALUES (?, ?, ?)",
+                     (i, name, pgid))
         conn.execute("""INSERT INTO draft_prospects (id, draft_season, projected_pick, full_name, position,
                            college, height_in, weight, age, ovr, player_id)
                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
@@ -223,23 +223,24 @@ def test_record_apply_writes_events_payload_and_moves_the_board():
         assert ev["text_source"] == "TEMPLATE" and ev["seq"] == 0
         assert ev["team_id"] == 20                        # the Beta have the largest need at S
         payload = json.loads(ev["payload"])
-        assert set(payload) == {"from_position", "to_position", "ovr_before", "ovr_after", "reason",
-                                "thresholds", "team_id"}
+        assert set(payload) == {"from_position", "to_position", "_ovr_before", "_ovr_after", "_reason",
+                                "_thresholds", "_pgid", "_player_type", "team_id"}
         assert payload["from_position"] == "CB"
         assert payload["to_position"] in ("SS", "FS")
         assert payload["team_id"] == ev["team_id"] == 20
-        assert payload["thresholds"]["speed_floor"] == pytest.approx(85.2)
-        assert payload["thresholds"]["weight_floor"] == pytest.approx(200.4)
-        assert payload["thresholds"]["ovr_cap"] == pytest.approx(63.25)
-        assert payload["thresholds"]["n"] == 12
+        assert payload["_thresholds"]["speed_floor"] == pytest.approx(85.2)
+        assert payload["_thresholds"]["weight_floor"] == pytest.approx(200.4)
+        assert payload["_thresholds"]["ovr_cap"] == pytest.approx(63.25)
+        assert payload["_thresholds"]["n"] == 12
         name = next(n for n in by_name if sv.prospect_key(DRAFT_SEASON, n, "CB") == ev["prospect_key"])
         cand = by_name[name]
-        assert payload["ovr_before"] == cand["ovr_before"]
-        assert payload["ovr_after"] == cand["ovr_after"]
-        assert payload["reason"] == cand["reason"]
-        trigger = "speed" if "speed" in cand["reason"] else "weight"
-        assert name in ev["headline"] and trigger in ev["headline"]
-        assert name in ev["blurb"] and trigger in ev["blurb"]
+        assert payload["_ovr_before"] == cand["ovr_before"]
+        assert payload["_ovr_after"] == cand["ovr_after"]
+        assert payload["_reason"] == cand["reason"]
+        assert payload["_pgid"] == cand["pgid"]
+        assert payload["_player_type"] == cand["player_type"]
+        assert name in ev["headline"] and name in ev["blurb"]
+        assert "OVR" not in ev["headline"] and "OVR" not in ev["blurb"]
 
     # draft_prospects: the three candidates moved and took their new OVR; everybody else is unchanged.
     cur.execute("SELECT full_name, position, ovr FROM draft_prospects WHERE draft_season = ?", (DRAFT_SEASON,))

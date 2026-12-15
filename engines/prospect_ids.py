@@ -47,12 +47,47 @@ def _history(value):
     return list(value)
 
 
+def _tryout_move(cur, draft_season, old_key, new_key):
+    """True when a stored COMBINE tryout event exists on old_key for this class (the position move a tryout made,
+    F5): the key is an alias and must keep the value it had at first sight instead of being renamed to the new
+    position group. False without the scout_events table or a matching event."""
+    if not _table_exists(cur, "scout_events"):
+        return False
+    cur.execute("SELECT payload FROM scout_events WHERE draft_season = %s AND prospect_key = %s AND kind = 'COMBINE'",
+                (int(draft_season), old_key))
+    new_group = str(new_key or "").rsplit(":", 1)[-1] if new_key else None
+    from engines.scouting_value import group_of
+    for (payload,) in cur.fetchall():
+        parsed = payload if isinstance(payload, dict) else None
+        if parsed is None:
+            try:
+                parsed = json.loads(payload or "{}")
+            except ValueError:
+                parsed = {}
+        if isinstance(parsed, dict) and ("from_position" in parsed or "to_position" in parsed):
+            to_pos = parsed.get("to_position")
+            if not new_group or not to_pos or group_of(to_pos) == new_group:
+                return True
+    return False
+
+
+def key_for_pgid(cur, draft_season, pgid, fallback=None):
+    """The current prospect_key alias stored for a save-pgid prospect, else fallback (None without the table)."""
+    if pgid is None or not _table_exists(cur, "scout_prospect_ids"):
+        return fallback
+    cur.execute("SELECT prospect_key FROM scout_prospect_ids WHERE draft_season = %s AND pgid = %s "
+                "ORDER BY created_at DESC LIMIT 1", (int(draft_season), int(pgid)))
+    row = cur.fetchone()
+    return row[0] if row and row[0] else fallback
+
+
 def ensure_prospect_ids(cur, draft_season, rows, capture_folder):
     """Allocates or matches a permanent ID for every row of a class's board load.
 
     rows: [{"prospect_key", "pgid"}] (pgid None for a scanned class). A save row matches its person by pgid and moves
-    the alias when the prospect_key changed (the old one goes to key_history with until_capture = capture_folder); a
-    scanned row matches by prospect_key; anything unmatched is allocated. Rows sharing a prospect_key are marked
+    the alias when the prospect_key changed (the old one goes to key_history with until_capture = capture_folder),
+    except when the change is a stored COMBINE tryout move: the first-sight alias is kept (F5 option a); a scanned
+    row matches by prospect_key; anything unmatched is allocated. Rows sharing a prospect_key are marked
     KEY_COLLISION (and set back to OK once the key is unique again). Idempotent: re-running the same rows changes
     nothing. Returns {"allocated", "renamed", "collisions"}; all 0 when the table doesn't exist yet."""
     out = {"allocated": 0, "renamed": 0, "collisions": 0}
@@ -93,6 +128,12 @@ def ensure_prospect_ids(cur, draft_season, rows, capture_folder):
             out["allocated"] += 1
             continue
         if rec["key"] != key:                       # renamed or moved position group: same person, new alias
+            if pgid is not None and _tryout_move(cur, draft_season, rec["key"], key):
+                if rec["status"] != status:         # a tryout move keeps the key he had at first sight (F5a)
+                    rec["status"] = status
+                    cur.execute("UPDATE scout_prospect_ids SET status = %s WHERE prospect_uid = %s",
+                                (status, rec["uid"]))
+                continue
             rec["history"].append({"prospect_key": rec["key"], "until_capture": capture_folder})
             rec["key"], rec["status"] = key, status
             cur.execute("UPDATE scout_prospect_ids SET prospect_key = %s, key_history = %s, status = %s "

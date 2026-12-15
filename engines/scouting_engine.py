@@ -57,13 +57,17 @@ def seed_of(key):
     return hashlib.sha256(f"scout:{key}".encode()).hexdigest()[:16]
 
 
-def build_class(rows, draft_season, first_step):
+def build_class(rows, draft_season, first_step, key_overrides=None):
     """rows: draft_prospects dicts {id, full_name, position, college, age, ovr, projected_pick, height_in, weight}.
     Returns the class's scouting rows (pure): {key, prospect_id, V, true_rank, inputs, class_year, conference,
-    school, seed, first_step, projected_pick, ...}. A key that repeats (same name and group) gets ':2', ':3'."""
+    school, seed, first_step, projected_pick, ...}. A key that repeats (same name and group) gets ':2', ':3'.
+    `key_overrides` ({board id: stored prospect_key}) keeps the key a prospect had at first sight (F5 option a),
+    e.g. after a combine tryout moved his board position from CB to SS."""
     out, seen = [], {}
     for r in sorted(rows, key=lambda r: (r.get("projected_pick") or 9999, r["id"])):
-        key = sv.prospect_key(draft_season, r["full_name"], r.get("position"))
+        key = (key_overrides or {}).get(r.get("id"))
+        if not key:
+            key = sv.prospect_key(draft_season, r["full_name"], r.get("position"))
         seen[key] = seen.get(key, 0) + 1
         if seen[key] > 1:
             key = f"{key}:{seen[key]}"
@@ -228,6 +232,47 @@ def board_rows(cur, draft_season):
     return [dict(zip(cols, r)) for r in cur.fetchall()]
 
 
+def _stored_key_overrides(cur, draft_season, rows):
+    """{board id: stored prospect_key} so a class re-read from a moved board resolves back to the alias each
+    prospect had at first sight (F5 option a): first scout_prospects by prospect_id, then a stored COMBINE tryout
+    event by the name in its key when the board was re-scanned and the ids changed."""
+    overrides = {}
+    if not rows or not installed(cur):
+        return overrides
+    cur.execute("""SELECT prospect_id, prospect_key FROM scout_prospects
+                   WHERE draft_season = %s AND prospect_id IS NOT NULL""", (draft_season,))
+    by_id = {}
+    for prospect_id, key in cur.fetchall():
+        by_id.setdefault(prospect_id, key)
+    for r in rows:
+        if r.get("id") in by_id:
+            overrides[r["id"]] = by_id[r["id"]]
+    tryout_by_name = {}
+    cur.execute("""SELECT prospect_key, payload FROM scout_events
+                   WHERE draft_season = %s AND kind = 'COMBINE'""", (draft_season,))
+    for key, payload in cur.fetchall():
+        parsed = payload if isinstance(payload, dict) else None
+        if parsed is None:
+            try:
+                import json as _json
+                parsed = _json.loads(payload or "{}")
+            except ValueError:
+                parsed = {}
+        if not isinstance(parsed, dict) or not ("from_position" in parsed or "to_position" in parsed):
+            continue
+        parts = str(key or "").split(":")
+        if len(parts) >= 3:
+            tryout_by_name.setdefault(parts[1], set()).add(key)
+    for r in rows:
+        if r.get("id") in overrides:
+            continue
+        name_key = sv.name_key(r.get("full_name"))
+        hits = tryout_by_name.get(name_key) or set()
+        if len(hits) == 1:
+            overrides[r["id"]] = next(iter(hits))
+    return overrides
+
+
 def _insert_prospects(cur, draft_season, rows):
     cur.executemany(
         """INSERT INTO scout_prospects (draft_season, prospect_key, prospect_id, true_value, true_rank, value_inputs,
@@ -288,7 +333,7 @@ def init(cur, draft_season, step=None, dry_run=False, log=print):
         raise SystemExit(f"no draft_prospects rows for the {draft_season} class")
     if step is None:
         step = current_step(cur)[1]
-    built = build_class(rows, draft_season, step)
+    built = build_class(rows, draft_season, step, key_overrides=_stored_key_overrides(cur, draft_season, rows))
     existing = 0
     if installed(cur):
         cur.execute("SELECT count(*) FROM scout_prospects WHERE draft_season = %s", (draft_season,))
@@ -324,7 +369,9 @@ def relink(cur, draft_season, step=None, log=print):
         return None
     if step is None:
         step = current_step(cur)[1]
-    acts = relink_actions(existing, build_class(board_rows(cur, draft_season), draft_season, step))
+    board = board_rows(cur, draft_season)
+    acts = relink_actions(existing, build_class(board, draft_season, step,
+                                                key_overrides=_stored_key_overrides(cur, draft_season, board)))
     cur.executemany("""UPDATE scout_prospects SET prospect_id = %s,
                            status = CASE WHEN status = 'WITHDRAWN' THEN 'ACTIVE' ELSE status END
                        WHERE draft_season = %s AND prospect_key = %s""",
@@ -361,7 +408,9 @@ def load_class(cur, draft_season, dry_run=False):
             return out
     if not dry_run:
         raise SystemExit(f"no scouting rows for the {draft_season} class: run init first")
-    return build_class(board_rows(cur, draft_season), draft_season, current_step(cur)[1])
+    board = board_rows(cur, draft_season)
+    return build_class(board, draft_season, current_step(cur)[1],
+                       key_overrides=_stored_key_overrides(cur, draft_season, board))
 
 
 def stored_steps(cur, draft_season):
@@ -528,8 +577,20 @@ def run(cur, draft_season, step, dry_run=False, replace=False, log=print, extras
     if stored and not replace and not dry_run:
         log(f"scouting {draft_season} step {step}: already stored (use --replace to redraw)")
         return None
-    keep, keep_reports = {}, {}
+    keep, keep_reports, keep_tryouts = {}, {}, []
     if stored and replace and not dry_run:
+        cur.execute("""SELECT prospect_key, kind, seq, payload, team_id, impact, headline, blurb, text_source
+                       FROM scout_events WHERE draft_season = %s AND step = %s AND kind = 'COMBINE'""",
+                    (draft_season, step))
+        for key, kind, seq, payload, team_id, impact, headline, blurb, src in cur.fetchall():
+            parsed = payload
+            if isinstance(parsed, str):
+                try:
+                    parsed = _json.loads(parsed)
+                except ValueError:
+                    parsed = {}
+            if isinstance(parsed, dict) and ("from_position" in parsed or "to_position" in parsed):
+                keep_tryouts.append((key, kind, seq, json.dumps(parsed), team_id, impact, headline, blurb, src))
         cur.execute("""SELECT prospect_key, kind, seq, headline, blurb, text_source FROM scout_events
                        WHERE draft_season = %s AND step = %s AND text_source = 'LLM'""", (draft_season, step))
         keep = {(k, kind, seq): (h, b, src) for k, kind, seq, h, b, src in cur.fetchall()}
@@ -559,6 +620,13 @@ def run(cur, draft_season, step, dry_run=False, replace=False, log=print, extras
         log("  dry run: nothing written")
         return out
     n = _write_step(cur, draft_season, step, season, out, keep, keep_reports)
+    if keep_tryouts:
+        for key, kind, seq, payload, team_id, impact, headline, blurb, src in keep_tryouts:
+            cur.execute("""INSERT INTO scout_events (draft_season, step, prospect_key, kind, team_id, payload, impact,
+                                   headline, blurb, text_source, seq)
+                           VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                           ON CONFLICT (draft_season, step, prospect_key, kind, seq) DO NOTHING""",
+                        (draft_season, step, key, kind, team_id, payload, impact, headline, blurb, src, seq))
     log(f"scouting {draft_season} step {step}: {len(out['cons'])} prospects, {n} events stored")
     return out
 

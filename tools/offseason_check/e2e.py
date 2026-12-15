@@ -462,6 +462,8 @@ class E2E:
             self.add("projected_resigns_buyouts", label, INFO,
                      f"annual({self.season + 1}) projected: {len(proj['resigned'])} re-signed, "
                      f"{len(proj['buyouts'])} buyouts from {self.season + 1}; HC buyouts: {fired or 'none'}", **proj)
+        if stage == "COMBINE":
+            self.check_combine_tryouts(label, summary, edits, snap)
         self.check_seats(label, snap)
         self.check_wiring(label)
         replan = self.cursor_do(lambda cur: cs.plan_staff_edits(cur, snap, target))
@@ -476,6 +478,58 @@ class E2E:
                      f"staff_contracts.annual({self.season}): {sc.get('status')}, filed {sc.get('filed')}, rolled "
                      f"{sc.get('rolled')}, fired {sc.get('fired')}, payroll ${int(sc.get('payroll') or 0):,}", **sc)
             self.check_hire_rows(label)
+
+    def check_combine_tryouts(self, label, summary, edits, snap):
+        """COMBINE tryout write (M-4952): written == save_edits == candidates, nothing refused, one stored event
+        per candidate, and the written copy reads back Position/PlayerType for every moved prospect. A run with
+        0 save edits used to pass the e2e silently (F3/F4)."""
+        def go(cur):
+            cur.execute("SELECT prospect_key, payload FROM scout_events WHERE draft_season = %s AND kind = 'COMBINE'",
+                        (self.season + 1,))
+            out = []
+            for key, payload in cur.fetchall():
+                parsed = payload if isinstance(payload, dict) else json.loads(payload or "{}")
+                if isinstance(parsed, dict) and ("from_position" in parsed or "to_position" in parsed):
+                    out.append((key, parsed))
+            return out
+        events = self.cursor_do(go)
+        ct = (summary or {}).get("combine_tryouts") or {}
+        edits_by_pgid = {}
+        for edit in (edits or {}).get("players") or []:
+            fields = edit.get("set") or {}
+            if "Position" in fields and "PlayerType" in fields:
+                edits_by_pgid[edit.get("pgid")] = fields
+        snap_players = {p.get("pgid"): p for p in (snap or {}).get("players") or []}
+        problems = []
+        written = ct.get("written")
+        save_edits = ct.get("save_edits")
+        candidates = ct.get("candidates")
+        if ct.get("refused"):
+            problems.append(f"{len(ct['refused'])} refused: {ct['refused'][0]}")
+        if not (isinstance(candidates, int) and candidates > 0):
+            problems.append(f"candidates {candidates!r} (no tryout candidates planned)")
+        elif not (written == save_edits == candidates):
+            problems.append(f"written {written} != save_edits {save_edits} != candidates {candidates}")
+        if written != len(events):
+            problems.append(f"{written} written but {len(events)} stored tryout event(s)")
+        for key, payload in events:
+            pgid = payload.get("_pgid") if payload.get("_pgid") is not None else payload.get("pgid")
+            fields = edits_by_pgid.get(pgid)
+            player = snap_players.get(pgid)
+            if fields is None:
+                problems.append(f"{key}: no Position/PlayerType edit for pgid {pgid}")
+                continue
+            if player is None:
+                problems.append(f"{key}: pgid {pgid} not in the written save")
+            elif (player.get("position") != fields["Position"]
+                  or player.get("archetype") != fields["PlayerType"]):
+                problems.append(f"{key}: save reads Position {player.get('position')} / PlayerType "
+                                f"{player.get('archetype')}, wrote {fields['Position']} / {fields['PlayerType']}")
+        self.add("combine_tryouts", label, not problems,
+                 f"written {written}, save_edits {save_edits}, candidates {candidates}, refused "
+                 f"{len(ct.get('refused') or [])}, {len(events)} stored event(s), read-back Position/PlayerType "
+                 f"for {len(events)} moved prospect(s)" + (f"; {problems[0]}" if problems else ""),
+                 problems=problems, combine_tryouts=ct)
 
     def check_ledger(self, label):
         def go(cur):

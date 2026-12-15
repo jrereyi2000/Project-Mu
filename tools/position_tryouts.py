@@ -1,5 +1,5 @@
 """Combine position tryouts: plan, apply and report a draft class's CB -> S moves
-(docs/in_progress/POSITION_TRYOUTS_PLAN.md §2.6; PROJECT_SPEC §3.3g, §2.21a).
+(docs/done/POSITION_TRYOUTS_PLAN.md §2.6; PROJECT_SPEC §3.3g, §2.21a).
 
   python3 -m tools.position_tryouts plan   --draft-season N [--db DSN] [--json]
   python3 -m tools.position_tryouts apply  --draft-season N [--db DSN] [--save PATH] [--out PATH] [--dry-run] [--json]
@@ -135,9 +135,11 @@ def format_report(events, draft_season):
     lines = [f"class {draft_season}: {len(events)} combine tryout(s)"]
     for ev in events:
         p = ev.get("payload") or {}
+        ovr_before = p.get("_ovr_before", p.get("ovr_before"))
+        ovr_after = p.get("_ovr_after", p.get("ovr_after"))
         lines.append(f"  step {ev.get('step')} {ev.get('prospect_key')}: "
                      f"{p.get('from_position')} -> {p.get('to_position')} "
-                     f"(OVR {p.get('ovr_before')} -> {p.get('ovr_after')}, team {ev.get('team_id')}) — "
+                     f"(OVR {ovr_before} -> {ovr_after}, team {ev.get('team_id')}) — "
                      f"{ev.get('headline')}")
     return "\n".join(lines)
 
@@ -179,10 +181,19 @@ def main(argv=None, connect=None, writer=None, reader=None, weights=None):
             p.add_argument("--out", metavar="PATH", help="the new save file for apply (default <save>.tryouts)")
 
     add_common(sub.add_parser("plan", help="show the class's tryout candidates and composition (read-only)"))
-    add_common(sub.add_parser("apply", help="record the tryout events and, with --save, write the save edits"),
-               with_out=True)
+    apply_parser = sub.add_parser("apply", help="record the tryout events and, with --save, write the save edits")
+    add_common(apply_parser, with_out=True)
+    apply_parser.add_argument("--db-only", action="store_true",
+                              help="apply to the database only, with no --save edits (must be stated explicitly)")
     add_common(sub.add_parser("report", help="read the stored tryout events back"))
     a = ap.parse_args(argv)
+    if a.command == "apply":
+        if not a.db:
+            ap.error("apply needs an explicit --db (a DSN or database name)")
+        if a.save and a.db_only:
+            ap.error("apply: --save and --db-only are mutually exclusive")
+        if not a.dry_run and not a.save and not a.db_only:
+            ap.error("apply needs --save PATH to write the save edits, or --db-only to move only the database")
 
     if a.command == "plan":
         conn, owned = _open(connect, resolve_dsn(a.db), readonly=True)
@@ -214,29 +225,65 @@ def main(argv=None, connect=None, writer=None, reader=None, weights=None):
     # apply
     conn, owned = _open(connect, resolve_dsn(a.db), readonly=a.dry_run)
     cur = conn.cursor() if hasattr(conn, "cursor") else conn
+    lines = []
     try:
         p = st.plan(cur, a.draft_season, weights=weights)
         summary = plan_summary(p, a.draft_season)
         if a.dry_run:
+            # F18: a dry run builds the edits too, so a refused move is visible before anything is written.
+            edits = save_tryouts.edits_for(p["candidates"], weights=weights, rows=p["rows"], log_fn=lines.append)
+            summary = dict(summary, save_edits=len(list(save_tryouts.writable_edits(edits))),
+                           refused=edits.refused)
             if a.json:
                 print(json.dumps(dict(summary, dry_run=True), indent=1, default=str))
             else:
-                print(format_plan(summary))
+                text = format_plan(summary)
+                print(text)
+                for entry in edits.refused:
+                    print(f"  would refuse: {entry.get('name') or entry.get('pgid')}: {entry.get('reason')}")
             return 0
-        existing, _used = st._existing_combine_events(cur, a.draft_season)
-        class_done = bool(existing)
-        new_moves = []
-        if not class_done:
-            for candidate in p["candidates"]:
-                if _candidate_key(candidate, a.draft_season) not in existing:
-                    new_moves.append(candidate)
-        lines = []
-        rep = st.record(cur, a.draft_season, p["step"], p["candidates"], apply=True, log=lines.append)
+        stored = st.stored_tryouts(cur, a.draft_season)
         save_result = None
-        if a.save and rep.get("written") and new_moves:
-            save_result = save_tryouts.apply(
-                a.save, new_moves, a.out, weights=weights, rows=p["rows"],
-                writer=writer, reader=reader, log_fn=lines.append)
+        if stored:
+            rows = st._read_rows(cur, a.draft_season)
+            moves = st.moves_from_stored(cur, a.draft_season, stored, rows)
+            st.reapply_stored(cur, a.draft_season, rows, moves, log=lines.append)
+            rep = {"written": 0, "skipped_existing": len(stored), "moved": 0,
+                   "step": stored[0].get("step") or st.combine_step(a.draft_season)}
+            if a.save:
+                save_result = save_tryouts.apply(
+                    a.save, moves, a.out, weights=weights, rows=rows,
+                    writer=writer, reader=reader, log_fn=lines.append)
+        else:
+            edits = save_tryouts.edits_for(p["candidates"], weights=weights, rows=p["rows"], log_fn=lines.append)
+            accepted_pgids, player_types = [], {}
+            for edit in save_tryouts.writable_edits(edits):
+                accepted_pgids.append(str(edit[0]))
+                player_types[str(edit[0])] = edit[1].get("PlayerType")
+            accepted = set(accepted_pgids)
+            new_moves = [c for c in p["candidates"]
+                         if c.get("pgid") is not None and str(c.get("pgid")) in accepted]
+            rep = st.record(cur, a.draft_season, p["step"], new_moves, apply=True, log=lines.append,
+                            player_types=player_types) if new_moves else \
+                {"written": 0, "skipped_existing": 0, "moved": 0, "step": p["step"]}
+            if a.save and new_moves:
+                save_result = save_tryouts.apply(
+                    a.save, new_moves, a.out, weights=weights, rows=p["rows"],
+                    writer=writer, reader=reader, log_fn=lines.append)
+        if save_result is not None and not save_result.get("verified"):
+            if hasattr(conn, "rollback"):
+                conn.rollback()
+            if a.json:
+                print(json.dumps({"plan": summary, "record": rep, "save": save_result, "log": lines},
+                                 indent=1, default=str))
+            else:
+                for line in lines:
+                    print(line)
+                print(f"save: {save_result['written']} player(s) written to {save_result['out_path']} "
+                      f"(verified: {save_result['verified']})")
+                for mismatch in save_result.get("mismatches") or ():
+                    print(f"  mismatch: {mismatch}")
+            return 1
         if hasattr(conn, "commit"):
             conn.commit()
     except Exception:
@@ -264,7 +311,6 @@ def main(argv=None, connect=None, writer=None, reader=None, weights=None):
         elif a.save:
             print("save: no save edits written")
     return 0
-
 
 if __name__ == "__main__":
     sys.exit(main())

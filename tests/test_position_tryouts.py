@@ -221,7 +221,7 @@ def test_rule_only_selects_corners_outside_the_profile_under_the_cap():
     assert moves
     for move in moves:
         row = by_name[move["name"]]
-        outside = (row["ratings"]["Speed"] < t["speed_floor"]) or (row["weight"] >= t["weight_floor"])
+        outside = (row["ratings"]["Speed"] <= t["speed_floor"]) or (row["weight"] >= t["weight_floor"])
         assert outside
         assert row["ovr"] < t["ovr_cap"]
         assert row["ratings"]["ZoneCoverage"] >= row["ratings"]["ManCoverage"] - 2
@@ -256,3 +256,41 @@ def test_composition_after_moves_cb_down_and_s_up():
 def test_profile_and_cap_constants():
     assert pt.PROFILE == {"speed_floor_pct": 0.10, "weight_floor_pct": 0.60, "ovr_cap_pct": 0.75}
     assert pt.MAX_MOVES == 20
+
+
+def test_speed_at_or_below_the_floor_counts_f7():
+    """F7: the floor is inclusive; the real 2027 CFB class has corners exactly on it."""
+    t = pt.thresholds(class_2027_rows(), "CB")
+    row = corner_row("On Floor", speed=89, weight=180, ovr=60, pgid=11001)
+    assert pt.candidates([row], WEIGHTS, thresholds=t) == []          # 89 > floor 88.5
+    row = corner_row("At Floor", speed=88.5, weight=180, ovr=60, pgid=11002)
+    moves = pt.candidates([row], WEIGHTS, thresholds=t)
+    assert [m["name"] for m in moves] == ["At Floor"]
+    assert "at or below" in moves[0]["reason"]
+
+
+def test_missing_coverage_ratings_are_not_a_candidate_f14():
+    t = pt.thresholds(class_2027_rows(), "CB")
+    missing_zone = corner_row("No Zone", speed=85, weight=200, ovr=60, pgid=11003)
+    missing_zone["ratings"].pop("ZoneCoverage")
+    missing_man = corner_row("No Man", speed=85, weight=200, ovr=60, pgid=11004)
+    missing_man["ratings"].pop("ManCoverage")
+    assert pt.candidates([missing_zone], WEIGHTS, thresholds=t) == []
+    assert pt.candidates([missing_man], WEIGHTS, thresholds=t) == []
+
+
+def test_real_cfb_2027_class_gives_the_plans_thirteen_f7():
+    """F7: the real CFB 2027 class (450 rows, 56 CB, 36 S) gives 13 moves, CB 56 -> 43 and S 36 -> 49."""
+    import json, os
+    path = os.path.join(os.path.dirname(__file__), "fixtures", "cfb_2027_class_rows.json")
+    rows = json.load(open(path))
+    assert len(rows) == 450
+    assert sum(1 for r in rows if r["position"] == "CB") == 56
+    assert sum(1 for r in rows if r["position"] in ("SS", "FS")) == 36
+    from engines import ovr_weights
+    moves = pt.candidates(rows, ovr_weights.load_weights())
+    assert len(moves) == moves.total == 13
+    comp = pt.composition_after(rows, moves)
+    assert comp["counts_after"]["CB"] == 43 and comp["counts_after"]["S"] == 49
+    assert comp["after"]["CB"] == pytest.approx(43 / 450)
+    assert comp["after"]["S"] == pytest.approx(49 / 450)
