@@ -78,6 +78,13 @@ _GLUED_YEAR_WEEK = re.compile(r"20\d\d[.:,]?WEEK\S*")
 # is the documented no-read (`_anchor_words`), and the shape `2027:` + `WEEK` as two words is the
 # ordinary band path, never this one.
 _GLUED_WITH_DIGIT = re.compile(r"20\d\d[.:,]?WEEK\S+")
+# The mixed shape CPU OCR produces (FATWINDOW4 2027 WEEK 6, M-4985): the glued year+WEEK token
+# ends at WEEK and the week digit is its own word on the same line (`2027:WEEK` + `6`). Only one
+# adjacent 1-2 character digit word in the header's own band counts, and the drawn glyphs still
+# prove both cells.
+_GLUED_YEAR_WEEK_ONLY = re.compile(r"20\d\d[.:,]?WEEK")
+_DIGIT_WORD = re.compile(r"[0-9IL|!O]{1,2}")
+_DIGIT_ALIASES = str.maketrans({"I": "1", "L": "1", "|": "1", "!": "1", "O": "0"})
 # A `WEEK` word that carries its digits (`WEEKII` for a drawn `WEEK 11`, `WEEK3`): the year is its
 # own word, and the week's digit cell is right of the letters. Both are read from the pixels.
 _WEEK_CARRIED = re.compile(r"WEEK\S+")
@@ -544,20 +551,49 @@ def glued_cells(token, png=None):
     return year, week
 
 
-def glued_token(frame):
-    """The frame's header line when OCR glued it into one `YYYY:WEEK<glyph>` token, else None.
+def _glued_digit_partner(word, following, width, height):
+    """The one adjacent 1-2 digit word after a glued `YYYY:WEEK` token, or None.
 
-    The measured shape (2026-12-10, the RPLY replay's 2027 WEEK 5 loads, four looks on two OCR
-    backends): the whole header `2027: WEEK 5` arrives as ONE word `2027:WEEK6` - glued, and with
-    its digit misread - so `_anchor_words` finds no separate `WEEK` word and every read that needs
-    the digit cell returns nothing. The token is the header only when it is the band's own line:
-    inside the measured band box (the same 0.10-0.23 height, 0.18 width gate as `_header_words`),
-    nothing after it on its line, and no overlay."""
-    if frame is None or overlay(frame):
+    The mixed shape (FATWINDOW4 `2027:WEEK` + `6`, M-4985) is the header only when the token ends
+    at WEEK, exactly one word follows it on the same line, that word is 1-2 digits (aliases
+    allowed), both sit in the header's own band and overlap vertically, and the digit sits within
+    about one glyph gap of the token's right edge. A sentence, a word after it, a far-off number
+    or another line's digit proves nothing, so every refusal the anchors kept still holds."""
+    if not _GLUED_YEAR_WEEK_ONLY.fullmatch(str(word.get("text") or "").strip().upper()):
         return None
+    if len(following) != 1:
+        return None
+    digit = following[0]
+    text = str(digit.get("text") or "").strip().upper()
+    if not _DIGIT_WORD.fullmatch(text):
+        return None
+    try:
+        bx, by, bw, bh = [float(v) for v in word["box"][:4]]
+        dx, dy, dw, dh = [float(v) for v in digit["box"][:4]]
+    except (KeyError, IndexError, TypeError, ValueError):
+        return None
+    if not (width and height and 0.10 <= by / height <= 0.23 and bx / width <= 0.18):
+        return None
+    gap = dx - (bx + bw)
+    if not (-2.0 <= gap <= max(8.0, 0.5 * bh)):
+        return None
+    if min(by + bh, dy + dh) - max(by, dy) <= 0:
+        return None
+    return digit
+
+
+def _glued_pair(frame):
+    """(token, digit word or None) for the frame's glued header token, else (None, None).
+
+    Two accepted shapes: the whole header in one word carrying its digit (`2027:WEEK6`), with
+    nothing after it, and the mixed CPU shape whose token ends at WEEK followed by exactly one
+    adjacent digit word on the same line (`2027:WEEK` + `6`, M-4985). Both are gated to the
+    header's own measured band."""
+    if frame is None or overlay(frame):
+        return None, None
     width, height = _frame_dimensions(frame)
     if not width or not height:
-        return None
+        return None, None
     groups = {}
     for word in getattr(frame, "words", []) or []:
         if word.get("box"):
@@ -566,15 +602,33 @@ def glued_token(frame):
     for line in groups.values():
         words = sorted(line, key=lambda w: (float(w["box"][0]), float(w["box"][1])))
         for index, word in enumerate(words):
-            if not _GLUED_WITH_DIGIT.fullmatch(str(word.get("text") or "").strip().upper()):
+            text = str(word.get("text") or "").strip().upper()
+            if _GLUED_WITH_DIGIT.fullmatch(text):
+                if words[index + 1:]:
+                    continue          # a sentence after the token is not the header
+                bx, by = float(word["box"][0]), float(word["box"][1])
+                if not (0.10 <= by / height <= 0.23 and bx / width <= 0.18):
+                    continue
+                found.append((word, None))
                 continue
-            if words[index + 1:]:
-                continue              # a sentence after the token is not the header
-            bx, by = float(word["box"][0]), float(word["box"][1])
-            if not (0.10 <= by / height <= 0.23 and bx / width <= 0.18):
-                continue
-            found.append(word)
-    return found[0] if len(found) == 1 else None
+            digit = _glued_digit_partner(word, words[index + 1:], width, height)
+            if digit is not None:
+                found.append((word, digit))
+    return found[0] if len(found) == 1 else (None, None)
+
+
+def glued_token(frame):
+    """The frame's header line when OCR glued it into one `YYYY:WEEK<glyph>` token, else None.
+
+    The measured shape (2026-12-10, the RPLY replay's 2027 WEEK 5 loads, four looks on two OCR
+    backends): the whole header `2027: WEEK 5` arrives as ONE word `2027:WEEK6` - glued, and with
+    its digit misread - so `_anchor_words` finds no separate `WEEK` word and every read that needs
+    the digit cell returns nothing. The mixed CPU shape `2027:WEEK` + `6` on one line (M-4985)
+    qualifies too when the single adjacent digit word is in the header band. The token is the
+    header only when it is the band's own line: inside the measured band box (the same 0.10-0.23
+    height, 0.18 width gate as `_header_words`), nothing after it on its line, and no overlay."""
+    token, _digit = _glued_pair(frame)
+    return token
 
 
 def carried_week_word(week_token, qualifies=True, png=None):
@@ -665,7 +719,7 @@ def read_glued_header(frame):
     Measured (1920x1080, both OCR backends): `2027:WEEK17` reads 17 and `2028:WEEKU` reads 14 at
     both upscales, and the same screen's 16 px header reads 5; the CPU backend's 31 px token box is
     measured the same way, so its look proves the drawn week rather than stopping on the box."""
-    token = glued_token(frame)
+    token, digit_word = _glued_pair(frame)
     if token is None:
         return None
     png = getattr(frame, "png", None)
@@ -674,8 +728,17 @@ def read_glued_header(frame):
         match = re.match(r"(20\d\d)", str(token.get("text") or "").strip())
         return {"year": int(match.group(1)) if match else None, "phase": "WEEK", "week": None}
     year_cell, week_cell = cells
-    week = _week_digits(png, week_cell["box"], limit=week_cell.get("right"))
+    week = _week_digits(png, week_cell["box"],
+                        digit_box=digit_word["box"] if digit_word is not None else None,
+                        limit=week_cell.get("right"))
     drawn = _crop_and_match_year(png, year_cell, scale=3)
+    if digit_word is not None and week is not None:
+        # The mixed shape carries its OCR digit as its own word, so the pixel reread still has to
+        # agree with it (ordinary path, M-4441 F3): a digit word that says another week than the
+        # drawn cell proves nothing and the header is handed back unproven.
+        ocr_digit = str(digit_word.get("text") or "").strip().upper().translate(_DIGIT_ALIASES)
+        if not ocr_digit.isdigit() or int(ocr_digit) != week:
+            week = None
     if week is None or drawn is None:
         match = re.match(r"(20\d\d)", str(token.get("text") or "").strip())
         return {"year": drawn if drawn is not None else (int(match.group(1)) if match else None),
@@ -1041,6 +1104,7 @@ def _anchor_words(frame):
     week of its own."""
     if overlay(frame):
         return None, None, None
+    width, height = _frame_dimensions(frame)
     groups = {}
     for word in getattr(frame, "words", []) or []:
         if word.get("box"):
@@ -1053,9 +1117,18 @@ def _anchor_words(frame):
                 # The whole header is one OCR word: year, WEEK and the mangled/glued digit cell.
                 # Anchoring it keeps the header read a WEEK header (never a phase or no header);
                 # the crop right of the token cannot see a digit drawn inside it, so no read.
-                if words[index + 1:]:
-                    continue              # a sentence after the token is not the header
-                return word, word, None
+                if _GLUED_WITH_DIGIT.fullmatch(text.upper()):
+                    if words[index + 1:]:
+                        continue          # a sentence after the token is not the header
+                    return word, word, None
+                digit = _glued_digit_partner(word, words[index + 1:], width, height)
+                if digit is not None:
+                    # `2027:WEEK` + `6` (M-4985): the token anchors the year, the adjacent digit
+                    # word is its own week cell; anything else after the token is refused.
+                    return word, word, digit
+                if not words[index + 1:]:
+                    return word, word, None
+                continue
             if not _YEAR.fullmatch(text):
                 continue
             if index + 1 >= len(words):

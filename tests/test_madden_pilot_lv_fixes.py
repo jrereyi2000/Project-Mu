@@ -1582,3 +1582,152 @@ def test_a_week_the_band_cannot_measure_stops_a_wrong_one_digit_save(name):
     assert _verify_stops(control, 2026, 7, tile="TUNE-RPLY") is None
     assert _verify_stops(control, 2026, 7, tile="") is not None
 
+
+
+# ------------------- M-4985: CPU OCR glues year+WEEK and leaves the week digit its own word
+def _copy_frame(name, edit_words=None, lines=None):
+    """The fixture frame with edited OCR words/lines; the PNG stays the fixture's own."""
+    frame = fixture_frame(name)
+    words = [dict(w) for w in frame.words]
+    if edit_words is not None:
+        edit_words(words)
+    return Frame(frame.png, words, lines if lines is not None else frame.lines, frame.size)
+
+
+@pytest.mark.parametrize("name,year,week", [
+    ("glyph_2027_week_6_0016", 2027, 6),
+    ("glyph_2027_week_7_0018", 2027, 7),
+])
+def test_a_glued_year_week_token_plus_a_separate_digit_word_is_read(name, year, week):
+    """M-4985 (FATWINDOW4 2027 WEEK 6->7 block): OCR reads `2027:WEEK` + `6` on one line.
+
+    The token ends at WEEK and the digit is a separate word; the old anchors refused any glued
+    token with a word after it, so drawn_year was None and the right save stopped. The token now
+    anchors the year cell and the adjacent digit word bounds the week cell, both proved from the
+    drawn glyphs.
+    """
+    frame = fixture_frame(name)
+    token = next(w for w in frame.words if str(w.get("text") or "") == f"{year}:WEEK")
+    digit = next(w for w in frame.words if w["line"] == token["line"] and w is not token)
+    assert digit["text"] == str(week)
+
+    assert header_band.glued_token(frame) is token
+    assert jobs.read_header(frame) == {"year": year, "phase": "WEEK", "week": week}
+    assert header_band.drawn_year(frame) == year
+    assert header_band.reread_year_digits(frame) == year
+    assert header_band.reread_week_digits(frame) == week
+    assert header_band.reread_week_digits_measured(frame) == week
+    assert header_band.read_glued_header(frame) == {"year": year, "phase": "WEEK", "week": week}
+    assert header_band.read_band_header(frame) == {"year": year, "phase": "WEEK", "week": week}
+
+    for proved in ("TUNE-RPLY", ""):
+        assert _verify_stops(frame, year, week, tile=proved) is None, proved
+        assert _verify_stops(frame, year, week + 1, tile=proved) is not None, proved
+        assert _verify_stops(frame, year - 1, week, tile=proved) is not None, proved
+
+
+def test_a_mixed_glued_header_refuses_a_sentence_or_a_non_digit_word():
+    """M-4985 refusals: two or more words after the token, or a non-digit word, is no header."""
+    base = "glyph_2027_week_6_0016"
+
+    def add_extra(words):
+        words.append({"text": "EXTRA", "box": [335, 141, 40, 28], "line": 13})
+
+    two = _copy_frame(base, add_extra)
+    assert header_band.glued_token(two) is None
+    assert header_band.anchor(two) == (None, None)
+    assert header_band.read_glued_header(two) is None
+    assert header_band.read_band_header(two) is None
+    assert jobs.read_header(two)["week"] is None
+    assert _verify_stops(two, 2027, 6) is not None
+
+    def non_digit(words):
+        for w in words:
+            if w["line"] == 13 and w.get("text") == "6":
+                w["text"] = "AT"
+
+    word = _copy_frame(base, non_digit)
+    assert header_band.glued_token(word) is None
+    assert header_band.anchor(word) == (None, None)
+    assert header_band.read_glued_header(word) is None
+    assert header_band.read_band_header(word) is None
+    assert jobs.read_header(word)["week"] is None
+    assert _verify_stops(word, 2027, 6) is not None
+
+
+def test_a_mixed_glued_header_refuses_a_far_or_other_line_digit():
+    """M-4985 refusals: a digit far from the token, or on another line, is not its week cell."""
+    base = "glyph_2027_week_6_0016"
+
+    def far_digit(words):
+        for w in words:
+            if w["line"] == 13 and w.get("text") == "6":
+                w["box"] = [390, 141, 9, 28]
+
+    far = _copy_frame(base, far_digit)
+    assert header_band.glued_token(far) is None
+    assert header_band.anchor(far) == (None, None)
+    assert header_band.read_glued_header(far) is None
+    assert jobs.read_header(far)["week"] is None
+    assert _verify_stops(far, 2027, 6) is not None
+
+    def other_line(words):
+        for w in words:
+            if w["line"] == 13 and w.get("text") == "6":
+                w["line"] = 14
+                w["box"] = [309, 171, 9, 28]
+
+    other = _copy_frame(base, other_line)
+    assert header_band.glued_token(other) is None
+    assert header_band.read_glued_header(other) is None
+    assert jobs.read_header(other)["week"] is None
+    assert _verify_stops(other, 2027, 6) is not None
+
+
+def test_a_mixed_glued_header_digit_word_disagreeing_with_the_drawn_digit_is_refused():
+    """M-4985 refusal: the OCR digit word must agree with the drawn cell it names."""
+    def misread(words):
+        for w in words:
+            if w["line"] == 13 and w.get("text") == "6":
+                w["text"] = "9"
+
+    frame = _copy_frame("glyph_2027_week_6_0016", misread)
+    assert jobs.read_header(frame) == {"year": 2027, "phase": "WEEK", "week": None}
+    assert header_band.reread_week_digits(frame) == 6
+    for proved in ("TUNE-RPLY", ""):
+        assert _verify_stops(frame, 2027, 9, tile=proved) is not None, proved
+    # The proved tile may still settle the drawn week 6 from the pixels; the unproved tile stops.
+    assert _verify_stops(frame, 2027, 6, tile="") is not None
+
+
+def test_a_mixed_glued_header_whose_digit_cell_does_not_read_refuses_on_both_tiles(tmp_path):
+    """M-4985 refusal: a digit word over a blank drawn cell proves nothing on either tile."""
+    from PIL import Image, ImageDraw
+
+    image = Image.open(FIXTURES / "glyph_2027_week_6_0016.png").convert("RGB")
+    ImageDraw.Draw(image).rectangle((307, 142, 322, 167), fill=(0, 0, 0))
+    png = tmp_path / "glyph_2027_week_6_blank_digit.png"
+    image.save(png)
+
+    frame = fixture_frame("glyph_2027_week_6_0016")
+    blank = Frame(str(png), frame.words, frame.lines, frame.size)
+    assert jobs.read_header(blank) == {"year": 2027, "phase": "WEEK", "week": None}
+    for proved in ("TUNE-RPLY", ""):
+        assert _verify_stops(blank, 2027, 6, tile=proved) is not None, proved
+
+
+def test_a_mixed_glued_header_with_a_blanked_year_cell_stays_unproven(tmp_path):
+    """M-4985 refusal / R1-b: an unproven drawn year never settles a save."""
+    from PIL import Image, ImageDraw
+
+    image = Image.open(FIXTURES / "glyph_2027_week_6_0016.png").convert("RGB")
+    ImageDraw.Draw(image).rectangle((226, 142, 262, 167), fill=(0, 0, 0))
+    png = tmp_path / "glyph_2027_week_6_blank_year.png"
+    image.save(png)
+
+    frame = fixture_frame("glyph_2027_week_6_0016")
+    blank = Frame(str(png), frame.words, frame.lines, frame.size)
+    assert header_band.drawn_year(blank) is None
+    assert jobs.read_header(blank)["week"] is None
+    for proved in ("TUNE-RPLY", ""):
+        assert _verify_stops(blank, 2027, 6, tile=proved) is not None, proved

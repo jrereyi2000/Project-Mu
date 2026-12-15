@@ -1,0 +1,1433 @@
+{
+ "step": 16,
+ "screen": "HUB_WEEKLY",
+ "png": "glyph_2027_week_6_0016.png",
+ "lines": [
+  "z",
+  "GAMEDAY",
+  "WEEKLY HUB",
+  "MANAGE ROSTER",
+  "COACH CENTRAL",
+  "LEAGUE",
+  "OPTIONS",
+  "c",
+  "F",
+  "0",
+  "272",
+  "63/65",
+  "_LV 29 [C] J.MCDANIELS",
+  "2027:WEEK 6",
+  "@ JAGUARS (3-2-0)",
+  "MOCK",
+  "ny",
+  "ny",
+  "Atlanta Falcons",
+  "YOUNG OUT",
+  "MULTIPLE WEEKS",
+  "Philadelphia from New Orleans",
+  "Bryce Young - QB (79) is expected",
+  "to miss at least 4 weeks with a",
+  "Abdominal Tear injury.",
+  "PRACTICE SQ",
+  "Delegate",
+  "Cole Harrington | GM",
+  "Q",
+  "PRACTICE",
+  "AVAILABLE",
+  "PRACTICE",
+  "AVAILABLE",
+  "MOCK DRAFT 1",
+  "PLAYER SIGN",
+  "\"We'll place Young on Injured",
+  "Reserve.",
+  "Training Complete",
+  "Training Complete",
+  "See where picks would land if the",
+  "draft took place this week",
+  "Falcons have signed Joi",
+  "Howden from your prad",
+  "1E",
+  "R",
+  "News Center",
+  "Week 5 AFC Defensive Player of the Week REDG Harold Landry II (1 Tackles, 0 TFL, 0 Sacks)",
+  "1:00 PM ET",
+  "SUNDAY",
+  "SELECT",
+  "HOLD TO DELEGATE",
+  "!TAB CREATE SAVEPOINT",
+  "BACK"
+ ],
+ "words": [
+  {
+   "text": "z",
+   "box": [
+    72,
+    20,
+    27,
+    31
+   ],
+   "line": 0
+  },
+  {
+   "text": "GAMEDAY",
+   "box": [
+    136,
+    19,
+    75,
+    32
+   ],
+   "line": 1
+  },
+  {
+   "text": "WEEKLY",
+   "box": [
+    241,
+    19,
+    69,
+    32
+   ],
+   "line": 2
+  },
+  {
+   "text": "HUB",
+   "box": [
+    311,
+    19,
+    39,
+    32
+   ],
+   "line": 2
+  },
+  {
+   "text": "MANAGE",
+   "box": [
+    384,
+    17,
+    68,
+    35
+   ],
+   "line": 3
+  },
+  {
+   "text": "ROSTER",
+   "box": [
+    452,
+    17,
+    65,
+    33
+   ],
+   "line": 3
+  },
+  {
+   "text": "COACH",
+   "box": [
+    555,
+    19,
+    57,
+    31
+   ],
+   "line": 4
+  },
+  {
+   "text": "CENTRAL",
+   "box": [
+    616,
+    19,
+    72,
+    31
+   ],
+   "line": 4
+  },
+  {
+   "text": "LEAGUE",
+   "box": [
+    724,
+    20,
+    59,
+    29
+   ],
+   "line": 5
+  },
+  {
+   "text": "OPTIONS",
+   "box": [
+    820,
+    19,
+    68,
+    32
+   ],
+   "line": 6
+  },
+  {
+   "text": "c",
+   "box": [
+    920,
+    19,
+    35,
+    33
+   ],
+   "line": 7
+  },
+  {
+   "text": "F",
+   "box": [
+    1181,
+    25,
+    20,
+    17
+   ],
+   "line": 8
+  },
+  {
+   "text": "0",
+   "box": [
+    1209,
+    24,
+    16,
+    20
+   ],
+   "line": 9
+  },
+  {
+   "text": "272",
+   "box": [
+    1292,
+    19,
+    32,
+    32
+   ],
+   "line": 10
+  },
+  {
+   "text": "63/65",
+   "box": [
+    1391,
+    19,
+    55,
+    33
+   ],
+   "line": 11
+  },
+  {
+   "text": "_LV",
+   "box": [
+    1485,
+    17,
+    43,
+    32
+   ],
+   "line": 12
+  },
+  {
+   "text": "29",
+   "box": [
+    1548,
+    17,
+    29,
+    33
+   ],
+   "line": 12
+  },
+  {
+   "text": "[C]",
+   "box": [
+    1595,
+    17,
+    29,
+    33
+   ],
+   "line": 12
+  },
+  {
+   "text": "J.MCDANIELS",
+   "box": [
+    1624,
+    19,
+    104,
+    35
+   ],
+   "line": 12
+  },
+  {
+   "text": "2027:WEEK",
+   "box": [
+    225,
+    141,
+    80,
+    28
+   ],
+   "line": 13
+  },
+  {
+   "text": "6",
+   "box": [
+    309,
+    141,
+    9,
+    28
+   ],
+   "line": 13
+  },
+  {
+   "text": "@",
+   "box": [
+    231,
+    163,
+    13,
+    36
+   ],
+   "line": 14
+  },
+  {
+   "text": "JAGUARS",
+   "box": [
+    248,
+    163,
+    92,
+    36
+   ],
+   "line": 14
+  },
+  {
+   "text": "(3-2-0)",
+   "box": [
+    345,
+    163,
+    91,
+    36
+   ],
+   "line": 14
+  },
+  {
+   "text": "MOCK",
+   "box": [
+    1325,
+    303,
+    83,
+    37
+   ],
+   "line": 15
+  },
+  {
+   "text": "ny",
+   "box": [
+    1512,
+    293,
+    37,
+    27
+   ],
+   "line": 16
+  },
+  {
+   "text": "ny",
+   "box": [
+    1499,
+    323,
+    35,
+    23
+   ],
+   "line": 17
+  },
+  {
+   "text": "Atlanta",
+   "box": [
+    1539,
+    341,
+    39,
+    27
+   ],
+   "line": 18
+  },
+  {
+   "text": "Falcons",
+   "box": [
+    1579,
+    351,
+    41,
+    25
+   ],
+   "line": 18
+  },
+  {
+   "text": "YOUNG",
+   "box": [
+    109,
+    507,
+    123,
+    59
+   ],
+   "line": 19
+  },
+  {
+   "text": "OUT",
+   "box": [
+    237,
+    507,
+    73,
+    59
+   ],
+   "line": 19
+  },
+  {
+   "text": "MULTIPLE",
+   "box": [
+    121,
+    557,
+    159,
+    59
+   ],
+   "line": 20
+  },
+  {
+   "text": "WEEKS",
+   "box": [
+    287,
+    557,
+    120,
+    59
+   ],
+   "line": 20
+  },
+  {
+   "text": "Philadelphia",
+   "box": [
+    1443,
+    552,
+    80,
+    31
+   ],
+   "line": 21
+  },
+  {
+   "text": "from",
+   "box": [
+    1532,
+    556,
+    31,
+    29
+   ],
+   "line": 21
+  },
+  {
+   "text": "New",
+   "box": [
+    1572,
+    559,
+    27,
+    28
+   ],
+   "line": 21
+  },
+  {
+   "text": "Orleans",
+   "box": [
+    1608,
+    561,
+    48,
+    29
+   ],
+   "line": 21
+  },
+  {
+   "text": "Bryce",
+   "box": [
+    112,
+    632,
+    55,
+    27
+   ],
+   "line": 22
+  },
+  {
+   "text": "Young",
+   "box": [
+    175,
+    632,
+    59,
+    27
+   ],
+   "line": 22
+  },
+  {
+   "text": "-",
+   "box": [
+    236,
+    632,
+    11,
+    27
+   ],
+   "line": 22
+  },
+  {
+   "text": "QB",
+   "box": [
+    253,
+    632,
+    24,
+    27
+   ],
+   "line": 22
+  },
+  {
+   "text": "(79)",
+   "box": [
+    280,
+    632,
+    43,
+    27
+   ],
+   "line": 22
+  },
+  {
+   "text": "is",
+   "box": [
+    325,
+    632,
+    15,
+    27
+   ],
+   "line": 22
+  },
+  {
+   "text": "expected",
+   "box": [
+    347,
+    632,
+    87,
+    27
+   ],
+   "line": 22
+  },
+  {
+   "text": "to",
+   "box": [
+    113,
+    653,
+    19,
+    27
+   ],
+   "line": 23
+  },
+  {
+   "text": "miss",
+   "box": [
+    140,
+    653,
+    41,
+    27
+   ],
+   "line": 23
+  },
+  {
+   "text": "at",
+   "box": [
+    184,
+    653,
+    19,
+    27
+   ],
+   "line": 23
+  },
+  {
+   "text": "least",
+   "box": [
+    207,
+    653,
+    49,
+    27
+   ],
+   "line": 23
+  },
+  {
+   "text": "4",
+   "box": [
+    260,
+    653,
+    9,
+    27
+   ],
+   "line": 23
+  },
+  {
+   "text": "weeks",
+   "box": [
+    277,
+    653,
+    59,
+    27
+   ],
+   "line": 23
+  },
+  {
+   "text": "with",
+   "box": [
+    344,
+    653,
+    37,
+    27
+   ],
+   "line": 23
+  },
+  {
+   "text": "a",
+   "box": [
+    389,
+    653,
+    9,
+    27
+   ],
+   "line": 23
+  },
+  {
+   "text": "Abdominal",
+   "box": [
+    113,
+    672,
+    103,
+    32
+   ],
+   "line": 24
+  },
+  {
+   "text": "Tear",
+   "box": [
+    220,
+    673,
+    45,
+    31
+   ],
+   "line": 24
+  },
+  {
+   "text": "injury.",
+   "box": [
+    265,
+    675,
+    57,
+    32
+   ],
+   "line": 24
+  },
+  {
+   "text": "PRACTICE",
+   "box": [
+    1707,
+    717,
+    161,
+    53
+   ],
+   "line": 25
+  },
+  {
+   "text": "SQ",
+   "box": [
+    1876,
+    717,
+    36,
+    53
+   ],
+   "line": 25
+  },
+  {
+   "text": "Delegate",
+   "box": [
+    189,
+    745,
+    89,
+    37
+   ],
+   "line": 26
+  },
+  {
+   "text": "Cole",
+   "box": [
+    189,
+    775,
+    32,
+    23
+   ],
+   "line": 27
+  },
+  {
+   "text": "Harrington",
+   "box": [
+    232,
+    775,
+    81,
+    23
+   ],
+   "line": 27
+  },
+  {
+   "text": "|",
+   "box": [
+    315,
+    775,
+    9,
+    23
+   ],
+   "line": 27
+  },
+  {
+   "text": "GM",
+   "box": [
+    327,
+    775,
+    20,
+    23
+   ],
+   "line": 27
+  },
+  {
+   "text": "Q",
+   "box": [
+    412,
+    756,
+    24,
+    24
+   ],
+   "line": 28
+  },
+  {
+   "text": "PRACTICE",
+   "box": [
+    508,
+    737,
+    167,
+    55
+   ],
+   "line": 29
+  },
+  {
+   "text": "AVAILABLE",
+   "box": [
+    508,
+    787,
+    184,
+    52
+   ],
+   "line": 30
+  },
+  {
+   "text": "PRACTICE",
+   "box": [
+    905,
+    739,
+    164,
+    51
+   ],
+   "line": 31
+  },
+  {
+   "text": "AVAILABLE",
+   "box": [
+    908,
+    784,
+    177,
+    56
+   ],
+   "line": 32
+  },
+  {
+   "text": "MOCK",
+   "box": [
+    1308,
+    761,
+    97,
+    57
+   ],
+   "line": 33
+  },
+  {
+   "text": "DRAFT",
+   "box": [
+    1419,
+    761,
+    109,
+    59
+   ],
+   "line": 33
+  },
+  {
+   "text": "1",
+   "box": [
+    1532,
+    763,
+    20,
+    59
+   ],
+   "line": 33
+  },
+  {
+   "text": "PLAYER",
+   "box": [
+    1711,
+    763,
+    121,
+    56
+   ],
+   "line": 34
+  },
+  {
+   "text": "SIGN",
+   "box": [
+    1841,
+    763,
+    75,
+    56
+   ],
+   "line": 34
+  },
+  {
+   "text": "\"We'll",
+   "box": [
+    109,
+    809,
+    61,
+    33
+   ],
+   "line": 35
+  },
+  {
+   "text": "place",
+   "box": [
+    172,
+    809,
+    44,
+    33
+   ],
+   "line": 35
+  },
+  {
+   "text": "Young",
+   "box": [
+    223,
+    811,
+    60,
+    33
+   ],
+   "line": 35
+  },
+  {
+   "text": "on",
+   "box": [
+    288,
+    811,
+    21,
+    33
+   ],
+   "line": 35
+  },
+  {
+   "text": "Injured",
+   "box": [
+    316,
+    812,
+    64,
+    32
+   ],
+   "line": 35
+  },
+  {
+   "text": "Reserve.",
+   "box": [
+    112,
+    835,
+    83,
+    28
+   ],
+   "line": 36
+  },
+  {
+   "text": "Training",
+   "box": [
+    513,
+    847,
+    71,
+    28
+   ],
+   "line": 37
+  },
+  {
+   "text": "Complete",
+   "box": [
+    592,
+    847,
+    85,
+    29
+   ],
+   "line": 37
+  },
+  {
+   "text": "Training",
+   "box": [
+    909,
+    847,
+    72,
+    27
+   ],
+   "line": 38
+  },
+  {
+   "text": "Complete",
+   "box": [
+    989,
+    847,
+    87,
+    28
+   ],
+   "line": 38
+  },
+  {
+   "text": "See",
+   "box": [
+    1307,
+    827,
+    32,
+    27
+   ],
+   "line": 39
+  },
+  {
+   "text": "where",
+   "box": [
+    1347,
+    827,
+    55,
+    27
+   ],
+   "line": 39
+  },
+  {
+   "text": "picks",
+   "box": [
+    1409,
+    827,
+    45,
+    27
+   ],
+   "line": 39
+  },
+  {
+   "text": "would",
+   "box": [
+    1463,
+    827,
+    49,
+    27
+   ],
+   "line": 39
+  },
+  {
+   "text": "land",
+   "box": [
+    1516,
+    827,
+    40,
+    27
+   ],
+   "line": 39
+  },
+  {
+   "text": "if",
+   "box": [
+    1560,
+    827,
+    15,
+    27
+   ],
+   "line": 39
+  },
+  {
+   "text": "the",
+   "box": [
+    1577,
+    827,
+    32,
+    27
+   ],
+   "line": 39
+  },
+  {
+   "text": "draft",
+   "box": [
+    1307,
+    851,
+    48,
+    23
+   ],
+   "line": 40
+  },
+  {
+   "text": "took",
+   "box": [
+    1356,
+    851,
+    44,
+    23
+   ],
+   "line": 40
+  },
+  {
+   "text": "place",
+   "box": [
+    1404,
+    851,
+    48,
+    23
+   ],
+   "line": 40
+  },
+  {
+   "text": "this",
+   "box": [
+    1457,
+    851,
+    32,
+    23
+   ],
+   "line": 40
+  },
+  {
+   "text": "week",
+   "box": [
+    1499,
+    851,
+    44,
+    23
+   ],
+   "line": 40
+  },
+  {
+   "text": "Falcons",
+   "box": [
+    1704,
+    825,
+    71,
+    28
+   ],
+   "line": 41
+  },
+  {
+   "text": "have",
+   "box": [
+    1779,
+    825,
+    43,
+    29
+   ],
+   "line": 41
+  },
+  {
+   "text": "signed",
+   "box": [
+    1831,
+    827,
+    56,
+    28
+   ],
+   "line": 41
+  },
+  {
+   "text": "Joi",
+   "box": [
+    1896,
+    827,
+    23,
+    29
+   ],
+   "line": 41
+  },
+  {
+   "text": "Howden",
+   "box": [
+    1703,
+    847,
+    77,
+    28
+   ],
+   "line": 42
+  },
+  {
+   "text": "from",
+   "box": [
+    1783,
+    847,
+    39,
+    29
+   ],
+   "line": 42
+  },
+  {
+   "text": "your",
+   "box": [
+    1835,
+    848,
+    44,
+    28
+   ],
+   "line": 42
+  },
+  {
+   "text": "prad",
+   "box": [
+    1881,
+    848,
+    37,
+    29
+   ],
+   "line": 42
+  },
+  {
+   "text": "1E",
+   "box": [
+    1819,
+    939,
+    91,
+    91
+   ],
+   "line": 43
+  },
+  {
+   "text": "R",
+   "box": [
+    35,
+    961,
+    35,
+    35
+   ],
+   "line": 44
+  },
+  {
+   "text": "News",
+   "box": [
+    83,
+    959,
+    96,
+    37
+   ],
+   "line": 45
+  },
+  {
+   "text": "Center",
+   "box": [
+    189,
+    960,
+    108,
+    37
+   ],
+   "line": 45
+  },
+  {
+   "text": "Week",
+   "box": [
+    448,
+    969,
+    47,
+    27
+   ],
+   "line": 46
+  },
+  {
+   "text": "5",
+   "box": [
+    497,
+    969,
+    11,
+    27
+   ],
+   "line": 46
+  },
+  {
+   "text": "AFC",
+   "box": [
+    520,
+    969,
+    32,
+    27
+   ],
+   "line": 46
+  },
+  {
+   "text": "Defensive",
+   "box": [
+    560,
+    969,
+    89,
+    27
+   ],
+   "line": 46
+  },
+  {
+   "text": "Player",
+   "box": [
+    657,
+    969,
+    55,
+    27
+   ],
+   "line": 46
+  },
+  {
+   "text": "of",
+   "box": [
+    719,
+    969,
+    20,
+    27
+   ],
+   "line": 46
+  },
+  {
+   "text": "the",
+   "box": [
+    741,
+    969,
+    28,
+    27
+   ],
+   "line": 46
+  },
+  {
+   "text": "Week",
+   "box": [
+    781,
+    969,
+    45,
+    27
+   ],
+   "line": 46
+  },
+  {
+   "text": "REDG",
+   "box": [
+    831,
+    969,
+    55,
+    27
+   ],
+   "line": 46
+  },
+  {
+   "text": "Harold",
+   "box": [
+    892,
+    969,
+    60,
+    27
+   ],
+   "line": 46
+  },
+  {
+   "text": "Landry",
+   "box": [
+    955,
+    969,
+    64,
+    27
+   ],
+   "line": 46
+  },
+  {
+   "text": "II",
+   "box": [
+    1021,
+    969,
+    23,
+    27
+   ],
+   "line": 46
+  },
+  {
+   "text": "(1",
+   "box": [
+    1044,
+    969,
+    15,
+    27
+   ],
+   "line": 46
+  },
+  {
+   "text": "Tackles,",
+   "box": [
+    1065,
+    969,
+    72,
+    27
+   ],
+   "line": 46
+  },
+  {
+   "text": "0",
+   "box": [
+    1141,
+    969,
+    9,
+    27
+   ],
+   "line": 46
+  },
+  {
+   "text": "TFL,",
+   "box": [
+    1159,
+    969,
+    41,
+    27
+   ],
+   "line": 46
+  },
+  {
+   "text": "0",
+   "box": [
+    1203,
+    969,
+    11,
+    27
+   ],
+   "line": 46
+  },
+  {
+   "text": "Sacks)",
+   "box": [
+    1221,
+    969,
+    63,
+    27
+   ],
+   "line": 46
+  },
+  {
+   "text": "1:00",
+   "box": [
+    1657,
+    971,
+    44,
+    36
+   ],
+   "line": 47
+  },
+  {
+   "text": "PM",
+   "box": [
+    1705,
+    971,
+    32,
+    36
+   ],
+   "line": 47
+  },
+  {
+   "text": "ET",
+   "box": [
+    1741,
+    971,
+    25,
+    36
+   ],
+   "line": 47
+  },
+  {
+   "text": "SUNDAY",
+   "box": [
+    1696,
+    956,
+    41,
+    19
+   ],
+   "line": 48
+  },
+  {
+   "text": "SELECT",
+   "box": [
+    92,
+    1032,
+    48,
+    36
+   ],
+   "line": 49
+  },
+  {
+   "text": "HOLD",
+   "box": [
+    200,
+    1040,
+    35,
+    23
+   ],
+   "line": 50
+  },
+  {
+   "text": "TO",
+   "box": [
+    241,
+    1040,
+    16,
+    23
+   ],
+   "line": 50
+  },
+  {
+   "text": "DELEGATE",
+   "box": [
+    260,
+    1040,
+    65,
+    23
+   ],
+   "line": 50
+  },
+  {
+   "text": "!TAB",
+   "box": [
+    347,
+    1039,
+    25,
+    27
+   ],
+   "line": 51
+  },
+  {
+   "text": "CREATE",
+   "box": [
+    387,
+    1039,
+    48,
+    27
+   ],
+   "line": 51
+  },
+  {
+   "text": "SAVEPOINT",
+   "box": [
+    440,
+    1039,
+    71,
+    27
+   ],
+   "line": 51
+  },
+  {
+   "text": "BACK",
+   "box": [
+    567,
+    1037,
+    37,
+    28
+   ],
+   "line": 52
+  }
+ ],
+ "hash": "184006c6fe3dbcc0",
+ "loaded_franchise": "TUNE-FATWINDC",
+ "t": 1797336122.949,
+ "timing_ms": {
+  "capture": 63.3,
+  "ocr": 1495.5,
+  "save": 163.8,
+  "classify": 2.6
+ },
+ "transport": "daemon",
+ "ocr_backend": "cpu"
+}

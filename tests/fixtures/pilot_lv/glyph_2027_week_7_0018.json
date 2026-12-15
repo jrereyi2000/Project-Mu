@@ -1,0 +1,620 @@
+{
+ "step": 18,
+ "screen": "HUB_WEEKLY",
+ "png": "glyph_2027_week_7_0018.png",
+ "lines": [
+  "Z",
+  "GAMEDAY",
+  "WEEKLY HUB",
+  "MANAGE ROSTER",
+  "COACH CENTRAL",
+  "LEAGUE",
+  "OPTIONS",
+  "C",
+  "-",
+  "226",
+  "63/65",
+  "LVL 12",
+  "[C] d. canales",
+  "2027:WEEK 7",
+  "@FALCONS (4-1-0)",
+  "PRACTICE",
+  "PRACTICE",
+  "AVAILABLE",
+  "AVAILABLE",
+  "Training Complete",
+  "Training Complete",
+  "XY7",
+  "R",
+  "News Center",
+  "Week 6 Top Performer: Steelers MIKE Mack Wilson Sr: 12 Tackles, 0 TFL",
+  "1:00 PM ET",
+  "SUNDAY",
+  "SELECT",
+  "TAB CREATE SAVEPOINT",
+  "BACK"
+ ],
+ "words": [
+  {
+   "text": "Z",
+   "box": [
+    77,
+    24,
+    20,
+    24
+   ],
+   "line": 0
+  },
+  {
+   "text": "GAMEDAY",
+   "box": [
+    129,
+    19,
+    84,
+    33
+   ],
+   "line": 1
+  },
+  {
+   "text": "WEEKLY",
+   "box": [
+    241,
+    19,
+    69,
+    32
+   ],
+   "line": 2
+  },
+  {
+   "text": "HUB",
+   "box": [
+    311,
+    19,
+    39,
+    32
+   ],
+   "line": 2
+  },
+  {
+   "text": "MANAGE",
+   "box": [
+    385,
+    19,
+    64,
+    32
+   ],
+   "line": 3
+  },
+  {
+   "text": "ROSTER",
+   "box": [
+    455,
+    19,
+    64,
+    32
+   ],
+   "line": 3
+  },
+  {
+   "text": "COACH",
+   "box": [
+    556,
+    17,
+    53,
+    32
+   ],
+   "line": 4
+  },
+  {
+   "text": "CENTRAL",
+   "box": [
+    615,
+    17,
+    75,
+    32
+   ],
+   "line": 4
+  },
+  {
+   "text": "LEAGUE",
+   "box": [
+    720,
+    17,
+    67,
+    33
+   ],
+   "line": 5
+  },
+  {
+   "text": "OPTIONS",
+   "box": [
+    821,
+    19,
+    72,
+    33
+   ],
+   "line": 6
+  },
+  {
+   "text": "C",
+   "box": [
+    923,
+    21,
+    29,
+    29
+   ],
+   "line": 7
+  },
+  {
+   "text": "-",
+   "box": [
+    1235,
+    25,
+    11,
+    15
+   ],
+   "line": 8
+  },
+  {
+   "text": "226",
+   "box": [
+    1315,
+    20,
+    31,
+    31
+   ],
+   "line": 9
+  },
+  {
+   "text": "63/65",
+   "box": [
+    1413,
+    15,
+    57,
+    41
+   ],
+   "line": 10
+  },
+  {
+   "text": "LVL",
+   "box": [
+    1533,
+    17,
+    25,
+    31
+   ],
+   "line": 11
+  },
+  {
+   "text": "12",
+   "box": [
+    1568,
+    19,
+    25,
+    31
+   ],
+   "line": 11
+  },
+  {
+   "text": "[C]",
+   "box": [
+    1612,
+    21,
+    21,
+    27
+   ],
+   "line": 12
+  },
+  {
+   "text": "d.",
+   "box": [
+    1643,
+    21,
+    17,
+    27
+   ],
+   "line": 12
+  },
+  {
+   "text": "canales",
+   "box": [
+    1661,
+    21,
+    61,
+    27
+   ],
+   "line": 12
+  },
+  {
+   "text": "2027:WEEK",
+   "box": [
+    225,
+    141,
+    80,
+    28
+   ],
+   "line": 13
+  },
+  {
+   "text": "7",
+   "box": [
+    309,
+    141,
+    9,
+    28
+   ],
+   "line": 13
+  },
+  {
+   "text": "@FALCONS",
+   "box": [
+    232,
+    156,
+    107,
+    44
+   ],
+   "line": 14
+  },
+  {
+   "text": "(4-1-0)",
+   "box": [
+    347,
+    157,
+    83,
+    43
+   ],
+   "line": 14
+  },
+  {
+   "text": "PRACTICE",
+   "box": [
+    515,
+    735,
+    161,
+    59
+   ],
+   "line": 15
+  },
+  {
+   "text": "PRACTICE",
+   "box": [
+    108,
+    751,
+    172,
+    59
+   ],
+   "line": 16
+  },
+  {
+   "text": "AVAILABLE",
+   "box": [
+    508,
+    784,
+    177,
+    56
+   ],
+   "line": 17
+  },
+  {
+   "text": "AVAILABLE",
+   "box": [
+    111,
+    801,
+    189,
+    56
+   ],
+   "line": 18
+  },
+  {
+   "text": "Training",
+   "box": [
+    512,
+    847,
+    71,
+    28
+   ],
+   "line": 19
+  },
+  {
+   "text": "Complete",
+   "box": [
+    591,
+    847,
+    89,
+    29
+   ],
+   "line": 19
+  },
+  {
+   "text": "Training",
+   "box": [
+    113,
+    864,
+    76,
+    28
+   ],
+   "line": 20
+  },
+  {
+   "text": "Complete",
+   "box": [
+    197,
+    864,
+    91,
+    29
+   ],
+   "line": 20
+  },
+  {
+   "text": "XY7",
+   "box": [
+    1524,
+    939,
+    93,
+    93
+   ],
+   "line": 21
+  },
+  {
+   "text": "R",
+   "box": [
+    35,
+    961,
+    35,
+    35
+   ],
+   "line": 22
+  },
+  {
+   "text": "News",
+   "box": [
+    83,
+    957,
+    95,
+    40
+   ],
+   "line": 23
+  },
+  {
+   "text": "Center",
+   "box": [
+    189,
+    959,
+    108,
+    40
+   ],
+   "line": 23
+  },
+  {
+   "text": "Week",
+   "box": [
+    449,
+    971,
+    44,
+    25
+   ],
+   "line": 24
+  },
+  {
+   "text": "6",
+   "box": [
+    500,
+    971,
+    9,
+    25
+   ],
+   "line": 24
+  },
+  {
+   "text": "Top",
+   "box": [
+    516,
+    971,
+    36,
+    25
+   ],
+   "line": 24
+  },
+  {
+   "text": "Performer:",
+   "box": [
+    559,
+    971,
+    103,
+    25
+   ],
+   "line": 24
+  },
+  {
+   "text": "Steelers",
+   "box": [
+    664,
+    971,
+    73,
+    25
+   ],
+   "line": 24
+  },
+  {
+   "text": "MIKE",
+   "box": [
+    744,
+    971,
+    40,
+    25
+   ],
+   "line": 24
+  },
+  {
+   "text": "Mack",
+   "box": [
+    795,
+    971,
+    44,
+    25
+   ],
+   "line": 24
+  },
+  {
+   "text": "Wilson",
+   "box": [
+    849,
+    971,
+    52,
+    25
+   ],
+   "line": 24
+  },
+  {
+   "text": "Sr:",
+   "box": [
+    913,
+    971,
+    21,
+    25
+   ],
+   "line": 24
+  },
+  {
+   "text": "12",
+   "box": [
+    937,
+    971,
+    19,
+    25
+   ],
+   "line": 24
+  },
+  {
+   "text": "Tackles,",
+   "box": [
+    963,
+    971,
+    77,
+    25
+   ],
+   "line": 24
+  },
+  {
+   "text": "0",
+   "box": [
+    1043,
+    971,
+    11,
+    25
+   ],
+   "line": 24
+  },
+  {
+   "text": "TFL",
+   "box": [
+    1060,
+    971,
+    31,
+    25
+   ],
+   "line": 24
+  },
+  {
+   "text": "1:00",
+   "box": [
+    1657,
+    971,
+    44,
+    36
+   ],
+   "line": 25
+  },
+  {
+   "text": "PM",
+   "box": [
+    1705,
+    971,
+    32,
+    36
+   ],
+   "line": 25
+  },
+  {
+   "text": "ET",
+   "box": [
+    1741,
+    971,
+    25,
+    36
+   ],
+   "line": 25
+  },
+  {
+   "text": "SUNDAY",
+   "box": [
+    1696,
+    956,
+    41,
+    19
+   ],
+   "line": 26
+  },
+  {
+   "text": "SELECT",
+   "box": [
+    92,
+    1032,
+    48,
+    36
+   ],
+   "line": 27
+  },
+  {
+   "text": "TAB",
+   "box": [
+    164,
+    1035,
+    25,
+    32
+   ],
+   "line": 28
+  },
+  {
+   "text": "CREATE",
+   "box": [
+    200,
+    1033,
+    52,
+    33
+   ],
+   "line": 28
+  },
+  {
+   "text": "SAVEPOINT",
+   "box": [
+    253,
+    1032,
+    75,
+    33
+   ],
+   "line": 28
+  },
+  {
+   "text": "BACK",
+   "box": [
+    383,
+    1032,
+    39,
+    36
+   ],
+   "line": 29
+  }
+ ],
+ "hash": "7c0000e0f0f0f8c0",
+ "loaded_franchise": "TUNE-P6WINDOW",
+ "t": 1796844669.026,
+ "timing_ms": {
+  "capture": 55.6,
+  "ocr": 543.2,
+  "save": 151.1,
+  "classify": 1.6
+ },
+ "transport": "daemon",
+ "ocr_backend": "cpu"
+}
