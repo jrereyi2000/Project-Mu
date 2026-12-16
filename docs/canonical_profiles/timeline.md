@@ -35,6 +35,59 @@ timeline supersedes the old Bears-OC-2028–33 anchor.
 | Convergence | Panthers by the 2034 era (`FIXED-JR`) | Same | Same **Carolina HC + GM Jan 2034 at 29** — youngest head coach ever hired, full control |
 | 2034 onward | Lived/simmed fresh — old record-book lines are discarded-universe decoration | Fresh | Fresh | Fresh |
 
+## Carolina, 2026–2034 (`FIXED-JR` shape, JR 2026-12-16)
+
+The franchise the four arrive into. The NFL world is simmed autonomously
+from the real league state until Whitfield and Crawford take over in 2034;
+JR plays nothing before then (Davis's and Franklin's rookie years are
+simmed, with storylines written around them). Only the hard anchors below
+are steered; everything else is what the sim gives.
+
+- **The current era (Bryce Young, Dave Canales) peaks whenever the sim
+  says**: 2026 alone (a one-year flash) or as late as 2028. It does not
+  have to get better than it is now; it only has to end.
+- **The fall is David Tepper's, not Young's or Canales's.** Owner
+  interference breaks a working team: for example Tepper forces Canales to
+  install a new offense that sinks Young's numbers, or starves/mismanages
+  the defense. Canales is fired for it and Young leaves; both careers
+  survive elsewhere. Tepper's part is limited to the kind of conduct an
+  owner is publicly criticised for and his real public record (the
+  coaching carousel, meddling, the failed Rock Hill facility, the
+  drink-throwing fine); **no invented personal scandals**.
+- **The carousel.** The regimes that replace them fail one after another
+  (atrocious production, bad drafting, each regime drafting for its own
+  scheme and then leaving). A bridge QB between Young and Crawford
+  (invented) is part of the waste.
+- **2031: 0–17** — the first winless 17-game season, statistically the
+  worst team ever. That season earns the top-three pick that becomes
+  **Davis in the 2032 draft** (the seed's trade-back from 1 to 3 is
+  *proposed*: a QB-needy team trades up, the old regime takes the extra
+  picks and wastes them). **Franklin goes 6th round in the same draft.**
+- **2032–33:** Davis is great as a rookie on a terrible team (comp:
+  Calvin Johnson on the 0–16 2008 Lions); the team stays bad. Franklin is
+  "just a guy" and has to earn reps. The draft class before Crawford is a
+  disaster.
+- **2033: worst record in the league, not historic** (about 2–15 or
+  3–14) → the **No. 1 pick in 2034 = Crawford**. Kept above zero wins on
+  purpose: JR plays from 2034 and is good at Madden, so a 2034 of 6 to
+  10+ wins has to be believable (comp: the Texans, 3–13–1 in 2022 →
+  10–7 in 2023 with a rookie QB and a first-year head coach).
+- **2033: Tepper sells.** The losing, the carousel, the stadium and
+  facility fights, a fan revolt, empty seats and league pressure pile up
+  until he sells (comp: Dan Snyder selling the Commanders in 2023). The
+  sale is in motion during the 2033 season and approved by league vote.
+- **The buyer: Jean-Raphael Irei** (JR's self-insert, real name, a Stan
+  Lee cameo): a software engineer and unicorn tech founder who leads the
+  ownership group. **January 2034:** the new ownership cleans house and
+  hires **Marcus Whitfield, 29, as head coach and GM with full control**;
+  Whitfield's first pick is Crawford at 1.01. Irei lives in the world
+  layer (sale coverage, "ownership cleans house", the Whitfield
+  introduction, a suite shot on a broadcast, cover stories) and has no
+  big role once the franchise starts.
+- **The NFC South is one of the league's best divisions** through the
+  late 2020s and early 2030s (perennial ten-win playoff teams) while
+  Carolina is its joke — a target for the sim, not a guarantee.
+
 ## Anchor notes
 
 - Whitfield's spec-canon voice (old-universe GM bio,
@@ -44,9 +97,9 @@ timeline supersedes the old Bears-OC-2028–33 anchor.
   "pragmatic yet ceiling-obsessed." Carried into `marcus-whitfield-hc.md`.
   Note the fit: two top-five generational talents + a traits-rich sleeper
   RB the league mispriced is exactly his stated build.
-- Carolina's shape stays similar (`FIXED-JR`): the 2031 0-17 abyss and the
-  2034 renaissance are the *franchise's* story the four arrive into — in the
-  fresh timeline those seasons are played/simmed, not backfilled.
+- Carolina's shape (`FIXED-JR`): see **Carolina, 2026–2034** above. The
+  2031 0-17 abyss and the 2034 renaissance are the *franchise's* story the
+  four arrive into — those seasons are simmed, not backfilled.
 - Ages must be locked per man before their RTG creates are built, so a
   freshman in CFB 27, the Draft-N / Draft-N+2 classes and the 2034 Panthers
   are the same men at consistent ages.
@@ -125,3 +178,13 @@ timeline supersedes the old Bears-OC-2028–33 anchor.
   committed 21 Sep 2028, held through the December head-coach firing,
   early enrollee January 2029). Age/draft arithmetic unchanged: three
   seasons, early declare, Draft N spring 2032.
+- 2026-12-16 — **Carolina 2026–2034 written (`FIXED-JR` shape, JR
+  2026-12-16, recorded by creative-beats):** current era peaks when the sim
+  says; the fall is Tepper's (not Young's or Canales's); carousel; 0–17 in
+  2031; Davis and Franklin in the 2032 draft; worst-not-historic 2033 for
+  Crawford at 1.01; Tepper sells in 2033 to an ownership group led by
+  Jean-Raphael Irei (JR's self-insert), which hires Whitfield in January
+  2034. **Pending JR's CFB-dynasty check:** Franklin moves to the HS class
+  of 2027 (birthday into summer 2009) with a 2027 redshirt walk-on year at
+  LSU, making 2028 his redshirt-freshman season at ULM and ending his
+  eligibility after 2031 — not applied yet.
