@@ -1,6 +1,6 @@
 # Project Mu: Test-Suite Prune Plan (post-hygiene, 2026-12-16)
 
-**Status:** approved by JR (2026-12-16; D1=A, D2=yes, D3=yes (U6+U7), D4=yes follow-ups, D5 left to separate `retire-gemini-api` session, frontend harness deferred); building, wave 0 of 3.
+**Status:** approved by JR (2026-12-16; D1=A, D2=yes, D3=yes (U6+U7), D4=yes follow-ups, D5 left to separate `retire-gemini-api` session, frontend harness deferred); building, wave 0 of 3 done.
 **Baseline:** committed `main` at `3c26c90b` when proposed; execution baseline at start (2026-12-16) is `BASE_SHA` recorded in the Build log below and **12,630 collected tests** on `main` (later feature-plan commits added 304 tests after `3c26c90b`; uncommitted edits from other sessions excluded). Expected collection after U4 is `12,630 − 6 = 12,624`; Wave 0 and Wave 2 change the count by 0. `tests/fixtures/team_salary/` and `tests/test_dedupe.py` remain as proposed (unchanged since the original baseline); later feature-plan test commits are outside this prune's unit ownership.
 **Builds on:** [`TEST_SUITE_AUDIT.md`](../reference/TEST_SUITE_AUDIT.md) (evidence, full 519-file mapping, counts), [`AUDIT_LEDGER.md`](../../AUDIT_LEDGER.md), [`docs/done/REPO_HYGIENE_PLAN.md`](../done/REPO_HYGIENE_PLAN.md).
 
@@ -199,14 +199,14 @@ Shared files (`PROJECT_SPEC.md`, `docs/done/REPO_HYGIENE_PLAN.md`, `docs/not_sta
 
 | Unit | Wave | Branch | Worktree | Result | Merge | Notes |
 |---|---|---|---|---|---|---|
-| U1 | 0 | | | | | |
-| U2 | 0 | | | | | |
-| U3 | 0 | | | | | |
+| U1 | 0 | prune-u1 | /home/jrereyi/mu-worktrees/prune-u1 | `6a728724` delete 4 dead team_salary fixture files | `0852297a` | merged; collect unchanged 12,630, zero fixture refs |
+| U2 | 0 | prune-u2 | /home/jrereyi/mu-worktrees/prune-u2 | `63d7c695` delete legacy test_dedupe script | `57f059bb` | merged; collect unchanged 12,630, no imports |
+| U3 | 0 | prune-u3 | /home/jrereyi/mu-worktrees/prune-u3 | `f66e570d` stale weekly_capture/repro docstrings (+media_guard temp name) | `68d19a07` | merged; 137 passed, 23 skipped, 16 subtests; collect unchanged 12,630; spec `test_ir_returns` sentence removed |
 | U4 | 1 | | | | | D1 option A |
 | U6 | 2 | | | | | approved, coverage-preserving |
 | U7 | 2 | | | | | approved, coverage-preserving |
 | D4 | follow-up | | | | | approved; land after prune if time fits |
 
-**Execution baseline:** BASE_SHA = ____________ (approve-and-move commit on `main`, 2026-12-16); `pytest --collect-only -q` = **12,630** collected.
+**Execution baseline:** BASE_SHA = `e7d8c1be2cdf9e321949c71816d239edf39af233` (approve-and-move commit on `main`, 2026-12-16); `pytest --collect-only -q` = **12,630** collected.
 
 **Approval:** JR approved on 2026-12-16 via board HANDOFF M-5232 from `orchestrator-19`; execute wave by wave with the same commit-by-path and verification discipline as `REPO_HYGIENE_PLAN`.
