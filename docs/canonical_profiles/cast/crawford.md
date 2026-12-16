@@ -151,8 +151,10 @@ also true.
   Deshawn isn't.
 - **With June:** the only person he argues with as an equal, and loses. He
   appeals her video-game wins to "the household court" (Sloane).
-- **Never says:** a boast; an excuse; blame for a teammate; "I'm the best."
-  He says the hard thing to a teammate in private, once.
+- **Never says:** a boast about football; an excuse; blame for a teammate;
+  "I'm the best." He says the hard thing to a teammate in private, once.
+  **School is the exception:** about academics he is openly arrogant ("that
+  was easy").
 - **How he texts:** complete sentences, real punctuation, prompt with
   family and coaches; one-word answers to Deshawn when busy; drafts a text
   to a girl twice before sending, which nobody who has met him would
@@ -171,17 +173,54 @@ also true.
 
 ## Engine
 
-- **Want:** to be the best — and to deserve it, which is not the same thing.
-- **Need:** to be allowed to fail; to be a person rather than a standard.
-- **Fear:** disappointing the room; being ordinary; the day the standard
-  stops being met and everyone sees it.
-- **Flaw / blind spot:** perfectionism and self-reliance. He would rather
-  do it himself than ask, and he would rather absorb a loss than let anyone
-  else carry it. The habit looks like leadership and is also a way of
-  never being known.
-- **The lie he believes:** "If I'm perfect, I'm safe."
-- **What would break him:** a failure he cannot fix by working harder — a
-  body, a teammate, a room that will not follow.
+*Approved by JR 2026-12-16.* A core of drives that last his whole life and
+pull against each other, and a table of how they play out in each era.
+
+### The core
+
+1. **Certainty built on preparation.** His calm, total confidence that
+   things will work out rests on one fact: **he is the hardest worker in
+   any room, and almost nobody knows it.** People close to him don't know
+   it. He eats, sleeps and breathes football and never talks about it. He
+   is brilliant, so school costs him nothing, and he spends the time
+   everyone else spends on school on football: in math class he looks like
+   he's doing the homework and he's drawing protections. The certainty is
+   not a personality; it is the receipt of the work.
+2. **Deserving it.** He was handed the looks, the parents, the frame and
+   the talent, and he knows it. Under everything he wants proof that he
+   would have made it anyway, which is why he outworks everyone: he has
+   all the tools and he still works harder than anyone alive.
+3. **Joy.** He chose football over basketball and track because he loves
+   it most: the huddle, the two-minute drill, the moment a safety commits
+   the wrong way. Not everything about him is pressure. A lot of it is
+   fun, and it should read that way.
+4. **The house against his own.** Sloane's standard, Julian's grading eye
+   and the family's USC history are the frame he was built in. The long
+   work of his life is making the standard his own and not his parents'.
+
+**The fear under the certainty: imposter syndrome.** Maybe he has done all
+the preparation there is, and has the frame and the tools, and still isn't
+*that guy* when it matters. His freshman season ended on his interception
+in the biggest game of his career (canon). He doesn't show it; he answers
+it, by getting himself into clutch moments to disprove it.
+
+**The one place he is openly arrogant: school.** Academics are easy and he
+lets it show ("that was easy"). Everywhere else it's certainty, not
+arrogance, with the odd slip.
+
+### By era
+
+| Era | Wants | Needs | Fears | Active flaw |
+|---|---|---|---|---|
+| **Book One: sophomore, 2028–29, 15–16** | The Mater Dei rematch; the offense to become his without taking it from Davis; Davis's respect without asking for it; one win over June. | To make an ordinary mistake in public and be fine; to learn that "we're good" is a promise other people have to keep with him. | **Am I not clutch? Am I not that guy?** His first big games since the interception. He has no national profile yet; this fear is entirely internal. | Decides out loud for other people; misses that Deshawn wants to be wanted, not used. |
+| **Jr–Sr, 2029–31, 16–18** | To be ranked for himself, not as Davis's quarterback (the five-month recruiting stall, canon); all three captaincies; the California records. | To ask for help when preparation can't fix it: the stall is the first thing that doesn't respond to work. | **That he was only clutch because of Davis.** He threw the pick in his biggest game, then won with Davis; Davis is gone now. | Ends relationships cleanly when football comes first. Too cleanly: he's gone before the other person knows it's over. |
+| **USC, 2031–33, 18–21** | The job in a room that doesn't care about his high-school grade; an hour a day of being a regular student; his parents' school, his own story. | To be wrong in front of someone and stay in the room. | Being "the Crawfords' son" on that campus; that "Apollo" is replacing the person. | Certainty turns into talking over people. The woman he falls for at USC is the first person since Sloane who checks him. |
+| **Carolina, 2034+ (projected; lived when it happens)** | The job Whitfield drafted him for; Davis back, as equals; to win. | To let Davis be the star when the play calls for it; to be married to someone he doesn't manage. | Being the man who had everything and won nothing; his body, for the first time. | Still decides out loud, now for a franchise. |
+
+**What changes across his life:** the certainty stays, but its object moves.
+At 15 he's sure about coverages. By 30 he's sure about people, and right
+about some of them. **What never changes:** the joy, the work nobody sees,
+and "we're good."
 
 ## Life
 
