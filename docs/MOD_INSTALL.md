@@ -330,3 +330,25 @@ After fixing F1/F2/F3 in `capture_buf12_pc1.py` (`2a59df30…cc45`), `Mu Faces` 
 | 184 | Skyler Bell | `tatecarnell_16186` | OK | 0.3809 | 0.4147 | — | — | -0.0338 |
 | 644 | Tommy Doman Jr | `addisonjordan_22693` | OWED (`crop_refused`) | — | 0.2774 | — | — | — |
 | 676 | Zane Durant | `addisonjordan_22693` | OWED (`crop_refused`) | — | 0.1266 | — | — | — |
+
+### Production static presentation mode (`Mu_Presentation.fbmod`)
+
+The per-game pack rules above remain the **`packs`** mode and the committed default. `data/presentation/production.json` selects how production presentation is produced:
+
+- **`mode: "packs"` (default, today's behavior):** `pipeline/mod_packs.py` switches the legacy third-party broadcast groups (`PRESENTATION`, `MUSIC`, `SCOREBUG`, `LOGOS`) per game as described above; pack names are `Mu <window> <tier> <ball>`.
+- **`mode: "static"` (only after JR's PC acceptance):** one owned `Mu_Presentation.fbmod` sits **enabled in `Mu Base`** and Madden's native context selects the broadcast package. `pipeline/mod_packs.py` forces the legacy presentation/music/scorebug/logo groups off in every generated pack while `Mu_Presentation.fbmod` (unmatched by those patterns) keeps its enabled `Mu Base` state; crowd density and ball/BCA **stay pack-switched** exactly as in packs mode. Static mode generates fresh pack names **`Mu Static <window> <tier> <ball>`** (so MMC cannot reuse a stale applied `ModData` tree under an old name). The expected-network rule (`broadcast_window`: Thu ≥ 18:00 → TNF, Mon → MNF, Sat/Sun ≥ 18:00 → SNF, otherwise CBS for an AFC away team / FOX for NFC) is recorded in launch results and next-week logs as an audit/diagnostic value only — Madden selects natively; no arbitrary CBS/FOX override channel is claimed. Holiday themes stay native.
+
+Commands and gate (offline verified; see [`reference/DYNAMIC_PRESENTATION_PRODUCTION.md`](reference/DYNAMIC_PRESENTATION_PRODUCTION.md) for the full runbook, owned-build steps, acceptance matrix and P0–P5 PC track):
+
+```bash
+python3 -m pipeline.presentation show [--config PATH]
+python3 -m pipeline.presentation check [--config PATH] [--mods-dir <manager_dir>/Mods]
+
+python3 -m tools.presentation_builder.release check --mod <built.fbmod> [--config PATH] [--json]
+python3 -m tools.presentation_builder.release install --mod <built.fbmod> --config PATH [--apply] [--json] [--receipt PATH]
+```
+
+- The config requires `mode: "static"` with the built mod's `sha256` (64 hex), `acceptance_report` (an existing repo-relative file), `accepted_by: "JR"`, `accepted_on`, `game_build` and `version`; `pipeline.presentation check` reports config/base-pack validation errors and exit codes `0` pass / `1` failed check / `2` config error.
+- `release install` is a **dry run by default**: it prints the planned `Mu Base` changes (configured `mod.file` enabled, legacy presentation/music/scorebug/logo entries off, other entries/order preserved), backup path patterns, receipt path and rollback instructions. With `--apply` (only after JR's explicit acceptance, with `MMCModManager.exe` closed, after config/SHA/preflight-`MATCH`/MMC/base-pack gates pass) it backs up `manager_config.json` (and any replaced mod), copies the mod to `Mods/Madden27/Mu_Presentation.fbmod`, updates and selects `Mu Base`, writes the static config, and records `data/mod_builds/mu_presentation/release_receipt.json`. `Mu Test` is the first install target; the generic `tools/mod_builder/install.py` still refuses unversioned `Mu Base` writes (the tuning frozen-ledger rule is unchanged).
+- **Rollback:** restore the backed-up `manager_config.json`, restore/remove the mod file (remove `Mu_Presentation.fbmod` if it was added), and set `production.json` back to `"mode": "packs"`. The packs fallback is always available.
+- **Not yet accepted:** the live PC acceptance matrix has not run; no live acceptance is claimed. Team Logos and Broadcast Music/Audio remain a separate Build-2 follow-up (per [`in_progress/DYNAMIC_PRESENTATION_PRODUCTION_PLAN.md`](in_progress/DYNAMIC_PRESENTATION_PRODUCTION_PLAN.md)).
