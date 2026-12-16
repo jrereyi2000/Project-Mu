@@ -49,6 +49,12 @@ data/draft/*
 # Database dumps
 db/backups/
 *.sql.gz
+# Root-level database dumps and local screen/draft recordings
+/*.sql
+/*.mov
+
+# Claude Code local permissions
+.claude/settings.local.json
 
 # OS / editor
 .DS_Store

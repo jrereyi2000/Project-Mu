@@ -7,12 +7,11 @@ uvicorn>=0.30.0
 pydantic>=2.8.0
 requests>=2.31.0
 
-# Database (PostgreSQL & Redis)
+# Database (PostgreSQL)
 psycopg[binary]>=3.2.0
 psycopg-pool>=3.2.0
 psycopg2-binary>=2.9.0   # tests/conftest.py, engines/game_stat_generator.py
-sqlalchemy>=2.0.0        # engines/game_stat_generator.py, tools/check_capture_load.py
-redis>=5.0.0
+sqlalchemy>=2.0.0        # engines/game_stat_generator.py
 
 # LLM Swarms, Vision & Newsroom
 google-genai>=1.0.0
@@ -21,7 +20,6 @@ langchain-core>=0.3.0
 # Quantitative Analytics, Solvers & Data
 numpy>=1.26.0
 scipy>=1.13.0
-ortools>=9.12.0,<10.0.0  # Pinned <10 to keep protobuf <6 for google-genai compatibility
 pandas>=2.2.0
 
 # Image Processing, Phonetics & Codecs
@@ -33,14 +31,6 @@ metaphone>=0.6
 # Testing
 pytest>=8.0.0
 
-# macOS Screen Capture & Local OCR (Apple Vision / Quartz)
-pyobjc-core>=10.0; sys_platform == 'darwin'
-pyobjc-framework-Cocoa>=10.0; sys_platform == 'darwin'
-pyobjc-framework-Quartz>=10.0; sys_platform == 'darwin'
-pyobjc-framework-Vision>=10.0; sys_platform == 'darwin'
-
 # Optional / Specific Workflows
 rembg[cpu]>=2.0.0        # [cpu] brings the onnxruntime backend; Background removal for headshots/rookie_headshots.py
-streamlit>=1.35.0        # Internal debug dashboards (dashboards/)
-streamlink>=6.7.0        # Video stream ingestion (pipeline/ingest_stream.py)
 # rapidocr>=3.0.0        # Optional on WSL (default backend in tools/madden_pilot/win_agent.py, pinned for Windows in tools/madden_pilot/requirements-win.txt; with onnxruntime, not rapidocr-onnxruntime)
