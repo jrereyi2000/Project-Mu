@@ -192,3 +192,11 @@ are steered; everything else is what the sim gives.
   of 2027 (birthday into summer 2009) with a 2027 redshirt walk-on year at
   LSU, making 2028 his redshirt-freshman season at ULM and ending his
   eligibility after 2031 — not applied yet.
+- 2026-12-16 — **The series opens in 2027** (JR 2026-12-16): an opening
+  saga for the 2027 season — Crawford's freshman year (he wins the job; the
+  brother bond with junior Davis forms on the page; the season ends on his
+  interception in the Mater Dei title game) and **Franklin's invented
+  redshirt walk-on year at LSU** (he never sees the field; no stats). JR
+  confirmed the Franklin class change: HS class of 2027, birthday into
+  summer 2009, 2028 = redshirt freshman at ULM, eligibility exhausted after
+  2031. Applying the date shift to `kavon-franklin-hb.md` is the next step.
