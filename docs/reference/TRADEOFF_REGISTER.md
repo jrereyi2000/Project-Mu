@@ -1,0 +1,580 @@
+# Project Mu — Tradeoff Register
+
+**Date:** 2026-12-16
+**Author:** `deepseek-v4.1-flash (tradeoff-audit)` — HANDOFF M-5117 from `orchestrator-19`
+**Scope:** RESEARCH / AUDIT ONLY. No code, no PC, no database writes. Read-only queries against the coordination DB and the OpenCode session DB.
+**Question (JR, 2026-12-16, relayed in M-5117):** where did a model have to make a tradeoff in Project Mu's history — what was it, is it still relevant, and should it be re-evaluated now that we may have more freedom, tokens and better models?
+
+---
+
+## 1. Definition and method
+
+**Tradeoff (M-5117):** a point where a model (not JR's own ruling — though exceptions/deferrals JR ratified are marked `[JR-ratified]`) chose one side of a compromise: a workaround, scope cut, approximation, deferred item, accepted exception, temporary hack or heuristic. Pure JR decisions with no compromise are excluded and listed separately in §4.
+
+**Surfaces mined (all local, read-only):**
+
+| Surface | Size / what was read | Result |
+|---|---|---|
+| `docs/agent_board_archive/*.md` (29 files) + `AGENT_CONVERSATION.md` | ~9.5 MB; parsed 5,065 distinct `M-` numbers (max M-5119; duplicate numbers kept verbatim per board rule), every message body keyword-scanned | 177 strong-phrase hits (tradeoff/deferred/for now/not worth/we accept/good enough/known limitation/workaround/approximation/cut corner/compromise/out of scope/punt/hand-wave), 180 workaround/temporary/placeholder/by-hand hits, 38 heuristic/approximation hits, 362 for-now/acceptable hits; candidates read in full |
+| `data/coord/mu_coord.db` (SQLite, opened `mode=ro`) | 2,444 messages; 51 decisions; 293 sessions; 51 decisions read in full with titles/bodies | Matches `OPEN_DECISIONS` D1–D48, D100–D102; no extra decided tradeoff missing from the docs |
+| `docs/reference/OPEN_DECISIONS.md` | All 1,040 lines / D1–D48, D100–D102 read | Every decision classified: accepted exception, deferral, or pure ruling |
+| `docs/reference/*.md` (91 files) + `docs/done/*.md` (~100 files) + `PROJECT_SPEC.md`, `CLOSE_OUT_CHECKLIST.md`, `AGENTS.md` | Keyword grep (~400 strong hits across 120+ files); all candidate sections read in context | Primary source for what was built, why, and current status |
+| `git log` | 3,496 commits; messages scanned for tradeoff/deferred/fallback/skip/approximate/heuristic keywords | Commit shas used as evidence; no separate tradeoff record in commit bodies beyond docs/board |
+| `~/.local/share/opencode/opencode.db` (889 MB, opened `mode=ro`) | 81,416 `session_message` rows, 74,948 assistant messages, 675 sessions; full parse of assistant text/reasoning for tradeoff phrases | 38 explicit "tradeoff" snippets, 168 "good enough", 113 "workaround", 98 "approximate", 96 "heuristic", 148 "for now", 200 "deferred", 87 "not worth"; transcript-only entries cite message id + session title |
+| `/tmp/opencode/*.log` | 17 logs, 31,395 lines | Console echoes of board/doc/transcript content; no independent tradeoff found beyond the sources above |
+
+**Limits.** Not every low-severity audit deferral or TODO is an entry; where a class repeated (e.g. named audit-item deferrals, shared-file commit incidents) it is grouped. Dates are the date the decision/tradeoff was recorded (UTC/EST as stamped on the board or commit). IDs are `T-nn`. "Status" is judged against the repository as it stands on 2026-12-16.
+
+**Status key:** `Y` still relevant · `PARTIAL` partly superseded / partly open · `OBSOLETE` superseded or closed · `[JR-ratified]` accepted exception or deferral JR approved.
+
+---
+
+## 2. Register at a glance
+
+| ID | Area | Tradeoff (short) | Status | Rec |
+|---|---|---|---|---|
+| T-01 | Models | Short-call text sites on `glm-5.3-flash` "for now"; quality read owed | Y | **Revisit now** |
+| T-02 | Models | Automatic Gemini/Ollama fallback removed (fail loud / template) | Y | Leave |
+| T-03 | Models | DeepSeek on shared OpenCode Go allowance; direct token empty | Y | Leave |
+| T-04 | Models | Auditors must be a non-builder model; no DeepSeek audit; no quota meter on Gemini routes | Y | Leave (review meter) |
+| T-05 | Pilot | Local 7B VLM rejected; catalog + OCR heuristics stay | PARTIAL | **Revisit now** |
+| T-06 | Models | Muse limited to computer-use/builder (training endpoint) | Y | Leave |
+| T-07 | Models | Muse Ember step 2 not run; Gemini decision models parked | PARTIAL | Revisit low cost |
+| T-08 | Workflow | Headless no-window DeepSeek/Muse sessions | Y | Leave |
+| T-09 | Workflow | Board still projected in append mode; dual-write / DLQ / duplicates | PARTIAL | **Revisit now** |
+| T-10 | Workflow | Board archive git-ignored; duplicate numbers kept verbatim | Y | Leave |
+| T-11 | Workflow | `commit_paths` temporary-index helper + heuristic sweep check | Y | Leave |
+| T-12 | Newsroom | Record-book one-directional reconcile workaround (D2 superseded it) | OBSOLETE | Obsolete |
+| T-13 | Newsroom | Creative texture / invented quotes allowed where canonical data leaves room | Y [JR-ratified] | **Revisit now** |
+| T-14 | Newsroom | Fact-gate subject-resolution heuristic (`will`) | Y | Revisit low cost |
+| T-15 | Newsroom | Memory callback-only rule; fuzzy week references unverified | Y [JR-ratified] | Revisit D32 |
+| T-16 | Newsroom | Press opener/answer word caps accepted model overshoot + whole-sentence trim | Y [JR-ratified] | Leave |
+| T-17 | Newsroom | Template fallbacks / 4 s budget / 10 s wait before template | Y | **Revisit now** |
+| T-18 | Newsroom | Social quality metric blind spot; P8-02 research running | PARTIAL | **Revisit now** |
+| T-19 | Newsroom | Local SDXL "face or scene" limit; superseded by FLUX.2 klein | OBSOLETE (for SDXL) | Revisit adoption |
+| T-20 | Pilot | OCR/screen-catalog heuristics vs a VLM-driven agent | Y | **Revisit now** |
+| T-21 | Pilot | MMC launch route kept; `--direct-exe` available not preferred | Y | Leave |
+| T-22 | Pilot | Save-first `advance` redesign deferred behind 20-line reader fix | Y | **Revisit now** |
+| T-23 | Pilot | `pshd_0024` year-mismatch stop loosened (drawn-year trust) | Y | Revisit for safety |
+| T-24 | Pilot | M-1281 deferred audit tail left on safe side | PARTIAL (mostly closed) | Leave |
+| T-25 | Pilot | EA offline mode warn-and-proceed + splash kill rule | Y [JR-ratified] | Leave |
+| T-26 | Platform | PC-2 offline behind firewall; no EA cloud sync; branch handoff | Y [JR-ratified] | Leave |
+| T-27 | Tuning | Sabos 2.2 supersim accepted as shipped (noise/partial coverage) | Y [JR-ratified] | Revisit via baseline run |
+| T-28 | Tuning | Supersim-only repack; 275 encrypted legacy payloads unported | Y [JR-ratified] | **Revisit now** |
+| T-29 | Tuning | P6-05 freeze on accepted exceptions (A4/A5/A1/A2) | Y | Leave (scheduled) |
+| T-30 | Tuning | Long-horizon fit: simplified hazard, proxy starts, RNG stream deferred | Y | Leave |
+| T-31 | Mods | In-house mod maintenance + version-stamp proof | Y [JR-ratified] | Leave |
+| T-32 | Tuning | Live prior pick curve gated off; negative-value pick dumps out of scope | Y | **Revisit now** |
+| T-33 | Data | 15 OK / 8 BLOCKED / 14 IMPOSSIBLE metrics; one approximation shipped | Y | Leave |
+| T-34 | Data | Legacy `db_handler` name-keyed GREATEST upsert left in place | Y | **Revisit now** |
+| T-35 | Data | Snapshot-origin entry seasons, started proxy, missing nflverse datasets | Y | Revisit |
+| T-36 | Data | P5: 2 features unmeasurable in shadow, 6 untuneable until data exists | Y | **Revisit now** |
+| T-37 | Data | `extract.py` Gemini re-read / vote heuristics for ambiguous tables | Y | Revisit low cost |
+| T-38 | Data | Real NFL history loaded by hand; `madden_2036` archival-only | Y | Leave |
+| T-39 | Platform | Fresh-save reset; obsolete code kept and marked for later deletion | PARTIAL | Revisit (prune) |
+| T-40 | Engines | Franchise API user-offer scorer omits facility inputs | Y | **Revisit now** |
+| T-41 | Engines | Post-draft ARS count deferred to final-state check | Y | Leave (tracked bug) |
+| T-42 | Faces | Tier T texture-only (no mesh/hair/normal); 0.32 floor; in-game floor owed | PARTIAL | **Revisit now** |
+| T-43 | Faces | Portrait aging "not good enough to ship"; cloud image edit untried | Y | **Revisit now** |
+| T-44 | Faces | Portrait pipeline pinned post-2034; spike passed; new M-5101 assessment | PARTIAL | **Revisit now** |
+| T-45 | Voice | Gemini TTS for named cast, Kokoro for players; 200-slot/two-speaker caps | Y [JR-ratified] | **Revisit now** |
+| T-46 | Mods | Presentation harness: 49 movie/RES specs recorded as deferred steps | PARTIAL | Revisit |
+| T-47 | Workflow | `Mu Base` install guard was a model-invented restriction; removed | OBSOLETE | Obsolete |
+| T-48 | Engines | Personality release-one scope drops; neutral placeholders; deferred traits | Y | Revisit low |
+| T-49 | Engines | Mid-season coach review persists rows only on a firing | Y | Leave (revisit design) |
+| T-50 | Engines | Coach progression out of scope; created coaches start modest level | Y | Revisit |
+| T-51 | UI | Container flat at 1440; focus accessibility limitation remains | Y | Revisit low |
+| T-52 | Canon | Fictional canon `INVENTED-DRAFT`; Whitfield donor deferred to pre-start | Y [JR-ratified] | Before canonical start |
+
+---
+
+## 3. Register — detailed entries
+
+### A. Models, agents and repository workflow
+
+#### T-01 · Short-call text sites moved to `glm-5.3-flash` "for now"
+- **Date:** 2026-11-13 (completed 2026-11-19; amended 2026-11-29)
+- **Sources:** `OPEN_DECISIONS.md` D3; `docs/reference/GLM_UNIFICATION_MEASUREMENTS.md` §1, §8; board M-671, M-866, M-1226/M-1233; commits `c8545f2f`, `9e3fa084`; `CLOSE_OUT_CHECKLIST.md` P8-06b; `PROJECT_SPEC.md` §1; G fix-go-allowance transcript (`msg_1d2045ace001Z9v1RJW0RqdqLU`, session `Mu fix-go-allowance (deepseek)`, 2026-11-12).
+- **What traded:** every decision/short-call site (Agent Wire, press, inbox voice, season memories, GM short calls, persona bios/rationale/scouting) moved to GLM for allowance, accepting a measured quality gap: JR's blind Agent Wire read scored Gemini 46 / GLM 35 / Muse 39 (GLM last on 11 of 20); inbox voice was a 5–4 wash; memories, scouting prose, GM lines and a dry presser were never read; the real inbox p95 with Madden open was never taken. The per-archetype prompt pass and blind re-read in §9 stayed owed.
+- **Why:** allowance, not quality — the $100/month Go allowance and a two-day Go outage; JR's words: "Let's move everything to GLM for now."
+- **Status:** **Y** — GLM is the current production baseline (`PROJECT_SPEC.md` §1); quality re-read/prompt pass still owed; Go-allowance fallback removed (T-02); allowance token accounting deliberately deferred in M-768/M-771 (go_allowance lines / fallback pricing).
+- **Recommendation:** **REVISIT NOW.** This is the highest-leverage model tradeoff: one blind read across the four unread sites on current/better models (GLM/DeepSeek/Gemini/Muse) plus the archetype prompt pass is cheap and settles whether the allowance choice should become a measured routing table. More quota/tokens also removes the original excuse.
+
+#### T-02 · Automatic Gemini/Ollama fallback removed; Go allowance now fails to caller/template
+- **Date:** 2026-11-29
+- **Sources:** `OPEN_DECISIONS.md` D3 (amended 2026-11-29); commits `7eff7486`, `4daa1400`; `docs/reference/GLM_UNIFICATION_MEASUREMENTS.md` §1; (context: D3 note citing M-2949/M-2950).
+- **What traded:** a silent paid Gemini fallback (and local Ollama fallback) that kept the weekly pipeline alive during the Go outage was removed; a spent allowance now raises or degrades to the site's template/error.
+- **Why:** cost and control — a silent paid swap could hide prompt blow-ups (e.g. 51k-token presser prompts under retime) and would buy quality with Gemini cash.
+- **Status:** **Y** — policy in force; `allow_fallback`/`fallback_model` remain as no-ops; explicit routes still work.
+- **Recommendation:** **LEAVE** the no-silent-payment rule; revisit only the user-visible degradation if a Go outage hits a live week again (e.g. warning/retry budget rather than paid swap).
+
+#### T-03 · DeepSeek route moved to shared OpenCode Go allowance; direct provider token empty
+- **Date:** launcher default 2026-11-16; direct route already exhausted
+- **Sources:** `PROJECT_SPEC.md` §1.1 skill/layout lines; `.opencode/opencode.json`; `.claude/skills/deepseek/SKILL.md`; `docs/done/OPENCODE_DEEPSEEK_ROUTE_PLAN.md`; `docs/reference/AGENTS.md` (Go allowance $100/month shared).
+- **What traded:** per-token direct `deepseek/deepseek-flash` billing and the old `~/bin/claude-deepseek` wrapper for the shared Go allowance, which forces a 60% context hand-over and shares quota across every DeepSeek session; the direct provider stays configured but reads Insufficient Balance.
+- **Why:** direct token empty / allowance economics.
+- **Status:** **Y** — current route pin; DeepSeek builders do the bulk of implementation and `/audit` is barred from them (T-04).
+- **Recommendation:** **LEAVE** unless Go allowance becomes a throughput constraint; revisit model/context choices as better models arrive on Go/other routes.
+
+#### T-04 · Auditor independence: non-builder model, DeepSeek never audits; no plan-quota meter on Gemini routes
+- **Date:** 2026-11-10 onward; Hydrogen 2026-11-12/Codex/Argon; Neon 2026-11-28
+- **Sources:** `AGENTS.md`/`CLAUDE.md` "Talking to other agents"; `.claude/skills/audit/SKILL.md`; `GEMINI_4_HYDROGEN_EVALUATION.md` §3.5, :154; M-2796/M-2797; `.agents/skills/{hydrogen,neon}/SKILL.md`.
+- **What traded:** builder capacity and a uniform harness for an independent second model; Gemini auditor routes (Hydrogen/Neon) have no plan-quota or context meter, so they use scripted `agy` batches and a batch/console hand-over instead of `/usage` + 85%/99% and 60% context checks. The Hydrogen evaluation explicitly says a Hydrogen auditor without a watcher is worse at the exact failure that parked audit-5.
+- **Why:** "review has to come from a different model from the builders, and no session audits its own work."
+- **Status:** **Y**.
+- **Recommendation:** **LEAVE** the independence rule; revisit once an Antigravity/other-route quota & context instrument exists (or when model quality rankings change enough to re-balance which models are allowed to audit).
+
+#### T-05 · Local 7B VLM rejected for pilot menus; catalog + OCR stay
+- **Date:** 2026-11-12
+- **Sources:** `docs/reference/LOCAL_VISION_LATENCY.md` (:4, :14, :33); `docs/reference/LOCAL_VISION_HOST.md` (:3 status not adopted); `MUSE_EMBER_EVALUATION.md`; board M-535, M-676, M-678; transcript `muse-ember-plan-2` (`msg_1d0d23008001mz7DXcH4Pa0bLp`, 2026-11-12): "fast enough, yes — good enough, no" (49% screen-kind / 17% highlight-selected); `M-5103` pilot-agentic-research handoff (2026-12-16).
+- **What traded:** the possibility of a general model-driven screen reader for a fast deterministic catalog/OCR driver; the 7B model was accurate enough on one lucky frame but misnamed half the screen kinds, and the Mac vision host was measured and not adopted (6.2 s vs 2.2 s on PC). The repo already holds **2,467 labelled pilot frames** for a fine-tune.
+- **Why:** model capability and latency; deterministic guards were safer for keys that mutate saves.
+- **Status:** **PARTIAL** — catalog/OCR remains live; a dedicated research session is currently evaluating a more agentic pilot (M-5103), and `TRAINED_MODEL_OPPORTUNITIES.md` (M-5105) is mapping fine-tuning options.
+- **Recommendation:** **REVISIT NOW.** A small VLM fine-tuned on the labelled frames, or a modern cloud VLM as a fallback classifier behind the existing guards, could replace the brittle heuristic layer and cut the stop rate (baseline 63% completion at 2026-11-12).
+
+#### T-06 · Muse sessions restricted to computer-use/builder work (training endpoint)
+- **Date:** 2026-11-12
+- **Sources:** `MUSE_EMBER_EVALUATION.md` §1.2 (R7); `docs/reference/AGENTS.md` Muse paragraph; `.claude/skills/muse/SKILL.md`.
+- **What traded:** broader Muse capacity (propose/execute/audit, repo-wide builder) for privacy: `muse-spark-*-contributor` requests go to a training endpoint, so its use stays at computer-use frames and the spike, not repo-wide work.
+- **Why:** training-on-request-data contract; JR approval narrowed scope.
+- **Status:** **Y**.
+- **Recommendation:** **LEAVE** while the route trains on request data; revisit if the contract changes.
+
+#### T-07 · Muse Ember benchmark step 2 unrun (no Zen balance); Gemini decision models parked
+- **Date:** 2026-11-12
+- **Sources:** `MUSE_EMBER_EVALUATION.md` header + §1.2 B2; `docs/reference/MODEL_ROUTING_EVALUATION.md` D6; `MUSE_EMBER_ROTATION_PLAN` D9.
+- **What traded:** a completed Spark-vs-Ember route comparison was not run because Ember is Zen-only and the balance was empty; separately, `gemini-decision-1`/`jev-1.13-free` returned 400 and were parked as not a dependency.
+- **Why:** billing/availability; no dependency.
+- **Status:** **PARTIAL** — decision models remain parked/obsolete; the Ember step is still an open route question.
+- **Recommendation:** low-cost **revisit** only if choosing the Muse/OpenCode Go routing; zero impact on current pipeline.
+
+#### T-08 · Headless DeepSeek/Muse sessions open no tmux window
+- **Date:** 2026-11-12
+- **Sources:** `docs/reference/AGENTS.md` (§ "Windows are only for codex, claude and agy routes"); board M-0743/M-0744; transcript `builder-11 setup` (`msg_1d1d43b49001h7Pz88nvFTfbwK`, 2026-11-12): "that's a regression in automation, but JR accepted the trade-off when choosing 'create the session, no window'"; `.opencode/plugins/mu-sessions/tui.js`.
+- **What traded:** direct window control/visibility for headless `opencode run` sessions (a background OpenCode session plus log file; TUI tab plugin added as mitigation).
+- **Why:** harness/route and quota choice; the launcher could not open a TUI tab in a running window (M-0743/M-0744).
+- **Status:** **Y**.
+- **Recommendation:** **LEAVE** — the session-tab plugin covers visibility; revisit only if a richer operator UI is desired.
+
+#### T-09 · Board projected in append mode; dual-write, DLQ, duplicates still present
+- **Date:** cutover 2026-11-28; still in effect 2026-12-16
+- **Sources:** `docs/reference/AGENTS.md` coordination plane; `docs/done/AGENT_COORDINATION_V2_PLAN.md` §14; board M-2380; `data/coord/mu_coord.db` (read-only: 2,444 messages, 383 DLQ warnings, 45,695 pending deliveries; `status` shows 0 live leases/0 open tasks); board M-525 (duplicate numbers kept verbatim); M-5117.
+- **What traded:** a single render-mode source of truth for an append mirror kept until legacy listeners cycle out; direct-write projection uses `<board>.lock`; the bridge can fall back to appending on a coordination outage, so the Markdown board and `mu_coord` can diverge transiently and delivery backlog/DLQ grows. `CLAUDE.md`/`AGENTS.md` still keep `cat >>` guidance as advisory (M-2380).
+- **Why:** migration compatibility (legacy listeners and PC-2 bridge); per plan §14, render is switched only once legacy listeners cycle out.
+- **Status:** **PARTIAL** — render mode is implemented and selectable (`MU_COORD_PROJECTION_MODE=render`), default still `append`; DLQ/pending deliveries are non-zero.
+- **Recommendation:** **REVISIT NOW** (operational, not model-capability): switch to render projection once listener inventory is confirmed on `agent_board_inbox --watch`, clean the DLQ/pending backlog, and drop the `cat >>` guidance.
+
+#### T-10 · Board archive is git-ignored; duplicate message numbers stay verbatim
+- **Date:** 2026-11-10 onward
+- **Sources:** board M-255/M-260, M-525/M-544; `tools/agent_board_rotate.py`; `docs/reference/AGENTS.md` shared tools; `docs/agent_board_archive/` (29 files, 9.5 MB).
+- **What traded:** board history outside git (archive lives only on this checkout) and stable references over renumbering duplicate M-numbers; rotation is deferred while a build wave is active and old closed messages are moved (kept for open claims/handoffs/questions).
+- **Why:** repo size / append-only stability, and listener compatibility with moving archives.
+- **Status:** **Y**.
+- **Recommendation:** **LEAVE** the verbatim/no-renumber rule; ensure the git-ignored archive is backed up outside the repo.
+
+#### T-11 · `commit_paths` temporary-index hunk commit helper + heuristic sweep check
+- **Date:** 2026-11-17 onward (incidents `7773aec9`, `057715c1`)
+- **Sources:** `AGENTS.md` "Committing a shared file"; board M-1923, M-1930, M-1931, M-2086, M-2597; `tools/commit_paths.py`.
+- **What traded:** plain `git commit --only` simplicity for a custom hunk-splicing helper in a temporary index, because `--only` commits the whole working-tree file and swept another session's hunks twice. The post-hoc `--check` comparison is a best-effort heuristic (`M-2597` shows only the two-place heuristic warning).
+- **Why:** concurrent sessions sharing one main checkout and `PROJECT_SPEC.md` edits.
+- **Status:** **Y**.
+- **Recommendation:** **LEAVE** while the shared checkout model persists; a stricter `--check` or per-session worktree for spec edits would remove residual sweep risk.
+
+---
+
+### B. Newsroom, fact gate and writing quality
+
+#### T-12 · Record-book reconcile one-directional workaround (superseded by D2)
+- **Date:** 2026-11-12
+- **Sources:** `OPEN_DECISIONS.md` D2; commit `8fbac3e3`; `docs/reference/OPEN_DECISIONS.md` §D2 evidence (`newsroom/db_tools.py`, `newsroom/swarm_dispatcher.py:446/2403`, `newsroom/press_facts.py:507`, `server/history_api.py`, `engines/records_engine.py:14`); `PROJECT_SPEC.md` §2.9; board `fix-records-d2-surfaces` (M-1013).
+- **What traded:** a model-facing choice between patching one surface (make a recorded line only worsen a mark, to fix Davis without a policy ruling) and one shared bidirectional rule. D2 ruled the season line always owns the record and made the helper bidirectional; the narrow fix was wrong.
+- **Why:** missing policy authority at first; four surfaces read the record book differently.
+- **Status:** **OBSOLETE** — superseded by D2; helper retained with the policy parameter only for reversal.
+- **Recommendation:** **OBSOLETE**; keep the shared helper, do not reopen.
+
+#### T-13 · Creative texture: invented quotes, access, scenes allowed where canonical data leaves room
+- **Date:** recorded 2026-11-12; editorial rule; pilot-only no-invention policy withdrawn
+- **Sources:** `PROJECT_SPEC.md` §1 (line 15); `docs/done/V3_DOSSIER_EVALUATION.md` :45, :151, :155; `tools/dossier_pilot.py:24-28,215`; `tools/dossier_cards.py:119`; `PRESS_CONFERENCE_PLAN.md` S3; `VOICE_AGENTS_FEASIBILITY.md:231`.
+- **What traded:** strict strict-verifiability/no-invention (removed pilot-only policy) for journalistic realism: writers may invent quotes, private reporting access, scenes, dialogue and unrecorded plays, but must not invent canonical numbers or contradict scores/stats/identity/chronology. The regex audit checks structure/clichés/counts only — it cannot detect wrong records, misidentified players or invented quotes. For press conferences the coach is quoted only from his transcript; the general writers' shared rule still permits invented quotes elsewhere.
+- **Why:** JR's editorial rule; the stricter pilot-only film-session rewrite conflicted with the production task contract; creative texture alone is not a factual failure.
+- **Status:** **Y `[JR-ratified]`** — now more consequential because voice synthesis with real names makes "what is said" the remaining risk.
+- **Recommendation:** **REVISIT NOW.** With better models, a grounded fact-check/quote-provenance gate can keep the texture while catching wrong records/quotes; at minimum re-decide whether invented quotes under real names remain acceptable in voiced media.
+
+#### T-14 · Fact-gate subject-resolution heuristic (`will`)
+- **Date:** 2026-11-13
+- **Sources:** OpenCode transcript `U1: fact gate accepts true lines` (`msg_1d6c317980013PYzIzFyDSG0X5`, seq 299, 2026-11-13): "can resolve as a subject; this follows the plan's 'extend the pattern', flagged as a known trade-off"; `newsroom/fact_gate.py`.
+- **What traded:** recall/precision in the fact gate — a pattern that can resolve "will" as a subject accepts some true lines at the cost of potential false accepts/false rejects; the transcript records it as a known trade-off rather than building a parser.
+- **Why:** plan asked to extend the existing pattern; cheap heuristic vs a semantic checker.
+- **Status:** **Y** (unless superseded by later fact-gate work — no evidence of replacement in the docs).
+- **Recommendation:** low-cost **revisit** with an LLM/structured fact gate; keep deterministic checks as fast pre-filter.
+
+#### T-15 · Press memory fact-gate rules: callback-only, conservative present tense, fuzzy week unverified, off-record forbidden
+- **Date:** 2026-11-13 (D20/D21), 2026-11-14 (D30), 2026-11-16 (D32)
+- **Sources:** `OPEN_DECISIONS.md` D20, D21, D30 (incl. 2026-11-17 extension), D32; commits `44f38bf1`, `202b6adc`, `9508fae5`, `997524c7`; `newsroom/press_facts.py:1576-1610`; board M-1828, M-1747/M-1759/M-1769.
+- **What traded:** D20/D21 kept remembered numbers out of THE FACTS and accepted only as a callback (a present-tense claim must match tonight's sheet); D32 resolved explicit "in week N" callbacks but deliberately left fuzzy references ("last week", "the opener", "after the bye") **unverified**, because reliable resolution would trade a real hole for false rejects; D30 forbids repeating off-record remarks on record. (Earlier U3 transcript note `msg_1d7a0dc67001EZmIlcbYyBrHg4`, 2026-11-14, records that memory numbers were handed to the model by design, later tightened.)
+- **Why:** gate's job is catching invented numbers; conservative side protects against false rejects/laundering.
+- **Status:** **Y `[JR-ratified]`**.
+- **Recommendation:** **LEAVE** D20/D21/D30 (safety rules). **REVISIT D32's fuzzy-phrase hole now**: a cheap LLM/date resolver can resolve "last week"/"the opener" for a callback and flag mismatches without the old false-reject tradeoff.
+
+#### T-16 · Press opener/answer caps accepted model overshoot; whole-sentence fallback trim
+- **Date:** 2026-11-13
+- **Sources:** `OPEN_DECISIONS.md` D23–D25; `newsroom/press_agents.py:114,1117,552`; commit `44f38bf1`; commit `d913e999`.
+- **What traded:** the model overshoots its word cap whatever cap it is given (at 240: 249–273 words); instead of enforcing a hard mid-sentence cut, opening budget stays 240 and fallback cuts to the last whole sentence (accepting slightly under the cap). Banned-ending rule widened to curly apostrophes and no-apostrophe spellings.
+- **Why:** model compliance/readability; whole sentences look better than mid-thought cuts.
+- **Status:** **Y `[JR-ratified]`**.
+- **Recommendation:** **LEAVE**; a stronger instruction-following model may make trims rarer, so re-checking the cap/trim behavior is harmless but low priority.
+
+#### T-17 · Template fallbacks, 4 s inbox budget, 10 s press wait before template
+- **Date:** 2026-11-09 → 2026-11-13
+- **Sources:** board M-0002/M-0005 (fallback share 26.5% → 6.0%, commit `bade682`); M-999 (placeholder GM opening line when call missed `INBOX_LLM_BUDGET_S = 4.0`); OpenCode transcript `Mu p8-09-presser (deepseek)` (`msg_1d32443eb001KKuGiMfXtNlyTk`, seq 1942, 2026-11-13): "page now waits up to 10 s for the model before the template; the 'Opening…'/'Hands going up…' status lines cover it"; D24 ending ban template fallback; `engines/gm_writer.py`, `engines/inbox/voice.py`.
+- **What traded:** guaranteed instant/consistent responses for prose quality: on a 4 s miss or failed/banned output, GM/press replies fall back to templates (a visible placeholder-style opening and template prose); press UI waits up to 10 s to reduce templates. The repeated-5-word rule fix cut fallback share from 26.5% to 6.0%, but templates remain by design for failures and a banned ending.
+- **Why:** latency budget and guaranteed non-empty replies; early model slowness.
+- **Status:** **Y** — improved, but placeholder/template fallbacks remain a user-visible quality floor.
+- **Recommendation:** **REVISIT NOW.** Faster/cheaper better models should allow a higher inbox budget or fewer template misses; measure template share on current models and treat any placeholder opening as a failure signal.
+
+#### T-18 · Social quality metric blind spot; P8-02 quality research running
+- **Date:** metric built/run owed 2026-11-18; research spawned 2026-12-16 (M-5102)
+- **Sources:** `docs/reference/P8_02_SOCIAL_MEASURE.md:134` ("trade-off the metric cannot see: the number is in prose, not digits"); `tools/social_quality_report.py`; HANDOFF M-5102; `docs/reference/AGENTS.md` social gates.
+- **What traded:** metric convenience over coverage — gates count distinct openers/trigrams, forward-looking shares and posts citing "3+ numbers" via digits, so a post citing numbers in prose is undercounted; persona spread and quality are measured by proxy rather than human read. The original P8-02 build was also gated on thresholds over a baseline archive.
+- **Why:** automatable measurements; limited human-review budget.
+- **Status:** **PARTIAL** — active research session `twitter-realism-research` is auditing tweets vs real NFL Twitter and evaluating scaffolding vs few-shot/retrieval vs LoRA/local fine-tune.
+- **Recommendation:** **REVISIT NOW** — align metrics with the in-flight research; better judge models can score realism on a sampled set and fix the prose-number blind spot.
+
+#### T-19 · Local SDXL "keep the face or paint the scene" limit — superseded by FLUX.2-klein-4B
+- **Date:** 2026-11-13 (FLUX follow-up 2026-11-14)
+- **Sources:** `docs/reference/ARTICLE_ART_EXPERIMENT.md` §5, §7, §9 (SDXL 1.0 first, then `FLUX.2-klein-4B`); `docs/reference/ART_AND_AUDIO_FEASIBILITY.md:16,152`; transcript `Mu exp-article-art-2 (deepseek)` (2026-11-13): "Identity portraits: face vs scene tradeoff", "not worth chasing: photoreal player faces (uncanny + identity risk)".
+- **What traded:** on SDXL, identity-preserving art could not also paint a scene; local weekly generation was rejected for faces ("not yet for the ones that need a face"), and the article page keeps Unsplash placeholders/fallbacks rather than waiting for art. The FLUX.2-klein follow-up showed multi-reference + edit-pass solves the identity-vs-scene conflict at $0/24 min GPU per week, but leaves a per-article human pick and a proposed vision/OCR banned-content gate not yet built.
+- **Why:** 2026-11-13 model capability (SDXL CLIP truncation/no face adapter) and no paid image key; later superseded locally.
+- **Status:** **OBSOLETE for the SDXL tradeoff**; adoption of the klein workflow (two-reader gate, edit pass) remains **open**.
+- **Recommendation:** **REVISIT ADOPTION** — with klein, the old "no face" limit is gone; the remaining cost is selection/gating, worth a small trial before canonical content volume.
+
+---
+
+### C. Madden pilot and PC operations
+
+#### T-20 · Pilot relies on OCR/screen-catalog heuristics rather than VLM understanding
+- **Date:** ongoing from 2026-11-10; active research 2026-12-16
+- **Sources:** `PROJECT_SPEC.md` pilot/steer sections; `docs/reference/MADDEN_PILOT.md`; `docs/reference/MADDEN_SPIKE_AGENT.md`; board M-1294/M-1373/M-1494 (deferred tail), M-4891/M-4892 (tile load proof), M-5103; `tools/madden_pilot/{screens,step_advance,win_agent,catalog}.py`.
+- **What traded:** deterministic catalog/OCR/guards (blast-radius safety on key presses, save guards, never press blind) for general screen understanding; unknown screens stop the run and OCR errors require hand-tuned band/box rules (header band fixes M-4409, M-4429, `pshd_0024`, tile OCR `M-3085`, dim/splash variants). Baseline pilot completion at 2026-11-12 was 126 runs / 80 ok / 46 stops (63%), 30–40 s per simmed week.
+- **Why:** local vision models were weak (T-05), and keyboard automation can corrupt saves; conservative stops were safer than guessing.
+- **Status:** **Y** — catalog + OCR still the live layer; `pilot-agentic-research` M-5103 is designing a VLM/structured-tool agent with the hard guards retained.
+- **Recommendation:** **REVISIT NOW** — combine modern VLM classification with the existing guards (e.g. VLM proposes screen, deterministic checks confirm; hard EXIT_MADDEN/save policy untouched) and/or fine-tune the small VLM on the 2,467 labelled frames.
+
+#### T-21 · MMC launch route kept; `--direct-exe` available but not preferred
+- **Date:** 2026-11-20, amended 2026-11-24
+- **Sources:** `OPEN_DECISIONS.md` D41; board M-2354, M-2431/M-2441 (crash was `M27_Unlockedv84B`, not the route), M-2405/M-2421 (MMC skip-copy trap), M-2433–M-2435; commit `4ae80ab6`.
+- **What traded:** an apparently simpler direct-exe launch for the MMC route that applies the current mod pack; the direct route skips `ModData` regeneration (would score the previous iteration) and the earlier crash attribution was wrong (the bad mod caused it). Every scored tuning iteration now must verify an applied unique version stamp (`mods.json` lists `iter<N>-<sha8>`).
+- **Why:** measurement validity (applied tree must match iteration) and corrected diagnosis.
+- **Status:** **Y**.
+- **Recommendation:** **LEAVE** — keep MMC for scored launches, keep `--direct-exe` for non-tuning convenience only.
+
+#### T-22 · Save-first `advance` redesign deferred behind a 20-line reader fix
+- **Date:** 2026-12-10
+- **Sources:** board M-4429 (and M-4426/4441/4444 context), M-4299; commit `c36ad9c4`; `tools/madden_pilot/header_band.py`/`jobs.py`; MADDEN_PILOT.
+- **What traded:** a larger save-first redesign — press advance → quit → read autosave header → decide → copy, with an explicit authoritative-file rule — was deferred to a `/propose` plan; JR chose the 20-line glued-header reader fix ((a)) now. The deferred design "would delete the whole 262/285-stop class, not just this shape" (M-4429).
+- **Why:** replay was blocked at week 5; a quick reader fix unblocked the run without a redesign.
+- **Status:** **Y** — the quick fix landed and corpus results improved (right-save stops 132 proved / 176 unproved, 99 removed per M-4409 batch), but week/OCR fragility remains.
+- **Recommendation:** **REVISIT NOW** — with more agent/token budget, execute the save-first plan; it removes a whole failure class and the OCR week as a decision input.
+
+#### T-23 · `pshd_0024` year-mismatch stop loosened (trust drawn year)
+- **Date:** 2026-12-10
+- **Sources:** board M-4409/M-4410/M-4411 (explicit "Trade-off on record" / "Trade-off for the recheck"); audit-c1; builder-195; `tests/test_madden_pilot_jobs.py`.
+- **What traded:** a frame whose OCR read the year wrong (`2028:`) but whose pixels drew `2026:WEEK` no longer stops when the live read agrees with the drawn year; additionally the drawn two-digit week was explicitly not added as a second signal (M-4299), accepting a weaker proof to avoid false stops. The explicit `head` reread receipt remains tested.
+- **Why:** 103 frames drew 2026 and read `2028:`; stopping on every OCR mismatch produced a large false-stop class.
+- **Status:** **Y** — audit-c1 flagged it for recheck; safety proof now rests on pixel reread at two upscales + save comparison.
+- **Recommendation:** **REVISIT FOR SAFETY** — a better OCR/VLM reader could restore a second independent signal (week + year) without the old false stops; confirm the tradeoff was accepted by audit or narrow it.
+
+#### T-24 · Pilot audit tail deferred (M-1281 M6–M10, L1–L13)
+- **Date:** 2026-11-13/14
+- **Sources:** board M-1293, M-1297, M-1302, M-1373, M-1388, M-1494; commits `209fac78`, `8fbf4603`, `31e63715`.
+- **What traded:** wave completion for defect closure: audit-c1 wave-0 items M6–M10 and L1–L13 were "deferred by name", with several left on the safe side as JR questions; later 8 CLOSED, 3 PARTIAL (M6, M7, L13), M9/L3/L5/L11/L12 unchanged and L10 doc caveats owed. This is a process tradeoff (explicit named deferral, not a silent cut) and mostly resolved later.
+- **Why:** wave time/session boundaries and open JR design questions.
+- **Status:** **PARTIAL (mostly historical)** — the named deferral process is now standard ("deferred items named, never silent"); individual low items may remain.
+- **Recommendation:** **LEAVE** — no material tradeoff left in this batch; verify the few PARTIAL/unmodified rows only if touching that pilot code.
+
+#### T-25 · EA offline mode warn-and-proceed; splash killed via EA process rule
+- **Date:** 2026-11-19
+- **Sources:** `OPEN_DECISIONS.md` D38; board M-2243/M-2246/M-2270; commit `6ebe710c`; `MADDEN_FAILURES.md` §8/retired refusals; `MADDEN_PILOT.md:678-679`.
+- **What traded:** earlier preflight refusals on EA offline mode / missing EADesktop (which blocked otherwise healthy launches) were relaxed to warnings after JR measured that the splash is dismissed once `Madden27.exe` exists (kill EALaunchHelper/EALauncher/EADesktop); the failure class kept in `madden_failures` as a retired refusal so old receipts classify.
+- **Why:** over-conservative guard false-refused a supported offline path; JR's measurement.
+- **Status:** **Y `[JR-ratified]`**.
+- **Recommendation:** **LEAVE** — measured rule works; keep evidence logging.
+
+#### T-26 · PC-2 lives offline behind a firewall; no EA cloud sync; branch handoff
+- **Date:** 2026-11-20
+- **Sources:** `OPEN_DECISIONS.md` D43, D44, D100; `docs/reference/PC2_RUNBOOK.md` §0; board M-2374/M-2407.
+- **What traded:** a second parallel Madden seat for independence/concurrency, at the cost of EA cloud sync from PC-2 (offline firewall), no shared builder/auditor quota benefit (work stays on PC-1), and branch-push handoff instead of direct `main` merges; saves/DB split with PC-1 as single league-week writer.
+- **Why:** shared quota means moving agents buys nothing; account contention and offline firewall solved a second seat.
+- **Status:** **Y `[JR-ratified]`**.
+- **Recommendation:** **LEAVE** — the rules remain coherent; revisit only if cloud sync or a third seat becomes useful.
+
+---
+
+### D. Tuning, progression and mods
+
+#### T-27 · Franchise Mod 2.2 supersim accepted as shipped, with noise and partial-coverage caveats
+- **Date:** 2026-11-24
+- **Sources:** `OPEN_DECISIONS.md` D45; board M-2442 (clean-pack 0.205, void iters), M-2468; `docs/reference/P4_06_SUPERSIM_TUNE.md`; `data/tuning/runs/sb22-narrow/`; `MADDEN_FAILURES.md` §8.
+- **What traded:** further tuning (and the full `--repeats 3` confirmation) for accepting 2.2 as shipped: score 0.205 against the 0.210 gate on one season/one sample, margin inside the ~0.02 noise; verified run reached week 7 (later runs to regular-season end), still no full season/offseason/played game. JR: "We can accept it as shipped"; no tuning planned.
+- **Why:** six-field space near-optimal as shipped; tuning iterations worse; the unlock mod had been skewing sims.
+- **Status:** **Y `[JR-ratified]`** — supersim uses Mu's own `franchise_supersim_b3487916` repack now; first league run is a baseline measurement (D48).
+- **Recommendation:** **REVISIT VIA BASELINE RUN** — measure the canonical baseline on full season/offseason/played-game coverage before treating 0.205 as final; no blind constant changes.
+
+#### T-28 · Supersim-only repack accepted; 275 encrypted legacy payloads (playbooks/FTC/Lua) unported
+- **Date:** 2026-11-28
+- **Sources:** `OPEN_DECISIONS.md` D47, D48; `docs/reference/FRANCHISE_MOD_2_2_INVENTORY.md`; `docs/reference/FRANCHISE_REPACK_SPIKE.md`; commits `78b45942`, `f0a3b41e`, `fe859485`; board M-2663, M-2701, M-2716, M-2729, M-2734.
+- **What traded:** full FranchiseMod 2.2 behavior for the supersim EBX half only: 275 legacy payloads (264 playbook XML, 4 `.ftc`, 7 `.lua`) are `FMENC001`-encrypted with no plaintext on disk and project rules forbid decrypting another author's mod; no author contact for a 3487916+ build. Supersim EBX governs simmed-week stats (what P4/P5 gate); playbooks/Lua mainly live playcalling/AI, while Mu's V2 engines own progression/contracts/depth/transactions. The 159 EBX assets (2,184 ops) were ported and read back.
+- **Why:** game update 3487916 broke the mod; encryption/ownership constraints; Mu could not wait.
+- **Status:** **Y `[JR-ratified]`** — standing rule: if a public 3487916+ release drops, capture its applied legacy payloads out of `ModData` before the next patch and run the one-file `import-legacy` probe; `MOD_BUILDING.md` was re-measured on 3491796 (Dec 8 update) showing mods still break per build.
+- **Recommendation:** **REVISIT NOW** — confirm which game build is live now (3491796 per `MOD_BUILDING.md`) and that the supersim repack/Mu Base pack still applies and passes `.mods.json` proof; if a public release or plaintext source exists, run the legacy import probes; also note 275-file batch import needs a single-boot command.
+
+#### T-29 · P6-05 freeze on accepted exceptions (A4.in_season, A4.offseason, A5, A1/A2)
+- **Date:** 2026-12-10 → 2026-12-14
+- **Sources:** `docs/reference/P6_05_FREEZE_DECLARATION.md`; `docs/reference/TUNING_LEDGER.md:106-107`; `docs/reference/TUNING_ACCEPTANCE_THRESHOLDS.md:204-231`; board M-4449 (A4 in-season accepted), M-4752 (scratch replay instead of walk), M-4764 (A5 accepted FAILED_SHORT), M-4776/M-4780; `data/tuning/acceptance_exceptions.json`; commits `cbe55573`, `a8c6ad5e` (M-4776), `6e369cc4`? (latter mod guard).
+- **What traded:** a clean rehearsal pass for freezing the incumbent constants: RPLY 2026–2028 window shows A4.in_season PASS only as **accepted exception** (2028 week 6 weekly engines killed, 5+ trades would be needed to fail; exact record keyed to DB/seasons/missing weeks/M-4449), A4.offseason **accepted exception not a pass** (12 executed vs 45–84 measured on old engine; JR accepted scratch replay evidence instead of a fresh walk), A5 **FAILED_SHORT accepted at freeze** (2027→28 pair 14.1%, cause expiring cohort shrink; revisit only if 3-season mean sustains <~19.9%; first lever RE-SIGN extension bar), A1/A2 FAIL with long-horizon fit recommending no constant change (seed-fragile fits; keep incumbent). 14 versions + fatrot-1 frozen, no constant changed.
+- **Why:** window length/time, old-engine data, seed-fragile search; freeze value outweighs a searched constant that fails revalidation; JR call to freeze incumbent constants even though window not clean.
+- **Status:** **Y** — freeze stands; A5 review trigger at canonical 2030 and again at 2034; `fatrot-1` added post-freeze 2026-12-14 (2,530 constants, 15 freezes).
+- **Recommendation:** **LEAVE** — respect freeze rules (no blind constant changes). Scheduled re-checks; if/when revisited, the A5 first lever is the RE-SIGN extension bar measured on scratch offseasons, and a longer window can replace the accepted exceptions with real evidence.
+
+#### T-30 · Long-horizon progression fit: simplified hazard primary, started proxy, RNG stream deferred
+- **Date:** 2026-12-11
+- **Sources:** `docs/done/LONG_HORIZON_PROGRESSION_FIT_PLAN.md` §2.6 item 3, S5/S12/R6/R9/Q1–Q7, §8; board M-4459 (JR answers); M-4494; `P6_05_FREEZE_DECLARATION.md` Run B.
+- **What traded:** a simplified exit hazard (primary, labelled projection-only, shared with live calibration) rather than replaying exits through `retirement_policy.evaluate_active_retirement`; coarse "started" proxy rather than own-position snap counts (REC/FRONT lumping may inflate shares); RNG-stream optimization **deferred by design** because a single sequential stream changes every draw and invalidates all fit baselines/live pins; snapshot-origin players get `entry_season ≈ first_replay_season − years_pro` with missed seasons invisible (flagged, not primary A1 cohort). Run B searched 29 tunables on 20 seasons × 5 seeds × 60 budget; no finalist beat incumbent on every seed → keep incumbent.
+- **Why:** speed/shared live calibration; data gaps; cost of re-baselining; short window makes search seed-fragile.
+- **Status:** **Y** — simplified hazard and proxies ship; RNG stream still deferred; Wave-0 gap spike remains the escalation gate.
+- **Recommendation:** **LEAVE** for now; revisit only if the Wave-0 census shows the simplified hazard gap is large or a longer canonical window makes the search meaningful.
+
+#### T-31 · In-house mod maintenance + version-stamp proof
+- **Date:** 2026-11-24 (D102); version stamp 2026-12-01 (D41 amended)
+- **Sources:** `OPEN_DECISIONS.md` D102, D41 (amended); board M-2614, M-2431/M-2441, M-2405/M-2421, M-2433–M-2435; commit `4ae80ab6`; `docs/reference/MOD_BUILDING.md` (re-measured on 3491796).
+- **What traded:** waiting for third-party author builds for a standing in-house rebuild job (with recipes/verification); and trusting a launch receipt for a scored tuning iteration for a unique version stamp in `Data/mods.json` after MMC was found to skip a copy when pack name matched (`b20790bd`), voiding run3's scores. MMC launch route kept (T-21).
+- **Why:** two game updates in a week broke `FranchiseMod2.2` and stopped tuning/shadow/Tier T for days; stale apply invalidated measurement.
+- **Status:** **Y `[JR-ratified]`**.
+- **Recommendation:** **LEAVE** — standing process; ensure the maintained-mod inventory covers builds 3491796+.
+
+#### T-32 · Prior pick curve tuning-gated; trade engine scope cuts and heuristics
+- **Date:** 2026-12-12/13
+- **Sources:** board M-4705, M-4707, M-4710, M-4715/M-4716, M-4717/M-4718, M-4723; commit `3a6f68d0` (prior pick-curve fallback), `c4976eae`, `9ef62c10`; `engines/trade_value.py`; `docs/reference/A4_OFFSEASON_GENERATION.md` §5.9; HANDOFF M-4707.
+- **What traded:** live-league trade values keep the flat parent pick curve because changing live behavior needs evidence: builder-215's stored prior pick curve applies only on `madden_tune_*` databases when no class has `actual_pick`; live keeps flat curve until its own `actual_pick` data exists (JR ratified Q2). Also out of scope/open: F4 pending-deals cap reservation (later decided "reserve within the stage", spawned builder-217; M-4723), token late picks for negative-value dumps out of scope (M-4707), volume gate methodology moved vs marked.
+- **Why:** a new walk has no `actual_pick` rows, so the pick curve was all zeros and draft-day trade volume collapsed (40–44 vs 45–84); live change without evidence was risky.
+- **Status:** **Y** — tuning gets prior curve; live still flat until data history exists. For the fresh canonical franchise the first live offseason also has no actual_pick data.
+- **Recommendation:** **REVISIT NOW before canonical franchise start** — decide whether live first offseason uses the prior curve or a designed seed curve rather than the flat parent; otherwise A4/trade realism repeats the 40–44-trade problem. Also confirm F4 staged reservation landed and recheck negative-value dump behavior.
+
+---
+
+### E. Data, metrics and platform correctness
+
+#### T-33 · Advanced metrics: 15 OK / 8 BLOCKED / 14 IMPOSSIBLE; one computable approximation ships
+- **Date:** 2026-11-10/11
+- **Sources:** board M-288, M-464 (JR: move conflicting metrics to BLOCKED), M-530 (commit `c50a159`); `docs/reference/MADDEN_STATS_AND_ADVANCED_METRICS.md` §4.3–4.5; `docs/done/MADDEN_STATS_INGEST_PLAN.md` Q3 (list impossible metrics as impossible, do not approximate); `MADDEN_STATS_INGEST_HANDOFF.md`.
+- **What traded:** metric completeness for honesty: 37 metrics become 15 OK / 8 BLOCKED / 14 IMPOSSIBLE; `stuff_rate_all_snaps` ships as `STUFFS / DOWNSPLAYED` (OK but not per-run snap); `coverage_rating_lite`, burn %, sack conversion, explosive rate, snap share and others are BLOCKED because Madden counters contradict the premise (e.g. `DEFTARGETS` 48,001 vs 14,117 targets; `RUSH10` 179 < `RUSH20` 306) and fields like targets/routes/air yards/separation/pressures do not exist in the save. Chosen alternative was "list them as impossible" instead of a plausible-looking approximation.
+- **Why:** Madden 27 save fields absent/inconsistent; approximation would look real to writers/fantasy.
+- **Status:** **Y**.
+- **Recommendation:** **LEAVE** — only revisit if a new game build/export exposes missing fields; do not resurrect BLOCKED approximations without new data.
+
+#### T-34 · Legacy name-keyed `db_handler` upsert merges same-name teammates with GREATEST
+- **Date:** 2026-12-05
+- **Sources:** board M-3734 (audit-cp F: `db/db_handler.py:406` merges two same-name teammates' stats with GREATEST; "out of scope unless still used for tuning DBs"), M-3736 (`hydrogen2-builder-135` wired the newer `load_season_lines`/`load_capture.load_weekly` path and left the legacy name-keyed upsert); code: `db/db_handler.py:406`; module imports in `pipeline/main.py`, `pipeline/batch_historical.py`, `pipeline/batch_menus.py`, `pipeline/resolve_player.py`, `pipeline/roster_scanner.py`, `pipeline/schedule_scanner.py`.
+- **What traded:** correctness of legacy season-stats inserts for an audit scope boundary: same-name teammates can have their counting stats merged by `GREATEST`, and the legacy path was left in place because it was believed to be unused or tuning-only. It is still imported by the old pipeline/main and batch/scanner modules.
+- **Why:** out-of-scope audit item; newer pipeline path replaced the weekly loaders.
+- **Status:** **Y** — the legacy module remains present and imported by several pipeline entry points; scope was never verified dead.
+- **Recommendation:** **REVISIT NOW** — verify whether any active/tuning path can still call `db_handler.insert_season_stats`; if yes migrate to the pgid/identity-keyed loader or delete the legacy path. Low effort, real data-integrity risk.
+
+#### T-35 · Snapshot-origin entry seasons, started proxy, missing nflverse datasets (hire quality etc.)
+- **Date:** 2026-11-13 and 2026-12-11
+- **Sources:** `docs/done/LONG_HORIZON_PROGRESSION_FIT_PLAN.md` §S5, R6, line 75; `docs/reference/P5_REPORT_READINESS.md` D3 line 98, line 319; `docs/reference/TUNING_ACCEPTANCE_THRESHOLDS.md` §4; `docs/reference/PROGRESSION_DEVELOPMENT_VERDICT.md`.
+- **What traded:** faithful real-NFL measurement for available-data proxies: snapshot-origin players approximate `entry_season` (missed seasons invisible, flagged, excluded from primary A1 cohort); "started" is a coarse-group proxy rather than own-position snap counts; nflverse has no contracts, GM/coordinator tenures, hire-quality or club cash/facility ledgers, so hire quality is "not scorable", HC changes stay the proxy, and several P5 features report rather than gate.
+- **Why:** public real-NFL data gaps and snapshot inflow; measuring now beat waiting for curated datasets.
+- **Status:** **Y** — D1–D4 of `P5_REPORT_READINESS` remain deferred design/data items.
+- **Recommendation:** **REVISIT** before treating P5 gates as final; a curated hire-quality dataset or position-slot replay is real work now that canonical start depends on V2/P5 readiness.
+
+#### T-36 · P5 design gaps: 2 features unmeasurable in shadow, 6 untuneable until data exists
+- **Date:** 2026-11-13 (inventory) and later P5 build
+- **Sources:** `docs/reference/P5_REPORT_READINESS.md` §0–§1, :56, :177, :262, :319–322; `docs/reference/TUNING_ACCEPTANCE_THRESHOLDS.md:507` (post-2034 deferral); `docs/done/PERSONALITY_EVOLUTION_PLAN.md` note.
+- **What traded:** full P5 feature validation for build-wave time: `scout_directors` and `media_voters` cannot be observed in a shadow season (design gap; `media_voters` never runs under `season_loop`, `scout_directors` board/report rows active-only), `coach_loop`/`player_loop` model behavior forced off by `MU_NO_LLM=1`, 12 features record evidence no reader reads, 3 keep evidence only in files, 6 §7.2 comparators did not exist, and 6 features cannot be tuned until missing inputs/columns exist (e.g. `staff_moves` tree-edge column, hire-quality/cash data). Post-2034 deferral for some comparator changes.
+- **Why:** time and missing schema/data; shadow-mode design limits.
+- **Status:** **Y** — partly improved (20/20 comparator report built 2026-11-12) but the structural gaps remain.
+- **Recommendation:** **REVISIT NOW** for pre-canonical readiness — add the missing `staff_moves` tree-edge column, decide the shadow measurement for `scout_directors`/`media_voters`, and build a real comparator or explicitly mark features REPORT_ONLY rather than leaving silent gaps.
+
+#### T-37 · `extract.py` Gemini screenshot extraction re-read / vote heuristics
+- **Date:** ongoing from 2026-10/13
+- **Sources:** `PROJECT_SPEC.md` §1.1 `extract.py` entry (re-read wrong row length / >40 chars / malformed number at model thinking; two-read row keeps copy highest above page bottom; ties re-read twice and voted; columns majority-voted across pages; wide pages paired by number/position with cross-checks; `--career` etc.).
+- **What traded:** deterministic parsing purity for Gemini-vision robustness heuristics; ambiguous rows are re-read at higher thinking/cost instead of failing or guessing, and some ambiguity is settled by position/voting heuristics.
+- **Why:** OCR/vision table extraction from screenshots is noisy; screenshots fade at page edges.
+- **Status:** **Y**.
+- **Recommendation:** **REVISIT LOW-COST** — modern vision models and structured OCR may lower re-read rates and misreads; run a small accuracy/cost comparison on existing captures before changing the pipeline.
+
+#### T-38 · Real NFL history loaded by hand; `madden_2036` archival-only, no new migrations
+- **Date:** 2026-11-11 / Q7
+- **Sources:** `docs/done/REAL_NFL_HISTORY_PLAN.md` Q7 (by hand for now; watcher step would touch `pipeline/watch_save.py` while other plans change it); board M-441 (`madden_2036` archival only for now; do not apply `2027_02_26`; 2037 terms stay a P3 question); `PROJECT_SPEC.md` §1 line 15 (loaded once per franchise DB by hand after first save load and before first season archive); `PROGRESSION_DEVELOPMENT_VERDICT.md:130`.
+- **What traded:** automation for avoiding watcher conflicts/risk: real-NFL history init is a manual step, and the old `madden_2036` universe gets no new migrations/term application and stays read-only.
+- **Why:** watcher file contention; archival safety.
+- **Status:** **Y**.
+- **Recommendation:** **LEAVE** now; make the manual `engines.nfl_history init` step part of the canonical-start checklist.
+
+#### T-39 · Fresh-save reset; obsolete code kept and marked for later deletion
+- **Date:** 2026-10-30 onward
+- **Sources:** `PROJECT_SPEC.md` §1 line 15; `AUDIT_LEDGER.md` §3b; `@AUDIT-STATUS: OBSOLETE_FRESH_SAVE` markers; board M-441.
+- **What traded:** repository cleanliness for audit safety/time: Mu's old 2026–2036 history discarded as inflated, old universe read-only in `madden_2036`, but teleport/old-history code remains in the repo marked obsolete for deletion by the audit plan after V3. This leaves dead-but-imported code and stale docs (e.g. T-34 legacy path).
+- **Why:** safe, auditable reset; deletion deferred until post-V3 audit plan.
+- **Status:** **PARTIAL** — reset done; obsolete code still present.
+- **Recommendation:** **REVISIT (PRUNE)** — schedule the post-V3 deletion/cleanup now that canonical work is near; stale imported paths are a live risk.
+
+#### T-40 · Franchise API user-offer scorer omits facility inputs
+- **Date:** 2026-12-07 (P5-12 built; M-3898/M-3902)
+- **Sources:** board M-3898 (`server/franchise_api.py:1160` `_score` still omits facility inputs as deferred in M-1261/M-1832), M-3902 (P5-12 acceptance met; facility wiring in transactions/contract context), M-1260/M-1248 context; `CLOSE_OUT_CHECKLIST.md` P5-12 row; `server/franchise_api.py:1150-1175`.
+- **What traded:** user-facing offer score parity for scope: `free_agency_engine` and transactions/contract context gained facility personal weights/sensitivities (veteran/family/travel, ego, room penalty, refusal), but the user-offer `_score` path in `franchise_api.py` still omits facility inputs, so the user's offer utility differs from the CPU/engine evaluation.
+- **Why:** deferred in earlier P5-12 waves; later builder closed the feature in engine paths but left the user scorer note.
+- **Status:** **Y** — deferred gap recorded on `main`.
+- **Recommendation:** **REVISIT NOW** — small parity fix; user-facing contract/free-agency offers in the canonical franchise will otherwise be scored by a different formula than the engine.
+
+#### T-41 · Post-draft ARS count validation deferred to final-state check; RESIGN 80-man gap
+- **Date:** 2026-12-15
+- **Sources:** board M-5002 (audit defect), M-5005/M-5007 (commit `fe02e9d3`: post-draft roster trim to 80, redraft ARS count deferred to final-state check, follow-on sign refusals suppressed), M-5032/M-5031 (RESIGN stage pushes SEA past 80 active; follow-on sign refusals family).
+- **What traded:** checking the ARS count at the redraft step for a quick fix to the 2027 UDFA save-writer defect (MIA 82 active); validation moved to the final-state check and follow-on refusals suppressed.
+- **Why:** root cause was cascade; final-state check catches it later.
+- **Status:** **Y** — open follow-up M-5032 for RESIGN past 80 active.
+- **Recommendation:** **LEAVE** (tracked bug being fixed); after the M-5032 fix, verify final-state check actually blocks 80+ active before canonical start.
+
+---
+
+### F. Faces, portraits, voice and presentation
+
+#### T-42 · Tier T facescan is texture-only: no mesh/hair/normal; 0.32 floor; in-game floor owed; tabled end-to-end
+- **Date:** 2026-11-13 → 2026-11-29
+- **Sources:** `docs/done/CYBERFACE_TIER_T_PLAN.md` §1 Out, §8 Q2/Q4, §9 build log; `OPEN_DECISIONS.md` D46, D101; `docs/reference/FACESCAN_PIPELINE_EXPLORATION.md:34`; `MOD_BUILDING.md:281`; board M-1838, M-2581, M-2598, M-2899, M-2898; commit `9890cf87`.
+- **What traded:** hair/geometry fidelity and full in-game validation for a texture-only pipeline: Tier T duplicates a shipped head and paints the AI headshot texture; inherits the base hair ("same haircut, different face"), ships no normal map, no mesh import (harness has no mesh command; MMC Editor window only); floor re-derived to 0.32 on 28 AI-target pairs (D46), Tier T generated players only, likeness target is AI headshot not real photo (D101); real-player `buf_12` is only a relative A/B; Blender→in-game conversion −11.4% means the in-game floor is still owed one measurement. Full 12-player r5 passed crash-free (0.2641 mean vs r2 0.0518; audit PASS M-2898), then JR tabled the working end-to-end pipeline 2026-11-29 to resume close-out work.
+- **Why:** harness scope/no mesh importer; hair separate asset; cost/complexity; PC build mismatch blocked the in-game floor measurement (M-2598); real-photo vs AI-target mix-up.
+- **Status:** **PARTIAL** — pipeline built and working end-to-end at r5; tabled; in-game floor still owed; aesthetics (hair/geometry) deliberately out of scope.
+- **Recommendation:** **REVISIT NOW** — canonical franchise approaches and generated players need faces; newer 3D/hair tooling and stronger matching models may lift the "same haircut" and likeness limits; at minimum take the owed in-game floor measurement and decide whether Tier M is worth it.
+
+#### T-43 · Portrait aging: "not good enough to ship"; cloud image editor untried
+- **Date:** 2026-11-13
+- **Sources:** `docs/reference/PORTRAIT_AGING_EXPERIMENT.md` §1, §5 (verdict: Route 1 keeps the man but barely ages; Route 2 ages/lightens but wrecks the picture; identity/aging trade 0.35/0.75), `docs/reference/PORTRAIT_AGING_EXPLORATION.md` :124; `OPEN_DECISIONS.md` D8 Q2/Q3 held; transcript `Mu exp-portrait-aging (deepseek)` (`msg_1d735be77001o08z3QLMF75KUF`, seq 1379, 2026-11-13): "the plumbing is fine and the route is fixable — the two models I tried are not worth fixing"; Gemini image-edit trial untried because of local-only/licensing preference and JR's word needed.
+- **What traded:** aging fidelity vs identity preservation (two 2026-11 models both failed the ship bar); cloud instruction-edit trial not run because it would upload real people's photos under a local-only preference.
+- **Why:** model capability (2026-11 SDXL/HRFAE; HRFAE priors) and photo-licensing/local-only constraint.
+- **Status:** **Y** — portrait pipeline pinned post-2034; new M-5101 portrait-pipeline session assessing production pipeline.
+- **Recommendation:** **REVISIT NOW** — modern instruction-editing/identity-preserving image models (e.g. FLUX edit / Gemini image edit) should be retried with JR's licensing say; this was the original reason JR pinned portraits post-2034.
+
+#### T-44 · Portrait pipeline pinned post-2034; one-portrait spike passed Route 2; new M-5101 assessment
+- **Date:** 2026-11-12/13 (pin), 2026-12-07 (spike), 2026-12-16 (M-5101)
+- **Sources:** `OPEN_DECISIONS.md` D8 (pin post-2034, then one-portrait spike option a; Q2/Q3 held); `docs/reference/P8_15_ONE_PORTRAIT_SPIKE.md` (Route 1 MFT does not reach Madden; Route 2 MMC texture replace `Mu_PortraitSpikeCoker.fbmod` PASS in-game on `ROSTER_LIST`/`PLAYER_CARD`; R4 new/unindexed portrait IDs deferred post-2034; framing defaults note); board M-5101/M-5115 (new portrait-pipeline plan session), M-5075.
+- **What traded:** production portrait pipeline deferred for aging uncertainty and risk; the spike took the cheaper existing-ID texture-replace route (Route 2) rather than MFT or new portrait IDs (adding new IDs needs duplicating ImageLibraryTexture/BRT/AssetMetaList; harness only replaces existing textures today). Framing/default scale for post-2034 pipeline still unfixed (`headroom_ratio` 0.05 vs vanilla ~17% headroom).
+- **Why:** JR pin after aging issues; harness lacked new-ID path; no production need before 2034 takeover at the time.
+- **Status:** **PARTIAL** — Route 2 spike passes; full pipeline held post-2034; M-5101 (2026-12-16) is now re-evaluating the full production pipeline and JR asked "in game portraits, has that been done?"
+- **Recommendation:** **REVISIT NOW** — active M-5101; with Route 2 proven and better portrait generation/conversion, the old post-2034 pin is being reconsidered for the canonical pre-start/roster build.
+
+#### T-45 · Voice: Gemini 3.8 TTS for named cast, Kokoro for players; 200-voice/two-speaker caps; likeness deferred
+- **Date:** 2026-11-14 (D31), 2026-11-19 (D34, D37)
+- **Sources:** `OPEN_DECISIONS.md` D31, D34, D37; `docs/reference/VOICE_AGENTS_FEASIBILITY.md` §4.1, §10; `docs/done/VOICE_CAST_SCAFFOLDING_PLAN.md`; `REGIONAL_ACCENT_POC_PLAN.md` D1; board M-2163/M-2165/M-2180/M-2200; `docs/reference/GEMINI_4_HYDROGEN_EVALUATION.md` etc.; `VOICE_AGENTS_FEASIBILITY.md:231` (invented quotes under real name risk).
+- **What traded:** a single vendor/route for all voices for cost/consistency: Gemini 3.8 TTS for ~64 named cast (measured $0.0117–0.0168/1k chars, mean $0.0143; streaming TTFA 1.14–1.70 s but two tail stalls at 135/137 s forcing pre-rendered fillers and 6–8 s retry), while players (2,847) exceed the 200 stored custom voices/project cap and stay on local Kokoro; player layer unsettled (Kokoro blends vs 217 en-US library voices). Duplex `gemini-3.8-live` connects 0.302 s / 0.717 s TTFA but rejects custom voices, so live duplex uses library voices only; multi-speaker capped at two prebuilt speakers, so custom-voice dialogue is synthesized per turn and concatenated. Named-broadcaster likeness allowed for private build but deferred to 2034 (D37).
+- **Why:** 200-voice cap, 1-year TTL, two-speaker cap, latency tail stalls, cost; local Kokoro free/no keys/ToS for players; privacy/voice-likeness stance.
+- **Status:** **Y `[JR-ratified]`** — production cast voices planned, player layer open, dialogue input design next.
+- **Recommendation:** **REVISIT NOW** for the players layer and multi-speaker/live caps: newer TTS models/APIs may raise voice slots and stream duplex with custom voices; quote-provenance gate matters more once voices are real-sounding.
+
+#### T-46 · Presentation harness: 49 `manual_or_deferred_step` movie/RES specs
+- **Date:** 2026-11-19
+- **Sources:** board M-2149 (build dry-run exit 0, 275 specs, 384 steps, 49 `manual_or_deferred_step`: 1 `flow_res`, 24 `movie_chunk`, 24 raw `.casrecord` movie `ebx_edit`), M-2150, M-2153 (audit-c1 M1: 49 deferred specs still gave `"ok": True`; later fixed to partial/ok false); `docs/done/OWNED_PRESENTATION...`/`docs/in_progress/DYNAMIC_PRESENTATION_*`; `tools/presentation_builder/build.py`; `OPEN_DECISIONS.md` D35; `FRANCHISE_MOD_2_2_INVENTORY.md` (RIFF-blocked EBX).
+- **What traded:** broadcast/HUD completeness for harness capability: `MmcHarness` lacks direct binary RES/movie import verbs (`import-legacy` + `export-mod --legacy` exists but unexercised for movie/res), so 49 of 275 specs are deferred and builds report partial; D35's explicit 17-path overwrite allow-list relaxed the absolute owned-prefix rule to allow in-place font/CBS replacement.
+- **Why:** harness missing binary RES/movie commands; D35 needed for original EA path replacements; scope/time.
+- **Status:** **PARTIAL** — 49 deferred specs remain; build now honestly marks partial; dynamic presentation work paused/in-progress files show activity.
+- **Recommendation:** **REVISIT** when finishing the broadcast stack: build/verify direct movie/RES import, or narrow the product claim to the 226 executable specs.
+
+#### T-47 · Model-invented `Mu Base` guard ("JR keeps that pack by hand"); removed
+- **Date:** 2026-12-15/16 (guard existed earlier; JR correction M-5075/M-5076; fix M-5080/M-5082)
+- **Sources:** board M-5075 (JR: "you should be able to install to mu base, as long as it's versioned, you should just notify me"), M-5076 (JR never made the rule), M-5077/M-5078, M-5080/M-5081/M-5082, M-5083 (audit-cp PARTIAL recheck), M-5084; commit `6e369cc4`; `tools/mod_builder/install.py`.
+- **What traded:** this is the inverse of a tradeoff — a model-authored safety rule justified by an attributed JR preference was discovered to be an invented constraint, and replaced with a versioned-only allowance + notification based on frozen ledger version in `data/tuning/frozen.json`. Good example for the register: model-made guardrails can outlive their (never-existing) authority.
+- **Why (former constraint):** accepted as "JR keeps that pack by hand" without checking.
+- **Status:** **OBSOLETE** — replaced by versioned `Mu Base` install at `6e369cc4` (audit-cp M-5083 had one MED + lows/nits open, owned by next builder; none rolled back).
+- **Recommendation:** **OBSOLETE** — close the audit-cp findings and keep the "never attribute a rule to JR without a citation" habit.
+
+---
+
+### G. Engines, roster, personality, UI, canon
+
+#### T-48 · Personality release-one scope drops; neutral placeholders; deferred traits
+- **Date:** 2026-11-07 → 2026-11-13
+- **Sources:** `docs/done/PERSONALITY_DEVELOPMENT_COACHING_PLAN.md` S14, :59, :322–323; `docs/reference/PERSONALITY_GENERATED_EFFECTS_DESIGN.md` :21, :38, :75–76, :124; `docs/reference/PERSONALITY_PANTHERS_SAMPLE.md` :43; board M-4513 (two traits deferred to future >5-trait cornerstone functionality); `PERSONALITY_CONTRACT_POLICY_PLAN.md` R2 (unknown evidence disables effect, no local approximation); `PERSONALITY_PLAN.md:226` (money/contention tradeoff preserves monotonicity only under documented coefficient limits).
+- **What traded:** live mechanical fidelity for not inventing unsupported coefficients: release one excludes physical ratings, wear, durability, health/recovery, ceilings, REVIEW odds, PT flags and live scheme installation; catalogue zero-valued effect placeholders are not approved coefficients; `WORKOUT_FANATIC` appears in preview with a deferred reason; `LEGACY_BUILDER/COASTING` retirement willingness deferred until baseline hazard/goals/offers/write authority exist (Q5; Q1/H1 later added some); unknown evidence disables contract effect; `scout_directors` etc. Note: `PERSONALITY_PANTHERS_SAMPLE` sliders are neutral `[5,5,5,5,5,5]` placeholders, not measurements; four unnamed/unnamed characters use `INVENTED-DRAFT`.
+- **Why:** missing inputs/coefficients; avoid unsupported training effects or forcing compensating slider changes; reviewable design.
+- **Status:** **Y** — some effects added later (contract ambition/relationships/development), but scope tags remain.
+- **Recommendation:** **REVISIT LOW** — if canonical sim needs richer personality consequences, extend only where inputs now exist; otherwise leave.
+
+#### T-49 · Mid-season coach review persists rows only on a firing
+- **Date:** 2026-11-18
+- **Sources:** OpenCode transcript `Mu builder-55 (deepseek)` (`msg_1ecc06038001ycZDjnU62NmKVA`, seq 203, 2026-11-18): "the mid-season phase only files a row for a firing (a retained coach's mid-season receipt is not persisted), because a non-fired row is the trigger the coordinator review and ready_to_hire are built on — a row per evaluated team mid-season would start coordinator reviews in week 8."
+- **What traded:** evidence completeness (retained-coach mid-season evaluations lack persisted rows) for not triggering coordinator reviews/hiring prematurely; a data model where presence of a row implies firing.
+- **Why:** existing trigger semantics; retrofitting would change coordinator review timing.
+- **Status:** **Y** (no later doc found changing it).
+- **Recommendation:** **LEAVE** unless a new persisted "evaluated, retained" status field is added to separate review evidence from firing events.
+
+#### T-50 · Coach progression out of scope; created coaches start at a modest Madden level
+- **Date:** 2026-11-10
+- **Sources:** `docs/done/COACH_SAVE_WRITES_PLAN.md` D9 line 46: created coaches start at a modest Madden level based on years coaching and grow later through coach progression, which is out of scope (was Q3).
+- **What traded:** coaching-carousel realism for scope: new head coaches are created with a modest Madden level, no in-save growth mechanic; growth deferred.
+- **Why:** scope/time and risk in save writer.
+- **Status:** **Y**.
+- **Recommendation:** **REVISIT** if the canonical league's long-run coaching quality needs progression; low urgency versus start-blocking items.
+
+#### T-51 · UI container flat at 1440; focus accessibility limitation remains
+- **Date:** 2026-11-12
+- **Sources:** `docs/done/UI_TYPE_AND_CONTAINER_PLAN.md` D5–D9 (:32), §11 :323 ("label text is now ≥4.5:1; the known limitation about focus remains"); board M-915 (850/820 scroll).
+- **What traded:** responsive width and full a11y for time: container fixed at 1440, tab bar wraps below 1200, only 203 text uses of `--gray-500` moved, focus limitation accepted and documented.
+- **Why:** scope of a type/container pass; accessibility follow-up separate.
+- **Status:** **Y**.
+- **Recommendation:** **REVISIT LOW** if UI polish/accessibility matters before the canonical front end is used for release.
+
+#### T-52 · Fictional canon `INVENTED-DRAFT`; Whitfield donor insertion deferred to pre-start
+- **Date:** 2026-12-11
+- **Sources:** board M-4500/M-4501/M-4513/M-4517/M-4589; `docs/CLOSE_OUT_CHECKLIST.md` §9 P7-08; `docs/canonical_profiles/` files; `PROJECT_SPEC.md` layout.
+- **What traded:** content completeness/authorial certainty for speed: cast and bonds are `INVENTED-DRAFT` pending JR rename/veto; Marcus Whitfield full donor insertion deferred to just before canonical start (P7-08, not DB-only); some traits deferred to future >5-trait roadmap; a player's fictional team placeholder explicitly nulled, not inferred (JR ruling M-4619).
+- **Why:** JR's timeline/veto retained; donor needs a genuinely spare FA record and pre-flight on a TUNE clone.
+- **Status:** **Y `[JR-ratified]`** — still on close-out checklist P7-08; canonical start approaching.
+- **Recommendation:** **CHECKLIST ITEM, NOT A MODEL REVISIT** — complete P7-08 before canonical start; no model-capability angle.
+
+---
+
+## 4. Pure JR rulings (no model compromise; excluded from the register)
+
+These are recorded decisions with no model tradeoff to revisit, listed so the boundary is explicit: fresh-save reset and 2026–2036 history discarded (`PROJECT_SPEC` §1); 2034 takeover and CPU years; dossier evaluation cancelled (2026-11-12) and Colab path retired (2026-11-13); `D1` merge resolution; `D4` fact-gate comment edit with drift; `D5` drop literal `JR` fallback; `D7` drafted cohort gate population; `D8` portrait pin/spike; `D10`/`D29` pilot timeout split; `D11`/`D12` run-dir reuse refusals; `D13` PROCEED WITHOUT PROGRESSION auto-confirm; `D14` LV2 quit route; `D15` fail-soft; `D16` tuning deltas stay in Mu Tune; `D18`/`D19`/`D20`/`D21`/`D30`/`D32` counterpart-memory rulings (the compromises inside are registered T-15); `D22` GM per-call budgets; `D23`–`D28` press voice/form rules; `D33`/`D101` Tier T scope; `D35` 17-path overwrite allow-list; `D36` sanctioned reseed sha re-record; `D37` named voice likeness private build; `D38` EA offline mode; `D39` depth 6; `D40` baseline lineage; `D42` decision numbering; `D44` PC-2 shadow DB; `D45` accept 2.2 as shipped; `D46` Tier T floor 0.32; `D47`/`D48` league-run pause/release (the underlying partial-port compromise is T-28); `D100` PC-2 placement; `D102` maintain mods in-house; `D3` GLM "for now" is JR's call but the quality tradeoff it accepted is T-01/T-02.
+
+---
+
+## 5. Superseded and obsolete tradeoffs (do not revisit)
+
+- **T-12** record-book one-directional workaround — superseded by D2.
+- **T-07** Gemini decision models parked — no dependency; only if they return.
+- **T-21** `--direct-exe` not preferred — corrected attribution (bad mod, not route); MMC route stands.
+- **T-24** pilot audit deferred tail — 8 closed, 3 partial, remaining named; historical process record.
+- **T-47** `Mu Base` guard invented rule — replaced by versioned install (`6e369cc4`); close audit leftovers.
+- **T-19** SDXL identity-vs-scene limit — superseded locally by FLUX.2-klein-4B (adoption still open).
+- **T-42/T-43/T-44** are not obsolete: the 2026-11 pin was superseded in practice by the Dec 7 portrait spike and the M-5101 reassessment; that is why they sit on the revisit list.
+
+---
+
+## 6. Ranked "revisit now" shortlist
+
+Ranked by expected value now, specifically where the original constraint was model capability, tokens/context/quota, or deferred effort that more freedom/better models can now afford. (Operational items that are cheap but not model-capability driven follow at the end.)
+
+1. **T-01 — Short-call writing quality: GLM "for now" and the four unread sites.** Biggest cross-cutting quality lever (Agent Wire, press, inbox, memories, scouting, GM lines). The original deal was allowance-driven and a blind read is owed; run the §9 per-archetype prompt pass and a blind read on current/better models (GLM, DeepSeek, Gemini, Muse). More tokens/quota now exists to route by measured quality instead of one default. *Effort: low; impact: high.*
+2. **T-20 + T-05 — Agentic/VLM pilot instead of OCR/catalog heuristics + rejected 7B.** A 2026-11 7B VLM (49% kind / 17% selected) is not a test of Dec-2026 models; the repo has 2,467 labelled frames and active M-5103/M-5105 research. Keep the guards, let a VLM propose screens and fine-tune a small local model; the 63% completion baseline has large headroom. *Effort: medium; impact: high (PC time, fewer stops).*
+3. **T-22 — Save-first `advance` redesign.** Explicitly deferred to a plan; the quick fix only patched one OCR shape while the design "would delete the whole 262/285-stop class." With more agent capacity, write the plan and build it; removes week-OCR fragility and autosave ambiguity. *Effort: medium; impact: high.*
+4. **T-44 + T-43 + T-42 — Portraits and faces as canonical start approaches.** Three linked 2026-11 assumptions now due: portrait pipeline pinned post-2034 (spike passed Dec 7; M-5101 assessing now), aging models failed the bar with old SDXL/HRFAE and a cloud edit never tried, and Tier T is texture-only/tabled with an owed in-game floor. Better image/3D models and JR's renewed interest justify re-evaluating now. *Effort: medium; impact: high for canonical presentation.*
+5. **T-13 + T-15 + T-14 — Groundedness of writing: invented quotes and the fuzzy/heuristic fact gate.** The editorial rule allows invented quotes/scenes, while the regex audit cannot see wrong records or invented quotes; D32 leaves fuzzy week references unverified and the subject heuristic is a pattern. A modern LLM/structured fact gate plus quote provenance can close the truth gap without losing texture — especially once real-name voice makes "what is said" the risk. *Effort: low–medium; impact: medium–high.*
+6. **T-32 — Live prior pick curve gating before canonical franchise.** Tuning-only was right for an experimental change, but the live fresh franchise also has no `actual_pick` history for its first offseason (the exact 40–44 vs 45–84 trade-volume collapse). Decide a live prior/seed curve or a staged plan before start. *Effort: low; impact: medium–high.*
+7. **T-36 — P5 measurement gaps (2 unmeasurable features, 6 untuneable, missing columns/data).** Canonical start is gated on V2/P5 readiness; `staff_moves` tree-edge column, `scout_directors`/`media_voters` shadow observability, hire-quality dataset and missing comparators are concrete. Better models/tools can build/annotate these; leaving them deferred keeps 6 features untunable. *Effort: medium; impact: high for gating.*
+8. **T-40 — Franchise API user-offer scorer omits facility inputs.** Small deferred parity bug between engine and user-facing offer utility; fix now with more freedom before users make canonical free-agency decisions against a different formula. *Effort: low; impact: medium.*
+9. **T-34 — Legacy name-keyed `db_handler` GREATEST upsert.** Still imported by old pipeline entry points; same-name teammates can silently merge stats. Verify dead or migrate/delete; low effort, real correctness risk. *Effort: low; impact: medium.*
+10. **T-17 — Template fallbacks / 4 s budget / 10 s press wait.** User-visible placeholder openings and template prose remain. Faster/cheaper models make a higher inbox budget and fewer template misses practical; measure share on current models. *Effort: low; impact: medium.*
+11. **T-15 (D32) — Fuzzy week references in press memory.** Cheap dedicated evaluation: LLM/date resolution of "last week"/"the opener" callbacks should beat the false-reject tradeoff recorded in 2026-11; keep D20/D21/D30 safety rules. *Effort: low; impact: medium.*
+12. **T-45 — Voice players layer and custom-voice/multi-speaker caps.** Hybrid Gemini/Kokoro solution was forced by the 200 stored voice cap / 1-year TTL / two-prebuilt-speaker cap and live-duplex custom-voice rejection; the player layer is explicitly unsettled (Kokoro blends vs 217 library voices). Newer TTS APIs may lift caps; decide before production cast work. *Effort: low–medium; impact: medium.*
+13. **T-37 + T-19 — Extraction re-reads and article art adoption.** Modern vision models can cut `extract.py` re-read/vote cost and misreads; FLUX.2-klein-4B solved the old face-vs-scene limit and needs only the selection + vision/OCR banned-content gate trial. *Effort: low–medium; impact: medium.*
+14. **T-23 — `pshd_0024` loosened year-mismatch stop.** An explicit "trade-off on record" accepted after audit-c1 flagged it; better OCR/VLM can restore the second independent week signal without the false-stop class. Security/safety review item. *Effort: low; impact: medium (save integrity).*
+
+Also cheap and worth doing now, not model-capability-driven: **T-09** switch board projection to render mode / drain DLQ once listeners are confirmed on inbox-watch; **T-11** keep backup of git-ignored archive; **T-39** schedule prune of `OBSOLETE_FRESH_SAVE` code; **T-46** finish or narrow presentation stack claims; **T-41** finish the RESIGN 80-man fix before start; **T-38** put manual `nfl_history init` on the canonical-start checklist.
+
+---
+
+## 7. Closing note
+
+This register is evidence-based from the local conversation surfaces on 2026-12-16; it deliberately makes no code or spec changes. The two clearest patterns in the history are: (1) many model tradeoffs were *information* tradeoffs (unknown save fields, missing real-NFL datasets, unread quality sites, unmeasured floors) that newer models/measurements can now afford to close; and (2) almost every deferred item survived with a clear named trigger — the worth of re-reading them now is not that the old choices were wrong, but that the constraints (small local VLMs, quota-driven defaults, 2026-11 image/audio models, short evidence windows) have moved.
