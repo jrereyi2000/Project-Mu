@@ -1,0 +1,215 @@
+"""The player-portrait pack -> mod_builder recipe bridge (tools/portrait_pack.py, P8-15).
+
+Everything is offline: a tmp-path DDS root and build root, real 512x512 BC3 DDS bytes from the pure-Python
+converter, and a JSON library fixture. No harness, no PC, no `.fbmod` and no database.
+"""
+
+import csv
+import io
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+from PIL import Image
+
+from headshots.portrait_converter.converter import to_portrait
+from headshots.portrait_converter.dds import decode_dds_header
+from tools import portrait_pack
+from tools.mod_builder import recipe as recipe_mod
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+ASSET_A = "content/ui/ImageAssetLibraries/global/Portraits/PlayerPortraits/assets/plpo_AlphaOne"
+ASSET_B = "content/ui/ImageAssetLibraries/global/Portraits/PlayerPortraits/assets/plpo_BetaTwo"
+
+
+def _dds(width=512, height=512):
+    image = Image.new("RGBA", (64, 64), (90, 60, 40, 255))
+    buffer = io.BytesIO()
+    image.save(buffer, format="PNG")
+    return to_portrait(buffer.getvalue(), width=width, height=height, fmt="DDS_BC3")
+
+
+def _write_pack(dds_root, season, rows):
+    pack = portrait_pack.pack_dir(season, dds_root)
+    pack.mkdir(parents=True, exist_ok=True)
+    with open(pack / portrait_pack.MANIFEST_NAME, "w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=["portrait_id", "dds_file", "player_key", "name"])
+        writer.writeheader()
+        for portrait_id, dds_file, name in rows:
+            writer.writerow({"portrait_id": str(portrait_id), "dds_file": dds_file,
+                             "player_key": f"pg{portrait_id}", "name": name})
+    return pack
+
+
+def _write_library(path, assets=None, blocked_ids=None, *, as_list=False):
+    assets = assets if assets is not None else {6001: ASSET_A, 6002: ASSET_B}
+    payload = {
+        "source": "assetlibrary_playerportraits_brt, MmcHarness.exe ebx-dump, build 3491796",
+        "blocked_ids": blocked_ids or [],
+        "assets": [{"portrait_id": int(k), "asset": v} for k, v in assets.items()] if as_list
+        else {str(k): v for k, v in assets.items()},
+    }
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    return path
+
+
+@pytest.fixture
+def dds_root(tmp_path):
+    return tmp_path / "dds-root"
+
+
+@pytest.fixture
+def build_root(tmp_path):
+    return tmp_path / "builds"
+
+
+def test_build_writes_a_valid_recipe_and_work_dds(dds_root, build_root, tmp_path):
+    pack = _write_pack(dds_root, 2030, [(6002, "6002.dds", "Beta Two"), (6001, "6001.dds", "Alpha One")])
+    (pack / "6002.dds").write_bytes(_dds())
+    (pack / "6001.dds").write_bytes(_dds())
+    library = _write_library(tmp_path / "library.json")
+
+    report = portrait_pack.build_pack(2030, library, dds_root=dds_root, build_root=build_root)
+
+    assert report["slug"] == "portrait_pack_2030"
+    assert report["ops"] == 2
+    assert report["changed"] is True
+    assert report["dry_run"] is False
+    assert [p["portrait_id"] for p in report["portraits"]] == [6001, 6002]
+
+    build_dir = build_root / "portrait_pack_2030"
+    recipe = recipe_mod.load_recipe(build_dir / "recipe.json")
+    assert recipe_mod.validate(recipe) == []
+    assert recipe.slug == "portrait_pack_2030"
+    assert recipe.route == "harness"
+    assert [(op.kind, op.asset, op.get("file")) for op in recipe.ops] == [
+        ("texture-replace", ASSET_A, "work/6001.dds"),
+        ("texture-replace", ASSET_B, "work/6002.dds"),
+    ]
+    assert decode_dds_header((build_dir / "work" / "6001.dds").read_bytes())["format"] == "BC3"
+
+    # Idempotent: a second run changes nothing and rewrites no byte.
+    recipe_bytes = (build_dir / "recipe.json").read_bytes()
+    dds_bytes = (build_dir / "work" / "6001.dds").read_bytes()
+    again = portrait_pack.build_pack(2030, library, dds_root=dds_root, build_root=build_root)
+    assert again["changed"] is False
+    assert (build_dir / "recipe.json").read_bytes() == recipe_bytes
+    assert (build_dir / "work" / "6001.dds").read_bytes() == dds_bytes
+
+
+def test_dry_run_reports_the_plan_and_writes_nothing(dds_root, build_root, tmp_path):
+    pack = _write_pack(dds_root, 2030, [(6001, "6001.dds", "Alpha One")])
+    (pack / "6001.dds").write_bytes(_dds())
+    library = _write_library(tmp_path / "library.json")
+
+    report = portrait_pack.build_pack(2030, library, dds_root=dds_root, build_root=build_root, dry_run=True)
+
+    assert report["dry_run"] is True
+    assert report["changed"] is True
+    assert report["ops"] == 1
+    assert not build_root.exists()
+
+
+def test_an_unmapped_portrait_id_is_refused_before_any_write(dds_root, build_root, tmp_path):
+    pack = _write_pack(dds_root, 2030, [(6001, "6001.dds", "Alpha One"), (7777, "7777.dds", "Unknown")])
+    (pack / "6001.dds").write_bytes(_dds())
+    (pack / "7777.dds").write_bytes(_dds())
+    library = _write_library(tmp_path / "library.json")
+
+    with pytest.raises(portrait_pack.PortraitPackError, match="no asset in the library for portrait_id 7777"):
+        portrait_pack.build_pack(2030, library, dds_root=dds_root, build_root=build_root)
+    assert not build_root.exists()
+
+
+def test_coach_range_and_blocked_ids_are_refused(dds_root, build_root, tmp_path):
+    pack = _write_pack(dds_root, 2030, [(5400, "5400.dds", "Coach ID")])
+    (pack / "5400.dds").write_bytes(_dds())
+    library = _write_library(tmp_path / "library.json", {5400: ASSET_A})
+    with pytest.raises(portrait_pack.PortraitPackError, match="coach portrait range"):
+        portrait_pack.build_pack(2030, library, dds_root=dds_root, build_root=build_root)
+
+    pack = _write_pack(dds_root, 2031, [(6001, "6001.dds", "Blocked")])
+    (pack / "6001.dds").write_bytes(_dds())
+    library = _write_library(tmp_path / "library.json", {6001: ASSET_A}, blocked_ids=[6001])
+    with pytest.raises(portrait_pack.PortraitPackError, match="blocked_ids"):
+        portrait_pack.build_pack(2031, library, dds_root=dds_root, build_root=build_root)
+    assert not build_root.exists()
+
+
+def test_duplicate_ids_and_shared_assets_are_refused(dds_root, build_root, tmp_path):
+    pack = _write_pack(dds_root, 2030, [(6001, "6001.dds", "One"), (6001, "6002.dds", "Duplicate")])
+    (pack / "6001.dds").write_bytes(_dds())
+    (pack / "6002.dds").write_bytes(_dds())
+    library = _write_library(tmp_path / "library.json", {6001: ASSET_A, 6002: ASSET_B})
+    with pytest.raises(portrait_pack.PortraitPackError, match="duplicate portrait_id"):
+        portrait_pack.build_pack(2030, library, dds_root=dds_root, build_root=build_root)
+
+    pack = _write_pack(dds_root, 2031, [(6001, "6001.dds", "One"), (6002, "6002.dds", "Two")])
+    (pack / "6001.dds").write_bytes(_dds())
+    (pack / "6002.dds").write_bytes(_dds())
+    library = _write_library(tmp_path / "library.json", {6001: ASSET_A, 6002: ASSET_A})
+    with pytest.raises(portrait_pack.PortraitPackError, match="also mapped by portrait 6001"):
+        portrait_pack.build_pack(2031, library, dds_root=dds_root, build_root=build_root)
+    assert not build_root.exists()
+
+
+def test_a_bad_dds_is_refused(dds_root, build_root, tmp_path):
+    pack = _write_pack(dds_root, 2030, [(6001, "6001.dds", "Small")])
+    (pack / "6001.dds").write_bytes(_dds(width=256, height=256))
+    library = _write_library(tmp_path / "library.json")
+    with pytest.raises(portrait_pack.PortraitPackError, match="256x256"):
+        portrait_pack.build_pack(2030, library, dds_root=dds_root, build_root=build_root)
+
+    pack = _write_pack(dds_root, 2031, [(6001, "6001.dds", "Missing")])
+    with pytest.raises(portrait_pack.PortraitPackError, match="does not exist"):
+        portrait_pack.build_pack(2031, library, dds_root=dds_root, build_root=build_root)
+
+    pack = _write_pack(dds_root, 2032, [(6001, "../escape.dds", "Escape")])
+    with pytest.raises(portrait_pack.PortraitPackError, match="plain .dds file name"):
+        portrait_pack.build_pack(2032, library, dds_root=dds_root, build_root=build_root)
+    assert not build_root.exists()
+
+
+def test_library_accepts_a_list_and_the_build_root_comes_from_mu_mod_builds(dds_root, tmp_path, monkeypatch):
+    pack = _write_pack(dds_root, 2030, [(6001, "6001.dds", "Alpha One")])
+    (pack / "6001.dds").write_bytes(_dds())
+    library = _write_library(tmp_path / "library.json", as_list=True)
+    monkeypatch.setenv("MU_MOD_BUILDS", str(tmp_path / "mods"))
+
+    report = portrait_pack.build_pack(2030, library, dds_root=dds_root)
+
+    assert report["build_dir"] == str(tmp_path / "mods" / "portrait_pack_2030")
+    assert (tmp_path / "mods" / "portrait_pack_2030" / "recipe.json").is_file()
+
+
+def test_cli_help_dry_run_and_error_exit_code(dds_root, build_root, tmp_path):
+    help_result = subprocess.run(
+        [sys.executable, "-m", "tools.portrait_pack", "build", "--help"],
+        cwd=REPO_ROOT, capture_output=True, text=True,
+    )
+    assert help_result.returncode == 0, help_result.stderr
+    assert "--library" in help_result.stdout and "--dry-run" in help_result.stdout
+
+    pack = _write_pack(dds_root, 2030, [(6001, "6001.dds", "Alpha One")])
+    (pack / "6001.dds").write_bytes(_dds())
+    library = _write_library(tmp_path / "library.json")
+    ok = subprocess.run(
+        [sys.executable, "-m", "tools.portrait_pack", "build", "--season", "2030",
+         "--library", str(library), "--dds-root", str(dds_root), "--build-root", str(build_root),
+         "--dry-run"],
+        cwd=REPO_ROOT, capture_output=True, text=True,
+    )
+    assert ok.returncode == 0, ok.stderr
+    assert json.loads(ok.stdout)["ops"] == 1
+    assert not build_root.exists()
+
+    bad = subprocess.run(
+        [sys.executable, "-m", "tools.portrait_pack", "build", "--season", "2030",
+         "--library", str(tmp_path / "missing.json"), "--dds-root", str(dds_root),
+         "--build-root", str(build_root)],
+        cwd=REPO_ROOT, capture_output=True, text=True,
+    )
+    assert bad.returncode == 2
+    assert "cannot read library" in bad.stderr
