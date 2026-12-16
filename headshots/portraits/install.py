@@ -26,12 +26,35 @@ coach's face must not be overwritten). With no `--range`, allocation is refused 
 reported under `needs_id`; nothing is written for it. An allocated ID is written back to the
 portrait's `manifest.json` through `store`.
 
+Production allocation uses the existing game portrait library (P8-15, `PORTRAIT_PIPELINE_PLAN.md` §2.5,
+U3):
+
+- `--library FILE` (with the required `--snapshot SNAP`, optional repeatable `--reserve FILE` and
+  `--limit N`) plans with `tools.portrait_slots.plan_allocations`: only existing library AssetIds that
+  are eligible for the snapshot (not live-referenced by a player/coach, outside the coach block, not
+  `blocked_ids`, not generic/shared (Q7), not reserved by stored manifests/earlier packs/`--reserve`,
+  not ambiguous) are handed out, candidate IDs ascending and targets by `player_key`. Existing IDs on
+  class manifests are validated against the library/snapshot too (a live player with the same `pgid`
+  may keep his slot = replace-in-slot); any invalid existing ID refuses the run before writing.
+  `--range` cannot be combined with `--library` (no arbitrary integer fallback). On a successful real
+  run it writes the allocated IDs back to the manifests and the `slots_<season>.json` receipt under
+  the portrait root (same shape as `tools.portrait_slots apply`); `--dry-run` writes nothing.
+- `--slots FILE` reads a precomputed slots receipt JSON (`{"rows": [...]}` or a list of rows) or a pack
+  `portrait_manifest.csv` (columns include `portrait_id` and `player_key`), and installs each approved
+  portrait with the slot assigned to its `player_key`; a portrait without a slot is reported under
+  `needs_id`. Malformed files, duplicate keys/IDs, a coach-block slot, and (with `--library`) a slot
+  not in the library, blocked, generic, or held by another live holder are refused before any write.
+  `--slots` performs no allocation and cannot be combined with `--range`.
+
 The run is idempotent: a second run installs nothing new, allocates nothing, and leaves
 `portrait_manifest.csv` byte-identical. `--dry-run` prints the plan and writes nothing (no DDS, no
-CSV, no manifest change).
+CSV, no manifest change, no receipt).
 
     python3 -m headshots.portraits.install --class-season 2030 [--range 6000-6200] [--dry-run]
                                            [--dds-root DIR]
+    python3 -m headshots.portraits.install --class-season 2030 --library FILE --snapshot SNAP
+                                           [--reserve FILE ...] [--limit N] [--dry-run]
+    python3 -m headshots.portraits.install --class-season 2030 --slots FILE [--dry-run]
 
 Env: MU_PORTRAIT_DIR (the portrait tree; default `<repo>/data/portraits`), read through `store`.
 """
@@ -41,12 +64,15 @@ import argparse
 import csv
 import io
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Any, Mapping
 
 from headshots.portrait_converter.converter import to_portrait
 from headshots.portraits import store
+from tools import portrait_pack, portrait_slots
+from tools.portrait_slots import PortraitSlotsError
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 #: Where the player packs live, relative to the DDS root: data/headshots/dds/players.
@@ -226,8 +252,382 @@ def _season(season: Any) -> int:
         raise ValueError(f"install: class season {season!r} is not a number") from None
 
 
+# --- library and slots modes (P8-15, §2.5, U3) -----------------------------------------------------
+def _reserve_paths(reserve: Any) -> tuple[Path, ...]:
+    """Normalize `--reserve` (one path or an iterable of paths) to a tuple of paths."""
+    if reserve is None:
+        return ()
+    if isinstance(reserve, (str, os.PathLike)):
+        return (Path(reserve),)
+    return tuple(Path(item) for item in reserve)
+
+
+def _positive_id(value: Any, where: str) -> int:
+    """A positive integer portrait ID (int or numeric string); refuse anything else."""
+    if isinstance(value, bool):
+        raise PortraitSlotsError(f"{where}: portrait_id {value!r} is not a positive integer")
+    if isinstance(value, int):
+        number = value
+    elif isinstance(value, str):
+        text = value.strip()
+        if not text.isdigit():
+            raise PortraitSlotsError(f"{where}: portrait_id {value!r} is not a positive integer")
+        number = int(text)
+    else:
+        raise PortraitSlotsError(f"{where}: portrait_id {value!r} is not a positive integer")
+    if number < 1:
+        raise PortraitSlotsError(f"{where}: portrait_id {value!r} is not a positive integer")
+    return number
+
+
+def _load_slots(path: Path | str) -> dict[str, int]:
+    """Read a slots receipt JSON or pack `portrait_manifest.csv`; return `{player_key: portrait_id}`.
+
+    Fail-closed: unreadable/malformed files, missing required fields, duplicate player keys, the same
+    portrait ID assigned to two keys and any slot inside the coach block raise `PortraitSlotsError`.
+    """
+    target = Path(path)
+    entries: list[tuple[str, Any]] = []
+    label = f"slots {target}"
+    if target.suffix.lower() == ".csv":
+        try:
+            with open(target, newline="", encoding="utf-8") as handle:
+                reader = csv.DictReader(handle)
+                fields = set(reader.fieldnames or [])
+                missing = {"portrait_id", "player_key"} - fields
+                if missing:
+                    raise PortraitSlotsError(
+                        f"{label}: CSV is missing column(s): {', '.join(sorted(missing))}")
+                for index, row in enumerate(reader, start=2):
+                    raw_key = row.get("player_key")
+                    if raw_key is None or not str(raw_key).strip():
+                        raise PortraitSlotsError(f"{label}: row {index} has no player_key")
+                    raw_id = row.get("portrait_id")
+                    if raw_id is None or not str(raw_id).strip():
+                        raise PortraitSlotsError(f"{label}: row {index} has no portrait_id")
+                    entries.append((str(raw_key).strip(), raw_id))
+        except OSError as exc:
+            raise PortraitSlotsError(f"cannot read {label}: {exc}") from None
+    else:
+        try:
+            data = json.loads(target.read_text(encoding="utf-8"))
+        except OSError as exc:
+            raise PortraitSlotsError(f"cannot read {label}: {exc}") from None
+        except ValueError as exc:
+            raise PortraitSlotsError(f"{label} is not JSON: {exc}") from None
+        if isinstance(data, Mapping):
+            rows = data.get("rows")
+            if not isinstance(rows, list):
+                raise PortraitSlotsError(f"{label}: 'rows' must be a list")
+        elif isinstance(data, list):
+            rows = data
+        else:
+            raise PortraitSlotsError(
+                f"{label} must be a JSON object with 'rows' or a list of rows")
+        for index, row in enumerate(rows):
+            if not isinstance(row, Mapping):
+                raise PortraitSlotsError(f"{label}: row {index} must be an object")
+            raw_key = row.get("player_key")
+            if raw_key is None or not str(raw_key).strip():
+                raise PortraitSlotsError(f"{label}: row {index} has no player_key")
+            raw_id = row.get("portrait_id")
+            if raw_id is None or (isinstance(raw_id, str) and not raw_id.strip()):
+                raise PortraitSlotsError(f"{label}: row {index} has no portrait_id")
+            entries.append((str(raw_key).strip(), raw_id))
+
+    slots: dict[str, int] = {}
+    id_owner: dict[int, str] = {}
+    start, end = COACH_PORTRAIT_RANGE
+    for key, raw_id in entries:
+        portrait_id = _positive_id(raw_id, f"{label} ({key})")
+        if key in slots:
+            raise PortraitSlotsError(f"{label}: player_key {key!r} appears twice; a slot must be unique")
+        if start <= portrait_id <= end:
+            raise PortraitSlotsError(
+                f"{label}: {key} is assigned portrait ID {portrait_id}, inside the coach portrait range "
+                f"{start}-{end}; coaches and players share one portrait library (MADDEN_COACH_RECORDS.md §4.2)")
+        if portrait_id in id_owner and id_owner[portrait_id] != key:
+            raise PortraitSlotsError(
+                f"{label}: portrait ID {portrait_id} is assigned to both {id_owner[portrait_id]} and "
+                f"{key}; two portraits cannot share a face")
+        slots[key] = portrait_id
+        id_owner[portrait_id] = key
+    return slots
+
+
+def _load_library_mapping(library: Any) -> tuple[dict[int, str], set[int]]:
+    """The library's `assets` and `blocked_ids` for per-slot validation (path or loaded mapping)."""
+    if isinstance(library, Mapping):
+        raw_assets = library.get("assets")
+        if not isinstance(raw_assets, Mapping):
+            raise PortraitSlotsError("library must be a path or the mapping returned by load_library")
+        assets: dict[int, str] = {}
+        for key, value in raw_assets.items():
+            portrait_id = _positive_id(key, "library assets")
+            if not isinstance(value, str) or not value.strip():
+                raise PortraitSlotsError(
+                    f"library assets: portrait_id {portrait_id} has no asset path")
+            assets[portrait_id] = value.strip()
+        blocked_raw = library.get("blocked_ids") or []
+        if not isinstance(blocked_raw, (list, tuple, set, frozenset)):
+            raise PortraitSlotsError("library blocked_ids must be a list")
+        blocked = {_positive_id(value, "library blocked_ids") for value in blocked_raw}
+        return assets, blocked
+    try:
+        loaded = portrait_pack.load_library(library)
+    except portrait_pack.PortraitPackError as exc:
+        raise PortraitSlotsError(str(exc)) from None
+    return dict(loaded["assets"]), set(loaded["blocked_ids"])
+
+
+def _pgid_text(value: Any) -> str | None:
+    if value is None or value == "":
+        return None
+    if isinstance(value, bool):
+        return str(value)
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, str):
+        return value.strip() or None
+    return str(value)
+
+
+def _validate_slots_against_library(slot_map: Mapping[str, int], library: Any, snapshot: Any,
+                                    manifests: Mapping[str, Mapping[str, Any]]) -> None:
+    """Fail-closed per-slot validation against the library and snapshot, before any write."""
+    if library is None:
+        return
+    assets, blocked = _load_library_mapping(library)
+    snap = portrait_slots.load_snapshot(snapshot)
+    player_refs, coach_refs = portrait_slots.snapshot_references(snap)
+    start, end = COACH_PORTRAIT_RANGE
+    for key in sorted(slot_map):
+        portrait_id = int(slot_map[key])
+        if start <= portrait_id <= end:
+            raise PortraitSlotsError(
+                f"slots: {key} is assigned portrait ID {portrait_id}, inside the coach portrait range "
+                f"{start}-{end}")
+        if portrait_id in blocked:
+            raise PortraitSlotsError(
+                f"slots: {key} is assigned portrait ID {portrait_id}, blocked by the library (blocked_ids)")
+        asset = assets.get(portrait_id)
+        if not asset:
+            raise PortraitSlotsError(
+                f"slots: {key} is assigned portrait ID {portrait_id}, which is not in the library")
+        if portrait_slots.is_generic_asset(asset):
+            raise PortraitSlotsError(
+                f"slots: {key} is assigned portrait ID {portrait_id}, a generic/shared library asset; "
+                "never overwritten")
+        if portrait_id in coach_refs:
+            raise PortraitSlotsError(
+                f"slots: {key} is assigned portrait ID {portrait_id}, used by a live coach portrait; "
+                "a player portrait cannot share a coach slot")
+        holders = player_refs.get(portrait_id) or []
+        if holders:
+            manifest = manifests.get(key) or {}
+            own_pgid = _pgid_text(manifest.get("pgid"))
+            holder_pgids = [_pgid_text(holder.get("pgid")) for holder in holders]
+            matches_own = (len(holders) == 1 and own_pgid is not None
+                           and holder_pgids[0] == own_pgid)
+            if not matches_own:
+                shown = ", ".join(sorted({str(pgid) for pgid in holder_pgids if pgid is not None}))
+                raise PortraitSlotsError(
+                    f"slots: {key} is assigned portrait ID {portrait_id}, referenced by live player(s) "
+                    f"(pgid {shown}) that are not this portrait's player")
+
+
+def _write_receipt(path: Path, payload: Mapping[str, Any]) -> bool:
+    """Write a slots receipt deterministically when its text changed; returns whether it wrote."""
+    text = json.dumps(payload, indent=2) + "\n"
+    if path.is_file():
+        try:
+            if path.read_text(encoding="utf-8") == text:
+                return False
+        except (OSError, UnicodeDecodeError):
+            pass
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_name(path.name + ".tmp")
+    temp.write_text(text, encoding="utf-8")
+    os.replace(temp, path)
+    return True
+
+
+def _write_plan_new(number: int, target: Path, manifest_path: Path, plan: list[dict],
+                    report: dict, dry_run: bool, log_fn: Any, needs_id: list[str],
+                    skipped_no_image: list[str], allocated: list[dict], needs_reason: str,
+                    receipt: tuple[Path, Mapping[str, Any]] | None = None) -> dict:
+    """Write a library/slots install plan: manifests, DDS, CSV and (library mode) the receipt."""
+    if dry_run:
+        if log_fn:
+            for item in plan:
+                log_fn(f"[portrait_install] would install {item['player_key']} as portrait "
+                       f"{item['portrait_id']} -> {target / (str(item['portrait_id']) + '.dds')}")
+            for key in needs_id:
+                log_fn(f"[portrait_install] {key} has no portrait ID and {needs_reason}: nothing written for it")
+            for key in skipped_no_image:
+                log_fn(f"[portrait_install] no {PORTRAIT_NAME} for {key} yet: skipped")
+        return report
+
+    if not plan:
+        if log_fn:
+            log_fn(f"[portrait_install] season {number}: no approved portrait to install")
+        return report
+
+    existing = _read_manifest(manifest_path)
+    new_rows: list[dict] = []
+    written_ids: set[int] = set()
+    for item in plan:
+        portrait_id = int(item["portrait_id"])
+        dds_file = f"{portrait_id}.dds"
+        source = store.portrait_dir(str(item["player_key"])) / PORTRAIT_NAME
+        try:
+            data = source.read_bytes()
+        except OSError:
+            skipped_no_image.append(str(item["player_key"]))
+            continue
+        texture = to_portrait(data, width=TEXTURE_SIZE, height=TEXTURE_SIZE, fmt=TEXTURE_FORMAT)
+        destination = target / dds_file
+        written = not (destination.is_file() and destination.read_bytes() == texture)
+        if written:
+            target.mkdir(parents=True, exist_ok=True)
+            destination.write_bytes(texture)
+        if item.get("write_manifest"):
+            manifest = store.load(str(item["player_key"]))
+            manifest["portrait_id"] = portrait_id
+            store.save(str(item["player_key"]), manifest)
+        existing_row = any(_as_id(row.get("portrait_id")) == portrait_id for row in existing)
+        if written or not existing_row:
+            written_ids.add(portrait_id)
+        new_rows.append({"portrait_id": str(portrait_id), "dds_file": dds_file,
+                         "player_key": item["player_key"], "name": item["name"]})
+
+    merged = _merge_rows(existing, new_rows)
+    _write_manifest(manifest_path, merged)
+    if receipt is not None:
+        _write_receipt(receipt[0], receipt[1])
+    installed = len(written_ids)
+    report["installed"] = installed
+    report["manifest"] = str(manifest_path) if manifest_path.is_file() else None
+    if log_fn:
+        log_fn(f"[portrait_install] season {number}: installed {installed} portrait(s) -> {manifest_path}")
+        if needs_id:
+            log_fn(f"[portrait_install] no ID and {needs_reason}: {', '.join(needs_id)}")
+        for entry in allocated:
+            log_fn(f"[portrait_install] allocated portrait {entry['portrait_id']} to {entry['player_key']}")
+    return report
+
+
+def _install_library(number: int, root: Path, dry_run: bool, log_fn: Any, *, library: Any,
+                     snapshot: Any, reserve_paths: tuple[Path, ...], limit: Any) -> dict:
+    """Install a class using U2's existing-library allocator (`--library`, `--snapshot`)."""
+    allocation = portrait_slots.plan_allocations(
+        number, library, snapshot, reserve_paths=reserve_paths, limit=limit, dds_root=root,
+    )
+    allocated_by_key = {str(row["player_key"]): int(row["portrait_id"])
+                        for row in allocation["allocated"]}
+    kept_by_key = {str(row["player_key"]): int(row["portrait_id"])
+                   for row in allocation["kept"]}
+
+    target = pack_dir(number, root)
+    manifest_path = target / MANIFEST_NAME
+    rows = store.iter_class(number)
+    skipped_unapproved = 0
+    skipped_no_image: list[str] = []
+    needs_id: list[str] = []
+    allocated: list[dict] = []
+    plan: list[dict] = []
+    for manifest in rows:
+        key = str(manifest.get("player_key") or "")
+        if not installable(manifest):
+            skipped_unapproved += 1
+            continue
+        if not (store.portrait_dir(key) / PORTRAIT_NAME).is_file():
+            skipped_no_image.append(key)
+            continue
+        name = str(manifest.get("name") or "")
+        if key in allocated_by_key:
+            portrait_id = allocated_by_key[key]
+            allocated.append({"player_key": key, "portrait_id": portrait_id})
+            plan.append({"manifest": manifest, "player_key": key, "portrait_id": portrait_id,
+                         "name": name, "write_manifest": True})
+        elif key in kept_by_key:
+            plan.append({"manifest": manifest, "player_key": key,
+                         "portrait_id": kept_by_key[key], "name": name, "write_manifest": False})
+        else:
+            needs_id.append(key)
+
+    report = {
+        "season": number,
+        "installed": len(plan) if dry_run else 0,
+        "skipped_unapproved": skipped_unapproved,
+        "needs_id": needs_id,
+        "allocated": allocated,
+        "pack_dir": str(target),
+        "manifest": str(manifest_path) if manifest_path.is_file() else None,
+        "dry_run": bool(dry_run),
+        "skipped_no_image": skipped_no_image,
+    }
+    receipt = None
+    if not dry_run:
+        receipt_path = Path(store.portrait_root()) / f"{portrait_slots.RECEIPT_PREFIX}{number}.json"
+        receipt = (receipt_path, {"season": number, "rows": allocation["rows"]})
+    return _write_plan_new(number, target, manifest_path, plan, report, dry_run, log_fn, needs_id,
+                           skipped_no_image, allocated, "no eligible library slot", receipt=receipt)
+
+
+def _install_slots(number: int, root: Path, dry_run: bool, log_fn: Any, *, slots: Any,
+                   library: Any, snapshot: Any) -> dict:
+    """Install a class from a precomputed slots file (`--slots` receipt JSON or pack CSV)."""
+    slot_map = _load_slots(slots)
+    rows = store.iter_class(number)
+    class_by_key = {str(manifest.get("player_key") or ""): manifest for manifest in rows}
+    _validate_slots_against_library(slot_map, library, snapshot, class_by_key)
+
+    target = pack_dir(number, root)
+    manifest_path = target / MANIFEST_NAME
+    skipped_unapproved = 0
+    skipped_no_image: list[str] = []
+    needs_id: list[str] = []
+    allocated: list[dict] = []
+    plan: list[dict] = []
+    for manifest in rows:
+        key = str(manifest.get("player_key") or "")
+        if not installable(manifest):
+            skipped_unapproved += 1
+            continue
+        if not (store.portrait_dir(key) / PORTRAIT_NAME).is_file():
+            skipped_no_image.append(key)
+            continue
+        if key not in slot_map:
+            needs_id.append(key)
+            continue
+        portrait_id = int(slot_map[key])
+        current = _as_id(manifest.get("portrait_id"))
+        write_manifest = current != portrait_id
+        if write_manifest:
+            allocated.append({"player_key": key, "portrait_id": portrait_id})
+        plan.append({"manifest": manifest, "player_key": key, "portrait_id": portrait_id,
+                     "name": str(manifest.get("name") or ""), "write_manifest": write_manifest})
+
+    report = {
+        "season": number,
+        "installed": len(plan) if dry_run else 0,
+        "skipped_unapproved": skipped_unapproved,
+        "needs_id": needs_id,
+        "allocated": allocated,
+        "pack_dir": str(target),
+        "manifest": str(manifest_path) if manifest_path.is_file() else None,
+        "dry_run": bool(dry_run),
+        "skipped_no_image": skipped_no_image,
+    }
+    return _write_plan_new(number, target, manifest_path, plan, report, dry_run, log_fn, needs_id,
+                           skipped_no_image, allocated, "no slot in --slots")
+
+
 def install(season: Any, *, id_range: tuple[int, int] | None = None, dry_run: bool = False,
-            dds_root: Path | str | None = None, log_fn: Any = print) -> dict:
+            dds_root: Path | str | None = None, log_fn: Any = print, library: Any = None,
+            snapshot: Any = None, reserve: Any = None, slots: Any = None,
+            limit: Any = None) -> dict:
     """Install the class's approved portraits as a DDS pack; return the report (plan §2.9).
 
     For every portrait of `store.iter_class(season)` that `installable` accepts: convert
@@ -236,6 +636,13 @@ def install(season: Any, *, id_range: tuple[int, int] | None = None, dry_run: bo
     `id_range` (inclusive, never an ID an earlier pack manifest names and never one in the coach
     block), and that ID is written back to the portrait's manifest; with no `id_range` it is reported
     under `needs_id` and nothing is written for it.
+
+    `library` (with `snapshot`, optional `reserve` paths and `limit`) switches to the existing-library
+    allocator (`tools.portrait_slots.plan_allocations`), validates every existing ID against the
+    library/snapshot, writes the allocated IDs back to the manifests and the `slots_<season>.json`
+    receipt, and refuses `id_range`. `slots` reads a precomputed slots receipt JSON or pack
+    `portrait_manifest.csv` and installs the slot assigned to each `player_key` (validated against
+    `library`/`snapshot` when given), refusing `id_range`, `reserve` and `limit`.
 
     The report is `{season, installed, skipped_unapproved, needs_id, allocated, pack_dir, manifest,
     dry_run, skipped_no_image}`: `installed` counts the portraits this run added or refreshed in the
@@ -252,6 +659,32 @@ def install(season: Any, *, id_range: tuple[int, int] | None = None, dry_run: bo
     target = pack_dir(number, root)
     manifest_path = target / MANIFEST_NAME
     limits = _check_range(id_range)
+    reserve_paths = _reserve_paths(reserve)
+    if library is not None and snapshot is None:
+        raise ValueError("install: --library requires --snapshot SNAP")
+    if library is None:
+        if snapshot is not None:
+            raise ValueError("install: --snapshot requires --library")
+        if reserve_paths:
+            raise ValueError("install: --reserve requires --library")
+        if limit is not None:
+            raise ValueError("install: --limit requires --library")
+    if slots is not None:
+        if limits is not None:
+            raise ValueError("install: --range cannot be combined with --slots; a slots file assigns "
+                             "the portrait IDs explicitly")
+        if limit is not None:
+            raise ValueError("install: --limit cannot be combined with --slots")
+        if reserve_paths:
+            raise ValueError("install: --reserve cannot be combined with --slots")
+        return _install_slots(number, root, dry_run, log_fn, slots=slots, library=library,
+                              snapshot=snapshot)
+    if library is not None:
+        if limits is not None:
+            raise ValueError("install: --range cannot be combined with --library; library allocation "
+                             "uses only existing eligible library IDs")
+        return _install_library(number, root, dry_run, log_fn, library=library, snapshot=snapshot,
+                                reserve_paths=reserve_paths, limit=limit)
 
     rows = store.iter_class(number)
     used = _used_ids(root)
@@ -411,10 +844,25 @@ def _parser() -> argparse.ArgumentParser:
                              "(outside the coach block 5324-5484); omit to install only portraits that "
                              "already carry an ID")
     parser.add_argument("--dry-run", action="store_true",
-                        help="print the plan; write no DDS, no CSV and no manifest change")
+                        help="print the plan; write no DDS, no CSV, no manifest change and no receipt")
     parser.add_argument("--dds-root", type=Path, default=None, metavar="DIR",
                         help="the root the pack goes under (default: the repo root, so "
                              "data/headshots/dds/players/pack_<N>)")
+    parser.add_argument("--library", type=Path, default=None, metavar="FILE",
+                        help="player-portrait library JSON (portrait_id -> game asset path); allocate "
+                             "only existing eligible library IDs (requires --snapshot; cannot be combined "
+                             "with --range)")
+    parser.add_argument("--snapshot", type=Path, default=None, metavar="SNAP",
+                        help="save snapshot JSON with players[].appearance.portrait_id and "
+                             "coaches[].portrait; required with --library")
+    parser.add_argument("--reserve", action="append", type=Path, default=[], metavar="FILE",
+                        help="extra reserved IDs for --library: slots receipt JSON, pack "
+                             "portrait_manifest.csv or JSON ID list/map (repeatable)")
+    parser.add_argument("--limit", type=int, default=None, metavar="N",
+                        help="with --library, cap how many new IDs are allocated (0 = assign none)")
+    parser.add_argument("--slots", type=Path, default=None, metavar="FILE",
+                        help="precomputed slots receipt JSON or pack portrait_manifest.csv assigning a "
+                             "portrait ID to each player_key; no allocation is performed")
     return parser
 
 
@@ -422,7 +870,8 @@ def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     try:
         report = install(args.class_season, id_range=args.id_range, dry_run=args.dry_run,
-                         dds_root=args.dds_root)
+                         dds_root=args.dds_root, library=args.library, snapshot=args.snapshot,
+                         reserve=args.reserve, slots=args.slots, limit=args.limit)
     except ValueError as exc:
         print(f"[portrait_install] {exc}", file=sys.stderr)
         return 2
