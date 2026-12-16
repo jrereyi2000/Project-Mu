@@ -205,17 +205,7 @@ aging) and Q3 (do real veterans age) are HELD, not answered** — JR: aging play
 so the design questions wait. **Needs for the spike:** a `Madden PC` claim, a scratch copy of a save, and JR at
 the in-game check (`docs/reference/PORTRAIT_AGING_EXPLORATION.md:148-160`; audit-16 M1).
 
-**P8-15 production pipeline — RECOMMENDED DEFAULTS APPLIED BY ORCHESTRATOR-19 / EXECUTE-PORTRAITS, PENDING JR
-(2026-12-16; not activated by JR).** The one-portrait spike passed in-game 2026-12-07
-(`P8_15_ONE_PORTRAIT_SPIKE.md`), and HANDOFF M-5171 relays only JR's "approved launching the portraits session
-now"; M-5131 left `PORTRAIT_PIPELINE_PLAN` Q1–Q8 to JR. The offline waves 1–3 were built on the plan's
-recommended answers pending his confirmation: Q1 would supersede the 2026-11-12 "post-2034" pin for the
-one-shot in-game portrait pipeline only (Q8 aging bands Q2/Q3 of D8 stays held); Q2 cosmetic `Mu Base` release
-receipt keeping the tuning freeze rule; Q3 guarded `PLYR_PORTRAIT` assignment only with `expect` guards and a
-`CAREER-TUNE-*` proof; Q4 canonical principals + one reviewed imported class first; Q5 match vanilla framing
-after PC measurement and a JR contact sheet (installation stays on `legacy` until measured); Q6 real photos
-local-only; Q7 retired existing-library slots only, one cumulative pack. **These await JR's answer; until then
-record them as pending, not decided.**
+**P8-15 production pipeline — DECIDED 2026-12-16 (JR; supersedes the pending recommended-defaults paragraph immediately above).** JR answered `PORTRAIT_PIPELINE_PLAN` Q1–Q8 on 2026-12-16: **Q1 yes** — activate the production portrait pipeline now (the 2026-11-12 post-2034 pin is superseded for this pipeline; aging bands Q2/Q3 of D8 stay held per Q8); **Q2** — the portrait pack is generated only when **all** portrait work is finished, then Mu tells JR it is done and he approves its installation; no pack build/install until then, and every `Mu Base` install needs JR's approval; **Q3 yes** — if the first real class import does not set `PLYR_PORTRAIT` correctly, use the guarded `expect`-guard queue and a `CAREER-TUNE-*` clone proof first, preferring replace-in-slot if the import sets a stable ID; **Q4 expanded** — portraits are regenerated **every season**: jersey swaps, continuity-aware hair/facial-hair swaps, jewelry additions gated by position/overall/popularity/personality, then the canonical age-up policy; base headshots from the CFB saves already discussed; generation is local ComfyUI preferred, else Antigravity subscription with Nano Banana 3 (no paid API tokens); a per-season Madden restart to load that season's pack is acceptable; design a year-keyed headshot storage structure; **Q5 pending JR's visual choice** — show both framing options (vanilla framing vs. smaller framing) via the separate `portrait-wave0-pc` comparison sheet; keep `legacy` as install default and refuse explicit `madden_portrait` while unmeasured; **Q6 local only** — real people's ESPN photos never enter a released `.fbmod`; **Q7 real-player slots only** — retired real-player slots, never shared generic slots; **Q8 answered already** — D8 aging Q2/Q3 stay held. The Q4 seasonal design is `docs/not_started/SEASONAL_PORTRAIT_PLAN.md` (proposal, awaiting JR approval; no pack build/install). The earlier recommended-defaults paragraph above is kept as the historical pending record and is no longer pending.
 
 ---
 
