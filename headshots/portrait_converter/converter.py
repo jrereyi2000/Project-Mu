@@ -11,7 +11,7 @@ from __future__ import annotations
 import io
 import os
 from pathlib import Path
-from typing import Sequence
+from typing import Any, Mapping, Sequence
 from PIL import Image
 
 from headshots.portrait_converter.dds import encode_dds
@@ -25,6 +25,7 @@ def frame_headshot(
     headroom_ratio: float = 0.05,
     bottom_padding_ratio: float = 0.0,
     side_margin_ratio: float = 0.03,
+    frame_profile: str | Mapping[str, Any] | None = None,
 ) -> Image.Image:
     """Frame and center a cutout headshot on a transparent canvas.
 
@@ -40,10 +41,29 @@ def frame_headshot(
         headroom_ratio: Top headroom margin as fraction of height (default 0.05 = 5%).
         bottom_padding_ratio: Bottom chin/chest padding as fraction of height (default 0.0).
         side_margin_ratio: Minimum side margin as fraction of width (default 0.03 = 3%).
+        frame_profile: Optional framing profile: None keeps the legacy 5%/3% contain fit, a
+            name such as "madden_portrait" (provisional, pending Wave-0 vanilla measurement) or
+            "legacy"/"default", or a profile mapping. Unknown names raise ValueError. Explicit
+            non-legacy keyword ratios override the profile's values.
 
     Returns:
         New RGBA PIL Image of exactly (width, height) with transparent background.
     """
+    # Imported lazily so `python -m headshots.portrait_converter.framing` does not pre-load the
+    # framing module through the package __init__ -> converter import chain.
+    from headshots.portrait_converter.framing import effective_framing
+
+    params = effective_framing(
+        frame_profile,
+        headroom_ratio=headroom_ratio,
+        bottom_padding_ratio=bottom_padding_ratio,
+        side_margin_ratio=side_margin_ratio,
+    )
+    headroom_ratio = params["headroom_ratio"]
+    bottom_padding_ratio = params["bottom_padding_ratio"]
+    side_margin_ratio = params["side_margin_ratio"]
+    scale_basis = params["scale_basis"]
+
     if image.mode != "RGBA":
         image = image.convert("RGBA")
 
@@ -65,7 +85,14 @@ def frame_headshot(
     avail_w = max(1.0, width * (1.0 - 2.0 * side_margin_ratio))
     avail_h = max(1.0, height * (1.0 - headroom_ratio - bottom_padding_ratio))
 
-    scale = min(avail_w / subj_w, avail_h / subj_h)
+    if scale_basis == "height":
+        # Fill the height below the headroom; a wide subject runs off the sides, centered.
+        scale = avail_h / subj_h
+    elif scale_basis == "width":
+        scale = avail_w / subj_w
+    else:
+        # Legacy contain fit: limited by whichever of width/height binds first.
+        scale = min(avail_w / subj_w, avail_h / subj_h)
     new_w = max(1, int(round(subj_w * scale)))
     new_h = max(1, int(round(subj_h * scale)))
 
@@ -92,6 +119,7 @@ def to_portrait(
     crop_box: tuple[int, int, int, int] | None = None,
     headroom_ratio: float = 0.05,
     bottom_padding_ratio: float = 0.0,
+    frame_profile: str | Mapping[str, Any] | None = None,
 ) -> bytes:
     """Convert raw image bytes (e.g. WebP) into portrait texture bytes.
 
@@ -107,6 +135,8 @@ def to_portrait(
         crop_box: Optional (left, top, right, bottom) pixel coordinates.
         headroom_ratio: Headroom padding ratio (default 0.05).
         bottom_padding_ratio: Bottom padding ratio (default 0.0).
+        frame_profile: Optional framing profile name/mapping (None = legacy defaults);
+            e.g. "madden_portrait" (provisional, pending Wave-0 vanilla measurement).
 
     Returns:
         DDS file bytes or raw RGBA bytes.
@@ -122,6 +152,7 @@ def to_portrait(
         crop_box=crop_box,
         headroom_ratio=headroom_ratio,
         bottom_padding_ratio=bottom_padding_ratio,
+        frame_profile=frame_profile,
     )
 
     fmt_clean = fmt.strip().upper()
@@ -185,6 +216,7 @@ def convert_headshots_batch(
     fmt: str = "DDS_BC3",
     limit: int | None = None,
     pattern: str = "*.webp",
+    frame_profile: str | Mapping[str, Any] | None = None,
 ) -> list[Path]:
     """Batch convert all matching headshots in an input directory.
 
@@ -223,7 +255,8 @@ def convert_headshots_batch(
     for f in files:
         target_name = f.stem + ext
         target_path = out_dir / target_name
-        convert_headshot_file(f, target_path, width=width, height=height, fmt=fmt)
+        convert_headshot_file(f, target_path, width=width, height=height, fmt=fmt,
+                              frame_profile=frame_profile)
         output_paths.append(target_path)
 
     return output_paths
