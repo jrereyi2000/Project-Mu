@@ -7,7 +7,7 @@ A row is a heading and a line of text (newest first on screen):
     JAGUARS SIGNED FREE AGENT (WR) DEVONTA TAYLOR TO 1 YEAR, $3.93M CONTRACT
     JAGUARS RELEASE (WR) JULIUS SLATON
 
-Headings and texts come from Apple Vision OCR, so the digit fixes of madden_capture.clean_week (T/I/L -> 1,
+Headings and texts come from Apple Vision OCR, so the digit fixes of the OCR digit map below (T/I/L -> 1,
 O -> 0) apply. Trade, re-sign and extension wording isn't confirmed at the console yet (plan §1, facts 7-8):
 those grammars are tolerant and anything they can't place is flagged, never dropped.
 """
@@ -23,7 +23,7 @@ TEAM_NICKNAMES = frozenset({
 
 TYPES = ("SIGNED", "RELEASED", "TRADED", "RE_SIGNED", "EXTENDED", "RESTRUCTURED", "OTHER")
 
-# Vision sometimes returns Cyrillic/Greek look-alikes inside Latin words (madden_capture.HOMOGLYPHS)
+# Vision sometimes returns Cyrillic/Greek look-alikes inside Latin words (mapped below)
 HOMOGLYPHS = str.maketrans("АВСЕНІЈКМОРЅТХУаеорсухіјΑΒΕΗΙΚΜΝΟΡΤΧΥΖ",
                            "ABCEHIJKMOPSTXYaeopcyxijABEHIKMNOPTXYZ")
 OCR_DIGITS = str.maketrans("TILO", "1110")
