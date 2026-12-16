@@ -78,9 +78,42 @@ overrides it. Sheet: `appearances/characters/crawford/previews/`, using
 - **Age variants:** 10s (the sheet is 18; play Book One at 15,
   clean-shaven and narrower), 20s (USC and the Panthers), 30s (the
   veteran).
-- **Dress:** see the style profile (next section, in progress with JR).
+- **Dress:** see the style profile (next section).
 - **Approved reference image:** `previews/crawford_base_20s.webp` ·
   **Avatar status:** none
+
+## Style profile
+
+*Approved by JR 2026-12-16.* **Inspiration: Devin Booker.**
+
+- **The ethos (core to the character, not just the clothes):** he is
+  always doing remarkable things and it never looks like he is trying or
+  spending any effort. Everything is going to work out and nothing looks
+  hard for him, the Vincent Chase register. Inside it may not feel that
+  way; to the world, that is how he presents.
+- **What he wears:** quiet luxury. Nice clothes that are blanks: a good
+  white T-shirt, cream trousers, a fine knit. A **capsule wardrobe** in a
+  neutral, earth-tone palette (cream, oat, olive, tobacco, black, washed
+  grey) where everything rotates with everything. Knitwear at the centre,
+  relaxed tailored trousers, leather and suede outerwear, one piece of
+  jewellery, classic silhouettes, no visible logos. The fit is the flex.
+- **Where it comes from:** the eye is Sloane's; the tailoring habit is
+  Julian's (twenty years of being fitted for television). Money was never
+  the limit; restraint is the choice.
+
+| Era | What he wears |
+|---|---|
+| **Book One, 15** | Already the best-dressed person in the athletic department (`FIXED-JR`, origin profile). School days: the Santa Margarita dress code done properly, shirt tucked, belt matched. After school: good blanks, a knit polo, a cream quarter-zip, straight-leg trousers or dark denim, clean white leather sneakers. Weekends: an old knit cardigan he lifted from Julian's broadcast wardrobe and kept. June tells him his outfit is bad (canon); he wears it anyway. No car yet. |
+| **Jr–Sr, 16–17** | The car bought with camp money (canon), kept spotless. A first leather jacket; one thin chain. Official-visit photos are the first time people post his clothes. |
+| **USC, 18–21** | NIL money changes the labels, not the palette: luxury-house knits and suede, tailored trousers, the first good watch he buys himself. Photographers start waiting for his walk into the Coliseum. |
+| **NFL, 21+** *(projected; lived when it happens)* | The same capsule at a higher price: tailored suits in tobacco, olive and cream for pressers, open-collar knits, a watch collection he can talk about for an hour. |
+
+- **Never:** logo-heavy streetwear, stacked jewellery, anything that looks
+  like effort.
+- **Tells:** sleeves pushed to the forearm, top button undone, white
+  sneakers that stay white.
+- **Contrast:** Davis also dresses well but loud and streetwear-forward,
+  the fashionista pushing the edge (his bible).
 
 ## Voice
 
