@@ -1,6 +1,7 @@
 # Project Mu: In-Game Portrait Pipeline Plan (P8-15)
 
-**Status:** approved by JR (2026-12-16); building, wave 1 of 3 offline (wave 4 is PC/JR). OFFLINE assessment only; no PC, Madden or pack write. Q1–Q8 applied as recommended defaults (see §8).
+**Status:** approved by JR (2026-12-16); building, wave 2 of 3 offline (wave 4 is PC/JR). OFFLINE assessment only; no PC, Madden or pack write. Q1–Q8 applied as recommended defaults (see §8).
+- **As built (wave 1):** U2 `tools/portrait_slots.py` also provides `inventory`, `--include-all`, `--dds-root`, `apply --dry-run/--out`; it never reassigns a reserved ID, so the optional `previous_holder` receipt field is omitted. U4 `tools/portrait_batch.py` also has `--backend NAME`; resume is a non-empty `passes` record plus an existing `portrait.png`, and live runs write `<portrait root>/review/batch_<season>_<UTC>.json`.
 **Builds on:** PROJECT_SPEC §2.20, [`P8_15_ONE_PORTRAIT_SPIKE.md`](../reference/P8_15_ONE_PORTRAIT_SPIKE.md),
 [`DRAFT_CLASS_IMPORT_AND_PORTRAITS_PLAN.md`](../done/DRAFT_CLASS_IMPORT_AND_PORTRAITS_PLAN.md) (built),
 [`PORTRAIT_AGING_EXPLORATION.md`](../reference/PORTRAIT_AGING_EXPLORATION.md),
@@ -430,3 +431,5 @@ Shared files (orchestrator only): `PROJECT_SPEC.md`, this plan, `CLAUDE.md`.
 | Unit | Wave | Branch | Worktree | Result | Merge |
 |---|---|---|---|---|---|
 | U1 | — | — | — | built before this session (`portrait-pipeline`, deepseek-v4.1-flash), 2026-12-16: `tools/portrait_pack.py` + `tests/test_portrait_pack.py`; 8 tests pass; PROJECT_SPEC layout entry added | pre-plan commit |
+| U2 | 1 | `u2-slots` | `.claude/worktrees/u2-slots` | `tools/portrait_slots.py` + `tests/test_portrait_slots.py`; 32 tests pass (with U1) | `a39918c6` |
+| U4 | 1 | `u4-batch` | `.claude/worktrees/u4-batch` | `tools/portrait_batch.py` + `tests/test_portrait_batch.py`; 29 tests pass | `f9398021` |
