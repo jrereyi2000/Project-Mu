@@ -46,10 +46,14 @@ are steered; everything else is what the sim gives.
 - **The current era (Bryce Young, Dave Canales) peaks whenever the sim
   says**: 2026 alone (a one-year flash) or as late as 2028. It does not
   have to get better than it is now; it only has to end.
-- **The fall is David Tepper's, not Young's or Canales's.** Owner
-  interference breaks a working team: for example Tepper forces Canales to
-  install a new offense that sinks Young's numbers, or starves/mismanages
-  the defense. Canales is fired for it and Young leaves; both careers
+- **The fall is David Tepper's, not Young's or Canales's.** Young gets
+  his **extension** after this season (not extending him would be
+  malpractice even for Carolina). Then **Tepper and Canales fall out and
+  Tepper forces Canales out**; the replacement coach is bad and installs a
+  bad offense; Young's numbers crater; Young is **traded** (or released)
+  with the extension's dead money left on Carolina's cap, which deepens
+  the fall. Comp: Carson Wentz, extended by the Eagles in 2019 and traded
+  in 2021 after a collapse amid coaching turmoil. Both men's careers
   survive elsewhere. Tepper's part is limited to the kind of conduct an
   owner is publicly criticised for and his real public record (the
   coaching carousel, meddling, the failed Rock Hill facility, the
@@ -76,7 +80,7 @@ are steered; everything else is what the sim gives.
   facility fights, a fan revolt, empty seats and league pressure pile up
   until he sells (comp: Dan Snyder selling the Commanders in 2023). The
   sale is in motion during the 2033 season and approved by league vote.
-- **The buyer: Jean-Raphael Irei** (JR's self-insert, real name, a Stan
+- **The buyer: Jean-Rafael Ereyi** (JR's self-insert, real name, a Stan
   Lee cameo): a software engineer and unicorn tech founder who leads the
   ownership group. **January 2034:** the new ownership cleans house and
   hires **Marcus Whitfield, 29, as head coach and GM with full control**;
@@ -183,7 +187,7 @@ are steered; everything else is what the sim gives.
   says; the fall is Tepper's (not Young's or Canales's); carousel; 0–17 in
   2031; Davis and Franklin in the 2032 draft; worst-not-historic 2033 for
   Crawford at 1.01; Tepper sells in 2033 to an ownership group led by
-  Jean-Raphael Irei (JR's self-insert), which hires Whitfield in January
+  Jean-Rafael Ereyi (JR's self-insert), which hires Whitfield in January
   2034. **Pending JR's CFB-dynasty check:** Franklin moves to the HS class
   of 2027 (birthday into summer 2009) with a 2027 redshirt walk-on year at
   LSU, making 2028 his redshirt-freshman season at ULM and ending his
