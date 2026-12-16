@@ -498,6 +498,9 @@ def test_build_targets_a7_uses_pfr_snap_counts_and_names_source(tmp_path, monkey
     assert ru["share_12plus"] == round(1 / 3, 3)
     assert ru["source"] == "pfr_snap_counts"
     assert doc["meta"]["rookie_usage_source"]["source"] == "pfr_snap_counts"
+    sets = doc["meta"]["rookie_usage_source"]["season_sets"]
+    assert sets["full_2015_2025"]["n"] == 3 and sets["recent_2021_2025"]["n"] == 3
+    assert sets["recent_2021_2025"]["share_16plus"] == 0.0
     assert "pfr_snap_counts" in doc["meta"]["source"]
     md = D.report_markdown(doc)
     assert "PFR snap-count games" in md and "pfr_snap_counts" in md

@@ -21,6 +21,16 @@ read-only SELECTs on the PC-1 Postgres scratch database `madden_tune_fatwindc` (
 > `docs/not_started/A7_ROOKIE_USAGE_PLAN.md`. The tables below are the original M-5053 report and keep
 > their historical values; the `decision_targets.json` check line now compares against the snap-count
 > target (`source pfr_snap_counts`, matches True).
+>
+> **Season-set reference (M-5066 F2, still JR's call):** the target stays the full 2015–2025 cohort as
+> directed. Reported beside it in `meta.rookie_usage_source.season_sets`, not chosen between: the
+> 2021–2025-only cohort (17-game seasons; n=1,054) is median 13, **8+ 71.4%, 12+ 56.5%, 16+ 33.0%**.
+>
+> **Meaningful-usage correction (M-5066 F1):** Madden's `downs_played` includes special teams, so a
+> like-for-like meaningful comparison uses PFR **off+def+ST** snaps: real 8+ 62.3% / 12+ 47.5% against Mu
+> 40.5% / 34.6% (pooled) — Mu rookies get **fewer** meaningful snaps, not more. The off+def-only tables
+> in the original M-5053 body (starting with its "mostly definitional / meaningful at parity" headline)
+> are not like-for-like for that reason and are kept only as the historical report.
 
 **Reproduce**
 

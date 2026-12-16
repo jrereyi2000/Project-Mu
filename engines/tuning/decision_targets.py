@@ -1044,18 +1044,27 @@ def build_targets(seasons=None, cache_refresh=False, pfr_dir=None):
     # skill positions only (linemen have no stat line), rounds 1-7, same A7 cohort as decision_compare.
     snap_games = load_pfr_snap_games(
         seasons, lambda s: path("snap_counts", f"snap_counts_{s}.csv"))
-    rookie_games = []
+    rookie_game_pairs = []
     for gid, rec in drafted.items():
         s = rec["season"]
         if (s not in seasons or rec["round"] not in range(1, 8)
                 or group_of(rec.get("position")) in (None, "OL")):
             continue
-        rookie_games.append(snap_games.get(s, {}).get(rec.get("pfr"), 0))
+        rookie_game_pairs.append((snap_games.get(s, {}).get(rec.get("pfr"), 0), s))
+
+    def _usage_stats(games):
+        return {
+            "n": len(games),
+            "median_games": band(games).get("median"),
+            "share_8plus": share_at_least(games, 8),
+            "share_12plus": share_at_least(games, 12),
+            "share_16plus": share_at_least(games, 16),
+        }
+
+    rookie_stats = _usage_stats([g for g, _s in rookie_game_pairs])
+    recent_stats = _usage_stats([g for g, s in rookie_game_pairs if s >= 2021])
     rookie_usage = {
-        "n": len(rookie_games),
-        "median_games": band(rookie_games).get("median"),
-        "share_8plus": share_at_least(rookie_games, 8),
-        "share_12plus": share_at_least(rookie_games, 12),
+        **rookie_stats,
         "source": SNAP_GAMES_SOURCE,
         "games_definition": SNAP_GAME_DEFINITION,
     }
@@ -1122,6 +1131,13 @@ def build_targets(seasons=None, cache_refresh=False, pfr_dir=None):
                 "source": SNAP_GAMES_SOURCE,
                 "game_definition": SNAP_GAME_DEFINITION,
                 "reproduce": "python3 -m tools.a7_snap_baseline --skip-mu",
+                "season_sets": {
+                    "full_2015_2025": {"seasons": [min(seasons), max(seasons)], **rookie_stats},
+                    "recent_2021_2025": {"seasons": [2021, 2025], **recent_stats},
+                    "note": "the target uses the full 2015-2025 cohort (M-5064); 2021-2025 is "
+                            "reference only (2015-2020 are 16-game seasons, 2021-2025 17-game; "
+                            "M-5066 F2, JR's call if changed)",
+                },
             },
             "seasons": seasons,
             "career_window": f"careers ending {min(seasons)}-{max(seasons) - 1}",

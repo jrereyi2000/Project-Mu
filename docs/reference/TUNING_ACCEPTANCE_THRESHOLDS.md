@@ -395,6 +395,8 @@ games appeared in, **69%** with 8+ games, **54%** with 12+.
   nflfastR `stats_player_reg.games` (stat-weeks, not games appeared in) and are superseded
   (M-5064, JR 2026-12-15); `decision_targets.json` names the source in `meta.rookie_usage_source` and
   `rookie_usage.source`, reproducible with `python3 -m tools.a7_snap_baseline --skip-mu`.
+- **Season-set reference (M-5066 F2, reference only; target stays full 2015–2025):** the 2021–2025-only
+  cohort (n=1,054, 17-game seasons) is 8+ 71.4%, 12+ 56.5%, 16+ 33.0% (median 13).
 - **Gate:** shares within ±10 points; median within ±2 games (unchanged).
 - **Mu source:** year-1 games from the game/stat tables.
 - **Primary suspect:** `depth_chart_engine` `close_score_window`; `development_opportunity` config.
