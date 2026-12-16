@@ -2547,9 +2547,9 @@ class StageOnlyEngineHooksTest(unittest.TestCase):
                  mock.patch("pipeline.watch_save._preseason_engines_needed", return_value=preseason_needed), \
                  mock.patch("engines.fantasy_adp_engine.generate_preseason_adp",
                             side_effect=RuntimeError("no 2027 ADP pool")), \
-                 mock.patch("pipeline.weekly_capture.step_season_ledger", return_value=None) as ledger_mock, \
-                 mock.patch("pipeline.weekly_capture.step_gm_rollover", return_value=None) as gm_mock, \
-                 mock.patch("pipeline.weekly_capture.step_scouting_season", return_value={}) as scout_mock, \
+                 mock.patch("pipeline.weekly_engines.step_season_ledger", return_value=None) as ledger_mock, \
+                 mock.patch("pipeline.weekly_engines.step_gm_rollover", return_value=None) as gm_mock, \
+                 mock.patch("pipeline.weekly_engines.step_scouting_season", return_value={}) as scout_mock, \
                  mock.patch("pipeline.watch_save.run_league_office",
                             return_value={"status": "written"}) as lo_mock, \
                  mock.patch("pipeline.watch_save.report_league_office", return_value="League office wrote CAREER-A"), \
@@ -2670,7 +2670,7 @@ class StageOnlyOffseasonStartRealDbTest(unittest.TestCase):
         return dsn
 
     def _run_stage_only_real_db(self, dsn, snap_path, save_season):
-        import pipeline.load_capture as lc
+        import pipeline.load_save as lc
         import engines.napper_lineup_engine as nle
         import engines.napper_weekly as nw
         import engines.season_ledger as sl

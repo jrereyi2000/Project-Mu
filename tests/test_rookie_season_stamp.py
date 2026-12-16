@@ -5,17 +5,15 @@ Two halves:
 * `engines/season_state.py` — the one "this season is over" test both loaders ask: a save snapshot at an offseason
   stop (`season.stage` OffSeason), or a league that has moved past the season or is in its offseason window
   (`engines.gm_trade_engine.league_window`: league week 23 with the Super Bowl COMPLETED, or week 24+).
-* the real loaders on a scratch database built from `db/init_db.sql`, in the order a league actually runs:
+* the real save loader on a scratch database built from `db/init_db.sql`, in the order a league actually runs:
   an in-season 2026 save load (the rookie is stamped 2026) -> the 2026 offseason save load carrying the coming
   class (the 2026 row keeps its team, age and experience, nothing is restamped, and the parked draftee is not
-  stamped 2026) -> a 2027 in-season load (the draftee is stamped 2027) -> the 2027 offseason save load and a
-  2027 roster capture (the 2027 row is frozen) -> a 2027 in-season roster capture (a trade still moves the team).
-  The shared rule's SQL is then read back from the same database.
+  stamped 2026) -> a 2027 in-season load (the draftee is stamped 2027) -> the 2027 offseason save load (the 2027
+  row is frozen). The shared rule's SQL is then read back from the same database.
 
 Fails on `44dd957a`: the offseason load overwrote the finished row's age, experience and team, there was no stamp,
 and the rule read the advanced row as a second-year player.
 """
-import csv
 import os
 import pathlib
 import uuid
@@ -133,8 +131,7 @@ def _drop(name):
         admin.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
 
 
-TEAMS = 32                      # a roster capture refuses anything but the whole league
-ROSTER_SIZE = 46                # inside load_capture.ROSTER_TEAMS_MIN..MAX
+TEAMS = 32
 
 
 def _team_rows():
@@ -163,33 +160,6 @@ def _player(pgid, first, last, pos, team_index, age, years_pro, status="Signed",
             "contract": None, "injury": {"status": "Uninjured", "injured_reserve": False}}
 
 
-def _write_roster(folder, season, cards):
-    """roster_cards.csv + roster_list.csv for a whole league: `cards` are (team, first, last, pos, age, exp, ovr)
-    and the league is filled to ROSTER_SIZE a team with generated players."""
-    os.makedirs(folder, exist_ok=True)
-    fields = ["team", "row", "first", "last", "number", "position", "age", "height", "weight", "experience",
-              "dev", "archetype", "role", "card_png"]
-    rows, listed = [], []
-    for team in range(1, TEAMS + 1):
-        mine = [c for c in cards if c[0] == team]
-        # letters only: the matcher keys on letters, so a numeric suffix would make every filler row the same player
-        filler = [(team, "Fill", f"Fill{chr(65 + k // 26)}{chr(65 + k % 26)}", "WR", 25, 3, 70)
-                  for k in range(ROSTER_SIZE - len(mine))]
-        for n, (team_i, first, last, pos, age, exp, ovr) in enumerate(mine + filler, 1):
-            rows.append({"team": f"TEAM{team_i:02d}", "row": n, "first": first, "last": last, "number": n,
-                         "position": pos, "age": age, "height": "6'2\"", "weight": 210, "experience": exp,
-                         "dev": "Normal", "archetype": "WR_Slot", "role": "", "card_png": f"c{n}.png"})
-            listed.append({"TEAM": f"TEAM{team_i:02d}", "NAME": f"{first[:1]}.{last}", "POS": pos, "OVR": ovr})
-    with open(os.path.join(folder, "roster_cards.csv"), "w", newline="") as fh:
-        w = csv.DictWriter(fh, fieldnames=fields)
-        w.writeheader()
-        w.writerows(rows)
-    with open(os.path.join(folder, "roster_list.csv"), "w", newline="") as fh:
-        w = csv.DictWriter(fh, fieldnames=["TEAM", "NAME", "POS", "OVR"])
-        w.writeheader()
-        w.writerows(listed)
-
-
 def _season_row(cur, name, season):
     cur.execute("""SELECT ps.team_id, ps.age, ps.years_of_experience, p.rookie_season, t.abbreviation
                    FROM players p JOIN player_seasons ps ON ps.player_id = p.id
@@ -210,7 +180,6 @@ def _is_rookie_sql(cur, name, season):
 def test_a_finished_season_is_frozen_and_a_rookie_is_stamped_once(tmp_path):
     import psycopg
     from pipeline import load_save as ls
-    from pipeline import load_capture as lc
 
     name = _make_scratch()
     try:
@@ -290,31 +259,6 @@ def test_a_finished_season_is_frozen_and_a_rookie_is_stamped_once(tmp_path):
             assert _season_row(cur, "Real Rookie", 2027) == (2, 23, 1, S, "T02")      # age/exp frozen, team live
             assert _season_row(cur, "Next Draftee", 2027) == (1, 22, 0, 2027, "T01")
 
-            # --- a roster capture during the offseason: the same freeze, from league_state rather than a stage ---
-            cur.execute("UPDATE league_state SET current_week = 24")       # the offseason, as league_window reads it
-            folder = str(tmp_path / "offseason_roster")
-            _write_roster(folder, 2027, [(1, "Real", "Rookie", "WR", 24, 2, 80),
-                                         (1, "Next", "Draftee", "WR", 23, 1, 80),
-                                         (2, "Old", "Veteran", "WR", 30, 7, 80)])
-            report = {}
-            assert lc.load_roster(cur, folder, 2027, report) == TEAMS * ROSTER_SIZE
-            assert report["finished_season"] is True, report
-            assert _season_row(cur, "Real Rookie", 2027) == (1, 23, 1, S, "T01")     # age/experience frozen
-            assert _season_row(cur, "Next Draftee", 2027) == (1, 22, 0, 2027, "T01")
-            assert report["team_changes"] >= 1, report                               # his 2027 team is live
-
-            # --- an in-season roster capture still records a trade, and updates age and experience --------------
-            cur.execute("UPDATE league_state SET current_week = 1")
-            folder = str(tmp_path / "in_season_roster")
-            _write_roster(folder, 2027, [(2, "Real", "Rookie", "WR", 24, 1, 80),
-                                         (1, "Next", "Draftee", "WR", 22, 0, 80),
-                                         (2, "Old", "Veteran", "WR", 30, 7, 80)])
-            report = {}
-            assert lc.load_roster(cur, folder, 2027, report) == TEAMS * ROSTER_SIZE
-            assert report["finished_season"] is False, report
-            assert _season_row(cur, "Real Rookie", 2027) == (2, 24, 1, S, "T02")     # the trade landed
-            assert report["team_changes"] >= 1, report
-
             # --- the shared rule, read back from the same database ------------------------------------------------
             assert _is_rookie_sql(cur, "Real Rookie", S) is True
             assert _is_rookie_sql(cur, "Next Draftee", S) is False       # a 2027 player parked on 2026
@@ -382,13 +326,12 @@ def test_the_rollover_window_does_not_make_a_parked_draftee_a_rookie(tmp_path):
 
 
 @pytest.mark.integration
-def test_an_exp_0_free_agent_is_not_stamped_and_a_recorded_offseason_stage_freezes_a_capture(tmp_path):
+def test_an_exp_0_free_agent_is_not_stamped_and_a_recorded_offseason_stage_holds_the_freeze(tmp_path):
     """M-4245 NEW-L2: only a rostered status stamps (an exp-0 free agent who never plays must not make the season
-    his first), and a capture reads the stage the last save load recorded, so a league_state stuck before week 23
-    cannot reopen the freeze. Fails on 3965ea07 (both halves)."""
+    his first), and a recorded offseason stage holds the freeze even when a league_state is stuck before week 23.
+    Fails on 3965ea07 (both halves)."""
     import psycopg
     from pipeline import load_save as ls
-    from pipeline import load_capture as lc
 
     name = _make_scratch()
     try:
@@ -423,13 +366,6 @@ def test_an_exp_0_free_agent_is_not_stamped_and_a_recorded_offseason_stage_freez
                         "games_played) VALUES (%s, -1, 'OFFSEASON', %s, 'CareerOffensiveStats', '{}', 0)", (S, pid))
             assert season_state.snapshot_offseason_recorded(cur, S) is True
             assert season_state.league_season_is_finished(cur, S) is True   # week 22 alone would say False
-
-            folder = str(tmp_path / "stuck_roster")
-            _write_roster(folder, S, [(2, "Still", "Rostered", "WR", 31, 8, 80)])
-            report = {}
-            assert lc.load_roster(cur, folder, S, report) == TEAMS * ROSTER_SIZE
-            assert report["finished_season"] is True, report
-            assert _season_row(cur, "Still Rostered", S) == (2, 29, 6, None, "T02")   # age/exp frozen, team live
     finally:
         _drop(name)
 

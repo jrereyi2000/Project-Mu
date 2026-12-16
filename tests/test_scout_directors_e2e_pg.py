@@ -118,7 +118,7 @@ def _count(conn, sql, params=()):
 def test_no_reviewed_receipt_stays_inert(league):
     """The same league without an applied batch runs exactly as before: no directors, no team rows."""
     from engines import scouting_engine as se
-    from pipeline import weekly_capture as wc
+    from pipeline import weekly_engines as wc
 
     cur = league.cursor()
     assert se.reviewed_scout_context(cur, log=lambda m: None) is None
@@ -131,7 +131,7 @@ def test_a_rewrite_failure_does_not_take_the_stored_steps_with_it(league, monkey
     """Chunk-2 B8 (M-0023): step_scouting commits the steps before the LLM rewrite. Only a PostgreSQL server error
     aborts the transaction — a Python exception does not — which is why this test needs a real database."""
     from engines import scouting_reports
-    from pipeline import weekly_capture as wc
+    from pipeline import weekly_engines as wc
 
     def boom(cur, *a, **k):
         cur.execute("SELECT no_such_column FROM scout_reports")
@@ -147,7 +147,7 @@ def test_a_rewrite_failure_does_not_take_the_stored_steps_with_it(league, monkey
 def test_a_reviewed_receipt_drives_directors_team_rows_and_board_leans(league):
     """P1-11 end to end: the applied batch's staff:scout receipt reaches catch_up -> step_scouting, and with the
     feature active each team gets a durable director, its own voiced report rows, and a leaned board."""
-    from pipeline import weekly_capture as wc
+    from pipeline import weekly_engines as wc
 
     manifest = _apply(league)
     stored = wc.step_scouting(SEASON)

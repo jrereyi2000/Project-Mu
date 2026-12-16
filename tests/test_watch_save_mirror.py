@@ -14,7 +14,7 @@ import pytest
 
 from engines.nfl_mirror import __main__ as mirror_main
 from engines.nfl_mirror import real_state
-from pipeline import weekly_capture
+from pipeline import weekly_engines
 from pipeline import watch_save as ws
 
 SEASON = 2026
@@ -265,18 +265,18 @@ def test_a_normal_week_starts_the_press_conferences(tmp_path, monkeypatch):
     starts.assert_called_once()
 
 
-# -------------------------------------------------------------------------- weekly_capture gm=False ---
+# -------------------------------------------------------------------------- weekly_engines gm=False ---
 def test_run_weekly_engines_gm_false_skips_the_gm_step(monkeypatch):
     patchers, called = {}, {}
     # `step_media_voters` is in this list explicitly (audit F9 follow-up): it opens its own connection, so if it
     # is not stubbed the call reaches the real driver and only the conftest live-DB guard stops it.
     for name in ("step_engines", "step_gm", "step_inbox", "step_street_fa", "step_scouting", "step_season_archive",
                  "step_gm_hot_seat", "step_coach_hot_seat", "step_media_voters"):
-        patchers[name] = mock.patch.object(weekly_capture, name)
+        patchers[name] = mock.patch.object(weekly_engines, name)
         called[name] = patchers[name].start()
     try:
         logs = []
-        weekly_capture.run_weekly_engines(SEASON, log_fn=logs.append, gm=False)
+        weekly_engines.run_weekly_engines(SEASON, log_fn=logs.append, gm=False)
         assert called["step_engines"].called
         called["step_gm"].assert_not_called()
         called["step_street_fa"].assert_not_called()
@@ -284,7 +284,7 @@ def test_run_weekly_engines_gm_false_skips_the_gm_step(monkeypatch):
         called["step_scouting"].assert_called_once_with(SEASON)
         assert any("GM trade proposals skipped (NFL mirror week)" in line for line in logs)
 
-        weekly_capture.run_weekly_engines(SEASON, log_fn=logs.append)
+        weekly_engines.run_weekly_engines(SEASON, log_fn=logs.append)
         called["step_gm"].assert_called_once_with(SEASON)
         called["step_street_fa"].assert_not_called()
     finally:

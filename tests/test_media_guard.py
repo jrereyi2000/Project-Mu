@@ -822,10 +822,10 @@ class IngestChildTests(unittest.TestCase):
 
 
 class ArticleStepTests(unittest.TestCase):
-    """`pipeline.weekly_capture.step_articles` puts the step's start and its wall time in the same log."""
+    """`pipeline.weekly_engines.step_articles` puts the step's start and its wall time in the same log."""
 
     def test_the_articles_step_logs_its_start_and_its_duration(self):
-        import pipeline.weekly_capture as wc
+        import pipeline.weekly_engines as wc
         out = _Capture()
         with contextlib.redirect_stdout(out), \
                 mock.patch("newsroom.weekly_run.run_weekly_swarm",
@@ -836,7 +836,7 @@ class ArticleStepTests(unittest.TestCase):
         self.assertRegex(out.text, r"Articles: newsroom finished in \d+\.\d+s \(published\)")
 
     def test_a_failing_media_step_still_stops_the_week_with_its_time_logged(self):
-        import pipeline.weekly_capture as wc
+        import pipeline.weekly_engines as wc
 
         def boom(**kw):
             raise RuntimeError("a stalled call gave up")

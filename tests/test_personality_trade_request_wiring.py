@@ -11,7 +11,7 @@ from engines import player_trade_request_store as trs
 from engines import player_trade_requests as tr
 from personality import features as pf
 from pipeline import watch_save as ws
-from pipeline import weekly_capture as wc
+from pipeline import weekly_engines as wc
 from tests import test_gm_trade_engine as tge
 
 UNIVERSE = {'universe_id': 'mu:00000000-0000-4000-8000-000000000001'}

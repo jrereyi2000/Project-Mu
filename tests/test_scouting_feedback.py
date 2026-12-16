@@ -73,7 +73,7 @@ def test_new_class_starts_at_step_one():
 
 
 def test_season_step_failure_only_warns():
-    from pipeline import weekly_capture as wc
+    from pipeline import weekly_engines as wc
     logs = []
     with mock.patch.object(wc, "log", logs.append), mock.patch("psycopg.connect", side_effect=RuntimeError("no db")):
         assert wc.step_scouting_season(2037) == {}

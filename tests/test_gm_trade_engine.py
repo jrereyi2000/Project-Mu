@@ -1756,7 +1756,7 @@ def test_run_stage_passes_reads_the_cursor(monkeypatch):
 def test_the_manual_next_stage_button_runs_the_whole_pass_budget(monkeypatch):
     """M-4656 N-1: the #debug #Next offseason stage# button (weekly_capture.step_gm(next_stage=True)) runs a
     tuning stage's passes 1..6 instead of one, and the live league still runs one."""
-    import pipeline.weekly_capture as wc
+    import pipeline.weekly_engines as wc
     runs = []
 
     class Cur(TuningCursor):

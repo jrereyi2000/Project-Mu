@@ -1,4 +1,4 @@
-"""P5-11 shadow observability (docs/in_progress/P5_FEATURE_REPORTS_PLAN.md §2.3 items 1-2, §4, D5/D6):
+"""P5-11 shadow observability (docs/done/P5_FEATURE_REPORTS_PLAN.md §2.3 items 1-2, §4, D5/D6):
 `media_voters` ballots in shadow without a single `awards` write, the Week 19/22 trigger from
 `run_weekly_engines` even on an articles-off run, and `scout_directors` counterfactual diffs recorded while the
 live boards and reports stay exactly the directors=None write. Synthetic seasons, frozen fixtures and fake
@@ -17,7 +17,7 @@ from engines import scouting_boards as sb
 from engines import scouting_engine as se
 from newsroom import all_pro
 from newsroom import award_ballots as ab
-from pipeline import weekly_capture as wc
+from pipeline import weekly_engines as wc
 
 SEASON = 2026
 AWARDS_SQL_WRITE = re.compile(r"\b(DELETE\s+FROM|INSERT\s+INTO|UPDATE)\s+awards\b", re.I)

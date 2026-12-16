@@ -2,20 +2,17 @@
 
 Offline: the in-memory SQLite build of the persona/core/lifecycle migrations from the store tests, plus
 draft_prospects and the scouting prospect-ID tables (2027_01_21). Exercises load_save.load_personality,
-load_capture.class_personality, draft_board's handoff candidates and scouting's observe check.
+draft_board's handoff candidates and scouting's observe check.
 """
-import csv
 import json
-import uuid
 
 import pytest
 
 from engines import prospect_ids, scouting_engine
-from personality import lifecycle as L, lifecycle_store as S, store
-from pipeline import draft_board, load_capture, load_save
-from pipeline.ingest_prospects import Prospect, load_prospects_from_csv
+from personality import lifecycle_store as S, store
+from pipeline import draft_board, load_save
 from tests.test_inbox_store import sqlite_ddl
-from tests.test_personality_lifecycle import START, by_pgid, classes, manifest_for, receipt, snapshot, universe
+from tests.test_personality_lifecycle import START, by_pgid, classes, manifest_for, snapshot, universe
 from tests.test_personality_lifecycle_store import MIGRATIONS, Cursor, build_db, count, review
 
 DRAFT_DDL = """CREATE TABLE draft_prospects (id INTEGER PRIMARY KEY AUTOINCREMENT, draft_season INT NOT NULL,
@@ -220,95 +217,6 @@ def test_save_board_prospects_carry_pgid_in_memory_only():
     board = load_save.draft_board_prospects(save_snapshot())
     assert [p.source_id for p in board] == ['201', '202']
     assert 'source_id' not in board[0].to_dict()
-
-
-# ---------- imported (CSV/OCR) classes ----------
-
-def write_csv(path, rows):
-    with open(path, 'w', newline='') as fh:
-        w = csv.DictWriter(fh, fieldnames=['projected_pick', 'full_name', 'position', 'college', 'height', 'weight',
-                                           'age', 'ovr', 'source_id'])
-        w.writeheader()
-        for r in rows:
-            w.writerow(r)
-
-
-def csv_rows(order=(0, 1, 2), rename=None):
-    base = [dict(full_name='Real Name', source_id='NCAA-77'), dict(full_name='Other Guy', source_id='NCAA-78'),
-            dict(full_name='No Id', source_id='')]
-    rows = []
-    for pick, i in enumerate(order, start=1):
-        r = dict(base[i], projected_pick=pick, position='QB', college='State', height="6'2\"", weight=220, age=21,
-                 ovr=70)
-        if rename and r['source_id'] == rename[0]:
-            r['full_name'] = rename[1]
-        rows.append(r)
-    return rows
-
-
-def class_entry(prospects):
-    ids = iter(uuid.UUID(int=i) for i in range(100, 110))
-    car = L.class_sidecar(2027, 'prospects.csv', [dict(source_id=p.source_id) for p in prospects],
-                          allocate=lambda: next(ids))
-    car.pop('unmapped')
-    entry = dict(schema=load_capture.CLASS_ENTRY_SCHEMA, universe_id=universe()['universe_id'], cutoff=START,
-                 sidecar=car, receipt=receipt('class:2027'))
-    return entry, dict(reviewer='JR', reviewed_manifest_sha256=L.canonical_hash(entry), decision='approve',
-                       reason='imported class', reviewed_at='2026-11-04')
-
-
-def test_imported_class_initializes_mapped_rows_once_through_rename_and_reorder(cur, tmp_path):
-    S.register_universe(cur, universe())
-    path = tmp_path / 'prospects.csv'
-    write_csv(path, csv_rows())
-    prospects = load_prospects_from_csv(str(path), strict=False, warnings=[])
-    assert [p.source_id for p in prospects] == ['NCAA-77', 'NCAA-78', None]
-    entry, rev = class_entry(prospects)
-    draft_board.write_board(cur, 2027, prospects, 'SCAN1')
-    out = load_capture.class_personality(cur, 2027, prospects, 'SCAN1', dict(entry=entry, review=rev))
-    assert out['initialized'] == 2 and out['pending'] == 1
-    first = profiles(cur)
-    write_csv(path, csv_rows(order=(2, 1, 0), rename=('NCAA-77', 'Real Renamed')))
-    again = load_prospects_from_csv(str(path), strict=False, warnings=[])
-    draft_board.write_board(cur, 2027, again, 'SCAN2')
-    out = load_capture.class_personality(cur, 2027, again, 'SCAN2', dict(entry=entry, review=rev))
-    assert out['existing'] == 2 and out['initialized'] == 0 and profiles(cur) == first
-    spid = entry['sidecar']['entries'][0]['source_person_id']
-    r = S.resolve_person(cur, universe()['universe_id'], 'player', 'draft:2027:SCAN2',
-                         str(draft_board.board_ids(cur, 2027)[3]), cutoff=START, feature='x')
-    assert r['identity']['source_person_id'] == spid
-
-
-def test_imported_class_links_unique_prospect_uid_and_skips_duplicate_scout_key(cur, tmp_path):
-    S.register_universe(cur, universe())
-    path = tmp_path / 'prospects.csv'
-    write_csv(path, csv_rows())
-    prospects = load_prospects_from_csv(str(path), strict=False, warnings=[])
-    prospect_ids.ensure_prospect_ids(cur, 2027, [dict(prospect_key='2027:REALNAME:QB', pgid=None),
-                                                 dict(prospect_key='2027:OTHERGUY:QB', pgid=None),
-                                                 dict(prospect_key='2027:OTHERGUY:QB', pgid=None)], 'SCAN1')
-    entry, rev = class_entry(prospects)
-    draft_board.write_board(cur, 2027, prospects, 'SCAN1')
-    out = load_capture.class_personality(cur, 2027, prospects, 'SCAN1', dict(entry=entry, review=rev))
-    assert out['scout_linked'] == 1                         # OTHERGUY collides: no unique prospect_uid, no link
-    spid = entry['sidecar']['entries'][0]['source_person_id']
-    uid = prospect_ids.uid_for(cur, 2027, '2027:REALNAME:QB')
-    assert prospect_ids.person_ref(cur, uid) == spid
-
-
-def test_imported_class_rejects_unreviewed_or_unknown_entries(cur, tmp_path):
-    S.register_universe(cur, universe())
-    prospects = [Prospect(1, 'A', 'QB', 'S', None, None, None, None, source_id='X')]
-    entry, rev = class_entry(prospects)
-    with pytest.raises(load_capture.LoadError):
-        load_capture.class_personality(cur, 2027, prospects, 'S', dict(entry=entry, review=dict(
-            rev, reviewed_manifest_sha256='0' * 64)))
-    entry['receipt'] = receipt('class:2027', 'unknown')
-    rev['reviewed_manifest_sha256'] = L.canonical_hash(entry)
-    with pytest.raises(load_capture.LoadError, match='generated'):
-        load_capture.class_personality(cur, 2027, prospects, 'S', dict(entry=entry, review=rev))
-    assert count(cur, 'persona_core_profiles') == 0
-    assert load_capture.class_personality(cur, 2027, prospects, 'S') == {'mode': 'observe', 'pending': 1}
 
 
 def test_name_matched_rookie_links_are_candidates_only(cur):

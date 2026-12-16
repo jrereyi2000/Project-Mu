@@ -305,7 +305,7 @@ def _run_h1_carousel_pg(dbname, with_batch, fault=False):
     from psycopg.types.json import Jsonb
     from tools.offseason_check import timelines as tl
     from personality import lifecycle as L, lifecycle_store as LS
-    from pipeline import load_capture as lc, weekly_capture as wc
+    from pipeline import load_save as lc, weekly_engines as wc
     from engines import gm_rollover
 
     _psql('-c', f'DROP DATABASE IF EXISTS "{dbname}" WITH (FORCE)')
