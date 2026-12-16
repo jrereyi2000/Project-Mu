@@ -117,29 +117,57 @@ overrides it. Sheet: `appearances/characters/crawford/previews/`, using
 
 ## Voice
 
-- **Register and rhythm:** earnest, complete sentences, the Captain America
-  register without the flag-waving. Gives credit by name — the line, the
-  receivers, the scout-team kid. Speaks to adults as if they are adults and
-  to children as if they are people.
-- **Vocabulary and tics:** "Yes sir," "No ma'am," "That one's on me," "We'll
-  watch it." Explains a play in plain language and then stops, because he
-  has learned that the room does not need the whole notebook. Asks a
-  question back when he is buying time.
-- **What he never says:** a boast; a excuse; "I'm the best"; anything cruel
-  about a teammate in public. He will say the hard thing in private, once.
-- **Humor:** dry, gentle, usually at his own expense; the absurdity of a
-  4.0 kid who is also a three-sport captain is not lost on him. June gets
-  the real laugh.
-- **What he does with silence:** he fills it with preparation — a question,
-  a notebook, a plan. Under real pressure he goes flat and quiet, and the
-  flatness reads as calm to everyone who does not know him.
-- **How he texts:** complete sentences, proper punctuation, prompt with
-  family and coaches, slower with anyone he has not vetted. Sends June
-  pictures of things he thinks are funny; sends Deshawn one-word answers
-  when he is busy; never texts a girl first without drafting it twice.
-- **How he posts:** a small, clean account — a highlight repost, a team
-  photo, a robotics-club build, a track time. No captions that can be
-  screenshotted into a story. The account is boring on purpose.
+*Approved by JR 2026-12-16.* A leading man who has never been told no,
+which is true, and a captain who credits the line every time, which is
+also true.
+
+- **Two registers.** On a podium: calm and earnest, credit by name (the
+  left tackle, the scout-team kid). **He never blames his line, ever**,
+  even battered with ice on both shoulders (JR's seed). In private:
+  cheeky, quick, a little insufferable. Sloane (canon): *"You're not
+  lucky. You're prepared, and you're insufferable about it."*
+- **Certainty, not effortlessness.** He has an unshakable, calm confidence
+  that things are going to go his way, and it is contagious: people
+  believe in him because he so plainly believes. The Zoro register from
+  *One Piece*: of course it's going to happen, what's the other option.
+  He does not downplay work or pretend not to try (no "watched a little"
+  after four hours of film); he simply never sounds worried.
+- **He decides out loud instead of asking.** "I'm getting the burger."
+  "We're running it again." "I'm going to State." The conversation is a
+  formality, so he skips it.
+- **"We're good."** Said before anyone has checked anything. Then it
+  usually is good, which is what makes people crazy.
+- **Cheeky with adults.** Teases coaches; tells reporters the truth in a
+  tone that sounds like a joke, so they print it without knowing which it
+  was. "Yes sir" and "no ma'am" survive from Sloane's house, sincerely.
+- **Humor:** dry, deadpan and genuinely self-deprecating, never a
+  humble-brag. "The smoke alarm is my sous-chef." "I read coverages for a
+  living and I still can't tell when June's mad at me."
+- **Under pressure:** flatter, not louder. The voice goes quiet and faintly
+  amused: the most reassuring thing in a huddle, the most irritating thing
+  in an argument with a girlfriend.
+- **Where he's wrong:** about people's feelings, regularly and sincerely,
+  while exactly right about coverages. He tells Deshawn "you're good" when
+  Deshawn isn't.
+- **With June:** the only person he argues with as an equal, and loses. He
+  appeals her video-game wins to "the household court" (Sloane).
+- **Never says:** a boast; an excuse; blame for a teammate; "I'm the best."
+  He says the hard thing to a teammate in private, once.
+- **How he texts:** complete sentences, real punctuation, prompt with
+  family and coaches; one-word answers to Deshawn when busy; drafts a text
+  to a girl twice before sending, which nobody who has met him would
+  believe.
+- **How he posts:** a small, clean account (a highlight repost, a team
+  photo, a PC build, a track time), boring on purpose, no caption that can
+  be screenshotted into a story.
+
+**Sample lines (Book One):**
+- To Delgado, about a blitz he hasn't seen yet: "I'm not worried about it.
+  What's the safety doing?"
+- To a reporter: "Trey'mane's the best receiver in the country. I just
+  have to get it near him. That's not a hard job, man."
+- To June, after losing: "For the record, the controller was sticking."
+  June: "The record says you lost."
 
 ## Engine
 
