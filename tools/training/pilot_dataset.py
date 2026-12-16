@@ -275,6 +275,7 @@ def build_datasets(
             _, dst = resize_jobs[rec["frame_id"]]
             img_rel = f"images_{width}x{height}/{dst.name}"
             target_json = format_target_json(rec, prefer_true=prefer_true)
+            m_rec = by_fid.get(rec["frame_id"], {})
             meta = {
                 "frame_id": rec["frame_id"],
                 "gold_id": rec.get("gold_id"),
@@ -282,6 +283,8 @@ def build_datasets(
                 "split": split_name,
                 "in_bench_sample": bool(rec.get("in_bench_sample")),
                 "in_presentation": bool(rec.get("in_presentation")),
+                "near_dup_of_train": bool(rec.get("near_dup_of_train", m_rec.get("near_dup_of_train", False))),
+                "min_train_dhash_dist": rec.get("min_train_dhash_dist", m_rec.get("min_train_dhash_dist")),
                 "layout": rec.get("true_layout") if prefer_true else rec.get("layout"),
                 "gold_audit_status": rec.get("gold_audit_status"),
             }
@@ -296,6 +299,7 @@ def build_datasets(
     for rec in test_records:
         ocr_lines = _read_ocr_lines(rec["png_rel"], root=root)
         prompt = OCR_ABLATION_PREFIX + ("\n".join(ocr_lines) if ocr_lines else "(no OCR lines)")
+        _assert_no_forbidden_text(prompt, rec["frame_id"])
         target_json = format_target_json(rec, prefer_true=False)
         ablation_lines.append(json.dumps({
             "id": rec["frame_id"],
@@ -304,7 +308,13 @@ def build_datasets(
                 {"role": "assistant", "content": target_json},
             ],
             "target": json.loads(target_json),
-            "meta": {"frame_id": rec["frame_id"], "top_run": rec["top_run"], "split": "test_ocr_ablation"},
+            "meta": {
+                "frame_id": rec["frame_id"],
+                "top_run": rec["top_run"],
+                "split": "test_ocr_ablation",
+                "near_dup_of_train": bool(rec.get("near_dup_of_train", False)),
+                "min_train_dhash_dist": rec.get("min_train_dhash_dist"),
+            },
         }, ensure_ascii=True))
     ablation_path.write_text("\n".join(ablation_lines) + ("\n" if ablation_lines else ""), encoding="utf-8")
     counts["test_ocr_ablation"] = len(ablation_lines)
@@ -318,8 +328,19 @@ def build_datasets(
         "leakage_checks": {
             "train_vs_val_run_overlap": len({r["top_run"] for r in train_records} & {r["top_run"] for r in val_records}),
             "train_vs_test_run_overlap": len({r["top_run"] for r in train_records} & {r["top_run"] for r in test_records}),
+            "train_vs_unseen_run_overlap": len({r["top_run"] for r in train_records} & {r["top_run"] for r in unseen_records}),
             "train_vs_gold_run_overlap": len({r["top_run"] for r in train_records} & {r["top_run"] for r in gold_rows}),
             "train_vs_non_train_sha_overlap": len({r["sha256"] for r in train_records} & non_train_shas),
+            "eval_near_dup_of_train_counts": {
+                "val": sum(1 for r in val_records if r.get("near_dup_of_train")),
+                "test": sum(1 for r in test_records if r.get("near_dup_of_train")),
+                "unseen_screens": sum(1 for r in unseen_records if r.get("near_dup_of_train")),
+                "gold": sum(
+                    1
+                    for r in gold_rows
+                    if r.get("near_dup_of_train", by_fid.get(r["frame_id"], {}).get("near_dup_of_train"))
+                ),
+            },
         },
     }
     (out_dir / "dataset_stats.json").write_text(json.dumps(stats, indent=2), encoding="utf-8")

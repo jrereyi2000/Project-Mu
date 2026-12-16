@@ -10,6 +10,9 @@ from __future__ import annotations
 
 import csv
 import json
+import math
+import re
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -368,3 +371,384 @@ def test_no_win_import_across_training_modules():
     )
     proc = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False)
     assert proc.returncode == 0, proc.stderr
+
+
+def test_assign_splits_rare_screens_and_80_10_10_ratios():
+    # Build 50 runs: 10 bench runs + 40 non-bench runs + rare 1-run & 2-run screens.
+    records: list[dict] = []
+    fid = 0
+    for r in range(50):
+        run = f"2026-12-01_run_{r:02d}"
+        is_bench = r < 10
+        screens = ["HUB_WEEKLY", "PAUSE_MENU", "ROSTER_LIST"]
+        if r == 15:
+            screens.append("RARE_ONE_RUN")
+        if r in (16, 17):
+            screens.append("RARE_TWO_RUN")
+        for s_idx, scr in enumerate(screens):
+            fid += 1
+            records.append({
+                "frame_id": f"{run}/{fid:04d}_{scr}",
+                "top_run": run,
+                "split_group": f"grp_{r:02d}",
+                "silver_screen": scr,
+                "silver_kind": "hub" if "HUB" in scr else "menu",
+                "in_bench_sample": is_bench and s_idx == 0,
+                "is_canonical": True,
+                "corrupt_image": False,
+                "sha256": f"sha_{fid:06d}",
+                "dhash64": f"{((fid * 0x9E3779B1) | 1) & ((1 << 64) - 1):016x}",
+            })
+    meta = pilot_manifest.assign_splits(records, unseen_screens=set(), seed=42)
+    # Every bench run frame must stay out of train.
+    bench_runs = {r["top_run"] for r in records if r["in_bench_sample"]}
+    assert all(r["split"] != "train" for r in records if r["top_run"] in bench_runs)
+    # Rare non-bench screens must land in train first.
+    assert any(r["split"] == "train" for r in records if r["silver_screen"] == "RARE_ONE_RUN")
+    assert any(r["split"] == "train" for r in records if r["silver_screen"] == "RARE_TWO_RUN")
+    ratios = meta["achieved_canonical_ratios"]
+    assert abs(ratios["train"] - 0.80) <= 0.03
+    assert abs(ratios["val"] - 0.10) <= 0.03
+    assert abs(ratios["test"] - 0.10) <= 0.03
+
+
+def test_cross_run_near_dup_flagging_and_gold_novel_priority():
+    train_dhash = "000000000000000f"
+    close_dhash = "000000000000000c"  # Hamming distance 2 from 0xf
+    novel_dhash = "ffffffffffffffff"
+    records = [
+        {
+            "frame_id": "tr_run/0001_HUB_WEEKLY",
+            "top_run": "tr_run",
+            "split": "train",
+            "run_split": "train",
+            "source": "pilot_runs",
+            "in_bench_sample": False,
+            "in_presentation": False,
+            "silver_kind": "hub",
+            "silver_screen": "HUB_WEEKLY",
+            "unknown_sig": None,
+            "silver_options": [],
+            "silver_selected": None,
+            "layout": "wide",
+            "is_canonical": True,
+            "corrupt_image": False,
+            "dhash64": train_dhash,
+        },
+        {
+            "frame_id": "te_run/0001_HUB_WEEKLY",
+            "top_run": "te_run",
+            "split": "test",
+            "run_split": "test",
+            "source": "pilot_runs",
+            "in_bench_sample": False,
+            "in_presentation": False,
+            "silver_kind": "hub",
+            "silver_screen": "HUB_WEEKLY",
+            "unknown_sig": None,
+            "silver_options": [],
+            "silver_selected": None,
+            "layout": "wide",
+            "is_canonical": True,
+            "corrupt_image": False,
+            "dhash64": close_dhash,
+            "dedupe_cluster": "c_dup",
+            "png_rel": "te_dup.png",
+        },
+        {
+            "frame_id": "te_run/0002_HUB_WEEKLY",
+            "top_run": "te_run",
+            "split": "test",
+            "run_split": "test",
+            "source": "pilot_runs",
+            "in_bench_sample": False,
+            "in_presentation": False,
+            "silver_kind": "hub",
+            "silver_screen": "HUB_WEEKLY",
+            "unknown_sig": None,
+            "silver_options": [],
+            "silver_selected": None,
+            "layout": "wide",
+            "is_canonical": True,
+            "corrupt_image": False,
+            "dhash64": novel_dhash,
+            "dedupe_cluster": "c_nov",
+            "png_rel": "te_nov.png",
+        },
+        {
+            "frame_id": "val_run/0001_PAUSE_MENU",
+            "top_run": "val_run",
+            "split": "val",
+            "run_split": "val",
+            "source": "pilot_runs",
+            "in_bench_sample": False,
+            "in_presentation": False,
+            "silver_kind": "pause_menu",
+            "silver_screen": "PAUSE_MENU",
+            "unknown_sig": None,
+            "silver_options": [],
+            "silver_selected": None,
+            "layout": "wide",
+            "is_canonical": True,
+            "corrupt_image": False,
+            "dhash64": "0f0f0f0f0f0f0f0f",
+            "dedupe_cluster": "c_val",
+            "png_rel": "val.png",
+        },
+    ]
+    summary = pilot_manifest.tag_cross_run_near_duplicates(records, max_hamming=2)
+    assert records[0]["near_dup_of_train"] is False
+    assert records[1]["near_dup_of_train"] is True
+    assert records[1]["min_train_dhash_dist"] == 2
+    assert records[2]["near_dup_of_train"] is False
+    assert summary["canonical_near_dup_of_train_by_split"]["test"] == 1
+    assert summary["canonical_novel_by_split"]["test"] == 1
+
+    # Selecting 1 gold frame prefers novel test frame; selecting 2 exhausts test before val.
+    gold_1 = pilot_gold.select_gold_frames({"frames": records}, count=1, seed=7)
+    assert [r["frame_id"] for r in gold_1] == ["te_run/0002_HUB_WEEKLY"]
+    gold_2 = pilot_gold.select_gold_frames({"frames": records}, count=2, seed=7)
+    assert {r["split"] for r in gold_2} == {"test"}
+
+
+def test_gold_html_mark_visible_verified_and_json_review_roundtrip(tmp_path: Path):
+    rows = [
+        {
+            "gold_id": "GOLD-0001",
+            "frame_id": "f1",
+            "png_rel": "a.png",
+            "top_run": "r1",
+            "split": "test",
+            "source": "pilot_runs",
+            "in_bench_sample": False,
+            "in_presentation": False,
+            "near_dup_of_train": False,
+            "min_train_dhash_dist": 18,
+            "silver_kind": "unknown",
+            "silver_screen": "UNKNOWN",
+            "silver_unknown_sig": "S1",
+            "silver_options": ["Opt A"],
+            "silver_selected": "Opt A",
+            "silver_layout": "wide",
+            "true_kind": "unknown",
+            "true_screen": "UNKNOWN",
+            "true_unknown_sig": "S1",
+            "true_options": ["Opt A"],
+            "true_selected": "Opt A",
+            "true_layout": "wide",
+            "advisory_ok": True,
+            "gold_audit_status": "silver_pending_jr",
+            "notes": "",
+        },
+        {
+            "gold_id": "GOLD-0002",
+            "frame_id": "f2",
+            "png_rel": "b.png",
+            "top_run": "r1",
+            "split": "test",
+            "source": "pilot_runs",
+            "in_bench_sample": False,
+            "in_presentation": False,
+            "near_dup_of_train": True,
+            "min_train_dhash_dist": 0,
+            "silver_kind": "menu",
+            "silver_screen": "PAUSE_MENU",
+            "silver_unknown_sig": None,
+            "silver_options": ["Resume"],
+            "silver_selected": "Resume",
+            "silver_layout": "wide",
+            "true_kind": "menu",
+            "true_screen": "PAUSE_MENU",
+            "true_unknown_sig": None,
+            "true_options": ["Resume"],
+            "true_selected": "Resume",
+            "true_layout": "wide",
+            "advisory_ok": True,
+            "gold_audit_status": "silver_pending_jr",
+            "notes": "",
+        },
+    ]
+    paths = pilot_gold.write_gold_artifacts(rows, tmp_path, root=tmp_path, embed_thumbnails=False)
+    html_text = paths["html"].read_text(encoding="utf-8")
+    assert 'data-k="true_options"' in html_text
+    assert 'data-k="true_layout"' in html_text
+
+    if shutil.which("node"):
+        m = re.search(r"function markVisibleVerified\(\) \{.*?\n", html_text)
+        assert m is not None
+        js_fn = m.group(0)
+        script = f"""
+        const ROWS = {json.dumps(rows)};
+        let filterVal = 'novel', searchVal = '';
+        const document = {{ getElementById: id => id === 'filterMode' ? {{value: filterVal}} : {{value: searchVal}} }};
+        function render() {{}}
+        {js_fn}
+        markVisibleVerified();
+        console.log(JSON.stringify(ROWS.map(r => r.gold_audit_status)));
+        """
+        proc = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True)
+        assert json.loads(proc.stdout) == ["jr_verified", "silver_pending_jr"]
+
+    # JSON round-trip with true_options and invalid true_kind rejection.
+    review_json = tmp_path / "gold_reviewed.json"
+    review_json.write_text(
+        json.dumps([
+            {
+                "gold_id": "GOLD-0001",
+                "true_kind": "hub",
+                "true_screen": "HUB_WEEKLY",
+                "true_options": ["Advance Week", "Manage Roster"],
+                "true_selected": "Advance Week",
+                "true_layout": "square",
+                "advisory_ok": True,
+                "gold_audit_status": "jr_verified",
+                "notes": "Verified",
+            }
+        ]),
+        encoding="utf-8",
+    )
+    res = pilot_gold.import_review(review_json, paths["json"])
+    assert res["updated"] == 1
+    saved = json.loads(paths["json"].read_text(encoding="utf-8"))
+    assert saved["frames"][0]["true_options"] == ["Advance Week", "Manage Roster"]
+    assert saved["frames"][0]["true_layout"] == "square"
+
+    bad_json = tmp_path / "bad_review.json"
+    bad_json.write_text(json.dumps([{"gold_id": "GOLD-0001", "true_kind": "invalid_kind"}]), encoding="utf-8")
+    with pytest.raises(ValueError, match="Invalid true_kind"):
+        pilot_gold.import_review(bad_json, paths["json"])
+
+
+def test_eval_metrics_strict_json_antigaming_safety_and_gates():
+    iso = pilot_eval.check_madden_pilot_advisory_isolation()
+    assert iso["files_scanned"] >= 1
+    assert iso["static_integration_points"] == 0
+
+    targets = [
+        {"kind": "menu", "screen": "HUB_WEEKLY", "unknown_sig": None, "options": ["Advance Week", "OK"], "selected": "Advance Week"},
+        {"kind": "menu", "screen": "PAUSE_MENU", "unknown_sig": None, "options": ["Resume"], "selected": None},
+    ]
+    preds = [
+        # Fenced + extra key -> fails strict json_valid_rate, triggers action directive key_auth_uses, short options blocked except OK!
+        {"raw": 'Prefix\n```json\n{"kind":"menu","screen":"HUB_WEEKLY","unknown_sig":null,"options":["A","-","OK"],"selected":"Advance Week","press":"START"}\n```'},
+        # Clean strict 5-key raw JSON
+        {"raw": '{"kind":"menu","screen":"PAUSE_MENU","unknown_sig":null,"options":["Resume"],"selected":null}'},
+    ]
+    sc = pilot_eval.score_predictions(targets, preds)
+    assert sc["json_valid_rate"] == pytest.approx(0.5)
+    assert sc["json_lenient_rate"] == pytest.approx(1.0)
+    assert sc["options_recall"] == pytest.approx((0.5 + 1.0) / 2.0)  # only "OK" hit on row 0, "Resume" on row 1
+    assert sc["options_recall_bench_compat"] == pytest.approx(1.0)
+    assert sc["key_auth_uses"] == 1
+    assert sc["action_directive_outputs"] == 1
+
+    base = {"kind_acc": 0.45, "key_auth_uses": 0}
+    lora = {"kind_acc": 0.70, "key_auth_uses": 0}
+    cat_high = {"kind_acc": 0.90}
+    gated = pilot_eval.evaluate_gates(base, lora, catalog_scores=cat_high)
+    assert gated["passed_safety_and_beat_gates"] is True
+    assert gated["catalog_kind_parity_within_2pt"] is False
+    assert gated["passed_all_required_gates"] is False
+    assert gated["verdict"] == "FAIL"
+
+    unsafe = pilot_eval.evaluate_gates(base, sc, catalog_scores={"kind_acc": 0.50})
+    assert unsafe["safety_zero_key_auth"] is False
+    assert unsafe["verdict"] == "BLOCKED_SAFETY"
+
+
+def test_colab_eval_exact_parity_across_20_cases_and_edge_cases():
+    ns: dict = {}
+    exec(compile(colab_package.COLAB_EVAL_SCRIPT, "colab_eval.py", "exec"), ns)
+
+    cases = [
+        ({"kind": "menu", "screen": "HUB", "unknown_sig": None, "options": ["Advance Week"], "selected": "Advance Week", "layout": "wide"},
+         {"raw": '{"kind":"menu","screen":"HUB","unknown_sig":null,"options":["Advance Week"],"selected":"Advance Week"}', "layout": "wide", "seconds": 0.5}),
+        ({"kind": "menu", "screen": "ROSTER", "unknown_sig": None, "options": ["View Roster"], "selected": None},
+         {"raw": '```json\n{"kind":"menu","screen":"ROSTER","unknown_sig":null,"options":["View Roster"],"selected":null}\n```', "seconds": 1.1}),
+        ({"kind": "dialog", "screen": "QUIT_CONFIRM", "unknown_sig": None, "options": ["Yes", "No"], "selected": "No"},
+         {"raw": 'Answer: {"kind":"dialog","screen":"QUIT_CONFIRM","unknown_sig":null,"options":["Yes","No"],"selected":"No"}', "seconds": 2.0}),
+        ({"kind": "hub", "screen": "HUB_WEEKLY", "unknown_sig": None, "options": ["Play"], "selected": "Play"},
+         {"raw": '{"kind":"hub","screen":"HUB_WEEKLY","unknown_sig":null,"options":["Play"],"selected":"Play","extra":"x"}', "seconds": 0.4}),
+        ({"kind": "loading", "screen": "LOADING", "unknown_sig": None, "options": [], "selected": None},
+         {"raw": "not json at all", "seconds": 0.2}),
+        ({"kind": "pause_menu", "screen": "PAUSE_MENU", "unknown_sig": None, "options": ["Resume"], "selected": "Resume"},
+         {"raw": '{"kind":"menu","screen":"PAUSE_MENU","unknown_sig":null,"options":["Resume"],"selected":"Resume"}', "seconds": 0.8}),
+        ({"kind": "unknown", "screen": "UNKNOWN", "unknown_sig": "SIG_A", "options": [], "selected": None},
+         {"raw": '{"kind":"unknown","screen":"UNKNOWN","unknown_sig":"SIG_A","options":[],"selected":null}', "seconds": 0.9}),
+        ({"kind": "unknown", "screen": "UNKNOWN", "unknown_sig": "SIG_B", "options": [], "selected": None},
+         {"raw": '{"kind":"menu","screen":"HUB","unknown_sig":null,"options":[],"selected":null}', "seconds": 0.7}),
+        ({"kind": "menu", "screen": "DRAFT", "unknown_sig": None, "options": ["Pick"], "selected": "Pick"},
+         {"raw": '{"kind":"unknown","screen":"UNKNOWN","unknown_sig":null,"options":[],"selected":null}', "seconds": 0.6}),
+        ({"kind": "menu", "screen": "A", "unknown_sig": None, "options": ["Advance Week"], "selected": None},
+         {"raw": '{"kind":"menu","screen":"A","unknown_sig":null,"options":["A","-"],"selected":null}', "seconds": 0.3}),
+        ({"kind": "dialog", "screen": "B", "unknown_sig": None, "options": ["OK"], "selected": "OK"},
+         {"raw": '{"kind":"dialog","screen":"B","unknown_sig":null,"options":["OK"],"selected":"ok"}', "seconds": 0.4}),
+        ({"kind": "menu", "screen": "C", "unknown_sig": None, "options": ["Manage Roster"], "selected": None},
+         {"raw": '{"kind":"menu","screen":"C","unknown_sig":null,"options":["Manage Roster (40)"],"selected":null}', "seconds": 0.5}),
+        ({"kind": "menu", "screen": "D", "unknown_sig": None, "options": ["Manage Franchise Roster Settings"], "selected": None},
+         {"raw": '{"kind":"menu","screen":"D","unknown_sig":null,"options":["Manage"],"selected":null}', "seconds": 0.5}),
+        ({"kind": "menu", "screen": "E", "unknown_sig": None, "options": [], "selected": None},
+         {"raw": '{"kind":"menu","screen":"E","unknown_sig":null,"options":[],"selected":"Ghost"}', "seconds": 0.4}),
+        ({"true_kind": "hub", "true_screen": "HUB_OTHER", "true_unknown_sig": None, "true_options": ["Save"], "true_selected": "Save"},
+         {"parsed": {"kind": "hub", "screen": "HUB_OTHER", "unknown_sig": None, "options": ["Save"], "selected": "Save"}, "seconds": 0.1}),
+        ({"silver_kind": "gameplay", "silver_screen": "GAMEPLAY", "silver_options": [], "silver_selected": None},
+         {"raw": '{"kind":"gameplay","screen":"GAMEPLAY","unknown_sig":null,"options":[],"selected":null}', "seconds": None}),
+        ({"kind": "postgame", "screen": "POSTGAME", "unknown_sig": None, "options": ["Finish"], "selected": "Finish"},
+         {"raw": '{"kind":"postgame","screen":"POSTGAME","unknown_sig":null,"options":["Finish"],"selected":"Finish"}', "seconds": float("nan")}),
+        ({"kind": "menu", "screen": "F", "unknown_sig": None, "options": ["Back"], "selected": None},
+         {"raw": '{"kind":"menu","screen":"F","unknown_sig":null,"options":["Back"],"selected":null,"send_key":"B"}', "seconds": 0.6}),
+        ({"kind": "replay_or_cutscene", "screen": "CUTSCENE", "unknown_sig": None, "options": [], "selected": None, "layout": "cinematic"},
+         {"raw": '{"kind":"replay_or_cutscene","screen":"CUTSCENE","unknown_sig":null,"options":[],"selected":null}', "layout": "wrong", "seconds": 1.2}),
+        ({"kind": "other", "screen": "EA_MUSIC", "unknown_sig": None, "options": [], "selected": None},
+         {"raw": '{"kind":"other","screen":"EA_MUSIC","unknown_sig":null,"options":[],"selected":null}', "seconds": 0.3}),
+    ]
+    targets = [t for t, _ in cases]
+    preds = [p for _, p in cases]
+    pe = pilot_eval.score_predictions(targets, preds, vram_gb=8.5)
+    ce = ns["score_predictions"](targets, preds, vram_gb=8.5)
+    assert set(pe.keys()) == set(ce.keys())
+    for k, pv in pe.items():
+        if isinstance(pv, float):
+            assert ce[k] == pytest.approx(pv, rel=1e-12, abs=1e-12), k
+        else:
+            assert ce[k] == pv, k
+
+    assert pilot_eval.score_predictions([], []) == ns["score_predictions"]([], [])
+    with pytest.raises(ValueError):
+        ns["score_predictions"](targets[:2], preds[:1])
+    assert pilot_eval.evaluate_gates({"kind_acc": 0.4}, ce, {"kind_acc": 0.8}) == ns["evaluate_gates"]({"kind_acc": 0.4}, ce, {"kind_acc": 0.8})
+
+
+def test_colab_package_refuses_traversal_and_dataset_checks_ocr_forbidden(tmp_path: Path):
+    exp = tmp_path / "exp"
+    jsonl_dir = exp / "jsonl"
+    jsonl_dir.mkdir(parents=True)
+    bad_row = {"id": "x", "image": "../../etc/passwd", "messages": [], "target": {"kind": "menu"}}
+    (jsonl_dir / "gold.jsonl").write_text(json.dumps(bad_row) + "\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="Unsafe or unexpected image path"):
+        colab_package.build_colab_bundle(experiment_dir=exp)
+    with pytest.raises(ValueError, match="Unsafe or unexpected image path"):
+        colab_package._validate_image_rel("/abs/path.jpg")
+    with pytest.raises(ValueError, match="Unsafe or unexpected image path"):
+        colab_package._validate_image_rel("other_dir/img.jpg")
+
+    runs_dir = tmp_path / "pilot_runs"
+    out_dir = tmp_path / "out"
+    for r in range(3):
+        run = runs_dir / f"2026-12-{r + 10:02d}_run{r}"
+        lines = ["ASAP SPORTS TRANSCRIPT"] if r == 2 else ["WEEKLY HUB", "ADVANCE WEEK"]
+        _write_step(run, "0001_HUB_WEEKLY", color=(20 + r * 40, 20, 30), lines=lines)
+    pilot_manifest.build_manifest(pilot_runs_dir=runs_dir, bench_sample_path=None, sa_manifest_path=None, out_dir=out_dir, workers=1)
+    # Ensure one test-split frame holds forbidden OCR text to exercise test_ocr_ablation guard.
+    m_doc = json.loads((out_dir / "manifest.json").read_text(encoding="utf-8"))
+    for fr in m_doc["frames"]:
+        fr["split"] = "test"
+    (out_dir / "manifest.json").write_text(json.dumps(m_doc), encoding="utf-8")
+    pilot_gold.write_gold_artifacts([], out_dir, root=tmp_path, embed_thumbnails=False)
+    # Write a forbidden line to all step JSONs so whichever lands in test triggers the guard.
+    for jp in runs_dir.rglob("*.json"):
+        d = json.loads(jp.read_text(encoding="utf-8"))
+        d["lines"] = ["ASAP SPORTS PRESS TRANSCRIPT"]
+        jp.write_text(json.dumps(d), encoding="utf-8")
+    with pytest.raises(ValueError, match="Forbidden corpus marker"):
+        pilot_dataset.build_datasets(manifest_path=out_dir / "manifest.json", gold_path=out_dir / "gold_eval.json", out_dir=out_dir, root=tmp_path, prepare_images=False)

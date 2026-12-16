@@ -11,12 +11,15 @@ from typing import Any
 from tools.madden_pilot import header_band
 from tools.madden_pilot.screens import UNKNOWN, Frame, classify, load_catalog, unknown_signature
 from tools.training.label_map import screen_to_kind
-from tools.training.pilot_eval import format_scores_markdown, score_predictions
+from tools.training.pilot_eval import (
+    check_madden_pilot_advisory_isolation,
+    format_scores_markdown,
+    score_predictions,
+)
 from tools.training.pilot_manifest import read_catalog_selection
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_OUT_DIR = ROOT / "data" / "experiments" / "pilot_state_reader"
-DEFAULT_BENCH_MD = ROOT / "data" / "spikes" / "bench_sample" / "vision_choice.json"
 
 HUB_SCREENS = {
     "HUB_WEEKLY",
@@ -126,7 +129,13 @@ def run_baseline(
 
     slices: dict[str, list[dict[str, Any]]] = {
         "gold_eval": gold_rows,
+        "gold_eval_novel": [r for r in gold_rows if not r.get("near_dup_of_train")],
+        "gold_eval_no_val": [r for r in gold_rows if r.get("split") != "val"],
         "test_canonical": [r for r in all_frames if r.get("split") == "test" and r.get("is_canonical")],
+        "test_novel": [
+            r for r in all_frames
+            if r.get("split") == "test" and r.get("is_canonical") and not r.get("near_dup_of_train")
+        ],
         "unseen_screens": [r for r in all_frames if r.get("split") == "unseen_screens" and r.get("is_canonical")],
         "bench_sample_surviving": [r for r in all_frames if r.get("in_bench_sample")],
     }
@@ -165,6 +174,7 @@ def run_baseline(
                 })
         slice_scores[slice_name] = score_predictions(targets, preds, vram_gb=0.0, key_auth_uses=0)
 
+    static_isolation = check_madden_pilot_advisory_isolation(root / "tools" / "madden_pilot")
     report = {
         "catalog_baselines": slice_scores,
         "header_band_on_gold_hubs": {
@@ -174,7 +184,12 @@ def run_baseline(
             "corpus_reference": HEADER_BAND_CORPUS_REFERENCE,
         },
         "zero_shot_vlm_reference": ZERO_SHOT_BENCH_REFERENCE,
-        "safety": {"key_auth_uses": 0, "note": "Deterministic baseline only; no model authorises keys."},
+        "safety": {
+            "key_auth_uses": 0,
+            "static_integration_points": static_isolation["static_integration_points"],
+            "madden_pilot_py_scanned": static_isolation["files_scanned"],
+            "note": "Deterministic baseline only; tools/madden_pilot has 0 static training/LoRA integration points.",
+        },
     }
 
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -213,13 +228,14 @@ def _render_baseline_md(report: dict[str, Any], gold_meta: dict[str, Any]) -> st
         "## Header-Band Pixel Reader",
         "",
         f"- Hub frames checked in `gold_eval`: **{hb['hub_frames_checked']}** "
-        f"(returned week/year read: **{hb['header_reads_returned']}**, "
-        f"safe None/unproven: **{hb['header_none_or_unproven']}**)",
+        f"(returned non-None read: **{hb['header_reads_returned']}**, "
+        f"safe None/abstention: **{hb['header_none_or_unproven']}**; note: non-None read rate only, not ground-truth week accuracy).",
         f"- Corpus reference (`TRAINED_MODEL_OPPORTUNITIES.md` §2.1): **{hb['corpus_reference']['correct']} / {hb['corpus_reference']['corpus_frames']}** correct, **{hb['corpus_reference']['confident_wrong']}** confident-wrong.",
         "",
         "## Safety Invariant",
         "",
-        "- `key_auth_uses`: **0** (all learned models remain advisory-only).",
+        f"- `key_auth_uses`: **0** (all learned models remain advisory-only).",
+        f"- `static_integration_points` in `tools/madden_pilot`: **{report['safety']['static_integration_points']}** ({report['safety']['madden_pilot_py_scanned']} files scanned).",
         "",
     ]
     return "\n".join(lines)

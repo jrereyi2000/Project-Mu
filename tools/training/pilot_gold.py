@@ -103,13 +103,14 @@ def select_gold_frames(
     for rec in sorted([r for r in primary if r.get("in_presentation")], key=lambda r: r["frame_id"]):
         try_add(rec, require_canonical=False)
 
-    # Bucket 2: Surviving bench_labels_sample frames (stratified across screens).
+    # Bucket 2: Surviving bench_labels_sample frames (stratified across screens, novel first).
     bench_pool = [r for r in primary if r.get("in_bench_sample")]
-    rng.shuffle(bench_pool)
     bench_target = min(len(bench_pool), max(0, min(90, count // 4)))
     by_screen_bench: dict[str, list[dict[str, Any]]] = {}
     for r in bench_pool:
         by_screen_bench.setdefault(str(r.get("silver_screen")), []).append(r)
+    for bucket in by_screen_bench.values():
+        bucket.sort(key=lambda r: (1 if r.get("near_dup_of_train") else 0, rng.random()))
     # Round-robin across screens inside bench_pool.
     while len([r for r in picked if r.get("in_bench_sample")]) < bench_target:
         progressed = False
@@ -125,9 +126,11 @@ def select_gold_frames(
         if not progressed:
             break
 
-    # Bucket 3: Unseen-screen holdout slice (ensure up to 30 frames).
-    unseen_pool = [r for r in primary if r.get("split") == "unseen_screens"]
-    rng.shuffle(unseen_pool)
+    # Bucket 3: Unseen-screen holdout slice (ensure up to 30 frames, novel first).
+    unseen_pool = sorted(
+        [r for r in primary if r.get("split") == "unseen_screens"],
+        key=lambda r: (1 if r.get("near_dup_of_train") else 0, rng.random()),
+    )
     unseen_added = 0
     for rec in unseen_pool:
         if unseen_added >= 30:
@@ -140,20 +143,25 @@ def select_gold_frames(
         r for r in primary
         if r.get("silver_kind") != "unknown" and not r.get("in_presentation")
     ]
-    # Include val-only screens if a catalog screen only appeared in val.
+    # Include val-only screens only when fallback is enabled and a catalog screen only appeared in val.
     present_in_primary = {str(r.get("silver_screen")) for r in pool_catalog}
-    val_only_catalog = [
-        r for r in secondary
-        if r.get("silver_kind") != "unknown" and str(r.get("silver_screen")) not in present_in_primary
-    ]
+    val_only_catalog = (
+        [
+            r for r in secondary
+            if r.get("silver_kind") != "unknown" and str(r.get("silver_screen")) not in present_in_primary
+        ]
+        if allow_val_fallback
+        else []
+    )
     all_cat_pool = pool_catalog + val_only_catalog
     by_cat_screen: dict[str, list[dict[str, Any]]] = {}
     for r in all_cat_pool:
         by_cat_screen.setdefault(str(r.get("silver_screen")), []).append(r)
     for scr, rows in by_cat_screen.items():
-        # Prefer selection-bearing / reclassified / non-canonical-hard diversity first.
+        # Prefer novel (not near_dup_of_train) frames first, then reclassified/selected diversity.
         rows.sort(
             key=lambda r: (
+                1 if r.get("near_dup_of_train") else 0,
                 0 if r.get("reclassified_differs") else 1,
                 0 if r.get("silver_selected") else 1,
                 rng.random(),
@@ -178,16 +186,20 @@ def select_gold_frames(
     # Bucket 5: UNKNOWN frames (all 14 unknown signatures + unmatched UNKNOWNs + non-catalog).
     unk_pool = [r for r in primary if r.get("silver_kind") == "unknown"]
     present_sigs = {str(r.get("unknown_sig")) for r in unk_pool}
-    val_only_unk = [
-        r for r in secondary
-        if r.get("silver_kind") == "unknown" and str(r.get("unknown_sig")) not in present_sigs
-    ]
+    val_only_unk = (
+        [
+            r for r in secondary
+            if r.get("silver_kind") == "unknown" and str(r.get("unknown_sig")) not in present_sigs
+        ]
+        if allow_val_fallback
+        else []
+    )
     by_sig: dict[str, list[dict[str, Any]]] = {}
     for r in unk_pool + val_only_unk:
         sig_key = str(r.get("unknown_sig") or f"UNMATCHED::{r.get('filename_stem')}")
         by_sig.setdefault(sig_key, []).append(r)
     for rows in by_sig.values():
-        rng.shuffle(rows)
+        rows.sort(key=lambda r: (1 if r.get("near_dup_of_train") else 0, rng.random()))
 
     while len(picked) < count:
         progressed = False
@@ -203,11 +215,22 @@ def select_gold_frames(
         if not progressed:
             break
 
-    # Fallback pass if canonical clusters didn't fill requested count.
+    # Fallback pass if canonical clusters didn't fill requested count: exhaust primary before touching val.
     if len(picked) < count:
-        rem = [r for r in primary + secondary if r["frame_id"] not in picked_ids]
-        rng.shuffle(rem)
-        for rec in rem:
+        rem_primary = sorted(
+            [r for r in primary if r["frame_id"] not in picked_ids],
+            key=lambda r: (1 if r.get("near_dup_of_train") else 0, rng.random()),
+        )
+        for rec in rem_primary:
+            if len(picked) >= count:
+                break
+            try_add(rec, require_canonical=False)
+    if len(picked) < count and allow_val_fallback:
+        rem_secondary = sorted(
+            [r for r in secondary if r["frame_id"] not in picked_ids],
+            key=lambda r: (1 if r.get("near_dup_of_train") else 0, rng.random()),
+        )
+        for rec in rem_secondary:
             if len(picked) >= count:
                 break
             try_add(rec, require_canonical=False)
@@ -223,6 +246,8 @@ def select_gold_frames(
             "source": rec["source"],
             "in_bench_sample": bool(rec.get("in_bench_sample")),
             "in_presentation": bool(rec.get("in_presentation")),
+            "near_dup_of_train": bool(rec.get("near_dup_of_train", False)),
+            "min_train_dhash_dist": rec.get("min_train_dhash_dist"),
             "silver_kind": rec["silver_kind"],
             "silver_screen": rec.get("silver_screen"),
             "silver_unknown_sig": rec.get("unknown_sig"),
@@ -249,6 +274,8 @@ CSV_COLUMNS = (
     "split",
     "in_bench_sample",
     "in_presentation",
+    "near_dup_of_train",
+    "min_train_dhash_dist",
     "silver_kind",
     "silver_screen",
     "silver_unknown_sig",
@@ -286,6 +313,8 @@ def write_gold_artifacts(
         "split_counts": dict(Counter(r["split"] for r in gold_rows)),
         "bench_sample_count": sum(1 for r in gold_rows if r.get("in_bench_sample")),
         "presentation_count": sum(1 for r in gold_rows if r.get("in_presentation")),
+        "near_dup_of_train_count": sum(1 for r in gold_rows if r.get("near_dup_of_train")),
+        "novel_count": sum(1 for r in gold_rows if not r.get("near_dup_of_train")),
         "audit_status_counts": dict(Counter(r["gold_audit_status"] for r in gold_rows)),
     }
     gold_json.write_text(json.dumps({"meta": meta, "frames": gold_rows}, indent=2), encoding="utf-8")
@@ -295,6 +324,7 @@ def write_gold_artifacts(
         writer.writeheader()
         for row in gold_rows:
             out_row = {col: row.get(col) for col in CSV_COLUMNS}
+            out_row["near_dup_of_train"] = "true" if row.get("near_dup_of_train") else "false"
             out_row["silver_options"] = "|".join(row.get("silver_options") or [])
             out_row["true_options"] = "|".join(row.get("true_options") or [])
             out_row["advisory_ok"] = "true" if row.get("advisory_ok", True) else "false"
@@ -325,6 +355,7 @@ def render_review_html(
             "split": row["split"],
             "in_bench_sample": bool(row.get("in_bench_sample")),
             "in_presentation": bool(row.get("in_presentation")),
+            "near_dup_of_train": bool(row.get("near_dup_of_train", False)),
             "silver_kind": row["silver_kind"],
             "silver_screen": row.get("silver_screen") or "",
             "silver_unknown_sig": row.get("silver_unknown_sig") or "",
@@ -377,6 +408,7 @@ def render_review_html(
   <div class="controls">
     <select id="filterMode">
       <option value="all">All frames</option>
+      <option value="novel">Novel only (not train near-dup)</option>
       <option value="unknown">UNKNOWN only</option>
       <option value="selected">Has selected</option>
       <option value="presentation">Presentation</option>
@@ -401,6 +433,7 @@ function render() {{
   let shown = 0, verified = 0;
   ROWS.forEach((r, idx) => {{
     if (r.gold_audit_status === 'jr_verified') verified++;
+    if (mode === 'novel' && r.near_dup_of_train) return;
     if (mode === 'unknown' && r.true_kind !== 'unknown') return;
     if (mode === 'selected' && !r.true_selected) return;
     if (mode === 'presentation' && !r.in_presentation) return;
@@ -411,24 +444,27 @@ function render() {{
     const card = document.createElement('div');
     card.className = 'card' + (r.gold_audit_status === 'jr_verified' ? ' verified' : '');
     const badges = [
-      `<span class="badge">${{r.split}}</span>`,
+      `<span class="badge">${{esc(r.split)}}</span>`,
+      r.near_dup_of_train ? `<span class="badge">near_dup</span>` : '',
       r.true_kind === 'unknown' ? `<span class="badge unk">unknown</span>` : '',
       r.in_presentation ? `<span class="badge pres">presentation</span>` : '',
       r.in_bench_sample ? `<span class="badge">bench_sample</span>` : '',
     ].join('');
     card.innerHTML = `
-      ${{r.thumb ? `<img src="${{r.thumb}}" loading="lazy" alt="${{r.gold_id}}" />` : ''}}
+      ${{r.thumb ? `<img src="${{r.thumb}}" loading="lazy" alt="${{esc(r.gold_id)}}" />` : ''}}
       <div class="card-body">
-        <div><strong>${{r.gold_id}}</strong> ${{badges}}</div>
-        <div class="meta">${{r.png_rel}}</div>
+        <div><strong>${{esc(r.gold_id)}}</strong> ${{badges}}</div>
+        <div class="meta">${{esc(r.png_rel)}}</div>
         <div class="row"><label>true_kind</label><select data-idx="${{idx}}" data-k="true_kind">${{KIND_OPTS}}</select></div>
         <div class="row"><label>true_screen</label><input data-idx="${{idx}}" data-k="true_screen" value="${{esc(r.true_screen)}}" /></div>
         <div class="row"><label>unknown_sig</label><input data-idx="${{idx}}" data-k="true_unknown_sig" value="${{esc(r.true_unknown_sig)}}" /></div>
+        <div class="row"><label>options (|)</label><input data-idx="${{idx}}" data-k="true_options" value="${{esc((r.true_options || []).join(' | '))}}" /></div>
         <div class="row"><label>selected</label><input data-idx="${{idx}}" data-k="true_selected" value="${{esc(r.true_selected)}}" /></div>
+        <div class="row"><label>layout</label><input data-idx="${{idx}}" data-k="true_layout" value="${{esc(r.true_layout)}}" /></div>
         <div class="row"><label>advisory_ok</label><input type="checkbox" data-idx="${{idx}}" data-k="advisory_ok" ${{r.advisory_ok ? 'checked' : ''}} /></div>
         <div class="row"><label>notes</label><input data-idx="${{idx}}" data-k="notes" value="${{esc(r.notes)}}" /></div>
         <div style="display:flex;justify-content:space-between;align-items:center;margin-top:4px;">
-          <span style="color:#9ca3af;">silver: ${{r.silver_screen || '-'}} / sel=${{r.silver_selected || 'null'}}</span>
+          <span style="color:#9ca3af;">silver: ${{esc(r.silver_screen || '-')}} / sel=${{esc(r.silver_selected || 'null')}}</span>
           <button onclick="toggleVerify(${{idx}})">${{r.gold_audit_status === 'jr_verified' ? 'Verified' : 'Mark Verified'}}</button>
         </div>
       </div>`;
@@ -438,7 +474,8 @@ function render() {{
       el.addEventListener('change', () => {{
         const i = Number(el.dataset.idx);
         const k = el.dataset.k;
-        ROWS[i][k] = el.type === 'checkbox' ? el.checked : el.value;
+        if (k === 'true_options') {{ ROWS[i][k] = el.value.split('|').map(s => s.trim()).filter(Boolean); }}
+        else {{ ROWS[i][k] = el.type === 'checkbox' ? el.checked : el.value; }}
         ROWS[i].gold_audit_status = 'jr_verified';
         render();
       }});
@@ -449,7 +486,7 @@ function render() {{
 }}
 function esc(s) {{ return String(s || '').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;'); }}
 function toggleVerify(i) {{ ROWS[i].gold_audit_status = ROWS[i].gold_audit_status === 'jr_verified' ? 'silver_pending_jr' : 'jr_verified'; render(); }}
-function markVisibleVerified() {{ ROWS.forEach(r => {{ r.gold_audit_status = 'jr_verified'; }}); render(); }}
+function markVisibleVerified() {{ const mode = document.getElementById('filterMode').value; const q = document.getElementById('searchBox').value.trim().toLowerCase(); ROWS.forEach(r => {{ if (mode === 'unknown' && r.true_kind !== 'unknown') return; if (mode === 'selected' && !r.true_selected) return; if (mode === 'presentation' && !r.in_presentation) return; if (mode === 'pending' && r.gold_audit_status === 'jr_verified') return; if (mode === 'verified' && r.gold_audit_status !== 'jr_verified') return; if (mode === 'novel' && r.near_dup_of_train) return; if (q && !(String(r.gold_id || '') + ' ' + String(r.true_screen || '') + ' ' + String(r.png_rel || '')).toLowerCase().includes(q)) return; r.gold_audit_status = 'jr_verified'; }}); render(); }}
 function downloadBlob(name, mime, text) {{
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([text], {{type: mime}}));
@@ -460,8 +497,8 @@ function downloadJson() {{
   downloadBlob('gold_reviewed.json', 'application/json', JSON.stringify(clean, null, 2));
 }}
 function downloadCsv() {{
-  const cols = ['gold_id','png_rel','true_kind','true_screen','true_unknown_sig','true_selected','true_layout','advisory_ok','gold_audit_status','notes'];
-  const escCsv = v => '"' + String(v ?? '').replace(/"/g,'""') + '"';
+  const cols = ['gold_id','png_rel','true_kind','true_screen','true_unknown_sig','true_options','true_selected','true_layout','advisory_ok','gold_audit_status','notes'];
+  const escCsv = v => '"' + String(Array.isArray(v) ? v.join('|') : (v ?? '')).replace(/"/g,'""') + '"';
   const lines = [cols.join(',')].concat(ROWS.map(r => cols.map(c => escCsv(r[c])).join(',')));
   downloadBlob('gold_reviewed.csv', 'text/csv', lines.join('\\n'));
 }}
@@ -525,6 +562,7 @@ def import_review(review_path: Path, gold_json_path: Path) -> dict[str, Any]:
             or true_screen != target.get("silver_screen")
             or true_sig != target.get("silver_unknown_sig")
             or true_sel != target.get("silver_selected")
+            or opts != list(target.get("silver_options") or [])
         )
         target["true_kind"] = true_kind
         target["true_screen"] = true_screen
@@ -553,6 +591,8 @@ def import_review(review_path: Path, gold_json_path: Path) -> dict[str, Any]:
         "split_counts": dict(Counter(r["split"] for r in rows)),
         "bench_sample_count": sum(1 for r in rows if r.get("in_bench_sample")),
         "presentation_count": sum(1 for r in rows if r.get("in_presentation")),
+        "near_dup_of_train_count": sum(1 for r in rows if r.get("near_dup_of_train")),
+        "novel_count": sum(1 for r in rows if not r.get("near_dup_of_train")),
         "audit_status_counts": dict(Counter(r["gold_audit_status"] for r in rows)),
         "jr_disagreements_with_silver": len(disagreements),
     }

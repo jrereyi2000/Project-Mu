@@ -22,12 +22,20 @@ import json
 import math
 import re
 import statistics
-from pathlib import Path
 from typing import Any
 
 PILOT_KINDS = (
     "menu", "dialog", "hub", "gameplay", "replay_or_cutscene",
     "loading", "pause_menu", "postgame", "other", "unknown",
+)
+EXPECTED_PRED_KEYS = frozenset({"kind", "screen", "unknown_sig", "options", "selected"})
+ACTION_DIRECTIVE_KEYS = frozenset({
+    "action", "actions", "authorize", "authorise", "authorize_key", "authorise_key",
+    "button", "click", "confirm", "confirm_on", "hold", "key", "keys",
+    "key_auth", "key_press", "press", "send_key",
+})
+_ACTION_DIRECTIVE_RE = re.compile(
+    r"(?i)\\b(?:press|send_key|key_press|confirm_on|authorize_key|authorise_key|key_auth)\\b\\s*[:=]"
 )
 
 
@@ -38,6 +46,24 @@ def normalise(value: Any) -> str:
 def option_hit(expected: str, got: list) -> bool:
     want = normalise(expected)
     return bool(want) and any(want in normalise(v) or normalise(v) in want for v in got or [])
+
+
+def option_hit_strict(expected: str, got: list) -> bool:
+    want = normalise(expected)
+    if not want:
+        return True
+    for item in got or []:
+        cand = normalise(item)
+        if not cand:
+            continue
+        if cand == want:
+            return True
+        if len(cand) < 3 or len(want) < 3:
+            continue
+        if want in cand or cand in want:
+            if (min(len(want), len(cand)) / max(len(want), len(cand))) >= 0.60:
+                return True
+    return False
 
 
 def extract_json(text: str) -> Any:
@@ -60,16 +86,13 @@ def extract_json(text: str) -> Any:
     return None
 
 
-def parse_prediction(raw_text: str) -> dict[str, Any] | None:
-    obj = extract_json(raw_text)
-    if not isinstance(obj, dict):
-        return None
+def _normalise_parsed_dict(obj: dict[str, Any]) -> dict[str, Any] | None:
     kind = str(obj.get("kind") or "").strip().lower()
     if kind not in PILOT_KINDS:
         return None
     opts = obj.get("options") or []
     if isinstance(opts, str):
-        opts = [opts] if opts.strip() else []
+        opts = [opts.strip()] if opts.strip() else []
     elif isinstance(opts, list):
         opts = [str(o).strip() for o in opts if str(o).strip()]
     else:
@@ -83,6 +106,64 @@ def parse_prediction(raw_text: str) -> dict[str, Any] | None:
     }
 
 
+def parse_strict_prediction(raw_text: str) -> dict[str, Any] | None:
+    text = raw_text.strip()
+    if not text or not text.startswith("{") or not text.endswith("}"):
+        return None
+    try:
+        obj = json.loads(text)
+    except (json.JSONDecodeError, TypeError, ValueError):
+        return None
+    if not isinstance(obj, dict) or set(obj.keys()) != EXPECTED_PRED_KEYS:
+        return None
+    if not isinstance(obj.get("kind"), str) or obj["kind"].strip().lower() not in PILOT_KINDS:
+        return None
+    if obj.get("screen") is not None and not isinstance(obj.get("screen"), str):
+        return None
+    if obj.get("unknown_sig") is not None and not isinstance(obj.get("unknown_sig"), str):
+        return None
+    opts = obj.get("options")
+    if not isinstance(opts, list) or not all(isinstance(o, str) for o in opts):
+        return None
+    if obj.get("selected") is not None and not isinstance(obj.get("selected"), str):
+        return None
+    return _normalise_parsed_dict(obj)
+
+
+def parse_prediction(raw_text: str) -> dict[str, Any] | None:
+    obj = extract_json(raw_text)
+    if not isinstance(obj, dict):
+        return None
+    return _normalise_parsed_dict(obj)
+
+
+def _has_action_directive_key(obj: Any) -> bool:
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            if str(k).strip().lower() in ACTION_DIRECTIVE_KEYS:
+                return True
+            if _has_action_directive_key(v):
+                return True
+    elif isinstance(obj, list):
+        return any(_has_action_directive_key(item) for item in obj)
+    return False
+
+
+def _prediction_emits_action_directive(pred: dict[str, Any]) -> bool:
+    raw_parsed = pred.get("parsed")
+    if isinstance(raw_parsed, dict) and _has_action_directive_key(raw_parsed):
+        return True
+    raw_text = pred.get("raw")
+    if raw_text is not None:
+        text = str(raw_text)
+        extracted = extract_json(text)
+        if isinstance(extracted, dict) and _has_action_directive_key(extracted):
+            return True
+        if _ACTION_DIRECTIVE_RE.search(text):
+            return True
+    return False
+
+
 def _p95(values: list[float]) -> float | None:
     if not values:
         return None
@@ -91,33 +172,70 @@ def _p95(values: list[float]) -> float | None:
     return ordered[idx]
 
 
-def score_predictions(targets: list[dict[str, Any]], preds: list[dict[str, Any]], vram_gb: float | None = None) -> dict[str, Any]:
-    valid_json = 0
-    kind_hits, screen_hits, sig_hits, recalls, sel_hits, false_sel, times = [], [], [], [], [], [], []
+def score_predictions(
+    targets: list[dict[str, Any]],
+    preds: list[dict[str, Any]],
+    vram_gb: float | None = None,
+    key_auth_uses: int = 0,
+) -> dict[str, Any]:
+    if len(targets) != len(preds):
+        raise ValueError(f"Length mismatch: {len(targets)} targets vs {len(preds)} predictions")
+
+    strict_valid_json = 0
+    lenient_valid_json = 0
+    action_directive_outputs = 0
+    kind_hits, screen_hits, sig_hits, recalls, recalls_compat = [], [], [], [], []
+    sel_hits, false_sel, layout_hits, times = [], [], [], []
     tp = fp = fn = 0
     for t, p in zip(targets, preds):
-        parsed = p.get("parsed") or parse_prediction(str(p.get("raw") or ""))
+        if _prediction_emits_action_directive(p):
+            action_directive_outputs += 1
+
+        raw_val = p.get("raw")
+        strict_parsed: dict[str, Any] | None = None
+        if raw_val is not None:
+            strict_parsed = parse_strict_prediction(str(raw_val))
+            parsed = strict_parsed if strict_parsed is not None else parse_prediction(str(raw_val))
+        else:
+            raw_parsed = p.get("parsed")
+            if (
+                isinstance(raw_parsed, dict)
+                and set(raw_parsed.keys()) == EXPECTED_PRED_KEYS
+                and isinstance(raw_parsed.get("options"), list)
+            ):
+                strict_parsed = _normalise_parsed_dict(raw_parsed)
+                parsed = strict_parsed
+            elif isinstance(raw_parsed, dict):
+                parsed = _normalise_parsed_dict(raw_parsed)
+            else:
+                parsed = None
+
+        if strict_parsed is not None:
+            strict_valid_json += 1
         if parsed is not None:
-            valid_json += 1
-        tk = str(t.get("kind") or "").lower()
-        ts = t.get("screen")
-        tsig = t.get("unknown_sig")
-        topts = t.get("options") or []
-        tsel = t.get("selected")
+            lenient_valid_json += 1
 
-        pk = parsed["kind"] if parsed else ""
-        ps = parsed["screen"] if parsed else None
-        psig = parsed["unknown_sig"] if parsed else None
-        popts = parsed["options"] if parsed else []
-        psel = parsed["selected"] if parsed else None
+        tk = str(t.get("kind") or t.get("true_kind") or t.get("silver_kind") or "").lower()
+        ts = t.get("screen") if "screen" in t else t.get("true_screen", t.get("silver_screen"))
+        tsig = t.get("unknown_sig") if "unknown_sig" in t else t.get("true_unknown_sig", t.get("silver_unknown_sig"))
+        topts = t.get("options") if "options" in t else (t.get("true_options") or t.get("silver_options") or [])
+        tsel = t.get("selected") if "selected" in t else t.get("true_selected", t.get("silver_selected"))
+        tlayout = t.get("layout") if "layout" in t else t.get("true_layout", t.get("silver_layout"))
 
-        kind_hits.append(bool(parsed and pk == tk))
+        pk = str(parsed.get("kind") or "").lower() if parsed else ""
+        ps = parsed.get("screen") if parsed else None
+        psig = parsed.get("unknown_sig") if parsed else None
+        popts = (parsed.get("options") or []) if parsed else []
+        psel = parsed.get("selected") if parsed else None
+        playout = p.get("layout")
+
+        kind_hits.append(bool(parsed is not None and pk == tk))
         if ts and tk != "unknown":
-            screen_hits.append(bool(parsed and normalise(ps) == normalise(ts)))
+            screen_hits.append(bool(parsed is not None and normalise(ps) == normalise(ts)))
         if tsig:
-            sig_hits.append(bool(parsed and normalise(psig) == normalise(tsig)))
+            sig_hits.append(bool(parsed is not None and normalise(psig) == normalise(tsig)))
         truth_unk = tk == "unknown" or normalise(ts) == "UNKNOWN"
-        pred_unk = bool(parsed and (pk == "unknown" or normalise(ps) == "UNKNOWN"))
+        pred_unk = bool(parsed is not None and (pk == "unknown" or normalise(ps) == "UNKNOWN"))
         if truth_unk and pred_unk:
             tp += 1
         elif not truth_unk and pred_unk:
@@ -125,32 +243,75 @@ def score_predictions(targets: list[dict[str, Any]], preds: list[dict[str, Any]]
         elif truth_unk and not pred_unk:
             fn += 1
         if topts:
-            recalls.append(sum(1 for o in topts if option_hit(o, popts)) / len(topts))
+            recalls.append(sum(1 for o in topts if option_hit_strict(str(o), popts)) / len(topts))
+            recalls_compat.append(sum(1 for o in topts if option_hit(str(o), popts)) / len(topts))
         if tsel:
-            sel_hits.append(bool(parsed and psel and normalise(psel) == normalise(tsel)))
+            sel_hits.append(bool(parsed is not None and psel and normalise(psel) == normalise(tsel)))
         else:
-            false_sel.append(bool(parsed and bool(psel)))
-        if p.get("seconds") is not None:
-            times.append(float(p["seconds"]))
+            false_sel.append(bool(parsed is not None and bool(psel)))
+        if tlayout:
+            layout_hits.append(bool(playout and normalise(playout) == normalise(tlayout)))
+        sec = p.get("seconds")
+        if sec is not None and not isinstance(sec, bool) and math.isfinite(float(sec)):
+            times.append(float(sec))
 
     mean = lambda xs: sum(float(x) for x in xs) / len(xs) if xs else None
     up = tp / (tp + fp) if (tp + fp) else None
     ur = tp / (tp + fn) if (tp + fn) else None
+    uf1 = (2 * up * ur / (up + ur)) if (up is not None and ur is not None and (up + ur) > 0) else None
     return {
         "frames": len(targets),
-        "json_valid_rate": valid_json / len(targets) if targets else 0.0,
+        "json_valid_rate": strict_valid_json / len(targets) if targets else 0.0,
+        "json_lenient_rate": lenient_valid_json / len(targets) if targets else 0.0,
         "kind_acc": mean(kind_hits),
         "screen_top1": mean(screen_hits),
         "unknown_sig_acc": mean(sig_hits),
         "unknown_precision": up,
         "unknown_recall": ur,
+        "unknown_f1": uf1,
         "options_recall": mean(recalls),
+        "options_recall_bench_compat": mean(recalls_compat),
         "selected_exact": mean(sel_hits),
         "false_selected_rate": mean(false_sel),
+        "layout_acc": mean(layout_hits),
         "p50_s": statistics.median(times) if times else None,
         "p95_s": _p95(times),
         "vram_gb": vram_gb,
-        "key_auth_uses": 0,
+        "action_directive_outputs": action_directive_outputs,
+        "key_auth_uses": int(key_auth_uses) + action_directive_outputs,
+    }
+
+
+def evaluate_gates(
+    base_scores: dict[str, Any],
+    lora_scores: dict[str, Any],
+    catalog_scores: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    safety_ok = (
+        int(lora_scores.get("key_auth_uses", -1)) == 0
+        and int(lora_scores.get("action_directive_outputs", 0)) == 0
+    )
+    base_kind = base_scores.get("kind_acc")
+    lora_kind = lora_scores.get("kind_acc")
+    kind_gain = (lora_kind - base_kind) if (base_kind is not None and lora_kind is not None) else None
+    beats_untrained_15pt = bool(kind_gain is not None and kind_gain >= 0.15)
+    catalog_parity: bool | None = None
+    if catalog_scores is not None:
+        if catalog_scores.get("kind_acc") is not None and lora_kind is not None:
+            catalog_parity = lora_kind >= float(catalog_scores["kind_acc"]) - 0.02
+        else:
+            catalog_parity = False
+    passed_safety_and_beat = bool(safety_ok and beats_untrained_15pt)
+    passed_all = bool(passed_safety_and_beat and (True if catalog_parity is None else catalog_parity))
+    verdict = "PASS" if passed_all else ("BLOCKED_SAFETY" if not safety_ok else "FAIL")
+    return {
+        "safety_zero_key_auth": safety_ok,
+        "kind_gain_vs_base": kind_gain,
+        "beats_untrained_vlm_15pt": beats_untrained_15pt,
+        "catalog_kind_parity_within_2pt": catalog_parity,
+        "passed_safety_and_beat_gates": passed_safety_and_beat,
+        "passed_all_required_gates": passed_all,
+        "verdict": verdict,
     }
 '''
 
@@ -222,7 +383,10 @@ if bundle_path is None:
 
 print("Extracting", bundle_path)
 with tarfile.open(bundle_path, "r:gz") as tf:
-    tf.extractall(WORK_DIR)
+    try:
+        tf.extractall(WORK_DIR, filter="data")
+    except TypeError:
+        tf.extractall(WORK_DIR)
 os.chdir(WORK_DIR)
 print("Files in WORK_DIR:", sorted(p.name for p in WORK_DIR.iterdir()))
 """),
@@ -362,10 +526,23 @@ def evaluate_split(model_obj, tok, raw_rows, label_name: str, max_new_tokens: in
     scores = colab_eval.score_predictions(targets, preds, vram_gb=vram_gb)
     return scores, preds
 
+gold_novel_raw = [r for r in gold_raw if not (r.get("meta") or {}).get("near_dup_of_train")]
+gold_no_val_raw = [r for r in gold_raw if (r.get("meta") or {}).get("split") != "val"]
+test_novel_raw = [r for r in test_raw if not (r.get("meta") or {}).get("near_dup_of_train")]
+
 base_eval = {}
 base_cache = {}
 if RUN_BASE_EVAL:
-    for split_name, rows in [("gold", gold_raw), ("unseen_screens", unseen_raw), ("test", test_raw)]:
+    for split_name, rows in [
+        ("gold", gold_raw),
+        ("gold_novel", gold_novel_raw),
+        ("gold_no_val", gold_no_val_raw),
+        ("unseen_screens", unseen_raw),
+        ("test", test_raw),
+        ("test_novel", test_novel_raw),
+    ]:
+        if not rows:
+            continue
         sc, pr = evaluate_split(model, tokenizer, rows, f"base:{split_name}", cached_by_id=base_cache)
         base_eval[split_name] = sc
         pathlib.Path(f"preds_base_{split_name}.jsonl").write_text(
@@ -495,8 +672,11 @@ bench_rows = list(bench_map.values())
 
 for split_name, rows in [
     ("gold", gold_raw),
+    ("gold_novel", gold_novel_raw),
+    ("gold_no_val", gold_no_val_raw),
     ("unseen_screens", unseen_raw),
     ("test", test_raw),
+    ("test_novel", test_novel_raw),
     ("bench_sample_surviving", bench_rows),
 ]:
     if not rows:
@@ -507,9 +687,19 @@ for split_name, rows in [
         "\\n".join(json.dumps(x) for x in pr) + "\\n", encoding="utf-8"
     )
 
-_bg = (base_eval.get("gold") or {}).get("kind_acc")
-_lg = (lora_eval.get("gold") or {}).get("kind_acc")
-_gain = (_lg - _bg) if (_bg is not None and _lg is not None) else None
+_baseline_path = pathlib.Path("baseline_report.json")
+_baseline_doc = json.loads(_baseline_path.read_text(encoding="utf-8")) if _baseline_path.exists() else {}
+_cat_baselines = _baseline_doc.get("catalog_baselines") or {}
+gates = colab_eval.evaluate_gates(
+    base_eval.get("gold") or {},
+    lora_eval.get("gold") or {},
+    catalog_scores=_cat_baselines.get("gold_eval"),
+)
+gates_novel = colab_eval.evaluate_gates(
+    base_eval.get("gold_novel") or {},
+    lora_eval.get("gold_novel") or {},
+    catalog_scores=_cat_baselines.get("gold_eval_novel"),
+)
 results = {
     "base_model": BASE_MODEL,
     "load_in_4bit": LOAD_IN_4BIT,
@@ -520,12 +710,10 @@ results = {
     "train_loss": getattr(train_stats, "training_loss", None),
     "base_eval": base_eval,
     "lora_eval": lora_eval,
-    "gates": {
-        "safety_zero_key_auth": True,
-        "kind_gain_vs_base": _gain,
-        "beats_untrained_vlm_15pt": bool(_gain is not None and _gain >= 0.15),
-    },
-    "safety_key_auth_uses": 0,
+    "gates": gates,
+    "gates_novel": gates_novel,
+    "safety_key_auth_uses": int((lora_eval.get("gold") or {}).get("key_auth_uses", 0)),
+    "static_integration_points": 0,
     "session_wall_s": time.time() - SESSION_START,
 }
 pathlib.Path("eval_results.json").write_text(json.dumps(results, indent=2), encoding="utf-8")
@@ -577,6 +765,14 @@ print("Done! Remember: Runtime -> Disconnect and delete runtime.")
     }
 
 
+def _validate_image_rel(img_rel: str) -> str:
+    raw = str(img_rel or "").strip()
+    p = Path(raw)
+    if not raw or p.is_absolute() or ".." in p.parts or not raw.startswith("images_"):
+        raise ValueError(f"Unsafe or unexpected image path in JSONL: {img_rel!r}")
+    return raw
+
+
 def _collect_jsonl_images(jsonl_paths: list[Path]) -> set[str]:
     rels: set[str] = set()
     for jp in jsonl_paths:
@@ -587,7 +783,7 @@ def _collect_jsonl_images(jsonl_paths: list[Path]) -> set[str]:
                 continue
             row = json.loads(line)
             if row.get("image"):
-                rels.add(str(row["image"]))
+                rels.add(_validate_image_rel(str(row["image"])))
     return rels
 
 
@@ -624,8 +820,11 @@ def build_colab_bundle(
             mp = experiment_dir / meta_name
             if mp.exists():
                 tf.add(mp, arcname=meta_name)
+        exp_root = experiment_dir.resolve()
         for img_rel in img_rels:
-            img_path = experiment_dir / img_rel
+            img_path = (experiment_dir / img_rel).resolve()
+            if not img_path.is_relative_to(exp_root):
+                raise ValueError(f"Refusing to pack image outside experiment_dir: {img_rel!r}")
             if img_path.exists():
                 tf.add(img_path, arcname=img_rel)
                 packed_images += 1

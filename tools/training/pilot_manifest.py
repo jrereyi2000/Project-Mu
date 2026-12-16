@@ -222,8 +222,6 @@ def _process_step_png(
         silver_screen = classified
         if silver_screen == UNKNOWN:
             sig, _ = unknown_signature(frame, catalog)
-            if sig is None and filename_stem in unknowns_map:
-                sig = filename_stem
             unknown_sig = sig
         else:
             unknown_sig = None
@@ -311,7 +309,7 @@ def _process_presentation_entry(entry: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def assign_dedupe_clusters(records: list[dict[str, Any]], *, max_hamming: int = 1) -> None:
+def assign_dedupe_clusters(records: list[dict[str, Any]], *, max_hamming: int = 2) -> None:
     """Cluster exact SHA-256 duplicates globally and dHash near-duplicates per (run, screen, unknown_sig, selected)."""
     sha_to_cluster: dict[str, str] = {}
     for rec in records:
@@ -346,17 +344,68 @@ def assign_dedupe_clusters(records: list[dict[str, Any]], *, max_hamming: int = 
         rec["is_canonical"] = is_canon
 
 
+def tag_cross_run_near_duplicates(
+    records: list[dict[str, Any]],
+    *,
+    max_hamming: int = 2,
+) -> dict[str, Any]:
+    """Flag non-train frames whose dHash lies within ``max_hamming`` of any canonical train frame."""
+    train_ints: list[int] = []
+    seen_hashes: set[int] = set()
+    for rec in records:
+        if rec.get("split") == "train" and rec.get("is_canonical") and not rec.get("corrupt_image"):
+            dh = rec.get("dhash64") or ""
+            if dh and dh != "0" * 16:
+                val = int(dh, 16)
+                if val not in seen_hashes:
+                    seen_hashes.add(val)
+                    train_ints.append(val)
+
+    by_split_counts: Counter = Counter()
+    by_split_total: Counter = Counter()
+    for rec in records:
+        sp = str(rec.get("split") or "")
+        if rec.get("corrupt_image") or sp in ("train", "duplicate_excluded", "corrupt_excluded"):
+            rec["near_dup_of_train"] = False
+            rec["min_train_dhash_dist"] = 0 if sp == "train" else None
+            continue
+        dh = rec.get("dhash64") or ""
+        if not train_ints or not dh or dh == "0" * 16:
+            rec["near_dup_of_train"] = False
+            rec["min_train_dhash_dist"] = None
+        else:
+            x = int(dh, 16)
+            min_dist = min((x ^ y).bit_count() for y in train_ints)
+            rec["min_train_dhash_dist"] = min_dist
+            rec["near_dup_of_train"] = bool(min_dist <= max_hamming)
+        if rec.get("is_canonical"):
+            by_split_total[sp] += 1
+            if rec["near_dup_of_train"]:
+                by_split_counts[sp] += 1
+
+    return {
+        "near_dup_max_hamming": max_hamming,
+        "unique_train_dhashes": len(train_ints),
+        "canonical_near_dup_of_train_by_split": dict(by_split_counts),
+        "canonical_novel_by_split": {
+            sp: by_split_total[sp] - by_split_counts[sp] for sp in by_split_total
+        },
+    }
+
+
 def assign_splits(
     records: list[dict[str, Any]],
     *,
     unseen_screens: Iterable[str] = DEFAULT_UNSEEN_SCREENS,
     val_ratio: float = 0.10,
-    test_ratio: float = 0.15,
+    test_ratio: float = 0.10,
+    max_hamming: int = 2,
     seed: int = DEFAULT_SEED,
 ) -> dict[str, Any]:
-    """Assign ``split`` strictly grouped by ``top_run``, pinning bench/presentation out of train."""
+    """Assign ``split`` strictly grouped by ``top_run``, stratifying rare screens into train first."""
     unseen_set = {s for s in unseen_screens if s}
     rng = random.Random(seed)
+    train_ratio = max(0.0, 1.0 - val_ratio - test_ratio)
 
     # 1. Group non-presentation pilot runs (excluding corrupt images).
     run_records: dict[str, list[dict[str, Any]]] = defaultdict(list)
@@ -375,15 +424,6 @@ def assign_splits(
         if any(r.get("in_bench_sample") for r in rows)
     }
 
-    # Pre-pin all bench_sample runs out of train (put into test; if too large, some val).
-    run_split: dict[str, str] = {}
-    for run in sorted(bench_runs):
-        run_split[run] = "test"
-
-    remaining_runs = [r for r in all_runs if r not in bench_runs]
-    rng.shuffle(remaining_runs)
-
-    # Greedy stratified run assignment targeting val_ratio / test_ratio by canonical frame count.
     canon_counts = {
         run: sum(1 for r in rows if r["is_canonical"] and r.get("silver_screen") not in unseen_set)
         for run, rows in run_records.items()
@@ -391,64 +431,107 @@ def assign_splits(
     total_canon = max(1, sum(canon_counts.values()))
     target_val = total_canon * val_ratio
     target_test = total_canon * test_ratio
+    target_train = total_canon * train_ratio
 
-    split_totals = Counter()
-    for run, sp in run_split.items():
-        split_totals[sp] += canon_counts[run]
+    run_split: dict[str, str] = {}
+    split_totals: Counter = Counter()
 
-    # Sort remaining runs by rarest screen rarity first so rare screens spread across val/train.
-    screen_freq = Counter(
-        r.get("silver_screen")
-        for r in records
-        if not r.get("in_presentation") and r.get("silver_screen") not in unseen_set
+    # Pin all bench_sample runs out of train: pack highest bench-density / smallest runs into test
+    # up to test budget, and overflow excess bench runs into val so test stays near target_test.
+    bench_sorted = sorted(
+        bench_runs,
+        key=lambda u: (
+            -sum(1 for r in run_records[u] if r.get("in_bench_sample")) / max(1, canon_counts[u]),
+            canon_counts[u],
+            u,
+        ),
     )
+    test_bench_cap = target_test * 0.88 if total_canon >= 200 else target_test
+    for run in bench_sorted:
+        c = canon_counts[run]
+        if split_totals["test"] == 0 or (split_totals["test"] + c) <= max(test_bench_cap, target_test):
+            chosen = "test"
+        else:
+            chosen = "val"
+        run_split[run] = chosen
+        split_totals[chosen] += c
 
-    def _rarity_key(run: str) -> tuple[int, int, str]:
-        rows = run_records[run]
-        min_freq = min((screen_freq[r.get("silver_screen")] for r in rows), default=999999)
-        return (min_freq, -canon_counts[run], run)
+    remaining_runs = [r for r in all_runs if r not in run_split]
+    rng.shuffle(remaining_runs)
 
-    remaining_runs.sort(key=_rarity_key)
+    # Stratified rare-screen allocation: process screens rarest -> most common so every non-held-out
+    # screen available in remaining runs reaches train (ceil(train_ratio * k) runs to train).
+    runs_by_screen: dict[str, set[str]] = defaultdict(set)
+    for run, rows in run_records.items():
+        for rec in rows:
+            scr = rec.get("silver_screen")
+            if rec.get("is_canonical") and scr and scr != UNKNOWN and scr not in unseen_set:
+                runs_by_screen[str(scr)].add(run)
 
-    # Ensure test split also receives unmatched UNKNOWN frames (bench_runs are mostly signature-covered).
+    for scr, scr_runs in sorted(runs_by_screen.items(), key=lambda kv: (len(kv[1]), kv[0])):
+        k = len(scr_runs)
+        already_train = sum(1 for u in scr_runs if run_split.get(u) == "train")
+        want_train = 1 if k == 1 else max(1, round(train_ratio * k))
+        avail = [u for u in remaining_runs if u in scr_runs]
+        avail.sort(key=lambda u: (canon_counts[u], u))
+        for u in avail:
+            if already_train >= want_train:
+                break
+            run_split[u] = "train"
+            split_totals["train"] += canon_counts[u]
+            already_train += 1
+        remaining_runs = [u for u in remaining_runs if u not in run_split]
+
+    # Ensure test also receives unmatched UNKNOWN frames within target_test headroom.
     unmatched_unk_in_test = sum(
         1 for run in run_split if run_split[run] == "test"
         for r in run_records[run]
         if r["is_canonical"] and r["silver_kind"] == "unknown" and not r.get("unknown_sig")
     )
-    unmatched_target = 35
-    if unmatched_unk_in_test < unmatched_target:
-        # Sort candidate runs by unmatched UNKNOWN count descending, keeping smaller runs first.
+    unmatched_target = min(35, max(0, int(target_test * 0.25)))
+    if unmatched_unk_in_test < unmatched_target and split_totals["test"] < target_test:
         unk_candidates = [
             run for run in remaining_runs
-            if any(r["is_canonical"] and r["silver_kind"] == "unknown" and not r.get("unknown_sig") for r in run_records[run])
+            if any(
+                r["is_canonical"] and r["silver_kind"] == "unknown" and not r.get("unknown_sig")
+                for r in run_records[run]
+            )
         ]
         unk_candidates.sort(key=lambda run: (
-            -sum(1 for r in run_records[run] if r["is_canonical"] and r["silver_kind"] == "unknown" and not r.get("unknown_sig")),
+            -sum(
+                1 for r in run_records[run]
+                if r["is_canonical"] and r["silver_kind"] == "unknown" and not r.get("unknown_sig")
+            ),
             canon_counts[run],
             run,
         ))
-        picked_for_unk: set[str] = set()
         for run in unk_candidates:
-            if unmatched_unk_in_test >= unmatched_target:
+            if unmatched_unk_in_test >= unmatched_target or split_totals["test"] >= target_test:
                 break
-            add_unk = sum(1 for r in run_records[run] if r["is_canonical"] and r["silver_kind"] == "unknown" and not r.get("unknown_sig"))
+            if split_totals["test"] > 0 and (split_totals["test"] + canon_counts[run]) > target_test * 1.15:
+                continue
+            add_unk = sum(
+                1 for r in run_records[run]
+                if r["is_canonical"] and r["silver_kind"] == "unknown" and not r.get("unknown_sig")
+            )
             run_split[run] = "test"
             split_totals["test"] += canon_counts[run]
             unmatched_unk_in_test += add_unk
-            picked_for_unk.add(run)
-        remaining_runs = [run for run in remaining_runs if run not in picked_for_unk]
+        remaining_runs = [u for u in remaining_runs if u not in run_split]
 
+    # Fill all remaining runs by largest relative deficit toward (train_ratio, val_ratio, test_ratio).
+    targets = {"train": target_train, "val": target_val, "test": target_test}
     for run in remaining_runs:
         c = canon_counts[run]
-        if split_totals["test"] < target_test * 0.90:
-            chosen = "test"
-        elif split_totals["val"] < target_val:
-            chosen = "val"
-        else:
-            chosen = "train"
-        run_split[run] = chosen
-        split_totals[chosen] += c
+        best_split = max(
+            ("train", "val", "test"),
+            key=lambda sp: (
+                (targets[sp] - split_totals[sp]) / max(1.0, targets[sp]),
+                sp == "train",
+            ),
+        )
+        run_split[run] = best_split
+        split_totals[best_split] += c
 
     # Assign initial splits and hold out unseen_screens completely from train/val.
     non_train_shas: set[str] = set()
@@ -478,13 +561,24 @@ def assign_splits(
             rec["split"] = "duplicate_excluded"
             exact_purged += 1
 
+    near_dup_stats = tag_cross_run_near_duplicates(records, max_hamming=max_hamming)
+
     split_counts = Counter(r["split"] for r in records)
     canon_split_counts = Counter(r["split"] for r in records if r["is_canonical"])
+    denom_main = sum(canon_split_counts.get(sp, 0) for sp in ("train", "val", "test")) or 1
+    achieved_ratios = {
+        sp: round(canon_split_counts.get(sp, 0) / denom_main, 4)
+        for sp in ("train", "val", "test")
+    }
     return {
         "total_runs": len(all_runs),
-        "bench_runs_pinned_to_test": len(bench_runs),
+        "bench_runs_pinned_to_eval": len(bench_runs),
+        "bench_runs_pinned_to_test": sum(1 for u in bench_runs if run_split.get(u) == "test"),
+        "target_ratios": {"train": round(train_ratio, 4), "val": val_ratio, "test": test_ratio},
+        "achieved_canonical_ratios": achieved_ratios,
         "unseen_screens": sorted(unseen_set),
         "exact_sha_purged_from_train": exact_purged,
+        **near_dup_stats,
         "split_counts": dict(split_counts),
         "canonical_split_counts": dict(canon_split_counts),
     }
@@ -498,6 +592,7 @@ def build_manifest(
     out_dir: Path = DEFAULT_OUT_DIR,
     workers: int = 8,
     unseen_screens: Iterable[str] = DEFAULT_UNSEEN_SCREENS,
+    max_hamming: int = 2,
     seed: int = DEFAULT_SEED,
 ) -> dict[str, Any]:
     """Build manifest.json and manifest_summary.md in ``out_dir``."""
@@ -520,8 +615,8 @@ def build_manifest(
         records.append(_process_presentation_entry(entry))
 
     records.sort(key=lambda r: r["frame_id"])
-    assign_dedupe_clusters(records)
-    split_info = assign_splits(records, unseen_screens=unseen_screens, seed=seed)
+    assign_dedupe_clusters(records, max_hamming=max_hamming)
+    split_info = assign_splits(records, unseen_screens=unseen_screens, max_hamming=max_hamming, seed=seed)
 
     meta = {
         "pilot_runs_dir": _rel_path(pilot_runs_dir),
@@ -557,8 +652,10 @@ def _render_summary(meta: dict[str, Any]) -> str:
         f"- Corrupt/truncated PNGs excluded: **{meta['corrupt_images_excluded']}**",
         f"- Reclassified (`catalog.json` differs from saved filename stem): **{meta['reclassified_differs']}**",
         f"- Canonical frames after SHA-256 + per-run dHash dedupe: **{meta['canonical_records']}**",
-        f"- Top-level runs: **{meta['total_runs']}** (`{meta['bench_runs_pinned_to_test']}` bench_sample runs pinned to `test`)",
+        f"- Top-level runs: **{meta['total_runs']}** (`{meta.get('bench_runs_pinned_to_eval', meta.get('bench_runs_pinned_to_test', 0))}` bench_sample runs out of `train`; `{meta['bench_runs_pinned_to_test']}` in `test`)",
+        f"- Canonical ratios (train/val/test): `{meta.get('achieved_canonical_ratios', {})}` (target `{meta.get('target_ratios', {})}`)",
         f"- Exact SHA collisions purged from train: **{meta['exact_sha_purged_from_train']}**",
+        f"- Cross-run near-duplicates (dHash <= {meta.get('near_dup_max_hamming', 2)} of train): `{meta.get('canonical_near_dup_of_train_by_split', {})}` (novel: `{meta.get('canonical_novel_by_split', {})}`)",
         f"- Unseen-screen holdout: `{', '.join(meta['unseen_screens'])}`",
         "",
         "## Splits",
@@ -585,13 +682,13 @@ def recluster_manifest(
     out_dir: Path | None = None,
     unseen_screens: Iterable[str] = DEFAULT_UNSEEN_SCREENS,
     seed: int = DEFAULT_SEED,
-    max_hamming: int = 1,
+    max_hamming: int = 2,
 ) -> dict[str, Any]:
     """Re-run deduplication and run-grouped splitting on an existing manifest.json."""
     doc = json.loads(manifest_path.read_text(encoding="utf-8"))
     records = list(doc.get("frames") or [])
     assign_dedupe_clusters(records, max_hamming=max_hamming)
-    split_info = assign_splits(records, unseen_screens=unseen_screens, seed=seed)
+    split_info = assign_splits(records, unseen_screens=unseen_screens, max_hamming=max_hamming, seed=seed)
     meta = dict(doc.get("meta") or {})
     meta.update({
         "canonical_records": sum(1 for r in records if r["is_canonical"]),
