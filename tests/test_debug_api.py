@@ -229,7 +229,7 @@ class TransactionsDebugTest(unittest.TestCase):
         self.assertEqual(dbg.JOB_KINDS["transactions_scan"],
                          ("League transactions scan", ["--mode", "transactions", "--no-articles"]))
         cmd = dbg.job_command("transactions_scan")
-        self.assertEqual(cmd[-4:], ["pipeline.weekly_capture", "--mode", "transactions", "--no-articles"])
+        self.assertEqual(cmd[-4:], ["pipeline.weekly_engines", "--mode", "transactions", "--no-articles"])
 
     @unittest.skipUnless(os.environ.get("TX_TEST_DATABASE_URL"), "needs a scratch database")
     def test_endpoint_on_scratch_db(self):
@@ -326,7 +326,7 @@ class FrontOfficeTest(unittest.TestCase):
         self.assertEqual(dbg.job_command("gm_proposals")[-2:], ["-m", "engines.gm_trade_engine"])
         self.assertEqual(dbg.job_command("gm_proposals", week=5)[-2:], ["--week", "5"])
         self.assertEqual(dbg.job_command("gm_offseason_stage")[-6:],
-                         ["-m", "pipeline.weekly_capture", "--mode", "transactions", "--no-articles", "--gm-next-stage"])
+                         ["-m", "pipeline.weekly_engines", "--mode", "transactions", "--no-articles", "--gm-next-stage"])
 
 
 class DraftRoomApiTest(unittest.TestCase):

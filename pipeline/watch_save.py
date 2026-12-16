@@ -84,7 +84,7 @@ from db import franchises
 from pipeline.load_save import current_week
 from pipeline.notify import env, notify as send_notify
 from pipeline import weekly_freeze
-from pipeline.weekly_capture import (
+from pipeline.weekly_engines import (
     run_offseason_start_engines,
     run_weekly_engines,
     step_articles,
