@@ -49,7 +49,7 @@ Writes, for that season:
   scout_prospect_ratings     prospect IDs (engines/prospect_ids.py; report `prospect_ids`: allocated / renamed /
                              collisions) and each Draft-status player's native ratings by prospect_uid (hidden;
                              pipeline/prospect_ratings.py)
-  persona_lifecycle_*        with --personality-manifest/--personality-review (docs/in_progress/
+  persona_lifecycle_*        with --personality-manifest/--personality-review (docs/done/
                              PERSONALITY_DRAFT_INTEGRATION_PLAN.md §2.4, personality/lifecycle_store.py): the reviewed
                              lifecycle manifest previewed from this exact snapshot is applied in the same transaction,
                              then verified aliases are bound (db-player by pgid, the board rows written by this load as

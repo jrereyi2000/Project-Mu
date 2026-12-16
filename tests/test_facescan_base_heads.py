@@ -73,7 +73,7 @@ class FakeHarness:
 
 def test_parse_head_name_with_and_without_codes():
     assert base_heads.parse_head_name("gen_3_BM_G_005") == {"tone": 3, "hair": "BM", "facial_hair": "G"}
-    # PLYR_GENERICHEAD drops the `gen_` prefix (teleport_appearance.py:33).
+    # PLYR_GENERICHEAD drops the `gen_` prefix (the retired teleport appearance step; see headshots/facescan/base_heads.py).
     assert base_heads.parse_head_name("7_B_G_005") == {"tone": 7, "hair": "B", "facial_hair": "G"}
     # A real player's scanned head carries no codes: null, never invented.
     assert base_heads.parse_head_name("FolesNick_11214") == {"tone": None, "hair": None, "facial_hair": None}

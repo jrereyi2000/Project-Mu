@@ -3,7 +3,7 @@
 Covered:
 - `load_cohort` rejects every malformed shape with the field named, and resolves a relative
   headshot against the cohort file's folder;
-- the asset name is `pipeline/teleport_appearance.asset_name`'s format (`LastFirst_<pgid>`);
+- the asset name is the `LastFirst_<pgid>` format (the retired teleport appearance step; see headshots/facescan);
 - `plan_matches` fills a missing base deterministically, keeps a reviewed pick and never mutates
   the input;
 - `paint` records a failed player and carries on, and writes the successful PNG + hash;
