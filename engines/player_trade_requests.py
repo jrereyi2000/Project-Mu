@@ -352,10 +352,6 @@ def policy_to_dict(policy):
     return to_dict(policy)
 
 
-def qualification_from_dict(d):
-    return _build(Qualification, d)
-
-
 def episode_from_dict(d):
     return _build(RequestEpisode, d)
 

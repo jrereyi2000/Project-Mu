@@ -2504,12 +2504,6 @@ def steps_text(b, deal):
     return steps
 
 
-def template_rationale(b, deal):
-    """Headline and each side's two sentences, from the deal's facts only."""
-    from engines.gm_rationale import template
-    return template(fact_sheet(b, deal))
-
-
 def fact_sheet(b, deal):
     from engines.gm_rationale import build_fact_sheet
     return build_fact_sheet(b, deal)

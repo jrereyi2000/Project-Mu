@@ -51,13 +51,6 @@ def profile_key(ref) -> str:
     return f"coach:{ref.get('team')}:{ref.get('role')}"
 
 
-def batch_of(team):
-    for b, teams in BATCHES.items():
-        if team in teams:
-            return b
-    return None
-
-
 def _surname(name):
     parts = str(name or '').split()
     while len(parts) > 1 and parts[-1].rstrip('.').lower() in ('jr', 'sr', 'ii', 'iii', 'iv'):

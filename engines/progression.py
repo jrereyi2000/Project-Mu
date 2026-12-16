@@ -2162,19 +2162,5 @@ def in_season_checkpoint(cur, season, week, *, snapshot=None, source_fingerprint
     return prepare_weekly_pass(cur, snapshot, season, week, source_fingerprint=source_fingerprint)
 
 
-
-
-def development_report(result, *, audience="public", doc=None):
-    """Versioned explanation view of raw annual calculation rows, never an applied receipt."""
-    from engines.progression_report import project_annual
-    if doc is None:
-        try:
-            doc = ow.load_weights()
-        except OSError:
-            doc = {}
-    return [project_annual(row, audience=audience, doc=doc) for row in result.get("results", [])]
-
-
-
 if __name__ == "__main__":
     main()

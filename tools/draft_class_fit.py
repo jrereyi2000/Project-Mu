@@ -24,8 +24,7 @@ DEFAULT_DSN = "host=localhost dbname=madden user=postgres password=postgres"
 
 # ------------------------------------------------------------------ reading ----
 def resolve_dsn(db=None):
-    """A DSN from --db (a DSN, or a bare database name) or DATABASE_URL; the same reading
-    tools/repair_redraft_facts uses."""
+    """A DSN from --db (a DSN, or a bare database name) or DATABASE_URL."""
     if not db:
         return os.environ.get("DATABASE_URL", DEFAULT_DSN)
     if "=" in db or "://" in db:

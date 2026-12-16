@@ -717,12 +717,6 @@ def cost_note(model: str) -> str:
 SIMILAR_PROBLEM = "too similar to another post"
 
 
-def assignment_money(assignment: dict) -> set:
-    """allowed_money for a whole assignment: its facts, its focus and (for a reply) the parent post's text."""
-    a = assignment or {}
-    return allowed_money({"facts": a.get("facts"), "focus": a.get("focus")}) | money_values((a.get("parent") or {}).get("text", ""))
-
-
 def _rewrite_asks(post: dict, similar: bool) -> tuple:
     """(asks, reasons) for write_post's one rewrite; both empty when the post is fine."""
     too_long = any("over 280" in p for p in post["problems"])

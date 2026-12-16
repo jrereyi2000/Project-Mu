@@ -87,10 +87,6 @@ def is_offseason_event_visible(event_name: str) -> bool:
     return target_order <= curr_order
 
 
-def is_event_visible(event_name: str) -> bool:
-    return is_offseason_event_visible(event_name)
-
-
 def cutoff_week(season: int):
     """First week whose results are hidden for `season`, or None when there is no cutoff."""
     ctx = _run_context.get()

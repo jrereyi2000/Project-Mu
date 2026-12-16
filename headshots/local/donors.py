@@ -144,30 +144,6 @@ def generate_tier_mask(tier: str, feather_radius: float = 2.0) -> Image.Image:
     return mask
 
 
-def build_all_donor_masks(donor_dir: Optional[Path] = None) -> int:
-    """Pre-render and save aperture masks for all 32 teams and 5 tiers in donor directory.
-
-    Returns:
-        int: Number of masks saved.
-    """
-    base_dir = donor_dir or DEFAULT_DONOR_DIR
-    created = 0
-    if not base_dir.exists():
-        return 0
-
-    for team_dir in base_dir.iterdir():
-        if not team_dir.is_dir() or len(team_dir.name) > 4:
-            continue
-        for tier in TIERS:
-            base_file = team_dir / f"{tier}_base.png"
-            if base_file.exists():
-                mask_file = team_dir / f"{tier}_mask.png"
-                mask = generate_tier_mask(tier)
-                mask.save(mask_file, format="PNG")
-                created += 1
-    return created
-
-
 def get_weight_tier(weight_lbs: int) -> str:
     """Classify player weight into one of the 5 canonical weight tiers.
 
