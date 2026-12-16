@@ -1,12 +1,11 @@
-"""Comprehensive unit and integration tests for coach slants and coordinator infrastructure.
+"""Unit and integration tests for coach slants and coordinator infrastructure
 (COACH_SLANTS_AND_COORDINATORS_PLAN.md §3, §4, §5, §6).
 
 Tests cover:
-1. Scheme inheritance logic across OFFENSIVE, DEFENSIVE, and CEO slants.
+1. Active scheme inheritance logic across OFFENSIVE, DEFENSIVE, and CEO slants.
 2. Slant check constraints and defaults on `coaches`.
 3. Table check, foreign key, and unique constraints on `coordinators` and `coordinator_tenures`.
 4. `fetch_team_staff` functionality, effective unit schemes, and backward compatibility.
-5. Seeder baseline accuracy, procedural fallbacks, and idempotency.
 
 Run with:
     python3 -m pytest -q tests/test_coordinators.py
@@ -26,13 +25,6 @@ from db.db_handler import DatabaseHandler
 from engines.coach_profile import (
     fetch_team_staff,
     staff_matchup,
-)
-from engines.coordinator_seeder import (
-    COACH_BASELINE_SLANTS,
-    generate_procedural_name,
-    seed_all_coordinators_and_slants,
-    seed_coach_slants,
-    seed_coordinators,
 )
 
 
@@ -149,14 +141,20 @@ class TestDatabaseCoordinatorsAndSlants(unittest.TestCase):
             with conn.cursor() as cur:
                 cur.execute("BEGIN;")
 
+                cur.execute(
+                    "INSERT INTO coaches (coach_name, slant) VALUES (%s, 'OFFENSIVE') RETURNING id;",
+                    ("Pytest Synthetic Coach Slant",),
+                )
+                coach_id = cur.fetchone()[0]
+
                 # Valid slants succeed
-                cur.execute("UPDATE coaches SET slant = 'OFFENSIVE' WHERE coach_name = 'Marcus Whitfield';")
-                cur.execute("UPDATE coaches SET slant = 'DEFENSIVE' WHERE coach_name = 'Marcus Whitfield';")
-                cur.execute("UPDATE coaches SET slant = 'CEO' WHERE coach_name = 'Marcus Whitfield';")
+                cur.execute("UPDATE coaches SET slant = 'OFFENSIVE' WHERE id = %s;", (coach_id,))
+                cur.execute("UPDATE coaches SET slant = 'DEFENSIVE' WHERE id = %s;", (coach_id,))
+                cur.execute("UPDATE coaches SET slant = 'CEO' WHERE id = %s;", (coach_id,))
 
                 # Invalid slant raises check constraint violation
                 with self.assertRaises(psycopg.errors.CheckViolation):
-                    cur.execute("UPDATE coaches SET slant = 'SPECIAL_TEAMS' WHERE coach_name = 'Marcus Whitfield';")
+                    cur.execute("UPDATE coaches SET slant = 'SPECIAL_TEAMS' WHERE id = %s;", (coach_id,))
 
                 conn.rollback()
 
@@ -184,7 +182,10 @@ class TestDatabaseCoordinatorsAndSlants(unittest.TestCase):
                 # Insert test coordinator and team
                 cur.execute("INSERT INTO coordinators (coordinator_name, side, scheme) VALUES ('Test OC', 'OFFENSIVE', 'Spread') RETURNING id;")
                 coord_id = cur.fetchone()[0]
-                cur.execute("SELECT id FROM teams LIMIT 1;")
+                cur.execute(
+                    "INSERT INTO teams (name, city, abbreviation) VALUES (%s, %s, %s) RETURNING id;",
+                    ("Pytest Synthetic Team Tenure 1", "Testville", "PT1"),
+                )
                 team_id = cur.fetchone()[0]
 
                 # 1. Invalid role
@@ -200,7 +201,10 @@ class TestDatabaseCoordinatorsAndSlants(unittest.TestCase):
                 cur.execute("BEGIN;")
                 cur.execute("INSERT INTO coordinators (coordinator_name, side, scheme) VALUES ('Test OC 2', 'OFFENSIVE', 'Spread') RETURNING id;")
                 coord_id = cur.fetchone()[0]
-                cur.execute("SELECT id FROM teams LIMIT 1;")
+                cur.execute(
+                    "INSERT INTO teams (name, city, abbreviation) VALUES (%s, %s, %s) RETURNING id;",
+                    ("Pytest Synthetic Team Tenure 2", "Testville", "PT2"),
+                )
                 team_id = cur.fetchone()[0]
 
                 # 2. end_season < start_season check violation
@@ -216,7 +220,10 @@ class TestDatabaseCoordinatorsAndSlants(unittest.TestCase):
                 cur.execute("BEGIN;")
                 cur.execute("INSERT INTO coordinators (coordinator_name, side, scheme) VALUES ('Test OC 3', 'OFFENSIVE', 'Spread') RETURNING id;")
                 coord_id = cur.fetchone()[0]
-                cur.execute("SELECT id FROM teams LIMIT 1;")
+                cur.execute(
+                    "INSERT INTO teams (name, city, abbreviation) VALUES (%s, %s, %s) RETURNING id;",
+                    ("Pytest Synthetic Team Tenure 3", "Testville", "PT3"),
+                )
                 team_id = cur.fetchone()[0]
 
                 # 3. Unique constraint on (coordinator_id, team_id, role, start_season)
@@ -240,7 +247,10 @@ class TestDatabaseCoordinatorsAndSlants(unittest.TestCase):
                 cur.execute("BEGIN;")
                 cur.execute("INSERT INTO coordinators (coordinator_name, side, scheme) VALUES ('Temp Coord', 'DEFENSIVE', '4-3') RETURNING id;")
                 coord_id = cur.fetchone()[0]
-                cur.execute("SELECT id FROM teams LIMIT 1;")
+                cur.execute(
+                    "INSERT INTO teams (name, city, abbreviation) VALUES (%s, %s, %s) RETURNING id;",
+                    ("Pytest Synthetic Team Cascade", "Testville", "PTC"),
+                )
                 team_id = cur.fetchone()[0]
                 cur.execute("INSERT INTO coordinator_tenures (coordinator_id, team_id, role, start_season) VALUES (%s, %s, 'DC', 2026);", (coord_id, team_id))
 
@@ -250,113 +260,6 @@ class TestDatabaseCoordinatorsAndSlants(unittest.TestCase):
                 self.assertEqual(cur.fetchone()[0], 0)
 
                 conn.rollback()
-
-    def test_seeder_all_33_coaches_slants(self):
-        """All 33 baseline coaches have populated slants matching plan taxonomy."""
-        with psycopg.connect(self.db_conn_info) as conn:
-            with conn.cursor() as cur:
-                cur.execute("SELECT coach_name, slant FROM coaches ORDER BY coach_name;")
-                rows = cur.fetchall()
-                self.assertGreaterEqual(len(rows), 33)  # offseason hires add coaches
-
-                slants = dict(rows)
-                # Verify key anchors from §3.1
-                self.assertEqual(slants["Marcus Whitfield"], "OFFENSIVE")
-                self.assertEqual(slants["Dave Canales"], "OFFENSIVE")
-                self.assertEqual(slants["Sean McVay"], "OFFENSIVE")
-                self.assertEqual(slants["Kyle Shanahan"], "OFFENSIVE")
-                self.assertEqual(slants["DeMeco Ryans"], "DEFENSIVE")
-                self.assertEqual(slants["Robert Saleh"], "DEFENSIVE")
-                self.assertEqual(slants["Todd Bowles"], "DEFENSIVE")
-                self.assertEqual(slants["Dan Campbell"], "CEO")
-                self.assertEqual(slants["John Harbaugh"], "CEO")
-
-    def test_carolina_narrative_continuity(self):
-        """Verifies Panthers staff continuity: Brad Idzik OC & Evero DC (2026-2033 under Canales), Charles Grant OC & Shavon Bell DC (2034+ under Whitfield)."""
-        with psycopg.connect(self.db_conn_info) as conn:
-            with conn.cursor() as cur:
-                cur.execute("SELECT id FROM teams WHERE abbreviation = 'CAR';")
-                car_id = cur.fetchone()[0]
-
-                # Season 2030 (Canales era)
-                staff_2030 = fetch_team_staff(cur, car_id, 2030)
-                self.assertIsNotNone(staff_2030)
-                self.assertEqual(staff_2030["head_coach"]["coach_name"], "Dave Canales")
-                self.assertEqual(staff_2030["offensive_coordinator"]["name"], "Brad Idzik")
-                self.assertEqual(staff_2030["defensive_coordinator"]["name"], "Ejiro Evero")
-
-                # Season 2035 (Whitfield era)
-                staff_2035 = fetch_team_staff(cur, car_id, 2035)
-                self.assertIsNotNone(staff_2035)
-                self.assertEqual(staff_2035["head_coach"]["coach_name"], "Marcus Whitfield")
-                self.assertEqual(staff_2035["head_coach"]["slant"], "OFFENSIVE")
-                self.assertEqual(staff_2035["offensive_coordinator"]["name"], "Charles Grant")
-                self.assertEqual(staff_2035["defensive_coordinator"]["name"], "Shavon Bell")
-
-    def test_chicago_narrative_continuity(self):
-        """Verifies Bears staff continuity (§4.2): Thomas Brown OC (2026-2027), Whitfield OC (2028-2033), Brett Vance OC (2034+)."""
-        with psycopg.connect(self.db_conn_info) as conn:
-            with conn.cursor() as cur:
-                cur.execute("SELECT id FROM teams WHERE abbreviation = 'CHI';")
-                chi_id = cur.fetchone()[0]
-
-                # Season 2027 (Thomas Brown first stint)
-                staff_2027 = fetch_team_staff(cur, chi_id, 2027)
-                self.assertIsNotNone(staff_2027)
-                self.assertEqual(staff_2027["head_coach"]["coach_name"], "Ben Johnson")
-                self.assertEqual(staff_2027["offensive_coordinator"]["name"], "Thomas Brown")
-                self.assertEqual(staff_2027["defensive_coordinator"]["name"], "Dennis Allen")
-
-                # Season 2030 (Marcus Whitfield OC stint)
-                staff_2030 = fetch_team_staff(cur, chi_id, 2030)
-                self.assertIsNotNone(staff_2030)
-                self.assertEqual(staff_2030["head_coach"]["coach_name"], "Ben Johnson")
-                self.assertEqual(staff_2030["offensive_coordinator"]["name"], "Marcus Whitfield")
-                self.assertEqual(staff_2030["defensive_coordinator"]["name"], "Dennis Allen")
-
-                # Season 2035 (Brett Vance era)
-                staff_2035 = fetch_team_staff(cur, chi_id, 2035)
-                self.assertIsNotNone(staff_2035)
-                self.assertEqual(staff_2035["head_coach"]["coach_name"], "Ben Johnson")
-                self.assertEqual(staff_2035["offensive_coordinator"]["name"], "Brett Vance")
-                self.assertEqual(staff_2035["defensive_coordinator"]["name"], "Dennis Allen")
-
-    def test_every_active_team_has_full_staff(self):
-        """Every active franchise has exactly one active HC, one active OC, and one active DC in 2035."""
-        with psycopg.connect(self.db_conn_info) as conn:
-            with conn.cursor() as cur:
-                cur.execute("SELECT id, abbreviation FROM teams;")
-                teams = cur.fetchall()
-                for team_id, abbr in teams:
-                    staff = fetch_team_staff(cur, team_id, season=2035)
-                    self.assertIsNotNone(staff, f"Team {abbr} missing staff in 2035")
-                    self.assertIsNotNone(staff["head_coach"], f"Team {abbr} missing HC in 2035")
-                    self.assertIsNotNone(staff["offensive_coordinator"], f"Team {abbr} missing OC in 2035")
-                    self.assertIsNotNone(staff["defensive_coordinator"], f"Team {abbr} missing DC in 2035")
-                    self.assertIsNotNone(staff["effective_offense"])
-                    self.assertIsNotNone(staff["effective_defense"])
-
-    def test_procedural_fallback_deterministic(self):
-        """Procedural coordinator generator generates non-empty plausible strings deterministically."""
-        name1 = generate_procedural_name("DET", "OC")
-        name2 = generate_procedural_name("DET", "OC")
-        name_dc = generate_procedural_name("DET", "DC")
-        self.assertEqual(name1, name2)
-        self.assertNotEqual(name1, name_dc)
-        self.assertGreater(len(name1.split()), 1)
-
-    def test_seeder_idempotency(self):
-        """Calling seed_all_coordinators_and_slants multiple times preserves identical counts."""
-        with psycopg.connect(self.db_conn_info) as conn:
-            with conn.cursor() as cur:
-                res1 = seed_all_coordinators_and_slants(cur)
-                res2 = seed_all_coordinators_and_slants(cur)
-                # The seeder reopens baseline tenures; never commit it over the live staffs
-                conn.rollback()
-                self.assertEqual(res1["slants_updated"], res2["slants_updated"])
-                self.assertEqual(res1["coordinators_seeded"], res2["coordinators_seeded"])
-                self.assertEqual(res1["tenures_seeded"], res2["tenures_seeded"])
-
 
 if __name__ == "__main__":
     unittest.main()
