@@ -38,6 +38,8 @@ DEFAULT_MANAGER_DIR = "/mnt/c/Madden27Modding/MMC_Modding_Tools_v1.1.0.7/MMC_Mod
 GAME_PROFILE = "Madden27"
 BASE_PACK = "Mu Base"
 PACK_PREFIX = "Mu"
+STATIC_PACK_PREFIX = "Mu Static"
+PACK_MODES = ("packs", "static")
 TASKLIST = "/mnt/c/Windows/System32/tasklist.exe"
 
 PRIMETIME = ("SNF", "MNF", "TNF")
@@ -130,6 +132,11 @@ class Choice:
     tier: object
     score: object
     bca: bool
+    mode: str = "packs"
+
+    def __post_init__(self):
+        if self.mode not in PACK_MODES:
+            raise ValueError(f"unknown presentation mode {self.mode!r}")
 
     @property
     def network(self):
@@ -138,13 +145,14 @@ class Choice:
     @property
     def pack_name(self):
         tier = "Full" if self.tier == "FULL" else f"Tier{self.tier}"
-        return f"{PACK_PREFIX} {self.window} {tier} {'BCA' if self.bca else 'Mudded'}"
+        prefix = STATIC_PACK_PREFIX if self.mode == "static" else PACK_PREFIX
+        return f"{prefix} {self.window} {tier} {'BCA' if self.bca else 'Mudded'}"
 
 
-def choose(g: GameInfo):
+def choose(g: GameInfo, mode="packs"):
     window = broadcast_window(g.game_time, g.away_conference)
     tier, score = crowd_tier(g, window)
-    return Choice(window, tier, score, is_october(g.season, g.week, g.game_time))
+    return Choice(window, tier, score, is_october(g.season, g.week, g.game_time), mode=mode)
 
 
 # ------------------------------------------------------------------------------------------------ packs ---
@@ -163,6 +171,12 @@ def format_pack(entries):
 
 def switched(name, choice: Choice):
     """True/False for a mod this game decides, None for one left as the base pack has it."""
+    # Static mode owns presentation natively: every legacy broadcast group is switched off in every
+    # generated pack, while crowd, ball and unmatched entries keep the packs-mode rule. The owned
+    # static mod is unmatched, so its Mu Base enabled state is preserved.
+    if choice.mode == "static" and (
+            PRESENTATION.match(name) or MUSIC.match(name) or SCOREBUG.match(name) or LOGOS.match(name)):
+        return False
     if m := PRESENTATION.match(name):
         return m.group(1).upper() == choice.window
     if m := MUSIC.match(name):
@@ -480,6 +494,13 @@ def main(argv=None):
         print(f"copied '{args.source}' to '{BASE_PACK}'")
         return
 
+    if args.cmd == "plan" or args.cmd == "write":
+        from pipeline import presentation
+        try:
+            mode = presentation.active_mode()
+        except presentation.PresentationConfigError as e:
+            raise SystemExit(f"presentation: {e}")
+
     with connect() as conn, conn.cursor() as cur:
         season, week = current_week(cur)
         season = args.season or season
@@ -487,21 +508,33 @@ def main(argv=None):
         games = load_games(cur, season, week, args.team, getattr(args, "game", None))
 
     if args.cmd == "plan":
+        print(f"presentation mode: {mode}")
         for g in games:
-            c = choose(g)
+            c = choose(g, mode=mode)
             score = "" if c.score is None else f"{c.score:5.1f}"
             print(f"{g.season} wk{g.week:<2} {g.game_time:<12} {g.away:>3} @ {g.home:<3} {g.game_type:<14} "
-                  f"{score:>5}  {c.pack_name}")
+                  f"{score:>5}  {c.pack_name}  expected window {c.window}")
         return
 
     if len(games) != 1:
         raise SystemExit(f"write needs exactly one game, found {len(games)} (use --game or --team with --week)")
-    g, c = games[0], choose(games[0])
+    g, c = games[0], choose(games[0], mode=mode)
     path = config_path()
-    entries = build_pack(base_pack(path), c)
+    base_entries = base_pack(path)
+    if mode == "static":
+        from pipeline import presentation
+        try:
+            cfg = presentation.load_config()
+        except presentation.PresentationConfigError as e:
+            raise SystemExit(f"presentation: {e}")
+        errors = presentation.validate_base_entries(base_entries, {**cfg, "mode": "static"})
+        if errors:
+            raise SystemExit("presentation: static mode base pack validation failed:\n  - "
+                             + "\n  - ".join(errors))
+    entries = build_pack(base_entries, c)
     on = [n for n, e in entries if e]
     print(f"{g.away} @ {g.home}, {g.season} week {g.week} {g.game_time}: {c.pack_name} "
-          f"(crowd score {c.score}), {len(on)} mods on")
+          f"(presentation {mode}, expected {c.window}, crowd score {c.score}), {len(on)} mods on")
     if args.dry_run:
         print("\n".join(f"  {n}" for n in reversed(on)))
         return

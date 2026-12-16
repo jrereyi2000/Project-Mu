@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "mode": "packs",
+  "mod": {
+    "file": "Mu_Presentation.fbmod",
+    "version": "1.0-b3491796",
+    "game_build": 3491796,
+    "header_hash": null,
+    "sha256": null,
+    "acceptance_report": null,
+    "accepted_by": null,
+    "accepted_on": null
+  },
+  "pack_prefix": "Mu Static"
+}
