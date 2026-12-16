@@ -30,7 +30,14 @@ that the room eventually empties and the standard has to become his own.
 - **Family / friends:** family calls him **George**; friends and teammates
   call him **G**, later Cap. No family nickname.
 - **Fan secondary:** **"King George"** — level 2, fans and merch only.
-  George does not acknowledge it until he wins **MVP and the Super Bowl
+  **Origin (JR 2026-12-16, contingent on the run being played):** he
+  enters college with LeBron-level national hype, and during his first
+  Heisman run (USC, sophomore season 2032) LeBron James — whom he and
+  Davis both worship — posts it in one of his posts hyping college
+  players. In private he thinks it is the coolest thing that has ever
+  happened to him: he does the Silencer alone in his room with the door
+  shut, Davis calls, and they both lose it. In public George does not
+  acknowledge it until he wins **MVP and the Super Bowl
   in the same season**; the crown celebration is reserved for that night.
 - **Jersey shorthand:** **"GC10"** — level 2, initials + number; not a
   nickname, the merch/scoreboard form (the CMC/JD5 pattern).
