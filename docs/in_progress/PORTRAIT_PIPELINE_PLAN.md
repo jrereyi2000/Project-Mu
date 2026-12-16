@@ -1,6 +1,6 @@
 # Project Mu: In-Game Portrait Pipeline Plan (P8-15)
 
-**Status:** proposal, awaiting JR's approval (2026-12-16). OFFLINE assessment only; no PC, Madden or pack write.
+**Status:** approved by JR (2026-12-16); building, wave 1 of 3 offline (wave 4 is PC/JR). OFFLINE assessment only; no PC, Madden or pack write. Q1–Q8 applied as recommended defaults (see §8).
 **Builds on:** PROJECT_SPEC §2.20, [`P8_15_ONE_PORTRAIT_SPIKE.md`](../reference/P8_15_ONE_PORTRAIT_SPIKE.md),
 [`DRAFT_CLASS_IMPORT_AND_PORTRAITS_PLAN.md`](../done/DRAFT_CLASS_IMPORT_AND_PORTRAITS_PLAN.md) (built),
 [`PORTRAIT_AGING_EXPLORATION.md`](../reference/PORTRAIT_AGING_EXPLORATION.md),
@@ -399,7 +399,7 @@ Shared files (orchestrator only): `PROJECT_SPEC.md`, this plan, `CLAUDE.md`.
   new IDs until R4), `tools/portrait_pack.py` recipe bridge, batch runner, framing profile, cast ingest,
   the guarded `PLYR_PORTRAIT` assignment queue if U7 is built, and the pack release/in-game check.
 - Repository Layout: `tools/portrait_pack.py`, `tools/portrait_slots.py`, `tools/portrait_batch.py`,
-  `tools/portrait_cast.py`, `tools/player_portrait_assign.py`, `docs/not_started/PORTRAIT_PIPELINE_PLAN.md`,
+  `tools/portrait_cast.py`, `tools/player_portrait_assign.py`, `docs/in_progress/PORTRAIT_PIPELINE_PLAN.md`,
   `docs/reference/P8_15_PORTRAIT_PIPELINE.md`, `docs/reference/player_portrait_library.json`, new test files.
   **This session added the layout entries for `tools/portrait_pack.py`, `tests/test_portrait_pack.py` and
   this plan.**
@@ -421,10 +421,12 @@ Shared files (orchestrator only): `PROJECT_SPEC.md`, this plan, `CLAUDE.md`.
 | Q7 | Slot reuse: retired real-player slots only, or also generic slots? | Reuse retired real-player slots only when no live player references them; never overwrite a shared generic slot that live players point at; one cumulative pack. |
 | Q8 | Q2/Q3 of D8 (aging bands, do real veterans age) — stay held? | Stay held; this plan is the one-shot in-game portrait, not aging. |
 
+**Decided 2026-12-16 (JR approval via HANDOFF M-5171; Q1–Q8 applied as the recommended defaults):** Q1 activate the production pipeline now, aging Q2/Q3 stay held (supersession recorded in `docs/reference/OPEN_DECISIONS.md`); Q2 keep the tuning freeze rule and add a JR-approved cosmetic release entry whose receipt is `docs/reference/P8_15_PORTRAIT_PIPELINE.md` with a board NOTICE on every `Mu Base` write; Q3 `PLYR_PORTRAIT` may be written only through the guarded `expect`-guard queue with a `CAREER-TUNE-*` proof first, preferring replace-in-slot when the import sets a stable ID; Q4 canonical principals (Crawford, Davis, Franklin) plus one reviewed imported class first; Q5 match vanilla framing after measuring 3–5 exported portraits and showing JR a contact sheet before the pack build; Q6 real people's ESPN photos are local-only, release generated/canonical fictional faces only; Q7 reuse existing-library retired real-player slots only when no live player references them, never a shared generic slot, one cumulative pack; Q8 aging stays held.
+
 ---
 
 ## 9. Build log
 
-| Unit | Session | Result |
-|---|---|---|
-| U1 | `portrait-pipeline` (deepseek-v4.1-flash), 2026-12-16 | `tools/portrait_pack.py` + `tests/test_portrait_pack.py` built offline; 8 tests pass; PROJECT_SPEC layout entry added |
+| Unit | Wave | Branch | Worktree | Result | Merge |
+|---|---|---|---|---|---|
+| U1 | — | — | — | built before this session (`portrait-pipeline`, deepseek-v4.1-flash), 2026-12-16: `tools/portrait_pack.py` + `tests/test_portrait_pack.py`; 8 tests pass; PROJECT_SPEC layout entry added | pre-plan commit |
