@@ -184,7 +184,7 @@ def step_inbox(season, log_fn=print, dsn=None):
             return None
         import psycopg
         if dsn is None:
-            from pipeline.load_capture import DSN as dsn
+            from pipeline.load_save import DSN as dsn
         llm = voice.default_llm()
         with psycopg.connect(dsn) as conn:
             cur = conn.cursor()

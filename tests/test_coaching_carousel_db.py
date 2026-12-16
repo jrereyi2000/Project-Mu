@@ -13,7 +13,7 @@ import uuid
 
 try:
     import psycopg
-    from pipeline.load_capture import DSN
+    from pipeline.load_save import DSN
 except Exception:          # pragma: no cover
     psycopg = None
 

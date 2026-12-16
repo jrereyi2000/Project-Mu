@@ -983,7 +983,7 @@ def calibrate_cli(cur, draft_season=None, drafts=1000, q_mode="live", seed=0, lo
 # -------------------------------------------------------------------- cli ----
 def _connect():
     import psycopg
-    from pipeline.load_capture import DSN
+    from pipeline.load_save import DSN
     return psycopg.connect(DSN)
 
 

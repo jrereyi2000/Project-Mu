@@ -318,7 +318,7 @@ def main(argv=None):
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args(argv)
     import psycopg
-    from pipeline.load_capture import DSN
+    from pipeline.load_save import DSN
     with psycopg.connect(DSN) as conn:
         recompute(conn.cursor(), a.season, a.include_partial, a.dry_run)
         conn.rollback() if a.dry_run else conn.commit()

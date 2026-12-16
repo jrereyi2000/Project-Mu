@@ -584,10 +584,10 @@ def test_real_db_f1_all_pro_diff_is_order_independent(clean_ballot_tables, monke
 
 def test_real_db_f5_a_later_ingest_fills_the_all_pro_baseline(clean_ballot_tables, monkeypatch):
     psycopg = pytest.importorskip("psycopg")
-    from pipeline import load_capture
+    from pipeline import load_save
     res = _synthetic_all_pro()
     monkeypatch.setattr(ab, "compute_all_pro", lambda cur, season, voters=None: res)
-    monkeypatch.setattr(load_capture, "DSN", clean_ballot_tables)
+    monkeypatch.setattr(load_save, "DSN", clean_ballot_tables)
     # Week 19: no `awards` baseline exists yet, so every row is recorded with differs NULL.
     assert wc.step_media_voters(SEASON, week=19) == ["ALL_PRO"]
     conn = psycopg.connect(clean_ballot_tables)
@@ -619,7 +619,7 @@ def test_real_db_f5_a_later_ingest_fills_the_all_pro_baseline(clean_ballot_table
 
 def test_real_db_f6_an_awards_failure_keeps_the_all_pro_rows(clean_ballot_tables, monkeypatch):
     psycopg = pytest.importorskip("psycopg")
-    from pipeline import load_capture
+    from pipeline import load_save
     res = _synthetic_all_pro()
     real = ab.run_ballot_shadow
 
@@ -630,7 +630,7 @@ def test_real_db_f6_an_awards_failure_keeps_the_all_pro_rows(clean_ballot_tables
 
     monkeypatch.setattr(ab, "run_ballot_shadow", flaky)
     monkeypatch.setattr(ab, "compute_all_pro", lambda cur, season, voters=None: res)
-    monkeypatch.setattr(load_capture, "DSN", clean_ballot_tables)
+    monkeypatch.setattr(load_save, "DSN", clean_ballot_tables)
     assert wc.step_media_voters(SEASON, week=22) == ["ALL_PRO"]
     conn = psycopg.connect(clean_ballot_tables)
     cur = conn.cursor()

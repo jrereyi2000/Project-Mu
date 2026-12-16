@@ -7,7 +7,7 @@ Front-office inbox CLI (FRONT_OFFICE_INBOX_PLAN.md §2.1, §2.10).
   python3 -m engines.inbox control --team CAR [--role COACH|GM|PLAYER --persona ID] [--off]
   python3 -m engines.inbox flush-events
 
-The database is pipeline.load_capture.DSN (DATABASE_URL). --dry-run rolls back.
+The database is pipeline.load_save.DSN (DATABASE_URL). --dry-run rolls back.
 """
 import argparse
 import json
@@ -43,7 +43,7 @@ def build_parser():
 
 def _connect():
     import psycopg
-    from pipeline.load_capture import DSN
+    from pipeline.load_save import DSN
     return psycopg.connect(DSN)
 
 
