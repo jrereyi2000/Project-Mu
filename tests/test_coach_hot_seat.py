@@ -423,7 +423,7 @@ class MidseasonTests(unittest.TestCase):
 
 
 class MidseasonWireTests(unittest.TestCase):
-    """The weekly step's third phase (coach_hot_seat.run, called by weekly_capture.step_coach_hot_seat every week):
+    """The weekly step's third phase (coach_hot_seat.run, called by pipeline.weekly_engines.step_coach_hot_seat every week):
     only a firing is written, once, and the two existing phases never decide that coach again."""
 
     def row(self, team_id=1, wins=0, losses=8, **kw):

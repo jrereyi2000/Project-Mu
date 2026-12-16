@@ -393,7 +393,7 @@ def _run_h1_carousel_pg(dbname, with_batch, fault=False):
 @pytest.mark.skipif(not os.environ.get('PERSONALITY_CAROUSEL_TEST_DSN'),
                     reason='set PERSONALITY_CAROUSEL_TEST_DSN=1 to run real-PG carousel tests')
 def test_real_pg_h1_weekly_carousel_creates_personas_only_with_applied_batch():
-    """M1 / H1 (M-3515): accepted behaviour — weekly_capture creates carousel personas only with applied batch."""
+    """M1 / H1 (M-3515): accepted behaviour — weekly_engines creates carousel personas only with applied batch."""
     pytest.importorskip('psycopg')
     probe = _psql('-c', 'SELECT 1')
     if probe is None or probe.returncode != 0:
