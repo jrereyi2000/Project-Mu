@@ -350,9 +350,9 @@ def build_notebook_dict(
 **Purpose:** Fine-tune and evaluate a small local vision model (`Qwen/Qwen3.5-4B`, optional `2B` smoke) on Madden 27 pilot screenshots using JR's Colab AI Pro credits.
 **Safety invariant:** Models produced here are strictly **advisory only** (`key_auth_uses = 0`).
 
-1. Choose **Runtime -> Change runtime type -> GPU (A100 or L4 recommended; T4 works for 2B/4-bit smoke)**.
+1. Choose **Runtime -> Change runtime type -> GPU (A100 or L4 recommended for 4B bf16; T4 works for 2B fp16 smoke)**.
 2. Ensure `colab_bundle.tar.gz` is either in Google Drive (`MyDrive/ProjectMu/pilot_state_reader/colab_bundle.tar.gz`) or uploaded to `/content/`.
-3. Run all cells in order. Results (`eval_results.json`, LoRA `adapter/`, optional GGUF Q4) save to Drive and `pilot_lora_result.tar.gz`.
+3. Run all cells in order. Results (`eval_results.json`, LoRA `adapter/`, predictions) save to Drive and `pilot_lora_result.tar.gz` (optional GGUF Q4 saves separately to `pilot_lora_gguf.tar.gz`).
 """),
         _code_cell("cell-01", """import os, time, json, subprocess, pathlib, tarfile, shutil
 
@@ -488,10 +488,15 @@ def evaluate_split(model_obj, tok, raw_rows, label_name: str, max_new_tokens: in
     FastVisionModel.for_inference(model_obj)
     if torch.cuda.is_available():
         torch.cuda.reset_peak_memory_stats()
-    preds, targets = [], []
+    preds, targets, _cached_vrams = [], [], []
+    _generated = 0
     for i, row in enumerate(raw_rows):
-        if cached_by_id and row["id"] in cached_by_id:
-            preds.append(cached_by_id[row["id"]])
+        cache_key = (row.get("meta") or {}).get("frame_id") or row["id"]
+        if cached_by_id is not None and cache_key in cached_by_id:
+            cached_rec = cached_by_id[cache_key]
+            preds.append(cached_rec)
+            if cached_rec.get("vram_gb") is not None:
+                _cached_vrams.append(float(cached_rec["vram_gb"]))
             targets.append(row["target"])
             continue
         with Image.open(row["image"]) as opened:
@@ -515,14 +520,20 @@ def evaluate_split(model_obj, tok, raw_rows, label_name: str, max_new_tokens: in
         gen_ids = out_ids[0][inputs["input_ids"].shape[1]:]
         raw_out = tok.decode(gen_ids, skip_special_tokens=True).strip()
         parsed = colab_eval.parse_prediction(raw_out)
-        rec = {"id": row["id"], "raw": raw_out, "parsed": parsed, "seconds": dt}
+        _step_vram = (torch.cuda.max_memory_allocated() / 1e9) if torch.cuda.is_available() else None
+        rec = {"id": row["id"], "frame_id": cache_key, "raw": raw_out, "parsed": parsed, "seconds": dt, "vram_gb": _step_vram}
         preds.append(rec)
+        _generated += 1
         if cached_by_id is not None:
-            cached_by_id[row["id"]] = rec
+            cached_by_id[cache_key] = rec
         targets.append(row["target"])
         if (i + 1) % 50 == 0 or (i + 1) == len(raw_rows):
             print(f"[{label_name}] {i+1}/{len(raw_rows)}")
-    vram_gb = (torch.cuda.max_memory_allocated() / 1e9) if torch.cuda.is_available() else None
+    if _generated > 0:
+        vram_gb = (torch.cuda.max_memory_allocated() / 1e9) if torch.cuda.is_available() else None
+    else:
+        print(f"[{label_name}] all {len(raw_rows)}/{len(raw_rows)} served from cache")
+        vram_gb = max(_cached_vrams) if _cached_vrams else ((torch.cuda.max_memory_allocated() / 1e9) if torch.cuda.is_available() else None)
     scores = colab_eval.score_predictions(targets, preds, vram_gb=vram_gb)
     return scores, preds
 
@@ -666,8 +677,9 @@ tokenizer.save_pretrained(adapter_dir)
 lora_cache = {}
 bench_map = {}
 for _r in test_raw + gold_raw:
-    if (_r.get("meta") or {}).get("in_bench_sample"):
-        bench_map.setdefault(_r["id"], _r)
+    _m = _r.get("meta") or {}
+    if _m.get("in_bench_sample"):
+        bench_map.setdefault(_m.get("frame_id") or _r["id"], _r)
 bench_rows = list(bench_map.values())
 
 for split_name, rows in [

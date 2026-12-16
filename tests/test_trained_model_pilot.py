@@ -752,3 +752,137 @@ def test_colab_package_refuses_traversal_and_dataset_checks_ocr_forbidden(tmp_pa
         jp.write_text(json.dumps(d), encoding="utf-8")
     with pytest.raises(ValueError, match="Forbidden corpus marker"):
         pilot_dataset.build_datasets(manifest_path=out_dir / "manifest.json", gold_path=out_dir / "gold_eval.json", out_dir=out_dir, root=tmp_path, prepare_images=False)
+
+
+def test_notebook_eval_cells_dedupe_bench_and_cache_by_frame_id(tmp_path: Path, monkeypatch):
+    # Regression guard for audit-cp M-5180 (63cf2637 F1-F4): shared gold+test frames with different
+    # JSONL ids (GOLD-0001 vs frame_id) must generate once per frame_id and deduplicate bench_sample_surviving,
+    # while cached splits preserve real inference VRAM peak and compute gates via evaluate_gates().
+    import pathlib
+    import types
+
+    img_dir = tmp_path / "images_960x540"
+    img_dir.mkdir(parents=True)
+    img_path = img_dir / "sample.jpg"
+    _write_png(img_path, (32, 32), (80, 90, 100))
+
+    shared_target = {"kind": "hub", "screen": "HUB_WEEKLY", "unknown_sig": None, "options": ["Advance"], "selected": "Advance"}
+    extra_target = {"kind": "menu", "screen": "PAUSE_MENU", "unknown_sig": None, "options": ["Resume"], "selected": None}
+    msg = [{"role": "user", "content": [{"type": "image", "image": "images_960x540/sample.jpg"}, {"type": "text", "text": "Classify"}]}]
+
+    gold_raw = [
+        {"id": "GOLD-0001", "image": "images_960x540/sample.jpg", "messages": msg, "target": shared_target,
+         "meta": {"frame_id": "run1/0001", "in_bench_sample": True, "near_dup_of_train": False, "split": "test"}},
+    ]
+    test_raw = [
+        {"id": "run1/0001", "image": "images_960x540/sample.jpg", "messages": msg, "target": shared_target,
+         "meta": {"frame_id": "run1/0001", "in_bench_sample": True, "near_dup_of_train": False, "split": "test"}},
+        {"id": "run1/0002", "image": "images_960x540/sample.jpg", "messages": msg, "target": extra_target,
+         "meta": {"frame_id": "run1/0002", "in_bench_sample": False, "near_dup_of_train": True, "split": "test"}},
+    ]
+    (tmp_path / "baseline_report.json").write_text(
+        json.dumps({"catalog_baselines": {"gold_eval": {"kind_acc": 0.90}, "gold_eval_novel": {"kind_acc": 0.90}}}),
+        encoding="utf-8",
+    )
+
+    colab_eval_mod = types.ModuleType("colab_eval")
+    exec(compile(colab_package.COLAB_EVAL_SCRIPT, "colab_eval.py", "exec"), colab_eval_mod.__dict__)
+
+    class _FakeTensor:
+        def __init__(self, shape=(1, 1)):
+            self.shape = shape
+        def to(self, _dev):
+            return self
+        def __getitem__(self, item):
+            return _FakeTensor((1, 2))
+
+    class _FakeInputs(dict):
+        def to(self, _dev):
+            return self
+
+    generate_calls = []
+
+    class _FakeModel:
+        device = "cpu"
+        def generate(self, **kwargs):
+            generate_calls.append(kwargs)
+            return [[0, 1]]
+
+    class _FakeTok:
+        def apply_chat_template(self, messages, **kwargs):
+            return "PROMPT"
+        def __call__(self, images=None, text=None, **kwargs):
+            return _FakeInputs({"input_ids": _FakeTensor((1, 1))})
+        def decode(self, ids, skip_special_tokens=True):
+            return json.dumps(shared_target)
+
+    peak_gb = [12.5]
+
+    class _FakeCuda:
+        @staticmethod
+        def is_available():
+            return True
+        @staticmethod
+        def reset_peak_memory_stats():
+            peak_gb[0] = 9.0
+        @staticmethod
+        def max_memory_allocated():
+            return int(peak_gb[0] * 1e9)
+
+    fake_torch = types.ModuleType("torch")
+    fake_torch.cuda = _FakeCuda
+    class _InferCtx:
+        def __enter__(self): return None
+        def __exit__(self, *a): return False
+    fake_torch.inference_mode = lambda: _InferCtx()
+
+    orig_generate = _FakeModel.generate
+    def _tracked_generate(self, **kwargs):
+        peak_gb[0] = 12.5
+        return orig_generate(self, **kwargs)
+    _FakeModel.generate = _tracked_generate
+
+    class _FakeFVM:
+        @staticmethod
+        def for_inference(_m): pass
+
+    nb = colab_package.build_notebook_dict()
+    cell6_src = "".join(next(c for c in nb["cells"] if c["id"] == "cell-06")["source"])
+    cell8_src = "".join(next(c for c in nb["cells"] if c["id"] == "cell-08")["source"])
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setitem(sys.modules, "torch", fake_torch)
+    ns = {
+        "colab_eval": colab_eval_mod,
+        "FastVisionModel": _FakeFVM,
+        "model": _FakeModel(),
+        "tokenizer": _FakeTok(),
+        "RUN_BASE_EVAL": True,
+        "gold_raw": gold_raw,
+        "test_raw": test_raw,
+        "unseen_raw": [],
+        "BASE_MODEL": "fake-4b",
+        "LOAD_IN_4BIT": False,
+        "LORA_R": 16,
+        "EPOCHS": 2,
+        "train_wall_s": 10.0,
+        "train_peak_vram_gb": 14.0,
+        "train_stats": types.SimpleNamespace(training_loss=0.1),
+        "SESSION_START": 0.0,
+        "json": json,
+        "pathlib": pathlib,
+        "time": types.SimpleNamespace(time=lambda: 20.0),
+    }
+    exec(compile(cell6_src, "cell-06", "exec"), ns)
+    assert len(generate_calls) == 2  # run1/0001 + run1/0002 (NOT 3!)
+    assert ns["base_eval"]["gold"]["vram_gb"] == pytest.approx(12.5)
+    assert ns["base_eval"]["gold_novel"]["vram_gb"] == pytest.approx(12.5)  # cached split preserves inference peak
+
+    generate_calls.clear()
+    exec(compile(cell8_src, "cell-08", "exec"), ns)
+    assert len(generate_calls) == 2  # LoRA also generates each unique frame_id only once
+    res = json.loads((tmp_path / "eval_results.json").read_text(encoding="utf-8"))
+    assert res["lora_eval"]["bench_sample_surviving"]["frames"] == 1  # deduped across gold+test!
+    assert res["gates"]["verdict"] in ("PASS", "FAIL", "BLOCKED_SAFETY")
+    assert res["gates"]["catalog_kind_parity_within_2pt"] is True
+    assert res["static_integration_points"] == 0

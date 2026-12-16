@@ -126,7 +126,7 @@ Metrics computed identically across baseline, zero-shot base model, and fine-tun
    - Stage 1 (optional/recommended): **Zero-shot base eval** on `gold.jsonl` + `test.jsonl` (with `enable_thinking=False`, timing p50/p95 + VRAM).
    - Stage 2: **Smoke test** (e.g. 30–60 steps on 2B or 4B) to verify loss drop, template alignment (`train_on_responses_only`), and peak VRAM before full epoch budget.
    - Stage 3: **Full LoRA SFT** (`r=16`, `lora_alpha=16`, vision + language attention/MLP projections, `2–3` epochs with `val.jsonl` eval checkpointing & early stopping on val loss).
-   - Stage 4: **Post-train eval** (`gold.jsonl`, `test.jsonl`, `unseen_screens.jsonl`, surviving `bench_sample` subset) + **GGUF Q4_K_M export** (`save_pretrained_gguf`) + warm inference timing + download archive `pilot_lora_result.tar.gz` (adapter weights, GGUF if disk/time allows, metrics JSON, predictions JSONL, run telemetry).
+   - Stage 4: **Post-train eval** (`gold.jsonl`, `gold_novel`, `gold_no_val`, `test.jsonl`, `test_novel`, `unseen_screens.jsonl`, surviving `bench_sample` subset) + **GGUF Q4_K_M export** (`save_pretrained_gguf` → `pilot_lora_gguf.tar.gz`) + warm inference timing + download archive `pilot_lora_result.tar.gz` (adapter weights, `eval_results.json`, predictions JSONL, run telemetry).
 3. **Driving Colab from PC-1:**
    - Because this WSL sandbox has no browser or Google credentials on PATH, check outside-sandbox Windows browser/Drive availability when Phase 0 completes, and ask JR for the one-time Colab AI Pro sign-in / notebook upload or Drive OAuth handoff.
 
