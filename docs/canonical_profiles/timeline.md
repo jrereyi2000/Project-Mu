@@ -84,7 +84,7 @@ are steered; everything else is what the sim gives.
   Lee cameo): a software engineer and unicorn tech founder who leads the
   ownership group. **January 2034:** the new ownership cleans house and
   hires **Marcus Whitfield, 29, as head coach and GM with full control**;
-  Whitfield's first pick is Crawford at 1.01. Irei lives in the world
+  Whitfield's first pick is Crawford at 1.01. Ereyi lives in the world
   layer (sale coverage, "ownership cleans house", the Whitfield
   introduction, a suite shot on a broadcast, cover stories) and has no
   big role once the franchise starts.
