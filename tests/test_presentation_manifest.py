@@ -36,6 +36,12 @@ from tools.presentation_builder import (
     stage_assets,
     validate_manifest,
 )
+from tools.presentation_builder.manifest import (
+    allow_list_paths,
+    in_place_media_destinations,
+    in_place_media_overwrites,
+)
+from tools.presentation_builder.stage import sha256_file
 
 
 def _sha256_bytes(data: bytes) -> str:
@@ -492,12 +498,55 @@ def test_generate_default_manifest_offline_closure_and_scope(tmp_path):
 
     # Key shared assets present
     by_key = {s.key: s for s in specs}
+    assert len(specs) == 275
     assert "shared.scorehud_wrapper" in by_key
     assert "shared.rimefontconfig" in by_key
     assert by_key["shared.rimefontconfig"].bundles == []
     assert by_key["shared.prg_sizzle_flow_p"].payload_sha256 == (
         "161d7c03b1bed52b9409428452e0b235fea6d183d8420834f58bd94a71905e8d"
     )
+    assert by_key["shared.prg_sizzle_flow_p"].metadata["res_type"] == 3776173233
+
+    # U3: 49 media specs map to the new import verbs and their destinations are enumerated exactly.
+    assert sum(1 for s in specs if s.kind == "flow_res") == 1
+    assert sum(1 for s in specs if s.kind == "movie_chunk") == 24
+    assert sum(1 for s in specs if s.kind == "ebx_edit" and s.asset_class == "movie") == 24
+    media_dests = in_place_media_destinations(specs)
+    assert len(media_dests) == 25  # 1 flow RES + 24 shared movie owner paths
+    assert media_dests == sorted(set(media_dests), key=str.lower)
+    assert "muse/broadcastpresentation/assets/packages/pregame/prg_sizzle_flow_p" in media_dests
+    assert all("#chunk:" not in path for path in media_dests)
+    assert "ui/screen/ingame/scorehud/scorehudwrapper" not in media_dests
+    assert "global/rime/rimefontconfig" not in media_dests
+    media_rows = in_place_media_overwrites(specs)
+    assert len(media_rows) == 25
+    assert {row["file"] for row in media_rows} == set(media_dests)
+    assert all(row["spec"] and row["kind"] and row["original_path"] == row["file"] for row in media_rows)
+    # The D35 helper and qa.csv keep their 17 original-identity rows; the build allow-list
+    # unions those exact names with the in-place media destinations (no wildcard/prefix).
+    assert len(original_identity_overwrites(specs)) == 17
+    allow_paths = allow_list_paths(specs)
+    assert len(allow_paths) == 42
+    assert allow_paths == sorted(set(ORIGINAL_IDENTITY_OVERWRITES) | set(media_dests))
+    assert all("*" not in p and "?" not in p for p in allow_paths)
+
+    # The 5 original-identity font rows carry pinned TTF payloads and Font RES type metadata.
+    font_orig = [
+        s
+        for s in specs
+        if s.asset_class == "font_ttf"
+        and s.kind == "res_clone"
+        and s.identity_mode == "original_identity"
+    ]
+    assert len(font_orig) == 5
+    assert {s.dest_asset for s in font_orig} == {
+        p for p in ORIGINAL_IDENTITY_OVERWRITES if p.startswith("content/ui/fonts/")
+    }
+    for spec in font_orig:
+        assert spec.payload_rel
+        assert len(spec.payload_sha256) == 64
+        assert spec.metadata.get("res_type") == 104436933  # 0x063994C5 Font RES
+        assert spec.res_name == spec.dest_asset
 
     # D2 exclusion: zero Team Logos and zero Broadcast Music / Audio
     for spec in specs:
@@ -619,6 +668,56 @@ def test_stage_assets_baseline_override_and_structural(tmp_path):
 
     assert by_key["shared.rimefontconfig"]["source"] == "vanilla_structural"
     assert by_key["shared.rimefontconfig"]["staged_path"] is None
+
+
+def test_stage_assets_copies_and_verifies_the_five_original_identity_font_payloads(tmp_path):
+    """The 5 hud_selective Font RES rows stage their TTF bytes with the manifest SHA-256."""
+    assets_root = tmp_path / "assets"
+    font_dests = [p for p in ORIGINAL_IDENTITY_OVERWRITES if p.startswith("content/ui/fonts/")]
+    assert len(font_dests) == 5
+    specs: list[AssetSpec] = []
+    expected_bytes: dict[str, bytes] = {}
+    for dest in font_dests:
+        stem = dest.rsplit("/", 1)[-1]
+        payload = _build_minimal_sfnt(f"Mu_CBS_{stem}")
+        rel = f"r5/cbs/decoded/{stem}.bin"
+        payload_file = assets_root / rel
+        payload_file.parent.mkdir(parents=True, exist_ok=True)
+        payload_file.write_bytes(payload)
+        expected_bytes[dest] = payload
+        specs.append(
+            _make_spec(
+                key=f"cbs.hud_selective.font.{stem}",
+                network="cbs",
+                asset_class="font_ttf",
+                kind="res_clone",
+                source_vanilla="content/ui/fonts/nordtmedium",
+                dest_asset=dest,
+                bundles=[FONT_CONFIG_BUNDLE],
+                payload_rel=rel,
+                payload_sha256=_sha256_bytes(payload),
+                res_name=dest,
+                font_family=f"Mu_CBS_{stem}",
+                identity_mode="original_identity",
+                metadata={"closure": "hud_selective", "has_res": True, "res_type": 104436933},
+            )
+        )
+    assert validate_manifest(specs) == []
+    work_dir = tmp_path / "work"
+    receipt = stage_assets(specs, work_dir, assets_root=assets_root)
+    assert receipt["total_specs"] == 5
+    assert receipt["staged_files"] == 5
+    assert receipt["structural_count"] == 0
+    by_key = {entry["key"]: entry for entry in receipt["entries"]}
+    for spec in specs:
+        entry = by_key[spec.key]
+        staged_path = Path(entry["staged_path"])
+        assert staged_path.is_file()
+        assert staged_path.read_bytes() == expected_bytes[spec.dest_asset]
+        assert entry["sha256"] == spec.payload_sha256
+        assert sha256_file(staged_path) == spec.payload_sha256
+        assert entry["sfnt_embedded_family"] == f"Mu_CBS_{spec.dest_asset.rsplit('/', 1)[-1]}"
+        assert entry["staged_rel"].startswith("staged/cbs/font_ttf/")
 
 
 def test_stage_assets_raises_on_sha256_mismatch(tmp_path):
