@@ -1,15 +1,21 @@
 """Launch JR's next game through the MMC Mod Manager (docs/done/V2_CORE_BUILD_PLAN.md §2.7, U14).
 
-    launch(team, season, week, dry_run=False, cur=None) -> {"pack", "command", "started", "refused", "game"}
+    launch(team, season, week, dry_run=False, cur=None) -> {"pack", "command", "started", "refused", "game",
+                                                             "presentation"}
 
 Order of checks, each refusing with a reason (refused = the reason, started false, nothing written or run):
   1. the team has PENDING franchise_pending_moves: they must be written into the save first (league office);
   2. Madden 27 is already running (pipeline/gpu_queue/process_check.is_madden_running);
   3. the team has exactly one game that week (games; season / week default to league_state's);
-  4. the Mod Manager config and its `Mu Base` pack exist (pipeline/mod_packs.config_path, base_pack).
-Then the game's pack is built with mod_packs (load_games -> choose -> build_pack). A dry run stops here and returns
-the pack name and the command it would run. A real run also refuses while MMCModManager.exe is open (its UI saves its
-own copy of the packs over the file), writes and selects the pack (mod_packs.write_pack), and starts
+  4. the presentation policy is readable (pipeline.presentation.active_mode / load_config; packs mode ignores a
+     missing config, an invalid config refuses with `presentation: …`);
+  5. the Mod Manager config and its `Mu Base` pack exist (pipeline/mod_packs.config_path, base_pack).
+Then the game's pack is built with mod_packs (load_games -> choose(mode=mode) -> build_pack). In static mode the
+built entries are validated with pipeline.presentation.validate_base_entries (the configured static mod enabled,
+legacy broadcast groups off, mod file/SHA matching under Mods) and errors refuse with `presentation: …`. A dry run
+stops here and returns the pack name, the command it would run and the presentation metadata (mode, expected_window,
+mod). A real run also refuses while MMCModManager.exe is open (its UI saves its own copy of the packs over the file),
+writes and selects the pack (mod_packs.write_pack), and starts
 
     cmd.exe /c start "" "<C:\\...\\MMCModManager.exe>" -launch "<pack>"
 
@@ -36,6 +42,7 @@ import subprocess
 import sys
 
 from pipeline import mod_packs
+from pipeline import presentation
 from pipeline.gpu_queue import process_check
 
 MANAGER_EXE = "MMCModManager.exe"
@@ -128,8 +135,9 @@ def pending_moves(cur, team: str) -> int:
     return int(row[0] if row else 0)
 
 
-def _result(pack=None, cmd=None, started=False, refused=None, game=None) -> dict:
-    return {"pack": pack, "command": cmd, "started": started, "refused": refused, "game": game}
+def _result(pack=None, cmd=None, started=False, refused=None, game=None, presentation=None) -> dict:
+    return {"pack": pack, "command": cmd, "started": started, "refused": refused, "game": game,
+            "presentation": presentation}
 
 
 def _launch(cur, team: str, season, week, dry_run: bool) -> dict:
@@ -150,26 +158,39 @@ def _launch(cur, team: str, season, week, dry_run: bool) -> dict:
     g = games[0]
     game = {"id": g.id, "season": g.season, "week": g.week, "home": g.home, "away": g.away,
             "game_time": g.game_time, "game_type": g.game_type}
-    choice = mod_packs.choose(g)
+    try:
+        mode = presentation.active_mode()
+        cfg = presentation.load_config()
+    except presentation.PresentationConfigError as e:
+        return _result(refused=f"presentation: {e}", game=game)
+    choice = mod_packs.choose(g, mode=mode)
     pack = choice.pack_name
+    pres_info = {"mode": mode, "expected_window": choice.window,
+                 "mod": cfg.get("mod", {}).get("file") if mode == "static" else None}
     argv = command(manager_exe(), pack)
     text = command_text(argv)
     try:
         path = mod_packs.config_path()
         entries = mod_packs.build_pack(mod_packs.base_pack(path), choice)
     except (SystemExit, OSError, KeyError, ValueError) as e:
-        return _result(pack, text, refused=f"mod pack: {e}", game=game)
+        return _result(pack, text, refused=f"mod pack: {e}", game=game, presentation=pres_info)
+    if mode == "static":
+        errors = presentation.validate_base_entries(
+            entries, cfg, mods_dir=os.path.join(mod_packs_dir(), "Mods"))
+        if errors:
+            return _result(pack, text, refused="presentation: " + "; ".join(errors), game=game,
+                           presentation=pres_info)
     if dry_run:
-        return _result(pack, text, game=game)
+        return _result(pack, text, game=game, presentation=pres_info)
     try:
         if mod_packs.manager_running():
             return _result(pack, text, refused="MMCModManager.exe is open; close it first (it saves its own copy "
-                                               "of the packs)", game=game)
+                                               "of the packs)", game=game, presentation=pres_info)
     except SystemExit as e:
-        return _result(pack, text, refused=str(e), game=game)
+        return _result(pack, text, refused=str(e), game=game, presentation=pres_info)
     mod_packs.write_pack(path, pack, entries)
     subprocess.run(argv, check=True, cwd=mod_packs_dir())
-    return _result(pack, text, started=True, game=game)
+    return _result(pack, text, started=True, game=game, presentation=pres_info)
 
 
 def _commit(cur) -> None:
