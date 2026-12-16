@@ -1,5 +1,5 @@
 // Writes Project Mu's head coaches and coordinators into an open franchise, for save_writer.mjs's "staff" list
-// (docs/in_progress/COACH_SAVE_WRITES_PLAN.md §2.5). Three actions:
+// (docs/done/COACH_SAVE_WRITES_PLAN.md §2.5). Three actions:
 //
 //   {"staff": [
 //     {"action": "release", "pgid": 9001},                       // a fired coach leaves for the free-agent pool

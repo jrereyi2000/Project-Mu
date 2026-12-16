@@ -1,4 +1,4 @@
-"""P5 owner/scout/voter feature readers (docs/in_progress/P5_FEATURE_REPORTS_PLAN.md §2.2, §4 test 1-2, §5 U6).
+"""P5 owner/scout/voter feature readers (docs/done/P5_FEATURE_REPORTS_PLAN.md §2.2, §4 test 1-2, §5 U6).
 
 Offline only: fake cursors, a temporary `outputs_root` and JSON fixtures shaped exactly like the rows U2/U3 persist.
 No Postgres, no Madden, no network. The readers are read-only (every statement is a SELECT) and fail-soft (a table

@@ -74,7 +74,7 @@ duplication routine. The command matches that plugin's IL (verified via `dnfile`
 2026-11-28) with documented intentional choices (`B1` plugin parity, `L2.2`–`L2.4` deviations):
 
 1. Validate before booting: `<new-name>` must be letters + `_` + digits (the `LastFirst_<n>` shape of
-   `PLYR_ASSETNAME`, `pipeline/teleport_appearance.py:105`), the source head must exist and be a
+   `PLYR_ASSETNAME`), the source head must exist and be a
    `LastFirst_<n>` folder under `content/characters/player/players/`, and the destination must not.
 2. Scan the full folder **subtree** (`IsUnder`, matching `StartsWith(folder + "/")`) rather than
    direct children only, so subfolder assets such as `<head>_playerhead_brt/MeshVariationDb_Win32`

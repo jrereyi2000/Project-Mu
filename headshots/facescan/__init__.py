@@ -1,4 +1,4 @@
-"""Tier T cyberface pipeline (docs/in_progress/CYBERFACE_TIER_T_PLAN.md §2).
+"""Tier T cyberface pipeline (docs/done/CYBERFACE_TIER_T_PLAN.md §2).
 
 Texture-only faces on shipped Madden heads: a base-head library and its `_color` textures
 (`base_heads.py`), matching a Mu player's AI headshot to one base head (`match.py`), painting the

@@ -1,4 +1,4 @@
-"""P5 owner/tree shadow persistence (docs/in_progress/P5_FEATURE_REPORTS_PLAN.md §2.3 item 3, §4 U2).
+"""P5 owner/tree shadow persistence (docs/done/P5_FEATURE_REPORTS_PLAN.md §2.3 item 3, §4 U2).
 
 Offline only: fake cursors, a fake coaching-tree graph and monkeypatched engine reads. The features' evidence lands in
 the existing JSONB columns — `staff_moves.inputs` (`tree_provenance`, `tree_shadow`, `owner_shadow`),

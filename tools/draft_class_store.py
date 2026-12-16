@@ -1,5 +1,5 @@
 """tools/draft_class_store.py: the committed draft class files and atomic staging into Madden's saves folder
-(docs/in_progress/DRAFT_CLASS_IMPORT_AND_PORTRAITS_PLAN.md §2.1, §2.2).
+(docs/done/DRAFT_CLASS_IMPORT_AND_PORTRAITS_PLAN.md §2.1, §2.2).
 
 Each draft season has exactly one class file in `data/draft/classes/`. Two stems are recognised, because the game's
 own files carry a `CAREERDRAFT-` prefix and no extension while a writer may prefer the short form:

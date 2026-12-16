@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build the `supersim_fatigue` probe space for the fatigue rotation probe.
 
-Plan: docs/in_progress/FATIGUE_ROTATION_PROBE_PLAN.md §2.1 (the levers and points), §2.2 (the space and how it is
+Plan: docs/done/FATIGUE_ROTATION_PROBE_PLAN.md §2.1 (the levers and points), §2.2 (the space and how it is
 rebuilt), §2.3 (recipe mechanics), §5 U2. The measurement it serves is docs/reference/RB_ROTATION_MEASURE.md §5.
 
     python3 -m tools.rotation_space [--thr F] [--mrb F] [--out PATH] [--check]

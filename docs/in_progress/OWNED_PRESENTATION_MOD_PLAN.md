@@ -239,7 +239,7 @@ Shared files (orchestrator only, never owned by a unit): `PROJECT_SPEC.md`, this
 
 - §1.1 Repository Layout: add `tools/presentation_builder/` (`__init__.py`, `__main__.py`, `manifest.py`, `stage.py`, `preflight.py`, `build.py`), update `tools/mmc_harness/` (`ebx-diag`, `hud-conference-route`, `3487906` writer fix, D35 `--allow-original-file`) and `tests/` (`test_mmc_harness_presentation.py`, `test_presentation_*.py`).
 - §1.2 Running the System: add the `python3 -m tools.presentation_builder build|check-stamp` commands alongside `tools.mod_builder`.
-- Move this plan from `docs/not_started/OWNED_PRESENTATION_MOD_PLAN.md` to `docs/in_progress/` (and then `docs/done/`) via `/execute-plan`, and mark `docs/not_started/DYNAMIC_PRESENTATION_MOD_PLAN.md` as superseded by this asset-ownership successor.
+- This plan moved from `docs/not_started/OWNED_PRESENTATION_MOD_PLAN.md` to `docs/in_progress/` via `/execute-plan` (and moves to `docs/done/` when the owned build and acceptance land); mark `docs/not_started/DYNAMIC_PRESENTATION_MOD_PLAN.md` as superseded by this asset-ownership successor.
 
 ---
 
@@ -249,7 +249,7 @@ All design-changing questions were answered before writing (recorded as **D1–D
 
 | # | Question | Recommendation |
 |---|---|---|
-| Q1 | Approve `docs/not_started/OWNED_PRESENTATION_MOD_PLAN.md` to begin Wave 1 (starting with U1's Wave-0 `3487906` `ebx-diag` spike alongside U2/U3 offline)? | **Approve as written** — U1 resolves the `3487906` RIFF writer blocker first while U2/U3 build the manifest, stager, and preflight stamp checker offline. |
+| Q1 | Approve `docs/in_progress/OWNED_PRESENTATION_MOD_PLAN.md` to begin Wave 1 (starting with U1's Wave-0 `3487906` `ebx-diag` spike alongside U2/U3 offline)? | **Approve as written** — U1 resolves the `3487906` RIFF writer blocker first while U2/U3 build the manifest, stager, and preflight stamp checker offline. |
 
 ---
 

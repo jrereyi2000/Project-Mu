@@ -23,7 +23,7 @@ postgres; personality/lifecycle_store.py is imported only here; --dry-run rolls 
   python -m tools.personality_inventory revert --batch ID --expect-after-hash HASH --review PATH --dsn DSN [--dry-run]
   python -m tools.personality_inventory arrivals --dsn DSN [--universe ID] [--season S] [--out report.json]
 
-`arrivals` is the coverage measurement the arrival rule exists for (docs/in_progress/PLAYER_IDENTITY_ARRIVALS_PLAN.md
+`arrivals` is the coverage measurement the arrival rule exists for (docs/done/PLAYER_IDENTITY_ARRIVALS_PLAN.md
 §2.4): read-only, it lists every rostered player the universe has no identity for, per season, with each missing
 player's first season (the season the arrival rule keys on, risk R2), and counts **identified** (`save-pgid`),
 **resolvable** (`db-player`) and **unrostered newcomers** (plan D3) separately — they are different questions and

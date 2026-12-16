@@ -300,7 +300,7 @@ All tests run offline under `pytest -m "not integration"` using fake cursors, te
 | `tests/test_season_loop_features.py` | U8 |
 | `tests/test_watch_save_shadow_summaries.py` | U1 |
 
-*(Shared docs — `PROJECT_SPEC.md`, `docs/CLOSE_OUT_CHECKLIST.md`, `docs/reference/P5_REPORT_READINESS.md`, `docs/not_started/P5_FEATURE_REPORTS_PLAN.md` — are intentionally excluded from unit ownership and updated only via explicit non-overlapping hunks at close-out.)*
+*(Shared docs — `PROJECT_SPEC.md`, `docs/CLOSE_OUT_CHECKLIST.md`, `docs/reference/P5_REPORT_READINESS.md`, `docs/done/P5_FEATURE_REPORTS_PLAN.md` — are intentionally excluded from unit ownership and updated only via explicit non-overlapping hunks at close-out.)*
 
 ---
 
@@ -386,7 +386,7 @@ Everything else is settled from the code. **All six are answered (JR, 2026-11-12
 - No open CLAIM on the board names any §5 path. `engines/scouting_engine.py` was `p8-08-rootcause`'s (released M-0936, committed `7d8c244f`); `engines/tuning/decision_compare.py`/`decision_targets.py` (touched only by the optional U5b) were `p3-decision-fit`'s P3-06a claim, since released. Each unit re-checks the board and posts its own CLAIM before its first edit.
 - Proposed checklist rows (P5-00, P5-07, P5-10) are in §2.5; `docs/CLOSE_OUT_CHECKLIST.md` is not edited by this plan.
 
-**To build:** D1–D6 are answered; run `/execute-plan docs/not_started/P5_FEATURE_REPORTS_PLAN.md`. Nothing here needs the PC; the first season that exercises it is P5-02's.
+**To build:** D1–D6 are answered; run `/execute-plan docs/done/P5_FEATURE_REPORTS_PLAN.md`. Nothing here needs the PC; the first season that exercises it is P5-02's.
 
 ---
 

@@ -424,7 +424,7 @@ def _vacate_gm_seat(cur, season, team_id, coach_id, rep, log):
 
 def _store(cur, season, phase, rows, decisions, rep, log):
     by_team = {r["team_id"]: r for r in rows}
-    # P5 report evidence (docs/in_progress/P5_FEATURE_REPORTS_PLAN.md §2.2, U2): a shadow owner_patience run keeps its
+    # P5 report evidence (docs/done/P5_FEATURE_REPORTS_PLAN.md §2.2, U2): a shadow owner_patience run keeps its
     # per-team comparison in the row's existing `inputs` JSONB. Additive and report-only: `fired` is today's.
     shadows = {e["team_id"]: e for e in rep.get("owner_shadow") or []}
     for tid, h in sorted(decisions.items(), key=lambda kv: -kv[1]["score"]):

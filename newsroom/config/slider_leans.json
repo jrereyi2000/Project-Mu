@@ -1,5 +1,5 @@
 {
-  "_comment": "Slider leans for inferred sliders (docs/in_progress/INFERRED_SLIDERS_AND_FOCUS_PLAN.md §2.2, personality/slider_inference.py). Each trait nudges at most two sliders by -2..+2; a no-evidence slider of a coach or owner profile is 5 + the capped sum of its traits' leans + a seeded step, kept inside 2-8. Review-only starting points (JR approved as listed 2026-11-07, Q1); a new version means re-running `coach_profile_review infer` and re-review.",
+  "_comment": "Slider leans for inferred sliders (docs/done/INFERRED_SLIDERS_AND_FOCUS_PLAN.md §2.2, personality/slider_inference.py). Each trait nudges at most two sliders by -2..+2; a no-evidence slider of a coach or owner profile is 5 + the capped sum of its traits' leans + a seeded step, kept inside 2-8. Review-only starting points (JR approved as listed 2026-11-07, Q1); a new version means re-running `coach_profile_review infer` and re-review.",
   "version": "slider-inference-v1",
   "leans": {
     "FILM_JUNKIE": {"drive": 1},

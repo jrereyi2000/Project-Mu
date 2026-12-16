@@ -143,17 +143,12 @@ def test_deepseek_start_opens_no_window_and_runs_the_session_in_opencode(
     _assert_no_window(env)
 
 
-def test_deepseek_claude_dry_run_launches_the_legacy_wrapper(
-    env: dict[str, str], tmp_path: Path
-) -> None:
-    fake = tmp_path / "fake" / "claude-deepseek"
-    env["MU_DEEPSEEK_CMD"] = str(fake)
-
+def test_legacy_deepseek_claude_is_no_longer_a_route(env: dict[str, str]) -> None:
+    """Q6 (2026-12-16): the expired deepseek-claude fallback route was dropped."""
     result = _run(env, "--dry-run", "b1", "deepseek-claude", "/builder")
 
-    assert result.returncode == 0, result.stderr
-    assert str(fake) in result.stdout
-    assert "opencode_session.sh" not in result.stdout
+    assert result.returncode == 2
+    assert "unknown agent 'deepseek-claude'" in result.stderr
     _assert_no_window(env)
 
 
@@ -176,16 +171,6 @@ def test_guard_allows_a_deepseek_caller_that_declares_the_rule(env: dict[str, st
 
     assert result.returncode == 0, result.stderr
     assert "opencode_session.sh --session-only" in result.stdout
-    _assert_no_window(env)
-
-
-def test_guard_covers_the_legacy_claude_wrapper_type(env: dict[str, str]) -> None:
-    env["MU_AGENT_CLASS"] = "deepseek"
-
-    result = _run(env, "--dry-run", "b1", "deepseek-claude", "/builder")
-
-    assert result.returncode == 3
-    assert "MU_ALLOW_DEEPSEEK_SPAWN=1" in result.stderr
     _assert_no_window(env)
 
 
@@ -253,7 +238,7 @@ def test_usage_lists_the_muse_type(env: dict[str, str]) -> None:
     result = _run(env)
 
     assert result.returncode == 1
-    assert "<claude|opus|claude-personal|opus-personal|claude-auto|opus-auto|deepseek|deepseek-claude|muse|codex|gemini|argon|hydrogen|neon|argon2|hydrogen2|neon2>" in result.stderr
+    assert "<claude|opus|claude-personal|opus-personal|claude-auto|opus-auto|deepseek|muse|codex|gemini|argon|hydrogen|neon|argon2|hydrogen2|neon2>" in result.stderr
     _assert_no_window(env)
 
 
@@ -312,7 +297,6 @@ def test_hydrogen_plain_prompt_gets_the_label_prefix(env: dict[str, str]) -> Non
     ("hydrogen", "gemini-4-hydrogen-high"),
     ("argon2", "gemini-4-argon-medium"),
     ("hydrogen2", "gemini-4-hydrogen-high"),
-    ("deepseek-claude", "deepseek-v4.1-flash"),
 ])
 def test_each_route_names_its_actor_for_the_switchboard(
     env: dict[str, str], agent: str, expected: str
@@ -673,13 +657,12 @@ def test_a_spawned_window_does_not_inherit_the_callers_markers(
 ) -> None:
     """The real path on an isolated tmux server: the child's own environment is inspected."""
     sock = _real_tmux(env, tmp_path)
-    fake = tmp_path / "fake" / "claude-deepseek"
-    fake.parent.mkdir()
+    fake = Path(env["PATH"].split(":")[0]) / "claude"
     fake.write_text('#!/usr/bin/env bash\nenv > "${MU_CHILD_ENV:?}"\n', encoding="utf-8")
     fake.chmod(0o755)
     child_env = tmp_path / "child.env"
     env.update({
-        "MU_DEEPSEEK_CMD": str(fake), "MU_CHILD_ENV": str(child_env),
+        "MU_CHILD_ENV": str(child_env),
         "MU_AGENT_CLASS": "deepseek", "MU_AGENT_HARNESS": "opencode",
         "MU_AGENT_MODEL": "deepseek-v4.1-flash",
         "MU_OPENCODE_MODEL": "opencode-go/deepseek-v4.1-flash",
@@ -692,7 +675,7 @@ def test_a_spawned_window_does_not_inherit_the_callers_markers(
     })
 
     try:
-        result = _run(env, "child-window", "deepseek-claude", "/builder")
+        result = _run(env, "child-window", "opus", "/builder")
         assert result.returncode == 0, result.stderr + result.stdout
         deadline = time.monotonic() + 10
         while not child_env.exists() and time.monotonic() < deadline:
@@ -706,7 +689,7 @@ def test_a_spawned_window_does_not_inherit_the_callers_markers(
             if var == "MU_AGENT_MODEL":
                 continue        # the route re-sets its own actor after the scrub
             assert var not in child, (var, child.get(var))
-        assert child["MU_AGENT_MODEL"] == "deepseek-v4.1-flash"
+        assert child["MU_AGENT_MODEL"] == "claude-opus-5-5"
         assert "CLAUDE_CONFIG_DIR" not in child, child.get("CLAUDE_CONFIG_DIR")   # M-0823 B-4
 
         shown = subprocess.run(

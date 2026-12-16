@@ -1,4 +1,4 @@
-"""Base-head library for the Tier T cyberface pipeline (docs/in_progress/CYBERFACE_TIER_T_PLAN.md §2.1-2.2).
+"""Base-head library for the Tier T cyberface pipeline (docs/done/CYBERFACE_TIER_T_PLAN.md §2.1-2.2).
 
 A *base head* is a head folder shipped with the game that carries both a `_color` texture res and a
 `_mesh` MeshSet res (plan survey S2/S3, the community's own `FolesNick_11214` / `foley…_color`
@@ -33,7 +33,7 @@ import numpy as np
 # --- naming ---------------------------------------------------------------------------------------
 
 # Generic head assets read `<tone>_<hair>_<facial hair>_<n>`, shown as `gen_7_B_G_005` in
-# pipeline/teleport_appearance.py:33 (HEAD_RX) and `7_B_G_005` in PLYR_GENERICHEAD. A real player's
+# the HEAD_RX pattern and `7_B_G_005` in PLYR_GENERICHEAD. A real player's
 # scanned head is `FolesNick_11214` (plan S2) and carries no codes, so tone/hair stay null.
 HEAD_NAME_RX = re.compile(r"^(?:gen[_-])?(\d)_([A-Za-z]+)_([A-Za-z]+)_(\d+)$")
 # Not all folder names are `playerhead*`; the plan's own mods live under

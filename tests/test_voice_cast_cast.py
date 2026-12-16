@@ -1,4 +1,4 @@
-"""The voice cast and the cap (docs/in_progress/VOICE_CAST_SCAFFOLDING_PLAN.md §2.1, §4, U1).
+"""The voice cast and the cap (docs/done/VOICE_CAST_SCAFFOLDING_PLAN.md §2.1, §4, U1).
 
 Offline: an in-memory SQLite database shaped like the league tables the cast reads (`teams`, `gm_profiles`,
 `team_owners`, the persona tables, `agent_memories`, `coaches`/`coach_tenures`), driven through the psycopg-like

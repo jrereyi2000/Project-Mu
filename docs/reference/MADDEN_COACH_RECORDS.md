@@ -1,6 +1,6 @@
 # Madden 27 Coach Records
 
-**Status:** working reference produced by Spike A of `docs/in_progress/COACH_SAVE_WRITES_PLAN.md`. This is measured data, not design; constants here are meant to be copied into U1/U2/U3.
+**Status:** working reference produced by Spike A of `docs/done/COACH_SAVE_WRITES_PLAN.md`. This is measured data, not design; constants here are meant to be copied into U1/U2/U3.
 
 ## 0. How this was measured
 

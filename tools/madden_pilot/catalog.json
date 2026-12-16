@@ -1,7 +1,7 @@
 {
   "version": 1,
   "doc": [
-    "Madden 27 (PC) screens for the pilot (docs/in_progress/MADDEN_PILOT_AND_TUNING_PLAN.md section 2.2).",
+    "Madden 27 (PC) screens for the pilot (docs/done/MADDEN_PILOT_AND_TUNING_PLAN.md section 2.2).",
     "Words are what Windows OCR read in spikes P-a and P-b (C:/Madden27Modding/MuPilot/spike/). Matching is upper-case, punctuation-blind and bounded by whole words inside one OCR line.",
     "classify() takes the FIRST screen whose 'all' words are all present, at least one 'any' word is present (when 'any' is listed), no 'none' word is present and every 'line_is' phrase is one whole OCR line, so order matters: most specific first. 'line_is' exists for the same word inside a longer ticker line: the receiving kickoff's standalone KICKOFF banner is not '(...) KICKOFF ON CHI 35'.",
     "keys: logical names used in exits and press(); select is Space and is only ever pressed through confirm_on().",

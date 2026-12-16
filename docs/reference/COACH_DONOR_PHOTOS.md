@@ -1,6 +1,6 @@
 # Coach Donor Photos (Spike D)
 
-Working reference for `docs/in_progress/COACH_SAVE_WRITES_PLAN.md` §2.7 / §2.8 / R5. It answers two questions: where per-team real NFL **coach** photos come from, and whether the Mu API already serves `static/coaches/`.
+Working reference for `docs/done/COACH_SAVE_WRITES_PLAN.md` §2.7 / §2.8 / R5. It answers two questions: where per-team real NFL **coach** photos come from, and whether the Mu API already serves `static/coaches/`.
 
 Verified 2026-11-10. Every URL below was fetched; status codes and dimensions are what came back, not estimates. Images were downloaded to `/tmp/coach_photos/` only; nothing was added to the repo.
 

@@ -1,5 +1,5 @@
 """OpenCode Go allowance watchdog.
-(docs/in_progress/OPENCODE_GO_PIPELINE_PLAN.md §2.5)
+(docs/done/OPENCODE_GO_PIPELINE_PLAN.md §2.5)
 
 Reports how much of the Go subscription's rolling 5-hour, weekly and monthly allowance is used,
 with the same exit-code convention as tools/usage_check.py: 0 under every threshold, 2 at or

@@ -14,7 +14,7 @@ Three verdicts per claim:
   A bare name in passing is UNSUPPORTED: absence alone is never a contradiction.
 - **UNSUPPORTED** — the evidence does not mention it. Not an error by itself.
 
-The window is the whole evidence. The first R1 run (docs/in_progress/ARTICLE_FACT_GATE_PLAN.md §3.1,
+The window is the whole evidence. The first R1 run (docs/done/ARTICLE_FACT_GATE_PLAN.md §3.1,
 2026-11-12) kept the CLI's 24,000-character evidence and 6,000-character brief bounds, so the checker
 never saw the tool results: the 18 compared articles carry 56,590-205,579 characters of evidence
 (median 97,004), and their assignment alone is 46,484-48,496. 20-62% of claims came back

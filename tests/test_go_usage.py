@@ -1,6 +1,6 @@
 """
 Unit tests for tools/go_usage.py — the OpenCode Go allowance watchdog.
-(docs/in_progress/OPENCODE_GO_PIPELINE_PLAN.md §2.5, U1)
+(docs/done/OPENCODE_GO_PIPELINE_PLAN.md §2.5, U1)
 
 Fully offline: the HTTP layer is stubbed at urllib.request.urlopen and the ledger is a
 temporary JSONL fixture, so no request leaves the machine and no real API key is read.

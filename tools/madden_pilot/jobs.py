@@ -1899,7 +1899,7 @@ PRUNER = ROOT / "pipeline" / "save_reader" / "prune_capacity.mjs"
 def prune_capacity(save, out, timeout=180):
     """Shrink a cloned save's empty table capacity: Highlight 3,200 rows down to 512 frees
     582.8 KB of the 20 MiB unpacked limit the tuning season used to truncate at, and was
-    proved in game through the 2026 and 2027 seasons (docs/in_progress/SAVE_CAPACITY_PRUNE_PLAN.md
+    proved in game through the 2026 and 2027 seasons (docs/done/SAVE_CAPACITY_PRUNE_PLAN.md
     §9). Returns (pruned, detail) and never raises: a save that is not an FBCHUNKS file, a
     missing node or a refused rebuild leaves the caller's copy untouched."""
     node = shutil.which("node")

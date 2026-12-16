@@ -4,7 +4,7 @@ A Week N slate is published *before* Week N kicks off: recaps cover Week N-1 and
 (see TEMPORAL_ARTICLE_MODES in newsroom/swarm_dispatcher.py). This module decides which week that is,
 skips weeks that already have a national slate, and stops two runs from writing the same week at once.
 
-It is called by the video pipeline after the stats sync (pipeline/main.py) and can be run by hand:
+It is called by the weekly pipeline after the stats sync (`pipeline/weekly_engines.py` article step) and can be run by hand:
 
     python3 -m newsroom.weekly_run                    # next week to publish, skip if already published
     python3 -m newsroom.weekly_run --week 1           # preseason slate, before any games are played

@@ -1,7 +1,7 @@
 {
   "meta": {
     "schema": "mu-feature-targets-v1",
-    "plan": "docs/in_progress/P5_FEATURE_REPORTS_PLAN.md §2.1, §2.4, §8",
+    "plan": "docs/done/P5_FEATURE_REPORTS_PLAN.md §2.1, §2.4, §8",
     "read_by": "engines/tuning/feature_compare.py (ctx['targets'] for the U4-U6 readers)",
     "source": "JR's decisions D1-D4 (2026-11-12), option A: 'not scorable in P5'",
     "edited_by": "JR",

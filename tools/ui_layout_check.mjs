@@ -2,7 +2,7 @@
 /*
  * ui_layout_check.mjs — measure the Project Mu network's layout, type floor and text contrast.
  *
- * Plan: docs/in_progress/UI_TYPE_AND_CONTAINER_PLAN.md §2.7 (the measurement tool).
+ * Plan: docs/done/UI_TYPE_AND_CONTAINER_PLAN.md §2.7 (the measurement tool).
  * This is the hand-run evidence tool for the type-scale work; `tests/test_ui_type_scale.py`
  * is the offline source guard.
  *
@@ -944,7 +944,7 @@ async function runSelftest() {
   );
   if (opts.json) {
     const payload = {
-      plan: "docs/in_progress/UI_TYPE_AND_CONTAINER_PLAN.md §2.7",
+      plan: "docs/done/UI_TYPE_AND_CONTAINER_PLAN.md §2.7",
       selftest: true,
       generatedAt: new Date().toISOString(),
       fixtures: results,
@@ -1018,7 +1018,7 @@ async function runSite() {
   }
 
   const payload = {
-    plan: "docs/in_progress/UI_TYPE_AND_CONTAINER_PLAN.md §2.7",
+    plan: "docs/done/UI_TYPE_AND_CONTAINER_PLAN.md §2.7",
     url: opts.url,
     generatedAt: new Date().toISOString(),
     widths: opts.widths,
