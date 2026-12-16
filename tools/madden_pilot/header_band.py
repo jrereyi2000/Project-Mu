@@ -29,8 +29,8 @@ capture, no extra driver command:
   85 frames that are not the header — ``2027 Preseason Week 3`` as regular week 3, and a
   week-17→18 advance as week 17, which stopped a season Stuck).
 * **The glyphs are matched against Madden's condensed numerals** — the ten digit images
-  ``pipeline.attribute_reader`` trained from the PS5 attribute captures
-  (``pipeline/attribute_digits.json``), the same numeral font the hub header draws.
+  trained from the PS5 attribute captures (``tools/madden_pilot/attribute_digits.json``),
+  the same numeral font the hub header draws.
 * **The year is read the same way, from the cell left of ``WEEK``** (JR's 2026-12-10 decision,
   audit-c1 M-4391 R1): a header OCR read without its year word (247 real frames) or with a year
   digit misread (a drawn 2027 read as 2021) gets its year from the picture, and a cell that cannot
@@ -47,6 +47,8 @@ their OCR agree with it.
 """
 from __future__ import annotations
 
+import json
+import os
 import re
 
 AMBIGUOUS = 0.85          # best / second-best template distance above this: not sure, no read
@@ -91,15 +93,24 @@ _WEEK_CARRIED = re.compile(r"WEEK\S+")
 # The sim overlay's own sentence, never the header (M-1395 LV1).
 OVERLAY_WORDS = ("SIMULATING", "ADVANCING")
 
+TEMPLATES_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "attribute_digits.json")
 _TEMPLATES = None         # ({"0".."9": array}, (height, width)) once loaded, False if unavailable
 
 
+def load_templates(path=TEMPLATES_PATH):
+    """Load the numeral template grid from `path` as ({digit: array}, (height, width))."""
+    import numpy as np
+    with open(path) as fh:
+        doc = json.load(fh)
+    h, w = doc["size"]
+    return {d: np.array(v, float).reshape(h, w) for d, v in doc["digits"].items()}, (h, w)
+
+
 def templates():
-    """Madden's numeral templates, or None when the attribute reader's file is unavailable."""
+    """Madden's numeral templates, or None when the local template file is unavailable."""
     global _TEMPLATES
     if _TEMPLATES is None:
         try:
-            from pipeline.attribute_reader import load_templates
             _TEMPLATES = load_templates()
         except Exception:
             _TEMPLATES = False
