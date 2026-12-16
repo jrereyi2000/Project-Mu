@@ -512,7 +512,7 @@ namespace MuHarness
             "  ebx-clone <project.fbproject> <source> <mu/presentation/dest|mu/research/dest>\n" +
             "  ebx-rewire <project.fbproject> <asset> <from-asset> <to-asset> [--allow-none]\n" +
             "  texture-clone <project.fbproject> <source-ebx> <mu/presentation/dest|mu/research/dest> [--res NAME] [--bundle B[,B]]\n" +
-            "  res-clone <project.fbproject> <source-ebx> <mu/presentation/dest|mu/research/dest> [--res NAME] [--bundle B[,B]] [--zero-meta] [--register-font]\n" +
+            "  res-clone <project.fbproject> <source-ebx> <mu/presentation/dest|mu/research/dest> [--res NAME] [--bundle B[,B]] [--zero-meta] [--register-font] [--in FILE] [--in-sha256 HEX]\n" +
             "  import-res <project.fbproject> <dest-asset-or-res-name> --in FILE --res-type 0x<code> [--bundle B[,B]] [--meta-hex HEX]\n" +
             "  import-cas <project.fbproject> <asset> --in FILE [--kind ebx|chunk|res] [--bundle B[,B]] [--chunk-guid GUID]\n" +
             "  ebx-set <project.fbproject> <asset> <field.path[0].x> <value>\n" +
@@ -567,11 +567,12 @@ namespace MuHarness
                 case "ebx-rewire": Need(pos, 4, "ebx-rewire <project> <asset> <from-asset> <to-asset>"); return EbxRewire(pos[0], pos[1], pos[2], pos[3], flags.Contains("--allow-none"));
                 case "texture-clone":
                     Need(pos, 3, "texture-clone <project> <source-ebx> <mu/presentation/dest|mu/research/dest>");
-                    return CloneWithResource(pos[0], pos[1], pos[2], Opt(opts, "res", null), Opt(opts, "bundle", null), true, false, false);
+                    return CloneWithResource(pos[0], pos[1], pos[2], Opt(opts, "res", null), Opt(opts, "bundle", null), true, false, false, null, null);
                 case "res-clone":
                     Need(pos, 3, "res-clone <project> <source-ebx> <mu/presentation/dest|mu/research/dest>");
                     return CloneWithResource(pos[0], pos[1], pos[2], Opt(opts, "res", null), Opt(opts, "bundle", null), false,
-                        flags.Contains("--zero-meta"), flags.Contains("--register-font"));
+                        flags.Contains("--zero-meta"), flags.Contains("--register-font"),
+                        Opt(opts, "in", null), Opt(opts, "in-sha256", null));
                 case "import-res":
                     Need(pos, 2, "import-res <project> <dest-asset-or-res-name> --in FILE --res-type 0x<code>");
                     if (!opts.ContainsKey("in")) throw new HarnessException("import-res needs --in FILE");
@@ -1620,7 +1621,7 @@ namespace MuHarness
         /// it each keeps the source's own bundle memberships.
         /// </summary>
         static JObj CloneWithResource(string projectPath, string source, string destination, string resName,
-            string bundlesCsv, bool texture, bool zeroMeta, bool registerFont)
+            string bundlesCsv, bool texture, bool zeroMeta, bool registerFont, string inPath, string inSha256)
         {
             destination = Norm(destination);
             if (!IsAllowedWriteTarget(destination))
@@ -1648,7 +1649,38 @@ namespace MuHarness
             ulong newRid = Ulid("MuPackagingProbe/res/" + resName);
             if (newRid == 0 || Boot.Am.GetResEntry(newRid) != null)
                 throw new HarnessException("derived resource id collides: 0x" + newRid.ToString("X16"));
-            byte[] payload = ReadRes(srcRes);
+            byte[] payload;
+            bool payloadFromIn = false;
+            if (!string.IsNullOrEmpty(inPath) || !string.IsNullOrEmpty(inSha256))
+            {
+                if (isTexture)
+                    throw new HarnessException("--in staged payload is only supported for res-clone, not texture-clone");
+                if (string.IsNullOrEmpty(inPath))
+                    throw new HarnessException("--in-sha256 needs --in FILE");
+                if (!File.Exists(inPath)) throw new HarnessException("input not found: " + inPath);
+                payload = File.ReadAllBytes(inPath);
+                if (payload.Length == 0) throw new HarnessException("input is empty: " + inPath);
+                ValidateResPayload(srcRes.ResType, payload, destination);
+                if (!string.IsNullOrEmpty(inSha256))
+                {
+                    string expected = inSha256.Trim().ToLowerInvariant();
+                    if (expected.Length != 64) throw new HarnessException("--in-sha256 must be 64 hex characters");
+                    for (int i = 0; i < expected.Length; i++)
+                    {
+                        char c = expected[i];
+                        if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')))
+                            throw new HarnessException("--in-sha256 must be 64 hex characters");
+                    }
+                    string actual = Sha256(payload).ToLowerInvariant();
+                    if (actual != expected)
+                        throw new HarnessException("--in-sha256 mismatch for " + destination + ": expected " + expected + ", got " + actual);
+                }
+                payloadFromIn = true;
+            }
+            else
+            {
+                payload = ReadRes(srcRes);
+            }
             if (zeroMeta && (srcRes.ResMeta == null || srcRes.ResMeta.Length != 16))
                 throw new HarnessException("--zero-meta needs 16-byte resource meta; the source has " +
                     (srcRes.ResMeta == null ? 0 : srcRes.ResMeta.Length) + " bytes");
@@ -1730,6 +1762,10 @@ namespace MuHarness
                     newChunk.ModifiedEntry.H64 != Utils.HashString64(resName, true))
                     throw new HarnessException("the new chunk's name hashes did not stick: h32=" + newChunk.ModifiedEntry.H32 +
                         " h64=" + newChunk.ModifiedEntry.H64 + " (Frosty recomputes H64 in LinkAsset as HashString64(name, true))");
+            }
+            else
+            {
+                VerifyResReadback(newRid, resName, srcRes.ResType, payload, res.ResMeta, Sha256(payload));
             }
 
             var newFileGuid = StableGuid("MuPackagingProbe/ebx/" + destination);
@@ -1824,6 +1860,9 @@ namespace MuHarness
                 .Set("texture_res_offset_name_hash", isTexture ? (object)hashOffset : "")
                 .Set("res_meta_hex", Hex(res.ResMeta))
                 .Set("res_bytes", payload.Length).Set("res_sha256", Sha256(payload))
+                .Set("payload_from_in", payloadFromIn)
+                .Set("in_path", payloadFromIn ? inPath : null)
+                .Set("in_sha256", payloadFromIn && !string.IsNullOrEmpty(inSha256) ? inSha256.Trim().ToLowerInvariant() : null)
                 .Set("chunk_bytes", isTexture ? (object)chunkBytes.Length : "")
                 .Set("chunk_sha256", isTexture ? Sha256(chunkBytes) : "")
                 .Set("bundle_ids", ebxBundles).Set("bundle_names", BundleNames(ebxBundles))
@@ -2195,7 +2234,7 @@ namespace MuHarness
             if (!File.Exists(inPath)) throw new HarnessException("input not found: " + inPath);
             byte[] payload = File.ReadAllBytes(inPath);
             if (payload.Length == 0) throw new HarnessException("input is empty: " + inPath);
-            byte[] meta = metaHex == null ? new byte[16] : ParseHexBytes(metaHex, "--meta-hex");
+            byte[] metaOverride = metaHex == null ? null : ParseHexBytes(metaHex, "--meta-hex");
             ValidateResPayload(resType, payload, destination);
             string payloadSha = Sha256(payload);
 
@@ -2206,6 +2245,7 @@ namespace MuHarness
             int[] given = BundleIds(bundlesCsv);
             bool overlaid;
             ulong rid;
+            byte[] meta;
             if (existing != null)
             {
                 if (existing.ResType != resType)
@@ -2215,6 +2255,9 @@ namespace MuHarness
                 if (given != null)
                     foreach (var id in given)
                         if (!existing.AddedBundles.Contains(id)) existing.AddedBundles.Add(id);
+                // Preserve an existing RES's metadata on overlay unless --meta-hex explicitly replaces it
+                // (F7: previously an overlay defaulted to 16 zero bytes and changed the original record).
+                meta = metaOverride ?? (existing.ResMeta != null && existing.ResMeta.Length > 0 ? existing.ResMeta : new byte[16]);
                 existing.ResMeta = meta;
                 existing.IsDirty = true;
                 Boot.Am.ModifyRes(rid, payload, meta);
@@ -2222,6 +2265,7 @@ namespace MuHarness
             }
             else
             {
+                meta = metaOverride ?? new byte[16];
                 rid = Ulid("MuPackagingProbe/res/" + destination);
                 if (rid == 0 || Boot.Am.GetResEntry(rid) != null)
                     throw new HarnessException("derived resource id collides: 0x" + rid.ToString("X16"));
@@ -2253,11 +2297,45 @@ namespace MuHarness
         }
 
         /// <summary>
+        /// True when the owner EBX object graph references a GUID field (or a 16-byte GUID payload)
+        /// equal to <paramref name="target"/>. Used by import-cas --kind chunk so a chunk can only be
+        /// overlaid when its owner actually references that chunk GUID (audit-cp F5).
+        /// </summary>
+        static bool EbxGraphContainsGuid(object root, Guid target)
+        {
+            if (root == null) return false;
+            bool found = false;
+            MapDeep(root, delegate(object value)
+            {
+                if (found) return null;
+                if (value is Guid)
+                {
+                    if ((Guid)value == target) { found = true; return value; }
+                    return null;
+                }
+                byte[] bytes = value as byte[];
+                if (bytes != null && bytes.Length == 16)
+                {
+                    if (new Guid(bytes) == target) { found = true; return value; }
+                    return null;
+                }
+                string text = value as string;
+                if (text != null)
+                {
+                    Guid parsed;
+                    if (Guid.TryParse(text, out parsed) && parsed == target) { found = true; return value; }
+                }
+                return null;
+            }, 0);
+            return found;
+        }
+
+        /// <summary>
         /// Imports a staged ``.casrecord`` payload as the named asset's EBX record (--kind ebx,
         /// the default for movie ebx_edit specs), existing RES record (--kind res), or existing
-        /// chunk (--kind chunk, with `<owner>#chunk:<guid>` or --chunk-guid). The destination
-        /// (chunk owner path for --kind chunk) obeys the same D35/owned-prefix allow-list as
-        /// every other write verb. The CAS record's block codecs are decoded without decrypting
+        /// chunk (--kind chunk, with `<owner>#chunk:<guid>` or --chunk-guid; the owner EBX graph
+        /// must reference that chunk GUID). The destination (chunk owner path for --kind chunk)
+        /// obeys the same D35/owned-prefix allow-list as every other write verb. The CAS record's block codecs are decoded without decrypting
         /// anything (stored blocks, zlib, Oodle via the game's oo2core_9_win64.dll); unknown
         /// codecs are refused. The written record is read back before the project is saved.
         /// </summary>
@@ -2373,6 +2451,10 @@ namespace MuHarness
                     throw new HarnessException("no chunk " + chunkGuid.ToString() + " in the asset manager (import-cas overlays an existing chunk; it does not create one)");
                 var ownerEntry = Boot.Am.GetEbxEntry(owner);
                 if (ownerEntry == null) throw new HarnessException("chunk owner asset not found: " + owner);
+                var ownerAsset = Boot.Am.GetEbx(ownerEntry, false);
+                if (ownerAsset == null || !EbxGraphContainsGuid(ownerAsset.RootObject, chunkGuid))
+                    throw new HarnessException("chunk " + chunkGuid.ToString() + " is not referenced by owner " + owner +
+                        " (import-cas --kind chunk only overlays a chunk the owner EBX graph references)");
                 if (given != null)
                     foreach (var id in given)
                         if (!chunkEntry.AddedBundles.Contains(id)) chunkEntry.AddedBundles.Add(id);

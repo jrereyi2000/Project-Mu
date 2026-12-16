@@ -503,6 +503,107 @@ def test_default_receipt_path_constant_matches_plan():
         release.REPO_ROOT / "data/mod_builds/mu_presentation/release_receipt.json")
 
 
+def test_install_apply_refuses_scratch_config_before_any_write(env, tmp_path):
+    """Audit-cp F3 repro r3: --apply only updates Mu Base from production.json, not a scratch copy."""
+    scratch = tmp_path / "scratch_production.json"
+    scratch.write_text(env.config_path.read_text())
+    before = snapshot(env.tmp)
+    with pytest.raises(release.ReleaseError) as ctx:
+        release.install_release(env.mod, scratch, apply=True, receipt_path=env.receipt_path)
+    assert "production presentation config" in str(ctx.value)
+    assert "scratch config" in str(ctx.value)
+    assert ctx.value.report["ok"] is False
+    assert snapshot(env.tmp) == before
+    assert not env.receipt_path.exists()
+    import contextlib
+    import io
+    err = io.StringIO()
+    with contextlib.redirect_stderr(err):
+        code = release.main(["install", "--mod", str(env.mod), "--config", str(scratch),
+                             "--apply", "--receipt", str(env.receipt_path)])
+    assert code == 1
+    assert "production presentation config" in err.getvalue()
+    assert snapshot(env.tmp) == before
+
+
+def test_install_apply_rolls_back_when_write_pack_fails(env, monkeypatch):
+    """Audit-cp F2 repro r2: a failure replacing Mu Base restores the mod/config, writes a failed
+    receipt, raises ReleaseError with backup paths, and main prints them."""
+    dest = env.mods_dir / "Mu_Presentation.fbmod"
+    dest.write_bytes(OLD_MOD_BYTES)
+    before_config = env.manager_config.read_bytes()
+    before_cfg = env.config_path.read_bytes()
+
+    def boom(*args, **kwargs):
+        raise OSError("simulated: disk full while writing manager_config.json")
+
+    monkeypatch.setattr(mp, "write_pack", boom)
+    with pytest.raises(release.ReleaseError) as ctx:
+        release.install_release(env.mod, env.config_path, apply=True,
+                                receipt_path=env.receipt_path)
+    message = str(ctx.value)
+    assert "release install failed" in message
+    assert "restored the mod, manager_config.json and presentation config" in message
+    assert "config_backup=" in message and "mod_backup=" in message
+    assert dest.read_bytes() == OLD_MOD_BYTES
+    assert env.manager_config.read_bytes() == before_config
+    assert env.config_path.read_bytes() == before_cfg
+    assert env.receipt_path.is_file()
+    failed = json.loads(env.receipt_path.read_text())
+    assert failed["ok"] is False and failed["status"] == "failed" and failed["applied"] is False
+    assert "disk full" in failed["error"]
+    assert failed["config_backup"] == ctx.value.report["reasons"][-1].split("config_backup=")[1].split(",")[0]
+
+    import contextlib
+    import io
+    err = io.StringIO()
+    with contextlib.redirect_stderr(err):
+        code = release.main(["install", "--mod", str(env.mod), "--config", str(env.config_path),
+                             "--apply", "--receipt", str(env.receipt_path)])
+    assert code == 1
+    err_text = err.getvalue()
+    assert "config_backup=" in err_text and "mod_backup=" in err_text
+
+
+def test_install_apply_rolls_back_added_mod_when_config_write_fails(env, monkeypatch):
+    """Audit-cp F2 second case: a config-write failure removes an added mod and restores files."""
+    dest = env.mods_dir / "Mu_Presentation.fbmod"
+    assert not dest.exists()
+    before_config = env.manager_config.read_bytes()
+    before_cfg = env.config_path.read_bytes()
+    real_open = open
+
+    def failing_open(path, mode="r", *args, **kwargs):
+        if str(path) == str(env.config_path) + ".tmp":
+            raise OSError("simulated: no space for config tmp")
+        return real_open(path, mode, *args, **kwargs)
+
+    monkeypatch.setattr("builtins.open", failing_open)
+    with pytest.raises(release.ReleaseError) as ctx:
+        release.install_release(env.mod, env.config_path, apply=True,
+                                receipt_path=env.receipt_path)
+    monkeypatch.setattr("builtins.open", real_open)
+    assert "restored the mod, manager_config.json and presentation config" in str(ctx.value)
+    assert not dest.exists()
+    assert env.manager_config.read_bytes() == before_config
+    assert env.config_path.read_bytes() == before_cfg
+    failed = json.loads(env.receipt_path.read_text())
+    assert failed["status"] == "failed"
+    assert "no space for config tmp" in failed["error"]
+
+
+def test_install_main_catches_unexpected_exception_and_prints_it(env, monkeypatch, capsys):
+    """Audit-cp F2: main never dies with a bare traceback outside ReleaseError."""
+    def boom(*args, **kwargs):
+        raise RuntimeError("unexpected explosion")
+    monkeypatch.setattr(release, "install_release", boom)
+    code = release.main(["install", "--mod", str(env.mod), "--config", str(env.config_path),
+                         "--apply"])
+    assert code == 1
+    err = capsys.readouterr().err
+    assert "unexpected explosion" in err
+
+
 def test_install_apply_qa_csv_absent_is_recorded_clearly(env):
     result = release.install_release(env.mod, env.config_path, apply=True,
                                      receipt_path=env.receipt_path)

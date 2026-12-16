@@ -780,6 +780,26 @@ class StaticModPackWriteTest(unittest.TestCase):
                 self.assertEqual(open(self.config).read(), before)
                 self.assertTrue(any("not written" in l and expected in l for l in logs))
 
+    def test_packs_refuses_enabled_static_mod_in_base(self):
+        """Audit-cp F3: flipping mode to packs without restoring Mu Base is refused fail-closed."""
+        self.write_base([("Mu_Presentation.fbmod", True),
+                         ("m27_fox_presentation.fbmod", True),
+                         ("Mudded Wilson NFL BALL.fbmod", True)])
+        before = open(self.config).read()
+        logs = []
+        packs_cfg = {"schema_version": 1, "mode": "packs",
+                     "mod": {"file": "Mu_Presentation.fbmod"}}
+        with mock.patch("pipeline.presentation.active_mode", lambda path=None: "packs"), \
+             mock.patch("pipeline.presentation.load_config", lambda path=None: packs_cfg), \
+             mock.patch("pipeline.mod_packs.manager_running", return_value=False), \
+             mock.patch("pipeline.mod_packs.write_pack", side_effect=REAL_WRITE_PACK) as wp:
+            written = ws.prepare_next_week_mod_pack("host=localhost dbname=madden_car", 2036, 8,
+                                                    log_fn=logs.append)
+        self.assertEqual(written, [])
+        wp.assert_not_called()
+        self.assertEqual(open(self.config).read(), before)
+        self.assertTrue(any("not written" in l and "Mu_Presentation.fbmod" in l for l in logs))
+
     def test_skips_writing_on_invalid_presentation_config(self):
         before = open(self.config).read()
         logs = []

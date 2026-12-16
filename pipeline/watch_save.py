@@ -567,12 +567,13 @@ def prepare_next_week_mod_pack(dsn, season, next_week, log_fn=log):
         except SystemExit as e:
             log_fn(f"Next-week mod pack: not written, {e}.")
             return written
-        if mode == "static":
-            errors = presentation.validate_base_entries(
-                base, cfg, mods_dir=os.path.join(mod_packs.manager_dir(), "Mods"))
-            if errors:
-                log_fn("Next-week mod pack: not written, presentation: " + "; ".join(errors))
-                return written
+        # One raw-base validation rule in both modes (audit-cp F9/F3): static requires the static
+        # mod enabled and legacy groups off; packs refuses an enabled configured static mod.
+        errors = presentation.validate_base_entries(
+            base, cfg, mods_dir=os.path.join(mod_packs.manager_dir(), "Mods"))
+        if errors:
+            log_fn("Next-week mod pack: not written, presentation: " + "; ".join(errors))
+            return written
         for team, g, c in planned:
             if c.pack_name in written:
                 continue

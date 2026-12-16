@@ -7,6 +7,7 @@
 **Out of Build 1 (residuals):**
 - **Team Logos** (`CBS/FOX NFL Team Logos`, 446 shared keys / 127 differing payloads) and **Broadcast Music / Audio** (239 shared keys / 202 differing payloads, 102 primetime `sound/` conflicts; same-session audio switching unverified) are deferred to a separate **Build 2** plan, not started (Q1).
 - The three research mods are **not** the production path; they cannot be layered (121 of 126 shared names conflict, 0 shared visual textures are safe to layer). Research evidence is reference/historical (Q2, Q6).
+- **In-place EA movie/flow media (audit-cp F4, pending JR):** the 25 original EA owner paths (49 specs: TNF/SNF/MNF halftime bumpers, `LogoID`, replay wipes, `videobg` IDs, `prg_sizzle_flow_p`) are **not** overwritten in the conservative default build; they are recorded as `known_media_gaps` in receipts/plan. Whether to extend D35 beyond its 17 original-identity paths to these 25 is an open question for JR.
 - Low-quality movie lookups, day/dusk variants and postgame flows are not in the default `_high` manifest; they are conditional acceptance rows only if separately added, otherwise documented known gaps.
 - Crowd density and ball/BCA stay on the existing pack switching in `pipeline/mod_packs.py`; they are not replaced by static mode.
 
@@ -52,7 +53,7 @@
 - `schema_version` must be integer `1` (booleans rejected); `mode` must be `"packs"` or `"static"`; optional `pack_prefix` must be a non-empty string or `null`; optional `mod` must be an object; optional `mod.header_hash` must be a string or `null`.
 - **`mode: "packs"` is the default.** A missing *default* config file means `packs`; an explicitly named `--config` that is missing, or any unreadable/invalid file, raises `PresentationConfigError` rather than guessing.
 - **`mode: "static"` requires** `mod` with non-empty `file` and `version`, positive integer `game_build`, `sha256` as 64 hex characters, `acceptance_report` as a **repo-relative path to an existing file inside the repo** (absolute paths and paths escaping the repo are rejected), `accepted_by == "JR"`, and non-empty `accepted_on`.
-- `validate_base_entries(entries, config, mods_dir=None)` returns `[]` in `packs` mode. In `static` mode it requires `(mod.file, True)` in the base pack, **no enabled entry matching any legacy broadcast group** (`PRESENTATION`, `MUSIC`, `SCOREBUG`, `LOGOS` in `pipeline/mod_packs.py`), and — when `mods_dir` is supplied — the mod file resolving under that Mods tree (`Mods/Madden27/<file>` first) with SHA-256 matching `mod.sha256` (case-insensitive).
+- `validate_base_entries(entries, config, mods_dir=None)`: in `packs` mode it refuses an **enabled configured static mod** (`mod.file`, default `Mu_Presentation.fbmod`) in the base pack (fail-closed F3: flipping back to packs without restoring Mu Base would otherwise mix static + legacy presentation mods). In `static` mode it requires `(mod.file, True)` in the base pack, **no enabled entry matching any legacy broadcast group** (`PRESENTATION`, `MUSIC`, `SCOREBUG`, `LOGOS` in `pipeline/mod_packs.py`), and — when `mods_dir` is supplied — the mod file resolving under that Mods tree (`Mods/Madden27/<file>` first) with SHA-256 matching `mod.sha256` (case-insensitive).
 
 ### 1.2 CLI and exit codes
 
@@ -62,7 +63,7 @@ python3 -m pipeline.presentation check [--config PATH] [--mods-dir DIR]
 ```
 
 - `show` prints the active config JSON. Exit `0`; `2` on config error.
-- `check` prints a JSON report (`mode`, `config_path`, `config_errors`, `mmc_config`, `base_pack_errors`, `validation_errors`, `expected_pack_names`, `ok`). It checks the config and the live MMC `manager_config.json` `Mu Base` pack read through `pipeline/mod_packs.py`; `--mods-dir` adds the mod-file existence/SHA check. Exit `0` when `ok`; `2` on any config error; `1` on any other failed check (missing MMC config, missing `Mu Base`, base-pack validation error). In `packs` mode it performs no base-entry validation.
+- `check` prints a JSON report (`mode`, `config_path`, `config_errors`, `mmc_config`, `base_pack_errors`, `validation_errors`, `expected_pack_names`, `ok`). It checks the config and the live MMC `manager_config.json` `Mu Base` pack read through `pipeline/mod_packs.py`; `--mods-dir` adds the mod-file existence/SHA check. Exit `0` when `ok`; `2` on any config error; `1` on any other failed check (missing MMC config, missing `Mu Base`, base-pack validation error, including an enabled static mod in packs mode).
 
 ### 1.3 Static mode in `pipeline/mod_packs.py`
 
@@ -73,12 +74,12 @@ python3 -m pipeline.presentation check [--config PATH] [--mods-dir DIR]
 - `choose(g, mode="packs")` passes the mode through.
 - `switched(name, choice)`: when `choice.mode == "static"`, any name matching `PRESENTATION`, `MUSIC`, `SCOREBUG` or `LOGOS` returns `False` (switched **off** in every generated pack). `CROWD`, `BALL_BCA`, `BALL_MUDDED` and all unmatched entries keep today's pack-mode behavior. `Mu_Presentation.fbmod` is unmatched, so its enabled state in `Mu Base` is preserved.
 - `build_pack(base_entries, choice)` remains the single pack builder.
-- `mod_packs plan`/`write` load `presentation.active_mode()`: `plan` prints the mode and expected window; `write` validates static base entries (without `mods_dir`) before writing. Config errors exit via `SystemExit("presentation: …")`; `write` still refuses while `MMCModManager.exe` is open.
+- `mod_packs plan`/`write` load `presentation.active_mode()`/`load_config()`: `plan` prints the mode and expected window; `write` validates raw base entries in both modes (without `mods_dir`) before writing: static requires static mod on/legacy groups off, packs refuses an enabled configured static mod. Config errors exit via `SystemExit("presentation: …")`; `write` still refuses while `MMCModManager.exe` is open. `mod_packs.manager_running()` fails closed: a nonzero tasklist, empty stdout or output without the process line/`INFO:` header raises `SystemExit` rather than reading as "not running".
 
 ### 1.4 Caller wiring (`pipeline/game_launch.py`, `pipeline/watch_save.py`)
 
-- **`game_launch`:** loads `presentation.active_mode()` / `load_config()` (an invalid config refuses with `presentation: …`), builds `choose(g, mode=mode)`, and in static mode checks the built entries with `validate_base_entries(..., mods_dir=<manager_dir>/Mods)` before any write/launch (dry-run included). The result carries `presentation: {"mode": ..., "expected_window": ..., "mod": <mod.file in static mode else null>}`; refusals after config load carry the same metadata (early refusals carry `None`).
-- **`watch_save.prepare_next_week_mod_pack`:** loads the same mode/config once; a config error logs a skip and writes nothing. In static mode the plan log line is `<pack> | Presentation: static <file> (native expected <window>), Music: static/owned, Crowd: <tier> (score: <score>), Ball: <ball>`; packs-mode logging is unchanged. Static base validation runs once before writing any pack (`mods_dir=<manager_dir>/Mods`); on errors it logs a skip and writes nothing. Packs use the mode-bearing `Choice` (`Mu Static …` in static mode).
+- **`game_launch`:** loads `presentation.active_mode()` / `load_config()` (an invalid config refuses with `presentation: …`), validates the **raw `Mu Base` entries** with `validate_base_entries(base, cfg, mods_dir=<manager_dir>/Mods)` in both modes before building any pack (static: static mod enabled + legacy off; packs: static mod not enabled; same rule as `watch_save` and `mod_packs write`, audit-cp F9), then builds `choose(g, mode=mode)`/`build_pack`. The result carries `presentation: {"mode": ..., "expected_window": ..., "mod": <mod.file in static mode else null>}`; refusals after config load carry the same metadata (early refusals carry `None`).
+- **`watch_save.prepare_next_week_mod_pack`:** loads the same mode/config once; a config error logs a skip and writes nothing. In static mode the plan log line is `<pack> | Presentation: static <file> (native expected <window>), Music: static/owned, Crowd: <tier> (score: <score>), Ball: <ball>`; packs-mode logging is unchanged. Raw-base validation runs once in both modes before writing any pack (`mods_dir=<manager_dir>/Mods`; packs refuses an enabled configured static mod); on errors it logs a skip and writes nothing. Packs use the mode-bearing `Choice` (`Mu Static …` in static mode).
 
 ---
 
@@ -116,13 +117,13 @@ python3 -m pipeline.presentation check [--config PATH] [--mods-dir DIR]
 
 ### 3.1 Default manifest and step completeness
 
-The default Build-1 manifest is **275 specs**; `build --dry-run --json` plans **433 harness steps** with **zero deferred steps** (`complete: true`, `status: "complete"`). No `manual_or_deferred_step` remains. Step counts: `ebx-clone` 116, `import-texture` 58, `texture-clone` 57, `ebx-set` 53, `import-cas` 48, `res-clone` 45, `ebx-rewire` 40, `ebx-dump` 8, `import-res` 6, `hud-conference-route` 1, `export-mod` 1.
+The default Build-1 manifest is **226 specs** (conservative default after audit-cp M-5213 F4: the 49 in-place media specs / 25 owner paths are excluded as known gaps); `build --dry-run --json` plans **384 harness steps** with **zero deferred steps** (`complete: true`, `status: "complete"`). No `manual_or_deferred_step` remains. Step counts: `ebx-clone` 116, `import-texture` 58, `texture-clone` 57, `ebx-set` 53, `res-clone` 50, `ebx-rewire` 40, `ebx-dump` 8, `hud-conference-route` 1, `export-mod` 1.
 
-Verb mapping for the previously deferred specs and font payloads:
+Verb mapping for font payloads and approved media:
 
-- `flow_res` (`shared.prg_sizzle_flow_p`) → **`import-res`** (`--res-type 0xE113D4B1` = 3776173233, `res_rid` `e278ecd629eae539`, zero metadata, staged raw `IBX1` payload `merged_primetime_candidate.bin`, 17,948 B, SHA-256 `161d7c03b1bed52b9409428452e0b235fea6d183d8420834f58bd94a71905e8d`).
-- 5 original-identity CBS `hud_selective` Font RES rows (`content/ui/fonts/cbs*_cbs`) → **`import-res`** (`--res-type 0x063994C5` = 104436933) from the staged **TTF bytes** in `work/staged/<network>/font_ttf/`; the manifest and staging receipt pin each payload's SHA-256. (45 other cloned font rows use `res-clone`.)
-- 24 raw movie `ebx_edit` specs → **`import-cas --kind ebx`**, 24 `movie_chunk` specs → **`import-cas --kind chunk`** (`<owner>#chunk:<guid>` / `--chunk-guid`), each with a staged `.casrecord` file.
+- **All 50 `font_ttf` rows** (including the 5 original-identity CBS `hud_selective` Font RES rows `content/ui/fonts/cbs*_cbs`) → **`res-clone --zero-meta --register-font --in <staged TTF> --in-sha256 <pinned sha>`**. This keeps the cloned RimeTtfAsset EBX, Font RES and `rimefontconfig` registration chain (audit-cp F1) while the payload is the staged TTF bytes in `work/staged/<network>/font_ttf/` (manifest/staging receipt pin each SHA-256).
+- `flow_res` (`shared.prg_sizzle_flow_p`) → `import-res` (`--res-type 0xE113D4B1` = 3776173233, zero/default metadata, staged raw `IBX1` payload `merged_primetime_candidate.bin`, 17,948 B, SHA-256 `161d7c03b1bed52b9409428452e0b235fea6d183d8420834f58bd94a71905e8d`) **only when** its owner path is in `APPROVED_IN_PLACE_MEDIA_PATHS` (empty by default).
+- 24 raw movie `ebx_edit` specs → `import-cas --kind ebx`, 24 `movie_chunk` specs → `import-cas --kind chunk` (`<owner>#chunk:<guid>` / `--chunk-guid`), each with a staged `.casrecord` file **only when** its owner path is approved; by default all 25 owner paths (49 specs) are excluded as `known_media_gaps` pending JR's D35 ruling. `import-cas --kind chunk` requires the owner EBX graph to reference the chunk GUID (audit-cp F5); `import-res` overlay preserves existing RES metadata unless `--meta-hex` is given (F7).
 
 `import-res`/`import-cas` are MmcHarness write verbs implemented in `tools/mmc_harness/MmcHarness.cs` (documented in `tools/mmc_harness/README.md`), wired through `tools/mod_builder/harness.py` path/option conversion. They read back before save and never decrypt third-party payloads.
 
@@ -134,7 +135,7 @@ The 48 retained `r5/primetime_pregame/{mnf,snf,tnf}_media_cas/*.casrecord` files
 
 ### 3.3 D35 write allow-list
 
-Every write-capable harness verb may write only under `mu/presentation/` or `mu/research/`, **or** to an exact path in a generated D35 enumerated allow-list (`--allow-original-file PATH`). The build writes `data/mod_builds/mu_presentation/work/original_identity_allow_list.txt` with **42 exact paths** — D35's **17** original-identity overwrites (5 Font RES + 12 CBS textures, recorded in `qa.csv`) plus **25** distinct in-place media owner paths (flow RES, 24 movie EBX/chunk owners). One path per line, sorted, comments allowed; **no wildcards, no prefix rule**; wildcards, leading `/`, empty segments and `.`/`..` are refused before execution. `qa.csv` columns: `spec,kind,file,original_path,status` (`written` or `deferred`); the build receipt also records `original_identity_overwrites` and `in_place_media_overwrites`.
+Every write-capable harness verb may write only under `mu/presentation/` or `mu/research/`, **or** to an exact path in a generated D35 enumerated allow-list (`--allow-original-file PATH`). In the conservative default build, `data/mod_builds/mu_presentation/work/original_identity_allow_list.txt` has exactly **17 exact paths** — D35's 17 original-identity overwrites (5 Font RES + 12 CBS textures, recorded in `qa.csv`). The 25 in-place media owner paths (flow RES, 24 movie EBX/chunk owners) are **not** approve-listed; they are recorded in `known_media_gaps` (25 rows) in the receipt and plan/runbook pending JR's D35 ruling. One path per line, sorted, comments allowed; **no wildcards, no prefix rule**; wildcards, leading `/`, empty segments and `.`/`..` are refused before execution. `validate_manifest` refuses any in-place media spec whose owner path is not in `APPROVED_IN_PLACE_MEDIA_PATHS` (empty). `qa.csv` columns: `spec,kind,file,original_path,status` (`written` or `deferred`); the build receipt also records `original_identity_overwrites`, `in_place_media_overwrites` and `known_media_gaps`.
 
 ### 3.4 Build commands and receipts
 
@@ -148,8 +149,8 @@ python3 -m tools.presentation_builder install-brief [--mod PATH] [--pack "Mu Tes
 ```
 
 - **`stage`** verifies pinned SHA-256s (or `swap_override`s) and copies payloads into `data/mod_builds/mu_presentation/work/staged/`, writing `work/staging_receipt.json` (`total_specs`, `staged_files`, `baseline_count`, `override_count`, `structural_count`, per-entry `staged_path`, `sha256`, `bytes`, and `font_family`/`sfnt_embedded_family` for TTFs).
-- **`build --dry-run --json`** must report `manifest_count: 275`, `step_count: 433`, `harness_step_count: 433`, `deferred_step_count: 0`, `deferred_spec_kinds: {}`, `complete: true`, `status: "complete"`, `original_identity_overwrites` length 17, `in_place_media_overwrites` length 25; it writes nothing and exits `0` (`2` if partial).
-- **`build`** runs `MmcHarness info` (must report `ebx_readable: true` unless `--skip-preflight` for offline debugging only), stages, writes the allow-list, runs all 433 steps against a fresh `mu_presentation.fbproject`, exports via `export-mod`, verifies the exported header through `fbmod_inspect` and requires post-export preflight **`MATCH`**. It writes `mu_presentation.fbmod`, `build_receipt.json`, `ACCEPTANCE.md`, `qa.csv`, `work/original_identity_allow_list.txt` and `work/staging_receipt.json`. Any deferred step makes the build `partial`/`ok: false`; a harness refusal writes a refusal receipt and exits `2`.
+- **`build --dry-run --json`** must report `manifest_count: 226`, `step_count: 384`, `harness_step_count: 384`, `deferred_step_count: 0`, `deferred_spec_kinds: {}`, `complete: true`, `status: "complete"`, `original_identity_overwrites` length 17, `in_place_media_overwrites` length 0, `known_media_gap_count` 25; it writes nothing and exits `0` (`2` if partial).
+- **`build`** runs `MmcHarness info` (must report `ebx_readable: true` unless `--skip-preflight` for offline debugging only), stages, writes the allow-list, runs all 384 steps against a fresh `mu_presentation.fbproject`, exports via `export-mod`, verifies the exported header through `fbmod_inspect` and requires post-export preflight **`MATCH`**. It writes `mu_presentation.fbmod`, `build_receipt.json`, `ACCEPTANCE.md`, `qa.csv`, `work/original_identity_allow_list.txt` and `work/staging_receipt.json`. Any deferred step makes the build `partial`/`ok: false`; a harness refusal writes a refusal receipt and exits `2`.
 - **`check-stamp`** delegates to `tools/presentation_builder/preflight.py`: verdicts `MATCH` (0), `NO_GAME_DATA` (1), `STALE_MOD` (2), `CACHE_STALE` (2), `WRITER_BLOCKED` (3), checking header `game_version`/header hash against `MmcHarness info` (`game_build`, `cache_build`, fingerprint, `ebx_readable`) and optional Windows install markers (`Madden27.exe` mtime, `EADesktop*.log` installed version).
 - **`install-brief`** always refuses `--pack "Mu Base"`; dry run prints the preflight command, the `Mu Test` install command and acceptance brief. `--apply` requires preflight `MATCH`, then installs into `Mu Test` (the first install target) through `tools.mod_builder.install` with MMC closed.
 
@@ -171,14 +172,14 @@ python3 -m tools.presentation_builder.release install \
   --mod PATH --config PATH [--apply] [--json] [--receipt PATH]
 ```
 
-Exit codes (both subcommands): **0** all gates pass / applied; **1** gate refusal (missing mod, SHA mismatch, preflight not `MATCH`, MMC running, unsafe target, missing `Mu Base`/manager config, etc.); **2** presentation config invalid/missing or fails static validation (including missing acceptance report or `accepted_by != "JR"`).
+Exit codes (both subcommands): **0** all gates pass / applied; **1** gate refusal (missing mod, SHA mismatch, preflight not `MATCH`, MMC running, unsafe target, missing `Mu Base`/manager config, a valid non-static config, a scratch config passed to `--apply`, etc.); **2** presentation config invalid or missing (schema/static validation including missing acceptance report or `accepted_by != "JR"`).
 
 ### 4.2 Gates (read-only `check`)
 
-1. Config loads and validates; `mode == "static"`; acceptance report exists repo-relatively; `accepted_by == "JR"`; `accepted_on` present; `mod.file` is a safe `Mu_*.fbmod` basename (no path separators/traversal, longer than bare prefix/suffix).
+1. Config loads and validates; `mode == "static"`; acceptance report exists repo-relatively; `accepted_by == "JR"`; `accepted_on` present; `mod.file` is a safe `Mu_*.fbmod` basename (no path separators/traversal, longer than bare prefix/suffix). For `install --apply`, `--config` must resolve to the default production config path (`data/presentation/production.json`); a scratch config is refused before any write (audit-cp F3).
 2. Built mod file exists and its SHA-256 matches `mod.sha256`.
 3. `preflight.check_stamp(mod)` returns **`MATCH`**.
-4. `MMCModManager.exe` is not running.
+4. `MMCModManager.exe` is not running (`mod_packs.manager_running()` fails closed: tasklist nonzero/empty/unrecognized output refuses).
 5. Live `manager_config.json` is readable and has `Mu Base`; planned `Mu Base` entries (via `plan_pack_entries`/`plan_pack_changes`) keep every other entry and order, enable the configured `mod.file` in place (or append it enabled), and turn off any other legacy `PRESENTATION`/`MUSIC`/`SCOREBUG`/`LOGOS` entry. `validate_base_entries` on those planned entries must be clean.
 
 `check` prints a text report (or `--json`); `install` is a **dry run by default** and prints the target/planned `Mu Base` changes, backup path patterns, receipt path, verification commands, inspect notes, notice text and rollback instructions, changing nothing. `--apply` refuses before any write if any gate fails, if the destination exists as a symlink/non-file, or if `Mods/Madden27` is missing.
@@ -188,11 +189,12 @@ Exit codes (both subcommands): **0** all gates pass / applied; **1** gate refusa
 Only after all gates pass and JR has given the explicit acceptance word, with `MMCModManager.exe` closed:
 
 1. Backs up `manager_config.json` as `manager_config.backup-<YYYYMMDD-HHMMSS>-before-mu-base.json`.
-2. If `Mods/Madden27/<mod.file>` already exists, backs it up beside itself as `<mod-stem>.backup-<timestamp>-before-mu-base.fbmod`.
-3. Copies the built `.fbmod` to `Mods/Madden27/<mod.file>` (default `Mu_Presentation.fbmod`).
-4. Writes `Mu Base` with the planned entries and selects it (`Options.SelectedPack = "Mu Base"`); all other entries and order are preserved.
-5. Writes the validated config back with `"mode": "static"` (all accepted fields must already be filled before `check`/`install`).
-6. Writes `data/mod_builds/mu_presentation/release_receipt.json` (override with `--receipt PATH`) with backup paths, target path, mod SHA-256, version, game build, header hash, acceptance report, `accepted_by`/`accepted_on`, config path/manager config, `pack_changes` (entries before/after), `preflight_verdict`, `qa_csv` evidence (read from a sibling `build_receipt.json`/`qa.csv`), `notice_text`, verification commands, inspect notes and rollback instructions.
+2. If `Mods/Madden27/<mod.file>` already exists, backs it up beside itself as `<mod-stem>.backup-<timestamp>-before-mu-base.fbmod` (note: MMC can list this backup `.fbmod`; move/remove it after cut-over if it is noisy).
+3. Writes a **pending** receipt at the receipt path first (backup paths + rollback steps on disk before any live write).
+4. Copies the built `.fbmod` to `Mods/Madden27/<mod.file>` (default `Mu_Presentation.fbmod`).
+5. Writes `Mu Base` with the planned entries and selects it (`Options.SelectedPack = "Mu Base"`); all other entries and order are preserved.
+6. Writes the validated config back with `"mode": "static"` (normalized rewrite; all accepted fields must already be filled before `check`/`install`, so the mode is already static).
+7. Writes the final `data/mod_builds/mu_presentation/release_receipt.json` (override with `--receipt PATH`) with backup paths, target path, mod SHA-256, version, game build, header hash, acceptance report, `accepted_by`/`accepted_on`, config path/manager config, `pack_changes` (entries before/after), `preflight_verdict`, `qa_csv` evidence (read from a sibling `build_receipt.json`/`qa.csv`), `notice_text`, verification commands, inspect notes and rollback instructions. If any write after the backups raises, the mod, `manager_config.json` and config are restored automatically, a `failed` receipt with the backup paths is written, and `ReleaseError` exits 1 with those paths printed (audit-cp F2).
 
 Receipt/inspect notice text: `NOTICE: pack 'Mu Base' changed: added/replaced Mu_Presentation.fbmod (version …, receipt …); notify JR on the board that Mu Base changed.` Post it on the board after applying. Post-install verification commands printed by the gate are `python3 -m pipeline.presentation check --config <cfg> --mods-dir <manager>/Mods` and `release check --mod <mod> --config <cfg>`.
 
@@ -207,7 +209,7 @@ Rollback is documented and tested as an instruction; the packs fallback is alway
 3. Set `data/presentation/production.json` back to `"mode": "packs"` (restore the committed packs config or edit the mode).
 4. Optionally clear stale `ModData/Mu Static …` trees only with JR's explicit PC approval; launch again from the packs path.
 
-`packs` mode returns `pipeline/mod_packs.py` to its original `Mu <window> <tier> <ball>` pack names and legacy broadcast group switching; crowd/ball behavior is unchanged in both modes.
+`packs` mode returns `pipeline/mod_packs.py` to its original `Mu <window> <tier> <ball>` pack names and legacy broadcast group switching; crowd/ball behavior is unchanged in both modes. **Fail-closed fallback:** simply flipping `production.json` back to `"packs"` while `Mu Base` still has `Mu_Presentation.fbmod` enabled is refused by `validate_base_entries` (launch/pack writes); restore the `Mu Base` backup (step 1) or disable the static mod entry before using packs fallback. **One rule everywhere (F9):** all callers (`game_launch`, `watch_save.prepare_next_week_mod_pack`, `mod_packs write`) validate the raw `Mu Base` entries before building/writing any pack.
 
 ---
 
@@ -226,10 +228,10 @@ Rollback is documented and tested as an instruction; the packs fallback is alway
 ### P1 — Live owned build (`Mu Test`/isolated pack only)
 
 1. `python3 -m tools.presentation_builder stage` — verify staged TTF/flow payloads and inspect `work/staging_receipt.json`.
-2. `python3 -m tools.presentation_builder build --dry-run --json` — confirm `275` specs, `433` harness steps, `deferred_step_count: 0`, `complete: true`.
+2. `python3 -m tools.presentation_builder build --dry-run --json` — confirm `226` specs, `384` harness steps, `deferred_step_count: 0`, `complete: true`, `known_media_gap_count: 25`.
 3. `python3 -m tools.presentation_builder build --json` on the PC — must complete with `complete: true`, `status: "complete"`, `deferred_step_count: 0`, post-export preflight `MATCH`; writes `mu_presentation.fbmod`, `build_receipt.json`, `qa.csv`, `ACCEPTANCE.md`.
 4. Verify `python3 -m tools.presentation_builder check-stamp --mod data/mod_builds/mu_presentation/mu_presentation.fbmod --json` is `MATCH`; inspect the header with `python3 -m tools.fbmod_inspect data/mod_builds/mu_presentation/mu_presentation.fbmod --json` (record game_version, fingerprint/header hash, version, SHA-256).
-5. Verify `qa.csv` lists all **17** D35 original-identity overwrites as `written` (5 font RES + 12 textures), the allow-list has **42** exact lines, `work/staging_receipt.json` carries the five staged TTF proofs, and `build_receipt.json` shows zero deferred steps. Record receipt paths.
+5. Verify `qa.csv` lists all **17** D35 original-identity overwrites as `written` (5 font RES + 12 textures), the allow-list has **17** exact lines, all 50 font `res-clone` steps carry `--register-font --in --in-sha256` with staged TTF bytes (`work/staging_receipt.json` pins their SHA-256; no `FontAssetPath` target points at a missing EBX), `build_receipt.json` shows zero deferred steps and 25 `known_media_gaps` (media cleanup pending JR's D35 question). Record receipt paths.
 6. Install into `Mu Test` with MMC closed: `python3 -m tools.presentation_builder install-brief --mod data/mod_builds/mu_presentation/mu_presentation.fbmod --pack "Mu Test" --apply` (refuses unless preflight `MATCH`; never touches `Mu Base`; backs up the manager config). Record install receipt/backup.
 
 ### P2 — Seat-1 acceptance matrix (JR observes/operates Madden)

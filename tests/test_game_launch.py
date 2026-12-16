@@ -215,10 +215,20 @@ class LaunchTest(unittest.TestCase):
         self.assertIn("MMC_CONFIG", out["refused"])
         self.assertIsNotNone(out["pack"])
 
-    def test_static_launch_writes_mu_static_pack_with_legacy_off(self):
+    def test_static_launch_requires_clean_raw_base_and_writes_mu_static_pack(self):
         manager = self.static_manager()
+        # Audit-cp F9: raw Mu Base is validated before building the pack, so legacy groups must
+        # already be off in the base; static mode's pack builder keeps them off and preserves the
+        # static mod, crowd and ball rules.
+        clean_base = [
+            (n, False if n in ("m27_fox_presentation.fbmod",
+                               "RealBroadcastMusicFOXPrimetime1.4.fbmod",
+                               "M27_NFLScorebugs_FOX_v3.fbmod",
+                               "Fox NFL Team Logos 1.4.fbmod") else e)
+            for n, e in STATIC_BASE
+        ]
         with ExitStack() as stack:
-            for p in self.static_patches(manager):
+            for p in self.static_patches(manager, base=clean_base):
                 stack.enter_context(p)
             out = gl.launch("CAR", 2036, 5, cur=FakeCursor())
         self.assertIsNone(out["refused"])
@@ -235,11 +245,42 @@ class LaunchTest(unittest.TestCase):
                        "M27_NFLScorebugs_FOX_v3.fbmod", "Fox NFL Team Logos 1.4.fbmod"):
             self.assertFalse(buildt[legacy], legacy)
         # crowd, ball and unmatched entries follow the same rules as packs mode
-        packs_built = dict(mod_packs.build_pack(STATIC_BASE, mod_packs.choose(GAME)))
+        packs_built = dict(mod_packs.build_pack(clean_base, mod_packs.choose(GAME)))
         for name in ("Dynamic Crowd Density - Tier 2 (70%).fbmod", "BCA Pink Oct.fbmod",
                      "Mudded Wilson NFL BALL.fbmod", "Other.fbmod"):
             self.assertEqual(buildt[name], packs_built[name], name)
         self.run_mock.assert_called_once()
+
+    def test_static_launch_refuses_raw_base_with_legacy_enabled(self):
+        manager = self.static_manager()
+        with ExitStack() as stack:
+            for p in self.static_patches(manager):
+                stack.enter_context(p)
+            out = gl.launch("CAR", 2036, 5, dry_run=True, cur=FakeCursor())
+        self.assertFalse(out["started"])
+        self.assertTrue(out["refused"].startswith("presentation:"))
+        self.assertIn("m27_fox_presentation.fbmod", out["refused"])
+        self.assertEqual(self.written, [])
+        self.run_mock.assert_not_called()
+
+    def test_packs_launch_refuses_enabled_static_mod_in_base(self):
+        manager = self.static_manager()
+        base = [("Mu_Presentation.fbmod", True), ("m27_fox_presentation.fbmod", True),
+                ("Mudded Ball.fbmod", True)]
+        with ExitStack() as stack:
+            stack.enter_context(mock.patch.object(presentation, "active_mode", lambda: "packs"))
+            stack.enter_context(mock.patch.object(
+                presentation, "load_config",
+                lambda path=None: {"schema_version": 1, "mode": "packs",
+                                   "mod": {"file": "Mu_Presentation.fbmod"}}))
+            stack.enter_context(mock.patch.object(gl, "mod_packs_dir", lambda: manager))
+            stack.enter_context(mock.patch.object(mod_packs, "base_pack", lambda path: list(base)))
+            out = gl.launch("CAR", 2036, 5, dry_run=True, cur=FakeCursor())
+        self.assertFalse(out["started"])
+        self.assertTrue(out["refused"].startswith("presentation:"))
+        self.assertIn("Mu_Presentation.fbmod", out["refused"])
+        self.assertEqual(self.written, [])
+        self.run_mock.assert_not_called()
 
     def test_static_refuses_without_static_mod_before_write_or_launch(self):
         manager = self.static_manager()

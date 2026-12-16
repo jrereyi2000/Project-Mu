@@ -52,7 +52,7 @@ PATH_ARGS: dict[str, tuple[int, ...]] = {
 }
 # Options that take a value (so their value isn't counted as a positional argument).
 VALUE_OPTIONS = {"--kind", "--limit", "--title", "--author", "--version", "--category", "--description",
-                 "--res", "--bundle", "--res-type", "--meta-hex", "--chunk-guid"}
+                 "--res", "--bundle", "--res-type", "--meta-hex", "--chunk-guid", "--in-sha256"}
 # Options whose value is a path.
 # D35: --allow-original-file names the enumerated original-identity allow-list file.
 # import-res/import-cas: --in is the staged payload/record file path.

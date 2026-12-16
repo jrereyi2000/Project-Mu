@@ -19,6 +19,7 @@ from tools.fbmod_inspect import ENCRYPTED_MAGIC, parse_fbmod
 from tools.mod_builder import install as mod_install
 from tools.presentation_builder import __main__ as cli_main
 from tools.presentation_builder import build as pb_build
+from tools.presentation_builder import manifest as manifest_mod
 from tools.presentation_builder import preflight
 from tools.presentation_builder.manifest import (
     CONFLICTING_SHARED_TEXTURES,
@@ -37,6 +38,19 @@ BUILD_3487906 = 3487906
 FINGERPRINT_3487906 = "ea4ac90ba4ada460f8e9837e0b5d757a39e359a6"
 BUILD_3468304 = 3468304
 FINGERPRINT_3468304 = "f7fd7b7b82ebb659d33809e907f61fd38a3df855"
+
+# The synthetic mini fixture below exercises the import-res/import-cas planning path with
+# deliberately approved in-place media paths; the default manifest itself approves none
+# (audit-cp F4 conservative default). Only this test module opts the three fixture paths in.
+_MINI_APPROVED_MEDIA = frozenset({
+    "muse/broadcastpresentation/assets/packages/pregame/prg_sizzle_flow_p",
+    "content/fmv/ig/high/bumper_intro",
+})
+
+
+@pytest.fixture(autouse=True)
+def _approve_mini_in_place_media(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(manifest_mod, "APPROVED_IN_PLACE_MEDIA_PATHS", _MINI_APPROVED_MEDIA)
 
 
 def _sha256_bytes(data: bytes) -> str:
@@ -297,6 +311,11 @@ class TestPlanBuild:
         assert "--zero-meta" in res_step["command"]
         assert "--register-font" in res_step["command"]
         assert "--bundle" in res_step["command"]
+        assert "--in" in res_step["command"]
+        assert res_step["command"][res_step["command"].index("--in") + 1].endswith(".bin")
+        assert "--in-sha256" in res_step["command"]
+        assert res_step["command"][res_step["command"].index("--in-sha256") + 1] == (
+            specs[2].payload_sha256)
 
         set_step = next(s for s in harness_steps if s["verb"] == "ebx-set")
         assert set_step["command"][3] == "FontLookup[0].FontAssetPath"
@@ -376,77 +395,64 @@ class TestPlanBuild:
         with pytest.raises(pb_build.BuildError, match="ScoreHud_MH"):
             pb_build.plan_build(without_afc, tmp_path / "build")
 
-    def test_plan_build_on_default_275_manifest(self, tmp_path: Path):
+    def test_plan_build_on_default_conservative_manifest(self, tmp_path: Path):
         specs = generate_default_manifest()
         build_dir = tmp_path / "build"
         allow = str(pb_build.allow_list_path(build_dir))
         plan = pb_build.plan_build(specs, build_dir)
         assert plan == pb_build.plan_build(specs, build_dir)  # deterministic
-        assert len(plan) == 433
+        assert len(specs) == 226
+        assert len(plan) == 384
         assert all(s["kind"] == "harness" for s in plan)
         assert not any(s["kind"] == "manual_or_deferred_step" for s in plan)
         assert plan[-1]["verb"] == "export-mod"
 
-        # New verbs cover every deferred kind with exact counts.
+        # Audit-cp F4 conservative default: no in-place media imports are planned.
         import_res = [s for s in plan if s["verb"] == "import-res"]
         import_cas = [s for s in plan if s["verb"] == "import-cas"]
-        assert len(import_res) == 6  # 5 original-identity Font RES + 1 flow RES
-        assert len(import_cas) == 48  # 24 movie EBX + 24 movie chunks
-        assert sum(1 for s in plan if s["verb"] == "res-clone") == 45  # cloned fonts only
+        assert import_res == [] and import_cas == []
+        assert sum(1 for s in plan if s["verb"] == "res-clone") == 50
+        assert sum("--register-font" in s["command"] for s in plan) == 50
         assert sum(1 for s in plan if s["verb"] == "hud-conference-route") == 1
 
-        # Flow RES maps to import-res with its manifest res_type and staged .bin.
-        flow = next(s for s in plan if s["asset_key"] == "shared.prg_sizzle_flow_p")
-        assert flow["verb"] == "import-res"
-        assert flow["command"][2] == (
-            "muse/broadcastpresentation/assets/packages/pregame/prg_sizzle_flow_p"
-        )
-        assert flow["command"][flow["command"].index("--res-type") + 1] == "0xE113D4B1"
-        assert flow["command"][flow["command"].index("--in") + 1].endswith(".bin")
-        assert "--bundle" not in flow["command"]
-        assert flow["command"][-2:] == ["--allow-original-file", allow]
-
-        # The 5 original-identity Font RES rows use import-res with 0x063994C5 and staged TTF.
-        font_imports = [s for s in import_res if s["phase"] == "font_ttf"]
-        assert len(font_imports) == 5
+        # Audit-cp F1: all 50 fonts keep the full res-clone chain (--register-font + RimeTtfAsset
+        # EBX) and carry the staged TTF bytes with the pinned SHA-256, including the 5 D35
+        # original-identity fonts at their original paths.
+        font_res = [s for s in plan if s["verb"] == "res-clone"]
+        assert len(font_res) == 50
+        spec_by_key = {s.key: s for s in specs}
+        for step in font_res:
+            spec = spec_by_key[step["asset_key"]]
+            assert "--zero-meta" in step["command"]
+            assert "--register-font" in step["command"]
+            assert step["command"][step["command"].index("--in") + 1].endswith(".bin")
+            assert step["command"][step["command"].index("--in-sha256") + 1] == spec.payload_sha256
+            assert step["command"][-2:] == ["--allow-original-file", allow]
+            assert step["payload_sha256"] == spec.payload_sha256
         font_dest_expected = {
             p for p in ORIGINAL_IDENTITY_OVERWRITES if p.startswith("content/ui/fonts/")
         }
-        assert {s["dest_asset"] for s in font_imports} == font_dest_expected
-        spec_by_key = {s.key: s for s in specs}
-        for step in font_imports:
-            assert step["command"][2] == step["dest_asset"]
-            assert step["command"][step["command"].index("--res-type") + 1] == "0x063994C5"
-            staged_in = step["command"][step["command"].index("--in") + 1]
-            assert staged_in.endswith(".bin")
-            assert f"/work/staged/{step['network']}/{spec_by_key[step['asset_key']].asset_class}/" in staged_in
-            assert step["command"][-2:] == ["--allow-original-file", allow]
-            assert step["payload_sha256"] == spec_by_key[step["asset_key"]].payload_sha256
+        original_fonts = [
+            s for s in font_res if s["dest_asset"] in font_dest_expected
+        ]
+        assert len(original_fonts) == 5
+        assert {s["dest_asset"] for s in original_fonts} == font_dest_expected
 
-        # 24 movie chunks use --kind chunk and keep #chunk:<guid> in the asset.
-        spec_by_key = {s.key: s for s in specs}
-        chunk_steps = [
-            s
-            for s in import_cas
-            if s["command"][s["command"].index("--kind") + 1] == "chunk"
+        # Every FontLookup[0].FontAssetPath target is the dest_asset of a register-font res-clone.
+        created_with_register = {
+            s["dest_asset"] for s in font_res
+            if "--register-font" in s["command"]
+        }
+        font_style_sets = [
+            s for s in plan
+            if s["verb"] == "ebx-set" and "FontLookup[0].FontAssetPath" in s["command"]
         ]
-        ebx_steps = [
-            s
-            for s in import_cas
-            if s["command"][s["command"].index("--kind") + 1] == "ebx"
-        ]
-        assert len(chunk_steps) == 24 and len(ebx_steps) == 24
-        for step in chunk_steps:
-            assert "#chunk:" in step["command"][2]
-            assert step["command"][step["command"].index("--in") + 1].endswith(".casrecord")
-            assert step["command"][-2:] == ["--allow-original-file", allow]
-            assert step["payload_sha256"] == spec_by_key[step["asset_key"]].payload_sha256
-        for step in ebx_steps:
-            assert step["dest_asset"] in in_place_media_destinations(specs)
-            assert step["command"][2] == step["dest_asset"]
-            assert step["command"][step["command"].index("--in") + 1].endswith(".casrecord")
-            assert step["command"][-2:] == ["--allow-original-file", allow]
-            assert step["payload_sha256"] == spec_by_key[step["asset_key"]].payload_sha256
+        assert len(font_style_sets) > 0
+        for step in font_style_sets:
+            target = step["command"][4]
+            assert target in created_with_register, (
+                f"FontAssetPath target {target!r} has no res-clone --register-font writer"
+            )
 
     def test_dry_run_default_manifest_is_complete_zero_deferred(self, tmp_path: Path):
         calls: list[list[str]] = []
@@ -465,12 +471,14 @@ class TestPlanBuild:
         assert res["complete"] is True
         assert res["status"] == "complete"
         assert res["dry_run"] is True
-        assert res["manifest_count"] == 275
-        assert res["step_count"] == 433
-        assert res["harness_step_count"] == 433
+        assert res["manifest_count"] == 226
+        assert res["step_count"] == 384
+        assert res["harness_step_count"] == 384
         assert res["deferred_step_count"] == 0
         assert res["deferred_steps"] == []
         assert res["deferred_spec_kinds"] == {}
+        assert res["known_media_gap_count"] == 25
+        assert {row["file"] for row in res["known_media_gaps"]} == set(manifest_mod.known_media_gap_paths())
         assert calls == []
         assert not build_dir.exists()
 
@@ -935,7 +943,7 @@ class TestInstallBrief:
 class TestRunBuildD35:
     """D35 through the real `run_build` path (M-2153 H2.1-H2.4)."""
 
-    def test_allow_list_is_exactly_the_17_d35_plus_in_place_media_paths(self, tmp_path: Path):
+    def test_allow_list_is_exactly_the_17_d35_approved_paths(self, tmp_path: Path):
         specs = generate_default_manifest()
         path, rows = pb_build.write_original_identity_allow_list(specs, tmp_path / "b")
         lines = [
@@ -943,20 +951,21 @@ class TestRunBuildD35:
             for ln in path.read_text(encoding="utf-8").splitlines()
             if ln and not ln.startswith("#")
         ]
-        expected_media = set(in_place_media_destinations(specs))
-        expected_all = set(ORIGINAL_IDENTITY_OVERWRITES) | expected_media
-        assert len(expected_media) == 25
-        assert len(lines) == len(expected_all) == 42
+        expected_all = set(ORIGINAL_IDENTITY_OVERWRITES)
+        assert in_place_media_destinations(specs) == []
+        assert len(lines) == len(expected_all) == 17
         assert set(lines) == expected_all
         assert all("*" not in line and "?" not in line for line in lines)
         assert not any(line.startswith("mu/presentation/") or line.startswith("mu/research/") for line in lines)
+        # The 25 baseline media paths are recorded gaps, not allow-listed.
+        gaps = manifest_mod.known_media_gap_paths()
+        assert len(gaps) == 25
+        assert not (set(gaps) & set(lines))
         # The returned rows and receipt field stay the 17 original-identity overwrites for qa.csv.
         assert len(rows) == 17
         assert {row["file"] for row in rows} == set(ORIGINAL_IDENTITY_OVERWRITES)
         assert all(row["spec"] for row in rows)
-        media_rows = in_place_media_overwrites(specs)
-        assert {row["file"] for row in media_rows} == expected_media
-        assert all(row["spec"] and row["original_path"] == row["file"] for row in media_rows)
+        assert in_place_media_overwrites(specs) == []
 
     def test_plan_build_default_manifest_dests_satisfy_harness_prefix(self, tmp_path: Path):
         """The audit's repro, ported: every write target is owned or allow-listed exactly."""
@@ -1023,10 +1032,8 @@ class TestRunBuildD35:
             "texture-clone",
             "ebx-clone",
             "hud-conference-route",
-            "import-res",
-            "import-cas",
         }
-        assert len(write_steps) > 100  # every network's fonts, textures, widgets, media and flow
+        assert len(write_steps) > 100  # every network's fonts, textures and widgets
         for step in write_steps:
             cmd = step["command"]
             assert "--allow-original-file" in cmd, step
@@ -1163,10 +1170,10 @@ class TestRunBuildD35:
         assert "--allow-original-file" in refusal["command"]
         assert refusal["error"].startswith(f"MmcHarness {target_verb} failed")
 
-    def test_five_hud_selective_font_steps_consume_staged_ttf_bytes_with_manifest_sha(
+    def test_five_hud_selective_font_steps_keep_register_font_chain_with_staged_ttf(
         self, tmp_path: Path
     ):
-        """The 5 original-identity Font RES steps use staged TTF bytes and pinned SHA-256."""
+        """Audit-cp F1: the 5 original-identity fonts use res-clone --register-font with staged TTF."""
         assets_root = tmp_path / "assets"
         specs, manifest_path, _ = _make_mini_manifest_and_assets(tmp_path / "mini")
         # Rebuild a focused manifest: the two shared placeholders + AFC HUD clone + 5 fonts.
@@ -1231,17 +1238,20 @@ class TestRunBuildD35:
 
         plan = pb_build.plan_build(specs, build_dir, staged_receipt=receipt)
         font_steps = [
-            s for s in plan if s["verb"] == "import-res" and s["phase"] == "font_ttf"
+            s for s in plan if s["verb"] == "res-clone" and s["phase"] == "font_ttf"
         ]
         assert len(font_steps) == 5
-        assert not any(s["verb"] == "res-clone" for s in plan)
+        assert not any(s["verb"] == "import-res" for s in plan)
         for step in font_steps:
             spec = next(s for s in specs if s.key == step["asset_key"])
+            assert step["command"][2] == spec.source_vanilla
+            assert step["command"][3] == spec.dest_asset
+            assert "--zero-meta" in step["command"]
+            assert "--register-font" in step["command"]
             staged_in = step["command"][step["command"].index("--in") + 1]
             assert staged_in == by_key[spec.key]["staged_path"]
             assert _sha256_bytes(Path(staged_in).read_bytes()) == spec.payload_sha256
-            assert step["command"][step["command"].index("--res-type") + 1] == "0x063994C5"
-            assert step["command"][2] == spec.dest_asset
+            assert step["command"][step["command"].index("--in-sha256") + 1] == spec.payload_sha256
             assert step["command"][-2:] == ["--allow-original-file", allow]
             assert step["payload_sha256"] == spec.payload_sha256
             assert step["staged_sha256"] == spec.payload_sha256
@@ -1264,7 +1274,7 @@ class TestCliMain:
         assert rc == 0
         payload = json.loads(capsys.readouterr().out)
         assert payload["ok"] is True
-        assert payload["asset_count"] == 275
+        assert payload["asset_count"] == 226
         assert out_path.is_file()
 
     def test_cli_stage_json(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]):
@@ -1297,11 +1307,12 @@ class TestCliMain:
         assert payload["complete"] is True
         assert payload["status"] == "complete"
         assert payload["dry_run"] is True
-        assert payload["manifest_count"] == 275
-        assert payload["step_count"] == 433
-        assert payload["harness_step_count"] == 433
+        assert payload["manifest_count"] == 226
+        assert payload["step_count"] == 384
+        assert payload["harness_step_count"] == 384
         assert payload["deferred_step_count"] == 0
         assert payload["deferred_spec_kinds"] == {}
+        assert payload["known_media_gap_count"] == 25
         assert not build_dir.exists()
 
     def test_cli_check_stamp_delegates_to_preflight(

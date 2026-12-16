@@ -12,15 +12,21 @@ Implements OWNED_PRESENTATION_MOD_PLAN.md §2.1 & §2.2:
   clone may write only under `mu/presentation/` / `mu/research/`, or to one of the
   enumerated `ORIGINAL_IDENTITY_OVERWRITES` paths (the 17 CBS hud_selective
   original-identity destinations: 5 Font RES, 12 textures) declared by the spec as
-  `identity_mode == "original_identity"`. The manifest therefore says D35's
-  exception explicitly. `original_identity_overwrites` returns those 17 rows for
-  `qa.csv`; `in_place_media_destinations` enumerates the exact in-place media owner
-  paths (`import-res`/`import-cas` flow and movie rows) and `allow_list_paths`
-  unions both sets for the `--allow-original-file` file `build.run_build` writes.
+  `identity_mode == "original_identity"`. Any in-place media `flow_res` /
+  `movie_chunk` / raw `ebx_edit` spec must also name a path in
+  `APPROVED_IN_PLACE_MEDIA_PATHS`, which is empty by default (audit-cp F4
+  conservative default; the 25 baseline owner paths are recorded gaps pending JR).
+  `original_identity_overwrites` returns the 17 rows for `qa.csv`;
+  `in_place_media_destinations` enumerates only approved in-place media owner paths
+  (`import-res`/`import-cas` flow and movie rows; none by default), `allow_list_paths`
+  unions both sets for the `--allow-original-file` file `build.run_build` writes,
+  and `known_media_gaps` / `known_media_gap_paths` record the 25 excluded baseline
+  owner paths.
 - generate_default_manifest(out_path=None, assets_root=None): deterministic Build-1
-  manifest derived from recovered r4/r5 artifacts (including the verified CBS
-  hud_selective closure: 28 cloned + 17 original-identity EBX, 17 RES, 12 chunks),
-  runnable 100% offline with pinned SHA-256 digests verified against disk.
+  manifest derived from recovered r4/r5 artifacts (226 specs: verified CBS
+  hud_selective closure 28 cloned + 17 original-identity EBX, 17 RES, 12 chunks,
+  plus fonts/widgets/textures; the 49 in-place media specs are excluded as known
+  gaps), runnable 100% offline with pinned SHA-256 digests verified against disk.
 """
 
 from __future__ import annotations
@@ -304,6 +310,19 @@ HANDLED_IN_PLACE_EBX_EDITS: frozenset[str] = frozenset(
         "global/rime/rimefontconfig",
     }
 )
+# Conservative default after audit-cp F4: JR's D35 ruling named exactly the 17
+# ORIGINAL_IDENTITY_OVERWRITES paths and left every other EA path untouched. No in-place media
+# overwrite path is approved until JR rules on extending D35; the 25 baseline media owner paths
+# stay out of Build 1 as recorded gaps (`known_media_gaps`). If JR approves them, pin the exact
+# 25 names here beside ORIGINAL_IDENTITY_OVERWRITES_SET and add their rows to qa.csv.
+APPROVED_IN_PLACE_MEDIA_PATHS: frozenset[str] = frozenset()
+
+
+def is_approved_in_place_media_path(asset_path: str) -> bool:
+    """True only for an exact in-place media owner path approved by JR (none by default)."""
+    if not isinstance(asset_path, str):
+        return False
+    return asset_path.strip().lower() in APPROVED_IN_PLACE_MEDIA_PATHS
 
 
 def original_identity_overwrites(specs: Sequence[AssetSpec]) -> list[dict[str, str]]:
@@ -376,7 +395,7 @@ def in_place_media_destinations(specs: Sequence[AssetSpec]) -> list[str]:
         if not is_in_place_media_spec(spec):
             continue
         path = _in_place_media_owner_path(spec)
-        if not path:
+        if not path or not is_approved_in_place_media_path(path):
             continue
         by_norm.setdefault(path.lower(), path)
     return sorted(by_norm.values(), key=str.lower)
@@ -393,7 +412,7 @@ def in_place_media_overwrites(specs: Sequence[AssetSpec]) -> list[dict[str, str]
         if not is_in_place_media_spec(spec):
             continue
         path = _in_place_media_owner_path(spec)
-        if not path:
+        if not path or not is_approved_in_place_media_path(path):
             continue
         norm = path.lower()
         if norm in rows:
@@ -550,6 +569,25 @@ def validate_manifest(specs: Sequence[AssetSpec]) -> list[str]:
                         f"{where}: identity_mode 'original_identity' target {target!r} is not one of "
                         "D35's 17 enumerated original-identity paths"
                     )
+        # In-place media imports (flow RES, movie EBX/chunk and any other raw media ebx_edit) write
+        # an original EA path in place. JR's D35 ruling enumerated exactly the 17 paths above;
+        # nothing else is approved until JR rules, so every other in-place media path is refused.
+        is_raw_media_ebx_edit = (
+            spec.kind == "ebx_edit" and dest_norm not in HANDLED_IN_PLACE_EBX_EDITS
+        )
+        if spec.kind in IN_PLACE_MEDIA_KINDS or is_raw_media_ebx_edit:
+            if spec.identity_mode != "in_place":
+                errors.append(
+                    f"{where}: kind {spec.kind!r} writes an original EA asset in place and must use "
+                    "identity_mode 'in_place'"
+                )
+            owner_path = _in_place_media_owner_path(spec)
+            if not is_approved_in_place_media_path(owner_path):
+                errors.append(
+                    f"{where}: in-place media write to {owner_path!r} is not approved: D35 enumerates "
+                    "only its 17 original-identity paths and no in-place media path is approved "
+                    "pending JR's ruling"
+                )
 
         # Bundle validation
         if not isinstance(spec.bundles, list) or not all(isinstance(b, str) for b in spec.bundles):
@@ -750,7 +788,8 @@ def generate_default_manifest(
     assets_root is supplied and contains r5/hud_selective_plan.json, its closure
     counts are cross-checked against the generated manifest.
     """
-    specs = [_spec_from_baseline_row(row) for row in _BASELINE_ROWS]
+    all_specs = _all_baseline_specs()
+    specs = [spec for spec in all_specs if not is_in_place_media_spec(spec)]
 
     if assets_root is not None:
         hsp_path = Path(assets_root) / "r5" / "hud_selective_plan.json"
@@ -777,6 +816,40 @@ def generate_default_manifest(
         save_manifest(specs, out_path)
     return specs
 
+
+def _all_baseline_specs() -> list[AssetSpec]:
+    """Every baseline manifest spec, including the in-place media specs kept out of Build 1."""
+    return [_spec_from_baseline_row(row) for row in _BASELINE_ROWS]
+
+
+def known_media_gaps() -> list[dict[str, str]]:
+    """The exact in-place media overwrites kept out of Build 1 pending JR's D35 ruling.
+
+    One row per distinct owner path (flow RES, movie EBX/chunk owners) with a representative
+    spec key and kind. These are the 25 paths audit-cp F4 found added to the 17-path D35 list;
+    they are documented gaps, not written by the default build.
+    """
+    rows: dict[str, dict[str, str]] = {}
+    for spec in _all_baseline_specs():
+        if not is_in_place_media_spec(spec):
+            continue
+        path = _in_place_media_owner_path(spec)
+        if not path:
+            continue
+        norm = path.lower()
+        if norm not in rows:
+            rows[norm] = {
+                "spec": spec.key,
+                "kind": spec.kind,
+                "file": path,
+                "original_path": path,
+            }
+    return sorted(rows.values(), key=lambda row: row["file"].lower())
+
+
+def known_media_gap_paths() -> list[str]:
+    """Sorted exact owner paths of the 25 in-place media gaps (not part of the allow-list)."""
+    return [row["file"] for row in known_media_gaps()]
 
 
 _B_NONE: tuple[str, ...] = ()

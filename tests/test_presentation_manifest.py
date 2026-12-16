@@ -40,6 +40,8 @@ from tools.presentation_builder.manifest import (
     allow_list_paths,
     in_place_media_destinations,
     in_place_media_overwrites,
+    known_media_gap_paths,
+    known_media_gaps,
 )
 from tools.presentation_builder.stage import sha256_file
 
@@ -162,6 +164,73 @@ def test_validate_manifest_rejects_original_identity_marked_at_an_owned_path():
     )
     errors = validate_manifest([spec])
     assert any("not one of D35's 17" in e for e in errors), errors
+
+
+def test_validate_manifest_rejects_unapproved_in_place_media_paths():
+    """Audit-cp F4: in-place EA media writes outside the 17 D35 paths are refused and not allow-listed."""
+    new_path = "content/fmv/ig/high/unapproved_intro"
+    ebx = _make_spec(
+        key="mnf.movie_ebx.unapproved",
+        network="mnf",
+        asset_class="movie",
+        kind="ebx_edit",
+        source_vanilla=new_path,
+        dest_asset=new_path,
+        bundles=[],
+        payload_rel="movies/unapproved.casrecord",
+        payload_sha256=_sha256_bytes(b"cas"),
+        res_name=None,
+        identity_mode="in_place",
+    )
+    chunk = _make_spec(
+        key="mnf.movie_chunk.unapproved",
+        network="mnf",
+        asset_class="movie",
+        kind="movie_chunk",
+        source_vanilla="1eab2fd6-c7d4-71eb-3903-54276e5973ec",
+        dest_asset=new_path + "#chunk:1eab2fd6-c7d4-71eb-3903-54276e5973ec",
+        bundles=[],
+        payload_rel="movies/unapproved.casrecord",
+        payload_sha256=_sha256_bytes(b"cas"),
+        res_name=None,
+        identity_mode="in_place",
+    )
+    flow = _make_spec(
+        key="shared.flow.unapproved",
+        network="shared",
+        asset_class="flow",
+        kind="flow_res",
+        source_vanilla="muse/flow/unapproved_p",
+        dest_asset="muse/flow/unapproved_p",
+        bundles=[],
+        payload_rel="flows/unapproved.bin",
+        payload_sha256=_sha256_bytes(b"IBX1"),
+        res_name="muse/flow/unapproved_p",
+        identity_mode="in_place",
+    )
+    for spec in (ebx, chunk, flow):
+        errors = validate_manifest([spec])
+        assert any("in-place media write" in e and "not approved" in e for e in errors), errors
+        assert new_path not in allow_list_paths([spec])
+        assert "muse/flow/unapproved_p" not in allow_list_paths([spec])
+    # The baseline in-place paths are also refused by default (no approval yet).
+    baseline = _make_spec(
+        key="shared.baseline_flow",
+        network="shared",
+        asset_class="flow",
+        kind="flow_res",
+        source_vanilla="muse/broadcastpresentation/assets/packages/pregame/prg_sizzle_flow_p",
+        dest_asset="muse/broadcastpresentation/assets/packages/pregame/prg_sizzle_flow_p",
+        bundles=[],
+        payload_rel="flows/flow.bin",
+        payload_sha256=_sha256_bytes(b"IBX1"),
+        res_name="muse/broadcastpresentation/assets/packages/pregame/prg_sizzle_flow_p",
+        identity_mode="in_place",
+    )
+    errors = validate_manifest([baseline])
+    assert any("in-place media write" in e and "not approved" in e for e in errors), errors
+    assert in_place_media_destinations([baseline]) == []
+    assert allow_list_paths([baseline]) == []
 
 
 def test_validate_manifest_allows_in_place_edits_of_existing_ea_assets():
@@ -482,7 +551,8 @@ def test_generate_default_manifest_offline_closure_and_scope(tmp_path):
     networks = {s.network for s in specs}
     assert networks == {"cbs", "fox", "tnf", "snf", "mnf", "shared"}
 
-    # All 9 Build-1 asset classes present
+    # Audit-cp F4 conservative default: the 49 in-place media specs (25 owner paths) are kept
+    # out of Build 1 pending JR's D35 ruling, so no movie/flow asset class remains in the default.
     classes = {s.asset_class for s in specs}
     assert classes == {
         "scorebug",
@@ -492,42 +562,39 @@ def test_generate_default_manifest_offline_closure_and_scope(tmp_path):
         "quarter_card",
         "banner",
         "ticker",
-        "movie",
-        "flow",
     }
 
-    # Key shared assets present
+    # Key shared assets present; the in-place flow/movie specs are recorded gaps, not build specs.
     by_key = {s.key: s for s in specs}
-    assert len(specs) == 275
+    assert len(specs) == 226
     assert "shared.scorehud_wrapper" in by_key
     assert "shared.rimefontconfig" in by_key
     assert by_key["shared.rimefontconfig"].bundles == []
-    assert by_key["shared.prg_sizzle_flow_p"].payload_sha256 == (
-        "161d7c03b1bed52b9409428452e0b235fea6d183d8420834f58bd94a71905e8d"
-    )
-    assert by_key["shared.prg_sizzle_flow_p"].metadata["res_type"] == 3776173233
+    assert "shared.prg_sizzle_flow_p" not in by_key
+    assert not any(s.asset_class in ("movie", "flow") for s in specs)
+    gaps = known_media_gaps()
+    gap_paths = known_media_gap_paths()
+    assert len(gaps) == 25
+    assert gap_paths == sorted(gap_paths, key=str.lower)
+    assert "muse/broadcastpresentation/assets/packages/pregame/prg_sizzle_flow_p" in gap_paths
+    assert "content/fmv/ig/high/bumper_halftimereport_mn_night01_intro_high" in gap_paths
+    assert all(row["spec"] and row["kind"] and row["original_path"] == row["file"] for row in gaps)
+    assert len(gaps) == 25  # 1 flow RES + 24 movie EBX/chunk owners
 
-    # U3: 49 media specs map to the new import verbs and their destinations are enumerated exactly.
-    assert sum(1 for s in specs if s.kind == "flow_res") == 1
-    assert sum(1 for s in specs if s.kind == "movie_chunk") == 24
-    assert sum(1 for s in specs if s.kind == "ebx_edit" and s.asset_class == "movie") == 24
+    # No in-place media path is approved, so those helpers are empty for the default manifest.
+    assert sum(1 for s in specs if s.kind == "flow_res") == 0
+    assert sum(1 for s in specs if s.kind == "movie_chunk") == 0
+    assert sum(1 for s in specs if s.kind == "ebx_edit" and s.asset_class == "movie") == 0
     media_dests = in_place_media_destinations(specs)
-    assert len(media_dests) == 25  # 1 flow RES + 24 shared movie owner paths
-    assert media_dests == sorted(set(media_dests), key=str.lower)
-    assert "muse/broadcastpresentation/assets/packages/pregame/prg_sizzle_flow_p" in media_dests
-    assert all("#chunk:" not in path for path in media_dests)
-    assert "ui/screen/ingame/scorehud/scorehudwrapper" not in media_dests
-    assert "global/rime/rimefontconfig" not in media_dests
+    assert media_dests == []
     media_rows = in_place_media_overwrites(specs)
-    assert len(media_rows) == 25
-    assert {row["file"] for row in media_rows} == set(media_dests)
-    assert all(row["spec"] and row["kind"] and row["original_path"] == row["file"] for row in media_rows)
+    assert media_rows == []
     # The D35 helper and qa.csv keep their 17 original-identity rows; the build allow-list
-    # unions those exact names with the in-place media destinations (no wildcard/prefix).
+    # is exactly those 17 approved paths (no in-place expansion, no wildcard/prefix).
     assert len(original_identity_overwrites(specs)) == 17
     allow_paths = allow_list_paths(specs)
-    assert len(allow_paths) == 42
-    assert allow_paths == sorted(set(ORIGINAL_IDENTITY_OVERWRITES) | set(media_dests))
+    assert len(allow_paths) == 17
+    assert allow_paths == sorted(set(ORIGINAL_IDENTITY_OVERWRITES))
     assert all("*" not in p and "?" not in p for p in allow_paths)
 
     # The 5 original-identity font rows carry pinned TTF payloads and Font RES type metadata.

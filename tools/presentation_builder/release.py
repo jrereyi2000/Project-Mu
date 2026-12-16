@@ -14,24 +14,28 @@ dry run by default (prints the target, planned `Mu Base` changes, the backup pat
 receipt path, verification commands and rollback instructions, changing nothing on disk).
 With `--apply` (only after JR's explicit acceptance word) it:
 
-* refuses before any write when the config is not valid/static, the acceptance report is
+* refuses before any write when the config is not valid/static, the config path is not
+  the default production config (`--config` scratch refusal, F3), the acceptance report is
   missing/invalid, the mod file is missing or its SHA-256 mismatches, preflight is not
-  `MATCH`, `MMCModManager.exe` is running, the target name is unsafe, or `Mu Base` cannot
-  be read/validated;
+  `MATCH`, `MMCModManager.exe` is running (fail-closed), the target name is unsafe, or
+  `Mu Base` cannot be read/validated;
 * backs up `manager_config.json` with `tools.mod_builder.install.backup_config`;
 * backs up an existing target `.fbmod` beside itself before replacing it;
-* copies the mod into `Mods/Madden27/` under the configured `Mu_*.fbmod` target name;
-* updates `Mu Base` (target entry enabled in place or appended, legacy presentation/
-  music/scorebug/logo entries turned off, all other entries and order preserved);
-* writes the validated config JSON with `mode: "static"`;
-* writes `data/mod_builds/mu_presentation/release_receipt.json` (overridable with
-  `--receipt` or `DEFAULT_RECEIPT_PATH`) with the backup, sha, version, build, acceptance
-  report, `qa.csv` evidence, preflight verdict, notice text, target, pack changes and
-  rollback instructions.
+* writes a pending receipt first so backup paths/rollback steps are on disk before any live
+  write; then copies the mod into `Mods/Madden27/`, updates `Mu Base` (target entry enabled
+  in place or appended, legacy presentation/music/scorebug/logo entries turned off, all
+  other entries and order preserved), writes the validated config JSON with
+  `mode: "static"`, and writes the final
+  `data/mod_builds/mu_presentation/release_receipt.json` (overridable with `--receipt` or
+  `DEFAULT_RECEIPT_PATH`) with the backup, sha, version, build, acceptance report, `qa.csv`
+  evidence, preflight verdict, notice text, target, pack changes and rollback instructions.
+  Any exception after the backups restores the mod/manager_config/config, writes a failed
+  receipt with the backup paths and raises `ReleaseError` (F2).
 
-Exit codes: 0 all gates pass / applied; 1 a gate failed or the install was refused (other
-than config validation); 2 the presentation config is invalid/missing or fails static
-validation (including acceptance report / `accepted_by`).
+Exit codes: 0 all gates pass / applied; 1 a gate failed or the install was refused (including
+a valid `mode: "packs"` config, which is non-static rather than invalid); 2 the presentation
+config is invalid or missing (schema/static-required fields including acceptance report /
+`accepted_by`).
 """
 from __future__ import annotations
 
@@ -179,6 +183,16 @@ def _timestamp_pattern(path: str) -> str:
     """The naming pattern `tools.mod_builder.install.backup_config` uses for `Mu Base`."""
     stem, ext = os.path.splitext(path)
     return f"{stem}.backup-<YYYYMMDD-HHMMSS>-before-mu-base{ext}"
+
+
+def _write_json_atomic(path: Path, data: dict[str, Any]) -> None:
+    """Write one JSON receipt atomically (same-folder temp + os.replace)."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = str(path) + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(data, fh, indent=2)
+        fh.write("\n")
+    os.replace(tmp, str(path))
 
 
 def _qa_evidence(mod_path: Path) -> dict[str, Any]:
@@ -553,23 +567,40 @@ def install_release(mod_path: str | os.PathLike[str],
             "claim_required": "CLAIM · Madden PC (Seat 1)",
         }
 
+    # --apply updates Mu Base only from the production presentation config, never a scratch config
+    # (audit-cp F3: a scratch static config would leave production.json in packs mode while Mu Base
+    # carries Mu_Presentation.fbmod, mixing it with legacy per-game presentation mods).
+    default_cfg_path = Path(presentation.default_config_path())
+    try:
+        cfg_resolved = cfg_file.resolve()
+    except OSError:
+        cfg_resolved = cfg_file.absolute()
+    try:
+        default_resolved = default_cfg_path.resolve()
+    except OSError:
+        default_resolved = default_cfg_path.absolute()
+    if cfg_resolved != default_resolved:
+        message = (
+            f"--apply updates Mu Base only from the production presentation config "
+            f"{default_resolved}, not a scratch config ({cfg_file}); refusing"
+        )
+        refused_report = dict(report)
+        refused_report.update(
+            {
+                "ok": False,
+                "verdict": VERDICT_REFUSED,
+                "reasons": list(report.get("reasons") or []) + [message],
+            }
+        )
+        raise ReleaseError(message, report=refused_report)
+
     # --apply: every write below happens only after all gates passed and JR's acceptance.
+    cfg_original = cfg_file.read_bytes()
     config_backup = mod_install.backup_config(str(manager_config), mod_packs.BASE_PACK)
     replaced = os.path.lexists(dest)
     mod_backup = None
     if replaced:
         mod_backup = mod_install.backup_config(str(dest), mod_packs.BASE_PACK)
-    if os.path.abspath(str(mod_p)) != os.path.abspath(str(dest)):
-        shutil.copyfile(str(mod_p), str(dest))
-    mod_packs.write_pack(str(manager_config), mod_packs.BASE_PACK, planned_entries, select=True)
-
-    static_cfg = dict(cfg)
-    static_cfg["mode"] = "static"
-    cfg_tmp = str(cfg_file) + ".tmp"
-    with open(cfg_tmp, "w", encoding="utf-8") as fh:
-        json.dump(static_cfg, fh, indent=2)
-        fh.write("\n")
-    os.replace(cfg_tmp, str(cfg_file))
 
     rollback = _rollback_instructions(
         config_backup=str(config_backup),
@@ -580,10 +611,11 @@ def install_release(mod_path: str | os.PathLike[str],
         replaced=replaced,
     )
     notice = _notice_text(target_name, mod_block["version"], str(receipt_file), replaced)
+    created_at = dt.datetime.now(dt.timezone.utc).isoformat().replace("+00:00", "Z")
     receipt: dict[str, Any] = {
         "schema_version": 1,
         "ok": True,
-        "created_at_utc": dt.datetime.now(dt.timezone.utc).isoformat().replace("+00:00", "Z"),
+        "created_at_utc": created_at,
         "target_name": target_name,
         "target_path": str(dest),
         "mod_path": str(mod_p),
@@ -612,12 +644,108 @@ def install_release(mod_path: str | os.PathLike[str],
         "rollback": rollback,
         "receipt_path": str(receipt_file),
     }
-    receipt_file.parent.mkdir(parents=True, exist_ok=True)
-    receipt_tmp = str(receipt_file) + ".tmp"
-    with open(receipt_tmp, "w", encoding="utf-8") as fh:
-        json.dump(receipt, fh, indent=2)
-        fh.write("\n")
-    os.replace(receipt_tmp, str(receipt_file))
+    pending = dict(receipt)
+    pending.update({"ok": False, "status": "pending", "applied": False, "error": None})
+    try:
+        # Write the pending receipt first: even a hard crash mid-apply leaves the backup paths
+        # and rollback steps on disk (audit-cp F2).
+        _write_json_atomic(receipt_file, pending)
+    except Exception as exc:
+        backup_note = f"backups: config_backup={config_backup}"
+        if mod_backup:
+            backup_note += f", mod_backup={mod_backup}"
+        message = (
+            f"release install could not write the pending receipt ({type(exc).__name__}: {exc}); "
+            f"nothing beyond the backups was written; {backup_note}"
+        )
+        refused_report = dict(report)
+        refused_report.update(
+            {
+                "ok": False,
+                "verdict": VERDICT_REFUSED,
+                "reasons": list(report.get("reasons") or []) + [message],
+            }
+        )
+        raise ReleaseError(message, refused_report) from exc
+
+    def _rollback_live_files() -> list[str]:
+        errors: list[str] = []
+        try:
+            if replaced:
+                if mod_backup:
+                    shutil.copyfile(str(mod_backup), str(dest))
+            elif os.path.lexists(dest):
+                try:
+                    dest.unlink()
+                except OSError as exc:
+                    errors.append(f"remove {dest}: {exc}")
+        except Exception as exc:
+            errors.append(f"restore mod {dest}: {exc}")
+        try:
+            shutil.copyfile(str(config_backup), str(manager_config))
+        except Exception as exc:
+            errors.append(f"restore manager_config {manager_config}: {exc}")
+        try:
+            cfg_tmp_restore = str(cfg_file) + ".rollback.tmp"
+            with open(cfg_tmp_restore, "wb") as fh:
+                fh.write(cfg_original)
+            os.replace(cfg_tmp_restore, str(cfg_file))
+        except Exception as exc:
+            errors.append(f"restore config {cfg_file}: {exc}")
+        return errors
+
+    try:
+        if os.path.abspath(str(mod_p)) != os.path.abspath(str(dest)):
+            shutil.copyfile(str(mod_p), str(dest))
+        mod_packs.write_pack(str(manager_config), mod_packs.BASE_PACK, planned_entries, select=True)
+
+        static_cfg = dict(cfg)
+        static_cfg["mode"] = "static"
+        cfg_tmp = str(cfg_file) + ".tmp"
+        with open(cfg_tmp, "w", encoding="utf-8") as fh:
+            json.dump(static_cfg, fh, indent=2)
+            fh.write("\n")
+        os.replace(cfg_tmp, str(cfg_file))
+
+        _write_json_atomic(receipt_file, receipt)
+    except Exception as exc:
+        rollback_errors = _rollback_live_files()
+        failed = dict(receipt)
+        failed.update(
+            {
+                "ok": False,
+                "status": "failed",
+                "applied": False,
+                "error": str(exc),
+                "rollback_errors": rollback_errors,
+                "created_at_utc": created_at,
+            }
+        )
+        try:
+            _write_json_atomic(receipt_file, failed)
+        except Exception:
+            pass
+        backup_note = f"backups: config_backup={config_backup}"
+        if mod_backup:
+            backup_note += f", mod_backup={mod_backup}"
+        restored = (
+            "restored the mod, manager_config.json and presentation config"
+            if not rollback_errors
+            else "rollback errors: " + "; ".join(rollback_errors)
+        )
+        message = (
+            f"release install failed ({type(exc).__name__}: {exc}); {restored}; "
+            f"{backup_note}; failed receipt: {receipt_file}"
+        )
+        refused_report = dict(report)
+        refused_report.update(
+            {
+                "ok": False,
+                "verdict": VERDICT_REFUSED,
+                "reasons": list(report.get("reasons") or []) + [message],
+            }
+        )
+        raise ReleaseError(message, refused_report) from exc
 
     result = dict(receipt)
     result.update({"applied": True, "dry_run": False, "verdict": VERDICT_PASS})
@@ -753,6 +881,15 @@ def main(argv: list[str] | None = None) -> int:
         else:
             print(f"release: {exc}", file=sys.stderr)
         return _exit_code_for(report) if report else EXIT_REFUSED
+    except Exception as exc:
+        # Never die with a bare traceback after backups exist: print the error/backup paths and
+        # exit 1 (audit-cp F2).
+        if args.json:
+            print(json.dumps({"ok": False, "verdict": VERDICT_REFUSED,
+                              "error": f"{type(exc).__name__}: {exc}"}, indent=2))
+        else:
+            print(f"release: {type(exc).__name__}: {exc}", file=sys.stderr)
+        return EXIT_REFUSED
 
     if args.json:
         print(json.dumps(result, indent=2))

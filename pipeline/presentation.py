@@ -191,21 +191,37 @@ def _resolve_mod_file(mods_dir, mod_file):
 
 
 def validate_base_entries(base_entries, config, mods_dir=None):
-    """Errors that make a base pack unusable in the config's mode ([] in packs mode).
+    """Errors that make a base pack unusable in the config's mode.
+
+    In packs mode the configured static presentation mod (`mod.file`) must not be enabled in
+    the base pack (audit-cp F3: once Mu Base carries `Mu_Presentation.fbmod`, flipping mode
+    back to packs without restoring Mu Base would otherwise run it alongside the legacy
+    per-game presentation mods; packs mode therefore refuses it, fail-closed).
 
     In static mode the base pack must have `(mod.file, True)` and no enabled entry matching
     `mod_packs.PRESENTATION`, `MUSIC`, `SCOREBUG` or `LOGOS`. When `mods_dir` is given the mod
     file must exist under it and its SHA-256 must match `mod.sha256`."""
     if not isinstance(config, dict):
         raise PresentationConfigError("presentation config must be a dict")
-    if config.get("mode", "packs") != "static":
-        return []
+    mode = config.get("mode", "packs")
     mod = config.get("mod")
     if not isinstance(mod, dict):
         mod = {}
-    errors = []
     mod_file = mod.get("file")
     entries = [(str(name), bool(enabled)) for name, enabled in (base_entries or [])]
+    if mode != "static":
+        errors = []
+        if _non_empty_str(mod_file):
+            for name, enabled in entries:
+                if enabled and name == mod_file:
+                    errors.append(
+                        f"static presentation mod '{mod_file}' is enabled in the base pack "
+                        "while mode is 'packs'; disable it or restore Mu Base before using "
+                        "the packs fallback"
+                    )
+                    break
+        return errors
+    errors = []
     if not _non_empty_str(mod_file):
         errors.append("static mode config has no mod.file")
     else:

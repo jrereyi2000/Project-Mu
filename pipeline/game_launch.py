@@ -10,9 +10,10 @@ Order of checks, each refusing with a reason (refused = the reason, started fals
   4. the presentation policy is readable (pipeline.presentation.active_mode / load_config; packs mode ignores a
      missing config, an invalid config refuses with `presentation: …`);
   5. the Mod Manager config and its `Mu Base` pack exist (pipeline/mod_packs.config_path, base_pack).
-Then the game's pack is built with mod_packs (load_games -> choose(mode=mode) -> build_pack). In static mode the
-built entries are validated with pipeline.presentation.validate_base_entries (the configured static mod enabled,
-legacy broadcast groups off, mod file/SHA matching under Mods) and errors refuse with `presentation: …`. A dry run
+The raw `Mu Base` entries are validated with pipeline.presentation.validate_base_entries before any pack is built
+(static mode: configured static mod enabled, legacy broadcast groups off, mod file/SHA matching under Mods;
+packs mode: configured static mod not enabled) and errors refuse with `presentation: …`. Then the game's pack is
+built with mod_packs (load_games -> choose(mode=mode) -> build_pack). A dry run
 stops here and returns the pack name, the command it would run and the presentation metadata (mode, expected_window,
 mod). A real run also refuses while MMCModManager.exe is open (its UI saves its own copy of the packs over the file),
 writes and selects the pack (mod_packs.write_pack), and starts
@@ -171,15 +172,24 @@ def _launch(cur, team: str, season, week, dry_run: bool) -> dict:
     text = command_text(argv)
     try:
         path = mod_packs.config_path()
-        entries = mod_packs.build_pack(mod_packs.base_pack(path), choice)
+        base_entries = mod_packs.base_pack(path)
     except (SystemExit, OSError, KeyError, ValueError) as e:
         return _result(pack, text, refused=f"mod pack: {e}", game=game, presentation=pres_info)
-    if mode == "static":
+    # One rule everywhere (audit-cp F9): validate the raw Mu Base entries before building any
+    # pack. In static mode this requires the static mod enabled and legacy groups off; in packs
+    # mode it refuses an enabled configured static mod (F3).
+    try:
         errors = presentation.validate_base_entries(
-            entries, cfg, mods_dir=os.path.join(mod_packs_dir(), "Mods"))
-        if errors:
-            return _result(pack, text, refused="presentation: " + "; ".join(errors), game=game,
-                           presentation=pres_info)
+            base_entries, cfg, mods_dir=os.path.join(mod_packs_dir(), "Mods"))
+    except presentation.PresentationConfigError as e:
+        return _result(pack, text, refused=f"presentation: {e}", game=game, presentation=pres_info)
+    if errors:
+        return _result(pack, text, refused="presentation: " + "; ".join(errors), game=game,
+                       presentation=pres_info)
+    try:
+        entries = mod_packs.build_pack(base_entries, choice)
+    except (KeyError, ValueError) as e:
+        return _result(pack, text, refused=f"mod pack: {e}", game=game, presentation=pres_info)
     if dry_run:
         return _result(pack, text, game=game, presentation=pres_info)
     try:

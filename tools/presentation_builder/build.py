@@ -3,13 +3,14 @@
 Implements OWNED_PRESENTATION_MOD_PLAN.md §2.3, §2.4, §2.5, and §5 U4:
 - ``plan_build(specs, build_dir, staged_receipt=None, afc_ids=DEFAULT_AFC_IDS)``:
   builds the deterministic ordered harness step list over a fresh
-  ``<build_dir>/mu_presentation.fbproject`` (res-clone / original-identity font
-  import-res -> ebx-clone -> ebx-set -> texture-clone -> import-texture -> widget
-  ebx-clone -> ebx-rewire -> flow import-res -> in-place movie import-cas ->
-  hud-conference-route -> ebx-dump --project -> export-mod). Every flow/movie/font
-  payload maps to MmcHarness's ``import-res``/``import-cas`` verbs, so the default
-  manifest plans zero ``manual_or_deferred_step`` entries; any injected deferred
-  step still makes the build partial (M1).
+  ``<build_dir>/mu_presentation.fbproject`` (res-clone for all 50 fonts with
+  ``--register-font --in --in-sha256`` -> ebx-clone -> ebx-set -> texture-clone ->
+  import-texture -> widget ebx-clone -> ebx-rewire -> approved flow/media
+  import-res/import-cas -> hud-conference-route -> ebx-dump --project ->
+  export-mod). The default conservative manifest excludes unapproved in-place
+  media specs (recorded ``known_media_gaps``), plans zero
+  ``manual_or_deferred_step`` entries, and any injected deferred step still makes
+  the build partial (M1).
 - ``verify_exported_fbmod(...)``: parses the exported ``.fbmod`` via
   ``tools.fbmod_inspect.parse_fbmod`` and enforces ``FMENC001`` encryption on
   every non-empty payload, required bundle presence (``1513049150``,
@@ -51,6 +52,7 @@ from .manifest import (
     generate_default_manifest,
     in_place_media_overwrites,
     is_in_place_media_spec,
+    known_media_gaps,
     load_manifest,
     original_identity_overwrites,
     validate_manifest,
@@ -151,11 +153,11 @@ def write_original_identity_allow_list(
     """Write D35's enumerated allow-list and return it with the 17 original-identity rows.
 
     One exact path per line, sorted, with a comment header naming D35. The file holds the
-    manifest's declared original-identity destinations plus the exact in-place media owner
-    paths written by import-res/import-cas — no prefix, no wildcard — so the harness can
-    permit exactly those writes and refuse everything else. The returned rows are the 17
-    ``identity_mode == "original_identity"`` rows recorded in ``qa.csv``; the in-place media
-    rows are available from :func:`manifest.in_place_media_overwrites`.
+    manifest's declared original-identity destinations plus any JR-approved exact in-place
+    media owner paths — no prefix, no wildcard — so the harness can permit exactly those
+    writes and refuse everything else. The returned rows are the 17
+    ``identity_mode == "original_identity"`` rows recorded in ``qa.csv``; no in-place media
+    path is approved by default (audit-cp F4: the 25-path expansion is reverted pending JR).
     """
     rows = original_identity_overwrites(specs)
     path = allow_list_path(build_dir)
@@ -164,8 +166,7 @@ def write_original_identity_allow_list(
         "# D35 enumerated original-identity allow-list for MmcHarness"
         " (--allow-original-file).",
         "# One exact path per line; generated from the manifest's identity_mode =="
-        ' "original_identity" specs plus the in-place media import-res/import-cas'
-        " destinations.",
+        ' "original_identity" specs plus any approved in-place media destinations.',
         "# The harness refuses every other write outside mu/presentation/ or mu/research/.",
     ]
     lines.extend(allow_list_paths(specs))
@@ -443,9 +444,9 @@ def plan_build(
     """Produce the deterministic ordered build plan over a fresh ``.fbproject``.
 
     Ordering:
-        (a) ``res-clone`` for cloned ``font_ttf`` rows (``--zero-meta --register-font``)
-            and ``import-res`` for the 5 original-identity Font RES rows
-            (staged TTF bytes, ``--res-type 0x063994C5``)
+        (a) ``res-clone`` for every ``font_ttf`` row (``--zero-meta --register-font
+            --in <staged TTF> --in-sha256 <digest>``), including the 5 D35
+            original-identity Font RES rows
         (b) ``ebx-clone`` + ``ebx-set`` (``FontLookup[0].FontAssetPath``) for ``font_style``
         (c) ``texture-clone`` + ``import-texture`` for ``texture_clone`` and
             ``import-texture`` for ``texture_import``
@@ -504,45 +505,12 @@ def plan_build(
     for font_spec in font_ttf_specs:
         fonts_by_network.setdefault(font_spec.network, []).append(font_spec)
 
-    # (a) res-clone for cloned font_ttf rows; import-res for the 5 original-identity Font RES
-    # rows so the payload written into the mod is the staged TTF bytes (manifest SHA-256).
+    # (a) res-clone for every font_ttf row: it clones the RimeTtfAsset EBX + Font RES,
+    # registers the clone in rimefontconfig (--register-font), and carries the staged TTF bytes
+    # (--in/--in-sha256) instead of the template asset's payload. The 5 original-identity rows
+    # keep the same full chain at their D35 destination paths (audit-cp F1).
     for spec in font_ttf_specs:
-        if spec.identity_mode == "original_identity":
-            staged_path = _resolve_staged_path(spec, build_path, staged_by_key)
-            res_type_hex = _spec_res_type_hex(spec)
-            cmd = [
-                "import-res",
-                str(project_path),
-                spec.dest_asset,
-                "--in",
-                str(staged_path),
-                "--res-type",
-                res_type_hex,
-            ]
-            if spec.bundles:
-                cmd.extend(["--bundle", ",".join(spec.bundles)])
-            cmd.extend(allow_flag)
-            steps.append(
-                _step(
-                    phase="font_ttf",
-                    verb="import-res",
-                    command=cmd,
-                    asset_key=spec.key,
-                    dest_asset=spec.dest_asset,
-                    network=spec.network,
-                    reason=(
-                        f"Import staged TTF payload into original-identity Font RES "
-                        f"{spec.dest_asset} (res_type {res_type_hex})"
-                    ),
-                    extra=_staged_step_extra(
-                        spec,
-                        staged_path,
-                        staged_entries_by_key,
-                        res_type=res_type_hex,
-                    ),
-                )
-            )
-            continue
+        staged_path = _resolve_staged_path(spec, build_path, staged_by_key)
         cmd = [
             "res-clone",
             str(project_path),
@@ -555,6 +523,9 @@ def plan_build(
             cmd.extend(["--res", spec.res_name])
         if spec.bundles:
             cmd.extend(["--bundle", ",".join(spec.bundles)])
+        cmd.extend(["--in", str(staged_path)])
+        if spec.payload_sha256:
+            cmd.extend(["--in-sha256", spec.payload_sha256])
         cmd.extend(allow_flag)
         steps.append(
             _step(
@@ -564,7 +535,8 @@ def plan_build(
                 asset_key=spec.key,
                 dest_asset=spec.dest_asset,
                 network=spec.network,
-                reason=f"Clone Font RES + RimeTtfAsset ({spec.font_family or spec.dest_asset}) and register in rimefontconfig",
+                reason=f"Clone Font RES + RimeTtfAsset ({spec.font_family or spec.dest_asset}), carry staged TTF bytes, and register in rimefontconfig",
+                extra=_staged_step_extra(spec, staged_path, staged_entries_by_key),
             )
         )
 
@@ -1254,6 +1226,8 @@ def run_build(
             ),
             "original_identity_overwrites": overwrite_rows,
             "in_place_media_overwrites": media_overwrite_rows,
+            "known_media_gaps": known_media_gaps() if manifest_path is None else [],
+            "known_media_gap_count": len(known_media_gaps()) if manifest_path is None else 0,
             "allow_list_path": str(allow_list_path(build_path)),
             "qa_csv_path": str(build_path / QA_CSV_FILENAME),
             "steps": steps,
@@ -1398,6 +1372,8 @@ def run_build(
         "deferred_steps": deferred_steps,
         "original_identity_overwrites": overwrite_rows,
         "in_place_media_overwrites": media_overwrite_rows,
+        "known_media_gaps": known_media_gaps() if manifest_path is None else [],
+        "known_media_gap_count": len(known_media_gaps()) if manifest_path is None else 0,
         "allow_list_path": str(allow_path),
         "qa_csv_path": str(qa_csv_path),
         "acceptance_path": str(acceptance_path),

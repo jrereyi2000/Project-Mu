@@ -1006,7 +1006,7 @@ def test_harness_py_registers_and_converts_import_res_and_import_cas_arguments(f
     assert harness.PATH_ARGS["import-res"] == (1,)
     assert harness.PATH_ARGS["import-cas"] == (1,)
     assert "--in" in harness.PATH_OPTIONS
-    for opt in ("--res-type", "--meta-hex", "--kind", "--chunk-guid", "--bundle"):
+    for opt in ("--res-type", "--meta-hex", "--kind", "--chunk-guid", "--bundle", "--in-sha256"):
         assert opt in harness.VALUE_OPTIONS
 
     flow = "muse/broadcastpresentation/assets/packages/pregame/prg_sizzle_flow_p"
@@ -1117,3 +1117,65 @@ def test_real_harness_import_verbs_enforce_the_d35_allow_list(
     )
     assert malformed["ok"] is False
     assert "truncated CAS block data" in malformed["error"], malformed
+
+
+def test_harness_py_converts_res_clone_staged_in_and_in_sha256(fake_wslpath):
+    """Audit-cp F1: res-clone --in is a path option and --in-sha256 a value option."""
+    assert "--in" in harness.PATH_OPTIONS
+    assert "--in-sha256" in harness.VALUE_OPTIONS
+    assert "--in-sha256" not in harness.PATH_OPTIONS
+    sha = "ab" * 32
+    out = harness.convert_args([
+        "res-clone", "/b/pres.fbproject", "content/ui/fonts/nordtmedium",
+        "content/ui/fonts/cbsbold_cbs", "--zero-meta", "--register-font",
+        "--in", "/b/work/staged/cbs/font_ttf/cbsbold.bin",
+        "--in-sha256", sha, "--allow-original-file", "/b/allow.txt",
+    ])
+    assert out == [
+        "res-clone", "W:\\b\\pres.fbproject", "content/ui/fonts/nordtmedium",
+        "content/ui/fonts/cbsbold_cbs", "--zero-meta", "--register-font",
+        "--in", "W:\\b\\work\\staged\\cbs\\font_ttf\\cbsbold.bin",
+        "--in-sha256", sha, "--allow-original-file", "W:\\b\\allow.txt",
+    ]
+    assert fake_wslpath == ["/b/pres.fbproject", "/b/work/staged/cbs/font_ttf/cbsbold.bin",
+                            "/b/allow.txt"]
+
+
+def test_mmc_harness_res_clone_keeps_font_chain_and_carries_staged_bytes():
+    """Audit-cp F1/F7: res-clone --in/--in-sha256 keeps the EBX/RES chain; import-res keeps meta."""
+    src = MMC_CS.read_text(encoding="utf-8")
+    assert "res-clone <project.fbproject> <source-ebx> <mu/presentation/dest|mu/research/dest>" in src
+    assert "[--zero-meta] [--register-font] [--in FILE] [--in-sha256 HEX]" in src
+    m_clone = re.search(
+        r"static JObj CloneWithResource\([^)]*\)\s*\{(?P<body>.*?)\n        \}", src, re.DOTALL
+    )
+    assert m_clone is not None
+    clone_body = m_clone.group("body")
+    assert "string inPath, string inSha256" in m_clone.group(0)
+    assert "Payload_from_in_fake" not in clone_body
+    assert "ValidateResPayload(srcRes.ResType, payload, destination)" in clone_body
+    assert "--in-sha256 mismatch for" in clone_body
+    assert "payloadFromIn = true" in clone_body
+    assert "VerifyResReadback(newRid, resName, srcRes.ResType, payload, res.ResMeta, Sha256(payload))" in clone_body
+
+    m_res = re.search(r"static JObj ImportRes\([^)]*\)\s*\{(?P<body>.*?)\n        \}", src, re.DOTALL)
+    assert m_res is not None
+    res_body = m_res.group("body")
+    assert "metaOverride" in res_body
+    assert "metaOverride ?? (existing.ResMeta != null && existing.ResMeta.Length > 0 ? existing.ResMeta : new byte[16])" in res_body
+    assert res_body.index("metaOverride ?? (existing.ResMeta") < res_body.index("Boot.Am.ModifyRes(rid, payload, meta)")
+
+
+def test_mmc_harness_import_cas_chunk_requires_owner_graph_reference():
+    """Audit-cp F5: chunk GUID must be referenced by the owner EBX graph before ModifyChunk."""
+    src = MMC_CS.read_text(encoding="utf-8")
+    assert "static bool EbxGraphContainsGuid(object root, Guid target)" in src
+    assert "if (value is Guid)" in src
+    assert "new Guid(bytes) == target" in src
+    m_cas = re.search(r"static JObj ImportCas\([^)]*\)\s*\{(?P<body>.*?)\n        \}", src, re.DOTALL)
+    assert m_cas is not None
+    body = m_cas.group("body")
+    check = body.index("EbxGraphContainsGuid(ownerAsset.RootObject, chunkGuid)")
+    modify = body.index("Boot.Am.ModifyChunk(chunkGuid")
+    assert check < modify
+    assert "is not referenced by owner" in body

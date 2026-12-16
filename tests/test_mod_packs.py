@@ -479,6 +479,7 @@ def test_manager_running_uses_the_hidden_windows_runner(monkeypatch):
     calls = []
 
     class Done:
+        returncode = 0
         stdout = '"MMCModManager.exe","1","Console","1","1 K"\r\n'
 
     def fake_run(argv, **kwargs):
@@ -492,6 +493,76 @@ def test_manager_running_uses_the_hidden_windows_runner(monkeypatch):
         ["/mnt/c/Windows/System32/tasklist.exe", "/FI", "IMAGENAME eq MMCModManager.exe"],
         {"capture_output": True, "text": True, "timeout": 20},
     )]
+
+
+def test_manager_running_fails_closed_when_tasklist_fails_or_is_empty(monkeypatch):
+    """Audit-cp F6 / M-5198 F1: a failed or unrecognizable tasklist is never 'not running'."""
+    from tools.mmc_harness import win_hidden
+
+    class Proc:
+        def __init__(self, returncode, stdout):
+            self.returncode = returncode
+            self.stdout = stdout
+
+    cases = [
+        Proc(1, ""),                              # failed command, empty stdout (audit repro r4)
+        Proc(0, ""),                              # success exit but no usable output
+        Proc(0, "garbage without header"),        # neither process line nor INFO: header
+    ]
+    for proc in cases:
+        with monkeypatch.context() as m:
+            m.setattr(win_hidden, "hidden_run", lambda *a, _p=proc, **k: _p)
+            with pytest.raises(SystemExit) as exc:
+                mp.manager_running()
+            assert "can't check whether MMCModManager.exe is running" in str(exc.value)
+
+    # Explicit tasklist "no tasks match" INFO: line is the only accepted not-running answer.
+    with monkeypatch.context() as m:
+        m.setattr(win_hidden, "hidden_run",
+                  lambda *a, **k: Proc(0, "INFO: No tasks are running which match the specified criteria.\r\n"))
+        assert mp.manager_running() is False
+
+
+def test_manager_running_accepts_table_row_and_csv_output(monkeypatch):
+    from tools.mmc_harness import win_hidden
+
+    class Proc:
+        returncode = 0
+        stdout = "MMCModManager.exe             4321 Console                    1     12,345 K\r\n"
+
+    monkeypatch.setattr(win_hidden, "hidden_run", lambda *a, **k: Proc())
+    assert mp.manager_running() is True
+
+
+def test_packs_mode_refuses_enabled_static_mod_in_mu_base(monkeypatch, tmp_path, capsys):
+    """Audit-cp F3: a scratch config or packs fallback with Mu_Presentation.fbmod enabled in
+    Mu Base is refused fail-closed instead of mixing the static and legacy presentation mods."""
+    from pipeline import presentation
+    cfg = {"schema_version": 1, "mode": "packs",
+           "mod": {"file": "Mu_Presentation.fbmod"}}
+    base = [("Mu_Presentation.fbmod", True), ("m27_FOX_presentation_mod_2.3.fbmod", True)]
+    errors = presentation.validate_base_entries(base, cfg)
+    assert errors and "Mu_Presentation.fbmod" in errors[0]
+    assert "packs" in errors[0]
+    assert presentation.validate_base_entries(
+        [("Mu_Presentation.fbmod", False), ("m27_FOX_presentation_mod_2.3.fbmod", True)], cfg) == []
+
+    config = tmp_path / "manager_config.json"
+    config.write_text(json.dumps({"Games": {"Madden27": {
+        "Options": {"SelectedPack": "Default"},
+        "Packs": {mp.BASE_PACK: mp.format_pack(base), "Default": "x.fbmod:True"},
+    }}}))
+    monkeypatch.setenv("MMC_CONFIG", str(config))
+    monkeypatch.setattr(presentation, "active_mode", lambda path=None: "packs")
+    monkeypatch.setattr(presentation, "load_config", lambda path=None: dict(cfg))
+    monkeypatch.setattr(mp, "connect", lambda: _FakeConn())
+    monkeypatch.setattr(mp, "current_week", lambda cur: (2036, 2))
+    monkeypatch.setattr(mp, "load_games", lambda *a, **k: [game()])
+    before = config.read_text()
+    with pytest.raises(SystemExit) as exc:
+        mp.main(["write", "--team", "PHI", "--week", "2"])
+    assert "packs mode base pack validation failed" in str(exc.value)
+    assert config.read_text() == before
 
 
 # ---------- the applied tree's own receipt (M-2584): ModData/<pack>/Data/mods.json ----------

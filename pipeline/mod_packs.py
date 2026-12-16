@@ -213,13 +213,24 @@ def config_path():
 def manager_running():
     # tasklist.exe is a Windows console-subsystem exe: run it through the hidden Windows launcher
     # so `mod_builder install` does not flash a console window that steals desktop focus (M-5163).
+    # Fail closed (audit-cp F6 / M-5198 F1): a failed tasklist must never read as "not running".
     try:
         from tools.mmc_harness.win_hidden import hidden_run
-        out = hidden_run([TASKLIST, "/FI", "IMAGENAME eq MMCModManager.exe"], capture_output=True, text=True,
-                         timeout=20).stdout or ""
-    except (OSError, subprocess.TimeoutExpired, RuntimeError):
-        raise SystemExit("can't check whether MMCModManager.exe is running (tasklist.exe)")
-    return "MMCModManager.exe" in out
+        proc = hidden_run([TASKLIST, "/FI", "IMAGENAME eq MMCModManager.exe"], capture_output=True, text=True,
+                          timeout=20)
+        out = proc.stdout or ""
+        returncode = proc.returncode
+    except (OSError, subprocess.TimeoutExpired, RuntimeError) as exc:
+        raise SystemExit(f"can't check whether MMCModManager.exe is running (tasklist.exe): {exc}")
+    if returncode != 0:
+        raise SystemExit(
+            f"can't check whether MMCModManager.exe is running (tasklist.exe exited {returncode})")
+    if "MMCModManager.exe" in out:
+        return True
+    if "INFO:" in out:
+        return False
+    raise SystemExit(
+        "can't check whether MMCModManager.exe is running (tasklist.exe printed no INFO: or process line)")
 
 
 def write_pack(path, name, entries, select=True):
@@ -501,6 +512,7 @@ def main(argv=None):
         from pipeline import presentation
         try:
             mode = presentation.active_mode()
+            cfg = presentation.load_config()
         except presentation.PresentationConfigError as e:
             raise SystemExit(f"presentation: {e}")
 
@@ -524,16 +536,10 @@ def main(argv=None):
     g, c = games[0], choose(games[0], mode=mode)
     path = config_path()
     base_entries = base_pack(path)
-    if mode == "static":
-        from pipeline import presentation
-        try:
-            cfg = presentation.load_config()
-        except presentation.PresentationConfigError as e:
-            raise SystemExit(f"presentation: {e}")
-        errors = presentation.validate_base_entries(base_entries, {**cfg, "mode": "static"})
-        if errors:
-            raise SystemExit("presentation: static mode base pack validation failed:\n  - "
-                             + "\n  - ".join(errors))
+    errors = presentation.validate_base_entries(base_entries, cfg)
+    if errors:
+        label = "static mode base pack validation failed" if mode == "static" else "packs mode base pack validation failed"
+        raise SystemExit(f"presentation: {label}:\n  - " + "\n  - ".join(errors))
     entries = build_pack(base_entries, c)
     on = [n for n, e in entries if e]
     print(f"{g.away} @ {g.home}, {g.season} week {g.week} {g.game_time}: {c.pack_name} "

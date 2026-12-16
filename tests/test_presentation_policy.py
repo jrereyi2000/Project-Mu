@@ -194,6 +194,20 @@ def test_validate_base_entries_packs_mode_is_always_clean(tmp_path):
     assert pres.validate_base_entries(legacy_on, packs_cfg, mods_dir=tmp_path / "missing") == []
 
 
+def test_validate_base_entries_packs_mode_refuses_enabled_static_mod():
+    packs_cfg = {"schema_version": 1, "mode": "packs",
+                 "mod": {"file": "Mu_Presentation.fbmod"}}
+    enabled = [("Mu_Presentation.fbmod", True),
+               ("m27_FOX_presentation_mod_2.3.fbmod", True)]
+    errors = pres.validate_base_entries(enabled, packs_cfg)
+    assert errors and "Mu_Presentation.fbmod" in errors[0] and "packs" in errors[0]
+    disabled = [("Mu_Presentation.fbmod", False),
+                ("m27_FOX_presentation_mod_2.3.fbmod", True)]
+    assert pres.validate_base_entries(disabled, packs_cfg) == []
+    # A packs config without a mod block (e.g. a minimal fixture) keeps legacy packs behavior.
+    assert pres.validate_base_entries(enabled, {"schema_version": 1, "mode": "packs"}) == []
+
+
 def test_validate_base_entries_accepts_clean_static_base():
     assert pres.validate_base_entries(CLEAN_BASE, static_config()) == []
     assert pres.validate_base_entries(list(reversed(CLEAN_BASE)), static_config()) == []
