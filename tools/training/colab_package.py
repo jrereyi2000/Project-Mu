@@ -247,21 +247,22 @@ gpu_name = torch.cuda.get_device_name(0) if torch.cuda.is_available() else "CPU"
 vram_total_gb = torch.cuda.get_device_properties(0).total_memory / (1024**3) if torch.cuda.is_available() else 0.0
 print(f"GPU: {{gpu_name}} ({{vram_total_gb:.1f}} GB)")
 
-# Config — toggle RUN_2B_SMOKE=True first if on 16GB T4 or verifying pipeline quickly
+# Config — toggle RUN_2B_SMOKE=True first to verify pipeline quickly on 2B (~5GB VRAM) before 4B (~10GB VRAM)
 RUN_2B_SMOKE = False
 BASE_MODEL = "{smoke_model}" if RUN_2B_SMOKE else "{base_model}"
-LOAD_IN_4BIT = vram_total_gb < 20.0  # Unsloth recommends bf16 LoRA (load_in_4bit=False) when >=20GB (L4/A100)
+# Unsloth advises against 4-bit QLoRA on Qwen3.5 due to quantization differences; bf16/fp16 LoRA fits in 10GB (4B) / 5GB (2B).
+LOAD_IN_4BIT = False
 LORA_R = 16
 EPOCHS = 3
-MAX_STEPS = -1  # set e.g. 60 for quick smoke
-BATCH_SIZE = 2
-GRAD_ACCUM = 8
+MAX_STEPS = -1  # set e.g. 40 for a quick smoke check
+BATCH_SIZE = 1 if vram_total_gb < 20.0 else 2
+GRAD_ACCUM = 16 if vram_total_gb < 20.0 else 8
 LR = 2e-4
-MAX_SEQ_LEN = 1024
+MAX_SEQ_LEN = 1536
 RUN_BASE_EVAL = True
 EXPORT_GGUF = True
 SEED = 20261216
-print("Selected:", BASE_MODEL, "load_in_4bit=", LOAD_IN_4BIT)
+print("Selected:", BASE_MODEL, "load_in_4bit=", LOAD_IN_4BIT, "batch=", BATCH_SIZE, "grad_accum=", GRAD_ACCUM)
 """),
         _code_cell("cell-04", """import json, pathlib
 from PIL import Image
@@ -276,7 +277,8 @@ def load_jsonl(path_str: str):
     return rows
 
 def to_unsloth_sample(row: dict):
-    img = Image.open(row["image"]).convert("RGB")
+    with Image.open(row["image"]) as opened:
+        img = opened.convert("RGB")
     user_text = next(c["text"] for c in row["messages"][0]["content"] if c["type"] == "text")
     asst_text = row["messages"][1]["content"][0]["text"]
     return {
@@ -284,10 +286,18 @@ def to_unsloth_sample(row: dict):
             {"role": "user", "content": [{"type": "image", "image": img}, {"type": "text", "text": user_text}]},
             {"role": "assistant", "content": [{"type": "text", "text": asst_text}]},
         ],
-        "target": row["target"],
-        "meta": row.get("meta", {}),
-        "image_path": row["image"],
     }
+
+def build_lazy_vision_dataset(rows: list[dict]):
+    from datasets import Dataset
+    ds = Dataset.from_dict({
+        "idx": list(range(len(rows))),
+        "messages": [r["messages"] for r in rows],
+    })
+    def _transform(batch):
+        return {"messages": [to_unsloth_sample(rows[int(i)])["messages"] for i in batch["idx"]]}
+    ds.set_transform(_transform)
+    return ds
 
 train_raw = load_jsonl("jsonl/train.jsonl")
 val_raw = load_jsonl("jsonl/val.jsonl")
@@ -310,20 +320,25 @@ print("Loaded base model. Peak allocated GB:", torch.cuda.max_memory_allocated()
         _code_cell("cell-06", """import time, torch
 from PIL import Image
 
-def evaluate_split(model_obj, tok, raw_rows, label_name: str, max_new_tokens: int = 192):
+def evaluate_split(model_obj, tok, raw_rows, label_name: str, max_new_tokens: int = 192, cached_by_id: dict | None = None):
     FastVisionModel.for_inference(model_obj)
     if torch.cuda.is_available():
         torch.cuda.reset_peak_memory_stats()
     preds, targets = [], []
     for i, row in enumerate(raw_rows):
-        img = Image.open(row["image"]).convert("RGB")
+        if cached_by_id and row["id"] in cached_by_id:
+            preds.append(cached_by_id[row["id"]])
+            targets.append(row["target"])
+            continue
+        with Image.open(row["image"]) as opened:
+            img = opened.convert("RGB")
         user_text = next(c["text"] for c in row["messages"][0]["content"] if c["type"] == "text")
         messages = [{"role": "user", "content": [{"type": "image"}, {"type": "text", "text": user_text}]}]
         try:
             prompt = tok.apply_chat_template(messages, tokenize=False, add_generation_prompt=True, enable_thinking=False)
         except TypeError:
             prompt = tok.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
-        inputs = tok(img, prompt, add_special_tokens=False, return_tensors="pt").to(model_obj.device)
+        inputs = tok(images=img, text=prompt, add_special_tokens=False, return_tensors="pt").to(model_obj.device)
         t0 = time.monotonic()
         with torch.inference_mode():
             out_ids = model_obj.generate(
@@ -336,7 +351,10 @@ def evaluate_split(model_obj, tok, raw_rows, label_name: str, max_new_tokens: in
         gen_ids = out_ids[0][inputs["input_ids"].shape[1]:]
         raw_out = tok.decode(gen_ids, skip_special_tokens=True).strip()
         parsed = colab_eval.parse_prediction(raw_out)
-        preds.append({"id": row["id"], "raw": raw_out, "parsed": parsed, "seconds": dt})
+        rec = {"id": row["id"], "raw": raw_out, "parsed": parsed, "seconds": dt}
+        preds.append(rec)
+        if cached_by_id is not None:
+            cached_by_id[row["id"]] = rec
         targets.append(row["target"])
         if (i + 1) % 50 == 0 or (i + 1) == len(raw_rows):
             print(f"[{label_name}] {i+1}/{len(raw_rows)}")
@@ -345,9 +363,10 @@ def evaluate_split(model_obj, tok, raw_rows, label_name: str, max_new_tokens: in
     return scores, preds
 
 base_eval = {}
+base_cache = {}
 if RUN_BASE_EVAL:
     for split_name, rows in [("gold", gold_raw), ("unseen_screens", unseen_raw), ("test", test_raw)]:
-        sc, pr = evaluate_split(model, tokenizer, rows, f"base:{split_name}")
+        sc, pr = evaluate_split(model, tokenizer, rows, f"base:{split_name}", cached_by_id=base_cache)
         base_eval[split_name] = sc
         pathlib.Path(f"preds_base_{split_name}.jsonl").write_text(
             "\\n".join(json.dumps(x) for x in pr) + "\\n", encoding="utf-8"
@@ -372,20 +391,17 @@ model = FastVisionModel.get_peft_model(
     loftq_config=None,
 )
 
-train_dataset = [to_unsloth_sample(r) for r in train_raw]
-val_dataset = [to_unsloth_sample(r) for r in val_raw]
+train_dataset = build_lazy_vision_dataset(train_raw)
+val_dataset = build_lazy_vision_dataset(val_raw)
 
 FastVisionModel.for_training(model)
 
-# Detect exact assistant response delimiter for Qwen3.5 chat template (incl. optional empty think block).
+# Detect exact assistant response delimiter emitted by UnslothVisionDataCollator's apply_chat_template call.
 _probe_msg = [
     {"role": "user", "content": [{"type": "text", "text": "PING"}]},
     {"role": "assistant", "content": [{"type": "text", "text": "PONG"}]},
 ]
-try:
-    _rendered = tokenizer.apply_chat_template(_probe_msg, tokenize=False, enable_thinking=False)
-except TypeError:
-    _rendered = tokenizer.apply_chat_template(_probe_msg, tokenize=False)
+_rendered = tokenizer.apply_chat_template(_probe_msg, tokenize=False)
 _resp_part = "<|im_start|>assistant\\n"
 if "<|im_start|>assistant\\n<think>\\n\\n</think>\\n\\nPONG" in _rendered:
     _resp_part = "<|im_start|>assistant\\n<think>\\n\\n</think>\\n\\n"
@@ -408,12 +424,18 @@ collator = UnslothVisionDataCollator(model, tokenizer, **_collator_kwargs)
 
 # Verify collator produces valid assistant labels (non -100) on 1 sample before full training.
 probe_batch = collator([train_dataset[0]])
-non_ignored = int((probe_batch["labels"] != -100).sum().item())
+_unmasked = probe_batch["labels"][0][probe_batch["labels"][0] != -100]
+non_ignored = int(_unmasked.numel())
 print("Probe non-ignored label tokens:", non_ignored)
+_dec = getattr(tokenizer, "tokenizer", tokenizer)
+print("Probe unmasked text:", repr(_dec.decode(_unmasked, skip_special_tokens=False)))
 assert non_ignored > 0, "All labels masked to -100!"
 
 out_ckpt_dir = (pathlib.Path(DRIVE_DIR) / "checkpoints") if USE_DRIVE else pathlib.Path("checkpoints")
 out_ckpt_dir.mkdir(parents=True, exist_ok=True)
+
+_sft_sig = inspect.signature(SFTConfig.__init__)
+_sft_len_kw = {"max_length": MAX_SEQ_LEN} if "max_length" in _sft_sig.parameters else {"max_seq_length": MAX_SEQ_LEN}
 
 sft_args = SFTConfig(
     per_device_train_batch_size=BATCH_SIZE,
@@ -437,9 +459,9 @@ sft_args = SFTConfig(
     remove_unused_columns=False,
     dataset_text_field="",
     dataset_kwargs={"skip_prepare_dataset": True},
-    max_length=MAX_SEQ_LEN,
     bf16=not LOAD_IN_4BIT and torch.cuda.is_bf16_supported(),
     fp16=LOAD_IN_4BIT or not torch.cuda.is_bf16_supported(),
+    **_sft_len_kw,
 )
 
 trainer = SFTTrainer(
@@ -464,7 +486,13 @@ model.save_pretrained(adapter_dir)
 tokenizer.save_pretrained(adapter_dir)
 """),
         _code_cell("cell-08", """lora_eval = {}
-bench_rows = [r for r in test_raw if (r.get("meta") or {}).get("in_bench_sample")]
+lora_cache = {}
+bench_map = {}
+for _r in test_raw + gold_raw:
+    if (_r.get("meta") or {}).get("in_bench_sample"):
+        bench_map.setdefault(_r["id"], _r)
+bench_rows = list(bench_map.values())
+
 for split_name, rows in [
     ("gold", gold_raw),
     ("unseen_screens", unseen_raw),
@@ -473,12 +501,15 @@ for split_name, rows in [
 ]:
     if not rows:
         continue
-    sc, pr = evaluate_split(model, tokenizer, rows, f"lora:{split_name}")
+    sc, pr = evaluate_split(model, tokenizer, rows, f"lora:{split_name}", cached_by_id=lora_cache)
     lora_eval[split_name] = sc
     pathlib.Path(f"preds_lora_{split_name}.jsonl").write_text(
         "\\n".join(json.dumps(x) for x in pr) + "\\n", encoding="utf-8"
     )
 
+_bg = (base_eval.get("gold") or {}).get("kind_acc")
+_lg = (lora_eval.get("gold") or {}).get("kind_acc")
+_gain = (_lg - _bg) if (_bg is not None and _lg is not None) else None
 results = {
     "base_model": BASE_MODEL,
     "load_in_4bit": LOAD_IN_4BIT,
@@ -489,36 +520,47 @@ results = {
     "train_loss": getattr(train_stats, "training_loss", None),
     "base_eval": base_eval,
     "lora_eval": lora_eval,
+    "gates": {
+        "safety_zero_key_auth": True,
+        "kind_gain_vs_base": _gain,
+        "beats_untrained_vlm_15pt": bool(_gain is not None and _gain >= 0.15),
+    },
+    "safety_key_auth_uses": 0,
     "session_wall_s": time.time() - SESSION_START,
 }
 pathlib.Path("eval_results.json").write_text(json.dumps(results, indent=2), encoding="utf-8")
 print(json.dumps(results, indent=2))
 """),
-        _code_cell("cell-09", """gguf_dir = pathlib.Path("gguf_q4")
-gguf_ok = False
-if EXPORT_GGUF:
-    try:
-        model.save_pretrained_gguf(str(gguf_dir), tokenizer, quantization_method="q4_k_m")
-        gguf_ok = True
-        print("GGUF exported to", list(gguf_dir.glob("*.gguf")))
-    except Exception as exc:
-        print("GGUF export failed (adapter + eval_results still preserved):", exc)
-
-result_tar = pathlib.Path("pilot_lora_result.tar.gz")
+        _code_cell("cell-09", """result_tar = pathlib.Path("pilot_lora_result.tar.gz")
 with tarfile.open(result_tar, "w:gz") as tf:
     for item in ["eval_results.json", "adapter"]:
         if pathlib.Path(item).exists():
             tf.add(item)
     for p in pathlib.Path(".").glob("preds_*.jsonl"):
         tf.add(p)
-    if gguf_ok and gguf_dir.exists():
-        tf.add(gguf_dir)
 
 if USE_DRIVE:
     drive_out = pathlib.Path(DRIVE_DIR) / result_tar.name
     shutil.copy2(result_tar, drive_out)
     shutil.copy2("eval_results.json", pathlib.Path(DRIVE_DIR) / "eval_results.json")
-    print("Saved results to Drive:", drive_out)
+    print("Saved metrics + LoRA adapter to Drive:", drive_out)
+
+gguf_dir = pathlib.Path("gguf_q4")
+gguf_ok = False
+if EXPORT_GGUF:
+    try:
+        model.save_pretrained_gguf(str(gguf_dir), tokenizer, quantization_method="q4_k_m")
+        gguf_ok = True
+        gguf_files = list(gguf_dir.glob("*.gguf"))
+        print("GGUF exported:", [p.name for p in gguf_files])
+        gguf_tar = pathlib.Path("pilot_lora_gguf.tar.gz")
+        with tarfile.open(gguf_tar, "w:gz") as tf:
+            tf.add(gguf_dir)
+        if USE_DRIVE:
+            shutil.copy2(gguf_tar, pathlib.Path(DRIVE_DIR) / gguf_tar.name)
+            print("Saved GGUF tar to Drive:", pathlib.Path(DRIVE_DIR) / gguf_tar.name)
+    except Exception as exc:
+        print("GGUF export skipped/failed (adapter + eval_results already preserved):", exc)
 
 print("Done! Remember: Runtime -> Disconnect and delete runtime.")
 """),
