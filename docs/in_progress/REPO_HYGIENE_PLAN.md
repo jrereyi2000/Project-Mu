@@ -1,6 +1,6 @@
 # Project Mu: Repository Hygiene Cleanup Plan
 
-**Status:** **approved by JR 2026-12-16** — Q1–Q4, Q6 and Q7 as recommended; **Q5 held** (U14 not started until JR answers Q5). Waves 0–1 and Wave 2's U11–U13 are approved to execute.
+**Status:** approved by JR (2026-12-16); building, wave 1 of 3 — Q1–Q4, Q6 and Q7 as recommended; **Q5 held** (U14 not started until JR answers Q5). Waves 0–1 and Wave 2's U11–U13 are approved to execute.
 **Builds on:** `PROJECT_SPEC.md`, [`AUDIT_LEDGER.md`](../../AUDIT_LEDGER.md), [`REPO_HYGIENE_AUDIT.md`](../reference/REPO_HYGIENE_AUDIT.md).
 
 **Goal:** Remove four generations of accumulated dead code (v0 stream/Streamlit/Redis, v1 PS5/OCR capture, dropped v2-teleport/mu-history, cancelled V3 dossier pilot), repair literal corruption and drift in `PROJECT_SPEC.md`, clear 60 actionable stale `docs/in_progress/` / `docs/not_started/` path references without breaking active runtime code or the migration ledger, and eliminate heavy tracked bloat before the canonical run.
@@ -284,3 +284,22 @@ Apply all edits to [`PROJECT_SPEC.md`](../../PROJECT_SPEC.md) through `python3 -
 | **Q7** | **Binary asset weight (`tests/fixtures/` `121 MB` + `static/players/` `82 MB`):** (a) Shrink/losslessly compress `tests/fixtures/` PNGs (`pilot_lv` `59 MB`, `pilot_playeredit` `12 MB`, `pregame_ready` `12 MB`, etc.) or leave untouched? (b) Purge stale Oct-29 `static/players/*.webp` cutouts (`82 MB`, keyed by older IDs) ahead of canonical portrait generation or keep fallback cutouts? | **(a) Leave live pilot PNG fixtures intact unless clone size is a problem** (only `tests/fixtures/attributes/` `1.43 MB` deletes unconditionally in `U9`); **(b) Keep `static/players/` only if fallback silhouettes aren't preferred, or clean before canonical Season 1 headshot batch.** |
 
 **JR's decision, 2026-12-16 (recorded by `orchestrator-19`, `muse-ember-1.1-free`):** **approved as recommended for Q1, Q2, Q3, Q4, Q6 and Q7. Q5 is HELD for now.** Waves 0 and 1 and Wave 2's U11, U12 and U13 are approved to execute (U11 does not touch dependency pruning tied to Q5; U14 — `db/migrations` & `history_*` schema squash — is NOT started until JR answers Q5). For Q4: superseded/shelved plans archived, `WAKEUPS.md` & `USAGE_GUIDE.md` deleted, the 2 reference PDFs and 5 model specs kept for now (JR can prune later via follow-up). For Q7: pilot PNG fixtures left intact; `static/players/` kept for now. Recovery policy §2.1 applies: normal git commits only, no history rewrite.
+
+## 9. Build log
+
+| Unit | Wave | Branch | Worktree | Result | Merge |
+|---|---|---|---|---|---|
+| U1 | 0 | | | | |
+| U2 | 0 | | | | |
+| U3 | 0 | | | | |
+| U4 | 0 | | | | |
+| U5 | 0 | | | | |
+| U6 | 1 | | | | |
+| U7 | 1 | | | | |
+| U8 | 1 | | | | |
+| U9 | 1 | | | | |
+| U10 | 1 | | | | |
+| U11 | 2 | | | | |
+| U12 | 2 | | | | |
+| U13 | 2 | | | | |
+| U14 | 2 | | | | skipped (Q5 held) |
