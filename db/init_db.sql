@@ -1757,7 +1757,7 @@ CREATE TABLE IF NOT EXISTS player_season_transitions (
 );
 CREATE INDEX IF NOT EXISTS player_season_transitions_status ON player_season_transitions (to_season, status);
 
--- Player progression engine (2027_01_08_player_progression.sql, engines/progression.py, docs/in_progress/PROGRESSION_PLAN.md).
+-- Player progression engine (2027_01_08_player_progression.sql, engines/progression.py, docs/done/PROGRESSION_PLAN.md).
 CREATE TABLE IF NOT EXISTS player_progression_history (
     id SERIAL PRIMARY KEY,
     season INT NOT NULL,
@@ -1831,7 +1831,7 @@ CREATE TABLE IF NOT EXISTS player_mileage (
     PRIMARY KEY (player_id, season)
 );
 
--- League Memory narrative search index (2027_01_10_league_memory.sql, newsroom/league_memory.py, docs/done/PRE_PC_WORK.md §9, docs/in_progress/V2_MASTER_PLAN.md V2.8).
+-- League Memory narrative search index (2027_01_10_league_memory.sql, newsroom/league_memory.py, docs/done/PRE_PC_WORK.md §9, docs/done/V2_MASTER_PLAN.md V2.8).
 CREATE TABLE IF NOT EXISTS league_memory (
     id SERIAL PRIMARY KEY,
     source_table VARCHAR(32) NOT NULL,
@@ -1849,7 +1849,7 @@ CREATE TABLE IF NOT EXISTS league_memory (
 CREATE INDEX IF NOT EXISTS idx_league_memory_source ON league_memory(source_table, source_id);
 CREATE INDEX IF NOT EXISTS idx_league_memory_season_week ON league_memory(season, week);
 
--- Personality plan tables (2027_01_09_personas.sql, docs/in_progress/PERSONALITY_PLAN.md §4, §9).
+-- Personality plan tables (2027_01_09_personas.sql, docs/done/PERSONALITY_PLAN.md §4, §9).
 CREATE TABLE IF NOT EXISTS persona_sliders (
     persona_type VARCHAR(32) NOT NULL CHECK (persona_type IN ('writer', 'gm', 'player', 'coach', 'owner', 'scout')),
     persona_id VARCHAR(64) NOT NULL,
@@ -1931,62 +1931,14 @@ CREATE TABLE IF NOT EXISTS persona_trait_history (
 );
 CREATE INDEX IF NOT EXISTS idx_persona_trait_history_lookup ON persona_trait_history (persona_type, persona_id);
 
--- Career totals from Madden's Career Stats lists (2026_12_26_player_career_totals.sql, pipeline/load_career_totals.py,
--- docs/done/HISTORY_BACKFILL_PLAN.md phase 1): one row per list row and category, in season_stat_lines column names.
-CREATE TABLE IF NOT EXISTS player_career_totals (
-    id SERIAL PRIMARY KEY,
-    captured_season INT NOT NULL,
-    captured_week INT,
-    capture_folder TEXT NOT NULL,
-    category VARCHAR(16) NOT NULL,
-    player_id INT REFERENCES players(id) ON DELETE SET NULL,
-    list_name TEXT NOT NULL,
-    position VARCHAR(8),
-    stats JSONB NOT NULL,
-    flags TEXT[] NOT NULL DEFAULT '{}',
-    loaded_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-CREATE UNIQUE INDEX IF NOT EXISTS player_career_totals_player
-    ON player_career_totals (captured_season, category, player_id) WHERE player_id IS NOT NULL;
-CREATE INDEX IF NOT EXISTS player_career_totals_by_player ON player_career_totals (player_id);
-
--- Generated 2026-2034 team arc (2026_12_28_history_team_arc.sql, engines/history_backfill/team_arc.py,
--- docs/done/HISTORY_BACKFILL_PLAN.md phase 2): `apply` writes source = 'SYNTH'; the season archive's rows stay 'CAPTURE'.
+-- Generated 2026-2034 history source columns (2026_12_28_history_team_arc.sql, 2026_12_30_history_player_rows.sql,
+-- 2026_12_31_awards_source.sql): `source` defaults to 'CAPTURE' and marks generated 2026-2034 rows 'SYNTH'; the
+-- season archive's rows stay 'CAPTURE'. The history backfill staging tables (player_career_totals, history_*) were
+-- dropped from db/init_db.sql in REPO_HYGIENE_PLAN Wave 2 U14 (JR Q5 conservative, 2026-12-16); the .sql migration
+-- files stay for existing databases' schema_migrations ledger (the read-only madden_2036 archive keeps its tables).
 ALTER TABLE league_seasons ADD COLUMN IF NOT EXISTS source VARCHAR(8) NOT NULL DEFAULT 'CAPTURE';
 ALTER TABLE team_season_results ADD COLUMN IF NOT EXISTS source VARCHAR(8) NOT NULL DEFAULT 'CAPTURE';
 ALTER TABLE coach_season_lines ADD COLUMN IF NOT EXISTS source VARCHAR(8) NOT NULL DEFAULT 'CAPTURE';
-CREATE TABLE IF NOT EXISTS history_candidates (
-    id SERIAL PRIMARY KEY,
-    seed INT NOT NULL,
-    objective DOUBLE PRECISION,
-    solver_status TEXT,
-    pins JSONB,
-    report JSONB,                                  -- verify() problems and the AFC playoff-loss offset
-    applied_at TIMESTAMPTZ,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-CREATE TABLE IF NOT EXISTS history_team_seasons (
-    candidate_id INT NOT NULL REFERENCES history_candidates(id) ON DELETE CASCADE,
-    season INT NOT NULL,
-    team_id INT NOT NULL REFERENCES teams(id),
-    wins INT NOT NULL,
-    losses INT NOT NULL,
-    ties INT NOT NULL DEFAULT 0,
-    points_for INT NOT NULL,
-    points_against INT NOT NULL,
-    division_place SMALLINT NOT NULL,
-    division_tiebreak TEXT,
-    conference_seed SMALLINT,
-    playoff_result VARCHAR(16) NOT NULL,
-    playoff_wins INT NOT NULL DEFAULT 0,
-    playoff_losses INT NOT NULL DEFAULT 0,
-    head_coach_id INT REFERENCES coaches(id) ON DELETE SET NULL,
-    gm_id INT,
-    PRIMARY KEY (candidate_id, season, team_id)
-);
-
--- Generated 2026-2034 player rows (2026_12_30_history_player_rows.sql, phase 3 apply): source = 'SYNTH'; the
--- players the backfill creates carry origin HISTORY (real 2026 players retired before 2035) or HISTORY_FILLIN.
 ALTER TABLE player_seasons ADD COLUMN IF NOT EXISTS source VARCHAR(8) NOT NULL DEFAULT 'CAPTURE';
 ALTER TABLE season_stats ADD COLUMN IF NOT EXISTS source VARCHAR(8) NOT NULL DEFAULT 'CAPTURE';
 ALTER TABLE season_stat_defense ADD COLUMN IF NOT EXISTS source VARCHAR(8) NOT NULL DEFAULT 'CAPTURE';
@@ -1997,42 +1949,7 @@ ALTER TABLE season_stat_puntreturn ADD COLUMN IF NOT EXISTS source VARCHAR(8) NO
 ALTER TABLE season_stat_blocking ADD COLUMN IF NOT EXISTS source VARCHAR(8) NOT NULL DEFAULT 'CAPTURE';
 ALTER TABLE season_stat_general ADD COLUMN IF NOT EXISTS source VARCHAR(8) NOT NULL DEFAULT 'CAPTURE';
 ALTER TABLE players ADD COLUMN IF NOT EXISTS origin VARCHAR(16);
--- generated 2026-2034 All-Pro teams (2026_12_31_awards_source.sql, engines/history_backfill/all_pro.py)
 ALTER TABLE awards ADD COLUMN IF NOT EXISTS source VARCHAR(8) NOT NULL DEFAULT 'CAPTURE';
-
--- Staged 2026-2034 player lines (2026_12_29_history_player_lines.sql, engines/history_backfill/players.py, phase 3):
--- nothing reaches the live player tables before JR approves a run.
-CREATE TABLE IF NOT EXISTS history_player_runs (
-    id SERIAL PRIMARY KEY,
-    seed INT NOT NULL,
-    team_arc_candidate INT,
-    report JSONB,
-    applied_at TIMESTAMPTZ,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-CREATE TABLE IF NOT EXISTS history_players (
-    run_id INT NOT NULL REFERENCES history_player_runs(id) ON DELETE CASCADE,
-    key TEXT NOT NULL,                             -- p<player id> | e<espn id> | f<n>
-    kind VARCHAR(8) NOT NULL,                      -- pool | vet | fillin
-    player_id INT REFERENCES players(id) ON DELETE SET NULL,
-    espn_id TEXT,
-    full_name TEXT NOT NULL,
-    player_name TEXT NOT NULL,
-    position VARCHAR(8) NOT NULL,
-    first_season INT,
-    PRIMARY KEY (run_id, key)
-);
-CREATE TABLE IF NOT EXISTS history_player_lines (
-    run_id INT NOT NULL REFERENCES history_player_runs(id) ON DELETE CASCADE,
-    key TEXT NOT NULL,
-    season INT NOT NULL,
-    team_id INT NOT NULL REFERENCES teams(id),
-    position VARCHAR(8) NOT NULL,
-    age INT,
-    years_of_experience INT,
-    stats JSONB NOT NULL,
-    PRIMARY KEY (run_id, key, season)
-);
 
 -- Coach of the Year race, rewritten per season by engines/coty_engine.py (2026_11_06_coty_scores.sql)
 CREATE TABLE IF NOT EXISTS coty_scores (
@@ -2278,7 +2195,7 @@ CREATE TABLE IF NOT EXISTS news_feed (
     hashtags TEXT[],
     post_shape VARCHAR(32),     -- the sampled social_writer.POST_SHAPES label (posts only; 2027_02_10)
     -- The write-time fact gate's verdict, set when an ARTICLE is saved (2027_02_30_fact_gate.sql;
-    -- docs/in_progress/ARTICLE_FACT_GATE_PLAN.md). NULL = not checked (rows before the gate).
+    -- docs/done/ARTICLE_FACT_GATE_PLAN.md). NULL = not checked (rows before the gate).
     fact_gate_status VARCHAR(16) CONSTRAINT news_feed_fact_gate_status_check
         CHECK (fact_gate_status IN ('clean', 'rewritten', 'flagged', 'skipped')),
     fact_gate JSONB             -- counts, contradicted claims and their evidence quotes, checker model; never the article
@@ -2669,7 +2586,7 @@ FOR EACH ROW
 EXECUTE FUNCTION sync_team_to_season_stats();
 
 -- player_id keys and the trigger that fills player_id on name-only inserts (old ingestion,
--- backfill); added on existing databases by db/migrations/2026_10_24_player_id_keys.py after the roster load
+-- backfill); added on existing databases by the 2026_10_24_player_id_keys migration (its .py script removed in U14) after the roster load
 
 CREATE OR REPLACE FUNCTION fill_player_id_from_roster() RETURNS trigger AS $$
 DECLARE
@@ -4148,7 +4065,7 @@ LEFT JOIN summed s ON s.season = c.season AND s.player_id = c.player_id;
 
 -- ---------------------------------------------------------------------------
 -- NFL weekly mirror (db/migrations/2027_02_27_nfl_mirror.sql,
--- docs/in_progress/NFL_WEEKLY_MIRROR_PLAN.md §2.1, §2.4)
+-- docs/done/NFL_WEEKLY_MIRROR_PLAN.md §2.1, §2.4)
 -- ---------------------------------------------------------------------------
 
 CREATE TABLE IF NOT EXISTS nfl_mirror_settings (    -- one row: is the mirror on, for which season, through which week
