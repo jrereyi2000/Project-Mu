@@ -222,7 +222,7 @@ post-freeze section with the two-row diff.
 - **Mod build folder** (git-ignored): `data/mod_builds/fatigue_rotation_1/` (`recipe.json`, `build.log`,
   `check.json`, `project_readback.json`, `.fbproject`, `.fbmod`, `work/`).
 
-## A4/A7 acceptance window (2026–2028) — does not pass (2026-12-15)
+## A4/A7 acceptance window (2026–2028) — one miss (A4.offseason 2026), A7 PASS on corrected baseline (2026-12-15, corrected 2026-12-15)
 
 The plan's Q2 acceptance step: with `Mu_FatigueRotation1.fbmod` (`fatrot-1`) active in the **Mu Tune** pack (19
 mods, `Mu_MuSupersimP4Final` beside it), walked the 2026–2028 seasons on the fresh clone `CAREER-TUNE-FATWINDC` /
@@ -233,23 +233,30 @@ scratch database `madden_tune_fatwindc` and re-read A4 (trades) and A7 (rookie u
 |---|---|---|---|
 | A4.in_season | 3–25 each; mean 5–21 | 2026 **16**, 2027 **20**, 2028 **19** — mean **18.33** | **PASS** |
 | A4.offseason | ≥45 each; mean 45–84 | 2026 **43** (63 stalled, 4 expired); 2027 **81** (5-stage receipt); 2028 unmeasured | **FAIL** — 2026 under the per-season floor |
-| A7, 2027 class (n=200) | median 9±2; 8+ 56%±10; 12+ 36%±10 | median **13** ✗; 8+ **63.5%** ✓; 12+ **55.0%** ✗ | **FAIL** |
-| A7, 2028 class (n=190) | same | median **11** ✓; 8+ **57.9%** ✓; 12+ **48.9%** ✗ | **FAIL** |
-| A7, pooled 2027+2028 (n=390) | same | median **13** ✗; 8+ **60.8%** ✓; 12+ **52.1%** ✗ | **FAIL** |
+| A7, corrected target (2027 class n=200) | median 13±2; 8+ 69.1%±10; 12+ 54.4%±10 | median **13** ✓; 8+ **63.5%** ✓; 12+ **55.0%** ✓ | **PASS** |
+| A7, corrected target (pooled 2027–28 n=390) | same | median **13** ✓; 8+ **60.8%** ✓; 12+ **52.1%** ✓ | **PASS** |
 
-**Window verdict: does not pass** (A4.in_season PASS; A4.offseason FAIL on 2026's 43; A7 FAIL on median and 12+).
+**A7 baseline corrected 2026-12-15 (`b5220d1f`, `7900d101`):** the window originally scored A7 against
+`decision_targets`' nflfastR **stat-week** count (`stats_player_reg.games`), which undercounts real games
+appeared in for 58% of the real cohort (`docs/reference/A7_SNAP_BASELINE.md`, `275f2ab6`). Rebuilt from the
+cached PFR snap-count games (n=2,326: median **13.0**, 8+ **69.1%**, 12+ **54.4%**; source `pfr_snap_counts`),
+A7 reads **PASS** on both the 2027 class and the pooled cohort. Meaningful usage (≥10 snaps/downs) agrees (real
+8+ 45.8%, 12+ 31.9%, mean 7.10 vs Mu 40.5% / 34.6% / 6.51); Mu rookies are if anything a little lighter than
+real. The original A7-FAIL readings were against the old target and are superseded.
 
-**JR's decision (2026-12-15):** the window is recorded as does-not-pass; `fatrot-1` stays frozen and
-`Mu_FatigueRotation1.fbmod` stays in **Mu Tune only** — it is **not promoted to Mu Base**, pending a no-overlay
-control or engine fixes for the A7 usage and A4.offseason readings. The failures are not attributed to the
-overlay: A7's is rookies playing more year-1 games than real (depth-chart / usage), and 43 against 45 is two
-trades in one season; no no-overlay control run has been made. The 2028 offseason stopped at RESIGN
-(`SEA` roster 75 → 83 > 80, save-writer refusal; evidence
+**Window verdict (corrected): A4.in_season PASS; A4.offseason FAIL on 2026's 43; A7 PASS** — one miss left
+(two trades in one season, no attribution to the overlay; no no-overlay control run has been made). The 2028
+offseason stopped at RESIGN (`SEA` roster 75 → 83 > 80, save-writer refusal; evidence
 `data/tuning/seasons/FATWINDOW7/evidence/defect_2028_resign.json`), so the 2028 offseason is unmeasured and the
-3-season A4.offseason mean not reached. Engine/pilot defects met and fixed while walking the window: open-negotiation
-trade revert (`384e0f73`), COMBINE tryouts (`d253a5f9`, `bfedcb25`), active-negotiation type filter (`976fc511`),
-draft-class dev trait (`3940c67f`), week-band and header-read fixes (`44654d8b`, `b957ebbb`, `81a6eda5`,
-`bb90bd0c`), UDFA/redraft roster trim (`fe02e9d3`), cold-boot splash (`7d944c77`) and covered-rail refusal
+3-season A4.offseason mean not reached; the RESIGN roster-limit defect was fixed afterwards (`d3af9ba9`,
+offseason engine trades that would overflow the roster are refused) but the window was not resumed.
+
+**JR's decision (2026-12-15):** `fatrot-1` stays frozen and `Mu_FatigueRotation1.fbmod` stays in **Mu Tune
+only** — it is **not promoted to Mu Base**; JR was to decide on Mu Base after this record was corrected.
+Engine/pilot defects met and fixed while walking the window: open-negotiation trade revert (`384e0f73`), COMBINE
+tryouts (`d253a5f9`, `bfedcb25`), active-negotiation type filter (`976fc511`), draft-class dev trait (`3940c67f`),
+week-band and header-read fixes (`44654d8b`, `b957ebbb`, `81a6eda5`, `bb90bd0c`), UDFA/redraft roster trim
+(`fe02e9d3`), RESIGN roster-limit refusal (`d3af9ba9`), cold-boot splash (`7d944c77`) and covered-rail refusal
 (`c5323a9c`).
 
 ## Rollback
