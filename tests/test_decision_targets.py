@@ -284,6 +284,9 @@ def test_build_targets_reads_csv_files_and_builds_tiers(tmp_path, monkeypatch):
                {"player_id": "p4", "games": 16, "recent_team": "AAA"}])
     write_csv("nflverse_trades.csv", ["season", "trade_id", "pfr_id", "trade_date"],
               [{"season": 2024, "trade_id": "1", "pfr_id": "P0", "trade_date": "2024-10-15"}])
+    for s in (2024, 2025):
+        write_csv(f"nflverse_snap_counts_{s}.csv",
+                  ["game_type", "game_id", "pfr_player_id", "offense_snaps", "defense_snaps", "st_snaps"], [])
 
     monkeypatch.setattr(D, "_get", lambda url, cache_name, refresh=False: files[cache_name])
     doc = D.build_targets([2024, 2025])
@@ -380,6 +383,9 @@ def test_build_targets_reads_cached_pfr_files_when_present(tmp_path, monkeypatch
     write_csv("nflverse_stats_player_reg_2025.csv", ["player_id", "games", "recent_team"],
               [{"player_id": "p0", "games": 16, "recent_team": "BBB"}])
     write_csv("nflverse_trades.csv", ["season", "trade_id", "pfr_id", "trade_date"], [])
+    for s in (2024, 2025):
+        write_csv(f"nflverse_snap_counts_{s}.csv",
+                  ["game_type", "game_id", "pfr_player_id", "offense_snaps", "defense_snaps", "st_snaps"], [])
 
     (tmp_path / "pfr_transactions_2024.html").write_text(
         "<ul class='page_index'><li><span>October 1, 2024</span>"
@@ -397,6 +403,104 @@ def test_build_targets_reads_cached_pfr_files_when_present(tmp_path, monkeypatch
     assert iss["rate"]["by_season"] == {"2024": 0.25}
     md = D.report_markdown(doc)
     assert "0.2500" in md and "No cached PFR" not in md
+
+
+def test_pfr_game_counts_by_player_counts_distinct_reg_games_with_any_snap():
+    rows = [
+        {"game_type": "REG", "game_id": "g1", "pfr_player_id": "PA",
+         "offense_snaps": 20, "defense_snaps": 0, "st_snaps": 0},
+        {"game_type": "REG", "game_id": "g1", "pfr_player_id": "PA",           # duplicate game_id
+         "offense_snaps": 0, "defense_snaps": 0, "st_snaps": 4},
+        {"game_type": "REG", "game_id": "g2", "pfr_player_id": "PA",
+         "offense_snaps": 0, "defense_snaps": 0, "st_snaps": 6},                # ST-only snap counts
+        {"game_type": "REG", "game_id": "g3", "pfr_player_id": "PA",
+         "offense_snaps": 0, "defense_snaps": 0, "st_snaps": 0},                # all-zero row ignored
+        {"game_type": "POST", "game_id": "p1", "pfr_player_id": "PA",
+         "offense_snaps": 30, "defense_snaps": 0, "st_snaps": 0},               # non-REG ignored
+        {"game_type": "REG", "game_id": "g4", "pfr_player_id": "",
+         "offense_snaps": 10, "defense_snaps": 0, "st_snaps": 0},               # no pfr id ignored
+    ]
+    assert D.pfr_game_counts_by_player(rows) == {"PA": 2}
+
+
+def test_build_targets_a7_uses_pfr_snap_counts_and_names_source(tmp_path, monkeypatch):
+    import csv
+
+    files = {}
+
+    def write_csv(name, fieldnames, rows):
+        p = tmp_path / name
+        p.parent.mkdir(parents=True, exist_ok=True)
+        with open(p, "w", newline="", encoding="utf-8") as fh:
+            w = csv.DictWriter(fh, fieldnames=fieldnames)
+            w.writeheader()
+            w.writerows(rows)
+        files[name] = str(p)
+
+    write_csv("nflverse_games.csv",
+              ["season", "game_type", "week", "gameday", "home_team", "away_team", "home_coach", "away_coach"],
+              [{"season": 2024, "game_type": "REG", "week": 1, "gameday": "2024-09-08",
+                "home_team": "AAA", "away_team": "BBB", "home_coach": "C1", "away_coach": "C2"}])
+    # pD has no pfr_id in players.csv; its linked draft pick carries pfr_player_id instead.
+    write_csv("nflverse_players.csv", ["gsis_id", "birth_date", "position", "pfr_id"],
+              [{"gsis_id": "pA", "birth_date": "2001-01-01", "position": "WR", "pfr_id": "PA"},
+               {"gsis_id": "pB", "birth_date": "2001-01-01", "position": "OT", "pfr_id": "PB"},
+               {"gsis_id": "pC", "birth_date": "2001-01-01", "position": "QB", "pfr_id": "PC"},
+               {"gsis_id": "pD", "birth_date": "2001-01-01", "position": "TE", "pfr_id": ""},
+               {"gsis_id": "pE", "birth_date": "2001-01-01", "position": "WR", "pfr_id": "PE"}])
+    write_csv("nflverse_draft_picks.csv",
+              ["gsis_id", "season", "round", "games", "seasons_started", "w_av", "probowls", "position",
+               "pfr_player_id"],
+              [{"gsis_id": "pA", "season": 2024, "round": 1, "games": 17, "seasons_started": 3,
+                "w_av": 60, "probowls": 2, "position": "WR", "pfr_player_id": ""},
+               {"gsis_id": "pB", "season": 2024, "round": 1, "games": 17, "seasons_started": 3,
+                "w_av": 60, "probowls": 2, "position": "OT", "pfr_player_id": ""},
+               {"gsis_id": "pC", "season": 2024, "round": 2, "games": 17, "seasons_started": 2,
+                "w_av": 30, "probowls": 1, "position": "QB", "pfr_player_id": ""},
+               {"gsis_id": "pD", "season": 2024, "round": 3, "games": 17, "seasons_started": 1,
+                "w_av": 10, "probowls": 0, "position": "TE", "pfr_player_id": "PD"},
+               {"gsis_id": "pE", "season": 2024, "round": 8, "games": 17, "seasons_started": 0,
+                "w_av": 0, "probowls": 0, "position": "WR", "pfr_player_id": ""}])
+    for s in range(D.ROSTER_FIRST, 2026):
+        write_csv(f"nflverse_roster_{s}.csv", ["gsis_id", "season", "status", "position"],
+                  [{"gsis_id": f"p{x}", "season": s, "status": "ACT", "position": "WR"}
+                   for x in "ABCDE"] if s >= 2024 else [])
+    write_csv("nflverse_stats_player_reg_2024.csv", ["player_id", "games", "recent_team"],
+              [{"player_id": f"p{x}", "games": 17, "recent_team": "AAA"} for x in "ABCDE"])
+    write_csv("nflverse_stats_player_reg_2025.csv", ["player_id", "games", "recent_team"],
+              [{"player_id": f"p{x}", "games": 17, "recent_team": "AAA"} for x in "ABCDE"])
+    write_csv("nflverse_trades.csv", ["season", "trade_id", "pfr_id", "trade_date"], [])
+    snap_rows = []
+    for pfr, n_games in (("PA", 13), ("PB", 17), ("PC", 10), ("PD", 6), ("PE", 17)):
+        for i in range(n_games):
+            snap_rows.append({"game_type": "REG", "game_id": f"{pfr}-{i}", "pfr_player_id": pfr,
+                              "offense_snaps": 20, "defense_snaps": 0, "st_snaps": 0})
+    # Non-REG and all-zero rows for PA must not add games: PA stays at 13 (ST-only g13 included below).
+    snap_rows.append({"game_type": "POST", "game_id": "PA-POST", "pfr_player_id": "PA",
+                      "offense_snaps": 20, "defense_snaps": 0, "st_snaps": 0})
+    snap_rows.append({"game_type": "REG", "game_id": "PA-ZERO", "pfr_player_id": "PA",
+                      "offense_snaps": 0, "defense_snaps": 0, "st_snaps": 0})
+    snap_rows.append({"game_type": "REG", "game_id": "PA-ST", "pfr_player_id": "PA",
+                      "offense_snaps": 0, "defense_snaps": 0, "st_snaps": 5})
+    write_csv("nflverse_snap_counts_2024.csv",
+              ["game_type", "game_id", "pfr_player_id", "offense_snaps", "defense_snaps", "st_snaps"],
+              snap_rows)
+    write_csv("nflverse_snap_counts_2025.csv",
+              ["game_type", "game_id", "pfr_player_id", "offense_snaps", "defense_snaps", "st_snaps"], [])
+
+    monkeypatch.setattr(D, "_get", lambda url, cache_name, refresh=False: files[cache_name])
+    doc = D.build_targets([2024, 2025])
+    ru = doc["rookie_usage"]
+    # Skill picks rounds 1-7: pA=14 (13 + ST-only), pC=10, pD=6 -> n=3; OL pB and round-8 pE excluded.
+    assert ru["n"] == 3
+    assert ru["median_games"] == 10.0
+    assert ru["share_8plus"] == round(2 / 3, 3)
+    assert ru["share_12plus"] == round(1 / 3, 3)
+    assert ru["source"] == "pfr_snap_counts"
+    assert doc["meta"]["rookie_usage_source"]["source"] == "pfr_snap_counts"
+    assert "pfr_snap_counts" in doc["meta"]["source"]
+    md = D.report_markdown(doc)
+    assert "PFR snap-count games" in md and "pfr_snap_counts" in md
 
 
 def test_pfr_classifier_m3_m3396_n3_and_season_band_precision_and_cache_dirs(tmp_path, monkeypatch):

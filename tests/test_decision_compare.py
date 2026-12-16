@@ -24,7 +24,7 @@ def targets():
         "team_movement": {"rate": {"median": 0.249, "lo": 0.179, "hi": 0.265}},
         "draft_by_round": {str(r): {"share_started_2plus": v} for r, v in
                            zip(range(1, 8), (0.85, 0.65, 0.48, 0.34, 0.31, 0.15, 0.11))},
-        "rookie_usage": {"median_games": 9.0, "share_8plus": 0.56, "share_12plus": 0.36},
+        "rookie_usage": {"median_games": 13.0, "share_8plus": 0.691, "share_12plus": 0.544},
     }
 
 
@@ -88,7 +88,7 @@ def observed(**over):
         "movement_pairs": pairs,
         "draft_by_round": {str(r): {"n": 30, "games_median": 50, "share_started_2plus": v}
                            for r, v in zip(range(1, 8), (0.85, 0.65, 0.48, 0.34, 0.31, 0.15, 0.11))},
-        "rookie_usage": {"n": 200, "median_games": 9.0, "share_8plus": 0.56, "share_12plus": 0.36},
+        "rookie_usage": {"n": 200, "median_games": 13.0, "share_8plus": 0.691, "share_12plus": 0.544},
         "player_inflow": inflow(),
         "data": {"regular_weeks_run": 18, "completed_games": 285},
     }
@@ -1163,11 +1163,19 @@ def test_draft_monotonic_gate():
 
 
 def test_rookie_shares_and_median():
-    obs = observed(rookie_usage={"n": 200, "median_games": 11.5, "share_8plus": 0.45,
-                                 "share_12plus": 0.36})
+    # Targets are PFR snap-count games appeared in (M-5064): median 13, 8+ 69.1%, 12+ 54.4%.
+    obs = observed(rookie_usage={"n": 200, "median_games": 15.5, "share_8plus": 0.58,
+                                 "share_12plus": 0.53})
     rep = C.compare_decisions(obs, targets())
     assert _gate(rep, "A7.median_games").verdict == C.FAIL      # 2.5 out > 2
-    assert _gate(rep, "A7.share_8plus").verdict == C.FAIL        # 11 points out > 10
+    assert _gate(rep, "A7.share_8plus").verdict == C.FAIL        # 11.1 points out > 10
+    assert _gate(rep, "A7.share_12plus").verdict == C.PASS
+    # The corrected Mu pooled reading (13 / 60.8% / 52.1%) now sits inside the band.
+    obs = observed(rookie_usage={"n": 390, "median_games": 13.0, "share_8plus": 0.608,
+                                 "share_12plus": 0.521})
+    rep = C.compare_decisions(obs, targets())
+    assert _gate(rep, "A7.median_games").verdict == C.PASS
+    assert _gate(rep, "A7.share_8plus").verdict == C.PASS
     assert _gate(rep, "A7.share_12plus").verdict == C.PASS
 
 

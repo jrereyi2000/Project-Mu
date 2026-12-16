@@ -7,6 +7,21 @@ read-only SELECTs on the PC-1 Postgres scratch database `madden_tune_fatwindc` (
 2028 complete 285-game seasons). No PC, Madden, MMC or EA access. `frozen.json` sha256 remained
 `a08fda1a…` (2,530 constants, 15 freezes). `docs/not_started/A7_ROOKIE_USAGE_PLAN.md` is not edited.
 
+> **Update 2026-12-15 — M-5064 (`builder-242`, `deepseek-v4.1-flash`).** The A7 real baseline is now built
+> from these cached PFR snap-count games in `engines/tuning/decision_targets.py`: `rookie_usage` reads
+> distinct regular-season (REG) games with any snap for the same drafted-skill-rookie cohort (2015–2025,
+> linemen excluded), giving **n=2,326, median 13, 8+ 69.1%, 12+ 54.4%**, and both the target's
+> `rookie_usage` block and `meta.rookie_usage_source` name the source `pfr_snap_counts`. No other target,
+> gate, threshold or `frozen.json` row changed. Read-only re-read on `madden_tune_fatwindc` with the
+> corrected targets (`engines.tuning.decision_compare --no-write`): **2027 class n=200** median 13 PASS,
+> 8+ 63.5% PASS, 12+ 55.0% PASS; **2028 report (pooled 2027–2028 n=390)** median 13 PASS, 8+ 60.8% PASS,
+> 12+ 52.1% PASS — all three A7 gates in band on both runs (overall verdicts unchanged by this baseline fix:
+> 2027 FAIL with 3 pass / 1 fail / 4 incomplete / 28 not measured; 2028 FAIL with 15 pass / 16 fail /
+> 1 incomplete / 4 not measured). The A7 plan was shelved (not approved; not to be executed): see
+> `docs/not_started/A7_ROOKIE_USAGE_PLAN.md`. The tables below are the original M-5053 report and keep
+> their historical values; the `decision_targets.json` check line now compares against the snap-count
+> target (`source pfr_snap_counts`, matches True).
+
 **Reproduce**
 
 ```bash
@@ -115,7 +130,7 @@ Games field vs games appeared in: `stats_player_reg.games` < PFR snap games for 
 | A7 stat games, no K/P | 2283 | 9 | 8.15 | 363 (15.9%) | 55.0% | 35.3% | 11.8% |
 | PFR snap games, no K/P | 2283 | 12 | 10.31 | 293 (12.8%) | 68.6% | 53.7% | 27.6% |
 
-`decision_targets.json` rookie_usage check: target n=2326, median=9.0, 8+=55.8%, 12+=36.4% — recomputed A7 stat baseline matches: **True**.
+`decision_targets.json` rookie_usage check: target n=2326, median=13.0, 8+=69.1%, 12+=54.4% (source pfr_snap_counts) — recomputed A7 pfr_snap_counts baseline matches: **True**.
 
 ### Real usage metrics (PFR snaps)
 

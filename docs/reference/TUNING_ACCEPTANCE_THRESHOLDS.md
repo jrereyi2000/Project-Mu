@@ -386,10 +386,16 @@ in-season (`ticks 1–23`):
 
 ### A7. Rookie usage
 
-Skill positions with recorded stats (linemen have no stat line and are excluded): **n = 2,326**, median **9**
-games, **56%** with 8+ games, **36%** with 12+.
+Drafted skill rookies 2015–2025 (linemen have no stat line and are excluded): **n = 2,326**, median **13**
+games appeared in, **69%** with 8+ games, **54%** with 12+.
 
-- **Gate:** shares within ±10 points; median within ±2 games.
+- **Real source:** PFR snap counts (`pfr_snap_counts`; cached `nflverse_snap_counts_2015..2025.csv` in
+  `data/history/.cache/`), counting distinct regular-season (REG) games with any recorded snap
+  (offense + defense + special teams > 0) for the same A7 cohort. The earlier 9 / 56% / 36% figures were
+  nflfastR `stats_player_reg.games` (stat-weeks, not games appeared in) and are superseded
+  (M-5064, JR 2026-12-15); `decision_targets.json` names the source in `meta.rookie_usage_source` and
+  `rookie_usage.source`, reproducible with `python3 -m tools.a7_snap_baseline --skip-mu`.
+- **Gate:** shares within ±10 points; median within ±2 games (unchanged).
 - **Mu source:** year-1 games from the game/stat tables.
 - **Primary suspect:** `depth_chart_engine` `close_score_window`; `development_opportunity` config.
 

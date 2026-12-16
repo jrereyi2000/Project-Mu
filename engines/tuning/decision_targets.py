@@ -15,7 +15,9 @@ Sources (nflverse releases through engines.history_backfill.sources._get and its
   draft_picks/draft_picks.csv             who was drafted, pick outcomes (games, wAV, seasons started)
   schedules/games.csv                     home_coach / away_coach -> HC changes; game dates -> season windows
   trades/trades.csv                       every trade, one row per asset, grouped by trade_id
-  stats_player/stats_player_reg_<season>.csv   games played (rookie usage, team movement)
+  stats_player/stats_player_reg_<season>.csv   games played (team movement)
+  snap_counts/snap_counts_<season>.csv    PFR snap counts -> A7 rookie games appeared in
+                                          (distinct REG games with any snap; source pfr_snap_counts)
 
 Career length is measured two ways, and the difference matters:
   seasons_active  distinct seasons on a roster with an active status (ACT/RES/DEV/PUP/SUS/RSN/NWT), excluding
@@ -98,6 +100,46 @@ def share_at_least(values, threshold):
     if not vals:
         return None
     return round(sum(1 for v in vals if v >= threshold) / len(vals), 3)
+
+
+# ---------------------------------------------------------------- A7 PFR snap-count games
+# JR 2026-12-15 (M-5064): A7 measures games APPEARED IN. The old source (stats_player_reg.games)
+# is nflfastR's stat-week count and undercounted games appeared in for 1,349/2,326 rookies
+# (docs/reference/A7_SNAP_BASELINE.md, M-5053). A7 now counts distinct regular-season games with
+# any recorded snap from the cached PFR snap-count CSVs (source pfr_snap_counts).
+SNAP_GAMES_SOURCE = "pfr_snap_counts"
+SNAP_GAME_DEFINITION = ("distinct regular-season (REG) games with any recorded snap "
+                        "(offense_snaps + defense_snaps + st_snaps > 0)")
+
+
+def pfr_game_counts_by_player(rows):
+    """{pfr_player_id: distinct REG game count with any snap} from PFR snap-count rows."""
+    games = {}
+    for r in rows:
+        if str(r.get("game_type") or "").upper() != "REG":
+            continue
+        pfr = r.get("pfr_player_id")
+        game_id = r.get("game_id")
+        if not pfr or not game_id:
+            continue
+        snaps = 0.0
+        for key in ("offense_snaps", "defense_snaps", "st_snaps"):
+            try:
+                snaps += float(r.get(key) or 0)
+            except (TypeError, ValueError):
+                pass
+        if snaps > 0:
+            games.setdefault(str(pfr), set()).add(str(game_id))
+    return {pfr: len(ids) for pfr, ids in games.items()}
+
+
+def load_pfr_snap_games(seasons, path_fn):
+    """{season: {pfr_player_id: distinct REG games with any snap}} from PFR snap-count CSVs."""
+    out = {}
+    for season in seasons:
+        with open(path_fn(season), newline="", encoding="utf-8", errors="replace") as fh:
+            out[season] = pfr_game_counts_by_player(csv.DictReader(fh))
+    return out
 
 
 def season_band(per_season):
@@ -918,12 +960,13 @@ def build_targets(seasons=None, cache_refresh=False, pfr_dir=None):
         coach_rows.append((s, w, r.get("away_team"), r.get("away_coach")))
     coach_between, coach_mid = coach_changes(coach_rows, seasons)
 
-    # --- players: birth dates and positions
+    # --- players: birth dates, positions and PFR ids
     players_by_id = {}
     for r in rows(path("players", "players.csv")):
         gid = r.get("gsis_id")
         if gid:
-            players_by_id[gid] = {"birth": r.get("birth_date"), "position": r.get("position")}
+            players_by_id[gid] = {"birth": r.get("birth_date"), "position": r.get("position"),
+                                  "pfr": r.get("pfr_id")}
 
     # --- drafted pool and pick outcomes
     picks = rows(path("draft_picks", "draft_picks.csv"))
@@ -943,7 +986,9 @@ def build_targets(seasons=None, cache_refresh=False, pfr_dir=None):
             continue
         drafted[gid] = {"round": rnd, "season": season, "games": games_n, "started": started, "w_av": wav,
                         "probowls": probowls,
-                        "position": r.get("position") or (players_by_id.get(gid) or {}).get("position")}
+                        "position": r.get("position") or (players_by_id.get(gid) or {}).get("position"),
+                        "pfr": ((players_by_id.get(gid) or {}).get("pfr")
+                                or r.get("pfr_player_id"))}
 
     # --- rosters: career length, the definition that reproduces the published "~3 years"
     def roster_rows():
@@ -995,19 +1040,24 @@ def build_targets(seasons=None, cache_refresh=False, pfr_dir=None):
     movement_players = season_band({s: movement_moved.get(s, 0) for s in seasons[1:]})
     movement_tier_pairs = real_movement_tiers(seasons, per_season_team, drafted)
 
-    # --- rookie usage: games in a rookie's first season, skill positions only (linemen have no stat line)
+    # --- rookie usage: games appeared in (PFR snap counts, any snap) in a rookie's first season,
+    # skill positions only (linemen have no stat line), rounds 1-7, same A7 cohort as decision_compare.
+    snap_games = load_pfr_snap_games(
+        seasons, lambda s: path("snap_counts", f"snap_counts_{s}.csv"))
     rookie_games = []
     for gid, rec in drafted.items():
         s = rec["season"]
-        if s not in seasons or group_of(rec.get("position")) in (None, "OL"):
+        if (s not in seasons or rec["round"] not in range(1, 8)
+                or group_of(rec.get("position")) in (None, "OL")):
             continue
-        team_games = per_season_team.get(s) or {}
-        rookie_games.append(team_games[gid][1] if gid in team_games else 0)
+        rookie_games.append(snap_games.get(s, {}).get(rec.get("pfr"), 0))
     rookie_usage = {
         "n": len(rookie_games),
         "median_games": band(rookie_games).get("median"),
         "share_8plus": share_at_least(rookie_games, 8),
         "share_12plus": share_at_least(rookie_games, 12),
+        "source": SNAP_GAMES_SOURCE,
+        "games_definition": SNAP_GAME_DEFINITION,
     }
 
     # --- draft outcomes by round (classes with at least three seasons to establish)
@@ -1066,7 +1116,13 @@ def build_targets(seasons=None, cache_refresh=False, pfr_dir=None):
 
     return {
         "meta": {
-            "source": "nflverse releases: rosters, players, draft_picks, schedules, trades, stats_player (reg)",
+            "source": "nflverse releases: rosters, players, draft_picks, schedules, trades, stats_player (reg), "
+                      "snap_counts (pfr_snap_counts for A7 games)",
+            "rookie_usage_source": {
+                "source": SNAP_GAMES_SOURCE,
+                "game_definition": SNAP_GAME_DEFINITION,
+                "reproduce": "python3 -m tools.a7_snap_baseline --skip-mu",
+            },
             "seasons": seasons,
             "career_window": f"careers ending {min(seasons)}-{max(seasons) - 1}",
             "career_definition": "distinct seasons on a roster with an active status (ACT/RES/DEV/PUP/SUS/RSN/NWT); "
@@ -1246,9 +1302,12 @@ def report_markdown(doc):
 
     ru = doc.get("rookie_usage") or {}
     if ru.get("n"):
-        L += ["", "## Rookie usage (first season, skill positions with recorded stats)", "",
+        L += ["", "## Rookie usage (first season, skill positions; PFR snap-count games)", "",
               f"n={ru['n']}  ·  median games {ru['median_games']}  ·  "
-              f"share with 8+ games {ru['share_8plus']:.0%}  ·  12+ games {ru['share_12plus']:.0%}"]
+              f"share with 8+ games {ru['share_8plus']:.0%}  ·  12+ games {ru['share_12plus']:.0%}",
+              "", f"Games source: `{ru.get('source', SNAP_GAMES_SOURCE)}` — "
+              f"{ru.get('games_definition', SNAP_GAME_DEFINITION)}; drafted skill rookies, linemen excluded "
+              "(same cohort as A7)."]
 
     iss = doc.get("in_season_signings") or {}
     if iss:

@@ -1,12 +1,14 @@
 """Real snap-count baseline for the A7 rookie-usage question (offline, read-only).
 
-Report-only diagnostic for HANDOFF M-5053 (builder-241). The A7 gate compares Mu's year-1
-games played for drafted skill rookies with a real 2015-2025 baseline built from nflverse
-`stats_player_reg_<season>.csv` `games` (n=2,326: median 9, 8+ 55.8%, 12+ 36.4%). That file
-has no snap counts, and its `games` field is nflfastR's stat-week count, not games appeared in.
-This tool downloads nflverse's PFR snap-count release (2015-2025) into the same git-ignored
-cache `engines/tuning/targets.py` / `decision_targets.py` use (`data/history/.cache`, names
-`nflverse_snap_counts_<season>.csv`) and builds the real usage baseline:
+Report-only diagnostic for HANDOFF M-5053 (builder-241). It showed the old A7 real baseline
+(nflverse `stats_player_reg_<season>.csv` `games`: n=2,326, median 9, 8+ 55.8%, 12+ 36.4%)
+was nflfastR's stat-week count, not games appeared in. `decision_targets.py` now builds the
+A7 target from PFR snap-count games (M-5064, source pfr_snap_counts: n=2,326, median 13,
+8+ 69.1%, 12+ 54.4%), and this tool's `targets_check` verifies that target against the same
+cached snap counts when its source is `pfr_snap_counts`. It downloads nflverse's PFR
+snap-count release (2015-2025) into the same git-ignored cache `engines/tuning/targets.py` /
+`decision_targets.py` use (`data/history/.cache`, names `nflverse_snap_counts_<season>.csv`)
+and builds the real usage baseline:
 
   * games from PFR snap rows (distinct REG games with any snap) vs the A7 `stats_player_reg`
     games field;
@@ -605,8 +607,8 @@ def render_markdown(real, mu, targets_check):
     t = targets_check
     L.append(f"\n`decision_targets.json` rookie_usage check: target n={t.get('n')}, "
              f"median={t.get('median_games')}, 8+={fmt_pct(t.get('share_8plus'))}, "
-             f"12+={fmt_pct(t.get('share_12plus'))} — recomputed A7 stat baseline matches: "
-             f"**{t['matches']}**.")
+             f"12+={fmt_pct(t.get('share_12plus'))} (source {t.get('source')}) — recomputed A7 "
+             f"{t.get('source')} baseline matches: **{t['matches']}**.")
 
     L += ["", "### Real usage metrics (PFR snaps)", ""]
     u = real["usage"]
@@ -813,15 +815,17 @@ def main(argv=None):
     if args.targets and os.path.exists(args.targets):
         with open(args.targets, encoding="utf-8") as fh:
             target_doc = json.load(fh).get("rookie_usage") or {}
-    stat = real["games"]["stat_games"]
+    target_source = target_doc.get("source") or "stats_player_reg"
+    checked = real["games"]["snap_games"] if target_source == "pfr_snap_counts" else real["games"]["stat_games"]
     targets_check = {
+        "source": target_source,
         "n": target_doc.get("n"), "median_games": target_doc.get("median_games"),
         "share_8plus": target_doc.get("share_8plus"), "share_12plus": target_doc.get("share_12plus"),
         "matches": all(
             target_doc.get(k) is not None
             and abs(float(target_doc[k]) - float(round(v, 3) if isinstance(v, float) else v)) < 1e-9
-            for k, v in (("n", stat["n"]), ("median_games", stat["median"]),
-                         ("share_8plus", stat["share_8plus"]), ("share_12plus", stat["share_12plus"]))
+            for k, v in (("n", checked["n"]), ("median_games", checked["median"]),
+                         ("share_8plus", checked["share_8plus"]), ("share_12plus", checked["share_12plus"]))
         ),
     }
     mu = {}

@@ -5,6 +5,11 @@ constant, engine, migration or `frozen.json` change. Offline: read-only queries 
 scratch database `madden_tune_fatwindc` (2026–2028 loaded; 2027 and 2028 complete 285-game seasons), no PC,
 Madden, MMC or EA access. `frozen.json` sha256 remained `a08fda1a…` (2,530 constants, 15 freezes).
 
+> **Update 2026-12-15 (M-5064):** the A7 real baseline has been corrected to PFR snap-count games appeared
+> in — n=2,326, median 13, 8+ 69.1%, 12+ 54.4% (`docs/reference/A7_SNAP_BASELINE.md`). The 9 / 55.8% /
+> 36.4% baseline from `stats_player_reg.games` quoted in this report is the superseded stat-week count, so
+> the +15.7-point 12+ gap is definitional; this report is kept as the historical M-5033 diagnosis.
+
 **Reproduce**
 
 ```bash
