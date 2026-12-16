@@ -409,7 +409,7 @@ are written when the relationship forms in a written week.
   2027 season **over NBA 2K** (JR 2026-12-16): Davis, Zay and Deshawn
   are a gaming group and Davis is the best of them; one night they need
   a fourth to run 2-on-2s and Deshawn brings in the freshman. George is
-  an absolute sweat and waxes Trey; Trey keeps running it back, and
+  an absolute sweat and waxes Trey; Trey refuses to be fine losing to a freshman and keeps demanding rematches, and
   that is how they become friends →
   after the Mater Dei title-game interception, Davis is first to him on
   the sideline → brothers through 2028 and the 49–42 title → distance
@@ -417,7 +417,7 @@ are written when the relationship forms in a written week.
   from 2034. *George's side:* through 2027 he thinks Davis puts up with
   him; *misread*. He has never said thank you, because he assumes Davis
   knows — **right**.
-- **Deshawn Price** (best friend — TBD-JR) — *facts:* friends from
+- **Deshawn Price** (**best friend**, JR 2026-12-16) — *facts:* friends from
   before the fame; slot receiver, one class ahead; first of the circle
   after Davis and Zay graduate; one of the few who know how hard he
   works; brings George into the 2K group in 2027. *George's side:*
