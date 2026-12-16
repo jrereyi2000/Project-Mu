@@ -82,7 +82,7 @@ nickname. There is no "hates" list.
 | Character | Primary media/fan | Secondaries | Number | Locker room | Origin |
 |---|---|---|---|---|---|
 | **Franklin** | **"Deuce"** (level 2 — crowd chant) | **"KF2"** (level 3 — media/merch) | Deuce / KF2 (22/2) | K-Von | The number: 22 in college, 2 in the pros, with the two-star grade as the origin he owns; KF2 is initials + pro number (the CJ2K pattern). He normally goes by Ka'Von; no third name. |
-| **Davis** | **"Six"** (level 4 — widely used) | **TD** (fans/media only; FIXED-JR 2026-12-16) | "Six" from 2030 | Trey (no "T": that is Terrell Johnson's) | He wears 8 as a freshman (2029), switches to **6** as a sophomore (2030), and after a scoring run a fan account posts "every time he touches it, it's six." Gated on the performance, not the number alone. |
+| **Davis** | **"Six"** (level 4 — widely used) | **TD** (fans/media only; FIXED-JR 2026-12-16) | "Six" from 2030 | Trey (never "T") | He wears 8 as a freshman (2029), switches to **6** as a sophomore (2030), and after a scoring run a fan account posts "every time he touches it, it's six." Gated on the performance, not the number alone. |
 | **Crawford** | **"Apollo"** (level 5 public, not family) | **"King George"** (level 2 — fan; unacknowledged until MVP + Super Bowl in one season); GC10 (level 2 — shorthand) | GC10 (10) | G, later Cap; family: George | A USC locker-room joke after he shadowboxes: "Apollo Creed over here." A sports writer hears it, assumes the god of archery, and writes how fitting it is; the public believes it. The room knows the boxing origin; teammates tell the real story later. Family says George; friends say G. |
 | **Whitfield** | — | — | — | Whit | No nickname; the coach goes by Coach or Whit. |
 

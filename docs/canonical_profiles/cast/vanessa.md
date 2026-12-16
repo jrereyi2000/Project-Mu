@@ -56,7 +56,7 @@ The calm centre of a loud family, running a classroom and a fame calendar with o
 | Terrell Davis | husband | a partner, not an operations manager | his volume; her silence | married |
 | Trey'mane Davis | son | to keep him a person, not a brand | his image management | close |
 | Ruth Davis | mother-in-law | to be let in to help | pride on both sides | close |
-| Terrell Johnson | second son | to feed him | he never asks for anything | fond |
+| Isaiah Johnson | second son | to feed him | he never asks for anything | fond |
 | the agent | counterpart | the calendar | her client is also Vanessa's son | wary respect |
 
 ## Arc — Book One

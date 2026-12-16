@@ -47,7 +47,7 @@ needed in Book One; **P2** = later books / phone-only voices.
 |---|---|---|---|---|---|
 | P0 | `terrell` | Terrell Davis | father, HOF RB | profile §Parents | the loudest man on the couch; the foundation |
 | P0 | `vanessa` | Vanessa Davis | mother, teacher | profile §Parents | fame logistics, the sketchbooks |
-| P0 | `terrell-johnson` | Terrell "T" Johnson | best friend, CB | profile §Friends | the forty-yard argument; Mountain West |
+| P0 | `isaiah-johnson` | Isaiah "Zay" Johnson | best friend, CB | profile §Friends | the forty-yard argument; Mountain West |
 | P0 | `kameron-ellis` | Kameron Ellis | Mater Dei CB, rival | profile | the title-game measuring stick |
 | P0 | `delgado` | Coach Delgado | Santa Margarita OC/QB coach | Crawford profile | coaches both Davis and Crawford |
 | P1 | `nana-ruth` | Ruth Davis | grandmother | profile §Extended | Sunday dinners, the cousins |
@@ -85,7 +85,7 @@ needed in Book One; **P2** = later books / phone-only voices.
 2. **P0 principals** (Franklin, Davis, Crawford): series bible additions
    and likeness blocks.
 3. **P0 cast**: Amaya, Tonya, Jerome, Mama Rose, Malik; Terrell, Vanessa,
-   Terrell Johnson, Kameron Ellis, Delgado; Julian, Sloane, Piper, June,
+   Isaiah Johnson, Kameron Ellis, Delgado; Julian, Sloane, Piper, June,
    Deshawn; the ULM staff group.
 4. **P1 cast** in strand order (Yasira, Dre, Cell, Smolik, Westbrook,
    Kavanagh, Nana Ruth, the Ohio State groups).

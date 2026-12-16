@@ -107,13 +107,13 @@ not picked" in this profile anymore — it is sequenced.
   without making it a thing, gets dragged into every photo because somebody's
   grandmother asks, and is kinder to host recruits than to hosts. And the
   inner circle is deliberately tiny and almost entirely football teammates:
-  Terrell Johnson first, Crawford admitted as the younger brother, two or
+  Isaiah Johnson first, Crawford admitted as the younger brother, two or
   three others from the Santa Margarita room. Nobody outside the team gets
   in past a certain door — not hosts, not girlfriends (he has none, below),
   not the sketchbook kids he genuinely likes. His father's gold jacket buys
   him nothing inside that room, which is exactly why the room is safe. He
   has to manufacture privacy; Ka'Von has to manufacture visibility.
-- **Friends:** best friend **Terrell "T" Johnson**, Santa Margarita's
+- **Friends:** best friend **Isaiah "Zay" Johnson**, Santa Margarita's
   cornerback/slot — daily practice battles against the best receiver in
   America, roommate-trained since sophomore year, headed to a Mountain West
   program on a real scholarship; the two run the most honest forty-yard
@@ -434,7 +434,7 @@ decays. The game's never does.
 | Jun 2028 | **Texas** | The biggest production of the five and the least football. Left with a number in his head and a bad taste |
 | Sep 2028 | **Georgia** | The talent, the standard, and a candid talk about how many balls he would actually get as a freshman |
 
-Sidebar, because it is ordinary and funny: Terrell Johnson's Mountain
+Sidebar, because it is ordinary and funny: Isaiah Johnson's Mountain
 West official falls in the same month, and the two of them spend a group
 call comparing host gifts.
 
@@ -501,7 +501,7 @@ argument is only ever about the person inside it.
   (the choice itself is now locked: Ohio State).
 - No steady girlfriend at signing; the revolving situation and the
   ladies'-man reputation travel with him (college handling is `TBD-RTG`);
-  Terrell Johnson at his Mountain West program; Crawford becoming the
+  Isaiah Johnson at his Mountain West program; Crawford becoming the
   lone generational talent left at Santa Margarita.
 - The diva summary machine meeting a college locker room that didn't
   read it.
@@ -635,7 +635,7 @@ built around. See `timeline.md`.
   Crawford 391 pass/5 TD + 57 rush/2 TD) — JR-defined and approved
   2026-12-11. Family (Andre/Vanessa, only child), personality mapping
   (sliders `[4,6,7,6,5,8]`; traits SPOTLIGHT_SEEKER / FILM_JUNKIE /
-  MENTOR / QUOTABLE, effects 0.0), interests, friends (Terrell Johnson;
+  MENTOR / QUOTABLE, effects 0.0), interests, friends (Isaiah Johnson;
   Crawford), and girlfriend (Sanaa Brooks, adapted to Santa Margarita)
   written from the chat-approved draft. Crawford's Oceanside origin is
   superseded by the Santa Margarita placement — his rewrite is next.

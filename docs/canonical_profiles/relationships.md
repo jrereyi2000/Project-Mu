@@ -29,7 +29,7 @@ mentor / rival / brothers-in-arms / TBD-RTG / TBD-JR` — plain words are fine.
 - **Crawford:** full origin v0.4 — parents Julian (ex-college WR, now NFL
   broadcaster) & Sloane (ex-college volleyball, brief SI modeling), who
   met at **USC** (`FIXED-JR` 2026-12-12); younger sisters Piper & June;
-  friends Davis + Terrell Johnson in school, then football teammates
+  friends Davis + Isaiah Johnson in school, then football teammates
   (Deshawn Price); senior-year girlfriend Brianna Cole (draft name) who
   per JR will not make it into college. Personality carries the
   leading-man layer (decides out loud, "we're good", never wrong about
@@ -38,7 +38,7 @@ mentor / rival / brothers-in-arms / TBD-RTG / TBD-JR` — plain words are fine.
   [george-crawford-qb.md](george-crawford-qb.md).
 - **Davis:** full origin v0.4 — father **Terrell Davis** (Hall of Fame RB,
   JR choice) & mother Vanessa (elementary teacher), only child; best friend
-  Terrell Johnson (Santa Margarita CB); no girlfriend (girls around
+  Isaiah Johnson (Santa Margarita CB); no girlfriend (girls around
   constantly; ladies'-man reputation); chief rival Kameron Ellis (Mater Dei
   corner). Personality sliders `[4,7,8,6,4,7]`, traits SPOTLIGHT_SEEKER /
   LEGACY_BUILDER / FILM_JUNKIE / MENTOR / QUOTABLE (HYPE_MAN +

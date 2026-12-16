@@ -57,7 +57,7 @@ A Hall of Famer who has spent half his life being the loudest man in the room, n
 | Trey'mane Davis | son | greatness on his own terms | the surname is gift and shadow | close, rivalrous |
 | Ruth Davis | mother | to make her proud without saying it | she sees through the volume | close |
 | his brother (the uncle) | brother | to be let into the foundation | the camera is a wall | warm, distant |
-| Terrell Johnson | best friend, camp coach | a straight answer | T does not need a coach | fond |
+| Isaiah Johnson | best friend, camp coach | a straight answer | Zay does not need a coach | fond |
 | the foundation | institution | a permanent home | the ask | his own |
 
 ## Arc — Book One

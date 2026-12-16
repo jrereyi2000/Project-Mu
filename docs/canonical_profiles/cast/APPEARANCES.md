@@ -38,7 +38,7 @@ one-year adjustment or was never fixed. Save-sourced people carry their
 
 - [ ] **Terrell Davis** — father, Hall of Fame RB, 56.
 - [ ] **Vanessa Davis** — mother, elementary teacher, ~47.
-- [ ] **Terrell "T" Johnson** — best friend, Santa Margarita CB, 18.
+- [ ] **Isaiah "Zay" Johnson** — best friend, Santa Margarita CB, 18.
 - [ ] **Kameron Ellis** — Mater Dei CB, rival, 18.
 
 ### Crawford's people

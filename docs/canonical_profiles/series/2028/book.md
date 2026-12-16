@@ -96,7 +96,7 @@ in `cast/REGISTRY.md`; a seed is promoted only if a scene needs more of it.
   not a star; Crawford's first real recruiter.
 - **Part IV:** the Oregon staff (the portal chapter); the Ohio State room
   (already a group bible); a Columbus person who does not care who he was.
-- **Exits:** Smolik graduates; Terrell Johnson and Kameron Ellis leave for
+- **Exits:** Smolik graduates; Isaiah Johnson and Kameron Ellis leave for
   college; the ULM circle recedes after the transfer; Davis's high-school
   circle recedes after January. Who stays in touch is a story choice, not
   an obligation.

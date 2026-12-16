@@ -1,4 +1,4 @@
-# Terrell "T" Johnson — best friend, Santa Margarita CB (Strand B)
+# Isaiah "Zay" Johnson — best friend, Santa Margarita CB (Strand B)
 
 **Status:** series bible draft v0.1 · 2026-12-12 · **likeness pending JR's base image**
 **Strand:** B · **Recurring:** recurring
@@ -11,7 +11,7 @@ The one corner who has covered the No. 1 receiver in America every day for three
 
 ## Identity
 
-- **Full name / goes by:** Terrell Johnson / "T" to everyone; he calls Trey'mane "Trey" when it is serious
+- **Full name / goes by:** Isaiah Johnson / "Zay" to everyone; he calls Trey'mane "Trey" when it is serious
 - **Born / age in Book One:** 18
 - **Hometown / current city:** Rancho Santa Margarita, California
 - **School / team / job:** Santa Margarita Catholic High School, Eagles, Trinity League · cornerback and slot; a Mountain West program on a real scholarship
@@ -43,7 +43,7 @@ The one corner who has covered the No. 1 receiver in America every day for three
 
 ## Life
 
-- **Routines and tells:** footwork in the driveway before school; film with Trey'mane in the same two chairs; a notebook of receivers' tells; the same cleats until they die; coaches at Terrell's summer camp, where the stopwatch is the law `(INVENTED-DRAFT)`.
+- **Routines and tells:** footwork in the driveway before school; film with Trey'mane in the same two chairs; a notebook of receivers' tells; the same cleats until they die; coaches at Isaiah's summer camp, where the stopwatch is the law `(INVENTED-DRAFT)`.
 - **Money:** comfortable enough for Santa Margarita, not enough to sneeze at a scholarship; he pays for his own gas and cleats `(INVENTED-DRAFT)`.
 - **Faith / family / loyalty:** his family is private and stays off the page; loyalty is the room. He does not blame a teammate in public.
 - **Knowledge limits:** he does not know how close he is; he does not know what the scouts write; he does not know that Trey'mane is afraid too.
@@ -63,12 +63,12 @@ The one corner who has covered the No. 1 receiver in America every day for three
 
 - **Start:** September — his Mountain West official falls in the same month as Trey'mane's Georgia trip, and the two compare host gifts on a group call.
 - **Turn:** the Trinity League title game — the best game of his life on the same field where his best friend has the night of his. A fourth-down breakup nobody outside the stadium will remember `(INVENTED-DRAFT)`. Then, in the empty stadium: "You're leaving and I'm staying."
-- **End:** December — he signs at a table in the gym, no ESPN. January — the airport, then second semester without Trey'mane: Crawford's team now, and T is the old man in the building.
+- **End:** December — he signs at a table in the gym, no ESPN. January — the airport, then second semester without Trey'mane: Crawford's team now, and Zay is the old man in the building.
 - **Open loops carried to Book Two:** the Mountain West career; the distance; whether the friendship survives being unequal.
 
 ## Canon sources
 
-- `treymane-davis-wr.md` v0.5 §Friends: "best friend Terrell 'T' Johnson … daily practice battles against the best receiver in America, roommate-trained since sophomore year, headed to a Mountain West program on a real scholarship"; the two run the most honest forty-yard argument in Orange County.
+- `treymane-davis-wr.md` v0.5 §Friends: "best friend Isaiah 'Zay' Johnson … daily practice battles against the best receiver in America, roommate-trained since sophomore year, headed to a Mountain West program on a real scholarship"; the two run the most honest forty-yard argument in Orange County.
 - `davis.md` (relationship row), `relationships.md`.
 
 ## Open questions for JR

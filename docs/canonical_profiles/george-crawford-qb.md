@@ -98,7 +98,7 @@ cornerstone trait-cap expansion beyond five is built) and
 ### What that feels like, day to day
 
 - **Social life:** friendly with everyone, close to the team. Crawford,
-  Davis and Terrell Johnson were the friend group of the school while
+  Davis and Isaiah Johnson were the friend group of the school while
   Davis and Johnson were there — same lunch orbit, same cars, same
   post-practice food runs. After Davis and Johnson graduate, Crawford's
   circle contracts to football teammates (Deshawn Price first among

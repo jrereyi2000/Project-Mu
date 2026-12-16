@@ -15,7 +15,7 @@ anyone.
 ## Identity
 
 - **Full name / goes by:** Trey'mane Davis / Trey'mane, "Trey" only to his
-  mother and Terrell Johnson
+  mother and Isaiah Johnson
 - **Born / age:** 3 October 2010 · 17 in Book One, 18 in October
 - **Hometown:** Rancho Santa Margarita, California
 - **School / team:** Santa Margarita Catholic High School, Eagles, Trinity
@@ -29,8 +29,7 @@ anyone.
 
 - **Full name / goes by:** Trey'mane Davis / Trey'mane; "Trey" to friends
   and family
-- **Short forms:** "Trey" (friends, family, teammates). **No "T"**: that is
-  Terrell "T" Johnson's name alone (JR, 2026-12-16).
+- **Short forms:** "Trey" (friends, family, teammates). **Never "T"** (JR, 2026-12-16).
 - **Locker-room / friends' name:** Trey
 - **Media / fan primary:** **"Six"** — level 4, widely used but not
   synonymous. Planned, not yet in use. Origin: he wears 8 as a freshman
@@ -78,7 +77,7 @@ git-ignored).
 - **What he does with silence:** fills it. He is comfortable in front of a
   room and less comfortable in a silence he cannot control; when hurt he
   talks more, not less.
-- **How he texts:** fast with the inner circle (Terrell Johnson, Crawford,
+- **How he texts:** fast with the inner circle (Isaiah Johnson, Crawford,
   a couple of teammates), slower with strangers, professional-short with
   adults. Lowercase, no periods, emoji as punctuation with friends, none in
   business. Sends voice notes when a text would take too long; never leaves
@@ -133,7 +132,7 @@ git-ignored).
 |---|---|---|---|---|
 | Terrell Davis | father | for his son to be great on his own terms | the surname is both gift and shadow | close, unspoken competition |
 | Vanessa Davis | mother | to keep him a person, not a brand | his image management | close |
-| Terrell Johnson | best friend | the honest forty-yard argument | none that matters | best friend |
+| Isaiah Johnson | best friend | the honest forty-yard argument | none that matters | best friend |
 | George Crawford | little brother | to be seen, not managed | Davis leaves; Crawford stays | big/little brothers |
 | Kameron Ellis | rival corner | to prove he can hold him | the two title games | rival, respect |
 | Nana Ruth | grandmother | Sunday dinner, the family | his schedule | close |
@@ -162,7 +161,7 @@ git-ignored).
 
 - `treymane-davis-wr.md` v0.5 (origin, father, stats, physical arc,
   personality, no-girlfriend register, Ohio State/NIL)
-- `relationships.md` (Crawford bond; Terrell Johnson; Kameron Ellis)
+- `relationships.md` (Crawford bond; Isaiah Johnson; Kameron Ellis)
 - `timeline.md` (2028 senior year, 2029 Ohio State)
 - `state/treymane-davis.json`
 
@@ -170,7 +169,7 @@ git-ignored).
 
 - The public handle and follower count for the series (the phone layer will
   assign the exact number; the profile's ~1.4M is a working figure).
-- The inner-circle names beyond Terrell Johnson — two or three teammates
+- The inner-circle names beyond Isaiah Johnson — two or three teammates
   who get bibles, or keep the circle as a group?
 - The Ohio State NIL people (Nike, The Foundation) — named characters in
   Book Two, or background?

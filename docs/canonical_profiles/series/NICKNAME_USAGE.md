@@ -30,7 +30,7 @@ the ledger.
 | **GC10** | Crawford | **2** | merch / scoreboard | broadcast lower-thirds, merch | college/NFL | Initials + number; not spoken much. |
 | **Six** | Davis | **4** | conversational / media | fans, media, teammates | 2030, after the 8→6 scoring run | Widely used but not synonymous; family still calls him Trey. |
 | **TD** | Davis | **3** | media / fan | fans, media | from his college breakout | Initials + touchdowns (JR's original seed). Never used by friends or family (FIXED-JR 2026-12-16). |
-| **Trey** | Davis | — | conversational | friends, family, teammates | always | His normal name. No "T": that is Terrell Johnson's (FIXED-JR 2026-12-16). |
+| **Trey** | Davis | — | conversational | friends, family, teammates | always | His normal name. Never "T" (FIXED-JR 2026-12-16). |
 | **KF2** | Franklin | **3** | media / merch | media, merch, broadcast | NFL (No. 2) | The media/scoreboard name; the initials and the number do the work. |
 | **Deuce** | Franklin | **2** | **crowd chant** | stadium crowds, on a big play | NFL (or the end of college) | Not a conversational name. The whole stadium elongates it — the Deuce McBride at MSG "Deeeeuuuuce" — and the two-finger move is the prompt/acknowledgment. |
 | **Ka'Von** | Franklin | — | conversational | everyone | always | His normal name; the two names are for the crowd and the jersey. |

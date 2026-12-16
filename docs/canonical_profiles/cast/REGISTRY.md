@@ -36,7 +36,7 @@ not listed here) · **Departed**.
 | `kavanagh` | Orlando Kavanagh | 2 | A | Ch. 1 (returns) | — | active |
 | `terrell` | Terrell Davis | 2 | B | Ch. 1 | — | active |
 | `vanessa` | Vanessa Davis | 2 | B | Ch. 1 | — | active |
-| `terrell-johnson` | Terrell "T" Johnson | 2 | B | Ch. 1 | Book One (HS graduation) | likely departs after 2028 |
+| `isaiah-johnson` | Isaiah "Zay" Johnson | 2 | B | Ch. 1 | Book One (HS graduation) | likely departs after 2028 |
 | `kameron-ellis` | Kameron Ellis | 2 | B | Book One (title game) | Book One (HS graduation) | likely departs after 2028 |
 | `nana-ruth` | Ruth Davis | 2 | B | Book One | — | active |
 | `terrells-brother` | Terrell's brother (the uncle) | 2 | B | Book One | — | active |
@@ -76,7 +76,7 @@ not listed here) · **Departed**.
 ## Exits planned or likely (story planning, not canon)
 
 - **Smolik** — a senior in 2028; graduates after the season.
-- **Terrell Johnson, Kameron Ellis** — high-school seniors; leave for college after Book One.
+- **Isaiah Johnson, Kameron Ellis** — high-school seniors; leave for college after Book One.
 - **Westbrook, Kavanagh, Hatcher, Cell, the ULM staff** — the ULM world recedes after the January transfer; who stays in touch is a story choice.
 - **Davis's high-school circle** — recedes after his January enrolment; returns only on visits.
 - **Crawford's sophomore classmates** — continue into Book Two; no exit planned.
