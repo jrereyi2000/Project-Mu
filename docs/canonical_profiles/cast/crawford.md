@@ -242,28 +242,136 @@ and "we're good."
 
 ## Life
 
+*Approved by JR 2026-12-16.*
+
+- **Home:** **Coto de Caza** — a gated canyon community fifteen minutes
+  from Santa Margarita; big houses, horse trails, bad cell service at the
+  back of the property. Wealthy, not performed. A heavy bag in the garage
+  beside Julian's golf clubs; the dining table doubles as a film table.
+- **The week, high school (2027–30):** up at 5:15, film alone before
+  school, lights out at 9:30; the phone goes on Do Not Disturb at 9:00,
+  which every girlfriend reads as him ignoring her. Saturday mornings in
+  the off-season he coaches eight-year-olds (paid; better with them than
+  with reporters). Sunday is family day — no film; Julian makes pancakes,
+  the one meal anyone trusts him with.
+- **School:** 4.0 with AP classes; the one place he is openly arrogant.
+  Pencil behind the ear, looks like he is doing math, is drawing
+  protections in the margin. Robotics club in the seams between seasons.
 - **Boxing (FIXED-JR, JR 2026-12-13):** he boxed before football and it
-  was his first love; he still shadowboxes in the facility, which is how
-  the USC room found the Apollo joke. The habit is older than the name.
-- **Routines and tells:** film before school; 4.0 coursework charted the way
-  other kids chart games; three sports on one calendar; robotics club in the
-  seams; builds and codes his own tools; video games with June (and loses,
-  and appeals to the household court); Sunday is family day and exempt from
-  film.
-- **Money:** comfortable, not ostentatious — a broadcaster's income and a
-  mother who runs the calendar. The college decision will be about fit, not
-  the bag, which is its own kind of privilege and its own kind of pressure.
-- **Faith / family / loyalty:** the house's standards are the air he
-  breathes; the scholarship-is-the-degree line is his mother's and now his;
-  Davis is the brother the school gave him.
-- **Knowledge limits:** he does not know how good he really is until he
-  plays against a defense that does not care; he does not know what his
-  parents will say when the recruitment becomes a business; he does not know
-  that being the heir is lonelier than being the kid.
-- **Secrets:** the pressure of "highest-graded ever" (a phrase he has not
-  earned yet and already carries); the fact that he practices the podium
-  answers in the mirror; the fear that he is more comfortable being coached
-  than being loved.
+  was his first love; he still shadowboxes (which is how the USC room
+  finds the Apollo joke) and still hits the garage bag when he can't
+  sleep.
+- **The hidden work, made physical:** at 14 he codes his own app for
+  tagging defensive film, on a PC he built at 12. Nobody outside the
+  house knows it exists.
+- **Money:** wealthy — a network broadcaster's salary and Sloane's
+  modelling years invested well. First car at 16 (2029): a used
+  **4Runner**, understated, expensive if you know, never washed (the
+  Booker ethos).
+- **Faith:** Santa Margarita is Catholic; the Crawfords go to Mass at
+  Christmas and Easter and say grace on Sundays. Kept light.
+- **Knowledge limits:** he does not know how good he is until he plays a
+  defense that does not care; he does not know what his parents will say
+  when the recruitment becomes a business; he does not know that being
+  the heir is lonelier than being the kid.
+- **Secrets:** the pressure of "highest-graded ever," a phrase he has not
+  earned and already carries; he practises the podium answers in the
+  mirror; the fear that he is more comfortable being coached than being
+  loved.
+
+## Personal profile
+
+*Approved by JR 2026-12-16.*
+
+### Sports — teams and players
+
+- **Basketball:** **LeBron**, to worship (he grew up on the Lakers years;
+  the 2020 title when he was seven). **Lakers**, for Bron and SoCal.
+  Current favourite **SGA** — the calm is what he copies. On the court a
+  pass-first point guard.
+- **Football:** **Panthers** fan; **CMC, Cam Newton, Purdy, Brady**. Brady
+  is the greatest, Cam the most fun, Purdy the proof that preparation
+  beats draft slot.
+- **College football:** grew up around USC through his parents; careful
+  never to look like a USC fan in public during his recruitment.
+- **Boxing:** **Terence "Bud" Crawford** (same surname; everyone asks;
+  he has stopped saying no quickly enough); **Ali** for the talking;
+  comfort movie **Rocky IV**.
+- **Track:** the purest sport — nobody argues with a clock.
+- **Baseball:** can't stand it; Julian is a lifelong **Dodgers** fan, and
+  the house is split.
+- **Golf:** the only sport he is bad at; won't touch Julian's clubs in
+  front of anyone.
+- **Soccer:** the World Cup every four years and nothing in between.
+
+### Opinions
+
+- **LeBron over Jordan**, not up for debate — the one argument where
+  certainty turns into volume.
+- College overtime "isn't football, it's a shootout."
+- **In-N-Out is overrated** — said out loud, in Orange County.
+- Mornings are a cheat code.
+- **Gym selfies are embarrassing**; he never posts himself training.
+- Pineapple on pizza: yes, defended.
+- The best play in football is a back-shoulder throw nobody saw coming.
+- Privately: Piper is the smartest person in the house. He will never
+  tell her.
+
+### Entertainment
+
+- **TV:** behind on **One Piece** (June spoils it to win arguments);
+  **Avatar: The Last Airbender** start to finish three times; the same
+  three NFL Films episodes on repeat.
+- **Movies:** *Rocky IV*, *Creed*, *Top Gun: Maverick*; *Up* makes him
+  cry and he has never admitted it.
+- **Music:** **Kendrick Lamar**; video-game soundtracks while he watches
+  film; whatever Davis has on in the car; one pregame song on repeat he
+  won't name.
+- **Games:** builds PCs; strategy games alone at night; loses to June at
+  **Mario Kart** and appeals to the household court. Has never played a
+  football video game as himself.
+- **Reading:** one novel a summer because Piper makes him; complains
+  until about page 40.
+
+### Food and drink
+
+- **Pregame:** a chicken teriyaki bowl from the same strip-mall spot every
+  Thursday since eighth grade. Not a superstition, he says.
+- Julian's Sunday pancakes; chocolate milk after workouts; Sour Patch
+  Watermelon hidden from June.
+- No coffee until USC, then far too much.
+- **Hates:** olives, and anyone ordering for him.
+
+### Dislikes
+
+- **The beach** — the sand. An Orange County kid who hates the beach is a
+  bit his friends never drop.
+- Adults at parties asking "How's football going?"
+- People who say "no offense."
+- People filming him in public.
+- Being late: fifteen minutes early is on time.
+- Cold weather — first snow when he visits Davis in Columbus.
+
+### Bad at (the self-deprecating material)
+
+- **Cooking** — "The smoke alarm is my sous-chef."
+- **Dancing** — does it anyway at every team party.
+- **Singing** — knows every word, hits none of the notes.
+- **Golf.**
+- **Lying to Sloane** — never once got away with it.
+- **Parallel parking** — the 4Runner has opinions.
+- **Birthdays** — only through calendar reminders, which every girlfriend
+  eventually finds.
+
+### Small facts
+
+- Three pairs of the same white sneaker.
+- Tapes his wrists the same way every game; says he has no
+  superstitions.
+- Terrible handwriting, perfect film notes.
+- Afraid of needles; the flu shot is an annual family event.
+- **Biscuit**, the family's old yellow Lab, prefers Julian; he takes it
+  personally.
 
 ## Relationships
 
