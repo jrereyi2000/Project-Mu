@@ -1,8 +1,10 @@
 # Project Mu: In-Game Portrait Pipeline Plan (P8-15)
 
-**Status:** approved by JR (2026-12-16); building, wave 3 of 3 offline (wave 4 is PC/JR). OFFLINE assessment only; no PC, Madden or pack write. Q1–Q8 applied as recommended defaults (see §8).
+**Status:** built and on main (2026-12-16) — offline waves 1–3 (U1–U6) landed; U7 conditional (not built: needs the first real import snapshot) and U8 / Wave 4 PC build-check-install-in-game-Mu Base owed to JR. OFFLINE; no PC, Madden or pack write in this session. Q1–Q8 applied as recommended defaults (see §8).
 - **As built (wave 1):** U2 `tools/portrait_slots.py` also provides `inventory`, `--include-all`, `--dds-root`, `apply --dry-run/--out`; it never reassigns a reserved ID, so the optional `previous_holder` receipt field is omitted. U4 `tools/portrait_batch.py` also has `--backend NAME`; resume is a non-empty `passes` record plus an existing `portrait.png`, and live runs write `<portrait root>/review/batch_<season>_<UTC>.json`.
 - **As built (wave 2):** U3 `headshots/portraits/install.py` adds `--library FILE --snapshot SNAP [--reserve FILE ...] [--limit N]` and `--slots FILE` (slots receipt JSON or pack CSV), refuses `--range` combined with either, writes the `slots_<season>.json` receipt on a real library install, and refuses `--snapshot`/`--reserve`/`--limit` outside their modes. U6 `tools/portrait_cast.py` adds a read-only `list` subcommand, `--canonical-root DIR` (fixtures/tests), and fills `position` only when the canonical profile markdown reliably names one; canonical masters are git-ignored locally so the real tree currently stages from `previews/*.webp`.
+- **As built (wave 3):** U5 adds `headshots/portrait_converter/framing.py` with `FRAMING_PROFILES` (`legacy`, `madden_portrait`), `framing_profile`, `resolve_framing_profile`, `effective_framing`, `contact_sheet` + CLI `python3 -m headshots.portrait_converter.framing contact-sheet --out FILE --source IMG ... [--vanilla IMG]`; `frame_headshot`/`to_portrait` accept `frame_profile` with legacy output byte-identical when omitted; `install.py` defaults to `frame_profile="madden_portrait"` with `--frame-profile NAME` (`legacy`/`none` for the old framing). **`madden_portrait` constants are PROVISIONAL (NOT MEASURED):** headroom 0.17, side 0, bottom 0, height-basis scale, from `P8_15_ONE_PORTRAIT_SPIKE.md` §4 item 5; update `_PROVISIONAL_MADDEN_*` and flip `measured` in `framing.py` after the Wave-0 vanilla export measurement. A side-by-side contact sheet was generated at `data/portraits/review/framing_contact_sheet.png` (git-ignored; vanilla column is a labelled placeholder until Wave-0 exports).
+- **Open (PC/JR, owed):** Wave 0 — `MmcHarness.exe ebx-dump` of `assetlibrary_playerportraits_brt` → `docs/reference/player_portrait_library.json`; export 3–5 vanilla portraits and measure framing (replace the provisional `madden_portrait` constants and produce the final JR contact sheet); first real draft-class import snapshot (answers R5/Q3 → decides U7). Wave 4 / U8 — one reviewed class/cast (batch → review sheet `mark`), `tools.portrait_pack build` → `mod_builder build`/`check` → install `Mu Test` → `CAREER-TUNE-*` `ROSTER_LIST`/`PLAYER_CARD` proof → `Mu Base` only with JR's go-ahead (Q2 cosmetic release receipt) → `docs/reference/P8_15_PORTRAIT_PIPELINE.md` + checklist row.
 **Builds on:** PROJECT_SPEC §2.20, [`P8_15_ONE_PORTRAIT_SPIKE.md`](../reference/P8_15_ONE_PORTRAIT_SPIKE.md),
 [`DRAFT_CLASS_IMPORT_AND_PORTRAITS_PLAN.md`](../done/DRAFT_CLASS_IMPORT_AND_PORTRAITS_PLAN.md) (built),
 [`PORTRAIT_AGING_EXPLORATION.md`](../reference/PORTRAIT_AGING_EXPLORATION.md),
@@ -401,7 +403,7 @@ Shared files (orchestrator only): `PROJECT_SPEC.md`, this plan, `CLAUDE.md`.
   new IDs until R4), `tools/portrait_pack.py` recipe bridge, batch runner, framing profile, cast ingest,
   the guarded `PLYR_PORTRAIT` assignment queue if U7 is built, and the pack release/in-game check.
 - Repository Layout: `tools/portrait_pack.py`, `tools/portrait_slots.py`, `tools/portrait_batch.py`,
-  `tools/portrait_cast.py`, `tools/player_portrait_assign.py`, `docs/in_progress/PORTRAIT_PIPELINE_PLAN.md`,
+  `tools/portrait_cast.py`, `tools/player_portrait_assign.py`, `docs/done/PORTRAIT_PIPELINE_PLAN.md`,
   `docs/reference/P8_15_PORTRAIT_PIPELINE.md`, `docs/reference/player_portrait_library.json`, new test files.
   **This session added the layout entries for `tools/portrait_pack.py`, `tests/test_portrait_pack.py` and
   this plan.**
@@ -436,3 +438,6 @@ Shared files (orchestrator only): `PROJECT_SPEC.md`, this plan, `CLAUDE.md`.
 | U4 | 1 | `u4-batch` | `.claude/worktrees/u4-batch` | `tools/portrait_batch.py` + `tests/test_portrait_batch.py`; 29 tests pass | `f9398021` |
 | U3 | 2 | `u3-install` | `.claude/worktrees/u3-install` | `headshots/portraits/install.py` + `tests/test_portrait_install.py`; 73 tests pass with slots/pack | `4ee2d1b3` |
 | U6 | 2 | `u6-cast` | `.claude/worktrees/u6-cast` | `tools/portrait_cast.py` + `tests/test_portrait_cast.py`; 58 tests pass with store | `631b192c` |
+| U5 | 3 | `u5-framing` | `.claude/worktrees/u5-framing` | `headshots/portrait_converter/framing.py` + `converter.py` + `install.py` + `tests/test_portrait_framing.py`; 101 tests pass with converters/install/slots | `ae137679` |
+| U7 | — | — | — | not built (conditional on the first real import snapshot; Wave 0 PC owed) | — |
+| U8 | — | — | — | not built (PC Wave 4 owed: pack build/check, Mu Test proof, Mu Base with JR go-ahead) | — |
