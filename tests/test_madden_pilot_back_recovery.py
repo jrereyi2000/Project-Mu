@@ -10,6 +10,8 @@ ADVANCE stop came from) and `_sim_one_week` (JR's read-the-week-then-retry-once 
 No PC, no database.
 """
 import json
+from pathlib import Path
+from unittest import mock
 
 import pytest
 
@@ -332,3 +334,234 @@ def test_the_job_receipt_carries_the_recoveries(tmp_path):
     for receipt in (result, on_disk):
         assert receipt["back_recoveries"][0]["from"] == "ADVANCE_MENU"
         assert receipt["week_recoveries"][0]["branch"] == "retried"
+
+
+# ------------------------------------------- audit-cp recheck repros for 1e40ed4f (M-3135, M-3137)
+# Each test asserts the CORRECT behaviour (JR M-3116) and failed at 1e40ed4f; all must pass on the
+# fix. Lifted from audit-cp's standalone 1e40ed4f recheck repro script.
+def hub_text(text, screen="HUB_GAMEDAY"):
+    f = Frame(None, [{"text": "GAMEDAY", "line": 0}, {"text": text, "line": 1}])
+    f._screen = screen
+    return f
+
+
+def test_N1_preseason_late_sim_is_never_retried(tmp_path):
+    """HIGH. read_header drops the preseason week digit ({'phase': 'PRESEASON WEEK', 'week': None}
+    for weeks 1, 2 and 3), so `_same_week_read` calls PRESEASON WEEK 1 -> PRESEASON WEEK 2 "the same
+    week" and presses a second FORCE ADVANCE after an advance that ran late: a double advance.
+    JR M-3116: the next week -> never a second FORCE ADVANCE; a read that cannot tell -> hand back."""
+    s = Script(tmp_path, [hub_text("2026: PRESEASON WEEK 1"), advance_menu(), advance_menu(), advance_menu(),
+                          hub_text("2026: PRESEASON WEEK 2"), advance_menu(), advance_menu(), advance_menu(), hub_text("2026: PRESEASON WEEK 3")])
+    try:
+        jobs._sim_one_week(s.pilot, poll=3.0, timeout=90)
+    except navigate.PilotStop:
+        pass
+    assert s.presses.count("space") == 1, f"second FORCE ADVANCE pressed: {s.presses}"
+
+
+def test_N2_unreadable_after_week_hands_back(tmp_path):
+    """MED. The Back reaches a hub whose header does not read (here HUB_GAMEDAY with no header; live:
+    a dropped digit, a BYE WEEK hub, HUB_OPTIONS/HUB_ROSTER/HUB_OTHER which carry no header). The
+    branch is skipped silently: no hand-back, no week_recoveries entry (JR M-3116 point 4)."""
+    blank = Frame(None, [{"text": "GAMEDAY", "line": 0}])
+    blank._screen = "HUB_GAMEDAY"
+    s = Script(tmp_path, [hub_week(5), advance_menu(), advance_menu(), advance_menu(), blank])
+    with pytest.raises(navigate.PilotStop):
+        jobs._sim_one_week(s.pilot, poll=3.0, timeout=90)
+
+
+def test_N3_unreadable_before_week_is_not_carried_on(tmp_path):
+    """MED. The before-read is off whatever frame is in hand at entry; when it does not read, the
+    same-week case is recorded as 'carried-on' (no retry, and a branch that was never decided)."""
+    blank = Frame(None, [{"text": "GAMEDAY", "line": 0}])
+    blank._screen = "HUB_GAMEDAY"
+    s = Script(tmp_path, [blank, advance_menu(), advance_menu(), advance_menu(), hub_week(5)])
+    try:
+        jobs._sim_one_week(s.pilot, poll=3.0, timeout=90)
+    except navigate.PilotStop:
+        return                                  # a hand-back is the right answer
+    assert all(r["branch"] != "carried-on" for r in s.pilot.week_recoveries), s.pilot.week_recoveries
+
+
+def test_N4_back_that_reaches_a_non_hub_hands_back(tmp_path):
+    """MED. JR M-3116: 'the Back doesn't reach a weekly hub -> hand back'. `_advance_once` waits for
+    every catalogued screen but ADVANCE_MENU, so a Back landing on FRANCHISE_LANDING is returned and
+    `_sim_one_week` carries on with no read, no branch and no stop. (`back_to` is never read in code.)"""
+    land = Frame(None, [{"text": "FRANCHISE", "line": 0}])
+    land._screen = "FRANCHISE_LANDING"
+    s = Script(tmp_path, [hub_week(5), advance_menu(), advance_menu(), advance_menu(), land])
+    with pytest.raises(navigate.PilotStop):
+        jobs._sim_one_week(s.pilot, poll=3.0, timeout=90)
+
+
+def test_N5_handback_receipt_keeps_the_recoveries(tmp_path):
+    """MED (F7 PARTIAL). In hand-back mode (`--step`/`--resume`/`--auto`, `pilot.handback_stops`)
+    the job writes handback.json through `_boot_handback`, which copies neither `back_recoveries`
+    nor `week_recoveries`, and then DELETES stop.json, the only file that carried
+    `back_recoveries`. JR M-3116 point 4: the Back, the week read and the branch go to result.json or
+    handback.json."""
+    s = Script(tmp_path, [hub_week(5), advance_menu(), advance_menu(), advance_menu(),
+                          hub_week(5), advance_menu(), advance_menu(), advance_menu()])
+    with pytest.raises(navigate.PilotStop) as e:
+        jobs._sim_one_week(s.pilot, poll=3.0, timeout=90)
+    payload = jobs._boot_handback(s.pilot, e.value, job="sim", mode="sim", next_text="x")
+    hb = json.loads((tmp_path / "handback.json").read_text())
+    assert hb.get("back_recoveries"), sorted(hb)
+    assert hb.get("week_recoveries"), sorted(hb)
+
+
+def test_N1b_a_changed_save_carries_on_instead_of_retrying(tmp_path):
+    """M-3150: a 5 -> 5 hub read retries only when the save did not move under the flyout. Here the
+    autosave changed, so the sim ran late: carry on, never a second FORCE ADVANCE."""
+    s = Script(tmp_path, [hub_week(5), advance_menu(), advance_menu(), advance_menu(),
+                          hub_week(5), hub_week(5), hub_week(5),
+                          advance_menu(), advance_menu(), advance_menu()])
+    stamps = [(1, 100), (2, 200)]
+    screen = jobs._sim_one_week(s.pilot, poll=3.0, timeout=90,
+                                fingerprint=lambda: stamps.pop(0) if stamps else (2, 200))
+    assert screen == "HUB_GAMEDAY"
+    assert s.presses.count("space") == 1
+    assert s.pilot.week_recoveries[-1]["branch"] == "carried-on"
+
+
+def test_N1c_an_unchanged_save_still_retries_once(tmp_path):
+    """M-3150: the save did not move, so the same week really is a stall and the one retry runs.
+    M-3157 R6: the retry also needs the hub to still read the same week after the settle looks."""
+    s = Script(tmp_path, [hub_week(5), advance_menu(), advance_menu(), advance_menu(),
+                          hub_week(5), hub_week(5), hub_week(5),
+                          advance_menu(), advance_menu(), advance_menu()])
+    with pytest.raises(navigate.PilotStop):
+        jobs._sim_one_week(s.pilot, poll=3.0, timeout=90, fingerprint=lambda: (1, 100))
+    assert s.presses.count("space") == 2
+    assert s.pilot.week_recoveries[-1]["branch"] == "retried"
+
+
+def test_N1d_offseason_stage_to_the_same_stage_hands_back(tmp_path):
+    """M-3137 N1: FREE AGENCY -> FREE AGENCY carries no week number, so it is "can't tell" and hands
+    back after the one Space."""
+    s = Script(tmp_path, [hub_text("2026: FREE AGENCY"), advance_menu(), advance_menu(), advance_menu(),
+                          hub_text("2026: FREE AGENCY"), advance_menu(), advance_menu(), advance_menu()])
+    with pytest.raises(navigate.PilotStop):
+        jobs._sim_one_week(s.pilot, poll=3.0, timeout=90)
+    assert s.presses.count("space") == 1
+
+
+# ------------------------------------------- audit-cp recheck repros for bbe60396 (M-3152)
+# Each asserts the CORRECT behaviour (JR M-3116, audit-cp M-3150). Frame text below is copied
+# verbatim from real live steps of data/pilot_runs/2026-11-10_024158_sim-season/steps/
+# (0156_ADVANCE_MENU = week 18, 0178_HUB_GAMEDAY = WILDCARD week, 0153_HUB_GAMEDAY = week 18).
+ADV_MENU_WEEK18 = ['z', 'GAMEDAY', 'ATLANTA', 'WEEKLY HUB', 'MANAGEROSTER', 'COACH CENTRAL', 'Steders',
+                   '153-7', 'O VR', 'LEAGUE', 'OPTIONS', 'GAMEDAY', 'WEEK 18', '4:25 PM ET',
+                   'Bank of America Stadium@', 'Sunny', 'WILDCARD', 'FALCONS', '9-7', 'WEEKLY RECAP',
+                   'BACK', 'DIVISION', 'OVR', 'READY TO ADVANCE', 'FORCEADVANCE', 'JUMP AHEAD',
+                   'SIM TO SUPER', 'ADVANCE WEEK', 'SELECT', 'S [C] D.CANALES', 'LVL', 'CAROLINA', '6-10',
+                   'PROFILEUNAVAILABLE']
+HUB_GAMEDAY_WILDCARD = ['GAMEDAY', 'MANAGEROSTER', 'WILDCARD WEEK', 'COACH CENTRAL', 'LEAGUE', 'OPTIONS',
+                        'e 22', 'NFC EAST', 'Philadelphia eagles"', 'Dallas Cowboys', 'NOW', 'VIEW PLAYOFF',
+                        'BRACKET', 'News Center', 'SELECT CREATE SAVEPOINT', 'BACK', '6 [C] D.CANALES',
+                        'LVL', 'SATURDAY', '1:00 PM ET', 'PROFILEUNAVAILABLE']
+
+
+def _frame(lines, screen):
+    f = Frame(None, lines=lines, words=[{"text": t, "line": i} for i, t in enumerate(lines)])
+    f._screen = screen
+    return f
+
+
+def test_R1_read_header_calls_week18_and_wildcard_week_the_same_point():
+    """The root of R2: a week-18 ADVANCE_MENU/HUB_GAMEDAY frame reads the card word 'WILDCARD', and
+    the WILDCARD-week hub reads 'WILDCARD WEEK'; both are (None, 'WILDCARD', None) and
+    `_week_distinct` accepts a postseason round as distinct."""
+    a = jobs.read_header(_frame(ADV_MENU_WEEK18, "ADVANCE_MENU"))
+    b = jobs.read_header(_frame(HUB_GAMEDAY_WILDCARD, "HUB_GAMEDAY"))
+    assert not (jobs._week_distinct(a) and jobs._week_distinct(b) and jobs._same_week_read(a, b)), (a, b)
+
+
+def test_R2_stepped_week18_late_sim_is_not_retried_without_a_fingerprint(tmp_path):
+    """HIGH. The stepped `sim-chunk week` (step_advance.py:1404-1405) calls `_sim_one_week(pilot)` with
+    no fingerprint, on an ADVANCE_MENU frame. At week 18 that frame reads WILDCARD; a late sim's Back
+    lands on the WILDCARD-week hub, which also reads WILDCARD -> 'same week' -> retried on OCR alone
+    -> a second FORCE ADVANCE (the wildcard round simmed). M-3150: a retry needs an unchanged save;
+    no fingerprint is 'can't tell' -> hand back."""
+    s = Script(tmp_path, [_frame(ADV_MENU_WEEK18, "ADVANCE_MENU"), advance_menu(), advance_menu(),
+                          advance_menu(), _frame(HUB_GAMEDAY_WILDCARD, "HUB_GAMEDAY"),
+                          advance_menu(), advance_menu(), advance_menu()])
+    try:
+        jobs._sim_one_week(s.pilot, poll=3.0, timeout=90)        # the stepped call's exact shape
+    except navigate.PilotStop:
+        pass
+    assert s.presses.count("space") == 1, f"second FORCE ADVANCE pressed: {s.presses}"
+
+
+def test_R3_no_fingerprint_never_retries_on_ocr_alone(tmp_path):
+    """MED (docstring vs code). `_sim_one_week`'s docstring says 'No fingerprint ... carries on rather
+    than pressing again', but with fingerprint=None a distinct same-week read retries (jobs.py:5175).
+    Correct per M-3150: no save evidence -> hand back, no second Space."""
+    s = Script(tmp_path, [hub_week(5), advance_menu(), advance_menu(), advance_menu(),
+                          hub_week(5), advance_menu(), advance_menu(), advance_menu()])
+    try:
+        jobs._sim_one_week(s.pilot, poll=3.0, timeout=90)
+    except navigate.PilotStop:
+        pass
+    assert s.presses.count("space") == 1, s.presses
+
+
+def test_R4_an_unreadable_save_stamp_is_not_unchanged(tmp_path):
+    """LOW. `_save_stamp` returns None on OSError; None == None reads as 'did not move', so a save that
+    cannot be stat'ed before and after still licenses the retry. Unreadable is 'can't tell'."""
+    s = Script(tmp_path, [hub_week(5), advance_menu(), advance_menu(), advance_menu(),
+                          hub_week(5), advance_menu(), advance_menu(), advance_menu()])
+    try:
+        jobs._sim_one_week(s.pilot, poll=3.0, timeout=90, fingerprint=lambda: None)
+    except navigate.PilotStop:
+        pass
+    assert s.presses.count("space") == 1, s.presses
+
+
+def test_R5_back_to_pending_hands_back_on_a_non_hub(tmp_path):
+    """N4 second half had no test. A Back spent on PRACTICE_TYPE sets `_back_to_pending`; the next
+    recognised screen that is not a weekly hub must stop (navigate.py:847-857)."""
+    cat = load_catalog()
+    p = navigate.Pilot(cat, tmp_path, driver=None, sleep=lambda s: None, clock=lambda: 0.0)
+    p.press = lambda *a, **k: None
+    assert p.back_recover("PRACTICE_TYPE", "timeout")
+    assert p._back_to_pending == "HUB_WEEKLY"
+    land = Frame(None, lines=["FRANCHISE"], words=[{"text": "FRANCHISE", "line": 0}])
+    with mock.patch.object(navigate, "classify", lambda frame, catalog: "FRANCHISE_LANDING"), \
+            mock.patch.object(p, "_capture", lambda out_png, timing: (land, "d1")), \
+            mock.patch.object(p, "_reuse_ready", lambda fresh: False), \
+            mock.patch.object(p, "covered", lambda: None):
+        with pytest.raises(navigate.PilotStop):
+            p.look()
+
+
+# ------------------------------------------- permanent audit-cp regression set for d86652fa (M-3165)
+# Run in tests/ and expected to PASS.
+LIVE = Path("/home/jrereyi/Project-Mu/data/pilot_runs/2026-11-10_042440_sim-season/steps/0003_HUB_GAMEDAY.json")
+
+
+def test_N1_a_news_ticker_week_is_not_a_week_line():
+    """The real WILDCARD-week GAMEDAY hub carries the ticker "Week 18 Top Performer: ..." — a
+    sentence, not a year-less `WEEK n` line. It must still read WILDCARD (it did at the parent)."""
+    frame = Frame(None, [{"text": "GAMEDAY", "line": 0}, {"text": "WILDCARD", "line": 1},
+                         {"text": "Week 18 Top Performer: Rams LEDG Byron Young:", "line": 2}])
+    assert jobs.read_header(frame) == {"year": None, "phase": "WILDCARD", "week": None}
+
+
+@pytest.mark.skipif(not LIVE.is_file(), reason="live corpus absent")
+def test_N1_live_wildcard_week_hub_still_reads_wildcard():
+    d = json.loads(LIVE.read_text())
+    frame = Frame(None, d["words"])
+    assert jobs.read_header(frame) == {"year": None, "phase": "WILDCARD", "week": None}
+
+
+def test_N2_a_save_that_stops_reading_during_the_settle_hands_back(tmp_path):
+    """The docstring and M-3165 say a save that stops reading during the settle hands back; a
+    `_save_stamp` None (OSError) compares unequal and is taken as "moved" -> carried on."""
+    s = Script(tmp_path, [hub_week(5), advance_menu(), advance_menu(), advance_menu(),
+                          hub_week(5), hub_week(5), hub_week(5)])
+    stamps = [(1, 100)]
+    with pytest.raises(navigate.PilotStop):
+        jobs._sim_one_week(s.pilot, poll=3.0, timeout=90,
+                           fingerprint=lambda: stamps.pop(0) if stamps else None)
+    assert s.presses.count("space") == 1
