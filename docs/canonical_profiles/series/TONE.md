@@ -81,6 +81,13 @@ reading of them; anything marked *proposed* is not decided yet.
    from each person's private opinion of it. Nobody knows what the other
    person really thinks of them, and people behave differently behind
    closed doors.
+   **When to write the private sides (JR, 2026-12-16):** a bible's
+   Relationships section holds the facts layer plus the owner's private
+   read (what they think of the other person, and what they think the
+   other thinks of them; a wrong read is marked *misread*). The other
+   person's side lives in their own bible. Write both private sides
+   **when a long-term relationship forms in a written week** — it is a
+   standing step of every week's close-out, not a pass done in advance.
 3b. **Everyone has a personal profile (JR, 2026-12-16):** likes,
    dislikes and mundane facts about the person.
 4. **Each principal's bible carries their romance:** the arc, the

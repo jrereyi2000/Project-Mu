@@ -375,16 +375,79 @@ and "we're good."
 
 ## Relationships
 
-| Person | Bond | Their want in it | Friction | Status |
-|---|---|---|---|---|
-| Julian Crawford | father | to grade the quarterback honestly | the table is also a film session | close |
-| Sloane Crawford | mother | the degree first, the person first | the schedule | close |
-| Piper Crawford | sister, 13 | to be taken seriously, not managed | his fame | close |
-| June Crawford | sister, 9 | to be his equal at the things he is bad at | none that lasts | close |
-| Trey'mane Davis | big brother | to be seen by him | Davis leaves | brothers |
-| Deshawn Price | teammate | to be a real part of it | the depth chart | close |
-| Coach Delgado | coach | to win and to protect him | the next level | mentor |
-| Brianna Cole | later (2030–31) | — | — | not yet |
+*Format (JR 2026-12-16, `series/TONE.md` rule 3a):* the **facts** both
+bibles agree on, then **George's side** — what he thinks of them and what
+he thinks they think of him; *misread* marks a wrong read. Their side
+lives in their own bible. Private sides for new long-term relationships
+are written when the relationship forms in a written week.
+
+### Family
+
+- **Julian Crawford** (father) — *facts:* lifelong; former USC reserve
+  receiver, NFL broadcaster; the dinner table is also a film session.
+  *George's side:* Julian grades him honestly, which George loves; he
+  privately believes Julian would love him a little less as an ordinary
+  quarterback. *Misread* — the fear is George's.
+- **Sloane Crawford** (mother) — *facts:* lifelong; former USC volleyball
+  player, briefly an SI model, runs the calendar; "the scholarship is the
+  degree." *George's side:* the only person who sees straight through
+  him. **Right.**
+- **Piper** (sister, two years younger) — *facts:* lifelong; **both
+  sisters adore him — he is their hero** (JR). *George's side:* she
+  resents being managed around his fame. **Right** — and it sits beside
+  the hero-worship, which he does not see.
+- **June** (sister, five years younger) — *facts:* lifelong; his gaming
+  rival; spoils One Piece to win arguments; he is her hero too.
+  *George's side:* she is a kid. *Misread* — she is the best strategist
+  in the house.
+
+### Football and school
+
+- **Trey'mane Davis** (big brother) — *facts:* strangers in August 2027
+  (Davis a junior and already the most famous high-school player in
+  America; Crawford a freshman who wins the job) → friends during the
+  2027 season (**how: TBD with JR — it need not be football**) →
+  after the Mater Dei title-game interception, Davis is first to him on
+  the sideline → brothers through 2028 and the 49–42 title → distance
+  January 2029–2031 (Ohio State) → Carolina 2032 → teammates as equals
+  from 2034. *George's side:* through 2027 he thinks Davis puts up with
+  him; *misread*. He has never said thank you, because he assumes Davis
+  knows — **right**.
+- **Deshawn Price** (best friend — TBD-JR) — *facts:* friends from
+  before the fame; slot receiver, one class ahead; first of the circle
+  after Davis and Zay graduate; one of the few who know how hard he
+  works. *George's side:* TBD with JR.
+- **Isaiah "Zay" Johnson** (Davis's best friend; George's friend too) —
+  *facts:* cornerback in Davis's class, the defender George throws
+  against every day in practice; in the friend group 2027 until he
+  graduates in 2029; Mountain West scholarship (`INVENTED-DRAFT`).
+  *George's side:* Zay thinks he is trash. *Misread* — **Zay is quietly
+  George's biggest believer**, sure he will be an insane NFL quarterback,
+  and says so only to Davis, never to George (JR).
+- **Coach Delgado** (OC/QB coach, mentor) — *facts:* 2027–2030; gives him
+  the job as a freshman. *George's side:* the one adult who tells him the
+  truth about football. **Right**, but incomplete — Delgado also worries
+  about him, and George never sees it.
+
+### Romance (facts in § Romance)
+
+- **The Mater Dei girl** (Sep 2028 – Mar 2029). *George's side:* she is
+  in it for the status. **Right** — the one read he gets right, and
+  over-learns.
+- **Brianna Cole** (~Apr – Dec 2030). *George's side:* she is obsessed
+  and planning the WAG life. *Misread* — she is as lukewarm as he is.
+
+### Later (facts only; private sides written when the era arrives)
+
+- **Ka'Von Franklin** — teammates in Carolina from 2034; the last of the
+  few who learn how hard he works. A 2031 crossing (Franklin at Oregon,
+  Crawford a USC freshman, both Big Ten) happens only if the schedule
+  puts them on the same field.
+- **Marcus Whitfield** — USC alumni who never overlapped; drafts him with
+  his first pick, 2034.
+- **Zay and Deshawn after high school** — both may return later in the
+  series (JR); futures TBD.
+- **USC** — the college crowd; unwritten on purpose.
 
 ## Romance (JR-approved 2026-12-16)
 
