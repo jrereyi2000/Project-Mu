@@ -25,8 +25,11 @@ from tools.presentation_builder.manifest import (
     CONFLICTING_TIMEOUT_FLOWS,
     FONT_CONFIG_BUNDLE,
     MADDENGAME_BUNDLE,
+    ORIGINAL_IDENTITY_OVERWRITES,
     AssetSpec,
     generate_default_manifest,
+    in_place_media_destinations,
+    in_place_media_overwrites,
     save_manifest,
 )
 
@@ -215,6 +218,19 @@ def _make_mini_manifest_and_assets(tmp_path: Path) -> tuple[list[AssetSpec], Pat
             payload_sha256=flow_sha,
             res_name="muse/broadcastpresentation/assets/packages/pregame/prg_sizzle_flow_p",
             identity_mode="in_place",
+            metadata={"res_type": 3776173233},
+        ),
+        AssetSpec(
+            key="mnf.movie_ebx.bumper_intro",
+            network="mnf",
+            asset_class="movie",
+            kind="ebx_edit",
+            source_vanilla="content/fmv/ig/high/bumper_intro",
+            dest_asset="content/fmv/ig/high/bumper_intro",
+            bundles=[],
+            payload_rel=movie_rel,
+            payload_sha256=movie_sha,
+            identity_mode="in_place",
         ),
         AssetSpec(
             key="mnf.movie_chunk.bumper_intro",
@@ -227,6 +243,7 @@ def _make_mini_manifest_and_assets(tmp_path: Path) -> tuple[list[AssetSpec], Pat
             payload_rel=movie_rel,
             payload_sha256=movie_sha,
             identity_mode="in_place",
+            metadata={"chunk_guid": "1eab2fd6-c7d4-71eb-3903-54276e5973ec"},
         ),
     ]
     manifest_path = tmp_path / "mini_manifest.json"
@@ -235,9 +252,10 @@ def _make_mini_manifest_and_assets(tmp_path: Path) -> tuple[list[AssetSpec], Pat
 
 
 class TestPlanBuild:
-    def test_deterministic_step_ordering_and_deferred_entries(self, tmp_path: Path):
+    def test_deterministic_step_ordering_and_zero_deferred_entries(self, tmp_path: Path):
         specs, _, _ = _make_mini_manifest_and_assets(tmp_path)
         build_dir = tmp_path / "build"
+        allow = str(pb_build.allow_list_path(build_dir))
 
         plan_a = pb_build.plan_build(specs, build_dir)
         plan_b = pb_build.plan_build(specs, build_dir)
@@ -245,6 +263,10 @@ class TestPlanBuild:
 
         harness_steps = [s for s in plan_a if s["kind"] == "harness"]
         deferred_steps = [s for s in plan_a if s["kind"] == "manual_or_deferred_step"]
+        assert deferred_steps == []
+        assert all(s["kind"] == "harness" for s in plan_a)
+        assert [s["verb"] for s in harness_steps] == [s["verb"] for s in plan_a]
+        assert len([s for s in harness_steps if s["kind"] == "harness"]) == len(plan_a)
 
         verbs = [s["verb"] for s in harness_steps]
         # Verify exact first-occurrence ordering across all build phases.
@@ -255,6 +277,8 @@ class TestPlanBuild:
             "texture-clone",
             "import-texture",
             "ebx-rewire",
+            "import-res",
+            "import-cas",
             "hud-conference-route",
             "ebx-dump",
             "export-mod",
@@ -262,6 +286,11 @@ class TestPlanBuild:
         first_indices = [verbs.index(v) for v in expected_order]
         assert first_indices == sorted(first_indices), f"unexpected verb order: {verbs}"
         assert verbs[-1] == "export-mod"
+        # New phases come after rewire and before conference_route/readback/export.
+        phases = [s["phase"] for s in plan_a]
+        assert phases.index("flow_import") > phases.index("rewire")
+        assert phases.index("media_import") > phases.index("flow_import")
+        assert phases.index("conference_route") > phases.index("media_import")
 
         # Verify key command flags & arguments.
         res_step = next(s for s in harness_steps if s["verb"] == "res-clone")
@@ -272,6 +301,52 @@ class TestPlanBuild:
         set_step = next(s for s in harness_steps if s["verb"] == "ebx-set")
         assert set_step["command"][3] == "FontLookup[0].FontAssetPath"
         assert set_step["command"][4] == "mu/presentation/cbs/fonts/cbsbold"
+
+        # flow_res maps to import-res with staged .bin and manifest res_type metadata.
+        flow_step = next(
+            s for s in harness_steps if s.get("asset_key") == "shared.prg_sizzle_flow_p"
+        )
+        assert flow_step["verb"] == "import-res"
+        assert flow_step["phase"] == "flow_import"
+        assert flow_step["command"][2] == (
+            "muse/broadcastpresentation/assets/packages/pregame/prg_sizzle_flow_p"
+        )
+        assert flow_step["command"][flow_step["command"].index("--res-type") + 1] == "0xE113D4B1"
+        assert "--bundle" not in flow_step["command"]
+        flow_in = flow_step["command"][flow_step["command"].index("--in") + 1]
+        assert flow_in.endswith(".bin")
+        assert str(build_dir / "work" / "staged") in flow_in
+        assert flow_step["payload_sha256"] == specs[7].payload_sha256
+        assert flow_step["command"][-2:] == ["--allow-original-file", allow]
+
+        # Raw movie ebx_edit maps to import-cas --kind ebx; movie_chunk maps to --kind chunk.
+        ebx_step = next(
+            s for s in harness_steps if s.get("asset_key") == "mnf.movie_ebx.bumper_intro"
+        )
+        assert ebx_step["verb"] == "import-cas"
+        assert ebx_step["phase"] == "media_import"
+        assert ebx_step["command"][2] == "content/fmv/ig/high/bumper_intro"
+        assert ebx_step["command"][ebx_step["command"].index("--kind") + 1] == "ebx"
+        ebx_in = ebx_step["command"][ebx_step["command"].index("--in") + 1]
+        assert ebx_in.endswith(".casrecord")
+        assert ebx_step["command"][-2:] == ["--allow-original-file", allow]
+        assert ebx_step["payload_sha256"] == specs[8].payload_sha256
+
+        chunk_step = next(
+            s for s in harness_steps if s.get("asset_key") == "mnf.movie_chunk.bumper_intro"
+        )
+        assert chunk_step["verb"] == "import-cas"
+        assert chunk_step["phase"] == "media_import"
+        assert chunk_step["command"][2] == (
+            "content/fmv/ig/high/bumper_intro#chunk:1eab2fd6-c7d4-71eb-3903-54276e5973ec"
+        )
+        assert chunk_step["command"][chunk_step["command"].index("--kind") + 1] == "chunk"
+        assert "--chunk-guid" not in chunk_step["command"]  # dest carries #chunk:<guid>
+        chunk_in = chunk_step["command"][chunk_step["command"].index("--in") + 1]
+        assert chunk_in.endswith(".casrecord")
+        assert chunk_step["chunk_guid"] == "1eab2fd6-c7d4-71eb-3903-54276e5973ec"
+        assert chunk_step["command"][-2:] == ["--allow-original-file", allow]
+        assert chunk_step["payload_sha256"] == specs[9].payload_sha256
 
         route_step = next(s for s in harness_steps if s["verb"] == "hud-conference-route")
         assert route_step["command"][2] == "mu/presentation/cbs/ScoreHud_MH_CBS"
@@ -295,11 +370,6 @@ class TestPlanBuild:
         assert "JR (Project Mu)" in export_step["command"]
         assert "Presentation" in export_step["command"]
 
-        # Verify flow_res and movie_chunk are explicitly deferred, never dropped or faked.
-        deferred_keys = {s["asset_key"] for s in deferred_steps}
-        assert deferred_keys == {"shared.prg_sizzle_flow_p", "mnf.movie_chunk.bumper_intro"}
-        assert all(s["command"] == [] for s in deferred_steps)
-
     def test_plan_build_requires_afc_hud_in_specs(self, tmp_path: Path):
         specs, _, _ = _make_mini_manifest_and_assets(tmp_path)
         without_afc = [s for s in specs if s.key != "cbs.scorebug.scorehud_mh_cbs"]
@@ -308,16 +378,104 @@ class TestPlanBuild:
 
     def test_plan_build_on_default_275_manifest(self, tmp_path: Path):
         specs = generate_default_manifest()
-        plan = pb_build.plan_build(specs, tmp_path / "build")
-        deferred = [s for s in plan if s["kind"] == "manual_or_deferred_step"]
-        assert any(s["asset_key"] == "shared.prg_sizzle_flow_p" for s in deferred)
-        assert sum(1 for s in deferred if s["spec_kind"] == "movie_chunk") == 24
-        route_steps = [s for s in plan if s["verb"] == "hud-conference-route"]
-        assert len(route_steps) == 1
-        assert route_steps[0]["command"][2].lower().startswith("mu/presentation/cbs/")
+        build_dir = tmp_path / "build"
+        allow = str(pb_build.allow_list_path(build_dir))
+        plan = pb_build.plan_build(specs, build_dir)
+        assert plan == pb_build.plan_build(specs, build_dir)  # deterministic
+        assert len(plan) == 433
+        assert all(s["kind"] == "harness" for s in plan)
+        assert not any(s["kind"] == "manual_or_deferred_step" for s in plan)
+        assert plan[-1]["verb"] == "export-mod"
+
+        # New verbs cover every deferred kind with exact counts.
+        import_res = [s for s in plan if s["verb"] == "import-res"]
+        import_cas = [s for s in plan if s["verb"] == "import-cas"]
+        assert len(import_res) == 6  # 5 original-identity Font RES + 1 flow RES
+        assert len(import_cas) == 48  # 24 movie EBX + 24 movie chunks
+        assert sum(1 for s in plan if s["verb"] == "res-clone") == 45  # cloned fonts only
+        assert sum(1 for s in plan if s["verb"] == "hud-conference-route") == 1
+
+        # Flow RES maps to import-res with its manifest res_type and staged .bin.
+        flow = next(s for s in plan if s["asset_key"] == "shared.prg_sizzle_flow_p")
+        assert flow["verb"] == "import-res"
+        assert flow["command"][2] == (
+            "muse/broadcastpresentation/assets/packages/pregame/prg_sizzle_flow_p"
+        )
+        assert flow["command"][flow["command"].index("--res-type") + 1] == "0xE113D4B1"
+        assert flow["command"][flow["command"].index("--in") + 1].endswith(".bin")
+        assert "--bundle" not in flow["command"]
+        assert flow["command"][-2:] == ["--allow-original-file", allow]
+
+        # The 5 original-identity Font RES rows use import-res with 0x063994C5 and staged TTF.
+        font_imports = [s for s in import_res if s["phase"] == "font_ttf"]
+        assert len(font_imports) == 5
+        font_dest_expected = {
+            p for p in ORIGINAL_IDENTITY_OVERWRITES if p.startswith("content/ui/fonts/")
+        }
+        assert {s["dest_asset"] for s in font_imports} == font_dest_expected
+        spec_by_key = {s.key: s for s in specs}
+        for step in font_imports:
+            assert step["command"][2] == step["dest_asset"]
+            assert step["command"][step["command"].index("--res-type") + 1] == "0x063994C5"
+            staged_in = step["command"][step["command"].index("--in") + 1]
+            assert staged_in.endswith(".bin")
+            assert f"/work/staged/{step['network']}/{spec_by_key[step['asset_key']].asset_class}/" in staged_in
+            assert step["command"][-2:] == ["--allow-original-file", allow]
+            assert step["payload_sha256"] == spec_by_key[step["asset_key"]].payload_sha256
+
+        # 24 movie chunks use --kind chunk and keep #chunk:<guid> in the asset.
+        spec_by_key = {s.key: s for s in specs}
+        chunk_steps = [
+            s
+            for s in import_cas
+            if s["command"][s["command"].index("--kind") + 1] == "chunk"
+        ]
+        ebx_steps = [
+            s
+            for s in import_cas
+            if s["command"][s["command"].index("--kind") + 1] == "ebx"
+        ]
+        assert len(chunk_steps) == 24 and len(ebx_steps) == 24
+        for step in chunk_steps:
+            assert "#chunk:" in step["command"][2]
+            assert step["command"][step["command"].index("--in") + 1].endswith(".casrecord")
+            assert step["command"][-2:] == ["--allow-original-file", allow]
+            assert step["payload_sha256"] == spec_by_key[step["asset_key"]].payload_sha256
+        for step in ebx_steps:
+            assert step["dest_asset"] in in_place_media_destinations(specs)
+            assert step["command"][2] == step["dest_asset"]
+            assert step["command"][step["command"].index("--in") + 1].endswith(".casrecord")
+            assert step["command"][-2:] == ["--allow-original-file", allow]
+            assert step["payload_sha256"] == spec_by_key[step["asset_key"]].payload_sha256
+
+    def test_dry_run_default_manifest_is_complete_zero_deferred(self, tmp_path: Path):
+        calls: list[list[str]] = []
+
+        def _forbid_harness(cmd: list[str]) -> dict[str, Any]:
+            calls.append(cmd)
+            raise AssertionError("dry_run must not invoke harness_runner")
+
+        build_dir = tmp_path / "default_dry"
+        res = pb_build.run_build(
+            build_dir=build_dir,
+            dry_run=True,
+            harness_runner=_forbid_harness,
+        )
+        assert res["ok"] is True
+        assert res["complete"] is True
+        assert res["status"] == "complete"
+        assert res["dry_run"] is True
+        assert res["manifest_count"] == 275
+        assert res["step_count"] == 433
+        assert res["harness_step_count"] == 433
+        assert res["deferred_step_count"] == 0
+        assert res["deferred_steps"] == []
+        assert res["deferred_spec_kinds"] == {}
+        assert calls == []
+        assert not build_dir.exists()
 
     def test_dry_run_never_invokes_harness_or_writes_files(self, tmp_path: Path):
-        _, manifest_path, assets_root = _make_mini_manifest_and_assets(tmp_path)
+        specs, manifest_path, assets_root = _make_mini_manifest_and_assets(tmp_path)
         build_dir = tmp_path / "dry_build"
         calls: list[list[str]] = []
 
@@ -332,16 +490,75 @@ class TestPlanBuild:
             dry_run=True,
             harness_runner=_forbid_harness,
         )
-        # M1: a plan that still contains deferred specs is partial, not a success.
+        assert res["ok"] is True
+        assert res["complete"] is True
+        assert res["status"] == "complete"
+        assert res["dry_run"] is True
+        assert res["manifest_count"] == 10
+        assert res["deferred_step_count"] == 0
+        assert res["deferred_spec_kinds"] == {}
+        assert res["original_identity_overwrites"] == []
+        assert {row["file"] for row in res["in_place_media_overwrites"]} == set(
+            in_place_media_destinations(specs)
+        )
+        assert calls == []
+        assert not build_dir.exists()
+
+    def test_reintroduced_deferred_step_still_yields_partial_dry_run_and_cli_exit_2(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ):
+        specs, manifest_path, assets_root = _make_mini_manifest_and_assets(tmp_path)
+        real_plan = pb_build.plan_build
+
+        def _plan_with_deferred(*args, **kwargs):
+            steps = real_plan(*args, **kwargs)
+            steps.append(
+                pb_build._step(
+                    phase="deferred",
+                    kind="manual_or_deferred_step",
+                    verb="deferred",
+                    command=[],
+                    asset_key="injected.deferred_media",
+                    dest_asset="content/fmv/ig/high/injected",
+                    network="mnf",
+                    reason="injected re-introduced deferred spec",
+                    extra={"spec_kind": "flow_res"},
+                )
+            )
+            return steps
+
+        monkeypatch.setattr(pb_build, "plan_build", _plan_with_deferred)
+        res = pb_build.run_build(
+            manifest_path=manifest_path,
+            build_dir=tmp_path / "partial_dry",
+            assets_root=assets_root,
+            dry_run=True,
+        )
         assert res["ok"] is False
         assert res["complete"] is False
         assert res["status"] == "partial"
-        assert res["dry_run"] is True
-        assert res["manifest_count"] == 9
-        assert res["deferred_step_count"] == 2
-        assert res["deferred_spec_kinds"] == {"flow_res": 1, "movie_chunk": 1}
-        assert calls == []
-        assert not build_dir.exists()
+        assert res["deferred_step_count"] == 1
+        assert res["deferred_spec_kinds"] == {"flow_res": 1}
+
+        rc = cli_main.main(
+            [
+                "build",
+                "--dry-run",
+                "--manifest",
+                str(manifest_path),
+                "--assets-root",
+                str(assets_root),
+                "--build-dir",
+                str(tmp_path / "cli_partial"),
+                "--json",
+            ]
+        )
+        assert rc == 2
+        payload = json.loads(capsys.readouterr().out)
+        assert payload["ok"] is False
+        assert payload["complete"] is False
+        assert payload["status"] == "partial"
+        assert payload["deferred_step_count"] == 1
 
 
 class TestRunBuildMocked:
@@ -385,18 +602,31 @@ class TestRunBuildMocked:
         )
 
         assert stale_removed_before_first_call["checked"] is True
-        # M1: the mini manifest still defers one flow_res and one movie_chunk.
-        assert receipt["ok"] is False
-        assert receipt["complete"] is False
-        assert receipt["status"] == "partial"
+        assert receipt["ok"] is True
+        assert receipt["complete"] is True
+        assert receipt["status"] == "complete"
         assert receipt["dry_run"] is False
         assert (build_dir / "qa.csv").is_file()
         assert (build_dir / "work" / "original_identity_allow_list.txt").is_file()
         assert receipt["preflight"]["verdict"] == preflight.VERDICT_MATCH
         assert receipt["inspect"]["ok"] is True
         assert receipt["fbmod_sha256"] == _sha256_bytes(synthetic_mod_bytes)
-        assert receipt["deferred_step_count"] == 2
+        assert receipt["deferred_step_count"] == 0
         assert all(c[0] != "deferred" for c in recorded_cmds)
+        assert {"import-res", "import-cas"} <= {c[0] for c in recorded_cmds}
+
+        # Staged bytes consumed by the new import verbs match the manifest-pinned SHA-256.
+        for key in (
+            "shared.prg_sizzle_flow_p",
+            "mnf.movie_ebx.bumper_intro",
+            "mnf.movie_chunk.bumper_intro",
+        ):
+            step = next(s for s in receipt["steps"] if s.get("asset_key") == key)
+            assert step["status"] == "ok"
+            in_path = Path(step["command"][step["command"].index("--in") + 1])
+            assert in_path.is_file()
+            assert _sha256_bytes(in_path.read_bytes()) == step["payload_sha256"]
+            assert step["staged_sha256"] == step["payload_sha256"]
 
         fbmod_file = build_dir / "mu_presentation.fbmod"
         receipt_file = build_dir / "build_receipt.json"
@@ -406,9 +636,9 @@ class TestRunBuildMocked:
         assert acceptance_file.is_file()
 
         disk_receipt = json.loads(receipt_file.read_text(encoding="utf-8"))
-        assert disk_receipt["ok"] is False
-        assert disk_receipt["complete"] is False
-        assert disk_receipt["status"] == "partial"
+        assert disk_receipt["ok"] is True
+        assert disk_receipt["complete"] is True
+        assert disk_receipt["status"] == "complete"
         assert disk_receipt["fbmod_sha256"] == receipt["fbmod_sha256"]
         assert disk_receipt["preflight"]["verdict"] == "MATCH"
 
@@ -435,6 +665,59 @@ class TestRunBuildMocked:
             "First Choice = Receive",
         ):
             assert expected_fragment in acceptance_text, f"missing §2.5 fragment: {expected_fragment!r}"
+
+
+    def test_injected_deferred_step_marks_receipt_partial_even_when_harness_succeeds(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        _, manifest_path, assets_root = _make_mini_manifest_and_assets(tmp_path)
+        real_plan = pb_build.plan_build
+
+        def _plan_with_deferred(*args, **kwargs):
+            steps = real_plan(*args, **kwargs)
+            steps.append(
+                pb_build._step(
+                    phase="deferred",
+                    kind="manual_or_deferred_step",
+                    verb="deferred",
+                    command=[],
+                    asset_key="injected.deferred_media",
+                    dest_asset="content/fmv/ig/high/injected",
+                    network="mnf",
+                    reason="injected re-introduced deferred spec",
+                    extra={"spec_kind": "movie_chunk"},
+                )
+            )
+            return steps
+
+        monkeypatch.setattr(pb_build, "plan_build", _plan_with_deferred)
+        build_dir = tmp_path / "partial_full"
+
+        def _fake_harness(cmd: list[str]) -> dict[str, Any]:
+            if cmd[0] == "ebx-dump":
+                out = Path(cmd[2])
+                out.parent.mkdir(parents=True, exist_ok=True)
+                out.write_text("{}", encoding="utf-8")
+            elif cmd[0] == "export-mod":
+                Path(cmd[2]).write_bytes(_make_synthetic_fbmod_bytes())
+            return {"ok": True}
+
+        receipt = pb_build.run_build(
+            manifest_path=manifest_path,
+            build_dir=build_dir,
+            assets_root=assets_root,
+            harness_runner=_fake_harness,
+            info_data=_make_info(),
+        )
+        assert receipt["ok"] is False
+        assert receipt["complete"] is False
+        assert receipt["status"] == "partial"
+        assert receipt["deferred_step_count"] == 1
+        assert receipt["deferred_spec_kinds"] == {"movie_chunk": 1}
+        disk_receipt = json.loads((build_dir / "build_receipt.json").read_text(encoding="utf-8"))
+        assert disk_receipt["ok"] is False
+        assert disk_receipt["status"] == "partial"
+        assert disk_receipt["deferred_step_count"] == 1
 
 
 class TestVerificationFailures:
@@ -652,20 +935,31 @@ class TestInstallBrief:
 class TestRunBuildD35:
     """D35 through the real `run_build` path (M-2153 H2.1-H2.4)."""
 
-    def test_allow_list_is_exactly_the_17_named_paths(self, tmp_path: Path):
-        from tools.presentation_builder.manifest import ORIGINAL_IDENTITY_OVERWRITES
-
+    def test_allow_list_is_exactly_the_17_d35_plus_in_place_media_paths(self, tmp_path: Path):
         specs = generate_default_manifest()
         path, rows = pb_build.write_original_identity_allow_list(specs, tmp_path / "b")
-        lines = [ln for ln in path.read_text(encoding="utf-8").splitlines() if ln and not ln.startswith("#")]
-        assert len(lines) == 17
-        assert set(lines) == set(ORIGINAL_IDENTITY_OVERWRITES)
+        lines = [
+            ln
+            for ln in path.read_text(encoding="utf-8").splitlines()
+            if ln and not ln.startswith("#")
+        ]
+        expected_media = set(in_place_media_destinations(specs))
+        expected_all = set(ORIGINAL_IDENTITY_OVERWRITES) | expected_media
+        assert len(expected_media) == 25
+        assert len(lines) == len(expected_all) == 42
+        assert set(lines) == expected_all
+        assert all("*" not in line and "?" not in line for line in lines)
+        assert not any(line.startswith("mu/presentation/") or line.startswith("mu/research/") for line in lines)
+        # The returned rows and receipt field stay the 17 original-identity overwrites for qa.csv.
+        assert len(rows) == 17
         assert {row["file"] for row in rows} == set(ORIGINAL_IDENTITY_OVERWRITES)
-        # Every row names its spec, so a qa.csv reader can trace an overwrite to the manifest.
         assert all(row["spec"] for row in rows)
+        media_rows = in_place_media_overwrites(specs)
+        assert {row["file"] for row in media_rows} == expected_media
+        assert all(row["spec"] and row["original_path"] == row["file"] for row in media_rows)
 
     def test_plan_build_default_manifest_dests_satisfy_harness_prefix(self, tmp_path: Path):
-        """The audit's repro, ported: every clone dest/--res is owned or one of the 17."""
+        """The audit's repro, ported: every write target is owned or allow-listed exactly."""
         from tools.presentation_builder.manifest import (
             ORIGINAL_IDENTITY_OVERWRITES_SET,
             is_owned_write_path,
@@ -674,9 +968,15 @@ class TestRunBuildD35:
         specs = generate_default_manifest()
         build_dir = tmp_path / "plan"
         steps = pb_build.plan_build(specs, build_dir)
+        media_set = set(in_place_media_destinations(specs))
 
         def allowed(path: str) -> bool:
-            return is_owned_write_path(path) or path.strip().lower() in ORIGINAL_IDENTITY_OVERWRITES_SET
+            norm = path.strip().lower()
+            return (
+                is_owned_write_path(path)
+                or norm in ORIGINAL_IDENTITY_OVERWRITES_SET
+                or norm in media_set
+            )
 
         violations: list[tuple[int, str, str, str]] = []
         for index, step in enumerate(steps):
@@ -689,6 +989,12 @@ class TestRunBuildD35:
                     violations.append((index, verb, "res", cmd[cmd.index("--res") + 1]))
             if verb == "hud-conference-route" and not allowed(cmd[2]):
                 violations.append((index, verb, "hud", cmd[2]))
+            if verb == "import-res" and not allowed(cmd[2]):
+                violations.append((index, verb, "import-res", cmd[2]))
+            if verb == "import-cas":
+                dest_path = cmd[2].split("#chunk:", 1)[0]
+                if not allowed(dest_path):
+                    violations.append((index, verb, "import-cas", dest_path))
             if verb == "ebx-set" and cmd[4].startswith("asset:") and not allowed(cmd[4][6:]):
                 violations.append((index, verb, "asset:", cmd[4][6:]))
         assert violations == [], f"{len(violations)} write targets are not writable: {violations[:5]}"
@@ -699,18 +1005,35 @@ class TestRunBuildD35:
         allow = pb_build.allow_list_path(build_dir)
         steps = pb_build.plan_build(specs, build_dir)
         write_steps = [
-            s for s in steps if s["verb"] in ("res-clone", "texture-clone", "ebx-clone", "hud-conference-route")
+            s
+            for s in steps
+            if s["verb"]
+            in (
+                "res-clone",
+                "texture-clone",
+                "ebx-clone",
+                "hud-conference-route",
+                "import-res",
+                "import-cas",
+            )
         ]
         verbs = {s["verb"] for s in write_steps}
-        assert verbs == {"res-clone", "texture-clone", "ebx-clone", "hud-conference-route"}
-        assert len(write_steps) > 100  # every network's fonts, textures and widgets
+        assert verbs == {
+            "res-clone",
+            "texture-clone",
+            "ebx-clone",
+            "hud-conference-route",
+            "import-res",
+            "import-cas",
+        }
+        assert len(write_steps) > 100  # every network's fonts, textures, widgets, media and flow
         for step in write_steps:
             cmd = step["command"]
             assert "--allow-original-file" in cmd, step
             assert cmd[cmd.index("--allow-original-file") + 1] == str(allow)
 
     def test_run_build_writes_the_allow_list_and_qa_csv(self, tmp_path: Path):
-        _, manifest_path, assets_root = _make_mini_manifest_and_assets(tmp_path)
+        specs, manifest_path, assets_root = _make_mini_manifest_and_assets(tmp_path)
         build_dir = tmp_path / "build"
         build_dir.mkdir()
         recorded: list[list[str]] = []
@@ -735,12 +1058,24 @@ class TestRunBuildD35:
         allow = build_dir / "work" / "original_identity_allow_list.txt"
         assert allow.is_file()
         assert receipt["allow_list_path"] == str(allow)
+        allow_lines = [
+            ln
+            for ln in allow.read_text(encoding="utf-8").splitlines()
+            if ln and not ln.startswith("#")
+        ]
+        # The mini manifest declares no original-identity overwrite but does write its
+        # flow RES and movie EBX/chunk owner in place, so those exact media paths are listed.
+        assert allow_lines == sorted(set(in_place_media_destinations(specs)))
+        assert "muse/broadcastpresentation/assets/packages/pregame/prg_sizzle_flow_p" in allow_lines
+        assert "content/fmv/ig/high/bumper_intro" in allow_lines
+        assert receipt["original_identity_overwrites"] == []
+        assert {row["file"] for row in receipt["in_place_media_overwrites"]} == set(
+            in_place_media_destinations(specs)
+        )
         qa = Path(receipt["qa_csv_path"])
         assert qa.is_file()
         assert qa.read_text(encoding="utf-8").splitlines()[0] == "spec,kind,file,original_path,status"
-        # The mini manifest declares no original-identity overwrite, so the allow-list holds
-        # only its comment header: nothing is permitted beyond mu/presentation/.
-        assert [ln for ln in allow.read_text(encoding="utf-8").splitlines() if ln and not ln.startswith("#")] == []
+        assert qa.read_text(encoding="utf-8").splitlines()[1:] == []
 
     def test_run_build_reports_harness_refusal_with_the_offending_spec(self, tmp_path: Path):
         from tools.mod_builder import harness as mod_harness
@@ -774,6 +1109,153 @@ class TestRunBuildD35:
         assert refusal["verb"] == "res-clone"
         assert refusal["error"].startswith("MmcHarness res-clone failed")
 
+    @pytest.mark.parametrize(
+        "target_verb,target_key,target_phase",
+        [
+            ("import-res", "shared.prg_sizzle_flow_p", "flow_import"),
+            ("import-cas", "mnf.movie_chunk.bumper_intro", "media_import"),
+        ],
+    )
+    def test_run_build_reports_harness_refusal_of_new_import_verbs(
+        self,
+        tmp_path: Path,
+        target_verb: str,
+        target_key: str,
+        target_phase: str,
+    ):
+        from tools.mod_builder import harness as mod_harness
+
+        _, manifest_path, assets_root = _make_mini_manifest_and_assets(tmp_path)
+        build_dir = tmp_path / f"refuse_{target_key}"
+        seen_target = {"hit": False}
+
+        def _refusing_harness(cmd: list[str]) -> dict[str, Any]:
+            verb = cmd[0]
+            if verb == "export-mod":
+                Path(cmd[2]).write_bytes(_make_synthetic_fbmod_bytes())
+            if verb == target_verb and not seen_target["hit"]:
+                # Refuse the requested import step (the flow import-res is the first import-res).
+                if target_verb == "import-cas" and "chunk" not in cmd:
+                    return {"ok": True}
+                seen_target["hit"] = True
+                raise mod_harness.HarnessError(
+                    f"MmcHarness {verb} failed: destination is not allow-listed",
+                    result={"ok": False, "error": "refused"},
+                )
+            return {"ok": True}
+
+        with pytest.raises(pb_build.BuildError) as excinfo:
+            pb_build.run_build(
+                manifest_path=manifest_path,
+                build_dir=build_dir,
+                assets_root=assets_root,
+                harness_runner=_refusing_harness,
+                info_data=_make_info(),
+            )
+        assert target_verb in str(excinfo.value)
+        refusal = json.loads((build_dir / "build_receipt.json").read_text(encoding="utf-8"))
+        assert refusal["refused"] is True
+        assert refusal["ok"] is False
+        assert refusal["complete"] is False
+        assert refusal["asset_key"] == target_key
+        assert refusal["verb"] == target_verb
+        assert refusal["step"]["phase"] == target_phase
+        assert "--allow-original-file" in refusal["command"]
+        assert refusal["error"].startswith(f"MmcHarness {target_verb} failed")
+
+    def test_five_hud_selective_font_steps_consume_staged_ttf_bytes_with_manifest_sha(
+        self, tmp_path: Path
+    ):
+        """The 5 original-identity Font RES steps use staged TTF bytes and pinned SHA-256."""
+        assets_root = tmp_path / "assets"
+        specs, manifest_path, _ = _make_mini_manifest_and_assets(tmp_path / "mini")
+        # Rebuild a focused manifest: the two shared placeholders + AFC HUD clone + 5 fonts.
+        specs = [s for s in specs if s.key in (
+            "shared.scorehud_wrapper",
+            "shared.rimefontconfig",
+            "cbs.scorebug.scorehud_mh_cbs",
+        )]
+        font_dests = [p for p in ORIGINAL_IDENTITY_OVERWRITES if p.startswith("content/ui/fonts/")]
+        assert len(font_dests) == 5
+        expected_sha: dict[str, str] = {}
+        for idx, dest in enumerate(font_dests):
+            stem = dest.rsplit("/", 1)[-1]
+            family = f"Mu_CBS_{stem}"
+            encoded = family.encode("utf-16-be")
+            name_header = b"\x00\x00\x00\x01\x00\x12"
+            import struct as _struct
+
+            name_record = _struct.pack(">HHHHHH", 3, 1, 0x0409, 1, len(encoded), 0)
+            name_table = name_header + name_record + encoded
+            sfnt_header = _struct.pack(">4sHHHH", b"\x00\x01\x00\x00", 1, 16, 0, 0)
+            table_rec = _struct.pack(">4sIII", b"name", 0, 28, len(name_table))
+            payload = sfnt_header + table_rec + name_table + bytes([idx])
+            rel = f"r5/cbs/decoded/{stem}.bin"
+            dest_file = assets_root / rel
+            dest_file.parent.mkdir(parents=True, exist_ok=True)
+            dest_file.write_bytes(payload)
+            sha = _sha256_bytes(payload)
+            expected_sha[dest] = sha
+            specs.append(
+                AssetSpec(
+                    key=f"cbs.hud_selective.font.{stem}",
+                    network="cbs",
+                    asset_class="font_ttf",
+                    kind="res_clone",
+                    source_vanilla="content/ui/fonts/nordtmedium",
+                    dest_asset=dest,
+                    bundles=[FONT_CONFIG_BUNDLE],
+                    payload_rel=rel,
+                    payload_sha256=sha,
+                    res_name=dest,
+                    font_family=family,
+                    identity_mode="original_identity",
+                    metadata={"closure": "hud_selective", "has_res": True, "res_type": 104436933},
+                )
+            )
+        manifest_path = tmp_path / "fonts_manifest.json"
+        save_manifest(specs, manifest_path)
+        build_dir = tmp_path / "font_build"
+        allow = str(pb_build.allow_list_path(build_dir))
+
+        from tools.presentation_builder.stage import stage_assets
+
+        receipt = stage_assets(specs, build_dir / "work", assets_root=assets_root)
+        by_key = {e["key"]: e for e in receipt["entries"]}
+        for spec in specs:
+            if spec.asset_class != "font_ttf" or spec.identity_mode != "original_identity":
+                continue
+            entry = by_key[spec.key]
+            assert entry["sha256"] == expected_sha[spec.dest_asset] == spec.payload_sha256
+            assert Path(entry["staged_path"]).read_bytes()[:4] == b"\x00\x01\x00\x00"
+
+        plan = pb_build.plan_build(specs, build_dir, staged_receipt=receipt)
+        font_steps = [
+            s for s in plan if s["verb"] == "import-res" and s["phase"] == "font_ttf"
+        ]
+        assert len(font_steps) == 5
+        assert not any(s["verb"] == "res-clone" for s in plan)
+        for step in font_steps:
+            spec = next(s for s in specs if s.key == step["asset_key"])
+            staged_in = step["command"][step["command"].index("--in") + 1]
+            assert staged_in == by_key[spec.key]["staged_path"]
+            assert _sha256_bytes(Path(staged_in).read_bytes()) == spec.payload_sha256
+            assert step["command"][step["command"].index("--res-type") + 1] == "0x063994C5"
+            assert step["command"][2] == spec.dest_asset
+            assert step["command"][-2:] == ["--allow-original-file", allow]
+            assert step["payload_sha256"] == spec.payload_sha256
+            assert step["staged_sha256"] == spec.payload_sha256
+
+        # Tampered staged bytes are refused before any harness step runs.
+        font_entry = next(
+            e
+            for e in receipt["entries"]
+            if e["asset_class"] == "font_ttf" and e["source"] == "baseline"
+        )
+        Path(font_entry["staged_path"]).write_bytes(b"\x00\x01\x00\x00TAMPERED")
+        with pytest.raises(pb_build.BuildError, match="SHA-256|does not match"):
+            pb_build.plan_build(specs, build_dir, staged_receipt=receipt)
+
 
 class TestCliMain:
     def test_cli_manifest_json_and_out(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]):
@@ -803,21 +1285,23 @@ class TestCliMain:
         assert rc == 0
         payload = json.loads(capsys.readouterr().out)
         assert payload["ok"] is True
-        assert payload["staged_files"] == 5
+        assert payload["staged_files"] == 6
         assert (work_dir / "staging_receipt.json").is_file()
 
     def test_cli_build_dry_run_json(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]):
         build_dir = tmp_path / "cli_dry"
         rc = cli_main.main(["build", "--dry-run", "--build-dir", str(build_dir), "--json"])
-        assert rc == 2  # partial: the 49 movie/flow specs are deferred (M1)
+        assert rc == 0  # complete: zero deferred movie/flow/font steps
         payload = json.loads(capsys.readouterr().out)
-        assert payload["ok"] is False
-        assert payload["complete"] is False
-        assert payload["status"] == "partial"
+        assert payload["ok"] is True
+        assert payload["complete"] is True
+        assert payload["status"] == "complete"
         assert payload["dry_run"] is True
         assert payload["manifest_count"] == 275
-        assert payload["deferred_step_count"] == 49
-        assert payload["deferred_spec_kinds"] == {"flow_res": 1, "movie_chunk": 24, "ebx_edit": 24}
+        assert payload["step_count"] == 433
+        assert payload["harness_step_count"] == 433
+        assert payload["deferred_step_count"] == 0
+        assert payload["deferred_spec_kinds"] == {}
         assert not build_dir.exists()
 
     def test_cli_check_stamp_delegates_to_preflight(

@@ -13,8 +13,10 @@ Implements OWNED_PRESENTATION_MOD_PLAN.md §2.1 & §2.2:
   enumerated `ORIGINAL_IDENTITY_OVERWRITES` paths (the 17 CBS hud_selective
   original-identity destinations: 5 Font RES, 12 textures) declared by the spec as
   `identity_mode == "original_identity"`. The manifest therefore says D35's
-  exception explicitly, and the same 17 names are what `build.run_build` hands the
-  harness as `--allow-original-file`, and what it records in `qa.csv`.
+  exception explicitly. `original_identity_overwrites` returns those 17 rows for
+  `qa.csv`; `in_place_media_destinations` enumerates the exact in-place media owner
+  paths (`import-res`/`import-cas` flow and movie rows) and `allow_list_paths`
+  unions both sets for the `--allow-original-file` file `build.run_build` writes.
 - generate_default_manifest(out_path=None, assets_root=None): deterministic Build-1
   manifest derived from recovered r4/r5 artifacts (including the verified CBS
   hud_selective closure: 28 cloned + 17 original-identity EBX, 17 RES, 12 chunks),
@@ -292,12 +294,27 @@ def is_declared_original_identity(asset_path: str) -> bool:
     return asset_path.strip().lower() in ORIGINAL_IDENTITY_OVERWRITES_SET
 
 
+# In-place media specs (U3): flow_res/movie_chunk and raw media ebx_edit rows are imported
+# over existing original EA records by import-res/import-cas. Their exact paths join the
+# enumerated --allow-original-file set (never a wildcard or prefix).
+IN_PLACE_MEDIA_KINDS: frozenset[str] = frozenset({"flow_res", "movie_chunk"})
+HANDLED_IN_PLACE_EBX_EDITS: frozenset[str] = frozenset(
+    {
+        "ui/screen/ingame/scorehud/scorehudwrapper",
+        "global/rime/rimefontconfig",
+    }
+)
+
+
 def original_identity_overwrites(specs: Sequence[AssetSpec]) -> list[dict[str, str]]:
     """The declared original-identity overwrites in ``specs``, one row per written path.
 
     D35's allow-list is taken from the manifest itself rather than hard-coded at the call
     site, so the set the harness is handed is exactly the set the manifest declares; each
-    row carries the spec key, the file written and the original EA path it lands on.
+    row carries the spec key, the file written and the original EA path it lands on. This
+    keeps returning the 17 ``identity_mode == "original_identity"`` rows recorded in
+    ``qa.csv``; the in-place media import destinations are enumerated separately by
+    :func:`in_place_media_destinations` and unioned by :func:`allow_list_paths`.
     """
     rows: list[dict[str, str]] = []
     seen: set[str] = set()
@@ -321,6 +338,94 @@ def original_identity_overwrites(specs: Sequence[AssetSpec]) -> list[dict[str, s
                 }
             )
     return sorted(rows, key=lambda row: (row["spec"], row["file"]))
+
+
+def is_in_place_media_spec(spec: AssetSpec) -> bool:
+    """True for a manifest spec whose payload is imported in place by import-res/import-cas.
+
+    The two handled in-place ``ebx_edit`` placeholders (ScoreHudWrapper and rimefontconfig)
+    are edited by dedicated graph/register steps, not by the raw media import verbs.
+    """
+    if not isinstance(spec, AssetSpec) or spec.identity_mode != "in_place":
+        return False
+    if spec.kind in IN_PLACE_MEDIA_KINDS:
+        return True
+    if spec.kind == "ebx_edit":
+        return spec.dest_asset.strip().lower() not in HANDLED_IN_PLACE_EBX_EDITS
+    return False
+
+
+def _in_place_media_owner_path(spec: AssetSpec) -> str:
+    dest = spec.dest_asset.strip()
+    if spec.kind == "movie_chunk":
+        marker = dest.lower().find("#chunk:")
+        if marker >= 0:
+            return dest[:marker]
+    return dest
+
+
+def in_place_media_destinations(specs: Sequence[AssetSpec]) -> list[str]:
+    """Exact original EA asset paths written in place by the new import-res/import-cas verbs.
+
+    Derived from the manifest's in-place media specs (flow RES, movie EBX and movie chunk
+    owners; a ``movie_chunk`` destination contributes its owner path before ``#chunk:``).
+    Sorted, de-duplicated exact names only — no wildcard and no prefix rule.
+    """
+    by_norm: dict[str, str] = {}
+    for spec in specs:
+        if not is_in_place_media_spec(spec):
+            continue
+        path = _in_place_media_owner_path(spec)
+        if not path:
+            continue
+        by_norm.setdefault(path.lower(), path)
+    return sorted(by_norm.values(), key=str.lower)
+
+
+def in_place_media_overwrites(specs: Sequence[AssetSpec]) -> list[dict[str, str]]:
+    """One row per distinct in-place media destination path, for the receipt/allow-list audit.
+
+    Rows carry the same shape as :func:`original_identity_overwrites` (spec, kind, file,
+    original_path), but describe the in-place media imports rather than the 17 D35 clones.
+    """
+    rows: dict[str, dict[str, str]] = {}
+    for spec in specs:
+        if not is_in_place_media_spec(spec):
+            continue
+        path = _in_place_media_owner_path(spec)
+        if not path:
+            continue
+        norm = path.lower()
+        if norm in rows:
+            continue
+        rows[norm] = {
+            "spec": spec.key,
+            "kind": spec.kind,
+            "file": path,
+            "original_path": path,
+        }
+    return sorted(rows.values(), key=lambda row: (row["file"].lower(), row["spec"]))
+
+
+def allow_list_paths(specs: Sequence[AssetSpec]) -> list[str]:
+    """Sorted exact ``--allow-original-file`` paths: the 17 D35 overwrites + in-place media.
+
+    Every entry is one exact original EA path, lower-cased and de-duplicated. There is no
+    wildcard and no prefix rule, so the harness refuses anything not named here.
+    """
+    paths = {
+        row["file"].strip().lower()
+        for row in original_identity_overwrites(specs)
+        if row["file"].strip()
+    }
+    paths.update(
+        path.strip().lower()
+        for path in in_place_media_destinations(specs)
+        if path.strip()
+    )
+    if any("*" in path or "?" in path for path in paths):
+        raise ValueError("allow-list contains a wildcard; D35 names exact paths only")
+    return sorted(paths)
 
 
 def validate_manifest(specs: Sequence[AssetSpec]) -> list[str]:

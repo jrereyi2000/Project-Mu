@@ -3,11 +3,13 @@
 Implements OWNED_PRESENTATION_MOD_PLAN.md §2.3, §2.4, §2.5, and §5 U4:
 - ``plan_build(specs, build_dir, staged_receipt=None, afc_ids=DEFAULT_AFC_IDS)``:
   builds the deterministic ordered harness step list over a fresh
-  ``<build_dir>/mu_presentation.fbproject`` (res-clone -> ebx-clone -> ebx-set ->
-  texture-clone -> import-texture -> widget ebx-clone -> ebx-rewire ->
-  hud-conference-route -> ebx-dump --project -> export-mod), plus explicit
-  ``manual_or_deferred_step`` entries for ``flow_res`` / ``movie_chunk`` / raw
-  media CAS specs that have no direct MmcHarness import verb.
+  ``<build_dir>/mu_presentation.fbproject`` (res-clone / original-identity font
+  import-res -> ebx-clone -> ebx-set -> texture-clone -> import-texture -> widget
+  ebx-clone -> ebx-rewire -> flow import-res -> in-place movie import-cas ->
+  hud-conference-route -> ebx-dump --project -> export-mod). Every flow/movie/font
+  payload maps to MmcHarness's ``import-res``/``import-cas`` verbs, so the default
+  manifest plans zero ``manual_or_deferred_step`` entries; any injected deferred
+  step still makes the build partial (M1).
 - ``verify_exported_fbmod(...)``: parses the exported ``.fbmod`` via
   ``tools.fbmod_inspect.parse_fbmod`` and enforces ``FMENC001`` encryption on
   every non-empty payload, required bundle presence (``1513049150``,
@@ -45,7 +47,10 @@ from .manifest import (
     CONFLICTING_TIMEOUT_FLOWS,
     ORIGINAL_IDENTITY_OVERWRITES,
     AssetSpec,
+    allow_list_paths,
     generate_default_manifest,
+    in_place_media_overwrites,
+    is_in_place_media_spec,
     load_manifest,
     original_identity_overwrites,
     validate_manifest,
@@ -63,9 +68,10 @@ RIMEFONTCONFIG_ASSET = "global/rime/rimefontconfig"
 REQUIRED_BUNDLES: tuple[int, ...] = (1513049150, 1904190826)
 
 # D35: the exact, enumerated set of original EA paths this build may write, handed to
-# MmcHarness with `--allow-original-file` and recorded in qa.csv. It is built from the
-# manifest's own identity_mode == "original_identity" specs; a change to the list is a change
-# to manifest.ORIGINAL_IDENTITY_OVERWRITES and shows up in the run's qa.csv.
+# MmcHarness with `--allow-original-file`. It is the manifest's 17 identity_mode ==
+# "original_identity" destinations (recorded in qa.csv) plus the exact in-place media owner
+# paths required by import-res/import-cas (flow RES, movie EBX/chunk owners). A change to
+# the list is a change to the manifest and shows up in the run's allow-list file.
 ALLOW_LIST_FILENAME = "original_identity_allow_list.txt"
 QA_CSV_FILENAME = "qa.csv"
 QA_CSV_HEADER = ("spec", "kind", "file", "original_path", "status")
@@ -142,11 +148,14 @@ def allow_list_path(build_dir: str | Path) -> Path:
 def write_original_identity_allow_list(
     specs: Sequence[AssetSpec], build_dir: str | Path
 ) -> tuple[Path, list[dict[str, str]]]:
-    """Write D35's enumerated allow-list and return it with the rows it contains.
+    """Write D35's enumerated allow-list and return it with the 17 original-identity rows.
 
-    One exact path per line, sorted, with a comment header naming D35. The file is the
-    manifest's declared original-identity destinations and nothing else — no prefix, no
-    wildcard — so the harness can permit exactly those writes and refuse everything else.
+    One exact path per line, sorted, with a comment header naming D35. The file holds the
+    manifest's declared original-identity destinations plus the exact in-place media owner
+    paths written by import-res/import-cas — no prefix, no wildcard — so the harness can
+    permit exactly those writes and refuse everything else. The returned rows are the 17
+    ``identity_mode == "original_identity"`` rows recorded in ``qa.csv``; the in-place media
+    rows are available from :func:`manifest.in_place_media_overwrites`.
     """
     rows = original_identity_overwrites(specs)
     path = allow_list_path(build_dir)
@@ -155,10 +164,11 @@ def write_original_identity_allow_list(
         "# D35 enumerated original-identity allow-list for MmcHarness"
         " (--allow-original-file).",
         "# One exact path per line; generated from the manifest's identity_mode =="
-        ' "original_identity" specs.',
+        ' "original_identity" specs plus the in-place media import-res/import-cas'
+        " destinations.",
         "# The harness refuses every other write outside mu/presentation/ or mu/research/.",
     ]
-    lines.extend(sorted({row["file"].strip().lower() for row in rows}))
+    lines.extend(allow_list_paths(specs))
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return path, rows
 
@@ -313,6 +323,114 @@ def _step(
     return out
 
 
+def _spec_res_type_hex(spec: AssetSpec) -> str:
+    """Return the manifest ``metadata['res_type']`` as MmcHarness's ``0xXXXXXXXX`` text."""
+    raw = spec.metadata.get("res_type")
+    if raw is None:
+        raise BuildError(
+            f"spec {spec.key!r} ({spec.kind}) requires metadata['res_type'] for import-res"
+        )
+    if isinstance(raw, str):
+        text = raw.strip()
+        try:
+            value = int(text, 16) if text.lower().startswith("0x") else int(text, 0)
+        except ValueError as exc:
+            raise BuildError(f"spec {spec.key!r} has invalid metadata res_type {raw!r}") from exc
+    elif isinstance(raw, int) and not isinstance(raw, bool):
+        value = raw
+    else:
+        raise BuildError(f"spec {spec.key!r} has invalid metadata res_type {raw!r}")
+    if not (0 < value <= 0xFFFFFFFF):
+        raise BuildError(f"spec {spec.key!r} metadata res_type {raw!r} is not a 32-bit code")
+    return f"0x{value:08X}"
+
+
+def _chunk_guid_for_spec(spec: AssetSpec) -> str:
+    """Return the chunk GUID a movie_chunk spec targets (``#chunk:<guid>`` or metadata)."""
+    dest = spec.dest_asset.strip()
+    marker = dest.lower().find("#chunk:")
+    suffix = dest[marker + len("#chunk:") :].strip() if marker >= 0 else ""
+    metadata_guid = str(spec.metadata.get("chunk_guid") or "").strip()
+    if suffix and metadata_guid and suffix.lower() != metadata_guid.lower():
+        raise BuildError(
+            f"movie_chunk spec {spec.key!r} dest chunk GUID {suffix!r} does not match "
+            f"metadata chunk_guid {metadata_guid!r}"
+        )
+    guid = suffix or metadata_guid
+    if not guid:
+        raise BuildError(
+            f"movie_chunk spec {spec.key!r} needs a #chunk:<guid> destination or metadata chunk_guid"
+        )
+    return guid
+
+
+def _validate_staged_receipt(
+    specs: Sequence[AssetSpec],
+    entries_by_key: dict[str, dict[str, Any]],
+) -> None:
+    """Validate staged receipt hashes against the manifest pins before planning imports.
+
+    ``stage.py`` already verifies baseline payload SHA-256s while copying; the build
+    re-checks the receipt and the staged bytes so an edited/overridden staged file can never
+    be handed to import-res/import-cas under a manifest digest it no longer matches.
+    """
+    for spec in specs:
+        entry = entries_by_key.get(spec.key)
+        if entry is None:
+            continue
+        source = str(entry.get("source") or "")
+        recorded_raw = entry.get("sha256")
+        recorded = str(recorded_raw).strip().lower() if recorded_raw else ""
+        manifest_sha = (
+            spec.payload_sha256.strip().lower()
+            if isinstance(spec.payload_sha256, str) and spec.payload_sha256.strip()
+            else ""
+        )
+        if source == "baseline" and manifest_sha and recorded and recorded != manifest_sha:
+            raise BuildError(
+                f"staged payload SHA-256 mismatch for {spec.key!r}: manifest {manifest_sha}"
+                f" != staged receipt {recorded}"
+            )
+        staged_path = entry.get("staged_path")
+        if not staged_path:
+            continue
+        staged_file = Path(str(staged_path))
+        if source in ("baseline", "override"):
+            if not staged_file.is_file():
+                raise BuildError(
+                    f"staged payload file missing for {spec.key!r}: {staged_file}"
+                )
+            actual = sha256_file(staged_file).lower()
+            if recorded and actual != recorded:
+                raise BuildError(
+                    f"staged payload on disk does not match its staging receipt for "
+                    f"{spec.key!r}: receipt {recorded} != disk {actual}"
+                )
+            expected = manifest_sha if source == "baseline" else recorded
+            if expected and actual != expected:
+                raise BuildError(
+                    f"staged payload SHA-256 mismatch for {spec.key!r}: expected {expected}"
+                    f" != disk {actual}"
+                )
+
+
+def _staged_step_extra(
+    spec: AssetSpec,
+    staged_path: Path,
+    entries_by_key: dict[str, dict[str, Any]],
+    **extra_fields: Any,
+) -> dict[str, Any]:
+    entry = entries_by_key.get(spec.key) or {}
+    recorded = entry.get("sha256")
+    out: dict[str, Any] = {
+        "staged_path": str(staged_path),
+        "payload_sha256": spec.payload_sha256 or None,
+        "staged_sha256": str(recorded).strip().lower() if recorded else None,
+    }
+    out.update(extra_fields)
+    return out
+
+
 def plan_build(
     specs: Sequence[AssetSpec],
     build_dir: str | Path,
@@ -325,18 +443,20 @@ def plan_build(
     """Produce the deterministic ordered build plan over a fresh ``.fbproject``.
 
     Ordering:
-        (a) ``res-clone`` for ``font_ttf`` (``--zero-meta --register-font``)
+        (a) ``res-clone`` for cloned ``font_ttf`` rows (``--zero-meta --register-font``)
+            and ``import-res`` for the 5 original-identity Font RES rows
+            (staged TTF bytes, ``--res-type 0x063994C5``)
         (b) ``ebx-clone`` + ``ebx-set`` (``FontLookup[0].FontAssetPath``) for ``font_style``
         (c) ``texture-clone`` + ``import-texture`` for ``texture_clone`` and
             ``import-texture`` for ``texture_import``
         (d) ``ebx-clone`` for cloned HUD/watermark/quarter_card/banner/ticker
             widgets + ``ebx-rewire`` where needed
-        (e) ``hud-conference-route`` on ``UI/Screen/InGame/ScoreHud/ScoreHudWrapper``
+        (e) ``import-res`` for ``flow_res`` and ``import-cas`` (``--kind ebx`` /
+            ``--kind chunk``) for raw in-place media specs, consuming staged payloads
+        (f) ``hud-conference-route`` on ``UI/Screen/InGame/ScoreHud/ScoreHudWrapper``
             pointing ``afc_ids`` to the verified CBS ``ScoreHud_MH`` clone
-        (f) ``ebx-dump --project`` readback verification for routed consumers
-        (g) ``export-mod`` to ``<build_dir>/mu_presentation.fbmod``
-        (+) ``manual_or_deferred_step`` entries for ``flow_res`` / ``movie_chunk`` /
-            raw media CAS specs without a direct MmcHarness import verb.
+        (g) ``ebx-dump --project`` readback verification for routed consumers
+        (h) ``export-mod`` to ``<build_dir>/mu_presentation.fbmod``
     """
     errors = validate_manifest(specs)
     if errors:
@@ -356,13 +476,19 @@ def plan_build(
     allow_flag = ["--allow-original-file", str(allow_list_file or allow_list_path(build_path))]
 
     staged_by_key: dict[str, str] = {}
+    staged_entries_by_key: dict[str, dict[str, Any]] = {}
     if staged_receipt and isinstance(staged_receipt.get("entries"), list):
         for entry in staged_receipt["entries"]:
-            if isinstance(entry, dict) and entry.get("key") and entry.get("staged_path"):
-                staged_by_key[str(entry["key"])] = str(entry["staged_path"])
+            if not isinstance(entry, dict) or not entry.get("key"):
+                continue
+            key = str(entry["key"])
+            if entry.get("staged_path"):
+                staged_by_key[key] = str(entry["staged_path"])
+            staged_entries_by_key[key] = entry
+    if staged_entries_by_key:
+        _validate_staged_receipt(specs, staged_entries_by_key)
 
     steps: list[dict[str, Any]] = []
-    deferred: list[dict[str, Any]] = []
 
     font_ttf_specs = [s for s in specs if s.asset_class == "font_ttf" and s.kind == "res_clone"]
     font_style_specs = [s for s in specs if s.asset_class == "font_style" and s.kind == "ebx_clone"]
@@ -378,8 +504,45 @@ def plan_build(
     for font_spec in font_ttf_specs:
         fonts_by_network.setdefault(font_spec.network, []).append(font_spec)
 
-    # (a) res-clone for font_ttf (--zero-meta --register-font)
+    # (a) res-clone for cloned font_ttf rows; import-res for the 5 original-identity Font RES
+    # rows so the payload written into the mod is the staged TTF bytes (manifest SHA-256).
     for spec in font_ttf_specs:
+        if spec.identity_mode == "original_identity":
+            staged_path = _resolve_staged_path(spec, build_path, staged_by_key)
+            res_type_hex = _spec_res_type_hex(spec)
+            cmd = [
+                "import-res",
+                str(project_path),
+                spec.dest_asset,
+                "--in",
+                str(staged_path),
+                "--res-type",
+                res_type_hex,
+            ]
+            if spec.bundles:
+                cmd.extend(["--bundle", ",".join(spec.bundles)])
+            cmd.extend(allow_flag)
+            steps.append(
+                _step(
+                    phase="font_ttf",
+                    verb="import-res",
+                    command=cmd,
+                    asset_key=spec.key,
+                    dest_asset=spec.dest_asset,
+                    network=spec.network,
+                    reason=(
+                        f"Import staged TTF payload into original-identity Font RES "
+                        f"{spec.dest_asset} (res_type {res_type_hex})"
+                    ),
+                    extra=_staged_step_extra(
+                        spec,
+                        staged_path,
+                        staged_entries_by_key,
+                        res_type=res_type_hex,
+                    ),
+                )
+            )
+            continue
         cmd = [
             "res-clone",
             str(project_path),
@@ -620,7 +783,119 @@ def plan_build(
                     reason=f"Rewire {spec.dest_asset} texture {tex.source_vanilla} -> {tex.dest_asset}",
                 )
 
-    # (e) hud-conference-route on ScoreHudWrapper pointing AFC IDs to verified AFC HUD clone
+    # (e) import-res for flow_res, import-cas for raw media ebx_edit / movie_chunk specs.
+    # Deterministic manifest order; every write carries the enumerated allow-list flag.
+    flow_specs = [s for s in specs if s.kind == "flow_res"]
+    for spec in flow_specs:
+        staged_path = _resolve_staged_path(spec, build_path, staged_by_key)
+        res_type_hex = _spec_res_type_hex(spec)
+        cmd = [
+            "import-res",
+            str(project_path),
+            spec.dest_asset,
+            "--in",
+            str(staged_path),
+            "--res-type",
+            res_type_hex,
+        ]
+        if spec.bundles:
+            cmd.extend(["--bundle", ",".join(spec.bundles)])
+        cmd.extend(allow_flag)
+        steps.append(
+            _step(
+                phase="flow_import",
+                verb="import-res",
+                command=cmd,
+                asset_key=spec.key,
+                dest_asset=spec.dest_asset,
+                network=spec.network,
+                reason=(
+                    f"Import staged PresentationFlow RES payload into {spec.dest_asset} "
+                    f"(res_type {res_type_hex})"
+                ),
+                extra=_staged_step_extra(
+                    spec,
+                    staged_path,
+                    staged_entries_by_key,
+                    res_type=res_type_hex,
+                ),
+            )
+        )
+
+    for spec in specs:
+        if not is_in_place_media_spec(spec) or spec.kind == "flow_res":
+            continue
+        staged_path = _resolve_staged_path(spec, build_path, staged_by_key)
+        if spec.kind == "movie_chunk":
+            chunk_guid = _chunk_guid_for_spec(spec)
+            cmd = [
+                "import-cas",
+                str(project_path),
+                spec.dest_asset,
+                "--in",
+                str(staged_path),
+                "--kind",
+                "chunk",
+            ]
+            if "#chunk:" not in spec.dest_asset.lower():
+                cmd.extend(["--chunk-guid", chunk_guid])
+            if spec.bundles:
+                cmd.extend(["--bundle", ",".join(spec.bundles)])
+            cmd.extend(allow_flag)
+            steps.append(
+                _step(
+                    phase="media_import",
+                    verb="import-cas",
+                    command=cmd,
+                    asset_key=spec.key,
+                    dest_asset=spec.dest_asset,
+                    network=spec.network,
+                    reason=(
+                        f"Import staged movie chunk CAS record into {spec.dest_asset} "
+                        f"(--kind chunk)"
+                    ),
+                    extra=_staged_step_extra(
+                        spec,
+                        staged_path,
+                        staged_entries_by_key,
+                        chunk_guid=chunk_guid,
+                    ),
+                )
+            )
+        elif spec.kind == "ebx_edit":
+            cmd = [
+                "import-cas",
+                str(project_path),
+                spec.dest_asset,
+                "--in",
+                str(staged_path),
+                "--kind",
+                "ebx",
+            ]
+            if spec.bundles:
+                cmd.extend(["--bundle", ",".join(spec.bundles)])
+            cmd.extend(allow_flag)
+            steps.append(
+                _step(
+                    phase="media_import",
+                    verb="import-cas",
+                    command=cmd,
+                    asset_key=spec.key,
+                    dest_asset=spec.dest_asset,
+                    network=spec.network,
+                    reason=(
+                        f"Import staged movie EBX CAS record into in-place asset "
+                        f"{spec.dest_asset} (--kind ebx)"
+                    ),
+                    extra=_staged_step_extra(spec, staged_path, staged_entries_by_key),
+                )
+            )
+        else:
+            raise BuildError(
+                f"unexpected in-place media spec kind {spec.kind!r} for {spec.key!r}"
+            )
+
+    # (f) hud-conference-route on ScoreHudWrapper pointing AFC IDs to verified AFC HUD clone
     steps.append(
         _step(
             phase="conference_route",
@@ -697,48 +972,6 @@ def plan_build(
         )
     )
 
-    # Record flow_res, movie_chunk, and raw CAS ebx_edit specs explicitly as deferred steps
-    # (never silently dropped and never inventing non-existent MmcHarness verbs).
-    handled_inplace = {_norm(SCOREHUD_WRAPPER_ASSET), _norm(RIMEFONTCONFIG_ASSET)}
-    for spec in specs:
-        if spec.kind in ("flow_res", "movie_chunk") or (
-            spec.kind == "ebx_edit" and _norm(spec.dest_asset) not in handled_inplace
-        ):
-            staged_path = _resolve_staged_path(spec, build_path, staged_by_key)
-            if spec.kind == "flow_res":
-                why = (
-                    f"PresentationFlow RES ({spec.dest_asset}) has no direct MmcHarness "
-                    "import-res verb; apply staged IBX1 payload via follow-up harness verb or MMC Editor"
-                )
-            elif spec.kind == "movie_chunk":
-                why = (
-                    f"Movie media chunk ({spec.dest_asset}) has no direct MmcHarness "
-                    "import-chunk verb; apply staged CAS chunk via follow-up harness verb or MMC Editor"
-                )
-            else:
-                why = (
-                    f"In-place {spec.asset_class} EBX payload ({spec.dest_asset}) has no direct "
-                    "MmcHarness raw-EBX import verb; apply staged payload via follow-up harness verb or MMC Editor"
-                )
-            deferred.append(
-                _step(
-                    phase="deferred",
-                    kind="manual_or_deferred_step",
-                    verb="deferred",
-                    command=[],
-                    asset_key=spec.key,
-                    dest_asset=spec.dest_asset,
-                    network=spec.network,
-                    reason=why,
-                    extra={
-                        "asset_class": spec.asset_class,
-                        "spec_kind": spec.kind,
-                        "staged_path": str(staged_path),
-                    },
-                )
-            )
-
-    steps.extend(deferred)
     return steps
 
 
@@ -933,9 +1166,9 @@ def build_acceptance_markdown(receipt: dict[str, Any]) -> str:
             [
                 "## Deferred / Manual Steps Recorded in This Build",
                 "",
-                f"This build recorded **{len(deferred_steps)}** manifest entry/entries without a "
-                "direct MmcHarness import verb (`flow_res`, `movie_chunk`, or raw media CAS EBX). "
-                "See `build_receipt.json` (`deferred_steps`) for exact staged paths.",
+                f"This build recorded **{len(deferred_steps)}** deferred manifest entry/entries "
+                "that were not mapped to an MmcHarness step. See `build_receipt.json` "
+                "(`deferred_steps`) for exact staged paths.",
                 "",
             ]
         )
@@ -985,6 +1218,7 @@ def run_build(
         )
 
     overwrite_rows = original_identity_overwrites(specs)
+    media_overwrite_rows = in_place_media_overwrites(specs)
     if manifest_path is None:
         # D35 names exactly these 17 paths; a default-manifest build that has lost one is a
         # deliberate change to ORIGINAL_IDENTITY_OVERWRITES, never a silent omission.
@@ -1019,6 +1253,7 @@ def run_build(
                 Counter(s.get("spec_kind") for s in deferred_steps)
             ),
             "original_identity_overwrites": overwrite_rows,
+            "in_place_media_overwrites": media_overwrite_rows,
             "allow_list_path": str(allow_list_path(build_path)),
             "qa_csv_path": str(build_path / QA_CSV_FILENAME),
             "steps": steps,
@@ -1123,8 +1358,8 @@ def run_build(
     acceptance_path = build_path / "ACCEPTANCE.md"
     receipt_path = build_path / "build_receipt.json"
     qa_csv_path = write_qa_csv(overwrite_rows, executed_steps, build_path)
-    # M1: the 49 movie/flow specs have no MmcHarness import verb yet and are deferred; a
-    # build that still contains them is partial and must not claim success.
+    # M1: a build plan that still contains any deferred spec is partial and must not claim
+    # success; the default manifest now plans zero deferred steps.
     complete = len(deferred_steps) == 0
 
     receipt: dict[str, Any] = {
@@ -1162,6 +1397,7 @@ def run_build(
         "steps": executed_steps,
         "deferred_steps": deferred_steps,
         "original_identity_overwrites": overwrite_rows,
+        "in_place_media_overwrites": media_overwrite_rows,
         "allow_list_path": str(allow_path),
         "qa_csv_path": str(qa_csv_path),
         "acceptance_path": str(acceptance_path),
