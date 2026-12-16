@@ -253,7 +253,7 @@ def assign_by_history(rows, candidates, keys):
     return dict(enumerate(best))
 
 
-# OCR slips in a position cell (madden_capture.norm_pos)
+# OCR slips in a position cell (the position normalizer below)
 POS_FIXES = {"OB": "QB", "@B": "QB", "0B": "QB", "F8": "FB", "EB": "FB", "H8": "HB"}
 
 
