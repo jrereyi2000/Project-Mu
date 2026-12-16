@@ -5,17 +5,21 @@ stayed green while `MmcHarness.cs` did not compile (CS0136 at :3793). Evidence n
 the real thing:
 
 - `test_mmc_harness_compiles_to_a_scratch_output` runs `bash tools/mmc_harness/build.sh` with
-  `MU_MMC_HARNESS_OUT` at `tmp_path`, so the installed
+  `MU_MMC_HARNESS_OUT` at a Windows-local scratch folder, so the installed
   `C:\\Madden27Modding\\MuHarness\\MmcHarness.exe` is never written (M-2153 M2). It skips
   **loudly** only where `wslpath`, `csc.exe` or the editor DLLs really are absent — and while
-  `Madden27.exe` is running, or when the Windows process list cannot be read: the compiled exe
-  opens its own console, and on 2026-12-14 that console sat over a live Madden and took the middle
-  of the main menu's mode rail out of a pilot frame (audit-cp M-4901, `rail_clip_0007`). The guard
-  is re-checked just before every launch, not only in the cached fixture reason.
+  `Madden27.exe` is running, or when the Windows process list cannot be read (the M-4901 guard
+  kept after the console-window cause was fixed: audit-cp's 2026-12-14 fatigue run's console
+  over the main menu came from the old console-subsystem MmcHarness build, which
+  `build.sh` now compiles `/target:winexe`, a GUI-subsystem exe with no console window, M-5163).
+  The guard is re-checked just before every launch, not only in the cached fixture reason.
 - `test_build_sh_fails_on_a_compile_error` proves a compile failure is a failure: it compiles
   a deliberately broken copy (the CS0136 shadowing shape) and requires a nonzero exit.
 - `test_real_harness_refuses_unlisted_paths_and_honours_the_allow_list` exercises D35's
-  allow-list through the **compiled binary** itself.
+  allow-list through the **compiled binary** itself, and
+  `test_real_winexe_keeps_the_harness_json_stderr_exit_contract` proves the same GUI-subsystem
+  binary still returns one JSON object on stdout, logs on stderr and exits 1 through
+  `tools/mod_builder/harness.py`.
 - `TestRunBuildD35` (in `tests/test_presentation_build.py`) exercises the same policy through
   the real `run_build` path.
 
@@ -38,6 +42,8 @@ import warnings
 from pathlib import Path
 
 import pytest
+
+from tools.mmc_harness import win_hidden
 
 ROOT = Path(__file__).resolve().parents[1]
 MMC_CS = ROOT / "tools" / "mmc_harness" / "MmcHarness.cs"
@@ -71,20 +77,23 @@ TASKLIST_FALLBACK = Path("/mnt/c/Windows/System32/tasklist.exe")
 def _madden_running() -> bool | None:
     """True while `Madden27.exe` runs on the Windows box, False when it is not, None when unreadable.
 
-    The compiled harness exe opens a console of its own. On a PC where Madden is up that window can
-    sit over the game and take pixels out of a pilot frame: the 2026-12-14 fatigue run's `0007`
-    (`data/pilot_runs/rail-miss-0007`) read `AUTHE` / `FRA` for the mode rail and handed back,
-    because a `mu-harness-b83-…\\MmcHarness.exe` console covered the menu (audit-cp M-4901). One
-    read-only `tasklist` call; a box that cannot read the process list is None, never a guess.
+    The old console-subsystem harness exe opened a console of its own. On a PC where Madden is up
+    that window could sit over the game and take pixels out of a pilot frame (audit-cp M-4901,
+    `rail_clip_0007`); M-5163 fixes the harness to `/target:winexe` (no console), and this
+    process-list check runs `tasklist.exe` through the hidden Windows launcher so the guard
+    itself does not flash a console either. One read-only `tasklist` call; a box that cannot read
+    the process list is None, never a guess.
     """
     tasklist = shutil.which("tasklist.exe") or (
         str(TASKLIST_FALLBACK) if TASKLIST_FALLBACK.is_file() else None)
     if not tasklist:
         return None
     try:
-        out = subprocess.run([tasklist, "/FI", f"IMAGENAME eq {GAME_PROCESS}", "/FO", "CSV", "/NH"],
-                             capture_output=True, text=True, timeout=20)
-    except (OSError, subprocess.SubprocessError):
+        out = win_hidden.hidden_run(
+            [tasklist, "/FI", f"IMAGENAME eq {GAME_PROCESS}", "/FO", "CSV", "/NH"],
+            capture_output=True, text=True, timeout=20,
+        )
+    except (OSError, subprocess.SubprocessError, RuntimeError):
         return None
     if out.returncode != 0:
         return None
@@ -101,13 +110,11 @@ def _game_running_skip_reason() -> str | None:
     running = _madden_running()
     if running is None:
         return ("H1/H3 real-harness evidence SKIPPED: the Windows process list could not be read, so "
-                "nothing here can prove Madden27.exe is closed — and the compiled harness exe opens "
-                "a console window that can cover a running game (audit-cp M-4901)")
+                "nothing here can prove Madden27.exe is closed (audit-cp M-4901 guard)")
     if running:
-        return ("H1/H3 real-harness evidence SKIPPED: Madden27.exe is running — the compiled harness "
-                "exe opens a console window that can cover the game, and the pilot then reads "
-                "`AUTHE`/`FRA` for the mode rail and hands back (audit-cp M-4901). Close Madden, or "
-                "run the unit suite with the game closed")
+        return ("H1/H3 real-harness evidence SKIPPED: Madden27.exe is running — the M-4901 guard "
+                "keeps the harness suite closed while the game is up (audit-cp M-4901). Close "
+                "Madden, or run the unit suite with the game closed")
     return None
 
 
@@ -119,22 +126,26 @@ def _windows_path(path: Path) -> str:
 
 
 def _windows_temp_dir() -> Path | None:
-    """A Windows-filesystem temp folder: WSL interop can only *run* a Windows exe there."""
-    cmd = Path("/mnt/c/Windows/System32/cmd.exe")
-    if not cmd.is_file():
+    """A Windows-filesystem temp folder: WSL interop can only *run* a Windows exe from C:.
+
+    Uses the same `C:\\Users\\Public` (or `MU_WIN_TEMP`) location as `win_hidden` instead of
+    launching `cmd.exe /c echo %TEMP%`, which was itself a console-window launch.
+    """
+    try:
+        return win_hidden.windows_temp_base()
+    except RuntimeError:
         return None
-    out = subprocess.run([str(cmd), "/c", "echo %TEMP%"], capture_output=True, text=True)
-    if out.returncode != 0 or not out.stdout.strip():
+
+
+def _pe_subsystem(path: Path) -> int | None:
+    """The Windows PE optional-header subsystem (2 = GUI/windows, 3 = console), or None if not PE."""
+    data = path.read_bytes()
+    if len(data) < 0x40 or data[:2] != b"MZ":
         return None
-    converted = subprocess.run(
-        ["wslpath", "-u", out.stdout.strip().splitlines()[-1].strip()],
-        capture_output=True,
-        text=True,
-    )
-    if converted.returncode != 0:
+    pe = int.from_bytes(data[0x3C:0x40], "little")
+    if pe + 24 + 70 > len(data) or data[pe:pe + 4] != b"PE\0\0":
         return None
-    path = Path(converted.stdout.strip())
-    return path if path.is_dir() else None
+    return int.from_bytes(data[pe + 24 + 68:pe + 24 + 70], "little")
 
 
 def _real_build_skip_reason() -> str | None:
@@ -280,7 +291,7 @@ def test_an_unreadable_process_list_fails_safe(monkeypatch):
     ("INFO: No tasks are running which match the specified criteria.\r\n", False),
 ])
 def test_the_tasklist_read_names_the_game_by_its_exe(monkeypatch, stdout, expected):
-    """The read is one `tasklist /FI` CSV line, matched on the image name alone."""
+    """The read is one hidden `tasklist /FI` CSV line, matched on the image name alone."""
     monkeypatch.setattr(shutil, "which", lambda name: "tasklist.exe" if name == "tasklist.exe" else None)
     seen = {}
 
@@ -288,26 +299,33 @@ def test_the_tasklist_read_names_the_game_by_its_exe(monkeypatch, stdout, expect
         seen["argv"] = argv
         return _Proc(stdout)
 
-    monkeypatch.setattr(subprocess, "run", fake_run)
+    monkeypatch.setattr(win_hidden, "hidden_run", fake_run)
     assert _madden_running() is expected
     assert GAME_PROCESS in " ".join(seen["argv"])
 
 
 def test_an_unreadable_tasklist_is_none_not_a_guess(monkeypatch):
     monkeypatch.setattr(shutil, "which", lambda name: "tasklist.exe" if name == "tasklist.exe" else None)
-    monkeypatch.setattr(subprocess, "run", lambda *a, **k: _Proc("", returncode=1))
+    monkeypatch.setattr(win_hidden, "hidden_run", lambda *a, **k: _Proc("", returncode=1))
     assert _madden_running() is None
 
 
 # ------------------------------------------------------------------ real C# build (H1, H3, M2)
 
 def test_mmc_harness_compiles_to_a_scratch_output(real_harness_exe: Path):
-    """H1: the real source compiles, and M2: nothing writes the installed exe."""
+    """H1: the real source compiles, and M2: nothing writes the installed exe.
+
+    M-5163: the binary must be a Windows GUI-subsystem exe (/target:winexe, PE subsystem 2),
+    not a console-subsystem one (3), so WSL never opens a console window for each command.
+    """
     assert real_harness_exe.stat().st_size > 20000
     installed = Path("/mnt/c/Madden27Modding/MuHarness/MmcHarness.exe")
     assert real_harness_exe.resolve() != installed.resolve()
     # The scratch build must be newer than the source it came from.
     assert real_harness_exe.stat().st_mtime >= MMC_CS.stat().st_mtime - 5
+    assert _pe_subsystem(real_harness_exe) == 2, (
+        "MmcHarness.exe must be a GUI-subsystem exe (/target:winexe) so no console window opens"
+    )
 
 
 def test_build_sh_fails_on_a_compile_error(tmp_path: Path):
@@ -348,8 +366,8 @@ def test_real_harness_refuses_unlisted_paths_and_honours_the_allow_list(
     allow.write_text(f"# D35\n{listed}\n", encoding="utf-8")
 
     def run(*argv: str) -> dict:
-        # Re-checked here, not only in the cached fixture reason: Madden can start mid-suite, and a
-        # launch with the game up puts this console over it (audit-cp M-4901).
+        # Re-checked here, not only in the cached fixture reason: Madden can start mid-suite
+        # (the M-4901 guard is kept even after M-5163 made the harness windowless).
         reason = _game_running_skip_reason()
         if reason:
             _loud_skip(reason)
@@ -388,6 +406,37 @@ def test_real_harness_refuses_unlisted_paths_and_honours_the_allow_list(
     )
     assert wild["ok"] is False
     assert "wildcards are not allowed" in wild["error"]
+
+
+def test_real_winexe_keeps_the_harness_json_stderr_exit_contract(
+    real_harness_exe: Path, monkeypatch
+):
+    """M-5163: the GUI-subsystem exe still prints one JSON object on stdout, logs on stderr and
+    exits 1 on failure, through redirected WSL pipes and through `tools/mod_builder/harness.py`."""
+    reason = _game_running_skip_reason()
+    if reason:
+        _loud_skip(reason)
+    assert _pe_subsystem(real_harness_exe) == 2
+    argv = ["hud-conference-route", "p.fbproject", "content/ui/fonts/cbsbold_cbs", "notanint"]
+    proc = subprocess.run(
+        [str(real_harness_exe), *argv], capture_output=True, text=True, timeout=60
+    )
+    assert proc.returncode == 1, proc
+
+    # stdout holds the one JSON object (native noise, if any, stays off it); stderr has the log.
+    payload = json.loads(proc.stdout.strip().splitlines()[-1])
+    assert payload["ok"] is False
+    assert "allow-listed original-identity path" in payload["error"]
+    assert proc.stderr.strip()
+
+    # The Python wrapper sees the same result/error/stderr over its own redirected pipes.
+    monkeypatch.setenv("MU_MMC_HARNESS", str(real_harness_exe))
+    monkeypatch.setattr(harness, "to_windows_path", lambda p: os.fspath(p))
+    with pytest.raises(harness.HarnessError) as ei:
+        harness.run(argv)
+    assert ei.value.result and ei.value.result["ok"] is False
+    assert "allow-listed original-identity path" in str(ei.value)
+    assert ei.value.stderr.strip()
 
 
 # ------------------------------------------------------------------ harness.py contract (fake exe)

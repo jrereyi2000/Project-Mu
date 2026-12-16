@@ -6,6 +6,11 @@ with ``wslpath -w``, runs the harness (``/mnt/c/Madden27Modding/MuHarness/MmcHar
 It raises ``HarnessError`` when the exe is missing, the run times out, the exit code is nonzero,
 stdout isn't JSON, or the JSON says ``"ok": false``.
 
+MmcHarness.exe is compiled by ``tools/mmc_harness/build.sh`` with ``/target:winexe`` (Windows GUI
+subsystem), so WSL interop starts it with no console window and no focus theft; its JSON stdout,
+stderr logs and exit code still travel over the redirected pipes ``subprocess.run`` gives it.
+Do not rebuild it as a console-subsystem exe: every command would open a terminal window again.
+
 Self-contained: imports nothing else from ``tools.mod_builder``.
 """
 from __future__ import annotations

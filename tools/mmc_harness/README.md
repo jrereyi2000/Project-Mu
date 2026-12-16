@@ -1,10 +1,14 @@
 # MmcHarness: MMC Editor without the window
 
-`MmcHarness.exe` is a small console program that runs MMC Editor's own Frosty libraries headless.
-It is the "console route" of `docs/done/MOD_BUILDER_PLAN.md` (§2.4): export and import
-textures, read and set ebx fields, save `.fbproject` files and export `.fbmod` files through MMC's
-own `FrostyProject.WriteToMod` (the same code as the editor's *Export Mod* menu, so payloads come out
-`FMENC001`-encrypted the way the Mod Manager wants).
+`MmcHarness.exe` is a small windowless console-style program that runs MMC Editor's own Frosty
+libraries headless. It is compiled as a Windows **GUI-subsystem** exe (`/target:winexe`), so WSL
+interop gives each `MmcHarness.exe <command>` no console/terminal window and no focus change, while
+its one JSON line on stdout, stderr logs and exit code still work through the redirected pipes
+`tools/mod_builder/harness.py` uses (M-5163, 2026-12-16). It is the "console route" of
+`docs/done/MOD_BUILDER_PLAN.md` (§2.4): export and import textures, read and set ebx fields, save
+`.fbproject` files and export `.fbmod` files through MMC's own `FrostyProject.WriteToMod` (the same
+code as the editor's *Export Mod* menu, so payloads come out `FMENC001`-encrypted the way the Mod
+Manager wants).
 
 It is for building our own mods only. It never decrypts anyone's mod, and no MMC file is ever copied:
 every DLL is loaded at run time from the editor folder.
@@ -15,10 +19,16 @@ every DLL is loaded at run time from the editor folder.
 bash tools/mmc_harness/build.sh
 ```
 
-- Compiler: Windows' own `C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe` (C# 5, `/platform:x64`), run through WSL interop. Nothing to install.
+- Compiler: Windows' own `C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe` (C# 5, `/platform:x64`, **`/target:winexe`**: a GUI-subsystem exe with no console window), run through WSL interop. Nothing to install. `csc.exe` itself is a console exe, so `build.sh` runs it through `tools/mmc_harness/win_hidden.py` (Windows' GUI-subsystem `wscript.exe` starts the compiler with a hidden console while stdout/stderr/exit code are preserved); if `python3` or a Windows-local temp folder is unavailable it falls back to a direct `csc.exe` call, which may flash one console window during the build only.
 - References, in place: the editor's `FrostySdk.dll`, `FrostyCore.dll`, `FrostyHash.dll`, `Plugins\TexturePlugin.dll`, `ThirdParty\SharpDX*.dll`, plus WPF from the framework folder.
 - Output: `C:\Madden27Modding\MuHarness\MmcHarness.exe` and `MmcHarness.exe.config` (outside the repo). Nothing is written into the repo.
-- Env: `MU_MMC_EDITOR_DIR` (Windows path, default `C:\Madden27Modding\MMC_Modding_Tools_v1.1.0.7\MMC_Editor_v1.1.0.7`), `MU_MMC_HARNESS_OUT` (output folder; tests always point it at a scratch folder so the installed exe is never written), `MU_MMC_HARNESS_SRC` (alternate `.cs` source, used only by the compile-failure regression test).
+- Env: `MU_MMC_EDITOR_DIR` (Windows path, default `C:\Madden27Modding\MMC_Modding_Tools_v1.1.0.7\MMC_Editor_v1.1.0.7`), `MU_MMC_HARNESS_OUT` (output folder; tests always point it at a scratch folder so the installed exe is never written), `MU_MMC_HARNESS_SRC` (alternate `.cs` source, used only by the compile-failure regression test), and optional `MU_WIN_TEMP` / `MU_WIN_HIDDEN_TEMP` (Windows-local temp folder for `win_hidden.py`; default `C:\Users\Public`).
+
+### No visible window (M-5163)
+
+- `MmcHarness.exe` is a **GUI-subsystem** binary (`/target:winexe`, PE subsystem 2). WSL interop therefore creates no conhost/Windows Terminal window for each harness command and nothing steals focus. Its stdout JSON, stderr logs and exit code still travel over redirected pipes from `subprocess.run(capture_output=True, text=True)`. Keep the `/target:winexe` target: a `/target:exe` console build opens a terminal window per call again.
+- The hidden WPF `Application` + 1×1 off-screen `Window` assigned to `Application.Current.MainWindow` stays for editor code that reads `Application.Current`; it is never `Show()`n and creates no window.
+- Other Windows console-subsystem tools on the harness path use the same hidden launcher: `tools/mmc_harness/build.sh` for `csc.exe`, `pipeline/mod_packs.manager_running()` for `tasklist.exe`, and `tests/test_mmc_harness_presentation.py` for its `tasklist.exe` read. `win_hidden.py` (also usable as a CLI: `python3 tools/mmc_harness/win_hidden.py [--cwd PATH] -- EXE ARGS...`) writes a temporary `.vbs`/`.cmd` on a Windows-local temp folder and runs it through `wscript.exe` with `WScript.Shell.Run(cmd, 0, True)`, replaying captured stdout/stderr and the exit code.
 
 Run-time env: `MU_MMC_LEGACY_MANAGER` (the legacy file manager `export-legacy` and `find --kind legacy` register; default `LegacyFileManagerV2`: checked 2026-11-10 on Madden27, V3 throws in `Initialize` and the original lists nothing; pass it to Windows with `WSLENV=MU_MMC_LEGACY_MANAGER`), `MU_MMC_EDITOR_DIR` (same default), `MU_MADDEN_GAME_DIR` (default `C:\Program Files\EA Games\Madden NFL 27`), `MU_MMC_KEY_FILE` (the game key file, default `<editor>\madden27.key`; see Known limits).
 
@@ -28,7 +38,7 @@ Every write-capable command (`ebx-clone`, `texture-clone`, `res-clone`, `hud-con
 
 ## Commands
 
-Each command prints exactly one JSON object on stdout (`{"ok": true, ...}` or `{"ok": false, "error": "..."}`). Logs go to stderr. Exit code 0 means ok. One run takes about 15-45 s, almost all of it loading the asset index.
+Each command prints exactly one JSON object on stdout (`{"ok": true, ...}` or `{"ok": false, "error": "..."}`). Logs go to stderr. Exit code 0 means ok. One run takes about 15-45 s, almost all of it loading the asset index. Because the exe is `/target:winexe`, a run opens no console window; launch it with redirected stdio (as `harness.py` and `subprocess.run(capture_output=True, text=True)` do) so the JSON/stdout and stderr pipes are attached.
 
 | Command | Does |
 |---|---|
@@ -53,7 +63,7 @@ Each command prints exactly one JSON object on stdout (`{"ok": true, ...}` or `{
 | `export-mesh <mesh-asset> <out.fbx> [--single-lod] [--skeleton NAME] [--version 2012] [--units centimeters]` | `MeshSetPlugin.FBXExporter.ExportFBX` on the asset's MeshSet resource, with `flattenHierarchy: true`, `meshSets: null`, `fileType: binary`, `--version 2012` → `FBX_2012`, `--units centimeters` → `Centimeters`. Errors if the exporter writes no file. |
 | `export-mod <project> <out.fbmod> --title T --author A --version V [--category C] [--description D] [--legacy]` | Loads the project, sets `ModSettings` Title/Author/Version/Category/Description by property name and calls `FrostyProject.WriteToMod(out, settings)`. `--legacy` registers the legacy file manager before the project loads, so `import-legacy` edits are read back and exported (the `.ast`/file chunk plus its merged collector); without it they are not. Returns `modified_legacy` too. |
 
-Python: `tools/mod_builder/harness.py` `run(cmd, timeout=600) -> dict` converts path arguments with `wslpath -w` (WSL paths become `\\wsl.localhost\...`, which works), runs the exe (`MU_MMC_HARNESS` overrides `/mnt/c/Madden27Modding/MuHarness/MmcHarness.exe`) and raises `HarnessError` on `ok: false`, a nonzero exit, a timeout, no JSON, or a missing exe.
+Python: `tools/mod_builder/harness.py` `run(cmd, timeout=600) -> dict` converts path arguments with `wslpath -w` (WSL paths become `\\wsl.localhost\...`, which works), runs the exe directly with redirected pipes (`MU_MMC_HARNESS` overrides `/mnt/c/Madden27Modding/MuHarness/MmcHarness.exe`; GUI-subsystem `/target:winexe` means no console window is created) and raises `HarnessError` on `ok: false`, a nonzero exit, a timeout, no JSON, or a missing exe. It needs no hidden launcher because the harness exe itself has no console subsystem.
 
 ```python
 from tools.mod_builder.harness import run
@@ -187,7 +197,7 @@ first live call yet: read `resources` and the FBX file size back as the check.
 
 The order proven by spike S-c (MOD_BUILDER_PLAN §3), in `Boot.Start`:
 
-1. `[STAThread]`; an `AppDomain.AssemblyResolve` handler loads MMC DLLs from the editor folder (`.`, `Plugins`, `ThirdParty`, `Profiles`); `EbxClasses` resolves to `Profiles\MADDEN27SDK.dll` with `Assembly.LoadFile`, cached and guarded against re-entry. A WPF `Application` with a hidden main window exists (editor code reads `Application.Current`). `Environment.CurrentDirectory` = the editor folder. `Config.Load` on a temp file holding `{}`.
+1. `[STAThread]`; an `AppDomain.AssemblyResolve` handler loads MMC DLLs from the editor folder (`.`, `Plugins`, `ThirdParty`, `Profiles`); `EbxClasses` resolves to `Profiles\MADDEN27SDK.dll` with `Assembly.LoadFile`, cached and guarded against re-entry. A WPF `Application` with a hidden 1×1 off-screen main window exists (editor code reads `Application.Current`); it is never shown. `Environment.CurrentDirectory` = the editor folder. `Config.Load` on a temp file holding `{}`.
 2. `ProfilesLibrary.Initialize(new Profile[0])` (embedded profile list), then `ProfilesLibrary.Initialize("Madden27")`.
 3. `TypeLibrary.Initialize(true)`.
 4. `new FileSystemManager(gameDir)`, `AddSource` for each `ProfilesLibrary.Sources`, `Initialize(key)`. `key` is the first 16 bytes of the editor's game key file when it exists (the editor does the same, `SplashWindow`), else null.

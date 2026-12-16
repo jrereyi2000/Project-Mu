@@ -19,7 +19,7 @@ The standard recipe examples build JR's own changes. The separately authorized [
 | Piece | Runs on | Does |
 |---|---|---|
 | `tools/mod_builder/` (Python) | WSL | Recipes (`recipe.py`), asset search over MMC Editor's `madden27.cache` (`asset_index.py`), recolouring and PNG→DDS (`recolor.py`), the build plan and CLI (`__main__.py`), the read-back check and install (`install.py`), the harness wrapper (`harness.py`) |
-| `tools/mmc_harness/MmcHarness.exe` (C# 5, .NET 4.8) | Windows, started from WSL | MMC Editor's own Frosty libraries with no window: export/import textures, dump/set ebx fields, save `.fbproject`, export `.fbmod` through `FrostyProject.WriteToMod`. Every MMC DLL is loaded from the editor folder at run time |
+| `tools/mmc_harness/MmcHarness.exe` (C# 5, .NET 4.8) | Windows, started from WSL | MMC Editor's own Frosty libraries with no window: export/import textures, dump/set ebx fields, save `.fbproject`, export `.fbmod` through `FrostyProject.WriteToMod`. Built as a GUI-subsystem exe (`/target:winexe`, M-5163) so each command opens no console window and steals no focus; stdout JSON/stderr logs/exit code still pass through redirected pipes. Every MMC DLL is loaded from the editor folder at run time |
 | MMC Editor window (`MMCEditor.exe`) | Windows, computer-use | The fallback route (§6) for anything the harness can't do |
 | `pipeline/mod_packs.py` | WSL | Pack read/write in `manager_config.json`, used by `install` |
 | MMC Mod Manager | Windows, JR | Applies the `Mu Test` pack and launches the game |
@@ -30,7 +30,7 @@ The standard recipe examples build JR's own changes. The separately authorized [
 
 **Build folder:** `data/mod_builds/<slug>/` (git-ignored; `MU_MOD_BUILDS` overrides the root): `recipe.json`, `work/`, `<slug>.fbproject`, `<slug>.fbmod`, `build.log` (every harness call and local step with time and result), `check.json`. Run the CLI from the main checkout (`/home/jrereyi/Project-Mu`): the build root and the asset index (`data/mod_builds/_index/madden27_assets.sqlite`) are relative to the checkout, so a git worktree gets its own empty ones unless `MU_MOD_BUILDS` points at the main one. The harness reads and writes `\\wsl.localhost\...` paths directly (spike S-c), so nothing is copied to `C:`.
 
-**Env.** WSL side: `MU_MOD_BUILDS`, `MU_MMC_EDITOR_DIR` (WSL path of the editor folder, for the asset index), `MU_MMC_HARNESS` (exe path for `harness.py`), `MMC_MANAGER_DIR`, `MMC_CONFIG`. Harness (read by the Windows process, so set from WSL only through `WSLENV`): `MU_MMC_EDITOR_DIR` (Windows path), `MU_MADDEN_GAME_DIR`, `MU_MMC_KEY_FILE`. `build.sh`: `MU_MMC_EDITOR_DIR`, `MU_MMC_HARNESS_OUT` (both Windows paths). The defaults fit JR's PC; none needs setting. Note that `MU_MMC_EDITOR_DIR` is a WSL path for the asset index but a Windows path for `build.sh` and the harness, so set it per command, not globally.
+**Env.** WSL side: `MU_MOD_BUILDS`, `MU_MMC_EDITOR_DIR` (WSL path of the editor folder, for the asset index), `MU_MMC_HARNESS` (exe path for `harness.py`), `MMC_MANAGER_DIR`, `MMC_CONFIG`. Harness (read by the Windows process, so set from WSL only through `WSLENV`): `MU_MMC_EDITOR_DIR` (Windows path), `MU_MADDEN_GAME_DIR`, `MU_MMC_KEY_FILE`. `build.sh`: `MU_MMC_EDITOR_DIR`, `MU_MMC_HARNESS_OUT` (both Windows paths). Hidden Windows launcher (`tools/mmc_harness/win_hidden.py`, used by `build.sh` and `tasklist.exe` checks): `MU_WIN_TEMP` / `MU_WIN_HIDDEN_TEMP` optional Windows-local temp folder, default `C:\Users\Public`. The defaults fit JR's PC; none needs setting. Note that `MU_MMC_EDITOR_DIR` is a WSL path for the asset index but a Windows path for `build.sh` and the harness, so set it per command, not globally.
 
 ## 2. The harness route end to end: the yellow first-down line
 
@@ -118,7 +118,7 @@ One res and its chunk, both `FMENC001`: the same shape as LarrySznn's *M27 yello
 
 ## 3. Harness commands (`MmcHarness.exe`)
 
-Each call prints one JSON object on stdout (`{"ok": true, ...}` or `{"ok": false, "error": "..."}`), logs on stderr, exit 0 when ok. Each call loads the whole asset index first: **13–47 s a call**. From WSL, `tools/mod_builder/harness.py` `run(cmd, timeout=600)` converts the path arguments with `wslpath -w` and raises `HarnessError` on failure:
+Each call prints one JSON object on stdout (`{"ok": true, ...}` or `{"ok": false, "error": "..."}`), logs on stderr, exit 0 when ok. Each call loads the whole asset index first: **13–47 s a call**. `MmcHarness.exe` is a Windows GUI-subsystem exe (`/target:winexe`, M-5163): a call creates no console window and changes no focus, and the JSON stdout, stderr logs and exit code still pass through redirected pipes. `build.sh` runs `csc.exe` through the hidden `tools/mmc_harness/win_hidden.py` (`wscript.exe`) launcher so even a rebuild is windowless, and `mod_builder install`'s `tasklist.exe` check uses the same helper. From WSL, `tools/mod_builder/harness.py` `run(cmd, timeout=600)` converts the path arguments with `wslpath -w` and raises `HarnessError` on failure:
 
 ```
 python3 -c "from tools.mod_builder.harness import run; print(run(['ebx-dump', '<asset>', 'data/mod_builds/<slug>/work/<stem>.json']))"

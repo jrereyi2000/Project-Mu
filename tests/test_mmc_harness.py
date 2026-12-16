@@ -216,6 +216,65 @@ def test_harness_module_is_self_contained():
         assert banned not in code
 
 
+# ---------------------------------------------------------------- windowless launch (M-5163)
+
+def test_build_sh_compiles_a_gui_subsystem_exe_and_hides_csc():
+    """M-5163: /target:winexe gives MmcHarness.exe no console window per call; csc.exe itself
+    (a console exe) runs through the hidden wscript launcher rather than a bare WSL interop run."""
+    src = (ROOT / "tools" / "mmc_harness" / "build.sh").read_text()
+    assert "/target:winexe" in src
+    assert "/target:exe" not in src
+    assert "win_hidden.py" in src
+    helper = ROOT / "tools" / "mmc_harness" / "win_hidden.py"
+    assert helper.is_file()
+    hsrc = helper.read_text()
+    assert "wscript.exe" in hsrc and "WScript.Shell" in hsrc
+    assert "window style 0" in hsrc or "Run(command, 0, True)" in hsrc
+    # The compiler line keeps x64, C# 5 and the outside-repo output default.
+    assert '/out:$out_win\\\\MmcHarness.exe' in src
+    assert 'MU_MMC_HARNESS_OUT:-C:\\\\Madden27Modding\\\\MuHarness' in src
+
+
+def test_mmc_harness_keeps_the_hidden_wpf_application_without_showing_a_window():
+    """M-5163: the GUI-subsystem target must keep the hidden WPF Application/MainWindow setup
+    editor code relies on, and must never actually show a window."""
+    cs = (ROOT / "tools" / "mmc_harness" / "MmcHarness.cs").read_text()
+    for needle in (
+        "new System.Windows.Application()",
+        "ShutdownMode.OnExplicitShutdown",
+        "ShowInTaskbar = false",
+        "WindowStyle.None",
+        "wpfApp.MainWindow = hidden;",
+    ):
+        assert needle in cs
+    assert re.search(r"\bhidden\.Show(?:Dialog)?\s*\(", cs) is None
+    # The one-JSON-object stdout / stderr-log split stays in place.
+    assert "Console.OpenStandardOutput()" in cs
+    assert "Console.SetOut(Console.Error)" in cs
+    assert "SetStdHandle(-11, GetStdHandle(-12))" in cs
+
+
+def test_run_uses_redirected_pipes_without_a_shell(fake_exe, fake_wslpath, monkeypatch):
+    """The wrapper runs the GUI-subsystem exe directly with captured pipes, so no console is
+    allocated and stdout JSON / stderr / exit status still pass through the subprocess contract."""
+    seen = {}
+    real_run = harness.subprocess.run
+
+    def spy(argv, **kwargs):
+        seen["argv"] = list(argv)
+        seen["kwargs"] = dict(kwargs)
+        return real_run(argv, **kwargs)
+
+    monkeypatch.setattr(harness.subprocess, "run", spy)
+    result = harness.run(["info"])
+    assert result["ok"] is True
+    assert seen["argv"][0] == str(fake_exe)
+    assert seen["kwargs"]["capture_output"] is True
+    assert seen["kwargs"]["text"] is True
+    assert seen["kwargs"].get("shell", False) is False
+    assert Path(seen["kwargs"]["cwd"]).resolve() == fake_exe.parent.resolve()
+
+
 # ---------------------------------------------------------------- duplicate-face / export-mesh
 
 MMC = ROOT / "tools" / "mmc_harness" / "MmcHarness.cs"

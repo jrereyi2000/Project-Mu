@@ -211,10 +211,13 @@ def config_path():
 
 
 def manager_running():
+    # tasklist.exe is a Windows console-subsystem exe: run it through the hidden Windows launcher
+    # so `mod_builder install` does not flash a console window that steals desktop focus (M-5163).
     try:
-        out = subprocess.run([TASKLIST, "/FI", "IMAGENAME eq MMCModManager.exe"], capture_output=True, text=True,
-                             timeout=20).stdout
-    except (OSError, subprocess.TimeoutExpired):
+        from tools.mmc_harness.win_hidden import hidden_run
+        out = hidden_run([TASKLIST, "/FI", "IMAGENAME eq MMCModManager.exe"], capture_output=True, text=True,
+                         timeout=20).stdout or ""
+    except (OSError, subprocess.TimeoutExpired, RuntimeError):
         raise SystemExit("can't check whether MMCModManager.exe is running (tasklist.exe)")
     return "MMCModManager.exe" in out
 

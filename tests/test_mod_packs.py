@@ -472,6 +472,28 @@ def test_launch_runs_the_manager_from_its_own_folder(monkeypatch):
     assert calls[1][1]["cwd"] == "/mnt/c/MMC"
 
 
+def test_manager_running_uses_the_hidden_windows_runner(monkeypatch):
+    """M-5163: the install path's tasklist.exe check must not flash a console window."""
+    from tools.mmc_harness import win_hidden
+
+    calls = []
+
+    class Done:
+        stdout = '"MMCModManager.exe","1","Console","1","1 K"\r\n'
+
+    def fake_run(argv, **kwargs):
+        calls.append((list(argv), dict(kwargs)))
+        return Done()
+
+    monkeypatch.setattr(win_hidden, "hidden_run", fake_run)
+    monkeypatch.setattr(mp, "TASKLIST", "/mnt/c/Windows/System32/tasklist.exe")
+    assert mp.manager_running() is True
+    assert calls == [(
+        ["/mnt/c/Windows/System32/tasklist.exe", "/FI", "IMAGENAME eq MMCModManager.exe"],
+        {"capture_output": True, "text": True, "timeout": 20},
+    )]
+
+
 # ---------- the applied tree's own receipt (M-2584): ModData/<pack>/Data/mods.json ----------
 
 def test_applied_mods_reads_mmcs_own_receipt(tmp_path):

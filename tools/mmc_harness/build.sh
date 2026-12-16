@@ -1,6 +1,17 @@
 #!/usr/bin/env bash
 # Build MmcHarness.exe with Windows' own .NET Framework csc.exe (C# 5, x64), through WSL interop.
 #
+# MmcHarness.exe is a Windows GUI-subsystem exe (/target:winexe): a console-subsystem target
+# makes WSL interop give every `MmcHarness.exe <command>` its own conhost/Windows Terminal
+# window, which appears and steals focus on the desktop. A GUI-subsystem exe has no console
+# at all, and its one JSON line on stdout, stderr logs and exit code still work through the
+# pipes `tools/mod_builder/harness.py` gives it (Verified on WSL 2, 2026-12-16).
+#
+# csc.exe itself is a console-subsystem program, so it is run through the hidden Windows
+# launcher (tools/mmc_harness/win_hidden.py -> Windows' GUI-subsystem wscript.exe), keeping the
+# one-time build windowless too; if python3/Windows temp is unavailable the direct csc fallback
+# below still works and may flash one console window during the build only.
+#
 # References MMC Editor's DLLs in place (env MU_MMC_EDITOR_DIR, Windows form); nothing from the
 # editor is copied. Output: C:\Madden27Modding\MuHarness\MmcHarness.exe (+ .exe.config), outside
 # the repo (env MU_MMC_HARNESS_OUT overrides the output folder, Windows form). No artefacts are
@@ -25,6 +36,7 @@ out_wsl="$(wslpath -u "$out_win")"
 mkdir -p "$out_wsl"
 
 src_win="$(wslpath -w "$src")"
+csc_win="$(wslpath -w "$csc")"
 
 refs=(
   "/reference:$editor_win\\FrostySdk.dll"
@@ -41,10 +53,19 @@ refs=(
 )
 
 # Run csc from the output folder so nothing (not even a stray temp file) lands in the repo.
-cd "$out_wsl"
-"$csc" /nologo /target:exe /platform:x64 /optimize+ /langversion:5 \
-  "/out:$out_win\\MmcHarness.exe" "${refs[@]}" "$src_win" | tr -d '\r'
-status=${PIPESTATUS[0]}
+if command -v python3 >/dev/null 2>&1 && [ -f "$here/win_hidden.py" ]; then
+  if python3 "$here/win_hidden.py" --cwd "$out_win" -- "$csc_win" /nologo /target:winexe /platform:x64 /optimize+ /langversion:5 \
+    "/out:$out_win\\MmcHarness.exe" "${refs[@]}" "$src_win"; then
+    status=0
+  else
+    status=$?
+  fi
+else
+  cd "$out_wsl"
+  "$csc" /nologo /target:winexe /platform:x64 /optimize+ /langversion:5 \
+    "/out:$out_win\\MmcHarness.exe" "${refs[@]}" "$src_win" | tr -d '\r'
+  status=${PIPESTATUS[0]}
+fi
 [ "$status" -eq 0 ] || { echo "build.sh: csc failed ($status)" >&2; exit "$status"; }
 
 # Runtime config: .NET 4.8 and large arrays (the asset index is big), as MMCEditor.exe.config has.

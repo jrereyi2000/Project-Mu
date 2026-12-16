@@ -1,6 +1,7 @@
-// MmcHarness: a headless console front end over MMC Editor's own Frosty libraries.
+// MmcHarness: a headless, windowless front end over MMC Editor's own Frosty libraries.
 //
-// Build:   bash tools/mmc_harness/build.sh   (C# 5, csc.exe from .NET Framework 4.x, x64)
+// Build:   bash tools/mmc_harness/build.sh   (C# 5, csc.exe from .NET Framework 4.x, x64,
+//          /target:winexe: a GUI-subsystem exe so WSL interop never opens a console window)
 // Output:  C:\Madden27Modding\MuHarness\MmcHarness.exe (outside the repo)
 //
 // Every MMC DLL is loaded at run time from the editor folder (env MU_MMC_EDITOR_DIR) by an
@@ -310,6 +311,8 @@ namespace MuHarness
             var sw = Stopwatch.StartNew();
 
             // A WPF Application with a hidden main window: some editor code reads Application.Current.
+            // It is never shown (no Show()); keep this windowless setup even though the exe is now
+            // a GUI-subsystem binary.
             wpfApp = new System.Windows.Application();
             wpfApp.ShutdownMode = System.Windows.ShutdownMode.OnExplicitShutdown;
             var hidden = new System.Windows.Window();
