@@ -251,13 +251,37 @@ offseason stopped at RESIGN (`SEA` roster 75 → 83 > 80, save-writer refusal; e
 3-season A4.offseason mean not reached; the RESIGN roster-limit defect was fixed afterwards (`d3af9ba9`,
 offseason engine trades that would overflow the roster are refused) but the window was not resumed.
 
-**JR's decision (2026-12-15):** `fatrot-1` stays frozen and `Mu_FatigueRotation1.fbmod` stays in **Mu Tune
-only** — it is **not promoted to Mu Base**; JR was to decide on Mu Base after this record was corrected.
+**JR's decision (2026-12-15):** `fatrot-1` stays frozen and `Mu_FatigueRotation1.fbmod` is **promoted to Mu
+Base** — JR ruled "generating RB rooms is way more important to me than offseason trades": the one remaining
+miss (A4.offseason 2026 = 43) is a single-season, two-trade shortfall with no mechanism to blame the overlay,
+and the rotation gain was the point. See the promotion section below.
 Engine/pilot defects met and fixed while walking the window: open-negotiation trade revert (`384e0f73`), COMBINE
 tryouts (`d253a5f9`, `bfedcb25`), active-negotiation type filter (`976fc511`), draft-class dev trait (`3940c67f`),
 week-band and header-read fixes (`44654d8b`, `b957ebbb`, `81a6eda5`, `bb90bd0c`), UDFA/redraft roster trim
 (`fe02e9d3`), RESIGN roster-limit refusal (`d3af9ba9`), cold-boot splash (`7d944c77`) and covered-rail refusal
 (`c5323a9c`).
+
+## Promotion to Mu Base (2026-12-15, JR)
+
+**JR's ruling:** promote `fatrot-1` into `Mu Base` — the RB-room gain outweighs the single-season A4.offseason
+miss. While promoting, JR also ruled that the `mod_builder` guard that refused `Mu Base` ("JR keeps that pack by
+hand") was not his rule: agents may install to `Mu Base` **when the change is versioned**, and must notify him
+(builder-243 changes the guard; tracked in M-5075).
+
+**What was done (orchestrator-19, PC-1 lease held for the pack edit):**
+- Backup `manager_config.backup-20261215-213815-before-mu-base-fatrot1.json` (the MMC config as it was with
+  `SelectedPack = Mu Tune`).
+- `Mu Base` rewritten with `pipeline.mod_packs.write_pack` as its 69 entries + `Mu_FatigueRotation1.fbmod`
+  **last and enabled** — 70 entries, 19 enabled — and `SelectedPack = Mu Base`. The overlay's sha256 is
+  `3dd1ac75107151d95cfad54b6c9500c262a4414cd2d910b5a9c005f5b7386aeb` (the built `fatigue_rotation_1.fbmod`).
+- Launch on `Mu Base` (`data/pilot_runs/fatrot1_mu_base_verify/`): MMC applied the pack; the applied
+  `ModData/Mu Base/Data/mods.json` (19 entries, written 21:43) includes `Mu Fatigue Rotation 1`; Madden started
+  and was stopped after the EA launch-helper splash covered it (the pilot refused to press through the splash).
+- Version: `fatrot-1` in `data/tuning/frozen.json` (2,530 constants, 15 freezes; `HBSubstitutionFatigueThreshold`
+  0.4, `MultiplierRb` 2.3) — no frozen row edited.
+
+**Rollback:** untick `Mu_FatigueRotation1.fbmod` in `Mu Base` (or restore the backup config with MMC closed), or
+the `fatrot-2` ledger route in the Rollback section.
 
 ## Rollback
 
