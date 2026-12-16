@@ -5,6 +5,7 @@ Verifies file debouncing, week classification, single execution locking, franchi
 and flag handling (--dry-run, --no-articles, --force).
 """
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -16,6 +17,7 @@ from unittest import mock
 import pytest
 
 from pipeline import mod_packs
+from pipeline import presentation
 from pipeline import watch_save as ws
 
 REAL_WRITE_PACK = mod_packs.write_pack     # the autouse fixture replaces the module attribute
@@ -536,7 +538,7 @@ class IngestSnapshotTest(unittest.TestCase):
         with mock.patch("db.franchises.load_registry", return_value=registry), \
              mock.patch("psycopg.connect") as mock_conn, \
              mock.patch("pipeline.mod_packs.load_games", return_value=[mock_game]), \
-             mock.patch("pipeline.mod_packs.choose", return_value=mock_choice):
+             mock.patch("pipeline.mod_packs.choose", side_effect=lambda g, mode="packs": mock_choice):
             ws.prepare_next_week_mod_pack("host=localhost dbname=madden_car", 2036, 8, log_fn=logs.append)
             self.assertTrue(any("Next-week mod pack plan for CAR" in l for l in logs))
             self.assertTrue(any("Mu FOX Tier2 BCA" in l for l in logs))
@@ -564,7 +566,8 @@ class ModPackWriteTest(unittest.TestCase):
             mock.patch("db.franchises.load_registry", return_value=registry),
             mock.patch("psycopg.connect"),
             mock.patch("pipeline.mod_packs.load_games", return_value=[fake_game()]),
-            mock.patch("pipeline.mod_packs.choose", return_value=mod_packs.Choice("FOX", 2, 45.0, False)),
+            mock.patch("pipeline.mod_packs.choose",
+                       side_effect=lambda g, mode="packs": mod_packs.Choice("FOX", 2, 45.0, False, mode=mode)),
         ]
         for p in self.patches:
             p.start()
@@ -612,6 +615,183 @@ class ModPackWriteTest(unittest.TestCase):
         self.assertEqual(written, [])
         wp.assert_not_called()
         self.assertTrue(any("not written" in l and "Mu Base" in l for l in logs))
+
+
+STATIC_MOD_BYTES = b"owned presentation mod bytes"
+STATIC_MOD_SHA = hashlib.sha256(STATIC_MOD_BYTES).hexdigest()
+STATIC_PRES_CONFIG = {
+    "schema_version": 1,
+    "mode": "static",
+    "mod": {
+        "file": "Mu_Presentation.fbmod",
+        "version": "1.0-b3491796",
+        "game_build": 3491796,
+        "header_hash": None,
+        "sha256": STATIC_MOD_SHA,
+        "acceptance_report": "reports/acceptance.md",
+        "accepted_by": "JR",
+        "accepted_on": "2026-12-16",
+    },
+    "pack_prefix": "Mu Static",
+}
+
+
+class StaticModPackWriteTest(unittest.TestCase):
+    """prepare_next_week_mod_pack in static presentation mode: Mu Static packs, static log lines, and
+    skip-without-writing on a presentation config or base-pack validation error."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.config = os.path.join(self.tmp, "manager_config.json")
+        self.manager = os.path.join(self.tmp, "manager")
+        mods = os.path.join(self.manager, "Mods", "Madden27")
+        os.makedirs(mods, exist_ok=True)
+        self.mod_file = os.path.join(mods, "Mu_Presentation.fbmod")
+        with open(self.mod_file, "wb") as f:
+            f.write(STATIC_MOD_BYTES)
+        self.base = [
+            ("Mu_Presentation.fbmod", True),
+            ("m27_fox_presentation.fbmod", False),
+            ("RealBroadcastMusicFOXPrimetime1.4.fbmod", False),
+            ("Dynamic Crowd Density - Tier 2 (70%).fbmod", True),
+            ("BCA Pink Oct.fbmod", False),
+            ("Mudded Wilson NFL BALL.fbmod", True),
+            ("Other.fbmod", True),
+        ]
+        self.write_base(self.base)
+        registry = {"active": "1", "franchises": {"1": {"db": "madden_car", "user_teams": ["CAR", "TB"]}}}
+        self.choose_calls = []
+        self.patches = [
+            mock.patch.dict(os.environ, {"MMC_CONFIG": self.config}),
+            mock.patch("db.franchises.load_registry", return_value=registry),
+            mock.patch("psycopg.connect"),
+            mock.patch("pipeline.mod_packs.load_games", side_effect=self.load_games),
+            mock.patch("pipeline.mod_packs.choose", side_effect=self.choose),
+            mock.patch("pipeline.presentation.active_mode", lambda path=None: "static"),
+            mock.patch("pipeline.presentation.load_config", lambda path=None: STATIC_PRES_CONFIG),
+            mock.patch("pipeline.mod_packs.manager_dir", lambda: self.manager),
+        ]
+        for p in self.patches:
+            p.start()
+
+    def tearDown(self):
+        mock.patch.stopall()
+        import shutil
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def write_base(self, entries):
+        with open(self.config, "w") as f:
+            json.dump({"Games": {"Madden27": {
+                "Options": {"SelectedPack": "Default"},
+                "Packs": {mod_packs.BASE_PACK: mod_packs.format_pack(entries)},
+            }}}, f)
+
+    def load_games(self, cur, season, week=None, team=None):
+        return [fake_game(home=team, away="OPP")]
+
+    def choose(self, g, mode="packs"):
+        self.choose_calls.append((g, mode))
+        if getattr(g, "home", None) == "TB":
+            return mod_packs.Choice("CBS", "FULL", None, True, mode=mode)
+        return mod_packs.Choice("FOX", 2, 45.0, False, mode=mode)
+
+    def packs(self):
+        with open(self.config) as f:
+            return json.load(f)["Games"]["Madden27"]
+
+    def test_static_writes_mu_static_packs_and_logs_presentation(self):
+        logs = []
+        with mock.patch("pipeline.mod_packs.manager_running", return_value=False), \
+             mock.patch("pipeline.mod_packs.write_pack", side_effect=REAL_WRITE_PACK):
+            written = ws.prepare_next_week_mod_pack("host=localhost dbname=madden_car", 2036, 8,
+                                                    log_fn=logs.append)
+        self.assertEqual(written, ["Mu Static FOX Tier2 Mudded", "Mu Static CBS Full BCA"])
+        self.assertEqual({mode for _, mode in self.choose_calls}, {"static"})
+        cfg = self.packs()
+        self.assertEqual(cfg["Options"]["SelectedPack"], "Mu Static FOX Tier2 Mudded")
+        fox = dict(mod_packs.parse_pack(cfg["Packs"]["Mu Static FOX Tier2 Mudded"]))
+        self.assertIs(fox["Mu_Presentation.fbmod"], True)
+        self.assertIs(fox["m27_fox_presentation.fbmod"], False)
+        self.assertIs(fox["RealBroadcastMusicFOXPrimetime1.4.fbmod"], False)
+        self.assertIs(fox["Dynamic Crowd Density - Tier 2 (70%).fbmod"], True)
+        self.assertIs(fox["BCA Pink Oct.fbmod"], False)
+        self.assertIs(fox["Mudded Wilson NFL BALL.fbmod"], True)
+        cbs = dict(mod_packs.parse_pack(cfg["Packs"]["Mu Static CBS Full BCA"]))
+        self.assertIs(cbs["Mu_Presentation.fbmod"], True)
+        self.assertIs(cbs["m27_fox_presentation.fbmod"], False)
+        self.assertIs(cbs["Dynamic Crowd Density - Tier 2 (70%).fbmod"], False)
+        self.assertIs(cbs["BCA Pink Oct.fbmod"], True)
+        self.assertIs(cbs["Mudded Wilson NFL BALL.fbmod"], False)
+        self.assertTrue(any(
+            "Mu Static FOX Tier2 Mudded | Presentation: static Mu_Presentation.fbmod (native expected FOX), "
+            "Music: static/owned, Crowd: Tier 2 (score: 45.0), Ball: Mudded" in l for l in logs))
+        self.assertTrue(any(
+            "Mu Static CBS Full BCA | Presentation: static Mu_Presentation.fbmod (native expected CBS), "
+            "Music: static/owned, Crowd: FULL (score: None), Ball: BCA Pink" in l for l in logs))
+        self.assertTrue(any("wrote 'Mu Static FOX Tier2 Mudded'" in l for l in logs))
+
+    def test_skips_writing_on_missing_static_mod(self):
+        self.write_base([e for e in self.base if e[0] != "Mu_Presentation.fbmod"])
+        before = open(self.config).read()
+        logs = []
+        with mock.patch("pipeline.mod_packs.manager_running", return_value=False), \
+             mock.patch("pipeline.mod_packs.write_pack", side_effect=REAL_WRITE_PACK) as wp:
+            written = ws.prepare_next_week_mod_pack("host=localhost dbname=madden_car", 2036, 8,
+                                                    log_fn=logs.append)
+        self.assertEqual(written, [])
+        wp.assert_not_called()
+        self.assertEqual(open(self.config).read(), before)
+        self.assertTrue(any("not written" in l and "Mu_Presentation.fbmod" in l for l in logs))
+
+    def test_skips_writing_on_legacy_enabled_in_base(self):
+        self.write_base([(n, True if n == "m27_fox_presentation.fbmod" else e) for n, e in self.base])
+        before = open(self.config).read()
+        logs = []
+        with mock.patch("pipeline.mod_packs.manager_running", return_value=False), \
+             mock.patch("pipeline.mod_packs.write_pack", side_effect=REAL_WRITE_PACK) as wp:
+            written = ws.prepare_next_week_mod_pack("host=localhost dbname=madden_car", 2036, 8,
+                                                    log_fn=logs.append)
+        self.assertEqual(written, [])
+        wp.assert_not_called()
+        self.assertEqual(open(self.config).read(), before)
+        self.assertTrue(any("not written" in l and "m27_fox_presentation.fbmod" in l for l in logs))
+
+    def test_skips_writing_on_mod_sha_mismatch_or_missing(self):
+        def wrong_bytes():
+            with open(self.mod_file, "wb") as fh:
+                fh.write(b"wrong bytes")
+
+        cases = [
+            ("mismatch", wrong_bytes, "SHA-256 mismatch"),
+            ("missing", lambda: os.remove(self.mod_file), "not found"),
+        ]
+        for label, corrupt, expected in cases:
+            with self.subTest(label):
+                self.write_base(self.base)
+                corrupt()
+                before = open(self.config).read()
+                logs = []
+                with mock.patch("pipeline.mod_packs.manager_running", return_value=False), \
+                     mock.patch("pipeline.mod_packs.write_pack", side_effect=REAL_WRITE_PACK) as wp:
+                    written = ws.prepare_next_week_mod_pack("host=localhost dbname=madden_car", 2036, 8,
+                                                            log_fn=logs.append)
+                self.assertEqual(written, [])
+                wp.assert_not_called()
+                self.assertEqual(open(self.config).read(), before)
+                self.assertTrue(any("not written" in l and expected in l for l in logs))
+
+    def test_skips_writing_on_invalid_presentation_config(self):
+        before = open(self.config).read()
+        logs = []
+        with mock.patch("pipeline.presentation.active_mode",
+                        side_effect=presentation.PresentationConfigError("invalid presentation config")), \
+             mock.patch("pipeline.mod_packs.write_pack", side_effect=REAL_WRITE_PACK) as wp:
+            written = ws.prepare_next_week_mod_pack("host=localhost dbname=madden_car", 2036, 8,
+                                                    log_fn=logs.append)
+        self.assertEqual(written, [])
+        wp.assert_not_called()
+        self.assertEqual(open(self.config).read(), before)
+        self.assertTrue(any("presentation config error" in l and "invalid presentation config" in l for l in logs))
 
 
 class LeagueOfficeIngestTest(unittest.TestCase):

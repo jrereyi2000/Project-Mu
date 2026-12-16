@@ -486,14 +486,23 @@ def queue_nightly_jobs(season, week, log_fn=log):
 def prepare_next_week_mod_pack(dsn, season, next_week, log_fn=log):
     """Writes the mod pack for each user team's next game (`next_week`: the save's current week, Madden's next
     unplayed week, games.week numbering) into the Mod Manager's config with mod_packs.write_pack, selecting the first
-    one. Skips writing (with a log line) while MMCModManager.exe is open (it saves its own copy of the packs) or when
-    its config or the `Mu Base` pack is missing. Returns the names of the packs written."""
+    one. Skips writing (with a log line) while MMCModManager.exe is open (it saves its own copy of the packs), when
+    its config or the `Mu Base` pack is missing, when the presentation config is invalid, or when static-mode base
+    validation fails. Returns the names of the packs written."""
     written = []
     if not next_week or not season:
         return written
     try:
         from db import franchises
         from pipeline import mod_packs
+        from pipeline import presentation
+
+        try:
+            mode = presentation.active_mode()
+            cfg = presentation.load_config()
+        except presentation.PresentationConfigError as e:
+            log_fn(f"Next-week mod pack: not written, presentation config error ({e}).")
+            return written
 
         reg = franchises.load_registry()
         db = db_name_of(dsn) if dsn else None
@@ -514,15 +523,23 @@ def prepare_next_week_mod_pack(dsn, season, next_week, log_fn=log):
                     log_fn(f"Next-week mod pack: no scheduled game found for user team {team} in season {season} week {next_week}.")
                     continue
                 for g in games:
-                    c = mod_packs.choose(g)
+                    c = mod_packs.choose(g, mode=mode)
                     pres = c.window
                     music = c.window if c.window in ("CBS", "FOX") else "None (Primetime)"
                     crowd = f"Tier {c.tier}" if c.tier != "FULL" else "FULL"
                     ball = "BCA Pink" if c.bca else "Mudded"
-                    log_fn(
-                        f"Next-week mod pack plan for {team} (Week {next_week}, {g.away} @ {g.home}, {g.game_time}): "
-                        f"{c.pack_name} | Presentation: {pres}, Music: {music}, Crowd: {crowd} (score: {c.score}), Ball: {ball}"
-                    )
+                    if mode == "static":
+                        mod_file = (cfg.get("mod") or {}).get("file")
+                        log_fn(
+                            f"Next-week mod pack plan for {team} (Week {next_week}, {g.away} @ {g.home}, {g.game_time}): "
+                            f"{c.pack_name} | Presentation: static {mod_file} (native expected {c.window}), "
+                            f"Music: static/owned, Crowd: {crowd} (score: {c.score}), Ball: {ball}"
+                        )
+                    else:
+                        log_fn(
+                            f"Next-week mod pack plan for {team} (Week {next_week}, {g.away} @ {g.home}, {g.game_time}): "
+                            f"{c.pack_name} | Presentation: {pres}, Music: {music}, Crowd: {crowd} (score: {c.score}), Ball: {ball}"
+                        )
                     planned.append((team, g, c))
         if not planned:
             return written
@@ -550,6 +567,12 @@ def prepare_next_week_mod_pack(dsn, season, next_week, log_fn=log):
         except SystemExit as e:
             log_fn(f"Next-week mod pack: not written, {e}.")
             return written
+        if mode == "static":
+            errors = presentation.validate_base_entries(
+                base, cfg, mods_dir=os.path.join(mod_packs.manager_dir(), "Mods"))
+            if errors:
+                log_fn("Next-week mod pack: not written, presentation: " + "; ".join(errors))
+                return written
         for team, g, c in planned:
             if c.pack_name in written:
                 continue
