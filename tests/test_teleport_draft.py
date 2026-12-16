@@ -11,8 +11,8 @@ import psycopg
 import pytest
 
 from engines import ovr_weights as ow
-from pipeline import teleport as tp
 from pipeline import teleport_draft as td
+from pipeline.madden_player_edit import split_name
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SAMPLE_SAVE = os.environ.get("MU_SAMPLE_SAVE", os.path.join(ROOT, "CAREER-GIANTS-AUTOSAVE"))
@@ -222,7 +222,7 @@ class SampleDraftTest(unittest.TestCase):
         hit = total = 0
         for pr in c["pairs"]:
             p = now[pr["donor_pgid"]]
-            self.assertEqual((p["first_name"], p["last_name"], p["status"]), (*tp.split_name(pr["name"], None), "Draft"))
+            self.assertEqual((p["first_name"], p["last_name"], p["status"]), (*split_name(pr["name"], None), "Draft"))
             if pr["target_ovr"] is not None and p["position"] in DOC["slots"]:
                 total += 1
                 hit += ow.predict_ovr(DOC, p["position"], p["ratings"], current=p["archetype"])[0] == pr["target_ovr"]
