@@ -1,6 +1,8 @@
 # Project Mu: Repository Hygiene Cleanup Plan
 
-**Status:** approved by JR (2026-12-16); building, wave 1 of 3 — Q1–Q4, Q6 and Q7 as recommended; **Q5 held** (U14 not started until JR answers Q5). Waves 0–1 and Wave 2's U11–U13 are approved to execute.
+**Status:** approved by JR (2026-12-16); building, wave 1 of 3 done (Wave 0) — Q1–Q4, Q6 and Q7 as recommended; **Q5 held** (U14 not started until JR answers Q5). Waves 0–1 and Wave 2's U11–U13 are approved to execute.
+
+**As built:** Wave 0 U1–U5 landed `26f04b41`, `a1474bbd`, `64a26b98`, `3ef5236f`, `238abc43`. Deviations: U3 moved a few additional shared helpers (`step_engines`, `step_scouting`, `step_season_archive`, `step_gm_hot_seat`, `step_coach_hot_seat`, `step_inbox`, `step_media_voters`, `media_voters_due`, `trade_request_signals`, `record_gm_week_run`, `league_state`, `load_status`, `_regclass`, `log`, `notify`, constants) and added a `_CompatModule` monkeypatch bridge in `weekly_capture.py` until U8; `weekly_engines` keeps CLI `--mode`/`--no-articles`/`--gm-next-stage`/`--week` plus compatibility flags. U5 also removed the untombstoned dead `upsert_season_stats` (its only caller was dead `pipeline/main.py`, and its `PlayerStat` annotation was the only use of `ocr_extractor`) and emptied `pipeline/__init__.py` rather than deleting it. U4 left `pipeline.load_capture` untouched for U8.
 **Builds on:** `PROJECT_SPEC.md`, [`AUDIT_LEDGER.md`](../../AUDIT_LEDGER.md), [`REPO_HYGIENE_AUDIT.md`](../reference/REPO_HYGIENE_AUDIT.md).
 
 **Goal:** Remove four generations of accumulated dead code (v0 stream/Streamlit/Redis, v1 PS5/OCR capture, dropped v2-teleport/mu-history, cancelled V3 dossier pilot), repair literal corruption and drift in `PROJECT_SPEC.md`, clear 60 actionable stale `docs/in_progress/` / `docs/not_started/` path references without breaking active runtime code or the migration ledger, and eliminate heavy tracked bloat before the canonical run.
@@ -289,11 +291,11 @@ Apply all edits to [`PROJECT_SPEC.md`](../../PROJECT_SPEC.md) through `python3 -
 
 | Unit | Wave | Branch | Worktree | Result | Merge |
 |---|---|---|---|---|---|
-| U1 | 0 | | | | |
-| U2 | 0 | | | | |
-| U3 | 0 | | | | |
-| U4 | 0 | | | | |
-| U5 | 0 | | | | |
+| U1 | 0 | unit/u1-nflverse | .claude/worktrees/U1 | merged | 26f04b41 |
+| U2 | 0 | unit/u2-header-band | .claude/worktrees/U2 | merged | a1474bbd |
+| U3 | 0 | unit/u3-weekly-engines | .claude/worktrees/U3 | merged | 64a26b98 |
+| U4 | 0 | unit/u4-load-save | .claude/worktrees/U4 | merged | 3ef5236f |
+| U5 | 0 | unit/u5-db-handler | .claude/worktrees/U5 | merged | 238abc43 |
 | U6 | 1 | | | | |
 | U7 | 1 | | | | |
 | U8 | 1 | | | | |
