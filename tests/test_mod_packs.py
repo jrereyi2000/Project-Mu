@@ -10,6 +10,8 @@ from pathlib import Path
 import unittest
 from unittest import mock
 
+import pytest
+
 from pipeline import mod_packs as mp
 
 BASE = [
@@ -67,6 +69,60 @@ class WindowTest(unittest.TestCase):
     def test_unknown_time_is_sunday_afternoon(self):
         self.assertEqual(mp.broadcast_window("", "AFC"), "CBS")
         self.assertEqual(mp.broadcast_window(None, "NFC"), "FOX")
+
+    def test_thursday_evening_boundary(self):
+        # Thanksgiving-like Thursday afternoon stays on the road-conference rule; 18:00 is TNF.
+        self.assertEqual(mp.broadcast_window("Thu 4:15 PM", "AFC"), "CBS")
+        self.assertEqual(mp.broadcast_window("Thu 4:15 PM", "NFC"), "FOX")
+        self.assertEqual(mp.broadcast_window("Thu 12:30 PM", "AFC"), "CBS")
+        self.assertEqual(mp.broadcast_window("Thu 12:30 PM", "NFC"), "FOX")
+        self.assertEqual(mp.broadcast_window("Thu 5:59 PM", "AFC"), "CBS")
+        self.assertEqual(mp.broadcast_window("Thu 5:59 PM", "NFC"), "FOX")
+        self.assertEqual(mp.broadcast_window("Thu 6:00 PM", "AFC"), "TNF")
+        self.assertEqual(mp.broadcast_window("Thu 6:00 PM", "NFC"), "TNF")
+        self.assertEqual(mp.broadcast_window("Thu 8:20 PM", "NFC"), "TNF")
+
+    def test_saturday_sunday_evening_boundary(self):
+        self.assertEqual(mp.broadcast_window("Sun 5:59 PM", "AFC"), "CBS")
+        self.assertEqual(mp.broadcast_window("Sun 5:59 PM", "NFC"), "FOX")
+        self.assertEqual(mp.broadcast_window("Sun 6:00 PM", "AFC"), "SNF")
+        self.assertEqual(mp.broadcast_window("Sun 6:00 PM", "NFC"), "SNF")
+        self.assertEqual(mp.broadcast_window("Sat 5:59 PM", "AFC"), "CBS")
+        self.assertEqual(mp.broadcast_window("Sat 5:59 PM", "NFC"), "FOX")
+        self.assertEqual(mp.broadcast_window("Sat 6:00 PM", "AFC"), "SNF")
+        self.assertEqual(mp.broadcast_window("Sat 6:00 PM", "NFC"), "SNF")
+
+    def test_monday_any_time_is_mnf(self):
+        self.assertEqual(mp.broadcast_window("Mon 1:00 PM", "AFC"), "MNF")
+        self.assertEqual(mp.broadcast_window("Mon 8:30 PM", "AFC"), "MNF")
+        self.assertEqual(mp.broadcast_window("Mon 10:15 PM", "NFC"), "MNF")
+
+    def test_unknown_or_malformed_time_is_sunday_afternoon(self):
+        for value in ("", None, "Sun", "garbage", "Sun 25:99", "Sun 1:00"):
+            self.assertEqual(mp.broadcast_window(value, "AFC"), "CBS", value)
+            self.assertEqual(mp.broadcast_window(value, "NFC"), "FOX", value)
+
+    def test_afternoon_and_playoff_evening_follow_road_conference_and_time(self):
+        # broadcast_window itself sees only day/time, so a playoff Sunday evening is SNF by time.
+        self.assertEqual(mp.broadcast_window("Sun 1:00 PM", "AFC"), "CBS")
+        self.assertEqual(mp.broadcast_window("Sun 1:00 PM", "NFC"), "FOX")
+        self.assertEqual(mp.broadcast_window("Sun 4:25 PM", "AFC"), "CBS")
+        self.assertEqual(mp.broadcast_window("Sun 4:25 PM", "NFC"), "FOX")
+        self.assertEqual(mp.broadcast_window("Sun 1:00 PM", ""), "FOX")
+        self.assertEqual(mp.broadcast_window("Sat 4:40 PM", "AFC"), "CBS")
+        self.assertEqual(mp.broadcast_window("Sun 6:30 PM", "AFC"), "SNF")
+        self.assertEqual(mp.broadcast_window("Sun 6:40 PM", "NFC"), "SNF")
+
+    def test_holiday_afternoon_and_night_follow_weekday_time_rule(self):
+        # Thanksgiving-style Thursday: afternoon uses the away conference, night is TNF.
+        self.assertEqual(mp.broadcast_window("Thu 4:30 PM", "AFC"), "CBS")
+        self.assertEqual(mp.broadcast_window("Thu 4:30 PM", "NFC"), "FOX")
+        self.assertEqual(mp.broadcast_window("Thu 8:20 PM", "AFC"), "TNF")
+        # Halloween/Christmas have no separate rule here: only weekday and time matter.
+        self.assertEqual(mp.broadcast_window("Thu 8:15 PM", "NFC"), "TNF")    # holiday Thursday night
+        self.assertEqual(mp.broadcast_window("Sun 1:00 PM", "AFC"), "CBS")    # holiday Sunday afternoon
+        self.assertEqual(mp.broadcast_window("Sat 1:00 PM", "NFC"), "FOX")    # holiday Saturday afternoon
+        self.assertEqual(mp.broadcast_window("Sat 8:15 PM", "AFC"), "SNF")    # holiday Saturday night
 
     def test_october(self):
         # 2036 week 1 opens Thu Sep 4: week 5 Sunday is Oct 5, week 4 Sunday is Sep 28, week 9 Sunday Nov 2
@@ -133,10 +189,75 @@ class PackTest(unittest.TestCase):
     def test_pack_names(self):
         self.assertEqual(mp.Choice("FOX", 2, 60.0, False).pack_name, "Mu FOX Tier2 Mudded")
         self.assertEqual(mp.Choice("TNF", "FULL", None, True).pack_name, "Mu TNF Full BCA")
+        self.assertEqual(mp.Choice("FOX", 2, 60.0, False, mode="static").pack_name,
+                         "Mu Static FOX Tier2 Mudded")
+        self.assertEqual(mp.Choice("TNF", "FULL", None, True, mode="static").pack_name,
+                         "Mu Static TNF Full BCA")
+
+    def test_choose_passes_mode_through(self):
+        g = game(week=6, game_time="Mon 8:30 PM", home_pop_pct=0.9, home_form=0.8)
+        c = mp.choose(g)
+        self.assertEqual(c.mode, "packs")
+        self.assertTrue(c.pack_name.startswith("Mu MNF "))
+        s = mp.choose(g, mode="static")
+        self.assertEqual(s.mode, "static")
+        self.assertTrue(s.pack_name.startswith("Mu Static MNF "))
+        self.assertEqual(s.window, c.window)
+        self.assertEqual((s.tier, s.score, s.bca), (c.tier, c.score, c.bca))
+        with self.assertRaises(ValueError):
+            mp.Choice("FOX", 2, 60.0, False, mode="bogus")
 
     def test_choose(self):
         c = mp.choose(game(week=6, game_time="Mon 8:30 PM", home_pop_pct=0.9, home_form=0.8))
         self.assertEqual((c.window, c.bca), ("MNF", True))
+
+    def test_static_mode_switches_legacy_groups_off(self):
+        c = mp.Choice("TNF", 1, 70.0, False, mode="static")
+        for name in (
+            "m27_SNF_presentation_mod_2.3.fbmod",
+            "m27_MNF_Presentation_mod_2.3.fbmod",
+            "m27_TNF_Presentation_mod_2.3.fbmod",
+            "m27_FOX_Presentation_mod_2.3.fbmod",
+            "m27_CBS_presentation_mod_2.3.1.fbmod",
+            "RealBroadcastMusicFOXPrimetime1.4.fbmod",
+            "RealBroadcastMusicCBSPrimetime1.4.fbmod",
+            "M27_NFLScorebugs_FOX_v3.fbmod",
+            "M27_NFLScorebugs_CBS_v3.fbmod",
+            "Fox NFL Team Logos 1.4.fbmod",
+            "Cbs NFL Team Logos 1.4.fbmod",
+        ):
+            self.assertIs(mp.switched(name, c), False, name)
+
+    def test_static_mode_keeps_crowd_ball_and_unmatched_rules(self):
+        c = mp.Choice("CBS", 1, 70.0, False, mode="static")
+        self.assertIs(mp.switched("Dynamic Crowd Density - Tier 1 (80%).fbmod", c), True)
+        self.assertIs(mp.switched("Dynamic Crowd Density - Tier 2 (70%).fbmod", c), False)
+        self.assertIs(mp.switched("BCA Pink Oct.fbmod", c), False)
+        self.assertIs(mp.switched("Mudded Wilson NFL BALL.fbmod", c), True)
+        self.assertIs(mp.switched("Mu_Presentation.fbmod", c), None)
+        self.assertIs(mp.switched("Special Teams Formations.fbmod", c), None)
+        bca = mp.Choice("CBS", "FULL", None, True, mode="static")
+        self.assertIs(mp.switched("BCA Pink Oct.fbmod", bca), True)
+        self.assertIs(mp.switched("Mudded Wilson NFL BALL.fbmod", bca), False)
+        self.assertFalse(any(mp.switched(n, bca) for n in
+                             ("Dynamic Crowd Density - Tier 1 (80%).fbmod",)))
+
+    def test_static_build_turns_legacy_off_and_keeps_static_mod_enabled(self):
+        base = list(BASE) + [("Mu_Presentation.fbmod", True)]
+        built = mp.build_pack(base, mp.Choice("CBS", 1, 70.0, False, mode="static"))
+        self.assertEqual([n for n, _ in built], [n for n, _ in base])
+        got = dict(built)
+        self.assertIs(got["Mu_Presentation.fbmod"], True)
+        self.assertIs(got["m27_CBS_presentation_mod_2.3.1.fbmod"], False)
+        self.assertIs(got["m27_TNF_Presentation_mod_2.3.fbmod"], False)
+        self.assertIs(got["RealBroadcastMusicCBSPrimetime1.4.fbmod"], False)
+        self.assertIs(got["M27_NFLScorebugs_CBS_v3.fbmod"], False)
+        self.assertIs(got["Cbs NFL Team Logos 1.4.fbmod"], False)
+        self.assertIs(got["M27_NFLScorebugs_FOX_v3.fbmod"], False)
+        self.assertIs(got["Fox NFL Team Logos 1.4.fbmod"], False)
+        self.assertIs(got["Dynamic Crowd Density - Tier 1 (80%).fbmod"], True)
+        self.assertIs(got["Mudded Wilson NFL BALL.fbmod"], True)
+        self.assertIs(got["MUTRemover1.6.fbmod"], True)
 
 
 class ConfigTest(unittest.TestCase):
@@ -177,6 +298,151 @@ class ConfigTest(unittest.TestCase):
         cfg = json.load(open(self.path))["Games"]["Madden27"]
         self.assertEqual(cfg["Packs"][mp.BASE_PACK], "a.fbmod:True")
         self.assertEqual(cfg["Options"]["SelectedPack"], "Default")
+
+
+class _FakeCursor:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+class _FakeConn:
+    def __init__(self):
+        self._cur = _FakeCursor()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def cursor(self):
+        return self._cur
+
+
+STATIC_CFG = {
+    "schema_version": 1,
+    "mode": "static",
+    "mod": {
+        "file": "Mu_Presentation.fbmod",
+        "version": "1.0-b3491796",
+        "game_build": 3491796,
+        "header_hash": None,
+        "sha256": "a" * 64,
+        "acceptance_report": "reports/acceptance.md",
+        "accepted_by": "JR",
+        "accepted_on": "2026-12-16",
+    },
+    "pack_prefix": "Mu Static",
+}
+
+
+def _run_write(monkeypatch, tmp_path, base_entries, mode="static", games=None):
+    from pipeline import presentation
+    config = tmp_path / "manager_config.json"
+    config.write_text(json.dumps({"Games": {"Madden27": {
+        "Options": {"SelectedPack": "Default"},
+        "Packs": {mp.BASE_PACK: mp.format_pack(base_entries), "Default": "x.fbmod:True"},
+    }}}))
+    monkeypatch.setenv("MMC_CONFIG", str(config))
+    monkeypatch.setattr(presentation, "active_mode", lambda path=None: mode)
+    monkeypatch.setattr(presentation, "load_config", lambda path=None: dict(STATIC_CFG, mode=mode))
+    monkeypatch.setattr(mp, "connect", lambda: _FakeConn())
+    monkeypatch.setattr(mp, "current_week", lambda cur: (2036, 2))
+    monkeypatch.setattr(mp, "load_games", lambda *a, **k: list(games if games is not None else [game()]))
+    calls = {"running": 0}
+    monkeypatch.setattr(mp, "manager_running", lambda: calls.__setitem__("running", calls["running"] + 1) or False)
+    return config, calls
+
+
+def test_static_write_refuses_invalid_base_before_any_write(monkeypatch, tmp_path, capsys):
+    base = [
+        ("Mu_Presentation.fbmod", True),
+        ("m27_FOX_presentation_mod_2.3.fbmod", True),          # legacy presentation left on
+        ("Mudded Wilson NFL BALL.fbmod", False),
+    ]
+    config, calls = _run_write(monkeypatch, tmp_path, base)
+    before = config.read_text()
+    with pytest.raises(SystemExit) as exc:
+        mp.main(["write", "--team", "PHI", "--week", "2"])
+    message = str(exc.value)
+    assert "static mode base pack validation failed" in message
+    assert "m27_FOX_presentation_mod_2.3.fbmod" in message
+    assert config.read_text() == before
+    assert calls["running"] == 0
+
+
+def test_static_write_refuses_missing_static_mod(monkeypatch, tmp_path):
+    base = [("m27_FOX_presentation_mod_2.3.fbmod", False), ("Mudded Wilson NFL BALL.fbmod", True)]
+    config, calls = _run_write(monkeypatch, tmp_path, base)
+    before = config.read_text()
+    with pytest.raises(SystemExit) as exc:
+        mp.main(["write", "--team", "PHI", "--week", "2"])
+    assert "Mu_Presentation.fbmod" in str(exc.value)
+    assert config.read_text() == before
+    assert calls["running"] == 0
+
+
+def test_static_write_generates_mu_static_pack(monkeypatch, tmp_path):
+    base = [
+        ("Mu_Presentation.fbmod", True),
+        ("m27_FOX_presentation_mod_2.3.fbmod", False),
+        ("RealBroadcastMusicFOXPrimetime1.4.fbmod", False),
+        ("M27_NFLScorebugs_FOX_v3.fbmod", False),
+        ("Fox NFL Team Logos 1.4.fbmod", False),
+        ("Dynamic Crowd Density - Tier 2 (70%).fbmod", True),
+        ("Mudded Wilson NFL BALL.fbmod", False),
+        ("BCA Pink Oct.fbmod", False),
+    ]
+    config, calls = _run_write(monkeypatch, tmp_path, base, mode="static",
+                               games=[game(game_time="Sun 1:00 PM", away_conference="NFC")])
+    mp.main(["write", "--team", "PHI", "--week", "2"])
+    packs = json.loads(config.read_text())["Games"]["Madden27"]["Packs"]
+    assert not any(name.startswith("Mu FOX ") for name in packs)
+    new_name = "Mu Static FOX Tier2 Mudded"
+    assert new_name in packs
+    entries = dict(mp.parse_pack(packs[new_name]))
+    assert entries["Mu_Presentation.fbmod"] is True
+    assert entries["m27_FOX_presentation_mod_2.3.fbmod"] is False
+    assert entries["RealBroadcastMusicFOXPrimetime1.4.fbmod"] is False
+    assert entries["M27_NFLScorebugs_FOX_v3.fbmod"] is False
+    assert entries["Fox NFL Team Logos 1.4.fbmod"] is False
+    assert entries["Dynamic Crowd Density - Tier 2 (70%).fbmod"] is True
+    assert calls["running"] == 1
+
+
+def test_plan_reports_mode_and_expected_window(monkeypatch, capsys):
+    from pipeline import presentation
+    monkeypatch.setattr(presentation, "active_mode", lambda path=None: "static")
+    monkeypatch.setattr(mp, "connect", lambda: _FakeConn())
+    monkeypatch.setattr(mp, "current_week", lambda cur: (2036, 2))
+    monkeypatch.setattr(mp, "load_games", lambda *a, **k: [
+        game(game_time="Sun 8:20 PM", away_conference="AFC"),
+        game(game_time="Sun 1:00 PM", away_conference="NFC"),
+    ])
+    mp.main(["plan"])
+    out = capsys.readouterr().out
+    assert "presentation mode: static" in out
+    assert "Mu Static SNF Tier1 Mudded" in out
+    assert "expected window SNF" in out
+    assert "Mu Static FOX Tier2 Mudded" in out
+    assert "expected window FOX" in out
+
+
+def test_plan_packs_mode_reports_packs(monkeypatch, capsys):
+    from pipeline import presentation
+    monkeypatch.setattr(presentation, "active_mode", lambda path=None: "packs")
+    monkeypatch.setattr(mp, "connect", lambda: _FakeConn())
+    monkeypatch.setattr(mp, "current_week", lambda cur: (2036, 2))
+    monkeypatch.setattr(mp, "load_games", lambda *a, **k: [game(game_time="Sun 8:20 PM")])
+    mp.main(["plan"])
+    out = capsys.readouterr().out
+    assert "presentation mode: packs" in out
+    assert "Mu SNF Tier1 Mudded" in out
+    assert "expected window SNF" in out
+    assert "Mu Static" not in out
 
 
 if __name__ == "__main__":
