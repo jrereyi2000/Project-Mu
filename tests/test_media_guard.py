@@ -786,7 +786,7 @@ class IngestChildTests(unittest.TestCase):
             "time.sleep(30)\n"
         )
         with tempfile.TemporaryDirectory() as folder:
-            log_path = os.path.join(folder, "weekly_capture.log")
+            log_path = os.path.join(folder, "weekly_engines.log")
             ready_path = os.path.join(folder, "printed")
             with open(log_path, "wb") as log:
                 child = subprocess.Popen([sys.executable, "-c", code, ready_path],
@@ -809,7 +809,7 @@ class IngestChildTests(unittest.TestCase):
             "time.sleep(30)\n"
         )
         with tempfile.TemporaryDirectory() as folder:
-            log_path = os.path.join(folder, "weekly_capture.log")
+            log_path = os.path.join(folder, "weekly_engines.log")
             ready_path = os.path.join(folder, "printed")
             with open(log_path, "wb") as log:
                 child = subprocess.Popen([sys.executable, "-c", code, ready_path], stdout=log,

@@ -1,4 +1,4 @@
-"""audit-cp recheck of d86652fa (M-3165). Copy into tests/ to run. Both are expected to FAIL at d86652fa."""
+"""Permanent audit-cp regression set for d86652fa (M-3165), run in tests/ and expected to PASS."""
 import json
 from pathlib import Path
 

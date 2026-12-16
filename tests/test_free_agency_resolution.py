@@ -555,7 +555,7 @@ def test_record_written_cutdown_and_preseason_sweep_use_plan_season():
 def test_p5loopd_in_season_street_fa_released_week_and_udfa_offers(tmp_path):
     """Fix 4 + M-3358 H1 on a real-PG scratch copy of madden_tune_p5loopd (season 2028 week 17):
     1. _p5loopd_fixture marks the 243 no-contract players PracticeSquad; market_needs(target=2028) uses MAX_ACTIVE=63.
-    2. Step 7b alone (weekly_capture.step_street_fa) stores 0 ACCEPTED / 0 offers.
+    2. Step 7b alone (pipeline.weekly_engines.step_street_fa) stores 0 ACCEPTED / 0 offers.
     3. Seed-week order (Step 7b then lo.run(REGULAR_WEEK)) + replay idempotency:
        stale prior-attempt offers are expired, exactly 1 offer set is stored, 0 players ACCEPTED twice,
        every ACCEPTED player has player_seasons.team_id == offer.team_id + a save sign edit, and a second
