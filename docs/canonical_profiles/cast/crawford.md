@@ -208,6 +208,13 @@ the preparation there is, and has the frame and the tools, and still isn't
 in the biggest game of his career (canon). He doesn't show it; he answers
 it, by getting himself into clutch moments to disprove it.
 
+**The flaw: he thinks he can read everyone's mind** (JR 2026-12-16). The
+read that makes him great on the field — he sees the safety rotate before
+the snap — he trusts just as much off it, about people, and there it is
+wrong in the ways that matter. He decides what someone feels, then acts on
+the decision ("we're good") without asking. The romance run is this flaw
+taught three ways (see § Romance).
+
 **The one place he is openly arrogant: school.** Academics are easy and he
 lets it show ("that was easy"). Everywhere else it's certainty, not
 arrogance, with the odd slip.
@@ -217,7 +224,7 @@ arrogance, with the odd slip.
 | Era | Wants | Needs | Fears | Active flaw |
 |---|---|---|---|---|
 | **Book One: sophomore, 2028–29, 15–16** | The Mater Dei rematch; the offense to become his without taking it from Davis; Davis's respect without asking for it; one win over June. | To make an ordinary mistake in public and be fine; to learn that "we're good" is a promise other people have to keep with him. | **Am I not clutch? Am I not that guy?** His first big games since the interception. He has no national profile yet; this fear is entirely internal. | Decides out loud for other people; misses that Deshawn wants to be wanted, not used. |
-| **Jr–Sr, 2029–31, 16–18** | To be ranked for himself, not as Davis's quarterback (the five-month recruiting stall, canon); all three captaincies; the California records. | To ask for help when preparation can't fix it: the stall is the first thing that doesn't respond to work. | **That he was only clutch because of Davis.** He threw the pick in his biggest game, then won with Davis; Davis is gone now. | Ends relationships cleanly when football comes first. Too cleanly: he's gone before the other person knows it's over. |
+| **Jr–Sr, 2029–31, 16–18** | To be ranked for himself, not as Davis's quarterback (the five-month recruiting stall, canon); all three captaincies; the California records. | To ask for help when preparation can't fix it: the stall is the first thing that doesn't respond to work. | **That he was only clutch because of Davis.** He threw the pick in his biggest game, then won with Davis; Davis is gone now. | Thinks he can read everyone's mind: over-learns the sophomore girlfriend's status-chasing, takes nobody seriously through the junior roster year, then misreads Brianna as the same girl. |
 | **USC, 2031–33, 18–21** | The job in a room that doesn't care about his high-school grade; an hour a day of being a regular student; his parents' school, his own story. | To be wrong in front of someone and stay in the room. | Being "the Crawfords' son" on that campus; that "Apollo" is replacing the person. | Certainty turns into talking over people. The woman he falls for at USC is the first person since Sloane who checks him. |
 | **Carolina, 2034+ (projected; lived when it happens)** | The job Whitfield drafted him for; Davis back, as equals; to win. | To let Davis be the star when the play calls for it; to be married to someone he doesn't manage. | Being the man who had everything and won nothing; his body, for the first time. | Still decides out loud, now for a franchise. |
 
@@ -291,13 +298,17 @@ the page.
 | Year | Who | Trope | Length | How it ends |
 |---|---|---|---|---|
 | **2027, Fr** (opening saga) | A senior girl in Davis's orbit (name TBD) | The unrequited crush on the older girl; she calls him "rook" and he lives on it for a week | — | She graduates. He is 14 and football wins |
-| **2028, So** (Book One) | A girl from **Mater Dei** (name TBD), met in a friend's kitchen at a party | The rival-school relationship; her friends roast her, his teammates roast him | Sep 2028 – Mar 2029 (~6 months) | He beats her school 49–42; she wears his hoodie to the party anyway. In March she ends it over the calendar, not the game: she is dating his schedule. Light, no lasting damage |
+| **2028, So** (Book One) | A girl from **Mater Dei** (name TBD), met in a friend's kitchen at a party | The rival-school relationship; her friends roast her, his teammates roast him | Sep 2028 – Mar 2029 (~6 months) | She is in it for the status: the future-WAG version of him, not him. He finds out from small things, never a confrontation — what she posts, who she tells, what she asks about and what she never asks about. **He ends it**, quietly. It is the one time his read on a girl is right, and he over-learns it |
 | **2029, Jr** (Book Two) | **The roster** | The playboy era → the player gets played | The school year | See below |
 | **2030, Sr** (Book Three) | **Brianna Cole** | The relationship everyone else thinks is forever | ~9 months | See below |
 
-**Junior year: the roster.** Davis is gone in January 2029; the offense,
-the room and the "only clutch because of Davis" question land on him at
-16. He is single, scared, and his outlet is women: a roster of
+**Junior year: the roster.** It comes straight out of the sophomore
+breakup. Davis is gone in January 2029; the offense, the room and the
+"only clutch because of Davis" question land on him at 16; and the
+female validation arrives the week he is single. Because of the Mater
+Dei girl he takes nobody seriously — every girl is assumed to want the
+status, so none of them gets the real version. He is scared, and his
+outlet is women: a roster of
 overlapping situationships, double-booked Fridays, ghosting, the same
 line sent to three girls, a group chat that knows more than any of them.
 His worst traits get louder — certain he has read everyone, deciding
@@ -311,15 +322,17 @@ of a read. He learns some of it, not all. Different from Davis: Davis is
 openly wanted and lies about nothing; Crawford's year is secretive and
 avoidant, which is what makes it toxic.
 
-**Senior year: Brianna.** Homecoming king and queen, the perfect couple;
-the school assumes forever. **Both of them are lukewarm, and each thinks
-the other is obsessed.** He thinks she is planning the WAG life and the
-endgame, and spends the year worrying about how to end it when he
+**Senior year: Brianna — the flip.** He has learned the junior lesson
+and over-learned the sophomore one. Homecoming king and queen, the
+perfect couple; the school assumes forever. **Both of them are lukewarm, and each thinks
+the other is obsessed.** He reads her as the Mater Dei girl again — planning the WAG life and
+the endgame — and spends the year worrying about how to end it when he
 graduates without breaking her. She is privately in the same place. They
 agree completely about the relationship and neither has a clue. **She
 ends it, before he can:** *"I don't feel like what we had was real. I
 don't feel like you ever really let me in."* The takeaway, for him, is
-that she only ever got the surface. He is stung by being beaten to it
+that she only ever got the surface, and that the mind he was sure he
+was reading was his own. He is stung by being beaten to it
 before he is stung by the sentence; the sentence arrives later.
 
 ### USC, 2031 onward (canon shape, unchanged)
