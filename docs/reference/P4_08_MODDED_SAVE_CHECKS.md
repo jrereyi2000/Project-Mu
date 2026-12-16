@@ -3,7 +3,7 @@
 **Check:** `docs/CLOSE_OUT_CHECKLIST.md` P4-08 (V2 §7.3 item 3) — re-run the eight `docs/done/PC_MIGRATION_PLAN.md`
 §5.4 save checks on the **modded** saves. The 2026-10-29 pass ran them on the throwaway, unmodded
 `CAREER-WEEK1/2/3`; sim and roster mods change the numbers.
-**Run 1:** 2026-11-30, `builder-112` (`deepseek-v4.1-flash`, OpenCode Go). **Run 2 (close-out):** 2026-12-02, `builder-h14` (`gemini-4-hydrogen-high`), after JR confirmed Item 3 in-game (`M-3373`). Offline checks: every save is copied to a temp file and only the copy is opened; **no save, pack, `Mu Base`, `Mu Tune` or database was written, moved or re-saved, and the game was not launched by either builder.**
+**Run 1:** 2026-11-30, `builder-112` (`deepseek-v4.1-flash`, OpenCode Go). **Run 2 (close-out):** 2026-12-02, `builder-h14` (`gemini-4-hydrogen-high`), after JR confirmed Item 3 in-game (`M-3373`). **Run 3 (close-out re-run on the saves now on PC-1):** 2026-12-16, `closeout-preflight` (`deepseek-v4.1-flash`, HANDOFF M-5099) — the modded saves present on PC-1 (`CAREER-TUNE-FATBASE`/`-FATTHRA`/`-FATTHRB`/`-FATMRBA`/`-FATMRBB`/`-FATCOMB` at the 2026 Wildcard Playoff and `CAREER-TUNE-FATWINDC` at 2028 OffSeason after two rollovers); §7 has the numbers and `CLOSE_OUT_CHECKLIST.md` **P7-02** is ticked ☑. Offline checks: every save is copied to a temp file and only the copy is opened; **no save, pack, `Mu Base`, `Mu Tune` or database was written, moved or re-saved, and the game was not launched by any builder.**
 **Verdict: PASS — items 1–6 pass on the modded saves (`CAREER-TUNE-MBAS`/`-TURN`/`-FMBL`, `CAREER-SB22FIXED -> CAREER-TUNE-MBAS`, postseason `CAREER-TUNE-P5LOOP` + local 285-game Super Bowl snapshots `p5loop3`/`p2f`, and multi-season rollovers `CAREER-TUNE-P2F`/`-P2G`/`-P5LOOPD`), with Item 2 passing within a season and across Advance Week while PGID rollover recycling stays open as `M-3285`; `CLOSE_OUT_CHECKLIST.md` P4-08 is ticked ☑.** Item 7 (recompute OVR on load) rests on the 2026-10-30 in-game check on `CAREER-2026SB-MODIFIED` (`docs/done/PC_MIGRATION_ARCHIVE.md:204-208` / `PROGRESSION_PLAN.md:432`), was not re-tested on the modded `CAREER-TUNE-*` lineage, and is documented on that 2026-10-30 evidence without claiming a modded-lineage re-check or JR acceptance of one (`M-3396`/`M-3411`); item 8 is obsolete.
 Item 5 holds across a **complete 18-week regular season and postseason** (`CAREER-TUNE-P5LOOP` through Divisional: all 282 games survive via `GameDefensiveStats` one-row spill tables; corroborated through Conference Championships in `p5loop3/snapshot_2027.json` [284/284] and through the **Super Bowl** in local git-ignored `data/tuning/seasons/p5loop3/snapshot.json` and `data/tuning/seasons/p2f/snapshot.json` [285/285]) and across **two full season rollovers** (`CAREER-TUNE-P5LOOPD` 2028 Week 17 / raw `SeasonWeek=16`). Item 6 passes both internally across multi-season rollovers (`31,422/31,422`) and on the **15-advance cross-save delta** (`CAREER-SB22FIXED -> CAREER-TUNE-MBAS`: `32,480/32,480` sums, `2,997/2,997` `*LONGEST*`, `975/975` half-sack folds, 0 mismatches).
 
@@ -254,3 +254,159 @@ recreating it. What it does, so the numbers above can be re-derived without it:
 ## 6. Checklist verdict
 
 The P4-08 row is ticked **☑**: **items 1–6 PASS** on the modded saves (`CAREER-TUNE-MBAS`/`-TURN`/`-FMBL`, `CAREER-SB22FIXED → CAREER-TUNE-MBAS` 15-advance delta, `CAREER-TUNE-P5LOOP` postseason + local 285-game Super Bowl snapshots `p5loop3`/`p2f`, and `CAREER-TUNE-P2F`/`-P2G`/`-P5LOOPD` multi-season rollovers, plus JR's 2026-12-02 in-game `CAREER-TUNE-MBAS` Week 18 LAC 33 @ DEN 7 check covering score, team stats, and all rushing/passing yards). Item 2 passes within a season and across Advance Week while PGID recycling across season rollovers stays open as `M-3285`. Item 7 (OVR on load) rests on the 2026-10-30 `CAREER-2026SB-MODIFIED` check (`docs/done/PC_MIGRATION_ARCHIVE.md:204-208`, documented honestly without claiming a modded-lineage re-check or JR acceptance of one, `M-3396`/`M-3411`), and item 8 is obsolete.
+
+## 7. Run 3 — 2026-12-16 (`closeout-preflight`): re-run on the saves now on PC-1
+
+**Check:** `CLOSE_OUT_CHECKLIST.md` **P7-02** — *Re-run the §5.4 save checks on the modded save (P4-06). All pass.*
+**Run 3:** 2026-12-16, `closeout-preflight` (`deepseek-v4.1-flash`, OpenCode Go, HANDOFF `M-5099`), offline checks
+on copies (`pipeline/save_reader/pc_save_reader.mjs` reader v12 + a raw `madden-franchise` 4.4.1 inspector; no
+Madden launch, no PC key, no save, pack or database write). **Verdict: PASS — items 1–6 pass on the modded saves
+present on PC-1.**
+
+**What exists on PC-1 on 2026-12-16.** The Run 1/Run 2 saves of the P4-06 lineage (`CAREER-TUNE-MBAS`, `-TURN`,
+`-FMBL`, `-P5LOOP`, `-P2F`, `-P2G`, `-P5LOOP3`, `-P5LOOPD`) are no longer in the saves folder. The modded saves
+of the same franchise (`LeagueID` 1287775425, `CAREER-MU2026` base, `Mu Base` and the P4-06 supersim pack) that
+remain and carry a complete season are the six fatigue-probe full 2026 seasons and the clean 2028 rollover save:
+
+| Save | mtime (UTC) | `md5` | State | Lineage |
+|---|---|---|---|---|
+| `CAREER-TUNE-FATBASE` | 2026-12-14 14:45 | `6991ccb44b97c3847ab46e9e1949c73a` | 2026 Wildcard Playoff (week 18): 48 preseason + 272 regular played | fatigue-probe P0 (0.5 / 2.1) |
+| `CAREER-TUNE-FATTHRA` | 2026-12-14 16:19 | `6df99f36a5511235cec284e25c593713` | same | fatigue-probe P1 (0.4 / 2.1) |
+| `CAREER-TUNE-FATTHRB` | 2026-12-14 17:08 | `eb755f733977d9e736762621fae4dd08` | same | fatigue-probe P2 (0.6 / 2.1) |
+| `CAREER-TUNE-FATMRBA` | 2026-12-14 17:43 | `dbef0b0325b46607fae51bc8fcb5d360` | same | fatigue-probe P3 (0.5 / 1.9) |
+| `CAREER-TUNE-FATMRBB` | 2026-12-14 18:19 | `aaada3e2896459302733468d2a8bcfe7` | same | fatigue-probe P4 (0.5 / 2.3) |
+| `CAREER-TUNE-FATCOMB` | 2026-12-14 20:21 | `af1eff983ab1a9583a1be8ba49914e75` | same | fatigue-probe P7 (0.4 / 2.3), the accepted `fatrot-1` shape |
+| `CAREER-TUNE-FATWINDC` | 2026-12-15 21:02 | `4fa973b8b0016edab5f902aff97998d7` | 2028 OffSeason stage 1 (franchise year 2): 48 preseason + 272 regular + 13 postseason played | FATWINDC, after two 2026→2027→2028 rollovers |
+
+The six 2026 Wildcard saves are clones from the same pruned `CAREER-MU2026` week-2 base as Run 2's
+`CAREER-TUNE-MBAS` line, built for the 2026-12-14 fatigue-rotation probe; `CAREER-TUNE-FATWINDC` is the clean
+multi-season rollover save. Other `CAREER-TUNE-*` saves in the folder were scanned for Item 2 only: the 2026 weeks
+0–3 saves (`-CPUOCR`, `-FATWINDB`, `-FATWINDOW`, `-FATWINDOWTWO`, `-P6REHEARSAL`) and the 2027–2029
+tuning/rehearsal saves (`-P6REH`, `-P6REH3`, `-P6WINDOW`, `-PROTORUNB`, `-PROTORUNC`, `-RPLY`, `-WNDW`). Mods were
+not toggled to isolate effects, and no cause is claimed beyond the stated facts.
+
+### 7.1 Item 1 — Opens: **PASS**
+
+`pc_save_reader.mjs` (reader v12) and the raw `madden-franchise` 4.4.1 inspector open all seven saves with the
+bundled Madden 27 schema; the only stderr line is the expected `Highlight` generic-schema warning. Every §5.3
+table is present. Counts are **live records / allocated capacity** of the largest table; `GameDefensiveStats`
+spills one-row tables past 13,500 (main + spill total); `PlayerStatRecord` sums its five scope tables (1,585 =
+297 + 322×4).
+
+| Table | FATBASE | FATTHRA | FATTHRB | FATMRBA | FATMRBB | FATCOMB | FATWINDC |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `SeasonGame` | 348 / 429 | 348 / 429 | 348 / 429 | 348 / 429 | 348 / 429 | 348 / 429 | 334 / 429 |
+| `GameOffensiveStats` | 6,361 / 7,700 | 6,519 / 7,700 | 6,449 / 7,700 | 6,447 / 7,700 | 6,489 / 7,700 | 6,485 / 7,700 | 6,659 / 7,700 |
+| `GameDefensiveStats` (main + spill) | **14,560** (13,500 + 1,060) | **14,561** (1,061) | **14,472** (972) | **14,522** (1,022) | **14,494** (994) | **14,631** (1,131) | **14,245** (745) |
+| `GameKickingStats` | 1,087 / 1,500 | 1,088 / 1,500 | 1,087 / 1,500 | 1,088 / 1,500 | 1,085 / 1,500 | 1,086 / 1,500 | 1,138 / 1,500 |
+| `GameOLineStats` | 4,577 / 6,120 | 4,601 / 6,120 | 4,588 / 6,120 | 4,604 / 6,120 | 4,583 / 6,120 | 4,598 / 6,120 | 5,026 / 6,120 |
+| `GameOffensiveKPReturnStats` | 784 / 1,200 | 796 / 1,200 | 748 / 1,200 | 770 / 1,200 | 766 / 1,200 | 786 / 1,200 | 988 / 1,200 |
+| `GameDefensiveKPReturnStats` | 121 / 550 | 113 / 550 | 121 / 550 | 122 / 550 | 123 / 550 | 109 / 550 | 34 / 550 |
+| `ScoringSummary` | 167 / 620 | 142 / 620 | 158 / 620 | 159 / 620 | 147 / 620 | 155 / 620 | 12 / 620 |
+| `Highlight` | **0 / 512** | 0 / 512 | 0 / 512 | 0 / 512 | 0 / 512 | 0 / 512 | 0 / 512 |
+| `PlayerStatRecord` | 1,585 | 1,585 | 1,585 | 1,585 | 1,585 | 1,585 | 1,585 |
+| `Player` (exported) | 3,238 | 3,238 | 3,238 | 3,238 | 3,238 | 3,238 | 3,442 |
+
+The other §5.3 tables in each save: `NewsCenterArticle` 31 / 27 / 32 / 27 / 28 / 24 of 100 on the six 2026 saves
+and 3 of 100 on FATWINDC; `Injury` **0 / 350** in all seven (the table is empty as in Run 2; injuries live on
+`Player`'s fields); `MorphHead` 0 / 33; `HistoryEntry` 62,260 / 61,787 / 62,413 / 62,330 / 62,289 / 62,044 of
+62,431 (two tables: 1 + 62,430) on the 2026 saves and 60,974 / 62,431 on FATWINDC; `PlayerStatRecord` is
+297 + 322×4 + 0 / 32 for every save. `CAREER-TUNE-FATWINDC` has 3 `Deleted` raw `Player` rows and the 2026 saves
+86 each; the reader drops them.
+
+### 7.2 Item 2 — PGIDs stable: **PASS within a season and across Advance Week; rollover recycling open as M-3285**
+
+| Test | Result |
+|---|---|
+| Players exported, six 2026 Wildcard saves | **3,238** each, **0 duplicate PGIDs** (reader snapshot and raw `Player` table) |
+| PGID set across 2026 week states | **identical set, md5 `e7b9e8b8f3`**, in all **11 non-autosave 2026-season saves** in the folder (`CPUOCR`, the six `FAT*` full-season saves, `FATWINDB`, `FATWINDOW`, `FATWINDOWTWO`, `P6REHEARSAL`), spanning week 0 to Wildcard Playoff (week 18) |
+| Autosave pairs | **byte-identical** (`md5`) for the six `FAT*` saves, `FATWINDC`, `FATWINDOW` and `WNDW`; the other pairs differ (normal where the save was loaded/simmed after the autosave; excluded) |
+| FATWINDC (2028, after two rollovers) | **3,442** exported players, **0 duplicates** (3 `Deleted` rows), PGID set md5 `3bf530ac96` — different from 2026 after the drafts/rollovers |
+| All 20 non-autosave `CAREER-TUNE-*` saves | 0 duplicate PGIDs in 18; **`P6REH3` and `P6WINDOW`** (2027 lineage) each show **1** duplicate `pgid 2548` — `Julian Felix` (Draft, row 2050) + `Jordan Phillips` (Retired, row 2119), the known recycled PGID of `M-3285`, unchanged and still open |
+
+### 7.3 Item 3 — Simmed games filled: **PASS (offline)**
+
+| Save | Played games | Quarter sums = final | Team box present | Passing attempts | Passing TDs | Rushing attempts | Rushing yards |
+|---|---|---:|---:|---:|---:|---:|---:|
+| FATBASE | 320 = 48 pre + 272 reg | 320 / 320 | 320 / 320 | 544 / 544 | 544 / 544 | **544 / 544** | **544 / 544** |
+| FATTHRA | 320 | 320 / 320 | 320 / 320 | 544 / 544 | 544 / 544 | 544 / 544 | 544 / 544 |
+| FATTHRB | 320 | 320 / 320 | 320 / 320 | 544 / 544 | 544 / 544 | 544 / 544 | 544 / 544 |
+| FATMRBA | 320 | 320 / 320 | 320 / 320 | 544 / 544 | 544 / 544 | **543 / 544** | **543 / 544** |
+| FATMRBB | 320 | 320 / 320 | 320 / 320 | 544 / 544 | 544 / 544 | 544 / 544 | 544 / 544 |
+| FATCOMB | 320 | 320 / 320 | 320 / 320 | 544 / 544 | 544 / 544 | **542 / 544** | **542 / 544** |
+| FATWINDC | 333 = 48 pre + 272 reg + 13 post | 333 / 333 | 333 / 333 | 544 / 544 | 544 / 544 | **538 / 544** | **538 / 544** |
+
+- Counts for passing/rushing are regular-season team-games (272 × 2 = 544 per save; 13 FATWINDC postseason
+  games = 26 more team-games, all passing and rushing attempts/yards **26 / 26**). The rushing misses are the
+  same one-direction **team-over-player** pattern Run 2 recorded: 9 team-games in all (1 FATMRBA, 2 FATCOMB,
+  6 FATWINDC), each the team box carrying 1–2 more rushing attempts than the summed player lines (for example
+  FATWINDC row 197 home 33 vs 31); passing is exact everywhere. No per-player row exists for the extra rush
+  (kneel/aborted-play hypothesis, unmeasured); the reader keeps team box and player lines separate.
+- **Scoring summaries (latest played week only):** the six 2026 saves hold the 2026 regular Week 18
+  (`SeasonWeek = 17`) summaries — 167 / 142 / 158 / 159 / 147 / 155 live rows — and `FATWINDC` holds only the
+  Super Bowl (`SeasonWeek = 22`, 12 rows); no earlier week or preseason scoring summaries remain.
+- Item 3's in-game cross-check was not repeated (offline run); JR's 2026-12-02 `CAREER-TUNE-MBAS` Week 18 check
+  stands for the modded lineage.
+
+### 7.4 Item 4 — `Highlight` rows: **PASS**
+
+**0 live rows of 512** in all seven saves (`FAT*` and `FATWINDC`), matching Run 2 and the 2026-10-29 pass. Whether
+a game JR plays fills it remains untested by this check.
+
+### 7.5 Item 5 — Retention: **PASS (full seasons + two rollovers)**
+
+- **Six 2026 Wildcard saves:** all **18 regular weeks** (`SeasonWeek` 0–17) are present in every `Game*Stats`
+  table. `GameDefensiveStats`' 13,500-row main table is exactly full and the season spills **972–1,131 one-row
+  spill tables** (14,472–14,631 defensive rows; the low `GameDefensiveKPReturnStats` 109–123 / 550 are games with
+  no defensive return, not purged rows). The other five tables stay inside capacities (Off 6,361–6,519 / 7,700;
+  Kick 1,085–1,088 / 1,500; OLine 4,577–4,604 / 6,120; OffKP 748–796 / 1,200).
+- **FATWINDC (2028, after two rollovers):** all 18 2028 regular weeks + **6 Wildcard + 4 Divisional + 2
+  Conference + 1 Super Bowl** (333 played games) survive; main defense 13,500 full + **745 one-row spill**
+  tables (14,245); Off 6,659 / 7,700, Kick 1,138 / 1,500, OLine 5,026 / 6,120, OffKP 988 / 1,200, DefKP 34 / 550.
+  Entering 2028 cleared prior-season `Game*Stats` (only 2028 rows remain) while `Season*Stats` retains
+  `SEAS_YEAR` **0, 1 and 2** — Offensive 396 / 463 / 473, Defensive 884 / 924 / 939, Kicking 66 / 65 / 69, OLine
+  354 / 365 / 396, Offensive KP 102 / 95 / 94, Defensive KP 9 / 6 / 6 (plus the prior-year `SEAS_YEAR = -1` rows
+  Run 2 recorded).
+- `CAREER-TUNE-RPLY` (2029, inspected only) keeps `SEAS_YEAR` 0/1/2 season rows but only 619 prior-season
+  `Game*Stats` rows survive its rehearsal rollover, so it is not a clean Item 3/5/6 subject and was not used for
+  the verdict.
+
+### 7.6 Item 6 — Season rows match: **PASS (0 unexplained mismatches; `OLINEPANCAKES` clamp only)**
+
+Every current-year season row is compared field-by-field with the sum of the same player's linked
+regular-season game rows (running maximum for `*LONGEST*`; sacks `ΣDLINESACKS + ⌊ΣDLINEHALFSACK / 2⌋`).
+
+| Save | Current-year season rows | Summed fields matched | `*LONGEST*` = max | Half-sack folds | Mismatches | `OLINEPANCAKES` clamp rows (stored 255) |
+|---|---:|---:|---:|---:|---:|---|
+| FATBASE | 1,936 | 31,449 / 31,450 | 2,857 / 2,857 | 954 / 954 | **1** — clamp | Ronnie Stanley 255 vs 256 (17 games) |
+| FATTHRA | 1,934 | 31,587 / 31,590 | 2,885 / 2,885 | 956 / 956 | **3** — clamp | Jordan Mailata 255 vs 272; Penei Sewell 255 vs 260; Trent Williams 255 vs 261 |
+| FATTHRB | 1,960 | 31,854 / 31,856 | 2,914 / 2,914 | 959 / 959 | **2** — clamp | Aaron Brewer 255 vs 275; Penei Sewell 255 vs 267 |
+| FATMRBA | 1,931 | 31,448 / 31,448 | 2,864 / 2,864 | 955 / 955 | **0** | — |
+| FATMRBB | 1,949 | 31,709 / 31,710 | 2,893 / 2,893 | 958 / 958 | **1** — clamp | Penei Sewell 255 vs 259 |
+| FATCOMB | 1,958 | 31,712 / 31,712 | 2,884 / 2,884 | 958 / 958 | **0** | — |
+| FATWINDC (`SEAS_YEAR = 2`) | 1,977 | 32,189 / 32,190 | 2,984 / 2,984 | 945 / 945 | **1** — clamp | Aaron Brewer 255 vs 258 (16 games) |
+
+All **8** mismatches across the seven saves are `SeasonOLineStats.OLINEPANCAKES` stored at the schema maximum
+`255` (`minValue 0, maxValue 255`) against a 256–275 game sum — the same data-format cap Run 2 found on
+`CAREER-TUNE-TURN`, not missing game rows. `FATWINDC` is compared on regular-season game rows only
+(`Season*Stats` is regular-season only, as Run 2 confirmed on `P5LOOP`; including the 13 postseason games yields
+expected mismatches only). `GAMERATING` is 0 in every season row, as before.
+
+### 7.7 What was not done
+
+1. No save, pack or database was written, and Madden was not launched; every read used a temp copy.
+2. No new in-game box-score comparison (offline run); JR's 2026-12-02 `CAREER-TUNE-MBAS` Week 18 check stands.
+3. Item 7 (recompute OVR on load) was not re-tested on the modded lineage; it still rests on the 2026-10-30
+   `CAREER-2026SB-MODIFIED` evidence (`M-3396`/`M-3411`). Item 8 is obsolete.
+4. Standing open follow-ups unchanged: `M-3285` rollover PGID recycling (seen in `P6REH3`/`P6WINDOW`),
+   `P5LOOP3`'s 62-rookie `SEAS_YEAR=2` inflation (not present in these saves), and the clean-save missing passer
+   row in `P5LOOPD` row 175 (not re-checked).
+5. Run 3 scratch scripts and outputs are in `/tmp/opencode/` (`p408_run3.mjs`, `p408_scan_run3.mjs`,
+   `p408_run3_<save>.json`, `p408_scan_run3.jsonl`), not committed, like Run 1/Run 2's scratch.
+
+### 7.8 Verdict
+
+**P4-08 / P7-02 PASS** on `CAREER-TUNE-FATBASE`/`-FATTHRA`/`-FATTHRB`/`-FATMRBA`/`-FATMRBB`/`-FATCOMB` (2026
+Wildcard Playoff) and `CAREER-TUNE-FATWINDC` (2028 OffSeason after two rollovers): items 1–6 pass, with the
+`M-3285` rollover PGID-recycling caveat and the `OLINEPANCAKES` schema clamp recorded exactly as in Run 2; item 7
+rests on the 2026-10-30 evidence and item 8 is obsolete. `CLOSE_OUT_CHECKLIST.md` **P7-02** is ticked ☑.
