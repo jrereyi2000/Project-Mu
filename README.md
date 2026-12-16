@@ -39,9 +39,9 @@ psql -d madden -f db/init_db.sql
 .venv/bin/python -m newsroom.weekly_run
 
 # Serve the FastAPI backend (port 8000)
-.venv/bin/python -m server.api
+.venv/bin/python -m uvicorn server.api:app --host 0.0.0.0 --port 8000 --reload
 
-# Frontend dev server (Mu_Network, port 5173)
+# Frontend dev server (Mu_Network, Vite on port 8443)
 cd Mu_Network && npm run dev
 
 # Coordination plane CLI (board, leases, tasks)
