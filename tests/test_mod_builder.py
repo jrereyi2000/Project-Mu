@@ -469,10 +469,75 @@ class InstallTest(TempDirTest):
         self.assertEqual(os.path.basename(out["mod"]), "Mu_BCA Pink Oct.fbmod")
         self.assertEqual(open(os.path.join(self.mods, "BCA Pink Oct.fbmod"), "rb").read(), b"not ours")
 
-    def test_refuses_to_write_mu_base(self):
-        with self.assertRaises(install.InstallError):
-            install.install(self.src, pack="Mu Base")
+    REPORT = "docs/reference/MOD_BUILDING.md"
+
+    def frozen_file(self, freezes):
+        path = os.path.join(self.tmp, "frozen.json")
+        with open(path, "w") as f:
+            json.dump({"freezes": freezes}, f)
+        return path
+
+    def versioned(self, version="fatrot-1"):
+        return rc.from_dict(good_recipe(version=version))
+
+    def test_refuses_to_write_mu_base_when_unversioned(self):
+        ledger = self.frozen_file([{"version": "fatrot-1", "frozen_by": "JR", "report_path": self.REPORT}])
+        for recipe, needle in ((self.versioned("1.0"), "not a frozen ledger version"),
+                               (None, "no recipe supplied"),
+                               (self.versioned(""), "no version")):
+            with self.subTest(recipe=recipe, needle=needle):
+                with self.assertRaises(install.InstallError) as ctx:
+                    install.install(self.src, pack="Mu Base", recipe=recipe, frozen_path=ledger)
+                msg = str(ctx.exception)
+                self.assertIn("Mu Base", msg)
+                self.assertIn(needle, msg)
+                self.assertIn("Add the version + receipt + JR freeze first", msg)
         self.assertEqual(self.config(), self.original)
+        self.assertFalse(os.path.exists(os.path.join(self.mods, "Mu_YellowFirstDown.fbmod")))
+
+    def test_refuses_mu_base_freeze_that_is_not_jr_or_has_no_receipt(self):
+        not_jr = self.frozen_file([{"version": "v1", "frozen_by": "agent", "report_path": self.REPORT}])
+        with self.assertRaises(install.InstallError) as ctx:
+            install.install(self.src, pack="Mu Base", recipe=self.versioned("v1"), frozen_path=not_jr)
+        self.assertIn("frozen by 'agent', not JR", str(ctx.exception))
+        missing = self.frozen_file([{"version": "v1", "frozen_by": "JR",
+                                     "report_path": "docs/reference/does_not_exist.md"}])
+        with self.assertRaises(install.InstallError) as ctx:
+            install.install(self.src, pack="Mu Base", recipe=self.versioned("v1"), frozen_path=missing)
+        self.assertIn("does not exist in the repo", str(ctx.exception))
+        self.assertEqual(self.config(), self.original)
+
+    def test_real_ledger_marks_a_jr_frozen_version_as_versioned(self):
+        receipt = install.versioned_receipt(self.versioned("fatrot-1"))
+        self.assertIsNotNone(receipt)
+        self.assertEqual(receipt["report_path"], "docs/reference/FATIGUE_ROTATION_PROBE.md")
+        self.assertIsNone(install.versioned_receipt(self.versioned("not-in-the-ledger")))
+
+    def test_installs_to_mu_base_when_versioned_and_returns_notice(self):
+        ledger = self.frozen_file([{"version": "fatrot-1", "frozen_by": "JR", "report_path": self.REPORT}])
+        out = install.install(self.src, pack="Mu Base", recipe=self.versioned(), frozen_path=ledger)
+        self.assertEqual(out["mod"], os.path.join(self.mods, "Mu_YellowFirstDown.fbmod"))
+        self.assertEqual(open(out["mod"], "rb").read(), yellow_mod())
+        game = self.config()["Games"]["Madden27"]
+        self.assertEqual(game["Options"]["SelectedPack"], "Mu Base")
+        self.assertEqual(game["Packs"]["Mu Base"],
+                         "MUTRemover1.6.fbmod:False|No VRAM Warning.fbmod:True|"
+                         "M27 yellow first down marker.fbmod:True|Mu_YellowFirstDown.fbmod:True")
+        with open(out["backup"]) as f:
+            self.assertEqual(json.load(f), self.original)
+        notice = out["mu_base_notice"]
+        self.assertIn("NOTICE", notice)
+        self.assertIn("pack 'Mu Base' changed: added Mu_YellowFirstDown.fbmod", notice)
+        self.assertIn("version fatrot-1", notice)
+        self.assertIn(self.REPORT, notice)
+        # a second write reports the replacement
+        again = install.install(self.src, pack="Mu Base", recipe=self.versioned(), frozen_path=ledger)
+        self.assertTrue(again["replaced"])
+        self.assertIn("replaced Mu_YellowFirstDown.fbmod", again["mu_base_notice"])
+
+    def test_test_pack_install_has_no_mu_base_notice(self):
+        out = install.install(self.src)
+        self.assertIsNone(out["mu_base_notice"])
 
 
 # ------------------------------------------------------------------------------------------------- CLI ---
@@ -665,6 +730,49 @@ class CliTest(TempDirTest):
         self.assertEqual(code, 0, out)
         self.assertEqual(json.load(open(cfg))["Games"]["Madden27"]["Packs"]["Mu Test"],
                          "a.fbmod:True|Mu_YellowFirstDown.fbmod:True")
+        self.assertNotIn("NOTICE", out)
+
+    def test_cli_mu_base_install_passes_recipe_and_prints_notice(self):
+        self.new_recipe()
+        path = os.path.join(self.folder, "recipe.json")
+        data = json.load(open(path))
+        data.update(version="fatrot-1")
+        json.dump(data, open(path, "w"))
+
+        class HarnessError(Exception):
+            pass
+
+        def run(cmd, timeout=600):
+            if cmd[0] == "export-texture":
+                Image.fromarray(swatch(), "RGBA").save(cmd[2])
+            if cmd[0] == "export-mod":
+                with open(cmd[2], "wb") as f:
+                    f.write(yellow_mod(version=cmd[cmd.index("--version") + 1]))
+            return {"ok": True}
+
+        with mock.patch.object(cli, "_load_harness", return_value=types.SimpleNamespace(run=run,
+                                                                                        HarnessError=HarnessError)):
+            code, out = self.run_cli("build", "yellow_first_down")
+        self.assertEqual(code, 0, out)
+        cfg = os.environ["MMC_CONFIG"]
+        os.makedirs(os.path.dirname(cfg))
+        os.makedirs(os.path.join(os.environ["MMC_MANAGER_DIR"], "Mods", "Madden27"))
+        with open(cfg, "w") as f:
+            json.dump({"Games": {"Madden27": {"Packs": {"Mu Base": "a.fbmod:True"}}}}, f)
+        ledger = os.path.join(self.tmp, "frozen.json")
+        with open(ledger, "w") as f:
+            json.dump({"freezes": [{"version": "fatrot-1", "frozen_by": "JR",
+                                    "report_path": "docs/reference/MOD_BUILDING.md"}]}, f)
+        with mock.patch("pipeline.mod_packs.manager_running", return_value=False), \
+                mock.patch.object(install, "FROZEN_LEDGER", ledger):
+            code, out = self.run_cli("install", "yellow_first_down", "--pack", "Mu Base")
+        self.assertEqual(code, 0, out)
+        self.assertIn("NOTICE: pack 'Mu Base' changed: added Mu_YellowFirstDown.fbmod", out)
+        self.assertIn("version fatrot-1", out)
+        self.assertIn("docs/reference/MOD_BUILDING.md", out)
+        game = json.load(open(cfg))["Games"]["Madden27"]
+        self.assertEqual(game["Packs"]["Mu Base"], "a.fbmod:True|Mu_YellowFirstDown.fbmod:True")
+        self.assertEqual(game["Options"]["SelectedPack"], "Mu Base")
 
     def test_a_tuning_build_is_stamped_from_its_ops_not_its_json(self):
         # M-2433–M-2435: the recipe says one thing, the ops decide the version, and the .fbmod carries the stamp.

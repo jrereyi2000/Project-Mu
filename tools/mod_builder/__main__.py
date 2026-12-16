@@ -350,13 +350,15 @@ def cmd_install(args):
         print("not installing: the read-back check failed")
         return 1
     try:
-        out = inst.install(p["fbmod"], pack=args.pack, name=mod_file_name(rcp.slug))
+        out = inst.install(p["fbmod"], pack=args.pack, name=mod_file_name(rcp.slug), recipe=rcp)
     except inst.InstallError as e:
         print(f"not installed: {e}")
         return 1
     print(f"{'replaced' if out['replaced'] else 'copied'} {out['mod']}")
     print(f"wrote pack '{out['pack']}' ({out['enabled']} of {out['mods_in_pack']} mods on, this one on top) and "
           f"selected it; config backup {out['backup']}")
+    if out.get("mu_base_notice"):
+        print(out["mu_base_notice"])
     print(f"In game: start MMC Mod Manager, pick '{out['pack']}', Launch, and check: {rcp.description or rcp.title}")
     return 0
 

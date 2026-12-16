@@ -7,7 +7,7 @@ python3 -m tools.mod_builder find <pattern> [--kind ebx|res|bundle|legacy|unknow
 python3 -m tools.mod_builder new <slug>
 python3 -m tools.mod_builder build <slug> [--route harness|gui] [--dry-run]
 python3 -m tools.mod_builder check <slug>
-python3 -m tools.mod_builder install <slug> [--pack NAME]          # default pack "Mu Test"; Mod Manager closed
+python3 -m tools.mod_builder install <slug> [--pack NAME]          # default "Mu Test"; "Mu Base" only if VERSIONED; Mod Manager closed
 bash tools/mmc_harness/build.sh                                     # once: builds C:\Madden27Modding\MuHarness\MmcHarness.exe
 /mnt/c/Madden27Modding/MuHarness/MmcHarness.exe info                # is the harness working, and can it read ebx?
 ```
@@ -209,7 +209,9 @@ Every harness build starts with `info` and ends with `export-mod`, then `check`.
 python3 -m tools.mod_builder install <slug>
 ```
 
-It runs `check` first and stops if it fails. It refuses while `MMCModManager.exe` is open (the Manager keeps its own copy of the packs and would save over the file), refuses `--pack "Mu Base"`, and only ever writes a file named `Mu_*.fbmod`. It copies the mod to `C:\Madden27Modding\MMC_Modding_Tools_v1.1.0.7\MMC_ModManager_v1.1.0.7\Mods\Madden27\Mu_<Name>.fbmod`, backs up `manager_config.json` as `manager_config.backup-<time>-before-mu-test.json`, and writes **`Mu Test` = JR's `Mu Base` pack, in order, plus this mod enabled at the end** (highest priority, so it wins any asset it shares), and selects it. Each install rebuilds `Mu Test` from `Mu Base`, so `Mu Test` holds only the latest built mod.
+It runs `check` first and stops if it fails. It refuses while `MMCModManager.exe` is open (the Manager keeps its own copy of the packs and would save over the file) and only ever writes a file named `Mu_*.fbmod`. It copies the mod to `C:\Madden27Modding\MMC_Modding_Tools_v1.1.0.7\MMC_ModManager_v1.1.0.7\Mods\Madden27\Mu_<Name>.fbmod`, backs up `manager_config.json` as `manager_config.backup-<time>-before-<pack>.json`, and writes **the named pack = JR's `Mu Base` pack, in order, plus this mod enabled at the end** (highest priority, so it wins any asset it shares), and selects it. Each install rebuilds the pack from `Mu Base`, so `Mu Test` holds only the latest built mod.
+
+**`--pack "Mu Base"` is allowed only for a VERSIONED change** (JR ruling 2026-12-15, board M-5075/M-5076). A build is versioned when its recipe carries a version AND that version is a JR-frozen ledger version in `data/tuning/frozen.json`: a `freezes[]` entry with `version` equal to the recipe version, `frozen_by == "JR"`, and a `report_path` that exists in the repo. An unversioned build is refused with a message naming what is missing: add the version + receipt + JR freeze first. The other guards stay: `Mu_` file name only, Mod Manager closed, config backup before the write, copy into the Mods folder only. A Mu Base install returns `mu_base_notice` (pack changed, what was added or replaced, the version, its `report_path`), the CLI prints that NOTICE line, and the agent posts a board NOTICE to JR that `Mu Base` changed. `Mu Base` keeps the mod last and enabled, and backups are named `manager_config.backup-<time>-before-mu-base.json`.
 
 **Before telling JR to look:** check for mods in `Mu Base` that touch the same assets, because they would hide whether ours works:
 
@@ -231,7 +233,7 @@ Ours is on top and wins, but if the other mod makes the same change the check pr
 
 If it doesn't show: check that `Mu Test` was the pack applied, that the mod sits last and is ticked, and that the game build in `check.json` (`game_version`) matches `info`'s `game_build`.
 
-**Remove from `Mu Test`:** in the Mod Manager, untick the mod in `Mu Test`, or just pick `Mu Base` (or `Default`); nothing else references a test build. Every `install` rebuilds `Mu Test` anyway. To delete the file itself, with the Mod Manager closed, remove only `Mods\Madden27\Mu_<Name>.fbmod`, and only when JR asks. To undo a pack write, restore the `manager_config.backup-...` copy next to `manager_config.json` (Mod Manager closed). `Mu Base` is JR's: when he likes a mod, he adds it to `Mu Base` himself.
+**Remove from `Mu Test`:** in the Mod Manager, untick the mod in `Mu Test`, or just pick `Mu Base` (or `Default`); nothing else references a test build. Every `install` rebuilds `Mu Test` anyway. To delete the file itself, with the Mod Manager closed, remove only `Mods\Madden27\Mu_<Name>.fbmod`, and only when JR asks. To undo a pack write, restore the `manager_config.backup-...` copy next to `manager_config.json` (Mod Manager closed). A `Mu Base` write is allowed only for a versioned build as above and is always notified to JR on the board.
 
 ## 6. The window route (fallback outline)
 
