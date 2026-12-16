@@ -1,6 +1,9 @@
 # Project Mu: Dynamic Presentation Production Integration Plan (P8-13)
 
-**Status:** approved by JR (2026-12-16; relayed in orchestrator-19 HANDOFF M-5172); building, wave 1 of 3. Plan only; no production routing, pack, save, PC or game change in this session.
+**Status:** approved by JR (2026-12-16; relayed in orchestrator-19 HANDOFF M-5172); building, wave 1 of 3 done. Plan only; no production routing, pack, save, PC or game change in this session.
+**As built (wave 1):**
+- U1: committed `data/presentation/production.json` default `mode: "packs"`, `pipeline/presentation.py` config/validator/CLI, and static-mode `Choice`/`switched`/`choose`/`main` in `pipeline/mod_packs.py` (unmodified caller behavior until U4; explicit missing/invalid config raises; static write validates base entries without `mods_dir`, file/SHA validation is available to callers/release gate).
+- U2: `import-res`/`import-cas` verbs implemented and D35/owned-prefix gated with readback; `.casrecord` survey pins 8-byte BE block headers (48 retained media records: 25 Oodle RIFF EBX + 23 stored WebM/EBML chunks; committed primetime fixtures are raw IBX1). `harness.py` converts `--in` as a path and the new option values. U2 adds no media destinations to the 17-path D35 list itself; U3 must enumerate any in-place media write targets in the build's generated allow-list.
 **Builds on:** [`OWNED_PRESENTATION_MOD_PLAN.md`](OWNED_PRESENTATION_MOD_PLAN.md) (asset-ownership successor, approved 2026-11-19), [`DYNAMIC_PRESENTATION_HANDOFF.md`](DYNAMIC_PRESENTATION_HANDOFF.md), [`DYNAMIC_PRESENTATION_RESEARCH.md`](DYNAMIC_PRESENTATION_RESEARCH.md), [`DYNAMIC_PRESENTATION_RESOURCE_AUDIT.md`](DYNAMIC_PRESENTATION_RESOURCE_AUDIT.md), [`DYNAMIC_PRESENTATION_MOD_PLAN.md`](../_archive/DYNAMIC_PRESENTATION_MOD_PLAN.md) (2026-11-01 exploration, superseded), `PROJECT_SPEC.md` dynamic presentation section, and the P8-13 rows in `docs/CLOSE_OUT_CHECKLIST.md`.
 
 **Goal:** Finish P8-13 as a production integration, not a research spike. Ship **one static `Mu_Presentation.fbmod`** that Madden itself switches between consecutive Franchise games from native context (ordinary afternoon follows the away team's conference: AFC → CBS, NFC → FOX; TNF/SNF/MNF take precedence; holiday themes stay native), keep it enabled in `Mu Base`, and make `pipeline/mod_packs.py` stop switching third-party broadcast/scorebug/logo/music mods per game while it keeps switching **crowd** and **ball/BCA**. Everything stays behind a committed mode switch with a **packs fallback** until the owned mod passes a live PC acceptance matrix and JR approves the cut-over.
@@ -327,3 +330,5 @@ Not owned by any unit (orchestrator only): `PROJECT_SPEC.md`, this plan, `CLAUDE
 
 | Unit | Wave | Branch | Worktree | Result | Merge |
 |---|---|---|---|---|---|
+| U1 | 1 | unit/dyn-pres-u1 | .claude/worktrees/dyn-pres-u1 | merged | 966f9de0 |
+| U2 | 1 | unit/dyn-pres-u2 | .claude/worktrees/dyn-pres-u2 | merged | b2eaf2cf |
