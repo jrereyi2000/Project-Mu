@@ -736,16 +736,28 @@ def _corpus_claimed_route_screens(root):
 
 @pytest.mark.skipif(not CORPUS.is_dir(), reason="data/pilot_runs is git-ignored and absent")
 def test_no_saved_look_in_the_corpus_is_claimed_by_a_new_screen():
-    """The 8,332 saved looks hold no frame of these screens, so none may classify as one.
+    """The historical saved looks hold no frame of these screens, so none may classify as one.
 
-    Two exceptions are measured and intended, and both are pages the old catalog called
-    `HUB_OTHER`: `HUB_ROSTER` claims 46 saved looks (the MANAGE ROSTER page, every one of them
-    recorded as HUB_OTHER before) and `HUB_OPTIONS` claims one (`2026-11-10_130335_advance/steps/
-    0010`). No other new entry claims a single historical look, so none of them shadows an
-    existing screen. This is the whole-corpus proof, against the live `data/pilot_runs`."""
+    A frame the run recorded as one of `ROUTE_SCREENS` (the pilot writes its own classifier's
+    answer) is a post-catalog look and is structurally skipped, so future live runs do not become
+    regressions just because the catalog now knows their screens. Two historical exceptions remain
+    measured and intended, both frames recorded before the catalog knew the page: `HUB_ROSTER`
+    claims 7 looks in the 2026-11-10 `sim-season`/`advance` runs (recorded as `HUB_OTHER` or
+    `HUB_GAMEDAY` then) and `HUB_OPTIONS` claims one (`2026-11-10_130335_advance/steps/0010`,
+    recorded `HUB_OTHER`). Their exact files are pinned below so no other historical look can slip
+    into the claim, and no other new entry claims a single historical look. This is the
+    whole-corpus proof against the live `data/pilot_runs`."""
     claimed = _corpus_claimed_route_screens(CORPUS)
     assert set(claimed) == {"HUB_ROSTER", "HUB_OPTIONS"}, claimed
-    assert len(claimed["HUB_ROSTER"]) == 46, len(claimed["HUB_ROSTER"])
+    assert claimed["HUB_ROSTER"] == [
+        "2026-11-10_123555_sim-season/0134_HUB_GAMEDAY.json",
+        "2026-11-10_123555_sim-season/0135_HUB_OTHER.json",
+        "2026-11-10_123555_sim-season/0137_HUB_GAMEDAY.json",
+        "2026-11-10_123555_sim-season/0138_HUB_GAMEDAY.json",
+        "2026-11-10_123555_sim-season/0139_HUB_OTHER.json",
+        "2026-11-10_123555_sim-season/0141_HUB_OTHER.json",
+        "2026-11-10_130335_advance/0014_HUB_OTHER.json",
+    ], claimed
     assert claimed["HUB_OPTIONS"] == ["2026-11-10_130335_advance/0010_HUB_OTHER.json"], claimed
 
 
@@ -781,12 +793,15 @@ def test_the_corpus_replay_names_only_the_two_anchor_frames():
     """The anchor half of the corpus proof: exactly the one `MANAGE ROSIER` hub and the
     `PROFILE UNAVAILABLE` load frames change class, and nothing else gains a signature.
 
-    Their counts are pinned (1 hub, 5 loads) — a widening that caught another frame would have to
-    come with the frame that justified it. Three loads were in the corpus when builder-39 measured
-    the anchor; `2026-11-21_060609_boot-game` and `sb22n_cyc_sim3` have since saved two more of
-    the same boot art, so the runs are named rather than only counted. The `MANAGE ROSIER` frames
-    are selected on `frame.raw_lines`, because U3's fold rewrites the frame's own text to
-    `MANAGE ROSTER` and `frame.has` would no longer find the misread."""
+    Their counts are pinned (1 hub, 8 loads across 7 runs) — a widening that caught another frame
+    would have to come with the frame that justified it, so the exact runs/files are named rather
+    than only counted. Besides the four `boot-game` runs, three later runs saved more of the same
+    EA profile boot art on a load/quit splash: `2026-12-01_071036_quit` (steps 0006–0007, the idle
+    splash after QUIT_CONFIRM) and `2026-12-07_020716_advance` / `2026-12-08_m4158_item7` (step
+    0004, the splash during a tile load); the older `sb22n_cyc_sim3` run is no longer in the
+    corpus. The `MANAGE ROSIER` frames are selected on `frame.raw_lines`, because U3's fold
+    rewrites the frame's own text to `MANAGE ROSTER` and `frame.has` would no longer find the
+    misread."""
     import glob
     rosier, loads = [], []
     for path in sorted(glob.glob(str(CORPUS / "*" / "steps" / "*.json"))):
@@ -802,11 +817,17 @@ def test_the_corpus_replay_names_only_the_two_anchor_frames():
         if name == "EA_PROFILE_LOAD":
             loads.append(path)
     assert [screen for _, screen in rosier] == ["HUB_WEEKLY"], rosier
-    assert len(loads) == 5, loads
-    assert {path.split("/pilot_runs/")[1].split("/")[0] for path in loads} == {
-        "2026-11-12_210534_boot-game", "2026-11-12_231400_boot-game",
-        "2026-11-16_135843_boot-game", "2026-11-21_060609_boot-game",
-        "sb22n_cyc_sim3"}, loads
+    assert len(loads) == 8, loads
+    assert {path.split("/pilot_runs/")[1] for path in loads} == {
+        "2026-11-12_210534_boot-game/steps/0026_UNKNOWN.json",
+        "2026-11-12_231400_boot-game/steps/0025_UNKNOWN.json",
+        "2026-11-16_135843_boot-game/steps/0015_UNKNOWN.json",
+        "2026-11-21_060609_boot-game/steps/0009_UNKNOWN.json",
+        "2026-12-01_071036_quit/steps/0006_UNKNOWN.json",
+        "2026-12-01_071036_quit/steps/0007_UNKNOWN.json",
+        "2026-12-07_020716_advance/steps/0004_UNKNOWN.json",
+        "2026-12-08_m4158_item7/steps/0004_UNKNOWN.json",
+    }, loads
 
 
 # --------------------------------------------- the injury report is a list, not the pregame card
