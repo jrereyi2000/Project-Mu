@@ -2,12 +2,13 @@
 
 Birthdays are JR-assigned (2026-12-11, years shifted +2 at JR's approval
 2026-12-11 so Crawford drafts in 2034 as Whitfield's first pick):
-Franklin **Feb 12, 2010**, Davis **Oct 3, 2010**, Crawford **Jan 21, 2013**
+Franklin **June 4, 2009** (JR 2026-12-16; was Feb 12, 2010), Davis **Oct 3, 2010**, Crawford **Jan 21, 2013**
 — the *shape* and the *relative distribution* are `FIXED-JR`. **Draft N =
-spring 2032** (Franklin at 22 on Feb 12, 2010; Davis at 21 on Oct 3, 2010 —
-Franklin's HS class is one year ahead despite the eight-month birth gap,
-so his four calendar college years (2028–31, one lost to rehab) and
-Davis's three (2029–31) both end in fall 2031); **Draft N+2 = spring 2034**
+spring 2032** (Franklin at 22, b. June 4, 2009, HS class of 2027; Davis
+at 21, b. Oct 3, 2010, class of 2029 — Franklin's five college years
+(2027 LSU walk-on redshirt, 2028 ULM, 2029 Oregon, 2030 lost to rehab,
+2031) exhaust his eligibility and Davis's three (2029–31) end the same
+fall); **Draft N+2 = spring 2034**
 (Crawford at 21, Whitfield's first draft pick as Panthers HC):
 invented origins → high-school senior year → CFB 27 Road to Glory →
 invented early league → Panthers convergence by the 2034 era.
@@ -16,7 +17,7 @@ invented early league → Panthers convergence by the 2034 era.
 
 | Man | School classes | College length | NFL draft | Draft expectation |
 |---|---|---|---|---|
-| Ka'Von Franklin (HB) — b. **Feb 12, 2010** | Oldest of the three players: **drafts at 22, ~1 yr > Davis (~21)** (`FIXED-JR`, JR timeline v0.4) | 4 calendar years, **3 playing seasons**: UL Monroe Fr (18 — **played, save-verified 2026-12-12**: 14 GP, 3,746 scrimmage yds, 40 TD, first-team All-America, Heisman runner-up; ULM 10–4, Myrtle Beach Bowl loss) → **transfer to Oregon So** (19, decided 9 Jan 2029; $1.60M base + $1.0M-capped trigger pool, $2.6M ceiling, the lowest guarantee of his four finalists, chosen over LSU's $1.70M and Miami's $2.00M) → a **Doak campaign he is defending** → catastrophic injury at that campaign's peak, into the So playoffs → Jr (20) entire season lost to rehab → Sr (21) committee comeback behind the lead back → drafted at 22, **the fall carried by 22 months without a snap** | Draft **N** (same as Davis) | Sleeper — 6th/7th round: the best freshman season in the country and then two lost years, priced as a committee back with a rebuilt leg (`FIXED-JR` shape v2) |
+| Ka'Von Franklin (HB) — b. **June 4, 2009** (was Feb 12, 2010) | Oldest of the three players: **drafts at 22, ~16 months > Davis (~21)**; HS class of 2027, 2027 = redshirt walk-on at LSU (`FIXED-JR`, JR timeline v0.4) | 5 calendar years, **3 playing seasons**: **LSU 2027, redshirt walk-on (18, never sees the field, no stats; invented)** → UL Monroe RS-Fr (19 — **played, save-verified 2026-12-12**: 14 GP, 3,746 scrimmage yds, 40 TD, first-team All-America, Heisman runner-up; ULM 10–4, Myrtle Beach Bowl loss) → **transfer to Oregon, RS-So** (20, decided 9 Jan 2029; $1.60M base + $1.0M-capped trigger pool, $2.6M ceiling, the lowest guarantee of his four finalists, chosen over LSU's $1.70M and Miami's $2.00M) → a **Doak campaign he is defending** → catastrophic injury at that campaign's peak, into the So playoffs → 2030 (21) entire season lost to rehab → 2031 (22) committee comeback, eligibility exhausted behind the lead back → drafted at 22, **the fall carried by 22 months without a snap** | Draft **N** (same as Davis) | Sleeper — 6th/7th round: the best freshman season in the country and then two lost years, priced as a committee back with a rebuilt leg (`FIXED-JR` shape v2) |
 | Trey'mane Davis (WR) — b. **Oct 3, 2010** | Middle; two classes ahead of Crawford | 3 years at **Ohio State** 2029–31 (school `FIXED-JR` 2026-12-12), early declare | Draft **N** (same as Franklin) | **Top-five pick** — generational WR prospect: HS career 378–8,620–115 receiving, started every game from freshman year, Trinity League championship game loss as Jr (Crawford Fr) and win as Sr (Crawford So) vs Mater Dei |
 | George Crawford (QB) — b. **Jan 21, 2013** | Youngest; HS with Davis as little brother | 3 years at **USC** 2031–33 (school `FIXED-JR` 2026-12-12; enrollee January 2031) | Draft **N+2** (two years after Davis/Franklin) | **Top-five pick** — highest-graded HS QB ever going into his senior year |
 

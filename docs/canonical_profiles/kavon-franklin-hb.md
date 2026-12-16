@@ -1,15 +1,19 @@
 # Ka'Von Franklin — HB
 
 **Status:** Full origin draft v0.15 · 2026-12-12 · transfer portal negotiated and decided — Oregon (JR-approved) over v0.14's shape v2
-**Endpoint:** high-school senior year and UL Monroe signing day. From his UL Monroe
-freshman season onward is `TBD-RTG`, except JR's locked shape v2: **UL Monroe
-freshman at 18 — save-verified first-team All-America, Best Player and
-Heisman runner-up** → transfer up at 19 into a room where nothing is
-handed to him — not the job, not a dollar of it → a sophomore Doak campaign he is **defending rather than entering**
-→ catastrophic injury at that campaign's peak, into the sophomore playoffs →
-entire junior season lost to rehab → senior committee comeback → drafted at
-22 in rounds 6–7, the fall carried by 22 months without a snap rather than
-by the tape, same draft as Davis.
+**Endpoint:** high-school senior year (class of 2027) and the signing-day
+decision. **Shape (JR, revised 2026-12-16):** he turns down ULM's
+scholarship to **walk on at LSU in 2027** and redshirts without seeing the
+field → **portal home to UL Monroe for 2028, a redshirt freshman at 19 —
+save-verified first-team All-America, Best Player and Heisman runner-up**
+→ transfer up to Oregon at 20 into a room where nothing is handed to him
+— not the job, not a dollar of it → a Doak campaign he is **defending
+rather than entering** → catastrophic injury at that campaign's peak,
+into the playoffs → 2030 lost to rehab → a 2031 committee comeback in
+which he looks slower, "just a guy" → eligibility exhausted, drafted at
+22 in rounds 6–7, same draft as Davis. *The signing-day prose, ledger
+"Signing" row, non-flip section, Amaya and money sections below still
+describe the old ULM signing and are pending a rewrite with JR.*
 Transfer destination decided at the post-freshman portal moment. Names/jobs
 are `INVENTED-DRAFT` unless tagged `FIXED-JR`; mother is **Tonya Franklin**
 and sister is **Yasira** (`FIXED-JR`, 2026-12-11).
@@ -23,9 +27,10 @@ and sister is **Yasira** (`FIXED-JR`, 2026-12-11).
 
 ## Snapshot
 
-- Born: **February 12, 2010** (JR-approved assignment, 2026-12-11) — one
-  year before Davis at the draft, two school classes ahead of Crawford;
-  he drafts at 22 (birthday falls just before spring draft week). Monroe,
+- Born: **June 4, 2009** (JR 2026-12-16; supersedes Feb 12, 2010) — HS
+  class of **2027**, two school classes ahead of Davis and four ahead of
+  Crawford; he drafts at 22 in spring 2032, the same draft as Davis.
+  Monroe,
   Louisiana (`FIXED-JR` city, JR 2026-12-11 — supersedes New Orleans)
 - Build, senior season: **5'9″, ~187 lb** (`FIXED-JR` shape, JR 2026-12-11)
   — the undersized frame behind the 2-star grade. Physical arc:
@@ -553,7 +558,7 @@ His was **six offers, ever, one of them FBS.** Everything below is
    Tech, the FCS schools along I-20 and I-49, and the SWAC. That is the
    whole board, and it never got wider.
 4. **The grade arrived too late to matter** — unranked until October
-   2027, then a 2-star/5.2 filed eleven days before signing.
+   2026, then a 2-star/5.2 filed eleven days before signing.
 
 **The coaches who called** (`INVENTED-DRAFT`): **Wes Denoux**, ULM running
 backs coach — the only college coach who ever called him twice in one
@@ -567,32 +572,32 @@ stage.**
 
 | Stage | Window | FBS | FCS | PWO / interest | Seen from his side |
 |---|---|---|---|---|---|
-| Sophomore | Sep 2025 – May 2026 | 0 | 0 | 14 questionnaires, 4 camp invites | Form letters; Tut reads them aloud on Mondays as a joke |
-| Camp | **June 2026** | 0 | 0 | LSU camp, invited as a body | The dismissal at 170 lb; **no LSU offer before or after** |
-| Junior season | Sep – Nov 2026 (2,389/32) | 0 | 0 | ULM area guy starts texting Tut after Ruston | Best back in the district, phone silent |
-| Junior winter | Dec 2026 – Mar 2027 | 0 | 0 | ULM junior day; workout scheduled | First time a college coach says his name right |
-| **Spring 2027** | Apr 2027 | **1 — ULM (written)** | 0 | — | The only letter with a dollar figure on it |
-| Commit window | Apr – May 2027 | 1 | 0 | — | Official visit, then commits eleven days later |
-| Post-commit | May – Aug 2027 | 1 | 2 — Northwestern State (full), Grambling (partial) | La. Tech walk-on invite | Offers that exist *because* ULM made him verifiable |
-| Senior season | Sep – Nov 2027 (2,817/38) | 1 | 2 | LSU interest, two days, **no offer** | The 280 night, then the ghosting |
-| Late | Nov – Dec 2027 | 1 | 3 — Nicholls (partial) | McNeese walk-on murmur | The phone rings after the ghosting — from Thibodaux |
-| **Signing** | mid-Dec 2027 | **1** | 3 | 2 | The Neville gym table |
+| Sophomore | Sep 2024 – May 2025 | 0 | 0 | 14 questionnaires, 4 camp invites | Form letters; Tut reads them aloud on Mondays as a joke |
+| Camp | **June 2025** | 0 | 0 | LSU camp, invited as a body | The dismissal at 170 lb; **no LSU offer before or after** |
+| Junior season | Sep – Nov 2025 (2,389/32) | 0 | 0 | ULM area guy starts texting Tut after Ruston | Best back in the district, phone silent |
+| Junior winter | Dec 2025 – Mar 2026 | 0 | 0 | ULM junior day; workout scheduled | First time a college coach says his name right |
+| **Spring 2026** | Apr 2026 | **1 — ULM (written)** | 0 | — | The only letter with a dollar figure on it |
+| Commit window | Apr – May 2026 | 1 | 0 | — | Official visit, then commits eleven days later |
+| Post-commit | May – Aug 2026 | 1 | 2 — Northwestern State (full), Grambling (partial) | La. Tech walk-on invite | Offers that exist *because* ULM made him verifiable |
+| Senior season | Sep – Nov 2026 (2,817/38) | 1 | 2 | LSU interest, two days, **no offer** | The 280 night, then the ghosting |
+| Late | Nov – Dec 2026 | 1 | 3 — Nicholls (partial) | McNeese walk-on murmur | The phone rings after the ghosting — from Thibodaux |
+| **Signing** | mid-Dec 2026 | **1** | 3 | 2 | The Neville gym table |
 
 **Counts at signing: 6 offers, 1 committable FBS, 0 Power Four, 0 SEC.**
-The camp is dated **June 2026** — the summer between sophomore and junior
+The camp is dated **June 2025** — the summer between sophomore and junior
 year, which is the only placement that lets the 170 → 185 → 187 → 205 arc
 hold; the file's older "junior-spring camp" label refers to this same
 camp.
 
 **The three moments worth staging.**
 
-- **The camp (June 2026).** A booster's Suburban, six Neville kids,
+- **The camp (June 2025).** A booster's Suburban, six Neville kids,
   Popeyes in Gonzales. At 170 lb he out-shuttles the top backs in the
   country and catches everything out of the backfield. The LSU running
   backs coach watches the drill, looks at the frame, and gives him the
   sentence. No offer is made, discussed or implied. He rides home with a
   camp T-shirt and the line he keeps for a decade.
-- **The 280 night (October 2027) — interest, not an offer.** The scout is
+- **The 280 night (October 2026) — interest, not an offer.** The scout is
   there for Darnell Carter; Ka'Von goes 280 and 6. That night the scout
   calls Baton Rouge, and inside 48 hours there is a transcript request
   and "we'd like him on campus for the LSU game." **No offer is ever
@@ -600,7 +605,7 @@ camp.
   and the texts stop being answered. Those two days are the closest he
   ever gets, and they are all phone calls.
 - **The commit that isn't his announcement.** ULM's spring game, April
-  2027: the **only official visit of his recruitment**, Amaya along, a
+  2026: the **only official visit of his recruitment**, Amaya along, a
   walk-on from West Monroe as host, a film session that runs ninety
   minutes because he keeps asking about protection rules. He commits
   eleven days later, verbally, to Denoux, in Tut's office. **ULM's
@@ -609,7 +614,7 @@ camp.
   quietly furious about it for a week. That is the whole reason a boy
   with these numbers enters college at 2,100 followers.
 
-**Visits.** One official (ULM, April 2027 — he sleeps in his own bed the
+**Visits.** One official (ULM, April 2026 — he sleeps in his own bed the
 Saturday night, which the staff finds funny and he does not). One
 unofficial same-day drive to Natchitoches in June, Tonya at the wheel, a
 gracious coach told plainly that he is committed. The LSU junior-day talk
@@ -619,7 +624,7 @@ anywhere to go.
 
 **Pressure, and the non-flip.** The endpoint is locked, so the tension is
 that everybody expects a flip and there isn't one. For two days in
-October 2027 the house's real question is whether he slow-plays ULM:
+October 2026 the house's real question is whether he slow-plays ULM:
 Tonya keeps her phone charged like a heart monitor, Jerome tells the port
 with studied casualness, Tut asks him point-blank in the field house and
 gets *"I'm good, Coach."* The ghosting closes the door before a decision
@@ -634,7 +639,7 @@ correct shape is a flat line with one 48-hour October spike that resolves
 downward.
 
 **The reporting layer** (feed and phone material, not plot): the
-September 2027 *News-Star* roundup calls him "Neville's 2,000-yard back"
+September 2026 *News-Star* roundup calls him "Neville's 2,000-yard back"
 with no recruiting line at all; after the 280 night one LSU 247 board
 thread asks whether there is interest in "the Neville kid" and gets
 **one reply** before it dies; the April commitment is a ULM graphic and a
