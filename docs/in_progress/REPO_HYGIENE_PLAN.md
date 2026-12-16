@@ -1,8 +1,8 @@
 # Project Mu: Repository Hygiene Cleanup Plan
 
-**Status:** approved by JR (2026-12-16); building, wave 1 of 3 done (Wave 0) — Q1–Q4, Q6 and Q7 as recommended; **Q5 held** (U14 not started until JR answers Q5). Waves 0–1 and Wave 2's U11–U13 are approved to execute.
+**Status:** approved by JR (2026-12-16); building, wave 2 of 3 (Wave 1 merged) — Q1–Q4, Q6 and Q7 as recommended; **Q5 held** (U14 not started until JR answers Q5). Waves 0–1 and Wave 2's U11–U13 are approved to execute.
 
-**As built:** Wave 0 U1–U5 landed `26f04b41`, `a1474bbd`, `64a26b98`, `3ef5236f`, `238abc43`. Deviations: U3 moved a few additional shared helpers (`step_engines`, `step_scouting`, `step_season_archive`, `step_gm_hot_seat`, `step_coach_hot_seat`, `step_inbox`, `step_media_voters`, `media_voters_due`, `trade_request_signals`, `record_gm_week_run`, `league_state`, `load_status`, `_regclass`, `log`, `notify`, constants) and added a `_CompatModule` monkeypatch bridge in `weekly_capture.py` until U8; `weekly_engines` keeps CLI `--mode`/`--no-articles`/`--gm-next-stage`/`--week` plus compatibility flags. U5 also removed the untombstoned dead `upsert_season_stats` (its only caller was dead `pipeline/main.py`, and its `PlayerStat` annotation was the only use of `ocr_extractor`) and emptied `pipeline/__init__.py` rather than deleting it. U4 left `pipeline.load_capture` untouched for U8.
+**As built:** Wave 0 U1–U5 landed `26f04b41`, `a1474bbd`, `64a26b98`, `3ef5236f`, `238abc43`. Deviations: U3 moved a few additional shared helpers (`step_engines`, `step_scouting`, `step_season_archive`, `step_gm_hot_seat`, `step_coach_hot_seat`, `step_inbox`, `step_media_voters`, `media_voters_due`, `trade_request_signals`, `record_gm_week_run`, `league_state`, `load_status`, `_regclass`, `log`, `notify`, constants) and added a `_CompatModule` monkeypatch bridge in `weekly_capture.py` until U8; `weekly_engines` keeps CLI `--mode`/`--no-articles`/`--gm-next-stage`/`--week` plus compatibility flags. U5 also removed the untombstoned dead `upsert_season_stats` (its only caller was dead `pipeline/main.py`, and its `PlayerStat` annotation was the only use of `ocr_extractor`) and emptied `pipeline/__init__.py` rather than deleting it. U4 left `pipeline.load_capture` untouched for U8. Wave 1 U6–U10 landed `cc8ddfab`, `5d7a93b4`, `777919e7`, `0f28f27f`, `44b99d67` (spec pass `3d4539e6`). Deviations: U6/U7 also deleted leftover dead test files `tests/test_extract.py`, `tests/test_extract_contracts.py`, `tests/test_extract_draft_results.py`, `tests/test_extract_transactions.py` (purely testing deleted OCR shims); U7 trimmed `tests/test_injuries.py` to the active fantasy-injury tests; U8 repointed the 12 lazy `load_capture` DSN imports in `pipeline/weekly_engines.py` to `load_save`, dropped the old `load_capture.class_personality`/`load_prospects` CSV-path tests, pruned capture segments in `test_rookie_season_stamp.py`, and changed `test_p5_11_shadow_observability.py`'s line-1 plan path; U9 also fixed `tests/test_teleport_draft.py`'s `split_name` import (the only non-teleport caller of deleted `pipeline.teleport`) and added node_modules/commentary symlinks only locally to run tests; U10 dropped `deepseek-claude` from `tools/spawn_agent.sh`/tests per Q6 and reported remaining shared-file refs (`CLAUDE.md`/`AGENTS.md`/`GEMINI.md`, `PROJECT_SPEC.md`, docs) for the Wave 2 orchestrator pass. U14 remains skipped (Q5 held).
 **Builds on:** `PROJECT_SPEC.md`, [`AUDIT_LEDGER.md`](../../AUDIT_LEDGER.md), [`REPO_HYGIENE_AUDIT.md`](../reference/REPO_HYGIENE_AUDIT.md).
 
 **Goal:** Remove four generations of accumulated dead code (v0 stream/Streamlit/Redis, v1 PS5/OCR capture, dropped v2-teleport/mu-history, cancelled V3 dossier pilot), repair literal corruption and drift in `PROJECT_SPEC.md`, clear 60 actionable stale `docs/in_progress/` / `docs/not_started/` path references without breaking active runtime code or the migration ledger, and eliminate heavy tracked bloat before the canonical run.
@@ -296,11 +296,11 @@ Apply all edits to [`PROJECT_SPEC.md`](../../PROJECT_SPEC.md) through `python3 -
 | U3 | 0 | unit/u3-weekly-engines | .claude/worktrees/U3 | merged | 64a26b98 |
 | U4 | 0 | unit/u4-load-save | .claude/worktrees/U4 | merged | 3ef5236f |
 | U5 | 0 | unit/u5-db-handler | .claude/worktrees/U5 | merged | 238abc43 |
-| U6 | 1 | | | | |
-| U7 | 1 | | | | |
-| U8 | 1 | | | | |
-| U9 | 1 | | | | |
-| U10 | 1 | | | | |
+| U6 | 1 | unit/u6-tier12 | .claude/worktrees/U6 | merged | 44b99d67 |
+| U7 | 1 | unit/u7-ocr | .claude/worktrees/U7 | merged | cc8ddfab |
+| U8 | 1 | unit/u8-retire-capture | .claude/worktrees/U8 | merged | 777919e7 |
+| U9 | 1 | unit/u9-teleport | .claude/worktrees/U9 | merged | 0f28f27f |
+| U10 | 1 | unit/u10-stale-refs | .claude/worktrees/U10 | merged | 5d7a93b4 |
 | U11 | 2 | | | | |
 | U12 | 2 | | | | |
 | U13 | 2 | | | | |
