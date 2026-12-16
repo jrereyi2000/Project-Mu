@@ -480,7 +480,7 @@ vs new bucket to measure the hairstyle contribution.
   change his opinion on nearly any image, so we will not repeat the re-hair
   experiment.
 
-## Round 5 (started 2026-12-15 17:55) — asian-american / wasian / latino catch-up
+## Round 5 (completed 2026-12-16) — asian-american / wasian / latino catch-up
 
 130 prompts, slug `baddie5`, `college_women_profiles_5.json`, output prefix
 `baddie5` in the shared folder. Race pool: `asian-american:50 |
@@ -490,3 +490,6 @@ weights frozen from rounds 2-4, `--pin skin="clear, even skin"`, `--pin
 mark=freckles across the nose and cheekbones`, `--attr 10`; hair_style pool
 is every woman style across the four textures except the three zeroed styles
 (`a short pixie cut`, `a tousled pixie`, `a sleek bob with a middle part`).
+All 130/130 generated (99 on 2026-12-16 morning, the remaining 31 after the
+13:48 retry — 3 moderation blocks cleared on fresh seeds), all RGBA, in the
+shared folder as `baddie5_01..130.png` for sorting.
