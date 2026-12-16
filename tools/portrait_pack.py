@@ -25,10 +25,12 @@ plain `.dds` filename that exists under `pack_<season>/`, a full 512x512 BC3/DXT
 262,144-byte mip-0 payload; the harness re-encodes it to BC7_UNORM on import), an asset in the library, no ID
 in the coach block 5324-5484 or `blocked_ids`, no duplicate ID and no duplicate asset path. On success it
 writes only `<build_root>/<slug>/work/<portrait_id>.dds` (copies of the pack's DDS) and
-`<build_root>/<slug>/recipe.json` (marked `"generator": "tools.portrait_pack"`) with one `texture-replace`
-op per portrait, sorted by `portrait_id`, validated through `tools.mod_builder.recipe`. A `--slug` whose
-existing `recipe.json` was not written by this tool is refused, never overwritten; stale integer-named
-`work/*.dds` files no longer in the plan are reported in `stale_work` and removed on a live run. It never
+`<build_root>/<slug>/recipe.json` (marked `"generator": "tools.portrait_pack"` and carrying `"season"`) with
+one `texture-replace` op per portrait, sorted by `portrait_id`, validated through `tools.mod_builder.recipe`.
+A `--slug` whose existing `recipe.json` was not written by this tool, or was built for a different season
+(or records no season), is refused, never overwritten; a slug folder with digit-named `work/*.dds` but no
+`recipe.json` is refused rather than adopted/cleaned. Stale integer-named `work/*.dds` files no longer in
+the plan are reported in `stale_work` and removed on a live run only for this tool's own recipe. It never
 invokes the harness, `mod_builder build` or `install`, and never writes an `.fbmod`. `--dry-run` prints the
 plan and writes nothing; the run is idempotent.
 
@@ -247,6 +249,7 @@ def build_pack(season: int, library_path: Path | str, *, slug: str | None = None
     recipe_dict = {
         "slug": slug_value,
         "generator": "tools.portrait_pack",
+        "season": number,
         "title": title or f"Mu Portraits {number}",
         "author": "JR (Project Mu)",
         "version": version,
@@ -279,6 +282,15 @@ def build_pack(season: int, library_path: Path | str, *, slug: str | None = None
             raise PortraitPackError(
                 f"slug {slug_value!r} would overwrite existing recipe {recipe_path}, which was not "
                 "written by tools.portrait_pack; choose another slug (or remove the old build)")
+        existing_season = existing_recipe.get("season")
+        if isinstance(existing_season, bool) or not isinstance(existing_season, int):
+            raise PortraitPackError(
+                f"slug {slug_value!r} already has a recipe {recipe_path} with no recorded season; "
+                f"refusing to overwrite it for season {number} (choose another slug or remove it)")
+        if existing_season != number:
+            raise PortraitPackError(
+                f"slug {slug_value!r} already holds the season {existing_season} recipe at "
+                f"{recipe_path}; refusing to overwrite it with season {number} (choose another slug)")
 
     report = {
         "slug": slug_value,
@@ -312,6 +324,15 @@ def build_pack(season: int, library_path: Path | str, *, slug: str | None = None
             if (path.is_file() and path.name.endswith(".dds")
                     and _ascii_digits(path.stem) and path.name not in planned_names):
                 stale_work.append(path.name)
+    if not recipe_path.is_file() and work.is_dir():
+        foreign_dds = sorted(
+            path.name for path in work.iterdir()
+            if path.is_file() and path.name.endswith(".dds") and _ascii_digits(path.stem))
+        if foreign_dds:
+            raise PortraitPackError(
+                f"slug {slug_value!r} has work DDS file(s) ({', '.join(foreign_dds)}) but no "
+                f"recipe.json at {recipe_path}; refusing to adopt or clean a folder not written by "
+                "tools.portrait_pack (choose another slug or remove it)")
     report["stale_work"] = stale_work
     report["changed"] = bool(writes or stale_work)
     if dry_run or not (writes or stale_work):

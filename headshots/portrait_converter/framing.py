@@ -23,9 +23,9 @@ Profiles are mappings with four framing parameters:
   it run off the sides), or `"width"` (scale to the side margins).
 
 `DEFAULT_FRAME_PROFILE` is `legacy` until the Wave-0 measurement lands; `madden_portrait` is
-selected explicitly. For a fully opaque input (the photo-first chain's 896x1152 `normalize.py`
-frame, which keeps its background), `madden_portrait` falls back to the legacy contain framing so
-the frame is not shrunk onto a transparent border while the constants are unmeasured.
+selected explicitly and is refused while its `measured` flag is False (a profile mapping that
+explicitly sets `measured: True` is the only opt-in), so the provisional constants are never
+applied or silently swapped for another profile.
 
 `resolve_framing_profile(...)` turns `None` (legacy), a profile name/alias, or a mapping into the
 normalized parameters. `contact_sheet(...)` renders the legacy and `madden_portrait` panels side
@@ -67,6 +67,14 @@ _PROVISIONAL_MADDEN_SCALE_BASIS = "height"
 #: `madden_portrait` constants and flips `measured` to True (audit-cp F3). Turning `madden_portrait` on
 #: is then an explicit `--frame-profile madden_portrait` / `frame_profile="madden_portrait"` step.
 DEFAULT_FRAME_PROFILE = "legacy"
+
+
+def _require_measured(profile: Mapping[str, Any], where: str) -> None:
+    """Refuse a profile explicitly marked unmeasured (PROVISIONAL; audit-cp F3/M-5218)."""
+    if profile.get("measured") is False:
+        raise ValueError(
+            f"framing profile {where} is PROVISIONAL (measured is False); measure the Wave-0 "
+            "vanilla export and set measured=True in framing.py before using it")
 
 #: Named framing profiles. `legacy` is the converter's pre-U5 5% / 3% contain-fit framing.
 FRAMING_PROFILES: dict[str, dict[str, Any]] = {
@@ -141,19 +149,30 @@ def _normalize_params(raw: Mapping[str, Any], *, base: Mapping[str, Any], where:
 def resolve_framing_profile(frame_profile: Any = None) -> dict[str, Any]:
     """Resolve `None` (legacy), a profile name/alias, or a profile mapping to framing parameters.
 
-    Raises `ValueError` for an unknown profile name, an unknown mapping key, or a bad parameter.
+    A profile whose `measured` flag is False (`madden_portrait` before the Wave-0 measurement) is
+    refused with `ValueError`; a mapping naming it may assert `measured: True` explicitly, but a
+    mapping that merely names it is refused too. Also raises `ValueError` for an unknown profile
+    name, an unknown mapping key, or a bad parameter.
     """
     if frame_profile is None:
         return _normalize_params({}, base=LEGACY_DEFAULTS, where="legacy")
     if isinstance(frame_profile, str):
-        return _normalize_params(
-            framing_profile(frame_profile), base=LEGACY_DEFAULTS, where=repr(frame_profile)
-        )
+        profile = framing_profile(frame_profile)
+        _require_measured(profile, repr(frame_profile))
+        return _normalize_params(profile, base=LEGACY_DEFAULTS, where=repr(frame_profile))
     if isinstance(frame_profile, Mapping):
         base = LEGACY_DEFAULTS
         name = frame_profile.get("name")
+        named: Mapping[str, Any] | None = None
         if isinstance(name, str):
-            base = framing_profile(name)
+            named = framing_profile(name)
+            base = named
+        if named is not None and named.get("measured") is False:
+            if frame_profile.get("measured") is not True:
+                _require_measured(named, repr(name))
+        elif frame_profile.get("measured") is False:
+            raise ValueError(
+                "framing profile mapping declares measured=False; refusing to use provisional framing")
         return _normalize_params(frame_profile, base=base, where="mapping")
     raise ValueError(
         "frame_profile must be None, a profile name, or a mapping, got "

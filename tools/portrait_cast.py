@@ -305,7 +305,7 @@ def _planned_manifest(key: str, resolved: dict, class_season: Any = None) -> dic
             raise PortraitCastError(
                 f"stage: key {key!r} has no class_season; pass --class-season N so the portrait "
                 "belongs to a class and can reach slots, install and the batch runner")
-        season_to_set = int(existing_season)
+        season_to_set = _class_season(existing_season)
 
     if existing is None:
         manifest = store.new_manifest()

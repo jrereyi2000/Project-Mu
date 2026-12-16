@@ -18,14 +18,19 @@ passes (base / age / swap) for every portrait that is not already done, and reco
   exits 2 before anything runs or is written.
 - **`--limit N`:** caps the batch to the first `N` selected keys (after `--only`), whether those keys
   would run or be skipped as done. `N` must be zero or more; a negative value is a usage error (exit 2).
-- **`--route`:** `browser`, `agy` or `openai`, passed to `passes.run_passes(route=...)` so every pass of
-  the portrait records that route. Omitted, `run_passes` uses each kind's preferred route (`ROUTE_ORDER`).
-  `--route` must match `--backend` (a route with the default `browser` backend is fine only for
-  `browser`; any other route needs its matching `--backend`), otherwise the run is refused
-  (`PortraitBatchError`) so a pass is never recorded under a route its generator did not run.
+- **`--route`:** a route recorded through `passes.run_passes(route=...)` so every pass of the portrait
+  carries that route. A route must name a registered generator backend (`browser`, `comfyui`,
+  `diffusers`, `mock` today, read from `headshots.local.backends._BACKEND_REGISTRY`); the planned paid
+  routes `openai` and `agy` have no registered backend yet and are refused (`PortraitBatchError`/exit 2)
+  before anything runs. `--route` must match `--backend` (a mismatch is refused too), so a pass is never
+  recorded under a route its generator did not run. **When `--route` is omitted, the route is derived
+  from the backend** (for example `--backend mock` records `route: mock`, `--backend comfyui` records
+  `route: comfyui`); with `--backend ""`/`backend=None` no route is derived and `run_passes` keeps each
+  kind's preferred route (`ROUTE_ORDER`).
 - **`--backend`:** generator backend name, default `browser` (`BrowserBackend`, the configured external
-  command). Passed to `run_passes(backend=...)`. Pass `--backend ""` or call `run_batch(backend=None)` to
-  let `generate_headshot` read `LOCAL_HEADSHOT_BACKEND`/its own default.
+  command). Must be a registered backend when given. Passed to `run_passes(backend=...)`. Pass
+  `--backend ""` or call `run_batch(backend=None)` to let `generate_headshot` read
+  `LOCAL_HEADSHOT_BACKEND`/its own default.
 - **`--backend-config`:** a JSON object giving generator/backend config (`command`, `out_dir`,
   `timeout`, `profile`, ... for `BrowserBackend`). The value is either a path to a JSON file or an inline
   JSON object (anything starting with `{` is parsed inline; otherwise it is read as a file path). The
@@ -83,7 +88,10 @@ REVIEW_DIR = "review"
 #: external command (`BrowserBackend`), the chain's documented route mechanism.
 DEFAULT_BACKEND = "browser"
 
-#: Routes the CLI accepts for `--route` (PORTRAIT_PIPELINE_PLAN §2.7).
+#: Route names the portrait plan names (PORTRAIT_PIPELINE_PLAN §2.7). A route must name a registered
+#: generator backend to run: the paid `openai`/`agy` routes have no registered backend yet and are
+#: refused before running (audit-cp F9). Registered backends are read from
+#: `headshots.local.backends._BACKEND_REGISTRY` (browser, comfyui, diffusers, mock today).
 ROUTES = ("browser", "agy", "openai")
 
 #: Result statuses written into the run log's per-key rows.
@@ -258,20 +266,46 @@ def _write_json_atomic(path: Path, payload: Mapping[str, Any]) -> None:
     os.replace(temp, path)
 
 
+def _registered_backends() -> tuple[str, ...]:
+    """The registered generator backend names (read live so `register_backend` is reflected)."""
+    from headshots.local import backends
+    return tuple(sorted(backends._BACKEND_REGISTRY))
+
+
 def _validate_route_backend(route: str | None, backend: str | None) -> tuple[str | None, str | None]:
-    """Normalize and check `--route` against `--backend` (audit-cp F9): a route must name its backend."""
+    """Normalize/check `--route`/`--backend` and derive the route when omitted (audit-cp F9).
+
+    A route or backend must name a registered backend (a paid `openai`/`agy` route has none and is
+    refused before running). With `route` omitted, the route is derived from `backend` (so
+    `backend="mock"` records `route="mock"` instead of mislabelling it `browser`). An explicit
+    route must match an explicit backend.
+    """
+    registered = _registered_backends()
     route_name = str(route).strip().lower() if route not in (None, "") else None
-    if route_name is not None and route_name not in ROUTES:
-        raise PortraitBatchError(f"unknown --route {route!r}; routes are {', '.join(ROUTES)}")
+    backend_name = str(backend).strip().lower() if backend not in (None, "") else None
     if route_name is not None:
-        if backend in (None, ""):
-            backend = route_name
-        elif str(backend).strip().lower() != route_name:
+        if route_name not in ROUTES and route_name not in registered:
+            known = sorted(set(ROUTES) | set(registered))
+            raise PortraitBatchError(f"unknown --route {route!r}; routes are {', '.join(known)}")
+        if route_name not in registered:
+            raise PortraitBatchError(
+                f"--route {route_name!r} has no registered backend (registered: "
+                f"{', '.join(registered)}); refusing to record a route that cannot run")
+        if backend_name is None:
+            backend_name = route_name
+        elif backend_name != route_name:
             raise PortraitBatchError(
                 f"--route {route_name!r} does not match --backend {backend!r}; pass "
                 f"--backend {route_name!r} (or drop --route) so the recorded route names the backend "
                 "that ran")
-    return route_name, backend
+        return route_name, backend_name
+    if backend_name is None:
+        return None, None
+    if backend_name not in registered:
+        raise PortraitBatchError(
+            f"--backend {backend_name!r} has no registered backend (registered: "
+            f"{', '.join(registered)}); cannot derive a route for it")
+    return backend_name, backend_name
 
 
 # --- the batch ------------------------------------------------------------------------------------
@@ -427,9 +461,10 @@ def _parser() -> argparse.ArgumentParser:
                      help="the draft class season, e.g. 2030")
     run.add_argument("--only", action="append", default=None, metavar="KEYS",
                      help="only these player keys (comma-separated; repeatable); an unknown key exits 2")
-    run.add_argument("--route", choices=ROUTES, default=None, metavar="browser|agy|openai",
-                     help="route recorded for every pass; must match --backend (default: each pass "
-                          "kind's preferred route)")
+    run.add_argument("--route", default=None, metavar="NAME",
+                     help="route recorded for every pass; must name a registered backend and match "
+                          "--backend; omitted, it is derived from --backend (openai/agy are refused "
+                          "until a backend is registered)")
     run.add_argument("--backend", default=DEFAULT_BACKEND, metavar="NAME",
                      help=f"generator backend name (default: {DEFAULT_BACKEND}; empty = generator default)")
     run.add_argument("--backend-config", default=None, metavar="JSON",

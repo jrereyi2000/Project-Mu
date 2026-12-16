@@ -78,6 +78,21 @@ def _quiet(*_args, **_kwargs):
     pass
 
 
+from contextlib import contextmanager
+
+
+@contextmanager
+def measured_madden():
+    """Temporarily flip `madden_portrait.measured` to True (simulates the Wave-0 measurement)."""
+    profile = FRAMING_PROFILES["madden_portrait"]
+    previous = profile["measured"]
+    profile["measured"] = True
+    try:
+        yield
+    finally:
+        profile["measured"] = previous
+
+
 def make_wide_portrait(root: Path, key: str = "pg1", *, season: int = 2030,
                        portrait_id: int | None = 6001) -> Path:
     folder = root / key
@@ -115,18 +130,41 @@ def test_effective_framing_profile_values_and_explicit_overrides():
         "headroom_ratio": 0.05, "bottom_padding_ratio": 0.0,
         "side_margin_ratio": 0.03, "scale_basis": "contain",
     }
-    madden = effective_framing("madden_portrait")
-    assert madden["headroom_ratio"] == pytest.approx(0.17)
-    assert madden["scale_basis"] == "height"
-    # Every explicit keyword overrides, including a ratio equal to the legacy default (audit-cp NIT).
-    assert effective_framing("madden_portrait", headroom_ratio=0.25)["headroom_ratio"] == 0.25
-    assert effective_framing("madden_portrait", headroom_ratio=0.05)["headroom_ratio"] == 0.05
-    assert effective_framing("madden_portrait", side_margin_ratio=0.03)["side_margin_ratio"] == 0.03
-    assert effective_framing("madden_portrait", bottom_padding_ratio=0.0)["bottom_padding_ratio"] == 0.0
+    with measured_madden():
+        madden = effective_framing("madden_portrait")
+        assert madden["headroom_ratio"] == pytest.approx(0.17)
+        assert madden["scale_basis"] == "height"
+        # Every explicit keyword overrides, including a ratio equal to the legacy default (audit-cp NIT).
+        assert effective_framing("madden_portrait", headroom_ratio=0.25)["headroom_ratio"] == 0.25
+        assert effective_framing("madden_portrait", headroom_ratio=0.05)["headroom_ratio"] == 0.05
+        assert effective_framing("madden_portrait", side_margin_ratio=0.03)["side_margin_ratio"] == 0.03
+        assert effective_framing("madden_portrait", bottom_padding_ratio=0.0)["bottom_padding_ratio"] == 0.0
+
+
+def test_explicit_madden_portrait_is_refused_while_measured_is_false():
+    src = wide_cutout()
+    assert framing_profile("madden_portrait")["measured"] is False
+    with pytest.raises(ValueError, match="PROVISIONAL"):
+        effective_framing("madden_portrait")
+    with pytest.raises(ValueError, match="PROVISIONAL"):
+        frame_headshot(src, width=512, height=512, frame_profile="madden_portrait")
+    with pytest.raises(ValueError, match="PROVISIONAL"):
+        to_portrait(png_bytes(src), width=512, height=512, fmt="DDS_BC3",
+                    frame_profile="madden_portrait")
+    # Naming the provisional profile in a mapping is refused unless the mapping explicitly opts in.
+    with pytest.raises(ValueError, match="PROVISIONAL"):
+        frame_headshot(src, frame_profile={"name": "madden_portrait", "headroom_ratio": 0.10})
+    with pytest.raises(ValueError, match="measured=False"):
+        frame_headshot(src, frame_profile={"headroom_ratio": 0.10, "measured": False})
 
 
 # --- framing geometry -----------------------------------------------------------------------------
 def test_madden_portrait_frames_wide_cutout_at_vanilla_headroom_and_larger_scale():
+    with measured_madden():
+        _check_madden_wide_and_narrow()
+
+
+def _check_madden_wide_and_narrow():
     src = wide_cutout()
     framed = frame_headshot(src, width=512, height=512, frame_profile="madden_portrait")
     assert framed.size == (512, 512)
@@ -226,15 +264,21 @@ def test_install_range_default_matches_the_pre_u5_golden_until_measured(tmp_path
     assert hashlib.sha256(data).hexdigest() == PRE_U5_WIDE_SHA256
 
 
-def test_madden_portrait_does_not_shrink_an_opaque_896x1152_frame():
+def test_madden_portrait_measured_true_on_opaque_input_differs_from_legacy():
     opaque = Image.new("RGBA", (896, 1152), (90, 120, 160, 255))
     legacy = frame_headshot(opaque, width=512, height=512, frame_profile="legacy")
-    madden = frame_headshot(opaque, width=512, height=512, frame_profile="madden_portrait")
-    lx0, ly0, lx1, ly1 = alpha_bbox(legacy)
-    mx0, my0, mx1, my1 = alpha_bbox(madden)
-    assert (mx1 - mx0) >= (lx1 - lx0)
-    assert (my1 - my0) >= (ly1 - ly0)
-    assert madden.tobytes() == legacy.tobytes()
+    with measured_madden():
+        madden = frame_headshot(opaque, width=512, height=512, frame_profile="madden_portrait")
+        # An explicit mapping asserting measured=True works on opaque input too.
+        mapped = frame_headshot(opaque, width=512, height=512,
+                                frame_profile={"name": "madden_portrait", "measured": True})
+    assert madden.tobytes() == mapped.tobytes()
+    assert madden.tobytes() != legacy.tobytes()
+    assert alpha_bbox(madden) != alpha_bbox(legacy)
+    # Opaque input is not silently swapped for legacy: the measured profile's geometry applies
+    # (height-fit scale, 17% headroom, centered on the 896x1152 frame).
+    assert alpha_bbox(madden) == (90, 87, 421, 512)
+    assert alpha_bbox(legacy) == (67, 26, 445, 512)
 
 
 def test_unknown_profile_raises_and_mapping_override_is_accepted():
@@ -252,7 +296,8 @@ def test_unknown_profile_raises_and_mapping_override_is_accepted():
     assert abs(bbox[1] - round(512 * 0.25)) <= 1
     assert bbox[3] == 512
 
-    named_override = frame_headshot(src, frame_profile={"name": "madden_portrait", "headroom_ratio": 0.10})
+    named_override = frame_headshot(src, frame_profile={
+        "name": "madden_portrait", "measured": True, "headroom_ratio": 0.10})
     assert abs(alpha_bbox(named_override)[1] - round(512 * 0.10)) <= 2
 
     with pytest.raises(ValueError, match="unknown key"):
@@ -264,7 +309,8 @@ def test_unknown_profile_raises_and_mapping_override_is_accepted():
 # --- DDS output -----------------------------------------------------------------------------------
 def test_to_portrait_dds_bc3_with_madden_portrait_framing():
     data = png_bytes(wide_cutout())
-    dds = to_portrait(data, width=512, height=512, fmt="DDS_BC3", frame_profile="madden_portrait")
+    with measured_madden():
+        dds = to_portrait(data, width=512, height=512, fmt="DDS_BC3", frame_profile="madden_portrait")
     assert dds.startswith(b"DDS ")
     assert len(dds) == 128 + 512 * 512
 
@@ -325,9 +371,10 @@ def test_install_defaults_to_legacy_and_madden_portrait_is_explicit(tmp_path, mo
     assert (none_root / PACK / "6001.dds").read_bytes() == legacy_path.read_bytes()
 
     madden_root = tmp_path / "dds_madden"
-    madden_report = install.install(2030, dds_root=madden_root, frame_profile="madden_portrait",
-                                    log_fn=_quiet)
-    assert madden_report["installed"] == 1
+    with measured_madden():
+        madden_report = install.install(2030, dds_root=madden_root,
+                                        frame_profile="madden_portrait", log_fn=_quiet)
+        assert madden_report["installed"] == 1
     madden_path = madden_root / PACK / "6001.dds"
     assert madden_path.read_bytes() != dds_path.read_bytes()
     madden_bbox = alpha_bbox(Image.open(io.BytesIO(madden_path.read_bytes())), threshold=128)
@@ -353,9 +400,10 @@ def test_slots_install_forwards_frame_profile(tmp_path, monkeypatch):
                                     "meta": {"reader_version": 9}}), encoding="utf-8")
 
     dds_root = tmp_path / "dds_slots"
-    report = install.install(2030, slots=slots, library=library, snapshot=snapshot,
-                             frame_profile="madden_portrait", dds_root=dds_root, log_fn=_quiet)
-    assert report["installed"] == 1
+    with measured_madden():
+        report = install.install(2030, slots=slots, library=library, snapshot=snapshot,
+                                 frame_profile="madden_portrait", dds_root=dds_root, log_fn=_quiet)
+        assert report["installed"] == 1
     dds_path = dds_root / PACK / "6001.dds"
     assert dds_path.is_file()
     bbox = alpha_bbox(Image.open(io.BytesIO(dds_path.read_bytes())), threshold=128)
@@ -397,6 +445,25 @@ def test_cli_frame_profile_help_default_and_refusal():
     assert install._parser().parse_args(["--class-season", "2030"]).frame_profile == "legacy"
 
 
+def test_cli_madden_portrait_is_refused_while_provisional(tmp_path, monkeypatch):
+    portrait_root = tmp_path / "portraits"
+    monkeypatch.setenv("MU_PORTRAIT_DIR", str(portrait_root))
+    make_wide_portrait(portrait_root, "pg1", portrait_id=6001)
+    manifest_before = (portrait_root / "pg1" / store.MANIFEST_NAME).read_bytes()
+    dds_root = tmp_path / "dds_cli_madden"
+    environment = dict(os.environ, MU_PORTRAIT_DIR=str(portrait_root))
+
+    result = subprocess.run(
+        [sys.executable, "-m", "headshots.portraits.install", "--class-season", "2030",
+         "--frame-profile", "madden_portrait", "--dds-root", str(dds_root)],
+        cwd=REPO_ROOT, capture_output=True, text=True, env=environment,
+    )
+    assert result.returncode == 2
+    assert "PROVISIONAL" in result.stderr
+    assert not (dds_root / PACK).exists()
+    assert (portrait_root / "pg1" / store.MANIFEST_NAME).read_bytes() == manifest_before
+
+
 def test_cli_unknown_frame_profile_exits_two_without_writing(tmp_path, monkeypatch):
     portrait_root = tmp_path / "portraits"
     monkeypatch.setenv("MU_PORTRAIT_DIR", str(portrait_root))
@@ -415,42 +482,61 @@ def test_cli_unknown_frame_profile_exits_two_without_writing(tmp_path, monkeypat
 
 
 # --- contact sheet --------------------------------------------------------------------------------
+def test_contact_sheet_refuses_provisional_by_default(tmp_path):
+    src = wide_cutout()
+    out = tmp_path / "review" / "framing_contact_sheet.png"
+    with pytest.raises(ValueError, match="PROVISIONAL"):
+        contact_sheet(src, out, panel_size=64)
+    assert not out.exists()
+
+
 def test_contact_sheet_writes_png_with_side_by_side_panels(tmp_path):
     src = wide_cutout()
     out = tmp_path / "review" / "framing_contact_sheet.png"
-    written = contact_sheet([src, narrow_cutout()], out, panel_size=64)
-    assert written == out and out.is_file()
-    assert out.read_bytes()[:8] == PNG_MAGIC
-    sheet = Image.open(out)
-    assert sheet.format == "PNG"
-    # legacy + madden_portrait + vanilla placeholder column, side by side.
-    assert sheet.width >= 3 * 64
+    with measured_madden():
+        written = contact_sheet([src, narrow_cutout()], out, panel_size=64)
+        assert written == out and out.is_file()
+        assert out.read_bytes()[:8] == PNG_MAGIC
+        sheet = Image.open(out)
+        assert sheet.format == "PNG"
+        # legacy + madden_portrait + vanilla placeholder column, side by side.
+        assert sheet.width >= 3 * 64
 
-    no_placeholder = tmp_path / "two_panels.png"
-    contact_sheet(src, no_placeholder, panel_size=64, include_vanilla_placeholder=False)
-    assert no_placeholder.is_file()
-    two = Image.open(no_placeholder)
-    assert two.width >= 2 * 64
-    assert two.width < sheet.width
+        no_placeholder = tmp_path / "two_panels.png"
+        contact_sheet(src, no_placeholder, panel_size=64, include_vanilla_placeholder=False)
+        assert no_placeholder.is_file()
+        two = Image.open(no_placeholder)
+        assert two.width >= 2 * 64
+        assert two.width < sheet.width
+
+        # On an opaque source the legacy and madden panels differ once measured (never identical).
+        legacy_only = tmp_path / "legacy_only.png"
+        madden_only = tmp_path / "madden_only.png"
+        contact_sheet(src, legacy_only, panel_size=64, profiles=("legacy",),
+                      include_vanilla_placeholder=False)
+        contact_sheet(src, madden_only, panel_size=64, profiles=("madden_portrait",),
+                      include_vanilla_placeholder=False)
+        assert legacy_only.read_bytes() != madden_only.read_bytes()
 
 
-def test_contact_sheet_cli_writes_png(tmp_path, capsys):
+def test_contact_sheet_cli_refuses_while_provisional(tmp_path, capsys):
     source = tmp_path / "cutout.png"
     wide_cutout().save(source)
     out = tmp_path / "sheet.png"
     assert framing.main([
         "contact-sheet", "--out", str(out), "--source", str(source), "--panel-size", "48",
-    ]) == 0
-    assert out.is_file() and out.read_bytes()[:8] == PNG_MAGIC
-    assert str(out) in capsys.readouterr().out
+    ]) == 2
+    assert "PROVISIONAL" in capsys.readouterr().err
+    assert not out.exists()
     assert framing.main(["contact-sheet", "--out", str(tmp_path / "none.png")]) == 2
 
-    # `python -m headshots.portrait_converter.framing` runs as a module too.
+    # `python -m headshots.portrait_converter.framing` runs as a module too (refuses cleanly).
     module_out = tmp_path / "module_sheet.png"
     result = subprocess.run(
         [sys.executable, "-m", "headshots.portrait_converter.framing", "contact-sheet",
          "--out", str(module_out), "--source", str(source), "--panel-size", "48"],
         cwd=REPO_ROOT, capture_output=True, text=True,
     )
-    assert result.returncode == 0, result.stderr
-    assert module_out.is_file() and module_out.read_bytes()[:8] == PNG_MAGIC
+    assert result.returncode == 2
+    assert "PROVISIONAL" in result.stderr
+    assert not module_out.exists()

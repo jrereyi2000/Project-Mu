@@ -55,10 +55,9 @@ All modes are offline and pure Python/PIL/NumPy: no DB, PC, Madden or network.
 Framing uses the converter's legacy 5% headroom / 3% side margin (`frame_profile`, CLI
 `--frame-profile NAME`) by default: the `madden_portrait` profile is PROVISIONAL (derived from
 `P8_15_ONE_PORTRAIT_SPIKE.md` §4 item 5: vanilla `plpo_CokerJalen` spans y=88..512 on 512x512, ~17%
-headroom) and shrinks the photo-first chain's opaque 896x1152 frame, so it is not the default until
-the Wave-0 vanilla export measurement lands and flips `measured` in
-`headshots/portrait_converter/framing.py` (PORTRAIT_PIPELINE_PLAN §2.6, Q5/R6; audit-cp F3). Pass
-`frame_profile="madden_portrait"` to try it explicitly.
+headroom) and is refused while `measured` is False in `headshots/portrait_converter/framing.py`
+(PORTRAIT_PIPELINE_PLAN §2.6, Q5/R6; audit-cp F3/M-5218). Once the Wave-0 vanilla export
+measurement lands and flips `measured`, pass `frame_profile="madden_portrait"` explicitly.
 
 The run is idempotent: a second run installs nothing new, allocates nothing, and leaves
 `portrait_manifest.csv` byte-identical. `--dry-run` prints the plan and writes nothing (no DDS, no
@@ -720,9 +719,9 @@ def install(season: Any, *, id_range: tuple[int, int] | None = None, dry_run: bo
 
     `frame_profile` selects the 512x512 framing profile passed to `to_portrait`: the converter's
     legacy 5% headroom / 3% side margin framing by default (`"legacy"`/`"default"`/`"none"`/`None`),
-    or `"madden_portrait"` explicitly (PROVISIONAL constants pending the Wave-0 vanilla export
-    measurement, plan §2.6; not the default until measured); an unknown name raises `ValueError`
-    before any write.
+    or `"madden_portrait"` explicitly once measured (PROVISIONAL constants pending the Wave-0
+    vanilla export measurement, plan §2.6; refused while `framing.measured` is False); an unknown
+    name raises `ValueError` before any write.
 
     The report is `{season, installed, skipped_unapproved, needs_id, allocated, pack_dir, manifest,
     dry_run, skipped_no_image}`: `installed` counts the portraits this run added or refreshed in the
@@ -925,8 +924,8 @@ def _parser() -> argparse.ArgumentParser:
         description="Install a draft class's reviewed portraits as a 512x512 BC3 DDS pack with a "
                     "portrait_manifest.csv, allocating a portrait ID to each portrait without one. "
                     "Framing defaults to the legacy 5% headroom / 3% side margin framing; "
-                    "--frame-profile madden_portrait selects the PROVISIONAL profile pending the "
-                    "Wave-0 vanilla export measurement.",
+                    "--frame-profile madden_portrait selects the PROVISIONAL profile once the "
+                    "Wave-0 vanilla export measurement sets measured=True.",
     )
     parser.add_argument("--class-season", type=int, required=True, metavar="N",
                         help="the draft class season, e.g. 2030")
@@ -961,7 +960,8 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--frame-profile", default=DEFAULT_FRAME_PROFILE, metavar="NAME",
                         help="512x512 framing profile: legacy (default; old 5%% headroom / 3%% side "
                              "margin framing) or madden_portrait (PROVISIONAL constants from the "
-                             "one-portrait spike pending the Wave-0 vanilla export measurement)")
+                             "one-portrait spike, refused while measured is False pending the "
+                             "Wave-0 vanilla export measurement)")
     return parser
 
 

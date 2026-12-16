@@ -84,6 +84,7 @@ def test_build_writes_a_valid_recipe_and_work_dds(dds_root, build_root, tmp_path
     assert recipe_mod.validate(recipe) == []
     assert recipe.slug == "portrait_pack_2030"
     assert recipe.route == "harness"
+    assert json.loads((build_dir / "recipe.json").read_text(encoding="utf-8"))["season"] == 2030
     assert [(op.kind, op.asset, op.get("file")) for op in recipe.ops] == [
         ("texture-replace", ASSET_A, "work/6001.dds"),
         ("texture-replace", ASSET_B, "work/6002.dds"),
@@ -213,6 +214,63 @@ def test_cli_help_dry_run_and_error_exit_code(dds_root, build_root, tmp_path):
     )
     assert bad.returncode == 2
     assert "cannot read library" in bad.stderr
+
+
+def test_cross_season_slug_reuse_is_refused_and_2030_build_untouched(dds_root, build_root, tmp_path):
+    pack30 = _write_pack(dds_root, 2030, [(6001, "6001.dds", "Alpha One")])
+    (pack30 / "6001.dds").write_bytes(_dds())
+    pack31 = _write_pack(dds_root, 2031, [(6002, "6002.dds", "Alpha Two")])
+    (pack31 / "6002.dds").write_bytes(_dds())
+    library = _write_library(tmp_path / "library.json", {6001: ASSET_A, 6002: ASSET_B})
+
+    portrait_pack.build_pack(2030, library, dds_root=dds_root, build_root=build_root)
+    build_dir = build_root / "portrait_pack_2030"
+    recipe_before = (build_dir / "recipe.json").read_bytes()
+    work_before = (build_dir / "work" / "6001.dds").read_bytes()
+
+    with pytest.raises(portrait_pack.PortraitPackError, match="season 2030.*refusing|refusing.*season 2030"):
+        portrait_pack.build_pack(2031, library, dds_root=dds_root, build_root=build_root,
+                                 slug="portrait_pack_2030")
+
+    assert (build_dir / "recipe.json").read_bytes() == recipe_before
+    assert sorted(path.name for path in (build_dir / "work").iterdir()) == ["6001.dds"]
+    assert (build_dir / "work" / "6001.dds").read_bytes() == work_before
+    assert json.loads(recipe_before)["season"] == 2030
+
+
+def test_foreign_recipe_without_recorded_season_is_refused(dds_root, build_root, tmp_path):
+    pack = _write_pack(dds_root, 2030, [(6001, "6001.dds", "Alpha One")])
+    (pack / "6001.dds").write_bytes(_dds())
+    library = _write_library(tmp_path / "library.json")
+    target = build_root / "portrait_pack_2030"
+    target.mkdir(parents=True)
+    recipe_path = target / "recipe.json"
+    original = json.dumps({"slug": "portrait_pack_2030", "generator": "tools.portrait_pack",
+                           "title": "Old", "ops": []}) + "\n"
+    recipe_path.write_text(original, encoding="utf-8")
+
+    with pytest.raises(portrait_pack.PortraitPackError, match="no recorded season"):
+        portrait_pack.build_pack(2030, library, dds_root=dds_root, build_root=build_root)
+    assert recipe_path.read_text(encoding="utf-8") == original
+    assert not (target / "work").exists()
+
+
+def test_slug_folder_with_work_dds_and_no_recipe_is_refused(dds_root, build_root, tmp_path):
+    pack = _write_pack(dds_root, 2030, [(6001, "6001.dds", "Alpha One")])
+    (pack / "6001.dds").write_bytes(_dds())
+    library = _write_library(tmp_path / "library.json")
+    target = build_root / "portrait_pack_2030"
+    work = target / "work"
+    work.mkdir(parents=True)
+    sentinel = target / "work" / "6001.dds"
+    sentinel.write_bytes(b"FOREIGN-WORK")
+    (work / "6002.dds").write_bytes(b"FOREIGN-STALE")
+
+    with pytest.raises(portrait_pack.PortraitPackError, match="no recipe.json"):
+        portrait_pack.build_pack(2030, library, dds_root=dds_root, build_root=build_root)
+    assert sentinel.read_bytes() == b"FOREIGN-WORK"
+    assert (work / "6002.dds").read_bytes() == b"FOREIGN-STALE"
+    assert not (target / "recipe.json").exists()
 
 
 # --- audit findings M-5131 F1-F4 regressions ------------------------------------------------------

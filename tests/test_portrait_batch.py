@@ -299,14 +299,62 @@ def test_route_backend_mismatch_is_refused_before_running(portrait_root, capsys)
     make_portrait("pg1", class_season=2026)
     fake = FakeGenerate()
     with pytest.raises(portrait_batch.PortraitBatchError, match="does not match --backend"):
-        portrait_batch.run_batch(2026, route="openai", generate=fake)
+        portrait_batch.run_batch(2026, route="mock", generate=fake)
+    assert fake.calls == []
+    assert not (portrait_root / "review").exists()
+
+    code = portrait_batch.main(["run", "--class-season", "2026", "--route", "mock"], generate=fake)
+    assert code == 2
+    assert "does not match --backend" in capsys.readouterr().err
+    assert fake.calls == []
+
+
+def test_route_without_registered_backend_is_refused_before_running(portrait_root, capsys):
+    make_portrait("pg1", class_season=2026)
+    fake = FakeGenerate()
+    for route in ("openai", "agy"):
+        with pytest.raises(portrait_batch.PortraitBatchError, match="no registered backend"):
+            portrait_batch.run_batch(2026, route=route, backend=route, generate=fake)
+        with pytest.raises(portrait_batch.PortraitBatchError, match="no registered backend"):
+            portrait_batch.run_batch(2026, route=route, generate=fake)
     assert fake.calls == []
     assert not (portrait_root / "review").exists()
 
     code = portrait_batch.main(["run", "--class-season", "2026", "--route", "openai"], generate=fake)
     assert code == 2
-    assert "does not match --backend" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "no registered backend" in err
     assert fake.calls == []
+
+
+def test_omitted_route_is_derived_from_the_backend(portrait_root, capsys):
+    make_portrait("pg1", class_season=2026)
+    fake = FakeGenerate()
+    report = portrait_batch.run_batch(2026, backend="mock", generate=fake)
+    assert report["route"] == "mock"
+    assert report["backend"] == "mock"
+    assert all(call["backend"] == "mock" for call in fake.calls)
+    manifest = store.load("pg1")
+    assert manifest["route"] == "mock"
+    assert manifest["passes"] and all(entry["route"] == "mock" for entry in manifest["passes"])
+    log = json.loads(Path(report["run_log"]).read_text(encoding="utf-8"))
+    assert log["route"] == "mock" and log["backend"] == "mock"
+
+    make_portrait("pg2", class_season=2026)
+    code = portrait_batch.main(
+        ["run", "--class-season", "2026", "--only", "pg2", "--backend", "comfyui"],
+        generate=FakeGenerate(),
+    )
+    assert code == 0
+    assert "route comfyui" in capsys.readouterr().out
+    assert store.load("pg2")["route"] == "comfyui"
+    assert all(entry["route"] == "comfyui" for entry in store.load("pg2")["passes"])
+
+    with pytest.raises(portrait_batch.PortraitBatchError, match="has no registered backend"):
+        portrait_batch.run_batch(2026, backend="bogus", generate=FakeGenerate())
+    bad = portrait_batch.main(["run", "--class-season", "2026", "--backend", "bogus"],
+                              generate=FakeGenerate())
+    assert bad == 2
 
 
 # --- run log, approvals and reminder ---------------------------------------------------------------
@@ -315,15 +363,15 @@ def test_run_log_is_written_under_review_with_the_required_fields(portrait_root)
     make_portrait("pg2", class_season=2030, photo_year=2029)
     fake = FakeGenerate()
 
-    report = portrait_batch.run_batch(2030, route="openai", backend="openai", generate=fake)
+    report = portrait_batch.run_batch(2030, route="mock", backend="mock", generate=fake)
 
     log_path = Path(report["run_log"])
     assert log_path.parent == (portrait_root / "review").resolve()
     assert log_path.name.startswith("batch_2030_") and log_path.suffix == ".json"
     log = json.loads(log_path.read_text(encoding="utf-8"))
     assert log["class_season"] == 2030
-    assert log["route"] == "openai"
-    assert log["backend"] == "openai"
+    assert log["route"] == "mock"
+    assert log["backend"] == "mock"
     assert log["dry_run"] is False
     assert log["started_at"].endswith("Z") and log["finished_at"].endswith("Z")
     assert log["counts"] == {"planned": 2, "ran": 2, "skipped_done": 0, "failed": 0}
@@ -331,7 +379,7 @@ def test_run_log_is_written_under_review_with_the_required_fields(portrait_root)
     for row in log["results"]:
         assert set(row) == {"key", "status", "passes", "error"}
         assert row["status"] == "ran" and row["error"] is None
-        assert row["passes"] and all(entry["route"] == "openai" for entry in row["passes"])
+        assert row["passes"] and all(entry["route"] == "mock" for entry in row["passes"])
     # The review folder holds a file, not a manifest folder, so iter_class still sees just the class.
     assert [row["player_key"] for row in store.iter_class(2030)] == ["pg1", "pg2"]
 

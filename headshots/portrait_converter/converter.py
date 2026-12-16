@@ -45,7 +45,7 @@ def frame_headshot(
         side_margin_ratio: Minimum side margin as fraction of width (None = the profile's value;
             legacy 0.03 = 3%).
         frame_profile: Optional framing profile: None keeps the legacy 5%/3% contain fit, a
-            name such as "madden_portrait" (provisional, pending Wave-0 vanilla measurement) or
+            name such as "madden_portrait" (PROVISIONAL, refused while measured is False) or
             "legacy"/"default", or a profile mapping. Unknown names raise ValueError. Explicit
             keyword ratios override the profile's values, including legacy-valued ones.
 
@@ -54,7 +54,7 @@ def frame_headshot(
     """
     # Imported lazily so `python -m headshots.portrait_converter.framing` does not pre-load the
     # framing module through the package __init__ -> converter import chain.
-    from headshots.portrait_converter.framing import effective_framing, framing_profile
+    from headshots.portrait_converter.framing import effective_framing
 
     params = effective_framing(
         frame_profile,
@@ -76,24 +76,6 @@ def frame_headshot(
         # Fully transparent input
         return Image.new("RGBA", (width, height), (0, 0, 0, 0))
 
-    # The provisional `madden_portrait` height-fit profile assumes an alpha cutout; on a fully opaque
-    # frame (the real 896x1152 normalize.py output) it shrinks the whole frame onto a transparent
-    # border, so fall back to the legacy contain framing until Wave-0 measures the constants.
-    is_madden = False
-    if isinstance(frame_profile, str):
-        try:
-            is_madden = framing_profile(frame_profile).get("name") == "madden_portrait"
-        except ValueError:
-            is_madden = False
-    elif isinstance(frame_profile, Mapping):
-        is_madden = frame_profile.get("name") == "madden_portrait"
-    if is_madden and alpha.getextrema()[0] >= 255:
-        params = effective_framing(
-            "legacy",
-            headroom_ratio=headroom_ratio,
-            bottom_padding_ratio=bottom_padding_ratio,
-            side_margin_ratio=side_margin_ratio,
-        )
     headroom_ratio = params["headroom_ratio"]
     bottom_padding_ratio = params["bottom_padding_ratio"]
     side_margin_ratio = params["side_margin_ratio"]

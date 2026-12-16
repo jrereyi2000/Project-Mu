@@ -218,6 +218,28 @@ def test_cli_dry_run_writes_nothing_and_prints_plan(canonical_root, portrait_roo
     assert snapshot_tree(canonical_root) == canonical_snapshot
 
 
+def test_existing_manifest_with_garbage_class_season_is_a_clean_refusal(canonical_root,
+                                                                       portrait_root):
+    store.save("pg12345", store.new_manifest(
+        name="Old Name", position="QB", class_season="abc", pgid=999,
+    ))
+    before = (portrait_root / "pg12345" / "manifest.json").read_bytes()
+
+    with pytest.raises(portrait_cast.PortraitCastError, match="class_season"):
+        portrait_cast.stage("davis", "nfl_portrait_20s", "pg12345",
+                            canonical_root=canonical_root)
+    assert (portrait_root / "pg12345" / "manifest.json").read_bytes() == before
+    assert not (portrait_root / "pg12345" / "portrait.png").exists()
+
+    result = run_cli("stage", "--character", "davis", "--stage", "nfl_portrait_20s",
+                     "--key", "pg12345", portrait_tree=portrait_root, canonical=canonical_root)
+    assert result.returncode == 2
+    assert "class_season" in result.stderr
+    assert "Traceback" not in result.stderr
+    assert (portrait_root / "pg12345" / "manifest.json").read_bytes() == before
+    assert not (portrait_root / "pg12345" / "portrait.png").exists()
+
+
 # --- existing manifest preservation -----------------------------------------------------------------
 def test_existing_manifest_fields_preserved_while_approval_and_qa_reset(canonical_root,
                                                                         portrait_root,
