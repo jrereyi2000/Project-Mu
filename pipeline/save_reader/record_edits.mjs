@@ -1,5 +1,5 @@
-// Edits to table records other than Player, for save_writer.mjs's `records` list (the teleporter's draft picks and
-// draft-class rows, pipeline/teleport_draft.py):
+// Edits to table records other than Player, for save_writer.mjs's `records` list (the draft picks and
+// draft-class rows of the draft-class import):
 //
 //   {"records": [{"table": "DraftPick", "tableId": 4540, "row": 17, "set": {"CurrentTeam": {"tableId": 5934, "row": 3}}},
 //                {"table": "DraftPlayer", "tableId": 4135, "row": 1, "set": {"DraftPosition": "OLB"}}]}

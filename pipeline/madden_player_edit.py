@@ -3,7 +3,7 @@ pipeline/madden_player_edit.py: Shared helpers for Madden 27 player editing, pos
 archetype resolution, and save_writer edit construction.
 
 Extracted from pipeline/teleport.py (AUDIT_LEDGER.md §3b item 1) so that kept components
-(engines/progression.py, pipeline/teleport_draft.py) do not depend on the obsolete teleporter.
+(engines/progression.py) do not depend on the obsolete teleporter.
 """
 import re
 from typing import Any, Dict, List, Optional, Tuple

@@ -5,7 +5,7 @@ constant, engine, migration, gate or `frozen.json` change. Offline: nflverse PFR
 into the git-ignored history cache (`data/history/.cache/nflverse_snap_counts_2015.csv` … `_2025.csv`), and
 read-only SELECTs on the PC-1 Postgres scratch database `madden_tune_fatwindc` (2026–2028 loaded; 2027 and
 2028 complete 285-game seasons). No PC, Madden, MMC or EA access. `frozen.json` sha256 remained
-`a08fda1a…` (2,530 constants, 15 freezes). `docs/not_started/A7_ROOKIE_USAGE_PLAN.md` is not edited.
+`a08fda1a…` (2,530 constants, 15 freezes). `docs/_archive/A7_ROOKIE_USAGE_PLAN.md` is not edited.
 
 > **Update 2026-12-15 — M-5064 (`builder-242`, `deepseek-v4.1-flash`).** The A7 real baseline is now built
 > from these cached PFR snap-count games in `engines/tuning/decision_targets.py`: `rookie_usage` reads
@@ -18,7 +18,7 @@ read-only SELECTs on the PC-1 Postgres scratch database `madden_tune_fatwindc` (
 > 12+ 52.1% PASS — all three A7 gates in band on both runs (overall verdicts unchanged by this baseline fix:
 > 2027 FAIL with 3 pass / 1 fail / 4 incomplete / 28 not measured; 2028 FAIL with 15 pass / 16 fail /
 > 1 incomplete / 4 not measured). The A7 plan was shelved (not approved; not to be executed): see
-> `docs/not_started/A7_ROOKIE_USAGE_PLAN.md`. The tables below are the original M-5053 report and keep
+> `docs/_archive/A7_ROOKIE_USAGE_PLAN.md`. The tables below are the original M-5053 report and keep
 > their historical values; the `decision_targets.json` check line now compares against the snap-count
 > target (`source pfr_snap_counts`, matches True).
 >
@@ -280,4 +280,4 @@ Total meaningful 12+ gap: Mu 34.6% - real 31.9% = +2.7 pts (old A7 12+ gap: +15.
 **Provenance:** builder-241 (`deepseek-v4.1-flash`), 2026-12-15, HANDOFF M-5053. Script
 `tools/a7_snap_baseline.py`; cached data `data/history/.cache/nflverse_snap_counts_2015..2025.csv`
 (git-ignored); read-only database `madden_tune_fatwindc`; `frozen.json` untouched (`a08fda1a…`); no PC,
-Madden, MMC or EA; `docs/not_started/A7_ROOKIE_USAGE_PLAN.md` not edited.
+Madden, MMC or EA; `docs/_archive/A7_ROOKIE_USAGE_PLAN.md` not edited.

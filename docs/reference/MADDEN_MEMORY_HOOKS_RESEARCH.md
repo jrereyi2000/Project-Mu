@@ -285,7 +285,7 @@ EA's 2026-09-10 progress report: **20 titles** protected, **57.1 million players
 - [R1] `PROJECT_SPEC.md` line 162 (`pipeline/ingame_resume.py` description; FBCHUNKS header + Blaze TDF tree; sections PROG/PLRS/EVTS/DRIV/HSTT/HOME/AWAY/SETU).
 - [R2] `docs/reference/ART_AND_AUDIO_FEASIBILITY.md` Part B (2026-11-13; live commentary source comparison, latency budget, B4 gate).
 - [R3] `docs/reference/ART_AND_AUDIO_FEASIBILITY.md` B1–B5; `docs/reference/LOCAL_VISION_LATENCY.md` (qwen2.5vl:7b 0.49 screen-kind accuracy).
-- [R4] `docs/in_progress/DYNAMIC_PRESENTATION_MOD_PLAN.md` §1, "Confirmed weekly boundary split (2026-11-02 live save-edit check)"; `DYNAMIC_PRESENTATION_RESEARCH.md` (same evidence).
+- [R4] `docs/_archive/DYNAMIC_PRESENTATION_MOD_PLAN.md` §1, "Confirmed weekly boundary split (2026-11-02 live save-edit check)"; `DYNAMIC_PRESENTATION_RESEARCH.md` (same evidence).
 - [R5] `docs/done/V3_STUDIO_PLAN.md` "Live Color Layer and Game-Day Audio" (2026-10-30 text; "No memory reading or engine hooks: those need the anti-tamper module, work offline only and break with patches"; commentary pre-recorded clips; build order).
 - [R6] `docs/reference/PC_HARDWARE.md` (PC spec, WSL2/Windows 11).
 - [R7] `docs/reference/MOD_BUILDING.md` ("Re-measured on the 2026-11-24 update" and "2026-12-08 update (3487916 → 3491796)"; MMC v1.1.0.7 in repository docs).

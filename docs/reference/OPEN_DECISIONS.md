@@ -164,7 +164,7 @@ players with `draft_round BETWEEN 1 AND 7`; P3-03's comparison uses the same pop
 ### D8 · P8-13 pack-vs-static, and P8-15 portraits
 **P8-13 — SETTLED, and my brief was stale. Corrected 2026-11-12 on JR's word: "a lot of the work has been done
 and is being done by Codex. The dynamic presentation mod is actually nearly wrapped up."** I had built this
-section from the checklist row and `docs/not_started/DYNAMIC_PRESENTATION_MOD_PLAN.md`; the live state is in
+section from the checklist row and `docs/_archive/DYNAMIC_PRESENTATION_MOD_PLAN.md`; the live state is in
 **`docs/in_progress/DYNAMIC_PRESENTATION_HANDOFF.md`** (Codex, 2026-11-10/11) and
 `docs/in_progress/DYNAMIC_PRESENTATION_RESEARCH.md`, and the checklist's "decide pack-vs-static" line is itself
 stale. What that work shows:

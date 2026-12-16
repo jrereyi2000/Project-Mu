@@ -672,7 +672,7 @@ and merged but not re-checked after later changes.
   run sets `MU_PILOT_LOCAL=1` and claims `CLAIM · Madden PC (Seat 1)` while Seat 2 stays tabled (M-1781,
   `MADDEN_PILOT.md` §9.1).
 - **P8-13** — **PARTIAL**: the research is in `docs/in_progress/DYNAMIC_PRESENTATION_{HANDOFF,RESEARCH,
-  RESOURCE_AUDIT}.md` and `docs/not_started/DYNAMIC_PRESENTATION_MOD_PLAN.md`; no production integration code,
+  RESOURCE_AUDIT}.md` and `docs/_archive/DYNAMIC_PRESENTATION_MOD_PLAN.md`; no production integration code,
   and the item's "CBS banner layouts / night-package gaps / pack-vs-static" questions are still open there.
 - **P8-14** — **PARTIAL**: `docs/MOD_INSTALL.md:77` documents the `Mu Base` pack and the broken/mod list (Hair
   Fix moved to `Broken/`); `pipeline/mod_packs.py` exists. The 2026 season ran week 1 → the Wild Card stop under
