@@ -1,7 +1,7 @@
 # Project Mu: Test-Suite Prune Plan (post-hygiene, 2026-12-16)
 
-**Status:** Proposal awaiting JR's approval (2026-12-16). No file is deleted or edited by the audit session that wrote this plan; JR decides item by item as with [`REPO_HYGIENE_PLAN.md`](../done/REPO_HYGIENE_PLAN.md).
-**Baseline:** committed `main` at `3c26c90b` (after `REPO_HYGIENE_PLAN` waves 0–1, Wave 2 U11–U13 and Q5-conservative U14 `23041093`; includes the concurrent trained-model-pilot test growth to 14 tests before cutoff; uncommitted edits from other sessions excluded; later feature-plan test commits such as `f9398021` are outside this prune baseline).
+**Status:** approved by JR (2026-12-16; D1=A, D2=yes, D3=yes (U6+U7), D4=yes follow-ups, D5 left to separate `retire-gemini-api` session, frontend harness deferred); building, wave 0 of 3.
+**Baseline:** committed `main` at `3c26c90b` when proposed; execution baseline at start (2026-12-16) is `BASE_SHA` recorded in the Build log below and **12,630 collected tests** on `main` (later feature-plan commits added 304 tests after `3c26c90b`; uncommitted edits from other sessions excluded). Expected collection after U4 is `12,630 − 6 = 12,624`; Wave 0 and Wave 2 change the count by 0. `tests/fixtures/team_salary/` and `tests/test_dedupe.py` remain as proposed (unchanged since the original baseline); later feature-plan test commits are outside this prune's unit ownership.
 **Builds on:** [`TEST_SUITE_AUDIT.md`](../reference/TEST_SUITE_AUDIT.md) (evidence, full 519-file mapping, counts), [`AUDIT_LEDGER.md`](../../AUDIT_LEDGER.md), [`docs/done/REPO_HYGIENE_PLAN.md`](../done/REPO_HYGIENE_PLAN.md).
 
 **Goal:** Finish the small, evidence-backed remnants the hygiene cleanup left in the test suite after the broad dead-code removal: one unreferenced fixture directory, one zero-test legacy script, stale names/docstrings, the one mixed old-universe test file and its zero-caller seeder, and optional coverage-preserving consolidation of near-duplicate suites. Then track the handful of real coverage gaps as follow-ups. Nothing broad: the 11,887-test offline suite is overwhelmingly ACTIVE-CORE (§5 of the audit).
@@ -186,17 +186,27 @@ Shared files (`PROJECT_SPEC.md`, `docs/done/REPO_HYGIENE_PLAN.md`, `docs/not_sta
 | **D4** | **Coverage follow-ups (not prune):** staff direct tests for `pipeline/madden_player_edit.py`, `pipeline/save_reader/contract_edits.mjs`, `engines/popularity_engine.py`; fix the 4 pre-existing red pilot tests; ensure `test_seed_verify.py` F1 (M-5147) real-PG/mutation tests land with the next builder? | **Yes — small, high-value coverage; sequence after prune or alongside the next builder queue.** |
 | **D5** | **`newsroom/tool_loop/router.py` + `gemini_loop.py` (tested but no live production caller after U9) and Mu_Network frontend test harness:** keep the documented router/Gemini API or retire it + its 2 router tests? Add a frontend component-test harness or keep source guards? | **Recommend: decide router keep/wire/retire separately before touching its tests; defer frontend harness** until active portrait/dynamic-presentation work settles. |
 
+**JR's decisions (2026-12-16, relayed in board HANDOFF M-5232 from `orchestrator-19`):**
+- **D1 = option A:** retire the 6 old-universe/seeder integration tests in `tests/test_coordinators.py` AND delete `engines/coordinator_seeder.py`; keep the 9 active scheme/schema tests using synthetic rows; update `PROJECT_SPEC.md` §3.3a/layout prose.
+- **D2 = yes:** approve all Wave 0 (delete `tests/fixtures/team_salary/` and `tests/test_dedupe.py`; fix the 7 stale `weekly_capture` mentions, stale repro docstring, deleted `tests/test_ir_returns.py` reference in `PROJECT_SPEC.md`).
+- **D3 = yes:** do both U6 (merge the 3 back-recovery repro files, preserve 34 tests) and U7 (consolidate `test_muse_session.py`/`test_opencode_session.py`, coverage-preserving).
+- **D4 = yes:** coverage follow-ups approved (direct tests for `pipeline/madden_player_edit.py`, `pipeline/save_reader/contract_edits.mjs`, `engines/popularity_engine.py`; fix the 4 pre-existing red pilot tests; `test_seed_verify.py` F1 real-PG/mutation tests per audit-c1 M-5147). If they do not fit this session, land the prune waves first and HANDOFF the exact remaining list to `orchestrator-19`.
+- **D5 = handled separately:** `newsroom/tool_loop/router.py` + `gemini_loop.py` and their tests are owned by the new `retire-gemini-api` session; this prune session must not edit them. The `Mu_Network` frontend component harness is deferred until portraits/dynamic-presentation settle.
+
 ---
 
-## 7. Build log (to be filled if approved)
+## 7. Build log
 
-| Unit | Wave | Result commit | Notes |
-|---|---|---|---|
-| U1 | 0 | | |
-| U2 | 0 | | |
-| U3 | 0 | | |
-| U4 | 1 | | D1 option ___ |
-| U6 | 2 | | optional |
-| U7 | 2 | | optional |
+| Unit | Wave | Branch | Worktree | Result | Merge | Notes |
+|---|---|---|---|---|---|---|
+| U1 | 0 | | | | | |
+| U2 | 0 | | | | | |
+| U3 | 0 | | | | | |
+| U4 | 1 | | | | | D1 option A |
+| U6 | 2 | | | | | approved, coverage-preserving |
+| U7 | 2 | | | | | approved, coverage-preserving |
+| D4 | follow-up | | | | | approved; land after prune if time fits |
 
-**Approval:** JR's word in chat/board, recorded here and on the board (`orchestrator-19`), then execute wave by wave with the same commit-by-path and verification discipline as `REPO_HYGIENE_PLAN`. No file in this plan is touched before approval.
+**Execution baseline:** BASE_SHA = ____________ (approve-and-move commit on `main`, 2026-12-16); `pytest --collect-only -q` = **12,630** collected.
+
+**Approval:** JR approved on 2026-12-16 via board HANDOFF M-5232 from `orchestrator-19`; execute wave by wave with the same commit-by-path and verification discipline as `REPO_HYGIENE_PLAN`.

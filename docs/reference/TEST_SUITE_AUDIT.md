@@ -3,7 +3,7 @@
 **Date:** 2026-12-16
 **Baseline:** committed `main` at `3c26c90b` (after `REPO_HYGIENE_PLAN` waves 0–1, Wave 2 U11–U13 and the Q5-conservative U14 follow-up `23041093`; later concurrent commits through `3c26c90b` touched tests only by growing `tests/test_trained_model_pilot.py` from 7 to 14 tests; see §1)
 **Auditor:** `test-suite-audit` (`deepseek-v4.1-flash`, OpenCode / OpenCode Go)
-**Mode:** Read-only audit. No test, production, fixture or code file was edited, deleted or moved; no PC, Madden, save or database was touched. The only files this session wrote in the repo are this report and the companion plan [`TEST_SUITE_PRUNE_PLAN.md`](../not_started/TEST_SUITE_PRUNE_PLAN.md), plus their layout lines in `PROJECT_SPEC.md` (landed together after execute-hygiene finished).
+**Mode:** Read-only audit. No test, production, fixture or code file was edited, deleted or moved; no PC, Madden, save or database was touched. The only files this session wrote in the repo are this report and the companion plan [`TEST_SUITE_PRUNE_PLAN.md`](../in_progress/TEST_SUITE_PRUNE_PLAN.md), plus their layout lines in `PROJECT_SPEC.md` (landed together after execute-hygiene finished).
 
 ---
 
@@ -19,7 +19,7 @@ Project Mu's test suite is **healthy and overwhelmingly current** after the repo
   1. `tests/test_coordinators.py` — a **mixed** file: 9 active scheme/schema tests remain useful, while **6 integration tests** pin the dropped 2026–2036 coordinator lore / the zero-production-caller `engines/coordinator_seeder.py` baseline (lines 254–363). Those 6 are integration tests and skip when Postgres is unavailable.
   2. `tests/test_dedupe.py` — a leftover **v0/v1 OpenCV video-frame dedupe script** (`cv2.VideoCapture`, `data/frames/test_output_frames`, `--file <MP4>`), 70 LOC, **0 collected tests**, imported nowhere, last touched in the initial commit (`8d0b8161`).
 - **Redundancy is narrow, not systemic.** Only **5 files / 81 tests** meet the DUPLICATE-OVER-TESTED bar, chiefly near-identical sibling suites (`test_muse_session.py` ↔ `test_opencode_session.py`: 0.73 token Jaccard, 11 shared test names, 3 byte-identical test bodies) and two feature-wiring suites (`test_focus_refresh_wiring.py` ↔ `test_personality_evolution_wiring.py`: 0.54 Jaccard, 4 identical test names). No broad prune is justified. The report also notes maintenance hotspots (largest file `tests/test_madden_pilot_jobs.py`: 441 tests / 6,369 LOC; pilot/mod domain 74 files / 2,674 tests / 44,507 LOC ≈ 1.7× its ~26.2K production LOC), but they are active safety coverage, not dead weight.
-- **Prune proposal justified but tightly scoped:** delete 1 dead fixture directory + 1 zero-test legacy script; split/retire 6 old-universe integration tests and decide the `coordinator_seeder` question with JR; apply small docstring/spec corrections; optional consolidation of duplicate/near-duplicate suites. Full proposal and Decisions-for-JR table: [`docs/not_started/TEST_SUITE_PRUNE_PLAN.md`](../not_started/TEST_SUITE_PRUNE_PLAN.md).
+- **Prune proposal justified but tightly scoped:** delete 1 dead fixture directory + 1 zero-test legacy script; split/retire 6 old-universe integration tests and decide the `coordinator_seeder` question with JR; apply small docstring/spec corrections; optional consolidation of duplicate/near-duplicate suites. Full proposal and Decisions-for-JR table: [`docs/in_progress/TEST_SUITE_PRUNE_PLAN.md`](../in_progress/TEST_SUITE_PRUNE_PLAN.md).
 - **Known red baseline and gaps:** the hygiene final verification on `1d1e6369` ran `4 failed, 11757 passed, 118 skipped, 439 deselected`; the 4 failures are pre-existing (`test_madden_pilot_playeredit.py` ×2, `test_madden_pilot_rosterlist.py`, `test_madden_pilot_sim_end.py`). Known coverage weaknesses (12 production Python files with no direct test reference, `pipeline/save_reader/contract_edits.mjs` direct gap, `newsroom/tool_loop/router.py` + `gemini_loop.py` now test-only after dossier cleanup, no frontend unit-test harness, and `tests/test_seed_verify.py`'s mock-only SQL guards already filed as audit-c1 M-5147 F1) are listed in §6.6.
 
 **Bottom line:** the post-hygiene suite tests live current behaviour. The remaining prune is small and surgical; the higher-value work is fixing the four red baseline tests, closing the few real coverage gaps, and resolving the `coordinator_seeder` old-lore question.
@@ -315,7 +315,7 @@ Additional gaps not caught by that simple scan:
 
 ## 7. Recommendations
 
-1. **Prune only the proven small set** — see [`docs/not_started/TEST_SUITE_PRUNE_PLAN.md`](../not_started/TEST_SUITE_PRUNE_PLAN.md):
+1. **Prune only the proven small set** — see [`docs/in_progress/TEST_SUITE_PRUNE_PLAN.md`](../in_progress/TEST_SUITE_PRUNE_PLAN.md):
    - delete `tests/fixtures/team_salary/` (27,899 B dead fixtures) and `tests/test_dedupe.py` (70-LOC v0/v1 leftover, 0 tests);
    - split `tests/test_coordinators.py`: keep/rewrite 9 active tests, retire 6 old-universe/seeder integration tests, and decide with JR whether `engines/coordinator_seeder.py` is retired (D1);
    - fix 7 stale `weekly_capture` mentions + 1 stale repro docstring + `PROJECT_SPEC.md:1799` (docs-only);
