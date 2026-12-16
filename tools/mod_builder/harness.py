@@ -42,6 +42,8 @@ PATH_ARGS: dict[str, tuple[int, ...]] = {
     "ebx-rewire": (1,),
     "texture-clone": (1,),
     "res-clone": (1,),
+    "import-res": (1,),
+    "import-cas": (1,),
     "hud-away-probe": (1,),
     "hud-conference-route": (1,),
     "duplicate-face": (1,),
@@ -50,10 +52,11 @@ PATH_ARGS: dict[str, tuple[int, ...]] = {
 }
 # Options that take a value (so their value isn't counted as a positional argument).
 VALUE_OPTIONS = {"--kind", "--limit", "--title", "--author", "--version", "--category", "--description",
-                 "--res", "--bundle"}
+                 "--res", "--bundle", "--res-type", "--meta-hex", "--chunk-guid"}
 # Options whose value is a path.
 # D35: --allow-original-file names the enumerated original-identity allow-list file.
-PATH_OPTIONS = {"--project", "--out", "--allow-original-file"}
+# import-res/import-cas: --in is the staged payload/record file path.
+PATH_OPTIONS = {"--project", "--out", "--allow-original-file", "--in"}
 
 
 class HarnessError(Exception):

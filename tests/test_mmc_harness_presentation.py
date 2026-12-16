@@ -28,17 +28,20 @@ The fake-harness tests below are **`tools/mod_builder/harness.py` contract tests
 """
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import json
 import os
 import re
 import shutil
 import stat
+import struct
 import subprocess
 import sys
 import tempfile
 import textwrap
 import warnings
+import zlib
 from pathlib import Path
 
 import pytest
@@ -791,3 +794,326 @@ def test_harness_py_is_self_contained_and_registers_presentation_commands():
     assert "--project" in harness.PATH_OPTIONS
     assert "--out" in harness.PATH_OPTIONS
     assert "--allow-original-file" in harness.PATH_OPTIONS
+
+
+# ------------------------------------------------------------------ import-res / import-cas (U2)
+
+CAS_CODECS = {0x00: "stored", 0x02: "zlib", 0x09: "lz4", 0x0F: "zstd",
+              0x11: "oodle", 0x15: "oodle", 0x19: "oodle"}
+RETAINED_R5 = ROOT / "verify_output" / "dynamic_presentation" / "2026-11-01" / "r5"
+
+
+def _cas_block(payload: bytes, *, codec: int = 0, decoded_size: int | None = None,
+               compressed_size: int | None = None, declared_size: int | None = None) -> bytes:
+    """One synthetic .casrecord block: 8-byte BE header (u32 size, u16 code, u16 csize) + body."""
+    dsize = len(payload) if decoded_size is None else decoded_size
+    csize = len(payload) if compressed_size is None else compressed_size
+    code = ((codec & 0x7F) << 8) | ((csize >> 16) & 0x0F)
+    raw_size = (dsize if declared_size is None else declared_size) & 0xFFFFFFFF
+    return struct.pack(">IHH", raw_size, code, csize & 0xFFFF) + payload
+
+
+def parse_cas_record(data: bytes, *, allow_oodle: bool = False) -> tuple[bytes, list[dict[str, int]]]:
+    """Reference parser pinning MmcHarness.CasRecord.Decode's block layout and rejection rules."""
+    if not data:
+        raise ValueError("empty CAS record")
+    offset, blocks, output = 0, [], bytearray()
+    while offset < len(data):
+        if len(data) - offset < 8:
+            raise ValueError(f"truncated CAS block header at offset {offset}")
+        raw_size = int.from_bytes(data[offset:offset + 4], "big")
+        size = raw_size & 0x00FFFFFF
+        code = int.from_bytes(data[offset + 4:offset + 6], "big")
+        codec = (code >> 8) & 0x7F
+        compressed_size = int.from_bytes(data[offset + 6:offset + 8], "big") + ((code & 0x0F) << 16)
+        offset += 8
+        if size <= 0 or size > 32 * 1024 * 1024:
+            raise ValueError(f"invalid CAS block size {size}")
+        if compressed_size <= 0 or compressed_size > len(data) - offset:
+            raise ValueError("invalid or truncated CAS block data")
+        body = data[offset:offset + compressed_size]
+        offset += compressed_size
+        if codec == 0x00:
+            if compressed_size != size:
+                raise ValueError("stored CAS block size mismatch")
+            block = body
+        elif codec == 0x02:
+            block = zlib.decompress(body)
+        elif codec == 0x0F:
+            raise ValueError("unsupported CAS block codec 0x0F (zstd)")
+        elif codec in (0x11, 0x15, 0x19):
+            if not allow_oodle:
+                raise ValueError("Oodle CAS block requires oo2core to decode")
+            block = None
+        else:
+            raise ValueError(f"unsupported CAS block codec 0x{codec:02X}")
+        if block is not None:
+            if len(block) != size:
+                raise ValueError("decoded block size mismatch")
+            output += block
+        blocks.append({"codec": codec, "compressed_bytes": compressed_size, "decoded_bytes": size})
+    return bytes(output), blocks
+
+
+def test_cas_record_parser_accepts_stored_ebx_and_multiblock_chunk_records():
+    ebx_payload = b"RIFF" + struct.pack("<I", 16) + b"EBX\x00" + b"\x00" * 12
+    record = _cas_block(ebx_payload, codec=0x00)
+    payload, blocks = parse_cas_record(record)
+    assert payload == ebx_payload
+    assert blocks == [{"codec": 0, "compressed_bytes": len(ebx_payload), "decoded_bytes": len(ebx_payload)}]
+
+    chunk = b"\x1a\x45\xdf\xa3" + b"A" * 10 + b"B" * 7
+    chunk_record = _cas_block(chunk[:14], codec=0x00) + _cas_block(chunk[14:], codec=0x00)
+    chunk_payload, chunk_blocks = parse_cas_record(chunk_record)
+    assert chunk_payload == chunk
+    assert [b["decoded_bytes"] for b in chunk_blocks] == [14, 7]
+    assert all(b["codec"] == 0 for b in chunk_blocks)
+
+
+def test_cas_record_parser_decodes_zlib_and_reports_oodle_block_metadata():
+    ibx1 = b"IBX1" + b"\x55" * 64
+    compressed = zlib.compress(ibx1)
+    zlib_record = _cas_block(compressed, codec=0x02, decoded_size=len(ibx1))
+    payload, blocks = parse_cas_record(zlib_record)
+    assert payload == ibx1
+    assert blocks == [{"codec": 0x02, "compressed_bytes": len(compressed), "decoded_bytes": len(ibx1)}]
+
+    oodle_record = _cas_block(b"\x00" * 16, codec=0x11, decoded_size=534)
+    with pytest.raises(ValueError, match="Oodle"):
+        parse_cas_record(oodle_record)
+    payload, blocks = parse_cas_record(oodle_record, allow_oodle=True)
+    assert payload == b""
+    assert blocks == [{"codec": 0x11, "compressed_bytes": 16, "decoded_bytes": 534}]
+
+
+@pytest.mark.parametrize("record,match", [
+    (b"", "empty CAS record"),
+    (b"\x00\x00\x02\x16\x11\x70\x01", "truncated CAS block header"),
+    (_cas_block(b"x", codec=0x00)[:-1], "truncated CAS block data"),
+    (_cas_block(b"", codec=0x00, declared_size=0), "invalid CAS block size"),
+    (_cas_block(b"abcd", codec=0x00, decoded_size=5, declared_size=5), "stored CAS block size mismatch"),
+    (_cas_block(b"x", codec=0x09, decoded_size=1), "unsupported CAS block codec 0x09"),
+    (_cas_block(b"x", codec=0x0F, decoded_size=1), "unsupported CAS block codec 0x0F"),
+    (_cas_block(b"ok", codec=0x00) + b"\x00\x00", "truncated CAS block header"),
+])
+def test_cas_record_parser_rejects_malformed_records(record, match):
+    with pytest.raises(ValueError, match=match):
+        parse_cas_record(record)
+
+
+def test_committed_presentation_fixtures_are_ibx1_payloads_for_flow_res():
+    fixtures = ROOT / "tests" / "fixtures" / "dynamic_presentation"
+    merged = fixtures / "merged_primetime_candidate.bin"
+    data = merged.read_bytes()
+    assert data[:4] == b"IBX1"
+    assert len(data) == 17948
+    assert hashlib.sha256(data).hexdigest() == "161d7c03b1bed52b9409428452e0b235fea6d183d8420834f58bd94a71905e8d"
+    for name in ("mnf.bin", "snf.bin", "tnf.bin"):
+        branch = (fixtures / name).read_bytes()
+        assert branch[:4] == b"IBX1"
+        assert len(branch) == 10194
+
+
+def test_retained_casrecord_fixture_survey_matches_format_findings():
+    media = RETAINED_R5 / "primetime_pregame"
+    files = sorted(media.glob("*_media_cas/*.casrecord")) if media.is_dir() else []
+    if not files:
+        _loud_skip(
+            "retained .casrecord fixtures not present in this checkout "
+            f"({media}); synthetic parser tests above still pin the format"
+        )
+    ebx_count = chunk_count = 0
+    for path in files:
+        data = path.read_bytes()
+        assert hashlib.sha1(data).hexdigest() == path.stem
+        if path.stat().st_size < 1000:
+            _, blocks = parse_cas_record(data, allow_oodle=True)
+            assert len(blocks) == 1 and blocks[0]["codec"] == 0x11
+            assert 500 <= blocks[0]["decoded_bytes"] <= 700
+            ebx_count += 1
+        else:
+            payload, blocks = parse_cas_record(data)
+            assert all(b["codec"] == 0 for b in blocks)
+            assert all(1 <= b["decoded_bytes"] <= 65536 for b in blocks)
+            assert payload[:4] == b"\x01\x00\x00\x00" or payload[:4] == b"\x1a\x45\xdf\xa3" or len(payload) > 65536
+            chunk_count += 1
+    assert ebx_count == 25 and chunk_count == 23
+    # The manifest's 24 movie_chunk specs share some records; verify the sample
+    # and all 48 media records are structurally valid CAS records.
+    assert len(files) == 48
+
+
+def test_mmc_harness_registers_import_res_and_import_cas_verbs_with_d35_guards():
+    src = MMC_CS.read_text(encoding="utf-8")
+    assert (
+        "import-res <project.fbproject> <dest-asset-or-res-name> --in FILE --res-type 0x<code>"
+        in src
+    )
+    assert (
+        "import-cas <project.fbproject> <asset> --in FILE [--kind ebx|chunk|res] "
+        "[--bundle B[,B]] [--chunk-guid GUID]" in src
+    )
+    assert 'case "import-res":' in src
+    assert 'case "import-cas":' in src
+    assert "static class CasRecord" in src
+    assert "static class OodleDecoder" in src
+    assert "truncated CAS block header" in src
+    assert "invalid CAS block size" in src
+    assert "codec == 0x11 || codec == 0x15 || codec == 0x19" in src
+    assert "unsupported CAS block codec" in src
+    assert "OodleLZ_Decompress" in src
+    assert "oo2core_9_win64.dll" in src
+
+    m_res = re.search(r"static JObj ImportRes\([^)]*\)\s*\{(?P<body>.*?)\n        \}", src, re.DOTALL)
+    assert m_res is not None, "ImportRes method not found in MmcHarness.cs"
+    body = m_res.group("body")
+    assert "RequireWriteTarget" in body
+    assert "Boot.Am.ModifyRes" in body
+    assert "VerifyResReadback" in body
+    assert "Projects.Save" in body
+    assert "--meta-hex" in body
+    assert "new byte[16]" in body
+
+    m_cas = re.search(r"static JObj ImportCas\([^)]*\)\s*\{(?P<body>.*?)\n        \}", src, re.DOTALL)
+    assert m_cas is not None, "ImportCas method not found in MmcHarness.cs"
+    body = m_cas.group("body")
+    assert "RequireWriteTarget" in body
+    assert "CasRecord.Decode" in body
+    assert "AssetManager.ModifyEbx" not in body  # via Boot.Am.ModifyEbx
+    assert "Boot.Am.ModifyEbx" in body
+    assert "Boot.Am.ModifyChunk" in body
+    assert "Boot.Am.ModifyRes" in body
+    assert "EnsureWritableBeforeSave" in body
+    assert "GetChunkEntry" in body
+    assert "Projects.Save" in body
+    assert "chunk_guid" in body
+    assert "#chunk:" in body
+
+    m_guard = re.search(
+        r"internal static string RequireWriteTarget\([^)]*\)\s*\{(?P<body>.*?)\n        \}",
+        src,
+        re.DOTALL,
+    )
+    assert m_guard is not None, "RequireWriteTarget method not found in MmcHarness.cs"
+    guard = m_guard.group("body")
+    assert "IsAllowedWriteTarget(path)" in guard
+    assert "wildcards are not allowed" in guard
+    assert "StartsWith(\"/\"" in guard
+    assert "parts[i] == \"..\"" in guard
+
+
+def test_harness_py_registers_and_converts_import_res_and_import_cas_arguments(fake_wslpath):
+    assert harness.PATH_ARGS["import-res"] == (1,)
+    assert harness.PATH_ARGS["import-cas"] == (1,)
+    assert "--in" in harness.PATH_OPTIONS
+    for opt in ("--res-type", "--meta-hex", "--kind", "--chunk-guid", "--bundle"):
+        assert opt in harness.VALUE_OPTIONS
+
+    flow = "muse/broadcastpresentation/assets/packages/pregame/prg_sizzle_flow_p"
+    meta = "00" * 16
+    out = harness.convert_args([
+        "import-res", "/b/pres.fbproject", flow,
+        "--in", "/b/staged/flow.bin",
+        "--res-type", "0xE113D4B1",
+        "--bundle", "win32/levels/maddengame/maddengame",
+        "--meta-hex", meta,
+    ])
+    assert out == [
+        "import-res", "W:\\b\\pres.fbproject", flow,
+        "--in", "W:\\b\\staged\\flow.bin",
+        "--res-type", "0xE113D4B1",
+        "--bundle", "win32/levels/maddengame/maddengame",
+        "--meta-hex", meta,
+    ]
+    assert fake_wslpath == ["/b/pres.fbproject", "/b/staged/flow.bin"]
+
+    fake_wslpath.clear()
+    asset = "content/fmv/ig/high/bumper_halftimereport_mn_night01_intro_high#chunk:1eab2fd6-c7d4-71eb-3903-54276e5973ec"
+    guid = "1eab2fd6-c7d4-71eb-3903-54276e5973ec"
+    out = harness.convert_args([
+        "import-cas", "/b/pres.fbproject", asset,
+        "--in", "/b/staged/movie.casrecord",
+        "--kind", "chunk",
+        "--chunk-guid", guid,
+        "--bundle", "win32/levels/maddengame/maddengame",
+        "--allow-original-file", "/b/allow.txt",
+    ])
+    assert out == [
+        "import-cas", "W:\\b\\pres.fbproject", asset,
+        "--in", "W:\\b\\staged\\movie.casrecord",
+        "--kind", "chunk",
+        "--chunk-guid", guid,
+        "--bundle", "win32/levels/maddengame/maddengame",
+        "--allow-original-file", "W:\\b\\allow.txt",
+    ]
+    assert fake_wslpath == ["/b/pres.fbproject", "/b/staged/movie.casrecord", "/b/allow.txt"]
+
+
+def test_real_harness_import_verbs_enforce_the_d35_allow_list(
+    real_harness_exe: Path, tmp_path: Path
+):
+    """Both new write verbs refuse unlisted destinations and pass the allow-list gate before boot."""
+    listed = "content/ui/fonts/cbsbold_cbs"
+    other = "content/ui/fonts/cbsboldcaps_cbs"
+    allow = tmp_path / "allow.txt"
+    allow.write_text(f"# D35\n{listed}\n", encoding="utf-8")
+    missing = tmp_path / "missing.bin"
+
+    def run(*argv: str) -> dict:
+        reason = _game_running_skip_reason()
+        if reason:
+            _loud_skip(reason)
+        proc = subprocess.run(
+            [str(real_harness_exe), *argv], capture_output=True, text=True, timeout=120
+        )
+        lines = [ln for ln in proc.stdout.splitlines() if ln.strip().startswith("{")]
+        assert lines, f"no JSON from {argv}: {proc.stdout!r} {proc.stderr[-400:]!r}"
+        return json.loads(lines[-1])
+
+    refused_res = run("import-res", "p.fbproject", listed, "--in", str(missing), "--res-type", "0x063994C5")
+    assert refused_res["ok"] is False
+    assert "allow-listed original-identity path" in refused_res["error"]
+
+    accepted_res = run(
+        "import-res", "--allow-original-file", str(allow), "p.fbproject", listed,
+        "--in", str(missing), "--res-type", "0x063994C5",
+    )
+    assert accepted_res["ok"] is False
+    assert "input not found" in accepted_res["error"], accepted_res
+
+    for bad in ("content/ui/fonts/*", "content/ui/fonts/../evil", "content/ui/fonts//x", "/content/ui/fonts/x"):
+        refused = run("import-res", "p.fbproject", bad, "--in", str(missing), "--res-type", "0x063994C5")
+        assert refused["ok"] is False
+        assert any(word in refused["error"] for word in ("wildcards", "unsafe", "relative", "allow-listed")), refused
+
+    refused_cas = run("import-cas", "p.fbproject", listed, "--in", str(missing))
+    assert refused_cas["ok"] is False
+    assert "allow-listed original-identity path" in refused_cas["error"]
+    accepted_cas = run(
+        "import-cas", "--allow-original-file", str(allow), "p.fbproject", listed, "--in", str(missing)
+    )
+    assert accepted_cas["ok"] is False
+    assert "input not found" in accepted_cas["error"], accepted_cas
+
+    sibling = run(
+        "import-cas", "--allow-original-file", str(allow), "p.fbproject", other, "--in", str(missing)
+    )
+    assert sibling["ok"] is False
+    assert "allow-listed original-identity path" in sibling["error"]
+
+    guid = "1eab2fd6-c7d4-71eb-3903-54276e5973ec"
+    chunk = run(
+        "import-cas", "--allow-original-file", str(allow), "p.fbproject",
+        f"{listed}#chunk:{guid}", "--in", str(missing), "--kind", "chunk",
+    )
+    assert chunk["ok"] is False
+    assert "input not found" in chunk["error"], chunk
+
+    bad_cas = tmp_path / "bad.casrecord"
+    bad_cas.write_bytes(b"\x00\x00\x02\x16\x11\x70\x01\x3f")
+    malformed = run(
+        "import-cas", "--allow-original-file", str(allow), "p.fbproject", listed,
+        "--in", str(bad_cas), "--kind", "ebx",
+    )
+    assert malformed["ok"] is False
+    assert "truncated CAS block data" in malformed["error"], malformed

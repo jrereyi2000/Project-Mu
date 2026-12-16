@@ -513,6 +513,8 @@ namespace MuHarness
             "  ebx-rewire <project.fbproject> <asset> <from-asset> <to-asset> [--allow-none]\n" +
             "  texture-clone <project.fbproject> <source-ebx> <mu/presentation/dest|mu/research/dest> [--res NAME] [--bundle B[,B]]\n" +
             "  res-clone <project.fbproject> <source-ebx> <mu/presentation/dest|mu/research/dest> [--res NAME] [--bundle B[,B]] [--zero-meta] [--register-font]\n" +
+            "  import-res <project.fbproject> <dest-asset-or-res-name> --in FILE --res-type 0x<code> [--bundle B[,B]] [--meta-hex HEX]\n" +
+            "  import-cas <project.fbproject> <asset> --in FILE [--kind ebx|chunk|res] [--bundle B[,B]] [--chunk-guid GUID]\n" +
             "  ebx-set <project.fbproject> <asset> <field.path[0].x> <value>\n" +
             "  ebx-set-batch <project.fbproject> <ops.tsv>   (lines: asset<TAB>path<TAB>value; one boot, one save)\n" +
             "  duplicate-face <project.fbproject> <source-head-folder> <LastFirst_N>\n" +
@@ -570,6 +572,17 @@ namespace MuHarness
                     Need(pos, 3, "res-clone <project> <source-ebx> <mu/presentation/dest|mu/research/dest>");
                     return CloneWithResource(pos[0], pos[1], pos[2], Opt(opts, "res", null), Opt(opts, "bundle", null), false,
                         flags.Contains("--zero-meta"), flags.Contains("--register-font"));
+                case "import-res":
+                    Need(pos, 2, "import-res <project> <dest-asset-or-res-name> --in FILE --res-type 0x<code>");
+                    if (!opts.ContainsKey("in")) throw new HarnessException("import-res needs --in FILE");
+                    if (!opts.ContainsKey("res-type")) throw new HarnessException("import-res needs --res-type 0x<code>");
+                    return ImportRes(pos[0], pos[1], Opt(opts, "in", null), Opt(opts, "res-type", null),
+                        Opt(opts, "bundle", null), Opt(opts, "meta-hex", null));
+                case "import-cas":
+                    Need(pos, 2, "import-cas <project> <asset> --in FILE");
+                    if (!opts.ContainsKey("in")) throw new HarnessException("import-cas needs --in FILE");
+                    return ImportCas(pos[0], pos[1], Opt(opts, "in", null), Opt(opts, "kind", null),
+                        Opt(opts, "bundle", null), Opt(opts, "chunk-guid", null));
                 case "ebx-set": Need(pos, 4, "ebx-set <project> <asset> <path> <value>"); return EbxSet(pos[0], pos[1], pos[2], pos[3]);
                 case "ebx-set-batch": Need(pos, 2, "ebx-set-batch <project> <ops.tsv>"); return EbxSetBatch(pos[0], pos[1]);
                 case "duplicate-face": Need(pos, 3, "duplicate-face <project> <source-head-folder> <LastFirst_N>"); return FaceDuplicate.Run(pos[0], pos[1], pos[2]);
@@ -2036,6 +2049,376 @@ namespace MuHarness
         {
             using (var sha = System.Security.Cryptography.SHA256.Create())
                 return Hex(sha.ComputeHash(bytes));
+        }
+
+        // ------------------------------------------------------------------ raw RES/CAS imports (dynamic presentation plan §2.4)
+
+        static bool BytesEqual(byte[] a, byte[] b)
+        {
+            if (a == null || b == null || a.Length != b.Length) return false;
+            for (int i = 0; i < a.Length; i++) if (a[i] != b[i]) return false;
+            return true;
+        }
+
+        static byte[] RawModifiedData(object entry)
+        {
+            try
+            {
+                var modProp = entry.GetType().GetProperty("ModifiedEntry",
+                    BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+                var mod = modProp == null ? null : modProp.GetValue(entry, null);
+                if (mod == null) return null;
+                var dataProp = mod.GetType().GetProperty("Data",
+                    BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+                return dataProp == null ? null : dataProp.GetValue(mod, null) as byte[];
+            }
+            catch { return null; }
+        }
+
+        /// <summary>Normalizes and D35-gates a write destination for import-res/import-cas.
+        /// Refuses wildcards, leading slashes, empty segments and traversal before checking the
+        /// owned prefixes or the enumerated original-identity allow-list.</summary>
+        internal static string RequireWriteTarget(string rawPath, string what)
+        {
+            if (string.IsNullOrEmpty(rawPath) || rawPath.Trim().Length == 0)
+                throw new HarnessException(what + " is empty");
+            string trimmed = rawPath.Trim();
+            if (trimmed.IndexOf('*') >= 0 || trimmed.IndexOf('?') >= 0)
+                throw new HarnessException(what + ": wildcards are not allowed in a write target (D35 names exact paths): " + rawPath);
+            if (trimmed.StartsWith("/", StringComparison.Ordinal) || trimmed.StartsWith("\\", StringComparison.Ordinal))
+                throw new HarnessException(what + ": write target must be a relative asset path, not " + rawPath);
+            string path = Norm(trimmed);
+            var parts = path.Split('/');
+            for (int i = 0; i < parts.Length; i++)
+                if (parts[i].Length == 0 || parts[i] == "." || parts[i] == "..")
+                    throw new HarnessException(what + ": unsafe write target path (empty, '.' or '..' segment): " + rawPath);
+            if (!IsAllowedWriteTarget(path))
+                throw new HarnessException(what + " must be under mu/presentation/ or mu/research/, or an allow-listed original-identity path (D35): " + path);
+            return path;
+        }
+
+        static uint ParseResType(string text)
+        {
+            if (text == null) throw new HarnessException("--res-type is required (0x<code>)");
+            string s = text.Trim();
+            if (s.StartsWith("0x", StringComparison.OrdinalIgnoreCase)) s = s.Substring(2);
+            if (s.Length == 0 || s.Length > 8)
+                throw new HarnessException("--res-type must be a 32-bit hex code like 0xE113D4B1, not '" + text + "'");
+            uint value;
+            if (!uint.TryParse(s, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out value))
+                throw new HarnessException("--res-type must be a 32-bit hex code like 0xE113D4B1, not '" + text + "'");
+            if (value == 0) throw new HarnessException("--res-type must be a non-zero resource type code");
+            return value;
+        }
+
+        static byte[] ParseHexBytes(string hex, string what)
+        {
+            if (hex == null) throw new HarnessException(what + " needs hex bytes");
+            string s = hex.Trim();
+            if (s.StartsWith("0x", StringComparison.OrdinalIgnoreCase)) s = s.Substring(2);
+            if (s.Length == 0 || (s.Length % 2) != 0)
+                throw new HarnessException(what + " must be an even-length hex string");
+            var bytes = new byte[s.Length / 2];
+            for (int i = 0; i < bytes.Length; i++)
+            {
+                byte b;
+                if (!byte.TryParse(s.Substring(i * 2, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out b))
+                    throw new HarnessException(what + " has a non-hex byte: " + s.Substring(i * 2, 2));
+                bytes[i] = b;
+            }
+            return bytes;
+        }
+
+        static void ValidateResPayload(uint resType, byte[] payload, string name)
+        {
+            if (payload == null || payload.Length == 0)
+                throw new HarnessException("resource payload is empty for " + name);
+            if (resType == 0x063994C5)
+            {
+                bool sfnt = payload.Length >= 12 &&
+                    ((payload[0] == 0 && payload[1] == 1 && payload[2] == 0 && payload[3] == 0) ||
+                     (payload[0] == (byte)'O' && payload[1] == (byte)'T' && payload[2] == (byte)'T' && payload[3] == (byte)'O') ||
+                     (payload[0] == (byte)'t' && payload[1] == (byte)'r' && payload[2] == (byte)'u' && payload[3] == (byte)'e'));
+                if (!sfnt)
+                    throw new HarnessException("the Font RES payload must start with an SFNT header (00010000, OTTO or true): " + name);
+            }
+            else if (resType == 0xE113D4B1)
+            {
+                if (payload.Length < 4 || payload[0] != (byte)'I' || payload[1] != (byte)'B' || payload[2] != (byte)'X' || payload[3] != (byte)'1')
+                    throw new HarnessException("the PresentationFlow RES payload must start with IBX1: " + name);
+            }
+        }
+
+        static ResAssetEntry VerifyResReadback(ulong rid, string destination, uint resType, byte[] payload, byte[] meta, string payloadSha)
+        {
+            var readback = Boot.Am.GetResEntry(rid);
+            if (readback == null)
+                throw new HarnessException("written RES is not readable back by id: 0x" + rid.ToString("X16"));
+            if (readback.ResType != resType)
+                throw new HarnessException("read-back RES type is 0x" + readback.ResType.ToString("X8") +
+                    ", expected 0x" + resType.ToString("X8"));
+            if (meta != null)
+            {
+                byte[] rbMeta = readback.ResMeta ?? new byte[0];
+                if (Hex(rbMeta) != Hex(meta))
+                    throw new HarnessException("read-back RES metadata mismatch: expected " + Hex(meta) + ", got " + Hex(rbMeta));
+            }
+            byte[] rbPayload = null;
+            try { rbPayload = ReadRes(readback); } catch { }
+            if (!BytesEqual(rbPayload, payload))
+            {
+                byte[] modData = RawModifiedData(readback);
+                if (!BytesEqual(modData, payload))
+                    throw new HarnessException("read-back RES payload mismatch for " + destination +
+                        " (expected " + payload.Length + " B sha256 " + payloadSha + ")");
+            }
+            var byName = Boot.Am.GetResEntry(destination);
+            if (byName == null)
+                throw new HarnessException("written RES is not readable back by name: " + destination);
+            return readback;
+        }
+
+        /// <summary>
+        /// Writes a new or overlaid raw RES record from staged bytes. The destination is gated by
+        /// D35/owned-prefix; metadata defaults to 16 zero bytes unless --meta-hex gives explicit
+        /// bytes. Existing RES records keep their resource id, require the requested --res-type
+        /// to match, and are overlaid; a new RES is added with --bundle memberships when given.
+        /// The written record is read back
+        /// (id, name, type, metadata, payload length and SHA-256) before the project is saved.
+        /// Never decrypts anything; for CAS-compressed inputs use import-cas.
+        /// </summary>
+        static JObj ImportRes(string projectPath, string destRaw, string inPath, string resTypeText, string bundlesCsv, string metaHex)
+        {
+            string destination = RequireWriteTarget(destRaw, "import-res destination");
+            uint resType = ParseResType(resTypeText);
+            if (string.IsNullOrEmpty(inPath)) throw new HarnessException("import-res needs --in FILE");
+            if (!File.Exists(inPath)) throw new HarnessException("input not found: " + inPath);
+            byte[] payload = File.ReadAllBytes(inPath);
+            if (payload.Length == 0) throw new HarnessException("input is empty: " + inPath);
+            byte[] meta = metaHex == null ? new byte[16] : ParseHexBytes(metaHex, "--meta-hex");
+            ValidateResPayload(resType, payload, destination);
+            string payloadSha = Sha256(payload);
+
+            Boot.Start();
+            Boot.RequireInitfs();
+            var project = Projects.Open(projectPath);
+            var existing = Boot.Am.GetResEntry(destination);
+            int[] given = BundleIds(bundlesCsv);
+            bool overlaid;
+            ulong rid;
+            if (existing != null)
+            {
+                if (existing.ResType != resType)
+                    throw new HarnessException("existing RES " + destination + " has type 0x" + existing.ResType.ToString("X8") +
+                        ", not requested 0x" + resType.ToString("X8"));
+                rid = existing.ResRid;
+                if (given != null)
+                    foreach (var id in given)
+                        if (!existing.AddedBundles.Contains(id)) existing.AddedBundles.Add(id);
+                existing.ResMeta = meta;
+                existing.IsDirty = true;
+                Boot.Am.ModifyRes(rid, payload, meta);
+                overlaid = true;
+            }
+            else
+            {
+                rid = Ulid("MuPackagingProbe/res/" + destination);
+                if (rid == 0 || Boot.Am.GetResEntry(rid) != null)
+                    throw new HarnessException("derived resource id collides: 0x" + rid.ToString("X16"));
+                var res = new ResAssetEntry();
+                ((AssetEntry)res).Name = destination;
+                res.ResRid = rid;
+                res.ResType = resType;
+                res.ResMeta = meta;
+                res.IsAdded = true;
+                res.IsDirty = true;
+                if (given != null) res.AddedBundles.AddRange(given);
+                Boot.Am.AddRes(res);
+                Boot.Am.ModifyRes(rid, payload, meta);
+                overlaid = false;
+            }
+            var readback = VerifyResReadback(rid, destination, resType, payload, meta, payloadSha);
+            Projects.Save(project, projectPath);
+            int[] finalIds = Membership(readback);
+            return new JObj().Set("ok", true).Set("project", projectPath)
+                .Set("destination", destination).Set("res_name", readback.Name)
+                .Set("res_type", "0x" + resType.ToString("X8")).Set("res_type_code", resType)
+                .Set("res_rid", rid.ToString("x16"))
+                .Set("bytes", payload.Length).Set("sha256", payloadSha)
+                .Set("res_meta_hex", Hex(meta))
+                .Set("overlaid", overlaid).Set("created", !overlaid)
+                .Set("bundle_ids", finalIds).Set("bundle_names", BundleNames(finalIds))
+                .Set("original_identity_overwrite", IsAllowedOriginalIdentity(destination))
+                .Set("modified_assets", Boot.Am.GetModifiedCount());
+        }
+
+        /// <summary>
+        /// Imports a staged ``.casrecord`` payload as the named asset's EBX record (--kind ebx,
+        /// the default for movie ebx_edit specs), existing RES record (--kind res), or existing
+        /// chunk (--kind chunk, with `<owner>#chunk:<guid>` or --chunk-guid). The destination
+        /// (chunk owner path for --kind chunk) obeys the same D35/owned-prefix allow-list as
+        /// every other write verb. The CAS record's block codecs are decoded without decrypting
+        /// anything (stored blocks, zlib, Oodle via the game's oo2core_9_win64.dll); unknown
+        /// codecs are refused. The written record is read back before the project is saved.
+        /// </summary>
+        static JObj ImportCas(string projectPath, string assetRaw, string inPath, string kindOpt, string bundlesCsv, string chunkGuidOpt)
+        {
+            string kind = (kindOpt ?? "").Trim().ToLowerInvariant();
+            string rawAsset = assetRaw ?? "";
+            if (kind.Length == 0)
+                kind = (!string.IsNullOrEmpty(chunkGuidOpt) || rawAsset.IndexOf("#chunk:", StringComparison.OrdinalIgnoreCase) >= 0) ? "chunk" : "ebx";
+            if (kind != "ebx" && kind != "res" && kind != "chunk")
+                throw new HarnessException("--kind must be ebx, res or chunk, not '" + kindOpt + "'");
+
+            string destination;
+            string owner = null;
+            Guid chunkGuid = Guid.Empty;
+            if (kind == "chunk")
+            {
+                int marker = rawAsset.IndexOf("#chunk:", StringComparison.OrdinalIgnoreCase);
+                string ownerRaw;
+                if (marker >= 0)
+                {
+                    ownerRaw = rawAsset.Substring(0, marker);
+                    string suffix = rawAsset.Substring(marker + "#chunk:".Length).Trim();
+                    if (!Guid.TryParse(suffix, out chunkGuid))
+                        throw new HarnessException("asset chunk suffix is not a GUID: " + rawAsset);
+                    if (!string.IsNullOrEmpty(chunkGuidOpt))
+                    {
+                        Guid explicitGuid;
+                        if (!Guid.TryParse(chunkGuidOpt.Trim(), out explicitGuid))
+                            throw new HarnessException("--chunk-guid is not a GUID: " + chunkGuidOpt);
+                        if (explicitGuid != chunkGuid)
+                            throw new HarnessException("--chunk-guid " + explicitGuid.ToString() + " does not match asset suffix " + chunkGuid.ToString());
+                    }
+                }
+                else
+                {
+                    if (string.IsNullOrEmpty(chunkGuidOpt))
+                        throw new HarnessException("import-cas --kind chunk needs <asset>#chunk:<guid> or --chunk-guid GUID");
+                    if (!Guid.TryParse(chunkGuidOpt.Trim(), out chunkGuid))
+                        throw new HarnessException("--chunk-guid is not a GUID: " + chunkGuidOpt);
+                    ownerRaw = rawAsset;
+                }
+                if (string.IsNullOrEmpty(ownerRaw) || ownerRaw.Trim().Length == 0)
+                    throw new HarnessException("import-cas --kind chunk needs the owner asset path before #chunk:");
+                owner = RequireWriteTarget(ownerRaw, "import-cas chunk owner");
+                destination = owner;
+            }
+            else
+            {
+                if (!string.IsNullOrEmpty(chunkGuidOpt))
+                    throw new HarnessException("--chunk-guid is only valid with --kind chunk");
+                destination = RequireWriteTarget(assetRaw, "import-cas destination");
+            }
+
+            if (string.IsNullOrEmpty(inPath)) throw new HarnessException("import-cas needs --in FILE");
+            if (!File.Exists(inPath)) throw new HarnessException("input not found: " + inPath);
+            byte[] recordBytes = File.ReadAllBytes(inPath);
+            if (recordBytes.Length == 0) throw new HarnessException("input is empty: " + inPath);
+            string recordSha = Sha256(recordBytes);
+            JObj casInfo;
+            byte[] payload = CasRecord.Decode(recordBytes, out casInfo);
+            if (payload.Length == 0) throw new HarnessException("CAS record decoded to 0 bytes: " + inPath);
+            string payloadSha = Sha256(payload);
+            if (kind == "ebx" && !RawRiffEbx.IsRiffEbx(payload))
+                throw new HarnessException("decoded CAS payload is not RIFF EBX: " + inPath);
+
+            Boot.Start();
+            Boot.RequireInitfs();
+            var project = Projects.Open(projectPath);
+            int[] given = BundleIds(bundlesCsv);
+            var common = new JObj()
+                .Set("ok", true).Set("project", projectPath)
+                .Set("asset", destination).Set("destination", destination).Set("kind", kind)
+                .Set("in", inPath).Set("bytes", payload.Length).Set("sha256", payloadSha)
+                .Set("cas_record_bytes", recordBytes.Length).Set("cas_record_sha256", recordSha)
+                .Set("cas_info", casInfo)
+                .Set("original_identity_overwrite", IsAllowedOriginalIdentity(destination));
+
+            if (kind == "ebx")
+            {
+                var entry = Boot.Am.GetEbxEntry(destination);
+                if (entry == null) throw new HarnessException("no ebx asset named " + destination);
+                if (given != null)
+                    foreach (var id in given)
+                        if (!entry.AddedBundles.Contains(id)) entry.AddedBundles.Add(id);
+                var asset = RawRiffEbx.ReadBackRiff(payload);
+                if (asset == null || !asset.IsValid || asset.Objects.Count() == 0)
+                    throw new HarnessException("decoded RIFF EBX could not be parsed by EbxReader: " + inPath);
+                string writerMode;
+                EbxWriterUnblock.EnsureWritableBeforeSave(entry, asset, out writerMode);
+                Boot.Am.ModifyEbx(entry.Name, asset);
+                var rbEntry = Boot.Am.GetEbxEntry(destination);
+                if (rbEntry == null)
+                    throw new HarnessException("modified EBX " + destination + " is not readable back by name before save");
+                var rbAsset = Boot.Am.GetEbx(rbEntry, false);
+                if (rbAsset == null || !rbAsset.IsValid || rbAsset.FileGuid != asset.FileGuid ||
+                    rbAsset.Objects.Count() != asset.Objects.Count())
+                    throw new HarnessException("read-back of modified EBX " + destination + " failed before save");
+                Projects.Save(project, projectPath);
+                return common
+                    .Set("file_guid", asset.FileGuid.ToString())
+                    .Set("root_guid", asset.RootInstanceGuid.ToString())
+                    .Set("object_count", asset.Objects.Count())
+                    .Set("dependencies", asset.Dependencies.Select(g => g.ToString()).ToArray())
+                    .Set("writer_mode", writerMode)
+                    .Set("modified_assets", Boot.Am.GetModifiedCount());
+            }
+
+            if (kind == "chunk")
+            {
+                var chunkEntry = Boot.Am.GetChunkEntry(chunkGuid);
+                if (chunkEntry == null)
+                    throw new HarnessException("no chunk " + chunkGuid.ToString() + " in the asset manager (import-cas overlays an existing chunk; it does not create one)");
+                var ownerEntry = Boot.Am.GetEbxEntry(owner);
+                if (ownerEntry == null) throw new HarnessException("chunk owner asset not found: " + owner);
+                if (given != null)
+                    foreach (var id in given)
+                        if (!chunkEntry.AddedBundles.Contains(id)) chunkEntry.AddedBundles.Add(id);
+                bool modified = Boot.Am.ModifyChunk(chunkGuid, payload, null);
+                if (!modified)
+                    throw new HarnessException("AssetManager.ModifyChunk refused chunk " + chunkGuid.ToString());
+                var rbEntry = Boot.Am.GetChunkEntry(chunkGuid);
+                if (rbEntry == null)
+                    throw new HarnessException("chunk " + chunkGuid.ToString() + " is not readable back after ModifyChunk");
+                byte[] rbBytes = null;
+                try { rbBytes = ReadChunk(rbEntry); } catch { }
+                if (!BytesEqual(rbBytes, payload))
+                {
+                    byte[] modData = RawModifiedData(rbEntry);
+                    if (!BytesEqual(modData, payload))
+                        throw new HarnessException("read-back chunk payload mismatch for " + chunkGuid.ToString());
+                }
+                Projects.Save(project, projectPath);
+                return common
+                    .Set("chunk_guid", chunkGuid.ToString())
+                    .Set("owner", owner)
+                    .Set("modified_assets", Boot.Am.GetModifiedCount());
+            }
+
+            // kind == "res": overlay an existing RES, keeping its resource id, type and metadata.
+            var resEntry = Boot.Am.GetResEntry(destination);
+            if (resEntry == null)
+                throw new HarnessException("no RES named " + destination + " (import-cas --kind res overlays an existing RES; use import-res --res-type for a new RES)");
+            ValidateResPayload(resEntry.ResType, payload, destination);
+            if (given != null)
+                foreach (var id in given)
+                    if (!resEntry.AddedBundles.Contains(id)) resEntry.AddedBundles.Add(id);
+            ulong resRid = resEntry.ResRid;
+            uint resType = resEntry.ResType;
+            byte[] resMeta = resEntry.ResMeta;
+            Boot.Am.ModifyRes(resRid, payload, resMeta);
+            var readback = VerifyResReadback(resRid, destination, resType, payload, resMeta, payloadSha);
+            Projects.Save(project, projectPath);
+            int[] finalIds = Membership(readback);
+            return common
+                .Set("res_name", readback.Name)
+                .Set("res_type", "0x" + resType.ToString("X8")).Set("res_type_code", resType)
+                .Set("res_rid", resRid.ToString("x16"))
+                .Set("res_meta_hex", resMeta == null ? "" : Hex(resMeta))
+                .Set("bundle_ids", finalIds).Set("bundle_names", BundleNames(finalIds))
+                .Set("modified_assets", Boot.Am.GetModifiedCount());
         }
 
         static JObj EbxSet(string projectPath, string asset, string path, string value)
@@ -3845,6 +4228,188 @@ namespace MuHarness
         {
             while (e.InnerException != null) e = e.InnerException;
             return e.GetType().Name + ": " + e.Message + " @ " + e.StackTrace;
+        }
+    }
+
+    // ------------------------------------------------------------------ CAS record block codec
+
+    /// <summary>
+    /// Decodes a staged .casrecord (the block-compressed record stored in a game/applied CAS
+    /// archive) into the logical payload of its EBX/RES/chunk. The file is a sequence of 8-byte
+    /// big-endian block headers: u32 decompressed size (low 24 bits), u16 code (codec in bits
+    /// 15..8 masked 0x7F; bits 3..0 are the compressed size's high nibble) and u16 compressed
+    /// size low 16 bits, followed by the block body. Codec 0x00 is stored (body length must equal
+    /// the declared size), 0x02 is zlib, 0x11/0x15/0x19 is Oodle (decoded by the game's own
+    /// oo2core_9_win64.dll, the normal 14-argument ABI with 64-byte input/output padding, the
+    /// same call validated in MOD_APPLIED_ASSET_RECOVERY.md §3). Oodle is a compression codec,
+    /// not encryption; no mod decryptor is used. Other codecs fail with a clear error.
+    /// </summary>
+    static class CasRecord
+    {
+        internal static byte[] Decode(byte[] record, out JObj info)
+        {
+            if (record == null || record.Length == 0) throw new HarnessException("empty CAS record");
+            int offset = 0;
+            int blocks = 0;
+            var codecs = new List<object>();
+            var blockList = new List<object>();
+            using (var output = new MemoryStream())
+            {
+                while (offset < record.Length)
+                {
+                    if (record.Length - offset < 8)
+                        throw new HarnessException("truncated CAS block header at offset " + offset);
+                    uint rawSize = ((uint)record[offset] << 24) | ((uint)record[offset + 1] << 16) |
+                                   ((uint)record[offset + 2] << 8) | record[offset + 3];
+                    int size = (int)(rawSize & 0x00FFFFFFu);
+                    int code = (record[offset + 4] << 8) | record[offset + 5];
+                    int codec = (code >> 8) & 0x7F;
+                    int extra = code & 0x0F;
+                    int compressedSize = ((record[offset + 6] << 8) | record[offset + 7]) + (extra << 16);
+                    offset += 8;
+                    if (size <= 0 || size > 32 * 1024 * 1024)
+                        throw new HarnessException("invalid CAS block size " + size + " at block " + blocks);
+                    if (compressedSize <= 0 || compressedSize > record.Length - offset)
+                        throw new HarnessException("invalid or truncated CAS block data at block " + blocks +
+                            " (needs " + compressedSize + " B, " + (record.Length - offset) + " B remain)");
+                    byte[] body = new byte[compressedSize];
+                    Buffer.BlockCopy(record, offset, body, 0, compressedSize);
+                    offset += compressedSize;
+                    byte[] decoded;
+                    if (codec == 0x00)
+                    {
+                        if (compressedSize != size)
+                            throw new HarnessException("stored CAS block " + blocks + " size mismatch: header " + size + ", data " + compressedSize);
+                        decoded = body;
+                    }
+                    else if (codec == 0x02)
+                    {
+                        decoded = ZlibDecompress(body, size, blocks);
+                    }
+                    else if (codec == 0x0F)
+                    {
+                        throw new HarnessException("unsupported CAS block codec 0x0F (zstd) at block " + blocks +
+                            "; the retained presentation media fixtures use only stored 0x00 and Oodle 0x11 blocks");
+                    }
+                    else if (codec == 0x11 || codec == 0x15 || codec == 0x19)
+                    {
+                        decoded = OodleDecoder.Decompress(body, size, codec);
+                    }
+                    else
+                    {
+                        throw new HarnessException("unsupported CAS block codec 0x" + codec.ToString("X2") + " at block " + blocks);
+                    }
+                    if (decoded == null || decoded.Length != size)
+                        throw new HarnessException("CAS block " + blocks + " decoded " +
+                            (decoded == null ? 0 : decoded.Length) + " B, expected " + size + " B");
+                    output.Write(decoded, 0, decoded.Length);
+                    blockList.Add(new JObj().Set("index", blocks).Set("codec", "0x" + codec.ToString("X02"))
+                        .Set("compressed_bytes", compressedSize).Set("decoded_bytes", size));
+                    codecs.Add("0x" + codec.ToString("X02"));
+                    blocks++;
+                }
+                info = new JObj().Set("blocks", blocks).Set("block_list", blockList)
+                    .Set("codecs", codecs.ToArray()).Set("decoded_bytes", (int)output.Length);
+                return output.ToArray();
+            }
+        }
+
+        static byte[] ZlibDecompress(byte[] data, int size, int block)
+        {
+            if (data.Length < 6)
+                throw new HarnessException("zlib CAS block " + block + " is too short");
+            try
+            {
+                using (var input = new MemoryStream(data, 2, data.Length - 6, false))
+                using (var deflate = new System.IO.Compression.DeflateStream(input, System.IO.Compression.CompressionMode.Decompress))
+                using (var output = new MemoryStream())
+                {
+                    deflate.CopyTo(output);
+                    var bytes = output.ToArray();
+                    if (bytes.Length != size)
+                        throw new HarnessException("zlib CAS block " + block + " decoded " + bytes.Length + " B, expected " + size + " B");
+                    return bytes;
+                }
+            }
+            catch (HarnessException) { throw; }
+            catch (Exception ex)
+            {
+                throw new HarnessException("zlib CAS block " + block + " failed: " + ex.GetType().Name + ": " + ex.Message);
+            }
+        }
+    }
+
+    /// <summary>Direct P/Invoke to the game's Oodle decompressor for CAS block codec 0x11/0x15/0x19.</summary>
+    static class OodleDecoder
+    {
+        [System.Runtime.InteropServices.UnmanagedFunctionPointer(System.Runtime.InteropServices.CallingConvention.Cdecl)]
+        delegate long OodleDecompressDelegate(IntPtr src, long srcSize, IntPtr dst, long dstSize,
+            int fuzzSafe, int checkCRC, int verbosity, IntPtr decodeBuffer, long decodeBufferSize,
+            IntPtr fpCallbacks, IntPtr callbackUserData, IntPtr decoderState, long decoderStateSize, int threadPhase);
+
+        [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
+        static extern IntPtr LoadLibrary(string fileName);
+        [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Ansi, SetLastError = true)]
+        static extern IntPtr GetProcAddress(IntPtr hModule, string procName);
+
+        static readonly object LoadLock = new object();
+        static OodleDecompressDelegate decompress;
+        static string loadedLibrary;
+
+        static void EnsureLoaded()
+        {
+            if (decompress != null) return;
+            lock (LoadLock)
+            {
+                if (decompress != null) return;
+                string dir = Program.GameDir;
+                string path = string.IsNullOrEmpty(dir) ? null : Path.Combine(dir, "oo2core_9_win64.dll");
+                if ((path == null || !File.Exists(path)) && !string.IsNullOrEmpty(dir) && Directory.Exists(dir))
+                {
+                    var hits = Directory.GetFiles(dir, "oo2core_*_win64.dll");
+                    if (hits.Length > 0) path = hits[0];
+                }
+                if (string.IsNullOrEmpty(path) || !File.Exists(path))
+                    throw new HarnessException("Oodle decoder unavailable: oo2core_9_win64.dll not found in game folder " +
+                        dir + " (set MU_MADDEN_GAME_DIR)");
+                IntPtr module = LoadLibrary(path);
+                if (module == IntPtr.Zero)
+                    throw new HarnessException("could not load Oodle decoder " + path +
+                        " (Win32 error " + System.Runtime.InteropServices.Marshal.GetLastWin32Error() + ")");
+                IntPtr proc = GetProcAddress(module, "OodleLZ_Decompress");
+                if (proc == IntPtr.Zero)
+                    throw new HarnessException("OodleLZ_Decompress export not found in " + path);
+                decompress = (OodleDecompressDelegate)System.Runtime.InteropServices.Marshal.GetDelegateForFunctionPointer(
+                    proc, typeof(OodleDecompressDelegate));
+                loadedLibrary = path;
+            }
+        }
+
+        internal static byte[] Decompress(byte[] data, int size, int codec)
+        {
+            EnsureLoaded();
+            byte[] srcPad = new byte[data.Length + 64 + 16];
+            Buffer.BlockCopy(data, 0, srcPad, 0, data.Length);
+            byte[] dstPad = new byte[size + 64 + 16];
+            var srcHandle = System.Runtime.InteropServices.GCHandle.Alloc(srcPad, System.Runtime.InteropServices.GCHandleType.Pinned);
+            var dstHandle = System.Runtime.InteropServices.GCHandle.Alloc(dstPad, System.Runtime.InteropServices.GCHandleType.Pinned);
+            try
+            {
+                long n = decompress(srcHandle.AddrOfPinnedObject(), (long)data.Length,
+                    dstHandle.AddrOfPinnedObject(), (long)size, 1, 0, 0,
+                    IntPtr.Zero, 0, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, 0, 3);
+                if (n != (long)size)
+                    throw new HarnessException("Oodle decompression failed for CAS block codec 0x" + codec.ToString("X02") +
+                        ": returned " + n + ", expected " + size);
+                byte[] result = new byte[size];
+                Buffer.BlockCopy(dstPad, 0, result, 0, size);
+                return result;
+            }
+            finally
+            {
+                srcHandle.Free();
+                dstHandle.Free();
+            }
         }
     }
 

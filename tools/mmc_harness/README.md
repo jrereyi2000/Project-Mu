@@ -34,7 +34,7 @@ Run-time env: `MU_MMC_LEGACY_MANAGER` (the legacy file manager `export-legacy` a
 
 ### Write targets and D35's allow-list
 
-Every write-capable command (`ebx-clone`, `texture-clone`, `res-clone`, `hud-conference-route`, `ebx-set`'s `asset:` pointer form) accepts only a destination under `mu/presentation/` or `mu/research/` — **or** one of the exact paths named in a global `--allow-original-file PATH` list (D35, JR 2026-11-19). That list is one original EA path per line; comments (`#`) and blank lines are ignored, and a wildcard, empty segment or `.`/`..` makes the run fail before any command executes. It is a set of names, never a prefix rule, and without it nothing outside the owned prefixes can be written. The 17 entries are the CBS `hud_selective` `original_identity` destinations (5 Font RES, 12 textures), which ship at their original paths; `python3 -m tools.presentation_builder build` generates the list from the manifest's `identity_mode == "original_identity"` specs, passes it to every write step, and records each overwrite in the build's `qa.csv` (`spec,kind,file,original_path,status`). A successful harness command reports `original_identity_overwrite: true` when its target came from the list.
+Every write-capable command (`ebx-clone`, `texture-clone`, `res-clone`, `import-res`, `import-cas`, `hud-conference-route`, `ebx-set`'s `asset:` pointer form) accepts only a destination under `mu/presentation/` or `mu/research/` — **or** one of the exact paths named in a global `--allow-original-file PATH` list (D35, JR 2026-11-19). That list is one original EA path per line; comments (`#`) and blank lines are ignored, and a wildcard, empty segment or `.`/`..` makes the run fail before any command executes. It is a set of names, never a prefix rule, and without it nothing outside the owned prefixes can be written. The 17 entries are the CBS `hud_selective` `original_identity` destinations (5 Font RES, 12 textures), which ship at their original paths; `python3 -m tools.presentation_builder build` generates the list from the manifest's `identity_mode == "original_identity"` specs, passes it to every write step, and records each overwrite in the build's `qa.csv` (`spec,kind,file,original_path,status`). A successful harness command reports `original_identity_overwrite: true` when its target came from the list. `import-res` gates its resource/destination name and `import-cas` gates its asset name (for `--kind chunk`, the owner asset path before `#chunk:`); both refuse wildcards, leading `/`, empty segments and `.`/`..` segments before checking the allow-list.
 
 ## Commands
 
@@ -58,6 +58,8 @@ Each command prints exactly one JSON object on stdout (`{"ok": true, ...}` or `{
 | `ebx-rewire <project> <asset> <from-asset> <to-asset> [--allow-none]` | Rewrites every external `PointerRef` in `<asset>` that targets the **root** of `<from-asset>` to the root of `<to-asset>` (and says how many were skipped because they target one of its internal objects). Walks internal pointers and boxed values in place, which a dotted `ebx-set` path cannot reach (a boxed `Value` is read-only and element objects sit behind internal pointers). Used to move a cloned consumer onto a cloned texture/style. On build `3487906` assets blocked in `EbxWriterRiff.GetClass`, runs runtime type-table reconciliation and falls back to fixed-size 32-byte `EFIX` import-table patching on raw RIFF EBX bytes verified via `EbxReader` read-back (`writer_mode: "raw_riff_patch"`). Fails when nothing matched unless `--allow-none`. |
 | `texture-clone <project> <source-ebx> <mu/presentation/dest\|mu/research/dest> [--res NAME] [--bundle B[,B]]` | Clones a TextureAsset **and its resource**: a new resource name (default: the destination, lower-cased), a new resource id, a new chunk GUID (deterministic from the resource name), the source's chunk payload, chunk H32 = `Fnv1.HashString(name, lowercase)` and H64 = `Utils.HashString64(name, true)` (Frosty's `LinkAsset` recomputes H64 to this profile's name hash, which is also the Texture RES `AssetNameHash`), the RES's embedded chunk GUID and name hash patched, the cloned EBX's `Resource` ref moved to the new id, the source's resource meta, and the source's cut edges (`LogicalOffset`/`LogicalSize`/`FirstMip`). `--bundle` puts the EBX, RES and chunk in those bundles; without it each keeps the source's membership. Read back and verified before the project is saved. |
 | `res-clone <project> <source-ebx> <mu/presentation/dest\|mu/research/dest> [--res NAME] [--bundle B[,B]] [--zero-meta] [--register-font]` | The non-texture half: clones an asset and its single resource byte for byte under a new name and id (a Font RES, 0x063994C5, requires its payload to start with the SFNT header `00010000` and owns **no chunk**). `--zero-meta` writes the 16-byte all-zero resource meta the font chain expects; `--register-font` appends the clone's `PointerRef` to `global/rime/rimefontconfig` `FontBundles[0].Fonts` (and refuses a double registration). |
+| `import-res <project> <dest-asset-or-res-name> --in FILE --res-type 0x<code> [--bundle B[,B]] [--meta-hex HEX]` | Writes a new or overlaid raw **RES** record from staged bytes. Destination is D35/owned-prefix gated. Metadata defaults to 16 zero bytes or comes from `--meta-hex` (even-length hex). Existing RES records keep their resource id, require their type to equal `--res-type`, and are overlaid; a new RES is added with the `--bundle` memberships when given (otherwise none). Payload is validated for the known types (`0x063994C5` Font RES: SFNT header `00010000`/`OTTO`/`true`; `0xE113D4B1` PresentationFlow: `IBX1` magic). The written record is read back by id and name (type, metadata, payload length and SHA-256) before saving. Returns `destination`, `res_name`, `res_type` (`"0xXXXXXXXX"`), `res_type_code`, `res_rid`, `bytes`, `sha256`, `res_meta_hex`, `overlaid`/`created`, `bundle_ids`/`bundle_names`, `original_identity_overwrite`. |
+| `import-cas <project> <asset> --in FILE [--kind ebx\|chunk\|res] [--bundle B[,B]] [--chunk-guid GUID]` | Imports a staged `.casrecord` payload as an existing asset's **EBX** record (`--kind ebx`, default; decoded payload must be RIFF EBX parsed by `EbxReader`, then `EnsureWritableBeforeSave` + `AssetManager.ModifyEbx` + readback), an existing **RES** record (`--kind res`, preserving its type/meta, read back like `import-res`), or an existing **chunk** (`--kind chunk`, for `<owner>#chunk:<guid>` or `--chunk-guid GUID`; owner asset must exist and gates D35, `AssetManager.ModifyChunk` + byte readback). Destination/owner is D35/owned-prefix gated. Returns `asset`, `destination`, `kind`, `bytes`/`sha256` (decoded logical payload actually written), `cas_record_bytes`/`cas_record_sha256` (staged `.casrecord` file), `cas_info` (blocks/codecs/sizes), plus `file_guid`/`root_guid`/`object_count`/`writer_mode` for ebx, `chunk_guid`/`owner` for chunk, or `res_name`/`res_type`/`res_rid`/`res_meta_hex` for res, and `original_identity_overwrite`. |
 | `ebx-set <project> <asset> <field.path> <value>` | Sets one field (path like `Materials[0].Color.x`, through internal pointers), then `AssetManager.ModifyEbx`, saves the project. `#RRGGBB`/`#RRGGBBAA` is written to the field's own type: Vec3/Vec4 floats 0-1 (Vec4 `w` from `AA`, else kept), or packed ints (alpha byte kept unless given). Other values: number, bool, enum name, string, GUID. Explicit `asset:mu/presentation/...` or `asset:mu/research/...` replaces an existing external pointer with the target root, requiring the same asset type, an original root reference, and updating dependencies. Runs runtime `3487906` writer-unblock check before saving (`writer_mode`). |
 | `duplicate-face <project> <source-head-folder> <LastFirst_N>` | Copies one shipped player head subtree into a **new** asset aligned with MMC's `DuplicatePlayerFaceMenuExtension` (below). Returns the duplicate's `resources` (ebx and res), `brt_updated`, `brt_head_added`, `brt_added_count`, `sbd_updated`, `references_rewritten`, `pointers_rewritten`, `strings_rewritten`, `modify_ebx_count`, `raw_riff_count`, and `skipped_unwanted_count`. |
 | `export-mesh <mesh-asset> <out.fbx> [--single-lod] [--skeleton NAME] [--version 2012] [--units centimeters]` | `MeshSetPlugin.FBXExporter.ExportFBX` on the asset's MeshSet resource, with `flattenHierarchy: true`, `meshSets: null`, `fileType: binary`, `--version 2012` → `FBX_2012`, `--units centimeters` → `Centimeters`. Errors if the exporter writes no file. |
@@ -69,6 +71,64 @@ Python: `tools/mod_builder/harness.py` `run(cmd, timeout=600) -> dict` converts 
 from tools.mod_builder.harness import run
 run(["import-texture", "data/mod_builds/x/x.fbproject", "contentshared/.../playartlinecolor_firstdownline", "data/mod_builds/x/work/new.png"])
 ```
+
+### Raw RES/CAS imports and the `.casrecord` format survey
+
+`import-res` and `import-cas` complete the offline owned-mod build for the merged
+`prg_sizzle_flow_p` flow resource, the staged CBS TTF/font RES bytes, the 24 in-place movie EBX
+records and the 24 movie chunks. Both are write verbs: their destination (for `import-cas --kind
+chunk`, the owner asset path before `#chunk:`) must be under `mu/presentation/` or `mu/research/`
+or be one exact path in the D35 `--allow-original-file` list. They refuse wildcards, a leading
+`/`, empty segments and `.`/`..`, read the written record back before `Projects.Save`, and never
+call a mod decryptor. The caller validates the staged receipt: `stage.py` pins the staged file's
+SHA-256, and the build compares it with the manifest digest; for `import-res` the staged file is
+the payload itself, so its result `sha256` equals the manifest digest, while for `import-cas` the
+staged file is the `.casrecord` wrapper, so `cas_record_sha256` (and `cas_record_bytes`) equals the
+manifest digest and `sha256`/`bytes` describe the decoded logical payload actually written.
+
+**Offline `.casrecord` survey.** A `.casrecord` is the plain block-compressed record taken from an
+applied `ModData` CAS archive: a concatenation of 8-byte big-endian block headers
+(`u32 decompressed_size & 0x00FFFFFF`, `u16 code` with the codec in bits 15..8 masked `0x7F` and
+the compressed-size high nibble in bits 3..0, `u16` compressed-size low 16 bits) followed by each
+body. Decoded block bodies concatenate to the logical payload. The 48 retained
+`r5/primetime_pregame/{mnf,snf,tnf}_media_cas/*.casrecord` files split cleanly: 25 movie EBX
+records are a single Oodle block (`0x11`) whose decoded payload (534–662 B) is RIFF EBX, and 23
+movie chunks are stored blocks (`0x00`) of up to 65,536 B each whose decoded bytes are WebM/EBML
+data (starting `1A 45 DF A3`; the decoded length equals the manifest's `logical_size`, e.g.
+2,506,944 B). The manifest's 24 movie `ebx_edit` and 24 `movie_chunk` specs reference these
+records (some specs share a record). The other retained `r5` records surveyed (CBS/FOX
+`cas_records/` and `*_source_graphics/`) use the same container, with stored (`0x00`), Oodle
+(`0x11`, including multi-block) and one zstd (`0x0F`) block; stored source-graphics payloads
+include 184-byte texture-RES descriptors. The committed fixtures under
+`tests/fixtures/dynamic_presentation/` (`merged_primetime_candidate.bin`, `mnf.bin`, `snf.bin`,
+`tnf.bin`) are raw `IBX1` payloads, not CAS records: `merged_primetime_candidate.bin` (17,948 B,
+SHA-256 `161d7c03b1bed52b9409428452e0b235fea6d183d8420834f58bd94a71905e8d`) is staged directly
+for `import-res` as the PresentationFlow RES body (`res_type` `0xE113D4B1` = 3776173233, zero
+meta, `res_rid` `e278ecd629eae539`).
+
+`MmcHarness.CasRecord.Decode` implements those bounds (rejecting empty records, truncated headers
+or bodies, invalid sizes, stored size mismatches and trailing partial headers) and supports stored
+(`0x00`), zlib (`0x02`) and Oodle (`0x11`/`0x15`/`0x19`) blocks. Oodle blocks are decompressed by
+the game's own `oo2core_9_win64.dll` (`MU_MADDEN_GAME_DIR`, default
+`C:\Program Files\EA Games\Madden NFL 27`) with the validated 14-argument ABI and 64-byte
+input/output padding from `MOD_APPLIED_ASSET_RECOVERY.md`; that is block decompression, not
+decryption. Other codecs (including zstd `0x0F` and LZ4 `0x09`) fail with a clear unsupported-codec
+error rather than hand-writing bytes.
+
+`import-cas` returns `ok`, `project`, `asset`, `destination`, `kind`, `in`, `bytes`, `sha256`,
+`cas_record_bytes`, `cas_record_sha256`, `cas_info`, `original_identity_overwrite` and
+`modified_assets`, plus kind-specific fields: `file_guid`, `root_guid`, `object_count`,
+`dependencies`, `writer_mode` (ebx); `chunk_guid`, `owner` (chunk); `res_name`, `res_type`,
+`res_type_code`, `res_rid`, `res_meta_hex`, `bundle_ids`, `bundle_names` (res). `import-res`
+returns `ok`, `project`, `destination`, `res_name`, `res_type`, `res_type_code`, `res_rid`,
+`bytes`, `sha256`, `res_meta_hex`, `overlaid`, `created`, `bundle_ids`, `bundle_names`,
+`original_identity_overwrite` and `modified_assets`.
+
+Limits: `import-cas --kind ebx` overlays an existing EBX asset via `AssetManager.ModifyEbx` (it
+does not create a new asset, and a blocked writer class fails instead of writing raw bytes);
+`--kind res` overlays an existing RES only (use `import-res --res-type` to add one); `--kind chunk`
+overlays an existing chunk via `AssetManager.ModifyChunk` and does not invent chunk metadata for
+a new GUID. No third-party `.fbmod` payload encryption/decryption is ever performed.
 
 ## Cyberface head duplicate and mesh export
 
