@@ -1,6 +1,6 @@
 # Project Mu: Test-Suite Prune Plan (post-hygiene, 2026-12-16)
 
-**Status:** approved by JR (2026-12-16; D1=A, D2=yes, D3=yes (U6+U7), D4=yes follow-ups, D5 left to separate `retire-gemini-api` session, frontend harness deferred); building, wave 1 of 3 done.
+**Status:** approved by JR (2026-12-16; D1=A, D2=yes, D3=yes (U6+U7), D4=yes follow-ups, D5 left to separate `retire-gemini-api` session, frontend harness deferred); building, waves 0–2 done; D4 follow-ups underway.
 
 **As built (wave 1):** U4 removed 6 old-universe/seeder integration tests and deleted `engines/coordinator_seeder.py` (D1 option A); the 9 remaining tests are 5 scheme-inheritance unit tests (pass) + 4 schema-constraint integration tests rewritten with synthetic coach/team rows (pass when PG available, skipped when PG is down here). Collection went 12,630 → 12,624 for U4; a concurrent portrait commit (`eaeea63d`) added 2 tests, so `main` reports **12,626** after wave 1. `PROJECT_SPEC.md` §3.3a and layout prose now describe save/carousel/seed_clean_db behaviour and the retired seeder.
 **Baseline:** committed `main` at `3c26c90b` when proposed; execution baseline at start (2026-12-16) is `BASE_SHA` recorded in the Build log below and **12,630 collected tests** on `main` (later feature-plan commits added 304 tests after `3c26c90b`; uncommitted edits from other sessions excluded). Expected collection after U4 is `12,630 − 6 = 12,624`; Wave 0 and Wave 2 change the count by 0. `tests/fixtures/team_salary/` and `tests/test_dedupe.py` remain as proposed (unchanged since the original baseline); later feature-plan test commits are outside this prune's unit ownership.
@@ -205,8 +205,8 @@ Shared files (`PROJECT_SPEC.md`, `docs/done/REPO_HYGIENE_PLAN.md`, `docs/not_sta
 | U2 | 0 | prune-u2 | /home/jrereyi/mu-worktrees/prune-u2 | `63d7c695` delete legacy test_dedupe script | `57f059bb` | merged; collect unchanged 12,630, no imports |
 | U3 | 0 | prune-u3 | /home/jrereyi/mu-worktrees/prune-u3 | `f66e570d` stale weekly_capture/repro docstrings (+media_guard temp name) | `68d19a07` | merged; 137 passed, 23 skipped, 16 subtests; collect unchanged 12,630; spec `test_ir_returns` sentence removed |
 | U4 | 1 | prune-u4 | /home/jrereyi/mu-worktrees/prune-u4 | `313eb84f` split test_coordinators (9 active), delete coordinator_seeder.py | `7f1d4416` | merged; collect 12,624 (plus concurrent +2 = 12,626); 5 passed, 4 skipped (no PG); spec §3.3a/layout updated |
-| U6 | 2 | | | | | approved, coverage-preserving |
-| U7 | 2 | | | | | approved, coverage-preserving |
+| U6 | 2 | prune-u6 | /home/jrereyi/mu-worktrees/prune-u6 | `9c93fbf5` merge 3 back-recovery repro files into main test file (34 tests) | `d3ff716a` | merged; 34 passed; collect 12,626 unchanged; no old-file imports |
+| U7 | 2 | prune-u7 | /home/jrereyi/mu-worktrees/prune-u7 | `a0987c4c` shared launcher-contract module + script-specific tests | `0c1ac99b` | merged; 28 passed (20 shared + 4 Muse + 4 OpenCode), before/after 28; collect 12,626 unchanged |
 | D4 | follow-up | | | | | approved; land after prune if time fits |
 
 **Execution baseline:** BASE_SHA = `e7d8c1be2cdf9e321949c71816d239edf39af233` (approve-and-move commit on `main`, 2026-12-16); `pytest --collect-only -q` = **12,630** collected.
