@@ -186,6 +186,10 @@ pull against each other, and a table of how they play out in each era.
    everyone else spends on school on football: in math class he looks like
    he's doing the homework and he's drawing protections. The certainty is
    not a personality; it is the receipt of the work.
+   **Who knows how hard he works** is personal and short, and it grows
+   slowly: his family; Davis, as Davis becomes his big brother; his best
+   friend; his eventual partner; and, once they are teammates in the
+   league, Ka'Von. Nobody else.
 2. **Deserving it.** He was handed the looks, the parents, the frame and
    the talent, and he knows it. Under everything he wants proof that he
    would have made it anyway, which is why he outworks everyone: he has
