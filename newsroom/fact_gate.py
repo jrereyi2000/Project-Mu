@@ -315,12 +315,6 @@ def clip_brief_detail(brief: str, limit: int = BRIEF_LIMIT) -> tuple[str, bool, 
     return f"{kept}\n{marker}", True, missing
 
 
-def clip_brief(brief: str, limit: int = BRIEF_LIMIT) -> tuple[str, bool]:
-    """(the brief the prompt shows, whether it was cut); `clip_brief_detail` adds the count."""
-    text, cut, _missing = clip_brief_detail(brief, limit)
-    return text, cut
-
-
 def render_prompt_detail(text: str, evidence: str = "",
                          brief: str = "") -> tuple[str, dict]:
     """(the prompt, the cut detail). The detail is what the stored payload records: a triage can then

@@ -360,11 +360,6 @@ def write_rationale(sheet, llm=None, league=None, timeout=None):
     return out
 
 
-def write_rationales(sheets, llm=None, league=None, timeout=None):
-    """write_rationale for several sheets (the LLM's calls are metered by the gm_llm client; flush it after)."""
-    return [write_rationale(s, llm, league, timeout) for s in sheets]
-
-
 def league_names(b):
     """The validator's league: every rostered player's name and every team's nickname, city and abbreviation."""
     players = {(p.get("name") or "").upper() for p in b["players"].values() if p.get("name")}

@@ -316,23 +316,6 @@ def load_league_apys(cur, season):
     return [r[0] for r in cur.fetchall() if r[0] is not None]
 
 
-def load_qfas(cur, season):
-    """qualifying_free_agents rows for `season` as the engine's QFA dict shape. `team_id` is old_team_id for a
-    LOST player and new_team_id for a GAINED player — the caller decides by which side it passes the row to."""
-    cur.execute("""SELECT player_id, old_team_id, new_team_id, signed_date, total_value, years, apy,
-                          snap_pct, honors_points, round_tier, qualifies, canceled_by_qfa_id
-                   FROM qualifying_free_agents WHERE season = %s""", (season,))
-    out = []
-    for pid, old, new, signed, total, years, apy, snap, honors, tier, qualifies, canceled in cur.fetchall():
-        out.append({
-            "player_id": pid, "old_team_id": old, "new_team_id": new, "signed_date": signed,
-            "total_value": total, "years": years, "apy": apy, "snap_pct": float(snap or 0.0),
-            "honors_points": honors, "round_tier": tier, "qualifies": qualifies,
-            "canceled_by_qfa_id": canceled,
-        })
-    return out
-
-
 def save_qfas(cur, rows):
     """Insert qualifying_free_agents rows. `rows`: dicts with season, player_id, old_team_id, new_team_id,
     signed_date, total_value, years, apy, snap_pct, honors_points, round_tier, qualifies, canceled_by_qfa_id."""

@@ -220,14 +220,6 @@ def decode_dds_header(data: bytes) -> dict[str, Any]:
     }
 
 
-def rgb_to_565(r: int, g: int, b: int) -> int:
-    """Pack 8-bit RGB components into a 16-bit RGB565 integer."""
-    r5 = (int(r) >> 3) & 0x1F
-    g6 = (int(g) >> 2) & 0x3F
-    b5 = (int(b) >> 3) & 0x1F
-    return (r5 << 11) | (g6 << 5) | b5
-
-
 def rgb565_to_rgb(c: int) -> np.ndarray:
     """Unpack a 16-bit RGB565 integer into 8-bit RGB components (shape [3])."""
     c = int(c)

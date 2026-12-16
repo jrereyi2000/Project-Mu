@@ -295,12 +295,6 @@ def ensure_gm_persona(cur, gm_id, traits_cat=None):
         """, (gid, t))
 
 
-def get_gm_persona(cur, gm_id):
-    """Loads a GM's persona dict from DB or fallback seeding."""
-    from newsroom.personas import get_persona
-    return get_persona("gm", str(gm_id), cur=cur)
-
-
 def insert_gm(cur, team_id, p, traits, seed):
     cur.execute("""INSERT INTO gm_profiles (team_id, gm_name, bio, voice, voice_card, voice_card_source,
                                             bio_source, start_season, first_draft_season, risk_appetite,

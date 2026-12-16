@@ -198,17 +198,6 @@ def _scan(sql):
     return out
 
 
-def sql_without_comments(sql):
-    """`sql` with its `--` line comments and `/* */` block comments removed, quoted text left alone.
-
-    A comment inside a dollar-quoted body is part of the body, not a comment on the file, so it stays: the body
-    is a quoted run. A file the scanner cannot follow (an unterminated quote or comment) is returned as it is."""
-    try:
-        return "".join(seg[1] for seg in _scan(sql))
-    except _Unterminated:
-        return sql
-
-
 def normalized_sql(text):
     """What two versions of a migration have to agree on to say the same thing: comments gone, every run of
     whitespace between tokens one space, ends trimmed.

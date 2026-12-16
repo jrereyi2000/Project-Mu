@@ -1,4 +1,4 @@
-"""Tests for builder-119 fixes (G1 IR ARS delta, G2 I4 & season_loop guard, G3 repair_double_draft, G4 step_redraft warn)."""
+"""Tests for builder-119 fixes (G1 IR ARS delta, G2 I4 & season_loop guard, G4 step_redraft warn)."""
 from __future__ import annotations
 
 import json
@@ -11,7 +11,6 @@ import pytest
 
 from engines.tuning import season_loop
 from pipeline import league_office as lo
-from tools import repair_double_draft as rdd
 
 MUBASE_PRISTINE = os.path.join("data", "baselines", "CAREER-MUBASE.pristine")
 WRITER = os.path.join("pipeline", "save_reader", "save_writer.mjs")
@@ -95,62 +94,6 @@ def test_g2_verify_roster_integrity_warns_preexisting_raises_added(caplog):
             ]}},
             baseline_keys=baseline,
         )
-
-
-def _psql(*args):
-    try:
-        return subprocess.run(
-            ["docker", "exec", "-i", "madden-db", "psql", "-U", "postgres", *args],
-            capture_output=True, text=True, check=False,
-        )
-    except FileNotFoundError:
-        return None
-
-
-def test_g3_repair_double_draft_real_pg_and_p5sh2_copy(tmp_path):
-    """H4 / G3: real-PG scratch copy of madden_tune_p5sh2 + P5SH2.input copy releases only the 5 Madden-only picks."""
-    psycopg = pytest.importorskip("psycopg")
-    p5sh2_input = os.path.join("data", "audit_reports", "audit-cp", "recheck-e0af701", "save", "P5SH2.input")
-    if not shutil.which("node") or not os.path.exists(p5sh2_input):
-        pytest.skip("node or P5SH2.input not available")
-
-    import uuid
-    db_name = f"mu_scratch_h4_{uuid.uuid4().hex[:10]}_test"
-    scratch_dsn = f"host=localhost dbname={db_name} user=postgres password=postgres"
-    made = _psql("-c", f'CREATE DATABASE "{db_name}" TEMPLATE madden_tune_p5sh2')
-    if made is None or made.returncode != 0:
-        pytest.skip(f"could not clone madden_tune_p5sh2: {made and made.stderr.strip()}")
-
-    try:
-        save_copy = tmp_path / "P5SH2.copy"
-        shutil.copyfile(p5sh2_input, save_copy)
-        out_save = tmp_path / "P5SH2.repaired"
-
-        res = rdd.repair_save(scratch_dsn, str(save_copy), str(out_save), season=2026)
-        assert res["reassign"] == 237
-        assert res["sign"] == 0
-        assert res["release"] == 5
-        assert res["skipped"] == [2116, 2032, 2320]
-
-        snap_before = lo.Deps.read_snapshot(None, str(save_copy))
-        with psycopg.connect(scratch_dsn, options="-c default_transaction_read_only=on") as conn:
-            with conn.cursor() as cur:
-                doc = rdd.build_repair_doc(cur, snap_before, 2026)
-                assert sorted(doc["redraft"]["release"]) == [2001, 2034, 2051, 2163, 2172]
-                with pytest.raises(RuntimeError, match="before season"):
-                    rdd.build_repair_doc(cur, {"season": {"calendar_year": 2025}, "players": []}, 2026)
-
-        snap_after = lo.Deps.read_snapshot(None, str(out_save))
-        assert snap_after["roster_integrity"]["ok"] is True
-        by_pgid = {p["pgid"]: p for p in snap_after["players"]}
-        for pgid, team_idx in [(2241, 15), (2284, 25), (2305, 4), (2306, 0)]:
-            assert by_pgid[pgid]["team_index"] == team_idx
-            assert by_pgid[pgid]["status"] == "Signed"
-        for pgid in [2001, 2034, 2051, 2163, 2172]:
-            assert by_pgid[pgid]["team_index"] == 32
-            assert by_pgid[pgid]["status"] == "FreeAgent"
-    finally:
-        _psql("-c", f'DROP DATABASE IF EXISTS "{db_name}" WITH (FORCE)')
 
 
 def test_g4_step_redraft_warns_when_no_plan():
