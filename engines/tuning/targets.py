@@ -3,7 +3,7 @@ Real NFL targets for tuning (docs/done/MADDEN_PILOT_AND_TUNING_PLAN.md §2.4; JR
 
   python3 -m engines.tuning.targets [--seasons 2015-2025] [--refresh] [--out PATH]
 
-Sources (nflverse releases, downloaded through engines.history_backfill.sources._get and its cache,
+Sources (nflverse releases, downloaded through engines.tuning.nflverse_sources._get and its cache,
 data/history/.cache/; --refresh downloads again):
   stats_player/stats_player_reg_<season>.csv   player season lines, regular season
   stats_team/stats_team_reg_<season>.csv       team season lines: yards, sacks, turnovers, games
@@ -37,7 +37,7 @@ import json
 import math
 import os
 
-from engines.history_backfill.sources import NFLVERSE, _get, sum_career
+from engines.tuning.nflverse_sources import NFLVERSE, _get, sum_career
 from pipeline.load_save import passer_rating
 
 OUT_DIR = os.path.join(os.path.dirname(__file__), "..", "..", "data", "tuning")
@@ -70,7 +70,7 @@ LEADER_RANKS = (1, 5, 10, 25)
 PERCENTILES = (50, 75, 90)
 TEAM_PERCENTILES = (("max", 100), ("p90", 90), ("p50", 50), ("p10", 10), ("min", 0))
 
-# counting columns (engines.history_backfill.sources CAREER_COLUMNS names, as season_stat_lines uses)
+# counting columns (engines.tuning.nflverse_sources CAREER_COLUMNS names, as season_stat_lines uses)
 COUNTING = ("completions", "pass_attempts", "pass_yards", "pass_tds", "interceptions", "pass_sacks",
             "rush_attempts", "rush_yards", "rush_tds", "receptions", "rec_yards", "rec_tds",
             "def_solo", "def_assists", "def_tackles", "def_tfl", "def_sacks", "def_ints", "def_deflections",

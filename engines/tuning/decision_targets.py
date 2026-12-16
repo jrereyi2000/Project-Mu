@@ -8,7 +8,7 @@ that produced it: how long careers last, at what age players retire, how often c
 a season has (split in-season vs offseason), how much of the league changes teams, and what a draft pick turns
 into. Without these there is no yardstick for "decisions reflect the real NFL".
 
-Sources (nflverse releases through engines.history_backfill.sources._get and its cache, data/history/.cache/;
+Sources (nflverse releases through engines.tuning.nflverse_sources._get and its cache, data/history/.cache/;
 --refresh downloads again):
   rosters/roster_<season>.csv             who was on a roster, and with what status -> career length
   players/players.csv                     birth_date, position
@@ -48,7 +48,7 @@ import os
 import re
 from html.parser import HTMLParser
 
-from engines.history_backfill.sources import CACHE_DIR as HISTORY_CACHE_DIR, NFLVERSE, _get
+from engines.tuning.nflverse_sources import CACHE_DIR as HISTORY_CACHE_DIR, NFLVERSE, _get
 
 OUT_DIR = os.path.join(os.path.dirname(__file__), "..", "..", "data", "tuning")
 DEFAULT_SEASONS = range(2015, 2026)
