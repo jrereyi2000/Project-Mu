@@ -3,7 +3,6 @@
 Run: python3 -m unittest tests.test_records_engine
 """
 import collections
-import importlib.util
 import os
 import re
 import unittest
@@ -404,7 +403,6 @@ class RecordBookTests(unittest.TestCase):
         self.assertEqual(stored["top10_rows"], 0)                # attempted, refused by the unique index
         self.assertTrue(any("INSERT INTO league_record_entries" in sql for sql, _ in cur.statements))
 
-    @unittest.skipUnless(R.psycopg is not None and importlib.util.find_spec("redis"), "needs psycopg and redis (db.db_handler)")
     @mock.patch("engines.records_engine.psycopg.connect")
     @mock.patch("db.db_handler.DatabaseHandler")
     def test_records_engine_class_calculate(self, mock_db_cls, mock_connect):
