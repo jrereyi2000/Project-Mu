@@ -46,12 +46,22 @@ U3):
   not in the library, blocked, generic, or held by another live holder are refused before any write.
   `--slots` performs no allocation and cannot be combined with `--range`.
 
+All modes are offline and pure Python/PIL/NumPy: no DB, PC, Madden or network.
+
+Framing uses the `madden_portrait` profile by default (`frame_profile`, CLI `--frame-profile NAME`)
+instead of the converter's legacy 5% headroom / 3% side margin: the source `portrait.png` is scaled to
+fill the height below the profile's headroom and centered horizontally. Pass `frame_profile="legacy"`
+(or `"default"`/`"none"`) for the old framing to compare. The `madden_portrait` constants are
+PROVISIONAL (derived from `P8_15_ONE_PORTRAIT_SPIKE.md` §4 item 5: vanilla `plpo_CokerJalen` spans
+y=88..512 on 512x512, ~17% headroom) and await the Wave-0 vanilla export measurement
+(PORTRAIT_PIPELINE_PLAN §2.6, Q5/R6); update `headshots/portrait_converter/framing.py` when measured.
+
 The run is idempotent: a second run installs nothing new, allocates nothing, and leaves
 `portrait_manifest.csv` byte-identical. `--dry-run` prints the plan and writes nothing (no DDS, no
 CSV, no manifest change, no receipt).
 
     python3 -m headshots.portraits.install --class-season 2030 [--range 6000-6200] [--dry-run]
-                                           [--dds-root DIR]
+                                           [--dds-root DIR] [--frame-profile NAME]
     python3 -m headshots.portraits.install --class-season 2030 --library FILE --snapshot SNAP
                                            [--reserve FILE ...] [--limit N] [--dry-run]
     python3 -m headshots.portraits.install --class-season 2030 --slots FILE [--dry-run]
@@ -70,6 +80,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from headshots.portrait_converter.converter import to_portrait
+from headshots.portrait_converter.framing import DEFAULT_FRAME_PROFILE, resolve_framing_profile
 from headshots.portraits import store
 from tools import portrait_pack, portrait_slots
 from tools.portrait_slots import PortraitSlotsError
@@ -455,7 +466,8 @@ def _write_receipt(path: Path, payload: Mapping[str, Any]) -> bool:
 def _write_plan_new(number: int, target: Path, manifest_path: Path, plan: list[dict],
                     report: dict, dry_run: bool, log_fn: Any, needs_id: list[str],
                     skipped_no_image: list[str], allocated: list[dict], needs_reason: str,
-                    receipt: tuple[Path, Mapping[str, Any]] | None = None) -> dict:
+                    receipt: tuple[Path, Mapping[str, Any]] | None = None,
+                    frame_profile: Any = DEFAULT_FRAME_PROFILE) -> dict:
     """Write a library/slots install plan: manifests, DDS, CSV and (library mode) the receipt."""
     if dry_run:
         if log_fn:
@@ -485,7 +497,8 @@ def _write_plan_new(number: int, target: Path, manifest_path: Path, plan: list[d
         except OSError:
             skipped_no_image.append(str(item["player_key"]))
             continue
-        texture = to_portrait(data, width=TEXTURE_SIZE, height=TEXTURE_SIZE, fmt=TEXTURE_FORMAT)
+        texture = to_portrait(data, width=TEXTURE_SIZE, height=TEXTURE_SIZE, fmt=TEXTURE_FORMAT,
+                              frame_profile=frame_profile)
         destination = target / dds_file
         written = not (destination.is_file() and destination.read_bytes() == texture)
         if written:
@@ -518,7 +531,8 @@ def _write_plan_new(number: int, target: Path, manifest_path: Path, plan: list[d
 
 
 def _install_library(number: int, root: Path, dry_run: bool, log_fn: Any, *, library: Any,
-                     snapshot: Any, reserve_paths: tuple[Path, ...], limit: Any) -> dict:
+                     snapshot: Any, reserve_paths: tuple[Path, ...], limit: Any,
+                     frame_profile: Any = DEFAULT_FRAME_PROFILE) -> dict:
     """Install a class using U2's existing-library allocator (`--library`, `--snapshot`)."""
     allocation = portrait_slots.plan_allocations(
         number, library, snapshot, reserve_paths=reserve_paths, limit=limit, dds_root=root,
@@ -572,11 +586,13 @@ def _install_library(number: int, root: Path, dry_run: bool, log_fn: Any, *, lib
         receipt_path = Path(store.portrait_root()) / f"{portrait_slots.RECEIPT_PREFIX}{number}.json"
         receipt = (receipt_path, {"season": number, "rows": allocation["rows"]})
     return _write_plan_new(number, target, manifest_path, plan, report, dry_run, log_fn, needs_id,
-                           skipped_no_image, allocated, "no eligible library slot", receipt=receipt)
+                           skipped_no_image, allocated, "no eligible library slot", receipt=receipt,
+                           frame_profile=frame_profile)
 
 
 def _install_slots(number: int, root: Path, dry_run: bool, log_fn: Any, *, slots: Any,
-                   library: Any, snapshot: Any) -> dict:
+                   library: Any, snapshot: Any,
+                   frame_profile: Any = DEFAULT_FRAME_PROFILE) -> dict:
     """Install a class from a precomputed slots file (`--slots` receipt JSON or pack CSV)."""
     slot_map = _load_slots(slots)
     rows = store.iter_class(number)
@@ -621,13 +637,14 @@ def _install_slots(number: int, root: Path, dry_run: bool, log_fn: Any, *, slots
         "skipped_no_image": skipped_no_image,
     }
     return _write_plan_new(number, target, manifest_path, plan, report, dry_run, log_fn, needs_id,
-                           skipped_no_image, allocated, "no slot in --slots")
+                           skipped_no_image, allocated, "no slot in --slots",
+                           frame_profile=frame_profile)
 
 
 def install(season: Any, *, id_range: tuple[int, int] | None = None, dry_run: bool = False,
             dds_root: Path | str | None = None, log_fn: Any = print, library: Any = None,
             snapshot: Any = None, reserve: Any = None, slots: Any = None,
-            limit: Any = None) -> dict:
+            limit: Any = None, frame_profile: Any = DEFAULT_FRAME_PROFILE) -> dict:
     """Install the class's approved portraits as a DDS pack; return the report (plan §2.9).
 
     For every portrait of `store.iter_class(season)` that `installable` accepts: convert
@@ -644,6 +661,11 @@ def install(season: Any, *, id_range: tuple[int, int] | None = None, dry_run: bo
     `portrait_manifest.csv` and installs the slot assigned to each `player_key` (validated against
     `library`/`snapshot` when given), refusing `id_range`, `reserve` and `limit`.
 
+    `frame_profile` selects the 512x512 framing profile passed to `to_portrait`: `"madden_portrait"`
+    by default (PROVISIONAL constants pending the Wave-0 vanilla export measurement, plan §2.6), or
+    `"legacy"`/`"default"`/`"none"`/`None` for the converter's old 5% headroom / 3% side margin
+    framing; an unknown name raises `ValueError` before any write.
+
     The report is `{season, installed, skipped_unapproved, needs_id, allocated, pack_dir, manifest,
     dry_run, skipped_no_image}`: `installed` counts the portraits this run added or refreshed in the
     pack (the number it would install, on a dry run), `skipped_unapproved` the class's rejected and
@@ -655,6 +677,8 @@ def install(season: Any, *, id_range: tuple[int, int] | None = None, dry_run: bo
     the pack manifest byte-identical. `dry_run` prints the plan and writes nothing.
     """
     number = _season(season)
+    # Validate the framing profile before any allocation or write (fail-closed, unknown -> ValueError).
+    resolve_framing_profile(frame_profile)
     root = Path(dds_root) if dds_root is not None else DEFAULT_DDS_ROOT
     target = pack_dir(number, root)
     manifest_path = target / MANIFEST_NAME
@@ -678,13 +702,13 @@ def install(season: Any, *, id_range: tuple[int, int] | None = None, dry_run: bo
         if reserve_paths:
             raise ValueError("install: --reserve cannot be combined with --slots")
         return _install_slots(number, root, dry_run, log_fn, slots=slots, library=library,
-                              snapshot=snapshot)
+                              snapshot=snapshot, frame_profile=frame_profile)
     if library is not None:
         if limits is not None:
             raise ValueError("install: --range cannot be combined with --library; library allocation "
                              "uses only existing eligible library IDs")
         return _install_library(number, root, dry_run, log_fn, library=library, snapshot=snapshot,
-                                reserve_paths=reserve_paths, limit=limit)
+                                reserve_paths=reserve_paths, limit=limit, frame_profile=frame_profile)
 
     rows = store.iter_class(number)
     used = _used_ids(root)
@@ -783,7 +807,8 @@ def install(season: Any, *, id_range: tuple[int, int] | None = None, dry_run: bo
         except OSError:
             skipped_no_image.append(str(item["player_key"]))
             continue
-        texture = to_portrait(data, width=TEXTURE_SIZE, height=TEXTURE_SIZE, fmt=TEXTURE_FORMAT)
+        texture = to_portrait(data, width=TEXTURE_SIZE, height=TEXTURE_SIZE, fmt=TEXTURE_FORMAT,
+                              frame_profile=frame_profile)
         destination = target / dds_file
         written = not (destination.is_file() and destination.read_bytes() == texture)
         if written:
@@ -835,7 +860,10 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python3 -m headshots.portraits.install",
         description="Install a draft class's reviewed portraits as a 512x512 BC3 DDS pack with a "
-                    "portrait_manifest.csv, allocating a portrait ID to each portrait without one.",
+                    "portrait_manifest.csv, allocating a portrait ID to each portrait without one. "
+                    "Framing defaults to the madden_portrait profile (PROVISIONAL constants pending "
+                    "the Wave-0 vanilla export measurement); --frame-profile legacy gives the old "
+                    "5% headroom / 3% side margin framing.",
     )
     parser.add_argument("--class-season", type=int, required=True, metavar="N",
                         help="the draft class season, e.g. 2030")
@@ -863,6 +891,11 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--slots", type=Path, default=None, metavar="FILE",
                         help="precomputed slots receipt JSON or pack portrait_manifest.csv assigning a "
                              "portrait ID to each player_key; no allocation is performed")
+    parser.add_argument("--frame-profile", default=DEFAULT_FRAME_PROFILE, metavar="NAME",
+                        help="512x512 framing profile: madden_portrait (default; PROVISIONAL constants "
+                             "from the one-portrait spike pending the Wave-0 vanilla export "
+                             "measurement) or legacy/none for the old 5%% headroom / 3%% side margin "
+                             "framing")
     return parser
 
 
@@ -871,7 +904,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         report = install(args.class_season, id_range=args.id_range, dry_run=args.dry_run,
                          dds_root=args.dds_root, library=args.library, snapshot=args.snapshot,
-                         reserve=args.reserve, slots=args.slots, limit=args.limit)
+                         reserve=args.reserve, slots=args.slots, limit=args.limit,
+                         frame_profile=args.frame_profile)
     except ValueError as exc:
         print(f"[portrait_install] {exc}", file=sys.stderr)
         return 2
@@ -885,6 +919,7 @@ if __name__ == "__main__":
 
 __all__ = [
     "DEFAULT_DDS_ROOT",
+    "DEFAULT_FRAME_PROFILE",
     "PLAYERS_DDS_SUBPATH",
     "MANIFEST_NAME",
     "MANIFEST_COLUMNS",
