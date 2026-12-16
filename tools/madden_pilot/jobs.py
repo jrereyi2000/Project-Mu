@@ -7227,7 +7227,10 @@ def _load_franchise(pilot, tile, save=None, folder=None, solo=False):
         wait_known(pilot, list(HUBS), LOAD_TIMEOUT)
     if save:
         _settle_hub_look(pilot)
-        _verify_loaded(pilot, save, folder or saves_dir())
+        save_folder = Path(folder) if folder else saves_dir()
+        # The tile loads the named save, not a run-ahead autosave: verify the hub against the
+        # named save's own header, never `_latest_save` (M-3316 LOW-10).
+        _verify_loaded(pilot, save, save_folder, disk=_save_header(save_folder / save))
     return solo_used
 
 

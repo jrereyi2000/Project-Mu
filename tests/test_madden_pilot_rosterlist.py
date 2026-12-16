@@ -528,8 +528,13 @@ def test_the_switch_menu_still_refuses_every_other_action(tmp_path, action):
 def test_no_saved_look_in_the_corpus_is_claimed_by_the_roster_list():
     """Every historical look keeps the class it had; the new entry claims none of them.
 
-    Measured over the corpus outside this wave's own live runs: 0 looks classify `ROSTER_LIST`,
-    and `INJURY_LIST` keeps exactly the injury looks it had (4 of them, all this wave's).
+    A frame the run recorded as `ROSTER_LIST` or `INJURY_LIST` (the pilot writes its own
+    classifier's answer) is a post-catalog look and is structurally skipped, the same rule as
+    `_corpus_claimed_route_screens` in `test_madden_pilot_playeredit.py`, so future live runs do
+    not trip the guard. The corpus holds 1,680 recorded `ROSTER_LIST` frames and 2 recorded
+    `INJURY_LIST` frames; over the remaining historical frames (recorded as something else) 0
+    classify `ROSTER_LIST` and 0 classify `INJURY_LIST`, so any historical misclassification still
+    fails.
     """
     import glob
     claimed, injury = [], []
@@ -538,6 +543,8 @@ def test_no_saved_look_in_the_corpus_is_claimed_by_the_roster_list():
         if _own_capture(run):
             continue
         doc = json.loads(Path(path).read_text())
+        if doc.get("screen") in ("ROSTER_LIST", "INJURY_LIST"):
+            continue                     # recorded as the screen: a post-catalog look
         frame = Frame(doc.get("png"), doc.get("words") or [], doc.get("lines") or [],
                       doc.get("size"))
         screen = classify(frame, CAT)
@@ -546,7 +553,7 @@ def test_no_saved_look_in_the_corpus_is_claimed_by_the_roster_list():
         elif screen == "INJURY_LIST":
             injury.append(path)
     assert claimed == [], claimed
-    assert injury == [], injury       # every injury look in the corpus is this wave's own
+    assert injury == [], injury
 
 
 @pytest.mark.skipif(not CORPUS.is_dir(), reason="data/pilot_runs is git-ignored and absent")
