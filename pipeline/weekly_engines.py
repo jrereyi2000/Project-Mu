@@ -131,7 +131,7 @@ def extract_done(folder, mode="weekly"):
 def load_status(folder):
     """The run's captures row status, or None."""
     import psycopg
-    from pipeline.load_capture import DSN
+    from pipeline.load_save import DSN
     with psycopg.connect(DSN) as conn:
         row = conn.execute("SELECT status FROM captures WHERE folder = %s",
                            (os.path.basename(os.path.normpath(folder)),)).fetchone()
@@ -140,7 +140,7 @@ def load_status(folder):
 
 def league_state():
     import psycopg
-    from pipeline.load_capture import DSN
+    from pipeline.load_save import DSN
     with psycopg.connect(DSN) as conn:
         return conn.execute("SELECT current_season, current_week FROM league_state WHERE id = 1").fetchone()
 
@@ -235,7 +235,7 @@ def record_gm_week_run(season, week, proposals, status, detail=None, log=log):
     """
     try:
         import psycopg
-        from pipeline.load_capture import DSN
+        from pipeline.load_save import DSN
         with psycopg.connect(DSN) as conn:
             cur = conn.cursor()
             cur.execute("SELECT to_regclass('gm_week_runs') IS NOT NULL")
@@ -268,7 +268,7 @@ def step_gm(season, next_stage=False):
     receipt = False                                # a WRITTEN receipt is never overwritten by a later failure
     try:
         import psycopg
-        from pipeline.load_capture import DSN
+        from pipeline.load_save import DSN
         from engines.gm_llm import flush, make_llm
         from engines.gm_personas import backfill_bios
         from engines.gm_trade_engine import run_stage_passes, run_week
@@ -361,7 +361,7 @@ def step_scouting(season):
     logs a warning. Returns the steps stored."""
     try:
         import psycopg
-        from pipeline.load_capture import DSN
+        from pipeline.load_save import DSN
         from engines import scouting_engine as se
         from engines.gm_llm import flush, make_llm
         llm = make_llm("scouting_notes")
@@ -414,7 +414,7 @@ def step_season_archive(season):
     the migration; a failure only logs a warning."""
     try:
         import psycopg
-        from pipeline.load_capture import DSN
+        from pipeline.load_save import DSN
         from engines import season_archive as sa
         with psycopg.connect(DSN) as conn:
             cur = conn.cursor()
@@ -442,7 +442,7 @@ def step_gm_hot_seat(season):
     rollover then sees the scores written. Optional, never stops the run."""
     try:
         import psycopg
-        from pipeline.load_capture import DSN
+        from pipeline.load_save import DSN
         from engines import gm_rollover
         with psycopg.connect(DSN) as conn:
             cur = conn.cursor()
@@ -475,7 +475,7 @@ def step_coach_hot_seat(season):
     warning."""
     try:
         import psycopg
-        from pipeline.load_capture import DSN
+        from pipeline.load_save import DSN
         from engines import coaching_carousel as cc
         reports = []
         with psycopg.connect(DSN) as conn:
@@ -567,7 +567,7 @@ def step_media_voters(season, week=None):
     never stops the week. Returns the scopes recorded."""
     try:
         import psycopg
-        from pipeline.load_capture import DSN
+        from pipeline.load_save import DSN
         from newsroom import award_ballots as ab
         if os.environ.get(MEDIA_VOTERS_ENV, "").strip().lower() == "off":
             return []
@@ -733,7 +733,7 @@ def step_season_ledger(season):
     migration or when a season isn't captured; a failure only logs a warning."""
     try:
         import psycopg
-        from pipeline.load_capture import DSN
+        from pipeline.load_save import DSN
         from engines import season_ledger as sl
         with psycopg.connect(DSN) as conn:
             cur = conn.cursor()
@@ -762,7 +762,7 @@ def step_scouting_season(season):
     out = {}
     try:
         import psycopg
-        from pipeline.load_capture import DSN
+        from pipeline.load_save import DSN
         from engines import fo_quality, scouting_engine as se
         with psycopg.connect(DSN) as conn:
             cur = conn.cursor()
@@ -805,7 +805,7 @@ def step_gm_rollover(season):
     used. Skipped when the GM migration isn't applied; a failure only logs a warning."""
     try:
         import psycopg
-        from pipeline.load_capture import DSN
+        from pipeline.load_save import DSN
         from engines.gm_llm import flush, make_llm
         from engines.gm_rollover import rollover
         with psycopg.connect(DSN) as conn:

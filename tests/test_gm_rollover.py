@@ -315,7 +315,7 @@ def test_hire_gm_without_a_reviewed_owner_uses_the_neutral_search(monkeypatch):
 
 def test_step_gm_next_stage(monkeypatch):
     """weekly_capture.step_gm(next_stage=True): the stage after the last one, only in the offseason."""
-    import pipeline.weekly_capture as wc
+    import pipeline.weekly_engines as wc
     from engines import gm_trade_engine as gte
     runs, logs = [], []
 

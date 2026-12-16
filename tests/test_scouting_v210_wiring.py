@@ -247,7 +247,7 @@ class _FakeConn:
 
 
 def _patch_step_scouting(done, editions_by_step, rewrite):
-    import pipeline.weekly_capture as wc
+    import pipeline.weekly_engines as wc
     cur = _ScriptedCur(editions_by_step)
     conn = _FakeConn(cur)
     patches = [
@@ -263,7 +263,7 @@ def _patch_step_scouting(done, editions_by_step, rewrite):
 
 
 def test_step_scouting_rewrites_only_edition_steps():
-    import pipeline.weekly_capture as wc
+    import pipeline.weekly_engines as wc
     done = [4, 21, 26]
     calls = []
 
@@ -281,7 +281,7 @@ def test_step_scouting_rewrites_only_edition_steps():
 
 
 def test_step_scouting_survives_a_rewrite_error():
-    import pipeline.weekly_capture as wc
+    import pipeline.weekly_engines as wc
     done = [21]
 
     def boom(c, ds, ed, llm):
@@ -299,7 +299,7 @@ def test_step_scouting_survives_a_rewrite_error():
 def test_step_scouting_commits_the_stored_steps_before_the_rewrite():
     """A SQL error inside the rewrite aborts its transaction; committing afterwards silently lost every step the
     catch-up had just stored."""
-    import pipeline.weekly_capture as wc
+    import pipeline.weekly_engines as wc
     order = []
 
     def rewrite(c, ds, ed, llm):
@@ -313,30 +313,6 @@ def test_step_scouting_commits_the_stored_steps_before_the_rewrite():
             stack.enter_context(p)
         wc.step_scouting(2036)
     assert order[0] == "commit" and order[-1] == "commit" and "rewrite" in order
-
-
-# ----------------------------------------------------------------------------------------- T-W4 ----
-def test_load_prospects_allocates_scanned_class_ids():
-    import pipeline.load_capture as lc
-    from pipeline.ingest_prospects import Prospect
-    from engines.scouting_value import prospect_key
-    prospects = [Prospect(projected_pick=1, full_name="QB One", position="QB", college="ALA", height="6'2\"",
-                          weight=220, age=22, overall_rating=88)]
-    cur = mock.MagicMock()
-    report = {}
-    ensure = mock.Mock(return_value={"allocated": 1, "renamed": 0, "collisions": 0})
-    with mock.patch("pipeline.ingest_prospects.load_prospects_from_csv", return_value=prospects), \
-         mock.patch("pipeline.draft_board.write_board", return_value=1), \
-         mock.patch.object(lc, "class_personality", return_value={"mode": "observe"}), \
-         mock.patch("engines.scouting_engine.relink", return_value={"linked": 0, "withdrawn": 0, "new": 0}), \
-         mock.patch("engines.prospect_ids.ensure_prospect_ids", ensure), \
-         mock.patch("os.path.exists", return_value=True), \
-         mock.patch("os.path.abspath", side_effect=lambda p: p), \
-         mock.patch("os.makedirs"), mock.patch("shutil.copyfile"):
-        assert lc.load_prospects(cur, "/tmp/scan", 2036, report) == 1
-    ensure.assert_called_once_with(cur, 2037, [{"prospect_key": prospect_key(2037, "QB One", "QB"), "pgid": None}],
-                                   "scan")
-    assert report["prospect_ids"] == {"allocated": 1, "renamed": 0, "collisions": 0}
 
 
 def test_collision_prospect_gets_no_report():
@@ -418,7 +394,7 @@ def test_catch_up_forwards_the_personality_context(monkeypatch):
 
 
 def test_step_scouting_forwards_the_reviewed_context(monkeypatch):
-    import pipeline.weekly_capture as wc
+    import pipeline.weekly_engines as wc
     seen = []
     conn, patches = _patch_step_scouting([21], {21: ["BOWLS"]}, lambda *a, **k: 1)
     ctx = {"universe_id": "mu:u"}

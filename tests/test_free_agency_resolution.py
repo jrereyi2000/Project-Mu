@@ -562,7 +562,7 @@ def test_p5loopd_in_season_street_fa_released_week_and_udfa_offers(tmp_path):
        lo.run(REGULAR_WEEK) for week 17 skips step_street_fa cleanly.
     4. lo.run(UDFA) stores UDFA offers (stage=UDFA, kind=UDFA, utility non-null, 0 OPEN rows).
     """
-    from pipeline import weekly_capture as wc
+    from pipeline import weekly_engines as wc
 
     conn, cur, snap, pgid_map, index, save = _p5loopd_fixture(tmp_path, season=2028)
     assert sum(1 for p in snap["players"] if p["status"] == "PracticeSquad") == 243
