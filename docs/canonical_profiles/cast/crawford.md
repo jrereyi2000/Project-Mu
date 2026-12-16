@@ -264,6 +264,85 @@ and "we're good."
 | Coach Delgado | coach | to win and to protect him | the next level | mentor |
 | Brianna Cole | later (2030–31) | — | — | not yet |
 
+## Romance (JR-approved 2026-12-16)
+
+**The pattern.** Picky; almost always has a girlfriend; each one ends
+cleanly, usually when football wins. The exception is junior year, the
+roster year.
+
+**The standing assumption.** With the women who end up in his orbit (not
+all women), he assumes she is at least somewhat into him. It is not
+God's-gift arrogance; it is statistics, and the irritating part is that
+he is usually right. It colours every one-sided read in this file: what he
+thinks she thinks of him starts from "she likes me," and the story lives
+in the gap when she doesn't, or does and doesn't care.
+
+**Why they end** (bible only, never stated on the page). The read he is
+best at on the field is the one he is worst at in a car. He decides out
+loud ("we're good") instead of asking. The work is hidden, so girlfriends
+see only the ease, and the ease is all he lets them see.
+
+**On the page in high school** he is 14 to 17: dates, texts, homecoming,
+parties, the phone layer and the fallout. Anything physical stays off
+the page.
+
+### The high-school run
+
+| Year | Who | Trope | Length | How it ends |
+|---|---|---|---|---|
+| **2027, Fr** (opening saga) | A senior girl in Davis's orbit (name TBD) | The unrequited crush on the older girl; she calls him "rook" and he lives on it for a week | — | She graduates. He is 14 and football wins |
+| **2028, So** (Book One) | A girl from **Mater Dei** (name TBD), met in a friend's kitchen at a party | The rival-school relationship; her friends roast her, his teammates roast him | Sep 2028 – Mar 2029 (~6 months) | He beats her school 49–42; she wears his hoodie to the party anyway. In March she ends it over the calendar, not the game: she is dating his schedule. Light, no lasting damage |
+| **2029, Jr** (Book Two) | **The roster** | The playboy era → the player gets played | The school year | See below |
+| **2030, Sr** (Book Three) | **Brianna Cole** | The relationship everyone else thinks is forever | ~9 months | See below |
+
+**Junior year: the roster.** Davis is gone in January 2029; the offense,
+the room and the "only clutch because of Davis" question land on him at
+16. He is single, scared, and his outlet is women: a roster of
+overlapping situationships, double-booked Fridays, ghosting, the same
+line sent to three girls, a group chat that knows more than any of them.
+His worst traits get louder — certain he has read everyone, deciding
+instead of asking, a hidden life. The secrecy the engine uses as a
+virtue (nobody sees the work) is the vice here (nobody sees the roster).
+Meanwhile, on the field, an undefeated, zero-interception season: the
+duality is the point. Not a dumpster fire, a constant toxic cycle.
+**It ends** when one girl runs his own playbook back on him and the
+screenshots go round the school — the first time he is on the wrong end
+of a read. He learns some of it, not all. Different from Davis: Davis is
+openly wanted and lies about nothing; Crawford's year is secretive and
+avoidant, which is what makes it toxic.
+
+**Senior year: Brianna.** Homecoming king and queen, the perfect couple;
+the school assumes forever. **Both of them are lukewarm, and each thinks
+the other is obsessed.** He thinks she is planning the WAG life and the
+endgame, and spends the year worrying about how to end it when he
+graduates without breaking her. She is privately in the same place. They
+agree completely about the relationship and neither has a clue. **She
+ends it, before he can:** *"I don't feel like what we had was real. I
+don't feel like you ever really let me in."* The takeaway, for him, is
+that she only ever got the surface. He is stung by being beaten to it
+before he is stung by the sentence; the sentence arrives later.
+
+### USC, 2031 onward (canon shape, unchanged)
+
+The college crowd; the eventual wife is one of the named women in it,
+and the reveal is JR's, by attaching a face. Spine, signature and tropes
+live in `series/ROMANCE_ARCS.md` and are not repeated here. Several
+girlfriends and at least one on/off relationship.
+
+### Trope rules for this file
+
+- **Reserved for the wife, never used before her:** the enemies →
+  begrudging friends → best friends → inseparable spine, the misread
+  instant spark, the half-puzzle, rivals/enemies to lovers in any form,
+  friends to lovers, and the shared weather (slow burn, mutual pining,
+  forced proximity).
+- **Not his at all:** Davis's chase-and-melt and "he changes for real for
+  her"; Franklin's yin-yang and she-falls-first.
+- **Realistic tropes only** (JR 2026-12-16): nothing that could not happen
+  in real life — no fake dating.
+- Each girlfriend gets her own one-sided entry; no high-school
+  relationship is written as practice for the wife.
+
 ## Arc — Book One
 
 - **Start:** the sophomore starter with the senior star; the offense is
@@ -298,4 +377,3 @@ and "we're good."
   is not a fame character yet in 2028).
 - The basketball/track load in Book One: keep the tri-sport schedule on the
   page, or keep it background?
-- Brianna's first appearance: Book Two (junior year) or the end of Book One?

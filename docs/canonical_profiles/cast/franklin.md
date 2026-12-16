@@ -164,3 +164,10 @@ portraits and the uniform bases live in the same folder.
 - Hair: short faded coils as above, or braids at some point in the series?
 - The grey hoodie is Malik's theft; do we want a second signature piece
   (the Saints cap, the good button-down)?
+- **Romance rewrite note (JR 2026-12-16, for Franklin's Romance section):**
+  `series/ROMANCE_ARCS.md` has two trope overlaps to fix — Franklin's
+  trope list includes **the half-puzzle**, which the table reserves for
+  Crawford; and his arc text uses Crawford's spine wording ("friction →
+  begrudging friends → the friendship neither names"). Franklin's spine is
+  plain friends to lovers. No trope may repeat between a character's
+  earlier relationships and any endgame.

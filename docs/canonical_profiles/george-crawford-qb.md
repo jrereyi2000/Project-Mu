@@ -150,8 +150,10 @@ cornerstone trait-cap expansion beyond five is built) and
   Saturdays (paid, kids adore him, he is somehow better with
   eight-year-olds than with reporters). Eggs he reliably overcooks.
   Video-game losses to June that get appealed to the household court.
-- **Romantic life (`FIXED-JR` shape):** not a womanizer like Davis — he
-  is picky, and he has a habit of having a girlfriend: serially,
+- **Romantic life (`FIXED-JR` shape; junior-year exception JR 2026-12-16):**
+  not a womanizer like Davis — except junior year (2029–30), the roster
+  year of toxic situationships after Davis leaves (see `cast/crawford.md`
+  § Romance) — he is picky, and he has a habit of having a girlfriend: serially,
   briefly, ending each cleanly when football takes priority, which is
   often. Senior year he has a girlfriend (draft name **Brianna Cole**,
   retained `INVENTED-DRAFT` from v0.2 — vetoable) — and per JR's ruling
@@ -449,9 +451,10 @@ which makes him genuinely angry for a week, because it makes the hardest
 decision of his life sound like an accident of his parents' twenties.
 **He signs in December 2030 and enrols in January 2031.**
 
-**Brianna.** She ends it before he leaves, cleanly, as JR ruled — and she
-says the ordinary true thing rather than the noble one: *"Don't make this
-about me. I'm not moving to Los Angeles and I'm not asking you to stay."*
+**Brianna.** She ends it before he leaves, cleanly, as JR ruled — both of
+them lukewarm, each sure the other is obsessed (JR 2026-12-16; supersedes
+the earlier Los Angeles line): *"I don't feel like what we had was real.
+I don't feel like you ever really let me in."*
 He is unbothered in a way that reads as cold and isn't; he is simply
 already certain, and eleven months of evidence say his certainty has been
 right about everything except people.
