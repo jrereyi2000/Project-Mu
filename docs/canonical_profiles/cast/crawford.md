@@ -39,15 +39,46 @@ that the room eventually empties and the standard has to become his own.
 
 ## Appearance
 
-**Defined by JR's base image, 2026-12-14.** Base 20s preview:
-[`appearances/characters/crawford/previews/crawford_base_20s.webp`](../appearances/characters/crawford/previews/crawford_base_20s.webp)
-(the full-resolution master `sheet/crawford_base_20s.png` is local and
-git-ignored).
+**Defined by JR's base image, 2026-12-14. The generated sheet is the
+source of truth** (JR, 2026-12-16): the text below describes it and never
+overrides it. Sheet: `appearances/characters/crawford/previews/`, using
+`crawford_base_10s/20s/30s.webp` and `crawford_full_body_10s/20s.webp`
+(the full-resolution masters in `sheet/` are local and git-ignored).
+*Likeness section approved by JR 2026-12-16.*
 
-- **Known physical facts:** 6'2", 178 lb as a sophomore (Fr 6'0"/160 →
-  So 6'2"/178 → Jr 6'3"/192 → Sr 6'4"/204 → adult 6'4"/232).
-- **Dress:** clean, understated, school colors off the field; no flash.
-- **No invented face-level detail.** Everything face-level is JR's image.
+- **Height / weight arc:** Fr 6'0"/160 → **So 6'2"/178 (Book One)** → Jr
+  6'3"/192 → Sr 6'4"/204 → adult 6'4"/232.
+- **Build, young (`full_body_10s`, age 18; Book One is younger still):**
+  long and lean, all limbs. A narrow waist, long arms, defined but slight
+  shoulders, and a chest that hasn't filled in. He's a lanky kid playing
+  absurdly big. At 15 in Book One he's narrower than the sheet: the
+  frame is there and the weight isn't.
+- **Build, adult (`full_body_20s`, 22 and on):** the same long frame,
+  filled in. Broad, capped shoulders, thick arms and forearms, a full
+  chest, and a clear V-taper to a waist that stays narrow. Long legs. An
+  athlete's build that never looks heavy, which is how 232 lb carries on
+  6'4". The body changes most between the senior year and the USC years.
+- **Face:** oval, sharpening into a defined, angular jaw with age. Strong,
+  straight, dark brows set low. Straight nose, full lips, relaxed closed
+  mouth. A faint scatter of freckles across the nose and upper cheeks,
+  most visible young.
+- **Skin:** light-to-medium brown, warm golden undertone.
+- **Eyes:** light hazel-brown, slightly hooded. His resting look is level
+  and unbothered, and people read it as calm or cocky depending on the
+  scoreboard.
+- **Hair:** close-cropped brushed waves with a sharp, squared edge-up,
+  kept short. The same cut at every age.
+- **Facial hair:** none in Book One. From his twenties, a neat chin goatee
+  and a faint mustache.
+- **Posture and movement:** stands square and still, arms loose, doesn't
+  fidget. Walks like he knows where he's going and isn't in a hurry.
+- **Visual anchors:** the waves and squared edge-up; the low, straight
+  brows; the light hazel eyes; the freckles; the long-limbed frame; the
+  goatee from his twenties.
+- **Age variants:** 10s (the sheet is 18; play Book One at 15,
+  clean-shaven and narrower), 20s (USC and the Panthers), 30s (the
+  veteran).
+- **Dress:** see the style profile (next section, in progress with JR).
 - **Approved reference image:** `previews/crawford_base_20s.webp` ·
   **Avatar status:** none
 

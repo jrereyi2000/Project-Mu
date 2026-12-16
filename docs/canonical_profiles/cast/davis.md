@@ -27,18 +27,21 @@ anyone.
 
 ## Names
 
-- **Full name / goes by:** Trey'mane Davis / Trey'mane; "Trey" only to his
-  mother and Terrell Johnson
-- **Short forms:** "T" (team), "Trey" (inner circle)
-- **Locker-room / friends' name:** T
+- **Full name / goes by:** Trey'mane Davis / Trey'mane; "Trey" to friends
+  and family
+- **Short forms:** "Trey" (friends, family, teammates). **No "T"**: that is
+  Terrell "T" Johnson's name alone (JR, 2026-12-16).
+- **Locker-room / friends' name:** Trey
 - **Media / fan primary:** **"Six"** — level 4, widely used but not
   synonymous. Planned, not yet in use. Origin: he wears 8 as a freshman
   (2029); he switches to **6** for his sophomore season (2030), and after
   a scoring run a fan account posts "every time he touches it, it's six."
   The nickname is gated on the performance, not the number alone; first
-  use TBD (sophomore or junior year). Family still calls him Trey/T.
-- **Media / fan secondaries:** none yet — "Trey" and "T" carry him until
-  the gate.
+  use TBD (sophomore or junior year). Family still calls him Trey.
+- **Media / fan secondaries:** **"TD"** (JR, 2026-12-16; from JR's original
+  seed, "Trey'mane (TD) Davis is living up to his nickname"). Initials and
+  touchdowns. Fans and media only; friends and family never use it.
+  `FIXED-JR`.
 - **Number nickname:** "Six" (from 2030, if the run happens).
 - **Numbers:** college **8** (2029 freshman), **6** (2030 sophomore); pro 6 (likely).
 - **Status:** planned (JR-approved direction)
