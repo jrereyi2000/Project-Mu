@@ -7,7 +7,7 @@ badge, also from a phone on the home network.
 - Tables: every table and view in the public schema, with columns, sorted / filtered / paginated rows,
   and cell edits on base tables by primary key (generated and key columns can't be edited).
 - Endpoints: every route of the FastAPI app. Docs: PROJECT_SPEC.md and the other spec docs as Markdown.
-- Jobs: the weekly runs started on demand (pipeline/weekly_capture.py), one at a time, in their own
+- Jobs: the weekly runs started on demand (pipeline/weekly_engines.py), one at a time, in their own
   process session so an API reload doesn't stop them: scan_week (full run with articles),
   backfill_week (the same, no articles), game_scan (every game of last week, --mode games), each
   optionally resuming a stopped run folder. Records, logs and exit codes in captures/jobs/.
@@ -72,7 +72,7 @@ class StateIn(BaseModel):
 def resumable_runs(loaded, limit=15):
     """Weekly-run folders (captures/<run>/weekly_run.log) not loaded yet, newest first, with how far they
     got. A run that stopped before its load has no captures row, so the folders are the list."""
-    from pipeline.weekly_capture import CAPTURES, capture_done, extract_done, folder_mode
+    from pipeline.weekly_engines import CAPTURES, capture_done, extract_done, folder_mode
     out = []
     for name in sorted(os.listdir(CAPTURES), reverse=True):
         folder = os.path.join(CAPTURES, name)
@@ -853,7 +853,7 @@ def job_command(kind, resume=None, week=None):
         if week is not None:
             args.extend(["--week", str(week)])
         return args
-    args = [sys.executable, "-u", "-m", "pipeline.weekly_capture", *JOB_KINDS[kind][1]]
+    args = [sys.executable, "-u", "-m", "pipeline.weekly_engines", *JOB_KINDS[kind][1]]
     return args + (["--resume", resume] if resume else [])
 
 
