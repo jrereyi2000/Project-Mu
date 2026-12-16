@@ -1,6 +1,7 @@
 # Dynamic Presentation Mod — Exploration Plan
 
 **Status:** proposed research; no implementation or feasibility claim.
+**Archived:** moved to `docs/_archive/`; superseded by [`OWNED_PRESENTATION_MOD_PLAN.md`](../in_progress/OWNED_PRESENTATION_MOD_PLAN.md).
 **Date:** 2026-11-01.
 **Objective:** determine whether one permanently installed presentation `.fbmod` can select each game's broadcast and atmosphere from Mu's decisions without changing packs or restarting Madden. Determine separately whether this can work without reloading the franchise.
 
