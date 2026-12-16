@@ -1,5 +1,8 @@
 # V3 dossier evaluation — 2026-10-30
 
+> **Moved to `docs/done/` on 2026-12-16 (housekeeping, `orchestrator-19`):** cancelled by JR 2026-11-12.
+
+
 > **Status (2026-11-12): cancelled by JR.** Production articles stay on the ReAct/tool-call path;
 > the dossier evaluation and the P8-05 paired matrix are not being run. The `newsroom/db_tools.py`
 > corrections from P8-04 are retained because the leaderboard, metric-scope and record-book fixes

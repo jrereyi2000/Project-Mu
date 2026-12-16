@@ -10,7 +10,7 @@
 - As built (U1, deviation from §2.5): the corpus found that pressers after losses and blowout losses are *longer* than after wins (13.1 and 13.5 questions vs 10.9), with fewer follow-ups after a blowout (5.8% vs 14.6%), so the first-guess penalties would have shortened bad-loss pressers below what real rooms did. U4's constants are therefore: `BASE_PATIENCE` 14, win +1, tie 0, loss 0, blowout loss −1, losing streak beyond 2 −1/game, hot seat −2, temperament `(t − 5) × 0.5`, clamped `[6, 20]`. `MAX_QUESTIONS` **stays 25** (D1 names it as a safety rule) although the corpus proposed 28 (observed maximum 27); the cap binds on about the longest 1% of pressers. `MAX_FOLLOW_UPS_IN_A_ROW` stays 2.
 - As built (U3): the team line also carries `pass_yards`/`rush_yards`, and transaction player names are seeded into `names` so the checker sees them. The checker additionally validates bare records ("we're 6-2"), division records, "held them to N points", "lost by N points" and averaging claims against the season averages. U6 must add the cast's attendee display names to `sheet["names"]` before freezing the sheet.
 - As built (U2): playoff interest is `max(formula, round floor)`, read literally as a floor.
-**Builds on:** [`V2_MASTER_PLAN.md`](../in_progress/V2_MASTER_PLAN.md) §5 (ingest runs on the save made after Advance Week), §5.3.2 (interactive latency boundary), §6 V2.0 ground rules and V2.2; [`V3_STUDIO_PLAN.md`](../in_progress/V3_STUDIO_PLAN.md) §7 and its ownership table (V3 reads approved quotes); [`AGENT_WIRE_VOICE_PLAN.md`](AGENT_WIRE_VOICE_PLAN.md) U1 (person keys, writer relationships); [`PERSONALITY_PLAN.md`](../in_progress/PERSONALITY_PLAN.md) phases 1–3, the personality core, §4.7 and §5.1 (D8–D12); [`PERSONALITY_RELATIONSHIPS_PLAN.md`](../done/PERSONALITY_RELATIONSHIPS_PLAN.md) §0b (consumer decisions), §2.1 (`relationship_context`, `append_events`) and §2.2 (event envelope), which owns trust; [`FRONT_OFFICE_INBOX_PLAN.md`](../done/FRONT_OFFICE_INBOX_PLAN.md) (V2.9, being revised in parallel; builds first); PROJECT_SPEC §2.1 (excitement and its projection), §2.14 (game scripts), §2.19 (hot seat), §4.6b (franchise API), §7.2 (beat reporting), §7.7 (agent memory), §7.11 (personas).
+**Builds on:** [`V2_MASTER_PLAN.md`](../done/V2_MASTER_PLAN.md) §5 (ingest runs on the save made after Advance Week), §5.3.2 (interactive latency boundary), §6 V2.0 ground rules and V2.2; [`V3_STUDIO_PLAN.md`](../done/V3_STUDIO_PLAN.md) §7 and its ownership table (V3 reads approved quotes); [`AGENT_WIRE_VOICE_PLAN.md`](AGENT_WIRE_VOICE_PLAN.md) U1 (person keys, writer relationships); [`PERSONALITY_PLAN.md`](../done/PERSONALITY_PLAN.md) phases 1–3, the personality core, §4.7 and §5.1 (D8–D12); [`PERSONALITY_RELATIONSHIPS_PLAN.md`](../done/PERSONALITY_RELATIONSHIPS_PLAN.md) §0b (consumer decisions), §2.1 (`relationship_context`, `append_events`) and §2.2 (event envelope), which owns trust; [`FRONT_OFFICE_INBOX_PLAN.md`](../done/FRONT_OFFICE_INBOX_PLAN.md) (V2.9, being revised in parallel; builds first); PROJECT_SPEC §2.1 (excitement and its projection), §2.14 (game scripts), §2.19 (hot seat), §4.6b (franchise API), §7.2 (beat reporting), §7.7 (agent memory), §7.11 (personas).
 
 **Words used here.** An *agent* is a persona with an agentic interface: a writer, a coach, later a player, each with its own prompt, memory and personality, taking turns. The *subject* is the person at the podium (a head coach in this plan). A subject is either *user-controlled* (a persona JR controls; today that means the head coach of a team in the franchise registry's `user_teams`) or an *AI agent*.
 
@@ -568,7 +568,7 @@ Run with `pytest -m "not integration" tests/test_press_*.py tests/test_agent_mem
 
 ## 5. Work breakdown
 
-Shared files (orchestrator only, never owned by a unit): `PROJECT_SPEC.md`, `Mu_Network/PROJECT_SPEC.md`, this plan, `CLAUDE.md`, `docs/in_progress/V2_MASTER_PLAN.md`.
+Shared files (orchestrator only, never owned by a unit): `PROJECT_SPEC.md`, `Mu_Network/PROJECT_SPEC.md`, this plan, `CLAUDE.md`, `docs/done/V2_MASTER_PLAN.md`.
 
 ### U1: Press conference corpus (research spike)
 
@@ -721,7 +721,7 @@ No path appears twice.
 - **New §7.14 Press Conferences:** agents, the coach's picks and the safety rules, patience, reporters' judgments, the line checker and retries, the runner, the CLI, compute and model routing (`LLM_PROVIDER_PRESS`, `PRESS_MODEL`, `PRESS_WORKERS`, `PRESS_REPOLL`), `approved_quotes` as the V3 interface, and room for player pressers.
 - **The V2.9 inbox section:** the `PRESS` kind.
 - **`Mu_Network/PROJECT_SPEC.md`:** the Game Center's podium button and panel.
-- **`docs/in_progress/V2_MASTER_PLAN.md` V2.2:** status and link.
+- **`docs/done/V2_MASTER_PLAN.md` V2.2:** status and link.
 
 ## 8. Decisions taken
 

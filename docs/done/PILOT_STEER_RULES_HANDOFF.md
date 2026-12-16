@@ -1,5 +1,8 @@
 # Pilot steering rules: what is code, what is a hand-off
 
+> **Moved to `docs/done/` on 2026-12-16 (housekeeping, `orchestrator-19`):** handoff note, archived.
+
+
 JR, 2026-11-13, after the v0.43 halftime run and the `/steer` skill: which parts of the steering
 rules can be decided **without the model in the loop**, and which of those still need to land.
 

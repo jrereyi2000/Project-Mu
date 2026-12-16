@@ -1,7 +1,7 @@
 # Project Mu: Madden Pilot and Tuning Plan
 
 **Status:** approved by JR (2026-10-30); waves 0–2 built and merged (all five units). Moved to `docs/done/` 2026-11-08. The first live `sim-season` run and a real supersim-loop iteration remain to do with JR's OK — both are follow-ups in `docs/FOLLOW_UPS.md`.
-**Builds on:** [`V2_MASTER_PLAN.md`](../in_progress/V2_MASTER_PLAN.md) §8.1 route 2 (UI automation from Windows); [`MOD_BUILDER_PLAN.md`](../done/MOD_BUILDER_PLAN.md) (tuning mods are built with `tools/mod_builder`); [`PROGRESSION_PLAN.md`](../in_progress/PROGRESSION_PLAN.md) (Project Mu's own progression engine); PROJECT_SPEC §1.1 (`madden_capture.py`, `pipeline/save_reader/`, `pipeline/load_save.py`).
+**Builds on:** [`V2_MASTER_PLAN.md`](../done/V2_MASTER_PLAN.md) §8.1 route 2 (UI automation from Windows); [`MOD_BUILDER_PLAN.md`](../done/MOD_BUILDER_PLAN.md) (tuning mods are built with `tools/mod_builder`); [`PROGRESSION_PLAN.md`](../done/PROGRESSION_PLAN.md) (Project Mu's own progression engine); PROJECT_SPEC §1.1 (`madden_capture.py`, `pipeline/save_reader/`, `pipeline/load_save.py`).
 
 **Goal:** two agents that let Madden run experiments while JR is away.
 - **Gameplay agent ("pilot"):** drives Madden 27 on the PC. It reads the screen, knows the menus and presses keys. It can launch the game with a mod pack, check that mods loaded, change a setting, and sim games or a whole season on a franchise save, then quit and leave the save for us to read.
@@ -248,7 +248,7 @@ Shared files (orchestrator only, never owned by a unit): `PROJECT_SPEC.md`, this
 ### U5: Progression fit, supersim loop, `/tune` skill
 
 - **Owns:** `engines/tuning/progression_fit.py` (new), `engines/tuning/supersim_loop.py` (new), `.claude/skills/tune/SKILL.md` (new), `tests/test_tuning_loop.py` (new)
-- **Reads:** this plan §2.4, §2.5; U4's code; `engines/progression.py`; `docs/in_progress/PROGRESSION_PLAN.md` targets; `tools/mod_builder/` CLI; `docs/reference/MOD_BUILDING.md`
+- **Reads:** this plan §2.4, §2.5; U4's code; `engines/progression.py`; `docs/done/PROGRESSION_PLAN.md` targets; `tools/mod_builder/` CLI; `docs/reference/MOD_BUILDING.md`
 - **Depends on:** U4 (and U3's CLI through lazy imports only)
 - **Done when:** `progression_fit` on a snapshot writes `data/tuning/progression_fit.json` and a report. `supersim_loop` runs one mocked iteration end to end and refuses without ebx.
 - **Verify:** `pytest -m "not integration" tests/test_tuning_loop.py` passes. `python3 -m engines.tuning.progression_fit /tmp/s.json --seasons 3 --budget 20` writes the fit.

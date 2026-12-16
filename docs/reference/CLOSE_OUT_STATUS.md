@@ -113,7 +113,7 @@ and merged but not re-checked after later changes.
 
 **Evidence**
 
-- **P0-1** — `PROJECT_SPEC.md` §1 states the revision; `docs/in_progress/V2_MASTER_PLAN.md:392-403` carries the
+- **P0-1** — `PROJECT_SPEC.md` §1 states the revision; `docs/done/V2_MASTER_PLAN.md:392-403` carries the
   "Revised (JR, 2026-11-08): tuning happens *before* 2026 week 1" block and links the checklist.
 - **P0-2** — `docs/reference/TUNING_ACCEPTANCE_THRESHOLDS.md` exists with §0 (§0 the two audits), §1 scoring,
   §2 nflverse 2015–2025 decision rates, §4 "not yet computable", §5 "rejected as gates", §7 decisions;
@@ -252,7 +252,7 @@ and merged but not re-checked after later changes.
 | `PROGRESSION_PLAN.md` | stays until P3 signs / P6 applies | IMPLEMENTED as state — still in `docs/in_progress/` |
 | `SEASON_CONTINUITY_PLAN.md` | `done/` | IMPLEMENTED — in `docs/done/` |
 | `V2_MASTER_PLAN.md` | stays until P7 | IMPLEMENTED as state — still in `docs/in_progress/` |
-| `FRESH_SAVE_STRATEGY_NOTES.md` | `done/` or delete | **NOT FOUND** — still `docs/in_progress/FRESH_SAVE_STRATEGY_NOTES.md` |
+| `FRESH_SAVE_STRATEGY_NOTES.md` | `done/` or delete | **NOT FOUND** — still `docs/done/FRESH_SAVE_STRATEGY_NOTES.md` |
 | `V3_STUDIO_PLAN.md`, `V3_DOSSIER_EVALUATION.md`, `DYNAMIC_PRESENTATION_*` | stay (checkpoint 2) | IMPLEMENTED as state |
 
 ---

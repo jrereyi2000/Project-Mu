@@ -5,7 +5,7 @@ is disabled. Use tools.dossier_pilot for the isolated, matched-settings pilot:
   DATABASE_URL=<scratch DSN> python -m tools.dossier_pilot --week 21
   DATABASE_URL=<scratch DSN> python -m tools.dossier_pilot --live --budget-usd <remaining ceiling> --week 21
 
-Reference: docs/in_progress/V3_STUDIO_PLAN.md section 4 and V3_DOSSIER_EVALUATION.md.
+Reference: docs/done/V3_STUDIO_PLAN.md section 4 and V3_DOSSIER_EVALUATION.md.
 Legacy dry runs do not establish historical cutoff or writer-continuity parity.
 """
 import argparse

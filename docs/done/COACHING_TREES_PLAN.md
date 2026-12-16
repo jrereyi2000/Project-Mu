@@ -231,7 +231,7 @@ Run with `pytest -m "not integration" <files>`. No integration tests.
 
 ## 5. Work breakdown
 
-Shared files (orchestrator only, never owned by a unit): `PROJECT_SPEC.md`, this plan, `CLAUDE.md`, `docs/in_progress/PERSONALITY_PLAN.md`.
+Shared files (orchestrator only, never owned by a unit): `PROJECT_SPEC.md`, this plan, `CLAUDE.md`, `docs/done/PERSONALITY_PLAN.md`.
 
 ### U1: Direction on mentorship ties
 

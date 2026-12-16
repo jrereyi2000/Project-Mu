@@ -1,5 +1,5 @@
 """
-Progression save pass (docs/in_progress/PROGRESSION_PLAN.md §3 and phase D; V2_CORE_BUILD_PLAN.md §2.4, U9).
+Progression save pass (docs/done/PROGRESSION_PLAN.md §3 and phase D; V2_CORE_BUILD_PLAN.md §2.4, U9).
 
 Turns run_progression's result rows and a reader-v4 snapshot (pipeline/save_reader/pc_save_reader.mjs) into one
 save_writer.mjs edits document:

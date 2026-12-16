@@ -2,7 +2,7 @@
 
 > Written 2026-11-13 by `claude-opus-5-5 (portrait-aging)` at JR's request (board M-1400 item 1, M-1401).
 > This is research only. It is not a plan, and no code, PC or database was touched.
-> Sources: [`MADDEN_COACH_RECORDS.md`](MADDEN_COACH_RECORDS.md) §4.2, [`V2_MASTER_PLAN.md`](../in_progress/V2_MASTER_PLAN.md) §10,
+> Sources: [`MADDEN_COACH_RECORDS.md`](MADDEN_COACH_RECORDS.md) §4.2, [`V2_MASTER_PLAN.md`](../done/V2_MASTER_PLAN.md) §10,
 > `PROJECT_SPEC.md` §2.20 (headshots) and the coach portrait pack note, [`OPEN_DECISIONS.md`](OPEN_DECISIONS.md) P8-15.
 
 **The question:** can a player's headshot or portrait be aged as he gets older, as part of the season-beginning flow?

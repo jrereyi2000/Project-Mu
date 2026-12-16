@@ -4,7 +4,7 @@ Offline only: the saved week-21 pilot packet supplies the exact values (Darby 13
 Galloway 153, DuVall 138; Mendoza's +47% interceptions per game; the stale 27 receiving-TD
 record row) and every database touch is a fake cursor or a patched reader.
 
-Three defects (docs/in_progress/V3_DOSSIER_EVALUATION.md lines 119-133):
+Three defects (docs/done/V3_DOSSIER_EVALUATION.md lines 119-133):
 1. A leaders list ordered by interceptions was the packet's only source of tackle numbers, so
    its first row (Darby, 132) was written as the team tackle leader; Galloway (153) led.
 2. A QB scheme split printed `interceptions: 0.6` / `+47%` with no unit and no pressure

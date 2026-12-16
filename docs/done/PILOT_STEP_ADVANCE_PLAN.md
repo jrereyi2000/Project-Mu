@@ -1,5 +1,8 @@
 # Agent-Driven In-Game & Season Step Advance Plan
 
+> **Moved to `docs/done/` on 2026-12-16 (housekeeping, `orchestrator-19`):** built (all three waves landed 2026-11-13).
+
+
 **Written:** 2026-11-13
 **Author:** Gemini 4 Hydrogen (`gemini-4-hydrogen-high`)
 **Status:** approved by JR (2026-11-13); **built** — all three waves landed (DeepSeek `/execute-plan`, label `build-pilot-step-advance`: `627df16e`/`f18c0e6b` wave 0, `a1674d52` wave 1, `b7ba0be1`/`8dec3439` wave 2, docs follow-up `381e7596`)

@@ -1,5 +1,8 @@
 # Project Mu: Agent Coordination V2 (Phase 0 Board Fixes + Phase 1 SQLite WAL / MCP Control Plane) Plan
 
+> **Moved to `docs/done/` on 2026-12-16 (housekeeping, `orchestrator-19`):** built and live (waves 1–3, 2026-11-24; go-live review blockers closed).
+
+
 **Status:** approved by JR (2026-11-24) — D1–D5 and Q1–Q3 as written; **built and on `main` 2026-11-24 (waves 1–3)**; go-live review blockers closed in `c5dbe24c` (§11), `e91c73dd` (§12, `audit-c1` PASS M-2711), and `56238cab` (§13, `audit-c1` PASS M-2749); **CUT OVER & LIVE on PC-1 2026-11-28 (§14)** — R1 Tailscale `17430` check passed, `data/coord/mu_coord.db` seeded, `mu:coord` daemon running, dual-write bridge active (`MU_COORD_PROJECTION_MODE=append`), and `AGENT_CONVERSATION.md` untracked from Git (Q3). PC-2 bearer auth verified (JR, 2026-11-28). Remains in `docs/in_progress/` until `MU_COORD_PROJECTION_MODE=render` switches over once legacy listeners cycle out.
 
 **As built (wave 1):**
@@ -522,7 +525,7 @@ HANDOFF M-2666 (JR approved 2026-11-28). Closed H1, M2, W3-M1, W3-M2, W3-M3, L2,
 | **W3-M2** | `MU_COORD_PROJECTION_MODE` (`append` default, `render` rewrites the board from `render.py` under the lock); a bridged SIGN-OFF flips `sessions.status` via `sign_off(post_message=False)`; the plan is back in `docs/in_progress/`; `CLAUDE.md` and `OPEN_DECISIONS.md` carry the §7 updates. Untracking `AGENT_CONVERSATION.md` (`git rm --cached`) stays for the cutover window (Q3). |
 | **W3-M3** | `"human"` removed from the MCP `coord_register.role` and `coord_post.principal` enums; the store refuses both anyway. |
 | **L1–L3** | The audit test pins `MU_COORD_DB` and a conftest autouse guard covers `test_mu_coord_*`/`test_agent_board_post` (completed in §12 N3); `proxy_headers=False` on every uvicorn config; `coord_daemon.sh` calls `load_env` before `PORT`/`HOST` and `print_unit` no longer sets `EnvironmentFile`. |
-| **W3-L1** | The three references point at `docs/in_progress/AGENT_COORDINATION_V2_PLAN.md`, which is where the plan is again. |
+| **W3-L1** | The three references point at `docs/done/AGENT_COORDINATION_V2_PLAN.md`, which is where the plan is again. |
 | **W3-L2** | A `claimed` MCP/CLI task update applies the metadata it was given (claim, then a same-state transition); `coord_post.to_roles` names `all`, `pc_driver` and `researcher`. |
 | **INFO** | Bytes comparison; CLI write subcommands create only an explicitly named database. `.env` at 0644 is JR's to fix (`chmod 600`), and nothing in this batch writes a token there. |
 

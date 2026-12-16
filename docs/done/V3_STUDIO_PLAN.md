@@ -1,5 +1,8 @@
 # Project Mu: V3 Studio Plan — Cloud Media & Conversational Personas
 
+> **Moved to `docs/done/` on 2026-12-16 (housekeeping, `orchestrator-19`):** superseded — the V3 cloud-media/dossier approach was cancelled by JR 2026-11-12 (production articles stay on the ReAct/tool-call path).
+
+
 **Status (2026-10-30):** JR approved separating this work from V2 and committing a portable plan for continuation on the desktop. Architecture direction is approved; production implementation, provider selection, quality, throughput, and budget fit remain to be validated.
 **Scope:** Deterministic writing dossiers, Colab batch media, evaluation, multi-speaker audio, draft videos, writer/visual LoRAs, and Napper personality enhancements.
 **Related plans:** [V2 franchise operating system](./V2_MASTER_PLAN.md), [PC migration infrastructure](../done/PC_MIGRATION_PLAN.md), [season continuity](./SEASON_CONTINUITY_PLAN.md), league-context work (locate its current implementation; no standalone `LEAGUE_CONTEXT_PLAN.md` was found at this split), and [personality system](./PERSONALITY_PLAN.md).
@@ -272,7 +275,7 @@ Keep standard bot/system transaction cards for canonical event visibility. Perso
 
 ### Starting the next chat
 
-Tell the desktop agent: **Read `PROJECT_SPEC.md`, then `docs/in_progress/V3_STUDIO_PLAN.md`, especially §4, §5, and §8. Continue the V3 studio planning/validation work; do not assume the Colab performance estimates or production migration are proven. Preserve V2's fresh-2034 readiness gate and keep `madden_2036` read-only.**
+Tell the desktop agent: **Read `PROJECT_SPEC.md`, then `docs/done/V3_STUDIO_PLAN.md`, especially §4, §5, and §8. Continue the V3 studio planning/validation work; do not assume the Colab performance estimates or production migration are proven. Preserve V2's fresh-2034 readiness gate and keep `madden_2036` read-only.**
 
 The original conversation occurred on 2026-10-30 and progressed from using spare Colab credits for multimedia to broad dossier-based text offload, then Napper personalities, then this approved V2/V3 split. Earlier suggestions to keep national articles permanently on Gemini were superseded as JR relaxed media latency. No model, exact budget, automated Colab connection, or universal tool-free quality outcome has yet been validated.
 

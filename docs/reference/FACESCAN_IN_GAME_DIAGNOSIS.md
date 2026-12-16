@@ -2,7 +2,7 @@
 
 **Written 2026-11-28 by `facescan-ingame-capture` (DeepSeek), after the first in-game pass on PC-1.**
 **Audience:** the next builder or auditor who has to find out why the built faces do not look like their targets in Madden.
-**Read with:** [`CYBERFACE_TIER_T_PLAN.md`](../in_progress/CYBERFACE_TIER_T_PLAN.md) (the design and its risk table),
+**Read with:** [`CYBERFACE_TIER_T_PLAN.md`](../done/CYBERFACE_TIER_T_PLAN.md) (the design and its risk table),
 [`MOD_INSTALL.md`](../MOD_INSTALL.md) (the pack, the launch route, and the 2026-11-28 run record),
 [`MOD_BUILDING.md`](MOD_BUILDING.md) §8 (what a game patch breaks in a mod), and
 [`OPEN_DECISIONS.md`](OPEN_DECISIONS.md) **D46** (the 0.32 floor) and **D101** (AI targets).

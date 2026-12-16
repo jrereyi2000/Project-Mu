@@ -1,5 +1,8 @@
 # Project Mu: V2 Master Plan — The Franchise Operating System
 
+> **Moved to `docs/done/` on 2026-12-16 (housekeeping, `orchestrator-19`):** approved architecture (reference, 2026-11-02).
+
+
 **Status (2026-11-02):** Approved architecture for the local franchise operating system. V2 owns headless Madden, front-office control, progression, and the Franchise Command Center. Cloud media, dossier-based writing, multimedia, and conversational Napper enhancements are separately planned in [`V3_STUDIO_PLAN.md`](./V3_STUDIO_PLAN.md). **The §7.1 build roadmap (Phases 1–5) is built and on main** through [`V2_CORE_BUILD_PLAN.md`](../done/V2_CORE_BUILD_PLAN.md) (2026-11-02); what remains is live-league validation, progression going live, and the unbuilt features listed in §7.3.
 **Approach (JR, 2026-11-02):** JR never uses Madden's menus. Project Mu handles every franchise function, and "Play Game" boots straight into the game (§8, formerly a stretch goal), so Madden is only ever seen on the field. Anything that exists only to show Project Mu data inside Madden's menus is dropped (V2.1).
 **Delivery boundary:** V3 media production is not an additional prerequisite for starting the live franchise (2026 Madden start, §7.2); the existing V2 readiness requirement below remains in force. This is a documentation split, not a completed runtime migration.

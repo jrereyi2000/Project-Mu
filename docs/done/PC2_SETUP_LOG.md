@@ -1,5 +1,8 @@
 # PC-2 setup log
 
+> **Moved to `docs/done/` on 2026-12-16 (housekeeping, `orchestrator-19`):** PC-2 setup log, archived.
+
+
 Live checklist for bringing the **second physical machine (PC-2)** up as a copy of PC-1's Windows
 side. The steps are `docs/reference/PC2_RUNBOOK.md` §1–§8, in order; a step is `DONE` only when
 the evidence beside it was read, not reported. PC-2 is **not** Aster's Seat 2 (tabled, M-1781).
@@ -194,4 +197,4 @@ chart-fixed source or `CAREER-MU2026` alone.
 The season P5-02 asks for is done: `producers` + `relationships` observe-only for 2026, 22 stops
 advanced and ingested, `persona_relationship_events` **0 → 135,168** with no duplicate
 `source_event_id` and 2,325 of 3,236 profiles covered. Full report, method and the PC-2 operational
-findings: `docs/in_progress/P5_02_SHADOW_SEASON_PC2.md`.
+findings: `docs/done/P5_02_SHADOW_SEASON_PC2.md`.

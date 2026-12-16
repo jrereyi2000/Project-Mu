@@ -5,16 +5,16 @@
 | Was | Now |
 | :--- | :--- |
 | §1 background, §2 Mac/PS5 prep, §4 2037 teleporter (obsolete since 2026-10-29) | [`PC_MIGRATION_ARCHIVE.md`](./PC_MIGRATION_ARCHIVE.md), numbering kept |
-| §6 CFB 27 → Madden bridge | [`V2_MASTER_PLAN.md`](../in_progress/V2_MASTER_PLAN.md) §9 |
-| §7 local models, GPU budget beside Madden, nightly GPU queue (§7.x → §10.x) | [`V3_STUDIO_PLAN.md`](../in_progress/V3_STUDIO_PLAN.md) §10 |
+| §6 CFB 27 → Madden bridge | [`V2_MASTER_PLAN.md`](../done/V2_MASTER_PLAN.md) §9 |
+| §7 local models, GPU budget beside Madden, nightly GPU queue (§7.x → §10.x) | [`V3_STUDIO_PLAN.md`](../done/V3_STUDIO_PLAN.md) §10 |
 | §8 hardware and the Costco/SFF timeline | [`docs/reference/PC_HARDWARE.md`](../reference/PC_HARDWARE.md) |
-| §9.1–§9.3 live color layer and game-day audio | [`V3_STUDIO_PLAN.md`](../in_progress/V3_STUDIO_PLAN.md) §6 |
-| §9.4 headshots as in-game portraits, and the one-portrait spike | [`V2_MASTER_PLAN.md`](../in_progress/V2_MASTER_PLAN.md) §10 |
-| §10 weekly mod-pack trigger | [`V2_MASTER_PLAN.md`](../in_progress/V2_MASTER_PLAN.md) §7.1 Phase 4 |
+| §9.1–§9.3 live color layer and game-day audio | [`V3_STUDIO_PLAN.md`](../done/V3_STUDIO_PLAN.md) §6 |
+| §9.4 headshots as in-game portraits, and the one-portrait spike | [`V2_MASTER_PLAN.md`](../done/V2_MASTER_PLAN.md) §10 |
+| §10 weekly mod-pack trigger | [`V2_MASTER_PLAN.md`](../done/V2_MASTER_PLAN.md) §7.1 Phase 4 |
 | §10 decouple and prune obsolete code | Not part of any pipeline version: the audit plan after V3 ([`AUDIT_LEDGER.md`](../../AUDIT_LEDGER.md)) |
-| Re-running §5.4 on a modded save | [`V2_MASTER_PLAN.md`](../in_progress/V2_MASTER_PLAN.md) §7.0 P5 |
+| Re-running §5.4 on a modded save | [`V2_MASTER_PLAN.md`](../done/V2_MASTER_PLAN.md) §7.0 P5 |
 
-**Franchise start (JR, 2026-10-30):** the Madden franchise starts in **2026** with the mods applied, and Project Mu runs it as a fully CPU league, with no user team, through 2033; JR takes over a team in 2034. This replaces the earlier plan to move a fresh franchise to 2034 with `seasonYearSetup.exe`. It waits for V2 and is V2's final milestone ([`V2_MASTER_PLAN.md`](../in_progress/V2_MASTER_PLAN.md) §7.2); coverage for the CPU years is a V3 batch job. Project Mu's own 2026–2036 history stays discarded (inflated stats); the old universe is the read-only `madden_2036` database.
+**Franchise start (JR, 2026-10-30):** the Madden franchise starts in **2026** with the mods applied, and Project Mu runs it as a fully CPU league, with no user team, through 2033; JR takes over a team in 2034. This replaces the earlier plan to move a fresh franchise to 2034 with `seasonYearSetup.exe`. It waits for V2 and is V2's final milestone ([`V2_MASTER_PLAN.md`](../done/V2_MASTER_PLAN.md) §7.2); coverage for the CPU years is a V3 batch job. Project Mu's own 2026–2036 history stays discarded (inflated stats); the old universe is the read-only `madden_2036` database.
 
 Section numbers are kept so the many references to `PC_MIGRATION_PLAN.md §n` in code and docs still resolve: §3 and §5 are below, the rest point to their new homes.
 
@@ -231,11 +231,11 @@ The community *Madden Franchise Exporter* (a plain-text dump of a franchise file
 
 ## 6. CFB 27 → Madden Dynasty Bridge — moved
 
-Now [`V2_MASTER_PLAN.md`](../in_progress/V2_MASTER_PLAN.md) §9.
+Now [`V2_MASTER_PLAN.md`](../done/V2_MASTER_PLAN.md) §9.
 
 ## 7. Local LLM for Short Tasks — moved
 
-Now [`V3_STUDIO_PLAN.md`](../in_progress/V3_STUDIO_PLAN.md) §10; subsection §7.n is §10.n there (§7.3 workload split, §7.4 quality test, §7.5 sharing the GPU with Madden, §7.7 local headshots, §7.8 nightly GPU queue, §7.9 thinking budget).
+Now [`V3_STUDIO_PLAN.md`](../done/V3_STUDIO_PLAN.md) §10; subsection §7.n is §10.n there (§7.3 workload split, §7.4 quality test, §7.5 sharing the GPU with Madden, §7.7 local headshots, §7.8 nightly GPU queue, §7.9 thinking budget).
 
 ## 8. Hardware and the SFF Transition — moved
 
@@ -243,7 +243,7 @@ Now [`docs/reference/PC_HARDWARE.md`](../reference/PC_HARDWARE.md).
 
 ## 9. Broadcast & Portraits — moved
 
-§9.1–§9.3 (live color layer, constraints) are in [`V3_STUDIO_PLAN.md`](../in_progress/V3_STUDIO_PLAN.md) §6; §9.4 (headshots as in-game portraits) is [`V2_MASTER_PLAN.md`](../in_progress/V2_MASTER_PLAN.md) §10.
+§9.1–§9.3 (live color layer, constraints) are in [`V3_STUDIO_PLAN.md`](../done/V3_STUDIO_PLAN.md) §6; §9.4 (headshots as in-game portraits) is [`V2_MASTER_PLAN.md`](../done/V2_MASTER_PLAN.md) §10.
 
 ## 10. Closed
 

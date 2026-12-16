@@ -11,7 +11,7 @@
 - `tools/go_usage.py` also takes `--file` and reads `MU_GO_5H/WEEKLY/MONTHLY_THRESHOLD`, matching `tools/usage_check.py`'s conventions. `stale` is ledger-only and never changes the exit code.
 - Live check on main: `python3 -m tools.go_usage` printed `5h 4% (resets 13:04Z) · weekly 1% (resets Nov 16) · month 0% (resets Dec 12)`.
 - Known consequence: a `deepseek:` vision backend in `tools/madden_pilot/vision.py` now resolves to Go through the alias; it needs a Go-covered model id and `OPENCODE_GO_API_KEY`, or `DEEPSEEK_BASE_URL` to restore the old route. Recorded in §1.2; Muse's plan replaces that path.
-**Builds on:** [`OPENCODE_DEEPSEEK_ROUTE_PLAN.md`](../done/OPENCODE_DEEPSEEK_ROUTE_PLAN.md) (agent sessions already run on OpenCode Go), PROJECT_SPEC §7.12 (dual ReAct tool loop), [`V3_DOSSIER_EVALUATION.md`](../in_progress/V3_DOSSIER_EVALUATION.md).
+**Builds on:** [`OPENCODE_DEEPSEEK_ROUTE_PLAN.md`](../done/OPENCODE_DEEPSEEK_ROUTE_PLAN.md) (agent sessions already run on OpenCode Go), PROJECT_SPEC §7.12 (dual ReAct tool loop), [`V3_DOSSIER_EVALUATION.md`](../done/V3_DOSSIER_EVALUATION.md).
 
 **Goal:** The repo's own DeepSeek calls stop going to `api.deepseek.com` and go through JR's OpenCode Go subscription instead. OpenCode Go becomes a first-class provider, so any later plan (including the model benchmark) can point a writer or a tool loop at any Go model without new plumbing. Every call reports what it cost the monthly allowance, and `tools/go_usage.py` watches that allowance.
 

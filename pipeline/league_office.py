@@ -1,6 +1,6 @@
 """
 League office stage loop (docs/done/V2_CORE_BUILD_PLAN.md §2.6, U13; docs/done/LEAGUE_OFFICE_PLAN.md §3.3;
-progression contract: docs/in_progress/PROGRESSION_PLAN.md §5.3a-§5.3b).
+progression contract: docs/done/PROGRESSION_PLAN.md §5.3a-§5.3b).
 
 After JR advances Madden to a stage, saves and closes the franchise, the league office plans Project Mu's moves for that
 stage, composes them with the progression engine's prepared document into ONE pipeline/save_reader/save_writer.mjs

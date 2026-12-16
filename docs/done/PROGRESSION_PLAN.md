@@ -1,5 +1,8 @@
 # Project Mu: Player Progression Plan
 
+> **Moved to `docs/done/` on 2026-12-16 (housekeeping, `orchestrator-19`):** implemented (2026-10-31 plan, kept for the record).
+
+
 **Status (2026-10-31):** revised evidence/calendar, fractional development/band policy, receipt-driven permanent-state ledger, offseason reconciliation and save/form/drift adapters are implemented. Scratch event/receipt tests and temporary real-save write/readback cover no-double-pay, form separation, playoff-run review and retries. Shared public/private explanations and applied-only in-season writer access are implemented. U13 must consume the proposal/receipt contract below before live activation. Personality effects and independent gameplay ability assignment remain deferred; the new rates, opportunity thresholds and label mapping are calibration candidates.
 **Accepted revision (JR, 2026-10-31):** the calendar, form, band-review and dev-label rules below supersede the older offseason-only and two-season breakthrough rules. Pure policy and receipt adapters implement the revision; live scheduling/application and tuning acceptance are separate gates.
 

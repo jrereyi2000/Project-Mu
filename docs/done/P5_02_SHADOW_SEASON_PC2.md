@@ -1,5 +1,8 @@
 # P5-02 shadow season on PC-2 (2026-11-29)
 
+> **Moved to `docs/done/` on 2026-12-16 (housekeeping, `orchestrator-19`):** PC-2 shadow-season run note, archived.
+
+
 **What this is.** The shadow season `CLOSE_OUT_CHECKLIST` P5-02 asks for — `producers` + `relationships`
 observe-only for one season, then a review of event completeness — run on **PC-2** against
 `madden_tune_p5_shadow` on PC-1's Postgres, with `CAREER-TUNE-P2-P5SHD` as the save. Session

@@ -38,7 +38,7 @@ No migration: the decision record lives in `league_office_runs.summary` (JSONB, 
 | S11 | Offseason stops and their league office stages: `OFFSEASON_STOPS` (`pipeline/league_office.py:169–178`); `PRESEASON`/`CUTDOWN` use `season = calendar year − 1` (`:163`, `:305–308`). | The window's season is `league_season`, so a retirement at the rollover still belongs to the offseason it ends. |
 | S12 | `RETIREMENT_AUTHORITY.md` §4 lists four open PC spikes (restore proof G4, purge stage, retire-active proof, Arbitrator decision). | The PC checklist (§2.9) extends spikes 1 and 2 to cover late stops; spikes 3 and 4 are unchanged. |
 | S13 | Tests for the area: `tests/test_league_office.py` (fake `Deps`), `tests/test_retirement_edits.py`, `tests/test_watch_save.py`. | New tests stay synthetic and offline. |
-| S14 | Migrations through `2027_02_02` are taken or reserved (`db/migrations/`, `docs/in_progress/PERSONALITY_PLAN.md:190`). | This plan needs none. |
+| S14 | Migrations through `2027_02_02` are taken or reserved (`db/migrations/`, `docs/done/PERSONALITY_PLAN.md:190`). | This plan needs none. |
 
 ## 1. Scope
 
@@ -303,7 +303,7 @@ No path appears twice.
 - §3.3w Retirement Policy: no schema change; note the window does not write the sidecars in v1.
 - §6.0b PC Save Watcher: the retirement-window line and its priority rule.
 - Repository Layout: `pipeline/retirement_window.py`, `tools/retirement_stage_census.py`, `tests/test_retirement_window.py`, `tests/test_retirement_stage_census.py`.
-- `docs/in_progress/PERSONALITY_PLAN.md` tracker: link this plan from the Retirement decisions row (orchestrator).
+- `docs/done/PERSONALITY_PLAN.md` tracker: link this plan from the Retirement decisions row (orchestrator).
 
 ## 8. Decisions for JR
 

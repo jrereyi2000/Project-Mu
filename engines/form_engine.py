@@ -1,5 +1,5 @@
 """
-Form engine (docs/in_progress/PROGRESSION_PLAN.md §5.11, phase E; V2_CORE_BUILD_PLAN.md §2.4, U10).
+Form engine (docs/done/PROGRESSION_PLAN.md §5.11, phase E; V2_CORE_BUILD_PLAN.md §2.4, U10).
 
 Form is how a player is playing this month: up to about ±3 OVR from his last few games, separate from his underlying
 (base) ratings, and neutral again every offseason. D13 (JR, 2026-10-30): Madden's morale is pinned at 50 for every

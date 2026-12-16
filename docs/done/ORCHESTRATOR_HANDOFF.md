@@ -1,5 +1,8 @@
 # Orchestrator handoff — 2026-11-28, `orchestrator-4` (`deepseek-v4.1-flash`)
 
+> **Moved to `docs/done/` on 2026-12-16 (housekeeping, `orchestrator-19`):** handoff note, archived.
+
+
 Written at 12:15 EST, HEAD `f0a3b41e`. This is the state a new orchestrator session needs to take over
 without re-deriving it: what landed, what is running, what is blocked, and what is waiting on JR.
 Read it with `PROJECT_SPEC.md`, the board header, `docs/reference/OPEN_DECISIONS.md` and

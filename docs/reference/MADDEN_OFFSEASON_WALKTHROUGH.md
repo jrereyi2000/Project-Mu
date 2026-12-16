@@ -1,6 +1,6 @@
 # Madden 27 Offseason Walkthrough (PC)
 
-JR stepped one franchise through a whole offseason week by week on 2026-10-31 and saved at every stage. This is what the pilot (gameplay agent, `tools/madden_pilot`) has to handle to advance an offseason unattended, and what each stage's save holds for Project Mu, which owns re-signings, free agency, UDFA signings and progression in V2 (`docs/in_progress/V2_MASTER_PLAN.md`, `V2_CORE_BUILD_PLAN.md` U13).
+JR stepped one franchise through a whole offseason week by week on 2026-10-31 and saved at every stage. This is what the pilot (gameplay agent, `tools/madden_pilot`) has to handle to advance an offseason unattended, and what each stage's save holds for Project Mu, which owns re-signings, free agency, UDFA signings and progression in V2 (`docs/done/V2_MASTER_PLAN.md`, `V2_CORE_BUILD_PLAN.md` U13).
 
 ## JR's notes (2026-10-31)
 

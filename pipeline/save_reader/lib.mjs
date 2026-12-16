@@ -349,7 +349,7 @@ export function depthSlotPgids(values, playerTableId, pgidOfRow, slots = 6) {
 
 const fieldNumber = name => { const m = /(\d+)$/.exec(name); return m ? Number(m[1]) : Infinity; };
 
-// LeagueSetting's four slider references (docs/in_progress/PROGRESSION_PLAN.md §2): of the reference fields that land
+// LeagueSetting's four slider references (docs/done/PROGRESSION_PLAN.md §2): of the reference fields that land
 // on int[] rows (by age) and ProgressionXPSlider rows (by position), the lower-numbered field of each pair is
 // progression, the higher regression (sample save: Field_165 / Field_166 progression by age / position, Field_167 /
 // Field_168 regression). candidates: [{ field, offset, table, row, tableName }]. A pair that isn't exactly two refs

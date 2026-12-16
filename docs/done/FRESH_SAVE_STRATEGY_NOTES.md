@@ -1,5 +1,8 @@
 # Fresh Save Strategy PDF: what's out of date
 
+> **Moved to `docs/done/` on 2026-12-16 (housekeeping, `orchestrator-19`):** notes on an old PDF, archived.
+
+
 Notes on [`Project Mu_ Fresh Save Strategy & Remote PC-WSL Migration Plan.pdf`](./Project%20Mu_%20Fresh%20Save%20Strategy%20%26%20Remote%20PC-WSL%20Migration%20Plan.pdf) (written on the Mac before the PC was set up). Its decision stands: no teleport, a fresh franchise with modded gameplay. The decision as adopted, and the PC's actual state, are in [`PC_MIGRATION_PLAN.md`](../done/PC_MIGRATION_PLAN.md) (top of the file and §3).
 
 **Changed since the PDF (2026-10-29):**

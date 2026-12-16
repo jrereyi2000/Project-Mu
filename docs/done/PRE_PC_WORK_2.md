@@ -74,8 +74,8 @@ Do these here, or on the other device after restoring a dump into `madden_test`.
 
 | # | Item | Plan | Notes |
 | :--- | :--- | :--- | :--- |
-| C1 | Progression C2, the rest: durability and mileage, ceiling bands and breakthroughs, peak upkeep, scheme continuity and mentors, the `PT_*` model as stored outcomes, new tables | [`PROGRESSION_PLAN.md`](../in_progress/PROGRESSION_PLAN.md) §5.6–§5.13, phase C2 | Backtest and `--simulate` must still pass. Uses the sample save's `Original*Rating` and `PT_*` too |
-| C2 | Player and coach personas as data (personality phase 4; progression F and G as data, terms at 0) | [`PERSONALITY_PLAN.md`](../in_progress/PERSONALITY_PLAN.md) §9, progression §6–§7 | Stars and captains first, then coaches and coordinators. Writers can use them right away; V2.2, V2.3 and the League Office build on it |
+| C1 | Progression C2, the rest: durability and mileage, ceiling bands and breakthroughs, peak upkeep, scheme continuity and mentors, the `PT_*` model as stored outcomes, new tables | [`PROGRESSION_PLAN.md`](../done/PROGRESSION_PLAN.md) §5.6–§5.13, phase C2 | Backtest and `--simulate` must still pass. Uses the sample save's `Original*Rating` and `PT_*` too |
+| C2 | Player and coach personas as data (personality phase 4; progression F and G as data, terms at 0) | [`PERSONALITY_PLAN.md`](../done/PERSONALITY_PLAN.md) §9, progression §6–§7 | Stars and captains first, then coaches and coordinators. Writers can use them right away; V2.2, V2.3 and the League Office build on it |
 | C3 | Coach-set depth charts and media award ballots, offline (League Office phases E and G) | [`LEAGUE_OFFICE_PLAN.md`](LEAGUE_OFFICE_PLAN.md) §4.7, §4.10 | Can run on 2036 now and be compared with Madden's depth charts and the real 2036 awards |
 | C4 | Transactions engine, offline (League Office phase D) | League Office §4.4–§4.6, §4.11 | Largest item. Decisions L1–L7 should be settled first |
 

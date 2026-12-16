@@ -1,4 +1,4 @@
-"""Run the Tier T cyberface pipeline for a cohort (`docs/in_progress/CYBERFACE_TIER_T_PLAN.md` §2.6).
+"""Run the Tier T cyberface pipeline for a cohort (`docs/done/CYBERFACE_TIER_T_PLAN.md` §2.6).
 
     python3 -m tools.facescan_build library [--limit N] [--refresh] [--out-dir D] [--pattern P...] [--roster FILE]
                                             [--spread [--per-tone N]] [--meshes]

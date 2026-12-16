@@ -1,5 +1,8 @@
 # Project Mu: Personality and Agents Plan
 
+> **Moved to `docs/done/` on 2026-12-16 (housekeeping, `orchestrator-19`):** built (phases 1–3 and the core).
+
+
 **Status (reconciled 2026-11-08):** phases 1–3 and the feature-independent core are built. Cap-relative pricing, career earnings and the 24–36 slider validation band were built on 2026-11-02. JR approved all 14 sub-plans in §5.3 on 2026-11-03 with their §8 decisions; **all 14 are now built and merged** (the last units, owners U5/U6 and agents' wiring aside, landed 2026-11-06/07). Every feature is **off** by default in the switchboard (`personality/features.py`): migration, production seeding and activation remain separate decisions per plan, and player/coach personality effects are inactive. **What remains is activation, not building**: JR's 2026-11-08 decision is that all tuning and shadow seasons happen *before* the canonical 2026 franchise starts, so the 2026–2033 CPU era is canon rather than the acceptance run. The ordered programme is [`docs/CLOSE_OUT_CHECKLIST.md`](../CLOSE_OUT_CHECKLIST.md) P5–P6; the only unbuilt unit left in this programme is agent loops U3 (unheld 2026-11-08, checklist P1-05).
 **Expands:** V2.13 of [`PC_MIGRATION_PLAN.md`](../done/PC_MIGRATION_PLAN.md). Feeds [`PROGRESSION_PLAN.md`](PROGRESSION_PLAN.md) and [`LEAGUE_OFFICE_PLAN.md`](../done/LEAGUE_OFFICE_PLAN.md).
 **Implementation references:** [core API](../../personality/README.md), [generated effect design and offline examples](../reference/PERSONALITY_GENERATED_EFFECTS_DESIGN.md), [completed cap-relative work](../done/CAP_RELATIVE_CONTRACTS_PLAN.md). The [Panthers sample](../reference/PERSONALITY_PANTHERS_SAMPLE.md) is a limited historical evidence-method reference, not the current implementation priority.
