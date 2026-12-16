@@ -628,7 +628,7 @@ def editions_for(cur, prospect_uid):
 # ---------------------------------------------------------------------- cli ----
 def _connect():
     import psycopg
-    from pipeline.load_capture import DSN
+    from pipeline.load_save import DSN
     return psycopg.connect(DSN)
 
 

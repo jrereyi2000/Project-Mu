@@ -89,7 +89,6 @@ from pipeline.contracts import insert_contract, supersede_active, upsert_team_ca
 from pipeline import draft_board
 from pipeline.draft_board import write_board
 from pipeline.ingest_prospects import Prospect
-from pipeline.load_capture import team_line_totals
 from pipeline.prospect_ratings import store_prospect_ratings
 from engines import prospect_ids
 from engines import depth_chart_engine
@@ -1181,6 +1180,18 @@ def load_game_lines(cur, snapshot, games, players, report):
     report["game_line_rows"] = n
     report["games_with_lines"] = len(game_ids)
     return game_ids
+
+
+# team_stats columns the box score screen doesn't show, summed from the team's player lines loaded for the game
+TEAM_LINE_SUMS = {"passing_completions": "completions", "passing_attempts": "pass_attempts",
+                  "passing_tds": "pass_tds", "rushing_attempts": "rush_attempts", "rushing_tds": "rush_tds"}
+
+
+def team_line_totals(cur, game_id, team_id):
+    """Attempts, completions and TDs for a captured game's team row, from its player_stats lines."""
+    cur.execute(f"SELECT {', '.join(f'COALESCE(SUM({src}), 0)' for src in TEAM_LINE_SUMS.values())} "
+                f"FROM player_stats WHERE game_id = %s AND team_id = %s", (game_id, team_id))
+    return dict(zip(TEAM_LINE_SUMS, cur.fetchone()))
 
 
 def team_box(ts):

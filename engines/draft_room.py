@@ -670,7 +670,7 @@ def validate(cur, draft_season):
 def main(argv=None):
     import argparse
     import psycopg
-    from pipeline.load_capture import DSN
+    from pipeline.load_save import DSN
     ap = argparse.ArgumentParser(description="The Draft Room (team management step 4)")
     ap.add_argument("action", choices=("state", "lock", "validate", "start-round"))
     ap.add_argument("--draft-season", type=int)

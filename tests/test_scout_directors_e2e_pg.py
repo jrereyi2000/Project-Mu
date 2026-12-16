@@ -46,10 +46,10 @@ def league(monkeypatch):
         conn.execute(f"SET search_path TO {schema}")
         conn.execute(INIT_DB.read_text())
         _seed_franchise(conn)
-        # step_scouting opens its own connection from pipeline.load_capture.DSN: give it the same schema.
+        # step_scouting opens its own connection from pipeline.load_save.DSN: give it the same schema.
         from engines import gm_llm
-        from pipeline import load_capture
-        monkeypatch.setattr(load_capture, "DSN", dsn + f" options='-c search_path={schema}'")
+        from pipeline import load_save
+        monkeypatch.setattr(load_save, "DSN", dsn + f" options='-c search_path={schema}'")
         monkeypatch.setattr(gm_llm, "make_llm", lambda label=None, **kw: None)   # never call a model here
         yield conn
     finally:

@@ -132,7 +132,7 @@ def main(argv=None):
     ap.add_argument("--live", action="store_true", help="compute now instead of reading gm_team_seasons")
     a = ap.parse_args(argv)
     import psycopg
-    from pipeline.load_capture import DSN
+    from pipeline.load_save import DSN
     with psycopg.connect(DSN) as conn:
         cur = conn.cursor()
         if not a.season:
