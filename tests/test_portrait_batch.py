@@ -295,13 +295,27 @@ def test_dry_run_report_lists_would_run_and_done(portrait_root):
     assert fake.calls == []
 
 
+def test_route_backend_mismatch_is_refused_before_running(portrait_root, capsys):
+    make_portrait("pg1", class_season=2026)
+    fake = FakeGenerate()
+    with pytest.raises(portrait_batch.PortraitBatchError, match="does not match --backend"):
+        portrait_batch.run_batch(2026, route="openai", generate=fake)
+    assert fake.calls == []
+    assert not (portrait_root / "review").exists()
+
+    code = portrait_batch.main(["run", "--class-season", "2026", "--route", "openai"], generate=fake)
+    assert code == 2
+    assert "does not match --backend" in capsys.readouterr().err
+    assert fake.calls == []
+
+
 # --- run log, approvals and reminder ---------------------------------------------------------------
 def test_run_log_is_written_under_review_with_the_required_fields(portrait_root):
     make_portrait("pg1", class_season=2030, photo_year=2026)
     make_portrait("pg2", class_season=2030, photo_year=2029)
     fake = FakeGenerate()
 
-    report = portrait_batch.run_batch(2030, route="openai", generate=fake)
+    report = portrait_batch.run_batch(2030, route="openai", backend="openai", generate=fake)
 
     log_path = Path(report["run_log"])
     assert log_path.parent == (portrait_root / "review").resolve()
@@ -309,6 +323,7 @@ def test_run_log_is_written_under_review_with_the_required_fields(portrait_root)
     log = json.loads(log_path.read_text(encoding="utf-8"))
     assert log["class_season"] == 2030
     assert log["route"] == "openai"
+    assert log["backend"] == "openai"
     assert log["dry_run"] is False
     assert log["started_at"].endswith("Z") and log["finished_at"].endswith("Z")
     assert log["counts"] == {"planned": 2, "ran": 2, "skipped_done": 0, "failed": 0}

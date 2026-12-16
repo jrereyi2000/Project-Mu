@@ -22,6 +22,11 @@ Profiles are mappings with four framing parameters:
   subject to fill the height below the headroom, centering a wide subject horizontally and letting
   it run off the sides), or `"width"` (scale to the side margins).
 
+`DEFAULT_FRAME_PROFILE` is `legacy` until the Wave-0 measurement lands; `madden_portrait` is
+selected explicitly. For a fully opaque input (the photo-first chain's 896x1152 `normalize.py`
+frame, which keeps its background), `madden_portrait` falls back to the legacy contain framing so
+the frame is not shrunk onto a transparent border while the constants are unmeasured.
+
 `resolve_framing_profile(...)` turns `None` (legacy), a profile name/alias, or a mapping into the
 normalized parameters. `contact_sheet(...)` renders the legacy and `madden_portrait` panels side
 by side (plus a vanilla placeholder until Wave-0 exports exist) for JR's review; its CLI is
@@ -58,8 +63,10 @@ _PROVISIONAL_MADDEN_BOTTOM_PADDING_RATIO = 0.0
 _PROVISIONAL_MADDEN_SIDE_MARGIN_RATIO = 0.0
 _PROVISIONAL_MADDEN_SCALE_BASIS = "height"
 
-#: The profile the production portrait install uses by default (provisional until Wave-0 lands).
-DEFAULT_FRAME_PROFILE = "madden_portrait"
+#: The profile the production portrait install uses by default: `legacy` until Wave-0 measures the
+#: `madden_portrait` constants and flips `measured` to True (audit-cp F3). Turning `madden_portrait` on
+#: is then an explicit `--frame-profile madden_portrait` / `frame_profile="madden_portrait"` step.
+DEFAULT_FRAME_PROFILE = "legacy"
 
 #: Named framing profiles. `legacy` is the converter's pre-U5 5% / 3% contain-fit framing.
 FRAMING_PROFILES: dict[str, dict[str, Any]] = {
@@ -161,11 +168,12 @@ def effective_framing(
     bottom_padding_ratio: float | None = None,
     side_margin_ratio: float | None = None,
 ) -> dict[str, Any]:
-    """The profile parameters with explicit non-legacy keyword ratios taking precedence.
+    """The profile parameters with explicit keyword ratios taking precedence.
 
-    An explicit ratio equal to the legacy default is treated as "not overridden" so that
-    `frame_headshot(image, frame_profile="madden_portrait")` uses the profile's values while a
-    caller passing only the legacy keyword arguments keeps its historical behaviour.
+    An explicit numeric ratio always overrides the profile, including a value equal to the legacy
+    default (so `effective_framing("madden_portrait", headroom_ratio=0.05)` returns 0.05). The
+    converter's `headroom_ratio`/`bottom_padding_ratio`/`side_margin_ratio` keywords default to
+    `None`, so only a value the caller actually passed overrides the profile.
     """
     params = resolve_framing_profile(frame_profile)
     for key, value in (
@@ -175,8 +183,7 @@ def effective_framing(
     ):
         if value is None or isinstance(value, bool) or not isinstance(value, (int, float)):
             continue
-        if float(value) != float(LEGACY_DEFAULTS[key]):
-            params[key] = float(value)
+        params[key] = float(value)
     return params
 
 

@@ -3,7 +3,7 @@
 The offline bridge between `headshots.portraits.install` (approved `portrait.png` -> 512x512 BC3 DDS pack
 with a `portrait_manifest.csv`) and `tools.mod_builder` (recipe -> harness build -> `.fbmod` -> install):
 
-    python3 -m tools.portrait_pack build --season 2030 --library data/reference/player_portrait_library.json
+    python3 -m tools.portrait_pack build --season 2030 --library docs/reference/player_portrait_library.json
                                            [--slug portrait_pack_2030] [--version 1.0] [--dry-run]
 
 The pack's `portrait_id` is a Madden player-portrait ID (the value written to `PLYR_PORTRAIT`); it only
@@ -21,13 +21,16 @@ a flat `{"<portrait_id>": "<asset path>"}` mapping. `blocked_ids` is optional; I
 example an ID that is also a live coach's portrait, `MADDEN_COACH_RECORDS.md` §4.2).
 
 Fail-closed checks before anything is written: every manifest row has a positive integer `portrait_id`, a
-plain `.dds` filename that exists under `pack_<season>/`, a 512x512 BC3/DXT5 header (the converter's
-output; the harness re-encodes it to BC7_UNORM on import), an asset in the library, no ID in the coach block
-5324-5484 or `blocked_ids`, no duplicate ID and no duplicate asset path. On success it writes only
-`<build_root>/<slug>/work/<portrait_id>.dds` (copies of the pack's DDS) and `<build_root>/<slug>/recipe.json`
-with one `texture-replace` op per portrait, sorted by `portrait_id`, validated through
-`tools.mod_builder.recipe`. It never invokes the harness, `mod_builder build` or `install`, and never
-writes an `.fbmod`. `--dry-run` prints the plan and writes nothing; the run is idempotent.
+plain `.dds` filename that exists under `pack_<season>/`, a full 512x512 BC3/DXT5 DDS (header plus the
+262,144-byte mip-0 payload; the harness re-encodes it to BC7_UNORM on import), an asset in the library, no ID
+in the coach block 5324-5484 or `blocked_ids`, no duplicate ID and no duplicate asset path. On success it
+writes only `<build_root>/<slug>/work/<portrait_id>.dds` (copies of the pack's DDS) and
+`<build_root>/<slug>/recipe.json` (marked `"generator": "tools.portrait_pack"`) with one `texture-replace`
+op per portrait, sorted by `portrait_id`, validated through `tools.mod_builder.recipe`. A `--slug` whose
+existing `recipe.json` was not written by this tool is refused, never overwritten; stale integer-named
+`work/*.dds` files no longer in the plan are reported in `stale_work` and removed on a live run. It never
+invokes the harness, `mod_builder build` or `install`, and never writes an `.fbmod`. `--dry-run` prints the
+plan and writes nothing; the run is idempotent.
 
     python3 -m tools.mod_builder build <slug>       # on the PC, needs the harness; then check, then install
 """
@@ -65,9 +68,13 @@ def pack_dir(season: int, dds_root: Path | str = REPO_ROOT) -> Path:
     return Path(dds_root) / PLAYERS_DDS_SUBPATH / f"pack_{int(season)}"
 
 
+def _ascii_digits(text: str) -> bool:
+    return bool(text) and text.isascii() and text.isdigit()
+
+
 def _as_id(value: Any, where: str) -> int:
     text = str(value).strip() if value is not None else ""
-    if not text or not text.isdigit():
+    if not _ascii_digits(text):
         raise PortraitPackError(f"{where}: portrait_id {value!r} is not a positive integer")
     number = int(text)
     if number < 1:
@@ -93,7 +100,7 @@ def load_library(path: Path | str) -> dict[str, Any]:
     raw_assets = data.get("assets")
     if raw_assets is None:
         # Flat mapping: every key must be an ID (metadata keys like `source` are not allowed here).
-        if any(not str(key).strip().isdigit() for key in data if key != "blocked_ids"):
+        if any(not _ascii_digits(str(key).strip()) for key in data if key != "blocked_ids"):
             raise PortraitPackError(
                 f"library {path} has no 'assets' object (and is not a flat {{portrait_id: asset}} mapping)")
         raw_assets = {key: value for key, value in data.items() if key != "blocked_ids"}
@@ -151,8 +158,9 @@ def _plain_dds_name(name: Any, where: str) -> str:
 def _check_dds(path: Path, where: str) -> None:
     if not path.is_file():
         raise PortraitPackError(f"{where}: {path.name} does not exist in the pack")
+    data = path.read_bytes()
     try:
-        header = decode_dds_header(path.read_bytes()[:128])
+        header = decode_dds_header(data[:128])
     except ValueError as exc:
         raise PortraitPackError(f"{where}: {path.name} is not a readable DDS ({exc})") from None
     if (header["width"], header["height"]) != (TEXTURE_SIZE, TEXTURE_SIZE):
@@ -161,6 +169,11 @@ def _check_dds(path: Path, where: str) -> None:
     if header["format"] != TEXTURE_FORMAT or header["fourcc"] != "DXT5":
         raise PortraitPackError(
             f"{where}: {path.name} is {header['format']}/{header['fourcc']}, expected {TEXTURE_FORMAT}/DXT5")
+    expected_bytes = 128 + (TEXTURE_SIZE // 4) ** 2 * 16     # 128-byte header + 128x128 BC3 blocks
+    if len(data) < expected_bytes:
+        raise PortraitPackError(
+            f"{where}: {path.name} is truncated/too short ({len(data)} bytes, expected at least "
+            f"{expected_bytes} for a 512x512 BC3 DDS)")
 
 
 def build_pack(season: int, library_path: Path | str, *, slug: str | None = None, version: str = "1.0",
@@ -233,6 +246,7 @@ def build_pack(season: int, library_path: Path | str, *, slug: str | None = None
         raise PortraitPackError(f"slug {slug_value!r} must be lower-case letters, digits and underscores")
     recipe_dict = {
         "slug": slug_value,
+        "generator": "tools.portrait_pack",
         "title": title or f"Mu Portraits {number}",
         "author": "JR (Project Mu)",
         "version": version,
@@ -254,6 +268,17 @@ def build_pack(season: int, library_path: Path | str, *, slug: str | None = None
     work = target / "work"
     recipe_path = target / "recipe.json"
     recipe_text = json.dumps(recipe_dict, indent=2) + "\n"
+    if recipe_path.is_file():
+        try:
+            existing_recipe = json.loads(recipe_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise PortraitPackError(
+                f"slug {slug_value!r} would overwrite existing recipe {recipe_path}, which is not "
+                f"readable as ours ({exc}); choose another slug") from None
+        if not isinstance(existing_recipe, Mapping) or existing_recipe.get("generator") != "tools.portrait_pack":
+            raise PortraitPackError(
+                f"slug {slug_value!r} would overwrite existing recipe {recipe_path}, which was not "
+                "written by tools.portrait_pack; choose another slug (or remove the old build)")
 
     report = {
         "slug": slug_value,
@@ -280,8 +305,16 @@ def build_pack(season: int, library_path: Path | str, *, slug: str | None = None
             writes.append((destination, data))
     if not (recipe_path.is_file() and recipe_path.read_text(encoding="utf-8") == recipe_text):
         writes.append((recipe_path, recipe_text.encode("utf-8")))
-    report["changed"] = bool(writes)
-    if dry_run or not writes:
+    planned_names = {f"{item['portrait_id']}.dds" for item in plan}
+    stale_work: list[str] = []
+    if work.is_dir():
+        for path in sorted(work.iterdir()):
+            if (path.is_file() and path.name.endswith(".dds")
+                    and _ascii_digits(path.stem) and path.name not in planned_names):
+                stale_work.append(path.name)
+    report["stale_work"] = stale_work
+    report["changed"] = bool(writes or stale_work)
+    if dry_run or not (writes or stale_work):
         return report
 
     work.mkdir(parents=True, exist_ok=True)
@@ -289,6 +322,8 @@ def build_pack(season: int, library_path: Path | str, *, slug: str | None = None
         temp = destination.with_name(destination.name + ".tmp")
         temp.write_bytes(data)
         os.replace(temp, destination)
+    for name in stale_work:
+        (work / name).unlink(missing_ok=True)
     return report
 
 

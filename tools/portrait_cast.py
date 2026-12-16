@@ -6,7 +6,7 @@ CLI
 ::
 
     python3 -m tools.portrait_cast stage --character <slug> --stage <stage-key> --key <portrait-key>
-        [--canonical-root DIR] [--dry-run]
+        --class-season <N> [--canonical-root DIR] [--dry-run]
 
 ``stage`` reads ``<canonical-root>/<character>/status.json`` (default canonical root:
 ``<repo>/docs/canonical_profiles/appearances/characters``). The requested ``<stage-key>`` (e.g.
@@ -17,25 +17,37 @@ on disk it is copied; when it is absent the committed preview
 refused. Both the source path and the character slug are validated: the slug is a safe single folder
 name and the resolved source (including symlinks) must stay inside the canonical character folder.
 
-The source bytes are copied **verbatim** into ``store.portrait_dir(key) / "portrait.png"`` (the portrait
-tree is ``MU_PORTRAIT_DIR`` when set, else ``<repo>/data/portraits``), written atomically through a temp
-file in that folder. The manifest is written through ``store.save(key, manifest)`` with at least:
+A master sheet PNG is copied **verbatim** into ``store.portrait_dir(key) / "portrait.png"``; a preview
+fallback (``previews/*.webp``) is decoded and re-encoded as a real PNG, so the file named
+``portrait.png`` is always PNG bytes (audit-cp F4). It is written atomically through a temp file in
+that folder. The portrait tree is ``MU_PORTRAIT_DIR`` when set, else ``<repo>/data/portraits``.
+
+``--class-season N`` puts the staged portrait in a draft class; it is required when the portrait
+(manifest or new key) has no ``class_season`` yet, so a staged cast portrait always reaches
+``store.iter_class``, ``portrait_slots``, ``install`` and ``portrait_batch`` (audit-cp F4). The
+manifest is written through ``store.save(key, manifest)`` with at least:
 
 - ``source_kind: "generated"`` - canonical cast faces are fictional generated faces, never real photos
   (Q6);
 - ``source_note`` - the canonical repo-relative path of the copied sheet/preview;
+- ``cast_stage`` - ``"<character>/<stage>"`` marking a staged canonical cast portrait; the batch
+  runner treats it as done (skipped_done) instead of running generative passes over the canonical
+  face;
+- ``class_season`` - the draft class season (given or preserved);
 - ``name`` - the character's ``display_name`` from its canonical ``manifest.json`` when present;
 - ``approved: False`` and ``qa: {"eyeball": None, "note": ""}`` - staging a new image must be
   re-reviewed; JR records the verdict on the review sheet (``headshots.portraits.review mark``);
-- ``pgid`` - an int derived from a ``pg<digits>`` key (left at the store default otherwise);
+- ``pgid`` - an int derived from a ``pg<digits>`` key only when the manifest has none (an existing
+  value is preserved);
 - ``player_key`` - set to the key by ``store.save``.
 
 When a manifest already exists for ``key`` it is loaded and those fields are updated in place: other
-existing fields (``portrait_id``, ``passes``, ``pgid``, ``class_season``, ``position``, unknown keys,
-...) are preserved, while ``approved`` and ``qa`` are reset because the image is newly staged and the
-previous review verdict applied to a different image. ``name`` is updated when the canonical manifest
-carries a ``display_name``; ``position`` is filled only when the existing manifest has none and the
-canonical profile markdown/frontmatter reliably names one.
+existing fields (``portrait_id``, ``passes``, ``pgid``, ``class_season`` unless ``--class-season``
+overrides it, ``position``, unknown keys, ...) are preserved, while ``approved`` and ``qa`` are reset
+because the image is newly staged and the previous review verdict applied to a different image.
+``name`` is updated when the canonical manifest carries a ``display_name``; ``position`` is filled
+only when the existing manifest has none and the canonical profile markdown/frontmatter reliably names
+one.
 
 ``--dry-run`` prints the plan (source -> destination and the manifest fields) and writes nothing at all:
 no folder, no ``portrait.png``, no ``manifest.json``.
@@ -54,12 +66,15 @@ is written on any error.
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import os
 import re
 import sys
 from pathlib import Path
 from typing import Any
+
+from PIL import Image
 
 from headshots.portraits import store
 
@@ -87,6 +102,23 @@ def _token(value: Any, label: str) -> str:
     if not text or text in (".", "..") or "/" in text or "\\" in text or not _SAFE_TOKEN.match(text):
         raise PortraitCastError(f"{label} {value!r} is not a safe folder/file name")
     return text
+
+
+def _class_season(value: Any) -> int | None:
+    """`--class-season N` as a positive int; None when not given; refuse bool/non-number/non-positive."""
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return None
+    if isinstance(value, bool):
+        raise PortraitCastError(f"class_season {value!r} is not a number")
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        raise PortraitCastError(f"class_season {value!r} is not a number") from None
+    if isinstance(value, str) and str(value).strip() != str(number):
+        raise PortraitCastError(f"class_season {value!r} is not a number")
+    if number < 1:
+        raise PortraitCastError(f"class_season {number} must be positive")
+    return number
 
 
 def _canonical_root(canonical_root: Path | str | None) -> Path:
@@ -255,7 +287,7 @@ def _resolve(character: Any, stage: Any, canonical_root: Path | str | None) -> d
     }
 
 
-def _planned_manifest(key: str, resolved: dict) -> dict:
+def _planned_manifest(key: str, resolved: dict, class_season: Any = None) -> dict:
     """Build the manifest to save for `key`, preserving existing fields and resetting approval."""
     try:
         existing = store.load(key)
@@ -264,6 +296,17 @@ def _planned_manifest(key: str, resolved: dict) -> dict:
     except (OSError, ValueError) as exc:
         raise PortraitCastError(f"existing manifest for key {key!r} is unreadable: {exc}") from None
 
+    season = _class_season(class_season)
+    if season is not None:
+        season_to_set: int | None = season
+    else:
+        existing_season = None if existing is None else existing.get("class_season")
+        if existing_season in (None, ""):
+            raise PortraitCastError(
+                f"stage: key {key!r} has no class_season; pass --class-season N so the portrait "
+                "belongs to a class and can reach slots, install and the batch runner")
+        season_to_set = int(existing_season)
+
     if existing is None:
         manifest = store.new_manifest()
     else:
@@ -271,6 +314,8 @@ def _planned_manifest(key: str, resolved: dict) -> dict:
 
     manifest["source_kind"] = "generated"
     manifest["source_note"] = resolved["source_note"]
+    manifest["cast_stage"] = f"{resolved['slug']}/{resolved['stage']}"
+    manifest["class_season"] = season_to_set
     if resolved["display_name"]:
         manifest["name"] = resolved["display_name"]
     elif "name" not in manifest:
@@ -278,7 +323,7 @@ def _planned_manifest(key: str, resolved: dict) -> dict:
     manifest["approved"] = False
     manifest["qa"] = {"eyeball": None, "note": ""}
     match = _PG_KEY.match(key)
-    if match:
+    if match and manifest.get("pgid") in (None, ""):
         manifest["pgid"] = int(match.group(1))
     if resolved["position"] and not manifest.get("position"):
         manifest["position"] = resolved["position"]
@@ -288,7 +333,7 @@ def _planned_manifest(key: str, resolved: dict) -> dict:
 
 # --- public operations -----------------------------------------------------------------------------
 def stage(character: str, stage: str, key: str, *, canonical_root: Path | str | None = None,
-          dry_run: bool = False) -> dict:
+          class_season: Any = None, dry_run: bool = False) -> dict:
     """Stage one canonical-cast appearance portrait into the portrait tree as an ordinary portrait.
 
     Returns a report dict {character, stage, key, dry_run, wrote, source, source_path, source_origin,
@@ -300,7 +345,7 @@ def stage(character: str, stage: str, key: str, *, canonical_root: Path | str | 
     except ValueError as exc:
         raise PortraitCastError(str(exc)) from None
     resolved = _resolve(character, stage, canonical_root)
-    manifest = _planned_manifest(key, resolved)
+    manifest = _planned_manifest(key, resolved, class_season)
     destination = folder / PORTRAIT_NAME
     report = {
         "character": resolved["slug"],
@@ -321,6 +366,16 @@ def stage(character: str, stage: str, key: str, *, canonical_root: Path | str | 
         data = resolved["source"].read_bytes()
     except OSError as exc:
         raise PortraitCastError(f"cannot read source {resolved['source']}: {exc}") from None
+    if resolved["origin"] == "preview":
+        # The preview is WebP; `portrait.png` must be real PNG bytes (audit-cp F4).
+        try:
+            with Image.open(io.BytesIO(data)) as image:
+                buffer = io.BytesIO()
+                image.save(buffer, format="PNG")
+                data = buffer.getvalue()
+        except Exception as exc:
+            raise PortraitCastError(
+                f"cannot convert preview {resolved['source']} to PNG: {exc}") from None
     folder.mkdir(parents=True, exist_ok=True)
     temp = destination.with_name(PORTRAIT_NAME + ".tmp")
     try:
@@ -390,6 +445,9 @@ def _parser() -> argparse.ArgumentParser:
                            help="status.json stage key, e.g. nfl_portrait_20s")
     stage_cmd.add_argument("--key", required=True, metavar="KEY",
                            help="portrait key, e.g. pg12345")
+    stage_cmd.add_argument("--class-season", type=int, default=None, metavar="N",
+                           help="draft class season, e.g. 2032 (required when the portrait has no "
+                                "class_season yet)")
     stage_cmd.add_argument("--canonical-root", type=Path, default=None, metavar="DIR",
                            help="canonical characters root (default: "
                                 "<repo>/docs/canonical_profiles/appearances/characters)")
@@ -418,7 +476,8 @@ def main(argv: list[str] | None = None) -> int:
                           + (f" ({row['source']})" if row["source"] else ""))
             return 0
         report = stage(args.character, args.stage, args.key,
-                       canonical_root=args.canonical_root, dry_run=args.dry_run)
+                       canonical_root=args.canonical_root, class_season=args.class_season,
+                       dry_run=args.dry_run)
     except PortraitCastError as exc:
         print(f"portrait_cast: {exc}", file=sys.stderr)
         return 2

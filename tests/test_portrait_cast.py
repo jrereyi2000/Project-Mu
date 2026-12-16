@@ -7,6 +7,7 @@ checks its fixture tree (and the real repo canonical tree, where read) is byte- 
 """
 
 import hashlib
+import io
 import json
 import os
 import subprocess
@@ -14,15 +15,22 @@ import sys
 from pathlib import Path
 
 import pytest
+from PIL import Image
 
 from headshots.portraits import store
-from tools import portrait_cast
+from tools import portrait_batch, portrait_cast, portrait_slots
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 REAL_CANONICAL_ROOT = REPO_ROOT / "docs" / "canonical_profiles" / "appearances" / "characters"
 
-MASTER_BYTES = b"\x89PNG\r\n\x1a\nMASTER-SHEET-davis-nfl_portrait_20s-fixture"
-PREVIEW_BYTES = b"\x89WEBP-PREVIEW-franklin-nfl_portrait_20s-fixture"
+def _image_bytes(fmt: str, color: tuple[int, int, int]) -> bytes:
+    buffer = io.BytesIO()
+    Image.new("RGB", (16, 20), color).save(buffer, format=fmt)
+    return buffer.getvalue()
+
+
+MASTER_BYTES = _image_bytes("PNG", (10, 20, 30))
+PREVIEW_BYTES = _image_bytes("WEBP", (40, 50, 60))
 
 
 # --- fixtures -------------------------------------------------------------------------------------
@@ -112,7 +120,7 @@ def run_cli(*args, portrait_tree: Path | None = None, canonical: Path | None = N
 def test_stage_copies_master_bytes_and_writes_manifest(canonical_root, portrait_root,
                                                        canonical_snapshot):
     report = portrait_cast.stage("davis", "nfl_portrait_20s", "pg12345",
-                                 canonical_root=canonical_root)
+                                 canonical_root=canonical_root, class_season=2032)
 
     portrait = portrait_root / "pg12345" / "portrait.png"
     assert portrait.read_bytes() == MASTER_BYTES
@@ -144,13 +152,15 @@ def test_stage_reads_position_from_canonical_profile_when_present(tmp_path, port
     profile.write_text("# Trey'mane Davis — WR\n\nBody text.\n", encoding="utf-8")
     # The fixture's characters dir is <tmp>/canonical/characters, so .../cast resolves under its parent.
     before = snapshot_tree(root)
-    portrait_cast.stage("davis", "nfl_portrait_20s", "pg7", canonical_root=root)
+    portrait_cast.stage("davis", "nfl_portrait_20s", "pg7", canonical_root=root,
+                        class_season=2032)
     assert store.load("pg7")["position"] == "WR"
     assert snapshot_tree(root) == before
 
 
 def test_stage_non_pg_key_leaves_pgid_default(canonical_root, portrait_root):
-    portrait_cast.stage("davis", "nfl_portrait_20s", "mu42", canonical_root=canonical_root)
+    portrait_cast.stage("davis", "nfl_portrait_20s", "mu42", canonical_root=canonical_root,
+                        class_season=2032)
     manifest = store.load("mu42")
     assert manifest["player_key"] == "mu42"
     assert manifest["pgid"] is None
@@ -161,9 +171,14 @@ def test_stage_non_pg_key_leaves_pgid_default(canonical_root, portrait_root):
 def test_stage_falls_back_to_preview_when_master_is_absent(canonical_root, portrait_root,
                                                            canonical_snapshot):
     report = portrait_cast.stage("franklin", "nfl_portrait_20s", "pg99",
-                                 canonical_root=canonical_root)
+                                 canonical_root=canonical_root, class_season=2032)
 
-    assert (portrait_root / "pg99" / "portrait.png").read_bytes() == PREVIEW_BYTES
+    staged = (portrait_root / "pg99" / "portrait.png").read_bytes()
+    assert staged[:8] == b"\x89PNG\r\n\x1a\n"
+    assert staged != PREVIEW_BYTES
+    with Image.open(io.BytesIO(staged)) as image:
+        assert image.format == "PNG"
+        assert image.size == (16, 20)
     manifest = store.load("pg99")
     assert manifest["name"] == "Ka'Von Franklin"
     assert manifest["source_kind"] == "generated"
@@ -178,7 +193,7 @@ def test_stage_falls_back_to_preview_when_master_is_absent(canonical_root, portr
 def test_dry_run_writes_nothing_and_reports_the_plan(canonical_root, portrait_root, capsys,
                                                      canonical_snapshot):
     report = portrait_cast.stage("davis", "nfl_portrait_20s", "pg12345",
-                                 canonical_root=canonical_root, dry_run=True)
+                                 canonical_root=canonical_root, class_season=2032, dry_run=True)
 
     assert not portrait_root.exists()
     assert report["dry_run"] is True and report["wrote"] is False
@@ -193,8 +208,8 @@ def test_dry_run_writes_nothing_and_reports_the_plan(canonical_root, portrait_ro
 def test_cli_dry_run_writes_nothing_and_prints_plan(canonical_root, portrait_root,
                                                     canonical_snapshot):
     result = run_cli("stage", "--character", "davis", "--stage", "nfl_portrait_20s",
-                     "--key", "pg12345", "--dry-run", portrait_tree=portrait_root,
-                     canonical=canonical_root)
+                     "--key", "pg12345", "--class-season", "2032", "--dry-run",
+                     portrait_tree=portrait_root, canonical=canonical_root)
     assert result.returncode == 0, result.stderr
     assert "would stage" in result.stdout
     assert "davis_nfl_portrait_20s.png ->" in result.stdout
@@ -208,7 +223,7 @@ def test_existing_manifest_fields_preserved_while_approval_and_qa_reset(canonica
                                                                         portrait_root,
                                                                         canonical_snapshot):
     store.save("pg12345", store.new_manifest(
-        name="Old Name", position="QB", class_season=2032, route="browser",
+        name="Old Name", position="QB", class_season=2032, route="browser", pgid=999,
         passes=[{"kind": "base", "years": 0}], portrait_id=6001,
         source_kind="photo", source_note="old/photo.jpg",
         qa={"eyeball": "ok", "note": "looks good"}, approved=True,
@@ -222,7 +237,8 @@ def test_existing_manifest_fields_preserved_while_approval_and_qa_reset(canonica
     assert manifest["portrait_id"] == 6001
     assert manifest["passes"] == [{"kind": "base", "years": 0}]
     assert manifest["class_season"] == 2032
-    assert manifest["pgid"] == 12345
+    assert manifest["pgid"] == 999                      # existing pgid preserved (audit-cp NIT)
+    assert manifest["cast_stage"] == "davis/nfl_portrait_20s"
     assert manifest["position"] == "QB"
     assert manifest["route"] == "browser"
     assert manifest["custom_field"] == {"kept": True}
@@ -235,6 +251,56 @@ def test_existing_manifest_fields_preserved_while_approval_and_qa_reset(canonica
     assert manifest["qa"] == {"eyeball": None, "note": ""}
     assert (portrait_root / "pg12345" / "portrait.png").read_bytes() == MASTER_BYTES
     assert snapshot_tree(canonical_root) == canonical_snapshot
+
+
+def test_stage_requires_class_season_for_a_new_key(canonical_root, portrait_root):
+    with pytest.raises(portrait_cast.PortraitCastError, match="class_season"):
+        portrait_cast.stage("davis", "nfl_portrait_20s", "pg1", canonical_root=canonical_root)
+    assert not portrait_root.exists()
+
+    result = run_cli("stage", "--character", "davis", "--stage", "nfl_portrait_20s",
+                     "--key", "pg1", portrait_tree=portrait_root, canonical=canonical_root)
+    assert result.returncode == 2
+    assert "class_season" in result.stderr
+    assert not portrait_root.exists()
+
+
+def test_staged_cast_reaches_iter_class_slots_and_is_skipped_by_batch(
+        canonical_root, portrait_root, tmp_path):
+    portrait_cast.stage("davis", "nfl_portrait_20s", "pg12345",
+                        canonical_root=canonical_root, class_season=2032)
+    manifest = store.load("pg12345")
+    assert manifest["class_season"] == 2032
+    assert manifest["cast_stage"] == "davis/nfl_portrait_20s"
+    assert [row["player_key"] for row in store.iter_class(2032)] == ["pg12345"]
+
+    library = tmp_path / "library.json"
+    library.write_text(json.dumps({
+        "assets": {"6001": "content/ui/ImageAssetLibraries/global/Portraits/"
+                           "PlayerPortraits/assets/plpo_AlphaOne"},
+        "blocked_ids": [],
+    }), encoding="utf-8")
+    snapshot = tmp_path / "snapshot.json"
+    snapshot.write_text(json.dumps({"players": [], "coaches": [],
+                                    "meta": {"reader_version": 9}}), encoding="utf-8")
+    store.set_qa("pg12345", "ok", "")
+    plan = portrait_slots.plan_allocations(2032, library, snapshot, dds_root=tmp_path / "dds")
+    assert [(row["player_key"], row["portrait_id"]) for row in plan["allocated"]] == [
+        ("pg12345", 6001)]
+
+    before = (portrait_root / "pg12345" / "portrait.png").read_bytes()
+    calls = []
+
+    def fake_generate(**kwargs):
+        calls.append(kwargs)
+        return b"never"
+
+    report = portrait_batch.run_batch(2032, generate=fake_generate)
+    assert report["counts"]["skipped_done"] == 1
+    assert report["counts"]["planned"] == 0
+    assert report["results"][0]["status"] == "skipped_done"
+    assert calls == []
+    assert (portrait_root / "pg12345" / "portrait.png").read_bytes() == before
 
 
 # --- refusals: exit 2 / error, write nothing -------------------------------------------------------
@@ -315,7 +381,8 @@ def test_corrupt_existing_manifest_is_refused_without_overwrite(canonical_root, 
 # --- CLI inspection --------------------------------------------------------------------------------
 def test_cli_stage_live_and_help(portrait_root):
     result = run_cli("stage", "--character", "davis", "--stage", "nfl_portrait_20s",
-                     "--key", "pg12345", "--dry-run", "--canonical-root",
+                     "--key", "pg12345", "--class-season", "2032", "--dry-run",
+                     "--canonical-root",
                      str(REPO_ROOT / "docs" / "canonical_profiles" / "appearances" / "characters"),
                      portrait_tree=portrait_root)
     assert result.returncode == 0, result.stderr
@@ -333,7 +400,8 @@ def test_cli_stage_live_and_help(portrait_root):
         cwd=REPO_ROOT, capture_output=True, text=True, check=False,
     )
     assert stage_help.returncode == 0
-    for flag in ("--character", "--stage", "--key", "--canonical-root", "--dry-run"):
+    for flag in ("--character", "--stage", "--key", "--class-season", "--canonical-root",
+                 "--dry-run"):
         assert flag in stage_help.stdout
     bad = subprocess.run(
         [sys.executable, "-m", "tools.portrait_cast", "stage", "--character", "davis"],
@@ -344,7 +412,8 @@ def test_cli_stage_live_and_help(portrait_root):
 
 def test_cli_live_stage_succeeds(canonical_root, portrait_root, canonical_snapshot):
     result = run_cli("stage", "--character", "davis", "--stage", "nfl_portrait_20s",
-                     "--key", "pg12345", portrait_tree=portrait_root, canonical=canonical_root)
+                     "--key", "pg12345", "--class-season", "2032", portrait_tree=portrait_root,
+                     canonical=canonical_root)
     assert result.returncode == 0, result.stderr
     assert "staged davis/nfl_portrait_20s -> pg12345" in result.stdout
     assert (portrait_root / "pg12345" / "portrait.png").read_bytes() == MASTER_BYTES
@@ -371,11 +440,12 @@ def test_real_canonical_tree_untouched_by_stage_and_dry_run(portrait_root):
     assert (canonical / "davis" / "status.json").is_file()
     before = snapshot_tree(canonical)
 
-    dry = portrait_cast.stage("davis", "nfl_portrait_20s", "pg12345", dry_run=True)
+    dry = portrait_cast.stage("davis", "nfl_portrait_20s", "pg12345", class_season=2032,
+                              dry_run=True)
     assert dry["dry_run"] is True
     assert not portrait_root.exists()
 
-    live = portrait_cast.stage("davis", "nfl_portrait_20s", "pg12345")
+    live = portrait_cast.stage("davis", "nfl_portrait_20s", "pg12345", class_season=2032)
     assert (portrait_root / "pg12345" / "portrait.png").is_file()
     manifest = store.load("pg12345")
     assert manifest["source_kind"] == "generated"

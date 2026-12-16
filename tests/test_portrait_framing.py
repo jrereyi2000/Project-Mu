@@ -8,6 +8,7 @@ and the review contact sheet.
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import os
@@ -117,9 +118,11 @@ def test_effective_framing_profile_values_and_explicit_overrides():
     madden = effective_framing("madden_portrait")
     assert madden["headroom_ratio"] == pytest.approx(0.17)
     assert madden["scale_basis"] == "height"
-    # Explicit non-legacy keywords override; legacy-default keywords let the profile apply.
+    # Every explicit keyword overrides, including a ratio equal to the legacy default (audit-cp NIT).
     assert effective_framing("madden_portrait", headroom_ratio=0.25)["headroom_ratio"] == 0.25
-    assert effective_framing("madden_portrait", headroom_ratio=0.05)["headroom_ratio"] == 0.17
+    assert effective_framing("madden_portrait", headroom_ratio=0.05)["headroom_ratio"] == 0.05
+    assert effective_framing("madden_portrait", side_margin_ratio=0.03)["side_margin_ratio"] == 0.03
+    assert effective_framing("madden_portrait", bottom_padding_ratio=0.0)["bottom_padding_ratio"] == 0.0
 
 
 # --- framing geometry -----------------------------------------------------------------------------
@@ -174,6 +177,66 @@ def test_legacy_profile_is_default_and_byte_identical():
     assert alpha_bbox(default) == LEGACY_WIDE_BBOX
 
 
+def r1_wide_cutout() -> Image.Image:
+    """The audit repro r1 input: a wide transparent cutout with an ellipse head and shoulders."""
+    from PIL import ImageDraw
+
+    image = Image.new("RGBA", (700, 508), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(image)
+    draw.ellipse((260, 20, 440, 230), fill=(150, 110, 80, 255))
+    draw.rectangle((60, 230, 640, 508), fill=(30, 60, 150, 255))
+    return image
+
+
+def r1_opaque() -> Image.Image:
+    return Image.new("RGB", (64, 82), (120, 90, 60))
+
+
+# Pre-U5 golden sha256 values from audit-cp repro r1 (legacy converter = default to_portrait).
+PRE_U5_WIDE_SHA256 = "c92b11be88486f6d981f150a4a2c25cc9ac5c38ae9fd0298dfd8bb9cc4ff5808"
+PRE_U5_OPAQUE_SHA256 = "fded81f93bb3f0b87bc0bcd6ce6a6360ccd996e18a7b7aee513bb42b6ef9927b"
+
+
+def test_legacy_output_matches_the_pre_u5_golden_sha256():
+    wide = to_portrait(png_bytes(r1_wide_cutout()), width=512, height=512, fmt="DDS_BC3")
+    opaque = to_portrait(png_bytes(r1_opaque()), width=512, height=512, fmt="DDS_BC3")
+    assert hashlib.sha256(wide).hexdigest() == PRE_U5_WIDE_SHA256
+    assert hashlib.sha256(opaque).hexdigest() == PRE_U5_OPAQUE_SHA256
+    assert to_portrait(png_bytes(r1_wide_cutout()), width=512, height=512, fmt="DDS_BC3",
+                       frame_profile="legacy") == wide
+
+
+def test_install_range_default_matches_the_pre_u5_golden_until_measured(tmp_path, monkeypatch):
+    assert framing.DEFAULT_FRAME_PROFILE == install.DEFAULT_FRAME_PROFILE
+    if not framing_profile("madden_portrait")["measured"]:
+        assert framing.DEFAULT_FRAME_PROFILE == "legacy"
+    portrait_root = tmp_path / "portraits"
+    monkeypatch.setenv("MU_PORTRAIT_DIR", str(portrait_root))
+    folder = portrait_root / "pg1"
+    folder.mkdir(parents=True, exist_ok=True)
+    r1_wide_cutout().save(folder / "portrait.png")
+    store.save("pg1", store.new_manifest(
+        name="Wide", position="WR", class_season=2030, pgid=None,
+        qa={"eyeball": "ok", "note": ""}, approved=False, portrait_id=None,
+    ))
+    dds_root = tmp_path / "dds"
+    report = install.install(2030, id_range=(6000, 6010), dds_root=dds_root, log_fn=_quiet)
+    assert report["installed"] == 1
+    data = (dds_root / PACK / "6000.dds").read_bytes()
+    assert hashlib.sha256(data).hexdigest() == PRE_U5_WIDE_SHA256
+
+
+def test_madden_portrait_does_not_shrink_an_opaque_896x1152_frame():
+    opaque = Image.new("RGBA", (896, 1152), (90, 120, 160, 255))
+    legacy = frame_headshot(opaque, width=512, height=512, frame_profile="legacy")
+    madden = frame_headshot(opaque, width=512, height=512, frame_profile="madden_portrait")
+    lx0, ly0, lx1, ly1 = alpha_bbox(legacy)
+    mx0, my0, mx1, my1 = alpha_bbox(madden)
+    assert (mx1 - mx0) >= (lx1 - lx0)
+    assert (my1 - my0) >= (ly1 - ly0)
+    assert madden.tobytes() == legacy.tobytes()
+
+
 def test_unknown_profile_raises_and_mapping_override_is_accepted():
     src = wide_cutout()
     with pytest.raises(ValueError, match="unknown framing profile"):
@@ -221,7 +284,7 @@ def test_to_portrait_dds_bc3_with_madden_portrait_framing():
 
 
 # --- install default ------------------------------------------------------------------------------
-def test_install_uses_madden_portrait_by_default_and_legacy_on_request(tmp_path, monkeypatch):
+def test_install_defaults_to_legacy_and_madden_portrait_is_explicit(tmp_path, monkeypatch):
     portrait_root = tmp_path / "portraits"
     monkeypatch.setenv("MU_PORTRAIT_DIR", str(portrait_root))
     make_wide_portrait(portrait_root, "pg1", portrait_id=6001)
@@ -235,9 +298,9 @@ def test_install_uses_madden_portrait_by_default_and_legacy_on_request(tmp_path,
     assert (header["width"], header["height"], header["format"]) == (512, 512, "BC3")
 
     decoded = Image.open(io.BytesIO(dds_path.read_bytes()))
-    madden_bbox = alpha_bbox(decoded, threshold=128)
-    assert abs(madden_bbox[1] - round(512 * 0.17)) <= 2
-    assert madden_bbox[3] == 512
+    default_bbox = alpha_bbox(decoded, threshold=128)
+    assert abs(default_bbox[1] - LEGACY_WIDE_BBOX[1]) <= 1
+    assert default_bbox[3] == 512
 
     # Idempotent: a second default run installs nothing new and leaves DDS/CSV byte-identical.
     csv_path = dds_root / PACK / install.MANIFEST_NAME
@@ -249,20 +312,27 @@ def test_install_uses_madden_portrait_by_default_and_legacy_on_request(tmp_path,
     assert csv_path.read_bytes() == csv_before
     assert dds_path.read_bytes() == dds_before
 
-    # legacy restores the old 5% / 3% framing; "none" is its alias.
+    # legacy/"none" match the default bytes; madden_portrait must be requested explicitly.
     legacy_root = tmp_path / "dds_legacy"
     legacy_report = install.install(2030, dds_root=legacy_root, frame_profile="legacy", log_fn=_quiet)
     assert legacy_report["installed"] == 1
     legacy_path = legacy_root / PACK / "6001.dds"
-    assert legacy_path.read_bytes() != dds_path.read_bytes()
-    legacy_bbox = alpha_bbox(Image.open(io.BytesIO(legacy_path.read_bytes())), threshold=128)
-    assert abs(legacy_bbox[1] - LEGACY_WIDE_BBOX[1]) <= 1
-    assert legacy_bbox[3] == 512
+    assert legacy_path.read_bytes() == dds_path.read_bytes()
 
     none_root = tmp_path / "dds_none"
     none_report = install.install(2030, dds_root=none_root, frame_profile="none", log_fn=_quiet)
     assert none_report["installed"] == 1
     assert (none_root / PACK / "6001.dds").read_bytes() == legacy_path.read_bytes()
+
+    madden_root = tmp_path / "dds_madden"
+    madden_report = install.install(2030, dds_root=madden_root, frame_profile="madden_portrait",
+                                    log_fn=_quiet)
+    assert madden_report["installed"] == 1
+    madden_path = madden_root / PACK / "6001.dds"
+    assert madden_path.read_bytes() != dds_path.read_bytes()
+    madden_bbox = alpha_bbox(Image.open(io.BytesIO(madden_path.read_bytes())), threshold=128)
+    assert abs(madden_bbox[1] - round(512 * 0.17)) <= 2
+    assert madden_bbox[3] == 512
 
 
 def test_slots_install_forwards_frame_profile(tmp_path, monkeypatch):
@@ -272,15 +342,32 @@ def test_slots_install_forwards_frame_profile(tmp_path, monkeypatch):
     slots = tmp_path / "slots.json"
     slots.write_text(json.dumps({"rows": [{"portrait_id": 6001, "player_key": "pg1"}]}),
                      encoding="utf-8")
+    library = tmp_path / "library.json"
+    library.write_text(json.dumps({
+        "assets": {"6001": "content/ui/ImageAssetLibraries/global/Portraits/PlayerPortraits/"
+                           "assets/plpo_AlphaOne"},
+        "blocked_ids": [],
+    }), encoding="utf-8")
+    snapshot = tmp_path / "snapshot.json"
+    snapshot.write_text(json.dumps({"players": [], "coaches": [],
+                                    "meta": {"reader_version": 9}}), encoding="utf-8")
 
     dds_root = tmp_path / "dds_slots"
-    report = install.install(2030, slots=slots, frame_profile="legacy", dds_root=dds_root,
-                             log_fn=_quiet)
+    report = install.install(2030, slots=slots, library=library, snapshot=snapshot,
+                             frame_profile="madden_portrait", dds_root=dds_root, log_fn=_quiet)
     assert report["installed"] == 1
     dds_path = dds_root / PACK / "6001.dds"
     assert dds_path.is_file()
     bbox = alpha_bbox(Image.open(io.BytesIO(dds_path.read_bytes())), threshold=128)
-    assert abs(bbox[1] - LEGACY_WIDE_BBOX[1]) <= 1
+    assert abs(bbox[1] - round(512 * 0.17)) <= 2
+
+    legacy_root = tmp_path / "dds_slots_legacy"
+    legacy = install.install(2030, slots=slots, library=library, snapshot=snapshot,
+                             frame_profile="legacy", dds_root=legacy_root, log_fn=_quiet)
+    assert legacy["installed"] == 1
+    legacy_bbox = alpha_bbox(Image.open(io.BytesIO((legacy_root / PACK / "6001.dds").read_bytes())),
+                             threshold=128)
+    assert abs(legacy_bbox[1] - LEGACY_WIDE_BBOX[1]) <= 1
 
 
 def test_install_refuses_unknown_frame_profile_before_writing(tmp_path, monkeypatch):
@@ -306,7 +393,8 @@ def test_cli_frame_profile_help_default_and_refusal():
     assert "--frame-profile" in help_result.stdout
     assert "madden_portrait" in help_result.stdout
     assert "PROVISIONAL" in help_result.stdout
-    assert install._parser().parse_args(["--class-season", "2030"]).frame_profile == "madden_portrait"
+    assert "legacy" in help_result.stdout
+    assert install._parser().parse_args(["--class-season", "2030"]).frame_profile == "legacy"
 
 
 def test_cli_unknown_frame_profile_exits_two_without_writing(tmp_path, monkeypatch):

@@ -173,7 +173,7 @@ def test_candidate_slots_only_existing_library_entries_not_used_by_live_holders(
     assert candidates == [6001, 6002, 6003, 6004, 10036]
     assert portrait_slots.live_referenced_ids(snapshot) == {7001, 7002, 7003}
 
-    # Older fixture snapshots without a coaches key are tolerated.
+    # A snapshot without a coaches key is refused fail-closed (audit-cp F2): it would free coach-only IDs.
     old_library = write_library(env.tmp / "old_lib.json", {
         6001: asset("plpo_AlphaOne"),
         6002: asset("plpo_BetaTwo"),
@@ -181,7 +181,10 @@ def test_candidate_slots_only_existing_library_entries_not_used_by_live_holders(
     })
     old_snapshot = write_snapshot(env.tmp / "old_snap.json", players=[player(1, 6001)],
                                   include_coaches=False)
-    assert portrait_slots.candidate_ids(old_library, old_snapshot) == [6002]
+    with pytest.raises(PortraitSlotsError, match="coaches"):
+        portrait_slots.candidate_ids(old_library, old_snapshot)
+    # Only an explicit fixture flag keeps the coaches-less tolerance.
+    assert portrait_slots.candidate_ids(old_library, old_snapshot, allow_no_coaches=True) == [6002]
 
 
 def test_coach_block_blocked_generic_and_shared_live_ids_are_refused(env):
@@ -203,6 +206,81 @@ def test_coach_block_blocked_generic_and_shared_live_ids_are_refused(env):
     assert report["eligible"][0] == {
         "portrait_id": 6001, "asset_name": "plpo_AlphaOne", "asset_path": asset("plpo_AlphaOne"),
     }
+
+
+def test_coach_block_edges_are_exact(env):
+    """Repro r5: 5323 and 5485 are outside the coach block; 5324, 5355 and 5484 are inside."""
+    assets = {str(pid): asset(f"plpo_X{pid}") for pid in (5323, 5324, 5355, 5484, 5485)}
+    library = write_library(env.tmp / "edges.json", {int(k): v for k, v in assets.items()})
+    snapshot = write_snapshot(env.tmp / "snapshot.json", players=[], coaches=[])
+    assert portrait_slots.candidate_ids(library, snapshot) == [5323, 5485]
+
+
+def test_snapshot_fail_closed_on_missing_coaches_meta_and_appearance(env):
+    library = write_library(env.tmp / "library.json", {6001: asset("plpo_AlphaOne")})
+    good = write_snapshot(env.tmp / "good.json", players=[player(1, 6001)], coaches=[])
+    assert portrait_slots.candidate_ids(library, good) == []
+
+    no_coaches = write_snapshot(env.tmp / "no_coaches.json", players=[player(1, 6001)],
+                                include_coaches=False)
+    with pytest.raises(PortraitSlotsError, match="coaches"):
+        portrait_slots.plan_allocations(2030, library, no_coaches, dds_root=env.dds_root)
+    with pytest.raises(PortraitSlotsError, match="coaches"):
+        portrait_slots.apply_allocations(2030, library, no_coaches, dds_root=env.dds_root)
+
+    old_meta = write_snapshot(env.tmp / "old_meta.json", players=[player(1, 6001)], coaches=[],
+                              meta={"reader_version": 7})
+    with pytest.raises(PortraitSlotsError, match="reader_version"):
+        portrait_slots.plan_allocations(2030, library, old_meta, dds_root=env.dds_root)
+    with pytest.raises(PortraitSlotsError, match="reader_version"):
+        portrait_slots.apply_allocations(2030, library, old_meta, dds_root=env.dds_root)
+
+    no_meta = env.tmp / "no_meta.json"
+    no_meta.write_text(json.dumps({"players": [player(1, 6001)], "coaches": []}), encoding="utf-8")
+    with pytest.raises(PortraitSlotsError, match="reader_version"):
+        portrait_slots.plan_allocations(2030, library, no_meta, dds_root=env.dds_root)
+    with pytest.raises(PortraitSlotsError, match="reader_version"):
+        portrait_slots.apply_allocations(2030, library, no_meta, dds_root=env.dds_root)
+
+    no_appearance = env.tmp / "no_appearance.json"
+    no_appearance.write_text(json.dumps({
+        "players": [{"pgid": 1, "portrait_id": 6001}], "coaches": [],
+        "meta": {"reader_version": 9},
+    }), encoding="utf-8")
+    with pytest.raises(PortraitSlotsError, match="appearance.portrait_id"):
+        portrait_slots.plan_allocations(2030, library, no_appearance, dds_root=env.dds_root)
+    with pytest.raises(PortraitSlotsError, match="appearance.portrait_id"):
+        portrait_slots.apply_allocations(2030, library, no_appearance, dds_root=env.dds_root)
+
+
+def test_cross_class_duplicate_existing_id_is_refused(env):
+    """Repro R4: an ID another class's manifest already carries is refused, not kept."""
+    library = write_library(env.tmp / "library.json", {6001: asset("plpo_AlphaOne"),
+                                                       6002: asset("plpo_BetaTwo")})
+    snapshot = write_snapshot(env.tmp / "snapshot.json", players=[], coaches=[])
+    make_portrait(env.root, "pgA", season=2030, qa=reviewed(), image=True, portrait_id=6001)
+    make_portrait(env.root, "pgB", season=2032, qa=reviewed(), image=True, portrait_id=6001)
+    before = tree(env.root)
+    with pytest.raises(PortraitSlotsError, match="also carried"):
+        portrait_slots.plan_allocations(2032, library, snapshot, dds_root=env.dds_root)
+    with pytest.raises(PortraitSlotsError, match="also carried"):
+        portrait_slots.apply_allocations(2032, library, snapshot, dds_root=env.dds_root)
+    assert tree(env.root) == before
+
+
+def test_unreadable_manifest_reservation_fails_closed(env):
+    library = write_library(env.tmp / "library.json", {6001: asset("plpo_AlphaOne")})
+    snapshot = write_snapshot(env.tmp / "snapshot.json", players=[], coaches=[])
+    bad = env.root / "pg_bad"
+    bad.mkdir(parents=True)
+    (bad / "manifest.json").write_text("{not json", encoding="utf-8")
+    make_portrait(env.root, "pg1", qa=reviewed(), image=True)
+    before = tree(env.root)
+    with pytest.raises(PortraitSlotsError, match="cannot read portrait manifest"):
+        portrait_slots.stored_portrait_ids()
+    with pytest.raises(PortraitSlotsError, match="cannot read portrait manifest"):
+        portrait_slots.plan_allocations(2030, library, snapshot, dds_root=env.dds_root)
+    assert tree(env.root) == before
 
 
 def test_generic_asset_rule_matches_the_plpo_generic_family_only():

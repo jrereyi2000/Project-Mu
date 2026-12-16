@@ -9,8 +9,10 @@ The runner walks one draft class in `store.iter_class` order (sorted by `player_
 passes (base / age / swap) for every portrait that is not already done, and records each key's outcome:
 
 - **Resume:** a portrait whose manifest carries a non-empty `passes` record and whose folder has a
-  `portrait.png` is skipped (`skipped_done`) and never regenerated. A portrait missing `portrait.png`, or
-  whose `passes` record is empty/missing (an incomplete record), is run again.
+  `portrait.png` is skipped (`skipped_done`) and never regenerated. A staged canonical cast portrait
+  (`cast_stage` / `source_note` under `docs/canonical_profiles/`) with a `portrait.png` is done too and
+  is never regenerated over. A portrait missing `portrait.png`, or whose `passes` record is
+  empty/missing (an incomplete record), is run again.
 - **`--only`:** filters to the named keys; the flag is repeatable and each value may be a comma-separated
   list (`--only pg1,pg2 --only pg3`). An unknown key for the class is reported on stderr and the command
   exits 2 before anything runs or is written.
@@ -18,6 +20,9 @@ passes (base / age / swap) for every portrait that is not already done, and reco
   would run or be skipped as done. `N` must be zero or more; a negative value is a usage error (exit 2).
 - **`--route`:** `browser`, `agy` or `openai`, passed to `passes.run_passes(route=...)` so every pass of
   the portrait records that route. Omitted, `run_passes` uses each kind's preferred route (`ROUTE_ORDER`).
+  `--route` must match `--backend` (a route with the default `browser` backend is fine only for
+  `browser`; any other route needs its matching `--backend`), otherwise the run is refused
+  (`PortraitBatchError`) so a pass is never recorded under a route its generator did not run.
 - **`--backend`:** generator backend name, default `browser` (`BrowserBackend`, the configured external
   command). Passed to `run_passes(backend=...)`. Pass `--backend ""` or call `run_batch(backend=None)` to
   let `generate_headshot` read `LOCAL_HEADSHOT_BACKEND`/its own default.
@@ -163,12 +168,30 @@ def _parse_only_cli(raw: list[str] | None) -> list[str] | None:
     return _normalize_only(raw)
 
 
-def is_done(key: str, manifest: Mapping[str, Any]) -> bool:
-    """True when a portrait is complete: a non-empty `passes` record and a `portrait.png` on disk."""
-    recorded = manifest.get("passes") if hasattr(manifest, "get") else None
-    if not isinstance(recorded, list) or not recorded:
+def is_canonical_cast(manifest: Mapping[str, Any]) -> bool:
+    """True for a staged canonical cast portrait (never run generative passes over it)."""
+    if not hasattr(manifest, "get"):
         return False
-    return (store.portrait_dir(key) / passes.PORTRAIT_NAME).is_file()
+    stage = manifest.get("cast_stage")
+    if isinstance(stage, str) and stage.strip():
+        return True
+    note = manifest.get("source_note")
+    if isinstance(note, str):
+        normalized = note.replace("\\", "/")
+        if "docs/canonical_profiles/" in normalized:
+            return True
+    return False
+
+
+def is_done(key: str, manifest: Mapping[str, Any]) -> bool:
+    """True when a portrait is complete: a `portrait.png` on disk plus a non-empty `passes` record or
+    a staged canonical cast marker (`cast_stage`/canonical `source_note`)."""
+    if not (store.portrait_dir(key) / passes.PORTRAIT_NAME).is_file():
+        return False
+    if is_canonical_cast(manifest):
+        return True
+    recorded = manifest.get("passes") if hasattr(manifest, "get") else None
+    return isinstance(recorded, list) and bool(recorded)
 
 
 def _wrap_generator(generate: Callable, backend_config: Mapping[str, Any] | None) -> Callable:
@@ -235,6 +258,22 @@ def _write_json_atomic(path: Path, payload: Mapping[str, Any]) -> None:
     os.replace(temp, path)
 
 
+def _validate_route_backend(route: str | None, backend: str | None) -> tuple[str | None, str | None]:
+    """Normalize and check `--route` against `--backend` (audit-cp F9): a route must name its backend."""
+    route_name = str(route).strip().lower() if route not in (None, "") else None
+    if route_name is not None and route_name not in ROUTES:
+        raise PortraitBatchError(f"unknown --route {route!r}; routes are {', '.join(ROUTES)}")
+    if route_name is not None:
+        if backend in (None, ""):
+            backend = route_name
+        elif str(backend).strip().lower() != route_name:
+            raise PortraitBatchError(
+                f"--route {route_name!r} does not match --backend {backend!r}; pass "
+                f"--backend {route_name!r} (or drop --route) so the recorded route names the backend "
+                "that ran")
+    return route_name, backend
+
+
 # --- the batch ------------------------------------------------------------------------------------
 def run_batch(class_season: int | str, *, only: Iterable[str] | str | None = None, route: str | None = None,
               backend: str | None = DEFAULT_BACKEND, backend_config: Mapping[str, Any] | str | None = None,
@@ -275,6 +314,7 @@ def run_batch(class_season: int | str, *, only: Iterable[str] | str | None = Non
             raise PortraitBatchError(f"--limit must be zero or more, not {limit}")
     only_keys = _normalize_only(only)
     config = parse_backend_config(backend_config)
+    route, backend = _validate_route_backend(route, backend)
 
     rows = store.iter_class(season)
     class_keys = [str(row["player_key"]) for row in rows]
@@ -388,7 +428,8 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("--only", action="append", default=None, metavar="KEYS",
                      help="only these player keys (comma-separated; repeatable); an unknown key exits 2")
     run.add_argument("--route", choices=ROUTES, default=None, metavar="browser|agy|openai",
-                     help="route recorded for every pass (default: each pass kind's preferred route)")
+                     help="route recorded for every pass; must match --backend (default: each pass "
+                          "kind's preferred route)")
     run.add_argument("--backend", default=DEFAULT_BACKEND, metavar="NAME",
                      help=f"generator backend name (default: {DEFAULT_BACKEND}; empty = generator default)")
     run.add_argument("--backend-config", default=None, metavar="JSON",

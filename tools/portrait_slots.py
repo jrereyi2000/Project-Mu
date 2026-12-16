@@ -53,10 +53,14 @@ Inputs
 ------
 - **Library** (read through ``tools.portrait_pack.load_library``): ``{"assets": {...}|[...],
   "blocked_ids": [...]}`` or a flat ``{"<id>": "<asset path>"}`` mapping; malformed files are refused.
-- **Snapshot**: a JSON object with ``players`` (list) and optional ``coaches`` (list; older fixture
-  snapshots may omit the key). Player IDs come from ``players[].appearance.portrait_id``; coach IDs from
-  ``coaches[].portrait``. ``0``/empty means no portrait; a non-integer value is refused. Every entry is a
-  *live holder*, including duplicates (several live players may share one generic portrait ID).
+- **Snapshot**: a JSON object with ``players`` (list), ``coaches`` (list) and ``meta.reader_version >= 8``
+  (the reader version that exports live coaches; older saves have no Coach table export). All three are
+  required fail-closed: a missing/None ``coaches`` list, a reader_version below 8, or a player without an
+  ``appearance.portrait_id`` key would silently free live-held IDs. Only explicit fixtures pass
+  ``allow_no_coaches=True`` to load a coaches-less snapshot. Player IDs come from
+  ``players[].appearance.portrait_id``; coach IDs from ``coaches[].portrait``. ``0``/empty means no
+  portrait; a non-integer value is refused. Every entry is a *live holder*, including duplicates (several
+  live players may share one generic portrait ID).
 - **Reserved IDs**: every stored portrait manifest in the portrait tree (``store.portrait_root()``), every
   earlier ``data/headshots/dds/players/pack_*/portrait_manifest.csv`` under ``--dds-root`` (default the repo
   root), and every ``--reserve FILE``. Accepted ``--reserve`` forms (repeatable):
@@ -303,12 +307,16 @@ def _coerce_library(library: Any) -> dict[str, Any]:
 
 
 # --- snapshot -------------------------------------------------------------------------------------
-def load_snapshot(source: Any) -> dict[str, Any]:
-    """Read and validate a snapshot JSON (``players`` + optional ``coaches``) or an in-memory mapping.
+def load_snapshot(source: Any, *, allow_no_coaches: bool = False,
+                  require_reader_version: bool = True) -> dict[str, Any]:
+    """Read and validate a snapshot JSON (``players``, ``coaches``, ``meta.reader_version``) or mapping.
 
-    Older snapshot fixtures may omit ``coaches``; a missing or ``None`` ``coaches`` key is tolerated as an
-    empty list. ``players`` is required and must be a list of objects; every ``portrait_id``/``portrait``
-    that is present must be an integer (or numeric string), with 0/blank meaning no portrait.
+    Fail-closed (audit-cp F2): a production snapshot must carry a ``coaches`` list and
+    ``meta.reader_version >= 8`` (reader version 8 is the first that exports live coaches), and every
+    player must carry an ``appearance.portrait_id`` key. Missing coaches or appearance blocks would
+    silently free live-held IDs. The old coaches-less tolerance is only behind the explicit
+    ``allow_no_coaches=True`` fixture flag. Every ``portrait_id``/``portrait`` that is present must be an
+    integer (or numeric string), with 0/blank meaning no portrait.
     """
     if isinstance(source, Mapping):
         data: Any = source
@@ -331,21 +339,39 @@ def load_snapshot(source: Any) -> dict[str, Any]:
         raise PortraitSlotsError(f"{label}: 'players' must be a list")
     coaches_raw = data.get("coaches")
     if coaches_raw is None:
-        coaches: list[Any] = []
+        if allow_no_coaches:
+            coaches: list[Any] = []
+        else:
+            raise PortraitSlotsError(
+                f"{label}: 'coaches' list is required (a snapshot without live coaches, e.g. "
+                "reader_version < 8, would free coach-only portrait IDs; pass allow_no_coaches=True "
+                "only for fixtures)")
     elif isinstance(coaches_raw, list):
         coaches = coaches_raw
     else:
         raise PortraitSlotsError(f"{label}: 'coaches' must be a list")
+    if not allow_no_coaches and require_reader_version:
+        meta = data.get("meta")
+        reader_version: Any = meta.get("reader_version") if isinstance(meta, Mapping) else None
+        try:
+            version = int(reader_version)
+        except (TypeError, ValueError):
+            version = None
+        if isinstance(reader_version, bool) or version is None or version < 8:
+            raise PortraitSlotsError(
+                f"{label}: meta.reader_version must be >= 8 (the first reader that exports live "
+                f"coaches); got {reader_version!r}")
 
     for index, player in enumerate(players):
         where = f"{label}: players[{index}]"
         if not isinstance(player, Mapping):
             raise PortraitSlotsError(f"{where} must be an object")
         appearance = player.get("appearance")
-        if appearance is not None and not isinstance(appearance, Mapping):
-            raise PortraitSlotsError(f"{where}.appearance must be an object")
-        if isinstance(appearance, Mapping):
-            _live_id(appearance.get("portrait_id"), f"{where}.appearance.portrait_id")
+        if not isinstance(appearance, Mapping) or "portrait_id" not in appearance:
+            raise PortraitSlotsError(
+                f"{where}: missing appearance.portrait_id (live players must list their portrait so "
+                "live-held IDs stay protected; a players-only or drifted export is refused)")
+        _live_id(appearance.get("portrait_id"), f"{where}.appearance.portrait_id")
     for index, coach in enumerate(coaches):
         where = f"{label}: coaches[{index}]"
         if not isinstance(coach, Mapping):
@@ -358,15 +384,17 @@ def load_snapshot(source: Any) -> dict[str, Any]:
     return normalized
 
 
-def snapshot_references(snapshot: Any) -> tuple[dict[int, list[dict[str, Any]]],
-                                                  dict[int, list[dict[str, Any]]]]:
+def snapshot_references(snapshot: Any, *, allow_no_coaches: bool = False,
+                        require_reader_version: bool = True) -> tuple[dict[int, list[dict[str, Any]]],
+                                                                     dict[int, list[dict[str, Any]]]]:
     """Map each live player ID and coach ID to the holders that reference it in the snapshot.
 
     Returns ``(players, coaches)`` where each is ``{portrait_id: [holder, ...]}`` and a holder is
     ``{"kind": "player"|"coach", "pgid": <value or None>}``. A shared generic ID appears under one ID
     with several holders.
     """
-    data = load_snapshot(snapshot)
+    data = load_snapshot(snapshot, allow_no_coaches=allow_no_coaches,
+                         require_reader_version=require_reader_version)
     players: dict[int, list[dict[str, Any]]] = {}
     coaches: dict[int, list[dict[str, Any]]] = {}
     for index, player in enumerate(data["players"]):
@@ -386,9 +414,11 @@ def snapshot_references(snapshot: Any) -> tuple[dict[int, list[dict[str, Any]]],
     return players, coaches
 
 
-def live_referenced_ids(snapshot: Any) -> set[int]:
+def live_referenced_ids(snapshot: Any, *, allow_no_coaches: bool = False,
+                        require_reader_version: bool = True) -> set[int]:
     """Every portrait ID referenced by a live player or coach in the snapshot."""
-    players, coaches = snapshot_references(snapshot)
+    players, coaches = snapshot_references(snapshot, allow_no_coaches=allow_no_coaches,
+                                           require_reader_version=require_reader_version)
     return set(players) | set(coaches)
 
 
@@ -452,40 +482,55 @@ def load_reserve(path: Path | str) -> set[int]:
     raise PortraitSlotsError(f"reserve {target} must be a JSON list or object")
 
 
-def stored_portrait_ids() -> set[int]:
-    """Every portrait ID already carried by a manifest in the portrait tree (``store.portrait_root()``)."""
+def stored_portrait_owners() -> dict[int, set[str]]:
+    """``{portrait_id: {player_key, ...}}`` for every manifest in the portrait tree.
+
+    Fail-closed (audit-cp NIT): a manifest file that exists but cannot be read or parsed is refused
+    rather than silently dropping its ID reservation.
+    """
     root = store.portrait_root()
     if not root.is_dir():
-        return set()
-    used: set[int] = set()
+        return {}
+    owners: dict[int, set[str]] = {}
     for folder in sorted(root.iterdir()):
+        if not folder.is_dir():
+            continue
         manifest_path = folder / store.MANIFEST_NAME
-        if not folder.is_dir() or not manifest_path.is_file():
+        if not manifest_path.is_file():
             continue
         try:
             with open(manifest_path, encoding="utf-8") as handle:
                 manifest = json.load(handle)
-        except (OSError, ValueError):
-            continue
+        except (OSError, ValueError) as exc:
+            raise PortraitSlotsError(f"cannot read portrait manifest {manifest_path}: {exc}") from None
         if not isinstance(manifest, Mapping):
-            continue
+            raise PortraitSlotsError(f"portrait manifest {manifest_path} is not an object")
         raw = manifest.get("portrait_id")
         if raw is None or (isinstance(raw, str) and not raw.strip()):
             continue
-        try:
-            used.add(_as_id(raw, str(manifest_path)))
-        except PortraitSlotsError:
-            continue
-    return used
+        portrait_id = _as_id(raw, str(manifest_path))
+        raw_key = manifest.get("player_key")
+        key = str(raw_key).strip() if isinstance(raw_key, str) and raw_key.strip() else folder.name
+        owners.setdefault(portrait_id, set()).add(key)
+    return owners
 
 
-def pack_manifest_ids(dds_root: Path | str | None = None) -> set[int]:
-    """Every ID named by an earlier ``pack_*/portrait_manifest.csv`` under ``<dds_root>``."""
+def stored_portrait_ids() -> set[int]:
+    """Every portrait ID already carried by a manifest in the portrait tree (``store.portrait_root()``)."""
+    return set(stored_portrait_owners())
+
+
+def pack_manifest_owners(dds_root: Path | str | None = None) -> dict[int, set[str | None]]:
+    """``{portrait_id: {player_key, ...}}`` for every earlier ``pack_*/portrait_manifest.csv``.
+
+    A row without a ``player_key`` value is recorded under ``None`` so a slot validator can treat it as
+    an unknown foreign holder (fail-closed).
+    """
     root = Path(dds_root) if dds_root is not None else REPO_ROOT
     base = root / PLAYERS_DDS_SUBPATH
     if not base.is_dir():
-        return set()
-    used: set[int] = set()
+        return {}
+    owners: dict[int, set[str | None]] = {}
     for path in sorted(base.glob("pack_*/portrait_manifest.csv")):
         try:
             with open(path, newline="", encoding="utf-8") as handle:
@@ -497,10 +542,18 @@ def pack_manifest_ids(dds_root: Path | str | None = None) -> set[int]:
                     raw = row.get("portrait_id")
                     if raw is None or not str(raw).strip():
                         raise PortraitSlotsError(f"pack manifest {path}: row {index} has no portrait_id")
-                    used.add(_as_id(raw, f"pack manifest {path} row {index}"))
+                    portrait_id = _as_id(raw, f"pack manifest {path} row {index}")
+                    raw_key = row.get("player_key")
+                    key = str(raw_key).strip() if raw_key is not None and str(raw_key).strip() else None
+                    owners.setdefault(portrait_id, set()).add(key)
         except OSError as exc:
             raise PortraitSlotsError(f"cannot read pack manifest {path}: {exc}") from None
-    return used
+    return owners
+
+
+def pack_manifest_ids(dds_root: Path | str | None = None) -> set[int]:
+    """Every ID named by an earlier ``pack_*/portrait_manifest.csv`` under ``<dds_root>``."""
+    return set(pack_manifest_owners(dds_root))
 
 
 def _collect_reserve_ids(reserve_ids: Iterable[int] = (), reserve_paths: Iterable[Path | str] = (), *,
@@ -522,11 +575,13 @@ def _id_set(values: Iterable[Any], where: str) -> set[int]:
 
 # --- eligibility ----------------------------------------------------------------------------------
 def _classify_slots(library: Mapping[str, Any], snapshot: Any, reserve_ids: set[int],
-                    exclude_ids: set[int]) -> dict[str, Any]:
+                    exclude_ids: set[int], *, allow_no_coaches: bool = False,
+                    require_reader_version: bool = True) -> dict[str, Any]:
     """Compute every exclusion class and the sorted eligible library IDs."""
     assets: Mapping[int, str] = library["assets"]
     blocked = set(library["blocked_ids"])
-    player_refs, coach_refs = snapshot_references(snapshot)
+    player_refs, coach_refs = snapshot_references(snapshot, allow_no_coaches=allow_no_coaches,
+                                                  require_reader_version=require_reader_version)
     live = set(player_refs) | set(coach_refs)
     shared_live = {pid for pid in live if len(player_refs.get(pid, [])) + len(coach_refs.get(pid, [])) > 1}
     start, end = COACH_PORTRAIT_RANGE
@@ -556,18 +611,22 @@ def _classify_slots(library: Mapping[str, Any], snapshot: Any, reserve_ids: set[
 
 
 def candidate_ids(library: Any, snapshot: Any, reserve_ids: Iterable[int] = (), *,
-                  exclude_ids: Iterable[int] = ()) -> list[int]:
+                  exclude_ids: Iterable[int] = (), allow_no_coaches: bool = False) -> list[int]:
     """The sorted existing-library portrait IDs eligible for a new allocation (see the module docstring).
 
     ``library`` may be a path or the mapping from ``tools.portrait_pack.load_library``; ``snapshot`` may be
     a path or an in-memory snapshot mapping. ``reserve_ids`` are additional IDs already claimed;
-    ``exclude_ids`` lets a caller (U3) protect IDs from the current run. Nothing is written.
+    ``exclude_ids`` lets a caller (U3) protect IDs from the current run. ``allow_no_coaches=True`` is only
+    for fixtures. Live coaches and every player's ``appearance.portrait_id`` are required; the
+    ``meta.reader_version >= 8`` gate is enforced by the allocation paths (``plan``/``apply``/install). Nothing
+    is written.
     """
     lib = _coerce_library(library)
-    snap = load_snapshot(snapshot)
+    snap = load_snapshot(snapshot, allow_no_coaches=allow_no_coaches, require_reader_version=False)
     reserve = _id_set(reserve_ids, "reserve_ids")
     exclude = _id_set(exclude_ids, "exclude_ids")
-    return _classify_slots(lib, snap, reserve, exclude)["eligible"]
+    return _classify_slots(lib, snap, reserve, exclude, allow_no_coaches=allow_no_coaches,
+                           require_reader_version=False)["eligible"]
 
 
 # --- targets, planning and applying ---------------------------------------------------------------
@@ -618,7 +677,8 @@ def _make_row(player_key: str, manifest: Mapping[str, Any], portrait_id: int, as
 def _existing_id_problem(portrait_id: int, key: str, manifest: Mapping[str, Any],
                          library: Mapping[str, Any], player_refs: Mapping[int, list[dict[str, Any]]],
                          coach_refs: Mapping[int, list[dict[str, Any]]],
-                         claimed: Mapping[int, str]) -> str | None:
+                         claimed: Mapping[int, str],
+                         owners: Mapping[int, set[str]] | None = None) -> str | None:
     start, end = COACH_PORTRAIT_RANGE
     if start <= portrait_id <= end:
         return (f"already carries portrait ID {portrait_id}, inside the coach portrait range {start}-{end}; "
@@ -633,6 +693,11 @@ def _existing_id_problem(portrait_id: int, key: str, manifest: Mapping[str, Any]
                 "asset; never overwritten")
     if portrait_id in claimed:
         return f"portrait ID {portrait_id} is also carried by {claimed[portrait_id]}; two portraits cannot share a face"
+    if owners:
+        others = sorted(str(owner) for owner in owners.get(portrait_id, set()) if owner != key)
+        if others:
+            return (f"portrait ID {portrait_id} is also carried by {', '.join(others)}; "
+                    "two portraits cannot share a face")
     if portrait_id in coach_refs:
         coach_pgids = sorted({str(h.get("pgid")) for h in coach_refs[portrait_id]})
         return (f"already carries portrait ID {portrait_id}, used by a live coach portrait "
@@ -652,7 +717,8 @@ def _existing_id_problem(portrait_id: int, key: str, manifest: Mapping[str, Any]
 
 def plan_allocations(season: Any, library: Any, snapshot: Any, *, reserve_ids: Iterable[int] = (),
                      reserve_paths: Iterable[Path | str] = (), limit: Any = None,
-                     include_all: bool = False, dds_root: Path | str | None = None) -> dict[str, Any]:
+                     include_all: bool = False, dds_root: Path | str | None = None,
+                     allow_no_coaches: bool = False) -> dict[str, Any]:
     """Plan a season's existing-library portrait assignments; never writes anything.
 
     Returns a report with ``eligible_ids`` (all eligible candidates), ``kept`` (existing valid class
@@ -664,9 +730,15 @@ def plan_allocations(season: Any, library: Any, snapshot: Any, *, reserve_ids: I
     number = _season_number(season)
     cap = _limit_value(limit)
     lib = _coerce_library(library)
-    snap = load_snapshot(snapshot)
+    snap = load_snapshot(snapshot, allow_no_coaches=allow_no_coaches)
     reserve = _collect_reserve_ids(reserve_ids, reserve_paths, dds_root=dds_root)
-    player_refs, coach_refs = snapshot_references(snap)
+    player_refs, coach_refs = snapshot_references(snap, allow_no_coaches=allow_no_coaches)
+    owners: dict[int, set[str]] = {}
+    for portrait_id, keys in stored_portrait_owners().items():
+        owners.setdefault(portrait_id, set()).update(keys)
+    for portrait_id, keys in pack_manifest_owners(dds_root).items():
+        owners.setdefault(portrait_id, set()).update(
+            key if key is not None else "<unknown pack row>" for key in keys)
 
     try:
         rows = store.iter_class(number)
@@ -705,7 +777,7 @@ def plan_allocations(season: Any, library: Any, snapshot: Any, *, reserve_ids: I
                 continue
             assert portrait_id is not None
             problem = _existing_id_problem(portrait_id, key, manifest, lib, player_refs, coach_refs,
-                                           claimed_existing)
+                                           claimed_existing, owners)
             if problem:
                 errors.append(f"{key}: {problem}")
                 continue
@@ -727,7 +799,7 @@ def plan_allocations(season: Any, library: Any, snapshot: Any, *, reserve_ids: I
         raise PortraitSlotsError("portrait_slots: " + "; ".join(errors))
 
     exclude = set(claimed_existing)
-    classification = _classify_slots(lib, snap, reserve, exclude)
+    classification = _classify_slots(lib, snap, reserve, exclude, allow_no_coaches=allow_no_coaches)
     candidates: list[int] = classification["eligible"]
 
     allocated_rows: list[dict[str, Any]] = []
@@ -778,7 +850,8 @@ def _receipt_path(season: int, portrait_root: Path, out: Path | str | None) -> P
 def apply_allocations(season: Any, library: Any, snapshot: Any, *, reserve_ids: Iterable[int] = (),
                       reserve_paths: Iterable[Path | str] = (), limit: Any = None,
                       include_all: bool = False, dds_root: Path | str | None = None,
-                      out: Path | str | None = None, dry_run: bool = False) -> dict[str, Any]:
+                      out: Path | str | None = None, dry_run: bool = False,
+                      allow_no_coaches: bool = False) -> dict[str, Any]:
     """Apply a season's existing-library allocation: save manifests and the receipt.
 
     Writes each newly allocated ``portrait_id`` into ``data/portraits/<key>/manifest.json`` via
@@ -790,7 +863,7 @@ def apply_allocations(season: Any, library: Any, snapshot: Any, *, reserve_ids: 
     number = _season_number(season)
     report = plan_allocations(
         number, library, snapshot, reserve_ids=reserve_ids, reserve_paths=reserve_paths, limit=limit,
-        include_all=include_all, dds_root=dds_root,
+        include_all=include_all, dds_root=dds_root, allow_no_coaches=allow_no_coaches,
     )
     target_path = _receipt_path(number, store.portrait_root(), out)
     report["receipt_path"] = str(target_path)
@@ -852,7 +925,8 @@ def apply_allocations(season: Any, library: Any, snapshot: Any, *, reserve_ids: 
 
 # --- inventory ------------------------------------------------------------------------------------
 def inventory(library: Any, snapshot: Any = None, *, reserve_ids: Iterable[int] = (),
-              reserve_paths: Iterable[Path | str] = (), dds_root: Path | str | None = None) -> dict[str, Any]:
+              reserve_paths: Iterable[Path | str] = (), dds_root: Path | str | None = None,
+              allow_no_coaches: bool = False) -> dict[str, Any]:
     """Report the library map and slot eligibility summary (never writes anything).
 
     When ``snapshot`` is omitted the live-reference exclusions are computed against an empty snapshot
@@ -861,9 +935,11 @@ def inventory(library: Any, snapshot: Any = None, *, reserve_ids: Iterable[int] 
     """
     lib = _coerce_library(library)
     snapshot_provided = snapshot is not None
-    snap = load_snapshot(snapshot) if snapshot is not None else load_snapshot({"players": [], "coaches": []})
+    snap = (load_snapshot(snapshot, allow_no_coaches=allow_no_coaches) if snapshot is not None
+            else load_snapshot({"players": [], "coaches": [], "meta": {"reader_version": 9}},
+                               allow_no_coaches=True))
     reserve = _collect_reserve_ids(reserve_ids, reserve_paths, dds_root=dds_root)
-    classification = _classify_slots(lib, snap, reserve, set())
+    classification = _classify_slots(lib, snap, reserve, set(), allow_no_coaches=allow_no_coaches)
     assets: Mapping[int, str] = lib["assets"]
     eligible = classification["eligible"]
     return {
@@ -1039,7 +1115,9 @@ __all__ = [
     "load_snapshot",
     "main",
     "pack_manifest_ids",
+    "pack_manifest_owners",
     "plan_allocations",
     "snapshot_references",
     "stored_portrait_ids",
+    "stored_portrait_owners",
 ]

@@ -272,6 +272,7 @@ def _write_library(path, assets=None, blocked_ids=()):
         7001: _asset("plpo_LivePlayer"),
         7002: _asset("plpo_LiveShared"),
         7003: _asset("plpo_LiveCoach"),
+        385: _asset("plpo_JeffersonJustin"),
     }
     payload = {
         "source": "fixture assetlibrary_playerportraits_brt build 3491796",
@@ -286,6 +287,7 @@ def _write_snapshot(path, players=(), coaches=()):
     payload = {
         "players": [{"pgid": pgid, "appearance": {"portrait_id": pid}} for pgid, pid in players],
         "coaches": [{"pgid": pgid, "portrait": pid} for pgid, pid in coaches],
+        "meta": {"reader_version": 9},
     }
     path.write_text(json.dumps(payload), encoding="utf-8")
     return path
@@ -296,7 +298,7 @@ def library_and_snapshot(tmp_path):
     library = _write_library(tmp_path / "library.json", blocked_ids=[6100])
     snapshot = _write_snapshot(
         tmp_path / "snapshot.json",
-        players=[(101, 7001), (102, 7002), (103, 7002)],
+        players=[(101, 7001), (102, 7002), (103, 7002), (105, 385)],
         coaches=[(201, 7003)],
     )
     return library, snapshot
@@ -508,14 +510,17 @@ def _write_slots_csv(path, rows):
     return path
 
 
-def test_slots_receipt_installs_the_assigned_slot_per_key(portrait_root, tmp_path):
+def test_slots_receipt_installs_the_assigned_slot_per_key(portrait_root, tmp_path,
+                                                           library_and_snapshot):
+    library, snapshot = library_and_snapshot
     make_portrait(portrait_root, "pg1", qa={"eyeball": "ok", "note": ""})
     slots = _write_slots_json(tmp_path / "slots_in.json", [{
         "portrait_id": 6001, "asset_name": "plpo_AlphaOne",
         "asset_path": _asset("plpo_AlphaOne"), "player_key": "pg1",
     }])
 
-    report = install.install(2030, slots=slots, dds_root=tmp_path, log_fn=_quiet)
+    report = install.install(2030, slots=slots, library=library, snapshot=snapshot,
+                             dds_root=tmp_path, log_fn=_quiet)
 
     assert report["allocated"] == [{"player_key": "pg1", "portrait_id": 6001}]
     assert report["installed"] == 1
@@ -528,7 +533,8 @@ def test_slots_receipt_installs_the_assigned_slot_per_key(portrait_root, tmp_pat
 
     before_csv = (tmp_path / PACK / install.MANIFEST_NAME).read_bytes()
     before_manifest = (portrait_root / "pg1" / store.MANIFEST_NAME).read_bytes()
-    again = install.install(2030, slots=slots, dds_root=tmp_path, log_fn=_quiet)
+    again = install.install(2030, slots=slots, library=library, snapshot=snapshot,
+                            dds_root=tmp_path, log_fn=_quiet)
     assert again["allocated"] == []
     assert again["installed"] == 0
     assert again["needs_id"] == []
@@ -536,26 +542,31 @@ def test_slots_receipt_installs_the_assigned_slot_per_key(portrait_root, tmp_pat
     assert (portrait_root / "pg1" / store.MANIFEST_NAME).read_bytes() == before_manifest
 
 
-def test_slots_accepts_a_pack_manifest_csv(portrait_root, tmp_path):
+def test_slots_accepts_a_pack_manifest_csv(portrait_root, tmp_path, library_and_snapshot):
+    library, snapshot = library_and_snapshot
     make_portrait(portrait_root, "pg1", qa={"eyeball": "ok", "note": ""})
     slots = _write_slots_csv(tmp_path / "portrait_manifest.csv", [{
         "portrait_id": "6002", "dds_file": "6002.dds", "player_key": "pg1", "name": "One",
     }])
 
-    report = install.install(2030, slots=slots, dry_run=False, dds_root=tmp_path, log_fn=_quiet)
+    report = install.install(2030, slots=slots, library=library, snapshot=snapshot,
+                             dry_run=False, dds_root=tmp_path, log_fn=_quiet)
 
     assert report["allocated"] == [{"player_key": "pg1", "portrait_id": 6002}]
     assert store.load("pg1")["portrait_id"] == 6002
     assert (tmp_path / PACK / "6002.dds").is_file()
 
 
-def test_slots_portrait_without_slot_is_needs_id_and_skipped(portrait_root, tmp_path):
+def test_slots_portrait_without_slot_is_needs_id_and_skipped(portrait_root, tmp_path,
+                                                             library_and_snapshot):
+    library, snapshot = library_and_snapshot
     make_portrait(portrait_root, "pg1", qa={"eyeball": "ok", "note": ""})
     make_portrait(portrait_root, "pg2", qa={"eyeball": "ok", "note": ""})
     slots = _write_slots_json(tmp_path / "slots_in.json", [
         {"portrait_id": 6001, "player_key": "pg1"}])
 
-    report = install.install(2030, slots=slots, dds_root=tmp_path, log_fn=_quiet)
+    report = install.install(2030, slots=slots, library=library, snapshot=snapshot,
+                             dds_root=tmp_path, log_fn=_quiet)
 
     assert report["allocated"] == [{"player_key": "pg1", "portrait_id": 6001}]
     assert report["needs_id"] == ["pg2"]
@@ -563,7 +574,9 @@ def test_slots_portrait_without_slot_is_needs_id_and_skipped(portrait_root, tmp_
     assert store.load("pg2")["portrait_id"] is None
 
 
-def test_slots_malformed_files_are_refused_before_any_write(portrait_root, tmp_path):
+def test_slots_malformed_files_are_refused_before_any_write(portrait_root, tmp_path,
+                                                             library_and_snapshot):
+    library, snapshot = library_and_snapshot
     make_portrait(portrait_root, "pg1", qa={"eyeball": "ok", "note": ""})
     before = (portrait_root / "pg1" / store.MANIFEST_NAME).read_bytes()
     bad_files = []
@@ -587,7 +600,8 @@ def test_slots_malformed_files_are_refused_before_any_write(portrait_root, tmp_p
 
     for bad in bad_files:
         with pytest.raises(ValueError):
-            install.install(2030, slots=bad, dds_root=tmp_path, log_fn=_quiet)
+            install.install(2030, slots=bad, library=library, snapshot=snapshot,
+                            dds_root=tmp_path, log_fn=_quiet)
         assert not (tmp_path / PACK).exists()
         assert (portrait_root / "pg1" / store.MANIFEST_NAME).read_bytes() == before
 
@@ -600,14 +614,16 @@ def test_slots_malformed_files_are_refused_before_any_write(portrait_root, tmp_p
      "twice"),
 ])
 def test_slots_refuses_duplicates_and_coach_block_without_writing(portrait_root, tmp_path, rows,
-                                                                   pattern):
+                                                                   pattern, library_and_snapshot):
+    library, snapshot = library_and_snapshot
     make_portrait(portrait_root, "pg1", qa={"eyeball": "ok", "note": ""})
     make_portrait(portrait_root, "pg2", qa={"eyeball": "ok", "note": ""})
     slots = _write_slots_json(tmp_path / "slots_in.json", rows)
     before = (portrait_root / "pg1" / store.MANIFEST_NAME).read_bytes()
 
     with pytest.raises(ValueError, match=pattern):
-        install.install(2030, slots=slots, dds_root=tmp_path, log_fn=_quiet)
+        install.install(2030, slots=slots, library=library, snapshot=snapshot,
+                        dds_root=tmp_path, log_fn=_quiet)
 
     assert not (tmp_path / PACK).exists()
     assert (portrait_root / "pg1" / store.MANIFEST_NAME).read_bytes() == before
@@ -618,6 +634,7 @@ def test_slots_refuses_duplicates_and_coach_block_without_writing(portrait_root,
     (9999, "not in the library"),
     (3301, "generic"),
     (7001, "live player"),
+    (385, "live player"),
 ])
 def test_slots_with_library_refuses_invalid_slots_without_writing(portrait_root, tmp_path,
                                                                    library_and_snapshot, bad_id,
@@ -667,15 +684,16 @@ def test_slots_refuses_range_and_requires_snapshot_with_library(portrait_root, t
     assert not (tmp_path / PACK).exists()
 
 
-def test_slots_dry_run_writes_nothing(portrait_root, tmp_path):
+def test_slots_dry_run_writes_nothing(portrait_root, tmp_path, library_and_snapshot):
+    library, snapshot = library_and_snapshot
     make_portrait(portrait_root, "pg1", qa={"eyeball": "ok", "note": ""})
     slots = _write_slots_json(tmp_path / "slots_in.json", [
         {"portrait_id": 6001, "player_key": "pg1"}])
     before = (portrait_root / "pg1" / store.MANIFEST_NAME).read_bytes()
     printed = []
 
-    report = install.install(2030, slots=slots, dry_run=True, dds_root=tmp_path,
-                             log_fn=printed.append)
+    report = install.install(2030, slots=slots, library=library, snapshot=snapshot, dry_run=True,
+                             dds_root=tmp_path, log_fn=printed.append)
 
     assert report["dry_run"] is True
     assert report["allocated"] == [{"player_key": "pg1", "portrait_id": 6001}]
@@ -740,7 +758,9 @@ def test_cli_library_refusals_exit_two_without_writing(portrait_root, tmp_path,
     assert (portrait_root / "pg1" / store.MANIFEST_NAME).read_bytes() == before
 
 
-def test_cli_slots_refuses_a_duplicate_and_exits_two(portrait_root, tmp_path):
+def test_cli_slots_refuses_a_duplicate_and_exits_two(portrait_root, tmp_path,
+                                                     library_and_snapshot):
+    library, snapshot = library_and_snapshot
     make_portrait(portrait_root, "pg1", qa={"eyeball": "ok", "note": ""})
     slots = _write_slots_json(tmp_path / "slots_in.json", [
         {"portrait_id": 6001, "player_key": "pg1"},
@@ -750,10 +770,95 @@ def test_cli_slots_refuses_a_duplicate_and_exits_two(portrait_root, tmp_path):
 
     result = subprocess.run(
         [sys.executable, "-m", "headshots.portraits.install", "--class-season", "2030",
-         "--slots", str(slots), "--dds-root", str(tmp_path)],
+         "--slots", str(slots), "--library", str(library), "--snapshot", str(snapshot),
+         "--dds-root", str(tmp_path)],
         cwd=REPO_ROOT, capture_output=True, text=True, env=environment,
     )
 
     assert result.returncode == 2
     assert "share a face" in result.stderr
+    assert not (tmp_path / PACK).exists()
+
+
+# --- audit-cp F1 regressions: slots fail-closed, changed slot refusal/reassign ----------------
+def test_slots_without_library_is_refused_before_any_write(portrait_root, tmp_path):
+    make_portrait(portrait_root, "pg1", qa={"eyeball": "ok", "note": ""})
+    slots = _write_slots_json(tmp_path / "slots_in.json", [
+        {"portrait_id": 6001, "player_key": "pg1"}])
+    before = (portrait_root / "pg1" / store.MANIFEST_NAME).read_bytes()
+    environment = dict(os.environ, MU_PORTRAIT_DIR=str(portrait_root))
+
+    with pytest.raises(ValueError, match="--slots requires --library"):
+        install.install(2030, slots=slots, dds_root=tmp_path, log_fn=_quiet)
+    assert not (tmp_path / PACK).exists()
+    assert (portrait_root / "pg1" / store.MANIFEST_NAME).read_bytes() == before
+
+    result = subprocess.run(
+        [sys.executable, "-m", "headshots.portraits.install", "--class-season", "2030",
+         "--slots", str(slots), "--dds-root", str(tmp_path)],
+        cwd=REPO_ROOT, capture_output=True, text=True, env=environment,
+    )
+    assert result.returncode == 2
+    assert "--slots requires --library" in result.stderr
+    assert not (tmp_path / PACK).exists()
+    assert (portrait_root / "pg1" / store.MANIFEST_NAME).read_bytes() == before
+
+
+def test_slots_refuses_id_held_by_another_class_without_writing(portrait_root, tmp_path,
+                                                                library_and_snapshot):
+    library, snapshot = library_and_snapshot
+    make_portrait(portrait_root, "pg_other", season=2029, qa={"eyeball": "ok", "note": ""},
+                  portrait_id=6001)
+    make_portrait(portrait_root, "pg1", qa={"eyeball": "ok", "note": ""})
+    slots = _write_slots_json(tmp_path / "slots_in.json", [
+        {"portrait_id": 6001, "player_key": "pg1"}])
+    before_csv = (tmp_path / PACK / install.MANIFEST_NAME)
+    before = (portrait_root / "pg1" / store.MANIFEST_NAME).read_bytes()
+
+    with pytest.raises(ValueError, match="already carried|reserved"):
+        install.install(2030, slots=slots, library=library, snapshot=snapshot,
+                        dds_root=tmp_path, log_fn=_quiet)
+    assert not before_csv.exists()
+    assert not (tmp_path / PACK).exists()
+    assert (portrait_root / "pg1" / store.MANIFEST_NAME).read_bytes() == before
+
+
+def test_slots_refuses_a_changed_slot_until_reassign_and_cleans_old_row_and_dds(
+        portrait_root, tmp_path, library_and_snapshot):
+    library, snapshot = library_and_snapshot
+    make_portrait(portrait_root, "pg1", qa={"eyeball": "ok", "note": ""})
+    first_slots = _write_slots_json(tmp_path / "slots_first.json", [
+        {"portrait_id": 6001, "player_key": "pg1"}])
+    install.install(2030, slots=first_slots, library=library, snapshot=snapshot,
+                    dds_root=tmp_path, log_fn=_quiet)
+    csv_path = tmp_path / PACK / install.MANIFEST_NAME
+    csv_before = csv_path.read_bytes()
+    assert sorted(path.name for path in (tmp_path / PACK).glob("*.dds")) == ["6001.dds"]
+
+    second_slots = _write_slots_json(tmp_path / "slots_second.json", [
+        {"portrait_id": 6002, "player_key": "pg1"}])
+    with pytest.raises(ValueError, match="already carries portrait ID 6001"):
+        install.install(2030, slots=second_slots, library=library, snapshot=snapshot,
+                        dds_root=tmp_path, log_fn=_quiet)
+    assert csv_path.read_bytes() == csv_before
+    assert sorted(path.name for path in (tmp_path / PACK).glob("*.dds")) == ["6001.dds"]
+    assert store.load("pg1")["portrait_id"] == 6001
+
+    report = install.install(2030, slots=second_slots, library=library, snapshot=snapshot,
+                             reassign=True, dds_root=tmp_path, log_fn=_quiet)
+    assert report["allocated"] == [{"player_key": "pg1", "portrait_id": 6002}]
+    assert store.load("pg1")["portrait_id"] == 6002
+    assert sorted(path.name for path in (tmp_path / PACK).glob("*.dds")) == ["6002.dds"]
+    _, rows = read_rows(tmp_path / PACK)
+    assert rows == [{"portrait_id": "6002", "dds_file": "6002.dds", "player_key": "pg1",
+                     "name": "pg1"}]
+
+
+def test_an_unreadable_manifest_refuses_range_install(portrait_root, tmp_path):
+    make_portrait(portrait_root, "pg1", qa={"eyeball": "ok", "note": ""})
+    bad = portrait_root / "pg_bad"
+    bad.mkdir(parents=True)
+    (bad / "manifest.json").write_text("{not json", encoding="utf-8")
+    with pytest.raises(ValueError, match="cannot read portrait manifest"):
+        install.install(2030, id_range=(6000, 6010), dds_root=tmp_path, log_fn=_quiet)
     assert not (tmp_path / PACK).exists()

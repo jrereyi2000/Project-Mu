@@ -213,3 +213,146 @@ def test_cli_help_dry_run_and_error_exit_code(dds_root, build_root, tmp_path):
     )
     assert bad.returncode == 2
     assert "cannot read library" in bad.stderr
+
+
+# --- audit findings M-5131 F1-F4 regressions ------------------------------------------------------
+@pytest.mark.parametrize("cut", [128, 200])
+def test_a_truncated_dds_is_refused(dds_root, build_root, tmp_path, cut):
+    pack = _write_pack(dds_root, 2030, [(6001, "6001.dds", "Alpha One")])
+    (pack / "6001.dds").write_bytes(_dds()[:cut])
+    library = _write_library(tmp_path / "library.json")
+    with pytest.raises(portrait_pack.PortraitPackError, match="truncated|too short"):
+        portrait_pack.build_pack(2030, library, dds_root=dds_root, build_root=build_root)
+    assert not build_root.exists()
+
+
+def test_a_bc1_dds_is_refused(dds_root, build_root, tmp_path):
+    pack = _write_pack(dds_root, 2030, [(6001, "6001.dds", "Alpha One")])
+    image = Image.new("RGBA", (64, 64), (90, 60, 40, 255))
+    buffer = io.BytesIO()
+    image.save(buffer, format="PNG")
+    (pack / "6001.dds").write_bytes(
+        to_portrait(buffer.getvalue(), width=512, height=512, fmt="DDS_BC1"))
+    library = _write_library(tmp_path / "library.json")
+    with pytest.raises(portrait_pack.PortraitPackError, match="expected BC3/DXT5"):
+        portrait_pack.build_pack(2030, library, dds_root=dds_root, build_root=build_root)
+    assert not build_root.exists()
+
+
+def test_duplicate_asset_check_is_case_insensitive(dds_root, build_root, tmp_path):
+    pack = _write_pack(dds_root, 2030, [(6001, "6001.dds", "One"), (6002, "6002.dds", "Two")])
+    (pack / "6001.dds").write_bytes(_dds())
+    (pack / "6002.dds").write_bytes(_dds())
+    library = _write_library(tmp_path / "library.json",
+                             {6001: ASSET_A, 6002: ASSET_A.upper()})
+    with pytest.raises(portrait_pack.PortraitPackError, match="also mapped"):
+        portrait_pack.build_pack(2030, library, dds_root=dds_root, build_root=build_root)
+    assert not build_root.exists()
+
+
+@pytest.mark.parametrize("portrait_id, refused", [
+    (5324, True), (5355, True), (5484, True), (5323, False), (5485, False),
+])
+def test_coach_range_edges(dds_root, build_root, tmp_path, portrait_id, refused):
+    pack = _write_pack(dds_root, 2030, [(portrait_id, f"{portrait_id}.dds", "Edge")])
+    (pack / f"{portrait_id}.dds").write_bytes(_dds())
+    library = _write_library(tmp_path / "library.json", {portrait_id: ASSET_A})
+    if refused:
+        with pytest.raises(portrait_pack.PortraitPackError, match="coach portrait range"):
+            portrait_pack.build_pack(2030, library, dds_root=dds_root, build_root=build_root)
+        assert not build_root.exists()
+    else:
+        report = portrait_pack.build_pack(2030, library, dds_root=dds_root, build_root=build_root)
+        assert report["ops"] == 1
+        assert (build_root / "portrait_pack_2030" / "recipe.json").is_file()
+
+
+def test_unicode_digit_ids_are_refused(dds_root, build_root, tmp_path):
+    pack = _write_pack(dds_root, 2030, [("²", "6001.dds", "Bad Id")])
+    library = _write_library(tmp_path / "library.json")
+    with pytest.raises(portrait_pack.PortraitPackError, match="not a positive integer"):
+        portrait_pack.build_pack(2030, library, dds_root=dds_root, build_root=build_root)
+    assert not build_root.exists()
+
+    bad_library = tmp_path / "bad_library.json"
+    bad_library.write_text(json.dumps({"assets": {"²": ASSET_A}}), encoding="utf-8")
+    with pytest.raises(portrait_pack.PortraitPackError, match="not a positive integer"):
+        portrait_pack.load_library(bad_library)
+
+    result = subprocess.run(
+        [sys.executable, "-m", "tools.portrait_pack", "build", "--season", "2030",
+         "--library", str(library), "--dds-root", str(dds_root), "--build-root", str(build_root)],
+        cwd=REPO_ROOT, capture_output=True, text=True,
+    )
+    assert result.returncode == 2
+    assert "[portrait_pack]" in result.stderr
+    assert "not a positive integer" in result.stderr
+    assert "Traceback" not in result.stderr
+
+
+def test_duplicate_library_ids_and_flat_library_forms(tmp_path):
+    duplicate = tmp_path / "duplicate.json"
+    duplicate.write_text(json.dumps({"assets": {"6001": ASSET_A, "06001": ASSET_B}}),
+                         encoding="utf-8")
+    with pytest.raises(portrait_pack.PortraitPackError, match="appears twice"):
+        portrait_pack.load_library(duplicate)
+
+    flat = tmp_path / "flat.json"
+    flat.write_text(json.dumps({"6001": ASSET_A}), encoding="utf-8")
+    assert portrait_pack.load_library(flat)["assets"] == {6001: ASSET_A}
+
+    flat_with_source = tmp_path / "flat_source.json"
+    flat_with_source.write_text(json.dumps({"source": "x", "6001": ASSET_A}), encoding="utf-8")
+    with pytest.raises(portrait_pack.PortraitPackError, match="no 'assets' object"):
+        portrait_pack.load_library(flat_with_source)
+
+
+@pytest.mark.parametrize("bad_name", ["/abs.dds", "sub\\\\x.dds"])
+def test_absolute_and_backslash_dds_names_are_refused(dds_root, build_root, tmp_path, bad_name):
+    _write_pack(dds_root, 2030, [(6001, bad_name, "Bad Name")])
+    library = _write_library(tmp_path / "library.json")
+    with pytest.raises(portrait_pack.PortraitPackError, match="plain .dds file name"):
+        portrait_pack.build_pack(2030, library, dds_root=dds_root, build_root=build_root)
+    assert not build_root.exists()
+
+
+def test_existing_foreign_recipe_is_refused_and_not_overwritten(dds_root, build_root, tmp_path):
+    pack = _write_pack(dds_root, 2030, [(6001, "6001.dds", "Alpha One")])
+    (pack / "6001.dds").write_bytes(_dds())
+    library = _write_library(tmp_path / "library.json")
+    foreign = build_root / "yellow_first_down"
+    foreign.mkdir(parents=True)
+    recipe_path = foreign / "recipe.json"
+    original = '{"slug": "yellow_first_down", "title": "Someone else", "ops": []}\n'
+    recipe_path.write_text(original, encoding="utf-8")
+
+    with pytest.raises(portrait_pack.PortraitPackError, match="not written by tools.portrait_pack"):
+        portrait_pack.build_pack(2030, library, slug="yellow_first_down", dds_root=dds_root,
+                                 build_root=build_root)
+    assert recipe_path.read_text(encoding="utf-8") == original
+    assert not (foreign / "work").exists()
+
+
+def test_recipe_validation_failure_refuses_before_write(dds_root, build_root, tmp_path, monkeypatch):
+    pack = _write_pack(dds_root, 2030, [(6001, "6001.dds", "Alpha One")])
+    (pack / "6001.dds").write_bytes(_dds())
+    library = _write_library(tmp_path / "library.json")
+    monkeypatch.setattr(recipe_mod, "validate", lambda recipe: ["boom"])
+    with pytest.raises(portrait_pack.PortraitPackError, match="invalid recipe: boom"):
+        portrait_pack.build_pack(2030, library, dds_root=dds_root, build_root=build_root)
+    assert not build_root.exists()
+
+
+def test_stale_work_dds_is_reported_and_removed(dds_root, build_root, tmp_path):
+    pack = _write_pack(dds_root, 2030, [(6001, "6001.dds", "One"), (6002, "6002.dds", "Two")])
+    (pack / "6001.dds").write_bytes(_dds())
+    (pack / "6002.dds").write_bytes(_dds())
+    library = _write_library(tmp_path / "library.json")
+    portrait_pack.build_pack(2030, library, dds_root=dds_root, build_root=build_root)
+    work = build_root / "portrait_pack_2030" / "work"
+    assert sorted(path.name for path in work.glob("*.dds")) == ["6001.dds", "6002.dds"]
+
+    _write_pack(dds_root, 2030, [(6001, "6001.dds", "One")])
+    report = portrait_pack.build_pack(2030, library, dds_root=dds_root, build_root=build_root)
+    assert report["stale_work"] == ["6002.dds"]
+    assert sorted(path.name for path in work.glob("*.dds")) == ["6001.dds"]

@@ -205,14 +205,17 @@ aging) and Q3 (do real veterans age) are HELD, not answered** — JR: aging play
 so the design questions wait. **Needs for the spike:** a `Madden PC` claim, a scratch copy of a save, and JR at
 the in-game check (`docs/reference/PORTRAIT_AGING_EXPLORATION.md:148-160`; audit-16 M1).
 
-**P8-15 production pipeline — ACTIVATED 2026-12-16 (JR approval via HANDOFF M-5171, `PORTRAIT_PIPELINE_PLAN` Q1).**
-The one-portrait spike passed in-game 2026-12-07 (`P8_15_ONE_PORTRAIT_SPIKE.md`); JR approved launching the
-portrait production pipeline now. The 2026-11-12 "post-2034" pin is superseded for the one-shot in-game
-portrait pipeline only: Q8 (aging bands Q2/Q3 of D8) stays held. Q2–Q7 applied as the plan's recommended
-defaults (Q2 cosmetic `Mu Base` release receipt keeping the tuning freeze rule; Q3 guarded `PLYR_PORTRAIT`
-assignment only with `expect` guards and a `CAREER-TUNE-*` proof; Q4 canonical principals + one reviewed
-imported class first; Q5 match vanilla framing after PC measurement and a JR contact sheet; Q6 real photos
-local-only; Q7 retired existing-library slots only, one cumulative pack).
+**P8-15 production pipeline — RECOMMENDED DEFAULTS APPLIED BY ORCHESTRATOR-19 / EXECUTE-PORTRAITS, PENDING JR
+(2026-12-16; not activated by JR).** The one-portrait spike passed in-game 2026-12-07
+(`P8_15_ONE_PORTRAIT_SPIKE.md`), and HANDOFF M-5171 relays only JR's "approved launching the portraits session
+now"; M-5131 left `PORTRAIT_PIPELINE_PLAN` Q1–Q8 to JR. The offline waves 1–3 were built on the plan's
+recommended answers pending his confirmation: Q1 would supersede the 2026-11-12 "post-2034" pin for the
+one-shot in-game portrait pipeline only (Q8 aging bands Q2/Q3 of D8 stays held); Q2 cosmetic `Mu Base` release
+receipt keeping the tuning freeze rule; Q3 guarded `PLYR_PORTRAIT` assignment only with `expect` guards and a
+`CAREER-TUNE-*` proof; Q4 canonical principals + one reviewed imported class first; Q5 match vanilla framing
+after PC measurement and a JR contact sheet (installation stays on `legacy` until measured); Q6 real photos
+local-only; Q7 retired existing-library slots only, one cumulative pack. **These await JR's answer; until then
+record them as pending, not decided.**
 
 ---
 
