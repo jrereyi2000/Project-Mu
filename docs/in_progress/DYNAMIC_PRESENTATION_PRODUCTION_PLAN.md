@@ -1,7 +1,7 @@
 # Project Mu: Dynamic Presentation Production Integration Plan (P8-13)
 
-**Status:** proposal, awaiting JR's approval (2026-12-16). Plan only; no production routing, pack, save, PC or game change.
-**Builds on:** [`OWNED_PRESENTATION_MOD_PLAN.md`](../in_progress/OWNED_PRESENTATION_MOD_PLAN.md) (asset-ownership successor, approved 2026-11-19), [`DYNAMIC_PRESENTATION_HANDOFF.md`](../in_progress/DYNAMIC_PRESENTATION_HANDOFF.md), [`DYNAMIC_PRESENTATION_RESEARCH.md`](../in_progress/DYNAMIC_PRESENTATION_RESEARCH.md), [`DYNAMIC_PRESENTATION_RESOURCE_AUDIT.md`](../in_progress/DYNAMIC_PRESENTATION_RESOURCE_AUDIT.md), [`DYNAMIC_PRESENTATION_MOD_PLAN.md`](../_archive/DYNAMIC_PRESENTATION_MOD_PLAN.md) (2026-11-01 exploration, superseded), `PROJECT_SPEC.md` dynamic presentation section, and the P8-13 rows in `docs/CLOSE_OUT_CHECKLIST.md`.
+**Status:** approved by JR (2026-12-16; relayed in orchestrator-19 HANDOFF M-5172); building, wave 1 of 3. Plan only; no production routing, pack, save, PC or game change in this session.
+**Builds on:** [`OWNED_PRESENTATION_MOD_PLAN.md`](OWNED_PRESENTATION_MOD_PLAN.md) (asset-ownership successor, approved 2026-11-19), [`DYNAMIC_PRESENTATION_HANDOFF.md`](DYNAMIC_PRESENTATION_HANDOFF.md), [`DYNAMIC_PRESENTATION_RESEARCH.md`](DYNAMIC_PRESENTATION_RESEARCH.md), [`DYNAMIC_PRESENTATION_RESOURCE_AUDIT.md`](DYNAMIC_PRESENTATION_RESOURCE_AUDIT.md), [`DYNAMIC_PRESENTATION_MOD_PLAN.md`](../_archive/DYNAMIC_PRESENTATION_MOD_PLAN.md) (2026-11-01 exploration, superseded), `PROJECT_SPEC.md` dynamic presentation section, and the P8-13 rows in `docs/CLOSE_OUT_CHECKLIST.md`.
 
 **Goal:** Finish P8-13 as a production integration, not a research spike. Ship **one static `Mu_Presentation.fbmod`** that Madden itself switches between consecutive Franchise games from native context (ordinary afternoon follows the away team's conference: AFC → CBS, NFC → FOX; TNF/SNF/MNF take precedence; holiday themes stay native), keep it enabled in `Mu Base`, and make `pipeline/mod_packs.py` stop switching third-party broadcast/scorebug/logo/music mods per game while it keeps switching **crowd** and **ball/BCA**. Everything stays behind a committed mode switch with a **packs fallback** until the owned mod passes a live PC acceptance matrix and JR approves the cut-over.
 
@@ -322,3 +322,8 @@ Not owned by any unit (orchestrator only): `PROJECT_SPEC.md`, this plan, `CLAUDE
 | Q4 | Should static mode generate new pack names (`Mu Static <window> …`) instead of reusing `Mu <window> …`? | **Yes.** It avoids MMC reusing an old applied `ModData` tree under the same pack name and makes receipts unambiguous; rollback returns to the old names. |
 | Q5 | Is a dedicated presentation release gate into `Mu Base` acceptable (rather than the tuning frozen-ledger route or a test pack)? | **Yes.** It keeps `Mu Base` protected by defaults/backups/preflight/JR acceptance record and does not weaken the tuning-install rule; `Mu Test` remains the first install target. |
 | Q6 | For the owed P8-13 halftime diagnostic (`halftime-v043-test`), should we first check/rebuild the research pack on the current build (P3), or fold the full-vs-skipped halftime acceptance into the owned build matrix (P2) and mark the old research run historical? | **Fold into P2; run P3 only if it is cheap and the research pack still applies.** The owned acceptance matrix must verify full and skipped halftime anyway; spend a PC slot on rebuilding old overlays only if the mixed-outro cause is still needed to fix the owned widget. |
+
+## 9. Build log
+
+| Unit | Wave | Branch | Worktree | Result | Merge |
+|---|---|---|---|---|---|
