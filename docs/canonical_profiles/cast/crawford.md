@@ -406,7 +406,11 @@ are written when the relationship forms in a written week.
 - **Trey'mane Davis** (big brother) — *facts:* strangers in August 2027
   (Davis a junior and already the most famous high-school player in
   America; Crawford a freshman who wins the job) → friends during the
-  2027 season (**how: TBD with JR — it need not be football**) →
+  2027 season **over NBA 2K** (JR 2026-12-16): Davis, Zay and Deshawn
+  are a gaming group and Davis is the best of them; one night they need
+  a fourth to run 2-on-2s and Deshawn brings in the freshman. George is
+  an absolute sweat and waxes Trey; Trey keeps running it back, and
+  that is how they become friends →
   after the Mater Dei title-game interception, Davis is first to him on
   the sideline → brothers through 2028 and the 49–42 title → distance
   January 2029–2031 (Ohio State) → Carolina 2032 → teammates as equals
@@ -416,7 +420,11 @@ are written when the relationship forms in a written week.
 - **Deshawn Price** (best friend — TBD-JR) — *facts:* friends from
   before the fame; slot receiver, one class ahead; first of the circle
   after Davis and Zay graduate; one of the few who know how hard he
-  works. *George's side:* TBD with JR.
+  works; brings George into the 2K group in 2027. *George's side:*
+  Deshawn is content as his sidekick, the reliable number-two target
+  behind Davis. *Misread* — Deshawn has his own ambitions and his own
+  recruitment, feels invisible next to George, and wants to be seen as
+  someone with his own future, not a useful part of George's.
 - **Isaiah "Zay" Johnson** (Davis's best friend; George's friend too) —
   *facts:* cornerback in Davis's class, the defender George throws
   against every day in practice; in the friend group 2027 until he
