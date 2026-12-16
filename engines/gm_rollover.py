@@ -448,7 +448,7 @@ def _owner_state(cur, season, state, rep, log=print):
 def _fire_hot_seat(cur, season, decisions, rep, llm, log, vacate_only=False):
     """Writes the hot seat's scores for season-1 and fires the GMs it names. Returns the fired team ids.
 
-    P5 report evidence (docs/in_progress/P5_FEATURE_REPORTS_PLAN.md §2.2, U2): a shadow owner_patience run's per-team
+    P5 report evidence (docs/done/P5_FEATURE_REPORTS_PLAN.md §2.2, U2): a shadow owner_patience run's per-team
     comparison is kept in the row's existing `hot_seat_inputs` JSONB under `owner_shadow`. Additive and report-only:
     the fired set and the hire/fire choices are identical in every mode."""
     prior = season - 1

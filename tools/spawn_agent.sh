@@ -3,7 +3,7 @@
 # Any agent, or JR, may run it. It only ever OPENS a new window; it never types into an existing one
 # (agents must never `tmux send-keys` into another agent's window).
 #
-#   tools/spawn_agent.sh [--dry-run] <label> <claude|opus|claude-personal|opus-personal|claude-auto|opus-auto|deepseek|deepseek-claude|muse|codex|gemini|argon|hydrogen|neon|argon2|hydrogen2|neon2> [prompt]
+#   tools/spawn_agent.sh [--dry-run] <label> <claude|opus|claude-personal|opus-personal|claude-auto|opus-auto|deepseek|muse|codex|gemini|argon|hydrogen|neon|argon2|hydrogen2|neon2> [prompt]
 #   e.g. tools/spawn_agent.sh builder-2 opus "/builder"
 #        tools/spawn_agent.sh gm-hiring codex "Pick up the HANDOFF addressed to gm-hiring on the board."
 #
@@ -23,9 +23,8 @@
 #   choose their own label. Any other prompt, or none, is prefixed with "Your session label is <label>."
 #   so the new session signs the board with it.
 # - deepseek starts an OpenCode Go session through tools/opencode_session.sh, the one DeepSeek launcher
-#   (it sets the route markers and the session id, then runs `opencode`). deepseek-claude is the
-#   fallback: it runs $MU_DEEPSEEK_CMD (default ~/bin/claude-deepseek, JR's local wrapper that points
-#   Claude Code at DeepSeek; it holds the API key and is never committed), kept until 2026-11-26.
+#   (it sets the route markers and the session id, then runs `opencode`). The old deepseek-claude
+#   Claude Code wrapper fallback was retired 2026-11-26.
 # - DeepSeek and Muse sessions get **no tmux window** (JR, 2026-11-12): new windows are only for
 #   codex, claude and agy routes. They are started inside OpenCode instead: the wrapper creates the
 #   session, then a background `opencode run` drives it, and the launcher prints the session id and
@@ -65,7 +64,7 @@
 #   its first permission prompt until someone answers it in that window.
 # - Every route this script starts carries MU_AGENT_MODEL so the switchboard records the actor that threw a
 #   switch (personality/features.py _actor), not an assumed JR: the route's own model pin for opus, codex,
-#   argon, hydrogen and deepseek-claude; the OpenCode wrappers export it for deepseek and muse; bare `claude`
+#   argon, hydrogen and neon; the OpenCode wrappers export it for deepseek and muse; bare `claude`
 #   and `gemini` have no pinned model, so they record `unknown` (CLAUDE.md: never guess a model) unless
 #   MU_CLAUDE_MODEL / MU_GEMINI_MODEL names it.
 set -euo pipefail
@@ -90,7 +89,7 @@ caller_is_deepseek() {
 
 dry=0
 if [ "${1:-}" = "--dry-run" ]; then dry=1; shift; fi
-usage="usage: spawn_agent.sh [--dry-run] <label> <claude|opus|claude-personal|opus-personal|claude-auto|opus-auto|deepseek|deepseek-claude|muse|codex|gemini|argon|hydrogen|neon|argon2|hydrogen2|neon2> [prompt]"
+usage="usage: spawn_agent.sh [--dry-run] <label> <claude|opus|claude-personal|opus-personal|claude-auto|opus-auto|deepseek|muse|codex|gemini|argon|hydrogen|neon|argon2|hydrogen2|neon2> [prompt]"
 label="${1:?$usage}"
 agent="${2:?$usage}"
 prompt="${3:-}"
@@ -136,7 +135,6 @@ case "$agent" in
                      cmd=(claude --model "$model" --effort medium "$prompt")
                    fi ;;
   deepseek)        model=""; cmd=("$here/opencode_session.sh" --prompt "$prompt") ;;
-  deepseek-claude) model="deepseek-v4.1-flash"; cmd=("${MU_DEEPSEEK_CMD:-$HOME/bin/claude-deepseek}" "$prompt") ;;
   muse)            model=""; cmd=("$here/muse_session.sh" --prompt "$prompt") ;;
   codex)           model="${MU_CODEX_MODEL:-gpt-6.2-sol}"; cmd=(codex "$prompt") ;;
   gemini)          model="${MU_GEMINI_MODEL:-unknown}"; cmd=(gemini -i "$prompt") ;;
@@ -154,7 +152,7 @@ case "$agent" in
   neon2)           model="${MU_NEON2_MODEL:-gemini-4-neon-high}"
                    model="${model//gemini-4-neon2/gemini-4-neon}"
                    cmd=(agy2 --model "$model" -i "$prompt") ;;
-  *) echo "spawn_agent: unknown agent '$agent' (claude, opus, claude-personal, opus-personal, claude-auto, opus-auto, deepseek, deepseek-claude, muse, codex, gemini, argon, hydrogen, neon, argon2, hydrogen2, neon2)" >&2; exit 2 ;;
+  *) echo "spawn_agent: unknown agent '$agent' (claude, opus, claude-personal, opus-personal, claude-auto, opus-auto, deepseek, muse, codex, gemini, argon, hydrogen, neon, argon2, hydrogen2, neon2)" >&2; exit 2 ;;
 esac
 
 # The route marker the switchboard reads. deepseek and muse set it inside their own wrappers.
@@ -172,7 +170,7 @@ if [ ${#env_args[@]} -gt 0 ]; then
 fi
 
 case "$agent" in
-  deepseek|deepseek-claude)
+  deepseek)
     if [ "${MU_ALLOW_DEEPSEEK_SPAWN:-0}" != "1" ] && caller_is_deepseek; then
       echo "spawn_agent: a DeepSeek-routed session may spawn another DeepSeek session for a hand-off or successor (JR's standing rule, CLAUDE.md)." >&2
       echo "Rerun with MU_ALLOW_DEEPSEEK_SPAWN=1, after saying why on the board and giving the new label." >&2

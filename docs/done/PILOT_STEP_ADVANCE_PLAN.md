@@ -274,7 +274,7 @@ All tests run offline against `ScriptedMadden` and synthetic OCR `Frame` payload
 - `tools/madden_pilot/step_advance.py`: Unit 1
 - `tools/mod_check/runner.py`: Unit 4
 
-*(Every owned path appears once. `PROJECT_SPEC.md`, `CLAUDE.md`, and `docs/not_started/PILOT_STEP_ADVANCE_PLAN.md` belong to no unit.)*
+*(Every owned path appears once. `PROJECT_SPEC.md`, `CLAUDE.md`, and `docs/done/PILOT_STEP_ADVANCE_PLAN.md` belong to no unit.)*
 
 ---
 

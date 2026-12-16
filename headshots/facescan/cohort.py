@@ -1,4 +1,4 @@
-"""The cohort file for the Tier T cyberface build (`docs/in_progress/CYBERFACE_TIER_T_PLAN.md` §2.6).
+"""The cohort file for the Tier T cyberface build (`docs/done/CYBERFACE_TIER_T_PLAN.md` §2.6).
 
 A cohort is the list of players one pilot or one release paints and points at their own
 duplicated head::
@@ -12,7 +12,7 @@ duplicated head::
     }
 
 `player_id` is the player's Madden `PresentationId` (the save writer's `pgid`), because the
-asset name ends in it (`LastFirst_<pgid>`, `pipeline/teleport_appearance.py:105`) and the save
+asset name ends in it (`LastFirst_<pgid>`, the `PLYR_ASSETNAME` convention) and the save
 write is a `PLYR_ASSETNAME` `set` on that row. A `pgid` key overrides it when a cohort carries
 both. The runner never reads a database, so it cannot resolve a Project Mu `players.id` to a
 `pgid`; the cohort must already name the Madden player.
@@ -55,7 +55,7 @@ def split_player_name(name: Any) -> tuple[str, str]:
 
 
 def teleport_asset_name(first: Any, last: Any, pgid: Any) -> str:
-    """The local copy of `pipeline/teleport_appearance.asset_name` (`:105`), same format:
+    """The `asset_name` format (same as the retired teleport helper):
 
     `f"{LastLetters}{FirstLetters}"[:30] + f"_{pgid}"` -> `AbneyIIKeith_16233`.
     """

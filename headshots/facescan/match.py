@@ -4,15 +4,15 @@ The order is the plan's, and each step can veto:
 
 1. **Skin tone first, and never across a bucket.** A head asset reads `<tone>_<hair>_<facial>_<n>`
    (tone 1 lightest … 7 darkest) and that digit tracks `CharacterVisuals.skinTone` 1-8
-   (pipeline/teleport_appearance.py:33-43, `HEAD_TO_BODY_SKIN_TONE` in
-   pipeline/character_visuals.py:87). A headshot's tone bracket (`light`, `light-olive`,
+   (`HEAD_TO_BODY_SKIN_TONE`; tone 8 has no head of its own and takes the darkest, tone 7). A
+   headshot's tone bracket (`light`, `light-olive`,
    `medium tan`, `medium-deep brown`, `deep brown`) maps onto a fixed set of digits
-   (`TONE_DIGITS`, teleport_appearance.py:40-42); a base outside that set is rejected, because the
+   (`TONE_DIGITS`); a base outside that set is rejected, because the
    head texture and the body are tinted together and a cross-tone seam is the most visible failure.
 2. **Base compatibility second.** Hair geometry is inherited from the base (plan S3), so a bearded
    base is rejected for a clean-shaven player; other hair/facial-hair mismatches lower the
    compatibility score, which decides the choice, because the base's own hair is the player's hair.
-   The head-name codes are unconfirmed and only narrow the choice (teleport_appearance.py:30-33).
+   The head-name codes are unconfirmed and only narrow the choice.
 3. **Likeness of the head as it renders — the tie-breaker inside a compatibility rank (M-2466,
    2026-11-24; D33 Q2(c) as JR restated it in D101: "compatibility ranks ahead of likeness").**
    Among bases that already agree on base compatibility, the head is chosen by how much its *front
@@ -75,7 +75,7 @@ from . import base_heads
 
 # --- tone, hair and facial-hair semantics ----------------------------------------------------------
 
-# Headshot tone bracket -> head skin-tone digits (pipeline/teleport_appearance.py:40-42).
+# Headshot tone bracket -> head skin-tone digits.
 TONE_DIGITS: dict[str, tuple[int, ...]] = {
     "light": (1, 2),
     "light-olive": (3,),
@@ -84,17 +84,17 @@ TONE_DIGITS: dict[str, tuple[int, ...]] = {
     "deep brown": (7,),
 }
 # Body skinTone 1-8 -> head tone: the map is 1:1 for 1-7 and body tone 8 has no head of its own, so
-# it takes the darkest (pipeline/character_visuals.py:87 HEAD_TO_BODY_SKIN_TONE, plan §2.3 step 1).
+# it takes the darkest (plan §2.3 step 1).
 BODY_TONE_MAX = 8
 HEAD_TONE_MAX = 7
-# Headshot facial hair -> base head facial-hair codes (teleport_appearance.py:43-48).
+# Headshot facial hair -> base head facial-hair codes.
 FACIAL_CODES: dict[str, set[str]] = {
     "clean-shaven": {"N"},
     "light stubble": {"S", "GS", "MS", "BMS"},
     "short trimmed beard": {"G", "M", "MG", "GM", "MB"},
     "full beard": {"B", "BD", "BM"},
 }
-# Head hair kind -> head hair-code letters (teleport_appearance.py:50 HAIR_LETTERS).
+# Head hair kind -> head hair-code letters (HAIR_LETTERS).
 HAIR_LETTERS: dict[str, set[str]] = {"locs": {"T"}, "long": {"H"}, "short": {"B", "M"}, "bald": {"B"}}
 BALD_STYLES = {"shaved bald head", "clean-shaved bald head"}
 
@@ -122,7 +122,7 @@ class FacescanMatchError(base_heads.FacescanError):
 
 def hair_kind(hair: str | None) -> str | None:
     """'shoulder-length locs (black hair), slightly receding hairline' -> 'locs' (locs/long/short/bald).
-    Mirrors pipeline/teleport_appearance.py:57-67; the four kinds are all the base head's hair codes
+    Mirrors the retired teleport helper's hair_kind; the four kinds are all the base head's hair codes
     can distinguish."""
     if not hair:
         return None

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Measure, gate and report the RB rotation for the supersim fatigue probe.
 
-Plan: docs/in_progress/FATIGUE_ROTATION_PROBE_PLAN.md — §2.4 (measurement and the gate), §2.5 (the loop hook),
+Plan: docs/done/FATIGUE_ROTATION_PROBE_PLAN.md — §2.4 (measurement and the gate), §2.5 (the loop hook),
 §2.6 (the probe decision rule), §4 (tests), §5 U3. The measurement itself, and the line-restore completeness pass,
 are `tools/rotation_measure.py`'s (`docs/reference/RB_ROTATION_MEASURE.md`); this module calls them and never
 re-writes their SQL. Rotation is **measured, not gated**: the acceptance gate (0.210 / 2.0 band widths) does not

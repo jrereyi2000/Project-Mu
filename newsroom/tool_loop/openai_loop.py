@@ -6,7 +6,7 @@ Executes multi-turn tool calling with OpenAI-compatible endpoints (OpenCode Go, 
 GLM, vLLM, Ollama, OpenAI) using standard chat completions API:
 client.chat.completions.create(model=..., messages=..., tools=...).
 
-``opencode-go`` is OpenCode Go's OpenAI-compatible path (docs/in_progress/OPENCODE_GO_PIPELINE_PLAN.md
+``opencode-go`` is OpenCode Go's OpenAI-compatible path (docs/done/OPENCODE_GO_PIPELINE_PLAN.md
 §2.1-2.3). ``deepseek`` is a deprecated alias for it; every request that reports a Go allowance is
 also written to the ledger in ``newsroom/tool_loop/go_allowance.py``.
 """

@@ -1,5 +1,5 @@
 {
- "_comment": "Focus templates (docs/in_progress/INFERRED_SLIDERS_AND_FOCUS_PLAN.md §2.4, personality/focus.py). A stale current focus is redrawn from these by personality.focus_run: eligible = seat and slot match, every `when` key equals the season fact, every `needs` person exists; a template whose traits_any meets the person's traits counts twice. Every (seat, slot) has a GENERIC_<SEAT>_<SLOT> fallback. Text reads after \"and right now ...\" in the prompt, at most 14 words filled.",
+ "_comment": "Focus templates (docs/done/INFERRED_SLIDERS_AND_FOCUS_PLAN.md §2.4, personality/focus.py). A stale current focus is redrawn from these by personality.focus_run: eligible = seat and slot match, every `when` key equals the season fact, every `needs` person exists; a template whose traits_any meets the person's traits counts twice. Every (seat, slot) has a GENERIC_<SEAT>_<SLOT> fallback. Text reads after \"and right now ...\" in the prompt, at most 14 words filled.",
  "version": "focus-v1",
  "templates": [
   {

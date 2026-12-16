@@ -1,4 +1,4 @@
-"""Project Mu's voice cast (docs/in_progress/VOICE_CAST_SCAFFOLDING_PLAN.md).
+"""Project Mu's voice cast (docs/done/VOICE_CAST_SCAFFOLDING_PLAN.md).
 
 The machinery that designs and uses the speaking cast's voices, without designing a voice until the sim league
 reaches a season whose people are real:

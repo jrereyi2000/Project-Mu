@@ -56,7 +56,7 @@ STAFF_DEV_TENURE_YEARS = 2
 STAFF_DEV_FROM_ROLES = frozenset(("OC", "DC", "ASSISTANT_GM"))
 STAFF_DEV_TO_ROLES = frozenset(("HC", "GM"))
 
-# P5 report sidecar (docs/in_progress/P5_FEATURE_REPORTS_PLAN.md §2.3 item 3, U2): the cycle's coaching-tree and
+# P5 report sidecar (docs/done/P5_FEATURE_REPORTS_PLAN.md §2.3 item 3, U2): the cycle's coaching-tree and
 # owner-shadow totals, beside the `personality_*` reports the other steps write. Report-only: no engine reads it.
 OWNER_SIDECAR_DIR = os.path.join("verify_output", "personality_owners")
 SIDECAR_SCHEMA = "owner_tree_shadow_v1"
@@ -859,7 +859,7 @@ def _staff_move_inputs(base=None, *, tree=None, shadow=None, owner=None):
 
     `base` is the shape the HC hire already stored ({opening_rank, openings, appeal, parts}); `tree` is the hire's
     `tree_provenance`, `shadow` its `tree_shadow` counterfactual and `owner` its `owner_shadow` entries (P5 report
-    evidence, docs/in_progress/P5_FEATURE_REPORTS_PLAN.md §2.3 item 3). Each extra key is written only when given, so
+    evidence, docs/done/P5_FEATURE_REPORTS_PLAN.md §2.3 item 3). Each extra key is written only when given, so
     a run with the features off stores exactly what it stored before: existing readers take specific keys with
     `->>` / `.get()`, and these are additive.
     """
@@ -1113,7 +1113,7 @@ def hiring_cycle(cur, season, log=print, personality=None):
     table exists. Shadow (either feature): picks as off, report['owner_shadow'] lists what the owner would have
     changed. Off: unchanged.
 
-    P5 report evidence (docs/in_progress/P5_FEATURE_REPORTS_PLAN.md §2.3 item 3, U2): every HIRED move also stores
+    P5 report evidence (docs/done/P5_FEATURE_REPORTS_PLAN.md §2.3 item 3, U2): every HIRED move also stores
     what the features contributed in its existing `staff_moves.inputs` JSONB — `tree_provenance` when a tree edge
     contributed to the hire (active), `tree_shadow` when the tree terms would have picked someone else (shadow), and
     the opening's `owner_shadow` entries while owner_hiring/owner_meddling are shadow. The cycle totals go to

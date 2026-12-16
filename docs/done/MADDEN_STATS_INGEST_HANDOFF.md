@@ -19,7 +19,7 @@ Status and "As built" lines), `PROJECT_SPEC.md` §3.3 and §2.23, and `engines/a
 
 ## 0. State in one paragraph
 
-`docs/not_started/MADDEN_STATS_INGEST_PLAN.md` (untracked until this session's handoff commit) is JR-approved from the opus-queue chat (board M-0375/M-0376). This session did the full session start (DeepSeek skill, spec, board, NOTICE M-0377, inbox listener), the `/execute-plan` preconditions, and the plan's **spike**; its results are written into the plan as §0 S19–S22 with §2.5, §3, §2.1, §4 and U1's Done-when corrected. JR then asked, before approving the build, for a full explanation of which doc metrics are implementable; that answer was given in chat and matches §2.5. JR's next message was the handoff request — so **JR has not yet given the in-window go-ahead**. The build session must confirm it (skill precondition 2) before wave 1.
+`docs/done/MADDEN_STATS_INGEST_PLAN.md` (untracked until this session's handoff commit) is JR-approved from the opus-queue chat (board M-0375/M-0376). This session did the full session start (DeepSeek skill, spec, board, NOTICE M-0377, inbox listener), the `/execute-plan` preconditions, and the plan's **spike**; its results are written into the plan as §0 S19–S22 with §2.5, §3, §2.1, §4 and U1's Done-when corrected. JR then asked, before approving the build, for a full explanation of which doc metrics are implementable; that answer was given in chat and matches §2.5. JR's next message was the handoff request — so **JR has not yet given the in-window go-ahead**. The build session must confirm it (skill precondition 2) before wave 1.
 
 ## 1. Preconditions checked (re-check at build time; `main` has moved since)
 

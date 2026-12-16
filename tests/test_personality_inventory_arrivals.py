@@ -1,4 +1,4 @@
-"""python -m tools.personality_inventory arrivals (docs/in_progress/PLAYER_IDENTITY_ARRIVALS_PLAN.md §2.4).
+"""python -m tools.personality_inventory arrivals (docs/done/PLAYER_IDENTITY_ARRIVALS_PLAN.md §2.4).
 
 Offline: the database commands run against a scripted fake cursor injected through the CLI's `_connect`, so no
 driver, no connection and no live `madden*` database is touched. The cursor answers by query and records every

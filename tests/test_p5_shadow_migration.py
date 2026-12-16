@@ -1,4 +1,4 @@
-"""P5 shadow-observability migration (docs/in_progress/P5_FEATURE_REPORTS_PLAN.md §2.2a, §2.3 items 1-2, U0).
+"""P5 shadow-observability migration (docs/done/P5_FEATURE_REPORTS_PLAN.md §2.2a, §2.3 items 1-2, U0).
 
 Offline: the two SQL files are text-parsed and driven through a fake cursor; nothing connects to Postgres.
 The migration is additive only, `db/init_db.sql` mirrors it column for column, and the generated ledger block

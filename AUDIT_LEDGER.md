@@ -18,7 +18,7 @@ The implemented project spans three architectural generations, with V3 now separ
 - **`v1` ("Remote control PS5 game via chiaki"):** `chiaki-ng` macro automation via AppleScript/held keypresses (`madden_capture.py`), Gemini vision OCR extraction (`extract.py`), weekly Remote Play orchestration (`pipeline/weekly_capture.py`), CSV capture loader (`pipeline/load_capture.py`), and Vision OCR extraction modules (`pipeline/extract_*_ocr.py`).
 - **`v2` ("Move to PC - Native Save File I/O"):** Direct Madden PC `.CAREER-*` franchise save file parsing and editing via Node.js/`madden-franchise` (`pipeline/save_reader/`), directory save file watcher daemon (`pipeline/watch_save.py`), direct PostgreSQL save loader matching on `madden_pgid` (`pipeline/load_save.py`), universe teleportation/bridge suite (`pipeline/teleport.py`, etc.), and offline progression/OVR systems (`engines/progression.py`, `engines/ovr_weights.py`).
 
-- **`v3` (studio plan separated 2026-10-30):** Deterministic media dossiers, Colab batch generation/publication, multi-speaker podcasts, draft walkout videos, optional writer/visual LoRAs, and Napper personality presentation. Canonical plan: [`docs/in_progress/V3_STUDIO_PLAN.md`](docs/in_progress/V3_STUDIO_PLAN.md). V2 remains the franchise operating system. This designation records ownership and planned architecture, not an implemented replacement or evidence that ReAct tools are dead. Existing media, league memory, personas, and analytics are shared foundations until measured migration gates pass.
+- **`v3` (studio plan separated 2026-10-30):** Deterministic media dossiers, Colab batch generation/publication, multi-speaker podcasts, draft walkout videos, optional writer/visual LoRAs, and Napper personality presentation. Canonical plan: [`docs/done/V3_STUDIO_PLAN.md`](docs/done/V3_STUDIO_PLAN.md). V2 remains the franchise operating system. This designation records ownership and planned architecture, not an implemented replacement or evidence that ReAct tools are dead. Existing media, league memory, personas, and analytics are shared foundations until measured migration gates pass.
 
 - **`v2-teleport` (abandoned 2026-10-29):** the 2037 offseason teleporter that would have rebuilt Mu's 2036 league in a PC save (`pipeline/teleport*.py`, `character_visuals.py`, `visual_edits.mjs`) and the PS5 attribute scan that fed it (`attribute_reader.py`, `load_attributes.py`).
 - **`mu-history` (discarded 2026-10-29):** Project Mu's own 2026–2036 universe: the 2026–2034 history backfill (`engines/history_backfill/`, `load_career_totals.py`) and the data-only migrations that wrote its lore (coaches, coordinators, record names, pick owners).
@@ -61,7 +61,7 @@ The following roots represent the active `v2` system boundaries:
 
 ### D. Planned V3 Studio Boundary (No New Production Roots Yet)
 
-- [`docs/in_progress/V3_STUDIO_PLAN.md`](docs/in_progress/V3_STUDIO_PLAN.md) — canonical media plan, benchmark gates, budget assumptions, and desktop handoff; former V2 §5.1–§5.3 and media feature IDs now redirect here.
+- [`docs/done/V3_STUDIO_PLAN.md`](docs/done/V3_STUDIO_PLAN.md) — canonical media plan, benchmark gates, budget assumptions, and desktop handoff; former V2 §5.1–§5.3 and media feature IDs now redirect here.
 - `tools/dossier_ab_compare.py` — existing research prototype, not a production dossier compiler or complete factual validator.
 - Production compiler, Colab notebook, batch export/import, dynamic Napper replies, and multimedia studio remain planned. Do not prune existing `newsroom/tool_loop/`, `newsroom/db_tools.py`, `newsroom/fantasy_tools.py`, or local/API alternatives on the assumption that V3 is live.
 - V3 does not change the fresh-2034 V2 readiness gate, frozen `madden_2036` policy, or existing Tiers 1–5 classifications.
@@ -108,7 +108,7 @@ The following roots represent the active `v2` system boundaries:
 | `pipeline/load_capture.py` | v1 | `LEGACY_SHIM` | `pipeline/load_save.py` | High | PS5 capture CSV loader; `load_save.py` imports `team_line_totals` from it. |
 | `pipeline/ocr_extractor.py` | v0/v1 | `LEGACY_SHIM` | `pipeline/save_reader/pc_save_reader.mjs` | High | Pydantic models imported by `db/db_handler.py:7`. |
 | `pipeline/resolve_player.py` | v1 | `LEGACY_SHIM` | `pipeline/load_save.py` | High | Interactive CLI for resolving OCR dropped names. Superseded by PC PGID matching. |
-| `pipeline/capture_matching.py` | v1 | `LEGACY_SHIM` | `pipeline/load_save.py` | High | Name normalization/fuzzy matching for OCR captures. |
+| `pipeline/capture_matching.py` | v1 | `ACTIVE (retained)` | NONE | High | Name normalization/fuzzy matching shared with active loaders (`engines/front_office.py`, `pipeline/load_save.py`, `pipeline/load_transactions.py`, `pipeline/draft_results.py`); only a comment mentions `madden_capture.norm_pos`. |
 | `pipeline/extract_draft_results.py` | v1 | `LEGACY_SHIM` | `pipeline/save_reader/draft_tables.mjs` | High | Apple Vision OCR for Draft Recap screen. |
 | `pipeline/extract_injuries_ocr.py` | v1 | `LEGACY_SHIM` | `pipeline/load_save.py` | High | Apple Vision OCR for injury screen. Superseded by save `Player.Injury`. |
 | `pipeline/extract_prospects_ocr.py` | v1 | `LEGACY_SHIM` | `pipeline/save_reader/draft_tables.mjs` | High | Apple Vision OCR for draft board screen. |
@@ -116,8 +116,8 @@ The following roots represent the active `v2` system boundaries:
 | `pipeline/extract_transactions_ocr.py` | v1 | `LEGACY_SHIM` | `pipeline/save_reader/pc_save_reader.mjs` | High | Apple Vision OCR for League Transactions. |
 | `pipeline/ir_returns.py` | v1 | `LEGACY_SHIM` | `pipeline/load_save.py` | High | Workaround script for Madden PS5 IR heal glitch. |
 | `pipeline/load_career_totals.py` | v1 | `LEGACY_SHIM` | `pipeline/save_reader/pc_save_reader.mjs` | High | Loads Career Stats capture into `player_career_totals`. |
-| `pipeline/money.py` | v1 | `LEGACY_SHIM` | `pipeline/save_reader/pc_save_reader.mjs` | High | Parses OCR money strings (`$16.8M`). Superseded by save raw numbers. |
-| `pipeline/transactions_parse.py` | v1 | `LEGACY_SHIM` | `pipeline/save_reader/pc_save_reader.mjs` | High | Parses OCR transaction grammar. |
+| `pipeline/money.py` | v1 | `ACTIVE (retained)` | NONE | High | Parses OCR money strings (`$16.8M`); still imported by `pipeline/load_transactions.py` and its tests (shared with active save loading). |
+| `pipeline/transactions_parse.py` | v1 | `ACTIVE (retained)` | NONE | High | Parses OCR transaction grammar; still imported by active `engines/front_office.py` and `pipeline/load_transactions.py` (comments mention `madden_capture` only). |
 | `pipeline/contracts.py` | v1 | `LEGACY_SHIM` | `pipeline/load_save.py` | High | Contract upsert logic shared with capture loader; imported by `load_save.py`. |
 | `pipeline/trade_moves.py` | v1 | `LEGACY_SHIM` | `pipeline/save_reader/save_writer.mjs` | High | Trade planner for transactions load; imported by `engines/front_office.py`. |
 | `pipeline/ingest_prospects.py` | v1 | `LEGACY_SHIM` | `pipeline/save_reader/draft_tables.mjs` | High | Draft prospect CSV parser. |
@@ -155,7 +155,7 @@ The PC starts a fresh 2034 franchise; nothing is teleported and Mu's 2026–2036
 | File / Symbol | Classification | Replaced By | Evidence |
 | :--- | :--- | :--- | :--- |
 | `engines/history_backfill/` (all modules) | `OBSOLETE_FRESH_SAVE` | NONE | Synthesizes the 2026–2034 team arc, player lines and All-Pros. Imported only by itself and `tests/test_history_*.py`; reads `data/history/` (also only used here). |
-| `data/history/rosters_2026.csv`, `start_2026.csv`, `nfl_careers_through_2025.csv` | `OBSOLETE_FRESH_SAVE` (data) | NONE | Inputs of `history_backfill` only. Check `nfl_careers_through_2025.csv` for reuse (real careers) before deleting. |
+| `data/history/rosters_2026.csv`, `start_2026.csv`, `nfl_careers_through_2025.csv` | `OBSOLETE_FRESH_SAVE` (data) | NONE | Inputs of `history_backfill`, but only `start_2026.csv` is unused. `rosters_2026.csv` is read by `engines/nfl_history/link.py`, `nfl_careers_through_2025.csv` by `engines/tuning/progression_{fit,long}.py`, and the other CSVs by `engines/nfl_history/` / `engines/nfl_mirror/`; `U9` removes only `start_2026.csv`. |
 | `pipeline/load_career_totals.py` | `OBSOLETE_FRESH_SAVE` (also v1 `LEGACY_SHIM`) | `pipeline/save_reader/pc_save_reader.mjs` | PS5 Career Stats capture loader. Imported only by `history_backfill/remainder.py` and its test. The save has career tables. |
 | `tests/test_history_career.py`, `test_history_player_lines.py`, `test_history_sources.py`, `test_history_team_arc.py` | `OBSOLETE_FRESH_SAVE` | NONE | Tests of the above. `tests/test_history_api.py` (record book and awards endpoints) stays. |
 | Schema migrations `2026_12_26_player_career_totals`, `2026_12_28_history_team_arc`, `2026_12_29_history_player_lines`, `2026_12_30_history_player_rows` | `OBSOLETE_FRESH_SAVE` (schema) | NONE | Staging tables of the backfill. Drop from `db/init_db.sql` at prune time, after checking nothing on the site reads them. |
@@ -167,20 +167,27 @@ The PC starts a fresh 2034 franchise; nothing is teleported and Mu's 2026–2036
 
 | File | Why it stays |
 | :--- | :--- |
-| `pipeline/teleport_draft.py` (+ `tests/test_teleport_draft.py`) | Writes Mu's scouted draft class and pick owners into the save every year (Fresh Save Strategy §2.3 item 4). Needs the decoupling below; consider renaming to `pipeline/draft_sync.py`. |
+| `pipeline/capture_matching.py`, `pipeline/money.py`, `pipeline/transactions_parse.py` | Active shared helpers despite v1/OCR lineage: imported by `engines/front_office.py`, `pipeline/load_save.py`, `pipeline/load_transactions.py`, `pipeline/draft_results.py` and tests. `U7` removes the OCR shims and updates only their stale `madden_capture` comments. |
+| `pipeline/teleport_draft.py` (+ `tests/test_teleport_draft.py`) | Writes Mu's scouted draft class and pick owners into the save every year (Fresh Save Strategy §2.3 item 4). Needs the decoupling below; consider renaming to `pipeline/draft_sync.py`. *(JR Q2, 2026-12-16: approved for deletion in Wave 2 `U12` — superseded by `draft_tables.mjs` / `draft_class_fit.py` / `draft_class_store.py`.)* |
 | `engines/ovr_weights.py`, `engines/ovr_weights_m27.json` | Used by `engines/progression.py` and the draft step. Docstring still describes the teleport. |
 | `engines/progression.py` | Mu owns progression (V2.14). Recalibrate on the fresh league; decouple from `teleport.py`. |
 | `pipeline/commentary_names.py`, `db/migrations/2027_01_07_player_name_aliases.sql` | Commentary IDs for Mu-named prospects and the CFB 27 bridge; `player_name_aliases_exist` is used by `server/api.py` and `server/napper_api.py`. Its `report`/`apply` run on the 2036 roster (old PRE_PC_WORK_2 D3) is obsolete; the tool is not. |
 | `pipeline/save_reader/save_writer.mjs`, `contract_edits.mjs`, `record_edits.mjs`, `release.mjs`, `draft_tables.mjs`, `lib.mjs` | The general save writer and its edit kinds; the draft step and League Office (sign/trade/release) use them. |
-| `engines/season_archive.py`, `engines/season_ledger.py` | Season rollover and retirements for every season, not just the old ones. Called from `pipeline/weekly_capture.py` (Tier 4 refactor must carry them over). |
+| `engines/season_archive.py`, `engines/season_ledger.py` | Season rollover and retirements for every season, not just the old ones. Called from `pipeline/weekly_engines.py` (extracted from `weekly_capture.py`). |
 | `engines/game_stat_generator.py` | Stays `LEGACY_SHIM`: the fallback for weeks without per-game rows (PC plan §5.3). |
 | `db/migrations/2026_10_25_former_players.sql`, `2026_10_19_roundtable_panel_agent.sql`, `2026_10_22_agent_wire_social.sql`, `2027_01_07_writer_identity_lines.sql` | Newsroom and Agent Wire data (writers, former-player accounts), not universe history. `db/seed_clean_db.py` doesn't load them; review whether the fresh seed should. |
 | `db/migrations/2027_01_06_player_attributes.sql`, table `player_attributes` | Repurposed for fresh save: stores native 54 ratings from Madden save snapshots via `pipeline/load_save.py`. Read by `engines/progression.py:fetch_player_attributes_map` for progression logic and ratings inspection. |
 | Mixed schema + data migrations (`2026_10_30_coaches`, `2026_11_05_coach_tendencies`, `2026_11_07_coach_2034_totals`, `2026_12_19_charles_grant_full_control`, `2026_12_31_awards_source`) | Their schema lives on in `init_db.sql`; the data parts are old-universe only. Left unmarked; prune with the rest of the migration history if migrations are ever squashed. |
 
-### Seed problem found (not fixed here)
+### Seed problem (RESOLVED)
 
-`db/seed_clean_db.py:seed_records` runs `2026_10_28_league_record_book.sql`, which loads **Mu's own 2026–2035 record book** (`source = 'BOOK'`) into the fresh database. That contradicts dropping the history. The seed should stop running it (the file stays for `madden_2036`). Owned by the watcher/auto-init work.
+`db/seed_clean_db.py:seed_records` now removes the old Mu universe's 2026–2035 record book after loading the record-book migrations (`DELETE FROM franchise_records WHERE source <> 'NFL'; DELETE FROM league_record_entries WHERE source <> 'NFL';`, `db/seed_clean_db.py:249-250`), so a fresh database starts from real NFL history only. The old-universe `.sql` files stay for `madden_2036`.
+
+### Cleanup status (2026-12-16, `REPO_HYGIENE_PLAN`)
+
+- **Wave 1 `U7`** removes the v1 OCR shims (`madden_capture.py`, `extract.py`, `pipeline/ocr_extractor.py`, `resolve_player.py`, `ir_returns.py`, `extract_*_ocr.py`, `extract_draft_results.py`, `tools/check_capture_load.py`, `rebuild_backfill.py`, and their v1 tests), while `pipeline/capture_matching.py`, `money.py` and `transactions_parse.py` are retained (comments updated only).
+- **Wave 1 `U9`** removes the teleport leaves, `engines/history_backfill/`, `pipeline/load_career_totals.py`, `data/history/start_2026.csv`, and the cancelled V3 dossier pilot; **`U6`** removes Tiers 1–2; **`U12`** (Q2) removes `pipeline/teleport_draft.py`.
+- **Wave 2 `U14`** (Q5 held) covers the older data-only migrations and the `db/init_db.sql` staging tables.
 
 ### Decouplings needed before pruning
 
@@ -254,7 +261,7 @@ Do NOT delete yet. Mark with `@tombstone` runtime tripwire and `# @AUDIT-STATUS:
   - `emit_game_completed`
 
 ### Tier 4: Transitional Legacy Shims (`v1`)
-**Changed 2026-10-29:** the PS5 franchise will not be finished, so nothing here needs preserving. Refactor the shared pieces out now, then prune the v1 files (§3 `LEGACY_SHIM` rows: `madden_capture.py`, `extract.py`, the `extract_*_ocr.py` modules, `resolve_player.py`, `capture_matching.py`, `ir_returns.py`, `load_career_totals.py`, `money.py`, `transactions_parse.py`, `tools/check_capture_load.py`, `tools/rebuild_backfill.py`, `tools/debug/validate_draft_recap_flow.py`) and the `CHIAKI_*` settings. Keep `engines/game_stat_generator.py` as the missing-week fallback. The refactor:
+**Changed 2026-10-29:** the PS5 franchise will not be finished, so nothing here needs preserving. Refactor the shared pieces out now, then prune the v1 files (§3 `LEGACY_SHIM` rows: `madden_capture.py`, `extract.py`, the `extract_*_ocr.py` modules, `resolve_player.py`, `ir_returns.py`, `load_career_totals.py`, `tools/check_capture_load.py`, `tools/rebuild_backfill.py`, `tools/debug/validate_draft_recap_flow.py`) and the `CHIAKI_*` settings. Keep `pipeline/capture_matching.py`, `pipeline/money.py`, and `pipeline/transactions_parse.py`: they are active shared helpers (§3) with only stale comments mentioning `madden_capture`. Keep `engines/game_stat_generator.py` as the missing-week fallback. The refactor:
 - Extract `run_weekly_engines` and `step_articles` out of `pipeline/weekly_capture.py` into a shared engine module (`pipeline/weekly_engines.py`).
 - Extract `team_line_totals` out of `pipeline/load_capture.py` into a shared calculation module.
 - Strip `pipeline/ocr_extractor.py` import from `db/db_handler.py`.

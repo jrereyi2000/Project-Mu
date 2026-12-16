@@ -201,7 +201,7 @@ JR started a Hydrogen session on the Antigravity CLI at 16:10 EST; it answered o
 
 The same session type, started with `tools/spawn_agent.sh hydrogen-trial-2 hydrogen` and **no session-start ritual** (it reads one board message and the brief; the checkout is out of bounds), answered in **six minutes** (17:10–17:16) at M-0739.
 
-**Setup.** Sealed `git archive` trees with no `.git` and no `data/`: **H2** at `8cfa931`, the fact gate freshly wired into production article writes, audited against `docs/in_progress/ARTICLE_FACT_GATE_PLAN.md`; **H4** at `5f8ed4e` plus `changes/H4.diff` (`cd00131`, a review fix), audited **as a diff only** — the control the first run lacked.
+**Setup.** Sealed `git archive` trees with no `.git` and no `data/`: **H2** at `8cfa931`, the fact gate freshly wired into production article writes, audited against `docs/done/ARTICLE_FACT_GATE_PLAN.md`; **H4** at `5f8ed4e` plus `changes/H4.diff` (`cd00131`, a review fix), audited **as a diff only** — the control the first run lacked.
 
 | Check (§5) | Result | Label |
 |---|---|---|

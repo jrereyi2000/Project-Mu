@@ -1,6 +1,6 @@
 """
 OpenCode Go allowance ledger.
-(docs/in_progress/OPENCODE_GO_PIPELINE_PLAN.md §2.4)
+(docs/done/OPENCODE_GO_PIPELINE_PLAN.md §2.4)
 
 Go reports ``usage.opencode.allowance`` on every inference response: the dollars that call
 took out of the monthly allowance. ``run_openai_tool_loop`` appends one line per request that

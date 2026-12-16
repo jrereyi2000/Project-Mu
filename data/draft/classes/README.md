@@ -29,7 +29,7 @@ The manifest holds `draft_season`, `file`, `sha256`, `bytes`, `writer`, `writer_
   Fill the count from the first import's snapshot (`actual_count`) and re-run `verify`.
 - **The season is the draft year the class is for** (the league season + 1 at the time it is imported), and it is
   the only part of the name the store interprets. The extension, when there is one, is whatever the writer emits; the
-  store reads the file, so nothing here depends on the format (`docs/in_progress/DRAFT_CLASS_IMPORT_AND_PORTRAITS_PLAN.md` D1).
+  store reads the file, so nothing here depends on the format (`docs/done/DRAFT_CLASS_IMPORT_AND_PORTRAITS_PLAN.md` D1).
 - **Exactly one class file per season.** `python3 -m tools.draft_class_store stage --season N` refuses a season with
   no class file *or* with two: an ambiguous season is never guessed, so replace a class rather than adding a second.
 - **`sha256` must match the file.** Staging refuses a class whose manifest is missing or whose `sha256` is not the

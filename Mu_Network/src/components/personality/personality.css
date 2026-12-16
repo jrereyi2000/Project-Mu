@@ -1,4 +1,4 @@
-/* Personality panel and editor (components/personality/; docs/in_progress/PERSONALITY_DISPLAY_PLAN.md §2.2).
+/* Personality panel and editor (components/personality/; docs/done/PERSONALITY_DISPLAY_PLAN.md §2.2).
    The site's paper / ink / team-colour tokens (index.css :root); works at phone width. */
 .pp-panel { margin-top: 40px; padding: 22px; background: var(--white); border-top: 3px solid var(--team-color, var(--ink)); box-shadow: 0 10px 30px #11111109; }
 .pp-panel.pp-compact { margin-top: 12px; padding: 12px 0 0; border-top: 1px solid var(--gray-100); box-shadow: none; background: transparent; }

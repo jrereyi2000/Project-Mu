@@ -1,6 +1,6 @@
 """
 Read-only feature readers for the owner / scouting-director / media-voter family
-(docs/in_progress/P5_FEATURE_REPORTS_PLAN.md §2.2, §5 U6).
+(docs/done/P5_FEATURE_REPORTS_PLAN.md §2.2, §5 U6).
 
   python3 -c "from engines.tuning import feature_readers_owners as R; ..."
   R.read(cur, "owner_patience", ctx)
