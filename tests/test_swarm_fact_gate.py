@@ -827,3 +827,57 @@ def test_a_deterministic_quote_finding_triggers_a_rewrite_and_the_new_provenance
     assert payload["grounding"]["issues"] == []
     assert payload["claims_first"][0]["claim"].startswith("Head-coach quotation")
     assert len(check.call_args_list) == 2
+
+
+def test_a_clean_mock_checker_still_triggers_one_rewrite_and_keeps_the_draft_provenance():
+    """M-5472: deterministic groundedness is enough even when the LLM checker reports nothing wrong.
+
+    The rewrite is still wrong (a different invented head-coach quote), so it is discarded and the
+    retained draft's provenance — not the rewrite's — is what the saved payload describes.
+    """
+    class _CleanChecker:
+        def __init__(self):
+            self.models = self
+            self.calls = 0
+
+        def generate_content(self, model=None, contents=None, config=None):
+            self.calls += 1
+            return SimpleNamespace(text=json.dumps({"claims": [SUPPORTED_CLAIM]}))
+
+    def brief(city: str) -> str:
+        """Return the team brief."""
+        # Another coach's transcript carries the first draft's words: only speaker-attributed matching
+        # refuses them for Canales, so this test fails on the pre-fix build (no rewrite is triggered).
+        return ('ASSIGNMENT BRIEF:\n{"season": 2036, "team": "Carolina Panthers", '
+                '"head_coach": "Dave Canales (season 2 with the team)"}\n\n'
+                'TOOL get_press_conference(team_identifier="KC"):\n'
+                'KC Andy Reid: Week 1 vs ATL, W 24-17 (CLOSED)\n'
+                'Q joe: Coach?\n'
+                'A: Totally invented words.\n')
+
+    dispatcher, conn = _saving_dispatcher(tools=[brief])
+    client = _Client([
+        '# Headline\n\nHead coach Dave Canales said, "Totally invented words."',
+        '# Headline\n\nHead coach Dave Canales said, "Different invented words."',
+    ])
+    checker = _CleanChecker()
+    with mock.patch("newsroom.fact_gate.client_for_model", return_value=(checker, None)):
+        result = _save(dispatcher, conn, client)
+
+    assert result["fact_gate_status"] == "flagged"
+    assert result["text"].endswith('"Totally invented words."')
+    payload = result["fact_gate"]
+    assert payload["rewritten"] is False
+    assert payload["rewrite_attempted"] is True
+    assert client.models.calls == 2                 # one draft + one correction reply, no second rewrite
+    assert checker.calls == 2                       # draft check + one re-check
+    assert len(payload["attempts"]) == 2
+    assert [a["counts"]["CONTRADICTED"] for a in payload["attempts"]] == [1, 1]
+    assert len(payload["quote_provenance"]) == 1
+    assert payload["quote_provenance"][0]["quote"] == "Totally invented words."
+    assert payload["quote_provenance"][0]["provenance"] == "invented_head_coach"
+    assert payload["grounding"]["issues"][0]["check"] == "head_coach_quote"
+    (sql, params), = conn.cur.inserts()
+    stored = json.loads(params[-1])
+    assert stored["quote_provenance"] == payload["quote_provenance"]
+    assert stored["rewritten"] is False and stored["rewrite_attempted"] is True

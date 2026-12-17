@@ -163,6 +163,181 @@ def test_quote_manifest_separates_safe_from_unsafe_quotes():
     assert len(manifest["unsafe"]) == 1 and manifest["unsafe"][0]["provenance"] == "invented_named"
 
 
+# ------------------------------------------------- speaker attribution and whole-token matching (M-5472)
+
+def _assert_unsupported_coach(article, evidence, expected_speaker):
+    result = groundedness.analyze(article, evidence, strict_named=True)
+    quote = result["quotes"][0]
+    assert quote["provenance"] == "invented_head_coach"
+    assert quote["verified"] is False and quote["voiced_safe"] is False
+    assert result["summary"]["voiced_safe_quotes"] == 0
+    assert len(result["issues"]) == 1
+    issue = result["issues"][0]
+    assert issue["check"] == "head_coach_quote"
+    assert issue["category"] == "quote_provenance"
+    assert issue["verdict"] == "CONTRADICTED"
+    assert issue["speaker"] == expected_speaker
+    return result
+
+
+def test_two_json_transcript_subjects_do_not_lend_each_other_words():
+    evidence = json.dumps({"press_conferences": [
+        {"subject": "Dave Canales", "exchanges": [
+            {"reporter": "@beat", "question": "Coach?", "answer": "We own it. We have to play better."}]},
+        {"subject": "Andy Reid", "exchanges": [
+            {"reporter": "@beat", "question": "Coach?", "answer": "We took our chances today."}]},
+    ]})
+    _assert_unsupported_coach('Dave Canales said, "We took our chances today."',
+                              evidence, "Dave Canales")
+    _assert_unsupported_coach('Andy Reid said, "We own it. We have to play better."',
+                              evidence, "Andy Reid")
+    # Matching positives: each coach's own approved answer is transcript and voiced-safe.
+    for article in ('Dave Canales said, "We own it. We have to play better."',
+                    'Andy Reid said, "We took our chances today."'):
+        result = groundedness.analyze(article, evidence, strict_named=True)
+        assert result["issues"] == []
+        assert result["quotes"][0]["provenance"] == "transcript"
+        assert result["quotes"][0]["verified"] is True
+        assert result["quotes"][0]["voiced_safe"] is True
+
+
+def test_two_press_tool_blocks_do_not_lend_each_other_words():
+    evidence = """TOOL get_press_conference(team_identifier="CAR"):
+CAR Dave Canales: Week 5 vs ATL, W 24-17 (CLOSED)
+Q joe: Coach, what happened?
+A: We own it. We have to play better.
+
+TOOL get_press_conference(team_identifier="KC"):
+KC Andy Reid: Week 1 vs ATL, W 24-17 (CLOSED)
+Q joe: Coach, what happened?
+A: We took our chances today.
+"""
+    _assert_unsupported_coach('Dave Canales said, "We took our chances today."',
+                              evidence, "Dave Canales")
+    _assert_unsupported_coach('Andy Reid said, "We own it. We have to play better."',
+                              evidence, "Andy Reid")
+    for article in ('Dave Canales said, "We own it. We have to play better."',
+                    'Andy Reid said, "We took our chances today."'):
+        result = groundedness.analyze(article, evidence, strict_named=True)
+        assert result["issues"] == []
+        assert result["quotes"][0]["provenance"] == "transcript"
+        assert result["quotes"][0]["voiced_safe"] is True
+
+
+def test_a_declined_coach_cannot_borrow_another_coachs_closed_presser():
+    evidence = """ASSIGNMENT BRIEF:
+{"season": 2036, "team": "Carolina Panthers",
+ "press_conference_note": "Coach Dave Canales did not take questions after Week 5 vs Atlanta; do not quote him on it."}
+
+TOOL get_press_conference(team_identifier="KC"):
+KC Andy Reid: Week 1 vs ATL, W 24-17 (CLOSED)
+Q joe: Coach?
+A: We took our chances today.
+"""
+    _assert_unsupported_coach('Dave Canales said, "We took our chances today."',
+                              evidence, "Dave Canales")
+    positive = groundedness.analyze('Andy Reid said, "We took our chances today."',
+                                    evidence, strict_named=True)
+    assert positive["issues"] == []
+    assert positive["quotes"][0]["provenance"] == "transcript"
+
+
+def test_a_reporter_question_is_not_an_approved_answer_in_json_or_tool_text():
+    json_evidence = json.dumps({"press_conference": {
+        "subject": "Dave Canales",
+        "exchanges": [{"reporter": "@beat",
+                       "question": "We own it. We have to play better.",
+                       "answer": "We have to establish the run."}]}})
+    tool_evidence = """TOOL get_press_conference(team_identifier="CAR"):
+CAR Dave Canales: Week 5 vs ATL, W 24-17 (CLOSED)
+Q joe: We own it. We have to play better.
+A: We have to establish the run.
+"""
+    for evidence in (json_evidence, tool_evidence):
+        _assert_unsupported_coach('Dave Canales said, "We own it. We have to play better."',
+                                  evidence, "Dave Canales")
+        positive = groundedness.analyze('Dave Canales said, "We have to establish the run."',
+                                        evidence, strict_named=True)
+        assert positive["issues"] == []
+        assert positive["quotes"][0]["provenance"] == "transcript"
+        assert positive["quotes"][0]["voiced_safe"] is True
+    # A reporter's question is not a named speaker's evidence either (it names the player, not his words).
+    named_question = json.dumps({"press_conference": {
+        "subject": "Dave Canales",
+        "exchanges": [{"reporter": "@beat",
+                       "question": "Bryce Young said we are ready to win the division.",
+                       "answer": "We have to play better."}]}})
+    wrong = groundedness.analyze('Bryce Young said, "We are ready to win the division."',
+                                 named_question, strict_named=True)
+    assert wrong["quotes"][0]["provenance"] == "invented_named"
+    assert wrong["quotes"][0]["verified"] is False
+    assert wrong["quotes"][0]["voiced_safe"] is False
+    assert wrong["issues"][0]["check"] == "named_quote_strict"
+
+
+def test_a_wrong_named_player_does_not_inherit_another_speakers_evidence():
+    article = 'Bryce Young said, "We own it. We have to play better."'
+    default = groundedness.analyze(article, BRIEF_EVIDENCE)
+    quote = default["quotes"][0]
+    assert quote["speaker"] == "Bryce Young" and quote["speaker_kind"] == "named_person"
+    assert quote["provenance"] == "invented_named"
+    assert quote["verified"] is False and quote["voiced_safe"] is False
+    assert quote["matches_speaker_evidence"] is False
+    assert default["issues"] == []
+    assert default["summary"]["voiced_safe_quotes"] == 0
+
+    strict = groundedness.analyze(article, BRIEF_EVIDENCE, strict_named=True)
+    assert strict["issues"][0]["check"] == "named_quote_strict"
+    assert strict["issues"][0]["speaker"] == "Bryce Young"
+    assert strict["summary"]["voiced_safe_quotes"] == 0
+    assert groundedness.quote_manifest(article, BRIEF_EVIDENCE, strict_named=True)["safe"] == []
+
+
+def test_named_speaker_evidence_is_attributed_to_the_speaker_not_a_teammate():
+    evidence = json.dumps({"players": [
+        {"name": "Bryce Young", "quote": "We are ready to lead the offense."},
+        {"name": "Xavier Legette", "quote": "We are ready to win the division."},
+    ]})
+    wrong = groundedness.analyze('Bryce Young said, "We are ready to win the division."',
+                                 evidence, strict_named=True)
+    assert wrong["quotes"][0]["provenance"] == "invented_named"
+    assert wrong["quotes"][0]["verified"] is False
+    assert wrong["quotes"][0]["voiced_safe"] is False
+    assert wrong["issues"][0]["check"] == "named_quote_strict"
+
+    right = groundedness.analyze('Bryce Young said, "We are ready to lead the offense."',
+                                 evidence, strict_named=True)
+    assert right["issues"] == []
+    assert right["quotes"][0]["provenance"] == "evidence_backed"
+    assert right["quotes"][0]["verified"] is True
+    assert right["quotes"][0]["voiced_safe"] is True
+
+
+@pytest.mark.parametrize("quote", [
+    "We own it. We have to play bet",             # truncated last word ("bet" vs "better")
+    "We own it. We have to play betterr",         # extra trailing character
+    "e own it. We have to play better",           # starts inside the first word ("we")
+    "We own it ... We have to establish the run.", # ellipsis across answer and opening
+])
+def test_quote_matching_requires_whole_tokens_and_stays_within_one_answer(quote):
+    article = f'Dave Canales said, "{quote}"'
+    _assert_unsupported_coach(article, BRIEF_EVIDENCE, "Dave Canales")
+
+
+@pytest.mark.parametrize("article", [
+    'Dave Canales said, "We own it. We have to play better."',
+    'Dave Canales said, "we own it, we have to play better!"',
+    'Dave Canales said, "We own it ... We have to play better."',
+    'Dave Canales said, "We have to play better."',
+])
+def test_exact_phrases_punctuation_and_ordered_ellipses_match_transcript(article):
+    result = groundedness.analyze(article, BRIEF_EVIDENCE, strict_named=True)
+    assert result["issues"] == []
+    assert result["quotes"][0]["provenance"] == "transcript"
+    assert result["quotes"][0]["verified"] is True
+    assert result["quotes"][0]["voiced_safe"] is True
+
+
 # ------------------------------------------------------------------------------------ identity checks
 
 def test_a_wrong_role_for_a_player_is_contradicted_by_the_evidence():

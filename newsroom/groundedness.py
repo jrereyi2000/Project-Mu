@@ -387,9 +387,10 @@ def _coach_phrase(window: str) -> bool:
 
 
 # --------------------------------------------------------------------------------------------- evidence
-def _json_objects(text: str) -> list:
-    """Every balanced ``{...}`` object in the text, string-aware (same shape as fact_gate.json_blobs)."""
-    blobs, start, depth, in_string, escape = [], None, 0, False, False
+def _json_spans(text: str) -> list:
+    """Every balanced ``{...}`` object in the text as ``(start, end)``, string-aware (same shape as
+    fact_gate.json_blobs)."""
+    spans, start, depth, in_string, escape = [], None, 0, False, False
     for i, ch in enumerate(text or ""):
         if start is None:
             if ch == "{":
@@ -410,9 +411,14 @@ def _json_objects(text: str) -> list:
         elif ch == "}":
             depth -= 1
             if depth == 0:
-                blobs.append(text[start:i + 1])
+                spans.append((start, i + 1))
                 start = None
-    return blobs
+    return spans
+
+
+def _json_objects(text: str) -> list:
+    """Every balanced ``{...}`` object string in the text."""
+    return [text[start:end] for start, end in _json_spans(text)]
 
 
 def _number(value):
@@ -458,9 +464,21 @@ def _subject_from_header(left: str) -> str:
 
 def _empty_context() -> dict:
     return {
-        "full_norm": "", "transcript_answers": [], "head_coaches": set(),
-        "coach_teams": {}, "coaches_by_team": {}, "people": {}, "records": [], "display": {},
+        "full_norm": "", "transcript_answers": [], "transcript_norms": [],
+        "transcript_by_speaker": {}, "owned_chunks": {}, "generic_chunks": [],
+        "head_coaches": set(), "coach_teams": {}, "coaches_by_team": {}, "people": {},
+        "records": [], "display": {},
     }
+
+
+def _add_transcript_entry(ctx: dict, subject: str, text: str):
+    """Record one approved answer/opening under the subject who said it (never speakerless)."""
+    clean = _clean_head_coach_name(subject)
+    key = _norm(clean)
+    norm = _norm(text)
+    if not key or not norm:
+        return
+    ctx["transcript_by_speaker"].setdefault(key, []).append(norm)
 
 
 def _add_coach(ctx: dict, name: str, team=None):
@@ -529,7 +547,40 @@ def _add_record(ctx: dict, obj: dict, label: str):
     })
 
 
-def _walk_json(ctx: dict, obj, inherited_label: str = ""):
+_CHUNK_SKIP_KEYS = frozenset({"question", "reporter", "no_comment"})
+
+
+def _owner_key(obj: dict) -> str:
+    """The speaker/person a JSON object is about, normalised, or "" when it names no one."""
+    for key in ("subject", "subject_name", "head_coach", "coach"):
+        value = obj.get(key)
+        if isinstance(value, str) and value.strip():
+            clean = _clean_head_coach_name(value)
+            norm = _norm(clean)
+            if len(norm) >= 4:
+                return norm
+    for key in ("player_name", "full_name", "name", "player"):
+        value = obj.get(key)
+        if isinstance(value, str) and value.strip():
+            clean = _clean_head_coach_name(value)
+            norm = _norm(clean)
+            if len(norm) >= 4:
+                return norm
+    return ""
+
+
+def _push_chunk(ctx: dict, owner: str, raw: str):
+    """One normalised evidence text chunk, attributed to ``owner`` when the JSON structure names one."""
+    norm = _norm(raw)
+    if not norm:
+        return
+    if owner:
+        ctx["owned_chunks"].setdefault(owner, []).append(norm)
+    else:
+        ctx["generic_chunks"].append(norm)
+
+
+def _walk_json(ctx: dict, obj, inherited_label: str = "", owner: str = ""):
     if isinstance(obj, dict):
         label = ""
         for key in ("label", "category"):
@@ -538,14 +589,18 @@ def _walk_json(ctx: dict, obj, inherited_label: str = ""):
                 break
         if not label:
             label = inherited_label
+        local_owner = _owner_key(obj) or owner
         exchanges = obj.get("exchanges")
         if isinstance(exchanges, list):
-            subject = obj.get("subject")
+            subject = obj.get("subject") or obj.get("subject_name")
             if isinstance(subject, str) and subject.strip():
                 _add_coach(ctx, subject)
             for ex in exchanges:
                 if isinstance(ex, dict) and isinstance(ex.get("answer"), str):
-                    ctx["transcript_answers"].append(ex["answer"])
+                    answer = ex["answer"]
+                    ctx["transcript_answers"].append(answer)
+                    if isinstance(subject, str) and subject.strip():
+                        _add_transcript_entry(ctx, subject, answer)
         note = obj.get("press_conference_note")
         if isinstance(note, str):
             m = re.search(r"Coach\s+([^,;.]+?)\s+did not take questions", note)
@@ -575,36 +630,53 @@ def _walk_json(ctx: dict, obj, inherited_label: str = ""):
             _add_player(ctx, name, team, position if isinstance(position, str) else None)
         if "holder" in obj and "value" in obj:
             _add_record(ctx, obj, label)
-        for value in obj.values():
-            if isinstance(value, (dict, list)):
-                _walk_json(ctx, value, label)
+        for key, value in obj.items():
+            if isinstance(value, str):
+                if str(key).lower() in _CHUNK_SKIP_KEYS:
+                    continue
+                _push_chunk(ctx, local_owner, value)
+            elif isinstance(value, (dict, list)):
+                _walk_json(ctx, value, label, local_owner)
     elif isinstance(obj, list):
         for item in obj:
             if isinstance(item, (dict, list)):
-                _walk_json(ctx, item, inherited_label)
+                _walk_json(ctx, item, inherited_label, owner)
+            elif isinstance(item, str):
+                _push_chunk(ctx, owner, item)
 
 
 def build_evidence_context(evidence: str) -> dict:
-    """Parse the writer's evidence into transcripts, head coaches, people, and record rows."""
+    """Parse the writer's evidence into attributed transcripts, head coaches, people, and record rows."""
     ctx = _empty_context()
     text = evidence or ""
     ctx["full_norm"] = _norm(text)
-    # Structured JSON tool results and the assignment brief.
-    for blob in _json_objects(text):
-        if len(blob) > 2_000_000:
+    # Structured JSON tool results and the assignment brief. Each string value is a text chunk; an
+    # object that names a person attributes its text to that person (never speakerless).
+    spans = _json_spans(text)
+    for start, end in spans:
+        if end - start > 2_000_000:
             continue
         try:
-            data = json.loads(blob)
+            data = json.loads(text[start:end])
         except Exception:
             continue
         _walk_json(ctx, data)
-    # Press-conference tool output (plain text blocks).
-    for m in re.finditer(r"(?m)^TOOL get_press_conference[^\n]*\n(.*?)(?=^TOOL |\Z)", text, re.S):
+    # Blank JSON spans so the plain-text pass never treats a JSON tool result as one speakerless corpus.
+    chars = list(text)
+    for start, end in spans:
+        for i in range(max(0, start), min(end, len(chars))):
+            if chars[i] != "\n":
+                chars[i] = " "
+    plain = "".join(chars)
+    # Press-conference tool output (plain text blocks): every approved A:/OPENING: line belongs to the
+    # block header's subject only. A header-less part is ambiguous and is not attributed to any coach.
+    for m in re.finditer(r"(?m)^TOOL get_press_conference[^\n]*\n(.*?)(?=^TOOL |\Z)", plain, re.S):
         block = m.group(1)
         for part in re.split(r"\n\s*\n", block):
             lines = [ln.rstrip() for ln in part.strip().splitlines() if ln.strip()]
             if not lines:
                 continue
+            subject = ""
             hm = re.match(r"(.+?):\s*Week\s+\d+\s+vs\s+", lines[0])
             if hm:
                 subject = _subject_from_header(hm.group(1))
@@ -612,10 +684,22 @@ def build_evidence_context(evidence: str) -> dict:
                     _add_coach(ctx, subject)
             for line in lines[1:]:
                 if line.startswith("A: ") or line.startswith("OPENING: "):
-                    ctx["transcript_answers"].append(line.split(":", 1)[1].strip())
+                    answer = line.split(":", 1)[1].strip()
+                    ctx["transcript_answers"].append(answer)
+                    if subject:
+                        _add_transcript_entry(ctx, subject, answer)
     # Declined-note fallback when the tool result is plain text not JSON-wrapped.
-    for m in re.finditer(r"Coach\s+([^,;.\n]+?)\s+did not take questions", text):
+    for m in re.finditer(r"Coach\s+([^,;.\n]+?)\s+did not take questions", plain):
         _add_coach(ctx, m.group(1))
+    # Unstructured plain-text evidence chunks (questions and transcript answers excluded: they are not
+    # speaker-attributed evidence for a named person).
+    for line in plain.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+        if stripped.startswith("Q ") or re.match(r"^(?:A|OPENING|CLOSING):\s", stripped):
+            continue
+        _push_chunk(ctx, "", stripped)
     ctx["transcript_norms"] = [_norm(a) for a in ctx["transcript_answers"] if _norm(a)]
     return ctx
 
@@ -625,8 +709,33 @@ def _quote_segments(quote: str) -> list:
     return [seg for seg in (_norm(p) for p in parts) if seg]
 
 
+def _find_tokens(entry: str, needle: str, start: int = 0) -> int:
+    """Index of ``needle`` in normalized ``entry`` at whole-token boundaries, or -1."""
+    if not entry or not needle:
+        return -1
+    pos = max(0, start)
+    while True:
+        found = entry.find(needle, pos)
+        if found < 0:
+            return -1
+        end = found + len(needle)
+        before_ok = found == 0 or entry[found - 1] == " "
+        after_ok = end == len(entry) or entry[end] == " "
+        if before_ok and after_ok:
+            return found
+        pos = found + 1
+
+
+def _contains_tokens(entry: str, needle: str) -> bool:
+    return _find_tokens(entry, needle, 0) >= 0
+
+
 def _matches_corpus(quote: str, corpus: list) -> bool:
-    """Whether all normalized segments of ``quote`` appear in order inside one normalized corpus entry."""
+    """Whether every normalized segment of ``quote`` appears in order, whole tokens, inside one entry.
+
+    Normalized text is space-separated tokens, so a segment matches only at a token boundary: "play bet"
+    never matches "play better". Ellipses must stay within one entry (one answer/opening, never two).
+    """
     segments = _quote_segments(quote)
     if not segments:
         return False
@@ -636,7 +745,7 @@ def _matches_corpus(quote: str, corpus: list) -> bool:
         pos = 0
         ok = True
         for seg in segments:
-            found = entry.find(seg, pos)
+            found = _find_tokens(entry, seg, pos)
             if found < 0:
                 ok = False
                 break
@@ -666,12 +775,12 @@ def _resolve_speaker(article: str, masked: str, quote: dict, prev_sentence: str,
         coach_phrase = coach_phrase or _coach_phrase(sentence)
     is_named = bool(name)
     name_key = _norm(name) if name else ""
-    # Resolve a single surname against the evidence's known people when unique.
+    # Resolve a single surname against the evidence's known people only when it is unique.
     if is_named and len(name.split()) == 1:
-        matches = [p for p in ctx["head_coaches"] if p.split()[-1] == name_key]
+        matches = [p for p in ctx.get("people", {}) if p.split()[-1] == name_key]
         if len(matches) == 1:
             name_key = matches[0]
-            name = " ".join(t.capitalize() for t in matches[0].split())
+            name = ctx["display"].get(matches[0]) or " ".join(t.capitalize() for t in matches[0].split())
     is_coach = bool(
         coach_phrase or (is_named and name_key in ctx["head_coaches"])
         or (is_named and _plain(name)[:6] == "coach " and len(name.split()) >= 2)
@@ -703,6 +812,36 @@ def _strict_named(strict_named):
     return os.environ.get("GROUNDED_STRICT_NAMED_QUOTES", "").strip().lower() in ("1", "on", "true", "yes")
 
 
+def _matches_speaker_transcript(quote_text: str, who: dict, ctx: dict) -> bool:
+    """Whether the quote is verbatim in a transcript attributed to THIS speaker (never another's)."""
+    key = who.get("speaker_key") or ""
+    if not key:
+        return False
+    corpus = (ctx.get("transcript_by_speaker") or {}).get(key) or []
+    return _matches_corpus(quote_text, corpus)
+
+
+def _matches_speaker_evidence(quote_text: str, who: dict, ctx: dict) -> bool:
+    """Whether named-speaker speech has speaker-specific supporting evidence.
+
+    Evidence owned by a JSON object that names this speaker is specific to him; unowned text counts only
+    when the speaker's full name is in the same chunk. Another speaker's transcript/tool text never
+    qualifies merely because the words occur somewhere in the evidence.
+    """
+    key = who.get("speaker_key") or ""
+    if not key:
+        return False
+    owned = (ctx.get("owned_chunks") or {}).get(key) or []
+    if owned and _matches_corpus(quote_text, owned):
+        return True
+    if " " not in key:
+        return False
+    for chunk in ctx.get("generic_chunks") or []:
+        if _contains_tokens(chunk, key) and _matches_corpus(quote_text, [chunk]):
+            return True
+    return False
+
+
 def analyze_quotes(article: str, evidence: str, ctx: dict | None = None,
                    strict_named=None) -> list:
     """Classify every quotation and return its provenance entries (and deterministic issues)."""
@@ -721,7 +860,13 @@ def analyze_quotes(article: str, evidence: str, ctx: dict | None = None,
         who = _resolve_speaker(text, masked, quote, prev_sentence, ctx)
         segments = _quote_segments(quote["text"])
         matches_evidence = _matches_corpus(quote["text"], [ctx["full_norm"]]) if segments else False
-        matches_transcript = _matches_corpus(quote["text"], ctx.get("transcript_norms") or [])
+        matches_transcript = (
+            _matches_speaker_transcript(quote["text"], who, ctx)
+            if segments and who["speaker_kind"] == "head_coach" else False)
+        matches_speaker_evidence = (
+            _matches_speaker_evidence(quote["text"], who, ctx) if segments else False)
+        matches_unowned = (
+            _matches_corpus(quote["text"], ctx.get("generic_chunks") or []) if segments else False)
         item = {
             "quote": quote["text"][:300],
             "speaker": who["speaker"],
@@ -729,6 +874,7 @@ def analyze_quotes(article: str, evidence: str, ctx: dict | None = None,
             "role_phrase": who["role_phrase"],
             "attribution": who["attribution"][:240],
             "matches_evidence": bool(matches_evidence),
+            "matches_speaker_evidence": bool(matches_speaker_evidence),
             "matches_transcript": bool(matches_transcript),
             "verified": False,
             "voiced_safe": False,
@@ -757,7 +903,7 @@ def analyze_quotes(article: str, evidence: str, ctx: dict | None = None,
                     "speaker": speaker,
                 }
         elif kind == "named_person":
-            if matches_evidence:
+            if matches_speaker_evidence:
                 item.update(provenance="evidence_backed", verified=True, voiced_safe=True)
             elif strict:
                 item.update(provenance="invented_named")
@@ -777,7 +923,7 @@ def analyze_quotes(article: str, evidence: str, ctx: dict | None = None,
             else:
                 item.update(provenance="invented_named")
         elif kind in ("anonymous", "unnamed_role"):
-            if matches_evidence:
+            if matches_unowned:
                 item.update(provenance="anonymous_texture", verified=True, voiced_safe=True)
             else:
                 item.update(provenance="anonymous_texture")
