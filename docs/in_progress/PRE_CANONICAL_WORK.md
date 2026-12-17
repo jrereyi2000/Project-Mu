@@ -97,6 +97,7 @@ Already ticked: **P7-01** roster mod, **P7-02** save checks (Run 3, 2026-12-16),
 - **Dynamic presentation audit / Build 2** — offline U1–U6 built, audits closed (2 LOW/1 NIT/1 INFO non-blocking); PC P0–P4 listed under 1b; D35 25 original-media `known_media_gaps` ruling; Build 2 logos/music separate follow-up (Q1).
 - **College women headshot audit** — active other session (`Headshot generator`); `docs/in_progress/COLLEGE_WOMEN_HEADSHOT_AUDIT.md`.
 - **Regional accent PoC plan** — paused awaiting JR local-vs-paid choice (`docs/not_started/REGIONAL_ACCENT_POC_PLAN.md`).
+- **Madden update watcher** — offline-first design + implementation landed (`docs/in_progress/MOD_UPDATE_WATCHER_PLAN.md`, `tools/mod_update_watch/`, `tests/test_mod_update_watch.py`, M-5392): detects patch via MmcHarness build/fingerprint vs local hints (mtime touch ignored), defers on `mu_coord` PC-busy, audits packs, plans new-slug rebuilds + in-place swap/rollback, composes board/ntfy notice; dry-run default, no live PC/network. **Next:** add the 2026-12-17 new build metadata + baseline (`accept-baseline --info-json`), answer plan Q1–Q4 and wire the live runner/scheduler (side work while the franchise runs; no save/DB writes).
 - **Phone sim** — existing `docs/in_progress/PHONE_SIM_PLAN.md` (other workstream).
 
 ---
