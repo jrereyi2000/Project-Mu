@@ -174,12 +174,14 @@ python3 -m tools.presentation_builder.release install \
 
 Exit codes (both subcommands): **0** all gates pass / applied; **1** gate refusal (missing mod, SHA mismatch, preflight not `MATCH`, MMC running, unsafe target, missing `Mu Base`/manager config, a valid non-static config, a scratch config passed to `--apply`, etc.); **2** presentation config invalid or missing (schema/static validation including missing acceptance report or `accepted_by != "JR"`).
 
+Run these commands from the main checkout (`/home/jrereyi/Project-Mu`), not a worktree: `default_config_path()` and the build/receipt defaults are relative to the checkout, so `release install --apply` from a worktree would gate on and rewrite that worktree's `data/presentation/production.json` (M-5225 I1).
+
 ### 4.2 Gates (read-only `check`)
 
 1. Config loads and validates; `mode == "static"`; acceptance report exists repo-relatively; `accepted_by == "JR"`; `accepted_on` present; `mod.file` is a safe `Mu_*.fbmod` basename (no path separators/traversal, longer than bare prefix/suffix). For `install --apply`, `--config` must resolve to the default production config path (`data/presentation/production.json`); a scratch config is refused before any write (audit-cp F3).
 2. Built mod file exists and its SHA-256 matches `mod.sha256`.
 3. `preflight.check_stamp(mod)` returns **`MATCH`**.
-4. `MMCModManager.exe` is not running (`mod_packs.manager_running()` fails closed: tasklist nonzero/empty/unrecognized output refuses).
+4. `MMCModManager.exe` is not running (`mod_packs.manager_running()` runs `tasklist /FI "IMAGENAME eq MMCModManager.exe" /FO CSV /NH` and fails closed: nonzero rc or empty output refuses as "can't tell"; a CSV row for `MMCModManager.exe` is running, any other non-empty rc-0 output is not running, locale-independent; M-5225 L1).
 5. Live `manager_config.json` is readable and has `Mu Base`; planned `Mu Base` entries (via `plan_pack_entries`/`plan_pack_changes`) keep every other entry and order, enable the configured `mod.file` in place (or append it enabled), and turn off any other legacy `PRESENTATION`/`MUSIC`/`SCOREBUG`/`LOGOS` entry. `validate_base_entries` on those planned entries must be clean.
 
 `check` prints a text report (or `--json`); `install` is a **dry run by default** and prints the target/planned `Mu Base` changes, backup path patterns, receipt path, verification commands, inspect notes, notice text and rollback instructions, changing nothing. `--apply` refuses before any write if any gate fails, if the destination exists as a symlink/non-file, or if `Mods/Madden27` is missing.

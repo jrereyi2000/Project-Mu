@@ -216,8 +216,8 @@ def manager_running():
     # Fail closed (audit-cp F6 / M-5198 F1): a failed tasklist must never read as "not running".
     try:
         from tools.mmc_harness.win_hidden import hidden_run
-        proc = hidden_run([TASKLIST, "/FI", "IMAGENAME eq MMCModManager.exe"], capture_output=True, text=True,
-                          timeout=20)
+        proc = hidden_run([TASKLIST, "/FI", "IMAGENAME eq MMCModManager.exe",
+                           "/FO", "CSV", "/NH"], capture_output=True, text=True, timeout=20)
         out = proc.stdout or ""
         returncode = proc.returncode
     except (OSError, subprocess.TimeoutExpired, RuntimeError) as exc:
@@ -225,12 +225,15 @@ def manager_running():
     if returncode != 0:
         raise SystemExit(
             f"can't check whether MMCModManager.exe is running (tasklist.exe exited {returncode})")
-    if "MMCModManager.exe" in out:
-        return True
-    if "INFO:" in out:
-        return False
-    raise SystemExit(
-        "can't check whether MMCModManager.exe is running (tasklist.exe printed no INFO: or process line)")
+    if not out.strip():
+        raise SystemExit(
+            "can't check whether MMCModManager.exe is running (tasklist.exe printed nothing)")
+    # /FO CSV /NH is locale-independent: a running match is a quoted CSV row starting with the
+    # image name; any other non-empty rc-0 output (a localized no-match message) means not running.
+    for line in out.splitlines():
+        if line.strip().lower().startswith('"mmcmodmanager.exe",'):
+            return True
+    return False
 
 
 def write_pack(path, name, entries, select=True):

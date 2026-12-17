@@ -14,6 +14,7 @@ import shutil
 import stat
 import sys
 import textwrap
+import time
 from pathlib import Path
 
 import pytest
@@ -225,6 +226,9 @@ def test_build_sh_compiles_a_gui_subsystem_exe_and_hides_csc():
     assert "/target:winexe" in src
     assert "/target:exe" not in src
     assert "win_hidden.py" in src
+    # M-5198 F6: the fallback comment no longer claims a missing Windows temp still works.
+    assert "if python3/Windows temp is unavailable the direct csc fallback" not in src
+    assert "direct csc fallback below runs only when python3 or" in src
     helper = ROOT / "tools" / "mmc_harness" / "win_hidden.py"
     assert helper.is_file()
     hsrc = helper.read_text()
@@ -234,6 +238,139 @@ def test_build_sh_compiles_a_gui_subsystem_exe_and_hides_csc():
     assert '/out:$out_win\\\\MmcHarness.exe' in src
     assert 'MU_MMC_HARNESS_OUT:-C:\\\\Madden27Modding\\\\MuHarness\\\\bin' in src
     assert 'MU_MMC_HARNESS_OUT:-C:\\\\Madden27Modding\\\\MuHarness}' not in src
+
+
+_FAKE_WSCRIPT = """#!/usr/bin/env python3
+import os, pathlib, sys, time
+args = sys.argv[1:]
+cmd_wsl = pathlib.Path(args[-1].replace("\\\\", "/"))
+tmp = cmd_wsl.parent
+capture = os.environ.get("FAKE_WSCRIPT_CAPTURE")
+if capture:
+    pathlib.Path(capture).write_bytes(cmd_wsl.read_bytes())
+record = os.environ.get("FAKE_WSCRIPT_DIR_RECORD")
+if record:
+    pathlib.Path(record).write_text(str(tmp))
+if os.environ.get("FAKE_WSCRIPT_SLEEP"):
+    time.sleep(float(os.environ["FAKE_WSCRIPT_SLEEP"]))
+(tmp / "stdout.txt").write_bytes(os.environ.get("FAKE_WSCRIPT_STDOUT", "").encode())
+(tmp / "stderr.txt").write_bytes(os.environ.get("FAKE_WSCRIPT_STDERR", "").encode())
+sys.exit(int(os.environ.get("FAKE_WSCRIPT_RC", "0")))
+"""
+
+
+@pytest.fixture
+def fake_wscript_env(tmp_path, monkeypatch):
+    from tools.mmc_harness import win_hidden
+
+    script = tmp_path / "fake_wscript.py"
+    script.write_text(_FAKE_WSCRIPT, encoding="utf-8")
+    script.chmod(0o755)
+    public = tmp_path / "public"
+    public.mkdir()
+    monkeypatch.setenv("MU_WSCRIPT", str(script))
+    monkeypatch.delenv("MU_WIN_TEMP", raising=False)
+    monkeypatch.delenv("MU_WIN_HIDDEN_TEMP", raising=False)
+    monkeypatch.setattr(win_hidden, "WIN_PUBLIC_TEMP", str(public))
+    monkeypatch.setattr(win_hidden, "WIN_WINDOWS_TEMP", str(tmp_path / "wintemp"))
+    monkeypatch.setattr(win_hidden, "_to_windows_path", lambda path: str(path))
+    return win_hidden, public
+
+
+def test_hidden_run_refuses_cmd_metacharacters_and_non_ascii(fake_wscript_env, monkeypatch):
+    """M-5198 F2: cmd.exe metacharacters, %VAR% expansion and non-ASCII are refused, not injected."""
+    win_hidden, public = fake_wscript_env
+    monkeypatch.setenv("FAKE_WSCRIPT_CAPTURE", str(public / "captured.cmd"))
+    for bad in ("a&calc.exe", "x|y", "a>b", "a<b", "a^b", "100%PATH%", 'say"hi', "Jérôme"):
+        with pytest.raises(ValueError, match="refuses cmd-unsafe or non-ASCII"):
+            win_hidden.hidden_run(["C:\\Tools\\echoargs.exe", bad])
+    with pytest.raises(ValueError, match="refuses cmd-unsafe or non-ASCII"):
+        win_hidden.hidden_run(["C:\\Tools\\echoargs.exe", "ok"], cwd="C:\\Tools&Co")
+    assert not list(public.glob("mu-win-hidden-*"))
+
+
+def test_hidden_run_quotes_args_returns_rc_and_cleans_up(fake_wscript_env, tmp_path, monkeypatch):
+    """M-5198 F2/F3/F4: a safe argument with a space is quoted in the .cmd; rc/stdout/stderr pass."""
+    win_hidden, public = fake_wscript_env
+    capture = tmp_path / "captured.cmd"
+    record = tmp_path / "tmpdir.txt"
+    monkeypatch.setenv("FAKE_WSCRIPT_CAPTURE", str(capture))
+    monkeypatch.setenv("FAKE_WSCRIPT_DIR_RECORD", str(record))
+    monkeypatch.setenv("FAKE_WSCRIPT_STDOUT", "hello\r\n")
+    monkeypatch.setenv("FAKE_WSCRIPT_STDERR", "oops\r\n")
+    monkeypatch.setenv("FAKE_WSCRIPT_RC", "3")
+    proc = win_hidden.hidden_run(["C:\\Tools\\echoargs.exe", "with space", "plain"], timeout=5)
+    assert proc.returncode == 3
+    assert proc.stdout == "hello\n" and proc.stderr == "oops\n"
+    cmd = capture.read_text(encoding="ascii")
+    assert '"with space"' in cmd and "plain" in cmd
+    assert not Path(record.read_text()).exists()
+
+
+def test_hidden_run_timeout_cleans_up_and_sweeps_stale_temp_dirs(fake_wscript_env, tmp_path, monkeypatch):
+    """M-5198 F3: a timeout propagates and the temp dir is removed; stale dirs are swept."""
+    win_hidden, public = fake_wscript_env
+    record = tmp_path / "tmpdir.txt"
+    monkeypatch.setenv("FAKE_WSCRIPT_DIR_RECORD", str(record))
+    monkeypatch.setenv("FAKE_WSCRIPT_SLEEP", "5")
+    with pytest.raises(win_hidden.subprocess.TimeoutExpired):
+        win_hidden.hidden_run(["C:\\Tools\\sleep.exe"], timeout=0.2)
+    assert not Path(record.read_text()).exists()
+
+    stale = public / "mu-win-hidden-stale"
+    stale.mkdir()
+    old = time.time() - 7200
+    os.utime(stale, (old, old))
+    fresh = public / "mu-win-hidden-fresh"
+    fresh.mkdir()
+    monkeypatch.delenv("FAKE_WSCRIPT_SLEEP", raising=False)
+    monkeypatch.setenv("FAKE_WSCRIPT_RC", "0")
+    win_hidden.hidden_run(["C:\\Tools\\echoargs.exe"], timeout=5)
+    assert not stale.exists() and fresh.exists()
+
+
+def test_temp_override_windows_form_is_converted_and_unusable_override_raises(
+        fake_wscript_env, tmp_path, monkeypatch):
+    """M-5198 F5: MU_WIN_TEMP in Windows form converts via wslpath -u; a WSL-native path is refused."""
+    win_hidden, _public = fake_wscript_env
+    win_temp = tmp_path / "win_temp"
+    win_temp.mkdir()
+    monkeypatch.setenv("MU_WIN_TEMP", "C:\\MuTemp")
+    monkeypatch.setattr(win_hidden.shutil, "which", lambda name: "/usr/bin/wslpath" if name == "wslpath" else None)
+
+    def fake_run(argv, **kwargs):
+        if len(argv) >= 2 and argv[-2:] == ["-u", "C:\\MuTemp"]:
+            return win_hidden.subprocess.CompletedProcess(argv, 0, f"{win_temp}\n", "")
+        if len(argv) >= 2 and argv[-2:] == ["-w", str(win_temp)]:
+            return win_hidden.subprocess.CompletedProcess(argv, 0, "C:\\MuTemp\n", "")
+        raise AssertionError(argv)
+
+    def to_windows(path):
+        s = str(path)
+        if s == str(win_temp):
+            return "C:\\MuTemp"
+        if s.startswith("/tmp"):
+            return "\\\\wsl.localhost\\Ubuntu" + s.replace("/", "\\")
+        return s
+
+    monkeypatch.setattr(win_hidden, "_to_windows_path", to_windows)
+    monkeypatch.setattr(win_hidden.subprocess, "run", fake_run)
+    assert win_hidden.windows_temp_base() == win_temp
+
+    monkeypatch.setenv("MU_WIN_TEMP", "/tmp")
+
+    def fake_run_wsl_native(argv, **kwargs):
+        if len(argv) >= 2 and argv[-2] == "-w":
+            return win_hidden.subprocess.CompletedProcess(argv, 0, "\\\\wsl.localhost\\Ubuntu\\tmp\n", "")
+        raise AssertionError(argv)
+
+    monkeypatch.setattr(win_hidden.subprocess, "run", fake_run_wsl_native)
+    with pytest.raises(RuntimeError, match="not a Windows-local folder"):
+        win_hidden.windows_temp_base()
+
+    monkeypatch.setenv("MU_WIN_TEMP", str(tmp_path / "missing"))
+    with pytest.raises(RuntimeError, match="is not a directory"):
+        win_hidden.windows_temp_base()
 
 
 def test_mmc_harness_keeps_the_hidden_wpf_application_without_showing_a_window():

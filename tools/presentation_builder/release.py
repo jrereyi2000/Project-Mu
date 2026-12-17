@@ -186,13 +186,21 @@ def _timestamp_pattern(path: str) -> str:
 
 
 def _write_json_atomic(path: Path, data: dict[str, Any]) -> None:
-    """Write one JSON receipt atomically (same-folder temp + os.replace)."""
+    """Write one JSON receipt atomically (same-folder temp + os.replace), removing the temp on failure."""
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = str(path) + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as fh:
-        json.dump(data, fh, indent=2)
-        fh.write("\n")
-    os.replace(tmp, str(path))
+    try:
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(data, fh, indent=2)
+            fh.write("\n")
+        os.replace(tmp, str(path))
+    except Exception:
+        try:
+            if os.path.exists(tmp):
+                os.unlink(tmp)
+        except OSError:
+            pass
+        raise
 
 
 def _qa_evidence(mod_path: Path) -> dict[str, Any]:
@@ -694,6 +702,8 @@ def install_release(mod_path: str | os.PathLike[str],
             errors.append(f"restore config {cfg_file}: {exc}")
         return errors
 
+    cfg_tmp = str(cfg_file) + ".tmp"
+    cfg_restore_tmp = str(cfg_file) + ".rollback.tmp"
     try:
         if os.path.abspath(str(mod_p)) != os.path.abspath(str(dest)):
             shutil.copyfile(str(mod_p), str(dest))
@@ -701,7 +711,6 @@ def install_release(mod_path: str | os.PathLike[str],
 
         static_cfg = dict(cfg)
         static_cfg["mode"] = "static"
-        cfg_tmp = str(cfg_file) + ".tmp"
         with open(cfg_tmp, "w", encoding="utf-8") as fh:
             json.dump(static_cfg, fh, indent=2)
             fh.write("\n")
@@ -710,6 +719,12 @@ def install_release(mod_path: str | os.PathLike[str],
         _write_json_atomic(receipt_file, receipt)
     except Exception as exc:
         rollback_errors = _rollback_live_files()
+        for leftover in (cfg_tmp, cfg_restore_tmp):
+            try:
+                if os.path.exists(leftover):
+                    os.unlink(leftover)
+            except OSError:
+                pass
         failed = dict(receipt)
         failed.update(
             {

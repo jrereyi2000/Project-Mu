@@ -346,6 +346,10 @@ def test_connect_sets_read_only_and_passes_the_dsn(monkeypatch):
     ('postgresql://u@h/canon?dbname=canon', 'canon'),
     ('host=h user=u', None),
     ('postgresql://u@h/', None),
+    ('postgresql://u@h', None),
+    ('postgresql://postgres@localhost', None),
+    ('postgresql://madden@localhost:5432', None),
+    ('postgresql://localhost', None),
     ('', None),
 ])
 def test_database_name_forms(dsn, expected):
@@ -355,6 +359,10 @@ def test_database_name_forms(dsn, expected):
 @pytest.mark.parametrize('dsn', [
     'host=localhost user=postgres',
     'postgresql://postgres@localhost/',
+    'postgresql://u@h',
+    'postgresql://postgres@localhost',
+    'postgresql://madden@localhost:5432',
+    'postgresql://localhost',
     'postgresql://u@h/madden',
     'postgresql://u@h/madden_2036',
     'postgresql://u@h/postgres',

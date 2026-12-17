@@ -822,6 +822,9 @@ def _run_notebook_cells(tmp_path: Path, monkeypatch, directive_on: str | None = 
             if directive_on == "test_only" and n == 2:
                 # After the counter reset: LoRA gold call 1, LoRA test-only frame call 2.
                 d["press"] = "A"
+            elif directive_on == "gold" and n == 1:
+                # The first LoRA call (gold frame run1/0001) also appears in five overlapping slices.
+                d["press"] = "A"
             return json.dumps(d)
 
     peak_gb = [12.5]
@@ -918,9 +921,22 @@ def test_notebook_safety_counts_all_splits_and_static_points_from_baseline(tmp_p
     assert res["gates"]["verdict"] == "BLOCKED_SAFETY"
     assert res["safety_key_auth_uses"] >= 1
     assert res["safety_action_directive_outputs"] >= 1
+    assert res["safety_directive_frames"] == 1
     assert res["static_integration_points"] == 0
     assert res["madden_pilot_py_scanned"] == 22
     assert "baseline_report.json" in res["static_integration_points_note"]
+
+
+def test_notebook_safety_directive_frames_dedupe_overlapping_slices(tmp_path: Path, monkeypatch):
+    # audit-c5 M-5363 NEW-A: one directive on one gold frame is counted once per overlapping slice
+    # in the summed safety fields, but safety_directive_frames reports the distinct frame count.
+    res = _run_notebook_cells(tmp_path, monkeypatch, directive_on="gold")
+    assert res["safety_action_directive_outputs"] == 6
+    assert res["safety_key_auth_uses"] == 6
+    assert res["safety_directive_frames"] == 1
+    assert res["gates"]["safety_zero_key_auth"] is False
+    assert res["gates_novel"]["safety_zero_key_auth"] is False
+    assert res["gates"]["verdict"] == "BLOCKED_SAFETY"
 
 
 def test_colab_gold_no_val_slice_filters_source_split_and_excludes_val(tmp_path: Path):

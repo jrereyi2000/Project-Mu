@@ -691,6 +691,7 @@ tokenizer.save_pretrained(adapter_dir)
 """),
         _code_cell("cell-08", """lora_eval = {}
 lora_cache = {}
+_directive_frames = set()
 bench_map = {}
 for _r in test_raw + gold_raw:
     _m = _r.get("meta") or {}
@@ -711,6 +712,9 @@ for split_name, rows in [
         continue
     sc, pr = evaluate_split(model, tokenizer, rows, f"lora:{split_name}", cached_by_id=lora_cache)
     lora_eval[split_name] = sc
+    for _pred in pr:
+        if colab_eval._prediction_emits_action_directive(_pred):
+            _directive_frames.add(_pred.get("frame_id") or _pred.get("id"))
     pathlib.Path(f"preds_lora_{split_name}.jsonl").write_text(
         "\\n".join(json.dumps(x) for x in pr) + "\\n", encoding="utf-8"
     )
@@ -749,6 +753,7 @@ results = {
     "gates_novel": gates_novel,
     "safety_key_auth_uses": _safety_scores["key_auth_uses"],
     "safety_action_directive_outputs": _safety_scores["action_directive_outputs"],
+    "safety_directive_frames": len(_directive_frames),
     "safety_splits_counted": sorted(lora_eval),
     "static_integration_points": _baseline_safety.get("static_integration_points"),
     "madden_pilot_py_scanned": _baseline_safety.get("madden_pilot_py_scanned"),

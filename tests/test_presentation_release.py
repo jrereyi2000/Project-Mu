@@ -592,6 +592,49 @@ def test_install_apply_rolls_back_added_mod_when_config_write_fails(env, monkeyp
     assert "no space for config tmp" in failed["error"]
 
 
+def test_install_apply_removes_config_tmp_when_replace_fails(env, monkeypatch):
+    """M-5225 N1: a failed config os.replace rolls back and leaves no production.json.tmp."""
+    dest = env.mods_dir / "Mu_Presentation.fbmod"
+    assert not dest.exists()
+    before_config = env.manager_config.read_bytes()
+    before_cfg = env.config_path.read_bytes()
+    cfg_tmp = str(env.config_path) + ".tmp"
+    real_replace = release.os.replace
+
+    def failing_replace(src, dst):
+        if str(src) == cfg_tmp:
+            raise OSError("simulated: config replace failed")
+        return real_replace(src, dst)
+
+    monkeypatch.setattr(release.os, "replace", failing_replace)
+    with pytest.raises(release.ReleaseError) as ctx:
+        release.install_release(env.mod, env.config_path, apply=True,
+                                receipt_path=env.receipt_path)
+    monkeypatch.setattr(release.os, "replace", real_replace)
+    assert "config replace failed" in str(ctx.value)
+    assert not Path(cfg_tmp).exists()
+    assert not Path(str(env.config_path) + ".rollback.tmp").exists()
+    assert not Path(str(env.receipt_path) + ".tmp").exists()
+    assert not dest.exists()
+    assert env.manager_config.read_bytes() == before_config
+    assert env.config_path.read_bytes() == before_cfg
+    failed = json.loads(env.receipt_path.read_text())
+    assert failed["status"] == "failed" and "config replace failed" in failed["error"]
+
+
+def test_write_json_atomic_removes_tmp_when_replace_fails(tmp_path, monkeypatch):
+    path = tmp_path / "receipt.json"
+    tmp = str(path) + ".tmp"
+
+    def boom(src, dst):
+        raise OSError("simulated: receipt replace failed")
+
+    monkeypatch.setattr(release.os, "replace", boom)
+    with pytest.raises(OSError, match="receipt replace failed"):
+        release._write_json_atomic(path, {"ok": False})
+    assert not Path(tmp).exists()
+
+
 def test_install_main_catches_unexpected_exception_and_prints_it(env, monkeypatch, capsys):
     """Audit-cp F2: main never dies with a bare traceback outside ReleaseError."""
     def boom(*args, **kwargs):

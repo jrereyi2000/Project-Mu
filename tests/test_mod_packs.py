@@ -490,13 +490,14 @@ def test_manager_running_uses_the_hidden_windows_runner(monkeypatch):
     monkeypatch.setattr(mp, "TASKLIST", "/mnt/c/Windows/System32/tasklist.exe")
     assert mp.manager_running() is True
     assert calls == [(
-        ["/mnt/c/Windows/System32/tasklist.exe", "/FI", "IMAGENAME eq MMCModManager.exe"],
+        ["/mnt/c/Windows/System32/tasklist.exe", "/FI", "IMAGENAME eq MMCModManager.exe",
+         "/FO", "CSV", "/NH"],
         {"capture_output": True, "text": True, "timeout": 20},
     )]
 
 
 def test_manager_running_fails_closed_when_tasklist_fails_or_is_empty(monkeypatch):
-    """Audit-cp F6 / M-5198 F1: a failed or unrecognizable tasklist is never 'not running'."""
+    """Audit-cp F6 / M-5198 F1: a failed or empty tasklist is never 'not running'."""
     from tools.mmc_harness import win_hidden
 
     class Proc:
@@ -507,7 +508,8 @@ def test_manager_running_fails_closed_when_tasklist_fails_or_is_empty(monkeypatc
     cases = [
         Proc(1, ""),                              # failed command, empty stdout (audit repro r4)
         Proc(0, ""),                              # success exit but no usable output
-        Proc(0, "garbage without header"),        # neither process line nor INFO: header
+        Proc(0, "   \r\n"),                       # whitespace-only output is still no answer
+        Proc(1, '"MMCModManager.exe","1","Console","1","1 K"\r\n'),  # failed command with text
     ]
     for proc in cases:
         with monkeypatch.context() as m:
@@ -516,22 +518,30 @@ def test_manager_running_fails_closed_when_tasklist_fails_or_is_empty(monkeypatc
                 mp.manager_running()
             assert "can't check whether MMCModManager.exe is running" in str(exc.value)
 
-    # Explicit tasklist "no tasks match" INFO: line is the only accepted not-running answer.
-    with monkeypatch.context() as m:
-        m.setattr(win_hidden, "hidden_run",
-                  lambda *a, **k: Proc(0, "INFO: No tasks are running which match the specified criteria.\r\n"))
-        assert mp.manager_running() is False
 
-
-def test_manager_running_accepts_table_row_and_csv_output(monkeypatch):
+def test_manager_running_accepts_csv_row_and_localized_no_match_as_not_running(monkeypatch):
+    """M-5225 L1: CSV /NH output is locale-independent; any non-empty rc-0 non-match is False."""
     from tools.mmc_harness import win_hidden
 
     class Proc:
-        returncode = 0
-        stdout = "MMCModManager.exe             4321 Console                    1     12,345 K\r\n"
+        def __init__(self, stdout):
+            self.returncode = 0
+            self.stdout = stdout
 
-    monkeypatch.setattr(win_hidden, "hidden_run", lambda *a, **k: Proc())
-    assert mp.manager_running() is True
+    with monkeypatch.context() as m:
+        m.setattr(win_hidden, "hidden_run",
+                  lambda *a, **k: Proc('"MMCModManager.exe","4321","Console","1","12,345 K"\r\n'))
+        assert mp.manager_running() is True
+
+    for text in (
+        "INFO: No tasks are running which match the specified criteria.\r\n",
+        "INFORMATION: Keine Aufgaben entsprechen den angegebenen Kriterien.\r\n",
+        "Informations : Aucune tâche ne correspond aux critères spécifiés.\r\n",
+        "garbage without header",
+    ):
+        with monkeypatch.context() as m:
+            m.setattr(win_hidden, "hidden_run", lambda *a, _p=text, **k: Proc(_p))
+            assert mp.manager_running() is False
 
 
 def test_packs_mode_refuses_enabled_static_mod_in_mu_base(monkeypatch, tmp_path, capsys):

@@ -77,8 +77,11 @@ client's `_api_client.request` so every sync HTTP request records one line in th
 ledger from the raw response body, reading `usageMetadata.opencode` before the SDK parses it.
 A response with no allowance writes nothing; metering never fails a call.
 
-`is_go_model(model)` returns True for Go model ids and rejects empty ids and the retired
-Gemini-family prefixes (`gemini-`, `gemini/`, `gemini:`). `client_for_model(model, api_key=None,
+`is_go_model(model)` returns True for Go model ids and rejects empty ids and every retired
+Gemini id (bare `gemini-*`/`gemini/`/`gemini:`/`gemini-*`, `models/gemini-*`,
+`google/gemini-*`, and `go:`/`ollama:`-tagged forms) through the shared predicate
+`engines.llm_config.is_retired_gemini_id`, so no Gemini id can be sent to Go or to Google's
+endpoint. `client_for_model(model, api_key=None,
 go_key=None, session=None, label="")` is Go-only: a Go id returns `go_client(...)`; a Gemini id
 or any other unsupported id raises `ValueError` without constructing a Google-endpoint client.
 `api_key` is accepted only as an ignored compatibility keyword; `go_key` is the Go credential.

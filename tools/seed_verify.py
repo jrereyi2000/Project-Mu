@@ -50,16 +50,18 @@ NFL_LOAD_KINDS = ('players', 'stats', 'games', 'teams', 'awards', 'draft', 'link
 # ----------------------------------------------------------------------------------------------- helpers ---
 
 def database_name(dsn):
-    """The dbname of a DSN (psycopg conninfo, else a postgres:// URL fallback), or None."""
+    """The explicit dbname of a DSN (psycopg conninfo), or None when it names no database.
+
+    Only ``conninfo_to_dict`` is consulted: a URI with no path (``postgresql://u@h``) gives None,
+    never a name regex-parsed out of the authority, so libpq cannot pick PGDATABASE or the user
+    name for a report run (M-5254 F1).
+    """
     try:
         from psycopg.conninfo import conninfo_to_dict
         name = conninfo_to_dict(dsn or '').get('dbname')
-        if name:
-            return name
+        return name or None
     except Exception:  # noqa: BLE001 - an unparsable DSN is refused by the caller
-        pass
-    m = re.search(r'/([^/?]+)(?:\?|$)', dsn or '')
-    return m.group(1) if m else None
+        return None
 
 
 def connect(dsn):

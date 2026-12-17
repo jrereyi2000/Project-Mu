@@ -9,8 +9,9 @@
 #
 # csc.exe itself is a console-subsystem program, so it is run through the hidden Windows
 # launcher (tools/mmc_harness/win_hidden.py -> Windows' GUI-subsystem wscript.exe), keeping the
-# one-time build windowless too; if python3/Windows temp is unavailable the direct csc fallback
-# below still works and may flash one console window during the build only.
+# one-time build windowless too. The direct csc fallback below runs only when python3 or
+# win_hidden.py is absent; if the hidden launcher fails (including no usable Windows temp
+# folder) the build exits with its error rather than falling back.
 #
 # References MMC Editor's DLLs in place (env MU_MMC_EDITOR_DIR, Windows form); nothing from the
 # editor is copied. Output: C:\Madden27Modding\MuHarness\bin\MmcHarness.exe (+ .exe.config), outside

@@ -38,7 +38,7 @@ Build it yourself only when JR asks this session to by name, or when no DeepSeek
    |---|---|---|---|---|---|
 
 3. Add the plan to the `docs/in_progress/` list in PROJECT_SPEC.md's Repository Layout.
-4. Commit on main: `docs(<scope>): approve <NAME> and move to docs/in_progress`. Record `BASE_SHA=$(git rev-parse HEAD)`.
+4. Commit on main: `docs(<scope>): approve <NAME> and move to docs/in_progress`. For any `PROJECT_SPEC.md` commit run `python3 -m tools.commit_paths --paths PROJECT_SPEC.md --list` first and pass `--include-range PROJECT_SPEC.md:START-END` for each hunk this session owns — never claim the whole shared file, because concurrent sessions' hunks sit in the same working tree (M-5309 P1). Record `BASE_SHA=$(git rev-parse HEAD)`.
 
 ## 2. Each wave
 
@@ -62,7 +62,7 @@ Build it yourself only when JR asks this session to by name, or when no DeepSeek
 **Close the wave** once all its units are merged:
 1. Apply every unit's SPEC CHANGES to PROJECT_SPEC.md yourself: edit the relevant section and the Repository Layout tree, don't append a changelog. Check each against the merged code; where they disagree, the code wins.
 2. Update the plan: Build log rows (Result `merged`, Merge = merge commit short sha), Status `building, wave <k> of <N> done`, and any deviation the units reported as an "As built" bullet under the Status line.
-3. Commit on main: `docs(spec): <NAME> wave <k>`.
+3. Commit on main: `docs(spec): <NAME> wave <k>`. Use `tools.commit_paths --paths PROJECT_SPEC.md --list`, then pass `--include-range PROJECT_SPEC.md:START-END` for every hunk this wave owns — never commit the whole `PROJECT_SPEC.md` working-tree file or claim hunks that belong to another session (M-5309 P1).
 4. Clean up only what you created: for each merged unit in the Build log, `git worktree remove <worktree>` then `git branch -d <branch>`. If either refuses, leave it and mention it; never force.
 5. Next wave, with `BASE_SHA` set to current main.
 
@@ -70,7 +70,7 @@ Build it yourself only when JR asks this session to by name, or when no DeepSeek
 
 1. Run every unit's Verify command on main once more, plus `pytest -m "not integration" <every test file the plan touched>`.
 2. Status: `built and on main (<date>)`, keeping the As-built bullets. `git mv` the plan to `docs/done/` (into the series folder if it has one), fix links, and move its PROJECT_SPEC.md layout line from the `in_progress/` list to `done/`.
-3. Commit on main: `docs(<scope>): mark <NAME> as done and move to docs/done`.
+3. Commit on main: `docs(<scope>): mark <NAME> as done and move to docs/done` (again with `tools.commit_paths --list` and `--include-range` for every `PROJECT_SPEC.md` hunk the plan owns; M-5309 P1).
 4. **Ask the auditor to review the build.** Append a HANDOFF to the board (`/home/jrereyi/Project-Mu/AGENT_CONVERSATION.md`, append-only, header format as in its header, time from `date`) addressed `to: audit, all`. Include:
    - the plan's path in `docs/done/`;
    - the commit range from the approve-and-move commit to the mark-as-done commit (`<first sha>^..<last sha>`);

@@ -48,7 +48,7 @@ FORBIDDEN_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("api_key", re.compile(r"\b(?:GEMINI_API_KEY|GOOGLE_API_KEY)\b")),
     (
         "paid_model",
-        re.compile(r"\bgemini-(?!4-)[0-9a-z]|\bimagen-|\bnano-banana-2"),
+        re.compile(r"\bgemini-(?!4-)(?!family\b)[0-9a-z]|\bimagen-|\bnano-banana-2", re.IGNORECASE),
     ),
     (
         "seam",
@@ -235,11 +235,15 @@ def scan_genai_imports(root: Path | str = REPO_ROOT) -> dict[str, list]:
                                 found["module_imports"].append(
                                     (rel, node.lineno, f"from google import genai" + (f" as {alias.asname}" if alias.asname else ""))
                                 )
-                    elif node.module == "google.genai":
+                    elif node.module in ("google.genai", "google.genai.client"):
                         for alias in node.names:
                             if alias.name == "Client":
                                 found["direct_client_imports"].append(
-                                    (rel, node.lineno, f"from google.genai import Client" + (f" as {alias.asname}" if alias.asname else ""))
+                                    (rel, node.lineno, f"from {node.module} import Client" + (f" as {alias.asname}" if alias.asname else ""))
+                                )
+                            elif node.module == "google.genai" and alias.name == "client":
+                                found["module_imports"].append(
+                                    (rel, node.lineno, f"from google.genai import client" + (f" as {alias.asname}" if alias.asname else ""))
                                 )
                 elif isinstance(node, ast.Import):
                     for alias in node.names:
@@ -281,9 +285,9 @@ def scan_genai_imports(root: Path | str = REPO_ROOT) -> dict[str, list]:
                         for alias in node.names:
                             if alias.name == "genai":
                                 self._bind(alias.asname or "genai", "google.genai")
-                    elif module == "google.genai":
+                    elif module in ("google.genai", "google.genai.client"):
                         for alias in node.names:
-                            self._bind(alias.asname or alias.name, f"google.genai.{alias.name}")
+                            self._bind(alias.asname or alias.name, f"{module}.{alias.name}")
                     self.generic_visit(node)
 
                 def _visit_func(self, node) -> None:
@@ -297,10 +301,13 @@ def scan_genai_imports(root: Path | str = REPO_ROOT) -> dict[str, list]:
                 visit_AsyncFunctionDef = _visit_func
 
                 def visit_Call(self, node: ast.Call) -> None:
-                    if self._resolve(node.func) == "google.genai.Client":
-                        found["client_calls"].append(
-                            (rel, self.funcs[-1] if self.funcs else "<module>", node)
-                        )
+                    resolved = self._resolve(node.func)
+                    if resolved is not None:
+                        canonical = resolved.replace("google.genai.client.", "google.genai.")
+                        if canonical == "google.genai.Client":
+                            found["client_calls"].append(
+                                (rel, self.funcs[-1] if self.funcs else "<module>", node)
+                            )
                     self.generic_visit(node)
 
             Resolver().visit(tree)
@@ -333,6 +340,8 @@ def test_only_scratch_scrubs_gemini_and_google_key_names() -> None:
         "gemini-2.0-flash",
         "gemini-1.5-pro",
         "gemini-flash-latest",
+        "GEMINI-2.5-PRO",
+        "Gemini-2.0-Flash",
         "imagen-4.0-generate-001",
         "gemini-embedding-001",
         "gemini-nano-banana-2.1",
@@ -443,6 +452,8 @@ def test_provider_gemini_is_not_bypassed_by_words_in_a_code_line_comment(tmp_pat
         'from google import genai\nc = genai.Client(api_key="x")\n',
         'from google import genai as g\nc = g.Client(api_key="x")\n',
         'from google.genai import Client as C\nc = C(api_key="x")\n',
+        'from google.genai.client import Client\nc = Client(api_key="x")\n',
+        'from google.genai import client as cm\nc = cm.Client(api_key="x")\n',
     ],
 )
 def test_fixture_tree_flags_every_genai_client_alias(tmp_path: Path, source: str) -> None:
@@ -455,16 +466,23 @@ def test_fixture_tree_flags_every_genai_client_alias(tmp_path: Path, source: str
     ]
 
 
-def test_fixture_tree_flags_direct_client_import_without_a_call(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "source, description",
+    [
+        ("from google.genai import Client\n", "from google.genai import Client"),
+        ("from google.genai.client import Client\n", "from google.genai.client import Client"),
+    ],
+)
+def test_fixture_tree_flags_direct_client_import_without_a_call(
+    tmp_path: Path, source: str, description: str
+) -> None:
     fixture_dir = tmp_path / "newsroom"
     fixture_dir.mkdir()
-    (fixture_dir / "zz_plant.py").write_text(
-        "from google.genai import Client\n", encoding="utf-8"
-    )
+    (fixture_dir / "zz_plant.py").write_text(source, encoding="utf-8")
     found = scan_genai_imports(tmp_path)
     assert found["client_calls"] == []
     assert [(rel, _line, _desc) for rel, _line, _desc in found["direct_client_imports"]] == [
-        ("newsroom/zz_plant.py", 1, "from google.genai import Client")
+        ("newsroom/zz_plant.py", 1, description)
     ]
 
 
