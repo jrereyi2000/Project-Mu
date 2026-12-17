@@ -43,9 +43,13 @@ def _measure_line(p: dict) -> str:
     if p["meta"]["sex"] == "female" and m.get("bust_in"):
         cup = m.get("cup", "")
         band = m.get("band_in", "")
-        bra = f"{float(band):.0f}{cup}" if band and cup else cup
-        bits.append(f"{bra} (bust {float(m['bust_in']):.1f} in, underbust "
-                    f"{float(m['underbust_in']):.1f} in)")
+        if cup in HUGE_CUPS:
+            bits.append(f"bust {float(m['bust_in']):.1f} in, underbust "
+                        f"{float(m['underbust_in']):.1f} in")
+        else:
+            bra = f"{float(band):.0f}{cup}" if band and cup else cup
+            bits.append(f"{bra} (bust {float(m['bust_in']):.1f} in, underbust "
+                        f"{float(m['underbust_in']):.1f} in)")
     for key, label in (("waist_in", "waist"), ("hip_in", "hip")):
         if m.get(key):
             bits.append(f"{float(m[key]):.1f} in {label}")
@@ -87,6 +91,18 @@ def _head_block(p: dict, references: bool) -> str:
     if head.get("ancestry"):
         parts.append(f"Ancestry: {head['ancestry']}.")
     return " ".join(parts)
+
+
+HUGE_CUPS = ("P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z", "ZZ", "ZZZ")
+
+
+def _bust_phrase(p: dict) -> str:
+    m = p.get("measurements", {})
+    cup = m.get("cup") or p.get("regions", {}).get("bust_size")
+    if cup in HUGE_CUPS and m.get("bust_in"):
+        return (f"an extremely large chest (bust {float(m['bust_in']):.1f} in, "
+                f"underbust {float(m['underbust_in']):.1f} in)")
+    return _f("bust_size", cup)
 
 
 def _body_paragraph(p: dict, detail: str) -> str:
@@ -134,7 +150,7 @@ def _body_paragraph(p: dict, detail: str) -> str:
 
     if female:
         bust = " ".join(x for x in (
-            _f("bust_size", p.get("measurements", {}).get("cup") or r.get("bust_size")),
+            _bust_phrase(p),
             _f("bust_shape", r.get("bust_shape")),
             _f("bust_projection", r.get("bust_projection")),
             _f("bust_fullness", r.get("bust_fullness")),

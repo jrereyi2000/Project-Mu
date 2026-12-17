@@ -9,7 +9,11 @@ def test_every_prompt_has_fixed_recipe_and_exact_fragments():
                   tables.text("camera"), tables.text("lighting"),
                   tables.text("background"), tables.text("exclusions")):
         assert " ".join(fixed.split()) in text
-    assert tables.frag("bust_size", p["measurements"]["cup"]).lower() in text.lower()
+    cup = p["measurements"]["cup"]
+    if cup in compiler.HUGE_CUPS:
+        assert "extremely large chest" in text.lower()
+    else:
+        assert tables.frag("bust_size", cup).lower() in text.lower()
     assert tables.frag("glute_projection", p["regions"]["glute_projection"]).lower() in text.lower()
     assert tables.frag("undergarment", "female") in text
     assert "transparent" in text and "barefoot" in text
