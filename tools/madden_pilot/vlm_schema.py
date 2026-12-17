@@ -14,6 +14,8 @@ and one `model_call` trace event per call or skipped call.
 """
 from __future__ import annotations
 
+import json
+import re
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
@@ -25,6 +27,84 @@ MAX_CROPS = 2
 MAX_OUTPUT_TOKENS = vision.MAX_OUTPUT_TOKENS
 DEFAULT_BUDGET_USD = vision.DEFAULT_BUDGET_USD
 DEFAULT_MAX_CALLS = vision.DEFAULT_MAX_CALLS
+#: Conservative worst-case input token bound used to preflight cloud calls before dispatch.
+#: A cloud request is only admitted when even this bound plus the output cap fits the budget
+#: remaining; an unpriced paid route is refused outright.
+MAX_CLOUD_INPUT_TOKENS = 32_000
+#: Cap for one per-call trace row's proposal evidence (raw reply / validation / proposal).
+PROPOSAL_TRACE_MAX_CHARS = 1_200
+PROPOSAL_TRACE_MAX_STR = 120
+PROPOSAL_TRACE_MAX_ITEMS = 4
+PROPOSAL_TRACE_REPLY_CHARS = 300
+
+_BEARER_RE = re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]+")
+_SECRET_TEXT_RE = re.compile(
+    r"(?i)([\"']?(?:api[_-]?key|token|secret|password|passwd|authorization)\b[\"']?\s*[:=%]?\s*"
+    r"[\"']?)([^\"'\s,;}\]]+)"
+)
+_KEYLIKE_RE = re.compile(r"\b(?:sk|pk|rk|ghp|xox[baprs])[-_][A-Za-z0-9_-]{8,}\b")
+_DATA_URI_RE = re.compile(r"data:image/[A-Za-z0-9.+-]+;base64,[A-Za-z0-9+/=\s]+")
+
+
+class RunLedger:
+    """One shared call/cost ledger for a run (used across bench labels and models)."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+        self.spent_usd = 0.0
+
+
+def _scrub_text(text: Any, limit: int) -> str:
+    value = str(text)
+    value = _DATA_URI_RE.sub("[redacted-image]", value)
+    value = _BEARER_RE.sub("Bearer [redacted]", value)
+    value = _SECRET_TEXT_RE.sub(lambda match: match.group(1) + "[redacted]", value)
+    value = _KEYLIKE_RE.sub("[redacted]", value)
+    if len(value) > limit:
+        return value[:limit] + "…[truncated]"
+    return value
+
+
+def _bound_trace(value: Any, *, max_str: int = PROPOSAL_TRACE_MAX_STR,
+                 max_items: int = PROPOSAL_TRACE_MAX_ITEMS) -> Any:
+    if value is None or isinstance(value, (bool, int, float)):
+        return value
+    if isinstance(value, str):
+        return _scrub_text(value, max_str)
+    if isinstance(value, dict):
+        return {str(k): _bound_trace(v, max_str=max_str, max_items=max_items)
+                for k, v in value.items()}
+    if isinstance(value, (list, tuple, set, frozenset)):
+        items = list(value)
+        return [_bound_trace(item, max_str=max_str, max_items=max_items)
+                for item in items[:max_items]] + (
+                    ["…[truncated]"] if len(items) > max_items else [])
+    return _scrub_text(value, max_str)
+
+
+def _proposal_trace(proposal: FrameProposal | None, raw_text: Any = None) -> dict | None:
+    """Bounded, redacted proposal/reply evidence for one ``model_call`` trace row."""
+    if proposal is None and raw_text is None:
+        return None
+    payload: dict[str, Any] = dict(proposal.as_dict()) if proposal is not None else {}
+    if raw_text is not None:
+        payload["reply"] = _scrub_text(raw_text, PROPOSAL_TRACE_REPLY_CHARS)
+    redacted = trace_mod.redact(payload)
+    bounded = _bound_trace(redacted)
+    try:
+        serialized = json.dumps(bounded, ensure_ascii=False)
+    except (TypeError, ValueError):
+        serialized = str(bounded)
+    if len(serialized) > PROPOSAL_TRACE_MAX_CHARS:
+        # Keep the structure's keys but shrink the reply first, then the proposal strings.
+        if isinstance(bounded, dict) and "reply" in bounded:
+            bounded["reply"] = _scrub_text(str(bounded.get("reply") or ""), 80)
+            bounded["truncated"] = True
+            serialized = json.dumps(bounded, ensure_ascii=False)
+        if len(serialized) > PROPOSAL_TRACE_MAX_CHARS:
+            bounded = {"truncated": True,
+                       "preview": _scrub_text(serialized, PROPOSAL_TRACE_MAX_CHARS)}
+    return bounded
 
 
 @dataclass(frozen=True)
@@ -230,9 +310,10 @@ class VLMAdapter:
     def __init__(self, trace: Any = None, *, budget_usd: float | None = None,
                  max_calls: int | None = None, timeout_s: float | None = None,
                  backend: str | None = None, call_fn: Callable[..., Any] | None = None,
-                 env: Any = None):
+                 env: Any = None, ledger: RunLedger | None = None):
         self.trace = trace
         self._env = env
+        self.ledger = ledger if ledger is not None else RunLedger()
         def env_value(name: str, default: str | None = None) -> str | None:
             return vision._env_value(env, name, default)
 
@@ -261,8 +342,22 @@ class VLMAdapter:
             timeout_s = vision.structured_timeout(self.backend, env)
         self.timeout_s = float(timeout_s)
         self.call_fn = call_fn
-        self.calls = 0
-        self.spent_usd = 0.0
+
+    @property
+    def calls(self) -> int:
+        return int(self.ledger.calls)
+
+    @calls.setter
+    def calls(self, value: int) -> None:
+        self.ledger.calls = max(0, int(value))
+
+    @property
+    def spent_usd(self) -> float:
+        return float(self.ledger.spent_usd)
+
+    @spent_usd.setter
+    def spent_usd(self, value: float) -> None:
+        self.ledger.spent_usd = max(0.0, float(value))
 
     # ------------------------------------------------------------------ budget
     def provider_model(self) -> tuple[str, str]:
@@ -275,8 +370,24 @@ class VLMAdapter:
     def budget_left(self) -> float:
         return max(0.0, self.budget_usd - self.spent_usd)
 
+    def _preflight_charge(self, provider: str) -> tuple[float | None, str]:
+        """Worst-case USD cost bound of one cloud call, or a refusal reason."""
+        provider = str(provider or "").split(":", 1)[0].strip().lower()
+        if provider == "ollama":
+            return 0.0, "ok"
+        if provider not in vision.CLOUD_PROVIDERS:
+            return None, f"unapproved_route: {provider or 'unknown'} is not a local or Go route"
+        if trace_mod.estimate_cost_usd(provider, 1, 1) is None:
+            return None, (f"unpriced_paid_route: {provider} has no price table; "
+                          "a budget cannot bound it, so it is refused")
+        bound = trace_mod.estimate_cost_usd(provider, MAX_CLOUD_INPUT_TOKENS,
+                                            MAX_OUTPUT_TOKENS)
+        if bound is None:
+            return None, f"unpriced_paid_route: {provider} price is unknown"
+        return float(bound), "ok"
+
     def can_call(self) -> tuple[bool, str]:
-        """``(allowed, reason)`` from the local budget/call/cloud gates (no network)."""
+        """``(allowed, reason)`` from the local budget/call/cloud/preflight gates (no network)."""
         provider, _model = self.provider_model()
         if provider == "none":
             return False, "no_backend: MU_PILOT_VLM is none"
@@ -286,6 +397,12 @@ class VLMAdapter:
             return False, f"budget_exhausted: ${self.spent_usd:.4f} of ${self.budget_usd:.2f}"
         if provider in vision.CLOUD_PROVIDERS and not vision.cloud_allowed(self._env):
             return False, "cloud_disabled: MU_PILOT_VLM_CLOUD=0"
+        charge, why = self._preflight_charge(provider)
+        if charge is None:
+            return False, why
+        if charge > 0 and charge > self.budget_left() + 1e-12:
+            return False, (f"budget_preflight_exceeded: worst-case ${charge:.4f} exceeds "
+                           f"${self.budget_left():.4f} remaining")
         return True, "ok"
 
     def snapshot(self) -> dict:
@@ -303,9 +420,21 @@ class VLMAdapter:
         if self.trace is None:
             return
         try:
+            fields.setdefault("task", getattr(query, "task", None))
             self.trace.model_call(**fields)
         except Exception:                     # noqa: BLE001 - tracing never breaks a call
             pass
+
+    def _conservative_charge(self, provider: str) -> float:
+        """Cost charged when a cloud call's usage is missing/unknown (never treat as $0)."""
+        provider = str(provider or "").split(":", 1)[0].strip().lower()
+        if provider == "ollama":
+            return 0.0
+        bound = trace_mod.estimate_cost_usd(provider, MAX_CLOUD_INPUT_TOKENS,
+                                            MAX_OUTPUT_TOKENS)
+        if bound is not None:
+            return float(bound)
+        return float(self.budget_usd) if self.budget_usd > 0 else 0.0
 
     def describe(self, query: FrameQuery, png: str | Any = None,
                  crop_pngs: Any = None) -> VLMResult:
@@ -324,22 +453,31 @@ class VLMAdapter:
         if not ok:
             self._emit(query, provider=provider, model=spec, prompt_id=PROMPT_ID,
                        seconds=0.0, input_tokens=None, output_tokens=None,
-                       cost_usd=None, frame_id=frame_id, crop=crop_names, error=reason)
+                       cost_usd=None, frame_id=frame_id, crop=crop_names, proposal=None,
+                       error=reason)
             return VLMResult(proposal=None, model=spec, seconds=0.0, error=reason)
 
-        self.calls += 1
+        self.ledger.calls += 1
         usage: dict = {}
         try:
             if self.call_fn is not None:
                 raw = self.call_fn(query, png, crop_pngs, self.timeout_s)
                 if isinstance(raw, VLMResult):
-                    self._emit(query, provider=provider, model=raw.model or spec,
+                    used_provider = str(raw.model or spec).split(":", 1)[0].strip().lower()
+                    raw_cost = raw.cost_usd
+                    if raw_cost is None:
+                        raw_cost = self._conservative_charge(used_provider)
+                    if raw_cost:
+                        self.ledger.spent_usd += float(raw_cost)
+                    self._emit(query, provider=used_provider, model=raw.model or spec,
                                prompt_id=PROMPT_ID, seconds=raw.seconds,
                                input_tokens=raw.input_tokens, output_tokens=raw.output_tokens,
-                               cost_usd=raw.cost_usd, frame_id=frame_id, crop=crop_names,
+                               cost_usd=raw_cost, frame_id=frame_id, crop=crop_names,
+                               proposal=_proposal_trace(raw.proposal),
+                               accepted=bool(raw.proposal and raw.proposal.confidence > 0),
+                               validation_errors=list(raw.proposal.validation_errors)
+                               if raw.proposal else [],
                                error=raw.error)
-                    if raw.cost_usd:
-                        self.spent_usd += float(raw.cost_usd)
                     return raw
                 if isinstance(raw, tuple):
                     if len(raw) >= 4:
@@ -358,20 +496,25 @@ class VLMAdapter:
                 f"{type(exc).__name__}: {exc}"
             self._emit(query, provider=provider, model=spec, prompt_id=PROMPT_ID,
                        seconds=0.0, input_tokens=None, output_tokens=None, cost_usd=None,
-                       frame_id=frame_id, crop=crop_names, error=error)
+                       frame_id=frame_id, crop=crop_names, proposal=None, error=error)
             return VLMResult(proposal=None, model=spec, seconds=0.0, error=error)
 
+        raw_text = text if isinstance(text, str) else str(text)
         in_tok = usage.get("input_tokens") if isinstance(usage, dict) else None
         out_tok = usage.get("output_tokens") if isinstance(usage, dict) else None
         used_provider = str(used_spec or spec).split(":", 1)[0].strip().lower()
         cost = trace_mod.estimate_cost_usd(used_provider, in_tok, out_tok)
+        if used_provider in vision.CLOUD_PROVIDERS and (
+                in_tok is None or out_tok is None or cost is None):
+            cost = self._conservative_charge(used_provider)
         if cost is not None:
-            self.spent_usd += float(cost)
+            self.ledger.spent_usd += float(cost)
         proposal = validate_proposal(text, query)
         self._emit(query, provider=used_provider, model=str(used_spec or spec),
                    prompt_id=PROMPT_ID, seconds=round(seconds, 4), input_tokens=in_tok,
                    output_tokens=out_tok, cost_usd=cost, frame_id=frame_id,
-                   crop=crop_names, accepted=proposal.confidence > 0,
+                   crop=crop_names, proposal=_proposal_trace(proposal, raw_text),
+                   accepted=proposal.confidence > 0,
                    validation_errors=list(proposal.validation_errors))
         return VLMResult(proposal=proposal, model=str(used_spec or spec), seconds=seconds,
                          input_tokens=in_tok, output_tokens=out_tok, cost_usd=cost, error=None)

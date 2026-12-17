@@ -34,10 +34,12 @@ from __future__ import annotations
 
 import base64
 import io
+import ipaddress
 import json
 import os
 import re
 import time
+from urllib.parse import urlsplit
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -546,12 +548,76 @@ def _usage_from_response(response: Any) -> tuple[float | None, float | None]:
     return pick("prompt_tokens", "input_tokens"), pick("completion_tokens", "output_tokens")
 
 
+def _is_local_endpoint(url: str) -> bool:
+    """True only for an explicit loopback/private/local OpenAI-compatible endpoint."""
+    try:
+        host = (urlsplit(url).hostname or "").strip().lower()
+    except ValueError:
+        return False
+    if not host:
+        return False
+    if host in ("localhost", "127.0.0.1", "::1") or host.endswith(".local"):
+        return True
+    try:
+        return not ipaddress.ip_address(host).is_global
+    except ValueError:
+        return "." not in host
+
+
+def _structured_route(provider: str, model: str, env: Any = None) -> tuple[str, str]:
+    """Validate and resolve an approved structured route; returns ``(provider, model)``.
+
+    Approved routes are local ``ollama``, OpenCode Go for ``deepseek:`` (its direct
+    ``DEEPSEEK_BASE_URL`` paid override is rejected), and an explicitly configured local
+    OpenAI-compatible ``openai:`` endpoint (never the paid OpenAI SDK default). The Go route
+    also translates the deprecated ``deepseek-flash`` alias to ``deepseek-v4.1-flash``.
+    """
+    if provider == "deepseek":
+        direct_env = _env_value(env, "DEEPSEEK_BASE_URL", "") or ""
+        if not direct_env:
+            try:
+                from newsroom.tool_loop import openai_loop
+                direct_env = str(openai_loop._env("DEEPSEEK_BASE_URL") or "")
+            except Exception:                 # noqa: BLE001
+                direct_env = ""
+        if direct_env.strip():
+            raise VisionUnavailable(
+                "direct DeepSeek endpoint is not an approved structured VLM route; use the "
+                "OpenCode Go route (unset DEEPSEEK_BASE_URL) or a local endpoint")
+        try:
+            from newsroom.tool_loop.openai_loop import apply_model_alias
+            model = apply_model_alias(model, "opencode-go")
+        except Exception:                     # noqa: BLE001 - alias helper unavailable: unchanged
+            if model == "deepseek-flash":
+                model = "deepseek-v4.1-flash"
+        return "opencode-go", model
+    if provider == "openai":
+        base_url = (_env_value(env, "OPENAI_BASE_URL", "") or "").strip()
+        if not base_url and env is None:
+            try:
+                from newsroom.tool_loop import openai_loop
+                base_url = str(openai_loop._env("OPENAI_BASE_URL") or "").strip()
+            except Exception:                 # noqa: BLE001
+                base_url = ""
+        if not base_url:
+            raise VisionUnavailable(
+                "openai structured route requires an explicit local OPENAI_BASE_URL; the paid "
+                "OpenAI SDK default is refused")
+        if not _is_local_endpoint(base_url):
+            raise VisionUnavailable(
+                f"openai structured route refuses non-local endpoint {base_url!r}; configure a "
+                "local OpenAI-compatible server")
+        return provider, model
+    return provider, model
+
+
 def _openai_structured(client: Any, provider: str, model: str, prompt: str,
                        images: list[str], timeout: float,
                        max_tokens: int) -> tuple[str, float | None, float | None]:
     if client is None:
         from newsroom.tool_loop.openai_loop import build_default_client
-        client = build_default_client(provider, max_retries=0)
+        build_provider = "opencode-go" if provider == "deepseek" else provider
+        client = build_default_client(build_provider, max_retries=0)
     chat = getattr(client, "chat", None)
     if chat is None:
         raise TypeError(f"{provider} client has no chat.completions")
@@ -600,6 +666,7 @@ def structured_call_usage(query: Any, png: str | Path | None, crop_pngs: Any = N
     if provider in CLOUD_PROVIDERS and not cloud_allowed(env):
         raise VisionUnavailable(
             f"cloud VLM disabled: {spec} is non-local and MU_PILOT_VLM_CLOUD=0 (opt in to allow)")
+    provider, model = _structured_route(provider, model, env)
     max_out = MAX_OUTPUT_TOKENS
     if query is not None:
         raw_max = query.get("max_output_tokens") if isinstance(query, dict) else getattr(query, "max_output_tokens", None)

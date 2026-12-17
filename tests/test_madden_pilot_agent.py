@@ -1,13 +1,14 @@
 """Offline fake-driver tests for the tool gateway and supervisor (plan U5 / §2.6 / §4)."""
 from __future__ import annotations
 
+import copy
 import json
 from collections import deque
 from pathlib import Path
 
 import pytest
 
-from tools.madden_pilot import agent, jobs, recovery, trace, vlm_schema
+from tools.madden_pilot import agent, jobs, navigate, recovery, screens, trace, vlm_schema
 from tools.madden_pilot.agent import Supervisor, ToolGateway, agent_mode
 from tools.madden_pilot.navigate import Forbidden, Stuck
 from tools.madden_pilot.vlm_schema import VLMAdapter
@@ -297,7 +298,7 @@ def test_fallback_model_screen_candidate_can_navigate_only_through_goto(tmp_path
     assert not any(call[0] == "press" for call in pilot.calls)
 
 
-def test_model_allowed_subset_blocks_modal_on_unknown_and_allows_on_catalogued(tmp_path):
+def test_model_allowed_subset_blocks_modal_on_unknown_and_catalogued_non_back_modal(tmp_path):
     # UNKNOWN + modal_interrupt proposal is not allowed (not catalogued modal) -> handback.
     pilot = FakePilot(tmp_path, screens=["UNKNOWN"])
     answer = dict(PROPOSAL, screen=None, recovery="modal_interrupt", confidence=0.9)
@@ -307,18 +308,129 @@ def test_model_allowed_subset_blocks_modal_on_unknown_and_allows_on_catalogued(t
     assert result.decision["kind"] == "handback"
     assert not any(call[0] == "press" for call in pilot.calls)
 
-    # Catalogued modal + expected mismatch -> model may propose modal_interrupt; gateway re-validates.
-    pilot2 = FakePilot(tmp_path / "b", screens=["PROGRESSION_WARNING"])
-    answer2 = dict(PROPOSAL, screen="PROGRESSION_WARNING", recovery="modal_interrupt",
-                   confidence=0.9)
-    gateway2, supervisor2, writer2, vlm2 = gateway_and_supervisor(
-        tmp_path / "b", pilot2, answer=answer2, mode="fallback",
+    # Real catalog PROGRESSION_WARNING has no Back recovery exit: every proposal spelling
+    # (null, a wrong screen, or the matching modal) gets zero presses.
+    real_catalog = screens.load_catalog()
+    for idx, proposal_screen in enumerate((None, "MAIN_MENU", "PROGRESSION_WARNING")):
+        base = tmp_path / f"p{idx}"
+        pilot2 = FakePilot(base, screens=["PROGRESSION_WARNING"])
+        pilot2.catalog = real_catalog
+        answer2 = dict(PROPOSAL, screen=proposal_screen, recovery="modal_interrupt",
+                       confidence=0.91)
+        gateway2, supervisor2, writer2, vlm2 = gateway_and_supervisor(
+            base, pilot2, answer=answer2, mode="fallback",
+            state={"fresh_observe": True, "expected": ["HUB_WEEKLY"]})
+        result2 = supervisor2.step()
+        assert result2.decision["kind"] in ("handback", "model_screen_candidate")
+        assert not any(call[0] in ("press", "dismiss", "confirm_on", "goto")
+                       for call in pilot2.calls), proposal_screen
+        assert gateway2.recovery_budget.snapshot()["used"].get("modal_interrupt", 0) == 0
+
+
+def _real_pilot(tmp_path, screen, *, catalog=None):
+    """A real navigate.Pilot with a scripted look/recording press seam (real guards kept)."""
+    cat = catalog or screens.load_catalog()
+    pilot = navigate.Pilot(cat, tmp_path / "realrun", driver=FakeDriver(),
+                           sleep=lambda s: None, clock=lambda: 0.0)
+    pilot.screen = screen
+    pilot.frame = FakeFrame(screen)
+    pilot.presses = []
+
+    def press(key, **kwargs):
+        pilot.presses.append((key, kwargs))
+        if kwargs.get("_confirm"):
+            pilot._back_cleared = True
+            pilot._back_cleared_on = pilot.screen
+
+    def look(fresh=False):
+        pilot.step += 1
+        return pilot.frame, pilot.screen
+
+    pilot.press = press
+    pilot.look = look
+    return pilot
+
+
+def test_valid_catalogued_back_goes_through_pilot_back_recover_and_updates_both_ledgers(
+        tmp_path):
+    cat = copy.deepcopy(screens.load_catalog())
+    cat["screens"]["ADVANCE_MENU"]["back_to"] = "HUB_WEEKLY"
+    pilot = _real_pilot(tmp_path, "ADVANCE_MENU", catalog=cat)
+    answer = dict(PROPOSAL, screen="ADVANCE_MENU", recovery="modal_interrupt", confidence=0.95)
+    gateway, supervisor, writer, vlm = gateway_and_supervisor(
+        tmp_path, pilot, answer=answer, mode="fallback",
         state={"fresh_observe": True, "expected": ["HUB_WEEKLY"]})
-    result2 = supervisor2.step()
-    assert result2.decision["kind"] == "recovery"
-    assert result2.decision["policy_id"] == "modal_interrupt"
-    assert ("press", "back", {}) in pilot2.calls
-    assert gateway2.recovery_budget.snapshot()["used"]["modal_interrupt"] == 1
+    result = supervisor.step()
+    assert result.decision["kind"] == "recovery"
+    assert result.decision["policy_id"] == "modal_interrupt"
+    assert pilot.presses == [("back", {})]
+    assert pilot.back_recoveries and pilot.back_recoveries[0]["from"] == "ADVANCE_MENU"
+    assert pilot._back_recovered == {"ADVANCE_MENU"}
+    assert pilot._back_to_pending == "HUB_WEEKLY"
+    assert gateway.recovery_budget.snapshot()["used"]["modal_interrupt"] == 1
+    # A second spend is refused by both ledgers with no second key.
+    again = gateway.back(from_screen="ADVANCE_MENU")
+    assert again.ok is False
+    assert pilot.presses == [("back", {})]
+    assert gateway.recovery_budget.snapshot()["used"]["modal_interrupt"] == 1
+
+    # Even with a fresh gateway ledger, the pilot's own exhausted ledger refuses Back.
+    pilot2 = _real_pilot(tmp_path / "b", "ADVANCE_MENU", catalog=cat)
+    pilot2._back_recovered = {"ADVANCE_MENU"}
+    pilot2.back_recoveries = [{"from": "ADVANCE_MENU", "why": "prior", "at": 0.0}]
+    g2, s2, w2, v2 = gateway_and_supervisor(tmp_path / "b", pilot2, mode="off")
+    assert g2.observe().ok
+    refused = g2.back(from_screen=None)
+    assert refused.ok is False and refused.guard["guard"] == "back_recovery_refused"
+    assert pilot2.presses == []
+    assert g2.recovery_budget.snapshot()["used"].get("modal_interrupt", 0) == 0
+
+
+def test_back_refused_before_pilot_on_mismatch_no_back_recovery_covered_and_stale(tmp_path):
+    cat = copy.deepcopy(screens.load_catalog())
+    for label, setup in (
+            ("no_back_recovery", lambda p: p.catalog["screens"]["ADVANCE_MENU"].__setitem__(
+                "no_back_recovery", True)),
+    ):
+        pilot = _real_pilot(tmp_path / label, "ADVANCE_MENU", catalog=copy.deepcopy(cat))
+        setup(pilot)
+        g, s, w, v = gateway_and_supervisor(tmp_path / label, pilot, mode="off")
+        assert g.observe().ok
+        refused = g.back(from_screen="ADVANCE_MENU")
+        assert refused.ok is False
+        assert refused.guard["guard"] == "no_back_recovery"
+        assert pilot.presses == []
+        assert g.recovery_budget.snapshot()["used"].get("modal_interrupt", 0) == 0
+
+    # Mismatched/absent proposal screen never reaches Back in fallback.
+    pilot = _real_pilot(tmp_path / "mismatch", "ADVANCE_MENU", catalog=cat)
+    answer = dict(PROPOSAL, screen=None, recovery="modal_interrupt", confidence=0.95)
+    g, s, w, v = gateway_and_supervisor(tmp_path / "mismatch", pilot, answer=answer,
+                                        mode="fallback",
+                                        state={"fresh_observe": True,
+                                               "expected": ["HUB_WEEKLY"]})
+    res = s.step()
+    assert res.decision["kind"] == "handback"
+    assert pilot.presses == []
+
+    # Covered frame and stale observation refuse Back with zero presses.
+    pilot_c = _real_pilot(tmp_path / "cover", "ADVANCE_MENU", catalog=cat)
+    pilot_c.covered = lambda: {"title": "Terminal", "exe": "WindowsTerminal.exe",
+                               "fraction": 1.0, "rect": [0, 0, 1920, 1080],
+                               "game_rect": [0, 0, 1920, 1080]}
+    g_c, s_c, w_c, v_c = gateway_and_supervisor(tmp_path / "cover", pilot_c, mode="off")
+    assert g_c.observe().ok
+    covered = g_c.back(from_screen="ADVANCE_MENU")
+    assert covered.ok is False and covered.guard["guard"] == "covered_frame"
+    assert pilot_c.presses == []
+
+    pilot_s = _real_pilot(tmp_path / "stale", "ADVANCE_MENU", catalog=cat)
+    g_s, s_s, w_s, v_s = gateway_and_supervisor(tmp_path / "stale", pilot_s, mode="off")
+    assert g_s.observe().ok
+    pilot_s.screen = "HUB_WEEKLY"
+    stale = g_s.back(from_screen="ADVANCE_MENU")
+    assert stale.ok is False and "stale_observation" in stale.error
+    assert pilot_s.presses == []
 
 
 def test_budget_exhaustion_behaves_as_off_no_press(tmp_path):
@@ -467,3 +579,198 @@ def test_wait_until_timeout_and_screen_in(tmp_path):
     assert ok.ok and ok.observation.screen == "HUB_GAMEDAY"
     timeout = gateway.wait_until(timeout_s=0.0, screens=["MAIN_MENU"])
     assert timeout.ok is False and "timeout" in timeout.error
+
+
+# --------------------------------------------------------------------------- dismissal guards
+def test_dismiss_refuses_unknown_save_default_covered_forbidden_and_stale(tmp_path):
+    # UNKNOWN: zero keys.
+    pilot_u = _real_pilot(tmp_path / "u", "UNKNOWN")
+    g_u, s_u, w_u, v_u = gateway_and_supervisor(tmp_path / "u", pilot_u, mode="off")
+    assert g_u.observe().ok
+    assert g_u.dismiss().ok is False
+    assert pilot_u.presses == []
+
+    # PLAYER_EDIT_EXIT's default is SAVE CHANGES (not a dismiss exit): zero keys.
+    pilot_p = _real_pilot(tmp_path / "p", "PLAYER_EDIT_EXIT")
+    g_p, s_p, w_p, v_p = gateway_and_supervisor(tmp_path / "p", pilot_p, mode="off")
+    assert g_p.observe().ok
+    refused = g_p.dismiss()
+    assert refused.ok is False and refused.guard["guard"] == "dismiss_refused"
+    assert pilot_p.presses == []
+
+    # Covered frame: zero keys.
+    pilot_c = _real_pilot(tmp_path / "c", "ACCOUNT_ERROR")
+    pilot_c.covered = lambda: {"title": "Terminal", "exe": "WindowsTerminal.exe",
+                               "fraction": 1.0, "rect": [0, 0, 1920, 1080],
+                               "game_rect": [0, 0, 1920, 1080]}
+    g_c, s_c, w_c, v_c = gateway_and_supervisor(tmp_path / "c", pilot_c, mode="off")
+    assert g_c.observe().ok
+    assert g_c.dismiss().ok is False
+    assert pilot_c.presses == []
+
+    # Forbidden/safety refusal in planned input: zero keys.
+    pilot_f = _real_pilot(tmp_path / "f", "ACCOUNT_ERROR")
+    for flag in ("forbidden", "safety_refusal"):
+        g_f, s_f, w_f, v_f = gateway_and_supervisor(
+            tmp_path / "f", pilot_f, mode="off",
+            state={"fresh_observe": True, "next_action": {"tool": "dismiss"}, flag: True})
+        res = s_f.step()
+        assert res.ok is False and res.decision["kind"] == "action_refused"
+        assert pilot_f.presses == []
+
+    # Stale observation: pilot changed screen after the read: zero keys.
+    pilot_s = _real_pilot(tmp_path / "s", "ACCOUNT_ERROR")
+    g_s, s_s, w_s, v_s = gateway_and_supervisor(tmp_path / "s", pilot_s, mode="off")
+    assert g_s.observe().ok
+    pilot_s.screen = "MAIN_MENU"
+    stale = g_s.dismiss()
+    assert stale.ok is False and "stale_observation" in stale.error
+    assert pilot_s.presses == []
+
+    # No current observation: zero keys.
+    pilot_n = _real_pilot(tmp_path / "n", "ACCOUNT_ERROR")
+    g_n, s_n, w_n, v_n = gateway_and_supervisor(tmp_path / "n", pilot_n, mode="off")
+    assert g_n.dismiss().ok is False
+    assert pilot_n.presses == []
+
+
+def test_one_permitted_dismiss_uses_real_pilot_dismiss_on_account_error(tmp_path):
+    pilot = _real_pilot(tmp_path, "ACCOUNT_ERROR")
+    gateway, supervisor, writer, vlm = gateway_and_supervisor(tmp_path, pilot, mode="off")
+    assert gateway.observe().ok
+    result = gateway.dismiss()
+    assert result.ok is True
+    assert len(pilot.presses) == 1
+    key, kwargs = pilot.presses[0]
+    assert key == pilot.key_name("select")
+    assert kwargs.get("_confirm") is True
+
+
+def test_failed_post_look_is_a_failed_guard_and_sends_no_further_input(tmp_path):
+    pilot = FakePilot(tmp_path, screens=["MAIN_MENU"])
+    gateway, supervisor, writer, vlm = gateway_and_supervisor(
+        tmp_path, pilot, mode="off",
+        state={"plan": [{"tool": "move", "args": {"direction": "right"}}] * 2})
+    assert gateway.observe().ok
+
+    def fail(**kwargs):
+        raise Forbidden("postlook failed")
+
+    pilot.look = fail
+    result = supervisor.run_until(None, max_steps=2)
+    assert result.ok is False
+    assert result.action is not None and result.action.ok is False
+    assert result.action.guard["guard"] == "post_action_observation_failed"
+    assert gateway.last_observation is None
+    right_presses = [c for c in pilot.calls if c[0] == "press" and c[1] == "right"]
+    assert len(right_presses) == 1
+
+
+# --------------------------------------------------------------------------- model dispatch guards
+def _model_action_source(kind):
+    if kind == "next_action":
+        return {"next_action": {"tool": "vlm_describe"}}
+    if kind == "plan":
+        return {"plan": [{"tool": "vlm_describe"}]}
+    return {"deterministic_policy": lambda obs, st: {"tool": "vlm_describe"}}
+
+
+def _model_bypass_case(tmp_path, kind, scenario):
+    base = tmp_path / f"{kind}-{scenario}"
+    if scenario == "off":
+        pilot = FakePilot(base, screens=["UNKNOWN"])
+        kwargs = dict(mode="off", state={"fresh_observe": True, **_model_action_source(kind)})
+    elif scenario in ("forbidden", "safety_refusal"):
+        pilot = FakePilot(base, screens=["UNKNOWN"])
+        kwargs = dict(mode="shadow",
+                      state={"fresh_observe": True, scenario: True,
+                             **_model_action_source(kind)})
+    elif scenario == "cover":
+        pilot = FakePilot(base, screens=["UNKNOWN"],
+                          covered={"title": "cover", "exe": "x", "pid": 1, "fraction": 1.0,
+                                   "rect": [0, 0, 1, 1], "game_rect": [0, 0, 1, 1]})
+        kwargs = dict(mode="fallback",
+                      state={"fresh_observe": True, **_model_action_source(kind)})
+    elif scenario == "game":
+        pilot = FakePilot(base, screens=["GAME_PLAY_CALL"])
+        kwargs = dict(mode="fallback",
+                      state={"fresh_observe": True, **_model_action_source(kind)})
+    elif scenario == "known":
+        pilot = FakePilot(base, screens=["HUB_WEEKLY"])
+        kwargs = dict(mode="fallback",
+                      state={"fresh_observe": True, **_model_action_source(kind)})
+    elif scenario == "terminal":
+        pilot = FakePilot(base, screens=["UNKNOWN"])
+        kwargs = dict(mode="shadow",
+                      state={"fresh_observe": True, **_model_action_source(kind)})
+    else:
+        raise AssertionError(scenario)
+    gateway, supervisor, writer, vlm = gateway_and_supervisor(base, pilot, **kwargs)
+    if scenario == "terminal":
+        assert gateway.finish().ok
+    return pilot, gateway, supervisor, vlm
+
+
+@pytest.mark.parametrize("kind", ("deterministic_policy", "next_action", "plan"))
+@pytest.mark.parametrize("scenario", ("off", "forbidden", "safety_refusal", "cover", "game",
+                                      "known", "terminal"))
+def test_explicit_model_action_sources_never_bypass_mode_or_suppression(tmp_path, kind, scenario):
+    pilot, gateway, supervisor, vlm = _model_bypass_case(tmp_path, kind, scenario)
+    if scenario == "terminal":
+        result = gateway.vlm_describe()
+    else:
+        result = supervisor.step()
+    assert vlm.test_calls["n"] == 0
+    assert result.ok is False
+
+
+@pytest.mark.parametrize("scenario", ("off", "forbidden", "safety_refusal", "cover", "game",
+                                      "known", "terminal"))
+def test_direct_gateway_vlm_describe_honors_all_suppression_gates(tmp_path, scenario):
+    if scenario == "off":
+        pilot = FakePilot(tmp_path, screens=["UNKNOWN"])
+        gateway, supervisor, writer, vlm = gateway_and_supervisor(tmp_path, pilot, mode="off")
+    elif scenario in ("forbidden", "safety_refusal"):
+        pilot = FakePilot(tmp_path, screens=["UNKNOWN"])
+        gateway, supervisor, writer, vlm = gateway_and_supervisor(
+            tmp_path, pilot, mode="shadow", state={scenario: True})
+    elif scenario == "cover":
+        pilot = FakePilot(tmp_path, screens=["UNKNOWN"],
+                          covered={"title": "cover", "exe": "x", "pid": 1, "fraction": 1.0,
+                                   "rect": [0, 0, 1, 1], "game_rect": [0, 0, 1, 1]})
+        gateway, supervisor, writer, vlm = gateway_and_supervisor(tmp_path, pilot, mode="fallback")
+    elif scenario == "game":
+        pilot = FakePilot(tmp_path, screens=["GAME_PLAY_CALL"])
+        gateway, supervisor, writer, vlm = gateway_and_supervisor(tmp_path, pilot, mode="fallback")
+    elif scenario == "known":
+        pilot = FakePilot(tmp_path, screens=["HUB_WEEKLY"])
+        gateway, supervisor, writer, vlm = gateway_and_supervisor(tmp_path, pilot, mode="fallback")
+    else:
+        pilot = FakePilot(tmp_path, screens=["UNKNOWN"])
+        gateway, supervisor, writer, vlm = gateway_and_supervisor(tmp_path, pilot, mode="shadow")
+    assert gateway.observe().ok
+    if scenario == "terminal":
+        assert gateway.finish().ok
+    result = gateway.vlm_describe()
+    assert result.ok is False
+    assert vlm.test_calls["n"] == 0
+
+
+def test_serialized_state_mode_cannot_elevate_off_gateway(tmp_path):
+    pilot = FakePilot(tmp_path, screens=["UNKNOWN"])
+    gateway, supervisor, writer, vlm = gateway_and_supervisor(
+        tmp_path, pilot, mode="off", state={"fresh_observe": True, "mode": "fallback"})
+    result = supervisor.step()
+    assert supervisor.mode == "off"
+    assert result.ok is True
+    assert vlm.test_calls["n"] == 0
+
+
+def test_permitted_uncertain_shadow_call_still_makes_one_call_and_no_action(tmp_path):
+    pilot = FakePilot(tmp_path, screens=["UNKNOWN"])
+    gateway, supervisor, writer, vlm = gateway_and_supervisor(
+        tmp_path, pilot, mode="shadow", state={"fresh_observe": True})
+    result = supervisor.step()
+    assert result.decision["kind"] == "shadow_proposal"
+    assert vlm.test_calls["n"] == 1
+    assert not any(call[0] in ("press", "confirm_on", "dismiss", "goto") for call in pilot.calls)

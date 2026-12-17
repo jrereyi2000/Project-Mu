@@ -28,7 +28,10 @@ from tools.madden_pilot import observe as observe_mod
 from tools.madden_pilot import recovery, trace as trace_mod, vision
 from tools.madden_pilot.observe import Observation
 from tools.madden_pilot.recovery import RecoveryBudget
-from tools.madden_pilot.vlm_schema import FrameQuery, FrameProposal, TASKS as VLM_TASKS, VLMAdapter, VLMResult
+from tools.madden_pilot.vlm_schema import (
+    FrameQuery, FrameProposal, TASKS as VLM_TASKS, VLMAdapter, VLMResult,
+    _proposal_trace as proposal_trace,
+)
 
 ENV_AGENT = "MU_PILOT_AGENT"
 MODES = ("off", "shadow", "fallback")
@@ -43,6 +46,38 @@ FORBIDDEN_TOOL_NAMES = frozenset({
     "press", "key", "keys", "click", "type", "send_input", "win_agent", "driver",
     "raw_key", "coords", "click_at",
 })
+#: Tools that can send a key/click to the game; safety refusal is checked before dispatch.
+PRESS_TOOLS = frozenset({
+    "move", "confirm", "dismiss", "back", "goto", "launch", "click_ea_splash",
+})
+GAME_STATE_SCREENS = frozenset({
+    "GAME_PREGAME_PIVOT", "GAME_PREGAME_PRIMETIME", "GAME_PREGAME_READY", "GAME_KICKOFF",
+    "GAME_KICKOFF_RECEIVE", "GAME_PLAY_CALL", "PAUSE_MENU", "SUPERSIM_MENU",
+    "SUPERSIM_JUMP_FORWARD", "SIM_LIVE", "PENALTY", "GAME_PLAY_MODES",
+})
+
+
+def _uncertain_observation(obs: Observation) -> tuple[bool, str]:
+    if obs.screen == observe_mod.UNKNOWN:
+        return True, "unknown_screen"
+    if obs.expected and obs.screen not in obs.expected:
+        return True, "expectation_mismatch"
+    if obs.header.proof == "unproven" or obs.header.dim:
+        return True, "unproven_header"
+    if obs.candidates:
+        best = obs.candidates[0]
+        if best.source != "unknown_signature" and best.score < 0.85:
+            return True, "low_confidence"
+    return False, ""
+
+
+def _game_screen(screen: str | None) -> bool:
+    try:
+        from tools.madden_pilot.navigate import GAME_STATE_SCREENS as nav_game
+        screens = set(GAME_STATE_SCREENS) | set(nav_game)
+    except Exception:                         # noqa: BLE001
+        screens = set(GAME_STATE_SCREENS)
+    return str(screen or "") in screens
 
 
 def agent_mode(env: Any = None) -> str:
@@ -150,7 +185,7 @@ class ToolGateway:
 
     def __init__(self, pilot, trace: Any = None, *, recovery_budget: RecoveryBudget | None = None,
                  vlm: VLMAdapter | Any = None, budget: dict | None = None,
-                 mode: str | None = None, env: Any = None):
+                 mode: str | None = None, env: Any = None, state: dict | None = None):
         self.pilot = pilot
         self.trace = trace if trace is not None else _NullTrace()
         self.recovery_budget = recovery_budget if recovery_budget is not None else RecoveryBudget()
@@ -163,6 +198,63 @@ class ToolGateway:
         self.finished = False
         self._last_action: dict | None = None
         self._zoom_seq = 0
+        self._agent_state: dict = state if isinstance(state, dict) else {}
+
+    # ------------------------------------------------------------------ state/safety
+    def _state_flags(self) -> dict:
+        return self._agent_state or {}
+
+    def _state_safety(self) -> ToolResult | None:
+        state = self._state_flags()
+        if state.get("forbidden") or state.get("safety_refusal"):
+            return ToolResult(
+                ok=False, error="action refused: forbidden_or_safety_refusal",
+                guard={"guard": "forbidden_or_safety_refusal"},
+                observation=self.last_observation)
+        return None
+
+    def _current_guard(self, screen: str | None = None, *,
+                       require_known: bool = True,
+                       require_uncovered: bool = True) -> tuple[Observation | None, ToolResult | None]:
+        safety = self._state_safety()
+        if safety:
+            return None, safety
+        obs = self.last_observation
+        if obs is None:
+            return None, ToolResult(
+                ok=False, error="stale_observation: no current observation",
+                guard={"guard": "stale_observation"}, observation=None)
+        stale = self._stale(screen)
+        if stale:
+            return None, stale
+        if getattr(self.pilot, "screen", None) is None:
+            return None, ToolResult(
+                ok=False, error="stale_observation: pilot has no current screen",
+                guard={"guard": "stale_observation"}, observation=obs)
+        current = obs.screen
+        if require_known and (current is None or current == observe_mod.UNKNOWN):
+            return None, ToolResult(
+                ok=False, error=f"{'screen'} is UNKNOWN: no key is justified",
+                guard={"guard": "unknown_screen"}, observation=obs)
+        if require_uncovered and obs.cover:
+            return None, ToolResult(
+                ok=False, error="covered_frame: a foreign window covers the game",
+                guard={"guard": "covered_frame", "cover": obs.cover},
+                observation=obs)
+        spec = {}
+        if current and self.pilot is not None:
+            spec_fn = getattr(self.pilot, "spec", None)
+            if callable(spec_fn):
+                try:
+                    spec = spec_fn(current) or {}
+                except Exception:             # noqa: BLE001
+                    spec = {}
+        if isinstance(spec, dict) and spec.get("forbidden"):
+            return None, ToolResult(
+                ok=False, error=f"forbidden screen {current}",
+                guard={"guard": "forbidden_screen", "screen": current},
+                observation=obs)
+        return obs, None
 
     # ------------------------------------------------------------------ helpers
     def clock(self) -> float:
@@ -230,8 +322,10 @@ class ToolGateway:
         except Exception as exc:  # noqa: BLE001
             guard = _guard_from_exc(exc)
             self.trace.guard(tool="observe", **guard)
+            self.last_observation = None
+            self.last_frame = None
             return ToolResult(ok=False, error=_err_text(exc), guard=guard,
-                              timing_ms=self._elapsed(start), observation=self.last_observation)
+                              timing_ms=self._elapsed(start), observation=None)
         obs = observe_mod.build(self.pilot, frame, screen, expected=self.expected)
         self.last_frame = frame
         self.last_observation = obs
@@ -420,6 +514,43 @@ class ToolGateway:
         if obs is None:
             return ToolResult(ok=False, error="vlm_describe: no observation yet",
                               guard={"guard": "no_observation"}, timing_ms=self._elapsed(start))
+        if self.mode not in ("shadow", "fallback"):
+            return ToolResult(ok=False,
+                              error=f"vlm_describe refused: MU_PILOT_AGENT mode is {self.mode!r}",
+                              guard={"guard": "agent_off", "mode": self.mode},
+                              timing_ms=self._elapsed(start), observation=obs)
+        state = self._state_flags()
+        if state.get("forbidden") or state.get("safety_refusal"):
+            return ToolResult(ok=False, error="vlm_describe refused: forbidden_or_safety_refusal",
+                              guard={"guard": "forbidden_or_safety_refusal"},
+                              timing_ms=self._elapsed(start), observation=obs)
+        if state.get("no_model") or state.get("in_game"):
+            return ToolResult(ok=False, error="vlm_describe refused: model_suppressed",
+                              guard={"guard": "model_suppressed"},
+                              timing_ms=self._elapsed(start), observation=obs)
+        if obs.cover:
+            return ToolResult(ok=False, error="vlm_describe refused: covered_frame",
+                              guard={"guard": "covered_frame", "cover": obs.cover},
+                              timing_ms=self._elapsed(start), observation=obs)
+        if _game_screen(obs.screen):
+            return ToolResult(ok=False,
+                              error=f"vlm_describe refused: game_state_screen {obs.screen}",
+                              guard={"guard": "game_state_screen", "screen": obs.screen},
+                              timing_ms=self._elapsed(start), observation=obs)
+        stale = self._stale(None)
+        if stale:
+            return stale
+        if getattr(self.pilot, "screen", None) is None:
+            return ToolResult(
+                ok=False, error="vlm_describe refused: pilot has no current screen",
+                guard={"guard": "stale_observation"},
+                timing_ms=self._elapsed(start), observation=obs)
+        uncertain, why = _uncertain_observation(obs)
+        if not uncertain:
+            return ToolResult(ok=False,
+                              error=f"vlm_describe refused: screen {obs.screen!r} is known and certain",
+                              guard={"guard": "not_uncertain_screen", "screen": obs.screen},
+                              timing_ms=self._elapsed(start), observation=obs)
         allowed_tasks = set(VLM_TASKS)
         chosen = task or question_id
         if chosen not in allowed_tasks:
@@ -471,13 +602,15 @@ class ToolGateway:
             self.trace.model_call(provider=str(result.model).split(":", 1)[0], model=result.model,
                                   seconds=result.seconds, input_tokens=result.input_tokens,
                                   output_tokens=result.output_tokens, cost_usd=result.cost_usd,
-                                  frame_id=obs.frame_id, error=result.error)
+                                  frame_id=obs.frame_id, task=chosen,
+                                  proposal=proposal_trace(result.proposal), error=result.error)
         model_block = None
         if result.proposal is not None:
             model_block = {
                 "screen": result.proposal.screen, "confidence": result.proposal.confidence,
                 "recovery": result.proposal.recovery, "reason": result.proposal.reason,
                 "model": result.model, "error": result.error,
+                "proposal": proposal_trace(result.proposal),
             }
             obs = dataclasses.replace(obs, model=model_block)
             self.last_observation = obs
@@ -523,6 +656,16 @@ class ToolGateway:
                     base = dict(result.timing_ms)
                     base["after_look"] = post.timing_ms.get("total")
                     result.timing_ms = base
+                # A lost post-action read is a failed guard, not a success: the action already
+                # happened, so the result is not ok and no authorization survives the lost frame.
+                result.ok = False
+                result.error = post.error or "post_action_observation_failed"
+                result.guard = {**(result.guard or {}),
+                                "guard": "post_action_observation_failed",
+                                "after_error": post.error}
+                result.observation = None
+                self.last_observation = None
+                self.last_frame = None
         return result
 
     def move(self, direction: Any, count: int = 1, *, decision: str = "deterministic",
@@ -544,20 +687,16 @@ class ToolGateway:
             return ToolResult(ok=False, error=f"move: count {count!r} out of range 1..20",
                               guard={"guard": "bad_count"}, timing_ms=self._elapsed(start),
                               observation=self.last_observation)
-        stale = self._stale(None)
-        if stale:
-            return stale
-        screen = self.last_observation.screen
-        if not screen or screen == observe_mod.UNKNOWN:
-            return ToolResult(ok=False, error="move: current screen is UNKNOWN",
-                              guard={"guard": "unknown_screen"}, timing_ms=self._elapsed(start),
-                              observation=self.last_observation)
+        obs, refused = self._current_guard()
+        if refused:
+            return refused
+        screen = obs.screen
         spec = (getattr(self.pilot, "spec", None) or (lambda *_a, **_k: {}))(screen) or {}
         forbidden = {str(k).lower() for k in spec.get("forbidden_keys", [])}
         if direction in forbidden:
             return ToolResult(ok=False, error=f"move: {direction} is forbidden on {screen}",
                               guard={"guard": "forbidden_key", "screen": screen},
-                              timing_ms=self._elapsed(start), observation=self.last_observation)
+                              timing_ms=self._elapsed(start), observation=obs)
         value, result = self._call_pilot("move", self.pilot.press, direction, times=count)
         if result.guard is None:
             result.guard = {"guard": "pilot_press"}
@@ -569,9 +708,9 @@ class ToolGateway:
         refused = self._refuse_finished()
         if refused:
             return refused
-        stale = self._stale(screen)
-        if stale:
-            return stale
+        obs, refused = self._current_guard(screen)
+        if refused:
+            return refused
         kwargs: dict[str, Any] = {"wait": wait}
         if continue_for is not None:
             kwargs["continue_for"] = continue_for
@@ -583,19 +722,53 @@ class ToolGateway:
         return self._after_action(tool="confirm", decision=decision, expected=expected,
                                   result=result)
 
+    def _dismiss_refusal(self, obs: Observation) -> str | None:
+        screen = obs.screen
+        if screen is None or screen == observe_mod.UNKNOWN:
+            return "no known screen to dismiss"
+        spec = {}
+        spec_fn = getattr(self.pilot, "spec", None)
+        if callable(spec_fn):
+            try:
+                spec = spec_fn(screen) or {}
+            except Exception:                 # noqa: BLE001
+                spec = {}
+        if spec.get("forbidden"):
+            return f"{screen} is a forbidden screen; nothing is dismissed on it"
+        if spec.get("never_select"):
+            return f"{screen} is never_select: nothing is dismissed on it"
+        if spec.get("quit_guard") or spec.get("loads_franchise"):
+            return f"{screen} guards a quit or a franchise load; Space is not pressed on it"
+        exits = spec.get("exits") or {}
+        dismiss_exit = any(
+            step and str(step[0]) == "dismiss"
+            for steps in exits.values() for step in (steps or []))
+        if not dismiss_exit:
+            return (f"{screen} is not a screen whose exit is `dismiss`: Space is pressed only on "
+                    "a catalogued dialog whose focused default is its one way on")
+        forbidden = spec.get("forbidden_keys") or []
+        keys = getattr(self.pilot, "key_name", None)
+        select_key = keys("select") if callable(keys) else "select"
+        banned = {str(k).lower() for k in forbidden}
+        if callable(keys):
+            banned |= {str(keys(k)).lower() for k in forbidden}
+        if str(select_key).lower() in banned or "select" in banned or "space" in banned:
+            return f"Space is a forbidden key on {screen}: nothing is dismissed there"
+        return None
+
     def dismiss(self, screen: str | None = None, *, decision: str = "deterministic",
                 expected: Any = None) -> ToolResult:
         refused = self._refuse_finished()
         if refused:
             return refused
-        if screen is not None:
-            stale = self._stale(screen)
-            if stale:
-                return stale
-        else:
-            stale = self._stale(None)
-            if stale:
-                return stale
+        obs, refusal = self._current_guard(screen)
+        if refusal:
+            return refusal
+        why = self._dismiss_refusal(obs)
+        if why:
+            return ToolResult(ok=False, error=why,
+                              guard={"guard": "dismiss_refused", "screen": obs.screen},
+                              observation=obs)
         _value, result = self._call_pilot("dismiss", self.pilot.dismiss, screen)
         if result.guard is None:
             result.guard = {"guard": "pilot_dismiss"}
@@ -603,44 +776,84 @@ class ToolGateway:
                                   result=result)
 
     def back(self, from_screen: str | None = None, *, policy_id: str = "modal_interrupt",
-             decision: str = "deterministic", expected: Any = None,
-             budget_spent: bool = False) -> ToolResult:
+             decision: str = "deterministic", expected: Any = None) -> ToolResult:
         refused = self._refuse_finished()
         if refused:
             return refused
         start = time.monotonic()
-        stale = self._stale(from_screen)
-        if stale:
-            return stale
-        screen = from_screen if from_screen is not None else (
-            self.last_observation.screen if self.last_observation else None)
+        obs, refusal = self._current_guard(from_screen)
+        if refusal:
+            return refusal
+        screen = obs.screen
         try:
             policy = recovery.by_id(policy_id)
         except KeyError:
             return ToolResult(ok=False, error=f"back: unknown recovery policy {policy_id!r}",
-                              guard={"guard": "unknown_policy"}, observation=self.last_observation)
+                              guard={"guard": "unknown_policy"}, observation=obs)
         if policy.tool != "back" or policy.id != "modal_interrupt":
             return ToolResult(ok=False, error=f"back: policy {policy_id!r} is not a Back policy",
-                              guard={"guard": "policy_not_back"}, observation=self.last_observation)
+                              guard={"guard": "policy_not_back"}, observation=obs)
         if screen not in recovery.MODAL_INTERRUPT_SCREENS:
             return ToolResult(ok=False,
                               error=f"back: {screen!r} is not a catalogued modal interrupt screen",
-                              guard={"guard": "not_catalogued_modal"},
-                              observation=self.last_observation)
-        if not budget_spent:
-            ok, why = self.recovery_budget.allowed(policy_id, screen, now=self.clock())
-            if not ok:
-                self.recovery_budget.note_refusal(policy_id)
-                return ToolResult(ok=False, error=f"back: recovery budget {why}",
-                                  guard={"guard": "recovery_budget", "reason": why},
-                                  observation=self.last_observation)
-        _value, result = self._call_pilot("back", self.pilot.press, "back")
-        if result.ok and not budget_spent:
-            self.recovery_budget.spend(policy_id, screen, now=self.clock())
-            self.trace.recovery(policy_id=policy_id, screen=screen, action="back")
-        if result.guard is None:
-            result.guard = {"guard": "pilot_press"}
-        result.timing_ms = {**(result.timing_ms or {}), **self._elapsed(start)}
+                              guard={"guard": "not_catalogued_modal"}, observation=obs)
+        spec = {}
+        spec_fn = getattr(self.pilot, "spec", None)
+        if callable(spec_fn):
+            try:
+                spec = spec_fn(screen) or {}
+            except Exception:                 # noqa: BLE001
+                spec = {}
+        if spec.get("no_back_recovery"):
+            return ToolResult(ok=False, error=f"back: {screen} opts out with no_back_recovery",
+                              guard={"guard": "no_back_recovery", "screen": screen},
+                              observation=obs)
+        try:
+            from tools.madden_pilot.navigate import BACK_RECOVERY_SCREENS
+            back_screens = tuple(BACK_RECOVERY_SCREENS)
+        except Exception:                     # noqa: BLE001
+            back_screens = ("ADVANCE_MENU",)
+        if screen not in back_screens and not spec.get("back_on_timeout"):
+            return ToolResult(ok=False,
+                              error=f"back: {screen} has no catalogued Back recovery exit",
+                              guard={"guard": "not_back_recovery_screen", "screen": screen},
+                              observation=obs)
+        if screen not in back_screens and getattr(self.pilot, "_back_cleared", False):
+            return ToolResult(ok=False,
+                              error=f"back: {screen} is blocked after a confirming Space",
+                              guard={"guard": "back_confirm_block", "screen": screen},
+                              observation=obs)
+        ok, why = self.recovery_budget.allowed(policy_id, screen, now=self.clock())
+        if not ok:
+            self.recovery_budget.note_refusal(policy_id)
+            return ToolResult(ok=False, error=f"back: recovery budget {why}",
+                              guard={"guard": "recovery_budget", "reason": why},
+                              observation=obs)
+        back_recover = getattr(self.pilot, "back_recover", None)
+        if not callable(back_recover):
+            return ToolResult(ok=False,
+                              error="back: pilot exposes no guarded back_recover path",
+                              guard={"guard": "back_recover_unavailable", "screen": screen},
+                              observation=obs)
+        try:
+            pressed = back_recover(screen, "agent modal_interrupt")
+        except Exception as exc:  # noqa: BLE001
+            guard = _guard_from_exc(exc)
+            self.trace.guard(tool="back", **guard)
+            return ToolResult(ok=False, error=_err_text(exc), guard=guard,
+                              timing_ms=self._elapsed(start), observation=obs)
+        if not pressed:
+            return ToolResult(ok=False,
+                              error=f"back: pilot refused Back on {screen}",
+                              guard={"guard": "back_recovery_refused", "screen": screen},
+                              timing_ms=self._elapsed(start), observation=obs)
+        self.recovery_budget.spend(policy_id, screen, now=self.clock())
+        self.trace.recovery(policy_id=policy_id, screen=screen, action="back",
+                            tool="back", effect="key", source=decision)
+        result = ToolResult(ok=True, timing_ms=self._elapsed(start),
+                            guard={"guard": "pilot_back_recover", "screen": screen,
+                                   "policy_id": policy_id})
+        result.observation = obs
         return self._after_action(tool="back", decision=decision, expected=expected,
                                   result=result)
 
@@ -650,6 +863,13 @@ class ToolGateway:
         if refused:
             return refused
         start = time.monotonic()
+        safety = self._state_safety()
+        if safety:
+            return safety
+        if self.last_observation is not None and self.last_observation.cover:
+            return ToolResult(ok=False, error="goto refused: covered_frame",
+                              guard={"guard": "covered_frame"},
+                              timing_ms=self._elapsed(start), observation=self.last_observation)
         allowed_kwargs = {k: v for k, v in kwargs.items()
                           if k in ("timeout", "allow_quit", "hop_timeout", "poll",
                                    "max_hops", "landing_guard")}
@@ -678,6 +898,9 @@ class ToolGateway:
         if refused:
             return refused
         start = time.monotonic()
+        safety = self._state_safety()
+        if safety:
+            return safety
         try:
             from tools.madden_pilot import jobs
             call_kwargs = dict(kwargs)
@@ -872,9 +1095,15 @@ class Supervisor:
         self.gateway = gateway
         self.state = dict(state or {})
         self.trace = trace if trace is not None else gateway.trace
-        chosen = mode if mode in MODES else self.state.get("mode")
-        self.mode = chosen if chosen in MODES else gateway.mode
+        # Serialized state never elevates the mode: the gateway's configured mode is authoritative
+        # unless the caller explicitly constructs this Supervisor with a mode.
+        chosen = mode if mode in MODES else gateway.mode
+        self.mode = chosen if chosen in MODES else "off"
         self.state["mode"] = self.mode
+        try:
+            self.gateway._agent_state = self.state
+        except Exception:                     # noqa: BLE001
+            pass
         self.state.setdefault("step_count", 0)
         self.state.setdefault("history", [])
         if "expected" in self.state:
@@ -916,17 +1145,7 @@ class Supervisor:
         return None
 
     def _uncertain(self, obs: Observation) -> tuple[bool, str]:
-        if obs.screen == observe_mod.UNKNOWN:
-            return True, "unknown_screen"
-        if obs.expected and obs.screen not in obs.expected:
-            return True, "expectation_mismatch"
-        if obs.header.proof == "unproven" or obs.header.dim:
-            return True, "unproven_header"
-        if obs.candidates:
-            best = obs.candidates[0]
-            if best.source != "unknown_signature" and best.score < 0.85:
-                return True, "low_confidence"
-        return False, ""
+        return _uncertain_observation(obs)
 
     def _model_suppressed(self, obs: Observation) -> str | None:
         if self.state.get("forbidden") or self.state.get("safety_refusal"):
@@ -951,6 +1170,13 @@ class Supervisor:
             return ToolResult(ok=False, error=f"tool {name!r} is not available to the supervisor",
                               guard={"guard": "raw_input_refused", "tool": name},
                               observation=self.gateway.last_observation)
+        if name == "vlm_describe":
+            return ToolResult(
+                ok=False,
+                error="vlm_describe is not a deterministic action; the supervisor's checked "
+                      "model branch is the only dispatch path",
+                guard={"guard": "model_dispatch_refused", "tool": "vlm_describe"},
+                observation=self.gateway.last_observation)
         if name not in GATEWAY_TOOLS or not hasattr(self.gateway, name):
             return ToolResult(ok=False, error=f"unknown tool {name!r}",
                               guard={"guard": "unknown_tool"}, observation=self.gateway.last_observation)
@@ -972,6 +1198,25 @@ class Supervisor:
         args = action.get("args") if isinstance(action.get("args"), dict) else {
             k: v for k, v in action.items() if k not in ("tool", "args", "source", "expected")}
         expected = action.get("expected")
+        if tool in PRESS_TOOLS:
+            refusal = None
+            if self.state.get("forbidden") or self.state.get("safety_refusal"):
+                refusal = ("forbidden_or_safety_refusal",
+                           "action refused before dispatch: forbidden_or_safety_refusal")
+            elif obs.cover:
+                refusal = ("covered_frame",
+                           "action refused before dispatch: a foreign window covers the game")
+            if refusal:
+                guard_name, message = refusal
+                decision = self._decision("action_refused", tool=tool, args=args,
+                                          source="deterministic", screen=obs.screen,
+                                          reason=guard_name)
+                result = ToolResult(ok=False, error=message,
+                                    guard={"guard": guard_name, "tool": tool},
+                                    observation=obs)
+                self.state["last_screen"] = obs.screen
+                return SupervisorResult(ok=False, decision=decision, action=result,
+                                        observation=obs)
         decision = self._decision("tool", tool=tool, args=args, source="deterministic",
                                   screen=obs.screen)
         if expected is not None:
@@ -1007,6 +1252,21 @@ class Supervisor:
 
     def _execute_recovery(self, policy: recovery.RecoveryPolicy, obs: Observation,
                           proposal: FrameProposal | None, *, name: str | None = None) -> SupervisorResult:
+        if policy.id == "modal_interrupt":
+            # ToolGateway.back owns the recovery budget and routes through Pilot.back_recover;
+            # its own ledger and the pilot's guard/back_to state are the only authorities.
+            action = self.gateway.back(from_screen=obs.screen, policy_id="modal_interrupt",
+                                       decision=name or "deterministic",
+                                       expected=obs.expected or self.state.get("expected"))
+            if not action.ok:
+                return self._handback_unresolved(
+                    obs, f"recovery modal_interrupt refused: {action.error}", proposal)
+            decision = self._decision("recovery", policy_id=policy.id,
+                                      source=name or "deterministic", screen=obs.screen,
+                                      trigger=policy.trigger)
+            return SupervisorResult(ok=True, decision=decision, action=action,
+                                    observation=(action.observation or self.gateway.last_observation),
+                                    proposal=proposal)
         ok, why = self.gateway.recovery_budget.allowed(policy.id, obs.screen, now=self.gateway.clock())
         if not ok:
             self.gateway.recovery_budget.note_refusal(policy.id)
@@ -1031,9 +1291,6 @@ class Supervisor:
                                              poll_s=float(self.state.get("poll_s", 0.5)))
         elif policy.id == "occlusion_audit":
             action = self.gateway.read_windows()
-        elif policy.id == "modal_interrupt":
-            action = self.gateway.back(from_screen=obs.screen, policy_id="modal_interrupt",
-                                       budget_spent=True)
         elif policy.id == "handback_evidence":
             action = self.gateway.handback(
                 reason=f"model proposed handback: {proposal.reason if proposal else 'no reason'}",
@@ -1081,9 +1338,13 @@ class Supervisor:
                                     observation=self.gateway.last_observation or obs,
                                     proposal=proposal)
         # fallback: only the model-allowed recovery subset or a high-confidence known screen.
-        catalogued_modal = bool(obs.screen in recovery.MODAL_INTERRUPT_SCREENS
-                                or (self.state.get("modal_screens") and
-                                    obs.screen in set(self.state.get("modal_screens"))))
+        # modal_interrupt requires the proposal to name the exact catalogued modal observed now;
+        # an absent or mismatched screen never authorizes a Back.
+        catalogued_modal = bool(
+            obs.screen in recovery.MODAL_INTERRUPT_SCREENS
+            and obs.screen != observe_mod.UNKNOWN
+            and proposal.screen == obs.screen
+            and not obs.cover)
         if proposal.recovery and recovery.model_allowed(proposal.recovery,
                                                         catalogued_modal=catalogued_modal):
             policy = recovery.by_id(proposal.recovery)

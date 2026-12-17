@@ -169,6 +169,11 @@ def build_labels(pilot_root: str | Path | None = None,
     return labels
 
 
+#: Input-only label fields forwarded to the structured query (gold fields stay in scoring only).
+LABEL_INPUT_FIELDS = ("known_screens", "expected_next", "ocr_lines", "context", "crops",
+                      "crop_pngs", "candidates", "candidate_screens")
+
+
 def load_labels(path: str | Path) -> list[dict]:
     """Read a prebuilt label manifest (like S-A's ``manifest.json``)."""
     data = json.loads(Path(path).read_text(encoding="utf-8"))
@@ -183,15 +188,19 @@ def load_labels(path: str | Path) -> list[dict]:
         png = entry.get("png") or entry.get("frame")
         if not png:
             continue
-        out.append({"png": _resolve(png), "source": entry.get("source") or "label",
-                    "screen": entry.get("screen"),
-                    "kind": str(entry.get("kind") or "other"),
-                    "options": [str(option) for option in (entry.get("options") or [])],
-                    "selected": entry.get("selected"),
-                    "layout": entry.get("layout"),
-                    "novel": entry.get("novel"),
-                    "hazards": [str(h) for h in (entry.get("hazards") or [])],
-                    "recovery": entry.get("recovery")})
+        row = {"png": _resolve(png), "source": entry.get("source") or "label",
+               "screen": entry.get("screen"),
+               "kind": str(entry.get("kind") or "other"),
+               "options": [str(option) for option in (entry.get("options") or [])],
+               "selected": entry.get("selected"),
+               "layout": entry.get("layout"),
+               "novel": entry.get("novel"),
+               "hazards": [str(h) for h in (entry.get("hazards") or [])],
+               "recovery": entry.get("recovery")}
+        for key in LABEL_INPUT_FIELDS:
+            if key in entry:
+                row[key] = entry[key]
+        out.append(row)
     return out
 
 
@@ -515,22 +524,107 @@ def score_structured_frames(per: list[tuple[dict, Any]]) -> dict:
     return scores
 
 
-def _live_structured_probe(label: dict, *, model: str, task: str, timeout: float) -> Any:
-    """Default live probe for ``bench_structured``: one budgeted structured VLM call."""
-    from tools.madden_pilot.vlm_schema import FrameQuery, VLMAdapter
+def _label_known_screens(label: dict) -> tuple[str, ...]:
+    """Common catalog vocabulary unless the label supplies explicit candidate input screens."""
+    explicit = label.get("known_screens")
+    if explicit is not None:
+        if isinstance(explicit, str):
+            return (explicit,)
+        return tuple(str(item) for item in explicit if str(item))
+    candidates = label.get("candidates") or label.get("candidate_screens")
+    if candidates:
+        out = []
+        for item in candidates:
+            if isinstance(item, dict):
+                value = item.get("screen") or item.get("name")
+            else:
+                value = item
+            if value:
+                out.append(str(value))
+        if out:
+            return tuple(out)
+    try:
+        catalog = load_catalog()
+        return tuple(str(name) for name in (catalog.get("screens") or {}).keys())
+    except Exception:                         # noqa: BLE001
+        return ()
 
-    query = FrameQuery(
+
+def _label_frame_id(label: dict, explicit: str | None = None) -> str:
+    """An opaque frame id that never carries the filename or any gold label field."""
+    if explicit:
+        return str(explicit)
+    png = label.get("png")
+    try:
+        payload = Path(str(png)).read_bytes()
+        import hashlib
+        return "frame-" + hashlib.sha256(payload).hexdigest()[:12]
+    except (OSError, ValueError, TypeError):
+        return "frame"
+
+
+def _structured_query(label: dict, *, task: str, frame_id: str | None = None):
+    """Build the model input from input-only fields; gold labels never leave scoring."""
+    from tools.madden_pilot.vlm_schema import FrameQuery
+
+    raw_context = label.get("context") or {}
+    context = dict(raw_context) if isinstance(raw_context, dict) else {}
+    # Gold answer keys never enter the prompt even if a manifest accidentally carries them.
+    for gold_key in ("screen", "expected_screen", "expected", "gold", "answer", "recovery",
+                     "kind", "options", "selected", "hazards"):
+        context.pop(gold_key, None)
+    context["frame_id"] = _label_frame_id(label, frame_id)
+    context["bench_task"] = task
+    return FrameQuery(
         task="propose_recovery" if task == "recovery" else "classify_frame",
-        known_screens=tuple(label.get("known_screens") or
-                            ([label["screen"]] if label.get("screen") else ())),
+        known_screens=_label_known_screens(label),
         expected_next=tuple(label.get("expected_next") or ()),
         ocr_lines=tuple(label.get("ocr_lines") or ()),
-        context={"frame_id": label.get("png"), "bench_task": task,
-                 "expected_screen": label.get("screen")},
+        context=context,
         crops=tuple(label.get("crops") or ()),
     )
-    adapter = VLMAdapter(backend=model, timeout_s=timeout)
+
+
+def _live_structured_probe(label: dict, *, model: str, task: str, timeout: float,
+                           adapter: Any = None, frame_id: str | None = None) -> Any:
+    """Default live probe for ``bench_structured``: one budgeted structured VLM call."""
+    from tools.madden_pilot.vlm_schema import VLMAdapter
+
+    query = _structured_query(label, task=task, frame_id=frame_id)
+    if adapter is None:
+        adapter = VLMAdapter(backend=model, timeout_s=timeout)
     return adapter.describe(query, label["png"], label.get("crop_pngs"))
+
+
+def _promotable_model(model: str) -> bool:
+    """Legacy live/heavy choice readers only parse ollama: and deepseek: backends."""
+    try:
+        vision.parse_backend(model)
+        return True
+    except ValueError:
+        return False
+
+
+def _gate_pass(entry: dict, task: str, label_count: int) -> bool:
+    """Advertised gate: identification, recovery (task), hazard recall, latency, evidence."""
+    if entry.get("status") != "ok" or not label_count:
+        return False
+    if entry.get("frames") != label_count or entry.get("failed"):
+        return False
+    p95 = entry.get("p95_s")
+    if p95 is None or p95 > 3.0:
+        return False
+    screen_acc = entry.get("screen_acc")
+    hazard_recall = entry.get("hazard_recall")
+    if screen_acc is None or screen_acc < 0.95:
+        return False
+    if hazard_recall is None or hazard_recall < 1.0:
+        return False
+    if task == "recovery":
+        recovery_acc = entry.get("recovery_acc")
+        if recovery_acc is None or recovery_acc < 1.0:
+            return False
+    return True
 
 
 def bench_structured(models: list[str], labels: list[dict], *, task: str = "screen",
@@ -538,23 +632,46 @@ def bench_structured(models: list[str], labels: list[dict], *, task: str = "scre
                      vram_fn: Callable[[str], float | None] | None = None,
                      timeout: float = 30.0, budget_gb: float = DEFAULT_BUDGET_GB,
                      choice: dict | None = None) -> dict:
-    """Structured VLM bench for ``--task screen|recovery`` (offline via ``probe_fn``)."""
+    """Structured VLM bench for ``--task screen|recovery`` (offline via ``probe_fn``).
+
+    One shared run ledger spans every label and model, so ``MU_PILOT_VLM_MAX_CALLS`` and the
+    USD budget are enforced over the whole bench rather than resetting per frame or backend.
+    """
     if task not in TASKS:
         raise ValueError(f"unknown bench task {task!r} (expected one of {TASKS})")
-    probe_fn = probe_fn or _live_structured_probe
     current_choice = choice if choice is not None else vision.read_vision_choice()
     scores: dict[str, dict] = {}
+    if probe_fn is None:
+        from tools.madden_pilot.vlm_schema import RunLedger, VLMAdapter
+        shared_ledger = RunLedger()
+        adapters = {model: VLMAdapter(backend=model, timeout_s=timeout, ledger=shared_ledger)
+                    for model in models}
+    else:
+        adapters = {}
     for model in models:
         per: list[tuple[dict, Any]] = []
         last_error = None
-        for label in labels:
+        error_reasons: list[str] = []
+        for index, label in enumerate(labels):
             try:
-                result = probe_fn(label, model=model, task=task, timeout=timeout)
+                if probe_fn is not None:
+                    result = probe_fn(label, model=model, task=task, timeout=timeout)
+                else:
+                    result = _live_structured_probe(
+                        label, model=model, task=task, timeout=timeout,
+                        adapter=adapters[model], frame_id=f"frame-{index:04d}")
             except (vision.VisionUnavailable, ValueError) as exc:
                 last_error = f"{type(exc).__name__}: {exc}"
+                error_reasons.append(last_error)
                 result = None
+            result_error = _field(result, "error") if result is not None else None
+            if result_error:
+                last_error = str(result_error)
+                error_reasons.append(str(result_error))
             per.append((label, result))
         entry = score_structured_frames(per)
+        if error_reasons:
+            entry["error_reasons"] = sorted(set(error_reasons))[:5]
         if vram_fn is not None:
             entry["vram_gb"] = vram_fn(model)
         else:
@@ -569,33 +686,25 @@ def bench_structured(models: list[str], labels: list[dict], *, task: str = "scre
                 entry["note"] = last_error
         elif entry["failed"]:
             entry["status"] = "ok"
-            entry["note"] = f"{entry['failed']} frame(s) refused"
+            note = f"{entry['failed']} frame(s) refused"
+            if last_error:
+                note += f": {last_error}"
+            entry["note"] = note
         else:
             entry["status"] = "ok"
         scores[model] = entry
 
-    live, heavy = pick(scores, budget_gb)
-    if task == "recovery":
-        # Gate: a recovery model must pick the expected recovery on every labelled frame
-        # (recovery_acc == 1.0) and the same accuracy gate applies to screen identification.
-        gate_pass = {name: bool(entry.get("status") == "ok" and
-                                entry.get("recovery_acc") is not None and
-                                entry["recovery_acc"] >= 1.0 and
-                                entry.get("p95_s") is not None and entry["p95_s"] <= 3.0)
-                     for name, entry in scores.items()}
-    else:
-        gate_pass = {name: bool(entry.get("status") == "ok" and
-                                entry.get("screen_acc") is not None and
-                                entry["screen_acc"] >= 0.95 and
-                                entry.get("p95_s") is not None and entry["p95_s"] <= 3.0)
-                     for name, entry in scores.items()}
+    gate_pass = {name: _gate_pass(entry, task, len(labels)) for name, entry in scores.items()}
+    eligible = {name: entry for name, entry in scores.items()
+                if gate_pass.get(name) and _promotable_model(name)}
+    live, heavy = pick(eligible, budget_gb)
     result = {"models": scores, "live": live, "heavy": heavy,
               "fallback": str(current_choice.get("fallback") or "none"),
               "deepseek_images": bool(current_choice.get("deepseek_images")),
               "labels": len(labels), "budget_gb": budget_gb, "task": task,
               "gate_pass": gate_pass,
               "gate_thresholds": {"recovery_acc_min": 1.0, "screen_acc_min": 0.95,
-                                  "p95_s_max": 3.0}}
+                                  "hazard_recall_min": 1.0, "p95_s_max": 3.0}}
     return result
 
 
@@ -738,14 +847,41 @@ def main(argv: list[str] | None = None) -> int:
     else:
         result = bench(models, labels, timeout=args.timeout, budget_gb=args.budget_gb,
                        task=args.task)
-    markdown, choice = write_outputs(result, args.out)
     canonical = vision.choice_path()
+    prior_canonical = None
+    if args.task == "recovery" and canonical.exists():
+        try:
+            prior_canonical = canonical.read_text(encoding="utf-8")
+        except OSError:
+            prior_canonical = None
+    markdown, choice = write_outputs(result, args.out)
+    promoted = True
+    if args.task == "recovery":
+        live = result.get("live")
+        promoted = bool(live and result.get("gate_pass", {}).get(live)
+                        and _promotable_model(live))
     if canonical.resolve() != choice.resolve():
-        # The live default reads data/spikes/vision_choice.json (section 2.7), not --out.
-        canonical.parent.mkdir(parents=True, exist_ok=True)
-        canonical.write_text(choice.read_text(encoding="utf-8"), encoding="utf-8")
+        if promoted:
+            # The live default reads data/spikes/vision_choice.json (section 2.7), not --out.
+            canonical.parent.mkdir(parents=True, exist_ok=True)
+            canonical.write_text(choice.read_text(encoding="utf-8"), encoding="utf-8")
+        else:
+            print(f"recovery bench did not promote a compatible gate-passing model; "
+                  f"preserving existing choice at {canonical}")
+    elif args.task == "recovery" and not promoted:
+        # --out pointed at the canonical file itself: restore the prior choice / remove new file.
+        if prior_canonical is not None:
+            canonical.write_text(prior_canonical, encoding="utf-8")
+        else:
+            try:
+                canonical.unlink()
+            except OSError:
+                pass
     print(bench_markdown(result))
-    print(f"wrote {markdown} and {choice} (live pick also written to {canonical})")
+    if promoted:
+        print(f"wrote {markdown} and {choice} (live pick also written to {canonical})")
+    else:
+        print(f"wrote {markdown} and {choice} (canonical choice preserved)")
     return 0
 
 

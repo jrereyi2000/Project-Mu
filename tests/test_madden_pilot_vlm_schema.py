@@ -200,9 +200,76 @@ def test_structured_call_openai_sends_no_thinking_option(tmp_path):
     png = make_png(tmp_path / "frame.png")
     client = FakeChat()
     vision.structured_call(query(), png, client=client, backend="openai:local-vlm",
-                           env={"MU_PILOT_VLM_CLOUD": "1"})
+                           env={"MU_PILOT_VLM_CLOUD": "1",
+                                "OPENAI_BASE_URL": "http://127.0.0.1:8000/v1"})
     call = client.calls[0]
     assert call["extra_body"]["chat_template_kwargs"]["enable_thinking"] is False
+
+
+def test_structured_route_rejects_paid_defaults_and_direct_deepseek(tmp_path, monkeypatch):
+    png = make_png(tmp_path / "frame.png")
+    from newsroom.tool_loop import openai_loop
+    built = []
+    monkeypatch.setattr(openai_loop, "build_default_client",
+                        lambda provider, max_retries=None: built.append((provider, max_retries)))
+    # openai: with no explicit local base URL must refuse before any client construction/call.
+    with pytest.raises(vision.VisionUnavailable) as excinfo:
+        vision.structured_call(query(), png, backend="openai:test",
+                               env={"MU_PILOT_VLM_CLOUD": "1"})
+    assert "OPENAI_BASE_URL" in str(excinfo.value)
+    assert built == []
+    # A public OpenAI endpoint is refused too.
+    with pytest.raises(vision.VisionUnavailable) as excinfo:
+        vision.structured_call(query(), png, backend="openai:test",
+                               env={"MU_PILOT_VLM_CLOUD": "1",
+                                    "OPENAI_BASE_URL": "https://api.openai.com/v1"})
+    assert "non-local" in str(excinfo.value)
+    assert built == []
+    # Direct paid DeepSeek override is refused; the Go route is the approved one.
+    with pytest.raises(vision.VisionUnavailable) as excinfo:
+        vision.structured_call(query(), png, backend="deepseek:deepseek-flash",
+                               env={"MU_PILOT_VLM_CLOUD": "1",
+                                    "DEEPSEEK_BASE_URL": "https://api.deepseek.com"})
+    assert "direct DeepSeek" in str(excinfo.value)
+    assert built == []
+
+
+def test_structured_route_go_alias_without_network(tmp_path, monkeypatch):
+    png = make_png(tmp_path / "frame.png")
+    from newsroom.tool_loop import openai_loop
+    built = []
+    client = FakeChat()
+
+    def fake_build(provider, max_retries=None):
+        built.append((provider, max_retries))
+        return client
+
+    monkeypatch.setattr(openai_loop, "build_default_client", fake_build)
+    text, _, spec = vision.structured_call(
+        query(), png, backend="deepseek:deepseek-flash",
+        env={"MU_PILOT_VLM_CLOUD": "1"})
+    assert json.loads(text)["screen"] == "HUB_WEEKLY"
+    assert spec == "deepseek:deepseek-flash"
+    assert built == [("opencode-go", 0)]
+    assert client.calls and client.calls[0]["model"] == "deepseek-v4.1-flash"
+
+
+def test_structured_route_explicit_local_openai_builds_client(tmp_path, monkeypatch):
+    png = make_png(tmp_path / "frame.png")
+    from newsroom.tool_loop import openai_loop
+    built = []
+    client = FakeChat()
+
+    def fake_build(provider, max_retries=None):
+        built.append((provider, max_retries))
+        return client
+
+    monkeypatch.setattr(openai_loop, "build_default_client", fake_build)
+    vision.structured_call(query(), png, backend="openai:local-vlm",
+                           env={"MU_PILOT_VLM_CLOUD": "1",
+                                "OPENAI_BASE_URL": "http://127.0.0.1:8000/v1"})
+    assert built == [("openai", 0)]
+    assert client.calls and client.calls[0]["model"] == "local-vlm"
 
 
 def test_structured_call_none_backend_raises(tmp_path):
@@ -270,7 +337,7 @@ def test_vlm_adapter_cloud_disabled_skip_reason(tmp_path):
 def test_vlm_adapter_budget_and_max_calls(tmp_path):
     png = make_png(tmp_path / "frame.png")
     writer = trace.TraceWriter(tmp_path / "run")
-    adapter = VLMAdapter(writer, backend="deepseek:deepseek-flash", budget_usd=0.001,
+    adapter = VLMAdapter(writer, backend="deepseek:deepseek-flash", budget_usd=0.01,
                          max_calls=5, env={"MU_PILOT_VLM_CLOUD": "1"})
 
     def call_fn(q, p, crops, timeout):
@@ -292,6 +359,93 @@ def test_vlm_adapter_budget_and_max_calls(tmp_path):
     assert capped.describe(query(), png).error is None
     third = capped.describe(query(), png)
     assert "max_calls_reached" in third.error
+
+
+def test_vlm_adapter_cloud_preflight_and_unpriced_refused_with_skip_trace(tmp_path):
+    png = make_png(tmp_path / "frame.png")
+    writer = trace.TraceWriter(tmp_path / "run")
+    for spec, reason_part in (("openai:test", "unpriced_paid_route"),
+                              ("deepseek:test", "budget_preflight_exceeded")):
+        calls = []
+        adapter = VLMAdapter(writer, backend=spec, budget_usd=0.001,
+                             env={"MU_PILOT_VLM_CLOUD": "1"},
+                             call_fn=lambda *a: calls.append(a) or (
+                                 json.dumps(GOOD), 0.2, spec, {"input_tokens": 20000,
+                                                               "output_tokens": 100}))
+        result = adapter.describe(query(), png)
+        assert result.proposal is None
+        assert reason_part in result.error
+        assert calls == []
+        assert adapter.calls == 0 and adapter.spent_usd == 0.0
+        events = [json.loads(line) for line in writer.path.read_text().splitlines()]
+        row = [e for e in events if e["kind"] == "model_call"][-1]["data"]
+        assert reason_part in row["error"]
+        assert row["proposal"] is None
+
+
+def test_vlm_adapter_missing_usage_charged_conservatively(tmp_path):
+    png = make_png(tmp_path / "frame.png")
+    adapter = VLMAdapter(backend="deepseek:deepseek-flash", budget_usd=0.25,
+                         env={"MU_PILOT_VLM_CLOUD": "1"},
+                         call_fn=lambda *a: (json.dumps(GOOD), 0.1,
+                                             "deepseek:deepseek-flash", {}))
+    result = adapter.describe(query(), png)
+    assert result.error is None
+    assert adapter.spent_usd > 0.001
+    assert result.cost_usd == pytest.approx(adapter.spent_usd)
+
+
+def test_shared_run_ledger_caps_calls_across_adapters(tmp_path):
+    png = make_png(tmp_path / "frame.png")
+    ledger = vlm_schema.RunLedger()
+    calls = []
+    a = VLMAdapter(backend="ollama:one", max_calls=1, ledger=ledger,
+                   call_fn=lambda *args: calls.append("a") or (
+                       json.dumps(GOOD), 0.1, "ollama:one", {"input_tokens": 1,
+                                                             "output_tokens": 1}))
+    b = VLMAdapter(backend="ollama:two", max_calls=1, ledger=ledger,
+                   call_fn=lambda *args: calls.append("b") or (
+                       json.dumps(GOOD), 0.1, "ollama:two", {"input_tokens": 1,
+                                                             "output_tokens": 1}))
+    assert a.describe(query(), png).error is None
+    blocked = b.describe(query(), png)
+    assert "max_calls_reached" in blocked.error
+    assert calls == ["a"]
+    assert a.calls == b.calls == 1
+    assert a.snapshot()["max_calls"] == b.snapshot()["max_calls"] == 1
+
+
+def test_model_call_trace_contains_bounded_redacted_proposal_evidence(tmp_path):
+    png = make_png(tmp_path / "frame.png")
+    writer = trace.TraceWriter(tmp_path / "run")
+    good = dict(GOOD, recovery="settle_region", reason="x" * 5000,
+                evidence=["Bearer secret-token-123", 'api_key: "sk-abcdef123456"'])
+    adapter = VLMAdapter(writer, backend="ollama:x",
+                         call_fn=lambda *a: (json.dumps(good), 0.1, "ollama:x",
+                                             {"input_tokens": 10, "output_tokens": 5}))
+    result = adapter.describe(query(), png)
+    assert result.error is None
+    events = [json.loads(line) for line in writer.path.read_text().splitlines()]
+    row = [e for e in events if e["kind"] == "model_call"][-1]["data"]
+    assert row["proposal"] and row["proposal"]["screen"] == "HUB_WEEKLY"
+    assert row["proposal"]["recovery"] == "settle_region"
+    serialized = json.dumps(row["proposal"])
+    assert len(serialized) <= vlm_schema.PROPOSAL_TRACE_MAX_CHARS + 200
+    assert "truncated" in serialized
+    assert "secret-token-123" not in serialized
+    assert "sk-abcdef123456" not in serialized
+    assert "data:image" not in serialized
+
+    # A malformed/rejected reply still gets one bounded, scrubbed proposal evidence row.
+    adapter2 = VLMAdapter(writer, backend="ollama:x",
+                          call_fn=lambda *a: ("not json " + "y" * 5000, 0.1, "ollama:x",
+                                              {"input_tokens": 10, "output_tokens": 5}))
+    assert adapter2.describe(query(), png).error is None
+    events = [json.loads(line) for line in writer.path.read_text().splitlines()]
+    row2 = [e for e in events if e["kind"] == "model_call"][-1]["data"]
+    assert row2["proposal"] and row2["proposal"].get("reason")
+    assert len(json.dumps(row2["proposal"])) <= vlm_schema.PROPOSAL_TRACE_MAX_CHARS + 200
+    assert row2["proposal"]["reply"].count("y") < 1000
 
 
 def test_vlm_adapter_timeout_or_error_returns_result_no_raise(tmp_path):
