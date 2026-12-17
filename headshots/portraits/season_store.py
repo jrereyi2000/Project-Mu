@@ -170,6 +170,17 @@ def _write_atomic(path: Path, data: bytes) -> None:
             handle.flush()
             os.fsync(handle.fileno())
         os.replace(temp, path)
+        try:
+            dir_fd = os.open(str(path.parent), os.O_RDONLY)
+        except OSError:
+            dir_fd = None
+        if dir_fd is not None:
+            try:
+                os.fsync(dir_fd)
+            except OSError:
+                pass
+            finally:
+                os.close(dir_fd)
     except BaseException:
         try:
             temp.unlink()
@@ -775,18 +786,62 @@ def _normalize_approval(approval: Mapping[str, Any] | None) -> dict:
     return result
 
 
+def _dependent_later_seasons(key: str, season_number: int) -> list[int]:
+    """Later approved seasons of `key` whose `prior.season` points at `season_number`."""
+    dependent: list[int] = []
+    for candidate in sorted(_approved_season_numbers(key)):
+        if candidate <= season_number:
+            continue
+        try:
+            manifest = load_manifest(key, candidate)
+        except (OSError, ValueError):
+            continue
+        prior = manifest.get("prior")
+        if isinstance(prior, Mapping):
+            try:
+                if int(prior.get("season")) == int(season_number):
+                    dependent.append(candidate)
+                    continue
+            except (TypeError, ValueError):
+                pass
+        if manifest.get("carry_forward") is True and isinstance(prior, Mapping):
+            try:
+                if int(prior.get("season")) == int(season_number):
+                    dependent.append(candidate)
+            except (TypeError, ValueError):
+                pass
+    return dependent
+
+
 def promote_approved(key: str, season: int | str, attempt_number: int | str, *,
-                     approval: Mapping[str, Any] | None = None) -> dict:
+                     approval: Mapping[str, Any] | None = None,
+                     replace_approved: bool = False) -> dict:
     """Promote one successful attempt to the season's approved image and manifest (atomic writes).
 
     Requires an existing attempt with no `error` and an existing `portrait.png`; a qa-rejected attempt is
     refused unless the caller passes an explicit approval with `eyeball="ok"` and `approved=True`
-    (a deliberate re-review). Only this season's folder is written; earlier years stay byte-identical.
-    Returns the saved approved season manifest.
+    (a deliberate re-review). Approved years are immutable: an existing approved manifest for this season
+    raises `FileExistsError` unless the caller passes `replace_approved=True`, which archives the prior
+    manifest/image under `seasons/<YYYY>/superseded/<NNN>/` and records `supersedes` on the new manifest.
+    Replacement is refused when a later approved season's `prior.season` points at this season (that
+    later record would carry a stale sha). Only this season's folder is written; earlier years stay
+    byte-identical. Returns the saved approved season manifest.
     """
     valid_key = validate_key(key)
     season_number = validate_season(season)
     number = validate_attempt_number(attempt_number)
+    existing_manifest = latest_approved(valid_key, season_number)
+    if existing_manifest is not None:
+        if not replace_approved:
+            raise FileExistsError(
+                f"approved season manifest already exists for {valid_key} {season_number}; "
+                "approved years are immutable (pass replace_approved=True to supersede it)")
+        dependents = _dependent_later_seasons(valid_key, season_number)
+        if dependents:
+            years = ", ".join(str(year) for year in dependents)
+            raise ValueError(
+                f"cannot replace approved {valid_key} {season_number}: later season(s) {years} depend "
+                "on it with prior.season pointing at this season")
     attempt = load_attempt(valid_key, season_number, number)
     if attempt.get("error"):
         raise ValueError(f"cannot promote failed attempt {number} for {valid_key} {season_number}: "
@@ -846,6 +901,37 @@ def promote_approved(key: str, season: int | str, attempt_number: int | str, *,
                 "manifest": f"{SEASONS_DIRNAME}/{_season_folder(int(prior.get('season')))}/{MANIFEST_NAME}",
             }
 
+    supersedes: dict[str, Any] | None = None
+    if existing_manifest is not None:
+        old_manifest = copy.deepcopy(existing_manifest)
+        old_image_path = season_portrait_path(valid_key, season_number)
+        old_image_bytes: bytes | None = None
+        try:
+            if old_image_path.is_file():
+                old_image_bytes = old_image_path.read_bytes()
+        except OSError:
+            old_image_bytes = None
+        old_sha = _sha256_bytes(old_image_bytes) if old_image_bytes is not None else \
+            old_manifest.get("portrait_sha256")
+        superseded_root = player_season_dir(valid_key, season_number) / "superseded"
+        counter = 1
+        if superseded_root.is_dir():
+            existing_numbers = []
+            for child in superseded_root.iterdir():
+                if child.is_dir() and str(child.name).isdigit():
+                    existing_numbers.append(int(child.name))
+            if existing_numbers:
+                counter = max(existing_numbers) + 1
+        archive_dir = superseded_root / f"{counter:03d}"
+        _write_atomic(archive_dir / MANIFEST_NAME, _json_bytes(old_manifest))
+        if old_image_bytes is not None:
+            _write_atomic(archive_dir / PORTRAIT_NAME, old_image_bytes)
+        supersedes = {
+            "attempt": old_manifest.get("attempt"),
+            "portrait_sha256": old_sha,
+            "superseded": f"{SEASONS_DIRNAME}/{_season_folder(season_number)}/superseded/{counter:03d}",
+        }
+
     approved_fields = {
         **fields,
         "attempt": number,
@@ -853,6 +939,8 @@ def promote_approved(key: str, season: int | str, attempt_number: int | str, *,
         "portrait_sha256": image_sha,
         "carry_forward": bool(attempt.get("carry_forward", False)),
     }
+    if supersedes is not None:
+        approved_fields["supersedes"] = supersedes
     manifest = new_season_manifest(valid_key, season_number, **approved_fields)
     # Write the image atomically first, then the approved manifest (both under this season only).
     _write_atomic(season_portrait_path(valid_key, season_number), image_bytes)

@@ -56,6 +56,8 @@ PLAYERS_DDS_SUBPATH = Path("data") / "headshots" / "dds" / "players"
 MANIFEST_NAME = "portrait_manifest.csv"
 #: Same block `headshots.portraits.install` refuses: coaches and players share one portrait library.
 COACH_PORTRAIT_RANGE = (5324, 5484)
+#: Marker `install_season(local_only=True)` writes into `pack_season_<N>/` (never a released `.fbmod`).
+LOCAL_ONLY_MARKER = "LOCAL_ONLY"
 #: The only texture the spike proved in game: 512x512 BC3 (DXT5), re-encoded to BC7_UNORM by the harness.
 TEXTURE_SIZE = 512
 TEXTURE_FORMAT = "BC3"
@@ -192,7 +194,7 @@ def _check_dds(path: Path, where: str) -> None:
 def build_pack(season: int, library_path: Path | str, *, slug: str | None = None, version: str = "1.0",
                title: str | None = None, description: str | None = None,
                dds_root: Path | str | None = None, build_root: Path | str | None = None,
-               dry_run: bool = False, source: str = "class") -> dict[str, Any]:
+               dry_run: bool = False, source: str = "class", local_only: bool = False) -> dict[str, Any]:
     """Turn `pack_<season>/portrait_manifest.csv` into a validated mod_builder recipe plus its work DDS files.
 
     `source` selects the pack folder and recipe marker: `"class"` (default) reads
@@ -218,10 +220,21 @@ def build_pack(season: int, library_path: Path | str, *, slug: str | None = None
     root_dds = dds_root if dds_root is not None else REPO_ROOT
     source_pack = (seasonal_pack_dir(number, root_dds) if source == "season"
                    else pack_dir(number, root_dds))
+    if source == "season":
+        marker = source_pack / LOCAL_ONLY_MARKER
+        if marker.is_file() and not local_only:
+            raise PortraitPackError(
+                f"season pack {source_pack} is a --local-only install ({LOCAL_ONLY_MARKER} marker); "
+                "it is never a released .fbmod — pass local_only=True (--local-only) to build a "
+                "local-only recipe")
     fieldnames, rows = _read_manifest_table(source_pack)
     has_season_column = "season" in {name.strip() for name in fieldnames}
 
     errors: list[str] = []
+    if source == "season" and not has_season_column:
+        errors.append(
+            "season pack manifest has no 'season' column (expected portrait_id,dds_file,player_key,"
+            "name,season from --season-source install)")
     plan: list[dict[str, Any]] = []
     seen_ids: dict[int, str] = {}
     seen_assets: dict[str, int] = {}
@@ -310,6 +323,11 @@ def build_pack(season: int, library_path: Path | str, *, slug: str | None = None
     }
     if source == "season":
         recipe_dict["season_source"] = "season"
+    if local_only:
+        recipe_dict["local_only"] = True
+        current_title = str(recipe_dict.get("title") or "")
+        if "local only" not in current_title.lower():
+            recipe_dict["title"] = f"{current_title} (local only)" if current_title else "Local Only (local only)"
     problems = recipe_mod.validate(recipe_mod.from_dict(recipe_dict))
     if problems:
         raise PortraitPackError("invalid recipe: " + "; ".join(problems))
@@ -348,6 +366,11 @@ def build_pack(season: int, library_path: Path | str, *, slug: str | None = None
             raise PortraitPackError(
                 f"slug {slug_value!r} already holds a {existing_source} pack recipe at "
                 f"{recipe_path}; refusing to overwrite it with a {source} pack (choose another slug)")
+        if bool(existing_recipe.get("local_only", False)) != bool(local_only):
+            raise PortraitPackError(
+                f"slug {slug_value!r} already holds a recipe at {recipe_path} with local_only="
+                f"{bool(existing_recipe.get('local_only', False))}; refusing to change it to "
+                f"local_only={bool(local_only)} (choose another slug)")
 
     report = {
         "slug": slug_value,
@@ -362,6 +385,7 @@ def build_pack(season: int, library_path: Path | str, *, slug: str | None = None
              "name": item["name"], "player_key": item["player_key"]}
             for item in plan
         ],
+        "local_only": bool(local_only),
         "dry_run": bool(dry_run),
         "changed": False,
     }
@@ -430,6 +454,9 @@ def _parser() -> argparse.ArgumentParser:
                             "(default: repo root)")
     build.add_argument("--build-root", type=Path, default=None, metavar="DIR",
                        help="root of data/mod_builds/<slug> (default: MU_MOD_BUILDS or repo data/mod_builds)")
+    build.add_argument("--local-only", action="store_true",
+                       help="explicitly build a local-only recipe (required for a --local-only seasonal "
+                            "install; stamps local_only: true; never a released .fbmod)")
     build.add_argument("--dry-run", action="store_true", help="print the plan; write no recipe or work DDS")
     return parser
 
@@ -440,7 +467,7 @@ def main(argv: list[str] | None = None) -> int:
         report = build_pack(
             args.season, args.library, slug=args.slug, version=args.version, title=args.title,
             description=args.description, dds_root=args.dds_root, build_root=args.build_root,
-            dry_run=args.dry_run, source=args.source,
+            dry_run=args.dry_run, source=args.source, local_only=args.local_only,
         )
     except PortraitPackError as exc:
         print(f"[portrait_pack] {exc}", file=sys.stderr)
@@ -455,6 +482,7 @@ if __name__ == "__main__":
 
 __all__ = [
     "COACH_PORTRAIT_RANGE",
+    "LOCAL_ONLY_MARKER",
     "MANIFEST_NAME",
     "PLAYERS_DDS_SUBPATH",
     "PortraitPackError",

@@ -94,7 +94,7 @@ BASE_TEMPLATE = (
 #: Q5 direction: base head swapped head-only onto the donor jersey plate/collar
 #: aperture, plate pixels bit-exact, team colors and number from context only.
 JERSEY_TEMPLATE = (
-    "Head-only jersey splice, donor-plate method. Image 1 is the base head portrait; "
+    "Head-only jersey splice, donor-plate method. Image 1 is the current head portrait (starting from the base head); "
     "Image 2 is the donor jersey plate with its collar aperture. "
     "Take ONLY the head from Image 1 and place it head-only onto the donor jersey "
     "plate/collar aperture from Image 2, inpainting the neck inside the collar mask. "
@@ -115,8 +115,9 @@ JERSEY_TEMPLATE = (
 #: Identity-preserving hair edit inside the head region; texture invariant and
 #: explicit from -> to state.
 HAIR_TEMPLATE = (
-    "Hair edit only. Edit only the hair inside the head region of the person in the "
-    "reference image, keeping the same identity. Explicit change: from {FROM_HAIR} "
+    "Hair edit only. Edit only the hair inside the head region of the person in "
+    "Image 1 (the current working portrait), keeping the same identity. "
+    "Explicit change: from {FROM_HAIR} "
     "to {TO_HAIR}. "
     "Keep the hair texture invariant at {HAIR_TEXTURE}; never change the hair "
     "texture type. "
@@ -128,8 +129,8 @@ HAIR_TEMPLATE = (
 
 #: Facial-hair edit: explicit from -> to; preserve face; greying only via age-up.
 FACIAL_HAIR_TEMPLATE = (
-    "Facial-hair edit only. Edit only the facial hair of the person in the "
-    "reference image, keeping the same identity. Explicit change: from "
+    "Facial-hair edit only. Edit only the facial hair of the person in "
+    "Image 1 (the current working portrait), keeping the same identity. Explicit change: from "
     "{FROM_FACIAL_HAIR} to {TO_FACIAL_HAIR}. Do not add or remove facial hair "
     "beyond this explicit change. "
     "Do not add grey colour or change hair colour in this pass; any greying belongs "
@@ -144,7 +145,7 @@ FACIAL_HAIR_TEMPLATE = (
 #: plain descriptions only, collar/NFL shield untouched.
 JEWELRY_TEMPLATE = (
     "Jewelry edit only, tier {TIER} ({TIER_GUIDANCE}). Edit only the jewelry of "
-    "the person in the reference image. Explicit change: from {FROM_JEWELRY} to "
+    "the person in Image 1 (the current working portrait). Explicit change: from {FROM_JEWELRY} to "
     "{TO_JEWELRY}. Add only the exact jewelry pieces listed in the 'to' state and "
     "no other pieces; remove listed 'from' pieces that are not in the 'to' state. "
     "Use plain descriptions only: no brand names, logos, trademarks, or designer "

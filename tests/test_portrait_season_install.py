@@ -7,6 +7,7 @@ a pack, calls the harness/mod_builder, opens a database or touches the network.
 """
 
 import csv
+import hashlib
 import json
 import os
 import subprocess
@@ -110,13 +111,13 @@ def make_season(root, key, *, season=SEASON, name=None, portrait_id=6001, pgid=1
     manifest.update(overrides)
     path = season_store.season_manifest_path(key, season)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     if image:
         portrait = season_store.season_portrait_path(key, season)
-        if png is not None:
-            portrait.write_bytes(png)
-        else:
-            _png().save(portrait)
+        data = png if png is not None else _png_bytes()
+        portrait.write_bytes(data)
+        if "portrait_sha256" not in overrides:
+            manifest["portrait_sha256"] = hashlib.sha256(data).hexdigest()
+    path.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     return manifest
 
 
@@ -429,8 +430,14 @@ def test_idempotent_second_run_reconverts_only_changed_dds_and_cleans_stale_rows
     assert (pack / "6001.dds").read_bytes() == dds_before
     assert (portrait_root / "season_install_2035.json").read_bytes() == receipt_before
 
-    # Change one approved image: only that DDS is reconverted and rewritten.
-    _png(seed=7).save(season_store.season_portrait_path("pg1", SEASON))
+    # Change one approved image (and its recorded sha): only that DDS is reconverted and rewritten.
+    changed_portrait = season_store.season_portrait_path("pg1", SEASON)
+    _png(seed=7).save(changed_portrait)
+    manifest_pg1 = json.loads(
+        season_store.season_manifest_path("pg1", SEASON).read_text(encoding="utf-8"))
+    manifest_pg1["portrait_sha256"] = hashlib.sha256(changed_portrait.read_bytes()).hexdigest()
+    season_store.season_manifest_path("pg1", SEASON).write_text(
+        json.dumps(manifest_pg1, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     changed = install.install_season(SEASON, dds_root=tmp_path, library=library, snapshot=snapshot,
                                      log_fn=_quiet)
     assert changed["installed"] == 1
@@ -574,3 +581,33 @@ def test_cli_seasonal_refusals_exit_two_without_writing(portrait_root, tmp_path,
     pack = tmp_path / "data" / "headshots" / "dds" / "players" / "pack_season_2035"
     assert not pack.exists()
     assert not (portrait_root / "season_install_2035.json").exists()
+
+
+# --- audit-c5 F2/F4: install sha verification and local-only marker ------------------------------
+def test_install_season_skips_tampered_portrait_sha_mismatch(portrait_root, tmp_path,
+                                                             library_and_snapshot):
+    library, snapshot = library_and_snapshot
+    make_season(portrait_root, "pg1", portrait_id=6001)
+    # Tamper with the approved portrait after the manifest recorded its sha256.
+    season_store.season_portrait_path("pg1", SEASON).write_bytes(_png_bytes(seed=99))
+    dds = tmp_path / "dds"
+    report = install.install_season(SEASON, dds_root=dds, library=library, snapshot=snapshot,
+                                    log_fn=_quiet)
+    assert report["installed"] == 0
+    assert report["sha_mismatch"] == ["pg1"]
+    pack = dds / "data" / "headshots" / "dds" / "players" / "pack_season_2035"
+    assert not pack.exists() or not (pack / "6001.dds").exists()
+
+
+def test_local_only_install_writes_marker_and_reinstall_without_flag_clears_it(
+        portrait_root, tmp_path, library_and_snapshot):
+    library, snapshot = library_and_snapshot
+    make_season(portrait_root, "pg1", portrait_id=6001)
+    pack = tmp_path / "data" / "headshots" / "dds" / "players" / "pack_season_2035"
+    install.install_season(SEASON, dds_root=tmp_path, library=library, snapshot=snapshot,
+                           local_only=True, log_fn=_quiet)
+    marker = pack / install.LOCAL_ONLY_MARKER
+    assert marker.is_file() and "local_only=1" in marker.read_text(encoding="utf-8")
+    install.install_season(SEASON, dds_root=tmp_path, library=library, snapshot=snapshot,
+                           local_only=False, log_fn=_quiet)
+    assert not marker.exists()

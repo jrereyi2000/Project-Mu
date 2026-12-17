@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from headshots.portraits import season_store, store
+from headshots.portraits import season_review, season_store, store
 from tools import portrait_slots
 
 
@@ -410,16 +410,23 @@ def test_later_season_never_edits_earlier_approved_year(portrait_root):
     assert snapshot(manifest_2035) == bank_manifest
     assert snapshot(portrait_2035) == bank_portrait
 
-    # A deliberate new promotion in 2035 replaces only the 2035 year.
+    # A later season depending on 2035 (prior.season == 2035) blocks replacing the 2035 year.
     manifest_2036 = season_store.season_manifest_path("pg1", 2036)
     bank_2036_manifest = snapshot(manifest_2036)
     retry_2035 = season_store.save_attempt("pg1", 2035, {"route": "codex"}, png((33, 33, 33)))
     assert retry_2035["attempt"] == 2  # attempts are numbered per player-season
-    repromoted = season_store.promote_approved(
-        "pg1", 2035, retry_2035["attempt"],
-        approval={"eyeball": "ok", "note": "re-review", "approved": True})
-    assert repromoted["attempt"] == 2
+    with pytest.raises(FileExistsError):
+        season_store.promote_approved(
+            "pg1", 2035, retry_2035["attempt"],
+            approval={"eyeball": "ok", "note": "re-review", "approved": True})
+    with pytest.raises(ValueError):
+        season_store.promote_approved(
+            "pg1", 2035, retry_2035["attempt"],
+            approval={"eyeball": "ok", "note": "re-review", "approved": True},
+            replace_approved=True)
     assert snapshot(manifest_2036) == bank_2036_manifest
+    assert snapshot(manifest_2035) == bank_manifest
+    assert snapshot(portrait_2035) == bank_portrait
     assert first is not None and second is not None
 
 
@@ -743,3 +750,53 @@ def test_empty_tree_with_only_seasons_root_is_tolerated(portrait_root):
     assert season_store.iter_season(2035) == []
     assert season_store.iter_manifest_keys() == []
     assert season_store.list_run_logs(2035) == []
+
+
+# --- audit-c5 F2: approved years are immutable (re-promotion refused; explicit supersede archives) --
+def test_promote_refuses_re_promotion_and_explicit_replace_archives_superseded(portrait_root):
+    write_base("pg9", name="X", source_kind="generated", portrait_id=6001)
+    a1 = season_store.save_attempt("pg9", 2035, {"route": "codex"}, png((10, 10, 10)))
+    first = season_store.promote_approved("pg9", 2035, a1["attempt"])
+    image1_path = season_store.season_portrait_path("pg9", 2035)
+    image1 = image1_path.read_bytes()
+    manifest1_path = season_store.season_manifest_path("pg9", 2035)
+    manifest1_bytes = manifest1_path.read_bytes()
+
+    a2 = season_store.save_attempt("pg9", 2035, {"route": "codex"}, png((200, 0, 0)))
+    with pytest.raises(FileExistsError):
+        season_store.promote_approved("pg9", 2035, a2["attempt"])
+    with pytest.raises(FileExistsError):
+        season_review.mark_attempt(2035, "pg9", "ok", attempt=a2["attempt"])
+    assert image1_path.read_bytes() == image1
+    assert manifest1_path.read_bytes() == manifest1_bytes
+
+    # Explicit replace archives the old approved manifest/image and records supersedes.
+    second = season_store.promote_approved(
+        "pg9", 2035, a2["attempt"],
+        approval={"eyeball": "ok", "note": "deliberate re-review", "approved": True},
+        replace_approved=True)
+    image2 = image1_path.read_bytes()
+    assert image2 == png((200, 0, 0)) and second["attempt"] == a2["attempt"]
+    assert second["supersedes"]["attempt"] == a1["attempt"]
+    assert second["supersedes"]["portrait_sha256"] == hashlib.sha256(image1).hexdigest()
+    superseded = season_store.player_season_dir("pg9", 2035) / "superseded" / "001"
+    assert (superseded / "manifest.json").read_bytes() == manifest1_bytes
+    assert (superseded / "portrait.png").read_bytes() == image1
+    assert season_store.load_manifest("pg9", 2035)["attempt"] == a2["attempt"]
+
+    # A second explicit replacement archives under 002.
+    a3 = season_store.save_attempt("pg9", 2035, {"route": "codex"}, png((0, 200, 0)))
+    third = season_store.promote_approved("pg9", 2035, a3["attempt"], replace_approved=True)
+    assert third["supersedes"]["attempt"] == a2["attempt"]
+    assert (season_store.player_season_dir("pg9", 2035) / "superseded" / "002" /
+            "portrait.png").read_bytes() == image2
+
+    # A later season carrying forward from 2035 refuses replacement even with replace_approved.
+    carried = season_store.record_carry_forward("pg9", 2036, third)
+    assert carried["prior"]["season"] == 2035
+    a4 = season_store.save_attempt("pg9", 2035, {"route": "codex"}, png((1, 2, 3)))
+    with pytest.raises(FileExistsError):
+        season_store.promote_approved("pg9", 2035, a4["attempt"])
+    with pytest.raises(ValueError):
+        season_store.promote_approved("pg9", 2035, a4["attempt"], replace_approved=True)
+    assert image1_path.read_bytes() == png((0, 200, 0))

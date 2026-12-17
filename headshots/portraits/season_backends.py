@@ -1,19 +1,28 @@
 """Seasonal portrait generation backend adapters (SEASONAL_PORTRAIT_PLAN.md
 §2.6, U3).
 
-Route policy (JR's Q-Base/Q-Comfy answers, 2026-12-16):
+Route policy (JR's Q-Base/Q-Comfy answers and the Q-Comfy amendment, JR M-5300):
 
-* ``codex`` — **primary**: the Codex subscription image-tool route
-  (``gpt-image-2.5-sunburst``), driven through a configured external command
-  wrapper. It never calls a remote API directly and never reads a paid API key.
-* ``antigravity`` — **fallback**: the offline Antigravity subscription route
+* Per-pass defaults: **initial base headshot generation** (``kind="base"``) uses
+  ``codex`` subscription image tool (``gpt-image-2.5-sunburst``) primary ->
+  ``antigravity`` subscription fallback. Every **seasonal edit pass**
+  (``jersey``, ``hair``, ``facial_hair``, ``jewelry``, ``age_up``) defaults to
+  **local ComfyUI primary** -> ``antigravity`` subscription fallback only when
+  local is unavailable/fails; edit passes never fall back to Sunburst quota and
+  never use a paid API. An explicit ``route_order``/``backend`` (or config
+  ``route_policy``) override is honored for backcompat.
+* ``codex``: the Codex subscription image-tool route, driven through a
+  configured external command wrapper. It never calls a remote API directly and
+  never reads a paid API key.
+* ``antigravity``: the offline Antigravity subscription route
   (``nano-banana-3``), driven through a configured external command/session
   wrapper. Seed may be recorded or ignored; the review gate is the acceptance
   bar.
-* ``comfyui`` — **optional later**: local ComfyUI REST edit workflow
+* ``comfyui``: local ComfyUI REST edit workflow
   (``/upload/image`` → ``POST /prompt`` → ``GET /history/{id}`` → ``GET /view``)
   with a configured workflow template and node mapping. Disabled unless
-  configured/enabled.
+  configured/enabled; local edit quality/identity preservation is unproven until
+  the U6 PC/ComfyUI sample spike, so Antigravity stays the fallback.
 
 No paid image route is ever called: paid/unsupported route names and any
 config carrying an API-key/token field are refused before any generation. The
@@ -30,10 +39,14 @@ Public interface (plan §2.6)::
                         "antigravity": AntigravityEditBackend,
                         "comfyui": ComfyUIEditBackend}
     PAID_OR_UNSUPPORTED_ROUTES = {"openai", "gemini", "gemini_api", "google", "paid"}
-    DEFAULT_ROUTE_ORDER = ("codex", "antigravity", "comfyui")
+    DEFAULT_ROUTE_ORDER = ("comfyui", "antigravity")  # edit passes
+    DEFAULT_BASE_ROUTE_ORDER = ("codex", "antigravity")  # initial base headshots
+    DEFAULT_ROUTE_POLICY = {"base": ("codex","antigravity"),
+                            "jersey": ("comfyui","antigravity"), ...}
     validate_backend_name(name, *, enabled=None) -> str
     generate_with_fallback(request, *, route_order=None, configs=None,
-                           enabled=None, backend=None) -> (image_bytes, provenance)
+                           enabled=None, backend=None, route_policy=None)
+        -> (image_bytes, provenance)
 
 Command-wrapper protocol (``codex`` and ``antigravity``):
 
@@ -86,6 +99,13 @@ from urllib import request as urlrequest
 
 from PIL import Image
 
+from headshots.portraits.season_policy import (
+    BASE_ROUTE_ORDER,
+    DEFAULT_ROUTE_POLICY,
+    EDIT_ROUTE_ORDER,
+    normalize_route_policy,
+    route_order_for,
+)
 from headshots.portraits.season_prompts import NEGATIVE_LIST, prompt_sha256
 
 #: Subscription image models pinned by Q-Base/Q-Comfy.
@@ -101,9 +121,11 @@ PAID_OR_UNSUPPORTED_ROUTES: frozenset[str] = frozenset({
     "openai", "gemini", "gemini_api", "google", "paid",
 })
 
-#: Default fallback order (§2.6): Codex subscription primary, Antigravity
-#: subscription fallback, local ComfyUI optional later.
-DEFAULT_ROUTE_ORDER: tuple[str, ...] = ("codex", "antigravity", "comfyui")
+#: Default fallback order for seasonal EDIT passes (Q-Comfy amendment): local
+#: ComfyUI primary -> Antigravity subscription fallback, never Sunburst quota.
+DEFAULT_ROUTE_ORDER: tuple[str, ...] = EDIT_ROUTE_ORDER
+#: Default fallback order for initial BASE headshot generation only.
+DEFAULT_BASE_ROUTE_ORDER: tuple[str, ...] = BASE_ROUTE_ORDER
 
 #: Config keys that name credentials or paid API access; any config with one
 #: of these is refused before a backend is constructed or called.
@@ -1374,13 +1396,20 @@ def generate_with_fallback(
     configs: Mapping[str, Mapping[str, Any]] | None = None,
     enabled: Any = None,
     backend: Any = None,
+    route_policy: Any = None,
 ) -> tuple[bytes, dict[str, Any]]:
-    """Generate one portrait pass, falling back along the route order.
+    """Generate one portrait pass, falling back along the per-pass route policy.
 
-    Tries ``route_order`` (default ``DEFAULT_ROUTE_ORDER``: codex → antigravity →
-    comfyui) in order, only calling backends that report themselves available and
-    are not disabled. A backend that is unavailable, raises, times out, or returns
-    an invalid image is recorded in ``attempts`` and the next route is tried.
+    With no explicit ``route_order`` or ``backend``, the default order comes from
+    ``route_policy`` (Q-Comfy amendment): ``kind="base"`` uses codex → antigravity
+    (initial base headshot generation only), while every seasonal edit pass
+    (jersey/hair/facial_hair/jewelry/age_up) uses local comfyui → antigravity,
+    never Sunburst quota. Explicit ``route_order``/``backend`` overrides are
+    honored for backcompat.
+
+    Only backends that report themselves available and are not disabled are
+    called. A backend that is unavailable, raises, times out, or returns an
+    invalid image is recorded in ``attempts`` and the next route is tried.
 
     ``backend`` explicitly selects one route (a name or a backend instance); only
     that backend is used (no fallback) and its name is still validated against
@@ -1397,6 +1426,10 @@ def generate_with_fallback(
     configs_map = configs or {}
     if not isinstance(configs_map, Mapping):
         raise SeasonBackendError("generate_with_fallback: configs must be a mapping")
+    try:
+        policy = normalize_route_policy(route_policy)
+    except ValueError as exc:
+        raise SeasonBackendError(f"generate_with_fallback: {exc}") from None
     # Validate configs keys and request config before any call.
     _validate_config_mapping(request.config, where="request.config")
     for key, cfg in configs_map.items():
@@ -1418,7 +1451,7 @@ def generate_with_fallback(
             )
     else:
         if route_order is None:
-            order = list(DEFAULT_ROUTE_ORDER)
+            order = route_order_for(request.kind, policy)
         else:
             if isinstance(route_order, str):
                 route_order = [route_order]
@@ -1492,6 +1525,10 @@ __all__ = [
     "COMFYUI_DEFAULT_HOST",
     "PAID_OR_UNSUPPORTED_ROUTES",
     "DEFAULT_ROUTE_ORDER",
+    "DEFAULT_BASE_ROUTE_ORDER",
+    "DEFAULT_ROUTE_POLICY",
+    "route_order_for",
+    "normalize_route_policy",
     "PortraitRequest",
     "PortraitBackend",
     "SeasonBackendError",

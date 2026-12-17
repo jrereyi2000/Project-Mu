@@ -88,6 +88,35 @@ PERSON_KINDS = ("canonical_cast", "generated", "cfb_fictional", "real_photo", "r
 #: Populations that are local-only and never release-eligible (§2.1, Q6).
 REAL_PERSON_KINDS = ("real_photo", "real_veteran")
 
+#: Canonical Madden ContractStatus values used by the seasonal eligibility gate (Q-Pop amendment).
+STATUS_ALIASES: dict[str, str] = {
+    "signed": "Signed",
+    "practice_squad": "PracticeSquad",
+    "practicesquad": "PracticeSquad",
+    "practice squad": "PracticeSquad",
+    "practice-squad": "PracticeSquad",
+    "free_agent": "FreeAgent",
+    "freeagent": "FreeAgent",
+    "free agent": "FreeAgent",
+    "free-agent": "FreeAgent",
+    "draft": "Draft",
+    "drafted": "Draft",
+}
+
+
+def normalize_status(value: Any) -> str | None:
+    """Normalize a Madden ContractStatus to its canonical token (``Signed``, ``PracticeSquad``, ...).
+
+    Unknown non-empty values are kept stripped (case preserved) so the gate can still compare them
+    against an explicit ``eligible_statuses`` list. Missing values return ``None``.
+    """
+    if value is None or isinstance(value, bool):
+        return None
+    text = str(value).strip()
+    if not text:
+        return None
+    return STATUS_ALIASES.get(text.lower(), text)
+
 #: Position -> position group (mirrors engines/mock_draft_engine.POSITION_GROUP_MAP and
 #: engines/gm_direction.py's group names; kept local so the context builder has no engine import).
 POSITION_GROUP_MAP: dict[str, str] = {
@@ -519,8 +548,197 @@ def _resolve_personality(personality_source: Any, aliases: list[Any], player: An
     return direct
 
 
+def _team_identifier(value: Any, team_map: Mapping[Any, str] | None = None) -> str | None:
+    """Resolve a team reference (abbr string, 0-based index or mapping) to an upper-case abbr."""
+    mapping = team_map or {}
+    if isinstance(value, Mapping):
+        abbr = _field(value, "abbr", "short_name", "abbreviation", "code", "team_abbr")
+        if abbr not in (None, ""):
+            return str(abbr).strip().upper()
+        index = value.get("team_index", value.get("index"))
+        if index is not None:
+            return _team_identifier(index, mapping)
+        return None
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, int):
+        abbr = mapping.get(value, mapping.get(str(value)))
+        return str(abbr).strip().upper() if abbr not in (None, "") else None
+    text = str(value).strip()
+    if not text:
+        return None
+    if text.isdigit():
+        index = int(text)
+        abbr = mapping.get(index, mapping.get(str(index)))
+        if abbr not in (None, ""):
+            return str(abbr).strip().upper()
+    return text.upper()
+
+
+def resolve_user_team(snapshot: Any, *, season: int | None = None,
+                      explicit: Any = None, team_map: Mapping[Any, str] | None = None) -> str | None:
+    """Resolve the season's user team abbr from config/snapshot metadata (read-only, fail-soft).
+
+    Order: an explicit ``user_team``/``user_teams`` value, snapshot top-level/meta/season/franchise
+    fields, a ``teams[]`` entry flagged user-controlled, or a ``coaches[]`` entry with
+    ``is_user_controlled`` true. Returns ``None`` for a CPU-only season (no user team).
+    """
+    data = snapshot
+    if isinstance(snapshot, (str, Path)):
+        try:
+            data = load_snapshot(snapshot)
+        except (OSError, ValueError):
+            return None
+    mapping = team_map
+    if mapping is None:
+        teams_raw = data.get("teams") if isinstance(data, Mapping) else None
+        mapping = _team_map(teams_raw) if teams_raw is not None else {}
+    value = _team_identifier(explicit, mapping) if explicit not in (None, "") else None
+    if value:
+        return value
+    if not isinstance(data, Mapping):
+        return None
+    containers: list[Mapping[str, Any]] = [data]
+    for key in ("meta", "season", "franchise"):
+        if isinstance(data.get(key), Mapping):
+            containers.append(data[key])
+    for container in containers:
+        for key in ("user_team", "user_team_abbr", "user_team_index", "user_team_id"):
+            if container.get(key) not in (None, ""):
+                resolved = _team_identifier(container.get(key), mapping)
+                if resolved:
+                    return resolved
+        teams_value = container.get("user_teams")
+        if isinstance(teams_value, (list, tuple)):
+            for item in teams_value:
+                resolved = _team_identifier(item, mapping)
+                if resolved:
+                    return resolved
+        elif teams_value not in (None, ""):
+            resolved = _team_identifier(teams_value, mapping)
+            if resolved:
+                return resolved
+    teams_entries = data.get("teams")
+    if isinstance(teams_entries, (list, tuple)):
+        for entry in teams_entries:
+            if not isinstance(entry, Mapping):
+                continue
+            flagged = any(entry.get(flag) is True for flag in (
+                "is_user_controlled", "user_controlled", "controlled_by_user", "is_user_team", "user_team"))
+            if flagged:
+                resolved = _team_identifier(entry, mapping)
+                if resolved:
+                    return resolved
+    for key in ("coaches", "staff"):
+        entries = data.get(key)
+        if not isinstance(entries, (list, tuple)):
+            continue
+        for entry in entries:
+            if isinstance(entry, Mapping) and entry.get("is_user_controlled") is True:
+                resolved = _team_identifier(entry.get("team_index", entry.get("team_abbr")), mapping)
+                if resolved:
+                    return resolved
+    return None
+
+
+def _game_team(game: Mapping[str, Any], side: str, team_map: Mapping[Any, str]) -> str | None:
+    index_key = f"{side}_team_index"
+    if game.get(index_key) not in (None, ""):
+        resolved = _team_identifier(game.get(index_key), team_map)
+        if resolved:
+            return resolved
+    for key in (f"{side}_team", f"{side}", f"{side}_abbr"):
+        if game.get(key) not in (None, ""):
+            resolved = _team_identifier(game.get(key), team_map)
+            if resolved:
+                return resolved
+    return None
+
+
+def _game_in_season(game: Mapping[str, Any], season: int) -> bool:
+    for key in ("calendar_year", "season", "year", "game_year"):
+        raw = game.get(key)
+        if raw is None or isinstance(raw, bool):
+            continue
+        try:
+            return int(raw) == int(season)
+        except (TypeError, ValueError):
+            continue
+    return True
+
+
+def season_schedule_opponents(snapshot: Any, *, season: int, user_team: Any,
+                              team_map: Mapping[Any, str] | None = None) -> dict[str, Any]:
+    """Opponents the user team faces in ``season`` from the snapshot's ``games``/``schedule`` list."""
+    data = snapshot
+    if isinstance(snapshot, (str, Path)):
+        try:
+            data = load_snapshot(snapshot)
+        except (OSError, ValueError):
+            return {"available": False, "opponents": []}
+    if not isinstance(data, Mapping):
+        return {"available": False, "opponents": []}
+    mapping = team_map
+    if mapping is None:
+        teams_raw = data.get("teams")
+        mapping = _team_map(teams_raw) if teams_raw is not None else {}
+    user = _team_identifier(user_team, mapping)
+    if not user:
+        return {"available": False, "opponents": []}
+    raw_games = data.get("games")
+    if raw_games is None:
+        raw_games = data.get("schedule")
+    if isinstance(raw_games, Mapping):
+        raw_games = raw_games.get("games", raw_games.get("schedule"))
+    if not isinstance(raw_games, (list, tuple)):
+        return {"available": False, "opponents": []}
+    opponents: set[str] = set()
+    matched = False
+    for game in raw_games:
+        if not isinstance(game, Mapping) or not _game_in_season(game, season):
+            continue
+        home = _game_team(game, "home", mapping)
+        away = _game_team(game, "away", mapping)
+        if not home or not away:
+            continue
+        if user == home:
+            opponents.add(away)
+            matched = True
+        elif user == away:
+            opponents.add(home)
+            matched = True
+    return {"available": matched, "opponents": sorted(opponents)}
+
+
+def build_season_scope(snapshot: Any, *, season: int, user_team: Any = None,
+                       team_map: Mapping[Any, str] | None = None) -> dict[str, Any]:
+    """Season-level optional schedule filter metadata: user team, opponents and schedule availability."""
+    data = snapshot
+    if isinstance(snapshot, (str, Path)):
+        try:
+            data = load_snapshot(snapshot)
+        except (OSError, ValueError):
+            return {"user_team": None, "opponents": [], "schedule_available": False}
+    mapping = team_map
+    if mapping is None:
+        teams_raw = data.get("teams") if isinstance(data, Mapping) else None
+        mapping = _team_map(teams_raw) if teams_raw is not None else {}
+    resolved = resolve_user_team(data, season=season, explicit=user_team, team_map=mapping)
+    if not resolved:
+        return {"user_team": None, "opponents": [], "schedule_available": False}
+    info = season_schedule_opponents(data, season=season, user_team=resolved, team_map=mapping)
+    return {
+        "user_team": resolved,
+        "opponents": list(info.get("opponents") or []),
+        "schedule_available": bool(info.get("available")),
+    }
+
+
 def build_context(player: Any, *, season: int, personality: Any = None,
-                  base_lookup: Any = None, teams: Any = None) -> dict[str, Any]:
+                  base_lookup: Any = None, teams: Any = None,
+                  season_user_team: str | None = None,
+                  season_opponents: Iterable[str] | None = None,
+                  season_schedule_available: bool = False) -> dict[str, Any]:
     """Build one JSON-serializable context record for one player (fail-soft, read-only)."""
     if season is None:
         raise ValueError("build_context: season is required")
@@ -617,6 +835,14 @@ def build_context(player: Any, *, season: int, personality: Any = None,
     if popularity is None:
         reasons.append("popularity_missing")
 
+    status = normalize_status(_field(player, "status", "contract_status", "roster_status"))
+    weight_raw = _field(player, "weight_lbs", "weight")
+    weight_lbs: int | None = None
+    if weight_raw is not None and not isinstance(weight_raw, bool):
+        weight_value = _number(weight_raw)
+        if weight_value is not None:
+            weight_lbs = int(weight_value)
+
     canonical_slug = _canonical_slug(player, player_key, name)
     explicit_kind = _field(player, "person_kind", "population")
     if canonical_slug is not None or (isinstance(explicit_kind, str) and explicit_kind.strip().lower() == "canonical_cast"):
@@ -667,6 +893,8 @@ def build_context(player: Any, *, season: int, personality: Any = None,
         "age": age,
         "overall": overall,
         "popularity": popularity,
+        "status": status,
+        "weight_lbs": weight_lbs,
         "personality": personality_record,
         "person_kind": person_kind,
         "release_eligible": release_eligible,
@@ -675,6 +903,9 @@ def build_context(player: Any, *, season: int, personality: Any = None,
         "base_metadata": base_metadata,
         "portrait_id": portrait_id,
         "team_index": team_index,
+        "season_user_team": season_user_team,
+        "season_opponents": sorted({str(item).upper() for item in (season_opponents or []) if str(item).strip()}),
+        "season_schedule_available": bool(season_schedule_available),
         "canonical": canonical_slug is not None or person_kind == "canonical_cast",
         "canonical_slug": canonical_slug,
         "season": season_int,
@@ -691,10 +922,13 @@ def build_context(player: Any, *, season: int, personality: Any = None,
 
 
 def build_contexts(snapshot: Any, *, season: int, personality: Any = None,
-                   base_lookup: Any = None) -> list[dict[str, Any]]:
+                   base_lookup: Any = None, user_team: Any = None) -> list[dict[str, Any]]:
     """Build one context record per player of a snapshot (dict, list or JSON file path)."""
-    players, teams = _snapshot_players(snapshot)
+    data = load_snapshot(snapshot) if isinstance(snapshot, (str, Path)) else snapshot
+    players, teams = _snapshot_players(data)
     team_lookup = _team_map(teams) if teams is not None else None
+    scope = build_season_scope(data, season=season, user_team=user_team,
+                               team_map=team_lookup or {}) if isinstance(data, (Mapping, list)) else {}
     personality_rows = personality
     if isinstance(personality, (str, Path)):
         personality_rows = load_personality_rows(personality)
@@ -703,5 +937,8 @@ def build_contexts(snapshot: Any, *, season: int, personality: Any = None,
         contexts.append(build_context(
             player, season=season, personality=personality_rows,
             base_lookup=base_lookup, teams=team_lookup,
+            season_user_team=scope.get("user_team"),
+            season_opponents=scope.get("opponents"),
+            season_schedule_available=bool(scope.get("schedule_available")),
         ))
     return contexts

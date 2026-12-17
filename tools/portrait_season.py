@@ -61,7 +61,8 @@ def _parser() -> argparse.ArgumentParser:
     plan_cmd.add_argument("--limit", type=_nonnegative_int, default=None, metavar="N",
                           help="cap the selected players")
     plan_cmd.add_argument("--route-order", default=None, metavar="ROUTES",
-                          help="comma-separated backend route order")
+                          help="explicit comma-separated backend route order override (defaults per pass: "
+                               "base -> codex,antigravity; edits -> comfyui,antigravity)")
     plan_cmd.add_argument("--dry-run", action="store_true",
                           help="print the plan; write nothing")
     plan_cmd.add_argument("--force-replan", action="store_true",
@@ -73,11 +74,13 @@ def _parser() -> argparse.ArgumentParser:
     run_cmd.add_argument("--season", required=True, metavar="N")
     run_cmd.add_argument("--only", action="append", default=None, metavar="KEYS")
     run_cmd.add_argument("--limit", type=_nonnegative_int, default=None, metavar="N")
-    run_cmd.add_argument("--backend", default=None, metavar="NAME",
-                         help="explicit backend route (codex, antigravity, comfyui)")
+    run_cmd.add_argument("--backend", "--route", dest="backend", default=None, metavar="NAME",
+                         help="explicit backend route override for every pass (codex, antigravity, comfyui); "
+                              "defaults are per-pass: base -> codex/antigravity, edits -> comfyui/antigravity")
     run_cmd.add_argument("--backend-config", default=None, metavar="FILE|JSON",
                          help="backend config as a JSON object or JSON file")
-    run_cmd.add_argument("--route-order", default=None, metavar="ROUTES")
+    run_cmd.add_argument("--route-order", default=None, metavar="ROUTES",
+                         help="explicit comma-separated backend route order override for every pass")
     run_cmd.add_argument("--config", default=None, metavar="FILE|JSON")
     run_cmd.add_argument("--dry-run", action="store_true",
                          help="report planned/skipped players; call no backend and write nothing")
@@ -110,6 +113,10 @@ def _parser() -> argparse.ArgumentParser:
     choice.add_argument("--reject", dest="verdict", action="store_const", const="reject")
     mark_cmd.add_argument("--note", default=None, metavar="TEXT")
     mark_cmd.add_argument("--attempt", default=None, metavar="NN")
+    mark_cmd.add_argument("--replace-approved", action="store_true",
+                          help="deliberately supersede an already approved year (archives the prior "
+                               "approved manifest/image under superseded/; refused if a later season "
+                               "depends on it)")
 
     status_cmd = commands.add_parser("status", help="print season ledger counts and per-key state")
     status_cmd.add_argument("--season", required=True, metavar="N")
@@ -133,7 +140,8 @@ def _print_run_report(report) -> None:
           f"skipped_resume {counts['skipped_resume']} · "
           f"skipped_failed {counts['skipped_failed']} · "
           f"carry_forward {counts['carry_forward']} · needs_base {counts['needs_base']} · "
-          f"unchanged {counts['unchanged']} · blocked {counts['blocked']}")
+          f"unchanged {counts['unchanged']} · blocked {counts['blocked']} · "
+          f"ineligible {counts.get('ineligible', 0)}")
     for row in report.get("results") or []:
         line = f"  {row.get('status')} {row.get('key')}"
         if row.get("attempt") is not None:
@@ -155,7 +163,8 @@ def _cmd_plan(args: argparse.Namespace) -> int:
     if args.personality is not None and not Path(args.personality).expanduser().is_file():
         raise SeasonRunnerError(f"--personality file not found: {args.personality}")
     contexts = season_context.build_contexts(
-        args.snapshot, season=number, personality=args.personality)
+        args.snapshot, season=number, personality=args.personality,
+        user_team=(cfg or {}).get("user_team"))
     plan = season_runner.build_season_plan(
         number,
         contexts,
@@ -188,7 +197,8 @@ def _cmd_run(args: argparse.Namespace) -> int:
         if args.personality is not None and not Path(args.personality).expanduser().is_file():
             raise SeasonRunnerError(f"--personality file not found: {args.personality}")
         contexts = season_context.build_contexts(
-            args.snapshot, season=number, personality=args.personality)
+            args.snapshot, season=number, personality=args.personality,
+            user_team=(cfg or {}).get("user_team"))
         plan = season_runner.build_season_plan(
             number,
             contexts,
@@ -241,7 +251,8 @@ def _cmd_review(args: argparse.Namespace) -> int:
 def _cmd_mark(args: argparse.Namespace) -> int:
     number = season_store.validate_season(args.season)
     result = season_review.mark_attempt(
-        number, args.key, args.verdict, args.note, attempt=args.attempt)
+        number, args.key, args.verdict, args.note, attempt=args.attempt,
+        replace_approved=bool(getattr(args, "replace_approved", False)))
     if args.verdict == "ok":
         print(f"{result.get('player_key')}: approved attempt {result.get('attempt')} "
               f"season {number} (portrait_sha256={result.get('portrait_sha256')})")

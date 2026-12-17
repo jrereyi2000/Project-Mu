@@ -605,16 +605,17 @@ def test_season_source_refuses_bad_dds_shared_asset_and_bad_season_column(
     assert not build_root.exists()
 
 
-def test_season_source_accepts_a_manifest_without_the_season_column_and_validates_source(
+def test_season_source_refuses_a_manifest_without_the_season_column_and_validates_source(
         dds_root, build_root, tmp_path):
     pack = _write_season_pack(dds_root, 2035, [(6001, "6001.dds", "Alpha One")],
                               include_season=False)
     (pack / "6001.dds").write_bytes(_dds())
     library = _write_library(tmp_path / "library.json")
 
-    report = portrait_pack.build_pack(2035, library, source="season", dds_root=dds_root,
-                                      build_root=build_root)
-    assert report["ops"] == 1
+    with pytest.raises(portrait_pack.PortraitPackError, match="no 'season' column"):
+        portrait_pack.build_pack(2035, library, source="season", dds_root=dds_root,
+                                 build_root=build_root)
+    assert not build_root.exists()
 
     with pytest.raises(portrait_pack.PortraitPackError, match="unknown pack source"):
         portrait_pack.build_pack(2035, library, source="bogus", dds_root=dds_root,
@@ -668,3 +669,40 @@ def test_season_source_never_builds_or_installs_a_pack(dds_root, build_root, tmp
     assert not list(build_root.rglob("*.fbmod"))
     assert sorted(path.name for path in (build_root / "portrait_pack_season_2035").iterdir()) == [
         "recipe.json", "work"]
+
+
+# --- audit-c5 F4: a --local-only seasonal install needs an explicit local_only build ---------------
+def test_season_source_local_only_marker_requires_flag_and_marks_recipe(dds_root, build_root, tmp_path):
+    pack = _write_season_pack(dds_root, 2035, [(6001, "6001.dds", "Alpha One")])
+    (pack / "6001.dds").write_bytes(_dds())
+    library = _write_library(tmp_path / "library.json")
+    marker = pack / portrait_pack.LOCAL_ONLY_MARKER
+    marker.write_text("local_only=1\nseason=2035\n", encoding="utf-8")
+
+    with pytest.raises(portrait_pack.PortraitPackError, match="local-only"):
+        portrait_pack.build_pack(2035, library, source="season", dds_root=dds_root,
+                                 build_root=build_root)
+    assert not build_root.exists()
+
+    report = portrait_pack.build_pack(2035, library, source="season", dds_root=dds_root,
+                                      build_root=build_root, local_only=True)
+    assert report["local_only"] is True
+    recipe = json.loads(Path(report["recipe"]).read_text(encoding="utf-8"))
+    assert recipe["local_only"] is True
+    assert "(local only)" in recipe["title"].lower()
+    assert recipe["season_source"] == "season" and len(recipe["ops"]) == 1
+
+    # Switching an existing recipe's local_only state is refused rather than silently changing it.
+    marker.unlink()
+    with pytest.raises(portrait_pack.PortraitPackError, match="local_only"):
+        portrait_pack.build_pack(2035, library, source="season", dds_root=dds_root,
+                                 build_root=build_root)
+
+    # A normal eligible-only pack (no marker) still builds unchanged and carries no local_only flag.
+    pack2 = _write_season_pack(dds_root, 2036, [(6001, "6001.dds", "Alpha One")])
+    (pack2 / "6001.dds").write_bytes(_dds())
+    normal = portrait_pack.build_pack(2036, library, source="season", dds_root=dds_root,
+                                      build_root=build_root)
+    assert normal["local_only"] is False
+    recipe2 = json.loads(Path(normal["recipe"]).read_text(encoding="utf-8"))
+    assert "local_only" not in recipe2

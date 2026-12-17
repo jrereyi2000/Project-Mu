@@ -468,7 +468,8 @@ def test_codex_primary_fake_command_returns_rgba_newest_and_meters(tmp_path):
     assert backend.available(config) is True
     assert backend.model_for(config) == "gpt-image-2.5-sunburst"
     request = make_request(tmp_path)
-    data, provenance = sb.generate_with_fallback(request, configs={"codex": config})
+    data, provenance = sb.generate_with_fallback(
+        request, route_order=["codex"], configs={"codex": config})
     fmt, mode, size, pixel = image_info(data)
     assert fmt == "PNG" and mode == "RGBA"
     assert pixel == (22, 33, 44, 255)
@@ -505,7 +506,8 @@ def test_codex_exact_output_path_and_resize_option(tmp_path):
     request = sb.PortraitRequest(
         kind="hair", prompt="Edit hair only.", ref_images=[], size=(64, 80), seed=5,
     )
-    data, prov = sb.generate_with_fallback(request, configs={"codex": config})
+    data, prov = sb.generate_with_fallback(
+        request, route_order=["codex"], configs={"codex": config})
     fmt, mode, size, pixel = image_info(data)
     assert fmt == "PNG" and mode == "RGBA"
     assert size == (64, 80)
@@ -613,7 +615,7 @@ def test_no_paid_env_keys_read_used_or_forwarded(tmp_path, monkeypatch):
     guard = GuardedEnv(env_data, set(paid))
     monkeypatch.setattr(os, "environ", guard)
     data, prov = sb.generate_with_fallback(
-        make_request(tmp_path), configs={"codex": config},
+        make_request(tmp_path), route_order=["codex"], configs={"codex": config},
     )
     assert prov["route"] == "codex"
     # The sentinel values are untouched and were never indexed/read.
@@ -978,9 +980,17 @@ def test_fallback_order_codex_to_antigravity_to_comfyui_only_when_enabled(tmp_pa
         f"p.write_bytes(base64.b64decode({base64.b64encode(png_bytes(color=(66, 77, 88, 255))).decode()!r}))\n",
     )
     agy_cfg = {"command": script_command(agy_script), "out_dir": str(agy_out), "timeout": 5}
-    # 1) codex fails -> antigravity succeeds, comfyui not configured so not reached.
-    data, prov = sb.generate_with_fallback(
+    # 0) Default edit policy is local comfyui -> antigravity; codex is never tried for a hair edit.
+    data0, prov0 = sb.generate_with_fallback(
         make_request(tmp_path), configs={"codex": codex_cfg, "antigravity": agy_cfg},
+    )
+    assert prov0["route"] == "antigravity"
+    assert [a["route"] for a in prov0["attempts"]] == ["comfyui", "antigravity"]
+    assert prov0["attempts"][0]["ok"] is False and prov0["attempts"][0].get("error")
+    # 1) explicit legacy route_order: codex fails -> antigravity succeeds.
+    data, prov = sb.generate_with_fallback(
+        make_request(tmp_path), route_order=["codex", "antigravity"],
+        configs={"codex": codex_cfg, "antigravity": agy_cfg},
     )
     assert image_info(data)[3] == (66, 77, 88, 255)
     assert prov["route"] == "antigravity"
@@ -989,7 +999,7 @@ def test_fallback_order_codex_to_antigravity_to_comfyui_only_when_enabled(tmp_pa
     assert prov["attempts"][0]["ok"] is False and prov["attempts"][0].get("error")
     assert prov["attempts"][1] == {"route": "antigravity", "ok": True}
 
-    # 2) codex + antigravity fail, comfyui configured and enabled -> comfyui used.
+    # 2) default edit pass with local comfyui configured succeeds via comfyui; codex/antigravity untouched.
     state = FakeComfyState(view_bytes=png_bytes(color=(9, 9, 8, 255)))
     agy_fail_cfg = {"command": script_command(fail_script), "out_dir": str(agy_out), "timeout": 5}
     with fake_comfy_server(state) as host:
@@ -997,14 +1007,21 @@ def test_fallback_order_codex_to_antigravity_to_comfyui_only_when_enabled(tmp_pa
             "host": host, "workflow": comfy_workflow(),
             "node_map": {"positive": "2", "output": "5"}, "timeout": 2, "poll": 0.02,
         }
-        data2, prov2 = sb.generate_with_fallback(
+        data_default, prov_default = sb.generate_with_fallback(
             make_request(tmp_path),
+            configs={"codex": codex_cfg, "antigravity": agy_fail_cfg, "comfyui": comfy_cfg},
+        )
+        assert prov_default["route"] == "comfyui"
+        assert [a["route"] for a in prov_default["attempts"]] == ["comfyui"]
+        assert state.prompts  # comfyui actually called
+        # explicit legacy route_order still tries codex -> antigravity -> comfyui.
+        data2, prov2 = sb.generate_with_fallback(
+            make_request(tmp_path), route_order=["codex", "antigravity", "comfyui"],
             configs={"codex": codex_cfg, "antigravity": agy_fail_cfg, "comfyui": comfy_cfg},
         )
         assert prov2["route"] == "comfyui"
         assert [a["route"] for a in prov2["attempts"]] == ["codex", "antigravity", "comfyui"]
-        assert state.prompts  # comfyui actually called
-        # 3) comfyui disabled via enabled gate -> never called, all fail.
+        # 3) comfyui disabled via enabled gate -> never called; antigravity fail -> error, no codex fallback.
         state.prompts.clear()
         with pytest.raises(sb.SeasonBackendError) as exc:
             sb.generate_with_fallback(
@@ -1014,12 +1031,14 @@ def test_fallback_order_codex_to_antigravity_to_comfyui_only_when_enabled(tmp_pa
             )
         assert not state.prompts
         assert {a["route"]: a for a in exc.value.attempts}["comfyui"]["error"] == "disabled"
-        # 4) comfyui without config is unavailable and never called.
+        assert not any(a["route"] == "codex" for a in exc.value.attempts)
+        # 4) comfyui without config is unavailable and never called; codex not tried for an edit.
         with pytest.raises(sb.SeasonBackendError) as exc2:
             sb.generate_with_fallback(
                 make_request(tmp_path), configs={"codex": codex_cfg, "antigravity": agy_fail_cfg},
             )
         assert {a["route"]: a for a in exc2.value.attempts}["comfyui"]["error"] == "backend unavailable"
+        assert not any(a["route"] == "codex" for a in exc2.value.attempts)
 
     # 5) comfyui configured but disabled by default? A config with workflow is enabled
     # unless enabled: False. An explicitly false config is skipped.
@@ -1083,7 +1102,8 @@ def test_explicit_backend_selection_honored_and_no_fallback(tmp_path):
 
 def test_paid_route_names_and_configs_refused_before_any_call(tmp_path):
     assert sb.PAID_OR_UNSUPPORTED_ROUTES == {"openai", "gemini", "gemini_api", "google", "paid"}
-    assert sb.DEFAULT_ROUTE_ORDER == ("codex", "antigravity", "comfyui")
+    assert sb.DEFAULT_ROUTE_ORDER == ("comfyui", "antigravity")
+    assert sb.DEFAULT_BASE_ROUTE_ORDER == ("codex", "antigravity")
     assert set(sb.BACKEND_REGISTRY) == {"codex", "antigravity", "comfyui"}
     marker = tmp_path / "marker.txt"
     script = write_script(
@@ -1161,3 +1181,59 @@ def test_source_level_no_paid_imports_and_no_legacy_generator():
     assert "generate_headshot" not in source
     assert "make_headshot" not in source
     assert "generate_rookie_headshots" not in source
+
+
+# --- Amendment B: per-pass route policy (Q-Comfy; base -> codex, edits -> comfyui) ---------------
+def test_default_route_policy_uses_codex_only_for_base_and_comfyui_for_all_edits(tmp_path):
+    assert sb.DEFAULT_ROUTE_ORDER == ("comfyui", "antigravity")
+    assert sb.DEFAULT_BASE_ROUTE_ORDER == ("codex", "antigravity")
+    assert sb.DEFAULT_ROUTE_POLICY["base"] == ("codex", "antigravity")
+    for kind in ("jersey", "hair", "facial_hair", "jewelry", "age_up"):
+        assert sb.DEFAULT_ROUTE_POLICY[kind] == ("comfyui", "antigravity")
+        assert sb.route_order_for(kind) == ["comfyui", "antigravity"]
+    assert sb.route_order_for("base") == ["codex", "antigravity"]
+
+    codex_out = tmp_path / "codex_out"
+    agy_out = tmp_path / "agy_out"
+    codex_out.mkdir()
+    agy_out.mkdir()
+    fail_script = write_script(tmp_path, "fail.py", "import sys\nsys.exit(4)\n")
+    codex_fail = {"command": script_command(fail_script), "out_dir": str(codex_out), "timeout": 5}
+    agy_script = write_script(
+        tmp_path, "agy_ok.py",
+        "import os, pathlib, base64\n"
+        "p = pathlib.Path(os.environ['MU_PORTRAIT_OUT_DIR']) / 'out.png'\n"
+        f"p.write_bytes(base64.b64decode({base64.b64encode(png_bytes(color=(11, 22, 33, 255))).decode()!r}))\n",
+    )
+    agy_cfg = {"command": script_command(agy_script), "out_dir": str(agy_out), "timeout": 5}
+    configs = {"codex": codex_fail, "antigravity": agy_cfg}
+
+    # Base headshot generation: codex primary fails -> antigravity fallback.
+    base_request = sb.PortraitRequest(
+        kind="base", prompt="Create a clean media-day headshot.", ref_images=[],
+    )
+    _, base_prov = sb.generate_with_fallback(base_request, configs=configs)
+    assert base_prov["route"] == "antigravity"
+    assert [a["route"] for a in base_prov["attempts"]] == ["codex", "antigravity"]
+
+    # Edit passes never try codex by default: comfyui unavailable -> antigravity.
+    for kind in ("jersey", "hair", "facial_hair", "jewelry", "age_up"):
+        edit_request = sb.PortraitRequest(
+            kind=kind, prompt=f"Edit {kind} only.", ref_images=[png_bytes()],
+        )
+        _, prov = sb.generate_with_fallback(edit_request, configs=configs)
+        assert prov["route"] == "antigravity", kind
+        assert [a["route"] for a in prov["attempts"]] == ["comfyui", "antigravity"], kind
+        assert not any(a["route"] == "codex" for a in prov["attempts"])
+
+    # Explicit route_policy override per pass is honored (backcompat/custom config).
+    _, custom = sb.generate_with_fallback(
+        sb.PortraitRequest(kind="hair", prompt="Edit hair only.", ref_images=[png_bytes()]),
+        configs=configs, route_policy={"edits": ["antigravity"], "base": ["antigravity"]},
+    )
+    assert custom["route"] == "antigravity"
+    assert [a["route"] for a in custom["attempts"]] == ["antigravity"]
+    # Paid route in route_policy is refused before any call.
+    with pytest.raises(sb.SeasonBackendError):
+        sb.generate_with_fallback(
+            base_request, configs=configs, route_policy={"base": ["openai"]})

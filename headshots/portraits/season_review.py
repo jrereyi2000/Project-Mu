@@ -24,6 +24,7 @@ import html
 import io
 import json
 import os
+import tempfile as tempfile_mod
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator, Mapping
@@ -438,9 +439,20 @@ def build_review_sheet(
         f"{body}\n</body>\n</html>\n"
     )
     target.parent.mkdir(parents=True, exist_ok=True)
-    temp = target.with_name(target.name + ".tmp")
-    temp.write_text(document, encoding="utf-8")
-    os.replace(temp, target)
+    fd, temp_name = tempfile_mod.mkstemp(prefix=target.name + ".", suffix=".tmp", dir=str(target.parent))
+    temp = Path(temp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(document)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temp, target)
+    except BaseException:
+        try:
+            temp.unlink()
+        except OSError:
+            pass
+        raise
     return target
 
 
@@ -452,8 +464,13 @@ def mark_attempt(
     note: str | None = None,
     *,
     attempt: int | str | None = None,
+    replace_approved: bool = False,
 ) -> dict[str, Any]:
-    """Promote one attempt (``ok``) or reject one attempt (``reject``); invalid input changes nothing."""
+    """Promote one attempt (``ok``) or reject one attempt (``reject``); invalid input changes nothing.
+
+    ``replace_approved=True`` is the explicit deliberate re-promotion of an already approved year
+    (archives the old approved files under ``superseded/`` and refuses if a later season depends on it).
+    """
     if verdict not in VERDICTS:
         raise ValueError(f"mark_attempt: verdict must be 'ok' or 'reject', not {verdict!r}")
     number = season_store.validate_season(season)
@@ -471,7 +488,8 @@ def mark_attempt(
         approval = {"eyeball": "ok", "note": "" if note is None else str(note),
                     "approved": True}
         return season_store.promote_approved(
-            valid_key, number, attempt_number, approval=approval)
+            valid_key, number, attempt_number, approval=approval,
+            replace_approved=bool(replace_approved))
     # reject: record qa.eyeball on that attempt only; approved season files stay untouched.
     if attempt_number is None:
         attempts = season_store.list_attempts(valid_key, number)

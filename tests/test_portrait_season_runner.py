@@ -59,6 +59,13 @@ CLEAN_STATE = {
 def portrait_root(tmp_path, monkeypatch):
     root = tmp_path / "portraits"
     monkeypatch.setenv("MU_PORTRAIT_DIR", str(root))
+    donor_root = tmp_path / "donors"
+    for team in ("CAR", "PHI"):
+        folder = donor_root / team
+        folder.mkdir(parents=True, exist_ok=True)
+        for tier in ("tier1_speed", "tier2_skill", "tier3_power", "tier4_edge", "tier5_lineman"):
+            (folder / f"{tier}_base.png").write_bytes(png((90, 60, 30)))
+    monkeypatch.setenv("MU_DONOR_DIR", str(donor_root))
     return root
 
 
@@ -90,6 +97,7 @@ def player(pgid=1325, *, name="Jalen Coker", position="WR", team="CAR", jersey=1
         "age": age,
         "overall": overall,
         "popularity": popularity,
+        "status": "Signed",
         "person_kind": person_kind,
         "appearance": {"portrait_id": portrait_id},
     }
@@ -338,7 +346,7 @@ def test_run_writes_attempt_provenance_and_never_approves(portrait_root):
     image_path = season_store.attempt_dir("pg1325", 2035, 1) / "portrait.png"
     assert image_path.read_bytes() == output_png
     assert attempt["portrait_sha256"] == hashlib.sha256(output_png).hexdigest()
-    assert attempt["route"] == "codex" and attempt["backend"] == "codex"
+    assert attempt["route"] == "comfyui" and attempt["backend"] == "comfyui"
     assert attempt["model"] and attempt["seed"] is not None
     record = season_store.load_plan(2035)["players"][0]
     assert attempt["seed"] == record["seed"]
@@ -426,7 +434,7 @@ def test_resume_skips_completed_attempts_and_approved_players_until_rerun(portra
     # --no-resume ignores a completed attempt and makes the next one (fresh player/season).
     write_base("pg1400", name="No Resume", pgid=1400, portrait_id=6100)
     season_runner.build_season_plan(
-        2036, contexts_for([player(1400, name="No Resume")], season=2036),
+        2036, contexts_for([player(1400, name="No Resume", portrait_id=6100)], season=2036),
         config=FAST_HAIR_CONFIG)
     season_runner.run_season(2036, generate=gen((60, 60, 60)))
     assert season_store.load_attempt("pg1400", 2036, 1)["error"] is None
@@ -483,7 +491,8 @@ def test_retry_failed_only_with_retry_failed_or_rerun(portrait_root):
 def test_per_player_failure_does_not_abort_season_and_records_error_attempt(portrait_root):
     write_base("pg1001", name="First Player", pgid=1001, portrait_id=7001)
     write_base("pg1002", name="Second Player", pgid=1002, portrait_id=7002)
-    players = [player(1001, name="First Player"), player(1002, name="Second Player")]
+    players = [player(1001, name="First Player", portrait_id=7001),
+               player(1002, name="Second Player", portrait_id=7002)]
     make_plan(players)
     call_count = {"n": 0}
 
@@ -540,8 +549,9 @@ def test_multi_pass_chain_orders_passes_and_records_each_pass_provenance(portrai
     report = season_runner.run_season(2035, generate=gen)
     assert report["counts"]["ran"] == 1
     assert [req.kind for req in requests] == ["jersey", "hair"]
-    assert requests[0].ref_images == [base_png]
-    assert requests[1].ref_images[0] == base_png and requests[1].ref_images[-1] == outputs[0]
+    donor_bytes = Path(record["donor_plate"]["path"]).read_bytes()
+    assert requests[0].ref_images == [base_png, donor_bytes]
+    assert requests[1].ref_images == [outputs[0]]
     attempt = season_store.load_attempt("pg1325", 2035, 1)
     assert [entry["kind"] for entry in attempt["passes"]] == ["jersey", "hair"]
     assert attempt["passes"][0]["sha256"] == hashlib.sha256(outputs[0]).hexdigest()
@@ -575,8 +585,9 @@ def test_fallback_route_and_backend_provenance_recorded_with_fake_backend(portra
     prov = attempt["passes"][0]
     assert prov["route"] == "antigravity" and prov["backend"] == "antigravity"
     assert prov["model"] == season_backends.ANTIGRAVITY_MODEL
-    assert any(a.get("route") == "codex" and not a.get("ok") for a in prov["attempts"])
+    assert any(a.get("route") == "comfyui" and not a.get("ok") for a in prov["attempts"])
     assert any(a.get("route") == "antigravity" and a.get("ok") for a in prov["attempts"])
+    assert not any(a.get("route") == "codex" for a in prov["attempts"])
     assert (season_store.attempt_dir("pg1325", 2035, 1) / "portrait.png").read_bytes() == \
         png((70, 60, 50))
 
@@ -800,10 +811,15 @@ def test_mark_ok_promotes_chosen_or_latest_attempt_atomically(portrait_root):
     assert season_store.load_manifest("pg1325", 2035)["attempt"] == 1
     assert not list(season_store.player_season_dir("pg1325", 2035).glob("*.tmp"))
 
-    # Latest successful attempt when --attempt is omitted.
-    approved2 = season_review.mark_attempt(2035, "pg1325", "ok")
+    # Latest successful attempt when --attempt is omitted; approved years are immutable so a second
+    # promotion is refused unless replace_approved=True is explicit.
+    with pytest.raises(FileExistsError):
+        season_review.mark_attempt(2035, "pg1325", "ok")
+    assert season_store.season_portrait_path("pg1325", 2035).read_bytes() == first_png
+    approved2 = season_review.mark_attempt(2035, "pg1325", "ok", replace_approved=True)
     assert approved2["attempt"] == 2
     assert approved2["portrait_sha256"] == hashlib.sha256(second_png).hexdigest()
+    assert approved2["supersedes"]["attempt"] == 1
     assert season_store.season_portrait_path("pg1325", 2035).read_bytes() == second_png
     assert season_store.latest_approved("pg1325", 2035)["attempt"] == 2
     # Base manifest and portrait_id never change.
@@ -1213,3 +1229,194 @@ def test_no_pack_build_install_or_paid_client_imports_in_new_modules():
         assert "portrait_pack" not in source
         assert "mod_builder" not in source
         assert "GEMINI_API_KEY" not in source
+
+
+# --- late amendments: Q-Pop eligibility gate and Q-Comfy per-pass routing ------------------------
+def test_eligibility_gate_skips_non_signed_and_below_overall_in_plan_and_run(portrait_root):
+    for pgid in (1101, 1102, 1103, 1104, 1105, 1106):
+        write_base(f"pg{pgid}", name=f"Player {pgid}", pgid=pgid, portrait_id=6001)
+    players = [
+        player(1101, name="Signed Star", status="Signed", overall=84),
+        player(1102, name="Free Agent", status="FreeAgent", overall=95),
+        player(1103, name="Practice Squad", status="PracticeSquad", overall=95),
+        player(1104, name="Draft Prospect", status="Draft", overall=95),
+        player(1105, name="Signed Low", status="Signed", overall=74),
+        player(1106, name="Signed Floor", status="Signed", overall=75),
+    ]
+    plan = make_plan(players, dry_run=True)
+    assert plan["config"]["eligible_statuses"] == ["Signed"]
+    assert plan["config"]["min_overall"] == 75
+    assert plan["config"]["opponent_schedule_filter"] is False
+    assert plan["eligibility_config"] == {
+        "eligible_statuses": ["Signed"], "min_overall": 75,
+        "opponent_schedule_filter": False, "user_team": None,
+        "opponent_teams": None, "eligible_teams": None,
+    }
+    records = {rec["player_key"]: rec for rec in plan["players"]}
+    assert records["pg1101"]["eligible"] is True and records["pg1101"]["passes"]
+    assert records["pg1106"]["eligible"] is True and records["pg1106"]["passes"]
+    for key, reason in (("pg1102", "status_not_eligible"), ("pg1103", "status_not_eligible"),
+                        ("pg1104", "status_not_eligible"), ("pg1105", "overall_below_min")):
+        rec = records[key]
+        assert rec["eligible"] is False and rec["ineligible"] is True
+        assert rec["passes"] == [] and rec["prompts"] == [] and rec["rendered_prompts"] == []
+        assert reason in rec["eligibility"]["reasons"]
+    assert plan["counts"]["ineligible"] == 4
+    assert plan["counts"]["eligible"] == 2
+
+    # Live run: ineligible players are reported and never get attempts or generation calls.
+    make_plan(players)
+    calls: list = []
+    report = season_runner.run_season(
+        2035, generate=lambda request: calls.append(request) or png((9, 9, 9)))
+    statuses = {row["key"]: row["status"] for row in report["results"]}
+    assert statuses["pg1101"] == "ran" and statuses["pg1106"] == "ran"
+    for key in ("pg1102", "pg1103", "pg1104", "pg1105"):
+        assert statuses[key] == season_runner.STATUS_INELIGIBLE
+        assert season_store.list_attempts(key, 2035) == []
+    assert report["counts"]["ineligible"] == 4 and report["counts"]["ran"] == 2
+    assert len(calls) == 2
+    # --only on an ineligible key still plans/runs nothing.
+    again = season_runner.run_season(
+        2035, only=["pg1102"], generate=lambda r: (_ for _ in ()).throw(AssertionError("no call")))
+    assert again["results"][0]["status"] == season_runner.STATUS_INELIGIBLE
+
+
+def test_eligibility_optional_schedule_filter_and_cpu_fallback_in_plan_records(portrait_root):
+    for pgid in (1, 2, 3):
+        write_base(f"pg{pgid}", name=f"Player {pgid}", pgid=pgid, portrait_id=6001)
+    base_players = [
+        player(1, name="CAR One", team="CAR", jersey=9),
+        player(2, name="PHI Two", team="PHI", jersey=1),
+        player(3, name="DAL Three", team="DAL", jersey=4),
+    ]
+    snapshot = {
+        "players": base_players,
+        "teams": [{"team_index": 0, "abbr": "CAR"}, {"team_index": 1, "abbr": "PHI"},
+                  {"team_index": 2, "abbr": "DAL"}],
+        "games": [{"calendar_year": 2035, "home_team_index": 0, "away_team_index": 1}],
+        "user_team": "CAR",
+    }
+    filter_cfg = {**FAST_HAIR_CONFIG, "opponent_schedule_filter": True}
+    ctxs = season_context.build_contexts(snapshot, season=2035)
+    filtered = season_runner.build_season_plan(2035, ctxs, config=filter_cfg, dry_run=True)
+    records = {rec["player_key"]: rec for rec in filtered["players"]}
+    assert records["pg1"]["eligible"] is True and records["pg2"]["eligible"] is True
+    assert records["pg3"]["eligible"] is False
+    assert records["pg3"]["eligibility"]["team_filter_source"] == "user_schedule"
+    assert records["pg3"]["eligibility"]["allowed_teams"] == ["CAR", "PHI"]
+    assert "team_not_in_scope" in records["pg3"]["eligibility"]["reasons"]
+    # CPU-only season (no user team): all-teams fallback.
+    cpu = season_runner.build_season_plan(
+        2035, season_context.build_contexts({**snapshot, "user_team": None}, season=2035),
+        config=filter_cfg, dry_run=True)
+    assert all(rec["eligible"] for rec in cpu["players"])
+    assert all(rec["eligibility"]["team_filter_source"] == "all_teams_fallback_no_user_team"
+               for rec in cpu["players"])
+
+
+def test_route_policy_defaults_in_plan_and_explicit_route_override_backcompat(portrait_root):
+    write_base("pg1325", name="Jalen Coker", pgid=1325, portrait_id=6001)
+    plan = make_plan([player(1325)], dry_run=True)
+    assert plan["route_policy"]["base"] == ["codex", "antigravity"]
+    assert plan["route_policy"]["hair"] == ["comfyui", "antigravity"]
+    assert plan["route_override"] is False
+    record = plan["players"][0]
+    assert record["prompts"][0]["route_order"] == ["comfyui", "antigravity"]
+    assert record["route_policy"]["base"] == ["codex", "antigravity"]
+
+    # Explicit --route-order override is stored and honored for every pass (backcompat).
+    overridden = make_plan([player(1325)], dry_run=True, route_order="codex,antigravity")
+    assert overridden["route_override"] is True
+    rec2 = overridden["players"][0]
+    assert rec2["prompts"][0]["route_order"] == ["codex", "antigravity"]
+    make_plan([player(1325)], route_order="codex,antigravity")
+    report = season_runner.run_season(2035, generate=lambda request: png((7, 7, 7)))
+    assert report["counts"]["ran"] == 1
+    attempt = season_store.load_attempt("pg1325", 2035, 1)
+    assert attempt["route"] == "codex"
+    assert report["route_override"] is True
+
+    # Custom config route_policy edits override also works without route_order.
+    season_runner.build_season_plan(
+        2036, contexts_for([player(1325)], season=2036),
+        config={**FAST_HAIR_CONFIG, "route_policy": {"edits": ["antigravity"]}})
+    report2 = season_runner.run_season(
+        2036, generate=lambda request: (png((8, 8, 8)), {"route": "antigravity"}))
+    assert report2["counts"]["ran"] == 1
+    assert season_store.load_attempt("pg1325", 2036, 1)["route"] == "antigravity"
+
+
+def test_pass_reference_images_match_prompts_age_up_uses_base_and_missing_plate_blocks(portrait_root):
+    base_png = png((5, 5, 5))
+    write_base("pg1325", name="Veteran", pgid=1325, portrait_id=6001, base_image=base_png)
+    approve_attempt("pg1325", 2034, png((40, 40, 40)), age=31,
+                    appearance={**CLEAN_STATE, "age": 31})
+    plan = make_plan([player(1325, age=32, base_age=22)],
+                     config={"p_hair_change": 0.0, "p_facial_hair": 0.0,
+                             "p_jewelry_reroll": 0.0, "no_jewelry": True})
+    record = plan["players"][0]
+    assert [p["kind"] for p in record["passes"]] == ["age_up"]
+    calls: list = []
+    report = season_runner.run_season(
+        2035, generate=lambda request: calls.append(request) or png((70, 70, 70)))
+    assert report["counts"]["ran"] == 1
+    assert len(calls) == 1 and calls[0].kind == "age_up"
+    assert calls[0].ref_images == [base_png]
+
+    # Jersey pass with no donor plate for the team is blocked, never run.
+    write_base("pg1326", name="No Plate", pgid=1326, portrait_id=6001, base_image=base_png)
+    blocked_plan = make_plan([player(1326, name="No Plate", team="ZZZ", jersey=1,
+                                     base_jersey_differs=True)], dry_run=True)
+    blocked_record = blocked_plan["players"][0]
+    assert blocked_record["blocked"] is True
+    assert blocked_record["blocked_reason"] == "jersey_plate_missing"
+    assert "jersey_plate_missing" in blocked_record["reasons"]
+    assert blocked_record["passes"] == [] and blocked_record["eligible"] is False
+    blocked_report = season_runner.run_season(
+        2035, plan=blocked_plan, only=["pg1326"],
+        generate=lambda request: (_ for _ in ()).throw(AssertionError("blocked jersey must not run")))
+    assert blocked_report["results"][0]["status"] == season_runner.STATUS_BLOCKED
+
+
+def test_first_season_migrated_veteran_at_threshold_is_entry_at_age_not_zero_delta_full(portrait_root):
+    for pgid, name in ((11, "Vet NoState"), (12, "Vet Migrated")):
+        write_base(f"pg{pgid}", name=name, pgid=pgid, portrait_id=6000 + pgid)
+    players = [
+        player(11, name="Vet NoState", position="QB", jersey=9, age=34,
+               person_kind="real_veteran", portrait_id=6011, status="Signed"),
+        player(12, name="Vet Migrated", position="QB", jersey=10, age=34,
+               person_kind="real_veteran", portrait_id=6012, status="Signed"),
+    ]
+    ctxs = contexts_for(players, season=2035)
+    season_store.migrate_appearance_state(
+        "pg12", {**CLEAN_STATE, "age": 34, "age_up_done": False}, write=True)
+    plan = season_runner.build_season_plan(
+        2035, ctxs,
+        config={"p_hair_change": 0.0, "p_facial_hair": 0.0, "p_jewelry_reroll": 0.0,
+                "no_jewelry": True},
+        dry_run=True)
+    for rec in plan["players"]:
+        assert rec["has_prior_season"] is False
+        age_up = rec["plan"]["age_up"]
+        assert age_up["action"] == "none"
+        assert age_up["reason"] == "entry_at_age"
+        assert age_up["rule"] == "AGE_UP_ENTRY"
+        assert not any(p["kind"] == "age_up" for p in rec["passes"])
+
+
+def test_portrait_id_mismatch_uses_base_allocator_id_and_blocks_row(portrait_root):
+    write_base("pg41", name="Gen Rookie", pgid=41, portrait_id=6001)
+    plan = make_plan([player(41, name="Gen Rookie", portrait_id=3301)], dry_run=True)
+    rec = plan["players"][0]
+    assert rec["portrait_id"] == 6001  # base manifest allocator ID wins, never the live snapshot ID
+    assert rec["portrait_id_mismatch"] is True
+    assert rec["snapshot_portrait_id"] == 3301
+    assert rec["blocked"] is True and rec["eligible"] is False
+    assert "portrait_id_mismatch" in rec["reasons"]
+    assert rec["passes"] == []
+    make_plan([player(41, name="Gen Rookie", portrait_id=3301)])
+    report = season_runner.run_season(
+        2035, generate=lambda request: (_ for _ in ()).throw(AssertionError("must not run")))
+    assert report["results"][0]["status"] == season_runner.STATUS_BLOCKED
+    assert season_store.list_attempts("pg41", 2035) == []

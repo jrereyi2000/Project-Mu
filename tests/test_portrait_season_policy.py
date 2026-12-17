@@ -27,6 +27,7 @@ def player(**overrides):
         "age": 27,
         "overall": 84,
         "popularity": 58,
+        "status": "Signed",
         "person_kind": "generated",
         "base": "data/portraits/pg1325/normalized.png",
         "appearance": {"portrait_id": 6001},
@@ -159,7 +160,10 @@ def test_plan_idempotent_byte_identical_and_inputs_unmutated():
         assert key in first
     assert set(first["plan"]) == {"jersey", "hair", "facial_hair", "jewelry", "age_up"}
     assert first["seed"] == sp.player_seed(2036, ctx["player_key"], cfg)
-    assert first["route_order"] == ["codex", "antigravity", "comfyui"]
+    assert first["route_order"] == ["comfyui", "antigravity"]
+    assert first["route_policy"]["base"] == ["codex", "antigravity"]
+    assert all(first["route_policy"][k] == ["comfyui", "antigravity"]
+               for k in ("jersey", "hair", "facial_hair", "jewelry", "age_up"))
     assert first["context_hash"] == ctx["context_hash"]
 
 
@@ -1023,3 +1027,223 @@ def test_pass_order_and_prompt_specs_and_no_brand_tokens():
     assert age_prompts[0]["total_delta"] == 10
     jersey_prompts = [p for p in multi["prompts"] if p["kind"] == "jersey"]
     assert jersey_prompts and jersey_prompts[0]["mode"] == "head_only_donor_plate_splice"
+
+
+# --- Amendment A: Q-Pop eligibility gate (JR M-5292 / M-5304) -----------------------------------
+def test_eligibility_gate_defaults_and_config_validation():
+    cfg = sp.normalize_config()
+    assert cfg["eligible_statuses"] == ["Signed"]
+    assert cfg["min_overall"] == 75
+    assert cfg["opponent_schedule_filter"] is False
+    assert sp.DEFAULT_CONFIG["eligible_statuses"] == ["Signed"]
+    assert sp.DEFAULT_CONFIG["min_overall"] == 75
+    assert sp.DEFAULT_CONFIG["opponent_schedule_filter"] is False
+    assert sp.normalize_config({"eligible_statuses": ["signed", "PracticeSquad"]})["eligible_statuses"] == [
+        "Signed", "PracticeSquad"]
+    assert sp.normalize_config({"min_overall": None})["min_overall"] is None
+    assert sp.normalize_config({"min_overall": 72})["min_overall"] == 72
+    assert sp.normalize_config({"opponent_schedule_filter": True})["opponent_schedule_filter"] is True
+    assert sp.normalize_config({"eligible_teams": "CAR, phi"})["eligible_teams"] == ["CAR", "PHI"]
+    for bad in ([""], [3]):
+        with pytest.raises(ValueError):
+            sp.normalize_config({"eligible_statuses": bad})
+    for bad in (True, "x", -1, 101):
+        with pytest.raises(ValueError):
+            sp.normalize_config({"min_overall": bad})
+    # Context carries status and the canonical token is normalized.
+    ctx = sc.build_context(player(status="signed"), season=2035)
+    assert ctx["status"] == "Signed"
+    contract_player = player()
+    contract_player.pop("status")
+    contract_player["contract_status"] = "PracticeSquad"
+    assert sc.build_context(contract_player, season=2035)["status"] == "PracticeSquad"
+
+
+def test_eligibility_defaults_count_the_2026_capture_thresholds():
+    # Synthetic distribution matching the 2026 CAREER-MU2026 capture counts:
+    # 3,238 players total; 2,038 Signed; >=70 1,310; >=72 1,095; >=75 782; >=78 511; >=80 386.
+    signed_bands = [(80, 386), (78, 125), (75, 271), (72, 313), (70, 215), (60, 728)]
+    players = []
+    for index, (ovr, count) in enumerate(signed_bands):
+        for i in range(count):
+            players.append({"status": "Signed", "overall": ovr, "team": "CAR",
+                            "player_key": f"pg{index}_{i}"})
+    non_signed = [("FreeAgent", 700), ("PracticeSquad", 300), ("Draft", 200)]
+    for status, count in non_signed:
+        for i in range(count):
+            players.append({"status": status, "overall": 90, "team": "CAR",
+                            "player_key": f"pg_{status}_{i}"})
+    assert len(players) == 3238
+    assert sum(1 for p in players if p["status"] == "Signed") == 2038
+    # Default gate: Signed only, min_overall 75, NO opponent-schedule filter.
+    default_eligible = [p for p in players
+                        if sp.evaluate_eligibility(p, {"min_overall": None})["eligible"]]
+    assert len(default_eligible) == 2038
+    defaults = [p for p in players if sp.evaluate_eligibility(p)["eligible"]]
+    assert len(defaults) == 782
+    assert all(p["status"] == "Signed" for p in defaults)
+    # Non-Signed players are ineligible even at OVR 90.
+    for p in players:
+        if p["status"] != "Signed":
+            gate = sp.evaluate_eligibility(p)
+            assert gate["eligible"] is False
+            assert gate["status_ok"] is False and "status_not_eligible" in gate["reasons"]
+    # Threshold sweep.
+    for threshold, expected in ((70, 1310), (72, 1095), (75, 782), (78, 511), (80, 386)):
+        count = sum(1 for p in players
+                    if sp.evaluate_eligibility(p, {"min_overall": threshold})["eligible"])
+        assert count == expected, threshold
+    # Disabling the threshold keeps Signed players only; widening statuses adds PracticeSquad.
+    assert sum(1 for p in players if sp.evaluate_eligibility(
+        p, {"min_overall": None})["eligible"]) == 2038
+    assert sum(1 for p in players if sp.evaluate_eligibility(
+        p, {"eligible_statuses": ["Signed", "PracticeSquad"]})["eligible"]) == 1082
+    # Missing fields fail closed with recorded reasons.
+    missing_status = sp.evaluate_eligibility({"overall": 90, "team": "CAR"})
+    assert missing_status["eligible"] is False and "status_missing" in missing_status["reasons"]
+    missing_overall = sp.evaluate_eligibility({"status": "Signed", "team": "CAR"})
+    assert missing_overall["eligible"] is False and "overall_missing" in missing_overall["reasons"]
+
+
+def test_eligibility_optional_team_schedule_filter_off_by_default_and_fallbacks():
+    teams = [{"team_index": 0, "abbr": "CAR"}, {"team_index": 1, "abbr": "PHI"},
+             {"team_index": 2, "abbr": "DAL"}]
+    games = [
+        {"calendar_year": 2035, "home_team_index": 0, "away_team_index": 1},
+        {"calendar_year": 2034, "home_team_index": 0, "away_team_index": 2},
+    ]
+    snapshot_with_schedule = {
+        "players": [
+            player(pgid=1, team="CAR", status="Signed", overall=80, jersey=9),
+            player(pgid=2, team="PHI", status="Signed", overall=80, jersey=1),
+            player(pgid=3, team="DAL", status="Signed", overall=80, jersey=4),
+        ],
+        "teams": teams, "games": games, "user_team": "CAR",
+    }
+    ctxs = sc.build_contexts(snapshot_with_schedule, season=2035)
+    by_team = {ctx["team"]: ctx for ctx in ctxs}
+    assert by_team["CAR"]["season_user_team"] == "CAR"
+    assert by_team["CAR"]["season_schedule_available"] is True
+    assert by_team["CAR"]["season_opponents"] == ["PHI"]
+    # Default: opponent filter is OFF, so all three teams are eligible.
+    for ctx in ctxs:
+        gate = sp.evaluate_eligibility(ctx)
+        assert gate["eligible"] is True and gate["opponent_schedule_filter"] is False
+        assert gate["team_filter_source"] == "disabled"
+    # Opt-in filter: user team + its 2035 opponents only (DAL faced only in 2034).
+    enabled = {"opponent_schedule_filter": True}
+    assert sp.evaluate_eligibility(by_team["CAR"], enabled)["eligible"] is True
+    assert sp.evaluate_eligibility(by_team["PHI"], enabled)["eligible"] is True
+    dal_gate = sp.evaluate_eligibility(by_team["DAL"], enabled)
+    assert dal_gate["eligible"] is False and dal_gate["team_ok"] is False
+    assert dal_gate["team_filter_source"] == "user_schedule"
+    assert dal_gate["allowed_teams"] == ["CAR", "PHI"]
+    # No user team (CPU-only season): all-teams fallback.
+    cpu_ctxs = sc.build_contexts({**snapshot_with_schedule, "user_team": None}, season=2035)
+    for ctx in cpu_ctxs:
+        gate = sp.evaluate_eligibility(ctx, enabled)
+        assert gate["eligible"] is True
+        assert gate["team_filter_source"] == "all_teams_fallback_no_user_team"
+    # User team exists but no schedule: all-teams fallback.
+    no_sched_ctxs = sc.build_contexts({**snapshot_with_schedule, "games": []}, season=2035)
+    for ctx in no_sched_ctxs:
+        gate = sp.evaluate_eligibility(ctx, enabled)
+        assert gate["eligible"] is True
+        assert gate["team_filter_source"] == "all_teams_fallback_no_schedule"
+    # Explicit config overrides: opponent_teams and eligible_teams.
+    ctx_dal = by_team["DAL"]
+    assert sp.evaluate_eligibility(ctx_dal, {
+        "opponent_schedule_filter": True, "user_team": "CAR", "opponent_teams": ["DAL"]})["eligible"] is True
+    assert sp.evaluate_eligibility(ctx_dal, {
+        "opponent_schedule_filter": True, "eligible_teams": ["CAR", "PHI"]})["eligible"] is False
+    assert sp.evaluate_eligibility(ctx_dal, {
+        "opponent_schedule_filter": True, "eligible_teams": ["DAL"]})["eligible"] is True
+    # enable a user team from config when snapshot has schedule: opponents still resolve for snapshot user
+    assert sp.evaluate_eligibility(by_team["PHI"], {
+        "opponent_schedule_filter": True, "user_team": "CAR"})["eligible"] is True
+
+
+# --- Amendment B: Q-Comfy per-pass route policy (JR M-5300) ------------------------------------
+def test_route_policy_defaults_base_codex_edits_comfyui_and_overrides():
+    policy = sp.normalize_route_policy()
+    assert policy["base"] == ["codex", "antigravity"]
+    for kind in ("jersey", "hair", "facial_hair", "jewelry", "age_up"):
+        assert policy[kind] == ["comfyui", "antigravity"]
+    assert sp.route_order_for("base") == ["codex", "antigravity"]
+    assert sp.route_order_for("hair") == ["comfyui", "antigravity"]
+    assert sp.route_order_for("jersey") == ["comfyui", "antigravity"]
+    assert sp.ROUTE_ORDER == ("comfyui", "antigravity")
+    # Config override: group alias edits + specific kind + string comma form.
+    custom = sp.normalize_config({"route_policy": {
+        "base": ["codex"], "edits": "comfyui", "jewelry": ["comfyui", "antigravity"]}})
+    assert custom["route_policy"]["base"] == ["codex"]
+    assert custom["route_policy"]["hair"] == ["comfyui"]
+    assert custom["route_policy"]["jewelry"] == ["comfyui", "antigravity"]
+    # Paid/unknown routes refused; empty lists refused.
+    for bad in ({"base": ["openai"]}, {"hair": ["gemini"]}, {"edits": ["paid"]},
+                {"base": "none"}, {"hair": []}, {"unknown_kind": ["comfyui"]}):
+        with pytest.raises(ValueError):
+            sp.normalize_route_policy(bad)
+    # Plan prompt specs carry per-pass route orders (all edits -> comfyui/antigravity; base helper codex).
+    ctx = make_context(pgid=321, age=32, team="PHI", jersey=11)
+    prior = state(age=31, base_age=22, team="CAR", jersey_number=18, facial_hair="stubble")
+    plan = sp.plan_player(ctx, prior, season=2035, config={
+        "p_hair_change": 1.0, "p_facial_hair": 1.0, "p_jewelry_reroll": 1.0, "p_jewelry_skip": 0.0})
+    assert plan["route_order"] == ["comfyui", "antigravity"]
+    assert plan["route_policy"]["base"] == ["codex", "antigravity"]
+    for prompt in plan["prompts"]:
+        assert prompt["route_order"] == ["comfyui", "antigravity"]
+    assert sp.route_order_for("base", {"base": ["codex"]}) == ["codex"]
+
+
+def test_age_up_first_season_entry_and_next_season_after_migrated_state():
+    # Migrated base state at 31 in the first season (no prior approved season) does not fire yet;
+    # the next season (a prior approved season exists) turning 32 fires full with delta >= 1.
+    migrated_prior = state(age=31, hair_texture="straight", hair_length="short",
+                           hair_style="a short crew cut", facial_hair="clean", jewelry=[],
+                           base_age=31, age_up_done=False)
+    cfg = {"p_hair_change": 0.0, "p_facial_hair": 0.0, "p_jewelry_reroll": 0.0,
+           "no_jewelry": True, "min_overall": 75}
+    first = sp.plan_player(make_context(pgid=810, age=31), migrated_prior, season=2035,
+                           config=cfg, has_prior_season=False)
+    assert first["plan"]["age_up"]["action"] == "none"
+    assert first["plan"]["age_up"]["reason"] == "below_threshold"
+    next_prior = dict(first["appearance_after"], team="CAR", jersey_number=18, base_age=31,
+                      hair_texture="straight", hair_length="short", hair_style="a short crew cut",
+                      facial_hair="clean", jewelry=[])
+    second = sp.plan_player(make_context(pgid=810, age=32), next_prior, season=2036,
+                            config=cfg, has_prior_season=True)
+    age_up = second["plan"]["age_up"]
+    assert age_up["action"] == "full" and age_up["rule"] == "AGE_UP_FULL"
+    assert age_up["reason"] == "threshold_crossed"
+    assert age_up["total_delta"] >= 1 and age_up["target_age"] == 32
+    assert any(p["kind"] == "age_up" for p in second["passes"])
+
+    # A traded veteran whose base_age equals current age never gets a 0-year full age-up either.
+    zero_delta = sp.plan_player(
+        make_context(pgid=811, age=35), state(age=34, base_age=35, age_up_done=False),
+        season=2036, config=cfg, has_prior_season=True)
+    assert zero_delta["plan"]["age_up"]["action"] == "none"
+    assert zero_delta["plan"]["age_up"]["reason"] == "entry_at_age"
+    assert not any(p["kind"] == "age_up" for p in zero_delta["passes"])
+
+
+def test_age_up_canonical_entry_at_33_uses_approved_30s_sheet_not_entry_at_age():
+    crawford = dict(player(pgid=721, name="George Crawford", position="QB",
+                           person_kind="canonical_cast", age=33))
+    ctx = sc.build_context(crawford, season=2035)
+    assert ctx["canonical_slug"] == "crawford"
+    plan = sp.plan_player(ctx, None, season=2035,
+                          config={"p_hair_change": 0.0, "p_facial_hair": 0.0,
+                                  "p_jewelry_reroll": 0.0, "no_jewelry": True},
+                          has_prior_season=False)
+    age_up = plan["plan"]["age_up"]
+    assert age_up["action"] == "canonical_sheet"
+    assert age_up["rule"] == "AGE_UP_CANONICAL_SHEET"
+    assert age_up["reason"] == "threshold_crossed"
+    assert age_up["sheet"] and age_up["sheet"].endswith("crawford_base_30s.webp")
+    assert any(p["kind"] == "age_up" and p["rule"] == "AGE_UP_CANONICAL_SHEET"
+               for p in plan["passes"])
+    age_prompt = [p for p in plan["prompts"] if p["kind"] == "age_up"][0]
+    assert age_prompt["template"] == "canonical_sheet_stage"
+    assert age_prompt["sheet"] == age_up["sheet"]

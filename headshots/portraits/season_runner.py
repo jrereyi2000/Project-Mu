@@ -32,6 +32,7 @@ import copy
 import hashlib
 import io
 import json
+import os
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
@@ -61,6 +62,7 @@ STATUS_CARRY_FORWARD = "carry_forward"
 STATUS_NEEDS_BASE = "needs_base"
 STATUS_UNCHANGED = "unchanged"
 STATUS_BLOCKED = "blocked"
+STATUS_INELIGIBLE = "ineligible"
 
 
 class SeasonRunnerError(ValueError):
@@ -312,6 +314,7 @@ def _plan_counts(records: Sequence[Mapping[str, Any]]) -> dict[str, int]:
     return {
         "planned": len(records),
         "eligible": sum(1 for r in records if r.get("eligible")),
+        "ineligible": sum(1 for r in records if r.get("ineligible")),
         "needs_base": sum(1 for r in records if r.get("needs_base")),
         "needs_pgid": sum(1 for r in records if r.get("needs_pgid")),
         "needs_key": sum(1 for r in records if r.get("needs_key")),
@@ -346,6 +349,8 @@ def build_season_plan(
         contexts = list(contexts)
     cfg = season_policy.normalize_config(config)
     cfg_hash = season_policy.config_hash(cfg)
+    route_policy = copy.deepcopy(cfg["route_policy"])
+    route_explicit = route_order is not None
     order = _validate_route_order(route_order)
     if force and not (isinstance(replan_reason, str) and replan_reason.strip()):
         raise SeasonRunnerError("--force-replan requires a non-empty --replan-reason")
@@ -376,7 +381,9 @@ def build_season_plan(
                 raise SeasonRunnerError(f"duplicate player key {key!r} in contexts")
             seen_keys.add(key)
         prior_state = _prior_state(key, number) if key else None
-        planned = season_policy.plan_player(ctx, prior_state, season=number, config=cfg)
+        has_prior_season = bool(key) and season_store.prior_approved(key, number) is not None
+        planned = season_policy.plan_player(
+            ctx, prior_state, season=number, config=cfg, has_prior_season=has_prior_season)
         record = copy.deepcopy(dict(planned))
         record["player_key"] = key
         record["name"] = ctx.get("name")
@@ -385,20 +392,111 @@ def build_season_plan(
         record["team"] = ctx.get("team")
         record["jersey_number"] = ctx.get("jersey_number")
         record["age"] = ctx.get("age")
-        record["portrait_id"] = ctx.get("portrait_id")
+        record["has_prior_season"] = has_prior_season
+        base_manifest = season_store.base_manifest(key) if key else {}
+        base_portrait_id = base_manifest.get("portrait_id") if isinstance(base_manifest, Mapping) else None
+        snapshot_portrait_id = ctx.get("portrait_id")
+        if base_portrait_id in (None, ""):
+            record["portrait_id"] = snapshot_portrait_id
+        else:
+            record["portrait_id"] = base_portrait_id
+        portrait_id_mismatch = (
+            base_portrait_id not in (None, "")
+            and snapshot_portrait_id not in (None, "")
+            and str(base_portrait_id) != str(snapshot_portrait_id)
+        )
+        if portrait_id_mismatch:
+            record["portrait_id_mismatch"] = True
+            record["snapshot_portrait_id"] = snapshot_portrait_id
         record["context"] = copy.deepcopy(ctx)
         record["context_hash"] = ctx.get("context_hash") or hashlib.sha256(
             _canonical_json(ctx).encode("utf-8")).hexdigest()
+        eligibility = record.get("eligibility")
+        if not isinstance(eligibility, dict):
+            eligibility = season_policy.evaluate_eligibility(ctx, cfg)
+            record["eligibility"] = eligibility
+        gate_ok = bool(eligibility.get("eligible"))
         record["needs_pgid"] = ctx.get("pgid") in (None, "") or not key
         record["needs_key"] = not key
         record["needs_base"] = bool(record.get("needs_base")) or not key
         record["blocked"] = bool(record.get("blocked")) or not key
-        record["eligible"] = (not record["blocked"]) and (not record["needs_base"]) and bool(key)
+        record["ineligible"] = (not gate_ok) and not record["blocked"] and not record["needs_key"]
+        if portrait_id_mismatch and not record["blocked"]:
+            # F6: the season manifest/install ID comes from the base slot allocator, never the live
+            # snapshot's PLYR_PORTRAIT; a disagreement blocks the row with a recorded reason.
+            record["blocked"] = True
+            record["ineligible"] = False
+            reasons = list(record.get("reasons") or [])
+            if "portrait_id_mismatch" not in reasons:
+                reasons.append("portrait_id_mismatch")
+            record["reasons"] = reasons
+            record["passes"] = []
+            record["prompts"] = []
+            record["rendered_prompts"] = []
+            record["unchanged"] = False
+            record["carry_forward"] = False
+        if record["ineligible"]:
+            # Q-Pop gate: ineligible players (unsigned FA / PracticeSquad / Draft / below min_overall /
+            # optional out-of-scope team) are recorded but never planned, generated or carried forward.
+            record["passes"] = []
+            record["prompts"] = []
+            record["rendered_prompts"] = []
+            record["unchanged"] = False
+            record["carry_forward"] = False
+        if (not record["blocked"] and not record["ineligible"] and not record["needs_base"]
+                and any(p.get("kind") == "jersey" for p in (record.get("passes") or []))):
+            # F3: a jersey pass needs its team's donor plate (Image 2); with no plate the row is
+            # blocked rather than running a prompt that names an image it does not have.
+            explicit_plate = None
+            for name in ("team_jersey_ref", "jersey_ref"):
+                value = ctx.get(name)
+                if isinstance(value, (str, Path)):
+                    path = _resolve_path(value)
+                    if path is not None:
+                        try:
+                            explicit_plate = {
+                                "path": str(path), "team": str(ctx.get("team") or "").upper(),
+                                "tier": None, "number": ctx.get("jersey_number"),
+                                "sha256": _sha256_bytes(path.read_bytes()),
+                            }
+                        except OSError:
+                            explicit_plate = None
+                if explicit_plate is not None:
+                    break
+            plate = explicit_plate or donor_plate_for(
+                ctx.get("team"), ctx.get("jersey_number"), weight_lbs=ctx.get("weight_lbs"),
+                position=ctx.get("position"), donor_dir=cfg.get("donor_dir"))
+            if plate is None:
+                record["blocked"] = True
+                record["blocked_reason"] = "jersey_plate_missing"
+                reasons = list(record.get("reasons") or [])
+                if "jersey_plate_missing" not in reasons:
+                    reasons.append("jersey_plate_missing")
+                record["reasons"] = reasons
+                record["passes"] = []
+                record["prompts"] = []
+                record["rendered_prompts"] = []
+                record["unchanged"] = False
+                record["carry_forward"] = False
+            else:
+                record["donor_plate"] = plate
+        record["eligible"] = (
+            gate_ok and (not record["blocked"]) and (not record["needs_base"]) and bool(key)
+            and not record["ineligible"]
+        )
         record["route_order"] = list(order)
+        record["route_policy"] = copy.deepcopy(route_policy)
         record["config_hash"] = cfg_hash
         record["plan_version"] = season_policy.PLAN_VERSION
-        record["rendered_prompts"] = []
-        if record.get("passes"):
+        record["rendered_prompts"] = list(record.get("rendered_prompts") or [])
+        if record.get("prompts") and route_explicit:
+            for prompt_entry in record["prompts"]:
+                if isinstance(prompt_entry, dict):
+                    prompt_entry["route_order"] = list(order)
+        if not gate_ok:
+            # Keep the policy's planned appearance decision for audit, but no prompts are rendered.
+            record["planned_passes_before_gate"] = list(planned.get("passes") or [])
+        if record.get("passes") and gate_ok and not record["ineligible"] and not record["blocked"]:
             try:
                 rendered = season_prompts.render_pass_prompts(planned, context=ctx, config=cfg)
             except Exception as exc:  # one player's prompt problem is recorded, not fatal
@@ -411,6 +509,11 @@ def build_season_plan(
         record["plan_hash"] = _player_plan_hash(record)
         records.append(record)
 
+    gate_config = {
+        key: copy.deepcopy(cfg.get(key))
+        for key in ("eligible_statuses", "min_overall", "opponent_schedule_filter",
+                    "user_team", "opponent_teams", "eligible_teams")
+    }
     payload: dict[str, Any] = {
         "schema_version": PLAN_SCHEMA_VERSION,
         "kind": PLAN_KIND,
@@ -419,6 +522,9 @@ def build_season_plan(
         "config": cfg,
         "season": number,
         "route_order": list(order),
+        "route_policy": copy.deepcopy(route_policy),
+        "route_override": bool(route_explicit),
+        "eligibility_config": gate_config,
         "created_at": _utc_now(),
         "counts": _plan_counts(records),
         "players": records,
@@ -459,13 +565,92 @@ def _route_configs(
     return merged_by_route
 
 
+_DEFAULT_DONOR_DIR = Path(__file__).resolve().parents[2] / "data" / "headshots" / "donors"
+_DONOR_TIERS = ("tier1_speed", "tier2_skill", "tier3_power", "tier4_edge", "tier5_lineman")
+_DONOR_POSITION_TIERS = {
+    "QB": "tier2_skill", "WR": "tier1_speed", "HB": "tier2_skill", "RB": "tier2_skill",
+    "FB": "tier3_power", "TE": "tier3_power", "CB": "tier1_speed", "NB": "tier1_speed",
+    "FS": "tier2_skill", "SS": "tier2_skill", "S": "tier2_skill",
+    "K": "tier1_speed", "P": "tier1_speed", "LS": "tier1_speed",
+    "LB": "tier3_power", "MIKE": "tier3_power", "WILL": "tier3_power", "SAM": "tier3_power",
+    "DE": "tier4_edge", "EDGE": "tier4_edge", "LEDG": "tier4_edge", "REDG": "tier4_edge",
+    "DT": "tier5_lineman", "NT": "tier5_lineman", "OT": "tier5_lineman", "LT": "tier5_lineman",
+    "RT": "tier5_lineman", "OG": "tier5_lineman", "LG": "tier5_lineman", "RG": "tier5_lineman",
+    "C": "tier5_lineman", "IOL": "tier5_lineman",
+}
+
+
+def _donor_tier(weight_lbs: Any = None, position: Any = None) -> str:
+    if weight_lbs is not None and not isinstance(weight_lbs, bool):
+        try:
+            weight = float(weight_lbs)
+        except (TypeError, ValueError):
+            weight = None
+        if weight is not None:
+            if weight < 200:
+                return "tier1_speed"
+            if weight < 225:
+                return "tier2_skill"
+            if weight < 255:
+                return "tier3_power"
+            if weight < 290:
+                return "tier4_edge"
+            return "tier5_lineman"
+    return _DONOR_POSITION_TIERS.get(str(position or "").strip().upper(), "tier2_skill")
+
+
+def donor_plate_for(team_abbr: Any, number: Any = None, *, weight_lbs: Any = None,
+                    position: Any = None, donor_dir: Any = None) -> dict[str, Any] | None:
+    """Resolve a team's donor-jersey plate (`<donor_dir>/<TEAM>/<tier>_base.png`) for the jersey pass.
+
+    The default donor dir is `MU_DONOR_DIR` when set, else `data/headshots/donors` under the repo
+    root; an explicit ``donor_dir`` wins. Returns None when the team has no plate (the planner blocks
+    the jersey pass with `jersey_plate_missing` rather than running a prompt without Image 2).
+    """
+    team = str(team_abbr or "").strip().upper()
+    if not team:
+        return None
+    base = Path(str(donor_dir)) if donor_dir not in (None, "") else Path(
+        os.environ.get("MU_DONOR_DIR") or _DEFAULT_DONOR_DIR)
+    team_dir = base / team
+    if not team_dir.is_dir():
+        return None
+    preferred = _donor_tier(weight_lbs, position)
+    order = [preferred] + [tier for tier in _DONOR_TIERS if tier != preferred]
+    path = None
+    chosen_tier = preferred
+    for tier in order:
+        candidate = team_dir / f"{tier}_base.png"
+        if candidate.is_file():
+            path, chosen_tier = candidate, tier
+            break
+    if path is None:
+        candidates = sorted(team_dir.glob("*_base.png"))
+        if candidates:
+            path = candidates[0]
+            chosen_tier = path.name[:-9]
+    if path is None:
+        return None
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return None
+    return {
+        "path": str(path),
+        "team": team,
+        "tier": chosen_tier,
+        "number": number,
+        "sha256": _sha256_bytes(data),
+    }
+
+
 def _ordered_refs(
     base_bytes: bytes | None,
     prior_bytes: bytes | None,
     current_bytes: bytes | None,
     jersey_bytes: bytes | None,
 ) -> list[bytes]:
-    """Reference images ordered base -> previous approved -> current working image (+ jersey)."""
+    """Legacy ordered refs helper (kept for callers; runner uses :func:`_refs_for_pass`)."""
     refs: list[bytes] = []
     seen: set[str] = set()
     for data in (base_bytes, prior_bytes, current_bytes, jersey_bytes):
@@ -477,6 +662,31 @@ def _ordered_refs(
         seen.add(digest)
         refs.append(bytes(data))
     return refs
+
+
+def _refs_for_pass(kind: str, *, working_image: bytes | None, base_bytes: bytes | None,
+                   donor_plate_bytes: bytes | None = None) -> list[bytes]:
+    """Reference images matching what each pass prompt names (audit-c5 F3 / r4).
+
+    * ``jersey``: ``[current head portrait, donor jersey plate]`` (Image 1 / Image 2 in the prompt).
+    * ``age_up``: ``[immutable base]`` (the prompt always ages from the base, never a chain).
+    * ``hair`` / ``facial_hair`` / ``jewelry`` / ``base``: ``[current working portrait]`` — the
+      previous approved season image if any, else the output of the prior pass, else the base.
+    """
+    kind_text = str(kind or "").strip().lower()
+    if kind_text == "jersey":
+        head = working_image if working_image is not None else base_bytes
+        refs: list[bytes] = []
+        if head is not None:
+            refs.append(bytes(head))
+        if donor_plate_bytes is not None:
+            refs.append(bytes(donor_plate_bytes))
+        return refs
+    if kind_text == "age_up":
+        image = base_bytes if base_bytes is not None else working_image
+        return [bytes(image)] if image is not None else []
+    image = working_image if working_image is not None else base_bytes
+    return [bytes(image)] if image is not None else []
 
 
 def _jersey_ref_bytes(record: Mapping[str, Any], route_cfg: Mapping[str, Any]) -> bytes | None:
@@ -493,6 +703,39 @@ def _jersey_ref_bytes(record: Mapping[str, Any], route_cfg: Mapping[str, Any]) -
                     except OSError:
                         pass
     return None
+
+
+def _donor_plate_bytes(record: Mapping[str, Any], route_cfg: Mapping[str, Any],
+                       donor_dir: Any = None) -> bytes | None:
+    explicit = _jersey_ref_bytes(record, route_cfg)
+    if explicit is not None:
+        return explicit
+    plate = record.get("donor_plate")
+    if isinstance(plate, Mapping) and plate.get("path"):
+        path = _resolve_path(plate.get("path"))
+        if path is not None:
+            try:
+                return path.read_bytes()
+            except OSError:
+                pass
+    ctx = record.get("context") if isinstance(record.get("context"), Mapping) else {}
+    team = ctx.get("team") or record.get("team")
+    if isinstance(team, Mapping):
+        team = team.get("abbr")
+    number = ctx.get("jersey_number", record.get("jersey_number"))
+    resolved = donor_plate_for(
+        team, number, weight_lbs=ctx.get("weight_lbs"), position=ctx.get("position") or record.get("position"),
+        donor_dir=donor_dir if donor_dir not in (None, "") else None,
+    )
+    if resolved is None:
+        return None
+    path = _resolve_path(resolved.get("path"))
+    if path is None:
+        return None
+    try:
+        return path.read_bytes()
+    except OSError:
+        return None
 
 
 def _resolve_rendered_prompts(record: Mapping[str, Any], cfg: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -566,9 +809,11 @@ def _attempt_payload(
     ctx = record.get("context") if isinstance(record.get("context"), Mapping) else {}
     team, age = _team_age_fields(record, ctx)
     base_manifest = season_store.base_manifest(str(record.get("player_key") or "")) if record.get("player_key") else {}
-    portrait_id = ctx.get("portrait_id")
-    if portrait_id is None:
-        portrait_id = base_manifest.get("portrait_id")
+    portrait_id = base_manifest.get("portrait_id") if isinstance(base_manifest, Mapping) else None
+    if portrait_id in (None, ""):
+        portrait_id = ctx.get("portrait_id")
+    if portrait_id in (None, ""):
+        portrait_id = record.get("portrait_id")
     prompt_sha = _combined_prompt_sha(rendered)
     last_pass = pass_provenance[-1] if pass_provenance else None
     last_prompt = ""
@@ -703,17 +948,46 @@ def run_season(
         raise SeasonRunnerError(f"invalid seasonal config: {exc}") from None
     config_hash = season_policy.config_hash(policy_cfg)
 
+    try:
+        plan_route_policy = season_policy.normalize_route_policy(
+            plan.get("route_policy") if plan.get("route_policy") is not None
+            else policy_cfg.get("route_policy"))
+    except ValueError as exc:
+        raise SeasonRunnerError(f"invalid route_policy: {exc}") from None
     backend_name: str | None = None
     if backend not in (None, ""):
         backend_name = season_backends.validate_backend_name(backend)
-    base_order_source = route_order if route_order is not None else plan.get("route_order")
-    effective_order = _validate_route_order(base_order_source)
+    # Explicit --route-order/route_order wins for every pass; a plan made with an explicit route_order
+    # stores route_override so run honors it. Otherwise each pass takes its per-pass route policy
+    # (base -> codex/antigravity; edits -> comfyui/antigravity). Legacy plans with no route_policy keep
+    # their stored route_order.
+    if route_order is not None:
+        effective_override = _validate_route_order(route_order)
+    elif plan.get("route_override") and plan.get("route_order") is not None:
+        effective_override = _validate_route_order(plan.get("route_order"))
+    elif "route_policy" not in plan and plan.get("route_order") is not None:
+        effective_override = _validate_route_order(plan.get("route_order"))
+    else:
+        effective_override = None
     if backend_name is not None:
         routes_to_validate = [backend_name]
         expected_routes = {backend_name}
+    elif effective_override is not None:
+        routes_to_validate = list(effective_override)
+        expected_routes = set(effective_override)
     else:
-        routes_to_validate = list(effective_order)
-        expected_routes = set(effective_order)
+        routes_to_validate = []
+        for routes in plan_route_policy.values():
+            for name in routes:
+                if name not in routes_to_validate:
+                    routes_to_validate.append(name)
+        expected_routes = set(routes_to_validate)
+    default_edit_order = list(season_policy.ROUTE_ORDER)
+
+    def _order_for_kind(kind: Any) -> list[str]:
+        if effective_override is not None:
+            return list(effective_override)
+        return season_policy.route_order_for(kind, plan_route_policy)
 
     base_cfg, per_route_cfg = _coerce_backend_configs(backend_config, backend_configs)
     configs_by_route = _route_configs(base_cfg, per_route_cfg, routes_to_validate)
@@ -738,6 +1012,7 @@ def run_season(
         "needs_base": 0,
         "unchanged": 0,
         "blocked": 0,
+        "ineligible": 0,
     }
 
     def add_result(status: str, **fields: Any) -> None:
@@ -755,6 +1030,21 @@ def run_season(
         except ValueError as exc:
             counts["blocked"] += 1
             add_result(STATUS_BLOCKED, key=str(key_raw), error=str(exc))
+            continue
+
+        eligibility = record.get("eligibility")
+        if not record.get("blocked") and (record.get("ineligible") or (
+                isinstance(eligibility, Mapping) and eligibility.get("eligible") is False)):
+            counts["ineligible"] += 1
+            add_result(
+                STATUS_INELIGIBLE,
+                key=key,
+                error=None,
+                reasons=list(eligibility.get("reasons") or [])
+                if isinstance(eligibility, Mapping) else [],
+                eligibility=copy.deepcopy(dict(eligibility))
+                if isinstance(eligibility, Mapping) else None,
+            )
             continue
 
         # 1. An approved season manifest is current: skip unless the caller asked to rerun.
@@ -942,7 +1232,8 @@ def run_season(
                 STATUS_PLANNED,
                 key=key,
                 passes=[{"kind": p.get("kind"), "rule": p.get("rule")} for p in passes],
-                route_order=effective_order,
+                route_order=effective_override or default_edit_order,
+                route_policy=copy.deepcopy(plan_route_policy),
                 backend=backend_name,
                 error=None,
             )
@@ -955,7 +1246,7 @@ def run_season(
         pass_provenance: list[dict[str, Any]] = []
         error: str | None = None
         final_provenance: dict[str, Any] | None = None
-        current_route: str | None = backend_name or (effective_order[0] if effective_order else None)
+        current_route: str | None = None
         input_shas = [digest for digest in (
             base_ref.get("sha256") if isinstance(base_ref, Mapping) and base_ref.get("available") else None,
             _sha256_bytes(prior_bytes) if prior_bytes else None,
@@ -974,9 +1265,18 @@ def run_season(
             pass_seed = _optional_int(pass_entry.get("pass_seed"))
             if pass_seed is None:
                 pass_seed = seed_value
-            route_cfg_for_refs = configs_by_route.get(current_route or "", request_config)
-            jersey_bytes = _jersey_ref_bytes(record, route_cfg_for_refs)
-            refs = _ordered_refs(base_bytes, prior_bytes, working_image, jersey_bytes)
+            pass_order = _order_for_kind(kind)
+            default_route = backend_name or (pass_order[0] if pass_order else None)
+            route_cfg_for_refs = configs_by_route.get(
+                backend_name or (pass_order[0] if pass_order else ""), request_config)
+            donor_bytes = None
+            if kind == "jersey":
+                donor_bytes = _donor_plate_bytes(record, route_cfg_for_refs, policy_cfg.get("donor_dir"))
+                if donor_bytes is None:
+                    error = f"pass {index + 1} (jersey) failed: jersey_plate_missing"
+                    break
+            refs = _refs_for_pass(kind, working_image=working_image, base_bytes=base_bytes,
+                                  donor_plate_bytes=donor_bytes)
             request = season_backends.PortraitRequest(
                 kind=kind,
                 prompt=prompt_text,
@@ -998,7 +1298,7 @@ def run_season(
                     image_bytes = _ensure_png(raw_image)
                     route_name = extra.get("route")
                     if route_name is None:
-                        route_name = backend_name or (effective_order[0] if effective_order else "injected")
+                        route_name = default_route or "injected"
                     route_name = str(route_name)
                     if route_name.strip().lower() in season_backends.PAID_OR_UNSUPPORTED_ROUTES:
                         raise season_backends.SeasonBackendError(
@@ -1029,13 +1329,14 @@ def run_season(
                 else:
                     image_bytes, prov = season_backends.generate_with_fallback(
                         request,
-                        route_order=effective_order if backend_name is None else None,
+                        route_order=pass_order if backend_name is None else None,
                         configs=configs_by_route,
                         backend=backend_name,
+                        route_policy=plan_route_policy,
                     )
                     image_bytes = _ensure_png(image_bytes)
             except Exception as exc:
-                current_route = backend_name or (effective_order[0] if effective_order else current_route)
+                current_route = backend_name or (pass_order[0] if pass_order else current_route)
                 pass_provenance.append({
                     "kind": kind,
                     "rule": pass_entry.get("rule"),
@@ -1082,7 +1383,9 @@ def run_season(
                 final_route = pass_provenance[-1].get("route")
                 final_backend = pass_provenance[-1].get("backend")
             if final_route is None:
-                final_route = backend_name or (effective_order[0] if effective_order else None)
+                final_route = backend_name or (
+                    _order_for_kind(passes[0].get("kind"))[0]
+                    if passes and _order_for_kind(passes[0].get("kind")) else None)
             if final_backend is None:
                 final_backend = final_route
 
@@ -1160,7 +1463,9 @@ def run_season(
         "finished_at": finished_at,
         "plan_id": plan.get("plan_id"),
         "backend": backend_name,
-        "route_order": effective_order,
+        "route_order": effective_override or default_edit_order,
+        "route_policy": copy.deepcopy(plan_route_policy),
+        "route_override": effective_override is not None,
         "resume": bool(resume),
         "retry_failed": bool(retry_failed),
         "rerun": bool(rerun),

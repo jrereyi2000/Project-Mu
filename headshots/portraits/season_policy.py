@@ -70,10 +70,11 @@ from headshots.portraits.season_context import (
     canonical_json,
     compute_swagger,
     normalize_personality,
+    normalize_status,
     sha256_canonical,
 )
 
-PLAN_VERSION = "season-portrait-policy-v1"
+PLAN_VERSION = "season-portrait-policy-v2"
 
 #: Probabilities (config data; set to 0 to freeze a dimension).
 P_HAIR_CHANGE = 0.12
@@ -92,8 +93,29 @@ AGE_UP_AGE = 32
 AGE_UP_AGE_MIN = 30
 AGE_UP_AGE_MAX = 32
 
-#: Default backend route order (§2.6): Codex subscription primary, Antigravity fallback, ComfyUI optional.
-ROUTE_ORDER: tuple[str, ...] = ("codex", "antigravity", "comfyui")
+#: Default per-pass route policy (§2.6, Q-Comfy amendment): the Codex subscription image tool
+#: (gpt-image-2.5-sunburst) is reserved for initial BASE headshot generation; every seasonal EDIT
+#: pass defaults to local ComfyUI primary -> Antigravity subscription fallback, never Sunburst quota
+#: and never a paid API.
+BASE_PASS_KINDS: tuple[str, ...] = ("base",)
+EDIT_PASS_KINDS: tuple[str, ...] = ("jersey", "hair", "facial_hair", "jewelry", "age_up")
+BASE_ROUTE_ORDER: tuple[str, ...] = ("codex", "antigravity")
+EDIT_ROUTE_ORDER: tuple[str, ...] = ("comfyui", "antigravity")
+#: Backwards-compatible alias: the default order for seasonal edit passes.
+ROUTE_ORDER: tuple[str, ...] = EDIT_ROUTE_ORDER
+DEFAULT_ROUTE_POLICY: dict[str, tuple[str, ...]] = {
+    "base": BASE_ROUTE_ORDER,
+    **{kind: EDIT_ROUTE_ORDER for kind in EDIT_PASS_KINDS},
+}
+KNOWN_ROUTE_NAMES: tuple[str, ...] = ("codex", "antigravity", "comfyui")
+PAID_ROUTE_NAMES: frozenset[str] = frozenset({"openai", "gemini", "gemini_api", "google", "paid"})
+
+#: Q-Pop amendment eligibility-gate defaults (JR M-5292; M-5304 correction): only active-roster
+#: Signed players meeting the overall floor are regenerated. The optional team/schedule filter is
+#: OFF by default (Mu's web UI/static player pages show every player's headshot; no opponent filter).
+ELIGIBLE_STATUSES: tuple[str, ...] = ("Signed",)
+MIN_OVERALL: int = 75
+OPPONENT_SCHEDULE_FILTER: bool = False
 
 #: Age >= this gets the slow facial-hair grey flecks fade outside age-up (§2.4).
 FACIAL_GREY_AGE = 33
@@ -112,11 +134,19 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "secondary_caps_enabled": True,
     "secondary_soft_cap_threshold": 0.40,
     "canonical_jewelry": {},
+    "eligible_statuses": list(ELIGIBLE_STATUSES),
+    "min_overall": MIN_OVERALL,
+    "opponent_schedule_filter": OPPONENT_SCHEDULE_FILTER,
+    "user_team": None,
+    "opponent_teams": None,
+    "eligible_teams": None,
+    "donor_dir": None,
+    "route_policy": {kind: list(routes) for kind, routes in DEFAULT_ROUTE_POLICY.items()},
 }
 
 _BOOL_CONFIG_KEYS = (
     "no_hair_change", "no_facial_hair_change", "no_jewelry",
-    "lock_canonical_anchors", "secondary_caps_enabled",
+    "lock_canonical_anchors", "secondary_caps_enabled", "opponent_schedule_filter",
 )
 _PROB_CONFIG_KEYS = (
     "p_hair_change", "p_facial_hair", "p_jewelry_reroll",
@@ -174,12 +204,272 @@ def normalize_config(config: Any = None) -> dict[str, Any]:
                 raise ValueError("normalize_config: canonical_jewelry values must be lists")
             jewelry[str(slug).strip().lower()] = [str(item) for item in items if str(item).strip()]
         out["canonical_jewelry"] = jewelry
+    if "eligible_statuses" in config and config["eligible_statuses"] is not None:
+        raw = config["eligible_statuses"]
+        if isinstance(raw, str):
+            raw = [raw]
+        if not isinstance(raw, (list, tuple)):
+            raise ValueError("normalize_config: eligible_statuses must be a list of status names")
+        statuses: list[str] = []
+        for item in raw:
+            if not isinstance(item, str) or not item.strip():
+                raise ValueError("normalize_config: eligible_statuses entries must be non-empty strings")
+            status = normalize_status(item)
+            if status and status not in statuses:
+                statuses.append(status)
+        out["eligible_statuses"] = statuses
+    if "min_overall" in config:
+        raw = config["min_overall"]
+        if raw is None:
+            out["min_overall"] = None
+        else:
+            if isinstance(raw, bool):
+                raise ValueError("normalize_config: min_overall must be a number or null")
+            try:
+                value = float(raw)
+            except (TypeError, ValueError):
+                raise ValueError("normalize_config: min_overall must be a number or null") from None
+            if not 0.0 <= value <= 100.0:
+                raise ValueError(f"normalize_config: min_overall must be 0-100, got {value!r}")
+            out["min_overall"] = int(value) if value.is_integer() else value
+    if "user_team" in config and config["user_team"] is not None:
+        raw = config["user_team"]
+        if isinstance(raw, bool) or not isinstance(raw, (str, int)):
+            raise ValueError("normalize_config: user_team must be a team abbr, index or null")
+        if isinstance(raw, int):
+            if raw < 0:
+                raise ValueError("normalize_config: user_team index must be zero or more")
+            out["user_team"] = raw
+        else:
+            text = raw.strip()
+            if not text:
+                raise ValueError("normalize_config: user_team must not be blank")
+            out["user_team"] = text.upper()
+    for list_key in ("opponent_teams", "eligible_teams"):
+        if list_key in config and config[list_key] is not None:
+            raw = config[list_key]
+            if isinstance(raw, str):
+                raw = [part for part in raw.split(",")]
+            if not isinstance(raw, (list, tuple)):
+                raise ValueError(f"normalize_config: {list_key} must be a list of team abbrs")
+            teams: list[str] = []
+            for item in raw:
+                if not isinstance(item, str) or not item.strip():
+                    raise ValueError(f"normalize_config: {list_key} entries must be non-empty strings")
+                abbr = item.strip().upper()
+                if abbr not in teams:
+                    teams.append(abbr)
+            out[list_key] = teams
+    if "route_policy" in config and config["route_policy"] is not None:
+        out["route_policy"] = normalize_route_policy(config["route_policy"])
+    if "donor_dir" in config and config["donor_dir"] is not None:
+        raw = config["donor_dir"]
+        if not isinstance(raw, (str, Path)) or not str(raw).strip():
+            raise ValueError("normalize_config: donor_dir must be a path string or null")
+        out["donor_dir"] = str(raw)
     return out
 
 
 def config_hash(config: Any = None) -> str:
     """SHA-256 hex digest of canonical JSON of the normalised config."""
     return sha256_canonical(normalize_config(config))
+
+
+# --- per-pass route policy (Q-Comfy amendment) ---------------------------------------------------
+def _normalize_route_list(routes: Any, *, where: str) -> list[str]:
+    if isinstance(routes, str):
+        raw = [part for part in routes.split(",")]
+    elif isinstance(routes, (list, tuple)):
+        raw = list(routes)
+    else:
+        raise ValueError(f"route_policy: {where} routes must be a list or comma string")
+    names: list[str] = []
+    for item in raw:
+        if not isinstance(item, str) or not item.strip():
+            continue
+        name = item.strip().lower()
+        if name in PAID_ROUTE_NAMES:
+            raise ValueError(f"route_policy: paid/unsupported route {name!r} is refused in {where}")
+        if name not in KNOWN_ROUTE_NAMES:
+            raise ValueError(f"route_policy: unknown route {name!r} in {where}; allowed {list(KNOWN_ROUTE_NAMES)}")
+        if name not in names:
+            names.append(name)
+    if not names:
+        raise ValueError(f"route_policy: {where} must name at least one backend route")
+    return names
+
+
+def normalize_route_policy(policy: Any = None) -> dict[str, list[str]]:
+    """Merge a per-pass route policy over :data:`DEFAULT_ROUTE_POLICY` and validate.
+
+    Accepted keys: ``base``, every seasonal edit pass kind (``jersey``, ``hair``,
+    ``facial_hair``, ``jewelry``, ``age_up``), and the group aliases ``edit`` /
+    ``edits`` (all edit passes). Paid/unknown route names are refused before any
+    call. The result maps every pass kind to a non-empty list of route names.
+    """
+    merged: dict[str, list[str]] = {
+        kind: list(routes) for kind, routes in DEFAULT_ROUTE_POLICY.items()
+    }
+    if policy is None:
+        return merged
+    if not isinstance(policy, Mapping):
+        raise ValueError("normalize_route_policy: route_policy must be a mapping")
+    for raw_key, raw_routes in policy.items():
+        key = str(raw_key).strip().lower().replace("-", "_")
+        if key in ("edit", "edits", "seasonal_edit", "seasonal_edits", "default"):
+            targets = list(EDIT_PASS_KINDS)
+        elif key == "base":
+            targets = ["base"]
+        elif key in EDIT_PASS_KINDS:
+            targets = [key]
+        else:
+            raise ValueError(f"normalize_route_policy: unknown pass kind {raw_key!r}")
+        routes = _normalize_route_list(raw_routes, where=str(raw_key))
+        for target in targets:
+            merged[target] = list(routes)
+    return {kind: list(merged[kind]) for kind in (*BASE_PASS_KINDS, *EDIT_PASS_KINDS)}
+
+
+def route_order_for(kind: Any, route_policy: Any = None) -> list[str]:
+    """The configured route order for one pass kind (base -> codex/antigravity; edits -> comfyui/antigravity)."""
+    policy = normalize_route_policy(route_policy)
+    key = str(kind or "").strip().lower().replace("-", "_")
+    if key in ("edit", "edits", "seasonal_edit", "seasonal_edits"):
+        key = "hair"
+    if key in policy:
+        return list(policy[key])
+    # Unknown non-base pass kinds default to the edit policy (never Sunburst quota).
+    return list(policy["hair"])
+
+
+# --- eligibility gate (Q-Pop amendment, JR M-5292 / M-5304) --------------------------------------
+def _context_team_abbr(context: Mapping[str, Any]) -> str | None:
+    raw = context.get("team")
+    if isinstance(raw, Mapping):
+        raw = raw.get("abbr") or raw.get("team_abbr") or raw.get("short_name")
+    if raw is None:
+        return None
+    text = str(raw).strip()
+    return text.upper() or None
+
+
+def _evaluate_eligibility(context: Mapping[str, Any], cfg: Mapping[str, Any]) -> dict[str, Any]:
+    reasons: list[str] = []
+    status_raw = context.get("status")
+    status = normalize_status(status_raw)
+    eligible_statuses = [normalize_status(item) for item in (cfg.get("eligible_statuses") or []) if item]
+    if eligible_statuses:
+        status_ok = status in eligible_statuses if status else False
+        if status is None:
+            reasons.append("status_missing")
+        elif not status_ok:
+            reasons.append("status_not_eligible")
+    else:
+        status_ok = True
+
+    overall_raw = context.get("overall")
+    overall: float | None = None
+    if overall_raw is not None and not isinstance(overall_raw, bool):
+        try:
+            overall = float(overall_raw)
+        except (TypeError, ValueError):
+            overall = None
+    min_overall = cfg.get("min_overall")
+    if min_overall is None:
+        overall_ok = True
+    elif overall is None:
+        overall_ok = False
+        reasons.append("overall_missing")
+    elif overall < float(min_overall):
+        overall_ok = False
+        reasons.append("overall_below_min")
+    else:
+        overall_ok = True
+
+    team = _context_team_abbr(context)
+    team_ok = True
+    allowed_teams: list[str] | None = None
+    team_filter_source = "disabled"
+    resolved_user_team: str | None = None
+    if not cfg.get("opponent_schedule_filter"):
+        team_filter_source = "disabled"
+        ctx_user = context.get("season_user_team")
+        resolved_user_team = str(ctx_user).upper() if isinstance(ctx_user, str) and ctx_user.strip() else None
+    elif cfg.get("eligible_teams") is not None:
+        allowed_teams = sorted({str(item).upper() for item in cfg["eligible_teams"]})
+        team_filter_source = "config_eligible_teams"
+        team_ok = team in allowed_teams if team else False
+    elif cfg.get("opponent_teams") is not None:
+        cfg_user = cfg.get("user_team")
+        user = str(cfg_user).upper() if isinstance(cfg_user, str) and cfg_user.strip() else (
+            context.get("season_user_team") or None)
+        resolved_user_team = str(user).upper() if user else None
+        allowed = {str(item).upper() for item in cfg["opponent_teams"]}
+        if resolved_user_team:
+            allowed.add(resolved_user_team)
+        allowed_teams = sorted(allowed)
+        team_filter_source = "config_opponents"
+        team_ok = team in allowed_teams if team else False
+    else:
+        cfg_user = cfg.get("user_team")
+        cfg_label = str(cfg_user).upper() if isinstance(cfg_user, str) and cfg_user.strip() else None
+        ctx_user = context.get("season_user_team")
+        ctx_label = str(ctx_user).upper() if isinstance(ctx_user, str) and ctx_user.strip() else None
+        schedule_available = bool(context.get("season_schedule_available"))
+        if cfg_user is not None and not cfg_label:
+            # An integer team index can only match when the context carries that index.
+            if context.get("team_index") == cfg_user and team:
+                cfg_label = team
+        if cfg_label is None:
+            resolved_user_team = ctx_label
+        elif ctx_label is not None and cfg_label != ctx_label:
+            resolved_user_team = cfg_label
+        else:
+            resolved_user_team = cfg_label
+        if resolved_user_team is None:
+            team_filter_source = "all_teams_fallback_no_user_team"
+        elif ctx_label is not None and cfg_label is not None and cfg_label != ctx_label:
+            team_filter_source = "all_teams_fallback_schedule_mismatch"
+        elif schedule_available:
+            opponents = {str(item).upper() for item in (context.get("season_opponents") or []) if str(item).strip()}
+            allowed_teams = sorted(opponents | {resolved_user_team})
+            team_filter_source = "user_schedule"
+            team_ok = team in allowed_teams if team else False
+        else:
+            team_filter_source = "all_teams_fallback_no_schedule"
+    if not team_ok:
+        reasons.append("team_not_in_scope")
+
+    return {
+        "eligible": bool(status_ok and overall_ok and team_ok),
+        "status": status,
+        "status_ok": bool(status_ok),
+        "eligible_statuses": eligible_statuses,
+        "overall": int(overall) if overall is not None and overall.is_integer() else overall,
+        "overall_ok": bool(overall_ok),
+        "min_overall": min_overall,
+        "team": team,
+        "team_ok": bool(team_ok),
+        "opponent_schedule_filter": bool(cfg.get("opponent_schedule_filter")),
+        "user_team": resolved_user_team,
+        "allowed_teams": allowed_teams,
+        "team_filter_source": team_filter_source,
+        "reasons": reasons,
+    }
+
+
+def evaluate_eligibility(context: Mapping[str, Any], config: Any = None) -> dict[str, Any]:
+    """Pure eligibility-gate decision for one player context (Q-Pop amendment defaults).
+
+    Defaults: ``eligible_statuses = ["Signed"]`` (FreeAgent/PracticeSquad/Draft are skipped),
+    ``min_overall = 75``, and ``opponent_schedule_filter = False`` (Mu's web UI/static player
+    pages are a headshot surface for all players; no opponent filter by default). The optional
+    team/schedule filter can be enabled per config (user team + opponents when a user team and
+    that season's schedule exist, else all-teams fallback).
+    """
+    if not isinstance(context, Mapping):
+        raise ValueError("evaluate_eligibility: context must be a mapping")
+    return _evaluate_eligibility(context, normalize_config(config))
 
 
 # --- deterministic draws -------------------------------------------------------------------------
@@ -1470,7 +1760,7 @@ def _prompt_spec(pass_entry: Mapping[str, Any], *, seed: int, context: Mapping[s
         "rule": pass_entry["rule"],
         "reason": pass_entry.get("reason"),
         "pass_seed": pass_seed,
-        "route_order": list(ROUTE_ORDER),
+        "route_order": route_order_for(kind, cfg.get("route_policy")),
         "lock_jersey": lock_jersey,
         "preserve": ["face", "skin_tone", "expression", "background_or_alpha"],
         "negative": ["no logos or brand names", "no face change unless requested",
@@ -1519,8 +1809,17 @@ def _prompt_spec(pass_entry: Mapping[str, Any], *, seed: int, context: Mapping[s
 
 
 def plan_player(context: Mapping[str, Any], prior_state: Any = None, *,
-                season: Any, config: Any = None) -> dict[str, Any]:
-    """Plan one player's season portrait (pure, deterministic, no writes)."""
+                season: Any, config: Any = None,
+                has_prior_season: bool | None = None) -> dict[str, Any]:
+    """Plan one player's season portrait (pure, deterministic, no writes).
+
+    ``has_prior_season`` tells the planner whether an approved prior season exists (the runner passes
+    it from ``season_store.prior_approved``). When explicitly ``False`` the season is an entry season
+    even if the base manifest carries ``appearance_state_v1`` (F5): entrants at/above the age-up
+    threshold get ``entry_at_age`` (or the approved canonical 30s sheet for a canonical principal),
+    never a 0-year ``full`` age-up. When omitted the legacy inference (a prior state counts as a
+    prior) is kept for direct callers.
+    """
     if not isinstance(context, Mapping):
         raise ValueError("plan_player: context must be a mapping")
     cfg = normalize_config(config)
@@ -1533,6 +1832,7 @@ def plan_player(context: Mapping[str, Any], prior_state: Any = None, *,
         player_key = "unknown"
     ctx.setdefault("player_key", player_key)
     seed = player_seed(season_int, str(player_key), cfg)
+    eligibility = _evaluate_eligibility(ctx, cfg)
     threshold = int(cfg["age_up_age"])
     age = ctx.get("age")
     age_int = int(age) if isinstance(age, (int, float)) and not isinstance(age, bool) else None
@@ -1598,12 +1898,15 @@ def plan_player(context: Mapping[str, Any], prior_state: Any = None, *,
                      "jewelry": jewelry_plan, "age_up": age_plan},
             "passes": [],
             "prompts": [],
-            "route_order": list(ROUTE_ORDER),
+            "route_order": list(cfg["route_policy"]["hair"]),
+            "route_policy": copy.deepcopy(cfg["route_policy"]),
             "unchanged": True,
             "carry_forward": False,
             "needs_base": needs_base,
             "blocked": True,
             "needs_data": True,
+            "eligibility": eligibility,
+            "eligible": bool(eligibility["eligible"] and not blocked_here),
             "reasons": reasons,
             "evidence": [{"kind": "blocked", "rule": "BLOCKED", "reason": "needs_data"}],
             "canonical": anchor is not None,
@@ -1697,7 +2000,8 @@ def plan_player(context: Mapping[str, Any], prior_state: Any = None, *,
     }
 
     # --- age-up decision (evaluated first so hair knows the canonical sheet stage) ---------------
-    has_prior = prior_resolved is not None
+    has_prior = (bool(has_prior_season) if has_prior_season is not None
+                 else prior_resolved is not None)
     from_age = before_state.get("age")
     if from_age is None:
         from_age = age_int
@@ -1715,10 +2019,22 @@ def plan_player(context: Mapping[str, Any], prior_state: Any = None, *,
     target_total_delta = max(0, int(age_int) - int(base_age))
     if not has_prior:
         if int(age_int) >= threshold:
-            age_action = "none"
-            age_rule = "AGE_UP_ENTRY"
-            age_reason = "entry_at_age"
-            after_state["age_up_done"] = True
+            if anchor is not None and anchor.get("aged_sheet"):
+                # A canonical principal entering past the threshold stages his approved 30s sheet
+                # (never entry_at_age, which would leave him on his 20s sheet).
+                age_up_fires = True
+                age_action = "canonical_sheet"
+                age_rule = "AGE_UP_CANONICAL_SHEET"
+                age_reason = "threshold_crossed"
+                sheet = anchor.get("aged_sheet")
+                sheet_label = anchor.get("aged_sheet_label")
+                sheet_age = anchor.get("aged_sheet_age")
+                after_state["age_up_done"] = True
+            else:
+                age_action = "none"
+                age_rule = "AGE_UP_ENTRY"
+                age_reason = "entry_at_age"
+                after_state["age_up_done"] = True
         else:
             age_action = "none"
             age_rule = "AGE_UP_BELOW_THRESHOLD"
@@ -1732,7 +2048,6 @@ def plan_player(context: Mapping[str, Any], prior_state: Any = None, *,
         age_rule = "AGE_UP_BELOW_THRESHOLD"
         age_reason = "below_threshold"
     else:
-        age_up_fires = True
         if anchor is not None:
             age_action = "canonical_sheet"
             age_rule = "AGE_UP_CANONICAL_SHEET"
@@ -1740,10 +2055,18 @@ def plan_player(context: Mapping[str, Any], prior_state: Any = None, *,
             sheet = anchor.get("aged_sheet")
             sheet_label = anchor.get("aged_sheet_label")
             sheet_age = anchor.get("aged_sheet_age")
+            age_up_fires = True
+        elif target_total_delta <= 0:
+            # Refuse a meaningless 0-year full age-up (base age at/above current age): treat it as
+            # entry at age, no generation pass (F5).
+            age_action = "none"
+            age_rule = "AGE_UP_ENTRY"
+            age_reason = "entry_at_age"
         else:
             age_action = "full"
             age_rule = "AGE_UP_FULL"
             age_reason = "threshold_crossed"
+            age_up_fires = True
         after_state["age_up_done"] = True
 
     # --- hair -----------------------------------------------------------------------------------
@@ -1941,12 +2264,15 @@ def plan_player(context: Mapping[str, Any], prior_state: Any = None, *,
         },
         "passes": passes,
         "prompts": prompts,
-        "route_order": list(ROUTE_ORDER),
+        "route_order": list(cfg["route_policy"]["hair"]),
+        "route_policy": copy.deepcopy(cfg["route_policy"]),
         "unchanged": unchanged,
         "carry_forward": carry_forward,
         "needs_base": needs_base,
         "blocked": False,
         "needs_data": False,
+        "eligibility": eligibility,
+        "eligible": bool(eligibility["eligible"]),
         "reasons": reasons,
         "evidence": evidence,
         "canonical": anchor is not None,

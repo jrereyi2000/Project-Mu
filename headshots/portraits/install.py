@@ -112,6 +112,9 @@ MANIFEST_NAME = "portrait_manifest.csv"
 MANIFEST_COLUMNS = ("portrait_id", "dds_file", "player_key", "name")
 #: The seasonal pack adds the league season as a fifth column (SEASONAL_PORTRAIT_PLAN §2.8).
 SEASON_MANIFEST_COLUMNS = ("portrait_id", "dds_file", "player_key", "name", "season")
+#: Marker file written into `pack_season_<N>/` when an install is `--local-only` (Q6); the season
+#: pack builder refuses it unless it is explicitly building a local-only pack (F4).
+LOCAL_ONLY_MARKER = "LOCAL_ONLY"
 #: Spike A §4.2: coaches and players share one portrait library, so this block is never allocated.
 COACH_PORTRAIT_RANGE = (5324, 5484)
 TEXTURE_SIZE = 512
@@ -806,6 +809,7 @@ def install_season(season: Any, *, dds_root: Path | str | None = None, library: 
 
     skipped_unapproved = 0
     skipped_no_image: list[str] = []
+    sha_mismatch: list[str] = []
     needs_id: list[str] = []
     refused_not_release_eligible: list[str] = []
     candidates: list[dict] = []
@@ -857,9 +861,20 @@ def install_season(season: Any, *, dds_root: Path | str | None = None, library: 
 
     plan: list[dict] = []
     for item in candidates:
-        if not season_store.season_portrait_path(item["player_key"], number).is_file():
+        portrait_path = season_store.season_portrait_path(item["player_key"], number)
+        if not portrait_path.is_file():
             skipped_no_image.append(item["player_key"])
             continue
+        expected_sha = item["manifest"].get("portrait_sha256")
+        try:
+            actual_sha = _sha256_bytes(portrait_path.read_bytes())
+        except OSError:
+            skipped_no_image.append(item["player_key"])
+            continue
+        if not isinstance(expected_sha, str) or not expected_sha or actual_sha != expected_sha:
+            sha_mismatch.append(item["player_key"])
+            continue
+        item["portrait_sha256"] = actual_sha
         plan.append(item)
 
     report = {
@@ -873,6 +888,7 @@ def install_season(season: Any, *, dds_root: Path | str | None = None, library: 
         "manifest": str(manifest_path) if manifest_path.is_file() else None,
         "dry_run": bool(dry_run),
         "skipped_no_image": skipped_no_image,
+        "sha_mismatch": sha_mismatch,
         "receipt": str(receipt_path) if receipt_path.is_file() else None,
     }
     if dry_run:
@@ -887,6 +903,9 @@ def install_season(season: Any, *, dds_root: Path | str | None = None, library: 
                        "passed: nothing written for it")
             for key in skipped_no_image:
                 log_fn(f"[portrait_install] no {PORTRAIT_NAME} for {key} yet: skipped")
+            for key in sha_mismatch:
+                log_fn(f"[portrait_install] {key} approved portrait sha256 does not match its "
+                       "manifest: skipped")
         return report
 
     existing = _read_manifest(manifest_path)
@@ -923,6 +942,9 @@ def install_season(season: Any, *, dds_root: Path | str | None = None, library: 
             skipped_no_image.append(key)
             continue
         source_sha = _sha256_bytes(data)
+        if item.get("portrait_sha256") and source_sha != item["portrait_sha256"]:
+            sha_mismatch.append(key)
+            continue
         destination = target / f"{portrait_id}.dds"
         texture: bytes | None = None
         prev = previous_rows.get((key, portrait_id))
@@ -972,6 +994,11 @@ def install_season(season: Any, *, dds_root: Path | str | None = None, library: 
                 old_dds.unlink()
 
     _write_manifest(manifest_path, merged, SEASON_MANIFEST_COLUMNS)
+    marker_path = target / LOCAL_ONLY_MARKER
+    if local_only:
+        marker_path.write_text("local_only=%d\nseason=%d\n" % (1, number), encoding="utf-8")
+    elif marker_path.is_file():
+        marker_path.unlink()
     receipt_payload = {
         "season": number,
         "local_only": bool(local_only),
@@ -992,6 +1019,8 @@ def install_season(season: Any, *, dds_root: Path | str | None = None, library: 
         if refused_not_release_eligible:
             log_fn(f"[portrait_install] not release-eligible: "
                    f"{', '.join(refused_not_release_eligible)}")
+        if sha_mismatch:
+            log_fn(f"[portrait_install] sha mismatch: {', '.join(sha_mismatch)}")
     return report
 
 
@@ -1334,6 +1363,7 @@ __all__ = [
     "MANIFEST_NAME",
     "MANIFEST_COLUMNS",
     "SEASON_MANIFEST_COLUMNS",
+    "LOCAL_ONLY_MARKER",
     "COACH_PORTRAIT_RANGE",
     "TEXTURE_SIZE",
     "TEXTURE_FORMAT",
