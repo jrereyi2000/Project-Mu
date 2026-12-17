@@ -1,6 +1,6 @@
 # Project Mu: Gemini API Retirement Plan
 
-**Status:** approved by JR (2026-12-16); building, wave 2 of 3 done (U1, U2, U4, U3, U5, U6 merged; Q6 applied by orchestrator).
+**Status:** built and on main (2026-12-16); approved by JR (2026-12-16); all units U1–U8 merged (U9 not run per Q5=A; Q6 applied by orchestrator).
 
 **As built (wave 0–1):**
 - Q6 implemented by the orchestrator alongside wave 1: bare `gemini` CLI spawn route removed from `tools/spawn_agent.sh` and `tests/test_spawn_agent.py` (now refused as an unknown agent, exit 2), `GEMINI.md` symlink deleted, `AGENTS.md` -> `CLAUDE.md` kept, Antigravity `agy`/`agy2` `gemini-4-*` routes untouched (`79cd4541`, `88b6d408`).
@@ -8,6 +8,8 @@
 - U5: local headshot generator is the only image path (ComfyUI primary via `LOCAL_HEADSHOT_BACKEND`, clear `LocalHeadshotError` when unavailable); `team_colors` is a static 32-team lookup; `build_batch_request`/`get_client`/`ensure_api_key`/`get_thread_client` removed; canonical `nano-banana-3` status/hashes untouched; appearance packets/README point to local ComfyUI or Antigravity/Codex subscription workflows; test skip guard added for absent git-ignored donor assets.
 - U6: `tools/social_model_compare.py` Go-only defaults; `PRICES` projection $0 with ceiling guard; defensive secret-scrub names kept in `tools/offseason_check/scratch.py`.
 - U3: `social_writer.PRICES = {}`; `SwarmDispatcher(api_key=...)` accepted-ignored for compatibility; `gemini-*` ids/provider refused; memory extraction uses `agent_memory.memory_text`.
+- U7: `tools/voice_cast/` (9 modules) and its 7 `tests/test_voice_cast_*.py` files deleted; git-ignored `data/voice_cast/` untouched; D34 marked superseded in `OPEN_DECISIONS.md` (U8) and PROJECT_SPEC §7.16 marked retired.
+- U8: `.env.example`/`README.md` free of paid Gemini keys; active docs/not_started plans updated (dated 2026-12-16 retired notes, D49 recorded in OPEN_DECISIONS, history kept per Q5); new `tests/test_gemini_api_retirement.py` guard passes on active tree and fails on injected fixture tokens (skips git-ignored `db/backups/*.sql` historical dumps).
 **Builds on:** [`docs/reference/GEMINI_API_RETIREMENT_AUDIT.md`](../reference/GEMINI_API_RETIREMENT_AUDIT.md)
 (the complete file:line inventory), [`TEST_SUITE_PRUNE_PLAN.md`](TEST_SUITE_PRUNE_PLAN.md) D5
 (`newsroom/tool_loop/router.py` + `gemini_loop.py` ownership), `PROJECT_SPEC.md` §7.3/§7.8/§7.12/§7.16,
@@ -683,3 +685,5 @@ explicit ops step with backup/JR approval; U5 local image generation can be dry/
 | U3 | 1 | `gemini-u3` | `~/.local/share/opencode/worktree/404d9f/gemini-u3` | merged | b3e94ffb |
 | U5 | 1 | `gemini-u5` | `~/.local/share/opencode/worktree/404d9f/gemini-u5` | merged | 403a9267 |
 | U6 | 1 | `gemini-u6` | `~/.local/share/opencode/worktree/404d9f/gemini-u6` | merged | fdd433f0 |
+| U7 | 2 | `gemini-u7` | `~/.local/share/opencode/worktree/404d9f/gemini-u7` | merged | eea9dedd |
+| U8 | 2 | `gemini-u8` | `~/.local/share/opencode/worktree/404d9f/gemini-u8` | merged | a7530d35 |

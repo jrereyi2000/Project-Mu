@@ -93,6 +93,9 @@ def _iter_text_files(root: Path, paths: tuple[str, ...] = ACTIVE_PATHS):
             rel_parts = path.relative_to(root).parts
             if any(part in SKIP_DIRS for part in rel_parts):
                 continue
+            # Git-ignored database dumps keep historical Gemini rows as past data (Q5); not active code.
+            if rel_parts[:2] == ("db", "backups"):
+                continue
             if path.suffix in {".pyc", ".so", ".dylib", ".dll", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".ico", ".zip", ".gz", ".db", ".sqlite", ".pkl", ".npy", ".pt", ".safetensors", ".bin"}:
                 continue
             try:
