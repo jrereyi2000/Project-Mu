@@ -231,12 +231,22 @@ def _parse(answer):
     return data if isinstance(data, dict) else None
 
 
+def llm_disabled():
+    """True when MU_NO_LLM forbids every model call (engines.llm_provider's switch); fail-soft false if absent."""
+    try:
+        from engines.llm_provider import llm_disabled as _disabled
+        return _disabled()
+    except Exception:      # noqa: BLE001 - a missing provider module never grants model access differently
+        return False
+
+
 def model_choice(llm, persona_block, facts, options, history=()):
     """One model call. Returns (key, text, source): source MODEL with a key from the options, MODEL_REJECTED with
-    key None when the answer names anything else or can't be read, POLICY with key None when there is no llm or the
-    call failed (nothing was chosen). Text is the raw message; decide() checks its grounding."""
+    key None when the answer names anything else or can't be read, POLICY with key None when there is no llm, the
+    call failed or MU_NO_LLM forbids model calls (nothing was chosen). Text is the raw message; decide() checks its
+    grounding."""
     rows = _check_options(options)
-    if llm is None:
+    if llm is None or llm_disabled():
         return None, None, "POLICY"
     from engines import gm_llm
     answer = gm_llm.call(llm, build_prompt(persona_block, facts, rows, history))
@@ -391,7 +401,7 @@ def decide(cur, *, league_id, season, tick, kind, subject, options, persona, wei
     use_model = bool(seen) or (bool(marquee) and kind in MARQUEE_KINDS
                                and marquee_available(st, league_id, season, tick))
     chosen, source, text = policy_key, "POLICY", None
-    if use_model and llm is not None:
+    if use_model and llm is not None and not llm_disabled():
         block = persona_block if persona_block is not None else persona_block_for(persona)
         key, raw, source = model_choice(llm, block, facts, rows, history)
         if source == "MODEL":

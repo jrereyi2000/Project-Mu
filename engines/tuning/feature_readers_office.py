@@ -1002,6 +1002,38 @@ def _loops_metrics(rows):
     return counts
 
 
+def _llm_half_metrics(counts):
+    """Explicit model-half observability: zero model-backed decisions is NOT_MEASURED, never a silent zero.
+
+    Tuning ingests force MU_NO_LLM=1, so every decision records choice_source=POLICY; a season that wants the
+    model half observed needs a deliberate MU_NO_LLM=0 week with a model backend (and spends API budget). This
+    helper only reads the recorded sources and the env switch; it never calls a model.
+    """
+    decisions = counts.get("decisions", 0)
+    sources = counts.get("sources") or {}
+    model_chosen = int(sources.get("MODEL", 0))
+    rejected = int(sources.get("MODEL_REJECTED", 0))
+    model_backed = model_chosen + rejected
+    disabled = loop_base.llm_disabled()
+    note = (f"{model_backed} model-backed decision(s): MODEL={model_chosen}, MODEL_REJECTED={rejected} "
+            f"(MU_NO_LLM={'on' if disabled else 'off'})")
+    if not model_backed:
+        note = ("not measured: 0 model-backed decisions (MU_NO_LLM=1 or no model backend; a tuning ingest forces "
+                "MU_NO_LLM=1, so the model half needs a deliberate MU_NO_LLM=0 week with a model backend)")
+    return [
+        _metric("model_decisions", "model-backed decisions", model_backed if decisions else None,
+                status=REPORT_ONLY if decisions else NOT_MEASURED, note=note),
+        _metric("model_share", "model-backed decision share",
+                round(model_backed / decisions, 4) if decisions else None,
+                status=REPORT_ONLY if decisions else NOT_MEASURED,
+                note="covers choice_source MODEL and MODEL_REJECTED over every loop decision"),
+        _metric("llm_half", "LLM half observed",
+                {"model_backed": model_backed, "model": model_chosen, "rejected": rejected,
+                 "mu_no_llm": disabled},
+                status=REPORT_ONLY if model_backed else NOT_MEASURED, note=note),
+    ]
+
+
 def read_coach_loop(cur, ctx):
     """coach_loop: agent_loop_decisions (persona_type='coach') and the weekly MARQUEE_PER_WEEK cap."""
     season = _season(ctx)
@@ -1045,7 +1077,7 @@ def read_coach_loop(cur, ctx):
                      f"{', '.join(MARQUEE_KINDS)} with choice_source != POLICY" if marquee_cases else
                      "not measured: the season recorded no model-backed CHART/PROMISE case, so the weekly "
                      "budget was never spent"),
-    ]
+    ] + _llm_half_metrics(counts)
     return _section("coach_loop", ctx, metrics, sources=sources,
                     incomplete=None if rows else f"no coach-loop decisions for season {season}")
 
@@ -1126,7 +1158,7 @@ def read_player_loop(cur, ctx):
         _metric("lo_contract_responses", "league office counter-chooser responses", len(lo_rows),
                 note=f"outcome mix {_mix(lo_mix)}; {lo_counters} carried a counter"),
         _decision_band_metric(ctx, "player_loop", "D2", "holdout / leak-rate"),
-    ]
+    ] + _llm_half_metrics(counts)
     reasons = ["the LEAK caps and the unchanged acceptance bar are the D2 option A checks: the external "
                "holdout/leak band is 'not scorable in P5'"]
     if lo_rows:

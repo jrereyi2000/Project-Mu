@@ -2014,7 +2014,13 @@ CREATE TABLE IF NOT EXISTS staff_moves (
     score NUMERIC(6,3),
     notes TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    inputs JSONB                                      -- HC hires: opening_rank, openings, appeal, parts
+    inputs JSONB,                                     -- HC hires: opening_rank, openings, appeal, parts; P5 evidence keys
+    tree_edge JSONB,                                  -- 2027_03_10: tree_provenance {mentor_coach, mentor_id, edge_kind, tree_bonus, followed_from_hc}
+    mentor_coach TEXT,                                -- tree_edge.mentor_coach projection
+    mentor_id TEXT,                                   -- tree_edge.mentor_id projection
+    edge_kind VARCHAR(16),                            -- tree_edge.edge_kind (HC->COORD | SHARED_STAFF)
+    tree_bonus NUMERIC(6,3),                          -- tree_edge.tree_bonus projection
+    tree_shadow JSONB                                 -- shadow counterfactual {evaluated, flip, picked, tree_pick, edge}
 );
 CREATE INDEX IF NOT EXISTS staff_moves_season ON staff_moves (season);
 
@@ -4372,5 +4378,6 @@ INSERT INTO schema_migrations (version, filename, checksum, source) VALUES
     ('2027_03_06_player_rookie_season', '2027_03_06_player_rookie_season.sql', '06d99c7805e3a034406fec58a1b59b3653a9a334fde0a9dbd35b70e96bf95782', 'init_db.sql'),
     ('2027_03_07_gm_week_runs', '2027_03_07_gm_week_runs.sql', 'fc1991183c8f370802ac0c0c71874a334490a3ead6fc236f0012e105b78523b2', 'init_db.sql'),
     ('2027_03_08_player_negotiations', '2027_03_08_player_negotiations.sql', '58294a4bba1ab0221b4079adb0b2d0027ec126764b5f30c272dc36bc5a10c381', 'init_db.sql'),
-    ('2027_03_09_drop_obsolete_history_staging', '2027_03_09_drop_obsolete_history_staging.sql', '7ff2d6569cd9b35f675e5f11deb63cd9985f2189152a248cd90babac8d89caf5', 'init_db.sql')
+    ('2027_03_09_drop_obsolete_history_staging', '2027_03_09_drop_obsolete_history_staging.sql', '7ff2d6569cd9b35f675e5f11deb63cd9985f2189152a248cd90babac8d89caf5', 'init_db.sql'),
+    ('2027_03_10_staff_moves_tree_provenance', '2027_03_10_staff_moves_tree_provenance.sql', '04652e0da49715b2b6a763dd819cd47abff681cad7e2c13e16ab9b369b38cedb', 'init_db.sql')
 ON CONFLICT (version) DO NOTHING;

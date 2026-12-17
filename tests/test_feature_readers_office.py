@@ -630,3 +630,48 @@ def test_targets_do_not_invent_a_band_for_d1_and_d2():
         band = metric(section, f"{decision.lower()}_band")
         assert band["status"] == R.NOT_MEASURED, (feature, band)
         assert band["value"] is not None and "not" in band["value"].lower()
+
+
+# ------------------------------------------------------------------------------- MU_NO_LLM model half ---
+def test_coach_loop_reports_the_llm_half_not_measured_under_mu_no_llm(monkeypatch):
+    monkeypatch.setenv("MU_NO_LLM", "1")
+    rows = [chart_row(1, source="POLICY", chosen="NEUTRAL")]
+    section = read(Database(loop_rows=rows), "coach_loop")
+    llm_half = metric(section, "llm_half")
+    assert llm_half["status"] == R.NOT_MEASURED
+    assert llm_half["value"]["mu_no_llm"] is True and llm_half["value"]["model_backed"] == 0
+    assert "MU_NO_LLM" in (llm_half["note"] or "")
+    assert metric(section, "model_share")["value"] == 0.0
+    assert metric(section, "model_decisions")["value"] == 0
+    assert section["status"] == R.REPORT_ONLY          # zero model calls is reported, never a silent pass
+
+
+def test_coach_loop_reports_model_share_when_model_decisions_are_recorded(monkeypatch):
+    monkeypatch.delenv("MU_NO_LLM", raising=False)
+    rows = [chart_row(1, source="MODEL", chosen="SWAP:QB:101:102", policy="NEUTRAL"), chart_row(2)]
+    section = read(Database(loop_rows=rows), "coach_loop")
+    assert metric(section, "llm_half")["status"] == R.REPORT_ONLY
+    assert metric(section, "llm_half")["value"] == {"model_backed": 1, "model": 1, "rejected": 0,
+                                                    "mu_no_llm": False}
+    assert metric(section, "model_share")["value"] == 0.5
+    assert section["status"] == R.PASS
+
+
+def test_player_loop_reports_its_llm_half_and_model_sources(monkeypatch):
+    monkeypatch.setenv("MU_NO_LLM", "1")
+    rows = [contract_row(["ACCEPT", "COUNTER_MIN"], "ACCEPT"),
+            loop_row(tick=2, kind="LEAK", persona_type="player", chosen_key="STATEMENT", policy_key="STATEMENT",
+                     facts={"player_id": 9}, visibility="private")]
+    section = read(Database(loop_rows=rows), "player_loop")
+    assert metric(section, "llm_half")["status"] == R.NOT_MEASURED
+    assert metric(section, "llm_half")["value"]["mu_no_llm"] is True
+    assert metric(section, "model_decisions")["value"] == 0
+
+    model_row = loop_row(tick=3, kind="CONTRACT", persona_type="player", chosen_key="ACCEPT",
+                         policy_key="COUNTER_MIN", choice_source="MODEL",
+                         options=[{"key": "ACCEPT", "action": "ACCEPT", "detail": {}, "label": "accept"},
+                                  {"key": "COUNTER_MIN", "action": "COUNTER", "detail": {}, "label": "counter"}])
+    monkeypatch.delenv("MU_NO_LLM", raising=False)
+    model = read(Database(loop_rows=[model_row]), "player_loop")
+    assert metric(model, "llm_half")["status"] == R.REPORT_ONLY
+    assert metric(model, "model_decisions")["value"] == 1 and metric(model, "model_share")["value"] == 1.0

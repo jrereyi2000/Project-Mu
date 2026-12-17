@@ -71,6 +71,8 @@ class CarouselCur:
             cols = sql[sql.index("(") + 1:sql.index(")")].split(", ")
             self.moves.append(dict(zip(cols, params)))
             self._last = []
+        elif "FROM information_schema.columns" in sql:
+            self._last = [(c,) for c in cc.STAFF_TREE_COLUMNS]
         else:
             self._last = []
 
@@ -223,15 +225,22 @@ def test_active_stores_tree_provenance_on_the_hc_and_coordinator_hires(monkeypat
     hc = one_move(cur, role="HC", team_id=1)
     assert hc["source"] == "POACHED" and hc["person"] == "Bo Coord"
     got = inputs_of(hc)
-    assert got["tree_provenance"] == {"mentor_coach": "Ann Head", "mentor_id": "p:ann head",
-                                      "edge_kind": "HC->COORD", "tree_bonus": 0.1, "followed_from_hc": None}
+    prov = {"mentor_coach": "Ann Head", "mentor_id": "p:ann head", "edge_kind": "HC->COORD",
+            "tree_bonus": 0.1, "followed_from_hc": None}
+    assert got["tree_provenance"] == prov
     assert set(got) >= {"opening_rank", "openings", "appeal", "parts"}    # the keys stored before this change
+    # 2027_03_10 explicit columns carry the same provenance (and stay additive beside inputs).
+    assert json.loads(hc["tree_edge"]) == prov
+    assert hc["mentor_coach"] == "Ann Head" and hc["mentor_id"] == "p:ann head"
+    assert hc["edge_kind"] == "HC->COORD" and hc["tree_bonus"] == 0.1
     dc = one_move(cur, role="DC", team_id=2)
     assert dc["source"] == "REHIRED" and dc["person"] == "Cy Coord"
-    assert inputs_of(dc)["tree_provenance"] == {"mentor_coach": "Ann Head", "mentor_id": "p:ann head",
-                                                "edge_kind": "HC->COORD", "tree_bonus": 0.2,
-                                                "followed_from_hc": None}
+    dc_prov = {"mentor_coach": "Ann Head", "mentor_id": "p:ann head", "edge_kind": "HC->COORD",
+               "tree_bonus": 0.2, "followed_from_hc": None}
+    assert inputs_of(dc)["tree_provenance"] == dc_prov
+    assert json.loads(dc["tree_edge"]) == dc_prov and dc["tree_bonus"] == 0.2
     assert "tree_shadow" not in inputs_of(hc) and "tree_shadow" not in inputs_of(dc)
+    assert hc.get("tree_shadow") is None and dc.get("tree_shadow") is None
 
 
 def test_shadow_stores_tree_shadow_without_changing_the_pick(monkeypatch, tmp_path):
@@ -246,6 +255,7 @@ def test_shadow_stores_tree_shadow_without_changing_the_pick(monkeypatch, tmp_pa
     assert note["tree_pick"] == "Cy Coord" and note["picked"] == "promote"
     assert note["edge"]["tree_bonus"] == 0.2 and note["edge"]["mentor_id"] == "p:ann head"
     assert note["evaluated"] is True and note["flip"] is True
+    assert json.loads(dc["tree_shadow"]) == note                                  # 2027_03_10 column
     # The in-memory report keeps its shape and still names the opening.
     assert ctx["report"]["tree_shadow"] == [{"opening": "BBB DC", "picked": "promote", "tree_pick": "Cy Coord"}]
     # A shadow run records no contribution: no edge contributed to a hire.
@@ -253,6 +263,9 @@ def test_shadow_stores_tree_shadow_without_changing_the_pick(monkeypatch, tmp_pa
     assert "tree_provenance" not in hc
     # A hire the tree terms agreed with still says it was evaluated (audit F4): 0 flips is evidence, not silence.
     assert hc["tree_shadow"] == {"evaluated": True, "flip": False}
+    hc_move = one_move(shadow, role="HC", team_id=1)
+    assert json.loads(hc_move["tree_shadow"]) == hc["tree_shadow"]
+    assert hc_move.get("tree_edge") is None and hc_move.get("mentor_id") is None
 
 
 def test_off_stores_only_the_inputs_it_stored_before(monkeypatch, tmp_path):
@@ -262,6 +275,15 @@ def test_off_stores_only_the_inputs_it_stored_before(monkeypatch, tmp_path):
     assert all("inputs" not in m for m in moves(cur, role="OC") + moves(cur, role="DC"))
     assert "tree_shadow" not in ctx["report"] and "owner_shadow" not in ctx["report"]
     assert not (tmp_path / "personality_owners").exists()
+
+
+def test_a_pre_migration_database_keeps_the_inputs_fallback_only(monkeypatch, tmp_path):
+    """Without 2027_03_10 the carousel still writes the legacy inputs JSONB and never names the new columns."""
+    monkeypatch.setattr(cc, "_staff_tree_columns", lambda cur: set())
+    cur, _ = run_cycle(monkeypatch, tmp_path, tree="active")
+    hc = one_move(cur, role="HC", team_id=1)
+    assert inputs_of(hc)["tree_provenance"]["mentor_id"] == "p:ann head"
+    assert all(c not in hc for c in cc.STAFF_TREE_COLUMNS)
 
 
 # ----------------------------------------------------------------------------------------- the carousel: owners ---

@@ -61,9 +61,16 @@ def make_llm(label, model=DEFAULT_MODEL, enabled=True, thinking_level=None, clie
 
 
 def call(llm, prompt):
-    """llm(prompt), or None when there's no llm or the call fails (the caller falls back to its template)."""
+    """llm(prompt), or None when there's no llm, MU_NO_LLM forbids model calls, or the call fails (the caller falls
+    back to its template)."""
     if llm is None:
         return None
+    try:
+        from engines.llm_provider import llm_disabled
+        if llm_disabled():
+            return None
+    except Exception:      # noqa: BLE001 - a missing switch module leaves normal llm(prompt) behaviour
+        pass
     try:
         return llm(prompt)
     except Exception as e:

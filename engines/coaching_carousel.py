@@ -61,6 +61,10 @@ STAFF_DEV_TO_ROLES = frozenset(("HC", "GM"))
 OWNER_SIDECAR_DIR = os.path.join("verify_output", "personality_owners")
 SIDECAR_SCHEMA = "owner_tree_shadow_v1"
 
+# P5 T-36 (`2027_03_10_staff_moves_tree_provenance.sql`): explicit staff_moves columns for the mentor edge and the
+# persisted shadow record. Written only when the migration is applied; `inputs` JSONB stays the compatibility copy.
+STAFF_TREE_COLUMNS = ("tree_edge", "mentor_coach", "mentor_id", "edge_kind", "tree_bonus", "tree_shadow")
+
 
 # ----------------------------------------------------------------------------------------------- data helpers ----
 def unit_ranks(cur, season):
@@ -901,6 +905,18 @@ def _table_exists(cur, table):
     return bool(row and row[0])
 
 
+def _staff_tree_columns(cur):
+    """The subset of STAFF_TREE_COLUMNS present on staff_moves (empty on a pre-2027_03_10 database)."""
+    try:
+        cur.execute("SELECT column_name FROM information_schema.columns "
+                    "WHERE table_name = 'staff_moves' AND column_name = ANY(%s)", (list(STAFF_TREE_COLUMNS),))
+        rows = cur.fetchall() or []
+        names = {r[0] for r in rows if r and r[0] in STAFF_TREE_COLUMNS}
+        return names if {"tree_edge", "tree_shadow"} <= names else set()
+    except Exception:      # noqa: BLE001 - an unmigrated database keeps the inputs JSONB fallback
+        return set()
+
+
 def development_eligible(cur, person_kind, person_key):
     """True when the reviewed staff_development_eligibility registry marks this person eligible for the development
     award. person_kind is 'COACH', 'COORDINATOR' or 'EXECUTIVE'; person_key is matched as text (a db row id for
@@ -1156,15 +1172,27 @@ def hiring_cycle(cur, season, log=print, personality=None):
     tree_shadow_records = []                        # the same entries, kept for the sidecar's edges
     tree_hires = []                                 # the hires a coaching-tree edge contributed to (active)
     hires = {"HC": 0, "OC": 0, "DC": 0}             # every HIRED move this cycle made, for the sidecar's share
+    tree_columns = _staff_tree_columns(cur)         # new explicit columns when the migration is applied
 
     def note_hire(role):
         hires[role] = hires.get(role, 0) + 1
 
-    def move_kw(**kw):
+    def move_kw(base=None, *, tree=None, shadow=None, owner=None):
         """`_move` kwargs carrying the additive report keys, or {} when there is nothing to store (the SQL then keeps
-        exactly the columns it wrote before)."""
-        got = _staff_move_inputs(**kw)
-        return {"inputs": got} if got else {}
+        exactly the columns it wrote before). With the 2027_03_10 migration applied, a tree edge and/or shadow
+        record is also written to the explicit staff_moves columns. `inputs` JSONB stays for older readers."""
+        got = _staff_move_inputs(base, tree=tree, shadow=shadow, owner=owner)
+        out = {"inputs": got} if got else {}
+        if tree_columns:
+            if isinstance(tree, dict):
+                out["tree_edge"] = json.dumps(tree)
+                out["mentor_coach"] = tree.get("mentor_coach")
+                out["mentor_id"] = tree.get("mentor_id")
+                out["edge_kind"] = tree.get("edge_kind")
+                out["tree_bonus"] = tree.get("tree_bonus")
+            if isinstance(shadow, dict):
+                out["tree_shadow"] = json.dumps(shadow)
+        return out
 
     def _winning_record(rec):
         return bool(rec) and (rec.get("super_bowl_wins", 0) > 0 or rec.get("wins", 0) > rec.get("losses", 0))
@@ -1235,7 +1263,7 @@ def hiring_cycle(cur, season, log=print, personality=None):
         shadow_notes[opening] = note
         return base
 
-    def promote(team_id, role, prev, why, inputs=None):
+    def promote(team_id, role, prev, why, **extra):
         """An internal promotion who keeps the system (prev: the coordinator he replaces)."""
         seed = f"{season}:{team_id}:{role}:promo"
         name = new_name(seed, taken)
@@ -1253,7 +1281,7 @@ def hiring_cycle(cur, season, log=print, personality=None):
         _move(cur, season, team_id, role, "HIRED", name, coordinator_id=cid, source="PROMOTED",
               score=PROMOTION_SCORE,
               notes=f"promoted from {bg}; keeps " + (f"{prev['name']}'s system" if prev.get("name") else "the system"),
-              **({"inputs": inputs} if inputs else {}))
+              **extra)
         return name
 
     # Head-coach candidates: other teams' coordinators (poach), former head coaches (retread), one invented outsider.
@@ -1419,9 +1447,9 @@ def hiring_cycle(cur, season, log=print, personality=None):
         _move(cur, season, tid, "HC", "HIRED", name, coach_id=coach_id, source=src,
               from_team_id=c.get("team_id"), from_role=c.get("role"), slant=slant, score=c["score"],
               notes=f"replaces {old_name}; {origin}",
-              inputs=_staff_move_inputs({"opening_rank": rank, "openings": len(ranked), "appeal": appeal[tid],
-                                         "parts": parts[tid]},
-                                        tree=prov, shadow=shadow_notes.get(opening), owner=owner_note))
+              **move_kw({"opening_rank": rank, "openings": len(ranked), "appeal": appeal[tid],
+                         "parts": parts[tid]},
+                        tree=prov, shadow=shadow_notes.get(opening), owner=owner_note))
         if prov:
             tree_hires.append({"team": abbr, "role": "HC", "coach": name, "source": src, **prov})
         report["head_coaches"].append({"team": abbr, "coach": name, "slant": slant, "source": src, "from": origin,
@@ -1574,7 +1602,7 @@ def hiring_cycle(cur, season, log=print, personality=None):
             cshadow = shadow_notes.get(copening)
             if c["kind"] == "PROMOTED":
                 name = promote(tid, role, prev, f"to replace {prev.get('name') or 'the departed coordinator'}",
-                               inputs=_staff_move_inputs(shadow=cshadow))
+                               **move_kw(shadow=cshadow))
             elif c["kind"] == "REHIRED":
                 name = c["name"]
                 out_of_work.pop(c["coordinator_id"])

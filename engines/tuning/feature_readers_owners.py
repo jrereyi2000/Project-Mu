@@ -472,10 +472,24 @@ def read_owner_hiring(cur, ctx):
 
 
 # ---------------------------------------------------------------------------- coaching_tree_hiring
+def _staff_tree_columns(cur):
+    """True when the 2027_03_10 explicit staff_moves tree columns are present (fail-soft false)."""
+    try:
+        cur.execute("SELECT column_name FROM information_schema.columns "
+                    "WHERE table_name = 'staff_moves' AND column_name = ANY(%s)",
+                    (["tree_edge", "tree_shadow"],))
+        rows = cur.fetchall() or []
+        names = {r[0] for r in rows if r and r[0]}
+        return {"tree_edge", "tree_shadow"} <= names
+    except Exception:                                               # noqa: BLE001 - legacy schema fallback
+        return False
+
+
 def read_coaching_tree_hiring(cur, ctx):
     """Tree-connected hires, mentor-edge breakdown, REHIRED protégés and the `tree_shadow` pick flip rate (D3).
 
-    Sources: `staff_moves.inputs->'tree_provenance'` and `->'tree_shadow'` (U2) plus the
+    Sources: the explicit `staff_moves.tree_edge`/`tree_shadow` columns (2027_03_10) with the legacy
+    `staff_moves.inputs->'tree_provenance'`/`->'tree_shadow'` keys as fallback, plus the
     `<outputs_root>/personality_owners/tree_<season>.json` sidecar. No provenance and no tree_shadow at all is an
     explicit INCOMPLETE, never a pass (plan §2.2, §4 U6).
     """
@@ -484,18 +498,62 @@ def read_coaching_tree_hiring(cur, ctx):
         return _not_enabled(feature, ctx)
     season = ctx["season"]
     rd = _Read()
-    moves = rd.q(cur, "staff_moves",
-                 "SELECT team_id, role, action, source, person, inputs FROM staff_moves WHERE season = %s", (season,))
-    sources = ["staff_moves"]
+    has_columns = _staff_tree_columns(cur)
+    if has_columns:
+        moves = rd.q(cur, "staff_moves",
+                     "SELECT team_id, role, action, source, person, inputs, tree_edge, tree_shadow, mentor_coach, "
+                     "mentor_id, edge_kind, tree_bonus FROM staff_moves WHERE season = %s", (season,))
+        sources = ["staff_moves (tree_edge/tree_shadow columns; inputs fallback)"]
+    else:
+        moves = rd.q(cur, "staff_moves",
+                     "SELECT team_id, role, action, source, person, inputs FROM staff_moves WHERE season = %s",
+                     (season,))
+        sources = ["staff_moves"]
     metrics, reasons, missing = [], [], list(rd.reason())
 
-    rows = [{"role": r[1], "action": r[2], "source": r[3], "person": r[4], "inputs": _obj(r[5])} for r in moves or ()]
+    rows, column_prov, column_shadow, legacy_prov_rows, legacy_shadow_rows = [], 0, 0, 0, 0
+    for r in moves or ():
+        inputs = _obj(r[5])
+        edge_col = _obj(r[6]) if len(r) > 6 else {}
+        shadow_col = _obj(r[7]) if len(r) > 7 else {}
+        scalar_edge = bool(len(r) > 6 and any(r[i] is not None for i in (8, 9, 10, 11)))
+        legacy_edge_raw = inputs.get("tree_provenance")
+        legacy_ed = legacy_edge_raw if isinstance(legacy_edge_raw, dict) else None
+        if edge_col or scalar_edge:
+            prov = dict(edge_col) if edge_col else {}
+            if len(r) > 6:
+                if r[8] is not None:
+                    prov.setdefault("mentor_coach", r[8])
+                if r[9] is not None:
+                    prov.setdefault("mentor_id", r[9])
+                if r[10] is not None:
+                    prov.setdefault("edge_kind", r[10])
+                if r[11] is not None:
+                    prov.setdefault("tree_bonus", _num(r[11]))
+            column_prov += 1
+        elif legacy_ed:
+            prov = dict(legacy_ed)
+            legacy_prov_rows += 1
+        else:
+            prov = None
+        legacy_shadow_raw = inputs.get("tree_shadow")
+        legacy_sh = legacy_shadow_raw if isinstance(legacy_shadow_raw, dict) else None
+        if shadow_col:
+            sh = dict(shadow_col)
+            column_shadow += 1
+        elif legacy_sh:
+            sh = dict(legacy_sh)
+            legacy_shadow_rows += 1
+        else:
+            sh = None
+        rows.append({"role": r[1], "action": r[2], "source": r[3], "person": r[4], "inputs": inputs,
+                     "tree_provenance": prov, "tree_shadow": sh})
     hires = [r for r in rows if r["action"] == "HIRED"]
-    provenance = [dict(r["inputs"]["tree_provenance"], role=r["role"], source=r["source"])
-                  for r in hires if isinstance(r["inputs"].get("tree_provenance"), dict)]
+    provenance = [dict(r["tree_provenance"], role=r["role"], source=r["source"])
+                  for r in hires if isinstance(r["tree_provenance"], dict)]
     shadows = []
     for r in hires:
-        found = r["inputs"].get("tree_shadow")
+        found = r["tree_shadow"]
         if isinstance(found, dict):
             shadows.append(dict(found, role=r["role"]))
     evaluated = [s for s in shadows if s.get("evaluated", True)]
@@ -542,6 +600,10 @@ def read_coaching_tree_hiring(cur, ctx):
     metrics.append(_bound_metric(
         "tree_shadow_flip_rate", "tree_shadow pick flip rate", _share(len(tree_flips), len(hires)), ctx, feature,
         "shadow_flip_rate", f"{len(tree_flips)} flip(s) over {len(evaluated)} evaluated hire(s) of {len(hires)}"))
+    metrics.append(_metric("tree_storage", "Tree evidence storage", {
+        "tree_edge_columns": column_prov, "tree_shadow_columns": column_shadow,
+        "legacy_inputs": legacy_prov_rows + legacy_shadow_rows}, None, REPORT_ONLY,
+        "rows read from the explicit staff_moves columns vs legacy inputs JSONB (the reader prefers columns)"))
     metrics.append(_metric("tree_sidecar", "tree_<season>.json sidecar",
                            None if sidecar is None else {"tree_connected": sidecar.get("tree_connected"),
                                                          "edge_kinds": sidecar.get("edge_kinds"),
@@ -556,12 +618,13 @@ def read_coaching_tree_hiring(cur, ctx):
     if moves is not None and not rows:
         missing.append(f"no staff_moves rows for season {season} (the hiring cycle has not run)")
     if not provenance and not shadows:
-        missing.append(f"no staff_moves.inputs tree_provenance or tree_shadow for season {season} "
-                       "(U2 persists the first in active and the second in shadow)")
+        missing.append(f"no staff_moves.inputs tree_provenance or tree_shadow (and no tree_edge/tree_shadow "
+                       f"columns) for season {season} (U2 persists the first in active and the second in shadow)")
     elif ctx["mode"] == "shadow" and not shadows:
         reasons.append("0 tree_shadow flips recorded: the tree terms would have picked the same candidate everywhere")
     if sidecar is None and (provenance or shadows):
-        reasons.append(f"no {OWNER_SIDECAR_DIR}/tree_{season}.json sidecar; the per-hire JSONB is the only evidence")
+        reasons.append(f"no {OWNER_SIDECAR_DIR}/tree_{season}.json sidecar; the per-hire staff_moves evidence "
+                       "is the only evidence")
     return _section(feature, ctx, metrics, reasons, missing, sources)
 
 
