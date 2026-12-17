@@ -11,7 +11,11 @@ Enables newsroom writers, beat reporters, and agents to query authentic historic
 ("the last time Carolina came back from 17 down was 2031").
 
 Uses PostgreSQL 14 without pgvector, storing embeddings as REAL[] and performing brute-force
-cosine similarity in Python/numpy.
+cosine similarity in Python/numpy. Vectors come from a local keyless Ollama embedding
+model (newsroom.local_embeddings; default qwen3-embedding:0.6b, 1024 dimensions). Historical
+rows embedded by a retired paid API at another dimension (3072) stay in the table but are
+ignored by the query-dimension filter until re-indexed with the local model; no paid
+embedding API is called and no model is downloaded automatically.
 """
 
 import argparse
@@ -21,10 +25,17 @@ import psycopg
 import numpy as np
 from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
-from pipeline.notify import env
+from newsroom.local_embeddings import (
+    DEFAULT_MODEL as LOCAL_DEFAULT_MODEL,
+    LocalEmbeddingError,
+    default_model,
+    embed_texts,
+)
 from newsroom.run_context import is_visible_week
 
-DEFAULT_MODEL = os.environ.get("LEAGUE_MEMORY_MODEL", "gemini-embedding-001")
+# Local Ollama embedding model tag (env: LEAGUE_MEMORY_MODEL / LOCAL_EMBED_MODEL /
+# OLLAMA_MODEL_LEAGUE_MEMORY). No paid API default.
+DEFAULT_MODEL = default_model() or LOCAL_DEFAULT_MODEL
 DSN = os.environ.get("DATABASE_URL", "host=localhost dbname=madden user=postgres password=postgres")
 
 # Global hooks for testing & local PC models
@@ -42,11 +53,6 @@ def set_local_embedder(fn: Optional[Callable[[Union[str, List[str]]], Any]]):
     """Set or clear a local model embedding hook for the PC."""
     global _LOCAL_EMBEDDER
     _LOCAL_EMBEDDER = fn
-
-
-def api_key() -> str:
-    """Resolve Gemini API key from environment or .env."""
-    return os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY") or env("GEMINI_API_KEY") or ""
 
 
 # ------------------------------------------------------------------ Cosine Similarity ----
@@ -80,17 +86,23 @@ def cosine_similarity(query_emb: Union[np.ndarray, List[float]], matrix: Union[n
 
 def embed_text(
     texts: Union[str, List[str]],
-    model: str = DEFAULT_MODEL,
+    model: Optional[str] = None,
     client: Any = None,
     mock_fn: Optional[Callable] = None,
     batch_size: int = 50,
+    base_url: Optional[str] = None,
+    post: Optional[Callable] = None,
 ) -> Union[List[float], List[List[float]]]:
-    """Embed one or more text strings.
-    
+    """Embed one or more text strings with the local keyless Ollama backend.
+
     Returns a list of float values for a single string input, or a list of list of floats
-    for a list of strings input.
-    
-    Metered in db.llm_usage with source='memory_index'.
+    for a list of strings input. No paid API is called and no API key is read; when local
+    Ollama or the model is unavailable this raises LocalEmbeddingError with a clear
+    "local embedding unavailable" message (the article tool loop catches tool errors so
+    a writer still runs without memory search).
+
+    ``client`` is accepted for backwards compatibility and ignored; ``base_url`` and
+    ``post`` are test/ops seams for the local HTTP call.
     """
     is_single = isinstance(texts, str)
     text_list = [texts] if is_single else list(texts)
@@ -107,7 +119,7 @@ def embed_text(
             return raw[0]
         return raw
 
-    # 2. Local embedder hook (for local PC Ollama / ONNX embedding models)
+    # 2. Local embedder hook (injected local model / test seam)
     if _LOCAL_EMBEDDER is not None:
         raw = _LOCAL_EMBEDDER(texts)
         if is_single and isinstance(raw, list) and raw and isinstance(raw[0], (int, float)):
@@ -116,51 +128,18 @@ def embed_text(
             return raw[0]
         return raw
 
-    # 3. Gemini embedding API
-    from google import genai
-    from db.llm_usage import log_usage
-
-    key = api_key()
-    if not key:
-        raise RuntimeError("GEMINI_API_KEY is not set for embed_text")
-
-    if client is None:
-        # AUDIT NP-M2: this embedder runs the writer's `search_league_memory` tool inside the article tool loop,
-        # so a 429 used to lose that article's memory search with no retry. It carries the media step's retry
-        # policy now, with its own 30 s per-request timeout.
-        from engines.llm_provider import client_http_options
-        client = genai.Client(api_key=key, http_options=client_http_options(timeout_ms=30_000))
-
-    all_embeddings: List[List[float]] = []
-
-    import time
-
-    # Batch process
-    for i in range(0, len(text_list), batch_size):
-        batch = text_list[i : i + batch_size]
-        res = None
-        for attempt in range(5):
-            try:
-                res = client.models.embed_content(model=model, contents=batch)
-                break
-            except Exception as e:
-                if attempt == 4:
-                    raise
-                time.sleep(2.0 ** attempt)
-        batch_vecs = [e.values for e in res.embeddings]
-        all_embeddings.extend(batch_vecs)
-
-        # Token estimation (~4 chars per token)
-        est_tokens = max(1, sum(len(t) for t in batch) // 4)
-        log_usage(
-            source="memory_index",
-            label=f"embed_batch_{len(batch)}",
-            model=model,
-            input_tokens=est_tokens,
-            output_tokens=0,
-        )
-
-    return all_embeddings[0] if is_single else all_embeddings
+    # 3. Built-in local Ollama embedding backend (keyless; fails closed, never a paid API)
+    effective_model = (model or "").strip() or default_model()
+    vectors = embed_texts(
+        text_list,
+        model=effective_model,
+        base_url=base_url,
+        batch_size=batch_size,
+        post=post,
+    )
+    if not vectors:
+        return []
+    return vectors[0] if is_single else vectors
 
 
 # ------------------------------------------------------------------ Chunk Formatting ----
@@ -452,26 +431,28 @@ def index_corpus(
 
     total_chars = sum(len(c["text_chunk"]) for c in candidates)
     est_tokens = max(1, total_chars // 4)
-    # Gemini embedding price is ~$0.15 per million tokens
-    est_cost = (est_tokens / 1_000_000.0) * 0.15
+    # Local embeddings run on Ollama with no paid API spend: the cash estimate is always $0.
+    est_cost = 0.0
 
     report = {
         "candidate_count": len(candidates),
         "total_chars": total_chars,
         "est_tokens": est_tokens,
-        "est_cost_usd": round(est_cost, 6),
+        "est_cost_usd": est_cost,
         "model": model,
+        "backend": "local-ollama",
         "season_filter": season,
         "committed": False,
         "indexed_count": 0,
     }
 
     print(f"=== League Memory Index Plan ===")
-    print(f"Model:               {model}")
+    print(f"Model:               {model} (local Ollama)")
+    print(f"Embedding backend:   local Ollama (keyless, no paid API)")
     print(f"Candidate chunks:    {len(candidates):,}")
     print(f"Total characters:    {total_chars:,}")
     print(f"Estimated tokens:    {est_tokens:,}")
-    print(f"Estimated cost:      ${est_cost:.4f}")
+    print(f"Estimated cost:      $0.00 (local embeddings; no API spend)")
     if season:
         print(f"Season filter:       {season}")
     if limit:
@@ -626,12 +607,20 @@ def search_league_memory(
             if not valid_rows:
                 return []
 
-            # 4. Generate query embedding
+            # 4. Generate query embedding with the local Ollama model
             q_emb = embed_text(query, model=model, mock_fn=embedder)
+            if not q_emb:
+                raise LocalEmbeddingError(
+                    "local embedding unavailable: query embedding was empty"
+                )
             q_dim = len(q_emb)
 
-            # 5. Filter candidate embeddings matching query dimension
-            dim_matched_rows = [r for r in valid_rows if len(r[8]) == q_dim]
+            # 5. Keep only candidate embeddings matching the query dimension. Legacy rows
+            #    embedded by a retired paid API at a different dimension (e.g. 3072) stay
+            #    invisible here until they are re-embedded with the local model.
+            dim_matched_rows = [
+                r for r in valid_rows if r[8] is not None and len(r[8]) == q_dim
+            ]
             if not dim_matched_rows:
                 return []
 
@@ -683,16 +672,30 @@ def search_league_memory(
 # ------------------------------------------------------------------ CLI Interface ----
 
 def main():
-    parser = argparse.ArgumentParser(description="League Memory Narrative Index CLI (docs/done/PRE_PC_WORK.md §9)")
+    parser = argparse.ArgumentParser(
+        description="League Memory Narrative Index CLI (local keyless Ollama embeddings; "
+                    f"default model {DEFAULT_MODEL}; docs/done/PRE_PC_WORK.md §9)"
+    )
     subparsers = parser.add_subparsers(dest="command", required=True)
+
+    model_help = (
+        f"Local Ollama embedding model tag (default {DEFAULT_MODEL}; env "
+        "LEAGUE_MEMORY_MODEL, LOCAL_EMBED_MODEL or OLLAMA_MODEL_LEAGUE_MEMORY). "
+        "Vectors use that model's dimension (qwen3-embedding:0.6b is 1024-dim); "
+        "rows of another dimension are skipped until re-indexed."
+    )
 
     # index subcommand
     idx_p = subparsers.add_parser("index", help="Index or update the league memory corpus")
     idx_p.add_argument("--limit", type=int, default=None, help="Maximum items to embed")
     idx_p.add_argument("--season", type=int, default=None, help="Filter items by season")
     idx_p.add_argument("--commit", action="store_true", help="Write embeddings to database")
-    idx_p.add_argument("--dry-run", action="store_true", help="Estimate chunk count and cost without embedding")
-    idx_p.add_argument("--model", type=str, default=DEFAULT_MODEL, help="Embedding model name")
+    idx_p.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Estimate chunk count and local embedding work without embedding (no API cost)",
+    )
+    idx_p.add_argument("--model", type=str, default=DEFAULT_MODEL, help=model_help)
     idx_p.add_argument("--dsn", type=str, default=DSN, help="Database connection DSN")
     idx_p.add_argument("--batch-size", type=int, default=50, help="Embedding batch size (default 50)")
 
@@ -703,7 +706,7 @@ def main():
     search_p.add_argument("--player-id", type=int, default=None, help="Player ID filter")
     search_p.add_argument("--seasons", type=int, nargs="+", default=None, help="Season filters")
     search_p.add_argument("--top-k", type=int, default=5, help="Number of results to return")
-    search_p.add_argument("--model", type=str, default=DEFAULT_MODEL, help="Embedding model name")
+    search_p.add_argument("--model", type=str, default=DEFAULT_MODEL, help=model_help)
     search_p.add_argument("--dsn", type=str, default=DSN, help="Database connection DSN")
 
     args = parser.parse_args()
