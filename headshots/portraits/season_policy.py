@@ -8,7 +8,7 @@ plain-JSON ``SeasonPlan`` dict for one player-season:
       "season", "player_key", "seed", "plan_version", "config_hash",
       "state_source", "appearance_before", "appearance_after",
       "plan": {"jersey", "hair", "facial_hair", "jewelry", "age_up"},
-      "passes": [...], "prompts": [...], "route_order": ["codex","antigravity","comfyui"],
+      "passes": [...], "prompts": [...], "route_order": ["comfyui","antigravity"],
       "unchanged", "carry_forward", "needs_base", "blocked", "needs_data",
       "canonical", "canonical_anchor", "reasons", "evidence",
       "person_kind", "release_eligible", "context_hash"
@@ -22,22 +22,30 @@ Rules implemented here (all pure, no file/network/DB writes):
   config. Every dimension (hair, facial_hair, jewelry, age_up, inference) draws
   from its own hashed sub-stream so one dimension changing never shifts another.
 * **Hair** — texture is immutable; at most one length step per season with
-  probability ``P_HAIR_CHANGE`` (default 0.12), hold default; style changes in
-  the same texture/length family; locs/twists/braids family lock (only within
-  the family, or shave to buzz/cropped); age gates via ``HAIR_AGE_GATE``;
-  canonical hair anchors -> ``CANONICAL_ANCHOR``; toggles ``no_hair_change`` /
-  ``lock_canonical_anchors``.
+  probability ``P_HAIR_CHANGE`` (default 0.06), hold default; a cooldown of
+  ``HAIR_MIN_SEASONS_BETWEEN_CHANGES`` (default 3) seasons between hair changes;
+  style changes in the same texture/length family; locs/twists/braids family
+  lock (only within the family, or shave to buzz/cropped); age gates via
+  ``HAIR_AGE_GATE``; canonical hair anchors -> ``CANONICAL_ANCHOR``; toggles
+  ``no_hair_change`` / ``lock_canonical_anchors``; skill-position style gate
+  (``style_gate_positions``, excluding OL C/G/T and K/P/LS by default).
 * **Facial hair** — ``clean < stubble < mustache/goatee < short_beard <
   full_beard``; at most one step up/down with probability ``P_FACIAL_HAIR``
-  (default 0.18), hold default; clean under 18; grey flecks only in the age-up
-  pass or age >= 33 slow fade; canonical bible anchors override.
+  (default 0.06), hold default; cooldown ``FACIAL_HAIR_MIN_SEASONS_BETWEEN_CHANGES``
+  (default 2) seasons; clean under 18; grey flecks only in the age-up pass or
+  age >= 33 slow fade; canonical bible anchors override; same position gate.
 * **Jewelry** — metal-neutral tiers 0-3 by size/complexity/quality (silver and
   gold are the same tier; no brand names/logos in data). Personality is the
-  PRIMARY gate: ``swagger < 0.40 -> cap 1``; ``0.40-0.59 -> cap 2``;
-  ``>= 0.60 -> cap 3``. Position/overall/popularity are secondary multiplicative
-  weights / soft ceiling caps recorded separately as ``secondary_*`` values.
-  Reroll probability ``P_JEWELRY_REROLL`` (0.25), new tier <= current tier + 1,
-  metal chosen by a free seeded draw, canonical principals only when recorded.
+  PRIMARY gate: ``swagger < 0.40 -> cap 1``; ``0.40-0.74 -> cap 2``;
+  ``>= 0.75 -> cap 3`` (tier 3 only exceptional high-personality stars).
+  Position/overall/popularity are secondary multiplicative weights / soft
+  ceiling caps recorded separately as ``secondary_*`` values. Reroll probability
+  ``P_JEWELRY_REROLL`` (0.04), skip to none ``P_JEWELRY_SKIP`` (0.70), new tier
+  <= current tier + 1, metal chosen by a free seeded draw, canonical principals
+  only when recorded; the skill-position style gate blocks non-skill positions.
+* **Per-player overrides** — ``player_overrides`` keyed by player_key or pgid may
+  pin a deterministic ``seed`` and/or explicit style fields (hair/facial_hair/
+  jewelry) for specified canonical/featured players.
 * **Age-up** — one single transition at ``age >= age_up_age`` (default 32,
   configurable 30-32, refused outside), fired once only, generated from the
   immutable base with the total delta (never chained); canonical principals use
@@ -74,16 +82,24 @@ from headshots.portraits.season_context import (
     sha256_canonical,
 )
 
-PLAN_VERSION = "season-portrait-policy-v2"
+PLAN_VERSION = "season-portrait-policy-v3"
 
-#: Probabilities (config data; set to 0 to freeze a dimension).
-P_HAIR_CHANGE = 0.12
-P_FACIAL_HAIR = 0.18
-P_JEWELRY_REROLL = 0.25
+#: Probabilities (config data; set to 0 to freeze a dimension). JR late tuning
+#: (M-5319): realistic NFL media-day rarity — most players have no jewelry, hair
+#: changes are rare and cooldown-limited, and most repaints are jersey swaps.
+P_HAIR_CHANGE = 0.06
+P_FACIAL_HAIR = 0.06
+P_JEWELRY_REROLL = 0.04
 #: Default probability that the +1 tier step is allowed when a higher tier is allowed.
 P_JEWELRY_JUMP = 1.0
-#: Chance the jewelry reroll draws "no jewelry" (tier 0).
-P_JEWELRY_SKIP = 0.25
+#: Chance the jewelry reroll draws "no jewelry" (tier 0); most players stay bare.
+P_JEWELRY_SKIP = 0.70
+#: Minimum seasons between hair / facial-hair changes (JR M-5319: hair at most once
+#: every 3 seasons; facial hair conservative, no yearly reroll).
+HAIR_MIN_SEASONS_BETWEEN_CHANGES = 3
+FACIAL_HAIR_MIN_SEASONS_BETWEEN_CHANGES = 2
+#: Tier 3 jewelry is reserved for exceptional high-personality stars.
+JEWELRY_TIER3_MIN_SWAGGER = 0.75
 
 #: At most one tier step up per season (§2.4).
 MAX_TIER_JUMP = 1
@@ -117,6 +133,20 @@ ELIGIBLE_STATUSES: tuple[str, ...] = ("Signed",)
 MIN_OVERALL: int = 75
 OPPONENT_SCHEDULE_FILTER: bool = False
 
+#: JR late tuning (M-5319): style edits (hair/facial_hair/jewelry) are gated to
+#: these default skill positions; offensive line (C/G/T, OT/OG/IOL) and special
+#: teamers (K/P/LS) never change from their default style. Jersey swaps still
+#: apply to anyone whose team/jersey changed, and age-up stays per plan.
+STYLE_GATE_POSITIONS: tuple[str, ...] = (
+    "QB", "HB", "FB", "RB", "WR", "TE",
+    "CB", "NB", "FS", "SS", "S", "LB", "MIKE", "WILL", "SAM",
+    "EDGE", "DE", "DT", "NT",
+)
+STYLE_GATE_EXCLUDED_POSITIONS: tuple[str, ...] = (
+    "C", "G", "T", "OG", "OT", "LG", "RG", "LT", "RT", "IOL", "OL",
+    "K", "P", "LS", "PK", "SPECIALISTS",
+)
+
 #: Age >= this gets the slow facial-hair grey flecks fade outside age-up (§2.4).
 FACIAL_GREY_AGE = 33
 
@@ -131,8 +161,15 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "p_jewelry_reroll": P_JEWELRY_REROLL,
     "p_jewelry_jump": P_JEWELRY_JUMP,
     "p_jewelry_skip": P_JEWELRY_SKIP,
+    "hair_min_seasons_between_changes": HAIR_MIN_SEASONS_BETWEEN_CHANGES,
+    "facial_hair_min_seasons_between_changes": FACIAL_HAIR_MIN_SEASONS_BETWEEN_CHANGES,
+    "jewelry_tier3_min_swagger": JEWELRY_TIER3_MIN_SWAGGER,
     "secondary_caps_enabled": True,
     "secondary_soft_cap_threshold": 0.40,
+    "style_gate_enabled": True,
+    "style_gate_positions": list(STYLE_GATE_POSITIONS),
+    "style_gate_excluded_positions": list(STYLE_GATE_EXCLUDED_POSITIONS),
+    "player_overrides": {},
     "canonical_jewelry": {},
     "eligible_statuses": list(ELIGIBLE_STATUSES),
     "min_overall": MIN_OVERALL,
@@ -147,11 +184,131 @@ DEFAULT_CONFIG: dict[str, Any] = {
 _BOOL_CONFIG_KEYS = (
     "no_hair_change", "no_facial_hair_change", "no_jewelry",
     "lock_canonical_anchors", "secondary_caps_enabled", "opponent_schedule_filter",
+    "style_gate_enabled",
 )
 _PROB_CONFIG_KEYS = (
     "p_hair_change", "p_facial_hair", "p_jewelry_reroll",
     "p_jewelry_jump", "p_jewelry_skip", "secondary_soft_cap_threshold",
+    "jewelry_tier3_min_swagger",
 )
+_INT_CONFIG_KEYS = (
+    "hair_min_seasons_between_changes", "facial_hair_min_seasons_between_changes",
+)
+
+
+
+def _normalize_position_list(raw: Any, *, key: str) -> list[str]:
+    if isinstance(raw, str):
+        raw = [part for part in raw.split(",")]
+    if not isinstance(raw, (list, tuple)):
+        raise ValueError(f"normalize_config: {key} must be a list of positions")
+    out: list[str] = []
+    for item in raw:
+        if not isinstance(item, str) or not item.strip():
+            raise ValueError(f"normalize_config: {key} entries must be non-empty strings")
+        pos = item.strip().upper()
+        if pos not in out:
+            out.append(pos)
+    return out
+
+
+def _normalize_player_override_spec(raw: Any, *, where: str) -> dict[str, Any]:
+    if not isinstance(raw, Mapping):
+        raise ValueError(f"normalize_config: player_overrides[{where}] must be a mapping")
+    out: dict[str, Any] = {}
+    unknown = set(raw) - {"seed", "hair", "facial_hair", "jewelry", "style"}
+    if unknown:
+        raise ValueError(f"normalize_config: player_overrides[{where}] has unknown key(s) "
+                         f"{sorted(unknown)}")
+    if "seed" in raw and raw["seed"] is not None:
+        seed_raw = raw["seed"]
+        if isinstance(seed_raw, bool):
+            raise ValueError(f"normalize_config: player_overrides[{where}].seed must be an integer")
+        try:
+            seed_int = int(seed_raw)
+            if float(seed_raw) != seed_int:
+                raise ValueError
+        except (TypeError, ValueError):
+            raise ValueError(f"normalize_config: player_overrides[{where}].seed must be an integer") from None
+        if seed_int < 0:
+            raise ValueError(f"normalize_config: player_overrides[{where}].seed must be >= 0")
+        out["seed"] = seed_int
+    style_sources: list[Mapping[str, Any]] = []
+    if "style" in raw and raw["style"] is not None:
+        style_raw = raw["style"]
+        if not isinstance(style_raw, Mapping):
+            raise ValueError(f"normalize_config: player_overrides[{where}].style must be a mapping")
+        style_sources.append(style_raw)
+    direct = {k: raw[k] for k in ("hair", "facial_hair", "jewelry") if k in raw and raw[k] is not None}
+    if direct:
+        style_sources.append(direct)
+    merged_style: dict[str, Any] = {}
+    for source in style_sources:
+        for key, value in source.items():
+            if key in ("hair_texture", "hair_length", "hair_style", "hair_color"):
+                if not isinstance(merged_style.get("hair"), dict):
+                    merged_style["hair"] = {}
+                merged_style["hair"][key] = value
+            elif key in ("hair", "facial_hair", "jewelry"):
+                if key == "hair" and isinstance(merged_style.get("hair"), dict) and isinstance(value, Mapping):
+                    merged_style["hair"].update(value)
+                else:
+                    merged_style[key] = value
+            else:
+                raise ValueError(f"normalize_config: player_overrides[{where}] style has unknown key {key!r}")
+    if "hair" in merged_style:
+        hair_raw = merged_style["hair"]
+        if not isinstance(hair_raw, Mapping):
+            raise ValueError(f"normalize_config: player_overrides[{where}].hair must be a mapping")
+        hair_out: dict[str, str] = {}
+        for field, value in hair_raw.items():
+            if field not in ("hair_texture", "hair_length", "hair_style", "hair_color"):
+                raise ValueError(f"normalize_config: player_overrides[{where}].hair unknown field {field!r}")
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"normalize_config: player_overrides[{where}].hair.{field} must be a non-empty string")
+            text = value.strip()
+            if field == "hair_texture":
+                text = text.lower()
+                if text not in HAIR_TEXTURES:
+                    raise ValueError(f"normalize_config: player_overrides[{where}].hair.hair_texture invalid")
+            elif field == "hair_length":
+                text = text.lower()
+                if text not in HAIR_LENGTHS:
+                    raise ValueError(f"normalize_config: player_overrides[{where}].hair.hair_length invalid")
+            elif field == "hair_color":
+                text = text.lower()
+            hair_out[field] = text
+        out["hair"] = hair_out
+    if "facial_hair" in merged_style:
+        facial_raw = merged_style["facial_hair"]
+        if not isinstance(facial_raw, str) or not facial_raw.strip():
+            raise ValueError(f"normalize_config: player_overrides[{where}].facial_hair must be a string")
+        out["facial_hair"] = normalize_facial_hair(facial_raw)
+    if "jewelry" in merged_style:
+        jewelry_raw = merged_style["jewelry"]
+        if isinstance(jewelry_raw, str):
+            jewelry_raw = [jewelry_raw]
+        if not isinstance(jewelry_raw, (list, tuple)):
+            raise ValueError(f"normalize_config: player_overrides[{where}].jewelry must be a list of strings")
+        out["jewelry"] = _clean_jewelry(jewelry_raw)
+    return out
+
+
+def normalize_player_overrides(raw: Any) -> dict[str, dict[str, Any]]:
+    """Validate per-player seed/style overrides keyed by player_key or pgid."""
+    if raw is None:
+        return {}
+    if not isinstance(raw, Mapping):
+        raise ValueError("normalize_config: player_overrides must be a mapping keyed by player_key or pgid")
+    out: dict[str, dict[str, Any]] = {}
+    for key, spec in raw.items():
+        if isinstance(key, bool) or not isinstance(key, (str, int)):
+            raise ValueError("normalize_config: player_overrides keys must be player_key or pgid")
+        key_text = str(key).strip()
+        if not key_text:
+            raise ValueError("normalize_config: player_overrides keys must not be blank")
+        out[key_text] = _normalize_player_override_spec(spec, where=key_text)
+    return out
 
 
 def normalize_config(config: Any = None) -> dict[str, Any]:
@@ -260,6 +417,25 @@ def normalize_config(config: Any = None) -> dict[str, Any]:
                 if abbr not in teams:
                     teams.append(abbr)
             out[list_key] = teams
+    for key in _INT_CONFIG_KEYS:
+        if key in config and config[key] is not None:
+            raw = config[key]
+            if isinstance(raw, bool):
+                raise ValueError(f"normalize_config: {key} must be a non-negative integer")
+            try:
+                value = int(raw)
+                if float(raw) != value:
+                    raise ValueError
+            except (TypeError, ValueError):
+                raise ValueError(f"normalize_config: {key} must be a non-negative integer") from None
+            if value < 1:
+                raise ValueError(f"normalize_config: {key} must be >= 1, got {value}")
+            out[key] = value
+    for key in ("style_gate_positions", "style_gate_excluded_positions"):
+        if key in config and config[key] is not None:
+            out[key] = _normalize_position_list(config[key], key=key)
+    if "player_overrides" in config and config["player_overrides"] is not None:
+        out["player_overrides"] = normalize_player_overrides(config["player_overrides"])
     if "route_policy" in config and config["route_policy"] is not None:
         out["route_policy"] = normalize_route_policy(config["route_policy"])
     if "donor_dir" in config and config["donor_dir"] is not None:
@@ -325,6 +501,10 @@ def normalize_route_policy(policy: Any = None) -> dict[str, list[str]]:
         else:
             raise ValueError(f"normalize_route_policy: unknown pass kind {raw_key!r}")
         routes = _normalize_route_list(raw_routes, where=str(raw_key))
+        if any(target in EDIT_PASS_KINDS for target in targets) and "codex" in routes:
+            raise ValueError(
+                f"route_policy: 'codex' is reserved for initial base headshot generation and "
+                f"cannot be used for edit passes ({raw_key!r})")
         for target in targets:
             merged[target] = list(routes)
     return {kind: list(merged[kind]) for kind in (*BASE_PASS_KINDS, *EDIT_PASS_KINDS)}
@@ -903,7 +1083,7 @@ def canonical_facial_target(anchor: Mapping[str, Any], age: Any) -> str | None:
 # --- appearance state ----------------------------------------------------------------------------
 STATE_KEYS = ("hair_texture", "hair_length", "hair_style", "hair_color", "facial_hair",
               "jewelry", "age", "hairline", "age_up_done", "hair_grey", "facial_hair_grey",
-              "base_age")
+              "base_age", "hair_last_change_season", "facial_hair_last_change_season")
 
 
 def _clean_jewelry(items: Any) -> list[str]:
@@ -944,6 +1124,16 @@ def normalize_state(raw: Mapping[str, Any]) -> dict[str, Any]:
             base_age = int(base_age_raw)
         except (TypeError, ValueError):
             base_age = None
+    last_change: dict[str, int | None] = {}
+    for field in ("hair_last_change_season", "facial_hair_last_change_season"):
+        change_raw = raw.get(field)
+        value: int | None = None
+        if change_raw is not None and not isinstance(change_raw, bool):
+            try:
+                value = int(change_raw)
+            except (TypeError, ValueError):
+                value = None
+        last_change[field] = value
     return {
         "hair_texture": hair_texture_of(raw.get("hair_texture")),
         "hair_length": hair_length_raw,
@@ -957,6 +1147,8 @@ def normalize_state(raw: Mapping[str, Any]) -> dict[str, Any]:
         "hair_grey": bool(raw.get("hair_grey", False)),
         "facial_hair_grey": bool(raw.get("facial_hair_grey", False)),
         "base_age": base_age,
+        "hair_last_change_season": last_change["hair_last_change_season"],
+        "facial_hair_last_change_season": last_change["facial_hair_last_change_season"],
     }
 
 
@@ -1194,6 +1386,10 @@ def _appearance_out(state: Mapping[str, Any]) -> dict[str, Any]:
         out["hair_grey"] = True
     if state.get("facial_hair_grey"):
         out["facial_hair_grey"] = True
+    if state.get("hair_last_change_season") is not None:
+        out["hair_last_change_season"] = int(state["hair_last_change_season"])
+    if state.get("facial_hair_last_change_season") is not None:
+        out["facial_hair_last_change_season"] = int(state["facial_hair_last_change_season"])
     return out
 
 
@@ -1247,6 +1443,51 @@ def _prior_base_age(prior_state: Any, state: Mapping[str, Any]) -> int | None:
             return int(prior_state["base_age"])
         except (TypeError, ValueError):
             pass
+    return None
+
+
+# --- style-position gate and per-player overrides (JR late tuning M-5319) ------------------------
+def _style_gate_check(context: Mapping[str, Any], cfg: Mapping[str, Any]) -> tuple[bool, str]:
+    """Whether hair / facial_hair / jewelry style edits are allowed for this player's position."""
+    if not cfg.get("style_gate_enabled", True):
+        return True, "disabled"
+    raw_position = context.get("position")
+    position = str(raw_position).strip().upper() if isinstance(raw_position, str) else ""
+    if not position:
+        return False, "position_missing"
+    raw_group = context.get("position_group")
+    if isinstance(raw_group, str) and raw_group.strip():
+        group = raw_group.strip().upper()
+    else:
+        from headshots.portraits.season_context import POSITION_GROUP_MAP
+        group = POSITION_GROUP_MAP.get(position)
+    candidates = {position}
+    if group:
+        candidates.add(str(group).upper())
+    excluded = {str(item).upper() for item in (cfg.get("style_gate_excluded_positions") or [])}
+    if candidates & excluded:
+        return False, "position_excluded"
+    allowed = {str(item).upper() for item in (cfg.get("style_gate_positions") or [])}
+    if allowed and not (candidates & allowed):
+        return False, "position_not_skill"
+    return True, "allowed"
+
+
+def _player_override_for(context: Mapping[str, Any], cfg: Mapping[str, Any]) -> dict[str, Any] | None:
+    overrides = cfg.get("player_overrides") or {}
+    if not isinstance(overrides, Mapping) or not overrides:
+        return None
+    candidates: list[str] = []
+    key = context.get("player_key")
+    if key is not None and str(key).strip():
+        candidates.append(str(key).strip())
+    pgid = context.get("pgid")
+    if pgid is not None and not isinstance(pgid, bool) and str(pgid).strip():
+        candidates.append(str(pgid).strip())
+    for candidate in candidates:
+        spec = overrides.get(candidate)
+        if isinstance(spec, Mapping):
+            return spec
     return None
 
 
@@ -1310,7 +1551,8 @@ def _length_step_options(texture: str, length: str, family: str | None,
 
 def _plan_hair(context: Mapping[str, Any], before: Mapping[str, Any], seed: int,
                cfg: Mapping[str, Any], *, canonical: Mapping[str, Any] | None,
-               age_up_fires: bool) -> tuple[dict[str, Any], dict[str, Any], bool, str]:
+               age_up_fires: bool, season: int,
+               override: Mapping[str, Any] | None = None) -> tuple[dict[str, Any], dict[str, Any], bool, str]:
     """Return (after_hair_fields, plan_hair, fired, reason_token)."""
     from_fields = {key: before[key] for key in ("hair_texture", "hair_length", "hair_style", "hair_color")}
     age = before.get("age")
@@ -1318,6 +1560,21 @@ def _plan_hair(context: Mapping[str, Any], before: Mapping[str, Any], seed: int,
     length = before["hair_length"]
     style = before["hair_style"]
     family = style_family(style)
+
+    if override and isinstance(override.get("hair"), Mapping):
+        target_fields = dict(from_fields)
+        for field in ("hair_texture", "hair_length", "hair_style", "hair_color"):
+            value = override["hair"].get(field)
+            if value:
+                target_fields[field] = value
+        if "hair_length" not in override["hair"] and override["hair"].get("hair_style"):
+            derived = hair_length_of(target_fields["hair_style"], default=target_fields["hair_length"])
+            if derived:
+                target_fields["hair_length"] = derived
+        fired = target_fields != from_fields
+        plan = {"action": "override" if fired else "keep", "rule": "PLAYER_OVERRIDE",
+                "reason": "explicit_player_override", "from": from_fields, "to": target_fields}
+        return target_fields, plan, fired, ("hair_override" if fired else "hair_override_hold")
 
     if canonical is not None and cfg["lock_canonical_anchors"] and isinstance(canonical.get("locked_hair"), Mapping):
         locked = canonical["locked_hair"]
@@ -1333,10 +1590,25 @@ def _plan_hair(context: Mapping[str, Any], before: Mapping[str, Any], seed: int,
                 "from": from_fields, "to": to_fields}
         return to_fields, plan, fired, "canonical_anchor"
 
+    style_allowed, style_reason = _style_gate_check(context, cfg)
+    if not style_allowed:
+        plan = {"action": "keep", "rule": "POSITION_STYLE_GATE", "reason": style_reason,
+                "from": from_fields, "to": from_fields}
+        return dict(from_fields), plan, False, "position_style_gate"
+
     if cfg["no_hair_change"]:
         plan = {"action": "keep", "rule": "HOLD", "reason": "hair_change_disabled",
                 "from": from_fields, "to": from_fields}
         return dict(from_fields), plan, False, "hair_change_disabled"
+
+    last_change = before.get("hair_last_change_season")
+    min_gap = int(cfg["hair_min_seasons_between_changes"])
+    if last_change is not None and (int(season) - int(last_change)) < min_gap:
+        plan = {"action": "keep", "rule": "HAIR_COOLDOWN_HOLD", "reason": "cooldown",
+                "from": from_fields, "to": from_fields,
+                "last_change_season": int(last_change),
+                "min_seasons_between_changes": min_gap}
+        return dict(from_fields), plan, False, "hair_cooldown_hold"
 
     u = draw_u01(seed, "hair", 0)
     p = float(cfg["p_hair_change"])
@@ -1417,7 +1689,8 @@ def _facial_down(state: str, seed: int) -> str | None:
 
 def _plan_facial(context: Mapping[str, Any], before: Mapping[str, Any], seed: int,
                  cfg: Mapping[str, Any], *, canonical: Mapping[str, Any] | None,
-                 age_up_fires: bool) -> tuple[str, bool, dict[str, Any], dict[str, Any], str]:
+                 age_up_fires: bool, season: int,
+                 override: Mapping[str, Any] | None = None) -> tuple[str, bool, dict[str, Any], dict[str, Any], str]:
     """Return (after_facial_state, grey_flag, plan_facial, effects, reason_token)."""
     current = before["facial_hair"]
     age = before.get("age")
@@ -1426,6 +1699,13 @@ def _plan_facial(context: Mapping[str, Any], before: Mapping[str, Any], seed: in
     state_after = current
     grey_after = current_grey
     fired = False
+
+    if override and override.get("facial_hair") is not None:
+        target = normalize_facial_hair(override["facial_hair"])
+        fired = target != current
+        plan = {"action": "override" if fired else "keep", "rule": "PLAYER_OVERRIDE",
+                "reason": "explicit_player_override", "from": current, "to": target}
+        return target, grey_after, plan, effects, ("facial_changed" if fired else "facial_hold")
 
     if canonical is not None and cfg["lock_canonical_anchors"]:
         target = canonical_facial_target(canonical, age)
@@ -1447,10 +1727,25 @@ def _plan_facial(context: Mapping[str, Any], before: Mapping[str, Any], seed: in
                 "from": current, "to": current}
         return current, grey_after, plan, effects, "facial_hold"
 
+    style_allowed, style_reason = _style_gate_check(context, cfg)
+    if not style_allowed:
+        plan = {"action": "keep", "rule": "POSITION_STYLE_GATE", "reason": style_reason,
+                "from": current, "to": current}
+        return current, grey_after, plan, effects, "position_style_gate"
+
     if cfg["no_facial_hair_change"]:
         plan = {"action": "keep", "rule": "HOLD", "reason": "facial_hair_change_disabled",
                 "from": current, "to": current}
         return current, grey_after, plan, effects, "facial_hair_change_disabled"
+
+    last_change = before.get("facial_hair_last_change_season")
+    min_gap = int(cfg["facial_hair_min_seasons_between_changes"])
+    if last_change is not None and (int(season) - int(last_change)) < min_gap:
+        plan = {"action": "keep", "rule": "FACIAL_COOLDOWN_HOLD", "reason": "cooldown",
+                "from": current, "to": current,
+                "last_change_season": int(last_change),
+                "min_seasons_between_changes": min_gap}
+        return current, grey_after, plan, effects, "facial_cooldown_hold"
 
     u = draw_u01(seed, "facial_hair", 0)
     p = float(cfg["p_facial_hair"])
@@ -1517,8 +1812,8 @@ def _context_swagger(context: Mapping[str, Any]) -> tuple[float, str]:
     return NEUTRAL_SWAGGER, "neutral_missing"
 
 
-def _personality_cap(swagger: float) -> int:
-    if swagger >= 0.60:
+def _personality_cap(swagger: float, tier3_min: float = JEWELRY_TIER3_MIN_SWAGGER) -> int:
+    if swagger >= float(tier3_min):
         return 3
     if swagger >= 0.40:
         return 2
@@ -1557,7 +1852,8 @@ def _pick_jewelry_items(target_tier: int, allowed_max: int, seed: int,
 
 
 def _plan_jewelry(context: Mapping[str, Any], before: Mapping[str, Any], seed: int,
-                  cfg: Mapping[str, Any], *, canonical: Mapping[str, Any] | None
+                  cfg: Mapping[str, Any], *, canonical: Mapping[str, Any] | None,
+                  override: Mapping[str, Any] | None = None
                   ) -> tuple[list[str], dict[str, Any], bool, str]:
     current = list(before.get("jewelry") or [])
     current_tier = jewelry_tier_of_items(current)
@@ -1594,7 +1890,9 @@ def _plan_jewelry(context: Mapping[str, Any], before: Mapping[str, Any], seed: i
         popularity_weight = 0.9
 
     secondary_score = round(position_weight * overall_weight * popularity_weight, 6)
-    personality_cap = _personality_cap(swagger)
+    personality_cap = _personality_cap(swagger, float(cfg.get("jewelry_tier3_min_swagger",
+                                                              JEWELRY_TIER3_MIN_SWAGGER)))
+    style_allowed, style_reason = _style_gate_check(context, cfg)
     drop = 0
     # Personality stays primary: a high-personality player (cap 3) can always reach
     # tier 3 even with low secondary weights; only a mid-cap player can have the
@@ -1618,6 +1916,12 @@ def _plan_jewelry(context: Mapping[str, Any], before: Mapping[str, Any], seed: i
             allowed_max = 0
             canonical_override = True
 
+    override_items: list[str] | None = None
+    if override and override.get("jewelry") is not None:
+        override_items = _clean_jewelry(override["jewelry"])
+    if override_items is None and not style_allowed:
+        allowed_max = 0
+
     u_reroll = draw_u01(seed, "jewelry", 0)
     u_jump = draw_u01(seed, "jewelry", 1)
     u_tier = draw_u01(seed, "jewelry", 2)
@@ -1631,13 +1935,28 @@ def _plan_jewelry(context: Mapping[str, Any], before: Mapping[str, Any], seed: i
     fired = False
     target_tier = current_tier
 
-    if canonical_override:
+    if override_items is not None:
+        to_items = list(override_items)
+        fired = to_items != current
+        action = "clear" if (not to_items and current) else ("reroll" if fired else "keep")
+        rule_ids = ["PLAYER_OVERRIDE"]
+        reason = "explicit_player_override"
+        target_tier = jewelry_tier_of_items(to_items)
+    elif canonical_override:
         to_items = []
         action = "clear" if current else "keep"
         rule_ids = ["CANONICAL_ANCHOR_JEWELRY"]
         reason = "canonical_principal_no_recorded_jewelry"
         fired = bool(current)
         target_tier = 0
+    elif not style_allowed:
+        # Non-skill positions never receive a style/jewelry edit: hold their current state.
+        to_items = list(current)
+        fired = False
+        action = "keep"
+        rule_ids = ["POSITION_STYLE_GATE"]
+        reason = f"position_style_gate:{style_reason}"
+        target_tier = current_tier
     elif canonical_configured is not None:
         to_items = list(canonical_configured)
         fired = to_items != current
@@ -1723,6 +2042,9 @@ def _plan_jewelry(context: Mapping[str, Any], before: Mapping[str, Any], seed: i
         "secondary_caps_enabled": bool(cfg["secondary_caps_enabled"]),
         "allowed_max_tier": allowed_max,
         "current_tier": current_tier,
+        "style_gate_allowed": bool(style_allowed),
+        "style_gate_reason": style_reason,
+        "player_override": override_items is not None,
         "canonical_override": canonical_override,
         "draws": {
             "reroll": round(u_reroll, 6),
@@ -1831,7 +2153,13 @@ def plan_player(context: Mapping[str, Any], prior_state: Any = None, *,
     if not player_key:
         player_key = "unknown"
     ctx.setdefault("player_key", player_key)
+    ctx.setdefault("pgid", context.get("pgid"))
+    override = _player_override_for(ctx, cfg)
     seed = player_seed(season_int, str(player_key), cfg)
+    seed_source = "formula"
+    if override and override.get("seed") is not None:
+        seed = int(override["seed"])
+        seed_source = "player_override"
     eligibility = _evaluate_eligibility(ctx, cfg)
     threshold = int(cfg["age_up_age"])
     age = ctx.get("age")
@@ -1888,6 +2216,8 @@ def plan_player(context: Mapping[str, Any], prior_state: Any = None, *,
             "season": season_int,
             "player_key": player_key,
             "seed": seed,
+            "seed_source": seed_source,
+            "player_override": bool(override),
             "plan_version": PLAN_VERSION,
             "config_hash": cfg_hash,
             "state_source": before_state.get("state_source", "inferred_from_base"),
@@ -2071,19 +2401,21 @@ def plan_player(context: Mapping[str, Any], prior_state: Any = None, *,
 
     # --- hair -----------------------------------------------------------------------------------
     hair_fields, hair_plan, hair_fired, hair_token = _plan_hair(
-        ctx, before_state, seed, cfg, canonical=anchor, age_up_fires=age_up_fires)
+        ctx, before_state, seed, cfg, canonical=anchor, age_up_fires=age_up_fires,
+        season=season_int, override=override)
     hair_after_fields = dict(hair_fields)
 
     # --- facial hair ----------------------------------------------------------------------------
     facial_after, facial_grey, facial_plan, facial_effects, facial_token = _plan_facial(
-        ctx, before_state, seed, cfg, canonical=anchor, age_up_fires=age_up_fires)
+        ctx, before_state, seed, cfg, canonical=anchor, age_up_fires=age_up_fires,
+        season=season_int, override=override)
     facial_fired = facial_token == "facial_changed"
     facial_before = before_state["facial_hair"]
     facial_changed_to_clean = facial_after != facial_before
 
     # --- jewelry --------------------------------------------------------------------------------
     jewelry_after, jewelry_plan, jewelry_fired, jewelry_reason = _plan_jewelry(
-        ctx, before_state, seed, cfg, canonical=anchor)
+        ctx, before_state, seed, cfg, canonical=anchor, override=override)
     jewelry_fired = jewelry_after != list(before_state["jewelry"])
 
     # --- age-up effects (hairline/greying) ------------------------------------------------------
@@ -2120,6 +2452,14 @@ def plan_player(context: Mapping[str, Any], prior_state: Any = None, *,
     if facial_grey:
         after_state["facial_hair_grey"] = True
     after_state["jewelry"] = list(jewelry_after)
+    hair_changed = after_state["hair_style"] != before_state["hair_style"] or \
+        after_state["hair_length"] != before_state["hair_length"] or \
+        after_state["hair_texture"] != before_state["hair_texture"] or \
+        after_state["hair_color"] != before_state["hair_color"]
+    if hair_changed:
+        after_state["hair_last_change_season"] = season_int
+    if facial_after != facial_before:
+        after_state["facial_hair_last_change_season"] = season_int
     after_state["age"] = age_int
     after_state["base_age"] = base_age
 
@@ -2249,6 +2589,8 @@ def plan_player(context: Mapping[str, Any], prior_state: Any = None, *,
         "season": season_int,
         "player_key": player_key,
         "seed": seed,
+        "seed_source": seed_source,
+        "player_override": bool(override),
         "plan_version": PLAN_VERSION,
         "config_hash": cfg_hash,
         "state_source": state_source,

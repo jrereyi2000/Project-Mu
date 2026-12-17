@@ -9,6 +9,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+from pathlib import Path
 
 import pytest
 
@@ -127,9 +128,18 @@ def test_seed_formula_exact_and_varies_with_season_player_config():
 def test_config_hash_and_normalize_config():
     cfg = sp.normalize_config()
     assert cfg["age_up_age"] == 32
-    assert cfg["p_hair_change"] == pytest.approx(0.12)
-    assert cfg["p_facial_hair"] == pytest.approx(0.18)
-    assert cfg["p_jewelry_reroll"] == pytest.approx(0.25)
+    assert cfg["p_hair_change"] == pytest.approx(0.06)
+    assert cfg["p_facial_hair"] == pytest.approx(0.06)
+    assert cfg["p_jewelry_reroll"] == pytest.approx(0.04)
+    assert cfg["p_jewelry_skip"] == pytest.approx(0.70)
+    assert cfg["hair_min_seasons_between_changes"] == 3
+    assert cfg["facial_hair_min_seasons_between_changes"] == 2
+    assert cfg["jewelry_tier3_min_swagger"] == pytest.approx(0.75)
+    assert cfg["style_gate_enabled"] is True
+    assert "QB" in cfg["style_gate_positions"] and "WR" in cfg["style_gate_positions"]
+    for blocked_pos in ("C", "G", "T", "OT", "OG", "IOL", "K", "P", "LS"):
+        assert blocked_pos in cfg["style_gate_excluded_positions"]
+    assert cfg["player_overrides"] == {}
     assert sp.config_hash() == sp.config_hash(sp.normalize_config())
     assert sp.config_hash({"no_hair_change": True}) != sp.config_hash()
     assert sp.normalize_config({"age_up_age": 30})["age_up_age"] == 30
@@ -598,7 +608,7 @@ def test_jewelry_personality_primary_gate_high_swagger_low_ovr_and_capped_star()
 def test_jewelry_secondary_weights_recorded_and_soft_cap_bounded():
     # High personality (cap 3) stays able to reach tier 3 even in a conservative spot with low stats;
     # the secondary weights are recorded separately as secondary_* and never override personality.
-    high_ctx = make_context(pgid=80, age=27, position="OT", overall=65, popularity=30,
+    high_ctx = make_context(pgid=80, age=27, position="DT", overall=65, popularity=30,
                             personality=persona(4, 5))
     high_plan = sp.plan_player(high_ctx, state(jewelry=[]), season=2035,
                                config={"p_jewelry_reroll": 1.0, "p_jewelry_skip": 0.0})
@@ -612,7 +622,7 @@ def test_jewelry_secondary_weights_recorded_and_soft_cap_bounded():
     assert high_gate["secondary_ceil_cap"] == 3
     assert high_gate["allowed_max_tier"] == 3
     # Mid personality (cap 2) can have the ceiling softened by at most one tier on a low secondary score.
-    mid_ctx = make_context(pgid=81, age=27, position="OT", overall=65, popularity=30,
+    mid_ctx = make_context(pgid=81, age=27, position="DT", overall=65, popularity=30,
                            personality=persona(2, 4))  # 6/12 = 0.50 -> cap 2
     mid_plan = sp.plan_player(mid_ctx, state(jewelry=[]), season=2035,
                               config={"p_jewelry_reroll": 1.0, "p_jewelry_skip": 0.0})
@@ -1059,50 +1069,62 @@ def test_eligibility_gate_defaults_and_config_validation():
     assert sc.build_context(contract_player, season=2035)["status"] == "PracticeSquad"
 
 
-def test_eligibility_defaults_count_the_2026_capture_thresholds():
-    # Synthetic distribution matching the 2026 CAREER-MU2026 capture counts:
-    # 3,238 players total; 2,038 Signed; >=70 1,310; >=72 1,095; >=75 782; >=78 511; >=80 386.
-    signed_bands = [(80, 386), (78, 125), (75, 271), (72, 313), (70, 215), (60, 728)]
-    players = []
-    for index, (ovr, count) in enumerate(signed_bands):
-        for i in range(count):
-            players.append({"status": "Signed", "overall": ovr, "team": "CAR",
-                            "player_key": f"pg{index}_{i}"})
-    non_signed = [("FreeAgent", 700), ("PracticeSquad", 300), ("Draft", 200)]
-    for status, count in non_signed:
-        for i in range(count):
-            players.append({"status": status, "overall": 90, "team": "CAR",
-                            "player_key": f"pg_{status}_{i}"})
-    assert len(players) == 3238
-    assert sum(1 for p in players if p["status"] == "Signed") == 2038
-    # Default gate: Signed only, min_overall 75, NO opponent-schedule filter.
-    default_eligible = [p for p in players
-                        if sp.evaluate_eligibility(p, {"min_overall": None})["eligible"]]
-    assert len(default_eligible) == 2038
+def test_eligibility_defaults_count_the_real_2026_capture_fixture():
+    # Real-data fixture derived from the checked 2026 off-season capture (FATWINDOW3/snapshot.json;
+    # status + overall only, no names) -- audit-c5 N-10. Counts are counted from the fixture rows.
+    fixture_path = Path(__file__).resolve().parent / "fixtures" / "seasonal_portrait_capture_2026.json"
+    fixture = json.loads(fixture_path.read_text(encoding="utf-8"))
+    raw_rows = fixture["rows"]
+    assert len(raw_rows) == fixture["players"] == 3238
+    players = [{"status": status, "overall": overall, "team": "CAR", "player_key": f"cap{i}"}
+               for i, (status, overall) in enumerate(raw_rows)]
+    status_counts = {}
+    for row in raw_rows:
+        status_counts[row[0]] = status_counts.get(row[0], 0) + 1
+    assert status_counts["Signed"] == 1552
+    assert status_counts["Expiring"] == 870  # N-8 pending JR: excluded by the Signed-only default
+    assert status_counts["Draft"] == 389 and status_counts["FreeAgent"] == 387
+    # Default gate (Signed + overall >= 75, no opponent filter) counts from the real rows.
     defaults = [p for p in players if sp.evaluate_eligibility(p)["eligible"]]
-    assert len(defaults) == 782
+    assert len(defaults) == 562
     assert all(p["status"] == "Signed" for p in defaults)
-    # Non-Signed players are ineligible even at OVR 90.
+    # Non-Signed players are ineligible even at OVR 90 (Expiring is still pending JR).
     for p in players:
         if p["status"] != "Signed":
             gate = sp.evaluate_eligibility(p)
             assert gate["eligible"] is False
             assert gate["status_ok"] is False and "status_not_eligible" in gate["reasons"]
-    # Threshold sweep.
-    for threshold, expected in ((70, 1310), (72, 1095), (75, 782), (78, 511), (80, 386)):
+    # Threshold sweep over the real Signed rows.
+    for threshold, expected in ((70, 953), (72, 789), (75, 562), (78, 408), (80, 321)):
         count = sum(1 for p in players
                     if sp.evaluate_eligibility(p, {"min_overall": threshold})["eligible"])
         assert count == expected, threshold
-    # Disabling the threshold keeps Signed players only; widening statuses adds PracticeSquad.
+    # Expiring >=75 count (266) is recorded for the pending N-8 decision, not included by default.
+    expiring_75 = sum(1 for p in players if p["status"] == "Expiring"
+                      and isinstance(p["overall"], (int, float)) and p["overall"] >= 75)
+    assert expiring_75 == 266
+    # Disabling the threshold keeps Signed players only; widening statuses adds the pending status.
     assert sum(1 for p in players if sp.evaluate_eligibility(
-        p, {"min_overall": None})["eligible"]) == 2038
+        p, {"min_overall": None})["eligible"]) == 1552
     assert sum(1 for p in players if sp.evaluate_eligibility(
-        p, {"eligible_statuses": ["Signed", "PracticeSquad"]})["eligible"]) == 1082
+        p, {"eligible_statuses": ["Signed", "PracticeSquad"]})["eligible"]) == 562
     # Missing fields fail closed with recorded reasons.
     missing_status = sp.evaluate_eligibility({"overall": 90, "team": "CAR"})
     assert missing_status["eligible"] is False and "status_missing" in missing_status["reasons"]
     missing_overall = sp.evaluate_eligibility({"status": "Signed", "team": "CAR"})
     assert missing_overall["eligible"] is False and "overall_missing" in missing_overall["reasons"]
+
+
+def test_eligibility_threshold_sweep_on_synthetic_distribution():
+    # Kept synthetic sweep in addition to the real capture fixture above.
+    signed_bands = [(80, 386), (78, 125), (75, 271), (72, 313), (70, 215), (60, 728)]
+    players = [{"status": "Signed", "overall": ovr, "team": "CAR", "player_key": f"syn{idx}_{i}"}
+               for idx, (ovr, count) in enumerate(signed_bands) for i in range(count)]
+    assert len(players) == 2038
+    for threshold, expected in ((70, 1310), (72, 1095), (75, 782), (78, 511), (80, 386)):
+        count = sum(1 for p in players
+                    if sp.evaluate_eligibility(p, {"min_overall": threshold})["eligible"])
+        assert count == expected, threshold
 
 
 def test_eligibility_optional_team_schedule_filter_off_by_default_and_fallbacks():
@@ -1247,3 +1269,168 @@ def test_age_up_canonical_entry_at_33_uses_approved_30s_sheet_not_entry_at_age()
     age_prompt = [p for p in plan["prompts"] if p["kind"] == "age_up"][0]
     assert age_prompt["template"] == "canonical_sheet_stage"
     assert age_prompt["sheet"] == age_up["sheet"]
+
+
+# --- JR late tuning (M-5319): position gate, rarity, cooldowns, per-player overrides -------------
+def test_position_style_gate_blocks_ol_and_specialists_but_jersey_swap_still_applies():
+    blocking_cfg = {
+        "p_hair_change": 1.0,
+        "p_facial_hair": 1.0,
+        "p_jewelry_reroll": 1.0,
+        "p_jewelry_skip": 0.0,
+    }
+    for pos in ("C", "G", "T", "OT", "OG", "LG", "RG", "LT", "RT", "IOL", "K", "P", "LS"):
+        ctx = make_context(pgid=400 + len(pos), position=pos, age=27, overall=90,
+                           popularity=90, personality=persona(6, 6), team="PHI", jersey=11)
+        prior = state(age=27, team="CAR", jersey_number=18, facial_hair="stubble",
+                      jewelry=["thin silver chain"])
+        plan = sp.plan_player(ctx, prior, season=2035, config=blocking_cfg)
+        assert any(p["kind"] == "jersey" for p in plan["passes"]), pos
+        assert not any(p["kind"] in ("hair", "facial_hair", "jewelry") for p in plan["passes"]), pos
+        assert plan["plan"]["hair"]["rule"] == "POSITION_STYLE_GATE", pos
+        assert plan["plan"]["facial_hair"]["rule"] == "POSITION_STYLE_GATE", pos
+        assert plan["plan"]["jewelry"]["rule"] == "POSITION_STYLE_GATE", pos
+        assert plan["plan"]["jewelry"]["to"] == ["thin silver chain"], pos  # held, never edited
+        assert plan["plan"]["jewelry"]["gate"]["style_gate_allowed"] is False, pos
+    # Skill positions keep their style edits (QB/HB/FB/RB/WR/TE + defensive skill/DB/front).
+    for pos in ("QB", "HB", "FB", "RB", "WR", "TE", "CB", "S", "LB", "EDGE", "LEDG", "DT"):
+        ctx = make_context(pgid=500 + len(pos), position=pos, age=27, overall=90,
+                           popularity=90, personality=persona(6, 6), team="CAR", jersey=18)
+        prior = state(age=27, hair_length="short", hair_texture="straight",
+                      hair_style="a short crew cut", facial_hair="stubble", jewelry=[])
+        plan = sp.plan_player(ctx, prior, season=2035, config=blocking_cfg)
+        assert plan["plan"]["hair"]["rule"] != "POSITION_STYLE_GATE", pos
+        assert plan["plan"]["facial_hair"]["rule"] != "POSITION_STYLE_GATE", pos
+        assert plan["plan"]["jewelry"]["gate"]["style_gate_allowed"] is True, pos
+        assert any(p["kind"] == "facial_hair" for p in plan["passes"]), pos
+    # Configurable allowlist: removing WR blocks WR style edits without touching jersey.
+    custom = {**blocking_cfg, "style_gate_positions": ["QB"]}
+    ctx_wr = make_context(pgid=599, position="WR", age=27, team="PHI", jersey=11)
+    prior_wr = state(age=27, team="CAR", jersey_number=18)
+    plan_wr = sp.plan_player(ctx_wr, prior_wr, season=2035, config=custom)
+    assert [p["kind"] for p in plan_wr["passes"]] == ["jersey"]
+
+
+def test_jewelry_defaults_are_rare_most_bare_and_tier3_only_exceptional_stars():
+    high_persona = persona(5, 6)  # swagger 0.917 -> cap 3
+    with_jewelry = 0
+    tier3 = 0
+    total = 600
+    for i in range(total):
+        ctx = make_context(pgid=8000 + i, position="WR", age=27, overall=88, popularity=75,
+                           personality=high_persona)
+        plan = sp.plan_player(ctx, state(jewelry=[], age=27), season=2035 + i)
+        items = plan["plan"]["jewelry"]["to"]
+        if items:
+            with_jewelry += 1
+            tier = sp.jewelry_tier_of_items(items)
+            assert tier in (1, 2, 3)
+            if tier == 3:
+                tier3 += 1
+    assert with_jewelry > 0  # still feasible across a population
+    assert with_jewelry / total < 0.06  # realistic media-day rarity (~1-2% per season)
+    assert tier3 <= with_jewelry
+    # Tier 3 requires exceptional personality (>= 0.75); 0.667 (mid-high) caps at tier 2.
+    cfg = {"p_jewelry_reroll": 1.0, "p_jewelry_skip": 0.0, "p_jewelry_jump": 1.0}
+    mid_persona = persona(4, 4)  # 8/12 = 0.667
+    saw_tier2 = False
+    for i in range(60):
+        ctx = make_context(pgid=8600 + i, position="WR", age=27, overall=90, popularity=90,
+                           personality=mid_persona)
+        plan = sp.plan_player(ctx, state(jewelry=["thick silver chain"], age=27), season=2035 + i,
+                              config=cfg)
+        gate = plan["plan"]["jewelry"]["gate"]
+        assert gate["swagger"] == pytest.approx(8 / 12)
+        assert gate["personality_cap"] == 2
+        assert gate["allowed_max_tier"] <= 2
+        assert plan["plan"]["jewelry"]["tier"] <= 2
+        if plan["plan"]["jewelry"]["tier"] == 2:
+            saw_tier2 = True
+    assert saw_tier2
+    # Exceptional swagger (0.75) can reach tier 3 from tier 2 as before.
+    assert sp._personality_cap(0.75) == 3
+    assert sp._personality_cap(0.60) == 2
+
+
+def test_hair_and_facial_hair_cooldowns_and_lower_defaults():
+    assert sp.P_HAIR_CHANGE < 0.12
+    assert sp.P_FACIAL_HAIR < 0.18
+    assert sp.HAIR_MIN_SEASONS_BETWEEN_CHANGES == 3
+    assert sp.FACIAL_HAIR_MIN_SEASONS_BETWEEN_CHANGES == 2
+    cfg = {"p_hair_change": 1.0, "p_facial_hair": 1.0, "p_jewelry_reroll": 0.0}
+    ctx = make_context(pgid=9000, age=27)
+    prior = state(
+        age=27, hair_texture="straight", hair_length="short", hair_style="a short crew cut",
+        facial_hair="stubble", hair_last_change_season=2032,
+        facial_hair_last_change_season=2033,
+    )
+    allowed = sp.plan_player(ctx, prior, season=2035, config=cfg)
+    assert allowed["plan"]["hair"]["rule"] != "HAIR_COOLDOWN_HOLD"
+    assert allowed["plan"]["facial_hair"]["rule"] != "FACIAL_COOLDOWN_HOLD"
+    assert allowed["appearance_after"]["hair_last_change_season"] == 2035
+    assert allowed["appearance_after"]["facial_hair_last_change_season"] == 2035
+    # Within the cooldown windows (hair 2 seasons ago, facial 1 season ago) both hold.
+    recent = state(
+        age=27, hair_texture="straight", hair_length="short", hair_style="a short crew cut",
+        facial_hair="stubble", hair_last_change_season=2033,
+        facial_hair_last_change_season=2034,
+    )
+    held = sp.plan_player(ctx, recent, season=2035, config=cfg)
+    assert held["plan"]["hair"]["rule"] == "HAIR_COOLDOWN_HOLD"
+    assert held["plan"]["hair"]["action"] == "keep"
+    assert held["plan"]["facial_hair"]["rule"] == "FACIAL_COOLDOWN_HOLD"
+    assert not any(p["kind"] in ("hair", "facial_hair") for p in held["passes"])
+    # Chained state: after a change the next season holds even with probability 1.
+    carried = dict(allowed["appearance_after"], team="CAR", jersey_number=18)
+    next_plan = sp.plan_player(make_context(pgid=9000, age=28), carried, season=2036, config=cfg)
+    assert next_plan["plan"]["hair"]["rule"] == "HAIR_COOLDOWN_HOLD"
+    assert next_plan["plan"]["facial_hair"]["rule"] == "FACIAL_COOLDOWN_HOLD"
+
+
+def test_per_player_seed_and_style_overrides_by_player_key_and_pgid():
+    overrides = {
+        "pg1325": {
+            "seed": 12345,
+            "hair": {
+                "hair_texture": "wavy",
+                "hair_length": "cropped",
+                "hair_style": "close-cropped brushed waves with a squared edge-up",
+                "hair_color": "black",
+            },
+            "facial_hair": "goatee",
+            "jewelry": ["thin silver chain"],
+        },
+        1326: {"seed": 987654},
+    }
+    cfg = {"player_overrides": overrides}
+    prior = state(
+        age=27, hair_texture="straight", hair_length="short", hair_style="a short crew cut",
+        facial_hair="clean", jewelry=[],
+    )
+    ctx = make_context(pgid=1325, age=27)
+    plan = sp.plan_player(ctx, prior, season=2035, config=cfg)
+    assert plan["seed"] == 12345
+    assert plan["seed_source"] == "player_override" and plan["player_override"] is True
+    after = plan["appearance_after"]
+    assert after["hair_texture"] == "wavy" and after["hair_length"] == "cropped"
+    assert after["hair_style"] == "close-cropped brushed waves with a squared edge-up"
+    assert after["facial_hair"] == "goatee"
+    assert after["jewelry"] == ["thin silver chain"]
+    assert [p["kind"] for p in plan["passes"]] == ["hair", "facial_hair", "jewelry"]
+    assert all(p["rule"] == "PLAYER_OVERRIDE" for p in plan["passes"])
+    again = sp.plan_player(ctx, prior, season=2035, config=cfg)
+    assert sp.canonical_json(plan) == sp.canonical_json(again)
+    # Override keyed by integer pgid matches the player context's pgid.
+    plan_by_pgid = sp.plan_player(make_context(pgid=1326, age=27), state(age=27),
+                                  season=2035, config=cfg)
+    assert plan_by_pgid["seed"] == 987654 and plan_by_pgid["seed_source"] == "player_override"
+    # Non-overridden players keep the deterministic formula seed.
+    plain = sp.plan_player(make_context(pgid=1327, age=27), state(age=27), season=2035, config=cfg)
+    assert plain["seed"] == sp.player_seed(2035, "pg1327", cfg)
+    assert plain["seed_source"] == "formula" and plain["player_override"] is False
+    # Validation refuses bad override shapes.
+    for bad in ({"pg1": {"seed": -1}}, {"pg1": {"seed": True}}, {"pg1": {"seed": 1.5}},
+                {"pg1": {"unknown": 1}}, {"pg1": {"hair": {"hair_texture": "neon"}}},
+                {"pg1": {"jewelry": 7}}, {"": {"seed": 1}}):
+        with pytest.raises(ValueError):
+            sp.normalize_config({"player_overrides": bad})

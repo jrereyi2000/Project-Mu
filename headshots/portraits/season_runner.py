@@ -33,6 +33,8 @@ import hashlib
 import io
 import json
 import os
+import re
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
@@ -44,6 +46,7 @@ from headshots.portraits import season_policy
 from headshots.portraits import season_prompts
 from headshots.portraits import season_store
 from headshots.portraits import store
+from headshots.local.donors import normalize_team
 
 #: Recorded in every plan.json and run log.
 PLAN_KIND = "season_plan"
@@ -63,6 +66,12 @@ STATUS_NEEDS_BASE = "needs_base"
 STATUS_UNCHANGED = "unchanged"
 STATUS_BLOCKED = "blocked"
 STATUS_INELIGIBLE = "ineligible"
+STATUS_DEFERRED = "deferred"
+
+#: Pass priorities inside the persistent per-season backlog queue (JR M-5319):
+#: required due edits (jersey swap / one-time age-up) first, optional style edits later.
+REQUIRED_PASS_KINDS = ("jersey", "age_up")
+OPTIONAL_STYLE_PASS_KINDS = ("hair", "facial_hair", "jewelry")
 
 
 class SeasonRunnerError(ValueError):
@@ -114,6 +123,20 @@ def _normalize_limit(limit: int | str | None) -> int | None:
     if value < 0:
         raise SeasonRunnerError(f"--limit must be zero or more, not {value}")
     return value
+
+
+def _normalize_time_budget(value: Any) -> float | None:
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        raise SeasonRunnerError("--time-budget must be zero or more seconds")
+    try:
+        seconds = float(value)
+    except (TypeError, ValueError):
+        raise SeasonRunnerError(f"--time-budget {value!r} is not a number") from None
+    if seconds < 0:
+        raise SeasonRunnerError(f"--time-budget must be zero or more, not {seconds}")
+    return seconds
 
 
 def parse_mapping_arg(value: Any, *, label: str) -> dict[str, Any] | None:
@@ -352,6 +375,10 @@ def build_season_plan(
     route_policy = copy.deepcopy(cfg["route_policy"])
     route_explicit = route_order is not None
     order = _validate_route_order(route_order)
+    if route_explicit and "codex" in order:
+        raise SeasonRunnerError(
+            "route_order cannot name codex for seasonal edit passes: codex (gpt-image-2.5-sunburst) "
+            "is reserved for initial base headshot generation (use comfyui/antigravity for edits)")
     if force and not (isinstance(replan_reason, str) and replan_reason.strip()):
         raise SeasonRunnerError("--force-replan requires a non-empty --replan-reason")
     if replan_reason is not None and not isinstance(replan_reason, str):
@@ -484,6 +511,36 @@ def build_season_plan(
             gate_ok and (not record["blocked"]) and (not record["needs_base"]) and bool(key)
             and not record["ineligible"]
         )
+        # N-2: a canonical 30s sheet stage needs the approved sheet bytes as Image 1; if the
+        # sheet file is absent the row is blocked with canonical_sheet_missing rather than
+        # sending a prompt that only names an unreadable path.
+        if (not record["blocked"] and not record["ineligible"] and not record["needs_base"]):
+            for pass_entry in record.get("passes") or []:
+                if pass_entry.get("kind") == "age_up" and _is_canonical_sheet_pass(pass_entry):
+                    sheet_value = _canonical_sheet_for_pass(record, pass_entry,
+                                                            record.get("prompts"))
+                    sheet_path, sheet_bytes = _staged_canonical_sheet(sheet_value)
+                    if sheet_path is None or sheet_bytes is None:
+                        record["blocked"] = True
+                        record["blocked_reason"] = "canonical_sheet_missing"
+                        reasons = list(record.get("reasons") or [])
+                        if "canonical_sheet_missing" not in reasons:
+                            reasons.append("canonical_sheet_missing")
+                        record["reasons"] = reasons
+                        record["passes"] = []
+                        record["prompts"] = []
+                        record["rendered_prompts"] = []
+                        record["unchanged"] = False
+                        record["carry_forward"] = False
+                        record["eligible"] = False
+                        record.pop("canonical_sheet", None)
+                    else:
+                        record["canonical_sheet"] = {
+                            "path": str(sheet_path),
+                            "sha256": _sha256_bytes(sheet_bytes),
+                            "source_path": str(sheet_value),
+                        }
+                    break
         record["route_order"] = list(order)
         record["route_policy"] = copy.deepcopy(route_policy)
         record["config_hash"] = cfg_hash
@@ -506,8 +563,71 @@ def build_season_plan(
                 if len(rendered) != len(record.get("passes") or []):
                     record["prompt_error"] = (
                         f"rendered {len(rendered)} prompts for {len(record.get('passes') or [])} passes")
+        # Persistent per-season backlog / priority queue record (JR M-5319).
+        passes_now = list(record.get("passes") or []) if record.get("eligible") else []
+        pass_kinds = [str(p.get("kind")) for p in passes_now]
+        required_passes = [kind for kind in pass_kinds if kind in REQUIRED_PASS_KINDS]
+        optional_passes = [kind for kind in pass_kinds if kind in OPTIONAL_STYLE_PASS_KINDS]
+        if record.get("eligible"):
+            if required_passes:
+                queue_tier, queue_priority = 1, "required"
+            elif pass_kinds:
+                queue_tier, queue_priority = 2, "optional_style"
+            else:
+                queue_tier, queue_priority = 3, "extra_eligible"
+        else:
+            queue_tier, queue_priority = None, "not_queued"
+        record["queue"] = {
+            "tier": queue_tier,
+            "priority": queue_priority,
+            "required": queue_tier == 1,
+            "queued": queue_tier is not None,
+            "required_passes": required_passes,
+            "optional_passes": optional_passes,
+            "pass_priorities": {
+                kind: (1 if kind in REQUIRED_PASS_KINDS else 2) for kind in pass_kinds
+            },
+        }
         record["plan_hash"] = _player_plan_hash(record)
         records.append(record)
+
+    # Top-level persistent queue in plan.json, ordered by tier then plan order.
+    queue_entries: list[dict[str, Any]] = []
+    for index, record in enumerate(records):
+        queue = record.get("queue") if isinstance(record.get("queue"), Mapping) else {}
+        tier = queue.get("tier")
+        if tier is None:
+            continue
+        queue_entries.append({
+            "plan_index": index,
+            "player_key": record.get("player_key"),
+            "tier": int(tier),
+            "priority": queue.get("priority"),
+            "required": bool(queue.get("required")),
+            "required_passes": list(queue.get("required_passes") or []),
+            "optional_passes": list(queue.get("optional_passes") or []),
+            "passes": [str(p.get("kind")) for p in (record.get("passes") or [])],
+            "pass_priorities": copy.deepcopy(queue.get("pass_priorities") or {}),
+        })
+    queue_entries.sort(key=lambda item: (int(item["tier"]), int(item["plan_index"])))
+    for rank, entry in enumerate(queue_entries, start=1):
+        entry["rank"] = rank
+    tiers: dict[str, list[str]] = {"1": [], "2": [], "3": []}
+    for entry in queue_entries:
+        tiers[str(entry["tier"])].append(str(entry["player_key"]))
+    backlog = {
+        "policy": {
+            "required_tier": 1,
+            "optional_style_tier": 2,
+            "extra_eligible_tier": 3,
+            "required_pass_kinds": list(REQUIRED_PASS_KINDS),
+            "optional_style_pass_kinds": list(OPTIONAL_STYLE_PASS_KINDS),
+            "gate": "Signed + overall>=75, no opponent filter (default)",
+        },
+        "queue": queue_entries,
+        "tiers": tiers,
+        "counts": {key: len(value) for key, value in tiers.items()},
+    }
 
     gate_config = {
         key: copy.deepcopy(cfg.get(key))
@@ -527,6 +647,7 @@ def build_season_plan(
         "eligibility_config": gate_config,
         "created_at": _utc_now(),
         "counts": _plan_counts(records),
+        "backlog": backlog,
         "players": records,
     }
     payload["plan_id"] = f"plan-{number}-{_plan_digest(payload)[:12]}"
@@ -599,20 +720,34 @@ def _donor_tier(weight_lbs: Any = None, position: Any = None) -> str:
     return _DONOR_POSITION_TIERS.get(str(position or "").strip().upper(), "tier2_skill")
 
 
+_TEAM_ABBR_RE = re.compile(r"^[A-Z]{2,3}$")
+
+
 def donor_plate_for(team_abbr: Any, number: Any = None, *, weight_lbs: Any = None,
                     position: Any = None, donor_dir: Any = None) -> dict[str, Any] | None:
     """Resolve a team's donor-jersey plate (`<donor_dir>/<TEAM>/<tier>_base.png`) for the jersey pass.
 
+    Team abbreviations are normalised through the shared alias table (N-1: `AZ` -> `ARI`,
+    `WSH` -> `WAS`, `JAC` -> `JAX`, `LA` -> `LAR`, `OAK` -> `LV`, `SD` -> `LAC`) and must be
+    2-3 ASCII uppercase letters (N-5); the resolved team folder must stay inside the donor root.
     The default donor dir is `MU_DONOR_DIR` when set, else `data/headshots/donors` under the repo
     root; an explicit ``donor_dir`` wins. Returns None when the team has no plate (the planner blocks
     the jersey pass with `jersey_plate_missing` rather than running a prompt without Image 2).
     """
-    team = str(team_abbr or "").strip().upper()
-    if not team:
+    raw = str(team_abbr or "").strip()
+    if not raw:
+        return None
+    team = normalize_team(raw)
+    if not _TEAM_ABBR_RE.match(team):
         return None
     base = Path(str(donor_dir)) if donor_dir not in (None, "") else Path(
         os.environ.get("MU_DONOR_DIR") or _DEFAULT_DONOR_DIR)
-    team_dir = base / team
+    base_resolved = base.resolve()
+    team_dir = (base / team).resolve()
+    try:
+        team_dir.relative_to(base_resolved)
+    except ValueError:
+        return None
     if not team_dir.is_dir():
         return None
     preferred = _donor_tier(weight_lbs, position)
@@ -630,6 +765,10 @@ def donor_plate_for(team_abbr: Any, number: Any = None, *, weight_lbs: Any = Non
             path = candidates[0]
             chosen_tier = path.name[:-9]
     if path is None:
+        return None
+    try:
+        path.resolve().relative_to(base_resolved)
+    except ValueError:
         return None
     try:
         data = path.read_bytes()
@@ -664,12 +803,91 @@ def _ordered_refs(
     return refs
 
 
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+def _canonical_sheet_path(sheet_value: Any) -> Path | None:
+    if not isinstance(sheet_value, (str, Path)):
+        return None
+    text = str(sheet_value).strip()
+    if not text:
+        return None
+    raw = Path(text).expanduser()
+    candidates = [raw] if raw.is_absolute() else [
+        _REPO_ROOT / raw,
+        Path.cwd() / raw,
+        raw,
+    ]
+    for candidate in candidates:
+        try:
+            resolved = candidate.resolve()
+        except OSError:
+            continue
+        if resolved.is_file():
+            return resolved
+    return None
+
+
+def _staged_canonical_sheet(sheet_value: Any) -> tuple[Path | None, bytes | None]:
+    """Load the approved canonical sheet and return deterministic RGBA PNG bytes (N-2)."""
+    path = _canonical_sheet_path(sheet_value)
+    if path is None:
+        return None, None
+    try:
+        raw_bytes = path.read_bytes()
+    except OSError:
+        return None, None
+    try:
+        if path.suffix.lower() == ".png" and raw_bytes[:8] == b"\x89PNG\r\n\x1a\n":
+            with Image.open(io.BytesIO(raw_bytes)) as img:
+                if img.mode == "RGBA":
+                    return path, raw_bytes
+        with Image.open(io.BytesIO(raw_bytes)) as img:
+            converted = img.convert("RGBA")
+            buffer = io.BytesIO()
+            converted.save(buffer, format="PNG")
+            return path, buffer.getvalue()
+    except Exception:
+        return path, None
+
+
+def _canonical_sheet_for_pass(record: Mapping[str, Any], pass_entry: Mapping[str, Any],
+                              prompt_entry: Mapping[str, Any] | None = None) -> Any:
+    for source in (pass_entry, prompt_entry or {}):
+        if isinstance(source, Mapping) and source.get("sheet"):
+            return source.get("sheet")
+    plan_block = record.get("plan") if isinstance(record.get("plan"), Mapping) else {}
+    age_plan = plan_block.get("age_up") if isinstance(plan_block.get("age_up"), Mapping) else {}
+    if age_plan.get("sheet"):
+        return age_plan.get("sheet")
+    for prompt in record.get("prompts") or []:
+        if isinstance(prompt, Mapping) and prompt.get("kind") == "age_up" and prompt.get("sheet"):
+            return prompt.get("sheet")
+    return None
+
+
+def _is_canonical_sheet_pass(pass_entry: Mapping[str, Any],
+                             prompt_entry: Mapping[str, Any] | None = None) -> bool:
+    if str(pass_entry.get("rule") or "").upper() == "AGE_UP_CANONICAL_SHEET":
+        return True
+    if str(pass_entry.get("action") or "").lower() == "canonical_sheet":
+        return True
+    if isinstance(prompt_entry, Mapping):
+        if str(prompt_entry.get("rule") or "").upper() == "AGE_UP_CANONICAL_SHEET":
+            return True
+        if str(prompt_entry.get("template") or "") == "canonical_sheet_stage":
+            return True
+    return False
+
+
 def _refs_for_pass(kind: str, *, working_image: bytes | None, base_bytes: bytes | None,
-                   donor_plate_bytes: bytes | None = None) -> list[bytes]:
-    """Reference images matching what each pass prompt names (audit-c5 F3 / r4).
+                   donor_plate_bytes: bytes | None = None,
+                   sheet_bytes: bytes | None = None) -> list[bytes]:
+    """Reference images matching what each pass prompt names (audit-c5 F3 / r4 / N-2).
 
     * ``jersey``: ``[current head portrait, donor jersey plate]`` (Image 1 / Image 2 in the prompt).
-    * ``age_up``: ``[immutable base]`` (the prompt always ages from the base, never a chain).
+    * ``age_up``: ``[sheet]`` for a canonical 30s sheet stage (Image 1 is the approved sheet,
+      audit-c5 N-2); otherwise ``[immutable base]`` (never chained aging).
     * ``hair`` / ``facial_hair`` / ``jewelry`` / ``base``: ``[current working portrait]`` — the
       previous approved season image if any, else the output of the prior pass, else the base.
     """
@@ -683,6 +901,8 @@ def _refs_for_pass(kind: str, *, working_image: bytes | None, base_bytes: bytes 
             refs.append(bytes(donor_plate_bytes))
         return refs
     if kind_text == "age_up":
+        if sheet_bytes is not None:
+            return [bytes(sheet_bytes)]
         image = base_bytes if base_bytes is not None else working_image
         return [bytes(image)] if image is not None else []
     image = working_image if working_image is not None else base_bytes
@@ -908,8 +1128,18 @@ def run_season(
     generate: Any = None,
     backend_configs: Any = None,
     config: Any = None,
+    time_budget: float | str | None = None,
 ) -> dict[str, Any]:
-    """Run one season's planned pass chains with resume; never approves anything."""
+    """Run one season's planned pass chains with resume/priority queue; never approves anything.
+
+    N-7: refuses a stale plan_version, a plan missing route_policy/eligibility_config, a plan
+    config_hash/eligibility gate disagreement, or a --config that differs from the plan; re-evaluates
+    the eligibility gate for every record at run time; and edit passes can never route to codex.
+    The persistent per-season priority queue (plan.json `backlog`) is processed in tier order
+    (required due edits -> optional style edits -> extra eligible rows); `--limit` and `--time-budget`
+    leave the remaining queue jobs as `deferred` without attempts/rework, recorded in
+    `seasons/<YYYY>/backlog.json` for a clean resume.
+    """
     number = season_store.validate_season(season)
     if plan is None:
         plan = season_store.load_plan(number)
@@ -923,6 +1153,18 @@ def run_season(
             raise SeasonRunnerError(f"plan season {raw_plan_season!r} is not a valid season") from None
         if plan_number != number:
             raise SeasonRunnerError(f"plan belongs to season {plan_number}, not {number}")
+
+    # N-7: refuse a stale / legacy plan before any gate or backend decision.
+    plan_version = plan.get("plan_version")
+    if plan_version != season_policy.PLAN_VERSION:
+        raise SeasonRunnerError(
+            f"stale plan_version {plan_version!r}; expected {season_policy.PLAN_VERSION!r} — "
+            "replan with --force-replan")
+    if not isinstance(plan.get("route_policy"), Mapping) or \
+            not isinstance(plan.get("eligibility_config"), Mapping):
+        raise SeasonRunnerError(
+            "plan is missing route_policy or eligibility_config (legacy/hand-edited plan) — "
+            "replan with --force-replan")
 
     records_all = list(plan.get("players") or [])
     if not all(isinstance(record, Mapping) for record in records_all):
@@ -938,37 +1180,55 @@ def run_season(
         wanted = set(only_keys)
         records = [r for r in records if str(r.get("player_key")) in wanted]
     limit_value = _normalize_limit(limit)
-    if limit_value is not None:
-        records = records[:limit_value]
+    time_budget_value = _normalize_time_budget(time_budget)
 
     try:
-        policy_cfg = season_policy.normalize_config(
-            config if config is not None else plan.get("config"))
+        plan_cfg = season_policy.normalize_config(plan.get("config"))
+        policy_cfg = season_policy.normalize_config(config) if config is not None else plan_cfg
     except ValueError as exc:
         raise SeasonRunnerError(f"invalid seasonal config: {exc}") from None
+    if config is not None and policy_cfg != plan_cfg:
+        raise SeasonRunnerError(
+            "run --config differs from the plan's config/eligibility gate — replan with "
+            "--force-replan instead of overriding the gate at run time")
     config_hash = season_policy.config_hash(policy_cfg)
+    if plan.get("config_hash") != config_hash:
+        raise SeasonRunnerError(
+            f"plan config_hash {plan.get('config_hash')!r} does not match the normalized config "
+            f"({config_hash}); replan with --force-replan")
+    gate_keys = ("eligible_statuses", "min_overall", "opponent_schedule_filter",
+                 "user_team", "opponent_teams", "eligible_teams")
+    expected_gate = {key: copy.deepcopy(policy_cfg.get(key)) for key in gate_keys}
+    stored_gate = plan.get("eligibility_config")
+    if not isinstance(stored_gate, Mapping) or {
+            key: copy.deepcopy(stored_gate.get(key)) for key in gate_keys} != expected_gate:
+        raise SeasonRunnerError(
+            "plan eligibility_config does not match the plan config — replan with --force-replan")
 
     try:
-        plan_route_policy = season_policy.normalize_route_policy(
-            plan.get("route_policy") if plan.get("route_policy") is not None
-            else policy_cfg.get("route_policy"))
+        plan_route_policy = season_policy.normalize_route_policy(plan.get("route_policy"))
     except ValueError as exc:
         raise SeasonRunnerError(f"invalid route_policy: {exc}") from None
     backend_name: str | None = None
     if backend not in (None, ""):
         backend_name = season_backends.validate_backend_name(backend)
+        if backend_name == "codex":
+            raise SeasonRunnerError(
+                "codex (gpt-image-2.5-sunburst) is reserved for initial base headshot generation; "
+                "seasonal edit passes cannot use --backend/--route codex")
     # Explicit --route-order/route_order wins for every pass; a plan made with an explicit route_order
     # stores route_override so run honors it. Otherwise each pass takes its per-pass route policy
-    # (base -> codex/antigravity; edits -> comfyui/antigravity). Legacy plans with no route_policy keep
-    # their stored route_order.
+    # (base -> codex/antigravity; edits -> comfyui/antigravity). Edit passes can never name codex.
     if route_order is not None:
         effective_override = _validate_route_order(route_order)
     elif plan.get("route_override") and plan.get("route_order") is not None:
         effective_override = _validate_route_order(plan.get("route_order"))
-    elif "route_policy" not in plan and plan.get("route_order") is not None:
-        effective_override = _validate_route_order(plan.get("route_order"))
     else:
         effective_override = None
+    if effective_override is not None and "codex" in effective_override:
+        raise SeasonRunnerError(
+            "route_order cannot name codex for seasonal edit passes: codex is reserved for "
+            "initial base headshot generation")
     if backend_name is not None:
         routes_to_validate = [backend_name]
         expected_routes = {backend_name}
@@ -986,8 +1246,14 @@ def run_season(
 
     def _order_for_kind(kind: Any) -> list[str]:
         if effective_override is not None:
-            return list(effective_override)
-        return season_policy.route_order_for(kind, plan_route_policy)
+            order_for = list(effective_override)
+        else:
+            order_for = season_policy.route_order_for(kind, plan_route_policy)
+        if str(kind or "").strip().lower() != "base" and "codex" in order_for:
+            raise SeasonRunnerError(
+                f"edit pass kind {kind!r} cannot route to codex; codex is reserved for initial "
+                "base headshot generation")
+        return order_for
 
     base_cfg, per_route_cfg = _coerce_backend_configs(backend_config, backend_configs)
     configs_by_route = _route_configs(base_cfg, per_route_cfg, routes_to_validate)
@@ -1013,11 +1279,64 @@ def run_season(
         "unchanged": 0,
         "blocked": 0,
         "ineligible": 0,
+        "deferred": 0,
     }
 
     def add_result(status: str, **fields: Any) -> None:
         row = {"status": status, **fields}
         results.append(row)
+
+    # Process the persistent priority queue: tier 1 required -> tier 2 optional style -> tier 3 extra.
+    def _queue_tier(record: Mapping[str, Any]) -> int:
+        queue_info = record.get("queue") if isinstance(record.get("queue"), Mapping) else {}
+        tier = queue_info.get("tier")
+        if isinstance(tier, int) and not isinstance(tier, bool):
+            return tier
+        if record.get("eligible") and not record.get("blocked") and not record.get("needs_base"):
+            passes_now = [str(p.get("kind")) for p in (record.get("passes") or [])]
+            if any(kind in REQUIRED_PASS_KINDS for kind in passes_now):
+                return 1
+            if passes_now:
+                return 2
+            return 3
+        return 99
+
+    indexed_records = list(enumerate(records))
+    indexed_records.sort(key=lambda pair: (_queue_tier(pair[1]), pair[0]))
+    records = [record for _, record in indexed_records]
+
+    # Persistent backlog state file: carry prior entries when the plan matches, else seed from plan.
+    backlog_entries: dict[str, dict[str, Any]] = {}
+    plan_id = plan.get("plan_id")
+    existing_backlog = None
+    if not dry_run:
+        try:
+            existing_backlog = season_store.load_backlog(number)
+        except (OSError, ValueError):
+            existing_backlog = None
+    if isinstance(existing_backlog, Mapping) and existing_backlog.get("plan_id") == plan_id \
+            and isinstance(existing_backlog.get("entries"), Mapping):
+        backlog_entries = {str(key): dict(value) for key, value in existing_backlog["entries"].items()
+                           if isinstance(value, Mapping)}
+    for record in records_all:
+        key_value = record.get("player_key")
+        if key_value is None:
+            continue
+        queue_info = record.get("queue") if isinstance(record.get("queue"), Mapping) else {}
+        if queue_info.get("tier") is None:
+            continue
+        backlog_entries.setdefault(str(key_value), {
+            "tier": queue_info.get("tier"),
+            "priority": queue_info.get("priority"),
+            "required": bool(queue_info.get("required")),
+            "required_passes": list(queue_info.get("required_passes") or []),
+            "optional_passes": list(queue_info.get("optional_passes") or []),
+            "status": "pending",
+            "attempt": None,
+            "updated_at": None,
+        })
+    processed_jobs = 0
+    loop_started = time.monotonic()
 
     for record in records:
         key_raw = record.get("player_key")
@@ -1032,20 +1351,63 @@ def run_season(
             add_result(STATUS_BLOCKED, key=str(key_raw), error=str(exc))
             continue
 
-        eligibility = record.get("eligibility")
-        if not record.get("blocked") and (record.get("ineligible") or (
-                isinstance(eligibility, Mapping) and eligibility.get("eligible") is False)):
-            counts["ineligible"] += 1
-            add_result(
-                STATUS_INELIGIBLE,
-                key=key,
-                error=None,
-                reasons=list(eligibility.get("reasons") or [])
-                if isinstance(eligibility, Mapping) else [],
-                eligibility=copy.deepcopy(dict(eligibility))
-                if isinstance(eligibility, Mapping) else None,
-            )
-            continue
+        # N-7: re-evaluate the eligibility gate at run time; never trust plan.json's stored flag.
+        if not record.get("blocked"):
+            context = record.get("context")
+            if not isinstance(context, Mapping):
+                counts["blocked"] += 1
+                add_result(STATUS_BLOCKED, key=key, error="eligibility_changed",
+                           reasons=["eligibility_unverified"],
+                           error_detail="plan record has no context to re-evaluate the gate")
+                continue
+            fresh_eligibility = season_policy.evaluate_eligibility(context, policy_cfg)
+            stored_eligibility = record.get("eligibility")
+            stored_gate = stored_eligibility.get("eligible") \
+                if isinstance(stored_eligibility, Mapping) else None
+            if fresh_eligibility.get("eligible") is not True:
+                counts["ineligible"] += 1
+                add_result(
+                    STATUS_INELIGIBLE,
+                    key=key,
+                    error=None,
+                    reasons=list(fresh_eligibility.get("reasons") or []),
+                    eligibility=copy.deepcopy(fresh_eligibility),
+                )
+                continue
+            if stored_gate is not True or record.get("ineligible"):
+                counts["blocked"] += 1
+                add_result(
+                    STATUS_BLOCKED,
+                    key=key,
+                    error="eligibility_changed",
+                    reasons=["eligibility_changed"],
+                    eligibility=copy.deepcopy(fresh_eligibility),
+                )
+                continue
+
+        # Priority queue budget: --limit / --time-budget defer leftover queued jobs without work.
+        queue_info = record.get("queue") if isinstance(record.get("queue"), Mapping) else {}
+        is_queued_job = (queue_info.get("tier") is not None and not record.get("blocked")
+                         and not record.get("needs_base"))
+        if is_queued_job:
+            defer_reason = None
+            if limit_value is not None and processed_jobs >= limit_value:
+                defer_reason = "limit"
+            elif time_budget_value is not None and \
+                    (time.monotonic() - loop_started) >= time_budget_value:
+                defer_reason = "time_budget"
+            if defer_reason is not None:
+                counts["deferred"] += 1
+                add_result(
+                    STATUS_DEFERRED,
+                    key=key,
+                    tier=queue_info.get("tier"),
+                    priority=queue_info.get("priority"),
+                    reason=defer_reason,
+                    error=None,
+                )
+                continue
+            processed_jobs += 1
 
         # 1. An approved season manifest is current: skip unless the caller asked to rerun.
         if not rerun:
@@ -1275,8 +1637,16 @@ def run_season(
                 if donor_bytes is None:
                     error = f"pass {index + 1} (jersey) failed: jersey_plate_missing"
                     break
+            sheet_bytes = None
+            if kind == "age_up" and (_is_canonical_sheet_pass(pass_entry, prompt_entry)
+                                     or prompt_entry.get("template") == "canonical_sheet_stage"):
+                sheet_value = _canonical_sheet_for_pass(record, pass_entry, prompt_entry)
+                _, sheet_bytes = _staged_canonical_sheet(sheet_value)
+                if sheet_bytes is None:
+                    error = f"pass {index + 1} (age_up) failed: canonical_sheet_missing"
+                    break
             refs = _refs_for_pass(kind, working_image=working_image, base_bytes=base_bytes,
-                                  donor_plate_bytes=donor_bytes)
+                                  donor_plate_bytes=donor_bytes, sheet_bytes=sheet_bytes)
             request = season_backends.PortraitRequest(
                 kind=kind,
                 prompt=prompt_text,
@@ -1303,6 +1673,10 @@ def run_season(
                     if route_name.strip().lower() in season_backends.PAID_OR_UNSUPPORTED_ROUTES:
                         raise season_backends.SeasonBackendError(
                             f"refused paid/unsupported route {route_name!r} from generate()")
+                    if str(kind).strip().lower() != "base" and route_name.strip().lower() == "codex":
+                        raise season_backends.SeasonBackendError(
+                            f"refused codex route for edit pass kind {kind!r}; codex is reserved "
+                            "for initial base headshot generation")
                     backend_value = str(extra.get("backend") or route_name)
                     model_value = extra.get("model")
                     if model_value is None:
@@ -1475,11 +1849,39 @@ def run_season(
         "run_log": None,
         "approved_written": False,
     }
+    # Update and persist the per-season backlog state (defers survive for a clean resume).
+    by_key_result = {str(row.get("key")): row for row in results if row.get("key") is not None}
+    for key, entry in backlog_entries.items():
+        row = by_key_result.get(key)
+        if row is not None:
+            entry["status"] = row.get("status")
+            entry["attempt"] = row.get("attempt")
+            entry["error"] = row.get("error")
+            entry["updated_at"] = finished_at
+            if row.get("reason"):
+                entry["defer_reason"] = row.get("reason")
+    backlog_payload = {
+        "schema_version": 1,
+        "kind": "season_backlog",
+        "season": number,
+        "plan_id": plan_id,
+        "updated_at": finished_at,
+        "queue_order": [str(r.get("player_key")) for r in records if r.get("player_key") is not None],
+        "entries": backlog_entries,
+        "counts": {
+            status: sum(1 for entry in backlog_entries.values() if entry.get("status") == status)
+            for status in sorted({str(entry.get("status")) for entry in backlog_entries.values()})
+        },
+        "deferred": sorted(key for key, entry in backlog_entries.items()
+                           if entry.get("status") == STATUS_DEFERRED),
+    }
+    report["backlog"] = backlog_payload
     if not dry_run:
         stamp = _unique_run_stamp(number, started)
         log_path = season_store.season_dir(number) / f"run_{stamp}.json"
         report["run_log"] = str(log_path)
         season_store.write_run_log(number, report, utc_stamp=stamp)
+        season_store.write_backlog(number, backlog_payload)
     return report
 
 

@@ -169,7 +169,7 @@ def normalize_team(team: str) -> str:
     """Normalize team names, city names, or abbreviations to 2-3 letter NFL abbreviation."""
     t = str(team).strip().upper()
     mapping = {
-        "CARDINALS": "ARI", "ARIZONA": "ARI",
+        "CARDINALS": "ARI", "ARIZONA": "ARI", "AZ": "ARI",
         "FALCONS": "ATL", "ATLANTA": "ATL",
         "RAVENS": "BAL", "BALTIMORE": "BAL",
         "BILLS": "BUF", "BUFFALO": "BUF",
@@ -185,8 +185,8 @@ def normalize_team(team: str) -> str:
         "COLTS": "IND", "INDIANAPOLIS": "IND",
         "JAGUARS": "JAX", "JACKSONVILLE": "JAX", "JAC": "JAX",
         "CHIEFS": "KC", "KANSAS CITY": "KC",
-        "RAIDERS": "LV", "LAS VEGAS": "LV",
-        "CHARGERS": "LAC", "LOS ANGELES CHARGERS": "LAC",
+        "RAIDERS": "LV", "LAS VEGAS": "LV", "OAK": "LV",
+        "CHARGERS": "LAC", "LOS ANGELES CHARGERS": "LAC", "SD": "LAC",
         "RAMS": "LAR", "LOS ANGELES RAMS": "LAR", "LA": "LAR",
         "DOLPHINS": "MIA", "MIAMI": "MIA",
         "VIKINGS": "MIN", "MINNESOTA": "MIN",

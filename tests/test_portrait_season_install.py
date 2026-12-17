@@ -611,3 +611,22 @@ def test_local_only_install_writes_marker_and_reinstall_without_flag_clears_it(
     install.install_season(SEASON, dds_root=tmp_path, library=library, snapshot=snapshot,
                            local_only=False, log_fn=_quiet)
     assert not marker.exists()
+
+
+def test_local_only_marker_is_written_before_any_dds_or_csv_file(
+        portrait_root, tmp_path, library_and_snapshot, monkeypatch):
+    library, snapshot = library_and_snapshot
+    make_season(portrait_root, "pg1", portrait_id=6001)
+    pack = tmp_path / "data" / "headshots" / "dds" / "players" / "pack_season_2035"
+
+    def crash(*_args, **_kwargs):
+        raise RuntimeError("simulated crash during conversion")
+
+    monkeypatch.setattr(install, "to_portrait", crash)
+    with pytest.raises(RuntimeError):
+        install.install_season(SEASON, dds_root=tmp_path, library=library, snapshot=snapshot,
+                               local_only=True, log_fn=_quiet)
+    marker = pack / install.LOCAL_ONLY_MARKER
+    assert marker.is_file() and "local_only=1" in marker.read_text(encoding="utf-8")
+    assert not list(pack.glob("*.dds"))
+    assert not (pack / install.MANIFEST_NAME).exists()

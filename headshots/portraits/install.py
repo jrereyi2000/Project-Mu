@@ -779,7 +779,8 @@ def install_season(season: Any, *, dds_root: Path | str | None = None, library: 
 
     `release_eligible` must be `True` (Q6): a row whose flag is explicitly `False` is refused and
     counted under `refused_not_release_eligible` unless `local_only=True` is passed explicitly, in
-    which case it is installed and the report/receipt carries `local_only: true`. An unknown/missing
+    which case it is installed and the report/receipt carries `local_only: true` (the `LOCAL_ONLY`
+    marker is written before the first DDS/CSV file, and cleared by a later non-local-only install). An unknown/missing
     eligibility flag is always refused. A local-only pack is never a released `.fbmod`; this function
     never builds or installs a pack (Q2 gate).
 
@@ -919,6 +920,13 @@ def install_season(season: Any, *, dds_root: Path | str | None = None, library: 
         report["receipt"] = str(receipt_path) if receipt_path.is_file() else None
         return report
 
+    # N-4: write the LOCAL_ONLY marker before any DDS or CSV file so a crash mid-install never
+    # leaves an unmarked local-only pack. A later non-local-only reinstall removes it below.
+    marker_path = target / LOCAL_ONLY_MARKER
+    if local_only:
+        target.mkdir(parents=True, exist_ok=True)
+        marker_path.write_text("local_only=%d\nseason=%d\n" % (1, number), encoding="utf-8")
+
     previous_receipt = _read_receipt(receipt_path)
     previous_rows: dict[tuple[str, int], Mapping[str, Any]] = {}
     for row in previous_receipt.get("rows") or []:
@@ -994,10 +1002,7 @@ def install_season(season: Any, *, dds_root: Path | str | None = None, library: 
                 old_dds.unlink()
 
     _write_manifest(manifest_path, merged, SEASON_MANIFEST_COLUMNS)
-    marker_path = target / LOCAL_ONLY_MARKER
-    if local_only:
-        marker_path.write_text("local_only=%d\nseason=%d\n" % (1, number), encoding="utf-8")
-    elif marker_path.is_file():
+    if not local_only and marker_path.is_file():
         marker_path.unlink()
     receipt_payload = {
         "season": number,

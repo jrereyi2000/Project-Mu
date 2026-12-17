@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import ast
 import base64
+import copy
 import hashlib
 import io
 import json
@@ -491,9 +492,9 @@ def test_retry_failed_only_with_retry_failed_or_rerun(portrait_root):
 def test_per_player_failure_does_not_abort_season_and_records_error_attempt(portrait_root):
     write_base("pg1001", name="First Player", pgid=1001, portrait_id=7001)
     write_base("pg1002", name="Second Player", pgid=1002, portrait_id=7002)
-    players = [player(1001, name="First Player", portrait_id=7001),
-               player(1002, name="Second Player", portrait_id=7002)]
-    make_plan(players)
+    players = [player(1001, name="First Player", portrait_id=7001, base_jersey_differs=True),
+               player(1002, name="Second Player", portrait_id=7002, base_jersey_differs=True)]
+    make_plan(players, config=UNCHANGED_CONFIG)
     call_count = {"n": 0}
 
     def flaky(request):
@@ -1325,16 +1326,20 @@ def test_route_policy_defaults_in_plan_and_explicit_route_override_backcompat(po
     assert record["prompts"][0]["route_order"] == ["comfyui", "antigravity"]
     assert record["route_policy"]["base"] == ["codex", "antigravity"]
 
-    # Explicit --route-order override is stored and honored for every pass (backcompat).
-    overridden = make_plan([player(1325)], dry_run=True, route_order="codex,antigravity")
+    # Explicit --route-order override is stored and honored for every pass, but codex is
+    # reserved for initial base headshots: an edit pass can never route to codex (M-5319/N-7).
+    overridden = make_plan([player(1325)], dry_run=True, route_order="antigravity,comfyui")
     assert overridden["route_override"] is True
     rec2 = overridden["players"][0]
-    assert rec2["prompts"][0]["route_order"] == ["codex", "antigravity"]
-    make_plan([player(1325)], route_order="codex,antigravity")
-    report = season_runner.run_season(2035, generate=lambda request: png((7, 7, 7)))
+    assert rec2["prompts"][0]["route_order"] == ["antigravity", "comfyui"]
+    with pytest.raises(season_runner.SeasonRunnerError, match="codex"):
+        make_plan([player(1325)], dry_run=True, route_order="codex,antigravity")
+    make_plan([player(1325)], route_order="antigravity,comfyui")
+    report = season_runner.run_season(
+        2035, generate=lambda request: (png((7, 7, 7)), {"route": "antigravity"}))
     assert report["counts"]["ran"] == 1
     attempt = season_store.load_attempt("pg1325", 2035, 1)
-    assert attempt["route"] == "codex"
+    assert attempt["route"] == "antigravity"
     assert report["route_override"] is True
 
     # Custom config route_policy edits override also works without route_order.
@@ -1420,3 +1425,317 @@ def test_portrait_id_mismatch_uses_base_allocator_id_and_blocks_row(portrait_roo
         2035, generate=lambda request: (_ for _ in ()).throw(AssertionError("must not run")))
     assert report["results"][0]["status"] == season_runner.STATUS_BLOCKED
     assert season_store.list_attempts("pg41", 2035) == []
+
+
+# --- JR late tuning (M-5319): backlog priority queue, overrides, alias and sheet fixes ----------
+def test_backlog_priority_queue_limit_time_budget_deferred_and_clean_resume(portrait_root):
+    for index, pgid in enumerate((2001, 2002, 2003, 2004), start=1):
+        write_base(f"pg{pgid}", name=f"Player {pgid}", pgid=pgid, portrait_id=6000 + index)
+    players = [
+        player(2001, name="Required Trade", portrait_id=6001, base_jersey_differs=True,
+               status="Signed", overall=84),
+        player(2002, name="Optional Style", portrait_id=6002, status="Signed", overall=84),
+        player(2003, name="Extra Unchanged", portrait_id=6003, status="Signed", overall=84),
+        player(2004, name="Free Agent", portrait_id=6004, status="FreeAgent", overall=95,
+               base_jersey_differs=True),
+    ]
+    cfg = {
+        "p_hair_change": 0.0, "p_facial_hair": 0.0, "p_jewelry_reroll": 0.0,
+        "no_jewelry": True,
+        "player_overrides": {
+            "pg2002": {"hair": {
+                "hair_texture": "straight", "hair_length": "short",
+                "hair_style": "a short crew cut", "hair_color": "black"}},
+        },
+    }
+    plan = make_plan(players, config=cfg)
+    records = {rec["player_key"]: rec for rec in plan["players"]}
+    assert records["pg2001"]["queue"]["tier"] == 1
+    assert records["pg2001"]["queue"]["priority"] == "required"
+    assert records["pg2001"]["queue"]["required_passes"] == ["jersey"]
+    assert records["pg2002"]["queue"]["tier"] == 2
+    assert records["pg2002"]["queue"]["priority"] == "optional_style"
+    assert records["pg2002"]["queue"]["optional_passes"] == ["hair"]
+    assert records["pg2003"]["queue"]["tier"] == 3
+    assert records["pg2003"]["queue"]["priority"] == "extra_eligible"
+    assert records["pg2004"]["eligible"] is False and records["pg2004"]["ineligible"] is True
+    assert records["pg2004"]["queue"]["tier"] is None
+    backlog = plan["backlog"]
+    assert [entry["player_key"] for entry in backlog["queue"]] == ["pg2001", "pg2002", "pg2003"]
+    assert [entry["tier"] for entry in backlog["queue"]] == [1, 2, 3]
+    assert backlog["tiers"] == {"1": ["pg2001"], "2": ["pg2002"], "3": ["pg2003"]}
+    assert backlog["counts"] == {"1": 1, "2": 1, "3": 1}
+    assert backlog["policy"]["required_pass_kinds"] == ["jersey", "age_up"]
+
+    # --limit 1 processes only the tier-1 required job; leftovers are deferred without attempts.
+    calls: list = []
+    report = season_runner.run_season(
+        2035, limit=1,
+        generate=lambda request: calls.append(request) or png((9, 9, 9)),
+    )
+    statuses = {row["key"]: row["status"] for row in report["results"]}
+    assert statuses == {
+        "pg2001": "ran", "pg2002": "deferred", "pg2003": "deferred", "pg2004": "ineligible",
+    }
+    by_key = {row["key"]: row for row in report["results"]}
+    assert by_key["pg2002"]["reason"] == "limit" and by_key["pg2002"]["tier"] == 2
+    assert by_key["pg2003"]["reason"] == "limit" and by_key["pg2003"]["tier"] == 3
+    assert report["counts"]["deferred"] == 2 and report["counts"]["ran"] == 1
+    assert len(calls) == 1 and calls[0].kind == "jersey"
+    assert season_store.list_attempts("pg2002", 2035) == []
+    assert season_store.list_attempts("pg2003", 2035) == []
+    state = season_store.load_backlog(2035)
+    assert state["plan_id"] == plan["plan_id"]
+    assert state["entries"]["pg2001"]["status"] == "ran"
+    assert state["entries"]["pg2002"]["status"] == "deferred"
+    assert state["entries"]["pg2003"]["status"] == "deferred"
+    assert state["deferred"] == ["pg2002", "pg2003"]
+
+    # Clean resume: completed pg2001 is skipped as resume, pg2002 runs, pg2003 unchanged; no rework.
+    report2 = season_runner.run_season(
+        2035, generate=lambda request: png((8, 8, 8)))
+    statuses2 = {row["key"]: row["status"] for row in report2["results"]}
+    assert statuses2["pg2001"] == "skipped_resume"
+    assert statuses2["pg2002"] == "ran"
+    assert statuses2["pg2003"] == "unchanged"
+    assert statuses2["pg2004"] == "ineligible"
+    assert len(season_store.list_attempts("pg2001", 2035)) == 1  # no duplicate/rework
+    assert season_store.load_backlog(2035)["deferred"] == []
+
+    # Time budget: a fresh season with budget 0 defers every queued job and calls no backend.
+    make_plan(players, season=2036, config=cfg)
+    budget_calls: list = []
+    budget_report = season_runner.run_season(
+        2036, time_budget=0,
+        generate=lambda request: budget_calls.append(request) or png((1, 2, 3)),
+    )
+    budget_statuses = {row["key"]: row["status"] for row in budget_report["results"]}
+    assert budget_statuses["pg2001"] == "deferred"
+    assert budget_statuses["pg2002"] == "deferred"
+    assert budget_statuses["pg2003"] == "deferred"
+    assert budget_statuses["pg2004"] == "ineligible"
+    assert budget_report["counts"]["deferred"] == 3 and budget_calls == []
+    assert season_store.load_backlog(2036)["deferred"] == ["pg2001", "pg2002", "pg2003"]
+    assert season_store.list_attempts("pg2001", 2036) == []
+
+
+def test_run_refuses_stale_plan_version_config_mismatch_and_tampered_gate(portrait_root):
+    write_base("pg3001", name="Star", pgid=3001, portrait_id=6001)
+    write_base("pg3002", name="Free Agent", pgid=3002, portrait_id=6002)
+    write_base("pg3003", name="Eligible", pgid=3003, portrait_id=6003)
+    plan = make_plan([player(3001, name="Star", base_jersey_differs=True)], config=UNCHANGED_CONFIG,
+                     dry_run=True)
+
+    stale = copy.deepcopy(plan)
+    stale["plan_version"] = "season-portrait-policy-v2"
+    with pytest.raises(season_runner.SeasonRunnerError, match="plan_version"):
+        season_runner.run_season(2035, plan=stale,
+                                 generate=lambda r: (_ for _ in ()).throw(AssertionError("no call")))
+
+    missing_route = copy.deepcopy(plan)
+    missing_route.pop("route_policy")
+    with pytest.raises(season_runner.SeasonRunnerError, match="route_policy|eligibility_config"):
+        season_runner.run_season(2035, plan=missing_route,
+                                 generate=lambda r: (_ for _ in ()).throw(AssertionError("no call")))
+
+    legacy = copy.deepcopy(plan)
+    legacy["plan_version"] = "season-portrait-policy-v1"
+    legacy.pop("route_policy")
+    legacy.pop("eligibility_config")
+    with pytest.raises(season_runner.SeasonRunnerError, match="plan_version"):
+        season_runner.run_season(2035, plan=legacy,
+                                 generate=lambda r: (_ for _ in ()).throw(AssertionError("no call")))
+
+    # --config passed to run cannot silently change the gate.
+    saved = make_plan([player(3001, name="Star", base_jersey_differs=True)],
+                      config=UNCHANGED_CONFIG)
+    with pytest.raises(season_runner.SeasonRunnerError, match="config"):
+        season_runner.run_season(2035, config={**UNCHANGED_CONFIG, "min_overall": 80},
+                                 generate=lambda r: (_ for _ in ()).throw(AssertionError("no call")))
+
+    # Tampered gate: an ineligible record flipped to eligible in plan.json is still skipped at run.
+    fa_plan = make_plan([player(3002, name="Free Agent", portrait_id=6002, status="FreeAgent",
+                                overall=60, base_jersey_differs=True)],
+                        config=UNCHANGED_CONFIG, dry_run=True)
+    tampered_eligible = copy.deepcopy(fa_plan)
+    rec = tampered_eligible["players"][0]
+    assert rec["ineligible"] is True
+    rec["ineligible"] = False
+    rec["eligibility"]["eligible"] = True
+    calls: list = []
+    report = season_runner.run_season(
+        2035, plan=tampered_eligible,
+        generate=lambda r: calls.append(r) or png())
+    assert calls == []
+    assert report["results"][0]["status"] == season_runner.STATUS_INELIGIBLE
+
+    # Reverse tamper (eligible record marked ineligible) is blocked as eligibility_changed.
+    ok_plan = make_plan([player(3003, name="Eligible", portrait_id=6003,
+                                base_jersey_differs=True)],
+                        config=UNCHANGED_CONFIG, dry_run=True)
+    tampered_blocked = copy.deepcopy(ok_plan)
+    tampered_blocked["players"][0]["ineligible"] = True
+    report_b = season_runner.run_season(
+        2035, plan=tampered_blocked,
+        generate=lambda r: (_ for _ in ()).throw(AssertionError("no call")))
+    assert report_b["results"][0]["status"] == season_runner.STATUS_BLOCKED
+    assert report_b["results"][0]["error"] == "eligibility_changed"
+
+    # Edit passes can never route to codex: config, route_order, tampered plan override, backend.
+    with pytest.raises(ValueError):
+        season_policy.normalize_config({"route_policy": {"edits": ["codex", "antigravity"]}})
+    with pytest.raises(season_runner.SeasonRunnerError, match="codex"):
+        make_plan([player(3003, name="Eligible")], config=UNCHANGED_CONFIG, dry_run=True,
+                  route_order="codex,antigravity")
+    tampered_route = copy.deepcopy(ok_plan)
+    tampered_route["plan_id"] = saved.get("plan_id", tampered_route.get("plan_id"))
+    tampered_route["route_override"] = True
+    tampered_route["route_order"] = ["codex", "antigravity"]
+    with pytest.raises(season_runner.SeasonRunnerError, match="codex"):
+        season_runner.run_season(2035, plan=tampered_route,
+                                 generate=lambda r: (_ for _ in ()).throw(AssertionError("no call")))
+    with pytest.raises(season_runner.SeasonRunnerError, match="codex"):
+        season_runner.run_season(2035, plan=ok_plan, backend="codex",
+                                 generate=lambda r: (_ for _ in ()).throw(AssertionError("no call")))
+
+
+def test_donor_plate_team_aliases_sanitisation_and_arizona_plan_not_blocked(
+        portrait_root, tmp_path):
+    donor_root = tmp_path / "donors"
+    nfl_teams = ("ARI", "ATL", "BAL", "BUF", "CAR", "CHI", "CIN", "CLE", "DAL", "DEN",
+                 "DET", "GB", "HOU", "IND", "JAX", "KC", "LV", "LAC", "LAR", "MIA",
+                 "MIN", "NE", "NO", "NYG", "NYJ", "PHI", "PIT", "SF", "SEA", "TB", "TEN", "WAS")
+    for team in nfl_teams:
+        folder = donor_root / team
+        folder.mkdir(parents=True, exist_ok=True)
+        for tier in ("tier1_speed", "tier2_skill", "tier3_power", "tier4_edge", "tier5_lineman"):
+            (folder / f"{tier}_base.png").write_bytes(png((90, 60, 30)))
+    az = season_runner.donor_plate_for("AZ", 11, donor_dir=donor_root)
+    assert az is not None and az["team"] == "ARI"
+    assert Path(az["path"]).parent.name == "ARI"
+    for alias, canonical in (("WSH", "WAS"), ("JAC", "JAX"), ("LA", "LAR"),
+                             ("OAK", "LV"), ("SD", "LAC"), ("AZ", "ARI")):
+        plate = season_runner.donor_plate_for(alias, donor_dir=donor_root)
+        assert plate is not None and plate["team"] == canonical, alias
+    # Every club abbreviation in the fixture donor tree resolves to its own folder.
+    for abbr in nfl_teams:
+        plate = season_runner.donor_plate_for(abbr, donor_dir=donor_root)
+        assert plate is not None and plate["team"] == abbr and Path(plate["path"]).parent.name == abbr
+    for bad in ("../evilplates", "/abs/path", "A/B", "X", "ABCD", ""):
+        assert season_runner.donor_plate_for(bad, donor_dir=donor_root) is None, bad
+    from headshots.local import donors
+    for abbr in nfl_teams:
+        assert donors.normalize_team(abbr) == abbr
+    assert donors.normalize_team("AZ") == "ARI"
+    # A plan for an AZ player traded in uses the ARI donor folder and is not blocked.
+    ari = Path(os.environ["MU_DONOR_DIR"]) / "ARI"
+    ari.mkdir(parents=True, exist_ok=True)
+    for tier in ("tier1_speed", "tier2_skill", "tier3_power", "tier4_edge", "tier5_lineman"):
+        (ari / f"{tier}_base.png").write_bytes(png((90, 60, 30)))
+    write_base("pg3100", name="Arizona Trade", pgid=3100, portrait_id=6001)
+    plan = make_plan([player(3100, name="Arizona Trade", team="ARI", jersey=11,
+                             base_jersey_differs=True)],
+                     config=UNCHANGED_CONFIG, dry_run=True)
+    record = plan["players"][0]
+    assert record["blocked"] is False
+    assert record["donor_plate"]["team"] == "ARI"
+    assert any(p["kind"] == "jersey" for p in record["passes"])
+
+
+def test_canonical_sheet_age_up_passes_sheet_reference_and_missing_sheet_blocks(
+        portrait_root, tmp_path, monkeypatch):
+    write_base("pg721", name="George Crawford", pgid=721, portrait_id=6001,
+               base_image=png((5, 5, 5)), person_kind="canonical_cast")
+    cfg = {"p_hair_change": 0.0, "p_facial_hair": 0.0, "p_jewelry_reroll": 0.0,
+           "no_jewelry": True}
+    players = [player(721, name="George Crawford", position="QB", age=33,
+                      person_kind="canonical_cast", portrait_id=6001)]
+    plan = make_plan(players, config=cfg, season=2035)
+    record = plan["players"][0]
+    assert record["blocked"] is False
+    assert any(p["kind"] == "age_up" and p["rule"] == "AGE_UP_CANONICAL_SHEET"
+               for p in record["passes"])
+    calls: list = []
+    report = season_runner.run_season(
+        2035, generate=lambda request: calls.append(request) or png((70, 70, 70)))
+    assert report["counts"]["ran"] == 1
+    age_calls = [call for call in calls if call.kind == "age_up"]
+    assert len(age_calls) == 1
+    sheet = season_policy.CANONICAL_ANCHORS["crawford"]["aged_sheet"]
+    sheet_file = Path(sheet)
+    if not sheet_file.is_absolute():
+        sheet_file = REPO_ROOT / sheet_file
+    with Image.open(sheet_file) as img:
+        buffer = io.BytesIO()
+        img.convert("RGBA").save(buffer, format="PNG")
+        expected = buffer.getvalue()
+    assert age_calls[0].ref_images[0] == expected
+    assert age_calls[0].ref_images[0] != png((5, 5, 5))
+    assert "Image 1 is the approved canonical appearance sheet" in age_calls[0].prompt
+
+    # Missing sheet file blocks the canonical row with canonical_sheet_missing before any backend.
+    monkeypatch.setitem(
+        season_policy.CANONICAL_ANCHORS, "crawford",
+        {**season_policy.CANONICAL_ANCHORS["crawford"],
+         "aged_sheet": str(tmp_path / "missing_sheet.webp")})
+    write_base("pg722", name="George Crawford", pgid=722, portrait_id=6002,
+               base_image=png((5, 5, 5)), person_kind="canonical_cast")
+    blocked_plan = make_plan(
+        [player(722, name="George Crawford", position="QB", age=33,
+                person_kind="canonical_cast", portrait_id=6002)],
+        config=cfg, season=2036, dry_run=True)
+    blocked_record = blocked_plan["players"][0]
+    assert blocked_record["blocked"] is True
+    assert blocked_record["blocked_reason"] == "canonical_sheet_missing"
+    assert "canonical_sheet_missing" in blocked_record["reasons"]
+    assert blocked_record["passes"] == []
+    blocked_report = season_runner.run_season(
+        2036, plan=blocked_plan,
+        generate=lambda r: (_ for _ in ()).throw(AssertionError("missing sheet must not run")))
+    assert blocked_report["results"][0]["status"] == season_runner.STATUS_BLOCKED
+
+
+def test_cli_player_seed_override_and_time_budget_defer(portrait_root, tmp_path, capsys):
+    write_base("pg1325", name="Jalen Coker", pgid=1325, portrait_id=6001)
+    snap = snapshot_file(tmp_path, [player(1325, name="Jalen Coker")])
+    assert cli.main([
+        "plan", "--season", "2035", "--snapshot", str(snap),
+        "--config", json.dumps(FAST_HAIR_CONFIG),
+        "--seed-override", "pg1325=424242",
+    ]) == 0
+    plan = season_store.load_plan(2035)
+    rec = plan["players"][0]
+    assert rec["seed"] == 424242
+    assert rec["seed_source"] == "player_override" and rec["player_override"] is True
+    capsys.readouterr()
+    assert cli.main(["run", "--season", "2035", "--time-budget", "0"]) == 0
+    out = capsys.readouterr().out
+    assert "deferred 1" in out
+    assert season_store.list_attempts("pg1325", 2035) == []
+    assert season_store.load_backlog(2035)["entries"]["pg1325"]["status"] == "deferred"
+
+    # CLI --player-overrides JSON pins per-player seed/style (dry-run prints the plan only).
+    capsys.readouterr()
+    overrides = {
+        "pg1325": {
+            "seed": 77,
+            "style": {
+                "hair": {"hair_texture": "straight", "hair_length": "short",
+                         "hair_style": "a short crew cut", "hair_color": "black"},
+                "facial_hair": "goatee",
+                "jewelry": ["thin silver chain"],
+            },
+        },
+    }
+    assert cli.main([
+        "plan", "--season", "2036", "--snapshot", str(snap),
+        "--config", json.dumps(UNCHANGED_CONFIG),
+        "--player-overrides", json.dumps(overrides), "--dry-run",
+    ]) == 0
+    out2 = capsys.readouterr().out
+    override_plan = json.loads(out2[out2.index("{"):])
+    override_rec = override_plan["players"][0]
+    assert override_rec["seed"] == 77 and override_rec["seed_source"] == "player_override"
+    assert [p["kind"] for p in override_rec["passes"]] == ["hair", "facial_hair", "jewelry"]
+    assert override_rec["appearance_after"]["facial_hair"] == "goatee"
+    assert override_rec["appearance_after"]["jewelry"] == ["thin silver chain"]

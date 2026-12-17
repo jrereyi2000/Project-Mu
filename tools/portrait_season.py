@@ -40,6 +40,49 @@ def _nonnegative_int(value: str) -> int:
     return number
 
 
+def _nonnegative_float(value: str) -> float:
+    try:
+        number = float(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{value!r} is not a number") from None
+    if number < 0:
+        raise argparse.ArgumentTypeError(f"{number} is negative; pass zero or more")
+    return number
+
+
+def _apply_player_overrides(cfg: dict | None, overrides_arg: str | None,
+                            seed_args: list[str] | None) -> dict | None:
+    """Merge --player-overrides JSON/file and --seed-override KEY=N into the config."""
+    if not overrides_arg and not seed_args:
+        return cfg
+    merged = dict(cfg or {})
+    existing = merged.get("player_overrides")
+    overrides = dict(existing) if isinstance(existing, dict) else {}
+    if overrides_arg:
+        parsed = season_runner.parse_mapping_arg(overrides_arg, label="--player-overrides") or {}
+        overrides.update(parsed)
+    for raw in seed_args or []:
+        text = str(raw)
+        if "=" not in text:
+            raise SeasonRunnerError(f"--seed-override {raw!r} must be KEY=INTEGER")
+        key, value = text.split("=", 1)
+        key = key.strip()
+        if not key:
+            raise SeasonRunnerError(f"--seed-override {raw!r} has an empty key")
+        try:
+            seed = int(value.strip())
+        except ValueError:
+            raise SeasonRunnerError(f"--seed-override {raw!r} seed is not an integer") from None
+        if seed < 0:
+            raise SeasonRunnerError(f"--seed-override {raw!r} seed must be zero or more")
+        spec = overrides.get(key) if isinstance(overrides.get(key), dict) else {}
+        spec = dict(spec)
+        spec["seed"] = seed
+        overrides[key] = spec
+    merged["player_overrides"] = overrides
+    return merged
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python3 -m tools.portrait_season",
@@ -56,6 +99,10 @@ def _parser() -> argparse.ArgumentParser:
                           help="optional persona rows JSON")
     plan_cmd.add_argument("--config", default=None, metavar="FILE|JSON",
                           help="seasonal policy config as a JSON object or JSON file")
+    plan_cmd.add_argument("--player-overrides", default=None, metavar="FILE|JSON",
+                          help="per-player seed/style overrides keyed by player_key or pgid")
+    plan_cmd.add_argument("--seed-override", action="append", default=None, metavar="KEY=N",
+                          help="pin an explicit deterministic seed for one player_key/pgid (repeatable)")
     plan_cmd.add_argument("--only", action="append", default=None, metavar="KEYS",
                           help="only these player keys (comma-separated; repeatable)")
     plan_cmd.add_argument("--limit", type=_nonnegative_int, default=None, metavar="N",
@@ -82,6 +129,13 @@ def _parser() -> argparse.ArgumentParser:
     run_cmd.add_argument("--route-order", default=None, metavar="ROUTES",
                          help="explicit comma-separated backend route order override for every pass")
     run_cmd.add_argument("--config", default=None, metavar="FILE|JSON")
+    run_cmd.add_argument("--player-overrides", default=None, metavar="FILE|JSON",
+                         help="per-player seed/style overrides (with --no-plan)")
+    run_cmd.add_argument("--seed-override", action="append", default=None, metavar="KEY=N",
+                         help="pin an explicit player seed (repeatable; with --no-plan)")
+    run_cmd.add_argument("--time-budget", type=_nonnegative_float, default=None, metavar="SECONDS",
+                         help="stop starting new queued jobs after this many seconds; leftovers are "
+                              "recorded deferred for a clean resume")
     run_cmd.add_argument("--dry-run", action="store_true",
                          help="report planned/skipped players; call no backend and write nothing")
     resume_group = run_cmd.add_mutually_exclusive_group()
@@ -141,7 +195,7 @@ def _print_run_report(report) -> None:
           f"skipped_failed {counts['skipped_failed']} · "
           f"carry_forward {counts['carry_forward']} · needs_base {counts['needs_base']} · "
           f"unchanged {counts['unchanged']} · blocked {counts['blocked']} · "
-          f"ineligible {counts.get('ineligible', 0)}")
+          f"ineligible {counts.get('ineligible', 0)} · deferred {counts.get('deferred', 0)}")
     for row in report.get("results") or []:
         line = f"  {row.get('status')} {row.get('key')}"
         if row.get("attempt") is not None:
@@ -160,6 +214,8 @@ def _print_run_report(report) -> None:
 def _cmd_plan(args: argparse.Namespace) -> int:
     number = season_store.validate_season(args.season)
     cfg = season_runner.parse_mapping_arg(args.config, label="--config")
+    cfg = _apply_player_overrides(cfg, getattr(args, "player_overrides", None),
+                                  getattr(args, "seed_override", None))
     if args.personality is not None and not Path(args.personality).expanduser().is_file():
         raise SeasonRunnerError(f"--personality file not found: {args.personality}")
     contexts = season_context.build_contexts(
@@ -189,11 +245,14 @@ def _cmd_plan(args: argparse.Namespace) -> int:
 def _cmd_run(args: argparse.Namespace) -> int:
     number = season_store.validate_season(args.season)
     cfg = season_runner.parse_mapping_arg(args.config, label="--config")
+    overrides_arg = getattr(args, "player_overrides", None)
+    seed_args = getattr(args, "seed_override", None)
     backend_config = season_runner.parse_mapping_arg(
         args.backend_config, label="--backend-config")
     if args.no_plan:
         if not args.snapshot:
             raise SeasonRunnerError("--no-plan requires --snapshot FILE")
+        cfg = _apply_player_overrides(cfg, overrides_arg, seed_args)
         if args.personality is not None and not Path(args.personality).expanduser().is_file():
             raise SeasonRunnerError(f"--personality file not found: {args.personality}")
         contexts = season_context.build_contexts(
@@ -211,6 +270,8 @@ def _cmd_run(args: argparse.Namespace) -> int:
         report = season_runner.run_season(
             number,
             plan=plan,
+            only=args.only,
+            limit=args.limit,
             backend=args.backend,
             backend_config=backend_config,
             route_order=args.route_order,
@@ -219,10 +280,15 @@ def _cmd_run(args: argparse.Namespace) -> int:
             retry_failed=args.retry_failed,
             rerun=args.rerun,
             config=cfg,
+            time_budget=args.time_budget,
         )
     else:
         if args.snapshot is not None:
             raise SeasonRunnerError("--snapshot is only used with --no-plan")
+        if overrides_arg or seed_args:
+            raise SeasonRunnerError(
+                "--player-overrides/--seed-override apply to `plan` (or run --no-plan); "
+                "replan with --force-replan to change a saved plan")
         report = season_runner.run_season(
             number,
             only=args.only,
@@ -235,6 +301,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
             retry_failed=args.retry_failed,
             rerun=args.rerun,
             config=cfg,
+            time_budget=args.time_budget,
         )
     _print_run_report(report)
     counts = report["counts"]

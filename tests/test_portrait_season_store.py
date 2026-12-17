@@ -800,3 +800,41 @@ def test_promote_refuses_re_promotion_and_explicit_replace_archives_superseded(p
     with pytest.raises(ValueError):
         season_store.promote_approved("pg9", 2035, a4["attempt"], replace_approved=True)
     assert image1_path.read_bytes() == png((0, 200, 0))
+
+
+# --- audit-c5 N-6: retry after a crashed replace records the true manifest sha, no mismatched pair --
+def test_retry_after_crash_archives_manifest_only_and_records_true_supersedes_sha(portrait_root, monkeypatch):
+    write_base("pg9", name="X", source_kind="generated", portrait_id=6001)
+    a1 = season_store.save_attempt("pg9", 2035, {"route": "comfyui"}, png((10, 10, 10)))
+    first = season_store.promote_approved("pg9", 2035, a1["attempt"])
+    original_manifest_sha = first["portrait_sha256"]
+    original_image = season_store.season_portrait_path("pg9", 2035).read_bytes()
+    a2 = season_store.save_attempt("pg9", 2035, {"route": "comfyui"}, png((200, 0, 0)))
+
+    real_save = season_store.save_manifest_atomic
+    calls = {"n": 0}
+
+    def crash_once(key, season, manifest):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("simulated crash between image and manifest writes")
+        return real_save(key, season, manifest)
+
+    monkeypatch.setattr(season_store, "save_manifest_atomic", crash_once)
+    with pytest.raises(RuntimeError):
+        season_store.promote_approved("pg9", 2035, a2["attempt"], replace_approved=True)
+    # The crash leaves the new image on disk under the old manifest (sha mismatch; fails closed).
+    assert season_store.season_portrait_path("pg9", 2035).read_bytes() == png((200, 0, 0))
+    assert season_store.load_manifest("pg9", 2035)["portrait_sha256"] == original_manifest_sha
+
+    retried = season_store.promote_approved("pg9", 2035, a2["attempt"], replace_approved=True)
+    assert retried["portrait_sha256"] == hashlib.sha256(png((200, 0, 0))).hexdigest()
+    assert retried["supersedes"]["portrait_sha256"] == original_manifest_sha
+    assert retried["supersedes"]["recovered_partial_replace"] is True
+    assert retried["supersedes"]["superseded"].endswith("superseded/002")
+    archive2 = season_store.player_season_dir("pg9", 2035) / "superseded" / "002"
+    assert (archive2 / "manifest.json").is_file()
+    assert not (archive2 / "portrait.png").exists()  # mismatched half-written image not archived
+    # The original true pair is still safe in archive 001.
+    archive1 = season_store.player_season_dir("pg9", 2035) / "superseded" / "001"
+    assert (archive1 / "portrait.png").read_bytes() == original_image

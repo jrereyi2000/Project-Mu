@@ -706,3 +706,45 @@ def test_season_source_local_only_marker_requires_flag_and_marks_recipe(dds_root
     assert normal["local_only"] is False
     recipe2 = json.loads(Path(normal["recipe"]).read_text(encoding="utf-8"))
     assert "local_only" not in recipe2
+
+
+# --- audit-c5 N-4: deleting LOCAL_ONLY is not a bypass (receipt and manifests also guard) ---------
+def test_season_source_local_only_receipt_and_manifest_guard_after_marker_deleted(
+        dds_root, build_root, tmp_path, monkeypatch):
+    from headshots.portraits import season_store
+
+    portrait_root = tmp_path / "portraits"
+    monkeypatch.setenv("MU_PORTRAIT_DIR", str(portrait_root))
+    pack = _write_season_pack(dds_root, 2035, [(6001, "6001.dds", "Alpha One")])
+    (pack / "6001.dds").write_bytes(_dds())
+    library = _write_library(tmp_path / "library.json")
+    # No LOCAL_ONLY marker at all; the install receipt still records local_only: true.
+    portrait_root.mkdir(parents=True, exist_ok=True)
+    receipt_path = portrait_root / "season_install_2035.json"
+    receipt_path.write_text(json.dumps({"season": 2035, "local_only": True, "rows": []}),
+                            encoding="utf-8")
+    with pytest.raises(portrait_pack.PortraitPackError, match="local-only"):
+        portrait_pack.build_pack(2035, library, source="season", dds_root=dds_root,
+                                 build_root=build_root)
+    assert not build_root.exists()
+
+    # Receipt gone/clean, but the row's season manifest is not release-eligible -> refused.
+    receipt_path.write_text(json.dumps({"season": 2035, "local_only": False, "rows": []}),
+                            encoding="utf-8")
+    manifest = season_store.new_season_manifest(
+        "pg6001", 2035, name="Real Veteran", position="WR", person_kind="real_veteran",
+        release_eligible=False, portrait_id=6001)
+    manifest_path = season_store.season_manifest_path("pg6001", 2035)
+    manifest_path.parent.mkdir(parents=True, exist_ok=True)
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    with pytest.raises(portrait_pack.PortraitPackError, match="local-only"):
+        portrait_pack.build_pack(2035, library, source="season", dds_root=dds_root,
+                                 build_root=build_root)
+    assert not build_root.exists()
+
+    # Explicit local_only=True still stamps the recipe and is recorded.
+    report = portrait_pack.build_pack(2035, library, source="season", dds_root=dds_root,
+                                      build_root=build_root, local_only=True)
+    assert report["local_only"] is True
+    recipe = json.loads(Path(report["recipe"]).read_text(encoding="utf-8"))
+    assert recipe["local_only"] is True and "(local only)" in recipe["title"].lower()

@@ -34,8 +34,9 @@ Public entry points:
 
 No pass generates a stranger's face: ``age_up`` edits from the immutable base
 using the canonical ``03_age_face.txt`` semantics with ``{TARGET_AGE}`` and the
-total delta from the base age, and a canonical-sheet age-up references the
-approved ``30s`` sheet path instead of generating a new face.
+total delta from the base age, and a canonical-sheet age-up receives the
+approved ``30s`` sheet bytes as its Image 1 reference (and names its path)
+instead of generating a new face.
 """
 from __future__ import annotations
 
@@ -44,7 +45,7 @@ import re
 from typing import Any, Mapping
 
 #: Bumped whenever template text or slot semantics change.
-TEMPLATE_VERSION = "season-portrait-prompts-v1"
+TEMPLATE_VERSION = "season-portrait-prompts-v2"
 
 #: A ``{SLOT}`` in a template. Every slot must be filled; a leftover raises.
 SLOT_RE = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*)\}")
@@ -179,10 +180,11 @@ AGE_UP_TEMPLATE = (
 #: Canonical cast age-up: stage the approved 30s sheet path instead of generating
 #: a new face.
 CANONICAL_SHEET_TEMPLATE = (
-    "Canonical 30s sheet stage — do not generate a new face. Use the approved "
-    "canonical appearance sheet at {SHEET} (label {SHEET_LABEL}) as the approved "
-    "aged reference for this player at approximately {TARGET_AGE} years old, "
-    "replacing the prior base portrait. "
+    "Canonical 30s sheet stage — do not generate a new face. Image 1 is the "
+    "approved canonical appearance sheet at {SHEET} (label {SHEET_LABEL}). Use "
+    "this approved canonical appearance sheet as the approved aged reference for "
+    "this player at approximately {TARGET_AGE} years old, replacing the prior "
+    "base portrait. "
     "Do not create, redraw, or morph a new face; stage the approved sheet image "
     "as-is with its transparent RGBA background preserved. "
     "Preserve the face identity, skin tone, expression, and transparent "
@@ -747,7 +749,16 @@ def build_pass_prompt(pass_entry: Any, *, context: Any = None, plan: Any = None,
         )
         if from_hair is None or to_hair is None:
             raise ValueError("build_pass_prompt: hair pass needs explicit from and to hair state")
-        texture = _hair_texture(from_hair, to_hair, after_state, before_state, ctx)
+        if str(entry.get("rule") or "").upper() == "PLAYER_OVERRIDE":
+            # Explicit per-player style override may pin the hair texture too; it is not the
+            # accidental random drift the texture-invariant guard protects against.
+            raw_texture = (
+                to_hair.get("hair_texture") if isinstance(to_hair, Mapping) else None
+            ) or (after_state.get("hair_texture") if isinstance(after_state, Mapping) else None) \
+                or (from_hair.get("hair_texture") if isinstance(from_hair, Mapping) else None)
+            texture = _require_text(raw_texture, what="a hair_texture", kind="hair")
+        else:
+            texture = _hair_texture(from_hair, to_hair, after_state, before_state, ctx)
         common.update({
             "FROM_HAIR": _describe_hair(from_hair),
             "TO_HAIR": _describe_hair(to_hair),

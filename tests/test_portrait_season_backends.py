@@ -442,10 +442,11 @@ def codex_script(tmp_path: Path, *, new_png: bytes | None = None, old_png: bytes
     )
 
 
-def make_request(tmp_path: Path, *, ref: bytes | None = None, seed: int | None = 77) -> sb.PortraitRequest:
+def make_request(tmp_path: Path, *, ref: bytes | None = None, seed: int | None = 77,
+                 kind: str = "hair") -> sb.PortraitRequest:
     refs = [ref if ref is not None else png_bytes(color=(50, 60, 70, 255))]
     return sb.PortraitRequest(
-        kind="hair",
+        kind=kind,
         prompt="Edit only the hair. Preserve the face, skin tone, expression, and background alpha.",
         ref_images=refs,
         size=(896, 1152),
@@ -467,7 +468,7 @@ def test_codex_primary_fake_command_returns_rgba_newest_and_meters(tmp_path):
     assert backend.name == "codex"
     assert backend.available(config) is True
     assert backend.model_for(config) == "gpt-image-2.5-sunburst"
-    request = make_request(tmp_path)
+    request = make_request(tmp_path, kind="base")
     data, provenance = sb.generate_with_fallback(
         request, route_order=["codex"], configs={"codex": config})
     fmt, mode, size, pixel = image_info(data)
@@ -504,7 +505,7 @@ def test_codex_exact_output_path_and_resize_option(tmp_path):
         "timeout": 10,
     }
     request = sb.PortraitRequest(
-        kind="hair", prompt="Edit hair only.", ref_images=[], size=(64, 80), seed=5,
+        kind="base", prompt="Create a clean media-day headshot.", ref_images=[], size=(64, 80), seed=5,
     )
     data, prov = sb.generate_with_fallback(
         request, route_order=["codex"], configs={"codex": config})
@@ -517,7 +518,7 @@ def test_codex_exact_output_path_and_resize_option(tmp_path):
 def test_codex_timeout_error_invalid_image_and_missing_config(tmp_path):
     out_dir = tmp_path / "codex_out"
     out_dir.mkdir()
-    request = make_request(tmp_path)
+    request = make_request(tmp_path, kind="base")
 
     missing = sb.CodexSubscriptionBackend({})
     assert missing.available({}) is False
@@ -615,7 +616,7 @@ def test_no_paid_env_keys_read_used_or_forwarded(tmp_path, monkeypatch):
     guard = GuardedEnv(env_data, set(paid))
     monkeypatch.setattr(os, "environ", guard)
     data, prov = sb.generate_with_fallback(
-        make_request(tmp_path), route_order=["codex"], configs={"codex": config},
+        make_request(tmp_path, kind="base"), route_order=["codex"], configs={"codex": config},
     )
     assert prov["route"] == "codex"
     # The sentinel values are untouched and were never indexed/read.
@@ -987,17 +988,21 @@ def test_fallback_order_codex_to_antigravity_to_comfyui_only_when_enabled(tmp_pa
     assert prov0["route"] == "antigravity"
     assert [a["route"] for a in prov0["attempts"]] == ["comfyui", "antigravity"]
     assert prov0["attempts"][0]["ok"] is False and prov0["attempts"][0].get("error")
-    # 1) explicit legacy route_order: codex fails -> antigravity succeeds.
+    # 1) an edit pass can never route to codex, even with an explicit route_order.
+    with pytest.raises(sb.SeasonBackendError, match="codex"):
+        sb.generate_with_fallback(
+            make_request(tmp_path), route_order=["codex", "antigravity"],
+            configs={"codex": codex_cfg, "antigravity": agy_cfg},
+        )
+    # Non-codex explicit route_order still works for edits.
     data, prov = sb.generate_with_fallback(
-        make_request(tmp_path), route_order=["codex", "antigravity"],
+        make_request(tmp_path), route_order=["antigravity"],
         configs={"codex": codex_cfg, "antigravity": agy_cfg},
     )
     assert image_info(data)[3] == (66, 77, 88, 255)
     assert prov["route"] == "antigravity"
     assert prov["model"] == "nano-banana-3"
-    assert [a["route"] for a in prov["attempts"]] == ["codex", "antigravity"]
-    assert prov["attempts"][0]["ok"] is False and prov["attempts"][0].get("error")
-    assert prov["attempts"][1] == {"route": "antigravity", "ok": True}
+    assert prov["attempts"] == [{"route": "antigravity", "ok": True}]
 
     # 2) default edit pass with local comfyui configured succeeds via comfyui; codex/antigravity untouched.
     state = FakeComfyState(view_bytes=png_bytes(color=(9, 9, 8, 255)))
@@ -1014,13 +1019,18 @@ def test_fallback_order_codex_to_antigravity_to_comfyui_only_when_enabled(tmp_pa
         assert prov_default["route"] == "comfyui"
         assert [a["route"] for a in prov_default["attempts"]] == ["comfyui"]
         assert state.prompts  # comfyui actually called
-        # explicit legacy route_order still tries codex -> antigravity -> comfyui.
+        # explicit non-codex route_order falls back antigravity -> comfyui; codex refused for edits.
+        with pytest.raises(sb.SeasonBackendError, match="codex"):
+            sb.generate_with_fallback(
+                make_request(tmp_path), route_order=["codex", "antigravity", "comfyui"],
+                configs={"codex": codex_cfg, "antigravity": agy_fail_cfg, "comfyui": comfy_cfg},
+            )
         data2, prov2 = sb.generate_with_fallback(
-            make_request(tmp_path), route_order=["codex", "antigravity", "comfyui"],
+            make_request(tmp_path), route_order=["antigravity", "comfyui"],
             configs={"codex": codex_cfg, "antigravity": agy_fail_cfg, "comfyui": comfy_cfg},
         )
         assert prov2["route"] == "comfyui"
-        assert [a["route"] for a in prov2["attempts"]] == ["codex", "antigravity", "comfyui"]
+        assert [a["route"] for a in prov2["attempts"]] == ["antigravity", "comfyui"]
         # 3) comfyui disabled via enabled gate -> never called; antigravity fail -> error, no codex fallback.
         state.prompts.clear()
         with pytest.raises(sb.SeasonBackendError) as exc:
@@ -1081,9 +1091,13 @@ def test_explicit_backend_selection_honored_and_no_fallback(tmp_path):
     assert prov["route"] == "antigravity"
     assert prov["attempts"] == [{"route": "antigravity", "ok": True}]
     assert not meter.exists()  # codex was never invoked
-    # Explicit backend failure does not silently fall back.
-    with pytest.raises(sb.SeasonBackendError) as exc:
+    # Edit passes can never use codex, even via an explicit backend selection.
+    with pytest.raises(sb.SeasonBackendError, match="codex"):
         sb.generate_with_fallback(make_request(tmp_path), configs=configs, backend="codex")
+    # Explicit base backend failure does not silently fall back.
+    with pytest.raises(sb.SeasonBackendError) as exc:
+        sb.generate_with_fallback(
+            make_request(tmp_path, kind="base"), configs=configs, backend="codex")
     assert {a["route"] for a in exc.value.attempts} == {"codex"}
     assert meter.exists()
     # Explicit backend instance.

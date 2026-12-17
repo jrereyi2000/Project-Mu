@@ -191,6 +191,38 @@ def _check_dds(path: Path, where: str) -> None:
             f"{expected_bytes} for a 512x512 BC3 DDS)")
 
 
+def _season_local_only_evidence(number: int, rows: list[dict[str, str]]) -> list[str]:
+    """N-4: extra proof that a season pack is local-only, beyond the deletable LOCAL_ONLY marker.
+
+    Reads the install receipt `<portrait_root>/season_install_<N>.json` and every CSV row's approved
+    season manifest (`release_eligible is not True`). Missing manifests are tolerated for synthetic
+    packs that never came through `install_season`; an existing non-eligible manifest fails closed.
+    """
+    from headshots.portraits import season_store, store
+
+    evidence: list[str] = []
+    receipt_path = Path(store.portrait_root()) / f"season_install_{number}.json"
+    if receipt_path.is_file():
+        try:
+            receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            receipt = None
+        if isinstance(receipt, Mapping) and receipt.get("local_only") is True:
+            evidence.append("install receipt local_only=true")
+    for row in rows:
+        key = str(row.get("player_key") or "").strip()
+        if not key:
+            continue
+        try:
+            manifest = season_store.load_manifest(key, number)
+        except (OSError, ValueError):
+            continue
+        if manifest.get("release_eligible") is not True:
+            evidence.append(
+                f"{key} season manifest release_eligible={manifest.get('release_eligible')!r}")
+    return evidence
+
+
 def build_pack(season: int, library_path: Path | str, *, slug: str | None = None, version: str = "1.0",
                title: str | None = None, description: str | None = None,
                dds_root: Path | str | None = None, build_root: Path | str | None = None,
@@ -203,6 +235,9 @@ def build_pack(season: int, library_path: Path | str, *, slug: str | None = None
     `season` column against `season`, records `"season_source": "season"` in the recipe and defaults
     to the distinct `portrait_pack_season_<season>` slug so it can never overwrite a class recipe.
     A season recipe never overwrites a class recipe (or vice versa) even with an explicit slug.
+    A local-only season install is refused unless `local_only=True`: the `LOCAL_ONLY` marker, the
+    install receipt's `local_only: true`, or a CSV row's season manifest with
+    `release_eligible is not True` all count (audit-c5 N-4: deleting the marker alone is not a bypass).
 
     Raises `PortraitPackError` on any bad row, unreadable DDS, missing library asset, blocked/coach ID or
     duplicate, before writing anything. Writes nothing at all on `dry_run=True`.
@@ -220,14 +255,19 @@ def build_pack(season: int, library_path: Path | str, *, slug: str | None = None
     root_dds = dds_root if dds_root is not None else REPO_ROOT
     source_pack = (seasonal_pack_dir(number, root_dds) if source == "season"
                    else pack_dir(number, root_dds))
-    if source == "season":
-        marker = source_pack / LOCAL_ONLY_MARKER
-        if marker.is_file() and not local_only:
-            raise PortraitPackError(
-                f"season pack {source_pack} is a --local-only install ({LOCAL_ONLY_MARKER} marker); "
-                "it is never a released .fbmod — pass local_only=True (--local-only) to build a "
-                "local-only recipe")
     fieldnames, rows = _read_manifest_table(source_pack)
+    if source == "season":
+        evidence: list[str] = []
+        marker = source_pack / LOCAL_ONLY_MARKER
+        if marker.is_file():
+            evidence.append(f"{LOCAL_ONLY_MARKER} marker")
+        if not local_only:
+            evidence.extend(_season_local_only_evidence(number, rows))
+        if evidence and not local_only:
+            raise PortraitPackError(
+                f"season pack {source_pack} is a --local-only install ("
+                f"{'; '.join(evidence)}); it is never a released .fbmod — pass local_only=True "
+                "(--local-only) to build a local-only recipe")
     has_season_column = "season" in {name.strip() for name in fieldnames}
 
     errors: list[str] = []

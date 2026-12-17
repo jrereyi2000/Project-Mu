@@ -822,9 +822,10 @@ def promote_approved(key: str, season: int | str, attempt_number: int | str, *,
     refused unless the caller passes an explicit approval with `eyeball="ok"` and `approved=True`
     (a deliberate re-review). Approved years are immutable: an existing approved manifest for this season
     raises `FileExistsError` unless the caller passes `replace_approved=True`, which archives the prior
-    manifest/image under `seasons/<YYYY>/superseded/<NNN>/` and records `supersedes` on the new manifest.
-    Replacement is refused when a later approved season's `prior.season` points at this season (that
-    later record would carry a stale sha). Only this season's folder is written; earlier years stay
+    manifest/image under `seasons/<YYYY>/superseded/<NNN>/` and records `supersedes` on the new manifest
+    (a retry after a crashed replace records the old manifest sha and `recovered_partial_replace: true`
+    instead of archiving the mismatched half-written image). Replacement is refused when a later
+    approved season's `prior.season` points at this season (that later record would carry a stale sha). Only this season's folder is written; earlier years stay
     byte-identical. Returns the saved approved season manifest.
     """
     valid_key = validate_key(key)
@@ -911,8 +912,16 @@ def promote_approved(key: str, season: int | str, attempt_number: int | str, *,
                 old_image_bytes = old_image_path.read_bytes()
         except OSError:
             old_image_bytes = None
-        old_sha = _sha256_bytes(old_image_bytes) if old_image_bytes is not None else \
-            old_manifest.get("portrait_sha256")
+        expected_old_sha = old_manifest.get("portrait_sha256")
+        old_image_sha = _sha256_bytes(old_image_bytes) if old_image_bytes is not None else None
+        # N-6: if a prior replace crashed between the image and manifest writes, the old image on
+        # disk no longer matches the old manifest. Record the manifest sha and do not archive the
+        # mismatched half-written image (the true old pair, if any, is already in an earlier archive).
+        recovered_partial_replace = bool(
+            old_image_bytes is not None and isinstance(expected_old_sha, str)
+            and expected_old_sha and old_image_sha != expected_old_sha)
+        old_sha = expected_old_sha if recovered_partial_replace else (
+            old_image_sha if old_image_sha is not None else expected_old_sha)
         superseded_root = player_season_dir(valid_key, season_number) / "superseded"
         counter = 1
         if superseded_root.is_dir():
@@ -924,13 +933,15 @@ def promote_approved(key: str, season: int | str, attempt_number: int | str, *,
                 counter = max(existing_numbers) + 1
         archive_dir = superseded_root / f"{counter:03d}"
         _write_atomic(archive_dir / MANIFEST_NAME, _json_bytes(old_manifest))
-        if old_image_bytes is not None:
+        if old_image_bytes is not None and not recovered_partial_replace:
             _write_atomic(archive_dir / PORTRAIT_NAME, old_image_bytes)
         supersedes = {
             "attempt": old_manifest.get("attempt"),
             "portrait_sha256": old_sha,
             "superseded": f"{SEASONS_DIRNAME}/{_season_folder(season_number)}/superseded/{counter:03d}",
         }
+        if recovered_partial_replace:
+            supersedes["recovered_partial_replace"] = True
 
     approved_fields = {
         **fields,
@@ -1077,6 +1088,33 @@ def write_run_log(season: int | str, payload: Mapping[str, Any], *, utc_stamp: A
     return path
 
 
+BACKLOG_NAME = "backlog.json"
+
+
+def backlog_path(season: int | str) -> Path:
+    """The persistent per-season backlog queue state file `seasons/<YYYY>/backlog.json`."""
+    return season_dir(season) / BACKLOG_NAME
+
+
+def load_backlog(season: int | str) -> dict | None:
+    """Load the persisted backlog state for one season, or None when absent."""
+    number = validate_season(season)
+    path = backlog_path(number)
+    if not path.is_file():
+        return None
+    return _read_json_object(path, f"season backlog for {number}")
+
+
+def write_backlog(season: int | str, payload: Mapping[str, Any]) -> Path:
+    """Atomically write the persistent per-season backlog state."""
+    number = validate_season(season)
+    if not isinstance(payload, Mapping):
+        raise ValueError("backlog payload must be a mapping")
+    data = copy.deepcopy(dict(payload))
+    data["season"] = number
+    return _write_json_atomic(backlog_path(number), data)
+
+
 def list_run_logs(season: int | str) -> list[Path]:
     """Every `run_*.json` run log of one season, sorted by filename; empty when none exist."""
     number = validate_season(season)
@@ -1210,6 +1248,12 @@ def validate_appearance_state(state: Any) -> dict:
     for name in _APPEARANCE_BOOL_FIELDS:
         if name in out and not isinstance(out[name], bool):
             raise ValueError(f"appearance_state_v1.{name} must be a bool, not {out[name]!r}")
+    for name in ("hair_last_change_season", "facial_hair_last_change_season"):
+        if name in out and out[name] is not None:
+            value = out[name]
+            if isinstance(value, bool) or not isinstance(value, int) or value < 0 or value > 9999:
+                raise ValueError(f"appearance_state_v1.{name} must be an integer season or null, "
+                                 f"not {value!r}")
     return out
 
 

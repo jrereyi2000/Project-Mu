@@ -9,11 +9,13 @@ Route policy (JR's Q-Base/Q-Comfy answers and the Q-Comfy amendment, JR M-5300):
   (``jersey``, ``hair``, ``facial_hair``, ``jewelry``, ``age_up``) defaults to
   **local ComfyUI primary** -> ``antigravity`` subscription fallback only when
   local is unavailable/fails; edit passes never fall back to Sunburst quota and
-  never use a paid API. An explicit ``route_order``/``backend`` (or config
-  ``route_policy``) override is honored for backcompat.
-* ``codex``: the Codex subscription image-tool route, driven through a
-  configured external command wrapper. It never calls a remote API directly and
-  never reads a paid API key.
+  never use a paid API. Explicit non-codex ``route_order``/``backend`` (or config
+  ``route_policy``) overrides are honored for backcompat; any edit pass naming
+  codex is refused before any call (N-7/M-5319).
+* ``codex``: the Codex subscription image-tool route, reserved for initial base
+  headshot generation (``kind='base'``) only, driven through a configured
+  external command wrapper. It never calls a remote API directly and never
+  reads a paid API key; edit requests are refused.
 * ``antigravity``: the offline Antigravity subscription route
   (``nano-banana-3``), driven through a configured external command/session
   wrapper. Seed may be recorded or ignored; the review gate is the acceptance
@@ -683,6 +685,10 @@ class CodexSubscriptionBackend(_CommandBackendBase):
     def generate(self, request: PortraitRequest) -> bytes:
         if not isinstance(request, PortraitRequest):
             raise SeasonBackendError("CodexSubscriptionBackend.generate needs a PortraitRequest")
+        if str(request.kind or "").strip().lower() != "base":
+            raise SeasonBackendError(
+                f"codex backend is reserved for initial base headshot generation (kind='base'), "
+                f"not edit pass kind {request.kind!r}")
         config = self._merged_config(request.config)
         command = config.get("command")
         base_value = self._out_dir_value(config)
@@ -1405,7 +1411,9 @@ def generate_with_fallback(
     (initial base headshot generation only), while every seasonal edit pass
     (jersey/hair/facial_hair/jewelry/age_up) uses local comfyui → antigravity,
     never Sunburst quota. Explicit ``route_order``/``backend`` overrides are
-    honored for backcompat.
+    honored for backcompat except that an edit pass can never be routed to
+    codex: a route order or backend naming codex for an edit pass is refused
+    before any call.
 
     Only backends that report themselves available and are not disabled are
     called. A backend that is unavailable, raises, times out, or returns an
@@ -1459,6 +1467,14 @@ def generate_with_fallback(
         # Deduplicate while preserving order.
         seen: set[str] = set()
         order = [r for r in order if not (r in seen or seen.add(r))]
+
+    # JR late tuning M-5319 / audit N-7: edit passes can NEVER reach Sunburst
+    # codex quota, even through an explicit route_order or backend override.
+    is_base_kind = str(request.kind or "").strip().lower() == "base"
+    if not is_base_kind and "codex" in order:
+        raise SeasonBackendError(
+            f"route order {order!r} names codex for edit pass kind {request.kind!r}; codex "
+            "(gpt-image-2.5-sunburst) is reserved for initial base headshot generation only")
 
     attempts: list[dict[str, Any]] = []
     for route in order:
