@@ -6,7 +6,7 @@ the real thing:
 
 - `test_mmc_harness_compiles_to_a_scratch_output` runs `bash tools/mmc_harness/build.sh` with
   `MU_MMC_HARNESS_OUT` at a Windows-local scratch folder, so the installed
-  `C:\\Madden27Modding\\MuHarness\\MmcHarness.exe` is never written (M-2153 M2). It skips
+  `C:\\Madden27Modding\\MuHarness\\bin\\MmcHarness.exe` is never written (M-2153 M2). It skips
   **loudly** only where `wslpath`, `csc.exe` or the editor DLLs really are absent — and while
   `Madden27.exe` is running, or when the Windows process list cannot be read (the M-4901 guard
   kept after the console-window cause was fixed: audit-cp's 2026-12-14 fatigue run's console
@@ -194,7 +194,7 @@ def real_harness_exe() -> Path:
     """Compile the real `MmcHarness.cs` once, to a scratch Windows-filesystem folder.
 
     The folder is a fresh temp directory on C:, so the compiled exe can be run through WSL
-    interop and the installed `MuHarness\\MmcHarness.exe` is never written (M2).
+    interop and the installed `MuHarness\\bin\\MmcHarness.exe` is never written (M2).
     """
     reason = _real_build_skip_reason()
     if reason:
@@ -322,7 +322,7 @@ def test_mmc_harness_compiles_to_a_scratch_output(real_harness_exe: Path):
     not a console-subsystem one (3), so WSL never opens a console window for each command.
     """
     assert real_harness_exe.stat().st_size > 20000
-    installed = Path("/mnt/c/Madden27Modding/MuHarness/MmcHarness.exe")
+    installed = Path("/mnt/c/Madden27Modding/MuHarness/bin/MmcHarness.exe")
     assert real_harness_exe.resolve() != installed.resolve()
     # The scratch build must be newer than the source it came from.
     assert real_harness_exe.stat().st_mtime >= MMC_CS.stat().st_mtime - 5

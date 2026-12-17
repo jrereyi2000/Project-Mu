@@ -8,8 +8,8 @@ python3 -m tools.mod_builder new <slug>
 python3 -m tools.mod_builder build <slug> [--route harness|gui] [--dry-run]
 python3 -m tools.mod_builder check <slug>
 python3 -m tools.mod_builder install <slug> [--pack NAME]          # default "Mu Test"; "Mu Base" only if VERSIONED; Mod Manager closed
-bash tools/mmc_harness/build.sh                                     # once: builds C:\Madden27Modding\MuHarness\MmcHarness.exe
-/mnt/c/Madden27Modding/MuHarness/MmcHarness.exe info                # is the harness working, and can it read ebx?
+bash tools/mmc_harness/build.sh                                     # once: builds C:\Madden27Modding\MuHarness\bin\MmcHarness.exe
+/mnt/c/Madden27Modding/MuHarness/bin/MmcHarness.exe info            # is the harness working, and can it read ebx?
 ```
 
 The standard recipe examples build JR's own changes. The separately authorized [applied-asset reconstruction workflow](MOD_APPLIED_ASSET_RECOVERY.md) can also produce a fresh project from compiled game assets after normal Mod Manager application. Neither route directly decrypts or edits another author's protected `.fbmod` payloads or copies installed MMC DLLs.

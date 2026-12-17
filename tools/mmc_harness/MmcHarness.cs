@@ -2,7 +2,7 @@
 //
 // Build:   bash tools/mmc_harness/build.sh   (C# 5, csc.exe from .NET Framework 4.x, x64,
 //          /target:winexe: a GUI-subsystem exe so WSL interop never opens a console window)
-// Output:  C:\Madden27Modding\MuHarness\MmcHarness.exe (outside the repo)
+// Output:  C:\Madden27Modding\MuHarness\bin\MmcHarness.exe (outside the repo)
 //
 // Every MMC DLL is loaded at run time from the editor folder (env MU_MMC_EDITOR_DIR) by an
 // AssemblyResolve handler. No MMC file is ever copied.

@@ -13,7 +13,7 @@
 # below still works and may flash one console window during the build only.
 #
 # References MMC Editor's DLLs in place (env MU_MMC_EDITOR_DIR, Windows form); nothing from the
-# editor is copied. Output: C:\Madden27Modding\MuHarness\MmcHarness.exe (+ .exe.config), outside
+# editor is copied. Output: C:\Madden27Modding\MuHarness\bin\MmcHarness.exe (+ .exe.config), outside
 # the repo (env MU_MMC_HARNESS_OUT overrides the output folder, Windows form). No artefacts are
 # written into the repo.
 set -euo pipefail
@@ -25,7 +25,7 @@ src="${MU_MMC_HARNESS_SRC:-$here/MmcHarness.cs}"
 
 csc="/mnt/c/Windows/Microsoft.NET/Framework64/v4.0.30319/csc.exe"
 editor_win="${MU_MMC_EDITOR_DIR:-C:\\Madden27Modding\\MMC_Modding_Tools_v1.1.0.7\\MMC_Editor_v1.1.0.7}"
-out_win="${MU_MMC_HARNESS_OUT:-C:\\Madden27Modding\\MuHarness}"
+out_win="${MU_MMC_HARNESS_OUT:-C:\\Madden27Modding\\MuHarness\\bin}"
 fw_win='C:\Windows\Microsoft.NET\Framework64\v4.0.30319'
 wpf_win="$fw_win\\WPF"
 

@@ -203,7 +203,7 @@ def test_run_missing_exe_raises(tmp_path, monkeypatch):
 
 def test_default_exe_path(monkeypatch):
     monkeypatch.delenv("MU_MMC_HARNESS", raising=False)
-    assert harness.harness_path() == "/mnt/c/Madden27Modding/MuHarness/MmcHarness.exe"
+    assert harness.harness_path() == "/mnt/c/Madden27Modding/MuHarness/bin/MmcHarness.exe"
 
 
 def test_harness_module_is_self_contained():
@@ -232,7 +232,8 @@ def test_build_sh_compiles_a_gui_subsystem_exe_and_hides_csc():
     assert "window style 0" in hsrc or "Run(command, 0, True)" in hsrc
     # The compiler line keeps x64, C# 5 and the outside-repo output default.
     assert '/out:$out_win\\\\MmcHarness.exe' in src
-    assert 'MU_MMC_HARNESS_OUT:-C:\\\\Madden27Modding\\\\MuHarness' in src
+    assert 'MU_MMC_HARNESS_OUT:-C:\\\\Madden27Modding\\\\MuHarness\\\\bin' in src
+    assert 'MU_MMC_HARNESS_OUT:-C:\\\\Madden27Modding\\\\MuHarness}' not in src
 
 
 def test_mmc_harness_keeps_the_hidden_wpf_application_without_showing_a_window():

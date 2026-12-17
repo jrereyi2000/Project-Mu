@@ -1,7 +1,7 @@
 """Python wrapper for MmcHarness.exe (the console route, MOD_BUILDER_PLAN §2.4).
 
 ``run(["export-texture", asset, "/home/.../out.png"])`` converts path arguments to Windows form
-with ``wslpath -w``, runs the harness (``/mnt/c/Madden27Modding/MuHarness/MmcHarness.exe``, env
+with ``wslpath -w``, runs the harness (``/mnt/c/Madden27Modding/MuHarness/bin/MmcHarness.exe``, env
 ``MU_MMC_HARNESS`` overrides), parses the one JSON object it prints on stdout and returns it.
 It raises ``HarnessError`` when the exe is missing, the run times out, the exit code is nonzero,
 stdout isn't JSON, or the JSON says ``"ok": false``.
@@ -22,7 +22,7 @@ import subprocess
 from pathlib import Path, PurePath
 from typing import Any, Sequence
 
-DEFAULT_EXE = "/mnt/c/Madden27Modding/MuHarness/MmcHarness.exe"
+DEFAULT_EXE = "/mnt/c/Madden27Modding/MuHarness/bin/MmcHarness.exe"
 
 # Positional arguments (0 = the command itself) that are file paths, per command.
 PATH_ARGS: dict[str, tuple[int, ...]] = {

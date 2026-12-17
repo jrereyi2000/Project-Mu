@@ -27,7 +27,7 @@ Read `docs/reference/MOD_BUILDING.md` first. It has the routes, the harness comm
 
 3. **Write the recipe.** Run `python3 -m tools.mod_builder new <slug>`, with a slug of lower-case letters, digits and underscores. Then write `data/mod_builds/<slug>/recipe.json` in the format of MOD_BUILDING §4. Pick the recolour mode with care. `tint` keeps each pixel's saturation and value, so white or grey pixels stay white or grey. `map` moves one colour to another within a tolerance. `hue-shift` rotates hues.
 
-4. **Pick the route.** Run `/mnt/c/Madden27Modding/MuHarness/MmcHarness.exe info`. It takes about 30 s and prints one JSON line.
+4. **Pick the route.** Run `/mnt/c/Madden27Modding/MuHarness/bin/MmcHarness.exe info`. It takes about 30 s and prints one JSON line.
    - If it is missing or `ok` is false, the harness isn't built. Run `bash tools/mmc_harness/build.sh` once, then `info` again.
    - **Harness route**, the default: use it when every op has a harness command (`texture-recolor`, `texture-replace`, `ebx-set`, `legacy-replace` → `import-legacy`) and `info` is ok. A `.ast` UI scene for `legacy-replace` is made first with `tools/mod_builder/apt_ast.py` (MOD_REVERSE_ENGINEERING §2.6).
    - **ebx ops** (`ebx-set`, `ebx-dump`): `info` should show `"ebx_readable": true` (the harness loads MMC's built-in game key the way the editor does, since 2026-10-31). If it's false, stop and tell JR the MMC build may have moved its key. Never search for keys. Jersey colours are `ebx-set`s on `ItemPalette.<Primary|Secondary>Color.ColorChannels` (linear RGB; MOD_BUILDING §7).

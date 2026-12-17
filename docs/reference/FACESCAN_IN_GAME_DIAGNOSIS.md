@@ -283,7 +283,8 @@ so the mechanism is recorded as confirmed by the `r5` smoke, not by the fault ad
   `StartsWith(origBasePath)` (`N2`, audit-c1 `M-2881`): no effect across the game, since 0 prefix siblings exist among
   the 1,059 head folders. Note `MeshVariationDb.LoadVariations` reads
   `<BaseDirectory>\Caches\<ProfileVersion>_mvdb.cache`, so keep `MuHarness\Caches\madden27_mvdb.cache` in sync with
-  `MMC_Editor\Caches\madden27_mvdb.cache`.
+  `MMC_Editor\Caches\madden27_mvdb.cache` (the default `MuHarness\bin\MmcHarness.exe` reaches it through the
+  `MuHarness\bin\Caches` directory junction to `MuHarness\Caches`).
 
 **Post-`r5` cleanup (`M-2891`, 2026-11-29):** `audit-c1`'s `M-2881` findings are closed. `L2`: the rewritten MVDB is
 `Entries[0]` only (the plugin's own read, IL_075a-112d) and an unmapped `Entries[0].Mesh` now **throws** instead of
@@ -315,7 +316,7 @@ All commands assume the repo root, `.venv`, and WSL. Export on PC runs:
 ```bash
 export MU_PILOT_LOCAL=1
 export MADDEN_SAVES_DIR="/mnt/c/Users/jrere/Documents/Madden NFL 27/saves"
-export MU_MMC_HARNESS="/mnt/c/Madden27Modding/MuHarness/MmcHarness.exe"   # default
+export MU_MMC_HARNESS="/mnt/c/Madden27Modding/MuHarness/bin/MmcHarness.exe"   # default
 ```
 
 ### T1 — read what the built project says (no Madden, ~2 min per call)
@@ -530,7 +531,7 @@ It was restored to `Mu Test` with MMC closed and the four pack fingerprints re-v
 | pipeline code | `headshots/facescan/{cohort,match,base_heads,project,compose,warp,landmarks,ingame,manifest,preview,calibrate,blender_render}.py` |
 | runner CLI | `tools/facescan_build.py` (`library|views|calibrate|match|paint|build|save|check|install|preview`) |
 | harness | `tools/mmc_harness/MmcHarness.cs` (`FaceDuplicate` at 2837, `UpdateSbd` at 3026), `tools/mmc_harness/README.md` |
-| harness wrapper | `tools/mod_builder/harness.py` (`MU_MMC_HARNESS`, default `/mnt/c/Madden27Modding/MuHarness/MmcHarness.exe`) |
+| harness wrapper | `tools/mod_builder/harness.py` (`MU_MMC_HARNESS`, default `/mnt/c/Madden27Modding/MuHarness/bin/MmcHarness.exe`) |
 | cohort | `data/facescan/cohorts/buf_12/` — `buf_12.json`, painted set, `in_game/<id>.png`, `qa.csv`, `crops/`, the driver |
 | v2 paint/render | `data/facescan/cohorts/buf_12_v2/{painted_r2,preview_r2,render_scores_r2.json,manifest_r2.json}` |
 | sandbox heads | `data/facescan/base_heads/<asset>/{color.png,front.png,front_uv.png,mesh.fbx,landmarks.json}` |
