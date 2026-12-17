@@ -294,6 +294,24 @@ update can land at any online sign-in, and the check below is the only defence.
    (`-launch "Mu Tune"`) and a COM `Run("<pack>")` parameter is ignored (no `$(Arg0)` in the
    action), so switching packs means editing the task, and that needs JR (a non-elevated
    `Set-ScheduledTask` gets `0x80070005`).
+   **Measured again on the 2026-12-17 update (3491796 → 3495249, `new-build-recovery-dec17`).**
+   `MmcHarness.exe info` was the first harness call and took **5 min 56 s** (`game_build` =
+   `cache_build` = 3495249, `ebx_readable: true`; Editor cache rebuilt 07:49). JR updated the SDK
+   at 07:39 (`TmpProfiles/MADDEN27SDK.dll` 25,131,520 B, sha256 `af57f7e2…b2733f`); on the first
+   manager start (07:57) MMC consumed it into `Profiles/`, then spent ~8 min on
+   `Loading data (win32/…)` before rebuilding its cache at 08:05 (97,478,050 B) and writing
+   `ModData/Mu Base/Data/mods.json` at 08:07. That window title is plain
+   `Frosty Mod Manager: MMC Edition` (no `Update Profile SDK` dialog once JR had updated the SDK),
+   and the pilot's `--launch-stall` (default 240 s; 180 s here) stops while the manager is still
+   loading because it writes nothing under `ModData` during the load, so the stall timer fires.
+   **Do not kill it:** leave the manager to finish, then launch again (the tree is reused) or let
+   it launch; use `--launch-stall` ≥ 300 on a post-update first start. Also set
+   `MMC_CONFIG=/mnt/c/Users/jrere/AppData/Local/MMC/manager_config.json`: a second config under
+   `C:\Users\MuAgent\AppData\Local\MMC` makes `config_path()` find two and return no
+   fingerprint (`applied_verified: false` with "the Mod Manager config does not say which mods the
+   pack enables"). Finally, after a splash dismissal kills `EADesktop.exe`, the next pack launch
+   can exit MMC with no Madden window; rerun it once EADesktop is back (two packs each needed one
+   retry on 2026-12-17).
 4. **On a failure, work through the pack.** Delete only `ModData\<pack>`, never `ModData\Mu Base`.
    Turn mods on and off in halves, one subset per launch, about 4 min each, keeping a
    `manager_config.backup-*` first. Run a set twice before you blame a mod (one exit was noise).
