@@ -1,0 +1,489 @@
+{
+  "_doc": "Prompt-facing fragments for the body-reference compiler. Owned on the body side; code selects and orders these verbatim. Anatomy strings are deliberately specific; the compiler adds measurements, ratios and garment fit around them.",
+  "age_band": {
+    "14-15": "mid-teens, still growing: the shoulders and hips are widening, the waist is not yet settled, soft teen tissue sits over a developing frame",
+    "16-17": "late teens: near-adult height and breadth, the waist and hips are almost settled, a little adolescent softness remains",
+    "18-24": "young adult, early twenties",
+    "25-39": "adult",
+    "40-54": "adult, early perimenopausal cues: softer midsection and slightly looser surface tissue",
+    "55-80": "older adult: lower muscle tone, softer tissue, a slightly settled posture"
+  },
+  "sex": {
+    "female": "female",
+    "male": "male"
+  },
+  "frame": {
+    "petite": "small, fine bones; narrow wrists, clavicles, ribcage and pelvis; short, narrow hands and feet",
+    "small": "small-boned frame with narrow joints and a light skeleton",
+    "medium": "medium frame with average bone breadth and joint size",
+    "large": "large frame: broad ribcage and pelvis, wide joints, thick wrists and ankles",
+    "xlarge": "very large, heavy skeleton: wide joints, thick wrists and ankles, a broad ribcage and pelvis"
+  },
+  "silhouette": {
+    "hourglass": "hourglass silhouette, shoulders and hips close in width with a narrow waist between them",
+    "figure8": "figure-eight silhouette: full chest, high full hips and a sharply narrow waist",
+    "pear": "pear-shaped silhouette, shoulders narrower than the hips, with the lower body carrying the width",
+    "spoon": "spoon silhouette: narrow upper body, full hips and an outward lower-body curve",
+    "apple": "apple silhouette, a fuller trunk and midsection over narrower hips",
+    "rectangle": "straight, rectangular silhouette with little waist taper",
+    "inverted_triangle": "inverted-triangle silhouette, shoulders clearly wider than the hips",
+    "top_heavy": "top-heavy silhouette, a full upper body and chest over a narrower lower body",
+    "bottom_heavy": "bottom-heavy silhouette, a light upper body and full hips and thighs",
+    "diamond": "diamond silhouette, a wide midsection over narrower shoulders and lower legs",
+    "athletic_v": "athletic V silhouette, broad shoulders tapering to a narrow waist and compact hips",
+    "oval": "oval silhouette, a rounded trunk with soft width through the middle",
+    "stacked": "stacked, highly curved silhouette: full chest, tight waist, full hips"
+  },
+  "body_fat": {
+    "very_lean": "very lean, low body fat, with bone landmarks showing at the collarbones, ribs and hip points",
+    "lean": "lean, a flat abdomen and only a thin layer of soft tissue",
+    "average": "average body fat with natural softness at the lower abdomen, hips and thighs",
+    "upper_average": "slightly above-average body fat, soft through the middle, hips and upper arms",
+    "soft": "noticeably soft, with generous subcutaneous fullness across the abdomen, hips, thighs and arms",
+    "full": "full-figured, with heavy soft tissue through the trunk, hips, thighs and arms",
+    "heavy": "heavy-set, with substantial fat across the whole body",
+    "very_heavy": "very heavy-set, with deep soft tissue through the torso, hips, thighs and limbs"
+  },
+  "fat_distribution": {
+    "even": "fat carried evenly through the trunk, hips and limbs",
+    "gynoid": "fat carried mostly in the hips, glutes and thighs while the waist stays comparatively narrow",
+    "gluteofemoral": "fat concentrated in the glutes, outer hips and upper thighs",
+    "central": "fat carried through the waist, lower abdomen and upper back",
+    "trunk": "fat carried in the trunk with comparatively slim limbs",
+    "peripheral": "fat carried in the arms, thighs and calves with a relatively trim waist"
+  },
+  "muscle_mass": {
+    "very_low": "very little muscle mass, smooth and unbuilt",
+    "low": "low muscle mass with soft, flat contours",
+    "average": "average muscle mass",
+    "above_average": "above-average muscle mass with a fuller, firmer shape",
+    "high": "high muscle mass, thick and strong through the shoulders, arms, glutes and thighs",
+    "very_high": "very high muscle mass, a dense, powerful build"
+  },
+  "muscle_definition": {
+    "smooth": "smooth contours with no visible muscle separation",
+    "slight": "only faint muscle separation",
+    "moderate": "moderate muscle separation where the light catches it",
+    "high": "clear muscle separation across the shoulders, arms, abdomen and legs",
+    "extreme": "extreme, striated definition"
+  },
+  "shoulder_width": {
+    "very_narrow": "very narrow shoulders",
+    "narrow": "narrow shoulders",
+    "average": "average shoulder width, roughly in line with the hips",
+    "broad": "broad shoulders, a little wider than the hips",
+    "very_broad": "very broad, strong shoulders clearly wider than the hips"
+  },
+  "shoulder_shape": {
+    "steep": "steeply sloping shoulders",
+    "sloped": "gently sloping shoulders",
+    "squared": "squared shoulders",
+    "rounded": "rounded shoulder caps",
+    "shelf": "flat, bony shoulder shelves with long clavicles"
+  },
+  "ribcage_width": {
+    "narrow": "a narrow ribcage",
+    "average": "an average ribcage width",
+    "broad": "a broad ribcage"
+  },
+  "ribcage_depth": {
+    "shallow": "a shallow chest",
+    "average": "average chest depth",
+    "deep": "a deep, barrel chest"
+  },
+  "rib_flare": {
+    "none": "no lower-rib flare",
+    "flared": "flared lower ribs"
+  },
+  "waist_height": {
+    "high": "a high, short waist",
+    "average": "a waist at its natural height",
+    "low": "a low, long waist"
+  },
+  "waist_width": {
+    "very_narrow": "a very narrow waist",
+    "narrow": "a narrow waist",
+    "average": "an average-width waist",
+    "wide": "a wide waist",
+    "very_wide": "a very wide waist"
+  },
+  "waist_depth": {
+    "flat": "a flat waist front-to-back",
+    "average": "average waist depth",
+    "deep": "a deep waist",
+    "very_deep": "a very deep, round waist"
+  },
+  "waist_shape": {
+    "cinched": "a hard, cinched inward curve at the waist",
+    "defined": "a clearly defined waist",
+    "straight": "a straight, column-like waist",
+    "soft": "a soft, rounded waist",
+    "thick": "a thick, blocky waist",
+    "high": "a high waist with a short torso above it"
+  },
+  "abdomen": {
+    "flat": "a flat abdomen",
+    "faint_abs": "a flat abdomen with faint abdominal lines",
+    "soft_lower": "a softly rounded lower abdomen",
+    "pooch": "a distinct lower-belly pooch",
+    "rounded": "a rounded belly",
+    "protruding": "a protruding, full belly",
+    "apron": "a hanging lower-abdominal fold",
+    "sixpack": "a defined, segmented abdominal wall"
+  },
+  "flanks": {
+    "none": "clean flanks",
+    "slight": "slight flank softness",
+    "moderate": "moderate love handles",
+    "pronounced": "pronounced love handles"
+  },
+  "hip_width": {
+    "very_narrow": "very narrow hips",
+    "narrow": "narrow hips",
+    "average": "average-width hips",
+    "wide": "wide hips",
+    "very_wide": "very wide, flared hips"
+  },
+  "hip_shape": {
+    "rounded": "rounded hip curves",
+    "square": "square, straight-line hips",
+    "heart": "heart-shaped hips, full at the outer thigh",
+    "shelf": "a high, flat hip shelf",
+    "diamond": "diamond-shaped hips, widest at mid-hip",
+    "v": "V-shaped hips narrowing into the thighs",
+    "saddlebag": "outer-thigh saddlebag fullness"
+  },
+  "hip_dips": {
+    "none": "no hip dips",
+    "slight": "slight hip dips",
+    "moderate": "moderate hip dips",
+    "pronounced": "deep hip dips below the hip bones"
+  },
+  "saddlebags": {
+    "none": "no outer-thigh padding",
+    "slight": "slight outer-thigh padding",
+    "moderate": "moderate outer-thigh padding",
+    "pronounced": "heavy outer-thigh saddlebags"
+  },
+  "iliac_crest": {
+    "hidden": "hip bones hidden under soft tissue",
+    "palpable": "hip bones just readable under the skin",
+    "visible": "visible hip bones",
+    "bony": "prominent, bony hip points"
+  },
+  "glute_size": {
+    "very_small": "very small, flat glutes",
+    "small": "small glutes",
+    "moderate": "moderate glutes",
+    "full": "full glutes",
+    "large": "large glutes",
+    "very_large": "very large glutes",
+    "massive": "massive, heavy glutes"
+  },
+  "glute_projection": {
+    "flat": "flat glute projection",
+    "slight": "slight backward projection",
+    "moderate": "moderate backward projection",
+    "strong": "strong backward projection",
+    "shelf": "a pronounced glute shelf",
+    "extreme": "an extreme, shelf-like projection"
+  },
+  "glute_shape": {
+    "round": "round glutes",
+    "square": "square glutes",
+    "heart": "heart-shaped glutes",
+    "v": "high V-shaped glutes",
+    "a": "wide A-shaped glutes",
+    "shelf": "high shelf-like glutes",
+    "low_wide": "low, wide glutes"
+  },
+  "glute_lift": {
+    "high": "high, lifted glutes",
+    "natural": "naturally placed glutes",
+    "low": "low-set glutes",
+    "very_low": "very low, settled glutes"
+  },
+  "glute_fold": {
+    "high": "a high glute fold",
+    "mid": "a mid-height glute fold",
+    "low": "a low glute fold",
+    "deep": "a deep, defined glute fold",
+    "shallow": "a shallow glute fold"
+  },
+  "thigh_outer": {
+    "slender": "slender outer thighs",
+    "average": "average outer thighs",
+    "full": "full outer thighs",
+    "thick": "thick outer thighs",
+    "very_heavy": "very heavy outer thighs"
+  },
+  "thigh_inner": {
+    "gap": "a visible inner-thigh gap",
+    "just_touching": "inner thighs that just touch",
+    "touching": "full inner thighs that touch",
+    "overlapping": "heavy inner thighs that overlap",
+    "very_full": "very full, heavy inner thighs"
+  },
+  "thigh_depth": {
+    "slim": "slim thighs front-to-back",
+    "average": "average thigh depth",
+    "deep": "deep, strong thighs",
+    "heavy": "heavy thigh depth"
+  },
+  "thigh_muscle": {
+    "soft": "soft, untoned thighs",
+    "light": "lightly toned thighs",
+    "athletic": "an athletic quad sweep and firm hamstrings",
+    "muscular": "clearly muscular, defined thighs",
+    "very_muscular": "very muscular, thickly developed thighs"
+  },
+  "knee": {
+    "bony": "bony, prominent knees",
+    "average": "average knees",
+    "padded": "soft, padded knees",
+    "thick": "thick, wide knees"
+  },
+  "calf_size": {
+    "very_slim": "very slim calves",
+    "slim": "slim calves",
+    "average": "average calves",
+    "full": "full calves",
+    "thick": "thick calves",
+    "very_thick": "very thick calves"
+  },
+  "calf_shape": {
+    "straight": "straight calves",
+    "diamond": "diamond-shaped calves",
+    "high_insertion": "long calves with a high muscle insertion",
+    "low_insertion": "short calves with a low muscle insertion",
+    "curved": "strongly curved calves",
+    "defined": "sharply defined calf muscle"
+  },
+  "ankle": {
+    "slim": "slim, tapered ankles",
+    "average": "average ankles",
+    "thick": "thick ankles",
+    "bony": "bony, prominent ankle bones",
+    "very_thick": "very thick ankles"
+  },
+  "upper_arm": {
+    "very_slim": "very slim upper arms",
+    "slender": "slender upper arms",
+    "average": "average upper arms",
+    "full": "full, soft upper arms",
+    "heavy": "heavy upper arms",
+    "very_heavy": "very heavy upper arms",
+    "muscular": "muscular upper arms"
+  },
+  "arm_softness": {
+    "toned": "toned arms",
+    "soft": "soft, natural arms",
+    "batwing": "soft underarm fullness",
+    "hanging": "a heavy hanging underarm fold",
+    "very_soft": "very soft arms",
+    "defined": "defined arm muscle"
+  },
+  "deltoid": {
+    "small": "small, narrow deltoids",
+    "rounded": "rounded deltoids",
+    "average": "average deltoids",
+    "defined": "defined deltoid caps",
+    "capped": "broad, capped shoulders"
+  },
+  "forearm": {
+    "slim": "slim forearms",
+    "average": "average forearms",
+    "full": "full forearms",
+    "muscular": "muscular forearms",
+    "thick": "thick forearms"
+  },
+  "wrist": {
+    "delicate": "delicate wrists",
+    "average": "average wrists",
+    "thick": "thick wrists",
+    "bony": "bony wrists"
+  },
+  "neck_length": {
+    "short": "a short neck",
+    "average": "an average neck",
+    "long": "a long neck"
+  },
+  "neck_thickness": {
+    "slender": "a slender neck",
+    "average": "an average neck thickness",
+    "thick": "a thick neck",
+    "muscular": "a muscular neck"
+  },
+  "trapezius": {
+    "sloped": "sloping trapezius muscles",
+    "average": "an average trapezius line",
+    "straight": "a straight trapezius line",
+    "strong": "strong, high trapezius muscles"
+  },
+  "hands": {
+    "small_slender": "small, slender hands",
+    "small_broad": "small, broad hands",
+    "average_slender": "average slender hands",
+    "average": "average hands",
+    "long_fingered": "large, long-fingered hands",
+    "broad": "broad, padded hands",
+    "thick_strong": "thick, strong hands"
+  },
+  "feet": {
+    "narrow_slim": "narrow feet with slim ankles",
+    "average": "average feet",
+    "wide_slim": "wide feet with slim ankles",
+    "average_thick": "average feet with thick ankles",
+    "wide_thick": "wide feet with thick ankles",
+    "squared": "squared, strong feet"
+  },
+  "bust_size": {
+    "AA": "a very small AA-cup chest",
+    "A": "an A-cup chest",
+    "B": "a B-cup chest",
+    "C": "a C-cup chest",
+    "D": "a D-cup chest",
+    "DD": "a full DD-cup chest",
+    "E": "an E-cup chest",
+    "F": "a full F-cup chest",
+    "G": "a G-cup chest",
+    "H": "an H-cup chest",
+    "I": "an I-cup chest",
+    "J": "a J-cup chest",
+    "K": "a K-cup chest",
+    "L": "an L-cup chest",
+    "M": "an M-cup chest",
+    "N": "an N-cup chest",
+    "P": "a colossal P-cup chest"
+  },
+  "bust_shape": {
+    "round": "round chest volume",
+    "teardrop": "teardrop-shaped, lower-heavy chest volume",
+    "bell": "bell-shaped chest volume",
+    "conical": "conical chest volume",
+    "shallow": "shallow, flat chest volume",
+    "pendulous": "pendulous chest volume",
+    "tubular": "tubular chest volume",
+    "asymmetric": "a naturally slight chest asymmetry"
+  },
+  "bust_projection": {
+    "low": "low projection",
+    "moderate": "moderate projection",
+    "high": "high projection",
+    "very_high": "very high, forward projection"
+  },
+  "bust_fullness": {
+    "upper": "fullness in the upper chest",
+    "lower": "fullness in the lower chest",
+    "even": "even fullness",
+    "wide_set": "a wide-set, east-west lie",
+    "close_set": "a close-set lie"
+  },
+  "bust_placement": {
+    "high": "a high chest line",
+    "natural": "a natural chest line",
+    "settled": "a settled, low chest line",
+    "very_low": "a very low chest line"
+  },
+  "leg_ratio": {
+    "very_long": "very long legs and a short torso",
+    "long": "long legs",
+    "balanced": "balanced torso-to-leg proportions",
+    "long_torso": "a long torso with average legs",
+    "compact": "a compact frame with shorter legs"
+  },
+  "arm_length": {
+    "short": "short arms",
+    "average": "average arm length",
+    "long": "long arms"
+  },
+  "posture_lordosis": {
+    "flat": "a flat lower back",
+    "neutral": "a neutral lower-back curve",
+    "deep": "a deep lumbar arch",
+    "extreme": "an extreme lumbar arch that tilts the hips back"
+  },
+  "shoulder_posture": {
+    "squared": "squared, held-back shoulders",
+    "neutral": "neutrally held shoulders",
+    "rolled": "slightly rolled-forward shoulders"
+  },
+  "body_hair": {
+    "smooth": "smooth, hairless limbs and torso",
+    "fine": "fine, sparse body hair",
+    "natural": "natural, untreated body hair",
+    "hairy": "noticeably hairy arms, legs and abdomen",
+    "very_hairy": "heavy body hair on the arms, legs, abdomen and chest"
+  },
+  "skin_laxity": {
+    "firm": "firm, tight surface tissue",
+    "average": "average skin firmness",
+    "loose": "looser, softer surface tissue",
+    "very_loose": "very loose, crepey surface tissue"
+  },
+  "cellulite": {
+    "none": "no cellulite",
+    "mild": "faint cellulite dimpling on the thighs and seat",
+    "moderate": "clear cellulite dimpling across the thighs and seat",
+    "strong": "heavy cellulite dimpling and surface unevenness"
+  },
+  "striae": {
+    "none": "no stretch marks",
+    "few": "a few fine stretch marks on the hips or thighs",
+    "many": "many stretch marks across the abdomen, hips and thighs",
+    "heavy": "widespread, deep stretch marks"
+  },
+  "veins": {
+    "none": "no visible surface veins",
+    "faint": "faint veins at the inner arms and shins",
+    "visible": "visible surface veins on the arms and legs",
+    "varicose": "raised varicose veins on the legs"
+  },
+  "scars": {
+    "none": "no noticeable scars",
+    "few": "a few small, faded scars",
+    "visible": "several visible scars on the limbs",
+    "surgical": "a clean surgical scar on the abdomen"
+  },
+  "nevi": {
+    "none": "no moles",
+    "few": "a few small moles",
+    "many": "scattered moles across the body",
+    "prominent": "several prominent moles"
+  },
+  "freckles": {
+    "none": "no freckling",
+    "shoulders": "light freckling across the shoulders and chest",
+    "arms": "freckling along the arms",
+    "body": "light freckling across the chest, arms and thighs"
+  },
+  "asymmetry": {
+    "low": "nearly symmetric",
+    "natural": "a natural level of left-right asymmetry",
+    "notable": "noticeably asymmetric hips, chest or shoulders",
+    "strong": "strongly asymmetric hips, chest or shoulders"
+  },
+  "undergarment": {
+    "female": "a plain white bra and plain black brief-style underwear",
+    "male": "no shirt, plain black boxer shorts"
+  },
+  "undergarment_fit": {
+    "snug": "the bra band sits level under the chest and the brief waistband sits at the hip line, both fitted smoothly",
+    "soft": "the bra and briefs sit softly against the body with natural fabric ease",
+    "strained": "the bra band and cups are filled to capacity and the brief waistband presses into the hips",
+    "extreme": "the bra cups are packed, the band bites slightly under the chest, and the briefs stretch tight across the hips and seat"
+  },
+  "pose": "Pose: standing straight in a neutral position, facing directly forward, arms relaxed at the sides with the palms facing inward, fingers loose, feet hip-width apart, barefoot, weight even on both feet, level shoulders, neutral expression, head level.",
+  "framing": "Framing: a full-body head-to-toe crop, top of the head to the soles of the feet inside the frame, centered, with a small margin above the head and below the feet. Camera at mid-torso height, straight-on front view with no tilt. Hands and feet fully visible and unobstructed.",
+  "camera": "Photographic style: full-frame camera with a 50mm lens at f/5.6 from about four metres, sharp focus on the face and body, neutral color grading, accurate skin tones, commercial character-reference quality.",
+  "lighting": "Lighting: soft two-light studio setup with a large softbox key light from camera-left at 45 degrees, a fill light from camera-right at about half power, and a subtle rim light for silhouette separation. Gentle shadow under the chin and chest, no harsh highlights.",
+  "background": "The background is fully transparent (alpha channel), with no backdrop, floor, or cast shadow behind the subject.",
+  "exclusions": "No text, watermark, caption, name overlay, logos, scenery, furniture, props, jewellery, watches, socks or shoes. Bare feet and empty hands. No extra people. Not an illustration, not a 3D render, not anime art.",
+  "realism": "Make it look like a real studio photograph of a real person, with realistic skin texture and photographic depth; the proportions may be stylized but the camera is real.",
+  "undergarment_fit_male": {
+    "snug": "the black boxer waistband sits level at the hips, fitted smoothly, with the hems straight",
+    "soft": "the black boxers sit softly at the hips with natural fabric ease",
+    "strained": "the black boxer waistband presses slightly into the hips and the fabric pulls across the seat",
+    "extreme": "the black boxers stretch tight across the hips and seat and the waistband bites slightly"
+  }
+}
