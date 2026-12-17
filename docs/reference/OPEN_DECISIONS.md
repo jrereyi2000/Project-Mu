@@ -1098,6 +1098,17 @@ The inventory is `docs/reference/GEMINI_API_RETIREMENT_AUDIT.md` and the build p
 
 ---
 
+### D50 · Close the trained-model pilot path (T-05)
+**DECIDED 2026-12-17 — "based on the performance of the full season sim training a model for edge cases that only came about when building and debugging is kind of unnecessary at this point, we should close that path" (JR, chat).**
+
+- **Close the trained-model pilot path (T-05, Madden pilot state-reader LoRA):** do not run Phase 1/Colab training; close the pilot path as unnecessary now that the full-season sim works on the deterministic pilot.
+- **Keep existing Phase 0 artifacts/code/spec as reference** (no deletion; git-ignored `data/experiments/pilot_state_reader/` stays).
+- **Other trained-model projects** (embeddings, fact-gate triage, short-form voice LoRA, Kokoro accent) remain parked per D3.
+- **Separate:** T-20 agentic pilot (deterministic kernel + optional VLM, no training) continues.
+- Revisit only if JR reopens the path.
+
+---
+
 **Status of the fifty-two: all decided (D1–D49 on PC-1, D100–D102 on PC-2).** D29–D33 record JR's 2026-11-14/16/17 answers to the P8-12 §6questions, the counterpart-memory F-4 off-the-record question, the regional-accent PoC, press-facts INF-1 and Tier T's Q1/Q2/Q4. Two
 new-work proposals remain open for planning, not decisions: (i) special interview types beyond post-game
 (preseason/postseason), (ii) a comprehensive art audit of newsroom article types — both posted to the board M-1554
