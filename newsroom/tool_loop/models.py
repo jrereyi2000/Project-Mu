@@ -8,7 +8,7 @@ from typing import Dict, List, Optional, Any
 
 @dataclass
 class ToolLoopResult:
-    """Standardized result returned by both Gemini AFC and OpenAI-compatible tool loops.
+    """Standardized result returned by the OpenAI-compatible tool loop and the Go AFC writer path.
 
     Attributes:
         text: The final generated response text from the model.
@@ -17,8 +17,9 @@ class ToolLoopResult:
         iterations: Number of turns / loop iterations executed.
         error: Optional error string if execution failed or terminated abnormally.
         usage_calls: Per-request usage dicts (input/uncached/cached/output/thinking
-            tokens and latency), in request order. Empty for the Gemini loop, which
-            meters calls through ``UsageMeter`` instead.
+            tokens and latency), in request order. Populated by the OpenAI-compatible
+            loop; the live Go Google-compatible SDK writer path
+            (``swarm_dispatcher._execute_agent``) meters calls through ``UsageMeter``.
     """
     text: str = ""
     usage: Dict[str, int] = field(default_factory=dict)

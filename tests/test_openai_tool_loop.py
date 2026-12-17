@@ -10,18 +10,21 @@ Verifies:
 5. Max steps termination limit.
 6. Token usage accumulation (prompt, completion, cached, reasoning).
 7. Fallback synthesis prompt when model returns empty text after research.
-8. Encapsulated Gemini tool loop execution and fallback synthesis.
-9. Router dispatching between Gemini and OpenAI-compatible providers.
-10. OpenCode Go provider: endpoints, the `deepseek` alias, model aliases, session header,
-    usage cost capture and the allowance ledger (OPENCODE_GO_PIPELINE_PLAN.md U1).
+8. OpenCode Go provider: endpoints, the `deepseek` alias, model aliases, session header,
+   usage cost capture and the allowance ledger (OPENCODE_GO_PIPELINE_PLAN.md U1).
+9. Retired tool-loop modules: the legacy Gemini loop and multi-provider router are deleted,
+   their exports are gone, and go_transport.client_for_model refuses Gemini ids without
+   constructing a Google-endpoint client.
 """
 import collections
 import contextlib
+import importlib
 import io
 import json
 import os
 import tempfile
 import unittest
+from pathlib import Path
 from typing import Any, Dict, List, Literal, Optional, Union
 from unittest import mock
 
@@ -30,10 +33,7 @@ from langchain_core.tools import tool
 
 from newsroom.tool_loop import (
     ToolLoopResult,
-    execute_agent_tool_loop,
     python_func_to_openai_tool,
-    resolve_tool_loop_provider,
-    run_gemini_tool_loop,
     run_openai_tool_loop,
 )
 from newsroom.tool_loop.schema import parse_docstring, python_type_to_json_schema
@@ -670,231 +670,10 @@ class TestOpenAIToolLoop(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------
-# Tests: Gemini Tool Loop
+# Tests: OpenAI-compatible endpoints and missing-key behavior
 # ---------------------------------------------------------------------------
 
-class TestGeminiToolLoop(unittest.TestCase):
-    def test_gemini_missing_api_key_returns_error(self):
-        with mock.patch.dict(os.environ, {}, clear=True), \
-             mock.patch("pipeline.notify.env", return_value=None):
-            result = run_gemini_tool_loop(
-                client=None,
-                model="gemini-3.8-flash",
-                system_instruction="System",
-                prompt="Prompt",
-                tools=[],
-            )
-            self.assertEqual(result.error, "missing GEMINI_API_KEY")
-            self.assertIn("Missing GEMINI_API_KEY", result.text)
-
-    def test_gemini_execution_success(self):
-        fake_response = mock.MagicMock()
-        fake_response.text = "Gemini generated article."
-        fake_response.usage_metadata = mock.MagicMock(
-            prompt_token_count=120,
-            candidates_token_count=60,
-            cached_content_token_count=20,
-            thoughts_token_count=10,
-        )
-
-        fake_chat = mock.MagicMock()
-        fake_chat.send_message.return_value = fake_response
-
-        client = mock.MagicMock()
-        client.chats.create.return_value = fake_chat
-
-        def sample_tool(team: str) -> str:
-            return f"Stats for {team}"
-
-        result = run_gemini_tool_loop(
-            client=client,
-            model="gemini-3.8-flash",
-            system_instruction="You are a reporter.",
-            prompt="Cover the game.",
-            tools=[sample_tool],
-        )
-
-        self.assertEqual(result.text, "Gemini generated article.")
-        self.assertIsNone(result.error)
-        self.assertEqual(result.usage["input_tokens"], 120)
-        self.assertEqual(result.usage["output_tokens"], 60)
-        self.assertEqual(result.usage["cached_tokens"], 20)
-        self.assertEqual(result.usage["thinking_tokens"], 10)
-        client.chats.create.assert_called_once()
-        fake_chat.send_message.assert_called_once_with("Cover the game.")
-
-    def test_gemini_fallback_synthesis(self):
-        # Initial call returns empty text
-        initial_resp = mock.MagicMock()
-        initial_resp.text = ""
-        initial_resp.candidates = []
-        initial_resp.usage_metadata = mock.MagicMock(
-            prompt_token_count=1000,
-            candidates_token_count=20,
-            cached_content_token_count=0,
-            thoughts_token_count=5,
-        )
-
-        # Followup call returns synthesized text
-        followup_resp = mock.MagicMock()
-        followup_resp.text = "Synthesized markdown from Gemini."
-        followup_resp.usage_metadata = mock.MagicMock(
-            prompt_token_count=200,
-            candidates_token_count=80,
-            cached_content_token_count=0,
-            thoughts_token_count=0,
-        )
-
-        fake_chat = mock.MagicMock()
-        fake_chat.send_message.side_effect = [initial_resp, followup_resp]
-
-        client = mock.MagicMock()
-        client.chats.create.return_value = fake_chat
-
-        result = run_gemini_tool_loop(
-            client=client,
-            model="gemini-3.8-flash",
-            system_instruction="System",
-            prompt="Prompt",
-            tools=[],
-        )
-
-        self.assertEqual(result.text, "Synthesized markdown from Gemini.")
-        self.assertEqual(fake_chat.send_message.call_count, 2)
-        self.assertEqual(result.iterations, 2)
-        # Usage covers both the AFC turn and the synthesis follow-up
-        self.assertEqual(result.usage["input_tokens"], 1200)
-        self.assertEqual(result.usage["output_tokens"], 100)
-        self.assertEqual(result.usage["thinking_tokens"], 5)
-
-
-# ---------------------------------------------------------------------------
-# Tests: Router
-# ---------------------------------------------------------------------------
-
-class TestToolLoopRouter(unittest.TestCase):
-    def test_provider_resolution(self):
-        self.assertEqual(resolve_tool_loop_provider("gemini"), "gemini")
-        self.assertEqual(resolve_tool_loop_provider("openai"), "openai")
-        self.assertEqual(resolve_tool_loop_provider("deepseek"), "deepseek")
-        self.assertEqual(resolve_tool_loop_provider("glm"), "glm")
-        self.assertEqual(resolve_tool_loop_provider("ollama"), "ollama")
-        self.assertEqual(resolve_tool_loop_provider("vllm"), "vllm")
-
-        # Inferred from model
-        self.assertEqual(resolve_tool_loop_provider(model="deepseek-chat"), "deepseek")
-        self.assertEqual(resolve_tool_loop_provider(model="ollama:qwen2.5:14b"), "ollama")
-        self.assertEqual(resolve_tool_loop_provider(model="gemini-3.8-flash"), "gemini")
-        self.assertEqual(resolve_tool_loop_provider(model="glm-4-plus"), "glm")
-        # A bare id OpenCode Go serves is Go, never Gemini (AUDIT_QUEUE_INVENTORY.md R11):
-        # the `glm`/`deepseek` substring whitelist missed every other Go family.
-        self.assertEqual(resolve_tool_loop_provider(model="muse-spark-1.3-contributor"), "opencode-go")
-        self.assertEqual(resolve_tool_loop_provider(model="glm-5.3-flash"), "glm")
-        self.assertEqual(resolve_tool_loop_provider(model="qwen2.5:14b"), "ollama")   # an Ollama tag stays Ollama
-
-        # Unsupported
-        with self.assertRaises(ValueError):
-            resolve_tool_loop_provider("anthropic_bedrock")
-
-    def test_the_gemini_loop_routes_a_go_model_to_the_go_client(self):
-        """AUDIT_QUEUE_INVENTORY.md R11: a Go id on the Gemini AFC loop never reaches Google's endpoint."""
-
-        with mock.patch("newsroom.tool_loop.go_transport.go_client",
-                        side_effect=ValueError("OPENCODE_GO_API_KEY is not set")) as go_client, \
-                mock.patch("google.genai.Client", side_effect=AssertionError("a Gemini client was built")) as gemini:
-            result = run_gemini_tool_loop(None, "muse-spark-1.3-contributor", "sys", "prompt", [])
-
-        go_client.assert_called_once()
-        gemini.assert_not_called()
-        self.assertIn("OPENCODE_GO_API_KEY", result.error)
-
-    def test_the_gemini_loop_still_needs_its_gemini_key(self):
-        with mock.patch.dict(os.environ, {}, clear=True), \
-                mock.patch("pipeline.notify.env", lambda name: None), \
-                mock.patch("newsroom.tool_loop.go_transport.go_client") as go_client:
-            result = run_gemini_tool_loop(None, "gemini-3.8-flash", "sys", "prompt", [])
-
-        go_client.assert_not_called()
-        self.assertEqual(result.error, "missing GEMINI_API_KEY")
-
-    @mock.patch("newsroom.tool_loop.router.run_gemini_tool_loop")
-    @mock.patch("newsroom.tool_loop.router.run_openai_tool_loop")
-    def test_router_dispatches_correctly(self, mock_openai, mock_gemini):
-        mock_gemini.return_value = ToolLoopResult(text="From Gemini")
-        mock_openai.return_value = ToolLoopResult(text="From OpenAI")
-
-        # Gemini dispatch
-        res1 = execute_agent_tool_loop(
-            provider="gemini",
-            client="fake_gemini_client",
-            model="gemini-3.8-flash",
-            system_instruction="sys",
-            prompt="prompt",
-            tools=[],
-            temperature=0.8,
-        )
-        self.assertEqual(res1.text, "From Gemini")
-        mock_gemini.assert_called_once_with(
-            client="fake_gemini_client",
-            model="gemini-3.8-flash",
-            system_instruction="sys",
-            prompt="prompt",
-            tools=[],
-            temperature=0.8,
-        )
-
-        # DeepSeek dispatch
-        res2 = execute_agent_tool_loop(
-            provider="deepseek",
-            client="fake_openai_client",
-            model="deepseek-chat",
-            system_instruction="sys",
-            prompt="prompt",
-            tools=[],
-            max_steps=25,
-        )
-        self.assertEqual(res2.text, "From OpenAI")
-        mock_openai.assert_called_once_with(
-            client="fake_openai_client",
-            model="deepseek-chat",
-            system_instruction="sys",
-            prompt="prompt",
-            tools=[],
-            provider="deepseek",
-            max_steps=25,
-        )
-
-        # Ollama dispatch
-        mock_openai.reset_mock()
-        res3 = execute_agent_tool_loop(
-            provider="ollama",
-            client="fake_ollama_client",
-            model="qwen2.5:14b",
-            system_instruction="sys",
-            prompt="prompt",
-            tools=[],
-        )
-        self.assertEqual(res3.text, "From OpenAI")
-        mock_openai.assert_called_once()
-
-    @mock.patch("newsroom.tool_loop.router.run_openai_tool_loop")
-    def test_router_strips_provider_prefix(self, mock_openai):
-        mock_openai.return_value = ToolLoopResult(text="ok")
-        execute_agent_tool_loop(None, "c", "ollama:qwen2.5:14b", "sys", "p", [])
-        kwargs = mock_openai.call_args.kwargs
-        self.assertEqual(kwargs["model"], "qwen2.5:14b")
-        self.assertEqual(kwargs["provider"], "ollama")
-
-        # A slash in an HF-style id that isn't the provider prefix is kept
-        execute_agent_tool_loop("vllm", "c", "deepseek-ai/DeepSeek-V3", "sys", "p", [])
-        self.assertEqual(mock_openai.call_args.kwargs["model"], "deepseek-ai/DeepSeek-V3")
-
-    def test_unprefixed_ollama_tag_routes_to_ollama(self):
-        with mock.patch.dict(os.environ, {}, clear=True):
-            self.assertEqual(resolve_tool_loop_provider(model="qwen2.5:14b"), "ollama")
-            self.assertEqual(resolve_tool_loop_provider(model="gemma4:12b"), "ollama")
-            self.assertEqual(resolve_tool_loop_provider(model="gemini-3.8-flash"), "gemini")
-
+class TestOpenAILoopEndpoints(unittest.TestCase):
     def test_default_endpoint_per_provider(self):
         from newsroom.tool_loop.openai_loop import resolve_endpoint
         with mock.patch.dict(os.environ, {"OLLAMA_HOST": "localhost:11434"}, clear=True), \
@@ -921,10 +700,6 @@ class TestToolLoopRouter(unittest.TestCase):
              mock.patch("pipeline.notify.env", return_value=None):
             escaped = run_openai_tool_loop(None, "deepseek-chat", "s", "p", [], provider="deepseek")
         self.assertIn("DEEPSEEK_API_KEY", escaped.error)
-
-    def test_provider_from_env_variable(self):
-        with mock.patch.dict(os.environ, {"LLM_PROVIDER": "vllm"}):
-            self.assertEqual(resolve_tool_loop_provider(), "vllm")
 
 
 class TestEdgeCasesAndRobustness(unittest.TestCase):
@@ -968,35 +743,6 @@ class TestEdgeCasesAndRobustness(unittest.TestCase):
         self.assertEqual(result.text, "The sum is 17.")
         self.assertEqual(result.tool_calls_count, {"add_numbers": 1})
         self.assertEqual(client.call_history[1]["messages"][-1]["content"], "17")
-
-    def test_gemini_with_usage_meter_calls(self):
-        client = mock.MagicMock()
-        mock_meter = mock.MagicMock()
-        mock_meter.calls = [
-            {"input_tokens": 50, "output_tokens": 20, "cached_tokens": 10, "thinking_tokens": 5},
-            {"input_tokens": 70, "output_tokens": 30, "cached_tokens": 15, "thinking_tokens": 10},
-        ]
-        client._usage_meter = mock_meter
-
-        fake_chat = mock.MagicMock()
-        fake_response = mock.MagicMock()
-        fake_response.text = "Generated by Gemini with meter."
-        fake_chat.send_message.return_value = fake_response
-        client.chats.create.return_value = fake_chat
-
-        result = run_gemini_tool_loop(
-            client=client,
-            model="gemini-3.8-flash",
-            system_instruction="",
-            prompt="Prompt",
-            tools=[],
-        )
-
-        self.assertEqual(result.text, "Generated by Gemini with meter.")
-        self.assertEqual(result.usage["input_tokens"], 120)
-        self.assertEqual(result.usage["output_tokens"], 50)
-        self.assertEqual(result.usage["cached_tokens"], 25)
-        self.assertEqual(result.usage["thinking_tokens"], 15)
 
 
 # ---------------------------------------------------------------------------
@@ -1264,36 +1010,36 @@ class TestGoAllowanceLedger(unittest.TestCase):
             self.assertEqual(go_allowance.entries(os.path.join(td, "missing.jsonl")), [])
 
 
-class TestOpenCodeGoRouting(unittest.TestCase):
-    def test_provider_names(self):
-        self.assertEqual(resolve_tool_loop_provider("opencode-go"), "opencode-go")
-        self.assertEqual(resolve_tool_loop_provider("opencode"), "opencode-go")
-        self.assertEqual(resolve_tool_loop_provider("deepseek"), "deepseek")
+class TestRetiredToolLoopModules(unittest.TestCase):
+    def test_retired_modules_are_absent(self):
+        root = Path(__file__).resolve().parent.parent / "newsroom" / "tool_loop"
+        self.assertFalse((root / "gemini_loop.py").exists())
+        self.assertFalse((root / "router.py").exists())
 
-    def test_model_prefixes(self):
-        self.assertEqual(resolve_tool_loop_provider(model="opencode-go:deepseek-v4.1-flash"),
-                         "opencode-go")
-        self.assertEqual(resolve_tool_loop_provider(model="opencode:glm-5.3-flash"),
-                         "opencode-go")
-        self.assertEqual(resolve_tool_loop_provider(model="deepseek:deepseek-v4.1-flash"),
-                         "deepseek")
+    def test_retired_modules_are_not_importable(self):
+        for name in ("newsroom.tool_loop.gemini_loop", "newsroom.tool_loop.router"):
+            with self.assertRaises(ModuleNotFoundError):
+                importlib.import_module(name)
 
-    @mock.patch("newsroom.tool_loop.router.run_openai_tool_loop")
-    def test_router_strips_opencode_prefix(self, mock_openai):
-        mock_openai.return_value = ToolLoopResult(text="ok")
-        execute_agent_tool_loop(None, "c", "opencode:deepseek-v4.1-flash", "sys", "p", [])
-        kwargs = mock_openai.call_args.kwargs
-        self.assertEqual(kwargs["model"], "deepseek-v4.1-flash")
-        self.assertEqual(kwargs["provider"], "opencode-go")
+    def test_retired_exports_are_gone_and_openai_exports_remain(self):
+        import newsroom.tool_loop as tool_loop
+        for name in ("run_gemini_tool_loop", "execute_agent_tool_loop",
+                     "resolve_tool_loop_provider"):
+            self.assertFalse(hasattr(tool_loop, name), name)
+            self.assertNotIn(name, tool_loop.__all__)
+        for name in ("ToolLoopResult", "python_func_to_openai_tool", "run_openai_tool_loop"):
+            self.assertTrue(hasattr(tool_loop, name), name)
+            self.assertIn(name, tool_loop.__all__)
 
-        execute_agent_tool_loop("opencode-go", "c", "opencode-go:deepseek-v4.1-flash",
-                                "sys", "p", [])
-        self.assertEqual(mock_openai.call_args.kwargs["model"], "deepseek-v4.1-flash")
-
-        # `deepseek:` still resolves to its own provider, which is the Go alias
-        execute_agent_tool_loop(None, "c", "deepseek:deepseek-flash", "sys", "p", [])
-        self.assertEqual(mock_openai.call_args.kwargs["provider"], "deepseek")
-        self.assertEqual(mock_openai.call_args.kwargs["model"], "deepseek-flash")
+    def test_client_for_model_refuses_gemini_without_building_a_google_client(self):
+        from newsroom.tool_loop import go_transport
+        with mock.patch("google.genai.Client",
+                        side_effect=AssertionError("built a Google-endpoint genai.Client")), \
+             mock.patch.dict(os.environ, {"GEMINI_API_KEY": "gem-key",
+                                          "GOOGLE_API_KEY": "google-key"}, clear=True), \
+             mock.patch("pipeline.notify.env", return_value=None):
+            with self.assertRaises(ValueError):
+                go_transport.client_for_model("gemini-3.8-flash", api_key="gem-key")
 
 
 if __name__ == "__main__":
