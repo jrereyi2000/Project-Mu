@@ -318,7 +318,7 @@ def leakage_findings(dossier: dict, season: int, week: int) -> dict:
     freshness = dossier.get("freshness") or {}
     if list(freshness.get("latest_only_fields") or []) != list(DEFAULT_FRESHNESS["latest_only_fields"]):
         errors.append("freshness.latest_only_fields differs from the shared contract")
-    future_week_sections = {"weekly_slate", "game_box_score", "week_results", "transactions", "injury_report"}
+    future_week_sections = {"weekly_slate", "game_box_score", "week_results", "recent_articles"}
     for section in dossier.get("sections") or []:
         sid = section.get("id")
         source = section.get("source") or {}

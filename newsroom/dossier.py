@@ -34,7 +34,7 @@ from newsroom.tool_loop.evidence_prompt import (
 )
 
 DOSSIER_SCHEMA_VERSION = "mu.evidence_dossier/v1"
-DEFAULT_MAX_CARDS_PER_SECTION = 40
+DEFAULT_MAX_CARDS_PER_SECTION = 15
 
 LATEST_ONLY_TOOLS = frozenset({
     "get_season_standings", "get_team_efficiency_profile", "get_player_season_stats",

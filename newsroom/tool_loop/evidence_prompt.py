@@ -332,8 +332,11 @@ def assert_no_unavailable_tool_mentions(prompt: str, allowed_tool_names: list[st
     blocks a run rather than sending a prompt that names a tool the writer cannot call.
     """
     allowed = set(allowed_tool_names or [])
+    catalog = set(KNOWN_TOOL_NAMES) | {"get_quotes"}
     mentioned = set(TOOL_TOKEN_RE.findall(prompt or ""))
-    return sorted(tok for tok in mentioned if tok not in allowed)
+    # Only registered tool names count; ordinary prose such as "get_team_profile" in an old
+    # assignment note is not a callable and must not block the byte-identical full prompt.
+    return sorted(tok for tok in mentioned if tok not in allowed and tok in catalog)
 
 
 def sanitize_tool_mentions(text: str, allowed_tool_names: list[str] | set[str] | tuple[str, ...]) -> str:

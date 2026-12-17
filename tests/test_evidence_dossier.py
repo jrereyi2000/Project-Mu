@@ -198,11 +198,12 @@ def test_omissions_recorded_for_row_cap_and_max_chars_never_silent():
         slot="Slot 4", brief={"season": 2036, "publication_week": 18, "player": "P. Player"},
         season=2036, week=18, article_type="PLAYER_DEEP_PROFILE", tool_runner=runner,
     )
+    from newsroom.dossier import DEFAULT_MAX_CARDS_PER_SECTION
     section = next(s for s in dossier["sections"] if s["id"] == "player_season_stats")
-    assert section["omissions"]["omitted_rows"] == 20
+    assert section["omissions"]["omitted_rows"] == 60 - DEFAULT_MAX_CARDS_PER_SECTION
     assert section["omissions"]["reason"] == "row cap"
     assert section["omissions"]["expand_tool"] == "get_player_season_stats"
-    assert dossier["stats"]["omitted_rows"] >= 20
+    assert dossier["stats"]["omitted_rows"] >= 60 - DEFAULT_MAX_CARDS_PER_SECTION
     assert "OMISSIONS" in render_dossier_block(dossier)
 
     capped = build_article_dossier(**RECAP_JOB, tool_runner=FakeRunner(), max_chars=1200)
