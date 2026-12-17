@@ -240,17 +240,18 @@ def test_structured_route_go_alias_without_network(tmp_path, monkeypatch):
     built = []
     client = FakeChat()
 
-    def fake_build(provider, max_retries=None):
-        built.append((provider, max_retries))
+    def fake_build(provider, max_retries=None, *, base_url=None, api_key=None):
+        built.append((provider, max_retries, base_url))
         return client
 
     monkeypatch.setattr(openai_loop, "build_default_client", fake_build)
+    monkeypatch.setattr(openai_loop, "_env", lambda key: None)
     text, _, spec = vision.structured_call(
         query(), png, backend="deepseek:deepseek-flash",
         env={"MU_PILOT_VLM_CLOUD": "1"})
     assert json.loads(text)["screen"] == "HUB_WEEKLY"
     assert spec == "deepseek:deepseek-flash"
-    assert built == [("opencode-go", 0)]
+    assert built == [("opencode-go", 0, "https://opencode.ai/inference/go/openai/v1")]
     assert client.calls and client.calls[0]["model"] == "deepseek-v4.1-flash"
 
 
@@ -260,16 +261,170 @@ def test_structured_route_explicit_local_openai_builds_client(tmp_path, monkeypa
     built = []
     client = FakeChat()
 
-    def fake_build(provider, max_retries=None):
-        built.append((provider, max_retries))
+    def fake_build(provider, max_retries=None, *, base_url=None, api_key=None):
+        built.append((provider, max_retries, base_url))
         return client
 
     monkeypatch.setattr(openai_loop, "build_default_client", fake_build)
+    monkeypatch.setattr(openai_loop, "_env", lambda key: None)
     vision.structured_call(query(), png, backend="openai:local-vlm",
                            env={"MU_PILOT_VLM_CLOUD": "1",
                                 "OPENAI_BASE_URL": "http://127.0.0.1:8000/v1"})
-    assert built == [("openai", 0)]
+    assert built == [("openai", 0, "http://127.0.0.1:8000/v1")]
     assert client.calls and client.calls[0]["model"] == "local-vlm"
+
+
+def test_structured_route_binds_validated_local_openai_url_to_sdk(tmp_path, monkeypatch):
+    png = make_png(tmp_path / "frame.png")
+    import openai
+    from newsroom.tool_loop import openai_loop
+    seen = []
+    chat = FakeChat()
+
+    def fake_openai(**kwargs):
+        seen.append(kwargs)
+        return chat
+
+    monkeypatch.setattr(openai, "OpenAI", fake_openai)
+    monkeypatch.setattr(openai_loop, "_env",
+                        lambda key: "fake-key" if key == "OPENAI_API_KEY" else None)
+    text, _, spec = vision.structured_call(
+        query(), png, backend="openai:local-vlm",
+        env={"MU_PILOT_VLM_CLOUD": "1",
+             "OPENAI_BASE_URL": "http://127.0.0.1:8000/v1"})
+    assert json.loads(text)["screen"] == "HUB_WEEKLY"
+    assert spec == "openai:local-vlm"
+    assert len(seen) == 1
+    assert seen[0]["base_url"] == "http://127.0.0.1:8000/v1"
+    assert seen[0]["api_key"] == "local"
+    assert seen[0]["max_retries"] == 0
+    assert chat.calls and chat.calls[0]["model"] == "local-vlm"
+
+
+@pytest.mark.parametrize("caller_env,process_url,expected", [
+    ({"MU_PILOT_VLM_CLOUD": "1", "OPENAI_BASE_URL": "http://127.0.0.1:8000/v1"},
+     "https://api.openai.com/v1", "disagrees"),
+    ({"MU_PILOT_VLM_CLOUD": "1"},
+     "http://127.0.0.1:8000/v1", "OPENAI_BASE_URL"),
+    ({"MU_PILOT_VLM_CLOUD": "1", "OPENAI_BASE_URL": "https://api.openai.com/v1"},
+     "http://127.0.0.1:8000/v1", "non-local"),
+    ({"MU_PILOT_VLM_CLOUD": "1", "OPENAI_BASE_URL": "http://localhost:8000/v1"},
+     "https://api.openai.com/v1", "disagrees"),
+])
+def test_structured_route_refuses_process_env_url_tampering(tmp_path, monkeypatch,
+                                                           caller_env, process_url, expected):
+    png = make_png(tmp_path / "frame.png")
+    from newsroom.tool_loop import openai_loop
+    built = []
+    monkeypatch.setattr(openai_loop, "build_default_client",
+                        lambda *a, **k: built.append((a, k)))
+    monkeypatch.setattr(openai_loop, "_env",
+                        lambda key: process_url if key == "OPENAI_BASE_URL" else None)
+    with pytest.raises(vision.VisionUnavailable) as excinfo:
+        vision.structured_call(query(), png, backend="openai:local-vlm", env=caller_env)
+    assert expected in str(excinfo.value)
+    assert built == []
+
+
+def test_structured_route_go_binds_validated_endpoint_and_alias(tmp_path, monkeypatch):
+    png = make_png(tmp_path / "frame.png")
+    import openai
+    from newsroom.tool_loop import openai_loop
+    seen = []
+    chat = FakeChat()
+
+    def fake_openai(**kwargs):
+        seen.append(kwargs)
+        return chat
+
+    monkeypatch.setattr(openai, "OpenAI", fake_openai)
+    monkeypatch.setattr(openai_loop, "_env",
+                        lambda key: "go-key" if key == "OPENCODE_GO_API_KEY" else None)
+    text, _, spec = vision.structured_call(
+        query(), png, backend="deepseek:deepseek-flash",
+        env={"MU_PILOT_VLM_CLOUD": "1"})
+    assert json.loads(text)["screen"] == "HUB_WEEKLY"
+    assert spec == "deepseek:deepseek-flash"
+    assert len(seen) == 1
+    assert seen[0]["base_url"] == "https://opencode.ai/inference/go/openai/v1"
+    assert seen[0]["api_key"] == "go-key"
+    assert seen[0]["default_headers"]["x-opencode-session"].startswith("mu-pipeline-")
+    assert seen[0]["max_retries"] == 0
+    assert chat.calls and chat.calls[0]["model"] == "deepseek-v4.1-flash"
+
+
+def test_structured_route_go_override_validated_bound_and_tamper_refused(tmp_path, monkeypatch):
+    png = make_png(tmp_path / "frame.png")
+    from newsroom.tool_loop import openai_loop
+    built = []
+    chat = FakeChat()
+
+    def fake_build(provider, max_retries=None, *, base_url=None, api_key=None):
+        built.append((provider, max_retries, base_url, api_key))
+        return chat
+
+    monkeypatch.setattr(openai_loop, "build_default_client", fake_build)
+    monkeypatch.setattr(openai_loop, "_env", lambda key: None)
+    text, _, _ = vision.structured_call(
+        query(), png, backend="deepseek:deepseek-flash",
+        env={"MU_PILOT_VLM_CLOUD": "1",
+             "OPENCODE_GO_BASE_URL": "https://opencode.ai/inference/openai/v1"})
+    assert json.loads(text)["screen"] == "HUB_WEEKLY"
+    assert built == [("opencode-go", 0,
+                      "https://opencode.ai/inference/openai/v1", None)]
+    # A local/private Go proxy override is bound explicitly too.
+    vision.structured_call(
+        query(), png, backend="deepseek:deepseek-flash",
+        env={"MU_PILOT_VLM_CLOUD": "1",
+             "OPENCODE_GO_BASE_URL": "http://127.0.0.1:8000/v1"})
+    assert built[-1] == ("opencode-go", 0, "http://127.0.0.1:8000/v1", None)
+    # A disagreeing ambient Go override is refused before any client construction.
+    built.clear()
+    monkeypatch.setattr(openai_loop, "_env",
+                        lambda key: "https://opencode.ai/inference/go/openai/v1"
+                        if key == "OPENCODE_GO_BASE_URL" else None)
+    with pytest.raises(vision.VisionUnavailable) as excinfo:
+        vision.structured_call(
+            query(), png, backend="deepseek:deepseek-flash",
+            env={"MU_PILOT_VLM_CLOUD": "1",
+                 "OPENCODE_GO_BASE_URL": "https://opencode.ai/inference/openai/v1"})
+    assert "disagrees" in str(excinfo.value)
+    assert built == []
+    # Non-approved / cleartext-remote / credentialed Go overrides are refused too.
+    monkeypatch.setattr(openai_loop, "_env", lambda key: None)
+    for bad in ("https://api.openai.com/v1",
+                "http://opencode.ai/inference/go/openai/v1",
+                "https://user:pass@opencode.ai/inference/go/openai/v1"):
+        with pytest.raises(vision.VisionUnavailable):
+            vision.structured_call(
+                query(), png, backend="deepseek:deepseek-flash",
+                env={"MU_PILOT_VLM_CLOUD": "1",
+                     "OPENCODE_GO_BASE_URL": bad})
+    assert built == []
+
+
+def test_vlm_adapter_structured_path_binds_validated_sdk_endpoint(tmp_path, monkeypatch):
+    png = make_png(tmp_path / "frame.png")
+    import openai
+    from newsroom.tool_loop import openai_loop
+    writer = trace.TraceWriter(tmp_path / "run")
+    seen = []
+    chat = FakeChat()
+
+    def fake_openai(**kwargs):
+        seen.append(kwargs)
+        return chat
+
+    monkeypatch.setattr(openai, "OpenAI", fake_openai)
+    monkeypatch.setattr(openai_loop, "_env",
+                        lambda key: "go-key" if key == "OPENCODE_GO_API_KEY" else None)
+    adapter = VLMAdapter(writer, backend="deepseek:deepseek-flash",
+                         env={"MU_PILOT_VLM_CLOUD": "1"})
+    result = adapter.describe(query(), png)
+    assert result.error is None
+    assert result.proposal and result.proposal.screen == "HUB_WEEKLY"
+    assert len(seen) == 1
+    assert seen[0]["base_url"] == "https://opencode.ai/inference/go/openai/v1"
 
 
 def test_structured_call_none_backend_raises(tmp_path):

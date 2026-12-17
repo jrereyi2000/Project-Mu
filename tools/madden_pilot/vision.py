@@ -564,19 +564,63 @@ def _is_local_endpoint(url: str) -> bool:
         return "." not in host
 
 
-def _structured_route(provider: str, model: str, env: Any = None) -> tuple[str, str]:
-    """Validate and resolve an approved structured route; returns ``(provider, model)``.
+def _normalised_endpoint(url: str) -> str:
+    return str(url or "").strip().rstrip("/")
 
-    Approved routes are local ``ollama``, OpenCode Go for ``deepseek:`` (its direct
-    ``DEEPSEEK_BASE_URL`` paid override is rejected), and an explicitly configured local
-    OpenAI-compatible ``openai:`` endpoint (never the paid OpenAI SDK default). The Go route
-    also translates the deprecated ``deepseek-flash`` alias to ``deepseek-v4.1-flash``.
+
+def _validate_go_endpoint(url: str) -> str:
+    """Validate the resolved OpenCode Go endpoint (default or env override).
+
+    The cloud structured route may only target the OpenCode Go origin (any path on
+    ``opencode.ai`` for the documented balance-billed override) or an explicit
+    local/private endpoint; arbitrary public hosts, credentials URLs and cleartext
+    remote URLs are refused before any client is built.
+    """
+    text = str(url or "").strip()
+    if not text:
+        raise VisionUnavailable("OpenCode Go route resolved no base URL")
+    try:
+        parts = urlsplit(text)
+        host = (parts.hostname or "").strip().lower()
+    except ValueError as exc:
+        raise VisionUnavailable(f"invalid OpenCode Go base URL {url!r}: {exc}") from exc
+    if parts.scheme not in ("http", "https") or not host:
+        raise VisionUnavailable(f"invalid OpenCode Go base URL {url!r}")
+    if parts.username or parts.password:
+        raise VisionUnavailable(f"OpenCode Go base URL must not carry credentials: {url!r}")
+    if _is_local_endpoint(text):
+        return text
+    if parts.scheme != "https":
+        raise VisionUnavailable(f"OpenCode Go base URL must use https: {url!r}")
+    if not (host == "opencode.ai" or host.endswith(".opencode.ai")):
+        raise VisionUnavailable(
+            f"OpenCode Go base URL host {host!r} is not an approved opencode.ai endpoint")
+    return text
+
+
+def _structured_route(provider: str, model: str,
+                      env: Any = None) -> tuple[str, str, dict[str, str | None] | None]:
+    """Validate and resolve an approved structured route.
+
+    Returns ``(provider, model, endpoint)`` where ``endpoint`` carries the
+    explicitly validated ``base_url``/``api_key`` binding for an SDK route (``None``
+    for local ``ollama``). Approved routes are local ``ollama``, OpenCode Go for
+    ``deepseek:`` (its direct ``DEEPSEEK_BASE_URL`` paid override is rejected, its
+    resolved ``OPENCODE_GO_BASE_URL`` override is validated and bound, and the Go
+    route translates the deprecated ``deepseek-flash`` alias to
+    ``deepseek-v4.1-flash``), and an explicitly configured local OpenAI-compatible
+    ``openai:`` endpoint (never the paid OpenAI SDK default). Caller ``env`` is the
+    authority when supplied; a disagreeing ambient process/dotenv override is
+    refused rather than re-read by the client builder.
     """
     if provider == "deepseek":
         direct_env = _env_value(env, "DEEPSEEK_BASE_URL", "") or ""
-        if not direct_env:
+        try:
+            from newsroom.tool_loop import openai_loop
+        except Exception:                     # noqa: BLE001
+            openai_loop = None
+        if not direct_env and openai_loop is not None:
             try:
-                from newsroom.tool_loop import openai_loop
                 direct_env = str(openai_loop._env("DEEPSEEK_BASE_URL") or "")
             except Exception:                 # noqa: BLE001
                 direct_env = ""
@@ -585,20 +629,54 @@ def _structured_route(provider: str, model: str, env: Any = None) -> tuple[str, 
                 "direct DeepSeek endpoint is not an approved structured VLM route; use the "
                 "OpenCode Go route (unset DEEPSEEK_BASE_URL) or a local endpoint")
         try:
-            from newsroom.tool_loop.openai_loop import apply_model_alias
-            model = apply_model_alias(model, "opencode-go")
+            if openai_loop is not None:
+                from newsroom.tool_loop.openai_loop import apply_model_alias
+                model = apply_model_alias(model, "opencode-go")
+            elif model == "deepseek-flash":
+                model = "deepseek-v4.1-flash"
         except Exception:                     # noqa: BLE001 - alias helper unavailable: unchanged
             if model == "deepseek-flash":
                 model = "deepseek-v4.1-flash"
-        return "opencode-go", model
+        default_go = "https://opencode.ai/inference/go/openai/v1"
+        if openai_loop is not None:
+            try:
+                default_go = str(openai_loop.PROVIDER_ENDPOINTS["opencode-go"][1])
+            except Exception:                 # noqa: BLE001
+                pass
+        ambient_go = ""
+        if openai_loop is not None:
+            try:
+                ambient_go = str(openai_loop._env("OPENCODE_GO_BASE_URL") or "").strip()
+            except Exception:                 # noqa: BLE001
+                ambient_go = ""
+        if env is not None:
+            caller_go = (_env_value(env, "OPENCODE_GO_BASE_URL", "") or "").strip()
+            go_url = caller_go or default_go
+            if ambient_go and _normalised_endpoint(ambient_go) != _normalised_endpoint(go_url):
+                raise VisionUnavailable(
+                    f"OpenCode Go base URL {go_url!r} disagrees with OPENCODE_GO_BASE_URL "
+                    f"{ambient_go!r} in the process environment")
+        else:
+            go_url = ambient_go or default_go
+        go_url = _validate_go_endpoint(go_url)
+        caller_key = ""
+        if env is not None:
+            caller_key = (_env_value(env, "OPENCODE_GO_API_KEY", "") or "").strip()
+        return "opencode-go", model, {"base_url": go_url, "api_key": caller_key or None}
     if provider == "openai":
         base_url = (_env_value(env, "OPENAI_BASE_URL", "") or "").strip()
-        if not base_url and env is None:
+        try:
+            from newsroom.tool_loop import openai_loop
+        except Exception:                     # noqa: BLE001
+            openai_loop = None
+        ambient_url = ""
+        if openai_loop is not None:
             try:
-                from newsroom.tool_loop import openai_loop
-                base_url = str(openai_loop._env("OPENAI_BASE_URL") or "").strip()
+                ambient_url = str(openai_loop._env("OPENAI_BASE_URL") or "").strip()
             except Exception:                 # noqa: BLE001
-                base_url = ""
+                ambient_url = ""
+        if not base_url and env is None:
+            base_url = ambient_url
         if not base_url:
             raise VisionUnavailable(
                 "openai structured route requires an explicit local OPENAI_BASE_URL; the paid "
@@ -607,17 +685,36 @@ def _structured_route(provider: str, model: str, env: Any = None) -> tuple[str, 
             raise VisionUnavailable(
                 f"openai structured route refuses non-local endpoint {base_url!r}; configure a "
                 "local OpenAI-compatible server")
-        return provider, model
-    return provider, model
+        if env is not None and ambient_url and \
+                _normalised_endpoint(ambient_url) != _normalised_endpoint(base_url):
+            raise VisionUnavailable(
+                f"openai structured route base URL {base_url!r} disagrees with "
+                f"OPENAI_BASE_URL {ambient_url!r} in the process environment; refusing")
+        key = ""
+        if env is not None:
+            key = (_env_value(env, "OPENAI_API_KEY", "") or "").strip()
+        elif openai_loop is not None:
+            try:
+                key = str(openai_loop._env("OPENAI_API_KEY") or "").strip()
+            except Exception:                 # noqa: BLE001
+                key = ""
+        return provider, model, {"base_url": base_url, "api_key": key or "local"}
+    return provider, model, None
 
 
 def _openai_structured(client: Any, provider: str, model: str, prompt: str,
                        images: list[str], timeout: float,
-                       max_tokens: int) -> tuple[str, float | None, float | None]:
+                       max_tokens: int, endpoint: dict[str, Any] | None = None
+                       ) -> tuple[str, float | None, float | None]:
     if client is None:
         from newsroom.tool_loop.openai_loop import build_default_client
         build_provider = "opencode-go" if provider == "deepseek" else provider
-        client = build_default_client(build_provider, max_retries=0)
+        base_url = (endpoint or {}).get("base_url")
+        api_key = (endpoint or {}).get("api_key")
+        if not base_url:
+            raise VisionUnavailable(f"{provider} structured route has no validated base URL")
+        client = build_default_client(build_provider, max_retries=0,
+                                      base_url=base_url, api_key=api_key)
     chat = getattr(client, "chat", None)
     if chat is None:
         raise TypeError(f"{provider} client has no chat.completions")
@@ -666,7 +763,7 @@ def structured_call_usage(query: Any, png: str | Path | None, crop_pngs: Any = N
     if provider in CLOUD_PROVIDERS and not cloud_allowed(env):
         raise VisionUnavailable(
             f"cloud VLM disabled: {spec} is non-local and MU_PILOT_VLM_CLOUD=0 (opt in to allow)")
-    provider, model = _structured_route(provider, model, env)
+    provider, model, endpoint = _structured_route(provider, model, env)
     max_out = MAX_OUTPUT_TOKENS
     if query is not None:
         raw_max = query.get("max_output_tokens") if isinstance(query, dict) else getattr(query, "max_output_tokens", None)
@@ -688,7 +785,7 @@ def structured_call_usage(query: Any, png: str | Path | None, crop_pngs: Any = N
                                                        timeout, max_out)
         else:
             text, in_tok, out_tok = _openai_structured(client, provider, model, text_prompt,
-                                                       images, timeout, max_out)
+                                                       images, timeout, max_out, endpoint)
     except VisionUnavailable:
         raise
     except Exception as exc:  # noqa: BLE001 - any transport/client failure is unavailable

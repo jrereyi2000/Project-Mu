@@ -8,7 +8,10 @@ changed, no live PC runs were made, no paid API was called, and the hard guards 
 refusal, never-press-blind).
 
 This page describes what exists now in `tools/madden_pilot/` and what is deliberately deferred to
-Waves 3–5 (integration) and to JR's answers on Q1–Q3.
+Waves 3–5 (integration) and to JR's answers on Q1–Q3. The follow-up `fix-t20-endpoint` batch for
+audit M-5641 binds the validated structured endpoint explicitly to SDK client construction (caller
+`env` authoritative, process-env disagreement refused, Go override validated, paid default never
+used); awaiting re-audit.
 
 ## 1. Modules added
 
@@ -20,7 +23,7 @@ Waves 3–5 (integration) and to JR's answers on Q1–Q3.
 | `tools/madden_pilot/occlusion.py` | Pure overlap geometry: `Overlap`, `foreign_overlaps(windows, game_rect, *, regions, min_px, ignore_styles)`, `ocr_box_overlaps(windows, words, frame_size, game_rect)`, `partial_covers(...)`. Topmost-first (only windows before the game), skips the game's own process/minimised/`WS_DISABLED`/`WS_EX_TRANSPARENT` windows exactly as `navigate.covering_window`; `hits` names `client`/`ocr`/`rail`. Diagnostics only — it never authorises a press; the ≥0.5 full-cover refusal stays `navigate.covering_window`. |
 | `tools/madden_pilot/recovery.py` | Closed registry `IDS` (`settle_region`, `wait_expected`, `known_unknown_wait`, `refocus`, `occlusion_audit`, `modal_interrupt`, `launch_recover`, `game_restart`, `handback_evidence`, `catalog_propose`), `RecoveryPolicy`, `by_id`, `RecoveryBudget` (run/screen/cooldown counters + `snapshot()`), `applicable(observation, state)` (duck-typed), `FALLBACK_MODEL_POLICIES = ("settle_region", "wait_expected", "occlusion_audit", "handback_evidence")`; `modal_interrupt` is model-selectable only when it names a catalogued modal (`model_allowed(..., catalogued_modal=True)`) and the gateway re-validates it. `game_restart` defaults to 0 uses (handback). Key/dismiss policies never execute except through the existing pilot guard paths. |
 | `tools/madden_pilot/vlm_schema.py` | `FrameQuery` (task, known screens, expected next, OCR lines, context, up to 2 crops, output cap 220 tokens), `FrameProposal`, `VLMResult`, `validate_proposal(raw, query, allowed_recoveries=IDS)` (fenced/prose JSON tolerated, unknown screen/recovery neutralised and recorded in `validation_errors`, never raises; malformed answer → confidence 0), and `VLMAdapter` with one `RunLedger` call/cost budget, timeout, cloud gate, cloud preflight (32k worst-case input + output cap must fit remaining budget; unpriced paid routes such as `openai:` refused with zero dispatch; missing cloud usage charged conservatively), and one `model_call` trace event per call/skip carrying bounded, redacted proposal/reply evidence (valid, rejected, skip and error rows). |
-| `tools/madden_pilot/vision.py` | Additive structured adapter beside the unchanged `describe`/`request_text`/`parse_answer`: `structured_backend()` (`MU_PILOT_VLM`, default `ollama:qwen3.5:4b`; `none` disables), `cloud_allowed()` (`MU_PILOT_VLM_CLOUD`, default off), `structured_call_usage`/`structured_call` for `ollama:` (non-thinking `think: false`, capped `num_predict`), and approved cloud routes only: `deepseek:` through the OpenCode Go route (direct `DEEPSEEK_BASE_URL` paid override refused; `deepseek-flash` translated to `deepseek-v4.1-flash`) and `openai:` only with an explicit local/private `OPENAI_BASE_URL` (the paid OpenAI SDK default refused); `openai:` disables Qwen thinking via `chat_template_kwargs`. Up to 2 images per call, timeout and usage. No `gemini:` provider (paid Gemini Developer API retired 2026-12-16). |
+| `tools/madden_pilot/vision.py` | Additive structured adapter beside the unchanged `describe`/`request_text`/`parse_answer`: `structured_backend()` (`MU_PILOT_VLM`, default `ollama:qwen3.5:4b`; `none` disables), `cloud_allowed()` (`MU_PILOT_VLM_CLOUD`, default off), `structured_call_usage`/`structured_call` for `ollama:` (non-thinking `think: false`, capped `num_predict`), and approved cloud routes only: `deepseek:` through the OpenCode Go route (direct `DEEPSEEK_BASE_URL` paid override refused; `OPENCODE_GO_BASE_URL` override validated as an `https://opencode.ai` or local/private endpoint and bound; `deepseek-flash` translated to `deepseek-v4.1-flash`) and `openai:` only with an explicit local/private `OPENAI_BASE_URL` (the paid OpenAI SDK default refused); caller `env` is authoritative, the validated `base_url`/`api_key` are passed explicitly to `openai_loop.build_default_client(base_url=..., api_key=...)`, a disagreeing process/dotenv URL override is refused before client construction, and `openai:` disables Qwen thinking via `chat_template_kwargs`. Up to 2 images per call, timeout and usage. No `gemini:` provider (paid Gemini Developer API retired 2026-12-16). |
 | `tools/madden_pilot/vision_bench.py` | Additive `--task screen|recovery` (default `screen` keeps the existing measure), structured labels fields (`screen`, `kind`, `options`, `selected`, `recovery`, `novel`, `hazards`) plus input-only fields preserved by `load_labels` (`known_screens`, `expected_next`, `ocr_lines`, `context`, `crops`, candidates), `score_structured_frames` (screen/recovery/hazard/kind/options/selected accuracy, p50/p95 latency, token averages, cost), `bench_structured` sharing one run ledger across labels/models, gold fields kept in scoring only (common catalog, opaque frame IDs; query invariant to label/filename), gate requiring screen acc ≥ 0.95, recovery acc = 1.0 (recovery task), hazard recall = 1.0, p95 ≤ 3 s, no failed frames and complete evidence; only gate-passed models whose backend the legacy parser accepts are promoted, and failed/incompatible recovery runs preserve the existing canonical `vision_choice.json`. Markdown table + `choice_document` task/gate fields. Existing flags/scores unchanged. |
 | `tools/madden_pilot/agent.py` | `ToolGateway(pilot, trace, *, recovery_budget, vlm, budget, mode, state)` is the supervisor's whole action surface (`observe`, `wait_change`, `wait_until`, `zoom_ocr`, `vlm_describe`, `move`, `confirm`, `dismiss`, `back`, `goto`, `launch`, `click_ea_splash`, `read_save`, `read_windows`, `record`, `handback`, `finish`) returning `ToolResult(ok, observation, error, guard, timing_ms, cost, data)`. `Supervisor(gateway, *, state, trace)` makes one decision + at most one action per `step()` and `run_until(predicate, max_steps)`; state is JSON-serialisable and cannot elevate the gateway's mode. `vlm_describe` is only dispatched by the supervisor's checked model branch (never from deterministic `next_action`/`plan`/policy) and gateway checks mode, forbidden/safety, cover, game screens, terminal state and uncertainty. Press actions refuse stale/no-observation, unknown, covered, forbidden/safety and (for `dismiss`) non-catalogued-dismiss exits before dispatch; a failed post-action look is a failed guard that clears authorization; model `Back` requires the proposal to name the exact catalogued modal observed, routes through `Pilot.back_recover` (honouring its refusal, pilot ledger and `back_to`), and spends both the gateway recovery budget and the pilot ledger once. `agent_mode(env)` reads `MU_PILOT_AGENT` (`off` default). |
 
@@ -70,9 +73,12 @@ Waves 3–5 (integration) and to JR's answers on Q1–Q3.
 - **Budget/timeout behaves as off:** exhausted budget/max calls/cloud gate/preflight/timeout
   produces `VLMResult(error=...)` with one `model_call` skip trace, no transport call and no model
   action (handback under fallback); shadow logs only. Cloud routes are approved routes only:
-  OpenCode Go for `deepseek:` (direct paid override refused, alias translated) and explicit local
-  `OPENAI_BASE_URL` for `openai:` (paid SDK default and public endpoints refused); unpriced paid
-  routes are never dispatched.
+  OpenCode Go for `deepseek:` (direct paid override refused, resolved Go override validated and
+  bound, alias translated) and explicit local `OPENAI_BASE_URL` for `openai:` (paid SDK default
+  and public endpoints refused); the validated endpoint is bound explicitly to the SDK client
+  constructor, and a disagreeing process/dotenv `OPENAI_BASE_URL` or `OPENCODE_GO_BASE_URL` is
+  refused rather than reconstructed by the client builder; unpriced paid routes are never
+  dispatched.
 - **Bench honesty:** structured bench input uses the common catalog and opaque frame IDs with
   gold `screen`/`recovery`/filename kept in scoring only; the gate requires identification
   (screen ≥ 0.95), recovery 1.0 on recovery labels, hazard recall 1.0, p95 ≤ 3 s and complete
@@ -88,8 +94,9 @@ Waves 3–5 (integration) and to JR's answers on Q1–Q3.
   redaction, cost/timing helpers.
 - `tests/test_madden_pilot_vlm_schema.py` — query caps, proposal validation (fences, unknown
   screen/recovery neutralised, malformed → confidence 0), structured backends (ollama non-thinking,
-  cloud gate, approved Go/local routes, paid-default/direct-override refusals, model alias),
-  adapter budget/max-calls/timeout/error/cloud skip trace, cloud preflight/unpriced refusals,
+  cloud gate, approved Go/local routes, paid-default/direct-override refusals, model alias, stub
+  SDK constructor receives the exact validated local URL, process-env URL disagreement/tampering
+  and unapproved Go overrides refused before construction), adapter budget/max-calls/timeout/error/cloud skip trace, cloud preflight/unpriced refusals,
   shared run ledger, conservative missing-usage charge, bounded redacted proposal/reply trace
   evidence (valid, rejected, skip/error rows).
 - `tests/test_madden_pilot_vlm_bench.py` — structured scoring math, recovery/screen/hazard/

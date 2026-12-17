@@ -236,17 +236,67 @@ def go_session_id() -> str:
     return os.environ.get("MU_GO_SESSION") or f"mu-pipeline-{os.getpid()}-{int(time.time())}"
 
 
-def build_default_client(provider: str, max_retries: Optional[int] = None) -> Any:
+def _canonical_provider(provider: str) -> str:
+    if provider not in PROVIDER_ENDPOINTS:
+        raise ValueError(f"No default endpoint for provider '{provider}'")
+    if provider == "deepseek" and not _env("DEEPSEEK_BASE_URL"):
+        return "opencode-go"
+    return provider
+
+
+def _normalised_base_url(url: str) -> str:
+    return str(url or "").strip().rstrip("/")
+
+
+def build_default_client(provider: str, max_retries: Optional[int] = None,
+                         *, base_url: Optional[str] = None,
+                         api_key: Optional[str] = None) -> Any:
     """Create an OpenAI SDK client pointed at the given provider's endpoint.
 
     ``max_retries=None`` keeps the SDK default; pass ``0`` for a single attempt,
     matching the pilot's single-attempt policy. Go-billed providers also send the
     ``x-opencode-session`` header; every other provider is built exactly as before.
+
+    ``base_url`` and ``api_key`` bind an already-validated endpoint explicitly
+    (used by the structured VLM pilot): an explicit ambient URL override for the
+    provider that disagrees with ``base_url`` is refused instead of silently
+    redirecting the client, and an explicit ``base_url`` is never replaced by
+    the SDK's paid default.
     """
-    base_url, api_key = resolve_endpoint(provider)
+    if base_url is None and api_key is None:
+        resolved_base_url, resolved_api_key = resolve_endpoint(provider)
+        canonical = _canonical_provider(provider)
+    else:
+        canonical = _canonical_provider(provider)
+        url_env, default_url, key_env = PROVIDER_ENDPOINTS[canonical]
+        if base_url is not None:
+            explicit = str(base_url).strip()
+            if not explicit:
+                raise ValueError("explicit base_url is empty")
+            ambient = _env(url_env)
+            if ambient and _normalised_base_url(ambient) != _normalised_base_url(explicit):
+                raise ValueError(
+                    f"explicit base_url for '{provider}' disagrees with {url_env} "
+                    "in the environment")
+            resolved_base_url = explicit
+        else:
+            resolved_base_url = _env(url_env) or default_url
+            if canonical == "ollama" and not resolved_base_url:
+                from engines.llm_provider import get_ollama_base_url
+                resolved_base_url = get_ollama_base_url().rstrip("/") + "/v1"
+        if api_key is not None:
+            resolved_api_key = str(api_key)
+            if not resolved_api_key:
+                raise ValueError("explicit api_key is empty")
+        elif key_env:
+            resolved_api_key = _env(key_env)
+            if not resolved_api_key:
+                raise ValueError(f"{key_env} is not set")
+        else:
+            resolved_api_key = "local"
     import openai
-    kwargs: Dict[str, Any] = {"api_key": api_key, "base_url": base_url}
-    if provider in ALIASED_PROVIDERS:
+    kwargs: Dict[str, Any] = {"api_key": resolved_api_key, "base_url": resolved_base_url}
+    if canonical in ALIASED_PROVIDERS:
         kwargs["default_headers"] = {"x-opencode-session": go_session_id()}
     if max_retries is not None:
         kwargs["max_retries"] = max_retries
