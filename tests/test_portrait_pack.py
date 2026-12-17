@@ -414,3 +414,257 @@ def test_stale_work_dds_is_reported_and_removed(dds_root, build_root, tmp_path):
     report = portrait_pack.build_pack(2030, library, dds_root=dds_root, build_root=build_root)
     assert report["stale_work"] == ["6002.dds"]
     assert sorted(path.name for path in work.glob("*.dds")) == ["6001.dds"]
+
+
+# --- seasonal pack source (SEASONAL_PORTRAIT_PLAN §2.8, U5) --------------------------------------
+def _write_season_pack(dds_root, season, rows, *, include_season=True):
+    pack = portrait_pack.seasonal_pack_dir(season, dds_root)
+    pack.mkdir(parents=True, exist_ok=True)
+    columns = ["portrait_id", "dds_file", "player_key", "name"]
+    if include_season:
+        columns.append("season")
+    with open(pack / portrait_pack.MANIFEST_NAME, "w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=columns)
+        writer.writeheader()
+        for row in rows:
+            portrait_id, dds_file, name = row[:3]
+            row_season = row[3] if len(row) > 3 else season
+            payload = {"portrait_id": str(portrait_id), "dds_file": dds_file,
+                       "player_key": f"pg{portrait_id}", "name": name}
+            if include_season:
+                payload["season"] = str(row_season)
+            writer.writerow(payload)
+    return pack
+
+
+def test_season_source_builds_distinct_recipe_and_work_dds(dds_root, build_root, tmp_path):
+    pack = _write_season_pack(dds_root, 2035, [(6002, "6002.dds", "Beta Two"),
+                                               (6001, "6001.dds", "Alpha One")])
+    (pack / "6001.dds").write_bytes(_dds())
+    (pack / "6002.dds").write_bytes(_dds())
+    library = _write_library(tmp_path / "library.json")
+
+    report = portrait_pack.build_pack(2035, library, source="season", dds_root=dds_root,
+                                      build_root=build_root)
+
+    assert report["source"] == "season"
+    assert report["slug"] == "portrait_pack_season_2035"
+    assert report["season"] == 2035
+    assert report["pack_dir"] == str(pack)
+    assert report["ops"] == 2
+    assert report["changed"] is True
+    assert [p["portrait_id"] for p in report["portraits"]] == [6001, 6002]
+
+    build_dir = build_root / "portrait_pack_season_2035"
+    raw = json.loads((build_dir / "recipe.json").read_text(encoding="utf-8"))
+    assert raw["season_source"] == "season"
+    assert raw["season"] == 2035
+    assert raw["slug"] == "portrait_pack_season_2035"
+    recipe = recipe_mod.load_recipe(build_dir / "recipe.json")
+    assert recipe_mod.validate(recipe) == []
+    assert [(op.kind, op.asset, op.get("file")) for op in recipe.ops] == [
+        ("texture-replace", ASSET_A, "work/6001.dds"),
+        ("texture-replace", ASSET_B, "work/6002.dds"),
+    ]
+    assert decode_dds_header((build_dir / "work" / "6001.dds").read_bytes())["format"] == "BC3"
+
+    # Idempotent: second run changes nothing and rewrites no byte.
+    recipe_bytes = (build_dir / "recipe.json").read_bytes()
+    dds_bytes = (build_dir / "work" / "6001.dds").read_bytes()
+    again = portrait_pack.build_pack(2035, library, source="season", dds_root=dds_root,
+                                     build_root=build_root)
+    assert again["changed"] is False
+    assert (build_dir / "recipe.json").read_bytes() == recipe_bytes
+    assert (build_dir / "work" / "6001.dds").read_bytes() == dds_bytes
+
+
+def test_season_source_dry_run_writes_nothing(dds_root, build_root, tmp_path):
+    pack = _write_season_pack(dds_root, 2035, [(6001, "6001.dds", "Alpha One")])
+    (pack / "6001.dds").write_bytes(_dds())
+    library = _write_library(tmp_path / "library.json")
+
+    report = portrait_pack.build_pack(2035, library, source="season", dds_root=dds_root,
+                                      build_root=build_root, dry_run=True)
+
+    assert report["dry_run"] is True
+    assert report["source"] == "season"
+    assert report["changed"] is True
+    assert report["ops"] == 1
+    assert not build_root.exists()
+
+
+def test_season_and_class_default_slugs_are_distinct_and_cross_overwrite_is_refused(
+        dds_root, build_root, tmp_path):
+    class_pack = _write_pack(dds_root, 2035, [(6001, "6001.dds", "Alpha One")])
+    (class_pack / "6001.dds").write_bytes(_dds())
+    season_pack = _write_season_pack(dds_root, 2035, [(6002, "6002.dds", "Beta Two")])
+    (season_pack / "6002.dds").write_bytes(_dds())
+    library = _write_library(tmp_path / "library.json", {6001: ASSET_A, 6002: ASSET_B})
+
+    portrait_pack.build_pack(2035, library, dds_root=dds_root, build_root=build_root)
+    class_dir = build_root / "portrait_pack_2035"
+    class_raw = json.loads((class_dir / "recipe.json").read_text(encoding="utf-8"))
+    assert class_raw["slug"] == "portrait_pack_2035"
+    assert "season_source" not in class_raw
+    class_recipe_before = (class_dir / "recipe.json").read_bytes()
+
+    season_report = portrait_pack.build_pack(2035, library, source="season", dds_root=dds_root,
+                                             build_root=build_root)
+    assert season_report["slug"] == "portrait_pack_season_2035"
+    season_dir = build_root / "portrait_pack_season_2035"
+    season_recipe_before = (season_dir / "recipe.json").read_bytes()
+    assert json.loads(season_recipe_before)["season_source"] == "season"
+    assert (class_dir / "recipe.json").read_bytes() == class_recipe_before
+    assert sorted(path.name for path in (class_dir / "work").iterdir()) == ["6001.dds"]
+
+    # A season recipe must never overwrite a class recipe, even with an explicit slug.
+    with pytest.raises(portrait_pack.PortraitPackError,
+                       match="class pack recipe|refusing to overwrite"):
+        portrait_pack.build_pack(2035, library, source="season", slug="portrait_pack_2035",
+                                 dds_root=dds_root, build_root=build_root)
+    assert (class_dir / "recipe.json").read_bytes() == class_recipe_before
+    assert sorted(path.name for path in (class_dir / "work").iterdir()) == ["6001.dds"]
+
+    # ...and a class recipe must never overwrite a season recipe.
+    with pytest.raises(portrait_pack.PortraitPackError,
+                       match="season pack recipe|refusing to overwrite"):
+        portrait_pack.build_pack(2035, library, source="class", slug="portrait_pack_season_2035",
+                                 dds_root=dds_root, build_root=build_root)
+    assert (season_dir / "recipe.json").read_bytes() == season_recipe_before
+    assert sorted(path.name for path in (season_dir / "work").iterdir()) == ["6002.dds"]
+
+
+@pytest.mark.parametrize("bad_row, make_dds, pattern", [
+    ([5400, "5400.dds", "Coach ID"], True, "coach portrait range"),
+    ([6001, "6001.dds", "Blocked"], True, "blocked_ids"),
+    ([7777, "7777.dds", "Unknown"], True, "no asset in the library"),
+    ([6001, "6001.dds", "One"], True, "duplicate portrait_id"),
+    ([6001, "../escape.dds", "Escape"], True, "plain .dds file name"),
+    ([6001, "missing.dds", "Missing"], False, "does not exist"),
+])
+def test_season_source_refuses_bad_rows_and_dds_before_any_write(
+        dds_root, build_root, tmp_path, bad_row, make_dds, pattern):
+    rows = [bad_row]
+    if bad_row[2] == "One":
+        rows.append([6001, "6002.dds", "Duplicate"])
+    pack = _write_season_pack(dds_root, 2035, rows)
+    if make_dds:
+        for name in ("6001.dds", "6002.dds"):
+            if name != bad_row[1]:
+                (pack / name).write_bytes(_dds())
+        if bad_row[1].endswith(".dds") and "/" not in bad_row[1] and ".." not in bad_row[1]:
+            (pack / bad_row[1]).write_bytes(_dds())
+    library = _write_library(tmp_path / "library.json", blocked_ids=[6001]
+                             if bad_row[2] == "Blocked" else [])
+    with pytest.raises(portrait_pack.PortraitPackError, match=pattern):
+        portrait_pack.build_pack(2035, library, source="season", dds_root=dds_root,
+                                 build_root=build_root)
+    assert not build_root.exists()
+
+
+def test_season_source_refuses_bad_dds_shared_asset_and_bad_season_column(
+        dds_root, build_root, tmp_path):
+    # Wrong-size DDS.
+    pack = _write_season_pack(dds_root, 2035, [(6001, "6001.dds", "Small")])
+    (pack / "6001.dds").write_bytes(_dds(width=256, height=256))
+    library = _write_library(tmp_path / "library.json")
+    with pytest.raises(portrait_pack.PortraitPackError, match="256x256"):
+        portrait_pack.build_pack(2035, library, source="season", dds_root=dds_root,
+                                 build_root=build_root)
+
+    # Truncated DDS.
+    pack = _write_season_pack(dds_root, 2036, [(6001, "6001.dds", "Short")])
+    (pack / "6001.dds").write_bytes(_dds()[:200])
+    with pytest.raises(portrait_pack.PortraitPackError, match="truncated|too short"):
+        portrait_pack.build_pack(2036, library, source="season", dds_root=dds_root,
+                                 build_root=build_root)
+
+    # Two IDs mapping to the same asset.
+    pack = _write_season_pack(dds_root, 2037, [(6001, "6001.dds", "One"),
+                                               (6002, "6002.dds", "Two")])
+    (pack / "6001.dds").write_bytes(_dds())
+    (pack / "6002.dds").write_bytes(_dds())
+    shared = _write_library(tmp_path / "shared.json", {6001: ASSET_A, 6002: ASSET_A})
+    with pytest.raises(portrait_pack.PortraitPackError, match="also mapped by portrait 6001"):
+        portrait_pack.build_pack(2037, shared, source="season", dds_root=dds_root,
+                                 build_root=build_root)
+
+    # A season column naming another season is refused.
+    pack = _write_season_pack(dds_root, 2038, [(6001, "6001.dds", "Mismatch", 2037)])
+    (pack / "6001.dds").write_bytes(_dds())
+    with pytest.raises(portrait_pack.PortraitPackError, match="does not match season 2038"):
+        portrait_pack.build_pack(2038, library, source="season", dds_root=dds_root,
+                                 build_root=build_root)
+
+    # A non-integer season column is refused.
+    pack = _write_season_pack(dds_root, 2039, [(6001, "6001.dds", "Bad Season", "abc")])
+    (pack / "6001.dds").write_bytes(_dds())
+    with pytest.raises(portrait_pack.PortraitPackError, match="not a positive integer"):
+        portrait_pack.build_pack(2039, library, source="season", dds_root=dds_root,
+                                 build_root=build_root)
+    assert not build_root.exists()
+
+
+def test_season_source_accepts_a_manifest_without_the_season_column_and_validates_source(
+        dds_root, build_root, tmp_path):
+    pack = _write_season_pack(dds_root, 2035, [(6001, "6001.dds", "Alpha One")],
+                              include_season=False)
+    (pack / "6001.dds").write_bytes(_dds())
+    library = _write_library(tmp_path / "library.json")
+
+    report = portrait_pack.build_pack(2035, library, source="season", dds_root=dds_root,
+                                      build_root=build_root)
+    assert report["ops"] == 1
+
+    with pytest.raises(portrait_pack.PortraitPackError, match="unknown pack source"):
+        portrait_pack.build_pack(2035, library, source="bogus", dds_root=dds_root,
+                                 build_root=build_root)
+
+
+def test_season_source_cli_help_dry_run_and_exit_two(dds_root, build_root, tmp_path):
+    help_result = subprocess.run(
+        [sys.executable, "-m", "tools.portrait_pack", "build", "--help"],
+        cwd=REPO_ROOT, capture_output=True, text=True,
+    )
+    assert help_result.returncode == 0, help_result.stderr
+    assert "--source" in help_result.stdout and "season" in help_result.stdout
+
+    pack = _write_season_pack(dds_root, 2035, [(6001, "6001.dds", "Alpha One")])
+    (pack / "6001.dds").write_bytes(_dds())
+    library = _write_library(tmp_path / "library.json")
+    ok = subprocess.run(
+        [sys.executable, "-m", "tools.portrait_pack", "build", "--season", "2035",
+         "--source", "season", "--library", str(library), "--dds-root", str(dds_root),
+         "--build-root", str(build_root), "--dry-run"],
+        cwd=REPO_ROOT, capture_output=True, text=True,
+    )
+    assert ok.returncode == 0, ok.stderr
+    report = json.loads(ok.stdout)
+    assert report["source"] == "season"
+    assert report["slug"] == "portrait_pack_season_2035"
+    assert not build_root.exists()
+
+    bad_pack = _write_season_pack(dds_root, 2036, [(6001, "6001.dds", "Mismatch", 2035)])
+    (bad_pack / "6001.dds").write_bytes(_dds())
+    bad = subprocess.run(
+        [sys.executable, "-m", "tools.portrait_pack", "build", "--season", "2036",
+         "--source", "season", "--library", str(library), "--dds-root", str(dds_root),
+         "--build-root", str(build_root)],
+        cwd=REPO_ROOT, capture_output=True, text=True,
+    )
+    assert bad.returncode == 2
+    assert "does not match season 2036" in bad.stderr
+    assert "Traceback" not in bad.stderr
+    assert not build_root.exists()
+
+
+def test_season_source_never_builds_or_installs_a_pack(dds_root, build_root, tmp_path):
+    pack = _write_season_pack(dds_root, 2035, [(6001, "6001.dds", "Alpha One")])
+    (pack / "6001.dds").write_bytes(_dds())
+    library = _write_library(tmp_path / "library.json")
+    report = portrait_pack.build_pack(2035, library, source="season", dds_root=dds_root,
+                                      build_root=build_root)
+    assert report["ops"] == 1
+    assert not list(build_root.rglob("*.fbmod"))
+    assert sorted(path.name for path in (build_root / "portrait_pack_season_2035").iterdir()) == [
+        "recipe.json", "work"]
