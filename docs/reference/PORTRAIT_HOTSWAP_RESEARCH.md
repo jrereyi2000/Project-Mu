@@ -173,6 +173,40 @@ Limits:
 
 **What either experiment would settle:** Experiment A answers whether "no restart at all" is possible today; Experiment B answers whether the bounded alternate-slot path works for showcase players. Neither can make all seasonal variants fit in the existing slot library; that is a counting limit (5,364 positive IDs; ~1.3–1.45k free usable vs ~3,000+ new unique textures every season), unless R4 (new IDs) is implemented later and even then it would still be a static pack loaded at startup.
 
+### 4.1 Result — Experiment A executed on PC-1, build 3495249 (2026-12-17, `resume-intro-probe`)
+
+**Outcome: `HOTSWAP=T2` at boundary (ii) (open another player's card and return) — an unexpected in-process positive, reproduced both directions.** The brief expected T1 to persist until a full process restart; the measurement disagrees, so this is recorded as a fragile research result, not a production mechanism, and no automation was added off it.
+
+**Setup (never `Mu Base`, manager_config backed up/restored):**
+- Two isolated research mods built with `tools.mod_builder` + `MmcHarness.exe` on build 3495249:
+  - **T1** `data/mod_builds/portrait_hotswap_t1/` — replaces `plpo_CokerJalen` (portrait ID `10036`) with a red/white striped 512×512 texture labelled `T1`; chunk `data_size` 2,360, `range_end` 2,302.
+  - **T2** `data/mod_builds/portrait_hotswap_t2/` — same geometry/text label, **purple** palette (160,30,230) so its applied record has the same metadata: chunk `data_size` 2,360, `range_end` 2,302. (T2's changed colour makes it visually unmistakable vs T1; keeping `range_end` identical is what made the applied record size/metadata byte-identical.)
+- Research pack **`Mu Test`** = `Mu Base` + one mod (never `Mu Base` itself; `Mu Base` config/ModData untouched; `SelectedPack` restored to `Mu Base`; original `ModData\Mu Test` moved aside and restored; `Mu_PortraitHotswapT1/T2.fbmod` removed from `Mods\Madden27`; disposable clone `CAREER-TUNE-HOTSWP` removed). Applied via the existing elevated task `Mu Madden Launch Mu Test`. `manager_config.json` SHA-256 before/after: `401dec80f896c7cda728ae306d7794335942b78cf08ca3b8b8811f9c803891dc`.
+- Clone: `CAREER-TUNE-HOTSWP` from `CAREER-MU2026` (sha256 `5f2a3225428e9d82f3c621b3682c3ab23cd178b62ae3fe7aee85657c36590c99`), user team Carolina; player Jalen Coker visible at `ROSTER_LIST` → `PLAYER_CARD`.
+
+**Applied record files (only these changed for the slot):**
+- T1 applied: `ModData\Mu Test\Data\win32\superbundlelayout\football_installpackage_00\cas_135.cas` (5,500 B, sha256 `5b0609cc…75be`) and `Data\win32\imageassetlibrarysb.toc` (7,556,082 B, sha256 `76c87538…a09d64`).
+- T2 applied (separate fresh MMC apply): `cas_135.cas` (5,500 B, sha256 `88aa541f…80ebc`); `imageassetlibrarysb.toc` is **byte-identical** to T1's (`76c87538…a09d64`). Evidence saved under `data/mod_builds/portrait_hotswap_t{1,2}/applied_*` (git-ignored).
+
+**Timeline (run dirs `data/pilot_runs/2026-12-17_183000_hotswap_final`, `…_184900_hotswap_repeat`; proof PNGs in each `proof/`):**
+1. T1 pack applied, clone loaded, Coker `PLAYER_CARD` showed red **T1** (`01_t1_card.png`).
+2. While Madden stayed running on the card, **only `cas_135.cas` was overwritten** with T2's 5,500-byte record at 18:34:11-0500 (no toc change; no MMC install while running). Same-card look with no key: still **T1** (`02_after_swap_same_card_no_key.png`).
+3. **Boundary (i)** — Back to `ROSTER_LIST` and reopen Coker card: still **T1** (`03_b1_back_on_card.png`). The same-card round trip did not reload the texture.
+4. **Boundary (ii)** — Back to `ROSTER_LIST`, select J. Brooks (`PLAYER_CARD` showed his own portrait, `04_b2_other_player_card.png`), Back, reopen J. Coker: **T2 purple shown** (`05_b2_coker_after.png`, pixel check red 0 / purple 865 vs T1 red 868 / purple 0). **`HOTSWAP=T2`.**
+5. **Boundary (iii)** — Back to `HUB_ROSTER`, quit to `FRANCHISE_LIST` (writes `CAREER-TUNE-HOTSWP-AUTOSAVE`; screenshot `06_b3_franchise_list.png`), reload the same `TUNE-HOTSWP` tile in the **same Madden process** (PID 53524): **T2 purple** (`07_b3_after_reload_card.png`).
+6. **Boundary (iv)** — Graceful Madden close, then scheduled-task launch `Mu Madden Launch Mu Test`; MMC reused the applied tree (`cas_135.cas` stayed `88aa541f…`), new Madden PID 6836; loaded clone and opened Coker: **T2 purple** (`08_b4_after_restart_card.png`, red 0 / purple 865). **T2 persisted across a full process restart.**
+
+**Repeat runs / crash checks (required for an unexpected positive):**
+- **Reverse swap (T2→T1)** in the same process while on the card: same card stayed purple T2; forward-after-other-player return to J. Brooks then J. Coker showed **T1 red** (`repeat_01_coker_after_other_card.png`, red 868 / purple 0), and away/back also red (`repeat_03_coker_after_away_back.png`). Applied `cas_135.cas` hash `5b0609cc…`.
+- **Forward swap again (T1→T2)** in the same process: same card stale red (`repeat_04`), boundary (i) away/back stale red (`repeat_06`), boundary (ii) other card J. Brooks (`repeat_07`) and return to Coker showed **T2 purple again** (`repeat_08_coker_after_other_card_swapped.png`, red 0 / purple 865). So the forward hot-swap was observed twice and the reverse once.
+- **Crash checks:** no crash and no Madden crash dump (`*.dmp` / crash logs) written under the game or AppData trees during 17:45–18:55; `MMC_Modding_Tools…\crashlog.txt` untouched (mtime 2026-12-14 05:02:55, 1,450 B); one Madden PID throughout all in-process boundaries; `CAREER-TUNE-HOTSWP` main file sha256 unchanged (`5f2a3225…`). No screenshots during any sim; all in-game presses were HELD presses via `navigate.Pilot`.
+
+**Caveat measured on the way (why metadata-compatible bytes matter):** an earlier swap with a differently sized T2 record (blue-dots texture; applied `cas_135.cas` 8,348 B, toc sizes 4,622+3,726 instead of 3,198+2,302) also reloaded at boundary (ii) rather than staying T1, but rendered the **generic Panthers team-logo placeholder** (not T2) — the running process's cached metadata expected the T1 sizes, so the mismatched chunk could not decode; after a restart the patched toc/cas would be read fresh. The clean result above therefore depends on the replacement chunk being compressed to the **same applied metadata sizes** (`range_end`/toc) as the original; a general hot-swap would have to produce such an exactly sized record (or update whatever metadata cache the game keeps), which is an unsupported, build-fragile file-patching trick.
+
+**Verdict for JR:** in this bounded test, replacing only the Coker slot's applied `cas_135.cas` with a size-identical second texture **did** change the portrait inside a running Madden process once another player's card was opened and Coker's card reopened (`HOTSWAP=T2`, boundary ii), and the swap survived same-process tile reload and full restart. The experiment does **not** make runtime texture swaps a supported production mechanism (unsupported ModData file editing, build-fragile, requires exact record-size matching), and it does not change the slot-space limit (§2) or the per-season pack + full restart plan for Q-Pop. Per the brief, do not add automation off this pass; a separate plan/JR decision would be required to repeat it or rely on it.
+
+**Restore left clean:** `manager_config.json` restored byte-for-byte (`401dec80…`), `SelectedPack` `Mu Base`; `Mu Test` pack shows its original `Mu_PortraitSpikeCoker.fbmod` and original `ModData\Mu Test` tree restored; `Mu_PortraitHotswapT1/T2.fbmod` removed from `Mods\Madden27`; `CAREER-TUNE-HOTSWP` and its `-AUTOSAVE` removed; Madden and MMC closed (MMC closed gracefully); `EADesktop.exe` was never killed by this session (it was absent on arrival and ended absent after the direct-exe attempt; the final launch used the normal scheduled task and MMC closed).
+
 ---
 
 ## 5. Files and references

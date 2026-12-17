@@ -213,6 +213,24 @@ Game state is decoded separately from `PROG` (`pipeline/ingame_resume.py:198-215
 
 **Flag for `resume-intro-probe`: there is no phase, segment, broadcast or network identifier field in `INGAME-RESUMEDATA`.** The only header discriminator is `mode` (`0x42–0x82`, read at `pipeline/ingame_resume.py:132`; in the 13 snapshots `Ultimate Career` ×12 and `Exhibition` ×1), with `written` (`0x16`) and `build` (`0x22`) the only other header fields (`pipeline/ingame_resume.py:130-137`); bytes `0x0–0x142` contain no other strings. `PRES` carries presentation strings (e.g. `No Show`, `Not In Booth`, `Pass`) and `SCOR` carries scoring-summary strings, but neither is a game-phase/segment/broadcast/network identifier and neither is decoded by `summarize()`. The resume record therefore cannot itself say whether it was written during the intro, pregame or live play; the earliest 2 snapshots have no `PLRS`/`EVTS`/`DRIV` maps while the later 11 do, and `ADIO`/`FDGS` are empty in all 13.
 
+### 5.5 `INGAME-RESUMEDATA` vs network pre-game intro timing probe — BLOCKED (no network-intro pack on build 3495249, PC-1, 2026-12-17)
+
+**Outcome: Task 1 blocked before any timing test, per the brief's own rule ("if no pack on this build carries network intros, say so plainly and report it as a blocker rather than guessing").** No `INGAME-RESUMEDATA` timeline was measured and no Task 2 frozen-record relaunch was run. Task 3 (portrait hot-swap Experiment A) was executed independently and is recorded in `PORTRAIT_HOTSWAP_RESEARCH.md` §4.1.
+
+**What was checked, read-only, on PC-1 at build 3495249** (`MmcHarness.exe info`: `game_build = cache_build = 3495249`, fingerprint `343073c30899681b4b3abb55820c6d7968178361`):
+
+| check | finding |
+|---|---|
+| Live MMC selection (`/mnt/c/Users/jrere/AppData/Local/MMC/manager_config.json`, SHA-256 `401dec80…891dc` before and after the session) | `Games.Madden27.Options.SelectedPack = "Mu Base"`. |
+| `Mu Base` pack | 70 entries / 19 enabled; none matches `^m27_(fox|cbs|snf|mnf|tnf)_presentation` (all five upstream presentation mods are `False`), no network-intro mod enabled. |
+| `Mu Test` pack | 71 entries / 20 enabled (Mu Base + `Mu_PortraitSpikeCoker.fbmod`); no presentation/intro mod enabled. |
+| Research packs in the config | `Mu Research Dynamic CBS FOX v41`, `Mu CBS Presentation Source`, `Mu Fox Presentation Source` and similar names list old `m27_*_presentation_mod_2.3*` / `Mu_DynamicCbsFoxScorebugsResearch` entries, but none has an applied `ModData` tree, and those upstream mods are build-3468304 artifacts that the owned-presentation plan records as broken/refused since 3487906 (`OWNED_PRESENTATION_MOD_PLAN.md` S1–S2; `DYNAMIC_PRESENTATION_PRODUCTION.md` §3). Launching them on 3495249 was not attempted and would be guessing. |
+| Applied `ModData` trees on disk | only `Default`, `HudFranchiseNative`, `Mu Base`, `Mu Bench`, `Mu Faces`, `Mu Test`, `Mu Tune`. `HudFranchiseNative` holds four Dec-7 research overlays (`Mu_PrimetimeGraphicsBrandedResearch`, `Mu_PrimetimeBrandingQuarterResearch`, `Mu_Halftime_One_Shot_Probe` v0.41, `Mu_HalftimeOutroMarker` v0.43) from the prior build, not a five-network pre-game intro stack. |
+| Owned production presentation mod | `data/presentation/production.json` is `mode: "packs"`; `Mu_Presentation.fbmod` does not exist; `data/mod_builds/mu_presentation/build_receipt.json` is `status: "refused"` (P1 live build/first acceptance still owed per `DYNAMIC_PRESENTATION_PRODUCTION.md` §3/§5). The owned manifest is the one that carries the network-specific opening stack (5-network opens, `prg_sizzle_flow_p` pregame flow). |
+| Desk finding relevant to Task 2 if unblocked | §5.4 above: `INGAME-RESUMEDATA` has no phase, segment, broadcast or network identifier field; the only header discriminator is `mode` (`Ultimate Career` / `Exhibition`). |
+
+**Blocker for JR:** there is no pack installed on build 3495249 that carries network-specific pre-game intros, so the intro frames cannot be produced for a before/at-kickoff correlation. Unblock by first having a network-intro pack built/installed on 3495249 (the owned P1 `Mu_Presentation.fbmod` live build + P2 Seat-1 acceptance, or a rebuilt/verified research intro stack on 3495249), then re-running this probe unchanged: clone `CAREER-TUNE-*`, start a game, record the pre-game, poll `INGAME-RESUMEDATA` tightly with timestamps, correlate.
+
 ---
 
 ## 6. Anti-cheat, ToS and ban risk
