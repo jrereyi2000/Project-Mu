@@ -103,8 +103,10 @@ and launch; these are the contract):
        persona_id, revision, snapshot, result}; 403 for an offer of a team that isn't one of the user teams, 404 when
        the offer or its receipt doesn't exist.
   POST /{abbr}/offers {player_id, years (1-5), total_value, bonus=0, guaranteed=0} -> NegotiationResponse. Scored
-       with offer_utility (projected role from the roster, OC/DC scheme fit, team record and direction) and
-       acceptance; stored in contract_offers (kind FREE_AGENT, from_user true, status ACCEPTED|REJECTED|COUNTERED,
+       with offer_utility (projected role from the roster, team record and direction; S_scheme stays the engine's
+       neutral 0.5 because neither engine builder passes `scheme_fit`, and the team dict carries the report card's
+       `facility_grades` without the `facility_score` composite, matching transactions_engine.plan_offers and the
+       FA wave / street / UDFA paths, T-40 option A) and acceptance; stored in contract_offers (kind FREE_AGENT, from_user true, status ACCEPTED|REJECTED|COUNTERED,
        counter JSON). Not a signing: no move is queued. 409 when he isn't a free agent, the first-year cap hit doesn't
        fit the cap room, or the active roster is full.
   GET  /{abbr}/contracts/expiring -> {team, season, week, players: [{player_id, name, position, overall|null,
@@ -114,6 +116,8 @@ and launch; these are the contract):
        contract year 3 or 4)}}]}: every active contract that expires at the league year or may be extended; expiring
        first, then by overall.
   POST /{abbr}/contracts/{player_id}/propose {years, total_value, bonus=0, guaranteed=0} -> NegotiationResponse.
+       Scored with offer_utility/acceptance carrying team_context's facility_score and facility_grades, matching
+       personality_contract_context.evaluate_voluntary_contract (T-40); S_scheme is the engine's neutral 0.5.
        409 when not extension-eligible. Stored in contract_offers (RESIGN for an expiring deal, else EXTENSION,
        from_user true); no move is queued.
   POST /{abbr}/contracts/{player_id}/restructure-preview {amount} -> {player_id, amount, max_amount (90% of this
@@ -1155,21 +1159,28 @@ def policy_inputs(cur, ctx: dict, p: dict, current_team_id) -> Optional[dict]:
             "activation_source": activation["source"]}
 
 
-def _score(cur, ctx, p, years, total, bonus, guaranteed, teammates, inputs=None, extra=None):
+def _score(cur, ctx, p, years, total, bonus, guaranteed, teammates, inputs=None, extra=None, *, kind=None):
     """(utility, decision, counter, depth, bar) for offer_utility / acceptance. inputs: policy_inputs(...) or None
-    (the original path). extra, a dict, receives team, market, offer, player and the acceptance trace."""
+    (the original path). extra, a dict, receives team, market, offer, player and the acceptance trace.
+
+    Facility input parity (T-40, JR option A 2026-12-17): a FREE_AGENT offer matches the engine's FA wave /
+    street / UDFA team dicts (`transactions_engine.plan_offers` / `market_needs`) with the eight
+    `facility_grades` and NO `facility_score` composite, so base S_org stays contention-only as on the CPU path;
+    a RESIGN / EXTENSION offer matches `personality_contract_context.evaluate_voluntary_contract` with both
+    `facility_score` and `facility_grades`. S_scheme stays the engine's NEUTRAL (no `scheme_fit` key): neither
+    engine builder supplies one (T-40 F3)."""
     T = ctx["T"]
     market = market_fit(cur, ctx["season"])
     tc = team_context(cur, ctx["team"]["id"], ctx["season"])
-    scheme = team_scheme(cur, ctx["team"]["id"], ctx["season"])
     player = fa_player(p, ctx["season"], T)
     depth = projected_depth(p, teammates)
     games = tc["wins"] + tc["losses"]
     team = {"team_id": ctx["team"]["id"], "win_pct": tc["wins"] / games if games else None,
             "popularity_index": tc["popularity_index"], "direction": tc["direction"],
-            "facility_score": tc.get("facility_score"), "facility_grades": tc.get("facility_grades"),
-            "projected_depth": {p["player_id"]: depth},
-            "scheme_fit": {p["player_id"]: scheme_fit_value(p, scheme)}}
+            "facility_grades": tc.get("facility_grades"),
+            "projected_depth": {p["player_id"]: depth}}
+    if kind != "FREE_AGENT":
+        team["facility_score"] = tc.get("facility_score")
     offer = {"team_id": ctx["team"]["id"], "player_id": p["player_id"], "years": years, "total_value": total,
              "bonus": bonus, "guaranteed": guaranteed, "projected_depth": depth}
     if market is None or not player["group"]:
@@ -1486,7 +1497,7 @@ def make_offer(abbr: str, body: OfferIn):
         inputs = policy_inputs(cur, ctx, p, None)          # a free agent has no current team
         extra = {}
         score, decision, counter, depth, bar = _score(cur, ctx, p, body.years, body.total_value, body.bonus,
-                                                      body.guaranteed, teammates, inputs, extra)
+                                                      body.guaranteed, teammates, inputs, extra, kind="FREE_AGENT")
         stale = stale_preview(body.expected_fingerprint, score, decision, bar, counter)
         if stale is not None:
             return stale
@@ -1584,7 +1595,7 @@ def propose(abbr: str, player_id: int, body: ProposeIn):
         inputs = policy_inputs(cur, ctx, p, ctx["team"]["id"])
         extra = {}
         score, decision, counter, depth, bar = _score(cur, ctx, p, body.years, body.total_value, body.bonus,
-                                                      body.guaranteed, teammates, inputs, extra)
+                                                      body.guaranteed, teammates, inputs, extra, kind=kind)
         stale = stale_preview(body.expected_fingerprint, score, decision, bar, counter)
         if stale is not None:
             return stale
