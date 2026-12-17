@@ -1,0 +1,653 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mu Canon — timeline UI wireframe</title>
+<!--
+  Canon Timeline UI — clickable wireframe (docs/not_started, canon-ui, 2026-12-17).
+  Self-contained: no external JS/CSS. Open this file in a browser.
+  Every view on screen is rendered from the MANIFEST below by a generic block
+  registry; nothing is hardcoded per view. Data is real canon copied from
+  docs/canonical_profiles as of 2026-12-17; anything invented for the demo
+  is tagged PLACEHOLDER on screen.
+  Spec: CANON_TIMELINE_UI_SPEC.md. Backend: CANON_TIMELINE_UI_BACKEND_CONTEXT.md.
+-->
+<style>
+:root{
+  --ink:#101114;--charcoal:#1b1d21;--paper:#f4f3f0;--white:#fff;--red:#e31837;--red-text:#c4162f;
+  --g100:#e7e5e0;--g300:#c2c0bb;--muted:#5c5d63;
+  --s-fixed:#e31837;--s-spec:#101114;--s-planned:#2f62c9;--s-tbd:#a86a00;--s-draft:#6d6e73;
+  --s-invented:#7a45b8;--s-approved:#1d7f47;--s-review:#a86a00;--s-placeholder:#d14f9a;
+  --font:"Archivo","Helvetica Neue",Arial,sans-serif;--mono:"Roboto Mono",ui-monospace,Menlo,monospace;
+  --r:2px;--gap:14px;
+}
+*{box-sizing:border-box}
+body{margin:0;font-family:var(--font);background:var(--paper);color:var(--ink);font-size:14px}
+button{font:inherit;cursor:pointer}
+a{color:inherit}
+.cn-top{height:52px;display:flex;align-items:center;gap:12px;padding:0 16px;background:var(--ink);color:#fff;position:sticky;top:0;z-index:20}
+.cn-brand{font-weight:800;letter-spacing:.06em;display:flex;align-items:center;gap:8px}
+.cn-brand i{display:inline-block;width:10px;height:22px;background:var(--red);transform:skewX(-14deg)}
+.cn-brand small{font:600 10px var(--mono);opacity:.6;letter-spacing:.12em}
+.cn-top .sp{flex:1}
+.cn-btn{background:transparent;border:1px solid #3a3d44;color:#fff;padding:6px 10px;border-radius:var(--r);font:600 11px var(--mono);letter-spacing:.06em}
+.cn-btn:hover,.cn-btn:focus-visible{border-color:#fff;outline:none}
+.cn-btn.red{background:var(--red);border-color:var(--red)}
+.cn-live{font:600 10px var(--mono);letter-spacing:.1em;display:flex;align-items:center;gap:6px}
+.cn-live b{width:8px;height:8px;border-radius:50%;background:#2ecc71;display:inline-block;box-shadow:0 0 0 0 #2ecc71;animation:pulse 2s infinite}
+@keyframes pulse{70%{box-shadow:0 0 0 6px transparent}}
+@media (prefers-reduced-motion:reduce){.cn-live b{animation:none}}
+select.cn-btn{background:var(--charcoal)}
+.cn-shell{display:grid;grid-template-columns:220px 1fr;min-height:calc(100vh - 52px)}
+.cn-rail{background:var(--charcoal);color:#d7d6d2;padding:12px 0;position:sticky;top:52px;height:calc(100vh - 52px);overflow:auto}
+.cn-rail h6{margin:14px 16px 6px;font:600 10px var(--mono);letter-spacing:.14em;color:#8b8d93}
+.cn-rail a{display:flex;justify-content:space-between;padding:8px 16px;text-decoration:none;border-left:3px solid transparent}
+.cn-rail a:hover{background:#25282d}
+.cn-rail a.on{border-left-color:var(--red);background:#25282d;color:#fff;font-weight:700}
+.cn-rail a em{font:600 10px var(--mono);font-style:normal;color:#8b8d93}
+.cn-main{padding:18px 22px 60px;min-width:0}
+.cn-vhead{display:flex;align-items:flex-end;gap:12px;margin-bottom:14px;border-bottom:2px solid var(--ink);padding-bottom:10px}
+.cn-vhead h1{margin:0;font-size:28px;font-weight:800;letter-spacing:-.01em}
+.cn-vhead p{margin:0;color:var(--muted);font-size:13px}
+.cn-crumb{font:600 10px var(--mono);letter-spacing:.12em;color:var(--muted)}
+.cn-grid{display:grid;grid-template-columns:repeat(12,1fr);gap:var(--gap)}
+.cn-block{background:#fff;border:1px solid var(--g100);border-radius:var(--r);min-width:0;display:flex;flex-direction:column}
+.cn-block.flash{animation:flash 1.6s}
+@keyframes flash{0%{box-shadow:0 0 0 3px var(--red)}100%{box-shadow:0 0 0 0 transparent}}
+.cn-bh{display:flex;align-items:center;gap:8px;padding:9px 12px;border-bottom:1px solid var(--g100)}
+.cn-bh h3{margin:0;font-size:12px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;flex:1}
+.cn-bh .src{font:500 10px var(--mono);color:var(--muted)}
+.cn-bb{padding:12px;overflow:auto}
+.cn-chip{display:inline-flex;align-items:center;gap:4px;font:700 10px var(--mono);letter-spacing:.06em;padding:2px 6px;border-radius:var(--r);border:1px solid currentColor;white-space:nowrap}
+.cn-chip::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.cn-tag{display:inline-block;font:600 10px var(--mono);background:var(--g100);padding:2px 5px;margin:0 3px 3px 0;border-radius:var(--r)}
+table.cn-t{width:100%;border-collapse:collapse;font-size:13px}
+.cn-t th{text-align:left;font:700 10px var(--mono);letter-spacing:.08em;color:var(--muted);border-bottom:1px solid var(--g300);padding:6px 6px;position:sticky;top:0;background:#fff}
+.cn-t td{border-bottom:1px solid var(--g100);padding:6px;vertical-align:top}
+.cn-t tr.click:hover td{background:#faf9f6;cursor:pointer}
+.cn-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(var(--cw,200px),1fr));gap:10px}
+.cn-card{border:1px solid var(--g100);border-left:4px solid var(--sc,var(--g300));padding:10px;border-radius:var(--r);background:#fff;cursor:pointer;text-align:left}
+.cn-card:hover,.cn-card:focus-visible{border-color:var(--ink);outline:none}
+.cn-card h4{margin:0 0 4px;font-size:14px}
+.cn-card p{margin:4px 0 0;font-size:12px;color:var(--muted);line-height:1.35}
+.cn-card .meta{font:600 10px var(--mono);color:var(--muted);letter-spacing:.06em}
+.cn-av{width:44px;height:44px;border-radius:50%;background:var(--charcoal);color:#fff;display:grid;place-items:center;font-weight:800;overflow:hidden;flex:0 0 44px}
+.cn-av img{width:100%;height:100%;object-fit:cover}
+.cn-row{display:flex;gap:10px;align-items:center}
+.cn-filters{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;align-items:center}
+.cn-filters button{border:1px solid var(--g300);background:#fff;padding:3px 8px;font:600 10px var(--mono);border-radius:var(--r)}
+.cn-filters button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+/* timeline */
+.cn-tl{position:relative;min-width:var(--tlw,900px)}
+.cn-tl-axis{display:grid;grid-template-columns:120px 1fr;font:600 10px var(--mono);color:var(--muted)}
+.cn-tl-years{position:relative;height:20px;border-bottom:1px solid var(--g300)}
+.cn-tl-years span{position:absolute;transform:translateX(-50%)}
+.cn-tl-lane{display:grid;grid-template-columns:120px 1fr;border-bottom:1px solid var(--g100);min-height:66px}
+.cn-tl-lane>b{font-size:12px;padding:12px 6px}
+.cn-tl-track{position:relative}
+.cn-tl-ev{position:absolute;top:8px;transform:translateX(-6px);background:none;border:0;padding:0;display:flex;align-items:center;gap:4px;font-size:11px;white-space:nowrap;max-width:180px}
+.cn-tl-ev i{width:12px;height:12px;border:2px solid var(--sc);background:#fff;transform:rotate(45deg);flex:0 0 12px}
+.cn-tl-ev.solid i{background:var(--sc)}
+.cn-tl-ev span{overflow:hidden;text-overflow:ellipsis;background:rgba(255,255,255,.85);padding:0 2px}
+.cn-tl-ev:hover span,.cn-tl-ev:focus-visible span{background:var(--ink);color:#fff;outline:none}
+.cn-tl-ev.nolabel span{display:none}.cn-tl-ev.nolabel:hover span,.cn-tl-ev.nolabel:focus-visible span{display:inline;position:relative;z-index:2}
+.cn-tl-span{position:absolute;top:2px;height:4px;background:var(--sc);opacity:.35}
+/* board */
+.cn-board{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(150px,1fr);gap:8px;overflow:auto}
+.cn-col{background:var(--paper);padding:6px;border-radius:var(--r);min-height:80px}
+.cn-col h5{margin:2px 2px 6px;font:700 10px var(--mono);letter-spacing:.1em;color:var(--muted)}
+.cn-col .cn-card{margin-bottom:6px;width:100%}
+/* fact box */
+.cn-fact{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px}
+.cn-fact div{border-top:2px solid var(--ink);padding-top:4px}
+.cn-fact b{display:block;font-size:22px;font-weight:800}
+.cn-fact span{font:600 10px var(--mono);color:var(--muted);letter-spacing:.08em}
+.cn-score{display:grid;grid-template-columns:1fr repeat(4,32px) 44px;font:600 12px var(--mono);margin-top:10px}
+.cn-score>*{padding:4px;border-bottom:1px solid var(--g100);text-align:center}
+.cn-score>:nth-child(6n+1){text-align:left}
+/* markdown */
+.cn-md h4{margin:10px 0 4px}.cn-md p{margin:6px 0;line-height:1.45}.cn-md blockquote{margin:8px 0;border-left:3px solid var(--red);padding-left:10px;color:var(--muted)}
+/* phone */
+.cn-phone{max-width:320px;margin:0 auto;background:var(--ink);border-radius:28px;padding:14px 10px;color:#fff}
+.cn-phone .scr{background:#fff;color:var(--ink);border-radius:18px;padding:10px;min-height:220px}
+.cn-bub{max-width:80%;padding:6px 10px;border-radius:14px;margin:6px 0;font-size:13px}
+.cn-bub.in{background:var(--g100)}.cn-bub.out{background:#2f62c9;color:#fff;margin-left:auto}
+.cn-bub small{display:block;font:600 9px var(--mono);opacity:.7}
+/* comments */
+.cn-cm{border-left:2px solid var(--g300);padding:4px 0 6px 10px;margin-bottom:8px}
+.cn-cm b{font-size:12px}.cn-cm span{font:500 10px var(--mono);color:var(--muted);margin-left:6px}
+.cn-cm p{margin:3px 0 0;font-size:13px}
+textarea,input[type=text]{width:100%;font:13px var(--font);border:1px solid var(--g300);border-radius:var(--r);padding:6px}
+/* drawer + palette + manifest */
+.cn-drawer{position:fixed;top:52px;right:0;bottom:0;width:min(440px,100%);background:#fff;border-left:2px solid var(--ink);transform:translateX(100%);transition:transform .18s;z-index:30;display:flex;flex-direction:column}
+.cn-drawer.open{transform:none}
+@media (prefers-reduced-motion:reduce){.cn-drawer{transition:none}}
+.cn-dh{padding:12px 14px;border-bottom:1px solid var(--g100);display:flex;gap:8px;align-items:flex-start}
+.cn-dh h2{margin:0;font-size:20px;flex:1}
+.cn-db{padding:14px;overflow:auto;flex:1}
+.cn-kv{display:grid;grid-template-columns:110px 1fr;gap:4px 10px;font-size:13px;margin:8px 0 14px}
+.cn-kv dt{font:600 10px var(--mono);color:var(--muted);letter-spacing:.06em;padding-top:2px}
+.cn-kv dd{margin:0}
+.cn-x{background:none;border:0;font-size:20px;line-height:1}
+.cn-actions{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+.cn-actions button{border:1px solid var(--ink);background:#fff;padding:5px 9px;font:700 10px var(--mono);border-radius:var(--r)}
+.cn-actions button.pri{background:var(--ink);color:#fff}
+.cn-actions button:disabled{opacity:.35;cursor:not-allowed}
+.cn-ov{position:fixed;inset:0;background:rgba(16,17,20,.55);display:none;z-index:40;align-items:flex-start;justify-content:center;padding-top:9vh}
+.cn-ov.open{display:flex}
+.cn-pal{width:min(620px,94vw);background:#fff;border-radius:var(--r);overflow:hidden}
+.cn-pal input{border:0;border-bottom:2px solid var(--ink);font-size:18px;padding:14px;border-radius:0}
+.cn-pal ul{list-style:none;margin:0;padding:0;max-height:50vh;overflow:auto}
+.cn-pal li{padding:9px 14px;display:flex;gap:8px;align-items:center;cursor:pointer}
+.cn-pal li.on,.cn-pal li:hover{background:var(--paper)}
+.cn-pal li em{font:600 10px var(--mono);font-style:normal;color:var(--muted);margin-left:auto}
+.cn-man{width:min(980px,96vw);background:#fff;border-radius:var(--r);display:grid;grid-template-columns:1fr 280px;max-height:84vh}
+.cn-man textarea{font:12px/1.45 var(--mono);height:62vh;border:0;border-right:1px solid var(--g100);resize:none;padding:12px}
+.cn-man aside{padding:12px;overflow:auto;font-size:12px}
+.cn-man aside code{font:11px var(--mono);background:var(--g100);padding:1px 3px}
+.cn-toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 14px;border-left:4px solid var(--red);font-size:13px;z-index:50;display:none;max-width:90vw}
+.cn-log{font:11px/1.5 var(--mono);color:var(--muted);max-height:180px;overflow:auto}
+.cn-log b{color:var(--ink)}
+.cn-graph svg{width:100%;height:auto}
+.cn-graph text{font:600 11px var(--font)}
+.cn-matrix td,.cn-matrix th{text-align:center}
+.cn-matrix td:first-child{text-align:left}
+.cn-ph{outline:2px dashed var(--s-placeholder);outline-offset:-2px}
+.cn-empty{color:var(--muted);font-style:italic;font-size:12px}
+.cn-err{color:var(--red-text);font:12px var(--mono)}
+@media (max-width:1100px){.cn-grid{grid-template-columns:repeat(6,1fr)}.cn-block{grid-column:span 6!important}}
+@media (max-width:760px){.cn-shell{grid-template-columns:1fr}.cn-rail{position:static;height:auto;display:flex;overflow:auto;padding:0}.cn-rail h6{display:none}.cn-rail a{white-space:nowrap;border-left:0;border-bottom:3px solid transparent}.cn-rail a.on{border-bottom-color:var(--red)}.cn-man{grid-template-columns:1fr}.cn-top .hide-s{display:none}}
+:focus-visible{outline:2px solid var(--red);outline-offset:2px}
+</style>
+</head>
+<body>
+<header class="cn-top">
+  <div class="cn-brand"><i></i>MU · CANON <small>TIMELINE WORKSPACE · WIREFRAME</small></div>
+  <div class="sp"></div>
+  <button class="cn-btn" id="btnSearch" title="Search / command palette (Ctrl/Cmd+K)">⌘K SEARCH</button>
+  <button class="cn-btn hide-s" id="btnManifest" title="Edit the view manifest">{ } MANIFEST</button>
+  <button class="cn-btn red" id="btnSim" title="Simulate a live update from an agent">▶ SIMULATE UPDATE</button>
+  <label class="cn-live hide-s"><b></b><span id="liveTxt">LIVE · v1</span></label>
+  <select class="cn-btn" id="role" title="Acting as (wireframe only; real authority is server-held)">
+    <option value="jr">JR (showrunner)</option><option value="agent">agent: canon-timeline</option><option value="writer">writer (read + comment)</option>
+  </select>
+</header>
+<div class="cn-shell">
+  <nav class="cn-rail" id="rail" aria-label="Views"></nav>
+  <main class="cn-main" id="main" tabindex="-1"></main>
+</div>
+<aside class="cn-drawer" id="drawer" aria-label="Detail"></aside>
+<div class="cn-ov" id="ovPal"><div class="cn-pal" role="dialog" aria-label="Search"><input type="text" id="palIn" placeholder="Search people, events, weeks, scenes, views… or type > for commands" autocomplete="off"><ul id="palList"></ul></div></div>
+<div class="cn-ov" id="ovMan"><div class="cn-man" role="dialog" aria-label="Manifest editor">
+  <textarea id="manText" spellcheck="false" aria-label="Manifest JSON"></textarea>
+  <aside>
+    <h3 style="margin-top:0">View manifest</h3>
+    <p>Every view and panel on screen comes from this JSON. Edit it and press <b>Apply</b>: the surface re-renders with no code change. Try changing a <code>span</code>, reordering <code>blocks</code>, or adding:</p>
+    <pre style="white-space:pre-wrap;font:11px var(--mono);background:var(--paper);padding:6px">{"id":"x","type":"table",
+ "title":"PLANNED events",
+ "query":{"type":"event",
+  "where":{"status":"PLANNED"}},
+ "props":{"columns":
+  ["date","title","who"]},
+ "span":6}</pre>
+    <p>Block types: <span id="typeList"></span></p>
+    <div class="cn-actions"><button class="pri" id="manApply">APPLY</button><button id="manReset">RESET</button><button id="manClose">CLOSE</button></div>
+    <div id="manErr" class="cn-err"></div>
+  </aside>
+</div></div>
+<div class="cn-toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+"use strict";
+/* ============================================================
+   1. CANON DATA — real records from docs/canonical_profiles (2026-12-17).
+   One flat entity list; every entity has id, type, title, status, and
+   free-form fields. Renderers never assume a fixed schema per view.
+   ============================================================ */
+const IMG = (slug, label) => `../canonical_profiles/appearances/characters/${slug}/previews/${slug}_${label}.webp`;
+const SRC = {
+  tl:"canonical_profiles/timeline.md", fc:"series/FUTURE_CANON.md", rel:"relationships.md", reg:"cast/REGISTRY.md",
+  ra:"series/ROMANCE_ARCS.md", cc:"series/COLLEGE_CASTS.md", ni:"series/NAME_INDEX.md", ulm:"series/2028/ulm-cast.md",
+  book:"series/2028/book.md", w01:"series/2028/beats/W01.md", led:"series/2028/canon/LEDGER.md", ss:"series/2028/season-summary.md",
+  ph:"state/phone/franklin/weeks/2028-W01/packet.md", box:"state/facts/weeks/2028/W01/box.json"
+};
+const ENTITIES = [
+  /* --- people: principals (Tier 3) --- */
+  {id:"person:franklin",type:"person",title:"Ka'Von Franklin",status:"FIXED-JR",tags:["principal","HB","strand A"],img:IMG("franklin","base_20s"),
+   fields:{tier:3,role:"HB",born:"4 Jun 2009",hometown:"Monroe, LA (Neville HS)",college:"LSU walk-on 2027 → UL Monroe 2028 → Oregon 2029–31",nfl:"Draft N (2032), 6th/7th round",personality:"[4,4,5,3,7,9]",profile:"kavon-franklin-hb.md v0.15",aliases:"Deuce · KF2 · K-Von (locker room)"},source:"README.md"},
+  {id:"person:davis",type:"person",title:"Trey'mane Davis",status:"FIXED-JR",tags:["principal","WR","strand B"],img:IMG("davis","base_20s"),
+   fields:{tier:3,role:"WR",born:"3 Oct 2010",hometown:"Rancho Santa Margarita, CA (Santa Margarita HS)",college:"Ohio State 2029–31",nfl:"Draft N (2032), top-five",personality:"[4,7,8,6,4,7]",profile:"treymane-davis-wr.md v0.4",aliases:"Six (2030, planned) · TD · Trey (locker room)"},source:"README.md"},
+  {id:"person:crawford",type:"person",title:"George Crawford",status:"FIXED-JR",tags:["principal","QB","strand C"],img:IMG("crawford","base_20s"),
+   fields:{tier:3,role:"QB",born:"21 Jan 2013",hometown:"Santa Margarita HS (Trinity League)",college:"USC 2031–33",nfl:"Draft N+2 (2034), top-five, Whitfield's first pick",personality:"[3,5,8,4,7,8]",profile:"george-crawford-qb.md v0.4",aliases:"Apollo (proposed) · King George · GC10 · G / Cap"},source:"README.md"},
+  {id:"person:whitfield",type:"person",title:"Marcus Whitfield",status:"FIXED-JR",tags:["principal","HC/GM","strand D"],img:null,
+   fields:{tier:3,role:"Head coach / GM",born:"9 Mar 2004",hometown:"Charlotte, NC (Weddington HS)",college:"Stanford QB 2022–25",nfl:"Carolina HC/GM Jan 2034 at 29",personality:"[4,6,7,6,5,8]",profile:"marcus-whitfield-hc.md v0.2",aliases:"Whit"},source:"README.md"},
+  /* --- romance endgames + Book One cast (tiers from REGISTRY) --- */
+  {id:"person:camila-pruitt",type:"person",title:"Camila Pruitt",status:"PLANNED",tags:["romance","newsroom"],fields:{tier:2,role:"Panthers beat reporter (@CamilaPruitt)",arc:"Franklin endgame, introduced 2032"},source:"cast/camila-pruitt.md"},
+  {id:"person:mariah-laurent",type:"person",title:"Mariah Laurent",status:"PLANNED",tags:["romance"],fields:{tier:2,role:"Oscar-winning actor",arc:"Davis endgame, meet ~2038"},source:"cast/mariah-laurent.md"},
+  {id:"person:amaya",type:"person",title:"Amaya Reed",status:"FIXED-JR",tags:["strand A"],fields:{tier:2,role:"Franklin's girlfriend through ULM",arc:"ends it Jan 2029 over the Oregon transfer"},source:SRC.reg},
+  ...[["tonya","Tonya Franklin","A"],["jerome","Jerome Franklin","A"],["mama-rose","Rose Franklin","A"],["malik","Malik Franklin","A"],["yasira","Yasira Franklin","A"],["uncle-ray","Raymond Baptiste","A"],["smolik","Jaxon Smolik","A"],["westbrook","J.R. Westbrook","A"],["kavanagh","Orlando Kavanagh","A"],["terrell","Terrell Davis","B"],["vanessa","Vanessa Davis","B"],["isaiah-johnson","Isaiah \"Zay\" Johnson","B"],["kameron-ellis","Kameron Ellis","B"],["nana-ruth","Ruth Davis","B"],["julian","Julian Crawford","C"],["sloane","Sloane Crawford","C"],["piper","Piper Crawford","C"],["june","June Crawford","C"]]
+    .map(([s,n,st])=>({id:"person:"+s,type:"person",title:n,status:"INVENTED-DRAFT",tags:["strand "+st,"Book One"],fields:{tier:2,strand:st},source:SRC.reg})),
+
+  /* --- events: master clock + future-canon register --- */
+  ...[
+   ["2004-03-09","Whitfield born, Charlotte","whitfield","FIXED-JR",SRC.tl],
+   ["2009-06-04","Franklin born","franklin","FIXED-JR",SRC.tl],
+   ["2010-10-03","Davis born","davis","FIXED-JR",SRC.tl],
+   ["2013-01-21","Crawford born","crawford","FIXED-JR",SRC.tl],
+   ["2022-08-01","Whitfield QB at Stanford 2022–25","whitfield","FIXED-JR",SRC.tl,"2025-12-31"],
+   ["2027-08-01","Trinity League title game lost 42–35 vs Mater Dei (Davis Jr / Crawford Fr)","davis,crawford","FIXED-JR",SRC.rel],
+   ["2027-08-15","LSU redshirt walk-on, never sees the field","franklin","FIXED-JR",SRC.tl],
+   ["2028-09-02","ULM debut vs Mississippi State: 189 scrimmage yds, only TD, 10–20 loss","franklin","CANON-SPEC",SRC.box],
+   ["2028-09-21","Davis commits to Ohio State","davis","FIXED-JR",SRC.fc],
+   ["2028-10-27","Trinity League title 49–42 — Davis 14–263–4; Crawford 391 pass / 5 TD","davis,crawford","FIXED-JR",SRC.rel],
+   ["2028-12-20","Myrtle Beach Bowl 7–19 vs Charlotte; Heisman runner-up; ULM 10–4","franklin","CANON-SPEC",SRC.ss],
+   ["2029-01-05","Amaya ends it over the Oregon transfer — distance, not a fight","franklin,amaya","FIXED-JR",SRC.fc],
+   ["2029-01-09","Franklin chooses Oregon ($1.60M base + $1.0M trigger pool)","franklin","FIXED-JR",SRC.tl],
+   ["2029-01-12","Davis enrols early at Ohio State","davis","FIXED-JR",SRC.tl],
+   ["2029-09-01","Franklin dates around at Oregon — the serial-dater era","franklin","PLANNED",SRC.fc,"2031-12-31"],
+   ["2029-12-15","Catastrophic knee injury, Oregon sophomore playoffs (game TBD in-sim)","franklin","FIXED-JR",SRC.fc],
+   ["2030-03-01","Junior season lost to rehab","franklin","FIXED-JR",SRC.fc,"2030-12-31"],
+   ["2030-08-01","Davis switches No. 8 → No. 6","davis","PLANNED",SRC.fc],
+   ["2030-10-15","\"Six\" emerges after a scoring run","davis","PLANNED",SRC.fc],
+   ["2030-07-26","Crawford commits to USC","crawford","FIXED-JR",SRC.fc],
+   ["2031-01-10","Crawford enrols at USC","crawford","FIXED-JR",SRC.tl],
+   ["2031-09-01","\"Apollo\" coined at USC; the Archer celebration","crawford","PLANNED",SRC.fc],
+   ["2031-09-02","Crawford's USC year introduces the college crowd (eventual wife among them)","crawford","PLANNED",SRC.ra],
+   ["2032-04-25","Draft N — Davis top-five; Franklin 6th/7th on the medical","davis,franklin","FIXED-JR",SRC.tl],
+   ["2032-09-01","Camila Pruitt introduced on the Panthers beat","franklin,camila-pruitt","PLANNED",SRC.rel],
+   ["2032-01-15","Whitfield OC on a record-setting offense 2032–33 (team TBD-SIM)","whitfield","TBD",SRC.tl,"2033-12-31"],
+   ["2034-01-20","Whitfield hired Carolina HC/GM at 29","whitfield","FIXED-JR",SRC.tl],
+   ["2034-04-24","Draft N+2 — Crawford, Whitfield's first pick (draft/inherit/trade TBD-JR)","crawford,whitfield","TBD",SRC.rel],
+   ["2038-06-01","Davis meets Mariah Laurent (~28)","davis,mariah-laurent","PLANNED",SRC.ra],
+  ].map(([d,t,who,st,src,end],i)=>({id:"event:"+i,type:"event",title:t,status:st,date:d,end:end||null,year:+d.slice(0,4),
+    fields:{who:who.split(",").map(s=>s.trim()),date:d,lane:who.split(",")[0]},source:src})),
+
+  /* --- season 2028: weeks (weeks/W01–W17) + chapters (book.md) --- */
+  ...[
+   [1,"Mississippi State","H",10,20,"The First Fifteen","ULM debut: 189 yards, the only TD","beat v0.3 · in review"],
+   [2,"Tulane","A",41,27,"","Tulane: first win, 318 scrimmage","beat drafted"],
+   [3,"Sam Houston","A",28,31,"","A shootout loss; Dre","beat drafted"],
+   [4,"FCS East","H",38,10,"","A blowout; the room · Davis commits 21 Sep","capture only"],
+   [5,"Coastal Carolina","A",45,16,"","260 and five; national arrival","capture only"],
+   [6,"Southern Miss","H",27,10,"","The phone blows up · Davis turns 18","capture only"],
+   [7,"Georgia Southern","H",58,7,"","58–7; Heisman whispers","capture only"],
+   [8,"Louisiana Tech","H",48,28,"","48–28; national OPOW","capture only"],
+   [9,null,null,null,null,"","Bye · the Trinity League title, Fri 27 Oct","capture only"],
+   [10,"Arkansas State","A",31,36,"","The stumble","capture only"],
+   [11,"Louisiana","H",38,17,"","The rebound","capture only"],
+   [12,"South Alabama","A",24,20,"","44 yards; Jerome","capture only"],
+   [13,"Troy","A",47,7,"","243 receiving; Thanksgiving","capture only"],
+   [14,null,null,null,null,"","Bye · awards build; Tonya's spreadsheet","capture only"],
+   [15,"Appalachian State","H",38,30,"","The finale; the bowl invite","capture only"],
+   [16,null,null,null,null,"","CC week; the quiet","capture only"],
+   [17,"Charlotte","N",7,19,"","Myrtle Beach Bowl; Heisman runner-up","capture only"],
+  ].map(([w,opp,ha,us,them,title,story,stage])=>({id:"week:2028-W"+String(w).padStart(2,"0"),type:"week",
+    title:`W${w} · ${opp?((ha==="A"?"at ":ha==="N"?"vs ":"vs ")+opp):"Bye"}`,
+    status: w===1?"in-review": w<=3?"draft":"captured",
+    fields:{season:2028,week:w,opponent:opp||"—",site:ha==="H"?"home":ha==="A"?"away":ha==="N"?"bowl":"—",
+      result: opp?`${us>them?"W":"L"} ${us}–${them}`:"bye", chapter: title?`Ch. ${w} "${title}"`:`Ch. ${w}`, story, stage},
+    source:`series/2028/weeks/W${String(w).padStart(2,"0")}.md`})),
+
+  /* --- W01 scene cards (beats/W01.md v0.3) --- */
+  ...[
+   [1,"Franklin","The script","Mon 28 Aug, 8:00 a.m.","English 101 lecture hall, then the RB meeting room","to get through the week as a player, not a story","Franklin trusts paper, and this paper says the offense is his",650,"Prof. Adeline Broussard; Kaitlyn Romero; J.R. Westbrook"],
+   [2,"Davis","Out of the frame","Tue 29 Aug, 12:40 p.m.","the main hallway, yearbook shoot","to control how this last season looks, one frame at a time","Davis sees the lens move and starts coaching the photographer",550,"Owen Park (Tier 0); Isaiah Johnson"],
+   [3,"Crawford","The next throw","Thu 31 Aug, 7:15 p.m.","the Crawford kitchen; Julian on TV","to eat, get out of the room, and go to bed early","His last pass in a game that mattered was intercepted; the next is Friday",400,"Sloane; Piper; June; Julian (on screen)"],
+   [4,"Franklin","Four tickets","Thu 31 Aug, 6:30 p.m.","the ULM track after Amaya's conditioning","—","—",500,"Amaya Reed; Keisha Lewis"],
+   [5,"Crawford","The opener","Fri 1 Sep, 7:00 p.m.","Santa Margarita home opener","—","—",500,"—"],
+   [6,"Franklin","39 downs","Sat 2 Sep, 6:00 p.m.","Malone Stadium, Monroe; 19,332","to be the reason they win","He types \"yeah.\" He hasn't.",500,"Jaxon Smolik; Jeremiah Cagnolatti; Julio Madero IV; Ivan Burciaga; J.R. Westbrook"],
+  ].map(([n,pov,t,when,set,want,turn,len,cast])=>({id:"scene:2028-W01-S"+n,type:"scene",title:`S${n} · ${pov}: ${t}`,status:"in-review",
+    fields:{week:"week:2028-W01",n,pov,when,setting:set,want,turn,length:"~"+len+" words",cast},source:SRC.w01})),
+
+  /* --- fact box, phone issue --- */
+  {id:"facts:2028-W01",type:"factbox",title:"W1 box — Mississippi State 20, UL Monroe 10",status:"CANON-SPEC",
+   fields:{week:"week:2028-W01",attendance:"19,332",franklin_rush:"14–82–0 (long 20)",franklin_rec:"5–107–1 (long 62)",scrimmage:"189 on 19 touches",downs:39,game_rating:72,
+     quarters:{home:["UL Monroe",0,7,3,0,10],away:["Mississippi St",3,7,0,10,20]},reader:"cfb_save_reader v4 · DYNASTY-TEMP · read 2026-12-13"},source:SRC.box},
+  {id:"phone:franklin-2028-W01",type:"phone",title:"Franklin — 2028 Week 1 issue",status:"draft",
+   fields:{week:"week:2028-W01",run:"2028-W01-r1",summary:"Nine threads of people who knew him before anybody knew his name — and not one asks about the loss directly.",
+     messages:[{from:"Jerome (dad)",dir:"in",text:"You ate?"},{from:"Ka'Von",dir:"out",text:"yeah"}]},source:SRC.ph},
+
+  /* --- relationships (relationships.md) --- */
+  ...[
+   ["whitfield","crawford","Head coach ↔ franchise QB (destination)","TBD-JR"],
+   ["whitfield","davis","Coach ↔ WR1","TBD-JR"],["whitfield","franklin","Coach ↔ HB","TBD-JR"],
+   ["crawford","davis","Big brother / little brother, Santa Margarita","FIXED-JR"],
+   ["crawford","franklin","QB ↔ HB; can meet in college (2031, Big Ten)","TBD-RTG"],
+   ["davis","franklin","WR ↔ HB; both Big Ten from 2029","TBD-RTG"],
+   ["franklin","camila-pruitt","Slow burn → eventual wife","PLANNED"],
+   ["davis","mariah-laurent","The playboy ↔ the Oscar winner","PLANNED"],
+   ["franklin","amaya","Girlfriend through ULM; ends Jan 2029","FIXED-JR"],
+  ].map(([a,b,bond,st],i)=>({id:"rel:"+i,type:"relationship",title:bond,status:st,fields:{a:"person:"+a,b:"person:"+b,bond},source:SRC.rel})),
+
+  /* --- romance arcs + tropes (ROMANCE_ARCS.md) --- */
+  {id:"arc:franklin",type:"arc",title:"Franklin ↔ Camila — the warm slow burn",status:"PLANNED",fields:{college:"Amaya through ULM; serial relationships at Oregon",nfl:"Continues",endgame:"Camila Pruitt, 2032 intro, slow burn, eventual wife",tropes:["Slow burn","Enemies → begrudging friends → best friends","Forced proximity"]},source:SRC.ra},
+  {id:"arc:davis",type:"arc",title:"Davis ↔ Mariah — the spark and the melt",status:"PLANNED",fields:{college:"Serial dater; college girls → IG models → celebrities",nfl:"The NFL's most infamous playboy",endgame:"Mariah Laurent at ~28 (2038); he quits; loud backlash; power couple",tropes:["Instant spark misread as enemies","She fell first, he fell harder"]},source:SRC.ra},
+  {id:"arc:crawford",type:"arc",title:"Crawford ↔ wife — the half-puzzle",status:"TBD",fields:{college:"USC crowd; multiple girlfriends; on/off",nfl:"Early relationships do not last",endgame:"Already named in the USC seed roster; JR picks at the reveal",tropes:["The half-puzzle","Mutual pining","Friends to lovers"]},source:SRC.ra},
+
+  /* --- world: census buckets, seeds, name pool, nicknames --- */
+  ...[["Team","67","save roster; 51 played in 2028","25"],["Dorm floor","35","invented; ULM freshman floor","18"],["Classes","30","12 professors + 18 students","10"],["Orbit / staff / campus","19","invented; coaching names TBD from the save","7"]]
+    .map(([b,n,note,act],i)=>({id:"census:ulm-2028-"+i,type:"census",title:b,status:"draft",fields:{rows:+n,active:+act,note,school:"ULM 2028"},source:SRC.ulm})),
+  ...[["Terrance Landry","roommate","graphic design; Shreveport; keeps the room dark"],["Chelsea Dupree","RA","nursing; Baton Rouge; runs the floor like a triage nurse"],["Jayla Washington","floor","kinesiology; Monroe; organizes the group chat"],["Brady Thibodeaux","floor","agribusiness; Lafayette; boots by the door"],["Anaís Flores","floor","biology; Houston; talks with the whole face"]]
+    .map(([n,r,l],i)=>({id:"seed:ulm-"+i,type:"seed",title:n,status:"INVENTED-DRAFT",fields:{school:"ULM 2028",bucket:"Dorm floor",role:r,line:l,tier:0},source:SRC.ulm})),
+  ...[["Nate Bloom","roommate","environmental science; keeps the room cold"],["Chris Osei","suitemate","business; knows a guy for everything"],["Riley Chen","down the hall","design student; draws in the lounge at midnight"],["Jordan Alvarez","journalism class","covers the team for the student paper"],["Talia Brooks","campus café","barista; does not know who he is"]]
+    .map(([n,r,l],i)=>({id:"seed:oregon-"+i,type:"seed",title:n,status:"INVENTED-DRAFT",fields:{school:"Oregon 2029–31",bucket:"Franklin seeds",role:r,line:l,tier:0},source:SRC.cc})),
+  {id:"names:pool",type:"namepool",title:"Tier -1 pool (sample)",status:"draft",fields:{male:"Austin · Brett · Bryce · Cameron · Chase · Connor · Damon",female:"Abigail · Alexa · Amber · Andrea · Angela · Anna · Ashley",gulf:"Boudreaux · Thibodeaux · …",log:"empty — no Tier -1 name used yet"},source:SRC.ni},
+  ...[["Franklin","Deuce","KF2","K-Von","approved direction"],["Davis","Six","TD (FIXED-JR)","Trey","planned"],["Crawford","Apollo","King George · GC10","G, later Cap","proposed"]]
+    .map(([c,p,s,l,st],i)=>({id:"nick:"+i,type:"nickname",title:c,status:st==="approved direction"?"approved":st==="planned"?"PLANNED":"draft",fields:{character:c,primary:p,secondary:s,locker:l,ledger_status:st},source:SRC.led})),
+
+  /* --- decisions: open questions for JR (real, from the files) --- */
+  ...[
+   ["W01 chapter title: \"The First Fifteen\" (v0.3) or \"Firsts\" (v0.2)?",SRC.w01,"week:2028-W01"],
+   ["The JSerra opener and its invented lines: approve, or swap?",SRC.w01,"week:2028-W01"],
+   ["Can the 62-yarder be one of the scripted fifteen (INVENTED-DRAFT)?",SRC.w01,"week:2028-W01"],
+   ["Book One's title.",SRC.book,null],
+   ["Does the high-school state playoff run exist in the story?",SRC.book,null],
+   ["\"The flip\": Franklin always-has-a-girlfriend vs Crawford on/off, or a stricter swap?",SRC.ra,"arc:crawford"],
+   ["Exact years: Franklin/Camila together (2034 or 2035?), Davis/Mariah marriage, Crawford's reveal.",SRC.ra,null],
+   ["Does Amaya return later, or does Franklin's endgame stay Camila?",SRC.ra,"person:amaya"],
+   ["Whitfield ↔ Crawford: draft, inherit, or trade?",SRC.rel,"person:crawford"],
+   ["Census size: ULM ~150 / Oregon ~200 / Ohio State ~220 / USC ~250 — accept?",SRC.ulm,null],
+   ["College seeds: keep the names, or change any before they appear?",SRC.cc,null],
+  ].map(([q,src,ref],i)=>({id:"q:"+i,type:"question",title:q,status:"TBD-JR",fields:{about:ref,asked_in:src},source:src})),
+];
+
+/* ============================================================
+   2. STATUS VOCABULARY — one table drives chips, colours, filters.
+   ============================================================ */
+const STATUS = {
+  "FIXED-JR":{c:"--s-fixed",label:"FIXED-JR",solid:true},"CANON-SPEC":{c:"--s-spec",label:"CANON-SPEC",solid:true},
+  "PLANNED":{c:"--s-planned",label:"PLANNED"},"TBD":{c:"--s-tbd",label:"TBD"},"TBD-JR":{c:"--s-tbd",label:"TBD-JR"},"TBD-RTG":{c:"--s-tbd",label:"TBD-RTG"},
+  "INVENTED-DRAFT":{c:"--s-invented",label:"INVENTED-DRAFT"},"draft":{c:"--s-draft",label:"DRAFT"},"captured":{c:"--s-spec",label:"CAPTURED"},
+  "in-review":{c:"--s-review",label:"IN REVIEW"},"approved":{c:"--s-approved",label:"APPROVED",solid:true},"rejected":{c:"--s-fixed",label:"REJECTED"},
+  "PLACEHOLDER":{c:"--s-placeholder",label:"PLACEHOLDER"}
+};
+const chip = s => { const m = STATUS[s]||{c:"--s-draft",label:s}; return `<span class="cn-chip" style="color:var(${m.c})">${esc(m.label)}</span>`; };
+const scol = s => `var(${(STATUS[s]||{c:"--s-draft"}).c})`;
+
+/* ============================================================
+   3. MANIFEST — views and blocks. This is the ONLY place views exist.
+   Blocks name a renderer type, a query over the entity store, and props.
+   ============================================================ */
+const DEFAULT_MANIFEST = {
+  version:1,
+  views:[
+   {id:"timeline",title:"Timeline",group:"Canon",subtitle:"One master clock: principals, eras, gates. FIXED-JR solid; PLANNED/TBD hollow.",blocks:[
+     {id:"tl",type:"timeline",title:"Master clock",query:{type:"event"},props:{laneBy:"lane",lanes:["franklin","davis","crawford","whitfield"],from:2004,to:2039,filters:["FIXED-JR","CANON-SPEC","PLANNED","TBD"],zoom:[[2026,2039],[2004,2039],[2028,2031]]},span:12},
+     {id:"tl-gates",type:"table",title:"Upcoming gates (2029+)",query:{type:"event",where:{year:{gte:2029}},sort:"date"},props:{columns:["date","title","who","status"]},span:8},
+     {id:"tl-kpi",type:"kpi",title:"Register",query:{type:"event"},props:{countBy:"status"},span:4}]},
+   {id:"season-2028",title:"Season 2028",group:"Seasons",subtitle:"Book One · UL Monroe 10–4 · capture complete, beats W1–W3 drafted.",blocks:[
+     {id:"wb",type:"board",title:"Week board",query:{type:"week",sort:"fields.week"},props:{groupBy:"status",columns:["in-review","draft","captured","approved"],card:{sub:"fields.result",body:"fields.story"}},span:12},
+     {id:"wt",type:"table",title:"Capture summary",query:{type:"week",sort:"fields.week"},props:{columns:["fields.week","fields.opponent","fields.site","fields.result","fields.chapter","status"]},span:8},
+     {id:"sm",type:"markdown",title:"The year in one paragraph",props:{source:SRC.ss,md:"A 2-star freshman at UL Monroe became the best freshman in the country: **3,746 scrimmage yards, 40 touchdowns, first-team All-America and the Heisman runner-up**, in a 10–4 season that ended with a bowl loss to Charlotte. The same autumn, the most famous high-school player in America played his last season at Santa Margarita, won the Trinity League title with his sophomore quarterback, and committed to Ohio State.\n> Three distances from the same machine, and a January that sent them in three directions."},span:4}]},
+   {id:"week-review",title:"Week review · W1",group:"Seasons",subtitle:"Chapter 1 \"The First Fifteen\" · beat sheet v0.3 · for JR's approval.",focus:"week:2028-W01",blocks:[
+     {id:"wr-approve",type:"approval",title:"Approval",query:{id:"week:2028-W01"},span:4},
+     {id:"wr-facts",type:"factbox",title:"Facts (save)",query:{type:"factbox",where:{"fields.week":"week:2028-W01"}},span:8},
+     {id:"wr-scenes",type:"cards",title:"Scene cards",query:{type:"scene",where:{"fields.week":"week:2028-W01"},sort:"fields.n"},props:{sub:"fields.when",body:"fields.want",foot:"fields.length",width:240},span:8},
+     {id:"wr-phone",type:"phone",title:"Phone issue",query:{type:"phone",where:{"fields.week":"week:2028-W01"}},span:4},
+     {id:"wr-q",type:"list",title:"Open questions on this week",query:{type:"question",where:{"fields.about":"week:2028-W01"}},span:6},
+     {id:"wr-c",type:"comments",title:"Comments",query:{id:"week:2028-W01"},span:6}]},
+   {id:"cast",title:"Cast",group:"People",subtitle:"Registry tiers 3 → -1. Faces from appearances/; initials where none exist.",blocks:[
+     {id:"c-pr",type:"cards",title:"Principals (Tier 3)",query:{type:"person",where:{"fields.tier":3}},props:{avatar:true,sub:"fields.role",body:"fields.college",foot:"fields.aliases",width:250},span:12},
+     {id:"c-gal",type:"gallery",title:"Appearance previews",props:{items:[["franklin","base_10s"],["franklin","nfl_portrait_20s"],["davis","base_10s"],["davis","nfl_portrait_20s"],["crawford","base_10s"],["crawford","nfl_portrait_30s"]]},span:12},
+     {id:"c-t2",type:"table",title:"Tier 2 — Book One and endgames",query:{type:"person",where:{"fields.tier":2},sort:"title"},props:{columns:["title","tags","fields.role","status"]},span:12}]},
+   {id:"relationships",title:"Relationships & Romance",group:"People",subtitle:"The web, the three arcs, the trope matrix.",blocks:[
+     {id:"r-g",type:"graph",title:"Relationship web",query:{type:"relationship"},props:{nodeType:"person"},span:7},
+     {id:"r-t",type:"table",title:"Edges",query:{type:"relationship"},props:{columns:["fields.a","fields.b","title","status"]},span:5},
+     {id:"r-arcs",type:"cards",title:"The three arcs",query:{type:"arc"},props:{sub:"fields.endgame",body:"fields.college",width:280},span:12},
+     {id:"r-m",type:"matrix",title:"Trope matrix",query:{type:"arc"},props:{rowsFrom:"title",colsFrom:"fields.tropes"},span:12}]},
+   {id:"future",title:"Future canon",group:"Canon",subtitle:"The register of gates — reconciled at each season summary.",blocks:[
+     {id:"f-t",type:"table",title:"Register",query:{type:"event",where:{year:{gte:2028}},sort:"date"},props:{columns:["date","title","who","status","source"],filters:["FIXED-JR","PLANNED","TBD","CANON-SPEC"]},span:12},
+     {id:"f-rec",type:"markdown",title:"2028 reconciliation",props:{source:SRC.ss,md:"**CONFIRMED** — ULM season, bowl, Heisman runner-up · portal and Oregon · Davis to Ohio State · the 49–42 title.\n\n**DEFERRED** — Davis 8→6 and \"Six\" (2030) · Apollo (2031) · Deuce/KF2 (pro era) · King George (NFL).\n\n**PENDING** — the knee (Dec 2029).\n\n**NEW** — the W1 phone issue; the season's awards and rankings."},span:12}]},
+   {id:"world",title:"World & names",group:"World",subtitle:"College casts, the ULM census, Tier 0 seeds, the Tier -1 log.",blocks:[
+     {id:"w-k",type:"kpi",title:"ULM 2028 census",query:{type:"census"},props:{sumField:"fields.rows",labelField:"title"},span:12},
+     {id:"w-ulm",type:"table",title:"ULM dorm floor (sample)",query:{type:"seed",where:{"fields.school":"ULM 2028"}},props:{columns:["title","fields.role","fields.line","status"]},span:6},
+     {id:"w-or",type:"table",title:"Oregon seeds (Franklin, sample)",query:{type:"seed",where:{"fields.school":"Oregon 2029–31"}},props:{columns:["title","fields.role","fields.line","status"]},span:6},
+     {id:"w-np",type:"record",title:"Name index",query:{type:"namepool"},span:12}]},
+   {id:"decisions",title:"Decisions",group:"Work",subtitle:"Everything waiting on JR, with where it was asked.",blocks:[
+     {id:"d-l",type:"table",title:"Open questions",query:{type:"question"},props:{columns:["title","fields.asked_in","status"]},span:8},
+     {id:"d-log",type:"log",title:"Live event log",span:4}]}
+  ]
+};
+
+/* ============================================================
+   4. STORE — entities + manifest + comments; emits change events.
+   In production this is the data adapter (SSE / file watch / HTTP).
+   ============================================================ */
+const LS = "mu-canon-ui-wireframe-v1";
+const store = {
+  entities: ENTITIES.slice(),
+  manifest: JSON.parse(JSON.stringify(DEFAULT_MANIFEST)),
+  comments: {}, approvals: {}, log: [], listeners: [],
+  load(){ try{ const s=JSON.parse(localStorage.getItem(LS)||"{}"); this.comments=s.comments||{}; this.approvals=s.approvals||{}; }catch(e){}
+          if(!this.comments["week:2028-W01"]) this.comments["week:2028-W01"]=[{who:"creative-beats",at:"2026-12-15",text:"v0.3 supersedes v0.2; audit in CREATIVE_AUDIT.md. Five questions at the end of the sheet.",ph:true}]; },
+  save(){ localStorage.setItem(LS, JSON.stringify({comments:this.comments,approvals:this.approvals})); },
+  on(f){ this.listeners.push(f); },
+  emit(evt){ this.log.unshift({at:new Date().toLocaleTimeString(),...evt}); this.listeners.forEach(f=>f(evt)); },
+  get(id){ return this.entities.find(e=>e.id===id); },
+  upsert(e, by){ const i=this.entities.findIndex(x=>x.id===e.id); if(i>=0) this.entities[i]={...this.entities[i],...e}; else this.entities.push(e); this.emit({kind:"entity",id:e.id,by}); },
+  setManifest(m, by){ this.manifest=m; this.emit({kind:"manifest",version:m.version,by}); },
+  status(e){ return (this.approvals[e.id]&&this.approvals[e.id].status)||e.status; }
+};
+
+/* ============================================================
+   5. QUERY — tiny, schema-agnostic. Paths like "fields.week".
+   ============================================================ */
+const path = (o,p) => p.split(".").reduce((a,k)=>a==null?a:a[k], o);
+function val(e,p){ if(p==="status") return store.status(e); if(p==="who") return (e.fields.who||[]).map(w=>(store.get("person:"+w)||{title:w}).title).join(", "); return path(e,p)!==undefined?path(e,p):path(e.fields||{},p); }
+function runQuery(q, extra){
+  if(!q) return [];
+  let r = store.entities.filter(e=>{
+    if(q.id && e.id!==q.id) return false;
+    if(q.type && e.type!==q.type) return false;
+    for(const [k,want] of Object.entries(q.where||{})){
+      const v = val(e,k);
+      if(want && typeof want==="object" && !Array.isArray(want)){ if(want.gte!=null && !(v>=want.gte)) return false; if(want.lte!=null && !(v<=want.lte)) return false; }
+      else if(Array.isArray(want)){ if(!want.includes(v)) return false; }
+      else if(v!==want) return false;
+    }
+    if(extra && extra.status && extra.status.size && !extra.status.has(store.status(e))) return false;
+    return true;
+  });
+  if(q.sort){ r.sort((a,b)=>{ const x=val(a,q.sort), y=val(b,q.sort); return x>y?1:x<y?-1:0; }); }
+  return r;
+}
+
+/* ============================================================
+   6. RENDERER REGISTRY — the generic surface. Add a type here (or, in
+   production, register a plugin) and any manifest can use it.
+   ============================================================ */
+const esc = s => String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const fmt = (e,p) => { const v=val(e,p); if(p==="status") return chip(v); if(p==="fields.a"||p==="fields.b") return esc((store.get(v)||{title:v}).title);
+  if(Array.isArray(v)) return v.map(x=>`<span class="cn-tag">${esc(x)}</span>`).join(""); if(p==="source") return `<span class="cn-tag">${esc(v)}</span>`; return esc(v); };
+const initials = t => t.split(/\s+/).map(w=>w[0]).join("").slice(0,2).toUpperCase();
+const avatar = e => `<div class="cn-av">${e.img?`<img src="${esc(e.img)}" alt="" onerror="this.replaceWith(document.createTextNode('${initials(e.title)}'))">`:initials(e.title)}</div>`;
+const card = (e,p={}) => `<button class="cn-card ${e.status==="PLACEHOLDER"?"cn-ph":""}" style="--sc:${scol(store.status(e))}" data-open="${esc(e.id)}">
+   <div class="cn-row">${p.avatar?avatar(e):""}<div style="min-width:0"><div class="meta">${chip(store.status(e))}</div><h4>${esc(e.title)}</h4>${p.sub?`<div class="meta">${esc(val(e,p.sub))}</div>`:""}</div></div>
+   ${p.body?`<p>${esc(val(e,p.body))}</p>`:""}${p.foot?`<p class="meta">${esc(val(e,p.foot))}</p>`:""}</button>`;
+const filterBar = (b, all) => !all ? "" : `<div class="cn-filters"><span class="meta" style="font:600 10px var(--mono)">FILTER</span>${all.map(s=>`<button data-filter="${b.id}|${s}" class="${(ui.filters[b.id]||new Set()).has(s)?"on":""}">${esc(s)}</button>`).join("")}</div>`;
+
+const RENDERERS = {
+  table(b, rows){ const cols=b.props.columns||["title","status"];
+    return filterBar(b,b.props.filters) + (rows.length?`<table class="cn-t"><thead><tr>${cols.map(c=>`<th>${esc(c.replace("fields.","").toUpperCase())}</th>`).join("")}</tr></thead><tbody>${
+      rows.map(e=>`<tr class="click ${e.status==="PLACEHOLDER"?"cn-ph":""}" data-open="${esc(e.id)}">${cols.map(c=>`<td>${fmt(e,c)}</td>`).join("")}</tr>`).join("")}</tbody></table>`:`<div class="cn-empty">No records match.</div>`); },
+  cards(b, rows){ return rows.length?`<div class="cn-cards" style="--cw:${b.props.width||200}px">${rows.map(e=>card(e,b.props)).join("")}</div>`:`<div class="cn-empty">No records.</div>`; },
+  board(b, rows){ const g=b.props.groupBy||"status"; const cols=b.props.columns||[...new Set(rows.map(e=>val(e,g)))];
+    return `<div class="cn-board">${cols.map(c=>`<div class="cn-col"><h5>${esc(STATUS[c]?STATUS[c].label:c)} · ${rows.filter(e=>val(e,g)===c).length}</h5>${rows.filter(e=>val(e,g)===c).map(e=>card(e,b.props.card||{})).join("")||'<div class="cn-empty">—</div>'}</div>`).join("")}</div>`; },
+  timeline(b, rows){ const p=b.props, z=ui.zoom[b.id]||(p.zoom?p.zoom[0]:[p.from,p.to]), span=z[1]-z[0];
+    const pos = d => { const y=+d.slice(0,4)+(+d.slice(5,7)-1)/12+(+d.slice(8,10)-1)/365; return ((y-z[0])/span*100); };
+    const yrs=[]; const step=span>20?5:span>6?1:1; for(let y=Math.ceil(z[0]/step)*step;y<=z[1];y+=step) yrs.push(y);
+    const zoomBar = `<div class="cn-filters"><span style="font:600 10px var(--mono)">ZOOM</span>${p.zoom.map(r=>`<button data-zoom="${b.id}|${r.join("-")}" class="${z.join("-")===r.join("-")?"on":""}">${r[0]}–${r[1]}</button>`).join("")}</div>`;
+    const lanes = p.lanes.concat([...new Set(rows.map(e=>val(e,p.laneBy)))].filter(l=>!p.lanes.includes(l)));
+    return zoomBar + filterBar(b,p.filters) + `<div class="cn-tl" style="--tlw:${span<4?1400:1000}px"><div class="cn-tl-axis"><span></span><div class="cn-tl-years">${yrs.map(y=>`<span style="left:${(y-z[0])/span*100}%">${y}</span>`).join("")}</div></div>${
+      lanes.map(l=>{ const evs=rows.filter(e=>val(e,p.laneBy)===l && e.year>=z[0]-1 && e.year<=z[1]); const who=store.get("person:"+l);
+        return `<div class="cn-tl-lane"><b>${esc(who?who.title.split(" ").slice(-1)[0]:l)}</b><div class="cn-tl-track">${
+          (()=>{ const last=[-99,-99,-99]; evs.sort((a,b)=>a.date<b.date?-1:1); return evs.map(e=>{ const x=pos(e.date); let r=last.findIndex(lx=>x-lx>=16); const hide=r<0; if(hide) r=last.indexOf(Math.min(...last)); last[r]=x; e._row=r; e._hide=hide; return e; }); })().map(e=>{ const x=pos(e.date); if(x<-1||x>101) return ""; const st=store.status(e); const solid=(STATUS[st]||{}).solid;
+            return (e.end?`<div class="cn-tl-span" style="--sc:${scol(st)};left:${Math.max(0,x)}%;width:${Math.max(0,Math.min(100,pos(e.end))-Math.max(0,x))}%"></div>`:"")+
+            `<button class="cn-tl-ev ${solid?"solid":""} ${e._hide?"nolabel":""} ${st==="PLACEHOLDER"?"cn-ph":""}" style="--sc:${scol(st)};left:${x}%;top:${8+e._row*18}px" data-open="${esc(e.id)}" title="${esc(e.date+" · "+e.title+" · "+st)}"><i></i><span>${esc(e.title)}</span></button>`; }).join("")
+        }</div></div>`; }).join("")}</div>`; },
+  kpi(b, rows){ const p=b.props||{}; let items;
+    if(p.countBy){ const m={}; rows.forEach(e=>{const k=val(e,p.countBy); m[k]=(m[k]||0)+1;}); items=Object.entries(m).map(([k,v])=>[v,k]); }
+    else { items=rows.map(e=>[val(e,p.sumField),val(e,p.labelField)]); items.push([rows.reduce((a,e)=>a+(+val(e,p.sumField)||0),0),"Total"]); }
+    return `<div class="cn-fact">${items.map(([v,k])=>`<div><b>${esc(v)}</b><span>${esc(String(k).toUpperCase())}</span></div>`).join("")}</div>`; },
+  factbox(b, rows){ return rows.map(e=>{ const f=e.fields, q=f.quarters;
+    return `<div class="cn-row" style="justify-content:space-between"><b>${esc(e.title)}</b>${chip(e.status)}</div>
+      <div class="cn-fact" style="margin-top:8px">${[["scrimmage","SCRIMMAGE"],["franklin_rush","RUSH"],["franklin_rec","REC"],["downs","DOWNS"],["game_rating","GAME RATING"],["attendance","ATTENDANCE"]].map(([k,l])=>`<div><b style="font-size:16px">${esc(f[k])}</b><span>${l}</span></div>`).join("")}</div>
+      ${q?`<div class="cn-score"><span>TEAM</span><span>Q1</span><span>Q2</span><span>Q3</span><span>Q4</span><span>F</span>${[q.away,q.home].map(r=>r.map((c,i)=>`<span ${i===5?'style="font-weight:800"':""}>${esc(c)}</span>`).join("")).join("")}</div>`:""}
+      <p class="meta" style="font:500 10px var(--mono);color:var(--muted)">${esc(f.reader)}</p>`; }).join("")||'<div class="cn-empty">No facts captured.</div>'; },
+  phone(b, rows){ return rows.map(e=>`<div class="cn-row" style="justify-content:space-between;margin-bottom:8px">${chip(store.status(e))}<span class="meta" style="font:600 10px var(--mono)">${esc(e.fields.run)}</span></div>
+     <div class="cn-phone"><div class="scr"><div class="meta" style="font:600 10px var(--mono);text-align:center;color:var(--muted)">SAT 2 SEP · 10:04 PM</div>${e.fields.messages.map(m=>`<div class="cn-bub ${m.dir}"><small>${esc(m.from)}</small>${esc(m.text)}</div>`).join("")}<p style="font-size:12px;color:var(--muted)">${esc(e.fields.summary)}</p></div></div>
+     <p style="font-size:11px;color:var(--muted)">Not canon until JR approves. Quoted line is the one the chapter uses.</p>`).join("")||'<div class="cn-empty">No phone issue.</div>'; },
+  markdown(b){ return `<div class="cn-md">${md(b.props.md||"")}</div>`; },
+  list(b, rows){ return rows.length?rows.map(e=>`<div class="cn-row" style="padding:6px 0;border-bottom:1px solid var(--g100);cursor:pointer" data-open="${esc(e.id)}">${chip(store.status(e))}<span>${esc(e.title)}</span></div>`).join(""):'<div class="cn-empty">Nothing open.</div>'; },
+  record(b, rows){ return rows.map(e=>`<dl class="cn-kv">${Object.entries(e.fields).map(([k,v])=>`<dt>${esc(k.toUpperCase())}</dt><dd>${esc(v)}</dd>`).join("")}</dl>`).join(""); },
+  gallery(b){ return `<div class="cn-cards" style="--cw:120px">${b.props.items.map(([s,l])=>`<figure style="margin:0"><div style="aspect-ratio:3/4;background:var(--charcoal);color:#fff;display:grid;place-items:center;overflow:hidden"><img src="${esc(IMG(s,l))}" alt="${esc(s+" "+l)}" style="width:100%;height:100%;object-fit:cover" onerror="this.replaceWith(document.createTextNode('${s.toUpperCase()} · no image'))"></div><figcaption style="font:600 10px var(--mono);color:var(--muted);margin-top:3px">${esc(s+" · "+l)}</figcaption></figure>`).join("")}</div>`; },
+  graph(b, rows){ const ids=[...new Set(rows.flatMap(e=>[e.fields.a,e.fields.b]))]; const W=560,H=360,cx=W/2,cy=H/2;
+    const core=ids.filter(i=>["person:franklin","person:davis","person:crawford","person:whitfield"].includes(i)), rest=ids.filter(i=>!core.includes(i));
+    const P={}; core.forEach((id,i)=>{const a=i/core.length*Math.PI*2-Math.PI/2; P[id]=[cx+95*Math.cos(a),cy+95*Math.sin(a)];});
+    rest.forEach((id,i)=>{const a=i/rest.length*Math.PI*2-Math.PI/3; P[id]=[cx+165*Math.cos(a),cy+150*Math.sin(a)];});
+    return `<div class="cn-graph"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Relationship graph">${rows.map(e=>{const [x1,y1]=P[e.fields.a],[x2,y2]=P[e.fields.b]; const st=store.status(e);
+      return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${scol(st)}" stroke-width="${(STATUS[st]||{}).solid?3:1.5}" ${(STATUS[st]||{}).solid?"":'stroke-dasharray="5 4"'} style="cursor:pointer" data-open="${esc(e.id)}"><title>${esc(e.title+" · "+st)}</title></line>`;}).join("")}
+      ${ids.map(id=>{const [x,y]=P[id]; const p=store.get(id)||{title:id}; const big=core.includes(id);
+      return `<g style="cursor:pointer" data-open="${esc(id)}"><circle cx="${x}" cy="${y}" r="${big?22:14}" fill="${big?"#101114":"#fff"}" stroke="#101114" stroke-width="2"/><text x="${x}" y="${y+4}" text-anchor="middle" fill="${big?"#fff":"#101114"}" style="font-size:${big?11:9}px">${esc(initials(p.title))}</text><text x="${x}" y="${y+(big?36:28)}" text-anchor="middle">${esc(p.title.split(" ")[0])}</text></g>`;}).join("")}</svg>
+      <div class="cn-filters">${["FIXED-JR","PLANNED","TBD-JR","TBD-RTG"].map(s=>chip(s)).join(" ")} <span style="font-size:11px;color:var(--muted)">solid = fixed · dashed = open</span></div></div>`; },
+  matrix(b, rows){ const cols=[...new Set(rows.flatMap(e=>val(e,b.props.colsFrom)||[]))];
+    return `<table class="cn-t cn-matrix"><thead><tr><th>ARC</th>${cols.map(c=>`<th>${esc(c)}</th>`).join("")}</tr></thead><tbody>${rows.map(e=>`<tr class="click" data-open="${esc(e.id)}"><td>${esc(e.title)}</td>${cols.map(c=>`<td>${(val(e,b.props.colsFrom)||[]).includes(c)?"●":""}</td>`).join("")}</tr>`).join("")}</tbody></table>`; },
+  comments(b, rows){ const e=rows[0]; return e?commentsHtml(e):""; },
+  approval(b, rows){ const e=rows[0]; return e?approvalHtml(e):""; },
+  log(){ return `<div class="cn-log">${store.log.map(l=>`<div><b>${esc(l.at)}</b> ${esc(l.kind)} ${esc(l.id||("v"+(l.version||"")))} · ${esc(l.by||"local")}</div>`).join("")||"No live events yet — press ▶ SIMULATE UPDATE."}</div>`; },
+};
+document.getElementById("typeList").textContent = Object.keys(RENDERERS).join(" · ");
+
+function md(s){ return s.split(/\n\n+/).map(p=>{ let h=esc(p).replace(/\*\*(.+?)\*\*/g,"<b>$1</b>"); return h.startsWith("&gt; ")?`<blockquote>${h.slice(5)}</blockquote>`:`<p>${h}</p>`; }).join(""); }
+
+/* ============================================================
+   7. COLLABORATION — comments + approval transitions (local only here).
+   JR alone can approve/reject; agents propose; writers comment.
+   ============================================================ */
+const TRANSITIONS = { "draft":["in-review"], "in-review":["approved","rejected","draft"], "captured":["in-review"], "rejected":["draft"], "approved":["in-review"] };
+function commentsHtml(e){ const cs=store.comments[e.id]||[];
+  return `<div>${cs.map(c=>`<div class="cn-cm ${c.ph?"cn-ph":""}"><b>${esc(c.who)}</b><span>${esc(c.at)}${c.ph?" · PLACEHOLDER":""}</span><p>${esc(c.text)}</p></div>`).join("")||'<div class="cn-empty">No comments.</div>'}
+   <form data-comment="${esc(e.id)}"><textarea rows="2" placeholder="Comment as ${esc(roleName())}…" aria-label="Comment"></textarea><div class="cn-actions"><button class="pri">POST</button></div></form></div>`; }
+function approvalHtml(e){ const st=store.status(e); const next=TRANSITIONS[st]||[]; const jr=ui.role==="jr";
+  const hist=(store.approvals[e.id]&&store.approvals[e.id].history)||[];
+  return `<div>${chip(st)} <span style="font-size:12px;color:var(--muted)">${esc(e.title)}</span>
+   <div class="cn-actions">${next.map(n=>{ const needJR=(n==="approved"||n==="rejected"); return `<button data-trans="${esc(e.id)}|${n}" ${needJR&&!jr?"disabled title='JR only'":""} class="${n==="approved"?"pri":""}">${esc((STATUS[n]||{label:n}).label)}</button>`; }).join("")}</div>
+   <p style="font-size:11px;color:var(--muted)">${jr?"Acting as JR. In production this needs the server-held JR token.":"Approve / reject are JR-only. You can move to review or comment."}</p>
+   <div class="cn-log">${hist.map(h=>`<div><b>${esc(h.at)}</b> ${esc(h.from)} → ${esc(h.to)} · ${esc(h.by)}</div>`).join("")}</div></div>`; }
+const roleName = () => ({jr:"JR",agent:"canon-timeline",writer:"writer"})[ui.role];
+
+/* ============================================================
+   8. SHELL — hash routes #canon/<view>[/<entity>], rail, drawer, palette.
+   ============================================================ */
+const ui = { role:"jr", filters:{}, zoom:{} };
+function route(){ const m=location.hash.match(/^#canon\/([^/]+)(?:\/(.+))?$/); return { view:m?m[1]:store.manifest.views[0].id, entity:m&&m[2]?decodeURIComponent(m[2]):null }; }
+function renderRail(){ const r=route(); const groups={}; store.manifest.views.forEach(v=>(groups[v.group||"Views"]=groups[v.group||"Views"]||[]).push(v));
+  document.getElementById("rail").innerHTML = Object.entries(groups).map(([g,vs])=>`<h6>${esc(g.toUpperCase())}</h6>`+vs.map(v=>`<a href="#canon/${esc(v.id)}" class="${v.id===r.view?"on":""}">${esc(v.title)}<em>${v.blocks.length}</em></a>`).join("")).join(""); }
+let flashIds = new Set();
+function renderMain(){ const r=route(); const v=store.manifest.views.find(x=>x.id===r.view)||store.manifest.views[0]; if(!v){ document.getElementById("main").innerHTML='<div class="cn-err">Manifest has no views.</div>'; return; }
+  document.getElementById("main").innerHTML = `<div class="cn-vhead"><div><div class="cn-crumb">CANON / ${esc((v.group||"").toUpperCase())}</div><h1>${esc(v.title)}</h1><p>${esc(v.subtitle||"")}</p></div></div>
+   <div class="cn-grid">${v.blocks.map(b=>{ let body; try{ const fn=RENDERERS[b.type]; b.props=b.props||{};
+       body = fn? fn(b, runQuery(b.query,{status:ui.filters[b.id]})) : `<div class="cn-err">Unknown block type "${esc(b.type)}" — shown as raw records.</div>`+RENDERERS.table({id:b.id,props:{columns:["title","type","status"]}},runQuery(b.query));
+     }catch(err){ body=`<div class="cn-err">Block failed: ${esc(err.message)}</div>`; }
+     return `<section class="cn-block ${flashIds.has(b.id)?"flash":""} ${b.placeholder?"cn-ph":""}" style="grid-column:span ${Math.min(12,b.span||6)}" aria-label="${esc(b.title)}"><div class="cn-bh"><h3>${esc(b.title||b.type)}</h3>${b.placeholder?chip("PLACEHOLDER"):""}<span class="src">${esc(b.type)}${b.query&&b.query.type?" · "+esc(b.query.type):""}</span></div><div class="cn-bb">${body}</div></section>`; }).join("")}</div>`;
+  flashIds = new Set();
+  if(r.entity) openDrawer(r.entity, false);
+}
+function render(){ renderRail(); renderMain(); document.getElementById("liveTxt").textContent="LIVE · v"+store.manifest.version; }
+
+function openDrawer(id, push=true){ const e=store.get(id); const d=document.getElementById("drawer"); if(!e){ d.classList.remove("open"); return; }
+  if(push){ const r=route(); history.replaceState(null,"",`#canon/${r.view}/${encodeURIComponent(id)}`); }
+  const links = store.entities.filter(x=>x.id!==id && JSON.stringify(x.fields||{}).includes(`"${id}"`) || (x.fields&&x.fields.who&&id.startsWith("person:")&&x.fields.who.includes(id.slice(7))));
+  d.innerHTML = `<div class="cn-dh"><div style="flex:1">${chip(store.status(e))} <span class="cn-tag">${esc(e.type)}</span><h2>${esc(e.title)}</h2></div><button class="cn-x" id="dClose" aria-label="Close">×</button></div>
+   <div class="cn-db">${e.img||e.type==="person"?`<div class="cn-row" style="margin-bottom:8px">${avatar(e)}<span style="font-size:12px;color:var(--muted)">${e.img?"Preview from appearances/":"No appearance yet — initials"}</span></div>`:""}
+   <dl class="cn-kv">${Object.entries(e.fields||{}).filter(([k,v])=>typeof v!=="object"||Array.isArray(v)).map(([k,v])=>`<dt>${esc(k.toUpperCase())}</dt><dd>${Array.isArray(v)?v.map(x=>`<span class="cn-tag">${esc(x)}</span>`).join(""):esc(v)}</dd>`).join("")}
+   <dt>SOURCE</dt><dd><span class="cn-tag">${esc(e.source||"—")}</span></dd><dt>ID</dt><dd><code>${esc(e.id)}</code></dd></dl>
+   ${links.length?`<h4>Linked (${links.length})</h4>${links.slice(0,14).map(x=>`<div class="cn-row" style="padding:4px 0;cursor:pointer" data-open="${esc(x.id)}">${chip(store.status(x))}<span style="font-size:13px">${esc(x.title)}</span></div>`).join("")}`:""}
+   <h4>Approval</h4>${approvalHtml(e)}<h4>Comments</h4>${commentsHtml(e)}</div>`;
+  d.classList.add("open"); }
+function closeDrawer(){ document.getElementById("drawer").classList.remove("open"); const r=route(); history.replaceState(null,"",`#canon/${r.view}`); }
+
+/* palette */
+let palSel=0, palItems=[];
+function palRender(q){ q=q.trim().toLowerCase();
+  const cmds=[{t:"> Open manifest editor",k:"command",run:openMan},{t:"> Simulate live update",k:"command",run:simulate},{t:"> Reset manifest",k:"command",run:()=>store.setManifest(JSON.parse(JSON.stringify(DEFAULT_MANIFEST)),"local")}];
+  const views=store.manifest.views.map(v=>({t:v.title,k:"view",run:()=>location.hash="#canon/"+v.id}));
+  const ents=store.entities.map(e=>({t:e.title,k:e.type,st:store.status(e),run:()=>openDrawer(e.id)}));
+  palItems=(q.startsWith(">")?cmds.filter(c=>c.t.toLowerCase().includes(q.slice(1).trim())):[...views,...ents].filter(i=>!q||i.t.toLowerCase().includes(q)||i.k.includes(q))).slice(0,30);
+  palSel=Math.min(palSel,Math.max(0,palItems.length-1));
+  document.getElementById("palList").innerHTML=palItems.map((i,n)=>`<li class="${n===palSel?"on":""}" data-pal="${n}">${i.st?chip(i.st):""}<span>${esc(i.t)}</span><em>${esc(i.k)}</em></li>`).join("")||'<li class="cn-empty">No match</li>'; }
+function openPal(){ document.getElementById("ovPal").classList.add("open"); const i=document.getElementById("palIn"); i.value=""; palSel=0; palRender(""); i.focus(); }
+function closeOv(){ document.querySelectorAll(".cn-ov").forEach(o=>o.classList.remove("open")); }
+
+/* manifest editor */
+function openMan(){ document.getElementById("manText").value=JSON.stringify(store.manifest,null,2); document.getElementById("manErr").textContent=""; document.getElementById("ovMan").classList.add("open"); }
+function applyMan(){ try{ const m=JSON.parse(document.getElementById("manText").value); if(!Array.isArray(m.views)) throw new Error("manifest.views must be an array");
+    m.views.forEach(v=>{ if(!v.id||!Array.isArray(v.blocks)) throw new Error("each view needs id and blocks[]"); });
+    m.version=(store.manifest.version||1)+1; store.setManifest(m,ui.role==="jr"?"JR":roleName()); closeOv(); toast("Manifest v"+m.version+" applied — surface re-rendered, no code change."); }
+  catch(err){ document.getElementById("manErr").textContent=err.message; } }
+
+/* toast */
+let tt; function toast(s){ const t=document.getElementById("toast"); t.textContent=s; t.style.display="block"; clearTimeout(tt); tt=setTimeout(()=>t.style.display="none",4200); }
+
+/* ============================================================
+   9. LIVE-UPDATE DEMO — what an agent pushing to the adapter looks like.
+   Each step is either a DATA event (new/changed entity) or a MANIFEST
+   event (new block / view). The UI never changes code to show them.
+   ============================================================ */
+let simStep=0;
+const SIM = [
+  ()=>{ store.upsert({id:"week:2028-W02",status:"in-review"},"creative-beats"); flash("wb"); toast("DATA · creative-beats moved W2 to review → week board re-sorted."); go("season-2028"); },
+  ()=>{ const m=JSON.parse(JSON.stringify(store.manifest)); m.version++; const v=m.views.find(x=>x.id==="cast");
+        v.blocks.splice(1,0,{id:"c-nick",type:"table",title:"Nicknames ledger (agent-added)",query:{type:"nickname"},props:{columns:["title","fields.primary","fields.secondary","fields.locker","status"]},span:12});
+        store.setManifest(m,"canon-timeline"); flash("c-nick"); toast("MANIFEST · canon-timeline added a Nicknames block to Cast from LEDGER.md data."); go("cast"); },
+  ()=>{ store.upsert({id:"event:demo-1",type:"event",title:"PLACEHOLDER — new gate proposed by an agent (demo only, not canon)",status:"PLACEHOLDER",date:"2029-09-07",year:2029,fields:{who:["franklin"],date:"2029-09-07",lane:"franklin"},source:"demo"},"canon-timeline");
+        flash("tl"); toast("DATA · a new event arrived on the clock (marked PLACEHOLDER)."); go("timeline"); },
+  ()=>{ const m=JSON.parse(JSON.stringify(store.manifest)); m.version++;
+        m.views.push({id:"season-2029",title:"Season 2029",group:"Seasons",subtitle:"PLACEHOLDER view an agent opened for the next season — empty until capture starts.",blocks:[
+          {id:"s29-gates",type:"timeline",title:"2029 gates",query:{type:"event",where:{year:{gte:2029,lte:2030}}},props:{laneBy:"lane",lanes:["franklin","davis","crawford"],from:2029,to:2031,zoom:[[2029,2031]]},span:12},
+          {id:"s29-wk",type:"board",title:"Week board",query:{type:"week",where:{"fields.season":2029}},props:{groupBy:"status",columns:["in-review","draft","captured","approved"]},span:12}]});
+        store.setManifest(m,"canon-timeline"); toast("MANIFEST · a whole new view (Season 2029) appeared in the rail."); go("season-2029"); },
+];
+function simulate(){ SIM[simStep%SIM.length](); simStep++; }
+function flash(id){ flashIds.add(id); }
+function go(v){ if(route().view!==v) location.hash="#canon/"+v; else render(); }
+
+/* ============================================================
+   10. EVENTS
+   ============================================================ */
+store.on(()=>render());
+window.addEventListener("hashchange", ()=>{ render(); if(!route().entity) document.getElementById("drawer").classList.remove("open"); });
+document.addEventListener("click", ev=>{
+  const o=ev.target.closest("[data-open]"); if(o){ openDrawer(o.getAttribute("data-open")); return; }
+  const f=ev.target.closest("[data-filter]"); if(f){ const [b,s]=f.dataset.filter.split("|"); const set=ui.filters[b]=ui.filters[b]||new Set(); set.has(s)?set.delete(s):set.add(s); renderMain(); return; }
+  const z=ev.target.closest("[data-zoom]"); if(z){ const [b,r]=z.dataset.zoom.split("|"); ui.zoom[b]=r.split("-").map(Number); renderMain(); return; }
+  const t=ev.target.closest("[data-trans]"); if(t){ const [id,to]=t.dataset.trans.split("|"); const e=store.get(id); const a=store.approvals[id]=store.approvals[id]||{history:[]};
+     a.history.unshift({at:new Date().toLocaleString(),from:store.status(e),to,by:roleName()}); a.status=to; store.save(); store.emit({kind:"approval",id,by:roleName()}); openDrawer(id,false); return; }
+  const p=ev.target.closest("[data-pal]"); if(p){ const i=palItems[+p.dataset.pal]; closeOv(); i&&i.run(); return; }
+  if(ev.target.id==="dClose") closeDrawer();
+  if(ev.target.classList.contains("cn-ov")) closeOv();
+});
+document.addEventListener("submit", ev=>{ const f=ev.target.closest("[data-comment]"); if(!f) return; ev.preventDefault(); const tx=f.querySelector("textarea").value.trim(); if(!tx) return;
+  const id=f.dataset.comment; (store.comments[id]=store.comments[id]||[]).push({who:roleName(),at:new Date().toLocaleString(),text:tx}); store.save(); store.emit({kind:"comment",id,by:roleName()}); if(document.getElementById("drawer").classList.contains("open")) openDrawer(id,false); });
+document.addEventListener("keydown", ev=>{
+  if((ev.metaKey||ev.ctrlKey)&&ev.key.toLowerCase()==="k"){ ev.preventDefault(); openPal(); return; }
+  if(ev.key==="Escape"){ closeOv(); closeDrawer(); return; }
+  if(document.getElementById("ovPal").classList.contains("open")){
+    if(ev.key==="ArrowDown"){ palSel=Math.min(palSel+1,palItems.length-1); palRender(document.getElementById("palIn").value); ev.preventDefault(); }
+    if(ev.key==="ArrowUp"){ palSel=Math.max(palSel-1,0); palRender(document.getElementById("palIn").value); ev.preventDefault(); }
+    if(ev.key==="Enter"){ const i=palItems[palSel]; closeOv(); i&&i.run(); }
+  } });
+document.getElementById("palIn").addEventListener("input", e=>{ palSel=0; palRender(e.target.value); });
+document.getElementById("btnSearch").onclick=openPal;
+document.getElementById("btnManifest").onclick=openMan;
+document.getElementById("btnSim").onclick=simulate;
+document.getElementById("manApply").onclick=applyMan;
+document.getElementById("manReset").onclick=()=>{ document.getElementById("manText").value=JSON.stringify(DEFAULT_MANIFEST,null,2); };
+document.getElementById("manClose").onclick=closeOv;
+document.getElementById("role").onchange=e=>{ ui.role=e.target.value; render(); };
+
+store.load(); render();
+</script>
+</body>
+</html>
