@@ -411,21 +411,21 @@ class TestPlanBuild:
         assert len(specs) == 226
         deferred = [s for s in plan if s["kind"] == "manual_or_deferred_step"]
         harness_steps = [s for s in plan if s["kind"] == "harness"]
-        assert len(plan) == 242
-        assert len(harness_steps) == 88
-        assert len(deferred) == 154
+        assert len(plan) == 278
+        assert len(harness_steps) == 156
+        assert len(deferred) == 122
         assert plan[-1]["verb"] == "export-mod"
         assert plan[-1]["kind"] == "harness"
 
-        # Honest partial plan: recovered baseline mod-added EBX/texture assets and the
-        # unconvertible texture payloads are explicit deferred gaps, not hidden live failures.
+        # Honest partial plan: only the 98 recovered EBX + 24 recovered texture specs are
+        # explicit deferred gaps; the 32 vanilla CAS/isolated texture payloads are active.
         deferred_kinds = Counter(s["spec_kind"] for s in deferred)
-        assert dict(deferred_kinds) == {"ebx_clone": 98, "texture_clone": 56}
+        assert dict(deferred_kinds) == {"ebx_clone": 98, "texture_clone": 24}
         assert all(s["phase"] == "deferred" and s["verb"] == "deferred" for s in deferred)
-        assert all(s["source_origin"] == "recovered_mod" for s in deferred[:98])
+        assert all(s["source_origin"] == "recovered_mod" for s in deferred)
         assert all(s["reason"] for s in deferred)
         assert all(s["asset_key"] and s["dest_asset"] for s in deferred)
-        assert source_summary(specs)["deferred"] == 154
+        assert source_summary(specs)["deferred"] == 122
 
         # Audit-cp F4 conservative default: no in-place media imports are planned.
         import_res = [s for s in harness_steps if s["verb"] == "import-res"]
@@ -435,8 +435,8 @@ class TestPlanBuild:
         assert sum("--register-font" in s["command"] for s in harness_steps) == 50
         assert sum(1 for s in harness_steps if s["verb"] == "hud-conference-route") == 1
         assert sum(1 for s in harness_steps if s["verb"] == "ebx-clone") == 18
-        assert sum(1 for s in harness_steps if s["verb"] == "texture-clone") == 2
-        assert sum(1 for s in harness_steps if s["verb"] == "import-texture") == 2
+        assert sum(1 for s in harness_steps if s["verb"] == "texture-clone") == 34
+        assert sum(1 for s in harness_steps if s["verb"] == "import-texture") == 34
         # The 60 recovered font_style specs are deferred, so no ebx-set targets a missing clone.
         assert sum(1 for s in harness_steps if s["verb"] == "ebx-set") == 0
 
@@ -531,7 +531,7 @@ class TestPlanBuild:
             for s in rewire_steps
         )
 
-    def test_plan_build_default_raw_chunk_texture_uses_converted_png(self, tmp_path: Path):
+    def test_plan_build_default_raw_chunk_texture_uses_converted_dds(self, tmp_path: Path):
         specs = generate_default_manifest()
         build_dir = tmp_path / "build"
         plan = pb_build.plan_build(specs, build_dir)
@@ -545,9 +545,9 @@ class TestPlanBuild:
         assert len(cbs_import) == 1
         cmd = cbs_import[0]["command"]
         assert cmd[2] == "mu/presentation/cbs/watermark/easportslogo_cbs"
-        assert cmd[3].endswith("cbs.watermark.logo.png")
+        assert cmd[3].endswith("cbs.watermark.logo.dds")
         assert "--allow-original-file" in cmd
-        # Its raw chunk payload is pinned in the manifest and staged as an importable PNG.
+        # Its raw chunk payload is pinned in the manifest and staged as an importable DX10 DDS.
         spec = next(s for s in specs if s.key == "cbs.watermark.logo")
         assert spec.payload_rel.endswith(".bin")
         assert spec.metadata["res_payload_rel"].endswith(".bin")
@@ -570,16 +570,16 @@ class TestPlanBuild:
         assert res["status"] == "partial"
         assert res["dry_run"] is True
         assert res["manifest_count"] == 226
-        assert res["step_count"] == 242
-        assert res["harness_step_count"] == 88
-        assert res["deferred_step_count"] == 154
-        assert res["deferred_spec_kinds"] == {"ebx_clone": 98, "texture_clone": 56}
+        assert res["step_count"] == 278
+        assert res["harness_step_count"] == 156
+        assert res["deferred_step_count"] == 122
+        assert res["deferred_spec_kinds"] == {"ebx_clone": 98, "texture_clone": 24}
         assert res["source_summary"] == {
             "vanilla": 104,
             "recovered_mod": 122,
             "recovered_mod_by_kind": {"ebx_clone": 98, "texture_clone": 24},
-            "deferred": 154,
-            "deferred_by_kind": {"ebx_clone": 98, "texture_clone": 56},
+            "deferred": 122,
+            "deferred_by_kind": {"ebx_clone": 98, "texture_clone": 24},
         }
         assert res["known_media_gap_count"] == 25
         assert {row["file"] for row in res["known_media_gaps"]} == set(manifest_mod.known_media_gap_paths())
@@ -1140,14 +1140,14 @@ class TestRunBuildD35:
             "hud-conference-route",
             "import-texture",
         }
-        assert len(write_steps) == 73  # 50 fonts + 18 vanilla ebx + 2 texture templates + 2 imports + 1 route
+        assert len(write_steps) == 137  # 50 fonts + 18 vanilla ebx + 34 texture templates + 34 imports + 1 route
         for step in write_steps:
             cmd = step["command"]
             assert "--allow-original-file" in cmd, step
             assert cmd[cmd.index("--allow-original-file") + 1] == str(allow)
         # Deferred gap steps carry no command and are not write steps.
         deferred = [s for s in steps if s["kind"] == "manual_or_deferred_step"]
-        assert len(deferred) == 154
+        assert len(deferred) == 122
         assert all(s["command"] == [] for s in deferred)
 
     def test_run_build_writes_the_allow_list_and_qa_csv(self, tmp_path: Path):
@@ -1195,7 +1195,7 @@ class TestRunBuildD35:
         assert qa.read_text(encoding="utf-8").splitlines()[0] == "spec,kind,file,original_path,status"
         assert qa.read_text(encoding="utf-8").splitlines()[1:] == []
 
-    def test_validate_staged_receipt_checks_converted_png_and_rejects_tampering(
+    def test_validate_staged_receipt_checks_converted_dds_and_rejects_tampering(
         self, tmp_path: Path
     ):
         import struct as _struct
@@ -1203,12 +1203,15 @@ class TestRunBuildD35:
         from tools.presentation_builder.stage import stage_assets
 
         assets_root = tmp_path / "assets"
-        width, height = 4, 2
-        chunk = bytes(range(width * height))
+        width, height = 4, 4
+        chunk = bytes(range(16))
         res = bytearray(184)
-        res[0x0C] = 0x42
+        _struct.pack_into("<i", res, 0x0C, 66)
         _struct.pack_into("<H", res, 0x16, width)
         _struct.pack_into("<H", res, 0x18, height)
+        res[0x1E] = 1
+        _struct.pack_into("<I", res, 0x38, 16)
+        _struct.pack_into("<I", res, 0x74, 16)
         (assets_root / "r5").mkdir(parents=True)
         (assets_root / "r5/tex.bin").write_bytes(chunk)
         (assets_root / "r5/res.bin").write_bytes(bytes(res))
@@ -1228,8 +1231,9 @@ class TestRunBuildD35:
         )
         receipt = stage_assets([spec], tmp_path / "work", assets_root=assets_root)
         entries = {e["key"]: e for e in receipt["entries"]}
-        pb_build._validate_staged_receipt([spec], entries)  # accepts converted PNG
-        Path(entries[spec.key]["staged_path"]).write_bytes(b"tampered png")
+        assert Path(entries[spec.key]["staged_path"]).read_bytes().startswith(b"DDS ")
+        pb_build._validate_staged_receipt([spec], entries)  # accepts converted DDS
+        Path(entries[spec.key]["staged_path"]).write_bytes(b"tampered dds")
         with pytest.raises(pb_build.BuildError, match="SHA-256|does not match"):
             pb_build._validate_staged_receipt([spec], entries)
 
@@ -1450,17 +1454,17 @@ class TestCliMain:
     def test_cli_build_dry_run_json(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]):
         build_dir = tmp_path / "cli_dry"
         rc = cli_main.main(["build", "--dry-run", "--build-dir", str(build_dir), "--json"])
-        assert rc == 2  # honest partial: 154 deferred gaps remain (see deferred_steps)
+        assert rc == 2  # honest partial: 122 D1-blocked deferred gaps remain (see deferred_steps)
         payload = json.loads(capsys.readouterr().out)
         assert payload["ok"] is False
         assert payload["complete"] is False
         assert payload["status"] == "partial"
         assert payload["dry_run"] is True
         assert payload["manifest_count"] == 226
-        assert payload["step_count"] == 242
-        assert payload["harness_step_count"] == 88
-        assert payload["deferred_step_count"] == 154
-        assert payload["deferred_spec_kinds"] == {"ebx_clone": 98, "texture_clone": 56}
+        assert payload["step_count"] == 278
+        assert payload["harness_step_count"] == 156
+        assert payload["deferred_step_count"] == 122
+        assert payload["deferred_spec_kinds"] == {"ebx_clone": 98, "texture_clone": 24}
         assert payload["source_summary"]["recovered_mod"] == 122
         assert payload["known_media_gap_count"] == 25
         assert not build_dir.exists()

@@ -44,6 +44,7 @@ from tools.presentation_builder.manifest import (
     known_media_gaps,
 )
 from tools.presentation_builder.stage import sha256_file
+from tools.presentation_builder.texture import texture_mip_chain_bytes
 
 
 def _sha256_bytes(data: bytes) -> str:
@@ -644,10 +645,10 @@ def test_default_manifest_models_vanilla_vs_recovered_baseline_sources():
         "vanilla": 104,
         "recovered_mod": 122,
         "recovered_mod_by_kind": {"ebx_clone": 98, "texture_clone": 24},
-        "deferred": 154,
-        "deferred_by_kind": {"ebx_clone": 98, "texture_clone": 56},
+        "deferred": 122,
+        "deferred_by_kind": {"ebx_clone": 98, "texture_clone": 24},
     }
-    assert len(deferred_specs(specs)) == 154
+    assert len(deferred_specs(specs)) == 122
 
     by_kind_origin = {}
     for spec in specs:
@@ -686,19 +687,34 @@ def test_default_manifest_models_vanilla_vs_recovered_baseline_sources():
     assert "fox.scorebug.scorehud_mh_bottomfade_fox" in recovered_tex
     assert "cbs.watermark.logo" not in recovered_tex
 
-    # Payload-level gaps are explicit too: 27 Oodle .casrecord chunks + 5 isolated RES-only logos.
+    # M-5590: the 32 vanilla texture payload gaps are closed: 27 Oodle .casrecord
+    # chunks + 5 isolated shared-logo rows use the MNF chunk/RES .casrecord pair and a
+    # pinned decoded fixture, so only the 122 recovered-mod D1-blocked specs stay deferred.
     deferred = deferred_specs(specs)
     vanilla_deferred = [s for s in deferred if s.source_origin == "vanilla"]
-    assert len(vanilla_deferred) == 32
-    casrecord_deferred = [s for s in vanilla_deferred if s.payload_rel.endswith(".casrecord")]
-    isolated_deferred = [s for s in vanilla_deferred if s.key.startswith("mnf.isolated_logo.")]
-    assert len(casrecord_deferred) == 27
-    assert len(isolated_deferred) == 5
-    for spec in isolated_deferred:
-        assert spec.metadata.get("payload_kind") == "texture_res_descriptor"
+    assert vanilla_deferred == []
+    vanilla_tex = [
+        s for s in specs if s.kind == "texture_clone" and s.source_origin == "vanilla"
+    ]
+    assert len(vanilla_tex) == 33  # 27 CAS chunks + 5 isolated logos + cbs.watermark.logo
+    casrecord_tex = [s for s in vanilla_tex if s.payload_rel.endswith(".casrecord")]
+    isolated_tex = [s for s in vanilla_tex if s.key.startswith("mnf.isolated_logo.")]
+    assert len(casrecord_tex) == 32
+    assert len(isolated_tex) == 5
+    for spec in casrecord_tex:
+        assert spec_deferred_reason(spec) is None
+        assert spec.metadata["res_payload_rel"].endswith(".casrecord")
+        assert spec.metadata["decoded_payload_rel"].endswith(".bin")
+        assert len(spec.metadata["decoded_payload_sha256"]) == 64
+    for spec in isolated_tex:
+        assert spec.metadata.get("payload_kind") == "texture_chunk_casrecord"
+        assert spec.payload_rel == spec.metadata["mnf_chunk_casrecord"]
+        assert spec.payload_sha256 == spec.metadata["mnf_chunk_sha256"]
+        assert spec.metadata["res_payload_rel"] == spec.metadata["mnf_res_casrecord"]
+        assert spec.metadata.get("legacy_res_descriptor_rel", "").endswith(".mnf.bin")
         assert spec.metadata["mnf_chunk_casrecord"].endswith(".casrecord")
         assert spec.metadata["mnf_res_casrecord"].endswith(".casrecord")
-        assert "184-byte Texture RES descriptor" in spec_deferred_reason(spec)
+        assert spec_deferred_reason(spec) is None
 
 
 def test_validate_manifest_enforces_source_origin_fields():
@@ -1033,68 +1049,95 @@ def test_stage_assets_rejects_invalid_manifest_and_duplicate_shared_pair(tmp_pat
     assert any("duplicate shared dest_asset" in e for e in validate_manifest([w1, w2, w3]))
 
 
-def _texture_res_descriptor(width: int, height: int) -> bytes:
+def _texture_res_descriptor(
+    width: int,
+    height: int,
+    *,
+    mip_count: int = 1,
+    pixel_format: int = 66,
+    chunk_size: int | None = None,
+) -> bytes:
     data = bytearray(184)
-    data[0x0C] = 0x42  # Texture resource type marker seen in recovered descriptors
+    struct.pack_into("<i", data, 0x0C, pixel_format)  # RenderFormat id (66 = BC7_UNORM)
     struct.pack_into("<H", data, 0x16, width)
     struct.pack_into("<H", data, 0x18, height)
+    struct.pack_into("<H", data, 0x1A, 1)
+    struct.pack_into("<H", data, 0x1C, 1)
+    data[0x1E] = mip_count
+    data[0x1F] = 0
+    data[0x28:0x38] = bytes.fromhex("2a6f1303cbb931f6d4b50b0f30693059")
+    expected = texture_mip_chain_bytes(width, height, mip_count, pixel_format)
+    struct.pack_into("<I", data, 0x38, expected)
+    struct.pack_into("<I", data, 0x74, expected if chunk_size is None else chunk_size)
     return bytes(data)
 
 
-def test_stage_assets_converts_raw_texture_chunk_bin_to_deterministic_png(tmp_path):
+def test_stage_assets_converts_raw_texture_chunk_bin_to_deterministic_dds(tmp_path):
     from tools.presentation_builder.stage import (
-        encode_gray8_png,
         should_convert_raw_chunk_texture,
+        should_convert_texture_chunk,
         staged_payload_suffix,
         texture_res_dimensions,
     )
+    from tools.presentation_builder.texture import build_dds_data
 
     assets_root = tmp_path / "assets"
-    width, height = 4, 2
-    pixels = bytes(range(width * height))
+    width, height = 4, 4
+    chunk = bytes(range(16))  # one 4x4 BC7 block
     chunk_rel = "r5/cbs/decoded/texture_chunk.bin"
     res_rel = "r5/cbs/decoded/texture_res.bin"
     (assets_root / chunk_rel).parent.mkdir(parents=True, exist_ok=True)
-    (assets_root / chunk_rel).write_bytes(pixels)
+    (assets_root / chunk_rel).write_bytes(chunk)
     (assets_root / res_rel).write_bytes(_texture_res_descriptor(width, height))
     spec = _make_spec(
         key="cbs.scorebug.raw_chunk_tex",
         payload_rel=chunk_rel,
-        payload_sha256=_sha256_bytes(pixels),
+        payload_sha256=_sha256_bytes(chunk),
         metadata={"res_payload_rel": res_rel},
     )
     assert should_convert_raw_chunk_texture(spec) is True
-    assert staged_payload_suffix(spec) == ".png"
+    assert should_convert_texture_chunk(spec) is True
+    assert staged_payload_suffix(spec) == ".dds"
     assert texture_res_dimensions(_texture_res_descriptor(width, height)) == (width, height)
 
-    expected_png = encode_gray8_png(width, height, pixels)
-    assert expected_png.startswith(b"\x89PNG\r\n\x1a\n")
-    assert expected_png[12:16] == b"IHDR"
-    assert struct.unpack(">II", expected_png[16:24]) == (width, height)
+    expected_dds = build_dds_data(width, height, 1, 66, chunk)
+    assert expected_dds.startswith(b"DDS ")
+    assert struct.unpack_from("<II", expected_dds, 12) == (height, width)
+    assert struct.unpack_from("<II", expected_dds, 128) == (98, 3)  # BC7_UNORM, TEXTURE2D
+    assert expected_dds[148:] == chunk
 
     work_dir = tmp_path / "work"
     receipt = stage_assets([spec], work_dir, assets_root=assets_root)
     assert receipt["converted_count"] == 1
     entry = receipt["entries"][0]
     assert entry["key"] == spec.key
-    assert entry["staged_path"].endswith(".png")
-    assert entry["staged_rel"].endswith(".png")
-    assert Path(entry["staged_path"]).read_bytes() == expected_png
-    assert entry["sha256"] == _sha256_bytes(pixels) == spec.payload_sha256
-    assert entry["staged_sha256"] == _sha256_bytes(expected_png)
+    assert entry["staged_path"].endswith(".dds")
+    assert entry["staged_rel"].endswith(".dds")
+    assert Path(entry["staged_path"]).read_bytes() == expected_dds
+    assert entry["sha256"] == _sha256_bytes(chunk) == spec.payload_sha256
+    assert entry["staged_sha256"] == _sha256_bytes(expected_dds)
     assert entry["converted"] is True
     assert entry["conversion"] == {
-        "format": "png-gray8",
+        "format": "dds",
+        "pixel_format": "BC7_UNORM",
+        "dxgi_format": 98,
         "width": width,
         "height": height,
-        "source_bytes": len(pixels),
-        "source_sha256": _sha256_bytes(pixels),
-        "staged_bytes": len(expected_png),
+        "mips": 1,
+        "source_bytes": len(chunk),
+        "source_sha256": _sha256_bytes(chunk),
+        "decoded_bytes": len(chunk),
+        "decoded_sha256": _sha256_bytes(chunk),
+        "res_payload_rel": res_rel,
+        "res_sha256": _sha256_bytes(_texture_res_descriptor(width, height)),
+        "staged_bytes": len(expected_dds),
+        "staged_sha256": _sha256_bytes(expected_dds),
+        "decoder": "raw-chunk",
     }
     assert sha256_file(entry["staged_path"]) == entry["staged_sha256"]
     # Deterministic across a second stage into another directory.
     receipt2 = stage_assets([spec], tmp_path / "work2", assets_root=assets_root)
-    assert Path(receipt2["entries"][0]["staged_path"]).read_bytes() == expected_png
+    assert Path(receipt2["entries"][0]["staged_path"]).read_bytes() == expected_dds
 
 
 def test_stage_assets_rejects_raw_texture_chunk_size_mismatch(tmp_path):
@@ -1103,16 +1146,86 @@ def test_stage_assets_rejects_raw_texture_chunk_size_mismatch(tmp_path):
     res_rel = "r5/cbs/decoded/res.bin"
     (assets_root / chunk_rel).parent.mkdir(parents=True, exist_ok=True)
     (assets_root / chunk_rel).write_bytes(b"\x00\x01\x02")
-    (assets_root / res_rel).write_bytes(_texture_res_descriptor(4, 2))
+    (assets_root / res_rel).write_bytes(_texture_res_descriptor(4, 4))
     spec = _make_spec(
         key="cbs.scorebug.short_chunk",
         payload_rel=chunk_rel,
         payload_sha256=_sha256_bytes(b"\x00\x01\x02"),
         metadata={"res_payload_rel": res_rel},
     )
-    with pytest.raises(StagingError, match="raw texture chunk"):
+    with pytest.raises(StagingError, match="texture chunk"):
         stage_assets([spec], tmp_path / "work", assets_root=assets_root)
     assert not (tmp_path / "work" / "staging_receipt.json").exists()
+
+
+def test_stage_assets_converts_oodle_casrecord_with_pinned_decoded_fixture(tmp_path):
+    from tools.presentation_builder.stage import (
+        should_convert_texture_chunk,
+        staged_payload_suffix,
+    )
+
+    assets_root = tmp_path / "assets"
+    decoded = bytes(range(16))
+    # Synthetic Oodle-style CAS record: one block (codec 0x11) declaring 16 decoded bytes.
+    oodle_body = b"\xde\xad\xbe\xef"
+    cas_chunk = (
+        struct.pack(">IHH", 16, 0x1100, len(oodle_body)) + oodle_body
+    )
+    res_desc = _texture_res_descriptor(4, 4)
+    cas_res = struct.pack(">IHH", 184, 0x0000, 184) + res_desc
+    chunk_rel = "r5/primetime_pregame/mnf_source_graphics/example.casrecord"
+    res_rel = "r5/primetime_pregame/mnf_source_graphics/example_res.casrecord"
+    decoded_rel = "r5/primetime_pregame/mnf_source_graphics/decoded/example.bin"
+    (assets_root / chunk_rel).parent.mkdir(parents=True, exist_ok=True)
+    (assets_root / decoded_rel).parent.mkdir(parents=True, exist_ok=True)
+    (assets_root / chunk_rel).write_bytes(cas_chunk)
+    (assets_root / res_rel).write_bytes(cas_res)
+    (assets_root / decoded_rel).write_bytes(decoded)
+    spec = _make_spec(
+        key="mnf.branding.example_cas",
+        network="mnf",
+        payload_rel=chunk_rel,
+        payload_sha256=_sha256_bytes(cas_chunk),
+        metadata={
+            "res_payload_rel": res_rel,
+            "decoded_payload_rel": decoded_rel,
+            "decoded_payload_sha256": _sha256_bytes(decoded),
+        },
+    )
+    assert should_convert_texture_chunk(spec) is True
+    assert staged_payload_suffix(spec) == ".dds"
+    receipt = stage_assets([spec], tmp_path / "work", assets_root=assets_root)
+    entry = receipt["entries"][0]
+    assert receipt["converted_count"] == 1
+    assert entry["staged_path"].endswith(".dds")
+    conversion = entry["conversion"]
+    assert conversion["format"] == "dds"
+    assert conversion["pixel_format"] == "BC7_UNORM"
+    assert conversion["dxgi_format"] == 98
+    assert conversion["decoder"] == "casrecord+oo2core-fixture"
+    assert conversion["cas_blocks"] == 1
+    assert conversion["cas_codecs"] == ["0x11"]
+    assert conversion["decoded_sha256"] == _sha256_bytes(decoded)
+    assert conversion["source_sha256"] == _sha256_bytes(cas_chunk)
+    assert Path(entry["staged_path"]).read_bytes().startswith(b"DDS ")
+    assert Path(entry["staged_path"]).read_bytes()[148:] == decoded
+
+    # Missing or tampered decoded fixtures fail closed instead of writing raw bytes.
+    bad_sha = _make_spec(
+        key="mnf.branding.example_bad_sha",
+        network="mnf",
+        payload_rel=chunk_rel,
+        payload_sha256=_sha256_bytes(cas_chunk),
+        metadata={
+            **spec.metadata,
+            "decoded_payload_sha256": "0" * 64,
+        },
+    )
+    with pytest.raises(StagingError, match="decoded CAS fixture SHA-256 mismatch"):
+        stage_assets([bad_sha], tmp_path / "work_bad_sha", assets_root=assets_root)
+    (assets_root / decoded_rel).unlink()
+    with pytest.raises(StagingError, match="decoded CAS fixture missing"):
+        stage_assets([spec], tmp_path / "work_missing", assets_root=assets_root)
 
 
 def test_stage_assets_records_payload_gaps_without_converting(tmp_path):
@@ -1141,8 +1254,8 @@ def test_stage_assets_records_payload_gaps_without_converting(tmp_path):
     assert receipt["deferred_count"] == 1
 
 
-def test_texture_raw_chunk_fixture_pins_deterministic_png(tmp_path):
-    from tools.presentation_builder.stage import encode_gray8_png
+def test_texture_raw_chunk_fixture_pins_deterministic_dds(tmp_path):
+    from tools.presentation_builder.texture import build_dds_data
 
     fixture = (
         Path(__file__).resolve().parent
@@ -1155,9 +1268,15 @@ def test_texture_raw_chunk_fixture_pins_deterministic_png(tmp_path):
     res_payload = bytes.fromhex(data["res_payload_hex"])
     assert len(res_payload) == 184
     assert hashlib.sha256(chunk).hexdigest() == data["chunk_sha256"]
-    png = encode_gray8_png(data["width"], data["height"], chunk)
-    assert len(png) == data["png_bytes"]
-    assert hashlib.sha256(png).hexdigest() == data["png_sha256"]
+    dds = build_dds_data(
+        data["width"],
+        data["height"],
+        data["mip_count"],
+        data["pixel_format"],
+        chunk,
+    )
+    assert len(dds) == data["dds_bytes"]
+    assert hashlib.sha256(dds).hexdigest() == data["dds_sha256"]
 
     assets_root = tmp_path / "assets"
     (assets_root / "r5/sample").mkdir(parents=True)
@@ -1171,7 +1290,59 @@ def test_texture_raw_chunk_fixture_pins_deterministic_png(tmp_path):
     )
     receipt = stage_assets([spec], tmp_path / "work", assets_root=assets_root)
     entry = receipt["entries"][0]
-    assert entry["staged_sha256"] == data["png_sha256"]
-    assert Path(entry["staged_path"]).read_bytes() == png
+    assert entry["staged_sha256"] == data["dds_sha256"]
+    assert Path(entry["staged_path"]).read_bytes() == dds
     assert receipt["converted_count"] == 1
+    assert entry["staged_path"].endswith(".dds")
+
+
+def test_texture_res_info_and_cas_decoders_cover_stored_zlib_oodle_and_errors():
+    from tools.presentation_builder.texture import (
+        TextureCodecError,
+        decode_cas_record,
+        parse_cas_record,
+        texture_res_info,
+    )
+
+    payload = bytes(range(32))
+    stored = struct.pack(">IHH", len(payload), 0x0000, len(payload)) + payload
+    decoded, info = decode_cas_record(stored)
+    assert decoded == payload
+    assert info["blocks"] == 1 and info["codecs"] == ["0x00"]
+
+    import zlib as _zlib
+
+    z = _zlib.compress(payload)
+    zlib_record = struct.pack(">IHH", len(payload), 0x0200, len(z)) + z
+    decoded_z, info_z = decode_cas_record(zlib_record)
+    assert decoded_z == payload and info_z["codecs"] == ["0x02"]
+
+    # Oodle blocks require the game DLL or a pinned pre-decoded fixture.
+    body = b"\x01\x02\x03"
+    oodle_record = struct.pack(">IHH", len(payload), 0x1100, len(body)) + body
+    parsed = parse_cas_record(oodle_record)
+    assert parsed["codecs"] == ["0x11"] and parsed["decoded_bytes"] == len(payload)
+    with pytest.raises(TextureCodecError, match="Oodle CAS block"):
+        decode_cas_record(oodle_record)
+    decoded_o, info_o = decode_cas_record(oodle_record, oodle_payload=payload)
+    assert decoded_o == payload and info_o["codecs"] == ["0x11"]
+    with pytest.raises(TextureCodecError, match="decoded CAS fixture is"):
+        decode_cas_record(oodle_record, oodle_payload=payload[:-1])
+    decoded_hook, _ = decode_cas_record(
+        oodle_record, oodle_decoder=lambda b, size, codec: payload
+    )
+    assert decoded_hook == payload
+    bad_codec = struct.pack(">IHH", len(payload), 0x0F00, len(body)) + body
+    with pytest.raises(TextureCodecError, match="0x0F"):
+        decode_cas_record(bad_codec)
+    with pytest.raises(TextureCodecError, match="truncated CAS block header"):
+        parse_cas_record(b"\x00\x01")
+
+    res = _texture_res_descriptor(4, 4, mip_count=1, pixel_format=61)
+    meta = texture_res_info(res)
+    assert (meta["width"], meta["height"], meta["mip_count"]) == (4, 4, 1)
+    assert meta["pixel_format"] == 61
+    assert meta["chunk_guid"] == "03136f2a-b9cb-f631-d4b5-0b0f30693059"
+    with pytest.raises(TextureCodecError, match="184 B"):
+        texture_res_info(b"x" * 183)
 

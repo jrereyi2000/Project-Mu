@@ -233,27 +233,174 @@ ISOLATED_SHARED_LOGO_PAYLOADS: dict[str, dict[str, str]] = {
     "mnf.isolated_logo.logo_generic": {
         "mnf_res_casrecord": "r5/primetime_pregame/mnf_source_graphics/7c08179d8a0a115ef1637ad32f404512ae973e50.casrecord",
         "mnf_chunk_casrecord": "r5/primetime_pregame/mnf_source_graphics/3c2df0b97ca50c3640d669177c4a831565c3ab20.casrecord",
+        "mnf_res_sha256": "46f41ff9249b61170cc652a6050a5d9db7e0b1abffbf580926fab17f9e4023a1",
+        "mnf_chunk_sha256": "95cf8357474a24824ff3325c7f062a44f5fbd82970897f6c8b9433e7c6c1044e",
         "chunk_guid": "4ea6749a-badb-dca9-251d-7de73433a491",
     },
     "mnf.isolated_logo.logo_eas": {
         "mnf_res_casrecord": "r5/primetime_pregame/mnf_source_graphics/5b3574fd96f7ff8bdf15bf4830763795dd73dd2e.casrecord",
         "mnf_chunk_casrecord": "r5/primetime_pregame/mnf_source_graphics/6e6222819d30e1efc34b18acd309f249e489198b.casrecord",
+        "mnf_res_sha256": "6c42df291180b7193e1d350d043aa1c758d7365c8b098d7eb1103a1607047c11",
+        "mnf_chunk_sha256": "84be2993d7253f2724de47775448918c3aa75d2cd2bbafdb74b1fec2808368b4",
         "chunk_guid": "75692318-7297-132e-796d-9fbb03ffc8c5",
     },
     "mnf.isolated_logo.logo_eas_madden_black": {
         "mnf_res_casrecord": "r5/primetime_pregame/mnf_source_graphics/9de7778ae4b15b6da36254c7061311ef6fff4dba.casrecord",
         "mnf_chunk_casrecord": "r5/primetime_pregame/mnf_source_graphics/6e6222819d30e1efc34b18acd309f249e489198b.casrecord",
+        "mnf_res_sha256": "f186cb5e33bac1e0e37ac618b63e2433f802de69612147979541bf921795d9d2",
+        "mnf_chunk_sha256": "84be2993d7253f2724de47775448918c3aa75d2cd2bbafdb74b1fec2808368b4",
         "chunk_guid": "8eced891-56dc-99c5-26fe-c08873d37ef5",
     },
     "mnf.isolated_logo.logo_eas_madden_white": {
         "mnf_res_casrecord": "r5/primetime_pregame/mnf_source_graphics/1b8e9d5a5090dc41ee099f08f719f6f48b23487b.casrecord",
         "mnf_chunk_casrecord": "r5/primetime_pregame/mnf_source_graphics/3c2df0b97ca50c3640d669177c4a831565c3ab20.casrecord",
+        "mnf_res_sha256": "c0bbba957b149b2596f9ca972b3af6f4a8e6e99519a5ec4eedea3173a22df2a7",
+        "mnf_chunk_sha256": "95cf8357474a24824ff3325c7f062a44f5fbd82970897f6c8b9433e7c6c1044e",
         "chunk_guid": "02c365b3-e8cf-b248-15f4-72c50bbf8e8d",
     },
     "mnf.isolated_logo.logo_nfl": {
         "mnf_res_casrecord": "r5/primetime_pregame/mnf_source_graphics/8c0b268d341619e8d3f2f81b4277fdeb18207bbd.casrecord",
         "mnf_chunk_casrecord": "r5/primetime_pregame/mnf_source_graphics/85e41dc5bf5dcb9f7b55a971acd6cb6ce42f8858.casrecord",
+        "mnf_res_sha256": "8830bf9aff1769dcdf9f6ac32d7b219ade47a70719e95a040f91c3c011b4e4e2",
+        "mnf_chunk_sha256": "df98c78e18ede624b2421e7c529361610e53971e033e1e1a198388e2e283182f",
         "chunk_guid": "9f3d585b-7341-05dd-02a9-65d596d9c8f5",
+    },
+}
+
+# M-5590: decoded texture chunks for the 27 vanilla `.casrecord` texture_clone rows and
+# the 5 isolated shared-logo rows, decoded once with the game's own `oo2core_9_win64.dll`
+# (`OodleLZ_Decompress`, 14-argument ABI, no decryption) into the git-ignored asset root
+# beside each `.casrecord`. Each entry pins the decoded fixture's SHA-256 and is paired
+# with the source `.casrecord` SHA-256 in the manifest; stage verifies both and wraps the
+# bytes in a format-preserving DX10 DDS (the source record + descriptor are unchanged).
+DECODED_TEXTURE_PAYLOADS: dict[str, dict[str, str]] = {
+    "mnf.branding.icon_logos_mondaynightlogo": {
+        "decoded_payload_rel": "r5/primetime_pregame/mnf_source_graphics/decoded/230317c051470295c489daa0207754b442fd894d.bin",
+        "decoded_payload_sha256": "083eae7adc6a0c88e1e7847cc7cc504cff8cf70b91a775f7ebc41a5ad525cf5c",
+    },
+    "mnf.branding.mnp_logo_secondary1": {
+        "decoded_payload_rel": "r5/primetime_pregame/mnf_source_graphics/decoded/66c482a49c324b7925e629b7fccf8525f6cd6490.bin",
+        "decoded_payload_sha256": "16b3eec8ee72aa5f02d784cd147d9d254454dd876044d84b036b3e5c70e8132f",
+    },
+    "mnf.branding.scorehud_mn_mnp_140": {
+        "decoded_payload_rel": "r5/primetime_pregame/mnf_source_graphics/decoded/5aacd2e8049aa519090462f3affbd0329bf9aa8f.bin",
+        "decoded_payload_sha256": "d12a99027a9eafdc7361839d480190500e6832439f3ddaeb669b331786ba9afd",
+    },
+    "mnf.branding.scorehud_mn_mnp_glow_140": {
+        "decoded_payload_rel": "r5/primetime_pregame/mnf_source_graphics/decoded/65ab629013fcc748ed18469840e847ca8800a1ca.bin",
+        "decoded_payload_sha256": "21b2803a446283a90f2c7475d1a3ae06b659450b2928e6c49dd8730a39968115",
+    },
+    "mnf.branding.logo_mn_short": {
+        "decoded_payload_rel": "r5/primetime_pregame/mnf_source_graphics/decoded/4a184c1dc6f31062e9caea98c9c0ed33d7a2c1e5.bin",
+        "decoded_payload_sha256": "35049f1e63a6dd44e5504c75301ad9b34757ac6fcbed07fc8e50b18d2ebeb021",
+    },
+    "mnf.branding.mnp_logo_secondary": {
+        "decoded_payload_rel": "r5/primetime_pregame/mnf_source_graphics/decoded/eb6a2dbf8937e2f593489aedee4f3ffbf21bf63d.bin",
+        "decoded_payload_sha256": "1e164463824d3f0e36dbe0882af842ac3b9fbbe54e31ed1ba25aa3cc40750809",
+    },
+    "mnf.branding.logo_mn_long": {
+        "decoded_payload_rel": "r5/primetime_pregame/mnf_source_graphics/decoded/58139c8969b6ce8273742429e302574ef49eeee2.bin",
+        "decoded_payload_sha256": "6e9d3dbc04396a96331ada6f439e1989b5ddb82646d138903ff1486187846f4e",
+    },
+    "mnf.branding.logo_mn_stacked": {
+        "decoded_payload_rel": "r5/primetime_pregame/mnf_source_graphics/decoded/5a2e817b9a681e384cb640c656e4d3a646b11203.bin",
+        "decoded_payload_sha256": "7528a061d4a4c9652df9a15714e3d74ef5b547127d30b30c30c4d4b5a2c1ef1b",
+    },
+    "mnf.branding.logo_mn_short_black": {
+        "decoded_payload_rel": "r5/primetime_pregame/mnf_source_graphics/decoded/7c6f40b9f465dd702840abe4ab3837d3ef53ed01.bin",
+        "decoded_payload_sha256": "3dcffa10a8e37163f1fea14f0a6c068ccde895d5a7c157ae1ba69838aad328cf",
+    },
+    "mnf.branding.gss_mnp_logo": {
+        "decoded_payload_rel": "r5/primetime_pregame/mnf_source_graphics/decoded/0da422b817e96fcf74005cf8f8a28a9d0a9787eb.bin",
+        "decoded_payload_sha256": "a53b59009c4119dbe716121dfc99dcba6bcbfe6b20a33d6e366c7fbbf16474fe",
+    },
+    "mnf.branding.mnp": {
+        "decoded_payload_rel": "r5/primetime_pregame/mnf_source_graphics/decoded/a07cf97c64088c2b2b0c50957242925d8af2b666.bin",
+        "decoded_payload_sha256": "894c0c14fda065af5c6051585c63e3be3258681c8640418dfb4633ac3b2f6436",
+    },
+    "mnf.branding.logo_mn_short_white": {
+        "decoded_payload_rel": "r5/primetime_pregame/mnf_source_graphics/decoded/c2470230c8d1269ddf14a2869887a6bd55a0b489.bin",
+        "decoded_payload_sha256": "71637b622a4c2a99e7435b384df0ab044e75190d8745b70f6c6b0b008adf091d",
+    },
+    "snf.branding.icon_logos_sundaynightlogo": {
+        "decoded_payload_rel": "r5/primetime_pregame/snf_source_graphics/decoded/9bd9d82297127c4816ec9bf4fc9bb5aa8325f05a.bin",
+        "decoded_payload_sha256": "2cda217b67e130e56286f4bf5cf7e119a0ab5883dc2b30ddaeb8b207dd0f37b6",
+    },
+    "snf.branding.snplogo_sn": {
+        "decoded_payload_rel": "r5/primetime_pregame/snf_source_graphics/decoded/8fce03d2cbf1d561ef0584c9d8bf59511933aa70.bin",
+        "decoded_payload_sha256": "f5bd23f8bd7d96e8f14b14265baf8a96d051b0eb66b2abff83b245a0e03e9e15",
+    },
+    "snf.branding.snp_logo_secondary1": {
+        "decoded_payload_rel": "r5/primetime_pregame/snf_source_graphics/decoded/23de659586da1ca00970be9b85cc93c289ab7651.bin",
+        "decoded_payload_sha256": "0b8279726e88f2cb5b589408e01d168f06ca80ba24433b52f5d1dcda619fc56b",
+    },
+    "snf.branding.logo_sn_short": {
+        "decoded_payload_rel": "r5/primetime_pregame/snf_source_graphics/decoded/17f3472532f48da4f01bcca315fe90b349569f23.bin",
+        "decoded_payload_sha256": "1e618882034a9d9c6aa9d6a932bbf8eec41616e778e971e2d158a320c323bc0a",
+    },
+    "snf.branding.snp_logo_secondary": {
+        "decoded_payload_rel": "r5/primetime_pregame/snf_source_graphics/decoded/8fce03d2cbf1d561ef0584c9d8bf59511933aa70.bin",
+        "decoded_payload_sha256": "f5bd23f8bd7d96e8f14b14265baf8a96d051b0eb66b2abff83b245a0e03e9e15",
+    },
+    "snf.branding.logo_sn_short_outline": {
+        "decoded_payload_rel": "r5/primetime_pregame/snf_source_graphics/decoded/d9adf8661a1fef15bd054a39173e8d2c05e0c26a.bin",
+        "decoded_payload_sha256": "cc559ab8941805c3ed838db1fa6b0d8f86abbea782c0f16245d9b917fd6b495f",
+    },
+    "snf.branding.snp_logo": {
+        "decoded_payload_rel": "r5/primetime_pregame/snf_source_graphics/decoded/13b42c72607fe371119ac77f7895910e8630de50.bin",
+        "decoded_payload_sha256": "8ef76ba6838d02561b77a8bf69b9ae55e776a375f999bd63cef89222cd47f252",
+    },
+    "tnf.branding.icon_logos_thursdaynightlogo": {
+        "decoded_payload_rel": "r5/primetime_pregame/tnf_source_graphics/decoded/9739a0cb1b8a71acac23ea3cb8799657df3a5d95.bin",
+        "decoded_payload_sha256": "427f40e4b9b43fef1a68064dd4ede107a0b131bfc382d5592e48cef6be3b089b",
+    },
+    "tnf.branding.tnp_logo_secondaryb1": {
+        "decoded_payload_rel": "r5/primetime_pregame/tnf_source_graphics/decoded/8dbe86298822cd979ad95f6e0d1628014adeead7.bin",
+        "decoded_payload_sha256": "14a2054c58fafb77a19634416c8bc287a05ad263e01d732a310390052b178f71",
+    },
+    "tnf.branding.scorehud_shield_tn": {
+        "decoded_payload_rel": "r5/primetime_pregame/tnf_source_graphics/decoded/5ce0ddaa1c7c1acd6ba5cb2c53fd76638b597115.bin",
+        "decoded_payload_sha256": "61e7a7b0dd19afff4b4ff3bf750d10cde37c8de42b74f1f47a4679bde8aafb0e",
+    },
+    "tnf.branding.tnp_logo_secondary1": {
+        "decoded_payload_rel": "r5/primetime_pregame/tnf_source_graphics/decoded/9093210740c00f28aae4b97d47ca9ac1baa20058.bin",
+        "decoded_payload_sha256": "07bbeff6d48589c253a69f23f72c7bd5a8b44244fc307b454d18ef1dd013482f",
+    },
+    "tnf.branding.logo_tn_short": {
+        "decoded_payload_rel": "r5/primetime_pregame/tnf_source_graphics/decoded/e61f0571d720963eb46f049eabb2a849effa60b1.bin",
+        "decoded_payload_sha256": "d058743ed68331ee09def0fcad2a8dbb808efaada8bf7d04a70fce7175cfc778",
+    },
+    "tnf.branding.tnp_logo_short": {
+        "decoded_payload_rel": "r5/primetime_pregame/tnf_source_graphics/decoded/ba37110412c731ae10cdb2f57526237fc8f8dfec.bin",
+        "decoded_payload_sha256": "427ab0152b596db0ae3448c4b8d174c44b48cf825c1893351399d3e4ed8568e2",
+    },
+    "tnf.branding.tnp_logo": {
+        "decoded_payload_rel": "r5/primetime_pregame/tnf_source_graphics/decoded/cd8822751e3a05782819cb251ebd3cbd11c8d1be.bin",
+        "decoded_payload_sha256": "ea36e162aaccc820a638d1f38b69c9f7b37d4c414bf65acf924178bfc10a6425",
+    },
+    "tnf.branding.tnp_logo_shield": {
+        "decoded_payload_rel": "r5/primetime_pregame/tnf_source_graphics/decoded/13f11d15a7d0a919f0c76b6b48342da4c80a53c1.bin",
+        "decoded_payload_sha256": "e755e3b4a03e3c7fd3bc47a2fd247efbf307890dde7ada8488f577ef494ff9bb",
+    },
+    "mnf.isolated_logo.logo_generic": {
+        "decoded_payload_rel": "r5/primetime_pregame/mnf_source_graphics/decoded/3c2df0b97ca50c3640d669177c4a831565c3ab20.bin",
+        "decoded_payload_sha256": "7db9e26014e007714f1718c5d9875bf49e01244a5e2f08e36f4a14a339a43b54",
+    },
+    "mnf.isolated_logo.logo_eas": {
+        "decoded_payload_rel": "r5/primetime_pregame/mnf_source_graphics/decoded/6e6222819d30e1efc34b18acd309f249e489198b.bin",
+        "decoded_payload_sha256": "0f9fd1f4071a55edf1feffd36f62578d4baf2c0f818fb5284bbc7ca1a73365b7",
+    },
+    "mnf.isolated_logo.logo_eas_madden_black": {
+        "decoded_payload_rel": "r5/primetime_pregame/mnf_source_graphics/decoded/6e6222819d30e1efc34b18acd309f249e489198b.bin",
+        "decoded_payload_sha256": "0f9fd1f4071a55edf1feffd36f62578d4baf2c0f818fb5284bbc7ca1a73365b7",
+    },
+    "mnf.isolated_logo.logo_eas_madden_white": {
+        "decoded_payload_rel": "r5/primetime_pregame/mnf_source_graphics/decoded/3c2df0b97ca50c3640d669177c4a831565c3ab20.bin",
+        "decoded_payload_sha256": "7db9e26014e007714f1718c5d9875bf49e01244a5e2f08e36f4a14a339a43b54",
+    },
+    "mnf.isolated_logo.logo_nfl": {
+        "decoded_payload_rel": "r5/primetime_pregame/mnf_source_graphics/decoded/85e41dc5bf5dcb9f7b55a971acd6cb6ce42f8858.bin",
+        "decoded_payload_sha256": "61958c6cd4d2409fcb00d675f23dcaaeb13411a28cf33ac3e423740352545a57",
     },
 }
 
@@ -997,22 +1144,36 @@ def spec_deferred_reason(spec: AssetSpec) -> str | None:
         res_payload_l = str(spec.metadata.get("res_payload_rel") or "").strip().lower()
         if spec.key in ISOLATED_SHARED_LOGO_PAYLOADS:
             info = ISOLATED_SHARED_LOGO_PAYLOADS[spec.key]
-            return (
-                "isolated shared-logo payload is a 184-byte Texture RES descriptor, not pixel "
-                "data; pair with the MNF chunk/RES CAS records "
-                f"({info['mnf_chunk_casrecord']} / {info['mnf_res_casrecord']}, Oodle "
-                ".casrecord) or map to a proven vanilla template"
+            pair_ok = (
+                payload_l == info["mnf_chunk_casrecord"].lower()
+                and res_payload_l == info["mnf_res_casrecord"].lower()
             )
+            decoded_pin = spec.metadata.get("decoded_payload_rel")
+            if not pair_ok or not decoded_pin:
+                return (
+                    "isolated shared-logo row must pair the MNF chunk/RES CAS records "
+                    f"({info['mnf_chunk_casrecord']} / {info['mnf_res_casrecord']}) with a "
+                    "pinned decoded chunk fixture instead of the 184-byte RES descriptor"
+                )
         if payload_l.endswith(".casrecord"):
+            decoded_rel = str(spec.metadata.get("decoded_payload_rel") or "").strip()
+            decoded_sha = str(spec.metadata.get("decoded_payload_sha256") or "").strip()
+            if not decoded_rel or not _SHA256_RE.match(decoded_sha):
+                return (
+                    "Oodle-compressed .casrecord texture chunk payload has no pinned decoded "
+                    "fixture (metadata decoded_payload_rel + decoded_payload_sha256 from the "
+                    "game's oo2core_9_win64.dll); needs an oo2core decode or decoded staged fixture"
+                )
+            if not res_payload_l.endswith((".bin", ".casrecord")):
+                return (
+                    "texture_clone .casrecord chunk has no paired Texture RES descriptor "
+                    "(metadata.res_payload_rel ending .casrecord or .bin) to derive format/dims"
+                )
+            return None
+        if payload_l.endswith(".bin") and not res_payload_l.endswith((".bin", ".casrecord")):
             return (
-                "Oodle-compressed .casrecord texture chunk payload cannot be decoded offline into "
-                "an importable .png/.tga/.dds image (needs an oo2core/MmcHarness decode step or a "
-                "decoded chunk fixture)"
-            )
-        if payload_l.endswith(".bin") and not res_payload_l.endswith(".bin"):
-            return (
-                "texture_clone raw chunk .bin has no paired raw Texture RES descriptor "
-                "(metadata.res_payload_rel ending .bin) to derive width/height for staging"
+                "texture_clone raw chunk .bin has no paired Texture RES descriptor "
+                "(metadata.res_payload_rel ending .bin or .casrecord) to derive format/dims"
             )
     return None
 
@@ -1076,8 +1237,19 @@ def _apply_source_model(spec: AssetSpec) -> AssetSpec:
         spec.source_recovered = spec.source_vanilla
         spec.source_vanilla = ""
     if spec.key in ISOLATED_SHARED_LOGO_PAYLOADS:
-        spec.metadata.setdefault("payload_kind", "texture_res_descriptor")
-        spec.metadata.update(ISOLATED_SHARED_LOGO_PAYLOADS[spec.key])
+        info = ISOLATED_SHARED_LOGO_PAYLOADS[spec.key]
+        legacy_rel = spec.payload_rel
+        spec.metadata.update(info)
+        if legacy_rel and legacy_rel.lower() != info["mnf_chunk_casrecord"].lower():
+            spec.metadata["legacy_res_descriptor_rel"] = legacy_rel
+        spec.metadata["payload_kind"] = "texture_chunk_casrecord"
+        spec.payload_rel = info["mnf_chunk_casrecord"]
+        spec.payload_sha256 = info["mnf_chunk_sha256"]
+        spec.metadata["res_payload_rel"] = info["mnf_res_casrecord"]
+        spec.metadata["res_payload_sha256"] = info["mnf_res_sha256"]
+    pin = DECODED_TEXTURE_PAYLOADS.get(spec.key)
+    if pin:
+        spec.metadata.update(pin)
     return spec
 
 
