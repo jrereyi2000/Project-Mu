@@ -1,0 +1,25 @@
+{
+  "_comment": "Canonical quote ledger settings (JR D54, docs/reference/OPEN_DECISIONS.md D54; docs/reference/T13_GROUNDEDNESS_AUDIT.md §6; PROJECT_SPEC §7.3/§7.7c). FEATURE FLAG OFF BY DEFAULT: enabled=false here and no caller generates, reads or gates on the ledger unless it is true or MU_QUOTE_LEDGER_ENABLED=1. The single flag turns on BOTH Mu-owned quote-card generation and strict ledger-only named-quote gating together (D54). Head-coach quotes come from existing press transcripts (synced into the ledger); non-head-coach quote cards are a bounded 4-6 speaker bank per team-week from the frozen as-of-week facts packet, deterministic validated, never public-posted. Model default is the Go allowance short-call route (no paid API).",
+  "enabled": false,
+  "strict_quoting": true,
+  "model": "glm-5.3-flash",
+  "thinking_level": "low",
+  "max_workers": 15,
+  "cards_per_team_min": 4,
+  "cards_per_team_max": 6,
+  "max_attempts": 2,
+  "temperature": 0.4,
+  "max_quote_chars": 240,
+  "min_quote_chars": 12,
+  "require_source_fact_ids": true,
+  "llm_verifier": false,
+  "source_kind": "quote_card",
+  "event": "weekly_availability",
+  "candidate_speaker_types": ["player", "coordinator", "gm"],
+  "cliche_phrases": [
+    "one game at a time",
+    "give 110 percent",
+    "we left it all out there"
+  ],
+  "public_posting": false
+}

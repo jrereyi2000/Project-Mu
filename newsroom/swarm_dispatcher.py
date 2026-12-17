@@ -104,6 +104,7 @@ from newsroom.db_tools import (
     get_gm_record,
     search_league_memory,
     get_press_conference,
+    get_quotes,
     fetch_cap_rows,
     fetch_moves,
     fetch_rumors,
@@ -2059,12 +2060,22 @@ If you need specific stats, use your database tools before producing your final 
                             evidence = compiled_prompt.get("task_instruction") or ""
                             if evidence_blocks:
                                 evidence += "\n\n" + "\n\n".join(evidence_blocks)
+                            ledger_quotes = None
+                            try:
+                                from newsroom import quote_desk, quote_ledger
+                                if quote_desk.enabled():
+                                    with psycopg.connect(self.db.db_conn_info) as qconn, qconn.cursor() as qcur:
+                                        ledger_quotes = quote_ledger.ledger_entries_for_gate(
+                                            qcur, int(season), int(week))
+                            except Exception:
+                                ledger_quotes = None       # fail-open: unflagged T-13 behaviour when ledger unreadable
                             try:
                                 fact_gate_status, fact_gate_payload, generated_text = self._apply_fact_gate(
                                     chat, generated_text, evidence, rewrites,
                                     rewrite_allowed=rewrite_allowed,
                                     validate=lambda candidate: self._structured_article_errors(
-                                        candidate, at_id, season, week, ballot))
+                                        candidate, at_id, season, week, ballot),
+                                    ledger_quotes=ledger_quotes)
                             except Exception as exc:  # noqa: BLE001 - the gate must never fail a write
                                 print(f"⚠️  [FACT GATE] gate failed: {exc}")
                                 fact_gate_status, fact_gate_payload = "skipped", None
@@ -2422,7 +2433,7 @@ If you need specific stats, use your database tools before producing your final 
         return list(errors or [])
 
     def _apply_fact_gate(self, chat, text: str, evidence: str, rewrites,
-                         rewrite_allowed: bool = True, validate=None):
+                         rewrite_allowed: bool = True, validate=None, ledger_quotes=None):
         """Judge `text` against the evidence its writer had and correct it at most once (plan §2.3).
 
         Returns `(status, payload, text)`: status is "clean", "rewritten", "flagged" or "skipped"; payload is
@@ -2452,8 +2463,15 @@ If you need specific stats, use your database tools before producing your final 
         # calls different Go x-opencode-session ids, losing their prefix-cache affinity. The session
         # builds lazily inside check(), so the writer's client/model are never borrowed.
         checker_session = fact_gate.CheckerSession()
+
+        def _gate_check(candidate: str):
+            if ledger_quotes is not None:
+                return fact_gate.check(candidate, evidence, session=checker_session,
+                                       ledger_quotes=ledger_quotes, ledger_only=True)
+            return fact_gate.check(candidate, evidence, session=checker_session)
+
         try:
-            gate = fact_gate.check(text, evidence, session=checker_session)
+            gate = _gate_check(text)
         except Exception as exc:  # noqa: BLE001 - a gate outage must never fail a write
             print(f"⚠️  [FACT GATE] checker failed: {exc}")
             return "skipped", None, text
@@ -2517,7 +2535,7 @@ If you need specific stats, use your database tools before producing your final 
                           f"characters of preamble before the article's headline; dropped it.")
                     retry_text = cleaned
                 try:
-                    second = fact_gate.check(retry_text, evidence, session=checker_session)
+                    second = _gate_check(retry_text)
                 except Exception as exc:  # noqa: BLE001 - keep the first version when the re-check fails
                     print(f"⚠️  [FACT GATE] re-check failed: {exc}")
                     second = None

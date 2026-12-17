@@ -2474,6 +2474,72 @@ CREATE INDEX IF NOT EXISTS idx_opinion_desk_takes_agent ON opinion_desk_takes (a
 CREATE INDEX IF NOT EXISTS idx_opinion_desk_takes_person ON opinion_desk_takes (person_key, season, week);
 CREATE INDEX IF NOT EXISTS idx_opinion_desk_takes_week ON opinion_desk_takes (season, week);
 
+-- Canonical quote ledger (2027_03_12_quote_ledger.sql, newsroom/quote_desk.py + quote_ledger.py; JR D54,
+-- PROJECT_SPEC §7.3/§7.7c). Additive provenance cards and canonical quote records; feature-flag off by default.
+CREATE TABLE IF NOT EXISTS quote_ledger_cards (
+    id SERIAL PRIMARY KEY,
+    team_id INT REFERENCES teams(id) ON DELETE SET NULL,
+    team_abbr VARCHAR(8) NOT NULL,
+    season INT NOT NULL,
+    week INT NOT NULL,
+    speaker_type VARCHAR(16) NOT NULL CHECK (speaker_type IN ('player', 'coordinator', 'gm')),
+    speaker_id INT,
+    person_key VARCHAR(100) NOT NULL,
+    speaker_name VARCHAR(160) NOT NULL,
+    topic VARCHAR(160),
+    model VARCHAR(64),
+    prompt_version VARCHAR(32) NOT NULL,
+    facts_packet_hash VARCHAR(64) NOT NULL,
+    validation_status VARCHAR(16) NOT NULL DEFAULT 'validated'
+        CHECK (validation_status IN ('validated', 'empty', 'rejected')),
+    voiced_safe BOOLEAN NOT NULL DEFAULT TRUE,
+    validation JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (team_abbr, season, week, speaker_type, person_key)
+);
+CREATE INDEX IF NOT EXISTS idx_quote_ledger_cards_week ON quote_ledger_cards (season, week);
+
+CREATE TABLE IF NOT EXISTS quote_ledger_quotes (
+    id SERIAL PRIMARY KEY,
+    card_id INT REFERENCES quote_ledger_cards(id) ON DELETE SET NULL,
+    speaker_type VARCHAR(16) NOT NULL
+        CHECK (speaker_type IN ('head_coach', 'player', 'coordinator', 'gm', 'other')),
+    speaker_id INT,
+    person_key VARCHAR(100) NOT NULL,
+    speaker_name VARCHAR(160) NOT NULL,
+    team_id INT REFERENCES teams(id) ON DELETE SET NULL,
+    team_abbr VARCHAR(8),
+    season INT NOT NULL,
+    week INT NOT NULL,
+    event VARCHAR(40) NOT NULL DEFAULT 'postgame_press'
+        CHECK (event IN ('postgame_press', 'weekly_availability', 'quote_card', 'other')),
+    game_id INT REFERENCES games(id) ON DELETE SET NULL,
+    topic VARCHAR(160),
+    quote_text TEXT NOT NULL,
+    source_kind VARCHAR(24) NOT NULL
+        CHECK (source_kind IN ('press_transcript', 'simulated_availability', 'quote_card')),
+    source_ref VARCHAR(160) NOT NULL,
+    conference_id INT,
+    turn_id INT,
+    exchange_id VARCHAR(120),
+    facts_packet_hash VARCHAR(64),
+    source_fact_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
+    validation_status VARCHAR(16) NOT NULL DEFAULT 'validated' CHECK (validation_status = 'validated'),
+    voiced_safe BOOLEAN NOT NULL DEFAULT TRUE,
+    supersedes_id INT REFERENCES quote_ledger_quotes(id) ON DELETE SET NULL,
+    version INT NOT NULL DEFAULT 1,
+    lifecycle VARCHAR(12) NOT NULL DEFAULT 'active'
+        CHECK (lifecycle IN ('active', 'superseded', 'retired')),
+    model VARCHAR(64),
+    prompt_version VARCHAR(32),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS quote_ledger_quotes_active_source
+    ON quote_ledger_quotes (source_ref) WHERE lifecycle = 'active';
+CREATE INDEX IF NOT EXISTS idx_quote_ledger_quotes_week ON quote_ledger_quotes (season, week, lifecycle);
+CREATE INDEX IF NOT EXISTS idx_quote_ledger_quotes_speaker ON quote_ledger_quotes (person_key, season, week);
+CREATE INDEX IF NOT EXISTS idx_quote_ledger_quotes_team ON quote_ledger_quotes (team_id, season, week);
+
 -- Postgame press conferences (2027_01_20_press_conferences.sql, newsroom/press_room.py; PROJECT_SPEC §3.3y, §7.14).
 CREATE TABLE IF NOT EXISTS press_conferences (
     id SERIAL PRIMARY KEY,
@@ -4433,5 +4499,6 @@ INSERT INTO schema_migrations (version, filename, checksum, source) VALUES
     ('2027_03_08_player_negotiations', '2027_03_08_player_negotiations.sql', '58294a4bba1ab0221b4079adb0b2d0027ec126764b5f30c272dc36bc5a10c381', 'init_db.sql'),
     ('2027_03_09_drop_obsolete_history_staging', '2027_03_09_drop_obsolete_history_staging.sql', '7ff2d6569cd9b35f675e5f11deb63cd9985f2189152a248cd90babac8d89caf5', 'init_db.sql'),
     ('2027_03_10_staff_moves_tree_provenance', '2027_03_10_staff_moves_tree_provenance.sql', '04652e0da49715b2b6a763dd819cd47abff681cad7e2c13e16ab9b369b38cedb', 'init_db.sql'),
-    ('2027_03_11_opinion_desk', '2027_03_11_opinion_desk.sql', '539df09f3523b49fd350b208d5289832452329f83dbd5762f2472933cc4a31bd', 'init_db.sql')
+    ('2027_03_11_opinion_desk', '2027_03_11_opinion_desk.sql', '539df09f3523b49fd350b208d5289832452329f83dbd5762f2472933cc4a31bd', 'init_db.sql'),
+    ('2027_03_12_quote_ledger', '2027_03_12_quote_ledger.sql', 'bd9398d25be133ccfebab3ad60483820b3201b08ed1b9f671872eafd310dd012', 'init_db.sql')
 ON CONFLICT (version) DO NOTHING;

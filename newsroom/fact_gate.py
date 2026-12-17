@@ -820,10 +820,12 @@ def _claim_norm(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", " ", str(text or "").lower()).strip()
 
 
-def grounding_findings(text: str, evidence: str, strict_named=None) -> dict:
+def grounding_findings(text: str, evidence: str, strict_named=None, ledger_quotes=None,
+                       ledger_only: bool = False) -> dict:
     """The deterministic groundedness analysis, never raising (fail-open like the checker)."""
     try:
-        return groundedness.analyze(text, evidence, strict_named=strict_named)
+        return groundedness.analyze(text, evidence, strict_named=strict_named, ledger_quotes=ledger_quotes,
+                                    ledger_only=ledger_only)
     except Exception:
         return {"quotes": [], "issues": [], "summary": {}}
 
@@ -860,7 +862,8 @@ def merge_grounding_findings(claims: list, issues: list) -> tuple:
 
 
 def check(text: str, evidence: str, model: str | None = None, client=None,
-          grounding: bool = True, strict_named=None, session=None) -> dict:
+          grounding: bool = True, strict_named=None, session=None, ledger_quotes=None,
+          ledger_only: bool = False) -> dict:
     """Judge `text` against `evidence`. Never raises: a checker outage is a skip, not a failure.
 
     `evidence` is the assignment text plus the tool results the writer received. `client=None`
@@ -868,7 +871,9 @@ def check(text: str, evidence: str, model: str | None = None, client=None,
     `CheckerSession` is passed — the check + re-check share one Go client/session); a caller may
     inject a client (tests, or a shared session). Deterministic groundedness checks (quote
     provenance, identity, records) run locally and merge into `claims`; their full provenance rides
-    on the additive result fields `quote_provenance` and `grounding`.
+    on the additive result fields `quote_provenance` and `grounding`. `ledger_quotes` (D54 canonical
+    quote ledger rows) with `ledger_only=True` switches the deterministic quote check to ledger-only
+    named quoting; leaving them unset preserves T-13 behaviour byte-for-byte.
     """
     resolved = resolve_model(model)
     try:
@@ -885,7 +890,8 @@ def check(text: str, evidence: str, model: str | None = None, client=None,
         if not answer:
             return _skipped(resolved)
         claims = apply_per_game_guard(normalize_claims(answer, MAX_CLAIMS), evidence)
-        analysis = (grounding_findings(text, evidence, strict_named=strict_named)
+        analysis = (grounding_findings(text, evidence, strict_named=strict_named, ledger_quotes=ledger_quotes,
+                                       ledger_only=ledger_only)
                     if grounding else {"quotes": [], "issues": [], "summary": {}})
         claims, added_findings = merge_grounding_findings(claims, analysis.get("issues") or [])
         counts = count_claims(claims)
@@ -913,8 +919,14 @@ def rewrite_prompt(contradicted: list) -> str:
              "below, using only the evidence quoted. Do not add any new claims and do not "
              "introduce a fact the evidence does not state.", ""]
     if any(str(c.get("category") or "") == "quote_provenance" for c in chosen):
-        lines.append("For a head-coach quotation, replace it with words from his press conference "
-                     "transcript or remove the quotation; never invent a head-coach quote.")
+        checks = {str(c.get("check") or "") for c in chosen}
+        if "head_coach_quote" in checks or not (checks & {"named_quote_ledger", "named_quote_strict"}):
+            lines.append("For a head-coach quotation, replace it with words from his press conference "
+                         "transcript or remove the quotation; never invent a head-coach quote.")
+        if checks & {"named_quote_ledger", "named_quote_strict"}:
+            lines.append("For a named quotation, use a quote verbatim from the canonical quote ledger "
+                         "(get_quotes / the quote_ledger brief block), or paraphrase and remove the quotation; "
+                         "never invent a named quote.")
         lines.append("")
     for claim in chosen:
         quote = str(claim.get("evidence") or "").strip() or "not in evidence"

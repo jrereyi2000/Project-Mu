@@ -290,6 +290,15 @@ def _game_label(g) -> str:
     return f"{side(g.get('away'))} @ {side(g.get('home'))}"
 
 
+def _quote_ledger_rule() -> str:
+    """D54 canonical quote ledger rule for posts; empty while the quote ledger flag is off (byte-identical)."""
+    try:
+        from newsroom import quote_desk
+        return quote_desk.prompt_rule()
+    except Exception:
+        return ""
+
+
 def build_post_prompt(assignment: dict, account: dict, persona: str, team_name: str = None,
                       memory_block: str = "", parent: dict = None, relationship_block: str = "",
                       shape: str = None, post_style: dict = None) -> tuple:
@@ -315,6 +324,7 @@ def build_post_prompt(assignment: dict, account: dict, persona: str, team_name: 
     if team_name and account.get("archetype") in ("DIE_HARD_FAN", "LOCAL_BEAT_REPORTER"):
         who += f" Your team is the {team_name}."
     biases = (relationship_block or "").strip()
+    quote_rule = _quote_ledger_rule()
     system = "\n\n".join(x for x in (
         "ROLE & PERSONA:\n" + persona,
         render_post_style(post_style),
@@ -323,6 +333,7 @@ def build_post_prompt(assignment: dict, account: dict, persona: str, team_name: 
         ("YOUR BIASES (how you feel about the people in this post; let it colour the take, don't announce it):\n" + biases)
         if biases else "",
         SOCIAL_RULES,
+        quote_rule,
     ) if x)
 
     facts = dict(assignment.get("facts") or {})
@@ -711,6 +722,7 @@ def cost_note(model: str) -> str:
 
 
 SIMILAR_PROBLEM = "too similar to another post"
+UNLEDGERED_QUOTE_PROBLEM = "named quote not in canonical quote ledger"
 
 
 def _rewrite_asks(post: dict, similar: bool) -> tuple:
@@ -718,6 +730,7 @@ def _rewrite_asks(post: dict, similar: bool) -> tuple:
     too_long = any("over 280" in p for p in post["problems"])
     money = [p for p in post["problems"] if p.startswith(MONEY_PROBLEM)]
     done = [p for p in post["problems"] if p.startswith(RUMOR_PROBLEM)]
+    unledgered = [p for p in post["problems"] if p.startswith(UNLEDGERED_QUOTE_PROBLEM)]
     asks, reasons = [], []
     if too_long:
         asks.append(f"That is {len(post['text'])} characters. Rewrite it in under 260 characters.")
@@ -729,6 +742,10 @@ def _rewrite_asks(post: dict, similar: bool) -> tuple:
     if done:
         asks.append("It says the trade happened, but this is a rumor: only talks. Word it as talks, not a deal.")
         reasons.append("rumor wording")
+    if unledgered:
+        asks.append("It puts a quotation in a named person's mouth that is not in the canonical quote ledger. "
+                    "Use a verbatim ledger quote or paraphrase without quotation marks.")
+        reasons.append("unledgered quote")
     if similar:
         asks.append("It reads too much like another post this week. Say it your own way: a different opening and a "
                     "different detail.")
@@ -736,7 +753,8 @@ def _rewrite_asks(post: dict, similar: bool) -> tuple:
     return asks, reasons
 
 
-def _finish(raw: str, assignment, corpus, same_kind, fantasy_active, allowed, rumor) -> dict:
+def _finish(raw: str, assignment, corpus, same_kind, fantasy_active, allowed, rumor,
+            ledger_quotes=None, ledger_only=False) -> dict:
     """Parse, clean and check one reply: the post dict plus a `similar` flag."""
     parsed = parse_post_json(raw, assignment)
     post = clean_post(parsed["text"], fantasy_active=fantasy_active, allowed=allowed, rumor=rumor)
@@ -745,6 +763,18 @@ def _finish(raw: str, assignment, corpus, same_kind, fantasy_active, allowed, ru
     similar = bool(post["text"]) and too_similar(post["text"], corpus or (), same_kind=same_kind or ())
     if similar:
         post["problems"].append(SIMILAR_PROBLEM)
+    if ledger_quotes is not None and post["text"]:
+        # D54 strict ledger-only named quoting (fail-open: only runs when the caller supplied a ledger).
+        try:
+            from newsroom import groundedness
+            analysis = groundedness.analyze(post["text"], json.dumps(assignment or {}, default=str),
+                                            ledger_quotes=ledger_quotes, ledger_only=ledger_only)
+            for issue in analysis.get("issues") or []:
+                if str(issue.get("category") or "") == "quote_provenance":
+                    post["problems"].append(f"{UNLEDGERED_QUOTE_PROBLEM}: {str(issue.get('claim') or '')[:160]}")
+                    break
+        except Exception:
+            pass
     return post, similar
 
 
@@ -767,7 +797,8 @@ def _is_go_client(client) -> bool:
 def write_post(client, model: str, system: str, prompt: str, temperature: float = 0.9, fantasy_active: bool = True,
                allowed=None, rumor: bool = False, provider: str | None = None,
                fallback_model: str | None = None, label: str | None = None,
-               assignment: dict = None, corpus: list = None, same_kind: list = None) -> dict:
+               assignment: dict = None, corpus: list = None, same_kind: list = None,
+               ledger_quotes=None, ledger_only: bool = False) -> dict:
     """One LLM call (no tools); supports an OpenCode Go model (GLM-5.3-Flash and the other Go ids) or explicit
     local Ollama. An Ollama connection error or timeout raises to the caller: no automatic fallback between
     providers (JR, 2026-11-29), and `fallback_model` stays accepted for caller compatibility as a no-op.
@@ -786,7 +817,8 @@ def write_post(client, model: str, system: str, prompt: str, temperature: float 
     )
     from db.llm_usage import log_usage
 
-    finish = lambda r: _finish(r, assignment, corpus, same_kind, fantasy_active, allowed, rumor)
+    finish = lambda r: _finish(r, assignment, corpus, same_kind, fantasy_active, allowed, rumor,
+                               ledger_quotes=ledger_quotes, ledger_only=ledger_only)
     prov = resolve_provider(label="agent_wire", model=model, provider=provider)
 
     if prov == "ollama":

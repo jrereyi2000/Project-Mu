@@ -816,8 +816,71 @@ def _matches_corpus(quote: str, corpus: list) -> bool:
     return False
 
 
+def _ledger_index(ledger_quotes) -> dict:
+    """Index canonical ledger rows by normalized speaker name, keeping quote ids and source kinds.
+
+    ``ledger_quotes`` items may carry ``speaker``/``speaker_name``, ``text``/``quote_text``,
+    ``quote_id``/``id`` and ``source_kind``. Malformed rows are skipped (fail-open).
+    """
+    index = {"by_speaker": {}, "entries": [], "display": {}}
+    for raw in ledger_quotes or []:
+        if not isinstance(raw, dict):
+            continue
+        text = raw.get("text")
+        if text is None:
+            text = raw.get("quote_text")
+        if text is None:
+            text = raw.get("quote")
+        speaker = raw.get("speaker") or raw.get("speaker_name") or ""
+        clean = _clean_head_coach_name(str(speaker))
+        key = _norm(clean)
+        norm = _norm(str(text or ""))
+        if not key or not norm:
+            continue
+        entry = {
+            "speaker": clean,
+            "speaker_key": key,
+            "text": norm,
+            "quote_id": raw.get("quote_id") if raw.get("quote_id") is not None else raw.get("id"),
+            "source_kind": str(raw.get("source_kind") or "").strip(),
+        }
+        index["by_speaker"].setdefault(key, []).append(entry)
+        index["entries"].append(entry)
+        index["display"].setdefault(key, clean)
+    return index
+
+
+def _matches_ledger(quote_text: str, who: dict, ledger_index: dict, kinds=None):
+    """The canonical ledger entry this quote matches verbatim for THIS speaker, or None."""
+    if not ledger_index:
+        return None
+    key = who.get("speaker_key") or ""
+    if not key:
+        return None
+    entries = ledger_index.get("by_speaker", {}).get(key) or []
+    if kinds is not None:
+        entries = [e for e in entries if e.get("source_kind") in kinds]
+    if not entries:
+        return None
+    segments = _quote_segments(quote_text)
+    if not segments:
+        return None
+    for entry in entries:
+        pos = 0
+        ok = True
+        for seg in segments:
+            found = _find_tokens(entry["text"], seg, pos)
+            if found < 0:
+                ok = False
+                break
+            pos = found + len(seg)
+        if ok:
+            return entry
+    return None
+
+
 def _resolve_speaker(article: str, masked: str, quote: dict, prev_sentence: str,
-                     ctx: dict) -> dict:
+                     ctx: dict, ledger_index: dict | None = None) -> dict:
     start, end = _sentence_span(masked, quote["start"], quote["end"])
     sentence = article[start:end].strip()
     rel_start = quote["start"] - start
@@ -842,6 +905,11 @@ def _resolve_speaker(article: str, masked: str, quote: dict, prev_sentence: str,
         if len(matches) == 1:
             name_key = matches[0]
             name = ctx["display"].get(matches[0]) or " ".join(t.capitalize() for t in matches[0].split())
+        elif not matches and ledger_index:
+            led = [p for p in (ledger_index.get("by_speaker") or {}) if p.split()[-1] == name_key]
+            if len(led) == 1:
+                name_key = led[0]
+                name = (ledger_index.get("display") or {}).get(led[0]) or name
     is_coach = bool(
         coach_phrase or (is_named and name_key in ctx["head_coaches"])
         or (is_named and _plain(name)[:6] == "coach " and len(name.split()) >= 2)
@@ -904,13 +972,22 @@ def _matches_speaker_evidence(quote_text: str, who: dict, ctx: dict) -> bool:
 
 
 def analyze_quotes(article: str, evidence: str, ctx: dict | None = None,
-                   strict_named=None) -> list:
-    """Classify every quotation and return its provenance entries (and deterministic issues)."""
+                   strict_named=None, ledger_quotes=None, ledger_only: bool = False) -> list:
+    """Classify every quotation and return its provenance entries (and deterministic issues).
+
+    ``ledger_quotes`` (optional) is the canonical quote ledger for the as-of-week: a list of rows with
+    ``speaker``/``speaker_name``, ``text``/``quote_text``, optional ``quote_id`` and ``source_kind``. When it is
+    supplied, a verbatim match for the attributed speaker is canonical (`ledger`, or `transcript` for a head
+    coach's press-transcript entry) and ``voiced_safe``. With ``ledger_only=True`` (D54 strict mode) a named
+    person's quotation not matching the ledger is a CONTRADICTED ``named_quote_ledger`` finding. Without
+    ``ledger_quotes`` the behaviour is the original T-13 provenance logic exactly.
+    """
     ctx = ctx or build_evidence_context(evidence)
     text = article or ""
     quotes = extract_quotes(text)
     masked = _masked_quotes(text, quotes)
     strict = _strict_named(strict_named)
+    ledger_idx = _ledger_index(ledger_quotes) if ledger_quotes is not None else None
     # Previous sentence text for pronoun attribution, per quote.
     sentence_spans = [_sentence_span(masked, q["start"], q["end"]) for q in quotes]
     out = []
@@ -918,7 +995,7 @@ def analyze_quotes(article: str, evidence: str, ctx: dict | None = None,
         start, end = sentence_spans[idx]
         prev_start, prev_end = (sentence_spans[idx - 1] if idx > 0 else (0, 0))
         prev_sentence = text[prev_start:prev_end].strip() if idx > 0 and prev_end <= start else ""
-        who = _resolve_speaker(text, masked, quote, prev_sentence, ctx)
+        who = _resolve_speaker(text, masked, quote, prev_sentence, ctx, ledger_index=ledger_idx)
         segments = _quote_segments(quote["text"])
         matches_evidence = _matches_corpus(quote["text"], [ctx["full_norm"]]) if segments else False
         matches_transcript = (
@@ -928,6 +1005,10 @@ def analyze_quotes(article: str, evidence: str, ctx: dict | None = None,
             _matches_speaker_evidence(quote["text"], who, ctx) if segments else False)
         matches_unowned = (
             _matches_corpus(quote["text"], ctx.get("generic_chunks") or []) if segments else False)
+        ledger_coach = (_matches_ledger(quote["text"], who, ledger_idx, kinds=("press_transcript",))
+                        if ledger_idx is not None and segments and who["speaker_kind"] == "head_coach" else None)
+        ledger_named = (_matches_ledger(quote["text"], who, ledger_idx)
+                        if ledger_idx is not None and segments and who["speaker_kind"] == "named_person" else None)
         item = {
             "quote": quote["text"][:300],
             "speaker": who["speaker"],
@@ -943,10 +1024,14 @@ def analyze_quotes(article: str, evidence: str, ctx: dict | None = None,
             "category": None,
             "check": None,
         }
+        if ledger_idx is not None:
+            item["ledger_quote_id"] = None
         kind = who["speaker_kind"]
         if kind == "head_coach":
-            if matches_transcript:
+            if matches_transcript or ledger_coach:
                 item.update(provenance="transcript", verified=True, voiced_safe=True)
+                if ledger_coach:
+                    item["ledger_quote_id"] = ledger_coach.get("quote_id")
             else:
                 speaker = who["speaker"] or "the head coach"
                 item.update(provenance="invented_head_coach")
@@ -964,7 +1049,25 @@ def analyze_quotes(article: str, evidence: str, ctx: dict | None = None,
                     "speaker": speaker,
                 }
         elif kind == "named_person":
-            if matches_speaker_evidence:
+            if ledger_named:
+                item.update(provenance="ledger", verified=True, voiced_safe=True)
+                item["ledger_quote_id"] = ledger_named.get("quote_id")
+            elif ledger_only:
+                item.update(provenance="invented_named")
+                item["category"] = "quote_provenance"
+                item["check"] = "named_quote_ledger"
+                item["issue"] = {
+                    "claim": (f"Quotation attributed to {who['speaker']} is not verbatim in the "
+                              f"canonical quote ledger: \"{quote['text'][:240]}\""),
+                    "verdict": "CONTRADICTED",
+                    "evidence": "not in canonical quote ledger (ledger-only mode)",
+                    "derived": False,
+                    "category": "quote_provenance",
+                    "check": "named_quote_ledger",
+                    "quote": quote["text"][:240],
+                    "speaker": who["speaker"],
+                }
+            elif matches_speaker_evidence:
                 item.update(provenance="evidence_backed", verified=True, voiced_safe=True)
             elif strict:
                 item.update(provenance="invented_named")
@@ -3219,11 +3322,13 @@ def analyze_transactions(article: str, ctx: dict) -> list:
 
 
 # --------------------------------------------------------------------------------------------- entry point
-def analyze(article: str, evidence: str, strict_named=None) -> dict:
+def analyze(article: str, evidence: str, strict_named=None, ledger_quotes=None,
+            ledger_only: bool = False) -> dict:
     """All deterministic groundedness checks: quote provenance, identity, records, and G1 scores/stats/standings/awards/injuries/transactions.
 
     Returns ``{"quotes": [...], "issues": [...], "summary": {...}}``. Never raises: a failure in one
-    check leaves that check empty rather than affecting the write path.
+    check leaves that check empty rather than affecting the write path. ``ledger_quotes`` / ``ledger_only``
+    switch quote provenance to the D54 canonical quote ledger (see ``analyze_quotes``).
     """
     ctx = _empty_context()
     quotes = []
@@ -3234,7 +3339,8 @@ def analyze(article: str, evidence: str, strict_named=None) -> dict:
     except Exception:
         ctx = _empty_context()
     try:
-        quotes = analyze_quotes(article, evidence, ctx=ctx, strict_named=strict_named)
+        quotes = analyze_quotes(article, evidence, ctx=ctx, strict_named=strict_named,
+                                ledger_quotes=ledger_quotes, ledger_only=ledger_only)
         quote_issues = []
         for q in quotes:
             found = q.pop("issue", None)
@@ -3267,14 +3373,17 @@ def analyze(article: str, evidence: str, strict_named=None) -> dict:
     return {"quotes": quotes, "issues": issues, "summary": summary}
 
 
-def quote_manifest(article: str, evidence: str, strict_named=None) -> dict:
+def quote_manifest(article: str, evidence: str, strict_named=None, ledger_quotes=None,
+                   ledger_only: bool = False) -> dict:
     """Voiced-media manifest: which quotes are verified words a synthetic voice may say.
 
-    Only transcript/evidence-backed quotations are ``safe`` by default; invented named or anonymous
-    quotes are ``unsafe`` and listed with their provenance. This is the helper a voiced path should
-    call once JR decides the real-name voiced-media rule (T-13); nothing in the article path calls it.
+    Under D54 (canonical quote ledger) pass ``ledger_quotes``: only quotations verbatim in the ledger or a
+    press-conference transcript are ``voiced_safe`` / ``safe``. Without a ledger the T-13 helper behaviour is
+    unchanged (only transcript/evidence-backed quotations are safe; invented named or anonymous quotes are
+    ``unsafe`` and listed with their provenance).
     """
-    analysis = analyze(article, evidence, strict_named=strict_named)
+    analysis = analyze(article, evidence, strict_named=strict_named, ledger_quotes=ledger_quotes,
+                       ledger_only=ledger_only)
     speech = [q for q in analysis["quotes"]
               if q["speaker_kind"] in ("head_coach", "named_person", "anonymous", "unnamed_role")]
     safe = [q for q in speech if q.get("voiced_safe")]

@@ -633,6 +633,15 @@ class _Writer:
         self.accounts = accounts_full
         self.model, self.max_workers = model, max_workers
         self._person_keys = {}
+        # D54 canonical quote ledger rows for the strict post gate (None while the flag is off; fail-open).
+        self.ledger_quotes = None
+        try:
+            from newsroom import quote_desk, quote_ledger
+            if quote_desk.enabled():
+                self.ledger_quotes = quote_ledger.ledger_entries_for_gate(
+                    self.cur, int(self.ctx["season"]), int(self.ctx["week"]))
+        except Exception:
+            self.ledger_quotes = None
         from newsroom.personas import load_personas
         self.personas = load_personas()
         self.usage = collections.Counter()
@@ -680,10 +689,13 @@ class _Writer:
             model = self.cfg.get("model_by_kind", {}).get(a["kind"], self.model)
             try:
                 with self.meter.labelled(f"{a['agent_id']} {a['kind']}") if self.meter else contextlib.nullcontext():
+                    ledger_kwargs = ({"ledger_quotes": self.ledger_quotes, "ledger_only": True}
+                                     if self.ledger_quotes is not None else {})
                     return write_post(self.client, model, system, prompt, fantasy_active=fantasy_active,
                                       allowed=allowed_money(a.get("facts"))
                                       | money_values((a.get("parent") or {}).get("text", "")),
-                                      rumor=a["kind"] == "TRADE_RUMOR", assignment=normalized_assignment(a))
+                                      rumor=a["kind"] == "TRADE_RUMOR", assignment=normalized_assignment(a),
+                                      **ledger_kwargs)
             except Exception as e:
                 return {"error": f"{type(e).__name__}: {e}", "text": "", "problems": ["call failed"]}
 

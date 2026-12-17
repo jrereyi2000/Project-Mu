@@ -898,6 +898,17 @@ def get_press_conference(team_identifier: str, season: int = 0, week: int = 0) -
     except Exception as e:
         return f"Error: {str(e)}"
 
+@tool
+def get_quotes(team_identifier: str = "", season: int = 0, week: int = 0, speaker: str = "",
+               topic: str = "") -> str:
+    """Fetch canonical quote ledger entries as-of this article's publication week (D54): each with quote_id, speaker identity/type, team, season/week/event/topic, the exact quote text, source kind (press_transcript or Mu-owned quote_card/simulated_availability) and voiced_safe. Quote a named person ONLY verbatim from these ledger entries or the brief's quote_ledger block; if there is no ledger quote for that person, paraphrase or analyze instead — never invent a named quote. Accepts a team name/city/abbreviation/ID (empty = all teams), optional speaker and topic filters."""
+    try:
+        from newsroom import quote_ledger
+        return quote_ledger.get_quotes(team_identifier or "", resolve_season(season), int(week or 0), speaker or "",
+                                       topic or "")
+    except Exception as e:
+        return f"Error: {str(e)}"
+
 
 CAREER_STATS = ("games_played", "completions", "pass_attempts", "pass_yards", "pass_tds", "interceptions",
                 "rush_attempts", "rush_yards", "rush_tds", "receptions", "rec_yards", "rec_tds", "def_tackles",

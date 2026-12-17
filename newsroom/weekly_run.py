@@ -371,6 +371,18 @@ def _run_weekly_swarm(
                                   f"({od.get('cards', 0)} cards, {od.get('takes', 0)} takes; flag on).")
                     except Exception as exc:  # noqa: BLE001 - the opinion desk never blocks the slate
                         print(f"[Newsroom] Opinion desk failed ({type(exc).__name__}: {exc}); continuing without it.")
+                    # Canonical quote ledger (JR D54, PROJECT_SPEC §7.3/§7.7c): feature flag off by default; when
+                    # enabled it syncs settled head-coach press transcripts and generates the bounded non-HC quote
+                    # bank for the publication week before any prompt/brief is built. Never blocks the slate.
+                    try:
+                        from newsroom import quote_desk
+                        if quote_desk.enabled():
+                            beat.stage(f"canonical quote ledger (Season {season} Week {week})")
+                            ql = quote_desk.run_quote_ledger_week(conn_info, season, week)
+                            print(f"[Newsroom] Quote ledger: {ql.get('status')} "
+                                  f"({ql.get('cards', 0)} cards, {ql.get('quotes', 0)} quotes; flag on).")
+                    except Exception as exc:  # noqa: BLE001 - the quote ledger never blocks the slate
+                        print(f"[Newsroom] Quote ledger failed ({type(exc).__name__}: {exc}); continuing without it.")
                     # Agents' "season so far" memories, through last week, before any prompt is built
                     from newsroom.agent_memory import refresh_season_summaries
                     beat.stage(f"agent season summaries (through Week {week - 1})")
