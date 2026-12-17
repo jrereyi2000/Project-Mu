@@ -1,0 +1,37 @@
+{
+  "_note": "Measured Madden 27 build facts (docs/reference/MOD_BUILDING.md §8, docs/MOD_INSTALL.md §4, docs/reference/MADDEN_FAILURES.md §6). Collectors are full GUIDs only where the docs record a full GUID; a build absent here (e.g. the 2026-12-17 update before recovery) has no expectation yet and the watcher audits by header game_version + legacy rebuild rule.",
+  "builds": [
+    {
+      "game_build": 3468304,
+      "date": "before 2026-11-18",
+      "notes": "Pre-update build; legacy collectors Presentation_Common b39ca99d…, Gamemode_Common bd671990…, uipreload_blackbox 0d4a66c4… (partial GUIDs in MOD_BUILDING §8; not matched by full-GUID expectations).",
+      "collectors": {}
+    },
+    {
+      "game_build": 3487906,
+      "date": "2026-11-18",
+      "ea_installed_version": "v-1.0.141.28472",
+      "notes": "Patch re-issued Gamemode_Common/Presentation_Common/uipreload_blackbox collector GUIDs; full GUID recorded for Presentation_Common only.",
+      "collectors": {
+        "ContentShared/global/RtamStorages/Presentation_Common": "68cd7d82-6003-f16a-da76-b31d9cc42075"
+      }
+    },
+    {
+      "game_build": 3487916,
+      "date": "2026-11-24",
+      "ea_installed_version": "v-1.0.141.28472",
+      "notes": "Second update same day; EA version string did not move (only MmcHarness info head is authoritative). Presentation_Common expected 68cd7d82-6003-f16a-da76-b31d9cc42075.",
+      "collectors": {
+        "ContentShared/global/RtamStorages/Presentation_Common": "68cd7d82-6003-f16a-da76-b31d9cc42075"
+      }
+    },
+    {
+      "game_build": 3491796,
+      "date": "2026-12-08",
+      "notes": "Presentation_Common collector moved to 955b4f17-2cdb-6e10-b0d3-56ff65ebdf41; corenode.ast stayed byte-identical (54,255 B, sha256 4cf0a1c6…48de1).",
+      "collectors": {
+        "ContentShared/global/RtamStorages/Presentation_Common": "955b4f17-2cdb-6e10-b0d3-56ff65ebdf41"
+      }
+    }
+  ]
+}

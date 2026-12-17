@@ -1,0 +1,34 @@
+{
+  "_note": "Example shape of the watcher state. The live file is data/mod_update_watch/state.json (git-ignored or overwritten by init/accept-baseline). Baseline moves only through init or accept-baseline.",
+  "schema": 1,
+  "project": "mu_mod_update_watch",
+  "baseline": {
+    "game_build": 3491796,
+    "cache_build": 3491796,
+    "fingerprint": "0000000000000000000000000000000000000000",
+    "ebx_readable": true,
+    "ebx_count": 1456892,
+    "key_source": "editor_builtin",
+    "editor_version": "1.1.0.7",
+    "ea_installed_version": "v-1.0.141.28472",
+    "exe": {
+      "size": 247687056,
+      "mtime_ns": 0,
+      "sha256": null
+    },
+    "mmc": {
+      "manager_sdk": {"exists": true, "size": 25131520, "sha256": null},
+      "editor_sdk": {"exists": true, "size": 25126912, "sha256": null},
+      "manager_cache": {"exists": true, "build": 3491796, "fingerprint": null, "size": null},
+      "editor_cache": {"exists": true, "build": 3491796, "fingerprint": null, "size": null},
+      "tmp_profile_sdk": {"exists": false, "size": null, "sha256": null},
+      "crashlog": {"exists": true, "size": null, "mtime_ns": null}
+    },
+    "manager_config": {"size": null, "sha256": null},
+    "recorded_at": "2026-12-17T00:00:00Z",
+    "source": "harness_info"
+  },
+  "last_tick": null,
+  "last_swap": null,
+  "history": []
+}

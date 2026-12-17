@@ -1,0 +1,169 @@
+"""Coordination-plane lease/PC-busy check (read-only) and defer logic.
+
+The watcher never overlaps a PC session: while an active lease holds ``Madden PC`` / ``pc:pc1``
+or a ``madden_launch`` / ``harness`` lease, or a Madden/MMC/pilot/save-watcher process is
+running, a refresh or recovery tick is deferred with the reasons recorded. Reads the SQLite
+coordination store in read-only URI mode; never claims, renews or writes anything here.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import sqlite3
+from pathlib import Path
+
+from tools.mod_update_watch import utc_now
+
+BUSY_PROCESS_PATTERNS = (
+    ("madden27.exe", "Madden27.exe is running"),
+    ("mmcmodmanager.exe", "MMCModManager.exe is running"),
+    ("mmcharness.exe", "MmcHarness.exe is running"),
+    ("pipeline.watch_save", "pipeline.watch_save is running"),
+    ("madden_pilot", "a madden_pilot job is running"),
+    ("tools/madden_pilot", "a madden_pilot job is running"),
+)
+BUSY_LEASE_KINDS = {"madden_launch", "harness"}
+
+
+def _parse_iso(value):
+    if not isinstance(value, str) or not value:
+        return None
+    text = value.strip()
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        t = dt.datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if t.tzinfo is None:
+        t = t.replace(tzinfo=dt.timezone.utc)
+    return t
+
+
+def read_coord_leases(db_path=None, *, now=None):
+    """Read unexpired leases from the coordination SQLite store (read-only). Never creates a DB."""
+    out = {"available": False, "source": str(db_path) if db_path else None, "leases": [],
+           "error": None, "read_at": now or utc_now()}
+    if not db_path:
+        out["error"] = "no coord db configured"
+        return out
+    p = Path(db_path)
+    if not p.is_file():
+        out["error"] = f"coord db not found: {db_path}"
+        return out
+    now_dt = _parse_iso(now or utc_now()) or dt.datetime.now(dt.timezone.utc)
+    try:
+        conn = sqlite3.connect(f"file:{p}?mode=ro", uri=True)
+        conn.row_factory = sqlite3.Row
+        try:
+            rows = conn.execute(
+                "SELECT resource_key, holder_label, lease_kind, purpose, expires_at "
+                "FROM leases ORDER BY resource_key"
+            ).fetchall()
+        finally:
+            conn.close()
+    except sqlite3.Error as exc:
+        out["error"] = f"cannot read leases: {exc}"
+        return out
+    leases = []
+    for row in rows:
+        exp = _parse_iso(row["expires_at"])
+        if exp is not None and exp <= now_dt:
+            continue
+        leases.append({
+            "resource_key": row["resource_key"],
+            "holder_label": row["holder_label"],
+            "lease_kind": row["lease_kind"],
+            "purpose": row["purpose"],
+            "expires_at": row["expires_at"],
+        })
+    out["available"] = True
+    out["leases"] = leases
+    return out
+
+
+def _is_pc_resource(key):
+    k = str(key or "").strip().lower()
+    if not k:
+        return False
+    if k in ("madden pc", "madden_pc", "pc:pc1", "pc1", "pc:pc1:game", "game:madden27"):
+        return True
+    if k.startswith("pc:"):
+        return True
+    if "madden pc" in k or "madden_pc" in k:
+        return True
+    return False
+
+
+def lease_busy_reasons(coord_snapshot, *, self_label="mod-update-watcher", now=None):
+    reasons = []
+    if not coord_snapshot:
+        return reasons
+    now_dt = _parse_iso(now or utc_now()) or dt.datetime.now(dt.timezone.utc)
+    for lease in coord_snapshot.get("leases") or []:
+        holder = lease.get("holder_label")
+        if holder and holder == self_label:
+            continue
+        exp = _parse_iso(lease.get("expires_at"))
+        if exp is not None and exp <= now_dt:
+            continue
+        key = lease.get("resource_key")
+        kind = str(lease.get("lease_kind") or "").lower()
+        if _is_pc_resource(key) or kind in BUSY_LEASE_KINDS:
+            reasons.append(f"lease {key} ({kind or 'general'}) held by {holder or 'unknown'}")
+    return reasons
+
+
+def process_busy_reasons(processes):
+    reasons = []
+    for proc in processes or []:
+        if isinstance(proc, dict):
+            text = " ".join(str(proc.get(k) or "") for k in ("args", "cmdline", "command", "name"))
+        else:
+            text = str(proc)
+        low = text.lower().replace("\\", "/")
+        base = low.rsplit("/", 1)[-1]
+        for pattern, reason in BUSY_PROCESS_PATTERNS:
+            if pattern in ("madden27.exe", "mmcmodmanager.exe", "mmcharness.exe"):
+                hit = base == pattern or low.endswith("/" + pattern) or pattern in low.split()
+            else:
+                hit = pattern in low
+            if hit and reason not in reasons:
+                reasons.append(reason)
+    return reasons
+
+
+def check_pc_busy(
+    *,
+    coord_snapshot=None,
+    coord_db=None,
+    processes=None,
+    self_label="mod-update-watcher",
+    now=None,
+    extra_reasons=None,
+):
+    """Return ``{busy, reasons, leases_checked, ...}``; any busy reason defers PC work."""
+    snap = coord_snapshot
+    if snap is None and coord_db is not None:
+        snap = read_coord_leases(coord_db, now=now)
+    if snap is None:
+        snap = {"available": False, "leases": [], "error": "no coord source supplied"}
+    reasons = list(extra_reasons or [])
+    if coord_db is not None and not snap.get("available"):
+        reasons.append(f"coordination leases unavailable (fail closed): {snap.get('error')}")
+    reasons += lease_busy_reasons(snap, self_label=self_label, now=now)
+    reasons += process_busy_reasons(processes)
+    # de-duplicate
+    seen, ordered = set(), []
+    for r in reasons:
+        if r not in seen:
+            seen.add(r)
+            ordered.append(r)
+    return {
+        "busy": bool(ordered),
+        "reasons": ordered,
+        "leases_checked": len(snap.get("leases") or []),
+        "coord_available": bool(snap.get("available")),
+        "coord_error": snap.get("error"),
+        "processes_checked": len(list(processes or [])),
+        "leases": snap.get("leases") or [],
+    }
