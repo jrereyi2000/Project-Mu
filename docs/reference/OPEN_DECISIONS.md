@@ -1109,6 +1109,13 @@ The inventory is `docs/reference/GEMINI_API_RETIREMENT_AUDIT.md` and the build p
 
 ---
 
+### D51 · P8-13 recovered presentation assets — Option 2 vanilla-template mapping
+**DECIDED 2026-12-17 — "option 2" (JR chat, in reply to "what are those assets").**
+
+**P8-13 recovered presentation assets — use Option 2 (vanilla-template mapping)** for the **122 recovered_mod specs** in the owned `Mu_Presentation.fbmod` manifest (98 `ebx_clone` + 24 `texture_clone`: 60 font-style EBX, 21 scorebug EBX, 13 quarter-card EBX, 7 CBS ticker EBX; 12 CBS + 11 FOX scorebug textures + 3 FOX quarter-card textures) instead of approving an MmcHarness raw recovered-baseline import path. Provenance stays vanilla-derived/rebuilt; recovered-baseline payloads are not imported into the owned mod. Ruling under D1.
+
+---
+
 **Status of the fifty-two: all decided (D1–D49 on PC-1, D100–D102 on PC-2).** D29–D33 record JR's 2026-11-14/16/17 answers to the P8-12 §6questions, the counterpart-memory F-4 off-the-record question, the regional-accent PoC, press-facts INF-1 and Tier T's Q1/Q2/Q4. Two
 new-work proposals remain open for planning, not decisions: (i) special interview types beyond post-game
 (preseason/postseason), (ii) a comprehensive art audit of newsroom article types — both posted to the board M-1554
