@@ -1,0 +1,14 @@
+{
+  "version": "e1-2026-12-17",
+  "splits": {
+    "dev": {
+      "weeks": ["2036-w18"],
+      "accounts": []
+    },
+    "heldout": {
+      "weeks": ["2035-w9"],
+      "accounts": []
+    }
+  },
+  "heldout": ["heldout"]
+}
