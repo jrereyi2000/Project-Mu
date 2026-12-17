@@ -1,0 +1,14 @@
+{
+  "slot": "Hero Slot",
+  "article_type_id": "MACRO_SLATE_RECAP",
+  "article_type_name": "The Macro Slate Recap",
+  "display_name": "Tester",
+  "handle": "@TESTER",
+  "archetype": "BARNWELL",
+  "team_id": 12,
+  "desk": "national",
+  "desk_note": null,
+  "agent_record": ["BARNWELL", "BARNWELL", "I am a veteran columnist.", "@TESTER", "Tester", 12],
+  "agent_id": "BARNWELL",
+  "brief": {"season": 2036, "publication_week": 18, "recap_week": 17, "team_id": 12}
+}

@@ -1,0 +1,5 @@
+{
+  "get_weekly_slate": {"cards": [{"label": "Week 17 results", "value": "CAR 24, ATL 17; SF 31, SEA 20", "scope": "game"}]},
+  "get_season_standings": {"cards": [{"label": "NFC South", "value": "Carolina Panthers 12-5", "scope": "season"}]},
+  "get_record_book": {"source_conflict": "BOOK 27 vs recorded season line 29", "cards": [{"label": "Receiving TDs in a season", "value": "Trey'Mane Davis 29 (tied)", "scope": "season"}]}
+}

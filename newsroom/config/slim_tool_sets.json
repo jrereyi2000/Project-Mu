@@ -1,0 +1,48 @@
+{
+  "version": "v1",
+  "default_followup_tools": ["search_league_memory", "get_team_articles", "get_player_articles"],
+  "families": {
+    "recap": {
+      "tools": [
+        "get_game_box_score", "get_weekly_slate", "get_team_efficiency_profile",
+        "get_advanced_game_analytics", "get_team_season_schedule", "get_season_standings",
+        "get_player_season_stats", "get_record_book"
+      ],
+      "max_tools": 8
+    },
+    "feature": {
+      "tools": [
+        "get_player_context", "get_player_career", "get_player_season_stats",
+        "get_team_context", "get_team_history", "get_coach_profile",
+        "get_team_efficiency_profile", "get_player_contract"
+      ],
+      "max_tools": 8
+    },
+    "fantasy": {
+      "tools": [
+        "get_fantasy_rankings", "get_fantasy_player_profile", "get_fantasy_usage",
+        "get_fantasy_defense_vs_position", "get_player_scheme_splits",
+        "get_team_injury_report", "get_fantasy_week_results"
+      ],
+      "max_tools": 8
+    },
+    "local": {
+      "tools": [
+        "get_team_context", "get_team_season_schedule", "get_team_injury_report",
+        "get_matchup_edges", "get_team_efficiency_profile", "get_coach_profile",
+        "get_league_transactions", "get_press_conference"
+      ],
+      "max_tools": 8
+    },
+    "awards_records": {
+      "tools": [
+        "get_record_book", "get_award_race", "get_player_season_stats",
+        "get_player_context", "get_team_context", "get_season_standings",
+        "get_defense_special_teams_leaders", "get_league_transactions"
+      ],
+      "max_tools": 8
+    }
+  },
+  "exploratory_behavior": "full_loop",
+  "per_type_overrides": {}
+}

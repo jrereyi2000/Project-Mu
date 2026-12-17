@@ -1,0 +1,12 @@
+{
+  "version": "v1",
+  "max_calls": 8,
+  "max_steps": 4,
+  "max_chars": 60000,
+  "planner_model_env": "DOSSIER_PLANNER_MODEL",
+  "default_planner_model": "deepseek-v4.1-flash",
+  "label": "dossier_planner",
+  "writer_follow_up_tools": 0,
+  "fallback_writer_tools": 2,
+  "tool_budget_chars": 8000
+}

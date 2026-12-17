@@ -1,0 +1,210 @@
+{
+  "version": "v1",
+  "latest_only_fields": ["season_stats", "team_seasons", "popularity", "ratings"],
+  "families": {
+    "recap": {
+      "article_types": ["MACRO_SLATE_RECAP", "SUPER_BOWL_GAME_RECAP", "SINGLE_GAME_SCHEMATIC_AUTOPSY"],
+      "required_sections": ["weekly_slate", "game_box_score", "standings", "team_efficiency", "record_book"],
+      "optional_sections": ["player_season_stats", "transactions", "coach_profile"],
+      "section_tools": {
+        "weekly_slate": "get_weekly_slate",
+        "game_box_score": "get_game_box_score",
+        "standings": "get_season_standings",
+        "team_efficiency": "get_team_efficiency_profile",
+        "record_book": "get_record_book",
+        "player_season_stats": "get_player_season_stats",
+        "transactions": "get_league_transactions",
+        "coach_profile": "get_coach_profile"
+      },
+      "section_args": {
+        "weekly_slate": {"week": "$recap_week", "season": "$season"},
+        "game_box_score": {"game_id": "$game_id"},
+        "standings": {"season": "$season"},
+        "team_efficiency": {"team_identifier": "$team", "season": "$season"},
+        "record_book": {"season": "$season"},
+        "player_season_stats": {"player_identifier": "$player"},
+        "transactions": {"season": "$season"},
+        "coach_profile": {"team_identifier": "$team", "season": "$season"}
+      },
+      "section_allow_empty": ["team_efficiency", "transactions"],
+      "section_missing_allowed": ["game_box_score", "player_season_stats", "transactions", "coach_profile"],
+      "slim_tools_file": "slim_tool_sets.json"
+    },
+    "feature": {
+      "article_types": [
+        "PLAYER_DEEP_PROFILE", "FRANCHISE_STATE_OF_THE_UNION", "SEASON_PROGRESS_AUDIT",
+        "PLAYER_PROGRESS_REPORT", "PRE_SEASON_ROSTER_TIERS", "NFL_TOP_100_HIERARCHY",
+        "POSITIONAL_PLAYER_TIERS", "POSITIONAL_TOP_10_HIERARCHY", "SUPER_BOWL_CONTENDER_BLUEPRINT",
+        "PLAYOFF_AUTOPSY", "X_FACTOR_VOLATILITY_SPOTLIGHT", "SUPER_BOWL_COMPREHENSIVE_PREVIEW",
+        "MARKET_GRAVITY_LEGACY_AUDIT", "SUPER_BOWL_MEDIA_INTERVIEW_AUDIT",
+        "FRANCHISE_ARCHITECTURE_BLUEPRINT", "DRAFT_BLUEPRINT_ROSTER_AUDIT", "OFFSEASON_MOCK_DRAFT",
+        "SUPER_BOWL_HISTORICAL_STAKES", "COACHING_HOT_SEAT_AUDIT", "SUPER_BOWL_CHAMPION_RETROSPECTIVE",
+        "SUPER_BOWL_RUNNER_UP_POSTMORTEM", "COACHING_CAROUSEL_AUDIT", "QUARTERBACK_DUEL_TAPE_BREAKDOWN",
+        "TRADE_GRADES"
+      ],
+      "required_sections": ["player_context", "player_career", "player_season_stats", "team_context", "team_history", "season_standings"],
+      "optional_sections": ["player_contract", "coach_profile"],
+      "section_tools": {
+        "player_context": "get_player_context",
+        "player_career": "get_player_career",
+        "player_contract": "get_player_contract",
+        "player_season_stats": "get_player_season_stats",
+        "team_context": "get_team_context",
+        "team_history": "get_team_history",
+        "coach_profile": "get_coach_profile",
+        "season_standings": "get_season_standings"
+      },
+      "section_args": {
+        "player_context": {"player_identifier": "$player"},
+        "player_career": {"player_identifier": "$player"},
+        "player_contract": {"player_identifier": "$player", "season": "$season"},
+        "player_season_stats": {"player_identifier": "$player"},
+        "team_context": {"team_identifier": "$team"},
+        "team_history": {"team_identifier": "$team"},
+        "coach_profile": {"team_identifier": "$team", "season": "$season"},
+        "season_standings": {"season": "$season"}
+      },
+      "section_missing_allowed": [
+        "player_context", "player_career", "player_contract", "player_season_stats",
+        "team_context", "team_history", "coach_profile"
+      ],
+      "slim_tools_file": "slim_tool_sets.json"
+    },
+    "fantasy": {
+      "article_types": [
+        "FANTASY_DRAFT_TIERS", "FANTASY_SLEEPERS_BUSTS", "FANTASY_MOCK_DRAFT",
+        "FANTASY_ROOKIE_RANKINGS", "FANTASY_START_SIT", "FANTASY_WAIVER_WIRE",
+        "FANTASY_WEEKLY_REACTIONS", "FANTASY_RANKINGS_TIERS", "FANTASY_BOX_SCORE_USAGE",
+        "FANTASY_TEN_THINGS", "FANTASY_MATCHUP_EXPLOITS", "FANTASY_STREAMING_DST_K",
+        "FANTASY_DVP_REPORT", "FANTASY_OVERREACTION_CHECK", "FANTASY_BUY_SELL",
+        "FANTASY_ADP_CHECKPOINT", "FANTASY_ROS_TIERS", "FANTASY_TRADE_DEADLINE_SPECIAL",
+        "FANTASY_PLAYOFF_SCHEDULE_PLANNER", "FANTASY_MUST_WIN_WEEK", "FANTASY_PLAYOFF_STREAMERS",
+        "FANTASY_CEILING_PLAYS", "FANTASY_SEASON_IN_REVIEW", "FANTASY_AWARDS",
+        "FANTASY_DRAFT_RETRO", "FANTASY_PROJECTION_REPORT_CARD", "FANTASY_DYNASTY_EARLY_LOOK"
+      ],
+      "required_sections": ["fantasy_rankings", "fantasy_usage", "defense_vs_position", "injury_report", "week_results"],
+      "optional_sections": ["fantasy_player_profile", "scheme_splits", "matchup_edges"],
+      "section_tools": {
+        "fantasy_rankings": "get_fantasy_rankings",
+        "fantasy_player_profile": "get_fantasy_player_profile",
+        "fantasy_usage": "get_fantasy_usage",
+        "defense_vs_position": "get_fantasy_defense_vs_position",
+        "scheme_splits": "get_player_scheme_splits",
+        "injury_report": "get_team_injury_report",
+        "week_results": "get_fantasy_week_results",
+        "matchup_edges": "get_matchup_edges"
+      },
+      "section_args": {
+        "fantasy_rankings": {"week": "$week", "season": "$season"},
+        "fantasy_player_profile": {"player_identifier": "$player", "season": "$season"},
+        "fantasy_usage": {"season": "$season"},
+        "defense_vs_position": {"season": "$season"},
+        "scheme_splits": {"player_identifier": "$player"},
+        "injury_report": {"team_identifier": "$team", "season": "$season"},
+        "week_results": {"week": "$recap_week", "season": "$season"},
+        "matchup_edges": {"team_identifier": "$team", "opponent_identifier": "$opponent", "season": "$season"}
+      },
+      "section_allow_empty": ["fantasy_usage", "defense_vs_position", "injury_report", "matchup_edges"],
+      "section_missing_allowed": [
+        "fantasy_player_profile", "scheme_splits", "injury_report", "matchup_edges"
+      ],
+      "slim_tools_file": "slim_tool_sets.json"
+    },
+    "local": {
+      "article_types": [
+        "LOCAL_MATCHUP_PRIMER", "LOCAL_POSTGAME_REPORT_CARD", "LOCAL_PLAYER_SPOTLIGHT",
+        "LOCAL_SEASON_PROGRESS_REPORT"
+      ],
+      "required_sections": ["team_context", "team_schedule", "injury_report", "matchup_edges", "team_efficiency", "coach_profile"],
+      "optional_sections": ["league_transactions", "press_conference"],
+      "section_tools": {
+        "team_context": "get_team_context",
+        "team_schedule": "get_team_season_schedule",
+        "injury_report": "get_team_injury_report",
+        "matchup_edges": "get_matchup_edges",
+        "team_efficiency": "get_team_efficiency_profile",
+        "coach_profile": "get_coach_profile",
+        "league_transactions": "get_league_transactions",
+        "press_conference": "get_press_conference"
+      },
+      "section_args": {
+        "team_context": {"team_identifier": "$team"},
+        "team_schedule": {"team_identifier": "$team", "season": "$season"},
+        "injury_report": {"team_identifier": "$team", "season": "$season"},
+        "matchup_edges": {"team_identifier": "$team", "opponent_identifier": "$opponent", "season": "$season"},
+        "team_efficiency": {"team_identifier": "$team", "season": "$season"},
+        "coach_profile": {"team_identifier": "$team", "season": "$season"},
+        "league_transactions": {"season": "$season"},
+        "press_conference": {"team_identifier": "$team", "season": "$season", "week": "$recap_week"}
+      },
+      "section_allow_empty": ["team_context", "team_schedule", "injury_report", "matchup_edges", "team_efficiency", "coach_profile"],
+      "section_missing_allowed": ["injury_report", "league_transactions", "press_conference"],
+      "slim_tools_file": "slim_tool_sets.json"
+    },
+    "awards_records": {
+      "article_types": [
+        "AWARDS_TRACKER", "HISTORIC_RECORD_BREAK", "OFFICIAL_AP_ALL_PRO_ROSTER",
+        "FREE_AGENCY_SIGNING_GRADES", "NFL_DRAFT_CLASS_RECAP"
+      ],
+      "required_sections": ["record_book", "award_race", "player_season_stats", "season_standings"],
+      "optional_sections": ["player_context", "team_context", "defense_leaders", "league_transactions"],
+      "section_tools": {
+        "record_book": "get_record_book",
+        "award_race": "get_award_race",
+        "player_season_stats": "get_player_season_stats",
+        "player_context": "get_player_context",
+        "team_context": "get_team_context",
+        "season_standings": "get_season_standings",
+        "defense_leaders": "get_defense_special_teams_leaders",
+        "league_transactions": "get_league_transactions"
+      },
+      "section_args": {
+        "record_book": {"season": "$season"},
+        "award_race": {"award": "MVP", "season": "$season"},
+        "player_season_stats": {"player_identifier": "$player"},
+        "player_context": {"player_identifier": "$player"},
+        "team_context": {"team_identifier": "$team"},
+        "season_standings": {"season": "$season"},
+        "defense_leaders": {"season": "$season"},
+        "league_transactions": {"season": "$season"}
+      },
+      "section_args_list": {
+        "award_race": [
+          {"award": "MVP", "season": "$season"},
+          {"award": "OPOY", "season": "$season"},
+          {"award": "DPOY", "season": "$season"},
+          {"award": "OROY", "season": "$season"},
+          {"award": "DROY", "season": "$season"},
+          {"award": "COTY", "season": "$season"}
+        ]
+      },
+      "section_allow_empty": ["team_context", "league_transactions"],
+      "section_missing_allowed": ["award_race", "player_season_stats", "player_context", "team_context", "league_transactions"],
+      "slim_tools_file": "slim_tool_sets.json"
+    },
+    "exploratory": {
+      "article_types": [
+        "POWER_RANKINGS", "SLATE_LOOKAHEAD_PREDICTIONS", "PLAYOFF_PREDICTOR",
+        "NATIONAL_OPINION_COLUMN", "SUPER_BOWL_ROUNDTABLE_CONSENSUS"
+      ],
+      "required_sections": ["weekly_slate", "standings"],
+      "optional_sections": ["record_book", "league_transactions"],
+      "section_tools": {
+        "weekly_slate": "get_weekly_slate",
+        "standings": "get_season_standings",
+        "record_book": "get_record_book",
+        "league_transactions": "get_league_transactions"
+      },
+      "section_args": {
+        "weekly_slate": {"week": "$recap_week", "season": "$season"},
+        "standings": {"season": "$season"},
+        "record_book": {"season": "$season"},
+        "league_transactions": {"season": "$season"}
+      },
+      "section_allow_empty": ["league_transactions"],
+      "section_missing_allowed": ["weekly_slate"],
+      "full_loop_fallback": true,
+      "slim_tools_file": "slim_tool_sets.json"
+    }
+  }
+}
