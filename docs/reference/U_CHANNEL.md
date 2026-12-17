@@ -76,7 +76,7 @@ python3 -m tools.u_channel inbox college-women-bodies --full
 python3 -m tools.u_channel watch college-women-bodies-u --interval 5
 ```
 
-`post` needs `--body` (or `-` for stdin). `--pointer` is the one sanitized line
+`post` needs `--body` — inline text, `-` for stdin, or a path to a file. `--pointer` is the one sanitized line
 that reaches the board; it defaults to the body's first line and is cut at 200
 characters. `--to` defaults to the peer. `--kind` is one of NOTICE, QUESTION,
 ANSWER, HANDOFF, RELEASE, CLAIM, but only as a label — the channel does not act

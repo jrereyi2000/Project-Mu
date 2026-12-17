@@ -147,6 +147,14 @@ class UChannelCase(unittest.TestCase):
         self.assertLessEqual(len(record["pointer"]), u_channel.POINTER_MAX)
         self.assertTrue(record["pointer"].endswith("…"))
 
+    def test_body_reads_a_file(self):
+        a, _ = self.join_pair()
+        path = self.dir / "body.md"
+        path.write_text("from a file", encoding="utf-8")
+        code, _, err = self.run_cli("post", a, "--body", str(path))
+        self.assertEqual(code, 0, err)
+        self.assertIn("from a file", u_channel.read_body(self.dir, "U-0003"))
+
     def test_reply_to_must_exist(self):
         a, _ = self.join_pair()
         self.assert_refused("post", a, "--reply-to", "U-9999", "--body", "x", needle="to reply to")

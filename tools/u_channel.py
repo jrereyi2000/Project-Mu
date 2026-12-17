@@ -425,7 +425,12 @@ def cmd_post(args) -> int:
     kind = args.kind.upper()
     if kind not in KINDS:
         raise UError(f"kind {kind!r} is not one of {', '.join(KINDS)}")
-    body = sys.stdin.read() if args.body == "-" else (args.body or "")
+    if args.body == "-":
+        body = sys.stdin.read()
+    elif args.body and Path(args.body).expanduser().is_file():
+        body = Path(args.body).expanduser().read_text(encoding="utf-8")
+    else:
+        body = args.body or ""
     if not body.strip():
         raise UError("empty body; pass --body <text> or --body - for stdin")
     if len(body.encode()) > BODY_MAX:
