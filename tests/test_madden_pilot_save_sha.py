@@ -378,22 +378,38 @@ def test_the_league_office_reports_a_registry_it_cannot_read(tmp_path, notices, 
     assert registry.read_text() == corrupt                      # never replaced by one entry
 
 
-def test_a_sanctioned_reseed_takes_the_next_advance_to_unchanged(tmp_path, notices, registry):
+def test_a_sanctioned_reseed_takes_the_next_advance_to_unchanged(tmp_path, notices, registry,
+                                                                  monkeypatch):
     """audit-c1's acceptance test as written: advance → sanctioned replace → advance is ok/unchanged."""
     saves, clone = saves_with_clone(tmp_path)
+    auto = saves / "CAREER-TUNE-X-AUTOSAVE"
+    headers = {b"week1": 1, b"w2": 2, b"the league office's verified write": 2, b"w3": 3}
+    monkeypatch.setattr(jobs, "_save_header",
+                        lambda path: {"year": 2026, "phase": "WEEK",
+                                      "week": headers[Path(path).read_bytes()]})
+    real_sim = jobs._sim_one_week
+    writes = iter((b"w2", b"w3"))
+
+    def sim(pilot, timeout=jobs.ADVANCE_STOP_TIMEOUT, fingerprint=None):
+        result = real_sim(pilot, timeout=timeout, fingerprint=fingerprint)
+        auto.write_bytes(next(writes))
+        return result
+
+    monkeypatch.setattr(jobs, "_sim_one_week", sim)
     first = jobs.advance(make_pilot(tmp_path / "run-1", fake_madden(tiles=("TUNE-X",))[0]),
                          save="CAREER-TUNE-X", watcher=lambda: False, folder=saves)
     assert first["status"] == "ok" and first["save_sha"]["answer"] == "first"
 
     clone.write_bytes(b"the league office's verified write")
+    sanctioned = sha(clone)
     assert jobs.record_save_sha("CAREER-TUNE-X", clone, status="ok",
-                                job="league-office") == sha(clone)
+                                job="league-office") == sanctioned
 
     second = jobs.advance(make_pilot(tmp_path / "run-2", fake_madden(tiles=("TUNE-X",))[0]),
                           save="CAREER-TUNE-X", watcher=lambda: False, folder=saves)
     assert second["status"] == "ok", second
     assert second["save_sha"]["answer"] == "unchanged"
-    assert second["save_sha"]["previous"] == sha(clone)
+    assert second["save_sha"]["previous"] == sanctioned
 
 
 def test_a_season_loop_runs_through_the_league_office_without_allow_changed_save(

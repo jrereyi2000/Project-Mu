@@ -1281,18 +1281,32 @@ def sha256_file(path, chunk=1 << 20):
 COPY_TMP_SUFFIX = ".mu-tmp"
 
 
-def replace_with_copy(src, dest):
+class SaveCopyChanged(Exception):
+    """The bytes copied differ from the bytes the decision was made on (T-22 F4)."""
+
+
+def replace_with_copy(src, dest, *, expected_sha=None):
     """Copy `src` over `dest` through a temp file beside it, then `os.replace` (M-2214 N2).
 
     A copy in place truncates `dest` for as long as it runs, so a Ctrl-C — or any killed process —
     leaves a half-written clone, and the crash handler then records that prefix as what the run
     left (audit-10 M-2214 N2). Here the destination only ever holds the old file or the whole new
     one, and the hash a caller takes afterwards is the final file's. A failure before the rename
-    removes the temp file; a `SIGKILL` can leave it, and it is never the clone."""
+    removes the temp file; a `SIGKILL` can leave it, and it is never the clone.
+
+    With `expected_sha`, the temp file's sha256 must equal it before `os.replace`: a copy whose
+    bytes differ from the judged file (Madden rewrote the autosave between the decision and the
+    copy) removes the temp file and raises `SaveCopyChanged`, leaving `dest` untouched."""
     src, dest = Path(src), Path(dest)
     tmp = dest.with_name(dest.name + COPY_TMP_SUFFIX)
     try:
         shutil.copy2(src, tmp)
+        if expected_sha is not None:
+            copied = _save_sha(tmp)
+            if copied != expected_sha:
+                raise SaveCopyChanged(
+                    f"the autosave changed between the decision and the copy "
+                    f"(judged sha256 {expected_sha}, copied {copied})")
         os.replace(tmp, dest)
     finally:
         if tmp.exists():
@@ -5690,16 +5704,18 @@ def _stop_is_forward(before, after):
 
 
 def _save_first_verdict(before, after, *, hub_read=None, named_unchanged=True,
-                        autosave_newer=True, one_stop=True, settle_looks=0):
+                        autosave_newer=True, one_stop=True, settle_looks=0,
+                        autosave_written=True):
     """The save-first advance decision: may the autosave's stop replace the named save?
 
     **Authoritative-file rule (T-22, M-5328).** Before the advance press the named save file is
     the authority for `from`; after the advance and quit Madden's `<save>-AUTOSAVE` is the
     authority for `to`. The hub's OCR header is evidence only (`hub_read`), never a decision
     input. The autosave wins only when the named save did not change under us, the autosave's own
-    header parses, the autosave is newer than the named save, and its stop is the expected next
-    stop (or, for the stepped copy after several chunks, strictly forward) and never backwards.
-    Anything else refuses the copy and leaves the named save untouched.
+    header parses, the autosave was written during this advance (`autosave_written`; an old
+    leftover file is refused), the autosave is newer than the named save, and its stop is the
+    expected next stop (or, for the stepped copy after several chunks, strictly forward) and never
+    backwards. Anything else refuses the copy and leaves the named save untouched.
     """
     if not before:
         return {"ok": False, "code": "before_unreadable",
@@ -5707,13 +5723,20 @@ def _save_first_verdict(before, after, *, hub_read=None, named_unchanged=True,
                        "authoritative from-stop: refusing to copy the autosave"}
     if not named_unchanged:
         return {"ok": False, "code": "named_changed",
-                "why": "the named save changed while the advance ran (its file stamp moved), so "
-                       "the autosave is not copied over it: refusing the copy and handing back"}
+                "why": "the named save changed while the advance ran (its file stamp or contents "
+                       "moved), so the autosave is not copied over it: refusing the copy and "
+                       "handing back"}
     if not after:
         return {"ok": False, "code": "after_unreadable",
                 "why": f"the autosave's own header could not be read after the advance (the named "
                        f"save holds {_head_words(before)}): the save-first advance cannot decide, "
                        f"so the named save is left untouched"}
+    if not autosave_written:
+        return {"ok": False, "code": "autosave_not_written",
+                "why": f"the advance did not write the autosave (its file stamp and bytes are "
+                       f"unchanged from before the press), so it is not this advance's result: "
+                       f"refusing to copy it over the named save, which stays at "
+                       f"{_head_words(before)}"}
     if _stop_key(after) == _stop_key(before):
         looks = f"{settle_looks} settle look{'s' if settle_looks != 1 else ''}"
         hub_moved = (hub_read is not None and _stop_key(hub_read) is not None
@@ -7399,6 +7422,23 @@ def _save_stamp(path):
     return (st.st_mtime_ns, st.st_size)
 
 
+def _save_sha(path):
+    """The file's sha256 hex digest, or None when it cannot be read (T-22 F3/F4)."""
+    try:
+        with open(path, "rb") as fh:
+            return hashlib.sha256(fh.read()).hexdigest()
+    except OSError:
+        return None
+
+
+def _save_bytes_id(path):
+    """A comparable identity for a save file: `(stamp, sha256)`, or `(None, None)` if absent."""
+    stamp = _save_stamp(path)
+    if stamp is None:
+        return (None, None)
+    return (stamp, _save_sha(path))
+
+
 def _offseason_start_refusal(disk):
     """Why a `sim-season` run may not start from this save, or None (JR's ruling, audit-c1 M-4403 F4).
 
@@ -7910,7 +7950,11 @@ def _advance_after_preflight(pilot, *, save, franchise, quit, folder, progress, 
     if settled_screen:
         screen0 = settled_screen
     before_save = _save_header(save_path)
-    save_first = isinstance(before_save, dict)
+    dry_run = bool(getattr(pilot, "dry_run", False))
+    # Save-first is authoritative on every live run (T-22 F2, audit-c5 M-5468): the hub-OCR
+    # fallback belongs to a dry-run fake with no save header only. On a live run an unreadable
+    # named save stops before any press (the `before is None` stop below).
+    save_first = (not dry_run) or isinstance(before_save, dict)
     hub_head = read_header(frame)
     before = before_save if save_first else _proven_head(hub_head)
     verified, missing = None, []
@@ -7923,11 +7967,20 @@ def _advance_after_preflight(pilot, *, save, franchise, quit, folder, progress, 
     if screen0 not in HUBS:
         pilot.stop(f"advance: {screen0} is not a hub; no advance route is catalogued for it", Unknown)
     if before is None:
+        if save_first:
+            pilot.stop(f"advance: {_save_first_verdict(None, None)['why']}", Stuck, safety=True)
         pilot.stop(f"advance: cannot read a stop before pressing — {save}'s own header did not "
                    f"read and the hub header carries no year/week either; refusing to press blind",
                    Stuck)
+    if franchise and not asserted and not getattr(pilot, "dry_run", False):
+        # F1 (audit-c5, M-5468): without a confirmed tile record there is no proof the open
+        # league is this save's, so refuse before pressing a week on a different league.
+        pilot.stop(f"no confirmed tile for {tile_name(franchise)}; load it with "
+                   f"`advance --save` (no `--franchise`) or `boot-game`",
+                   Stuck, safety=True)
     progress.update(save=save, from_screen=screen0, from_stop=before)
-    named_stamp_before = _save_stamp(save_path) if save_first else None
+    named_id_before = _save_bytes_id(save_path) if save_first else None
+    auto_id_before = _save_bytes_id(auto_path) if save_first else None
     if screen0 in DRAFT_SCREENS:
         _simulate_draft(pilot)
     else:
@@ -7936,8 +7989,8 @@ def _advance_after_preflight(pilot, *, save, franchise, quit, folder, progress, 
                       fingerprint=lambda: _save_stamp(_latest_save(save_path, auto_path)))
     # The sim lands on the coach-progress tabs first, then on the hub behind them. Its header is
     # recorded once as `hub_read` evidence only — the save-first decision never reads it. A run
-    # with no save header to read (a synthetic/dry-run fake) falls back to the hub header the way
-    # the job always did.
+    # with no save header to read (a dry-run fake) falls back to the hub header the way the job
+    # always did.
     landing = pilot.screen
     if save_first:
         hub_read = _passive_hub_header(pilot)
@@ -7962,26 +8015,43 @@ def _advance_after_preflight(pilot, *, save, franchise, quit, folder, progress, 
     settle = 0
     if save_first:
         same = after is not None and _stop_key(after) == _stop_key(before)
-        if same:
+        unreadable = after is None and auto_path.is_file()
+        if same or unreadable:
             # M-3276 HIGH-2 / M-3282 HIGH-2: Madden writes the autosave a beat after the sim
-            # overlay clears, so re-read over a bounded settle before deciding; the copy follows
-            # the last read.
+            # overlay clears, so re-read over a bounded settle before deciding. F4b (audit-c5,
+            # M-5468): a transiently unreadable file is settled too, never an instant hand-back.
             for settle in range(1, SAVE_SETTLE_LOOKS + 1):
                 pilot.sleep(SAVE_SETTLE_POLL)       # the pilot's own clock, never `time.sleep`
                 after = _read_auto()
                 if after is not None and _stop_key(after) != _stop_key(before):
                     break
     named_unchanged = True
-    if named_stamp_before is not None:
-        named_unchanged = _save_stamp(save_path) == named_stamp_before
+    autosave_written = True
+    if save_first:
+        # F3 (audit-c5, M-5468): sha256 catches a same-mtime same-size rewrite as well as a
+        # changed stamp; the autosave must have been written by THIS advance (a leftover ahead
+        # of the named save is unchanged and refused).
+        named_unchanged = _save_bytes_id(save_path) == named_id_before
+        autosave_written = not (auto_path.is_file()
+                                and _save_bytes_id(auto_path) == auto_id_before)
     autosave_newer = True
     if save_first and auto_path.is_file() and save_path.is_file():
         auto_m, save_m = _mtime(auto_path), _mtime(save_path)
         autosave_newer = auto_m is not None and save_m is not None and auto_m > save_m
+    judged_sha = None
+    if save_first and isinstance(after, dict) and auto_path.is_file():
+        # F4 (audit-c5, M-5468): the verdict is made on stable bytes — hash the file and re-read
+        # its header; a change while it is being judged refuses before any copy.
+        judged_sha = _save_sha(auto_path)
+        again = _save_header(auto_path)
+        if again is None or _stop_key(again) != _stop_key(after):
+            pilot.stop(f"advance: the autosave changed while its header was being judged "
+                       f"({_head_words(after)} -> {_head_words(again)}): refusing to copy it "
+                       f"over {save}", Stuck)
     verdict = _save_first_verdict(before, after, hub_read=hub_read,
                                   named_unchanged=named_unchanged,
                                   autosave_newer=autosave_newer, one_stop=True,
-                                  settle_looks=settle)
+                                  settle_looks=settle, autosave_written=autosave_written)
     if not verdict["ok"]:
         # Refused before any copy: the named save stays at the from-stop and the autosave stays
         # on disk for inspection.
@@ -7989,7 +8059,21 @@ def _advance_after_preflight(pilot, *, save, franchise, quit, folder, progress, 
     written = {}
     if not save.upper().endswith("-AUTOSAVE") and auto_path.is_file() and \
             (_mtime(auto_path) or 0) > (_mtime(save_path) or 0):
-        replace_with_copy(auto_path, save_path)     # Madden's autosave is the save (never Tab)
+        if save_first:
+            if judged_sha is None:
+                pilot.stop(f"advance: {auto_path.name} could not be hashed before the copy: "
+                           f"refusing to copy bytes that were not judged", Stuck)
+            try:
+                replace_with_copy(auto_path, save_path, expected_sha=judged_sha)
+            except SaveCopyChanged as exc:
+                pilot.stop(f"advance: {exc}", Stuck)
+            copied = _save_header(save_path)
+            if _stop_key(copied) != _stop_key(after):
+                pilot.stop(f"advance: the copied named save reads {_head_words(copied)}, not the "
+                           f"judged {_head_words(after)}: the autosave changed between the "
+                           f"decision and the copy", Stuck)
+        else:
+            replace_with_copy(auto_path, save_path)     # Madden's autosave is the save (never Tab)
         written = {"save": True}
     loaded = pilot.loaded_franchise
     result = {"status": "ok", "save": save, "franchise": loaded, "from": before,

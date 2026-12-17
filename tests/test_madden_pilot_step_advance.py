@@ -652,6 +652,28 @@ class SimChunkTests(Harness):
         self.assertEqual(result["chunk"]["copy"]["code"], "before_unreadable")
         self.assertEqual((self.saves / save).read_bytes(), b"old save")
 
+    def test_autosave_copy_keeps_the_newer_file_rule_outside_advance_mode(self):
+        """F5 (audit-c5 M-5468): the save-first verdict is an advance-mode rule only;
+        sim-season keeps the older copy-when-newer rule, including same-stop in-week progress."""
+        save = "CAREER-TUNE-COPY"
+        (self.saves / save).write_bytes(b"old save")
+        (self.saves / f"{save}-AUTOSAVE").write_bytes(b"newer same stop")
+        os.utime(self.saves / save, (1000, 1000))
+        os.utime(self.saves / f"{save}-AUTOSAVE", (2000, 2000))
+        pc, _ = self.start("sim-season", save)
+        same = lambda path: {"year": 2026, "phase": "WEEK", "week": 3}
+        with mock.patch.object(jobs, "_save_header", same):
+            result = self.step("sim-chunk", pc, kind="autosave-copy")
+        self.assertEqual(result["status"], "handback", result)
+        self.assertTrue(result["chunk"]["copy"]["save"])
+        self.assertEqual((self.saves / save).read_bytes(), b"newer same stop")
+        # the direct call without a mode (the old helper signature) also uses the older rule
+        (self.saves / save).write_bytes(b"old save")
+        os.utime(self.saves / save, (1000, 1000))
+        with mock.patch.object(jobs, "_save_header", same):
+            out = step_advance._copy_autosave(save, self.saves)
+        self.assertTrue(out["save"], out)
+
     def test_write_ready_writes_the_mod_check_marker(self):
         pc, _ = self.start("watch-game", "CAREER-TUNE-V043", pc=FakePC("GAME_PLAY_CALL"),
                            target="kickoff", ready_token="tok-123", hold_seconds=60)

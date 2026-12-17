@@ -1181,13 +1181,18 @@ def _write_ready(state, pilot, observation):
     return payload
 
 
-def _copy_autosave(save, folder=None):
-    """Copy Madden's `<save>-AUTOSAVE` over the named save under the save-first rule.
+def _copy_autosave(save, folder=None, mode=None):
+    """Copy Madden's `<save>-AUTOSAVE` over the named save when it is the newer file.
 
-    Never writes the reverse direction and never touches anything else in the folder. The
-    autosave is authoritative only when it is newer, both save headers parse, and the autosave's
-    stop is strictly ahead of the named save's (T-22, M-5328; `jobs._save_first_verdict` with
-    `one_stop=False`, because a stepped session may have taken several chunks before `finish`).
+    Never writes the reverse direction and never touches anything else in the folder.
+
+    In `advance` mode the **save-first rule** applies (T-22, M-5328; `jobs._save_first_verdict`
+    with `one_stop=False`, because a stepped session may have taken several chunks before
+    `finish`): the autosave is authoritative only when it is newer, both save headers parse, and
+    its stop is strictly ahead of the named save's (unreadable/unchanged/backwards/stale is
+    refused with a `why` and a `code`). `sim-season` and `sim-chunk autosave-copy` in the other
+    modes keep the older copy-when-newer rule (audit-c5 F5, M-5468): the save-first verdict is an
+    advance rule, not a change to the stepped sim-season contract.
     """
     if not save:
         return {"save": False, "why": "no save named on this session"}
@@ -1204,16 +1209,17 @@ def _copy_autosave(save, folder=None):
         return {"save": False, "why": f"can't read {folder}: {exc}"}
     if save_mtime is not None and auto_mtime <= save_mtime:
         return {"save": False, "why": f"{auto_path.name} is not newer than {save_path.name}"}
-    jobs = _jobs()
-    before = jobs._save_header(save_path) if save_path.is_file() else None
-    after = jobs._save_header(auto_path)
-    verdict = jobs._save_first_verdict(before, after, one_stop=False, autosave_newer=True)
-    if not verdict["ok"]:
-        return {"save": False, "why": verdict["why"], "code": verdict["code"]}
+    if mode == "advance":
+        jobs = _jobs()
+        before = jobs._save_header(save_path) if save_path.is_file() else None
+        after = jobs._save_header(auto_path)
+        verdict = jobs._save_first_verdict(before, after, one_stop=False, autosave_newer=True)
+        if not verdict["ok"]:
+            return {"save": False, "why": verdict["why"], "code": verdict["code"]}
     try:
         # Atomic (audit-10 M-2214 N2): a Ctrl-C mid-copy leaves the named save whole, so the
         # crash record that follows cannot bless a truncated clone.
-        jobs.replace_with_copy(auto_path, save_path)
+        _jobs().replace_with_copy(auto_path, save_path)
     except OSError as exc:
         return {"save": False, "why": f"copy failed: {exc}"}
     return {"save": True, "from": str(auto_path), "to": str(save_path)}
@@ -1455,7 +1461,7 @@ def _do_sim_chunk(pilot, state, guard, opts):
             jobs._supersim_press(pilot, "JUMP TO NEXT PLAY", timeout=SIM_CHUNK_TIMEOUT,
                                  reopen_menu_on_timeout=False)
         else:                                      # autosave-copy
-            out["copy"] = _copy_autosave(state.get("save"), opts.get("folder"))
+            out["copy"] = _copy_autosave(state.get("save"), opts.get("folder"), state.get("mode"))
     except AttributeError as exc:                  # jobs' private helpers missing: hand back
         raise Stuck(f"sim-chunk {kind} is unavailable in this pilot build: {exc}")
     pilot.look()
@@ -1505,7 +1511,7 @@ def _do_finish(pilot, state, guard, opts):
         out = _jobs()._leave_franchise(pilot, state.get("save"))
         pilot.look()
     if state.get("mode") in ("sim-season", "advance") and not state.get("dry_run"):
-        out["copy"] = _copy_autosave(state.get("save"), opts.get("folder"))
+        out["copy"] = _copy_autosave(state.get("save"), opts.get("folder"), state.get("mode"))
     return {"reason": f"step complete: finished on {pilot.screen}", "finish": out}
 
 

@@ -734,6 +734,15 @@ def test_advance_park_saves_parks_uses_sole_tile_and_restores(tmp_path, notices,
         lambda path: {"year": 2026, "phase": "WEEK", "week": fake.week},
     )
     monkeypatch.setattr(jobs, "_is_expected_next_stop", lambda a, b: True)
+    real_sim = jobs._sim_one_week
+    auto = folder / f"{TARGET}-AUTOSAVE"
+
+    def sim(pilot, timeout=jobs.ADVANCE_STOP_TIMEOUT, fingerprint=None):
+        result = real_sim(pilot, timeout=timeout, fingerprint=fingerprint)
+        auto.write_bytes(b"x-auto-2")       # Madden writes the autosave on the advance
+        return result
+
+    monkeypatch.setattr(jobs, "_sim_one_week", sim)
     out = jobs.advance(pilot, save=TARGET, watcher=lambda: False, folder=folder,
                        preflight=False, park=True)
     assert out["status"] == "ok"
