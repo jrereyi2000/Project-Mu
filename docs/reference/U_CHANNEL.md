@@ -41,15 +41,18 @@ python3 -m tools.u_channel register college-women-bodies-u   # entry + handshake
 python3 -m tools.u_channel join college-women-bodies-u        # (same, if you skipped register)
 ```
 
-Approving — the peer session, an already joined member, or JR (JR's shell is the
-only one with `MU_COORD_JR_TOKEN`, and `--by jr` is recorded as `via: jr`):
+Approving — **the peer itself** (the parent session; its approve command is the
+handshake), an already joined member, or JR (JR's shell is the only one with
+`MU_COORD_JR_TOKEN`, and `--by jr` is recorded as `via: jr`):
 
 ```
 python3 -m tools.u_channel join college-women-bodies-u --by college-women-bodies
 python3 -m tools.u_channel join college-women-bodies-u --by jr
 ```
 
-A session never approves itself. `pending` may read (`inbox --all`) but not post.
+A session approves its own pair's `-u` label; it cannot approve its own label.
+`pending` may read (`inbox --all`) but not post, and a registered plain peer
+already receives DMs, so the handshake request reaches it before it joins.
 `leave` sets `left`; history stays readable and a re-join needs a fresh
 handshake, so a stale membership cannot be reused silently.
 

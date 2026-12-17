@@ -169,7 +169,7 @@ def members(registry: dict, status: str | None = "joined") -> dict:
 
 
 def identity(registry: dict, name: str, *, joined: bool = True) -> dict:
-    """Resolve `name` to a member entry: the `-u` session itself, or a joined member's plain peer."""
+    """Resolve `name` to a member entry: the `-u` session itself, or a member's plain peer."""
     name = _check_label(name)
     entry = registry.get("members", {}).get(name)
     if entry is None:
@@ -185,6 +185,24 @@ def identity(registry: dict, name: str, *, joined: bool = True) -> dict:
         raise UError(f"{name!r} is {entry.get('status') or 'pending'}, not joined; a peer or JR approves with "
                      f"`join {name} --by <peer|jr>`")
     return entry
+
+
+def recipient(registry: dict, name: str) -> dict:
+    """A recipient may be `jr`, a joined `-u` member, or a registered peer whose twin has not joined yet.
+
+    The plain peer is what an unjoined or already-joined parent session is addressed by, and letting it
+    receive before it joins is what makes the handshake itself deliverable.
+    """
+    name = _check_label(name)
+    if name == JR:
+        return identity(registry, name)
+    if registry.get("members", {}).get(name) is not None:
+        return identity(registry, name)
+    twin = next((e for e in registry.get("members", {}).values() if e.get("peer") == name), None)
+    if twin is None:
+        raise UError(f"{name!r} is not in the registry; a session joins with `register {name}{SUFFIX}` then "
+                     f"`join {name}{SUFFIX} --by <peer|jr>`")
+    return {"label": name, "peer": name, "status": twin.get("status"), "twin": twin["label"]}
 
 
 # --------------------------------------------------------------------------- plane
@@ -329,7 +347,7 @@ def cmd_join(args) -> int:
             if approver != JR and approver != peer_of(label):
                 if registry["members"].get(approver, {}).get("status") != "joined":
                     raise UError(f"{approver!r} cannot approve {label!r}: it is neither the peer {peer_of(label)!r} nor "
-                                 f"a joined member (JR approves with `--by jr`)")
+                                 f"a joined member (JR approves with `--by jr`); the peer approves its own pair")
             entry["status"] = "joined"
             entry["joined_at"] = _now()
             entry["handshake"] = {"by": approver, "via": "jr" if approver == JR else "peer", "at": _now(),
@@ -424,8 +442,8 @@ def cmd_post(args) -> int:
         if any(t.lower() == "all" for t in to):
             to = sorted(set(members(registry)) | {JR})
             to = [t for t in to if t != label]
-        for recipient in to:
-            identity(registry, recipient)
+        for name in to:
+            recipient(registry, name)
         if label in to:
             raise UError("the sender is also a recipient; drop it or say `jr`")
         pointer = (args.pointer or body.strip().splitlines()[0]).strip()

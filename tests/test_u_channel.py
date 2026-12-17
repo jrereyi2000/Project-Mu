@@ -65,9 +65,17 @@ class UChannelCase(unittest.TestCase):
         self.run_cli("join", "pair-a-u")
         self.assert_refused("post", "pair-a-u", "--body", "x", needle="pending, not joined")
 
-    def test_pending_peer_is_blocked_too(self):
+    def test_pending_sender_is_blocked_too(self):
         self.run_cli("join", "pair-a-u")
         self.assert_refused("post", "pair-a", "--body", "x", needle="pending, not joined")
+
+    def test_registered_peer_receives_before_it_joins(self):
+        a, _ = self.join_pair()
+        self.run_cli("register", "pair-z-u")
+        code, _, err = self.run_cli("post", a, "--to", "pair-z", "--body", "handshake first")
+        self.assertEqual(code, 0, err)
+        code, out, _ = self.run_cli("inbox", "pair-z", "--full")
+        self.assertIn("handshake first", out)
 
     def test_joined_member_can_post(self):
         self.join_pair()
@@ -78,6 +86,12 @@ class UChannelCase(unittest.TestCase):
     def test_no_self_approval(self):
         self.run_cli("join", "pair-a-u")
         self.assert_refused("join", "pair-a-u", "--by", "pair-a-u", needle="does not approve itself")
+
+    def test_peer_approves_its_own_pair(self):
+        self.run_cli("join", "pair-a-u")           # pending
+        code, _, err = self.run_cli("join", "pair-a-u", "--by", "pair-a")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(u_channel.load_registry(self.dir)["members"]["pair-a-u"]["status"], "joined")
 
     def test_peer_approves_after_jr_approves_the_first(self):
         self.join_pair()
