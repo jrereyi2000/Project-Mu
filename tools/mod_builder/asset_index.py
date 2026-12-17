@@ -23,8 +23,10 @@ printable asset paths instead, with kind "unknown". Legacy file paths come from 
 
 The index is SQLite, data/mod_builds/_index/madden27_assets.sqlite, table
 `assets(name, kind, type)` with kind ebx / res / bundle / legacy (/ unknown); type is the ebx type name or
-the res type name (fbmod_inspect.RES_TYPES, else hex), NULL otherwise. It is rebuilt when the cache's size
-or mtime changes. MU_MMC_EDITOR_DIR overrides the editor folder.
+the res type name (fbmod_inspect.RES_TYPES, else hex), NULL otherwise. Its `meta` stamps carry the parser
+schema version, so an index built by an older parser (schema 1: the pre-empty-ebx-type parser, which
+also stamped heuristic-fallback builds as schema 1) is rebuilt once on the next find. It is also rebuilt
+when the cache's size or mtime changes. MU_MMC_EDITOR_DIR overrides the editor folder.
 """
 import os
 import re
@@ -42,7 +44,10 @@ LEGACY_MAGIC = b"\x00SFL"
 CHUNK = 8 << 20
 MAX_NAME = 4096
 BATCH = 50_000
-SCHEMA_VERSION = "1"
+# Schema 1 was written by the parser before build 3495249's empty ebx type was allowed (both the
+# failed structured walk's heuristic fallback and older structured builds carried it); 2 is the
+# empty-type-aware structured parser. An old schema stamp makes the index stale once, then reused.
+SCHEMA_VERSION = "2"
 PRINTABLE = re.compile(rb"^[\x20-\x7e]+$")
 HEURISTIC = re.compile(rb"([A-Za-z0-9_][\x20-\x7e]{2,1023})\x00")
 

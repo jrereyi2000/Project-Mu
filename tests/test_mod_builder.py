@@ -9,6 +9,7 @@ import io
 import json
 import os
 import shutil
+import sqlite3
 import struct
 import tempfile
 import types
@@ -322,6 +323,37 @@ class AssetIndexTest(TempDirTest):
         self.assertEqual(rows, [{"name": "content/ui/Jumbotron/TeamItems/Browns/State_Jumbotron_Browns_FirstDown_Good",
                                  "kind": "ebx", "type": None}])
         self.assertEqual(asset_index.find("cameradirector_brt", cache_path=self.cache, index_path=self.index)[0]["kind"], "res")
+
+    def test_pre_fix_schema_index_is_rebuilt_once_then_reused(self):
+        # A pre-fix parser (schema 1) fell back to heuristic scanning on the empty ebx type and still
+        # wrote schema 1 with the same cache stamps, so typed finds stayed empty. An index on the old
+        # schema/parser stamp is stale: ordinary find rebuilds it once, then reuses the current index.
+        write_cache(self.cache, EBX + [("content/ui/Jumbotron/TeamItems/Browns/State_Jumbotron_Browns_FirstDown_Good", "")], RES)
+        asset_index.build_index(self.cache, self.index)
+        con = sqlite3.connect(self.index)
+        con.execute("UPDATE meta SET value = '1' WHERE key = 'schema'")
+        con.execute("DELETE FROM assets")
+        con.execute("INSERT INTO assets VALUES (?, 'unknown', NULL)",
+                    ("content/ui/Jumbotron/TeamItems/Browns/State_Jumbotron_Browns_FirstDown_Good",))
+        con.commit()
+        con.close()
+        self.assertTrue(asset_index.is_stale(self.cache, self.index))
+        logs = []
+        with mock.patch.object(asset_index, "build_index", wraps=asset_index.build_index) as b:
+            rows = asset_index.find("State_Jumbotron_Browns_FirstDown_Good", kind="ebx", cache_path=self.cache,
+                                    index_path=self.index, log=logs.append)
+            self.assertEqual(b.call_count, 1)
+            res = asset_index.find("cameradirector_brt", kind="res", cache_path=self.cache, index_path=self.index)
+            self.assertEqual(b.call_count, 1)
+            self.assertEqual(len(asset_index.find("State_Jumbotron_Browns_FirstDown_Good",
+                                                  cache_path=self.cache, index_path=self.index)), 1)
+            self.assertEqual(b.call_count, 1)
+        self.assertEqual(rows, [{"name": "content/ui/Jumbotron/TeamItems/Browns/State_Jumbotron_Browns_FirstDown_Good",
+                                 "kind": "ebx", "type": None}])
+        self.assertEqual(res[0]["name"], "presentation/director/bundling/cameradirector_brt")
+        self.assertEqual((res[0]["kind"], res[0]["type"]), ("res", "BundleRefTable"))
+        self.assertFalse(any("layout not recognised" in m for m in logs), logs)
+        self.assertFalse(asset_index.is_stale(self.cache, self.index))
 
     def test_bounded_reader_crosses_chunks(self):
         with mock.patch.object(asset_index, "CHUNK", 7):
