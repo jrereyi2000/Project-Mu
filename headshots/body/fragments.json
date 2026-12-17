@@ -354,7 +354,8 @@
     "L": "an L-cup chest",
     "M": "an M-cup chest",
     "N": "an N-cup chest",
-    "P": "a colossal P-cup chest"
+    "P": "a colossal P-cup chest",
+    "O": "an O-cup chest"
   },
   "bust_shape": {
     "round": "round chest volume",

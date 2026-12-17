@@ -22,14 +22,18 @@ CURVES: Dict[str, dict] = {
         "glute_projection": 1, "glute_lift": 1, "thigh_outer": 1,
         "ribcage_depth": 1, "posture_lordosis": 1, "abdomen": 1,
     }},
-    "human_max": {"distance": 0.35, "steps": {
-        "bust_size": 2, "bust_projection": 1,
-        "abdomen": 1, "flanks": -1, "hip_width": 2,
-        "hip_dips": -1, "saddlebags": 1, "glute_size": 2,
-        "glute_projection": 1, "glute_lift": 1, "thigh_outer": 2,
-        "thigh_inner": 1, "thigh_muscle": 1, "ribcage_depth": 1,
-        "posture_lordosis": 1, "leg_ratio": 1,
-    }},
+    "human_max": {"distance": 0.50, "steps": {
+        "bust_size": 3, "bust_projection": 2,
+        "abdomen": 1, "flanks": -1, "hip_width": 3, "hip_shape": 2,
+        "hip_dips": -1, "saddlebags": 3, "glute_size": 3,
+        "glute_projection": 3, "glute_lift": 1, "glute_fold": -1,
+        "thigh_outer": 4, "thigh_inner": 3, "thigh_depth": 2,
+        "thigh_muscle": 1, "ribcage_depth": 1, "posture_lordosis": 2,
+        "leg_ratio": 1,
+    }, "gains_override": {"bust": 1.9, "waist": 0.65, "hip": 1.60,
+                          "glute": 3.0, "thigh": 2.0, "calf": 1.4,
+                          "arm": 1.1, "shoulder": 0.90, "leg_sigma": 2.0,
+                          "lordosis_sigma": 1.5}},
     "bbl": {"distance": 0.65, "steps": {
         "bust_size": 1, "bust_projection": 1, "waist_width": -3,
         "waist_depth": -1, "waist_shape": 1, "abdomen": 2, "flanks": -1,
@@ -76,7 +80,7 @@ MAX_GAINS = {
 #: important ordering; shifts cannot climb past the ends
 ORDER = {
     "bust_size": ["AA", "A", "B", "C", "D", "DD", "E", "F", "G", "H", "I",
-                  "J", "K", "L", "M", "N", "P"],
+                  "J", "K", "L", "M", "N", "O", "P"],
     "bust_projection": ["low", "moderate", "high", "very_high"],
     "waist_width": ["very_narrow", "narrow", "average", "wide", "very_wide"],
     "waist_depth": ["flat", "average", "deep", "very_deep"],
@@ -115,7 +119,7 @@ ORDER = {
 }
 
 #: curve names that are stylized enough to raise the body-fat ceiling
-CURVE_MIN_BUST = {"anime": "J", "anime_max": "L"}
+CURVE_MIN_BUST = {"human_max": "O", "anime": "J", "anime_max": "L"}
 
 
 def shift(value: str, axis: str, steps: int) -> str:
@@ -128,7 +132,9 @@ def shift(value: str, axis: str, steps: int) -> str:
     return seq[index]
 
 
-def gains(distance: float) -> dict:
+def gains(distance: float, override: dict | None = None) -> dict:
+    if override:
+        return {key: float(value) for key, value in override.items()}
     return {
         "bust": 1.0 + (MAX_GAINS["bust"] - 1.0) * distance,
         "waist": 1.0 - (1.0 - MAX_GAINS["waist"]) * distance,
@@ -157,7 +163,7 @@ def apply(profile: dict, curve: str) -> dict:
             frame[axis] = shift(str(frame[axis]), axis, steps)
     profile.setdefault("stylization", {})["profile"] = curve
     profile["stylization"]["distance"] = spec["distance"]
-    profile["stylization"]["gains"] = gains(spec["distance"])
+    profile["stylization"]["gains"] = gains(spec["distance"], spec.get("gains_override"))
     hits: List[str] = []
     floor = CURVE_MIN_BUST.get(curve)
     if floor:
@@ -165,11 +171,24 @@ def apply(profile: dict, curve: str) -> dict:
         if ORDER["bust_size"].index(regions.get("bust_size", "A")) < floor_index:
             regions["bust_size"] = floor
             hits.append("bust_size_floor")
-    if spec["distance"] >= 0.65:
+    if curve == "human_max":
         if ORDER["waist_width"].index(regions.get("waist_width", "average")) < \
                 ORDER["waist_width"].index("very_narrow"):
             regions["waist_width"] = "very_narrow"
             hits.append("waist_floor")
+        if ORDER["hip_width"].index(regions.get("hip_width", "average")) < \
+                ORDER["hip_width"].index("very_wide"):
+            regions["hip_width"] = "very_wide"
+            hits.append("hip_ceiling")
+        if ORDER["glute_size"].index(regions.get("glute_size", "moderate")) < \
+                ORDER["glute_size"].index("very_large"):
+            regions["glute_size"] = "very_large"
+            hits.append("glute_ceiling")
+        if ORDER["thigh_outer"].index(regions.get("thigh_outer", "average")) < \
+                ORDER["thigh_outer"].index("very_heavy"):
+            regions["thigh_outer"] = "very_heavy"
+            hits.append("thigh_ceiling")
+    if spec["distance"] >= 0.65:
         if ORDER["hip_width"].index(regions.get("hip_width", "average")) < \
                 ORDER["hip_width"].index("very_wide"):
             regions["hip_width"] = "very_wide"

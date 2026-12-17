@@ -121,7 +121,7 @@ WEIGHTS: Dict[str, Dict[str, Dict[str, int]]] = {
         "bust_size": {"AA": 6, "A": 20, "B": 24, "C": 24, "D": 16, "DD": 7,
                       "E": 2.0, "F": 0.6, "G": 0.25, "H": 0.1, "I": 0.03,
                       "J": 0.01, "K": 0.006, "L": 0.003, "M": 0.002, "N": 0.001,
-                      "P": 0.001},
+                      "O": 0.001, "P": 0.001},
         "bust_shape": {"round": 25, "teardrop": 25, "bell": 12, "conical": 10,
                        "shallow": 10, "pendulous": 8, "tubular": 5, "asymmetric": 5},
         "bust_projection": {"low": 15, "moderate": 35, "high": 35, "very_high": 15},
@@ -236,7 +236,7 @@ WEIGHTS: Dict[str, Dict[str, Dict[str, int]]] = {
 BUST_OFFSET = {
     "AA": 1.0, "A": 2.0, "B": 3.0, "C": 4.0, "D": 5.0, "DD": 6.0,
     "E": 7.0, "F": 8.0, "G": 9.0, "H": 10.0, "I": 11.0, "J": 12.0,
-    "K": 13.0, "L": 14.0, "M": 15.0, "N": 16.0, "P": 18.0,
+    "K": 13.0, "L": 14.0, "M": 15.0, "N": 16.0, "O": 17.0, "P": 18.0,
 }
 
 #: representative waist fraction of height by width key, adult female/male
