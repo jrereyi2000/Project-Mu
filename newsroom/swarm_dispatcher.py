@@ -1531,6 +1531,37 @@ EDITORIAL DESK ASSIGNMENT (MANDATORY):
                     brief_for_agent["press_conference_note"] = press_note
             except Exception as e:
                 print(f"⚠️  Could not load beat press conference for team {assigned_team_id}: {e}")
+            # Canonical quote ledger brief block (D54, feature-flagged off): canonical quotes the beat writer
+            # may quote verbatim; missing tables/flag off leave the brief exactly as before.
+            try:
+                from newsroom import quote_desk
+                if quote_desk.enabled():
+                    from newsroom import quote_ledger
+                    with psycopg.connect(self.db.db_conn_info) as qconn, qconn.cursor() as qcur:
+                        ledger_block = quote_ledger.brief_block(qcur, assigned_team_id, season, week)
+                    if ledger_block:
+                        brief_for_agent = dict(brief_for_agent)
+                        brief_for_agent["quote_ledger"] = ledger_block
+            except Exception as e:
+                print(f"⚠️  Could not load quote ledger for team {assigned_team_id}: {e}")
+
+        # D54 canonical quote ledger rule (flag off: prompt_rule() is empty, prompt byte-identical).
+        try:
+            from newsroom import quote_desk
+            qrule = quote_desk.prompt_rule()
+            if qrule:
+                natural_language_rule += "\n\n" + qrule
+        except Exception:
+            pass
+
+        evidence_block = ""
+        if dossier is not None:
+            evidence_block += _evidence_prompt.render_dossier_block(
+                dossier, allowed_tool_names=(allowed_names if prompt_tool_mode != "full" else None))
+        if evidence_pack is not None:
+            evidence_block += _evidence_prompt.render_pack_block(evidence_pack)
+        if evidence_block:
+            evidence_block = evidence_block.rstrip("\n") + "\n\n"
 
         task_instruction = f"""ASSIGNMENT BRIEF:
 {json.dumps(brief_for_agent, indent=2)}
