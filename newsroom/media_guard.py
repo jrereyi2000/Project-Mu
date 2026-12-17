@@ -12,16 +12,16 @@ of the media step therefore sat in an 8 KB buffer, and the SIGTERM that ended th
 `line_buffer_stdout()` makes stdout line-buffered so the lines already in the code land in the run's log, and
 `Heartbeat` prints the stage it is in every minute whatever the code underneath is doing.
 
-**Nothing was bounded.** Every Gemini/OpenCode Go client in the media path was built without
+**Nothing was bounded.** Every Go/Google-compatible SDK client in the media path was built without
 `http_options.timeout`, which google-genai hands to httpx as `timeout=None` — no timeout at all. A stalled
 response blocks its worker thread for ever, and a call's `llm_usage` row is written only once it returns, so a
 stalled call looks exactly like the P8-17 run: no log line, no usage row, no end. `http_options()` gives those
 clients a per-request timeout (`MU_MEDIA_CALL_TIMEOUT_S`, default 300 s), so a stalled call raises, the worker
 reports it, and the slate carries on. The same value reaches the clients the media step does *not* build:
-`engines.llm_provider.call_gemini` now times its own client with it (`engines.llm_provider.call_timeout_ms`),
-which is the client a Gemini writer's takes extraction and every Ollama→Gemini fallback use. The bound is one
-HTTP request, not one article: an article allowed 50 automatic tool calls can still run for hours of
-answering-but-slow responses, and the heartbeat is what makes that visible.
+`engines.llm_provider.call_timeout_ms` / `client_http_options` define the timeout and retry policy that the
+OpenCode Go transport (`newsroom/tool_loop/go_transport.go_client`) and `media_guard.model_client("go")` use.
+The bound is one HTTP request, not one article: an article allowed 50 automatic tool calls can still run for
+hours of answering-but-slow responses, and the heartbeat is what makes that visible.
 
 `bounded_db_environment()` bounds every database connection the run opens — not only the five that pass
 `db_connect_kwargs()`, and not only the advisory-lock connection, which never waits on a lock. libpq reads
@@ -71,8 +71,8 @@ DEFAULT_CONNECT_TIMEOUT_S = 30.0  # one database connection attempt
 DEFAULT_LOCK_TIMEOUT_S = 120.0    # one row/table lock acquisition; a longer wait is an anomaly worth failing on
 
 # The retry policy itself lives in `engines/llm_provider.py` (`retry_attempts` / `retry_options` /
-# `client_http_options`) and is re-exported here: `call_gemini` and the league-memory embedder must carry the
-# same one, and engines cannot import this module (AUDIT NP-M2).
+# `client_http_options`) and is re-exported here: every Go/Google-compatible SDK client the media step uses
+# carries the same one, and engines cannot import this module (AUDIT NP-M2).
 
 # A bare "429" in an error's text is a rate limit only as a whole number: "column 4291" is a parse error, and
 # counting it earned a pointless requeue (AUDIT newsroom LOW).
@@ -104,16 +104,9 @@ def lock_timeout_seconds() -> float:
 
 
 def http_options(**extra) -> dict:
-    """`http_options=` for a media-step `genai.Client`: the per-request timeout, the HTTP retry policy,
+    """`http_options=` for a Go/Google-compatible SDK client: the per-request timeout, the HTTP retry policy,
     plus whatever the caller sets."""
     return client_http_options(**extra)
-
-
-def gemini_client(api_key: str | None = None, **extra):
-    """A Gemini client for the media step, with the per-request timeout and HTTP retries. Same key, same
-    endpoint as before."""
-    from google import genai
-    return genai.Client(api_key=api_key, http_options=http_options(**extra))
 
 
 def is_rate_limit_text(text: str) -> bool:
@@ -125,7 +118,7 @@ def is_rate_limit_text(text: str) -> bool:
     (`engines/llm_provider.py`, `GO_LIMIT_MARKERS` / `RATE_LIMIT_WORDS`), it is not a rate limit, so this
     returns False and the post keeps the run's usual one-attempt treatment instead of a retry.
 
-    `quota` says nothing on its own: Google's real per-minute 429 bodies carry it too, in the quota id
+    `quota` says nothing on its own: real per-minute 429 bodies carry it too, in the quota id
     (`...PerModelPerMinute`) or in "Resource has been exhausted (e.g. check quota)", so it stops counting as an
     allowance marker whenever the text also carries throttle wording; the allowance-only markers (weekly,
     monthly, usage limit) still do (AUDIT NP-H1).
@@ -141,18 +134,18 @@ def is_rate_limit_text(text: str) -> bool:
 
 
 def model_client(provider: str | None, api_key: str | None = None, label: str = "media"):
-    """The client a media-step text call runs on, carrying the per-request timeout.
+    """The Go/Google-compatible SDK client a media-step text call runs on, with the per-request timeout/retry.
 
     The provider decision is the caller's (the same `resolve_provider`/`model_provider` answer the call itself
-    will use), so this changes no routing: it only builds the client that decision already chose. A model with no
-    client of ours (Ollama, or Gemini without a key) gets None and the call keeps its own path.
+    will use), so this changes no routing: it only builds the client that decision already chose. Only provider
+    'go' gets a client here (the OpenCode Go transport, authenticated by OPENCODE_GO_API_KEY). `api_key` is kept
+    as a keyword for caller compatibility and ignored. Ollama (local HTTP) and unknown providers get None and the
+    call keeps its own path; the retired Gemini provider never builds a client.
     """
     provider = (provider or "").strip().lower()
     if provider == "go":
         from newsroom.tool_loop.go_transport import go_client
         return go_client(label=label)
-    if provider == "gemini":
-        return gemini_client(api_key)
     return None
 
 

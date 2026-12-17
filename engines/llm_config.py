@@ -2,8 +2,9 @@
 LLM Configuration Helper for Thinking Budgets and Generation Configs.
 (docs/done/PRE_PC_WORK.md §5, docs/done/PC_MIGRATION_PLAN.md §7.1, §7.9)
 
-Parses 'model:level' strings (e.g. 'gemini-3.8-flash:low') and constructs
-google.genai.types.GenerateContentConfig with ThinkingConfig.
+Parses 'model:level' strings (e.g. 'glm-5.3-flash:low') and constructs
+google.genai.types.GenerateContentConfig with ThinkingConfig for the OpenCode Go
+transport (the google-genai SDK is used only against Go's Google-compatible endpoint).
 
 Supported thinking levels:
 - 'low', 'medium', 'high', 'minimal'
@@ -12,7 +13,9 @@ Supported thinking levels:
 import os
 from typing import Any, Optional, Tuple
 
-DEFAULT_MODEL = "gemini-3.8-flash"
+# The Go text model used when no model is named. MU_GO_TEXT_MODEL overrides the built-in default.
+GO_MODEL_FALLBACK = "glm-5.3-flash"
+DEFAULT_MODEL = os.environ.get("MU_GO_TEXT_MODEL") or GO_MODEL_FALLBACK
 
 # Default thinking level for short calls
 DEFAULT_SHORT_CALL_THINKING = "low"
@@ -34,7 +37,7 @@ def parse_model_thinking(
 ) -> Tuple[str, Optional[str]]:
     """Parse 'model' or 'model:thinking_level' into (clean_model_name, thinking_level).
 
-    If model_str contains a colon (e.g. 'gemini-3.8-flash:low'), the part after ':' sets the level.
+    If model_str contains a colon (e.g. 'glm-5.3-flash:low'), the part after ':' sets the level.
     Levels 'default', 'none', 'off', 'unspecified', or '' disable thinking caps (return None).
     If no colon is present, default_thinking is used (unless it is also 'default'/'none'/etc).
     """
@@ -63,7 +66,7 @@ def resolve_thinking_level(
     default: Optional[str] = None,
 ) -> Optional[str]:
     """Resolve the effective thinking level in priority order:
-    1. Explicit ':level' in model string (e.g. 'gemini-3.8-flash:high')
+    1. Explicit ':level' in model string (e.g. 'glm-5.3-flash:high')
     2. Explicit thinking_level parameter (if not None)
     3. Per-label environment variable (e.g. GM_THINKING_SCOUTING_NOTES, AGENT_MEMORY_THINKING)
     4. General GM/LLM thinking environment variable (GM_LLM_THINKING, LLM_DEFAULT_THINKING)
@@ -109,7 +112,7 @@ def resolve_thinking_level(
 
 
 def get_thinking_config(thinking_level: Optional[str]):
-    """Construct a google.genai.types.ThinkingConfig or return None."""
+    """Construct a google.genai.types.ThinkingConfig for the Go transport or return None."""
     if not thinking_level:
         return None
     from google.genai import types
@@ -126,7 +129,8 @@ def make_content_config(
     response_schema: Any = None,
     **extra,
 ) -> Tuple[Any, str]:
-    """Constructs a google.genai.types.GenerateContentConfig and returns (config, clean_model).
+    """Constructs a google.genai.types.GenerateContentConfig for the Go transport and returns
+    (config, clean_model).
 
     Handles thinking_config construction from model:level or resolved thinking_level.
     """

@@ -1,13 +1,13 @@
 """
-Unit tests for the Gemini-or-local LLM provider switch and llm_usage logging.
+Unit tests for the Go-default / local-Ollama LLM provider seam and llm_usage logging.
 (docs/done/PRE_PC_WORK.md §6, docs/done/PC_MIGRATION_PLAN.md §7.3)
 
 Verifies using unittest.mock (no real paid API calls or running Ollama required):
-1. Provider and model resolution (prefixes, per-label env, global env, defaults).
+1. Provider and model resolution (prefixes, per-label env, global env, default go, Gemini refusals).
 2. Ollama base URL handling.
 3. Successful Ollama API call and response parsing (/api/generate and /api/chat).
-4. No automatic fallback: an Ollama connection error or timeout raises and never calls Gemini (JR, 2026-11-29).
-5. Token usage logging to llm_usage for both Ollama ('ollama/<model>') and Gemini.
+4. No automatic fallback: an Ollama connection error or timeout raises and never calls another provider.
+5. Token usage logging to llm_usage for both Ollama ('ollama/<model>') and Go models.
 6. Integration with short-task callers: agent_memory, gm_llm, and social_writer.
 """
 import os
@@ -16,8 +16,7 @@ from unittest import mock
 import requests
 
 from engines.llm_provider import (
-    DEFAULT_FALLBACK_MODEL,
-    DEFAULT_GEMINI_MODEL,
+    DEFAULT_GO_MODEL,
     DEFAULT_OLLAMA_MODEL,
     ProviderText,
     call_ollama,
@@ -29,12 +28,12 @@ from engines.llm_provider import (
 )
 from db.llm_usage import UsageMeter, log_response, log_usage, normalize_model_name
 from engines.gm_llm import make_llm
-from newsroom.agent_memory import gemini_text, llm_text
+from newsroom.agent_memory import llm_text, memory_text
 from newsroom.social_writer import cost_usd, write_post
 
 
-class FakeGeminiResponse:
-    def __init__(self, text="Fake Gemini response text"):
+class FakeModelResponse:
+    def __init__(self, text="Fake Go response text"):
         self.text = text
         self.usage_metadata = mock.MagicMock(
             prompt_token_count=120,
@@ -44,30 +43,31 @@ class FakeGeminiResponse:
         )
 
 
-def make_mock_gemini_client(response_text="Fake Gemini response"):
+def make_mock_client(response_text="Fake Go response"):
     client = mock.MagicMock()
-    client.models.generate_content.return_value = FakeGeminiResponse(response_text)
-    client.models._generate_content = mock.MagicMock(return_value=FakeGeminiResponse(response_text))
+    client.models.generate_content.return_value = FakeModelResponse(response_text)
+    client.models._generate_content = mock.MagicMock(return_value=FakeModelResponse(response_text))
     return client
 
 
 class LLMProviderResolutionTests(unittest.TestCase):
-    def test_default_provider_is_gemini(self):
+    def test_default_provider_is_go(self):
         with mock.patch.dict(os.environ, {}, clear=True):
-            self.assertEqual(resolve_provider("gm_rationale"), "gemini")
-            self.assertEqual(resolve_model("gemini", "gm_rationale"), DEFAULT_GEMINI_MODEL)
+            self.assertEqual(resolve_provider("gm_rationale"), "go")
+            self.assertEqual(resolve_model("go", "gm_rationale"), "glm-5.3-flash")
+            self.assertEqual(DEFAULT_GO_MODEL, "glm-5.3-flash")
 
     def test_provider_from_model_prefix(self):
         self.assertEqual(resolve_provider("gm_persona", model="ollama:qwen2.5:14b"), "ollama")
         self.assertEqual(resolve_model("ollama", "gm_persona", model="ollama:qwen2.5:14b"), "qwen2.5:14b")
 
-        self.assertEqual(resolve_provider("agent_wire", model="gemini:gemini-3.8-flash:low"), "gemini")
-        self.assertEqual(resolve_model("gemini", "agent_wire", model="gemini:gemini-3.8-flash:low"), "gemini-3.8-flash:low")
+        self.assertEqual(resolve_provider("agent_wire", model="go:glm-5.3-flash"), "go")
+        self.assertEqual(resolve_model("go", "agent_wire", model="go:glm-5.3-flash"), "glm-5.3-flash")
 
     def test_provider_from_per_label_env(self):
         with mock.patch.dict(os.environ, {"LLM_PROVIDER_AGENT_WIRE": "ollama"}):
             self.assertEqual(resolve_provider("agent_wire"), "ollama")
-            self.assertEqual(resolve_provider("agent_memory"), "gemini")
+            self.assertEqual(resolve_provider("agent_memory"), "go")
 
     def test_provider_from_global_env(self):
         with mock.patch.dict(os.environ, {"LLM_PROVIDER": "ollama"}):
@@ -75,23 +75,48 @@ class LLMProviderResolutionTests(unittest.TestCase):
             self.assertEqual(resolve_provider("gm_rationale"), "ollama")
 
     def test_per_label_env_overrides_global_env(self):
-        with mock.patch.dict(os.environ, {"LLM_PROVIDER": "gemini", "LLM_PROVIDER_SCOUTING_NOTES": "ollama"}):
-            self.assertEqual(resolve_provider("scouting_notes"), "ollama")
-            self.assertEqual(resolve_provider("agent_memory"), "gemini")
+        with mock.patch.dict(os.environ, {"LLM_PROVIDER": "ollama", "LLM_PROVIDER_SCOUTING_NOTES": "go"}):
+            self.assertEqual(resolve_provider("scouting_notes"), "go")
+            self.assertEqual(resolve_provider("agent_memory"), "ollama")
 
     def test_explicit_provider_arg_overrides_env(self):
-        with mock.patch.dict(os.environ, {"LLM_PROVIDER": "gemini"}):
+        with mock.patch.dict(os.environ, {"LLM_PROVIDER": "ollama"}):
+            self.assertEqual(resolve_provider("gm_persona", provider="go"), "go")
+        with mock.patch.dict(os.environ, {"LLM_PROVIDER": "go"}):
             self.assertEqual(resolve_provider("gm_persona", provider="ollama"), "ollama")
 
-    def test_resolve_fallback_model(self):
+    def test_gemini_provider_prefix_and_env_are_refused(self):
         with mock.patch.dict(os.environ, {}, clear=True):
-            self.assertEqual(resolve_fallback_model("agent_wire"), DEFAULT_FALLBACK_MODEL)
+            with self.assertRaises(ValueError):
+                resolve_provider("press", provider="gemini")
+            for model in ("gemini:some-model", "gemini/some-model", "gemini-pro", "models/gemini-pro"):
+                with self.assertRaises(ValueError, msg=model):
+                    resolve_provider("press", model=model)
+        for key in ("LLM_PROVIDER", "LLM_PROVIDER_PRESS", "LLM_PROVIDER_SOURCE_X"):
+            with mock.patch.dict(os.environ, {key: "gemini"}, clear=True):
+                with self.assertRaises(ValueError, msg=key):
+                    resolve_provider("press", source="source_x")
 
-        with mock.patch.dict(os.environ, {"LLM_FALLBACK_MODEL": "gemini-3.8-flash:minimal"}):
-            self.assertEqual(resolve_fallback_model("agent_wire"), "gemini-3.8-flash:minimal")
+    def test_resolve_model_rejects_gemini_and_unknown_providers(self):
+        with mock.patch.dict(os.environ, {}, clear=True):
+            with self.assertRaises(ValueError):
+                resolve_model("gemini", "press")
+            for model in ("gemini:some-model", "gemini-pro"):
+                with self.assertRaises(ValueError, msg=model):
+                    resolve_model("go", "press", model=model)
+                with self.assertRaises(ValueError, msg=model):
+                    resolve_model("ollama", "press", model=model)
+            with self.assertRaises(ValueError):
+                resolve_model("claude", "press")
 
-        with mock.patch.dict(os.environ, {"LLM_FALLBACK_MODEL_AGENT_WIRE": "gemini-2.5-flash"}):
-            self.assertEqual(resolve_fallback_model("agent_wire"), "gemini-2.5-flash")
+    def test_resolve_fallback_model_is_a_compat_noop(self):
+        with mock.patch.dict(os.environ, {}, clear=True):
+            self.assertIsNone(resolve_fallback_model("agent_wire"))
+        with mock.patch.dict(os.environ, {"LLM_FALLBACK_MODEL": "glm-5.3-flash"}):
+            self.assertIsNone(resolve_fallback_model("agent_wire"))
+        with mock.patch.dict(os.environ, {"LLM_FALLBACK_MODEL_AGENT_WIRE": "glm-5.3-flash"}):
+            self.assertIsNone(resolve_fallback_model("agent_wire"))
+        self.assertIsNone(resolve_fallback_model("agent_wire", fallback_model="glm-5.3-flash"))
 
     def test_get_ollama_base_url(self):
         with mock.patch.dict(os.environ, {}, clear=True):
@@ -173,7 +198,6 @@ class OllamaAPICallTests(unittest.TestCase):
         self.assertTrue(args[0].endswith("/api/chat"))
         self.assertEqual(kwargs["json"]["format"], schema)
 
-
     @mock.patch("requests.post")
     def test_call_ollama_think_and_num_ctx(self, mock_post):
         # gemma4 returns its reasoning in `thinking` and counts it inside eval_count
@@ -216,9 +240,9 @@ class OllamaAPICallTests(unittest.TestCase):
 class ProviderFallbackTests(unittest.TestCase):
     @mock.patch("requests.post")
     def test_no_fallback_when_disabled(self, mock_post):
-        # tools/llm_compare.py must never score Gemini's answer as the local model's
+        # tools/llm_compare.py must never score another model's answer as the local model's
         mock_post.side_effect = requests.exceptions.ReadTimeout("Read timed out")
-        mock_client = make_mock_gemini_client("Should not be called")
+        mock_client = make_mock_client("Should not be called")
 
         with self.assertRaises(requests.exceptions.ReadTimeout):
             generate_text(prompt="p", source="llm_compare", model="ollama:gemma4:12b",
@@ -226,14 +250,14 @@ class ProviderFallbackTests(unittest.TestCase):
         mock_client.models.generate_content.assert_not_called()
 
     @mock.patch("requests.post")
-    def test_allow_fallback_true_is_accepted_and_still_never_calls_gemini(self, mock_post):
+    def test_allow_fallback_true_is_accepted_and_still_never_calls_a_fallback(self, mock_post):
         """JR, 2026-11-29: the kwarg survives for caller compatibility, the fallback does not exist."""
         mock_post.side_effect = requests.exceptions.ConnectionError("Connection refused")
-        mock_client = make_mock_gemini_client("Should not be called")
+        mock_client = make_mock_client("Should not be called")
 
         with self.assertRaises(requests.exceptions.ConnectionError):
             generate_text(prompt="p", source="press", model="ollama:gemma4:12b",
-                          client=mock_client, allow_fallback=True, fallback_model="gemini-3.8-flash")
+                          client=mock_client, allow_fallback=True, fallback_model="glm-5.3-flash")
         mock_client.models.generate_content.assert_not_called()
 
     @mock.patch("requests.post")
@@ -254,21 +278,23 @@ class ProviderFallbackTests(unittest.TestCase):
         self.assertEqual(kwargs["json"]["options"]["num_ctx"], 8192)
         self.assertEqual(kwargs["timeout"], 120)
 
-    def test_gemini_no_logging(self):
-        mock_client = make_mock_gemini_client("Gemini text")
-        with mock.patch("engines.llm_provider.log_response") as mock_log:
-            text = generate_text(prompt="p", source="llm_compare", model="gemini-3.8-flash:low",
+    def test_go_no_logging(self):
+        mock_client = make_mock_client("Go text")
+        with mock.patch("engines.llm_provider.log_usage") as mock_log:
+            text = generate_text(prompt="p", source="llm_compare", model="glm-5.3-flash:low",
                                  client=mock_client, log_tokens=False)
-        self.assertEqual(text, "Gemini text")
+        self.assertEqual(text, "Go text")
         mock_log.assert_not_called()
+        _, kwargs = mock_client.models.generate_content.call_args
+        self.assertEqual(kwargs["model"], "glm-5.3-flash")
 
     @mock.patch("requests.post")
-    def test_connection_error_raises_and_never_calls_gemini(self, mock_post):
-        """JR, 2026-11-29: an unreachable Ollama is the caller's error; Gemini is not spent on it."""
+    def test_connection_error_raises_and_never_calls_a_fallback(self, mock_post):
+        """JR, 2026-11-29: an unreachable Ollama is the caller's error; no provider answers it."""
         mock_post.side_effect = requests.exceptions.ConnectionError("Connection refused to http://localhost:11434")
-        mock_client = make_mock_gemini_client("Gemini must not answer")
+        mock_client = make_mock_client("Must not answer")
 
-        with mock.patch("engines.llm_provider.log_response") as mock_log:
+        with mock.patch("engines.llm_provider.log_usage") as mock_log:
             with self.assertRaises(requests.exceptions.ConnectionError):
                 generate_text(
                     prompt="Draft rationale prompt",
@@ -282,11 +308,11 @@ class ProviderFallbackTests(unittest.TestCase):
         mock_log.assert_not_called()
 
     @mock.patch("requests.post")
-    def test_timeout_raises_and_never_calls_gemini(self, mock_post):
+    def test_timeout_raises_and_never_calls_a_fallback(self, mock_post):
         mock_post.side_effect = requests.exceptions.Timeout("Read timed out after 60s")
-        mock_client = make_mock_gemini_client("Gemini must not answer")
+        mock_client = make_mock_client("Must not answer")
 
-        with mock.patch("engines.llm_provider.log_response") as mock_log:
+        with mock.patch("engines.llm_provider.log_usage") as mock_log:
             with self.assertRaises(requests.exceptions.Timeout):
                 generate_text(
                     prompt="Trade rationale prompt",
@@ -301,7 +327,7 @@ class ProviderFallbackTests(unittest.TestCase):
 
     @mock.patch("requests.post")
     def test_no_fallback_on_bad_answer(self, mock_post):
-        # A 200 OK that returns malformed or unexpected text should NOT fallback to Gemini
+        # A 200 OK that returns malformed or unexpected text should NOT fallback to another provider
         mock_resp = mock.MagicMock()
         mock_resp.json.return_value = {
             "model": "qwen2.5:14b",
@@ -312,7 +338,7 @@ class ProviderFallbackTests(unittest.TestCase):
         }
         mock_resp.raise_for_status.return_value = None
         mock_post.return_value = mock_resp
-        mock_client = make_mock_gemini_client("Should not be called")
+        mock_client = make_mock_client("Should not be called")
 
         with mock.patch("engines.llm_provider.log_usage"):
             text = generate_text(
@@ -331,9 +357,8 @@ class LLMUsageLoggingTests(unittest.TestCase):
     def test_normalize_model_name(self):
         self.assertEqual(normalize_model_name("ollama:qwen2.5:14b"), "ollama/qwen2.5:14b")
         self.assertEqual(normalize_model_name("ollama/qwen2.5:14b"), "ollama/qwen2.5:14b")
-        self.assertEqual(normalize_model_name("gemini:gemini-3.8-flash:low"), "gemini-3.8-flash")
-        self.assertEqual(normalize_model_name("gemini-3.8-flash:low"), "gemini-3.8-flash")
-        self.assertEqual(normalize_model_name("gemini-3.8-flash"), "gemini-3.8-flash")
+        self.assertEqual(normalize_model_name("glm-5.3-flash:low"), "glm-5.3-flash")
+        self.assertEqual(normalize_model_name("glm-5.3-flash"), "glm-5.3-flash")
 
     @mock.patch("psycopg.connect")
     def test_log_usage_ollama(self, mock_connect):
@@ -362,17 +387,17 @@ class LLMUsageLoggingTests(unittest.TestCase):
         self.assertEqual(params[6], 0)    # thinking_tokens
 
     @mock.patch("psycopg.connect")
-    def test_log_response_gemini(self, mock_connect):
+    def test_log_response_go(self, mock_connect):
         mock_conn = mock.MagicMock()
         mock_connect.return_value.__enter__.return_value = mock_conn
 
-        resp = FakeGeminiResponse()
-        log_response("agent_memory", "summary @handle", "gemini-3.8-flash:low", resp)
+        resp = FakeModelResponse()
+        log_response("agent_memory", "summary @handle", "glm-5.3-flash:low", resp)
 
         mock_conn.execute.assert_called_once()
         params = mock_conn.execute.call_args[0][1]
         self.assertEqual(params[0], "agent_memory")
-        self.assertEqual(params[2], "gemini-3.8-flash")
+        self.assertEqual(params[2], "glm-5.3-flash")
         self.assertEqual(params[3], 120)  # input_tokens
         self.assertEqual(params[5], 45)   # output_tokens
         self.assertEqual(params[6], 80)   # thinking_tokens
@@ -416,18 +441,27 @@ class CallerIntegrationTests(unittest.TestCase):
         self.assertEqual(mock_log.call_args[1]["source"], "agent_memory")
         self.assertEqual(mock_log.call_args[1]["model"], "ollama/qwen2.5:14b")
 
-    def test_agent_memory_gemini_text_backwards_compatible(self):
-        mock_client = make_mock_gemini_client("Gemini takes text")
-        with mock.patch("engines.llm_provider.log_response"):
-            text = gemini_text(
-                api_key="fake_key",
-                model="gemini-3.8-flash",
+    def test_agent_memory_memory_text_go_path(self):
+        mock_client = make_mock_client("Go takes text")
+        with mock.patch("engines.llm_provider.log_usage"):
+            text = memory_text(
+                model="glm-5.3-flash",
                 prompt="Extract takes",
                 label="takes #456",
                 client=mock_client,
             )
-        self.assertEqual(text, "Gemini takes text")
+        self.assertEqual(text, "Go takes text")
         mock_client.models.generate_content.assert_called_once()
+        _, kwargs = mock_client.models.generate_content.call_args
+        self.assertEqual(kwargs["model"], "glm-5.3-flash")
+
+    def test_memory_text_never_forwards_an_api_key(self):
+        sent = {}
+        with mock.patch("engines.llm_provider.generate_text",
+                        lambda prompt, **kw: sent.update(kw, prompt=prompt) or "takes"):
+            memory_text("glm-5.3-flash", "Extract takes", label="takes #9", api_key="ignored_key")
+        self.assertEqual(sent["provider"], "go")
+        self.assertNotIn("api_key", sent)
 
     # 2. gm_llm tests
     @mock.patch("requests.post")
@@ -453,9 +487,9 @@ class CallerIntegrationTests(unittest.TestCase):
             self.assertEqual(flush_res["output_tokens"], 30)
 
     @mock.patch("requests.post")
-    def test_gm_llm_unreachable_raises_and_never_calls_gemini(self, mock_post):
+    def test_gm_llm_unreachable_raises_and_never_calls_a_fallback(self, mock_post):
         mock_post.side_effect = requests.exceptions.ConnectionError("Ollama offline")
-        mock_client = make_mock_gemini_client("Gemini must not answer")
+        mock_client = make_mock_client("Must not answer")
 
         with mock.patch("engines.llm_provider.log_usage"):
             llm = make_llm("gm_rationale", model="ollama:qwen2.5:14b", client=mock_client)
@@ -531,10 +565,10 @@ class CallerIntegrationTests(unittest.TestCase):
         self.assertEqual(res["cost_usd"], 0.0)
 
     @mock.patch("requests.post")
-    def test_social_writer_ollama_error_raises_and_never_calls_gemini(self, mock_post):
-        """JR, 2026-11-29: write_post re-raises an Ollama error; the post fails instead of buying Gemini."""
+    def test_social_writer_ollama_error_raises_and_never_calls_a_fallback(self, mock_post):
+        """JR, 2026-11-29: write_post re-raises an Ollama error; the post fails instead of buying another model."""
         mock_post.side_effect = requests.exceptions.ConnectionError("Ollama down")
-        mock_client = make_mock_gemini_client("Gemini must not answer")
+        mock_client = make_mock_client("Must not answer")
 
         with self.assertRaises(requests.exceptions.ConnectionError):
             write_post(
@@ -557,9 +591,9 @@ class NoLlmSwitchTest(unittest.TestCase):
 
     def test_make_llm_falls_back_to_templates_when_disabled(self):
         with mock.patch.dict(os.environ, {"MU_NO_LLM": "1"}), \
-                mock.patch("engines.gm_llm.GeminiText") as gemini:
+                mock.patch("engines.llm_provider.GoText") as go_text:
             self.assertIsNone(make_llm("gm_rationale", client=mock.Mock()))
-            gemini.assert_not_called()
+            go_text.assert_not_called()
 
     def test_generate_text_refuses_when_disabled(self):
         from engines.llm_provider import LLMDisabled
@@ -577,3 +611,7 @@ class NoLlmSwitchTest(unittest.TestCase):
                 if value is None:
                     os.environ.pop("MU_NO_LLM", None)
                 self.assertEqual(llm_disabled(), expected, value)
+
+
+if __name__ == "__main__":
+    unittest.main()

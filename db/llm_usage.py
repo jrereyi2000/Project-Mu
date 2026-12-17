@@ -1,5 +1,5 @@
 """
-Gemini token logging (docs/done/PIPELINE_MIGRATION.md, phase 3) into the llm_usage table.
+LLM/token usage logging (docs/done/PIPELINE_MIGRATION.md, phase 3) into the llm_usage table.
 
   meter = UsageMeter(client)          # counts every model call this client makes
   with meter.labelled("01_passing_000.png"):
@@ -12,7 +12,8 @@ Gemini token logging (docs/done/PIPELINE_MIGRATION.md, phase 3) into the llm_usa
 The meter wraps the client's per-request method, so the calls the SDK makes inside automatic
 function calling (a newsroom article's tool loop) are counted too; the response a chat returns
 only carries the last call's usage. Logging never breaks a run: without a database it warns and
-returns the totals.
+returns the totals. The response-shape parsing (`usage_metadata`: token counts) stays because
+the OpenCode Go transport uses the google-genai SDK response shape.
 """
 import os
 import threading
@@ -24,18 +25,16 @@ DSN = os.environ.get("DATABASE_URL", "host=localhost dbname=madden user=postgres
 def normalize_model_name(model: str) -> str:
     """Normalize model string for llm_usage table.
     e.g. 'ollama:qwen2.5:14b' -> 'ollama/qwen2.5:14b'
-         'gemini:gemini-3.8-flash:low' -> 'gemini-3.8-flash'
-         'gemini-3.8-flash:low' -> 'gemini-3.8-flash'
+         'glm-5.3-flash:low' -> 'glm-5.3-flash'
+         'glm-5.3-flash' -> 'glm-5.3-flash'
     """
     if not model:
         return ""
     m = model.strip()
     if m.startswith("ollama:"):
         return f"ollama/{m[7:]}"
-    if m.startswith("gemini:"):
-        m = m[7:]
     if ":" in m and not m.startswith("ollama/"):
-        # Strip thinking level if it's a Gemini-style :level
+        # Strip a thinking level suffix (e.g. 'glm-5.3-flash:low')
         base, _, level = m.partition(":")
         if level.lower() in ("low", "medium", "high", "minimal", "default", "none", "off", "unspecified"):
             m = base.strip()

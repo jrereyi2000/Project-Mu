@@ -7,7 +7,7 @@ import unittest
 from unittest import mock
 
 from newsroom.agent_memory import (
-    build_memory_block, fetch_predictions, format_memory_block, gemini_text, grade_call, grade_prediction, llm_text,
+    build_memory_block, fetch_predictions, format_memory_block, grade_call, grade_prediction, llm_text, memory_text,
     model_provider, parse_score_predictions, parse_takes_json, refresh_season_summaries, summaries_enabled,
     summary_prompt,
 )
@@ -264,10 +264,10 @@ class PressMemoryTests(unittest.TestCase):
 
 
 class ProviderRoutingTests(unittest.TestCase):
-    """GLM_5_3_UNIFICATION_PLAN §2.3: a Go model id reaches OpenCode Go, and the Gemini defaults stay Gemini.
+    """GLM_5_3_UNIFICATION_PLAN §2.3 + GEMINI_API_RETIREMENT_PLAN §2.2: a Go model id (or the default) reaches
+    OpenCode Go; local Ollama is explicit; the retired Gemini provider/prefix/env/model is refused.
 
-    The rule reads the per-site provider env, so each test starts from a clean slate (and the real value is put
-    back, since these tests run in-process with the rest of the suite)."""
+    Each test starts from a clean provider env (and puts the real value back, since these tests run in-process)."""
 
     ENV_KEYS = ("LLM_PROVIDER", "LLM_PROVIDER_AGENT_MEMORY", "LLM_PROVIDER_SUMMARY", "LLM_PROVIDER_PRESS",
                 "LLM_PROVIDER_INBOX", "MU_GO_TEXT_MODEL")
@@ -285,7 +285,7 @@ class ProviderRoutingTests(unittest.TestCase):
                     os.environ[key] = value
         self.addCleanup(restore)
 
-    def test_gemini_text_sends_a_go_model_through_the_go_provider(self):
+    def test_memory_text_sends_a_go_model_through_the_go_provider(self):
         calls = []
 
         def fake_generate_text(prompt, **kwargs):
@@ -293,29 +293,38 @@ class ProviderRoutingTests(unittest.TestCase):
             return "summary text"
 
         with mock.patch("engines.llm_provider.generate_text", fake_generate_text):
-            text = gemini_text(api_key=None, model="glm-5.3-flash", prompt="Summarize the season",
-                               label="summary 5")
+            text = memory_text("glm-5.3-flash", "Summarize the season", label="summary 5")
         self.assertEqual(text, "summary text")
         prompt, kwargs = calls[0]
         self.assertEqual(prompt, "Summarize the season")
-        self.assertEqual(kwargs["temperature"], 0.3)                       # the Gemini call's temperature
+        self.assertEqual(kwargs["temperature"], 0.3)
         self.assertEqual(kwargs["provider"], "go")
         self.assertEqual(kwargs["model"], "glm-5.3-flash")
         self.assertEqual(kwargs["source"], "agent_memory")
+        self.assertNotIn("api_key", kwargs)
 
     def test_llm_text_routes_by_model_id_and_env(self):
         self.assertEqual(model_provider(model="glm-5.3-flash"), "go")
         self.assertEqual(model_provider(model="go:glm-5.3-flash"), "go")
-        self.assertEqual(model_provider(model="gemini-3.8-flash"), "gemini")
-        self.assertEqual(model_provider(model=None), "gemini")              # the unset default stays Gemini
-        # an explicit choice still wins over the Go id
-        self.assertEqual(model_provider(model="glm-5.3-flash", provider="gemini"), "gemini")
-        self.assertEqual(model_provider(model="gemini-3.8-flash", provider="go"), "go")
-        with mock.patch.dict(os.environ, {"LLM_PROVIDER_AGENT_MEMORY": "gemini"}):
-            self.assertEqual(model_provider(model="glm-5.3-flash"), "gemini")
+        self.assertEqual(model_provider(model="ollama:qwen2.5:14b"), "ollama")
+        self.assertEqual(model_provider(model=None), "go")                   # the default provider is Go
+        # an explicit choice still wins over the model prefix
+        self.assertEqual(model_provider(model="glm-5.3-flash", provider="ollama"), "ollama")
+        self.assertEqual(model_provider(model="ollama:qwen2.5:14b", provider="go"), "go")
+        with mock.patch.dict(os.environ, {"LLM_PROVIDER_AGENT_MEMORY": "ollama"}):
+            self.assertEqual(model_provider(model="glm-5.3-flash"), "ollama")
         with mock.patch.dict(os.environ, {"LLM_PROVIDER_AGENT_MEMORY": "go"}):
-            self.assertEqual(model_provider(model="gemini-3.8-flash"), "go")
-            self.assertEqual(model_provider(model=None), "go")              # MU's Go default model
+            self.assertEqual(model_provider(model="glm-5.3-flash"), "go")
+            self.assertEqual(model_provider(model=None), "go")
+
+    def test_the_retired_gemini_provider_is_refused(self):
+        for kwargs in ({"model": "gemini-pro"}, {"provider": "gemini"},
+                       {"model": "gemini:some-model"}, {"model": "glm-5.3-flash", "provider": "gemini"}):
+            with self.assertRaises(ValueError, msg=str(kwargs)):
+                model_provider(**kwargs)
+        with mock.patch.dict(os.environ, {"LLM_PROVIDER_AGENT_MEMORY": "gemini"}):
+            with self.assertRaises(ValueError):
+                model_provider(model="glm-5.3-flash")
 
     def test_llm_text_passes_the_same_prompt_and_temperature(self):
         sent = {}
@@ -328,34 +337,34 @@ class ProviderRoutingTests(unittest.TestCase):
             self.assertEqual(llm_text("Extract takes", label="takes #9", model="glm-5.3-flash"), "takes")
         self.assertEqual(sent["prompt"], "Extract takes")
         self.assertEqual((sent["provider"], sent["model"], sent["temperature"]), ("go", "glm-5.3-flash", 0.3))
+        self.assertNotIn("api_key", sent)
 
-    def test_a_go_summary_needs_the_go_key_not_a_gemini_one(self):
+    def test_summaries_enabled_checks_the_go_key(self):
         with mock.patch("newsroom.tool_loop.go_transport.go_api_key", lambda: "oc_sk_test"):
-            self.assertTrue(summaries_enabled(None, "glm-5.3-flash"))       # no GEMINI_API_KEY, still a run
-            self.assertTrue(summaries_enabled("gemini-key", "gemini-3.8-flash"))
+            self.assertTrue(summaries_enabled(model="glm-5.3-flash"))
+            self.assertTrue(summaries_enabled(model="ollama:qwen2.5:14b"))   # local needs no key
         with mock.patch("newsroom.tool_loop.go_transport.go_api_key", lambda: None):
-            self.assertFalse(summaries_enabled(None, "glm-5.3-flash"))      # no key for the provider it chose
-            self.assertFalse(summaries_enabled(None, "gemini-3.8-flash"))   # the Gemini gate is unchanged
-            # AUDIT R6 F1: a Gemini key never enables a Go run, and never stands in for OPENCODE_GO_API_KEY.
-            self.assertFalse(summaries_enabled("gemini-key", "glm-5.3-flash"))
+            self.assertFalse(summaries_enabled(model="glm-5.3-flash"))
+            self.assertTrue(summaries_enabled(model="ollama:qwen2.5:14b"))   # local is still keyless
+            self.assertFalse(summaries_enabled("unused_key", "glm-5.3-flash"))
 
-    def test_a_gemini_key_is_never_forwarded_to_a_go_model(self):
-        """AUDIT R6 F1: the dispatcher's Gemini key stays on the Gemini route."""
+    def test_no_api_key_is_forwarded_to_a_go_model(self):
         sent = {}
         with mock.patch("engines.llm_provider.generate_text",
                         lambda prompt, **kw: sent.update(kw) or "takes"):
-            gemini_text("GEMINI_KEY", "glm-5.3-flash", "Extract takes", label="takes #9")
+            memory_text("glm-5.3-flash", "Extract takes", label="takes #9", api_key="ignored_key")
         self.assertEqual(sent["provider"], "go")
-        self.assertIsNone(sent["api_key"])
+        self.assertNotIn("api_key", sent)
         sent.clear()
         with mock.patch("engines.llm_provider.generate_text",
-                        lambda prompt, **kw: sent.update(kw) or "summary"):
-            gemini_text("GEMINI_KEY", "gemini-3.8-flash", "Summarize", label="summary 1")
-        self.assertEqual((sent["provider"], sent["api_key"]), ("gemini", "GEMINI_KEY"))
+                        lambda prompt, **kw: sent.update(kw) or "takes"):
+            llm_text("Extract takes", label="takes #9", model="glm-5.3-flash", api_key="ignored_key")
+        self.assertEqual(sent["provider"], "go")
+        self.assertNotIn("api_key", sent)
 
     def test_the_go_allowance_raises_through_this_modules_seam(self):
-        """JR, 2026-11-29: `refresh_season_summaries`' Go allowance error raises to the caller instead of being
-        answered through Gemini, so a spent allowance is never spent again on a paid model."""
+        """JR, 2026-11-29: `memory_text`'s Go allowance error raises to the caller instead of being answered
+        by another provider, so a spent allowance is never spent again on a paid model."""
         import engines.llm_provider as provider
 
         class GoUsageLimit(Exception):
@@ -367,37 +376,41 @@ class ProviderRoutingTests(unittest.TestCase):
 
         go_client = mock.MagicMock()
         go_client.models.generate_content.side_effect = GoUsageLimit()
-        with mock.patch.object(provider, "call_gemini") as gemini, \
-                mock.patch.object(provider, "log_response"), mock.patch("builtins.print"):
+        with mock.patch.object(provider, "log_usage"), mock.patch("builtins.print"):
             with self.assertRaises(GoUsageLimit):
-                gemini_text(None, "glm-5.3-flash", "Summarize the season", label="summary 5",
+                memory_text("glm-5.3-flash", "Summarize the season", label="summary 5",
                             client=go_client, provider="go")
 
         self.assertEqual(len(go_client.models.generate_content.call_args_list), 1)   # the Go call, once
-        gemini.assert_not_called()
 
     def test_a_go_take_extraction_without_the_go_key_raises_instead_of_calling_out(self):
-        """AUDIT R6 F1: with GEMINI_API_KEY set and OPENCODE_GO_API_KEY missing, the Go call fails loudly —
-        it never makes a network request authenticated with the Gemini key."""
+        """AUDIT R6 F1: with no OPENCODE_GO_API_KEY, the Go call fails loudly — it never makes a network request
+        authenticated with another key."""
         import engines.llm_provider as provider
         with mock.patch.object(provider, "_GO_CLIENT", None), \
                 mock.patch("newsroom.tool_loop.go_transport.go_api_key", lambda: None), \
                 mock.patch("google.genai.Client", side_effect=AssertionError("a client was built")) as built:
             with self.assertRaises(ValueError) as ctx:
-                gemini_text("GEMINI_KEY", "glm-5.3-flash", "Extract takes", label="takes #9")
+                memory_text("glm-5.3-flash", "Extract takes", label="takes #9", api_key="ignored_key")
         self.assertEqual(str(ctx.exception), "OPENCODE_GO_API_KEY is not set")
         built.assert_not_called()
 
-    def test_a_go_summary_run_opens_the_database_without_a_gemini_key(self):
+    def test_a_go_summary_run_opens_the_database_without_a_foreign_key(self):
         import psycopg
         with mock.patch("newsroom.tool_loop.go_transport.go_api_key", lambda: "oc_sk_test"), \
                 mock.patch.object(psycopg, "connect", side_effect=RuntimeError("reached")) as connect:
             with self.assertRaises(RuntimeError):
-                refresh_season_summaries("dsn", None, "glm-5.3-flash", 2036, 5)
+                refresh_season_summaries("dsn", "glm-5.3-flash", 2036, 5)
             connect.assert_called_once()                                   # the gate let the run through
-        with mock.patch.object(psycopg, "connect", side_effect=RuntimeError("reached")) as connect:
-            self.assertEqual(refresh_season_summaries("dsn", None, "gemini-3.8-flash", 2036, 5), 0)
-            connect.assert_not_called()                                    # a keyless Gemini run still skips
+        with mock.patch("newsroom.tool_loop.go_transport.go_api_key", lambda: None), \
+                mock.patch.object(psycopg, "connect", side_effect=RuntimeError("reached")) as connect:
+            self.assertEqual(refresh_season_summaries("dsn", "glm-5.3-flash", 2036, 5), 0)
+            connect.assert_not_called()                                    # a keyless Go run skips
+        with mock.patch("newsroom.tool_loop.go_transport.go_api_key", lambda: None), \
+                mock.patch.object(psycopg, "connect", side_effect=RuntimeError("reached")) as connect:
+            with self.assertRaises(RuntimeError):
+                refresh_season_summaries("dsn", "ollama:qwen2.5:14b", 2036, 5)
+            connect.assert_called_once()                                   # local Ollama needs no key
 
 
 class _Capture:
@@ -465,7 +478,7 @@ class SeasonSummaryProgressTests(unittest.TestCase):
         import contextlib
         import newsroom.agent_memory as am
 
-        def fake_gemini_text(api_key, model, prompt, **kwargs):
+        def fake_memory_text(model, prompt, **kwargs):
             clients.append(kwargs)
             return f"summary {len(clients)}"
 
@@ -476,11 +489,12 @@ class SeasonSummaryProgressTests(unittest.TestCase):
                                   lambda cur, agent_id, s, w, last: {"name": agent_id, "identity": "",
                                                                     "previous": None, "takes": [], "predictions": []}), \
                 mock.patch.object(am, "store_summary", lambda *a, **kw: None), \
-                mock.patch.object(am, "gemini_text", fake_gemini_text), \
+                mock.patch.object(am, "memory_text", fake_memory_text), \
+                mock.patch("newsroom.tool_loop.go_transport.go_api_key", lambda: "oc_sk_test"), \
                 mock.patch("newsroom.media_guard.model_client", lambda *a, **kw: "TIMED-CLIENT"), \
                 mock.patch("newsroom.media_guard.log", _logged), \
                 mock.patch("psycopg.connect", lambda *a, **kw: _Conn()):
-            return am.refresh_season_summaries("dsn", "KEY", "gemini-3.8-flash", 2036, 5, progress_every=2)
+            return am.refresh_season_summaries("dsn", "glm-5.3-flash", 2036, 5, progress_every=2)
 
     def test_the_run_logs_how_many_agents_are_due_and_how_it_is_going(self):
         out = _Capture()
@@ -497,7 +511,7 @@ class SeasonSummaryProgressTests(unittest.TestCase):
         self._run([("a1", None), ("a2", None)], out, clients)
         self.assertEqual(len(clients), 2)
         for kwargs in clients:
-            self.assertEqual(kwargs["provider"], "gemini")          # the routing the step already chose
+            self.assertEqual(kwargs["provider"], "go")             # the routing the step already chose
             self.assertEqual(kwargs["client"], "TIMED-CLIENT")
 
     def test_a_summary_that_fails_is_reported_and_the_rest_carry_on(self):
@@ -505,17 +519,18 @@ class SeasonSummaryProgressTests(unittest.TestCase):
         import newsroom.agent_memory as am
         out = _Capture()
 
-        def sometimes(api_key, model, prompt, **kwargs):
+        def sometimes(model, prompt, **kwargs):
             raise TimeoutError("ReadTimeout: a stalled model call")
 
         with contextlib.redirect_stdout(out), \
                 mock.patch.object(am, "tables_exist", lambda cur: True), \
                 mock.patch.object(am, "agents_due_for_summary", lambda cur, s, w: [("a1", None)]), \
-                mock.patch.object(am, "gemini_text", sometimes), \
+                mock.patch.object(am, "memory_text", sometimes), \
+                mock.patch("newsroom.tool_loop.go_transport.go_api_key", lambda: "oc_sk_test"), \
                 mock.patch("newsroom.media_guard.model_client", lambda *a, **kw: "TIMED-CLIENT"), \
                 mock.patch("newsroom.media_guard.log", _logged), \
                 mock.patch("psycopg.connect", lambda *a, **kw: _Conn()):
-            written = am.refresh_season_summaries("dsn", "KEY", "gemini-3.8-flash", 2036, 5)
+            written = am.refresh_season_summaries("dsn", "glm-5.3-flash", 2036, 5)
         self.assertEqual(written, 0)
         self.assertIn("[MEMORY SUMMARY FAILED] a1", out.text)
         self.assertIn("a stalled model call", out.text)

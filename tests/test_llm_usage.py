@@ -1,8 +1,8 @@
-"""db/llm_usage.py: the meter counts every model call on a client, labelled."""
+"""db/llm_usage.py: the meter counts every model call on a client, labelled, and normalizes Go/Ollama ids."""
 import types
 import unittest
 
-from db.llm_usage import UsageMeter
+from db.llm_usage import UsageMeter, normalize_model_name
 
 
 class FakeModels:
@@ -22,17 +22,30 @@ class FakeModels:
         return resp
 
 
+class NormalizeModelNameTest(unittest.TestCase):
+    def test_go_ids_keep_stripping_the_thinking_level(self):
+        self.assertEqual(normalize_model_name("glm-5.3-flash:low"), "glm-5.3-flash")
+        self.assertEqual(normalize_model_name("glm-5.3-flash"), "glm-5.3-flash")
+        self.assertEqual(normalize_model_name("muse-spark-1.3-contributor:high"),
+                         "muse-spark-1.3-contributor")
+        self.assertEqual(normalize_model_name("deepseek-v4.1-flash:default"), "deepseek-v4.1-flash")
+
+    def test_ollama_prefix(self):
+        self.assertEqual(normalize_model_name("ollama:qwen2.5:14b"), "ollama/qwen2.5:14b")
+        self.assertEqual(normalize_model_name("ollama/qwen2.5:14b"), "ollama/qwen2.5:14b")
+
+
 class MeterTest(unittest.TestCase):
     def test_counts_the_tool_loop_and_labels(self):
         client = types.SimpleNamespace(models=FakeModels())
         meter = UsageMeter(client)
         with meter.labelled("01_passing_000.png"):
-            client.models.generate_content(model="gemini-3.8-flash")
+            client.models.generate_content(model="glm-5.3-flash:low")
         t = meter.totals()
         self.assertEqual(t, {"input_tokens": 600, "cached_tokens": 30, "output_tokens": 60, "thinking_tokens": 15,
                              "calls": 3})
         self.assertEqual({c["label"] for c in meter.calls}, {"01_passing_000.png"})
-        self.assertEqual({c["model"] for c in meter.calls}, {"gemini-3.8-flash"})
+        self.assertEqual({c["model"] for c in meter.calls}, {"glm-5.3-flash"})
 
 
 if __name__ == "__main__":

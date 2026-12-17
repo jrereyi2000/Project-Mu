@@ -550,71 +550,43 @@ def grade_season_calls(cur, season: int) -> int:
     return n
 
 
-def _model_prefix(model: str | None) -> str | None:
-    """The provider a ``go:``/``gemini:``/``ollama:`` model prefix names, or None."""
-    m = (model or "").strip().lower()
-    for name in ("ollama", "gemini", "go"):
-        if m.startswith((f"{name}:", f"{name}/")):
-            return name
-    return None
-
-
-def _env_provider(label: str = "", source: str = "") -> str | None:
-    """The provider ``LLM_PROVIDER_<SOURCE>``, ``LLM_PROVIDER_<LABEL>`` or ``LLM_PROVIDER`` names, or None.
-
-    The same keys, in the same order, ``engines.llm_provider.resolve_provider`` reads."""
-    for candidate in (source, label):
-        if candidate:
-            key = f"LLM_PROVIDER_{candidate.strip().lower().replace(' ', '_').upper()}"
-            value = os.environ.get(key, "").strip().lower()
-            if value in ("gemini", "ollama", "go"):
-                return value
-    value = os.environ.get("LLM_PROVIDER", "").strip().lower()
-    return value if value in ("gemini", "ollama", "go") else None
-
-
 def model_provider(model: str | None = None, provider: str | None = None,
                    label: str = "", source: str = "agent_memory") -> str:
-    """The provider a text call reaches (GLM_5_3_UNIFICATION_PLAN §2.3).
+    """The provider a text call reaches (GLM_5_3_UNIFICATION_PLAN §2.3): 'go' (default) or 'ollama'.
 
-    ``engines.llm_provider.resolve_provider`` decides first, so an explicit ``provider``, a
-    ``go:``/``gemini:``/``ollama:`` model prefix, ``LLM_PROVIDER_<SOURCE|LABEL>`` and ``LLM_PROVIDER`` all win as
-    they always did. Only when nothing named a provider and the answer is just the Gemini default, a model id
-    OpenCode Go serves (``newsroom.tool_loop.go_transport.is_go_model``: anything that is not a ``gemini-*`` id)
-    is a Go call. So ``AGENT_MEMORY_MODEL=glm-5.3-flash``, ``PRESS_MODEL=glm-5.3-flash`` or
-    ``INBOX_MODEL=glm-5.3-flash`` reaches Go without also setting that site's ``LLM_PROVIDER_*``, and every
-    site's unset default stays Gemini.
+    ``engines.llm_provider.resolve_provider`` decides: an explicit ``provider``, a ``go:``/``ollama:`` model
+    prefix, ``LLM_PROVIDER_<SOURCE|LABEL>`` and ``LLM_PROVIDER`` all win, and an unnamed model reaches the Go
+    default (`glm-5.3-flash` / `MU_GO_TEXT_MODEL`). The retired Gemini provider, prefix, env value and
+    ``gemini-*`` model id are refused with a clear ValueError; there is no Gemini fallback.
     """
     from engines.llm_provider import resolve_provider
-    prov = resolve_provider(label=label, source=source, model=model, provider=provider)
-    named = str(provider or "").strip().lower() in ("gemini", "ollama", "go")
-    if prov != "gemini" or named or _model_prefix(model) or _env_provider(label, source):
-        return prov
-    from newsroom.tool_loop.go_transport import is_go_model
-    return "go" if is_go_model(model) else prov
+    return resolve_provider(label=label, source=source, model=model, provider=provider)
 
 
-def summaries_enabled(api_key: str | None, model: str) -> bool:
-    """The ``refresh_season_summaries`` gate: a Gemini run needs its API key, exactly as before; a Go run needs
-    ``OPENCODE_GO_API_KEY`` instead, so a Go model is never skipped just because ``GEMINI_API_KEY`` is unset — and
-    never *enabled* by a Gemini key either (AUDIT R6 F1: the provider is settled before the key is looked at)."""
-    if model_provider(model=model, label="summary", source="agent_memory") == "go":
+def summaries_enabled(api_key: str | None = None, model: str | None = None,
+                      provider: str | None = None) -> bool:
+    """The ``refresh_season_summaries`` gate: a Go run needs ``OPENCODE_GO_API_KEY``; local Ollama needs no key.
+
+    ``api_key`` is accepted for caller compatibility and ignored — a retired Gemini key never enables nor
+    disables a run (the provider is settled before any key is looked at)."""
+    prov = model_provider(model=model, provider=provider, label="summary", source="agent_memory")
+    if prov == "go":
         from newsroom.tool_loop.go_transport import go_api_key
         return bool(go_api_key())
-    return bool(api_key)
+    if prov == "ollama":
+        return True
+    return False
 
 
 def llm_text(prompt: str, label: str = "agent_memory", model: str | None = None,
              thinking_level: str | None = None, api_key: str | None = None,
              client=None, provider: str | None = None, fallback_model: str | None = None) -> str:
-    """Provider-neutral text helper for agent memory, supporting Ollama, Gemini and OpenCode Go.
+    """Provider-neutral text helper for agent memory, supporting OpenCode Go (default) and local Ollama.
 
     A provider error — an Ollama connection error or timeout, or a Go weekly/monthly allowance answer — raises
-    to the caller (no automatic Gemini fallback, JR 2026-11-29); the caller's own template is its fallback.
-
-    ``api_key`` is a Gemini key. On a Go route it is dropped: OpenCode Go is authenticated by
-    ``OPENCODE_GO_API_KEY`` only, so a caller passing the dispatcher's Gemini key can neither spend it against
-    Go nor have it cached as the process's Go credential (AUDIT R6 F1)."""
+    to the caller (no automatic fallback, JR 2026-11-29); the caller's own template is its fallback. Gemini
+    provider names/ids are refused by `model_provider`. ``api_key`` is accepted for compatibility and ignored:
+    Go uses OPENCODE_GO_API_KEY only and Ollama is keyless, so a key is never forwarded."""
     from engines.llm_provider import generate_text
     resolved = model_provider(model=model, provider=provider, label=label or "agent_memory")
     return generate_text(
@@ -627,28 +599,30 @@ def llm_text(prompt: str, label: str = "agent_memory", model: str | None = None,
         thinking_level=thinking_level,
         temperature=0.3,
         client=client,
-        api_key=None if resolved == "go" else api_key,
     )
 
 
-def gemini_text(api_key: str, model: str, prompt: str, label: str = "",
-                thinking_level: str | None = None, client=None, provider: str | None = None) -> str:
-    """Provider-aware text helper for agent memory, maintaining backwards-compatible signature.
+def memory_text(model: str, prompt: str, label: str = "",
+                thinking_level: str | None = None, client=None, provider: str | None = None,
+                fallback_model: str | None = None, api_key: str | None = None) -> str:
+    """Provider-aware text helper for agent memory (Go default / explicit Ollama).
 
     ``provider`` is a passthrough, so a Go model reaches OpenCode Go through
-    ``generate_text(..., provider="go")`` with the same prompt and the same 0.3 temperature as the Gemini call."""
+    ``generate_text(..., provider="go")`` with the same prompt and the same 0.3 temperature. ``api_key`` is
+    accepted for compatibility and never forwarded."""
     return llm_text(
         prompt=prompt,
         label=label or "agent_memory",
         model=model,
         provider=provider,
+        fallback_model=fallback_model,
         thinking_level=thinking_level,
         api_key=api_key,
         client=client,
     )
 
 
-def refresh_season_summaries(conn_info: str, api_key: str, model: str, season: int, week: int, max_workers: int = 5,
+def refresh_season_summaries(conn_info: str, model: str, season: int, week: int, max_workers: int = 5,
                              progress_every: int = 10) -> int:
     """Before publishing `week`: rewrite the season summary (through week - 1) of every agent with at least
     SUMMARY_MIN_NEW_TAKES takes since its last summary. Returns the number of summaries written.
@@ -656,18 +630,18 @@ def refresh_season_summaries(conn_info: str, api_key: str, model: str, season: i
     Never silent (P8-17, newsroom/media_guard.py): the agents due are logged before any call, progress is logged
     as the pool works, and the model client carries a per-request timeout, so one stalled call fails and is
     reported (`[MEMORY SUMMARY FAILED]`) instead of holding a pool thread for ever with no log line and no
-    `llm_usage` row. The provider is resolved once, with this step's own rule, and handed to every call, so the
-    timed client is the one the call would have built anyway.
+    `llm_usage` row. The provider is resolved once (Go default / explicit Ollama), and the Go client is the
+    media guard's Go client (`media_guard.model_client("go", label=...)`), authenticated by OPENCODE_GO_API_KEY.
     """
     import psycopg
     from concurrent.futures import ThreadPoolExecutor, as_completed
     from newsroom import media_guard
     through = week - 1
-    if through < 1 or not summaries_enabled(api_key, model):
+    if through < 1 or not summaries_enabled(model=model):
         return 0
     provider = model_provider(model=model, label="summary", source="agent_memory")
     try:
-        client = media_guard.model_client(provider, api_key=api_key, label="agent_memory")
+        client = media_guard.model_client(provider, label="agent_memory")
     except Exception:                      # a client this step cannot build: the call keeps its own path
         client = None
     with psycopg.connect(conn_info, **media_guard.db_connect_kwargs()) as conn, conn.cursor() as cur:
@@ -683,8 +657,8 @@ def refresh_season_summaries(conn_info: str, api_key: str, model: str, season: i
         try:
             with psycopg.connect(conn_info, **media_guard.db_connect_kwargs()) as conn, conn.cursor() as cur:
                 inp = summary_inputs(cur, agent_id, season, week, last_tw)
-                text = gemini_text(api_key, model, summary_prompt(inp["name"], inp["identity"], inp["previous"],
-                                                                  inp["takes"], inp["predictions"], through),
+                text = memory_text(model, summary_prompt(inp["name"], inp["identity"], inp["previous"],
+                                                          inp["takes"], inp["predictions"], through),
                                    label=f"summary {agent_id}", client=client, provider=provider)
                 if not text:
                     return 0
