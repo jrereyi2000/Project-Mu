@@ -1,5 +1,9 @@
 # Voice library audit — how many voices exist, who they cover, and whether a remix gives you several
 
+> **Retired note (2026-12-16, `OPEN_DECISIONS` D49).** The Gemini 3.8 TTS voice cast / `tools/voice_cast/` route this
+> audit served was retired on 2026-12-16 (Q4 = A, D34 superseded); its Gemini TTS catalogue numbers and renders are kept as
+> dated history only. Local Kokoro remains the future local voice route; no paid Gemini API route is live.
+
 **Session:** `voice-library-audit` (`deepseek-v4.1-flash`), 2026-11-19, research/data session. **$0.0643 spent of a
 $1.00 cloud cap.** No product code, no PC, no Madden, no save, no database read or write; every artefact is git-ignored
 under `data/`.

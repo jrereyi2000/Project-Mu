@@ -1,5 +1,10 @@
 # Article art and audio: feasibility study
 
+> **Retired-API note (2026-12-16, `OPEN_DECISIONS` D49).** The paid Gemini Developer API (Gemini image, Gemini text/TTS)
+> was retired on 2026-12-16. Gemini pricing/cost rows below are kept as dated comparison research only; current image work
+> is local ComfyUI (or the Codex subscription / Antigravity subscription tools) and voice work is local Kokoro, never a
+> paid API key.
+
 **Status:** research only, 2026-11-13, session `illustrations-and-audio` (claude-opus-5-5), brief at board M-1415. Nothing was built, run or changed on the PC.
 
 **Price note:** the prices below were looked up on 2026-11-13 through third-party price aggregators, not the vendors' own price sheets: invideo.io (Aug 2026), pricepertoken.com, assemblyai.com and aiagent-navi.com. **Only invideo.io carries a date**; the other three were read on 2026-11-13 without recording their page dates, and the first draft did not record which tracker gave each row, so each table's Source column gives the best provenance this draft has. Prices marked *(memory)* come from my own knowledge, which stops at June 2026. Check each vendor's page before committing money. Model shutdown dates change quickly, so they are quoted where a source gave one.

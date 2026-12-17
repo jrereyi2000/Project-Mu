@@ -15,7 +15,9 @@ architecture, data model, engines, and repository layout.
 - **PostgreSQL**: create a database, apply `db/init_db.sql`, then seed it with
   `db/seed_clean_db.py`.
 - **Environment**: copy `.env.example` to `.env` and fill in the placeholders
-  (`DATABASE_URL`, `GEMINI_API_KEY`, `DEBUG_TOKEN`, etc.).
+  (`DATABASE_URL`, `OPENCODE_GO_API_KEY`, `DEBUG_TOKEN`, etc.). Text/tool loops
+  use the OpenCode Go allowance, or explicit local Ollama (`OLLAMA_HOST`);
+  local embeddings/headshots and the subscription image tools need no paid API key.
 
 ```bash
 createdb madden

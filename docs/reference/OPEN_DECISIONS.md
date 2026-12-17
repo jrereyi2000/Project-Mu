@@ -75,7 +75,7 @@ recorded 71 / new 69 → "ranks", and the same answer from the top-10 and `recor
 - `engines/llm_provider.py`: an Ollama connection error or timeout in `generate_text` and in `ProviderText.__call__` re-raises instead of building a Gemini client.
 - `newsroom/social_writer.py`: `write_post` re-raises `OLLAMA_FALLBACK_EXCEPTIONS` instead of calling itself on Gemini (the in-flight rewrite still keeps its first post on an Ollama failure).
 
-An explicit route still works exactly as before: `provider="gemini"`, `LLM_PROVIDER_<SITE>=gemini`, or a `gemini-*` model id builds the Gemini client on the Gemini model. The `allow_fallback` and `fallback_model` keyword arguments stay on the public signatures for caller compatibility and are **no-ops**. The sites' own failure behaviour is unchanged (a GM short call's template, Agent Wire's `[NOT SAVED]` error, a presser's FALLBACK turn, the inbox template), so a spent Go allowance degrades the week's writing instead of buying Gemini with it. The 2026-11-29 reason is cost and control: the press retime (P8-17/P8-20) is shrinking the 51k-token presser prompts, and a silent paid swap would hide exactly that kind of blow-up.
+**Historical note (2026-11-29 wording, before the 2026-12-16 retirement in D49):** at that time an explicit route still worked — `provider="gemini"`, `LLM_PROVIDER_<SITE>=gemini`, or a `gemini-*` model id built the Gemini client on the Gemini model. **Amended 2026-12-16 (D49, Q1/Q8 = A):** the explicit Gemini route is retired; no `gemini` provider/env/prefix or `gemini-*` model id is accepted now (each raises a clear `ValueError`), and the default provider is Go (`glm-5.3-flash`) with local Ollama explicit and no automatic fallback. The `allow_fallback` and `fallback_model` keyword arguments stay on the public signatures for caller compatibility and are **no-ops**. The sites' own failure behaviour is unchanged (a GM short call's template, Agent Wire's `[NOT SAVED]` error, a presser's FALLBACK turn, the inbox template), so a spent Go allowance degrades the week's writing instead of buying Gemini with it. The 2026-11-29 reason is cost and control: the press retime (P8-17/P8-20) is shrinking the 51k-token presser prompts, and a silent paid swap would hide exactly that kind of blow-up.
 
 **Prior record (2026-11-12, superseded by the line above): DECIDED 2026-11-12 — deferred by JR, not open.** The recorded ruling (`CLOSE_OUT_CHECKLIST.md` P8-06b):
 "**Decision deferred by JR (2026-11-12):** improve the writing and prompting first and re-read, because passing
@@ -122,7 +122,7 @@ option (c); the transcription garbled it, so correct me on the board if that is 
 and loses only the final `or "JR"`. With no actor identifiable, a **`shadow`/`active`** write exits 2 with a
 message naming the flag; `off` and read paths stay permissive, so a kill switch can never be blocked by a
 missing name. Nothing is required that is not already exported on every spawn route (`b8a7170`), so the only
-callers that change behaviour are hand-started bare `claude`/`gemini` sessions.
+callers that change behaviour were hand-started bare `claude`/`gemini` sessions (the bare `gemini` CLI route was later retired 2026-12-16, D49/Q6).
 **Evidence.** M-0722; `docs/reference/P5_01_SHADOW_GATE.md:335-339` (the 40 P5-01 rows that read `set_by = JR`);
 `tools/spawn_agent.sh` exporting `MU_AGENT_MODEL` on every route; `personality/features.py:_actor`.
 `audit-p5-01a`'s F1 LOW (no `schema_migrations` table → traceback) is a separate, still-open item.
@@ -365,6 +365,8 @@ tuning pack, and `Mu Tune` must be switched back to `Mu Base` for any acceptance
 ---
 
 ### D17 · Newsroom §6 — time one real week, on the Gemini route, press included?
+**Note (2026-12-16, D49):** the Gemini route used by this timed run is retired; the figure and run below are kept as dated
+history. The Go (`glm-5.3-flash`) re-time is P8-17's 2026-11-29 record.
 **DECIDED 2026-11-13 — "I think the newsroom timing session just did that didnt they?" (JR) — the RECORD is
 settled; the RUN is now under way.** The newsroom §6 acceptance is **one real week on `CAREER-MU2026` (2026 week 4),
 on the Gemini route, with the press-conference stage INSIDE "a full week"** — the number is a full media+press
@@ -634,7 +636,9 @@ the rest of the Colab path (2026-11-13), so the spike and training are re-planne
 single-speaker spike, then the full PoC and the listen page.
 **⚠️ Superseded for the named cast by D34 (2026-11-19):** JR chose Gemini 3.8 TTS for the ~64 named voices. The Kokoro
 route this decision picked survives only as the **players'** layer (2,847 voices, past Gemini's 200-voice cap), and the
-local-GPU accent PoC is now that narrower question, not the cast's.
+local-GPU accent PoC is now that narrower question, not the cast's. **Amended 2026-12-16 (D49, Q4 = A):** D34 is itself
+superseded and the Gemini 3.8 TTS route is retired with `tools/voice_cast/`; local Kokoro remains the future local voice
+route for any named-cast or player work.
 **Evidence.** `docs/reference/REGIONAL_ACCENT_POC_2026-11-13.md` (the committed decision note); the plan,
 `docs/not_started/REGIONAL_ACCENT_POC_PLAN.md` §7–§8, is **untracked WIP** in the shared working tree until the
 accent session commits it, so a citation to it does not resolve in git; board M-1583, M-1592, M-1717.
@@ -688,6 +692,9 @@ the real press path.
 ---
 
 ### D34 · Voice vendor — does Gemini 3.8 TTS replace Kokoro for the named cast?
+**⚠️ SUPERSEDED / RETIRED 2026-12-16 (D49, Q4 = A):** the Gemini Developer API and paid Gemini TTS are retired, and
+`tools/voice_cast/` with its five tests was deleted (U7). Everything below is kept as dated history of the 2026-11-19
+decision and its measurements; local Kokoro remains the future local voice route.
 **DECIDED 2026-11-19 (JR: "Gemini wins").** **Gemini 3.8 TTS is the voice layer for the ~64 named cast** — 32 GMs, 32
 owners, and the media/writer voices — superseding D31's Kokoro-native route **for those voices**. For the **players**
 (2,847) Gemini's 200-stored-voice project cap cannot reach them, so they stay outside this decision: **Kokoro remains their
@@ -1036,7 +1043,49 @@ so the first league run after the port is a **measurement**, not a tuning pass.
 
 ---
 
-**Status of the fifty-one: all decided (D1–D48 on PC-1, D100–D102 on PC-2).** D29–D33 record JR's 2026-11-14/16/17 answers to the P8-12 §6questions, the counterpart-memory F-4 off-the-record question, the regional-accent PoC, press-facts INF-1 and Tier T's Q1/Q2/Q4. Two
+### D49 · Gemini Developer API retirement — OpenCode Go transport only, local embeddings, local/subscription images, voice_cast retired
+**DECIDED 2026-12-16 — JR answered Q1–Q10 = A (HANDOFF M-5262), retiring the paid Gemini Developer API from Project Mu.**
+The inventory is `docs/reference/GEMINI_API_RETIREMENT_AUDIT.md` and the build plan is
+`docs/in_progress/GEMINI_API_RETIREMENT_PLAN.md`. The answers:
+- **Q1 = A (keep `google-genai` as the OpenCode Go transport only):** `google-genai` stays solely as the transport to
+  OpenCode Go (`https://opencode.ai/inference/go/google`, `x-opencode-session`, `OPENCODE_GO_API_KEY`; `google.genai.types`
+  config types are allowed for that Go client only). Every Google-endpoint client, `GEMINI_API_KEY`/`GOOGLE_API_KEY`
+  read, paid Gemini model id/pricing/route and `call_gemini`/`GeminiText`/`gemini_client`/`gemini_loop` seam is removed.
+  No paid API calls anywhere.
+- **Q2 = A (local embeddings):** `newsroom/league_memory.py` uses a local Ollama embedding model, default
+  `qwen3-embedding:0.6b` (1024-dim), keyless, failing closed with `LocalEmbeddingError` ("local embedding unavailable");
+  no paid embedding fallback. No model download now and no live re-index now — the re-index/ops step is documented for
+  after the PC switch.
+- **Q3 = A (images/headshots):** local ComfyUI is the headshot path (`LOCAL_HEADSHOT_BACKEND`); the Codex subscription
+  image tool (`gpt-image-2.5-sunburst`, `tools/headshot_batch_codex.py` pattern) and Antigravity subscription are allowed
+  alternatives; never paid Gemini/OpenAI API keys or tokens. Draft-class base heads come from CFB 27 players, so draft
+  headshots may be generated ahead of the canonical Madden franchise; canonical cast uses its approved appearance sheets.
+  `nano-banana-3` stays Antigravity subscription provenance.
+- **Q4 = A (`voice_cast` retired):** `tools/voice_cast/` and its five tests are retired/deleted; D34 (Gemini 3.8 TTS for
+  the named cast) is superseded/retired; local Kokoro remains the future local voice route. Git-ignored `data/voice_cast/`
+  artifacts are left untouched (no automatic delete).
+- **Q5 = A (docs/history policy):** eliminate Gemini Developer API references from active code/config/spec/README/env/tests/
+  help/active docs and future `not_started` plans; add dated retired notes; keep immutable historical docs and evidence
+  (including `docs/done/**`, sample outputs, historical measurement/audit docs) as dated history without rewriting their
+  numbers; `docs/OPEN_MODEL_RESEARCH.md` carries an archive/superseded banner; the literal U9 scrub is not run.
+- **Q6 = A (bare `gemini` CLI retired):** the bare `gemini` CLI spawn route and legacy `GEMINI.md` were removed by the
+  orchestrator in wave 1; `AGENTS.md` -> `CLAUDE.md` stays; all Antigravity `gemini-4-*` `agy`/`agy2` routes, skills and
+  tooling stay.
+- **Q7 = A (appearance packets):** `nano-banana-3` provenance stays as the Antigravity subscription label (canonical
+  status/hashes untouched); AI Studio/Gemini web appearance-packet wording is replaced by local ComfyUI or Antigravity
+  subscription workflow instructions.
+- **Q8 = A (defaults/fallback):** default text provider is OpenCode Go (`glm-5.3-flash`, `MU_GO_TEXT_MODEL`); local Ollama
+  is explicit; no automatic fallback between providers (a Go/Ollama failure raises or falls to the site template, never a
+  paid API).
+- **Q9 = A (local `.env`/`MuPhone`):** removing the local `.env` `GEMINI_API_KEY` line is an ops step after code cleanup
+  (not committed; `.env` is not read or printed); `MuPhone/` stays untouched.
+- **Q10 = A (D5 router/gemini_loop):** `newsroom/tool_loop/gemini_loop.py` and `router.py` were deleted with their
+  Gemini/router tests; `openai_loop.py` and the Go-only `go_transport.py` remain.
+**Amends D3; supersedes D34.** D17's Gemini-route timing record stays as dated history.
+
+---
+
+**Status of the fifty-two: all decided (D1–D49 on PC-1, D100–D102 on PC-2).** D29–D33 record JR's 2026-11-14/16/17 answers to the P8-12 §6questions, the counterpart-memory F-4 off-the-record question, the regional-accent PoC, press-facts INF-1 and Tier T's Q1/Q2/Q4. Two
 new-work proposals remain open for planning, not decisions: (i) special interview types beyond post-game
 (preseason/postseason), (ii) a comprehensive art audit of newsroom article types — both posted to the board M-1554
 for orchestrator-3 to spawn up to Hydrogen `/propose` sessions.

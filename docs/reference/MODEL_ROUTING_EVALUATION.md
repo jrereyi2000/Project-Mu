@@ -1,5 +1,10 @@
 # Which model should write the newsroom? An OpenCode Go fit check
 
+> **Retired-API note (2026-12-16, `OPEN_DECISIONS` D49).** The Gemini Developer API was retired on 2026-12-16. This
+> 2026-11-12 fit check and its Gemini 3.8 Flash costs/measurements are kept as dated historical evidence; the newsroom
+> now runs on OpenCode Go (`glm-5.3-flash` default, `deepseek-v4.1-flash` fact gate) or explicit local Ollama, with no
+> paid Gemini route or fallback.
+
 **Date:** 2026-11-12 · **Asked by:** JR · **Status:** research only, nothing built
 **Question:** the newsroom writes articles on `gemini-3.8-flash`, which is weaker on creative writing than several models on the OpenCode Go subscription. Could the newsroom — and the engines' short "decision" calls — move to a better Go model and still fit that model's monthly Go allowance?
 

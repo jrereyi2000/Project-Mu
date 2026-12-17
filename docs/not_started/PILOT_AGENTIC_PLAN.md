@@ -1,6 +1,8 @@
 # Project Mu: More Agentic Madden Pilot Plan
 
-**Status:** proposal, awaiting JR's approval (2026-12-16).
+**Status:** proposal, awaiting JR's approval (2026-12-16). **Gemini note (2026-12-16):** the paid Gemini Developer API is
+retired (`OPEN_DECISIONS` D49); cloud VLM options in this plan are OpenCode Go (`deepseek:deepseek-flash`, the Go route)
+or explicit local Ollama only — no `gemini:` provider and no paid Gemini arm.
 **Builds on:** HANDOFF M-5103 (JR, 2026-12-16: "refactor Madden pilot to be more agentic so it is faster and misses fewer pitfalls"), [`PILOT_AGENTIC_RESEARCH.md`](../reference/PILOT_AGENTIC_RESEARCH.md), existing pilot docs [`MADDEN_PILOT.md`](../reference/MADDEN_PILOT.md), [`MADDEN_FAILURES.md`](../reference/MADDEN_FAILURES.md), [`MADDEN_SPIKE_AGENT.md`](../reference/MADDEN_SPIKE_AGENT.md), [`LOCAL_VISION_HOST.md`](../reference/LOCAL_VISION_HOST.md), [`LOCAL_VISION_LATENCY.md`](../reference/LOCAL_VISION_LATENCY.md).
 
 **Goal:** make the Madden pilot faster and less brittle without losing its safety: keep the deterministic OCR/catalog/pixel kernel as the fast path and safety authority, and add an evidence-scored observation layer, explicit expected-next state, registered recovery policies, and a model supervisor (local small VLM first, optional cheap cloud) that is called only on uncertainty, mismatch, planning, or novel screens. Every key and click still goes through the existing guards.
@@ -41,7 +43,7 @@
 - New pure modules (`trace.py`, `observe.py`, `occlusion.py`, `vlm_schema.py`, `recovery.py`, `agent.py`) with unit tests and offline replay.
 - Scored screen/header observation and bounded settle/occlusion diagnostics in the existing perception modules, preserving all existing public functions and catalog semantics.
 - Window/focus telemetry and driver look/key results extended (additive fields only) for the trace/supervisor.
-- VLM adapter (local Ollama or vLLM/OpenAI-compatible, cloud OpenAI-compatible as opt-in), crop/zoom, JSON schema validation, budgets, and a bench on pilot frames.
+- VLM adapter (local Ollama or vLLM/OpenAI-compatible, OpenCode Go `deepseek:` as the opt-in cloud/Go route), crop/zoom, JSON schema validation, budgets, and a bench on pilot frames.
 - `MU_PILOT_AGENT=shadow|fallback` integration into `Pilot.look` / jobs waits with budget + handback; default `off`.
 - Launch/load wait diagnostics: structured blocker naming (window/dialog/process) and bounded recovery policies.
 - Docs: `MADDEN_PILOT.md` §5.x agentic section, `MADDEN_FAILURES.md` new classes/rows, `PROJECT_SPEC.md` §1 / repository layout; no behavior change on `MU_PILOT_AGENT=off`.
@@ -191,7 +193,7 @@ class VLMResult:
 ```
 - `validate_proposal(raw: str|dict, query: FrameQuery, allowed_recoveries=recovery.IDS) -> FrameProposal`: accepts JSON inside fences, requires a dict, rejects unknown `screen`/`recovery` by mapping to `None`/dropping and records a validation error; never raises to the caller (returns a `FrameProposal` with `confidence=0` and reason on failure).
 - `FrameQuery` image assembly: crops resized by `vision.image_bytes` (max width 1280 default; crop scale 2–4× for header/rail); cap total images per call to 2; cap `max_output_tokens`; no thinking mode (`options`/`chat_template_kwargs` per provider, documented in adapter).
-- `vision.py`: keep existing `describe()`/`request_text()`/`parse_answer()` behavior and tests. Add `structured_backend()` resolving `MU_PILOT_VLM` (default `ollama:qwen3.5:4b`, overridable), `structured_call(query, png, crop_pngs, timeout)` supporting `ollama:` (existing `_ollama_text`), OpenAI-compatible `deepseek:`/`openai:`/`gemini:` via `requests`/existing client, and `none`; `vision.VLMAdapter` wrapper in `vlm_schema.py` or `vision.py` with a per-run budget (`MU_PILOT_VLM_BUDGET_USD`, default 0.25; `MU_PILOT_VLM_CLOUD=0` refuses non-local providers with a clear skip reason). Record every call in `TraceWriter` (`model_call`).
+- `vision.py`: keep existing `describe()`/`request_text()`/`parse_answer()` behavior and tests. Add `structured_backend()` resolving `MU_PILOT_VLM` (default `ollama:qwen3.5:4b`, overridable), `structured_call(query, png, crop_pngs, timeout)` supporting `ollama:` (existing `_ollama_text`), the OpenCode Go OpenAI-compatible `deepseek:`/`openai:` routes via `requests`/existing client (the Gemini Developer API is retired 2026-12-16 — no `gemini:` provider), and `none`; `vision.VLMAdapter` wrapper in `vlm_schema.py` or `vision.py` with a per-run budget (`MU_PILOT_VLM_BUDGET_USD`, default 0.25; `MU_PILOT_VLM_CLOUD=0` refuses non-local providers with a clear skip reason). Record every call in `TraceWriter` (`model_call`).
 - `vision_bench.py`: add `--task screen|recovery` and a labels sample that includes `screen`, `kind`, `selected`, `options`, `novel`/`hazard`, `recovery`; report accuracy, latency p50/p95, VRAM if local, token/cost estimate; write `bench.md`/`vision_choice.json` as today (do not break existing flags).
 
 ### 2.6 Supervisor and tool gateway (`tools/madden_pilot/agent.py`, new)
@@ -231,7 +233,7 @@ Rules enforced in `agent.py` (tests must assert each):
 | # | Risk or unknown | How we find out | If it goes wrong |
 |---|---|---|---|
 | R1 | New local 4B-class VLM may not beat the old 7B on pilot frames or may be too slow on the Mac | **Spike S1** (below): bench Qwen3.5-4B/9B, Holo2-4B/8B, Qwen3-VL-4B/8B (Q4) on 202-frame set + 50 hard frames, Mac and PC; measure accuracy/p50/p95/VRAM/cost | Keep VLM suggest-only/shadow; stay deterministic + handback; consider fine-tune separately (Q5) |
-| R2 | Cloud frames leak save/player names; provider terms/retention not acceptable | JR answer Q1; compare DeepSeek/Gemini docs or avoid cloud | Default local only (`MU_PILOT_VLM_CLOUD=0`); no cloud path enabled without explicit config |
+| R2 | Cloud frames leak save/player names; provider terms/retention not acceptable | JR answer Q1; review OpenCode Go/DeepSeek terms or avoid cloud (no paid Gemini API — retired 2026-12-16) | Default local only (`MU_PILOT_VLM_CLOUD=0`); no cloud path enabled without explicit config |
 | R3 | VLM hallucination leads to a wrong classification/recovery/confirm | Offline truth set + shadow agreement + guard tests; fallback candidate only ≥0.9 and guards re-run; never authorizes safety proof/Space | Disable fallback, revert to `off`; tighten thresholds or restrict proposals to diagnostics |
 | R4 | Refactor breaks existing guard behavior or tests | All existing pilot tests must pass unchanged; new tests assert model cannot press raw keys/coords or bypass `confirm_on`/save policy; corpus replay diff | Stop integration, revert unit; `MU_PILOT_AGENT=off` keeps old path |
 | R5 | GPU contention/stutter if local model runs on PC with Madden | Measured spike (PC: VRAM, latency, game stutter check) with JR's PC approval; default Mac host | Use Mac only; PC burst only if spike passes; never >4B on PC while game runs |
@@ -247,7 +249,7 @@ Rules enforced in `agent.py` (tests must assert each):
 - Report: screen identification accuracy vs catalog ground truth, option/hazard/novel accuracy, p50/p95 seconds, VRAM, any thinking-mode/tooling failures.
 - Answers R1, R5 and feeds Q2. If no local model meets the gate (screen accuracy on known screens ≥95% in the bench, hazard recall 100% on held-out, p95 ≤3 s Mac), fallback stays shadow-only or is dropped; no dependency on it for Waves 2+.
 
-**Spike S2 — Cloud adapter dry call (optional, 30 min, needs Q1):** one schema-valid call each to DeepSeek V4.1 Flash 1214 (`deepseek:deepseek-flash`) and optionally Gemini 3.8 Flash on 20 saved frames; measure latency/token/cost, no live game. This only confirms the adapter and cost model.
+**Spike S2 — Cloud/Go adapter dry call (optional, 30 min, needs Q1):** one schema-valid call to DeepSeek V4.1 Flash 1214 (`deepseek:deepseek-flash`, the OpenCode Go route) on 20 saved frames; measure latency/token/allowance cost, no live game. This only confirms the adapter and cost model. (No paid Gemini API arm — retired 2026-12-16.)
 
 ---
 
@@ -285,7 +287,7 @@ Shared files (orchestrator only, never owned by a unit): `PROJECT_SPEC.md`, this
 - **Owns:** `tools/madden_pilot/vlm_schema.py` (new), `tools/madden_pilot/vision.py`, `tools/madden_pilot/vision_bench.py`, `tests/test_madden_pilot_vlm_schema.py` (new), `tests/test_madden_pilot_vlm_bench.py` (new)
 - **Reads:** `vision.py`, `vision_bench.py`, `LOCAL_VISION_HOST.md`, `LOCAL_VISION_LATENCY.md`, `MADDEN_SPIKE_AGENT.md`, research §2.5/§6.4–6.5
 - **Depends on:** none (uses `TraceWriter` only through an optional callback/duck type to stay parallel; U1's import path is fixed above)
-- **Done when:** `validate_proposal` and `FrameQuery`/`FrameProposal`/`VLMResult` exist; `vision.structured_call`/`VLMAdapter` supports `ollama:`, OpenAI-compatible `deepseek:`/`gemini:`/`openai:` behind `MU_PILOT_VLM_CLOUD`, with timeouts, no-thinking options, crop support, budgets; existing `describe`/`request_text` tests pass unchanged; `vision_bench` has `--task screen|recovery` and reports accuracy/latency/cost; tests use fakes only (no network).
+- **Done when:** `validate_proposal` and `FrameQuery`/`FrameProposal`/`VLMResult` exist; `vision.structured_call`/`VLMAdapter` supports `ollama:` and the OpenAI-compatible OpenCode Go `deepseek:`/`openai:` routes behind `MU_PILOT_VLM_CLOUD` (no `gemini:` provider; Gemini Developer API retired 2026-12-16), with timeouts, no-thinking options, crop support, budgets; existing `describe`/`request_text` tests pass unchanged; `vision_bench` has `--task screen|recovery` and reports accuracy/latency/cost; tests use fakes only (no network).
 - **Verify:** `pytest -m "not integration" tests/test_madden_pilot_vlm_schema.py tests/test_madden_pilot_vlm_bench.py tests/test_madden_pilot_vision*.py` (existing vision tests included)
 
 ### U3: Occlusion helpers and recovery policy registry
@@ -396,7 +398,7 @@ Note: U2 edits `vision.py`/`vision_bench.py`; U6 edits `win_agent.py`; U4 edits 
 
 | # | Question | Recommendation |
 |---|---|---|
-| Q1 | May fallback frames (sent only on UNKNOWN/mismatch events, cropped to the game client) go to a cloud model? Which: DeepSeek V4.1 Flash 1214 (cheapest, already the repo's route; image ≤1,024 tokens, $0.15/$0.60 per M off-peak), Gemini 3.8 Flash ($0.75/$3.75 intro until 2026-12-31), Claude Haiku 5.5/Sonnet 5.5, or local Mac only? | Local Mac first; DeepSeek cloud opt-in only for exception frames; no other cloud provider by default. Keep frames off cloud until you say yes |
+| Q1 | May fallback frames (sent only on UNKNOWN/mismatch events, cropped to the game client) go to a cloud/Go model? Which: DeepSeek V4.1 Flash 1214 (OpenCode Go allowance, already the repo's route; image ≤1,024 tokens), or local Mac only? (No paid Gemini API route — retired 2026-12-16.) | Local Mac first; DeepSeek V4.1 Flash on OpenCode Go opt-in only for exception frames; no other cloud provider by default. Keep frames off cloud until you say yes |
 | Q2 | Host/model for the local VLM: benchmark/host a 4B-class non-thinking model on the M1 Mac (Tailnet Ollama, already set up) vs a 4B on the PC around Madden? | Mac as the resident host; PC burst only if a live latency/stutter test passes; candidates Qwen3.5-4B/9B, Holo2-4B/8B, Qwen3-VL-4B/8B (Q4); decide from Spike S1 |
 | Q3 | How much authority may the model have? (a) suggest-only/diagnosis; (b) read-only recoveries + navigation-only screen candidate when confidence high; (c) also catalogued modal interrupts; (d) full supervisor planning | Start (a) shadow; gate to (b) on unknown/dim/partial-cover only, with existing guards re-run; keep hard safety proofs (load/advance/quit/save identity) deterministic; revisit (c)/(d) after data |
 | Q4 | Do the build waves include `/madden-spike` and `/steer` integration, or `/madden` jobs first? | Shared modules first; wire `/madden` launch/boot/advance first; `/steer` stays deterministic except launch/recovery; spike gets the adapter/bench but no authority |

@@ -1,5 +1,9 @@
 # Voice agents: feasibility, cost and what it would take
 
+> **Retired note (2026-12-16, `OPEN_DECISIONS` D49).** The Gemini 3.8 TTS / Live route and `tools/voice_cast/` were retired
+> on 2026-12-16 (Q4 = A, D34 superseded); §10's Gemini TTS measurements, pricing and `.env GEMINI_API_KEY` probe are kept
+> as dated history only. Local Kokoro remains the future local voice route. No paid Gemini API route is live.
+
 **Question (JR, 2026-11-13, via M-1414):** if Mu's agent conversations moved from text to **voice**, so that JR
 could talk to any owner or player, what is feasible, what would it cost, and what would it take?
 

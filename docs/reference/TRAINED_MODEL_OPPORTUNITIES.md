@@ -3,6 +3,12 @@
 **Handoff:** M-5105 (`trained-model-research`, JR 2026-12-16) — *research only; no code, no PC, no database writes.*
 **Status:** research report and a draft learning pilot (not an approved plan; JR decides what, if anything, is built).
 **Author:** `deepseek-v4.1-flash (trained-model-research)` · **Date:** 2026-12-16 · **Main read at:** `8e0538aa`.
+**Update (2026-12-16, Gemini Developer API retirement `OPEN_DECISIONS` D49):** the paid Gemini Developer API was retired
+on 2026-12-16. Current-route statements below that still name Gemini vision/embeddings/TTS/fallback are historical as of
+this report's snapshot: `newsroom/league_memory.py` now defaults to local Ollama `qwen3-embedding:0.6b` (keyless, fails
+closed; no model download or live re-index yet), headshots/vision are local ComfyUI or Codex-subscription/Antigravity
+subscription tools (never paid APIs), `tools/voice_cast/` is retired (local Kokoro remains the future route), and
+`gemini_loop.py`/`router.py` are deleted. The local-embedding recommendation and all research facts/numbers are preserved.
 **Question:** where in Project Mu's pipeline or development workflow could a trained / fine-tuned local model
 improve performance, and what are the current (December 2026) fine-tuning options and open local models?
 
@@ -23,9 +29,9 @@ for JR's first fine-tune called out separately (it favours small, clean, fast-it
 |---|---|---|---|---|---|---|---|
 | **1** | **Madden pilot state reader** — screen kind, options, selected row, UNKNOWN triage, scorebug layout | Rule catalog (`tools/madden_pilot/catalog.json`: 65 screens + 14 unknown signatures), OCR + geometric `border_highlight`; optional VLM only in spike (`vision.py`) | `data/pilot_runs`: **228 runs, 9,183 step PNGs + matching JSON, 14 GB** `[on disk]`; 202-frame bench manifest; 88-frame small; catalog labels are silver, not gold | **Qwen3.5-4B** bf16 LoRA **10 GB** — fits the 16 GB card `[cited Unsloth]`; 2B is 5 GB; serve as GGUF Q4 | Fine-tune = GPU-hours, ~$0 local or a few $ rented (RTX 4090 median **$0.44/hr**, 2026-12-16 `[cited]`); inference sub-second to ~1.5 s warm is the measured target class | Safety: a model must **never** authorise a key; labels are self-labelled from the catalog and leak catalog mistakes; game patches drift | **Do first — best learning project, real advisory/fallback value.** Keep catalog as authority |
 | **2** | **Local fact-gate / claim-triage assistant** (small text model over claim + evidence pairs) | `newsroom/fact_gate.py`: whole-evidence judge on **DeepSeek V4.1 Flash** (Go), 3 verdicts, ≤ 60 claims, 400k-char evidence window; rewrite loop. Week-2: 50→8 contradictions (84% removed) but 6/14 flagged and real false positives | `fact_gate` payloads stored per article in the league DB; triage doc with 8 hand-verified residual claims (`FACT_GATE_FLAG_TRIAGE_2026-11-13.md`); audit repros (`data/audit_reports/`) | **Qwen3.5-0.8B/2B** bf16 LoRA **3–5 GB** for classification, or 4B (10 GB) for short reasoning; CPU/GPU serving is cheap | Local $0; short calls 1–3 s class; saves Go calls/latency if used as prefilter/triager — **not** as sole gate | False negatives would let fabrications through; evidence is long and needs retrieval, so a small model must see structured snippets, not the raw 400k | **High value, bounded scope:** classify/triage claims or rank suspicious ones; gate stays authoritative until recall is proven |
-| **3** | **Local embedding model** for league memory and repo search | `newsroom/league_memory.py` calls **`gemini-embedding-001`** (metered `memory_index`); has an unused `_LOCAL_EMBEDDER` hook; PostgreSQL `REAL[]` brute-force cosine | Article/tweet/record corpus embedded through `search_league_memory`; query results; board/archive text for other search | **EmbeddingGemma-300M** (308M, < 200 MB RAM claimed, Matryoshka 768→128) or **Qwen3-Embedding-0.6B**; QLoRA **3 GB** / LoRA **6 GB** per Unsloth `[cited]` | CPU or GPU, near-free, ~no allowance; offline | Retrieval quality gap vs Gemini embed must be measured before re-indexing; needs re-embed pass | **Low-risk, immediate win and a gentle first embedding fine-tune** |
+| **3** | **Local embedding model** for league memory and repo search | `newsroom/league_memory.py` now uses the local Ollama embedder, default **`qwen3-embedding:0.6b`** (1024-dim, keyless, fails closed with `LocalEmbeddingError`; `newsroom/local_embeddings.py`); the paid `gemini-embedding-001` API was retired 2026-12-16 (no model downloaded or live re-index run yet). Local `_LOCAL_EMBEDDER` hook exists; PostgreSQL `REAL[]` brute-force cosine | Article/tweet/record corpus embedded through `search_league_memory`; query results; board/archive text for other search | **EmbeddingGemma-300M** (308M, < 200 MB RAM claimed, Matryoshka 768→128) or **Qwen3-Embedding-0.6B**; QLoRA **3 GB** / LoRA **6 GB** per Unsloth `[cited]` | CPU or GPU, near-free, ~no allowance; offline | Retrieval quality gap vs the legacy Gemini embeddings must be measured before/after re-indexing; legacy rows are dimension-filtered until re-embedded | **Low-risk, immediate win and a gentle first embedding fine-tune** |
 | **4** | **Short-form voice LoRA** — Agent Wire tweets, press lines, GM rationales, memory takes | All on **`glm-5.3-flash`** via OpenCode Go (allowance decision, D3): ~112–126 tweets/week, ~80 articles/month; GLM trailed Gemini on JR's blind tweet read (46 vs 35); short sites ≈ $45/mo list | `backup_latest.sql` archive **2,467 posts (104k words)** + **413 articles (764k words)**; `docs/sample_articles` 19/161k words; persona configs (40 archetypes/61 traits/201 accounts); validators (`check_line`, `validate_rationale`); eval harnesses (`social_quality_report`, `social_model_compare`, `llm_compare`); **but archive text is model output, not human-approved gold** | **Qwen3.5-4B** bf16 LoRA **10 GB** local; 9B is 22 GB (rent 24 GB; Unsloth advises against QLoRA on Qwen3.5) or rent a 24 GB card for **Qwen3.8-27B QLoRA** `[cited]` | Local $0; nightly GPU queue or idle GPU; short prompts fit context easily | Style collapse from training on flawed outputs; fact drift (validators must stay); data provenance/ToS for synthetic text | **Worth a bounded experiment** (e.g. tweets or GM lines), not a replacement for cloud article writing |
-| **5** | **Kokoro accent / voice adaptation** and local TTS | Kokoro-82M blends on CPU measured (`VOICE_EXPERIMENTS`); Gemini 3.8 TTS voice cast in `tools/voice_cast/`; regional-accent plan already drafted, **paused awaiting JR** | 36-voice frozen run; 2,144-voice catalogue audit; corpus-prep scripts; 4,352 learnable style floats in a `(510,1,256)` pack | **Kokoro-82M** style-vector training: expected **< 4 GB VRAM** on the local 5070 Ti `[doc]`; Qwen3-TTS / VoxCPM2 as external comparisons | Minutes on local GPU; CPU render 0.18–0.33 s first audio, 5–6× real-time idle | `misaki` G2P stays General American (approach ceiling); likeness rules (no cloning, aggregate speakers only); product priority | **Cheap learning exercise already planned**; do only if JR wants accent/voice work |
+| **5** | **Kokoro accent / voice adaptation** and local TTS | Kokoro-82M blends on CPU measured (`VOICE_EXPERIMENTS`); Gemini 3.8 TTS voice cast in `tools/voice_cast/` (retired 2026-12-16, package deleted; local Kokoro remains the future local voice route); regional-accent plan already drafted, **paused awaiting JR** | 36-voice frozen run; 2,144-voice catalogue audit; corpus-prep scripts; 4,352 learnable style floats in a `(510,1,256)` pack | **Kokoro-82M** style-vector training: expected **< 4 GB VRAM** on the local 5070 Ti `[doc]`; Qwen3-TTS / VoxCPM2 as external comparisons | Minutes on local GPU; CPU render 0.18–0.33 s first audio, 5–6× real-time idle | `misaki` G2P stays General American (approach ceiling); likeness rules (no cloning, aggregate speakers only); product priority | **Cheap learning exercise already planned**; do only if JR wants accent/voice work |
 | — | **Do not start with:** GM/trade/draft decision policies, progression/retirement learned policy, full local article writing, pipeline screen-OCR replacement, dev-workflow code review models, face/portrait re-rankers | Deterministic fitted policies and cloud agents already work or are retiring; labels are thin, or locality doesn't matter | See §3.7–§3.8, §4.3 | — | — | Tautology (learning the engine's own output), weak labels, data scarce | Listed with "what would change it" |
 
 ---
@@ -143,8 +149,10 @@ A compact inventory. File:line references are from `main` at `8e0538aa`; exact c
 ### 2.2 Newsroom long-form articles
 
 - **Model:** `newsroom/model_default.DEFAULT_WRITER_MODEL` = **`glm-5.3-flash`** through OpenCode Go (JR 2026-11-13, D3),
-  same autonomous ReAct tool loop (50-call cap, `tool_loop/{go_transport,gemini_loop,openai_loop}.py`); `gemini-3.8-flash`
-  kept as explicit fallback. National, Mu Fantasy, local and custom commissions share it.
+  same autonomous ReAct tool loop (50-call cap, `newsroom/tool_loop/{go_transport,openai_loop}.py`; `gemini_loop.py` and
+  `router.py` were deleted 2026-12-16). The default is OpenCode Go `glm-5.3-flash`; local Ollama is explicit and there
+  is no paid Gemini fallback (the Gemini Developer API was retired 2026-12-16). National, Mu Fantasy, local and custom
+  commissions share it.
 - **Volume/cost** `[doc]`: 10 national + 9 fantasy slots/week ⇒ **19 articles/week, ~80 articles/month**, 10,200 calls/month;
   newsroom is ~73 % of the LLM bill; article prompts carry a 28–32k-char system prompt, 43–49k-char assignment, 49 research
   tools and 50-call cap; context 25–184k tokens (45k median / 72k p90), ~86 % cache hits. The loop's directives, 68 configured
@@ -252,9 +260,11 @@ A compact inventory. File:line references are from `main` at `8e0538aa`; exact c
 ### 2.7 Pipeline capture/extraction and save reader
 
 - **Two OCR stacks** (subagent inventory, docs): Apple Vision (`extract_*_ocr.py`, guarded by `HAS_APPLE_VISION`) for prospects,
-  injuries, team overalls, transactions, draft results; **Gemini vision (`gemini-3.8-flash`) structured JSON** through
-  `extract.py` / `pipeline/ocr_extractor.py` (Pydantic models for box scores, schedule, roster, team stats; 8 parallel workers;
-  merge/voting/misread re-read; roster card cross-check vs Vision). Classical fallbacks: `pipeline/template_classifier.py`
+  injuries, team overalls, transactions, draft results; **Gemini vision (`gemini-3.8-flash`) structured JSON** — the
+  `extract.py` / `pipeline/ocr_extractor.py` path at this report's snapshot, retired 2026-12-16 (the Gemini Developer API is
+  retired and those files are no longer present; current extraction uses the save reader and local OCR). Historical notes:
+  Pydantic models for box scores, schedule, roster, team stats; 8 parallel workers;
+  merge/voting/misread re-read; roster card cross-check vs Vision. Classical fallbacks: `pipeline/template_classifier.py`
   (10 templates, `PRUNE_FILE`), `pipeline/attribute_digits.json` (10 averaged 28×16 digit glyphs), `extract_prospects_ocr.py`
   glyph reader for HT/WT (`assets/prospect_htwt_digits.png`), x-band extractors.
 - **Known errors:** Vision digit flips `1↔7`, `3↔8`, `5'11"→5'1"` (`NOTES.md`), reasoning-in-cell corruption, duplicate rows across
@@ -275,6 +285,7 @@ A compact inventory. File:line references are from `main` at `8e0538aa`; exact c
   for prompts/TTS, used by GM writers, press agents, inbox voice, voice cast.
 - **Voice cast** (`tools/voice_cast/`, 2026-11-19): Gemini 3.8 TTS voice design/stock; 125 cast rows (59 designed + 66 stock),
   200-voice cap, spend ledger, JR approval, cached WAV render (`0.0025–0.0069` per preview measured; `voice_cast/` data 47.8 MB).
+  **Retired 2026-12-16 (D49):** the Gemini Developer API and the package are gone; local Kokoro remains the future route.
 - **Local TTS experiments already exist on paper/CPU** (`VOICE_AGENTS_FEASIBILITY.md`, `VOICE_EXPERIMENT_KOKORO*.md`):
   Kokoro-82M blends on CPU — 36 voices, MFCC verifier EER 11.4 %, d′ 2.45; 12 of 1,260 directed trials closer than same-person
   repeats; first audio 0.18–0.33 s idle, 5–6× realtime; near-twin scaling limit ~28 twins/player at 2,847 players and a
@@ -371,8 +382,9 @@ median/2.29 p95; gemma4:e4b 0.6–0.7 s/frame; qwen3.5:4b ~0.7 s warm on one fra
 
 ### 3.2 Pilot/pipeline numeric & structured reading (adjacent to 3.1)
 
-**Current.** Apple Vision OCR + Gemini structured extraction (`extract.py`, `ocr_extractor.py` Pydantic schemas) handle
-tables/cards; classical digit templates and glyph readers handle HT/WT and attribute digits; pilot relies on OCR for labels,
+**Current (2026-12-16).** The old Apple Vision OCR + Gemini structured extraction path (`extract.py`, `ocr_extractor.py`
+Pydantic schemas at this report's snapshot) was retired with the Gemini Developer API on 2026-12-16 and those files are no
+longer present; current extraction uses the save reader and local OCR. Classical digit templates and glyph readers handle HT/WT and attribute digits; pilot relies on OCR for labels,
 selected rows, tile names and some header words, while its header week/year digits already use a **pixel template reader**
 (`header_band.py` from `pipeline/attribute_digits.json`) with **0 confident-wrong in 3,984 frames** (3,972 correct, 133
 `None`, 153 year fixes, 469 unprovable-year stops). Most pipeline screen OCR is being retired by the save reader
@@ -432,25 +444,28 @@ on real Mu data; **do not** try to fine-tune a small model to write articles her
 
 ### 3.4 Local embeddings for league memory / retrieval — **Rank 3**
 
-**Current.** `newsroom/league_memory.py` embeds `news_feed`, `agent_memory_entries`, `franchise_records`,
-`league_record_entries` with **`gemini-embedding-001`**, stores `REAL[]` in Postgres, brute-force numpy cosine, enforces
-cutoffs (`is_visible_week`), metered as `memory_index`. It already has `set_local_embedder(fn)` and comments "Local embedder
-hook (for local PC Ollama / ONNX embedding models)" — **no new plumbing is conceptually needed** (a real build still needs
-a CLI/provider path, re-index and an eval; report only).
+**Current (2026-12-16 after D49).** `newsroom/league_memory.py` embeds `news_feed`, `agent_memory_entries`,
+`franchise_records`, `league_record_entries` through the **local Ollama embedder** in `newsroom/local_embeddings.py`,
+default **`qwen3-embedding:0.6b`** (1024-dim, keyless, fails closed with `LocalEmbeddingError` when Ollama or the model is
+unavailable) — the paid `gemini-embedding-001` path was retired 2026-12-16. No model download or live re-index has been
+run yet: legacy Gemini rows (3072-dim) are filtered out by the query-dimension check until re-embedded. It stores `REAL[]`
+in Postgres, brute-force numpy cosine, enforces cutoffs (`is_visible_week`), metered as `memory_index`. It already has
+`set_local_embedder(fn)` and local hooks; the re-index CLI/ops runbook is documented in `PROJECT_SPEC.md` §3.3o (a live
+re-index still needs backup/JR approval and an eval).
 **Candidate models (Dec 2026).** **EmbeddingGemma-300M** (308M, 2k context, >100 languages, Matryoshka truncation
 768→512/256/128, under ~200 MB RAM claimed; QLoRA 3 GB / LoRA 6 GB `[cited Unsloth/HF blog]`) or **Qwen3-Embedding-0.6B**
 (0.6B, local CPU/GPU; an 8B variant exists but is heavy; a vendor case study reports +39 % nDCG@100 on legal retrieval by
 fine-tuning 8B — vendor, not independent). For Mu's corpus a **0.3–0.6B embedding model** is the right size; run on CPU or
 GPU overnight.
 **Data and fine-tune.** Build a retrieval eval from real queries the tool receives (writer tool calls `search_league_memory`
-in articles) plus held-out article/record pairs: measure Recall@k / MRR of Gemini vs local base vs a **fine-tuned embedding
-model** on pairs (query, relevant snippet) mined from articles and memories. Fine-tune (Matryoshka-aware contrastive) only
+in articles) plus held-out article/record pairs: measure Recall@k / MRR of the legacy Gemini embeddings vs the local base
+vs a **fine-tuned embedding model** on pairs (query, relevant snippet) mined from articles and memories. Fine-tune (Matryoshka-aware contrastive) only
 after the base eval shows a gap; tiny data and a few minutes on GPU.
 **Latency/cost.** Public 300M embeddings on CPU are tens of ms–hundreds of ms per query; batch indexing of the DB is minutes;
-local is $0 and offline, replacing per-call Gemini embedding charges and 30 s timeout/retry fragility (`media_guard` notes a
-429 used to lose a memory search). **Risk:** low; dimension mismatch/normalization in existing DB rows, re-index cost, and
-stale cutoffs (cutoff filter is applied in Python; keep). Quality may be slightly lower than Gemini on prose; measure before
-switching; you can keep Gemini as fallback or run both and compare.
+local is $0 and offline, replacing the retired per-call Gemini embedding charges and 30 s timeout/retry fragility (`media_guard`
+notes a 429 used to lose a memory search). **Risk:** low; dimension mismatch/normalization in existing DB rows, re-index cost,
+and stale cutoffs (cutoff filter is applied in Python; keep). Quality may be slightly lower than the legacy Gemini embeddings
+on prose; measure before/after the local re-index (there is no paid Gemini fallback).
 **Expected impact.** Medium-low but **very high ease/low risk**: $0, offline, resilient retrieval, and a friendly first
 embedding fine-tune with clear metrics. Also useful for the dev workflow (search 284 audit reports / commit audits / board
 messages) and for deduplication; not a headline product win by itself.
@@ -499,8 +514,8 @@ generating training text, and do not bulk-hammer the Go allowance for distillati
 and corpus rules forbid feeding them to a model. The exercise is optional relative to article quality; **scope it to one site
 (e.g. Agent Wire or GM rationale) and one eval (blind read + gate metrics)**. Already-wired seam: `engines/gm_llm.make_llm`
 and `social_writer.write_post` accept `ollama:<tag>`, `press_room` goes through `generate_text`, `llm_compare` accepts Ollama
-specs — the article tool loop (`SwarmDispatcher._execute_agent`) builds Go/Gemini clients only and is **not** wired for local
-(and shouldn't be, at 16 GB).
+specs — the article tool loop (`SwarmDispatcher._execute_agent`) builds OpenCode Go clients only (the Gemini Developer API was
+retired 2026-12-16) and is **not** wired for local (and shouldn't be, at 16 GB).
 **Expected impact.** Medium if it works: a measurable quality lift for tweets/press/GM voices (the current GLM baseline is known
 to trail), lower reliance on Go allowance and pressure on weekly limits, offline resilience. Low on the main article bill, which
 stays cloud.
@@ -508,7 +523,8 @@ stays cloud.
 ### 3.6 Voice / commentary TTS adaptation — **Rank 5**
 
 **Current.** Kokoro-82M on CPU for local voice blends (measured above); Gemini 3.8 TTS voice cast in `tools/voice_cast/`
-(cloud, paid previews, 200-voice cap); regional accent PoC plan paused awaiting JR. Madden commentary is pre-recorded clips;
+(cloud, paid previews, 200-voice cap — retired 2026-12-16, package deleted; local Kokoro remains the future local voice
+route); regional accent PoC plan paused awaiting JR. Madden commentary is pre-recorded clips;
 our only lever is `commentary_names` surname→ID matching plus optional colour layer script/TTS.
 **Trained-model options.**
 1. **Kokoro style-vector fine-tune (already planned, cheapest).** Optimize `(510,1,256)` style pack (`delta_global` + 16
@@ -712,7 +728,7 @@ Qwen3.8-27B (rent 24 GB), Qwen3.5-9B (inference Q4 ~6 GB; training 22 GB) are th
 - **Licenses/provenance to check before training/shipping:** Qwen3.5/Qwen3.8/Gemma 4/gpt-oss are Apache 2.0 (per cards/blogs;
   verify each checkpoint); Nemotron open model license; LFM Open License v1.0 (revenue terms); DeepSeek-OCR/ PaddleOCR code &
   weights licenses (check repo); Kokoro-82M Apache 2.0 (verify); ModernBERT/EmbeddingGemma terms; **training on outputs of
-  paid cloud models** (OpenCode Go / Gemini) may be restricted by provider terms and by Mu's own D3/privacy decisions.
+  paid cloud models** (OpenCode Go / historical Gemini-era outputs; Gemini API retired 2026-12-16) may be restricted by provider terms and by Mu's own D3/privacy decisions.
 
 ---
 
@@ -770,12 +786,13 @@ audit gold labels + listen/read results.
 ### 6.2 Second project (low-risk): local embedding swap for league memory (Phase 0–1, small)
 
 - Measure current `search_league_memory` queries on a held-out query set (or a synthetic set built from existing articles/records),
-  recall@k/MRR vs Gemini embeddings.
+  recall@k/MRR of the legacy Gemini embeddings vs the current local base (default `qwen3-embedding:0.6b`,
+  `newsroom/local_embeddings.py`).
 - Prototype EmbeddingGemma-300M / Qwen3-Embedding-0.6B via the existing local embedder hook on CPU/GPU, re-embed a scratch/read-only
   copy of the corpus, compare; only then consider fine-tuning on mined (query, relevant snippet) pairs with Unsloth/SentenceTransformers
-  (300M, 3–6 GB; minutes).
-- Gate: local base matches or beats Gemini on the eval at $0/offline; fine-tune only if base falls short; keep cutoff logic and
-  re-index procedure documented in the spec if adopted.
+  (300M, 3–6 GB; minutes). No model download or live re-index yet (Q2): do this after the PC switch/backup.
+- Gate: local base matches or beats the legacy Gemini baseline on the eval at $0/offline; fine-tune only if base falls short; keep
+  cutoff logic and the re-index procedure documented in `PROJECT_SPEC.md` §3.3o (no paid Gemini fallback).
 
 ### 6.3 Third project (bounded text): fact-gate triage classifier
 

@@ -1,5 +1,10 @@
 # Twitter Realism Research: Mu's Agent Wire vs Real NFL Twitter (P8-02 redo)
 
+> **Retired-API note (2026-12-16, `OPEN_DECISIONS` D49).** The paid Gemini Developer API was retired on 2026-12-16.
+> The Gemini 3.8 Flash arm, pricing and blind-read numbers in this research (Gemini 46 / Muse 39 / GLM 35) are kept as
+> dated historical measurements only; no live Gemini arm remains. Live benchmark arms are OpenCode Go (`glm-5.3-flash`,
+> `deepseek-v4.1-flash`, `muse-spark-1.3-contributor`) or explicit local Ollama.
+
 **Date:** 2026-12-16. **Session:** `twitter-realism-research` (`deepseek-v4.1-flash`, OpenCode Go, under `/builder`).
 **Kind:** research only. No code, schema, database, or PC changes were made; the two deliverables are this file
 and [`docs/not_started/TWEET_GENERATION_PLAN.md`](../not_started/TWEET_GENERATION_PLAN.md).

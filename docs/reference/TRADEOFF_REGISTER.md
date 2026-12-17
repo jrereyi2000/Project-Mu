@@ -3,6 +3,7 @@
 **Date:** 2026-12-16
 **Author:** `deepseek-v4.1-flash (tradeoff-audit)` — HANDOFF M-5117 from `orchestrator-19`
 **Scope:** RESEARCH / AUDIT ONLY. No code, no PC, no database writes. Read-only queries against the coordination DB and the OpenCode session DB.
+**Update (2026-12-16, Gemini Developer API retirement `OPEN_DECISIONS` D49):** the paid Gemini Developer API (text, embeddings, vision, images, paid TTS) was retired on 2026-12-16. Active entries below that named Gemini API as a current route/fallback/TTS are amended or marked superseded/obsolete; their measured numbers and dated rationale are kept as history. Antigravity `gemini-4-*` subscription routes are not the Developer API and stay.
 **Question (JR, 2026-12-16, relayed in M-5117):** where did a model have to make a tradeoff in Project Mu's history — what was it, is it still relevant, and should it be re-evaluated now that we may have more freedom, tokens and better models?
 
 ---
@@ -34,7 +35,7 @@
 | ID | Area | Tradeoff (short) | Status | Rec |
 |---|---|---|---|---|
 | T-01 | Models | Short-call text sites on `glm-5.3-flash` "for now"; quality read owed | Y | **Revisit now** |
-| T-02 | Models | Automatic Gemini/Ollama fallback removed (fail loud / template) | Y | Leave |
+| T-02 | Models | Automatic Gemini/Ollama fallback removed (fail loud / template); Gemini API retired 2026-12-16 (D49) | Y | Leave |
 | T-03 | Models | DeepSeek on shared OpenCode Go allowance; direct token empty | Y | Leave |
 | T-04 | Models | Auditors must be a non-builder model; no DeepSeek audit; no quota meter on Gemini routes | Y | Leave (review meter) |
 | T-05 | Pilot | Local 7B VLM rejected; catalog + OCR heuristics stay | PARTIAL | **Revisit now** |
@@ -69,7 +70,7 @@
 | T-34 | Data | Legacy `db_handler` name-keyed GREATEST upsert left in place | Y | **Revisit now** |
 | T-35 | Data | Snapshot-origin entry seasons, started proxy, missing nflverse datasets | Y | Revisit |
 | T-36 | Data | P5: 2 features unmeasurable in shadow, 6 untuneable until data exists | Y | **Revisit now** |
-| T-37 | Data | `extract.py` Gemini re-read / vote heuristics for ambiguous tables | Y | Revisit low cost |
+| T-37 | Data | `extract.py` Gemini re-read / vote heuristics for ambiguous tables (Gemini API retired 2026-12-16; `extract.py` removed) | OBSOLETE | Historical only |
 | T-38 | Data | Real NFL history loaded by hand; `madden_2036` archival-only | Y | Leave |
 | T-39 | Platform | Fresh-save reset; obsolete code kept and marked for later deletion | PARTIAL | Revisit (prune) |
 | T-40 | Engines | Franchise API user-offer scorer omits facility inputs | Y | **Revisit now** |
@@ -77,7 +78,7 @@
 | T-42 | Faces | Tier T texture-only (no mesh/hair/normal); 0.32 floor; in-game floor owed | PARTIAL | **Revisit now** |
 | T-43 | Faces | Portrait aging "not good enough to ship"; cloud image edit untried | Y | **Revisit now** |
 | T-44 | Faces | Portrait pipeline pinned post-2034; spike passed; new M-5101 assessment | PARTIAL | **Revisit now** |
-| T-45 | Voice | Gemini TTS for named cast, Kokoro for players; 200-slot/two-speaker caps | Y [JR-ratified] | **Revisit now** |
+| T-45 | Voice | Gemini TTS for named cast, Kokoro for players; 200-slot/two-speaker caps | OBSOLETE (D49 retired 2026-12-16) | Retired; local Kokoro future route |
 | T-46 | Mods | Presentation harness: 49 movie/RES specs recorded as deferred steps | PARTIAL | Revisit |
 | T-47 | Workflow | `Mu Base` install guard was a model-invented restriction; removed | OBSOLETE | Obsolete |
 | T-48 | Engines | Personality release-one scope drops; neutral placeholders; deferred traits | Y | Revisit low |
@@ -98,15 +99,15 @@
 - **What traded:** every decision/short-call site (Agent Wire, press, inbox voice, season memories, GM short calls, persona bios/rationale/scouting) moved to GLM for allowance, accepting a measured quality gap: JR's blind Agent Wire read scored Gemini 46 / GLM 35 / Muse 39 (GLM last on 11 of 20); inbox voice was a 5–4 wash; memories, scouting prose, GM lines and a dry presser were never read; the real inbox p95 with Madden open was never taken. The per-archetype prompt pass and blind re-read in §9 stayed owed.
 - **Why:** allowance, not quality — the $100/month Go allowance and a two-day Go outage; JR's words: "Let's move everything to GLM for now."
 - **Status:** **Y** — GLM is the current production baseline (`PROJECT_SPEC.md` §1); quality re-read/prompt pass still owed; Go-allowance fallback removed (T-02); allowance token accounting deliberately deferred in M-768/M-771 (go_allowance lines / fallback pricing).
-- **Recommendation:** **REVISIT NOW.** This is the highest-leverage model tradeoff: one blind read across the four unread sites on current/better models (GLM/DeepSeek/Gemini/Muse) plus the archetype prompt pass is cheap and settles whether the allowance choice should become a measured routing table. More quota/tokens also removes the original excuse.
+- **Recommendation:** **REVISIT NOW.** This is the highest-leverage model tradeoff: one blind read across the four unread sites on current/better Go/local models (GLM/DeepSeek/Muse; the Gemini Developer API was retired 2026-12-16, D49) plus the archetype prompt pass is cheap and settles whether the allowance choice should become a measured routing table. More quota/tokens also removes the original excuse. The historical Gemini 46 / GLM 35 read is kept as dated evidence only.
 
-#### T-02 · Automatic Gemini/Ollama fallback removed; Go allowance now fails to caller/template
-- **Date:** 2026-11-29
-- **Sources:** `OPEN_DECISIONS.md` D3 (amended 2026-11-29); commits `7eff7486`, `4daa1400`; `docs/reference/GLM_UNIFICATION_MEASUREMENTS.md` §1; (context: D3 note citing M-2949/M-2950).
-- **What traded:** a silent paid Gemini fallback (and local Ollama fallback) that kept the weekly pipeline alive during the Go outage was removed; a spent allowance now raises or degrades to the site's template/error.
+#### T-02 · Automatic Gemini/Ollama fallback removed; Gemini API retired (D49); Go allowance now fails to caller/template
+- **Date:** 2026-11-29 (amended 2026-12-16, D49)
+- **Sources:** `OPEN_DECISIONS.md` D3 (amended 2026-11-29 and 2026-12-16), D49; commits `7eff7486`, `4daa1400`; `docs/reference/GLM_UNIFICATION_MEASUREMENTS.md` §1; (context: D3 note citing M-2949/M-2950).
+- **What traded:** a silent paid Gemini fallback (and local Ollama fallback) that kept the weekly pipeline alive during the Go outage was removed; a spent allowance now raises or degrades to the site's template/error. On 2026-12-16 the Gemini Developer API itself was retired (D49): no `gemini` provider/env/prefix or `gemini-*` model id is accepted; the default is OpenCode Go (`glm-5.3-flash`) and local Ollama is explicit.
 - **Why:** cost and control — a silent paid swap could hide prompt blow-ups (e.g. 51k-token presser prompts under retime) and would buy quality with Gemini cash.
-- **Status:** **Y** — policy in force; `allow_fallback`/`fallback_model` remain as no-ops; explicit routes still work.
-- **Recommendation:** **LEAVE** the no-silent-payment rule; revisit only the user-visible degradation if a Go outage hits a live week again (e.g. warning/retry budget rather than paid swap).
+- **Status:** **Y** — policy in force; `allow_fallback`/`fallback_model` remain as no-ops; the historical explicit Gemini route is gone (D49).
+- **Recommendation:** **LEAVE** the no-silent-payment rule; revisit only the user-visible degradation if a Go outage hits a live week again (e.g. warning/retry budget rather than paid swap). Local Ollama remains explicit and keyless.
 
 #### T-03 · DeepSeek route moved to shared OpenCode Go allowance; direct provider token empty
 - **Date:** launcher default 2026-11-16; direct route already exhausted
@@ -397,12 +398,12 @@
 - **Recommendation:** **REVISIT NOW** for pre-canonical readiness — add the missing `staff_moves` tree-edge column, decide the shadow measurement for `scout_directors`/`media_voters`, and build a real comparator or explicitly mark features REPORT_ONLY rather than leaving silent gaps.
 
 #### T-37 · `extract.py` Gemini screenshot extraction re-read / vote heuristics
-- **Date:** ongoing from 2026-10/13
+- **Date:** ongoing from 2026-10/13 (retired 2026-12-16, D49)
 - **Sources:** `PROJECT_SPEC.md` §1.1 `extract.py` entry (re-read wrong row length / >40 chars / malformed number at model thinking; two-read row keeps copy highest above page bottom; ties re-read twice and voted; columns majority-voted across pages; wide pages paired by number/position with cross-checks; `--career` etc.).
 - **What traded:** deterministic parsing purity for Gemini-vision robustness heuristics; ambiguous rows are re-read at higher thinking/cost instead of failing or guessing, and some ambiguity is settled by position/voting heuristics.
 - **Why:** OCR/vision table extraction from screenshots is noisy; screenshots fade at page edges.
-- **Status:** **Y**.
-- **Recommendation:** **REVISIT LOW-COST** — modern vision models and structured OCR may lower re-read rates and misreads; run a small accuracy/cost comparison on existing captures before changing the pipeline.
+- **Status:** **OBSOLETE** — the paid Gemini Developer API was retired 2026-12-16 (D49) and the `extract.py` / Gemini vision path was removed; this entry is historical.
+- **Recommendation:** **HISTORICAL ONLY**; any future extraction work uses the save reader/local OCR or local/subscription vision with no paid API.
 
 #### T-38 · Real NFL history loaded by hand; `madden_2036` archival-only, no new migrations
 - **Date:** 2026-11-11 / Q7
@@ -454,7 +455,7 @@
 - **What traded:** aging fidelity vs identity preservation (two 2026-11 models both failed the ship bar); cloud instruction-edit trial not run because it would upload real people's photos under a local-only preference.
 - **Why:** model capability (2026-11 SDXL/HRFAE; HRFAE priors) and photo-licensing/local-only constraint.
 - **Status:** **Y** — portrait pipeline pinned post-2034; new M-5101 portrait-pipeline session assessing production pipeline.
-- **Recommendation:** **REVISIT NOW** — modern instruction-editing/identity-preserving image models (e.g. FLUX edit / Gemini image edit) should be retried with JR's licensing say; this was the original reason JR pinned portraits post-2034.
+- **Recommendation:** **REVISIT NOW** — modern instruction-editing/identity-preserving image models (local FLUX edit/ComfyUI or a subscription image tool; the paid Gemini image API was retired 2026-12-16, D49) should be retried with JR's licensing say; this was the original reason JR pinned portraits post-2034.
 
 #### T-44 · Portrait pipeline pinned post-2034; one-portrait spike passed Route 2; new M-5101 assessment
 - **Date:** 2026-11-12/13 (pin), 2026-12-07 (spike), 2026-12-16 (M-5101)
@@ -464,13 +465,13 @@
 - **Status:** **PARTIAL** — Route 2 spike passes; full pipeline held post-2034; M-5101 (2026-12-16) is now re-evaluating the full production pipeline and JR asked "in game portraits, has that been done?"
 - **Recommendation:** **REVISIT NOW** — active M-5101; with Route 2 proven and better portrait generation/conversion, the old post-2034 pin is being reconsidered for the canonical pre-start/roster build.
 
-#### T-45 · Voice: Gemini 3.8 TTS for named cast, Kokoro for players; 200-voice/two-speaker caps; likeness deferred
-- **Date:** 2026-11-14 (D31), 2026-11-19 (D34, D37)
-- **Sources:** `OPEN_DECISIONS.md` D31, D34, D37; `docs/reference/VOICE_AGENTS_FEASIBILITY.md` §4.1, §10; `docs/done/VOICE_CAST_SCAFFOLDING_PLAN.md`; `REGIONAL_ACCENT_POC_PLAN.md` D1; board M-2163/M-2165/M-2180/M-2200; `docs/reference/GEMINI_4_HYDROGEN_EVALUATION.md` etc.; `VOICE_AGENTS_FEASIBILITY.md:231` (invented quotes under real name risk).
-- **What traded:** a single vendor/route for all voices for cost/consistency: Gemini 3.8 TTS for ~64 named cast (measured $0.0117–0.0168/1k chars, mean $0.0143; streaming TTFA 1.14–1.70 s but two tail stalls at 135/137 s forcing pre-rendered fillers and 6–8 s retry), while players (2,847) exceed the 200 stored custom voices/project cap and stay on local Kokoro; player layer unsettled (Kokoro blends vs 217 en-US library voices). Duplex `gemini-3.8-live` connects 0.302 s / 0.717 s TTFA but rejects custom voices, so live duplex uses library voices only; multi-speaker capped at two prebuilt speakers, so custom-voice dialogue is synthesized per turn and concatenated. Named-broadcaster likeness allowed for private build but deferred to 2034 (D37).
+#### T-45 · Voice: Gemini 3.8 TTS for named cast, Kokoro for players; 200-voice/two-speaker caps; likeness deferred — **SUPERSEDED / RETIRED 2026-12-16 (D49)**
+- **Date:** 2026-11-14 (D31), 2026-11-19 (D34, D37); superseded/retired 2026-12-16 (D49, Q4 = A)
+- **Sources:** `OPEN_DECISIONS.md` D31, D34, D37, D49; `docs/reference/VOICE_AGENTS_FEASIBILITY.md` §4.1, §10; `docs/done/VOICE_CAST_SCAFFOLDING_PLAN.md`; `REGIONAL_ACCENT_POC_PLAN.md` D1; board M-2163/M-2165/M-2180/M-2200; `docs/reference/GEMINI_4_HYDROGEN_EVALUATION.md` etc.; `VOICE_AGENTS_FEASIBILITY.md:231` (invented quotes under real name risk).
+- **What traded (historical):** a single vendor/route for all voices for cost/consistency: Gemini 3.8 TTS for ~64 named cast (measured $0.0117–0.0168/1k chars, mean $0.0143; streaming TTFA 1.14–1.70 s but two tail stalls at 135/137 s forcing pre-rendered fillers and 6–8 s retry), while players (2,847) exceed the 200 stored custom voices/project cap and stay on local Kokoro; player layer unsettled (Kokoro blends vs 217 en-US library voices). Duplex `gemini-3.8-live` connects 0.302 s / 0.717 s TTFA but rejects custom voices, so live duplex uses library voices only; multi-speaker capped at two prebuilt speakers, so custom-voice dialogue is synthesized per turn and concatenated. Named-broadcaster likeness allowed for private build but deferred to 2034 (D37).
 - **Why:** 200-voice cap, 1-year TTL, two-speaker cap, latency tail stalls, cost; local Kokoro free/no keys/ToS for players; privacy/voice-likeness stance.
-- **Status:** **Y `[JR-ratified]`** — production cast voices planned, player layer open, dialogue input design next.
-- **Recommendation:** **REVISIT NOW** for the players layer and multi-speaker/live caps: newer TTS models/APIs may raise voice slots and stream duplex with custom voices; quote-provenance gate matters more once voices are real-sounding.
+- **Status:** **OBSOLETE — `[JR-ratified]` retired.** D49 (2026-12-16, Q4 = A) retired the paid Gemini TTS route and `tools/voice_cast/` plus its five tests; D34 is superseded. Local Kokoro remains the future local voice route; `data/voice_cast/` local artifacts are left untouched.
+- **Recommendation:** **RETIRED / historical only.** Do not revisit the paid Gemini TTS route; any future named-cast or player voice work starts on local Kokoro/Piper/XTTS-class tooling with the quote-provenance gate.
 
 #### T-46 · Presentation harness: 49 `manual_or_deferred_step` movie/RES specs
 - **Date:** 2026-11-19
@@ -549,6 +550,7 @@ These are recorded decisions with no model tradeoff to revisit, listed so the bo
 - **T-47** `Mu Base` guard invented rule — replaced by versioned install (`6e369cc4`); close audit leftovers.
 - **T-19** SDXL identity-vs-scene limit — superseded locally by FLUX.2-klein-4B (adoption still open).
 - **T-42/T-43/T-44** are not obsolete: the 2026-11 pin was superseded in practice by the Dec 7 portrait spike and the M-5101 reassessment; that is why they sit on the revisit list.
+- **T-45** Gemini 3.8 TTS for the named cast — superseded/retired 2026-12-16 (D49, Q4 = A): the Gemini Developer API is retired and `tools/voice_cast/` with its tests was deleted; local Kokoro remains the future local voice route.
 
 ---
 
@@ -556,7 +558,7 @@ These are recorded decisions with no model tradeoff to revisit, listed so the bo
 
 Ranked by expected value now, specifically where the original constraint was model capability, tokens/context/quota, or deferred effort that more freedom/better models can now afford. (Operational items that are cheap but not model-capability driven follow at the end.)
 
-1. **T-01 — Short-call writing quality: GLM "for now" and the four unread sites.** Biggest cross-cutting quality lever (Agent Wire, press, inbox, memories, scouting, GM lines). The original deal was allowance-driven and a blind read is owed; run the §9 per-archetype prompt pass and a blind read on current/better models (GLM, DeepSeek, Gemini, Muse). More tokens/quota now exists to route by measured quality instead of one default. *Effort: low; impact: high.*
+1. **T-01 — Short-call writing quality: GLM "for now" and the four unread sites.** Biggest cross-cutting quality lever (Agent Wire, press, inbox, memories, scouting, GM lines). The original deal was allowance-driven and a blind read is owed; run the §9 per-archetype prompt pass and a blind read on current/better Go/local models (GLM, DeepSeek, Muse; the Gemini Developer API was retired 2026-12-16, D49). More tokens/quota now exists to route by measured quality instead of one default. *Effort: low; impact: high.*
 2. **T-20 + T-05 — Agentic/VLM pilot instead of OCR/catalog heuristics + rejected 7B.** A 2026-11 7B VLM (49% kind / 17% selected) is not a test of Dec-2026 models; the repo has 2,467 labelled frames and active M-5103/M-5105 research. Keep the guards, let a VLM propose screens and fine-tune a small local model; the 63% completion baseline has large headroom. *Effort: medium; impact: high (PC time, fewer stops).*
 3. **T-22 — Save-first `advance` redesign.** Explicitly deferred to a plan; the quick fix only patched one OCR shape while the design "would delete the whole 262/285-stop class." With more agent capacity, write the plan and build it; removes week-OCR fragility and autosave ambiguity. *Effort: medium; impact: high.*
 4. **T-44 + T-43 + T-42 — Portraits and faces as canonical start approaches.** Three linked 2026-11 assumptions now due: portrait pipeline pinned post-2034 (spike passed Dec 7; M-5101 assessing now), aging models failed the bar with old SDXL/HRFAE and a cloud edit never tried, and Tier T is texture-only/tabled with an owed in-game floor. Better image/3D models and JR's renewed interest justify re-evaluating now. *Effort: medium; impact: high for canonical presentation.*
@@ -567,8 +569,8 @@ Ranked by expected value now, specifically where the original constraint was mod
 9. **T-34 — Legacy name-keyed `db_handler` GREATEST upsert.** Still imported by old pipeline entry points; same-name teammates can silently merge stats. Verify dead or migrate/delete; low effort, real correctness risk. *Effort: low; impact: medium.*
 10. **T-17 — Template fallbacks / 4 s budget / 10 s press wait.** User-visible placeholder openings and template prose remain. Faster/cheaper models make a higher inbox budget and fewer template misses practical; measure share on current models. *Effort: low; impact: medium.*
 11. **T-15 (D32) — Fuzzy week references in press memory.** Cheap dedicated evaluation: LLM/date resolution of "last week"/"the opener" callbacks should beat the false-reject tradeoff recorded in 2026-11; keep D20/D21/D30 safety rules. *Effort: low; impact: medium.*
-12. **T-45 — Voice players layer and custom-voice/multi-speaker caps.** Hybrid Gemini/Kokoro solution was forced by the 200 stored voice cap / 1-year TTL / two-prebuilt-speaker cap and live-duplex custom-voice rejection; the player layer is explicitly unsettled (Kokoro blends vs 217 library voices). Newer TTS APIs may lift caps; decide before production cast work. *Effort: low–medium; impact: medium.*
-13. **T-37 + T-19 — Extraction re-reads and article art adoption.** Modern vision models can cut `extract.py` re-read/vote cost and misreads; FLUX.2-klein-4B solved the old face-vs-scene limit and needs only the selection + vision/OCR banned-content gate trial. *Effort: low–medium; impact: medium.*
+12. **T-45 — Voice players layer and local TTS (Gemini TTS retired 2026-12-16, D49).** The historical hybrid Gemini/Kokoro solution was forced by the 200 stored voice cap / 1-year TTL / two-prebuilt-speaker cap and live-duplex custom-voice rejection; the paid Gemini TTS route and `tools/voice_cast/` are now retired. The player layer remains unsettled on local Kokoro (blends vs 217 library voices); decide any future local voice work separately. *Effort: low–medium; impact: medium.*
+13. **T-37 + T-19 — Extraction re-reads and article art adoption.** T-37's Gemini re-read/vote path was retired with the Gemini Developer API (2026-12-16, D49); any future extraction work uses local/subscription vision. FLUX.2-klein-4B solved the old face-vs-scene limit and needs only the selection + vision/OCR banned-content gate trial. *Effort: low–medium; impact: medium.*
 14. **T-23 — `pshd_0024` loosened year-mismatch stop.** An explicit "trade-off on record" accepted after audit-c1 flagged it; better OCR/VLM can restore the second independent week signal without the false-stop class. Security/safety review item. *Effort: low; impact: medium (save integrity).*
 
 Also cheap and worth doing now, not model-capability-driven: **T-09** switch board projection to render mode / drain DLQ once listeners are confirmed on inbox-watch; **T-11** keep backup of git-ignored archive; **T-39** schedule prune of `OBSOLETE_FRESH_SAVE` code; **T-46** finish or narrow presentation stack claims; **T-41** finish the RESIGN 80-man fix before start; **T-38** put manual `nfl_history init` on the canonical-start checklist.

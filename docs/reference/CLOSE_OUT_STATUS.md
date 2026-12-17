@@ -1,5 +1,11 @@
 # Close-out status inventory — what exists in the repo today
 
+> **Retired-API note (2026-12-16, `OPEN_DECISIONS` D49).** This 2026-11-12/13 snapshot is historical. The paid Gemini
+> Developer API was retired on 2026-12-16: the Gemini model routes, explicit fallback, embeddings/vision on Gemini and
+> paid Gemini TTS it describes are gone. Current routes: OpenCode Go (`glm-5.3-flash` default) or explicit local
+> Ollama for text, local Ollama `qwen3-embedding:0.6b` (fail closed) for embeddings, local ComfyUI / Codex subscription /
+> Antigravity subscription for images. Antigravity `gemini-4-*` subscription agents/tooling stay.
+
 **Written 2026-11-12 by `deepseek-v4.1-flash (closeout-survey)`**, against `main` at `9278242`.
 **Source:** [`docs/CLOSE_OUT_CHECKLIST.md`](../CLOSE_OUT_CHECKLIST.md) (666 lines on 2026-11-13, P0–P9, Appendices A–C).
 
