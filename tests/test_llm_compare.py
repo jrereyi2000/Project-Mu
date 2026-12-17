@@ -69,7 +69,7 @@ class TestCLIArgumentParsing:
                 "--task", "agent_wire",
                 "--season", "2036",
                 "--week", "18",
-                "--models", "gemini-3.8-flash:low", "gemini-3.5-flash-lite",
+                "--models", "glm-5.3-flash:low", "muse-spark-1.3-contributor",
                 "--limit", "3",
                 "--out", "test_output",
             ])
@@ -79,7 +79,7 @@ class TestCLIArgumentParsing:
             args, _ = mock_eval.call_args
             assert args[0] == "agent_wire"
             assert len(args[1]) == 1
-            assert args[2] == ["gemini-3.8-flash:low", "gemini-3.5-flash-lite"]
+            assert args[2] == ["glm-5.3-flash:low", "muse-spark-1.3-contributor"]
             mock_save.assert_called_once_with(mock_eval.return_value, out_dir="test_output")
             mock_ro.assert_called_once_with("host=localhost dbname=madden_2036 user=postgres password=postgres")
 
@@ -96,6 +96,12 @@ class TestCLIArgumentParsing:
     def test_cli_rejects_unknown_model_flag(self):
         with pytest.raises(SystemExit):
             main(["--task", "agent_wire", "--models", "ollama:gemma4:12b@fast"])
+
+    def test_cli_rejects_a_retired_gemini_model_before_the_database(self):
+        with patch("tools.llm_compare.use_database_read_only") as mock_ro:
+            with pytest.raises(SystemExit):
+                main(["--task", "agent_wire", "--models", "gemini-3.8-flash:low"])
+        mock_ro.assert_not_called()
 
     def test_cli_suite(self):
         with patch("tools.llm_compare.run_suite") as mock_suite, \
@@ -130,7 +136,9 @@ class TestDatabaseAndModelSpecs:
             assert os.environ["PGOPTIONS"] == "-c statement_timeout=0 -c default_transaction_read_only=on"
 
     def test_parse_model_spec(self):
-        assert parse_model_spec("gemini-3.8-flash:low") == ("gemini-3.8-flash:low", None)
+        assert parse_model_spec("glm-5.3-flash:low") == ("glm-5.3-flash:low", None)
+        assert parse_model_spec("muse-spark-1.3-contributor") == ("muse-spark-1.3-contributor", None)
+        assert parse_model_spec("go:deepseek-v4.1-flash") == ("go:deepseek-v4.1-flash", None)
         model, opts = parse_model_spec("ollama:gemma4:12b", ollama_timeout=120, num_ctx=8192)
         assert model == "ollama:gemma4:12b"
         assert opts == {"timeout": 120, "num_ctx": 8192}
@@ -138,6 +146,14 @@ class TestDatabaseAndModelSpecs:
         assert parse_model_spec("ollama:lfm3:1.7b@think")[1]["think"] is True
         with pytest.raises(ValueError):
             parse_model_spec("ollama:gemma4:12b@fast")
+
+    @pytest.mark.parametrize("spec", [
+        "gemini-3.8-flash:low", "gemini-3.5-flash-lite", "models/gemini-3.8-flash", "google/gemini-2.5-pro",
+        "gemini:gemini-3.8-flash",
+    ])
+    def test_parse_model_spec_refuses_retired_gemini_ids(self, spec):
+        with pytest.raises(ValueError, match="retired"):
+            parse_model_spec(spec)
 
 
 class TestInputBuilding:
@@ -493,7 +509,7 @@ class TestModelEvaluationLoop:
             prompt="Write a reaction tweet for 24-17 win",
             facts={"score": "24-17"},
         )
-        models = ["gemini-3.8-flash:low", "ollama:qwen2.5:14b"]
+        models = ["glm-5.3-flash:low", "ollama:qwen2.5:14b"]
 
         def mock_generate_text(prompt, model, return_usage=False, **kwargs):
             usage = {
@@ -515,13 +531,13 @@ class TestModelEvaluationLoop:
         assert len(data["items"]) == 1
 
         # Check summary metrics
-        s1 = data["summary"]["gemini-3.8-flash:low"]
+        s1 = data["summary"]["glm-5.3-flash:low"]
         assert s1["total_calls"] == 1
         assert s1["passed_calls"] == 1
         assert s1["input_tokens"] == 120
         assert s1["output_tokens"] == 30
         assert s1["thinking_tokens"] == 40
-        assert s1["total_cost_usd"] > 0.0
+        assert s1["total_cost_usd"] > 0.0            # Go list-price reference (allowance), never cash
 
         # Ollama cost must be 0.0
         s2 = data["summary"]["ollama:qwen2.5:14b"]
@@ -563,7 +579,8 @@ class TestModelEvaluationLoop:
 
 
     def test_run_evaluation_call_options(self):
-        # No Gemini fallback, no llm_usage writes, Ollama options from the spec, JSON mode only on JSON tasks
+        # No fallback, no llm_usage writes, Ollama options from the spec, JSON mode only on JSON tasks,
+        # and no api_key plumbing reaches generate_text
         inp = TaskInput(id="i", title="I", task="gm_rationale", prompt="p")
         calls = []
 
@@ -572,14 +589,15 @@ class TestModelEvaluationLoop:
             return '{"headline": "h", "rationale_a": "a", "rationale_b": "b"}', {"input_tokens": 1, "output_tokens": 1}
 
         with patch("tools.llm_compare.generate_text", side_effect=fake_generate_text):
-            run_evaluation("gm_rationale", [inp], ["gemini-3.8-flash:low", "ollama:gemma4:12b@nothink"],
+            run_evaluation("gm_rationale", [inp], ["glm-5.3-flash:low", "ollama:gemma4:12b@nothink"],
                            ollama_timeout=90, num_ctx=4096, json_mode=True)
             run_evaluation("agent_wire", [TaskInput(id="w", title="W", task="agent_wire", prompt="p")],
                            ["ollama:gemma4:12b"], json_mode=True)
 
         gem, oll, wire = calls
         assert all(c["allow_fallback"] is False and c["log_tokens"] is False for c in calls)
-        assert gem["model"] == "gemini-3.8-flash:low" and gem["ollama_options"] is None
+        assert all("api_key" not in c for c in calls)
+        assert gem["model"] == "glm-5.3-flash:low" and gem["ollama_options"] is None
         assert oll["model"] == "ollama:gemma4:12b"
         assert oll["ollama_options"] == {"timeout": 90, "num_ctx": 4096, "think": False}
         assert gem["response_mime_type"] == "application/json"
@@ -618,17 +636,17 @@ class TestReportGeneration:
     def test_save_json_and_html_reports(self):
         data = {
             "task": "scouting_notes",
-            "models": ["gemini-3.8-flash:low", "gemini-3.5-flash-lite"],
+            "models": ["glm-5.3-flash:low", "muse-spark-1.3-contributor"],
             "timestamp": "2026-10-28T12:00:00",
             "summary": {
-                "gemini-3.8-flash:low": {
-                    "model": "gemini-3.8-flash:low", "total_calls": 1, "passed_calls": 1, "failed_calls": 0,
+                "glm-5.3-flash:low": {
+                    "model": "glm-5.3-flash:low", "total_calls": 1, "passed_calls": 1, "failed_calls": 0,
                     "pass_rate": 100.0, "total_failures": 0, "input_tokens": 150, "output_tokens": 40,
                     "thinking_tokens": 50, "total_seconds": 0.45, "avg_seconds": 0.45, "total_cost_usd": 0.00007,
                     "avg_cost_usd": 0.00007,
                 },
-                "gemini-3.5-flash-lite": {
-                    "model": "gemini-3.5-flash-lite", "total_calls": 1, "passed_calls": 0, "failed_calls": 1,
+                "muse-spark-1.3-contributor": {
+                    "model": "muse-spark-1.3-contributor", "total_calls": 1, "passed_calls": 0, "failed_calls": 1,
                     "pass_rate": 0.0, "total_failures": 1, "input_tokens": 150, "output_tokens": 40,
                     "thinking_tokens": 0, "total_seconds": 0.32, "avg_seconds": 0.32, "total_cost_usd": 0.00003,
                     "avg_cost_usd": 0.00003,
@@ -642,14 +660,14 @@ class TestReportGeneration:
                     "facts": {"name": "Evan Kemp", "position": "OT"},
                     "metadata": {},
                     "results": {
-                        "gemini-3.8-flash:low": {
-                            "model": "gemini-3.8-flash:low",
+                        "glm-5.3-flash:low": {
+                            "model": "glm-5.3-flash:low",
                             "text": "Evan Kemp displayed explosive footwork at tackle.",
                             "input_tokens": 150, "output_tokens": 40, "thinking_tokens": 50,
                             "seconds": 0.45, "cost_usd": 0.00007, "passed": True, "failures": [], "metrics": {},
                         },
-                        "gemini-3.5-flash-lite": {
-                            "model": "gemini-3.5-flash-lite",
+                        "muse-spark-1.3-contributor": {
+                            "model": "muse-spark-1.3-contributor",
                             "text": "Evan Kemp is an 88 OVR prospect.",
                             "input_tokens": 150, "output_tokens": 40, "thinking_tokens": 0,
                             "seconds": 0.32, "cost_usd": 0.00003, "passed": False,
@@ -678,3 +696,36 @@ class TestReportGeneration:
                 assert "badge-fail" in html_text
                 assert "Persona Voice Verdict" in html_text
                 assert "localStorage" in html_text
+
+
+class TestOwnedToolDefaultsAndHelp:
+    """U6: companion tools advertise Go only and need no retired Gemini key gate."""
+
+    def test_persona_side_by_side_default_is_go_and_has_no_key_check(self):
+        import contextlib
+        import io
+        from tools import persona_side_by_side as ps
+
+        buf = io.StringIO()
+        with pytest.raises(SystemExit) as caught, contextlib.redirect_stdout(buf):
+            ps.main(["--help"])
+        assert caught.value.code == 0
+        text = buf.getvalue()
+        assert "glm-5.3-flash" in text and "OpenCode Go model id" in text
+        assert "GEMINI_API_KEY" not in text and "Gemini" not in text
+
+    def test_article_factcheck_help_names_a_go_model_id(self):
+        import contextlib
+        import io
+        from tools import article_factcheck as af
+
+        buf = io.StringIO()
+        with pytest.raises(SystemExit) as caught, contextlib.redirect_stdout(buf):
+            af.main(["--help"])
+        assert caught.value.code == 0
+        text = buf.getvalue()
+        assert "OpenCode Go id" in text and "Gemini" not in text
+
+        with patch.object(af, "verify", return_value=0) as verify:
+            assert af.main(["--dir", "verify_output/model_compare/x"]) == 0
+        assert verify.call_args.args[1] == "deepseek-v4.1-flash"

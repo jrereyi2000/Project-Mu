@@ -84,6 +84,8 @@ def seed(dsn, season):
 
 
 # Every child process gets these: no model, image or phone notification can be reached from a check run.
+# Defensive scrub: include legacy/retired paid-API key names (retired Gemini and Google keys included)
+# so a child check process can never reach a paid model or image endpoint.
 _STRIP_ENV = ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "DEEPSEEK_API_KEY",
               "NTFY_TOPIC", "NTFY_URL", "NTFY_TOKEN")
 

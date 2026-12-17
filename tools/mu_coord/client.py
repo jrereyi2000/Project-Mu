@@ -76,7 +76,7 @@ LOCAL_FALLBACK_ENV = "MU_COORD_LOCAL_FALLBACK"
 
 # The only `.env` keys `CoordClient` falls back to when `env=None` and unset in `os.environ`.
 # `MU_COORD_JR_TOKEN`, `MU_COORD_DEFAULT_ROOT`, `MU_COORD_DB`, `MU_COORD_BOARD`, and unrelated app secrets
-# (e.g. `GEMINI_API_KEY`) are deliberately excluded.
+# (e.g. `EXAMPLE_API_KEY`) are deliberately excluded.
 SAFE_DOTENV_KEYS = frozenset({
     BOX_ENV,
     URL_ENV,

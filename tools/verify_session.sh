@@ -1,7 +1,7 @@
 #!/bin/bash
 # One-shot verification of the newsroom changes. Run from the project root:  bash tools/verify_session.sh
 # Applies the roundtable and agent-memory migrations, runs the unit tests, runs the read-only DB checks, and a weekly-run dry run.
-# Nothing calls Gemini. The only database write is the (idempotent) roundtable migration.
+# No model or API calls are made. The only database write is the (idempotent) roundtable migration.
 cd "$(dirname "$0")/.." || exit 1
 # Database: MU_DB if set, else the active franchise (db/franchises.py).
 DB="${MU_DB:-$(python3 -m db.franchises dbname)}" || exit 1

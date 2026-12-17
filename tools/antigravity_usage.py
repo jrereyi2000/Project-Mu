@@ -24,8 +24,9 @@ Sources:
 
 **Plan quota is not measurable from this box**: there is no percentage to print, and the tool never
 invents one. The Antigravity usage screen is the only source for the plan (Pro / Ultra); use the
-ledger to size a campaign and the screen to decide when to stop. Prices are the published Gemini API
-list rates, used as a plan-quota proxy, and are the same for both accounts:
+ledger to size a campaign and the screen to decide when to stop. Prices are the published Gemini
+list-price reference for subscription token accounting, used as a plan-quota proxy, and are the same
+for both accounts:
 
     1M tokens (in / cached read / out):  Hydrogen 1.50 / 0.075 / 7.50
                                          Argon    2.00 / 0.10  / 10.00

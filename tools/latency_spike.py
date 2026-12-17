@@ -1,6 +1,7 @@
 """Inbox and press latency spikes (CLOSE_OUT_CHECKLIST P1-09 and P1-10).
 
-Both measurements need the model reachable (`.env` GEMINI_API_KEY) and, for the numbers to be
+Both measurements need the model reachable (OpenCode Go by default, so `.env` OPENCODE_GO_API_KEY;
+a local `ollama:` model needs no key) and, for the numbers to be
 comparable to the plan's, the PC in its normal state with Madden open.
 
   python3 -m tools.latency_spike inbox [--calls 20]
@@ -75,13 +76,15 @@ def run_inbox(calls=20, model=None):
     llm = make_llm("inbox", model=model) if model else make_llm("inbox")
     if llm is None:
         # Name the key the *chosen* provider needs: the Go route is opened by INBOX_MODEL/LLM_PROVIDER_INBOX
-        # (or a Go model id) and needs OPENCODE_GO_API_KEY, not GEMINI_API_KEY (AUDIT R6 F5).
+        # (or a Go model id) and needs OPENCODE_GO_API_KEY; local Ollama is keyless (AUDIT R6 F5).
         from engines.gm_llm import DEFAULT_MODEL
         from engines.llm_provider import resolve_provider
         provider = resolve_provider(label="inbox", model=model or DEFAULT_MODEL)
-        key = "OPENCODE_GO_API_KEY" if provider == "go" else "GEMINI_API_KEY"
-        raise SystemExit(f"no inbox model: set {key} for the {provider} route it resolves to "
-                         f"(or MU_INBOX_LLM is 0 / no key)")
+        if provider == "go":
+            hint = "OPENCODE_GO_API_KEY is not set, or MU_INBOX_LLM/LLM disabled"
+        else:
+            hint = "local Ollama needs no API key; check Ollama is running or MU_INBOX_LLM/LLM disabled"
+        raise SystemExit(f"no inbox model for the {provider} route: {hint}")
 
     llm("Reply with exactly: OK")          # warm-up, not measured
     if hasattr(llm, "meter"):
@@ -164,7 +167,7 @@ def run_press(dsn, season, week, team, model=None, allow_active=False):
               "output_tokens": sum(int((u or {}).get("output_tokens") or 0) for u in llm.usage),
               "thinking_tokens": sum(int((u or {}).get("thinking_tokens") or 0) for u in llm.usage),
               "calls": len(llm.usage)}
-    model_name = model or press_room.PRESS_MODEL or "gemini-3.8-flash"
+    model_name = model or press_room.PRESS_MODEL
     payload = {"kind": "press-latency-spike", "when": time.strftime("%Y-%m-%d %H:%M:%S"),
                "dsn": dsn, "season": int(season), "week": int(week), "team": team, "model": model_name,
                "wall_s": round(wall, 2), "latency": _summary(llm.durations), "tokens": tokens,

@@ -1,9 +1,8 @@
 """The `tools/latency_spike.py` inbox diagnostic (AUDIT R6 F5).
 
 When `make_llm("inbox")` returns None, the message must name the key the *resolved* provider needs:
-`OPENCODE_GO_API_KEY` for a Go route, `GEMINI_API_KEY` for a Gemini one. Offline: no client, no key,
-no call. P8-06a (D3): the site default is a Go id, so the no-env, no-model case is the Go route; naming
-Gemini (`LLM_PROVIDER_INBOX=gemini`) still names GEMINI_API_KEY.
+`OPENCODE_GO_API_KEY` for the Go route (the site default and an explicit Go model), or the keyless note for
+local Ollama. Offline: no client, no key, no call. A retired Gemini provider/env resolves to a clear refusal.
 """
 import os
 import unittest
@@ -39,10 +38,20 @@ class InboxModelMessageTests(unittest.TestCase):
         self.assertIn("OPENCODE_GO_API_KEY", message)
         self.assertNotIn("GEMINI_API_KEY", message)
 
-    def test_a_gemini_route_names_the_gemini_key(self):
-        """The fallback is still reachable: naming Gemini on the site resolves to Gemini and its key."""
-        message = self._message({"LLM_PROVIDER_INBOX": "gemini"})
-        self.assertIn("GEMINI_API_KEY", message)
+    def test_a_local_ollama_route_needs_no_api_key(self):
+        message = self._message({"LLM_PROVIDER_INBOX": "ollama"})
+        self.assertIn("Ollama", message)
+        self.assertIn("no API key", message)
+        self.assertNotIn("OPENCODE_GO_API_KEY", message)
+        self.assertNotIn("GEMINI_API_KEY", message)
+
+    def test_a_retired_gemini_route_is_refused(self):
+        """The retired Gemini API is refused by the provider seam, not mapped to a key or another route."""
+        with self.assertRaises(ValueError) as caught:
+            self._message({"LLM_PROVIDER_INBOX": "gemini"})
+        message = str(caught.exception)
+        self.assertIn("retired", message)
+        self.assertNotIn("GEMINI_API_KEY", message)
 
 
 class UnpricedModelTests(unittest.TestCase):
@@ -76,6 +85,19 @@ class UnpricedModelTests(unittest.TestCase):
                                    model="some-unknown-model", allow_active=True)
 
         self.assertIsNone(payload["cost_usd"])
+
+    def test_the_press_default_model_is_the_go_press_model(self):
+        from newsroom import press_room
+        with mock.patch("engines.llm_provider.generate_text",
+                        return_value=("text", {"input_tokens": 5, "output_tokens": 2})), \
+                mock.patch("newsroom.press_room.run_week", return_value={}), \
+                mock.patch.object(LS, "_write", return_value="report.json"):
+            payload = LS.run_press(dsn="postgresql://scratch/x", season=2026, week=1, team="SEA",
+                                   allow_active=True)
+
+        self.assertEqual(payload["model"], press_room.PRESS_MODEL)
+        self.assertNotIn("gemini", str(payload["model"]).lower())
+        self.assertIsNotNone(payload["cost_usd"])
 
 
 if __name__ == "__main__":

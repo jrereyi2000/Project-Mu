@@ -360,7 +360,11 @@ def _thread(kind, counterpart_type, name, role="GM", team_id=5, subject="", seas
 
 
 def inbox_cases():
-    """The nine §8 case names, rebuilt as production-shaped voice.prompt() calls over real players/teams."""
+    """The nine §8 case names, rebuilt as production-shaped voice.prompt() calls over real players/teams.
+
+    The `(Gemini's win)` / `(GLM's win)` comments are historical labels from the original side-by-side
+    experiment (which arm won that fixture then), not an active model route; the cases are static prompts.
+    """
     from engines.inbox import voice
     from engines.inbox.kinds import contract, gm_talk, reporter, owner, role_talk
 

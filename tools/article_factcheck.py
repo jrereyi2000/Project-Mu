@@ -168,7 +168,7 @@ def write_reports(dirpath: str, rows: list) -> None:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Judge article claims against the evidence their writer had.")
     ap.add_argument("--dir", required=True, help="a tools/article_model_compare.py output directory")
-    ap.add_argument("--model", default="deepseek-v4.1-flash", help="checker model (Go or Gemini id)")
+    ap.add_argument("--model", default="deepseek-v4.1-flash", help="checker model (OpenCode Go id)")
     ap.add_argument("--slot", nargs="*", default=None, help="only these slots")
     ap.add_argument("--max-claims", type=int, default=40)
     args = ap.parse_args(argv)
