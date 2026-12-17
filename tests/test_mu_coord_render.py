@@ -343,6 +343,63 @@ def test_archive_failure_appends_without_overwriting(tmp_path):
     assert b"new body" in board.read_bytes()
 
 
+def test_render_projection_archives_append_board_once_and_keeps_floor(tmp_path):
+    """Cutover shape (T-09): switching an append board to render archives it once and preserves its M- floor."""
+    from tools.mu_coord import CoordStore
+    from tools.mu_coord.client import CoordClient
+    from tools.mu_coord.render import (
+        BANNER,
+        END_MARKER,
+        MAX_RENDERED_LINES,
+        board_floor,
+        try_project_board,
+    )
+
+    board = tmp_path / "AGENT_CONVERSATION.md"
+    original = (
+        "# Agent Conversation\n\n"
+        "## M-0500 · 2026-12-16 09:00 EST · from: deepseek-v4.1-flash (old-a) · to: all\n"
+        "**Kind:** NOTICE\nfirst legacy notice\n\n"
+        "## M-0501 · 2026-12-16 09:01 EST · from: deepseek-v4.1-flash (old-b) · to: all\n"
+        "**Kind:** NOTICE\nsecond legacy notice\n"
+    ).encode("utf-8")
+    board.write_bytes(original)
+    db = tmp_path / "coord.db"
+    with CoordStore(db) as store:
+        store.register_session("alpha", "deepseek-v4.1-flash", "deepseek", "builder", "pc1")
+        # Pure render cutover before any new message: the old board's floor is recorded above the projection.
+        warnings = try_project_board(board, store=store, mode="render", env={})
+        assert warnings == []
+        archives = sorted((tmp_path / "docs" / "agent_board_archive").glob("*.md"))
+        assert [path.read_bytes() for path in archives] == [original]
+        rendered = board.read_text(encoding="utf-8")
+        assert rendered.splitlines()[0] == BANNER.splitlines()[0]
+        assert rendered.splitlines()[1] == "<!-- mu_coord board floor: 501 -->"
+        assert rendered.splitlines()[-1] == END_MARKER
+        assert len(rendered.splitlines()) <= MAX_RENDERED_LINES
+        assert "first legacy notice" not in rendered and board_floor(rendered) == 501
+
+    settings = {"db_path": db, "board_path": board, "projection_mode": "render", "env": {}}
+    with CoordClient(**settings) as client:
+        first = client.post_message("alpha", "deepseek-v4.1-flash", "NOTICE", "first rendered post")
+        assert first["number"] == "M-0502", "the store's M- floor must clear the prior board maximum"
+        assert len(list((tmp_path / "docs" / "agent_board_archive").glob("*.md"))) == 1
+        rendered = board.read_text(encoding="utf-8")
+        assert rendered.splitlines()[0] == BANNER.splitlines()[0]
+        assert rendered.splitlines()[-1] == END_MARKER
+        assert len(rendered.splitlines()) <= MAX_RENDERED_LINES
+        assert "first legacy notice" not in rendered and "first rendered post" in rendered
+
+        # A second render-mode write rewrites the projection without re-archiving the rendered board.
+        client.post_message("alpha", "deepseek-v4.1-flash", "NOTICE", "second rendered post")
+        archives_after = sorted((tmp_path / "docs" / "agent_board_archive").glob("*.md"))
+        assert len(archives_after) == 1
+        rendered_after = board.read_text(encoding="utf-8")
+        assert "first rendered post" in rendered_after and "second rendered post" in rendered_after
+        assert rendered_after.splitlines()[-1] == END_MARKER
+        assert len(rendered_after.splitlines()) <= MAX_RENDERED_LINES
+
+
 def test_render_indents_quoted_markers_and_re_render_does_not_rearchive(tmp_path):
     """audit-cp N1: column-0 END_MARKER/APPEND_MARKER in a body cannot forge a marker line or trigger re-archiving."""
     from tools.mu_coord.client import CoordClient

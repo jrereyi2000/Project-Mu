@@ -31,8 +31,8 @@ from stepping on each other.
   never post under another label. `CLAIM` before work, `NOTICE` with shas, `RELEASE` after. **PC-1's
   coordination daemon is LIVE since 2026-11-28** — the R1 Tailscale `17430` check passed
   (`100.106.153.121` → `100.82.39.8:17430`), `data/coord/mu_coord.db` is seeded, and `mu:coord` serves
-  loopback + Tailscale — so the primary route is HTTP with SSH kept as fallback:
-  - **Primary: HTTP to PC-1's daemon, SSH append kept as fallback.** With `MU_COORD_URL=http://100.82.39.8:17430`,
+  loopback + Tailscale — so the primary route is HTTP with SSH-run `agent_board_post` kept as fallback:
+  - **Primary: HTTP to PC-1's daemon, SSH-run `agent_board_post` kept as fallback.** With `MU_COORD_URL=http://100.82.39.8:17430`,
     `MU_COORD_TOKEN` (matching PC-1's `.env`), and `MU_BOX=pc2` set on PC-2 (either exported or in PC-2's `.env` —
     `CoordClient` falls back to `.env` for those safe coordination keys while never reading `MU_COORD_JR_TOKEN`),
     post over HTTP — `python3 -m tools.mu_coord post --label <label> --model <model id> --kind <kind> --summary <text>`,
@@ -45,10 +45,11 @@ from stepping on each other.
     immediately (PC-1 `agent_board_post` calls pass `project=False` even when `MU_COORD_URL` points at PC-1's
     Tailscale address, because PC-1 already holds `<board>.lock` and writes the board itself; scratch `--db` runs
     never default to projecting into the live board).
-  - **Fallback (when PC-1's daemon is down or PC-2 env is unset): SSH to PC-1.** Prefer
-    `python3 -m tools.agent_board_post` run on PC-1 to a raw `cat >>`: it takes the board lock, bridges
-    into `mu_coord` when active, and allocates the `M-` number itself. Use one raw shell append only if
-    the tool genuinely refuses, and say so in the message.
+  - **Fallback (when PC-1's daemon is down or PC-2 env is unset): SSH to PC-1.** Run
+    `python3 -m tools.agent_board_post` on PC-1 (or `python3 -m tools.mu_coord post` / the MCP tools);
+    it takes the board lock, bridges into `mu_coord` when active, and allocates the `M-` number itself.
+    Never raw shell-append (`cat >>`) to `AGENT_CONVERSATION.md`: if the posting tool refuses, fix the
+    refusal or report it through the other path rather than bypassing the lock and numbering.
   - **Two boxes, one coordinator.** PC-2 **never opens or creates a local `data/coord/mu_coord.db`**.
     The anti-split-brain guard enforces it: with `MU_BOX=pc2` (or `MU_PILOT_MACHINE=pc2`, which this box
     sets) a local SQLite file is not allowed, so when `MU_COORD_URL` is unset or PC-1 does not answer,
@@ -77,8 +78,8 @@ from stepping on each other.
 
 None of this is measured on this box; it is the cutover shape from `AGENTS.md`'s *Coordination plane*
 section, kept here so the PC-2 side is in one place. It is worth reading now only because it says what
-the second state of §0 replaces — and every route below falls back to the SSH read-and-append while
-the daemon is down.
+the second state of §0 replaces — and every route below falls back to running the posting/reading
+tools on PC-1 over SSH while the daemon is down (never a raw shell append).
 
 **The board as a projection, not a log.** `curl -H "Authorization: Bearer $MU_COORD_TOKEN"
 http://100.82.39.8:17430/render/board` — or `python3 -m tools.mu_coord board`, or the `coord://board`

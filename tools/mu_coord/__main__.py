@@ -145,6 +145,33 @@ def cmd_board(args):
             print(text, end="" if text.endswith("\n") else "\n")
 
 
+def cmd_reconcile(args):
+    from tools.mu_coord.reconcile import reconcile_deliveries
+
+    data = reconcile_deliveries(args.db, apply=bool(getattr(args, "apply", False)))
+
+    def human(report):
+        deliveries = report["deliveries"]
+        pending = report["pending"]
+        print(f"mu_coord reconcile · {report['db_path']} · {'applied' if report['applied'] else 'read-only'}")
+        print(f"deliveries: total={deliveries['total']} pending={deliveries['pending']} "
+              f"acked={deliveries['acked']} dlq={deliveries['dlq']} · messages={report['messages']}")
+        print(f"pending: active={pending['active_sessions']} paused={pending['paused_sessions']} "
+              f"jr={pending['jr']} signed_off={pending['signed_off_sessions']} "
+              f"unknown={pending['unknown_labels']}")
+        reasons = ", ".join(f"{reason}={count}" for reason, count in (report["dlq"]["by_reason"] or {}).items())
+        print(f"dlq reasons: {reasons or 'none'}")
+        action = report.get("action") or {}
+        if report["applied"]:
+            print(f"acked {action.get('acked_deliveries', 0)} pending deliveries for "
+                  f"{action.get('acked_labels', 0)} signed-off session(s)")
+        else:
+            print(f"safe to ack: {pending['safe_to_ack']['deliveries']} deliveries for "
+                  f"{pending['safe_to_ack']['labels']} signed-off session(s) (pass --apply)")
+
+    _emit(data, args, human)
+
+
 def cmd_register(args):
     with _client(args) as client:
         session = client.register_session(args.label, args.model, args.agent_class, args.role, args.box,
@@ -459,6 +486,12 @@ def build_parser():
 
     add("status", "sessions, live leases, open work, open decisions and counts", cmd_status, read_only=True)
     add("board", "the compact read-only board projection", cmd_board, read_only=True)
+
+    p = sub.add_parser("reconcile", parents=[common],
+                       help="report delivery pending/DLQ backlog; --apply acks signed-off session deliveries only")
+    p.set_defaults(handler=cmd_reconcile, create=False)
+    p.add_argument("--apply", action="store_true",
+                   help="acknowledge pending deliveries addressed to signed-off sessions (never active/paused/jr/dlq)")
 
     p = sub.add_parser("register", parents=[common], help="register (or refresh) this session")
     p.set_defaults(handler=cmd_register)

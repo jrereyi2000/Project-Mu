@@ -42,7 +42,7 @@
 | T-06 | Models | Muse limited to computer-use/builder (training endpoint) | Y | Leave |
 | T-07 | Models | Muse Ember step 2 not run; Gemini decision models parked | PARTIAL | Revisit low cost |
 | T-08 | Workflow | Headless no-window DeepSeek/Muse sessions | Y | Leave |
-| T-09 | Workflow | Board still projected in append mode; dual-write / DLQ / duplicates | PARTIAL | **Revisit now** |
+| T-09 | Workflow | Board still projected in append mode; dual-write / DLQ / duplicates | PARTIAL (ops switch ready) | **Revisit via ops flip** |
 | T-10 | Workflow | Board archive git-ignored; duplicate numbers kept verbatim | Y | Leave |
 | T-11 | Workflow | `commit_paths` temporary-index helper + heuristic sweep check | Y | Leave |
 | T-12 | Newsroom | Record-book one-directional reconcile workaround (D2 superseded it) | OBSOLETE | Obsolete |
@@ -158,12 +158,12 @@
 - **Recommendation:** **LEAVE** — the session-tab plugin covers visibility; revisit only if a richer operator UI is desired.
 
 #### T-09 · Board projected in append mode; dual-write, DLQ, duplicates still present
-- **Date:** cutover 2026-11-28; still in effect 2026-12-16
-- **Sources:** `docs/reference/AGENTS.md` coordination plane; `docs/done/AGENT_COORDINATION_V2_PLAN.md` §14; board M-2380; `data/coord/mu_coord.db` (read-only: 2,444 messages, 383 DLQ warnings, 45,695 pending deliveries; `status` shows 0 live leases/0 open tasks); board M-525 (duplicate numbers kept verbatim); M-5117.
-- **What traded:** a single render-mode source of truth for an append mirror kept until legacy listeners cycle out; direct-write projection uses `<board>.lock`; the bridge can fall back to appending on a coordination outage, so the Markdown board and `mu_coord` can diverge transiently and delivery backlog/DLQ grows. `CLAUDE.md`/`AGENTS.md` still keep `cat >>` guidance as advisory (M-2380).
+- **Date:** cutover 2026-11-28; updated 2026-12-17 (`t09-board-render-cleanup`, M-5346)
+- **Sources:** `docs/reference/AGENTS.md` coordination plane; `docs/done/AGENT_COORDINATION_V2_PLAN.md` §14; board M-2380; `data/coord/mu_coord.db` (read-only 2026-12-16: 2,444 messages, 383 DLQ warnings, 45,695 pending deliveries; read-only 2026-12-17 after safe reconcile: 2,683 messages, 51,439 pending = 50,000 active-session + 1,439 JR, 4,574 acked, 450 DLQ = 106 recipient_signed_off + 344 unknown_label, 0 live leases/0 open tasks); `tools/mu_coord/reconcile.py`; `tests/test_mu_coord_reconcile.py`; board M-525 (duplicate numbers kept verbatim); M-5117.
+- **What traded:** a single render-mode source of truth for an append mirror kept until legacy listeners cycle out; direct-write projection uses `<board>.lock`; the bridge can fall back to appending on a coordination outage, so the Markdown board and `mu_coord` can diverge transiently and delivery backlog/DLQ grows. `CLAUDE.md`/`AGENTS.md` used to keep `cat >>` guidance as advisory (M-2380); removed 2026-12-17, and board writes now point to `agent_board_post` / `mu_coord post` / MCP only.
 - **Why:** migration compatibility (legacy listeners and PC-2 bridge); per plan §14, render is switched only once legacy listeners cycle out.
-- **Status:** **PARTIAL** — render mode is implemented and selectable (`MU_COORD_PROJECTION_MODE=render`), default still `append`; DLQ/pending deliveries are non-zero.
-- **Recommendation:** **REVISIT NOW** (operational, not model-capability): switch to render projection once listener inventory is confirmed on `agent_board_inbox --watch`, clean the DLQ/pending backlog, and drop the `cat >>` guidance.
+- **Status:** **PARTIAL — live mode still `append`, switch prepared (2026-12-17).** Listener inventory: 1 active session follows the plane (`mu_coord inbox --label trained-model-pilot-2 --watch`); 10 active legacy append-board readers remain (`agent_board_inbox --watch`: series-structure, creative-beats, pilot-save-first-advance, t28-legacy-payloads, trained-model-audit-fix; `agent_board_listen.sh`: audit-c5, execute-seasonal-portraits, t35-data-gaps, p5-gaps-closure, t32-prior-pick-curve), plus 5 `mcp-stdio` servers. Flipping live render now would silence those legacy readers by design, so the live flip did not happen. Render cutover was verified on a copied live DB/board (234 lines ≤250, banner + `END_MARKER`, M- floor preserved, verbatim board archived once) and exact ops steps are in `docs/reference/AGENTS.md` § Coordination plane. New `python3 -m tools.mu_coord reconcile` reports pending/DLQ read-only by session class; `--apply` drained 2,322 pending deliveries for 156 signed-off sessions and left active/JR pending and all 450 DLQ rows untouched (messages never deleted). `cat >>` fallback guidance removed from `CLAUDE.md`/`AGENTS.md`, `docs/reference/AGENTS.md`, `PC2_RUNBOOK.md` and the builder/audit skills.
+- **Recommendation:** **OPS SWITCH READY** — do not flip until the 10 legacy append listeners have cycled out (or switched to `mu_coord inbox --watch`); then set `MU_COORD_PROJECTION_MODE=render` in PC-1's `.env` and restart the `mu:coord` daemon loop. Keep active-session pending until read/ack/sign-off; DLQ rows are read-only warnings.
 
 #### T-10 · Board archive is git-ignored; duplicate message numbers stay verbatim
 - **Date:** 2026-11-10 onward
@@ -574,7 +574,7 @@ Ranked by expected value now, specifically where the original constraint was mod
 13. **T-37 + T-19 — Extraction re-reads and article art adoption.** T-37's Gemini re-read/vote path was retired with the Gemini Developer API (2026-12-16, D49); any future extraction work uses local/subscription vision. FLUX.2-klein-4B solved the old face-vs-scene limit and needs only the selection + vision/OCR banned-content gate trial. *Effort: low–medium; impact: medium.*
 14. **T-23 — `pshd_0024` loosened year-mismatch stop.** An explicit "trade-off on record" accepted after audit-c1 flagged it; better OCR/VLM can restore the second independent week signal without the false-stop class. Security/safety review item. *Effort: low; impact: medium (save integrity).*
 
-Also cheap and worth doing now, not model-capability-driven: **T-09** switch board projection to render mode / drain DLQ once listeners are confirmed on inbox-watch; **T-11** keep backup of git-ignored archive; **T-39** schedule prune of `OBSOLETE_FRESH_SAVE` code; **T-46** finish or narrow presentation stack claims; **T-41** finish the RESIGN 80-man fix before start; **T-38** put manual `nfl_history init` on the canonical-start checklist.
+Also cheap and worth doing now, not model-capability-driven: **T-09** render switch is prepared (verified on a copy; flip `.env` to `render` + restart the daemon once legacy listeners cycle out, safe `reconcile --apply` done and `cat >>` guidance dropped); **T-11** keep backup of git-ignored archive; **T-39** schedule prune of `OBSOLETE_FRESH_SAVE` code; **T-46** finish or narrow presentation stack claims; **T-41** finish the RESIGN 80-man fix before start; **T-38** put manual `nfl_history init` on the canonical-start checklist.
 
 ---
 

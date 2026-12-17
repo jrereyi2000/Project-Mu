@@ -1306,6 +1306,45 @@ class CoordStore:
                         {"acked": changed, "requested": len(ids)})
             return changed
 
+    def ack_signed_off_pending(self):
+        """Acknowledge pending deliveries addressed to sessions that have already signed off (T-09).
+
+        Dead-session reconciliation only: active and paused sessions keep every unread delivery, `jr`/`human` rows
+        are never touched, and messages and DLQ rows are left verbatim. Runs in one `BEGIN IMMEDIATE` transaction so a
+        session cannot sign off or reopen halfway; returns `{"deliveries": changed, "labels": [...]}`.
+        """
+        now = to_iso()
+        with self._write() as cur:
+            rows = cur.execute(
+                "SELECT d.recipient_label AS label, d.message_id AS message_id"
+                " FROM deliveries d JOIN sessions s ON s.label = d.recipient_label"
+                " WHERE d.status = 'pending' AND s.status = 'signed_off'"
+                " ORDER BY d.recipient_label, d.message_id"
+            ).fetchall()
+            by_label = {}
+            for row in rows:
+                label = row["label"]
+                if str(label or "").strip().casefold() in HUMAN_TOKENS:
+                    continue
+                by_label.setdefault(label, []).append(int(row["message_id"]))
+            labels = []
+            total = 0
+            for label in sorted(by_label):
+                ids = by_label[label]
+                cur.execute(
+                    f"UPDATE deliveries SET status = 'acked', acked_at = ? WHERE recipient_label = ?"
+                    f" AND status = 'pending' AND message_id IN ({', '.join('?' for _ in ids)})",
+                    [now, label, *ids],
+                )
+                changed = cur.rowcount
+                if not changed:
+                    continue
+                self._event(cur, "msg.ack", label, "message", ",".join(_message_number(i) for i in ids),
+                            {"acked": changed, "requested": len(ids), "reconcile": "signed_off"})
+                labels.append({"label": label, "deliveries": changed})
+                total += changed
+            return {"deliveries": total, "labels": labels}
+
     # =========================================================================================== artifacts ===
 
     def put_artifact(self, box, content_text, created_by, *, rel_path=None, content_type="text/markdown", jr=False):
