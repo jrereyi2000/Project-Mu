@@ -1,6 +1,6 @@
 # Project Mu: Trained-Model Learning Pilot Plan (Madden Pilot State-Reader LoRA)
 
-**Status:** approved by JR (2026-12-16, via `orchestrator-19` HANDOFF M-5148); building Phase 0 and preparing Phase 1.
+**Status:** **CLOSED 2026-12-17 (OPEN_DECISIONS D50, JR):** the trained-model pilot path is closed — Phase 1/Colab training will not run (training a model for edge cases that only came up while building/debugging is unnecessary now that full-season sim performs on the deterministic pilot). Phase 0 offline artifacts/code/tests remain for reference (`data/experiments/pilot_state_reader/` git-ignored, untouched). Original approval: JR 2026-12-16 (M-5148), Phase 0 built.
 **Builds on:** `PROJECT_SPEC.md` §1.1, [`TRAINED_MODEL_OPPORTUNITIES.md`](../reference/TRAINED_MODEL_OPPORTUNITIES.md) §3.1, §3.2, §6.1, §7, and `tools/madden_pilot/{catalog.json,screens.py,navigate.py,vision.py,vision_bench.py,header_band.py,corpus.py}`.
 
 **Goal:** Measure whether a fine-tuned small unified VLM (**Qwen3.5-4B** bf16 LoRA, with optional **Qwen3.5-2B** smoke test) trained on real Madden 27 pilot screenshots beats the untrained VLM baseline (`kind_acc` 0.490, `options_recall` 0.593, `selected_acc` 0.169 on `bench_sample`) and reaches catalog parity on catalog-covered hard frames while serving **strictly in an advisory capacity** (zero key authorisations, zero changes to deterministic navigation guards).

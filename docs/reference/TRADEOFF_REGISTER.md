@@ -38,7 +38,7 @@
 | T-02 | Models | Automatic Gemini/Ollama fallback removed (fail loud / template); Gemini API retired 2026-12-16 (D49) | Y | Leave |
 | T-03 | Models | DeepSeek on shared OpenCode Go allowance; direct token empty | Y | Leave |
 | T-04 | Models | Auditors must be a non-builder model; no DeepSeek audit; no quota meter on Gemini routes | Y | Leave (review meter) |
-| T-05 | Pilot | Local 7B VLM rejected; catalog + OCR heuristics stay | PARTIAL | **Revisit now** |
+| T-05 | Pilot | Local 7B VLM rejected; catalog + OCR heuristics stay | CLOSED (D50, 2026-12-17) | **Closed** — trained-model pilot path closed by JR |
 | T-06 | Models | Muse limited to computer-use/builder (training endpoint) | Y | Leave |
 | T-07 | Models | Muse Ember step 2 not run; Gemini decision models parked | PARTIAL | Revisit low cost |
 | T-08 | Workflow | Headless no-window DeepSeek/Muse sessions | Y | Leave |
@@ -131,8 +131,8 @@
 - **Sources:** `docs/reference/LOCAL_VISION_LATENCY.md` (:4, :14, :33); `docs/reference/LOCAL_VISION_HOST.md` (:3 status not adopted); `MUSE_EMBER_EVALUATION.md`; board M-535, M-676, M-678; transcript `muse-ember-plan-2` (`msg_1d0d23008001mz7DXcH4Pa0bLp`, 2026-11-12): "fast enough, yes — good enough, no" (49% screen-kind / 17% highlight-selected); `M-5103` pilot-agentic-research handoff (2026-12-16).
 - **What traded:** the possibility of a general model-driven screen reader for a fast deterministic catalog/OCR driver; the 7B model was accurate enough on one lucky frame but misnamed half the screen kinds, and the Mac vision host was measured and not adopted (6.2 s vs 2.2 s on PC). The repo already holds **2,467 labelled pilot frames** for a fine-tune.
 - **Why:** model capability and latency; deterministic guards were safer for keys that mutate saves.
-- **Status:** **PARTIAL** — catalog/OCR remains live; a dedicated research session is currently evaluating a more agentic pilot (M-5103), and `TRAINED_MODEL_OPPORTUNITIES.md` (M-5105) is mapping fine-tuning options.
-- **Recommendation:** **REVISIT NOW.** A small VLM fine-tuned on the labelled frames, or a modern cloud VLM as a fallback classifier behind the existing guards, could replace the brittle heuristic layer and cut the stop rate (baseline 63% completion at 2026-11-12).
+- **Status:** **CLOSED 2026-12-17 (D50)** — catalog/OCR remains live; the trained-model pilot path (T-05 Madden pilot state-reader LoRA, Phase 1/Colab training) is closed by JR after the full-season sim performed well on the deterministic pilot; training a model for edge cases that only came up while building/debugging is unnecessary now. Phase 0 artifacts stay for reference; other trained-model projects stay parked (D3). T-20 agentic pilot (no training) is separate and continues.
+- **Recommendation:** **CLOSED** — revisit only if JR reopens the path.
 
 #### T-06 · Muse sessions restricted to computer-use/builder work (training endpoint)
 - **Date:** 2026-11-12
