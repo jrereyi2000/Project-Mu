@@ -47,7 +47,7 @@ import pytest
 
 from tools.madden_pilot import header_band, jobs
 from tools.madden_pilot.__main__ import ScriptedMadden
-from tools.madden_pilot.navigate import Forbidden, Pilot
+from tools.madden_pilot.navigate import Forbidden, Pilot, Stuck
 from tools.madden_pilot.screens import UNKNOWN, Frame, border_highlight, classify, load_catalog
 
 CAT = load_catalog()
@@ -1244,15 +1244,27 @@ def test_a_carried_digit_cell_that_cannot_be_read_stays_unproven():
 
 
 # ------------------- M-4431 F1 / M-4436 F1-b / F2-b: the cells are measured from the drawn glyphs
-def _verify_stops(frame, year, week, tile="TUNE-RPLY"):
-    """The stop reason `_verify_loaded` gives for `save`, or None when it accepts it."""
+def _verify_stops(frame, year, week, tile="TUNE-RPLY", save="CAREER-TUNE-RPLY"):
+    """The stop reason `_verify_loaded` gives for `save`, or None when it accepts it.
+
+    A non-empty `tile` is the pilot's proved tile and must name the same save that is requested
+    (`jobs.tile_name(save)`), or the call silently exercises the unproved path instead (M-5471).
+    Every refusal must be a safety `Stuck` stop.
+    """
     from types import SimpleNamespace as NS
 
+    if tile:
+        assert tile == jobs.tile_name(save), (tile, save)
     stopped = []
-    pilot = NS(dry_run=False, frame=frame, tile_verified_this_run=tile,
-               stop=lambda msg, *a, **kw: stopped.append(msg))
+
+    def stop(msg, kind=None, *, safety=False):
+        assert kind is Stuck, (kind, msg)
+        assert safety is True, (safety, msg)
+        stopped.append(msg)
+
+    pilot = NS(dry_run=False, frame=frame, tile_verified_this_run=tile, stop=stop)
     with contextlib.redirect_stdout(io.StringIO()):
-        jobs._verify_loaded(pilot, "CAREER-TUNE-RPLY", Path("/nonexistent"),
+        jobs._verify_loaded(pilot, save, Path("/nonexistent"),
                             disk={"year": year, "phase": "WEEK", "week": week})
     return stopped[0] if stopped else None
 
@@ -1771,7 +1783,7 @@ def test_t23_103_frame_class_restores_drawn_year_and_band_week_signal():
     assert jobs.read_header(frame) == {"year": 2026, "phase": "WEEK", "week": 1}
     assert header_band.drawn_year(frame) == 2026
     assert header_band.reread_week_digits(frame) == 1
-    for proved in ("TUNE-PSHD", ""):
+    for proved in ("TUNE-RPLY", ""):
         assert _verify_stops(frame, 2026, 1, tile=proved) is None, proved
         assert _verify_stops(frame, 2028, 1, tile=proved) is not None, proved
         assert _verify_stops(frame, 2026, 2, tile=proved) is not None, proved
@@ -1788,7 +1800,7 @@ def test_t23_drawn_two_digit_week_is_a_second_signal_but_not_a_false_stop():
     assert jobs.read_header(frame) == {"year": 2026, "phase": "WEEK", "week": 13}
     assert header_band.drawn_year(frame) == 2026
     assert header_band.reread_week_digits(frame) == 13
-    for proved in ("TUNE-PSHD", ""):
+    for proved in ("TUNE-RPLY", ""):
         assert _verify_stops(frame, 2026, 13, tile=proved) is None, proved
         assert _verify_stops(frame, 2028, 13, tile=proved) is not None, proved
         assert _verify_stops(frame, 2026, 18, tile=proved) is not None, proved
@@ -1801,14 +1813,14 @@ def test_t23_true_wrong_week_and_wrong_year_mismatch_stops():
     wrong_week = _header_words_frame("hub_week_2digit_13", week_text="18")
     assert jobs.read_header(wrong_week) == {"year": 2026, "phase": "WEEK", "week": None}
     assert header_band.reread_week_digits(wrong_week) == 13
-    for proved in ("TUNE-PSHD", ""):
+    for proved in ("TUNE-RPLY", ""):
         for save_year, save_week in ((2026, 18), (2026, 13), (2028, 13)):
             assert _verify_stops(wrong_week, save_year, save_week, tile=proved) is not None, (
                 proved, save_year, save_week)
 
     both_wrong = _header_words_frame("hub_week_2digit_13", year_text="2028:", week_text="18")
     assert jobs.read_header(both_wrong) == {"year": 2026, "phase": "WEEK", "week": None}
-    for proved in ("TUNE-PSHD", ""):
+    for proved in ("TUNE-RPLY", ""):
         for save_year, save_week in ((2028, 18), (2026, 18), (2026, 13)):
             assert _verify_stops(both_wrong, save_year, save_week, tile=proved) is not None, (
                 proved, save_year, save_week)
@@ -1822,6 +1834,35 @@ def test_t23_true_wrong_week_and_wrong_year_mismatch_stops():
     assert jobs._headers_agree({"year": 2026, "phase": "WEEK", "week": 13},
                                {"year": 2028, "phase": "WEEK", "week": 13},
                                tile="TUNE-PSHD", frame=proven) is False
+
+
+def test_t23_wek_short_word_reads_the_drawn_week_directly_never_the_ocr_digit():
+    """T-23 LOW: the `WEK` fixture path recovers the drawn week from the pixels directly.
+
+    `hub_week_12_0190` draws `2026: WEEK 12`; OCR read the short word `WEK` with the digit
+    `18` (and either a matching or a wrong OCR year). Because the `WEK` box ends inside the
+    drawn K, the band measures the cell from the drawn letters and reads the drawn 12 itself —
+    there is no OCR-week comparison on this path. So 2026/W12 loads and 2026/W18 stops on both
+    tile states. This pins the measured result of audit M-5471; the ordinary OCR-week path's
+    W13/W18 disagreement still leaves the header unproven in the test above."""
+    base = fixture_frame("hub_week_12_0190")
+    year_word, _week_word, digit_word = header_band._anchor_words(base)
+    assert year_word is not None and digit_word is not None
+    for year_text in ("2026:", "2028:"):
+        words = [dict(w) for w in base.words]
+        words[base.words.index(year_word)]["text"] = year_text
+        words[base.words.index(digit_word)]["text"] = "18"
+        lines = [line.replace("2026: WEK 12", f"{year_text} WEK 18") for line in base.lines]
+        frame = Frame(base.png, words, lines, base.size)
+        assert any("WEK 18" in line for line in lines)
+        assert jobs.read_header(frame) == {"year": 2026, "phase": "WEEK", "week": 12}
+        assert header_band.drawn_year(frame) == 2026
+        assert header_band.reread_week_digits(frame) == 12
+        for proved in ("TUNE-PSHD", ""):
+            assert _verify_stops(frame, 2026, 12, tile=proved, save="CAREER-TUNE-PSHD") is None, (
+                year_text, proved)
+            assert _verify_stops(frame, 2026, 18, tile=proved, save="CAREER-TUNE-PSHD") is not None, (
+                year_text, proved)
 
 
 def test_t23_explicit_head_reread_receipt_and_save_first_evidence_are_kept(capsys):
