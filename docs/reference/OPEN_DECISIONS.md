@@ -1046,7 +1046,7 @@ so the first league run after the port is a **measurement**, not a tuning pass.
 ### D49 · Gemini Developer API retirement — OpenCode Go transport only, local embeddings, local/subscription images, voice_cast retired
 **DECIDED 2026-12-16 — JR answered Q1–Q10 = A (HANDOFF M-5262), retiring the paid Gemini Developer API from Project Mu.**
 The inventory is `docs/reference/GEMINI_API_RETIREMENT_AUDIT.md` and the build plan is
-`docs/in_progress/GEMINI_API_RETIREMENT_PLAN.md`. The answers:
+`docs/done/GEMINI_API_RETIREMENT_PLAN.md`. The answers:
 - **Q1 = A (keep `google-genai` as the OpenCode Go transport only):** `google-genai` stays solely as the transport to
   OpenCode Go (`https://opencode.ai/inference/go/google`, `x-opencode-session`, `OPENCODE_GO_API_KEY`; `google.genai.types`
   config types are allowed for that Go client only). Every Google-endpoint client, `GEMINI_API_KEY`/`GOOGLE_API_KEY`
