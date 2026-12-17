@@ -898,12 +898,53 @@ class SwarmDispatcher:
 
         self.entity_tagger = EntityTaggingService(self.db.db_conn_info)
 
-    def tools_for(self, article_type: str = None) -> list:
+    def _all_tools_by_name(self) -> dict:
+        """Every writer tool (base + D54 ledger tool when enabled + fantasy) keyed by registered name."""
+        tools = list(self.tools)
+        try:
+            from newsroom import quote_desk
+            if quote_desk.enabled():
+                tools = tools + [get_quotes]
+        except Exception:
+            pass
+        return {t.name: t for t in (tools + FANTASY_TOOLS)}
+
+    def tools_for(self, article_type: str = None, mode: str = "full") -> list:
         """Research tools for an article: the base set, plus the fantasy tools (newsroom/fantasy_tools.py) for
-        FANTASY_* article types only, so other prompts don't carry their descriptions."""
-        if article_type and str(article_type).upper().startswith("FANTASY_"):
-            return self.tools + FANTASY_TOOLS
-        return self.tools
+        FANTASY_* article types only, so other prompts don't carry their descriptions.
+
+        `mode="full"` is the default and preserves the pre-dossier writer. `mode="slim"` returns the
+        deterministic family slim set + follow-up tools (newsroom/config/slim_tool_sets.json), falling back
+        to the full list for exploratory types or any type whose directive names a tool outside its set.
+        `mode="none"` / `"dossier_only"` / `"planner_writer"` expose no tools.
+        """
+        from newsroom.tool_loop.evidence_prompt import normalize_tool_mode, slim_tool_plan
+        resolved_mode = normalize_tool_mode(mode)
+        tools = list(self.tools)
+        try:
+            from newsroom import quote_desk
+            if quote_desk.enabled():
+                tools = tools + [get_quotes]          # D54 canonical quote ledger tool (flag off: identical list)
+        except Exception:
+            pass
+        if resolved_mode == "full":
+            if article_type and str(article_type).upper().startswith("FANTASY_"):
+                return tools + FANTASY_TOOLS
+            return tools
+        if resolved_mode != "slim":
+            return []
+        by_name = self._all_tools_by_name()
+        plan = slim_tool_plan(article_type, known_tool_names=set(by_name))
+        if plan.get("fallback_full"):
+            return self.tools_for(article_type)
+        names = list(plan["tool_names"])
+        try:
+            from newsroom import quote_desk
+            if quote_desk.enabled() and "get_quotes" in by_name and "get_quotes" not in names:
+                names.append("get_quotes")            # D54 canonical quote ledger read-only tool
+        except Exception:
+            pass
+        return [by_name[name] for name in names]
 
     def get_article_type_for_writer(self, archetype: str, requested_type: str = None) -> dict:
         """Finds the article type configuration assigned to a writer archetype or requested type."""
@@ -949,11 +990,21 @@ class SwarmDispatcher:
         article_type: str = None,
         slot_target: dict = None,
         desk_note: str = None,
+        evidence_mode: str = None,
+        tool_mode: str = None,
+        dossier: dict = None,
+        evidence_pack: dict = None,
+        tool_runner=None,
+        dossier_cache=None,
+        slot: str = None,
     ) -> dict:
         """Assembles the exact persona, memory, assignment brief, and tools prompt for an agent.
 
         slot_target (from newsroom.slot_targets) pins the article's subject chosen by the Editorial Desk.
-        desk_note is a plain-text assignment from the desk (the fantasy desk uses it, e.g. a draft-tier position)."""
+        desk_note is a plain-text assignment from the desk (the fantasy desk uses it, e.g. a draft-tier position).
+        evidence_mode/tool_mode/dossier/evidence_pack are the default-off dossier seam (U1): `full` (default)
+        keeps the pre-dossier prompt byte-for-byte; `dossier_slim`/`planner_writer` add the dossier block,
+        slim availability-specific tool list and directives."""
         archetype = canonical_writer_archetype(archetype)
         is_fantasy = bool(content_type == "ARTICLE" and article_type and str(article_type).upper().startswith("FANTASY_"))
         fantasy_voice = self.fantasy_writers.get(archetype, {}) if is_fantasy else {}
@@ -983,7 +1034,47 @@ class SwarmDispatcher:
             except Exception:
                 pass
 
-        tool_descriptions = "\n".join([f"- `{t.name}`: {t.description}" for t in self.tools_for(article_type)])
+        from newsroom.tool_loop import evidence_prompt as _evidence_prompt
+        requested_mode = evidence_mode if evidence_mode is not None else os.environ.get("MU_WRITER_EVIDENCE_MODE", "full")
+        effective_mode = str(requested_mode or "full").strip().lower() or "full"
+        if effective_mode not in ("full", "dossier_slim", "planner_writer"):
+            raise ValueError(f"unknown evidence_mode {requested_mode!r}")
+        if tool_mode is not None:
+            effective_tool_mode = _evidence_prompt.normalize_tool_mode(tool_mode)
+        elif effective_mode == "dossier_slim":
+            effective_tool_mode = "slim"
+        elif effective_mode == "planner_writer":
+            effective_tool_mode = "dossier_only"
+        elif dossier is not None or evidence_pack is not None:
+            effective_tool_mode = "dossier_only" if evidence_pack is not None else "slim"
+        else:
+            effective_tool_mode = "full"
+        at_for_tools = article_type
+        if not at_for_tools and content_type == "ARTICLE":
+            _info_hint = self.get_article_type_for_writer(archetype, requested_type=article_type)
+            at_for_tools = (_info_hint or {}).get("id")
+        if effective_tool_mode == "full":
+            tool_list = self.tools_for(article_type)
+        elif effective_tool_mode == "slim":
+            tool_list = self.tools_for(at_for_tools, mode="slim")
+        else:
+            tool_list = []
+        tool_names = [getattr(t, "name", getattr(t, "__name__", str(t))) for t in tool_list]
+        prompt_tool_mode = effective_tool_mode
+        if effective_tool_mode == "slim":
+            _slim_plan = _evidence_prompt.slim_tool_plan(
+                at_for_tools, known_tool_names=set(self._all_tools_by_name()))
+            if _slim_plan.get("fallback_full"):
+                prompt_tool_mode = "full"
+        allowed_names = list(tool_names)
+        if effective_mode in ("dossier_slim", "planner_writer") and dossier is None:
+            from newsroom.dossier import build_article_dossier
+            dossier = build_article_dossier(
+                slot=slot or (brief.get("slot") if isinstance(brief, dict) else "") or "",
+                brief=brief, season=season, week=week, article_type=at_for_tools or article_type or "",
+                agent_id=agent_id, slot_target=slot_target, tool_runner=tool_runner, cache=dossier_cache,
+            )
+        tool_descriptions = "\n".join([f"- `{t.name}`: {t.description}" for t in tool_list])
 
         article_type_info = None
         article_type_directive = ""
@@ -1036,6 +1127,8 @@ name: call him "the offensive coordinator" / "the defensive coordinator" and nev
         except Exception as e:
             print(f"⚠️  [STAFF DIRECTORY UNAVAILABLE] {agent_id}: {e}")
 
+        tool_inventory_section = _evidence_prompt.tool_inventory_block(
+            prompt_tool_mode, allowed_names, tool_descriptions)
         system_instruction = f"""ROLE & PERSONA:
 {base_archetype_prompt}
 
@@ -1047,11 +1140,7 @@ IDENTITY & HANDLE:
 PERSISTENT WORLDVIEW & MEMORIES:
 {persistent_memory or 'No specific grudges or previous memories recorded.'}
 {memory_block}
-AVAILABLE DATABASE REAC/TOOLS:
-You have autonomous access to query the simulation database using these functions:
-{tool_descriptions}
-
-WEEK CONTEXT:
+{tool_inventory_section}WEEK CONTEXT:
 Calendar Week: Season {season} | Week {week}
 Assigned Team ID: {assigned_team_id if assigned_team_id is not None else 'National Coverage'}
 {staff_block}"""
@@ -1184,6 +1273,12 @@ Never open your article with 'The mood inside the locker room...', 'The atmosphe
 4. The Historical / Matchup Stakes Hook: Ground the opening in how this specific matchup or opponent has tested the franchise's identity.
 """
 
+        if prompt_tool_mode != "full":
+            directives_mode = "planner_writer" if effective_mode == "planner_writer" else prompt_tool_mode
+            if directives_mode == "planner_writer" and evidence_pack is None:
+                directives_mode = "dossier_only"
+            national_writer_guidelines = _evidence_prompt.research_directives_for(
+                directives_mode, allowed_names, at_for_tools, None)
 
         if active_playoff_override and active_playoff_override.get("curatorial_autonomy_override"):
             article_curatorial = active_playoff_override["curatorial_autonomy_override"].strip()
@@ -1440,7 +1535,7 @@ EDITORIAL DESK ASSIGNMENT (MANDATORY):
         task_instruction = f"""ASSIGNMENT BRIEF:
 {json.dumps(brief_for_agent, indent=2)}
 
-TASK:
+{evidence_block}TASK:
 You must analyze the action through your specific analytical lens.
 If you need specific stats, use your database tools before producing your final text.
 {"Write a long-form, analytical article with markdown headings and deep analysis." if content_type == 'ARTICLE' else "Write a short, punchy, viral tweet (under 280 characters) with appropriate tone, slang, hashtags, or emojis."}
@@ -1454,7 +1549,11 @@ If you need specific stats, use your database tools before producing your final 
 {structure_directive}
 {natural_language_rule}"""
 
-        return {
+        if prompt_tool_mode != "full":
+            task_instruction = _evidence_prompt.sanitize_tool_mentions(task_instruction, allowed_names)
+            system_instruction = _evidence_prompt.sanitize_tool_mentions(system_instruction, allowed_names)
+
+        result = {
             "agent_id": agent_id,
             "display_name": display_name or agent_id,
             "handle": handle or "@NFL",
@@ -1469,6 +1568,19 @@ If you need specific stats, use your database tools before producing your final 
             "system_instruction": system_instruction,
             "task_instruction": task_instruction,
         }
+        if effective_mode != "full" or effective_tool_mode != "full" or dossier is not None or evidence_pack is not None:
+            result.update({
+                "evidence_mode": effective_mode,
+                "tool_mode": prompt_tool_mode,
+                "tool_names": allowed_names,
+            })
+            if dossier is not None:
+                result["dossier"] = dossier
+                result["dossier_id"] = dossier.get("dossier_id")
+            if evidence_pack is not None:
+                result["evidence_pack"] = evidence_pack
+                result["evidence_pack_id"] = evidence_pack.get("pack_id")
+        return result
 
     def _ballot_brief(self, season: int, week: int, at_id: str):
         """The stored media-voter results for an awards/All-Pro article, as a prompt block plus the stored truth.
@@ -1526,6 +1638,12 @@ If you need specific stats, use your database tools before producing your final 
         client=None,
         capture: dict = None,
         feed_id: int = None,
+        evidence_mode: str = None,
+        tool_cache=None,
+        planner_client=None,
+        brief: dict = None,
+        slot_target: dict = None,
+        tool_runner=None,
     ):
         """Prints prompt in debug mode or executes LLM, saving news_feed only if save_to_db=True.
 
@@ -1552,6 +1670,48 @@ If you need specific stats, use your database tools before producing your final 
                 format_badge = f"{ctype} [{at_name}]"
         else:
             format_badge = ctype
+
+        from newsroom.tool_loop import evidence_prompt as _evidence_prompt
+        _requested_ev = (evidence_mode if evidence_mode is not None
+                         else compiled_prompt.get("evidence_mode")
+                         or os.environ.get("MU_WRITER_EVIDENCE_MODE", "full"))
+        mode = str(_requested_ev or "full").strip().lower() or "full"
+        if mode not in ("full", "dossier_slim", "planner_writer"):
+            raise ValueError(f"unknown evidence_mode {_requested_ev!r}")
+        hybrid_mode = mode != "full"
+        if capture is not None:
+            capture["evidence_mode"] = mode
+        dossier = compiled_prompt.get("dossier")
+        if hybrid_mode and dossier is None and brief is not None:
+            from newsroom.dossier import build_article_dossier
+            dossier = build_article_dossier(
+                slot=assigned_slot or "", brief=brief, season=season, week=week,
+                article_type=at_id or compiled_prompt.get("article_type") or "",
+                agent_id=compiled_prompt.get("agent_id"), slot_target=slot_target,
+                tool_runner=tool_runner, cache=tool_cache,
+            )
+            compiled_prompt = dict(compiled_prompt, dossier=dossier, dossier_id=dossier.get("dossier_id"))
+            compiled_prompt["task_instruction"] = _evidence_prompt.insert_before_task(
+                compiled_prompt["task_instruction"], _evidence_prompt.render_dossier_block(
+                    dossier, allowed_tool_names=(compiled_prompt.get("tool_names") if "tool_names" in compiled_prompt else [])))
+        if (hybrid_mode and isinstance(dossier, dict)
+                and "EVIDENCE DOSSIER (" not in (compiled_prompt.get("task_instruction") or "")):
+            compiled_prompt = dict(compiled_prompt)
+            compiled_prompt["task_instruction"] = _evidence_prompt.insert_before_task(
+                compiled_prompt["task_instruction"], _evidence_prompt.render_dossier_block(
+                    dossier, allowed_tool_names=(compiled_prompt.get("tool_names") if "tool_names" in compiled_prompt else [])))
+        active_cache = None
+        compaction_events = []
+        planner_meta = None
+        if hybrid_mode:
+            from newsroom.tool_loop.tool_cache import ToolResultCache
+            from newsroom.tool_loop.compaction import compact_tool_result
+            active_cache = (tool_cache if tool_cache is not None
+                            else ToolResultCache(db_fingerprint=compiled_prompt.get("db_fingerprint")))
+            if capture is not None:
+                capture["dossier_id"] = (dossier.get("dossier_id") if isinstance(dossier, dict)
+                                         else compiled_prompt.get("dossier_id"))
+                capture["dossier_stats"] = dossier.get("stats") if isinstance(dossier, dict) else None
 
         if self.debug_mode:
             print("\n" + "=" * 70)
@@ -1626,10 +1786,57 @@ If you need specific stats, use your database tools before producing your final 
                         compiled_prompt = dict(compiled_prompt, task_instruction=(
                             compiled_prompt["task_instruction"] + "\n\n" + ballot["text"]))
 
+                    # Planner arm (U2): build a frozen evidence pack before the writer chat when not
+                    # supplied on the compiled prompt. Failure is recorded, never raised into the writer.
+                    planner_failed = False
+                    if hybrid_mode and mode == "planner_writer":
+                        pack = compiled_prompt.get("evidence_pack")
+                        if pack is None and isinstance(dossier, dict):
+                            from newsroom.tool_loop import planner as _planner
+                            from newsroom.tool_loop.evidence_prompt import slim_tool_names_for
+                            _all_tools = self._all_tools_by_name()
+                            _planner_tools = slim_tool_names_for(at_id, known_tool_names=set(_all_tools)) or list(_all_tools)
+                            _pmodel = compiled_prompt.get("planner_model") or _planner.planner_model_default()
+                            pack = _planner.build_evidence_pack(
+                                dossier=dossier, task_instruction=compiled_prompt["task_instruction"],
+                                season=season, week=week, planner_model=_pmodel,
+                                tool_names=_planner_tools, cache=active_cache, client=planner_client,
+                                tool_callables={k: getattr(v, "func", v) for k, v in _all_tools.items()},
+                            )
+                            compiled_prompt = dict(compiled_prompt, evidence_pack=pack,
+                                                   evidence_pack_id=pack.get("pack_id"))
+                            compiled_prompt["task_instruction"] = _evidence_prompt.insert_before_task(
+                                compiled_prompt["task_instruction"], _evidence_prompt.render_pack_block(pack))
+                        if pack is not None:
+                            planner_failed = bool(pack.get("planner_failed"))
+                            planner_meta = {
+                                "pack_id": pack.get("pack_id"), "planner_model": pack.get("planner_model"),
+                                "planner_failed": planner_failed, "stats": pack.get("stats") or {},
+                                "calls": len(pack.get("calls") or []), "error": pack.get("error"),
+                            }
+                            if capture is not None:
+                                capture["planner"] = planner_meta
+                                capture["evidence_pack_id"] = pack.get("pack_id")
+
+                    if mode == "full":
+                        chat_tools = self.tools_for(at_id)
+                    elif mode == "dossier_slim":
+                        chat_tools = self.tools_for(at_id, mode="slim")
+                    else:
+                        chat_tools = []
+                        if planner_failed:
+                            try:
+                                from newsroom.tool_loop.planner import load_planner_config
+                                _fallback_n = int(load_planner_config().get("fallback_writer_tools", 0) or 0)
+                            except Exception:
+                                _fallback_n = 0
+                            if _fallback_n > 0:
+                                chat_tools = list(self.tools_for(at_id, mode="slim")[:_fallback_n])
+
                     # Prepare raw functions with logging wrappers for the Go AFC loop (preserving signatures)
                     tool_call_counts = collections.defaultdict(int)
                     tools_for_chat = []
-                    for t in self.tools_for(at_id):  # same tool set the prompt listed
+                    for t in chat_tools:  # same tool set the prompt listed
                         fn = getattr(t, "func", t)
                         def make_wrapper(inner_fn):
                             @functools.wraps(inner_fn)
@@ -1640,6 +1847,26 @@ If you need specific stats, use your database tools before producing your final 
                                 print(f"\n⚙️  [DATABASE TOOL #{call_idx} INVOKED] {call_repr}")
                                 entry = {"name": inner_fn.__name__, "args": {**kwargs} or {"args": args}, "result": None, "error": None}
                                 try:
+                                    if hybrid_mode:
+                                        res = active_cache.get_or_call(inner_fn.__name__, inner_fn, *args, **kwargs)
+                                        res_text_raw = str(res)
+                                        res_text, cmeta = compact_tool_result(inner_fn.__name__, res_text_raw)
+                                        if cmeta.get("shortened"):
+                                            compaction_events.append({"tool": inner_fn.__name__, **cmeta})
+                                        preview = res_text[:160] + "..." if len(res_text) > 160 else res_text
+                                        print(f"   -> Result preview: {preview}")
+                                        if tool_trace is not None:
+                                            entry["result"] = res_text[:12000]   # same compacted text the writer saw
+                                            entry["chars_before"] = cmeta.get("original_chars")
+                                            entry["chars_after"] = cmeta.get("sent_chars")
+                                            entry["chars_omitted"] = cmeta.get("omitted_chars")
+                                            if cmeta.get("shortened"):
+                                                entry["omission_marker"] = cmeta.get("marker")
+                                            tool_trace.append(entry)
+                                        if evidence_blocks is not None:
+                                            # Same compacted text the writer saw; omission markers visible to both.
+                                            evidence_blocks.append(f"TOOL {call_repr}:\n{res_text}")
+                                        return res_text
                                     res = inner_fn(*args, **kwargs)
                                     res_text = str(res)
                                     preview = res_text[:160] + "..." if len(res_text) > 160 else res_text
@@ -1858,6 +2085,14 @@ If you need specific stats, use your database tools before producing your final 
             capture["text"] = generated_text
             capture["failure_reason"] = failure_reason
             capture.setdefault("usage_calls", [])
+            if hybrid_mode:
+                capture["tool_cache"] = active_cache.stats() if active_cache is not None else None
+                capture["compaction"] = {
+                    "events": len(compaction_events),
+                    "omitted_chars": sum(int(e.get("omitted_chars") or 0) for e in compaction_events),
+                }
+                if planner_meta is not None:
+                    capture["planner"] = planner_meta
 
         excerpt = None
         if ctype == "ARTICLE":
