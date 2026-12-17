@@ -4,12 +4,17 @@ Tests cover chunking, mock embedding seam, numpy cosine similarity, incremental 
 and the search_league_memory writer tool.
 """
 
+import inspect
 import os
+import sys
 import psycopg
 import pytest
 import numpy as np
-from unittest.mock import patch
+import requests
+from unittest import mock
 
+from newsroom import league_memory
+from newsroom import local_embeddings
 from newsroom.league_memory import (
     cosine_similarity,
     embed_text,
@@ -399,3 +404,298 @@ def test_writer_tool_registration():
     assert hasattr(writer_tool_search, "name")
     assert writer_tool_search.name == "search_league_memory"
     assert "historical universe memory" in writer_tool_search.description.lower()
+
+
+# ------------------------------------------------------------------ Local Embedding Defaults & Fail-Closed Tests ----
+
+def test_default_model_is_local_ollama_not_paid_api():
+    with mock.patch.dict(os.environ, {}, clear=True):
+        assert local_embeddings.default_model() == "qwen3-embedding:0.6b"
+        assert local_embeddings.default_model() == local_embeddings.DEFAULT_MODEL
+    assert DEFAULT_MODEL
+    assert "gemini" not in DEFAULT_MODEL.lower()
+    assert "embedding" in DEFAULT_MODEL.lower()
+    assert not hasattr(league_memory, "api_key")
+
+
+def test_league_memory_source_has_no_paid_api_key_or_client():
+    src = inspect.getsource(league_memory) + inspect.getsource(local_embeddings)
+    forbidden = (
+        "GEMINI_" + "API_KEY",
+        "GOOGLE_" + "API_KEY",
+        "gemini-" + "embedding-001",
+        "google " + "import genai",
+        "genai." + "Client",
+        "embed_" + "content",
+        "0.15 per million",
+    )
+    for token in forbidden:
+        assert token not in src
+
+
+def test_embed_text_uses_built_in_local_ollama_backend(monkeypatch):
+    """Default path (no mocks/hooks) calls local Ollama /api/embed without any paid API."""
+    calls = []
+
+    class Resp:
+        status_code = 200
+
+        def json(self):
+            return {"embeddings": [[1.0, 0.0, 0.0] for _ in calls[-1]["input"]]}
+
+        def raise_for_status(self):
+            pass
+
+    monkeypatch.setenv("OLLAMA_HOST", "http://localhost:11434")
+
+    def fake_post(url, json=None, timeout=None, **kwargs):
+        calls.append({"url": url, "input": json["input"], "model": json["model"], "kwargs": kwargs})
+        return Resp()
+
+    with mock.patch.dict(os.environ, {"LEAGUE_MEMORY_MODEL": "qwen3-embedding:0.6b"}):
+        with mock.patch.object(league_memory, "_MOCK_EMBEDDER", None), \
+                mock.patch.object(league_memory, "_LOCAL_EMBEDDER", None), \
+                mock.patch("newsroom.local_embeddings.requests.post", side_effect=fake_post):
+            single = embed_text("hello", model="qwen3-embedding:0.6b")
+            batch = embed_text(["a", "b"], model="qwen3-embedding:0.6b")
+    assert single == [1.0, 0.0, 0.0]
+    assert batch == [[1.0, 0.0, 0.0], [1.0, 0.0, 0.0]]
+    assert calls[0]["url"] == "http://localhost:11434/api/embed"
+    assert calls[0]["model"] == "qwen3-embedding:0.6b"
+    assert calls[0]["input"] == ["hello"]
+    assert calls[1]["input"] == ["a", "b"]
+    assert "headers" not in calls[0]["kwargs"] and "auth" not in calls[0]["kwargs"]
+
+
+def test_embed_text_local_unavailable_fails_closed_clearly():
+    """Missing local Ollama raises a clear local-embedding error; no paid API fallback."""
+    with mock.patch.object(league_memory, "_MOCK_EMBEDDER", None), \
+            mock.patch.object(league_memory, "_LOCAL_EMBEDDER", None), \
+            mock.patch(
+                "newsroom.local_embeddings.requests.post",
+                side_effect=requests.exceptions.ConnectionError("connection refused"),
+            ) as post:
+        with pytest.raises(local_embeddings.LocalEmbeddingError) as excinfo:
+            embed_text("hello", model="qwen3-embedding:0.6b")
+    assert post.call_count == 1
+    message = str(excinfo.value)
+    assert "local embedding unavailable" in message
+    assert "Ollama" in message
+    assert "qwen3-embedding:0.6b" in message
+
+
+def test_no_local_backend_error_ignores_env_keys():
+    """Even with old paid-API key env vars set, only local Ollama is tried and it fails closed."""
+    key_a = "GEMINI_" + "API_KEY"
+    key_b = "GOOGLE_" + "API_KEY"
+    with mock.patch.dict(os.environ, {key_a: "stale-key", key_b: "stale-key"}), \
+            mock.patch.object(league_memory, "_MOCK_EMBEDDER", None), \
+            mock.patch.object(league_memory, "_LOCAL_EMBEDDER", None), \
+            mock.patch(
+                "newsroom.local_embeddings.requests.post",
+                side_effect=requests.exceptions.ConnectionError("refused"),
+            ):
+        with pytest.raises(RuntimeError) as excinfo:
+            embed_text(["one", "two"])
+    text = str(excinfo.value)
+    assert "local embedding unavailable" in text
+    assert key_a not in text and key_b not in text
+
+
+# ------------------------------------------------------------------ Offline Dimension Filter / Dry-run Tests ----
+
+class _EmptyCursor:
+    """Fake cursor answering every index query with an empty result set."""
+
+    def __init__(self):
+        self.result = []
+        self.executed = []
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def execute(self, sql, params=None):
+        self.executed.append((sql, params))
+        self.result = []
+        return self
+
+    def fetchone(self):
+        return self.result[0] if self.result else None
+
+    def fetchall(self):
+        return list(self.result)
+
+
+class _EmptyConn:
+    def __init__(self):
+        self.cur = _EmptyCursor()
+        self.closed = False
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def cursor(self):
+        return self.cur
+
+    def commit(self):
+        pass
+
+    def close(self):
+        self.closed = True
+
+
+class _RowsCursor(_EmptyCursor):
+    def __init__(self, rows):
+        super().__init__()
+        self.rows = rows
+
+    def execute(self, sql, params=None):
+        self.executed.append((sql, params))
+        if "to_regclass" in sql:
+            self.result = [(True,)]
+        elif "FROM league_memory" in sql:
+            self.result = list(self.rows)
+        else:
+            self.result = []
+        return self
+
+
+class _RowsConn(_EmptyConn):
+    def __init__(self, rows):
+        super().__init__()
+        self.cur = _RowsCursor(rows)
+
+    def cursor(self):
+        return self.cur
+
+
+def _memory_row(row_id, source_id, embedding, text):
+    return (
+        row_id,
+        "news_feed",
+        source_id,
+        2035,
+        10,
+        ["CAR"],
+        [],
+        text,
+        embedding,
+    )
+
+
+def test_search_filters_legacy_dimension_and_ranks_local_vectors_offline():
+    """Old paid-API 3072-dim-style rows are skipped; local-dimension rows rank by cosine."""
+    rows = [
+        _memory_row(1, 1, [1.0, 0.0, 0.0, 0.0], "[2035 Week 10] Legacy old-dim row\nBy A\nOld"),
+        _memory_row(2, 2, [1.0, 0.0, 0.0], "[2035 Week 10] Local aligned row\nBy A\nSame"),
+        _memory_row(3, 3, [0.0, 1.0, 0.0], "[2035 Week 10] Local orthogonal row\nBy A\nOther"),
+    ]
+    res = search_league_memory(
+        query="local query",
+        conn=_RowsConn(rows),
+        embedder=lambda q: [1.0, 0.0, 0.0],
+        model="qwen3-embedding:0.6b",
+        top_k=5,
+    )
+    assert [r["source_id"] for r in res] == [2, 3]
+    assert res[0]["similarity_score"] == 1.0
+    assert res[1]["similarity_score"] == 0.0
+    assert "Legacy old-dim row" not in [r["headline"] for r in res]
+
+    # Query whose dimension matches no row returns [] (dimension filter).
+    res_none = search_league_memory(
+        query="local query",
+        conn=_RowsConn(rows),
+        embedder=lambda q: [1.0, 0.0],
+        model="qwen3-embedding:0.6b",
+        top_k=5,
+    )
+    assert res_none == []
+
+
+def test_search_uses_local_ollama_embedding_for_query_offline(monkeypatch):
+    rows = [
+        _memory_row(1, 1, [1.0, 0.0, 0.0], "[2035 Week 10] Local row\nBy A\nSame"),
+    ]
+    monkeypatch.setenv("OLLAMA_HOST", "http://localhost:11434")
+
+    class Resp:
+        status_code = 200
+
+        def json(self):
+            return {"embeddings": [[1.0, 0.0, 0.0]]}
+
+        def raise_for_status(self):
+            pass
+
+    with mock.patch.object(league_memory, "_MOCK_EMBEDDER", None), \
+            mock.patch.object(league_memory, "_LOCAL_EMBEDDER", None), \
+            mock.patch("newsroom.local_embeddings.requests.post", return_value=Resp()) as post:
+        res = search_league_memory(
+            query="Panthers comeback",
+            conn=_RowsConn(rows),
+            model="qwen3-embedding:0.6b",
+        )
+    assert len(res) == 1
+    assert res[0]["source_id"] == 1
+    assert res[0]["similarity_score"] == 1.0
+    url = post.call_args.args[0]
+    assert url == "http://localhost:11434/api/embed"
+
+
+def test_index_corpus_dry_run_reports_local_model_and_zero_cost(capsys):
+    conn = _EmptyConn()
+    report = index_corpus(
+        conn=conn,
+        model="qwen3-embedding:0.6b",
+        commit=False,
+        dry_run=True,
+    )
+    out = capsys.readouterr().out
+    assert report["committed"] is False
+    assert report["indexed_count"] == 0
+    assert report["est_cost_usd"] == 0.0
+    assert report["model"] == "qwen3-embedding:0.6b"
+    assert report["backend"] == "local-ollama"
+    assert "qwen3-embedding:0.6b" in out
+    assert "local Ollama" in out
+    assert "$0.00" in out
+    assert "no API spend" in out
+    assert "gemini" not in out.lower()
+    assert "0.15" not in out
+    assert conn.closed is False
+
+
+def test_cli_help_shows_local_model_and_no_paid_provider(capsys):
+    for argv in (
+        ["league_memory", "--help"],
+        ["league_memory", "index", "--help"],
+        ["league_memory", "search", "--help"],
+    ):
+        with mock.patch.object(sys, "argv", argv):
+            with pytest.raises(SystemExit):
+                league_memory.main()
+        out = capsys.readouterr().out
+        assert local_embeddings.DEFAULT_MODEL in out
+        assert "local" in out.lower()
+        assert "gemini" not in out.lower()
+
+
+def test_cli_index_dry_run_shows_local_model_and_zero_cost(capsys):
+    fake_conn = _EmptyConn()
+    with mock.patch.object(sys, "argv", ["league_memory", "index", "--dry-run", "--model", "qwen3-embedding:0.6b"]):
+        with mock.patch("newsroom.league_memory.psycopg.connect", return_value=fake_conn) as connect:
+            league_memory.main()
+    out = capsys.readouterr().out
+    assert connect.call_count == 1
+    assert "qwen3-embedding:0.6b" in out
+    assert "local Ollama" in out
+    assert "$0.00" in out
+    assert "no API spend" in out
+    assert "gemini" not in out.lower()
