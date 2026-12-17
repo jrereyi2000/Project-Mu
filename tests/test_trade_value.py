@@ -307,9 +307,19 @@ class _Info:
 
 
 class _Cur:
-    """A connection stand-in whose database name is what `is_tuning_cur` reads (no queries are made)."""
-    def __init__(self, dbname):
+    """A connection stand-in whose database name is what `is_tuning_cur` reads; execute/fetchone answer the
+    actual_pick-history guard's read-only EXISTS query."""
+    def __init__(self, dbname, actual_picks=False):
         self.connection = type("C", (), {"info": _Info(dbname)})()
+        self.actual_picks = actual_picks
+        self._last = ""
+
+    def execute(self, sql, params=None):
+        self._last = sql
+
+    def fetchone(self):
+        assert "actual_pick" in self._last and "draft_prospects" in self._last
+        return (self.actual_picks,)
 
 
 def test_no_draft_class_gives_the_stored_prior_curve_not_zeros():
@@ -344,17 +354,39 @@ def test_a_class_with_actual_picks_keeps_exactly_the_curve_it_had():
         assert gated == plain
 
 
-def test_fits_from_db_falls_back_only_on_a_tuning_database(monkeypatch):
-    """The prior curve is tuning-only (M-4705 F1; JR's Q2 is still open), so a live league with no actual picks keeps
-    today's curve byte for byte."""
+def test_fits_from_db_uses_the_prior_curve_on_a_live_fresh_database(monkeypatch):
+    """T-32 / JR decision 2026-12-16: the fresh canonical franchise's first live offseason has no actual_pick rows,
+    so a live/fresh database now uses the stored prior curve instead of the flat zero curve (the 40-44 vs 45-84
+    trade-volume collapse). Tuning gets the identical prior curve shape, no slot is zero and prices stay ordered."""
     monkeypatch.setattr(tv, "league_caps", lambda cur: {2026: 255_400_000})
     monkeypatch.setattr(tv, "read_fit_rows", lambda cur, season, caps=None: (market_rows(), aging_pairs(), []))
     live = tv.fits_from_db(_Cur("madden_mu2026"), 2026)
     tuned = tv.fits_from_db(_Cur("madden_tune_builder_215"), 2026)
-    assert live["pick"]["value"][0] < 10_000 and len(set(round(v, 6) for v in live["pick"]["value"])) == 1
-    assert tuned["pick"]["value"][0] > 1_000_000
-    assert tuned["pick"]["value"] == tv.prior_pick_curve(tuned["market"], 255_400_000)["value"]
+    assert live["pick"]["value"] == tv.prior_pick_curve(live["market"], 255_400_000)["value"]
+    assert live["pick"] == tuned["pick"]                       # same stored prior curve shape for both
+    vals = live["pick"]["value"]
+    assert min(vals) > 0                                       # no zero-valued picks anywhere in the curve
+    assert all(vals[i] >= vals[i + 1] for i in range(len(vals) - 1))
+    assert vals[0] > vals[31] > vals[63] > vals[127] > vals[255]   # real pick pricing, not a flat distortion
+    assert vals[0] > 1_000_000 and vals[0] > vals[-1] * 5
 
+
+def test_fits_from_db_fits_actual_once_actual_picks_exist(monkeypatch):
+    """Once any actual_pick exists the fit uses the actual class exactly as before, on live and tuning alike."""
+    monkeypatch.setattr(tv, "league_caps", lambda cur: {2030: 401_400_000})
     monkeypatch.setattr(tv, "read_fit_rows", lambda cur, season, caps=None: (market_rows(), aging_pairs(), draft_rows()))
-    assert tv.fits_from_db(_Cur("madden_tune_builder_215"), 2026)["pick"] == \
-        build_fits(market_rows(), aging_pairs(), draft_rows())["pick"]
+    expected = build_fits(market_rows(), aging_pairs(), draft_rows())["pick"]
+    assert tv.fits_from_db(_Cur("madden_mu2026", actual_picks=True), 2030)["pick"] == expected
+    assert tv.fits_from_db(_Cur("madden_tune_builder_215", actual_picks=True), 2030)["pick"] == expected
+
+
+def test_the_prior_guard_does_not_apply_once_any_actual_pick_row_exists(monkeypatch):
+    """The guard is 'no actual_pick history in the database at all': even if the fitted rows for the target season
+    are empty, an existing actual_pick row keeps the live parent curve. Tuning keeps its previous rule unchanged."""
+    monkeypatch.setattr(tv, "league_caps", lambda cur: {2026: 255_400_000})
+    monkeypatch.setattr(tv, "read_fit_rows", lambda cur, season, caps=None: (market_rows(), aging_pairs(), []))
+    live = tv.fits_from_db(_Cur("madden_mu2026", actual_picks=True), 2026)
+    assert live["pick"]["value"][0] < 10_000 and len(set(round(v, 6) for v in live["pick"]["value"])) == 1
+    tuned = tv.fits_from_db(_Cur("madden_tune_builder_215", actual_picks=True), 2026)
+    assert tuned["pick"]["value"][0] > 1_000_000               # tuning behavior unchanged
+    assert tuned["pick"]["value"] == tv.prior_pick_curve(tuned["market"], 255_400_000)["value"]

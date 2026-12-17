@@ -380,15 +380,22 @@ movement is applied between passes offline, so this is generation volume - an up
    `fit_pick_curve`: `PRIOR_PICK_OVR` holds its OVR as segments by overall pick and `PRIOR_PICK_HIT_SHARE` its
    year-1 rookie hits as a **share of that season's cap**, so a smaller-cap league scales them (2026's cap is
    ≈0.85× 2029's). `fits_from_db(cur, season, prior=None)` uses it only when **no class in the database has actual
-   picks** and only on a **tuning database** (`is_tuning_cur`, the same gate every tuned constant reads): a live
-   league keeps today's curve byte for byte (audit Q2 is still open for JR), and a full or a partial class fits
-   exactly as before. `build_fits(..., prior=..., cap=...)` exposes the same switch to tests.
+   picks**; a full or a partial class fits exactly as before. **T-32 / JR decision 2026-12-16:** the prior curve is
+   no longer tuning-only — a **live/fresh database** also uses it while no `actual_pick` row exists anywhere in
+   `draft_prospects` (`_has_actual_pick_history`, a read-only `EXISTS` guard that fails closed), so the fresh
+   canonical franchise's first live offseason does not repeat the 40–44 vs 45–84 collapse. Tuning databases keep
+   their previous rule unchanged (prior whenever no fitted class has actual picks); once any `actual_pick` exists
+   the live and tuning fits both use the actual class as before. `build_fits(..., prior=..., cap=...)` exposes the
+   same switch to tests. `tests/test_trade_value.py` pins live-fresh prior use, fitted-actual use once actuals
+   exist, tuning unchanged, the guard rejecting a DB with an actual_pick row even when the fitted rows are empty,
+   and no zero/distorted pick pricing (every slot > 0, ordered p1 > p32 > p64 > p128 > p256).
 
    | fresh p5loop 2026 clone, no actual picks | pick 1 | 32 | 64 | 128 | 256 |
    |---|---:|---:|---:|---:|---:|
    | before (parent, live and tuning alike) | $0.00M | $0.00M | $0.00M | $0.00M | $0.00M |
-   | **tuning clone, after** | **$13.10M** | **$12.28M** | **$7.03M** | **$3.85M** | **$0.80M** |
-   | live-named clone, after (the gate holds) | $0.00M | $0.00M | $0.00M | $0.00M | $0.00M |
+   | **tuning clone, after (builder-215)** | **$13.10M** | **$12.28M** | **$7.03M** | **$3.85M** | **$0.80M** |
+   | live-named clone, before T-32 (old gate holds) | $0.00M | $0.00M | $0.00M | $0.00M | $0.00M |
+   | **live/fresh no actual_pick, after T-32** | same prior curve (unit-tested; same `prior_pick_curve` shape) | | | | |
 
    (OVR after: 75.1 / 73.0 / 69.8 / 67.1 / 61.0 at those slots.) Moved-method season totals on one clone, the walk's
    own order, four seeds (shipped/a/b/c):
@@ -403,11 +410,21 @@ movement is applied between passes offline, so this is generation volume - an up
    reproduces it (the values above are within a few per cent pick by pick). One-sided deals stay 0 in every seed. The
    walk's real order on the filled base (`realpipe.py`, shipped constants) gives **45 stage + 9 draft-day = 54**, the
    four expiries all draft-day pick depth, and decision_compare's own reading on the clone counts 54 for 2029. Live
-   and in-season are untouched: live offseason digest `29b03a1ef22c946e` / builder formula `828180ee934f8e7c` (21
-   rows, 24 talks, 11 executed), live draft-day cap 3, and 2028 week 7 `27f813559580a87b` with 0 constructed-package
-   calls. Tests (`tests/test_trade_value.py`): no class gives a non-zero, non-increasing curve; a full class and a
-   partial one keep exactly their curve; `fits_from_db` falls back only on a tuning database, and a live-named
-   database with no actual picks keeps the zero curve.
+   databases **with actual_pick history** and in-season are untouched by T-32: live offseason digest
+   `29b03a1ef22c946e` / builder formula `828180ee934f8e7c` (21 rows, 24 talks, 11 executed) and 2028 week 7
+   `27f813559580a87b` with 0 constructed-package calls come from leagues with draft history; live draft-day cap 3 is
+   unchanged. (A live/fresh league with no actual_pick rows intentionally changes from the zero curve to the prior
+   curve, which is the T-32 fix.) **F4 staged cap reservation** landed on main in `c7f89d5e` (reserve approved
+   unwritten deals within a stage, tuning offseason/draft-day only) and `ad3a4c9e` (release each expired reservation
+   inside `recheck_open`, close test gaps); audit-cp's recheck of `ad3a4c9e` is **CLOSED** (M-4744), nothing left
+   open from M-4705/M-4718/M-4735. **Negative-value pick dumps** were rechecked for T-32: `constructed_packages`
+   still does not try a token late pick as the only return for a negative-value veteran (`variants` adds the
+   single-pick return only when `gap_to_core > 0`, and an empty `sentv` is dropped by the F1-R1 guard; a probe of
+   negative-value veterans returned 0 such packages). That remains out of scope per JR's ruling recorded in
+   M-4679 (widen the acceptance bars ahead of a token late pick) — no code change; reported as a remaining gap.
+   Tests (`tests/test_trade_value.py`): no class gives a non-zero, non-increasing curve; a full class and a partial
+   one keep exactly their curve; `fits_from_db` uses the prior curve on a live-fresh and tuning database with no
+   actual picks, fits actual once any `actual_pick` exists, and tuning behavior is unchanged.
 
 ## 6. Free agency and the "other" churn (A5's side of the handoff)
 
