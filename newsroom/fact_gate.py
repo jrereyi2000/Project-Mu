@@ -207,29 +207,21 @@ def resolve_model(model: str | None = None) -> str:
             or DEFAULT_MODEL)
 
 
-def _env(name: str) -> str | None:
-    """Read an environment variable, then the repo's .env (as `go_transport` does)."""
-    value = os.environ.get(name)
-    if value:
-        return value
-    try:
-        from pipeline.notify import env
-        return env(name) or None
-    except Exception:
-        return None
-
-
 def client_for_model(model: str):
-    """(client, error). Go models use the Go Google-compatible transport; Gemini gets its own key."""
+    """(client, error). OpenCode Go model ids use the Go transport; every other id is refused.
+
+    The checker is Go-only: `go_client` authenticates with OPENCODE_GO_API_KEY and carries the
+    per-request timeout/retry policy. A retired Gemini-family id or another non-Go id is refused
+    here without building any Google-endpoint client or reading a Google API key.
+    """
+    from newsroom.tool_loop.go_transport import go_client, is_go_model
+    if not is_go_model(model):
+        return None, (
+            f"Unsupported model for the OpenCode Go transport: {model!r}. "
+            "Only OpenCode Go model ids are served (Gemini-family ids are retired)."
+        )
     try:
-        from newsroom.tool_loop.go_transport import go_client, is_go_model
-        if is_go_model(model):
-            return go_client(label="fact_gate"), None
-        api_key = _env("GEMINI_API_KEY")
-        if not api_key:
-            return None, "GEMINI_API_KEY is not set"
-        from newsroom import media_guard
-        return media_guard.gemini_client(api_key), None      # per-request timeout (P8-17)
+        return go_client(label="fact_gate"), None
     except Exception as exc:
         return None, f"{type(exc).__name__}: {exc}"
 
@@ -731,6 +723,7 @@ def ask_checker(client, model: str, prompt: str, max_claims: int = MAX_CLAIMS,
     the parsed answer, or None. Transport and SDK errors propagate; `check` swallows them (the CLI
     prints them).
     """
+    # google.genai.types are the Go SDK's request-config types (D1: Go transport only).
     from google.genai import types
 
     config = types.GenerateContentConfig(

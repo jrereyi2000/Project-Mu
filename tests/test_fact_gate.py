@@ -567,6 +567,27 @@ def test_rewrite_prompt_names_every_contradiction_and_forbids_new_claims():
     assert fact_gate.rewrite_prompt(only_contradicted) == prompt
 
 
+def test_client_for_model_is_go_only(monkeypatch):
+    """The checker client is the Go transport for a Go id; a retired id is refused, never sent to Google."""
+    from unittest import mock
+    from newsroom.tool_loop import go_transport
+    monkeypatch.setattr(go_transport, "go_client", lambda **kw: "go-client")
+    assert fact_gate.client_for_model("deepseek-v4.1-flash") == ("go-client", None)
+    with mock.patch("google.genai.Client", side_effect=AssertionError("a Google client was built")):
+        client, error = fact_gate.client_for_model("gemini-3.8-flash")
+    assert client is None and "OpenCode Go" in error
+
+
+def test_client_for_model_missing_go_key_reports_go_error(monkeypatch):
+    from unittest import mock
+    from newsroom.tool_loop import go_transport
+    monkeypatch.setattr(go_transport, "go_api_key", lambda: None)
+    with mock.patch.dict("os.environ", {}, clear=True), \
+            mock.patch("google.genai.Client", side_effect=AssertionError("a Google client was built")):
+        client, error = fact_gate.client_for_model("deepseek-v4.1-flash")
+    assert client is None and "OPENCODE_GO_API_KEY" in error
+
+
 # ---------------------------------------------------------------- a checker outage never raises
 
 def test_no_checker_returns_skipped(monkeypatch):

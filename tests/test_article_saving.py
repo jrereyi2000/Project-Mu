@@ -28,6 +28,8 @@ class ArticleSavingTests(unittest.TestCase):
         self.sd.debug_mode = False
         self.sd.db = mock.Mock(db_conn_info="stub")
         self.sd.entity_tagger = mock.Mock()
+        self.sd.tools_for = lambda article_type=None: []
+        self.sd._ballot_brief = lambda *a, **k: None
 
     def run_agent(self, **kwargs):
         with mock.patch.object(self.module.psycopg, "connect") as connect:
@@ -35,42 +37,43 @@ class ArticleSavingTests(unittest.TestCase):
         return res, connect
 
     def test_mock_output_is_never_saved(self):
-        self.sd.api_key = "key"
         res, connect = self.run_agent(live=False, save_to_db=True)
         connect.assert_not_called()
         self.assertIsNone(res["article_id"])
 
-    def test_missing_api_key_is_not_saved(self):
-        """P8-06a: the writer default is a Go id, so "no key" now means the Go route's key. A Gemini route
-        still names GEMINI_API_KEY, whichever Go default the desk carries."""
-        self.sd.api_key = None
+    def test_a_gemini_model_is_rejected_and_not_saved(self):
+        """A retired Gemini id is refused with a Go-only failure; no Google client is built and nothing is saved."""
         with mock.patch("newsroom.tool_loop.go_transport.go_client",
-                        side_effect=ValueError("OPENCODE_GO_API_KEY is not set")):
+                        side_effect=AssertionError("a Go client was built for a retired id")), \
+                mock.patch("google.genai.Client", side_effect=AssertionError("a Google client was built")):
             res, connect = self.run_agent(live=True, save_to_db=True, model="gemini-3.8-flash")
         connect.assert_not_called()
-        self.assertEqual(res["error"], "missing GEMINI_API_KEY")
+        self.assertIsNone(res["article_id"])
+        self.assertIn("Go model required", res["error"])
+        self.assertIn("gemini-3.8-flash", res["error"])
 
     def test_missing_go_key_is_not_saved(self):
         """The default writer is `glm-5.3-flash` (D3): with no Go key its own error is reported and nothing is
-        saved, and no Gemini client is built for it."""
-        self.sd.api_key = "a-gemini-key-that-must-not-authenticate-a-go-call"
+        saved, and no Google API key can stand in for it."""
         with mock.patch("newsroom.tool_loop.go_transport.go_client",
-                        side_effect=ValueError("OPENCODE_GO_API_KEY is not set")):
+                        side_effect=ValueError("OPENCODE_GO_API_KEY is not set")), \
+                mock.patch("google.genai.Client", side_effect=AssertionError("a Google client was built")):
             res, connect = self.run_agent(live=True, save_to_db=True)
         connect.assert_not_called()
         self.assertIsNone(res["article_id"])
         self.assertIn("OPENCODE_GO_API_KEY", res["error"])
+        self.assertIn("Go client unavailable", res["error"])
 
-    def test_gemini_exception_is_not_saved(self):
-        """A Gemini-named writer reports Gemini's own failure (audit-c1 F1b): without the explicit id this test
-        ran the default Go writer, so with no Go key it asserted a Go error on a test named for Gemini."""
-        self.sd.api_key = "key"
-        self.sd.tools = []
-        genai = mock.Mock(Client=mock.Mock(side_effect=RuntimeError("quota")))
-        with mock.patch.dict("sys.modules", {"google": mock.Mock(genai=genai), "google.genai": genai}):
-            res, connect = self.run_agent(live=True, save_to_db=True, model="gemini-3.8-flash")
+    def test_a_model_exception_is_not_saved(self):
+        """A Go writer call that raises reports a Go-model error and saves nothing (no paid fallback)."""
+        client = mock.Mock()
+        client.chats.create.side_effect = RuntimeError("quota")
+        with mock.patch("newsroom.tool_loop.go_transport.go_client", return_value=client):
+            res, connect = self.run_agent(live=True, save_to_db=True)
         connect.assert_not_called()
+        self.assertIsNone(res["article_id"])
         self.assertIn("quota", res["error"])
+        self.assertIn("Go model error", res["error"])
 
 
 if __name__ == "__main__":

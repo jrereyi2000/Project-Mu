@@ -285,7 +285,8 @@ def main():
     parser.add_argument("--dry-run", action="store_true", help="Preview manifest & compilation without DB mutations or live LLM calls")
     parser.add_argument("--only", choices=["super_bowl", "coaching", "signings", "draft"], help="Run only a specific sub-event")
     parser.add_argument("--force", action="store_true", help="Overwrite existing Week 24 articles in news_feed")
-    parser.add_argument("--model", default=DEFAULT_WRITER_MODEL, help="Gemini model to use for live execution")
+    parser.add_argument("--model", default=DEFAULT_WRITER_MODEL,
+                        help="OpenCode Go model id to use for live execution (default: %(default)s)")
 
     args = parser.parse_args()
 

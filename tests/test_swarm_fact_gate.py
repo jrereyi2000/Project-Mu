@@ -1,6 +1,6 @@
 """The write-time fact gate wired into `_execute_agent`, its storage and the weekly notice line.
 
-Offline: the writer runs on the fake google-genai client from tests/test_swarm_capture.py, the checker is a
+Offline: the writer runs on the fake Go-transport client from tests/test_swarm_capture.py, the checker is a
 patched `newsroom.swarm_dispatcher.fact_gate.check`, and the save path talks to a FakeConn/FakeCursor.
 
 Run: pytest -m "not integration" tests/test_swarm_fact_gate.py
@@ -437,7 +437,7 @@ def test_an_unmigrated_database_is_gated_log_only_and_never_rewritten(capsys):
 
 def test_the_checker_is_never_handed_the_writers_client_or_model():
     """R5a F1, as landed in 45e58d1: the checker builds its own client for FACT_GATE_MODEL, so the
-    writer's client is not billed for it and a Gemini writer is not silently 'skipped'."""
+    writer's client is not billed for it and the writer's Go model is not silently 'skipped'."""
     dispatcher, conn = _saving_dispatcher(columns=True)
     client = _Client(["a draft"])
     with mock.patch("newsroom.swarm_dispatcher.fact_gate.check", return_value=_gate(0)) as check:

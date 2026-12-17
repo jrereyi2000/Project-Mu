@@ -793,29 +793,11 @@ class EntityTaggingService:
 
 class SwarmDispatcher:
     def __init__(self, api_key: str = None, debug_mode: bool = True):
+        # `api_key` is accepted for caller compatibility only and ignored: the writer runs on the OpenCode Go
+        # transport (OPENCODE_GO_API_KEY) and no Google API key is loaded or read.
+        del api_key
         self.db = DatabaseHandler()
         self.debug_mode = debug_mode
-        self.api_key = api_key or os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
-        if not self.api_key:
-            # Check for local or user .env files if any
-            for env_path in [
-                os.path.join(PROJECT_ROOT, ".env"),
-                os.path.expanduser("~/Downloads/.env"),
-                os.path.expanduser("~/Documents/.env"),
-            ]:
-                if os.path.exists(env_path):
-                    try:
-                        with open(env_path, "r") as ef:
-                            for line in ef:
-                                line = line.strip()
-                                if line.startswith("GEMINI_API_KEY=") or line.startswith("GOOGLE_API_KEY="):
-                                    self.api_key = line.split("=", 1)[1].strip().strip('"').strip("'")
-                                    if self.api_key:
-                                        break
-                    except Exception:
-                        pass
-                if self.api_key:
-                    break
 
         # Writer personas (newsroom/personas.py renders one per piece; ARTICLE habits live in each persona's formats)
         self.personas_data = persona_lib.load_personas(os.path.join(CONFIG_DIR, "agent_personas.json"))
@@ -1547,8 +1529,8 @@ If you need specific stats, use your database tools before producing your final 
         `client` and `capture` exist for model comparison (tools/article_model_compare.py); every
         existing caller leaves them None and nothing changes.
 
-        - `client`: a ready `google-genai` client (e.g. newsroom.tool_loop.go_transport.go_client())
-          used instead of one built from `self.api_key`.
+        - `client`: a ready Go-transport `google-genai` client (e.g.
+          newsroom.tool_loop.go_transport.go_client()) used instead of one built from go_client().
         - `capture`: a dict filled in place with `text`, `failure_reason`, `tool_calls`,
           `rewrites` and `usage_calls`. A capture run **never** writes `llm_usage`: the caller
           records the tokens itself.
@@ -1602,38 +1584,36 @@ If you need specific stats, use your database tools before producing your final 
         fact_gate_payload = None
 
         # Writer tools (newsroom/db_tools.py) read this article's season and hide results from its publication
-        # week onward. Gemini runs the tools on this thread, so the context covers every tool call below.
+        # week onward. The Go AFC loop runs the tools on this thread, so the context covers every tool call below.
         run_ctx_token = set_article_context(season, week)
 
         # Call the model if live mode is active. A Go model id (the default writer) runs through OpenCode
-        # Go's Google-compatible transport, so it needs OPENCODE_GO_API_KEY rather than GEMINI_API_KEY.
+        # Go's Google-compatible transport and needs OPENCODE_GO_API_KEY; a retired or unknown id is refused
+        # with a Go-only failure, never a Google-endpoint client or key.
         if live:
             if client is None:
                 from newsroom.tool_loop.go_transport import go_client, is_go_model
-                if is_go_model(model):
+                if not is_go_model(model):
+                    reason = (f"unsupported model {model!r}: only OpenCode Go model ids are served "
+                              "(Gemini-family ids are retired)")
+                    print(f"\n⚠️  [GO LIVE CALL SKIPPED]: {reason}")
+                    failure_reason = f"Go model required: {reason}"
+                    generated_text = f"[{ctype}] Go execution skipped: {reason}"
+                else:
                     try:
                         client = go_client(label="swarm_dispatcher")
                     except Exception as exc:
                         print(f"\n⚠️  [GO LIVE CALL SKIPPED]: {exc}")
                         failure_reason = f"Go client unavailable: {exc}"
                         generated_text = f"[{ctype}] Go execution skipped: {exc}"
-            if client is None and not self.api_key:
-                print("\n⚠️  [GEMINI LIVE CALL SKIPPED]: GEMINI_API_KEY environment variable is not set.")
-                print("   Set it via: export GEMINI_API_KEY=\"your_key\" or pass --api-key YOUR_KEY")
-                failure_reason = "missing GEMINI_API_KEY"
-                generated_text = f"[{ctype}] Gemini execution skipped: Missing GEMINI_API_KEY."
             if failure_reason is None:
                 print(f"\n🚀 Sending prompt to {model} with Autonomous Database Tools...")
                 usage = None
                 try:
+                    # google.genai.types are the Go SDK's AFC chat types (D1: Go transport only).
                     from google.genai import types
                     from db.llm_usage import UsageMeter
 
-                    if client is None:
-                        # A per-request timeout: google-genai passes HttpOptions.timeout to httpx, and with none
-                        # set a stalled response blocks this worker for ever with no log line and no llm_usage
-                        # row (P8-17, newsroom/media_guard.py).
-                        client = media_guard.gemini_client(self.api_key)
                     usage = UsageMeter(client)          # every call, the tool loop's included -> llm_usage
 
                     # media_voters active: the panel's ballots decide the results now, and the writer is handed
@@ -1643,9 +1623,9 @@ If you need specific stats, use your database tools before producing your final 
                         compiled_prompt = dict(compiled_prompt, task_instruction=(
                             compiled_prompt["task_instruction"] + "\n\n" + ballot["text"]))
 
-                    # Prepare raw functions with logging wrappers for Gemini AFC (preserving parameter signatures)
+                    # Prepare raw functions with logging wrappers for the Go AFC loop (preserving signatures)
                     tool_call_counts = collections.defaultdict(int)
-                    tools_for_gemini = []
+                    tools_for_chat = []
                     for t in self.tools_for(at_id):  # same tool set the prompt listed
                         fn = getattr(t, "func", t)
                         def make_wrapper(inner_fn):
@@ -1678,13 +1658,13 @@ If you need specific stats, use your database tools before producing your final 
                                         tool_trace.append(entry)
                                     return f"Tool Error: {ex}"
                             return tool_wrapper
-                        tools_for_gemini.append(make_wrapper(fn))
+                        tools_for_chat.append(make_wrapper(fn))
 
                     chat = client.chats.create(
                         model=model,
                         config=types.GenerateContentConfig(
                             system_instruction=compiled_prompt["system_instruction"],
-                            tools=tools_for_gemini,
+                            tools=tools_for_chat,
                             temperature=0.7,
                             automatic_function_calling=types.AutomaticFunctionCallingConfig(
                                 maximum_remote_calls=50
@@ -1850,11 +1830,11 @@ If you need specific stats, use your database tools before producing your final 
                     print(generated_text)
                     print("=" * 70 + "\n")
                 except Exception as e:
-                    print(f"\n❌ Error calling Gemini: {e}")
+                    print(f"\n❌ Error calling Go model: {e}")
                     import traceback
                     traceback.print_exc()
-                    failure_reason = f"Gemini error: {e}"
-                    generated_text = f"Error calling Gemini: {e}"
+                    failure_reason = f"Go model error: {e}"
+                    generated_text = f"Error calling Go model: {e}"
                 finally:
                     if usage is not None:
                         if capture is None:
@@ -2344,7 +2324,7 @@ If you need specific stats, use your database tools before producing your final 
                     n_preds = agent_memory.store_predictions(cur, agent_id, season, compiled_prompt.get("preview_week") or week,
                                                              article_id, preds)
                 conn.commit()
-                raw = agent_memory.gemini_text(self.api_key, model, agent_memory.takes_extraction_prompt(display, headline, text),
+                raw = agent_memory.memory_text(model, agent_memory.takes_extraction_prompt(display, headline, text),
                                                label=f"takes #{article_id}")
                 n_takes = agent_memory.store_takes(cur, agent_id, season, week, article_id,
                                                    agent_memory.parse_takes_json(raw), team_index)

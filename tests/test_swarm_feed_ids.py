@@ -1,7 +1,7 @@
 """`SwarmDispatcher` reserved ids: the INSERT branches, the plan functions)Skip and the
 dispatch wrappers' reserve-only-when-saving rule (plan U1).
 
-Offline: a fake google-genai client and a fake psycopg.connect.
+Offline: a fake Go-transport client and a fake psycopg.connect.
 Run: pytest -m "not integration" tests/test_swarm_feed_ids.py
 """
 import os
@@ -99,7 +99,7 @@ class _NoopTagger:
 
 def _dispatcher():
     from newsroom.swarm_dispatcher import SwarmDispatcher
-    disp = SwarmDispatcher(api_key="fake-key", debug_mode=False)
+    disp = SwarmDispatcher(debug_mode=False)
     disp.tools_for = lambda article_type=None: []
     disp._ballot_brief = lambda *a, **k: None
     disp.entity_tagger = _NoopTagger()

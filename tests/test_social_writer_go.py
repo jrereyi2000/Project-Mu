@@ -1,6 +1,6 @@
 """Agent Wire posts on OpenCode Go (GLM_5_3_UNIFICATION_PLAN U2, §2.2). No database, no API calls: each client is
 a fake shaped like the google-genai one (`.models.generate_content`; a response with `.text` and
-`.usage_metadata`).
+`.usage_metadata`). The writer is Go-only (or explicit local Ollama); retired paid ids are refused.
 
   pytest -m "not integration" tests/test_social_writer_go.py
 """
@@ -39,7 +39,7 @@ class _Models:
 
 
 class _FakeClient:
-    """A Gemini- or Go-shaped client: `.models.generate_content` returns the queued replies."""
+    """A Go-transport-shaped client: `.models.generate_content` returns the queued replies."""
 
     def __init__(self, replies):
         self.models = _Models(replies)
@@ -65,11 +65,10 @@ def _long(prefix="x"):
 
 # --------------------------------------------------------------------------------------------- client routing ---
 def test_a_go_model_id_uses_the_go_client(monkeypatch):
-    """A bare Go id builds its client through go_transport.go_client(), never a Gemini one."""
+    """A bare Go id builds its client through go_transport.go_client()."""
     _clean_env(monkeypatch)
     fake = _FakeClient([_post()])
     monkeypatch.setattr(go_transport, "go_client", lambda *a, **k: fake)
-    monkeypatch.setattr(SW, "load_api_key", lambda: None)         # a Go post needs no Gemini key at all
 
     out = SW.write_post(None, GO_MODEL, "sys", "prompt", assignment=voice_assignment())
 
@@ -79,40 +78,35 @@ def test_a_go_model_id_uses_the_go_client(monkeypatch):
     assert out["usage"] == {"input": 100, "cached": 0, "output": 20, "thinking": 5}
 
 
-def test_a_gemini_model_id_uses_the_gemini_client(monkeypatch):
-    """A gemini-* id keeps the caller's client and builds no Go client."""
-    _clean_env(monkeypatch)
-    fake = _FakeClient([_post()])
-    built = []
-    monkeypatch.setattr(go_transport, "go_client", lambda *a, **k: built.append(k) or _FakeClient([]))
-
-    out = SW.write_post(fake, "gemini-3.8-flash", "sys", "prompt", assignment=voice_assignment())
-
-    assert out["text"] == "Bills by a field goal"
-    assert fake.calls[0]["model"] == "gemini-3.8-flash"
-    assert built == []
-
-
-def test_an_explicit_gemini_provider_wins_over_a_go_id(monkeypatch):
-    """provider="gemini" is the rollback lever: the Go-looking id runs on the Gemini client it was given."""
+def test_a_gemini_model_id_is_rejected_without_building_a_client(monkeypatch):
+    """A retired Gemini id is refused, never sent to a Google client, even when one was handed in."""
     _clean_env(monkeypatch)
     fake = _FakeClient([_post()])
     monkeypatch.setattr(go_transport, "go_client", lambda *a, **k: pytest.fail("Go client built"))
+    with pytest.raises(ValueError, match="retired"):
+        SW.write_post(fake, "gemini-3.8-flash", "sys", "prompt", assignment=voice_assignment())
+    assert fake.calls == []
 
-    SW.write_post(fake, GO_MODEL, "sys", "prompt", provider="gemini", assignment=voice_assignment())
 
-    assert fake.calls[0]["model"] == GO_MODEL
+def test_an_explicit_gemini_provider_is_rejected(monkeypatch):
+    """provider="gemini" is retired: a clear refusal, no Go or Google client built."""
+    _clean_env(monkeypatch)
+    fake = _FakeClient([_post()])
+    monkeypatch.setattr(go_transport, "go_client", lambda *a, **k: pytest.fail("Go client built"))
+    with pytest.raises(ValueError, match="retired"):
+        SW.write_post(fake, GO_MODEL, "sys", "prompt", provider="gemini", assignment=voice_assignment())
+    assert fake.calls == []
 
 
-def test_a_go_model_does_not_use_the_gemini_client_it_was_handed(monkeypatch):
-    """social_model_compare passes one real Gemini client for every model: a Go id still goes to the Go client."""
+def test_a_go_model_does_not_use_a_non_go_client_it_was_handed(monkeypatch):
+    """A caller's real client pointed at another host is swapped for the Go one."""
     _clean_env(monkeypatch)
     from google import genai
-    gemini = genai.Client(api_key="fake-key")                    # a real Google-pointed client, never called here
+    other = genai.Client(api_key="fake-key")                     # a real non-Go-pointed client, never called here
     go = _FakeClient([_post(text="go wrote this")])
     monkeypatch.setattr(go_transport, "go_client", lambda *a, **k: go)
 
-    out = SW.write_post(gemini, GO_MODEL, "sys", "prompt", assignment=voice_assignment())
+    out = SW.write_post(other, GO_MODEL, "sys", "prompt", assignment=voice_assignment())
 
     assert out["text"] == "go wrote this"
     assert go.calls[0]["model"] == GO_MODEL
@@ -129,12 +123,12 @@ def test_an_injected_go_client_is_used_as_given(monkeypatch):
     assert out["text"] == "injected go text" and fake.calls[0]["model"] == GO_MODEL
 
 
-def test_a_go_model_never_needs_a_gemini_key(monkeypatch):
-    """With no Gemini key the Go path still runs: the Gemini key is never read."""
+def test_a_go_model_never_needs_a_google_key(monkeypatch):
+    """The Go path reads no Google API key: OPENCODE_GO_API_KEY alone authenticates the Go client."""
     _clean_env(monkeypatch)
     fake = _FakeClient([_post(text="go text")])
     monkeypatch.setattr(go_transport, "go_client", lambda *a, **k: fake)
-    monkeypatch.setattr(SW, "load_api_key", lambda: pytest.fail("asked for the Gemini key"))
+    monkeypatch.setattr(go_transport, "_env", lambda name: "oc_sk_test" if name == go_transport.GO_KEY_ENV else None)
 
     out = SW.write_post(None, "muse-spark-1.3-contributor", "sys", "p")
 
@@ -142,21 +136,21 @@ def test_a_go_model_never_needs_a_gemini_key(monkeypatch):
     assert fake.calls[0]["model"] == "muse-spark-1.3-contributor"
 
 
-def test_a_missing_go_key_raises_instead_of_writing_through_gemini(monkeypatch):
-    """No Go key: the transport's ValueError reaches the caller and no Gemini client is used."""
+def test_a_missing_go_key_raises_instead_of_writing_through_another_client(monkeypatch):
+    """No Go key: the transport's ValueError reaches the caller and no Google client is used."""
     _clean_env(monkeypatch)
     from google import genai
-    gemini = genai.Client(api_key="fake-key")                    # a real Gemini client, never used or called
+    other = genai.Client(api_key="fake-key")                     # a real non-Go client, never used or called
     monkeypatch.setattr(go_transport, "go_api_key", lambda: None)     # the real go_client(), with no key
     monkeypatch.setattr(go_transport, "_env", lambda name: None)
 
     with pytest.raises(ValueError, match="OPENCODE_GO_API_KEY"):
-        SW.write_post(gemini, GO_MODEL, "sys", "prompt", assignment=voice_assignment())
+        SW.write_post(other, GO_MODEL, "sys", "prompt", assignment=voice_assignment())
 
 
 # ---------------------------------------------------------------------------------------- same contract on Go ---
 def test_the_json_contract_parses_a_go_reply(monkeypatch):
-    """text/about/picks/calls resolve exactly as they do on a Gemini reply."""
+    """text/about/picks/calls resolve from the JSON contract on a Go reply."""
     _clean_env(monkeypatch)
     raw = _post(text="Bills by a field goal", about=[{"type": "team", "name": "Cowboys", "lean": -1}],
                 picks=[{"game": "BUF @ KC", "winner": "BUF", "score": None, "confidence": "lean"}],
@@ -174,7 +168,7 @@ def test_the_json_contract_parses_a_go_reply(monkeypatch):
 
 
 def test_an_over_280_character_go_reply_is_rewritten_once(monkeypatch):
-    """The one-rewrite pass runs on Go exactly as on Gemini, and the second call carries the ask."""
+    """The one-rewrite pass runs on Go, and the second call carries the ask."""
     _clean_env(monkeypatch)
     fake = _FakeClient([_post(text=_long()), _post(text="Chiefs by a field goal")])
     monkeypatch.setattr(go_transport, "go_client", lambda *a, **k: fake)
@@ -233,10 +227,10 @@ def test_social_model_env_selects_a_go_model():
 
 
 # ------------------------------------------------------------------------------------------- social_publish ---
-def test_the_desk_config_builds_the_go_client_with_no_gemini_key(monkeypatch):
+def test_the_desk_config_builds_the_go_client_with_no_google_key(monkeypatch):
     """P8-06a (D3): `social_desk.json`'s own `model` is the desk's Agent Wire default (a bare
     `run_social_week`/`run_team_social` with no model, and Agent Wire Local). It is a Go id, so it builds the
-    Go client and never reads `GEMINI_API_KEY`."""
+    Go client and reads no Google API key."""
     _clean_env(monkeypatch)
     cfg = SP.load_config()
     assert cfg["model"] == GO_MODEL and cfg["model_by_kind"] == {}
@@ -244,7 +238,6 @@ def test_the_desk_config_builds_the_go_client_with_no_gemini_key(monkeypatch):
     fake = _FakeClient([])
     built = []
     monkeypatch.setattr(go_transport, "go_client", lambda *a, **k: built.append(k) or fake)
-    monkeypatch.setattr(SP, "_gemini_client", lambda: pytest.fail("Gemini client built for the desk default"))
 
     assert SP._model_client(cfg["model"]) is fake
     assert len(built) == 1
@@ -255,15 +248,15 @@ def test_the_desk_config_builds_the_go_client_with_no_gemini_key(monkeypatch):
 
 
 def test_social_publish_builds_the_client_from_the_model(monkeypatch):
-    """A Go SOCIAL_MODEL gets the Go client; a gemini-* one gets the Gemini client."""
+    """A Go model gets the Go client; a retired Gemini id raises a clear error."""
     monkeypatch.setattr(go_transport, "go_client", lambda *a, **k: "go-client")
-    monkeypatch.setattr(SP, "_gemini_client", lambda: pytest.fail("Gemini client built for a Go model"))
     assert SP._model_client(GO_MODEL) == "go-client"
     assert SP._model_client("muse-spark-1.3-contributor") == "go-client"
 
-    monkeypatch.setattr(SP, "_gemini_client", lambda: "gemini-client")
-    assert SP._model_client("gemini-3.8-flash") == "gemini-client"
-    assert SP._model_client("gemini-3.8-flash:low") == "gemini-client"
+    with pytest.raises(ValueError, match="OpenCode Go"):
+        SP._model_client("gemini-3.8-flash")
+    with pytest.raises(ValueError, match="OpenCode Go"):
+        SP._model_client("gemini-3.8-flash:low")
 
 
 def test_the_writer_builds_the_go_client_when_none_is_injected(monkeypatch):
@@ -290,14 +283,17 @@ def test_a_go_post_reports_an_allowance_not_a_free_post(monkeypatch):
     assert "not $0" in SW.cost_note(GO_MODEL)
 
 
-def test_a_priced_gemini_post_carries_no_allowance_label():
-    assert SW.billing("gemini-3.8-flash") == "priced"
-    assert SW.cost_note("gemini-3.8-flash") == ""
-
-
-def test_an_unknown_gemini_model_is_unpriced_not_free():
-    assert SW.billing("gemini-9-ultra") == "unpriced"
-    assert SW.cost_note("gemini-9-ultra") == SW.UNPRICED_NOTE
+def test_billing_labels_only_allowance_local_or_unpriced():
+    """No paid per-token Gemini price rows remain: Go is an allowance, Ollama local, anything else unpriced."""
+    assert SW.PRICES == {}
+    assert SW.billing(GO_MODEL) == "allowance"
+    assert SW.cost_note(GO_MODEL) == SW.ALLOWANCE_NOTE
+    assert SW.billing("ollama:qwen2.5:14b") == "local"
+    assert SW.cost_note("ollama:qwen2.5:14b") == "local model (no charge)"
+    assert SW.billing("gemini-3.8-flash") == "unpriced"
+    assert SW.cost_note("gemini-3.8-flash") == SW.UNPRICED_NOTE
+    assert SW.billing("") == "unpriced"
+    assert SW.cost_note("") == SW.UNPRICED_NOTE
 
 
 def test_the_comment_line_names_the_allowance(monkeypatch):
@@ -308,9 +304,8 @@ def test_the_comment_line_names_the_allowance(monkeypatch):
     assert "Go allowance (not $0 free): 2 post(s)" in writer.cost_line()
 
 
-def test_the_model_comparison_labels_a_go_run_as_an_allowance():
-    from tools import social_model_compare as SMC
-    rows = [{"cost_usd": 0.0, "usage": {"input": 100, "output": 20, "thinking": 0}, "problems": []}] * 3
-
-    assert SMC.cost_text(GO_MODEL, rows) == f"{SW.ALLOWANCE_NOTE}, 3 posts"
-    assert SMC.cost_text("gemini-3.8-flash", [dict(rows[0], cost_usd=0.00012)]).startswith("$0.0001 total")
+def test_a_go_run_is_labelled_an_allowance_not_a_dollar_cost():
+    assert SW.billing(GO_MODEL) == "allowance"
+    assert SW.cost_note(GO_MODEL) == SW.ALLOWANCE_NOTE
+    assert SW.billing("") == "unpriced"
+    assert SW.cost_note("") == SW.UNPRICED_NOTE

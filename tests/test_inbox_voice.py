@@ -391,13 +391,18 @@ def test_default_llm_reads_inbox_model(monkeypatch):
     monkeypatch.setenv("INBOX_MODEL", "glm-5.3-flash")
     assert voice.default_llm() == "LLM"
     assert calls[-1] == ("inbox", {"model": "glm-5.3-flash", "provider": "go"})
-    monkeypatch.setenv("INBOX_MODEL", "gemini-3.8-flash")
+    monkeypatch.setenv("INBOX_MODEL", "gemini-3.8-flash")            # retired paid id is refused
+    before = len(calls)
+    assert voice.default_llm() is None
+    assert len(calls) == before
+    monkeypatch.setenv("INBOX_MODEL", "ollama:qwen2.5:14b")          # explicit local Ollama is allowed
     assert voice.default_llm() == "LLM"
-    assert calls[-1] == ("inbox", {"model": "gemini-3.8-flash", "provider": "gemini"})
+    assert calls[-1] == ("inbox", {"model": "ollama:qwen2.5:14b", "provider": "ollama"})
     monkeypatch.setenv("INBOX_MODEL", "glm-5.3-flash")
-    monkeypatch.setenv("LLM_PROVIDER_INBOX", "gemini")                # the env still wins over the model id
-    assert voice.default_llm() == "LLM"
-    assert calls[-1] == ("inbox", {"model": "glm-5.3-flash", "provider": "gemini"})
+    monkeypatch.setenv("LLM_PROVIDER_INBOX", "gemini")                # retired provider env value is refused
+    before = len(calls)
+    assert voice.default_llm() is None
+    assert len(calls) == before
 
 
 def test_default_llm_honours_the_inbox_provider_env_alone(monkeypatch):
@@ -424,7 +429,7 @@ def test_a_go_voice_call_falls_back_on_a_timeout(cur):
 
 
 def test_a_go_voice_call_falls_back_on_an_invalid_reply(cur):
-    """A Go reply is held to the same checks as a Gemini one: invented money, garbage or an empty message."""
+    """A Go reply is held to the same checks as any other model reply: invented money, garbage or an empty message."""
     bad = [
         json.dumps(dict(GOOD, message="Make it $25.0M guaranteed and we're done.")),   # invented money
         "not json",

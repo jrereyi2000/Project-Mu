@@ -1,8 +1,6 @@
-"""GM personas (docs/done/team_management/03_GM_AGENTS_PLAN.md Phase 1). Pure: no database, no Gemini."""
+"""GM personas (docs/done/team_management/03_GM_AGENTS_PLAN.md Phase 1). Pure: no database, no model calls."""
 import json
 import sqlite3
-
-import pytest
 
 from engines import gm_llm, gm_voices
 from engines.gm_personas import (AGGRESSIVE, BAND_MAX, BAND_MIN, PASSIVE, POSITION_BIAS_MAX_GROUPS,
@@ -44,16 +42,9 @@ def test_replacement_keeps_bands():
     assert new == replacement_traits("NO", 2037, others)
 
 
-@pytest.mark.parametrize("gemini_key", [None, "a-gemini-key"])
-def test_template_fallback_without_key(monkeypatch, gemini_key):
-    """No Go key means no live writer, whichever Gemini key is in the shell (P8-06a moved the GM default to a
-    Go id, so a leftover GEMINI_API_KEY no longer builds a client; JR's shell has OPENCODE_GO_API_KEY set and
-    must still read None here — audit-c1 F1)."""
-    if gemini_key:
-        monkeypatch.setenv("GEMINI_API_KEY", gemini_key)
-    else:
-        monkeypatch.delenv("GEMINI_API_KEY", raising=False)
-    monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
+def test_template_fallback_without_go_key(monkeypatch):
+    """No Go key means no live writer (P8-06a moved the GM default to a Go id; JR's shell has
+    OPENCODE_GO_API_KEY set and must still read None here — audit-c1 F1)."""
     monkeypatch.delenv("OPENCODE_GO_API_KEY", raising=False)
     monkeypatch.setattr("pipeline.notify.env", lambda k, d=None: d)
     assert gm_llm.make_llm("gm_persona") is None

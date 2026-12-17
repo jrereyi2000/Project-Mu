@@ -1,4 +1,4 @@
-"""The `_execute_agent` comparison seam (`client` / `capture`). Offline: a fake google-genai client.
+"""The `_execute_agent` comparison seam (`client` / `capture`). Offline: a fake Go-transport client.
 
 Run: pytest -m "not integration" tests/test_swarm_capture.py
 """
@@ -61,7 +61,7 @@ class _Client:
 
 def _dispatcher(tools=None):
     from newsroom.swarm_dispatcher import SwarmDispatcher
-    dispatcher = SwarmDispatcher(api_key="fake-key", debug_mode=False)
+    dispatcher = SwarmDispatcher(debug_mode=False)
     dispatcher.tools_for = lambda article_type=None: list(tools or [])
     dispatcher._ballot_brief = lambda *a, **k: None
     return dispatcher
@@ -120,7 +120,7 @@ def test_no_capture_behaves_exactly_as_before():
     dispatcher = _dispatcher(tools=[])
     client = _Client(["plain text"])
     with mock.patch("db.llm_usage.UsageMeter.record") as record:
-        dispatcher._execute_agent(_prompt(), 2036, 18, None, live=True, model="gemini-3.8-flash",
+        dispatcher._execute_agent(_prompt(), 2036, 18, None, live=True, model="glm-5.3-flash",
                                   save_to_db=False, client=client)
     assert client.models.calls == 1
     record.assert_called_once()                      # the production path still meters to llm_usage
@@ -140,9 +140,9 @@ def test_a_validation_rewrite_is_recorded_and_replaces_the_text():
     assert capture["text"] == "second draft"
 
 
-def test_a_model_without_a_key_is_skipped_but_a_supplied_client_works():
+def test_a_supplied_client_works_without_any_key():
     from newsroom.swarm_dispatcher import SwarmDispatcher
-    dispatcher = SwarmDispatcher(api_key=None, debug_mode=False)
+    dispatcher = SwarmDispatcher(debug_mode=False)
     dispatcher.tools_for = lambda article_type=None: []
     dispatcher._ballot_brief = lambda *a, **k: None
     capture = {}
@@ -151,9 +151,9 @@ def test_a_model_without_a_key_is_skipped_but_a_supplied_client_works():
     assert capture["text"] == "ok"
 
 
-def test_a_go_model_builds_a_go_client_and_needs_no_gemini_key():
+def test_a_go_model_builds_a_go_client():
     from newsroom.swarm_dispatcher import SwarmDispatcher
-    dispatcher = SwarmDispatcher(api_key=None, debug_mode=False)
+    dispatcher = SwarmDispatcher(debug_mode=False)
     dispatcher.tools_for = lambda article_type=None: []
     dispatcher._ballot_brief = lambda *a, **k: None
     capture = {}
@@ -163,6 +163,38 @@ def test_a_go_model_builds_a_go_client_and_needs_no_gemini_key():
                                   save_to_db=False, capture=capture)
     go_client.assert_called_once()
     assert capture["text"] == "go text"
+
+
+def test_a_gemini_model_is_rejected_without_a_google_client(capsys):
+    """No injected client and a retired id: a Go-only failure, never a Google client or key."""
+    from newsroom.swarm_dispatcher import SwarmDispatcher
+    dispatcher = SwarmDispatcher(debug_mode=False)
+    dispatcher.tools_for = lambda article_type=None: []
+    dispatcher._ballot_brief = lambda *a, **k: None
+    capture = {}
+    with mock.patch("google.genai.Client", side_effect=AssertionError("a Google client was built")), \
+         mock.patch("newsroom.tool_loop.go_transport.go_client",
+                    side_effect=AssertionError("a Go client was built for a retired id")):
+        dispatcher._execute_agent(_prompt(), 2036, 18, None, live=True, model="gemini-3.8-flash",
+                                  save_to_db=False, capture=capture)
+    assert "Go model required" in capture["failure_reason"]
+    assert "gemini-3.8-flash" in capture["failure_reason"]
+    assert capture["text"].startswith("[ARTICLE] Go execution skipped")
+
+
+def test_a_missing_go_key_skips_with_the_go_error(capsys):
+    from newsroom.swarm_dispatcher import SwarmDispatcher
+    dispatcher = SwarmDispatcher(debug_mode=False)
+    dispatcher.tools_for = lambda article_type=None: []
+    dispatcher._ballot_brief = lambda *a, **k: None
+    capture = {}
+    with mock.patch("google.genai.Client", side_effect=AssertionError("a Google client was built")), \
+         mock.patch("newsroom.tool_loop.go_transport.go_client",
+                    side_effect=ValueError("OPENCODE_GO_API_KEY is not set")):
+        dispatcher._execute_agent(_prompt(), 2036, 18, None, live=True, model="glm-5.3-flash",
+                                  save_to_db=False, capture=capture)
+    assert "OPENCODE_GO_API_KEY" in capture["failure_reason"]
+    assert "Go client unavailable" in capture["failure_reason"]
 
 
 def test_the_article_writer_default_is_the_go_model():
