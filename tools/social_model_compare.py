@@ -1,18 +1,19 @@
 """Agent Wire model comparison (docs/done/SOCIAL_MATRIX.md build step 4).
 
-Writes the same 20 social-desk assignments with each model and saves the posts, token usage and cost to a
-JSON file for side-by-side review. Reads the database; writes nothing to it. Needs GEMINI_API_KEY (or .env)
-only when a `gemini-*` model is among `--models`: an OpenCode Go list runs on OPENCODE_GO_API_KEY, and its
-cost line says "Go allowance (not $0 free)" instead of a $0.00 that reads as free (AUDIT R6 F4).
+Writes the same 20 social-desk assignments with each OpenCode Go model and saves the posts, token usage and cost
+to a JSON file for side-by-side review. Reads the database; writes nothing to it. Runs Go models only with
+OPENCODE_GO_API_KEY (environment or .env); the retired Gemini API is refused, and a Go list's cost line says
+"Go allowance (not $0 free)" instead of a $0.00 that reads as free (AUDIT R6 F4).
 
-  python3 tools/social_model_compare.py                      # 2035 Week 9, 3.8 Flash vs 3.5 Flash-Lite
-  python3 tools/social_model_compare.py --week 18 --models gemini-3.8-flash gemini-3.5-flash-lite
-  python3 tools/social_model_compare.py --models gemini-3.8-flash gemini-3.8-flash:low   # model:thinking level
-  python3 tools/social_model_compare.py --models glm-5.3-flash        # Go only: no GEMINI_API_KEY needed
+  python3 tools/social_model_compare.py                      # 2035 Week 9, default Go pair below
+  python3 tools/social_model_compare.py --week 18 --models glm-5.3-flash muse-spark-1.3-contributor
+  python3 tools/social_model_compare.py --models glm-5.3-flash:low deepseek-v4.1-flash   # model:thinking level
 
 Prompt A/B (docs/done/AGENT_WIRE_VOICE_PLAN.md §2.6): `--prompts old|new|both` writes the same sampled
 assignments with the pre-U2 post writer (loaded from git at OLD_WRITER_REV) and/or the current one, side by side
-in captures/social_compare/. `both` also writes a blind scoring sheet: every post's two readings side by side in
+in captures/social_compare/. `OLD_WRITER_REV` is historical prompt source only, not a model route: the old source
+runs against the same OpenCode Go client and Go models, and its `types` shim supplies `google.genai.types` for its
+Go rewrite path only. `both` also writes a blind scoring sheet: every post's two readings side by side in
 a per-post random order, with the answer key kept aside in a `_key.json` beside it. `--score SHEET` reads a
 human's filled-in sheet against that key and tallies old vs new, so a week can be blind-read for the cost of no
 model call at all. `--sheet-from RESULTS` re-emits a sheet and key from a comparison JSON a real run already
@@ -23,7 +24,9 @@ counted, so no blank cell can be voted on. `--dry-run` builds and saves the prom
 `--models` actually running, and never in `--score` or `--sheet-from`. A live run is capped at $1 by default
 (`--max-spend-usd`, JR 2026-11-19): its projected cost — the prompts already built, the tool's own prices and the
 writer's one possible rewrite — is checked **before** the first call, an over-ceiling run refuses and names the
-projection, and the saved JSON's `spend` records the ceiling, the projection and the actual cost.
+projection, and the saved JSON's `spend` records the ceiling, the projection and the actual cost. Go models are
+paid by the subscription allowance and have no per-token cash price, so a Go-only projection is $0 (no card
+charge), and the ceiling still guards any priced model the tool's price table carries.
 
   python3 tools/social_model_compare.py --prompts both --db "host=localhost dbname=madden_2036 user=postgres password=postgres"
   python3 tools/social_model_compare.py --prompts both --dry-run --db "..."
@@ -46,12 +49,15 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from newsroom.social_desk import load_week_context, plan_social_week  # noqa: E402
 from newsroom import social_writer as new_writer  # noqa: E402
-from newsroom.social_writer import load_api_key  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # Last commit before the U2 post-writer rewrite (newsroom/social_writer.py); the old prompt side loads this.
+# Historical prompt source only: it runs against the same OpenCode Go models/client (not a Gemini route).
 OLD_WRITER_REV = "0b73ab5"
+
+# Default comparison pair: both are OpenCode Go ids, paid by the Go allowance (no paid API).
+DEFAULT_MODELS = ["glm-5.3-flash", "muse-spark-1.3-contributor"]
 
 # How many of each kind to sample (20 in all). Shares are used only when the week has stored articles;
 # otherwise their places go to reactions.
@@ -127,7 +133,8 @@ def load_old_writer(rev: str = OLD_WRITER_REV):
     module = types.ModuleType(f"social_writer_old_{rev.replace('-', '_')}")
     module.__file__ = f"<git {rev}:newsroom/social_writer.py>"
     exec(compile(src, module.__file__, "exec"), module.__dict__)
-    # The pre-U2 write_post uses `types.Content` in its rewrite path without importing it; supply it.
+    # Historical prompt source only (not a Gemini call route): the old write_post rewrite path uses bare
+    # `types.Content` without importing it, so supply the Go transport's `google.genai.types` shim there.
     try:
         from google.genai import types as genai_types
         module.types = genai_types
@@ -393,8 +400,8 @@ def estimate_usage(system: str, prompt: str) -> dict:
 def projected_cost(model: str, pairs) -> float:
     """One model's projected USD over its requests: each prompt once plus the writer's one possible rewrite.
 
-    The prices come from the tool's own table (`newsroom.social_writer.cost_usd`), so a Go allowance or an
-    unpriced model projects $0 and a priced model projects its list price."""
+    The prices come from the tool's own table (`newsroom.social_writer.cost_usd`): after the Gemini paid rows are
+    gone it holds no paid per-token price, so Go allowance and unpriced models project $0."""
     total = 0.0
     for system, prompt in pairs:
         usage = estimate_usage(system, prompt)
@@ -429,7 +436,8 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description="Write the same 20 Agent Wire posts with each model, for review.")
     ap.add_argument("--season", type=int, default=2035)
     ap.add_argument("--week", type=int, default=9)
-    ap.add_argument("--models", nargs="+", default=["gemini-3.8-flash", "gemini-3.5-flash-lite"])
+    ap.add_argument("--models", nargs="+", default=list(DEFAULT_MODELS),
+                    help=f"OpenCode Go model ids to compare (default: {' '.join(DEFAULT_MODELS)})")
     ap.add_argument("--no-memory", action="store_true", help="leave out each agent's memory block")
     ap.add_argument("--prompts", choices=("old", "new", "both"), default="new",
                     help="write with the pre-U2 prompt (old), the current prompt (new), or both")
@@ -467,11 +475,16 @@ def main(argv=None):
         print(f"Answer key: {written['key']}")
         return
 
-    from newsroom.tool_loop.go_transport import is_go_model
-    gemini_models = [m for m in args.models if not is_go_model(m)]
-    key = load_api_key()
-    if gemini_models and not key and not args.dry_run:
-        sys.exit(f"GEMINI_API_KEY is not set (environment or .env) and {gemini_models[0]} is a Gemini model.")
+    from engines.llm_provider import resolve_provider
+    for model in args.models:
+        if not (model or "").strip():
+            sys.exit("--models needs an OpenCode Go model id (an empty id has no provider)")
+        try:
+            provider = resolve_provider(label="agent_wire", model=model)
+        except ValueError as exc:
+            sys.exit(str(exc))
+        if provider != "go":
+            sys.exit(f"{model!r} is not an OpenCode Go model: this comparison runs Go models only")
 
     import psycopg
     if args.db:
@@ -573,10 +586,13 @@ def main(argv=None):
         check_spend(projection, args.max_spend_usd)
 
     client = None
-    if not args.dry_run and gemini_models:
-        # A Go-only list needs no Gemini client at all: write_post builds Go's from OPENCODE_GO_API_KEY.
-        from google import genai
-        client = genai.Client(api_key=key)
+    if not args.dry_run:
+        # Every accepted model is a Go model: the writer path authenticates with the shared Go client.
+        from newsroom.tool_loop import go_transport
+        try:
+            client = go_transport.go_client(label="social_writer")
+        except ValueError as exc:
+            sys.exit(f"OpenCode Go key required: {exc}")
 
     if args.dry_run:
         results["prompt_pairs"] = {}
@@ -647,7 +663,7 @@ def cost_text(model: str, rows: list) -> str:
     """The cost column of the summary: dollars for a per-token model, an allowance label for a Go one.
 
     AUDIT R6 F4: an OpenCode Go post returns `cost_usd: 0.0` because the subscription pays for it, not because
-    it was free. Printing `$0.0000` next to Gemini's dollar cost reads as "free", so the label says otherwise."""
+    it was free. Printing `$0.0000` next to a per-token dollar cost reads as "free", so the label says otherwise."""
     cost = sum(r.get("cost_usd", 0.0) for r in rows)
     note = new_writer.cost_note(model)
     if note:

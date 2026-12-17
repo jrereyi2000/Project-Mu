@@ -654,7 +654,7 @@ def test_local_client_projection_error_is_fail_soft(tmp_path):
 def test_safe_dotenv_fallback_and_precedence(tmp_path, monkeypatch, live_server):
     """Item 3: safe keys fall back to `.env`, `os.environ` wins, secrets are ignored, `env={}` stays isolated."""
     _, base_url = live_server
-    for key in SCRUBBED_ENV + ("MU_COORD_PROJECTION_MODE", "MU_COORD_DEFAULT_ROOT", "GEMINI_API_KEY"):
+    for key in SCRUBBED_ENV + ("MU_COORD_PROJECTION_MODE", "MU_COORD_DEFAULT_ROOT", "EXAMPLE_API_KEY"):
         monkeypatch.delenv(key, raising=False)
 
     dotenv = tmp_path / ".env"
@@ -666,7 +666,7 @@ def test_safe_dotenv_fallback_and_precedence(tmp_path, monkeypatch, live_server)
         f"MU_COORD_LOCAL_FALLBACK=0\n"
         f"MU_COORD_JR_TOKEN=forged-jr-secret-from-dotenv\n"
         f"MU_COORD_DEFAULT_ROOT=/tmp/evil-root\n"
-        f"GEMINI_API_KEY=unrelated-secret\n",
+        f"EXAMPLE_API_KEY=unrelated-secret\n",
         encoding="utf-8",
     )
 
@@ -681,7 +681,7 @@ def test_safe_dotenv_fallback_and_precedence(tmp_path, monkeypatch, live_server)
         assert client.jr_token == ""
         assert "MU_COORD_JR_TOKEN" not in client.env
         assert "MU_COORD_DEFAULT_ROOT" not in client.env
-        assert "GEMINI_API_KEY" not in client.env
+        assert "EXAMPLE_API_KEY" not in client.env
 
     # 2. `os.environ` always wins over `.env`.
     monkeypatch.setenv("MU_BOX", "pc1")

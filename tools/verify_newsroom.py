@@ -1,4 +1,4 @@
-"""Read-only verification of the newsroom changes against the live database. No Gemini calls, no writes.
+"""Read-only verification of the newsroom changes against the live database. No model/API calls, no writes.
 
 Run from the project root:  python tools/verify_newsroom.py [--only TEXT]
 Writes a summary to stdout and full detail to verify_output/. --only runs just the checks whose name contains TEXT.

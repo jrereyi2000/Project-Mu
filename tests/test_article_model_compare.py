@@ -16,10 +16,11 @@ from tools import article_model_compare as compare
 def test_cost_uses_uncached_cached_and_thinking_tokens():
     calls = [{"input_tokens": 1_000_000, "cached_tokens": 500_000,
               "output_tokens": 100_000, "thinking_tokens": 100_000}]
-    # gemini-3.8-flash: 0.5M uncached * 0.75 + 0.5M cached * 0.075 + 0.2M out * 3.75
-    assert compare.cost_usd("gemini-3.8-flash", calls) == pytest.approx(0.375 + 0.0375 + 0.75)
+    # glm-5.3-flash Go list price: 0.5M uncached * 0.15 + 0.5M cached * 0.03 + 0.2M out * 0.50
+    assert compare.cost_usd("glm-5.3-flash", calls) == pytest.approx(0.075 + 0.015 + 0.10)
     assert compare.cost_usd("not-a-priced-model", calls) is None
-    assert compare.cost_usd("gemini-3.8-flash", []) is None
+    assert compare.cost_usd("glm-5.3-flash", []) is None
+    assert not any("gemini" in model.lower() for model in compare.PRICES)
 
 
 def test_token_totals_sums_every_row():
@@ -47,15 +48,34 @@ def test_allowance_guard_refuses_a_window_already_over():
     assert "month" in compare.allowance_guard("muse-spark-1.3-contributor", payload)
     payload = {"windows": {"five_hour": {"percent": 10}, "monthly": {"percent": 4}}}
     assert compare.allowance_guard("muse-spark-1.3-contributor", payload) is None
-    # Gemini is not billed to Go, so no guard applies.
+    # A retired Gemini id is not a Go model, so no Go allowance guard applies (client_for refuses it).
     assert compare.allowance_guard("gemini-3.8-flash", {"windows": {"five_hour": {"percent": 99}}}) is None
+
+
+def test_client_for_is_go_only_and_refuses_gemini_without_building_a_client():
+    from newsroom.tool_loop import go_transport
+
+    with mock.patch.object(go_transport, "go_client") as go_client:
+        client, error = compare.client_for("gemini-3.8-flash")
+    assert client is None and "retired" in error.lower()
+    go_client.assert_not_called()
+
+    with mock.patch.object(go_transport, "go_client", return_value="go-client") as go_client:
+        client, error = compare.client_for("glm-5.3-flash")
+    assert client == "go-client" and error is None
+    go_client.assert_called_once_with(label="article_model_compare")
+
+
+def test_default_models_are_go_ids():
+    assert compare.DEFAULT_MODELS == ["muse-spark-1.3-contributor", "glm-5.3-flash"]
+    assert all(compare.is_go_model(m) and "gemini" not in m.lower() for m in compare.DEFAULT_MODELS)
 
 
 # ---------------------------------------------------------------- artifacts
 
 def _records():
     return [
-        {"slot": "Hero Slot", "model": "gemini-3.8-flash", "repeat": 0, "article_type_id": "MACRO_SLATE_RECAP",
+        {"slot": "Hero Slot", "model": "glm-5.3-flash", "repeat": 0, "article_type_id": "MACRO_SLATE_RECAP",
          "handle": "TESTER", "display_name": "Tester", "desk": "national", "seconds": 1.0,
          "text": "# A\n\nA body with 4,812 yards.", "words": 8, "failure_reason": None, "rewrites": [],
          "tool_calls": [], "tool_call_count": 0, "usage_calls": [], "tokens": compare.token_totals([]),
@@ -71,12 +91,12 @@ def _records():
 def test_blind_read_strips_names_and_writes_a_matching_answer_key(tmp_path):
     jobs = [{"slot": "Hero Slot", "article_type_name": "Slate Recap", "handle": "TESTER", "desk": "national",
              "desk_note": None, "archetype": "TESTER"}]
-    models = ["gemini-3.8-flash", "muse-spark-1.3-contributor"]
+    models = ["glm-5.3-flash", "muse-spark-1.3-contributor"]
     path = tmp_path / "blind.md"
     compare.blind_read(_records(), jobs, models, 2036, 18, str(path))
     text = path.read_text()
     before_key = text.split("## Answer key")[0]
-    assert "gemini-3.8-flash" not in before_key and "muse-spark-1.3-contributor" not in before_key
+    assert "glm-5.3-flash" not in before_key and "muse-spark-1.3-contributor" not in before_key
     assert "Answer key" in text
     key_line = [line for line in text.splitlines() if line.startswith("- Hero Slot:")][0]
     for label, model in zip("AB", models):
@@ -108,9 +128,9 @@ def test_judge_scores_a_pair_both_orders_and_flags_order_dependence(tmp_path):
              "desk": "national", "desk_note": None, "archetype": "TESTER"}]
     with mock.patch.object(compare, "client_for", return_value=(object(), None)), \
          mock.patch.object(compare, "_judge_call", side_effect=answers):
-        payload = compare.judge_pairs(_records(), jobs, ["gemini-3.8-flash", "muse-spark-1.3-contributor"],
+        payload = compare.judge_pairs(_records(), jobs, ["glm-5.3-flash", "muse-spark-1.3-contributor"],
                                       "glm-5.3", str(tmp_path))
-    assert payload["scoreboard"]["gemini-3.8-flash"]["wins"] == 1
+    assert payload["scoreboard"]["glm-5.3-flash"]["wins"] == 1
     assert payload["scoreboard"]["muse-spark-1.3-contributor"]["losses"] == 1
     assert (tmp_path / "judge.json").exists() and (tmp_path / "judge.md").exists()
 
@@ -121,10 +141,10 @@ def test_judge_reports_a_split_verdict_as_order_dependent(tmp_path):
              "desk": "national", "desk_note": None, "archetype": "TESTER"}]
     with mock.patch.object(compare, "client_for", return_value=(object(), None)), \
          mock.patch.object(compare, "_judge_call", side_effect=answers):
-        payload = compare.judge_pairs(_records(), jobs, ["gemini-3.8-flash", "muse-spark-1.3-contributor"],
+        payload = compare.judge_pairs(_records(), jobs, ["glm-5.3-flash", "muse-spark-1.3-contributor"],
                                       "glm-5.3", str(tmp_path))
     assert payload["pairs"][0]["verdict"] == "order-dependent"
-    assert payload["scoreboard"]["gemini-3.8-flash"]["order_dependent"] == 1
+    assert payload["scoreboard"]["glm-5.3-flash"]["order_dependent"] == 1
 
 
 # ---------------------------------------------------------------- main

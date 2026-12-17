@@ -20,14 +20,15 @@ Inputs are read from the frozen 2036 archive (`madden_2036`) by default; pass --
 database (a DSN or a bare database name). Every connection the process opens is read-only
 (PGOPTIONS default_transaction_read_only), and model calls skip the llm_usage write.
 
-Ollama models never fall back to Gemini here: a timeout is scored as a failure, not as the
-local model's answer. Append @think / @nothink to an Ollama model to force its reasoning on or off
+No model call falls back here: an Ollama timeout is scored as a failure, not as another
+provider's answer. Providers are OpenCode Go (default) and local Ollama only; the retired Gemini
+API is refused. Append @think / @nothink to an Ollama model to force its reasoning on or off
 (gemma4 reasons by default).
 
 Usage:
-  python3 -m tools.llm_compare --task agent_wire --models gemini-3.8-flash:low gemini-3.5-flash-lite
-  python3 -m tools.llm_compare --task gm_rationale --models gemini-3.8-flash:low ollama:gemma4:12b@nothink --limit 3
-  python3 -m tools.llm_compare --suite --models gemini-3.8-flash:low ollama:gemma4:12b --limit 1
+  python3 -m tools.llm_compare --task agent_wire --models glm-5.3-flash:low muse-spark-1.3-contributor
+  python3 -m tools.llm_compare --task gm_rationale --models glm-5.3-flash:low ollama:gemma4:12b@nothink --limit 3
+  python3 -m tools.llm_compare --suite --models glm-5.3-flash:low ollama:gemma4:12b --limit 1
 """
 import argparse
 import collections
@@ -61,7 +62,7 @@ TASKS = [
 ]
 
 # Tasks whose answer is one JSON object; --json-mode asks the model for JSON output on these
-# (Ollama format=json, Gemini response_mime_type). The production GM calls don't use it yet.
+# (Ollama format=json, Go response_mime_type). The production GM calls don't use it yet.
 # inbox_reply/inbox_appraisal stay out: their production call (engines.inbox.voice.compose) does not
 # set response_mime_type, so the gate mirrors it and relies on the prompt's "JSON only" instruction.
 JSON_TASKS = {"gm_persona", "gm_rationale", "gm_negotiation"}
@@ -969,11 +970,19 @@ def extract_task_inputs(task: str, season: int, week: int, limit: int = 5) -> Li
 # Evaluation Execution Loop
 # ---------------------------------------------------------------------------
 
+# The retired Gemini API ids this harness refuses: an unprefixed Go/Ollama comparison must never
+# turn a gemini-* spec into a provider call.
+_RETIRED_GEMINI_PREFIXES = ("gemini-", "gemini/", "gemini:", "models/gemini", "google/gemini")
+
+
 def parse_model_spec(spec: str, ollama_timeout: float = DEFAULT_OLLAMA_TIMEOUT,
                      num_ctx: int = DEFAULT_NUM_CTX) -> Tuple[str, Optional[dict]]:
     """'ollama:gemma4:12b@nothink' -> ('ollama:gemma4:12b', {think: False, num_ctx, timeout}).
-    Gemini specs pass through unchanged ('gemini-3.8-flash:low' keeps its thinking level)."""
+    OpenCode Go and unprefixed Go specs pass through unchanged ('glm-5.3-flash:low' keeps its
+    thinking level). A retired `gemini-*` id is refused with a clear ValueError."""
     model, _, flag = spec.partition("@")
+    if (model or "").strip().lower().startswith(_RETIRED_GEMINI_PREFIXES):
+        raise ValueError(f"Gemini API is retired ({spec!r}); use an OpenCode Go or ollama: model")
     if not model.startswith(("ollama:", "ollama/")):
         return spec, None
     opts: Dict[str, Any] = {"timeout": ollama_timeout, "num_ctx": num_ctx}
@@ -989,7 +998,6 @@ def run_evaluation(
     inputs: List[TaskInput],
     models: List[str],
     client: Any = None,
-    api_key: Optional[str] = None,
     ollama_timeout: float = DEFAULT_OLLAMA_TIMEOUT,
     num_ctx: int = DEFAULT_NUM_CTX,
     json_mode: bool = False,
@@ -1048,7 +1056,6 @@ def run_evaluation(
                     source="llm_compare",
                     label=f"compare_{task}",
                     client=client,
-                    api_key=api_key,
                     return_usage=True,
                     allow_fallback=False,
                     log_tokens=False,
@@ -1604,7 +1611,7 @@ def main(argv=None):
         "--models",
         nargs="+",
         required=True,
-        help="Models to evaluate (e.g. gemini-3.8-flash:low gemini-3.5-flash-lite ollama:gemma4:12b@nothink)",
+        help="Models to evaluate (Go or Ollama ids, e.g. glm-5.3-flash:low muse-spark-1.3-contributor ollama:gemma4:12b@nothink)",
     )
     parser.add_argument("--db", type=str, default=None,
                         help=f"Input database: DSN or database name (default: LLM_COMPARE_DB or {DEFAULT_DB}); opened read-only")

@@ -2,8 +2,9 @@
 
 Writes the same national articles twice, once with the personas and writer slate filters from before phase 1
 (read from git at OLD_REV) and once with the current ones, and saves both versions with their persona blocks to
-verify_output/. Reads the database (writer tools, briefs, recent work); saves no article, takes or memory. Gemini
-calls are logged to llm_usage as usual. Needs GEMINI_API_KEY (or .env).
+verify_output/. Reads the database (writer tools, briefs, recent work); saves no article, takes or memory. Model
+calls go to OpenCode Go by default (`glm-5.3-flash`; OPENCODE_GO_API_KEY, or a Go model passed with `--model`),
+and are logged to llm_usage as usual.
 
   python3 tools/persona_side_by_side.py                          # 2036: Week 12 slate + Barnwell in Weeks 8, 12, 16
   python3 tools/persona_side_by_side.py --week 10 --slate 4 --barnwell-weeks 6 10 14
@@ -71,20 +72,18 @@ def jobs_for(new: SwarmDispatcher, season: int, week: int, slate: int, barnwell_
     return jobs
 
 
-def main():
+def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--season", type=int, default=2036)
     ap.add_argument("--week", type=int, default=12, help="week whose commissioned national slate is sampled")
     ap.add_argument("--slate", type=int, default=4, help="articles taken from that slate (beat and fantasy skipped)")
     ap.add_argument("--barnwell-weeks", type=int, nargs="*", default=[8, 12, 16])
-    ap.add_argument("--model", default="gemini-3.8-flash")
+    ap.add_argument("--model", default="glm-5.3-flash", help="OpenCode Go model id (default: glm-5.3-flash)")
     ap.add_argument("--seed", type=int, default=7)
     ap.add_argument("--workers", type=int, default=4)
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
 
     new, old = SwarmDispatcher(debug_mode=False), old_dispatcher()
-    if not new.api_key:
-        sys.exit("GEMINI_API_KEY is not set (environment or .env).")
     jobs = jobs_for(new, args.season, args.week, args.slate, args.barnwell_weeks, args.seed)
     briefs = {w: build_weekly_assignment_brief(new.db.db_conn_info, args.season, w) for w in {j["week"] for j in jobs}}
 
@@ -96,7 +95,7 @@ def main():
             p = d.compile_agent_prompt(a[0], a[1], a[2], a[3], a[4], team_id, briefs[j["week"]], args.season,
                                        j["week"], "ARTICLE", article_type=j["article_type_id"], slot_target=target)
             tasks.append((n, label, d, p, team_id, j))
-    print(f"{len(jobs)} articles x 2 versions = {len(tasks)} Gemini runs ({args.model})")
+    print(f"{len(jobs)} articles x 2 versions = {len(tasks)} model runs ({args.model})")
 
     def run(t):
         n, label, d, p, team_id, j = t

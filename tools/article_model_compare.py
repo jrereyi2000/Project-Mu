@@ -7,14 +7,15 @@ rewrites), and only the client and the model id differ. Nothing is written to `n
 `llm_usage`; the database is opened read-only.
 
 Go models run on OpenCode Go's Google-compatible endpoint (`newsroom/tool_loop/go_transport.py`),
-so they bill to the Go allowance rather than a card. The Gemini control uses `GEMINI_API_KEY`.
+so they bill to the Go allowance rather than a card. Models are Go ids only; the retired Gemini API
+is refused (no Gemini control, key or price row).
 
   # what it would do, no model calls
   python3 -m tools.article_model_compare --season 2036 --week 18 --dry-run
 
   # six approved slots, three models, no judge
   python3 -m tools.article_model_compare --season 2036 --week 18 \
-      --models gemini-3.8-flash muse-spark-1.3-contributor glm-5.3-flash \
+      --models deepseek-v4.1-flash muse-spark-1.3-contributor glm-5.3-flash \
       --slots "Hero Slot" "Slot 1" "Slot 4" Standalone "Fantasy 1" --no-judge
 
   # add the pairwise judge (both presentation orders)
@@ -43,9 +44,8 @@ if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
 # $/1M tokens (input, cached read, output+thinking), list prices 2026-11-12.
-# Go models: Console Go page; gemini-3.8-flash: Google direct (JR's existing credit).
+# Go models only: Console Go page list prices, the allowance reference (not a card charge).
 PRICES = {
-    "gemini-3.8-flash": (0.75, 0.075, 3.75),
     "muse-spark-1.3-contributor": (0.10, 0.002, 0.20),
     "glm-5.3-flash": (0.15, 0.03, 0.50),
     "glm-5.3": (1.40, 0.26, 4.40),
@@ -62,7 +62,7 @@ PRICES = {
 
 DEFAULT_DB = "host=localhost dbname=madden_2036 user=postgres password=postgres"
 DEFAULT_SLOTS = ["Hero Slot", "Slot 1", "Slot 4", "Standalone", "Fantasy 1"]
-DEFAULT_MODELS = ["gemini-3.8-flash", "muse-spark-1.3-contributor", "glm-5.3-flash"]
+DEFAULT_MODELS = ["muse-spark-1.3-contributor", "glm-5.3-flash"]
 
 JUDGE_RUBRIC = """You are the articles editor of a 32-team NFL newsroom. Two writers were given the \
 same assignment, the same house style and the same research tools; you see only their finished copy. \
@@ -82,7 +82,7 @@ Reply with JSON only:
 # ---------------------------------------------------------------- model calls / pricing
 
 def is_go_model(model: str) -> bool:
-    """One rule, shared with the transport: anything not a Gemini-family id is a Go id."""
+    """One rule, shared with the transport: a non-empty non-Gemini id is a Go id; Gemini ids are refused."""
     from newsroom.tool_loop.go_transport import is_go_model as _is_go
     return _is_go(model)
 
@@ -147,42 +147,15 @@ def allowance_guard(model: str, before: dict | None, budget_pct=(50.0, 25.0)) ->
 # ---------------------------------------------------------------- clients
 
 def client_for(model: str):
-    """(client, error). Go models get the Go Google-compatible transport; Gemini gets its own key."""
+    """(client, error). Go models get the Go Google-compatible transport; every other id is refused."""
     from newsroom.tool_loop.go_transport import go_client, is_go_model as _is_go
-    if _is_go(model):
-        import os as _os
-        for line in _read_env_lines():
-            _os.environ.setdefault(*line)
-        try:
-            return go_client(label="article_model_compare"), None
-        except Exception as exc:
-            return None, str(exc)
-    api_key = os.environ.get("GEMINI_API_KEY")
-    if not api_key:
-        for k, v in _read_env_lines():
-            if k == "GEMINI_API_KEY":
-                api_key = v
-    if not api_key:
-        return None, "GEMINI_API_KEY is not set"
-    from google import genai
-    return genai.Client(api_key=api_key), None
-
-
-def _read_env_lines():
-    """(key, value) pairs from the repo .env, so a tool run needs no shell export."""
-    path = os.path.join(ROOT, ".env")
-    pairs = []
+    if not _is_go(model):
+        return None, (f"Unsupported model {model!r}: only OpenCode Go models are served "
+                      "(the Gemini API is retired)")
     try:
-        with open(path) as f:
-            for line in f:
-                s = line.strip()
-                if not s or s.startswith("#") or "=" not in s:
-                    continue
-                k, v = s.split("=", 1)
-                pairs.append((k.strip(), v.strip().strip('"').strip("'")))
-    except OSError:
-        pass
-    return pairs
+        return go_client(label="article_model_compare"), None
+    except Exception as exc:
+        return None, str(exc)
 
 
 # ---------------------------------------------------------------- the slate
