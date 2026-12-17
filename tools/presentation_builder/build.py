@@ -57,6 +57,7 @@ from .manifest import (
     original_identity_overwrites,
     source_summary,
     spec_deferred_reason,
+    template_mapping_summary,
     validate_manifest,
 )
 from .stage import (
@@ -1173,7 +1174,7 @@ def build_acceptance_markdown(receipt: dict[str, Any]) -> str:
         f"- **Game build / fingerprint:** `{game_build}` / `{fingerprint}`",
         f"- **Preflight verdict:** `{verdict}`",
         f"- **Manifest specs:** `{manifest_count if manifest_count is not None else 'n/a'}` "
-        f"(deferred manual/follow-up entries: `{len(deferred_steps)}`)",
+        f"(deferred gaps: `{len(deferred_steps)}`)",
         f"- **Build status:** `{receipt.get('status') or ('partial' if deferred_steps else 'complete')}`"
         + (
             " — **partial: deferred specs are not in this artifact, so this is not Build-1 acceptance.**"
@@ -1221,7 +1222,7 @@ def build_acceptance_markdown(receipt: dict[str, Any]) -> str:
     if deferred_steps:
         lines.extend(
             [
-                "## Deferred / Manual Steps Recorded in This Build",
+                "## Deferred Gaps Recorded in This Build",
                 "",
                 f"This build recorded **{len(deferred_steps)}** deferred manifest entry/entries "
                 "that were not mapped to an MmcHarness step. See `build_receipt.json` "
@@ -1314,6 +1315,7 @@ def run_build(
             "known_media_gaps": known_media_gaps() if manifest_path is None else [],
             "known_media_gap_count": len(known_media_gaps()) if manifest_path is None else 0,
             "source_summary": source_summary(specs),
+            "template_mapping": template_mapping_summary(specs),
             "allow_list_path": str(allow_list_path(build_path)),
             "qa_csv_path": str(build_path / QA_CSV_FILENAME),
             "steps": steps,
@@ -1461,6 +1463,7 @@ def run_build(
         "known_media_gaps": known_media_gaps() if manifest_path is None else [],
         "known_media_gap_count": len(known_media_gaps()) if manifest_path is None else 0,
         "source_summary": source_summary(specs),
+        "template_mapping": template_mapping_summary(specs),
         "allow_list_path": str(allow_path),
         "qa_csv_path": str(qa_csv_path),
         "acceptance_path": str(acceptance_path),

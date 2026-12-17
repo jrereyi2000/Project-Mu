@@ -1,0 +1,1170 @@
+{
+  "schema_version": 1,
+  "build": 3495249,
+  "index": "data/mod_builds/_index/madden27_assets.sqlite",
+  "basis": "D51 Option 2 (JR, 2026-12-17): recovered_mod specs map to proven vanilla 3495249 templates; mapped specs become source_origin=vanilla, keep source_recovered as provenance, and clear payload_rel/payload_sha256 so no recovered payload is staged or imported. Unmapped specs stay recovered_mod/deferred with exact reasons.",
+  "summary": {
+    "mapped": 72,
+    "mapped_by_group": {
+      "font_style": 60,
+      "scorebug_ebx": 8,
+      "ticker_ebx": 4
+    },
+    "mapped_by_kind": {
+      "ebx_clone": 72
+    },
+    "distinct_vanilla_templates": 20,
+    "unmapped": 50,
+    "unmapped_by_group": {
+      "quarter_card_ebx": 10,
+      "quarter_card_texture": 3,
+      "scorebug_ebx": 13,
+      "scorebug_texture_cbs": 12,
+      "scorebug_texture_fox": 9,
+      "ticker_ebx": 3
+    }
+  },
+  "groups": {
+    "font_style": {
+      "total": 60,
+      "mapped": 60,
+      "unmapped": 0,
+      "templates": [
+        "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/AthleticProBold_TN_FS",
+        "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/AthleticProBold_Uppercase_TN_FS",
+        "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/GoodHeadProBold_MN_FS",
+        "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/GoodHeadProBold_Uppercase_MN_FS",
+        "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/NordtExtraBold_MH_FS",
+        "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/NordtExtraBold_Uppercase_MH_FS",
+        "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/NordtMedium_Uppercase_MH_FS",
+        "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/TungstenBold_SN_FS",
+        "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/TungstenBold_Uppercase_SN_FS"
+      ]
+    },
+    "quarter_card_ebx": {
+      "total": 10,
+      "mapped": 0,
+      "unmapped": 10,
+      "templates": []
+    },
+    "quarter_card_texture": {
+      "total": 3,
+      "mapped": 0,
+      "unmapped": 3,
+      "templates": []
+    },
+    "scorebug_ebx": {
+      "total": 21,
+      "mapped": 8,
+      "unmapped": 13,
+      "templates": [
+        "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MaddenHero/ScoreHud_DownDistance_MH",
+        "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MaddenHero/ScoreHud_Flag_MH",
+        "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MaddenHero/ScoreHud_PlayClock_MH",
+        "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MaddenHero/ScoreHud_QuarterAndClock_MH",
+        "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MaddenHero/ScoreHud_TeamScore_MH",
+        "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MaddenHero/ScoreHud_Timeout_Widget_MH",
+        "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MondayNight/ScoreHud_QuarterAndClock_MN"
+      ]
+    },
+    "scorebug_texture_cbs": {
+      "total": 12,
+      "mapped": 0,
+      "unmapped": 12,
+      "templates": []
+    },
+    "scorebug_texture_fox": {
+      "total": 9,
+      "mapped": 0,
+      "unmapped": 9,
+      "templates": []
+    },
+    "ticker_ebx": {
+      "total": 7,
+      "mapped": 4,
+      "unmapped": 3,
+      "templates": [
+        "content/ui/BottomlineTicker/BottomlineTicker",
+        "content/ui/BottomlineTicker/Widgets/BottomlineTicker_Alert",
+        "content/ui/BottomlineTicker/Widgets/BottomlineTicker_TeamWidget",
+        "content/ui/BottomlineTicker/Widgets/BottomlineTicker_TimeWidget"
+      ]
+    }
+  },
+  "vanilla_template_sources": {
+    "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MaddenHero/ScoreHud_DownDistance_MH": {
+      "kind": "ebx",
+      "type": "RimeWidgetBlueprint",
+      "index_name": "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MaddenHero/ScoreHud_DownDistance_MH"
+    },
+    "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MaddenHero/ScoreHud_Flag_MH": {
+      "kind": "ebx",
+      "type": "RimeWidgetBlueprint",
+      "index_name": "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MaddenHero/ScoreHud_Flag_MH"
+    },
+    "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MaddenHero/ScoreHud_PlayClock_MH": {
+      "kind": "ebx",
+      "type": "RimeWidgetBlueprint",
+      "index_name": "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MaddenHero/ScoreHud_PlayClock_MH"
+    },
+    "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MaddenHero/ScoreHud_QuarterAndClock_MH": {
+      "kind": "ebx",
+      "type": "RimeWidgetBlueprint",
+      "index_name": "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MaddenHero/ScoreHud_QuarterAndClock_MH"
+    },
+    "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MaddenHero/ScoreHud_TeamScore_MH": {
+      "kind": "ebx",
+      "type": "RimeWidgetBlueprint",
+      "index_name": "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MaddenHero/ScoreHud_TeamScore_MH"
+    },
+    "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MaddenHero/ScoreHud_Timeout_Widget_MH": {
+      "kind": "ebx",
+      "type": "RimeWidgetBlueprint",
+      "index_name": "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MaddenHero/ScoreHud_Timeout_Widget_MH"
+    },
+    "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MondayNight/ScoreHud_QuarterAndClock_MN": {
+      "kind": "ebx",
+      "type": "RimeWidgetBlueprint",
+      "index_name": "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MondayNight/ScoreHud_QuarterAndClock_MN"
+    },
+    "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/AthleticProBold_TN_FS": {
+      "kind": "ebx",
+      "type": "RimeFontStyle",
+      "index_name": "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/AthleticProBold_TN_FS"
+    },
+    "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/AthleticProBold_Uppercase_TN_FS": {
+      "kind": "ebx",
+      "type": "RimeFontStyle",
+      "index_name": "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/AthleticProBold_Uppercase_TN_FS"
+    },
+    "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/GoodHeadProBold_MN_FS": {
+      "kind": "ebx",
+      "type": "RimeFontStyle",
+      "index_name": "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/GoodHeadProBold_MN_FS"
+    },
+    "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/GoodHeadProBold_Uppercase_MN_FS": {
+      "kind": "ebx",
+      "type": "RimeFontStyle",
+      "index_name": "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/GoodHeadProBold_Uppercase_MN_FS"
+    },
+    "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/NordtExtraBold_MH_FS": {
+      "kind": "ebx",
+      "type": "RimeFontStyle",
+      "index_name": "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/NordtExtraBold_MH_FS"
+    },
+    "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/NordtExtraBold_Uppercase_MH_FS": {
+      "kind": "ebx",
+      "type": "RimeFontStyle",
+      "index_name": "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/NordtExtraBold_Uppercase_MH_FS"
+    },
+    "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/NordtMedium_Uppercase_MH_FS": {
+      "kind": "ebx",
+      "type": "RimeFontStyle",
+      "index_name": "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/NordtMedium_Uppercase_MH_FS"
+    },
+    "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/TungstenBold_SN_FS": {
+      "kind": "ebx",
+      "type": "RimeFontStyle",
+      "index_name": "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/TungstenBold_SN_FS"
+    },
+    "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/TungstenBold_Uppercase_SN_FS": {
+      "kind": "ebx",
+      "type": "RimeFontStyle",
+      "index_name": "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/TungstenBold_Uppercase_SN_FS"
+    },
+    "content/ui/BottomlineTicker/BottomlineTicker": {
+      "kind": "ebx",
+      "type": "RimeWidgetBlueprint",
+      "index_name": "content/ui/BottomlineTicker/BottomlineTicker"
+    },
+    "content/ui/BottomlineTicker/Widgets/BottomlineTicker_Alert": {
+      "kind": "ebx",
+      "type": "RimeWidgetBlueprint",
+      "index_name": "content/ui/BottomlineTicker/Widgets/BottomlineTicker_Alert"
+    },
+    "content/ui/BottomlineTicker/Widgets/BottomlineTicker_TeamWidget": {
+      "kind": "ebx",
+      "type": "RimeWidgetBlueprint",
+      "index_name": "content/ui/BottomlineTicker/Widgets/BottomlineTicker_TeamWidget"
+    },
+    "content/ui/BottomlineTicker/Widgets/BottomlineTicker_TimeWidget": {
+      "kind": "ebx",
+      "type": "RimeWidgetBlueprint",
+      "index_name": "content/ui/BottomlineTicker/Widgets/BottomlineTicker_TimeWidget"
+    }
+  },
+  "mapped": {
+    "cbs.hud_selective.cloned.cbsbold_mixed_mh_fs_cbs": {
+      "group": "font_style",
+      "template": "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/NordtExtraBold_MH_FS",
+      "template_type": "RimeFontStyle",
+      "template_in_3495249_index": true,
+      "rule": "font_style:theme=MH,casing=mixed,default",
+      "source_recovered": "content/ui/artstyleguide/fontstyles/broadcastpackages/cbsbold_mixed_mh_fs_cbs",
+      "recovered_payload_rel": "r5/cbs/decoded/d02df498dc3ce8e02405bebaf9ad404eac3e9883.ebx",
+      "recovered_payload_sha256": "e33b2f6d1972de898e0ce5a05a3a51b94c0e8d320b0539ce6473a58e788fe77f"
+    },
+    "cbs.hud_selective.cloned.cbsbold_uppercase_mh_fs_cbs": {
+      "group": "font_style",
+      "template": "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/NordtExtraBold_Uppercase_MH_FS",
+      "template_type": "RimeFontStyle",
+      "template_in_3495249_index": true,
+      "rule": "font_style:theme=MH,casing=uppercase,default",
+      "source_recovered": "content/ui/artstyleguide/fontstyles/broadcastpackages/cbsbold_uppercase_mh_fs_cbs",
+      "recovered_payload_rel": "r5/cbs/decoded/17ed4e266545371eb561aeec1a1307985a2be2c6.ebx",
+      "recovered_payload_sha256": "903c05ec2c806efbda58bd5b5ed0c0c7f32b498035ffab32de967084d7153048"
+    },
+    "cbs.hud_selective.cloned.cbsboldcaps_uppercase_mh_fs_cbs": {
+      "group": "font_style",
+      "template": "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/NordtExtraBold_Uppercase_MH_FS",
+      "template_type": "RimeFontStyle",
+      "template_in_3495249_index": true,
+      "rule": "font_style:theme=MH,casing=uppercase,default",
+      "source_recovered": "content/ui/artstyleguide/fontstyles/broadcastpackages/cbsboldcaps_uppercase_mh_fs_cbs",
+      "recovered_payload_rel": "r5/cbs/decoded/c8c72d4abdbf5cc1333499b4caf1e3e16df399c7.ebx",
+      "recovered_payload_sha256": "cc9afdecd367064975298ddef1bc7d868663e5107d0e480753ca56affd09be54"
+    },
+    "cbs.hud_selective.cloned.cbsclock_uppercase_mh_fs_cbs": {
+      "group": "font_style",
+      "template": "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/NordtExtraBold_Uppercase_MH_FS",
+      "template_type": "RimeFontStyle",
+      "template_in_3495249_index": true,
+      "rule": "font_style:theme=MH,casing=uppercase,default",
+      "source_recovered": "content/ui/artstyleguide/fontstyles/broadcastpackages/cbsclock_uppercase_mh_fs_cbs",
+      "recovered_payload_rel": "r5/cbs/decoded/130789b62d3774154f944f1a2cef1bd0aca11b6d.ebx",
+      "recovered_payload_sha256": "b7184133476368ccedda0fd3c1b72ee6e5843cbc624745e13e209f179dcb4443"
+    },
+    "cbs.hud_selective.cloned.cbsmedium_uppercase_mh_fs_cbs": {
+      "group": "font_style",
+      "template": "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/NordtExtraBold_Uppercase_MH_FS",
+      "template_type": "RimeFontStyle",
+      "template_in_3495249_index": true,
+      "rule": "font_style:theme=MH,casing=uppercase,default",
+      "source_recovered": "content/ui/artstyleguide/fontstyles/broadcastpackages/cbsmedium_uppercase_mh_fs_cbs",
+      "recovered_payload_rel": "r5/cbs/decoded/b2740d9c5cdfa70e5a34a0ad7d47df2a222ee380.ebx",
+      "recovered_payload_sha256": "36aa71e13a33c8ae36112fecb418c6489234f5a75df1d7e8627c8d98234d6c25"
+    },
+    "cbs.hud_selective.cloned.cbssemibold_uppercase_mh_fs_cbs": {
+      "group": "font_style",
+      "template": "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/NordtExtraBold_Uppercase_MH_FS",
+      "template_type": "RimeFontStyle",
+      "template_in_3495249_index": true,
+      "rule": "font_style:theme=MH,casing=uppercase,default",
+      "source_recovered": "content/ui/artstyleguide/fontstyles/broadcastpackages/cbssemibold_uppercase_mh_fs_cbs",
+      "recovered_payload_rel": "r5/cbs/decoded/4ff26be980a8c9f848d69f610335c1f6dd8a7963.ebx",
+      "recovered_payload_sha256": "33281c3775995fdf476d92127f40162805c6b765b18182fd245344601b4709fa"
+    },
+    "cbs.hud_selective.cloned.scorehud_downdistance_mh_cbs": {
+      "group": "scorebug_ebx",
+      "template": "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MaddenHero/ScoreHud_DownDistance_MH",
+      "template_type": "RimeWidgetBlueprint",
+      "template_in_3495249_index": true,
+      "rule": "vanilla MaddenHero child widget counterpart (same network/theme/role)",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_downdistance_mh_cbs",
+      "recovered_payload_rel": "r5/cbs/decoded/0286230f508236aa6379400853a643d6545f1b73.ebx",
+      "recovered_payload_sha256": "5d576153607e51adca22d7d95af5402867c6816dc5425d250621dcd362590b29"
+    },
+    "cbs.hud_selective.cloned.scorehud_flag_mh_cbs": {
+      "group": "scorebug_ebx",
+      "template": "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MaddenHero/ScoreHud_Flag_MH",
+      "template_type": "RimeWidgetBlueprint",
+      "template_in_3495249_index": true,
+      "rule": "vanilla MaddenHero child widget counterpart (same network/theme/role)",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_flag_mh_cbs",
+      "recovered_payload_rel": "r5/cbs/decoded/bf79f97a571f4f44645f7f5098d6134195d9f5f4.ebx",
+      "recovered_payload_sha256": "c477304deff73b66bb3a5e656e8cf9cc1bb7e39235e330f231fec1679c45adce"
+    },
+    "cbs.hud_selective.cloned.scorehud_playclock_mh_cbs": {
+      "group": "scorebug_ebx",
+      "template": "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MaddenHero/ScoreHud_PlayClock_MH",
+      "template_type": "RimeWidgetBlueprint",
+      "template_in_3495249_index": true,
+      "rule": "vanilla MaddenHero child widget counterpart (same network/theme/role)",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_playclock_mh_cbs",
+      "recovered_payload_rel": "r5/cbs/decoded/7f71554a6e278eb609ebc1e417467555a2f10fa5.ebx",
+      "recovered_payload_sha256": "3838ecb7b91581c1a238a03e9ad08994f81a8601e46d972207db2dd8a3d19b96"
+    },
+    "cbs.hud_selective.cloned.scorehud_quarterandclock_mh_cbs": {
+      "group": "scorebug_ebx",
+      "template": "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MaddenHero/ScoreHud_QuarterAndClock_MH",
+      "template_type": "RimeWidgetBlueprint",
+      "template_in_3495249_index": true,
+      "rule": "vanilla MaddenHero child widget counterpart (same network/theme/role)",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_quarterandclock_mh_cbs",
+      "recovered_payload_rel": "r5/cbs/decoded/b4ebc1b7a5d3afbb5df1afee5f4b4999c7fd9840.ebx",
+      "recovered_payload_sha256": "5a7ddfcd070bbc8ef0a735dacc6849e16717489e001bf75687b9aca50a81b0b7"
+    },
+    "cbs.hud_selective.cloned.scorehud_teamscore_mh_cbs": {
+      "group": "scorebug_ebx",
+      "template": "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MaddenHero/ScoreHud_TeamScore_MH",
+      "template_type": "RimeWidgetBlueprint",
+      "template_in_3495249_index": true,
+      "rule": "vanilla MaddenHero child widget counterpart (same network/theme/role)",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_teamscore_mh_cbs",
+      "recovered_payload_rel": "r5/cbs/decoded/5dcc557a315e62d6c2a26783b09e934cac14c069.ebx",
+      "recovered_payload_sha256": "cf2befca60ea3b0f132eab93079478362b3ce0a334f31ca652390cf0129d5f51"
+    },
+    "cbs.hud_selective.cloned.scorehud_timeout_widget_mh_cbs": {
+      "group": "scorebug_ebx",
+      "template": "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MaddenHero/ScoreHud_Timeout_Widget_MH",
+      "template_type": "RimeWidgetBlueprint",
+      "template_in_3495249_index": true,
+      "rule": "vanilla MaddenHero child widget counterpart (same network/theme/role)",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_timeout_widget_mh_cbs",
+      "recovered_payload_rel": "r5/cbs/decoded/41ae006276c84a9ecde52a10b7d461d5f777829c.ebx",
+      "recovered_payload_sha256": "09e39774db11d020ae06082d9e5d7c4ff49921f620d62b473940b1a29f629a94"
+    },
+    "cbs.omission.nordtmedium_uppercase_mh_fs_cbs_downdistance": {
+      "group": "font_style",
+      "template": "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/NordtMedium_Uppercase_MH_FS",
+      "template_type": "RimeFontStyle",
+      "template_in_3495249_index": true,
+      "rule": "font_style:theme=MH,casing=uppercase,weight=nordtmedium",
+      "source_recovered": "content/ui/artstyleguide/fontstyles/broadcastpackages/nordtmedium_uppercase_mh_fs_cbs_downdistance",
+      "recovered_payload_rel": "r5/cbs/decoded/a9ea1c9b53fb99cd60c34c19a64a3ea703e3eb22.ebx",
+      "recovered_payload_sha256": "e4e3fb72f4cf8c40289e97bf39df69bfd3624a5002ea7d9717a914a7af36bcea"
+    },
+    "cbs.omission.nordtmedium_uppercase_mh_fs_cbs_quarter": {
+      "group": "font_style",
+      "template": "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/NordtMedium_Uppercase_MH_FS",
+      "template_type": "RimeFontStyle",
+      "template_in_3495249_index": true,
+      "rule": "font_style:theme=MH,casing=uppercase,weight=nordtmedium",
+      "source_recovered": "content/ui/artstyleguide/fontstyles/broadcastpackages/nordtmedium_uppercase_mh_fs_cbs_quarter",
+      "recovered_payload_rel": "r5/cbs/decoded/ab722d040c8e1ab567a8f2b13a5fb2788ea3f4ab.ebx",
+      "recovered_payload_sha256": "31966a091504e19efa36f7c2c229b4d43fe2c7925fa9d250b2bdcb0e3d4d7a05"
+    },
+    "cbs.omission.bottomlineticker_cbs": {
+      "group": "ticker_ebx",
+      "template": "content/ui/BottomlineTicker/BottomlineTicker",
+      "template_type": "RimeWidgetBlueprint",
+      "template_in_3495249_index": true,
+      "rule": "vanilla standard BottomlineTicker widget counterpart (CBS afternoon)",
+      "source_recovered": "content/ui/bottomlineticker/bottomlineticker_cbs",
+      "recovered_payload_rel": "r5/cbs/decoded/65d3d81bdd52380714ac483234dd1544ba19486a.ebx",
+      "recovered_payload_sha256": "5f24dc6a749010e981daae6b573af483de1dc1c43b28ec3f6c1c8510993c6c4a"
+    },
+    "cbs.omission.bottomlineticker_alert_cbs": {
+      "group": "ticker_ebx",
+      "template": "content/ui/BottomlineTicker/Widgets/BottomlineTicker_Alert",
+      "template_type": "RimeWidgetBlueprint",
+      "template_in_3495249_index": true,
+      "rule": "vanilla BottomlineTicker Alert widget counterpart",
+      "source_recovered": "content/ui/bottomlineticker/widgets/bottomlineticker_alert_cbs",
+      "recovered_payload_rel": "r5/cbs/decoded/db9fb7523092c65711c344eb53cc5b6f18deb82e.ebx",
+      "recovered_payload_sha256": "4a631ed2e6c72067d836c01d9d584aca3bad6a97b1eed2b252657a06866db6ed"
+    },
+    "cbs.omission.bottomlineticker_teamwidget_cbs": {
+      "group": "ticker_ebx",
+      "template": "content/ui/BottomlineTicker/Widgets/BottomlineTicker_TeamWidget",
+      "template_type": "RimeWidgetBlueprint",
+      "template_in_3495249_index": true,
+      "rule": "vanilla BottomlineTicker TeamWidget counterpart",
+      "source_recovered": "content/ui/bottomlineticker/widgets/bottomlineticker_teamwidget_cbs",
+      "recovered_payload_rel": "r5/cbs/decoded/3e5484d58211f8d80c1bf648aea7553786e53ebe.ebx",
+      "recovered_payload_sha256": "fc26a1b55795cecde0e8ea11b9850c5cfe01bef6d0a65347bafb97c80e1b825c"
+    },
+    "cbs.omission.bottomlineticker_timewidget_cbs": {
+      "group": "ticker_ebx",
+      "template": "content/ui/BottomlineTicker/Widgets/BottomlineTicker_TimeWidget",
+      "template_type": "RimeWidgetBlueprint",
+      "template_in_3495249_index": true,
+      "rule": "vanilla BottomlineTicker TimeWidget counterpart",
+      "source_recovered": "content/ui/bottomlineticker/widgets/bottomlineticker_timewidget_cbs",
+      "recovered_payload_rel": "r5/cbs/decoded/8d3f3146bdac2a822b7ceea5b3ea5c8eb5f918e0.ebx",
+      "recovered_payload_sha256": "7fcd300c037893d12a7385c1abf176f2d76f8e99bf09f38a25c471f4c580a9a9"
+    },
+    "fox.scorebug.scorehud_quarterandclock_mh_fox": {
+      "group": "scorebug_ebx",
+      "template": "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MaddenHero/ScoreHud_QuarterAndClock_MH",
+      "template_type": "RimeWidgetBlueprint",
+      "template_in_3495249_index": true,
+      "rule": "vanilla MaddenHero child widget counterpart (FOX afternoon uses the MH theme)",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_quarterandclock_mh_fox",
+      "recovered_payload_rel": "r5/fox/decoded/688270f0e1784fc60e0710ce0c2ca82045bcc86d.ebx",
+      "recovered_payload_sha256": "12ae6a65144c3dc581189a7aba59b27f2275fe7d11e2fb88630d45aa0e3c886a"
+    },
+    "fox.fontstyle.a2recordgothicxb_uppercase_mh_fs_fox": {
+      "group": "font_style",
+      "template": "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/NordtExtraBold_Uppercase_MH_FS",
+      "template_type": "RimeFontStyle",
+      "template_in_3495249_index": true,
+      "rule": "font_style:theme=MH,casing=uppercase,default",
+      "source_recovered": "content/ui/artstyleguide/fontstyles/broadcastpackages/a2recordgothicxb_uppercase_mh_fs_fox",
+      "recovered_payload_rel": "r5/fox/decoded/de48268981d256bc3ba24d8dbdf5af982e0d4afc.ebx",
+      "recovered_payload_sha256": "4b315563f5bb9b5dd9571daf50fc1f02187ec9ccdd9e75df8f5c30e5f5d88266"
+    },
+    "fox.fontstyle.foxbold629_uppercase_mh_fs_fox": {
+      "group": "font_style",
+      "template": "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/NordtExtraBold_Uppercase_MH_FS",
+      "template_type": "RimeFontStyle",
+      "template_in_3495249_index": true,
+      "rule": "font_style:theme=MH,casing=uppercase,default",
+      "source_recovered": "content/ui/artstyleguide/fontstyles/broadcastpackages/foxbold629_uppercase_mh_fs_fox",
+      "recovered_payload_rel": "r5/fox/decoded/11ba99d6e34ec1eed87cf57a338d4ceb7d45afb0.ebx",
+      "recovered_payload_sha256": "77d67bb06b2d76deb8a27225bb969e845f02b0c30c9a317cc26c2ebe150392f0"
+    },
+    "fox.fontstyle.foxbold629clock_mixed_mh_fs_fox": {
+      "group": "font_style",
+      "template": "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/NordtExtraBold_MH_FS",
+      "template_type": "RimeFontStyle",
+      "template_in_3495249_index": true,
+      "rule": "font_style:theme=MH,casing=mixed,default",
+      "source_recovered": "content/ui/artstyleguide/fontstyles/broadcastpackages/foxbold629clock_mixed_mh_fs_fox",
+      "recovered_payload_rel": "r5/fox/decoded/e52e3044f5e6978db84363b37ea32b8a0d428471.ebx",
+      "recovered_payload_sha256": "806731aeb973b66a9c00f63e8ae17a773c986a31553d0e7cf1fbfc28ae11b079"
+    },
+    "fox.fontstyle.foxbold_mixed_mh_fs_fox": {
+      "group": "font_style",
+      "template": "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/NordtExtraBold_MH_FS",
+      "template_type": "RimeFontStyle",
+      "template_in_3495249_index": true,
+      "rule": "font_style:theme=MH,casing=mixed,default",
+      "source_recovered": "content/ui/artstyleguide/fontstyles/broadcastpackages/foxbold_mixed_mh_fs_fox",
+      "recovered_payload_rel": "r5/fox/decoded/f581c9460ea7a354fd6397076429d6492e288e83.ebx",
+      "recovered_payload_sha256": "e746362011a89d3bb25740d52adae980c620722244c7948e6525d26b9e515ec5"
+    },
+    "fox.fontstyle.foxbold_uppercase_mh_fs_fox": {
+      "group": "font_style",
+      "template": "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/NordtExtraBold_Uppercase_MH_FS",
+      "template_type": "RimeFontStyle",
+      "template_in_3495249_index": true,
+      "rule": "font_style:theme=MH,casing=uppercase,default",
+      "source_recovered": "content/ui/artstyleguide/fontstyles/broadcastpackages/foxbold_uppercase_mh_fs_fox",
+      "recovered_payload_rel": "r5/fox/decoded/7d7dfd4ed0e065272ed88ff2800defd65bc572c8.ebx",
+      "recovered_payload_sha256": "f028c3e24d1981e42311dfe07698c673e421efa41647777a88012eb6685d92ce"
+    },
+    "fox.fontstyle.foxclock_mixed_mh_fs_fox": {
+      "group": "font_style",
+      "template": "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/NordtExtraBold_MH_FS",
+      "template_type": "RimeFontStyle",
+      "template_in_3495249_index": true,
+      "rule": "font_style:theme=MH,casing=mixed,default",
+      "source_recovered": "content/ui/artstyleguide/fontstyles/broadcastpackages/foxclock_mixed_mh_fs_fox",
+      "recovered_payload_rel": "r5/fox/decoded/331275a33563cf45bd0ec66bae0e2543066986f0.ebx",
+      "recovered_payload_sha256": "1e00fe02ef3753b455e01ceab4dd1566df88c9834a5bc0625650b8d068e8f83f"
+    },
+    "fox.fontstyle.foxdown_mixed_mh_fs_fox": {
+      "group": "font_style",
+      "template": "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/NordtExtraBold_MH_FS",
+      "template_type": "RimeFontStyle",
+      "template_in_3495249_index": true,
+      "rule": "font_style:theme=MH,casing=mixed,default",
+      "source_recovered": "content/ui/artstyleguide/fontstyles/broadcastpackages/foxdown_mixed_mh_fs_fox",
+      "recovered_payload_rel": "r5/fox/decoded/f31d514b4aa6a76b1068da2f72b9b79fe9c793cd.ebx",
+      "recovered_payload_sha256": "046f20b521398831a401ff623fea85eee71756830eb89668b0d8de199442af92"
+    },
+    "fox.fontstyle.foxheavy_uppercase_mh_fs_fox": {
+      "group": "font_style",
+      "template": "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/NordtExtraBold_Uppercase_MH_FS",
+      "template_type": "RimeFontStyle",
+      "template_in_3495249_index": true,
+      "rule": "font_style:theme=MH,casing=uppercase,default",
+      "source_recovered": "content/ui/artstyleguide/fontstyles/broadcastpackages/foxheavy_uppercase_mh_fs_fox",
+      "recovered_payload_rel": "r5/fox/decoded/7f0442adf7c7848537ae1ce96a1ea7ebab71c763.ebx",
+      "recovered_payload_sha256": "070ce0d49f9ff77ba15b623ce6b8934fc8da1ace122426a14a5c0aba4b575241"
+    },
+    "fox.fontstyle.foxitalic_mixed_mh_fs_fox": {
+      "group": "font_style",
+      "template": "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/NordtExtraBold_MH_FS",
+      "template_type": "RimeFontStyle",
+      "template_in_3495249_index": true,
+      "rule": "font_style:theme=MH,casing=mixed,default",
+      "source_recovered": "content/ui/artstyleguide/fontstyles/broadcastpackages/foxitalic_mixed_mh_fs_fox",
+      "recovered_payload_rel": "r5/fox/decoded/970e0596f08432799cce754d6e631266b25d2d51.ebx",
+      "recovered_payload_sha256": "3e3d1375a72ee5d945181200d0f82b9eb1c3aaf69bd093f364cf237d2bbb5340"
+    },
+    "fox.fontstyle.foxquarter_mixed_mh_fs_fox": {
+      "group": "font_style",
+      "template": "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/NordtExtraBold_MH_FS",
+      "template_type": "RimeFontStyle",
+      "template_in_3495249_index": true,
+      "rule": "font_style:theme=MH,casing=mixed,default",
+      "source_recovered": "content/ui/artstyleguide/fontstyles/broadcastpackages/foxquarter_mixed_mh_fs_fox",
+      "recovered_payload_rel": "r5/fox/decoded/8765f698601808195bb6cc7d1d819e17b5c3f70b.ebx",
+      "recovered_payload_sha256": "f4550c573fc96863c4a2697d056f3eff914a62cddb1efc896816e83da018ba20"
+    },
+    "fox.fontstyle.foxrecord_mixed_mh_fs_fox": {
+      "group": "font_style",
+      "template": "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/NordtExtraBold_MH_FS",
+      "template_type": "RimeFontStyle",
+      "template_in_3495249_index": true,
+      "rule": "font_style:theme=MH,casing=mixed,default",
+      "source_recovered": "content/ui/artstyleguide/fontstyles/broadcastpackages/foxrecord_mixed_mh_fs_fox",
+      "recovered_payload_rel": "r5/fox/decoded/4cadc1d7ca2f44e7e60bce5302668f886a8c9ef8.ebx",
+      "recovered_payload_sha256": "f54fdba7717bc8b087bbb1a64dbb3174896f330c2f6b9eaa9517d4f681a31046"
+    },
+    "fox.fontstyle.foxscore_mixed_mh_fs_fox": {
+      "group": "font_style",
+      "template": "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/NordtExtraBold_MH_FS",
+      "template_type": "RimeFontStyle",
+      "template_in_3495249_index": true,
+      "rule": "font_style:theme=MH,casing=mixed,default",
+      "source_recovered": "content/ui/artstyleguide/fontstyles/broadcastpackages/foxscore_mixed_mh_fs_fox",
+      "recovered_payload_rel": "r5/fox/decoded/ed596d2a2ea951e7ae7456264a27f9dfdf70eac6.ebx",
+      "recovered_payload_sha256": "0b30ea0f7249a2bfc22c64646f7e06f42380067dbfb6a7cba8475071a795127d"
+    },
+    "fox.fontstyle.hyperspaceracecondensedheavy_mixed_mh_fs_fox": {
+      "group": "font_style",
+      "template": "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/NordtExtraBold_MH_FS",
+      "template_type": "RimeFontStyle",
+      "template_in_3495249_index": true,
+      "rule": "font_style:theme=MH,casing=mixed,default",
+      "source_recovered": "content/ui/artstyleguide/fontstyles/broadcastpackages/hyperspaceracecondensedheavy_mixed_mh_fs_fox",
+      "recovered_payload_rel": "r5/fox/decoded/2ea1d3546440420b14547ad292dcefb1d82b2959.ebx",
+      "recovered_payload_sha256": "5d503605774de752aeed03ad0269a9861a2bbd46588fbdcf9600523fb90943ce"
+    },
+    "fox.fontstyle.nordtextrabold_uppercase_mh_fs_fox_downdistance": {
+      "group": "font_style",
+      "template": "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/NordtExtraBold_Uppercase_MH_FS",
+      "template_type": "RimeFontStyle",
+      "template_in_3495249_index": true,
+      "rule": "font_style:theme=MH,casing=uppercase,weight=nordtextrabold",
+      "source_recovered": "content/ui/artstyleguide/fontstyles/broadcastpackages/nordtextrabold_uppercase_mh_fs_fox_downdistance",
+      "recovered_payload_rel": "r5/fox/decoded/decdd5cd475a7056aa815a424a577a8ffcd50c60.ebx",
+      "recovered_payload_sha256": "0a2aeecacaaad4331b3bb104a2d17ed15779ab705656a8801a072943a804a3c2"
+    },
+    "fox.fontstyle.nordtextrabold_uppercase_mh_fs_fox_quarter": {
+      "group": "font_style",
+      "template": "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/NordtExtraBold_Uppercase_MH_FS",
+      "template_type": "RimeFontStyle",
+      "template_in_3495249_index": true,
+      "rule": "font_style:theme=MH,casing=uppercase,weight=nordtextrabold",
+      "source_recovered": "content/ui/artstyleguide/fontstyles/broadcastpackages/nordtextrabold_uppercase_mh_fs_fox_quarter",
+      "recovered_payload_rel": "r5/fox/decoded/b06f103b637831e58b61fd0715cc25df1b102397.ebx",
+      "recovered_payload_sha256": "c64b577f0923b16bb11baacd116586a26b9fc21e76c38c81e70d31cf7b4c05ba"
+    },
+    "tnf.fontstyle.nordtextrabold_mixed_tn_fs_primevideo": {
+      "group": "font_style",
+      "template": "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/AthleticProBold_TN_FS",
+      "template_type": "RimeFontStyle",
+      "template_in_3495249_index": true,
+      "rule": "font_style:theme=TN,casing=mixed,default",
+      "source_recovered": "content/ui/artstyleguide/fontstyles/broadcastpackages/nordtextrabold_mixed_tn_fs_primevideo",
+      "recovered_payload_rel": "r5/fox/decoded/554e5ec39626e701ff5ae367a68cb98aebe75c5d.ebx",
+      "recovered_payload_sha256": "4c2c3074bdeeb69f7ebb43c2e8557f024383e5564fc7b9e16e956d2024ce8de8"
+    },
+    "tnf.fontstyle.nordtextrabold_uppercase_tn_fs_primevideo": {
+      "group": "font_style",
+      "template": "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/AthleticProBold_Uppercase_TN_FS",
+      "template_type": "RimeFontStyle",
+      "template_in_3495249_index": true,
+      "rule": "font_style:theme=TN,casing=uppercase,default",
+      "source_recovered": "content/ui/artstyleguide/fontstyles/broadcastpackages/nordtextrabold_uppercase_tn_fs_primevideo",
+      "recovered_payload_rel": "r5/fox/decoded/5d3065258032ec9cfa9d4b05a569d62c3728949d.ebx",
+      "recovered_payload_sha256": "aba459379e2ff53cae1c14685ba0a1e6490cfa51474251190684b504670b4e1f"
+    },
+    "tnf.fontstyle.nordtmedium_uppercase_tn_fs_primevideo": {
+      "group": "font_style",
+      "template": "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/AthleticProBold_Uppercase_TN_FS",
+      "template_type": "RimeFontStyle",
+      "template_in_3495249_index": true,
+      "rule": "font_style:theme=TN,casing=uppercase,default",
+      "source_recovered": "content/ui/artstyleguide/fontstyles/broadcastpackages/nordtmedium_uppercase_tn_fs_primevideo",
+      "recovered_payload_rel": "r5/fox/decoded/09ff18467b5926ed513f2291dc115ef2a8734bd1.ebx",
+      "recovered_payload_sha256": "55c89ab54d957c7edd1cab1819a781dc3483757aa533321ed5eb3a7cf94ca94a"
+    },
+    "tnf.fontstyle.tnfcell_mixed_tn_fs_primevideo": {
+      "group": "font_style",
+      "template": "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/AthleticProBold_TN_FS",
+      "template_type": "RimeFontStyle",
+      "template_in_3495249_index": true,
+      "rule": "font_style:theme=TN,casing=mixed,default",
+      "source_recovered": "content/ui/artstyleguide/fontstyles/broadcastpackages/tnfcell_mixed_tn_fs_primevideo",
+      "recovered_payload_rel": "r5/fox/decoded/2e26148bc69f7b4bc463692c7b7e778fdceab4f2.ebx",
+      "recovered_payload_sha256": "5ca95b78e7f8e65d6f4617c705a505ea2b30114d6e1aab8a96f9fa267a6422da"
+    },
+    "tnf.fontstyle.tnfneuealert_uppercase_tn_fs_primevideo": {
+      "group": "font_style",
+      "template": "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/AthleticProBold_Uppercase_TN_FS",
+      "template_type": "RimeFontStyle",
+      "template_in_3495249_index": true,
+      "rule": "font_style:theme=TN,casing=uppercase,default",
+      "source_recovered": "content/ui/artstyleguide/fontstyles/broadcastpackages/tnfneuealert_uppercase_tn_fs_primevideo",
+      "recovered_payload_rel": "r5/fox/decoded/a9ab3da61634ed7d7ff008b2b4b63406d0714416.ebx",
+      "recovered_payload_sha256": "2d02def731d3a0d7a15d4dbf9b0ae937573d45703cef88c52a8f2d85452e1b9b"
+    },
+    "tnf.fontstyle.tnfneueclock_mixed_tn_fs_primevideo": {
+      "group": "font_style",
+      "template": "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/AthleticProBold_TN_FS",
+      "template_type": "RimeFontStyle",
+      "template_in_3495249_index": true,
+      "rule": "font_style:theme=TN,casing=mixed,default",
+      "source_recovered": "content/ui/artstyleguide/fontstyles/broadcastpackages/tnfneueclock_mixed_tn_fs_primevideo",
+      "recovered_payload_rel": "r5/fox/decoded/7b1d2f3e3f403847cdbacc5ffd8b752d4e5bcdf7.ebx",
+      "recovered_payload_sha256": "1b220d9884311a2c48b9f735025163d1ce9526a08e8274fde1acd21fe15d5829"
+    },
+    "tnf.fontstyle.tnfneuedown_mixed_tn_fs_primevideo": {
+      "group": "font_style",
+      "template": "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/AthleticProBold_TN_FS",
+      "template_type": "RimeFontStyle",
+      "template_in_3495249_index": true,
+      "rule": "font_style:theme=TN,casing=mixed,default",
+      "source_recovered": "content/ui/artstyleguide/fontstyles/broadcastpackages/tnfneuedown_mixed_tn_fs_primevideo",
+      "recovered_payload_rel": "r5/fox/decoded/799d0fd7d7c66ca3d7272905b852659f3030bc09.ebx",
+      "recovered_payload_sha256": "cfbbbd4ab29f4ec43c6b676031d0bbe60ef47cc0e3d4b1f0d2ff6c28465e36ab"
+    },
+    "tnf.fontstyle.tnfneueflag_uppercase_tn_fs_primevideo": {
+      "group": "font_style",
+      "template": "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/AthleticProBold_Uppercase_TN_FS",
+      "template_type": "RimeFontStyle",
+      "template_in_3495249_index": true,
+      "rule": "font_style:theme=TN,casing=uppercase,default",
+      "source_recovered": "content/ui/artstyleguide/fontstyles/broadcastpackages/tnfneueflag_uppercase_tn_fs_primevideo",
+      "recovered_payload_rel": "r5/fox/decoded/fb58182cc0403da3ac68da4b334cf5583054d462.ebx",
+      "recovered_payload_sha256": "48f99a06bb9fe01e78d55658c712cc4e3709f4161535a6f1cef2a8d3fe58bcc3"
+    },
+    "tnf.fontstyle.tnfneuelabel_uppercase_tn_fs_primevideo": {
+      "group": "font_style",
+      "template": "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/AthleticProBold_Uppercase_TN_FS",
+      "template_type": "RimeFontStyle",
+      "template_in_3495249_index": true,
+      "rule": "font_style:theme=TN,casing=uppercase,default",
+      "source_recovered": "content/ui/artstyleguide/fontstyles/broadcastpackages/tnfneuelabel_uppercase_tn_fs_primevideo",
+      "recovered_payload_rel": "r5/fox/decoded/f4ccad5948e4a97baa60f95a22bf5306d8364a92.ebx",
+      "recovered_payload_sha256": "ffd4cf43627d81f7964c8c7a5ef9a767af4ae523713acdd3f1538a2857de48e9"
+    },
+    "tnf.fontstyle.tnfneueplayclock_mixed_tn_fs_primevideo": {
+      "group": "font_style",
+      "template": "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/AthleticProBold_TN_FS",
+      "template_type": "RimeFontStyle",
+      "template_in_3495249_index": true,
+      "rule": "font_style:theme=TN,casing=mixed,default",
+      "source_recovered": "content/ui/artstyleguide/fontstyles/broadcastpackages/tnfneueplayclock_mixed_tn_fs_primevideo",
+      "recovered_payload_rel": "r5/fox/decoded/2e62c99ff4a9c4b3d1624beff51795455f2a68b4.ebx",
+      "recovered_payload_sha256": "0f8104d78be09c949f6f223f231f047df9812fbf45427ec16b4a081419320b2f"
+    },
+    "tnf.fontstyle.tnfneuequarter_mixed_tn_fs_primevideo": {
+      "group": "font_style",
+      "template": "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/AthleticProBold_TN_FS",
+      "template_type": "RimeFontStyle",
+      "template_in_3495249_index": true,
+      "rule": "font_style:theme=TN,casing=mixed,default",
+      "source_recovered": "content/ui/artstyleguide/fontstyles/broadcastpackages/tnfneuequarter_mixed_tn_fs_primevideo",
+      "recovered_payload_rel": "r5/fox/decoded/25e6c755ab4076989b52acdaf0331fee797926b9.ebx",
+      "recovered_payload_sha256": "4b9f5812b887958fd527cc2af9cc6deacb660235b5f0326f42e0a6b53822221b"
+    },
+    "tnf.fontstyle.tnfneuerecord_uppercase_tn_fs_primevideo": {
+      "group": "font_style",
+      "template": "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/AthleticProBold_Uppercase_TN_FS",
+      "template_type": "RimeFontStyle",
+      "template_in_3495249_index": true,
+      "rule": "font_style:theme=TN,casing=uppercase,default",
+      "source_recovered": "content/ui/artstyleguide/fontstyles/broadcastpackages/tnfneuerecord_uppercase_tn_fs_primevideo",
+      "recovered_payload_rel": "r5/fox/decoded/3e1215b1d4f6895632898a8a27140f044699b645.ebx",
+      "recovered_payload_sha256": "972b174035aba9fbdb71c9b5279e656d887e542eba3348c43f2d116b649a3ad3"
+    },
+    "tnf.fontstyle.tnfneuescore_uppercase_tn_fs_primevideo": {
+      "group": "font_style",
+      "template": "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/AthleticProBold_Uppercase_TN_FS",
+      "template_type": "RimeFontStyle",
+      "template_in_3495249_index": true,
+      "rule": "font_style:theme=TN,casing=uppercase,default",
+      "source_recovered": "content/ui/artstyleguide/fontstyles/broadcastpackages/tnfneuescore_uppercase_tn_fs_primevideo",
+      "recovered_payload_rel": "r5/fox/decoded/5d1901e20506311e6337e0b970b013b498085f43.ebx",
+      "recovered_payload_sha256": "75f713fd90b1649b4f8d40c52c82bf574087cf2c4795fba779d3fdf8c7d9bbb9"
+    },
+    "snf.fontstyle.nbcalert_uppercase_sn_fs_nbc": {
+      "group": "font_style",
+      "template": "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/TungstenBold_Uppercase_SN_FS",
+      "template_type": "RimeFontStyle",
+      "template_in_3495249_index": true,
+      "rule": "font_style:theme=SN,casing=uppercase,default",
+      "source_recovered": "content/ui/artstyleguide/fontstyles/broadcastpackages/nbcalert_uppercase_sn_fs_nbc",
+      "recovered_payload_rel": "r5/fox/decoded/87266c3c0b037d61b6b5e90ece8419972d20cd23.ebx",
+      "recovered_payload_sha256": "adb317a4d6f919d18b49229b63e82454bb6fff4b290d89ffa4743ce46b8619b8"
+    },
+    "snf.fontstyle.nbcblack_uppercase_sn_fs_nbc": {
+      "group": "font_style",
+      "template": "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/TungstenBold_Uppercase_SN_FS",
+      "template_type": "RimeFontStyle",
+      "template_in_3495249_index": true,
+      "rule": "font_style:theme=SN,casing=uppercase,default",
+      "source_recovered": "content/ui/artstyleguide/fontstyles/broadcastpackages/nbcblack_uppercase_sn_fs_nbc",
+      "recovered_payload_rel": "r5/fox/decoded/cc53c921afc3d7fe73470f570dbe608a39909d05.ebx",
+      "recovered_payload_sha256": "7a230ce59b05ac8544cb6e3276d50d7c7c401723d3ac819397fda1898447659c"
+    },
+    "snf.fontstyle.nbcbold_mixed_sn_fs_nbc": {
+      "group": "font_style",
+      "template": "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/TungstenBold_SN_FS",
+      "template_type": "RimeFontStyle",
+      "template_in_3495249_index": true,
+      "rule": "font_style:theme=SN,casing=mixed,default",
+      "source_recovered": "content/ui/artstyleguide/fontstyles/broadcastpackages/nbcbold_mixed_sn_fs_nbc",
+      "recovered_payload_rel": "r5/fox/decoded/1106d71cf3ecd7c599f18244cfa4fe84bf7709ea.ebx",
+      "recovered_payload_sha256": "b3d407ae09ec9ef4ed96174c17b9011f670fc5e56ef7ccea1fef1a094da88b4c"
+    },
+    "snf.fontstyle.nbccell_mixed_sn_fs_nbc": {
+      "group": "font_style",
+      "template": "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/TungstenBold_SN_FS",
+      "template_type": "RimeFontStyle",
+      "template_in_3495249_index": true,
+      "rule": "font_style:theme=SN,casing=mixed,default",
+      "source_recovered": "content/ui/artstyleguide/fontstyles/broadcastpackages/nbccell_mixed_sn_fs_nbc",
+      "recovered_payload_rel": "r5/fox/decoded/1b5a1efbd0d92bc76d69f664d4409a754f5399ff.ebx",
+      "recovered_payload_sha256": "14e4e1d1e797a6a8585dc936d2b3a3ff72e8f9b7e4435864fa38c64dabd0c2e8"
+    },
+    "snf.fontstyle.nbcclock_uppercase_sn_fs_nbc": {
+      "group": "font_style",
+      "template": "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/TungstenBold_Uppercase_SN_FS",
+      "template_type": "RimeFontStyle",
+      "template_in_3495249_index": true,
+      "rule": "font_style:theme=SN,casing=uppercase,default",
+      "source_recovered": "content/ui/artstyleguide/fontstyles/broadcastpackages/nbcclock_uppercase_sn_fs_nbc",
+      "recovered_payload_rel": "r5/fox/decoded/146d1f042a41dcacd37ebe549c18638146cb8517.ebx",
+      "recovered_payload_sha256": "5dd7f9c7618f9de7800de781ecf67088f5e799d991d5355ffe8bc0df0e16bc1d"
+    },
+    "snf.fontstyle.nbcitalic_uppercase_sn_fs_nbc": {
+      "group": "font_style",
+      "template": "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/TungstenBold_Uppercase_SN_FS",
+      "template_type": "RimeFontStyle",
+      "template_in_3495249_index": true,
+      "rule": "font_style:theme=SN,casing=uppercase,default",
+      "source_recovered": "content/ui/artstyleguide/fontstyles/broadcastpackages/nbcitalic_uppercase_sn_fs_nbc",
+      "recovered_payload_rel": "r5/fox/decoded/e8b21c1b505c57cf2c2ee7d0264630f0048e5d3b.ebx",
+      "recovered_payload_sha256": "73381f4edd14c4988c5769c89dea712cb9dd9c38ce5a5c737e3999535dcbea52"
+    },
+    "snf.fontstyle.nbcplayclock_uppercase_sn_fs_nbc": {
+      "group": "font_style",
+      "template": "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/TungstenBold_Uppercase_SN_FS",
+      "template_type": "RimeFontStyle",
+      "template_in_3495249_index": true,
+      "rule": "font_style:theme=SN,casing=uppercase,default",
+      "source_recovered": "content/ui/artstyleguide/fontstyles/broadcastpackages/nbcplayclock_uppercase_sn_fs_nbc",
+      "recovered_payload_rel": "r5/fox/decoded/567aed99a8a706be3584b5c1e426cc0458b36b3d.ebx",
+      "recovered_payload_sha256": "d6d9bbbebfcc40badd8eb7a5bb5db13d377886d8bdde230c23c7dc28003b7116"
+    },
+    "snf.fontstyle.nbcrecord_uppercase_sn_fs_nbc": {
+      "group": "font_style",
+      "template": "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/TungstenBold_Uppercase_SN_FS",
+      "template_type": "RimeFontStyle",
+      "template_in_3495249_index": true,
+      "rule": "font_style:theme=SN,casing=uppercase,default",
+      "source_recovered": "content/ui/artstyleguide/fontstyles/broadcastpackages/nbcrecord_uppercase_sn_fs_nbc",
+      "recovered_payload_rel": "r5/fox/decoded/15434f626a360d89f38f47868ae113ea02d14470.ebx",
+      "recovered_payload_sha256": "dfa7d1a2cfe756ced3877528a1e8e2147c8709e171697d9a86009defa2c1db12"
+    },
+    "snf.fontstyle.nbcscore_uppercase_sn_fs_nbc": {
+      "group": "font_style",
+      "template": "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/TungstenBold_Uppercase_SN_FS",
+      "template_type": "RimeFontStyle",
+      "template_in_3495249_index": true,
+      "rule": "font_style:theme=SN,casing=uppercase,default",
+      "source_recovered": "content/ui/artstyleguide/fontstyles/broadcastpackages/nbcscore_uppercase_sn_fs_nbc",
+      "recovered_payload_rel": "r5/fox/decoded/ea53ccccca42f0e81dc7d3b04c64b1b01446a464.ebx",
+      "recovered_payload_sha256": "1cb7c2ac3306acbacc3e807a3f4ef530dde3ace88460a634ae6035c6828f8dfd"
+    },
+    "snf.fontstyle.nbcwide_uppercase_sn_fs_nbc": {
+      "group": "font_style",
+      "template": "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/TungstenBold_Uppercase_SN_FS",
+      "template_type": "RimeFontStyle",
+      "template_in_3495249_index": true,
+      "rule": "font_style:theme=SN,casing=uppercase,default",
+      "source_recovered": "content/ui/artstyleguide/fontstyles/broadcastpackages/nbcwide_uppercase_sn_fs_nbc",
+      "recovered_payload_rel": "r5/fox/decoded/2f914a1ea30515fb13ec8bc2267de2e71a7fb2b2.ebx",
+      "recovered_payload_sha256": "e11d3a1387203d9f945d1c153433634d05161f640e6ca24610a424353709b5e6"
+    },
+    "mnf.fontstyle.espncell_mixed_mn_fs_espn": {
+      "group": "font_style",
+      "template": "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/GoodHeadProBold_MN_FS",
+      "template_type": "RimeFontStyle",
+      "template_in_3495249_index": true,
+      "rule": "font_style:theme=MN,casing=mixed,default",
+      "source_recovered": "content/ui/artstyleguide/fontstyles/broadcastpackages/espncell_mixed_mn_fs_espn",
+      "recovered_payload_rel": "r5/fox/decoded/682a69f5136601b0cc4f8f9bddfa53dd83aff939.ebx",
+      "recovered_payload_sha256": "3db97b9c9bf775c60a6d0a4dbc20cefae509dd5df4268c6442aa282b51c5542d"
+    },
+    "mnf.fontstyle.espnclock_uppercase_mn_fs_espn": {
+      "group": "font_style",
+      "template": "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/GoodHeadProBold_Uppercase_MN_FS",
+      "template_type": "RimeFontStyle",
+      "template_in_3495249_index": true,
+      "rule": "font_style:theme=MN,casing=uppercase,default",
+      "source_recovered": "content/ui/artstyleguide/fontstyles/broadcastpackages/espnclock_uppercase_mn_fs_espn",
+      "recovered_payload_rel": "r5/fox/decoded/cb7d03d9d4546e114bc37cd2c57047d9497e6004.ebx",
+      "recovered_payload_sha256": "12d1ae79c1d4ee6c946f593dcc63b0201ba70ea1c0f61dfff963022cdff7ac12"
+    },
+    "mnf.fontstyle.espndown_mixed_mn_fs_espn": {
+      "group": "font_style",
+      "template": "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/GoodHeadProBold_MN_FS",
+      "template_type": "RimeFontStyle",
+      "template_in_3495249_index": true,
+      "rule": "font_style:theme=MN,casing=mixed,default",
+      "source_recovered": "content/ui/artstyleguide/fontstyles/broadcastpackages/espndown_mixed_mn_fs_espn",
+      "recovered_payload_rel": "r5/fox/decoded/8610adead35e157b1cb3f0c568fc5ddeecaeec34.ebx",
+      "recovered_payload_sha256": "d0668702f405a06d8fe3b4c3dc1bcf142ff244ba0cd24c13a6c9d3f2a4c1d826"
+    },
+    "mnf.fontstyle.espndown_uppercase_mn_fs_espn": {
+      "group": "font_style",
+      "template": "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/GoodHeadProBold_Uppercase_MN_FS",
+      "template_type": "RimeFontStyle",
+      "template_in_3495249_index": true,
+      "rule": "font_style:theme=MN,casing=uppercase,default",
+      "source_recovered": "content/ui/artstyleguide/fontstyles/broadcastpackages/espndown_uppercase_mn_fs_espn",
+      "recovered_payload_rel": "r5/fox/decoded/639a60710ef592a4d73845b4a85315d47eb6acc9.ebx",
+      "recovered_payload_sha256": "3651a9196ad4fc1e12df13619bdcb63f7967c228b0865b5404c0909939521c88"
+    },
+    "mnf.fontstyle.espnfirstquarter_mixed_mn_fs_espn": {
+      "group": "font_style",
+      "template": "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/GoodHeadProBold_MN_FS",
+      "template_type": "RimeFontStyle",
+      "template_in_3495249_index": true,
+      "rule": "font_style:theme=MN,casing=mixed,default",
+      "source_recovered": "content/ui/artstyleguide/fontstyles/broadcastpackages/espnfirstquarter_mixed_mn_fs_espn",
+      "recovered_payload_rel": "r5/fox/decoded/1eb03275ba0b5bdf7ea7599343297a76b1b78fd7.ebx",
+      "recovered_payload_sha256": "ab7e2ca8c69a34763f8afd2b4d8a4791ecc5cbf3727ce5387e832adca1fa2938"
+    },
+    "mnf.fontstyle.espnmedium_uppercase_mn_fs_espn": {
+      "group": "font_style",
+      "template": "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/GoodHeadProBold_Uppercase_MN_FS",
+      "template_type": "RimeFontStyle",
+      "template_in_3495249_index": true,
+      "rule": "font_style:theme=MN,casing=uppercase,default",
+      "source_recovered": "content/ui/artstyleguide/fontstyles/broadcastpackages/espnmedium_uppercase_mn_fs_espn",
+      "recovered_payload_rel": "r5/fox/decoded/153ecf9c9595fe607a7bb7c733a0e9cd4df31db6.ebx",
+      "recovered_payload_sha256": "d56bf22e901b988e9c5e6110a60bb9a7a3cebc5fdcfe875eac1e8cec34a2ee7d"
+    },
+    "mnf.fontstyle.espnplayclock_uppercase_mn_fs_espn": {
+      "group": "font_style",
+      "template": "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/GoodHeadProBold_Uppercase_MN_FS",
+      "template_type": "RimeFontStyle",
+      "template_in_3495249_index": true,
+      "rule": "font_style:theme=MN,casing=uppercase,default",
+      "source_recovered": "content/ui/artstyleguide/fontstyles/broadcastpackages/espnplayclock_uppercase_mn_fs_espn",
+      "recovered_payload_rel": "r5/fox/decoded/57d47b3d2f207de9a9a4b6a2338d42d6cf6dee46.ebx",
+      "recovered_payload_sha256": "ca9085a9518a4e970fc64c59ae75322d13ce109709e6e2c582f37223879bf58e"
+    },
+    "mnf.fontstyle.espnquarter_mixed_mn_fs_espn": {
+      "group": "font_style",
+      "template": "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/GoodHeadProBold_MN_FS",
+      "template_type": "RimeFontStyle",
+      "template_in_3495249_index": true,
+      "rule": "font_style:theme=MN,casing=mixed,default",
+      "source_recovered": "content/ui/artstyleguide/fontstyles/broadcastpackages/espnquarter_mixed_mn_fs_espn",
+      "recovered_payload_rel": "r5/fox/decoded/57a3efbf410c3371d9f2f3bd41edbb1a2c860499.ebx",
+      "recovered_payload_sha256": "b2ac6e576680c66605e7d77fba3d21c1c6edc8df3eee981bf3ba1e7b521cf2d7"
+    },
+    "mnf.fontstyle.espnscore_mixed_mn_fs_espn": {
+      "group": "font_style",
+      "template": "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/GoodHeadProBold_MN_FS",
+      "template_type": "RimeFontStyle",
+      "template_in_3495249_index": true,
+      "rule": "font_style:theme=MN,casing=mixed,default",
+      "source_recovered": "content/ui/artstyleguide/fontstyles/broadcastpackages/espnscore_mixed_mn_fs_espn",
+      "recovered_payload_rel": "r5/fox/decoded/3f010292fb7847aeef72b47e23dbdf50c6c3e2a6.ebx",
+      "recovered_payload_sha256": "4733b70134b32a2a2c74e53ff18fb3c7d12c1656a37cdd4c2f84b906951cd8de"
+    },
+    "mnf.fontstyle.espntabbox_uppercase_mn_fs_espn": {
+      "group": "font_style",
+      "template": "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/GoodHeadProBold_Uppercase_MN_FS",
+      "template_type": "RimeFontStyle",
+      "template_in_3495249_index": true,
+      "rule": "font_style:theme=MN,casing=uppercase,default",
+      "source_recovered": "content/ui/artstyleguide/fontstyles/broadcastpackages/espntabbox_uppercase_mn_fs_espn",
+      "recovered_payload_rel": "r5/fox/decoded/48869a5647287a356363c532bd6d0c40f3c43ee8.ebx",
+      "recovered_payload_sha256": "0991e3d84fbff141df51fb4bb45a2e3e7cf37f79ebeae3d2067b1c734fd3f721"
+    },
+    "mnf.fontstyle.espntablabel_uppercase_mn_fs_espn": {
+      "group": "font_style",
+      "template": "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/GoodHeadProBold_Uppercase_MN_FS",
+      "template_type": "RimeFontStyle",
+      "template_in_3495249_index": true,
+      "rule": "font_style:theme=MN,casing=uppercase,default",
+      "source_recovered": "content/ui/artstyleguide/fontstyles/broadcastpackages/espntablabel_uppercase_mn_fs_espn",
+      "recovered_payload_rel": "r5/fox/decoded/4793dceba10a10fe6463fc1483a9f786f6b6d602.ebx",
+      "recovered_payload_sha256": "01894091cef121b1786c9a181e0b9ab347eb2516e4e215d1afebdc3671ee4a7e"
+    },
+    "mnf.fontstyle.espntabname_uppercase_mn_fs_espn": {
+      "group": "font_style",
+      "template": "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/GoodHeadProBold_Uppercase_MN_FS",
+      "template_type": "RimeFontStyle",
+      "template_in_3495249_index": true,
+      "rule": "font_style:theme=MN,casing=uppercase,default",
+      "source_recovered": "content/ui/artstyleguide/fontstyles/broadcastpackages/espntabname_uppercase_mn_fs_espn",
+      "recovered_payload_rel": "r5/fox/decoded/93544ac3e78cc4cd5f3c05bceee29d809ce13901.ebx",
+      "recovered_payload_sha256": "cba655d682f1f2f0ae0dc6a2b0baaa034c771cd3b981a71d54e141bae77cf464"
+    },
+    "mnf.fontstyle.espntabtag_uppercase_mn_fs_espn": {
+      "group": "font_style",
+      "template": "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/GoodHeadProBold_Uppercase_MN_FS",
+      "template_type": "RimeFontStyle",
+      "template_in_3495249_index": true,
+      "rule": "font_style:theme=MN,casing=uppercase,default",
+      "source_recovered": "content/ui/artstyleguide/fontstyles/broadcastpackages/espntabtag_uppercase_mn_fs_espn",
+      "recovered_payload_rel": "r5/fox/decoded/a92c0517ced04f2bffb78b972c9e167ae181c5bb.ebx",
+      "recovered_payload_sha256": "68d61b9994003d6182fa153bf16e900293089f180892bc6b8b043970195ba31b"
+    },
+    "mnf.fontstyle.espntabvalue_uppercase_mn_fs_espn": {
+      "group": "font_style",
+      "template": "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/GoodHeadProBold_Uppercase_MN_FS",
+      "template_type": "RimeFontStyle",
+      "template_in_3495249_index": true,
+      "rule": "font_style:theme=MN,casing=uppercase,default",
+      "source_recovered": "content/ui/artstyleguide/fontstyles/broadcastpackages/espntabvalue_uppercase_mn_fs_espn",
+      "recovered_payload_rel": "r5/fox/decoded/30b4a4c8e446a7fcb143c3611c7795781c6db00e.ebx",
+      "recovered_payload_sha256": "d139bcc1e630b894d7ddcb507280ce23d8f6a259f4e534e5677d18be9f77ddd7"
+    },
+    "mnf.scorebug.scorehud_quarterandclock_mn_espn": {
+      "group": "scorebug_ebx",
+      "template": "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MondayNight/ScoreHud_QuarterAndClock_MN",
+      "template_type": "RimeWidgetBlueprint",
+      "template_in_3495249_index": true,
+      "rule": "vanilla MondayNight child widget counterpart (same network/theme/role)",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/mondaynight/scorehud_quarterandclock_mn_espn",
+      "recovered_payload_rel": "r5/fox/decoded/8c4776f74e054f18bccc6421975fe3e460fcb0e9.ebx",
+      "recovered_payload_sha256": "ec5f8778c88148e5c923c4de6d01c3208393709540791a925cc670119a4aee04"
+    }
+  },
+  "unmapped": {
+    "cbs.hud_selective.cloned.scorehud_mh_darktabplate_cbs": {
+      "group": "scorebug_ebx",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_darktabplate_cbs",
+      "reason": "D51 Option 2 vanilla-template mapping: recovered baseline CBS custom HUD sub-widget (source_recovered='ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_darktabplate_cbs') has no vanilla 3495249 MaddenHero RimeWidgetBlueprint counterpart in the asset index (vanilla MaddenHero has only DownDistance/FieldPosition/Flag/GenericMessage/MH/PlayClock/PlayerStats/PrePlayHints/QuarterAndClock/ScoreMessage/TeamDownStats/TeamScore/TeamVsTeamStats/Timeout_Widget/DiamondGridBg); needs an owned authored/edited EBX graph or JR's explicit raw-EBX import ruling; left deferred, no recovered payload imported"
+    },
+    "cbs.hud_selective.cloned.scorehud_mh_fieldgoaltab_cbs": {
+      "group": "scorebug_ebx",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_fieldgoaltab_cbs",
+      "reason": "D51 Option 2 vanilla-template mapping: recovered baseline CBS custom HUD sub-widget (source_recovered='ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_fieldgoaltab_cbs') has no vanilla 3495249 MaddenHero RimeWidgetBlueprint counterpart in the asset index (vanilla MaddenHero has only DownDistance/FieldPosition/Flag/GenericMessage/MH/PlayClock/PlayerStats/PrePlayHints/QuarterAndClock/ScoreMessage/TeamDownStats/TeamScore/TeamVsTeamStats/Timeout_Widget/DiamondGridBg); needs an owned authored/edited EBX graph or JR's explicit raw-EBX import ruling; left deferred, no recovered payload imported"
+    },
+    "cbs.hud_selective.cloned.scorehud_mh_fieldgoaltabbackground_cbs": {
+      "group": "scorebug_ebx",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_fieldgoaltabbackground_cbs",
+      "reason": "D51 Option 2 vanilla-template mapping: recovered baseline CBS custom HUD sub-widget (source_recovered='ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_fieldgoaltabbackground_cbs') has no vanilla 3495249 MaddenHero RimeWidgetBlueprint counterpart in the asset index (vanilla MaddenHero has only DownDistance/FieldPosition/Flag/GenericMessage/MH/PlayClock/PlayerStats/PrePlayHints/QuarterAndClock/ScoreMessage/TeamDownStats/TeamScore/TeamVsTeamStats/Timeout_Widget/DiamondGridBg); needs an owned authored/edited EBX graph or JR's explicit raw-EBX import ruling; left deferred, no recovered payload imported"
+    },
+    "cbs.hud_selective.cloned.scorehud_mh_flagbarplate_cbs": {
+      "group": "scorebug_ebx",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_flagbarplate_cbs",
+      "reason": "D51 Option 2 vanilla-template mapping: recovered baseline CBS custom HUD sub-widget (source_recovered='ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_flagbarplate_cbs') has no vanilla 3495249 MaddenHero RimeWidgetBlueprint counterpart in the asset index (vanilla MaddenHero has only DownDistance/FieldPosition/Flag/GenericMessage/MH/PlayClock/PlayerStats/PrePlayHints/QuarterAndClock/ScoreMessage/TeamDownStats/TeamScore/TeamVsTeamStats/Timeout_Widget/DiamondGridBg); needs an owned authored/edited EBX graph or JR's explicit raw-EBX import ruling; left deferred, no recovered payload imported"
+    },
+    "cbs.hud_selective.cloned.scorehud_mh_nodowndistancebarplate_cbs": {
+      "group": "scorebug_ebx",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_nodowndistancebarplate_cbs",
+      "reason": "D51 Option 2 vanilla-template mapping: recovered baseline CBS custom HUD sub-widget (source_recovered='ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_nodowndistancebarplate_cbs') has no vanilla 3495249 MaddenHero RimeWidgetBlueprint counterpart in the asset index (vanilla MaddenHero has only DownDistance/FieldPosition/Flag/GenericMessage/MH/PlayClock/PlayerStats/PrePlayHints/QuarterAndClock/ScoreMessage/TeamDownStats/TeamScore/TeamVsTeamStats/Timeout_Widget/DiamondGridBg); needs an owned authored/edited EBX graph or JR's explicit raw-EBX import ruling; left deferred, no recovered payload imported"
+    },
+    "cbs.hud_selective.cloned.scorehud_mh_playerheadshots_cbs": {
+      "group": "scorebug_ebx",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_playerheadshots_cbs",
+      "reason": "D51 Option 2 vanilla-template mapping: recovered baseline CBS custom HUD sub-widget (source_recovered='ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_playerheadshots_cbs') has no vanilla 3495249 MaddenHero RimeWidgetBlueprint counterpart in the asset index (vanilla MaddenHero has only DownDistance/FieldPosition/Flag/GenericMessage/MH/PlayClock/PlayerStats/PrePlayHints/QuarterAndClock/ScoreMessage/TeamDownStats/TeamScore/TeamVsTeamStats/Timeout_Widget/DiamondGridBg); needs an owned authored/edited EBX graph or JR's explicit raw-EBX import ruling; left deferred, no recovered payload imported"
+    },
+    "cbs.hud_selective.cloned.scorehud_mh_playerstatssideplate_cbs": {
+      "group": "scorebug_ebx",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_playerstatssideplate_cbs",
+      "reason": "D51 Option 2 vanilla-template mapping: recovered baseline CBS custom HUD sub-widget (source_recovered='ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_playerstatssideplate_cbs') has no vanilla 3495249 MaddenHero RimeWidgetBlueprint counterpart in the asset index (vanilla MaddenHero has only DownDistance/FieldPosition/Flag/GenericMessage/MH/PlayClock/PlayerStats/PrePlayHints/QuarterAndClock/ScoreMessage/TeamDownStats/TeamScore/TeamVsTeamStats/Timeout_Widget/DiamondGridBg); needs an owned authored/edited EBX graph or JR's explicit raw-EBX import ruling; left deferred, no recovered payload imported"
+    },
+    "cbs.hud_selective.cloned.scorehud_mh_teamtabplate_cbs": {
+      "group": "scorebug_ebx",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_teamtabplate_cbs",
+      "reason": "D51 Option 2 vanilla-template mapping: recovered baseline CBS custom HUD sub-widget (source_recovered='ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_teamtabplate_cbs') has no vanilla 3495249 MaddenHero RimeWidgetBlueprint counterpart in the asset index (vanilla MaddenHero has only DownDistance/FieldPosition/Flag/GenericMessage/MH/PlayClock/PlayerStats/PrePlayHints/QuarterAndClock/ScoreMessage/TeamDownStats/TeamScore/TeamVsTeamStats/Timeout_Widget/DiamondGridBg); needs an owned authored/edited EBX graph or JR's explicit raw-EBX import ruling; left deferred, no recovered payload imported"
+    },
+    "cbs.hud_selective.cloned.scorehud_mh_teamvsteamtabplate_cbs": {
+      "group": "scorebug_ebx",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_teamvsteamtabplate_cbs",
+      "reason": "D51 Option 2 vanilla-template mapping: recovered baseline CBS custom HUD sub-widget (source_recovered='ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_teamvsteamtabplate_cbs') has no vanilla 3495249 MaddenHero RimeWidgetBlueprint counterpart in the asset index (vanilla MaddenHero has only DownDistance/FieldPosition/Flag/GenericMessage/MH/PlayClock/PlayerStats/PrePlayHints/QuarterAndClock/ScoreMessage/TeamDownStats/TeamScore/TeamVsTeamStats/Timeout_Widget/DiamondGridBg); needs an owned authored/edited EBX graph or JR's explicit raw-EBX import ruling; left deferred, no recovered payload imported"
+    },
+    "cbs.hud_selective.cloned.scorehud_mh_tickerbridge_cbs": {
+      "group": "scorebug_ebx",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_tickerbridge_cbs",
+      "reason": "D51 Option 2 vanilla-template mapping: recovered baseline CBS custom HUD sub-widget (source_recovered='ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_tickerbridge_cbs') has no vanilla 3495249 MaddenHero RimeWidgetBlueprint counterpart in the asset index (vanilla MaddenHero has only DownDistance/FieldPosition/Flag/GenericMessage/MH/PlayClock/PlayerStats/PrePlayHints/QuarterAndClock/ScoreMessage/TeamDownStats/TeamScore/TeamVsTeamStats/Timeout_Widget/DiamondGridBg); needs an owned authored/edited EBX graph or JR's explicit raw-EBX import ruling; left deferred, no recovered payload imported"
+    },
+    "cbs.hud_selective.cloned.scorehud_playerstats_mh_home": {
+      "group": "scorebug_ebx",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_playerstats_mh_home",
+      "reason": "D51 Option 2 vanilla-template mapping: recovered baseline CBS home player-stats variant (source_recovered='ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_playerstats_mh_home') has no distinct vanilla 3495249 home counterpart; vanilla has only ScoreHud_PlayerStats_MH, already mapped by the active cbs.hud_selective.cloned.scorehud_playerstats_mh spec, so a second clone would double-rewire the same root reference; needs an owned graph recipe or JR's raw-EBX import ruling; left deferred"
+    },
+    "cbs.hud_selective.tex.scorehud_mh_darktab_cbs": {
+      "group": "scorebug_texture_cbs",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_darktab_cbs",
+      "reason": "D51 Option 2 vanilla-template mapping: recovered baseline mod-added custom scorebug texture (source_recovered='ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_darktab_cbs'); no vanilla 3495249 TextureAsset/RES with this visual role or name stem 'scorehud_mh_darktab_cbs' exists in the asset index; the recovered DDS is not imported under Option 2 \u2014 needs an owned generated texture recipe or JR's explicit raw-texture import ruling; left deferred"
+    },
+    "cbs.hud_selective.tex.scorehud_mh_flagbargloss_cbs": {
+      "group": "scorebug_texture_cbs",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_flagbargloss_cbs",
+      "reason": "D51 Option 2 vanilla-template mapping: recovered baseline mod-added custom scorebug texture (source_recovered='ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_flagbargloss_cbs'); no vanilla 3495249 TextureAsset/RES with this visual role or name stem 'scorehud_mh_flagbargloss_cbs' exists in the asset index; the recovered DDS is not imported under Option 2 \u2014 needs an owned generated texture recipe or JR's explicit raw-texture import ruling; left deferred"
+    },
+    "cbs.hud_selective.tex.scorehud_mh_flaggloweraser_cbs": {
+      "group": "scorebug_texture_cbs",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_flaggloweraser_cbs",
+      "reason": "D51 Option 2 vanilla-template mapping: recovered baseline mod-added custom scorebug texture (source_recovered='ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_flaggloweraser_cbs'); no vanilla 3495249 TextureAsset/RES with this visual role or name stem 'scorehud_mh_flaggloweraser_cbs' exists in the asset index; the recovered DDS is not imported under Option 2 \u2014 needs an owned generated texture recipe or JR's explicit raw-texture import ruling; left deferred"
+    },
+    "cbs.hud_selective.tex.scorehud_mh_flagglowhexagon_cbs": {
+      "group": "scorebug_texture_cbs",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_flagglowhexagon_cbs",
+      "reason": "D51 Option 2 vanilla-template mapping: recovered baseline mod-added custom scorebug texture (source_recovered='ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_flagglowhexagon_cbs'); no vanilla 3495249 TextureAsset/RES with this visual role or name stem 'scorehud_mh_flagglowhexagon_cbs' exists in the asset index; the recovered DDS is not imported under Option 2 \u2014 needs an owned generated texture recipe or JR's explicit raw-texture import ruling; left deferred"
+    },
+    "cbs.hud_selective.tex.scorehud_mh_flatwhiteplate_cbs": {
+      "group": "scorebug_texture_cbs",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_flatwhiteplate_cbs",
+      "reason": "D51 Option 2 vanilla-template mapping: recovered baseline mod-added custom scorebug texture (source_recovered='ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_flatwhiteplate_cbs'); no vanilla 3495249 TextureAsset/RES with this visual role or name stem 'scorehud_mh_flatwhiteplate_cbs' exists in the asset index; the recovered DDS is not imported under Option 2 \u2014 needs an owned generated texture recipe or JR's explicit raw-texture import ruling; left deferred"
+    },
+    "cbs.hud_selective.tex.scorehud_mh_kickoffentryeyenegative_cbs": {
+      "group": "scorebug_texture_cbs",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_kickoffentryeyenegative_cbs",
+      "reason": "D51 Option 2 vanilla-template mapping: recovered baseline mod-added custom scorebug texture (source_recovered='ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_kickoffentryeyenegative_cbs'); no vanilla 3495249 TextureAsset/RES with this visual role or name stem 'scorehud_mh_kickoffentryeyenegative_cbs' exists in the asset index; the recovered DDS is not imported under Option 2 \u2014 needs an owned generated texture recipe or JR's explicit raw-texture import ruling; left deferred"
+    },
+    "cbs.hud_selective.tex.scorehud_mh_kickoffentryeyepositive_cbs": {
+      "group": "scorebug_texture_cbs",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_kickoffentryeyepositive_cbs",
+      "reason": "D51 Option 2 vanilla-template mapping: recovered baseline mod-added custom scorebug texture (source_recovered='ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_kickoffentryeyepositive_cbs'); no vanilla 3495249 TextureAsset/RES with this visual role or name stem 'scorehud_mh_kickoffentryeyepositive_cbs' exists in the asset index; the recovered DDS is not imported under Option 2 \u2014 needs an owned generated texture recipe or JR's explicit raw-texture import ruling; left deferred"
+    },
+    "cbs.hud_selective.tex.scorehud_mh_nodowndistancewordmark_cbs": {
+      "group": "scorebug_texture_cbs",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_nodowndistancewordmark_cbs",
+      "reason": "D51 Option 2 vanilla-template mapping: recovered baseline mod-added custom scorebug texture (source_recovered='ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_nodowndistancewordmark_cbs'); no vanilla 3495249 TextureAsset/RES with this visual role or name stem 'scorehud_mh_nodowndistancewordmark_cbs' exists in the asset index; the recovered DDS is not imported under Option 2 \u2014 needs an owned generated texture recipe or JR's explicit raw-texture import ruling; left deferred"
+    },
+    "cbs.hud_selective.tex.scorehud_mh_playclockbox_cbs": {
+      "group": "scorebug_texture_cbs",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_playclockbox_cbs",
+      "reason": "D51 Option 2 vanilla-template mapping: recovered baseline mod-added custom scorebug texture (source_recovered='ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_playclockbox_cbs'); no vanilla 3495249 TextureAsset/RES with this visual role or name stem 'scorehud_mh_playclockbox_cbs' exists in the asset index; the recovered DDS is not imported under Option 2 \u2014 needs an owned generated texture recipe or JR's explicit raw-texture import ruling; left deferred"
+    },
+    "cbs.hud_selective.tex.scorehud_mh_playerstatspanel_cbs": {
+      "group": "scorebug_texture_cbs",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_playerstatspanel_cbs",
+      "reason": "D51 Option 2 vanilla-template mapping: recovered baseline mod-added custom scorebug texture (source_recovered='ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_playerstatspanel_cbs'); no vanilla 3495249 TextureAsset/RES with this visual role or name stem 'scorehud_mh_playerstatspanel_cbs' exists in the asset index; the recovered DDS is not imported under Option 2 \u2014 needs an owned generated texture recipe or JR's explicit raw-texture import ruling; left deferred"
+    },
+    "cbs.hud_selective.tex.scorehud_mh_scorebargloss_cbs": {
+      "group": "scorebug_texture_cbs",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_scorebargloss_cbs",
+      "reason": "D51 Option 2 vanilla-template mapping: recovered baseline mod-added custom scorebug texture (source_recovered='ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_scorebargloss_cbs'); no vanilla 3495249 TextureAsset/RES with this visual role or name stem 'scorehud_mh_scorebargloss_cbs' exists in the asset index; the recovered DDS is not imported under Option 2 \u2014 needs an owned generated texture recipe or JR's explicit raw-texture import ruling; left deferred"
+    },
+    "cbs.hud_selective.tex.scorehud_mh_teamtab_cbs": {
+      "group": "scorebug_texture_cbs",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_teamtab_cbs",
+      "reason": "D51 Option 2 vanilla-template mapping: recovered baseline mod-added custom scorebug texture (source_recovered='ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_teamtab_cbs'); no vanilla 3495249 TextureAsset/RES with this visual role or name stem 'scorehud_mh_teamtab_cbs' exists in the asset index; the recovered DDS is not imported under Option 2 \u2014 needs an owned generated texture recipe or JR's explicit raw-texture import ruling; left deferred"
+    },
+    "cbs.omission.bottomlineticker_supersimobserver_shared": {
+      "group": "ticker_ebx",
+      "source_recovered": "content/ui/bottomlineticker/logic/bottomlineticker_supersimobserver_shared",
+      "reason": "D51 Option 2 vanilla-template mapping: recovered baseline mod-added ticker asset (source_recovered='content/ui/bottomlineticker/logic/bottomlineticker_supersimobserver_shared'); vanilla BottomlineTicker Logic contains only StudioUpdateDelay/StudioUpdateLock, no SuperSimObserver asset; needs an owned authored/edited EBX recipe or JR's explicit raw-EBX import ruling; left deferred, no recovered payload imported"
+    },
+    "cbs.omission.bottomlineticker_gamewidget_cbs": {
+      "group": "ticker_ebx",
+      "source_recovered": "content/ui/bottomlineticker/widgets/bottomlineticker_gamewidget_cbs",
+      "reason": "D51 Option 2 vanilla-template mapping: recovered baseline mod-added ticker asset (source_recovered='content/ui/bottomlineticker/widgets/bottomlineticker_gamewidget_cbs'); vanilla BottomlineTicker widget set has Alert/GoalProgress/GoalStat/Goal/News/Team/Time/Week, no GameWidget; needs an owned authored/edited EBX recipe or JR's explicit raw-EBX import ruling; left deferred, no recovered payload imported"
+    },
+    "cbs.omission.scorehud_mh_tickerscorebox_cbs": {
+      "group": "ticker_ebx",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_tickerscorebox_cbs",
+      "reason": "D51 Option 2 vanilla-template mapping: recovered baseline mod-added ticker asset (source_recovered='ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_tickerscorebox_cbs'); no vanilla 3495249 MaddenHero ticker score-box texture/widget exists (the recovered payload parses as a custom TextureAsset); needs an owned authored/edited EBX recipe or JR's explicit raw-EBX import ruling; left deferred, no recovered payload imported"
+    },
+    "cbs.omission.championship_corner_cbs": {
+      "group": "quarter_card_ebx",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/playoffwm2/championship_corner_cbs",
+      "reason": "D51 Option 2 vanilla-template mapping: recovered baseline mod-added quarter-card asset (source_recovered='ui/screen/ingame/scorehud/eatheme/customhud/playoffwm2/championship_corner_cbs', TextureAsset EBX (manifest kind ebx_clone)); the 3495249 vanilla asset index has no PlayoffWM2/corner widget or texture (zero assets contain 'playoffwm2'); needs an owned authored/generated asset or JR's explicit raw-payload import ruling; left deferred, no recovered payload imported"
+    },
+    "cbs.omission.divisional_corner_cbs": {
+      "group": "quarter_card_ebx",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/playoffwm2/divisional_corner_cbs",
+      "reason": "D51 Option 2 vanilla-template mapping: recovered baseline mod-added quarter-card asset (source_recovered='ui/screen/ingame/scorehud/eatheme/customhud/playoffwm2/divisional_corner_cbs', TextureAsset EBX (manifest kind ebx_clone)); the 3495249 vanilla asset index has no PlayoffWM2/corner widget or texture (zero assets contain 'playoffwm2'); needs an owned authored/generated asset or JR's explicit raw-payload import ruling; left deferred, no recovered payload imported"
+    },
+    "cbs.omission.wildcard_corner_cbs": {
+      "group": "quarter_card_ebx",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/playoffwm2/wildcard_corner_cbs",
+      "reason": "D51 Option 2 vanilla-template mapping: recovered baseline mod-added quarter-card asset (source_recovered='ui/screen/ingame/scorehud/eatheme/customhud/playoffwm2/wildcard_corner_cbs', TextureAsset EBX (manifest kind ebx_clone)); the 3495249 vanilla asset index has no PlayoffWM2/corner widget or texture (zero assets contain 'playoffwm2'); needs an owned authored/generated asset or JR's explicit raw-payload import ruling; left deferred, no recovered payload imported"
+    },
+    "fox.scorebug.scorehud_mh_bottomfade_fox": {
+      "group": "scorebug_texture_fox",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_bottomfade_fox",
+      "reason": "D51 Option 2 vanilla-template mapping: recovered baseline mod-added custom scorebug texture (source_recovered='ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_bottomfade_fox'); no vanilla 3495249 TextureAsset/RES with this visual role or name stem 'scorehud_mh_bottomfade_fox' exists in the asset index; the recovered DDS is not imported under Option 2 \u2014 needs an owned generated texture recipe or JR's explicit raw-texture import ruling; left deferred"
+    },
+    "fox.scorebug.scorehud_mh_downbackgroundunused_fox": {
+      "group": "scorebug_texture_fox",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_downbackgroundunused_fox",
+      "reason": "D51 Option 2 vanilla-template mapping: recovered baseline mod-added custom scorebug texture (source_recovered='ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_downbackgroundunused_fox'); no vanilla 3495249 TextureAsset/RES with this visual role or name stem 'scorehud_mh_downbackgroundunused_fox' exists in the asset index; the recovered DDS is not imported under Option 2 \u2014 needs an owned generated texture recipe or JR's explicit raw-texture import ruling; left deferred"
+    },
+    "fox.scorebug.scorehud_mh_flagbox_fox": {
+      "group": "scorebug_texture_fox",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_flagbox_fox",
+      "reason": "D51 Option 2 vanilla-template mapping: recovered baseline mod-added custom scorebug texture (source_recovered='ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_flagbox_fox'); no vanilla 3495249 TextureAsset/RES with this visual role or name stem 'scorehud_mh_flagbox_fox' exists in the asset index; the recovered DDS is not imported under Option 2 \u2014 needs an owned generated texture recipe or JR's explicit raw-texture import ruling; left deferred"
+    },
+    "fox.scorebug.scorehud_mh_flagchevronleft_fox": {
+      "group": "scorebug_texture_fox",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_flagchevronleft_fox",
+      "reason": "D51 Option 2 vanilla-template mapping: recovered baseline mod-added custom scorebug texture (source_recovered='ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_flagchevronleft_fox'); no vanilla 3495249 TextureAsset/RES with this visual role or name stem 'scorehud_mh_flagchevronleft_fox' exists in the asset index; the recovered DDS is not imported under Option 2 \u2014 needs an owned generated texture recipe or JR's explicit raw-texture import ruling; left deferred"
+    },
+    "fox.scorebug.scorehud_mh_flagchevronright_fox": {
+      "group": "scorebug_texture_fox",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_flagchevronright_fox",
+      "reason": "D51 Option 2 vanilla-template mapping: recovered baseline mod-added custom scorebug texture (source_recovered='ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_flagchevronright_fox'); no vanilla 3495249 TextureAsset/RES with this visual role or name stem 'scorehud_mh_flagchevronright_fox' exists in the asset index; the recovered DDS is not imported under Option 2 \u2014 needs an owned generated texture recipe or JR's explicit raw-texture import ruling; left deferred"
+    },
+    "fox.scorebug.scorehud_mh_flaghexagon_fox": {
+      "group": "scorebug_texture_fox",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_flaghexagon_fox",
+      "reason": "D51 Option 2 vanilla-template mapping: recovered baseline mod-added custom scorebug texture (source_recovered='ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_flaghexagon_fox'); no vanilla 3495249 TextureAsset/RES with this visual role or name stem 'scorehud_mh_flaghexagon_fox' exists in the asset index; the recovered DDS is not imported under Option 2 \u2014 needs an owned generated texture recipe or JR's explicit raw-texture import ruling; left deferred"
+    },
+    "fox.scorebug.scorehud_mh_scoredigitgradient_fox": {
+      "group": "scorebug_texture_fox",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_scoredigitgradient_fox",
+      "reason": "D51 Option 2 vanilla-template mapping: recovered baseline mod-added custom scorebug texture (source_recovered='ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_scoredigitgradient_fox'); no vanilla 3495249 TextureAsset/RES with this visual role or name stem 'scorehud_mh_scoredigitgradient_fox' exists in the asset index; the recovered DDS is not imported under Option 2 \u2014 needs an owned generated texture recipe or JR's explicit raw-texture import ruling; left deferred"
+    },
+    "fox.scorebug.scorehud_mh_timeoutpip_fox": {
+      "group": "scorebug_texture_fox",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_timeoutpip_fox",
+      "reason": "D51 Option 2 vanilla-template mapping: recovered baseline mod-added custom scorebug texture (source_recovered='ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_timeoutpip_fox'); no vanilla 3495249 TextureAsset/RES with this visual role or name stem 'scorehud_mh_timeoutpip_fox' exists in the asset index; the recovered DDS is not imported under Option 2 \u2014 needs an owned generated texture recipe or JR's explicit raw-texture import ruling; left deferred"
+    },
+    "fox.scorebug.scorehud_mh_timeoutpipused_fox": {
+      "group": "scorebug_texture_fox",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_timeoutpipused_fox",
+      "reason": "D51 Option 2 vanilla-template mapping: recovered baseline mod-added custom scorebug texture (source_recovered='ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_timeoutpipused_fox'); no vanilla 3495249 TextureAsset/RES with this visual role or name stem 'scorehud_mh_timeoutpipused_fox' exists in the asset index; the recovered DDS is not imported under Option 2 \u2014 needs an owned generated texture recipe or JR's explicit raw-texture import ruling; left deferred"
+    },
+    "fox.quarter_card.championship_corner_fox": {
+      "group": "quarter_card_texture",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/playoffwm2/championship_corner_fox",
+      "reason": "D51 Option 2 vanilla-template mapping: recovered baseline mod-added quarter-card asset (source_recovered='ui/screen/ingame/scorehud/eatheme/customhud/playoffwm2/championship_corner_fox', TextureAsset texture_clone); the 3495249 vanilla asset index has no PlayoffWM2/corner widget or texture (zero assets contain 'playoffwm2'); needs an owned authored/generated asset or JR's explicit raw-payload import ruling; left deferred, no recovered payload imported"
+    },
+    "fox.quarter_card.divisional_corner_fox": {
+      "group": "quarter_card_texture",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/playoffwm2/divisional_corner_fox",
+      "reason": "D51 Option 2 vanilla-template mapping: recovered baseline mod-added quarter-card asset (source_recovered='ui/screen/ingame/scorehud/eatheme/customhud/playoffwm2/divisional_corner_fox', TextureAsset texture_clone); the 3495249 vanilla asset index has no PlayoffWM2/corner widget or texture (zero assets contain 'playoffwm2'); needs an owned authored/generated asset or JR's explicit raw-payload import ruling; left deferred, no recovered payload imported"
+    },
+    "fox.quarter_card.wildcard_corner_fox": {
+      "group": "quarter_card_texture",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/playoffwm2/wildcard_corner_fox",
+      "reason": "D51 Option 2 vanilla-template mapping: recovered baseline mod-added quarter-card asset (source_recovered='ui/screen/ingame/scorehud/eatheme/customhud/playoffwm2/wildcard_corner_fox', TextureAsset texture_clone); the 3495249 vanilla asset index has no PlayoffWM2/corner widget or texture (zero assets contain 'playoffwm2'); needs an owned authored/generated asset or JR's explicit raw-payload import ruling; left deferred, no recovered payload imported"
+    },
+    "tnf.scorebug.scorehud_quarterandclock_tn_primevideo": {
+      "group": "scorebug_ebx",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/thursdaynight/scorehud_quarterandclock_tn_primevideo",
+      "reason": "D51 Option 2 vanilla-template mapping: recovered baseline mod-added ThursdayNight quarter-and-clock RimeWidgetBlueprint (source_recovered='ui/screen/ingame/scorehud/eatheme/customhud/thursdaynight/scorehud_quarterandclock_tn_primevideo'); vanilla 3495249 has only ScoreHud_QuarterAndClock_MH and ScoreHud_QuarterAndClock_MN, no ScoreHud_QuarterAndClock_TN; needs vanilla ThursdayNight HUD graph readback/PC evidence or an owned EBX recipe, or JR's raw-EBX import ruling; left deferred"
+    },
+    "tnf.quarter_card.wildcard_corner_primevideo": {
+      "group": "quarter_card_ebx",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/playoffwm2/wildcard_corner_primevideo",
+      "reason": "D51 Option 2 vanilla-template mapping: recovered baseline mod-added quarter-card asset (source_recovered='ui/screen/ingame/scorehud/eatheme/customhud/playoffwm2/wildcard_corner_primevideo', TextureAsset EBX (manifest kind ebx_clone)); the 3495249 vanilla asset index has no PlayoffWM2/corner widget or texture (zero assets contain 'playoffwm2'); needs an owned authored/generated asset or JR's explicit raw-payload import ruling; left deferred, no recovered payload imported"
+    },
+    "snf.scorebug.scorehud_quarterandclock_sn_nbc": {
+      "group": "scorebug_ebx",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/sundaynight/scorehud_quarterandclock_sn_nbc",
+      "reason": "D51 Option 2 vanilla-template mapping: recovered baseline mod-added SundayNight quarter-and-clock RimeWidgetBlueprint (source_recovered='ui/screen/ingame/scorehud/eatheme/customhud/sundaynight/scorehud_quarterandclock_sn_nbc'); vanilla 3495249 has only ScoreHud_QuarterAndClock_MH and ScoreHud_QuarterAndClock_MN, no ScoreHud_QuarterAndClock_SN; needs vanilla SundayNight HUD graph readback/PC evidence or an owned EBX recipe, or JR's raw-EBX import ruling; left deferred"
+    },
+    "snf.quarter_card.wildcard_corner_nbc": {
+      "group": "quarter_card_ebx",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/playoffwm2/wildcard_corner_nbc",
+      "reason": "D51 Option 2 vanilla-template mapping: recovered baseline mod-added quarter-card asset (source_recovered='ui/screen/ingame/scorehud/eatheme/customhud/playoffwm2/wildcard_corner_nbc', TextureAsset EBX (manifest kind ebx_clone)); the 3495249 vanilla asset index has no PlayoffWM2/corner widget or texture (zero assets contain 'playoffwm2'); needs an owned authored/generated asset or JR's explicit raw-payload import ruling; left deferred, no recovered payload imported"
+    },
+    "snf.quarter_card.divisional_corner_nbc": {
+      "group": "quarter_card_ebx",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/playoffwm2/divisional_corner_nbc",
+      "reason": "D51 Option 2 vanilla-template mapping: recovered baseline mod-added quarter-card asset (source_recovered='ui/screen/ingame/scorehud/eatheme/customhud/playoffwm2/divisional_corner_nbc', TextureAsset EBX (manifest kind ebx_clone)); the 3495249 vanilla asset index has no PlayoffWM2/corner widget or texture (zero assets contain 'playoffwm2'); needs an owned authored/generated asset or JR's explicit raw-payload import ruling; left deferred, no recovered payload imported"
+    },
+    "snf.quarter_card.championship_corner_nbc": {
+      "group": "quarter_card_ebx",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/playoffwm2/championship_corner_nbc",
+      "reason": "D51 Option 2 vanilla-template mapping: recovered baseline mod-added quarter-card asset (source_recovered='ui/screen/ingame/scorehud/eatheme/customhud/playoffwm2/championship_corner_nbc', TextureAsset EBX (manifest kind ebx_clone)); the 3495249 vanilla asset index has no PlayoffWM2/corner widget or texture (zero assets contain 'playoffwm2'); needs an owned authored/generated asset or JR's explicit raw-payload import ruling; left deferred, no recovered payload imported"
+    },
+    "mnf.quarter_card.wildcard_corner_espn": {
+      "group": "quarter_card_ebx",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/playoffwm2/wildcard_corner_espn",
+      "reason": "D51 Option 2 vanilla-template mapping: recovered baseline mod-added quarter-card asset (source_recovered='ui/screen/ingame/scorehud/eatheme/customhud/playoffwm2/wildcard_corner_espn', TextureAsset EBX (manifest kind ebx_clone)); the 3495249 vanilla asset index has no PlayoffWM2/corner widget or texture (zero assets contain 'playoffwm2'); needs an owned authored/generated asset or JR's explicit raw-payload import ruling; left deferred, no recovered payload imported"
+    },
+    "mnf.quarter_card.divisional_corner_espn": {
+      "group": "quarter_card_ebx",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/playoffwm2/divisional_corner_espn",
+      "reason": "D51 Option 2 vanilla-template mapping: recovered baseline mod-added quarter-card asset (source_recovered='ui/screen/ingame/scorehud/eatheme/customhud/playoffwm2/divisional_corner_espn', TextureAsset EBX (manifest kind ebx_clone)); the 3495249 vanilla asset index has no PlayoffWM2/corner widget or texture (zero assets contain 'playoffwm2'); needs an owned authored/generated asset or JR's explicit raw-payload import ruling; left deferred, no recovered payload imported"
+    },
+    "mnf.quarter_card.championship_corner_espn": {
+      "group": "quarter_card_ebx",
+      "source_recovered": "ui/screen/ingame/scorehud/eatheme/customhud/playoffwm2/championship_corner_espn",
+      "reason": "D51 Option 2 vanilla-template mapping: recovered baseline mod-added quarter-card asset (source_recovered='ui/screen/ingame/scorehud/eatheme/customhud/playoffwm2/championship_corner_espn', TextureAsset EBX (manifest kind ebx_clone)); the 3495249 vanilla asset index has no PlayoffWM2/corner widget or texture (zero assets contain 'playoffwm2'); needs an owned authored/generated asset or JR's explicit raw-payload import ruling; left deferred, no recovered payload imported"
+    }
+  }
+}

@@ -36,6 +36,7 @@ from .manifest import (
     hud_selective_summary,
     load_manifest,
     source_summary,
+    template_mapping_summary,
 )
 from .stage import StagingError, stage_assets
 
@@ -64,6 +65,7 @@ def _cmd_manifest(args: argparse.Namespace) -> int:
     by_kind = dict(sorted(Counter(s.kind for s in specs).items()))
     selective = hud_selective_summary(specs)
     sources = source_summary(specs)
+    mapping = template_mapping_summary(specs)
     summary: dict[str, Any] = {
         "ok": True,
         "schema_version": MANIFEST_SCHEMA_VERSION,
@@ -71,6 +73,7 @@ def _cmd_manifest(args: argparse.Namespace) -> int:
         "out": str(Path(args.out)) if args.out else None,
         "hud_selective": selective,
         "source_summary": sources,
+        "template_mapping": mapping,
         "by_network": by_network,
         "by_asset_class": by_class,
         "by_kind": by_kind,
@@ -86,6 +89,11 @@ def _cmd_manifest(args: argparse.Namespace) -> int:
             f"{sources['vanilla']} vanilla, {sources['recovered_mod']} recovered_mod "
             f"({sources['recovered_mod_by_kind']}); deferred gaps: {sources['deferred']} "
             f"({sources['deferred_by_kind']})"
+        )
+        print(
+            "  D51 template mapping: "
+            f"{mapping['mapped']} mapped {mapping['mapped_by_group']} / "
+            f"{mapping['unmapped']} unmapped {mapping['unmapped_by_group']}"
         )
         print(
             "  CBS hud_selective: "

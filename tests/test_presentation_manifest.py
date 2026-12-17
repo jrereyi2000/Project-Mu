@@ -628,7 +628,8 @@ def test_generate_default_manifest_offline_closure_and_scope(tmp_path):
 
 
 def test_default_manifest_models_vanilla_vs_recovered_baseline_sources():
-    """M-5581: 172 recovered baseline mod-added names are never claimed as vanilla assets."""
+    """M-5581 + D51: recovered baseline names are never claimed as vanilla assets; mapped
+    specs use proven vanilla 3495249 templates while 50 unmapped specs stay deferred."""
     from tools.presentation_builder.manifest import (
         RECOVERED_FONT_SOURCE,
         VANILLA_EBX_CLONE_KEYS,
@@ -636,19 +637,32 @@ def test_default_manifest_models_vanilla_vs_recovered_baseline_sources():
         deferred_specs,
         source_summary,
         spec_deferred_reason,
+        template_mapping_summary,
     )
 
     specs = generate_default_manifest()
     assert len(VANILLA_EBX_CLONE_KEYS) == 18
     summary = source_summary(specs)
     assert summary == {
-        "vanilla": 104,
-        "recovered_mod": 122,
-        "recovered_mod_by_kind": {"ebx_clone": 98, "texture_clone": 24},
-        "deferred": 122,
-        "deferred_by_kind": {"ebx_clone": 98, "texture_clone": 24},
+        "vanilla": 176,
+        "recovered_mod": 50,
+        "recovered_mod_by_kind": {"ebx_clone": 26, "texture_clone": 24},
+        "template_mapped": 72,
+        "template_mapped_by_kind": {"ebx_clone": 72},
+        "template_mapped_by_group": {"font_style": 60, "scorebug_ebx": 8, "ticker_ebx": 4},
+        "unmapped_by_group": {
+            "quarter_card_ebx": 10,
+            "quarter_card_texture": 3,
+            "scorebug_ebx": 13,
+            "scorebug_texture_cbs": 12,
+            "scorebug_texture_fox": 9,
+            "ticker_ebx": 3,
+        },
+        "deferred": 50,
+        "deferred_by_kind": {"ebx_clone": 26, "texture_clone": 24},
     }
-    assert len(deferred_specs(specs)) == 122
+    assert template_mapping_summary(specs)["mapped"] == 72
+    assert len(deferred_specs(specs)) == 50
 
     by_kind_origin = {}
     for spec in specs:
@@ -656,16 +670,17 @@ def test_default_manifest_models_vanilla_vs_recovered_baseline_sources():
             by_kind_origin.get((spec.kind, spec.source_origin), 0) + 1
         )
         if spec.source_origin == "recovered_mod":
-            # A recovered mod-added asset must not claim a non-existent vanilla source.
+            # An unmapped recovered mod-added asset must not claim a vanilla source.
             assert spec.source_vanilla == ""
             assert spec.source_recovered and spec.source_recovered.strip()
             assert spec.payload_rel and spec.payload_sha256
             assert spec_deferred_reason(spec)
         else:
             assert spec.source_vanilla.strip()
-    assert by_kind_origin[("ebx_clone", "recovered_mod")] == 98
+            assert spec.source_vanilla.strip().lower() != (spec.source_recovered or "").strip().lower()
+    assert by_kind_origin[("ebx_clone", "recovered_mod")] == 26
     assert by_kind_origin[("texture_clone", "recovered_mod")] == 24
-    assert by_kind_origin[("ebx_clone", "vanilla")] == 18
+    assert by_kind_origin[("ebx_clone", "vanilla")] == 90  # 18 original + 72 D51 mapped
 
     # The 50 font rows use the real vanilla Nordt-Medium template + staged recovered TTF bytes.
     font_res = [s for s in specs if s.kind == "res_clone"]
@@ -678,9 +693,14 @@ def test_default_manifest_models_vanilla_vs_recovered_baseline_sources():
         assert spec.payload_rel.endswith(".bin")
         assert len(spec.payload_sha256) == 64
 
-    # Exact 18 vanilla-source ebx_clone keys; every other ebx_clone is recovered baseline.
+    # The 18 original vanilla ebx_clone keys plus exactly the 72 D51 template-mapped keys.
+    mapped_ebx = {
+        s.key for s in specs if s.kind == "ebx_clone" and s.metadata.get("vanilla_template_mapping")
+    }
     vanilla_ebx = {s.key for s in specs if s.kind == "ebx_clone" and s.source_origin == "vanilla"}
-    assert vanilla_ebx == set(VANILLA_EBX_CLONE_KEYS)
+    assert len(mapped_ebx) == 72
+    assert vanilla_ebx == set(VANILLA_EBX_CLONE_KEYS) | mapped_ebx
+    assert set(VANILLA_EBX_CLONE_KEYS).isdisjoint(mapped_ebx)
     recovered_tex = {s.key for s in specs if s.kind == "texture_clone" and s.source_origin == "recovered_mod"}
     assert len(recovered_tex) == 24
     assert "cbs.hud_selective.tex.scorehud_mh_darktab_cbs" in recovered_tex
@@ -689,7 +709,7 @@ def test_default_manifest_models_vanilla_vs_recovered_baseline_sources():
 
     # M-5590: the 32 vanilla texture payload gaps are closed: 27 Oodle .casrecord
     # chunks + 5 isolated shared-logo rows use the MNF chunk/RES .casrecord pair and a
-    # pinned decoded fixture, so only the 122 recovered-mod D1-blocked specs stay deferred.
+    # pinned decoded fixture, so only the 50 unmapped recovered-mod specs stay deferred.
     deferred = deferred_specs(specs)
     vanilla_deferred = [s for s in deferred if s.source_origin == "vanilla"]
     assert vanilla_deferred == []
@@ -715,6 +735,131 @@ def test_default_manifest_models_vanilla_vs_recovered_baseline_sources():
         assert spec.metadata["mnf_chunk_casrecord"].endswith(".casrecord")
         assert spec.metadata["mnf_res_casrecord"].endswith(".casrecord")
         assert spec_deferred_reason(spec) is None
+
+
+def test_default_manifest_d51_vanilla_template_mapping_matches_pinned_fixture():
+    """D51 Option 2: 72 mapped specs use proven vanilla 3495249 templates (no recovered
+    payload); 50 unmapped specs stay deferred with exact blockers. The fixture pins the
+    per-key mapping and the vanilla index type checks."""
+    from tools.presentation_builder.manifest import (
+        deferred_specs,
+        spec_deferred_reason,
+        template_mapping_group,
+        template_mapping_summary,
+    )
+
+    fixture_path = (
+        Path(__file__).resolve().parent
+        / "fixtures"
+        / "dynamic_presentation"
+        / "vanilla_template_mapping_3495249.json"
+    )
+    fixture = json.loads(fixture_path.read_text(encoding="utf-8"))
+    assert fixture["build"] == 3495249
+    assert fixture["summary"] == template_mapping_summary(generate_default_manifest())
+    assert fixture["summary"]["mapped"] == 72
+    assert fixture["summary"]["mapped_by_group"] == {
+        "font_style": 60,
+        "scorebug_ebx": 8,
+        "ticker_ebx": 4,
+    }
+    assert fixture["summary"]["unmapped"] == 50
+    assert fixture["summary"]["unmapped_by_group"] == {
+        "quarter_card_ebx": 10,
+        "quarter_card_texture": 3,
+        "scorebug_ebx": 13,
+        "scorebug_texture_cbs": 12,
+        "scorebug_texture_fox": 9,
+        "ticker_ebx": 3,
+    }
+    assert len(fixture["mapped"]) == 72
+    assert len(fixture["unmapped"]) == 50
+    template_sources = fixture["vanilla_template_sources"]
+    assert template_sources and all(v["kind"] == "ebx" for v in template_sources.values())
+    specs = generate_default_manifest()
+    spec_by_key = {s.key: s for s in specs}
+    mapped_specs = [s for s in specs if s.metadata.get("vanilla_template_mapping")]
+    assert {s.key for s in mapped_specs} == set(fixture["mapped"])
+    for key, entry in fixture["mapped"].items():
+        spec = spec_by_key[key]
+        mapping = spec.metadata["vanilla_template_mapping"]
+        assert spec.source_origin == "vanilla"
+        assert spec.source_vanilla == entry["template"]
+        assert spec.source_vanilla in template_sources
+        assert template_sources[spec.source_vanilla]["type"] == entry["template_type"]
+        assert mapping["template_type"] == entry["template_type"]
+        assert mapping["group"] == entry["group"] == template_mapping_group(spec)
+        assert mapping["rule"] == entry["rule"]
+        assert spec.source_recovered == entry["source_recovered"]
+        assert spec.source_vanilla.strip().lower() != spec.source_recovered.strip().lower()
+        # No recovered payload remains active or staged for a mapped spec.
+        assert spec.payload_rel == "" and spec.payload_sha256 == ""
+        assert mapping["recovered_payload_rel"] == entry["recovered_payload_rel"]
+        assert len(mapping["recovered_payload_sha256"]) == 64
+        assert spec_deferred_reason(spec) is None
+    deferred = deferred_specs(specs)
+    assert {s.key for s in deferred} == set(fixture["unmapped"])
+    assert all(s.source_origin == "recovered_mod" for s in deferred)
+    assert all(s.kind == "ebx_clone" or s.kind == "texture_clone" for s in deferred)
+    for key, entry in fixture["unmapped"].items():
+        spec = spec_by_key[key]
+        assert template_mapping_group(spec) == entry["group"]
+        assert spec.source_recovered == entry["source_recovered"]
+        assert spec_deferred_reason(spec) == entry["reason"]
+        assert spec.payload_rel and spec.payload_sha256
+    for key in ("cbs.hud_selective.cloned.scorehud_mh_darktabplate_cbs",
+                "cbs.omission.wildcard_corner_cbs",
+                "fox.quarter_card.championship_corner_fox",
+                "cbs.omission.bottomlineticker_supersimobserver_shared"):
+        assert "D51 Option 2 vanilla-template mapping" in spec_by_key[key].metadata.get(
+            "vanilla_template_mapping", {}
+        ).get("rule", "") or "D51 Option 2 vanilla-template mapping" in fixture["unmapped"][key]["reason"]
+
+
+def test_validate_manifest_gates_d51_mapping_provenance_and_metadata():
+    from tools.presentation_builder.manifest import AssetSpec
+
+    mapped = AssetSpec(
+        key="cbs.d51.example",
+        network="cbs",
+        asset_class="scorebug",
+        kind="ebx_clone",
+        source_vanilla="UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MaddenHero/ScoreHud_Flag_MH",
+        dest_asset="mu/presentation/cbs/example_flag",
+        bundles=[MADDENGAME_BUNDLE],
+        payload_rel="",
+        payload_sha256="",
+        identity_mode="cloned",
+        source_origin="vanilla",
+        source_recovered="ui/screen/ingame/scorehud/example_flag_cbs",
+        metadata={
+            "vanilla_template_mapping": {
+                "group": "scorebug_ebx",
+                "rule": "vanilla counterpart",
+                "template_type": "RimeWidgetBlueprint",
+                "recovered_payload_rel": "r5/cbs/decoded/example.ebx",
+                "recovered_payload_sha256": "0" * 64,
+            }
+        },
+    )
+    assert validate_manifest([mapped]) == []
+
+    same_name = AssetSpec(
+        **{**mapped.__dict__, "source_vanilla": mapped.source_recovered}
+    )
+    errors = validate_manifest([same_name])
+    assert any("must not repeat the recovered baseline name" in e for e in errors), errors
+
+    bad_mapping = AssetSpec(
+        **{
+            **mapped.__dict__,
+            "metadata": {"vanilla_template_mapping": {"group": "scorebug_ebx"}},
+        }
+    )
+    errors = validate_manifest([bad_mapping])
+    assert any("'rule'" in e for e in errors)
+    assert any("'template_type'" in e for e in errors)
+    assert any("'recovered_payload_rel'" in e for e in errors)
 
 
 def test_validate_manifest_enforces_source_origin_fields():

@@ -411,21 +411,23 @@ class TestPlanBuild:
         assert len(specs) == 226
         deferred = [s for s in plan if s["kind"] == "manual_or_deferred_step"]
         harness_steps = [s for s in plan if s["kind"] == "harness"]
-        assert len(plan) == 278
-        assert len(harness_steps) == 156
-        assert len(deferred) == 122
+        assert len(plan) == 339
+        assert len(harness_steps) == 289
+        assert len(deferred) == 50
         assert plan[-1]["verb"] == "export-mod"
         assert plan[-1]["kind"] == "harness"
 
-        # Honest partial plan: only the 98 recovered EBX + 24 recovered texture specs are
-        # explicit deferred gaps; the 32 vanilla CAS/isolated texture payloads are active.
+        # Honest partial plan: only the 50 D51-unmapped recovered specs (26 EBX + 24 texture)
+        # are explicit deferred gaps; 72 D51-mapped specs and the 32 vanilla CAS/isolated
+        # texture payloads are active. The 50 mapped font styles are not deferred.
         deferred_kinds = Counter(s["spec_kind"] for s in deferred)
-        assert dict(deferred_kinds) == {"ebx_clone": 98, "texture_clone": 24}
+        assert dict(deferred_kinds) == {"ebx_clone": 26, "texture_clone": 24}
         assert all(s["phase"] == "deferred" and s["verb"] == "deferred" for s in deferred)
         assert all(s["source_origin"] == "recovered_mod" for s in deferred)
         assert all(s["reason"] for s in deferred)
         assert all(s["asset_key"] and s["dest_asset"] for s in deferred)
-        assert source_summary(specs)["deferred"] == 122
+        assert source_summary(specs)["deferred"] == 50
+        assert source_summary(specs)["template_mapped"] == 72
 
         # Audit-cp F4 conservative default: no in-place media imports are planned.
         import_res = [s for s in harness_steps if s["verb"] == "import-res"]
@@ -434,11 +436,14 @@ class TestPlanBuild:
         assert sum(1 for s in harness_steps if s["verb"] == "res-clone") == 50
         assert sum("--register-font" in s["command"] for s in harness_steps) == 50
         assert sum(1 for s in harness_steps if s["verb"] == "hud-conference-route") == 1
-        assert sum(1 for s in harness_steps if s["verb"] == "ebx-clone") == 18
+        assert sum(1 for s in harness_steps if s["verb"] == "ebx-clone") == 90
         assert sum(1 for s in harness_steps if s["verb"] == "texture-clone") == 34
         assert sum(1 for s in harness_steps if s["verb"] == "import-texture") == 34
-        # The 60 recovered font_style specs are deferred, so no ebx-set targets a missing clone.
-        assert sum(1 for s in harness_steps if s["verb"] == "ebx-set") == 0
+        # 72 D51-mapped ebx_clone specs: 60 font_style clones + 53 ebx-set font repoints
+        # (7 vanilla-Nordt styles keep their template FontAssetPath), plus 8 scorebug / 4 ticker.
+        assert sum(1 for s in harness_steps if s["verb"] == "ebx-set") == 53
+        assert sum(1 for s in harness_steps if s["verb"] == "ebx-rewire") == 18
+        assert sum(1 for s in harness_steps if s["verb"] == "ebx-dump") == 8
 
         # Audit-cp F1: all 50 fonts keep the full res-clone chain (--register-font + RimeTtfAsset
         # EBX) and carry the staged TTF bytes with the pinned SHA-256, including the 5 D35
@@ -476,6 +481,37 @@ class TestPlanBuild:
         assert "content/ui/fonts/nordtmedium" not in active_sources
         active_commands = " ".join(" ".join(s["command"]) for s in harness_steps).lower()
         assert "content/ui/fonts/nordtmedium" not in active_commands
+
+        # D51 Option 2: every mapped spec clones a real vanilla template, never the recovered
+        # baseline name or payload; all 72 mapped specs are active build steps.
+        mapping_fixture = json.loads(
+            (
+                Path(__file__).resolve().parent
+                / "fixtures"
+                / "dynamic_presentation"
+                / "vanilla_template_mapping_3495249.json"
+            ).read_text(encoding="utf-8")
+        )
+        mapped_keys = set(mapping_fixture["mapped"])
+        assert len(mapped_keys) == 72
+        mapped_specs = [s for s in specs if s.key in mapped_keys]
+        assert len(mapped_specs) == 72
+        clone_steps_by_key = {
+            s["asset_key"]: s for s in harness_steps if s["verb"] == "ebx-clone"
+        }
+        for spec in mapped_specs:
+            assert spec.source_origin == "vanilla"
+            assert spec.payload_rel == "" and spec.payload_sha256 == ""
+            assert spec_deferred_reason(spec) is None
+            step = clone_steps_by_key.get(spec.key)
+            assert step is not None, spec.key
+            assert step["command"][2] == spec.source_vanilla
+            assert step["command"][2].lower() != spec.source_recovered.lower()
+            assert spec.source_vanilla == mapping_fixture["mapped"][spec.key]["template"]
+        # Mapped scorebug/ticker clones are rewired into their network roots where applicable.
+        rewired_sources = {s["command"][3].lower() for s in harness_steps if s["verb"] == "ebx-rewire"}
+        assert "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_quarterandclock_mh" in rewired_sources
+        assert "ui/screen/ingame/scorehud/eatheme/customhud/mondaynight/scorehud_quarterandclock_mn" in rewired_sources
 
     def test_plan_build_fox_watermark_has_clone_before_import_and_rewire(self, tmp_path: Path):
         specs = generate_default_manifest()
@@ -570,17 +606,30 @@ class TestPlanBuild:
         assert res["status"] == "partial"
         assert res["dry_run"] is True
         assert res["manifest_count"] == 226
-        assert res["step_count"] == 278
-        assert res["harness_step_count"] == 156
-        assert res["deferred_step_count"] == 122
-        assert res["deferred_spec_kinds"] == {"ebx_clone": 98, "texture_clone": 24}
+        assert res["step_count"] == 339
+        assert res["harness_step_count"] == 289
+        assert res["deferred_step_count"] == 50
+        assert res["deferred_spec_kinds"] == {"ebx_clone": 26, "texture_clone": 24}
         assert res["source_summary"] == {
-            "vanilla": 104,
-            "recovered_mod": 122,
-            "recovered_mod_by_kind": {"ebx_clone": 98, "texture_clone": 24},
-            "deferred": 122,
-            "deferred_by_kind": {"ebx_clone": 98, "texture_clone": 24},
+            "vanilla": 176,
+            "recovered_mod": 50,
+            "recovered_mod_by_kind": {"ebx_clone": 26, "texture_clone": 24},
+            "template_mapped": 72,
+            "template_mapped_by_kind": {"ebx_clone": 72},
+            "template_mapped_by_group": {"font_style": 60, "scorebug_ebx": 8, "ticker_ebx": 4},
+            "unmapped_by_group": {
+                "quarter_card_ebx": 10,
+                "quarter_card_texture": 3,
+                "scorebug_ebx": 13,
+                "scorebug_texture_cbs": 12,
+                "scorebug_texture_fox": 9,
+                "ticker_ebx": 3,
+            },
+            "deferred": 50,
+            "deferred_by_kind": {"ebx_clone": 26, "texture_clone": 24},
         }
+        assert res["template_mapping"]["mapped"] == 72
+        assert res["template_mapping"]["unmapped"] == 50
         assert res["known_media_gap_count"] == 25
         assert {row["file"] for row in res["known_media_gaps"]} == set(manifest_mod.known_media_gap_paths())
         assert calls == []
@@ -1140,14 +1189,14 @@ class TestRunBuildD35:
             "hud-conference-route",
             "import-texture",
         }
-        assert len(write_steps) == 137  # 50 fonts + 18 vanilla ebx + 34 texture templates + 34 imports + 1 route
+        assert len(write_steps) == 209  # 50 fonts + 90 ebx clones + 34 texture templates + 34 imports + 1 route
         for step in write_steps:
             cmd = step["command"]
             assert "--allow-original-file" in cmd, step
             assert cmd[cmd.index("--allow-original-file") + 1] == str(allow)
         # Deferred gap steps carry no command and are not write steps.
         deferred = [s for s in steps if s["kind"] == "manual_or_deferred_step"]
-        assert len(deferred) == 122
+        assert len(deferred) == 50
         assert all(s["command"] == [] for s in deferred)
 
     def test_run_build_writes_the_allow_list_and_qa_csv(self, tmp_path: Path):
@@ -1454,18 +1503,19 @@ class TestCliMain:
     def test_cli_build_dry_run_json(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]):
         build_dir = tmp_path / "cli_dry"
         rc = cli_main.main(["build", "--dry-run", "--build-dir", str(build_dir), "--json"])
-        assert rc == 2  # honest partial: 122 D1-blocked deferred gaps remain (see deferred_steps)
+        assert rc == 2  # honest partial: 50 D51-unmapped deferred gaps remain (see deferred_steps)
         payload = json.loads(capsys.readouterr().out)
         assert payload["ok"] is False
         assert payload["complete"] is False
         assert payload["status"] == "partial"
         assert payload["dry_run"] is True
         assert payload["manifest_count"] == 226
-        assert payload["step_count"] == 278
-        assert payload["harness_step_count"] == 156
-        assert payload["deferred_step_count"] == 122
-        assert payload["deferred_spec_kinds"] == {"ebx_clone": 98, "texture_clone": 24}
-        assert payload["source_summary"]["recovered_mod"] == 122
+        assert payload["step_count"] == 339
+        assert payload["harness_step_count"] == 289
+        assert payload["deferred_step_count"] == 50
+        assert payload["deferred_spec_kinds"] == {"ebx_clone": 26, "texture_clone": 24}
+        assert payload["source_summary"]["recovered_mod"] == 50
+        assert payload["source_summary"]["template_mapped"] == 72
         assert payload["known_media_gap_count"] == 25
         assert not build_dir.exists()
 

@@ -225,6 +225,124 @@ VANILLA_EBX_CLONE_KEYS: frozenset[str] = frozenset(
     }
 )
 
+# D51 Option 2 (JR, 2026-12-17): the 122 recovered_mod specs use proven vanilla 3495249
+# templates instead of importing recovered-baseline payloads. Every template below was
+# verified against `data/mod_builds/_index/madden27_assets.sqlite` (build 3495249) as a
+# real ebx asset of the expected class; mapped specs become source_origin="vanilla" with
+# payload_rel/payload_sha256 cleared so their recovered bytes are never staged or imported.
+# Kept columns: `source_recovered` stays the recovered baseline asset name for provenance;
+# `metadata["vanilla_template_mapping"]` records group/rule/template_type + the recovered
+# payload path/digest for audit (not an active payload).
+
+VANILLA_BROADCAST_FONT_STYLE_PREFIX = (
+    "content/ui/ArtStyleGuide/FontStyles/BroadCastPackages/"
+)
+
+# Recovered CBS/FOX styles use the vanilla MaddenHero (MH) afternoon theme, TNF uses the
+# ThursdayNight (TN) theme, SNF SundayNight (SN) and MNF MondayNight (MN). Each maps to a
+# real vanilla RimeFontStyle of the same theme and casing (uppercase vs mixed); the build
+# clones that vanilla template and re-points FontLookup[0].FontAssetPath to Mu's cloned TTF.
+VANILLA_FONT_STYLE_TEMPLATE_DEFAULTS: dict[str, dict[str, str]] = {
+    "cbs": {
+        "uppercase": VANILLA_BROADCAST_FONT_STYLE_PREFIX + "NordtExtraBold_Uppercase_MH_FS",
+        "mixed": VANILLA_BROADCAST_FONT_STYLE_PREFIX + "NordtExtraBold_MH_FS",
+    },
+    "fox": {
+        "uppercase": VANILLA_BROADCAST_FONT_STYLE_PREFIX + "NordtExtraBold_Uppercase_MH_FS",
+        "mixed": VANILLA_BROADCAST_FONT_STYLE_PREFIX + "NordtExtraBold_MH_FS",
+    },
+    "tnf": {
+        "uppercase": VANILLA_BROADCAST_FONT_STYLE_PREFIX + "AthleticProBold_Uppercase_TN_FS",
+        "mixed": VANILLA_BROADCAST_FONT_STYLE_PREFIX + "AthleticProBold_TN_FS",
+    },
+    "snf": {
+        "uppercase": VANILLA_BROADCAST_FONT_STYLE_PREFIX + "TungstenBold_Uppercase_SN_FS",
+        "mixed": VANILLA_BROADCAST_FONT_STYLE_PREFIX + "TungstenBold_SN_FS",
+    },
+    "mnf": {
+        "uppercase": VANILLA_BROADCAST_FONT_STYLE_PREFIX + "GoodHeadProBold_Uppercase_MN_FS",
+        "mixed": VANILLA_BROADCAST_FONT_STYLE_PREFIX + "GoodHeadProBold_MN_FS",
+    },
+}
+
+# Explicit same-role vanilla template mappings for recovered scorebug/ticker EBX clones.
+# Each source path exists verbatim (case-insensitively) in the 3495249 asset index with
+# the same EBX type as the recovered baseline asset (RimeWidgetBlueprint).
+RECOVERED_VANILLA_TEMPLATE_MAP: dict[str, dict[str, str]] = {
+    "cbs.hud_selective.cloned.scorehud_downdistance_mh_cbs": {
+        "template": "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MaddenHero/ScoreHud_DownDistance_MH",
+        "template_type": "RimeWidgetBlueprint",
+        "group": "scorebug_ebx",
+        "rule": "vanilla MaddenHero child widget counterpart (same network/theme/role)",
+    },
+    "cbs.hud_selective.cloned.scorehud_flag_mh_cbs": {
+        "template": "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MaddenHero/ScoreHud_Flag_MH",
+        "template_type": "RimeWidgetBlueprint",
+        "group": "scorebug_ebx",
+        "rule": "vanilla MaddenHero child widget counterpart (same network/theme/role)",
+    },
+    "cbs.hud_selective.cloned.scorehud_playclock_mh_cbs": {
+        "template": "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MaddenHero/ScoreHud_PlayClock_MH",
+        "template_type": "RimeWidgetBlueprint",
+        "group": "scorebug_ebx",
+        "rule": "vanilla MaddenHero child widget counterpart (same network/theme/role)",
+    },
+    "cbs.hud_selective.cloned.scorehud_quarterandclock_mh_cbs": {
+        "template": "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MaddenHero/ScoreHud_QuarterAndClock_MH",
+        "template_type": "RimeWidgetBlueprint",
+        "group": "scorebug_ebx",
+        "rule": "vanilla MaddenHero child widget counterpart (same network/theme/role)",
+    },
+    "cbs.hud_selective.cloned.scorehud_teamscore_mh_cbs": {
+        "template": "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MaddenHero/ScoreHud_TeamScore_MH",
+        "template_type": "RimeWidgetBlueprint",
+        "group": "scorebug_ebx",
+        "rule": "vanilla MaddenHero child widget counterpart (same network/theme/role)",
+    },
+    "cbs.hud_selective.cloned.scorehud_timeout_widget_mh_cbs": {
+        "template": "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MaddenHero/ScoreHud_Timeout_Widget_MH",
+        "template_type": "RimeWidgetBlueprint",
+        "group": "scorebug_ebx",
+        "rule": "vanilla MaddenHero child widget counterpart (same network/theme/role)",
+    },
+    "fox.scorebug.scorehud_quarterandclock_mh_fox": {
+        "template": "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MaddenHero/ScoreHud_QuarterAndClock_MH",
+        "template_type": "RimeWidgetBlueprint",
+        "group": "scorebug_ebx",
+        "rule": "vanilla MaddenHero child widget counterpart (FOX afternoon uses the MH theme)",
+    },
+    "mnf.scorebug.scorehud_quarterandclock_mn_espn": {
+        "template": "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MondayNight/ScoreHud_QuarterAndClock_MN",
+        "template_type": "RimeWidgetBlueprint",
+        "group": "scorebug_ebx",
+        "rule": "vanilla MondayNight child widget counterpart (same network/theme/role)",
+    },
+    "cbs.omission.bottomlineticker_cbs": {
+        "template": "content/ui/BottomlineTicker/BottomlineTicker",
+        "template_type": "RimeWidgetBlueprint",
+        "group": "ticker_ebx",
+        "rule": "vanilla standard BottomlineTicker widget counterpart (CBS afternoon)",
+    },
+    "cbs.omission.bottomlineticker_alert_cbs": {
+        "template": "content/ui/BottomlineTicker/Widgets/BottomlineTicker_Alert",
+        "template_type": "RimeWidgetBlueprint",
+        "group": "ticker_ebx",
+        "rule": "vanilla BottomlineTicker Alert widget counterpart",
+    },
+    "cbs.omission.bottomlineticker_teamwidget_cbs": {
+        "template": "content/ui/BottomlineTicker/Widgets/BottomlineTicker_TeamWidget",
+        "template_type": "RimeWidgetBlueprint",
+        "group": "ticker_ebx",
+        "rule": "vanilla BottomlineTicker TeamWidget counterpart",
+    },
+    "cbs.omission.bottomlineticker_timewidget_cbs": {
+        "template": "content/ui/BottomlineTicker/Widgets/BottomlineTicker_TimeWidget",
+        "template_type": "RimeWidgetBlueprint",
+        "group": "ticker_ebx",
+        "rule": "vanilla BottomlineTicker TimeWidget counterpart",
+    },
+}
+
 # The 5 isolated conflicting shared logo rows whose manifest payload is a 184-byte Texture RES
 # descriptor, not pixel chunk bytes. The matching MNF source-graphic chunk/RES records exist in
 # `r5/primetime_pregame/mnf_source_graphics/` (both Oodle `.casrecord` payloads); recorded here so
@@ -746,6 +864,31 @@ def validate_manifest(specs: Sequence[AssetSpec]) -> list[str]:
                 errors.append(f"{where}: missing required 'source_vanilla'")
             if spec.source_recovered is not None and not isinstance(spec.source_recovered, str):
                 errors.append(f"{where}: 'source_recovered' must be None or a string")
+            if (
+                isinstance(spec.source_vanilla, str)
+                and isinstance(spec.source_recovered, str)
+                and spec.source_vanilla.strip().lower() == spec.source_recovered.strip().lower()
+            ):
+                errors.append(
+                    f"{where}: source_vanilla must not repeat the recovered baseline name "
+                    f"{spec.source_recovered!r}; map to a real vanilla template"
+                )
+        mapping = spec.metadata.get("vanilla_template_mapping")
+        if mapping is not None:
+            if not isinstance(mapping, dict):
+                errors.append(f"{where}: 'vanilla_template_mapping' metadata must be an object")
+            else:
+                for field_name in ("group", "rule", "template_type"):
+                    if not isinstance(mapping.get(field_name), str) or not mapping[field_name].strip():
+                        errors.append(
+                            f"{where}: 'vanilla_template_mapping' requires a non-empty "
+                            f"{field_name!r}"
+                        )
+                if not isinstance(mapping.get("recovered_payload_rel"), str):
+                    errors.append(
+                        f"{where}: 'vanilla_template_mapping' requires a string "
+                        "'recovered_payload_rel'"
+                    )
         if not isinstance(spec.dest_asset, str) or not spec.dest_asset.strip():
             errors.append(f"{where}: missing required 'dest_asset'")
 
@@ -1114,6 +1257,172 @@ def known_media_gap_paths() -> list[str]:
     return [row["file"] for row in known_media_gaps()]
 
 
+def template_mapping_group(spec: AssetSpec) -> str:
+    """Stable group name for the D51 Option 2 mapping table/reports/list."""
+    if spec.asset_class == "font_style":
+        return "font_style"
+    if spec.asset_class == "scorebug" and spec.kind == "ebx_clone":
+        return "scorebug_ebx"
+    if spec.asset_class == "scorebug" and spec.kind == "texture_clone":
+        return f"scorebug_texture_{spec.network}"
+    if spec.asset_class == "quarter_card" and spec.kind == "ebx_clone":
+        return "quarter_card_ebx"
+    if spec.asset_class == "quarter_card" and spec.kind == "texture_clone":
+        return "quarter_card_texture"
+    if spec.asset_class == "ticker" and spec.kind == "ebx_clone":
+        return "ticker_ebx"
+    return f"{spec.kind}_{spec.asset_class}"
+
+
+def _recovered_font_style_template(spec: AssetSpec) -> tuple[str, str, str] | None:
+    """Return (vanilla_template, rule, template_type) for a recovered RimeFontStyle.
+
+    Rule: same vanilla broadcast theme (CBS/FOX -> MH, TNF -> TN, SNF -> SN, MNF -> MN)
+    and same casing (the recovered name's ``_uppercase_`` vs ``_mixed_`` token). A name
+    that already carries a vanilla MH Nordt weight (nordtmedium / nordtextrabold) uses
+    that exact vanilla weight; all other custom faces use the theme's bold default.
+    """
+    if spec.kind != "ebx_clone" or spec.asset_class != "font_style":
+        return None
+    defaults = VANILLA_FONT_STYLE_TEMPLATE_DEFAULTS.get(spec.network)
+    if defaults is None:
+        return None
+    src = (spec.source_recovered or "").strip().lower()
+    stem = src.rsplit("/", 1)[-1]
+    if "_uppercase_" in stem:
+        casing = "uppercase"
+    elif "_mixed_" in stem:
+        casing = "mixed"
+    else:
+        return None
+    theme = {"cbs": "MH", "fox": "MH", "tnf": "TN", "snf": "SN", "mnf": "MN"}[spec.network]
+    if theme == "MH" and "nordtmedium" in stem:
+        name = "NordtMedium_Uppercase_MH_FS" if casing == "uppercase" else "NordtMedium_MH_FS"
+        return (
+            VANILLA_BROADCAST_FONT_STYLE_PREFIX + name,
+            f"font_style:theme=MH,casing={casing},weight=nordtmedium",
+            "RimeFontStyle",
+        )
+    if theme == "MH" and "nordtextrabold" in stem:
+        name = (
+            "NordtExtraBold_Uppercase_MH_FS"
+            if casing == "uppercase"
+            else "NordtExtraBold_MH_FS"
+        )
+        return (
+            VANILLA_BROADCAST_FONT_STYLE_PREFIX + name,
+            f"font_style:theme=MH,casing={casing},weight=nordtextrabold",
+            "RimeFontStyle",
+        )
+    return (
+        defaults[casing],
+        f"font_style:theme={theme},casing={casing},default",
+        "RimeFontStyle",
+    )
+
+
+def _recovered_vanilla_template_mapping(spec: AssetSpec) -> dict[str, str] | None:
+    """D51 Option 2 mapping for a recovered_mod spec, or None when it must stay deferred."""
+    font_style = _recovered_font_style_template(spec)
+    if font_style is not None:
+        template, rule, template_type = font_style
+        return {
+            "template": template,
+            "template_type": template_type,
+            "group": "font_style",
+            "rule": rule,
+        }
+    direct = RECOVERED_VANILLA_TEMPLATE_MAP.get(spec.key)
+    if direct is not None:
+        return dict(direct)
+    return None
+
+
+def _recovered_unmapped_blocker(spec: AssetSpec) -> str:
+    """Exact D51 Option 2 remap blocker for a recovered_mod spec with no proven template."""
+    src = spec.source_recovered or ""
+    stem = src.rsplit("/", 1)[-1]
+    if spec.asset_class == "quarter_card":
+        kind_detail = (
+            "TextureAsset EBX (manifest kind ebx_clone)"
+            if spec.kind == "ebx_clone"
+            else "TextureAsset texture_clone"
+        )
+        return (
+            "D51 Option 2 vanilla-template mapping: recovered baseline mod-added quarter-card asset "
+            f"(source_recovered={src!r}, {kind_detail}); the 3495249 vanilla asset index has no "
+            "PlayoffWM2/corner widget or texture (zero assets contain 'playoffwm2'); needs an owned "
+            "authored/generated asset or JR's explicit raw-payload import ruling; left deferred, no "
+            "recovered payload imported"
+        )
+    if spec.kind == "texture_clone":
+        return (
+            "D51 Option 2 vanilla-template mapping: recovered baseline mod-added custom "
+            f"{spec.asset_class} texture (source_recovered={src!r}); no vanilla 3495249 "
+            f"TextureAsset/RES with this visual role or name stem {stem!r} exists in the asset index; "
+            "the recovered DDS is not imported under Option 2 — needs an owned generated texture "
+            "recipe or JR's explicit raw-texture import ruling; left deferred"
+        )
+    if spec.asset_class == "ticker":
+        if "supersimobserver" in stem:
+            detail = (
+                "vanilla BottomlineTicker Logic contains only StudioUpdateDelay/StudioUpdateLock, "
+                "no SuperSimObserver asset"
+            )
+        elif "gamewidget" in stem:
+            detail = (
+                "vanilla BottomlineTicker widget set has Alert/GoalProgress/GoalStat/Goal/News/"
+                "Team/Time/Week, no GameWidget"
+            )
+        elif "tickerscorebox" in stem:
+            detail = (
+                "no vanilla 3495249 MaddenHero ticker score-box texture/widget exists (the recovered "
+                "payload parses as a custom TextureAsset)"
+            )
+        else:
+            detail = "no vanilla 3495249 counterpart exists in the asset index"
+        return (
+            "D51 Option 2 vanilla-template mapping: recovered baseline mod-added ticker asset "
+            f"(source_recovered={src!r}); {detail}; needs an owned authored/edited EBX recipe or "
+            "JR's explicit raw-EBX import ruling; left deferred, no recovered payload imported"
+        )
+    if spec.kind == "ebx_clone" and spec.asset_class == "scorebug":
+        if stem.endswith("playerstats_mh_home"):
+            return (
+                "D51 Option 2 vanilla-template mapping: recovered baseline CBS home player-stats "
+                f"variant (source_recovered={src!r}) has no distinct vanilla 3495249 home "
+                "counterpart; vanilla has only ScoreHud_PlayerStats_MH, already mapped by the active "
+                "cbs.hud_selective.cloned.scorehud_playerstats_mh spec, so a second clone would "
+                "double-rewire the same root reference; needs an owned graph recipe or JR's raw-EBX "
+                "import ruling; left deferred"
+            )
+        if spec.network == "cbs":
+            return (
+                "D51 Option 2 vanilla-template mapping: recovered baseline CBS custom HUD sub-widget "
+                f"(source_recovered={src!r}) has no vanilla 3495249 MaddenHero RimeWidgetBlueprint "
+                "counterpart in the asset index (vanilla MaddenHero has only DownDistance/FieldPosition/"
+                "Flag/GenericMessage/MH/PlayClock/PlayerStats/PrePlayHints/QuarterAndClock/ScoreMessage/"
+                "TeamDownStats/TeamScore/TeamVsTeamStats/Timeout_Widget/DiamondGridBg); needs an owned "
+                "authored/edited EBX graph or JR's explicit raw-EBX import ruling; left deferred, no "
+                "recovered payload imported"
+            )
+        if spec.network in ("tnf", "snf"):
+            theme = "ThursdayNight" if spec.network == "tnf" else "SundayNight"
+            suffix = "TN" if spec.network == "tnf" else "SN"
+            return (
+                f"D51 Option 2 vanilla-template mapping: recovered baseline mod-added {theme} "
+                f"quarter-and-clock RimeWidgetBlueprint (source_recovered={src!r}); vanilla 3495249 "
+                "has only ScoreHud_QuarterAndClock_MH and ScoreHud_QuarterAndClock_MN, no "
+                f"ScoreHud_QuarterAndClock_{suffix}; needs vanilla {theme} HUD graph readback/PC "
+                "evidence or an owned EBX recipe, or JR's raw-EBX import ruling; left deferred"
+            )
+    return (
+        "D51 Option 2 vanilla-template mapping: recovered baseline asset "
+        f"(kind={spec.kind}, source_recovered={src!r}) has no proven vanilla 3495249 template; "
+        "left deferred"
+    )
+
+
 def spec_deferred_reason(spec: AssetSpec) -> str | None:
     """Return the precise reason a spec cannot be turned into a harness step today, else None.
 
@@ -1122,23 +1431,7 @@ def spec_deferred_reason(spec: AssetSpec) -> str | None:
     failing at live step 0. The reasons name what is missing and what would resolve it.
     """
     if spec.source_origin == "recovered_mod":
-        if spec.kind == "ebx_clone":
-            return (
-                "recovered baseline mod-added EBX asset has no vanilla source "
-                f"(source_recovered={spec.source_recovered!r}); needs a JR-approved MmcHarness "
-                "raw-EBX import path (D1 provenance ruling) or a proven vanilla-template mapping"
-            )
-        if spec.kind == "texture_clone":
-            return (
-                "recovered baseline mod-added TextureAsset has no vanilla source "
-                f"(source_recovered={spec.source_recovered!r}); its raw chunk is staged as an "
-                "importable image, but creating the texture asset needs a JR-approved raw texture "
-                "import path or a proven vanilla template"
-            )
-        return (
-            f"recovered baseline asset ({spec.kind}, source_recovered={spec.source_recovered!r}) "
-            "has no vanilla source import path"
-        )
+        return _recovered_unmapped_blocker(spec)
     if spec.kind == "texture_clone":
         payload_l = spec.payload_rel.strip().lower()
         res_payload_l = str(spec.metadata.get("res_payload_rel") or "").strip().lower()
@@ -1183,8 +1476,34 @@ def deferred_specs(specs: Sequence[AssetSpec]) -> list[AssetSpec]:
     return [spec for spec in specs if spec_deferred_reason(spec) is not None]
 
 
+def template_mapping_summary(specs: Sequence[AssetSpec]) -> dict[str, object]:
+    """Count D51 Option 2 template-mapped specs and still-unmapped recovered_mod specs by group."""
+    mapped_by_group: Counter[str] = Counter()
+    unmapped_by_group: Counter[str] = Counter()
+    mapped_by_kind: Counter[str] = Counter()
+    mapped_templates: set[str] = set()
+    for spec in specs:
+        mapping = spec.metadata.get("vanilla_template_mapping")
+        if isinstance(mapping, dict):
+            group = str(mapping.get("group") or template_mapping_group(spec))
+            mapped_by_group[group] += 1
+            mapped_by_kind[spec.kind] += 1
+            if spec.source_vanilla:
+                mapped_templates.add(spec.source_vanilla)
+        elif spec.source_origin == "recovered_mod":
+            unmapped_by_group[template_mapping_group(spec)] += 1
+    return {
+        "mapped": sum(mapped_by_group.values()),
+        "mapped_by_group": dict(sorted(mapped_by_group.items())),
+        "mapped_by_kind": dict(sorted(mapped_by_kind.items())),
+        "distinct_vanilla_templates": len(mapped_templates),
+        "unmapped": sum(unmapped_by_group.values()),
+        "unmapped_by_group": dict(sorted(unmapped_by_group.items())),
+    }
+
+
 def source_summary(specs: Sequence[AssetSpec]) -> dict[str, object]:
-    """Count source origins and explicit deferred gaps for receipts and tests."""
+    """Count source origins, D51 template mappings and explicit deferred gaps for receipts/tests."""
     origins = Counter(spec.source_origin for spec in specs)
     recovered_by_kind = Counter(
         spec.kind for spec in specs if spec.source_origin == "recovered_mod"
@@ -1193,10 +1512,15 @@ def source_summary(specs: Sequence[AssetSpec]) -> dict[str, object]:
     for spec in specs:
         if spec_deferred_reason(spec) is not None:
             deferred_by_kind[spec.kind] += 1
+    mapping = template_mapping_summary(specs)
     return {
         "vanilla": int(origins.get("vanilla", 0)),
         "recovered_mod": int(origins.get("recovered_mod", 0)),
         "recovered_mod_by_kind": dict(sorted(recovered_by_kind.items())),
+        "template_mapped": int(mapping["mapped"]),
+        "template_mapped_by_kind": dict(mapping["mapped_by_kind"]),
+        "template_mapped_by_group": dict(mapping["mapped_by_group"]),
+        "unmapped_by_group": dict(mapping["unmapped_by_group"]),
         "deferred": sum(deferred_by_kind.values()),
         "deferred_by_kind": dict(sorted(deferred_by_kind.items())),
     }
@@ -1250,6 +1574,24 @@ def _apply_source_model(spec: AssetSpec) -> AssetSpec:
     pin = DECODED_TEXTURE_PAYLOADS.get(spec.key)
     if pin:
         spec.metadata.update(pin)
+    # D51 Option 2: map a recovered_mod spec to a proven vanilla template only when one
+    # exists; clear the recovered payload pins so neither stage nor build touches them.
+    if spec.source_origin == "recovered_mod":
+        mapping = _recovered_vanilla_template_mapping(spec)
+        if mapping is not None:
+            recovered_payload_rel = spec.payload_rel
+            recovered_payload_sha256 = spec.payload_sha256
+            spec.source_origin = "vanilla"
+            spec.source_vanilla = mapping["template"]
+            spec.payload_rel = ""
+            spec.payload_sha256 = ""
+            spec.metadata["vanilla_template_mapping"] = {
+                "group": mapping["group"],
+                "rule": mapping["rule"],
+                "template_type": mapping["template_type"],
+                "recovered_payload_rel": recovered_payload_rel,
+                "recovered_payload_sha256": recovered_payload_sha256,
+            }
     return spec
 
 
