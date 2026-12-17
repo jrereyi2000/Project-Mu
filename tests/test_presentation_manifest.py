@@ -619,9 +619,152 @@ def test_generate_default_manifest_offline_closure_and_scope(tmp_path):
     for spec in specs:
         dest_l = spec.dest_asset.lower()
         src_l = spec.source_vanilla.lower()
+        rec_l = (spec.source_recovered or "").lower()
         for prefix in DEFERRED_D2_PREFIXES:
             assert not dest_l.startswith(prefix), f"D2 excluded dest in Build 1: {spec.key}"
             assert not src_l.startswith(prefix), f"D2 excluded source in Build 1: {spec.key}"
+            assert not rec_l.startswith(prefix), f"D2 excluded recovered source in Build 1: {spec.key}"
+
+
+def test_default_manifest_models_vanilla_vs_recovered_baseline_sources():
+    """M-5581: 172 recovered baseline mod-added names are never claimed as vanilla assets."""
+    from tools.presentation_builder.manifest import (
+        RECOVERED_FONT_SOURCE,
+        VANILLA_EBX_CLONE_KEYS,
+        VANILLA_FONT_TEMPLATE,
+        deferred_specs,
+        source_summary,
+        spec_deferred_reason,
+    )
+
+    specs = generate_default_manifest()
+    assert len(VANILLA_EBX_CLONE_KEYS) == 18
+    summary = source_summary(specs)
+    assert summary == {
+        "vanilla": 104,
+        "recovered_mod": 122,
+        "recovered_mod_by_kind": {"ebx_clone": 98, "texture_clone": 24},
+        "deferred": 154,
+        "deferred_by_kind": {"ebx_clone": 98, "texture_clone": 56},
+    }
+    assert len(deferred_specs(specs)) == 154
+
+    by_kind_origin = {}
+    for spec in specs:
+        by_kind_origin[(spec.kind, spec.source_origin)] = (
+            by_kind_origin.get((spec.kind, spec.source_origin), 0) + 1
+        )
+        if spec.source_origin == "recovered_mod":
+            # A recovered mod-added asset must not claim a non-existent vanilla source.
+            assert spec.source_vanilla == ""
+            assert spec.source_recovered and spec.source_recovered.strip()
+            assert spec.payload_rel and spec.payload_sha256
+            assert spec_deferred_reason(spec)
+        else:
+            assert spec.source_vanilla.strip()
+    assert by_kind_origin[("ebx_clone", "recovered_mod")] == 98
+    assert by_kind_origin[("texture_clone", "recovered_mod")] == 24
+    assert by_kind_origin[("ebx_clone", "vanilla")] == 18
+
+    # The 50 font rows use the real vanilla Nordt-Medium template + staged recovered TTF bytes.
+    font_res = [s for s in specs if s.kind == "res_clone"]
+    assert len(font_res) == 50
+    for spec in font_res:
+        assert spec.source_origin == "vanilla"
+        assert spec.source_vanilla == VANILLA_FONT_TEMPLATE == "content/ui/Fonts/Nordt-Medium"
+        assert spec.source_recovered == RECOVERED_FONT_SOURCE == "content/ui/fonts/nordtmedium"
+        assert spec.metadata.get("vanilla_template") == VANILLA_FONT_TEMPLATE
+        assert spec.payload_rel.endswith(".bin")
+        assert len(spec.payload_sha256) == 64
+
+    # Exact 18 vanilla-source ebx_clone keys; every other ebx_clone is recovered baseline.
+    vanilla_ebx = {s.key for s in specs if s.kind == "ebx_clone" and s.source_origin == "vanilla"}
+    assert vanilla_ebx == set(VANILLA_EBX_CLONE_KEYS)
+    recovered_tex = {s.key for s in specs if s.kind == "texture_clone" and s.source_origin == "recovered_mod"}
+    assert len(recovered_tex) == 24
+    assert "cbs.hud_selective.tex.scorehud_mh_darktab_cbs" in recovered_tex
+    assert "fox.scorebug.scorehud_mh_bottomfade_fox" in recovered_tex
+    assert "cbs.watermark.logo" not in recovered_tex
+
+    # Payload-level gaps are explicit too: 27 Oodle .casrecord chunks + 5 isolated RES-only logos.
+    deferred = deferred_specs(specs)
+    vanilla_deferred = [s for s in deferred if s.source_origin == "vanilla"]
+    assert len(vanilla_deferred) == 32
+    casrecord_deferred = [s for s in vanilla_deferred if s.payload_rel.endswith(".casrecord")]
+    isolated_deferred = [s for s in vanilla_deferred if s.key.startswith("mnf.isolated_logo.")]
+    assert len(casrecord_deferred) == 27
+    assert len(isolated_deferred) == 5
+    for spec in isolated_deferred:
+        assert spec.metadata.get("payload_kind") == "texture_res_descriptor"
+        assert spec.metadata["mnf_chunk_casrecord"].endswith(".casrecord")
+        assert spec.metadata["mnf_res_casrecord"].endswith(".casrecord")
+        assert "184-byte Texture RES descriptor" in spec_deferred_reason(spec)
+
+
+def test_validate_manifest_enforces_source_origin_fields():
+    from tools.presentation_builder.manifest import AssetSpec
+
+    valid_recovered = AssetSpec(
+        key="cbs.recovered.example",
+        network="cbs",
+        asset_class="font_style",
+        kind="ebx_clone",
+        source_vanilla="",
+        dest_asset="mu/presentation/cbs/fontstyles/example",
+        bundles=[MADDENGAME_BUNDLE],
+        payload_rel="r5/cbs/decoded/example.ebx",
+        payload_sha256=_sha256_bytes(b"recovered-ebx"),
+        identity_mode="cloned",
+        source_origin="recovered_mod",
+        source_recovered="content/ui/artstyleguide/fontstyles/broadcastpackages/example",
+    )
+    assert validate_manifest([valid_recovered]) == []
+
+    bad_vanilla_claim = AssetSpec(
+        **{
+            **valid_recovered.__dict__,
+            "source_vanilla": "content/ui/artstyleguide/fontstyles/broadcastpackages/example",
+        }
+    )
+    errors = validate_manifest([bad_vanilla_claim])
+    assert any("must not claim a vanilla asset" in e for e in errors), errors
+
+    missing_recovered = AssetSpec(**{**valid_recovered.__dict__, "source_recovered": None})
+    assert any("requires a non-empty 'source_recovered'" in e for e in validate_manifest([missing_recovered]))
+
+    missing_payload = AssetSpec(
+        **{**valid_recovered.__dict__, "payload_rel": "", "payload_sha256": ""}
+    )
+    errors = validate_manifest([missing_payload])
+    assert any("requires a pinned recovered 'payload_rel'" in e for e in errors)
+
+    bad_origin = AssetSpec(**{**valid_recovered.__dict__, "source_origin": "mystery"})
+    assert any("invalid source_origin" in e for e in validate_manifest([bad_origin]))
+
+
+def test_validate_manifest_gates_texture_import_owned_prefix():
+    from tools.presentation_builder.manifest import AssetSpec
+
+    good = AssetSpec(
+        key="fox.watermark.logo",
+        network="fox",
+        asset_class="watermark",
+        kind="texture_import",
+        source_vanilla="presentation/banners/screens/maddenhero/textures/watermark/easportslogo-white1",
+        dest_asset="mu/presentation/fox/watermark/easportslogo_fox",
+        bundles=[MADDENGAME_BUNDLE],
+        payload_rel="r4/applied_assets/applied_fox_watermark.dds",
+        payload_sha256=_sha256_bytes(b"DDS "),
+        res_name="mu/presentation/fox/watermark/easportslogo_fox",
+    )
+    assert validate_manifest([good]) == []
+    bad = AssetSpec(
+        **{**good.__dict__, "dest_asset": "presentation/banners/screens/maddenhero/textures/watermark/easportslogo_fox"}
+    )
+    errors = validate_manifest([bad])
+    assert any("texture_import dest_asset" in e and "mu/presentation/" in e for e in errors), errors
+    bad_res = AssetSpec(**{**good.__dict__, "res_name": "presentation/other/res"})
+    assert any("texture_import res_name" in e for e in validate_manifest([bad_res]))
 
 
 def test_generate_default_manifest_json_roundtrip(tmp_path):
@@ -888,4 +1031,147 @@ def test_stage_assets_rejects_invalid_manifest_and_duplicate_shared_pair(tmp_pat
         res_name=None,
     )
     assert any("duplicate shared dest_asset" in e for e in validate_manifest([w1, w2, w3]))
+
+
+def _texture_res_descriptor(width: int, height: int) -> bytes:
+    data = bytearray(184)
+    data[0x0C] = 0x42  # Texture resource type marker seen in recovered descriptors
+    struct.pack_into("<H", data, 0x16, width)
+    struct.pack_into("<H", data, 0x18, height)
+    return bytes(data)
+
+
+def test_stage_assets_converts_raw_texture_chunk_bin_to_deterministic_png(tmp_path):
+    from tools.presentation_builder.stage import (
+        encode_gray8_png,
+        should_convert_raw_chunk_texture,
+        staged_payload_suffix,
+        texture_res_dimensions,
+    )
+
+    assets_root = tmp_path / "assets"
+    width, height = 4, 2
+    pixels = bytes(range(width * height))
+    chunk_rel = "r5/cbs/decoded/texture_chunk.bin"
+    res_rel = "r5/cbs/decoded/texture_res.bin"
+    (assets_root / chunk_rel).parent.mkdir(parents=True, exist_ok=True)
+    (assets_root / chunk_rel).write_bytes(pixels)
+    (assets_root / res_rel).write_bytes(_texture_res_descriptor(width, height))
+    spec = _make_spec(
+        key="cbs.scorebug.raw_chunk_tex",
+        payload_rel=chunk_rel,
+        payload_sha256=_sha256_bytes(pixels),
+        metadata={"res_payload_rel": res_rel},
+    )
+    assert should_convert_raw_chunk_texture(spec) is True
+    assert staged_payload_suffix(spec) == ".png"
+    assert texture_res_dimensions(_texture_res_descriptor(width, height)) == (width, height)
+
+    expected_png = encode_gray8_png(width, height, pixels)
+    assert expected_png.startswith(b"\x89PNG\r\n\x1a\n")
+    assert expected_png[12:16] == b"IHDR"
+    assert struct.unpack(">II", expected_png[16:24]) == (width, height)
+
+    work_dir = tmp_path / "work"
+    receipt = stage_assets([spec], work_dir, assets_root=assets_root)
+    assert receipt["converted_count"] == 1
+    entry = receipt["entries"][0]
+    assert entry["key"] == spec.key
+    assert entry["staged_path"].endswith(".png")
+    assert entry["staged_rel"].endswith(".png")
+    assert Path(entry["staged_path"]).read_bytes() == expected_png
+    assert entry["sha256"] == _sha256_bytes(pixels) == spec.payload_sha256
+    assert entry["staged_sha256"] == _sha256_bytes(expected_png)
+    assert entry["converted"] is True
+    assert entry["conversion"] == {
+        "format": "png-gray8",
+        "width": width,
+        "height": height,
+        "source_bytes": len(pixels),
+        "source_sha256": _sha256_bytes(pixels),
+        "staged_bytes": len(expected_png),
+    }
+    assert sha256_file(entry["staged_path"]) == entry["staged_sha256"]
+    # Deterministic across a second stage into another directory.
+    receipt2 = stage_assets([spec], tmp_path / "work2", assets_root=assets_root)
+    assert Path(receipt2["entries"][0]["staged_path"]).read_bytes() == expected_png
+
+
+def test_stage_assets_rejects_raw_texture_chunk_size_mismatch(tmp_path):
+    assets_root = tmp_path / "assets"
+    chunk_rel = "r5/cbs/decoded/short.bin"
+    res_rel = "r5/cbs/decoded/res.bin"
+    (assets_root / chunk_rel).parent.mkdir(parents=True, exist_ok=True)
+    (assets_root / chunk_rel).write_bytes(b"\x00\x01\x02")
+    (assets_root / res_rel).write_bytes(_texture_res_descriptor(4, 2))
+    spec = _make_spec(
+        key="cbs.scorebug.short_chunk",
+        payload_rel=chunk_rel,
+        payload_sha256=_sha256_bytes(b"\x00\x01\x02"),
+        metadata={"res_payload_rel": res_rel},
+    )
+    with pytest.raises(StagingError, match="raw texture chunk"):
+        stage_assets([spec], tmp_path / "work", assets_root=assets_root)
+    assert not (tmp_path / "work" / "staging_receipt.json").exists()
+
+
+def test_stage_assets_records_payload_gaps_without_converting(tmp_path):
+    from tools.presentation_builder.manifest import spec_deferred_reason
+
+    assets_root = tmp_path / "assets"
+    cas_rel = "r5/primetime_pregame/mnf_source_graphics/example.casrecord"
+    payload = b"\x00\x01\x00\x00\x11\x70\x00\x08stored"
+    (assets_root / cas_rel).parent.mkdir(parents=True, exist_ok=True)
+    (assets_root / cas_rel).write_bytes(payload)
+    spec = _make_spec(
+        key="mnf.branding.example",
+        network="mnf",
+        payload_rel=cas_rel,
+        payload_sha256=_sha256_bytes(payload),
+        metadata={"res_payload_rel": "r5/primetime_pregame/mnf_source_graphics/res.casrecord"},
+    )
+    assert "Oodle-compressed .casrecord" in spec_deferred_reason(spec)
+    receipt = stage_assets([spec], tmp_path / "work", assets_root=assets_root)
+    entry = receipt["entries"][0]
+    assert entry["staged_path"].endswith(".casrecord")
+    assert Path(entry["staged_path"]).read_bytes() == payload
+    assert "deferred_reason" in entry
+    assert entry.get("converted") is None
+    assert receipt["converted_count"] == 0
+    assert receipt["deferred_count"] == 1
+
+
+def test_texture_raw_chunk_fixture_pins_deterministic_png(tmp_path):
+    from tools.presentation_builder.stage import encode_gray8_png
+
+    fixture = (
+        Path(__file__).resolve().parent
+        / "fixtures"
+        / "dynamic_presentation"
+        / "texture_raw_chunk_sample.json"
+    )
+    data = json.loads(fixture.read_text(encoding="utf-8"))
+    chunk = bytes.fromhex(data["chunk_hex"])
+    res_payload = bytes.fromhex(data["res_payload_hex"])
+    assert len(res_payload) == 184
+    assert hashlib.sha256(chunk).hexdigest() == data["chunk_sha256"]
+    png = encode_gray8_png(data["width"], data["height"], chunk)
+    assert len(png) == data["png_bytes"]
+    assert hashlib.sha256(png).hexdigest() == data["png_sha256"]
+
+    assets_root = tmp_path / "assets"
+    (assets_root / "r5/sample").mkdir(parents=True)
+    (assets_root / "r5/sample/chunk.bin").write_bytes(chunk)
+    (assets_root / "r5/sample/res.bin").write_bytes(res_payload)
+    spec = _make_spec(
+        key="cbs.fixture.raw_chunk",
+        payload_rel="r5/sample/chunk.bin",
+        payload_sha256=data["chunk_sha256"],
+        metadata={"res_payload_rel": "r5/sample/res.bin"},
+    )
+    receipt = stage_assets([spec], tmp_path / "work", assets_root=assets_root)
+    entry = receipt["entries"][0]
+    assert entry["staged_sha256"] == data["png_sha256"]
+    assert Path(entry["staged_path"]).read_bytes() == png
+    assert receipt["converted_count"] == 1
 

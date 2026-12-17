@@ -55,9 +55,16 @@ from .manifest import (
     known_media_gaps,
     load_manifest,
     original_identity_overwrites,
+    source_summary,
+    spec_deferred_reason,
     validate_manifest,
 )
-from .stage import default_assets_root, sha256_file, stage_assets
+from .stage import (
+    default_assets_root,
+    sha256_file,
+    stage_assets,
+    staged_payload_suffix,
+)
 
 DEFAULT_BUILD_DIR = Path("data/mod_builds/mu_presentation")
 DEFAULT_AFC_IDS = "2,3,4,5,8,9,10,12,17,18,22,23,25,29,30,32"
@@ -265,7 +272,9 @@ def _resolve_staged_path(
         return Path(staged_by_key[spec.key])
     if spec.swap_override:
         return Path(spec.swap_override)
-    suffix = Path(spec.payload_rel).suffix if spec.payload_rel else ".bin"
+    suffix = staged_payload_suffix(
+        spec, Path(spec.payload_rel).suffix if spec.payload_rel else ".bin"
+    )
     safe_key = _SAFE_SLUG_RE.sub("_", spec.key).strip("_") or "asset"
     return build_path / "work" / "staged" / spec.network / spec.asset_class / f"{safe_key}{suffix}"
 
@@ -402,16 +411,27 @@ def _validate_staged_receipt(
                     f"staged payload file missing for {spec.key!r}: {staged_file}"
                 )
             actual = sha256_file(staged_file).lower()
-            if recorded and actual != recorded:
+            recorded_staged_raw = entry.get("staged_sha256")
+            recorded_staged = (
+                str(recorded_staged_raw).strip().lower()
+                if recorded_staged_raw
+                else recorded
+            )
+            if recorded_staged and actual != recorded_staged:
                 raise BuildError(
                     f"staged payload on disk does not match its staging receipt for "
-                    f"{spec.key!r}: receipt {recorded} != disk {actual}"
+                    f"{spec.key!r}: receipt {recorded_staged} != disk {actual}"
                 )
-            expected = manifest_sha if source == "baseline" else recorded
-            if expected and actual != expected:
+            if source == "baseline" and manifest_sha and not entry.get("converted"):
+                if actual != manifest_sha:
+                    raise BuildError(
+                        f"staged payload SHA-256 mismatch for {spec.key!r}: expected {manifest_sha}"
+                        f" != disk {actual}"
+                    )
+            if source == "override" and recorded_staged and actual != recorded_staged:
                 raise BuildError(
-                    f"staged payload SHA-256 mismatch for {spec.key!r}: expected {expected}"
-                    f" != disk {actual}"
+                    f"staged override payload mismatch for {spec.key!r}: expected "
+                    f"{recorded_staged} != disk {actual}"
                 )
 
 
@@ -423,11 +443,15 @@ def _staged_step_extra(
 ) -> dict[str, Any]:
     entry = entries_by_key.get(spec.key) or {}
     recorded = entry.get("sha256")
+    staged_recorded = entry.get("staged_sha256") or recorded
     out: dict[str, Any] = {
         "staged_path": str(staged_path),
         "payload_sha256": spec.payload_sha256 or None,
-        "staged_sha256": str(recorded).strip().lower() if recorded else None,
+        "staged_sha256": str(staged_recorded).strip().lower() if staged_recorded else None,
     }
+    if entry.get("converted"):
+        out["converted_payload"] = True
+        out["conversion"] = dict(entry.get("conversion") or {})
     out.update(extra_fields)
     return out
 
@@ -466,7 +490,15 @@ def plan_build(
         )
 
     normalized_afc_ids = _validate_afc_ids(afc_ids)
-    resolved_afc_hud = _resolve_afc_hud_asset(specs, explicit_afc_hud=afc_hud_asset)
+    deferred_entries: list[tuple[AssetSpec, str]] = []
+    active_specs: list[AssetSpec] = []
+    for spec in specs:
+        reason = spec_deferred_reason(spec)
+        if reason is not None:
+            deferred_entries.append((spec, reason))
+        else:
+            active_specs.append(spec)
+    resolved_afc_hud = _resolve_afc_hud_asset(active_specs, explicit_afc_hud=afc_hud_asset)
 
     build_path = Path(build_dir)
     project_path = build_path / "mu_presentation.fbproject"
@@ -491,13 +523,17 @@ def plan_build(
 
     steps: list[dict[str, Any]] = []
 
-    font_ttf_specs = [s for s in specs if s.asset_class == "font_ttf" and s.kind == "res_clone"]
-    font_style_specs = [s for s in specs if s.asset_class == "font_style" and s.kind == "ebx_clone"]
-    texture_clone_specs = [s for s in specs if s.kind == "texture_clone"]
-    texture_import_specs = [s for s in specs if s.kind == "texture_import"]
+    font_ttf_specs = [
+        s for s in active_specs if s.asset_class == "font_ttf" and s.kind == "res_clone"
+    ]
+    font_style_specs = [
+        s for s in active_specs if s.asset_class == "font_style" and s.kind == "ebx_clone"
+    ]
+    texture_clone_specs = [s for s in active_specs if s.kind == "texture_clone"]
+    texture_import_specs = [s for s in active_specs if s.kind == "texture_import"]
     widget_clone_specs = [
         s
-        for s in specs
+        for s in active_specs
         if s.kind == "ebx_clone" and s.asset_class != "font_style"
     ]
 
@@ -574,14 +610,23 @@ def plan_build(
                 )
             )
 
-    # (c) texture-clone + import-texture for texture_clone, and import-texture for texture_import
-    for spec in texture_clone_specs:
+    # (c) texture-clone + import-texture for texture_clone, and a texture-clone template step
+    # before import-texture for texture_import (the asset must exist under an owned prefix first).
+    texture_template_specs = [*texture_clone_specs, *texture_import_specs]
+    for spec in texture_template_specs:
         cmd = ["texture-clone", str(project_path), spec.source_vanilla, spec.dest_asset]
         if spec.res_name:
             cmd.extend(["--res", spec.res_name])
         if spec.bundles:
             cmd.extend(["--bundle", ",".join(spec.bundles)])
         cmd.extend(allow_flag)
+        if spec.kind == "texture_import":
+            reason = (
+                f"Clone vanilla TextureAsset template {spec.source_vanilla} to owned "
+                f"{spec.dest_asset} so import-texture has an existing destination asset"
+            )
+        else:
+            reason = f"Clone TextureAsset + RES + chunk to {spec.dest_asset}"
         steps.append(
             _step(
                 phase="texture",
@@ -590,7 +635,7 @@ def plan_build(
                 asset_key=spec.key,
                 dest_asset=spec.dest_asset,
                 network=spec.network,
-                reason=f"Clone TextureAsset + RES + chunk to {spec.dest_asset}",
+                reason=reason,
             )
         )
     for spec in texture_clone_specs:
@@ -599,11 +644,18 @@ def plan_build(
             _step(
                 phase="texture",
                 verb="import-texture",
-                command=["import-texture", str(project_path), spec.dest_asset, str(staged_path)],
+                command=[
+                    "import-texture",
+                    str(project_path),
+                    spec.dest_asset,
+                    str(staged_path),
+                    *allow_flag,
+                ],
                 asset_key=spec.key,
                 dest_asset=spec.dest_asset,
                 network=spec.network,
                 reason=f"Import staged pixels into cloned texture {spec.dest_asset}",
+                extra=_staged_step_extra(spec, staged_path, staged_entries_by_key),
             )
         )
     for spec in texture_import_specs:
@@ -612,11 +664,18 @@ def plan_build(
             _step(
                 phase="texture",
                 verb="import-texture",
-                command=["import-texture", str(project_path), spec.dest_asset, str(staged_path)],
+                command=[
+                    "import-texture",
+                    str(project_path),
+                    spec.dest_asset,
+                    str(staged_path),
+                    *allow_flag,
+                ],
                 asset_key=spec.key,
                 dest_asset=spec.dest_asset,
                 network=spec.network,
                 reason=f"Import staged pixels into texture {spec.dest_asset}",
+                extra=_staged_step_extra(spec, staged_path, staged_entries_by_key),
             )
         )
 
@@ -757,7 +816,7 @@ def plan_build(
 
     # (e) import-res for flow_res, import-cas for raw media ebx_edit / movie_chunk specs.
     # Deterministic manifest order; every write carries the enumerated allow-list flag.
-    flow_specs = [s for s in specs if s.kind == "flow_res"]
+    flow_specs = [s for s in active_specs if s.kind == "flow_res"]
     for spec in flow_specs:
         staged_path = _resolve_staged_path(spec, build_path, staged_by_key)
         res_type_hex = _spec_res_type_hex(spec)
@@ -794,7 +853,7 @@ def plan_build(
             )
         )
 
-    for spec in specs:
+    for spec in active_specs:
         if not is_in_place_media_spec(spec) or spec.kind == "flow_res":
             continue
         staged_path = _resolve_staged_path(spec, build_path, staged_by_key)
@@ -914,6 +973,32 @@ def plan_build(
                 network="shared" if c_norm == _norm(SCOREHUD_WRAPPER_ASSET) else None,
                 reason=f"Read back routed consumer {consumer} from project before export",
                 extra={"out_path": str(dump_out)},
+            )
+        )
+
+    # Explicit deferred gaps (e.g. recovered baseline assets with no vanilla source, or texture
+    # payloads that cannot be converted offline). They are recorded as steps so a partial plan is
+    # honest and never claims `complete` while a real gap remains; run_build skips them.
+    for spec, reason in deferred_entries:
+        extra: dict[str, Any] = {
+            "spec_kind": spec.kind,
+            "source_origin": spec.source_origin,
+        }
+        if spec.source_recovered is not None:
+            extra["source_recovered"] = spec.source_recovered
+        if spec.payload_rel:
+            extra["payload_rel"] = spec.payload_rel
+        steps.append(
+            _step(
+                phase="deferred",
+                kind="manual_or_deferred_step",
+                verb="deferred",
+                command=[],
+                asset_key=spec.key,
+                dest_asset=spec.dest_asset,
+                network=spec.network,
+                reason=reason,
+                extra=extra,
             )
         )
 
@@ -1228,6 +1313,7 @@ def run_build(
             "in_place_media_overwrites": media_overwrite_rows,
             "known_media_gaps": known_media_gaps() if manifest_path is None else [],
             "known_media_gap_count": len(known_media_gaps()) if manifest_path is None else 0,
+            "source_summary": source_summary(specs),
             "allow_list_path": str(allow_list_path(build_path)),
             "qa_csv_path": str(build_path / QA_CSV_FILENAME),
             "steps": steps,
@@ -1374,6 +1460,7 @@ def run_build(
         "in_place_media_overwrites": media_overwrite_rows,
         "known_media_gaps": known_media_gaps() if manifest_path is None else [],
         "known_media_gap_count": len(known_media_gaps()) if manifest_path is None else 0,
+        "source_summary": source_summary(specs),
         "allow_list_path": str(allow_path),
         "qa_csv_path": str(qa_csv_path),
         "acceptance_path": str(acceptance_path),

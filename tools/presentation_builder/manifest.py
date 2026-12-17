@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Sequence
@@ -187,6 +188,75 @@ _RES_BEARING_KINDS = frozenset({"texture_import", "texture_clone", "res_clone", 
 _CLONE_KINDS = frozenset({"ebx_clone", "texture_clone", "res_clone"})
 _SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 
+# Source model (M-5581): an AssetSpec source is either a real vanilla game-Data asset
+# (`source_origin == "vanilla"`, named by `source_vanilla`) or a recovered mod-added asset from
+# the applied CBS/FOX/TNF/SNF/MNF baseline (`source_origin == "recovered_mod"`, named by
+# `source_recovered`; `source_vanilla` MUST stay empty so the manifest never claims an asset that
+# does not exist in vanilla game Data). The 50 font `res_clone` rows keep a real vanilla template
+# (`content/ui/Fonts/Nordt-Medium`) and pin their recovered TTF bytes in `payload_rel`; the
+# original baseline template name is recorded in `source_recovered` for provenance.
+SOURCE_ORIGINS: tuple[str, ...] = ("vanilla", "recovered_mod")
+RECOVERED_FONT_SOURCE = "content/ui/fonts/nordtmedium"
+VANILLA_FONT_TEMPLATE = "content/ui/Fonts/Nordt-Medium"
+
+# The 18 `ebx_clone` rows whose source is a real vanilla asset (verified against build 3495249's
+# `madden27_assets.sqlite` in data/mod_builds/mu_presentation_p0/manifest_source_check.json).
+# Every other `ebx_clone` row is a recovered baseline mod-added EBX asset.
+VANILLA_EBX_CLONE_KEYS: frozenset[str] = frozenset(
+    {
+        "cbs.hud_selective.cloned.scorehud_genericmessage_mh",
+        "cbs.hud_selective.cloned.scorehud_mh",
+        "cbs.hud_selective.cloned.scorehud_playerstats_mh",
+        "cbs.hud_selective.cloned.scorehud_teamdownstats_mh",
+        "cbs.hud_selective.cloned.scorehud_teamvsteamstats_mh",
+        "cbs.omission.genericnflnameplatewidget_mh",
+        "cbs.omission.mvpbannerwidget_mh",
+        "cbs.omission.playerbannerwidget_mh",
+        "cbs.omission.playerrecordbrokenbannerwidget_mh",
+        "cbs.watermark.widget",
+        "fox.scorebug.scorehud_mh_fox",
+        "fox.watermark.widget",
+        "snf.compact.gamescoresmallbannerwidget_sn",
+        "snf.compact.playerbannerwidget_sn",
+        "snf.scorebug.scorehud_sn",
+        "tnf.compact.gamescoresmallbannerwidget_tn",
+        "tnf.scorebug.scorehud_tn",
+        "mnf.scorebug.scorehud_mn",
+    }
+)
+
+# The 5 isolated conflicting shared logo rows whose manifest payload is a 184-byte Texture RES
+# descriptor, not pixel chunk bytes. The matching MNF source-graphic chunk/RES records exist in
+# `r5/primetime_pregame/mnf_source_graphics/` (both Oodle `.casrecord` payloads); recorded here so
+# the plan can name the precise gap and a future resolution can pair them without rediscovery.
+ISOLATED_SHARED_LOGO_PAYLOADS: dict[str, dict[str, str]] = {
+    "mnf.isolated_logo.logo_generic": {
+        "mnf_res_casrecord": "r5/primetime_pregame/mnf_source_graphics/7c08179d8a0a115ef1637ad32f404512ae973e50.casrecord",
+        "mnf_chunk_casrecord": "r5/primetime_pregame/mnf_source_graphics/3c2df0b97ca50c3640d669177c4a831565c3ab20.casrecord",
+        "chunk_guid": "4ea6749a-badb-dca9-251d-7de73433a491",
+    },
+    "mnf.isolated_logo.logo_eas": {
+        "mnf_res_casrecord": "r5/primetime_pregame/mnf_source_graphics/5b3574fd96f7ff8bdf15bf4830763795dd73dd2e.casrecord",
+        "mnf_chunk_casrecord": "r5/primetime_pregame/mnf_source_graphics/6e6222819d30e1efc34b18acd309f249e489198b.casrecord",
+        "chunk_guid": "75692318-7297-132e-796d-9fbb03ffc8c5",
+    },
+    "mnf.isolated_logo.logo_eas_madden_black": {
+        "mnf_res_casrecord": "r5/primetime_pregame/mnf_source_graphics/9de7778ae4b15b6da36254c7061311ef6fff4dba.casrecord",
+        "mnf_chunk_casrecord": "r5/primetime_pregame/mnf_source_graphics/6e6222819d30e1efc34b18acd309f249e489198b.casrecord",
+        "chunk_guid": "8eced891-56dc-99c5-26fe-c08873d37ef5",
+    },
+    "mnf.isolated_logo.logo_eas_madden_white": {
+        "mnf_res_casrecord": "r5/primetime_pregame/mnf_source_graphics/1b8e9d5a5090dc41ee099f08f719f6f48b23487b.casrecord",
+        "mnf_chunk_casrecord": "r5/primetime_pregame/mnf_source_graphics/3c2df0b97ca50c3640d669177c4a831565c3ab20.casrecord",
+        "chunk_guid": "02c365b3-e8cf-b248-15f4-72c50bbf8e8d",
+    },
+    "mnf.isolated_logo.logo_nfl": {
+        "mnf_res_casrecord": "r5/primetime_pregame/mnf_source_graphics/8c0b268d341619e8d3f2f81b4277fdeb18207bbd.casrecord",
+        "mnf_chunk_casrecord": "r5/primetime_pregame/mnf_source_graphics/85e41dc5bf5dcb9f7b55a971acd6cb6ce42f8858.casrecord",
+        "chunk_guid": "9f3d585b-7341-05dd-02a9-65d596d9c8f5",
+    },
+}
+
 
 @dataclass
 class AssetSpec:
@@ -206,6 +276,8 @@ class AssetSpec:
     font_family: str | None = None
     identity_mode: str | None = None
     metadata: dict[str, Any] = field(default_factory=dict)
+    source_origin: str = "vanilla"
+    source_recovered: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {
@@ -213,6 +285,7 @@ class AssetSpec:
             "network": self.network,
             "asset_class": self.asset_class,
             "kind": self.kind,
+            "source_origin": self.source_origin,
             "source_vanilla": self.source_vanilla,
             "dest_asset": self.dest_asset,
             "bundles": list(self.bundles),
@@ -220,6 +293,8 @@ class AssetSpec:
             "payload_sha256": self.payload_sha256,
             "swap_override": self.swap_override,
         }
+        if self.source_recovered is not None:
+            out["source_recovered"] = self.source_recovered
         if self.res_name is not None:
             out["res_name"] = self.res_name
         if self.font_family is not None:
@@ -253,6 +328,8 @@ class AssetSpec:
             font_family=data.get("font_family"),
             identity_mode=data.get("identity_mode"),
             metadata=metadata,
+            source_origin=data.get("source_origin", "vanilla"),
+            source_recovered=data.get("source_recovered"),
         )
 
 
@@ -492,8 +569,36 @@ def validate_manifest(specs: Sequence[AssetSpec]) -> list[str]:
                 f"{where}: invalid kind {spec.kind!r} (expected one of {', '.join(VALID_KINDS)})"
             )
 
-        if not isinstance(spec.source_vanilla, str) or not spec.source_vanilla.strip():
-            errors.append(f"{where}: missing required 'source_vanilla'")
+        if spec.source_origin not in SOURCE_ORIGINS:
+            errors.append(
+                f"{where}: invalid source_origin {spec.source_origin!r} "
+                f"(expected one of {', '.join(SOURCE_ORIGINS)})"
+            )
+        if spec.source_origin == "recovered_mod":
+            if isinstance(spec.source_vanilla, str) and spec.source_vanilla.strip():
+                errors.append(
+                    f"{where}: source_origin 'recovered_mod' must not claim a vanilla asset "
+                    f"(source_vanilla={spec.source_vanilla!r}); record it in source_recovered"
+                )
+            if not isinstance(spec.source_recovered, str) or not spec.source_recovered.strip():
+                errors.append(
+                    f"{where}: source_origin 'recovered_mod' requires a non-empty 'source_recovered'"
+                )
+            if not isinstance(spec.payload_rel, str) or not spec.payload_rel.strip():
+                errors.append(
+                    f"{where}: source_origin 'recovered_mod' requires a pinned recovered 'payload_rel'"
+                )
+            if not isinstance(spec.payload_sha256, str) or not spec.payload_sha256.strip():
+                if not spec.swap_override:
+                    errors.append(
+                        f"{where}: source_origin 'recovered_mod' requires a pinned 'payload_sha256' "
+                        "or a swap_override"
+                    )
+        else:
+            if not isinstance(spec.source_vanilla, str) or not spec.source_vanilla.strip():
+                errors.append(f"{where}: missing required 'source_vanilla'")
+            if spec.source_recovered is not None and not isinstance(spec.source_recovered, str):
+                errors.append(f"{where}: 'source_recovered' must be None or a string")
         if not isinstance(spec.dest_asset, str) or not spec.dest_asset.strip():
             errors.append(f"{where}: missing required 'dest_asset'")
 
@@ -568,6 +673,16 @@ def validate_manifest(specs: Sequence[AssetSpec]) -> list[str]:
                     errors.append(
                         f"{where}: identity_mode 'original_identity' target {target!r} is not one of "
                         "D35's 17 enumerated original-identity paths"
+                    )
+        # `import-texture` writes the destination asset/RES, so its targets obey the same D35
+        # owned-prefix rule as the clone verbs (it never creates a new asset; the build clones the
+        # vanilla template first). It is never an original-identity overwrite.
+        if spec.kind == "texture_import":
+            for label, target in (("dest_asset", dest_norm), ("res_name", res_norm)):
+                if target and not is_owned_write_path(target):
+                    errors.append(
+                        f"{where}: texture_import {label} {target!r} must be under mu/presentation/ "
+                        "or mu/research/ (D35 owned-prefix write rule)"
                     )
         # In-place media imports (flow RES, movie EBX/chunk and any other raw media ebx_edit) write
         # an original EA path in place. JR's D35 ruling enumerated exactly the 17 paths above;
@@ -852,10 +967,118 @@ def known_media_gap_paths() -> list[str]:
     return [row["file"] for row in known_media_gaps()]
 
 
+def spec_deferred_reason(spec: AssetSpec) -> str | None:
+    """Return the precise reason a spec cannot be turned into a harness step today, else None.
+
+    The default manifest deliberately keeps specs whose source/model or payload cannot be built
+    offline as explicit deferred gaps instead of pretending a zero-deferred complete plan and
+    failing at live step 0. The reasons name what is missing and what would resolve it.
+    """
+    if spec.source_origin == "recovered_mod":
+        if spec.kind == "ebx_clone":
+            return (
+                "recovered baseline mod-added EBX asset has no vanilla source "
+                f"(source_recovered={spec.source_recovered!r}); needs a JR-approved MmcHarness "
+                "raw-EBX import path (D1 provenance ruling) or a proven vanilla-template mapping"
+            )
+        if spec.kind == "texture_clone":
+            return (
+                "recovered baseline mod-added TextureAsset has no vanilla source "
+                f"(source_recovered={spec.source_recovered!r}); its raw chunk is staged as an "
+                "importable image, but creating the texture asset needs a JR-approved raw texture "
+                "import path or a proven vanilla template"
+            )
+        return (
+            f"recovered baseline asset ({spec.kind}, source_recovered={spec.source_recovered!r}) "
+            "has no vanilla source import path"
+        )
+    if spec.kind == "texture_clone":
+        payload_l = spec.payload_rel.strip().lower()
+        res_payload_l = str(spec.metadata.get("res_payload_rel") or "").strip().lower()
+        if spec.key in ISOLATED_SHARED_LOGO_PAYLOADS:
+            info = ISOLATED_SHARED_LOGO_PAYLOADS[spec.key]
+            return (
+                "isolated shared-logo payload is a 184-byte Texture RES descriptor, not pixel "
+                "data; pair with the MNF chunk/RES CAS records "
+                f"({info['mnf_chunk_casrecord']} / {info['mnf_res_casrecord']}, Oodle "
+                ".casrecord) or map to a proven vanilla template"
+            )
+        if payload_l.endswith(".casrecord"):
+            return (
+                "Oodle-compressed .casrecord texture chunk payload cannot be decoded offline into "
+                "an importable .png/.tga/.dds image (needs an oo2core/MmcHarness decode step or a "
+                "decoded chunk fixture)"
+            )
+        if payload_l.endswith(".bin") and not res_payload_l.endswith(".bin"):
+            return (
+                "texture_clone raw chunk .bin has no paired raw Texture RES descriptor "
+                "(metadata.res_payload_rel ending .bin) to derive width/height for staging"
+            )
+    return None
+
+
+def deferred_specs(specs: Sequence[AssetSpec]) -> list[AssetSpec]:
+    """The manifest specs that currently plan as explicit deferred gaps, in manifest order."""
+    return [spec for spec in specs if spec_deferred_reason(spec) is not None]
+
+
+def source_summary(specs: Sequence[AssetSpec]) -> dict[str, object]:
+    """Count source origins and explicit deferred gaps for receipts and tests."""
+    origins = Counter(spec.source_origin for spec in specs)
+    recovered_by_kind = Counter(
+        spec.kind for spec in specs if spec.source_origin == "recovered_mod"
+    )
+    deferred_by_kind: Counter[str] = Counter()
+    for spec in specs:
+        if spec_deferred_reason(spec) is not None:
+            deferred_by_kind[spec.kind] += 1
+    return {
+        "vanilla": int(origins.get("vanilla", 0)),
+        "recovered_mod": int(origins.get("recovered_mod", 0)),
+        "recovered_mod_by_kind": dict(sorted(recovered_by_kind.items())),
+        "deferred": sum(deferred_by_kind.values()),
+        "deferred_by_kind": dict(sorted(deferred_by_kind.items())),
+    }
+
+
 _B_NONE: tuple[str, ...] = ()
 _B_MG: tuple[str, ...] = (MADDENGAME_BUNDLE,)
 _B_FC: tuple[str, ...] = (FONT_CONFIG_BUNDLE,)
 _B_WM: tuple[str, ...] = (MADDENGAME_BUNDLE, WATERMARK_BRT_BUNDLE)
+
+
+def _apply_source_model(spec: AssetSpec) -> AssetSpec:
+    """Classify each baseline row's true source (vanilla game Data vs recovered baseline mod).
+
+    The baseline catalog's `source_vanilla` column recorded the *applied baseline* asset names.
+    Verified against build 3495249's asset index (`manifest_source_check.json`), 54/226 names are
+    real vanilla assets and 172 are recovered mod-added names. This post-pass models that without
+    rewriting every catalog row: vanilla names stay in `source_vanilla`; recovered mod-added names
+    move to `source_recovered` with `source_vanilla` empty; the 50 font rows use the real vanilla
+    `content/ui/Fonts/Nordt-Medium` RimeTtfAsset template and record the recovered baseline
+    template name for provenance.
+    """
+    if spec.kind == "res_clone" and spec.source_vanilla.strip().lower() == RECOVERED_FONT_SOURCE:
+        spec.source_recovered = spec.source_vanilla
+        spec.source_vanilla = VANILLA_FONT_TEMPLATE
+        spec.source_origin = "vanilla"
+        spec.metadata.setdefault("vanilla_template", VANILLA_FONT_TEMPLATE)
+    elif spec.kind == "ebx_clone" and spec.key not in VANILLA_EBX_CLONE_KEYS:
+        spec.source_origin = "recovered_mod"
+        spec.source_recovered = spec.source_vanilla
+        spec.source_vanilla = ""
+    elif spec.kind == "texture_clone" and (
+        spec.metadata.get("closure") == "hud_selective"
+        or (spec.network == "fox" and spec.key.startswith("fox.scorebug."))
+        or (spec.network == "fox" and spec.key.startswith("fox.quarter_card."))
+    ):
+        spec.source_origin = "recovered_mod"
+        spec.source_recovered = spec.source_vanilla
+        spec.source_vanilla = ""
+    if spec.key in ISOLATED_SHARED_LOGO_PAYLOADS:
+        spec.metadata.setdefault("payload_kind", "texture_res_descriptor")
+        spec.metadata.update(ISOLATED_SHARED_LOGO_PAYLOADS[spec.key])
+    return spec
 
 
 def _spec_from_baseline_row(row: tuple[Any, ...]) -> AssetSpec:
@@ -874,21 +1097,23 @@ def _spec_from_baseline_row(row: tuple[Any, ...]) -> AssetSpec:
         identity_mode,
         metadata,
     ) = row
-    return AssetSpec(
-        key=key,
-        network=network,
-        asset_class=asset_class,
-        kind=kind,
-        source_vanilla=source_vanilla,
-        dest_asset=dest_asset,
-        bundles=list(bundles),
-        payload_rel=payload_rel,
-        payload_sha256=payload_sha256,
-        swap_override=None,
-        res_name=res_name,
-        font_family=font_family,
-        identity_mode=identity_mode,
-        metadata=dict(metadata) if metadata else {},
+    return _apply_source_model(
+        AssetSpec(
+            key=key,
+            network=network,
+            asset_class=asset_class,
+            kind=kind,
+            source_vanilla=source_vanilla,
+            dest_asset=dest_asset,
+            bundles=list(bundles),
+            payload_rel=payload_rel,
+            payload_sha256=payload_sha256,
+            swap_override=None,
+            res_name=res_name,
+            font_family=font_family,
+            identity_mode=identity_mode,
+            metadata=dict(metadata) if metadata else {},
+        )
     )
 
 

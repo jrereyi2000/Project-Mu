@@ -35,6 +35,7 @@ from .manifest import (
     generate_default_manifest,
     hud_selective_summary,
     load_manifest,
+    source_summary,
 )
 from .stage import StagingError, stage_assets
 
@@ -62,12 +63,14 @@ def _cmd_manifest(args: argparse.Namespace) -> int:
     by_class = dict(sorted(Counter(s.asset_class for s in specs).items()))
     by_kind = dict(sorted(Counter(s.kind for s in specs).items()))
     selective = hud_selective_summary(specs)
+    sources = source_summary(specs)
     summary: dict[str, Any] = {
         "ok": True,
         "schema_version": MANIFEST_SCHEMA_VERSION,
         "asset_count": len(specs),
         "out": str(Path(args.out)) if args.out else None,
         "hud_selective": selective,
+        "source_summary": sources,
         "by_network": by_network,
         "by_asset_class": by_class,
         "by_kind": by_kind,
@@ -78,6 +81,12 @@ def _cmd_manifest(args: argparse.Namespace) -> int:
         print(f"Manifest generated: {len(specs)} Build-1 assets")
         print(f"  by network: {by_network}")
         print(f"  by kind: {by_kind}")
+        print(
+            "  sources: "
+            f"{sources['vanilla']} vanilla, {sources['recovered_mod']} recovered_mod "
+            f"({sources['recovered_mod_by_kind']}); deferred gaps: {sources['deferred']} "
+            f"({sources['deferred_by_kind']})"
+        )
         print(
             "  CBS hud_selective: "
             f"{selective['cloned_ebx']} cloned + {selective['original_identity_ebx']} original_identity EBX, "
@@ -105,7 +114,8 @@ def _cmd_stage(args: argparse.Namespace) -> int:
         print(
             f"Staged {receipt['staged_files']}/{receipt['total_specs']} assets "
             f"(baseline={receipt['baseline_count']}, override={receipt['override_count']}, "
-            f"structural={receipt['structural_count']})"
+            f"structural={receipt['structural_count']}, converted={receipt.get('converted_count', 0)}, "
+            f"deferred_gaps={receipt.get('deferred_count', 0)})"
         )
         print(f"  staged dir: {receipt['staged_dir']}")
         print(f"  receipt:    {receipt['receipt_path']}")
@@ -157,7 +167,10 @@ def _cmd_build(args: argparse.Namespace) -> int:
             print(f"  receipt:    {result['receipt_path']}")
             print(f"  acceptance: {result['acceptance_path']}")
         if not complete:
-            print("  status:     partial — deferred movie/flow specs are not in this artifact")
+            print(
+                "  status:     partial — "
+                f"{result.get('deferred_step_count', 0)} deferred spec(s) are not in this artifact"
+            )
     return 0 if complete else 2
 
 

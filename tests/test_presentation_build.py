@@ -7,6 +7,7 @@ never launches Madden, and never touches Mu Base / Mu Test / Mods / DB.
 
 from __future__ import annotations
 
+from collections import Counter
 import hashlib
 import json
 from pathlib import Path
@@ -396,33 +397,62 @@ class TestPlanBuild:
             pb_build.plan_build(without_afc, tmp_path / "build")
 
     def test_plan_build_on_default_conservative_manifest(self, tmp_path: Path):
+        from tools.presentation_builder.manifest import (
+            VANILLA_FONT_TEMPLATE,
+            source_summary,
+            spec_deferred_reason,
+        )
+
         specs = generate_default_manifest()
         build_dir = tmp_path / "build"
         allow = str(pb_build.allow_list_path(build_dir))
         plan = pb_build.plan_build(specs, build_dir)
         assert plan == pb_build.plan_build(specs, build_dir)  # deterministic
         assert len(specs) == 226
-        assert len(plan) == 384
-        assert all(s["kind"] == "harness" for s in plan)
-        assert not any(s["kind"] == "manual_or_deferred_step" for s in plan)
+        deferred = [s for s in plan if s["kind"] == "manual_or_deferred_step"]
+        harness_steps = [s for s in plan if s["kind"] == "harness"]
+        assert len(plan) == 242
+        assert len(harness_steps) == 88
+        assert len(deferred) == 154
         assert plan[-1]["verb"] == "export-mod"
+        assert plan[-1]["kind"] == "harness"
+
+        # Honest partial plan: recovered baseline mod-added EBX/texture assets and the
+        # unconvertible texture payloads are explicit deferred gaps, not hidden live failures.
+        deferred_kinds = Counter(s["spec_kind"] for s in deferred)
+        assert dict(deferred_kinds) == {"ebx_clone": 98, "texture_clone": 56}
+        assert all(s["phase"] == "deferred" and s["verb"] == "deferred" for s in deferred)
+        assert all(s["source_origin"] == "recovered_mod" for s in deferred[:98])
+        assert all(s["reason"] for s in deferred)
+        assert all(s["asset_key"] and s["dest_asset"] for s in deferred)
+        assert source_summary(specs)["deferred"] == 154
 
         # Audit-cp F4 conservative default: no in-place media imports are planned.
-        import_res = [s for s in plan if s["verb"] == "import-res"]
-        import_cas = [s for s in plan if s["verb"] == "import-cas"]
+        import_res = [s for s in harness_steps if s["verb"] == "import-res"]
+        import_cas = [s for s in harness_steps if s["verb"] == "import-cas"]
         assert import_res == [] and import_cas == []
-        assert sum(1 for s in plan if s["verb"] == "res-clone") == 50
-        assert sum("--register-font" in s["command"] for s in plan) == 50
-        assert sum(1 for s in plan if s["verb"] == "hud-conference-route") == 1
+        assert sum(1 for s in harness_steps if s["verb"] == "res-clone") == 50
+        assert sum("--register-font" in s["command"] for s in harness_steps) == 50
+        assert sum(1 for s in harness_steps if s["verb"] == "hud-conference-route") == 1
+        assert sum(1 for s in harness_steps if s["verb"] == "ebx-clone") == 18
+        assert sum(1 for s in harness_steps if s["verb"] == "texture-clone") == 2
+        assert sum(1 for s in harness_steps if s["verb"] == "import-texture") == 2
+        # The 60 recovered font_style specs are deferred, so no ebx-set targets a missing clone.
+        assert sum(1 for s in harness_steps if s["verb"] == "ebx-set") == 0
 
         # Audit-cp F1: all 50 fonts keep the full res-clone chain (--register-font + RimeTtfAsset
         # EBX) and carry the staged TTF bytes with the pinned SHA-256, including the 5 D35
-        # original-identity fonts at their original paths.
-        font_res = [s for s in plan if s["verb"] == "res-clone"]
+        # original-identity fonts at their original paths. Every font template is the real
+        # vanilla Nordt-Medium asset (never the non-existent baseline 'nordtmedium' name).
+        font_res = [s for s in harness_steps if s["verb"] == "res-clone"]
         assert len(font_res) == 50
         spec_by_key = {s.key: s for s in specs}
         for step in font_res:
             spec = spec_by_key[step["asset_key"]]
+            assert spec.kind == "res_clone"
+            assert spec.source_origin == "vanilla"
+            assert spec.source_vanilla == VANILLA_FONT_TEMPLATE
+            assert step["command"][2] == VANILLA_FONT_TEMPLATE
             assert "--zero-meta" in step["command"]
             assert "--register-font" in step["command"]
             assert step["command"][step["command"].index("--in") + 1].endswith(".bin")
@@ -438,23 +468,91 @@ class TestPlanBuild:
         assert len(original_fonts) == 5
         assert {s["dest_asset"] for s in original_fonts} == font_dest_expected
 
-        # Every FontLookup[0].FontAssetPath target is the dest_asset of a register-font res-clone.
-        created_with_register = {
-            s["dest_asset"] for s in font_res
-            if "--register-font" in s["command"]
-        }
-        font_style_sets = [
-            s for s in plan
-            if s["verb"] == "ebx-set" and "FontLookup[0].FontAssetPath" in s["command"]
-        ]
-        assert len(font_style_sets) > 0
-        for step in font_style_sets:
-            target = step["command"][4]
-            assert target in created_with_register, (
-                f"FontAssetPath target {target!r} has no res-clone --register-font writer"
-            )
+        # No active harness step references a recovered baseline source name as if it were
+        # vanilla game Data; recovered sources exist only on deferred steps/spec metadata.
+        active_specs = [s for s in specs if spec_deferred_reason(s) is None]
+        assert all(s.source_origin == "vanilla" and s.source_vanilla for s in active_specs)
+        active_sources = {s.source_vanilla.lower() for s in active_specs}
+        assert "content/ui/fonts/nordtmedium" not in active_sources
+        active_commands = " ".join(" ".join(s["command"]) for s in harness_steps).lower()
+        assert "content/ui/fonts/nordtmedium" not in active_commands
 
-    def test_dry_run_default_manifest_is_complete_zero_deferred(self, tmp_path: Path):
+    def test_plan_build_fox_watermark_has_clone_before_import_and_rewire(self, tmp_path: Path):
+        specs = generate_default_manifest()
+        build_dir = tmp_path / "build"
+        allow = str(pb_build.allow_list_path(build_dir))
+        plan = pb_build.plan_build(specs, build_dir)
+        fox_key = "fox.watermark.logo"
+        clone_steps = [
+            s
+            for s in plan
+            if s["kind"] == "harness"
+            and s["verb"] == "texture-clone"
+            and s.get("asset_key") == fox_key
+        ]
+        import_steps = [
+            s
+            for s in plan
+            if s["kind"] == "harness"
+            and s["verb"] == "import-texture"
+            and s.get("asset_key") == fox_key
+        ]
+        assert len(clone_steps) == 1 and len(import_steps) == 1
+        clone_cmd = clone_steps[0]["command"]
+        assert clone_cmd[:5] == [
+            "texture-clone",
+            str(build_dir / "mu_presentation.fbproject"),
+            "presentation/banners/screens/maddenhero/textures/watermark/easportslogo-white1",
+            "mu/presentation/fox/watermark/easportslogo_fox",
+            "--res",
+        ]
+        assert clone_cmd[clone_cmd.index("--res") + 1] == "mu/presentation/fox/watermark/easportslogo_fox"
+        assert clone_cmd[-2:] == ["--allow-original-file", allow]
+        import_cmd = import_steps[0]["command"]
+        assert import_cmd[0] == "import-texture"
+        assert import_cmd[2] == "mu/presentation/fox/watermark/easportslogo_fox"
+        assert import_cmd[3].endswith("fox.watermark.logo.dds")
+        assert import_cmd[-2:] == ["--allow-original-file", allow]
+        clone_index = plan.index(clone_steps[0])
+        import_index = plan.index(import_steps[0])
+        assert clone_index < import_index
+        rewire_steps = [
+            s
+            for s in plan
+            if s["kind"] == "harness"
+            and s["verb"] == "ebx-rewire"
+            and s.get("dest_asset") == "mu/presentation/fox/watermark/networkbugwatermarkbannerwidget_fox"
+        ]
+        assert rewire_steps, "fox watermark widget must be rewired to the isolated fox logo"
+        assert any(
+            "presentation/banners/screens/maddenhero/textures/watermark/easportslogo-white1"
+            in s["command"]
+            and "mu/presentation/fox/watermark/easportslogo_fox" in s["command"]
+            for s in rewire_steps
+        )
+
+    def test_plan_build_default_raw_chunk_texture_uses_converted_png(self, tmp_path: Path):
+        specs = generate_default_manifest()
+        build_dir = tmp_path / "build"
+        plan = pb_build.plan_build(specs, build_dir)
+        cbs_import = [
+            s
+            for s in plan
+            if s["kind"] == "harness"
+            and s["verb"] == "import-texture"
+            and s.get("asset_key") == "cbs.watermark.logo"
+        ]
+        assert len(cbs_import) == 1
+        cmd = cbs_import[0]["command"]
+        assert cmd[2] == "mu/presentation/cbs/watermark/easportslogo_cbs"
+        assert cmd[3].endswith("cbs.watermark.logo.png")
+        assert "--allow-original-file" in cmd
+        # Its raw chunk payload is pinned in the manifest and staged as an importable PNG.
+        spec = next(s for s in specs if s.key == "cbs.watermark.logo")
+        assert spec.payload_rel.endswith(".bin")
+        assert spec.metadata["res_payload_rel"].endswith(".bin")
+
+    def test_dry_run_default_manifest_is_honest_partial_with_deferred_gaps(self, tmp_path: Path):
         calls: list[list[str]] = []
 
         def _forbid_harness(cmd: list[str]) -> dict[str, Any]:
@@ -467,16 +565,22 @@ class TestPlanBuild:
             dry_run=True,
             harness_runner=_forbid_harness,
         )
-        assert res["ok"] is True
-        assert res["complete"] is True
-        assert res["status"] == "complete"
+        assert res["ok"] is False
+        assert res["complete"] is False
+        assert res["status"] == "partial"
         assert res["dry_run"] is True
         assert res["manifest_count"] == 226
-        assert res["step_count"] == 384
-        assert res["harness_step_count"] == 384
-        assert res["deferred_step_count"] == 0
-        assert res["deferred_steps"] == []
-        assert res["deferred_spec_kinds"] == {}
+        assert res["step_count"] == 242
+        assert res["harness_step_count"] == 88
+        assert res["deferred_step_count"] == 154
+        assert res["deferred_spec_kinds"] == {"ebx_clone": 98, "texture_clone": 56}
+        assert res["source_summary"] == {
+            "vanilla": 104,
+            "recovered_mod": 122,
+            "recovered_mod_by_kind": {"ebx_clone": 98, "texture_clone": 24},
+            "deferred": 154,
+            "deferred_by_kind": {"ebx_clone": 98, "texture_clone": 56},
+        }
         assert res["known_media_gap_count"] == 25
         assert {row["file"] for row in res["known_media_gaps"]} == set(manifest_mod.known_media_gap_paths())
         assert calls == []
@@ -1016,12 +1120,14 @@ class TestRunBuildD35:
         write_steps = [
             s
             for s in steps
-            if s["verb"]
+            if s["kind"] == "harness"
+            and s["verb"]
             in (
                 "res-clone",
                 "texture-clone",
                 "ebx-clone",
                 "hud-conference-route",
+                "import-texture",
                 "import-res",
                 "import-cas",
             )
@@ -1032,12 +1138,17 @@ class TestRunBuildD35:
             "texture-clone",
             "ebx-clone",
             "hud-conference-route",
+            "import-texture",
         }
-        assert len(write_steps) > 100  # every network's fonts, textures and widgets
+        assert len(write_steps) == 73  # 50 fonts + 18 vanilla ebx + 2 texture templates + 2 imports + 1 route
         for step in write_steps:
             cmd = step["command"]
             assert "--allow-original-file" in cmd, step
             assert cmd[cmd.index("--allow-original-file") + 1] == str(allow)
+        # Deferred gap steps carry no command and are not write steps.
+        deferred = [s for s in steps if s["kind"] == "manual_or_deferred_step"]
+        assert len(deferred) == 154
+        assert all(s["command"] == [] for s in deferred)
 
     def test_run_build_writes_the_allow_list_and_qa_csv(self, tmp_path: Path):
         specs, manifest_path, assets_root = _make_mini_manifest_and_assets(tmp_path)
@@ -1083,6 +1194,44 @@ class TestRunBuildD35:
         assert qa.is_file()
         assert qa.read_text(encoding="utf-8").splitlines()[0] == "spec,kind,file,original_path,status"
         assert qa.read_text(encoding="utf-8").splitlines()[1:] == []
+
+    def test_validate_staged_receipt_checks_converted_png_and_rejects_tampering(
+        self, tmp_path: Path
+    ):
+        import struct as _struct
+
+        from tools.presentation_builder.stage import stage_assets
+
+        assets_root = tmp_path / "assets"
+        width, height = 4, 2
+        chunk = bytes(range(width * height))
+        res = bytearray(184)
+        res[0x0C] = 0x42
+        _struct.pack_into("<H", res, 0x16, width)
+        _struct.pack_into("<H", res, 0x18, height)
+        (assets_root / "r5").mkdir(parents=True)
+        (assets_root / "r5/tex.bin").write_bytes(chunk)
+        (assets_root / "r5/res.bin").write_bytes(bytes(res))
+        spec = AssetSpec(
+            key="cbs.scorebug.converted_tex",
+            network="cbs",
+            asset_class="scorebug",
+            kind="texture_clone",
+            source_vanilla="ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh",
+            dest_asset="mu/presentation/cbs/scorebug/converted_tex",
+            bundles=[MADDENGAME_BUNDLE],
+            payload_rel="r5/tex.bin",
+            payload_sha256=_sha256_bytes(chunk),
+            res_name="mu/presentation/cbs/scorebug/converted_tex",
+            identity_mode="cloned",
+            metadata={"res_payload_rel": "r5/res.bin"},
+        )
+        receipt = stage_assets([spec], tmp_path / "work", assets_root=assets_root)
+        entries = {e["key"]: e for e in receipt["entries"]}
+        pb_build._validate_staged_receipt([spec], entries)  # accepts converted PNG
+        Path(entries[spec.key]["staged_path"]).write_bytes(b"tampered png")
+        with pytest.raises(pb_build.BuildError, match="SHA-256|does not match"):
+            pb_build._validate_staged_receipt([spec], entries)
 
     def test_run_build_reports_harness_refusal_with_the_offending_spec(self, tmp_path: Path):
         from tools.mod_builder import harness as mod_harness
@@ -1301,17 +1450,18 @@ class TestCliMain:
     def test_cli_build_dry_run_json(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]):
         build_dir = tmp_path / "cli_dry"
         rc = cli_main.main(["build", "--dry-run", "--build-dir", str(build_dir), "--json"])
-        assert rc == 0  # complete: zero deferred movie/flow/font steps
+        assert rc == 2  # honest partial: 154 deferred gaps remain (see deferred_steps)
         payload = json.loads(capsys.readouterr().out)
-        assert payload["ok"] is True
-        assert payload["complete"] is True
-        assert payload["status"] == "complete"
+        assert payload["ok"] is False
+        assert payload["complete"] is False
+        assert payload["status"] == "partial"
         assert payload["dry_run"] is True
         assert payload["manifest_count"] == 226
-        assert payload["step_count"] == 384
-        assert payload["harness_step_count"] == 384
-        assert payload["deferred_step_count"] == 0
-        assert payload["deferred_spec_kinds"] == {}
+        assert payload["step_count"] == 242
+        assert payload["harness_step_count"] == 88
+        assert payload["deferred_step_count"] == 154
+        assert payload["deferred_spec_kinds"] == {"ebx_clone": 98, "texture_clone": 56}
+        assert payload["source_summary"]["recovered_mod"] == 122
         assert payload["known_media_gap_count"] == 25
         assert not build_dir.exists()
 
