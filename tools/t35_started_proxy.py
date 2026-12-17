@@ -12,19 +12,23 @@ redistributed by nflverse-data, CC-BY-4.0):
 
   P1 (primary)  a player started a regular-season game when his snaps on his side of the ball
                 (offense_snaps or defense_snaps, whichever he played) are at least 50% of his
-                team's maximum snaps on that side in that game. The snap row carries his own
-                position, so the game is a start at his own position. A season is started when he
-                has >=8 such REG games.
+                team's maximum snaps on that side in that game. This uses the player's season-static
+                listed position on the snap row; it does NOT check which position he actually played
+                in that game (so "own-position" means his listed position, not a per-game slot).
+                A season is started when he has >=8 such REG games. Specialists (K, P, LS) are
+                excluded from the calibration cohort because P1/P2 use only offence/defence snaps
+                (they would read 0); the proxy does not model special-teams starts.
   P2 (sensitivity) own-position slot replay: within each team-game-side, rank players by side
                 snaps inside their exact position code (`position`, first token of e.g. `G/T`) and
                 count the top `SLOTS[position]` as starters when they also clear 35% of the team's
                 side snaps. `SLOTS` is the observed base defensive/offensive slot shape
                 (QB 1, RB 1, WR 2, TE 1, T 2, G 2, C 1; DE 2, DT 2, NT 1, LB 3, CB 2, FS 1, SS 1, S 1).
 
-Calibration against PFR's own `draft_picks.seasons_started` for drafted classes 2015-2021 (n=1,786,
-the A6 cohort): P1 is 69.0% exact and 91.2% within ±1 season, round 1-7 shares with 2+ started
-seasons within 5 points of target on every round; P2 is 69.3% exact / 91.7% within ±1. Both are
-reported in `verify_output/t35/started_proxy.md`; no engine constant is changed here.
+Calibration against PFR's own `draft_picks.seasons_started` for drafted classes 2015-2021
+(non-specialists; see `verify_output/t35/started_proxy.md` for the current n): P1 is about 69%
+exact / 92% within ±1 season, P2 about 70% exact / 92% within ±1; round 1-7 shares with 2+ started
+seasons are within 5 points of target on every round. The research doc carries the exact figures;
+no engine constant is changed here.
 
 Commands:
   python3 -m tools.t35_started_proxy build [--seasons 2015-2025] [--classes 2015-2021]
@@ -52,6 +56,7 @@ DEFAULT_REPORT = os.path.join(ROOT, "verify_output", "t35", "started_proxy.md")
 SHARE_START = 0.50              # P1: >= 50% of team side snaps in the game
 SLOT_MIN_SHARE = 0.35           # P2: slot-ranked starter must also clear 35% of side snaps
 GAMES_STARTED_SEASON = 8        # JR: 8+ games started at own position
+SPECIALIST_POSITIONS = {"K", "P", "LS"}
 SLOTS = {
     "QB": 1, "RB": 1, "FB": 1, "HB": 1, "WR": 2, "TE": 1, "T": 2, "G": 2, "C": 1, "OL": 1,
     "DE": 2, "DT": 2, "NT": 1, "LB": 3, "CB": 2, "FS": 1, "SS": 1, "S": 1, "OLB": 2, "ILB": 2,
@@ -181,9 +186,13 @@ def calibrate(draft_rows, totals, classes=(2015, 2021)):
     """Join drafted classes to proxy totals and score against PFR `seasons_started`."""
     lo, hi = classes
     rows = []
+    specialists_excluded = 0
     for d in draft_rows:
         season = _int(d.get("season"))
         if not (lo <= season <= hi):
+            continue
+        if str(d.get("position") or "").upper().strip() in SPECIALIST_POSITIONS:
+            specialists_excluded += 1
             continue
         pid = (d.get("pfr_player_id") or "").strip()
         t = totals.get(pid, {})
@@ -230,6 +239,7 @@ def calibrate(draft_rows, totals, classes=(2015, 2021)):
     targets = [r["target_seasons_started"] for r in rows]
     return {
         "classes": [lo, hi], "n": n, "n_in_snap_counts": sum(1 for r in rows if r["in_snap_counts"]),
+        "specialists_excluded": specialists_excluded,
         "p1_exact_share": round(exact1 / n, 4) if n else None,
         "p1_within1_share": round(w1 / n, 4) if n else None,
         "p1_mean_diff": round(sum(r["target_seasons_started"] - r["proxy_seasons_started_p1"] for r in rows) / n, 3) if n else None,
@@ -257,18 +267,20 @@ def build_tables(draft_rows, snap_rows, classes=(2015, 2021), seasons=None):
             continue
         pid = (d.get("pfr_player_id") or "").strip()
         t = totals.get(pid, {})
+        pos = str(d.get("position") or "")
         all_rows.append({
             "draft_season": ds, "round": _int(d.get("round")), "pick": _int(d.get("pick")),
             "team": d.get("team") or "", "gsis_id": d.get("gsis_id") or "",
             "pfr_player_id": pid, "player_name": d.get("pfr_player_name") or "",
-            "position": d.get("position") or "",
+            "position": pos,
             "target_seasons_started": _int(d.get("seasons_started")),
             "proxy_seasons_started_p1": int(t.get("proxy_seasons_started_p1", 0)),
             "proxy_seasons_started_p2": int(t.get("proxy_seasons_started_p2", 0)),
             "started_games_p1": int(t.get("started_games_p1", 0)),
             "started_games_p2": int(t.get("started_games_p2", 0)),
             "games_with_snap": int(t.get("games_with_snap", 0)),
-            "in_calibration_class": (classes[0] <= ds <= classes[1]),
+            "in_calibration_class": (classes[0] <= ds <= classes[1]
+                                     and pos.upper().strip() not in SPECIALIST_POSITIONS),
         })
     return cal, all_rows, season_agg
 
@@ -284,7 +296,7 @@ SUMMARY_COLUMNS = ("round", "n", "target_share_2plus", "p1_share_2plus", "p2_sha
 def write_csv(rows, path, cols):
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     with open(path, "w", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, fieldnames=list(cols))
+        w = csv.DictWriter(f, fieldnames=list(cols), lineterminator="\n")
         w.writeheader()
         for r in rows:
             w.writerow({k: r.get(k) for k in cols})
@@ -296,7 +308,8 @@ def render_report(cal, total_games_seasons):
         "",
         f"- source: cached nflverse/PFR snap counts 2015-2025 (REG) + draft_picks.csv (nflverse-data CC-BY-4.0)",
         f"- calibration cohort: drafted classes {cal['classes'][0]}-{cal['classes'][1]}, n={cal['n']} "
-        f"({cal['n_in_snap_counts']} present in snap counts)",
+        f"({cal['n_in_snap_counts']} present in snap counts; specialists K/P/LS excluded: "
+        f"{cal.get('specialists_excluded', 0)})",
         f"- P1 share≥{SHARE_START:.0%}: exact {cal['p1_exact_share']:.1%}, within ±1 {cal['p1_within1_share']:.1%}, "
         f"mean target−proxy {cal['p1_mean_diff']:+.2f}, corr {cal['p1_corr']}",
         f"- P2 own-position slot replay: exact {cal['p2_exact_share']:.1%}, within ±1 {cal['p2_within1_share']:.1%}, "

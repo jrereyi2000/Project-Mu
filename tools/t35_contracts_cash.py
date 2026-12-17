@@ -15,12 +15,22 @@ manifest). Each player contract carries:
 What is real vs approximation:
   * cap_number / cap_percent / cash_paid are OTC's contract-accounting numbers, not audited club
     cash flows; season_history repeats across duplicate contract rows, so rows are deduplicated on
-    (season, team, player) before summing (2026-12-17 run: 40,891 unique player-team-seasons).
+    (season, team, player) before summing (2026-12-17 run: 27,839 unique player-team-seasons).
+  * OTC's season_history attributes almost every player-season to a single team (only 2 of 27,839
+    player-seasons appear on two teams in the 2015-2025 run), so a traded player's cap sits with
+    one club and dead money left on the old club is mostly absent; per-team cash_to_cap is noisy
+    for trade-heavy clubs. Team names are mapped from OTC nicknames to nflverse abbreviations
+    (Washington's Redskins/Football Team/Commanders variants all become WAS) so the team key is
+    stable and joins the other T-35 CSVs.
   * The sum covers players OTC tracks (active/retired contracts), ~80-85% of the official cap in
-    2015-2025; cap_percent implies an effective league cap close to the official NFL cap.
+    2015-2025; cap_percent implies an effective league cap within ~1-5% of the official NFL cap
+    (2020 is the widest at about +4.8%).
   * No public dataset publishes club facility-ledger spending: this tool does NOT fabricate one.
     docs/reference/T35_DATA_GAPS_RESEARCH.md records the proxy options (public subsidy trackers
     and news curation) and leaves facility spending REPORT_ONLY.
+  * OTC terms prohibit systematic retrieval/redistribution without consent: keep raw parquet
+    git-ignored; do not publish/distribute these aggregates outside the private repo without JR's
+    ruling (data/history/LICENSES.md).
 
 Commands (build needs pyarrow; run with the repo .venv):
   .venv/bin/python -m tools.t35_contracts_cash fetch [--refresh]
@@ -59,6 +69,23 @@ OFFICIAL_CAP = {
     2021: 182.5, 2022: 208.2, 2023: 224.8, 2024: 255.4, 2025: 279.2,
 }
 FUTURE_YEARS = {2026, 2027}
+
+# OTC season_history team nickname -> nflverse abbreviation (stable across Washington name changes)
+TEAM_ABBR = {
+    "49ers": "SF", "Bears": "CHI", "Bengals": "CIN", "Bills": "BUF", "Broncos": "DEN",
+    "Browns": "CLE", "Buccaneers": "TB", "Cardinals": "ARI", "Chargers": "LAC", "Chiefs": "KC",
+    "Colts": "IND", "Commanders": "WAS", "Cowboys": "DAL", "Dolphins": "MIA", "Eagles": "PHI",
+    "Falcons": "ATL", "Giants": "NYG", "Jaguars": "JAX", "Jets": "NYJ", "Lions": "DET",
+    "Packers": "GB", "Panthers": "CAR", "Patriots": "NE", "Raiders": "LV", "Rams": "LA",
+    "Ravens": "BAL", "Redskins": "WAS", "Saints": "NO", "Seahawks": "SEA", "Steelers": "PIT",
+    "Texans": "HOU", "Titans": "TEN", "Vikings": "MIN", "Washington": "WAS",
+}
+
+
+def team_abbr(name):
+    """Map an OTC team nickname to the nflverse abbreviation (unknown keys pass through stripped)."""
+    key = str(name or "").strip()
+    return TEAM_ABBR.get(key, key)
 
 TEAM_COLUMNS = (
     "season", "team", "players", "cap_musd", "cash_musd", "cash_to_cap", "implied_cap_musd",
@@ -104,7 +131,7 @@ def flatten_contracts(records, years=(2015, 2025)):
             if not team:
                 continue
             row = {
-                "season": y, "team": str(team), "otc_id": otc, "player_key": key_player,
+                "season": y, "team": team_abbr(team), "otc_id": otc, "player_key": key_player,
                 "gsis_id": gsis or "", "player": rec.get("player") or "",
                 "position": rec.get("position") or "",
                 "cap_musd": _f(sh.get("cap_number")) or 0.0,
@@ -224,7 +251,7 @@ def load_parquet_records(path):
 def write_csv(rows, path, cols):
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     with open(path, "w", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, fieldnames=list(cols))
+        w = csv.DictWriter(f, fieldnames=list(cols), lineterminator="\n")
         w.writeheader()
         for r in rows:
             w.writerow({k: ("" if r.get(k) is None else r.get(k)) for k in cols})
@@ -239,6 +266,9 @@ def render_report(doc):
         f"- flattened player-team-season rows after dedupe: **{doc['rows']:,}** "
         f"(dropped {doc['duplicates']:,} duplicate rows; {doc['conflicts']} conflicting keys)",
         f"- contract events 2015-2025 (non-Practice in summary): {doc['contract_events']:,}",
+        f"- player-seasons on more than one team: {doc.get('multi_team_player_seasons', 0)}; OTC attributes "
+        "almost every traded player-season to one club, so dead money on the old club is mostly absent "
+        "and per-team cash_to_cap is noisy for trade-heavy clubs",
         "",
         "| Season | Official cap | Median implied cap (cap/cap%) | Sum of team cap / (32×official) | "
         "Mean team cash-to-cap | Teams |",
@@ -297,6 +327,10 @@ def cmd_build(args):
     team_rows = team_season_summary(rows)
     events = flatten_contract_events(records, years=(lo, hi))
     c_rows = contract_summary(events)
+    teams_by_player_season = collections.defaultdict(set)
+    for r in rows:
+        teams_by_player_season[(r["season"], r["player_key"])].add(r["team"])
+    multi_team = sum(1 for ts in teams_by_player_season.values() if len(ts) > 1)
     write_csv(team_rows, args.out, TEAM_COLUMNS)
     write_csv(c_rows, args.contracts, CONTRACT_COLUMNS)
     # season validation table
@@ -318,7 +352,8 @@ def cmd_build(args):
         })
     doc = {
         "rows": len(rows), "duplicates": dups, "conflicts": conflicts,
-        "contract_events": len(events), "season_validation": season_validation,
+        "contract_events": len(events), "multi_team_player_seasons": multi_team,
+        "season_validation": season_validation,
         "out": args.out, "contracts": args.contracts,
     }
     os.makedirs(os.path.dirname(os.path.abspath(args.report)), exist_ok=True)

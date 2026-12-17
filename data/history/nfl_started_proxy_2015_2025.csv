@@ -163,8 +163,8 @@ draft_season,round,pick,team,gsis_id,pfr_player_id,player_name,position,target_s
 2015,5,162,TAM,00-0032113,BellKe02,Kenny Bell,WR,0,0,0,0,0,0,True
 2015,5,163,DAL,00-0031948,RussRy00,Ryan Russell,DE,0,1,1,9,8,23,True
 2015,5,164,DEN,00-0032136,DossLo00,Lorenzo Doss,CB,0,0,0,0,0,8,True
-2015,5,165,SFO,00-0032065,PiniBr00,Bradley Pinion,P,3,0,0,0,0,2,True
-2015,5,166,NWE,00-0032228,CardJo00,Joe Cardona,LS,0,0,0,0,0,0,True
+2015,5,165,SFO,00-0032065,PiniBr00,Bradley Pinion,P,3,0,0,0,0,2,False
+2015,5,166,NWE,00-0032228,CardJo00,Joe Cardona,LS,0,0,0,0,0,0,False
 2015,5,167,NOR,00-0031949,SwanDa02,Damian Swann,CB,0,0,0,5,0,7,True
 2015,5,168,DET,00-0031595,BurtMi00,Michael Burton,FB,1,0,0,0,1,146,True
 2015,5,169,CAR,00-0031596,MayoDa00,David Mayo,LB,1,1,1,27,31,76,True
@@ -313,7 +313,7 @@ draft_season,round,pick,team,gsis_id,pfr_player_id,player_name,position,target_s
 2016,2,56,CHI,00-0032768,WhitCo03,Cody Whitehair,G,8,8,6,122,92,130,True
 2016,2,57,IND,00-0033059,GreeT.00,T.J. Green,S,0,0,0,12,9,38,True
 2016,2,58,PIT,00-0033053,DaviSe00,Sean Davis,CB,3,3,2,45,39,56,True
-2016,2,59,TAM,00-0033102,AguaRo00,Roberto Aguayo,K,0,0,0,0,0,0,True
+2016,2,59,TAM,00-0033102,AguaRo00,Roberto Aguayo,K,0,0,0,0,0,0,False
 2016,2,60,NWE,00-0032390,JoneCy00,Cyrus Jones,CB,0,0,0,1,0,16,True
 2016,2,61,NOR,00-0032939,BellVo00,Vonn Bell,S,7,9,6,126,99,138,True
 2016,2,62,CAR,00-0032890,BradJa00,James Bradberry,CB,8,8,8,124,120,125,True
@@ -433,7 +433,7 @@ draft_season,round,pick,team,gsis_id,pfr_player_id,player_name,position,target_s
 2016,6,176,DEN,00-0032956,JanoAn00,Andy Janovich,FB,1,0,0,1,13,77,True
 2016,6,177,LAR,00-0033112,HemiTe00,Temarrick Hemingway,TE,0,0,0,0,0,13,True
 2016,6,178,KAN,00-0032788,WhitD.00,D.J. White,CB,0,0,0,4,0,9,True
-2016,6,179,SDG,00-0032896,KaseDr00,Drew Kaser,P,0,0,0,0,0,0,True
+2016,6,179,SDG,00-0032896,KaseDr00,Drew Kaser,P,0,0,0,0,0,0,False
 2016,6,180,MIN,00-0032341,BoehMo00,Moritz Boehringer,WR,0,0,0,0,0,0,True
 2016,6,181,JAX,00-0032428,HolmTy01,Tyrone Holmes,OLB,0,0,0,0,0,15,True
 2016,6,182,BAL,00-0033078,ReynKe00,Keenan Reynolds,RB,0,0,0,0,0,2,True
@@ -464,7 +464,7 @@ draft_season,round,pick,team,gsis_id,pfr_player_id,player_name,position,target_s
 2016,6,207,SFO,00-0032436,DrisJe00,Jeff Driskel,QB,0,0,0,13,13,24,True
 2016,6,208,NWE,00-0032437,GrugKa00,Kamu Grugier-Hill,OLB,3,1,1,34,37,96,True
 2016,6,209,BAL,00-0032438,CanaMa00,Maurice Canady,CB,0,0,0,11,3,27,True
-2016,6,210,DET,00-0032439,LandJi00,Jimmy Landes,LS,0,0,0,0,0,0,True
+2016,6,210,DET,00-0032439,LandJi00,Jimmy Landes,LS,0,0,0,0,0,0,False
 2016,6,211,SFO,00-0032440,TaylKe01,Kelvin Taylor,RB,0,0,0,0,0,0,True
 2016,6,212,DAL,00-0033048,FrazKa00,Kavon Frazier,S,0,0,0,2,2,37,True
 2016,6,213,SFO,00-0032441,BurbAa00,Aaron Burbridge,WR,0,0,0,2,0,15,True
@@ -482,14 +482,14 @@ draft_season,round,pick,team,gsis_id,pfr_player_id,player_name,position,target_s
 2016,7,225,NWE,00-0032447,LuciDe00,Devin Lucien,WR,0,0,0,0,0,0,True
 2016,7,226,JAX,00-0032800,WoodJo00,Jonathan Woodard,DE,0,0,0,0,0,6,True
 2016,7,227,MIN,00-0032448,WeatSt00,Stephen Weatherly,OLB,1,1,1,17,16,65,True
-2016,7,228,DEN,00-0032943,DixoRi00,Riley Dixon,P,3,0,0,0,0,0,True
+2016,7,228,DEN,00-0032943,DixoRi00,Riley Dixon,P,3,0,0,0,0,0,False
 2016,7,229,PIT,00-0032365,AyerDe00,Demarcus Ayers,WR,0,0,0,1,1,2,True
 2016,7,230,CHI,00-0032801,BravDa00,Daniel Braverman,WR,0,0,0,0,0,3,True
 2016,7,231,MIA,00-0033061,DuarTh00,Thomas Duarte,TE,0,0,0,0,0,1,True
 2016,7,232,WAS,00-0032802,DaniSt00,Steven Daniels,ILB,0,0,0,0,0,0,True
 2016,7,233,PHI,00-0032803,MillJa02,Jalen Mills,S,6,6,4,96,69,120,True
 2016,7,234,OAK,00-0032899,AlexVa00,Vadal Alexander,G,0,0,0,7,5,20,True
-2016,7,235,NYJ,00-0032449,EdwaLa01,Lac Edwards,P,0,0,0,0,0,0,True
+2016,7,235,NYJ,00-0032449,EdwaLa01,Lac Edwards,P,0,0,0,0,0,0,False
 2016,7,236,DET,00-0032450,WashDw00,Dwayne Washington,RB,0,0,0,2,3,41,True
 2016,7,237,NOR,00-0032804,LascDa00,Daniel Lasco,RB,0,0,0,0,0,5,True
 2016,7,238,ATL,00-0032451,FullDe00,Devin Fuller,WR,0,0,0,0,0,0,True
@@ -660,7 +660,7 @@ draft_season,round,pick,team,gsis_id,pfr_player_id,player_name,position,target_s
 2017,5,150,NYJ,00-0033953,LeggJo00,Jordan Leggett,TE,0,0,0,2,0,15,True
 2017,5,151,LAC,00-0033566,KingDe01,Desmond King,S,4,6,2,89,32,105,True
 2017,5,152,CAR,00-0033289,EldeCo00,Corn Elder,CB,0,0,0,4,5,25,True
-2017,5,153,CIN,00-0033787,ElliJa03,Jake Elliott,K,3,0,0,0,0,2,True
+2017,5,153,CIN,00-0033787,ElliJa03,Jake Elliott,K,3,0,0,0,0,2,False
 2017,5,154,WAS,00-0033528,SpriJe00,Jeremy Sprinkle,TE,2,1,1,14,15,75,True
 2017,5,155,TEN,00-0033954,BrowJa06,Jayon Brown,LB,3,4,4,57,49,74,True
 2017,5,156,ATL,00-0033567,HillBr02,Brian Hill,RB,0,0,0,4,7,34,True
@@ -720,7 +720,7 @@ draft_season,round,pick,team,gsis_id,pfr_player_id,player_name,position,target_s
 2017,6,210,SEA,00-0033583,SeniJu00,Justin Senior,T,0,0,0,0,0,0,True
 2017,6,211,NWE,00-0033300,McDeCo00,Conor McDermott,T,0,0,0,17,15,36,True
 2017,6,212,GNB,00-0033301,AmicKo00,Kofi Amichia,C,0,0,0,0,0,0,True
-2017,6,213,PIT,00-0033531,HolbCo00,Colin Holba,LS,0,0,0,0,0,0,True
+2017,6,213,PIT,00-0033531,HolbCo00,Colin Holba,LS,0,0,0,0,0,0,False
 2017,6,214,PHI,00-0033584,QualEl00,Elijah Qualls,DT,0,0,0,1,0,6,True
 2017,6,215,DET,00-0033585,KaayBr00,Brad Kaaya,QB,0,0,0,0,0,0,True
 2017,6,216,DAL,00-0033586,WhitMa03,Marquez White,CB,0,0,0,0,0,0,True
@@ -731,7 +731,7 @@ draft_season,round,pick,team,gsis_id,pfr_player_id,player_name,position,target_s
 2017,7,221,OAK,00-0033970,LuanSh00,Shalom Luani,S,0,0,0,2,0,15,True
 2017,7,222,JAX,00-0033587,MyriJa00,Jalen Myrick,CB,0,0,0,0,0,2,True
 2017,7,223,TAM,00-0033971,TuikSt00,Stevie Tu'ikolovatu,NT,0,0,0,0,0,0,True
-2017,7,224,CLE,00-0033862,GonzZa00,Zane Gonzalez,K,1,0,0,0,0,2,True
+2017,7,224,CLE,00-0033862,GonzZa00,Zane Gonzalez,K,1,0,0,0,0,2,False
 2017,7,225,LAC,00-0033588,RochIs00,Isaac Rochell,DT,0,0,1,14,17,78,True
 2017,7,226,SEA,00-0033589,MoorDa03,David Moore,WR,2,2,0,30,9,77,True
 2017,7,227,TEN,00-0033794,CarrJo00,Josh Carraway,OLB,0,0,0,0,0,0,True
@@ -740,7 +740,7 @@ draft_season,round,pick,team,gsis_id,pfr_player_id,player_name,position,target_s
 2017,7,230,WAS,00-0033532,HarvJo01,Josh Harvey-Clemons,S,0,0,0,0,0,20,True
 2017,7,231,OAK,00-0033972,WareJy00,Jylan Ware,T,0,0,0,0,0,0,True
 2017,7,232,MIN,00-0033973,LeexEl00,Elijah Lee,LB,0,0,0,6,8,28,True
-2017,7,233,CAR,00-0033303,ButkHa00,Harrison Butker,K,3,0,0,0,0,0,True
+2017,7,233,CAR,00-0033303,ButkHa00,Harrison Butker,K,3,0,0,0,0,0,False
 2017,7,234,LAR,00-0033974,PricEj00,Ejuan Price,DE,0,0,0,0,0,1,True
 2017,7,235,WAS,00-0033533,HolsJo01,Joshua Holsey,DB,0,0,0,1,0,3,True
 2017,7,236,TEN,00-0033795,SeatBr00,Brad Seaton,T,0,0,0,0,0,0,True
@@ -909,7 +909,7 @@ draft_season,round,pick,team,gsis_id,pfr_player_id,player_name,position,target_s
 2018,5,146,SEA,00-0034756,FlowTr01,Tre Flowers,S,2,3,2,46,42,81,True
 2018,5,147,LAR,00-0034806,KiseMi00,Micah Kiser,ILB,0,1,1,10,10,15,True
 2018,5,148,PIT,00-0034335,AlleMa03,Marcus Allen,S,0,0,0,4,1,15,True
-2018,5,149,SEA,00-0034160,DickMi00,Michael Dickson,P,3,0,0,0,0,0,True
+2018,5,149,SEA,00-0034160,DickMi00,Michael Dickson,P,3,0,0,0,0,0,False
 2018,5,150,CLE,00-0034682,AverGe00,Genard Avery,LB,2,1,1,13,16,56,True
 2018,5,151,CIN,00-0034388,HarrDa05,Davontae Harris,CB,0,0,0,8,6,17,True
 2018,5,152,TEN,00-0034389,CruiDa00,Dane Cruikshank,CB,0,0,0,5,5,28,True
@@ -927,13 +927,13 @@ draft_season,round,pick,team,gsis_id,pfr_player_id,player_name,position,target_s
 2018,5,164,NOR,00-0034398,JameNa00,Natrell Jamerson,S,0,0,0,1,0,4,True
 2018,5,165,PIT,00-0034331,SamuJa00,Jaylen Samuels,TE,0,0,0,7,9,40,True
 2018,5,166,BUF,00-0034399,TellWy00,Wyatt Teller,G,7,7,5,94,68,104,True
-2018,5,167,MIN,00-0034161,CarlDa00,Daniel Carlson,K,3,0,0,0,0,0,True
+2018,5,167,MIN,00-0034161,CarlDa00,Daniel Carlson,K,3,0,0,0,0,0,False
 2018,5,168,SEA,00-0034729,JoneJa08,Jamarco Jones,T,0,0,0,9,5,27,True
 2018,5,169,IND,00-0034400,WilkJo01,Jordan Wilkins,RB,0,0,0,2,2,44,True
 2018,5,170,CIN,00-0034683,PhilDa02,Darius Phillips,CB,1,1,1,16,11,37,True
 2018,5,171,DAL,00-0034401,WhitMi01,Mike White,QB,0,0,0,7,7,15,True
-2018,5,172,GNB,00-0034162,ScotJK00,JK Scott,P,3,0,0,0,0,0,True
-2018,5,173,OAK,00-0034684,TownJo01,Johnny Townsend,P,0,0,0,0,0,0,True
+2018,5,172,GNB,00-0034162,ScotJK00,JK Scott,P,3,0,0,0,0,0,False
+2018,5,173,OAK,00-0034684,TownJo01,Johnny Townsend,P,0,0,0,0,0,0,False
 2018,5,174,GNB,00-0034272,ValdMa00,Marquez Valdes-Scantling,WR,5,7,5,85,63,116,True
 2018,6,175,CLE,00-0034273,RatlDa00,Damion Ratley,WR,0,0,0,7,0,29,True
 2018,6,176,LAR,00-0034808,KellJo00,John Kelly,RB,0,0,0,0,0,5,True
@@ -989,7 +989,7 @@ draft_season,round,pick,team,gsis_id,pfr_player_id,player_name,position,target_s
 2018,7,226,DEN,00-0034427,WillDa011,David Williams,RB,0,0,0,0,0,4,True
 2018,7,227,MIA,00-0034793,PoliQu00,Quentin Poling,LB,0,0,0,0,0,0,True
 2018,7,228,OAK,00-0034747,AtemMa00,Marcell Ateman,WR,0,0,0,8,6,18,True
-2018,7,229,MIA,00-0034794,SandJa00,Jason Sanders,K,2,0,0,0,0,1,True
+2018,7,229,MIA,00-0034794,SandJa00,Jason Sanders,K,2,0,0,0,0,1,False
 2018,7,230,JAX,00-0034428,JacoLe00,Leon Jacobs,OLB,1,0,0,3,7,29,True
 2018,7,231,LAR,00-0034812,HowaTr00,Travin Howard,OLB,0,0,0,3,2,11,True
 2018,7,232,GNB,00-0034284,LoonJa00,James Looney,DE,0,0,0,0,0,3,True
@@ -999,7 +999,7 @@ draft_season,round,pick,team,gsis_id,pfr_player_id,player_name,position,target_s
 2018,7,236,DAL,00-0034432,ScarBo01,Bo Scarbrough,RB,0,0,0,2,4,7,True
 2018,7,237,DET,00-0034433,BawdNi00,Nick Bawden,RB,0,0,0,0,0,34,True
 2018,7,238,BAL,00-0034285,SielZa00,Zach Sieler,DE,4,5,5,82,86,108,True
-2018,7,239,GNB,00-0034168,BradHu00,Hunter Bradley,LS,0,0,0,0,0,0,True
+2018,7,239,GNB,00-0034168,BradHu00,Hunter Bradley,LS,0,0,0,0,0,0,False
 2018,7,240,SFO,00-0034286,JameRi00,Richie James,WR,1,1,0,18,11,61,True
 2018,7,241,WAS,00-0034337,StroGr00,Greg Stroman,CB,0,0,0,13,5,25,True
 2018,7,242,CAR,00-0034434,NortKe01,Kendrick Norton,DT,0,0,0,0,0,0,True
@@ -1007,7 +1007,7 @@ draft_season,round,pick,team,gsis_id,pfr_player_id,player_name,position,target_s
 2018,7,244,LAR,00-0034813,LawlJu00,Justin Lawler,DE,0,0,0,0,0,10,True
 2018,7,245,NOR,00-0034436,ClapWi00,Will Clapp,C,1,1,1,23,20,54,True
 2018,7,246,PIT,00-0034338,FrazJo00,Joshua Frazier,DT,0,0,0,0,0,0,True
-2018,7,247,JAX,00-0034437,CookLo00,Logan Cooke,P,3,0,0,0,0,1,True
+2018,7,247,JAX,00-0034437,CookLo00,Logan Cooke,P,3,0,0,0,0,1,False
 2018,7,248,GNB,00-0034287,DonnKe00,Kendall Donnerson,OLB,0,0,0,0,0,0,True
 2018,7,249,CIN,00-0034438,WoodLo00,Logan Woodside,QB,0,0,0,0,0,12,True
 2018,7,250,NWE,00-0034439,IzzoRy00,Ryan Izzo,TE,1,1,1,15,15,19,True
@@ -1126,7 +1126,7 @@ draft_season,round,pick,team,gsis_id,pfr_player_id,player_name,position,target_s
 2019,4,107,TAM,00-0035254,NelsAn01,Anthony Nelson,DE,0,2,0,27,15,107,True
 2019,4,108,NYG,00-0034974,LoveJu00,Julian Love,CB,3,5,4,79,52,98,True
 2019,4,109,IND,00-0035530,WillKh00,Khari Willis,S,1,3,2,32,21,39,True
-2019,4,110,SFO,00-0034941,WishMi00,Mitch Wishnowsky,P,3,0,0,0,0,2,True
+2019,4,110,SFO,00-0034941,WishMi00,Mitch Wishnowsky,P,3,0,0,0,0,2,False
 2019,4,111,ATL,00-0035255,ShefKe00,Kendall Sheffield,CB,0,2,1,20,16,35,True
 2019,4,112,WAS,00-0035256,LoveBr00,Bryce Love,RB,0,0,0,0,0,0,True
 2019,4,113,BAL,00-0034975,HillJu00,Justice Hill,RB,0,0,0,13,13,82,True
@@ -1161,7 +1161,7 @@ draft_season,round,pick,team,gsis_id,pfr_player_id,player_name,position,target_s
 2019,5,142,SEA,00-0035143,BurrBe00,Ben Burr-Kirven,LB,0,0,0,0,0,3,True
 2019,5,143,NYG,00-0035533,ConnRy00,Ryan Connelly,LB,0,0,0,3,3,7,True
 2019,5,144,IND,00-0035534,TellMa00,Marvell Tell III,S,0,0,0,5,1,10,True
-2019,5,145,TAM,00-0035269,GayxMa00,Matt Gay,K,3,0,0,0,0,2,True
+2019,5,145,TAM,00-0035269,GayxMa00,Matt Gay,K,3,0,0,0,0,2,False
 2019,5,146,DET,00-0035270,OruwAm00,Amani Oruwariye,CB,2,2,2,44,38,56,True
 2019,5,147,BUF,00-0035271,JoseVo00,Vosean Joseph,LB,0,0,0,0,0,0,True
 2019,5,148,SFO,00-0034982,GreeDr00,Dre Greenlaw,LB,4,4,4,58,60,72,True
@@ -1179,14 +1179,14 @@ draft_season,round,pick,team,gsis_id,pfr_player_id,player_name,position,target_s
 2019,5,160,BAL,00-0034985,MackDa00,Daylon Mack,DT,0,0,0,0,0,1,True
 2019,5,161,HOU,00-0035279,OmenCh00,Charles Omenihu,DE,0,4,3,57,43,95,True
 2019,5,162,MIN,00-0034986,SmitCa01,Cameron Smith,LB,0,0,0,0,0,4,True
-2019,5,163,NWE,00-0035280,BailJa00,Jake Bailey,P,3,0,0,0,0,1,True
+2019,5,163,NWE,00-0035280,BailJa00,Jake Bailey,P,3,0,0,0,0,1,False
 2019,5,164,IND,00-0034987,SpeeEJ00,E.J. Speed,LB,3,2,3,35,46,81,True
 2019,5,165,DAL,00-0035281,JackJo02,Joe Jackson,DE,0,0,0,0,0,20,True
 2019,5,166,LAC,00-0035282,SticEa00,Easton Stick,QB,0,0,0,5,5,6,True
 2019,5,167,PHI,00-0035283,ThorCl00,Clayton Thorson,QB,0,0,0,0,0,0,True
 2019,5,168,TEN,00-0035284,WalkDA02,D'Andre Walker,LB,0,0,0,0,0,1,True
 2019,5,169,LAR,00-0035668,EdwaDa01,David Edwards,T,4,5,4,77,62,93,True
-2019,5,170,CLE,00-0035145,SeibAu00,Austin Seibert,K,0,0,0,0,0,0,True
+2019,5,170,CLE,00-0035145,SeibAu00,Austin Seibert,K,0,0,0,0,0,0,False
 2019,5,171,NYG,00-0035535,SlayDa01,Darius Slayton,WR,6,7,6,99,76,106,True
 2019,5,172,ATL,00-0035285,MillJo05,Jordan Miller,CB,0,0,0,0,0,4,True
 2019,5,173,WAS,00-0035286,HolcCo00,Cole Holcomb,LB,3,3,3,54,49,65,True
@@ -1266,7 +1266,7 @@ draft_season,round,pick,team,gsis_id,pfr_player_id,player_name,position,target_s
 2019,7,247,MIN,00-0035006,JohnOl00,Olabisi Johnson,WR,0,1,0,12,9,32,True
 2019,7,248,ARI,00-0035317,MileJo00,Joshua Miles,T,0,0,0,0,0,7,True
 2019,7,249,ARI,00-0035541,DogbMi00,Michael Dogbe,DE,0,0,0,3,6,41,True
-2019,7,250,MIN,00-0035709,CuttAu00,Austin Cutting,LS,0,0,0,0,0,3,True
+2019,7,250,MIN,00-0035709,CuttAu00,Austin Cutting,LS,0,0,0,0,0,3,False
 2019,7,251,LAR,00-0035670,AlleDa01,Dakota Allen,LB,0,0,0,1,2,8,True
 2019,7,252,NWE,00-0035318,WebsKe00,Ken Webster,CB,0,0,0,3,2,10,True
 2019,7,253,WAS,00-0035319,BraiJo00,Jordan Brailford,DE,0,0,0,0,0,5,True
@@ -1429,7 +1429,7 @@ draft_season,round,pick,team,gsis_id,pfr_player_id,player_name,position,target_s
 2020,5,156,WAS,00-0036342,IsmaKe00,Keith Ismael,C,0,0,0,6,6,10,True
 2020,5,157,JAX,00-0036306,ThomDa07,Daniel Thomas,S,0,0,0,7,4,33,True
 2020,5,158,NYJ,00-0036241,HallBr02,Bryce Hall,CB,2,1,1,26,25,33,True
-2020,5,159,NWE,00-0036161,RohrJu00,Justin Rohrwasser,K,0,0,0,0,0,0,True
+2020,5,159,NWE,00-0036161,RohrJu00,Justin Rohrwasser,K,0,0,0,0,0,0,False
 2020,5,160,CLE,00-0036236,HarrNi01,Nick Harris,C,0,0,0,8,7,28,True
 2020,5,161,TAM,00-0036427,JohnTy00,Tyler Johnson,WR,0,1,0,25,10,61,True
 2020,5,162,WAS,00-0036343,HudsKh00,Khaleke Hudson,LB,0,0,0,5,8,30,True
@@ -1455,13 +1455,13 @@ draft_season,round,pick,team,gsis_id,pfr_player_id,player_name,position,target_s
 2020,6,182,NWE,00-0036198,OnweMi00,Michael Onwenu,G,5,6,5,88,72,98,True
 2020,6,183,NYG,00-0036400,BrowCa01,Cam Brown,LB,0,0,0,0,0,14,True
 2020,6,184,CAR,00-0036311,RoyxBr00,Bravvion Roy,DT,1,0,0,9,14,45,True
-2020,6,185,MIA,00-0036217,FergBl00,Blake Ferguson,LS,0,0,0,0,0,0,True
+2020,6,185,MIA,00-0036217,FergBl00,Blake Ferguson,LS,0,0,0,0,0,0,False
 2020,6,186,LAC,00-0036380,GilmAl00,Alohi Gilman,S,3,3,2,53,44,74,True
 2020,6,187,CLE,00-0036233,PeopDo00,Donovan Peoples-Jones,WR,1,2,2,42,36,58,True
-2020,6,188,BUF,00-0036162,BassTy00,Tyler Bass,K,2,0,0,0,0,0,True
+2020,6,188,BUF,00-0036162,BassTy00,Tyler Bass,K,2,0,0,0,0,0,False
 2020,6,189,JAX,00-0036312,LutoJa00,Jake Luton,QB,0,0,0,3,3,3,True
 2020,6,190,SFO,00-0036429,WoerCh00,Charlie Woerner,TE,1,1,0,19,11,98,True
-2020,6,191,NYJ,00-0036313,MannBr01,Braden Mann,P,3,0,0,0,0,0,True
+2020,6,191,NYJ,00-0036313,MannBr01,Braden Mann,P,3,0,0,0,0,0,False
 2020,6,192,GNB,00-0036246,RunyJo00,Jon Runyan Jr.,T,5,5,5,80,73,87,True
 2020,6,193,IND,00-0036227,WindRo01,Robert Windsor,DT,0,0,0,0,0,2,True
 2020,6,194,TAM,00-0036430,DaviKh00,Khalil Davis,DT,0,0,0,4,2,30,True
@@ -1498,7 +1498,7 @@ draft_season,round,pick,team,gsis_id,pfr_player_id,player_name,position,target_s
 2020,7,225,MIN,00-0036350,WillKe06,Kenny Willekes,DE,0,0,0,1,4,6,True
 2020,7,226,CHI,00-0036317,HambAr00,Arlington Hambright,T,0,0,0,1,0,4,True
 2020,7,227,CHI,00-0036318,SimmLa00,Lachavious Simmons,G,0,0,0,0,0,2,True
-2020,7,228,ATL,00-0036319,HofrSt00,Sterling Hofrichter,P,0,0,0,0,0,1,True
+2020,7,228,ATL,00-0036319,HofrSt00,Sterling Hofrichter,P,0,0,0,0,0,1,False
 2020,7,229,WAS,00-0036351,SmitJa08,James Smith-Williams,DE,1,1,2,26,32,65,True
 2020,7,230,NWE,,WoodDu01,Dustin Woodard,C,0,0,0,0,0,0,True
 2020,7,231,DAL,00-0036384,DiNuBe00,Ben DiNucci,QB,0,0,0,1,1,3,True
@@ -1518,7 +1518,7 @@ draft_season,round,pick,team,gsis_id,pfr_player_id,player_name,position,target_s
 2020,7,245,TAM,00-0036435,CalaRa00,Raymond Calais,RB,0,0,0,0,0,0,True
 2020,7,246,MIA,00-0036245,PerrMa00,Malcolm Perry,RB,0,0,0,1,1,9,True
 2020,7,247,NYG,00-0036405,WillCh07,Chris Williamson,CB,0,0,0,0,0,4,True
-2020,7,248,LAR,00-0036436,SlomSa00,Sam Sloman,K,0,0,0,0,0,0,True
+2020,7,248,LAR,00-0036436,SlomSa00,Sam Sloman,K,0,0,0,0,0,0,False
 2020,7,249,MIN,00-0036353,ColeBr01,Brian Cole II,S,0,0,0,0,0,0,True
 2020,7,250,LAR,00-0036437,AnchTr00,Tremayne Anchrum,G,0,0,0,2,2,7,True
 2020,7,251,SEA,00-0036438,SullSt00,Stephen Sullivan,TE,0,0,0,0,0,30,True
@@ -1674,7 +1674,7 @@ draft_season,round,pick,team,gsis_id,pfr_player_id,player_name,position,target_s
 2021,5,146,NYJ,00-0036500,SherJa00,Jamien Sherwood,DB,2,2,2,34,34,59,True
 2021,5,147,HOU,00-0036556,JordBr00,Brevin Jordan,TE,0,0,0,10,5,35,True
 2021,5,148,ATL,00-0036948,GrahTa00,Ta'Quon Graham,DL,1,1,1,13,25,51,True
-2021,5,149,CIN,00-0036854,McPhEv00,Evan McPherson,K,3,0,0,0,0,0,True
+2021,5,149,CIN,00-0036854,McPhEv00,Evan McPherson,K,3,0,0,0,0,0,False
 2021,5,150,PHI,00-0036919,GainKe00,Kenneth Gainwell,RB,0,1,1,14,15,83,True
 2021,5,151,CHI,00-0036905,BoroLa00,Larry Borom,OL,2,3,2,40,37,51,True
 2021,5,152,DEN,00-0036633,SterCa00,Caden Sterns,DB,0,0,0,6,4,20,True
@@ -1747,10 +1747,10 @@ draft_season,round,pick,team,gsis_id,pfr_player_id,player_name,position,target_s
 2021,6,219,DEN,00-0036657,WillSe00,Seth Williams,WR,0,0,0,1,1,2,True
 2021,6,220,GNB,00-0036658,McDuIs00,Isaiah McDuffie,LB,2,2,3,26,36,56,True
 2021,6,221,CHI,00-0036907,NewsDa00,Dazz Newsome,WR,0,0,0,1,0,3,True
-2021,6,222,CAR,00-0036574,FletTh00,Thomas Fletcher,LS,0,0,0,0,0,0,True
+2021,6,222,CAR,00-0036574,FletTh00,Thomas Fletcher,LS,0,0,0,0,0,0,False
 2021,6,223,ARI,00-0036897,GowaTa00,Tay Gowan,DB,0,0,0,0,0,2,True
 2021,6,224,PHI,00-0036925,StevJa00,JaCoby Stevens,S,0,0,0,1,1,1,True
-2021,6,225,WAS,00-0036659,CheeCa00,Camaron Cheeseman,LS,0,0,0,0,0,0,True
+2021,6,225,WAS,00-0036659,CheeCa00,Camaron Cheeseman,LS,0,0,0,0,0,0,False
 2021,6,226,KAN,00-0036660,SmitTr05,Trey Smith,OL,5,5,5,74,74,79,True
 2021,6,227,DAL,00-0036661,MukuIs00,Israel Mukuamu,DB,0,0,0,2,0,42,True
 2021,6,228,CHI,00-0036908,GrahTh00,Thomas Graham,CB,0,0,0,3,2,5,True
@@ -1779,7 +1779,7 @@ draft_season,round,pick,team,gsis_id,pfr_player_id,player_name,position,target_s
 2021,7,251,TAM,00-0036667,WilcCh00,Chris Wilcox,DB,0,0,0,0,0,0,True
 2021,7,252,LAR,00-0036863,GarrCh00,Chris Garrett,DE,0,0,0,0,0,1,True
 2021,7,253,DEN,00-0036668,SpenMa00,Marquiss Spencer,DE,0,0,0,0,0,1,True
-2021,7,254,PIT,00-0036847,HarvPr00,Pressley Harvin III,P,2,0,0,0,0,0,True
+2021,7,254,PIT,00-0036847,HarvPr00,Pressley Harvin III,P,2,0,0,0,0,0,False
 2021,7,255,NOR,00-0036939,BakeKa00,Kawaan Baker,WR,0,0,0,0,0,0,True
 2021,7,256,GNB,00-0036669,HillKy00,Kylin Hill,RB,0,0,0,0,0,5,True
 2021,7,257,DET,00-0036670,JeffJe00,Jermar Jefferson,RB,0,0,0,0,0,8,True

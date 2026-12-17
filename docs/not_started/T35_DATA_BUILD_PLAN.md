@@ -1,23 +1,32 @@
 # T-35 data build plan — fill the real-NFL gaps and hand them to T-36
 
 **Status:** `not_started` remainder; **wave 0 (data build) landed 2026-12-17** by `deepseek-v4.1-flash`
-(`t35-data-gaps`, HANDOFF M-5327, JR's 2026-12-16 T-35 decision). Research and numbers:
-`docs/reference/T35_DATA_GAPS_RESEARCH.md`. Offline/data-only: no canonical DB writes, no PC/Madden, no
-paid API, no edits to P5 schema/migration/comparator files (owned by `p5-gaps-closure` / T-36).
+(`t35-data-gaps`, HANDOFF M-5327, JR's 2026-12-16 T-35 decision), **audit-fixed 2026-12-17**
+(`fix-t35-datagaps`, HANDOFF M-5485 / verdict M-5388 on `4e232feb`). Research and numbers:
+`docs/reference/T35_DATA_GAPS_RESEARCH.md`. Offline/data-only: no canonical DB writes, no PC/Madden,
+no paid API, no edits to P5 schema/migration/comparator files (owned by `p5-gaps-closure` / T-36).
+**OTC publication terms remain a JR decision: do not push the repo public or redistribute OTC-derived
+aggregates outside the private repo without JR's ruling;** see `data/history/LICENSES.md`.
 
-## 1. What already landed (wave 0, do not redo)
+## 1. What already landed (wave 0, do not redo; audit fixes included)
 
 | Unit | Tool / command | Committed data | Tests |
 |---|---|---|---|
 | entry seasons | `python3 -m tools.t35_entry_seasons build` / `resolve <snapshot.json>` | `data/history/nfl_entry_seasons.csv` (8,769 players) | `tests/test_t35_data_gaps.py` |
 | own-position started proxy | `python3 -m tools.t35_started_proxy build` | `nfl_started_proxy_2015_2025.csv` (2,821 drafted players), `t35_started_proxy_by_round.csv` | same |
-| HC tenures/outcomes | `python3 -m tools.t35_hc_tenures build` | `nfl_hc_tenures_1999_2025.csv` (248 stints), `nfl_hc_team_seasons_1999_2025.csv` (904 rows) | same |
-| GM/HC/OC/DC staff observations | `python3 -m tools.t35_wiki_staff fetch` then `build` | `nfl_staff_2015_2025.csv` (1,409 rows with revision ids/URLs), `nfl_staff_tenures_2015_2025.csv` (550 stints) | same |
-| contracts/cash/cap aggregates | `.venv/bin/python -m tools.t35_contracts_cash fetch` then `build` | `nfl_team_cash_cap_2015_2025.csv` (352 rows), `nfl_contracts_by_type_2015_2025.csv` (106 rows) | same |
+| HC tenures/outcomes | `python3 -m tools.t35_hc_tenures build` | `nfl_hc_tenures_1999_2025.csv` (254 stints), `nfl_hc_team_seasons_1999_2025.csv` (913 rows), curated `nfl_hc_interim_overrides.csv` (10 rows), `nfl_hc_pre1999_seed.csv` (6 rows) | same |
+| GM/HC/OC/DC staff observations | `python3 -m tools.t35_wiki_staff fetch` then `build` | `nfl_staff_2015_2025.csv` (1,399 rows with revision ids/URLs + `interim` flag), `nfl_staff_tenures_2015_2025.csv` (550 stints) | same |
+| contracts/cash/cap aggregates | `.venv/bin/python -m tools.t35_contracts_cash fetch` then `build` | `nfl_team_cash_cap_2015_2025.csv` (352 rows, nflverse team abbreviations), `nfl_contracts_by_type_2015_2025.csv` (106 rows) | same |
 
 Raw downloads live in git-ignored `data/history/.cache/` (`wiki/wiki_staff_pages.json`, contracts parquet,
-nflverse CSVs). Reports are in git-ignored `verify_output/t35/`. All 9 tests pass offline with synthetic
-fixtures (`pytest tests/test_t35_data_gaps.py`).
+nflverse CSVs). Reports are in git-ignored `verify_output/t35/`. All 14 tests pass offline
+(`pytest tests/test_t35_data_gaps.py`; synthetic fixtures + real-wikitext golden snippets; no network,
+DB or PC). Licence/attribution notes are in `data/history/LICENSES.md`.
+
+**Known pre-existing A3 issue (not T-35 code):** `engines/tuning/decision_targets.py` computes its
+mid-season `coach_changes` target from the same stale nflverse `games.csv` coach columns, so the A3
+mid-season target is undercounted (M-5388 F2). T-36 must not rely on it as-is; a separate HANDOFF/owner
+handles that engine target.
 
 ## 2. Scope and boundaries
 
@@ -112,15 +121,21 @@ hand-kept, sources). Do not add an opaque band without JR's definition (the trad
   fetched_at and revision ids (already in outputs/manifests).
 - **Licensing flag for JR:** OTC terms prohibit systematic retrieval/redistribution without consent
   (https://overthecap.com/terms-and-conditions, fetched 2026-12-17); our committed files are derived
-  aggregates, raw parquet stays git-ignored. Confirm before any redistribution outside the repo.
-- Wikipedia rows retain CC BY-SA 4.0 source URL/revision id/timestamp; keep the attribution notice in
-  any report that quotes the staff tables.
+  aggregates, raw parquet stays git-ignored. **Do not push this repository public or redistribute
+  OTC-derived aggregates outside the private repo without JR's ruling.** See
+  `data/history/LICENSES.md`.
+- Wikipedia rows retain CC BY-SA 4.0 source URL/revision id/timestamp; keep the attribution and
+  share-alike notice in `data/history/LICENSES.md` beside the staff CSVs and in any report that
+  quotes the staff tables.
 - Do not commit raw cache; keep `data/history/.cache/` ignored.
+- Wikipedia `fetch` uses a generic User-Agent (`project-mu-t35-research/1.0 (offline research tool)`)
+  or `MU_WIKI_USER_AGENT`; no personal handle is embedded.
 
 ## 4. Waves
 
-- **Wave 0 (done, 2026-12-17):** entry seasons, started proxy, HC tenures, Wikipedia staff tenures,
-  contracts/cash aggregates, tool docs, tests, `PROJECT_SPEC.md` update, research report.
+- **Wave 0 (done, 2026-12-17; audit-fixed 2026-12-17):** entry seasons, started proxy, HC tenures,
+  Wikipedia staff tenures, contracts/cash aggregates, tool docs, tests, `PROJECT_SPEC.md` update,
+  research report, `data/history/LICENSES.md`, curated HC overrides/seed.
 - **Wave 1 (after JR clears Q1–Q3, ~1 session):** U1 integration in the P5/T-36 reader files (owned by
   `p5-gaps-closure` or the next builder); U2 depth-chart cross-check; U3 overrides/extension if wanted.
 - **Wave 2 (after JR clears Q4–Q5, ~1 session):** U4 hire-outcome table; U5 facility curation if
@@ -129,7 +144,8 @@ hand-kept, sources). Do not add an opaque band without JR's definition (the trad
 
 ## 5. Tests and checks
 
-- Existing: `pytest tests/test_t35_data_gaps.py` (9 tests, synthetic fixtures, no network/DB/PC).
+- Existing: `pytest tests/test_t35_data_gaps.py` (14 tests, synthetic fixtures + real-wikitext golden
+  snippets, no network/DB/PC).
 - Rebuild commands (from repo root):
   - `python3 -m tools.t35_entry_seasons build && python3 -m tools.t35_entry_seasons resolve data/tuning/seasons/PROTORUNC/snapshot.json`
   - `python3 -m tools.t35_started_proxy build`
@@ -154,7 +170,8 @@ hand-kept, sources). Do not add an opaque band without JR's definition (the trad
 ## 7. Decisions for JR
 
 1. **Started proxy definition:** accept **P1** (snap-share ≥50% of team side snaps, ≥8
-   REG games = started season; calibrated 69% exact / 91% within ±1 vs PFR `seasons_started`) for A6
+   REG games = started season; calibrated 69.4% exact / 91.9% within ±1 vs PFR `seasons_started`,
+   K/P/LS excluded) for A6
    and T-36 comparisons, or prefer P2 slot replay? (P1 has better round-5 fit; P2 is closer to a
    literal position-slot ranking.)
 2. **Staff data scope:** accept Wikipedia season-level GM/HC/OC/DC observations 2015–2025 (HC 32/32;
@@ -169,7 +186,8 @@ hand-kept, sources). Do not add an opaque band without JR's definition (the trad
    hand-curated event proxy (U5)?
 6. **T-36 consumption:** confirm `p5-gaps-closure` (or its successor) should wire the committed CSVs
    into `feature_compare`/`decision_compare` under U1 with no schema change; the entry-season resolver
-   can be integrated or left as a report until JR wants snapshot-origin cohorts reclassified.
+   can be integrated or left as a report until JR wants snapshot-origin cohorts reclassified. T-36 must
+   not rely on the pre-existing undercounted A3 mid-season target (M-5388 F2; separate owner).
 
 ## 8. Spec changes
 

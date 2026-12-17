@@ -13,12 +13,22 @@ Defensive Coaches), and the MediaWiki API serves the wikitext with revision ids 
          revision id/timestamp and URL under data/history/, plus a coverage/summary report.
 
 Attribution: Wikipedia text is CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/);
-the derived files keep source_title, revision_id and revision_timestamp on every row and
-docs/reference/T35_DATA_GAPS_RESEARCH.md records the ledger and terms. Facts (names/roles) are
-extracted; no Wikipedia prose is redistributed.
+the derived files keep source_title, revision_id and revision_timestamp on every row, and
+data/history/LICENSES.md records the share-alike notice. Facts (names/roles) are extracted; no
+Wikipedia prose is redistributed.
+
+Limitations (stated for T-36): the model is the page's *final* staff table. A coordinator, HC or GM
+fired mid-season is often missing or replaced only by the interim, so the Wikipedia HC set is
+unioned with the cached nflverse games.csv HC set (plus the curated interim overrides) when deriving
+`nfl_staff_tenures_2015_2025.csv`; the role-observation CSV remains Wikipedia-only. Observations are
+season-level, not mid-season date-stamped; `interim` marks an interim title in the role text. Prior-HC
+experience is left-censored to the 2015-2025 window (a pre-2015 HC stint is not observed).
+
+User-Agent: a generic research UA by default; set `MU_WIKI_USER_AGENT` to supply contact details
+if desired (no personal identifier is embedded in the source).
 
 Commands:
-  python3 -m tools.t35_wiki_staff fetch [--seasons 2015-2025] [--cache-dir ...] [--no-refresh]
+  python3 -m tools.t35_wiki_staff fetch [--seasons 2015-2025] [--cache-dir ...] [--refresh]
   python3 -m tools.t35_wiki_staff build [--seasons 2015-2025]
       [--out data/history/nfl_staff_2015_2025.csv]
       [--tenures data/history/nfl_staff_tenures_2015_2025.csv]
@@ -46,7 +56,7 @@ DEFAULT_TENURES = os.path.join(ROOT, "data", "history", "nfl_staff_tenures_2015_
 DEFAULT_REPORT = os.path.join(ROOT, "verify_output", "t35", "wiki_staff.md")
 DEFAULT_JSON = os.path.join(ROOT, "verify_output", "t35", "wiki_staff_summary.json")
 API = "https://en.wikipedia.org/w/api.php"
-USER_AGENT = "project-mu-t35-research/1.0 (Project Mu data research; https://github.com/jrereyi/Project-Mu)"
+USER_AGENT = os.environ.get("MU_WIKI_USER_AGENT", "project-mu-t35-research/1.0 (offline research tool)")
 TODAY = "2026-12-17"
 
 # nflverse team abbreviation -> Wikipedia franchise name; historical names applied by page_title()
@@ -63,10 +73,12 @@ TEAMS = {
     "SEA": "Seattle Seahawks", "SF": "San Francisco 49ers", "TB": "Tampa Bay Buccaneers",
     "TEN": "Tennessee Titans", "WAS": "Washington Commanders",
 }
-ROLE_COLUMNS = ("season", "team", "role", "name", "source_title", "revision_id",
+ROLE_COLUMNS = ("season", "team", "role", "name", "interim", "source_title", "revision_id",
                 "revision_timestamp", "source_url")
-TENURE_COLUMNS = ("role", "name", "team", "start_season", "end_season", "seasons", "prior_stints",
-                  "is_new_hire", "internal_promotion", "hc_experience")
+TENURE_COLUMNS = ("role", "name", "team", "start_season", "end_season", "seasons", "is_interim",
+                  "prior_stints", "is_new_hire", "internal_promotion", "hc_experience")
+RELOCATIONS = {"OAK": "LV", "SD": "LAC", "STL": "LA"}
+DEFAULT_OVERRIDES = os.path.join(ROOT, "data", "history", "nfl_hc_interim_overrides.csv")
 
 
 def page_title(year, team):
@@ -104,6 +116,7 @@ def fetch_pages(seasons, cache_dir, refresh=False, delay=0.5, batch=40):
         with open(path, encoding="utf-8") as f:
             existing = json.load(f)
         manifest = existing.get("manifest", manifest)
+    manifest["user_agent"] = USER_AGENT
     pages = dict(existing.get("pages", {}))
     wanted = team_seasons(seasons)
     titles = [t for _, _, t in wanted]
@@ -240,32 +253,40 @@ def _role_matches(role_lower, role):
     return False
 
 
-def classify_staff_roles(role_text):
-    """All of GM/HC/OC/DC a staff bullet's role text names (dual interim HC/DC counts twice)."""
+def classify_staff_role_entries(role_text):
+    """All GM/HC/OC/DC entries a staff bullet's role text names, with an interim flag.
+
+    Exact title tokens: HC is only a `/`-separated token exactly `head coach` or `interim head coach`
+    (so "director of football/head coach administration" and "head coach research specialist" do not
+    match); GM is only a `/, &, and`-separated token exactly `general manager` or `interim general
+    manager` (so "assistant to the general manager", "senior assistant to general manager",
+    "chief of staff/assistant to the general manager" and "assistant general manager" do not match)."""
     r = re.sub(r"\s+", " ", (role_text or "").strip().lower())
     if not r:
         return []
-    roles = []
-    # GM: the general manager title is present and not an assistant/advisor/director role
-    if re.search(r"\bgeneral manager\b", r):
-        if not re.search(r"(assistant|asst\.?|associate)\s+general manager", r) \
-                and not re.search(r"(advisor|special assistant|director).*general manager", r):
-            roles.append("GM")
-    # HC: head coach itself, including "interim head coach" and ".../head coach";
-    # exclude assistant/associate head coaches and assistants-to-the-head-coach
-    if (re.search(r"(^|/)\s*(interim\s+)?head coach\b", r) or r.startswith("head coach")) \
-            and not re.search(r"(assistant|associate|asst\.?|senior assistant)", r) \
-            and not re.search(r"\bto (the )?head coach\b", r):
-        roles.append("HC")
+    entries = []
+    gm_tokens = [t.strip() for t in re.split(r"\s*(?:/|&|,|\band\b)\s*", r) if t.strip()]
+    if any(t in ("general manager", "interim general manager") for t in gm_tokens):
+        entries.append({"role": "GM", "interim": any(t == "interim general manager" for t in gm_tokens)})
+    hc_tokens = [t.strip() for t in r.split("/") if t.strip()]
+    hc_tokens = [t for t in hc_tokens if t in ("head coach", "interim head coach")]
+    if hc_tokens:
+        entries.append({"role": "HC", "interim": any(t == "interim head coach" for t in hc_tokens)})
+    interim_word = "interim" in r
     if "offensive coordinator" in r \
             and not re.search(r"(assistant|asst\.?)\s+offensive coordinator", r) \
             and "quality control" not in r and not r.startswith("assistant to") and "consultant" not in r:
-        roles.append("OC")
+        entries.append({"role": "OC", "interim": interim_word})
     if "defensive coordinator" in r \
             and not re.search(r"(assistant|asst\.?)\s+defensive coordinator", r) \
             and "quality control" not in r and not r.startswith("assistant to") and "consultant" not in r:
-        roles.append("DC")
-    return roles
+        entries.append({"role": "DC", "interim": interim_word})
+    return entries
+
+
+def classify_staff_roles(role_text):
+    """All of GM/HC/OC/DC a staff bullet's role text names (dual interim HC/DC counts twice)."""
+    return [e["role"] for e in classify_staff_role_entries(role_text)]
 
 
 def classify_staff_role(role_text):
@@ -282,16 +303,10 @@ def _staff_text(wikitext):
     return m.group(1) if m else None
 
 
-def parse_staff(wikitext):
-    """Extract {role: [names]} for GM/HC/OC/DC from a team-season article's staff section.
-
-    Scans every bullet in the `{{NFL final staff}}` template (or, for articles that use a staff
-    table instead, the ==Staff== section) and classifies by the role text itself, so malformed
-    parameter separators or extra parameters do not drop a coach."""
+def _staff_role_bullets(wikitext):
     body = _staff_text(wikitext)
     if body is None:
-        return {}
-    out = {r: [] for r in ("GM", "HC", "OC", "DC")}
+        return
     for raw in body.splitlines():
         line = _strip_refs(raw).strip()
         if line.startswith("|"):
@@ -305,13 +320,90 @@ def parse_staff(wikitext):
         role_text = re.sub(r"\{\{[^{}]*\}\}", "", parts[0])
         role_text = re.sub(r"\[\[([^\]|]+)\|?([^\]]*)\]\]", lambda m: m.group(2) or m.group(1), role_text)
         role_text = role_text.replace("'''", "").replace("''", "").strip()
-        roles = classify_staff_roles(role_text)
-        if not roles:
+        yield role_text, parts[1]
+
+
+def parse_staff_detailed(wikitext):
+    """Extract {role: [{"name": str, "interim": bool}]} from a team-season article's staff section."""
+    if _staff_text(wikitext) is None:
+        return {}
+    out = {r: [] for r in ("GM", "HC", "OC", "DC")}
+    for role_text, value in _staff_role_bullets(wikitext):
+        entries = classify_staff_role_entries(role_text)
+        if not entries:
             continue
-        for role in roles:
-            for n in wiki_names(parts[1]):
-                if n and n not in out[role]:
-                    out[role].append(n)
+        for entry in entries:
+            role = entry["role"]
+            for n in wiki_names(value):
+                if not n:
+                    continue
+                existing = next((x for x in out[role] if x["name"] == n), None)
+                if existing is None:
+                    out[role].append({"name": n, "interim": bool(entry["interim"])})
+                elif entry["interim"]:
+                    existing["interim"] = True
+    return out
+
+
+def parse_staff(wikitext):
+    """Extract {role: [names]} for GM/HC/OC/DC from a team-season article's staff section.
+
+    Scans every bullet in the `{{NFL final staff}}` template (or, for articles that use a staff
+    table instead, the ==Staff== section) and classifies by the role text itself, so malformed
+    parameter separators or extra parameters do not drop a coach."""
+    return {role: [e["name"] for e in entries] for role, entries in parse_staff_detailed(wikitext).items()}
+
+
+def load_overrides(path=DEFAULT_OVERRIDES):
+    """Load the curated interim HC override CSV (season, team, coach, first_week, last_week, source)."""
+    if not path or not os.path.exists(path):
+        return []
+    out = []
+    with open(path, newline="", encoding="utf-8") as f:
+        for row in csv.DictReader(f):
+            try:
+                out.append({
+                    "season": int(row["season"]), "team": row["team"].strip(),
+                    "coach": row["coach"].strip(), "first_week": int(row["first_week"]),
+                    "last_week": int(row["last_week"]), "source": (row.get("source") or "").strip(),
+                })
+            except (KeyError, TypeError, ValueError):
+                continue
+    return out
+
+
+def games_hc_team_seasons(games_rows, seasons, overrides=None):
+    """{(season, team, coach): {"first_week": int, "last_week": int, "interim": bool}} from games.csv.
+
+    Teams are normalised (OAK->LV, SD->LAC, STL->LA) and curated overrides replace the games.csv coach
+    for their week range."""
+    rel = RELOCATIONS
+    by_override = collections.defaultdict(list)
+    for ov in overrides or []:
+        by_override[(int(ov["season"]), rel.get(ov["team"], ov["team"]))].append(ov)
+    weeks = collections.defaultdict(set)
+    for g in games_rows:
+        if (g.get("game_type") or "REG").upper() != "REG":
+            continue
+        season = int(g["season"])
+        if season not in seasons:
+            continue
+        week = int(float(g.get("week") or 0))
+        for team_key, coach_key in (("home_team", "home_coach"), ("away_team", "away_coach")):
+            team = rel.get((g.get(team_key) or "").strip(), (g.get(team_key) or "").strip())
+            coach = str(g.get(coach_key) or "").strip()
+            if not team or not coach:
+                continue
+            for ov in by_override.get((season, team), []):
+                if ov["first_week"] <= week <= ov["last_week"]:
+                    coach = ov["coach"]
+                    break
+            weeks[(season, team, coach)].add(week)
+    out = {}
+    for (season, team, coach), ws in weeks.items():
+        out[(season, team, coach)] = {
+            "first_week": min(ws), "last_week": max(ws), "interim": min(ws) > 1,
+        }
     return out
 
 
@@ -324,15 +416,16 @@ def observations(pages_by_title, wanted, seasons):
         p = pages_by_title.get(title)
         if not p or p.get("missing"):
             continue
-        staff = parse_staff(p.get("wikitext") or "")
+        staff = parse_staff_detailed(p.get("wikitext") or "")
         rev = p.get("revision_id")
         rts = p.get("revision_timestamp")
         resolved = p.get("resolved_title") or title
         url = f"https://en.wikipedia.org/w/index.php?title={urllib.parse.quote(resolved.replace(' ', '_'))}&oldid={rev}"
         for role in ("GM", "HC", "OC", "DC"):
-            for name in staff.get(role, []):
+            for entry in staff.get(role, []):
                 rows.append({
-                    "season": season, "team": team, "role": role, "name": name,
+                    "season": season, "team": team, "role": role, "name": entry["name"],
+                    "interim": bool(entry.get("interim")),
                     "source_title": resolved, "revision_id": rev,
                     "revision_timestamp": rts, "source_url": url,
                 })
@@ -341,46 +434,52 @@ def observations(pages_by_title, wanted, seasons):
 
 
 def derive_tenures(rows):
-    """Group role observations into contiguous (role, name, team) stints; annotate hires."""
+    """Group role observations into contiguous (role, name, team) stints; annotate hires.
+
+    A stint is `is_interim` only when it both starts and stays an interim-role observation for one
+    season (an interim retained the next season is treated as a full-time stint). Interim stints are
+    not new hires and do not count as prior HC experience. `hc_experience` is left-censored to the
+    observation window (2015-2025 for the committed table)."""
     by_key = collections.defaultdict(dict)
     for r in rows:
         by_key[(r["role"], r["name"], r["team"])][r["season"]] = r
-    all_by_person = collections.defaultdict(set)
-    for r in rows:
-        all_by_person[r["name"]].add(r["role"])
-    stints = []
     raw = []
-    for (role, name, team), seasons in by_key.items():
-        years = sorted(seasons)
+    for (role, name, team), seasons_map in by_key.items():
+        years = sorted(seasons_map)
         cur = [years[0]]
         for y in years[1:]:
             if y == cur[-1] + 1:
                 cur.append(y)
             else:
-                raw.append((role, name, team, cur))
+                raw.append((role, name, team, cur, seasons_map))
                 cur = [y]
-        raw.append((role, name, team, cur))
-    for role, name, team, years in raw:
+        raw.append((role, name, team, cur, seasons_map))
+    first_season = min((r["season"] for r in rows), default=None)
+    stints = []
+    for role, name, team, years, seasons_map in raw:
         start, end = min(years), max(years)
-        prior = sum(1 for r, n, t, ys in raw if n == name and r == role and max(ys) < start)
-        prior_hc = sum(1 for r, n, t, ys in raw if n == name and r == "HC" and max(ys) < start)
-        # internal promotion: HC hired from the same team's OC/DC in the prior season
-        internal = False
-        if role == "HC":
-            for r, n, t, ys in raw:
-                if n == name and t == team and r in ("OC", "DC") and (start - 1) in ys:
-                    internal = True
+        interim_flags = [bool(seasons_map[y].get("interim")) for y in years]
+        is_interim = all(interim_flags) and len(years) == 1
         stints.append({
             "role": role, "name": name, "team": team, "start_season": start, "end_season": end,
-            "seasons": len(years), "prior_stints": prior,
-            "is_new_hire": start > min(y for y in (r["season"] for r in rows)),
-            "internal_promotion": internal if role == "HC" else None,
-            "hc_experience": prior_hc > 0 if role == "HC" else None,
+            "seasons": len(years), "is_interim": is_interim, "prior_stints": 0,
+            "is_new_hire": False, "internal_promotion": None, "hc_experience": None,
         })
-    # is_new_hire is decided per role/team/name: first year in the dataset is not a hire
-    first_season = min((r["season"] for r in rows), default=None)
     for st in stints:
-        st["is_new_hire"] = st["start_season"] > first_season
+        start = st["start_season"]
+        st["prior_stints"] = sum(1 for x in stints if x["name"] == st["name"] and x["role"] == st["role"]
+                                 and x["end_season"] < start)
+        prior_hc = sum(1 for x in stints if x["name"] == st["name"] and x["role"] == "HC"
+                       and x["end_season"] < start and not x["is_interim"])
+        internal = False
+        if st["role"] == "HC":
+            for x in stints:
+                if x["name"] == st["name"] and x["team"] == st["team"] and x["role"] in ("OC", "DC") \
+                        and x["end_season"] == start - 1:
+                    internal = True
+        st["is_new_hire"] = bool(start > first_season and not st["is_interim"])
+        st["internal_promotion"] = internal if st["role"] == "HC" else None
+        st["hc_experience"] = prior_hc > 0 if st["role"] == "HC" else None
     stints.sort(key=lambda s: (s["role"], s["name"], s["team"], s["start_season"]))
     return stints
 
@@ -396,6 +495,8 @@ def summarize(rows, tenures, seasons):
     oc_stints = [t for t in tenures if t["role"] == "OC" and t["is_new_hire"]]
     dc_stints = [t for t in tenures if t["role"] == "DC" and t["is_new_hire"]]
     gm_stints = [t for t in tenures if t["role"] == "GM" and t["is_new_hire"]]
+    interim_stints = {role: sum(1 for t in tenures if t["role"] == role and t["is_interim"])
+                      for role in ("GM", "HC", "OC", "DC")}
     def share(items, pred):
         return round(sum(1 for x in items if pred(x)) / len(items), 4) if items else None
     completed_hc = [t["seasons"] for t in tenures
@@ -408,7 +509,9 @@ def summarize(rows, tenures, seasons):
         "distinct_names": {role: len({r["name"] for r in rows if r["role"] == role})
                            for role in ("GM", "HC", "OC", "DC")},
         "new_hires": {"GM": len(gm_stints), "HC": len(hc_stints), "OC": len(oc_stints), "DC": len(dc_stints)},
+        "interim_stints": interim_stints,
         "hc_retread_share": share(hc_stints, lambda t: t["hc_experience"]),
+        "hc_retread_share_note": "prior full-time HC stint inside the 2015-2025 window only (left-censored)",
         "hc_internal_promotion_share": share(hc_stints, lambda t: t["internal_promotion"]),
         "oc_to_hc_share": share(hc_stints, lambda t: any(
             x["name"] == t["name"] and x["team"] == t["team"] and x["role"] in ("OC", "DC")
@@ -428,7 +531,7 @@ def _median(vals):
 def write_csv(rows, path, cols):
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     with open(path, "w", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, fieldnames=list(cols))
+        w = csv.DictWriter(f, fieldnames=list(cols), lineterminator="\n")
         w.writeheader()
         for r in rows:
             w.writerow({k: r.get(k, "") for k in cols})
@@ -444,8 +547,10 @@ def render_report(doc):
         f"distinct names GM {doc['distinct_names']['GM']}, HC {doc['distinct_names']['HC']}, "
         f"OC {doc['distinct_names']['OC']}, DC {doc['distinct_names']['DC']}",
         f"- new hires in window (excl. first observed season): {doc['new_hires']}",
-        f"- HC retread share {doc['hc_retread_share']}; internal OC/DC→HC promotion share "
-        f"{doc['hc_internal_promotion_share']}; OC-to-HC same-team/prior share {doc['oc_to_hc_share']}",
+        f"- HC retread share {doc['hc_retread_share']} (prior full-time HC stint inside 2015-2025 only, left-censored); "
+        f"internal OC/DC→HC promotion share {doc['hc_internal_promotion_share']}; OC-to-HC same-team/prior share {doc['oc_to_hc_share']}",
+        f"- interim stints (excluded from new hires/retread): {doc.get('interim_stints')}; "
+        f"HC tenure table unions the Wikipedia HC set with nflverse games.csv + overrides ({doc.get('hc_union_extra_rows', 0)} extra HC rows)",
         "",
         "| Season | GM teams | HC teams | OC teams | DC teams |",
         "|---:|---:|---:|---:|---:|",
@@ -480,12 +585,31 @@ def cmd_build(args):
     pages = doc.get("pages", {})
     wanted = team_seasons(seasons)
     rows = observations(pages, wanted, seasons)
-    tenures = derive_tenures(rows)
+    wiki_hc_keys = {(r["season"], r["team"], r["name"]) for r in rows if r["role"] == "HC"}
+    extra = []
+    union_source = None
+    games_cache = os.path.join(ROOT, "data", "history", ".cache", "nflverse_games.csv")
+    if os.path.exists(games_cache):
+        with open(games_cache, newline="", encoding="utf-8") as f:
+            games_rows = list(csv.DictReader(f))
+        overrides = load_overrides(getattr(args, "overrides", DEFAULT_OVERRIDES))
+        ghc = games_hc_team_seasons(games_rows, seasons, overrides)
+        for (season, team, coach), info in sorted(ghc.items()):
+            if (season, team, coach) not in wiki_hc_keys:
+                extra.append({
+                    "season": season, "team": team, "role": "HC", "name": coach,
+                    "interim": bool(info["interim"]), "source_title": "nflverse games.csv",
+                    "revision_id": "", "revision_timestamp": "", "source_url": "",
+                })
+        union_source = os.path.relpath(games_cache, ROOT)
+    tenures = derive_tenures(rows + extra)
     write_csv(rows, args.out, ROLE_COLUMNS)
     write_csv(tenures, args.tenures, TENURE_COLUMNS)
     summary_doc = summarize(rows, tenures, seasons)
     missing_pages = [t for s, team, t in wanted if s in seasons and (t not in pages or pages[t].get("missing"))]
     summary_doc["missing_pages"] = missing_pages
+    summary_doc["hc_union_extra_rows"] = len(extra)
+    summary_doc["hc_union_source"] = union_source
     summary_doc["out"] = args.out
     summary_doc["tenures"] = args.tenures
     os.makedirs(os.path.dirname(os.path.abspath(args.report)), exist_ok=True)
@@ -514,6 +638,7 @@ def main(argv=None):
     b.add_argument("--tenures", default=DEFAULT_TENURES)
     b.add_argument("--report", default=DEFAULT_REPORT)
     b.add_argument("--json", default=DEFAULT_JSON)
+    b.add_argument("--overrides", default=DEFAULT_OVERRIDES)
     b.set_defaults(func=cmd_build)
     args = ap.parse_args(argv)
     return args.func(args)

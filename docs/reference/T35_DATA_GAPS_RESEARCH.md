@@ -12,14 +12,26 @@ tables/reports with source and licence notes.
 
 **Built in this session (all on main in one commit, trailer `Model: deepseek-v4.1-flash`):**
 
+**Audit fix (2026-12-17, `fix-t35-datagaps`, verdict M-5388 on `4e232feb`):** exact-title wiki role
+classification with negative/golden tests; HC tenures relabelled as curated nflverse `games.csv` +
+interim overrides (not "exact"), relocation-normalised, interim/full-time hires split, retread rule
+and pre-1999 seed, Wikipedia cross-check; generic Wikipedia User-Agent; started proxy specialist
+exclusion and corrected numbers/wording; contract team-abbreviation map, single-team attribution note
+and corrected numbers; `data/history/LICENSES.md`; 14 offline tests in
+`tests/test_t35_data_gaps.py`. The upstream A3 `decision_targets` mid-season undercount predates this
+commit and is tracked separately (M-5388 F2).
+
 | Gap | Tool | Committed derived output | What it is |
 |---|---|---|---|
 | a. snapshot-origin entry seasons | `tools/t35_entry_seasons.py` (`build`, `resolve`) | `data/history/nfl_entry_seasons.csv` (8,769 real players, rookie 1996–2026) | real `rookie_season`/draft facts from nflverse `players` + `draft_picks` + cached rosters; snapshot resolver measures the replay proxy against reality |
-| b. own-position started metric | `tools/t35_started_proxy.py` (`build`) | `data/history/nfl_started_proxy_2015_2025.csv` (2,821 drafted players 2015–2025), `data/history/t35_started_proxy_by_round.csv` | P1 snap-share ≥50% of team side snaps at own position, ≥8 such REG games = started season; P2 own-position slot replay; calibrated against PFR `draft_picks.seasons_started` |
-| c. HC/coordinator/GM tenures & hire outcomes | `tools/t35_hc_tenures.py`, `tools/t35_wiki_staff.py` (`fetch`, `build`) | `data/history/nfl_hc_tenures_1999_2025.csv` (248 stints), `nfl_hc_team_seasons_1999_2025.csv` (904 team-seasons), `nfl_staff_2015_2025.csv` (1,409 role rows), `nfl_staff_tenures_2015_2025.csv` (550 stints) | HC stints/outcomes from cached nflverse `games.csv`; GM/HC/OC/DC observations from Wikipedia team-season `{{NFL final staff}}` tables with revision ids |
-| d. contracts / cash / cap | `tools/t35_contracts_cash.py` (`fetch`, `build`; pyarrow via `.venv`) | `data/history/nfl_team_cash_cap_2015_2025.csv` (352 team-seasons), `nfl_contracts_by_type_2015_2025.csv` (105 rows) | deduplicated OTC season_history cash/cap per team-season and contract-type/APY counts, validated against the official NFL cap; facility ledger explicitly not invented |
+| b. own-position started metric | `tools/t35_started_proxy.py` (`build`) | `data/history/nfl_started_proxy_2015_2025.csv` (2,821 drafted players 2015–2025), `data/history/t35_started_proxy_by_round.csv` | P1 snap-share ≥50% of team side snaps with the player's listed position, ≥8 such REG games = started season; P2 listed-position slot replay; calibrated against PFR `draft_picks.seasons_started` (K/P/LS excluded) |
+| c. HC/coordinator/GM tenures & hire outcomes | `tools/t35_hc_tenures.py`, `tools/t35_wiki_staff.py` (`fetch`, `build`) | `data/history/nfl_hc_tenures_1999_2025.csv` (254 stints), `nfl_hc_team_seasons_1999_2025.csv` (913 team-seasons), `nfl_hc_interim_overrides.csv` (10 curated mid-season changes), `nfl_hc_pre1999_seed.csv` (6 pre-1999 HC rows), `nfl_staff_2015_2025.csv` (1,399 role rows), `nfl_staff_tenures_2015_2025.csv` (550 stints) | HC stints/outcomes from cached nflverse `games.csv` + curated interim overrides (season-level games.csv columns are known stale for some in-season firings, so this is curated, not "exact"); GM/HC/OC/DC observations from Wikipedia team-season `{{NFL final staff}}` tables with revision ids and an `interim` flag |
+| d. contracts / cash / cap | `tools/t35_contracts_cash.py` (`fetch`, `build`; pyarrow via `.venv`) | `data/history/nfl_team_cash_cap_2015_2025.csv` (352 team-seasons), `nfl_contracts_by_type_2015_2025.csv` (106 rows) | deduplicated OTC season_history cash/cap per team-season (nicknames mapped to nflverse abbreviations, single-team attribution caveat) and contract-type/APY counts, validated against the official NFL cap; facility ledger explicitly not invented |
 
-Tests: `tests/test_t35_data_gaps.py` (9 offline synthetic-fixture tests; no network/DB/PC).
+Tests: `tests/test_t35_data_gaps.py` (14 offline synthetic-fixture/golden-snippet tests; no network/DB/PC).
+Licence/attribution notices: `data/history/LICENSES.md` (Wikipedia CC BY-SA 4.0 share-alike beside
+the staff CSVs; nflverse CC-BY-4.0 and PFR terms; OTC terms flagged, do not publish publicly without
+JR's ruling).
 Reports (git-ignored): `verify_output/t35/{entry_seasons,started_proxy,hc_tenures,wiki_staff,contracts_cash}.md`
 and matching JSON summaries.
 
@@ -38,7 +50,7 @@ and matching JSON summaries.
 | nflverse `depth_charts` | `…/download/depth_charts/depth_charts_<year>.parquet` (2001–2026) | sampled 2026-12-17 | nflverse-data CC-BY-4.0 (licensed release) | inventory only: schema changed in 2025 (`depth_team`/`formation`/`depth_position` → `dt`/`pos_rank`/`pos_slot`); not used in the primary metric |
 | nflverse `contracts` | `…/download/contracts/historical_contracts.parquet` (11,448,562 B; release `timestamp.json` last_updated `2026-12-17 02:01:34 EST`) | fetched 2026-12-17 | release says "Historical Contract Data from OverTheCap.com"; nflverse-data CC-BY-4.0, **OverTheCap terms assert ownership and prohibit systematic retrieval/redistribution without consent** (https://overthecap.com/terms-and-conditions) | cash/cap/contract aggregates; see licensing flag §4 |
 | NFL official salary cap | https://operations.nfl.com/calendar-events/nfl-free-agency/nfl-salary-cap | accessed 2026-12-17 (web search result; table 1994–2026) | NFL public reference page (no open licence; facts) | validation of OTC `cap_percent`-implied cap |
-| Wikipedia MediaWiki API | `https://en.wikipedia.org/w/api.php` (`action=query&prop=revisions&redirects=1`), article example https://en.wikipedia.org/wiki/2024_Kansas_City_Chiefs_season | fetched 2026-12-17, 352 pages in 9 batch requests (~0.5 s apart, named UA) | **CC BY-SA 4.0** (Wikimedia Terms of Use §7; https://foundation.wikimedia.org/wiki/Policy:Terms_of_Use); User-Agent policy and API etiquette followed | GM/HC/OC/DC staff observations by season, per-row revision id/timestamp/URL |
+| Wikipedia MediaWiki API | `https://en.wikipedia.org/w/api.php` (`action=query&prop=revisions&redirects=1`), article example https://en.wikipedia.org/wiki/2024_Kansas_City_Chiefs_season | fetched 2026-12-17, 352 pages in 9 batch requests (~0.5 s apart, generic UA `project-mu-t35-research/1.0 (offline research tool)`, overridable via `MU_WIKI_USER_AGENT`) | **CC BY-SA 4.0** (Wikimedia Terms of Use §7; https://foundation.wikimedia.org/wiki/Policy:Terms_of_Use); User-Agent policy and API etiquette followed; attribution/share-alike recorded in `data/history/LICENSES.md` | GM/HC/OC/DC staff observations by season, per-row revision id/timestamp/URL |
 | Pro-Football-Reference coach pages | https://www.pro-football-reference.com/coaches/ | probed 2026-12-17 | **HTTP 403 Cloudflare challenge** ("Just a moment...") to automated fetch; nflverse itself states PFR refuses automated fetches (`docs/done/REAL_NFL_HISTORY_PLAN.md`) | not usable directly; nflverse PFR releases are the usable proxy |
 | Good GM (almart.in) | http://almart.in/good-gm/data/release-manifest.json | manifest `2026-08-01-v30-deep-maturity`; source pull 2026-07-30; 190 GMs, 209 GM-team career rows, drafts 1980–2025 | **no licence stated** in the manifest/data page as fetched; not ingested | documented as external comparator for GM hire/quality pending licence clarity |
 | SportsDataverse data | `https://github.com/sportsdataverse/sportsdataverse-data` releases `espn_nfl_coach_tendencies` (2002–2026), `espn_nfl_coach_careers` (role always HC) | release 2026-09-29/30 | repo CC-BY-4.0 | independent ESPN-sourced HC tendencies/careers possible later; no coordinator histories |
@@ -109,35 +121,42 @@ weekly PFR snap counts (2012–2026; 2015–2025 cached).
 `nflverse_snap_counts_2015..2025.csv` files (264,775 REG rows, 6,315 players) and builds:
 
 - **P1 (primary):** for each team-game, a player's side snaps (`offense_snaps` or `defense_snaps`,
-  whichever he played) ÷ the team's maximum snaps on that side in that game ≥ **0.50** ⇒ he started that
-  game at his own position (the snap row carries his position). A season is started with **≥8** such
-  regular-season games. This is position-pure (own snap row) and threshold-simple.
-- **P2 (sensitivity):** own-position slot replay — rank players inside (`game_id`, team, side, exact
-  position code) by side snaps and count the top `SLOTS[position]` as starters when also ≥35% of team
-  side snaps (`SLOTS`: QB 1, RB/FB/HB 1, WR 2, TE 1, T 2, G 2, C 1, OL 1; DE 2, DT 2, NT 1, LB 3,
-  CB 2, FS 1, SS 1, S 1, OLB 2, ILB 2).
+  whichever he played) ÷ the team's maximum snaps on that side in that game ≥ **0.50** ⇒ he started
+  that game with his season-static listed position on the snap row (the proxy does not verify which
+  position he actually played in the game; "own-position" means his listed position, not a per-game
+  slot). A season is started with **≥8** such regular-season games. K, P and LS are excluded from the
+  calibration cohort (they have no offensive/defensive snap share and would read 0; 33 specialist
+  drafted rows excluded in 2015–2021); the proxy does not model special-teams starts.
+- **P2 (sensitivity):** listed-position slot replay — rank players inside (`game_id`, team, side,
+  exact position code) by side snaps and count the top `SLOTS[position]` as starters when also ≥35%
+  of team side snaps (`SLOTS`: QB 1, RB/FB/HB 1, WR 2, TE 1, T 2, G 2, C 1, OL 1; DE 2, DT 2, NT 1,
+  LB 3, CB 2, FS 1, SS 1, S 1, OLB 2, ILB 2).
 
-**Calibration against PFR's own `seasons_started`** (drafted classes 2015–2021, n=1,786, 1,625 with snap
-rows; target share by round from `draft_picks`, identical to the A6 target table):
+**Calibration against PFR's own `seasons_started`** (drafted classes 2015–2021 excluding K/P/LS,
+n=1,753, 1,615 with snap rows; target share by round from `draft_picks`, identical to the A6 target
+table):
 
 | Measure | P1 share ≥50% | P2 slot replay |
 |---|---:|---:|
-| exact season count | 69.0% | 69.8% |
-| within ±1 season | 91.1% | 91.4% |
-| mean target − proxy | −0.13 | +0.12 |
-| correlation | 0.944 | 0.942 |
+| exact season count | 69.4% | 70.2% |
+| within ±1 season | 91.9% | 92.2% |
+| mean target − proxy | −0.16 | +0.09 |
+| correlation | 0.950 | 0.947 |
 
-By round, target share with 2+ started seasons vs P1 vs P2: R1 84.8% / 87.0% / 84.3%; R2 64.7% / 69.6% /
-62.9%; R3 48.5% / 48.5% / 47.4%; R4 33.7% / 35.6% / 32.6%; R5 31.0% / 27.6% / 23.4%; R6 15.1% / 16.1% /
-14.0%; R7 10.9% / 10.9% / 9.0%. **P1 is within 4 points of target on every round** (P2 within 7).
-Committed: `data/history/nfl_started_proxy_2015_2025.csv` (per drafted player, target + P1/P2 proxy,
-started games, games with snap) and `data/history/t35_started_proxy_by_round.csv`.
+By round, target share with 2+ started seasons vs P1 vs P2: R1 84.8% / 87.0% / 84.3%; R2 65.0% / 70.0% /
+63.2%; R3 48.5% / 48.5% / 47.4%; R4 33.5% / 35.7% / 32.7%; R5 29.3% / 28.9% / 24.5%; R6 14.8% / 16.6% /
+14.4%; R7 9.4% / 11.4% / 9.4%. **P1 (and P2) is within 5 points of target on every round** (the
+largest gap is round 2 at 4.9 points). Committed: `data/history/nfl_started_proxy_2015_2025.csv`
+(per drafted player, target + P1/P2 proxy, started games, games with snap) and
+`data/history/t35_started_proxy_by_round.csv`.
 
-**Verdict.** Real derived metric with a stated residual: P1 is a snap-share definition, not literal
-depth-chart depth-1 (a 50%-snap platoon player counts; 162 of 1,786 drafted players have no snap row,
-mostly late-round/never-played). It replaces the coarse-group proxy for A6 comparability while keeping
-the target column so T-36 can show both. Depth charts remain an optional second source for 2015–2024
-(old schema) and 2025+ (new schema); the schema break is documented, not silently normalized.
+**Verdict.** Real derived metric with a stated residual: P1 is a snap-share definition using the
+season-static listed position, not literal depth-chart depth-1 or per-game position (a 50%-snap
+platoon player counts; 138 of 1,753 non-specialist drafted players have no snap row, mostly
+late-round/never-played; specialists K/P/LS are excluded). It replaces the coarse-group proxy for A6
+comparability while keeping the target column so T-36 can show both. Depth charts remain an optional
+second source for 2015–2024 (old schema) and 2025+ (new schema); the schema break is documented, not
+silently normalized.
 
 ---
 
@@ -149,38 +168,69 @@ and GM hires/tenures or hire-quality outcomes; PFR coach pages are 403; nflverse
 
 **Real datasets built.**
 
-1. **Head coaches (exact, offline).** `tools/t35_hc_tenures.py build` reads cached `games.csv`
-   1999–2025 and writes `nfl_hc_team_seasons_1999_2025.csv` (one row per season × team × coach with
-   games, W-L-T, first/last week, mid-season change flag; 904 rows) and
-   `nfl_hc_tenures_1999_2025.csv` (one row per contiguous team-coach stint; 248 stints, 173 coaches;
-   regular-season and playoff W-L, championships, start/end week, mid-season start/end, prior HC
-   stints, retread flag, tenure index, first-2-season win%, playoff seasons). The A3 cross-check
-   reproduces `data/tuning/decision_targets.json` between-season and mid-season change counts exactly
-   for every season 2015–2025 (`between_seasons_match: true`, `midseason_match: true`).
-   Headline numbers (hires 2000–2025 excluding the 1999 initial staff): **217 hires**, **75 retreads
-   (34.6%)**, 142 first-time HCs; median completed tenure 3.0 seasons; mean first-2-season win% 0.4195
-   retreads vs 0.4329 first-timers; mean stint length 3.0 vs 3.90 seasons.
+1. **Head coaches (curated nflverse `games.csv` + interim overrides).** `tools/t35_hc_tenures.py build`
+   reads cached `games.csv` 1999–2025 (teams normalised OAK→LV, SD→LAC, STL→LA) and applies
+   `data/history/nfl_hc_interim_overrides.csv` (10 curated mid-season HC changes, each with the source
+   team-season article oldid, because the games.csv coach columns are known stale for some in-season
+   firings). It writes `nfl_hc_team_seasons_1999_2025.csv` (one row per season × team × coach with
+   games, W-L-T, first/last week, mid-season change flag; 913 rows) and
+   `nfl_hc_tenures_1999_2025.csv` (one row per contiguous team-coach stint; 254 stints, 178 coaches;
+   regular-season and playoff W-L, championships, start/end week, mid-season start/end, appointment
+   type `full_time` / `interim` / `interim_converted`, `is_interim`, `hire_season`, `is_retread`,
+   prior qualifying HC stints, tenure index, first-2-season win%, playoff seasons). **This is a
+   curated, sourced reconstruction, not an "exact" live transaction feed.** Hires are reported two
+   ways (2000–2025 excluding the 1999 initial staff): **183 full-time hires** (12 of them converted
+   interims) and **41 interim appointments** (excluded from hires and retreads); 60 retread hires
+   (32.8%), 123 first-time; median completed tenure 3.0 seasons; mean first-2-season win% 0.4214
+   retreads vs 0.4437 first-timers; mean stint length 4.0 vs 4.15 seasons. Retread = a prior full-time
+   HC stint (including a converted interim), excluding interims of 6 games or fewer; pre-1999 HC
+   careers for Belichick, Schottenheimer, Capers, Gibbs and Shell are seeded from
+   `data/history/nfl_hc_pre1999_seed.csv`, and hires 2000–2005 carry `retread_window_complete=False`
+   (the 2006–2025-only retread share is 46/144 = 31.9%).
+   Mid-season HC changes 2015–2025: **3/3/1/2/2/3/2/3/3/3/2** (27 total; the raw games.csv columns
+   showed 18). The `decision_targets.json` mid-season target is computed from the same stale
+   games.csv coach columns and is therefore undercounted too — a **pre-existing A3 issue outside this
+   commit (M-5388 F2), tracked for a separate HANDOFF; T-36 must not rely on that mid-season target
+   as-is.** The tool's wiki-vs-games cross-check lists the 16 differing team-seasons in 2015–2025
+   (9 interims the games columns lack; 7 fired HCs the final-staff pages lack); after overrides the
+   remaining 7 are the pages' limitation below. Note `games.csv` spells "Jay Rosburg" (DEN 2022) while
+   Wikipedia has "Jerry Rosburg"; the override applies the Wikipedia name and the cross-check flags
+   the raw spelling.
 
 2. **Coordinators and GMs (public Wikipedia staff tables, CC BY-SA 4.0).**
    `tools/t35_wiki_staff.py fetch` queried the MediaWiki API for all 32 franchises × 2015–2025
-   (352 team-season pages, redirects=1, 9 batch calls, ~0.5 s spacing, named UA) and cached raw
-   wikitext (32,987,401 bytes) under git-ignored `data/history/.cache/wiki/wiki_staff_pages.json`
-   with revision ids/timestamps. `build` parses the `{{NFL final staff}}` template (and the one
-   article — 2015 Jets — that uses a `==Staff==` table) into `data/history/nfl_staff_2015_2025.csv`:
-   **1,409 role rows** across 352 team-seasons, each row carrying source article, revision id,
-   revision timestamp and `oldid` URL (CC BY-SA attribution). `nfl_staff_tenures_2015_2025.csv`
-   groups observations into **550 contiguous role stints** with prior-stint count, new-hire flag,
-   same-team OC/DC→HC internal promotion and prior HC experience.
+   (352 team-season pages, redirects=1, 9 batch calls, ~0.5 s spacing, generic User-Agent; no personal
+   handle in source — `MU_WIKI_USER_AGENT` can supply contact details) and cached raw wikitext
+   (32,987,401 bytes) under git-ignored `data/history/.cache/wiki/wiki_staff_pages.json` with revision
+   ids/timestamps. `build` parses the `{{NFL final staff}}` template (and the one article — 2015 Jets
+   — that uses a `==Staff==` table) with exact role-title tokens (so "director of football/head coach
+   administration", "head coach research specialist", "assistant to the general manager" and
+   "chief of staff/assistant to the general manager" are not classified as HC/GM) into
+   `data/history/nfl_staff_2015_2025.csv`: **1,399 role rows** across 352 team-seasons (GM 333,
+   HC 372, OC 349, DC 345), each row carrying source article, revision id, revision timestamp,
+   `oldid` URL (CC BY-SA attribution) and an `interim` boolean. `nfl_staff_tenures_2015_2025.csv`
+   groups observations into **550 contiguous role stints** with prior-stint count, new-hire flag
+   (interim stints excluded), same-team OC/DC→HC internal promotion and prior HC experience (prior
+   full-time HC inside the 2015–2025 window only, **left-censored**). Its HC set is unioned with the
+   cached games.csv HC set + interim overrides (7 extra HC rows from the final-staff gap) when
+   deriving tenures.
 
    Coverage per season (teams with a named role): HC **32/32 every season**; GM 29–31/32 (teams
-   without a GM title — e.g. Cincinnati lists no general manager; owner-run front offices); OC 28–32
+   without a GM title — e.g. Cincinnati lists no general manager; owner-run front offices); OC 29–32
    (a few clubs list no coordinator or list an interim inside position-coach lines); DC 29–32.
    Distinct names: GM 74, HC 104, OC 127, DC 109. New hires 2016–2025 (first observed season 2015 is
-   not counted as hires): **GM 50, HC 90, OC 150, DC 130**; HC retread share 23.3%, internal
-   OC/DC→HC promotion share 13.3%, OC→HC same-team/prior share 17.8%; completed HC stint median 2.0
-   seasons in-window (window truncates 2015 starts). These are **season-level observations**, not
-   mid-season date-stamped transactions; a coordinator fired/replaced mid-season is usually captured
-   only if the article lists both names under the coordinator role (limitation stated for T-36).
+   not counted as hires; interims excluded): **GM 44, HC 69, OC 137, DC 119**; interim stints
+   excluded from those counts: GM 5, HC 24, OC 14, DC 12. HC retread share 18.8% (censored to
+   2015+), internal OC/DC→HC promotion share 10.1%, OC→HC same-team/prior share 11.6%; completed HC
+   stint median 2.0 seasons in-window (window truncates 2015 starts). These are **season-level
+   observations**, not mid-season date-stamped transactions. **Limitation applies to HC and GM as
+   well as coordinators:** the page is the *final* staff, so a coordinator, HC or GM fired mid-season
+   is often missing or replaced only by the interim — 10 team-seasons in the audit's check (e.g.
+   BUF 2016 Rex Ryan, GB 2018 Mike McCarthy, DET 2020 Matt Patricia, LV 2021 Jon Gruden, CAR 2022
+   Matt Rhule, DEN 2022 Nathaniel Hackett, IND 2022 Frank Reich, JAX 2016/HOU 2020/WAS 2019 interim
+   patterns). The HC part is unioned with games.csv + overrides in `nfl_staff_tenures`; the
+   role-observation CSV remains the page listing. Co-coordinators are counted (MIN 2020–21,
+   NO 2022), reasonable but documented.
 
 3. **Hire-quality outcome proxies.** A real hire-quality metric does not exist publicly as an audited
    coach/GM value; PFR `w_av` is player-only. What is now datable from the built tables: tenure
@@ -191,10 +241,14 @@ and GM hires/tenures or hire-quality outcomes; PFR coach pages are 403; nflverse
    fetched, so it is documented and not ingested; a licence clarification from JR could turn it into a
    calibration comparator, not a gate.
 
-**Verdict.** HC tenures/outcomes and the A3 numbers are **real and exact**; coordinator/GM
-tenures are **real public-season observations** with attributed Wikipedia revisions and stated
-coverage gaps; **hire quality** is a **composite outcome proxy** (tenure/win%/retread/promotion), not
-a validated coach-value score — report it, do not gate on it until JR accepts the proxy definition.
+**Verdict.** HC tenures/outcomes are a **curated reconstruction** from the nflverse games.csv coach
+columns plus cited interim overrides (not an "exact" live transaction feed; games.csv misses some
+in-season firings and the A3 `decision_targets` mid-season target shares that undercount, pre-existing
+and tracked separately); **retread shares are defined on full-time hires with interims excluded and
+2000–2005 hires flagged for the left-censored window**. Coordinator/GM tenures are **real public
+season observations** with attributed Wikipedia revisions and stated coverage/final-staff gaps;
+**hire quality** is a **composite outcome proxy** (tenure/win%/retread/promotion), not a validated
+coach-value score — report it, do not gate on it until JR accepts the proxy definition.
 
 ---
 
@@ -212,25 +266,29 @@ terms (`year_signed`, `value`, `apy`, `guaranteed`, `apy_cap_pct`, inflated valu
 **Built.** `tools/t35_contracts_cash.py` (`fetch` downloads the parquet + timestamp to the git-ignored
 cache; `build` runs with `.venv/bin/python` because pyarrow is not in system Python):
 
-- flattens `season_history` for 2015–2025 and deduplicates on (season, team, player key), leaving
-  **27,839 unique player-team-seasons** (174,012 duplicate rows dropped; **0 conflicting keys** after
-  keying by player — duplicate rows in OTC's parquet repeat the same season values across contract
-  records);
+- flattens `season_history` for 2015–2025, maps OTC team nicknames to nflverse abbreviations
+  (`Redskins`/`Commanders`/`Washington` → WAS, `Rams` → LA, `Raiders` → LV, etc.; stable team key),
+  and deduplicates on (season, team, player key), leaving **27,839 unique player-team-seasons**
+  (174,012 duplicate rows dropped; **0 conflicting keys** after keying by player — duplicate rows in
+  OTC's parquet repeat the same season values across contract records). OTC's season_history puts
+  almost every player-season on one team (only 2 of 27,839 player-seasons appear on two teams in the
+  2015–2025 run): a traded player's cap sits with one club, dead money left on the old club is mostly
+  absent, and per-team cash-to-cap is noisy for trade-heavy clubs;
 - writes `data/history/nfl_team_cash_cap_2015_2025.csv` (352 team-seasons: players, `cap_musd`,
   `cash_musd`, `cash_to_cap`, median `implied_cap_musd = cap_number / cap_percent`,
   `official_cap_musd`, cap share of official cap, cash ratio to official cap);
 - writes `data/history/nfl_contracts_by_type_2015_2025.csv` (106 rows: `year_signed`, `contract_type`,
   n, total value, median APY, p90 APY, total guaranteed; Practice excluded from this summary) from
-  **28,380 deduplicated contract events** (2015–2025), including **811 Extension events** (by
-  season: 2015 62, 2016 81, 2017 65, 2018 70, 2019 94, 2020 63, 2021 56, 2022 63, 2023 65, 2024 94,
-  2025 98);
+  **28,380 non-Practice deduplicated contract events** (42,362 total including Practice; 2015–2025),
+  including **811 Extension events** (by season: 2015 62, 2016 81, 2017 65, 2018 70, 2019 94,
+  2020 63, 2021 56, 2022 63, 2023 65, 2024 94, 2025 98);
 - validates coverage against the NFL official cap (`OFFICIAL_CAP` in the tool from
-  operations.nfl.com): 2015–2025 implied cap (median of cap/cap_percent) is within ~1–4% of the
-  official cap each season (e.g. 2024 implied **$257.9M** vs official **$255.4M**; 2025 **$285.5M**
-  vs **$279.2M**), while summed team cap is **79–89%** of 32× the official cap — i.e. OTC's tracked
-  contracts cover most, not all, of the cap (missing practice-squad/off-roster/dead-money items);
-  mean team cash-to-cap is **1.11–1.28** across 2015–2025, consistent with cash front-loading vs the
-  cap accounting.
+  operations.nfl.com): 2015–2025 implied cap (median of cap/cap_percent) is within **~1–5%** of the
+  official cap each season (2020 is widest at **+4.8%**, $207.79M vs $198.2M; 2015 +3.5%; 2023 +1.1%;
+  2024 implied **$257.9M** vs official **$255.4M**; 2025 **$285.5M** vs **$279.2M**), while summed
+  team cap is **79–89%** of 32× the official cap — i.e. OTC's tracked contracts cover most, not all,
+  of the cap (missing practice-squad/off-roster/dead-money items); mean team cash-to-cap is
+  **1.07–1.28** across 2015–2025, consistent with cash front-loading vs the cap accounting.
 
 **What is real vs approximation.**
 
@@ -242,8 +300,9 @@ cache; `build` runs with `.venv/bin/python` because pyarrow is not in system Pyt
   ownership and prohibits systematic retrieval and redistribution of OTC content without written
   consent. The nflverse release republishes it under the nflverse-data repository's CC-BY-4.0 licence,
   and nflverse's own licensing note warns that some releases credit third parties. We keep the raw
-  parquet in git-ignored cache and commit only **derived aggregate tables** with attribution; if Mu
-  ever redistributes outside this repo, JR/legal should confirm the OTC terms position.
+  parquet in git-ignored cache and commit only **derived aggregate tables** with attribution; **do not
+  push this repository public or redistribute these aggregates outside the private repo without JR's
+  ruling on the OTC terms** (Q3 in the build plan; recorded in `data/history/LICENSES.md`).
 - **Facility ledger: no public dataset exists.** Stadium construction is lumpy public finance
   (subsidy trackers such as Good Jobs First's megadeals database and Brookings' stadium-deal papers),
   and team facility upgrades (weight rooms, practice complexes, HQ renovations) appear only as
@@ -259,8 +318,8 @@ cache; `build` runs with `.venv/bin/python` because pyarrow is not in system Pyt
 
 | T-36 need (P5_REPORT_READINESS) | Consume | Type |
 |---|---|---|
-| `owner_hiring` / `coaching_tree_hiring`: hire source, retread, coordinator→HC, GM/coordinator observations | `data/history/nfl_hc_tenures_1999_2025.csv`, `nfl_staff_2015_2025.csv`, `nfl_staff_tenures_2015_2025.csv` | real HC exact; coordinator/GM public observations; hire-quality proxies labelled as proxies |
-| `owner_spending`: real cash-to-cap | `data/history/nfl_team_cash_cap_2015_2025.csv` (team-season `cash_to_cap`, `cash_ratio_official`, coverage caveat); facility ledger marked unavailable/REPORT_ONLY | real OTC contract data (coverage ~80–90%, licensing flag) |
+| `owner_hiring` / `coaching_tree_hiring`: hire source, retread, coordinator→HC, GM/coordinator observations | `data/history/nfl_hc_tenures_1999_2025.csv`, `nfl_staff_2015_2025.csv`, `nfl_staff_tenures_2015_2025.csv` | curated HC reconstruction (games.csv + overrides; full-time hires vs interim appointments, retread rule); coordinator/GM public observations; hire-quality proxies labelled as proxies; do not use the A3 mid-season target as-is (pre-existing undercount) |
+| `owner_spending`: real cash-to-cap | `data/history/nfl_team_cash_cap_2015_2025.csv` (team-season `cash_to_cap`, `cash_ratio_official`, coverage caveat; stable abbreviation key; single-team attribution caveat) | real OTC contract data (coverage ~80–89%, licensing flag) |
 | `contracts_ambition` / `contracts_relationships`: FA band / extension counts context | `nfl_contracts_by_type_2015_2025.csv` (Extension counts, APY distribution) — **does not** contain FA offer accept/reject or holdout bands (no public offer log) | proxy/context only; D1/D2 remain open |
 | A6 `draft_by_round` real started target and snapshot-origin correction | `nfl_started_proxy_2015_2025.csv`, `t35_started_proxy_by_round.csv`, `nfl_entry_seasons.csv` + `tools.t35_entry_seasons resolve` | real derived proxy (calibrated) + real entry seasons |
 | A7 games appeared in (already built by M-5064) | unchanged: `nflverse_snap_counts_<season>` via `decision_targets.py`; this work uses the same cache and adds started metric | real |
@@ -277,16 +336,27 @@ bulk under `data/history/.cache/` (git-ignored).
    contracts release gives signed terms only. Remain REPORT_ONLY until a curated or derived proxy is
    accepted by JR.
 2. **Coordinator/GM mid-season timing** in Wikipedia team-season pages is season-level; the 2026
-   season pages are incomplete/absent as of 2026-12-17, so the staff table stops at 2025.
-3. **GM title coverage** is ~30/32 teams per season (real differences in how clubs name the role),
+   season pages are incomplete/absent as of 2026-12-17, so the staff table stops at 2025. The final
+   staff template also misses HCs fired mid-season (affects HC as well as OC/DC/GM); the HC tenure
+   table unions the Wikipedia HC set with games.csv + overrides, and docs state the gap.
+3. **HC tenures are curated, not exact**: nflverse games.csv coach columns are stale for some
+   in-season firings; 10 overrides supply the interim week ranges, 6 pre-1999 seed rows supply
+   left-censored retread history, 2000–2005 hires are flagged `retread_window_complete=False`, and
+   the A3 `decision_targets` mid-season target is undercounted for the same reason (pre-existing,
+   separate HANDOFF; T-36 must not rely on it as-is).
+4. **GM title coverage** is ~30/32 teams per season (real differences in how clubs name the role),
    not a parser failure; document the missing clubs or add a hand-kept override CSV.
-4. **Own-position started** is a snap-share/slot proxy rather than literal depth-chart depth-1; P1
-   matches PFR `seasons_started` within ±1 for 91% of drafted 2015–2021 players. A second source
-   (depth charts old/new schemas) is optional validation, not required.
-5. **Contracts** are OTC-derived aggregates with ~80–90% cap coverage and the OTC terms flag above;
-   `cash_paid` is not audited club cash.
-6. **No facility ledger** exists publicly; only a curated event proxy is feasible.
-7. **Entry-season linking** leaves 137 unmatched and 2 ambiguous snapshot players in PROTORUNC 2026
+5. **Own-position started** is a snap-share/slot proxy using the season-static listed position rather
+   than literal depth-chart depth-1 or per-game position; K/P/LS are excluded from calibration and
+   not modelled. P1 matches PFR `seasons_started` within ±1 for 91.9% of non-specialist drafted
+   2015–2021 players. A second source (depth charts old/new schemas) is optional validation, not
+   required.
+6. **Contracts** are OTC-derived aggregates with ~80–89% cap coverage, nickname-to-abbreviation
+   team keys, single-team season attribution (traded player's cap on one club, dead-money gap) and
+   the OTC terms flag above; `cash_paid` is not audited club cash. **Do not push public without JR's
+   ruling.**
+7. **No facility ledger** exists publicly; only a curated event proxy is feasible.
+8. **Entry-season linking** leaves 137 unmatched and 2 ambiguous snapshot players in PROTORUNC 2026
    (review list is in `verify_output/t35/entry_seasons_resolve.csv`); the tool never guesses.
 
 Decisions requested from JR are collected in `docs/not_started/T35_DATA_BUILD_PLAN.md` §7.
