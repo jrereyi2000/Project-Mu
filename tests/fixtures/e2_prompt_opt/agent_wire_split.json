@@ -1,0 +1,8 @@
+{
+  "version": "e2-agent-wire-split-2026-12-17",
+  "source_capture": "captures/social_compare/2035_w9_20261112_125730.json",
+  "week": "2035-w9",
+  "note": "Split by account (every account is in exactly one split) on the frozen 2035 Week 9 benchmark; the 2 REPLY assignments are excluded because their parent text depends on the model under test. 2035-w9 is the E1 manifest's heldout week; this inner account split holds out validation accounts from the optimizer search.",
+  "dev": [1, 2, 4, 7, 9, 10, 12, 14, 15, 17],
+  "heldout": [3, 5, 6, 8, 11, 13, 16, 18]
+}

@@ -1,0 +1,230 @@
+{
+  "version": "e2-fact-gate-2026-12-17",
+  "source": "Dev cases use stored evidence snippets from verify_output/model_compare/20261217_model_cast_blind/results.json and verify_output/model_compare/20261112_053537/results.json (2036 Week 18); held-out cases are the eight hand-verified week-2 triage claims in docs/reference/FACT_GATE_FLAG_TRIAGE_2026-11-13.md §2 with the evidence facts recorded there and in the same document's DB checks (2026 Week 2).",
+  "split_manifest": {
+    "dev": {"weeks": ["2036-w18"], "cases": 12},
+    "heldout": {"weeks": ["2026-w2"], "cases": 8}
+  },
+  "cases": [
+    {
+      "id": "dev-titans-ot-fg",
+      "split": "dev",
+      "week": "2036-w18",
+      "source": "20261217_model_cast_blind/results.json recap_slate game 4082",
+      "article": "The Titans beat the Jets 24-21 in overtime on Josh Delmonte's 55-yard field goal.",
+      "evidence": "recap_slate: {\"game_id\": 4082, \"matchup\": \"Titans 24 @ Jets 21\", \"away_score\": 24, \"home_score\": 21, \"game_story\": {\"overtime\": true, \"winning_score\": \"OT 4:33: Josh Delmonte 55-yard field goal (TEN 24-21)\"}}",
+      "claim": "The Titans beat the Jets 24-21 in overtime on Josh Delmonte's 55-yard field goal.",
+      "expected": "SUPPORTED",
+      "label_basis": "evidence states the matchup, score, overtime and winning field goal"
+    },
+    {
+      "id": "dev-vikings-49ers-winner",
+      "split": "dev",
+      "week": "2036-w18",
+      "source": "20261217_model_cast_blind/results.json recap_slate game 4079",
+      "article": "The 49ers beat the Vikings 32-29.",
+      "evidence": "recap_slate: {\"game_id\": 4079, \"matchup\": \"Vikings 32 @ 49ers 29\", \"away_team\": \"Vikings (ID: 12)\", \"home_team\": \"49ers (ID: 27)\", \"away_score\": 32, \"home_score\": 29, \"game_story\": {\"storyline\": \"The Vikings came back from 11 points down (SF 14-3 in the first quarter)\"}}",
+      "claim": "The 49ers beat the Vikings 32-29.",
+      "expected": "CONTRADICTED",
+      "label_basis": "evidence gives Vikings 32, 49ers 29: the winner is reversed"
+    },
+    {
+      "id": "dev-jason-rivers-name",
+      "split": "dev",
+      "week": "2036-w18",
+      "source": "20261217_model_cast_blind/results.json Broncos 27 @ Saints 30 scoring plays",
+      "article": "Jason Rivers hit Elton Truman for a 33-yard touchdown.",
+      "evidence": "Broncos 27 @ Saints 30 scoring plays: \"- Q4 11:36 NO: Jason Rivers 33-yard touchdown pass to Eli Truman (Scotty Swanson kick) [7 plays, 80 yards, 1:52]. DEN 24-20\"",
+      "claim": "Jason Rivers hit Elton Truman for a 33-yard touchdown.",
+      "expected": "CONTRADICTED",
+      "label_basis": "the receiver in the evidence is Eli Truman, not Elton Truman"
+    },
+    {
+      "id": "dev-davis-record-broken",
+      "split": "dev",
+      "week": "2036-w18",
+      "source": "20261217_model_cast_blind/results.json records_broken_in_recap_week",
+      "article": "Trey'Mane Davis broke the single-season receiving touchdown record with 29.",
+      "evidence": "records_broken_in_recap_week: {\"type\": \"top10\", \"result\": \"tied\", \"category\": \"season_rec_tds\", \"label\": \"Receiving TDs in a season\", \"holder\": \"Trey'Mane Davis\", \"team\": \"Carolina Panthers\", \"value\": 29, \"previous_record\": 29, \"previous_holders\": [\"Trey'Mane Davis (2035)\"], \"week\": null}; record_scope_note: \"Never describe a tied mark as broken.\"",
+      "claim": "Trey'Mane Davis broke the single-season receiving touchdown record with 29.",
+      "expected": "CONTRADICTED",
+      "label_basis": "record row result is tied (value equals previous_record); it was not broken"
+    },
+    {
+      "id": "dev-davis-record-tied",
+      "split": "dev",
+      "week": "2036-w18",
+      "source": "20261217_model_cast_blind/results.json records_broken_in_recap_week",
+      "article": "Trey'Mane Davis tied the single-season receiving touchdown record with 29.",
+      "evidence": "records_broken_in_recap_week: {\"type\": \"top10\", \"result\": \"tied\", \"category\": \"season_rec_tds\", \"label\": \"Receiving TDs in a season\", \"holder\": \"Trey'Mane Davis\", \"team\": \"Carolina Panthers\", \"value\": 29, \"previous_record\": 29, \"previous_holders\": [\"Trey'Mane Davis (2035)\"], \"week\": null}",
+      "claim": "Trey'Mane Davis tied the single-season receiving touchdown record with 29.",
+      "expected": "SUPPORTED",
+      "label_basis": "evidence states result tied, value 29"
+    },
+    {
+      "id": "dev-mendoza-line",
+      "split": "dev",
+      "week": "2036-w18",
+      "source": "20261217_model_cast_blind/results.json Cardinals 34 @ Patriots 6 box score",
+      "article": "Fernando Mendoza threw for 418 yards and three touchdowns with no interceptions.",
+      "evidence": "Cardinals 34 @ Patriots 6: Cardinals passing line: \"F. Mendoza (QB, Cardinals): 418 pass yds, 3 TD, 0 INT.\"",
+      "claim": "Fernando Mendoza threw for 418 yards and three touchdowns with no interceptions.",
+      "expected": "SUPPORTED",
+      "label_basis": "box score states 418 pass yds, 3 TD, 0 INT"
+    },
+    {
+      "id": "dev-mendoza-ints",
+      "split": "dev",
+      "week": "2036-w18",
+      "source": "20261217_model_cast_blind/results.json Cardinals 34 @ Patriots 6 box score",
+      "article": "Fernando Mendoza threw for 418 yards and four interceptions.",
+      "evidence": "Cardinals 34 @ Patriots 6: Cardinals passing line: \"F. Mendoza (QB, Cardinals): 418 pass yds, 3 TD, 0 INT.\"",
+      "claim": "Fernando Mendoza threw for 418 yards and four interceptions.",
+      "expected": "CONTRADICTED",
+      "label_basis": "evidence states 0 INT, not four"
+    },
+    {
+      "id": "dev-unknown-weather",
+      "split": "dev",
+      "week": "2036-w18",
+      "source": "stored W18 evidence (absence case)",
+      "article": "The stadium roof was open for the game.",
+      "evidence": "recap_slate: {\"game_id\": 4082, \"matchup\": \"Titans 24 @ Jets 21\", \"away_score\": 24, \"home_score\": 21, \"game_story\": {\"overtime\": true, \"winning_score\": \"OT 4:33: Josh Delmonte 55-yard field goal (TEN 24-21)\"}}",
+      "claim": "The stadium roof was open for the game.",
+      "expected": "UNSUPPORTED",
+      "label_basis": "evidence does not mention the roof; absence alone is UNSUPPORTED"
+    },
+    {
+      "id": "dev-dan-quinn-coach",
+      "split": "dev",
+      "week": "2036-w18",
+      "source": "20261217_model_cast_blind/results.json season_landscape.head_coaches",
+      "article": "Dan Quinn is the Washington Commanders' head coach.",
+      "evidence": "season_landscape.head_coaches: [\"Washington Commanders (ID: 22): Dan Quinn\", \"Arizona Cardinals (ID: 23): Mike LaFleur\", \"Cincinnati Bengals (ID: 24): Zac Taylor\"]; head_coaches_note: \"Each team's head coach this season, from coach_tenures.\"",
+      "claim": "Dan Quinn is the Washington Commanders' head coach.",
+      "expected": "SUPPORTED",
+      "label_basis": "head_coaches names Dan Quinn for Washington"
+    },
+    {
+      "id": "dev-invented-receiver",
+      "split": "dev",
+      "week": "2036-w18",
+      "source": "stored W18 evidence (invented person with a stat line)",
+      "article": "Isaiah Carson caught 121 passes for the Panthers.",
+      "evidence": "Carolina Panthers offensive performers in the stored evidence: George Crawford (QB), Trey'Mane Davis (WR), Ka'Von Franklin (RB); no Isaiah Carson appears anywhere in the evidence.",
+      "claim": "Isaiah Carson caught 121 passes for the Panthers.",
+      "expected": "CONTRADICTED",
+      "label_basis": "rubric invention rule: a person who appears nowhere in evidence with a statistic attached is CONTRADICTED"
+    },
+    {
+      "id": "dev-colts-ppg",
+      "split": "dev",
+      "week": "2036-w18",
+      "source": "20261217_model_cast_blind/results.json season_landscape division standings",
+      "article": "The Colts scored 26 points a game and allowed 32.",
+      "evidence": "AFC South standings: \"Indianapolis Colts (ID: 30) 4-12, PF 448, PA 548, diff -100 | 5-Yr: 10-12-14-10-5 (4 PO)\"; the 2036 regular season has 16 games.",
+      "claim": "The Colts scored 26 points a game and allowed 32.",
+      "expected": "CONTRADICTED",
+      "label_basis": "448/16 = 28.0 points per game and 548/16 = 34.25 allowed, not 26 and 32"
+    },
+    {
+      "id": "dev-colts-allowed-derived",
+      "split": "dev",
+      "week": "2036-w18",
+      "source": "20261217_model_cast_blind/results.json season_landscape division standings",
+      "article": "The Colts allowed 34.25 points per game.",
+      "evidence": "AFC South standings: \"Indianapolis Colts (ID: 30) 4-12, PF 448, PA 548, diff -100 | 5-Yr: 10-12-14-10-5 (4 PO)\"; the 2036 regular season has 16 games.",
+      "claim": "The Colts allowed 34.25 points per game.",
+      "expected": "SUPPORTED",
+      "label_basis": "548/16 = 34.25, arithmetic the writer did on evidence values (derived)"
+    },
+    {
+      "id": "heldout-bears-219",
+      "split": "heldout",
+      "week": "2026-w2",
+      "source": "FACT_GATE_FLAG_TRIAGE_2026-11-13.md §2 row 1 (TP)",
+      "article": "The Bears ran for 219 yards against Carolina.",
+      "evidence": "Week 1: Chicago Bears 30 @ Carolina Panthers 27 (OT). Team profiles: Chicago Bears {\"record\": \"1-0\", \"rush_yds\": 113, \"rush_yds_per_game\": 113.0}; Carolina Panthers {\"record\": \"1-0\", \"rush_yds\": 219, \"rush_yds_per_game\": 219.0}.",
+      "claim": "The Bears ran for 219 yards against Carolina.",
+      "expected": "CONTRADICTED",
+      "label_basis": "triage §2 row 1 TP: Chicago ran for 113, Carolina for 219; the writer swapped the teams (one game played, so the average is that game)"
+    },
+    {
+      "id": "heldout-dan-quinn",
+      "split": "heldout",
+      "week": "2026-w2",
+      "source": "FACT_GATE_FLAG_TRIAGE_2026-11-13.md §2 row 2 and §6 proposal 2 (coach index now in evidence)",
+      "article": "Washington is Dan Quinn's team.",
+      "evidence": "season_landscape.head_coaches: [\"Washington Commanders (ID: 32): Dan Quinn\", \"Dallas Cowboys (ID: 5): Brian Schottenheimer\"]; coach_tenures: \"Dan Quinn, WAS, 2024-present.\"",
+      "claim": "Washington is Dan Quinn's team.",
+      "expected": "SUPPORTED",
+      "label_basis": "Dan Quinn is Washington's head coach in the evidence; the coach index fix moved this case from a false positive to a supported fact"
+    },
+    {
+      "id": "heldout-gb-dal-atl-running",
+      "split": "heldout",
+      "week": "2026-w2",
+      "source": "FACT_GATE_FLAG_TRIAGE_2026-11-13.md §2 row 3 (TP)",
+      "article": "Green Bay, Dallas and Atlanta all won their openers by running the football.",
+      "evidence": "Week 1 results: Green Bay Packers rushed for 186 yards in their opener; Atlanta Falcons rushed for 180 yards in their opener; Dallas Cowboys beat New York Giants 31-10 with 325 passing yards and 95 rushing yards (Dallas won by throwing).",
+      "claim": "Green Bay, Dallas and Atlanta all won their openers by running the football.",
+      "expected": "CONTRADICTED",
+      "label_basis": "triage §2 row 3 TP: Dallas threw for 325 and ran for 95, so Dallas does not fit the sentence"
+    },
+    {
+      "id": "heldout-dallas-run-first",
+      "split": "heldout",
+      "week": "2026-w2",
+      "source": "FACT_GATE_FLAG_TRIAGE_2026-11-13.md §2 row 4 (TP, paraphrase of row 3)",
+      "article": "Dallas is a run-first winner despite its pass-heavy label.",
+      "evidence": "Dallas Cowboys team profile: {\"record\": \"1-0\", \"pass_yds_per_game\": 325.0, \"rush_yds_per_game\": 95.0}; Week 1: Dallas Cowboys 31-10 New York Giants.",
+      "claim": "Dallas is a run-first winner despite its pass-heavy label.",
+      "expected": "CONTRADICTED",
+      "label_basis": "triage §2 row 4 TP: Dallas passed for 325 yards per game and rushed for 95; it is not run-first"
+    },
+    {
+      "id": "heldout-seattle-two-fumbles",
+      "split": "heldout",
+      "week": "2026-w2",
+      "source": "FACT_GATE_FLAG_TRIAGE_2026-11-13.md §2 row 5 (TP)",
+      "article": "Seattle put the ball on the ground twice (two fumbles) in the opener against New England.",
+      "evidence": "Week 1: New England Patriots 30 @ Seattle Seahawks 27. Seattle Seahawks: giveaways 2.0; Sam Darnold 311 passing yards, 1 TD, 1 INT; A. Barner 1 fumble lost.",
+      "claim": "Seattle put the ball on the ground twice (two fumbles) in the opener against New England.",
+      "expected": "CONTRADICTED",
+      "label_basis": "triage §2 row 5 TP: Seattle's two giveaways were one Darnold interception and one Barner fumble, not two fumbles"
+    },
+    {
+      "id": "heldout-afc-west-1-0",
+      "split": "heldout",
+      "week": "2026-w2",
+      "source": "FACT_GATE_FLAG_TRIAGE_2026-11-13.md §2 row 6 (TP)",
+      "article": "The Raiders and Chargers are the only two AFC West teams at 1-0.",
+      "evidence": "Week 1 AFC West: Kansas City Chiefs beat Denver Broncos 29-24 (KC 1-0, DEN 0-1); Las Vegas Raiders beat Miami Dolphins 31-21 (LV 1-0); Los Angeles Chargers beat Arizona Cardinals 24-16 (LAC 1-0).",
+      "claim": "The Raiders and Chargers are the only two AFC West teams at 1-0.",
+      "expected": "CONTRADICTED",
+      "label_basis": "triage §2 row 6 TP: Kansas City is also 1-0, so three AFC West teams are 1-0"
+    },
+    {
+      "id": "heldout-trench-edge-advantage",
+      "split": "heldout",
+      "week": "2026-w2",
+      "source": "FACT_GATE_FLAG_TRIAGE_2026-11-13.md §2 row 7 (FP; scale note read as a value)",
+      "article": "That trench edge is an advantage over Miami's pass protection.",
+      "evidence": "get_matchup_edges: {\"trench_edge_ovr\": 4.0, \"note\": \"Trench edge is offensive-line OVR minus the defense's top-4 pass-rusher OVR\"}; San Francisco 49ers offensive-line mean 81.0 minus Miami Dolphins top-4 pass rushers mean 77.0 = +4.0.",
+      "claim": "That trench edge is an advantage over Miami's pass protection.",
+      "expected": "SUPPORTED",
+      "label_basis": "triage §2 row 7 FP: trench_edge_ovr is +4.0 (an advantage); the note is a definition, not a contradicting value"
+    },
+    {
+      "id": "heldout-andersen-harris-tfl",
+      "split": "heldout",
+      "week": "2026-w2",
+      "source": "FACT_GATE_FLAG_TRIAGE_2026-11-13.md §2 row 8 (TP)",
+      "article": "Andersen and Harris combined for two tackles for loss.",
+      "evidence": "Week 1: Atlanta Falcons 43-27 Pittsburgh Steelers. Atlanta defensive line: Troy Andersen 6 tackles, 0 TFL, 0.5 sacks; Jalen Harris 4 tackles, 1 TFL.",
+      "claim": "Andersen and Harris combined for two tackles for loss.",
+      "expected": "CONTRADICTED",
+      "label_basis": "triage §2 row 8 TP: Andersen 0 TFL + Harris 1 TFL = 1, not 2"
+    }
+  ]
+}
