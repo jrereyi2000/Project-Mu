@@ -443,8 +443,8 @@ No unit edits `docs/in_progress/PORTRAIT_PIPELINE_PLAN.md`, `OPEN_DECISIONS.md`,
 
 | Unit | Wave | Branch | Worktree | Result | Merge |
 |---|---|---|---|---|---|
-| U1 year-keyed season store + migration | 1 | seasonal-u1 | .claude/worktrees/seasonal-u1 | pending | — |
-| U2 pure seasonal planner + context | 1 | seasonal-u2 | .claude/worktrees/seasonal-u2 | pending | — |
+| U1 year-keyed season store + migration | 1 | seasonal-u1 | .claude/worktrees/seasonal-u1 | merged (152 passed) | a239bf7c |
+| U2 pure seasonal planner + context | 1 | seasonal-u2 | .claude/worktrees/seasonal-u2 | merged (36 passed; 107 with U1 on main) | 903eaaff |
 | U3 seasonal prompts + backends | 2 | seasonal-u3 | .claude/worktrees/seasonal-u3 | pending | — |
 | U4 runner + review + CLI | 2 | seasonal-u4 | .claude/worktrees/seasonal-u4 | pending | — |
 | U5 seasonal DDS install + pack source | 3 | seasonal-u5 | .claude/worktrees/seasonal-u5 | pending | — |
