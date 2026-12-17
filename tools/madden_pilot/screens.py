@@ -395,6 +395,70 @@ def nearest_screens(frame, catalog, top=3):
     return ranked if top is None else ranked[:max(0, int(top))]
 
 
+def match_report(frame, catalog):
+    """Every screen's evidence score as ``observe.Candidate`` rows, best first.
+
+    Additive, diagnostic layer beside ``classify`` (which stays the sole guard decision).
+    Each screen is scored by its best reading (primary or ``also``): matched required words
+    divide by required words, and any hit from the screen's ``none`` list forces the score to
+    0. ``source`` is ``"primary"`` for the screen's own reading, ``"also"`` for an ``also``
+    reading, or ``"unknown_signature"`` for a matched known-unknown entry. Ties keep catalog
+    order; matching known-unknown signatures follow the screens in catalog order.
+    """
+    from tools.madden_pilot.observe import Candidate
+
+    ranked: list[tuple[float, int, Candidate]] = []
+    order = 0
+    for name, spec in catalog.get("screens", {}).items():
+        blocked = any(_required(frame, w) for w in spec.get("none", []))
+        best = None
+        best_source = "primary"
+        readings = [("primary", spec)] + [("also", r) for r in (spec.get("also") or [])]
+        for source, reading in readings:
+            all_words = list(reading.get("all") or [])
+            anys = list(reading.get("any") or [])
+            required = len(all_words) + (1 if anys else 0)
+            if not required:
+                continue
+            matched = [w for w in all_words if _required(frame, w)]
+            hit_any = [w for w in anys if _required(frame, w)]
+            missed = [w for w in all_words if w not in matched]
+            if anys and not hit_any:
+                missed += anys
+            got = len(matched) + (1 if hit_any else 0)
+            score = got / required
+            if best is None or score > best[0]:
+                best = (score, matched + hit_any[:1], missed)
+                best_source = source
+        if best is None:
+            continue
+        score, matched, missed = best
+        if blocked:
+            score = 0.0
+        candidate = Candidate(screen=name, score=round(float(score), 4),
+                              matched=tuple(str(w) for w in matched),
+                              missing=tuple(str(w) for w in missed),
+                              source=best_source)
+        ranked.append((candidate.score, order, candidate))
+        order += 1
+    for name, entry in (catalog.get("unknowns") or {}).items():
+        if isinstance(entry, dict) and entry.get("blank"):
+            hit = not frame.words and not any(str(line).strip() for line in frame.lines)
+        elif isinstance(entry, dict):
+            hit = matches(frame, entry)
+        else:
+            hit = False
+        if not hit:
+            continue
+        words = tuple(str(w) for w in (entry.get("all") or []) + (entry.get("any") or []))
+        candidate = Candidate(screen=str(name), score=1.0, matched=words, missing=(),
+                              source="unknown_signature")
+        ranked.append((candidate.score, order, candidate))
+        order += 1
+    ranked.sort(key=lambda item: (-item[0], item[1]))
+    return [item[2] for item in ranked]
+
+
 def unknown_signature(frame, catalog):
     """`(name, entry)` for the catalogued known-unknown this UNKNOWN frame matches, else `(None, None)`.
 

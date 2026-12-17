@@ -137,7 +137,8 @@ def build_labels(pilot_root: str | Path | None = None,
                 selected = None
         labels.append({"png": str(png), "source": "catalog", "screen": screen,
                        "kind": KIND_BY_SCREEN[screen], "options": options,
-                       "selected": selected, "layout": None})
+                       "selected": selected, "layout": None,
+                       "novel": None, "hazards": [], "recovery": None})
 
     presentation = Path(presentation_path or DEFAULT_PRESENTATION)
     if presentation.exists():
@@ -156,11 +157,14 @@ def build_labels(pilot_root: str | Path | None = None,
             labels.append({
                 "png": _resolve(png),
                 "source": "presentation",
-                "screen": None,
+                "screen": entry.get("screen"),
                 "kind": str(entry.get("kind") or "gameplay"),
                 "options": [str(option) for option in (entry.get("options") or [])],
                 "selected": entry.get("selected"),
                 "layout": entry.get("layout"),
+                "novel": entry.get("novel"),
+                "hazards": [str(h) for h in (entry.get("hazards") or [])],
+                "recovery": entry.get("recovery"),
             })
     return labels
 
@@ -184,7 +188,10 @@ def load_labels(path: str | Path) -> list[dict]:
                     "kind": str(entry.get("kind") or "other"),
                     "options": [str(option) for option in (entry.get("options") or [])],
                     "selected": entry.get("selected"),
-                    "layout": entry.get("layout")})
+                    "layout": entry.get("layout"),
+                    "novel": entry.get("novel"),
+                    "hazards": [str(h) for h in (entry.get("hazards") or [])],
+                    "recovery": entry.get("recovery")})
     return out
 
 
@@ -250,6 +257,7 @@ def score_frames(per: list[tuple[dict, Any, str | None]]) -> dict:
         "selected_acc": mean(selected),
         "layout_acc": mean(layouts),
         "median_s": statistics.median(times) if times else None,
+        "p50_s": statistics.median(times) if times else None,
         "p95_s": _p95(times),
     }
     parts = [value for value in (scores["kind_acc"], scores["options_recall"],
@@ -325,12 +333,18 @@ def bench(models: list[str], labels: list[dict], *,
           layout_fn: Callable[..., str | None] | None = None,
           vram_fn: Callable[[str], float | None] | None = None,
           timeout: float = 30.0, budget_gb: float = DEFAULT_BUDGET_GB,
-          choice: dict | None = None) -> dict:
+          choice: dict | None = None, task: str = "screen",
+          probe_fn: Callable[..., Any] | None = None) -> dict:
     """Run every model over the labels and return scores plus the live/heavy picks.
 
     ``describe_fn``, ``layout_fn`` and ``vram_fn`` are injection points for offline tests. No
-    files are written here; ``main`` writes the report.
+    files are written here; ``main`` writes the report. ``task="recovery"`` (or a supplied
+    ``probe_fn``) routes to :func:`bench_structured` for the structured proposal labels.
     """
+    if task == "recovery" or probe_fn is not None:
+        return bench_structured(models, labels, task=task, probe_fn=probe_fn,
+                                vram_fn=vram_fn, timeout=timeout, budget_gb=budget_gb,
+                                choice=choice)
     describe_fn = describe_fn or vision.describe
     layout_fn = layout_fn or describe_layout
     current_choice = choice if choice is not None else vision.read_vision_choice()
@@ -391,6 +405,200 @@ def bench(models: list[str], labels: list[dict], *,
     return result
 
 
+# --------------------------------------------------------------------------- structured bench
+TASKS = ("screen", "recovery")
+
+
+def _nested(result: Any, *names: str) -> Any:
+    value = result
+    for name in names:
+        value = _field(value, name)
+        if value is None:
+            return None
+    return value
+
+
+def _norm_str(value: Any) -> str:
+    return _normalise(value)
+
+
+def _hazard_hit(expected: str, got: list) -> bool:
+    want = _norm_str(expected)
+    return bool(want) and any(want in _norm_str(value) or _norm_str(value) in want
+                              for value in got or [])
+
+
+def score_structured_frames(per: list[tuple[dict, Any]]) -> dict:
+    """Score structured proposal results against labels (screen/recovery/hazard/novel fields).
+
+    ``per`` is aligned ``(label, result)`` pairs where ``result`` may be a ``VLMResult``, a
+    ``FrameProposal``, a dict, or None. Reports accuracy, p50/p95 latency, token averages and
+    cost; a result carrying ``error`` counts as failed for that frame.
+    """
+    screens, recoveries, kinds, hazards, recalls, selected, times = [], [], [], [], [], [], []
+    in_tokens, out_tokens, costs = [], [], []
+    failed = 0
+    for label, result in per:
+        if result is None or _field(result, "error"):
+            failed += 1
+        proposal = _field(result, "proposal") if _field(result, "proposal") is not None else result
+        got_screen = _field(proposal, "screen") if proposal is not None else None
+        if not got_screen and proposal is not None:
+            got_screen = _field(proposal, "screen_name")
+        if label.get("screen"):
+            screens.append(_norm_str(got_screen) == _norm_str(label.get("screen"))
+                           if got_screen else False)
+        if label.get("recovery"):
+            got_recovery = _field(proposal, "recovery") if proposal is not None else None
+            recoveries.append(bool(got_recovery) and
+                              _norm_str(got_recovery) == _norm_str(label.get("recovery")))
+        got_kind = _nested(proposal, "novel", "kind") if proposal is not None else None
+        if not got_kind and proposal is not None:
+            got_kind = _field(proposal, "kind")
+        if label.get("kind"):
+            kinds.append(bool(got_kind) and _norm_str(got_kind) == _norm_str(label.get("kind")))
+        expected_hazards = label.get("hazards") or []
+        if expected_hazards:
+            got_hazards = (_nested(proposal, "novel", "hazards") or []) if proposal is not None else []
+            if isinstance(got_hazards, str):
+                got_hazards = [got_hazards]
+            hazards.append(sum(1 for hazard in expected_hazards
+                               if _hazard_hit(hazard, list(got_hazards))) / len(expected_hazards))
+        expected_options = label.get("options") or []
+        if expected_options:
+            got_options = _field(proposal, "options") or () if proposal is not None else ()
+            got_labels = [str(item.get("label") if isinstance(item, dict) else item)
+                          for item in got_options]
+            recalls.append(sum(1 for option in expected_options
+                               if _option_hit(option, got_labels)) / len(expected_options))
+        expected_selected = label.get("selected")
+        if expected_selected:
+            got_selected = _field(proposal, "selected") if proposal is not None else None
+            selected.append(bool(got_selected) and
+                            _norm_str(got_selected) == _norm_str(expected_selected))
+        seconds = _field(result, "seconds")
+        if seconds is not None:
+            times.append(float(seconds))
+        tok_in = _field(result, "input_tokens")
+        tok_out = _field(result, "output_tokens")
+        if tok_in is not None:
+            in_tokens.append(float(tok_in))
+        if tok_out is not None:
+            out_tokens.append(float(tok_out))
+        cost = _field(result, "cost_usd")
+        if cost is not None:
+            costs.append(float(cost))
+
+    def mean(values: list) -> float | None:
+        return sum(values) / len(values) if values else None
+
+    scores = {
+        "frames": len(per) - failed,
+        "failed": failed,
+        "screen_acc": mean(screens),
+        "recovery_acc": mean(recoveries),
+        "kind_acc": mean(kinds),
+        "hazard_recall": mean(hazards),
+        "options_recall": mean(recalls),
+        "selected_acc": mean(selected),
+        "median_s": statistics.median(times) if times else None,
+        "p50_s": statistics.median(times) if times else None,
+        "p95_s": _p95(times),
+        "input_tokens_avg": mean(in_tokens),
+        "output_tokens_avg": mean(out_tokens),
+        "cost_usd": sum(costs) if costs else None,
+    }
+    parts = [value for value in (scores["screen_acc"], scores["recovery_acc"],
+                                 scores["hazard_recall"], scores["kind_acc"])
+             if value is not None]
+    scores["composite"] = mean(parts) if parts else 0.0
+    return scores
+
+
+def _live_structured_probe(label: dict, *, model: str, task: str, timeout: float) -> Any:
+    """Default live probe for ``bench_structured``: one budgeted structured VLM call."""
+    from tools.madden_pilot.vlm_schema import FrameQuery, VLMAdapter
+
+    query = FrameQuery(
+        task="propose_recovery" if task == "recovery" else "classify_frame",
+        known_screens=tuple(label.get("known_screens") or
+                            ([label["screen"]] if label.get("screen") else ())),
+        expected_next=tuple(label.get("expected_next") or ()),
+        ocr_lines=tuple(label.get("ocr_lines") or ()),
+        context={"frame_id": label.get("png"), "bench_task": task,
+                 "expected_screen": label.get("screen")},
+        crops=tuple(label.get("crops") or ()),
+    )
+    adapter = VLMAdapter(backend=model, timeout_s=timeout)
+    return adapter.describe(query, label["png"], label.get("crop_pngs"))
+
+
+def bench_structured(models: list[str], labels: list[dict], *, task: str = "screen",
+                     probe_fn: Callable[..., Any] | None = None,
+                     vram_fn: Callable[[str], float | None] | None = None,
+                     timeout: float = 30.0, budget_gb: float = DEFAULT_BUDGET_GB,
+                     choice: dict | None = None) -> dict:
+    """Structured VLM bench for ``--task screen|recovery`` (offline via ``probe_fn``)."""
+    if task not in TASKS:
+        raise ValueError(f"unknown bench task {task!r} (expected one of {TASKS})")
+    probe_fn = probe_fn or _live_structured_probe
+    current_choice = choice if choice is not None else vision.read_vision_choice()
+    scores: dict[str, dict] = {}
+    for model in models:
+        per: list[tuple[dict, Any]] = []
+        last_error = None
+        for label in labels:
+            try:
+                result = probe_fn(label, model=model, task=task, timeout=timeout)
+            except (vision.VisionUnavailable, ValueError) as exc:
+                last_error = f"{type(exc).__name__}: {exc}"
+                result = None
+            per.append((label, result))
+        entry = score_structured_frames(per)
+        if vram_fn is not None:
+            entry["vram_gb"] = vram_fn(model)
+        else:
+            entry["vram_gb"] = None
+        if task == "recovery" and entry.get("recovery_acc") is not None:
+            entry["task_acc"] = entry["recovery_acc"]
+        else:
+            entry["task_acc"] = entry.get("screen_acc")
+        if per and entry["frames"] == 0:
+            entry["status"] = "no vision"
+            if last_error:
+                entry["note"] = last_error
+        elif entry["failed"]:
+            entry["status"] = "ok"
+            entry["note"] = f"{entry['failed']} frame(s) refused"
+        else:
+            entry["status"] = "ok"
+        scores[model] = entry
+
+    live, heavy = pick(scores, budget_gb)
+    if task == "recovery":
+        # Gate: a recovery model must pick the expected recovery on every labelled frame
+        # (recovery_acc == 1.0) and the same accuracy gate applies to screen identification.
+        gate_pass = {name: bool(entry.get("status") == "ok" and
+                                entry.get("recovery_acc") is not None and
+                                entry["recovery_acc"] >= 1.0 and
+                                entry.get("p95_s") is not None and entry["p95_s"] <= 3.0)
+                     for name, entry in scores.items()}
+    else:
+        gate_pass = {name: bool(entry.get("status") == "ok" and
+                                entry.get("screen_acc") is not None and
+                                entry["screen_acc"] >= 0.95 and
+                                entry.get("p95_s") is not None and entry["p95_s"] <= 3.0)
+                     for name, entry in scores.items()}
+    result = {"models": scores, "live": live, "heavy": heavy,
+              "fallback": str(current_choice.get("fallback") or "none"),
+              "deepseek_images": bool(current_choice.get("deepseek_images")),
+              "labels": len(labels), "budget_gb": budget_gb, "task": task,
+              "gate_pass": gate_pass,
+              "gate_thresholds": {"recovery_acc_min": 1.0, "screen_acc_min": 0.95,
+                                  "p95_s_max": 3.0}}
+    return result
+
+
 # --------------------------------------------------------------------------- output files
 def _fmt(value: Any, digits: int = 3) -> str:
     if value is None:
@@ -401,13 +609,37 @@ def _fmt(value: Any, digits: int = 3) -> str:
 
 
 def bench_markdown(result: dict) -> str:
+    structured = result.get("task") in TASKS or any(
+        "screen_acc" in entry or "recovery_acc" in entry
+        for entry in result.get("models", {}).values())
     lines = ["# Vision bench", "",
              f"Written {dt.datetime.now().isoformat(timespec='seconds')} over "
-             f"{result.get('labels', 0)} labelled frames.", "",
-             "| model | status | frames | kind | options recall | selected exact | layout | "
-             "median s | p95 s | VRAM GB |",
-             "|---|---|---|---|---|---|---|---|---|---|"]
+             f"{result.get('labels', 0)} labelled frames."
+             + (f" Task: **{result.get('task')}**." if result.get("task") else ""), ""]
+    if structured:
+        lines += ["| model | status | frames | screen acc | recovery acc | hazard recall | "
+                  "kind | p50 s | p95 s | cost USD | tokens in/out | VRAM GB |",
+                  "|---|---|---|---|---|---|---|---|---|---|---|---|"]
+        for model, entry in result["models"].items():
+            lines.append("| " + " | ".join([
+                model, entry.get("status", "-"), str(entry.get("frames", 0)),
+                _fmt(entry.get("screen_acc")), _fmt(entry.get("recovery_acc")),
+                _fmt(entry.get("hazard_recall")), _fmt(entry.get("kind_acc")),
+                _fmt(entry.get("p50_s"), 2), _fmt(entry.get("p95_s"), 2),
+                _fmt(entry.get("cost_usd"), 5),
+                f"{_fmt(entry.get('input_tokens_avg'), 0)}/{_fmt(entry.get('output_tokens_avg'), 0)}",
+                _fmt(entry.get("vram_gb"), 2),
+            ]) + " |")
+        if result.get("gate_pass") is not None:
+            lines += ["", "Gate pass: " + ", ".join(
+                f"{name}={'PASS' if ok else 'FAIL'}" for name, ok in result["gate_pass"].items())]
+    else:
+        lines += ["| model | status | frames | kind | options recall | selected exact | layout | "
+                  "median s | p95 s | VRAM GB |",
+                  "|---|---|---|---|---|---|---|---|---|---|"]
     for model, entry in result["models"].items():
+        if structured:
+            continue
         lines.append("| " + " | ".join([
             model, entry.get("status", "-"), str(entry.get("frames", 0)),
             _fmt(entry.get("kind_acc")), _fmt(entry.get("options_recall")),
@@ -436,6 +668,10 @@ def choice_document(result: dict) -> dict:
     }
     if result.get("max_record_fps") is not None:
         document["max_record_fps"] = result["max_record_fps"]
+    if result.get("task"):
+        document["task"] = result["task"]
+    if result.get("gate_pass") is not None:
+        document["gate_pass"] = result["gate_pass"]
     return document
 
 
@@ -467,6 +703,10 @@ def build_parser() -> argparse.ArgumentParser:
                         help="seconds allowed for one describe (default 30)")
     parser.add_argument("--budget-gb", type=float, default=DEFAULT_BUDGET_GB,
                         help="memory budget for the live pick in GB (default 5)")
+    parser.add_argument("--task", choices=TASKS, default="screen",
+                        help="which task to bench: screen classification (default) or recovery "
+                             "selection (structured proposal labels: screen/kind/options/selected/"
+                             "recovery/novel/hazards)")
     return parser
 
 
@@ -492,7 +732,12 @@ def main(argv: list[str] | None = None) -> int:
               "presentation labels)")
         return 2
 
-    result = bench(models, labels, timeout=args.timeout, budget_gb=args.budget_gb)
+    if args.task == "recovery":
+        result = bench_structured(models, labels, task=args.task, timeout=args.timeout,
+                                  budget_gb=args.budget_gb)
+    else:
+        result = bench(models, labels, timeout=args.timeout, budget_gb=args.budget_gb,
+                       task=args.task)
     markdown, choice = write_outputs(result, args.out)
     canonical = vision.choice_path()
     if canonical.resolve() != choice.resolve():

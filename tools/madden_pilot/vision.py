@@ -360,3 +360,284 @@ def describe(png: str | Path, *, backend: str | None = None, model: str | None =
         text, seconds = _answer(fb_spec, PROMPT, b64, timeout, client)
         spec = fb_spec
     return parse_answer(text, spec, seconds)
+
+
+# --------------------------------------------------------------------------- structured VLM
+# PILOT_AGENTIC_PLAN §2.5: a typed, budgeted, JSON-only frame-query adapter. Existing
+# describe()/request_text()/parse_answer() behaviour above is unchanged; this section adds the
+# structured path for the agent/supervisor layers.
+ENV_VLM = "MU_PILOT_VLM"
+ENV_VLM_CLOUD = "MU_PILOT_VLM_CLOUD"
+ENV_VLM_BUDGET_USD = "MU_PILOT_VLM_BUDGET_USD"
+ENV_VLM_MAX_CALLS = "MU_PILOT_VLM_MAX_CALLS"
+ENV_VLM_TIMEOUT_S = "MU_PILOT_VLM_TIMEOUT_S"
+DEFAULT_VLM = "ollama:qwen3.5:4b"
+STRUCTURED_PROVIDERS = ("ollama", "deepseek", "openai")
+CLOUD_PROVIDERS = ("deepseek", "openai")
+MAX_STRUCTURED_IMAGES = 2
+MAX_OUTPUT_TOKENS = 220
+DEFAULT_BUDGET_USD = 0.25
+DEFAULT_MAX_CALLS = 20
+DEFAULT_TIMEOUT_LOCAL_S = 20.0
+DEFAULT_TIMEOUT_CLOUD_S = 15.0
+
+STRUCTURED_PROMPT = (
+    "You are the exception-frame reader for a Madden NFL 27 pilot. The deterministic OCR/catalog "
+    "pipeline could not settle this frame. Reply with ONE compact JSON object and no markdown, "
+    "using only these keys: "
+    '{"screen": string|null, "novel": {"summary": string, "kind": string, "hazards": [string]}|null, '
+    '"confidence": number 0..1, "options": [{"label": string, "box": [x,y,w,h]}], '
+    '"selected": string|null, "recovery": string|null, "reason": string, "evidence": [string]}. '
+    "screen must be one of the supplied known_screens or null; recovery must be one of the "
+    "supplied allowed_recoveries or null. You propose only; the deterministic executor checks "
+    "every action and may ignore your answer."
+)
+
+
+def _env_value(env: Any, name: str, default: str | None = None) -> str | None:
+    source = os.environ if env is None else env
+    value = source.get(name) if hasattr(source, "get") else None
+    if value is None:
+        return default
+    text = str(value).strip()
+    return text if text else default
+
+
+def cloud_allowed(env: Any = None) -> bool:
+    """Whether a non-local structured provider may be called (default False).
+
+    ``MU_PILOT_VLM_CLOUD`` is opt-in: unset/0/false means exception frames stay local.
+    """
+    raw = (_env_value(env, ENV_VLM_CLOUD, "") or "").strip().lower()
+    return raw in ("1", "true", "yes", "on")
+
+
+def structured_backend(env: Any = None) -> str:
+    """The structured VLM backend: ``MU_PILOT_VLM`` (default ``ollama:qwen3.5:4b``) or ``none``."""
+    raw = _env_value(env, ENV_VLM, None)
+    if raw is None:
+        return DEFAULT_VLM
+    raw = raw.strip()
+    if not raw or raw.lower() == "none":
+        return "none"
+    if ":" not in raw:
+        raise ValueError(f"structured VLM backend must be 'ollama:<tag>', 'deepseek:<model>', "
+                         f"'openai:<model>' or 'none', got {raw!r}")
+    provider, model = raw.split(":", 1)
+    provider, model = provider.strip().lower(), model.strip()
+    if provider not in STRUCTURED_PROVIDERS:
+        raise ValueError(f"unknown structured VLM provider {provider!r} "
+                         f"(expected one of {STRUCTURED_PROVIDERS} or none)")
+    if not model:
+        raise ValueError(f"structured VLM backend {raw!r} names no model")
+    return f"{provider}:{model}"
+
+
+def _parse_structured(spec: str) -> tuple[str, str]:
+    text = (spec or "").strip()
+    if not text or text.lower() == "none":
+        raise VisionUnavailable("no structured VLM backend configured (none)")
+    if ":" not in text:
+        raise ValueError(f"structured VLM backend must carry a provider prefix, got {spec!r}")
+    provider, model = text.split(":", 1)
+    provider, model = provider.strip().lower(), model.strip()
+    if provider not in STRUCTURED_PROVIDERS:
+        raise ValueError(f"unknown structured VLM provider {provider!r}")
+    if not model:
+        raise ValueError(f"structured VLM backend {spec!r} names no model")
+    return provider, model
+
+
+def structured_timeout(spec: str, env: Any = None) -> float:
+    """Configured timeout: ``MU_PILOT_VLM_TIMEOUT_S`` else 20 s local / 15 s cloud."""
+    raw = _env_value(env, ENV_VLM_TIMEOUT_S, "")
+    if raw:
+        try:
+            value = float(raw)
+            if value > 0:
+                return value
+        except ValueError:
+            pass
+    provider = str(spec or "").split(":", 1)[0].strip().lower()
+    return DEFAULT_TIMEOUT_CLOUD_S if provider in CLOUD_PROVIDERS else DEFAULT_TIMEOUT_LOCAL_S
+
+
+def _recovery_ids() -> tuple[str, ...]:
+    from tools.madden_pilot.recovery import IDS
+    return IDS
+
+
+def build_query_prompt(query: Any) -> str:
+    """The JSON-only structured prompt for a ``vlm_schema.FrameQuery`` (or a dict)."""
+    def field(name: str, default: Any) -> Any:
+        if isinstance(query, dict):
+            return query.get(name, default)
+        return getattr(query, name, default)
+
+    payload = {
+        "task": field("task", ""),
+        "known_screens": list(field("known_screens", ()) or ()),
+        "expected_next": list(field("expected_next", ()) or ()),
+        "ocr_lines": list(field("ocr_lines", ()) or ()),
+        "context": dict(field("context", {}) or {}),
+        "crops": [dict(item) if isinstance(item, dict) else str(item)
+                  for item in (field("crops", ()) or ())],
+        "allowed_recoveries": list(_recovery_ids()),
+    }
+    return STRUCTURED_PROMPT + "\n\nQUERY_JSON:\n" + json.dumps(payload, ensure_ascii=False)
+
+
+def _image_b64_list(png: str | Path | None, crop_pngs: Any) -> list[str]:
+    images: list[str] = []
+    if png is not None:
+        images.append(base64.b64encode(image_bytes(png)).decode("ascii"))
+    for crop in crop_pngs or []:
+        if len(images) >= MAX_STRUCTURED_IMAGES:
+            break
+        if crop is None:
+            continue
+        path = crop.get("png") if isinstance(crop, dict) else crop
+        if not path:
+            continue
+        images.append(base64.b64encode(image_bytes(path)).decode("ascii"))
+    return images[:MAX_STRUCTURED_IMAGES]
+
+
+def _ollama_structured(client: Any, model: str, prompt: str, images: list[str],
+                       timeout: float, max_tokens: int) -> tuple[str, float | None, float | None]:
+    options = {"temperature": 0, "num_predict": int(max_tokens)}
+    if client is not None:
+        generate = getattr(client, "generate", None)
+        if generate is None:
+            raise TypeError("ollama client has no generate()")
+        answer = generate(model=model, prompt=prompt, images=images, timeout=timeout,
+                          options=options, think=False)
+        if isinstance(answer, dict):
+            return (str(answer.get("response") or ""), answer.get("prompt_eval_count"),
+                    answer.get("eval_count"))
+        return str(answer or ""), None, None
+    import requests
+
+    from engines.llm_provider import get_ollama_base_url
+
+    url = get_ollama_base_url().rstrip("/") + "/api/generate"
+    # Non-thinking: `think: false` (Ollama) and num_predict capped by the query.
+    resp = requests.post(url, json={"model": model, "prompt": prompt, "images": images,
+                                    "stream": False, "think": False, "options": options},
+                         timeout=timeout)
+    resp.raise_for_status()
+    body = resp.json()
+    return (str(body.get("response") or ""), body.get("prompt_eval_count"),
+            body.get("eval_count"))
+
+
+def _usage_from_response(response: Any) -> tuple[float | None, float | None]:
+    usage = response.get("usage") if isinstance(response, dict) else getattr(response, "usage", None)
+    if usage is None:
+        return None, None
+    def pick(*names: str) -> float | None:
+        for name in names:
+            if isinstance(usage, dict) and usage.get(name) is not None:
+                return usage.get(name)
+            value = getattr(usage, name, None) if not isinstance(usage, dict) else None
+            if value is not None:
+                return value
+        return None
+    return pick("prompt_tokens", "input_tokens"), pick("completion_tokens", "output_tokens")
+
+
+def _openai_structured(client: Any, provider: str, model: str, prompt: str,
+                       images: list[str], timeout: float,
+                       max_tokens: int) -> tuple[str, float | None, float | None]:
+    if client is None:
+        from newsroom.tool_loop.openai_loop import build_default_client
+        client = build_default_client(provider, max_retries=0)
+    chat = getattr(client, "chat", None)
+    if chat is None:
+        raise TypeError(f"{provider} client has no chat.completions")
+    content: list[dict] = [{"type": "text", "text": prompt}]
+    for b64 in images:
+        content.append({"type": "image_url",
+                        "image_url": {"url": "data:image/png;base64," + b64}})
+    kwargs: dict[str, Any] = {
+        "model": model,
+        "messages": [{"role": "user", "content": content}],
+        "temperature": 0,
+        "max_tokens": int(max_tokens),
+        "timeout": timeout,
+    }
+    if provider == "openai":
+        # OpenAI-compatible local/vLLM servers: disable Qwen-style thinking via chat template
+        # kwargs (DeepSeek's route has no such toggle; it runs at temperature 0 with a token cap).
+        kwargs["extra_body"] = {"chat_template_kwargs": {"enable_thinking": False}}
+    response = chat.completions.create(**kwargs)
+    choices = response.get("choices") if isinstance(response, dict) else getattr(response, "choices", None)
+    if not choices:
+        return "", None, None
+    first = choices[0]
+    message = first.get("message") if isinstance(first, dict) else getattr(first, "message", None)
+    input_tokens, output_tokens = _usage_from_response(response)
+    return _deepseek_content(message), input_tokens, output_tokens
+
+
+def structured_call_usage(query: Any, png: str | Path | None, crop_pngs: Any = None,
+                          timeout: float | None = None, *, client: Any = None,
+                          backend: str | None = None, env: Any = None,
+                          prompt: str | None = None) -> tuple[str, float, str, dict]:
+    """One structured frame-query call. Returns ``(text, seconds, backend, usage)``.
+
+    Raises ``VisionUnavailable`` when the backend is ``none``, cloud is disabled
+    (``MU_PILOT_VLM_CLOUD=0``), or the call fails/times out. ``usage`` carries
+    ``input_tokens`` / ``output_tokens`` (nullable) and ``max_output_tokens``.
+    """
+    try:
+        spec = structured_backend(env) if backend is None else backend
+        provider, model = _parse_structured(spec)
+    except VisionUnavailable:
+        raise
+    except ValueError as exc:
+        raise VisionUnavailable(f"invalid structured VLM backend: {exc}") from exc
+    if provider in CLOUD_PROVIDERS and not cloud_allowed(env):
+        raise VisionUnavailable(
+            f"cloud VLM disabled: {spec} is non-local and MU_PILOT_VLM_CLOUD=0 (opt in to allow)")
+    max_out = MAX_OUTPUT_TOKENS
+    if query is not None:
+        raw_max = query.get("max_output_tokens") if isinstance(query, dict) else getattr(query, "max_output_tokens", None)
+        try:
+            if raw_max:
+                max_out = max(1, min(MAX_OUTPUT_TOKENS, int(raw_max)))
+        except (TypeError, ValueError):
+            pass
+    images = _image_b64_list(png, crop_pngs)
+    if not images:
+        raise VisionUnavailable("no frame image to send to the structured VLM")
+    if timeout is None:
+        timeout = structured_timeout(spec, env)
+    text_prompt = prompt if prompt is not None else build_query_prompt(query)
+    start = time.monotonic()
+    try:
+        if provider == "ollama":
+            text, in_tok, out_tok = _ollama_structured(client, model, text_prompt, images,
+                                                       timeout, max_out)
+        else:
+            text, in_tok, out_tok = _openai_structured(client, provider, model, text_prompt,
+                                                       images, timeout, max_out)
+    except VisionUnavailable:
+        raise
+    except Exception as exc:  # noqa: BLE001 - any transport/client failure is unavailable
+        raise VisionUnavailable(f"{spec} unavailable: {type(exc).__name__}: {exc}") from exc
+    seconds = time.monotonic() - start
+    if seconds > timeout:
+        raise VisionUnavailable(f"{spec} timed out after {seconds:.1f}s (limit {timeout:g}s)")
+    usage = {"input_tokens": in_tok, "output_tokens": out_tok, "max_output_tokens": max_out}
+    return str(text or ""), seconds, spec, usage
+
+
+def structured_call(query: Any, png: str | Path | None, crop_pngs: Any = None,
+                    timeout: float | None = None, *, client: Any = None,
+                    backend: str | None = None, env: Any = None,
+                    prompt: str | None = None) -> tuple[str, float, str]:
+    """``(text, seconds, backend)`` wrapper around :func:`structured_call_usage`."""
+    text, seconds, spec, _usage = structured_call_usage(
+        query, png, crop_pngs, timeout, client=client, backend=backend, env=env, prompt=prompt)
+    return text, seconds, spec
