@@ -6908,3 +6908,129 @@ def test_f6_real_shaped_save_headers_at_season_boundaries(monkeypatch):
         assert jobs._is_expected_next_stop(before, after) is True, (before, after)
         verdict = jobs._save_first_verdict(before, after)
         assert verdict["ok"] is True, (before, after, verdict)
+
+
+# ------------------------------------------- audit-codex-5 M-5640 follow-up (T-22 F1)
+def _force_draft_tab(monkeypatch):
+    """Make the frame read as the draft-week tab row (`DRAFT`, no `GAMEDAY`)."""
+    old = Frame.has
+    monkeypatch.setattr(Frame, "has",
+                        lambda self, phrase: True if phrase == "DRAFT"
+                        else False if phrase == "GAMEDAY" else old(self, phrase))
+
+
+class DraftTabMadden(ScriptedMadden):
+    """A hub whose Z walks onto the draft hub (the draft-week tab route)."""
+
+    def on_key(self, name):
+        if name == "z" and self.screen == "HUB_WEEKLY":
+            self.go("DRAFT_HUB")
+            return
+        super().on_key(name)
+
+
+def _draft_tab_fake():
+    log = []
+    return DraftTabMadden(CAT, start="HUB_WEEKLY", year=2026, week=1,
+                          tiles=("ALLUSER", "TUNE-X"), out=log.append), log
+
+
+@pytest.mark.parametrize("draft_tab", [False, True])
+def test_m5640_retry_same_pilot_without_confirmed_tile_stays_refused_with_zero_actions(
+        tmp_path, notices, monkeypatch, draft_tab):
+    """M-5640 F1: a refused in-place advance must not turn the requested flag into identity.
+
+    The old code wrote `pilot.loaded_franchise = tile_name(franchise)` before validation, so a
+    second `advance` on the same Pilot saw the refused flag as proof and simmed once on the
+    wrong league (hub WEEK 9 vs named save WEEK 1). Keep the actual identity and press nothing on
+    either call, with or without the draft tab visible."""
+    folder = _saves_folder(tmp_path, {"CAREER-TUNE-X": b"w1"})
+    named = folder / "CAREER-TUNE-X"
+    monkeypatch.setattr(jobs, "_save_header", _file_header)
+    fake, _ = fake_madden(start="HUB_WEEKLY", week=9, year=2026)
+    if draft_tab:
+        _force_draft_tab(monkeypatch)
+    pressed = []
+    monkeypatch.setattr(jobs, "_sim_one_week",
+                        lambda pilot, timeout=None, fingerprint=None: pressed.append(1) or 1.0)
+    monkeypatch.setattr(jobs, "_simulate_draft",
+                        lambda pilot, *a, **k: pressed.append("draft"))
+    pilot = _save_pilot(tmp_path, fake)
+    assert not pilot.loaded_franchise
+    for _ in range(2):
+        out = jobs.advance(pilot, save="CAREER-TUNE-X", franchise="TUNE-X",
+                           watcher=lambda: False, folder=folder,
+                           save_shas=tmp_path / "shas.json", quit=False)
+        assert out["status"] == "stopped" and out["kind"] == "Stuck", out
+        assert "no confirmed tile for TUNE-X" in out["reason"], out
+        assert not pilot.loaded_franchise                 # never written from the flag
+        assert fake.keys == [] and pressed == [], (fake.keys, pressed)
+        assert named.read_bytes() == b"w1"
+
+
+@pytest.mark.parametrize("loaded,header_ok,reason", [
+    (None, True, "no confirmed tile for TUNE-X"),
+    ("TUNE-OLD", True, "the franchise the pilot loaded is TUNE-OLD"),
+    ("TUNE-X", False, "authoritative from-stop"),
+], ids=["missing-record", "mismatched-record", "unreadable-named-header"])
+@pytest.mark.parametrize("draft_tab", [False, True])
+def test_m5640_unconfirmed_in_place_proof_refuses_before_keys_or_draft_navigation(
+        tmp_path, notices, monkeypatch, loaded, header_ok, reason, draft_tab):
+    """M-5640 F1: missing/mismatched tile proof or an unreadable live named header stops with
+    zero keys, sims or copies, preserves the original identity and never walks the draft tab."""
+    folder = _saves_folder(tmp_path, {"CAREER-TUNE-X": b"w1"})
+    named = folder / "CAREER-TUNE-X"
+    before_bytes = named.read_bytes()
+    monkeypatch.setattr(jobs, "_save_header",
+                        _file_header if header_ok else (lambda path: None))
+    fake, _ = _draft_tab_fake()
+    if draft_tab:
+        _force_draft_tab(monkeypatch)
+    pressed = []
+    monkeypatch.setattr(jobs, "_sim_one_week",
+                        lambda pilot, timeout=None, fingerprint=None: pressed.append(1) or 1.0)
+    monkeypatch.setattr(jobs, "_simulate_draft",
+                        lambda pilot, *a, **k: pressed.append("draft"))
+    pilot = _save_pilot(tmp_path, fake, initial_loaded_franchise=loaded)
+    original_identity = pilot.loaded_franchise
+    out = jobs.advance(pilot, save="CAREER-TUNE-X", franchise="TUNE-X",
+                       watcher=lambda: False, folder=folder,
+                       save_shas=tmp_path / "shas.json", quit=False)
+    assert out["status"] == "stopped" and out["kind"] == "Stuck", out
+    assert reason in out["reason"], out
+    assert pilot.loaded_franchise == original_identity
+    assert fake.keys == [] and pressed == [], (fake.keys, pressed)
+    assert named.read_bytes() == before_bytes
+
+
+def test_m5640_valid_draft_control_navigates_after_confirmed_proofs(tmp_path, notices,
+                                                                    monkeypatch):
+    """M-5640 control: a confirmed tile and a readable live named save still take the Z tab walk
+    to DRAFT_HUB and run `_simulate_draft` (the Z press is gated, not removed)."""
+    folder = _saves_folder(tmp_path, {"CAREER-TUNE-X": b"w1"})
+    named = folder / "CAREER-TUNE-X"
+    auto = folder / "CAREER-TUNE-X-AUTOSAVE"
+    monkeypatch.setattr(jobs, "_save_header", _file_header)
+    _force_draft_tab(monkeypatch)
+    fake, _ = _draft_tab_fake()
+    draft_sims = []
+
+    def simulate_draft(pilot, *a, **k):
+        draft_sims.append(pilot.screen)
+        auto.write_bytes(b"w2")
+        os.utime(auto, (3_000, 3_000))
+        return None
+
+    monkeypatch.setattr(jobs, "_simulate_draft", simulate_draft)
+    monkeypatch.setattr(jobs, "_sim_one_week",
+                        lambda *a, **k: (_ for _ in ()).throw(
+                            AssertionError("weekly sim on a draft-tab stop")))
+    pilot = _save_pilot(tmp_path, fake, initial_loaded_franchise="TUNE-X")
+    out = jobs.advance(pilot, save="CAREER-TUNE-X", franchise="TUNE-X",
+                       watcher=lambda: False, folder=folder,
+                       save_shas=tmp_path / "shas.json", quit=False)
+    assert out["status"] == "ok", out
+    assert draft_sims == ["DRAFT_HUB"]
+    assert fake.keys == ["z"], fake.keys
+    assert (out["from"]["week"], out["to"]["week"]) == (1, 2)
+    assert named.read_bytes() == b"w2"

@@ -7924,37 +7924,55 @@ def _advance_after_preflight(pilot, *, save, franchise, quit, folder, progress, 
                              auto_path, recovered, checked, solo_requested, park_info):
     if franchise:
         # P8-12 F3: the flag says the TUNE-* franchise is open; what the pilot loaded itself says
-        # whether it is (kept before the flag is written over it, for the check below).
+        # whether it is. Keep that actual record as the only identity evidence (audit-codex-5
+        # M-5640 F1): never write the requested tile into `pilot.loaded_franchise`, or a refusal
+        # would leave the flag as "proof" for a retry on the same Pilot.
         asserted = norm(pilot.loaded_franchise or "")
-        pilot.loaded_franchise = norm(tile_name(franchise))
     else:
         asserted = _UNREAD
         _load_franchise(pilot, tile_name(save), save=save, folder=folder, solo=solo_requested,
                         save_first=True)
     frame, screen0 = pilot.look()
+    dry_run = bool(getattr(pilot, "dry_run", False))
+    # Tile identity is proved before any key (the draft tab walk below included): a mismatched or
+    # missing in-place record stops with zero keys, sims or copies (audit-c5 M-5640 F1).
+    if franchise:
+        _verify_loaded_tile(pilot, franchise, loaded=asserted, doing="advance")
+    if screen0 not in HUBS:
+        pilot.stop(f"advance: {screen0} is not a hub; no advance route is catalogued for it", Unknown)
+    if franchise and not asserted and not dry_run:
+        # F1 (audit-c5, M-5468): without a confirmed tile record there is no proof the open
+        # league is this save's, so refuse before pressing a week on a different league.
+        pilot.stop(f"no confirmed tile for {tile_name(franchise)}; load it with "
+                   f"`advance --save` (no `--franchise`) or `boot-game`",
+                   Stuck, safety=True)
+    # Save-first (T-22, M-5328): the before-state is the named save's own header — the file the
+    # game itself will load — never an autosave ahead of it (M-3276 MED-3) and never the hub's
+    # OCR week. `_latest_save` prefers an autosave that runs ahead; that is not the from-stop.
+    # Read it before any key, including the draft tab walk (audit-c5 M-5640): a live unreadable
+    # named save has no proof and must stop without pressing anything.
+    before_save = _save_header(save_path)
+    # Save-first is authoritative on every live run (T-22 F2, audit-c5 M-5468): the hub-OCR
+    # fallback belongs to a dry-run fake with no save header only. On a live run an unreadable
+    # named save stops before any press.
+    save_first = (not dry_run) or isinstance(before_save, dict)
+    if save_first and before_save is None:
+        pilot.stop(f"advance: {_save_first_verdict(None, None)['why']}", Stuck, safety=True)
     if screen0 not in DRAFT_SCREENS and pilot.frame.has("DRAFT") and not pilot.frame.has("GAMEDAY"):
         # Draft week replaces the GAMEDAY tab with a DRAFT tab, and the hub loads on whichever
         # tab was last open: walk back to it, because simming the draft is this stop's advance
-        # (2026-11-10, p2g: the hub loaded on MANAGE ROSTER and the advance had no route).
+        # (2026-11-10, p2g: the hub loaded on MANAGE ROSTER and the advance had no route). Only
+        # after the tile identity and live named header above are proved (audit-c5 M-5640).
         for _ in range(3):
             pilot.press("z")
             frame, screen0 = pilot.look()
             if screen0 in DRAFT_SCREENS:
                 break
-    # Save-first (T-22, M-5328): the before-state is the named save's own header — the file the
-    # game itself will load — never an autosave ahead of it (M-3276 MED-3) and never the hub's
-    # OCR week. `_latest_save` prefers an autosave that runs ahead; that is not the from-stop.
     _settle_hub_look(pilot)
     frame = getattr(pilot, "frame", frame)
     settled_screen = getattr(pilot, "screen", None)
     if settled_screen:
         screen0 = settled_screen
-    before_save = _save_header(save_path)
-    dry_run = bool(getattr(pilot, "dry_run", False))
-    # Save-first is authoritative on every live run (T-22 F2, audit-c5 M-5468): the hub-OCR
-    # fallback belongs to a dry-run fake with no save header only. On a live run an unreadable
-    # named save stops before any press (the `before is None` stop below).
-    save_first = (not dry_run) or isinstance(before_save, dict)
     hub_head = read_header(frame)
     before = before_save if save_first else _proven_head(hub_head)
     verified, missing = None, []
@@ -7962,22 +7980,13 @@ def _advance_after_preflight(pilot, *, save, franchise, quit, folder, progress, 
         # P8-12 F3 (JR's ruling, M-1364 §4): this job presses the advance and then copies the
         # autosave over the named save, so an in-place run on the wrong franchise writes the wrong
         # save. The tile identity is still checked; the hub header is evidence only (save-first).
-        _verify_loaded_tile(pilot, franchise, loaded=asserted, doing="advance")
         verified, missing = _franchise_verification(asserted, hub_head, before_save)
     if screen0 not in HUBS:
         pilot.stop(f"advance: {screen0} is not a hub; no advance route is catalogued for it", Unknown)
     if before is None:
-        if save_first:
-            pilot.stop(f"advance: {_save_first_verdict(None, None)['why']}", Stuck, safety=True)
         pilot.stop(f"advance: cannot read a stop before pressing — {save}'s own header did not "
                    f"read and the hub header carries no year/week either; refusing to press blind",
                    Stuck)
-    if franchise and not asserted and not getattr(pilot, "dry_run", False):
-        # F1 (audit-c5, M-5468): without a confirmed tile record there is no proof the open
-        # league is this save's, so refuse before pressing a week on a different league.
-        pilot.stop(f"no confirmed tile for {tile_name(franchise)}; load it with "
-                   f"`advance --save` (no `--franchise`) or `boot-game`",
-                   Stuck, safety=True)
     progress.update(save=save, from_screen=screen0, from_stop=before)
     named_id_before = _save_bytes_id(save_path) if save_first else None
     auto_id_before = _save_bytes_id(auto_path) if save_first else None
