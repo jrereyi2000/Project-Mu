@@ -1390,7 +1390,8 @@ def check(text: str) -> List[str]:
             if banned in body.lower():
                 problems.append(f"prompt carries an orientation/aspect word: {banned}")
         if not any(frame in body for frame in
-                   ("head-and-shoulders crop", "head-and-neck crop")):
+                   ("head-and-shoulders crop", "head-and-neck crop",
+                    "collarbone reference crop")):
             problems.append("prompt is missing the fixed framing block")
     negatives = re.search(r"\*\*Negative list:\*\*(.*)", text)
     if negatives and "logo" not in negatives.group(1).lower():

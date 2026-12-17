@@ -47,6 +47,16 @@ FRAMINGS: dict[str, str] = {
         "with the head filling about 70-75% of the frame height, centered, and a "
         "small amount of headroom. No shoulders, no chest, no arms are in frame."
     ),
+    # Body-reference head crop: the top of a full-body composite. The neck and
+    # collarbones are in frame so the body side can join at the collarbone line;
+    # no garment is rendered and nothing below the collarbones is shown.
+    "collarbone": (
+        "Framing: head, neck and collarbone reference crop cut off cleanly just "
+        "below the collarbone line, with the head filling about 60-65% of the "
+        "frame height, centered, and a small amount of headroom. The neck and "
+        "collarbones are visible; no shoulders, torso, chest below the "
+        "collarbones or arms are in frame, and the subject wears no clothing."
+    ),
 }
 FRAMING = FRAMINGS["headshot"]
 DEFAULT_FRAMING = "headshot"
@@ -97,6 +107,11 @@ REALISM = "Make it look as realistic as possible."
 #: A neck crop shows no garment at all, so it says so rather than describing one.
 NECK_EXCLUSIONS = (
     "No clothing, collar, shoulders, chest or arms appear in the image."
+)
+
+COLLARBONE_EXCLUSIONS = (
+    "No clothing, garment, collar, torso or arms appear in the image, and "
+    "nothing below the collarbones is shown."
 )
 
 
@@ -203,12 +218,14 @@ def build_prompt(
         raise ValueError(f"unknown framing {framing!r}; use one of "
                          f"{sorted(FRAMINGS)}")
     parts = [subject]
-    if frame != "neck":
+    if frame not in ("neck", "collarbone"):
         parts.append(garment_text(garment, slots))
     parts += [FRAMINGS[frame], BACKGROUNDS[key], LIGHTING, PHOTOGRAPHIC,
               EXCLUSIONS]
     if frame == "neck":
         parts.append(NECK_EXCLUSIONS)
+    elif frame == "collarbone":
+        parts.append(COLLARBONE_EXCLUSIONS)
     if references:
         parts.append("Reference images: " + " ".join(references))
     if survive:

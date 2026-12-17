@@ -804,6 +804,17 @@ def test_a_neck_crop_block_passes_check():
     assert likeness.check(rendered) == []
 
 
+def test_a_collarbone_reference_crop_has_no_garment():
+    meta = likeness.draw("w", persona="woman", age=20)
+    text = likeness.prompt(meta, framing="collarbone")
+    assert "head, neck and collarbone reference crop" in text
+    assert "collarbones are visible" in text
+    assert "t-shirt" not in text
+    assert "nothing below the collarbones" in text
+    rendered = likeness.block(meta, text)
+    assert likeness.check(rendered) == []
+
+
 def test_an_unknown_framing_is_refused():
     with pytest.raises(ValueError):
         style.build_prompt("A person.", framing="waist-up")
