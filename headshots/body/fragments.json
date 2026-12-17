@@ -42,7 +42,8 @@
     "soft": "noticeably soft, with generous subcutaneous fullness across the abdomen, hips, thighs and arms",
     "full": "full-figured, with heavy soft tissue through the trunk, hips, thighs and arms",
     "heavy": "heavy-set, with substantial fat across the whole body",
-    "very_heavy": "very heavy-set, with deep soft tissue through the torso, hips, thighs and limbs"
+    "very_heavy": "very heavy-set, with deep soft tissue through the torso, hips, thighs and limbs",
+    "extreme": "massively built, able-bodied obese size, with deep soft tissue everywhere"
   },
   "fat_distribution": {
     "even": "fat carried evenly through the trunk, hips and limbs",
@@ -105,7 +106,10 @@
     "narrow": "a narrow waist",
     "average": "an average-width waist",
     "wide": "a wide waist",
-    "very_wide": "a very wide waist"
+    "very_wide": "a very wide waist",
+    "tiny": "a tiny waist",
+    "micro": "a micro waist",
+    "nano": "a nearly impossible waist"
   },
   "waist_depth": {
     "flat": "a flat waist front-to-back",
@@ -142,7 +146,9 @@
     "narrow": "narrow hips",
     "average": "average-width hips",
     "wide": "wide hips",
-    "very_wide": "very wide, flared hips"
+    "very_wide": "very wide, flared hips",
+    "huge": "hugely wide hips",
+    "colossal": "colossal, extreme-width hips"
   },
   "hip_shape": {
     "rounded": "rounded hip curves",
@@ -178,7 +184,8 @@
     "full": "full glutes",
     "large": "large glutes",
     "very_large": "very large glutes",
-    "massive": "massive, heavy glutes"
+    "massive": "massive, heavy glutes",
+    "colossal": "enormous, heavy glutes"
   },
   "glute_projection": {
     "flat": "flat glute projection",
@@ -186,7 +193,8 @@
     "moderate": "moderate backward projection",
     "strong": "strong backward projection",
     "shelf": "a pronounced glute shelf",
-    "extreme": "an extreme, shelf-like projection"
+    "extreme": "an extreme, shelf-like projection",
+    "colossal": "a colossal, shelf-like projection"
   },
   "glute_shape": {
     "round": "round glutes",
@@ -215,14 +223,16 @@
     "average": "average outer thighs",
     "full": "full outer thighs",
     "thick": "thick outer thighs",
-    "very_heavy": "very heavy outer thighs"
+    "very_heavy": "very heavy outer thighs",
+    "colossal": "enormously thick outer thighs"
   },
   "thigh_inner": {
     "gap": "a visible inner-thigh gap",
     "just_touching": "inner thighs that just touch",
     "touching": "full inner thighs that touch",
     "overlapping": "heavy inner thighs that overlap",
-    "very_full": "very full, heavy inner thighs"
+    "very_full": "very full, heavy inner thighs",
+    "colossal": "enormously full inner thighs"
   },
   "thigh_depth": {
     "slim": "slim thighs front-to-back",
@@ -355,7 +365,19 @@
     "M": "an M-cup chest",
     "N": "an N-cup chest",
     "P": "a colossal P-cup chest",
-    "O": "an O-cup chest"
+    "O": "an O-cup chest",
+    "Q": "a Q-cup chest",
+    "R": "an R-cup chest",
+    "S": "an S-cup chest",
+    "T": "a T-cup chest",
+    "U": "a U-cup chest",
+    "V": "a V-cup chest",
+    "W": "a W-cup chest",
+    "X": "an X-cup chest",
+    "Y": "a Y-cup chest",
+    "Z": "a Z-cup chest",
+    "ZZ": "a ZZ-cup chest",
+    "ZZZ": "a ZZZ-cup chest"
   },
   "bust_shape": {
     "round": "round chest volume",
@@ -391,7 +413,8 @@
     "long": "long legs",
     "balanced": "balanced torso-to-leg proportions",
     "long_torso": "a long torso with average legs",
-    "compact": "a compact frame with shorter legs"
+    "compact": "a compact frame with shorter legs",
+    "extreme": "extremely long legs and a very short torso"
   },
   "arm_length": {
     "short": "short arms",

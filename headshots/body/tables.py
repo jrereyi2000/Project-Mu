@@ -32,7 +32,7 @@ HEIGHT_MEAN = {
     "55-80": (160.0, 173.0),
 }
 HEIGHT_SD = 7.0
-HEIGHT_BOUNDS = (140.0, 210.0)
+HEIGHT_BOUNDS = (140.0, 215.0)
 
 # Body-fat mean by band, female/male. Curve profile shifts this later.
 BODY_FAT_MEAN = {
@@ -44,7 +44,7 @@ BODY_FAT_MEAN = {
     "55-80": (33.0, 22.0),
 }
 BODY_FAT_SD = 6.5
-BODY_FAT_BOUNDS = (8.0, 58.0)
+BODY_FAT_BOUNDS = (8.0, 68.0)
 
 WEIGHTS: Dict[str, Dict[str, Dict[str, int]]] = {
     "female": {
@@ -67,33 +67,33 @@ WEIGHTS: Dict[str, Dict[str, Dict[str, int]]] = {
         "ribcage_depth": {"shallow": 30, "average": 45, "deep": 25},
         "rib_flare": {"none": 70, "flared": 30},
         "waist_height": {"high": 20, "average": 55, "low": 25},
-        "waist_width": {"very_narrow": 10, "narrow": 22, "average": 30, "wide": 25,
-                        "very_wide": 13},
+        "waist_width": {"nano": 2, "micro": 3, "tiny": 5, "very_narrow": 10,
+                        "narrow": 22, "average": 30, "wide": 18, "very_wide": 10},
         "waist_depth": {"flat": 25, "average": 45, "deep": 22, "very_deep": 8},
         "waist_shape": {"cinched": 18, "defined": 25, "straight": 22, "soft": 20,
                         "thick": 10, "high": 5},
         "abdomen": {"flat": 20, "faint_abs": 10, "soft_lower": 20, "pooch": 15,
                     "rounded": 15, "protruding": 12, "apron": 5, "sixpack": 3},
         "flanks": {"none": 25, "slight": 30, "moderate": 25, "pronounced": 20},
-        "hip_width": {"very_narrow": 8, "narrow": 17, "average": 30, "wide": 30,
-                      "very_wide": 15},
+        "hip_width": {"very_narrow": 8, "narrow": 17, "average": 30, "wide": 25,
+                      "very_wide": 15, "huge": 4, "colossal": 1},
         "hip_shape": {"rounded": 25, "square": 18, "heart": 12, "shelf": 10,
                       "diamond": 8, "v": 10, "saddlebag": 17},
         "hip_dips": {"none": 45, "slight": 25, "moderate": 20, "pronounced": 10},
         "saddlebags": {"none": 25, "slight": 25, "moderate": 28, "pronounced": 22},
         "iliac_crest": {"hidden": 40, "palpable": 35, "visible": 18, "bony": 7},
         "glute_size": {"very_small": 6, "small": 14, "moderate": 25, "full": 28,
-                       "large": 18, "very_large": 7, "massive": 2},
-        "glute_projection": {"flat": 8, "slight": 18, "moderate": 30, "strong": 25,
-                             "shelf": 14, "extreme": 5},
+                       "large": 15, "very_large": 7, "massive": 2, "colossal": 1},
+        "glute_projection": {"flat": 8, "slight": 18, "moderate": 28, "strong": 23,
+                             "shelf": 12, "extreme": 5, "colossal": 2},
         "glute_shape": {"round": 25, "square": 18, "heart": 15, "v": 10, "a": 12,
                         "shelf": 12, "low_wide": 8},
         "glute_lift": {"high": 25, "natural": 45, "low": 25, "very_low": 5},
         "glute_fold": {"high": 15, "mid": 40, "low": 30, "deep": 10, "shallow": 5},
-        "thigh_outer": {"slender": 15, "average": 28, "full": 28, "thick": 20,
-                        "very_heavy": 9},
-        "thigh_inner": {"gap": 15, "just_touching": 25, "touching": 28,
-                        "overlapping": 22, "very_full": 10},
+        "thigh_outer": {"slender": 14, "average": 26, "full": 26, "thick": 18,
+                        "very_heavy": 9, "colossal": 2},
+        "thigh_inner": {"gap": 15, "just_touching": 24, "touching": 26,
+                        "overlapping": 18, "very_full": 9, "colossal": 2},
         "thigh_depth": {"slim": 20, "average": 40, "deep": 25, "heavy": 15},
         "thigh_muscle": {"soft": 25, "light": 30, "athletic": 25, "muscular": 15,
                          "very_muscular": 5},
@@ -121,7 +121,10 @@ WEIGHTS: Dict[str, Dict[str, Dict[str, int]]] = {
         "bust_size": {"AA": 6, "A": 20, "B": 24, "C": 24, "D": 16, "DD": 7,
                       "E": 2.0, "F": 0.6, "G": 0.25, "H": 0.1, "I": 0.03,
                       "J": 0.01, "K": 0.006, "L": 0.003, "M": 0.002, "N": 0.001,
-                      "O": 0.001, "P": 0.001},
+                      "O": 0.02, "P": 0.015, "Q": 0.012, "R": 0.009, "S": 0.007,
+                      "T": 0.005, "U": 0.004, "V": 0.003, "W": 0.002,
+                      "X": 0.0015, "Y": 0.001, "Z": 0.0008, "ZZ": 0.0005,
+                      "ZZZ": 0.0003},
         "bust_shape": {"round": 25, "teardrop": 25, "bell": 12, "conical": 10,
                        "shallow": 10, "pendulous": 8, "tubular": 5, "asymmetric": 5},
         "bust_projection": {"low": 15, "moderate": 35, "high": 35, "very_high": 15},
@@ -129,7 +132,7 @@ WEIGHTS: Dict[str, Dict[str, Dict[str, int]]] = {
                           "close_set": 10},
         "bust_placement": {"high": 15, "natural": 50, "settled": 25, "very_low": 10},
         "leg_ratio": {"very_long": 12, "long": 23, "balanced": 35, "long_torso": 20,
-                      "compact": 10},
+                      "compact": 10, "extreme": 2},
         "arm_length": {"short": 15, "average": 55, "long": 30},
         "posture_lordosis": {"flat": 20, "neutral": 50, "deep": 25, "extreme": 5},
         "shoulder_posture": {"squared": 20, "neutral": 55, "rolled": 25},
@@ -237,11 +240,14 @@ BUST_OFFSET = {
     "AA": 1.0, "A": 2.0, "B": 3.0, "C": 4.0, "D": 5.0, "DD": 6.0,
     "E": 7.0, "F": 8.0, "G": 9.0, "H": 10.0, "I": 11.0, "J": 12.0,
     "K": 13.0, "L": 14.0, "M": 15.0, "N": 16.0, "O": 17.0, "P": 18.0,
+    "Q": 19.0, "R": 20.0, "S": 21.0, "T": 22.0, "U": 23.0, "V": 24.0,
+    "W": 25.0, "X": 26.0, "Y": 27.0, "Z": 28.0, "ZZ": 32.0, "ZZZ": 36.0,
 }
 
 #: representative waist fraction of height by width key, adult female/male
 WAIST_FRACTION = {
-    "female": {"very_narrow": 0.132, "narrow": 0.152, "average": 0.170,
+    "female": {"nano": 0.088, "micro": 0.103, "tiny": 0.118,
+               "very_narrow": 0.132, "narrow": 0.152, "average": 0.170,
                "wide": 0.192, "very_wide": 0.220},
     "male": {"very_narrow": 0.160, "narrow": 0.178, "average": 0.196,
              "wide": 0.218, "very_wide": 0.246},
@@ -249,7 +255,8 @@ WAIST_FRACTION = {
 
 #: representative hip fraction of height for female; male hips are narrower
 HIP_FRACTION = {"very_narrow": 0.156, "narrow": 0.170, "average": 0.186,
-                "wide": 0.204, "very_wide": 0.225}
+                "wide": 0.204, "very_wide": 0.225, "huge": 0.245,
+                "colossal": 0.265}
 MALE_HIP_FACTOR = 0.93
 
 FRAME_WRIST = {"petite": 14.0, "small": 15.0, "medium": 16.2, "large": 17.4,

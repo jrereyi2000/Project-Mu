@@ -11,9 +11,9 @@ def test_anime_max_reaches_pushed_ceilings():
     assert p["stylization"]["gains"]["bust"] >= 2.4
     assert p["stylization"]["gains"]["waist"] <= 0.51
     assert p["stylization"]["gains"]["glute"] >= 2.9
-    assert p["regions"]["waist_width"] == "very_narrow"
-    assert p["regions"]["hip_width"] == "very_wide"
-    assert p["regions"]["glute_size"] in ("very_large", "massive")
+    assert p["regions"]["waist_width"] in ("nano", "micro", "tiny", "very_narrow")
+    assert p["regions"]["hip_width"] in ("very_wide", "huge", "colossal")
+    assert p["regions"]["glute_size"] in ("very_large", "massive", "colossal")
     assert stylize.ORDER["bust_size"].index(p["regions"]["bust_size"]) >= \
         stylize.ORDER["bust_size"].index("L")
 

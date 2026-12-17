@@ -25,8 +25,8 @@ HARD_IN = {
     "shoulder_in": (10.5, 22.5),
     "inseam_in": (24.0, 42.0),
 }
-HARD_KG = {"weight_kg": (35.0, 250.0)}
-HARD_BMI = {"bmi": (13.0, 60.0)}
+HARD_KG = {"weight_kg": (35.0, 320.0)}
+HARD_BMI = {"bmi": (13.0, 70.0)}
 
 #: width bands in cm, keyed by the narrower part of the pair
 WIDTH_CM = {
@@ -65,10 +65,10 @@ COUPLING = {
 BMI_BY_BAND = {
     "14-15": (14.5, 30.0),
     "16-17": (15.5, 33.0),
-    "18-24": (15.0, 38.0),
+    "18-24": (15.0, 60.0),
     "25-39": (15.5, 40.0),
     "40-54": (16.5, 44.0),
-    "55-80": (17.0, 46.0),
+    "55-80": (17.0, 52.0),
 }
 
 #: coupling of the categorical axes: a pair that cannot coexist coherently

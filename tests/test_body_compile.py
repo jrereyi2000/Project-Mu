@@ -53,6 +53,6 @@ def test_curve_profiles_reach_the_ceilings():
     top = latents.draw("curve", sex="female", age=20, curve="anime_max")
     assert stylize.ORDER["bust_size"].index(top["regions"]["bust_size"]) > \
         stylize.ORDER["bust_size"].index(base["regions"]["bust_size"])
-    assert top["regions"]["waist_width"] in ("very_narrow", "narrow")
-    assert top["regions"]["hip_width"] == "very_wide"
-    assert top["regions"]["glute_size"] in ("very_large", "massive")
+    assert top["regions"]["waist_width"] in ("nano", "micro", "tiny", "very_narrow", "narrow")
+    assert top["regions"]["hip_width"] in ("very_wide", "huge", "colossal")
+    assert top["regions"]["glute_size"] in ("very_large", "massive", "colossal")

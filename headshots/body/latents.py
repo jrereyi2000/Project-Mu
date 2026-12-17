@@ -213,6 +213,8 @@ def _fat_band(fat: float, sex: str) -> str:
     for (low, high), key in zip(edges, keys):
         if low <= fat <= high:
             return key
+    if fat > (60 if sex == "female" else 45):
+        return "extreme"
     return "heavy" if fat > (48 if sex == "female" else 38) else "very_lean"
 
 

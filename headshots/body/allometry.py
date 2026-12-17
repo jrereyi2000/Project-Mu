@@ -19,7 +19,7 @@ from . import tables
 SHOULDER = {"very_narrow": 0.90, "narrow": 0.95, "average": 1.0, "broad": 1.06,
             "very_broad": 1.12}
 HIP = {"very_narrow": 0.92, "narrow": 0.96, "average": 1.0, "wide": 1.06,
-       "very_wide": 1.12}
+       "very_wide": 1.12, "huge": 1.18, "colossal": 1.26}
 RIBCAGE = {"narrow": 0.86, "average": 1.0, "broad": 1.12}
 RIB_DEPTH = {"shallow": 0.58, "average": 0.68, "deep": 0.78}
 WAIST_DEPTH = {"flat": 0.55, "average": 0.62, "deep": 0.70, "very_deep": 0.78}
@@ -31,9 +31,9 @@ HIP_SHAPE = {"v": 0.97, "square": 1.0, "diamond": 1.02, "rounded": 1.03,
 PROJECTION = {"flat": 0.52, "slight": 0.60, "moderate": 0.66, "strong": 0.72,
               "shelf": 0.78, "extreme": 0.84}
 GLUTE = {"very_small": 0.86, "small": 0.92, "moderate": 1.0, "full": 1.06,
-         "large": 1.12, "very_large": 1.18, "massive": 1.24}
+         "large": 1.12, "very_large": 1.18, "massive": 1.24, "colossal": 1.32}
 THIGH = {"slender": 0.90, "average": 1.0, "full": 1.07, "thick": 1.14,
-         "very_heavy": 1.20}
+         "very_heavy": 1.20, "colossal": 1.28}
 THIGH_DEPTH = {"slim": 0.82, "average": 0.90, "deep": 0.97, "heavy": 1.02}
 THIGH_MUSCLE = {"soft": 0.97, "light": 0.99, "athletic": 1.02, "muscular": 1.05,
                 "very_muscular": 1.08}
@@ -43,8 +43,8 @@ CALF = {"very_slim": 0.86, "slim": 0.92, "average": 1.0, "full": 1.07,
         "thick": 1.13, "very_thick": 1.18}
 ANKLE = {"slim": 0.88, "average": 1.0, "thick": 1.10, "bony": 0.94,
          "very_thick": 1.18}
-LEG = {"very_long": 0.505, "long": 0.490, "balanced": 0.470, "long_torso": 0.445,
-       "compact": 0.425}
+LEG = {"extreme": 0.525, "very_long": 0.505, "long": 0.490, "balanced": 0.470,
+       "long_torso": 0.445, "compact": 0.425}
 NECK = {"slender": 0.86, "average": 1.0, "thick": 1.10, "muscular": 1.16}
 UPPER_ARM = {"very_slim": 0.86, "slender": 0.92, "average": 1.0, "full": 1.07,
              "heavy": 1.13, "very_heavy": 1.18, "muscular": 1.10}
@@ -281,9 +281,9 @@ def derive(profile: dict) -> dict:
     def clamp(value: float, low: float, high: float) -> float:
         return round(max(low, min(high, value)), 2)
 
-    waist_w = clamp(waist_w, 0.075 * h, 0.26 * h)
-    pelvis_w = clamp(pelvis_w, 0.19 * h, 0.32 * h)
-    glute_d = clamp(glute_d, 0.10 * h, 0.26 * h)
+    waist_w = clamp(waist_w, 0.058 * h, 0.30 * h)
+    pelvis_w = clamp(pelvis_w, 0.19 * h, 0.38 * h)
+    glute_d = clamp(glute_d, 0.10 * h, 0.36 * h)
     thigh_w = clamp(thigh_w, 0.09 * h, 0.22 * h)
     calf_w = clamp(calf_w, 0.038 * h, 0.115 * h)
     ankle_w = clamp(ankle_w, 0.020 * h, 0.065 * h)
