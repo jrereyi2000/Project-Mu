@@ -6,6 +6,7 @@ No database and no network: every model call is a scripted fake, and every curso
 """
 import json
 import os
+import time
 
 import pytest
 
@@ -1392,3 +1393,117 @@ def test_off_record_memory_quote_is_labelled_and_excluded_from_the_facts():
         "Last week I said we won 31-17.", press_agents._sheet(state), SUBJECT["name"]) == []
     assert press_agents.press_facts.check_line(
         "We ran for 138 yards today.", press_agents._sheet(state), SUBJECT["name"])
+
+
+# ------------------------------------------------------------------------------------- T-17 (M-5374) ---
+
+def _fallback_events(out):
+    return [json.loads(line[len("[fallback] "):]) for line in out.splitlines()
+            if line.startswith("[fallback] ")]
+
+
+class SleepingLLM:
+    """A fake model that answers with `reply` after `delay` seconds (and records every prompt)."""
+
+    def __init__(self, reply, delay):
+        self.reply, self.delay, self.prompts = reply, delay, []
+
+    def __call__(self, prompt):
+        self.prompts.append(prompt)
+        time.sleep(self.delay)
+        return self.reply
+
+
+class RaisingLLM:
+    def __init__(self):
+        self.prompts = []
+
+    def __call__(self, prompt):
+        self.prompts.append(prompt)
+        raise RuntimeError("go allowance exhausted")
+
+
+def test_press_llm_timeout_env_defaults_and_clamps(monkeypatch, capsys):
+    monkeypatch.delenv("MU_PRESS_LLM_TIMEOUT_S", raising=False)
+    assert press_agents.PRESS_LLM_TIMEOUT_S == 10.0
+    assert press_agents.press_llm_timeout_seconds() == 10.0
+    monkeypatch.setenv("MU_PRESS_LLM_TIMEOUT_S", "0.25")
+    assert press_agents.press_llm_timeout_seconds() == 0.25
+    monkeypatch.setenv("MU_PRESS_LLM_TIMEOUT_S", "500")
+    assert press_agents.press_llm_timeout_seconds() == 120.0
+    for bad in ("abc", "0", "-1", "nan", "inf"):
+        monkeypatch.setenv("MU_PRESS_LLM_TIMEOUT_S", bad)
+        assert press_agents.press_llm_timeout_seconds() == 10.0, bad
+    assert "ignoring MU_PRESS_LLM_TIMEOUT_S" in capsys.readouterr().out
+
+
+def test_coach_opening_timeout_falls_back_without_retry(monkeypatch, capsys):
+    monkeypatch.setenv("MU_PRESS_LLM_TIMEOUT_S", "0.05")
+    llm = SleepingLLM(json.dumps({"text": "We came to play.", "mood": 3, "wants_to_end": False}), 0.4)
+    started = time.monotonic()
+    result = press_agents.coach_turn(SUBJECT, make_state(), llm, "OPENING")
+    assert time.monotonic() - started < 0.35
+    assert result["source"] == "FALLBACK" and result["text"] == press_agents.COACH_NON_ANSWER
+    assert result["retries"] == 0 and len(llm.prompts) == 1
+    event = _fallback_events(capsys.readouterr().out)[0]
+    assert event["site"] == "press_agents" and event["kind"] == "OPENING"
+    assert event["reason"] == "model timed out" and event["placeholder_opening"] is True
+    assert event["retries"] == 0 and event["model_attempted"] is True
+
+
+def test_reporter_timeout_drops_the_hand_as_fallback(monkeypatch, capsys):
+    monkeypatch.setenv("MU_PRESS_LLM_TIMEOUT_S", "0.05")
+    llm = SleepingLLM(ask_reply(), 0.4)
+    result = press_agents.reporter_turn(beat(), make_state(), llm)
+    assert result["action"] == "PASS" and result["dropped"] and result["source"] == "FALLBACK"
+    assert result["retries"] == 0 and "timed out" in result["problem"]
+    assert len(llm.prompts) == 1
+    event = _fallback_events(capsys.readouterr().out)[0]
+    assert event["site"] == "press_agents" and event["kind"] == "REPORTER"
+    assert event["reason"] == "model timed out" and event["placeholder_opening"] is False
+
+
+def test_coach_pick_timeout_uses_fallback_pick(monkeypatch, capsys):
+    monkeypatch.setenv("MU_PRESS_LLM_TIMEOUT_S", "0.05")
+    hands = [beat(), national()]
+    state = make_state(picks={"beat1": 2, "nat1": 0})
+    llm = SleepingLLM(json.dumps({"agent_id": "beat1", "reason": "The local beat opens."}), 0.4)
+    result = press_agents.coach_pick(SUBJECT, hands, state, llm)
+    assert result["source"] == "FALLBACK" and result["agent_id"] == "nat1"
+    assert result["retries"] == 0 and "timed out" in result["problem"]
+    assert len(llm.prompts) == 1
+    event = _fallback_events(capsys.readouterr().out)[0]
+    assert event["site"] == "press_agents" and event["kind"] == "PICK"
+    assert event["reason"] == "model timed out"
+
+
+def test_reporter_judgment_timeout_returns_neutral_fallback(monkeypatch, capsys):
+    monkeypatch.setenv("MU_PRESS_LLM_TIMEOUT_S", "0.05")
+    llm = SleepingLLM(json.dumps({"exchanges": [], "treatment": None, "memory": "Fine."}), 0.4)
+    conference = {"conference_id": CONFERENCE_ID, "season": SEASON, "week": WEEK, "turns": [],
+                  "sheet": make_sheet(), "subject": dict(SUBJECT)}
+    result = press_agents.reporter_judgment(beat(), conference, llm)
+    assert result["source"] == "FALLBACK" and result["retries"] == 0
+    assert result["exchanges"] == [] and result["memory"]
+    assert len(llm.prompts) == 1
+    event = _fallback_events(capsys.readouterr().out)[0]
+    assert event["site"] == "press_agents" and event["kind"] == "JUDGMENT"
+    assert event["reason"] == "model timed out"
+
+
+def test_press_provider_errors_still_raise_not_template():
+    """JR 2026-11-29: a Go allowance answer raises; the AI presser becomes FAILED and retries next run-week."""
+    llm = RaisingLLM()
+    with pytest.raises(RuntimeError, match="allowance exhausted"):
+        press_agents.coach_turn(SUBJECT, make_state(), llm, "OPENING")
+    assert len(llm.prompts) == 1
+
+
+def test_coach_validation_fallback_records_placeholder_opening(capsys):
+    bad = json.dumps({"text": "We ran for 999 yards.", "mood": 3, "wants_to_end": False})
+    result = press_agents.coach_turn(SUBJECT, make_state(), FakeLLM([bad, bad]), "OPENING")
+    assert result["source"] == "FALLBACK" and result["retries"] == 1
+    event = _fallback_events(capsys.readouterr().out)[0]
+    assert event["site"] == "press_agents" and event["kind"] == "OPENING"
+    assert event["placeholder_opening"] is True and event["retries"] == 1
+    assert "999" in event["reason"] or "recorded" in event["reason"] or "text" in event["reason"]

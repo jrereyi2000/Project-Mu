@@ -49,8 +49,8 @@ from concurrent.futures import ThreadPoolExecutor
 
 from psycopg.types.json import Jsonb
 
+from engines import counterpart_memory, fallback_telemetry
 from newsroom import agent_memory, press_agents, press_cast, press_facts
-from engines import counterpart_memory
 
 # --------------------------------------------------------------------------------------------- constants
 PRESS_WORKERS = 6                 # pressers run in parallel, §2.10
@@ -853,6 +853,8 @@ def _parallel(funcs):
             try:
                 out.append(future.result())
             except Exception as exc:  # noqa: BLE001 - one reporter failing never kills the round
+                fallback_telemetry.record("press_room", reason=f"reporter error: {exc}"[:240], kind="REPORTER",
+                                          role="reporter", placeholder_opening=False, model_attempted=True)
                 out.append({"action": "PASS", "text": "", "about": [], "tone": "neutral", "reply_to": None,
                             "source": "FALLBACK", "retries": 0, "issues": [], "dropped": True,
                             "problem": f"reporter error: {exc}"})

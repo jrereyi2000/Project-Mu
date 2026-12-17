@@ -5,8 +5,11 @@ The engine has already decided (a kind's `act`); this module only says it, in th
 returns {"message", "appraisal"} (plus any kind-specific keys, e.g. REPORTER's "done"); the appraisal is asked for
 only when appraisal.allowed(view). The model's words are kept only when they pass gm_rationale.validate_rationale
 against the fact sheet, the kind's optional validate(text, facts), and the intent check (no contradiction of the
-decision). Otherwise, and on a timeout (INBOX_LLM_BUDGET_S), MU_INBOX_LLM=0 or no API key, the kind's template is
-used, and a template reply carries no appraisal (no model, no appraisal).
+decision). Otherwise, and on a timeout (INBOX_LLM_BUDGET_S, or `MU_INBOX_LLM_BUDGET_S` when set), MU_INBOX_LLM=0
+or no API key, the kind's template is used, and a template reply carries no appraisal (no model, no appraisal).
+A reply rejected by the checks gets one retry with the reason appended while at least RETRY_MIN_REMAINING_S of
+the reply's budget remains (a timeout or error is never retried); every template reply records a structured
+`[fallback]` line through `engines.fallback_telemetry`, with `placeholder_opening` marking an opening line.
 
 Every prompt carries the spoken register (`engines.spoken.SPOKEN_RULE`, VOICE_REGISTER_AND_FACT_GATE_PLAN
 §2.1/§2.2): the fact sheet is the database's own register, but a counterpart names people by first name and says a
@@ -38,6 +41,7 @@ import os
 import re
 import time
 
+from engines import fallback_telemetry
 from engines.inbox import InboxError, appraisal as appraisal_mod, store
 from engines.inbox.helpers import regclass as _regclass
 from engines.spoken import SPOKEN_RULE
@@ -46,7 +50,12 @@ INBOX_LLM_BUDGET_S = 10.0         # JR 2026-11-12: the 4.0 s P1-09 budget (p50 1
 #                                   # filled CONTRACT prompt, 2026-11-09) was overrun by a live GM_TALK opening reply on
 #                                   # this PC (P8-10 walk, report §9.7), so the first line of a talk fell back to the
 #                                   # template. Past the budget the kind's template still speaks: this only sets how
-#                                   # long the page waits for the model before it does.
+#                                   # long the page waits for the model before it does. On the current default
+#                                   # `glm-5.3-flash` p95 is 3.06 s warm (GLM_UNIFICATION_MEASUREMENTS.md §2), so 10 s
+#                                   # keeps >3x headroom; `MU_INBOX_LLM_BUDGET_S` overrides it per call (T-17).
+INBOX_BUDGET_ENV = "MU_INBOX_LLM_BUDGET_S"
+INBOX_BUDGET_RANGE_S = (0.01, 120.0)
+RETRY_MIN_REMAINING_S = 0.5       # one validation retry only while at least this much reply budget remains
 DEFAULT_INBOX_MODEL = "glm-5.3-flash"   # the site default when INBOX_MODEL is unset (D3, JR 2026-11-13): a Go
 #                                   # allowance call like the other short-call sites, so the voice re-read in
 #                                   # GLM_UNIFICATION_MEASUREMENTS.md §8 is still owed.
@@ -114,17 +123,37 @@ def default_llm():
         return None
 
 
-def call_with_budget(llm, prompt, budget_s=INBOX_LLM_BUDGET_S):
-    """llm(prompt) within budget_s seconds; None on a timeout, an error or no llm. A slow call is abandoned (its
-    thread finishes in the background) so the reply never waits past the budget."""
+def inbox_budget_seconds():
+    """The inbox reply budget in seconds: `MU_INBOX_LLM_BUDGET_S` when set and valid, else INBOX_LLM_BUDGET_S.
+
+    Read per call so the knob needs no reload. A non-numeric, non-finite or non-positive value is ignored
+    (with a line saying so); valid values are clamped to INBOX_BUDGET_RANGE_S (0.01-120 s)."""
+    raw = (os.environ.get(INBOX_BUDGET_ENV) or "").strip()
+    if not raw:
+        return float(INBOX_LLM_BUDGET_S)
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        value = None
+    lo, hi = INBOX_BUDGET_RANGE_S
+    if value is None or value != value or value in (float("inf"), float("-inf")) or value <= 0:
+        print(f"[inbox] ignoring {INBOX_BUDGET_ENV}={raw!r}; using {INBOX_LLM_BUDGET_S:g}s", flush=True)
+        return float(INBOX_LLM_BUDGET_S)
+    return max(lo, min(hi, value))
+
+
+def call_with_budget(llm, prompt, budget_s=None):
+    """llm(prompt) within budget_s seconds (default inbox_budget_seconds()); None on a timeout, an error or no llm.
+    A slow call is abandoned (its thread finishes in the background) so the reply never waits past the budget."""
     if llm is None:
         return None
+    budget = inbox_budget_seconds() if budget_s is None else float(budget_s)
     pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="inbox-llm")
     try:
         future = pool.submit(llm, prompt)
-        return future.result(timeout=budget_s)
+        return future.result(timeout=budget)
     except FutureTimeout:
-        print(f"[inbox] model past the {budget_s}s budget, using the template", flush=True)
+        print(f"[inbox] model past the {budget:g}s budget, using the template", flush=True)
         return None
     except Exception as e:
         print(f"[inbox] model call failed, using the template: {e}", flush=True)
@@ -301,7 +330,8 @@ def _history_lines(history):
     return out
 
 
-def prompt(thread, intent, facts, history, note, view, ask_appraisal, kind=None, rel_lines=(), who=None, voice=None):
+def prompt(thread, intent, facts, history, note, view, ask_appraisal, kind=None, rel_lines=(), who=None, voice=None,
+           reject_why=None):
     who = who or thread.get("counterpart_name") or "the counterpart"
     lines = [f"You are {who}, writing to the {str(thread.get('actor_role') or '').lower()} you deal with, in a "
              f"private front-office message ({thread.get('kind')}: {thread.get('subject')})."]
@@ -336,6 +366,9 @@ def prompt(thread, intent, facts, history, note, view, ask_appraisal, kind=None,
     extra = getattr(kind, "EXTRA_JSON", None)
     if extra:
         keys += ", " + extra
+    if reject_why:
+        lines.append(f"Your previous reply was rejected: {reject_why}. Write a different reply that fixes it "
+                     "and follows every rule above.")
     lines.append("Answer with JSON only: {" + keys + "}")
     return "\n".join(lines)
 
@@ -393,12 +426,34 @@ def _decorate(kind, text, facts):
     return hook(text, facts) if callable(hook) else text
 
 
-def compose(cur, kind, thread, intent, facts, history=(), note=None, llm=None, budget_s=INBOX_LLM_BUDGET_S, *,
+def _opening(history):
+    """True when the counterpart has not spoken in `history` yet: the reply being written is its opening line."""
+    return not any(isinstance(m, dict) and str(m.get("author") or "").upper() == "COUNTERPART"
+                   for m in (history or ()))
+
+
+def _template_reply(kind, thread, intent, facts, budget, *, reason, elapsed, model_attempted, retries, opening):
+    text = _template(kind, intent, facts)
+    fallback_telemetry.record(
+        "inbox_voice", reason=reason, kind=thread.get("kind"), intent=intent,
+        placeholder_opening=fallback_telemetry.is_placeholder_opening(text, first_line=opening),
+        model_attempted=model_attempted, retries=retries, elapsed_s=elapsed, budget_s=budget)
+    return Reply(text, "TEMPLATE")
+
+
+def compose(cur, kind, thread, intent, facts, history=(), note=None, llm=None, budget_s=None, *,
             judge=True, view=None, league=None):
-    """The counterpart's reply. judge=False (an opening message, a SYSTEM line) asks for no appraisal."""
+    """The counterpart's reply. judge=False (an opening message, a SYSTEM line) asks for no appraisal.
+
+    `budget_s` defaults to inbox_budget_seconds() (INBOX_LLM_BUDGET_S or MU_INBOX_LLM_BUDGET_S). A reply the
+    checks reject gets one retry with the rejection reason appended while at least RETRY_MIN_REMAINING_S of the
+    same budget remains; a timeout or error is never retried, and a template is always returned on failure."""
     started = time.monotonic()
+    budget = inbox_budget_seconds() if budget_s is None else float(budget_s)
+    opening = _opening(history)
     if llm is None:
-        return Reply(_template(kind, intent, facts), "TEMPLATE")
+        return _template_reply(kind, thread, intent, facts, budget, reason="no model",
+                               elapsed=time.monotonic() - started, model_attempted=False, retries=0, opening=opening)
     hook = getattr(kind, "loop_reply", None)
     if callable(hook):
         saved = _savepoint(cur, "inbox_loop")
@@ -424,22 +479,46 @@ def compose(cur, kind, thread, intent, facts, history=(), note=None, llm=None, b
     intent_voice = getattr(kind, "intent_voice", None)
     over = intent_voice(intent) if callable(intent_voice) else None
     over = over if isinstance(over, dict) else None
-    text_prompt = prompt(thread, intent, facts, history, note, view, ask, kind, relationship_lines(cur, thread),
-                         who=(over or {}).get("name"), voice=(over or {}).get("voice"))
-    data = parse_json(call_with_budget(llm, text_prompt, budget_s))
-    text = str((data or {}).get("message") or "").strip()
-    ok, why = check(text, facts, intent, kind, league) if text else (False, "no message")
+    rel_lines = relationship_lines(cur, thread)
+    deadline = started + budget
+    why = None
+    retries = 0
+    data = None
+    text = ""
+    ok = False
+    for attempt in range(2):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            why = why or "budget spent"
+            break
+        text_prompt = prompt(thread, intent, facts, history, note, view, ask, kind, rel_lines,
+                             who=(over or {}).get("name"), voice=(over or {}).get("voice"),
+                             reject_why=why if attempt else None)
+        raw = call_with_budget(llm, text_prompt, remaining)
+        if raw is None:
+            why = "model timed out or failed"
+            break                  # a timeout or error is not retried: it already spent its wait
+        data = parse_json(raw)
+        text = str((data or {}).get("message") or "").strip()
+        ok, why = check(text, facts, intent, kind, league) if text else (False, "no message")
+        if ok:
+            break
+        if attempt == 0 and (deadline - time.monotonic()) >= RETRY_MIN_REMAINING_S:
+            retries = 1
+            continue               # one retry with the rejection reason while the reply budget allows
+        break
     elapsed = time.monotonic() - started
     if not ok:
         print(f"[inbox] {thread.get('kind')} reply: template ({why}; {elapsed:.1f}s)", flush=True)
-        return Reply(_template(kind, intent, facts), "TEMPLATE")
+        return _template_reply(kind, thread, intent, facts, budget, reason=why or "rejected", elapsed=elapsed,
+                               model_attempted=True, retries=retries, opening=opening)
     ap = appraisal_mod.normalize(data.get("appraisal")) if ask else None
-    extra = {k: v for k, v in data.items() if k not in ("message", "appraisal")}
+    extra = {k: v for k, v in (data or {}).items() if k not in ("message", "appraisal")}
     print(f"[inbox] {thread.get('kind')} reply: model ({elapsed:.1f}s)", flush=True)
     return Reply(_decorate(kind, text, facts), "LLM", ap, extra)
 
 
-def write(cur, kind, thread, intent, facts, history=(), note=None, llm=None, budget_s=INBOX_LLM_BUDGET_S, **kw):
+def write(cur, kind, thread, intent, facts, history=(), note=None, llm=None, budget_s=None, **kw):
     """(text, 'LLM' | 'TEMPLATE', appraisal {"outcome", "significance", "mistreated", "reason"} | None)."""
     r = compose(cur, kind, thread, intent, facts, history, note, llm, budget_s, **kw)
     return r.text, r.source, r.appraisal
@@ -480,7 +559,7 @@ def _talk_result(history):
 
 
 def exchange(cur, kind, thread_id, option_id=None, payload=None, note=None, *, llm=None, at=None,
-             budget_s=INBOX_LLM_BUDGET_S, league=None):
+             budget_s=None, league=None):
     """One JR turn: kind.act decides and its decision is stored with JR's line first; then the counterpart's reply
     (model or template) with its appraisal; then the relationship event in the outbox. A null option is talk
     (no engine act) unless the kind declares it reads typed text. Raises InboxError for a read-only thread (409),

@@ -542,3 +542,128 @@ def test_a_reply_that_says_process_or_leverage_is_kept(cur):
         text, source, _ = voice.write(cur, FakeKind(), thread, "COUNTER", FACTS, [],
                                       llm=FakeLLM(dict(GOOD, message=message)))
         assert source == "LLM" and text == message, message
+
+
+# ------------------------------------------------------------------------------------- T-17 (M-5374) ---
+
+class ScriptedLLM:
+    """Replies in order; records prompts and calls (the shared FakeLLM above repeats one answer)."""
+
+    def __init__(self, *replies, delay=0.0):
+        self.replies, self.delay, self.prompts = list(replies), delay, []
+
+    def __call__(self, prompt):
+        self.prompts.append(prompt)
+        if self.delay:
+            time.sleep(self.delay)
+        reply = self.replies.pop(0) if self.replies else GOOD
+        return reply if isinstance(reply, str) else json.dumps(reply)
+
+
+def _fallback_events(out):
+    return [json.loads(line[len("[fallback] "):]) for line in out.splitlines()
+            if line.startswith("[fallback] ")]
+
+
+def test_inbox_budget_env_overrides_the_default_and_reads_per_call(monkeypatch, cur, capsys):
+    monkeypatch.delenv("MU_INBOX_LLM_BUDGET_S", raising=False)
+    assert voice.inbox_budget_seconds() == 10.0
+    monkeypatch.setenv("MU_INBOX_LLM_BUDGET_S", "0.05")
+    assert voice.inbox_budget_seconds() == 0.05
+    # the env budget is what a default write() uses: a 0.4 s model falls back fast with no budget_s argument
+    started = time.monotonic()
+    text, source, ap = voice.write(cur, FakeKind(), gm_thread(cur), "COUNTER", FACTS, [],
+                                   llm=FakeLLM(GOOD, delay=0.4))
+    assert source == "TEMPLATE" and text.startswith("[COUNTER]") and ap is None
+    assert time.monotonic() - started < 0.35
+    monkeypatch.setenv("MU_INBOX_LLM_BUDGET_S", "6")
+    assert voice.inbox_budget_seconds() == 6.0
+    monkeypatch.setenv("MU_INBOX_LLM_BUDGET_S", "500")                  # clamped to the range top
+    assert voice.inbox_budget_seconds() == 120.0
+    for bad in ("abc", "0", "-1", "nan", "inf"):
+        monkeypatch.setenv("MU_INBOX_LLM_BUDGET_S", bad)
+        assert voice.inbox_budget_seconds() == 10.0, bad
+    assert "ignoring MU_INBOX_LLM_BUDGET_S" in capsys.readouterr().out
+
+
+def test_inbox_rejected_reply_gets_one_bounded_retry_then_uses_the_model(cur):
+    llm = ScriptedLLM(dict(GOOD, message="Fine, we have a deal."), GOOD)
+    text, source, ap = voice.write(cur, FakeKind(), gm_thread(cur), "REJECT", FACTS, [],
+                                   llm=llm, budget_s=1.0)
+    assert source == "LLM" and text == GOOD["message"]
+    assert len(llm.prompts) == 2
+    assert "Your previous reply was rejected" in llm.prompts[1] and "contradicts the decision" in llm.prompts[1]
+
+
+def test_inbox_retry_is_skipped_when_too_little_budget_remains(cur):
+    class SlowRejected:
+        def __init__(self):
+            self.calls = 0
+
+        def __call__(self, prompt):
+            self.calls += 1
+            time.sleep(0.2)
+            return json.dumps(dict(GOOD, message="Fine, we have a deal."))
+
+    llm = SlowRejected()
+    text, source, _ = voice.write(cur, FakeKind(), gm_thread(cur), "REJECT", FACTS, [],
+                                  llm=llm, budget_s=0.25)
+    assert source == "TEMPLATE" and text.startswith("[REJECT]")
+    assert llm.calls == 1                      # remaining budget < RETRY_MIN_REMAINING_S: no second call
+
+
+def test_inbox_timeout_and_failure_are_not_retried_and_fall_back(cur):
+    thread = gm_thread(cur)
+    llm = FakeLLM(GOOD, delay=0.4)
+    calls = []
+    wrapped = lambda prompt, inner=llm: (calls.append(prompt), inner(prompt))[1]
+    text, source, _ = voice.write(cur, FakeKind(), thread, "COUNTER", FACTS, [],
+                                  llm=wrapped, budget_s=0.05)
+    assert source == "TEMPLATE" and text.startswith("[COUNTER]")
+    assert len(calls) == 1
+
+    class Boom:
+        def __init__(self):
+            self.calls = 0
+
+        def __call__(self, prompt):
+            self.calls += 1
+            raise RuntimeError("quota")
+
+    boom = Boom()
+    assert voice.write(cur, FakeKind(), thread, "COUNTER", FACTS, [], llm=boom)[1] == "TEMPLATE"
+    assert boom.calls == 1
+
+
+def test_inbox_template_fallback_telemetry_marks_placeholder_openings(cur, capsys):
+    thread = gm_thread(cur)
+    voice.write(cur, FakeKind(), thread, "COUNTER", FACTS, [], llm=None)
+    events = _fallback_events(capsys.readouterr().out)
+    assert len(events) == 1
+    event = events[0]
+    assert event["site"] == "inbox_voice" and event["reason"] == "no model"
+    assert event["placeholder_opening"] is True and event["model_attempted"] is False
+    assert event["kind"] == "GM_TALK" and event["intent"] == "COUNTER"
+
+    # the GM's canned OPEN_TALKS template is a placeholder opening even when it is not the first thread line
+    prior = [{"author": "COUNTERPART", "body": "Earlier.", "body_source": "TEMPLATE"}]
+    text, source, _ = voice.write(cur, gm_talk, thread, "OPEN_TALKS", {"gm": "Terry Fontenot"},
+                                  prior, llm=None)
+    assert source == "TEMPLATE" and "I'm listening. What did you have in mind?" in text
+    event = _fallback_events(capsys.readouterr().out)[0]
+    assert event["placeholder_opening"] is True
+
+    # a non-opening canned reply is not an opening placeholder
+    voice.write(cur, FakeKind(), thread, "COUNTER", FACTS, prior, llm=None)
+    event = _fallback_events(capsys.readouterr().out)[0]
+    assert event["placeholder_opening"] is False
+
+
+def test_inbox_banned_twice_falls_back_and_records_retries(cur, capsys):
+    banned = dict(GOOD, message="That's where we're at.")
+    llm = ScriptedLLM(banned, banned)
+    text, source, _ = voice.write(cur, FakeKind(), gm_thread(cur), "COUNTER", FACTS, [], llm=llm, budget_s=1.0)
+    assert source == "TEMPLATE" and len(llm.prompts) == 2
+    event = _fallback_events(capsys.readouterr().out)[0]
+    assert event["site"] == "inbox_voice" and event["retries"] == 1
+    assert "banned phrase" in event["reason"] and event["model_attempted"] is True

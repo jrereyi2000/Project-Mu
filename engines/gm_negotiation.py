@@ -30,7 +30,7 @@ import itertools
 import json
 import random
 
-from engines import gm_trade_engine as ge
+from engines import fallback_telemetry, gm_trade_engine as ge
 from engines.front_office import FrontOfficeError, _json_asset, _team, _team_ids, to_engine_assets
 from engines.spoken import spoken_name, spoken_pick
 
@@ -446,6 +446,12 @@ def gm_message(b, kind, user, gm, offer, counter_assets=None, mood=None, reasons
     gate-legal, and its spoken `lines` become the writer's memory block (COUNTERPART_MEMORY_PLAN §2.2)."""
     fallback = template_message(b, kind, user, gm, offer, counter_assets, mood, reasons)
     if llm is None:
+        opening = not any(isinstance(h, dict) and (h.get("source") or h.get("message_source") or "") != "USER"
+                          for h in (history or ()))
+        fallback_telemetry.record(
+            "gm_negotiation", reason="no model", kind=kind,
+            placeholder_opening=fallback_telemetry.is_placeholder_opening(fallback, first_line=opening),
+            model_attempted=False, budget_s=timeout)
         return fallback, "TEMPLATE"
     from engines import counterpart_memory
     from engines.gm_writer import write_line
@@ -456,10 +462,11 @@ def gm_message(b, kind, user, gm, offer, counter_assets=None, mood=None, reasons
     if note:
         history.append({"message": f"JR: {note[:500]}", "source": "USER"})
     memory = counterpart_memory.history_block((pair_history or {}).get("lines") or [], MEMORY_HEADING)
-    return write_line(llm, card_text=_gm_card_text(b, gm), sheet=sheet, history=history,
-                      move=message_move(b, kind, user, gm, offer, counter_assets, posture),
-                      scene=message_scene(b, gm, sheet, mood), fallback=fallback, timeout=timeout, league=league,
-                      memory=memory)
+    text, source = write_line(llm, card_text=_gm_card_text(b, gm), sheet=sheet, history=history,
+                              move=message_move(b, kind, user, gm, offer, counter_assets, posture),
+                              scene=message_scene(b, gm, sheet, mood), fallback=fallback, timeout=timeout,
+                              league=league, memory=memory)
+    return text, source
 
 
 # --------------------------------------------------------------------- DB ----

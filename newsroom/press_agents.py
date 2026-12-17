@@ -92,9 +92,13 @@ supplies them all::
 from __future__ import annotations
 
 import json
+import os
 import random
 import re
+import threading
+import time
 
+from engines import fallback_telemetry
 from newsroom import agent_memory, personas, press_facts
 from engines import counterpart_memory
 from engines.spoken import SPOKEN_RULE
@@ -114,6 +118,32 @@ MAX_COACH_WORDS = 120               # ANSWER and CLOSING: a spoken answer is sho
 OPENING_MAX_WORDS = 240             # the opener is 60-90 s at the podium, not a 120-word answer
 MAX_REASON_WORDS = 30
 MAX_MEMORY_WORDS = 60
+
+# T-17 (M-5374): one press model call waits at most this long before the turn falls back (open, non-empty).
+# Measured live press rounds: ~1.2-2.4 s per call (start 7.18 s / 6 calls, answer 7.15 s / 3 calls; P8-16
+# addendum 2, §11.1) and P1-10's spike p95 3.324 s, so 10 s is >3x the p95 and configurable by env.
+PRESS_LLM_TIMEOUT_S = 10.0
+PRESS_LLM_TIMEOUT_ENV = "MU_PRESS_LLM_TIMEOUT_S"
+PRESS_LLM_TIMEOUT_RANGE_S = (0.01, 120.0)
+
+
+def press_llm_timeout_seconds():
+    """Per-call press model timeout in seconds: `MU_PRESS_LLM_TIMEOUT_S` when set and valid, else
+    PRESS_LLM_TIMEOUT_S (10.0). Read per call; invalid values warn and use the default, valid ones clamp to
+    PRESS_LLM_TIMEOUT_RANGE_S (0.01-120 s)."""
+    raw = (os.environ.get(PRESS_LLM_TIMEOUT_ENV) or "").strip()
+    if not raw:
+        return float(PRESS_LLM_TIMEOUT_S)
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        value = None
+    lo, hi = PRESS_LLM_TIMEOUT_RANGE_S
+    if value is None or value != value or value in (float("inf"), float("-inf")) or value <= 0:
+        print(f"[press_agents] ignoring {PRESS_LLM_TIMEOUT_ENV}={raw!r}; using {PRESS_LLM_TIMEOUT_S:g}s",
+              flush=True)
+        return float(PRESS_LLM_TIMEOUT_S)
+    return max(lo, min(hi, value))
 
 # Patience constants, set from U1's corpus (PRESS_CONFERENCE_CORPUS.md §8) rather than §2.5's first guesses.
 BASE_PATIENCE = 14
@@ -672,18 +702,58 @@ def _parse_json(text):
     return None
 
 
-def _call_llm(llm, prompt):
-    """One model call. The injected callable takes the prompt as its only positional argument."""
-    if llm is None:
-        from engines.llm_provider import generate_text
-        reply = generate_text(prompt, source="press")
-    else:
-        reply = llm(prompt)
+class _ModelTimeout:
+    """Marker returned by `_call_llm` when the model did not answer inside the per-call timeout."""
+
+
+_MODEL_TIMEOUT = _ModelTimeout()
+
+
+def _call_llm(llm, prompt, timeout=None):
+    """One model call within `timeout` seconds (default press_llm_timeout_seconds()).
+
+    Returns the reply text, a dict (passing a dict reply through as before), or `_MODEL_TIMEOUT` when the call
+    ran past the wait (its daemon thread finishes in the background). A provider error is re-raised unchanged:
+    a Go allowance answer still fails the AI presser so a later run-week retries it (JR 2026-11-29)."""
+    timeout = press_llm_timeout_seconds() if timeout is None else float(timeout)
+
+    def invoke():
+        if llm is None:
+            from engines.llm_provider import generate_text
+            return generate_text(prompt, source="press")
+        return llm(prompt)
+
+    outcome = {}
+
+    def run():
+        try:
+            outcome["value"] = invoke()
+        except BaseException as exc:  # noqa: BLE001 - re-raised on the caller's thread below
+            outcome["error"] = exc
+
+    thread = threading.Thread(target=run, name="press-llm", daemon=True)
+    thread.start()
+    thread.join(timeout)
+    if thread.is_alive():
+        return _MODEL_TIMEOUT
+    if "error" in outcome:
+        raise outcome["error"]
+    reply = outcome.get("value")
     if isinstance(reply, tuple):
         reply = reply[0]
     if isinstance(reply, dict):
         return reply
     return reply if isinstance(reply, str) else ""
+
+
+def _timed_out(raw):
+    return raw is _MODEL_TIMEOUT
+
+
+def _fallback_event(reason, *, kind, role, placeholder_opening=False, retries=0, elapsed=None, budget=None):
+    fallback_telemetry.record("press_agents", reason=reason, kind=kind, role=role,
+                              placeholder_opening=placeholder_opening, model_attempted=True,
+                              retries=retries, elapsed_s=elapsed, budget_s=budget)
 
 
 def _reply_dict(reply):
@@ -896,22 +966,39 @@ def reporter_turn(attendee, state, llm):
                 "source": "ENGINE", "retries": 0, "issues": [], "dropped": True,
                 "problem": "this reporter is done (two passes in a row)."}
 
+    started = time.monotonic()
     prompt = _reporter_prompt(attendee, state)
-    raw = _reply_dict(_call_llm(llm, prompt))
-    action, problems = _validate_reporter_action(raw, attendee, state)
+    raw = _call_llm(llm, prompt)
+    if _timed_out(raw):
+        _fallback_event("model timed out", kind="REPORTER", role="reporter", retries=0,
+                        elapsed=time.monotonic() - started, budget=press_llm_timeout_seconds())
+        return {"action": "PASS", "text": "", "about": [], "tone": "neutral", "reply_to": None,
+                "source": "FALLBACK", "retries": 0, "issues": [], "dropped": True,
+                "problem": "the model timed out"}
+    action, problems = _validate_reporter_action(_reply_dict(raw), attendee, state)
     retries = 0
     issues = []
     if problems:
         retries = 1
         retry_prompt = (prompt + "\n\nYour previous reply had these problems: " + "; ".join(problems)
                         + "\nAnswer again with exactly one JSON object.")
-        raw = _reply_dict(_call_llm(llm, retry_prompt))
-        action, problems = _validate_reporter_action(raw, attendee, state)
+        raw = _call_llm(llm, retry_prompt)
+        if _timed_out(raw):
+            _fallback_event("model timed out on retry", kind="REPORTER", role="reporter", retries=1,
+                            elapsed=time.monotonic() - started, budget=press_llm_timeout_seconds())
+            return {"action": "PASS", "text": "", "about": [], "tone": "neutral", "reply_to": None,
+                    "source": "FALLBACK", "retries": 1, "issues": [], "dropped": True,
+                    "problem": "the model timed out"}
+        action, problems = _validate_reporter_action(_reply_dict(raw), attendee, state)
         if problems:
+            _fallback_event("; ".join(problems)[:240], kind="REPORTER", role="reporter", retries=1,
+                            elapsed=time.monotonic() - started, budget=press_llm_timeout_seconds())
             return {"action": "PASS", "text": "", "about": [], "tone": "neutral", "reply_to": None,
                     "source": "FALLBACK", "retries": retries, "issues": [],
                     "dropped": True, "problem": "; ".join(problems)}
     if action is None:
+        _fallback_event("reply could not be parsed", kind="REPORTER", role="reporter", retries=retries,
+                        elapsed=time.monotonic() - started, budget=press_llm_timeout_seconds())
         return {"action": "PASS", "text": "", "about": [], "tone": "neutral", "reply_to": None,
                 "source": "FALLBACK", "retries": retries, "issues": [], "dropped": True,
                 "problem": "; ".join(problems) or "the reply could not be parsed"}
@@ -1238,17 +1325,30 @@ def coach_turn(subject, state, llm, kind):
     kind = str(kind or "ANSWER").upper()
     if kind not in COACH_KINDS:
         kind = "ANSWER"
+    started = time.monotonic()
     prompt = _coach_prompt(subject, state, kind)
-    raw = _reply_dict(_call_llm(llm, prompt))
-    reply, problems = _validate_coach_reply(raw, subject, state, kind)
+
+    def timeout_fallback(retries):
+        _fallback_event("model timed out", kind=kind, role="coach", placeholder_opening=(kind == "OPENING"),
+                        retries=retries, elapsed=time.monotonic() - started,
+                        budget=press_llm_timeout_seconds())
+        return {"text": COACH_NON_ANSWER, "mood": 3, "wants_to_end": False,
+                "source": "FALLBACK", "retries": retries, "issues": []}
+
+    raw = _call_llm(llm, prompt)
+    if _timed_out(raw):
+        return timeout_fallback(0)
+    reply, problems = _validate_coach_reply(_reply_dict(raw), subject, state, kind)
     retries = 0
     issues = []
     if problems:
         retries = 1
         retry_prompt = (prompt + "\n\nYour previous reply had these problems: " + "; ".join(problems)
                         + "\nAnswer again with exactly one JSON object.")
-        raw = _reply_dict(_call_llm(llm, retry_prompt))
-        reply, problems = _validate_coach_reply(raw, subject, state, kind)
+        raw = _call_llm(llm, retry_prompt)
+        if _timed_out(raw):
+            return timeout_fallback(1)
+        reply, problems = _validate_coach_reply(_reply_dict(raw), subject, state, kind)
         if problems:
             fallback_text = _passing_sentences((reply or {}).get("text") or "", subject, state,
                                                _word_limit(kind))
@@ -1257,9 +1357,15 @@ def coach_turn(subject, state, llm, kind):
             issues = _check_text(fallback_text, _sheet(state), _subject_name(subject))
             mood = (reply or {}).get("mood")
             wants = (reply or {}).get("wants_to_end")
+            _fallback_event("; ".join(problems)[:240], kind=kind, role="coach",
+                            placeholder_opening=(kind == "OPENING"), retries=retries,
+                            elapsed=time.monotonic() - started, budget=press_llm_timeout_seconds())
             return {"text": fallback_text, "mood": mood if mood in (1, 2, 3, 4, 5) else 3,
                     "wants_to_end": bool(wants), "source": "FALLBACK", "retries": retries, "issues": issues}
     if reply is None:
+        _fallback_event("reply could not be parsed", kind=kind, role="coach",
+                        placeholder_opening=(kind == "OPENING"), retries=retries,
+                        elapsed=time.monotonic() - started, budget=press_llm_timeout_seconds())
         return {"text": COACH_NON_ANSWER, "mood": 3, "wants_to_end": False,
                 "source": "FALLBACK", "retries": retries, "issues": []}
     issues = _check_text(reply.get("text"), _sheet(state), _subject_name(subject))
@@ -1346,22 +1452,35 @@ def coach_pick(subject, hands, state, llm, coach_views=None):
     if not hands:
         fallback = fallback_pick([], state)
         return {**fallback, "source": "FALLBACK"}
+    started = time.monotonic()
     prompt = _pick_prompt(subject, hands, state, coach_views)
-    raw = _reply_dict(_call_llm(llm, prompt))
-    problem = _pick_problem(raw, valid_ids)
+
+    def fallback_with_problem(problem, retries):
+        fallback = fallback_pick(hands, state)
+        _fallback_event(problem[:240], kind="PICK", role="coach_pick", retries=retries,
+                        elapsed=time.monotonic() - started, budget=press_llm_timeout_seconds())
+        return {"agent_id": fallback["agent_id"], "reason": fallback["reason"],
+                "source": "FALLBACK", "retries": retries, "problem": problem}
+
+    raw = _call_llm(llm, prompt)
+    if _timed_out(raw):
+        return fallback_with_problem("model timed out", 0)
+    reply = _reply_dict(raw)
+    problem = _pick_problem(reply, valid_ids)
     retries = 0
     if problem:
         retries = 1
         retry_prompt = (prompt + "\n\nYour previous reply had a problem: " + problem
                         + "\nPick one of the raised hands and answer again with exactly one JSON object.")
-        raw = _reply_dict(_call_llm(llm, retry_prompt))
-        problem = _pick_problem(raw, valid_ids)
+        raw = _call_llm(llm, retry_prompt)
+        if _timed_out(raw):
+            return fallback_with_problem("model timed out", 1)
+        reply = _reply_dict(raw)
+        problem = _pick_problem(reply, valid_ids)
     if problem:
-        fallback = fallback_pick(hands, state)
-        return {"agent_id": fallback["agent_id"], "reason": fallback["reason"],
-                "source": "FALLBACK", "retries": retries, "problem": problem}
-    reason = _clean_text(raw.get("reason")) or "The coach called on him."
-    return {"agent_id": raw["agent_id"], "reason": reason, "source": "AGENT", "retries": retries}
+        return fallback_with_problem(problem, retries)
+    reason = _clean_text(reply.get("reason")) or "The coach called on him."
+    return {"agent_id": reply["agent_id"], "reason": reason, "source": "AGENT", "retries": retries}
 
 
 def fallback_pick(hands, state):
@@ -1843,21 +1962,40 @@ def reporter_judgment(attendee, conference, llm):
     One model call; an invalid reply is retried once with the problems spelled out, then becomes the neutral
     appraisal. Returns ``{"exchanges", "treatment", "memory", "source", "retries"}``.
     """
+    started = time.monotonic()
     prompt = _judgment_prompt(attendee, conference)
-    raw = _reply_dict(_call_llm(llm, prompt))
-    problems = _judgment_problems(raw, attendee, conference)
+    raw = _call_llm(llm, prompt)
+    if _timed_out(raw):
+        result = validate_judgment("", attendee, conference)
+        result["retries"] = 0
+        _fallback_event("model timed out", kind="JUDGMENT", role="judgment", retries=0,
+                        elapsed=time.monotonic() - started, budget=press_llm_timeout_seconds())
+        return result
+    problems = _judgment_problems(_reply_dict(raw), attendee, conference)
     retries = 0
     if problems:
         retries = 1
         retry_prompt = (prompt + "\n\nYour previous reply had these problems: " + "; ".join(problems)
                         + "\nAnswer again with exactly one JSON object.")
-        raw = _reply_dict(_call_llm(llm, retry_prompt))
-        if _judgment_problems(raw, attendee, conference):
+        raw = _call_llm(llm, retry_prompt)
+        if _timed_out(raw):
             result = validate_judgment("", attendee, conference)
             result["retries"] = retries
+            _fallback_event("model timed out on retry", kind="JUDGMENT", role="judgment", retries=retries,
+                            elapsed=time.monotonic() - started, budget=press_llm_timeout_seconds())
+            return result
+        problems = _judgment_problems(_reply_dict(raw), attendee, conference)
+        if problems:
+            result = validate_judgment("", attendee, conference)
+            result["retries"] = retries
+            _fallback_event("; ".join(problems)[:240], kind="JUDGMENT", role="judgment", retries=retries,
+                            elapsed=time.monotonic() - started, budget=press_llm_timeout_seconds())
             return result
     result = validate_judgment(raw, attendee, conference)
     result["retries"] = retries
+    if result.get("source") == "FALLBACK":
+        _fallback_event("judgment fell back to neutral", kind="JUDGMENT", role="judgment", retries=retries,
+                        elapsed=time.monotonic() - started, budget=press_llm_timeout_seconds())
     return result
 
 

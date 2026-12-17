@@ -341,3 +341,59 @@ def test_write_line_rejects_curly_apostrophe_banned_ending():
     assert (text, src) == ("TEMPLATE LINE", "TEMPLATE")
     assert len(seen) == 2 and "style" in seen[1]
 
+
+
+# ------------------------------------------------------------------------------------- T-17 (M-5374) ---
+
+def _fallback_events(out):
+    return [json.loads(line[len("[fallback] "):]) for line in out.splitlines()
+            if line.startswith("[fallback] ")]
+
+
+def test_fallback_telemetry_marks_a_gm_opening_placeholder(capsys):
+    from engines import fallback_telemetry
+    fallback_telemetry.reset()
+    opening = "Terry Fontenot: I'm listening. What did you have in mind?"
+    text, src = gw.write_line(None, card_text=CARD, sheet=SHEET, history=[], move=MOVE, scene=SCENE,
+                              fallback=opening, timeout=10.0)
+    assert (text, src) == (opening, "TEMPLATE")
+    event = _fallback_events(capsys.readouterr().out)[0]
+    assert event["site"] == "gm_writer" and event["reason"] == "no model"
+    assert event["placeholder_opening"] is True and event["model_attempted"] is False
+    assert event["budget_s"] == 10.0
+
+
+def test_fallback_telemetry_distinguishes_a_later_template_line(capsys):
+    from engines import fallback_telemetry
+    fallback_telemetry.reset()
+    text, src = gw.write_line(None, card_text=CARD, sheet=SHEET, history=HISTORY, move=MOVE, scene=SCENE,
+                              fallback="TEMPLATE LINE")
+    assert (text, src) == ("TEMPLATE LINE", "TEMPLATE")
+    event = _fallback_events(capsys.readouterr().out)[0]
+    assert event["placeholder_opening"] is False
+
+
+def test_timeout_records_the_fallback_event_without_a_retry(capsys):
+    from engines import fallback_telemetry
+    fallback_telemetry.reset()
+
+    def llm(prompt):
+        return None
+
+    text, src = gw.write_line(llm, card_text=CARD, sheet=SHEET, history=HISTORY, move=MOVE, scene=SCENE,
+                              fallback="TEMPLATE LINE", timeout=1.0)
+    assert (text, src) == ("TEMPLATE LINE", "TEMPLATE")
+    event = _fallback_events(capsys.readouterr().out)[0]
+    assert event["site"] == "gm_writer" and event["reason"] == "the model timed out"
+    assert event["retries"] == 0 and event["model_attempted"] is True
+
+
+def test_two_style_rejections_record_one_retry(capsys):
+    from engines import fallback_telemetry
+    fallback_telemetry.reset()
+    bad = answer("Our efficiency is why this works for us.")
+    text, src = gw.write_line(model(bad, bad), card_text=CARD, sheet=SHEET, history=HISTORY, move=MOVE,
+                              scene=SCENE, fallback="TEMPLATE LINE")
+    assert (text, src) == ("TEMPLATE LINE", "TEMPLATE")
+    event = _fallback_events(capsys.readouterr().out)[0]
+    assert event["retries"] == 1 and "style" in event["reason"]

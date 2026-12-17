@@ -270,3 +270,34 @@ def test_validate_rationale_accepts_string_assets_without_crashing():
     assert validate_rationale("George Crawford isn't part of this.", sheet, LEAGUE) == (
         False, "player George Crawford isn't in the deal"
     )
+
+
+# ------------------------------------------------------------------------------------- T-17 (M-5374) ---
+
+def _fallback_events(out):
+    import json as _json
+    return [_json.loads(line[len("[fallback] "):]) for line in out.splitlines()
+            if line.startswith("[fallback] ")]
+
+
+def test_no_model_rationale_fallback_is_telemetry_model_not_attempted(capsys):
+    from engines import fallback_telemetry
+    fallback_telemetry.reset()
+    out = write_rationale(SHEET, llm=None)
+    assert out["source"] == "TEMPLATE"
+    event = _fallback_events(capsys.readouterr().out)[0]
+    assert event["site"] == "gm_rationale" and event["reason"] == "no model"
+    assert event["model_attempted"] is False and event["placeholder_opening"] is False
+
+
+def test_rejected_rationale_records_the_rejection_as_a_failure_signal(capsys):
+    from engines import fallback_telemetry
+    fallback_telemetry.reset()
+    bad = json.dumps({"headline": "Panthers land Robbie Sellers",
+                      "rationale_a": "Silas Jessup says Sellers had 14 sacks last year.",
+                      "rationale_b": "Vera Greer likes the return."})
+    out = write_rationale(SHEET, llm=lambda prompt: bad, league=LEAGUE)
+    assert out["source"] == "TEMPLATE" and out["rejected"]
+    event = _fallback_events(capsys.readouterr().out)[0]
+    assert event["site"] == "gm_rationale" and event["model_attempted"] is True
+    assert "rejected:" in event["reason"]

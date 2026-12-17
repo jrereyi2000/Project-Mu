@@ -14,7 +14,9 @@ timeout budget is a lazy import of `gm_talks.call_with_timeout`.
 """
 import json
 import re
+import time
 
+from engines import fallback_telemetry
 from engines.spoken import SPOKEN_RULE
 
 # JR 2026-11-13 / D24: "that is where I am at" / "that's where we're at" / "here's where I'm at" /
@@ -198,6 +200,11 @@ def _call(llm, prompt, timeout):
 
 
 # ------------------------------------------------------------------ write ----
+def _opening(history):
+    """True when no counterpart line (anything but JR's USER lines) is in `history`: this fallback is an opening."""
+    return not any(src != "USER" for _msg, src, _team in _prior_messages(history))
+
+
 def write_line(llm, *, card_text, sheet, history, move, scene, fallback, max_words=45, timeout=None,
                league=None, memory=""):
     """(text, source). One model call writes a line from the card, scene, fixed move, fact sheet and the last
@@ -205,22 +212,31 @@ def write_line(llm, *, card_text, sheet, history, move, scene, fallback, max_wor
     with the reason appended, then returns `(fallback, "TEMPLATE")`. `source` is "LLM" or "TEMPLATE". With
     `llm=None` the fallback comes back at once. `timeout` uses `gm_talks.call_with_timeout`. `league` is the name
     check `validate_rationale` runs against; without it a reply may name a team or player outside the deal.
-    `memory` is the rendered counterpart-memory block, rendered between the card and SCENE; empty by default."""
+    `memory` is the rendered counterpart-memory block, rendered between the card and SCENE; empty by default.
+    A template return records one `[fallback]` line via engines.fallback_telemetry, with `placeholder_opening`
+    set when the fallback is the opening line."""
+    started = time.monotonic()
+    opening = _opening(history)
     if llm is None:
+        fallback_telemetry.record("gm_writer", reason="no model", placeholder_opening=(
+            fallback_telemetry.is_placeholder_opening(fallback, first_line=opening)), model_attempted=False,
+            retries=0, elapsed_s=time.monotonic() - started, budget_s=timeout)
         return fallback, "TEMPLATE"
     from engines.gm_rationale import validate_rationale
 
     prompt = _line_prompt(card_text, sheet, history, move, scene, max_words, memory=memory)
     prior = (history or [])[-2:]
     why = None
-    for _ in range(2):
-        attempt = prompt if why is None else (
+    retries = 0
+    for attempt in range(2):
+        retries = 1 if attempt else 0
+        attempt_prompt = prompt if why is None else (
             f"{prompt}\nYour previous answer was rejected: {why}. Write a different line that fixes it. "
             'Answer with JSON only: {"message": "..."}')
-        raw = _call(llm, attempt, timeout)
+        raw = _call(llm, attempt_prompt, timeout)
         if raw is None:
             # a timed-out call has already spent the budget and is still running: retrying doubles the wall time
-            # (one inbox reply could take ~16 s against an 8 s budget) and bills a second call.
+            # (one inbox reply could take ~20 s against a 10 s budget) and bills a second call.
             why = "the model timed out"
             break
         text = _parse_message(raw)
@@ -237,4 +253,8 @@ def write_line(llm, *, card_text, sheet, history, move, scene, fallback, max_wor
             continue
         return text, "LLM"
     print(f"[gm_writer] template fallback: {why}", flush=True)
+    fallback_telemetry.record(
+        "gm_writer", reason=why or "rejected", retries=retries,
+        placeholder_opening=fallback_telemetry.is_placeholder_opening(fallback, first_line=opening),
+        model_attempted=True, elapsed_s=time.monotonic() - started, budget_s=timeout)
     return fallback, "TEMPLATE"

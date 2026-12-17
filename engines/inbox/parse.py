@@ -115,9 +115,9 @@ def parse_with_llm(llm, text, schema, choices, budget_s=None):
     use. Any unknown id, out-of-range number or missing required field -> None."""
     if llm is None or not text or not schema:
         return None
-    from engines.inbox.voice import INBOX_LLM_BUDGET_S, call_with_budget, parse_json
+    from engines.inbox.voice import call_with_budget, inbox_budget_seconds, parse_json
     data = parse_json(call_with_budget(llm, _prompt(text, schema, choices),
-                                       INBOX_LLM_BUDGET_S if budget_s is None else budget_s))
+                                       inbox_budget_seconds() if budget_s is None else budget_s))
     if not data or data.get("none"):
         return None
     allowed = list(choices or [])

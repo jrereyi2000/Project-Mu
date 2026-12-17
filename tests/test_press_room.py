@@ -1252,3 +1252,25 @@ def test_close_effects_locks_the_row_before_judging(monkeypatch):
     result = press_room._close_effects_cur(object(), 7, None)
     assert result["status"] == "already"
     assert seen["for_update"] is True
+
+
+# ------------------------------------------------------------------------------------- T-17 (M-5374) ---
+
+def test_parallel_reporter_error_records_fallback_telemetry(capsys):
+    """A reporter call that raises (e.g. a Go allowance error) is still caught as a dropped-hand FALLBACK, and the
+    fallback now leaves a structured [fallback] signal (T-17, M-5374)."""
+    from engines import fallback_telemetry
+    fallback_telemetry.reset()
+
+    def boom():
+        raise RuntimeError("go allowance exhausted")
+
+    out = press_room._parallel([boom])
+    assert out[0]["action"] == "PASS" and out[0]["source"] == "FALLBACK" and out[0]["dropped"] is True
+    events = [json.loads(line[len("[fallback] "):]) for line in capsys.readouterr().out.splitlines()
+              if line.startswith("[fallback] ")]
+    assert len(events) == 1
+    event = events[0]
+    assert event["site"] == "press_room" and event["role"] == "reporter"
+    assert "reporter error: go allowance exhausted" in event["reason"]
+    assert event["placeholder_opening"] is False and event["model_attempted"] is True

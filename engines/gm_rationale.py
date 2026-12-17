@@ -10,7 +10,9 @@ chooses or changes a deal.
 """
 import json
 import re
+import time
 
+from engines import fallback_telemetry
 from engines.gm_direction import SLOTS
 
 GROUP_NAMES = {"QB": "quarterback", "RB": "running back", "WR": "receiver", "TE": "tight end", "OT": "tackle",
@@ -348,15 +350,27 @@ def write_rationale(sheet, llm=None, league=None, timeout=None):
     """The LLM's headline and rationale when it answers and every field validates; else the template. The
     result's source says which (rationale_source). `timeout` bounds the one call through `gm_talks.call_with_timeout`
     (seconds; None means no bound), so the inbox's AGREE turn is never hung on an unbudgeted model call
-    (audit-cp M-1550 N1)."""
+    (audit-cp M-1550 N1). A template return records one `[fallback]` line (engines.fallback_telemetry):
+    `llm=None` (`_stall` and template-only paths) is `model_attempted: false`; a rejected/unanswered model reply
+    is the visible failure signal."""
     from engines.gm_talks import call_with_timeout
+    started = time.monotonic()
     got = parse_answer(call_with_timeout(llm, prompt(sheet), timeout)) if llm is not None else None
-    if got and all(validate_rationale(got[k], sheet, league)[0] for k in got):
-        return dict(got, source="LLM")
+    if got:
+        rejected = [(k, validate_rationale(got[k], sheet, league)[1]) for k in got
+                    if not validate_rationale(got[k], sheet, league)[0]]
+        if not rejected:
+            return dict(got, source="LLM")
+    else:
+        rejected = []
     out = template(sheet)
     if got:
-        out["rejected"] = [validate_rationale(got[k], sheet, league)[1] for k in got
-                           if not validate_rationale(got[k], sheet, league)[0]]
+        out["rejected"] = [why for _k, why in rejected]
+    reason = "no model" if llm is None else (
+        "rejected: " + "; ".join(f"{k}: {why}" for k, why in rejected)[:160] if got else "no answer or timed out")
+    fallback_telemetry.record("gm_rationale", reason=reason, placeholder_opening=False,
+                              model_attempted=llm is not None, elapsed_s=time.monotonic() - started,
+                              budget_s=timeout)
     return out
 
 

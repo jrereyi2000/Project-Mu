@@ -17,7 +17,7 @@ call, `start_turn`), instead of an empty talk. Each MAKE_OFFER form is seeded fr
 
 A negotiation agreed by the engine closes the thread. The deal is stored by gm_negotiation as an APPROVED USER
 proposal and queued as a TRADE pending move for the league office (V2.11 §2.4/§2.7); the reply names that move.
-The GM's reply has the inbox's 8 s model budget (`INBOX_LLM_BUDGET_S`), and every GM turn draws leaks through
+The GM's reply has the inbox's 10 s model budget (`INBOX_LLM_BUDGET_S` / `MU_INBOX_LLM_BUDGET_S`), and every GM turn draws leaks through
 gm_talks.leak_events, stored in gm_trade_leaks and never mentioned in the thread. This kind never writes a trade
 itself.
 
@@ -112,9 +112,10 @@ def _engine_call(fn, *args, **kwargs):
 
 
 def _llm_budget():
-    """The inbox's reply-time budget (voice.INBOX_LLM_BUDGET_S, 8 s): the GM's turn is written within it."""
-    from engines.inbox.voice import INBOX_LLM_BUDGET_S
-    return INBOX_LLM_BUDGET_S
+    """The inbox's reply-time budget (voice.inbox_budget_seconds(): INBOX_LLM_BUDGET_S 10 s or
+    MU_INBOX_LLM_BUDGET_S): the GM's turn is written within it."""
+    from engines.inbox.voice import inbox_budget_seconds
+    return inbox_budget_seconds()
 
 
 def _team_id(cur, value):
