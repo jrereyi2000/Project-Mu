@@ -1132,6 +1132,15 @@ The inventory is `docs/reference/GEMINI_API_RETIREMENT_AUDIT.md` and the build p
 
 ---
 
+### D54 · Canonical quote ledger replaces T-13 quote policy
+**DECIDED 2026-12-17 — "This replaces T-13 entirely, it should come from the quote ledger" (JR, chat, on the T-13 voiced-media/provenance question).**
+
+- **Canonical quote ledger replaces T-13's quote-invention/voiced-media policy entirely.** Quotes in articles, social, beat and voiced media must come from the canonical quote ledger/transcripts (head-coach press transcripts plus Mu-owned simulated player/coordinator/GM quote bank generated from facts + persona), never invented named quotes.
+- Writers read quotes via a ledger tool/brief block and may quote only verbatim from the ledger; if no quote exists they paraphrase/analyse (or anonymous non-quoted colour if allowed). Deterministic gate enforces ledger-only named quoting; `voiced_safe` derives from ledger source.
+- The separate T-13 voiced-media policy question is superseded; T-13 deterministic grounding checks remain in force as part of the gate until the ledger integration replaces them.
+
+---
+
 **Status of the fifty-two: all decided (D1–D49 on PC-1, D100–D102 on PC-2).** D29–D33 record JR's 2026-11-14/16/17 answers to the P8-12 §6questions, the counterpart-memory F-4 off-the-record question, the regional-accent PoC, press-facts INF-1 and Tier T's Q1/Q2/Q4. Two
 new-work proposals remain open for planning, not decisions: (i) special interview types beyond post-game
 (preseason/postseason), (ii) a comprehensive art audit of newsroom article types — both posted to the board M-1554
