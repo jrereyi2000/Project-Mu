@@ -54,8 +54,7 @@ FRAMINGS: dict[str, str] = {
         "Framing: head, neck and collarbone reference crop cut off cleanly just "
         "below the collarbone line, with the head filling about 60-65% of the "
         "frame height, centered, and a small amount of headroom. The neck and "
-        "collarbones are visible; no shoulders, torso, chest below the "
-        "collarbones or arms are in frame, and the subject wears no clothing."
+        "collarbones are visible; no shoulders, no chest, no arms are in frame."
     ),
 }
 FRAMING = FRAMINGS["headshot"]
@@ -110,8 +109,7 @@ NECK_EXCLUSIONS = (
 )
 
 COLLARBONE_EXCLUSIONS = (
-    "No clothing, garment, collar, torso or arms appear in the image, and "
-    "nothing below the collarbones is shown."
+    "No clothing, collar, shoulders, chest or arms appear in the image."
 )
 
 

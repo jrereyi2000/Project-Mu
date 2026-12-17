@@ -810,7 +810,7 @@ def test_a_collarbone_reference_crop_has_no_garment():
     assert "head, neck and collarbone reference crop" in text
     assert "collarbones are visible" in text
     assert "t-shirt" not in text
-    assert "nothing below the collarbones" in text
+    assert "No clothing, collar, shoulders, chest or arms" in text
     rendered = likeness.block(meta, text)
     assert likeness.check(rendered) == []
 
