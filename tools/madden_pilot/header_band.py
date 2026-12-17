@@ -901,7 +901,8 @@ def year_from_band(png, week_box, scale=3):
     Checked on the audit's 4,105-frame header corpus: wherever **both** this function and
     `_crop_and_match_year` (the OCR year word's own box) read, they read the same year — 3,922
     frames, 0 disagreements; on another 69 frames the year word reads and this cell does not, so
-    the colon path falls back to the OCR year there; both read nothing on 114. It reads the year on
+    the colon path falls back to the OCR year there when the frame has no readable picture (a
+    real look's unreadable year is unproven, R1-b, T-23); both read nothing on 114. It reads the year on
     all five yearless Y1 fixtures (2026, 2026, 2028, 2027, 2026), which have no year word at all.
     """
     if not png:
@@ -1256,7 +1257,13 @@ def read_band_header(frame):
     hub's year glyphs are on screen next to the week's, and OCR misreads them — ``2021`` for a
     drawn ``2027`` on 14 of the corpus's colon frames, ``2028:`` for a drawn 2026 on 62 more — so
     the drawn year wins and the OCR token is only the fallback when the cell cannot be read. The
-    header's own year cell is the word the anchor found, read by `_crop_and_match_year`."""
+    header's own year cell is the word the anchor found, read by `_crop_and_match_year`.
+
+    **On a real look an unreadable pixel year leaves the header unproven** (JR's R1-b ruling,
+    audit-c1 M-4413 F3 / M-4436 F2-b, T-23): the colon/`WEK` band path used to keep the OCR year
+    and its proved band week here, so a synthetic `2028:` + `WEEK` header over a real 2026 frame
+    with a blank year cell accepted a 2028 save on both tiles. The OCR year is now the fallback
+    only for a frame with no readable picture (the audit's no-PNG class)."""
     year, week, digit = _anchor_words(frame)
     if year is None:
         return None
@@ -1287,7 +1294,19 @@ def read_band_header(frame):
                                        digit_box=digit["box"] if digit is not None else None)
     if week_number is None:
         return None
-    drawn = _crop_and_match_year(getattr(frame, "png", None), year, scale=3)
+    png = getattr(frame, "png", None)
+    drawn = _crop_and_match_year(png, year, scale=3)
+    try:
+        ocr_year = int(_YEAR.match(str(year["text"]).strip()).group(0).rstrip(".:,"))
+    except (AttributeError, TypeError, ValueError):
+        ocr_year = None
     if drawn is None:
-        drawn = int(_YEAR.match(str(year["text"]).strip()).group(0).rstrip(".:,"))
+        if png and has_picture(frame):
+            # JR's R1-b ruling (audit-c1 M-4413 F3 / M-4436 F2-b, T-23): a real look whose year
+            # cell cannot be proved leaves the whole header unproven — never the OCR year beside
+            # a proved band week, which could accept another season's save. The OCR year stays
+            # in the unproven read as evidence; a frame with no readable picture keeps it as the
+            # audit's no-PNG fallback.
+            return {"year": ocr_year, "phase": "WEEK", "week": None}
+        drawn = ocr_year
     return {"year": drawn, "phase": "WEEK", "week": week_number}

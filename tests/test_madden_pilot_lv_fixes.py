@@ -1731,3 +1731,157 @@ def test_a_mixed_glued_header_with_a_blanked_year_cell_stays_unproven(tmp_path):
     assert jobs.read_header(blank)["week"] is None
     for proved in ("TUNE-RPLY", ""):
         assert _verify_stops(blank, 2027, 6, tile=proved) is not None, proved
+
+
+# ------------------- T-23: independent year/week signal on the header read (no false stops)
+def _header_words_frame(name, year_text=None, week_text=None):
+    """Synthetic OCR wording over the fixture's own drawn pixels (the pixel proof stays real)."""
+    frame = fixture_frame(name)
+    words = [dict(w) for w in frame.words]
+    lines = list(frame.lines)
+    hidx = next(i for i, w in enumerate(words)
+                if re.fullmatch(r"20\d\d[.:,]", str(w.get("text") or "")))
+    hline = words[hidx]["line"]
+    if year_text is not None:
+        words[hidx]["text"] = year_text
+    if week_text is not None:
+        for w in words:
+            if w["line"] == hline and re.fullmatch(r"[0-9IL|!O]{1,2}",
+                                                   str(w.get("text") or "")):
+                w["text"] = week_text
+    if 0 <= hline < len(lines):
+        text = lines[hline]
+        if year_text is not None:
+            text = re.sub(r"20\d\d[.:,]?", year_text, text, count=1)
+        if week_text is not None:
+            text = re.sub(r"(WEEK\s*)\S+", lambda m: m.group(1) + week_text, text, count=1)
+        lines[hline] = text
+    return Frame(frame.png, words, lines, frame.size)
+
+
+def test_t23_103_frame_class_restores_drawn_year_and_band_week_signal():
+    """T-23: a 103-frame class look draws `2026: WEEK 1` but OCR reads `2028: WEEK 1`.
+
+    The independent signal is restored on the live read: the drawn year wins and the band's own
+    week corroborates OCR's 1. The right 2026 WEEK 1 save is accepted on both tiles and the wrong
+    2028 one stops; a wrong week stops too. This is the false-stop class the loosened stop was
+    trading away.
+    """
+    frame = fixture_frame("hub_week_ocr_year_044928_0001")
+    assert jobs.read_header(frame) == {"year": 2026, "phase": "WEEK", "week": 1}
+    assert header_band.drawn_year(frame) == 2026
+    assert header_band.reread_week_digits(frame) == 1
+    for proved in ("TUNE-PSHD", ""):
+        assert _verify_stops(frame, 2026, 1, tile=proved) is None, proved
+        assert _verify_stops(frame, 2028, 1, tile=proved) is not None, proved
+        assert _verify_stops(frame, 2026, 2, tile=proved) is not None, proved
+
+
+def test_t23_drawn_two_digit_week_is_a_second_signal_but_not_a_false_stop():
+    """T-23: pixels draw 2026 WEEK 13; synthetic OCR reads `2028: WEEK 13` (the same class).
+
+    The band's two-digit 13 corroborates the OCR week and the drawn 2026 year replaces the
+    misread one, so the right save loads and the wrong year/week saves stop on both tiles. The
+    two-digit pixel read is used only to corroborate/refuse — it never settles a disagreement.
+    """
+    frame = _header_words_frame("hub_week_2digit_13", year_text="2028:", week_text="13")
+    assert jobs.read_header(frame) == {"year": 2026, "phase": "WEEK", "week": 13}
+    assert header_band.drawn_year(frame) == 2026
+    assert header_band.reread_week_digits(frame) == 13
+    for proved in ("TUNE-PSHD", ""):
+        assert _verify_stops(frame, 2026, 13, tile=proved) is None, proved
+        assert _verify_stops(frame, 2028, 13, tile=proved) is not None, proved
+        assert _verify_stops(frame, 2026, 18, tile=proved) is not None, proved
+
+
+def test_t23_true_wrong_week_and_wrong_year_mismatch_stops():
+    """T-23 true mismatch: pixels draw 2026 WEEK 13 while OCR reads `2026: WEEK 18` (or both
+    fields wrong). `read_header` leaves the week unproven, so neither a wrong-week save nor a
+    wrong-year save loads on either tile."""
+    wrong_week = _header_words_frame("hub_week_2digit_13", week_text="18")
+    assert jobs.read_header(wrong_week) == {"year": 2026, "phase": "WEEK", "week": None}
+    assert header_band.reread_week_digits(wrong_week) == 13
+    for proved in ("TUNE-PSHD", ""):
+        for save_year, save_week in ((2026, 18), (2026, 13), (2028, 13)):
+            assert _verify_stops(wrong_week, save_year, save_week, tile=proved) is not None, (
+                proved, save_year, save_week)
+
+    both_wrong = _header_words_frame("hub_week_2digit_13", year_text="2028:", week_text="18")
+    assert jobs.read_header(both_wrong) == {"year": 2026, "phase": "WEEK", "week": None}
+    for proved in ("TUNE-PSHD", ""):
+        for save_year, save_week in ((2028, 18), (2026, 18), (2026, 13)):
+            assert _verify_stops(both_wrong, save_year, save_week, tile=proved) is not None, (
+                proved, save_year, save_week)
+
+    # A proven header with a real wrong-week or wrong-year disk save is refused directly too.
+    proven = _header_words_frame("hub_week_2digit_13", year_text="2028:", week_text="13")
+    assert jobs.read_header(proven) == {"year": 2026, "phase": "WEEK", "week": 13}
+    assert jobs._headers_agree({"year": 2026, "phase": "WEEK", "week": 13},
+                               {"year": 2026, "phase": "WEEK", "week": 18},
+                               tile="TUNE-PSHD", frame=proven) is False
+    assert jobs._headers_agree({"year": 2026, "phase": "WEEK", "week": 13},
+                               {"year": 2028, "phase": "WEEK", "week": 13},
+                               tile="TUNE-PSHD", frame=proven) is False
+
+
+def test_t23_explicit_head_reread_receipt_and_save_first_evidence_are_kept(capsys):
+    """T-23 keeps the explicit `head` reread receipt and T-22's save-first load check intact."""
+    from types import SimpleNamespace as NS
+
+    frame = fixture_frame("hub_week_ocr_year_044928_0001")
+    head_2028 = {"year": 2028, "phase": "WEEK", "week": 1}
+    disk_2026 = {"year": 2026, "phase": "WEEK", "week": 1}
+    stopped = []
+    pilot = NS(dry_run=False, frame=frame, tile_verified_this_run="TUNE-PSHD",
+               stop=lambda msg, *a, **kw: stopped.append((msg, kw.get("safety"))))
+    jobs._verify_loaded(pilot, "CAREER-TUNE-PSHD", Path("/nonexistent"),
+                        head=head_2028, disk=disk_2026)
+    out = capsys.readouterr().out
+    assert stopped == []
+    assert "trusting disk 2026 WEEK 1 for OCR read 2028 WEEK 1" in out
+    # Without the proved tile the same explicit-head disagreement still stops.
+    stopped.clear()
+    pilot.tile_verified_this_run = ""
+    jobs._verify_loaded(pilot, "CAREER-TUNE-PSHD", Path("/nonexistent"),
+                        head=head_2028, disk=disk_2026)
+    assert stopped and stopped[0][1] is True
+
+    # T-22 save-first load check: the hub read is returned as evidence only, never a stop.
+    evidence_stops = []
+    sf = NS(dry_run=False, frame=frame, tile_verified_this_run="TUNE-PSHD",
+            loaded_franchise="TUNE-PSHD",
+            stop=lambda msg, *a, **kw: evidence_stops.append(msg))
+    out_sf = jobs._verify_loaded_save_first(sf, "CAREER-TUNE-PSHD",
+                                            disk={"year": 2028, "phase": "WEEK", "week": 1})
+    assert evidence_stops == []
+    assert out_sf == {"hub_header": {"year": 2026, "phase": "WEEK", "week": 1},
+                      "save_header": {"year": 2028, "phase": "WEEK", "week": 1}}
+
+
+def test_t23_colon_band_path_unreadable_year_stays_unproven(tmp_path):
+    """T-23: the colon/`WEK` band path trusted the OCR year when the drawn year cell did not
+    read. A synthetic `2028: WEEK` line over the real 2026 WEEK 4 frame with its year cell
+    blanked accepted a 2028 save on both tiles; it is now an unproven WEEK header and stops."""
+    from PIL import Image, ImageDraw
+    from types import SimpleNamespace as NS
+
+    image = Image.open(FIXTURES / "hub_week4_mangled_0022.png").convert("RGB")
+    ImageDraw.Draw(image).rectangle((238, 140, 281, 166), fill=(0, 0, 0))
+    png = tmp_path / "colon_blank_year.png"
+    image.save(png)
+    frame = Frame(str(png),
+                  [{"text": "2028:", "box": [242, 144, 37, 16], "line": 0},
+                   {"text": "WEEK", "box": [283, 144, 36, 16], "line": 0}],
+                  ["2028: WEEK"])
+    assert header_band.anchor(frame) != (None, None)
+    assert header_band.read_band_header(frame) == {
+        "year": 2028, "phase": "WEEK", "week": None}
+    assert jobs.read_header(frame) == {"year": 2028, "phase": "WEEK", "week": None}
+    for proved in ("TUNE-PSHD", ""):
+        for save_year, save_week in ((2028, 4), (2026, 4)):
+            stopped = []
+            pilot = NS(dry_run=False, frame=frame, tile_verified_this_run=proved,
+                       stop=lambda msg, *a, **kw: stopped.append((msg, kw.get("safety"))))
+            jobs._verify_loaded(pilot, "CAREER-TUNE-PSHD", Path("/nonexistent"),
+                                disk={"year": save_year, "phase": "WEEK", "week": save_week})
+            assert stopped and stopped[0][1] is True, (proved, save_year, save_week)
