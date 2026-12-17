@@ -1,0 +1,124 @@
+# Pre-Canonical Work — Master Backlog and Grouping
+
+**Recorded:** 2026-12-17 (EST) by `orchestrator-19` at JR's request so the priority grouping survives chat/UI loss.
+**Maintained by:** `orchestrator-19` (update the status cells/owners as sessions land; link evidence in run reports/board).
+**Companion sources:** `docs/CLOSE_OUT_CHECKLIST.md` (P7/P8/P9 rows), `docs/reference/TRADEOFF_REGISTER.md` (T-01…T-52), `docs/reference/OPEN_DECISIONS.md`, and the plan docs under `docs/not_started/`, `docs/in_progress/`, `docs/done/`.
+**Status snapshot:** 2026-12-17 ~06:30 EST — PostgreSQL is **up** (`madden-db` container, port 5432 listening); `audit-c5` is the live auditor; several builders are running (listed in the tables below). The canonical 2026 start is **not** yet approved (`P7` rows are open).
+
+**How to read:** every outstanding item from the pre-canonical discussions appears once, grouped as **Start Blockers**, **Alongside canonical franchise**, **Closed / not blockers (audit debt)**, or **Post-start**. `T-xx` IDs are tradeoff-register entries; `P7/P8/P9` IDs are close-out checklist rows.
+
+---
+
+## 1. START BLOCKERS (before the canonical 2026 franchise)
+
+### 1a. Hard P7 / ops floor — required, not yet done
+
+| ID | Outstanding | Status / owner | Notes |
+|---|---|---|---|
+| **Ops — Postgres** | PostgreSQL must be running for P7-04/P7-05/P7-06 and real-PG checks. | **UP 2026-12-17** (`madden-db` container, 5432 listening). | Real-PG checks can now run; previously NOT RUN across U14/seed_verify/test-prune/seasonal. |
+| **Ops — PC slot** | Reserve a PC session for the P7 sequence (and P8-13/P8-14 PC checks). | **Not started** | Only one PC session at a time; claim PC resource on the board. |
+| **P7-04** | First `league_office setup` on the canonical franchise DB + read-back (32 users, fill-roster off, every player 50). | **Not started** | Checklist still marks open despite P7-00(c); confirm/re-run on the canonical DB. |
+| **P7-03** | Create/register the canonical 2026 franchise DB (`pipeline.watch_save <save> --once --auto-init --franchise-name <name>`, no `--user-team`); confirm active in `db.franchises list`. | **Not started** | Needs PC + DB + JR's start go. |
+| **P7-05** | Run `tools/seed_verify.py` on the canonical DB: 32 owners, 96 coach profiles, 32 GMs, lifecycle inventory, `nfl_history` 1999–2025 loaded, `personality.features` all active. | **Preflight built** (2026-12-16, `P7_05_SEED_VERIFICATION.md`); run pending P7-03. | 9 offline tests in `tests/test_seed_verify.py`. |
+| **P7-08 / T-52** | Insert Marcus Whitfield as a player (spare-FA donor insertion; identity/QB/Stanford; DB `players` row link; personality profile + role-link carry-over). Trial on `CAREER-TUNE-*` clone first, then `CAREER-MUBASE`/`CAREER-MU2026`. | **Not started** | Just before canonical start; PC + DB. |
+| **P7-00(d)** | Scope canonical watcher with `--pattern "CAREER-MU*"` when the live league starts. | **Not started** (P7-00 a/b/c/e/f done) | Start-time step. |
+| **P7-06** | Start `pipeline.watch_save` (P7-00d pattern), `weekly_freeze`, site; run 2026 week 1 end-to-end (sim → ingest → engines → league office → media). | **Not started** | Final go/no-go. |
+
+Already ticked: **P7-01** roster mod, **P7-02** save checks (Run 3, 2026-12-16), **P7-07** tuning closed/frozen.
+
+### 1b. Pre-start decisions/builds (Group A) — status as of 2026-12-17
+
+| Item | Outstanding | Status / owner | Notes |
+|---|---|---|---|
+| **T-32** | Live first-offseason **prior pick curve** (fresh DB has no `actual_pick` rows; flat parent risks 40–44 vs 45–84 trade-volume collapse). Enable stored prior curve for live until actuals exist, then fit actual; tests; confirm F4 staged reservation/negative-value check. | **Running:** `t32-prior-pick-curve` (M-5329). | Recommended stored prior curve live-gated; flag to JR if seed curve preferred. |
+| **T-36** | Close all **P5 feature/shadow gaps**: `staff_moves` tree-edge/mentor column + persist `tree_shadow` (new migration/ledger sync); shadow observability for `scout_directors`/`media_voters`; readers/comparators for unread/file-only evidence; safe `MU_NO_LLM` halves handling; tests. | **Running:** `p5-gaps-closure` (M-5330); plan at `docs/in_progress/P5_GAPS_CLOSURE_PLAN.md`. | Coordinate with T-35 (external data vs repo schema/engines). |
+| **T-40** | `server/franchise_api.py:_score` user-offer scorer **omits facility inputs** present in engine/transactions context; add parity + equal-score test. | **Running:** `t40-offer-score-parity` (M-5345). | Small offline fix; pre-start so live offers match engine. |
+| **T-23** | `pshd_0024` **year-mismatch stop loosened**: restore independent week+year signal (or VLM/OCR reread) without reintroducing the 103-frame false-stop class; tests; or formally narrow/accept with audit. | **Queued behind T-22** (`pilot-save-first-advance` owns same `tools/madden_pilot` files); start when it signs off. | Safety / save-integrity review; builder unit offline. |
+| **P8-14** | Full-year + offseason + 2026→2027 **rollover crash-free check** on current `Mu Base` (incl. `fatrot-1`) on a `CAREER-TUNE-*` clone; record pack fingerprint/read-back. | **Not started** — PC session needed. | Regular-season crash-free was measured on older pack; not the full year/rollover. |
+| **T-28** | Research whether missing **275 encrypted legacy payloads** (playbooks/FTC/Lua) affect supersim RB/untunable numbers; deep web search for public 3491796 release/plaintext; read-only proof that supersim repack/Mu Base applies cleanly on build 3491796; plan A/B probe/import if obtainable. | **Running:** `t28-legacy-payloads` (M-5326). | Never decrypt others' mods; no Madden launch/save/pack writes. |
+| **T-35** | Build missing real-NFL datasets/proxies ourselves: snapshot-origin entry seasons, own-position snap-count "started", coordinator/GM/HC hire-quality/tenure, contract/cash/facility proxies; sources/licenses; extraction scripts/derived data. | **Running:** `t35-data-gaps` (M-5327). | Research + data build; offline; coordinate with T-36. |
+| **T-22** | Save-first `advance` redesign (`press advance → quit → read autosave header → decide → copy`, explicit authoritative-file rule); remove the 262/285-stop class; keep hard guards; tests. | **Running:** `pilot-save-first-advance` (M-5328). | Plan + implementation; offline. **T-20 queued after this** (shared pilot files). |
+| **P8-13** | Dynamic presentation PC track **P0–P4** + cut-over to static mode (`Mu Test` → Seat-1 acceptance incl. owed halftime run → `Mu Base` release gate); D35 25 original-EA `known_media_gaps` ruling; Build 2 logos/music separate. | **Not started** — PC + JR; offline U1–U6 built and audits closed. | Start blocker only if static presentation mod is wanted live in 2026; otherwise alongside/post-start. (`OWNED_PRESENTATION_MOD_PLAN` is the same track.) |
+| **T-09** | Board render projection, DLQ/pending cleanup, drop `cat >>` guidance; confirm listeners. | **Running:** `t09-board-render-cleanup` (M-5346). | Cheap ops; do not disrupt active listeners. |
+| **T-13** | Invented-quote rule / grounded **quote-provenance + fact gate**; re-decide invented quotes under real names in voiced media. | **Not started** — offline quality unit (pre-start or alongside). | Not a technical P7 blocker; JR editorial call for voiced rule. |
+| **T-17** | Template fallbacks / 4 s inbox budget / 10 s press wait: measure fallback share on current models, raise budget/reduce template misses. | **Not started** — offline quality unit (pre-start or alongside). | Not a technical P7 blocker. |
+| **Ops cleanup** | Remove `GEMINI_API_KEY` line from PC `.env`; record D49 plane decide token. | **`.env` line removed by `orchestrator-19` 2026-12-17** (verified 0 left); **D49 plane token still JR** (needs JR authority token). | Cheap; code no longer reads Gemini keys. |
+
+### 1c. Queued behind a running start-blocker (do not start concurrently)
+
+- **T-20** (agentic/VLM pilot implementation) — **queued right after T-22**, because both own `tools/madden_pilot` files. Land at a season boundary / off critical path. Plan already exists (`docs/not_started/PILOT_AGENTIC_PLAN.md`).
+
+---
+
+## 2. ALONGSIDE THE CANONICAL FRANCHISE
+
+### 2a. Tradeoff items
+
+| ID | Tradeoff / next action | Status |
+|---|---|---|
+| **T-01** | Short-call writing sites on GLM; blind read + per-archetype prompt pass on current Go models. | Open |
+| **T-05** | Local 7B VLM rejected → small advisory VLM state reader; Phase 0 artifacts ready. | Phase 0 built; remaining audit-cp M-5190 items being fixed by `trained-model-audit-fix` (M-5331); JR gold review + Colab handoff pending |
+| **T-07** | Muse Ember step 2 / Gemini decision models parked (low-cost revisit). | Open |
+| **T-11** | Keep backup of git-ignored board archive. | Open (cheap) |
+| **T-14** | Fact-gate subject-resolution heuristic (`will`) — low cost. | Open |
+| **T-15 (D32)** | Fuzzy week references in press memory. | Open |
+| **T-18** | Social metric blind spot + P8-02 tweet implementation. | Research + `TWEET_GENERATION_PLAN.md` delivered; implementation pending |
+| **T-19** | Local SDXL face-or-scene limit → FLUX.2-klein article-art adoption. | Open |
+| **T-20** | Agentic/VLM pilot implementation (`PILOT_AGENTIC_PLAN.md`). | **Queued after T-22** (shared pilot files) |
+| **T-27** | Sabos 2.2 supersim accepted as shipped — baseline/leave as needed. | Open/as-needed |
+| **T-42** | Tier T facescan texture-only; in-game floor measurement owed; decide Tier T / new 3D-hair tooling. | Partial/tabled |
+| **T-43** | Portrait aging old models failed → local ComfyUI edit identity-quality spike needed. | Partly superseded by seasonal early-30s plan; spike pending |
+| **T-44** | Portrait pipeline pinned post-2034 → now built; finalize after seasonal tune/recheck + U6 sample run. | In progress/largely resolved |
+| **T-48** | Personality release-one scope drops / neutral placeholders / deferred traits. | Open (low) |
+| **T-50** | Coach progression out of scope; created coaches start modest level. | Open (revisit) |
+| **T-51** | UI container flat at 1440; focus accessibility limitation. | Open (low) |
+
+### 2b. Plans / workstreams
+
+- **Trained-model learning pilot** — `trained-model-audit-fix` (M-5331) closing remaining audit-cp M-5190 non-JR items and refreshing artifacts; then **JR review** of gold sheet `C:\Users\jrere\Documents\MuPilotStateReader\gold_review.html` + 3 taxonomy choices + headline metric (full-400 vs novel-252) + **Colab handoff** (303 MB bundle + notebook, L4/A100 or signed-in browser). Other trained-model projects parked: fact-gate triage, local embeddings, short-form voice LoRA, Kokoro accent.
+- **Agentic pilot** — `PILOT_AGENTIC_RESEARCH.md` + `PILOT_AGENTIC_PLAN.md` delivered; build starts after T-22.
+- **Tweets** — `TWITTER_REALISM_RESEARCH.md` + `TWEET_GENERATION_PLAN.md` delivered; plan awaiting approval/implementation. P8-02 live baseline measure needs a live media week (post-start).
+- **RAM hooks / live commentator** — research delivered (`MADDEN_MEMORY_HOOKS_RESEARCH.md`); recommended route: file-feed `INGAME-RESUMEDATA` + external TTS/mixer after SLOW-sim latency gate; keep file save writer; optional read-only RAM spike on throwaway offline profile; write proof/hooking separate JR decision. Nothing started.
+- **Seasonal portraits** — offline U1–U5 built; `seasonal-portrait-tune` landed `e94f1152` (backlog/priority queue, realistic-rare jewelry, hair/facial cooldowns, skill-position style gate, per-player seed overrides + non-design audit fixes); awaiting `audit-c5` recheck. **Pending:** audit-c5 design questions **N-3** (age-up from base discards season jersey/hair edits), **N-8** (`Expiring` status/snapshot stage), **N-9** (ineligible carry-forward), canonical principals <75 skip 30s sheet, **Q5** deterministic bit-exact donor-plate splice; **local ComfyUI edit-quality spike**; **U6 sample run** (one canonical 2026–2033 season + jersey-swap flow test); P8-15 **U7** conditional + **U8** pack/in-game/Mu Base only after all portrait work + JR approval (Q2); draft-class base scope (signed ≥75 vs top prospects) pending.
+- **Dynamic presentation audit / Build 2** — offline U1–U6 built, audits closed (2 LOW/1 NIT/1 INFO non-blocking); PC P0–P4 listed under 1b; D35 25 original-media `known_media_gaps` ruling; Build 2 logos/music separate follow-up (Q1).
+- **College women headshot audit** — active other session (`Headshot generator`); `docs/in_progress/COLLEGE_WOMEN_HEADSHOT_AUDIT.md`.
+- **Regional accent PoC plan** — paused awaiting JR local-vs-paid choice (`docs/not_started/REGIONAL_ACCENT_POC_PLAN.md`).
+- **Phone sim** — existing `docs/in_progress/PHONE_SIM_PLAN.md` (other workstream).
+
+---
+
+## 3. CLOSED / NOT BLOCKERS (status + remaining audit/cleanup debt)
+
+| Item | Status |
+|---|---|
+| **T-34** | **Verified closed:** `db/db_handler.py` reduced to `_get_or_create_team`/`get_current_league_state` (1.7 KB); legacy `insert_season_stats`/`GREATEST` gone; old callers deleted by hygiene. Mark obsolete in tradeoff register. |
+| **T-37** | Obsolete — Gemini re-read/extract removed (D49). |
+| **T-45** | Retired — Gemini TTS/`voice_cast` gone (D49); local Kokoro remains future route. |
+| **T-46** | Resolved — presentation builder 275 specs / 0 deferred; 25 original-media gaps tracked separately. |
+| **T-39** | Mostly closed by hygiene cleanup; verify/close residual. |
+| **Repo hygiene + U14 parity** | Done (`1f7d5e54`); audit-c5 F1–F3 CLOSED; 2 LOW stale spec text; real-PG checks NOT RUN (now Postgres up). |
+| **Test-suite relevance audit + prune** | Done (`0931cb35` audit, `e53202c2` prune); audit-cp PASS, 2 LOW/2 NIT. |
+| **Gemini API retirement** | Done (`121383e8..bfe2782c`; plan `docs/done/GEMINI_API_RETIREMENT_PLAN.md`; fix `0614026e`); audit-c5 F1–F7 CLOSED; new **N1 LOW** (two static imports bypass guard), **N2 NIT** (case-sensitive paid-id regex), **N3 NIT** (README prefix list), **P1 process LOW** (spec commit sweep); `.env` line removed; D49 plane token JR; `MuPhone/` untouched. |
+| **MmcHarness windowless fix** | Done (`f079c12a`); audit PASS 1 MED/3 LOW/3 NIT; F1 closed; remaining lows/nits open. |
+| **MmcHarness output move** | Done (`77f41377`); audit PASS no findings; whitelist `C:\Madden27Modding\MuHarness\bin` in Norton. |
+| **Dynamic presentation offline build** | Done (`64d11907..4339feaa` + fixes `8d438cb2`); all findings CLOSED; 2 LOW/1 NIT/1 INFO non-blocking. |
+| **Seasonal portrait offline build** | Done (`cc2cab2e..4d6aebc8`, amendments `3652f67f`, tune `e94f1152`); audit-c5 recheck pending + design questions under 2b. |
+| **Real-PG checks** | Postgres now up; real-PG tests/checks previously NOT RUN across U14 parity, `seed_verify` F1, test-prune D4c, seasonal. |
+
+---
+
+## 4. POST-START (after 2026 week 1)
+
+- **P9-01** run 2026–2033 as a fully CPU league (weekly sim → ingest → engines → league office → media; weekly freeze on commits).
+- **P9-02** monthly health checks (league shape, decision rates).
+- **P9-03** 2034: mark user team + Command Center handover.
+- **P9-04** post-takeover QoL pass (final validation of checkpoint 2).
+- **P8-02 ◐** live social baseline measurement against 2036; **P8-15 ◐** portrait pack release only when all portrait work is done + JR approval; anything deferred above.
+
+---
+
+## 5. Active sessions at snapshot (2026-12-17 ~06:30 EST)
+
+- `t28-legacy-payloads` (M-5326), `t35-data-gaps` (M-5327), `pilot-save-first-advance` (M-5328), `t32-prior-pick-curve` (M-5329), `p5-gaps-closure` (M-5330), `trained-model-audit-fix` (M-5331), `t40-offer-score-parity` (M-5345), `t09-board-render-cleanup` (M-5346); `audit-c5` live for rechecks.
+- Completed since the first list: `seasonal-portrait-tune` (`e94f1152`); `mmc-harness-outpath` (`77f41377`); `gemini-retirement-fix` (`0614026e`, audit CLOSED); `u14-parity-fix` (`1f7d5e54`).
+- **T-23** waits on `pilot-save-first-advance`; **T-20** waits on T-22. **T-13/T-17** not started (startable offline on JR's word). **P8-14/P8-13/P7** need a PC session; P7 waits JR's start go.
