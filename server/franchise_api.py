@@ -456,7 +456,8 @@ def market_fit(cur, season: int):
 
 
 def team_context(cur, team_id: int, season: int) -> dict:
-    """{wins, losses, popularity_index, direction} for offer_utility's contention score."""
+    """{wins, losses, popularity_index, direction, facility_score, facility_grades} for offer_utility's
+    contention and facility terms."""
     cur.execute("SELECT wins, losses, popularity_index FROM team_seasons WHERE team_id = %s AND season = %s",
                 (team_id, season))
     r = cur.fetchone()
@@ -465,12 +466,16 @@ def team_context(cur, team_id: int, season: int) -> dict:
            # the NFLPA facility modifier (§2.2): read from the latest report card, None without one.
            # overall_score is the 0-1 composite (`report_card_engine.facility_score`), read as it stands:
            # dividing by 100 here read every card as an F- (audit M-1262 F1)
-           "facility_score": None}
+           "facility_score": None, "facility_grades": None}
     if _regclass(cur, "team_report_cards"):
-        cur.execute("""SELECT overall_score FROM team_report_cards WHERE team_id = %s AND season <= %s
-                       ORDER BY season DESC LIMIT 1""", (team_id, season))
+        cols = ", ".join(te.CARD_GRADE_COLS)
+        cur.execute(f"""SELECT overall_score, {cols} FROM team_report_cards
+                        WHERE team_id = %s AND season <= %s ORDER BY season DESC LIMIT 1""",
+                    (team_id, season))
         f = cur.fetchone()
-        out["facility_score"] = (float(f[0]) if f and f[0] is not None else None)
+        if f:
+            out["facility_score"] = float(f[0]) if f[0] is not None else None
+            out["facility_grades"] = dict(zip(te.CARD_GRADE_COLS, f[1:]))
     if _regclass(cur, "gm_team_seasons"):
         cur.execute("SELECT direction FROM gm_team_seasons WHERE team_id = %s AND season = %s", (team_id, season))
         d = cur.fetchone()
@@ -1162,6 +1167,7 @@ def _score(cur, ctx, p, years, total, bonus, guaranteed, teammates, inputs=None,
     games = tc["wins"] + tc["losses"]
     team = {"team_id": ctx["team"]["id"], "win_pct": tc["wins"] / games if games else None,
             "popularity_index": tc["popularity_index"], "direction": tc["direction"],
+            "facility_score": tc.get("facility_score"), "facility_grades": tc.get("facility_grades"),
             "projected_depth": {p["player_id"]: depth},
             "scheme_fit": {p["player_id"]: scheme_fit_value(p, scheme)}}
     offer = {"team_id": ctx["team"]["id"], "player_id": p["player_id"], "years": years, "total_value": total,

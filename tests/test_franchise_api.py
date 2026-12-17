@@ -1174,3 +1174,178 @@ class LowHAndLowG2Test(ApiTest):
                                    json={"player_id": 99, "years": 1, "total_value": 2_000_000,
                                          "bonus": 500_000, "guaranteed": 500_000})
             self.assertEqual(off.status_code, 200, off.text)
+
+
+# ------------------------------------------------ T-40 facility-input parity in _score ----
+from engines import report_card_engine as rce                                             # noqa: E402
+from engines import free_agency_engine as fae_parity                                      # noqa: E402
+
+FACILITY_CARD = dict.fromkeys(rce.CATEGORIES, "A+")
+FACILITY_CARD.update(team_travel="F-", family_treatment="F-")
+
+
+class TeamContextFacilityTest(unittest.TestCase):
+    """T-40: team_context reads the latest report card's composite and eight category grades, or None."""
+
+    class Cur:
+        def __init__(self, installed=True, card_row=None):
+            self.installed, self.card_row, self.calls, self._row = installed, card_row, [], None
+
+        def execute(self, sql, params=None):
+            self.calls.append((sql, params))
+            if "to_regclass" in sql:
+                self._row = (self.installed,)
+            elif "FROM team_seasons" in sql:
+                self._row = (3, 1, 60.0)
+            elif "FROM team_report_cards" in sql:
+                self._row = self.card_row
+            elif "FROM gm_team_seasons" in sql:
+                self._row = ("CONTEND",) if self.installed else None
+
+        def fetchone(self):
+            return self._row
+
+    def test_reads_composite_and_grades_from_the_latest_card(self):
+        from engines import transactions_engine as te_p
+        card = dict(zip(te_p.CARD_GRADE_COLS, ("A+", "B", "C", "D+", "F-", "A-", "B+", "C-")))
+        cur = self.Cur(True, (0.58,) + tuple(card[k] for k in te_p.CARD_GRADE_COLS))
+        out = fa.team_context(cur, CAR, SEASON)
+        self.assertEqual(out, {"wins": 3, "losses": 1, "popularity_index": 60.0, "direction": "CONTEND",
+                               "facility_score": 0.58, "facility_grades": card})
+        sql, params = next((s, p) for s, p in cur.calls if "FROM team_report_cards" in s)
+        self.assertIn("ORDER BY season DESC LIMIT 1", sql)
+        self.assertEqual(params, (CAR, SEASON))
+
+    def test_missing_table_or_card_leaves_both_facility_inputs_none(self):
+        no_table = self.Cur(False, None)
+        out = fa.team_context(no_table, CAR, SEASON)
+        self.assertEqual((out["facility_score"], out["facility_grades"], out["direction"]), (None, None, None))
+        no_card = self.Cur(True, None)
+        out = fa.team_context(no_card, CAR, SEASON)
+        self.assertEqual((out["facility_score"], out["facility_grades"], out["direction"]),
+                         (None, None, "CONTEND"))
+
+
+class OfferFacilityParityTest(ApiTest):
+    """T-40: /offers scores and decides identically to the engine's contract context with facility inputs."""
+
+    FA = {"player_id": 50, "name": "Vet Corner", "position": "CB", "age": 32, "overall": 76, "yoe": 10,
+          "archetype": None, "dev_trait": "Normal", "is_free_agent": True}
+    BODY = {"player_id": 50, "years": 2, "total_value": 6_000_000, "bonus": 1_000_000,
+            "guaranteed": 2_000_000}
+
+    def setUp(self):
+        super().setUp()
+        self.mode, self.traits, self.sliders = "active", [], {}
+        self.facility_grades = dict(FACILITY_CARD)
+        self.facility_score = rce.facility_score(self.facility_grades)
+        self.loaded = self.policy = None
+        test = self
+
+        def team_ctx(cur, tid, s):
+            grades = None if test.facility_grades is None else dict(test.facility_grades)
+            return {"wins": 3, "losses": 1, "popularity_index": 60.0, "direction": "CONTEND",
+                    "facility_score": test.facility_score, "facility_grades": grades}
+
+        def load(cur, **kw):
+            view = policy_view(test.traits)
+            view["sliders"] = dict(test.sliders)
+            ctx = cpol.neutral_context(kw["universe_id"], kw["player_id"], kw["as_of"], kw["batch_id"],
+                                       persona_id="p-50", revision=1, team_ids=kw["team_ids"])
+            test.loaded = (view, ctx)
+            return view, ctx
+
+        def activation(cur, uid):
+            cfg = cpol.trial_config(mode=test.mode)
+            test.policy = cfg
+            return {"config": cfg, "source": "switchboard", "families": {}}
+
+        def record(cur, receipt):
+            return dict(receipt, input_hash="h", status="recorded")
+
+        for target, name, value in (
+                (fa, "franchise_universe", lambda cur: UNIVERSE),
+                (fa, "player_pgid", lambda cur, pid: 7001),
+                (fa, "free_agent", lambda cur, s, pid: dict(test.FA)),
+                (fa, "team_context", team_ctx),
+                (fa.pcs, "read_contract_activation", activation),
+                (fa.pcc, "load_contract_context", load),
+                (fa.pcs, "record_contract_decision", record),
+                (fa.pcs, "enqueue_contract_events", lambda cur, stored, facts: [f"{stored['decision_id']}:o"]) ):
+            patcher = mock.patch.object(target, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def offer(self, body=None, **extra):
+        return self.client.post("/api/franchise/CAR/offers", json=dict(self.BODY, **(body or {}), **extra))
+
+    def engine_result(self, include_facility=True, body=None):
+        """Run free_agency_engine.offer_utility/acceptance directly on the same player, offer, team and
+        facilities the server path receives (the engine/transactions contract-context inputs)."""
+        terms = dict(self.BODY, **(body or {}))
+        view, ctx = self.loaded
+        p = dict(self.FA)
+        T = fa.league_year(SEASON, WEEK)
+        player = fa.fa_player(p, SEASON, T)
+        depth = fa.projected_depth(p, [dict(x) for x in CAR_PLAYERS])
+        team = {"team_id": CAR, "win_pct": 3 / 4, "popularity_index": 60.0, "direction": "CONTEND",
+                "projected_depth": {p["player_id"]: depth},
+                "scheme_fit": {p["player_id"]: fa.scheme_fit_value(p, {})}}
+        if include_facility:
+            team["facility_score"] = self.facility_score
+            team["facility_grades"] = self.facility_grades
+        offer = {"team_id": CAR, "player_id": p["player_id"], "years": terms["years"],
+                 "total_value": terms["total_value"], "bonus": terms["bonus"],
+                 "guaranteed": terms["guaranteed"], "projected_depth": depth}
+        kw = {"contract_context": ctx, "policy": self.policy}
+        score = fae_parity.offer_utility(offer, player, team, None, view, **kw)
+        trace = {}
+        decision, counter = fae_parity.acceptance({"offer": offer, "team": team, "market": None,
+                                                   "score": score}, player, True, persona=view, trace=trace, **kw)
+        return score, decision, counter, trace
+
+    def test_user_offer_matches_engine_with_facility_composite_and_grades(self):
+        r = self.offer()
+        self.assertEqual(r.status_code, 200, r.text)
+        body = r.json()
+        score, decision, counter, _trace = self.engine_result(include_facility=True)
+        self.assertEqual(body["utility"], score["utility"])
+        self.assertEqual((body["status"], body["counter"]), (decision, counter))
+        self.assertEqual(score["facility_sensitivity"]["reasons"], ["persona_veteran_family_travel"])
+        self.assertIn("facility_persona", score)
+        # The pre-fix engine without facility inputs would have given a different utility.
+        bare_score, _, _, _ = self.engine_result(include_facility=False)
+        self.assertNotEqual(bare_score["utility"], score["utility"])
+
+    def test_absent_facility_data_preserves_pre_fix_score_and_decision(self):
+        self.facility_score = None
+        self.facility_grades = None
+        body = self.offer().json()
+        old_score, old_decision, old_counter, _ = self.engine_result(include_facility=False)
+        none_score, none_decision, none_counter, _ = self.engine_result(include_facility=True)
+        self.assertEqual(body["utility"], old_score["utility"])
+        self.assertEqual(body["utility"], none_score["utility"])
+        self.assertEqual((body["status"], body["counter"]), (old_decision, old_counter))
+        self.assertEqual((body["status"], body["counter"]), (none_decision, none_counter))
+        self.assertNotIn("facility_sensitivity", none_score)
+
+    def test_high_ego_f_graded_refusal_matches_engine(self):
+        self.sliders = {"confidence": 9}
+        self.facility_grades = dict.fromkeys(rce.CATEGORIES, "F")
+        self.facility_score = rce.facility_score(self.facility_grades)
+        generous = {"years": 5, "total_value": 200_000_000, "bonus": 50_000_000, "guaranteed": 150_000_000}
+        body = self.offer(generous).json()
+        score, decision, counter, trace = self.engine_result(include_facility=True, body=generous)
+        self.assertEqual((decision, counter), ("REJECT", None))
+        self.assertEqual(trace.get("refusal"), "facility_f_high_ego")
+        self.assertEqual((body["status"], body["counter"]), (decision, counter))
+        self.assertEqual(body["utility"], score["utility"])
+        # Same generous offer is not refused when the facility grades are absent.
+        self.facility_grades = None
+        self.facility_score = None
+        bare_body = self.offer(generous).json()
+        bare_score, bare_decision, _, bare_trace = self.engine_result(include_facility=True, body=generous)
+        self.assertNotEqual(bare_decision, "REJECT")
+        self.assertNotIn("refusal", bare_trace)
+        self.assertNotIn("facility_sensitivity", bare_score)
+        self.assertEqual((bare_body["status"], bare_body["utility"]), (bare_decision, bare_score["utility"]))

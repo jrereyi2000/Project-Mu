@@ -73,7 +73,7 @@
 | T-37 | Data | `extract.py` Gemini re-read / vote heuristics for ambiguous tables (Gemini API retired 2026-12-16; `extract.py` removed) | OBSOLETE | Historical only |
 | T-38 | Data | Real NFL history loaded by hand; `madden_2036` archival-only | Y | Leave |
 | T-39 | Platform | Fresh-save reset; obsolete code kept and marked for later deletion | PARTIAL | Revisit (prune) |
-| T-40 | Engines | Franchise API user-offer scorer omits facility inputs | Y | **Revisit now** |
+| T-40 | Engines | Franchise API user-offer scorer omits facility inputs | OBSOLETE (closed 2026-12-17) | **Fixed** — `t40-offer-score-parity`, M-5345 |
 | T-41 | Engines | Post-draft ARS count deferred to final-state check | Y | Leave (tracked bug) |
 | T-42 | Faces | Tier T texture-only (no mesh/hair/normal); 0.32 floor; in-game floor owed | PARTIAL | **Revisit now** |
 | T-43 | Faces | Portrait aging "not good enough to ship"; cloud image edit untried | Y | **Revisit now** |
@@ -427,8 +427,8 @@
 - **Sources:** board M-3898 (`server/franchise_api.py:1160` `_score` still omits facility inputs as deferred in M-1261/M-1832), M-3902 (P5-12 acceptance met; facility wiring in transactions/contract context), M-1260/M-1248 context; `CLOSE_OUT_CHECKLIST.md` P5-12 row; `server/franchise_api.py:1150-1175`.
 - **What traded:** user-facing offer score parity for scope: `free_agency_engine` and transactions/contract context gained facility personal weights/sensitivities (veteran/family/travel, ego, room penalty, refusal), but the user-offer `_score` path in `franchise_api.py` still omits facility inputs, so the user's offer utility differs from the CPU/engine evaluation.
 - **Why:** deferred in earlier P5-12 waves; later builder closed the feature in engine paths but left the user scorer note.
-- **Status:** **Y** — deferred gap recorded on `main`.
-- **Recommendation:** **REVISIT NOW** — small parity fix; user-facing contract/free-agency offers in the canonical franchise will otherwise be scored by a different formula than the engine.
+- **Status:** **OBSOLETE (closed 2026-12-17)** — fixed by `t40-offer-score-parity` (M-5345): `server/franchise_api.py:team_context` now returns the latest report card's `facility_score` and eight `facility_grades` (both None without the table/card), and `_score` passes both into `offer_utility`/`acceptance`, matching the engine/transactions contract context (veteran/LOYAL family-travel weighting, high-ego room penalty, Q2 refusal) while preserving the pre-T-40 arithmetic when absent; covered by 5 parity/regression tests in `tests/test_franchise_api.py`.
+- **Recommendation:** **CLOSED** — no remaining gap.
 
 #### T-41 · Post-draft ARS count validation deferred to final-state check; RESIGN 80-man gap
 - **Date:** 2026-12-15
@@ -566,7 +566,7 @@ Ranked by expected value now, specifically where the original constraint was mod
 5. **T-13 + T-15 + T-14 — Groundedness of writing: invented quotes and the fuzzy/heuristic fact gate.** The editorial rule allows invented quotes/scenes, while the regex audit cannot see wrong records or invented quotes; D32 leaves fuzzy week references unverified and the subject heuristic is a pattern. A modern LLM/structured fact gate plus quote provenance can close the truth gap without losing texture — especially once real-name voice makes "what is said" the risk. *Effort: low–medium; impact: medium–high.*
 6. **T-32 — Live prior pick curve (DONE pre-start 2026-12-16; remaining negative-value dump gap).** The live/fresh first-offseason decision is implemented (`fits_from_db` uses the stored prior curve while no `actual_pick` row exists; once actuals exist it fits actual as before; tuning unchanged; tests pin it). F4 staged reservation landed and recheck is CLOSED. Token late picks for negative-value veteran dumps remain out of scope per JR M-4679 (still never constructed). *Effort: done; remaining dump shape low.*
 7. **T-36 — P5 measurement gaps (2 unmeasurable features, 6 untuneable, missing columns/data).** Canonical start is gated on V2/P5 readiness; `staff_moves` tree-edge column, `scout_directors`/`media_voters` shadow observability, hire-quality dataset and missing comparators are concrete. Better models/tools can build/annotate these; leaving them deferred keeps 6 features untunable. *Effort: medium; impact: high for gating.*
-8. **T-40 — Franchise API user-offer scorer omits facility inputs.** Small deferred parity bug between engine and user-facing offer utility; fix now with more freedom before users make canonical free-agency decisions against a different formula. *Effort: low; impact: medium.*
+8. **T-40 — Franchise API user-offer scorer omits facility inputs.** **FIXED 2026-12-17** (`t40-offer-score-parity`, M-5345): `_score` now carries `team_context`'s `facility_score`/`facility_grades` through the shared engine with absent-data preservation and parity tests. *Kept as history.*
 9. **T-34 — Legacy name-keyed `db_handler` GREATEST upsert.** Still imported by old pipeline entry points; same-name teammates can silently merge stats. Verify dead or migrate/delete; low effort, real correctness risk. *Effort: low; impact: medium.*
 10. **T-17 — Template fallbacks / 4 s budget / 10 s press wait.** User-visible placeholder openings and template prose remain. Faster/cheaper models make a higher inbox budget and fewer template misses practical; measure share on current models. *Effort: low; impact: medium.*
 11. **T-15 (D32) — Fuzzy week references in press memory.** Cheap dedicated evaluation: LLM/date resolution of "last week"/"the opener" callbacks should beat the false-reject tradeoff recorded in 2026-11; keep D20/D21/D30 safety rules. *Effort: low; impact: medium.*
