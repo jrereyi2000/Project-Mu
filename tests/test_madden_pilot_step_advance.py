@@ -620,14 +620,37 @@ class SimChunkTests(Harness):
         (self.saves / f"{save}-AUTOSAVE").write_bytes(b"new autosave")
         os.utime(self.saves / save, (1000, 1000))
         os.utime(self.saves / f"{save}-AUTOSAVE", (2000, 2000))
+        headers = lambda path: {"year": 2026, "phase": "WEEK",
+                                "week": 2 if Path(path).name.endswith("-AUTOSAVE") else 1}
         pc, _ = self.start("advance", save)
-        result = self.step("sim-chunk", pc, kind="autosave-copy")
+        with mock.patch.object(jobs, "_save_header", headers):
+            result = self.step("sim-chunk", pc, kind="autosave-copy")
         self.assertEqual(result["status"], "handback")
         self.assertTrue(result["chunk"]["copy"]["save"])
         self.assertEqual((self.saves / save).read_bytes(), b"new autosave")
         # a copy is never taken twice from an older autosave
-        result = self.step("sim-chunk", pc, kind="autosave-copy")
+        with mock.patch.object(jobs, "_save_header", headers):
+            result = self.step("sim-chunk", pc, kind="autosave-copy")
         self.assertFalse(result["chunk"]["copy"]["save"])
+
+    def test_autosave_copy_refuses_an_unchanged_or_unreadable_autosave(self):
+        save = "CAREER-TUNE-COPY"
+        (self.saves / save).write_bytes(b"old save")
+        (self.saves / f"{save}-AUTOSAVE").write_bytes(b"new autosave")
+        os.utime(self.saves / save, (1000, 1000))
+        os.utime(self.saves / f"{save}-AUTOSAVE", (2000, 2000))
+        pc, _ = self.start("advance", save)
+        same = lambda path: {"year": 2026, "phase": "WEEK", "week": 3}
+        with mock.patch.object(jobs, "_save_header", same):
+            result = self.step("sim-chunk", pc, kind="autosave-copy")
+        self.assertFalse(result["chunk"]["copy"]["save"])
+        self.assertEqual(result["chunk"]["copy"]["code"], "unchanged")
+        self.assertEqual((self.saves / save).read_bytes(), b"old save")
+        with mock.patch.object(jobs, "_save_header", lambda path: None):
+            result = self.step("sim-chunk", pc, kind="autosave-copy")
+        self.assertFalse(result["chunk"]["copy"]["save"])
+        self.assertEqual(result["chunk"]["copy"]["code"], "before_unreadable")
+        self.assertEqual((self.saves / save).read_bytes(), b"old save")
 
     def test_write_ready_writes_the_mod_check_marker(self):
         pc, _ = self.start("watch-game", "CAREER-TUNE-V043", pc=FakePC("GAME_PLAY_CALL"),
@@ -671,7 +694,10 @@ class FinishTests(Harness):
         os.utime(self.saves / save, (1000, 1000))
         os.utime(self.saves / f"{save}-AUTOSAVE", (2000, 2000))
         pc, _ = self.start("advance", save, pc=FakePC("HUB_WEEKLY"), franchise="TUNE-TEST")
-        result = self.step("finish", pc)
+        headers = lambda path: {"year": 2026, "phase": "WEEK",
+                                "week": 2 if Path(path).name.endswith("-AUTOSAVE") else 1}
+        with mock.patch.object(jobs, "_save_header", headers):
+            result = self.step("finish", pc)
         self.assertEqual(result["status"], "ok")
         self.assertEqual(result["screen"], "FRANCHISE_LIST")
         self.assertTrue(result["leave"]["quit"])
@@ -1441,13 +1467,30 @@ class L13AfterLoadCheckTests(Harness):
         self.start("advance", "CAREER-TUNE-TEST", pc=pc, **over)
         return self.step("confirm", pc, target="TUNE-TEST")
 
-    def test_a_hub_whose_week_differs_from_the_save_is_a_safety_stop(self):
+    def test_a_hub_whose_week_differs_from_the_save_does_not_stop_an_advance_load(self):
+        """Save-first (T-22): the advance load keeps the tile identity and records the hub
+        header as evidence, but the OCR week never stops it; the save files decide."""
         from tools.madden_pilot import jobs
         pc = FakePC("FRANCHISE_LIST")
         with mock.patch.object(jobs, "_latest_save", lambda *a, **k: Path("/nonexistent")), \
                 mock.patch.object(jobs, "_save_header",
                                   lambda path: {"year": 2026, "phase": "WEEK", "week": 2}):
             result = self._load(pc)
+        self.assertEqual(result["status"], "handback", result)
+        self.assertFalse((self.run_dir / STOP_FILE).exists())
+        self.assertFalse(self.state().get("stopped"))
+
+    def test_a_hub_whose_week_differs_from_the_save_is_a_safety_stop_for_sim_season(self):
+        """`sim-season` keeps `_verify_loaded`'s hub-vs-save OCR check (T-22 is advance only)."""
+        from tools.madden_pilot import jobs
+        pc = FakePC("FRANCHISE_LIST")
+        moves = {**MOVES, ("FRANCHISE_LIST", "space"): "HUB_WEEKLY"}
+        pc.moves = moves
+        self.start("sim-season", "CAREER-TUNE-TEST", pc=pc, target="week 3")
+        with mock.patch.object(jobs, "_latest_save", lambda *a, **k: Path("/nonexistent")), \
+                mock.patch.object(jobs, "_save_header",
+                                  lambda path: {"year": 2026, "phase": "WEEK", "week": 2}):
+            result = self.step("confirm", pc, target="TUNE-TEST")
         self.assertEqual(result["status"], "refused", result)
         self.assertTrue(result["stopped"], result)
         self.assertIn("wrong save", result["why"])
@@ -1464,12 +1507,11 @@ class L13AfterLoadCheckTests(Harness):
         self.assertEqual(result["status"], "handback", result)
         self.assertFalse((self.run_dir / STOP_FILE).exists())
 
-    def test_the_warning_between_the_list_and_the_hub_still_verifies_the_load(self):
-        """The real load route: FRANCHISE_LIST -> PROGRESSION_WARNING -> HUB_WEEKLY (L13).
+    def test_the_warning_between_the_list_and_the_hub_does_not_stop_an_advance_load(self):
+        """The real load route: FRANCHISE_LIST -> PROGRESSION_WARNING -> HUB_WEEKLY.
 
-        The frame after the tile's Space is the progression warning, whose header is None, so
-        `_verify_loaded` passes trivially there; the check has to wait for the hub and catch a
-        wrong save on the warning's own confirm.
+        In advance mode the hub's OCR mismatch is evidence only (save-first, T-22); the load
+        lands on the hub and hands back. `sim-season` still stops on the same frame.
         """
         from tools.madden_pilot import jobs
         pc = FakePC("FRANCHISE_LIST", moves={
@@ -1481,6 +1523,26 @@ class L13AfterLoadCheckTests(Harness):
                 mock.patch.object(jobs, "_save_header",
                                   lambda path: {"year": 2026, "phase": "WEEK", "week": 2}):
             self.start("advance", "CAREER-TUNE-TEST", pc=pc)
+            first = self.step("confirm", pc, target="TUNE-TEST")
+            self.assertEqual(first["status"], "handback", first)
+            self.assertEqual(first["screen"], "PROGRESSION_WARNING")
+            self.assertFalse((self.run_dir / STOP_FILE).exists())
+            second = self.step("confirm", pc, target="PROCEED WITHOUT PROGRESSION")
+        self.assertEqual(second["status"], "handback", second)
+        self.assertFalse((self.run_dir / STOP_FILE).exists())
+
+    def test_the_warning_between_the_list_and_the_hub_still_verifies_a_sim_season_load(self):
+        """L13's sim-season half: the check waits for the hub and stops a wrong save there."""
+        from tools.madden_pilot import jobs
+        pc = FakePC("FRANCHISE_LIST", moves={
+            **MOVES,
+            ("FRANCHISE_LIST", "space"): "PROGRESSION_WARNING",
+            ("PROGRESSION_WARNING", "space"): "HUB_WEEKLY",
+        })
+        with mock.patch.object(jobs, "_latest_save", lambda *a, **k: Path("/nonexistent")), \
+                mock.patch.object(jobs, "_save_header",
+                                  lambda path: {"year": 2026, "phase": "WEEK", "week": 2}):
+            self.start("sim-season", "CAREER-TUNE-TEST", pc=pc, target="week 3")
             first = self.step("confirm", pc, target="TUNE-TEST")
             self.assertEqual(first["status"], "handback", first)
             self.assertEqual(first["screen"], "PROGRESSION_WARNING")

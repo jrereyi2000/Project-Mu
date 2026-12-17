@@ -818,6 +818,9 @@ def test_an_interrupted_stepped_copy_leaves_the_clone_whole(tmp_path, monkeypatc
     saves, _ = saves_with_clone(tmp_path)
     clone, auto = _newer_autosave(saves)
     monkeypatch.setattr(jobs.shutil, "copyfile", _half_a_copy)
+    monkeypatch.setattr(jobs, "_save_header",
+                        lambda path: {"year": 2026, "phase": "WEEK",
+                                      "week": 2 if Path(path).name.endswith("-AUTOSAVE") else 1})
     with pytest.raises(KeyboardInterrupt):
         step_advance._copy_autosave("CAREER-TUNE-X", folder=saves)
     assert clone.read_bytes() == b"OLD" * 400

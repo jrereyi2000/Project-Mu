@@ -55,7 +55,7 @@
 | T-19 | Newsroom | Local SDXL "face or scene" limit; superseded by FLUX.2 klein | OBSOLETE (for SDXL) | Revisit adoption |
 | T-20 | Pilot | OCR/screen-catalog heuristics vs a VLM-driven agent | Y | **Revisit now** |
 | T-21 | Pilot | MMC launch route kept; `--direct-exe` available not preferred | Y | Leave |
-| T-22 | Pilot | Save-first `advance` redesign deferred behind 20-line reader fix | Y | **Revisit now** |
+| T-22 | Pilot | Save-first `advance` redesign deferred behind 20-line reader fix | OBSOLETE (built 2026-12-17) | Built |
 | T-23 | Pilot | `pshd_0024` year-mismatch stop loosened (drawn-year trust) | Y | Revisit for safety |
 | T-24 | Pilot | M-1281 deferred audit tail left on safe side | PARTIAL (mostly closed) | Leave |
 | T-25 | Pilot | EA offline mode warn-and-proceed + splash kill rule | Y [JR-ratified] | Leave |
@@ -270,12 +270,12 @@
 - **Recommendation:** **LEAVE** — keep MMC for scored launches, keep `--direct-exe` for non-tuning convenience only.
 
 #### T-22 · Save-first `advance` redesign deferred behind a 20-line reader fix
-- **Date:** 2026-12-10
-- **Sources:** board M-4429 (and M-4426/4441/4444 context), M-4299; commit `c36ad9c4`; `tools/madden_pilot/header_band.py`/`jobs.py`; MADDEN_PILOT.
+- **Date:** 2026-12-10; built 2026-12-17 (`pilot-save-first-advance`, M-5328, JR 2026-12-16 "we do")
+- **Sources:** board M-4429 (and M-4426/4441/4444 context), M-4299, M-5328; commit `c36ad9c4`; `tools/madden_pilot/header_band.py`/`jobs.py`/`step_advance.py`; MADDEN_PILOT; plan `docs/done/PILOT_SAVE_FIRST_ADVANCE_PLAN.md`.
 - **What traded:** a larger save-first redesign — press advance → quit → read autosave header → decide → copy, with an explicit authoritative-file rule — was deferred to a `/propose` plan; JR chose the 20-line glued-header reader fix ((a)) now. The deferred design "would delete the whole 262/285-stop class, not just this shape" (M-4429).
 - **Why:** replay was blocked at week 5; a quick reader fix unblocked the run without a redesign.
-- **Status:** **Y** — the quick fix landed and corpus results improved (right-save stops 132 proved / 176 unproved, 99 removed per M-4409 batch), but week/OCR fragility remains.
-- **Recommendation:** **REVISIT NOW** — with more agent/token budget, execute the save-first plan; it removes a whole failure class and the OCR week as a decision input.
+- **Status:** **OBSOLETE (built 2026-12-17)** — the quick fix landed first (right-save stops 132 proved / 176 unproved, 99 removed per M-4409 batch) and then the save-first advance replaced the OCR week as a decision input: the named save's header is the `from` stop, the autosave's own header is the `to` stop after the quit, the hub OCR header is evidence only (`hub_read`), the copy follows `_save_first_verdict`, and the advance load no longer stops on the hub OCR header (right-save 262/285-stop class regression fixtures in `tests/test_madden_pilot_jobs.py`; `sim-season`/`boot-game` keep `_verify_loaded`; stepped `_copy_autosave` and advance-mode load follow the same rule).
+- **Recommendation:** **BUILT** — no further action; T-20's agentic pilot builds on the save-first advance.
 
 #### T-23 · `pshd_0024` year-mismatch stop loosened (trust drawn year)
 - **Date:** 2026-12-10
@@ -561,7 +561,7 @@ Ranked by expected value now, specifically where the original constraint was mod
 
 1. **T-01 — Short-call writing quality: GLM "for now" and the four unread sites.** Biggest cross-cutting quality lever (Agent Wire, press, inbox, memories, scouting, GM lines). The original deal was allowance-driven and a blind read is owed; run the §9 per-archetype prompt pass and a blind read on current/better Go/local models (GLM, DeepSeek, Muse; the Gemini Developer API was retired 2026-12-16, D49). More tokens/quota now exists to route by measured quality instead of one default. *Effort: low; impact: high.*
 2. **T-20 + T-05 — Agentic/VLM pilot instead of OCR/catalog heuristics + rejected 7B.** A 2026-11 7B VLM (49% kind / 17% selected) is not a test of Dec-2026 models; the repo has 2,467 labelled frames and active M-5103/M-5105 research. Keep the guards, let a VLM propose screens and fine-tune a small local model; the 63% completion baseline has large headroom. *Effort: medium; impact: high (PC time, fewer stops).*
-3. **T-22 — Save-first `advance` redesign.** Explicitly deferred to a plan; the quick fix only patched one OCR shape while the design "would delete the whole 262/285-stop class." With more agent capacity, write the plan and build it; removes week-OCR fragility and autosave ambiguity. *Effort: medium; impact: high.*
+3. **T-22 — Save-first `advance` redesign.** **Built 2026-12-17** (`docs/done/PILOT_SAVE_FIRST_ADVANCE_PLAN.md`): press advance → quit → read the autosave header → decide → copy, with the explicit authoritative-file rule; the hub OCR week is evidence only on the advance path and the 262/285-stop right-save class has regression fixtures in `tests/test_madden_pilot_jobs.py`.
 4. **T-44 + T-43 + T-42 — Portraits and faces as canonical start approaches.** Three linked 2026-11 assumptions now due: portrait pipeline pinned post-2034 (spike passed Dec 7; M-5101 assessing now), aging models failed the bar with old SDXL/HRFAE and a cloud edit never tried, and Tier T is texture-only/tabled with an owed in-game floor. Better image/3D models and JR's renewed interest justify re-evaluating now. *Effort: medium; impact: high for canonical presentation.*
 5. **T-13 + T-15 + T-14 — Groundedness of writing: invented quotes and the fuzzy/heuristic fact gate.** The editorial rule allows invented quotes/scenes, while the regex audit cannot see wrong records or invented quotes; D32 leaves fuzzy week references unverified and the subject heuristic is a pattern. A modern LLM/structured fact gate plus quote provenance can close the truth gap without losing texture — especially once real-name voice makes "what is said" the risk. *Effort: low–medium; impact: medium–high.*
 6. **T-32 — Live prior pick curve (DONE pre-start 2026-12-16; remaining negative-value dump gap).** The live/fresh first-offseason decision is implemented (`fits_from_db` uses the stored prior curve while no `actual_pick` row exists; once actuals exist it fits actual as before; tuning unchanged; tests pin it). F4 staged reservation landed and recheck is CLOSED. Token late picks for negative-value veteran dumps remain out of scope per JR M-4679 (still never constructed). *Effort: done; remaining dump shape low.*

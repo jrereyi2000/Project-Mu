@@ -5643,6 +5643,120 @@ def _head_words(head):
     return f"{head.get('year')} {head.get('phase')} {head.get('stop') or head.get('stage') or ''}".strip()
 
 
+def _stop_rank(head):
+    """A sortable position for a stop inside one season (preseason, weeks/playoffs, offseason)."""
+    if not head:
+        return None
+    phase = head.get("phase")
+    if phase == "PRESEASON":
+        stage = head.get("stage")
+        return (0, stage if isinstance(stage, int) else 0)
+    if phase == "WEEK":
+        week = head.get("week")
+        return (1, week) if isinstance(week, int) else None
+    if phase in _PHASE_ORDER:
+        return (1, _PHASE_ORDER[phase])
+    if phase == "OFFSEASON":
+        stage = head.get("stage")
+        if stage in STOP_ORDER:
+            return (2, STOP_ORDER.index(stage))
+        return (2, stage if isinstance(stage, int) else 0)
+    return None
+
+
+def _stop_is_forward(before, after):
+    """True when `after` is a strictly later stop than `before` (any distance), for the stepped copy."""
+    if not before or not after or _stop_key(before) == _stop_key(after):
+        return False
+    if _week_goes_backwards(before, after):
+        return False
+    by, ay = before.get("year"), after.get("year")
+    if by is not None and ay is not None:
+        try:
+            by, ay = int(by), int(ay)
+        except (TypeError, ValueError):
+            by = ay = None
+    br, ar = _stop_rank(before), _stop_rank(after)
+    if by is not None and ay is not None:
+        if ay < by:
+            return False
+        if ay > by:
+            return True
+        if br is not None and ar is not None:
+            return ar > br
+    if br is not None and ar is not None:
+        return ar > br
+    return True
+
+
+def _save_first_verdict(before, after, *, hub_read=None, named_unchanged=True,
+                        autosave_newer=True, one_stop=True, settle_looks=0):
+    """The save-first advance decision: may the autosave's stop replace the named save?
+
+    **Authoritative-file rule (T-22, M-5328).** Before the advance press the named save file is
+    the authority for `from`; after the advance and quit Madden's `<save>-AUTOSAVE` is the
+    authority for `to`. The hub's OCR header is evidence only (`hub_read`), never a decision
+    input. The autosave wins only when the named save did not change under us, the autosave's own
+    header parses, the autosave is newer than the named save, and its stop is the expected next
+    stop (or, for the stepped copy after several chunks, strictly forward) and never backwards.
+    Anything else refuses the copy and leaves the named save untouched.
+    """
+    if not before:
+        return {"ok": False, "code": "before_unreadable",
+                "why": "the named save's own header could not be read, so the advance has no "
+                       "authoritative from-stop: refusing to copy the autosave"}
+    if not named_unchanged:
+        return {"ok": False, "code": "named_changed",
+                "why": "the named save changed while the advance ran (its file stamp moved), so "
+                       "the autosave is not copied over it: refusing the copy and handing back"}
+    if not after:
+        return {"ok": False, "code": "after_unreadable",
+                "why": f"the autosave's own header could not be read after the advance (the named "
+                       f"save holds {_head_words(before)}): the save-first advance cannot decide, "
+                       f"so the named save is left untouched"}
+    if _stop_key(after) == _stop_key(before):
+        looks = f"{settle_looks} settle look{'s' if settle_looks != 1 else ''}"
+        hub_moved = (hub_read is not None and _stop_key(hub_read) is not None
+                     and _stop_key(hub_read) != _stop_key(before))
+        if hub_moved:
+            read = (f"the hub moved to {_head_words(hub_read)} but the save stayed at "
+                    f"{_head_words(after)} after {looks}, so the sim ran and the save did not "
+                    f"follow it")
+        else:
+            read = (f"the hub reads {_head_words(hub_read)} and the save reads "
+                    f"{_head_words(after)} after {looks}, so neither moved")
+        stop = before.get("stop") or before.get("phase")
+        return {"ok": False, "code": "unchanged",
+                "why": f"the advance left the stop where it was ({stop}): {read}"}
+    if _week_goes_backwards(before, after):
+        return {"ok": False, "code": "backwards",
+                "why": f"the advance reads {_head_words(before)} -> {_head_words(after)}: a WEEK "
+                       f"stop cannot go backwards in one season, so one of the two reads is wrong "
+                       f"— handing back rather than recording an advance that did not happen"}
+    if one_stop:
+        if not _is_expected_next_stop(before, after):
+            return {"ok": False, "code": "jumped",
+                    "why": f"the advance jumped past the next stop "
+                           f"({_head_words(before)} -> {_head_words(after)})"}
+    elif not _stop_is_forward(before, after):
+        return {"ok": False, "code": "not_forward",
+                "why": f"the autosave's stop {_head_words(after)} is not ahead of the named "
+                       f"save's {_head_words(before)}: refusing to copy it"}
+    if not autosave_newer:
+        return {"ok": False, "code": "stale",
+                "why": "the autosave is not newer than the named save, so it is a stale file "
+                       "from an earlier write: refusing to copy it over the named save"}
+    return {"ok": True, "code": "ok", "why": None}
+
+
+def _passive_hub_header(pilot):
+    """The hub header on the frame already in hand, for evidence only — never presses or stops."""
+    frame = getattr(pilot, "frame", None)
+    if frame is None:
+        return None
+    return _proven_head(read_header(frame))
+
+
 def _latest_save(save_path, auto_path):
     return auto_path if (auto_path.is_file() and (_mtime(auto_path) or 0) > (_mtime(save_path) or 0)) else save_path
 
@@ -6489,6 +6603,27 @@ def _verify_loaded(pilot, save, folder, head=_UNREAD, disk=_UNREAD, doing="sim")
                f"refusing to {doing} the wrong save", Stuck, safety=True)
 
 
+def _verify_loaded_save_first(pilot, save, folder=None, head=_UNREAD, disk=_UNREAD,
+                              doing="advance"):
+    """The `advance` load check under the save-first rule (T-22, M-5328).
+
+    The tile the pilot confirmed loading is still checked against the named save
+    (`_verify_loaded_tile`), and the named save's own header (`disk`) is the authority for the
+    stop. The hub header (`head`) is read and returned as evidence (`{"hub_header", "save_header"}`)
+    but a missing, unreadable or disagreeing OCR read never stops an advance: the save-first
+    before/after file headers and the expected-next-stop verdict are the decision. This deletes
+    the 262/285-stop right-save class the OCR header produced; `sim-season` and `boot-game` keep
+    `_verify_loaded`.
+    """
+    if getattr(pilot, "dry_run", False):
+        return {"hub_header": None, "save_header": None}
+    head = read_header(pilot.frame) if head is _UNREAD else head
+    if disk is _UNREAD:
+        disk = _save_header(Path(folder) / save) if folder else None
+    _verify_loaded_tile(pilot, tile_name(save), doing=doing)
+    return {"hub_header": head, "save_header": disk}
+
+
 def _verify_loaded_tile(pilot, franchise, loaded=_UNREAD, doing="drive"):
     """Stop unless the franchise the pilot itself loaded is the tile `franchise` names (P8-12 F3).
 
@@ -7167,7 +7302,7 @@ def _settle_hub_look(pilot, looks=HUB_SETTLE_LOOKS, poll=HUB_SETTLE_POLL):
     return getattr(pilot, "frame", None)
 
 
-def _load_franchise(pilot, tile, save=None, folder=None, solo=False):
+def _load_franchise(pilot, tile, save=None, folder=None, solo=False, save_first=False):
     """Load `tile` and return whether the one-tile read (`_sole_tile_load`) found it.
 
     `solo` asks for the park's one-tile load; the returned flag is what actually happened, not
@@ -7229,8 +7364,13 @@ def _load_franchise(pilot, tile, save=None, folder=None, solo=False):
         _settle_hub_look(pilot)
         save_folder = Path(folder) if folder else saves_dir()
         # The tile loads the named save, not a run-ahead autosave: verify the hub against the
-        # named save's own header, never `_latest_save` (M-3316 LOW-10).
-        _verify_loaded(pilot, save, save_folder, disk=_save_header(save_folder / save))
+        # named save's own header, never `_latest_save` (M-3316 LOW-10). `advance` is save-first
+        # (T-22): its tile identity is checked and the hub header is evidence only, never a stop.
+        if save_first:
+            _verify_loaded_save_first(pilot, save, save_folder,
+                                      disk=_save_header(save_folder / save))
+        else:
+            _verify_loaded(pilot, save, save_folder, disk=_save_header(save_folder / save))
     return solo_used
 
 
@@ -7749,7 +7889,8 @@ def _advance_after_preflight(pilot, *, save, franchise, quit, folder, progress, 
         pilot.loaded_franchise = norm(tile_name(franchise))
     else:
         asserted = _UNREAD
-        _load_franchise(pilot, tile_name(save), save=save, folder=folder, solo=solo_requested)
+        _load_franchise(pilot, tile_name(save), save=save, folder=folder, solo=solo_requested,
+                        save_first=True)
     frame, screen0 = pilot.look()
     if screen0 not in DRAFT_SCREENS and pilot.frame.has("DRAFT") and not pilot.frame.has("GAMEDAY"):
         # Draft week replaces the GAMEDAY tab with a DRAFT tab, and the hub loads on whichever
@@ -7760,110 +7901,102 @@ def _advance_after_preflight(pilot, *, save, franchise, quit, folder, progress, 
             frame, screen0 = pilot.look()
             if screen0 in DRAFT_SCREENS:
                 break
-    # The before-state is the save the game itself will load, i.e. the named one: `_latest_save`
-    # prefers an autosave that runs *ahead* of it, and a stage read from that one made a real
-    # advance look like "left the stop where it was" (M-3276 MED-3, p5loopd's PRESEASON_2 case).
+    # Save-first (T-22, M-5328): the before-state is the named save's own header — the file the
+    # game itself will load — never an autosave ahead of it (M-3276 MED-3) and never the hub's
+    # OCR week. `_latest_save` prefers an autosave that runs ahead; that is not the from-stop.
     _settle_hub_look(pilot)
     frame = getattr(pilot, "frame", frame)
     settled_screen = getattr(pilot, "screen", None)
     if settled_screen:
         screen0 = settled_screen
     before_save = _save_header(save_path)
+    save_first = isinstance(before_save, dict)
     hub_head = read_header(frame)
-    # in the offseason the hub usually carries no phase word and its cards say things like "STAFF
-    # SHAKE", so the save's own stage is the stop; the hub header is only used in season.
-    before = before_save if (before_save or {}).get("phase") in ("OFFSEASON", "PRESEASON") \
-        else (_proven_head(hub_head) or before_save)
+    before = before_save if save_first else _proven_head(hub_head)
     verified, missing = None, []
     if franchise:
         # P8-12 F3 (JR's ruling, M-1364 §4): this job presses the advance and then copies the
         # autosave over the named save, so an in-place run on the wrong franchise writes the wrong
-        # save. Both reads are already in hand: the hub header (`frame`) and the save's own header.
-        _verify_named_franchise(pilot, save, franchise, head=hub_head, disk=before_save,
-                                folder=folder, loaded=asserted, doing="advance")
+        # save. The tile identity is still checked; the hub header is evidence only (save-first).
+        _verify_loaded_tile(pilot, franchise, loaded=asserted, doing="advance")
         verified, missing = _franchise_verification(asserted, hub_head, before_save)
     if screen0 not in HUBS:
         pilot.stop(f"advance: {screen0} is not a hub; no advance route is catalogued for it", Unknown)
+    if before is None:
+        pilot.stop(f"advance: cannot read a stop before pressing — {save}'s own header did not "
+                   f"read and the hub header carries no year/week either; refusing to press blind",
+                   Stuck)
     progress.update(save=save, from_screen=screen0, from_stop=before)
+    named_stamp_before = _save_stamp(save_path) if save_first else None
     if screen0 in DRAFT_SCREENS:
         _simulate_draft(pilot)
     else:
         # a new offseason screen is the point of P2-02, so stop after a minute rather than four
         _sim_one_week(pilot, timeout=ADVANCE_STOP_TIMEOUT,
                       fingerprint=lambda: _save_stamp(_latest_save(save_path, auto_path)))
-    # the sim lands on the coach-progress tabs first; read the header off the hub behind them.
-    # Madden writes the new stop to the autosave, so the stop is read from the newest file: the
-    # named save is only overwritten below.
-    after_save = _save_header(_latest_save(save_path, auto_path))
-    if (after_save or {}).get("phase") in ("OFFSEASON", "PRESEASON"):
-        after, hub_read = after_save, None     # the offseason hub carries no header of its own
-        pilot.look()
-    else:
-        hub_read = _week_now(pilot, allow_unreadable=True)
-        after = _proven_head(hub_read) or after_save
+    # The sim lands on the coach-progress tabs first, then on the hub behind them. Its header is
+    # recorded once as `hub_read` evidence only — the save-first decision never reads it. A run
+    # with no save header to read (a synthetic/dry-run fake) falls back to the hub header the way
+    # the job always did.
     landing = pilot.screen
-    # "Did the advance move?" is judged over a bounded settle and the copy comes *after* the last
-    # read (M-3276 HIGH-2, M-3282 HIGH-2). Madden writes the autosave a beat after the sim overlay
-    # clears, so a copy taken before that beat left the named save a stop behind while the
-    # receipt said `ok` — the next load then refused (p5loopd's 2027 preseason, 2026-12-01:
-    # autosave at PreSeason idx 2, named save still idx 1) — and a re-read that never copied could
-    # hand back `ok` with `written: {}` (audit-c1's `repro_late_autosave` case 2).
-    written, settle = {}, 0
-    same = _stop_key(before_save) is not None and _stop_key(after_save) == _stop_key(before_save)
-    if same:
-        for settle in range(1, SAVE_SETTLE_LOOKS + 1):
-            pilot.sleep(SAVE_SETTLE_POLL)       # the pilot's own clock, never `time.sleep`
-            after_save = _save_header(_latest_save(save_path, auto_path))
-            if _stop_key(after_save) != _stop_key(before_save):
-                break
-        after = after_save if (after_save or {}).get("phase") in ("OFFSEASON", "PRESEASON") else after
-        # Pre-existing and deliberately not restructured here (M-3297 LOW-9): in season, when the
-        # hub read was `None` (`after = hub_read or after_save` above), `after` keeps the pre-settle
-        # save read instead of the settled one, so the receipt can name a stop the settle has since
-        # passed. The stop below is judged on `after_save`, which the settle does refresh.
-    if _stop_key(after_save) != _stop_key(before_save) and not _is_expected_next_stop(before_save, after_save):
-        pilot.stop(f"the advance jumped past the next stop "
-                   f"({_head_words(before_save)} -> {_head_words(after_save)})", Stuck)
-    # Madden writes the new stop to the autosave and the named save is the copy made here, so the
-    # copy is made after the last read above — a copy that runs before it left an autosave that
-    # landed during the settle behind (M-3282 HIGH-2) — and before the "did it move" stop, so a
-    # refused advance does not leave the next load a stop behind either (M-3276 HIGH-2).
+    if save_first:
+        hub_read = _passive_hub_header(pilot)
+    else:
+        hub_read = _proven_head(_week_now(pilot, allow_unreadable=True))
+    # Quit BEFORE reading and deciding: Madden writes `<save>-AUTOSAVE` on the advance and flushes
+    # it on the quit, so the autosave's own header is the authoritative after-stop and the copy
+    # is made only after that decision (T-22, M-5328).
+    if quit:
+        pilot.goto("FRANCHISE_LIST")
+
+    def _read_auto():
+        head = _save_header(auto_path)
+        if isinstance(head, dict):
+            return head
+        if save_first:
+            # a missing autosave is the stop staying put; an unreadable existing file is a stop
+            return before if not auto_path.is_file() else None
+        return hub_read
+
+    after = _read_auto()
+    settle = 0
+    if save_first:
+        same = after is not None and _stop_key(after) == _stop_key(before)
+        if same:
+            # M-3276 HIGH-2 / M-3282 HIGH-2: Madden writes the autosave a beat after the sim
+            # overlay clears, so re-read over a bounded settle before deciding; the copy follows
+            # the last read.
+            for settle in range(1, SAVE_SETTLE_LOOKS + 1):
+                pilot.sleep(SAVE_SETTLE_POLL)       # the pilot's own clock, never `time.sleep`
+                after = _read_auto()
+                if after is not None and _stop_key(after) != _stop_key(before):
+                    break
+    named_unchanged = True
+    if named_stamp_before is not None:
+        named_unchanged = _save_stamp(save_path) == named_stamp_before
+    autosave_newer = True
+    if save_first and auto_path.is_file() and save_path.is_file():
+        auto_m, save_m = _mtime(auto_path), _mtime(save_path)
+        autosave_newer = auto_m is not None and save_m is not None and auto_m > save_m
+    verdict = _save_first_verdict(before, after, hub_read=hub_read,
+                                  named_unchanged=named_unchanged,
+                                  autosave_newer=autosave_newer, one_stop=True,
+                                  settle_looks=settle)
+    if not verdict["ok"]:
+        # Refused before any copy: the named save stays at the from-stop and the autosave stays
+        # on disk for inspection.
+        pilot.stop(verdict["why"], Stuck)
+    written = {}
     if not save.upper().endswith("-AUTOSAVE") and auto_path.is_file() and \
             (_mtime(auto_path) or 0) > (_mtime(save_path) or 0):
         replace_with_copy(auto_path, save_path)     # Madden's autosave is the save (never Tab)
         written = {"save": True}
-    if same and _stop_key(after_save) == _stop_key(before_save):
-        # Two different stories read the same way before M-3297 LOW-9: a hub that stayed put and a
-        # hub that moved while the save did not (audit-c1's case L0 read "the hub reads 2026 WEEK 3
-        # and the save reads 2026 WEEK 2 … so neither moved"). Each now says which read said what.
-        hub_moved = (_stop_key(hub_read) is not None and _stop_key(before) is not None
-                     and _stop_key(hub_read) != _stop_key(before))
-        looks = f"{settle} settle look{'s' if settle != 1 else ''}"
-        if hub_moved:
-            read = (f"the hub moved to {_head_words(hub_read)} but the save stayed at "
-                    f"{_head_words(after_save)} after {looks}, so the sim ran and the save did not "
-                    f"follow it")
-        else:
-            read = (f"the hub reads {_head_words(hub_read)} and the save reads "
-                    f"{_head_words(after_save)} after {looks}, so neither moved")
-        pilot.stop("the advance left the stop where it was "
-                   f"({(before_save or before).get('stop') or (before_save or before).get('phase')}): "
-                   f"{read}", Stuck)
     loaded = pilot.loaded_franchise
-    if _week_goes_backwards(before, after):
-        # M-4441 F4: the advance's two own reads name the same season and a week that did not move
-        # forward, so at least one of them is wrong. The copy above is already made (the save's own
-        # before/after pair is what it followed), and this stop keeps the walk's week from being
-        # written down as if it had advanced.
-        pilot.stop(f"the advance reads {_head_words(before)} -> {_head_words(after)}: a WEEK stop "
-                   f"cannot go backwards in one season, so one of the two reads is wrong — handing "
-                   f"back rather than recording an advance that did not happen", Stuck)
-    if quit:
-        pilot.goto("FRANCHISE_LIST")
     result = {"status": "ok", "save": save, "franchise": loaded, "from": before,
               "to": after, "from_screen": screen0, "to_screen": landing, "quit": quit,
               "written": written, "saved": "autosave", "park_recovery": recovered,
-              "preflight": checked}
+              "preflight": checked, "stop_source": "save_first" if save_first else "hub_ocr_fallback",
+              "hub_read": hub_read, "settle_looks": settle}
     if park_info is not None:
         result["park"] = park_info
     if franchise:

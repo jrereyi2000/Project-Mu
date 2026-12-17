@@ -3740,8 +3740,8 @@ def test_an_autosave_that_lands_during_the_settle_is_copied_and_the_advance_is_o
 
     def sleep(seconds):
         # Madden's own late write: the autosave appears during the settle the advance makes
-        # before it judges the stop (that settle's own 2.5 s poll, on the hub it landed on).
-        if seconds == settle_poll and fake.screen == "HUB_WEEKLY" and fake.week == 2 \
+        # after the quit (save-first: press -> quit -> read autosave -> decide -> copy).
+        if seconds == settle_poll and fake.screen == "FRANCHISE_LIST" and fake.week == 2 \
                 and not auto.exists():
             auto.write_bytes(b"w2")
             os.utime(auto, (2_000, 2_000))
@@ -3759,12 +3759,13 @@ def test_an_autosave_that_lands_during_the_settle_is_copied_and_the_advance_is_o
 def test_a_save_that_never_moves_stops_naming_both_reads(tmp_path, notices, monkeypatch):
     """A hub that moved and a save that did not is a stop, and it says which read said what.
 
-    Red at `70f98ad8`: the reason was the stop's own name only, so a late re-read that found
-    nothing told the next reader nothing about the two reads it had made. M-3297 LOW-9: the hub
-    here read WEEK 1 before the advance and WEEK 2 after it, so the reason must not claim that
-    "neither moved" — that was the old wording, whatever the hub said."""
+    Save-first (T-22): the decision reads the named save and the autosave, never the hub; the
+    hub header, when a run lands on one, is recorded as evidence. Here it is supplied as WEEK 2
+    so the reason still tells the two reads apart (M-3297 LOW-9)."""
     folder = _saves_folder(tmp_path, {"CAREER-TUNE-X": b"w1"})
     monkeypatch.setattr(jobs, "_save_header", _file_header)
+    monkeypatch.setattr(jobs, "_passive_hub_header",
+                        lambda pilot: {"year": 2026, "phase": "WEEK", "week": 2})
     fake, _ = fake_madden(week=1)
     out = jobs.advance(_save_pilot(tmp_path, fake), save="CAREER-TUNE-X",
                        watcher=lambda: False, folder=folder, save_shas=tmp_path / "shas.json")
@@ -3784,7 +3785,7 @@ def test_a_stop_where_the_hub_stayed_too_still_says_neither_moved(tmp_path, noti
     monkeypatch.setattr(jobs, "_save_header", _file_header)
     fake, _ = fake_madden(week=1)
     stayed = {"year": 2026, "phase": "WEEK", "week": 1}
-    monkeypatch.setattr(jobs, "_week_now", lambda pilot, allow_unreadable=False: dict(stayed))
+    monkeypatch.setattr(jobs, "_passive_hub_header", lambda pilot: dict(stayed))
     out = jobs.advance(_save_pilot(tmp_path, fake), save="CAREER-TUNE-X",
                        watcher=lambda: False, folder=folder, save_shas=tmp_path / "shas.json")
     assert out["status"] == "stopped" and out["kind"] == "Stuck", out
@@ -6278,14 +6279,14 @@ def test_kickoff_play_call_not_classified_as_receive_and_waits_for_game_kickoff(
 
 # ------------------------------------- M-4441 F4: an advance receipt never goes backwards
 def test_a_week_read_that_goes_backwards_is_never_an_ok_advance(tmp_path, notices, monkeypatch):
-    """M-4441 F4 MED: the receipt said `ok` for `from {2028, WEEK, 18}` to `{2028, WEEK, 17}`.
+    """M-4441 F4 MED + T-22 save-first: the save headers decide, the hub OCR is evidence.
 
     The live pair is RPLY `week_07-3/0020` (drawn `2028: WEEK 16`, OCR 18) and `0033` (the drawn
-    week 17 after the advance): the save moved 16 → 17, so the save-level checks all passed, while
-    the two **hub** reads the receipt copies went 18 → 17. One of them is wrong, so the walk's own
-    week cannot be trusted; the advance hands back instead of reporting that it moved.
+    week 17 after the advance): the save moved 16 -> 17, so the advance is `ok` and the receipt
+    names the save's own 16 -> 17, never the hub's misread 18 -> 17. A save pair that really goes
+    backwards (named 17 -> autosave 16) still stops.
     """
-    folder = _saves_folder(tmp_path, {"CAREER-TUNE-X": b"w18"})
+    folder = _saves_folder(tmp_path, {"CAREER-TUNE-X": b"w16"})
     auto = folder / "CAREER-TUNE-X-AUTOSAVE"
 
     def save_header(path):
@@ -6298,8 +6299,8 @@ def test_a_week_read_that_goes_backwards_is_never_an_ok_advance(tmp_path, notice
 
     monkeypatch.setattr(jobs, "_save_header", save_header)
     monkeypatch.setattr(jobs, "read_header", hub_header)
-    # The load is this test's given: the frame it must judge is the pair the receipt copies, and
-    # the live load read the save's own week (the misread was on the post-advance read).
+    monkeypatch.setattr(jobs, "_passive_hub_header",
+                        lambda pilot: {"year": 2028, "phase": "WEEK", "week": 18})
     monkeypatch.setattr(jobs, "_load_franchise", lambda *a, **k: False)
     fake, _ = fake_madden(start="HUB_WEEKLY", week=16)
 
@@ -6312,8 +6313,37 @@ def test_a_week_read_that_goes_backwards_is_never_an_ok_advance(tmp_path, notice
     out = jobs.advance(_save_pilot(tmp_path, fake), save="CAREER-TUNE-X",
                        watcher=lambda: False, folder=folder, save_shas=tmp_path / "shas.json",
                        quit=False)
+    assert out["status"] == "ok", out
+    assert (out["from"]["week"], out["to"]["week"]) == (16, 17), out
+    assert out["stop_source"] == "save_first"
+    assert out["hub_read"] == {"year": 2028, "phase": "WEEK", "week": 18}
+    assert (folder / "CAREER-TUNE-X").read_bytes() == b"w17"
+
+
+def test_a_save_pair_that_goes_backwards_stops_and_never_copies(tmp_path, notices, monkeypatch):
+    """The F4 rule on the authoritative save headers: named save 17, autosave 16 is a Stuck."""
+    folder = _saves_folder(tmp_path, {"CAREER-TUNE-X": b"w17"})
+    auto = folder / "CAREER-TUNE-X-AUTOSAVE"
+
+    def save_header(path):
+        body = Path(path).read_bytes()
+        return {"year": 2028, "phase": "WEEK", "week": 16 if body == b"w16" else 17}
+
+    monkeypatch.setattr(jobs, "_save_header", save_header)
+    fake, _ = fake_madden(week=17)
+
+    def sim(pilot, timeout=jobs.ADVANCE_STOP_TIMEOUT, fingerprint=None):
+        auto.write_bytes(b"w16")
+        os.utime(auto, (2_000, 2_000))
+        return 1.0
+
+    monkeypatch.setattr(jobs, "_sim_one_week", sim)
+    out = jobs.advance(_save_pilot(tmp_path, fake), save="CAREER-TUNE-X",
+                       watcher=lambda: False, folder=folder, save_shas=tmp_path / "shas.json",
+                       quit=False)
     assert out["status"] == "stopped", out
     assert "cannot go backwards" in out["reason"], out
+    assert (folder / "CAREER-TUNE-X").read_bytes() == b"w17"      # named save untouched
 
 
 def test_the_backwards_week_rule_is_about_one_season_and_one_direction():
@@ -6366,3 +6396,246 @@ def test_an_advance_refuses_a_save_from_another_year_before_pressing_anything(tm
     out = jobs.advance(pilot, save="CAREER-TUNE-X", franchise="TUNE-X", watcher=lambda: False,
                        folder=folder, save_shas=tmp_path / "shas.json", quit=False, year=2026)
     assert out["status"] != "refused", out
+
+
+# ------------------------------------------------ T-22 save-first advance (M-5328)
+# The authoritative-file rule: before the press the named save is the from-stop; after the press
+# and quit the autosave's own header is the to-stop; the hub OCR is evidence only; the copy
+# follows the decision and only when the autosave is the expected next stop.
+PILOT_LV = Path(__file__).with_name("fixtures") / "pilot_lv"
+
+
+def _lv_frame(name):
+    doc = json.loads((PILOT_LV / f"{name}.json").read_text())
+    png = str(PILOT_LV / doc["png"]) if doc.get("png") else None
+    return Frame(png, doc["words"], doc["lines"], doc.get("size") or [1920, 1080])
+
+
+class FixtureHubMadden(ScriptedMadden):
+    """ScriptedMadden whose hub serves one checked-in header fixture until the week advances."""
+
+    def __init__(self, catalog, fixture_name, *args, **kwargs):
+        doc = json.loads((PILOT_LV / f"{fixture_name}.json").read_text())
+        self._fixture_doc = doc
+        self._fixture_png = str(PILOT_LV / doc["png"]) if doc.get("png") else None
+        super().__init__(catalog, *args, **kwargs)
+        self._fixture_week = self.week
+
+    def call(self, cmd):
+        if cmd[0] == "look" and self.screen == "HUB_WEEKLY" and self.week == self._fixture_week:
+            self.looks += 1
+            doc = self._fixture_doc
+            return {"ok": True, "png": self._fixture_png,
+                    "size": doc.get("size") or [1920, 1080],
+                    "words": doc["words"], "lines": doc["lines"]}
+        return super().call(cmd)
+
+
+def _next_stop(year, week):
+    if week >= 18:
+        return {"year": year, "phase": "WILDCARD", "week": None}
+    return {"year": year, "phase": "WEEK", "week": week + 1}
+
+
+# The 262/285-stop class: real checked-in header frames on which the old hub-OCR load check stops
+# the RIGHT save. The save-first advance must load and advance them without reading the week from
+# the screen; the non-save-first `_verify_loaded` still stops them (proved in the same test).
+RIGHT_SAVE_STOP_FIXTURES = [
+    ("hub_week_band_disagree_0016", 2028, 16),
+    ("hub_fade_2028_week_16_0016", 2028, 16),
+    ("hub_week_2digit_13", 2026, 13),
+    ("hub_week_2digit_15", 2026, 15),
+    ("hub_week_2digit_16", 2026, 16),
+    ("hub_week_spaced_2digit_0018", 2026, 18),
+    ("hub_week_yearless_0043_week3", 2026, 3),
+]
+
+
+@pytest.mark.parametrize("fixture,year,week", RIGHT_SAVE_STOP_FIXTURES)
+def test_the_262_285_right_save_stop_class_is_deleted_on_the_advance_path(
+        tmp_path, notices, monkeypatch, fixture, year, week):
+    """T-22: a hub frame that makes `_verify_loaded` stop the right save no longer stops an
+    advance. The save files' own headers decide: named save -> autosave -> copy, ok."""
+    from types import SimpleNamespace as NS
+
+    frame = _lv_frame(fixture)
+    # the class exists: the OCR load check stops the right save on this frame
+    stopped = []
+    verifier = NS(dry_run=False, frame=frame, tile_verified_this_run="TUNE-X",
+                  loaded_franchise="TUNE-X", stop=lambda msg, *a, **k: stopped.append(msg))
+    jobs._verify_loaded(verifier, "CAREER-TUNE-X", Path("/nonexistent"),
+                        disk={"year": year, "phase": "WEEK", "week": week})
+    assert stopped, f"{fixture} no longer reproduces the right-save stop class"
+
+    folder = _saves_folder(tmp_path, {"CAREER-TUNE-X": b"before",
+                                      "CAREER-TUNE-X-AUTOSAVE": b"after"})
+    before = {"year": year, "phase": "WEEK", "week": week}
+    after = _next_stop(year, week)
+    monkeypatch.setattr(jobs, "_save_header",
+                        lambda path: after if Path(path).name.endswith("-AUTOSAVE") else before)
+    fake = FixtureHubMadden(CAT, fixture, start="FRANCHISE_LIST", tiles=("ALLUSER", "TUNE-X"),
+                            year=year, week=week, out=lambda s: None)
+    out = jobs.advance(_save_pilot(tmp_path, fake), save="CAREER-TUNE-X",
+                       watcher=lambda: False, folder=folder, save_shas=tmp_path / "shas.json")
+    assert out["status"] == "ok", out
+    assert out["stop_source"] == "save_first"
+    assert jobs._stop_key(out["from"]) == jobs._stop_key(before)
+    assert jobs._stop_key(out["to"]) == jobs._stop_key(after)
+    assert out["written"] == {"save": True}
+    assert (folder / "CAREER-TUNE-X").read_bytes() == b"after"
+
+
+def test_advance_quits_before_reading_deciding_and_copying(tmp_path, notices, monkeypatch):
+    """T-22 order: press -> quit -> read autosave header -> decide -> copy."""
+    folder = _saves_folder(tmp_path, {"CAREER-TUNE-X": b"w1",
+                                      "CAREER-TUNE-X-AUTOSAVE": b"w2"})
+    monkeypatch.setattr(jobs, "_save_header", _file_header)
+    fake, _ = fake_madden(start="HUB_WEEKLY", week=1, year=2026)
+    screens = []
+    real = jobs.replace_with_copy
+    monkeypatch.setattr(jobs, "replace_with_copy",
+                        lambda src, dest: screens.append(fake.screen) or real(src, dest))
+    out = jobs.advance(_save_pilot(tmp_path, fake), save="CAREER-TUNE-X",
+                       franchise="TUNE-X", watcher=lambda: False, folder=folder,
+                       save_shas=tmp_path / "shas.json", quit=True)
+    assert out["status"] == "ok", out
+    assert screens == ["FRANCHISE_LIST"], screens
+    assert fake.screen == "FRANCHISE_LIST"
+
+
+def test_an_unchanged_autosave_leaves_the_named_save_untouched(tmp_path, notices, monkeypatch):
+    folder = _saves_folder(tmp_path, {"CAREER-TUNE-X": b"w1",
+                                      "CAREER-TUNE-X-AUTOSAVE": b"same stop, other bytes"})
+    headers = lambda path: {"year": 2026, "phase": "WEEK", "week": 1}
+    monkeypatch.setattr(jobs, "_save_header", headers)
+    fake, _ = fake_madden(start="HUB_WEEKLY", week=1, year=2026)
+    out = jobs.advance(_save_pilot(tmp_path, fake), save="CAREER-TUNE-X", franchise="TUNE-X",
+                       watcher=lambda: False, folder=folder, save_shas=tmp_path / "shas.json",
+                       quit=False)
+    assert out["status"] == "stopped" and out["kind"] == "Stuck", out
+    assert "left the stop where it was" in out["reason"]
+    assert (folder / "CAREER-TUNE-X").read_bytes() == b"w1"      # not copied
+
+
+def test_an_unreadable_autosave_stops_and_leaves_the_named_save_untouched(tmp_path, notices,
+                                                                          monkeypatch):
+    folder = _saves_folder(tmp_path, {"CAREER-TUNE-X": b"w1",
+                                      "CAREER-TUNE-X-AUTOSAVE": b"corrupt"})
+    monkeypatch.setattr(jobs, "_save_header",
+                        lambda path: None if Path(path).name.endswith("-AUTOSAVE")
+                        else {"year": 2026, "phase": "WEEK", "week": 1})
+    fake, _ = fake_madden(start="HUB_WEEKLY", week=1, year=2026)
+    out = jobs.advance(_save_pilot(tmp_path, fake), save="CAREER-TUNE-X", franchise="TUNE-X",
+                       watcher=lambda: False, folder=folder, save_shas=tmp_path / "shas.json",
+                       quit=False)
+    assert out["status"] == "stopped", out
+    assert "autosave's own header could not be read" in out["reason"], out
+    assert (folder / "CAREER-TUNE-X").read_bytes() == b"w1"
+
+
+def test_a_missing_autosave_stops_after_the_settle_without_copy(tmp_path, notices, monkeypatch):
+    folder = _saves_folder(tmp_path, {"CAREER-TUNE-X": b"w1"})
+    monkeypatch.setattr(jobs, "_save_header", _file_header)
+    fake, _ = fake_madden(start="HUB_WEEKLY", week=1, year=2026)
+    out = jobs.advance(_save_pilot(tmp_path, fake), save="CAREER-TUNE-X", franchise="TUNE-X",
+                       watcher=lambda: False, folder=folder, save_shas=tmp_path / "shas.json",
+                       quit=False)
+    assert out["status"] == "stopped" and out["kind"] == "Stuck", out
+    assert "3 settle looks" in out["reason"], out["reason"]
+    assert (folder / "CAREER-TUNE-X").read_bytes() == b"w1"
+
+
+def test_a_stale_autosave_is_never_authoritative(tmp_path, notices, monkeypatch):
+    folder = tmp_path / "saves"
+    folder.mkdir()
+    named, auto = folder / "CAREER-TUNE-X", folder / "CAREER-TUNE-X-AUTOSAVE"
+    named.write_bytes(b"w1")
+    auto.write_bytes(b"w2")
+    os.utime(named, (2_000, 2_000))          # named save newer than the autosave
+    os.utime(auto, (1_000, 1_000))
+    monkeypatch.setattr(jobs, "_save_header", _file_header)
+    fake, _ = fake_madden(start="HUB_WEEKLY", week=1, year=2026)
+    out = jobs.advance(_save_pilot(tmp_path, fake), save="CAREER-TUNE-X", franchise="TUNE-X",
+                       watcher=lambda: False, folder=folder, save_shas=tmp_path / "shas.json",
+                       quit=False)
+    assert out["status"] == "stopped", out
+    assert "stale" in out["reason"] or "not newer" in out["reason"], out
+    assert named.read_bytes() == b"w1"
+
+
+def test_a_named_save_rewritten_during_the_advance_is_not_overwritten(tmp_path, notices,
+                                                                      monkeypatch):
+    folder = _saves_folder(tmp_path, {"CAREER-TUNE-X": b"w1",
+                                      "CAREER-TUNE-X-AUTOSAVE": b"w2"})
+    monkeypatch.setattr(jobs, "_save_header", _file_header)
+    fake, _ = fake_madden(start="HUB_WEEKLY", week=1, year=2026)
+
+    def sim(pilot, timeout=jobs.ADVANCE_STOP_TIMEOUT, fingerprint=None):
+        named = folder / "CAREER-TUNE-X"
+        named.write_bytes(b"foreign write")
+        os.utime(named, (3_000, 3_000))
+        return "HUB_WEEKLY"
+
+    monkeypatch.setattr(jobs, "_sim_one_week", sim)
+    out = jobs.advance(_save_pilot(tmp_path, fake), save="CAREER-TUNE-X", franchise="TUNE-X",
+                       watcher=lambda: False, folder=folder, save_shas=tmp_path / "shas.json",
+                       quit=False)
+    assert out["status"] == "stopped", out
+    assert "named save changed" in out["reason"], out
+    assert (folder / "CAREER-TUNE-X").read_bytes() == b"foreign write"
+
+
+def test_hub_ocr_cannot_make_an_advance_ok_nor_stop_one(tmp_path, notices, monkeypatch):
+    """The hub header is evidence only in both directions."""
+    folder = _saves_folder(tmp_path, {"CAREER-TUNE-X": b"w1"})
+    monkeypatch.setattr(jobs, "_save_header", _file_header)
+    # hub says it moved to week 2; the autosave never moved -> Stuck, not ok
+    fake, _ = fake_madden(start="HUB_WEEKLY", week=1, year=2026)
+    monkeypatch.setattr(jobs, "_passive_hub_header",
+                        lambda pilot: {"year": 2026, "phase": "WEEK", "week": 2})
+    out = jobs.advance(_save_pilot(tmp_path, fake), save="CAREER-TUNE-X", franchise="TUNE-X",
+                       watcher=lambda: False, folder=folder, save_shas=tmp_path / "shas.json",
+                       quit=False)
+    assert out["status"] == "stopped" and out["kind"] == "Stuck", out
+    assert "left the stop where it was" in out["reason"]
+
+    # hub OCR is unreadable/garbage; the save pair moved 1 -> 2 -> ok and copied
+    (tmp_path / "b").mkdir()
+    folder2 = _saves_folder(tmp_path / "b", {"CAREER-TUNE-X": b"w1",
+                                             "CAREER-TUNE-X-AUTOSAVE": b"w2"})
+    monkeypatch.setattr(jobs, "_passive_hub_header", lambda pilot: None)
+    monkeypatch.setattr(jobs, "read_header", lambda frame: None)
+    fake2, _ = fake_madden(start="HUB_WEEKLY", week=1, year=2026)
+    out2 = jobs.advance(_save_pilot(tmp_path / "b", fake2), save="CAREER-TUNE-X",
+                        franchise="TUNE-X", watcher=lambda: False, folder=folder2,
+                        save_shas=tmp_path / "b" / "shas.json", quit=False)
+    assert out2["status"] == "ok", out2
+    assert out2["hub_read"] is None
+    assert (folder2 / "CAREER-TUNE-X").read_bytes() == b"w2"
+
+
+def test_the_save_first_verdict_rule():
+    week = lambda w, y=2026: {"year": y, "phase": "WEEK", "week": w}
+    ok = jobs._save_first_verdict(week(1), week(2))
+    assert ok["ok"] is True and ok["code"] == "ok"
+    assert jobs._save_first_verdict(week(1), week(1))["code"] == "unchanged"
+    assert jobs._save_first_verdict(week(2), week(1))["code"] == "backwards"
+    assert jobs._save_first_verdict(week(1), week(3))["code"] == "jumped"
+    assert jobs._save_first_verdict(week(1), week(2), autosave_newer=False)["code"] == "stale"
+    assert jobs._save_first_verdict(week(1), week(2), named_unchanged=False)["code"] == "named_changed"
+    assert jobs._save_first_verdict(week(1), None)["code"] == "after_unreadable"
+    assert jobs._save_first_verdict(None, week(2))["code"] == "before_unreadable"
+    # hub_moved wording only when the evidence disagrees with the unchanged save
+    moved = jobs._save_first_verdict(week(1), week(1), hub_read=week(2), settle_looks=3)
+    assert "the hub moved to 2026 WEEK 2 but the save stayed at 2026 WEEK 1" in moved["why"]
+    stayed = jobs._save_first_verdict(week(1), week(1), hub_read=week(1), settle_looks=3)
+    assert "so neither moved" in stayed["why"]
+    # stepped copy: any strictly forward move is allowed, a backwards or unchanged one is not
+    assert jobs._save_first_verdict(week(1), week(3), one_stop=False)["ok"] is True
+    assert jobs._save_first_verdict(week(3), week(1), one_stop=False)["code"] == "backwards"
+    assert jobs._save_first_verdict(week(3), week(3), one_stop=False)["code"] == "unchanged"
+    off = lambda stage: {"year": 2026, "phase": "OFFSEASON", "week": None, "stage": stage,
+                         "stop": jobs.OFFSEASON_STOPS[stage]}
+    assert jobs._save_first_verdict(off(0), off(1), one_stop=False)["ok"] is True
+    assert jobs._save_first_verdict(off(1), off(0), one_stop=False)["ok"] is False
+    assert jobs._save_first_verdict(off(1), off(1), one_stop=False)["code"] == "unchanged"
