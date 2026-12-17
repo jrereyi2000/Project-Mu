@@ -1,5 +1,5 @@
 """
-Unit tests for LLM thinking config helpers and short Gemini call thinking caps.
+Unit tests for LLM thinking config helpers and short Go/Ollama call thinking caps.
 (docs/done/PRE_PC_WORK.md §5, docs/done/PC_MIGRATION_PLAN.md §7.1, §7.9)
 
 Verifies with fake/mock clients (no real API calls) that ThinkingConfig is passed
@@ -12,14 +12,15 @@ from google.genai import types
 
 from engines.llm_config import (
     DEFAULT_MODEL,
+    GO_MODEL_FALLBACK,
     LABEL_DEFAULT_THINKING,
     get_thinking_config,
     make_content_config,
     parse_model_thinking,
     resolve_thinking_level,
 )
-from engines.gm_llm import GeminiText, make_llm, call
-from newsroom.agent_memory import gemini_text
+from engines.gm_llm import make_llm, call
+from newsroom.agent_memory import memory_text
 from newsroom.social_writer import write_post
 
 
@@ -42,123 +43,125 @@ def make_mock_client(response_text="Fake response"):
 
 
 class LLMConfigUnitTests(unittest.TestCase):
+    def test_default_model_is_a_go_model(self):
+        self.assertEqual(GO_MODEL_FALLBACK, "glm-5.3-flash")
+        self.assertFalse(DEFAULT_MODEL.startswith("gemini"))
+        self.assertTrue(DEFAULT_MODEL)
+
     def test_parse_model_thinking_explicit(self):
-        self.assertEqual(parse_model_thinking("gemini-3.8-flash:low"), ("gemini-3.8-flash", "low"))
-        self.assertEqual(parse_model_thinking("gemini-3.8-flash:HIGH"), ("gemini-3.8-flash", "high"))
-        self.assertEqual(parse_model_thinking("gemini-2.5-flash:medium"), ("gemini-2.5-flash", "medium"))
+        self.assertEqual(parse_model_thinking("glm-5.3-flash:low"), ("glm-5.3-flash", "low"))
+        self.assertEqual(parse_model_thinking("glm-5.3-flash:HIGH"), ("glm-5.3-flash", "high"))
+        self.assertEqual(parse_model_thinking("deepseek-v4.1-flash:medium"), ("deepseek-v4.1-flash", "medium"))
         self.assertEqual(parse_model_thinking("custom-model:minimal"), ("custom-model", "minimal"))
 
     def test_parse_model_thinking_disabled_levels(self):
         for lvl in ("default", "none", "off", "unspecified", ""):
-            model, think = parse_model_thinking(f"gemini-3.8-flash:{lvl}")
-            self.assertEqual(model, "gemini-3.8-flash")
+            model, think = parse_model_thinking(f"glm-5.3-flash:{lvl}")
+            self.assertEqual(model, "glm-5.3-flash")
             self.assertIsNone(think)
 
     def test_parse_model_thinking_defaults(self):
-        self.assertEqual(parse_model_thinking("gemini-3.8-flash", default_thinking="low"), ("gemini-3.8-flash", "low"))
-        self.assertEqual(parse_model_thinking("gemini-3.8-flash", default_thinking=None), ("gemini-3.8-flash", None))
+        self.assertEqual(parse_model_thinking("glm-5.3-flash", default_thinking="low"), ("glm-5.3-flash", "low"))
+        self.assertEqual(parse_model_thinking("glm-5.3-flash", default_thinking=None), ("glm-5.3-flash", None))
         self.assertEqual(parse_model_thinking(None, default_thinking="low"), (DEFAULT_MODEL, "low"))
 
     def test_resolve_thinking_level_priority(self):
         # 1. Explicit model:level wins over everything
         with mock.patch.dict(os.environ, {"GM_LLM_THINKING": "high", "GM_THINKING_SCOUTING_NOTES": "high"}):
-            self.assertEqual(resolve_thinking_level("scouting_notes", model="gemini-3.8-flash:low", thinking_level="medium"), "low")
+            self.assertEqual(resolve_thinking_level("scouting_notes", model="glm-5.3-flash:low", thinking_level="medium"), "low")
 
         # 2. Explicit thinking_level parameter wins over env vars and defaults
         with mock.patch.dict(os.environ, {"GM_LLM_THINKING": "high"}):
-            self.assertEqual(resolve_thinking_level("gm_persona", model="gemini-3.8-flash", thinking_level="minimal"), "minimal")
+            self.assertEqual(resolve_thinking_level("gm_persona", model="glm-5.3-flash", thinking_level="minimal"), "minimal")
 
         # 3. Label-specific env var wins over general env var
         with mock.patch.dict(os.environ, {"GM_THINKING_GM_NEGOTIATION": "medium", "GM_LLM_THINKING": "high"}):
-            self.assertEqual(resolve_thinking_level("gm_negotiation", model="gemini-3.8-flash"), "medium")
+            self.assertEqual(resolve_thinking_level("gm_negotiation", model="glm-5.3-flash"), "medium")
 
         # 4. Agent memory env var
         with mock.patch.dict(os.environ, {"AGENT_MEMORY_THINKING": "medium"}):
-            self.assertEqual(resolve_thinking_level("agent_memory", model="gemini-3.8-flash"), "medium")
+            self.assertEqual(resolve_thinking_level("agent_memory", model="glm-5.3-flash"), "medium")
 
         # 5. General GM_LLM_THINKING env var
         with mock.patch.dict(os.environ, {"GM_LLM_THINKING": "high"}):
-            self.assertEqual(resolve_thinking_level("gm_rationale", model="gemini-3.8-flash"), "high")
+            self.assertEqual(resolve_thinking_level("gm_rationale", model="glm-5.3-flash"), "high")
 
         # 6. Fallback defaults for short calls
         with mock.patch.dict(os.environ, {}, clear=True):
-            self.assertEqual(resolve_thinking_level("agent_memory", model="gemini-3.8-flash"), "low")
-            self.assertEqual(resolve_thinking_level("scouting_notes", model="gemini-3.8-flash"), "low")
-            self.assertEqual(resolve_thinking_level("gm_persona", model="gemini-3.8-flash"), "low")
-            self.assertEqual(resolve_thinking_level("gm_rationale", model="gemini-3.8-flash"), "low")
-            self.assertEqual(resolve_thinking_level("gm_negotiation", model="gemini-3.8-flash"), "low")
-            self.assertEqual(resolve_thinking_level("draft_rationale", model="gemini-3.8-flash"), "low")
+            self.assertEqual(resolve_thinking_level("agent_memory", model="glm-5.3-flash"), "low")
+            self.assertEqual(resolve_thinking_level("scouting_notes", model="glm-5.3-flash"), "low")
+            self.assertEqual(resolve_thinking_level("gm_persona", model="glm-5.3-flash"), "low")
+            self.assertEqual(resolve_thinking_level("gm_rationale", model="glm-5.3-flash"), "low")
+            self.assertEqual(resolve_thinking_level("gm_negotiation", model="glm-5.3-flash"), "low")
+            self.assertEqual(resolve_thinking_level("draft_rationale", model="glm-5.3-flash"), "low")
 
     def test_make_content_config_thinking(self):
-        config, clean_model = make_content_config(model="gemini-3.8-flash:low", temperature=0.3)
-        self.assertEqual(clean_model, "gemini-3.8-flash")
+        config, clean_model = make_content_config(model="glm-5.3-flash:low", temperature=0.3)
+        self.assertEqual(clean_model, "glm-5.3-flash")
         self.assertEqual(config.temperature, 0.3)
         self.assertIsNotNone(config.thinking_config)
         self.assertEqual(config.thinking_config.thinking_level, types.ThinkingLevel.LOW)
 
     def test_make_content_config_unconstrained(self):
-        config, clean_model = make_content_config(model="gemini-3.8-flash:default")
-        self.assertEqual(clean_model, "gemini-3.8-flash")
+        config, clean_model = make_content_config(model="glm-5.3-flash:default")
+        self.assertEqual(clean_model, "glm-5.3-flash")
         self.assertIsNone(config.thinking_config)
+
+    def test_make_content_config_none_model_uses_go_default(self):
+        config, clean_model = make_content_config(None)
+        self.assertEqual(clean_model, DEFAULT_MODEL)
+        self.assertFalse(clean_model.startswith("gemini"))
 
 
 class AgentMemoryThinkingTests(unittest.TestCase):
     def setUp(self):
         super().setUp()
         self._patchers = [
-            mock.patch("engines.llm_provider.log_response"),
             mock.patch("engines.llm_provider.log_usage"),
-            mock.patch("db.llm_usage.log_response"),
             mock.patch("db.llm_usage.log_usage"),
         ]
         for p in self._patchers:
             p.start()
             self.addCleanup(p.stop)
 
-    def test_gemini_text_defaults_to_low_thinking(self):
+    def test_memory_text_defaults_to_low_thinking(self):
         mock_client = make_mock_client("take extraction response")
-        with mock.patch("engines.llm_provider.log_response"), mock.patch("db.llm_usage.log_response"):
-            text = gemini_text(
-                api_key="fake-key",
-                model="gemini-3.8-flash",
-                prompt="Extract takes",
-                label="takes #1",
-                client=mock_client,
-            )
+        text = memory_text(
+            model="glm-5.3-flash",
+            prompt="Extract takes",
+            label="takes #1",
+            client=mock_client,
+        )
         self.assertEqual(text, "take extraction response")
         mock_client.models.generate_content.assert_called_once()
         _, kwargs = mock_client.models.generate_content.call_args
-        self.assertEqual(kwargs["model"], "gemini-3.8-flash")
+        self.assertEqual(kwargs["model"], "glm-5.3-flash")
         config = kwargs["config"]
         self.assertIsNotNone(config.thinking_config)
         self.assertEqual(config.thinking_config.thinking_level, types.ThinkingLevel.LOW)
 
-    def test_gemini_text_model_override(self):
+    def test_memory_text_model_override(self):
         mock_client = make_mock_client("summary text")
-        with mock.patch("engines.llm_provider.log_response"), mock.patch("db.llm_usage.log_response"):
-            gemini_text(
-                api_key="fake-key",
-                model="gemini-3.8-flash:high",
-                prompt="Summarize season",
-                label="summary agent",
-                client=mock_client,
-            )
+        memory_text(
+            model="glm-5.3-flash:high",
+            prompt="Summarize season",
+            label="summary agent",
+            client=mock_client,
+        )
         _, kwargs = mock_client.models.generate_content.call_args
-        self.assertEqual(kwargs["model"], "gemini-3.8-flash")
+        self.assertEqual(kwargs["model"], "glm-5.3-flash")
         config = kwargs["config"]
         self.assertIsNotNone(config.thinking_config)
         self.assertEqual(config.thinking_config.thinking_level, types.ThinkingLevel.HIGH)
 
-    def test_gemini_text_unconstrained_thinking(self):
+    def test_memory_text_unconstrained_thinking(self):
         mock_client = make_mock_client("summary text")
-        with mock.patch("engines.llm_provider.log_response"), mock.patch("db.llm_usage.log_response"):
-            gemini_text(
-                api_key="fake-key",
-                model="gemini-3.8-flash:default",
-                prompt="Summarize season",
-                label="summary agent",
-                client=mock_client,
-            )
+        memory_text(
+            model="glm-5.3-flash:default",
+            prompt="Summarize season",
+            label="summary agent",
+            client=mock_client,
+        )
         _, kwargs = mock_client.models.generate_content.call_args
         config = kwargs["config"]
         self.assertIsNone(config.thinking_config)
@@ -167,7 +170,7 @@ class AgentMemoryThinkingTests(unittest.TestCase):
 class GMLLMThinkingTests(unittest.TestCase):
     def test_gm_llm_defaults_to_low_thinking(self):
         """P8-06a (D3): the GM short calls' default is a Go id, so `make_llm` builds `GoText` on OpenCode Go
-        with no Gemini key. The thinking cap and the callable contract are unchanged."""
+        with no paid key. The thinking cap and the callable contract are unchanged."""
         for label in ("gm_persona", "gm_rationale", "gm_negotiation", "scouting_notes", "draft_rationale"):
             mock_client = make_mock_client(f"{label} response")
             llm = make_llm(label, client=mock_client)
@@ -181,35 +184,35 @@ class GMLLMThinkingTests(unittest.TestCase):
             self.assertEqual(out, f"{label} response")
 
     def test_gm_llm_default_is_the_go_site_default(self):
-        """The default is GLM on Go (D3); `gemini-3.8-flash` is the explicit fallback route, not the default."""
-        from engines.gm_llm import DEFAULT_MODEL
+        """The default is GLM on Go (D3); the Gemini API is retired and refused."""
+        from engines.gm_llm import DEFAULT_MODEL as GM_DEFAULT_MODEL
         from engines.llm_provider import GoText, resolve_provider
-        self.assertEqual(DEFAULT_MODEL, "glm-5.3-flash")
-        self.assertEqual(resolve_provider(label="gm_rationale", model=DEFAULT_MODEL), "go")
+        self.assertEqual(GM_DEFAULT_MODEL, "glm-5.3-flash")
+        self.assertEqual(resolve_provider(label="gm_rationale", model=GM_DEFAULT_MODEL), "go")
         with mock.patch("newsroom.tool_loop.go_transport.go_api_key", return_value="go-key"), \
                 mock.patch("engines.llm_provider.get_go_client", return_value=make_mock_client()):
             self.assertIsInstance(make_llm("gm_rationale"), GoText)
 
-    def test_gm_llm_gemini_still_builds_when_named_over_the_go_default(self):
-        """AUDIT glm-c8545f2 F6 kept alive by P8-06a: naming Gemini wins over the site's Go default, and the
-        Gemini client is built from the Gemini key — the fallback route is not deleted."""
+    def test_gm_llm_refuses_the_retired_gemini_provider(self):
         with mock.patch.dict(os.environ, {"LLM_PROVIDER_GM_RATIONALE": "gemini"}):
-            llm = make_llm("gm_rationale", client=make_mock_client("gemini response"))
-        self.assertIsInstance(llm, GeminiText)
-        self.assertEqual(llm.model_name, "gemini-3.8-flash")
+            with self.assertRaises(ValueError):
+                make_llm("gm_rationale", client=make_mock_client("must not run"))
+        with mock.patch.dict(os.environ, {}, clear=True):
+            with self.assertRaises(ValueError):
+                make_llm("gm_rationale", model="gemini-pro", client=make_mock_client("must not run"))
 
     def test_gm_llm_model_colon_override(self):
         mock_client = make_mock_client("high thinking response")
-        llm = make_llm("gm_negotiation", model="gemini-3.8-flash:high", client=mock_client)
+        llm = make_llm("gm_negotiation", model="glm-5.3-flash:high", client=mock_client)
         self.assertEqual(llm.thinking_level, "high")
-        self.assertEqual(llm.model_name, "gemini-3.8-flash")
+        self.assertEqual(llm.model_name, "glm-5.3-flash")
         self.assertEqual(llm.config.thinking_config.thinking_level, types.ThinkingLevel.HIGH)
 
     def test_gm_llm_unconstrained_default(self):
         mock_client = make_mock_client("unconstrained response")
-        llm = make_llm("gm_negotiation", model="gemini-3.8-flash:default", client=mock_client)
+        llm = make_llm("gm_negotiation", model="glm-5.3-flash:default", client=mock_client)
         self.assertIsNone(llm.thinking_level)
-        self.assertEqual(llm.model_name, "gemini-3.8-flash")
+        self.assertEqual(llm.model_name, "glm-5.3-flash")
         self.assertIsNone(llm.config.thinking_config)
 
     def test_gm_llm_env_var_override(self):
@@ -232,14 +235,14 @@ class SocialWriterThinkingTests(unittest.TestCase):
         mock_client = make_mock_client("A great game tonight! #NFL")
         result = write_post(
             client=mock_client,
-            model="gemini-3.8-flash:low",
+            model="glm-5.3-flash:low",
             system="System instruction",
             prompt="Write a reaction",
         )
         self.assertEqual(result["text"], "A great game tonight! #NFL")
         self.assertEqual(result["hashtags"], ["NFL"])
         _, kwargs = mock_client.models.generate_content.call_args
-        self.assertEqual(kwargs["model"], "gemini-3.8-flash")
+        self.assertEqual(kwargs["model"], "glm-5.3-flash")
         config = kwargs["config"]
         self.assertIsNotNone(config.thinking_config)
         self.assertEqual(config.thinking_config.thinking_level, types.ThinkingLevel.LOW)
@@ -248,12 +251,12 @@ class SocialWriterThinkingTests(unittest.TestCase):
         mock_client = make_mock_client("A great game tonight! #NFL")
         write_post(
             client=mock_client,
-            model="gemini-3.8-flash",
+            model="glm-5.3-flash",
             system="System instruction",
             prompt="Write a reaction",
         )
         _, kwargs = mock_client.models.generate_content.call_args
-        self.assertEqual(kwargs["model"], "gemini-3.8-flash")
+        self.assertEqual(kwargs["model"], "glm-5.3-flash")
         config = kwargs["config"]
         self.assertIsNone(config.thinking_config)
 

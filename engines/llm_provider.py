@@ -1,29 +1,29 @@
 """
-LLM Provider Seam for Gemini, OpenCode Go and Local Ollama Models.
+LLM Provider Seam for OpenCode Go and Local Ollama Models.
 (docs/done/PRE_PC_WORK.md §6, docs/done/PC_MIGRATION_PLAN.md §7.3, GLM_5_3_UNIFICATION_PLAN §2.1)
 
-Provides a unified interface for short LLM tasks, allowing execution via
-Google Gemini (via the google-genai SDK), OpenCode Go (the same SDK pointed at Go's
-Google-compatible endpoint, `newsroom/tool_loop/go_transport.py`) or local Ollama (via HTTP
-API). There is no automatic fallback between providers (JR, 2026-11-29): an Ollama connection
-error or timeout and a Go weekly/monthly allowance answer (HTTP 429 `usage limit`) both raise to
-the caller, so nothing spends Gemini cash behind a caller's back and no price can name a model
-that did not run. Go never borrows a Gemini key: without `OPENCODE_GO_API_KEY` it raises. A site
-that wants Gemini asks for it by naming `provider="gemini"` or a `gemini-*` model
-(`docs/reference/OPEN_DECISIONS.md` D3, amended 2026-11-29). `allow_fallback` and
-`fallback_model` stay accepted as no-ops for caller compatibility.
+Provides a unified interface for short LLM tasks, allowing execution via OpenCode Go
+(the google-genai SDK pointed at Go's Google-compatible endpoint,
+`newsroom/tool_loop/go_transport.py`) or local Ollama (via HTTP API). The paid Gemini
+Developer API is retired (JR, 2026-12-16): there is no Gemini provider, no Google
+endpoint client, no paid API key and no automatic fallback between providers (JR,
+2026-11-29). An Ollama connection error or timeout and a Go weekly/monthly allowance
+answer (HTTP 429 `usage limit`) both raise to the caller, so nothing spends outside the
+Go allowance and no price can name a model that did not run. Go uses OPENCODE_GO_API_KEY
+only: without it a Go call raises. `allow_fallback`, `fallback_model` and `api_key` stay
+accepted as no-ops for caller compatibility.
 
 Usage:
   from engines.llm_provider import generate_text, ProviderText, resolve_provider
 
-  # One-off text generation with automatic provider selection:
+  # One-off text generation on the default provider (OpenCode Go):
   text = generate_text("Summarize season", source="agent_memory", label="summary @handle")
 
-  # A Go model, by provider or by model prefix (no default changes: Gemini stays the default):
+  # A Go model, by provider or by model prefix:
   text = generate_text("Grade this line", source="press", provider="go")
   text = generate_text("Grade this line", source="press", model="go:glm-5.3-flash")
 
-  # Callable prompt -> text with .flush() for GM agents:
+  # Callable prompt -> text with .flush() for GM agents (Ollama is explicit):
   llm = ProviderText(label="gm_rationale", model="ollama:qwen2.5:14b")
   rationale = llm(prompt)
   llm.flush()
@@ -34,19 +34,17 @@ from typing import Any, Optional, Tuple, Union
 
 import requests
 
-from db.llm_usage import log_response, log_usage, normalize_model_name, UsageMeter
-from engines.llm_config import DEFAULT_MODEL, make_content_config, resolve_thinking_level
+from db.llm_usage import log_usage, normalize_model_name, UsageMeter
+from engines.llm_config import DEFAULT_MODEL, GO_MODEL_FALLBACK, make_content_config, resolve_thinking_level
 
-DEFAULT_GEMINI_MODEL = DEFAULT_MODEL  # "gemini-3.8-flash"
 DEFAULT_OLLAMA_MODEL = "qwen2.5:14b"
-DEFAULT_FALLBACK_MODEL = "gemini-3.8-flash:low"
 DEFAULT_OLLAMA_HOST = "localhost"
 DEFAULT_OLLAMA_PORT = 11434
 DEFAULT_OLLAMA_TIMEOUT = 60.0
 
 # One model request's timeout for a client this module builds itself (P8-17). The knob belongs to the media
-# step (`newsroom/media_guard.py`), but the client it has to reach is built here (`call_gemini`), and engines
-# must not import newsroom, so the helper lives here and media_guard reads it.
+# step (`newsroom/media_guard.py`), and engines must not import newsroom, so the helper lives here and
+# media_guard reads it for its Go clients.
 CALL_TIMEOUT_ENV = "MU_MEDIA_CALL_TIMEOUT_S"
 DEFAULT_CALL_TIMEOUT_S = 300.0
 
@@ -54,9 +52,9 @@ DEFAULT_CALL_TIMEOUT_S = 300.0
 def call_timeout_seconds() -> float:
     """Seconds one model request may run before httpx raises. `MU_MEDIA_CALL_TIMEOUT_S`, default 300 s.
 
-    P8-17: `call_gemini` used to build `genai.Client(api_key=key)` with no `http_options`, so google-genai
-    passed httpx `timeout=None` — no timeout at all — and a stalled response held the calling thread for ever
-    with no log line and no `llm_usage` row. A malformed or too-small value is the default, never a crash.
+    P8-17: a client built with no `http_options` hands google-genai httpx `timeout=None` — no timeout at all —
+    and a stalled response held the calling thread for ever with no log line and no `llm_usage` row. A malformed
+    or too-small value is the default, never a crash.
     """
     raw = os.environ.get(CALL_TIMEOUT_ENV)
     try:
@@ -74,10 +72,9 @@ def call_timeout_ms() -> int:
 
 
 # ---- the media step's HTTP retry policy (NEWSROOM_PARALLELIZATION_PLAN U2; AUDIT NP-M2) -----------------------
-# One definition for every Gemini client the media path builds: the newsroom's own clients
-# (`newsroom/media_guard.py` re-exports these names) and the ones built here or beside here — `call_gemini`'s
-# client, which takes extraction after every saved article, and `newsroom/league_memory.py`'s embedder. Same
-# reason as the timeout above: engines must not import newsroom.
+# One definition for every Go/Google-compatible SDK client the media path builds: the newsroom's own clients
+# (`newsroom/media_guard.py` re-exports these names) and the Go transport's client. Same reason as the timeout
+# above: engines must not import newsroom.
 RETRY_ATTEMPTS_ENV = "MU_MEDIA_RETRY_ATTEMPTS"
 DEFAULT_RETRY_ATTEMPTS = 4          # 4 attempts (3 retries); 1 turns retries off
 MAX_RETRY_ATTEMPTS = 8              # a mis-set env var must never hold a worker for hours
@@ -121,21 +118,17 @@ def retry_options():
 
 
 def client_http_options(timeout_ms: int | None = None, **extra) -> dict:
-    """`http_options=` for a google-genai client: the per-request timeout plus the media-step retry policy.
+    """`http_options=` for a google-genai Go-transport client: the per-request timeout plus the retry policy.
 
-    `call_gemini` builds its own client and used to carry the timeout alone, so a 429 on a takes-extraction call
-    simply lost that article's takes with no retry at all (AUDIT NP-M2). A caller with its own timeout
-    (`newsroom/league_memory.py`'s 30 s embedder) passes it in; anything else in `extra` is added as given.
+    A caller with its own timeout passes it in; anything else in `extra` is added as given.
     """
     return {"timeout": call_timeout_ms() if timeout_ms is None else timeout_ms,
             "retry_options": retry_options(), **extra}
 
 
-# The text model an OpenCode Go call uses when nobody names one. MU_GO_TEXT_MODEL overrides it
-# (read at call time too, so a run or a test can set it after import).
-GO_MODEL_FALLBACK = "glm-5.3-flash"
-
-
+# The text model an OpenCode Go call uses when nobody names one. The shared constant lives in
+# engines.llm_config (GO_MODEL_FALLBACK); MU_GO_TEXT_MODEL overrides it at call time too, so a run or a test
+# can set it after import.
 def default_go_model() -> str:
     """The Go text model to use when no model is named."""
     return os.environ.get("MU_GO_TEXT_MODEL") or GO_MODEL_FALLBACK
@@ -153,21 +146,20 @@ OLLAMA_FALLBACK_EXCEPTIONS = (
     TimeoutError,
 )
 
-# OpenCode Go's allowance answers (JR 2026-11-13, D3; the automatic Gemini fallback itself removed by JR 2026-11-29).
-# When the weekly or monthly Go limit is spent, the provider's message says so ("You have reached your weekly usage
-# limit"). That class — never a malformed request, a bad key, an unknown model or a transient throttle — is still
-# recognised here so `media_guard` can stop retrying a call that cannot succeed until the window resets. It is NOT a
-# reason to answer with Gemini: since 2026-11-29 the allowance error raises to the caller like any other provider
-# error, and the call is never recorded or priced as Gemini.
+# OpenCode Go's allowance answers (JR 2026-11-13, D3). When the weekly or monthly Go limit is spent, the
+# provider's message says so ("You have reached your weekly usage limit"). That class — never a malformed
+# request, a bad key, an unknown model or a transient throttle — is recognised here so `media_guard` can stop
+# retrying a call that cannot succeed until the window resets. The allowance error raises to the caller like
+# any other provider error (JR, 2026-11-29); there is no paid API fallback.
 #
-# AUDIT glm-c8545f2 F4: an HTTP 429 alone is NOT this class. Google returns 429 for per-minute rate limits too, so the
+# AUDIT glm-c8545f2 F4: an HTTP 429 alone is NOT this class. Per-minute rate limits answer 429 too, so the
 # allowance has to be SAID: a weekly/monthly/usage-limit/quota marker in the exception or its response body.
 GO_LIMIT_MARKERS = ("usage limit", "usage_limit", "quota", "weekly", "monthly")
 
-# AUDIT glm-c8545f2 F4 residual: `quota` on its own is a marker, so Google-style per-minute wording ("quota per
-# minute exceeded") would still fall back. Rate-limit wording in the same text means a transient throttle, so
+# AUDIT glm-c8545f2 F4 residual: `quota` on its own is a marker, so per-minute wording ("quota per minute
+# exceeded") would still count as the allowance. Rate-limit wording in the same text means a transient throttle, so
 # `quota` stops counting there; the allowance-only markers (weekly, monthly, usage limit) still do.
-# AUDIT NP-H1: the camel-case quota ids Google's own bodies carry (`GenerateContentPaidTierInputTokensPerModelPerMinute`)
+# AUDIT NP-H1: the camel-case quota ids API bodies carry (`GenerateContentPaidTierInputTokensPerModelPerMinute`)
 # lower-case to `perminute`, which none of the spaced words matched, and the generic "Resource has been exhausted
 # (e.g. check quota)" body names no limit at all. Both are transient, so both now count as throttle wording.
 RATE_LIMIT_WORDS = ("per minute", "per-minute", "perminute", "per second", "per-second", "persecond",
@@ -193,11 +185,11 @@ def go_allowance_error(exc: BaseException) -> bool:
 
     The status alone never answers this: a bare 429, "Too many requests" or a per-minute "rate limit" is a
     transient throttle (AUDIT glm-c8545f2 F4). The allowance must be named — `usage limit`, `weekly`, `monthly` or
-    `quota` — in the exception's text or in the response body google-genai attached to it. A 400 (a malformed
+    `quota` — in the exception's text or in the response body the SDK attached to it. A 400 (a malformed
     request), a 401/403 (a key) or an unknown model is never this class either. `quota` alone does not count when
     the same text also says "per minute"/"per second": that is a rate limit, not the allowance (F4 residual).
-    Since 2026-11-29 this only tells `media_guard` not to retry; `generate_text` raises the allowance like any
-    other provider error instead of answering through Gemini.
+    This only tells `media_guard` not to retry; `generate_text` raises the allowance like any other provider
+    error (no paid API fallback).
     """
     text = _allowance_text(exc)
     markers = tuple(m for m in GO_LIMIT_MARKERS if m != "quota") \
@@ -211,7 +203,7 @@ NO_LLM_ENV = "MU_NO_LLM"
 
 
 class LLMDisabled(RuntimeError):
-    """MU_NO_LLM is on: the run must not reach any model, local or paid."""
+    """MU_NO_LLM is on: the run must not reach any model, local or remote."""
 
 
 def llm_disabled() -> bool:
@@ -243,38 +235,62 @@ def get_ollama_base_url() -> str:
     return f"http://{raw}:{DEFAULT_OLLAMA_PORT}"
 
 
+GO_PROVIDER = "go"
+OLLAMA_PROVIDER = "ollama"
+SUPPORTED_PROVIDERS = (GO_PROVIDER, OLLAMA_PROVIDER)
+_GEMINI_MODEL_PREFIXES = ("gemini:", "gemini/", "gemini-", "models/gemini", "google/gemini")
+
+
+def _reject_gemini_retired(what: str, value: str) -> None:
+    """Raise a clear ValueError for a retired Gemini provider name, env value, prefix or model id."""
+    raise ValueError(
+        f"Gemini API is retired ({what}={value!r}); use 'go' (OpenCode Go, default) or 'ollama' (local)"
+    )
+
+
+def _model_looks_gemini(model: Optional[str]) -> bool:
+    m = (model or "").strip().lower()
+    return bool(m) and m.startswith(_GEMINI_MODEL_PREFIXES)
+
+
 def resolve_provider(
     label: str = "",
     source: str = "",
     model: Optional[str] = None,
     provider: Optional[str] = None,
 ) -> str:
-    """Resolve whether to use 'gemini', 'ollama' or 'go'.
+    """Resolve whether to use 'go' (default) or 'ollama'.
 
     Priority:
-    1. Explicit provider parameter ('gemini', 'ollama' or 'go')
-    2. Model prefix ('ollama:<model>' / 'ollama/<model>', 'gemini:<model>' / 'gemini/<model>',
-       'go:<model>' / 'go/<model>')
+    1. Explicit provider parameter ('go' or 'ollama')
+    2. Model prefix ('go:<model>' / 'go/<model>', 'ollama:<model>' / 'ollama/<model>')
     3. Per-source env var: LLM_PROVIDER_<SOURCE> (e.g. LLM_PROVIDER_AGENT_MEMORY=ollama)
     4. Per-label env var: LLM_PROVIDER_<LABEL> (e.g. LLM_PROVIDER_AGENT_WIRE=ollama)
     5. Global env var: LLM_PROVIDER (e.g. LLM_PROVIDER=ollama)
-    6. Default: 'gemini'
+    6. Default: 'go' (OpenCode Go allowance)
 
-    An unknown provider name or env value is ignored, as it always was.
+    The retired Gemini API is refused with a clear ValueError: provider='gemini', a 'gemini:'/'gemini/' prefix or
+    a 'gemini-*' model id, and LLM_PROVIDER*=gemini never silently map to Go or Google. An unknown provider name
+    or env value is ignored, as it always was.
     """
     if provider:
         p = provider.strip().lower()
-        if p in ("gemini", "ollama", "go"):
+        if p == "gemini":
+            _reject_gemini_retired("provider", provider)
+        if p in SUPPORTED_PROVIDERS:
+            # Explicit provider wins, but a Gemini model id is still refused rather than routed anywhere.
+            if _model_looks_gemini(model):
+                _reject_gemini_retired("model", model)
             return p
 
     if model:
+        if _model_looks_gemini(model):
+            _reject_gemini_retired("model", model)
         m = model.strip().lower()
         if m.startswith(("ollama:", "ollama/")):
-            return "ollama"
-        if m.startswith(("gemini:", "gemini/")):
-            return "gemini"
+            return OLLAMA_PROVIDER
         if m.startswith(("go:", "go/")):
-            return "go"
+            return GO_PROVIDER
 
     for candidate in (source, label):
         if candidate:
@@ -282,23 +298,19 @@ def resolve_provider(
             key = f"LLM_PROVIDER_{cand_clean.upper()}"
             if key in os.environ:
                 val = os.environ[key].strip().lower()
-                if val in ("gemini", "ollama", "go"):
+                if val == "gemini":
+                    _reject_gemini_retired(key, os.environ[key])
+                if val in SUPPORTED_PROVIDERS:
                     return val
 
     if "LLM_PROVIDER" in os.environ:
         val = os.environ["LLM_PROVIDER"].strip().lower()
-        if val in ("gemini", "ollama", "go"):
+        if val == "gemini":
+            _reject_gemini_retired("LLM_PROVIDER", os.environ["LLM_PROVIDER"])
+        if val in SUPPORTED_PROVIDERS:
             return val
 
-    # A bare id OpenCode Go serves (`glm-5.3-flash`, `muse-spark-1.3-contributor`, …) is a Go call, never a
-    # Gemini one: sending it to Google's endpoint answers 404 (AUDIT_QUEUE_INVENTORY.md R11). Non-Go ids keep
-    # their old answer below, and an Ollama tag (`qwen2.5:14b`) is left to its own provider.
-    if model and ":" not in model.strip():
-        from newsroom.tool_loop.go_transport import is_go_model
-        if is_go_model(model):
-            return "go"
-
-    return "gemini"
+    return GO_PROVIDER
 
 
 def resolve_model(
@@ -307,22 +319,27 @@ def resolve_model(
     source: str = "",
     model: Optional[str] = None,
 ) -> str:
-    """Resolve the clean model name for the given provider.
+    """Resolve the clean model name for 'go' or 'ollama'.
 
     A site's own default (`engines.gm_llm.DEFAULT_MODEL`, `GO_MODEL_FALLBACK` = `glm-5.3-flash`) is not a
     name the caller chose: when no `provider:` prefix says so, it resolves to *this provider's* default, so
     `LLM_PROVIDER_<LABEL>=ollama` still reads `OLLAMA_MODEL_<LABEL>` and `MU_GO_TEXT_MODEL` still wins at every
-    site (audit-c1 F2). A prefixed id is explicit and is kept.
+    site (audit-c1 F2). A prefixed id is explicit and is kept. Gemini provider names and `gemini-*` ids are
+    rejected with a clear ValueError; any provider other than 'go'/'ollama' is rejected too.
     """
-    prov = provider.strip().lower()
+    prov = (provider or "").strip().lower()
+    if prov == "gemini":
+        _reject_gemini_retired("provider", provider or "")
+    if prov not in SUPPORTED_PROVIDERS:
+        raise ValueError(f"unsupported LLM provider {provider!r}; use 'go' or 'ollama'")
+    if model and _model_looks_gemini(model):
+        _reject_gemini_retired("model", model)
+
     clean = model
     explicit = False
     if clean:
         clean = clean.strip()
         if clean.startswith(("ollama:", "ollama/")):
-            clean = clean[7:]
-            explicit = True
-        elif clean.startswith(("gemini:", "gemini/")):
             clean = clean[7:]
             explicit = True
         elif clean.startswith(("go:", "go/")):
@@ -332,8 +349,8 @@ def resolve_model(
     # The unmade choice: the id a site carries because it is the module default, not because a caller named it.
     unnamed = bool(clean) and not explicit and clean.strip().lower() == GO_MODEL_FALLBACK.lower()
 
-    if prov == "ollama":
-        if clean and clean != DEFAULT_GEMINI_MODEL and not unnamed:
+    if prov == OLLAMA_PROVIDER:
+        if clean and not unnamed:
             return clean
         for candidate in (source, label):
             if candidate:
@@ -343,44 +360,23 @@ def resolve_model(
                     return os.environ[key].strip()
         return os.environ.get("OLLAMA_MODEL") or DEFAULT_OLLAMA_MODEL
 
-    if prov == "go":
-        # A Gemini id left over from the caller's default is not a Go model: use the Go default. So is the Go
-        # site default itself — `MU_GO_TEXT_MODEL`, read by `default_go_model()`, wins over it (audit-c1 F2).
-        if clean and clean != DEFAULT_GEMINI_MODEL and not unnamed:
-            return clean
-        return default_go_model()
-
-    # gemini
-    if clean:
-        # A site's own Go default under an explicit Gemini provider (`LLM_PROVIDER_INBOX=gemini` or
-        # `LLM_PROVIDER_PRESS=gemini` with no `*_MODEL`) is not a Gemini id: answering with the Gemini default
-        # beats sending `glm-5.3-flash` to Google's endpoint, where every call would fail (AUDIT glm-c8545f2 F6).
-        base = clean.strip().lower().split(":")[0]
-        if base == default_go_model().lower() or base == GO_MODEL_FALLBACK.lower():
-            return DEFAULT_GEMINI_MODEL
+    # go: the Go site default itself is unnamed so MU_GO_TEXT_MODEL wins over it (audit-c1 F2).
+    if clean and not unnamed:
         return clean
-    return DEFAULT_GEMINI_MODEL
+    return default_go_model()
 
 
 def resolve_fallback_model(
     label: str = "",
     source: str = "",
     fallback_model: Optional[str] = None,
-) -> str:
-    """Resolve the Gemini model id a caller named as `fallback_model` or in `LLM_FALLBACK_MODEL*`.
+) -> Optional[str]:
+    """No-op kept for caller compatibility: there is no fallback provider/model.
 
-    Kept for caller compatibility and for tools that compare models (tools/llm_compare.py); `generate_text` no
-    longer answers an Ollama or Go error with it (JR, 2026-11-29).
+    The Gemini Developer API is retired (JR, 2026-12-16) and `generate_text` has no automatic fallback between
+    Go and Ollama (JR, 2026-11-29). Always returns None; any LLM_FALLBACK_MODEL* env value is ignored.
     """
-    if fallback_model:
-        return fallback_model.strip()
-    for candidate in (source, label):
-        if candidate:
-            cand_clean = candidate.strip().lower().replace(" ", "_")
-            key = f"LLM_FALLBACK_MODEL_{cand_clean.upper()}"
-            if key in os.environ:
-                return os.environ[key].strip()
-    return os.environ.get("LLM_FALLBACK_MODEL") or DEFAULT_FALLBACK_MODEL
+    return None
 
 
 def call_ollama(
@@ -484,60 +480,6 @@ def call_ollama(
     return (text or "").strip(), usage
 
 
-def call_gemini(
-    prompt: Union[str, list],
-    model: str,
-    label: str = "",
-    system: Optional[str] = None,
-    temperature: Optional[float] = None,
-    thinking_level: Optional[str] = None,
-    response_schema: Any = None,
-    response_mime_type: Optional[str] = None,
-    client: Any = None,
-    api_key: Optional[str] = None,
-) -> Tuple[str, dict, Any]:
-    """Call Google Gemini client with make_content_config. Returns (text, usage_dict, resp).
-
-    With no `client` the one this function builds carries `http_options.timeout` (`call_timeout_ms()`), so a
-    stalled response raises instead of holding the caller for ever (P8-17), and the media step's retry policy
-    (`client_http_options`: 429/5xx, `MU_MEDIA_RETRY_ATTEMPTS` attempts), so a rate-limited takes call is
-    retried rather than dropped (AUDIT NP-M2). A caller that passes its own client (the media step's timed
-    `newsroom.media_guard` clients) keeps whatever that client set.
-    """
-    from google import genai
-    from db.llm_usage import _usage
-
-    resolved_thinking = resolve_thinking_level(
-        label=label,
-        model=model,
-        thinking_level=thinking_level,
-        default="low",
-    )
-    config, clean_model = make_content_config(
-        model=model,
-        thinking_level=resolved_thinking,
-        temperature=temperature,
-        system_instruction=system,
-        response_schema=response_schema,
-        response_mime_type=response_mime_type,
-    )
-
-    c = client
-    if c is None:
-        key = api_key or os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
-        if not key:
-            try:
-                from pipeline.notify import env
-                key = env("GEMINI_API_KEY")
-            except Exception:
-                key = None
-        c = genai.Client(api_key=key, http_options=client_http_options())
-
-    resp = c.models.generate_content(model=clean_model, contents=prompt, config=config)
-    usage = _usage(resp)
-    return (resp.text or "").strip(), usage, resp
-
-
 # One Go client per process: the transport is keyed by OPENCODE_GO_API_KEY, so every GoText and
 # every generate_text(provider="go") can share it and its prompt-cache routing.
 _GO_CLIENT: Any = None
@@ -547,10 +489,10 @@ def get_go_client() -> Any:
     """The process's OpenCode Go client, built once by `go_transport.go_client()`.
 
     The client is authenticated by `OPENCODE_GO_API_KEY` alone (AUDIT R6 F1): a caller's `api_key` is never
-    forwarded here, so a Gemini key can neither authenticate a Go call nor be cached as the Go client's
-    credential for the rest of the process. Raises the transport's `ValueError`
+    forwarded here, so a caller's foreign key can neither authenticate a Go call nor be cached as the Go
+    client's credential for the rest of the process. Raises the transport's `ValueError`
     (`OPENCODE_GO_API_KEY is not set`) before any client is built or any network call is made: a Go call never
-    falls back to a Gemini key or a Gemini answer.
+    falls back to another provider.
     """
     global _GO_CLIENT
     if _GO_CLIENT is None:
@@ -573,10 +515,9 @@ def call_go(
 ) -> Tuple[str, dict, Any]:
     """Call an OpenCode Go model through the Google-compatible transport.
 
-    Same shape as `call_gemini`: returns (text, usage_dict, resp). The client is the one
-    `go_transport.go_client()` builds, unless a caller injects one (tests, comparisons).
-    `api_key` is accepted for signature compatibility and ignored: a Go call is authenticated by
-    `OPENCODE_GO_API_KEY` only, so a forwarded Gemini key can never reach Go (AUDIT R6 F1).
+    Returns (text, usage_dict, resp). The client is the one `go_transport.go_client()` builds, unless a caller
+    injects one (tests, comparisons). `api_key` is accepted for signature compatibility and ignored: a Go call
+    is authenticated by `OPENCODE_GO_API_KEY` only (AUDIT R6 F1).
     """
     from db.llm_usage import _usage
 
@@ -604,12 +545,12 @@ def call_go(
 class GoText:
     """prompt -> text through one OpenCode Go client, every call counted by a UsageMeter.
 
-    The Go sibling of `engines.gm_llm.GeminiText`, with the same `.model`, `.label`, callable,
-    `.flush()` and `.meter` interface, so `make_llm`, press and the inbox need no signature change.
+    Has the same `.model`, `.label`, callable, `.flush()` and `.meter` interface as the provider-neutral seam
+    uses, so `make_llm`, press and the inbox need no signature change.
     The client is the shared per-process one from `newsroom/tool_loop/go_transport.go_client()`, authenticated by
     `OPENCODE_GO_API_KEY` only (AUDIT R6 F1: the `key` argument is kept for signature compatibility and ignored,
-    so a caller's Gemini key never becomes the Go client's credential); a missing key raises its `ValueError`
-    instead of falling back to Gemini.
+    so a caller's foreign key never becomes the Go client's credential); a missing key raises its `ValueError`
+    instead of falling back to another provider.
     """
 
     def __init__(self, key=None, label="", model=None, temperature=0.7, thinking_level=None, client=None):
@@ -666,13 +607,13 @@ def generate_text(
 ) -> Union[str, Tuple[str, dict]]:
     """Provider-switching text generator.
 
-    Routes to Ollama, OpenCode Go or Gemini and logs token usage for every provider to llm_usage.
+    Routes to OpenCode Go (default) or local Ollama and logs token usage for every call to llm_usage.
     If return_usage=True, returns (text, usage_dict).
-    A provider error is raised to the caller: there is no automatic fallback to Gemini (JR, 2026-11-29).
-    A Go weekly/monthly allowance answer, an Ollama connection error and an Ollama timeout all propagate,
-    so nothing spends Gemini cash behind the caller's back; a site that wants Gemini asks for it by naming
-    `provider="gemini"` or a `gemini-*` model. `allow_fallback` and `fallback_model` stay accepted for
-    caller compatibility and are no-ops (the automatic Gemini fallback they used to control is gone).
+    A provider error is raised to the caller: there is no automatic fallback between providers (JR,
+    2026-11-29) and no paid API fallback (JR, 2026-12-16). A Go weekly/monthly allowance answer, an Ollama
+    connection error and an Ollama timeout all propagate. Gemini provider names/ids are refused by
+    `resolve_provider`. `allow_fallback`, `fallback_model` and `api_key` stay accepted for caller compatibility
+    and are no-ops.
     log_tokens=False skips the llm_usage write (tools/llm_compare.py needs it: the archive DB is read-only).
     ollama_options passes think / num_ctx / timeout through to call_ollama.
     """
@@ -680,13 +621,9 @@ def generate_text(
         raise LLMDisabled(f"model calls are disabled by {NO_LLM_ENV}")
     effective_label = label or source
     prov = resolve_provider(label=effective_label, source=source, model=model, provider=provider)
-    gemini_model = None
-    # `allow_fallback` and `fallback_model` are accepted for caller compatibility and are deliberately unused
-    # (JR, 2026-11-29): no path here answers one provider's error with another provider's model.
-    # The caller's client and key belong to the provider that call was built for: only the explicit Gemini
-    # route passes them on, exactly as before.
-    gemini_client = client
-    gemini_api_key = api_key
+    # `allow_fallback`, `fallback_model` and `api_key` are accepted for caller compatibility and are
+    # deliberately unused: no path here answers one provider's error with another provider's model, and a Go
+    # call is authenticated by OPENCODE_GO_API_KEY only.
 
     if prov == "go":
         go_model = resolve_model("go", label=effective_label, source=source, model=model)
@@ -726,13 +663,13 @@ def generate_text(
                 if isinstance(item, dict):
                     messages.append(item)
                 elif hasattr(item, "role") and hasattr(item, "parts"):
-                    # Gemini Content turn
+                    # SDK Content turn (Go transport shape)
                     text_part = "".join(getattr(p, "text", "") for p in item.parts)
                     role = "assistant" if item.role in ("model", "assistant") else "user"
                     messages.append({"role": role, "content": text_part})
                 else:
                     messages.append({"role": "user", "content": str(item)})
-        # A connection error or a timeout raises to the caller (JR, 2026-11-29): no Gemini answer, no cash.
+        # A connection error or a timeout raises to the caller (JR, 2026-11-29): no fallback.
         text, usage = call_ollama(
             model=ollama_model,
             messages=messages if isinstance(prompt, list) else None,
@@ -757,46 +694,22 @@ def generate_text(
         if return_usage:
             return text, usage
         return text
-    else:
-        gemini_model = resolve_model("gemini", label=effective_label, source=source, model=model)
-
-    # Gemini execution, reached only by an explicit Gemini route (provider="gemini" or a gemini-* model).
-    text, usage, resp = call_gemini(
-        prompt=prompt,
-        model=gemini_model,
-        label=effective_label,
-        system=system,
-        temperature=temperature,
-        thinking_level=thinking_level,
-        response_schema=response_schema,
-        response_mime_type=response_mime_type,
-        client=gemini_client,
-        api_key=gemini_api_key,
-    )
-    # Log Gemini usage
-    if log_tokens:
-        log_response(source=source, label=effective_label, model=gemini_model, resp=resp)
-    if return_usage:
-        return text, usage
-    return text
+    raise ValueError(f"unsupported LLM provider {prov!r}; use 'go' or 'ollama'")
 
 
 # List prices in $ per 1M tokens: (input, cached read, output+thinking). One table for every model
 # Mu prices, so a Go model is never silently priced at another provider's rate (AUDIT R6 F4 Deferral 2).
 # The Go ids and their rates are the same values tools/article_model_compare.py's PRICES carries; that
-# tool holds the full 13-model list, this one the models Mu itself calls. A model missing from here is
-# UNPRICED — estimate_cost returns None rather than a guess. The four gemini entries are unchanged.
+# tool holds the full list, this one the models Mu itself calls. A model missing from here is UNPRICED —
+# estimate_cost returns None rather than a guess. Only Go allowance rows live here; the retired Gemini
+# API's paid rows are gone (JR, 2026-12-16).
 MODEL_PRICES: dict[str, tuple[float, float, float]] = {
-    "gemini-3.8-flash": (0.15, 0.15, 0.60),
-    "gemini-3.5-flash-lite": (0.075, 0.075, 0.30),
-    "gemini-2.5-pro": (1.25, 1.25, 5.00),
-    "gemini-2.5-flash": (0.15, 0.15, 0.60),
     "glm-5.3-flash": (0.15, 0.03, 0.50),
     "muse-spark-1.3-contributor": (0.10, 0.002, 0.20),
     "deepseek-v4.1-flash": (0.15, 0.003, 0.60),
 }
 
-# The two ways a call can be "not a card charge", and the one way it can be unknown.
+# The way a call can be "not a card charge", and the one way it can be unknown.
 ALLOWANCE_NOTE = "Go allowance (not $0 free): the list price of these tokens, not cash"
 UNPRICED_NOTE = "unpriced model (no per-token price known)"
 
@@ -805,26 +718,13 @@ def _price_for(norm: str):
     """The (model id, (input, cached, output)) a normalized model id is priced at, longest key first.
 
     Longest-match, so a longer id is never priced by a shorter key inside it
-    (`gemini-3.8-flash-preview` is priced as `gemini-3.8-flash`, never as something else).
+    (`glm-5.3-flash-preview` is priced as `glm-5.3-flash`, never as something else).
     """
     best = None
     for key, price in MODEL_PRICES.items():
         if key in norm and (best is None or len(key) > len(best[0])):
             best = (key, price)
     return best
-
-
-def _go_id(norm: str) -> str:
-    """A normalized model id without the resource prefix a caller may carry.
-
-    `models/gemini-3.8-flash` and `google/gemini-2.5-pro` name Gemini models, but
-    `go_transport.is_go_model` reads their bare prefix as "not a gemini id" and would call them Go
-    (basis `allowance`, `cash_usd 0.0`). Strip the prefix before asking which provider it is.
-    """
-    for prefix in ("models/", "google/"):
-        if norm.startswith(prefix):
-            return norm[len(prefix):]
-    return norm
 
 
 def cost_estimate(model: str, usage: dict | None) -> dict:
@@ -834,11 +734,10 @@ def cost_estimate(model: str, usage: dict | None) -> dict:
     price**: for a Go model the allowance pays and no card is charged, so this dict also carries
     `cash_usd`, `basis` and a plain-language `note` (AUDIT R6 F4):
 
-    - `basis: "cash"`      — a provider bills these tokens at list (Gemini). `cash_usd == usd`.
     - `basis: "allowance"` — a Go model: `usd` is what the tokens would list at, `cash_usd` is 0.0.
     - `basis: "local"`     — ollama; no API cost and no listing.
-    - `basis: "unpriced"`  — no known rate: `usd` is None and `note` says so, never another
-                             provider's numbers.
+    - `basis: "unpriced"`  — no known rate (including any retired Gemini id): `usd` is None and
+                             `note` says so, never another provider's numbers.
     """
     usage = usage or {}
     if not model:
@@ -855,31 +754,29 @@ def cost_estimate(model: str, usage: dict | None) -> dict:
     out = int(usage.get("output_tokens") or usage.get("output") or 0)
     think = int(usage.get("thinking_tokens") or usage.get("thinking") or 0)
     usd = ((inp - cached) * pin + cached * pcached + (out + think) * pout) / 1_000_000.0
-    from newsroom.tool_loop.go_transport import is_go_model
-    if is_go_model(_go_id(norm)):
-        return {"usd": usd, "cash_usd": 0.0, "basis": "allowance", "note": ALLOWANCE_NOTE}
-    return {"usd": usd, "cash_usd": usd, "basis": "cash", "note": ""}
+    return {"usd": usd, "cash_usd": 0.0, "basis": "allowance", "note": ALLOWANCE_NOTE}
 
 
 def estimate_cost(model: str, usage: dict) -> float | None:
     """The list price in USD of one call's tokens, or None when no rate is known for the model.
 
-    Local models (ollama) are $0.00. A Go model is priced at its own published rate, never at
-    Gemini's fallback (AUDIT R6 F4 Deferral 2); because the Go allowance pays for it, that number is a
-    list-price reference and `cash_usd` in `cost_estimate` is the 0.0 a card is actually charged. A
-    caller that must tell cash from allowance uses `cost_estimate`; one that prints a cost may print
-    None as "unpriced".
+    Local models (ollama) are $0.00. A Go model is priced at its own published rate; because the Go
+    allowance pays for it, that number is a list-price reference and `cash_usd` in `cost_estimate` is the
+    0.0 a card is actually charged. A model missing from `MODEL_PRICES` (including any retired Gemini id)
+    is None / basis 'unpriced' — never a guessed cash price. A caller that must tell allowance from
+    unpriced uses `cost_estimate`; one that prints a cost may print None as "unpriced".
     """
     return cost_estimate(model, usage)["usd"]
 
 
 class ProviderText:
-    """Callable prompt -> text that supports 'gemini', 'ollama' and 'go', and .flush().
+    """Callable prompt -> text that supports 'go' and 'ollama', and .flush().
 
-    Drop-in provider-neutral counterpart to GeminiText for GM agents and short tasks. A Go call goes
-    through `GoText` (OpenCode Go's Google-compatible transport). There is no automatic fallback: an
-    Ollama connection error or timeout raises, exactly as `generate_text` does (JR, 2026-11-29), and
-    `fallback_model` stays accepted as a no-op.
+    Drop-in provider-neutral counterpart for GM agents and short tasks. A Go call goes through `GoText`
+    (OpenCode Go's Google-compatible transport); the Ollama path is the keyless local HTTP API. There is no
+    automatic fallback: an Ollama connection error or timeout raises, exactly as `generate_text` does (JR,
+    2026-11-29), and `fallback_model`/`api_key` stay accepted as no-ops. Gemini provider names and ids are
+    refused by `resolve_provider`/`resolve_model`.
     """
 
     def __init__(
@@ -902,23 +799,10 @@ class ProviderText:
         self.temperature = temperature
         self.thinking_level = thinking_level
         self.client = client
-        self.api_key = api_key
+        self.api_key = api_key  # accepted for compatibility; never forwarded to a client
         self.calls: list[dict] = []
 
-        # If pure Gemini, initialize GeminiText / UsageMeter for exact behavior
-        self._gemini_text = None
-        if self.provider == "gemini":
-            from engines.gm_llm import GeminiText
-            self._gemini_text = GeminiText(
-                key=api_key,
-                label=label,
-                model=self.model,
-                temperature=temperature,
-                thinking_level=thinking_level,
-                client=client,
-            )
-
-        # A Go call is a GoText, with the same meter/flush contract (and never a Gemini answer)
+        # A Go call is a GoText, with the same meter/flush contract (and never a paid fallback)
         self._go_text = None
         if self.provider == "go":
             self._go_text = GoText(
@@ -931,14 +815,11 @@ class ProviderText:
             )
 
     def __call__(self, prompt: str) -> str:
-        if self._gemini_text is not None:
-            return self._gemini_text(prompt)
-
         if self._go_text is not None:
             return self._go_text(prompt)
 
-        # Ollama execution. A connection error or a timeout raises to the caller: no automatic Gemini fallback
-        # (JR, 2026-11-29). A site that wants Gemini builds a GeminiText (provider="gemini" / a gemini-* model).
+        # Ollama execution. A connection error or a timeout raises to the caller: no automatic fallback
+        # (JR, 2026-11-29).
         text, usage = call_ollama(
             model=self.model,
             prompt=prompt,
@@ -966,8 +847,6 @@ class ProviderText:
         return text
 
     def flush(self):
-        if self._gemini_text is not None:
-            return self._gemini_text.flush()
         if self._go_text is not None:
             return self._go_text.flush()
         calls = list(self.calls)

@@ -21,7 +21,6 @@ from unittest import mock
 
 from engines import llm_provider
 from engines.llm_provider import (
-    DEFAULT_GEMINI_MODEL,
     DEFAULT_GO_MODEL,
     DEFAULT_OLLAMA_MODEL,
     GoText,
@@ -117,12 +116,12 @@ class GoProviderResolutionTests(unittest.TestCase):
         with mock.patch.dict(os.environ, {"LLM_PROVIDER_PRESS": "go"}, clear=True):
             self.assertEqual(resolve_provider("press"), "go")
             self.assertEqual(resolve_provider("press", source="press"), "go")
-            self.assertEqual(resolve_provider("agent_memory"), "gemini")
+            self.assertEqual(resolve_provider("agent_memory"), "go")   # the Go default
 
     def test_provider_from_per_source_env(self):
         with mock.patch.dict(os.environ, {"LLM_PROVIDER_MEMORY": "go"}, clear=True):
             self.assertEqual(resolve_provider("summary @handle", source="memory"), "go")
-            self.assertEqual(resolve_provider("summary @handle", source="inbox"), "gemini")
+            self.assertEqual(resolve_provider("summary @handle", source="inbox"), "go")
 
     def test_provider_from_global_env(self):
         with mock.patch.dict(os.environ, {"LLM_PROVIDER": "go"}, clear=True):
@@ -130,36 +129,36 @@ class GoProviderResolutionTests(unittest.TestCase):
 
     def test_explicit_provider_beats_env_and_prefix(self):
         with mock.patch.dict(os.environ, {"LLM_PROVIDER": "go"}, clear=True):
-            self.assertEqual(resolve_provider("press", model="gemini:gemini-3.8-flash",
-                                              provider="gemini"), "gemini")
             self.assertEqual(resolve_provider("press", model="ollama:qwen2.5:14b",
                                               provider="ollama"), "ollama")
+        with mock.patch.dict(os.environ, {"LLM_PROVIDER": "ollama"}, clear=True):
+            self.assertEqual(resolve_provider("press", model="go:glm-5.3-flash",
+                                              provider="go"), "go")
 
     def test_existing_cases_unchanged(self):
         with mock.patch.dict(os.environ, {}, clear=True):
-            self.assertEqual(resolve_provider("gm_rationale"), "gemini")
+            self.assertEqual(resolve_provider("gm_rationale"), "go")
             self.assertEqual(resolve_provider("gm_rationale", provider="ollama"), "ollama")
-            self.assertEqual(resolve_provider("gm_rationale", provider="gemini"), "gemini")
             self.assertEqual(resolve_provider("gm_persona", model="ollama:qwen2.5:14b"), "ollama")
             self.assertEqual(resolve_provider("gm_persona", model="ollama/qwen2.5:14b"), "ollama")
-            self.assertEqual(resolve_provider("agent_wire", model="gemini:gemini-3.8-flash:low"), "gemini")
-            self.assertEqual(resolve_provider("agent_wire", model="gemini/gemini-3.8-flash"), "gemini")
+            self.assertEqual(resolve_provider("agent_wire", model="go:glm-5.3-flash:low"), "go")
+            self.assertEqual(resolve_provider("agent_wire", model="go/glm-5.3-flash"), "go")
 
         with mock.patch.dict(os.environ, {"LLM_PROVIDER_AGENT_WIRE": "ollama"}):
             self.assertEqual(resolve_provider("agent_wire"), "ollama")
-            self.assertEqual(resolve_provider("agent_memory"), "gemini")
+            self.assertEqual(resolve_provider("agent_memory"), "go")
 
         with mock.patch.dict(os.environ, {"LLM_PROVIDER": "ollama"}):
             self.assertEqual(resolve_provider("agent_memory"), "ollama")
 
     def test_unknown_provider_value_is_ignored(self):
         with mock.patch.dict(os.environ, {}, clear=True):
-            self.assertEqual(resolve_provider("press", provider="claude"), "gemini")
-            self.assertEqual(resolve_provider("press", provider="go-go"), "gemini")
+            self.assertEqual(resolve_provider("press", provider="claude"), "go")
+            self.assertEqual(resolve_provider("press", provider="go-go"), "go")
         with mock.patch.dict(os.environ, {"LLM_PROVIDER": "claude"}, clear=True):
-            self.assertEqual(resolve_provider("press"), "gemini")
+            self.assertEqual(resolve_provider("press"), "go")
         with mock.patch.dict(os.environ, {"LLM_PROVIDER_PRESS": "claude"}, clear=True):
-            self.assertEqual(resolve_provider("press"), "gemini")
+            self.assertEqual(resolve_provider("press"), "go")
 
 
 class GoModelResolutionTests(unittest.TestCase):
@@ -179,15 +178,19 @@ class GoModelResolutionTests(unittest.TestCase):
             self.assertEqual(resolve_model("go", "press", model="go/glm-5.3-flash"), "glm-5.3-flash")
             self.assertEqual(resolve_model("go", "press", model="  go:muse-spark-1.3  "), "muse-spark-1.3")
 
-    def test_gemini_default_is_not_a_go_model(self):
+    def test_gemini_model_ids_are_rejected_clearly(self):
         with mock.patch.dict(os.environ, {}, clear=True):
-            self.assertEqual(resolve_model("go", "press", model=DEFAULT_GEMINI_MODEL), "glm-5.3-flash")
+            with self.assertRaises(ValueError):
+                resolve_model("go", "press", model="gemini:some-model")
+            with self.assertRaises(ValueError):
+                resolve_model("go", "press", model="gemini-pro")
+            with self.assertRaises(ValueError):
+                resolve_model("gemini", "press")
 
     def test_existing_model_resolution_unchanged(self):
         with mock.patch.dict(os.environ, {}, clear=True):
-            self.assertEqual(resolve_model("gemini", "press"), DEFAULT_GEMINI_MODEL)
-            self.assertEqual(resolve_model("gemini", "press", model="gemini:gemini-3.8-flash:low"),
-                             "gemini-3.8-flash:low")
+            self.assertEqual(resolve_model("go", "press"), DEFAULT_GO_MODEL)
+            self.assertEqual(resolve_model("go", "press", model="go:glm-5.3-flash:low"), "glm-5.3-flash:low")
             self.assertEqual(resolve_model("ollama", "press"), DEFAULT_OLLAMA_MODEL)
             self.assertEqual(resolve_model("ollama", "press", model="ollama:qwen2.5:14b"), "qwen2.5:14b")
 
@@ -257,24 +260,24 @@ class GenerateTextGoTests(unittest.TestCase):
         self.assertEqual(text, "from the label route")
         self.assertEqual(client.models.calls[0]["model"], "glm-5.3-flash")
 
-    def test_missing_key_raises_and_never_answers_with_gemini(self):
+    def test_missing_key_raises_and_never_answers_with_a_fallback(self):
         with mock.patch.dict(os.environ, {}, clear=True), \
                 mock.patch("newsroom.tool_loop.go_transport.go_api_key", return_value=None), \
-                mock.patch("engines.llm_provider.call_gemini") as mock_gemini:
+                mock.patch("google.genai.Client", side_effect=AssertionError("a client was built")) as built:
             with self.assertRaises(ValueError) as ctx:
                 generate_text("p", source="press", provider="go", allow_fallback=True)
 
         self.assertEqual(str(ctx.exception), "OPENCODE_GO_API_KEY is not set")
-        mock_gemini.assert_not_called()
+        built.assert_not_called()
 
     def test_missing_key_raises_through_a_go_model_prefix(self):
         with mock.patch.dict(os.environ, {}, clear=True), \
                 mock.patch("newsroom.tool_loop.go_transport.go_api_key", return_value=None), \
-                mock.patch("engines.llm_provider.call_gemini") as mock_gemini:
+                mock.patch("google.genai.Client", side_effect=AssertionError("a client was built")) as built:
             with self.assertRaises(ValueError):
                 generate_text("p", source="llm_compare", model="go:glm-5.3-flash", log_tokens=False)
 
-        mock_gemini.assert_not_called()
+        built.assert_not_called()
 
     def test_usage_meter_call_totals(self):
         # ProviderText shares the same call path; the meter counts the Go call and flush() returns
@@ -388,16 +391,24 @@ class MakeLlmGoTests(unittest.TestCase):
         self.assertEqual(llm.model, "glm-5.3-flash")
 
     def test_make_llm_returns_none_without_a_go_key(self):
-        # None is make_llm's template contract; the important part is that no Gemini callable is built
+        # None is make_llm's template contract; no Gemini client is built
         with mock.patch.dict(os.environ, {}, clear=True), \
                 mock.patch("newsroom.tool_loop.go_transport.go_api_key", return_value=None), \
-                mock.patch("engines.gm_llm.GeminiText") as gemini:
+                mock.patch("google.genai.Client", side_effect=AssertionError("a client was built")) as built:
             self.assertIsNone(make_llm("gm_rationale", provider="go"))
-        gemini.assert_not_called()
+        built.assert_not_called()
+
+    def test_make_llm_ignores_foreign_api_keys(self):
+        """A retired Gemini/Google API key can neither build a client nor enable a keyless Go call."""
+        with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "x", "GOOGLE_API_KEY": "y"}, clear=True), \
+                mock.patch("newsroom.tool_loop.go_transport.go_api_key", return_value=None), \
+                mock.patch("google.genai.Client", side_effect=AssertionError("a client was built")) as built:
+            self.assertIsNone(make_llm("gm_rationale"))
+        built.assert_not_called()
 
     def test_make_llm_builds_go_by_default(self):
         """P8-06a (D3, JR 2026-11-13): the GM short calls' own default is `glm-5.3-flash`, a Go id, so a
-        bare `make_llm(label)` builds `GoText` — no GEMINI_API_KEY, and no provider env to say so."""
+        bare `make_llm(label)` builds `GoText` — no provider env to say so."""
         client = FakeGoClient("gm line")
         with mock.patch.dict(os.environ, {}, clear=True):
             llm = make_llm("gm_rationale", client=client)
@@ -405,26 +416,16 @@ class MakeLlmGoTests(unittest.TestCase):
         self.assertEqual(llm.model, DEFAULT_MODEL)
         self.assertEqual(DEFAULT_MODEL, "glm-5.3-flash")
 
-    def test_make_llm_still_builds_gemini_when_gemini_is_named(self):
-        """`gemini-3.8-flash` stays as the explicit fallback: naming Gemini (an id or the label env) builds the
-        Gemini client on the Gemini default, whichever Go default the site carries."""
+    def test_make_llm_refuses_the_retired_gemini_route(self):
+        """Naming Gemini (label env, provider arg or model id) raises a clear ValueError; no client is built."""
         with mock.patch.dict(os.environ, {"LLM_PROVIDER_GM_RATIONALE": "gemini"}, clear=True):
-            llm = make_llm("gm_rationale", client=mock.MagicMock())
-        self.assertNotIsInstance(llm, GoText)
-        self.assertEqual(llm.model, DEFAULT_GEMINI_MODEL)
-
+            with self.assertRaises(ValueError):
+                make_llm("gm_rationale", client=mock.MagicMock())
         with mock.patch.dict(os.environ, {}, clear=True):
-            llm = make_llm("gm_rationale", model="gemini-3.8-flash", client=mock.MagicMock())
-        self.assertNotIsInstance(llm, GoText)
-        self.assertEqual(llm.model, "gemini-3.8-flash")
-
-    def test_make_llm_sends_the_gemini_default_when_gemini_is_named_over_the_go_default(self):
-        """AUDIT glm-c8545f2 F6: `LLM_PROVIDER_INBOX=gemini` with no `INBOX_MODEL` names Gemini, so the inbox's
-        GLM default id must resolve to the Gemini default rather than being sent to Google's endpoint."""
-        with mock.patch.dict(os.environ, {}, clear=True), \
-                mock.patch("engines.gm_llm.GeminiText") as gemini:
-            make_llm("inbox", model="glm-5.3-flash", provider="gemini", client=mock.MagicMock())
-        self.assertEqual(gemini.call_args.args[2], DEFAULT_GEMINI_MODEL)
+            with self.assertRaises(ValueError):
+                make_llm("gm_rationale", model="gemini-pro", client=mock.MagicMock())
+            with self.assertRaises(ValueError):
+                make_llm("inbox", model="glm-5.3-flash", provider="gemini", client=mock.MagicMock())
 
 
 class MakeLlmSiteEnvTests(unittest.TestCase):
@@ -485,29 +486,24 @@ class GoAllowanceRaisesTests(unittest.TestCase):
         clear_go_client()
 
     def _generate(self, error, **kwargs):
-        """generate_text on a Go route whose client raises `error`; Gemini faked out and printing captured."""
+        """generate_text on a Go route whose client raises `error`; usage logging and printing captured."""
         client = RaisingGoClient(error)
         printed: list[str] = []
         with mock.patch.dict(os.environ, {}, clear=True), \
-                mock.patch("engines.llm_provider.call_gemini",
-                           return_value=("Gemini must not answer.", dict(self.usage), self.resp)) as gemini, \
                 mock.patch("engines.llm_provider.log_usage") as log_usage, \
-                mock.patch("engines.llm_provider.log_response") as log_response, \
                 mock.patch("builtins.print", side_effect=lambda *a, **k: printed.append(" ".join(str(x) for x in a))):
             kwargs.setdefault("source", "press")
             with self.assertRaises(Exception) as ctx:
                 generate_text("Why the loss?", provider="go", client=client, **kwargs)
-        return ctx.exception, client, gemini, log_usage, log_response, printed
+        return ctx.exception, client, log_usage, printed
 
-    def test_a_usage_limit_raises_and_never_answers_with_gemini(self):
+    def test_a_usage_limit_raises_and_never_answers_with_a_fallback(self):
         error = UsageLimitError()
-        raised, client, gemini, log_usage, log_response, printed = self._generate(error)
+        raised, client, log_usage, printed = self._generate(error)
 
         self.assertIs(raised, error)
         self.assertEqual(len(client.models.calls), 1)                  # the Go call was tried, once
-        gemini.assert_not_called()                                     # and Gemini was never called
         log_usage.assert_not_called()
-        log_response.assert_not_called()
         self.assertEqual(printed, [])                                  # no swap line to claim
 
     def test_a_transient_429_is_not_the_allowance(self):
@@ -516,77 +512,50 @@ class GoAllowanceRaisesTests(unittest.TestCase):
                         "429 RESOURCE_EXHAUSTED: rate limit: requests per minute exceeded",
                         "Rate limit reached for requests"):
             error = UsageLimitError(message=message, code=None, status=429)
-            raised, _client, gemini, _used, _resp, printed = self._generate(error)
+            raised, _client, _used, printed = self._generate(error)
             self.assertIs(raised, error, message)
-            gemini.assert_not_called()
             self.assertEqual(printed, [])
 
     def test_allow_fallback_true_is_accepted_and_still_raises(self):
-        """The kwarg survives for caller compatibility; it no longer buys a Gemini answer."""
+        """The kwarg survives for caller compatibility; it no longer buys a fallback answer."""
         error = UsageLimitError()
-        raised, _client, gemini, _used, _resp, _printed = self._generate(error, allow_fallback=True,
-                                                                         fallback_model="gemini-3.8-flash")
+        raised, _client, _used, _printed = self._generate(error, allow_fallback=True,
+                                                          fallback_model="glm-5.3-flash")
         self.assertIs(raised, error)
-        gemini.assert_not_called()
 
     def test_allow_fallback_false_still_raises(self):
-        raised, _client, gemini, _used, _resp, _printed = self._generate(UsageLimitError(), allow_fallback=False)
+        raised, _client, _used, _printed = self._generate(UsageLimitError(), allow_fallback=False)
         self.assertIsInstance(raised, UsageLimitError)
-        gemini.assert_not_called()
 
-    def test_each_site_raises_with_its_own_call_and_no_gemini(self):
+    def test_each_site_raises_with_its_own_call_and_no_fallback(self):
         for source, label in (("press", "press answer"), ("agent_memory", "summary @handle"),
                               ("inbox", "inbox"), ("agent_wire", "post")):
-            raised, client, gemini, _used, _resp, printed = self._generate(
+            raised, client, _used, printed = self._generate(
                 UsageLimitError(), source=source, label=label)
             self.assertIsInstance(raised, UsageLimitError, source)
-            self.assertEqual(gemini.call_count, 0, source)
             self.assertEqual(len(client.models.calls), 1, source)
+            self.assertEqual(printed, [])
 
-    def test_a_gemini_call_still_uses_the_callers_client_and_key(self):
-        """An explicit Gemini route is unchanged: it keeps the client and key it was given."""
-        caller = mock.MagicMock()
-        with mock.patch.dict(os.environ, {}, clear=True), \
-                mock.patch("engines.llm_provider.call_gemini",
-                           return_value=("Gemini answered this one.", dict(self.usage), self.resp)) as gemini, \
-                mock.patch("engines.llm_provider.log_response"):
-            text = generate_text("p", source="press", provider="gemini", client=caller, api_key="GEMINI_KEY",
-                                 log_tokens=False)
-        self.assertEqual(text, "Gemini answered this one.")
-        self.assertIs(gemini.call_args.kwargs["client"], caller)
-        self.assertEqual(gemini.call_args.kwargs["api_key"], "GEMINI_KEY")
-
-    def test_a_go_model_id_with_a_gemini_prefix_still_reaches_gemini(self):
-        """A caller that names Gemini explicitly keeps working, including through a bare gemini-* model id."""
-        client = mock.MagicMock()
-        with mock.patch.dict(os.environ, {}, clear=True), \
-                mock.patch("engines.llm_provider.call_gemini",
-                           return_value=("Gemini answered this one.", dict(self.usage), self.resp)) as gemini, \
-                mock.patch("engines.llm_provider.log_response"):
-            text = generate_text("p", source="press", model="gemini-3.8-flash", client=client, log_tokens=False)
-        self.assertEqual(text, "Gemini answered this one.")
-        self.assertIn("gemini-3.8-flash", gemini.call_args.kwargs["model"])
-
-    def test_a_malformed_request_still_raises_and_never_answers_with_gemini(self):
+    def test_a_malformed_request_still_raises(self):
         for error in (ValueError("400 INVALID_ARGUMENT: contents is required"),
                       RuntimeError("unsupported model glm-9"), ValueError("OPENCODE_GO_API_KEY is not set")):
             client = RaisingGoClient(error)
             with mock.patch.dict(os.environ, {}, clear=True), \
-                    mock.patch("engines.llm_provider.call_gemini") as gemini, \
+                    mock.patch("engines.llm_provider.log_usage") as log_usage, \
                     mock.patch("builtins.print") as printed:
                 with self.assertRaises(Exception) as ctx:
                     generate_text("p", source="press", provider="go", client=client, log_tokens=False)
             self.assertIs(ctx.exception, error)
-            gemini.assert_not_called()
+            log_usage.assert_not_called()
             printed.assert_not_called()
 
-    def test_a_successful_go_call_never_reaches_gemini(self):
+    def test_a_successful_go_call_logs_usage(self):
         client = FakeGoClient("The line holds up.")
         with mock.patch.dict(os.environ, {}, clear=True), \
-                mock.patch("engines.llm_provider.call_gemini") as gemini:
-            text = generate_text("p", source="press", provider="go", client=client, log_tokens=False)
+                mock.patch("engines.llm_provider.log_usage") as log_usage:
+            text = generate_text("p", source="press", provider="go", client=client)
         self.assertEqual(text, "The line holds up.")
-        gemini.assert_not_called()
+        log_usage.assert_called_once()
 
     def test_the_limit_detector_reads_only_the_allowance_class(self):
         self.assertTrue(llm_provider.go_allowance_error(UsageLimitError()))
@@ -614,41 +583,60 @@ class GoAllowanceRaisesTests(unittest.TestCase):
         self.assertTrue(llm_provider.go_allowance_error(Exception("monthly usage limit reached")))
 
 
-class ExplicitGeminiProviderTests(unittest.TestCase):
-    """AUDIT glm-c8545f2 F6: `LLM_PROVIDER_INBOX=gemini` or `LLM_PROVIDER_PRESS=gemini` with no `*_MODEL` used to
-    mean Gemini 3.8 Flash. Once the sites default to GLM, the explicit Gemini route must not carry a Go id to
-    Google's endpoint, where every call fails."""
+class GeminiRefusalTests(unittest.TestCase):
+    """The Gemini Developer API is retired (JR, 2026-12-16): the provider name, prefixes, env values and model
+    ids are refused with a clear ValueError and never build a Google-endpoint client or spend a key."""
 
-    def test_the_go_default_under_an_explicit_gemini_provider_is_the_gemini_default(self):
+    def setUp(self):
+        clear_go_client()
+
+    def tearDown(self):
+        clear_go_client()
+
+    def test_resolve_model_rejects_the_gemini_provider_and_ids(self):
         with mock.patch.dict(os.environ, {}, clear=True):
-            self.assertEqual(resolve_model("gemini", model="glm-5.3-flash"), DEFAULT_GEMINI_MODEL)
-            self.assertEqual(resolve_model("gemini", model="glm-5.3-flash:low"), DEFAULT_GEMINI_MODEL)
-            self.assertEqual(resolve_model("gemini", model="gemini-3.8-flash"), "gemini-3.8-flash")
-            self.assertEqual(resolve_model("gemini", model="gemini:gemini-2.5-pro"), "gemini-2.5-pro")
-            self.assertEqual(resolve_model("gemini"), DEFAULT_GEMINI_MODEL)
+            with self.assertRaises(ValueError):
+                resolve_model("gemini")
+            for model in ("glm-5.3-flash", "gemini:some-model", "gemini-pro"):
+                with self.assertRaises(ValueError, msg=model):
+                    resolve_model("gemini", model=model)
+            with self.assertRaises(ValueError):
+                resolve_model("go", model="gemini-pro")
 
-    def test_generate_text_asks_gemini_for_a_gemini_model(self):
-        resp = mock.MagicMock()
-        usage = {"input_tokens": 10, "cached_tokens": 0, "output_tokens": 5, "thinking_tokens": 0}
+    def test_generate_text_refuses_gemini_without_building_a_client(self):
         with mock.patch.dict(os.environ, {}, clear=True), \
-                mock.patch("engines.llm_provider.call_gemini", return_value=("ok", usage, resp)) as gemini, \
-                mock.patch("engines.llm_provider.log_response"):
-            text = generate_text("p", source="inbox", model="glm-5.3-flash", provider="gemini", log_tokens=False)
-        self.assertEqual(text, "ok")
-        self.assertEqual(gemini.call_args.kwargs["model"], DEFAULT_GEMINI_MODEL)
+                mock.patch("google.genai.Client", side_effect=AssertionError("a client was built")) as built, \
+                mock.patch("engines.llm_provider.log_usage") as log_usage:
+            for kwargs in ({"provider": "gemini"}, {"model": "gemini:some-model"},
+                           {"model": "gemini-pro"}, {"model": "glm-5.3-flash", "provider": "gemini"}):
+                with self.assertRaises(ValueError, msg=str(kwargs)):
+                    generate_text("p", source="inbox", log_tokens=False, **kwargs)
+        built.assert_not_called()
+        log_usage.assert_not_called()
+
+    def test_provider_env_value_gemini_is_refused(self):
+        for key in ("LLM_PROVIDER", "LLM_PROVIDER_INBOX"):
+            with mock.patch.dict(os.environ, {key: "gemini"}, clear=True), \
+                    mock.patch("google.genai.Client", side_effect=AssertionError("a client was built")) as built:
+                with self.assertRaises(ValueError, msg=key):
+                    generate_text("p", source="inbox", model="glm-5.3-flash", log_tokens=False)
+                with self.assertRaises(ValueError, msg=key):
+                    make_llm("inbox", model="glm-5.3-flash", client=mock.MagicMock())
+            built.assert_not_called()
 
 
-class GoDefaultsUnchangedTests(unittest.TestCase):
-    def test_no_default_route_names_go(self):
+class GoDefaultsTests(unittest.TestCase):
+    def test_default_route_is_go_for_every_label(self):
         with mock.patch.dict(os.environ, {}, clear=True):
             for label in ("press", "agent_memory", "inbox", "scouting_notes", "agent_wire", "gm_rationale"):
-                self.assertEqual(resolve_provider(label), "gemini", label)
-                self.assertEqual(resolve_model("gemini", label), DEFAULT_GEMINI_MODEL, label)
+                self.assertEqual(resolve_provider(label), "go", label)
+                self.assertEqual(resolve_model("go", label), DEFAULT_GO_MODEL, label)
 
 
 class EstimateCostGoTests(unittest.TestCase):
     """AUDIT R6 F4 Deferral 2: `estimate_cost` priced every unlisted model at Gemini's (0.15, 0.60), so a
-    Go model's cost was silently wrong instead of priced at its own list rate or reported unpriced."""
+    Go model's cost was silently wrong instead of priced at its own list rate or reported unpriced. The
+    retired Gemini rows are gone now: only Go allowance, local and unpriced bases remain."""
 
     # 2M input of which 1M was cached, 1M output. GLM-5.3-Flash's published rates are
     # 0.15 in / 0.03 cached read / 0.50 out per million (tools/article_model_compare.py PRICES):
@@ -692,37 +680,37 @@ class EstimateCostGoTests(unittest.TestCase):
         self.assertIsNone(detail["usd"])
         self.assertIn("unpriced", detail["note"].lower())
 
-    def test_a_gemini_call_is_still_cash_and_unchanged(self):
+    def test_a_retired_gemini_model_is_unpriced_not_cash(self):
         usage = {"input_tokens": 1_000_000, "output_tokens": 1_000_000, "thinking_tokens": 0}
-        self.assertAlmostEqual(llm_provider.estimate_cost("gemini-3.8-flash", usage), 0.75, places=9)
-        detail = llm_provider.cost_estimate("gemini-3.8-flash", usage)
-        self.assertEqual(detail["basis"], "cash")
-        self.assertAlmostEqual(detail["cash_usd"], 0.75, places=9)
-        self.assertEqual(detail["note"], "")
+        for model in ("gemini-3.8-flash", "gemini-2.5-pro",
+                      "models/gemini-3.8-flash", "google/gemini-2.5-pro"):
+            self.assertIsNone(llm_provider.estimate_cost(model, usage), model)
+            detail = llm_provider.cost_estimate(model, usage)
+            self.assertEqual(detail["basis"], "unpriced", model)
+            self.assertIsNone(detail["usd"])
+            self.assertIsNone(detail["cash_usd"])
+            self.assertIn("unpriced", detail["note"].lower())
+
+    def test_model_prices_holds_only_go_rows(self):
+        self.assertTrue(llm_provider.MODEL_PRICES)
+        self.assertEqual(set(llm_provider.MODEL_PRICES),
+                         {"glm-5.3-flash", "muse-spark-1.3-contributor", "deepseek-v4.1-flash"})
+        for key in llm_provider.MODEL_PRICES:
+            self.assertFalse(key.startswith("gemini"), key)
 
     def test_a_local_model_is_free_by_construction(self):
         self.assertEqual(llm_provider.estimate_cost("ollama/qwen2.5:14b", dict(self.USAGE)), 0.0)
         self.assertEqual(llm_provider.cost_estimate("ollama/qwen2.5:14b", dict(self.USAGE))["basis"],
                          "local")
 
-    def test_a_prefixed_gemini_id_is_cash_not_an_allowance(self):
-        """N5: `models/gemini-…` and `google/gemini-…` are Gemini ids, not Go models."""
-        usage = {"input_tokens": 1_000_000, "output_tokens": 1_000_000, "thinking_tokens": 0}
-        for model in ("models/gemini-3.8-flash", "google/gemini-2.5-pro"):
-            detail = llm_provider.cost_estimate(model, usage)
-            self.assertEqual(detail["basis"], "cash", model)
-            self.assertAlmostEqual(detail["cash_usd"], detail["usd"], places=12)
-            self.assertGreater(detail["usd"], 0.0)
-
     def test_a_longer_model_id_wins_over_its_prefix(self):
-        # "gemini-2.5-flash" is a prefix of nothing here, but a Go id with a suffix must not be
-        # priced by a shorter key that happens to be inside it.
-        self.assertEqual(llm_provider._price_for("gemini-3.8-flash-preview")[0], "gemini-3.8-flash")
+        # a Go id with a suffix must not be priced by a shorter key that happens to be inside it.
+        self.assertEqual(llm_provider._price_for("glm-5.3-flash-preview")[0], "glm-5.3-flash")
 
 
 class GoKeyIsolationTests(unittest.TestCase):
-    """AUDIT R6 F1 and AUDIT_QUEUE_INVENTORY.md R11: a caller's Gemini key can never authenticate, or become
-    the cached credential of, the process's OpenCode Go client, and a bare Go id never resolves to Gemini."""
+    """AUDIT R6 F1 and AUDIT_QUEUE_INVENTORY.md R11: a caller's foreign key can never authenticate, or become
+    the cached credential of, the process's OpenCode Go client; the default is Go and Gemini ids are refused."""
 
     def setUp(self):
         clear_go_client()
@@ -734,15 +722,16 @@ class GoKeyIsolationTests(unittest.TestCase):
         with mock.patch.dict(os.environ, {}, clear=True):
             self.assertEqual(resolve_provider(model="glm-5.3-flash"), "go")
             self.assertEqual(resolve_provider(model="muse-spark-1.3-contributor"), "go")
-            self.assertEqual(resolve_provider(model="gemini-3.8-flash"), "gemini")
-            self.assertEqual(resolve_provider(model="qwen2.5:14b"), "gemini")   # an Ollama tag is not a Go id
+            with self.assertRaises(ValueError):
+                resolve_provider(model="gemini-pro")
+            self.assertEqual(resolve_provider(model="qwen2.5:14b"), "go")    # unnamed default is Go; Ollama is explicit
 
     def test_a_caller_key_never_reaches_go_client(self):
         client = FakeGoClient("go text")
         with mock.patch("newsroom.tool_loop.go_transport.go_client", return_value=client) as built, \
                 mock.patch("newsroom.tool_loop.go_transport.go_api_key", return_value="oc_sk_env"):
             text = generate_text("p", source="agent_memory", model="glm-5.3-flash",
-                                 api_key="GEMINI_KEY", log_tokens=False)
+                                 api_key="caller_key", log_tokens=False)
 
         self.assertEqual(text, "go text")
         built.assert_called_once()               # no key argument: the transport reads OPENCODE_GO_API_KEY itself
@@ -750,12 +739,12 @@ class GoKeyIsolationTests(unittest.TestCase):
         self.assertNotIn("api_key", built.call_args.kwargs)
         self.assertEqual(built.call_args.kwargs.get("label"), "llm_provider")
 
-    def test_a_gemini_key_cannot_stand_in_for_the_go_key(self):
+    def test_a_foreign_key_cannot_stand_in_for_the_go_key(self):
         with mock.patch("google.genai.Client", side_effect=AssertionError("a client was built")) as built, \
                 mock.patch("newsroom.tool_loop.go_transport.go_api_key", return_value=None):
             with self.assertRaises(ValueError) as ctx:
                 generate_text("p", source="agent_memory", model="glm-5.3-flash",
-                              api_key="GEMINI_KEY", log_tokens=False)
+                              api_key="caller_key", log_tokens=False)
 
         self.assertEqual(str(ctx.exception), "OPENCODE_GO_API_KEY is not set")
         built.assert_not_called()
