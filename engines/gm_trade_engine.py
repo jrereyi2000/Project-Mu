@@ -4,7 +4,7 @@ GM trade proposal engine (docs/done/team_management/03_GM_AGENTS_PLAN.md §2.4-2
 Each week the trade window is open (1 <= week <= TRADE_DEADLINE_WEEK in season; the offseason window in
 Phase 7) the engine: expires stale proposals, recomputes direction (at checkpoints) and needs, raises injury
 triggers, works out the week's budget, searches two-team deals, checks legality and both GMs' acceptance, picks
-the best, writes the rationale (template, or Gemini through engines/gm_rationale.py) and stores the proposals.
+the best, writes the rationale (template, or the model on OpenCode Go through engines/gm_rationale.py) and stores the proposals.
 JR approves on #debug, makes the trade by hand in Madden and confirms; nothing here touches Madden (D7).
 
   python3 -m engines.gm_trade_engine [--season 2036] [--week 4] [--dry-run] [--replace] [--no-llm]
@@ -3195,7 +3195,7 @@ def main(argv=None):
     ap.add_argument("--draft-pick", type=int, metavar="OVERALL",
                     help="draft day: the Round 1 pick on the clock (needs draft_picks.overall_pick set)")
     ap.add_argument("--rewrite-rationale", type=int, metavar="ID",
-                    help="write proposal ID's headline and rationale again (Gemini, else the template)")
+                    help="write proposal ID's headline and rationale again (model on OpenCode Go, else the template)")
     ap.add_argument("--recheck-only", action="store_true",
                     help="only the weekly re-check of open proposals (illegal ones expire); nothing else is written")
     ap.add_argument("--simulate-season", action="store_true")

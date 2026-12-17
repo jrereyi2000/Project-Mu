@@ -57,7 +57,7 @@ def season_week(season: Optional[int], week: Optional[int] = None) -> tuple[int,
     return season, (week if week is not None else (cur_week if season == cur_season else 18))
 
 # --- On-demand local beat wakeups (team news pages) ---
-# A team page view starts the local beat swarm in a background thread so the request never waits on Gemini.
+# A team page view starts the local beat swarm in a background thread so the request never waits on the model.
 # One attempt per (team, season, week) every LOCAL_WAKEUP_RETRY_SECONDS: covers the run in progress and
 # stops repeated page views from re-triggering a wakeup that failed. Set NEWSROOM_AUTO_LOCAL_WAKEUP=0 to disable.
 import threading
@@ -3433,7 +3433,7 @@ def trigger_team_wakeup(team_id: int, season: Optional[int] = None, week: Option
     - Wakes up all beat reporters for the team to write localized articles.
     - Wakes up local die-hard fan personas for reaction tweets.
     - Wakes up national pundits if team popularity warrants attention.
-    Runs in parallel across max_workers threads. Only live=true calls Gemini and saves; live=false is a dry run
+    Runs in parallel across max_workers threads. Only live=true calls the writer model (OpenCode Go) and saves; live=false is a dry run
     (prompts are compiled, nothing is written to news_feed).
     """
     season, week = season_week(season, week)

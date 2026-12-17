@@ -17,7 +17,7 @@ class DatabaseHandler:
         row = cur.fetchone()
         if row: return row[0]
 
-        # Then check substring (e.g. if Gemini extracts "San Francisco 49ers" and the DB is just "49ers")
+        # Then check substring (e.g. if a model extracts "San Francisco 49ers" and the DB is just "49ers")
         cur.execute("SELECT id FROM teams WHERE name ILIKE %s OR %s ILIKE '%%' || name || '%%'", (f"%{team_name}%", team_name))
         row = cur.fetchone()
         if row: return row[0]

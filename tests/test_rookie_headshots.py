@@ -137,12 +137,69 @@ class TestRookieHeadshots(unittest.TestCase):
                     player=player,
                     static_dir=self.static_dir,
                     backup_dir=self.backup_dir,
+                    max_retries=1,
                     backend="does-not-exist",
                 )
         msg = str(ctx.exception)
         self.assertIn("Local headshot backend 'does-not-exist'", msg)
         self.assertIn("No paid API fallback", msg)
         self.assertFalse(os.path.exists(os.path.join(self.static_dir, "106.webp")))
+
+    def test_max_retries_is_honoured_with_backoff(self):
+        fake_img = Image.new("RGBA", (1200, 896), (255, 0, 0, 255))
+        mock_rembg_session = mock.MagicMock()
+        player = {
+            "id": 108,
+            "full_name": "Retry Player",
+            "team": "Rams",
+            "position": "QB",
+            "height": "6'2\"",
+            "weight": 215,
+            "age": 22,
+        }
+        with mock.patch(
+            "headshots.rookie_headshots.generate_headshot_bytes",
+            side_effect=[RuntimeError("transient"), _png_bytes()],
+        ) as mock_generate, \
+                mock.patch("headshots.rookie_headshots.time.sleep") as mock_sleep, \
+                mock.patch("headshots.rookie_headshots.get_thread_rembg_session", return_value=mock_rembg_session), \
+                mock.patch("rembg.remove", return_value=fake_img), \
+                mock.patch.dict(os.environ, {"MADDEN_PORTRAITS_DIR": self.dds_dir}):
+            out = rh.generate_player_headshot(
+                player=player,
+                static_dir=self.static_dir,
+                backup_dir=self.backup_dir,
+                max_retries=3,
+            )
+        self.assertEqual(mock_generate.call_count, 2)
+        self.assertEqual(mock_sleep.call_args_list, [mock.call(1.5)])
+        self.assertTrue(os.path.exists(out))
+
+    def test_max_retries_caps_attempts_and_fails_after_last(self):
+        player = {
+            "id": 109,
+            "full_name": "Always Fails",
+            "team": "Rams",
+            "position": "QB",
+            "height": "6'2\"",
+            "weight": 215,
+            "age": 22,
+        }
+        with mock.patch(
+            "headshots.rookie_headshots.generate_headshot_bytes",
+            side_effect=RuntimeError("comfyui down"),
+        ) as mock_generate, \
+                mock.patch("headshots.rookie_headshots.time.sleep") as mock_sleep:
+            with self.assertRaisesRegex(RuntimeError, "comfyui down"):
+                rh.generate_player_headshot(
+                    player=player,
+                    static_dir=self.static_dir,
+                    backup_dir=self.backup_dir,
+                    max_retries=2,
+                )
+        self.assertEqual(mock_generate.call_count, 2)
+        self.assertEqual(mock_sleep.call_args_list, [mock.call(1.5)])
+        self.assertFalse(os.path.exists(os.path.join(self.static_dir, "109.webp")))
 
     def test_no_gemini_api_seams(self):
         source = Path(rh.__file__).read_text(encoding="utf-8")

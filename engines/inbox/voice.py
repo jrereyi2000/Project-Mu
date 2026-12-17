@@ -97,8 +97,9 @@ def default_llm():
     still owed, ``GLM_UNIFICATION_MEASUREMENTS.md`` §8). Its id decides the provider through the same rule as the
     other text sites (``newsroom.agent_memory.model_provider``), so the Go default reaches OpenCode Go without also
     setting ``LLM_PROVIDER_INBOX``; ``LLM_PROVIDER_INBOX`` still wins over the id, and ``LLM_PROVIDER_INBOX=gemini``
-    keeps a Gemini route. A Go call held to the 10.0 s budget that fails (including a Go allowance answer) falls
-    back to the kind's template in ``call_with_budget``.
+    is refused by the retired-API guard, so no model is built and this returns ``None`` (the inbox falls back to
+    templates). A Go call held to the 10.0 s budget that fails (including a Go allowance answer) falls back to the
+    kind's template in ``call_with_budget``.
     """
     if os.environ.get("MU_INBOX_LLM", "1").strip() == "0":
         return None

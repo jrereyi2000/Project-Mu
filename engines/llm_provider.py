@@ -35,7 +35,13 @@ from typing import Any, Optional, Tuple, Union
 import requests
 
 from db.llm_usage import log_usage, normalize_model_name, UsageMeter
-from engines.llm_config import DEFAULT_MODEL, GO_MODEL_FALLBACK, make_content_config, resolve_thinking_level
+from engines.llm_config import (
+    DEFAULT_MODEL,
+    GO_MODEL_FALLBACK,
+    is_retired_gemini_id,
+    make_content_config,
+    resolve_thinking_level,
+)
 
 DEFAULT_OLLAMA_MODEL = "qwen2.5:14b"
 DEFAULT_OLLAMA_HOST = "localhost"
@@ -238,7 +244,6 @@ def get_ollama_base_url() -> str:
 GO_PROVIDER = "go"
 OLLAMA_PROVIDER = "ollama"
 SUPPORTED_PROVIDERS = (GO_PROVIDER, OLLAMA_PROVIDER)
-_GEMINI_MODEL_PREFIXES = ("gemini:", "gemini/", "gemini-", "models/gemini", "google/gemini")
 
 
 def _reject_gemini_retired(what: str, value: str) -> None:
@@ -249,8 +254,8 @@ def _reject_gemini_retired(what: str, value: str) -> None:
 
 
 def _model_looks_gemini(model: Optional[str]) -> bool:
-    m = (model or "").strip().lower()
-    return bool(m) and m.startswith(_GEMINI_MODEL_PREFIXES)
+    """True for a retired Gemini id, including `models/gemini-*` and provider-tagged forms."""
+    return is_retired_gemini_id(model)
 
 
 def resolve_provider(
@@ -332,8 +337,6 @@ def resolve_model(
         _reject_gemini_retired("provider", provider or "")
     if prov not in SUPPORTED_PROVIDERS:
         raise ValueError(f"unsupported LLM provider {provider!r}; use 'go' or 'ollama'")
-    if model and _model_looks_gemini(model):
-        _reject_gemini_retired("model", model)
 
     clean = model
     explicit = False
@@ -345,6 +348,8 @@ def resolve_model(
         elif clean.startswith(("go:", "go/")):
             clean = clean[3:]
             explicit = True
+    if clean and _model_looks_gemini(clean):
+        _reject_gemini_retired("model", model)
 
     # The unmade choice: the id a site carries because it is the module default, not because a caller named it.
     unnamed = bool(clean) and not explicit and clean.strip().lower() == GO_MODEL_FALLBACK.lower()

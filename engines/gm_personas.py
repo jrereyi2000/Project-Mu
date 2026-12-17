@@ -3,7 +3,7 @@ GM personas (docs/done/team_management/03_GM_AGENTS_PLAN.md §2.1, Phase 1; PROJ
 
 One invented GM per team, stable across seasons: traits are deterministic (random.Random(sha256("gm:" + abbr)))
 and stratified across the league, so there are always 6-10 aggressive GMs (>= 0.65) and 6-10 passive ones
-(<= 0.35). Name, bio and voice come from one Gemini call per GM through the engines.gm_llm seam, with a seeded
+(<= 0.35). Name, bio and voice come from one model call per GM through the engines.gm_llm seam, with a seeded
 name-pool template as the fallback (and whenever the model's answer fails validation). Every GM also carries a
 speech card (`gm_profiles.voice_card`, engines/gm_voices.py): the authored 2026 card, else the model's card, else
 the deterministic trait template, so a hire is never voiceless. Seeding also creates the season's gm_team_seasons

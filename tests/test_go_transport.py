@@ -60,10 +60,14 @@ def test_session_id_is_unique_per_process_and_time(monkeypatch):
 
 def test_is_go_model_rejects_gemini_ids(monkeypatch):
     transport = _reload(monkeypatch, key="oc_sk_test")
-    for model in ("muse-spark-1.3-contributor", "glm-5.3-flash", "deepseek-v4.1-flash", "kimi-k3"):
+    for model in ("muse-spark-1.3-contributor", "glm-5.3-flash", "deepseek-v4.1-flash", "kimi-k3",
+                  "gemma4:12b"):
         assert transport.is_go_model(model) is True, model
     for model in ("gemini-3.8-flash", "gemini-2.5-pro", "gemini-embedding-001",
-                  "gemini:3.8", "gemini/4-argon", ""):
+                  "gemini:3.8", "gemini/4-argon", "",
+                  "models/gemini-x", "google/gemini-2.5-pro",
+                  "go:gemini-3.8-flash", "go/gemini-3.8-flash",
+                  "ollama:gemini-3.8-flash", "ollama/gemini-3.8-flash"):
         assert transport.is_go_model(model) is False, model
 
 
@@ -336,7 +340,8 @@ def test_client_for_model_is_go_only_and_never_builds_a_google_client(monkeypatc
         raise AssertionError("a Google-endpoint genai.Client was constructed")
 
     monkeypatch.setattr(genai, "Client", fail)
-    for model in ("gemini-3.8-flash", "gemini:3.8", ""):
+    for model in ("gemini-3.8-flash", "gemini:3.8", "",
+                  "models/gemini-x", "google/gemini-2.5-pro", "go:gemini-3.8-flash"):
         with pytest.raises(ValueError, match="Unsupported model"):
             transport.client_for_model(model, api_key="gem-key", go_key="oc_sk_x")
 

@@ -12,6 +12,7 @@ import io
 import os
 import sys
 import threading
+import time
 from typing import Any, Dict, List, Optional, Tuple
 
 from PIL import Image
@@ -122,7 +123,9 @@ def generate_player_headshot(
 ) -> str:
     """Generate, segment, and persist a single player headshot through the local generator.
 
-    Returns the absolute path to static/players/{player_id}.webp.
+    `max_retries` bounds the total generation attempts (default 3) with the old Gemini path's
+    exponential backoff (1.5 s, 3 s, ...) between attempts. Returns the absolute path to
+    static/players/{player_id}.webp.
     """
     pid = player["id"]
     out_path = os.path.join(static_dir, f"{pid}.webp")
@@ -150,15 +153,24 @@ def generate_player_headshot(
     for k, val in v.items():
         prompt = prompt.replace("{" + k + "}", val)
 
-    try:
-        img_bytes = generate_headshot_bytes(
-            prompt=prompt,
-            ref_image=ref_image_bytes,
-            backend=backend,
-            config=build_donor_config(team, weight),
-        )
-    except Exception as e:
-        raise RuntimeError(f"Failed to generate headshot for {name} (ID {pid}): {e}") from e
+    attempts = max(1, int(max_retries or 1))
+    last_err: Optional[Exception] = None
+    img_bytes: Optional[bytes] = None
+    for attempt in range(attempts):
+        try:
+            img_bytes = generate_headshot_bytes(
+                prompt=prompt,
+                ref_image=ref_image_bytes,
+                backend=backend,
+                config=build_donor_config(team, weight),
+            )
+            break
+        except Exception as e:
+            last_err = e
+            if attempt + 1 < attempts:
+                time.sleep(2 ** attempt * 1.5)
+    if img_bytes is None:
+        raise RuntimeError(f"Failed to generate headshot for {name} (ID {pid}): {last_err}") from last_err
 
     raw_img = Image.open(io.BytesIO(img_bytes))
     import rembg

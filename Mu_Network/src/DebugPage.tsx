@@ -1096,7 +1096,7 @@ function Control({ token, data, reload }: { token: string; data: DebugState | nu
             <span className="text-[length:var(--fs-10)] font-mono text-[var(--text-muted)]">AI Editorial Desk</span>
           </div>
           <p className="text-xs text-[var(--gray-600)] mb-3">
-            Give a story prompt or topic. Step 1 uses Gemini to classify the angle and assign an appropriate writer. Step 2 lets you review or adjust parameters before dispatching the ReAct swarm.
+            Give a story prompt or topic. Step 1 uses the model (OpenCode Go) to classify the angle and assign an appropriate writer. Step 2 lets you review or adjust parameters before dispatching the ReAct swarm.
           </p>
 
           {!customPlan ? (
@@ -1138,7 +1138,7 @@ function Control({ token, data, reload }: { token: string; data: DebugState | nu
                 disabled={analyzing || busy || !token || !promptText.trim()}
                 onClick={handleAnalyzePrompt}
               >
-                {analyzing ? "Analyzing Prompt with Gemini…" : "Step 1: Analyze Prompt & Plan"}
+                {analyzing ? "Analyzing Prompt with the model…" : "Step 1: Analyze Prompt & Plan"}
               </button>
             </div>
           ) : (

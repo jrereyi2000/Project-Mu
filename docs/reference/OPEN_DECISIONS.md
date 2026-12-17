@@ -702,7 +702,7 @@ the real press path.
 
 ### D34 · Voice vendor — does Gemini 3.8 TTS replace Kokoro for the named cast?
 **⚠️ SUPERSEDED / RETIRED 2026-12-16 (D49, Q4 = A):** the Gemini Developer API and paid Gemini TTS are retired, and
-`tools/voice_cast/` with its five tests was deleted (U7). Everything below is kept as dated history of the 2026-11-19
+`tools/voice_cast/` with its seven tests was deleted (U7). Everything below is kept as dated history of the 2026-11-19
 decision and its measurements; local Kokoro remains the future local voice route.
 **DECIDED 2026-11-19 (JR: "Gemini wins").** **Gemini 3.8 TTS is the voice layer for the ~64 named cast** — 32 GMs, 32
 owners, and the media/writer voices — superseding D31's Kokoro-native route **for those voices**. For the **players**
@@ -1070,7 +1070,7 @@ The inventory is `docs/reference/GEMINI_API_RETIREMENT_AUDIT.md` and the build p
   alternatives; never paid Gemini/OpenAI API keys or tokens. Draft-class base heads come from CFB 27 players, so draft
   headshots may be generated ahead of the canonical Madden franchise; canonical cast uses its approved appearance sheets.
   `nano-banana-3` stays Antigravity subscription provenance.
-- **Q4 = A (`voice_cast` retired):** `tools/voice_cast/` and its five tests are retired/deleted; D34 (Gemini 3.8 TTS for
+- **Q4 = A (`voice_cast` retired):** `tools/voice_cast/` and its seven tests are retired/deleted; D34 (Gemini 3.8 TTS for
   the named cast) is superseded/retired; local Kokoro remains the future local voice route. Git-ignored `data/voice_cast/`
   artifacts are left untouched (no automatic delete).
 - **Q5 = A (docs/history policy):** eliminate Gemini Developer API references from active code/config/spec/README/env/tests/

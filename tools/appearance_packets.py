@@ -12,14 +12,14 @@ the exact steps. ``index.csv`` lists every pending job.
 After a run, save the result as ``save_as``, drop it in
 ``appearances/_drops/`` and run::
 
-    python3 -m tools.appearance_packets ingest
+    python3 -m tools.appearance_packets ingest --route comfyui
 
 which verifies the PNG, moves it to the canonical output path, records the
-provenance entry and refreshes the preview.
+provenance entry with the actual route/model and refreshes the preview.
 
 Usage:
     python3 -m tools.appearance_packets build [--character SLUG]
-    python3 -m tools.appearance_packets ingest [--dir PATH]
+    python3 -m tools.appearance_packets ingest [--dir PATH] [--route {comfyui,agy,codex}] [--model MODEL]
     python3 -m tools.appearance_packets status
 """
 
@@ -96,7 +96,7 @@ def build(character: str | None = None) -> int:
             f"3. Run once and save the result.\n"
             f"4. Name the result `{save_as}`.\n"
             f"5. Drop it in `{DROPS.relative_to(ROOT)}/`.\n"
-            f"6. Run `python3 -m tools.appearance_packets ingest`.\n"
+            f"6. Run `python3 -m tools.appearance_packets ingest --route <comfyui|agy|codex>`.\n"
         )
         rows.append(
             {
@@ -190,7 +190,12 @@ def match(name: str, jobs: list[dict]) -> dict | None:
     return None
 
 
-def ingest(directory: Path) -> int:
+def ingest(directory: Path, route: str = "comfyui", model: str | None = None) -> int:
+    route = (route or "").strip().lower()
+    if route not in cs.ROUTE_MODELS:
+        known = ", ".join(sorted(cs.ROUTE_MODELS))
+        raise SystemExit(f"unknown ingest route {route!r}; choose one of: {known}")
+    model = model or cs.ROUTE_MODELS[route]
     jobs = [job for manifest in cs.manifests() for job in cs.jobs_for(manifest)]
     if not directory.exists():
         print(f"no drop folder: {directory}")
@@ -218,7 +223,7 @@ def ingest(directory: Path) -> int:
         slug, name = job["id"].split("/", 1)
         subprocess.run(
             [sys.executable, "-m", "tools.character_sheets", "record",
-             "--character", slug, "--job", name, "--run", "web"],
+             "--character", slug, "--job", name, "--run", route, "--model", model],
             cwd=ROOT, stdout=subprocess.DEVNULL, check=False,
         )
         try:
@@ -252,6 +257,10 @@ def main(argv=None) -> int:
     build_p.add_argument("--zip", action="store_true")
     ingest_p = sub.add_parser("ingest")
     ingest_p.add_argument("--dir", default=str(DROPS))
+    ingest_p.add_argument("--route", choices=tuple(cs.ROUTE_MODELS), default="comfyui",
+                          help="where the images were made (default comfyui; agy/Codex subscription sessions)")
+    ingest_p.add_argument("--model", default=None,
+                          help="override the route's provenance model (default: local-comfyui-edit/nano-banana-3/codex-image)")
     sub.add_parser("status")
     args = parser.parse_args(argv)
     if args.command == "build":
@@ -261,7 +270,7 @@ def main(argv=None) -> int:
         print(f"{count} packet(s) in {PACKETS}")
         return 0
     if args.command == "ingest":
-        return ingest(Path(args.dir))
+        return ingest(Path(args.dir), route=args.route, model=args.model)
     return status()
 
 

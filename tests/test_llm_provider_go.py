@@ -186,6 +186,11 @@ class GoModelResolutionTests(unittest.TestCase):
                 resolve_model("go", "press", model="gemini-pro")
             with self.assertRaises(ValueError):
                 resolve_model("gemini", "press")
+            for model in ("models/gemini-x", "google/gemini-2.5-pro",
+                          "go:gemini-3.8-flash", "go/gemini-3.8-flash",
+                          "ollama:gemini-3.8-flash", "ollama/gemini-3.8-flash"):
+                with self.assertRaises(ValueError, msg=model):
+                    resolve_model("go", "press", model=model)
 
     def test_existing_model_resolution_unchanged(self):
         with mock.patch.dict(os.environ, {}, clear=True):
@@ -623,6 +628,29 @@ class GeminiRefusalTests(unittest.TestCase):
                 with self.assertRaises(ValueError, msg=key):
                     make_llm("inbox", model="glm-5.3-flash", client=mock.MagicMock())
             built.assert_not_called()
+
+    def test_tagged_gemini_ids_are_refused_by_both_resolvers(self):
+        with mock.patch.dict(os.environ, {}, clear=True):
+            for model in ("models/gemini-x", "google/gemini-2.5-pro",
+                          "go:gemini-3.8-flash", "ollama:gemini-3.8-flash"):
+                with self.assertRaises(ValueError, msg=model):
+                    resolve_provider("press", model=model)
+            with self.assertRaisesRegex(ValueError, "Gemini API is retired"):
+                resolve_provider("press", model="ollama:gemini-3.8-flash")
+            with self.assertRaisesRegex(ValueError, "Gemini API is retired"):
+                resolve_model("go", "press", model="go:gemini-3.8-flash")
+
+    def test_shared_gemini_id_predicate_covers_all_forms_but_keeps_gemma(self):
+        from engines.llm_config import is_retired_gemini_id
+
+        for model in ("gemini-x", "gemini/3", "gemini:3", "models/gemini-x",
+                      "google/gemini-2.5-pro", "go:gemini-3.8-flash",
+                      "go/gemini-3.8-flash", "ollama:gemini-3.8-flash",
+                      "ollama/gemini-3.8-flash", "  GO:models/gemini-x  "):
+            self.assertTrue(is_retired_gemini_id(model), model)
+        for model in ("", None, "glm-5.3-flash", "go:glm-5.3-flash",
+                      "gemma4:12b", "ollama:gemma4:12b", "gemma:7b"):
+            self.assertFalse(is_retired_gemini_id(model), model)
 
 
 class GoDefaultsTests(unittest.TestCase):

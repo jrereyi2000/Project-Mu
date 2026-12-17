@@ -35,14 +35,16 @@ import time
 from datetime import datetime, timezone
 from urllib.parse import unquote
 
+from engines.llm_config import is_retired_gemini_id
+
 GO_GOOGLE_BASE_URL = "https://opencode.ai/inference/go/google"
 GO_KEY_ENV = "OPENCODE_GO_API_KEY"
 SESSION_ENV = "MU_GO_SESSION"
 
 # Rejection guard: Gemini-family ids are never Go ids and must never reach Go's endpoint or a
-# Google endpoint (the Gemini Developer API is retired, 2026-12-16). Every other non-empty id
-# is served by OpenCode Go; the comparison and any later switch share this rule.
-_NON_GO_PREFIXES = ("gemini-", "gemini/", "gemini:")
+# Google endpoint (the Gemini Developer API is retired, 2026-12-16). The shared predicate in
+# engines.llm_config also catches provider-tagged forms (`go:gemini-*`, `models/gemini-*`,
+# `google/gemini-*`). Every other non-empty id is served by OpenCode Go.
 
 
 def _env(name: str) -> str | None:
@@ -70,13 +72,13 @@ def go_session_id(prefix: str = "mu-compare") -> str:
 def is_go_model(model: str) -> bool:
     """True when `model` is an OpenCode Go model id.
 
-    Empty ids and the retired Gemini-family prefixes (`gemini-`, `gemini/`, `gemini:`) are
-    rejected, so no Gemini id can be sent to Go or to Google's endpoint.
+    Empty ids and every retired Gemini id (bare `gemini-*`/`gemini/`/`gemini:`/`gemini-*`,
+    `models/gemini-*`, `google/gemini-*`, and `go:`/`ollama:`-tagged forms) are rejected by
+    the shared predicate, so no Gemini id can be sent to Go or to Google's endpoint.
     """
-    m = (model or "").strip().lower()
-    if not m:
+    if not (model or "").strip():
         return False
-    return not m.startswith(_NON_GO_PREFIXES)
+    return not is_retired_gemini_id(model)
 
 
 def go_client(api_key: str | None = None, session: str | None = None, label: str = ""):

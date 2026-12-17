@@ -8,7 +8,7 @@ Usage:
     python3 -m tools.character_sheets plan [--character SLUG] [--json]
     python3 -m tools.character_sheets status [--character SLUG] [--json]
     python3 -m tools.character_sheets verify [--character SLUG]
-    python3 -m tools.character_sheets record --character SLUG --job JOB --run LABEL
+    python3 -m tools.character_sheets record --character SLUG --job JOB --run LABEL --model MODEL
 """
 
 from __future__ import annotations
@@ -37,6 +37,15 @@ TEAM_FOLDER = {
     "Panthers": "panthers",
 }
 REF_EXTS = ("png", "jpeg", "jpg", "webp")
+
+# Provenance model per ingestion route (F4, 2026-12-16): ComfyUI is the primary local route;
+# `nano-banana-3` is Antigravity subscription provenance and `codex-image` the Codex subscription
+# route. Existing status.json entries are historical provenance and are never rewritten.
+ROUTE_MODELS = {
+    "comfyui": "local-comfyui-edit",
+    "agy": "nano-banana-3",
+    "codex": "codex-image",
+}
 
 # Stages whose masters carry an alpha channel (transparent background).
 TRANSPARENT_STAGES = {
@@ -305,6 +314,10 @@ def display_path(path: str) -> str:
 
 
 def cmd_record(args) -> int:
+    model = args.model or ROUTE_MODELS.get(args.run.strip().lower())
+    if not model:
+        known = ", ".join(sorted(ROUTE_MODELS))
+        raise SystemExit(f"record needs --model for run {args.run!r} (known routes: {known})")
     manifest = manifests(args.character)[0]
     matches = [j for j in jobs_for(manifest) if j["id"] == f"{args.character}/{args.job}"]
     if not matches:
@@ -321,7 +334,7 @@ def cmd_record(args) -> int:
         "output_sha256": sha256(output),
         "inputs": {display_path(p): sha256(Path(p)) for p in job["inputs"] if Path(p).exists()},
         "prompt_sha256": hashlib.sha256(job["prompt"].encode()).hexdigest(),
-        "model": args.model,
+        "model": model,
         "run": args.run,
         "recorded_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
     }
@@ -352,7 +365,8 @@ def main(argv=None) -> int:
     record.add_argument("--character", required=True)
     record.add_argument("--job", required=True)
     record.add_argument("--run", required=True)
-    record.add_argument("--model", default="nano-banana-3")
+    record.add_argument("--model", default=None,
+                        help="provenance model (default: from --run for comfyui/agy/codex; required otherwise)")
     record.set_defaults(func=cmd_record)
 
     args = parser.parse_args(argv)

@@ -614,7 +614,7 @@ def run(cur, draft_season, step, dry_run=False, replace=False, log=print, extras
         from engines.scouting_narrative import write_notes
         n = write_notes(out, llm, log=log)
         if n:
-            log(f"  scouting notes: {n} written by Gemini")
+            log(f"  scouting notes: {n} written by the model (OpenCode Go)")
     if dry_run:
         report(out, step, log)
         log("  dry run: nothing written")

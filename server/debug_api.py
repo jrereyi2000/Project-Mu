@@ -353,8 +353,8 @@ class NoteIn(BaseModel):
 
 
 def _negotiation(action, *args, llm=False):
-    """Run a gm_negotiation action in one DB transaction (tuple rows); the GM's replies through Gemini
-    (label gm_negotiation) when llm, else templates. FrontOfficeError -> HTTP error."""
+    """Run a gm_negotiation action in one DB transaction (tuple rows); the GM's replies through the model
+    (OpenCode Go, label gm_negotiation) when llm, else templates. FrontOfficeError -> HTTP error."""
     from psycopg.rows import tuple_row
     from engines import gm_negotiation as gn
     from engines.front_office import FrontOfficeError

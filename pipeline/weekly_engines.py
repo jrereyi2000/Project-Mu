@@ -256,8 +256,8 @@ def record_gm_week_run(season, week, proposals, status, detail=None, log=log):
 
 def step_gm(season, next_stage=False):
     """GM trade proposals (team management step 3, engines/gm_trade_engine.py) for league_state's week, after the
-    engines and before articles. Optional: a failure only logs a warning and the run goes on. Backfills Gemini
-    bios for GMs still on the template first. Returns the number of new proposals.
+    engines and before articles. Optional: a failure only logs a warning and the run goes on. Backfills model
+    (OpenCode Go) bios for GMs still on the template first. Returns the number of new proposals.
 
     The offseason's five stages are NOT this caller's job (M-3299): this runs only in a weekly/playoff run, and an
     offseason ingest is neither, so `pipeline.league_office.run` runs the stage each offseason stop closes out
@@ -315,7 +315,7 @@ def step_gm(season, next_stage=False):
             if bio_llm is not None:
                 n = backfill_bios(cur, season, bio_llm, log=log)
                 if n:
-                    log(f"  GM bios: {n} written by Gemini")
+                    log(f"  GM bios: {n} written by the model (OpenCode Go)")
                 flush(bio_llm)
             if stage is not None:
                 # The manual next-stage paths run the stage's whole pass budget, exactly as the league office's own

@@ -47,6 +47,7 @@ ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT_DIR not in sys.path:
     sys.path.insert(0, ROOT_DIR)
 
+from engines.llm_config import is_retired_gemini_id
 from engines.llm_provider import estimate_cost, generate_text, normalize_model_name
 
 TASKS = [
@@ -970,18 +971,14 @@ def extract_task_inputs(task: str, season: int, week: int, limit: int = 5) -> Li
 # Evaluation Execution Loop
 # ---------------------------------------------------------------------------
 
-# The retired Gemini API ids this harness refuses: an unprefixed Go/Ollama comparison must never
-# turn a gemini-* spec into a provider call.
-_RETIRED_GEMINI_PREFIXES = ("gemini-", "gemini/", "gemini:", "models/gemini", "google/gemini")
-
-
 def parse_model_spec(spec: str, ollama_timeout: float = DEFAULT_OLLAMA_TIMEOUT,
                      num_ctx: int = DEFAULT_NUM_CTX) -> Tuple[str, Optional[dict]]:
     """'ollama:gemma4:12b@nothink' -> ('ollama:gemma4:12b', {think: False, num_ctx, timeout}).
     OpenCode Go and unprefixed Go specs pass through unchanged ('glm-5.3-flash:low' keeps its
-    thinking level). A retired `gemini-*` id is refused with a clear ValueError."""
+    thinking level). A retired `gemini-*` id (including `models/gemini-*`, `google/gemini-*`,
+    and provider-tagged forms) is refused with a clear ValueError."""
     model, _, flag = spec.partition("@")
-    if (model or "").strip().lower().startswith(_RETIRED_GEMINI_PREFIXES):
+    if is_retired_gemini_id(model):
         raise ValueError(f"Gemini API is retired ({spec!r}); use an OpenCode Go or ollama: model")
     if not model.startswith(("ollama:", "ollama/")):
         return spec, None

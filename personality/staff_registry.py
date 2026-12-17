@@ -63,7 +63,7 @@ ROLES = ('coach', 'owner', 'gm')
 COACH_SOURCE = 'engines/coaching_carousel.py'
 GM_SOURCE = 'engines/gm_personas.py'
 OWNER_SOURCE = 'newsroom/config/owner_personas/'
-# How a GM's name was chosen, from gm_profiles.bio_source (engines/gm_personas.py: one Gemini call per GM, with the
+# How a GM's name was chosen, from gm_profiles.bio_source (engines/gm_personas.py: one model call per GM, with the
 # seeded name pool as its fallback; a template row never consulted the model).
 NAME_SOURCES = {
     'LLM': 'engines.gm_llm model call, with the seeded name pool as its fallback when the answer fails validation',

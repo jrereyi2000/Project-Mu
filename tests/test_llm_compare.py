@@ -149,7 +149,7 @@ class TestDatabaseAndModelSpecs:
 
     @pytest.mark.parametrize("spec", [
         "gemini-3.8-flash:low", "gemini-3.5-flash-lite", "models/gemini-3.8-flash", "google/gemini-2.5-pro",
-        "gemini:gemini-3.8-flash",
+        "gemini:gemini-3.8-flash", "go:gemini-3.8-flash", "ollama:gemini-3.8-flash",
     ])
     def test_parse_model_spec_refuses_retired_gemini_ids(self, spec):
         with pytest.raises(ValueError, match="retired"):

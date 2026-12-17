@@ -17,6 +17,28 @@ from typing import Any, Optional, Tuple
 GO_MODEL_FALLBACK = "glm-5.3-flash"
 DEFAULT_MODEL = os.environ.get("MU_GO_TEXT_MODEL") or GO_MODEL_FALLBACK
 
+# The retired Gemini Developer API model-id prefixes (JR, 2026-12-16). One shared predicate refuses them
+# everywhere — go_transport.is_go_model, engines.llm_provider.resolve_provider/resolve_model and
+# tools.llm_compare.parse_model_spec — with or without an explicit `go:`/`go/`/`ollama:`/`ollama/` tag.
+# `gemini-4-*` Antigravity ids are not Go/Ollama model ids either; `gemma*` local Ollama tags stay allowed.
+RETIRED_GEMINI_ID_PREFIXES = ("gemini-", "gemini/", "gemini:", "models/gemini", "google/gemini")
+_PROVIDER_MODEL_PREFIXES = ("go:", "go/", "ollama:", "ollama/")
+
+
+def strip_provider_prefix(model: Optional[str]) -> str:
+    """Lower-cased model id without a leading `go:`/`go/`/`ollama:`/`ollama/` provider tag."""
+    m = (model or "").strip().lower()
+    for prefix in _PROVIDER_MODEL_PREFIXES:
+        if m.startswith(prefix):
+            return m[len(prefix):].strip()
+    return m
+
+
+def is_retired_gemini_id(model: Optional[str]) -> bool:
+    """True when `model` names a retired Gemini API id, ignoring an explicit provider prefix."""
+    m = strip_provider_prefix(model)
+    return bool(m) and m.startswith(RETIRED_GEMINI_ID_PREFIXES)
+
 # Default thinking level for short calls
 DEFAULT_SHORT_CALL_THINKING = "low"
 

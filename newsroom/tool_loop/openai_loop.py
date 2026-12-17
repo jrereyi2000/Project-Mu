@@ -215,7 +215,7 @@ def build_default_client(provider: str, max_retries: Optional[int] = None) -> An
     """Create an OpenAI SDK client pointed at the given provider's endpoint.
 
     ``max_retries=None`` keeps the SDK default; pass ``0`` for a single attempt,
-    matching the pilot's Gemini retry policy. Go-billed providers also send the
+    matching the pilot's single-attempt policy. Go-billed providers also send the
     ``x-opencode-session`` header; every other provider is built exactly as before.
     """
     base_url, api_key = resolve_endpoint(provider)

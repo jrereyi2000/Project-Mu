@@ -108,9 +108,10 @@ Team tokens follow the reference folder: `panthers`, `ulm`, `oregon`, `osu`,
 `python3 -m tools.character_sheets plan [--character SLUG] [--json]` prints the
 dependency-resolved jobs (done / ready / blocked, rendered prompt, inputs,
 output). `status` shows the table. `verify` checks files and transparency.
-`record --character SLUG --job JOB_ID --run LABEL` writes the `status.json`
-provenance entry after a run. The tool is read-only over the tree except for
-`record`.
+`record --character SLUG --job JOB_ID --run LABEL --model MODEL` writes the
+`status.json` provenance entry after a run (`--model` defaults from `--run` for
+`comfyui` = `local-comfyui-edit`, `agy` = `nano-banana-3`, `codex` =
+`codex-image`). The tool is read-only over the tree except for `record`.
 
 ## Local / subscription appearance packets
 
@@ -122,9 +123,9 @@ offline locally in ComfyUI (primary) or in an offline subscription image session
 canonical hashes and statuses are not rewritten.
 
 ```
-python3 -m tools.appearance_packets build --zip   # per-job folders + index.csv + per-character zips
-python3 -m tools.appearance_packets status        # pending jobs
-python3 -m tools.appearance_packets ingest        # take results from _drops/
+python3 -m tools.appearance_packets build --zip          # per-job folders + index.csv + per-character zips
+python3 -m tools.appearance_packets status               # pending jobs
+python3 -m tools.appearance_packets ingest --route comfyui  # take results from _drops/ (route: comfyui|agy|codex)
 ```
 
 Each packet folder holds `01_…`, `02_…` in order, `prompt.txt`, `save_as.txt`
