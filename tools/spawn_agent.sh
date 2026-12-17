@@ -3,7 +3,7 @@
 # Any agent, or JR, may run it. It only ever OPENS a new window; it never types into an existing one
 # (agents must never `tmux send-keys` into another agent's window).
 #
-#   tools/spawn_agent.sh [--dry-run] <label> <claude|opus|claude-personal|opus-personal|claude-auto|opus-auto|deepseek|muse|codex|argon|hydrogen|neon|argon2|hydrogen2|neon2> [prompt]
+#   tools/spawn_agent.sh [--dry-run] <label> <claude|opus|claude-personal|opus-personal|claude-auto|opus-auto|deepseek|deepseek-u|muse|codex|argon|hydrogen|neon|argon2|hydrogen2|neon2> [prompt]
 #   e.g. tools/spawn_agent.sh builder-2 opus "/builder"
 #        tools/spawn_agent.sh gm-hiring codex "Pick up the HANDOFF addressed to gm-hiring on the board."
 #
@@ -74,7 +74,7 @@ caller_is_deepseek() {
   local cls
   cls="$(printf '%s' "${MU_AGENT_CLASS:-}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')"
   if [ -n "$cls" ]; then
-    [ "$cls" = deepseek ]
+    [ "$cls" = deepseek ] || [ "$cls" = deepseek-u ]
     return
   fi
   if [[ "${MU_AGENT_MODEL:-}" == deepseek-* ]] ||
@@ -90,7 +90,7 @@ caller_is_deepseek() {
 
 dry=0
 if [ "${1:-}" = "--dry-run" ]; then dry=1; shift; fi
-usage="usage: spawn_agent.sh [--dry-run] <label> <claude|opus|claude-personal|opus-personal|claude-auto|opus-auto|deepseek|muse|codex|argon|hydrogen|neon|argon2|hydrogen2|neon2> [prompt]"
+usage="usage: spawn_agent.sh [--dry-run] <label> <claude|opus|claude-personal|opus-personal|claude-auto|opus-auto|deepseek|deepseek-u|muse|codex|argon|hydrogen|neon|argon2|hydrogen2|neon2> [prompt]"
 label="${1:?$usage}"
 agent="${2:?$usage}"
 prompt="${3:-}"
@@ -136,6 +136,7 @@ case "$agent" in
                      cmd=(claude --model "$model" --effort medium "$prompt")
                    fi ;;
   deepseek)        model=""; cmd=("$here/opencode_session.sh" --prompt "$prompt") ;;
+  deepseek-u)      model=""; cmd=("$here/venice_session.sh" --prompt "$prompt") ;;
   muse)            model=""; cmd=("$here/muse_session.sh" --prompt "$prompt") ;;
   codex)           model="${MU_CODEX_MODEL:-gpt-6.2-sol}"; cmd=(codex "$prompt") ;;
   argon)           model="${MU_ARGON_MODEL:-gemini-4-argon-medium}"; cmd=(agy --model "$model" -i "$prompt") ;;
@@ -152,7 +153,7 @@ case "$agent" in
   neon2)           model="${MU_NEON2_MODEL:-gemini-4-neon-high}"
                    model="${model//gemini-4-neon2/gemini-4-neon}"
                    cmd=(agy2 --model "$model" -i "$prompt") ;;
-  *) echo "spawn_agent: unknown agent '$agent' (claude, opus, claude-personal, opus-personal, claude-auto, opus-auto, deepseek, muse, codex, argon, hydrogen, neon, argon2, hydrogen2, neon2)" >&2; exit 2 ;;
+  *) echo "spawn_agent: unknown agent '$agent' (claude, opus, claude-personal, opus-personal, claude-auto, opus-auto, deepseek, deepseek-u, muse, codex, argon, hydrogen, neon, argon2, hydrogen2, neon2)" >&2; exit 2 ;;
 esac
 
 # The route marker the switchboard reads. deepseek and muse set it inside their own wrappers.
@@ -170,7 +171,7 @@ if [ ${#env_args[@]} -gt 0 ]; then
 fi
 
 case "$agent" in
-  deepseek)
+  deepseek|deepseek-u)
     if [ "${MU_ALLOW_DEEPSEEK_SPAWN:-0}" != "1" ] && caller_is_deepseek; then
       echo "spawn_agent: a DeepSeek-routed session may spawn another DeepSeek session for a hand-off or successor (JR's standing rule, CLAUDE.md)." >&2
       echo "Rerun with MU_ALLOW_DEEPSEEK_SPAWN=1, after saying why on the board and giving the new label." >&2
@@ -203,6 +204,7 @@ fi
 # no window name to collide with. The wrapper mints/pins the session and prints its id.
 case "$agent" in
   deepseek) shared_wrapper="$here/opencode_session.sh" ;;
+  deepseek-u) shared_wrapper="$here/venice_session.sh" ;;
   muse)     shared_wrapper="$here/muse_session.sh" ;;
   *)        shared_wrapper="" ;;
 esac

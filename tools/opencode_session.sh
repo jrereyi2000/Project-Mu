@@ -47,9 +47,9 @@ if [ ! -f "$root/.opencode/opencode.json" ]; then
   exit 2
 fi
 
-export MU_AGENT_CLASS=deepseek
+export MU_AGENT_CLASS="${MU_AGENT_CLASS:-deepseek}"
 export MU_AGENT_HARNESS=opencode
-export MU_AGENT_MODEL=deepseek-v4.1-flash
+export MU_AGENT_MODEL="${MU_AGENT_MODEL:-deepseek-v4.1-flash}"
 # Route history: JR added a DeepSeek API token on 2026-11-13 and told builders to use it while the
 # OpenCode Go weekly quota was out, so the default was the direct provider `deepseek`
 # (model `deepseek/deepseek-flash`). That token is now empty (`Insufficient Balance` on the first
