@@ -1,6 +1,6 @@
 # Project Mu: Gemini API Retirement Plan
 
-**Status:** approved by JR (2026-12-16); building, wave 1 of 3.
+**Status:** approved by JR (2026-12-16); building, wave 1 of 3 done (U1, U2, U4 merged).
 **Builds on:** [`docs/reference/GEMINI_API_RETIREMENT_AUDIT.md`](../reference/GEMINI_API_RETIREMENT_AUDIT.md)
 (the complete file:line inventory), [`TEST_SUITE_PRUNE_PLAN.md`](TEST_SUITE_PRUNE_PLAN.md) D5
 (`newsroom/tool_loop/router.py` + `gemini_loop.py` ownership), `PROJECT_SPEC.md` §7.3/§7.8/§7.12/§7.16,
@@ -670,3 +670,6 @@ explicit ops step with backup/JR approval; U5 local image generation can be dry/
 
 | Unit | Wave | Branch | Worktree | Result | Merge |
 |---|---|---|---|---|---|
+| U1 | 0 | `gemini-u1` | `~/.local/share/opencode/worktree/404d9f/gemini-u1` | merged | a00fd841 |
+| U2 | 0 | `gemini-u2` | `~/.local/share/opencode/worktree/404d9f/gemini-u2` | merged | 3f767bea |
+| U4 | 0 | `gemini-u4` | `~/.local/share/opencode/worktree/404d9f/gemini-u4` | merged | 5a840819 |
