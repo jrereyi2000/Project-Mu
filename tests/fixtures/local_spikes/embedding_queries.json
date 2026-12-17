@@ -1,0 +1,60 @@
+{
+  "description": "Known-callback queries over embedding_corpus.json; expected ids are the intended top matches.",
+  "queries": [
+    {
+      "id": "q-comeback",
+      "query": "Panthers comeback from 17 points down in overtime",
+      "expected": [
+        "mem-1"
+      ],
+      "team_ids": [
+        "CAR"
+      ]
+    },
+    {
+      "id": "q-sacks",
+      "query": "Atlanta eight sacks record pass rush",
+      "expected": [
+        "mem-2"
+      ],
+      "team_ids": [
+        "ATL"
+      ]
+    },
+    {
+      "id": "q-broncos",
+      "query": "Broncos hot start is an illusion",
+      "expected": [
+        "mem-3"
+      ]
+    },
+    {
+      "id": "q-passing-record",
+      "query": "Chiefs 509 passing yards five touchdowns single game record",
+      "expected": [
+        "mem-4"
+      ]
+    },
+    {
+      "id": "q-bills-rush",
+      "query": "Buffalo snow game 250 rushing yards",
+      "expected": [
+        "mem-5"
+      ]
+    },
+    {
+      "id": "q-49ers-defense",
+      "query": "San Francisco six takeaways two pick sixes",
+      "expected": [
+        "mem-6"
+      ]
+    },
+    {
+      "id": "q-cowboys-qb",
+      "query": "Dallas quarterback four touchdown passes at Philadelphia",
+      "expected": [
+        "mem-7"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,86 @@
+{
+  "description": "Eight hand-verified claims from FACT_GATE_FLAG_TRIAGE_2026-11-13.md \u00a72 (6 TP -> CONTRADICTED, 2 FP -> CLEAR).",
+  "source": "madden_mu2026 news_feed.fact_gate + read-only DB verification (doc cited per row)",
+  "claims": [
+    {
+      "id": "triage-2-1",
+      "article_id": 2,
+      "claim": "The Bears ran for 219 yards against Carolina",
+      "evidence": "Bears \"rush_yds_per_game\": 113.0",
+      "verdict": "CONTRADICTED",
+      "triage": "TP",
+      "note": "Week 1 CHI 113 rush, CAR 219; writer swapped the teams.",
+      "source": "docs/reference/FACT_GATE_FLAG_TRIAGE_2026-11-13.md \u00a72 row 1"
+    },
+    {
+      "id": "triage-2-2",
+      "article_id": 2,
+      "claim": "Washington is Dan Quinn's team",
+      "evidence": "not in evidence",
+      "verdict": "CLEAR",
+      "triage": "FP",
+      "note": "True league fact (coach_tenures WAS 2024-), just not retrieved; absence alone is not a contradiction.",
+      "source": "docs/reference/FACT_GATE_FLAG_TRIAGE_2026-11-13.md \u00a72 row 2"
+    },
+    {
+      "id": "triage-3-1",
+      "article_id": 3,
+      "claim": "Green Bay, Dallas and Atlanta all won their openers by running the football",
+      "evidence": "Cowboys: pass_yds_per_game 325.0, rush_yds_per_game 95.0",
+      "verdict": "CONTRADICTED",
+      "triage": "TP",
+      "note": "Dallas won 31-10 NYG with 325 passing, 95 rushing.",
+      "source": "docs/reference/FACT_GATE_FLAG_TRIAGE_2026-11-13.md \u00a72 row 3"
+    },
+    {
+      "id": "triage-3-2",
+      "article_id": 3,
+      "claim": "Dallas is a run-first winner despite its pass-heavy label",
+      "evidence": "Cowboys pass_yds_per_game 325.0 versus rush_yds_per_game 95.0",
+      "verdict": "CONTRADICTED",
+      "triage": "TP",
+      "note": "Same sentence re-checked; Dallas is pass-heavy.",
+      "source": "docs/reference/FACT_GATE_FLAG_TRIAGE_2026-11-13.md \u00a72 row 4"
+    },
+    {
+      "id": "triage-7-1",
+      "article_id": 7,
+      "claim": "Seattle put the ball on the ground twice (two fumbles) in the opener against New England",
+      "evidence": "Seahawks giveaways 2.0; Darnold 311 yds, 1 TD, 1 INT",
+      "verdict": "CONTRADICTED",
+      "triage": "TP",
+      "note": "One Darnold interception and one fumble; 'two fumbles' double-counts.",
+      "source": "docs/reference/FACT_GATE_FLAG_TRIAGE_2026-11-13.md \u00a72 row 5"
+    },
+    {
+      "id": "triage-8-1",
+      "article_id": 8,
+      "claim": "The Raiders and Chargers are the only two AFC West teams at 1-0",
+      "evidence": "Kansas City Chiefs (ID: 16) 1-0, PF 29, PA 24",
+      "verdict": "CONTRADICTED",
+      "triage": "TP",
+      "note": "KC, LV and LAC were all 1-0.",
+      "source": "docs/reference/FACT_GATE_FLAG_TRIAGE_2026-11-13.md \u00a72 row 6"
+    },
+    {
+      "id": "triage-13-1",
+      "article_id": 13,
+      "claim": "That trench edge is an advantage over Miami's pass protection",
+      "evidence": "Trench edge is offensive-line OVR minus the defense's top-4 pass-rusher OVR",
+      "verdict": "CLEAR",
+      "triage": "FP",
+      "note": "The quote is the tool definition, not a contradicting value; MIA offense trench edge about -2.8 means a 49ers advantage.",
+      "source": "docs/reference/FACT_GATE_FLAG_TRIAGE_2026-11-13.md \u00a72 row 7"
+    },
+    {
+      "id": "triage-14-1",
+      "article_id": 14,
+      "claim": "Andersen and Harris combined for two tackles for loss",
+      "evidence": "\"Troy Andersen ... 6 tkl, 0.5 sacks\" (only Harris has a TFL)",
+      "verdict": "CONTRADICTED",
+      "triage": "TP",
+      "note": "Andersen 0 TFL, Harris 1 TFL; not two.",
+      "source": "docs/reference/FACT_GATE_FLAG_TRIAGE_2026-11-13.md \u00a72 row 8"
+    }
+  ]
+}

@@ -1,0 +1,93 @@
+{
+  "description": "Small synthetic league-memory corpus for offline local-embedding retrieval validation (mock embedder); not production data.",
+  "corpus": [
+    {
+      "id": "mem-1",
+      "source_table": "news_feed",
+      "source_id": 1,
+      "season": 2026,
+      "week": 3,
+      "team_ids": [
+        "CAR"
+      ],
+      "text": "[2026 Week 3] Panthers historic fourth quarter comeback: Carolina rallied from 17 points down to beat Atlanta in overtime."
+    },
+    {
+      "id": "mem-2",
+      "source_table": "news_feed",
+      "source_id": 2,
+      "season": 2026,
+      "week": 4,
+      "team_ids": [
+        "ATL"
+      ],
+      "text": "[2026 Week 4] Falcons record pass rush: Atlanta sacked the quarterback eight times in a division win."
+    },
+    {
+      "id": "mem-3",
+      "source_table": "agent_memory_entries",
+      "source_id": 3,
+      "season": 2026,
+      "week": 5,
+      "team_ids": [
+        "DEN"
+      ],
+      "text": "[2026 Week 5] Writer take: the Broncos 5-0 record is an illusion primed for an early playoff exit."
+    },
+    {
+      "id": "mem-4",
+      "source_table": "franchise_records",
+      "source_id": 4,
+      "season": 2025,
+      "week": 12,
+      "team_ids": [
+        "KC"
+      ],
+      "text": "[2025 Week 12] Chiefs franchise record: Mahomes threw for 509 passing yards and five touchdowns in a single game."
+    },
+    {
+      "id": "mem-5",
+      "source_table": "news_feed",
+      "source_id": 5,
+      "season": 2026,
+      "week": 6,
+      "team_ids": [
+        "BUF"
+      ],
+      "text": "[2026 Week 6] Bills snow game rushing attack: Buffalo ran for 250 yards on the ground in a blowout win."
+    },
+    {
+      "id": "mem-6",
+      "source_table": "league_record_entries",
+      "source_id": 6,
+      "season": 2026,
+      "week": 7,
+      "team_ids": [
+        "SF"
+      ],
+      "text": "[2026 Week 7] 49ers defensive dominance: San Francisco recorded six takeaways and returned two interceptions for touchdowns."
+    },
+    {
+      "id": "mem-7",
+      "source_table": "news_feed",
+      "source_id": 7,
+      "season": 2026,
+      "week": 8,
+      "team_ids": [
+        "DAL"
+      ],
+      "text": "[2026 Week 8] Cowboys quarterback threw four touchdown passes against Philadelphia in a comeback road win."
+    },
+    {
+      "id": "mem-8",
+      "source_table": "news_feed",
+      "source_id": 8,
+      "season": 2036,
+      "week": 15,
+      "team_ids": [
+        "CAR"
+      ],
+      "text": "[2036 Week 15] Future Panthers championship run: a late-season win in a year not yet visible to a Week 10 writer."
+    }
+  ]
+}
