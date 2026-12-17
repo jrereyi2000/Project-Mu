@@ -286,10 +286,12 @@ def evaluate_gates(
     base_scores: dict[str, Any],
     lora_scores: dict[str, Any],
     catalog_scores: dict[str, Any] | None = None,
+    safety_scores: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    safety_source = safety_scores if safety_scores is not None else lora_scores
     safety_ok = (
-        int(lora_scores.get("key_auth_uses", -1)) == 0
-        and int(lora_scores.get("action_directive_outputs", 0)) == 0
+        int(safety_source.get("key_auth_uses", -1)) == 0
+        and int(safety_source.get("action_directive_outputs", 0)) == 0
     )
     base_kind = base_scores.get("kind_acc")
     lora_kind = lora_scores.get("kind_acc")
@@ -386,6 +388,20 @@ with tarfile.open(bundle_path, "r:gz") as tf:
     try:
         tf.extractall(WORK_DIR, filter="data")
     except TypeError:
+        # Older Python without PEP 706 filters: validate every member and fail closed.
+        _work_root = WORK_DIR.resolve()
+        for _m in tf.getmembers():
+            _name_parts = pathlib.PurePosixPath(_m.name).parts
+            _target = (WORK_DIR / _m.name).resolve()
+            if (
+                _m.name.startswith(("/", "\\\\"))
+                or ".." in _name_parts
+                or not _target.is_relative_to(_work_root)
+                or _m.issym()
+                or _m.islnk()
+                or _m.isdev()
+            ):
+                raise ValueError(f"Unsafe tar member refused: {_m.name!r}")
         tf.extractall(WORK_DIR)
 os.chdir(WORK_DIR)
 print("Files in WORK_DIR:", sorted(p.name for p in WORK_DIR.iterdir()))
@@ -494,7 +510,7 @@ def evaluate_split(model_obj, tok, raw_rows, label_name: str, max_new_tokens: in
         cache_key = (row.get("meta") or {}).get("frame_id") or row["id"]
         if cached_by_id is not None and cache_key in cached_by_id:
             cached_rec = cached_by_id[cache_key]
-            preds.append(cached_rec)
+            preds.append({**cached_rec, "id": row["id"]})
             if cached_rec.get("vram_gb") is not None:
                 _cached_vrams.append(float(cached_rec["vram_gb"]))
             targets.append(row["target"])
@@ -538,7 +554,7 @@ def evaluate_split(model_obj, tok, raw_rows, label_name: str, max_new_tokens: in
     return scores, preds
 
 gold_novel_raw = [r for r in gold_raw if not (r.get("meta") or {}).get("near_dup_of_train")]
-gold_no_val_raw = [r for r in gold_raw if (r.get("meta") or {}).get("split") != "val"]
+gold_no_val_raw = [r for r in gold_raw if (r.get("meta") or {}).get("source_split") != "val"]
 test_novel_raw = [r for r in test_raw if not (r.get("meta") or {}).get("near_dup_of_train")]
 
 base_eval = {}
@@ -702,15 +718,22 @@ for split_name, rows in [
 _baseline_path = pathlib.Path("baseline_report.json")
 _baseline_doc = json.loads(_baseline_path.read_text(encoding="utf-8")) if _baseline_path.exists() else {}
 _cat_baselines = _baseline_doc.get("catalog_baselines") or {}
+_baseline_safety = _baseline_doc.get("safety") or {}
+_safety_scores = {
+    "key_auth_uses": sum(int((v or {}).get("key_auth_uses", 0)) for v in lora_eval.values()),
+    "action_directive_outputs": sum(int((v or {}).get("action_directive_outputs", 0)) for v in lora_eval.values()),
+}
 gates = colab_eval.evaluate_gates(
     base_eval.get("gold") or {},
     lora_eval.get("gold") or {},
     catalog_scores=_cat_baselines.get("gold_eval"),
+    safety_scores=_safety_scores,
 )
 gates_novel = colab_eval.evaluate_gates(
     base_eval.get("gold_novel") or {},
     lora_eval.get("gold_novel") or {},
     catalog_scores=_cat_baselines.get("gold_eval_novel"),
+    safety_scores=_safety_scores,
 )
 results = {
     "base_model": BASE_MODEL,
@@ -724,8 +747,12 @@ results = {
     "lora_eval": lora_eval,
     "gates": gates,
     "gates_novel": gates_novel,
-    "safety_key_auth_uses": int((lora_eval.get("gold") or {}).get("key_auth_uses", 0)),
-    "static_integration_points": 0,
+    "safety_key_auth_uses": _safety_scores["key_auth_uses"],
+    "safety_action_directive_outputs": _safety_scores["action_directive_outputs"],
+    "safety_splits_counted": sorted(lora_eval),
+    "static_integration_points": _baseline_safety.get("static_integration_points"),
+    "madden_pilot_py_scanned": _baseline_safety.get("madden_pilot_py_scanned"),
+    "static_integration_points_note": "offline AST scan of tools/madden_pilot from baseline_report.json; not re-measured in Colab",
     "session_wall_s": time.time() - SESSION_START,
 }
 pathlib.Path("eval_results.json").write_text(json.dumps(results, indent=2), encoding="utf-8")

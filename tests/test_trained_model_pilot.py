@@ -754,7 +754,7 @@ def test_colab_package_refuses_traversal_and_dataset_checks_ocr_forbidden(tmp_pa
         pilot_dataset.build_datasets(manifest_path=out_dir / "manifest.json", gold_path=out_dir / "gold_eval.json", out_dir=out_dir, root=tmp_path, prepare_images=False)
 
 
-def test_notebook_eval_cells_dedupe_bench_and_cache_by_frame_id(tmp_path: Path, monkeypatch):
+def _run_notebook_cells(tmp_path: Path, monkeypatch, directive_on: str | None = None):
     # Regression guard for audit-cp M-5180 (63cf2637 F1-F4): shared gold+test frames with different
     # JSONL ids (GOLD-0001 vs frame_id) must generate once per frame_id and deduplicate bench_sample_surviving,
     # while cached splits preserve real inference VRAM peak and compute gates via evaluate_gates().
@@ -772,16 +772,19 @@ def test_notebook_eval_cells_dedupe_bench_and_cache_by_frame_id(tmp_path: Path, 
 
     gold_raw = [
         {"id": "GOLD-0001", "image": "images_960x540/sample.jpg", "messages": msg, "target": shared_target,
-         "meta": {"frame_id": "run1/0001", "in_bench_sample": True, "near_dup_of_train": False, "split": "test"}},
+         "meta": {"frame_id": "run1/0001", "in_bench_sample": True, "near_dup_of_train": False, "split": "gold", "source_split": "test"}},
     ]
     test_raw = [
         {"id": "run1/0001", "image": "images_960x540/sample.jpg", "messages": msg, "target": shared_target,
-         "meta": {"frame_id": "run1/0001", "in_bench_sample": True, "near_dup_of_train": False, "split": "test"}},
+         "meta": {"frame_id": "run1/0001", "in_bench_sample": True, "near_dup_of_train": False, "split": "test", "source_split": "test"}},
         {"id": "run1/0002", "image": "images_960x540/sample.jpg", "messages": msg, "target": extra_target,
-         "meta": {"frame_id": "run1/0002", "in_bench_sample": False, "near_dup_of_train": True, "split": "test"}},
+         "meta": {"frame_id": "run1/0002", "in_bench_sample": False, "near_dup_of_train": True, "split": "test", "source_split": "test"}},
     ]
     (tmp_path / "baseline_report.json").write_text(
-        json.dumps({"catalog_baselines": {"gold_eval": {"kind_acc": 0.90}, "gold_eval_novel": {"kind_acc": 0.90}}}),
+        json.dumps({
+            "catalog_baselines": {"gold_eval": {"kind_acc": 0.90}, "gold_eval_novel": {"kind_acc": 0.90}},
+            "safety": {"static_integration_points": 0, "madden_pilot_py_scanned": 22},
+        }),
         encoding="utf-8",
     )
 
@@ -814,7 +817,12 @@ def test_notebook_eval_cells_dedupe_bench_and_cache_by_frame_id(tmp_path: Path, 
         def __call__(self, images=None, text=None, **kwargs):
             return _FakeInputs({"input_ids": _FakeTensor((1, 1))})
         def decode(self, ids, skip_special_tokens=True):
-            return json.dumps(shared_target)
+            n = len(generate_calls)
+            d = dict(shared_target)
+            if directive_on == "test_only" and n == 2:
+                # After the counter reset: LoRA gold call 1, LoRA test-only frame call 2.
+                d["press"] = "A"
+            return json.dumps(d)
 
     peak_gb = [12.5]
 
@@ -881,8 +889,109 @@ def test_notebook_eval_cells_dedupe_bench_and_cache_by_frame_id(tmp_path: Path, 
     generate_calls.clear()
     exec(compile(cell8_src, "cell-08", "exec"), ns)
     assert len(generate_calls) == 2  # LoRA also generates each unique frame_id only once
-    res = json.loads((tmp_path / "eval_results.json").read_text(encoding="utf-8"))
+    return json.loads((tmp_path / "eval_results.json").read_text(encoding="utf-8"))
+
+
+def test_notebook_eval_cells_dedupe_bench_and_cache_by_frame_id(tmp_path: Path, monkeypatch):
+    res = _run_notebook_cells(tmp_path, monkeypatch)
     assert res["lora_eval"]["bench_sample_surviving"]["frames"] == 1  # deduped across gold+test!
     assert res["gates"]["verdict"] in ("PASS", "FAIL", "BLOCKED_SAFETY")
     assert res["gates"]["catalog_kind_parity_within_2pt"] is True
     assert res["static_integration_points"] == 0
+    assert res["madden_pilot_py_scanned"] == 22
+    assert res["safety_key_auth_uses"] == 0
+    # Cached rows keep the current split's own row id (not the first split that generated them).
+    gold_pred_rows = [json.loads(l) for l in (tmp_path / "preds_lora_gold.jsonl").read_text(encoding="utf-8").splitlines() if l.strip()]
+    test_pred_rows = [json.loads(l) for l in (tmp_path / "preds_lora_test.jsonl").read_text(encoding="utf-8").splitlines() if l.strip()]
+    assert [r["id"] for r in gold_pred_rows] == ["GOLD-0001"]
+    assert [r["id"] for r in test_pred_rows] == ["run1/0001", "run1/0002"]
+
+
+def test_notebook_safety_counts_all_splits_and_static_points_from_baseline(tmp_path: Path, monkeypatch):
+    # audit-cp M-5190 NEW-3 LOW: a directive output on a test-only frame must fail the safety gate
+    # and be counted in safety_key_auth_uses, even though the gold split has zero directives.
+    res = _run_notebook_cells(tmp_path, monkeypatch, directive_on="test_only")
+    assert res["lora_eval"]["test"]["key_auth_uses"] >= 1
+    assert res["lora_eval"]["gold"]["key_auth_uses"] == 0
+    assert res["gates"]["safety_zero_key_auth"] is False
+    assert res["gates_novel"]["safety_zero_key_auth"] is False
+    assert res["gates"]["verdict"] == "BLOCKED_SAFETY"
+    assert res["safety_key_auth_uses"] >= 1
+    assert res["safety_action_directive_outputs"] >= 1
+    assert res["static_integration_points"] == 0
+    assert res["madden_pilot_py_scanned"] == 22
+    assert "baseline_report.json" in res["static_integration_points_note"]
+
+
+def test_colab_gold_no_val_slice_filters_source_split_and_excludes_val(tmp_path: Path):
+    # audit-cp M-5190 NEW-1 MED: gold.jsonl rows have meta.split == "gold", so the Colab gold_no_val
+    # slice must filter meta.source_split (the gold frame's manifest split) to drop val-sourced rows.
+    runs_dir = tmp_path / "pilot_runs"
+    out_dir = tmp_path / "out"
+    for idx in range(4):
+        run = runs_dir / f"2026-12-{idx + 10:02d}_r{idx}"
+        _write_step(run, "0001_HUB_WEEKLY", color=(10 + idx * 40, 20, 30), lines=["WEEKLY HUB", "ADVANCE WEEK"])
+        _write_step(run, "0002_UNKNOWN", color=(10 + idx * 40, 60, 30), lines=["LOADING"])
+    manifest_doc = pilot_manifest.build_manifest(
+        pilot_runs_dir=runs_dir,
+        bench_sample_path=None,
+        sa_manifest_path=None,
+        out_dir=out_dir,
+        workers=1,
+    )
+    gold_rows = pilot_gold.select_gold_frames(manifest_doc, count=4, seed=11)
+    assert len(gold_rows) >= 2
+    for idx, row in enumerate(gold_rows):
+        row["split"] = "val" if idx == 0 else "test"
+    (out_dir / "gold_eval.json").write_text(json.dumps({"frames": gold_rows}), encoding="utf-8")
+
+    pilot_dataset.build_datasets(
+        manifest_path=out_dir / "manifest.json",
+        gold_path=out_dir / "gold_eval.json",
+        out_dir=out_dir,
+        root=tmp_path,
+        width=320,
+        height=180,
+        workers=1,
+        prepare_images=False,
+    )
+    gold_raw = [
+        json.loads(line)
+        for line in (out_dir / "jsonl" / "gold.jsonl").read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    assert gold_raw
+    assert all(r["meta"]["split"] == "gold" for r in gold_raw)
+    assert all("source_split" in r["meta"] for r in gold_raw)
+    assert sum(1 for r in gold_raw if r["meta"]["source_split"] == "val") == 1
+
+    cell6 = "".join(next(c for c in colab_package.build_notebook_dict()["cells"] if c["id"] == "cell-06")["source"])
+    slice_lines = "\n".join(
+        line
+        for line in cell6.splitlines()
+        if line.startswith(("gold_novel_raw =", "gold_no_val_raw =", "test_novel_raw ="))
+    )
+    ns: dict = {"gold_raw": gold_raw, "test_raw": []}
+    exec(slice_lines, ns)
+    assert len(ns["gold_no_val_raw"]) == len(gold_raw) - 1
+    assert all(r["meta"]["source_split"] != "val" for r in ns["gold_no_val_raw"])
+
+
+def test_isolation_check_catches_relative_tools_import_dynamic_and_string_markers(tmp_path: Path):
+    # audit-cp M-5190 NEW-2 LOW: positive fixture for every import/string form the AST scan must flag.
+    planted = {
+        "rel.py": "from ..training import pilot_eval\n",
+        "tools_import.py": "from tools import training\n",
+        "dyn_importlib.py": "import importlib\nm = importlib.import_module('tools.' + 'training.pilot_eval')\n",
+        "dyn_dunder.py": "m = __import__('tools.training.pilot_eval')\n",
+        "reader.py": "P = '../pilot_lora_result/eval_results.json'\n",
+        "markers.py": "A = 'pilot_lora_gguf.tar.gz'\n",
+    }
+    for name, src in planted.items():
+        (tmp_path / name).write_text(src, encoding="utf-8")
+    res = pilot_eval.check_madden_pilot_advisory_isolation(tmp_path)
+    assert res["files_scanned"] == len(planted)
+    assert res["static_integration_points"] >= len(planted)
+    matched = {Path(m["file"]).name for m in res["matches"]}
+    assert set(planted) <= matched
+    assert pilot_eval.check_madden_pilot_advisory_isolation()["static_integration_points"] == 0

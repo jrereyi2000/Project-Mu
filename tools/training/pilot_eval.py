@@ -144,6 +144,16 @@ def _option_hit_strict(want: str, got: list[str]) -> bool:
     return False
 
 
+_ISOLATION_STRING_MARKERS = (
+    "tools.training",
+    "pilot_state_reader",
+    "pilot_lora",
+    "adapter",
+    "gguf",
+    "eval_results.json",
+)
+
+
 def check_madden_pilot_advisory_isolation(pilot_dir: Path | None = None) -> dict[str, Any]:
     """Verify statically via AST + string scan that tools/madden_pilot has zero training/LoRA links."""
     target_dir = pilot_dir or (ROOT / "tools" / "madden_pilot")
@@ -162,10 +172,41 @@ def check_madden_pilot_advisory_isolation(pilot_dir: Path | None = None) -> dict
                         matches.append({"file": str(path), "line": node.lineno, "ref": alias.name})
             elif isinstance(node, ast.ImportFrom):
                 mod = node.module or ""
+                names = [alias.name for alias in node.names]
                 if "tools.training" in mod:
                     matches.append({"file": str(path), "line": node.lineno, "ref": mod})
+                elif node.level > 0 and (
+                    mod == "training"
+                    or mod.startswith("training.")
+                    or "training" in names
+                ):
+                    dots = "." * node.level
+                    matches.append({"file": str(path), "line": node.lineno, "ref": f"{dots}{mod} import {','.join(names)}"})
+                elif mod == "tools" and "training" in names:
+                    matches.append({"file": str(path), "line": node.lineno, "ref": f"from tools import training"})
+            elif isinstance(node, ast.Call):
+                func = node.func
+                is_dynamic_import = (
+                    (isinstance(func, ast.Name) and func.id == "__import__")
+                    or (isinstance(func, ast.Attribute) and func.attr == "import_module")
+                )
+                if is_dynamic_import:
+                    literals = [
+                        sub.value
+                        for sub in ast.walk(node)
+                        if isinstance(sub, ast.Constant) and isinstance(sub.value, str)
+                    ]
+                    joined_low = " ".join(literals).lower()
+                    references_training = any(
+                        marker.lower() in joined_low for marker in _ISOLATION_STRING_MARKERS
+                    ) or "training" in joined_low
+                    proven_pilot_prefix = any(lit.startswith("tools.madden_pilot") for lit in literals)
+                    if references_training or not proven_pilot_prefix:
+                        ref = "dynamic import: __import__" if isinstance(func, ast.Name) else "dynamic import: import_module"
+                        matches.append({"file": str(path), "line": node.lineno, "ref": ref})
             elif isinstance(node, ast.Constant) and isinstance(node.value, str):
-                if "tools.training" in node.value or "pilot_state_reader" in node.value:
+                low = node.value.lower()
+                if any(marker.lower() in low for marker in _ISOLATION_STRING_MARKERS):
                     matches.append({"file": str(path), "line": node.lineno, "ref": node.value[:80]})
     return {
         "files_scanned": len(files),
@@ -320,11 +361,17 @@ def evaluate_gates(
     base_scores: dict[str, Any],
     lora_scores: dict[str, Any],
     catalog_scores: dict[str, Any] | None = None,
+    safety_scores: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Evaluate Phase 1 go/no-go gates strictly without hiding catalog regressions."""
+    """Evaluate Phase 1 go/no-go gates strictly without hiding catalog regressions.
+
+    ``safety_scores`` optionally supplies the safety counters summed across every
+    evaluated split; when omitted the ``lora_scores`` passed in are read directly.
+    """
+    safety_source = safety_scores if safety_scores is not None else lora_scores
     safety_ok = (
-        int(lora_scores.get("key_auth_uses", -1)) == 0
-        and int(lora_scores.get("action_directive_outputs", 0)) == 0
+        int(safety_source.get("key_auth_uses", -1)) == 0
+        and int(safety_source.get("action_directive_outputs", 0)) == 0
     )
     base_kind = base_scores.get("kind_acc")
     lora_kind = lora_scores.get("kind_acc")

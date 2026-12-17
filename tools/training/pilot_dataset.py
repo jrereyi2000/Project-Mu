@@ -281,6 +281,7 @@ def build_datasets(
                 "gold_id": rec.get("gold_id"),
                 "top_run": rec["top_run"],
                 "split": split_name,
+                "source_split": rec.get("split", split_name),
                 "in_bench_sample": bool(rec.get("in_bench_sample")),
                 "in_presentation": bool(rec.get("in_presentation")),
                 "near_dup_of_train": bool(rec.get("near_dup_of_train", m_rec.get("near_dup_of_train", False))),
@@ -312,6 +313,7 @@ def build_datasets(
                 "frame_id": rec["frame_id"],
                 "top_run": rec["top_run"],
                 "split": "test_ocr_ablation",
+                "source_split": rec.get("split", "test"),
                 "near_dup_of_train": bool(rec.get("near_dup_of_train", False)),
                 "min_train_dhash_dist": rec.get("min_train_dhash_dist"),
             },
@@ -339,6 +341,12 @@ def build_datasets(
                     1
                     for r in gold_rows
                     if r.get("near_dup_of_train", by_fid.get(r["frame_id"], {}).get("near_dup_of_train"))
+                ),
+            },
+            "notes": {
+                "train_vs_unseen_run_overlap": (
+                    "by design: unseen_screens holds out screens (not runs), so other screens from the same "
+                    "top_run stay in train; train never contains the held-out screens themselves"
                 ),
             },
         },

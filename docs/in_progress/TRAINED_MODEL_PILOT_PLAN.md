@@ -85,6 +85,7 @@
    - **Never split frames from the same `top_run` across splits.** Group all frames by `top_run`.
    - Hold out configured `unseen_screens` frames (from train/val runs) into `unseen_screens` and tag cross-run near-duplicates cleanly.
    - Pin all surviving `bench_sample` runs out of `train` (packing highest-bench-density / smallest runs into `test` up to the `test` budget and overflowing excess bench runs into `val`), allocate rare non-bench screens to `train` first (rarest → most common), and pack remaining `top_run` groups to target `80/10/10` (`train`/`val`/`test`) within ±3% (`seed=20261216`).
+4. **One-run bench-only screens (justified exception):** `DRAFT_LAUNCH` and `FORCE_ADVANCE_CONFIRM` each occur in exactly one run (`2026-11-10_draftsim`, `2026-11-10_023615_sim-season`), which is a bench run whose frame is `in_bench_sample: true`; pinning bench runs out of `train` leaves both as de facto unseen screens rather than putting a bench frame in `train`.
 
 ### 2.3 Gold evaluation set and JR review sheet (`tools/training/pilot_gold.py`)
 1. Select **400 frames** stratified across:
@@ -105,7 +106,7 @@
    {"kind":"menu|dialog|hub|gameplay|replay_or_cutscene|loading|pause_menu|postgame|other|unknown","screen":string|null,"unknown_sig":string|null,"options":[string],"selected":string|null}
    ```
 3. Assistant target JSON: exact serialized object matching those 5 keys (`kind`, `screen`, `unknown_sig`, `options`, `selected`), keeping `options` capped to catalog options (or `[]` when none) and `selected` exact or `null`. Zero free-form prose, `enable_thinking=False`.
-4. Emit `train.jsonl`, `val.jsonl`, `test.jsonl`, `gold.jsonl`, `unseen_screens.jsonl` in standard multimodal `messages` format (`user`: image path + prompt, `assistant`: compact JSON string) compatible with Unsloth `FastVisionModel` / `UnslothVisionDataCollator` and `train_on_responses_only=True`, plus an OCR-text-only ablation `test_ocr_ablation.jsonl` for optional comparison.
+4. Emit `train.jsonl`, `val.jsonl`, `test.jsonl`, `gold.jsonl`, `unseen_screens.jsonl` in standard multimodal `messages` format (`user`: image path + prompt, `assistant`: compact JSON string) compatible with Unsloth `FastVisionModel` / `UnslothVisionDataCollator` and `train_on_responses_only=True`, plus an OCR-text-only ablation `test_ocr_ablation.jsonl` for optional comparison. Each row's `meta` carries `split` (the JSONL split name, e.g. `gold`) and `source_split` (the frame's manifest/gold split, e.g. `test`/`val`/`unseen_screens`), so derived slices such as `gold_no_val` filter `meta.source_split`.
 
 ### 2.5 Baseline & Phase 1 metrics (`tools/training/pilot_baseline.py`, `pilot_eval.py`)
 Metrics computed identically across baseline, zero-shot base model, and fine-tuned LoRA:
@@ -122,7 +123,7 @@ Metrics computed identically across baseline, zero-shot base model, and fine-tun
 1. **Packaging:** Build `data/experiments/pilot_state_reader/colab_bundle.tar.gz` containing resized `960x540` JPEGs (~303 MB compressed for 3,798 unique canonical/gold frames), `train.jsonl`, `val.jsonl`, `test.jsonl`, `gold.jsonl`, `unseen_screens.jsonl`, `dataset_stats.json`, `baseline_report.json`, and `colab_eval.py` (standalone zero-repo-dependency scorer kept in exact parity with `pilot_eval.py`).
 2. **Notebook (`pilot_state_reader_train.ipynb`):**
    - Checks GPU (`nvidia-smi`; expects Colab AI Pro T4/L4/A100; A100/L4 handles bf16 `Qwen/Qwen3.5-4B` cleanly; if T4 16 GB without native bf16, supports fp16 LoRA or `Qwen/Qwen3.5-2B` smoke first and logs GPU/VRAM explicitly).
-   - Installs pinned `unsloth`, `trl`, `peft`, `transformers`, `accelerate`, `qwen-vl-utils` (recording exact installed versions).
+   - Installs `unsloth`, `unsloth_zoo`, `qwen-vl-utils`, `trl>=0.22.0`, `transformers>=5.2.0`; versions are recorded in cell-03 and will be pinned in the notebook once the first Colab run records the working set (not guessed offline).
    - Stage 1 (optional/recommended): **Zero-shot base eval** on `gold.jsonl` + `test.jsonl` (with `enable_thinking=False`, timing p50/p95 + VRAM).
    - Stage 2: **Smoke test** (e.g. 30–60 steps on 2B or 4B) to verify loss drop, template alignment (`train_on_responses_only`), and peak VRAM before full epoch budget.
    - Stage 3: **Full LoRA SFT** (`r=16`, `lora_alpha=16`, vision + language attention/MLP projections, `2–3` epochs with `val.jsonl` eval checkpointing & early stopping on val loss).
