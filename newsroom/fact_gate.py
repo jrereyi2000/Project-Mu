@@ -245,6 +245,35 @@ def client_for_model(model: str):
         return None, f"{type(exc).__name__}: {exc}"
 
 
+class CheckerSession:
+    """One checker Go client/session reused across a fact-gate check and its re-check.
+
+    The gate runs two calls on the same article: the first check and, after the writer's rewrite,
+    the re-check. Before this session object each `check()` called `client_for_model`, which built a
+    new `go_client(label="fact_gate")` and a new `x-opencode-session` id every time, so the two calls
+    had no shared Go session/prefix-cache affinity. A session caches the client per resolved model
+    (and caches a failed build, so a missing key is not retried twice). It builds nothing until the
+    first `check()` asks for a model, and it only holds a client for the current `_apply_fact_gate`
+    call — never a process-wide client shared across article worker threads.
+    """
+
+    def __init__(self):
+        self._clients = {}
+        self.builds = 0
+
+    def client(self, model: str):
+        """The client for `model`, built once via `client_for_model`; None when it cannot be built."""
+        if model in self._clients:
+            return self._clients[model]
+        self.builds += 1
+        try:
+            client, _error = client_for_model(model)
+        except Exception:
+            client = None
+        self._clients[model] = client
+        return client
+
+
 def split_evidence(evidence: str) -> tuple[str, list]:
     """(the assignment, the tool blocks) — the tool results start at the first "TOOL " line.
 
@@ -831,19 +860,23 @@ def merge_grounding_findings(claims: list, issues: list) -> tuple:
 
 
 def check(text: str, evidence: str, model: str | None = None, client=None,
-          grounding: bool = True, strict_named=None) -> dict:
+          grounding: bool = True, strict_named=None, session=None) -> dict:
     """Judge `text` against `evidence`. Never raises: a checker outage is a skip, not a failure.
 
     `evidence` is the assignment text plus the tool results the writer received. `client=None`
-    builds one for the resolved model; a caller may inject a client (tests, or a shared session).
-    Deterministic groundedness checks (quote provenance, identity, records) run locally and
-    merge into `claims`; their full provenance rides on the additive result fields
-    `quote_provenance` and `grounding`.
+    builds one for the resolved model (or reuses the one `session.client(resolved)` holds when a
+    `CheckerSession` is passed — the check + re-check share one Go client/session); a caller may
+    inject a client (tests, or a shared session). Deterministic groundedness checks (quote
+    provenance, identity, records) run locally and merge into `claims`; their full provenance rides
+    on the additive result fields `quote_provenance` and `grounding`.
     """
     resolved = resolve_model(model)
     try:
         if client is None:
-            client, _error = client_for_model(resolved)
+            if session is not None:
+                client = session.client(resolved)
+            else:
+                client, _error = client_for_model(resolved)
             if client is None:
                 return _skipped(resolved)
         prompt, detail = render_prompt_detail(text, evidence)

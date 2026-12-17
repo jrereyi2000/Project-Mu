@@ -2181,8 +2181,13 @@ If you need specific stats, use your database tools before producing your final 
         # R4's switch. Unset or "1" means the correction pass runs; 0/off/false means judge and flag only.
         rewrite_disabled = (not rewrite_allowed or
                             os.environ.get("FACT_GATE_REWRITE", "").strip().lower() in ("0", "off", "false"))
+        # One checker client/session for both this check and the re-check after the writer's rewrite
+        # (C1, docs/reference/CACHE_AND_PROMPT_ORDER_AUDIT.md): a per-call client used to give the two
+        # calls different Go x-opencode-session ids, losing their prefix-cache affinity. The session
+        # builds lazily inside check(), so the writer's client/model are never borrowed.
+        checker_session = fact_gate.CheckerSession()
         try:
-            gate = fact_gate.check(text, evidence)
+            gate = fact_gate.check(text, evidence, session=checker_session)
         except Exception as exc:  # noqa: BLE001 - a gate outage must never fail a write
             print(f"⚠️  [FACT GATE] checker failed: {exc}")
             return "skipped", None, text
@@ -2246,7 +2251,7 @@ If you need specific stats, use your database tools before producing your final 
                           f"characters of preamble before the article's headline; dropped it.")
                     retry_text = cleaned
                 try:
-                    second = fact_gate.check(retry_text, evidence)
+                    second = fact_gate.check(retry_text, evidence, session=checker_session)
                 except Exception as exc:  # noqa: BLE001 - keep the first version when the re-check fails
                     print(f"⚠️  [FACT GATE] re-check failed: {exc}")
                     second = None

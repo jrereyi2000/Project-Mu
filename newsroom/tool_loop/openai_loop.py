@@ -59,6 +59,22 @@ def _as_float(value: Any) -> Optional[float]:
         return None
 
 
+def _as_optional_count(*values: Any) -> Optional[int]:
+    """The first reported token count as an int, or None when none of the fields was reported.
+
+    Unlike ``or`` chains, an explicit 0 is kept: the cache-write accounting distinguishes
+    "provider reported zero cache writes" from "provider did not report cache writes".
+    """
+    for value in values:
+        if value is None or isinstance(value, bool):
+            continue
+        try:
+            return int(value)
+        except (TypeError, ValueError):
+            continue
+    return None
+
+
 def _extract_openai_cost(usage_obj: Any) -> Dict[str, Any]:
     """Read the four optional cost fields (Go reports them; most providers do not)."""
     go = _usage_field(usage_obj, "opencode")
@@ -91,6 +107,7 @@ def extract_openai_usage(usage_obj: Any) -> Dict[str, Any]:
     if not usage_obj:
         return {"input_tokens": 0, "output_tokens": 0, "cached_tokens": 0,
                 "uncached_tokens": 0, "thinking_tokens": 0,
+                "cache_write_tokens": None,
                 "cost_usd": None, "list_cost_usd": None, "allowance_usd": None,
                 "billing_source": None}
 
@@ -117,6 +134,13 @@ def extract_openai_usage(usage_obj: Any) -> Dict[str, Any]:
             or getattr(usage_obj, "prompt_cache_miss_tokens", 0) or 0
         thinking = (getattr(c_details, "reasoning_tokens", 0) if c_details else 0) \
             or getattr(usage_obj, "reasoning_tokens", 0) or getattr(usage_obj, "thinking_tokens", 0) or 0
+    cache_write = _as_optional_count(
+        _usage_field(p_details, "cache_write_tokens"),
+        _usage_field(p_details, "cache_creation_tokens"),
+        _usage_field(p_details, "cache_creation_input_tokens"),
+        _usage_field(usage_obj, "cache_write_tokens"),
+        _usage_field(usage_obj, "cache_creation_input_tokens"),
+    )
 
     p_tokens, c_tokens = int(p_tokens), int(c_tokens)
     cached = min(int(cached), p_tokens)
@@ -127,6 +151,7 @@ def extract_openai_usage(usage_obj: Any) -> Dict[str, Any]:
         "cached_tokens": cached,
         "uncached_tokens": uncached,
         "thinking_tokens": int(thinking),
+        "cache_write_tokens": cache_write,
     }
     result.update(_extract_openai_cost(usage_obj))
     return result
@@ -242,6 +267,17 @@ def _record_allowance(model: str, label: str, step_usage: Dict[str, Any]) -> Non
         return
     try:
         from newsroom.tool_loop import go_allowance
+        tokens = {
+            "input": step_usage.get("input_tokens"),
+            "cached": step_usage.get("cached_tokens"),
+            # The ledger's output_tokens includes thinking tokens (same shape as go_transport's
+            # response_usage, which adds thoughtsTokenCount to candidates), so per-site reports add
+            # the two consistently.
+            "output": int(step_usage.get("output_tokens") or 0)
+                      + int(step_usage.get("thinking_tokens") or 0),
+        }
+        if step_usage.get("cache_write_tokens") is not None:
+            tokens["cache_write"] = step_usage["cache_write_tokens"]
         go_allowance.record(
             at=datetime.now(timezone.utc),
             model=model,
@@ -249,6 +285,7 @@ def _record_allowance(model: str, label: str, step_usage: Dict[str, Any]) -> Non
             allowance_usd=step_usage.get("allowance_usd"),
             list_cost_usd=step_usage.get("list_cost_usd"),
             billing_source=step_usage.get("billing_source"),
+            tokens=tokens,
         )
     except Exception as exc:                 # never let metering stop an article
         print(f"  (go allowance not recorded: {exc})", file=sys.stderr)

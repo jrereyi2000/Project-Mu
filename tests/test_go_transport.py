@@ -378,9 +378,34 @@ def test_response_usage_reads_camel_case_tokens_and_counts_thinking_as_output():
     transport = importlib.import_module("newsroom.tool_loop.go_transport")
     usage = transport.response_usage(_go_body(prompt=200, cached=10, candidates=40, thoughts=10))
     assert (usage["input"], usage["cached"], usage["output"]) == (200, 10, 50)
+    assert usage["cache_write"] is None                # Go's body reports no cache-write count
     assert usage["allowance_usd"] == pytest.approx(1.2e-05)
     assert usage["list_cost_usd"] == pytest.approx(2e-05)
     assert usage["billing_source"] == "go"
+
+
+def test_response_usage_reads_a_cache_write_count_when_the_body_reports_one():
+    transport = importlib.import_module("newsroom.tool_loop.go_transport")
+    body = _go_body()
+    body["usageMetadata"]["cacheWriteTokenCount"] = 30
+    assert transport.response_usage(body)["cache_write"] == 30
+    zero = _go_body()
+    zero["usageMetadata"]["cacheCreationTokenCount"] = 0
+    assert transport.response_usage(zero)["cache_write"] == 0
+
+
+def test_a_cache_write_count_is_recorded_in_the_ledger_only_when_reported(monkeypatch, tmp_path):
+    body = _go_body()
+    body["usageMetadata"]["cacheCreationTokenCount"] = 25
+    _stub_request(monkeypatch, body, _go_body())
+    client, ledger = _client(monkeypatch, tmp_path)
+
+    client.models.generate_content(model="glm-5.3-flash", contents="hi")
+    client.models.generate_content(model="glm-5.3-flash", contents="hi again")
+
+    rows = _rows(ledger)
+    assert rows[0]["cache_write_tokens"] == 25
+    assert "cache_write_tokens" not in rows[1]          # unreported stays absent, never a 0 row
 
 
 def test_response_usage_still_reads_a_parsed_response_and_its_model_extra():

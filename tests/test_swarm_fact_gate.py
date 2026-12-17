@@ -444,7 +444,9 @@ def test_the_checker_is_never_handed_the_writers_client_or_model():
         _save(dispatcher, conn, client)
 
     args, kwargs = check.call_args
-    assert kwargs == {}                               # no client=, no model= (the 546b9fa defect)
+    from newsroom import fact_gate as fact_gate_module
+    assert set(kwargs) == {"session"}                 # no client=, no model= (the 546b9fa defect)
+    assert isinstance(kwargs["session"], fact_gate_module.CheckerSession)
     assert len(args) == 2                             # (text, evidence) only
     assert args[0] == "a draft"
     assert client.models.calls == 1                   # one writer call; the checker's is its own
@@ -881,3 +883,29 @@ def test_a_clean_mock_checker_still_triggers_one_rewrite_and_keeps_the_draft_pro
     stored = json.loads(params[-1])
     assert stored["quote_provenance"] == payload["quote_provenance"]
     assert stored["rewritten"] is False and stored["rewrite_attempted"] is True
+
+
+def test_fact_gate_check_and_recheck_reuse_one_checker_client():
+    """C1: the re-check after a rewrite uses the first check's checker client/session, not a second Go
+    session. On the pre-fix build `client_for_model` is called twice (one per check())."""
+    class _Checker:
+        def __init__(self):
+            self.models = self
+            self.calls = 0
+
+        def generate_content(self, model=None, contents=None, config=None):
+            self.calls += 1
+            claim = CONTRADICTED_CLAIM if self.calls == 1 else SUPPORTED_CLAIM
+            return SimpleNamespace(text=json.dumps({"claims": [claim]}))
+
+    dispatcher, conn = _saving_dispatcher(columns=True)
+    writer = _Client(["first draft", "corrected draft"])
+    checker = _Checker()
+    with mock.patch("newsroom.fact_gate.client_for_model",
+                    return_value=(checker, None)) as factory:
+        result = _save(dispatcher, conn, writer)
+
+    assert result["fact_gate_status"] == "rewritten"
+    assert checker.calls == 2                         # check + re-check
+    assert factory.call_count == 1                    # one checker client/session built, reused
+    assert writer.models.calls == 2                   # writer client still separate

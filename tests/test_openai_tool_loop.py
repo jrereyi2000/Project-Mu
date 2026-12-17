@@ -537,7 +537,7 @@ class TestOpenAIToolLoop(unittest.TestCase):
         })
         self.assertEqual(usage, {"input_tokens": 1000, "cached_tokens": 600,
                                  "uncached_tokens": 400, "output_tokens": 300,
-                                 "thinking_tokens": 200,
+                                 "thinking_tokens": 200, "cache_write_tokens": None,
                                  # Go's four optional fields are None when unreported
                                  "cost_usd": None, "list_cost_usd": None,
                                  "allowance_usd": None, "billing_source": None})
@@ -917,6 +917,23 @@ class TestGoUsageCapture(unittest.TestCase):
         for key in ("cost_usd", "list_cost_usd", "allowance_usd", "billing_source"):
             self.assertIsNone(empty[key], key)
 
+    def test_cache_write_tokens_are_read_when_reported(self):
+        from newsroom.tool_loop.openai_loop import extract_openai_usage
+        usage = extract_openai_usage({
+            "prompt_tokens": 100,
+            "prompt_tokens_details": {"cached_tokens": 40, "cache_write_tokens": 30},
+            "completion_tokens": 10,
+        })
+        self.assertEqual(usage["cache_write_tokens"], 30)
+        zero = extract_openai_usage({
+            "prompt_tokens": 100,
+            "prompt_tokens_details": {"cache_write_tokens": 0},
+            "completion_tokens": 10,
+        })
+        self.assertEqual(zero["cache_write_tokens"], 0)       # explicit zero, not unreported
+        self.assertIsNone(extract_openai_usage(
+            {"prompt_tokens": 10, "completion_tokens": 5})["cache_write_tokens"])
+
 
 class TestGoAllowanceLedger(unittest.TestCase):
     def _two_request_client(self, **usage_kwargs):
@@ -957,6 +974,22 @@ class TestGoAllowanceLedger(unittest.TestCase):
             self.assertAlmostEqual(result.usage["allowance_usd"], 2.4e-05)
             self.assertAlmostEqual(result.usage["list_cost_usd"], 4.0e-05)
             self.assertEqual(result.usage_calls[0]["billing_source"], "go")
+
+    def test_record_allowance_writes_tokens_and_cache_write_tokens(self):
+        from newsroom.tool_loop.openai_loop import _record_allowance
+        with tempfile.TemporaryDirectory() as td:
+            path = os.path.join(td, "go_allowance.jsonl")
+            with mock.patch.dict(os.environ, {"MU_GO_ALLOWANCE_FILE": path}):
+                _record_allowance("deepseek-v4.1-flash", "opencode-go", {
+                    "allowance_usd": 1.0e-05, "list_cost_usd": 2.0e-05, "billing_source": "go",
+                    "input_tokens": 100, "cached_tokens": 40, "output_tokens": 20,
+                    "thinking_tokens": 5, "cache_write_tokens": 30,
+                })
+            line = self._ledger_lines(path)[0]
+            self.assertEqual(line["input_tokens"], 100)
+            self.assertEqual(line["cached_tokens"], 40)
+            self.assertEqual(line["output_tokens"], 25)        # output + thinking, ledger shape
+            self.assertEqual(line["cache_write_tokens"], 30)
 
     def test_loop_writes_nothing_without_an_allowance(self):
         with tempfile.TemporaryDirectory() as td:

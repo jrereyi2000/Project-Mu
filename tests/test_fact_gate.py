@@ -615,6 +615,57 @@ def test_client_build_exception_returns_skipped(monkeypatch):
                       "model": "deepseek-v4.1-flash"}
 
 
+def test_checker_session_reuses_one_client_across_check_and_recheck(monkeypatch):
+    """C1: one checker Go client/session for the check and the re-check, not a new session each call."""
+    ok = _answer([_claim("A clean claim.", "SUPPORTED", "evidence")])
+    client = _Client(ok, ok)
+    built = []
+
+    def fake_client(model):
+        built.append(model)
+        return client, None
+
+    monkeypatch.setattr(fact_gate, "client_for_model", fake_client)
+    session = fact_gate.CheckerSession()
+
+    first = fact_gate.check("draft", "evidence", model="fake-checker", session=session)
+    second = fact_gate.check("corrected draft", "evidence", model="fake-checker", session=session)
+
+    assert built == ["fake-checker"]                 # one build for both checks
+    assert session.builds == 1
+    assert len(client.models.prompts) == 2           # both calls went through the same client
+    assert first["ok"] is True and second["ok"] is True
+
+
+def test_checker_session_caches_a_failed_build(monkeypatch):
+    built = []
+
+    def boom(model):
+        built.append(model)
+        raise RuntimeError("no SDK")
+
+    monkeypatch.setattr(fact_gate, "client_for_model", boom)
+    session = fact_gate.CheckerSession()
+
+    first = fact_gate.check("draft", "evidence", model="deepseek-v4.1-flash", session=session)
+    second = fact_gate.check("corrected draft", "evidence", model="deepseek-v4.1-flash", session=session)
+
+    assert built == ["deepseek-v4.1-flash"]          # a missing client is not rebuilt twice
+    assert first["skipped"] == "no checker" and second["skipped"] == "no checker"
+
+
+def test_recheck_prompt_shares_the_evidence_prefix_before_the_changed_article():
+    """C1 prompt order: evidence comes before the article, so check -> re-check share a byte-stable prefix."""
+    draft, _ = fact_gate.render_prompt_detail("# Headline\n\nDraft body.", CARSON_EVIDENCE)
+    corrected, _ = fact_gate.render_prompt_detail("# Headline\n\nCorrected body.", CARSON_EVIDENCE)
+
+    assert draft.startswith("EVIDENCE THE WRITER RETRIEVED")
+    draft_article = draft.index("ARTICLE:\n")
+    corrected_article = corrected.index("ARTICLE:\n")
+    assert draft_article == corrected_article
+    assert draft[:draft_article] == corrected[:corrected_article]
+
+
 def test_transport_error_returns_skipped():
     class _Broken:
         class models:

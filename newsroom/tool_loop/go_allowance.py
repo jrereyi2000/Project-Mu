@@ -72,8 +72,12 @@ def record(path: Any = None, *, at: Any = None, model: str = "", label: str = ""
            tokens: Optional[Dict[str, Any]] = None) -> None:
     """Append one allowance entry to the ledger. Never raises.
 
-    ``tokens`` (optional) is the call's own ``{"input", "cached", "output"}`` counts, written
-    beside the dollars as ``input_tokens``/``cached_tokens``/``output_tokens``. ``tools/go_usage.py``
+    ``tokens`` (optional) is the call's own ``{"input", "cached", "output", "cache_write"}`` counts,
+    written beside the dollars as ``input_tokens``/``cached_tokens``/``output_tokens`` and, only when
+    the provider reported one, ``cache_write_tokens``. ``output`` includes thinking tokens where the
+    provider reports them (Go's ``thoughtsTokenCount``). ``cache_write_tokens`` is omitted rather than
+    defaulted to 0 when unreported, so the report can tell "provider does not report cache writes"
+    from "reported zero" (C1, docs/reference/CACHE_AND_PROMPT_ORDER_AUDIT.md). ``tools/go_usage.py``
     prices ``allowance_usd`` only; the counts make the line readable without a database row.
     """
     row: Dict[str, Any] = {
@@ -89,6 +93,8 @@ def record(path: Any = None, *, at: Any = None, model: str = "", label: str = ""
                            ("output", "output_tokens")):
             value = tokens.get(key)
             row[field] = None if value is None else int(value)
+        if tokens.get("cache_write") is not None:
+            row["cache_write_tokens"] = int(tokens["cache_write"])
     target = ledger_path(path)
     try:
         target.parent.mkdir(parents=True, exist_ok=True)

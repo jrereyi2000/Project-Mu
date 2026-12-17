@@ -180,9 +180,11 @@ def response_usage(resp) -> dict:
     """What one `generateContent` response reported: its tokens and Go's allowance block.
 
     `resp` is a parsed SDK response or the raw JSON body (a dict). Keys: `input`, `cached`,
-    `output` (token counts, 0 when unreported; thinking tokens are part of the output) and
-    `allowance_usd`, `list_cost_usd`, `billing_source` (None when the body carries no `opencode`
-    block). Both the SDK's snake_case and Go's camelCase token keys are read.
+    `output` (token counts, 0 when unreported; thinking tokens are part of the output), `cache_write`
+    (a cache-creation/write token count, or None when the response does not report one — the current
+    Go Google-shaped body reports `cachedContentTokenCount` only) and `allowance_usd`,
+    `list_cost_usd`, `billing_source` (None when the body carries no `opencode` block). Both the
+    SDK's snake_case and Go's camelCase token keys are read.
     """
     if isinstance(resp, dict):
         meta = resp.get("usage_metadata") or resp.get("usageMetadata")
@@ -192,11 +194,18 @@ def response_usage(resp) -> dict:
     billing = _field(block, "billing_source")
     output = (_count(_first(meta, ("candidates_token_count", "candidatesTokenCount")))
               + _count(_first(meta, ("thoughts_token_count", "thoughtsTokenCount"))))
+    cache_write_raw = _first(meta, (
+        "cache_write_token_count", "cacheWriteTokenCount",
+        "cache_creation_token_count", "cacheCreationTokenCount",
+        "cache_write_tokens", "cacheWriteTokens",
+    ))
+    cache_write = _number(cache_write_raw)
     return {
         "input": _count(_first(meta, ("prompt_token_count", "promptTokenCount"))),
         "cached": _count(_first(meta, ("cached_content_token_count",
                                        "cachedContentTokenCount"))),
         "output": output,
+        "cache_write": int(cache_write) if cache_write is not None else None,
         "allowance_usd": _number(_field(block, "allowance")),
         "list_cost_usd": _number(_field(block, "list_cost")),
         "billing_source": billing if isinstance(billing, str) else None,
@@ -210,16 +219,19 @@ def record_go_call(resp, model: str = "", label: str = "") -> dict | None:
     A line is written **only** when the response reports an allowance: that number is the dollars
     the call took out of the Go subscription, priced over the rolling windows by
     `tools/go_usage.py --source ledger`. The tokens ride along (`input_tokens`, `cached_tokens`,
-    `output_tokens`) with the model id and a UTC timestamp. A response that reports tokens but no
-    allowance writes **nothing**: a ledger line defaulting to `0` would read as "this call cost
-    nothing", and an empty ledger makes `tools/go_usage.py` say it has nothing to price
-    (AUDIT R6 F4 Deferral 1). A free Go model's own reported `0` is recorded as Go reported it.
+    `output_tokens`, and `cache_write_tokens` when the response reports a cache-write count) with
+    the model id and a UTC timestamp. A response that reports tokens but no allowance writes
+    **nothing**: a ledger line defaulting to `0` would read as "this call cost nothing", and an
+    empty ledger makes `tools/go_usage.py` say it has nothing to price (AUDIT R6 F4 Deferral 1). A
+    free Go model's own reported `0` is recorded as Go reported it.
     """
     usage = response_usage(resp)
     if usage["allowance_usd"] is None:
         return None
     from newsroom.tool_loop import go_allowance
     tokens = {key: usage[key] for key in ("input", "cached", "output")}
+    if usage.get("cache_write") is not None:
+        tokens["cache_write"] = usage["cache_write"]
     go_allowance.record(
         at=datetime.now(timezone.utc),
         model=model or "",
@@ -229,10 +241,13 @@ def record_go_call(resp, model: str = "", label: str = "") -> dict | None:
         billing_source=usage["billing_source"],
         tokens=tokens,
     )
-    return {"model": model or "", "label": label,
+    line = {"model": model or "", "label": label,
             "allowance_usd": usage["allowance_usd"],
             "list_cost_usd": usage["list_cost_usd"],
             "billing_source": usage["billing_source"], **tokens}
+    if usage.get("cache_write") is not None:
+        line["cache_write_tokens"] = usage["cache_write"]
+    return line
 
 
 def _response_body(resp) -> dict | None:
