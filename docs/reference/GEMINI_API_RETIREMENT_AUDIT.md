@@ -9,7 +9,7 @@ handoff note. Line numbers are from the working tree at audit time (code files o
 are unchanged); `PROJECT_SPEC.md` is being edited concurrently by the test-prune session, so its line numbers are
 paired with quoted phrases and should be found by text if they drift.
 
-Companion plan: [`docs/not_started/GEMINI_API_RETIREMENT_PLAN.md`](../not_started/GEMINI_API_RETIREMENT_PLAN.md).
+Companion plan: [`docs/not_started/GEMINI_API_RETIREMENT_PLAN.md`](../in_progress/GEMINI_API_RETIREMENT_PLAN.md).
 
 ---
 
