@@ -637,6 +637,39 @@ def test_local_client_and_cli_project_to_board_in_both_modes(tmp_path):
     assert "cli render write" in rendered
 
 
+def test_local_client_rereads_projection_mode_from_dotenv_each_write(tmp_path, monkeypatch):
+    """audit-c5 M-5387 M1: a long-lived local client picks up a `.env` mode flip on its next write."""
+    from tools.mu_coord.render import BANNER
+
+    for key in SCRUBBED_ENV + ("MU_COORD_PROJECTION_MODE", "MU_COORD_DEFAULT_ROOT"):
+        monkeypatch.delenv(key, raising=False)
+    dotenv = tmp_path / ".env"
+    dotenv.write_text("MU_COORD_PROJECTION_MODE=append\n", encoding="utf-8")
+    board = tmp_path / "board.md"
+    db = tmp_path / "coord.db"
+    with CoordClient(db_path=db, board_path=board, env_file=dotenv) as client:
+        register(client, "alpha")
+        client.post_message("alpha", MODEL, "NOTICE", "first append write", to_labels=["all"])
+        text = board.read_text(encoding="utf-8")
+        assert not text.startswith(BANNER.splitlines()[0])
+        assert "first append write" in text
+
+        dotenv.write_text("MU_COORD_PROJECTION_MODE=render\n", encoding="utf-8")
+        client.post_message("alpha", MODEL, "NOTICE", "second render write", to_labels=["all"])
+    rendered = board.read_text(encoding="utf-8")
+    assert rendered.startswith(BANNER.splitlines()[0])
+    assert "second render write" in rendered
+
+    # An explicit `env` snapshot stays fixed (the `/mcp` isolation contract) and does not re-read `.env`.
+    fixed_board = tmp_path / "fixed.md"
+    with CoordClient(db_path=db, board_path=fixed_board, env={"MU_COORD_PROJECTION_MODE": "append"},
+                     env_file=dotenv) as fixed:
+        fixed.post_message("alpha", MODEL, "NOTICE", "explicit env stays append", to_labels=["all"])
+    fixed_text = fixed_board.read_text(encoding="utf-8")
+    assert not fixed_text.startswith(BANNER.splitlines()[0])
+    assert "explicit env stays append" in fixed_text
+
+
 def test_local_client_projection_error_is_fail_soft(tmp_path):
     db = tmp_path / "coord.db"
     bad_board = tmp_path / "dir_target"

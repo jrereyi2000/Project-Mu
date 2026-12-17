@@ -90,9 +90,11 @@ def test_apply_acks_only_signed_off_pending_and_keeps_active_jr_and_dlq(tmp_path
         assert store.conn.execute(
             "SELECT COUNT(*) FROM deliveries WHERE status = 'dlq'").fetchone()[0] == 2
         ack_events = store.conn.execute(
-            "SELECT payload_json FROM events WHERE event_type = 'msg.ack'").fetchall()
+            "SELECT entity_id, payload_json FROM events WHERE event_type = 'msg.ack'").fetchall()
         assert len(ack_events) == 1
-        assert json.loads(ack_events[0]["payload_json"])["reconcile"] == "signed_off"
+        assert ack_events[0]["entity_id"] == "beta"
+        payload = json.loads(ack_events[0]["payload_json"])
+        assert payload == {"acked": 2, "first": "M-0001", "last": "M-0002", "reconcile": "signed_off"}
     finally:
         store.close()
 
@@ -101,6 +103,42 @@ def test_apply_acks_only_signed_off_pending_and_keeps_active_jr_and_dlq(tmp_path
     assert again["action"]["acked_deliveries"] == 0
     assert again["pending"]["active_sessions"] == 1
     assert again["pending"]["jr"] == 1
+
+
+def test_apply_keeps_reopened_label_and_paused_pending(tmp_path):
+    """audit-c5 M-5387 L1: a sign-off then reopen is the current incarnation, and a paused session is not dead."""
+    db = tmp_path / "coord.db"
+    store = CoordStore(db)
+    try:
+        store.register_session("gamma", MODEL, "deepseek", "builder", "pc1")
+        store.register_session("delta", MODEL, "deepseek", "builder", "pc1")
+        store.register_session("epsilon", MODEL, "deepseek", "builder", "pc1")
+        store.post_message("gamma", MODEL, "NOTICE", "unread for gamma", to_labels=["gamma"])
+        store.post_message("gamma", MODEL, "NOTICE", "unread for delta", to_labels=["delta"])
+        store.post_message("gamma", MODEL, "NOTICE", "unread for epsilon", to_labels=["epsilon"])
+        store.sign_off("gamma", summary="done", post_message=False)
+        store.register_session("gamma", MODEL, "deepseek", "builder", "pc1", allow_reopen=True)
+        store.heartbeat("delta", status="paused")
+        store.sign_off("epsilon", summary="done", post_message=False)
+
+        result = reconcile_deliveries(db, apply=True)
+        assert result["action"]["labels"] == [{"label": "epsilon", "deliveries": 1}]
+        assert result["pending"]["paused_sessions"] == 1
+        for label in ("gamma", "delta"):
+            pending = [entry for entry in store.get_inbox(label)
+                       if entry["delivery"]["status"] == "pending"]
+            assert len(pending) == 1, f"{label} kept its pending delivery"
+        assert store.conn.execute(
+            "SELECT COUNT(*) FROM deliveries WHERE recipient_label = 'epsilon' AND status = 'acked'"
+        ).fetchone()[0] == 1
+
+        # A message posted to a signed-off label after --apply still lands in the DLQ.
+        posted = store.post_message("gamma", MODEL, "NOTICE", "late for epsilon", to_labels=["epsilon"])
+        assert [(item["status"], item["reason"]) for item in posted["deliveries"]] == [
+            ("dlq", "recipient_signed_off")
+        ]
+    finally:
+        store.close()
 
 
 def test_reconcile_cli_reports_read_only_then_applies_with_json(tmp_path):

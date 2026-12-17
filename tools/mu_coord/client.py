@@ -241,6 +241,8 @@ class CoordClient:
     def __init__(self, *, url=None, token=None, db_path=None, env=None, store=None, lock=None, timeout=None,
                  create=True, jr_token=None, env_file=None, board_path=None, projection_mode=None,
                  projection_timeout=None):
+        self._env_arg = env
+        self._env_file = env_file
         self.env = _build_env(env, env_file=env_file)
         self.timeout = float(timeout or DEFAULT_TIMEOUT)
         self.create = bool(create)
@@ -399,15 +401,28 @@ class CoordClient:
         explicit = self.projection_mode() if callable(self.projection_mode) else self.projection_mode
         return explicit
 
+    def _projection_env(self):
+        """The environment for projection decisions, re-reading `.env` per write when `env` was not explicit.
+
+        A long-lived local writer (PC-1's `mu_coord mcp-stdio` servers) used to snapshot `.env` once at start, so a
+        `MU_COORD_PROJECTION_MODE` flip on disk never reached it (audit-c5 M-5387 M1). When the caller passed no
+        explicit `env`, rebuild the safe-os.environ-plus-`.env` view each time; an explicit `env` (the server's
+        `/mcp` `env={}`, tests) stays fixed and keeps ignoring `.env`.
+        """
+        if self._env_arg is not None:
+            return self.env
+        return _build_env(None, env_file=self._env_file)
+
     def _project_after_write(self, *, message=None, on_render_only=False):
         """Project a local write to `self.board_path` when configured; fail-soft and never raises."""
         if self.mode != "local" or self.board_path is None or self._store is None:
             return []
+        env = self._projection_env()
         explicit = self._effective_projection_mode()
-        if on_render_only and resolve_projection_mode(explicit=explicit, env=self.env) != "render":
+        if on_render_only and resolve_projection_mode(explicit=explicit, env=env) != "render":
             return []
         return try_project_board(self.board_path, store=self._store, lock=self._lock, message=message,
-                                 mode=explicit, env=self.env, timeout=self.projection_timeout)
+                                 mode=explicit, env=env, timeout=self.projection_timeout)
 
     # -- sessions ---------------------------------------------------------------------------------------------
 
@@ -452,7 +467,7 @@ class CoordClient:
                     lock=self._lock,
                     caller_board_max=board_max,
                     mode=self._effective_projection_mode(),
-                    env=self.env,
+                    env=self._projection_env(),
                     timeout=self.projection_timeout,
                     project=True,
                     extract_message=lambda res: res.get("message") if isinstance(res, dict) else None,
@@ -592,7 +607,7 @@ class CoordClient:
                 lock=self._lock,
                 caller_board_max=board_max,
                 mode=self._effective_projection_mode(),
-                env=self.env,
+                env=self._projection_env(),
                 timeout=self.projection_timeout,
                 project=bool(project),
             )

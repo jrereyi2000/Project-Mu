@@ -1316,31 +1316,31 @@ class CoordStore:
         now = to_iso()
         with self._write() as cur:
             rows = cur.execute(
-                "SELECT d.recipient_label AS label, d.message_id AS message_id"
+                "SELECT d.recipient_label AS label, MIN(d.message_id) AS first_id,"
+                " MAX(d.message_id) AS last_id, COUNT(*) AS pending"
                 " FROM deliveries d JOIN sessions s ON s.label = d.recipient_label"
                 " WHERE d.status = 'pending' AND s.status = 'signed_off'"
-                " ORDER BY d.recipient_label, d.message_id"
+                " GROUP BY d.recipient_label ORDER BY d.recipient_label"
             ).fetchall()
-            by_label = {}
+            labels = []
+            total = 0
             for row in rows:
                 label = row["label"]
                 if str(label or "").strip().casefold() in HUMAN_TOKENS:
                     continue
-                by_label.setdefault(label, []).append(int(row["message_id"]))
-            labels = []
-            total = 0
-            for label in sorted(by_label):
-                ids = by_label[label]
+                # Set-based per label: no id IN-list to hit SQLite's variable cap (audit-c5 M-5387 N1).
                 cur.execute(
-                    f"UPDATE deliveries SET status = 'acked', acked_at = ? WHERE recipient_label = ?"
-                    f" AND status = 'pending' AND message_id IN ({', '.join('?' for _ in ids)})",
-                    [now, label, *ids],
+                    "UPDATE deliveries SET status = 'acked', acked_at = ?"
+                    " WHERE status = 'pending' AND recipient_label = ?"
+                    " AND recipient_label IN (SELECT label FROM sessions WHERE status = 'signed_off')",
+                    [now, label],
                 )
                 changed = cur.rowcount
                 if not changed:
                     continue
-                self._event(cur, "msg.ack", label, "message", ",".join(_message_number(i) for i in ids),
-                            {"acked": changed, "requested": len(ids), "reconcile": "signed_off"})
+                self._event(cur, "msg.ack", label, "message", label,
+                            {"acked": changed, "first": _message_number(row["first_id"]),
+                             "last": _message_number(row["last_id"]), "reconcile": "signed_off"})
                 labels.append({"label": label, "deliveries": changed})
                 total += changed
             return {"deliveries": total, "labels": labels}
