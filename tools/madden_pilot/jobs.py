@@ -9519,8 +9519,10 @@ def boot_game(pilot, save=None, pack=DEFAULT_PACK, to="pregame", franchise=None,
             if head.get("phase") != "WEEK" or not head.get("week") or not 1 <= int(head["week"]) <= 18:
                 pilot.stop(f"boot-game: the franchise is at {head.get('phase')}, not a regular-season "
                            f"game week; there is no game to boot", Stuck)
-            latest = _latest_save(save_path, auto_path)
-            disk = None if dry_run or not latest.is_file() else _save_header(latest)
+            # On the load path the tile loads the named save, never a run-ahead autosave
+            # (M-3316 LOW-10); _latest_save stays for the in-place --franchise path (M-5254 F2).
+            source = _latest_save(save_path, auto_path) if franchise else save_path
+            disk = None if dry_run or not source.is_file() else _save_header(source)
             if disk and (disk.get("phase") != "WEEK" or not disk.get("week")):
                 # A real save header that is not a regular-season week cannot agree with a WEEK hub:
                 # Madden labels preseason weeks "2027. WEEK 1" exactly like a regular-season week, so
