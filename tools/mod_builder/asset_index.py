@@ -114,7 +114,7 @@ class _Reader:
             raise LayoutError(f"bad count {n} at {self.offset - 4}")
         return n
 
-    def cstr(self, check=True):
+    def cstr(self, check=True, allow_empty=False):
         end = self.buf.find(b"\0", self.pos)
         while end < 0:
             if len(self.buf) - self.pos > MAX_NAME or self.eof:
@@ -122,7 +122,8 @@ class _Reader:
             self._fill(len(self.buf) - self.pos + CHUNK)
             end = self.buf.find(b"\0", self.pos)
         raw = self.buf[self.pos:end]
-        if check and (not raw or len(raw) > MAX_NAME or not PRINTABLE.match(raw)):
+        if check and ((not raw and not allow_empty)
+                      or (raw and (len(raw) > MAX_NAME or not PRINTABLE.match(raw)))):
             raise LayoutError(f"not a name at {self.offset}: {raw[:40]!r}")
         self.pos = end + 1
         return raw.decode("latin-1")
@@ -176,13 +177,16 @@ def iter_structured(r):
     for _ in range(n_ebx):
         name = r.cstr()
         r.skip(41)
-        etype = r.cstr()
+        # Build 3495249 (2026-12-17) has an ebx record with an empty type string
+        # (content/ui/Jumbotron/TeamItems/Browns/State_Jumbotron_Browns_FirstDown_Good);
+        # an empty type is valid there, unlike an empty asset name.
+        etype = r.cstr(allow_empty=True)
         r.skip(16)
         if r.u8():
             r.skip(18)
         r.skip(4 * r.count())
         r.skip(16 * r.count())
-        yield name, "ebx", etype
+        yield name, "ebx", (etype or None)
     for _ in range(n_res):
         name = r.cstr()
         r.skip(41 + 8)

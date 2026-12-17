@@ -311,6 +311,18 @@ class AssetIndexTest(TempDirTest):
         self.assertIn(("ebx", "PlayArtLineColor_FirstDownLine"), {(r["kind"], r["name"].rsplit("/", 1)[-1]) for r in rows})
         self.assertIn((FIRST_DOWN, "unknown"), {(r["name"], r["kind"]) for r in rows})
 
+    def test_empty_ebx_type_is_indexed_not_heuristic(self):
+        # Build 3495249 (2026-12-17) carries an ebx record with an empty type string; the structured
+        # walk must stay aligned through it (no heuristic fallback for the rest of the cache).
+        write_cache(self.cache, EBX + [("content/ui/Jumbotron/TeamItems/Browns/State_Jumbotron_Browns_FirstDown_Good", "")], RES)
+        logs = []
+        asset_index.ensure_index(self.cache, self.index, log=logs.append)
+        self.assertFalse(any("layout not recognised" in m for m in logs), logs)
+        rows = asset_index.find("State_Jumbotron_Browns_FirstDown_Good", cache_path=self.cache, index_path=self.index)
+        self.assertEqual(rows, [{"name": "content/ui/Jumbotron/TeamItems/Browns/State_Jumbotron_Browns_FirstDown_Good",
+                                 "kind": "ebx", "type": None}])
+        self.assertEqual(asset_index.find("cameradirector_brt", cache_path=self.cache, index_path=self.index)[0]["kind"], "res")
+
     def test_bounded_reader_crosses_chunks(self):
         with mock.patch.object(asset_index, "CHUNK", 7):
             rows = list(asset_index.iter_cache(self.cache))
