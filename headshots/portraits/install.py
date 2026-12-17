@@ -69,6 +69,16 @@ CSV, no manifest change, no receipt).
                                            [--reserve FILE ...] [--limit N] [--dry-run]
     python3 -m headshots.portraits.install --class-season 2030 --library FILE --snapshot SNAP
                                            --slots FILE [--reassign] [--dry-run]
+    python3 -m headshots.portraits.install --season-source --season 2035 --library FILE --snapshot SNAP
+                                           [--reserve FILE ...] [--local-only] [--dry-run]
+                                           [--dds-root DIR] [--frame-profile NAME]
+
+The seasonal mode (`--season-source --season N`, SEASONAL_PORTRAIT_PLAN §2.8) reads the approved
+year-keyed season manifests through `season_store.iter_season`, never allocates or changes a portrait
+ID (Q7), refuses non-release-eligible rows unless `--local-only` is explicit, validates every slot
+the same fail-closed way, and writes `pack_season_<N>/<portrait_id>.dds` plus a
+`portrait_id,dds_file,player_key,name,season` CSV and a `season_install_<N>.json` receipt. It never
+builds or installs an `.fbmod` (Q2 gate).
 
 Env: MU_PORTRAIT_DIR (the portrait tree; default `<repo>/data/portraits`), read through `store`.
 """
@@ -76,6 +86,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
 import io
 import json
 import os
@@ -85,7 +96,7 @@ from typing import Any, Mapping
 
 from headshots.portrait_converter.converter import to_portrait
 from headshots.portrait_converter.framing import DEFAULT_FRAME_PROFILE, resolve_framing_profile
-from headshots.portraits import store
+from headshots.portraits import season_store, store
 from tools import portrait_pack, portrait_slots
 from tools.portrait_slots import PortraitSlotsError
 
@@ -99,6 +110,8 @@ PORTRAIT_NAME = "portrait.png"
 MANIFEST_NAME = "portrait_manifest.csv"
 #: The coach pack's first columns, then the player's name (§2.9).
 MANIFEST_COLUMNS = ("portrait_id", "dds_file", "player_key", "name")
+#: The seasonal pack adds the league season as a fifth column (SEASONAL_PORTRAIT_PLAN §2.8).
+SEASON_MANIFEST_COLUMNS = ("portrait_id", "dds_file", "player_key", "name", "season")
 #: Spike A §4.2: coaches and players share one portrait library, so this block is never allocated.
 COACH_PORTRAIT_RANGE = (5324, 5484)
 TEXTURE_SIZE = 512
@@ -116,6 +129,16 @@ def pack_dir(season: int | str, dds_root: Path | str = DEFAULT_DDS_ROOT) -> Path
     return players_root(dds_root) / f"pack_{int(season)}"
 
 
+def season_pack_dir(season: int | str, dds_root: Path | str = DEFAULT_DDS_ROOT) -> Path:
+    """The seasonal pack folder: `<dds_root>/data/headshots/dds/players/pack_season_<N>`.
+
+    Starts with `pack_` on purpose so `tools.portrait_slots.pack_manifest_owners` (scanning
+    `pack_*/portrait_manifest.csv`) and `_pack_manifest_ids` see it automatically.
+    """
+    number = season_store.validate_season(season)
+    return players_root(dds_root) / f"pack_season_{number}"
+
+
 def installable(manifest: Mapping[str, Any]) -> bool:
     """Whether a portrait may be installed: `qa.eyeball == "ok"`, or an explicit `approved is True`.
 
@@ -126,6 +149,27 @@ def installable(manifest: Mapping[str, Any]) -> bool:
         return False
     qa = manifest.get("qa") if isinstance(manifest.get("qa"), Mapping) else {}
     return qa.get("eyeball") == "ok" or manifest.get("approved") is True
+
+
+def season_installable(manifest: Mapping[str, Any]) -> bool:
+    """Whether a season manifest may be installed: an approved schema-v1 `season_portrait`.
+
+    Strict on purpose (plan §0 S3, §2.2, §2.8): the manifest must be a season manifest
+    (`kind == "season_portrait"`, `schema_version == 1`) whose `approval` mapping carries
+    `eyeball == "ok"` and an explicit `approved is True`. A rejected or unreviewed row, a class/base
+    manifest, and a truthy string are all refused.
+    """
+    if not isinstance(manifest, Mapping):
+        return False
+    if manifest.get("kind") != season_store.SEASON_MANIFEST_KIND:
+        return False
+    version = manifest.get("schema_version")
+    if isinstance(version, bool) or version != season_store.SCHEMA_VERSION:
+        return False
+    approval = manifest.get("approval")
+    if not isinstance(approval, Mapping):
+        return False
+    return approval.get("eyeball") == "ok" and approval.get("approved") is True
 
 
 # --- ids ------------------------------------------------------------------------------------------
@@ -229,30 +273,32 @@ def _read_manifest(path: Path) -> list[dict]:
         return [row for row in csv.DictReader(handle)]
 
 
-def _csv_text(rows: list[dict]) -> str:
+def _csv_text(rows: list[dict], columns: tuple[str, ...] = MANIFEST_COLUMNS) -> str:
     """The pack manifest as CSV text, in the coach pack's dialect (a `DictWriter`, `\\r\\n` rows)."""
     buffer = io.StringIO()
-    writer = csv.DictWriter(buffer, fieldnames=list(MANIFEST_COLUMNS), extrasaction="ignore")
+    writer = csv.DictWriter(buffer, fieldnames=list(columns), extrasaction="ignore")
     writer.writeheader()
     writer.writerows(rows)
     return buffer.getvalue()
 
 
-def _merge_rows(existing: list[dict], new_rows: list[dict]) -> list[dict]:
+def _merge_rows(existing: list[dict], new_rows: list[dict],
+                columns: tuple[str, ...] = MANIFEST_COLUMNS) -> list[dict]:
     """The pack's rows: what was there before plus the new ones, one per ID, sorted by ID."""
     rows: dict[int, dict] = {}
     for row in existing:
         portrait_id = _as_id(row.get("portrait_id"))
         if portrait_id is not None:
-            rows[portrait_id] = {name: row.get(name, "") for name in MANIFEST_COLUMNS}
+            rows[portrait_id] = {name: row.get(name, "") for name in columns}
     for row in new_rows:
-        rows[int(row["portrait_id"])] = {name: row.get(name, "") for name in MANIFEST_COLUMNS}
+        rows[int(row["portrait_id"])] = {name: row.get(name, "") for name in columns}
     return [rows[key] for key in sorted(rows)]
 
 
-def _write_manifest(path: Path, rows: list[dict]) -> bool:
+def _write_manifest(path: Path, rows: list[dict],
+                    columns: tuple[str, ...] = MANIFEST_COLUMNS) -> bool:
     """Write the pack manifest when its text changed; returns whether anything was written."""
-    text = _csv_text(rows)
+    text = _csv_text(rows, columns)
     if path.is_file():
         try:
             if path.read_bytes().decode("utf-8") == text:
@@ -415,7 +461,8 @@ def _pgid_text(value: Any) -> str | None:
 
 def _validate_slots_against_library(slot_map: Mapping[str, int], library: Any, snapshot: Any,
                                     manifests: Mapping[str, Mapping[str, Any]], *, dds_root: Path | str,
-                                    reassign: bool = False) -> None:
+                                    reassign: bool = False,
+                                    reserve_paths: tuple[Path, ...] = ()) -> None:
     """Fail-closed per-slot validation against the library, snapshot and stored/pack owners."""
     if library is None:
         raise PortraitSlotsError(
@@ -429,7 +476,7 @@ def _validate_slots_against_library(slot_map: Mapping[str, int], library: Any, s
     for portrait_id, keys in portrait_slots.pack_manifest_owners(dds_root).items():
         owners.setdefault(portrait_id, set()).update(
             key if key is not None else "<unknown pack row>" for key in keys)
-    reserve = portrait_slots._collect_reserve_ids(dds_root=dds_root)
+    reserve = portrait_slots._collect_reserve_ids(dds_root=dds_root, reserve_paths=reserve_paths)
     start, end = COACH_PORTRAIT_RANGE
     for key in sorted(slot_map):
         portrait_id = int(slot_map[key])
@@ -694,6 +741,260 @@ def _install_slots(number: int, root: Path, dry_run: bool, log_fn: Any, *, slots
                            frame_profile=frame_profile)
 
 
+# --- seasonal install (SEASONAL_PORTRAIT_PLAN §2.8) ----------------------------------------------
+def _sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _read_receipt(path: Path) -> dict:
+    """The previous seasonal install receipt, or `{}` when absent/unreadable (only a cache)."""
+    if not path.is_file():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def install_season(season: Any, *, dds_root: Path | str | None = None, library: Any = None,
+                   snapshot: Any = None, reserve: Any = None, dry_run: bool = False,
+                   local_only: bool = False, frame_profile: Any = DEFAULT_FRAME_PROFILE,
+                   log_fn: Any = print) -> dict:
+    """Install one season's approved year-keyed portraits as `pack_season_<season>` (plan §2.8).
+
+    Reads every readable season manifest of `season` through `season_store.iter_season(season)` and
+    keeps only `season_installable` rows (schema-v1 `season_portrait`, `approval.eyeball == "ok"`,
+    `approval.approved is True`); unapproved/rejected rows are counted under `skipped_unapproved`.
+
+    A portrait ID is never allocated and never changed here (Q7): each row must already carry the
+    positive `portrait_id` the base slot allocator gave its player; a missing/zero ID is reported
+    under `needs_id` and nothing is written for it. `library` and `snapshot` are required and every
+    slot is validated with `_validate_slots_against_library` (library membership, coach block,
+    `blocked_ids`, generic/shared refused, live coach/other live player refused, duplicate/owner and
+    fixed-slot refused) before any write; duplicate `player_key`/`portrait_id` are refused too.
+
+    `release_eligible` must be `True` (Q6): a row whose flag is explicitly `False` is refused and
+    counted under `refused_not_release_eligible` unless `local_only=True` is passed explicitly, in
+    which case it is installed and the report/receipt carries `local_only: true`. An unknown/missing
+    eligibility flag is always refused. A local-only pack is never a released `.fbmod`; this function
+    never builds or installs a pack (Q2 gate).
+
+    The approved `seasons/<YYYY>/portrait.png` bytes are converted with the real
+    `to_portrait(..., width=512, height=512, fmt="DDS_BC3", frame_profile=frame_profile)` into
+    `<pack_season_<season>>/<portrait_id>.dds`; `portrait_manifest.csv` has the columns
+    `portrait_id,dds_file,player_key,name,season`, sorted by `portrait_id`. Framing defaults to
+    `legacy`; explicit `madden_portrait` is refused while `framing.measured` is False (Q5). The base
+    manifest/tree is never modified, no save/DB is touched, and the run is idempotent (a second run
+    reconverts no unchanged DDS and leaves the CSV and receipt byte-identical). `dry_run` prints the
+    plan and writes nothing.
+    """
+    number = season_store.validate_season(season)
+    # Fail-closed framing profile check before any write or conversion (Q5 default legacy).
+    resolve_framing_profile(frame_profile)
+    root = Path(dds_root) if dds_root is not None else DEFAULT_DDS_ROOT
+    if library is None:
+        raise ValueError("install: --season-source requires --library FILE and --snapshot SNAP so "
+                         "every season slot is validated against the library and live holders")
+    if snapshot is None:
+        raise ValueError("install: --library requires --snapshot SNAP")
+    reserve_paths = _reserve_paths(reserve)
+
+    target = season_pack_dir(number, root)
+    manifest_path = target / MANIFEST_NAME
+    receipt_path = Path(store.portrait_root()) / f"season_install_{number}.json"
+
+    skipped_unapproved = 0
+    skipped_no_image: list[str] = []
+    needs_id: list[str] = []
+    refused_not_release_eligible: list[str] = []
+    candidates: list[dict] = []
+    seen_keys: set[str] = set()
+    seen_ids: dict[int, str] = {}
+
+    for manifest in season_store.iter_season(number):
+        key = str(manifest.get("player_key") or "")
+        if not season_installable(manifest):
+            skipped_unapproved += 1
+            continue
+        if key in seen_keys:
+            raise ValueError(f"install: season {number}: duplicate player_key {key!r}")
+        seen_keys.add(key)
+        eligible = manifest.get("release_eligible")
+        if eligible is not True:
+            if not local_only or eligible is not False:
+                refused_not_release_eligible.append(key)
+                continue
+        raw_id = manifest.get("portrait_id")
+        if isinstance(raw_id, bool):
+            raise PortraitSlotsError(
+                f"install: season {number}: {key} portrait_id {raw_id!r} is not a positive integer")
+        portrait_id = _as_id(raw_id)
+        if portrait_id is None:
+            if raw_id not in (None, "", 0, "0"):
+                raise PortraitSlotsError(
+                    f"install: season {number}: {key} portrait_id {raw_id!r} is not a positive integer")
+            needs_id.append(key)
+            continue
+        if _in_coach_range(portrait_id):
+            raise PortraitSlotsError(
+                f"install: season {number}: {key} already carries portrait ID {portrait_id}, inside the "
+                f"coach portrait range {COACH_PORTRAIT_RANGE[0]}-{COACH_PORTRAIT_RANGE[1]}")
+        if portrait_id in seen_ids:
+            raise ValueError(
+                f"install: season {number}: {key} and {seen_ids[portrait_id]} both carry portrait ID "
+                f"{portrait_id}; two portraits cannot share a face")
+        seen_ids[portrait_id] = key
+        candidates.append({"manifest": manifest, "player_key": key, "portrait_id": portrait_id,
+                           "name": str(manifest.get("name") or "")})
+
+    # Validate every slot against the library/snapshot/owners before any conversion or write.
+    if candidates:
+        slot_map = {item["player_key"]: item["portrait_id"] for item in candidates}
+        manifests_by_key = {item["player_key"]: item["manifest"] for item in candidates}
+        _validate_slots_against_library(slot_map, library, snapshot, manifests_by_key,
+                                        dds_root=root, reassign=False, reserve_paths=reserve_paths)
+
+    plan: list[dict] = []
+    for item in candidates:
+        if not season_store.season_portrait_path(item["player_key"], number).is_file():
+            skipped_no_image.append(item["player_key"])
+            continue
+        plan.append(item)
+
+    report = {
+        "season": number,
+        "installed": len(plan) if dry_run else 0,
+        "skipped_unapproved": skipped_unapproved,
+        "needs_id": needs_id,
+        "refused_not_release_eligible": refused_not_release_eligible,
+        "local_only": bool(local_only),
+        "pack_dir": str(target),
+        "manifest": str(manifest_path) if manifest_path.is_file() else None,
+        "dry_run": bool(dry_run),
+        "skipped_no_image": skipped_no_image,
+        "receipt": str(receipt_path) if receipt_path.is_file() else None,
+    }
+    if dry_run:
+        if log_fn:
+            for item in plan:
+                log_fn(f"[portrait_install] would install {item['player_key']} as portrait "
+                       f"{item['portrait_id']} -> {target / (str(item['portrait_id']) + '.dds')}")
+            for key in needs_id:
+                log_fn(f"[portrait_install] {key} has no portrait ID; nothing written for it")
+            for key in refused_not_release_eligible:
+                log_fn(f"[portrait_install] {key} is not release-eligible and --local-only was not "
+                       "passed: nothing written for it")
+            for key in skipped_no_image:
+                log_fn(f"[portrait_install] no {PORTRAIT_NAME} for {key} yet: skipped")
+        return report
+
+    existing = _read_manifest(manifest_path)
+    if not plan and not existing:
+        if log_fn:
+            log_fn(f"[portrait_install] season {number}: no approved portrait to install")
+            if needs_id:
+                log_fn(f"[portrait_install] no ID: {', '.join(needs_id)}")
+        report["installed"] = 0
+        report["manifest"] = str(manifest_path) if manifest_path.is_file() else None
+        report["receipt"] = str(receipt_path) if receipt_path.is_file() else None
+        return report
+
+    previous_receipt = _read_receipt(receipt_path)
+    previous_rows: dict[tuple[str, int], Mapping[str, Any]] = {}
+    for row in previous_receipt.get("rows") or []:
+        if not isinstance(row, Mapping):
+            continue
+        prev_key = str(row.get("player_key") or "")
+        prev_id = _as_id(row.get("portrait_id"))
+        if prev_key and prev_id is not None:
+            previous_rows[(prev_key, prev_id)] = row
+
+    new_rows: list[dict] = []
+    written_ids: set[int] = set()
+    receipt_rows: list[dict] = []
+    for item in plan:
+        portrait_id = int(item["portrait_id"])
+        key = str(item["player_key"])
+        source = season_store.season_portrait_path(key, number)
+        try:
+            data = source.read_bytes()
+        except OSError:
+            skipped_no_image.append(key)
+            continue
+        source_sha = _sha256_bytes(data)
+        destination = target / f"{portrait_id}.dds"
+        texture: bytes | None = None
+        prev = previous_rows.get((key, portrait_id))
+        if prev and prev.get("source_sha256") == source_sha and destination.is_file():
+            try:
+                current_bytes = destination.read_bytes()
+            except OSError:
+                current_bytes = None
+            if current_bytes is not None and prev.get("dds_sha256") == _sha256_bytes(current_bytes):
+                texture = current_bytes
+        if texture is None:
+            texture = to_portrait(data, width=TEXTURE_SIZE, height=TEXTURE_SIZE, fmt=TEXTURE_FORMAT,
+                                  frame_profile=frame_profile)
+        written = not (destination.is_file() and destination.read_bytes() == texture)
+        if written:
+            target.mkdir(parents=True, exist_ok=True)
+            destination.write_bytes(texture)
+        existing_row = any(_as_id(row.get("portrait_id")) == portrait_id
+                           and str(row.get("player_key") or "") == key for row in existing)
+        if written or not existing_row:
+            written_ids.add(portrait_id)
+        new_rows.append({"portrait_id": str(portrait_id), "dds_file": f"{portrait_id}.dds",
+                         "player_key": key, "name": item["name"], "season": str(number)})
+        receipt_rows.append({"portrait_id": portrait_id, "player_key": key, "name": item["name"],
+                             "season": number, "source_sha256": source_sha,
+                             "dds_sha256": _sha256_bytes(texture)})
+
+    # Rows for a key no longer in this run (or a changed ID) are stale: drop the row and its DDS.
+    new_id_by_key = {str(row["player_key"]): int(row["portrait_id"]) for row in new_rows}
+    kept_existing: list[dict] = []
+    stale_ids: set[int] = set()
+    for row in existing:
+        row_key = str(row.get("player_key") or "")
+        row_id = _as_id(row.get("portrait_id"))
+        new_id = new_id_by_key.get(row_key)
+        if new_id is not None and row_id == new_id:
+            kept_existing.append(row)
+            continue
+        if row_id is not None:
+            stale_ids.add(row_id)
+    merged = _merge_rows(kept_existing, new_rows, SEASON_MANIFEST_COLUMNS)
+    merged_ids = {_as_id(row.get("portrait_id")) for row in merged}
+    for old_id in stale_ids:
+        if old_id is not None and old_id not in merged_ids:
+            old_dds = target / f"{old_id}.dds"
+            if old_dds.is_file():
+                old_dds.unlink()
+
+    _write_manifest(manifest_path, merged, SEASON_MANIFEST_COLUMNS)
+    receipt_payload = {
+        "season": number,
+        "local_only": bool(local_only),
+        "pack_dir": str(target),
+        "rows": sorted(receipt_rows, key=lambda row: row["portrait_id"]),
+    }
+    _write_receipt(receipt_path, receipt_payload)
+    installed = len(written_ids)
+    report["installed"] = installed
+    report["manifest"] = str(manifest_path) if manifest_path.is_file() else None
+    report["receipt"] = str(receipt_path) if receipt_path.is_file() else None
+    if log_fn:
+        log_fn(f"[portrait_install] season {number}: installed {installed} portrait(s) -> {manifest_path}")
+        if local_only:
+            log_fn(f"[portrait_install] season {number}: local-only pack (never a released .fbmod)")
+        if needs_id:
+            log_fn(f"[portrait_install] no ID: {', '.join(needs_id)}")
+        if refused_not_release_eligible:
+            log_fn(f"[portrait_install] not release-eligible: "
+                   f"{', '.join(refused_not_release_eligible)}")
+    return report
+
+
 def install(season: Any, *, id_range: tuple[int, int] | None = None, dry_run: bool = False,
             dds_root: Path | str | None = None, log_fn: Any = print, library: Any = None,
             snapshot: Any = None, reserve: Any = None, slots: Any = None,
@@ -927,8 +1228,16 @@ def _parser() -> argparse.ArgumentParser:
                     "--frame-profile madden_portrait selects the PROVISIONAL profile once the "
                     "Wave-0 vanilla export measurement sets measured=True.",
     )
-    parser.add_argument("--class-season", type=int, required=True, metavar="N",
-                        help="the draft class season, e.g. 2030")
+    parser.add_argument("--class-season", type=int, default=None, metavar="N",
+                        help="the draft class season, e.g. 2030 (class pack pack_<N>)")
+    parser.add_argument("--season-source", action="store_true",
+                        help="install one season's approved year-keyed season portraits into "
+                             "pack_season_<N> (requires --season, --library and --snapshot)")
+    parser.add_argument("--season", type=int, default=None, metavar="N",
+                        help="the league season for --season-source, e.g. 2035")
+    parser.add_argument("--local-only", action="store_true",
+                        help="with --season-source, also install release_eligible=false rows into a "
+                             "local-only pack (never a released .fbmod)")
     parser.add_argument("--range", dest="id_range", type=_range_argument, default=None, metavar="LO-HI",
                         help="the inclusive portrait-ID block to allocate from, e.g. 6000-6200 "
                              "(outside the coach block 5324-5484); omit to install only portraits that "
@@ -967,7 +1276,42 @@ def _parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
+    if args.season_source:
+        seasonal_conflict = None
+        if args.class_season is not None:
+            seasonal_conflict = "--season-source cannot be combined with --class-season"
+        elif args.season is None:
+            seasonal_conflict = "--season-source requires --season N"
+        elif args.id_range is not None:
+            seasonal_conflict = "--range cannot be used with --season-source; seasonal install never allocates IDs"
+        elif args.slots is not None:
+            seasonal_conflict = "--slots cannot be used with --season-source"
+        elif args.reassign:
+            seasonal_conflict = "--reassign cannot be used with --season-source"
+        elif args.limit is not None:
+            seasonal_conflict = "--limit cannot be used with --season-source"
+        if seasonal_conflict:
+            print(f"[portrait_install] {seasonal_conflict}", file=sys.stderr)
+            return 2
+        try:
+            report = install_season(args.season, dds_root=args.dds_root, library=args.library,
+                                    snapshot=args.snapshot, reserve=args.reserve,
+                                    dry_run=args.dry_run, local_only=args.local_only,
+                                    frame_profile=args.frame_profile)
+        except ValueError as exc:
+            print(f"[portrait_install] {exc}", file=sys.stderr)
+            return 2
+        print(json.dumps(report, indent=1))
+        return 0
+    if args.season is not None:
+        print("[portrait_install] --season requires --season-source", file=sys.stderr)
+        return 2
+    if args.local_only:
+        print("[portrait_install] --local-only requires --season-source", file=sys.stderr)
+        return 2
     try:
+        if args.class_season is None:
+            raise ValueError("install: --class-season N is required (or --season-source --season N)")
         report = install(args.class_season, id_range=args.id_range, dry_run=args.dry_run,
                          dds_root=args.dds_root, library=args.library, snapshot=args.snapshot,
                          reserve=args.reserve, slots=args.slots, limit=args.limit,
@@ -989,12 +1333,16 @@ __all__ = [
     "PLAYERS_DDS_SUBPATH",
     "MANIFEST_NAME",
     "MANIFEST_COLUMNS",
+    "SEASON_MANIFEST_COLUMNS",
     "COACH_PORTRAIT_RANGE",
     "TEXTURE_SIZE",
     "TEXTURE_FORMAT",
     "players_root",
     "pack_dir",
+    "season_pack_dir",
     "installable",
+    "season_installable",
+    "install_season",
     "install",
     "main",
 ]

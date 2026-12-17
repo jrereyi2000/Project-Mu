@@ -70,6 +70,11 @@ def pack_dir(season: int, dds_root: Path | str = REPO_ROOT) -> Path:
     return Path(dds_root) / PLAYERS_DDS_SUBPATH / f"pack_{int(season)}"
 
 
+def seasonal_pack_dir(season: int, dds_root: Path | str = REPO_ROOT) -> Path:
+    """`<dds_root>/data/headshots/dds/players/pack_season_<season>` (seasonal install source)."""
+    return Path(dds_root) / PLAYERS_DDS_SUBPATH / f"pack_season_{int(season)}"
+
+
 def _ascii_digits(text: str) -> bool:
     return bool(text) and text.isascii() and text.isdigit()
 
@@ -133,20 +138,26 @@ def load_library(path: Path | str) -> dict[str, Any]:
     return {"assets": assets, "blocked_ids": blocked, "source": data.get("source")}
 
 
-def _read_manifest(pack: Path) -> list[dict[str, str]]:
+def _read_manifest_table(pack: Path) -> tuple[list[str], list[dict[str, str]]]:
+    """The pack manifest's header fields and rows (fail-closed on missing file/columns/rows)."""
     path = pack / MANIFEST_NAME
     if not path.is_file():
         raise PortraitPackError(f"no portrait pack manifest at {path}")
     with open(path, newline="", encoding="utf-8") as handle:
         reader = csv.DictReader(handle)
-        fields = set(reader.fieldnames or [])
+        fieldnames = list(reader.fieldnames or [])
+        fields = set(fieldnames)
         missing = {"portrait_id", "dds_file"} - fields
         if missing:
             raise PortraitPackError(f"{path} is missing column(s): {', '.join(sorted(missing))}")
         rows = list(reader)
     if not rows:
         raise PortraitPackError(f"{path} has no portrait rows")
-    return rows
+    return fieldnames, rows
+
+
+def _read_manifest(pack: Path) -> list[dict[str, str]]:
+    return _read_manifest_table(pack)[1]
 
 
 def _plain_dds_name(name: Any, where: str) -> str:
@@ -181,12 +192,21 @@ def _check_dds(path: Path, where: str) -> None:
 def build_pack(season: int, library_path: Path | str, *, slug: str | None = None, version: str = "1.0",
                title: str | None = None, description: str | None = None,
                dds_root: Path | str | None = None, build_root: Path | str | None = None,
-               dry_run: bool = False) -> dict[str, Any]:
+               dry_run: bool = False, source: str = "class") -> dict[str, Any]:
     """Turn `pack_<season>/portrait_manifest.csv` into a validated mod_builder recipe plus its work DDS files.
+
+    `source` selects the pack folder and recipe marker: `"class"` (default) reads
+    `pack_<season>` and keeps the `portrait_pack_<season>` slug/recipe unchanged; `"season"` reads
+    `pack_season_<season>` (from `headshots.portraits.install --season-source`), validates a present
+    `season` column against `season`, records `"season_source": "season"` in the recipe and defaults
+    to the distinct `portrait_pack_season_<season>` slug so it can never overwrite a class recipe.
+    A season recipe never overwrites a class recipe (or vice versa) even with an explicit slug.
 
     Raises `PortraitPackError` on any bad row, unreadable DDS, missing library asset, blocked/coach ID or
     duplicate, before writing anything. Writes nothing at all on `dry_run=True`.
     """
+    if source not in ("class", "season"):
+        raise PortraitPackError(f"unknown pack source {source!r}; expected 'class' or 'season'")
     try:
         number = int(season)
     except (TypeError, ValueError):
@@ -195,8 +215,11 @@ def build_pack(season: int, library_path: Path | str, *, slug: str | None = None
         raise PortraitPackError(f"season {number} must be positive")
 
     library = load_library(library_path)
-    source_pack = pack_dir(number, dds_root if dds_root is not None else REPO_ROOT)
-    rows = _read_manifest(source_pack)
+    root_dds = dds_root if dds_root is not None else REPO_ROOT
+    source_pack = (seasonal_pack_dir(number, root_dds) if source == "season"
+                   else pack_dir(number, root_dds))
+    fieldnames, rows = _read_manifest_table(source_pack)
+    has_season_column = "season" in {name.strip() for name in fieldnames}
 
     errors: list[str] = []
     plan: list[dict[str, Any]] = []
@@ -205,6 +228,17 @@ def build_pack(season: int, library_path: Path | str, *, slug: str | None = None
     start, end = COACH_PORTRAIT_RANGE
     for index, row in enumerate(rows, start=2):
         where = f"row {index}"
+        if source == "season" and has_season_column:
+            raw_season = row.get("season")
+            text = str(raw_season).strip() if raw_season is not None else ""
+            if not _ascii_digits(text):
+                errors.append(
+                    f"{where}: season {raw_season!r} is not a positive integer (expected {number})")
+                continue
+            if int(text) != number:
+                errors.append(
+                    f"{where}: season {text} does not match season {number} of the seasonal pack")
+                continue
         try:
             portrait_id = _as_id(row.get("portrait_id"), where)
         except PortraitPackError as exc:
@@ -243,25 +277,39 @@ def build_pack(season: int, library_path: Path | str, *, slug: str | None = None
         raise PortraitPackError("portrait_pack: " + "; ".join(errors))
 
     plan.sort(key=lambda item: item["portrait_id"])
-    slug_value = slug or f"portrait_pack_{number}"
+    if slug:
+        slug_value = slug
+    elif source == "season":
+        slug_value = f"portrait_pack_season_{number}"
+    else:
+        slug_value = f"portrait_pack_{number}"
     if not recipe_mod.SLUG_RE.match(slug_value):
         raise PortraitPackError(f"slug {slug_value!r} must be lower-case letters, digits and underscores")
+    if source == "season":
+        default_title = f"Mu Season Portraits {number}"
+        default_description = (
+            f"Project Mu in-game player portraits, season {number} ({len(plan)} portrait(s))")
+    else:
+        default_title = f"Mu Portraits {number}"
+        default_description = (
+            f"Project Mu in-game player portraits, class {number} ({len(plan)} portrait(s))")
     recipe_dict = {
         "slug": slug_value,
         "generator": "tools.portrait_pack",
         "season": number,
-        "title": title or f"Mu Portraits {number}",
+        "title": title or default_title,
         "author": "JR (Project Mu)",
         "version": version,
         "category": "Cosmetic",
-        "description": description or (
-            f"Project Mu in-game player portraits, class {number} ({len(plan)} portrait(s))"),
+        "description": description or default_description,
         "route": "harness",
         "ops": [
             {"op": "texture-replace", "asset": item["asset"], "file": f"work/{item['portrait_id']}.dds"}
             for item in plan
         ],
     }
+    if source == "season":
+        recipe_dict["season_source"] = "season"
     problems = recipe_mod.validate(recipe_mod.from_dict(recipe_dict))
     if problems:
         raise PortraitPackError("invalid recipe: " + "; ".join(problems))
@@ -291,9 +339,19 @@ def build_pack(season: int, library_path: Path | str, *, slug: str | None = None
             raise PortraitPackError(
                 f"slug {slug_value!r} already holds the season {existing_season} recipe at "
                 f"{recipe_path}; refusing to overwrite it with season {number} (choose another slug)")
+        existing_source = existing_recipe.get("season_source", "class")
+        if existing_source not in ("class", "season"):
+            raise PortraitPackError(
+                f"slug {slug_value!r} already has a recipe {recipe_path} with unknown season_source "
+                f"{existing_source!r}; refusing to overwrite it (choose another slug)")
+        if existing_source != source:
+            raise PortraitPackError(
+                f"slug {slug_value!r} already holds a {existing_source} pack recipe at "
+                f"{recipe_path}; refusing to overwrite it with a {source} pack (choose another slug)")
 
     report = {
         "slug": slug_value,
+        "source": source,
         "season": number,
         "pack_dir": str(source_pack),
         "build_dir": str(target),
@@ -356,14 +414,20 @@ def _parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
     build = sub.add_parser("build", help="write data/mod_builds/<slug>/recipe.json + work/<id>.dds from a pack")
     build.add_argument("--season", type=int, required=True, metavar="N", help="the draft class season, e.g. 2030")
+    build.add_argument("--source", choices=("class", "season"), default="class",
+                       help="pack folder source: class reads pack_<N> (default), season reads "
+                            "pack_season_<N> and writes a season recipe")
     build.add_argument("--library", type=Path, required=True, metavar="FILE",
                        help="player-portrait library JSON (portrait_id -> game asset path)")
-    build.add_argument("--slug", default=None, help="mod_builder slug (default: portrait_pack_<N>)")
+    build.add_argument("--slug", default=None,
+                       help="mod_builder slug (default: portrait_pack_<N>, or portrait_pack_season_<N> "
+                            "for --source season)")
     build.add_argument("--version", default="1.0", help="recipe version (default: 1.0)")
     build.add_argument("--title", default=None, help="mod title (default: Mu Portraits <N>)")
     build.add_argument("--description", default=None, help="mod description")
     build.add_argument("--dds-root", type=Path, default=None, metavar="DIR",
-                       help="root of data/headshots/dds/players/pack_<N> (default: repo root)")
+                       help="root of data/headshots/dds/players/pack_<N> or pack_season_<N> "
+                            "(default: repo root)")
     build.add_argument("--build-root", type=Path, default=None, metavar="DIR",
                        help="root of data/mod_builds/<slug> (default: MU_MOD_BUILDS or repo data/mod_builds)")
     build.add_argument("--dry-run", action="store_true", help="print the plan; write no recipe or work DDS")
@@ -376,7 +440,7 @@ def main(argv: list[str] | None = None) -> int:
         report = build_pack(
             args.season, args.library, slug=args.slug, version=args.version, title=args.title,
             description=args.description, dds_root=args.dds_root, build_root=args.build_root,
-            dry_run=args.dry_run,
+            dry_run=args.dry_run, source=args.source,
         )
     except PortraitPackError as exc:
         print(f"[portrait_pack] {exc}", file=sys.stderr)
@@ -399,4 +463,5 @@ __all__ = [
     "build_pack",
     "load_library",
     "pack_dir",
+    "seasonal_pack_dir",
 ]
