@@ -1123,6 +1123,15 @@ The inventory is `docs/reference/GEMINI_API_RETIREMENT_AUDIT.md` and the build p
 
 ---
 
+### D53 · Start slate kept; separate opinion desk (Option B hybrid) adopted
+**DECIDED 2026-12-17 — "wait no we still want to keep the existing slate, the conversation about opinions was about how much we should be growing the weekly slate, or running the full slate during 2026-2033 so that in 2034 everyone has robust opinions. For opinion options, lets do B, hybrid and a separate opinions desk" (JR, chat).**
+
+- **Keep the existing article slate** for 2026–2033 (no reduction to Option A/D minimal articles); the slate discussion was about whether to grow/run the full weekly slate for persona opinions by 2034.
+- **Adopt Option B (hybrid) with a separate opinion desk** for CPU teams: weekly structured, validated, provenance-tagged takes/picks/season-calls/about for all 201 accounts from a frozen facts packet, stored as memory/opinion ledger, never used as article evidence; existing article generation stays independent and fact-gated; take-first (C) not adopted before a held-out blind test.
+- Cost: existing full slate + desk (~$3–7/season list add-on); full-slate cost remains the main allowance item and pacing/model choice must fit Go limits (no paid API).
+
+---
+
 **Status of the fifty-two: all decided (D1–D49 on PC-1, D100–D102 on PC-2).** D29–D33 record JR's 2026-11-14/16/17 answers to the P8-12 §6questions, the counterpart-memory F-4 off-the-record question, the regional-accent PoC, press-facts INF-1 and Tier T's Q1/Q2/Q4. Two
 new-work proposals remain open for planning, not decisions: (i) special interview types beyond post-game
 (preseason/postseason), (ii) a comprehensive art audit of newsroom article types — both posted to the board M-1554
