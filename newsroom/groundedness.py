@@ -468,6 +468,17 @@ def _empty_context() -> dict:
         "transcript_by_speaker": {}, "owned_chunks": {}, "generic_chunks": [],
         "head_coaches": set(), "coach_teams": {}, "coaches_by_team": {}, "people": {},
         "records": [], "display": {},
+        # G1 deterministic expansion: structured facts from the writer's evidence (fail-open).
+        "season": None,
+        "games": [],              # {home, away, home_score, away_score, week, season, source}
+        "stats": {},              # player_key -> [{scope, week, opponent, season, team, stats}]
+        "team_records": {},       # team_abbr -> [{w, l, t, pf, pa, diff, division, season, source}]
+        "division_orders": {},    # division -> [{order: [abbr...], season, source}]
+        "awards": [],             # {award, season, winner, winner_key, team, source}
+        "injuries": [],           # {player_name, player_key, team, season, week, ...}
+        "moves": [],              # parsed Week/Offseason move lines
+        "trades": [],             # parsed executed trade legs
+        "contracts": {},          # player_key -> [contract facts]
     }
 
 
@@ -645,6 +656,58 @@ def _walk_json(ctx: dict, obj, inherited_label: str = "", owner: str = ""):
                 _push_chunk(ctx, owner, item)
 
 
+def _parsed_json_objects(text: str) -> list:
+    """Every JSON object/array in evidence as (start, end, data), robust to prose braces in the prompt.
+
+    Two layouts exist: the live writer's evidence is a brief + task prompt followed by
+    ``TOOL name(args):\\n<result>`` blocks, while the capture comparison joins the tool results without
+    headers. A balanced-brace scan handles inline JSON (unit fixtures); a line-start ``{``/``[``
+    ``raw_decode`` finds each concatenated tool result past the prompt; and a header-then-JSON scan
+    catches a result that starts on the same line as its ``TOOL`` header. Only valid JSON spans are
+    returned, so an unmatched brace in prompt prose cannot swallow the tool results after it.
+    """
+    decoder = json.JSONDecoder()
+    found, occupied = [], []
+
+    def overlaps(a: int, b: int) -> bool:
+        return any(a < e and s < b for s, e in occupied)
+
+    def add(start: int, end: int, data):
+        if end - start > 2_000_000 or overlaps(start, end):
+            return
+        found.append((start, end, data))
+        occupied.append((start, end))
+
+    for start, end in _json_spans(text):
+        if end - start > 2_000_000:
+            continue
+        try:
+            data = json.loads(text[start:end])
+        except Exception:
+            continue
+        add(start, end, data)
+    for m in re.finditer(r"(?m)^[{\[]", text):
+        start = m.start()
+        if overlaps(start, start + 1):
+            continue
+        try:
+            data, end = decoder.raw_decode(text, start)
+        except Exception:
+            continue
+        add(start, end, data)
+    for m in re.finditer(r"(?m)^TOOL [^\n]*:\s*([{\[].*)$", text):
+        start = m.start(1)
+        if overlaps(start, start + 1):
+            continue
+        try:
+            data, end = decoder.raw_decode(text, start)
+        except Exception:
+            continue
+        add(start, end, data)
+    found.sort(key=lambda item: item[0])
+    return found
+
+
 def build_evidence_context(evidence: str) -> dict:
     """Parse the writer's evidence into attributed transcripts, head coaches, people, and record rows."""
     ctx = _empty_context()
@@ -652,18 +715,16 @@ def build_evidence_context(evidence: str) -> dict:
     ctx["full_norm"] = _norm(text)
     # Structured JSON tool results and the assignment brief. Each string value is a text chunk; an
     # object that names a person attributes its text to that person (never speakerless).
-    spans = _json_spans(text)
-    for start, end in spans:
-        if end - start > 2_000_000:
-            continue
-        try:
-            data = json.loads(text[start:end])
-        except Exception:
-            continue
+    parsed = _parsed_json_objects(text)
+    for _start, _end, data in parsed:
         _walk_json(ctx, data)
-    # Blank JSON spans so the plain-text pass never treats a JSON tool result as one speakerless corpus.
+        try:
+            _extract_structured(ctx, data)
+        except Exception:
+            pass
+    # Blank parsed JSON spans so the plain-text pass never treats a JSON tool result as one speakerless corpus.
     chars = list(text)
-    for start, end in spans:
+    for start, end, _data in parsed:
         for i in range(max(0, start), min(end, len(chars))):
             if chars[i] != "\n":
                 chars[i] = " "
@@ -953,8 +1014,8 @@ def _adj_prefix():
 
 
 def _identity_patterns():
-    team = r"(?P<team>" + _TEAM_ALT + r")"
-    role = r"(?P<role>" + _ID_ROLE_ALT + r")"
+    team = r"(?P<team>" + _TEAM_ALT + r")(?![A-Za-z])"
+    role = r"(?P<role>" + _ID_ROLE_ALT + r")(?![A-Za-z])"
     name = r"(?P<name>" + _NAME_RE + r")"
     adj = _adj_prefix()
     return [
@@ -966,7 +1027,7 @@ def _identity_patterns():
 
 
 _IDENTITY_PATTERNS = _identity_patterns()
-_ID_ROLE_ONLY = re.compile(rf"\b(?P<role>{_ID_ROLE_ALT})\s+(?P<name>{_NAME_RE})")
+_ID_ROLE_ONLY = re.compile(rf"\b(?P<role>{_ID_ROLE_ALT})(?![A-Za-z])\s+(?P<name>{_NAME_RE})")
 
 
 def _sentences(text: str) -> list:
@@ -979,6 +1040,15 @@ def _sentences(text: str) -> list:
     if start < len(text or "") and text[start:].strip():
         out.append(text[start:].strip())
     return out
+
+
+_INITIAL_PERIOD_RE = re.compile(r"\b(?:[A-Z]\.)+(?=\s+[A-Z])|\b(?:Mr|Mrs|Ms|Dr|Jr|Sr|St|vs|No|Inc|etc)\.", re.I)
+
+
+def _claim_sentences(text: str) -> list:
+    """Sentence split for G1 checks that keeps initials ('C. Burr') and abbreviations intact."""
+    protected = _INITIAL_PERIOD_RE.sub(lambda m: m.group(0).replace(".", "\u2024"), text or "")
+    return [s.replace("\u2024", ".") for s in _sentences(protected)]
 
 
 def _identity_issue(name: str, team_abbr: str | None, role_kind: str, role_phrase: str,
@@ -1263,9 +1333,1894 @@ def analyze_records(article: str, ctx: dict) -> list:
     return issues
 
 
+# --------------------------------------------------------------------------------------------- G1 structured evidence
+def _int_or_none(value):
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, (int, float)):
+        return int(value)
+    if isinstance(value, str):
+        try:
+            return int(value.strip())
+        except ValueError:
+            return None
+    return None
+
+
+def _num_from_word(text):
+    """Parse a small integer/digit token used in prose ('two', '14', '1,652')."""
+    if text is None:
+        return None
+    raw = str(text).strip().lower().replace(",", "")
+    words = {"zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7,
+             "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13,
+             "fourteen": 14, "fifteen": 15, "sixteen": 16, "seventeen": 17, "eighteen": 18,
+             "nineteen": 19, "twenty": 20}
+    if raw in words:
+        return float(words[raw])
+    try:
+        return float(raw)
+    except ValueError:
+        return None
+
+
+def _parse_money(raw):
+    """Parse a tool money string ('$8.18M', '$200K', '-$29.5M', 'not known') or prose money into dollars."""
+    if raw is None:
+        return None
+    text = str(raw).strip().replace(",", "")
+    if not text or "not known" in text.lower():
+        return None
+    m = re.search(r"(-?)\s*\$?\s*(\d+(?:\.\d+)?)\s*(billion|million|thousand|[BMK])?\b", text, re.I)
+    if not m:
+        return None
+    value = float(m.group(2))
+    unit = (m.group(3) or "").lower()
+    if unit in ("b", "billion"):
+        value *= 1_000_000_000
+    elif unit in ("m", "million"):
+        value *= 1_000_000
+    elif unit in ("k", "thousand"):
+        value *= 1_000
+    # A bare dollar figure without a unit is dollars only when it has no decimals like a cap count.
+    if m.group(1):
+        value = -value
+    return value
+
+
+def _canon_division(text):
+    m = re.search(r"\b(AFC|NFC)\s+(East|North|South|West)\b", str(text or ""), re.I)
+    if not m:
+        return str(text or "").strip()
+    return f"{m.group(1).upper()} {m.group(2).capitalize()}"
+
+
+def _team_mentions(text: str) -> list:
+    """Every team alias mention in prose as (start, end, canonical_abbr)."""
+    out = []
+    for m in _TEAM_RE.finditer(text or ""):
+        abbr = _team_abbr(m.group(1))
+        if abbr:
+            out.append((m.start(), m.end(), abbr))
+    return out
+
+
+def _team_label(abbr: str) -> str:
+    aliases = _TEAM_ALIASES.get(abbr) or ()
+    return aliases[0] if aliases else (abbr or "")
+
+
+def _resolve_name_key(name: str, keys) -> str | None:
+    """Resolve a prose name against an evidence index of normalised person keys.
+
+    Exact full name first; then tolerant initial/full-name matching (``C. Burr`` vs ``Christopher
+    Burr``); a bare surname only when it is unique in the evidence. Ambiguous names return None
+    (fail-open — never guess a player).
+    """
+    key = _norm(name)
+    if not key:
+        return None
+    keys = set(keys or ())
+    if not keys:
+        return None
+    if key in keys:
+        return key
+    tokens = key.split()
+    matches = []
+    for candidate in keys:
+        ct = candidate.split()
+        if len(ct) == len(tokens) and all(
+                a == b or (len(a) == 1 and b.startswith(a)) or (len(b) == 1 and a.startswith(b))
+                for a, b in zip(tokens, ct)):
+            matches.append(candidate)
+        elif len(ct) == 2 and len(ct[0]) == 1 and len(tokens) >= 2 \
+                and ct[0] == tokens[0][0] and ct[-1] == tokens[-1]:
+            matches.append(candidate)
+        elif len(tokens) == 2 and len(tokens[0]) == 1 and len(ct) >= 2 \
+                and tokens[0] == ct[0][0] and ct[-1] == tokens[-1]:
+            matches.append(candidate)
+    if len(matches) == 1:
+        return matches[0]
+    if len(tokens) == 1:
+        surnames = [k for k in keys if k.split()[-1] == tokens[0]]
+        if len(surnames) == 1:
+            return surnames[0]
+    return None
+
+
+def _person_mentions(text: str, keys) -> list:
+    """Resolved full-name mentions in prose as (start, end, key, display)."""
+    mentions, seen = [], set()
+    for m in re.finditer(_NAME_RE, text or ""):
+        clean = _clean_name(m.group(0))
+        if not clean:
+            continue
+        key = _resolve_name_key(clean, keys)
+        if not key:
+            continue
+        pair = (m.start(), m.end(), key)
+        if pair in seen:
+            continue
+        seen.add(pair)
+        mentions.append((m.start(), m.end(), key, clean))
+    return mentions
+
+
+def _money_close(claim, expected) -> bool:
+    if claim is None or expected is None:
+        return False
+    return abs(float(claim) - float(expected)) <= max(1.0, 0.005 * abs(float(expected)))
+
+
+def _add_game(ctx: dict, home, away, home_score, away_score, *, week=None, season=None, source=""):
+    if not home or not away:
+        return
+    hs, as_ = _number(home_score), _number(away_score)
+    if hs is None or as_ is None:
+        return
+    row = {"home": home, "away": away, "home_score": hs, "away_score": as_,
+           "week": _int_or_none(week), "season": _int_or_none(season) or ctx.get("season"),
+           "source": source}
+    signature = (row["season"], row["week"], home, away, hs, as_)
+    if any((g["season"], g["week"], g["home"], g["away"], g["home_score"], g["away_score"]) == signature
+           for g in ctx["games"]):
+        return
+    ctx["games"].append(row)
+
+
+def _add_game_from_dict(ctx: dict, game: dict, *, week=None, season=None, source=""):
+    if not isinstance(game, dict):
+        return
+    week = _int_or_none(game.get("week")) or _int_or_none(week)
+    season = _int_or_none(game.get("season")) or _int_or_none(season) or ctx.get("season")
+    home = away = None
+    hs = as_ = None
+    if game.get("home_score") is not None and game.get("away_score") is not None:
+        home = _team_abbr(str(game.get("home_team") or ""))
+        away = _team_abbr(str(game.get("away_team") or ""))
+        hs, as_ = game.get("home_score"), game.get("away_score")
+    if (not home or not away) and isinstance(game.get("matchup"), str):
+        m = re.match(r"^\s*(?P<away>.+?)\s+(?P<as>\d{1,3})\s*@\s*(?P<home>.+?)\s+(?P<hs>\d{1,3})\s*$",
+                     game["matchup"])
+        if m:
+            away = away or _team_abbr(m.group("away"))
+            home = home or _team_abbr(m.group("home"))
+            as_ = as_ if as_ is not None else m.group("as")
+            hs = hs if hs is not None else m.group("hs")
+    if home and away and hs is not None and as_ is not None:
+        _add_game(ctx, home, away, hs, as_, week=week, season=season, source=source)
+
+
+def _add_team_record(ctx: dict, team_abbr: str, *, wins=None, losses=None, ties=None, pf=None, pa=None,
+                     diff=None, division=None, season=None, source=""):
+    if not team_abbr:
+        return
+    w, l, t = _int_or_none(wins), _int_or_none(losses), _int_or_none(ties) or 0
+    if w is None or l is None:
+        return
+    pf_i = _number(pf)
+    pa_i = _number(pa)
+    if diff is None and pf_i is not None and pa_i is not None:
+        diff_i = int(round(pf_i - pa_i))
+    elif isinstance(diff, str):
+        m = re.search(r"[+-]?\d+", diff)
+        diff_i = int(m.group(0)) if m else None
+    else:
+        diff_i = _int_or_none(diff)
+    row = {"w": w, "l": l, "t": t, "pf": None if pf_i is None else int(round(pf_i)),
+           "pa": None if pa_i is None else int(round(pa_i)), "diff": diff_i,
+           "division": _canon_division(division) if division else None,
+           "season": _int_or_none(season) or ctx.get("season"), "source": source}
+    existing = ctx["team_records"].setdefault(team_abbr, [])
+    if any({k: e[k] for k in row} == row for e in existing):
+        return
+    existing.append(row)
+
+
+def _record_from_string(ctx: dict, team_abbr: str, record: str, *, pf=None, pa=None, diff=None,
+                        division=None, season=None, source=""):
+    m = re.match(r"^\s*(\d{1,2})-(\d{1,2})(?:-(\d{1,2}))?\s*$", str(record or ""))
+    if not m:
+        return
+    _add_team_record(ctx, team_abbr, wins=m.group(1), losses=m.group(2), ties=m.group(3) or 0,
+                     pf=pf, pa=pa, diff=diff, division=division, season=season, source=source)
+
+
+def _handle_division_lines(ctx: dict, mapping, *, season=None, source=""):
+    if not isinstance(mapping, dict):
+        return
+    for division, rows in mapping.items():
+        if not isinstance(rows, list):
+            continue
+        canon_div = _canon_division(division)
+        order = []
+        for row in rows:
+            team_abbr = None
+            if isinstance(row, str):
+                m = re.match(r"^\s*(?P<team>.+?)\s*\(ID:\s*\d+\)\s+(?P<w>\d{1,2})-(?P<l>\d{1,2})"
+                             r"(?:-(?P<t>\d{1,2}))?(?:,\s*PF\s+(?P<pf>-?\d+),\s*PA\s+(?P<pa>-?\d+),"
+                             r"\s*diff\s+(?P<diff>[+-]?\d+))?", row)
+                if not m:
+                    continue
+                team_abbr = _team_abbr(m.group("team")) or _team_abbr(row.split("(ID:")[0])
+                if not team_abbr:
+                    continue
+                _add_team_record(ctx, team_abbr, wins=m.group("w"), losses=m.group("l"),
+                                 ties=m.group("t") or 0, pf=m.group("pf"), pa=m.group("pa"),
+                                 diff=m.group("diff"), division=canon_div,
+                                 season=season or ctx.get("season"), source=source)
+            elif isinstance(row, dict):
+                team_abbr = _team_abbr(str(row.get("team") or row.get("team_name") or ""))
+                if not team_abbr:
+                    continue
+                _record_from_string(ctx, team_abbr, row.get("record") or row.get("record_str"),
+                                    pf=row.get("points_for", row.get("pf")),
+                                    pa=row.get("points_against", row.get("pa")),
+                                    diff=row.get("point_differential", row.get("diff")),
+                                    division=canon_div, season=season or ctx.get("season"),
+                                    source=source)
+            if team_abbr:
+                order.append(team_abbr)
+        if order:
+            ctx["division_orders"].setdefault(canon_div, []).append(
+                {"order": order, "season": season or ctx.get("season"), "source": source})
+
+
+def _handle_slate(ctx: dict, slate, *, season=None, source=""):
+    if not isinstance(slate, dict):
+        return
+    week = _int_or_none(slate.get("week"))
+    season = _int_or_none(slate.get("season")) or _int_or_none(season) or ctx.get("season")
+    games = slate.get("all_games") or slate.get("games") or []
+    if not isinstance(games, list):
+        return
+    for game in games:
+        _add_game_from_dict(ctx, game, week=week, season=season, source=source)
+        if isinstance(game, dict) and isinstance(game.get("key_injuries"), dict):
+            for side, team_field in (("away", "away_team"), ("home", "home_team")):
+                team_abbr = _team_abbr(str(game.get(team_field) or ""))
+                for item in game["key_injuries"].get(side) or []:
+                    _add_injury(ctx, item, team_abbr=team_abbr, season=season, week=week,
+                                 source=source + ":key_injuries")
+
+
+def _handle_standings_json(ctx: dict, obj: dict):
+    standings = obj.get("standings")
+    if isinstance(standings, dict):
+        _handle_division_lines(ctx, standings, season=obj.get("season"), source="standings")
+    elif isinstance(standings, list):
+        for row in standings:
+            if isinstance(row, dict):
+                team_abbr = _team_abbr(str(row.get("team") or ""))
+                if team_abbr:
+                    _record_from_string(ctx, team_abbr, row.get("record"),
+                                        pf=row.get("points_for", row.get("pf")),
+                                        pa=row.get("points_against", row.get("pa")),
+                                        diff=row.get("point_differential", row.get("diff")),
+                                        season=obj.get("season") or ctx.get("season"),
+                                        source="standings")
+
+
+def _handle_schedule(ctx: dict, obj: dict):
+    team = _team_abbr(str(obj.get("team") or obj.get("team_name") or ""))
+    season = _int_or_none(obj.get("season")) or ctx.get("season")
+    if team and isinstance(obj.get("record"), str):
+        _record_from_string(ctx, team, obj.get("record"), pf=obj.get("points_for"),
+                            pa=obj.get("points_against"), diff=obj.get("point_differential"),
+                            season=season, source="schedule")
+    for item in obj.get("season_schedule") or []:
+        if not isinstance(item, dict):
+            continue
+        if str(item.get("status") or "").upper() != "COMPLETED":
+            continue
+        m = re.match(r"^\s*([WLT])\s+(\d{1,3})-(\d{1,3})\s*$", str(item.get("outcome") or ""))
+        if not m or not team:
+            continue
+        opponent = _team_abbr(str(item.get("matchup") or ""))
+        if not opponent:
+            continue
+        team_score, opp_score = int(m.group(2)), int(m.group(3))
+        is_home = str(item.get("matchup") or "").strip().lower().startswith("vs")
+        if is_home:
+            _add_game(ctx, team, opponent, team_score, opp_score, week=item.get("week"), season=season,
+                      source="schedule")
+        else:
+            _add_game(ctx, opponent, team, opp_score, team_score, week=item.get("week"), season=season,
+                      source="schedule")
+
+
+def _parse_stat_category(category: str, text: str) -> dict:
+    """Canonical stat values from one prose stat category string (passing/rushing/receiving/defense/...)."""
+    out = {}
+    cat = str(category or "").lower()
+    s = str(text or "")
+    if cat == "passing":
+        if (m := re.search(r"(-?\d[\d,]*)\s*yds", s)):
+            out["pass_yards"] = _number(m.group(1))
+        if (m := re.search(r"(\d+)\s*TD", s)):
+            out["pass_tds"] = _number(m.group(1))
+        if (m := re.search(r"(\d+)\s*INT", s)):
+            out["pass_ints"] = _number(m.group(1))
+        if (m := re.search(r"(\d+)\s*sacks?\s*taken", s)):
+            out["sacks_taken"] = _number(m.group(1))
+    elif cat == "rushing":
+        if (m := re.search(r"(-?\d[\d,]*)\s*yds", s)):
+            out["rush_yards"] = _number(m.group(1))
+        if (m := re.search(r"(\d+)\s*TD", s)):
+            out["rush_tds"] = _number(m.group(1))
+    elif cat == "receiving":
+        if (m := re.search(r"(\d+)\s*rec\b", s)):
+            out["receptions"] = _number(m.group(1))
+        if (m := re.search(r"(-?\d[\d,]*)\s*yds", s)):
+            out["rec_yards"] = _number(m.group(1))
+        if (m := re.search(r"(\d+)\s*TD", s)):
+            out["rec_tds"] = _number(m.group(1))
+    elif cat == "defense":
+        labels = {"tkl": "tackles", "tackle": "tackles", "tackles": "tackles",
+                  "sack": "sacks", "sacks": "sacks", "tfl": "tfl", "int": "def_ints",
+                  "pd": "deflections", "ff": "forced_fumbles", "fr": "fumble_recoveries",
+                  "def td": "def_tds", "safety": "safeties"}
+        for m in re.finditer(r"(\d+(?:\.\d+)?)\s+(tkl|tackles?|sacks?|TFL|INT|PD|FF|FR|def TD|safety)\b",
+                             s, re.I):
+            key = labels.get(m.group(2).lower())
+            if key and not re.match(r"\s+return\b", s[m.end():], re.I):
+                out.setdefault(key, _number(m.group(1)))
+    elif cat == "kicking":
+        if (m := re.search(r"(\d+)/(\d+)\s*FG", s)):
+            out["fgm"], out["fga"] = _number(m.group(1)), _number(m.group(2))
+        if (m := re.search(r"long\s+(\d+)", s)):
+            out["fg_long"] = _number(m.group(1))
+        if (m := re.search(r"(\d+)/(\d+)\s*XP", s)):
+            out["xpm"], out["xpa"] = _number(m.group(1)), _number(m.group(2))
+    return {k: v for k, v in out.items() if v is not None}
+
+
+def _add_stats_entry(ctx: dict, name: str, stats: dict, *, scope: str, week=None, opponent=None,
+                     season=None, team=None, position=None, source=""):
+    if not isinstance(name, str) or not name.strip() or not stats:
+        return
+    clean = name.strip()
+    key = _norm(clean)
+    if not key:
+        return
+    ctx["display"].setdefault(key, clean)
+    row = {"scope": scope, "week": _int_or_none(week), "opponent": opponent,
+           "season": _int_or_none(season) or ctx.get("season"),
+           "team": _team_abbr(team) if team else None,
+           "position": str(position or "").strip().upper() or None,
+           "stats": {k: float(v) for k, v in stats.items() if v is not None},
+           "source": source}
+    if not row["stats"]:
+        return
+    existing = ctx["stats"].setdefault(key, [])
+    signature = (row["scope"], row["week"], row["opponent"], tuple(sorted(row["stats"].items())))
+    if any((e["scope"], e["week"], e["opponent"], tuple(sorted(e["stats"].items()))) == signature
+           for e in existing):
+        return
+    existing.append(row)
+
+
+def _handle_player_stats(ctx: dict, obj: dict):
+    name = obj.get("name") or obj.get("player_name")
+    if not isinstance(name, str) or not name.strip():
+        return
+    team = obj.get("team")
+    position = obj.get("position")
+    season = _int_or_none(obj.get("season")) or ctx.get("season")
+    ss = obj.get("season_stats")
+    if isinstance(ss, dict):
+        stats = {}
+        for cat, text in ss.items():
+            if isinstance(text, str):
+                stats.update(_parse_stat_category(str(cat), text))
+        if isinstance(obj.get("games_played"), (int, float)):
+            stats["games_played"] = _number(obj.get("games_played"))
+        _add_stats_entry(ctx, name, stats, scope="season", season=season, team=team,
+                         position=position, source="season_stats")
+    post = obj.get("postseason_stats")
+    if isinstance(post, dict):
+        stats = {}
+        for cat, text in post.items():
+            if isinstance(text, str):
+                stats.update(_parse_stat_category(str(cat), text))
+        _add_stats_entry(ctx, name, stats, scope="postseason", season=season, team=team,
+                         position=position, source="postseason_stats")
+
+
+_STANDOUT_STAT_RE = (
+    ("pass_yards", r"(\d[\d,]*)\s+pass\s+yds"),
+    ("pass_tds", r"(\d[\d,]*)\s+pass\s+TDs?"),
+    ("rush_yards", r"(\d[\d,]*)\s+rush\s+yds"),
+    ("rush_tds", r"(\d[\d,]*)\s+rush\s+TDs?"),
+    ("rec_yards", r"(\d[\d,]*)\s+rec\s+yds"),
+    ("rec_tds", r"(\d[\d,]*)\s+rec\s+TDs?"),
+    ("receptions", r"(\d[\d,]*)\s+rec\b(?!\s+yds)"),
+)
+
+
+def _parse_standout(ctx: dict, item: dict):
+    if not isinstance(item, dict):
+        return
+    who = str(item.get("player") or "")
+    m = re.match(r"^\s*(?P<name>[^(]+?)\s*(?:\((?P<pos>[^,]+),\s*(?P<team>[^)]+)\))?\s*$", who)
+    if not m:
+        return
+    name = m.group("name").strip()
+    team = (m.group("team") or "").strip() or None
+    position = (m.group("pos") or "").strip() or None
+    stats_text = item.get("stats") or ""
+    stats = {}
+    for key, pattern in _STANDOUT_STAT_RE:
+        mm = re.search(pattern, stats_text, re.I)
+        if mm:
+            stats[key] = _number(mm.group(1))
+    _add_stats_entry(ctx, name, stats, scope="game", week=item.get("week_earned") or item.get("week"),
+                     team=team, position=position, source="standout")
+
+
+def _handle_box_score(ctx: dict, obj: dict):
+    _add_game_from_dict(ctx, obj, week=obj.get("week"), season=obj.get("season"), source="box_score")
+    game = None
+    mu = obj.get("matchup")
+    if isinstance(mu, str):
+        m = re.match(r"^\s*(?P<away>.+?)\s+(?P<as>\d{1,3})\s*@\s*(?P<home>.+?)\s+(?P<hs>\d{1,3})\s*$", mu)
+        if m:
+            game = (_team_abbr(m.group("away")), _team_abbr(m.group("home")))
+    week = _int_or_none(obj.get("week"))
+    for line in obj.get("key_performances") or []:
+        if not isinstance(line, str):
+            continue
+        m = re.match(r"^\s*(?P<name>[^()]+?)\s*\((?P<pos>[^,]+),\s*(?P<team>[^)]+)\):\s*(?P<body>.*)$", line)
+        if not m:
+            continue
+        team_abbr = _team_abbr(m.group("team"))
+        body = m.group("body")
+        stats = {}
+        mm = re.search(r"(\d[\d,]*)\s+pass\s+yds,\s*(\d+)\s+TD,\s*(\d+)\s+INT", body, re.I)
+        if mm:
+            stats.update(pass_yards=_number(mm.group(1)), pass_tds=_number(mm.group(2)),
+                         pass_ints=_number(mm.group(3)))
+        mm = re.search(r"(\d[\d,]*)\s+rush\s+yds,\s*(\d+)\s+TD", body, re.I)
+        if mm:
+            stats.update(rush_yards=_number(mm.group(1)), rush_tds=_number(mm.group(2)))
+        mm = re.search(r"(\d+)\s+rec,\s*(\d[\d,]*)\s+rec\s+yds,\s*(\d+)\s+TD", body, re.I)
+        if mm:
+            stats.update(receptions=_number(mm.group(1)), rec_yards=_number(mm.group(2)),
+                         rec_tds=_number(mm.group(3)))
+        opponent = None
+        if game and team_abbr:
+            opponent = game[1] if team_abbr == game[0] else game[0] if team_abbr == game[1] else None
+        _add_stats_entry(ctx, m.group("name").strip(), stats, scope="game", week=week, opponent=opponent,
+                         team=team_abbr, position=m.group("pos").strip(), source="box_score")
+    for field in ("defensive_performances", "kicking"):
+        for line in obj.get(field) or []:
+            if not isinstance(line, str):
+                continue
+            m = re.match(r"^\s*(?P<name>[^()]+?)\s*\((?P<pos>[^,]+),\s*(?P<team>[^)]+)\):\s*(?P<body>.*)$", line)
+            if not m:
+                continue
+            team_abbr = _team_abbr(m.group("team"))
+            cat = "defense" if field == "defensive_performances" else "kicking"
+            stats = _parse_stat_category(cat, m.group("body"))
+            opponent = None
+            if game and team_abbr:
+                opponent = game[1] if team_abbr == game[0] else game[0] if team_abbr == game[1] else None
+            _add_stats_entry(ctx, m.group("name").strip(), stats, scope="game", week=week, opponent=opponent,
+                             team=team_abbr, position=m.group("pos").strip(), source="box_score")
+
+
+# --------------------------------------------------------------------------------------------- G1 awards/injuries/transactions
+_AWARD_PATTERNS = (
+    ("Super Bowl MVP", "SBMVP"), ("Most Valuable Player", "MVP"),
+    ("Offensive Player of the Year", "OPOY"), ("Defensive Player of the Year", "DPOY"),
+    ("Offensive Rookie of the Year", "OROY"), ("Defensive Rookie of the Year", "DROY"),
+    ("Coach of the Year", "COTY"), ("First Team All-Pro", "First Team All-Pro"),
+    ("First-Team All-Pro", "First Team All-Pro"), ("First team All-Pro", "First Team All-Pro"),
+    ("Second Team All-Pro", "Second Team All-Pro"), ("Second-Team All-Pro", "Second Team All-Pro"),
+    ("Second team All-Pro", "Second Team All-Pro"),
+    ("All-Pro", "All-Pro"), ("SBMVP", "SBMVP"), ("MVP", "MVP"), ("OPOY", "OPOY"),
+    ("DPOY", "DPOY"), ("OROY", "OROY"), ("DROY", "DROY"), ("COTY", "COTY"),
+)
+_AWARD_CLAIM_RE = re.compile(
+    r"\b(?:" + "|".join(re.escape(p) for p, _ in sorted(_AWARD_PATTERNS, key=lambda x: -len(x[0])))
+    + r")\b", re.I)
+
+
+def _canon_award(text: str):
+    raw = re.sub(r"\s+", " ", str(text or "").strip())
+    low = raw.lower()
+    table = (
+        ("super bowl mvp", "SBMVP"), ("sbmvp", "SBMVP"), ("most valuable player", "MVP"),
+        ("mvp", "MVP"), ("offensive player of the year", "OPOY"), ("opoy", "OPOY"),
+        ("defensive player of the year", "DPOY"), ("dpoy", "DPOY"),
+        ("offensive rookie of the year", "OROY"), ("oroy", "OROY"),
+        ("defensive rookie of the year", "DROY"), ("droy", "DROY"),
+        ("coach of the year", "COTY"), ("coty", "COTY"),
+        ("first team all-pro", "First Team All-Pro"), ("first-team all-pro", "First Team All-Pro"),
+        ("second team all-pro", "Second Team All-Pro"), ("second-team all-pro", "Second Team All-Pro"),
+        ("all-pro", "All-Pro"),
+    )
+    for needle, canon in table:
+        if low == needle or low.startswith(needle + " ") or low.endswith(" " + needle):
+            return canon
+    return None
+
+
+def _add_award(ctx: dict, award, season, winner, *, team=None, source=""):
+    canon = _canon_award(award) if award else None
+    if not canon or not isinstance(winner, str) or not winner.strip():
+        return
+    season_i = _int_or_none(season)
+    key = _norm(winner)
+    if not key:
+        return
+    ctx["display"].setdefault(key, winner.strip())
+    row = {"award": canon, "season": season_i, "winner": winner.strip(), "winner_key": key,
+           "team": _team_abbr(str(team or "")), "source": source}
+    if any((a["award"], a["season"], a["winner_key"]) == (canon, season_i, key) for a in ctx["awards"]):
+        return
+    ctx["awards"].append(row)
+
+
+def _parse_award_year_string(text: str):
+    """Parse '2035 MVP' / '2034 First Team All-Pro (WR)' -> (year, award)."""
+    m = re.match(r"^\s*(?:(?P<year>(?:19|20)\d\d)\s+)?(?P<award>.+?)(?:\s+\([^)]*\))?\s*$", str(text or ""))
+    if not m:
+        return None, None
+    return _int_or_none(m.group("year")), _canon_award(m.group("award"))
+
+
+def _handle_team_history(ctx: dict, obj: dict):
+    team = obj.get("team")
+    for season_row in obj.get("seasons") or []:
+        if not isinstance(season_row, dict):
+            continue
+        season = _int_or_none(season_row.get("season"))
+        awards = season_row.get("awards") or []
+        if isinstance(awards, list):
+            for entry in awards:
+                if not isinstance(entry, str):
+                    continue
+                if ":" in entry:
+                    award, winner = entry.split(":", 1)
+                else:
+                    continue
+                _add_award(ctx, award.strip(), season, winner.strip(), team=team, source="team_history")
+
+
+def _add_injury(ctx: dict, item, *, team=None, team_abbr=None, season=None, week=None, source=""):
+    if not isinstance(item, dict):
+        return
+    name = item.get("player_name") or item.get("name") or item.get("player")
+    if not isinstance(name, str) or not name.strip():
+        return
+    clean = name.strip()
+    key = _norm(clean)
+    if not key:
+        return
+    team_raw = team_abbr or item.get("team_abbr") or item.get("team")
+    if not team_raw and isinstance(team, str) and not team.isdigit():
+        team_raw = team
+    abbr = _team_abbr(str(team_raw)) if team_raw and not str(team_raw).isdigit() else None
+    pos = item.get("position")
+    if abbr or pos:
+        _add_player(ctx, clean, abbr, pos if isinstance(pos, str) else None)
+    season_i = _int_or_none(item.get("season")) or _int_or_none(season) or ctx.get("season")
+    week_i = _int_or_none(item.get("week")) or _int_or_none(week)
+    row = {
+        "player_name": clean, "player_key": key, "team": abbr,
+        "position": str(pos).strip().upper() if pos else None,
+        "season": season_i, "week": week_i,
+        "injury_type": str(item.get("injury_type") or "").strip(),
+        "duration": str(item.get("duration") or "").strip(),
+        "weeks_remaining": _int_or_none(item.get("weeks_remaining")),
+        "is_ir": bool(item.get("is_ir")),
+        "is_starter": item.get("is_starter", item.get("depth_starter")),
+        "is_key_injury": item.get("is_key_injury", item.get("is_starting_qb")),
+        "source": source,
+    }
+    if any(all(e.get(k) == row[k] for k in ("player_key", "season", "week", "team", "is_ir",
+                                             "weeks_remaining", "injury_type", "duration"))
+           for e in ctx["injuries"]):
+        return
+    ctx["injuries"].append(row)
+
+
+_MOVE_TYPES = ("SIGNED", "RELEASED", "RE_SIGNED", "EXTENDED", "RESTRUCTURED", "TRADED")
+
+
+def _split_player_pos(left: str):
+    text = (left or "").strip()
+    m = re.match(r"^\s*(?P<pos>[A-Z0-9/]{1,4})\s+(?P<name>.+?)\s*$", text)
+    if m and not m.group("pos").isdigit():
+        return m.group("pos"), m.group("name").strip()
+    return None, text
+
+
+def _parse_move_line(ctx: dict, line: str):
+    if not isinstance(line, str) or " · " not in line:
+        return
+    parts = [p.strip() for p in line.split(" · ")]
+    if len(parts) < 3:
+        return
+    period, typ, body = parts[0], parts[1].upper(), parts[2]
+    if typ not in _MOVE_TYPES and not typ.startswith("TRADED"):
+        return
+    week = _int_or_none(re.search(r"Week\s+(\d+)", period).group(1)) if re.search(r"Week\s+(\d+)", period) else None
+    years = money = start = from_team = dead_money = None
+    player_name = pos = team = None
+    verb = None
+    # Terms are after the first colon in the body segment.
+    main, _, terms = body.partition(":")
+    if typ == "SIGNED":
+        m = re.match(r"^\s*(?P<team>.+?)\s+signed\s+(?P<rest>.+?)\s*$", main)
+        if not m:
+            return
+        team = _team_abbr(m.group("team"))
+        rest = m.group("rest")
+        if "practice squad" in rest:
+            return
+        origin_m = re.search(r"\s*\((?P<origin>[^)]+)\)\s*$", rest)
+        origin = origin_m.group("origin") if origin_m else ""
+        rest = rest[:origin_m.start()].strip() if origin_m else rest.strip()
+        pos, player_name = _split_player_pos(rest)
+        if origin.startswith("from the "):
+            from_team = _team_abbr(origin[len("from the "):])
+        if (mm := re.search(r"(\d+)\s+years?", terms or "")):
+            years = int(mm.group(1))
+        if (mm := re.search(r"\$[\d.,]+\s*[MK]?", terms or "")):
+            money = _parse_money(mm.group(0))
+    elif typ == "RELEASED":
+        m = re.match(r"^\s*(?P<team>.+?)\s+released\s+(?P<rest>.+?)\s*$", main)
+        if not m:
+            return
+        team = _team_abbr(m.group("team"))
+        pos, player_name = _split_player_pos(m.group("rest"))
+    elif typ in ("RE_SIGNED", "EXTENDED"):
+        m = re.match(r"^\s*(?P<team>.+?)\s+(?:re-signed|extended)\s+(?P<rest>.+?)\s*$", main)
+        if not m:
+            return
+        team = _team_abbr(m.group("team"))
+        pos, player_name = _split_player_pos(m.group("rest"))
+        if (mm := re.search(r"(\d+)\s+years?", terms or "")):
+            years = int(mm.group(1))
+        if (mm := re.search(r"\$[\d.,]+\s*[MK]?", terms or "")):
+            money = _parse_money(mm.group(0))
+        if (mm := re.search(r"new deal starts\s+(\d{4})", terms or "")):
+            start = int(mm.group(1))
+    elif typ == "RESTRUCTURED":
+        m = re.match(r"^\s*(?P<team>.+?)\s+restructured\s+(?P<rest>.+?)\s*$", main)
+        if not m:
+            return
+        team = _team_abbr(m.group("team"))
+        rest = m.group("rest")
+        if "'s contract" in rest:
+            left, _sep, tail = rest.partition("'s contract")
+            pos, player_name = _split_player_pos(left)
+            terms = tail.lstrip(": ") + " " + (terms or "")
+        else:
+            pos, player_name = _split_player_pos(rest)
+        if (mm := re.search(r"freed\s+(\$[\d.,]+\s*[MK]?)", terms or "")):
+            money = _parse_money(mm.group(1))
+    else:
+        return
+    if not isinstance(player_name, str) or not player_name.strip():
+        return
+    for extra in parts[3:]:
+        if extra.lower().startswith("dead money "):
+            dead_money = _parse_money(extra[len("dead money "):])
+    row = {"type": typ, "week": week, "team": team, "player_name": player_name.strip(),
+           "player_key": _norm(player_name), "position": pos, "years": years, "money": money,
+           "start": start, "from_team": from_team, "dead_money": dead_money, "raw": line}
+    if any(e["raw"] == line for e in ctx["moves"]):
+        return
+    ctx["display"].setdefault(row["player_key"], row["player_name"])
+    ctx["moves"].append(row)
+
+
+def _parse_trade_line(ctx: dict, line: str):
+    if not isinstance(line, str) or "TRADE" not in line.upper():
+        return
+    parts = [p.strip() for p in line.split(" · ")]
+    if len(parts) < 3:
+        return
+    week_m = re.search(r"Week\s+(\d+)", parts[0])
+    week = int(week_m.group(1)) if week_m else None
+    sides_idx = next((i for i, p in enumerate(parts) if "acquired" in p.lower()), None)
+    if sides_idx is None:
+        return
+    for side in parts[sides_idx].split(";"):
+        m = re.match(r"^\s*(?P<receiver>.+?)\s+acquired\s+(?P<items>.+?)\s+from\s+the\s+(?P<sender>.+?)\s*$",
+                     side)
+        if not m:
+            continue
+        receiver = _team_abbr(m.group("receiver"))
+        sender = _team_abbr(m.group("sender"))
+        items_text = re.sub(r"\s*\([^)]*\)", "", m.group("items"))
+        for item in re.split(r",\s*|\s+and\s+", items_text):
+            item = item.strip()
+            if not item or "pick" in item.lower():
+                continue
+            pos, name = _split_player_pos(item)
+            if not name:
+                continue
+            row = {"receiver": receiver, "sender": sender, "player_name": name,
+                   "player_key": _norm(name), "position": pos, "week": week, "raw": line}
+            if any(e["raw"] == line and e["player_key"] == row["player_key"] for e in ctx["trades"]):
+                continue
+            ctx["display"].setdefault(row["player_key"], row["player_name"])
+            ctx["trades"].append(row)
+
+
+_CONTRACT_SUMMARY_KEYS = ("total_value", "length", "years_remaining", "through", "bonus",
+                           "cap_hit_this_season", "cut_savings", "cut_penalty")
+
+
+def _add_contract(ctx: dict, player_name, summary: dict, *, team=None, source=""):
+    if not isinstance(player_name, str) or not player_name.strip() or not isinstance(summary, dict):
+        return
+    name = re.sub(r"\s*\([^)]*\)\s*$", "", player_name).strip()
+    key = _norm(name)
+    if not key:
+        return
+    row = {"player_name": name, "player_key": key, "team": _team_abbr(str(team or "")),
+           "length": _int_or_none(summary.get("length")),
+           "years_remaining": _int_or_none(summary.get("years_remaining")),
+           "through": _int_or_none(summary.get("through")),
+           "money": _parse_money(summary.get("total_value")),
+           "cap_hit": _parse_money(summary.get("cap_hit_this_season")),
+           "bonus": _parse_money(summary.get("bonus")), "source": source,
+           "raw": json.dumps({k: summary.get(k) for k in _CONTRACT_SUMMARY_KEYS}, sort_keys=True, default=str)}
+    if not any(e["raw"] == row["raw"] and e["player_key"] == key for e in ctx["contracts"].get(key, [])):
+        ctx["contracts"].setdefault(key, []).append(row)
+        ctx["display"].setdefault(key, name)
+
+
+def _handle_contract_obj(ctx: dict, obj: dict):
+    player = obj.get("player")
+    team = obj.get("team")
+    contract = obj.get("contract")
+    if isinstance(contract, dict):
+        _add_contract(ctx, player or contract.get("player"), contract,
+                      team=team or contract.get("team"), source="player_contract")
+    new_deal = obj.get("new_deal")
+    if isinstance(new_deal, str) and isinstance(player, str):
+        years = money = None
+        m = re.search(r"(\d+)\s+years?", new_deal)
+        if m:
+            years = int(m.group(1))
+        m = re.search(r"\$[\d.,]+\s*[MK]?", new_deal)
+        if m:
+            money = _parse_money(m.group(0))
+        key = _norm(player)
+        row = {"player_name": player, "player_key": key, "team": _team_abbr(str(team or "")),
+               "length": years, "years_remaining": None, "through": None, "money": money,
+               "cap_hit": None, "bonus": None, "source": "new_deal",
+               "raw": new_deal}
+        if key and not any(e["raw"] == new_deal for e in ctx["contracts"].get(key, [])):
+            ctx["contracts"].setdefault(key, []).append(row)
+            ctx["display"].setdefault(key, player)
+
+
+def _extract_structured(ctx: dict, node, parent=None):
+    """Collect deterministic check facts from parsed evidence JSON (brief and writer tool results)."""
+    if isinstance(node, list):
+        for item in node:
+            _extract_structured(ctx, item, parent=parent)
+        return
+    if not isinstance(node, dict):
+        return
+    if ctx.get("season") is None and isinstance(node.get("season"), (int, float)) \
+            and not isinstance(node.get("season"), bool) and 2000 <= int(node["season"]) <= 2200:
+        ctx["season"] = int(node["season"])
+    skip = set()
+
+    def handle(key, fn):
+        skip.add(key)
+        try:
+            fn()
+        except Exception:
+            pass
+
+    if "recap_slate" in node:
+        handle("recap_slate", lambda: _handle_slate(ctx, node["recap_slate"], source="brief"))
+    if "preview_slate" in node:
+        handle("preview_slate", lambda: _handle_slate(ctx, node["preview_slate"], source="brief"))
+    if isinstance(node.get("standout_performances"), list):
+        handle("standout_performances", lambda: [_parse_standout(ctx, x) for x in node["standout_performances"]])
+    if isinstance(node.get("season_landscape"), dict):
+        landscape = node["season_landscape"]
+        if isinstance(landscape.get("division_standings"), dict):
+            handle("season_landscape", lambda: _handle_division_lines(
+                ctx, landscape["division_standings"], season=node.get("season"), source="brief"))
+    if isinstance(node.get("league_transactions"), dict):
+        block = node["league_transactions"]
+        for key in ("notable_moves", "moves"):
+            if isinstance(block.get(key), list):
+                handle("league_transactions", lambda k=key, b=block: [
+                    _parse_move_line(ctx, x) for x in b[k]])
+    if isinstance(node.get("league_trades"), dict):
+        block = node["league_trades"]
+        if isinstance(block.get("executed_trades"), list):
+            handle("league_trades", lambda: [_parse_trade_line(ctx, x) for x in block["executed_trades"]])
+    if isinstance(node.get("team_transactions"), dict):
+        block = node["team_transactions"]
+        if isinstance(block.get("moves_this_week"), list):
+            handle("team_transactions", lambda: [_parse_move_line(ctx, x) for x in block["moves_this_week"]])
+    if isinstance(node.get("team_trades"), dict):
+        block = node["team_trades"]
+        if isinstance(block.get("executed_trades"), list):
+            handle("team_trades", lambda: [_parse_trade_line(ctx, x) for x in block["executed_trades"]])
+    if isinstance(node.get("team_injury_report"), dict):
+        block = node["team_injury_report"]
+        handle("team_injury_report", lambda: [
+            _add_injury(ctx, x, team_abbr=None, season=node.get("season"), week=block.get("week"),
+                        source="brief") for x in block.get("starter_injuries") or []])
+    if isinstance(node.get("season_schedule"), list):
+        handle("season_schedule", lambda: _handle_schedule(ctx, node))
+    if isinstance(node.get("games"), list) and ("week" in node or "season" in node):
+        handle("games", lambda: _handle_slate(ctx, node, source="slate"))
+    if isinstance(node.get("standings"), (dict, list)):
+        handle("standings", lambda: _handle_standings_json(ctx, node))
+    if isinstance(node.get("injuries"), list):
+        week = node.get("week")
+        team_ctx = node.get("team")
+        team_abbr = node.get("team_abbr")
+        handle("injuries", lambda: [
+            _add_injury(ctx, x, team=team_ctx, team_abbr=(x.get("team") if isinstance(x, dict) else None) or team_abbr,
+                        season=node.get("season"), week=(x.get("week") if isinstance(x, dict) else None) or week,
+                        source="injuries") for x in node["injuries"]])
+    if isinstance(node.get("season_stats"), dict):
+        handle("season_stats", lambda: _handle_player_stats(ctx, node))
+    if isinstance(node.get("postseason_stats"), dict) and "season_stats" not in node:
+        handle("postseason_stats", lambda: _handle_player_stats(ctx, node))
+    if isinstance(node.get("career_awards"), list):
+        player = node.get("name") or node.get("player_name") or node.get("player")
+        if isinstance(player, str):
+            def _career_awards():
+                for entry in node["career_awards"]:
+                    if isinstance(entry, str):
+                        year, award = _parse_award_year_string(entry)
+                        if award:
+                            _add_award(ctx, award, year, player, team=node.get("team"), source="career_awards")
+            handle("career_awards", _career_awards)
+    if isinstance(node.get("player"), str) and isinstance(node.get("awards"), list):
+        player = node["player"]
+        def _player_awards():
+            for entry in node["awards"]:
+                if isinstance(entry, str):
+                    year, award = _parse_award_year_string(entry)
+                    if award:
+                        _add_award(ctx, award, year, player, source="player_awards")
+                elif isinstance(entry, dict):
+                    _add_award(ctx, entry.get("award_type") or entry.get("award"), entry.get("season"),
+                               entry.get("player_name") or entry.get("coach_name") or entry.get("winner"),
+                               source="player_awards")
+        handle("awards", _player_awards)
+    if isinstance(node.get("seasons"), list) and "team" in node:
+        handle("seasons", lambda: _handle_team_history(ctx, node))
+    if isinstance(node.get("coach_of_the_year"), list) and isinstance(node.get("coach"), str):
+        handle("coach_of_the_year", lambda: [
+            _add_award(ctx, "COTY", y, node["coach"], team=node.get("team"), source="coach_profile")
+            for y in node["coach_of_the_year"] if isinstance(y, (int, float))])
+    if isinstance(node.get("moves"), list) and "season" in node:
+        handle("moves", lambda: [_parse_move_line(ctx, x) for x in node["moves"] if isinstance(x, str)])
+    if isinstance(node.get("trades"), list) and "season" in node:
+        handle("trades", lambda: [_parse_trade_line(ctx, x) for x in node["trades"] if isinstance(x, str)])
+    if isinstance(node.get("contract"), (dict, str)) and ("player" in node or "name" in node):
+        if isinstance(node.get("contract"), dict):
+            handle("contract", lambda: _handle_contract_obj(ctx, node))
+    if isinstance(node.get("top_contracts"), list):
+        handle("top_contracts", lambda: [
+            _add_contract(ctx, x.get("player") or x.get("name"), x, team=node.get("team"), source="cap_sheet")
+            for x in node["top_contracts"] if isinstance(x, dict)])
+    if isinstance(node.get("player"), str) and isinstance(node.get("stats"), str) and (
+            "week_earned" in node or "player_id" in node):
+        handle("stats", lambda: _parse_standout(ctx, node))
+    if "key_performances" in node or ("matchup" in node and any(
+            k in node for k in ("game_script", "game_story", "team_situational", "excitement_index"))):
+        handle("key_performances", lambda: _handle_box_score(ctx, node))
+    if isinstance(node.get("matchup"), str) and node.get("away_score") is not None and node.get("home_score") is not None:
+        handle("matchup", lambda: _add_game_from_dict(ctx, node, source="slate"))
+    for key, value in node.items():
+        if key in skip:
+            continue
+        if isinstance(value, (dict, list)):
+            _extract_structured(ctx, value, parent=node)
+
+
+# --------------------------------------------------------------------------------------------- G1 analyses
+_PREDICTION_RE = re.compile(
+    r"\b(?:could|might|would|may|should|if\b|unless|projected|projection|on\s+pace|expected|"
+    r"expects?|anticipat|likely|probably|maybe|perhaps|going\s+to|will\b|set\s+to|scheduled\s+to|"
+    r"needs?\s+to|looking\s+to|trying\s+to|chance\s+(?:at|to)|hopes?\s+to|aims?\s+to|"
+    r"barring|to\s+reach|would\s+be|could\s+be|can\s+be|plan\s+to|plans\s+to)\b", re.I)
+
+
+def _is_question_or_prediction(sentence: str) -> bool:
+    return "?" in sentence or bool(_PREDICTION_RE.search(sentence or ""))
+
+
+def _same_signature_score(claim_nums, game: dict) -> bool:
+    a, b = claim_nums
+    return ({float(a), float(b)} == {float(game["home_score"]), float(game["away_score"])})
+
+
+def _game_winner(game: dict):
+    if game["home_score"] > game["away_score"]:
+        return game["home"]
+    if game["away_score"] > game["home_score"]:
+        return game["away"]
+    return None
+
+
+def _match_evidence_games(ctx: dict, teams, sentence: str):
+    """Evidence games between the two prose teams, narrowed by an explicit Week N when the sentence gives one."""
+    pair = set(teams)
+    games = [g for g in ctx["games"] if {g["home"], g["away"]} == pair]
+    if not games:
+        return []
+    wk = re.search(r"\bWeek\s+(\d+)\b", sentence, re.I)
+    if wk:
+        wanted = int(wk.group(1))
+        with_week = [g for g in games if g["week"] == wanted]
+        if not with_week:
+            return []
+        games = with_week
+    # A historical "back in Week N" sentence never borrows a different week's game.
+    if re.search(r"\b(?:back\s+in|earlier\s+in|in\s+Week\s+\d+)\b", sentence, re.I) and not wk:
+        return []
+    return games
+
+
+_GAME_VERB_RE = re.compile(
+    r"\b(?:beat|beats|defeated|defeats|topped|tops|dismantled|dismantles|routed|routs|crushed|"
+    r"edged|edges|outlasted|outlasts|downed|downs|stunned|stuns|rolled\s+past|rolled\s+over|"
+    r"squeaked\s+past|squeaked\s+by|escaped\s+with|won|wins|prevailed|triumphed|survived|"
+    r"blanked|shut\s+out|clipped|upset|upsets|outscored|outlasted|held\s+off|lost|loses|fell|falls|"
+    r"dropped|drops|succumbed)\b", re.I,
+)
+
+
+def _claim_game_winner(sentence: str, mentions: list):
+    """(winner_abbr, loser_abbr) when the sentence states which of two named teams beat the other."""
+    if len(mentions) != 2:
+        return None
+    (s1, e1, t1), (s2, e2, t2) = mentions
+    if t1 == t2:
+        return None
+    text = sentence
+    # Win verbs: Team A beat/dismantled/... Team B
+    win = re.search(r"\b(beat|beats|defeated|defeats|topped|tops|dismantled|dismantles|routed|routs|"
+                    r"crushed|edged|edges|outlasted|outlasts|downed|downs|stunned|stuns|rolled\s+past|"
+                    r"rolled\s+over|squeaked\s+past|squeaked\s+by|escaped\s+with|won|wins|prevailed|"
+                    r"triumphed|survived|blanked|shut\s+out|clipped|upset|upsets|outscored|held\s+off)\b",
+                    text, re.I)
+    if win:
+        before_teams = [m for m in mentions if m[1] <= win.start()]
+        after_teams = [m for m in mentions if m[0] >= win.end()]
+        if before_teams and after_teams:
+            return before_teams[-1][2], after_teams[0][2]
+    loss = re.search(r"\b(?:lost|loses|fell|falls|dropped|drops|succumbed)\b(?P<mid>[^.]{0,60}?)"
+                     r"\b(?:to|at|against)\b", text, re.I)
+    if loss:
+        before_teams = [m for m in mentions if m[1] <= loss.start()]
+        after_teams = [m for m in mentions if m[0] >= loss.end()]
+        if before_teams and after_teams:
+            return after_teams[0][2], before_teams[-1][2]
+    return None
+
+
+def analyze_games(article: str, ctx: dict) -> list:
+    """Deterministic explicit game score/winner claims against box scores, slates and schedules."""
+    if not ctx.get("games"):
+        return []
+    issues, seen = [], set()
+    for sentence in _claim_sentences(article or ""):
+        if _is_question_or_prediction(sentence):
+            continue
+        mentions = _team_mentions(sentence)
+        distinct = []
+        for _s, _e, abbr in mentions:
+            if abbr not in distinct:
+                distinct.append(abbr)
+        if len(distinct) != 2:
+            continue
+        winner_claim = _claim_game_winner(sentence, mentions)
+        score_pair = None
+        for sm in re.finditer(r"(?<![\w$])(\d{1,3})\s*[-\u2013]\s*(\d{1,3})(?![\w%])", sentence):
+            before = sentence[max(0, sm.start() - 70):sm.start()]
+            after = sentence[sm.end():sm.end() + 70]
+            window = f"{before} {after}"
+            if re.search(r"\b(?:record|one-score|in\s+one-score|games?\s+decided|W-L|won-loss)\b",
+                         window, re.I):
+                continue
+            if re.search(r"\b(?:led|lead|leads|leading|trailed|trails|trailing|ahead|behind|halftime|"
+                         r"at\s+half|first\s+half|second\s+half|first\s+quarter|second\s+quarter|"
+                         r"third\s+quarter|fourth\s+quarter|opening|early|late\s+in|built|bolted|jumped|"
+                         r"went\s+up|extended|cut\s+to|pulled\s+within|closed\s+to|trimmed|took\s+a|"
+                         r"held\s+a|grabbed|surged|unanswered|dominating\s+the\s+(?:first|second)\s+half|"
+                         r"went\s+to|improved\s+to|moved\s+to|fell\s+to|dropped\s+to|slides\s+to|"
+                         r"climbs\s+to|finished|on\s+a|most\s+fraudulent|lead\s+by)\b", window, re.I):
+                continue
+            final_anchor = re.search(
+                r"\b(?:beat|beats|defeated|topped|dismantled|routed|crushed|edged|outlasted|downed|"
+                r"stunned|blanked|shut\s+out|clipped|upset|outscored|held\s+off|escaped\s+with|escaped|"
+                r"won|wins|lost|loses|fell|falls|dropped|drops|succumbed|win|loss|victory|victories|"
+                r"defeat|defeats|laugher|demolition|blowout|shootout|setback|final)\b", window, re.I)
+            if not final_anchor and not winner_claim:
+                continue
+            score_pair = (int(sm.group(1)), int(sm.group(2)))
+            break
+        if not score_pair and not winner_claim:
+            continue
+        if not score_pair and not _GAME_VERB_RE.search(sentence):
+            continue
+        games = _match_evidence_games(ctx, distinct, sentence)
+        if len(games) != 1:
+            if not games:
+                continue
+            # Multiple games between the pair: only check if every one agrees on the claimed result.
+            if winner_claim and len({_game_winner(g) for g in games}) > 1:
+                continue
+            if score_pair and len({(g["home_score"], g["away_score"]) for g in games}) > 1:
+                continue
+        game = games[0]
+        snippet = re.sub(r"\s+", " ", sentence).strip()[:260]
+        actual_winner = _game_winner(game)
+        winner_wrong = bool(winner_claim and actual_winner and winner_claim[0] != actual_winner)
+        if winner_wrong:
+            key = ("game_winner", winner_claim[0], tuple(distinct), _norm(sentence))
+            if key not in seen:
+                seen.add(key)
+                issues.append({
+                    "claim": (f"Wrong game result: article says {_team_label(winner_claim[0])} "
+                              f"beat {_team_label(winner_claim[1])} (line: \"{snippet}\")"),
+                    "verdict": "CONTRADICTED",
+                    "evidence": f"game result: {game['away']} {game['away_score']:g} @ "
+                                f"{game['home']} {game['home_score']:g}"
+                                + (f" (Week {game['week']})" if game.get("week") else ""),
+                    "derived": False, "category": "game_result", "check": "game_winner",
+                })
+        if score_pair and not winner_wrong:
+            if winner_claim and actual_winner:
+                expected_pair = ((game["home_score"], game["away_score"]) if actual_winner == game["home"]
+                                 else (game["away_score"], game["home_score"]))
+                score_wrong = tuple(score_pair) != tuple(int(v) for v in expected_pair)
+            else:
+                score_wrong = not _same_signature_score(score_pair, game)
+            if score_wrong:
+                key = ("game_score", score_pair, tuple(distinct), _norm(sentence))
+                if key not in seen:
+                    seen.add(key)
+                    issues.append({
+                        "claim": (f"Wrong game score: article gives {_team_label(distinct[0])} vs "
+                                  f"{_team_label(distinct[1])} {score_pair[0]}-{score_pair[1]} "
+                                  f"(line: \"{snippet}\")"),
+                        "verdict": "CONTRADICTED",
+                        "evidence": f"game result: {game['away']} {game['away_score']:g} @ "
+                                    f"{game['home']} {game['home_score']:g}"
+                                    + (f" (Week {game['week']})" if game.get("week") else ""),
+                        "derived": False, "category": "game_result", "check": "game_score",
+                    })
+    return issues
+
+
+# --------------------------------------------------------------------------------------------- G1 stat lines
+_NUM_TOKEN = r"(?:\d[\d,]*(?:\.\d+)?|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty)"
+_STAT_PATTERNS = (
+    ("pass_yards", re.compile(r"\b(?:threw|throws?|passed|passes?)\s+for\s+(?P<num>" + _NUM_TOKEN + r")\s+(?:yards?|yds?)\b", re.I)),
+    ("pass_yards", re.compile(r"\b(?P<num>" + _NUM_TOKEN + r")\s+(?:passing|pass)\s+(?:yards?|yds?)\b", re.I)),
+    ("pass_yards", re.compile(r"\b(?P<num>" + _NUM_TOKEN + r")\s+yards\s+passing\b", re.I)),
+    ("pass_tds", re.compile(r"\b(?:threw|throws?|passed|passes?)\s+(?P<num>" + _NUM_TOKEN + r")\s+(?:touchdowns?|TDs?|touchdown\s+passes?|TD\s+passes?)\b", re.I)),
+    ("pass_tds", re.compile(r"\b(?P<num>" + _NUM_TOKEN + r")\s+(?:passing|pass)\s+(?:touchdowns?|TDs?)\b", re.I)),
+    ("pass_tds", re.compile(r"\b(?P<num>" + _NUM_TOKEN + r")\s+(?:touchdowns?|TDs?)\s+passes?\b", re.I)),
+    ("pass_ints", re.compile(r"\bthrew\s+(?P<num>" + _NUM_TOKEN + r")\s+(?:interceptions?|INTs?|picks?)\b", re.I)),
+    ("rush_yards", re.compile(r"\b(?:ran|runs?|rushed|rushes?)\s+for\s+(?P<num>" + _NUM_TOKEN + r")\s+(?:yards?|yds?)\b", re.I)),
+    ("rush_yards", re.compile(r"\b(?P<num>" + _NUM_TOKEN + r")\s+(?:rushing|rush)\s+(?:yards?|yds?)\b", re.I)),
+    ("rush_yards", re.compile(r"\b(?P<num>" + _NUM_TOKEN + r")\s+yards\s+(?:rushing|on\s+the\s+ground)\b", re.I)),
+    ("rush_tds", re.compile(r"\b(?:ran|runs?|rushed|rushes?)\s+for\s+(?P<num>" + _NUM_TOKEN + r")\s+(?:touchdowns?|TDs?)\b", re.I)),
+    ("rush_tds", re.compile(r"\b(?P<num>" + _NUM_TOKEN + r")\s+(?:rushing|rush)\s+(?:touchdowns?|TDs?)\b", re.I)),
+    ("receptions", re.compile(r"\bcaught\s+(?P<num>" + _NUM_TOKEN + r")\s+(?:passes|receptions|catches|balls)\b", re.I)),
+    ("receptions", re.compile(r"\b(?P<num>" + _NUM_TOKEN + r")\s+(?:receptions?|catches)\b", re.I)),
+    ("rec_yards", re.compile(r"\bcaught\s+" + _NUM_TOKEN + r"\s+(?:passes|receptions|catches)\s+for\s+(?P<num>" + _NUM_TOKEN + r")\s+(?:yards?|yds?)\b", re.I)),
+    ("rec_yards", re.compile(r"\bcaught\s+(?P<num>" + _NUM_TOKEN + r")\s+(?:yards?|yds?)\b", re.I)),
+    ("rec_yards", re.compile(r"\b(?P<num>" + _NUM_TOKEN + r")\s+(?:receiving|rec)\s+(?:yards?|yds?)\b", re.I)),
+    ("rec_yards", re.compile(r"\b(?P<num>" + _NUM_TOKEN + r")\s+yards\s+receiving\b", re.I)),
+    ("rec_tds", re.compile(r"\b(?P<num>" + _NUM_TOKEN + r")\s+(?:receiving|rec)\s+(?:touchdowns?|TDs?)\b", re.I)),
+    ("rec_tds", re.compile(r"\b(?P<num>" + _NUM_TOKEN + r")\s+(?:touchdowns?|TDs?)\s+receiving\b", re.I)),
+    ("sacks", re.compile(r"\b(?P<num>" + _NUM_TOKEN + r")\s+sacks?\b", re.I)),
+    ("tfl", re.compile(r"\b(?P<num>" + _NUM_TOKEN + r")\s+(?:tackles?\s+for\s+loss|TFLs?)\b", re.I)),
+    ("tackles", re.compile(r"\b(?P<num>" + _NUM_TOKEN + r")\s+(?:tackles?|tkl)\b(?!\s+for\s+loss)", re.I)),
+    ("deflections", re.compile(r"\b(?P<num>" + _NUM_TOKEN + r")\s+(?:pass\s+deflections?|PDs?)\b", re.I)),
+    ("forced_fumbles", re.compile(r"\b(?P<num>" + _NUM_TOKEN + r")\s+forced\s+fumbles?\b", re.I)),
+    ("fumble_recoveries", re.compile(r"\b(?P<num>" + _NUM_TOKEN + r")\s+fumble\s+recover(?:y|ies)\b", re.I)),
+    ("ints_any", re.compile(r"\b(?P<num>" + _NUM_TOKEN + r")\s+(?:interceptions?|INTs?)\b", re.I)),
+)
+
+_STAT_LABELS = {
+    "pass_yards": "passing yards", "pass_tds": "passing touchdowns", "pass_ints": "interceptions",
+    "rush_yards": "rushing yards", "rush_tds": "rushing touchdowns", "receptions": "receptions",
+    "rec_yards": "receiving yards", "rec_tds": "receiving touchdowns", "sacks": "sacks",
+    "tfl": "tackles for loss", "tackles": "tackles", "deflections": "pass deflections",
+    "forced_fumbles": "forced fumbles", "fumble_recoveries": "fumble recoveries",
+    "def_ints": "interceptions", "def_tds": "defensive touchdowns",
+}
+
+_STAT_APPROX_RE = re.compile(
+    r"\b(?:nearly|about|around|roughly|approximately|close\s+to|upwards\s+of|more\s+than|less\s+than|"
+    r"fewer\s+than|at\s+least|at\s+most|north\s+of|south\s+of|per\s+game|a\s+game|per\s+contest|"
+    r"averag(?:e|es|ing)|per\s+season|(?:over|under|below|above)\s+(?:" + _NUM_TOKEN + r"))\b", re.I)
+_STAT_SEASON_RE = re.compile(
+    r"\b(?:this\s+season|on\s+the\s+season|season\s+total|season\s+stats?|season\s+line|for\s+the\s+season|"
+    r"so\s+far\s+this\s+season|through\s+\d+\s+games|in\s+\d+\s+games|on\s+the\s+year|this\s+year|"
+    r"has\s+(?:thrown|passed|run|rushed|caught|recorded|totaled|posted)|has\s+\d+|enters\s+(?:with|the)|"
+    r"brings\s+(?:in\s+)?|leads\s+(?:the\s+league|the\s+team|all|the\s+NFL)|season\s+high)\b", re.I)
+_STAT_GAME_RE = re.compile(
+    r"\b(?:last\s+week|last\s+night|this\s+week|on\s+(?:Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday)|"
+    r"in\s+Week\s+\d+|in\s+(?:the|a)\s+(?:win|loss|victory|defeat|opener|finale|shootout|laugher|blowout|"
+    r"comeback|rematch|game|rematch)|in\s+overtime|on\s+the\s+road|at\s+home|in\s+the\s+(?:first|second|"
+    r"third|fourth)\s+quarter)\b", re.I)
+_STAT_HISTORY_RE = re.compile(
+    r"\b(?:last\s+season|last\s+year|previous\s+season|as\s+a\s+rookie|in\s+his\s+rookie|career|all-time|"
+    r"record|in\s+(?:19|20)\d\d|since\s+(?:19|20)\d\d|back\s+in|former|over\s+his\s+career|throughout\s+his\s+career)\b",
+    re.I)
+
+
+def _stat_value_hint(sentence: str, player_team) -> str | None:
+    if _STAT_SEASON_RE.search(sentence):
+        return "season"
+    if _STAT_GAME_RE.search(sentence):
+        return "game"
+    teams = {a for _s, _e, a in _team_mentions(sentence)}
+    if player_team and (teams - {player_team}):
+        return "game"
+    if any(re.search(rf"\b(?:against|vs\.?|versus|at)\s+(?:the\s+)?{re.escape(a)}\b", sentence, re.I)
+           for a in teams):
+        return "game"
+    return None
+
+
+def _scope_entries(ctx: dict, player_key: str, stat_key: str, scope: str):
+    return [e for e in ctx["stats"].get(player_key, [])
+            if e["scope"] == scope and stat_key in e["stats"]]
+
+
+def _choose_stat_entries(ctx: dict, player_key: str, stat_key: str, sentence: str, player_team,
+                         hint: str | None):
+    """Pick evidence stat rows matching the claim's scope (and opponent/week when the prose names one)."""
+    scopes = [hint] if hint else ["season", "game"]
+    entries = []
+    for scope in scopes:
+        rows = _scope_entries(ctx, player_key, stat_key, scope)
+        if not rows:
+            continue
+        if scope == "game":
+            wk = re.search(r"\bWeek\s+(\d+)\b", sentence, re.I)
+            if wk:
+                rows = [r for r in rows if r["week"] == int(wk.group(1))]
+            opp = {a for _s, _e, a in _team_mentions(sentence)}
+            if player_team:
+                opp.discard(player_team)
+            if len(opp) == 1:
+                only = next(iter(opp))
+                rows = [r for r in rows if r["opponent"] == only]
+            if re.search(r"\blast\s+week\b|\bthis\s+week\b", sentence, re.I):
+                weeks = [r["week"] for r in rows if r["week"] is not None]
+                if weeks:
+                    latest = max(weeks)
+                    rows = [r for r in rows if r["week"] == latest]
+        entries.extend(rows)
+    # A scope hint is strict: a single-game claim is never contradicted by a season total (and vice versa).
+    if not entries:
+        # A generic interception claim resolves to whichever interception column the player has.
+        if stat_key == "ints_any":
+            for alt in ("def_ints", "pass_ints"):
+                if _scope_entries(ctx, player_key, alt, hint or "season") or \
+                        _scope_entries(ctx, player_key, alt, "game"):
+                    resolved, alt_entries = _choose_stat_entries(ctx, player_key, alt, sentence,
+                                                                   player_team, hint)
+                    if alt_entries:
+                        return resolved, alt_entries
+        return None, []
+    return stat_key, entries
+
+
+def _resolve_stat_claim_key(key: str, player_key: str, ctx: dict):
+    if key != "ints_any":
+        return key
+    has_def = any("def_ints" in e["stats"] for e in ctx["stats"].get(player_key, []))
+    has_pass = any("pass_ints" in e["stats"] for e in ctx["stats"].get(player_key, []))
+    if has_def and not has_pass:
+        return "def_ints"
+    if has_pass and not has_def:
+        return "pass_ints"
+    return None
+
+
+def analyze_stat_lines(article: str, ctx: dict) -> list:
+    """Deterministic explicit player stat-line numbers against season stats and box-score lines."""
+    if not ctx.get("stats"):
+        return []
+    keys = set(ctx["stats"].keys())
+    issues, seen = [], set()
+    for sentence in _claim_sentences(article or ""):
+        if _is_question_or_prediction(sentence) or _STAT_APPROX_RE.search(sentence) \
+                or _STAT_HISTORY_RE.search(sentence):
+            continue
+        mentions = _person_mentions(sentence, keys)
+        if not mentions:
+            continue
+        phrases = []
+        taken = set()
+        for stat_key, pattern in _STAT_PATTERNS:
+            for m in pattern.finditer(sentence):
+                span = (m.start(), m.end())
+                if span in taken:
+                    continue
+                num = _num_from_word(m.group("num"))
+                if num is None:
+                    continue
+                # "8 tackles for loss" is TFL, never also 8 tackles.
+                if stat_key == "tackles" and re.match(r"\s+for\s+loss\b", sentence[m.end():], re.I):
+                    continue
+                if stat_key == "sacks" and re.search(r"\b(?:allowed|gave\s+up|taken|suffered)\s*$",
+                                                     sentence[max(0, m.start() - 20):m.start()], re.I):
+                    continue
+                if stat_key == "ints_any" and re.search(r"\b(?:threw|passed|throw|throws)\s*$",
+                                                        sentence[max(0, m.start() - 12):m.start()], re.I):
+                    continue
+                taken.add(span)
+                phrases.append((m.start(), m.end(), stat_key, num))
+        if not phrases:
+            continue
+        phrases.sort(key=lambda item: item[0])
+        for p_start, p_end, stat_key, num in phrases:
+            before = [m for m in mentions if m[1] <= p_start and p_start - m[1] <= 180]
+            chosen = None
+            if before:
+                chosen = max(before, key=lambda m: m[1])
+            elif len({m[2] for m in mentions}) == 1:
+                chosen = min(mentions, key=lambda m: abs(m[0] - p_end))
+            if not chosen:
+                continue
+            key = chosen[2]
+            resolved = _resolve_stat_claim_key(stat_key, key, ctx)
+            if not resolved:
+                continue
+            player_team = None
+            for entry in ctx["stats"].get(key, []):
+                if entry.get("team"):
+                    player_team = entry["team"]
+                    break
+            hint = _stat_value_hint(sentence, player_team)
+            evidence_key, entries = _choose_stat_entries(ctx, key, resolved, sentence, player_team, hint)
+            if not entries:
+                continue
+            values = {e["stats"].get(evidence_key) for e in entries if e["stats"].get(evidence_key) is not None}
+            if not values:
+                continue
+            if any(_same_number(num, v) for v in values):
+                continue
+            if len(values) != 1:
+                continue
+            expected = next(iter(values))
+            snippet = re.sub(r"\s+", " ", sentence).strip()[:260]
+            label = _STAT_LABELS.get(resolved, resolved.replace("_", " "))
+            source = entries[0]
+            ctx_desc = ("season stats" if source["scope"] == "season"
+                        else "box score" + (f" Week {source['week']}" if source.get("week") else ""))
+            key_sig = ("stat_value", key, resolved, num, _norm(sentence))
+            if key_sig in seen:
+                continue
+            seen.add(key_sig)
+            display_name = ctx["display"].get(key, key)
+            issues.append({
+                "claim": (f"Wrong stat line: article gives {num:g} {label} for {display_name} "
+                          f"(line: \"{snippet}\")"),
+                "verdict": "CONTRADICTED",
+                "evidence": f"{ctx_desc}: {display_name} {expected:g} {label}",
+                "derived": False, "category": "stat_line", "check": "stat_value",
+            })
+    return issues
+
+
+# --------------------------------------------------------------------------------------------- G1 standings/awards
+_RECORD_CLAIM_PATTERNS = (
+    re.compile(r"\brecord\s+(?:of|is|was|at|to|now|stands\s+at|sits\s+at)\s+(?P<w>\d{1,2})-(?P<l>\d{1,2})(?:-(?P<t>\d{1,2}))?\b", re.I),
+    re.compile(r"\b(?:pushes?|pushed|moves?|moved|improves?|improved|falls?|fell|drops?|dropped|goes?|went|climbs?|climbed|slides?|slid)\b[^.]{0,40}?\b(?:record\s+)?(?:to|at)\s+(?P<w>\d{1,2})-(?P<l>\d{1,2})(?:-(?P<t>\d{1,2}))?\b", re.I),
+    re.compile(r"\b(?:is|are|sits?|sitting|stands?|standing|remains?|now|enters?|entered|finishes?|finished|wraps?|ends?|ending)\s+(?:at\s+|with\s+|a\s+|an\s+)?(?P<w>\d{1,2})-(?P<l>\d{1,2})(?:-(?P<t>\d{1,2}))?\b", re.I),
+    re.compile(r"\b(?:has|have|owns?|owns?|posted|posts|carries?|carried|finished\s+with|went)\s+(?:a\s+|an\s+)?(?:record\s+of\s+)?(?P<w>\d{1,2})-(?P<l>\d{1,2})(?:-(?P<t>\d{1,2}))?\b", re.I),
+    re.compile(r"\((?P<w>\d{1,2})-(?P<l>\d{1,2})(?:-(?P<t>\d{1,2}))?\)"),
+    re.compile(r"\bat\s+(?P<w>\d{1,2})-(?P<l>\d{1,2})(?:-(?P<t>\d{1,2}))?\b", re.I),
+)
+
+
+def analyze_standings(article: str, ctx: dict) -> list:
+    """Deterministic explicit team record, division-leader and point-differential claims."""
+    if not ctx.get("team_records") and not ctx.get("division_orders"):
+        return []
+    issues, seen = [], set()
+    for sentence in _claim_sentences(article or ""):
+        if _is_question_or_prediction(sentence):
+            continue
+        mentions = _team_mentions(sentence)
+        distinct = []
+        for _s, _e, abbr in mentions:
+            if abbr not in distinct:
+                distinct.append(abbr)
+        if not distinct:
+            continue
+        # Ignore a game-result sentence's score numbers; the record patterns need a record context.
+        snippet = re.sub(r"\s+", " ", sentence).strip()[:260]
+        one_score_context = bool(re.search(r"\bone-score\b|\bin\s+one\s+score\b|\bgames?\s+decided\b|"
+                                           r"\b(?:last|past|previous)\s+\d+\s+games\b", sentence, re.I))
+        has_game_result = bool(_GAME_VERB_RE.search(sentence)) or bool(
+            re.search(r"\b(?:win|loss|victory|defeat|laugher|blowout|demolition)\b", sentence, re.I))
+        score_pairs = re.findall(r"(?<![\w$])\d{1,3}\s*[-\u2013]\s*\d{1,3}(?![\w%])", sentence)
+        record_patterns = () if one_score_context or has_game_result or len(score_pairs) > 1 else _RECORD_CLAIM_PATTERNS
+        for pat in record_patterns:
+            for m in pat.finditer(sentence):
+                if not ("w" in m.groupdict() and m.group("w")):
+                    continue
+                # Pick the team named in the same clause (nearest mention before the match, else unique).
+                before = [x for x in mentions if x[1] <= m.start() and m.start() - x[1] <= 100]
+                team = before[-1][2] if before else (distinct[0] if len(distinct) == 1 else None)
+                if not team:
+                    continue
+                if len(distinct) > 1 and not before:
+                    continue
+                rows = ctx["team_records"].get(team) or []
+                if not rows:
+                    continue
+                values = {(r["w"], r["l"], r["t"]) for r in rows}
+                if len(values) != 1:
+                    continue
+                expected = next(iter(values))
+                claim = (int(m.group("w")), int(m.group("l")), int(m.group("t") or 0))
+                if claim == expected:
+                    continue
+                key = ("team_record", team, claim, _norm(sentence))
+                if key in seen:
+                    continue
+                seen.add(key)
+                e = rows[0]
+                issues.append({
+                    "claim": (f"Wrong record: article gives {team} {claim[0]}-{claim[1]}"
+                              + (f"-{claim[2]}" if claim[2] else "") + f" (line: \"{snippet}\")"),
+                    "verdict": "CONTRADICTED",
+                    "evidence": f"standings: {team} {e['w']}-{e['l']}"
+                                + (f"-{e['t']}" if e['t'] else "")
+                                + (f", PF {e['pf']}, PA {e['pa']}, diff {e['diff']:+d}"
+                                   if e['pf'] is not None and e['pa'] is not None else ""),
+                    "derived": False, "category": "standings", "check": "team_record",
+                })
+        # Division leader claims.
+        for dm in re.finditer(r"\b(AFC|NFC)\s+(East|North|South|West)\b", sentence, re.I):
+            division = f"{dm.group(1).upper()} {dm.group(2).capitalize()}"
+            if division not in ctx["division_orders"]:
+                continue
+            leader_words = re.search(
+                r"\b(?:lead|leads|leading|atop|top\s+of|first\s+place|first-place|title|crown|clinched|"
+                r"locked\s+up|locked\s+in|wraps?\s+up|captured|claimed|sealed|won\s+the)\b", sentence, re.I)
+            if not leader_words or re.search(r"\b(?:lost|miss(?:ed|es)?|out\s+of|eliminated)\b", sentence, re.I):
+                continue
+            if len(distinct) != 1:
+                continue
+            team = distinct[0]
+            orders = ctx["division_orders"].get(division) or []
+            order_sets = {tuple(o["order"]) for o in orders if o.get("order")}
+            if len(order_sets) != 1:
+                continue
+            leader = next(iter(order_sets))[0]
+            if leader == team:
+                continue
+            key = ("division_leader", division, team, _norm(sentence))
+            if key in seen:
+                continue
+            seen.add(key)
+            issues.append({
+                "claim": f"Wrong division leader: article puts {team} on top of the {division} (line: \"{snippet}\")",
+                "verdict": "CONTRADICTED",
+                "evidence": f"standings: {leader} leads the {division}",
+                "derived": False, "category": "standings", "check": "division_leader",
+            })
+        # Point differential claims ("plus-574 point differential", "on a -100 differential").
+        for dm in re.finditer(r"(?:\b(plus|minus)\s*[-\u2013]?\s*(\d{1,4})|(?<![\w])([+-])\s*(\d{1,4}))"
+                              r"\s+(?:point\s+)?differential\b", sentence, re.I):
+            before_teams = [x for x in mentions if x[1] <= dm.start() and dm.start() - x[1] <= 160]
+            if not before_teams:
+                continue
+            team_match = max(before_teams, key=lambda x: x[1])
+            team = team_match[2]
+            prefix = sentence[max(0, team_match[0] - 12):team_match[0]]
+            if re.search(r"\b(?:in|at|by|from|of|against|versus|vs\.?|over|for)\s+$", prefix, re.I):
+                continue
+            sign = -1 if (dm.group(1) or "").lower() == "minus" or dm.group(3) == "-" else 1
+            claim = sign * int(dm.group(2) or dm.group(4))
+            rows = [r for r in ctx["team_records"].get(team) or [] if r.get("diff") is not None]
+            values = {r["diff"] for r in rows}
+            if len(values) != 1 or claim == next(iter(values)):
+                continue
+            key = ("point_differential", team, claim, _norm(sentence))
+            if key in seen:
+                continue
+            seen.add(key)
+            issues.append({
+                "claim": f"Wrong point differential: article gives {team} {claim:+d} (line: \"{snippet}\")",
+                "verdict": "CONTRADICTED",
+                "evidence": f"standings: {team} differential {next(iter(values)):+d}",
+                "derived": False, "category": "standings", "check": "point_differential",
+            })
+    return issues
+
+
+_AWARD_PREDICTION_RE = re.compile(
+    r"\b(?:race|candidate|frontrunner|favorite|case\s+for|odds|vot(?:e|ing)|ballot|debate|contender|"
+    r"chasing|pursuit|chance|if\b|unless|deserve|deserves|arguably|likely|probably|maybe|should|"
+    r"will\b|would|could|might|going\s+to|expect|projected|on\s+pace|in\s+the\s+lead|steal)\b", re.I)
+_AWARD_WIN_RE = re.compile(
+    r"\b(?:won|wins|earned|received|took(?:\s+home)?|captured|claimed|secured|was\s+(?:named|voted|awarded|"
+    r"selected|chosen)|were\s+(?:named|voted|awarded|selected)|named|voted|awarded|reigning|defending|"
+    r"back-to-back|repeat)\b", re.I)
+
+
+def _award_matches(sentence: str):
+    matches, occupied = [], []
+    for pattern, canon in sorted(_AWARD_PATTERNS, key=lambda x: -len(x[0])):
+        for m in re.finditer(r"\b" + re.escape(pattern) + r"\b", sentence, re.I):
+            if any(m.start() < e and s < m.end() for s, e in occupied):
+                continue
+            # "All-Pro" is inside First/Second-Team All-Pro already matched by the longer pattern.
+            if canon == "All-Pro" and re.search(r"(?:First|Second)[-\s]+Team\s+All-Pro",
+                                                sentence[max(0, m.start() - 20):m.end()], re.I):
+                continue
+            matches.append((m.start(), m.end(), canon))
+            occupied.append((m.start(), m.end()))
+    matches.sort(key=lambda item: item[0])
+    return matches
+
+
+_AWARD_NAME_MASK_RE = re.compile(
+    r"\b(?:back[-\s]to[-\s]back|repeat|two[-\s]time|three[-\s]time|four[-\s]time|reigning|"
+    r"defending|former|current|incumbent|the|a|an|this|that|his|her|their|its|and|or|of|in|for|"
+    r"with|as|at|by|from|to|on|is|was|are|were|has|have|had|won|wins|earned|received|took|home|"
+    r"captured|claimed|secured|named|voted|awarded|selected|goes|went|during|after|before|last|"
+    r"season|year|also|now|still|just|only|even|twice|again|his|her)\b", re.I)
+
+
+def _award_claim_names(sentence: str, awards: list) -> list:
+    """Person-name candidates around award claims, with award/qualifier words masked out."""
+    chars = list(sentence)
+    for a_start, a_end, _canon in awards:
+        for i in range(a_start, min(a_end, len(chars))):
+            chars[i] = " "
+    for m in _AWARD_NAME_MASK_RE.finditer(sentence):
+        for i in range(m.start(), m.end()):
+            chars[i] = " "
+    for s, e, _abbr in _team_mentions(sentence):
+        for i in range(s, min(e, len(chars))):
+            chars[i] = " "
+    masked = "".join(chars)
+    names = []
+    for m in re.finditer(_NAME_RE, masked):
+        clean = _clean_name(m.group(0))
+        if not clean or _canon_award(clean):
+            continue
+        tokens = clean.split()
+        if not tokens or len(tokens) > 3:
+            continue
+        if any(_plain(t) in _NAME_STOPWORDS for t in tokens if len(tokens) > 1):
+            continue
+        if _team_abbr(clean):
+            continue
+        if clean not in names:
+            names.append(clean)
+    return names
+
+
+def analyze_awards(article: str, ctx: dict) -> list:
+    """Deterministic explicit award-winner claims against award rows/winner lists in the evidence."""
+    if not ctx.get("awards"):
+        return []
+    issues, seen = [], set()
+    award_index = {}
+    for row in ctx["awards"]:
+        award_index.setdefault((row["award"], row["season"]), set()).add(row["winner_key"])
+    for sentence in _claim_sentences(article or ""):
+        if _is_question_or_prediction(sentence) or _AWARD_PREDICTION_RE.search(sentence):
+            continue
+        awards = _award_matches(sentence)
+        if not awards or not _AWARD_WIN_RE.search(sentence):
+            continue
+        if any(canon == "All-Pro" for _s, _e, canon in awards):
+            # Generic All-Pro without first/second team is not a deterministic winner claim.
+            awards = [a for a in awards if a[2] != "All-Pro"]
+        if not awards:
+            continue
+        names = _award_claim_names(sentence, awards)
+        if len(names) != 1:
+            continue
+        winner = names[0]
+        winner_key = _norm(winner)
+        snippet = re.sub(r"\s+", " ", sentence).strip()[:260]
+        for a_start, a_end, canon in awards:
+            years = [int(y) for y in re.findall(r"\b(?:19|20)\d\d\b", sentence[max(0, a_start - 45):a_end + 45])]
+            season = None
+            if len(set(years)) == 1:
+                season = years[0]
+            elif re.search(r"\b(?:reigning|defending|last\s+season|previous\s+season|back-to-back)\b",
+                           sentence, re.I) and ctx.get("season"):
+                season = int(ctx["season"]) - 1
+            if season is None:
+                continue
+            evidence_winners = award_index.get((canon, season))
+            if not evidence_winners or len(evidence_winners) != 1:
+                continue
+            expected_key = next(iter(evidence_winners))
+            if _resolve_name_key(winner, {expected_key}) == expected_key:
+                continue
+            key = ("award_winner", canon, season, winner_key, _norm(sentence))
+            if key in seen:
+                continue
+            seen.add(key)
+            expected_display = ctx["display"].get(expected_key, expected_key)
+            issues.append({
+                "claim": (f"Wrong award winner: article gives {winner} the {season} {canon} "
+                          f"(line: \"{snippet}\")"),
+                "verdict": "CONTRADICTED",
+                "evidence": f"awards: {expected_display} won the {season} {canon}",
+                "derived": False, "category": "award", "check": "award_winner",
+            })
+    return issues
+
+
+# --------------------------------------------------------------------------------------------- G1 injuries
+def _latest_injuries(ctx: dict, key: str) -> list:
+    rows = [r for r in ctx["injuries"] if r["player_key"] == key]
+    if not rows:
+        return []
+    latest_season = max((r.get("season") or 0) for r in rows)
+    rows = [r for r in rows if (r.get("season") or 0) == latest_season]
+    weeks = [r.get("week") for r in rows if r.get("week") is not None]
+    if weeks:
+        latest_week = max(weeks)
+        rows = [r for r in rows if r.get("week") == latest_week]
+    return rows
+
+
+def analyze_injuries(article: str, ctx: dict) -> list:
+    """Deterministic explicit injury-status claims (IR, weeks remaining, duration) against injury rows."""
+    if not ctx.get("injuries"):
+        return []
+    keys = {r["player_key"] for r in ctx["injuries"]}
+    issues, seen = [], set()
+    ir_claim = re.compile(
+        r"\b(?:placed|put|sent|moved|shifted|headed|transferred)\s+(?:on|to)\s+(?:the\s+)?(?:injured\s+reserve|IR)\b|"
+        r"\b(?:is|was|remains?|stays?|sitting|currently)\s+(?:on|to)\s+(?:the\s+)?(?:injured\s+reserve|IR)\b", re.I)
+    weeks_claim = re.compile(
+        r"\b(?:miss|misses|missed|out|sidelined|absent|unavailable|done)\b[^.]{0,35}?\b(?:for\s+)?"
+        r"(?P<num>" + _NUM_TOKEN + r")\s+(?:games?|weeks?)\b", re.I)
+    season_claim = re.compile(
+        r"\b(?:out|done|sidelined|miss(?:es|ed)?|lost|lose)\b[^.]{0,45}?\b(?:for\s+the\s+(?:rest\s+of\s+the\s+)?season|"
+        r"the\s+rest\s+of\s+the\s+season|season[-\s]ending|rest\s+of\s+the\s+year)\b|"
+        r"\bseason[-\s]ending\s+(?:injury|injury\s+to)\b", re.I)
+    week_claim = re.compile(r"\bweek[-\s]to[-\s]week\b", re.I)
+    for sentence in _claim_sentences(article or ""):
+        if "?" in sentence:
+            continue
+        mentions = _person_mentions(sentence, keys)
+        if not mentions:
+            continue
+        snippet = re.sub(r"\s+", " ", sentence).strip()[:260]
+        for _s, _e, key, display in mentions:
+            rows = _latest_injuries(ctx, key)
+            if not rows:
+                continue
+            irs = {bool(r["is_ir"]) for r in rows}
+            ir_value = next(iter(irs)) if len(irs) == 1 else None
+            if ir_claim.search(sentence) and not re.search(r"\b(?:not|isn't|wasn't|no\s+longer|off|from)\b",
+                                                            sentence, re.I):
+                if ir_value is False:
+                    sig = ("injury_ir", key, _norm(sentence))
+                    if sig not in seen:
+                        seen.add(sig)
+                        issues.append({
+                            "claim": f"Wrong injury status: article puts {display} on injured reserve (line: \"{snippet}\")",
+                            "verdict": "CONTRADICTED",
+                            "evidence": f"injury report: {display} is not on IR",
+                            "derived": False, "category": "injury", "check": "injury_ir",
+                        })
+            if weeks_claim.search(sentence):
+                m = weeks_claim.search(sentence)
+                claim_num = _num_from_word(m.group("num"))
+                wrs = {r["weeks_remaining"] for r in rows if r.get("weeks_remaining") is not None}
+                if claim_num is not None and len(wrs) == 1 and not re.search(
+                        r"\b\d+\s*[-\u2013]\s*\d+\s*(?:games?|weeks?)\b", sentence):
+                    expected = next(iter(wrs))
+                    if abs(float(claim_num) - float(expected)) > 1e-6:
+                        sig = ("injury_weeks", key, claim_num, _norm(sentence))
+                        if sig not in seen:
+                            seen.add(sig)
+                            issues.append({
+                                "claim": (f"Wrong injury timeline: article says {display} misses "
+                                          f"{claim_num:g} weeks/games (line: \"{snippet}\")"),
+                                "verdict": "CONTRADICTED",
+                                "evidence": f"injury report: {display} has {expected} weeks remaining",
+                                "derived": False, "category": "injury", "check": "injury_weeks",
+                            })
+            durations = {re.sub(r"\s+", " ", str(r.get("duration") or "").strip().upper()) for r in rows
+                         if r.get("duration")}
+            if len(durations) == 1:
+                dur = next(iter(durations))
+                if season_claim.search(sentence) and dur == "WEEK TO WEEK" and ir_value is False:
+                    sig = ("injury_duration", key, "season", _norm(sentence))
+                    if sig not in seen:
+                        seen.add(sig)
+                        issues.append({
+                            "claim": (f"Wrong injury status: article calls {display}'s injury season-ending "
+                                      f"(line: \"{snippet}\")"),
+                            "verdict": "CONTRADICTED",
+                            "evidence": f"injury report: {display} is week to week ({dur})",
+                            "derived": False, "category": "injury", "check": "injury_duration",
+                        })
+                if week_claim.search(sentence) and (dur == "SEASON" or ir_value is True):
+                    sig = ("injury_duration", key, "week", _norm(sentence))
+                    if sig not in seen:
+                        seen.add(sig)
+                        issues.append({
+                            "claim": f"Wrong injury status: article calls {display} week to week (line: \"{snippet}\")",
+                            "verdict": "CONTRADICTED",
+                            "evidence": f"injury report: {display} duration {dur}"
+                                        + (" (IR)" if ir_value is True else ""),
+                            "derived": False, "category": "injury", "check": "injury_duration",
+                        })
+    return issues
+
+
+# --------------------------------------------------------------------------------------------- G1 transactions
+_TXN_PREDICTION_RE = re.compile(
+    r"\b(?:rumor|rumors|rumou?red|talks|discussed|discussing|interest|interested|expected\s+to|"
+    r"plans?\s+to|planning|scheduled\s+to|set\s+to|likely|probably|might|could|would|may|should|"
+    r"if\b|unless|reportedly\s+(?:considering|targeting)|targeting|pursuing|chasing|needs?\s+to|"
+    r"looking\s+to|trying\s+to|hopes?\s+to)\b", re.I)
+_TXN_VERB_TYPES = (
+    (re.compile(r"\bre-?signed\b|\bre-?sign\b|\bre-?signing\b", re.I), {"RE_SIGNED"}),
+    (re.compile(r"\bexten(?:ded|ds|sion|sions|d)\b", re.I), {"EXTENDED", "RE_SIGNED"}),
+    (re.compile(r"\brestructur(?:ed|es|ing)\b", re.I), {"RESTRUCTURED"}),
+    (re.compile(r"\breleased\b|\bcut\b|\bwaived\b", re.I), {"RELEASED"}),
+    (re.compile(r"\bsigned\b|\bsigns?\b|\bsigning\b|\bink(?:ed|s)?\b", re.I), {"SIGNED", "RE_SIGNED", "EXTENDED"}),
+)
+
+
+def _claim_years(sentence: str):
+    m = re.search(r"\b(?P<num>" + _NUM_TOKEN + r")[-\s]years?\b", sentence, re.I)
+    return _num_from_word(m.group("num")) if m else None
+
+
+def _claim_money(sentence: str):
+    """First currency figure in a transaction sentence (unless hedged as approximate)."""
+    for m in re.finditer(r"(?:\$\s?(?P<num1>\d[\d,]*(?:\.\d+)?)\s*(?P<unit1>billion|million|thousand|[BMK])?\b|"
+                         r"(?P<num2>\d[\d,]*(?:\.\d+)?)\s*(?P<unit2>billion|million)\s*(?:dollars?)?\b)",
+                         sentence, re.I):
+        prefix = sentence[max(0, m.start() - 18):m.start()]
+        if re.search(r"\b(?:about|roughly|around|nearly|approximately|close\s+to|over|under|more\s+than|"
+                     r"less\s+than|upwards\s+of|~)\s*$", prefix, re.I):
+            return None
+        raw = m.group(0)
+        if m.group("num1") is not None:
+            num = float(m.group("num1").replace(",", ""))
+            unit = (m.group("unit1") or "").lower()
+            if not unit and num < 1000:
+                continue
+        else:
+            num = float(m.group("num2").replace(",", ""))
+            unit = (m.group("unit2") or "").lower()
+        if unit in ("b", "billion"):
+            num *= 1_000_000_000
+        elif unit in ("m", "million"):
+            num *= 1_000_000
+        elif unit in ("k", "thousand"):
+            num *= 1_000
+        return num
+    return None
+
+
+def _txn_moves_for(ctx: dict, key: str):
+    return [m for m in ctx["moves"] if m["player_key"] == key]
+
+
+def _txn_contracts_for(ctx: dict, key: str):
+    return list(ctx["contracts"].get(key) or [])
+
+
+def _trade_team_claims(sentence: str):
+    """(receiver, sender) teams named by a trade sentence, never guessing from word order alone."""
+    to_team = from_team = None
+    for m in re.finditer(r"\bto\s+(?:the\s+)?((?:[A-Z][A-Za-z0-9.'\u2019-]*\s*){1,3})", sentence):
+        abbr = _team_abbr(m.group(1))
+        if abbr:
+            to_team = abbr
+            break
+    for m in re.finditer(r"\bfrom\s+(?:the\s+)?((?:[A-Z][A-Za-z0-9.'\u2019-]*\s*){1,3})", sentence):
+        abbr = _team_abbr(m.group(1))
+        if abbr:
+            from_team = abbr
+            break
+    acq = sentence.lower().find("acquired")
+    if acq >= 0 and not to_team:
+        before = [x for x in _team_mentions(sentence) if x[1] <= acq]
+        if before:
+            to_team = before[-1][2]
+    return to_team, from_team
+
+
+def analyze_transactions(article: str, ctx: dict) -> list:
+    """Deterministic explicit transaction/contract-term claims against move, trade and contract rows."""
+    keys = set()
+    for m in ctx.get("moves") or []:
+        keys.add(m["player_key"])
+    for t in ctx.get("trades") or []:
+        keys.add(t["player_key"])
+    keys |= set((ctx.get("contracts") or {}).keys())
+    if not keys:
+        return []
+    issues, seen = [], set()
+    for sentence in _claim_sentences(article or ""):
+        if "?" in sentence or _TXN_PREDICTION_RE.search(sentence) or _PREDICTION_RE.search(sentence):
+            continue
+        mentions = _person_mentions(sentence, keys)
+        if not mentions:
+            continue
+        snippet = re.sub(r"\s+", " ", sentence).strip()[:260]
+        for _s, _e, key, display in mentions:
+            moves = _txn_moves_for(ctx, key)
+            trades = [t for t in ctx.get("trades") or [] if t["player_key"] == key]
+            contracts = _txn_contracts_for(ctx, key)
+            # Contract/move terms: years and money.
+            term_context = bool(re.search(r"\b(?:deal|contract|extension|worth|total|salary|sign(?:ed|s)?|"
+                                          r"re-?signed|agreed|terms)\b", sentence, re.I))
+            if term_context and not trades:
+                claim_years = _claim_years(sentence)
+                claim_money = _claim_money(sentence)
+                if claim_years is not None or claim_money is not None:
+                    move_candidates = [m for m in moves if m.get("type") in
+                                       ("SIGNED", "RE_SIGNED", "EXTENDED") and (m.get("years") is not None or m.get("money") is not None)]
+                    contract_candidates = [c for c in contracts if c.get("length") is not None or c.get("money") is not None]
+                    candidates = move_candidates or contract_candidates
+                    if candidates:
+                        def _cand_years(item):
+                            return item["years"] if item.get("years") is not None else item.get("length")
+                        if claim_years is not None:
+                            vals = {float(_cand_years(m)) for m in candidates if _cand_years(m) is not None}
+                            if len(vals) == 1 and abs(claim_years - next(iter(vals))) > 1e-6:
+                                sig = ("txn_terms", key, "years", claim_years, _norm(sentence))
+                                if sig not in seen:
+                                    seen.add(sig)
+                                    expected = next(iter(vals))
+                                    issues.append({
+                                        "claim": (f"Wrong contract term: article gives {display} a "
+                                                  f"{claim_years:g}-year deal (line: \"{snippet}\")"),
+                                        "verdict": "CONTRADICTED",
+                                        "evidence": f"transaction: {display} {expected:g} year(s)",
+                                        "derived": False, "category": "transaction", "check": "transaction_terms",
+                                    })
+                        if claim_money is not None:
+                            vals = [m["money"] for m in candidates if m.get("money") is not None]
+                            distinct_money = {round(float(v), 2) for v in vals}
+                            if len(distinct_money) == 1 and not _money_close(claim_money, next(iter(distinct_money))):
+                                sig = ("txn_terms", key, "money", round(claim_money, 2), _norm(sentence))
+                                if sig not in seen:
+                                    seen.add(sig)
+                                    expected = next(iter(distinct_money))
+                                    issues.append({
+                                        "claim": (f"Wrong contract value: article gives {display} "
+                                                  f"${claim_money:,.0f} (line: \"{snippet}\")"),
+                                        "verdict": "CONTRADICTED",
+                                        "evidence": f"transaction: {display} ${expected:,.0f}",
+                                        "derived": False, "category": "transaction", "check": "transaction_terms",
+                                    })
+                # Move type/team mismatch when the evidence has exactly one move for this player.
+                if len(moves) == 1:
+                    move = moves[0]
+                    claimed_types = None
+                    for pattern, types in _TXN_VERB_TYPES:
+                        if pattern.search(sentence):
+                            claimed_types = types
+                            break
+                    if claimed_types and move["type"] not in claimed_types:
+                        sig = ("txn_type", key, move["type"], _norm(sentence))
+                        if sig not in seen:
+                            seen.add(sig)
+                            issues.append({
+                                "claim": (f"Wrong transaction: article describes {display} as "
+                                          f"{' / '.join(sorted(claimed_types)).lower()} (line: \"{snippet}\")"),
+                                "verdict": "CONTRADICTED",
+                                "evidence": f"transaction: {display} {move['type']} (Week {move.get('week') or 'offseason'})",
+                                "derived": False, "category": "transaction", "check": "transaction_move",
+                            })
+                    teams = sorted({a for _s, _e, a in _team_mentions(sentence)})
+                    if len(teams) == 1 and move.get("team") and move["team"] != teams[0] \
+                            and move["type"] in (claimed_types or {move["type"]}) and not re.search(
+                                r"\b(?:from|to)\b", sentence, re.I):
+                        sig = ("txn_team", key, move["team"], _norm(sentence))
+                        if sig not in seen:
+                            seen.add(sig)
+                            issues.append({
+                                "claim": f"Wrong team: article places {display}'s move with {teams[0]} (line: \"{snippet}\")",
+                                "verdict": "CONTRADICTED",
+                                "evidence": f"transaction: {move['type']} with {move['team']}",
+                                "derived": False, "category": "transaction", "check": "transaction_team",
+                            })
+            # Executed trade destination/origin.
+            trade_context = re.search(r"\b(?:traded|trade|acquired|acquires|acquiring|dealt|shipped|sent)\b",
+                                      sentence, re.I)
+            if trades and trade_context:
+                teams = sorted({a for _s, _e, a in _team_mentions(sentence)})
+                to_team, from_team = _trade_team_claims(sentence)
+                if not to_team and not from_team and len(teams) == 1:
+                    to_team = teams[0]
+                if to_team or from_team:
+                    matched = any((not to_team or not t.get("receiver") or to_team == t["receiver"])
+                                  and (not from_team or not t.get("sender") or from_team == t["sender"])
+                                  for t in trades)
+                    if not matched:
+                        receivers = {t.get("receiver") for t in trades if t.get("receiver")}
+                        senders = {t.get("sender") for t in trades if t.get("sender")}
+                        if to_team and len(receivers) == 1 and to_team not in receivers:
+                            sig = ("trade_team", key, "to", to_team, _norm(sentence))
+                            if sig not in seen:
+                                seen.add(sig)
+                                trade = trades[0]
+                                issues.append({
+                                    "claim": (f"Wrong trade team: article sends {display} to "
+                                              f"{_team_label(to_team)} (line: \"{snippet}\")"),
+                                    "verdict": "CONTRADICTED",
+                                    "evidence": (f"executed trade: {display} went to "
+                                                 f"{_team_label(trade['receiver'])} from "
+                                                 f"{_team_label(trade['sender'])}"),
+                                    "derived": False, "category": "transaction", "check": "trade_team",
+                                })
+                        if from_team and len(senders) == 1 and from_team not in senders:
+                            sig = ("trade_team", key, "from", from_team, _norm(sentence))
+                            if sig not in seen:
+                                seen.add(sig)
+                                trade = trades[0]
+                                issues.append({
+                                    "claim": (f"Wrong trade team: article says {display} came from "
+                                              f"{_team_label(from_team)} (line: \"{snippet}\")"),
+                                    "verdict": "CONTRADICTED",
+                                    "evidence": (f"executed trade: {display} went to "
+                                                 f"{_team_label(trade['receiver'])} from "
+                                                 f"{_team_label(trade['sender'])}"),
+                                    "derived": False, "category": "transaction", "check": "trade_team",
+                                })
+    return issues
+
+
 # --------------------------------------------------------------------------------------------- entry point
 def analyze(article: str, evidence: str, strict_named=None) -> dict:
-    """All deterministic groundedness checks: quote provenance, identity, records.
+    """All deterministic groundedness checks: quote provenance, identity, records, and G1 scores/stats/standings/awards/injuries/transactions.
 
     Returns ``{"quotes": [...], "issues": [...], "summary": {...}}``. Never raises: a failure in one
     check leaves that check empty rather than affecting the write path.
@@ -1289,7 +3244,10 @@ def analyze(article: str, evidence: str, strict_named=None) -> dict:
         checks["quote_provenance"] = len(quote_issues)
     except Exception:
         checks["quote_provenance"] = 0
-    for name, fn in (("identity", analyze_identity), ("record", analyze_records)):
+    for name, fn in (("identity", analyze_identity), ("record", analyze_records),
+                     ("game_result", analyze_games), ("stat_line", analyze_stat_lines),
+                     ("standings", analyze_standings), ("award", analyze_awards),
+                     ("injury", analyze_injuries), ("transaction", analyze_transactions)):
         try:
             found = fn(article, ctx) or []
             issues.extend(found)
