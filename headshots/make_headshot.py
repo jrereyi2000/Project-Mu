@@ -1,25 +1,17 @@
-import json
-import base64
-from google import genai
-from google.genai import types
+"""Player headshot generation through the local headshot pipeline.
+
+Headshots are generated offline through ``headshots.local.generator.generate_headshot``
+(ComfyUI primary; ``LOCAL_HEADSHOT_BACKEND`` chooses another local backend). There is
+no paid image or text API fallback: a missing/unavailable local backend raises a clear
+``LocalHeadshotError``. Team jersey colors come from the static 32-team table below.
+"""
+
+import os
+
 from headshots.headshot_appearance_generator import appearance, parse_height
 
-def get_client():
-    global client
-    if client is None:
-        client = genai.Client()
-    return client
+DEFAULT_LOCAL_BACKEND = "comfyui"
 
-client = None
-IMAGE_MODEL = "gemini-nano-banana-2.1"   # verify current image model name
-TEXT_MODEL = "gemini-3.8-flash"
-
-COLOR_PROMPT = """Return ONLY JSON, no prose, no markdown fences:
-{"primary": {"name": "...", "hex": "#......"},
- "secondary": {"name": "...", "hex": "#......"},
- "tertiary": {"name": "...", "hex": "#......"}}
-These are the official HOME jersey colors of the NFL team: {TEAM}.
-If you cannot verify a color, use the closest standard team color."""
 IMAGE_PROMPT = """Create a photorealistic professional sports-league media-day headshot of a
 fictional {POSITION} for the {TEAM}. The subject is {FACE}. He is {AGE_CUE},
 with {SKIN_TONE} skin, {HAIR}, and {FACIAL_HAIR}. Build: {BUILD}. Natural skin
@@ -88,15 +80,48 @@ _color_cache = {
     "Titans": {"primary": {"name": "Navy Blue", "hex": "#0C2340"}, "secondary": {"name": "Titans Blue", "hex": "#4B92DB"}},
     "Commanders": {"primary": {"name": "Burgundy", "hex": "#5A1414"}, "secondary": {"name": "Gold", "hex": "#FFB612"}}
 }
+
+_TEAM_ABBREVIATIONS = {
+    "ARI": "Cardinals", "ATL": "Falcons", "BAL": "Ravens", "BUF": "Bills",
+    "CAR": "Panthers", "CHI": "Bears", "CIN": "Bengals", "CLE": "Browns",
+    "DAL": "Cowboys", "DEN": "Broncos", "DET": "Lions", "GB": "Packers",
+    "HOU": "Texans", "IND": "Colts", "JAX": "Jaguars", "KC": "Chiefs",
+    "LV": "Raiders", "LAC": "Chargers", "LAR": "Rams", "MIA": "Dolphins",
+    "MIN": "Vikings", "NE": "Patriots", "NO": "Saints", "NYG": "Giants",
+    "NYJ": "Jets", "PHI": "Eagles", "PIT": "Steelers", "SF": "49ers",
+    "SEA": "Seahawks", "TB": "Buccaneers", "TEN": "Titans", "WAS": "Commanders",
+}
+
+
+class LocalHeadshotError(RuntimeError):
+    """Raised when the local headshot generator cannot produce an image."""
+
+
 def team_colors(team):
-    if team not in _color_cache:
-        r = get_client().models.generate_content(
-            model=TEXT_MODEL,
-            contents=COLOR_PROMPT.replace("{TEAM}", team),
-            config=types.GenerateContentConfig(response_mime_type="application/json"),
-        )
-        _color_cache[team] = json.loads(r.text)
-    return _color_cache[team]
+    """Return the static home-jersey color entry for an NFL team.
+
+    Pure lookup of the 32-team table (accepts nickname, city/full name, or
+    abbreviation); never calls a model. An unknown team raises ValueError.
+    """
+    key = str(team).strip() if team is not None else ""
+    if key in _color_cache:
+        return _color_cache[key]
+    lowered = key.lower()
+    for name, colors in _color_cache.items():
+        if name.lower() == lowered:
+            return colors
+    try:
+        from headshots.local.donors import normalize_team
+        nickname = _TEAM_ABBREVIATIONS.get(normalize_team(key))
+    except Exception:
+        nickname = None
+    if nickname and nickname in _color_cache:
+        return _color_cache[nickname]
+    raise ValueError(
+        f"Unknown team {team!r}: no static jersey color entry; "
+        f"known teams: {', '.join(sorted(_color_cache))}"
+    )
+
 
 def parse_line(line):
     f = [p.strip() for p in line.split(" | ")]
@@ -109,103 +134,81 @@ def parse_line(line):
         "FACE": f[8].removeprefix("face: "),
     }
 
-def make_headshot(name, team, pos, height, weight, age, ref_image_bytes=None, out=None):
-    line, _ = appearance(name, team, pos, parse_height(height), float(weight), int(age))
-    v = parse_line(line)
-    c = team_colors(team)
-    v.update(PRIMARY=c["primary"]["name"], PRIMARY_HEX=c["primary"]["hex"],
-             SECONDARY=c["secondary"]["name"], SECONDARY_HEX=c["secondary"]["hex"])
 
-    prompt = IMAGE_PROMPT
-    for k, val in v.items():
-        prompt = prompt.replace("{" + k + "}", val)
+def resolve_local_backend(backend=None):
+    """Resolve the local backend name: explicit arg, LOCAL_HEADSHOT_BACKEND, else comfyui."""
+    return backend or os.environ.get("LOCAL_HEADSHOT_BACKEND") or DEFAULT_LOCAL_BACKEND
 
+
+def build_donor_config(team, weight):
+    """Optional local donor plate config for the player's team and weight tier."""
     try:
-        from headshots.local.adapter import get_local_generator_if_enabled
-        local_gen = get_local_generator_if_enabled()
-    except ImportError:
-        local_gen = None
+        from headshots.local.donors import get_donor_plate
+        plate = get_donor_plate(team, int(float(weight)))
+        if plate:
+            return {
+                "donor_plate": plate,
+                "base_image_path": plate["base_path"],
+                "mask_image_path": plate["mask_path"],
+            }
+    except Exception:
+        pass
+    return None
 
-    if local_gen:
-        png_bytes = local_gen(prompt=prompt, ref_image=ref_image_bytes)
-        path = out or f"{name.replace(' ', '_')}.png"
-        open(path, "wb").write(png_bytes)
-        return path
 
-    contents = [prompt]
-    if ref_image_bytes:
-        contents = [prompt + "\n\n" + STYLE_REF,
-                    types.Part.from_bytes(data=ref_image_bytes, mime_type="image/png")]
+def generate_headshot_bytes(prompt, ref_image=None, backend=None, seed=None, size=1024, config=None):
+    """Generate PNG bytes through the local headshot generator only (no paid API)."""
+    selected = resolve_local_backend(backend)
+    from headshots.local.generator import generate_headshot
+    try:
+        return generate_headshot(
+            prompt=prompt,
+            ref_image=ref_image,
+            seed=seed,
+            size=size,
+            backend=selected,
+            config=config,
+        )
+    except Exception as exc:
+        raise LocalHeadshotError(
+            f"Local headshot backend '{selected}' is unavailable or failed: {exc}. "
+            "Local generation is the only headshot path (ComfyUI primary; set "
+            "LOCAL_HEADSHOT_BACKEND=comfyui|diffusers|mock|browser or run a local backend). "
+            "No paid API fallback is available."
+        ) from exc
 
-    r = get_client().models.generate_content(
-        model=IMAGE_MODEL,
-        contents=contents,
-        config=types.GenerateContentConfig(
-            response_modalities=["IMAGE"],
-            image_config=types.ImageConfig(aspect_ratio="4:3"),
-        ),
-    )
-    for part in r.candidates[0].content.parts:
-        if part.inline_data:
-            path = out or f"{name.replace(' ', '_')}.png"
-            open(path, "wb").write(part.inline_data.data)
-            return path
-    raise RuntimeError(f"No image returned for {name}: {r.candidates[0].finish_reason}")
 
-def build_batch_request(name, team, pos, height, weight, age, ref_image_bytes=None, key_override=None):
-    # 1. Generate appearance and colors (retained from original script)
+def make_headshot(name, team, pos, height, weight, age, ref_image_bytes=None, out=None, backend=None):
     line, _ = appearance(name, team, pos, parse_height(height), float(weight), int(age))
     v = parse_line(line)
     c = team_colors(team)
     v.update(PRIMARY=c["primary"]["name"], PRIMARY_HEX=c["primary"]["hex"],
              SECONDARY=c["secondary"]["name"], SECONDARY_HEX=c["secondary"]["hex"])
 
-    # 2. Build and inject variables into the prompt
     prompt = IMAGE_PROMPT
     for k, val in v.items():
         prompt = prompt.replace("{" + k + "}", val)
 
-    # 3. Construct the API 'parts' array
-    parts = [{"text": prompt}]
-    
-    # 4. Append the Base64 reference image if provided
-    if ref_image_bytes:
-        parts = [
-            {"text": prompt + "\n\n" + STYLE_REF},
-            {
-                "inlineData": {
-                    "mimeType": "image/png",
-                    "data": base64.b64encode(ref_image_bytes).decode("utf-8")
-                }
-            }
-        ]
+    png_bytes = generate_headshot_bytes(
+        prompt=prompt,
+        ref_image=ref_image_bytes,
+        backend=backend,
+        config=build_donor_config(team, weight),
+    )
+    path = out or f"{name.replace(' ', '_')}.png"
+    with open(path, "wb") as f:
+        f.write(png_bytes)
+    return path
 
-    # 5. Build the final JSON object matching the Gemini Batch API schema
-    batch_key = key_override if key_override else f"{name.replace(' ', '_')}_{team}"
-    request_obj = {
-        "key": batch_key,
-        "request": {
-            "contents": [
-                {
-                    "role": "user",
-                    "parts": parts
-                }
-            ],
-            "generationConfig": {
-                "responseModalities": ["IMAGE"],
-                "imageConfig": {"aspectRatio": "3:4"}
-            }
-        }
-    }
-    
-    return json.dumps(request_obj)
 
 if __name__ == "__main__":
     import argparse
     import sys
-    import os
 
-    parser = argparse.ArgumentParser(description="Generate a player headshot using Gemini API.")
+    parser = argparse.ArgumentParser(
+        description="Generate a player headshot using the local headshot generator "
+                    "(ComfyUI primary; no paid API)."
+    )
     parser.add_argument("name", help="Player name (e.g., 'Jake Miller')")
     parser.add_argument("team", help="NFL Team (e.g., 'Patriots')")
     parser.add_argument("position", help="Position (e.g., 'WR')")
@@ -214,19 +217,9 @@ if __name__ == "__main__":
     parser.add_argument("age", type=int, help="Age (e.g., 24)")
     parser.add_argument("--ref", help="Path to reference style image (optional)", default=None)
     parser.add_argument("--out", help="Output filename (optional)", default=None)
+    parser.add_argument("--backend", help="Local backend override (comfyui|diffusers|mock|browser)", default=None)
 
     args = parser.parse_args()
-
-    try:
-        from headshots.local.adapter import is_local_headshots_enabled
-        local_enabled = is_local_headshots_enabled()
-    except ImportError:
-        local_enabled = False
-
-    # Ensure the GEMINI_API_KEY environment variable is set if not using local generator
-    if not local_enabled and not os.environ.get("GEMINI_API_KEY"):
-        print("Error: GEMINI_API_KEY environment variable not set.")
-        sys.exit(1)
 
     ref_bytes = None
     if args.ref:
@@ -238,17 +231,18 @@ if __name__ == "__main__":
             sys.exit(1)
 
     print(f"Generating headshot for {args.name} ({args.position} - {args.team})...")
-    
+
     try:
         output_path = make_headshot(
-            name=args.name, 
-            team=args.team, 
-            pos=args.position, 
-            height=args.height, 
-            weight=args.weight, 
-            age=args.age, 
-            ref_image_bytes=ref_bytes, 
-            out=args.out
+            name=args.name,
+            team=args.team,
+            pos=args.position,
+            height=args.height,
+            weight=args.weight,
+            age=args.age,
+            ref_image_bytes=ref_bytes,
+            out=args.out,
+            backend=args.backend,
         )
         print(f"Success! Image saved to: {output_path}")
     except Exception as e:

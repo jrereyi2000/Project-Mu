@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Automated rookie player headshot generation for seasonal pipeline (docs/done/HEADSHOT_PIPELINE.md).
 
-Produces photorealistic broadcast-grade media-day portraits for incoming draft class rookies,
-removes backgrounds via rembg (silueta model), and saves transparent WebPs to static/players/{player_id}.webp.
+Produces photorealistic broadcast-grade media-day portraits for incoming draft class rookies
+through the local headshot generator (ComfyUI primary; no paid API fallback), removes
+backgrounds via rembg (silueta model), and saves transparent WebPs to static/players/{player_id}.webp.
 """
 
 import argparse
@@ -11,22 +12,19 @@ import io
 import os
 import sys
 import threading
-import time
 from typing import Any, Dict, List, Optional, Tuple
 
 from PIL import Image
 import psycopg
-from google import genai
-from google.genai import types
 
 from headshots.headshot_appearance_generator import appearance, parse_height
 from headshots.make_headshot import (
-    IMAGE_MODEL,
     IMAGE_PROMPT,
+    build_donor_config,
+    generate_headshot_bytes,
     parse_line,
     team_colors,
 )
-from pipeline.notify import env
 
 DSN = os.environ.get("DATABASE_URL", "host=localhost dbname=madden user=postgres password=postgres")
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -34,24 +32,6 @@ STATIC_PLAYERS_DIR = os.path.join(ROOT, "static", "players")
 BACKUP_PLAYERS_DIR = os.path.join(ROOT, "data", "headshots", "players_backup")
 
 _tl = threading.local()
-
-
-def ensure_api_key():
-    """Ensure GEMINI_API_KEY is available in os.environ."""
-    if not os.environ.get("GEMINI_API_KEY"):
-        key = env("GEMINI_API_KEY")
-        if key:
-            os.environ["GEMINI_API_KEY"] = key
-        else:
-            raise RuntimeError("GEMINI_API_KEY not set in environment or root .env")
-
-
-def get_thread_client() -> genai.Client:
-    """Thread-local genai Client to avoid connection contention."""
-    ensure_api_key()
-    if not hasattr(_tl, "client"):
-        _tl.client = genai.Client()
-    return _tl.client
 
 
 def get_thread_rembg_session():
@@ -138,8 +118,9 @@ def generate_player_headshot(
     backup_dir: str = BACKUP_PLAYERS_DIR,
     max_retries: int = 3,
     ref_image_bytes: Optional[bytes] = None,
+    backend: Optional[str] = None,
 ) -> str:
-    """Generate, segment, and persist a single player headshot.
+    """Generate, segment, and persist a single player headshot through the local generator.
 
     Returns the absolute path to static/players/{player_id}.webp.
     """
@@ -148,7 +129,6 @@ def generate_player_headshot(
     if os.path.exists(out_path):
         return out_path
 
-    ensure_api_key()
     name = player["full_name"]
     team = player["team"]
     pos = player["position"]
@@ -170,41 +150,15 @@ def generate_player_headshot(
     for k, val in v.items():
         prompt = prompt.replace("{" + k + "}", val)
 
-    contents: List[Any] = [prompt]
-    if ref_image_bytes:
-        from headshots.make_headshot import STYLE_REF
-        contents = [
-            prompt + "\n\n" + STYLE_REF,
-            types.Part.from_bytes(data=ref_image_bytes, mime_type="image/png"),
-        ]
-
-    client = get_thread_client()
-    last_err = None
-    img_bytes = None
-
-    for attempt in range(max_retries):
-        try:
-            r = client.models.generate_content(
-                model=IMAGE_MODEL,
-                contents=contents,
-                config=types.GenerateContentConfig(
-                    response_modalities=["IMAGE"],
-                    image_config=types.ImageConfig(aspect_ratio="4:3"),
-                ),
-            )
-            if r.candidates and r.candidates[0].content and r.candidates[0].content.parts:
-                for part in r.candidates[0].content.parts:
-                    if part.inline_data and part.inline_data.data:
-                        img_bytes = part.inline_data.data
-                        break
-            if img_bytes:
-                break
-        except Exception as e:
-            last_err = e
-            time.sleep(2 ** attempt * 1.5)
-
-    if not img_bytes:
-        raise RuntimeError(f"Failed to generate headshot for {name} (ID {pid}): {last_err}")
+    try:
+        img_bytes = generate_headshot_bytes(
+            prompt=prompt,
+            ref_image=ref_image_bytes,
+            backend=backend,
+            config=build_donor_config(team, weight),
+        )
+    except Exception as e:
+        raise RuntimeError(f"Failed to generate headshot for {name} (ID {pid}): {e}") from e
 
     raw_img = Image.open(io.BytesIO(img_bytes))
     import rembg
@@ -327,7 +281,7 @@ def main():
     parser.add_argument("--season", type=int, default=None, help="Target season (default: current_season from league_state)")
     parser.add_argument("--workers", type=int, default=5, help="Number of concurrent generation workers (default: 5)")
     parser.add_argument("--drafted-only", action="store_true", help="Only generate for prospects with actual_pick in draft_prospects")
-    parser.add_argument("--dry-run", action="store_true", help="Count candidates without calling Gemini API")
+    parser.add_argument("--dry-run", action="store_true", help="Count candidates without generating images or calling any model")
     args = parser.parse_args()
 
     report = generate_rookie_headshots(

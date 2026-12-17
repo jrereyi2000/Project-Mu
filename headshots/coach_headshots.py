@@ -146,7 +146,7 @@ def coach_seed(profile: Dict[str, Any], seed: Optional[int] = None) -> int:
 
 
 def team_palette(team: str) -> Dict[str, Dict[str, str]]:
-    """The team's primary/secondary colours from the shared player palette."""
+    """The team's primary/secondary colours from the static shared player palette (no model call)."""
     try:
         from headshots.make_headshot import _color_cache, team_colors
 

@@ -1,11 +1,16 @@
-"""Build per-job upload packets for AI Studio / Gemini web, and ingest the results.
+"""Build per-job appearance-edit packets for local/subscription routes, and ingest the results.
+
+Each packet is run offline either locally in ComfyUI (primary) or in an
+Antigravity subscription session (``agy``/``agy2``, Nano Banana 3 image edit);
+the Codex subscription image-tool pattern in ``tools/headshot_batch_codex.py``
+is an equivalent manual alternative. Never use a paid API key or token.
 
 Packets live under ``appearances/packets/<job>/`` (git-ignored): the ordered
 input images, ``prompt.txt``, ``save_as.txt`` and a one-page ``packet.md`` with
 the exact steps. ``index.csv`` lists every pending job.
 
-After a run, the human downloads the image, renames it to ``save_as``, drops it
-in ``appearances/_drops/`` and runs::
+After a run, save the result as ``save_as``, drop it in
+``appearances/_drops/`` and run::
 
     python3 -m tools.appearance_packets ingest
 
@@ -72,23 +77,26 @@ def build(character: str | None = None) -> int:
         output_rel = str(Path(job["output"]).relative_to(ROOT))
         (folder / "packet.md").write_text(
             f"# {job['id']}\n\n"
-            f"**Model:** an image model in AI Studio (Nano Banana / Gemini image).\n"
+            f"**Route:** Local ComfyUI image edit (primary) or an offline subscription image session "
+            f"(Antigravity `agy` Nano Banana 3; Codex subscription image-tool pattern in "
+            f"`tools/headshot_batch_codex.py`). Never a paid API key or token.\n"
             f"**Save as:** `{save_as}`\n"
             f"**Final path:** `{output_rel}`\n\n"
-            f"## Upload these images, in this order\n\n"
+            f"## Use these images, in this order\n\n"
             + "\n".join(
                 f"{i}. `{name}`" for i, name in enumerate(images, 1)
             )
-            + "\n\n## Prompt (paste exactly)\n\n```\n"
+            + "\n\n## Prompt (use exactly)\n\n```\n"
             + job["prompt"]
             + "\n```\n\n## Steps\n\n"
-            f"1. Open AI Studio and select an image-generation model.\n"
-            f"2. Upload the images above in the listed order (image 1 = subject).\n"
-            f"3. Paste the prompt exactly.\n"
-            f"4. Run once and download the result.\n"
-            f"5. Rename the download to `{save_as}`.\n"
-            f"6. Drop it in `{DROPS.relative_to(ROOT)}/`.\n"
-            f"7. Run `python3 -m tools.appearance_packets ingest`.\n"
+            f"1. Run the job locally in ComfyUI (or in an offline Antigravity subscription `agy` "
+            f"session / the Codex subscription image tool) with the ordered images above "
+            f"(image 1 = subject).\n"
+            f"2. Paste the prompt exactly.\n"
+            f"3. Run once and save the result.\n"
+            f"4. Name the result `{save_as}`.\n"
+            f"5. Drop it in `{DROPS.relative_to(ROOT)}/`.\n"
+            f"6. Run `python3 -m tools.appearance_packets ingest`.\n"
         )
         rows.append(
             {
@@ -125,8 +133,11 @@ def write_prompt_sheet(sheet: list[dict]) -> None:
     lines = [
         f"# Appearance prompts ({len(sheet)} pending)",
         "",
-        "For each job: upload the images in the order listed, paste the prompt,",
-        "run once, save the result under the save-as name, drop it in",
+        "Run each job locally in ComfyUI or in an offline Antigravity subscription",
+        "session (`agy`; Codex subscription image-tool pattern in",
+        "tools/headshot_batch_codex.py) - never a paid API key or token. Use the",
+        "images in the order listed, use the prompt exactly, run once, save the",
+        "result under the save-as name, drop it in",
         "`docs/canonical_profiles/appearances/_drops/` and run",
         "`python3 -m tools.appearance_packets ingest`.",
         "",

@@ -168,6 +168,24 @@ class TestCoachPrompt(unittest.TestCase):
         # Team colours come from the shared player palette.
         self.assertIn("#0085CA", prompt)  # Carolina Process Blue
 
+    def test_team_colors_are_static_with_no_model_call(self):
+        import headshots.make_headshot as mh
+
+        with mock.patch(
+            "headshots.local.generator.generate_headshot",
+            side_effect=AssertionError("no model call expected"),
+        ):
+            colors = ch.team_palette("Panthers")
+            self.assertEqual(colors["primary"]["hex"], "#0085CA")
+            self.assertEqual(mh.team_colors("Panthers")["primary"]["hex"], "#0085CA")
+            # Abbreviation and city inputs resolve from the same static table.
+            self.assertEqual(ch.team_palette("CAR")["primary"]["hex"], "#0085CA")
+            self.assertEqual(ch.team_palette("Carolina Panthers")["primary"]["hex"], "#0085CA")
+        # Unknown teams fall back to the deterministic neutral palette, never a model.
+        fallback = ch.team_palette("Not A Team")
+        self.assertEqual(fallback["primary"]["hex"], "#333333")
+        self.assertEqual(fallback["secondary"]["hex"], "#FFFFFF")
+
     def test_generate_passes_coach_negative_prompt_to_backend(self):
         captured = {}
 
