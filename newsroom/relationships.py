@@ -436,13 +436,15 @@ def _adjust(cur, pk, target_type, target_id, delta, event, add_tags=(), strong_t
     return True
 
 
-def apply_take(cur, person_key: str, season: int, week: int, about: list) -> int:
-    """A post or article leaned on its subjects: about = [{"type": player|coach|team, "id": int, "lean": -1|0|1,
-    optional "text"}]. trust += GROW_STEP * lean. Returns rows touched."""
-    if not person_key or not about or not _tables_ready(cur):
-        return 0
+def plan_take_items(about: list, *, ignore_zero: bool = False, max_subjects: int = None,
+                    weekly_delta_cap: float = None) -> list:
+    """Pure: normalize and cap an apply_take ``about`` list -> [(type, id, lean, text, delta)].
+    Defaults (all off) match apply_take's original behaviour exactly. The opinion desk passes caps so 201
+    accounts' weekly takes cannot saturate trust: ``ignore_zero`` drops lean-0 signals, ``max_subjects`` keeps
+    the first N distinct subjects, and ``weekly_delta_cap`` scales the call's total |delta| down to the cap
+    (rounded to the ledger's 0.01 step)."""
     items = []
-    for it in about:
+    for it in about or []:
         try:
             ttype, tid, lean = it.get("type"), int(it.get("id")), int(it.get("lean") or 0)
         except (TypeError, ValueError, AttributeError):
@@ -450,12 +452,49 @@ def apply_take(cur, person_key: str, season: int, week: int, about: list) -> int
         if ttype not in TARGET_TYPES:
             continue
         lean = max(-1, min(1, lean))
+        if ignore_zero and lean == 0:
+            continue
         items.append((ttype, tid, lean, str(it.get("text") or "")[:200]))
+    if max_subjects is not None:
+        try:
+            max_subjects = max(0, int(max_subjects))
+        except (TypeError, ValueError):
+            max_subjects = None
+    if max_subjects is not None:
+        kept, seen = [], set()
+        for ttype, tid, lean, text in items:
+            if (ttype, tid) in seen:
+                continue
+            if len(kept) >= max_subjects:
+                break
+            seen.add((ttype, tid))
+            kept.append((ttype, tid, lean, text))
+        items = kept
+    deltas = [round(GROW_STEP * lean, 2) for _t, _i, lean, _x in items]
+    if weekly_delta_cap is not None and deltas:
+        try:
+            cap = max(0.0, float(weekly_delta_cap))
+        except (TypeError, ValueError):
+            cap = None
+        total = sum(abs(d) for d in deltas)
+        if cap is not None and total > cap and total > 0:
+            deltas = [round(d * cap / total, 2) for d in deltas]
+    return [(t, i, lean, text, d) for (t, i, lean, text), d in zip(items, deltas)]
+
+
+def apply_take(cur, person_key: str, season: int, week: int, about: list, *,
+               ignore_zero: bool = False, max_subjects: int = None, weekly_delta_cap: float = None) -> int:
+    """A post or article leaned on its subjects: about = [{"type": player|coach|team, "id": int, "lean": -1|0|1,
+    optional "text"}]. trust += GROW_STEP * lean. Returns rows touched. Optional caps (opinion desk, D53):
+    ignore_zero, max_subjects and weekly_delta_cap (see plan_take_items); default None keeps the old behaviour."""
+    if not person_key or not about or not _tables_ready(cur):
+        return 0
+    items = plan_take_items(about, ignore_zero=ignore_zero, max_subjects=max_subjects,
+                            weekly_delta_cap=weekly_delta_cap)
 
     def work():
         n = 0
-        for ttype, tid, lean, text in items:
-            delta = round(GROW_STEP * lean, 2)
+        for ttype, tid, lean, text, delta in items:
             event = {"season": season, "week": week, "kind": "TAKE", "delta": delta, "text": text}
             n += _adjust(cur, person_key, ttype, tid, delta, event)
         return n

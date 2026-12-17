@@ -2421,6 +2421,59 @@ CREATE TABLE IF NOT EXISTS agent_season_summaries (
 );
 CREATE INDEX IF NOT EXISTS idx_article_players_team_id ON article_players(team_id);
 
+-- Separate weekly opinion desk ledger (2027_03_11_opinion_desk.sql, newsroom/opinion_desk.py; JR D53,
+-- PROJECT_SPEC §7.7b). One provenance card per account-week and its typed, validated takes; additive only.
+CREATE TABLE IF NOT EXISTS opinion_desk_cards (
+    id SERIAL PRIMARY KEY,
+    agent_id VARCHAR(100) NOT NULL,
+    person_key VARCHAR(100) NOT NULL,
+    archetype VARCHAR(50),
+    season INT NOT NULL,
+    week INT NOT NULL,
+    model VARCHAR(64),
+    prompt_version VARCHAR(32) NOT NULL,
+    facts_packet_hash VARCHAR(64) NOT NULL,
+    validation_status VARCHAR(16) NOT NULL DEFAULT 'validated'
+        CHECK (validation_status IN ('validated', 'empty', 'rejected')),
+    voiced_safe BOOLEAN NOT NULL DEFAULT TRUE,
+    validation JSONB DEFAULT '{}'::jsonb,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (agent_id, season, week)
+);
+CREATE INDEX IF NOT EXISTS idx_opinion_desk_cards_week ON opinion_desk_cards (season, week);
+
+CREATE TABLE IF NOT EXISTS opinion_desk_takes (
+    id SERIAL PRIMARY KEY,
+    card_id INT NOT NULL REFERENCES opinion_desk_cards(id) ON DELETE CASCADE,
+    agent_id VARCHAR(100) NOT NULL,
+    person_key VARCHAR(100) NOT NULL,
+    season INT NOT NULL,
+    week INT NOT NULL,
+    ordinal INT NOT NULL DEFAULT 1,
+    memory_entry_id INT REFERENCES agent_memory_entries(id) ON DELETE SET NULL,
+    text TEXT NOT NULL,
+    subject_type VARCHAR(16) NOT NULL,
+    subject_id INT,
+    subject_name VARCHAR(160),
+    lean SMALLINT NOT NULL DEFAULT 0 CHECK (lean BETWEEN -1 AND 1),
+    confidence VARCHAR(16),
+    source_fact_ids JSONB DEFAULT '[]'::jsonb,
+    source VARCHAR(16) NOT NULL DEFAULT 'FACTS_PACKET'
+        CHECK (source IN ('FACTS_PACKET', 'ARTICLE', 'PRESS')),
+    facts_packet_hash VARCHAR(64) NOT NULL,
+    model VARCHAR(64),
+    prompt_version VARCHAR(32) NOT NULL,
+    validation_status VARCHAR(16) NOT NULL DEFAULT 'validated' CHECK (validation_status = 'validated'),
+    voiced_safe BOOLEAN NOT NULL DEFAULT TRUE,
+    supersedes_id INT REFERENCES opinion_desk_takes(id) ON DELETE SET NULL,
+    change_note TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (agent_id, season, week, ordinal)
+);
+CREATE INDEX IF NOT EXISTS idx_opinion_desk_takes_agent ON opinion_desk_takes (agent_id, season, week);
+CREATE INDEX IF NOT EXISTS idx_opinion_desk_takes_person ON opinion_desk_takes (person_key, season, week);
+CREATE INDEX IF NOT EXISTS idx_opinion_desk_takes_week ON opinion_desk_takes (season, week);
+
 -- Postgame press conferences (2027_01_20_press_conferences.sql, newsroom/press_room.py; PROJECT_SPEC §3.3y, §7.14).
 CREATE TABLE IF NOT EXISTS press_conferences (
     id SERIAL PRIMARY KEY,
@@ -4379,5 +4432,6 @@ INSERT INTO schema_migrations (version, filename, checksum, source) VALUES
     ('2027_03_07_gm_week_runs', '2027_03_07_gm_week_runs.sql', 'fc1991183c8f370802ac0c0c71874a334490a3ead6fc236f0012e105b78523b2', 'init_db.sql'),
     ('2027_03_08_player_negotiations', '2027_03_08_player_negotiations.sql', '58294a4bba1ab0221b4079adb0b2d0027ec126764b5f30c272dc36bc5a10c381', 'init_db.sql'),
     ('2027_03_09_drop_obsolete_history_staging', '2027_03_09_drop_obsolete_history_staging.sql', '7ff2d6569cd9b35f675e5f11deb63cd9985f2189152a248cd90babac8d89caf5', 'init_db.sql'),
-    ('2027_03_10_staff_moves_tree_provenance', '2027_03_10_staff_moves_tree_provenance.sql', '04652e0da49715b2b6a763dd819cd47abff681cad7e2c13e16ab9b369b38cedb', 'init_db.sql')
+    ('2027_03_10_staff_moves_tree_provenance', '2027_03_10_staff_moves_tree_provenance.sql', '04652e0da49715b2b6a763dd819cd47abff681cad7e2c13e16ab9b369b38cedb', 'init_db.sql'),
+    ('2027_03_11_opinion_desk', '2027_03_11_opinion_desk.sql', '539df09f3523b49fd350b208d5289832452329f83dbd5762f2472933cc4a31bd', 'init_db.sql')
 ON CONFLICT (version) DO NOTHING;

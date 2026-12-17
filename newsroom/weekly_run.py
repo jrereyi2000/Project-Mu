@@ -359,6 +359,18 @@ def _run_weekly_swarm(
                 beat.stage("building the dispatcher")
                 dispatcher = SwarmDispatcher(debug_mode=dry_run)
                 if not dry_run:
+                    # Separate weekly opinion desk (JR D53, PROJECT_SPEC §7.7b): feature flag off by default;
+                    # when enabled it writes private validated takes/picks/calls/about before memory blocks and
+                    # summaries, and never touches the article slate or article evidence.
+                    try:
+                        from newsroom import opinion_desk
+                        if opinion_desk.enabled():
+                            beat.stage(f"opinion desk (Season {season} Week {week})")
+                            od = opinion_desk.run_opinion_desk_week(conn_info, season, week)
+                            print(f"[Newsroom] Opinion desk: {od.get('status')} "
+                                  f"({od.get('cards', 0)} cards, {od.get('takes', 0)} takes; flag on).")
+                    except Exception as exc:  # noqa: BLE001 - the opinion desk never blocks the slate
+                        print(f"[Newsroom] Opinion desk failed ({type(exc).__name__}: {exc}); continuing without it.")
                     # Agents' "season so far" memories, through last week, before any prompt is built
                     from newsroom.agent_memory import refresh_season_summaries
                     beat.stage(f"agent season summaries (through Week {week - 1})")

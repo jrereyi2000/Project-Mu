@@ -135,10 +135,13 @@ def _call_text(c: dict) -> str:
 
 
 def format_memory_block(summary: str, takes: list, subject_takes: list, predictions: list, record: tuple,
-                        open_calls: list = None, graded_calls: list = None, press: list = None) -> str:
+                        open_calls: list = None, graded_calls: list = None, press: list = None,
+                        opinions_not_evidence: bool = False) -> str:
     """Prompt section appended under the identity line. Empty string when there is nothing to remember.
     open_calls / graded_calls: this season's season calls ({made_week, call_type, subject_name, detail, result}).
-    press: this person's recent head-coach press conferences ({week, text}), never mixed with takes."""
+    press: this person's recent head-coach press conferences ({week, text}), never mixed with takes.
+    opinions_not_evidence: when the separate opinion desk is enabled, label the block as prior opinions, not
+    evidence; the caps and layout are unchanged and the flag-off output is byte-identical."""
     parts = []
     if summary:
         parts.append(f"YOUR SEASON SO FAR (your own running memory):\n{summary.strip()}")
@@ -171,7 +174,19 @@ def format_memory_block(summary: str, takes: list, subject_takes: list, predicti
         for c in graded_calls[:OPEN_CALLS_SHOWN]:
             lines.append(f"- {_call_text(c)}: {'you were right' if c['result'] == 'RIGHT' else 'you were WRONG'}.")
         parts.append("\n".join(lines))
+    if parts and opinions_not_evidence:
+        parts.insert(0, "PRIOR OPINIONS, NOT EVIDENCE — keep these as your own prior stances; facts come from "
+                        "your tools and this week's brief.")
     return "\n\n".join(parts)
+
+
+def _opinion_desk_on() -> bool:
+    """True only when the separate opinion desk (JR D53) is enabled; default off, never raises."""
+    try:
+        from newsroom import opinion_desk
+        return bool(opinion_desk.enabled())
+    except Exception:
+        return False
 
 
 def takes_extraction_prompt(display_name: str, headline: str, text: str) -> str:
@@ -184,13 +199,16 @@ ARTICLE:
 {(text or '')[:12000]}"""
 
 
-def summary_prompt(display_name: str, identity: str, previous_summary: str, takes: list, predictions: list, through_week: int) -> str:
+def summary_prompt(display_name: str, identity: str, previous_summary: str, takes: list, predictions: list, through_week: int,
+                   change_of_mind: bool = False) -> str:
     take_lines = "\n".join(f"- Week {t['week']}: {t['text']}" for t in takes) or "- (none)"
     pred_lines = "\n".join(
         f"- Week {p['week']}: {_pick_text(p)}; actual {p['name_a']} {p['actual_a']}-{p['actual_b']} {p['name_b']} "
         f"({p['result']})" for p in predictions if p["result"] != "pending") or "- (none)"
+    change_line = (" If their new takes plainly reverse an earlier stance, say so plainly as a change of mind."
+                   if change_of_mind else "")
     return f"""You maintain the long-term memory of {display_name}. Their fixed identity: "{identity}".
-Rewrite their running "season so far" memory through Week {through_week}, in the first person and in their voice, in at most 120 words. Keep the stances they keep returning to, running grudges and favorites, players or teams they've championed or doubted, and notable predictions they got right or wrong. Drop one-off remarks. Return only the memory text.
+Rewrite their running "season so far" memory through Week {through_week}, in the first person and in their voice, in at most 120 words. Keep the stances they keep returning to, running grudges and favorites, players or teams they've championed or doubted, and notable predictions they got right or wrong. Drop one-off remarks.{change_line} Return only the memory text.
 
 PREVIOUS MEMORY:
 {previous_summary or '(none yet)'}
@@ -309,7 +327,7 @@ def build_memory_block(cur, agent_id: str, season: int, week: int, subject_team_
     record = (sum(p["result"] == "correct" for p in preds), sum(p["result"] == "wrong" for p in preds))
     open_calls, graded_calls = fetch_season_calls(cur, ids, season, week) if calls_table_exists(cur) else ([], [])
     return format_memory_block(summary, takes, subject_takes, preds[:RECENT_PREDICTIONS], record,
-                               open_calls, graded_calls, press)
+                               open_calls, graded_calls, press, opinions_not_evidence=_opinion_desk_on())
 
 
 def store_takes(cur, agent_id: str, season: int, week: int, article_id: int, takes: list, team_index: list) -> int:
@@ -658,7 +676,8 @@ def refresh_season_summaries(conn_info: str, model: str, season: int, week: int,
             with psycopg.connect(conn_info, **media_guard.db_connect_kwargs()) as conn, conn.cursor() as cur:
                 inp = summary_inputs(cur, agent_id, season, week, last_tw)
                 text = memory_text(model, summary_prompt(inp["name"], inp["identity"], inp["previous"],
-                                                          inp["takes"], inp["predictions"], through),
+                                                          inp["takes"], inp["predictions"], through,
+                                                          change_of_mind=_opinion_desk_on()),
                                    label=f"summary {agent_id}", client=client, provider=provider)
                 if not text:
                     return 0
