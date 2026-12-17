@@ -17,6 +17,8 @@ P8-04 source fixes); [`WRITING_FRONTIER_RESEARCH_DEC2026.md`](../reference/WRITI
 [`CACHE_AND_PROMPT_ORDER_AUDIT.md`](../reference/CACHE_AND_PROMPT_ORDER_AUDIT.md) (C1);
 [`EVAL_SCOREBOARD.md`](../reference/EVAL_SCOREBOARD.md) (E1);
 [`T13_GROUNDEDNESS_AUDIT.md`](../reference/T13_GROUNDEDNESS_AUDIT.md) (T-13/G1);
+[`OPEN_DECISIONS.md`](../reference/OPEN_DECISIONS.md) D54 (canonical quote ledger supersedes T-13
+quote policy; `quote-ledger-build` M-5719 running offline);
 [`EDITORIAL_MATRIX.md`](../EDITORIAL_MATRIX.md); and
 [`MODEL_CAST_BLIND_TEST_2026-12-17.md`](../in_progress/MODEL_CAST_BLIND_TEST_2026-12-17.md)
 (pending M-5701; the writer model is parameterized until it lands).
@@ -67,7 +69,7 @@ regresses or cost does not improve.
 | S6 | `run_openai_tool_loop` (`newsroom/tool_loop/openai_loop.py:344`) is the OpenAI-shaped multi-turn loop (`max_steps=50`, tools via `python_func_to_openai_tool` in `newsroom/tool_loop/schema.py:186`, full tool output appended as `role:"tool"` content at `:544-568`, per-call `usage_calls` with input/cached/output/thinking/latency/finish_reason, `_record_allowance`). `go_transport.py` is the Google-shaped AFC transport used by the live writer, metering every request into `data/usage/go_allowance.jsonl`. | Reuse `run_openai_tool_loop` for the planner/tool-caller arm (bounded `max_steps`, same schema converter, same metering); do not replace the live AFC loop for the writer arm. |
 | S7 | As-of-week context: `_execute_agent` calls `set_article_context(season, week)` at `swarm_dispatcher.py:1591`; `newsroom/run_context.py` hides games/articles from the publication week onward (`cutoff_week:90`, `is_visible_week:102`, `article_run_context:48`). The module docstring (`:9-11`) warns that **season totals, records, popularity, ratings and team_seasons aggregates are latest-only** and cannot recreate an old snapshot. | Both arms must enter `article_run_context` before compile/dossier/tools. The dossier must label latest-only fields (`latest_only_fields`) identically across arms and never present them as historical as-of values. A frozen archive still needs per-source cutoff review. |
 | S8 | Fact gate: `newsroom/fact_gate.py` — `EVIDENCE_LIMIT = 400_000` chars, `BRIEF_LIMIT = 60_000`, `MAX_CLAIMS = 60`, `MAX_OUTPUT_TOKENS = 32_768`, `THINKING_LEVEL = "LOW"`, model `deepseek-v4.1-flash` (`:76-111`); `CheckerSession` (`:248`) reuses one Go client/session for check + re-check; `window_evidence_detail` (`:301`) cuts visibly with `TRUNCATION_MARKER`; `check` (`:862`) merges `groundedness.grounding_findings`. `_apply_fact_gate` (`swarm_dispatcher.py:2158`) runs one rewrite + one re-check, keeping the version with fewer contradictions. Evidence = `task_instruction` + every full tool result block (`:2009-2020`). | Dossier and planner-pack text placed inside `task_instruction` is automatically the gate's evidence. If tools are compacted, the gate must receive the **same compacted text the writer saw**, with omission markers; never silently drop evidence and never turn absence into `CONTRADICTED`. |
-| S9 | T-13/G1 deterministic groundedness: `newsroom/groundedness.py::analyze` (`:3222`) runs quote provenance, identity and record checks plus G1 scores/results (`analyze_games:2334`), stat lines (`:2561`), standings (`:2659`), awards (`:2842`), injuries (`:2912`), transactions (`:3078`); `quote_manifest` (`:3270`) returns `voiced_safe` quotes. P8-04 source fixes are already in `db_tools.py`: `get_record_book` (`:3210`) flags `source_conflict` and resolves tied/broke/ranks; `get_defense_special_teams_leaders` (`:2122`) returns `ranked_by` + per-line labels; `get_player_scheme_splits` (`:1181`) carries `metric_labels`/`metric_scope`/`not_recorded`. Regressions in `tests/test_db_tools_dossier_facts.py`. | The dossier must preserve these labels/conflicts, not flatten them; the deterministic gate stays unchanged in both arms and is scored by E1. G1/T-13 are the factual CV for every arm. |
+| S9 | T-13/G1 deterministic groundedness: `newsroom/groundedness.py::analyze` (`:3222`) runs quote provenance, identity and record checks plus G1 scores/results (`analyze_games:2334`), stat lines (`:2561`), standings (`:2659`), awards (`:2842`), injuries (`:2912`), transactions (`:3078`); `quote_manifest` (`:3270`) returns `voiced_safe` quotes. **D54 (S18) replaces the T-13 quote-invention/voiced-media policy with the canonical quote ledger**; T-13/G1 deterministic checks remain in force until ledger integration replaces them. P8-04 source fixes are already in `db_tools.py`: `get_record_book` (`:3210`) flags `source_conflict` and resolves tied/broke/ranks; `get_defense_special_teams_leaders` (`:2122`) returns `ranked_by` + per-line labels; `get_player_scheme_splits` (`:1181`) carries `metric_labels`/`metric_scope`/`not_recorded`. Regressions in `tests/test_db_tools_dossier_facts.py`. | The dossier must preserve these labels/conflicts, not flatten them; the deterministic gate stays unchanged in both arms and is scored by E1. G1/T-13 are the factual CV for every arm. Quote provenance is scored under the policy in force (ledger once M-5719 lands; both arms identical). |
 | S10 | E1 scoreboard: `tools/eval_scoreboard.py` (schema `mu.eval_scoreboard/v1`, version `e1-2026-12-17`) scores article runs offline from `prompts.json`, `results.jsonl`/`results.json`, `veracity.jsonl`, `grounding.csv`, `blind_read.md`; metrics include fact-gate counts, live `groundedness.analyze`, structure rules, tokens/cache/latency/cost, human blind read; held-out split manifest validation; 55 pinned baselines pass; no LLM judge; byte-identical JSON (`docs/reference/EVAL_SCOREBOARD.md`). | The experiment runner must emit these exact artifact shapes so E1 scores all arms without modification; JR's blind read is the only voice/quality authority. |
 | S11 | `tools/article_model_compare.py` is the existing live comparison harness: read-only DB (`use_database_read_only`, default `madden_2036` at `:63`), slots `Hero Slot, Slot 1, Slot 4, Standalone, Fantasy 1` (`:64`), compiles prompts through production commissioning (`plan_jobs:163`), runs `_execute_agent` with `capture` (`run_job:222`), records `tool_calls`, `usage_calls`, tokens and list cost (`cost_usd:94`), writes `prompts.json`, `results.jsonl`, `blind_read.md`, `factual_review.csv`, `grounding.csv`, `summary.md`; `allowance_guard` (`:133`) refuses a pass at 50% five-hour / 25% monthly Go headroom. A capture run never runs the fact gate or writes `news_feed`/`llm_usage`. | Extend this pattern in a new runner (`tools/dossier_loop_experiment.py`) rather than breaking `article_model_compare.py`; keep its read-only, no-write contract, blind packet and allowance guard. |
 | S12 | Measured six-slot compare (`verify_output/model_compare/20261112_053537`, reproduced by E1): **GLM-5.3-Flash** 6 articles / 129 tool calls / 11,999 words / 583.3 s / 5,884,526 input tokens (4,899,264 cached, 83.3%) / 44,660 output+thinking / $0.3171 list / 239 claims, 13 CONTRADICTED (5.4%), 53.6% SUPPORTED / T-13 4 quotes, 0 voiced-safe, 0 issues / blind 10 pts (3 firsts, 1 last). **Muse Spark 1.3 Contributor** 6 / 202 calls / 13,126 words / 1,054.1 s / 8,626,330 input (86.4% cached) / 223,892 out+think / $0.1772 / 16 CONTRADICTED (6.7%), 50.8% SUPPORTED / blind 9. **Gemini 3.8 Flash** (historical, retired) 121 calls / 14,978 words / 911.7 s / $2.5595. | Baseline for calls/article is ~20–34 in the archive compare and ~127 in production samples (`MODEL_OPTIONS_DEC2026.md` §2: 73M uncached + 456M cached + 9.7M output per 80 articles/month; contexts 25–184k tokens, ~86% cached). A 50%+ call cut and 30%+ uncached-token cut are meaningful against these baselines. |
@@ -76,6 +78,7 @@ regresses or cost does not improve.
 | S15 | Opinion desk is separate and default-off (`newsroom/opinion_desk.py`, `newsroom/config/opinion_desk.json`, D53): frozen as-of-week facts packet with canonical sha256, one structured call per account/week, takes are private ledger opinions and **never article evidence**; articles stay independent/fact-gated. | Do not fold opinion-desk takes into dossier evidence. The dossier may reuse its packet/hash pattern (canonical JSON sha256, explicit fact ids) only as a design precedent. |
 | S16 | Model routing is Go-only (`newsroom/model_default.py:14`, `NEWSROOM_MODEL` default `glm-5.3-flash`; `FACT_GATE_MODEL` `deepseek-v4.1-flash`; no paid Gemini/OpenAI/Bedrock; `MODEL_OPTIONS_DEC2026.md` D49). | The experiment uses only OpenCode Go models and the existing Go transport/meter; no new provider or paid API. Both arms use the same writer model selected by/after the cast. |
 | S17 | Read-week/on-demand media direction (2026-12-17, `PRE_CANONICAL_WORK.md` §2b): articles may later be generated on demand for selected slots/weeks, with a stronger writer affordable for fewer selected articles; Hero pre-generated; opinion desk stays weekly. | `build_article_dossier` and the slim/planner paths must be callable **per single article** (no weekly batch assumption) so they fit the on-demand flow. The experiment runs on a frozen archive week; it sets no production scheduling. |
+| S18 | D54 (2026-12-17, `docs/reference/OPEN_DECISIONS.md:1135-1141`): the **canonical quote ledger replaces T-13's quote-invention/voiced-media policy entirely**. Quotes in articles/social/beat/voiced media must come from the ledger/transcripts (head-coach press transcripts + Mu-owned quote bank), never invented named quotes; writers read quotes via a ledger tool/brief block and may quote only verbatim from the ledger; deterministic gate enforces ledger-only named quoting and `voiced_safe` derives from ledger source; T-13 deterministic checks remain in force until ledger integration replaces them. `quote-ledger-build` (M-5719) is running offline, flag off until audit + JR live enable. | Both arms must share one quote policy. Add a **ledger quotes** dossier section and keep the ledger's read-only quote tool in the slim set as soon as M-5719 lands and its tool name is fixed; if it has not landed by U4, run both arms under the current T-13 rules and do not treat invented-quote rates as an experiment win. Dossier never invents quotes; it carries ledger source ids. |
 
 ### 0.1 V3 dossier failure lessons, and what has changed since
 
@@ -476,6 +479,13 @@ def build_evidence_pack(
 
 - No change to `newsroom/fact_gate.py`, `newsroom/groundedness.py`, or P8-04 `db_tools.py` logic
   in U0–U3. The dossier compiler carries their labels/conflicts through.
+- **Quote ledger (D54, S18):** the dossier gains an optional `quotes` section (ledger/transcript
+  entries with source ids, `voiced_safe` from ledger source) and the slim/full tool set keeps the
+  ledger's read-only quote tool once `quote-ledger-build` (M-5719) fixes its name and lands.
+  `evidence_prompt.py` renders ledger quotes as the only citable named speech; both arms run the
+  same ledger flag. If M-5719 lands before U4, pin its commit, include it in the freeze manifest
+  and the E1/G1 `quote_provenance` scoring; if not, both arms stay on the current T-13 gate and
+  the report says so. Never invent named quotes in dossier cards.
 - The experiment runner uses `tools/article_factcheck.py`'s rubric/parser/guard (or a shared
   helper calling `fact_gate.judge`) offline on each arm's output against **that arm's** evidence
   (`task_instruction` + final sent tool results), same checker model (`deepseek-v4.1-flash`),
@@ -911,6 +921,7 @@ No unit touches `tools/article_model_compare.py`, `newsroom/fact_gate.py`,
 | R10 | Budget/allowance overrun or Go route error. | `go_usage` guard before cells; hard caps; fail-fast per cell; costs retained. | Stop run, report partial results; resume only with new approval. |
 | R11 | File collision with active sessions (`fix-t22`, `fix-t20`, `model-cast`, pending spikes A1/A2/C3/C4). | File ownership in §7; no edits to their files; check board claims before U0/U1. | Wait/rebase; do not sweep others' hunks; use `tools.commit_paths`. |
 | R12 | Read-week/on-demand flow changes needed integration (dossier built per clicked article, not weekly). | Design keeps `build_article_dossier` per-article callable; U5 considers on-demand call path. | Defer production adoption to fit on-demand design; experiment still valid on frozen week. |
+| R13 | Quote ledger (D54, M-5719) lands mid-build and changes the writer quote block/tool or `swarm_dispatcher.py`/`db_tools.py`. | Board check before U1; coordinate tool name/source-id shape with M-5719; pin commit in manifest; both arms same flag. | Reuse the ledger section/tool if landed; otherwise run both arms under current T-13 rules and report; never mix policies across arms; resolve shared-file hunks with `tools.commit_paths`. |
 
 **Spike first (after approval, before U4):** U0/U1/U3 dry compile and mocked replay for the
 four Stage 1 slots on the read-only archive (no Go calls) to measure dossier chars/tokens,
@@ -931,17 +942,26 @@ quality/grounding gates fail on the smoke pair.
   parts of A1, A2 compaction, C3 selective exposure and C4 cache. If another approved session
   builds A1/A2/C3/C4 first, U0/U1 should reuse those modules instead of duplicating; check the
   board before starting. G2/G3/P1/P3/P5/E2/L3 etc. are unrelated to this experiment.
-- **Quote ledger / T-13 voiced-media decision:** T-13 deterministic groundedness and
-  `quote_manifest` are landed; the voiced-media JR decision (invented named quotes
-  `voiced_safe:false`) is open and does not block the article experiment. The separate opinion
-  desk (D53, flag off) and any future quote ledger do not feed article evidence and are not a
-  dependency; no takes may enter the dossier.
+- **Quote ledger (D54, M-5719):** JR decided 2026-12-17 that the canonical quote ledger replaces
+  T-13's quote-invention/voiced-media policy entirely (`docs/reference/OPEN_DECISIONS.md:1135-1141`);
+  `quote-ledger-build` (M-5719) is running offline (additive schema, transcript ingestion,
+  Mu-owned quote bank, read-only `get_quotes` writer access, strict ledger-only named-quote gate,
+  flag off until audit + JR live enable). This plan does not depend on it to design/build U0–U3,
+  but the dossier needs its `quotes` section/tool name once it lands. Coordinate with that
+  session on the read-only tool name and quote-source id shape; if it lands before U4, pin its
+  commit and run both arms with the same ledger flag; if not, run both arms under current T-13
+  rules and report that. No invented named quotes; the separate opinion desk (D53, flag off)
+  still never feeds article evidence (no takes in the dossier).
 - **Read-week / on-demand article flow:** design/build not started; this plan does not
   implement it, but keeps the dossier callable per single article so it can gate/on-demand
   later (U5 checks fit).
 - **No overlap / collision:** active builders `fix-t22-savefirst-2` and `fix-t20-endpoint`
   touch `tools/madden_pilot/` and related docs; `model-cast-blind-test` touches its doc and
-  `verify_output/model_compare/20261217_model_cast_blind/`. This plan's files are
+  `verify_output/model_compare/20261217_model_cast_blind/`; `dyn-pres-pc-p1` (M-5718) is PC
+  presentation work; `quote-ledger-build` (M-5719) owns its quote-ledger files (it may also
+  touch `swarm_dispatcher.py`/`db_tools.py` for the ledger block/tool). U1 must claim
+  `swarm_dispatcher.py` on the board and coordinate with any quote-ledger hunks before editing;
+  do not sweep its hunks. This plan's files are
   `docs/not_started/EVIDENCE_DOSSIER_SLIM_TOOL_LOOP_PLAN.md` (now) and, after approval,
   `newsroom/dossier.py`, `newsroom/tool_loop/*`, `newsroom/config/*`, `newsroom/swarm_dispatcher.py`,
   `tools/dossier_loop_experiment.py`, `tests/test_*dossier*`/`test_slim_tool_loop.py`/
@@ -963,6 +983,9 @@ are built (after approval), update `PROJECT_SPEC.md` in the same work:
   `newsroom/config/slim_tool_sets.json`, `newsroom/config/planner.json`,
   `newsroom/tool_loop/{tool_cache,compaction,evidence_prompt,planner}.py`,
   `tools/dossier_loop_experiment.py`, and the new test files/fixtures.
+- D54 quote ledger: once `quote-ledger-build` (M-5719) lands, document the dossier `quotes`
+  section / ledger quote tool and the shared ledger-only named-quote policy in §7.3 (T-13
+  quote policy is superseded; deterministic checks remain until ledger integration replaces them).
 - If adopted (U5): add the additive `news_feed` evidence-provenance columns/migration and the
   `fact_gate` payload fields; record the decision in `OPEN_DECISIONS.md`/`TRADEOFF_REGISTER.md`
   via `tools.commit_paths`; move this plan from `docs/not_started/` to `docs/in_progress/` and
@@ -983,6 +1006,6 @@ are built (after approval), update `PROJECT_SPEC.md` in the same work:
 | Q5 | Include the planner/tool-caller Arm C, and with which cheap Go planner model? | Include Arm C if offline feasibility and route check pass; param `PLANNER_MODEL` (recommend testing `deepseek-v4.1-flash` off-peak or `glm-5.3-flash` as cheap planner; avoid an untested route); drop C if it fails ≥50% or costs more than it saves. |
 | Q6 | Approve the slim tool sets (3–8 per family + search/follow-up; full 49/60-tool fallback for exploratory types)? | Yes; seed from `article_types.json` directive mentions + dossier section tools; any type naming more tools keeps the full loop; show the exact per-family lists in the report/U4 manifest. |
 | Q7 | Approve the acceptance/kill thresholds in §4.2–§4.3? | Accept proposed: blind median overall ≥ A, no dimension drop >0.5, Borda ≥ A; CONTRADICTED ≤ A, SUPPORTED ≥ A−2pp, T-13/G1 issues ≤ A, structure ≥ A; ≥50% fewer calls, ≥30% lower uncached tokens, ≥25% lower cost, ≥25% lower wall time (at least 3 of 4, none worse); kill on any quality/grounding regression or no cost improvement. |
-| Q8 | Confirm editorial contract: dossier is evidence preparation only; persona/creative-texture rules and T-13 invented-texture freedoms unchanged; no numeric OVR in writer evidence; opinion-desk takes never article evidence. | Confirm as stated; no change to JR's 2026-10-30 editorial rule. |
+| Q8 | Confirm editorial contract: dossier is evidence preparation only; persona/creative-texture rules unchanged; under D54 named quotes come only from the canonical quote ledger (both arms same policy; current T-13 gate until ledger lands); no numeric OVR in writer evidence; opinion-desk takes never article evidence. | Confirm as stated; D54 supersedes T-13 quote policy (2026-12-17); U0/U1 add the ledger `quotes` section/tool once M-5719 fixes its name, else both arms stay on current T-13 rules. |
 | Q9 | If adopted, integration scope and default? | Default-off feature flag, fixed-week shadow first, then JR turns on; optional additive `news_feed` evidence columns; keep `full` available as fallback and control. |
 | Q10 | Should a separate A1/A2/C3/C4 spike run before U0/U1, or should this plan's U0/U1 own them? | Let this plan's U0/U1 own the dossier-bundle/A2/C3/C4 pieces to avoid duplicate work; reuse any spike module that lands first. |
